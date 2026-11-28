@@ -18,7 +18,7 @@ jest.mock('@/services/mobile/googleLogin.mobile.service', () => ({
   entrarAlPosConGoogle: (...a: unknown[]) => entrarMock(...a),
 }))
 
-// La config va mockeada; las vueltas (guardarVuelta / tomarCodigo) son las de verdad.
+// La config va mockeada; las vueltas (guardarVuelta / verCodigo) son las de verdad.
 const configMock = jest.fn()
 jest.mock('@/services/auth/google/paseDeGoogleDelPos', () => ({
   __esModule: true,
@@ -33,7 +33,7 @@ import { googleConfig, googleLogin, googleVuelta } from '@/controllers/mobile/au
 import { googleLoginSchema } from '@/schemas/mobile/googleLogin.mobile.schema'
 import { validateRequest } from '@/middlewares/validation'
 import { requestLoggerMiddleware } from '@/middlewares/requestLogger'
-import { tomarCodigo, vaciarVueltasSoloPruebas } from '@/services/auth/google/paseDeGoogleDelPos'
+import { verCodigo, vaciarVueltasSoloPruebas } from '@/services/auth/google/paseDeGoogleDelPos'
 
 const VENUE = 'cvenue000000000000000000a'
 const STAFF = 'cstaff000000000000000000a'
@@ -172,7 +172,7 @@ describe('GET /mobile/auth/google/vuelta', () => {
     expect(r.status).toBe(302)
     expect(r.headers.location).toBe(`avoqado-pos://google?state=${STATE}`)
     expect(r.headers['cache-control']).toBe('no-store')
-    expect(tomarCodigo(STATE)).toBe(CODIGO)
+    expect(verCodigo(STATE)).toBe(CODIGO)
   })
 
   it.each([
@@ -191,7 +191,7 @@ describe('GET /mobile/auth/google/vuelta', () => {
     expect(r.status).toBe(302)
     expect(r.headers.location).toBe(`avoqado-pos://google?state=${STATE}&error=${error}`)
     expect(r.headers['cache-control']).toBe('no-store')
-    expect(tomarCodigo(STATE)).toBeNull()
+    expect(verCodigo(STATE)).toBeNull()
   })
 
   it.each([
@@ -206,14 +206,14 @@ describe('GET /mobile/auth/google/vuelta', () => {
     expect(r.headers['content-type']).toMatch(/^text\/plain/)
     expect(r.text).toBe(TEXTO_400)
     expect(r.headers.location).toBeUndefined()
-    expect(tomarCodigo(STATE)).toBeNull()
+    expect(verCodigo(STATE)).toBeNull()
   })
 
   it('segunda vuelta con el mismo state no pisa la primera', async () => {
     await vuelta({ state: STATE, code: CODIGO })
     const r = await vuelta({ state: STATE, code: '4/0Ab-OTRO-CODIGO' })
     expect(r.status).toBe(302)
-    expect(tomarCodigo(STATE)).toBe(CODIGO)
+    expect(verCodigo(STATE)).toBe(CODIGO)
   })
 
   it('la vuelta no registra el code (ni el registro de peticiones)', async () => {

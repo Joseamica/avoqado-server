@@ -45,12 +45,16 @@ export function guardarVuelta(state: string, code: string): void {
   vueltas.set(state, { code, vence: ahora + VIDA_VUELTA_MS })
 }
 
-/** El código de este `state`, una sola vez; null si nunca llegó, ya se usó o venció. */
-export function tomarCodigo(state: string): string | null {
+/** El código de este `state` sin gastarlo; null si nunca llegó, ya se usó o venció. */
+export function verCodigo(state: string): string | null {
   const v = vueltas.get(state)
-  if (!v || v.code === null || v.vence <= Date.now()) return null
-  vueltas.set(state, { code: null, vence: v.vence }) // `set` sobre una llave existente no la mueve de lugar
-  return v.code
+  return !v || v.code === null || v.vence <= Date.now() ? null : v.code
+}
+
+/** Marca la vuelta como usada, sólo si el código guardado sigue siendo ESE. */
+export function gastarVuelta(state: string, code: string): void {
+  const v = vueltas.get(state)
+  if (v?.code === code) vueltas.set(state, { code: null, vence: v.vence }) // `set` sobre una llave existente no la mueve de lugar
 }
 
 // Sólo `error.message` (string): nunca el objeto de error (su `config` trae `client_secret`), ni token, code, state o verifier.
@@ -131,9 +135,13 @@ async function canjear(
 export async function leerPaseDeAndroid(p: { state: string; codeVerifier: string }): Promise<UsuarioDeGoogle> {
   const web = clienteWebDelPos()
   if (!web) throw noDisponible('GOOGLE_ANDROID_NOT_CONFIGURED')
-  const code = tomarCodigo(p.state)
+  const code = verCodigo(p.state)
   if (!code) throw rechazo('android', 'vuelta-desconocida')
-  return canjear(web.id, web.secreto, { code, codeVerifier: p.codeVerifier, redirectUri: web.redirectUri }, 'android')
+  // Se gasta sólo si el canje sale bien: un verificador falso no inutiliza el intento legítimo. Dos POST a la vez pueden
+  // llegar a Google, que acepta un solo canje por código (el otro recibe invalid_grant ⇒ 401).
+  const usuario = await canjear(web.id, web.secreto, { code, codeVerifier: p.codeVerifier, redirectUri: web.redirectUri }, 'android')
+  gastarVuelta(p.state, code)
+  return usuario
 }
 
 export async function leerPaseDeEscritorio(p: { code: string; codeVerifier: string; redirectUri: string }): Promise<UsuarioDeGoogle> {

@@ -18,7 +18,8 @@ import {
   guardarVuelta,
   leerPaseDeAndroid,
   leerPaseDeEscritorio,
-  tomarCodigo,
+  gastarVuelta,
+  verCodigo,
   vaciarVueltasSoloPruebas,
 } from '../../../../src/services/auth/google/paseDeGoogleDelPos'
 
@@ -55,41 +56,45 @@ const invalido = {
 const noConfigurado = { code: 'GOOGLE_ANDROID_NOT_CONFIGURED', statusCode: 503 }
 const VARIABLES_WEB = ['GOOGLE_POS_WEB_CLIENT_ID', 'GOOGLE_POS_WEB_CLIENT_SECRET', 'GOOGLE_POS_REDIRECT_URI']
 
-describe('vueltas guardadas (guardarVuelta / tomarCodigo)', () => {
-  it('tomarCodigo dos veces ⇒ la segunda null', () => {
+describe('vueltas guardadas (guardarVuelta / verCodigo / gastarVuelta)', () => {
+  it('verCodigo no gasta; gastarVuelta sí, y sólo con el mismo código', () => {
     guardarVuelta(STATE, CODIGO)
-    expect(tomarCodigo(STATE)).toBe(CODIGO)
-    expect(tomarCodigo(STATE)).toBeNull()
+    expect(verCodigo(STATE)).toBe(CODIGO)
+    expect(verCodigo(STATE)).toBe(CODIGO)
+    gastarVuelta(STATE, 'otro-codigo')
+    expect(verCodigo(STATE)).toBe(CODIGO)
+    gastarVuelta(STATE, CODIGO)
+    expect(verCodigo(STATE)).toBeNull()
   })
   it('state que nunca llegó ⇒ null', () => {
-    expect(tomarCodigo(STATE)).toBeNull()
+    expect(verCodigo(STATE)).toBeNull()
   })
   it('vuelta repetida tras tomar no la revive', () => {
     guardarVuelta(STATE, CODIGO)
-    tomarCodigo(STATE)
+    gastarVuelta(STATE, CODIGO)
     guardarVuelta(STATE, '4/0Ab-OTRO-CODIGO')
-    expect(tomarCodigo(STATE)).toBeNull()
+    expect(verCodigo(STATE)).toBeNull()
   })
   it('a los 5 min ⇒ null; antes, todavía sirve', () => {
     guardarVuelta(STATE, CODIGO)
     guardarVuelta(estado(1), CODIGO)
     jest.setSystemTime(Date.now() + 5 * MIN - 1)
-    expect(tomarCodigo(estado(1))).toBe(CODIGO)
+    expect(verCodigo(estado(1))).toBe(CODIGO)
     jest.setSystemTime(Date.now() + 1)
-    expect(tomarCodigo(STATE)).toBeNull()
+    expect(verCodigo(STATE)).toBeNull()
   })
   it('barre los vencidos al escribir', () => {
     guardarVuelta(STATE, CODIGO)
     jest.setSystemTime(Date.now() + 6 * MIN)
     guardarVuelta(STATE, '4/0Ab-NUEVO')
-    expect(tomarCodigo(STATE)).toBe('4/0Ab-NUEVO')
+    expect(verCodigo(STATE)).toBe('4/0Ab-NUEVO')
   })
   it('con 10,000 guardados, uno más saca al más viejo', () => {
     for (let i = 0; i < 10_000; i++) guardarVuelta(estado(i), CODIGO)
     guardarVuelta(STATE, CODIGO)
-    expect(tomarCodigo(estado(0))).toBeNull()
-    expect(tomarCodigo(estado(1))).toBe(CODIGO)
-    expect(tomarCodigo(STATE)).toBe(CODIGO)
+    expect(verCodigo(estado(0))).toBeNull()
+    expect(verCodigo(estado(1))).toBe(CODIGO)
+    expect(verCodigo(STATE)).toBe(CODIGO)
   })
 })
 
@@ -123,10 +128,20 @@ describe('leerPaseDeAndroid', () => {
     await expect(leerPaseDeAndroid({ state: STATE, codeVerifier: VERIFIER })).rejects.toMatchObject(invalido)
     expect(getToken).not.toHaveBeenCalled()
   })
-  it('vuelta repetida tras tomar ⇒ el POST siguiente sigue en 401', async () => {
+  it('canje fallido ⇒ 401 y la vuelta NO se gasta: un segundo POST con el verificador bueno entra', async () => {
     guardarVuelta(STATE, CODIGO)
-    getToken.mockRejectedValue(new Error('invalid_grant'))
-    await expect(leerPaseDeAndroid({ state: STATE, codeVerifier: VERIFIER })).rejects.toMatchObject(invalido)
+    getToken.mockRejectedValueOnce(new Error('invalid_grant'))
+    await expect(leerPaseDeAndroid({ state: STATE, codeVerifier: 'falso' })).rejects.toMatchObject(invalido)
+    getToken.mockResolvedValue({ tokens: { id_token: 'idt' } })
+    verifyIdToken.mockResolvedValue(payload())
+    await expect(leerPaseDeAndroid({ state: STATE, codeVerifier: VERIFIER })).resolves.toMatchObject({ sub: 'g-1' })
+    expect(getToken).toHaveBeenLastCalledWith({ code: CODIGO, codeVerifier: VERIFIER, redirect_uri: REDIRECT })
+  })
+  it('vuelta repetida tras un canje bueno no la revive ⇒ 401 sin hablar con Google', async () => {
+    guardarVuelta(STATE, CODIGO)
+    getToken.mockResolvedValue({ tokens: { id_token: 'idt' } })
+    verifyIdToken.mockResolvedValue(payload())
+    await leerPaseDeAndroid({ state: STATE, codeVerifier: VERIFIER })
     guardarVuelta(STATE, CODIGO)
     getToken.mockClear()
     await expect(leerPaseDeAndroid({ state: STATE, codeVerifier: VERIFIER })).rejects.toMatchObject(invalido)
@@ -160,7 +175,7 @@ describe('leerPaseDeAndroid', () => {
     await expect(leerPaseDeAndroid({ state: STATE, codeVerifier: VERIFIER })).rejects.toMatchObject(noConfigurado)
     expect(getToken).not.toHaveBeenCalled()
     process.env[variable] = antes
-    expect(tomarCodigo(STATE)).toBe(CODIGO)
+    expect(verCodigo(STATE)).toBe(CODIGO)
   })
 })
 
@@ -192,7 +207,7 @@ describe('leerPaseDeEscritorio', () => {
     getToken.mockResolvedValue({ tokens: { id_token: 'idt' } })
     verifyIdToken.mockResolvedValue(payload())
     await leerPaseDeEscritorio(p)
-    expect(tomarCodigo(STATE)).toBe(CODIGO)
+    expect(verCodigo(STATE)).toBe(CODIGO)
   })
 })
 
