@@ -837,6 +837,11 @@ export function registerSalesTools(server: McpServer, scope: McpScope) {
         uncostedAmount: summary.uncostedAmount,
         byCardType: byCard.map(c => ({
           cardType: c.cardType,
+          // Venta y propina por separado, y en CASH el redondeo de efectivo (pesos con signo; Codex código r2 #3): `totalSales`
+          // es lo que entró (venta + propina + redondeo), así $40.00 se distingue de una venta de $39.92 con +$0.08.
+          baseSales: c.baseSales,
+          tips: c.tips,
+          ...(c.cashRounding !== undefined ? { cashRounding: c.cashRounding } : {}),
           totalSales: c.totalSales,
           fees: c.fees,
           netAmount: c.netAmount,
