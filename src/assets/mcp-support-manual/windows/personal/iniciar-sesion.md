@@ -27,7 +27,7 @@ Sólo entran cuentas que ya existen. El POS no crea cuentas ni negocios: si eres
 2. Escribe tu contraseña y toca *Iniciar sesión*.
 3. Si no la recuerdas, toca *¿Olvidaste tu contraseña?*: te llega un enlace al correo, si la cuenta existe.
 4. O toca *Continuar con Google*, debajo de *Siguiente*.
-5. Se abre Microsoft Edge en una ventana aparte: escribe tu correo y contraseña de Google. Al terminar, la ventana se cierra y el POS entra solo.
+5. Se abre Microsoft Edge en una ventana de *Invitado*, aparte: escribe tu correo y contraseña de Google. Al terminar, la ventana se cierra y el POS entra solo.
 
 Esa ventana se borra sola y no queda nada guardado en la PC. Mientras espera dice «Termina en tu navegador…» y puedes tocar *Cancelar*.
 
@@ -38,6 +38,7 @@ En Windows no hay huella ni rostro. Si pasan 3 minutos sin respuesta sale «No r
 - «No encontramos una cuenta de Avoqado con ese correo. Si te invitaron, acepta la invitación desde tu correo; si eres el dueño, crea tu cuenta en el panel de Avoqado.»: esa cuenta de Google no tiene cuenta en Avoqado. Revisa que sea el mismo correo con el que te invitaron o te registraste.
 - «Esta cuenta está ligada a otra cuenta de Google.»: ese correo ya entra con otra cuenta de Google. Escoge la correcta.
 - «Esta cuenta todavía no está ligada a Google. Entra con tu correo y contraseña.»: la cuenta se creó con contraseña y su correo no es de Gmail ni de Google Workspace. Entra con correo y contraseña.
+- «Las reglas de Edge en esta computadora no dejan entrar con Google sin guardar la sesión. Entra con tu correo y contraseña.»: la computadora es administrada por una empresa y sus reglas de Edge no permiten la ventana de invitado. Entra con correo y contraseña.
 - Si te registraste con Google en el panel y el POS te pide contraseña, toca *Continuar con Google* con esa misma cuenta de Google.
 
 ## Sin internet

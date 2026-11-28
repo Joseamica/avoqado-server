@@ -1548,7 +1548,7 @@
       "requiredPermissions": []
     },
     "windows/personal/iniciar-sesion": {
-      "sha256": "d803513022c6d1cc8aa05fe206543777c6c272c338f23eb579aabf30c62989ac",
+      "sha256": "3806d87a82299c79d27299432861d466e939de56f9ce5375f43dd391b510036e",
       "requiredPermissions": []
     },
     "windows/promociones/crear-editar-o-eliminar-cupones-y-descuentos": {
