@@ -162,7 +162,9 @@ export function buildPaymentsSummary(groups: PaymentStatusGroup[]): PaymentsSumm
   if (out.cashRounding !== 0) {
     // Codex código r4 #1: el resumen agrupa TODOS los medios del filtro; una fórmula «del efectivo» sobre completed/refunds sumaría la
     // tarjeta ($40.00 en efectivo + $100 con tarjeta daba $140). La nota sólo dice qué es el ajuste y cómo leer el efectivo sin mezclar.
-    out.cashRoundingNote = `cashRounding = ${formatoPesos(out.cashRounding)} de redondeo de efectivo (con signo): sólo existe en cobros con method CASH, está en el cajón y no es venta ni propina. completed y refunds incluyen todos los medios del filtro; el efectivo del cajón de cada cobro CASH es amount + tip + cashRounding de su fila, y para el total del periodo consulta con method=cash.`
+    // Codex código r5 #1: tampoco «filtra por method=cash para el total del cajón»: la máquina de efectivo también es CASH y su dinero
+    // no está en el cajón ($40.00 de cajón + $100 de máquina daba $140). Lo del cajón lo contestan las herramientas de caja.
+    out.cashRoundingNote = `cashRounding = ${formatoPesos(out.cashRounding)} es el total del ajuste de redondeo de efectivo (con signo) de estos cobros; no es venta ni propina. completed y refunds incluyen todos los medios del filtro, y method CASH incluye también la máquina de efectivo, cuyo dinero no está en el cajón. El efectivo de un cobro es amount + tip + cashRounding de su fila. Lo que hay en el cajón lo dan get_cash_drawer_status y cash_closeout, no esta lista.`
   }
   return out
 }

@@ -320,6 +320,47 @@ describe('list_payments', () => {
     expect(JSON.stringify(out)).not.toMatch(/\b140(\.0+)?\b/)
   })
 
+  // Codex código r5 #1: con method=cash, la máquina de efectivo también es CASH pero no está en el cajón. $40.00 de cajón (39.92 + 0.08)
+  // y $100 de la máquina: nada puede sugerir $140 como cajón, ni mandar a filtrar por method=cash para obtenerlo.
+  it('🔴 redondeo de efectivo: $40.00 de cajón + $100 de la máquina con method=cash ⇒ la nota manda a la herramienta de caja', async () => {
+    mockVenueFind.mockResolvedValueOnce({ timezone: 'America/Mexico_City' })
+    mockGroupBy.mockResolvedValueOnce([
+      {
+        status: 'COMPLETED',
+        type: 'REGULAR',
+        _count: { _all: 2 },
+        _sum: {
+          amount: new Prisma.Decimal('139.92'),
+          tipAmount: new Prisma.Decimal('0'),
+          cashRoundingAmount: new Prisma.Decimal('0.08'),
+          feeAmount: null,
+          netAmount: null,
+        },
+      },
+    ])
+    const fila = (id: string, amount: string, cashRoundingAmount: string | null, source: string) => ({
+      id,
+      status: 'COMPLETED',
+      type: 'REGULAR',
+      method: 'CASH',
+      source,
+      amount: new Prisma.Decimal(amount),
+      tipAmount: new Prisma.Decimal('0'),
+      cashRoundingAmount: cashRoundingAmount === null ? null : new Prisma.Decimal(cashRoundingAmount),
+      feeAmount: null,
+      netAmount: null,
+      createdAt: new Date('2026-11-27T18:00:00Z'),
+    })
+    mockFindMany.mockResolvedValueOnce([fila('cajon', '39.92', '0.08', 'APP'), fila('maquina', '100.00', null, 'DESKTOP')])
+    const out = parse(await call({ venueId: 'v1', method: 'cash' }))
+    const nota: string = out.summary.cashRoundingNote
+    expect(nota).not.toMatch(/method\s*=\s*cash/i)
+    expect(nota).toMatch(/máquina de efectivo/)
+    expect(nota).toContain('get_cash_drawer_status')
+    expect(nota).toContain('cash_closeout')
+    expect(JSON.stringify(out)).not.toMatch(/\b140(\.0+)?\b/)
+  })
+
   // D3 (10-nov-2026) · Codex r1-4: la respuesta dice si la clasificación por país DECIDIÓ la tarifa de ese cobro.
   it('D3: `authoritativeForMoney` es true sólo desde la versión 2 y con país conocido; lo viejo y lo UNKNOWN siguen siendo observación', async () => {
     const fila = (id: string, extra: Record<string, unknown>) => ({
