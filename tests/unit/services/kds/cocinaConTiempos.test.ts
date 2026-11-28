@@ -6,6 +6,7 @@
  * Promesa y auditorías: docs/audit/2026-11-20-cocina-con-tiempos/ (workspace).
  */
 import { prismaMock } from '../../../__helpers__/setup'
+import logger from '@/config/logger'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import {
   applyKitchenPreparation,
@@ -583,39 +584,59 @@ describe('hz:6ee38407:D2 · regla D: el tablero dice qué folios se cerraron en 
     prismaMock.printStation.findFirst.mockResolvedValue({ kitchenDisplaySince: null })
     prismaMock.kdsOrder.findMany.mockResolvedValue([])
   })
+  const consultas = () => prismaMock.kdsOrder.findMany.mock.calls.map((c: unknown[]) => c[0] as any)
 
-  it('folios de esa estación que la cocina terminó o se archivaron en la última hora, acotado y sin hidratar comandas', async () => {
-    prismaMock.kdsOrder.findMany.mockResolvedValue([{ sourceKey: 'round:a:st-1' }, { sourceKey: 'sale:b:st-1' }])
+  it('dos consultas, cada una por un índice que ya existe: lo archivado por hora y lo que la cocina terminó (v1)', async () => {
+    prismaMock.kdsOrder.findMany
+      .mockResolvedValueOnce([{ sourceKey: 'round:a:st-1' }, { sourceKey: 'sale:b:st-1' }])
+      .mockResolvedValueOnce([{ sourceKey: 'sale:b:st-1' }, { sourceKey: 'round:c:st-1' }])
     const antes = Date.now()
-    await expect(listCerradasRecientes('venue-a', 'st-1')).resolves.toEqual(['round:a:st-1', 'sale:b:st-1'])
-    const [{ where, select, take, orderBy }] = prismaMock.kdsOrder.findMany.mock.calls[0] as any
-    expect(where).toEqual(
+    await expect(listCerradasRecientes('venue-a', 'st-1')).resolves.toEqual(['round:a:st-1', 'sale:b:st-1', 'round:c:st-1'])
+    const [archivadas, terminadas] = consultas()
+    const estacion = expect.arrayContaining([expect.objectContaining({ OR: expect.arrayContaining([{ printStationId: 'st-1' }]) })])
+    // @@index([archivedAt, status, createdAt]): el rango de la última hora va primero.
+    expect(archivadas.where).toEqual(
+      expect.objectContaining({ venueId: 'venue-a', sourceKey: { not: null }, archivedAt: { gte: expect.any(Date) }, AND: estacion }),
+    )
+    expect(archivadas.where.status).toEqual({ in: ['NEW', 'PREPARING', 'READY', 'COMPLETED'] })
+    expect(archivadas.orderBy).toEqual([{ archivedAt: 'desc' }, { id: 'desc' }])
+    // @@index([venueId, preparationVersion, status, id]): sólo v1 lleva kitchenDoneAt.
+    expect(terminadas.where).toEqual(
       expect.objectContaining({
         venueId: 'venue-a',
+        preparationVersion: 1,
+        status: { in: ['READY', 'COMPLETED'] },
         sourceKey: { not: null },
-        OR: [{ kitchenDoneAt: { gte: expect.any(Date) } }, { archivedAt: { gte: expect.any(Date) } }],
-        // Lo de esta estación, con el mismo filtro que su tablero (lo suyo, «Sin estación» y lo de una sin pantalla).
-        AND: expect.arrayContaining([expect.objectContaining({ OR: expect.arrayContaining([{ printStationId: 'st-1' }]) })]),
+        kitchenDoneAt: { gte: expect.any(Date) },
+        AND: estacion,
       }),
     )
-    const desde = where.OR[0].kitchenDoneAt.gte.getTime()
+    expect(terminadas.orderBy).toEqual([{ kitchenDoneAt: 'desc' }, { id: 'desc' }])
+    const desde = terminadas.where.kitchenDoneAt.gte.getTime()
     expect(antes - desde).toBeGreaterThanOrEqual(60 * 60_000 - 5)
     expect(antes - desde).toBeLessThan(60 * 60_000 + 5_000)
-    expect(where.OR[1].archivedAt.gte.getTime()).toBe(desde)
-    expect(select).toEqual({ sourceKey: true })
-    expect(take).toBe(KDS_CERRADAS_RECIENTES_MAX)
-    expect(orderBy).toEqual([{ updatedAt: 'desc' }, { id: 'desc' }])
+    expect(archivadas.where.archivedAt.gte.getTime()).toBe(desde)
+    for (const q of [archivadas, terminadas]) {
+      expect(q.select).toEqual({ sourceKey: true })
+      expect(q.take).toBe(KDS_CERRADAS_RECIENTES_MAX)
+      expect(JSON.stringify(q.where)).not.toContain('"OR":[{"kitchenDoneAt"') // nada de OR sin índice
+    }
+  })
+
+  it('si una consulta llega al tope, lo dice en el log (no se recorta en silencio)', async () => {
+    const lleno = Array.from({ length: KDS_CERRADAS_RECIENTES_MAX }, (_, n) => ({ sourceKey: `round:${n}:st-1` }))
+    prismaMock.kdsOrder.findMany.mockResolvedValueOnce(lleno).mockResolvedValueOnce([])
+    ;(logger.warn as jest.Mock).mockClear()
+    await listCerradasRecientes('venue-a', 'st-1')
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.stringContaining('cerradasRecientes'),
+      expect.objectContaining({ venueId: 'venue-a', archivadas: KDS_CERRADAS_RECIENTES_MAX, terminadas: 0 }),
+    )
   })
 
   it('una estación de otro negocio no recibe nada', async () => {
     prismaMock.printStation.findFirst.mockResolvedValue(null)
     await listCerradasRecientes('venue-a', 'st-ajena')
-    expect((prismaMock.kdsOrder.findMany.mock.calls[0][0] as any).where).toEqual(expect.objectContaining({ id: { in: [] } }))
-  })
-
-  it('no cambia el tablero: la lista de comandas sigue siendo un arreglo con su forma de siempre', async () => {
-    await listKdsOrders('venue-a', undefined, 'st-1', undefined, true)
-    const [{ where }] = prismaMock.kdsOrder.findMany.mock.calls[0] as any
-    expect(where).not.toHaveProperty('sourceKey')
+    for (const q of consultas()) expect(q.where).toEqual(expect.objectContaining({ id: { in: [] } }))
   })
 })

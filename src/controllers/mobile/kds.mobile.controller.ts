@@ -62,13 +62,15 @@ export const listKdsOrders = async (req: Request, res: Response, next: NextFunct
             limit: req.query.limit === undefined ? kdsMobileService.KDS_LIST_MAX : Number(req.query.limit),
           }
         : undefined
+    const conCerradas = Number(req.query.finishVersion) >= 1 && (page?.offset ?? 0) === 0
     const [orders, total, cerradasRecientes] = await Promise.all([
       page
         ? kdsMobileService.listKdsOrders(venueId, status as string | undefined, estacion, page, pantallaNueva)
         : kdsMobileService.listKdsOrders(venueId, status as string | undefined, estacion, undefined, pantallaNueva),
       kdsMobileService.countKdsOrders(venueId, status as string | undefined, estacion, pantallaNueva),
-      // hz:6ee38407:D2 regla D: sólo a la pantalla nueva; las viejas no lo leen y no pagan la consulta.
-      pantallaNueva ? kdsMobileService.listCerradasRecientes(venueId, estacion) : undefined,
+      // hz:6ee38407:D2 regla D: sólo a la tablet que sabe «Terminar comanda» (`finishVersion`; las de la calle ya mandan
+      // kitchenDoneVersion desde D17) y una vez por lectura del tablero (la primera página). Las demás reciben lo de hoy.
+      conCerradas ? kdsMobileService.listCerradasRecientes(venueId, estacion) : undefined,
     ])
     // D6 de Flautas (opción B): la pantalla de esta estación acaba de leer su tablero. Sólo con el tablero ya leído; no se
     // espera ni puede tumbar la respuesta. Lo que lee el vigilante de reparto (sin estación) no es una pantalla.

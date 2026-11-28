@@ -549,9 +549,9 @@ describe('hz:6ee38407:D2 · POST /kds/orders/:id/finish', () => {
   const base = () => `/api/v1/mobile/venues/${venueId}/kds`
   const terminar = (kdsId: string, vistas: unknown, token = cocina) =>
     request(server).post(`${base()}/orders/${kdsId}/finish`).set('Authorization', `Bearer ${token}`).send({ vistas })
-  const tablero = async (stationId: string) => {
+  const tablero = async (stationId: string, extra = '') => {
     const res = await request(server)
-      .get(`${base()}/orders?stationId=${stationId}&kitchenDoneVersion=1`)
+      .get(`${base()}/orders?stationId=${stationId}&kitchenDoneVersion=1&finishVersion=1${extra}`)
       .set('Authorization', `Bearer ${cocina}`)
     expect(res.status).toBe(200)
     return res.body as { data: Array<{ id: string }>; cerradasRecientes: string[] }
@@ -592,6 +592,15 @@ describe('hz:6ee38407:D2 · POST /kds/orders/:id/finish', () => {
     const despues = await tablero(stations[0])
     expect(despues.data.some(k => k.id === kdsId)).toBe(false)
     expect(despues.cerradasRecientes).toContain(sourceKey)
+    // Las tablets de la calle (sólo kitchenDoneVersion, sin finishVersion) y las páginas siguientes reciben la respuesta de hoy.
+    const calle = await request(server)
+      .get(`${base()}/orders?stationId=${stations[0]}&kitchenDoneVersion=1&urgencyVersion=1`)
+      .set('Authorization', `Bearer ${cocina}`)
+    expect(calle.status).toBe(200)
+    expect(calle.body).not.toHaveProperty('cerradasRecientes')
+    const siguiente = await tablero(stations[0], '&urgencyVersion=1&offset=1&limit=100')
+    expect(siguiente).not.toHaveProperty('cerradasRecientes')
+    expect((await tablero(stations[0], '&urgencyVersion=1&offset=0&limit=100')).cerradasRecientes).toContain(sourceKey)
     const reciente = (await recientes(stations[0])).find(k => k.id === kdsId)
     expect(reciente?.completedAt).toEqual(expect.any(String))
 

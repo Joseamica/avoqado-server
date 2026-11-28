@@ -70,22 +70,37 @@ it('sólo la pantalla que pide kitchenDoneVersion deja de recibir lo terminado y
   expect(mockContar.mock.calls[1][3]).toBe(false)
 })
 
-// hz:6ee38407:D2 regla D: los folios que la cocina cerró van APARTE del arreglo de comandas; las apps viejas no lo leen.
-it('la pantalla nueva recibe cerradasRecientes junto a data (que sigue siendo el arreglo); la vieja no y no se consulta', async () => {
+// hz:6ee38407:D2 regla D: los folios que la cocina cerró van APARTE del arreglo de comandas, sólo a la tablet que anuncia
+// `finishVersion=1` (las de la calle ya mandan kitchenDoneVersion=1 desde D17 y no deben pagar la consulta) y en la primera página.
+it('con finishVersion=1 en la primera página: cerradasRecientes junto a data (que sigue siendo el arreglo)', async () => {
   mockListar.mockResolvedValue([{ id: 'k1' }])
   mockCerradas.mockResolvedValue(['round:a:st_cocina'])
-  const nueva = res()
-  await listKdsOrders(req({ stationId: 'st_cocina', urgencyVersion: '1', kitchenDoneVersion: '1' }), nueva, jest.fn())
-  expect(mockCerradas).toHaveBeenCalledWith('venue-1', 'st_cocina')
-  expect(nueva.json).toHaveBeenCalledWith(
-    expect.objectContaining({ success: true, data: [{ id: 'k1' }], cerradasRecientes: ['round:a:st_cocina'] }),
-  )
+  for (const query of <Array<Record<string, string>>>[
+    { stationId: 'st_cocina', urgencyVersion: '1', kitchenDoneVersion: '1', finishVersion: '1' },
+    { stationId: 'st_cocina', urgencyVersion: '1', kitchenDoneVersion: '1', finishVersion: '1', offset: '0' },
+    { stationId: 'st_cocina', kitchenDoneVersion: '1', finishVersion: '1' }, // tablero sin páginas
+  ]) {
+    mockCerradas.mockClear()
+    const r = res()
+    await listKdsOrders(req(query), r, jest.fn())
+    expect(mockCerradas).toHaveBeenCalledWith('venue-1', 'st_cocina')
+    expect(r.json).toHaveBeenCalledWith(
+      expect.objectContaining({ success: true, data: [{ id: 'k1' }], cerradasRecientes: ['round:a:st_cocina'] }),
+    )
+  }
+})
 
-  mockCerradas.mockClear()
-  const vieja = res()
-  await listKdsOrders(req({ stationId: 'st_cocina', urgencyVersion: '1' }), vieja, jest.fn())
+it.each([
+  [
+    'sin finishVersion (las apps de la calle con kitchenDoneVersion)',
+    { stationId: 'st_cocina', urgencyVersion: '1', kitchenDoneVersion: '1' },
+  ],
+  ['una página siguiente', { stationId: 'st_cocina', urgencyVersion: '1', kitchenDoneVersion: '1', finishVersion: '1', offset: '100' }],
+])('%s: la respuesta es la de hoy, sin cerradasRecientes ni su consulta', async (_caso, query) => {
+  const r = res()
+  await listKdsOrders(req(query as Record<string, string>), r, jest.fn())
   expect(mockCerradas).not.toHaveBeenCalled()
-  expect(vieja.json.mock.calls[0][0]).not.toHaveProperty('cerradasRecientes')
+  expect(r.json.mock.calls[0][0]).not.toHaveProperty('cerradasRecientes')
 })
 
 it('la caja lee las pantallas desconectadas de su negocio', async () => {

@@ -311,19 +311,39 @@ export const KDS_CERRADAS_RECIENTES_MAX = 200
 
 export async function listCerradasRecientes(venueId: string, stationId?: string): Promise<string[]> {
   const desde = new Date(Date.now() - RECIENTES_VENTANA_MS)
-  const filas = await prisma.kdsOrder.findMany({
-    // ponytail: sin índice por `kitchenDoneAt`; lee por el índice del venue y la hora filtra. Si el canario lo marca caro,
-    // `@@index([venueId, kitchenDoneAt])` (su propia migración CONCURRENTLY).
-    where: {
-      ...(await filtroDelTablero(venueId, VALID_STATUSES as KdsOrderStatus[], stationId)),
-      sourceKey: { not: null },
-      OR: [{ kitchenDoneAt: { gte: desde } }, { archivedAt: { gte: desde } }],
-    },
-    select: { sourceKey: true },
-    orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
-    take: KDS_CERRADAS_RECIENTES_MAX,
-  })
-  return filas.flatMap(f => (f.sourceKey ? [f.sourceKey] : []))
+  const consulta = async (
+    statuses: KdsOrderStatus[],
+    extra: Prisma.KdsOrderWhereInput,
+    orderBy: Prisma.KdsOrderOrderByWithRelationInput[],
+  ) =>
+    prisma.kdsOrder.findMany({
+      where: { ...(await filtroDelTablero(venueId, statuses, stationId)), sourceKey: { not: null }, ...extra },
+      select: { sourceKey: true },
+      orderBy,
+      take: KDS_CERRADAS_RECIENTES_MAX,
+    })
+  // Dos consultas y no un OR: cada una entra por un índice que ya existe (sin migración).
+  const [archivadas, terminadas] = await Promise.all([
+    // `@@index([archivedAt, status, createdAt])`: sólo recorre lo archivado en la última hora.
+    consulta(VALID_STATUSES as KdsOrderStatus[], { archivedAt: { gte: desde } }, [{ archivedAt: 'desc' }, { id: 'desc' }]),
+    // `@@index([venueId, preparationVersion, status, id])`: sólo v1 lleva kitchenDoneAt.
+    // ponytail: ese índice no tiene la hora, así que recorre TODAS las v1 READY/COMPLETED del negocio (crecen con cada comanda con
+    // tiempos y no se borran) y filtra por `kitchenDoneAt`. Techo: las v1 terminadas de su historia. Arreglo:
+    // `@@index([venueId, kitchenDoneAt])` CONCURRENTLY en su propia migración.
+    consulta([KdsStatus.READY, KdsStatus.COMPLETED] as KdsOrderStatus[], { preparationVersion: 1, kitchenDoneAt: { gte: desde } }, [
+      { kitchenDoneAt: 'desc' },
+      { id: 'desc' },
+    ]),
+  ])
+  if (archivadas.length === KDS_CERRADAS_RECIENTES_MAX || terminadas.length === KDS_CERRADAS_RECIENTES_MAX) {
+    logger.warn('KDS: cerradasRecientes llegó al tope; la tablet puede conservar alguna copia local de más', {
+      venueId,
+      stationId,
+      archivadas: archivadas.length,
+      terminadas: terminadas.length,
+    })
+  }
+  return [...new Set([...archivadas, ...terminadas].map(f => f.sourceKey!))]
 }
 
 /** «Recientes»: las últimas terminadas, para deshacer un LISTO por error (spec 2026-09-27 §7). */
