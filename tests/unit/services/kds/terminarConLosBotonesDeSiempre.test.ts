@@ -160,39 +160,45 @@ describe('«Terminar» aprieta los botones de siempre', () => {
   })
 })
 
-describe('Codex código r1 #1 #2 #4: la cadena atrasada de otra tablet contra Terminar → Deshacer', () => {
-  it('ninguno de sus pasos vuelve a cerrar la comanda; cada uno recibe la revisión que la tablet proyectó (1, 2, 3)', async () => {
+describe('Codex código r1 #1 y r4: la cadena atrasada de otra tablet contra Terminar → Deshacer', () => {
+  // La consulta a la bitácora que hace el SERVIDOR: cuántas veces se buscó un renglón de esta acción.
+  const busquedas = (action: string) =>
+    prismaMock.activityLog.findFirst.mock.calls.filter((c: any[]) => c[0].where.action === `KITCHEN_${action}`).length
+  const desenlace = (k: ReturnType<typeof cocina>, action: string, rev: number) =>
+    k.paso(action, rev, 2).then(
+      r => ({ ack: r.items[0] }),
+      e => ({ code: e.code }),
+    )
+
+  it('ningún paso vuelve a cerrar la comanda: «Liberar» es la liberación de Terminar; «Preparar» y «Listo» como en develop (conflicto)', async () => {
     const k = cocina([nueva()])
     await k.terminar()
     await k.deshacer()
     expect(k.fila()).toMatchObject({ preparation: p({ PREPARING: 2 }), preparationRevision: 4 })
+    prismaMock.activityLog.findFirst.mockClear()
 
-    const acks = []
-    for (const [action, rev] of [
-      ['RELEASE', 0],
-      ['START', 1],
-      ['READY', 2],
-    ] as const)
-      acks.push((await k.paso(action, rev, 2)).items[0])
-    expect(acks).toEqual([
-      { id: 'line-a', preparation: p({ PENDING: 2 }), preparationRevision: 1, yaAplicada: true },
-      { id: 'line-a', preparation: p({ PREPARING: 2 }), preparationRevision: 2, yaAplicada: true },
-      { id: 'line-a', preparation: p({ READY: 2 }), preparationRevision: 3, yaAplicada: true },
+    const res = [await desenlace(k, 'RELEASE', 0), await desenlace(k, 'START', 1), await desenlace(k, 'READY', 2)]
+    expect(res).toEqual([
+      { ack: { id: 'line-a', preparation: p({ PENDING: 2 }), preparationRevision: 1, yaAplicada: true } },
+      { code: 'PREPARATION_CONFLICT' },
+      { code: 'PREPARATION_CONFLICT' },
     ])
+    // Un «Preparar» o «Listo» atrasado ya no consulta la bitácora (Codex código r4 #1 y #2): conflicto inmediato, como develop.
+    expect(busquedas('START') + busquedas('READY')).toBe(0)
     // «Deshacer» manda: la fila y la comanda siguen como las dejó.
     expect(k.fila()).toMatchObject({ preparation: p({ PREPARING: 2 }), preparationRevision: 4 })
     expect(k.comanda()).toMatchObject({ status: 'PREPARING', kitchenDoneAt: null })
   })
 
-  it('sin «Deshacer», la misma cadena también recibe 1, 2, 3 (lo que una app instalada ya proyectó)', async () => {
+  it('sin «Deshacer», la misma cadena: «Liberar» rev 1, «Preparar» conflicto y «Listo» justo una revisión atrás como develop (rev 3)', async () => {
     const k = cocina([nueva()])
     await k.terminar()
-    const revs = [
-      (await k.paso('RELEASE', 0, 2)).items[0].preparationRevision,
-      (await k.paso('START', 1, 2)).items[0].preparationRevision,
-      (await k.paso('READY', 2, 2)).items[0].preparationRevision,
-    ]
-    expect(revs).toEqual([1, 2, 3])
+    const res = [await desenlace(k, 'RELEASE', 0), await desenlace(k, 'START', 1), await desenlace(k, 'READY', 2)]
+    expect(res).toEqual([
+      { ack: { id: 'line-a', preparation: p({ PENDING: 2 }), preparationRevision: 1, yaAplicada: true } },
+      { code: 'PREPARATION_CONFLICT' },
+      { ack: { id: 'line-a', preparation: p({ READY: 2 }), preparationRevision: 3, yaAplicada: true } },
+    ])
     expect(k.fila().preparationRevision).toBe(3)
   })
 
@@ -325,14 +331,25 @@ describe('el reconocedor por historia no se vuelve un perdón general', () => {
     })
   })
 
-  it('Codex r3 R3-3: si falla la consulta que develop no hacía (revisión más vieja que la anterior), es el conflicto de develop, no RETRY', async () => {
+  it('Codex r3 R3-3: si falla la consulta del «Liberar» atrasado contra Terminar, es el conflicto de develop, no RETRY', async () => {
+    const k = cocina([nueva()])
+    await k.terminar()
+    prismaMock.activityLog.findFirst.mockRejectedValueOnce(new Error('Connection terminated unexpectedly'))
+    await expect(k.paso('RELEASE', 0, 2)).rejects.toMatchObject({ code: 'PREPARATION_CONFLICT' })
+  })
+
+  it('Codex r4 #1 (R3-2): un «Preparar» atrasado no se da por hecho aunque Terminar escribió uno idéntico (cancelación en medio)', async () => {
     const k = cocina([nueva({ preparation: p({ PENDING: 2 }) })])
-    await k.paso('START', 0, 2) // otra pantalla prepara y marca listo (rev 2)
-    await k.paso('READY', 1, 2)
-    prismaMock.activityLog.findFirst.mockRejectedValueOnce(new Error('Connection terminated unexpectedly'))
+    // Una pantalla sin red guardó «Preparar 1» (0) y «Preparar 1» (1). La caja cancela una pieza y la cocina termina la otra.
+    await applyKitchenPreparation(
+      'venue-a',
+      'order-a',
+      { action: 'CANCEL', reason: 'Se fue la mesa', items: [{ id: 'line-a', expectedRevision: 0, quantity: 1, from: 'PENDING' }] },
+      'staff-caja',
+    )
+    await k.terminar()
     await expect(k.paso('START', 0, 1)).rejects.toMatchObject({ code: 'PREPARATION_CONFLICT' })
-    prismaMock.activityLog.findFirst.mockRejectedValueOnce(new Error('Connection terminated unexpectedly'))
-    await expect(k.paso('READY', 0, 2)).rejects.toMatchObject({ code: 'PREPARATION_CONFLICT' })
+    await expect(k.paso('START', 1, 1)).rejects.toMatchObject({ code: 'PREPARATION_CONFLICT' })
   })
 
   it('Codex r5 #5 (develop): en la consulta que develop sí hacía (revisión + 1, ya cumplido), el error de la base sigue subiendo', async () => {

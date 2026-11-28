@@ -100,17 +100,16 @@ const sinError = <T>(f: () => T): T | null => {
 }
 
 /**
- * Un avance que llega con la revisión vieja y que ya está hecho se contesta como éxito sin cambiar nada (`yaAplicada`). Una sola
- * consulta a la bitácora por fila: la entrada `KITCHEN_<acción>` de esa fila en la revisión `expectedRevision + 1`, cuya transición
- * es IDÉNTICA a la pedida (mismo estado de partida, misma cantidad y mismo origen dan el mismo resultado). Dos casos:
- * - **La escribió «Terminar comanda»** (`desdeTerminar`, hz:6ee38407:D2, dirección del 28-nov; reemplaza la regla A): «Liberar»,
- *   «Preparar» o «Listo», aunque después haya habido otros cambios (un «Deshacer» se queda: el ACK no escribe). Lleva la revisión y
- *   el estado de esa entrada, que es lo que la tablet proyectó. Sólo si ese paso vació su estado de origen.
- * - **Cualquier otra** (QA del conjunto, Flautas, 20-nov; igual que `develop`): sólo «Liberar» o «Marcar listo», sólo si nadie tocó
- *   la fila después (la revisión actual es justo la siguiente; un ACK con otra revisión podía sacar otro papel «LIBERAR», Codex r4)
- *   y lo pedido ya se cumple entero (`accionYaCumplida`). Contesta la fila como está.
- * Cualquier otro caso es el conflicto de siempre. Un error de la base (desconexión) sube y la cola lo reintenta sólo en la consulta
- * que develop ya hacía (Codex r5 #5); en las demás es el conflicto de develop (Codex código r3 R3-3).
+ * QA del conjunto (Flautas, 20-nov-2026): la caja y la cocina liberan el MISMO tiempo (o dos pantallas marcan listo lo mismo) casi a
+ * la vez; la segunda llega con la revisión vieja. Es la MISMA petición, y se contesta como éxito sin cambiar nada, sólo si (Codex r4):
+ * - es «Liberar» o «Marcar listo» y lo pedido ya se cumple entero (`accionYaCumplida`: nada retenido, o nada preparando);
+ * - la revisión actual es justo la siguiente a la esperada (nadie más tocó la fila después; un ACK con otra revisión podía sacar otro
+ *   papel «LIBERAR» en la caja);
+ * - y esa revisión la escribió la MISMA acción, aplicada desde el mismo estado con la misma cantidad y el mismo origen (su bitácora):
+ *   así una cancelación en medio o una transición inválida siguen siendo conflicto.
+ * hz:6ee38407:D2 (Codex código r4): ÚNICA extensión, el «Liberar» atrasado de la caja contra «Terminar comanda», que escribe
+ * Liberar → Preparar → Listo de un jalón (la revisión actual queda 2 o 3 adelante). Ver `liberacionQueHizoTerminar`.
+ * Un «Preparar» o «Listo» atrasado se porta exactamente como en develop. Cualquier otro caso es el conflicto de siempre.
  */
 async function yaLaHizoOtroAparato(
   tx: Prisma.TransactionClient,
@@ -123,46 +122,69 @@ async function yaLaHizoOtroAparato(
   },
 ): Promise<{ preparation: PreparationCounts; preparationRevision: number } | null> {
   const { row, action, item } = a
-  if (action !== 'RELEASE' && action !== 'START' && action !== 'READY') return null
-  const revision = item.expectedRevision + 1
+  if (action === 'RELEASE' && row.preparationRevision > item.expectedRevision + 1) return liberacionQueHizoTerminar(tx, a)
+  if ((action !== 'RELEASE' && action !== 'READY') || row.preparationRevision !== item.expectedRevision + 1) return null
+  // Progreso ilegible o transición inválida: el conflicto de siempre. Un error de la base (desconexión) NO se atrapa: sube y la cola
+  // lo reintenta como cualquier error transitorio, en vez de volverse un rechazo definitivo (Codex r5 #5).
   const hoy = sinError(() => parsePreparation(row.preparation, row.quantity))
-  // La consulta que develop ya hacía: «Liberar»/«Listo» justo una revisión atrás y ya cumplido. Ahí un error de la base sube y la
-  // cola lo reintenta (Codex r5 #5). En los demás casos develop contestaba conflicto sin consultar; si esta consulta extra falla,
-  // se contesta ese mismo conflicto y no un RETRY que pausaría el carril de la tablet (Codex código r3 R3-3).
-  const developConsultaba =
-    (action === 'RELEASE' || action === 'READY') &&
-    row.preparationRevision === revision &&
-    hoy != null &&
-    accionYaCumplida(action, hoy, item.quantity)
-  let bitacora: { data: Prisma.JsonValue } | null
-  try {
-    bitacora = await tx.activityLog.findFirst({
-      where: {
-        venueId: a.venueId,
-        entity: 'KdsOrderItem',
-        entityId: a.orderId,
-        action: `KITCHEN_${action}`,
-        data: { path: ['items'], array_contains: [{ id: row.id, revision }] },
-      },
-      select: { data: true },
-      orderBy: { createdAt: 'desc' },
-    })
-  } catch (error) {
-    if (developConsultaba) throw error
-    return null
-  }
-  const datos = bitacora?.data as {
-    desdeTerminar?: boolean
-    items?: Array<{ id: string; revision: number; before: PreparationCounts; after: PreparationCounts }>
-  } | null
-  const anterior = (datos?.items ?? []).find(i => i.id === row.id && i.revision === revision)
-  if (!anterior?.before || !anterior.after) return null
+  if (!hoy || !accionYaCumplida(action, hoy, item.quantity)) return null
+  const anterior = await entradaDeLaBitacora(tx, a, row.preparationRevision)
+  if (!anterior) return null
   const misma = sinError(() => transitionPreparation(anterior.before, action, item.quantity, item.from))
+  return misma != null && PREPARATION_STATES.every(s => misma[s] === anterior.after[s])
+    ? { preparation: hoy, preparationRevision: row.preparationRevision }
+    : null
+}
+
+type EntradaDeLaBitacora = { id: string; revision: number; before: PreparationCounts; after: PreparationCounts }
+
+/** La entrada `KITCHEN_<acción>` de esa fila en esa revisión (una consulta indexada), con la marca de «Terminar». */
+async function entradaDeLaBitacora(
+  tx: Prisma.TransactionClient,
+  a: { venueId: string; orderId: string; row: { id: string }; action: PreparationAction },
+  revision: number,
+): Promise<(EntradaDeLaBitacora & { desdeTerminar: boolean }) | null> {
+  const bitacora = await tx.activityLog.findFirst({
+    where: {
+      venueId: a.venueId,
+      entity: 'KdsOrderItem',
+      entityId: a.orderId,
+      action: `KITCHEN_${a.action}`,
+      data: { path: ['items'], array_contains: [{ id: a.row.id, revision }] },
+    },
+    select: { data: true },
+    orderBy: { createdAt: 'desc' },
+  })
+  const datos = bitacora?.data as { desdeTerminar?: boolean; items?: EntradaDeLaBitacora[] } | null
+  const anterior = (datos?.items ?? []).find(i => i.id === a.row.id && i.revision === revision)
+  return anterior?.before && anterior.after ? { ...anterior, desdeTerminar: datos?.desdeTerminar === true } : null
+}
+
+/**
+ * hz:6ee38407:D2 (dirección del 28-nov, acotada por Codex código r4): la caja encoló «Liberar» y, antes de que llegara, la cocina tocó
+ * «Terminar comanda». Si la entrada `KITCHEN_RELEASE` de esa fila en `expectedRevision + 1` la escribió «Terminar» (`desdeTerminar`),
+ * es la misma liberación (transición idéntica y vació lo retenido): ACK sin cambios con la revisión y el estado de esa entrada, sin
+ * segundo papel. Un «Deshacer» posterior no cambia nada (el ACK no escribe). Develop aquí contestaba conflicto sin consultar, así que
+ * si la consulta falla se contesta ese conflicto (Codex código r3 R3-3).
+ */
+async function liberacionQueHizoTerminar(
+  tx: Prisma.TransactionClient,
+  a: {
+    venueId: string
+    orderId: string
+    row: { id: string }
+    action: PreparationAction
+    item: { quantity: number; expectedRevision: number; from?: PreparationState }
+  },
+): Promise<{ preparation: PreparationCounts; preparationRevision: number } | null> {
+  const revision = a.item.expectedRevision + 1
+  const anterior = await entradaDeLaBitacora(tx, a, revision).catch(() => null)
+  if (!anterior?.desdeTerminar) return null
+  const misma = sinError(() => transitionPreparation(anterior.before, 'RELEASE', a.item.quantity, a.item.from))
   if (!misma || !PREPARATION_STATES.every(s => misma[s] === anterior.after[s])) return null
-  if (datos?.desdeTerminar === true) {
-    return accionYaCumplida(action, anterior.after, item.quantity) ? { preparation: anterior.after, preparationRevision: revision } : null
-  }
-  return developConsultaba ? { preparation: hoy!, preparationRevision: row.preparationRevision } : null
+  return accionYaCumplida('RELEASE', anterior.after, a.item.quantity)
+    ? { preparation: anterior.after, preparationRevision: revision }
+    : null
 }
 
 /** Same reducer for every client. Exact selections, revision CAS, and audit are one atomic operation. */

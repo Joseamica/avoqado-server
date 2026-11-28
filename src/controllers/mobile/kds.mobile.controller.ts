@@ -38,6 +38,9 @@ export const getKitchenPreparation = async (req: Request, res: Response, next: N
   }
 }
 
+/** hz:6ee38407:D2 (Codex código r4 #7): lo más que el tablero espera a los folios cerrados antes de salir sin ellos. */
+const KDS_CERRADAS_TOPE_MS = 1500
+
 /**
  * List active KDS orders for a venue
  * AUTHENTICATED endpoint - requires valid JWT
@@ -66,12 +69,22 @@ export const listKdsOrders = async (req: Request, res: Response, next: NextFunct
     // hz:6ee38407:D2 regla D: sólo a la tablet que sabe «Terminar comanda» (`finishVersion`; las de la calle ya mandan
     // kitchenDoneVersion desde D17), en cualquier página (Codex código r1 #7: la que se queda en la página 2 también la necesita;
     // ANDROID lo pide una vez por vuelta del sondeo). Tope de 200 por consulta, avisado en el log. Las demás reciben lo de hoy.
-    // Arranca junto con el tablero (Codex código r3 #8) y, si falla, el tablero contesta igual sin el campo (r2 #8).
+    // Arranca junto con el tablero (Codex código r3 #8). Si falla o tarda más de KDS_CERRADAS_TOPE_MS (Codex código r4 #7), el
+    // tablero contesta igual sin el campo (la tablet lo pide en la siguiente vuelta). `Promise.race` atiende también a la consulta que
+    // pierde, así que su rechazo tardío no queda sin atender.
+    let tope: NodeJS.Timeout | undefined
     const cerradas = conCerradas
-      ? kdsMobileService.listCerradasRecientes(venueId, estacion).catch(error => {
-          logger.warn('KDS: no se pudo leer cerradasRecientes; el tablero sale sin ese campo', { venueId, stationId: estacion, error })
-          return undefined
-        })
+      ? Promise.race([
+          kdsMobileService.listCerradasRecientes(venueId, estacion),
+          new Promise<never>((_, rechazar) => {
+            tope = setTimeout(() => rechazar(new Error(`sin respuesta en ${KDS_CERRADAS_TOPE_MS} ms`)), KDS_CERRADAS_TOPE_MS)
+          }),
+        ])
+          .catch(error => {
+            logger.warn('KDS: no se pudo leer cerradasRecientes; el tablero sale sin ese campo', { venueId, stationId: estacion, error })
+            return undefined
+          })
+          .finally(() => clearTimeout(tope))
       : undefined
     const [orders, total] = await Promise.all([
       page

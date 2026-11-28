@@ -657,7 +657,7 @@ describe('hz:6ee38407:D2 · POST /kds/orders/:id/finish', () => {
       })),
     })
 
-  test('Codex código r1 #1: la cadena atrasada «Liberar → Preparar → Listo» después de Terminar y Deshacer no vuelve a cerrar', async () => {
+  test('Codex código r1 #1: la cadena atrasada «Liberar → Preparar → Listo» después de Terminar y Deshacer no vuelve a cerrar (r4)', async () => {
     const { order, rows } = await fixture()
     const kdsId = rows[0].kdsOrderId
     expect((await terminar(kdsId, await vistasDe(kdsId))).status).toBe(200)
@@ -673,13 +673,14 @@ describe('hz:6ee38407:D2 · POST /kds/orders/:id/finish', () => {
       [rows[0].id, 'START', 1, 2],
       [rows[0].id, 'READY', 2, 2],
     ])
-    // Cada uno con la revisión que la tablet proyectó (#2, #4): lo que habría recibido si hubiera llegado a tiempo.
+    // «Liberar» es la liberación que escribió Terminar (rev 1, sin segundo papel); «Preparar» y «Listo» atrasados, como en develop:
+    // conflicto (Codex código r4). Ninguno vuelve a cerrar la comanda.
     expect(
-      acks.map(a => [a.status, (a.result as any)?.items?.[0]?.preparationRevision, (a.result as any)?.items?.[0]?.yaAplicada]),
+      acks.map(a => [a.status, a.errorCode, (a.result as any)?.items?.[0]?.preparationRevision, (a.result as any)?.items?.[0]?.yaAplicada]),
     ).toEqual([
-      ['ACKED', 1, true],
-      ['ACKED', 2, true],
-      ['ACKED', 3, true],
+      ['ACKED', undefined, 1, true],
+      ['REJECTED', 'PREPARATION_CONFLICT', undefined, undefined],
+      ['REJECTED', 'PREPARATION_CONFLICT', undefined, undefined],
     ])
     expect(await prisma.kdsOrderItem.findUniqueOrThrow({ where: { id: rows[0].id } })).toMatchObject({
       preparationRevision: 4,
@@ -688,7 +689,7 @@ describe('hz:6ee38407:D2 · POST /kds/orders/:id/finish', () => {
     expect((await tablero(stations[0])).data.some(k => k.id === kdsId)).toBe(true)
   })
 
-  test('Codex código r1 #3: dos estaciones con una retenida; lo idéntico a Terminar se reconoce y la revisión futura espera', async () => {
+  test('Codex código r1 #3: dos estaciones con una retenida; los pasos atrasados como en develop y la revisión futura espera', async () => {
     const { order, rows, act } = await fixture(2)
     await act('RELEASE', 1) // cada estación: 1 retenido y 1 pendiente (revisión 1)
     const [estaFila] = rows
@@ -698,19 +699,19 @@ describe('hz:6ee38407:D2 · POST /kds/orders/:id/finish', () => {
       preparation: { HELD: 1, READY: 1 },
     })
     const acks = await cola(order.id, [
-      [estaFila.id, 'START', 1, 1], // idéntico al «Preparar» de Terminar
-      [estaFila.id, 'READY', 2, 1], // idéntico a su «Listo»
+      [estaFila.id, 'START', 1, 1], // «Preparar» atrasado: conflicto, como en develop (Codex código r4)
+      [estaFila.id, 'READY', 2, 1], // «Listo» justo una revisión atrás y ya cumplido: la regla de develop lo reconoce
       [estaFila.id, 'START', 3, 1], // ya no hay nada pendiente: el conflicto de hoy
       [estaFila.id, 'READY', 4, 1], // revisión que nadie va a escribir: espera (como en develop)
     ])
     // El último pide una revisión que nadie va a escribir: espera, como en develop (Codex código r2 N3/N4; deuda anotada).
     expect(acks.map(a => [a.status, a.errorCode])).toEqual([
-      ['ACKED', undefined],
+      ['REJECTED', 'PREPARATION_CONFLICT'],
       ['ACKED', undefined],
       ['REJECTED', 'PREPARATION_CONFLICT'],
       ['RETRY', 'PREPARATION_REVISION_PENDING'],
     ])
-    expect(acks.slice(0, 2).map(a => (a.result as any)?.items?.[0]?.preparationRevision)).toEqual([2, 3])
+    expect((acks[1].result as any)?.items?.[0]?.preparationRevision).toBe(3)
     expect(await prisma.kdsOrderItem.findUniqueOrThrow({ where: { id: estaFila.id } })).toMatchObject({ preparationRevision: 3 })
   })
 

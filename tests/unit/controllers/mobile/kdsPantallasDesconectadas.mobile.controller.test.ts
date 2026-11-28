@@ -135,6 +135,38 @@ it('mientras cerradasRecientes sigue en curso, la lectura de la pantalla ya qued
   expect(r.json).toHaveBeenCalledWith(expect.objectContaining({ cerradasRecientes: ['round:a:st_cocina'] }))
 })
 
+// Codex código r4 #7: una consulta de folios cerrados colgada no retiene el tablero: a los 1500 ms sale sin el campo.
+it('si cerradasRecientes nunca contesta, el tablero sale a los 1500 ms sin ese campo y deja un aviso', async () => {
+  mockListar.mockResolvedValue([{ id: 'k1' }])
+  mockCerradas.mockReturnValue(new Promise<string[]>(() => undefined))
+  ;(logger.warn as jest.Mock).mockClear()
+  const r = res()
+  const inicio = Date.now()
+  await listKdsOrders(req({ stationId: 'st_cocina', kitchenDoneVersion: '1', finishVersion: '1' }), r, jest.fn())
+  expect(Date.now() - inicio).toBeGreaterThanOrEqual(1400)
+  expect(Date.now() - inicio).toBeLessThan(5000)
+  expect(r.status).toHaveBeenCalledWith(200)
+  expect(r.json.mock.calls[0][0]).toMatchObject({ success: true, data: [{ id: 'k1' }] })
+  expect(r.json.mock.calls[0][0]).not.toHaveProperty('cerradasRecientes')
+  expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('cerradasRecientes'), expect.objectContaining({ venueId: 'venue-1' }))
+}, 10_000)
+
+// La consulta que pierde la carrera y falla después no deja un rechazo sin atender.
+it('si cerradasRecientes falla DESPUÉS del tope, no queda un rechazo sin atender', async () => {
+  let fallar: (e: Error) => void = () => undefined
+  mockCerradas.mockReturnValue(new Promise<string[]>((_, rechazar) => (fallar = rechazar)))
+  const sinAtender = jest.fn()
+  process.on('unhandledRejection', sinAtender)
+  try {
+    await listKdsOrders(req({ stationId: 'st_cocina', kitchenDoneVersion: '1', finishVersion: '1' }), res(), jest.fn())
+    fallar(new Error('statement timeout'))
+    await new Promise(listo => setTimeout(listo, 50))
+    expect(sinAtender).not.toHaveBeenCalled()
+  } finally {
+    process.off('unhandledRejection', sinAtender)
+  }
+}, 10_000)
+
 it('la caja lee las pantallas desconectadas de su negocio', async () => {
   const data = { hayPantallas: true, pantallas: ['st_cocina'], completo: true, desconectadas: [{ id: 'st_cocina', name: 'COCINA 1' }] }
   mockDesconectadas.mockResolvedValue(data)
