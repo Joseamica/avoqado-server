@@ -1,6 +1,6 @@
 import { Resend } from 'resend'
 import logger from '../config/logger'
-import { isDeliverableRecipient } from '../utils/undeliverableEmail'
+import { correoParcial, isDeliverableRecipient } from '../utils/undeliverableEmail'
 import { omitirPorDemo } from './demo/candadoDemo'
 import { zonaValida } from '../utils/datetime'
 import { descargarAppHtml, descargarAppTexto } from './emailDescargarApp'
@@ -42,6 +42,11 @@ interface EmailOptions {
    * proceso murió sin saber si el envío había salido.
    */
   idempotencyKey?: string
+  /**
+   * Correos con un código de un solo uso (kiosco): sus logs no llevan el destinatario completo (`an•••@dominio`), ni el asunto.
+   * Sin esto, todo se registra igual que siempre.
+   */
+  logSeguro?: boolean
 }
 
 /**
@@ -587,7 +592,14 @@ class EmailService {
     // reserved TLDs) never reach Resend: every attempt is another bounce against
     // the reputation shared with real transactional mail.
     // See src/utils/undeliverableEmail.ts.
-    if (!isDeliverableRecipient(options.to, 'emailService.sendEmail', { subject: options.subject })) {
+    if (
+      !isDeliverableRecipient(
+        options.to,
+        'emailService.sendEmail',
+        options.logSeguro ? undefined : { subject: options.subject },
+        options.logSeguro,
+      )
+    ) {
       return false
     }
     // Negocios demo (capa 2): ni el negocio demo ni sus usuarios @demo.avoqado.io reciben correo de verdad.
@@ -617,14 +629,18 @@ class EmailService {
       const result = await resend.emails.send(emailPayload, options.idempotencyKey ? { idempotencyKey: options.idempotencyKey } : undefined)
 
       if (result.error) {
-        logger.error('📧 Failed to send email:', result.error)
+        // El rechazo de Resend puede repetir el destinatario o el asunto en su mensaje: con `logSeguro` sólo queda su nombre.
+        if (options.logSeguro) logger.error('📧 Failed to send email', { to: correoParcial(options.to), error: result.error.name })
+        else logger.error('📧 Failed to send email:', result.error)
         return false
       }
 
-      logger.info('📧 Email sent successfully:', { id: result.data?.id, to: options.to })
+      if (options.logSeguro) logger.info('📧 Email sent successfully', { id: result.data?.id, to: correoParcial(options.to) })
+      else logger.info('📧 Email sent successfully:', { id: result.data?.id, to: options.to })
       return true
     } catch (error) {
-      logger.error('📧 Failed to send email:', error)
+      if (options.logSeguro) logger.error('📧 Failed to send email', { to: correoParcial(options.to), error: (error as Error)?.name })
+      else logger.error('📧 Failed to send email:', error)
       return false
     }
   }
@@ -5872,6 +5888,17 @@ Equipo de Avoqado`
       subject: `${code} es tu código de acceso`,
       html: `<p>Tu código de acceso es <strong style="font-size:20px">${code}</strong>.</p><p>Vence en 10 minutos. Si no lo pediste, ignora este correo.</p>`,
       text: `Tu código de acceso es ${code}. Vence en 10 minutos.`,
+    })
+  }
+
+  /** Kiosco de llegadas: el código por correo. El asunto no lo lleva y los logs no dejan rastro del destinatario ni del código. */
+  async sendKioskCodeEmail(email: string, code: string): Promise<boolean> {
+    return this.sendEmail({
+      to: email,
+      subject: 'Tu código de llegada',
+      html: `<p>Tu código para registrar tu llegada es <strong style="font-size:20px">${code}</strong>. Sirve mientras esté abierto el registro de tu clase.</p>`,
+      text: `Tu código para registrar tu llegada es ${code}. Sirve mientras esté abierto el registro de tu clase.`,
+      logSeguro: true,
     })
   }
 
