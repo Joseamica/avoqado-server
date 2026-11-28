@@ -139,7 +139,7 @@ export async function rechazarUnionDePosViejo(
 ): Promise<void> {
   if (porCuenta || !origen.tableId || origen.table?.isTabSlot !== true) return
   const vivas = await db.order.count({ where: { tableId: origen.tableId, status: { notIn: [...ESTADOS_FUERA_DE_LA_MESA] } } })
-  if (vivas > 1) throw new ConflictError('Actualiza el POS para unir cuentas de barra separadas', 'TAB_SLOT_MERGE_NEEDS_UPDATE')
+  if (vivas > 1) throw new ConflictError('Actualiza la app para unir cuentas de barra separadas', 'TAB_SLOT_MERGE_NEEDS_UPDATE')
 }
 
 const INTENTOS = 3

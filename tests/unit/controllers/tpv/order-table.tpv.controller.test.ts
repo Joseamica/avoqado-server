@@ -269,7 +269,7 @@ describe('order-table.tpv.controller — mergeOrders · porCuenta (fichas de bar
 
   it('el rechazo de TPV vieja ⇒ 409 TAB_SLOT_MERGE_NEEDS_UPDATE', async () => {
     mergeOrdersMock.mockRejectedValue(
-      new ConflictError('Actualiza el POS para unir cuentas de barra separadas', 'TAB_SLOT_MERGE_NEEDS_UPDATE'),
+      new ConflictError('Actualiza la app para unir cuentas de barra separadas', 'TAB_SLOT_MERGE_NEEDS_UPDATE'),
     )
     const res = mockRes()
     await controller.mergeOrders(req({}), res)

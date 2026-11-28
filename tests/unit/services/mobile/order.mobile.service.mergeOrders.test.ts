@@ -207,7 +207,7 @@ describe('mergeOrders frees the source table even when the source order came fro
       await expect(mergeOrders(VENUE_ID, TARGET_ID, SPLIT_CHILD_SOURCE_ID, 'staff-1', { porCuenta: false })).rejects.toMatchObject({
         statusCode: 409,
         code: 'TAB_SLOT_MERGE_NEEDS_UPDATE',
-        message: 'Actualiza el POS para unir cuentas de barra separadas',
+        message: 'Actualiza la app para unir cuentas de barra separadas',
       })
       expect(prismaMock.orderItem.updateMany).not.toHaveBeenCalled()
     })

@@ -213,7 +213,7 @@ describe('MERGE_ORDERS — porCuenta', () => {
 
   it('el 409 de POS viejo ⇒ REJECTED con su código', async () => {
     ;(orderMobileService.mergeOrders as jest.Mock).mockRejectedValue(
-      new ConflictError('Actualiza el POS para unir cuentas de barra separadas', 'TAB_SLOT_MERGE_NEEDS_UPDATE'),
+      new ConflictError('Actualiza la app para unir cuentas de barra separadas', 'TAB_SLOT_MERGE_NEEDS_UPDATE'),
     )
     const acks = await unir('m-viejo', {})
     expect(acks[0]).toMatchObject({ status: 'REJECTED', errorCode: 'TAB_SLOT_MERGE_NEEDS_UPDATE' })
