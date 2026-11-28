@@ -102,10 +102,10 @@ export interface PaymentsSummary {
   note?: string
   /**
    * Redondeo de efectivo (pesos con signo) de TODOS los cobros y reembolsos del filtro, no sólo de las filas listadas: está en el cajón
-   * y no es venta ni propina. Codex código r3 #2: sin él, la fórmula del efectivo que entró daba $79.84 por dos $40.00 cobrados.
+   * y no es venta ni propina. Sólo existe en efectivo (Codex código r3 #2 y r4 #1).
    */
   cashRounding: number
-  /** Sólo cuando `cashRounding ≠ 0`: la fórmula del efectivo que entró, con el redondeo (la descripción certificada no lo dice). */
+  /** Sólo cuando `cashRounding ≠ 0`: qué es el ajuste y cómo leer el efectivo sin mezclar medios (la descripción certificada no lo dice). */
   cashRoundingNote?: string
 }
 
@@ -160,7 +160,9 @@ export function buildPaymentsSummary(groups: PaymentStatusGroup[]): PaymentsSumm
     }
   }
   if (out.cashRounding !== 0) {
-    out.cashRoundingNote = `cashRounding = ${formatoPesos(out.cashRounding)} de redondeo de efectivo (con signo; está en el cajón, no es venta ni propina). El efectivo que entró, antes de comisiones, es completed.gross + completed.tips + refunds.amount + refunds.tips + cashRounding.`
+    // Codex código r4 #1: el resumen agrupa TODOS los medios del filtro; una fórmula «del efectivo» sobre completed/refunds sumaría la
+    // tarjeta ($40.00 en efectivo + $100 con tarjeta daba $140). La nota sólo dice qué es el ajuste y cómo leer el efectivo sin mezclar.
+    out.cashRoundingNote = `cashRounding = ${formatoPesos(out.cashRounding)} de redondeo de efectivo (con signo): sólo existe en cobros con method CASH, está en el cajón y no es venta ni propina. completed y refunds incluyen todos los medios del filtro; el efectivo del cajón de cada cobro CASH es amount + tip + cashRounding de su fila, y para el total del periodo consulta con method=cash.`
   }
   return out
 }

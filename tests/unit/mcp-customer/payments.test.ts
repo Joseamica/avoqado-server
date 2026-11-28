@@ -237,9 +237,9 @@ describe('list_payments', () => {
     ])
   })
 
-  // Codex código r3 #2: el AGREGADO trae el redondeo de TODO el filtro (no sólo de las filas listadas) y la nota da la fórmula del
-  // efectivo que entró con él. `list_payments` está en una tanda del MCP certificado: su descripción no se toca.
-  it('🔴 redondeo de efectivo: dos ventas de 39.92/+0.08 con limit=1 ⇒ el agregado dice 0.16 y la nota suma 80.00', async () => {
+  // Codex código r3 #2: el AGREGADO trae el redondeo de TODO el filtro (no sólo de las filas listadas). Con sólo efectivo, el cajón
+  // suma 80.00. `list_payments` está en una tanda del MCP certificado: su descripción no se toca.
+  it('🔴 redondeo de efectivo: dos ventas de 39.92/+0.08 con limit=1 ⇒ el agregado dice 0.16 y el cajón suma 80.00', async () => {
     mockVenueFind.mockResolvedValueOnce({ timezone: 'America/Mexico_City' })
     mockGroupBy.mockResolvedValueOnce([
       {
@@ -277,6 +277,47 @@ describe('list_payments', () => {
     const { completed, refunds, cashRounding } = out.summary
     expect(Math.round((completed.gross + completed.tips + refunds.amount + refunds.tips + cashRounding) * 100) / 100).toBe(80)
     expect(out.summary.cashRoundingNote).toContain('cashRounding')
+  })
+
+  // Codex código r4 #1: sin filtro de método, el resumen mezcla medios. $40.00 en efectivo (39.92 + 0.08) y $100 con tarjeta: nada en la
+  // respuesta puede llamar «efectivo» a $140; la nota sólo dice que el ajuste es de efectivo y cómo leerlo sin mezclar.
+  it('🔴 redondeo de efectivo: $40.00 en efectivo + $100 con tarjeta ⇒ la nota no da una fórmula de efectivo que sume $140', async () => {
+    mockVenueFind.mockResolvedValueOnce({ timezone: 'America/Mexico_City' })
+    mockGroupBy.mockResolvedValueOnce([
+      {
+        status: 'COMPLETED',
+        type: 'REGULAR',
+        _count: { _all: 2 },
+        _sum: {
+          amount: new Prisma.Decimal('139.92'),
+          tipAmount: new Prisma.Decimal('0'),
+          cashRoundingAmount: new Prisma.Decimal('0.08'),
+          feeAmount: null,
+          netAmount: null,
+        },
+      },
+    ])
+    const fila = (id: string, method: string, amount: string, cashRoundingAmount: string | null) => ({
+      id,
+      status: 'COMPLETED',
+      type: 'REGULAR',
+      method,
+      source: 'APP',
+      amount: new Prisma.Decimal(amount),
+      tipAmount: new Prisma.Decimal('0'),
+      cashRoundingAmount: cashRoundingAmount === null ? null : new Prisma.Decimal(cashRoundingAmount),
+      feeAmount: null,
+      netAmount: null,
+      createdAt: new Date('2026-11-27T18:00:00Z'),
+    })
+    mockFindMany.mockResolvedValueOnce([fila('efectivo', 'CASH', '39.92', '0.08'), fila('tarjeta', 'CREDIT_CARD', '100.00', null)])
+    const out = parse(await call({ venueId: 'v1' }))
+    expect(out.summary.cashRounding).toBe(0.08)
+    const nota: string = out.summary.cashRoundingNote
+    expect(nota).toContain('CASH')
+    expect(nota).not.toMatch(/completed\.gross\s*\+/)
+    expect(nota).not.toMatch(/efectivo que entró/i)
+    expect(JSON.stringify(out)).not.toMatch(/\b140(\.0+)?\b/)
   })
 
   // D3 (10-nov-2026) · Codex r1-4: la respuesta dice si la clasificación por país DECIDIÓ la tarifa de ese cobro.
