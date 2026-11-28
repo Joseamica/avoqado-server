@@ -73,6 +73,8 @@ export interface PaymentStatusGroup {
   _sum: {
     amount: { toString(): string } | null
     tipAmount: { toString(): string } | null
+    /** Redondeo de efectivo (pesos con signo). Opcional: lo trae `list_payments`, no todo lector del resumen. */
+    cashRoundingAmount?: { toString(): string } | null
     feeAmount: { toString(): string } | null
     netAmount: { toString(): string } | null
   }
@@ -98,6 +100,13 @@ export interface PaymentsSummary {
   giftCardLoads?: { count: number; amount: number }
   /** Sólo cuando `giftCardLoads.count > 0`. */
   note?: string
+  /**
+   * Redondeo de efectivo (pesos con signo) de TODOS los cobros y reembolsos del filtro, no sólo de las filas listadas: está en el cajón
+   * y no es venta ni propina. Codex código r3 #2: sin él, la fórmula del efectivo que entró daba $79.84 por dos $40.00 cobrados.
+   */
+  cashRounding: number
+  /** Sólo cuando `cashRounding ≠ 0`: la fórmula del efectivo que entró, con el redondeo (la descripción certificada no lo dice). */
+  cashRoundingNote?: string
 }
 
 /**
@@ -115,6 +124,7 @@ export function buildPaymentsSummary(groups: PaymentStatusGroup[]): PaymentsSumm
     byStatus: {},
     completed: { count: 0, gross: 0, tips: 0, processorFees: 0, net: 0 },
     refunds: { count: 0, amount: 0, tips: 0 },
+    cashRounding: 0,
   }
   const bump = (key: string, count: number, amount: number, tips: number) => {
     const b = out.byStatus[key] ?? { count: 0, amount: 0, tips: 0 }
@@ -126,7 +136,12 @@ export function buildPaymentsSummary(groups: PaymentStatusGroup[]): PaymentsSumm
     out.count += g._count._all
     // Modern refunds: status=COMPLETED + type=REFUND, negative amount. Route them to their OWN
     // line and a synthetic 'REFUND' byStatus bucket — never into `completed` (that was the bug).
-    if (g.type === PaymentType.REFUND || g.status === TransactionStatus.REFUNDED) {
+    // El redondeo cuenta en los mismos renglones que la fórmula del efectivo (cobros completados y reembolsos), nunca en un fallido.
+    const esReembolso = g.type === PaymentType.REFUND || g.status === TransactionStatus.REFUNDED
+    if (esReembolso || g.status === TransactionStatus.COMPLETED) {
+      out.cashRounding = round2(out.cashRounding + num(g._sum.cashRoundingAmount ?? null))
+    }
+    if (esReembolso) {
       out.refunds.count += g._count._all
       out.refunds.amount = round2(out.refunds.amount + amount)
       out.refunds.tips = round2(out.refunds.tips + tips)
@@ -143,6 +158,9 @@ export function buildPaymentsSummary(groups: PaymentStatusGroup[]): PaymentsSumm
         net: round2(out.completed.net + num(g._sum.netAmount)),
       }
     }
+  }
+  if (out.cashRounding !== 0) {
+    out.cashRoundingNote = `cashRounding = ${formatoPesos(out.cashRounding)} de redondeo de efectivo (con signo; está en el cajón, no es venta ni propina). El efectivo que entró, antes de comisiones, es completed.gross + completed.tips + refunds.amount + refunds.tips + cashRounding.`
   }
   return out
 }
@@ -295,7 +313,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
           by: ['status', 'type'],
           where,
           _count: { _all: true },
-          _sum: { amount: true, tipAmount: true, feeAmount: true, netAmount: true },
+          _sum: { amount: true, tipAmount: true, cashRoundingAmount: true, feeAmount: true, netAmount: true },
         }),
         prisma.payment.findMany({
           where,
