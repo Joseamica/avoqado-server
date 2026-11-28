@@ -89,7 +89,7 @@ function sumByType(events: Array<{ type: string; amount: unknown }>, type: strin
  * está firmado y se revela: eso es justamente el diseño del conteo ciego.
  */
 function toView(session: any, incluirEsperado = false): DrawerSessionView {
-  const events: Array<{ type: string; amount: unknown }> = session.events ?? []
+  const events: Array<{ type: string; amount: unknown; cashRoundingAmount?: unknown }> = session.events ?? []
   const counted = session.actualAmount !== null && session.actualAmount !== undefined
   const revelar = incluirEsperado || session.status !== 'OPEN'
   return {
@@ -110,9 +110,7 @@ function toView(session: any, incluirEsperado = false): DrawerSessionView {
           payIns: sumByType(events, 'PAY_IN'),
           payOuts: sumByType(events, 'PAY_OUT'),
           expectedAmount: calculateExpectedAmount({ ...session, events }),
-          cashRounding: events
-            .reduce((acc, e: { cashRoundingAmount?: unknown }) => acc.plus(String(e.cashRoundingAmount ?? 0)), new Decimal(0))
-            .toNumber(),
+          cashRounding: events.reduce((acc, e) => acc.plus(String(e.cashRoundingAmount ?? 0)), new Decimal(0)).toNumber(),
         }
       : {}),
     counted,
