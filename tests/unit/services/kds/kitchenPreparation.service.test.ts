@@ -1,6 +1,11 @@
 import { prismaMock } from '../../../__helpers__/setup'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
-import { applyKitchenPreparation, listKitchenPreparation, preparationCapabilities } from '@/services/kds/kitchenPreparation.service'
+import {
+  applyKitchenPreparation,
+  finishPreparationTicket,
+  listKitchenPreparation,
+  preparationCapabilities,
+} from '@/services/kds/kitchenPreparation.service'
 import { accionYaCumplida, initialPreparation } from '@/services/kds/kitchenPreparation'
 
 jest.mock('@/services/access/basePlan.service', () => ({ venueHasFeatureAccess: jest.fn() }))
@@ -415,5 +420,288 @@ describe('accionYaCumplida (QA del conjunto: dos aparatos piden lo mismo casi a 
     expect(accionYaCumplida('READY', c({ PREPARING: 1, READY: 1 }), 1)).toBe(false)
     expect(accionYaCumplida('START', c({ PREPARING: 2 }), 2)).toBe(false)
     expect(accionYaCumplida('CANCEL', c({ CANCELLED: 2 }), 2)).toBe(false)
+  })
+})
+
+// hz:6ee38407:D2 · «Terminar comanda» desde la pantalla de cocina (sólo con internet, una transacción).
+describe('finishPreparationTicket', () => {
+  type Prep = Partial<Record<'HELD' | 'PENDING' | 'PREPARING' | 'READY' | 'DELIVERED' | 'CANCELLED', number>>
+  const p = (o: Prep) => ({ HELD: 0, PENDING: 0, PREPARING: 0, READY: 0, DELIVERED: 0, CANCELLED: 0, ...o })
+  const qty = (o: Prep) => Object.values(o).reduce((n, v) => n + (v ?? 0), 0)
+  const fila = (id: string, prep: Prep, extra: Record<string, unknown> = {}) => ({
+    id,
+    orderItemId: `oi-${id}`,
+    productName: `Producto ${id}`,
+    quantity: qty(prep),
+    preparation: p(prep),
+    preparationRevision: 3,
+    removedAt: null,
+    ...extra,
+  })
+  const vistas = (rows: Array<{ id: string; preparationRevision: number }>) =>
+    rows.map(r => ({ id: r.id, preparationRevision: r.preparationRevision }))
+  const preparar = (rows: any[], estaciones: Array<{ orderItemId: string; _count: { _all: number } }> = []) => {
+    prismaMock.kdsOrderItem.findMany.mockResolvedValue(rows)
+    prismaMock.kdsOrderItem.groupBy.mockResolvedValue(estaciones)
+  }
+  beforeEach(() => {
+    jest.clearAllMocks()
+    ;(venueHasFeatureAccess as jest.Mock).mockResolvedValue(true)
+    prismaMock.$transaction.mockImplementation(async (cb: any) => cb(prismaMock))
+    prismaMock.$queryRaw.mockResolvedValue([{ id: 'venue-a' }])
+    prismaMock.kdsOrder.findFirst.mockReset()
+    prismaMock.kdsOrder.findFirst
+      .mockResolvedValueOnce({ orderId: 'order-a' })
+      .mockResolvedValueOnce({ id: 'ticket-a', kitchenDoneAt: null, archivedAt: null })
+    prismaMock.order.findFirst.mockResolvedValue({ status: 'PENDING' })
+    prismaMock.kdsOrderItem.updateMany.mockResolvedValue({ count: 1 })
+    prismaMock.kdsOrder.updateMany.mockResolvedValue({ count: 1 })
+    prismaMock.activityLog.create.mockResolvedValue({ id: 'log' })
+  })
+
+  it('termina todas las filas vigentes (más de 100), salta las anuladas, deja la comanda READY y escribe KITCHEN_FINISH', async () => {
+    const vivas = Array.from({ length: 101 }, (_, i) => fila(`f${String(i).padStart(3, '0')}`, { HELD: 1, PENDING: 1 }))
+    const anulada = fila('anulada', { CANCELLED: 1 }, { removedAt: new Date(), productName: 'ANULADO · Agua', preparationRevision: 9 })
+    preparar([...vivas, anulada])
+    const r = await finishPreparationTicket('venue-a', 'ticket-a', 'staff-k', vistas(vivas))
+    expect(r).toMatchObject({ kdsOrderId: 'ticket-a', orderId: 'order-a', terminada: true, pendientesDeLiberar: [] })
+    expect(r.items).toHaveLength(101)
+    expect(r.items[0]).toEqual({ id: 'f000', preparation: p({ READY: 2 }), preparationRevision: 4 })
+    expect(prismaMock.kdsOrderItem.updateMany).toHaveBeenCalledTimes(101)
+    expect(prismaMock.kdsOrderItem.updateMany).toHaveBeenCalledWith({
+      where: { id: 'f000', preparationRevision: 3, removedAt: null, kdsOrder: { venueId: 'venue-a', orderId: 'order-a' } },
+      data: { preparation: p({ READY: 2 }), preparationRevision: { increment: 1 } },
+    })
+    expect(prismaMock.kdsOrderItem.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { kdsOrderId: 'ticket-a', kdsOrder: { venueId: 'venue-a', orderId: 'order-a' } }, take: 5001 }),
+    )
+    expect(prismaMock.kdsOrder.updateMany).toHaveBeenCalledWith({
+      where: { id: 'ticket-a', venueId: 'venue-a', preparationVersion: 1 },
+      data: expect.objectContaining({ status: 'READY', kitchenDoneAt: expect.any(Date), archivedAt: null }),
+    })
+    const log = prismaMock.activityLog.create.mock.calls[0][0].data as any
+    expect(log).toMatchObject({
+      venueId: 'venue-a',
+      staffId: 'staff-k',
+      action: 'KITCHEN_FINISH',
+      entity: 'KdsOrderItem',
+      entityId: 'order-a',
+    })
+    expect(log.data.items).toHaveLength(101)
+    expect(log.data.items[0]).toMatchObject({ id: 'f000', revision: 4, before: p({ HELD: 1, PENDING: 1 }), after: p({ READY: 2 }) })
+  })
+
+  it('ya terminada: responde terminada sin escribir nada ni dejar bitácora (aunque lo visto sea viejo)', async () => {
+    preparar([fila('a', { READY: 1 }), fila('b', { DELIVERED: 2 })])
+    const r = await finishPreparationTicket('venue-a', 'ticket-a', 'staff-k', [])
+    expect(r).toMatchObject({ terminada: true, pendientesDeLiberar: [] })
+    expect(r.items).toEqual([
+      { id: 'a', preparation: p({ READY: 1 }), preparationRevision: 3 },
+      { id: 'b', preparation: p({ DELIVERED: 2 }), preparationRevision: 3 },
+    ])
+    expect(prismaMock.kdsOrderItem.updateMany).not.toHaveBeenCalled()
+    expect(prismaMock.kdsOrder.updateMany).not.toHaveBeenCalled()
+    expect(prismaMock.activityLog.create).not.toHaveBeenCalled()
+  })
+
+  it('regla F: un producto de varias estaciones conserva su retenido, lo dice en pendientesDeLiberar y la comanda no termina', async () => {
+    const postre = fila('postre', { HELD: 1, PENDING: 1 })
+    const taco = fila('taco', { PREPARING: 2 })
+    preparar([postre, taco], [{ orderItemId: 'oi-postre', _count: { _all: 2 } }])
+    const r = await finishPreparationTicket('venue-a', 'ticket-a', 'staff-k', vistas([postre, taco]))
+    expect(r).toMatchObject({ terminada: false, pendientesDeLiberar: ['Producto postre'] })
+    expect(r.items).toEqual([
+      { id: 'postre', preparation: p({ HELD: 1, READY: 1 }), preparationRevision: 4 },
+      { id: 'taco', preparation: p({ READY: 2 }), preparationRevision: 4 },
+    ])
+    // El conteo de hermanas se hace dentro de la transacción, en todas las estaciones (no el recortado del tablero).
+    expect(prismaMock.kdsOrderItem.groupBy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        by: ['orderItemId'],
+        where: { orderItemId: { in: ['oi-postre', 'oi-taco'] }, kdsOrder: { venueId: 'venue-a', preparationVersion: 1 } },
+      }),
+    )
+    expect(prismaMock.kdsOrder.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ status: 'NEW', kitchenDoneAt: null }) }),
+    )
+  })
+
+  it('regla F: si sólo queda el retenido de varias estaciones, no escribe y dice qué falta liberar', async () => {
+    preparar([fila('postre', { HELD: 1, READY: 1 })], [{ orderItemId: 'oi-postre', _count: { _all: 2 } }])
+    const r = await finishPreparationTicket('venue-a', 'ticket-a', 'staff-k', [])
+    expect(r).toMatchObject({ terminada: false, pendientesDeLiberar: ['Producto postre'] })
+    expect(prismaMock.kdsOrderItem.updateMany).not.toHaveBeenCalled()
+    expect(prismaMock.activityLog.create).not.toHaveBeenCalled()
+  })
+
+  it('regla B: si una fila cambió de revisión desde que la cocina la vio (otro «Deshacer»), 409 KDS_FINISH_STALE sin escribir', async () => {
+    const a = fila('a', { PREPARING: 1 })
+    preparar([a, fila('b', { PENDING: 1 })])
+    await expect(
+      finishPreparationTicket('venue-a', 'ticket-a', 'staff-k', [
+        { id: 'a', preparationRevision: 3 },
+        { id: 'b', preparationRevision: 2 },
+      ]),
+    ).rejects.toMatchObject({ statusCode: 409, code: 'KDS_FINISH_STALE', message: 'La comanda cambió. Revisa el tablero.' })
+    expect(prismaMock.kdsOrderItem.updateMany).not.toHaveBeenCalled()
+    expect(prismaMock.activityLog.create).not.toHaveBeenCalled()
+  })
+
+  it('regla B: una fila nueva que la cocina no vio también es «la comanda cambió»', async () => {
+    const a = fila('a', { PREPARING: 1 })
+    preparar([a, fila('nueva', { PENDING: 1 })])
+    await expect(finishPreparationTicket('venue-a', 'ticket-a', 'staff-k', vistas([a]))).rejects.toMatchObject({
+      code: 'KDS_FINISH_STALE',
+    })
+    expect(prismaMock.kdsOrderItem.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('un producto anulado se salta aunque su revisión haya cambiado (no falla)', async () => {
+    const a = fila('a', { PENDING: 1 })
+    preparar([a, fila('x', { CANCELLED: 1 }, { removedAt: new Date(), preparationRevision: 8 })])
+    const r = await finishPreparationTicket('venue-a', 'ticket-a', 'staff-k', [...vistas([a]), { id: 'x', preparationRevision: 3 }])
+    expect(r).toMatchObject({ terminada: true })
+    expect(r.items.map(i => i.id)).toEqual(['a'])
+    expect(prismaMock.kdsOrderItem.updateMany).toHaveBeenCalledTimes(1)
+  })
+
+  it('cuenta anulada → PREPARATION_ORDER_CANCELLED; comanda v0 o de otro negocio → NotFound', async () => {
+    preparar([fila('a', { PENDING: 1 })])
+    prismaMock.order.findFirst.mockResolvedValue({ status: 'CANCELLED' })
+    await expect(finishPreparationTicket('venue-a', 'ticket-a', 'staff-k', [])).rejects.toMatchObject({
+      code: 'PREPARATION_ORDER_CANCELLED',
+    })
+    prismaMock.kdsOrder.findFirst.mockReset()
+    prismaMock.kdsOrder.findFirst.mockResolvedValue(null)
+    await expect(finishPreparationTicket('venue-b', 'ticket-a', 'staff-k', [])).rejects.toMatchObject({ statusCode: 404 })
+    expect(prismaMock.kdsOrder.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 'ticket-a', venueId: 'venue-b', preparationVersion: 1 } }),
+    )
+    expect(prismaMock.kdsOrderItem.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('otra escritura entre la lectura y el CAS → PREPARATION_CONFLICT (la tablet relee) y nada queda en la bitácora', async () => {
+    const a = fila('a', { PENDING: 1 })
+    preparar([a])
+    prismaMock.kdsOrderItem.updateMany.mockResolvedValue({ count: 0 })
+    await expect(finishPreparationTicket('venue-a', 'ticket-a', 'staff-k', vistas([a]))).rejects.toMatchObject({
+      code: 'PREPARATION_CONFLICT',
+    })
+    expect(prismaMock.activityLog.create).not.toHaveBeenCalled()
+  })
+
+  it('sin Pro + Pantalla de cocina no entra a la transacción', async () => {
+    ;(venueHasFeatureAccess as jest.Mock).mockResolvedValue(false)
+    await expect(finishPreparationTicket('venue-a', 'ticket-a', 'staff-k', [])).rejects.toMatchObject({ statusCode: 403 })
+    expect(prismaMock.$transaction).not.toHaveBeenCalled()
+  })
+})
+
+// hz:6ee38407:D2 regla A: avances atrasados de otra tablet que «Terminar comanda» ya cumplió.
+describe('avances tardíos ya cumplidos por «Terminar comanda»', () => {
+  const p = (o: Record<string, number>) => ({ HELD: 0, PENDING: 0, PREPARING: 0, READY: 0, DELIVERED: 0, CANCELLED: 0, ...o })
+  // FINISH: HELD 2 → READY 2, revisión 0 → 1.
+  const terminada = { ...line, preparation: p({ READY: 2 }), preparationRevision: 1 }
+  const bitacoraDelFinish = { data: { items: [{ id: 'line-a', revision: 1, before: p({ HELD: 2 }), after: p({ READY: 2 }) }] } }
+  const paso = (action: string, expectedRevision: number) => ({ action, items: [{ id: 'line-a', expectedRevision, quantity: 2 }] })
+  beforeEach(() => {
+    jest.clearAllMocks()
+    Object.assign(prismaMock, { posSyncIntent: preparationIntent })
+    preparationIntent.updateMany.mockResolvedValue({ count: 1 })
+    ;(venueHasFeatureAccess as jest.Mock).mockResolvedValue(true)
+    prismaMock.$transaction.mockImplementation(async (cb: any) => cb(prismaMock))
+    prismaMock.$queryRaw.mockResolvedValue([{ id: 'venue-a' }])
+    prismaMock.order.findFirst.mockResolvedValue({ id: 'order-a', status: 'PENDING' })
+    prismaMock.kdsOrderItem.updateMany.mockResolvedValue({ count: 1 })
+  })
+
+  it('la cadena encolada «Liberar(0) → Preparar(1) → Listo(2)» se reconoce completa: ACK sin cambios y sin pausar la fila', async () => {
+    // Liberar pide todas las estaciones del producto: la segunda lectura es la de sus hermanas.
+    prismaMock.kdsOrderItem.findMany.mockResolvedValue([terminada])
+    prismaMock.activityLog.findFirst.mockImplementation(async (args: any) =>
+      args.where.action === 'KITCHEN_FINISH' ? bitacoraDelFinish : null,
+    )
+    for (const [i, [action, rev]] of (
+      [
+        ['RELEASE', 0],
+        ['START', 1],
+        ['READY', 2],
+      ] as const
+    ).entries()) {
+      const r = await applyKitchenPreparation('venue-a', 'order-a', paso(action, rev), 'staff-k', `intent-${i}`)
+      expect(r.items).toEqual([{ id: 'line-a', preparation: p({ READY: 2 }), preparationRevision: 1, yaAplicada: true }])
+    }
+    expect(prismaMock.kdsOrderItem.updateMany).not.toHaveBeenCalled()
+    expect(prismaMock.activityLog.create).not.toHaveBeenCalled()
+    expect(prismaMock.activityLog.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          venueId: 'venue-a',
+          entityId: 'order-a',
+          action: 'KITCHEN_FINISH',
+          data: { path: ['items'], array_contains: [{ id: 'line-a', revision: 1 }] },
+        }),
+      }),
+    )
+    expect(preparationIntent.updateMany).toHaveBeenCalledTimes(3)
+  })
+
+  it('con un «Deshacer» después del FINISH (la última escritura ya no es el FINISH), siguen su regla de hoy', async () => {
+    const deshecha = { ...line, preparation: p({ PREPARING: 2 }), preparationRevision: 2 }
+    prismaMock.kdsOrderItem.findMany.mockResolvedValue([deshecha])
+    prismaMock.activityLog.findFirst.mockResolvedValue(null)
+    await expect(applyKitchenPreparation('venue-a', 'order-a', paso('RELEASE', 0), 'staff-k', 'i-0')).rejects.toMatchObject({
+      code: 'PREPARATION_CONFLICT',
+    })
+    await expect(applyKitchenPreparation('venue-a', 'order-a', paso('READY', 3), 'staff-k', 'i-2')).rejects.toMatchObject({
+      code: 'PREPARATION_REVISION_PENDING',
+    })
+  })
+
+  it('sin un FINISH en la bitácora, un START viejo sobre un producto listo sigue siendo conflicto (el perdón general no se amplía)', async () => {
+    prismaMock.kdsOrderItem.findMany.mockResolvedValue([terminada])
+    prismaMock.activityLog.findFirst.mockResolvedValue(null)
+    await expect(applyKitchenPreparation('venue-a', 'order-a', paso('START', 0), 'staff-k', 'i-1')).rejects.toMatchObject({
+      code: 'PREPARATION_CONFLICT',
+    })
+  })
+
+  it('un producto anulado después del FINISH se rechaza como anulado, no se perdona', async () => {
+    prismaMock.kdsOrderItem.findMany.mockResolvedValue([{ ...terminada, removedAt: new Date() }])
+    prismaMock.activityLog.findFirst.mockResolvedValue(bitacoraDelFinish)
+    await expect(applyKitchenPreparation('venue-a', 'order-a', paso('READY', 2), 'staff-k', 'i-2')).rejects.toMatchObject({
+      code: 'PREPARATION_ITEM_REMOVED',
+    })
+  })
+
+  it('el «Liberar» de la caja con varias filas, todas cumplidas por FINISH, contesta todas con yaAplicada', async () => {
+    const b = { ...terminada, id: 'line-b', orderItemId: 'item-b' }
+    prismaMock.kdsOrderItem.findMany.mockResolvedValueOnce([terminada, b]).mockResolvedValueOnce([{ id: 'line-a' }, { id: 'line-b' }])
+    prismaMock.activityLog.findFirst.mockResolvedValue({
+      data: { items: [...bitacoraDelFinish.data.items, { id: 'line-b', revision: 1, before: p({ HELD: 2 }), after: p({ READY: 2 }) }] },
+    })
+    const r = await applyKitchenPreparation(
+      'venue-a',
+      'order-a',
+      {
+        action: 'RELEASE',
+        items: [
+          { id: 'line-a', expectedRevision: 0, quantity: 2 },
+          { id: 'line-b', expectedRevision: 0, quantity: 2 },
+        ],
+      },
+      'staff-caja',
+      'intent-caja',
+    )
+    expect(r.items.map(i => i.yaAplicada)).toEqual([true, true])
+    expect(prismaMock.kdsOrderItem.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('si lo pedido no pasó por el FINISH (una parte se canceló antes), sigue siendo conflicto', async () => {
+    prismaMock.kdsOrderItem.findMany.mockResolvedValue([{ ...terminada, preparation: p({ READY: 1, CANCELLED: 1 }) }])
+    prismaMock.activityLog.findFirst.mockResolvedValue(bitacoraDelFinish)
+    await expect(applyKitchenPreparation('venue-a', 'order-a', paso('START', 0), 'staff-k', 'i-1')).rejects.toMatchObject({
+      code: 'PREPARATION_CONFLICT',
+    })
   })
 })

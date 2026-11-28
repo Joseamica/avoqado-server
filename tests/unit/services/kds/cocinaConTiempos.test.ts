@@ -9,6 +9,7 @@ import { prismaMock } from '../../../__helpers__/setup'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import {
   applyKitchenPreparation,
+  finishPreparationTicket,
   laCocinaPuedeLiberar,
   preparationCapabilities,
   recallPreparationTicket,
@@ -505,5 +506,66 @@ describe('D17 · archivado al cerrar el día', () => {
     await expect(archivarComandas(db as any, [], ahora)).resolves.toEqual([])
     expect(db.$queryRawUnsafe).not.toHaveBeenCalled()
     expect(db.activityLog.createMany).not.toHaveBeenCalled()
+  })
+})
+
+describe('hz:6ee38407:D2 · «Terminar comanda» sale del tablero, entra a «Recientes» y «Deshacer» la regresa', () => {
+  const fila = (id: string, prep: PreparationCounts, revision = 0) => ({
+    id,
+    orderItemId: `oi-${id}`,
+    productName: id,
+    quantity: Object.values(prep).reduce((n: number, v) => n + (typeof v === 'number' ? v : 0), 0),
+    preparation: prep,
+    preparationRevision: revision,
+    removedAt: null,
+  })
+  beforeEach(() => {
+    jest.clearAllMocks()
+    ;(venueHasFeatureAccess as jest.Mock).mockResolvedValue(true)
+    prismaMock.$transaction.mockImplementation(async (cb: any) => cb(prismaMock))
+    prismaMock.$queryRaw.mockResolvedValue([{ id: 'venue-a' }])
+    prismaMock.order.findFirst.mockResolvedValue({ status: 'COMPLETED' }) // cobrada al pedir: pagada no es servida
+    prismaMock.kdsOrderItem.groupBy.mockResolvedValue([])
+    prismaMock.kdsOrderItem.updateMany.mockResolvedValue({ count: 1 })
+    prismaMock.kdsOrder.updateMany.mockResolvedValue({ count: 1 })
+    prismaMock.activityLog.create.mockResolvedValue({ id: 'log' })
+  })
+
+  it('una comanda con un postre retenido: Terminar la deja READY con kitchenDoneAt y «Deshacer» con esa hora la regresa', async () => {
+    const filas = [fila('taco', c({ PREPARING: 2 })), fila('postre', c({ HELD: 1 }))]
+    prismaMock.kdsOrder.findFirst
+      .mockResolvedValueOnce({ orderId: 'order-a' })
+      .mockResolvedValueOnce({ id: 'ticket-a', kitchenDoneAt: null, archivedAt: null })
+    prismaMock.kdsOrderItem.findMany.mockResolvedValueOnce(filas)
+    const r = await finishPreparationTicket(
+      'venue-a',
+      'ticket-a',
+      'staff-k',
+      filas.map(f => ({ id: f.id, preparationRevision: f.preparationRevision })),
+    )
+    expect(r).toMatchObject({ terminada: true, pendientesDeLiberar: [] })
+    const escrito = prismaMock.kdsOrder.updateMany.mock.calls[0][0].data as any
+    // Lo que el tablero de la pantalla nueva excluye (v1 READY) y lo que «Recientes» lee (kitchenDoneAt, sin archivar).
+    expect(escrito).toMatchObject({ status: 'READY', kitchenDoneAt: expect.any(Date), archivedAt: null })
+
+    jest.clearAllMocks()
+    prismaMock.kdsOrder.findFirst
+      .mockResolvedValueOnce({ orderId: 'order-a' })
+      .mockResolvedValueOnce({ id: 'ticket-a', status: 'READY', kitchenDoneAt: escrito.kitchenDoneAt, archivedAt: null })
+    prismaMock.kdsOrderItem.findMany.mockResolvedValueOnce(
+      r.items.map(i => ({ ...fila(i.id, i.preparation), preparationRevision: i.preparationRevision })),
+    )
+    await expect(recallPreparationTicket('venue-a', 'ticket-a', 'staff-k', escrito.kitchenDoneAt.toISOString())).resolves.toMatchObject({
+      items: 2,
+    })
+    // Lo que estaba retenido regresa como «Preparando» (limitación aceptada en el diseño).
+    expect(prismaMock.kdsOrder.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ status: 'PREPARING', kitchenDoneAt: null }) }),
+    )
+  })
+
+  it('las capacidades anuncian finishVersion: sólo así la tablet enseña el botón', async () => {
+    prismaMock.venueSettings.findUnique.mockResolvedValue({ kitchenCanReleaseCourses: false })
+    await expect(preparationCapabilities('venue-a')).resolves.toMatchObject({ finishVersion: 1, kitchenDoneVersion: 1 })
   })
 })
