@@ -98,6 +98,38 @@ describe('updateVenueSettings cashReconciliationEnabled', () => {
     expect(tx.venueSettings.upsert).not.toHaveBeenCalled()
   })
 
+  // Codex código r2 #6: el mismo PUT con el modo de redondeo y la conciliación guardaba los dos, pero sólo auditaba la conciliación.
+  it('🔴 con el modo de redondeo en el mismo PUT, la bitácora registra también el modo (antes y después) y quién', async () => {
+    hasFeature.mockResolvedValue(true)
+    tx.venueSettings.findUnique.mockResolvedValue({ id: 'settings-1', cashReconciliationEnabled: false, cashRoundingMode: 'OFF' })
+
+    await updateVenueSettings('venue-1', { cashReconciliationEnabled: true, cashRoundingMode: 'UP' } as any, 'staff-1')
+
+    expect(tx.venueSettings.findUnique).toHaveBeenCalledWith({
+      where: { venueId: 'venue-1' },
+      select: { id: true, cashReconciliationEnabled: true, cashRoundingMode: true },
+    })
+    expect(tx.activityLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ action: 'CASH_RECONCILIATION_SETTING_UPDATED', data: { previousValue: false, newValue: true } }),
+    })
+    expect(tx.activityLog.create).toHaveBeenCalledWith({
+      data: {
+        staffId: 'staff-1',
+        venueId: 'venue-1',
+        action: 'SETTINGS_UPDATED',
+        entity: 'VenueSettings',
+        entityId: 'venue-1',
+        data: { updatedFields: ['cashRoundingMode'], changes: { cashRoundingMode: { from: 'OFF', to: 'UP' } } },
+      },
+    })
+  })
+
+  it('sin el modo en el PUT, sólo la bitácora de la conciliación (como antes)', async () => {
+    hasFeature.mockResolvedValue(true)
+    await updateVenueSettings('venue-1', { cashReconciliationEnabled: true } as any, 'staff-1')
+    expect(tx.activityLog.create).toHaveBeenCalledTimes(1)
+  })
+
   it('defaults a missing settings row to previous=false and creates the requested raw value', async () => {
     tx.venueSettings.findUnique.mockResolvedValue(null)
     hasFeature.mockResolvedValue(true)

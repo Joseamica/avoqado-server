@@ -249,10 +249,13 @@ export async function updateVenueSettings(
     // The read, mutation, and audit share a serializable transaction. Concurrent toggles either
     // observe the committed predecessor on retry or fail retryably; they cannot commit a stale
     // previousValue in the audit trail.
+    // Redondeo de efectivo (Codex código r2 #6): si el mismo PUT trae el modo, esta rama lo guarda y retorna; sin esto el cambio de
+    // modo quedaba sin bitácora. Se lee su «antes» en la misma transacción.
+    const tocaRedondeo = Object.prototype.hasOwnProperty.call(updates, 'cashRoundingMode')
     return withSerializableRetry(async tx => {
       const previousSettings = await tx.venueSettings.findUnique({
         where: { venueId },
-        select: { id: true, cashReconciliationEnabled: true },
+        select: { id: true, cashReconciliationEnabled: true, ...(tocaRedondeo && { cashRoundingMode: true }) },
       })
       if (tocaMotivos) await revalidarMotivosConCandado(tx, venueId, updates)
       if (tocaSalidaOlvidada) await candadoDeLaRegla(tx, venueId)
@@ -276,6 +279,22 @@ export async function updateVenueSettings(
           },
         },
       })
+      if (tocaRedondeo) {
+        // Misma forma que la bitácora general de abajo (`SETTINGS_UPDATED`), en la misma transacción que el cambio.
+        await tx.activityLog.create({
+          data: {
+            staffId: actorStaffId ?? null,
+            venueId,
+            action: 'SETTINGS_UPDATED',
+            entity: 'VenueSettings',
+            entityId: venueId,
+            data: {
+              updatedFields: ['cashRoundingMode'],
+              changes: { cashRoundingMode: { from: previousSettings?.cashRoundingMode, to: updates.cashRoundingMode } },
+            } as unknown as Prisma.InputJsonValue,
+          },
+        })
+      }
 
       return settings
     })
