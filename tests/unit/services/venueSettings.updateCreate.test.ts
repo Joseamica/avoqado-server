@@ -136,6 +136,22 @@ describe('updateVenueSettings — cashRoundingMode (redondeo de efectivo)', () =
     expect(logAction).not.toHaveBeenCalled()
   })
 
+  // Codex código r4 #3: de verdad SIN fila (findUnique → null, no una fila simulada con OFF). El «antes» es el default que ven el
+  // DASHBOARD y el POS: 'OFF'.
+  it('🔴 sin fila de ajustes, el primer cambio registra el modo de OFF a UP', async () => {
+    mockedPrisma.venue.findUnique.mockResolvedValue({ id: 'v1' })
+    mockedPrisma.venueSettings.findUnique.mockResolvedValue(null)
+    mockedPrisma.venueSettings.upsert.mockResolvedValue({ id: 's1', venueId: 'v1', cashRoundingMode: 'UP' })
+
+    await updateVenueSettings('v1', { cashRoundingMode: 'UP' } as any, 'staff-1')
+
+    expect(mockedPrisma.venueSettings.upsert.mock.calls[0][0].create.cashRoundingMode).toBe('UP')
+    expect(mockedPrisma.activityLog.create.mock.calls[0][0].data.data).toEqual({
+      updatedFields: ['cashRoundingMode'],
+      changes: { cashRoundingMode: { from: 'OFF', to: 'UP' } },
+    })
+  })
+
   // Codex código r3 #3: leer el «antes», guardar y la bitácora, en UNA transacción y con el candado del negocio tomado ANTES de leer.
   it('🔴 el candado del negocio va antes de leer el «antes»; lectura, guardado y bitácora dentro de la misma transacción', async () => {
     mockedPrisma.venue.findUnique.mockResolvedValue({ id: 'v1' })

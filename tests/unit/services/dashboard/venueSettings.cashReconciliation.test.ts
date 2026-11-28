@@ -128,6 +128,21 @@ describe('updateVenueSettings cashReconciliationEnabled', () => {
     })
   })
 
+  // Codex código r4 #3: sin fila, el DASHBOARD y el POS ven 'OFF'; la bitácora del primer cambio dice «de OFF a UP», no sólo «a UP».
+  it('🔴 sin fila de ajustes, la bitácora combinada registra el modo de OFF a UP', async () => {
+    hasFeature.mockResolvedValue(true)
+    tx.venueSettings.findUnique.mockResolvedValue(null)
+
+    await updateVenueSettings('venue-1', { cashReconciliationEnabled: true, cashRoundingMode: 'UP' } as any, 'staff-1')
+
+    expect(tx.activityLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        action: 'SETTINGS_UPDATED',
+        data: { updatedFields: ['cashRoundingMode'], changes: { cashRoundingMode: { from: 'OFF', to: 'UP' } } },
+      }),
+    })
+  })
+
   it('sin el modo en el PUT, sólo la bitácora de la conciliación (como antes)', async () => {
     hasFeature.mockResolvedValue(true)
     await updateVenueSettings('venue-1', { cashReconciliationEnabled: true } as any, 'staff-1')

@@ -292,7 +292,8 @@ export async function updateVenueSettings(
             entityId: venueId,
             data: {
               updatedFields: ['cashRoundingMode'],
-              changes: { cashRoundingMode: { from: previousSettings?.cashRoundingMode, to: updates.cashRoundingMode } },
+              // Sin fila, el «antes» es el default que ven el DASHBOARD y el POS (Codex código r4 #3).
+              changes: { cashRoundingMode: { from: previousSettings?.cashRoundingMode ?? 'OFF', to: updates.cashRoundingMode } },
             } as unknown as Prisma.InputJsonValue,
           },
         })
@@ -318,7 +319,10 @@ export async function updateVenueSettings(
       await candadoDelRedondeo(tx, venueId)
       if (tocaMotivos) await revalidarMotivosConCandado(tx, venueId, updates)
       if (tocaSalidaOlvidada) await candadoDeLaRegla(tx, venueId)
-      const previous = (await tx.venueSettings.findUnique({ where: { venueId } })) as Record<string, unknown> | null
+      // Sin fila, el «antes» del modo es 'OFF', el default que ven el DASHBOARD y el POS (Codex código r4 #3).
+      const previous = ((await tx.venueSettings.findUnique({ where: { venueId } })) as Record<string, unknown> | null) ?? {
+        cashRoundingMode: 'OFF',
+      }
       const guardado = await tx.venueSettings.upsert({ where: { venueId }, create: createData, update: updates })
       await tx.activityLog.create({
         data: {
