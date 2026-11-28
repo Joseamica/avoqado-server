@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Jose Antonio Amieva",
-  "approvedAt": "2026-11-28T04:25:47.296Z",
-  "approvedHash": "186442cc3bcd2e2607848fc621c0796f26b5ba6435df7bafcf27c896a8569ce3",
+  "approvedAt": "2026-11-28T13:52:17.797Z",
+  "approvedHash": "2456200921cf1ad80ab8ac46efca9644ff02f9c5d97c8e507c224011f07ff28d",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -234,7 +234,7 @@
       ]
     },
     "android/ordenes/cambiar-o-quitar-articulos-del-carrito": {
-      "sha256": "29bfe18b1cc68e1a3dfb78e8c7286ea9afbf73ab821c47ca46ed332f5951cbb6",
+      "sha256": "c8c77abcf34eed29bb8cc725f0624b6d1c26777c78084932d069ebc218c6fd1e",
       "requiredPermissions": []
     },
     "android/personal/cambiar-de-usuario": {
@@ -1537,7 +1537,7 @@
       ]
     },
     "windows/ordenes/cambiar-o-quitar-articulos-del-carrito": {
-      "sha256": "70ba3e9e7e87a2a2fc329796ce8b58e846abd15c4323b0b51ae1eb626c6eeca9",
+      "sha256": "b05505d65557fe3cde10e825eb99338d50b492890244e85ae5ed2dda8c05a103",
       "requiredPermissions": []
     },
     "windows/personal/cambiar-de-usuario": {
