@@ -2991,7 +2991,7 @@ function efectivoDelCobro(pago: PagoConRedondeo): { cashRoundingCents?: number; 
   return { cashRoundingCents, cashRetainedCents: aCentavos(pago.amount) + aCentavos(pago.tipAmount) + cashRoundingCents }
 }
 
-/** Las TRES salidas exitosas de `/fast` (normal, por llave y tras `P2002`) responden con el redondeo por aquí, y sólo por aquí. */
+/** Las CUATRO salidas exitosas de `/fast` (normal, por llave, tras `P2002` y por referencia) responden con el redondeo por aquí, y sólo por aquí. */
 function conRedondeo<P extends PagoConRedondeo>(respuesta: P): P & { cashRoundingCents?: number; cashRetainedCents?: number } {
   return { ...respuesta, ...efectivoDelCobro(respuesta) }
 }
@@ -5732,11 +5732,11 @@ export async function recordFastPayment(
     // Mismo relleno de cliente que el check por `idempotencyKey`: un reintento legacy
     // (TPV < v1.10.10, sin llave) también puede traer el cliente que faltaba.
     const customerLink = await linkCustomerToExistingOrder(venueId, ordenPropia(existingPayment), effectiveCustomerId, customerActor)
-    return {
+    return conRedondeo({
       ...existingPayment,
       digitalReceipt: await ensureDigitalReceiptResponse(existingPayment.id, existingPayment.receipts[0]),
       customerLink,
-    }
+    })
   }
   /** Los argumentos de la resolución por referencia: los MISMOS antes de la transacción y en la relectura bajo el candado (R12-7). */
   let argumentosDeReferencia: Parameters<typeof resolverPorReferencia>[0] | null = null
