@@ -218,9 +218,7 @@ test('Codex r4 #1: una porción ya liberada no tapa la cancelación de la otra (
   ).rejects.toMatchObject({ statusCode: 409, code: 'PREPARATION_CONFLICT' })
 })
 
-// hz:6ee38407:D2 (dirección del 28-nov): antes era conflicto (Codex r4 #3: un ACK con la revisión actual podía sacar otro papel). Ahora
-// el ACK lleva la revisión de la liberación que ya está en la bitácora (la que la caja habría recibido a tiempo) y `yaAplicada`.
-test('una liberación vieja ya hecha, aunque después hubo otro avance (revisión +2): ACK con la revisión de esa liberación', async () => {
+test('Codex r4 #3: si después de la liberación ya hubo otro avance (revisión +2), la liberación vieja sigue siendo conflicto', async () => {
   const { order, rows, act } = await fixture()
   await act('RELEASE', 2)
   await act('START', 1)
@@ -231,13 +229,7 @@ test('una liberación vieja ya hecha, aunque después hubo otro avance (revisió
       { action: 'RELEASE', items: [{ id: rows[0].id, expectedRevision: 0, quantity: 2 }] },
       staffId,
     ),
-  ).resolves.toMatchObject({
-    items: [{ id: rows[0].id, preparationRevision: 1, preparation: { HELD: 0, PENDING: 2 }, yaAplicada: true }],
-  })
-  expect(await prisma.kdsOrderItem.findUniqueOrThrow({ where: { id: rows[0].id } })).toMatchObject({
-    preparationRevision: 2,
-    preparation: { PENDING: 1, PREPARING: 1 },
-  })
+  ).rejects.toMatchObject({ statusCode: 409, code: 'PREPARATION_CONFLICT' })
 })
 
 test('Codex r4 #4: «Marcar listo» con un origen inválido no se da por cumplido aunque ya esté listo', async () => {
@@ -696,7 +688,7 @@ describe('hz:6ee38407:D2 · POST /kds/orders/:id/finish', () => {
     expect((await tablero(stations[0])).data.some(k => k.id === kdsId)).toBe(true)
   })
 
-  test('Codex código r1 #3: dos estaciones con una retenida; la cola pieza por pieza nunca queda en RETRY', async () => {
+  test('Codex código r1 #3: dos estaciones con una retenida; lo idéntico a Terminar se reconoce y la revisión futura espera', async () => {
     const { order, rows, act } = await fixture(2)
     await act('RELEASE', 1) // cada estación: 1 retenido y 1 pendiente (revisión 1)
     const [estaFila] = rows
@@ -709,10 +701,16 @@ describe('hz:6ee38407:D2 · POST /kds/orders/:id/finish', () => {
       [estaFila.id, 'START', 1, 1], // idéntico al «Preparar» de Terminar
       [estaFila.id, 'READY', 2, 1], // idéntico a su «Listo»
       [estaFila.id, 'START', 3, 1], // ya no hay nada pendiente: el conflicto de hoy
-      [estaFila.id, 'READY', 4, 1], // revisión que nadie va a escribir, sin nada que hacer
+      [estaFila.id, 'READY', 4, 1], // revisión que nadie va a escribir: espera (como en develop)
     ])
-    expect(acks.map(a => a.status)).toEqual(['ACKED', 'ACKED', 'REJECTED', 'ACKED'])
-    expect(acks.map(a => (a.result as any)?.items?.[0]?.preparationRevision)).toEqual([2, 3, undefined, 3])
+    // El último pide una revisión que nadie va a escribir: espera, como en develop (Codex código r2 N3/N4; deuda anotada).
+    expect(acks.map(a => [a.status, a.errorCode])).toEqual([
+      ['ACKED', undefined],
+      ['ACKED', undefined],
+      ['REJECTED', 'PREPARATION_CONFLICT'],
+      ['RETRY', 'PREPARATION_REVISION_PENDING'],
+    ])
+    expect(acks.slice(0, 2).map(a => (a.result as any)?.items?.[0]?.preparationRevision)).toEqual([2, 3])
     expect(await prisma.kdsOrderItem.findUniqueOrThrow({ where: { id: estaFila.id } })).toMatchObject({ preparationRevision: 3 })
   })
 

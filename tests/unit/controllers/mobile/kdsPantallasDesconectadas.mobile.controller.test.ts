@@ -20,6 +20,7 @@ jest.mock('@/services/kds/kitchenDisplayStations', () => ({
 }))
 
 import { listKdsOrders, listarPantallasDesconectadas } from '@/controllers/mobile/kds.mobile.controller'
+import logger from '@/config/logger'
 
 function res() {
   const r: any = {}
@@ -103,6 +104,21 @@ it.each([
   await listKdsOrders(req(query as Record<string, string>), r, jest.fn())
   expect(mockCerradas).not.toHaveBeenCalled()
   expect(r.json.mock.calls[0][0]).not.toHaveProperty('cerradasRecientes')
+})
+
+// Codex código r2 #8: el tablero no puede caerse por los folios cerrados; sin ellos contesta lo de hoy y lo dice en el log.
+it('si la consulta de cerradasRecientes falla, el tablero contesta 200 sin ese campo y deja un aviso', async () => {
+  mockListar.mockResolvedValue([{ id: 'k1' }])
+  mockCerradas.mockRejectedValue(new Error('statement timeout'))
+  ;(logger.warn as jest.Mock).mockClear()
+  const r = res()
+  const next = jest.fn()
+  await listKdsOrders(req({ stationId: 'st_cocina', urgencyVersion: '1', kitchenDoneVersion: '1', finishVersion: '1' }), r, next)
+  expect(next).not.toHaveBeenCalled()
+  expect(r.status).toHaveBeenCalledWith(200)
+  expect(r.json.mock.calls[0][0]).toMatchObject({ success: true, data: [{ id: 'k1' }] })
+  expect(r.json.mock.calls[0][0]).not.toHaveProperty('cerradasRecientes')
+  expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('cerradasRecientes'), expect.objectContaining({ venueId: 'venue-1' }))
 })
 
 it('la caja lee las pantallas desconectadas de su negocio', async () => {

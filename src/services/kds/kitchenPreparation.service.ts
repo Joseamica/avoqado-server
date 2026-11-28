@@ -100,21 +100,23 @@ const sinError = <T>(f: () => T): T | null => {
 }
 
 /**
- * hz:6ee38407:D2 (dirección del 28-nov, reemplaza la regla A): un avance hacia adelante que llega atrasado (`expectedRevision` menor
- * a la actual) y cuya acción IDÉNTICA ya está en la bitácora de esa fila, en la revisión `expectedRevision + 1`, se contesta como la
- * primera vez: ACK sin cambios con la revisión y el `preparation` de esa entrada. Idéntica = misma acción, aplicada desde el mismo
- * estado con la misma cantidad y el mismo origen da el mismo resultado. No importa quién la escribió (otra cocina, la caja o
- * «Terminar comanda») ni lo que pasó después: el ACK no escribe, así que un «Deshacer» posterior se queda como está.
- * Sólo un paso que vació su estado de origen (`accionYaCumplida` sobre el resultado de esa entrada): dos aparatos que liberan 1 de 2
- * desde la misma revisión pueden querer piezas distintas, y eso sigue siendo conflicto (QA del conjunto y Codex r4 #1).
- * Una consulta por fila, como antes. Un error de la base (desconexión) sube y la cola lo reintenta (Codex r5 #5).
+ * Un avance que llega con la revisión vieja y que ya está hecho se contesta como éxito sin cambiar nada (`yaAplicada`). Una sola
+ * consulta a la bitácora por fila: la entrada `KITCHEN_<acción>` de esa fila en la revisión `expectedRevision + 1`, cuya transición
+ * es IDÉNTICA a la pedida (mismo estado de partida, misma cantidad y mismo origen dan el mismo resultado). Dos casos:
+ * - **La escribió «Terminar comanda»** (`desdeTerminar`, hz:6ee38407:D2, dirección del 28-nov; reemplaza la regla A): «Liberar»,
+ *   «Preparar» o «Listo», aunque después haya habido otros cambios (un «Deshacer» se queda: el ACK no escribe). Lleva la revisión y
+ *   el estado de esa entrada, que es lo que la tablet proyectó. Sólo si ese paso vació su estado de origen.
+ * - **Cualquier otra** (QA del conjunto, Flautas, 20-nov; igual que `develop`): sólo «Liberar» o «Marcar listo», sólo si nadie tocó
+ *   la fila después (la revisión actual es justo la siguiente; un ACK con otra revisión podía sacar otro papel «LIBERAR», Codex r4)
+ *   y lo pedido ya se cumple entero (`accionYaCumplida`). Contesta la fila como está.
+ * Cualquier otro caso es el conflicto de siempre. Un error de la base (desconexión) sube y la cola lo reintenta (Codex r5 #5).
  */
 async function yaLaHizoOtroAparato(
   tx: Prisma.TransactionClient,
   a: {
     venueId: string
     orderId: string
-    row: { id: string }
+    row: { id: string; quantity: number; preparation: Prisma.JsonValue; preparationRevision: number }
     action: PreparationAction
     item: { quantity: number; expectedRevision: number; from?: PreparationState }
   },
@@ -133,31 +135,20 @@ async function yaLaHizoOtroAparato(
     select: { data: true },
     orderBy: { createdAt: 'desc' },
   })
-  const anterior = (
-    (bitacora?.data as { items?: Array<{ id: string; revision: number; before: PreparationCounts; after: PreparationCounts }> })?.items ??
-    []
-  ).find(i => i.id === row.id && i.revision === revision)
+  const datos = bitacora?.data as {
+    desdeTerminar?: boolean
+    items?: Array<{ id: string; revision: number; before: PreparationCounts; after: PreparationCounts }>
+  } | null
+  const anterior = (datos?.items ?? []).find(i => i.id === row.id && i.revision === revision)
   if (!anterior?.before || !anterior.after) return null
   const misma = sinError(() => transitionPreparation(anterior.before, action, item.quantity, item.from))
   if (!misma || !PREPARATION_STATES.every(s => misma[s] === anterior.after[s])) return null
-  if (!accionYaCumplida(action, anterior.after, item.quantity)) return null
-  return { preparation: anterior.after, preparationRevision: revision }
-}
-
-/**
- * hz:6ee38407:D2 (Codex código r1 #3): un avance de la cola que pide una revisión FUTURA (un paso anterior de esa tablet se rechazó)
- * y que ya no tiene nada que hacer: la fila no tiene trabajo de cocina y lo pedido ya está cumplido con los conteos de hoy. Esperar no
- * puede producir esa revisión, así que se contesta ACK sin cambios con la revisión actual. Si la fila tiene trabajo (un «Deshacer»),
- * sigue la regla de hoy: espera su revisión.
- */
-function yaNoHayNadaQueHacer(
-  row: { quantity: number; preparation: Prisma.JsonValue },
-  action: PreparationAction,
-  quantity: number,
-): PreparationCounts | null {
-  if (action !== 'RELEASE' && action !== 'START' && action !== 'READY') return null
-  const c = sinError(() => parsePreparation(row.preparation, row.quantity))
-  return c && trabajoDeCocina(c) === 0 && accionYaCumplida(action, c, quantity) ? c : null
+  if (datos?.desdeTerminar === true) {
+    return accionYaCumplida(action, anterior.after, item.quantity) ? { preparation: anterior.after, preparationRevision: revision } : null
+  }
+  if (action === 'START' || row.preparationRevision !== revision) return null
+  const hoy = sinError(() => parsePreparation(row.preparation, row.quantity))
+  return hoy && accionYaCumplida(action, hoy, item.quantity) ? { preparation: hoy, preparationRevision: row.preparationRevision } : null
 }
 
 /** Same reducer for every client. Exact selections, revision CAS, and audit are one atomic operation. */
@@ -299,18 +290,13 @@ export async function applyKitchenPreparation(
     }
     // Validate the ENTIRE selection before the first write. Future rounds never enter this set.
     const urgencyRequestId = command.action === 'URGENT' ? (intentId ?? randomUUID()) : undefined
-    // Las filas que ya estaban hechas: no se escriben y se contestan con su estado de entonces (o el de hoy, si ya no hay nada).
+    // Las filas que ya estaban hechas: no se escriben y se contestan como quedaron (`yaLaHizoOtroAparato`).
     const yaCumplidas = new Map<string, { preparation: PreparationCounts; preparationRevision: number }>()
     const updates: Array<{ row: (typeof selected)[number]; before: PreparationCounts; after: PreparationCounts }> = []
     for (const [index, [row]] of matches.entries()) {
       const item = command.items[index]
       if (row.preparationRevision !== item.expectedRevision) {
         if (intentId && row.preparationRevision < item.expectedRevision) {
-          const hoy = yaNoHayNadaQueHacer(row, command.action, item.quantity)
-          if (hoy) {
-            yaCumplidas.set(row.id, { preparation: hoy, preparationRevision: row.preparationRevision })
-            continue
-          }
           throw new ConflictError('Una acción anterior de este producto todavía está por sincronizar.', 'PREPARATION_REVISION_PENDING')
         }
         const entonces =
@@ -394,8 +380,8 @@ export async function applyKitchenPreparation(
       updates.map(u => [u.row.id, { preparation: u.after, preparationRevision: u.row.preparationRevision + 1 }]),
     )
     // `yaAplicada`: ya estaba hecho (nada cambió). Campo nuevo y opcional: el cliente que imprime el papel «LIBERAR» no lo imprime
-    // otra vez (Codex r5 #4; lo consume ANDROID en su servicio de entrega). Lleva la revisión de cuando se hizo (o la actual, si ya
-    // no había nada que hacer): la que la tablet proyectó.
+    // otra vez (Codex r5 #4; lo consume ANDROID en su servicio de entrega). Nunca lleva una revisión menor a la que la tablet
+    // proyectó (Codex código r2 N4).
     for (const [id, ya] of yaCumplidas) hechas.set(id, { ...ya, yaAplicada: true })
     // El mismo cuerpo que un éxito normal, en el orden pedido: lo que se cambió con su estado nuevo y lo ya cumplido como quedó.
     const result = {

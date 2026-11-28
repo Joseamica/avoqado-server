@@ -71,7 +71,13 @@ export const listKdsOrders = async (req: Request, res: Response, next: NextFunct
       // hz:6ee38407:D2 regla D: sólo a la tablet que sabe «Terminar comanda» (`finishVersion`; las de la calle ya mandan
       // kitchenDoneVersion desde D17), en cualquier página (Codex código r1 #7: la que se queda en la página 2 también la necesita;
       // ANDROID lo pide una vez por vuelta del sondeo). Tope de 200 por consulta, avisado en el log. Las demás reciben lo de hoy.
-      conCerradas ? kdsMobileService.listCerradasRecientes(venueId, estacion) : undefined,
+      // Codex código r2 #8: si falla, el tablero contesta igual, sin el campo (la tablet lo pide otra vez en la siguiente vuelta).
+      conCerradas
+        ? kdsMobileService.listCerradasRecientes(venueId, estacion).catch(error => {
+            logger.warn('KDS: no se pudo leer cerradasRecientes; el tablero sale sin ese campo', { venueId, stationId: estacion, error })
+            return undefined
+          })
+        : undefined,
     ])
     // D6 de Flautas (opción B): la pantalla de esta estación acaba de leer su tablero. Sólo con el tablero ya leído; no se
     // espera ni puede tumbar la respuesta. Lo que lee el vigilante de reparto (sin estación) no es una pantalla.

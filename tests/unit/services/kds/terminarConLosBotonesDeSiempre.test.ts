@@ -218,34 +218,70 @@ describe('el «Liberar» atrasado de la caja después de Terminar', () => {
   })
 })
 
-describe('Codex código r1 #3: producto en dos estaciones con una pieza retenida', () => {
-  const dosEstaciones = () =>
+describe('Codex código r1 #3 y r2 N3/N4: una revisión futura siempre espera, como en develop', () => {
+  const dosEstaciones = (cantidad: number) =>
     cocina([
-      nueva({ quantity: 3, preparation: p({ HELD: 3 }) }),
-      nueva({ id: 'line-b', kdsOrderId: 'ticket-b', externalLineId: 'sync:r:1', quantity: 3, preparation: p({ HELD: 3 }) }),
+      nueva({ quantity: cantidad, preparation: p({ HELD: cantidad }) }),
+      nueva({ id: 'line-b', kdsOrderId: 'ticket-b', externalLineId: 'sync:r:1', quantity: cantidad, preparation: p({ HELD: cantidad }) }),
     ])
+  const desenlace = (k: ReturnType<typeof cocina>, action: string, rev: number) =>
+    k.paso(action, rev, 1).then(
+      r => ({ ack: r.items[0] }),
+      e => ({ code: e.code }),
+    )
 
-  it('la cola pieza por pieza nunca queda en RETRY para siempre: lo que ya no tiene nada que hacer se contesta yaAplicada', async () => {
-    const k = dosEstaciones()
-    await k.paso('RELEASE', 0, 2, ['line-a', 'line-b']) // la caja libera 2 de 3 en sus dos estaciones
-    expect(k.fila()).toMatchObject({ preparation: p({ HELD: 1, PENDING: 2 }), preparationRevision: 1 })
-    // La cocina de la estación A termina; la retenida se queda (la libera la caja).
+  it('N3: los avances de la pieza retenida no se dan por hechos; esperan y se aplican cuando la caja la libera', async () => {
+    const k = dosEstaciones(2)
+    await k.paso('RELEASE', 0, 1, ['line-a', 'line-b']) // la caja libera 1 de 2 en sus dos estaciones
+    await k.terminar() // la estación A termina la pieza liberada; la retenida se queda
+    expect(k.fila()).toMatchObject({ preparation: p({ HELD: 1, READY: 1 }), preparationRevision: 3 })
+    // La tablet de A, sin red, ya había visto liberar la segunda pieza y la avanzó: Preparar(4) y Listo(5).
+    expect(await desenlace(k, 'START', 4)).toEqual({ code: 'PREPARATION_REVISION_PENDING' })
+    expect(await desenlace(k, 'READY', 5)).toEqual({ code: 'PREPARATION_REVISION_PENDING' })
+    expect(k.fila()).toMatchObject({ preparation: p({ HELD: 1, READY: 1 }), preparationRevision: 3 })
+    // La caja libera la segunda pieza en sus dos estaciones; los avances que esperaban se aplican y no se pierde nada.
+    await applyKitchenPreparation(
+      'venue-a',
+      'order-a',
+      {
+        action: 'RELEASE',
+        items: [
+          { id: 'line-a', expectedRevision: 3, quantity: 1 },
+          { id: 'line-b', expectedRevision: 1, quantity: 1 },
+        ],
+      },
+      'staff-caja',
+    )
+    expect((await k.paso('START', 4, 1)).items[0]).toMatchObject({ preparationRevision: 5 })
+    expect((await k.paso('READY', 5, 1)).items[0]).toMatchObject({ preparation: p({ READY: 2 }), preparationRevision: 6 })
+  })
+
+  it('N4: un «Listo» que pide una revisión futura nunca recibe un ACK con una revisión menor (espera, como en develop)', async () => {
+    const k = cocina([nueva({ preparation: p({ PENDING: 2 }) })])
+    await k.paso('START', 0, 2) // otra cocina prepara y marca listas las dos (revisión 2)
+    await k.paso('READY', 1, 2)
+    expect(await desenlace(k, 'READY', 3)).toEqual({ code: 'PREPARATION_REVISION_PENDING' })
+    expect(k.fila()).toMatchObject({ preparation: p({ READY: 2 }), preparationRevision: 2 })
+  })
+
+  it('#3: la cola pieza por pieza contra Terminar: lo distinto se rechaza y la revisión futura espera (deuda anotada)', async () => {
+    const k = dosEstaciones(3)
+    await k.paso('RELEASE', 0, 2, ['line-a', 'line-b'])
     const t = await k.terminar()
     expect(t).toMatchObject({ terminada: false, pendientesDeLiberar: ['Postre'] })
     expect(k.fila()).toMatchObject({ preparation: p({ HELD: 1, READY: 2 }), preparationRevision: 3 })
-    // Lo que la tablet sin red guardó pieza por pieza (revisiones 1 a 4).
-    const desenlace = async (action: string, rev: number) =>
-      k.paso(action, rev, 1).then(
-        r => ({ ack: r.items[0] }),
-        e => ({ code: e.code }),
-      )
-    const res = [await desenlace('START', 1), await desenlace('READY', 2), await desenlace('START', 3), await desenlace('READY', 4)]
-    expect(res.some(r => 'code' in r && r.code === 'PREPARATION_REVISION_PENDING')).toBe(false)
-    // Los tres primeros no están idénticos en la historia (residual declarado: conflicto de hoy, la cola los rechaza).
-    expect(res.slice(0, 3)).toEqual([{ code: 'PREPARATION_CONFLICT' }, { code: 'PREPARATION_CONFLICT' }, { code: 'PREPARATION_CONFLICT' }])
-    // El último pide una revisión que nadie va a escribir y ya no hay nada que hacer: ACK con la revisión actual.
-    expect(res[3]).toEqual({ ack: { id: 'line-a', preparation: p({ HELD: 1, READY: 2 }), preparationRevision: 3, yaAplicada: true } })
-    expect(k.fila()).toMatchObject({ preparation: p({ HELD: 1, READY: 2 }), preparationRevision: 3 })
+    const res = [
+      await desenlace(k, 'START', 1),
+      await desenlace(k, 'READY', 2),
+      await desenlace(k, 'START', 3),
+      await desenlace(k, 'READY', 4),
+    ]
+    expect(res).toEqual([
+      { code: 'PREPARATION_CONFLICT' },
+      { code: 'PREPARATION_CONFLICT' },
+      { code: 'PREPARATION_CONFLICT' },
+      { code: 'PREPARATION_REVISION_PENDING' },
+    ])
   })
 })
 
@@ -269,6 +305,24 @@ describe('el reconocedor por historia no se vuelve un perdón general', () => {
         'intent-x',
       ),
     ).rejects.toMatchObject({ code: 'PREPARATION_CONFLICT' })
+  })
+
+  it('Codex r4 #3 (develop): una liberación vieja que NO escribió Terminar, con otro avance después, sigue siendo conflicto', async () => {
+    const k = cocina([nueva()])
+    await k.paso('RELEASE', 0, 2)
+    await k.paso('START', 1, 1)
+    await expect(k.paso('RELEASE', 0, 2)).rejects.toMatchObject({ code: 'PREPARATION_CONFLICT' })
+  })
+
+  it('develop: la misma liberación repetida justo después (revisión + 1) sigue respondiendo bien, con la revisión actual', async () => {
+    const k = cocina([nueva()])
+    await k.paso('RELEASE', 0, 2)
+    expect((await k.paso('RELEASE', 0, 2)).items[0]).toEqual({
+      id: 'line-a',
+      preparation: p({ PENDING: 2 }),
+      preparationRevision: 1,
+      yaAplicada: true,
+    })
   })
 
   it('un producto anulado después se rechaza como anulado, aunque su paso esté en la historia', async () => {
