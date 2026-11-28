@@ -338,6 +338,8 @@ const packCheckoutBody = z.object({
   // 🔴 Al menos 11 dígitos: «+» + 10 lo lee `@/utils/phone` como celular mexicano mal guardado, y «+49 20123456» caería
   // en la ficha de «+52 4920123456» (Codex r2, D3). El kiosco ya no deja mandar uno así.
   phone: z.string().regex(/^\+\d{11,15}$/, 'Escribe tu teléfono completo'),
+  // Lo que el kiosco enseñó; opcional (apps viejas). Si cambió en el catálogo, el servicio contesta «El paquete cambió».
+  shown: z.object({ priceCents: z.number().int().min(0), validityDays: z.number().int().nullable() }).optional(),
 })
 
 /**
@@ -361,7 +363,7 @@ export async function kioskPackCheckout(req: Request, res: Response, next: NextF
     const parsed = packCheckoutBody.safeParse(req.body ?? {})
     if (!parsed.success) throw new BadRequestError(parsed.error.issues[0]?.message ?? 'Solicitud incorrecta')
 
-    res.json(await createKioskPackCheckout({ venueId, packId: parsed.data.packId, phone: parsed.data.phone }))
+    res.json(await createKioskPackCheckout({ venueId, packId: parsed.data.packId, phone: parsed.data.phone, shown: parsed.data.shown }))
   } catch (error) {
     next(error)
   }
