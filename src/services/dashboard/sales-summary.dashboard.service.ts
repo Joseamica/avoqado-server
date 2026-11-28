@@ -2545,8 +2545,10 @@ export function flattenSalesSummaryForExport(
     // D13.4: like the screen (staff commissions, then total collected, then net profit).
     rows.push(t('Comisiones a empleados', -s.staffCommissions))
     rows.push(t('Total cobrado', s.totalCollected))
-    // Redondeo de efectivo: aparte, sólo si hubo (no es venta ni entra a «Total cobrado»).
-    if (hay(s.cashRounding)) rows.push(t('Redondeo de efectivo (en el cajón, no es venta)', s.cashRounding))
+    // Redondeo de efectivo: aparte, sólo si hubo (no es venta ni entra a «Total cobrado»). Sale aunque el neto sea 0 si algún periodo
+    // lo movió (+$0.08 un día y −$0.08 otro): si no, el renglón desaparecía junto con los dos movimientos.
+    if (hay(s.cashRounding) || report.byPeriod?.some(p => hay(p.metrics.cashRounding)))
+      rows.push(t('Redondeo de efectivo (en el cajón, no es venta)', s.cashRounding))
     rows.push(t('Ganancia neta', s.netProfit))
     // Tarjetas de regalo (spec §7): fuera de las ventas, cada una con su leyenda.
     if (s.giftCardLoads !== undefined) {
@@ -2653,7 +2655,10 @@ export function flattenSalesSummaryForExport(
       amount: round2x(amount),
       percentage: null,
     })
-    const teQueda = suma(d => d.netToReceive) - destinos.tenderCommissions
+    // Redondeo de efectivo: está en el cajón (no es venta), así que «Ya en tu mano» y «Te queda» lo suman, como el esperado del corte.
+    // Sale de `summary.cashRounding`, igual que en la pantalla (el DASHBOARD lo suma en el navegador; `netToReceive` sigue exacto).
+    const redondeo = s.cashRounding ?? 0
+    const teQueda = suma(d => d.netToReceive) - destinos.tenderCommissions + redondeo
     rows.push(
       fila(
         'Cobraste',
@@ -2670,8 +2675,9 @@ export function flattenSalesSummaryForExport(
     )
     rows.push(fila('Comisiones de Avoqado', -suma(d => d.platformFee)))
     rows.push(fila('Comisión de plataformas y tipos de pago', -destinos.tenderCommissions))
+    if (round2x(redondeo) !== 0) rows.push(fila('Redondeo de efectivo (en el cajón, no es venta)', redondeo))
     rows.push(fila('Te queda', teQueda))
-    rows.push(fila('Ya en tu mano (efectivo)', destinos.drawer.netToReceive))
+    rows.push(fila('Ya en tu mano (efectivo)', destinos.drawer.netToReceive + redondeo))
     rows.push(fila('Llega a tu banco', destinos.terminal.netToReceive + destinos.online.netToReceive))
     rows.push(fila('Otros métodos', destinos.other.netToReceive))
     // Carril C2 (D12.3): «Otros métodos» por tipo de pago, con su nombre; suman el renglón de arriba.
@@ -2700,13 +2706,25 @@ export function flattenSalesSummaryForExport(
   if (want.has('byPeriod') && report.byPeriod) {
     const vistas = new Set<string>()
     for (const p of report.byPeriod) {
+      const label = timezone ? etiquetaDelPeriodoEnElArchivo(p.period, report.reportType, timezone, vistas) : p.periodLabel || p.period
       rows.push({
         section: 'byPeriod',
-        label: timezone ? etiquetaDelPeriodoEnElArchivo(p.period, report.reportType, timezone, vistas) : p.periodLabel || p.period,
+        label,
         count: p.metrics.transactionCount,
         amount: round2x(p.metrics.totalCollected),
         percentage: null,
       })
+      // Redondeo de efectivo del periodo, en su propio renglón y sólo si hubo (como en la tabla de la pantalla).
+      const redondeo = round2x(p.metrics.cashRounding)
+      if (redondeo) {
+        rows.push({
+          section: 'byPeriod',
+          label: `${label} · Redondeo de efectivo (en el cajón, no es venta)`,
+          count: null,
+          amount: redondeo,
+          percentage: null,
+        })
+      }
     }
   }
   return { rows }

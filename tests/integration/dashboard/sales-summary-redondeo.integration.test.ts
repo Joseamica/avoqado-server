@@ -133,6 +133,15 @@ describe('Resumen de ventas · redondeo de efectivo', () => {
     expect(rows.find(f => f.label === 'Total cobrado')?.amount).toBeCloseTo(70.02, 2)
   })
 
+  it('🔴 Estado del periodo (Codex código r1 #2): en el archivo, «Ya en tu mano» es venta + ajuste', async () => {
+    const r = await getSalesSummary(venueId!, { ...DIA_11, timezone: TZ, groupBy: 'paymentMethod', includeMerchantBreakdown: true })
+    // `netToReceive` sigue con las ventas exactas (39.92 + 10.10): el DASHBOARD le suma `summary.cashRounding` en el navegador.
+    expect(r.statementDestinations!.drawer.netToReceive).toBeCloseTo(50.02, 2)
+    expect(r.summary.cashRounding).toBe(-0.02)
+    const { rows } = flattenSalesSummaryForExport(r, ['statement'], TZ)
+    expect(rows.find(f => f.label === 'Ya en tu mano (efectivo)')?.amount).toBe(50)
+  })
+
   it('🔴 «Ventas detalladas»: la descarga directa y la de segundo plano traen la columna con el ajuste de cada cobro', async () => {
     const directa = await fetchSalesSummaryDetailRows(venueId!, DIA_11, 1000)
     const filtros = ventasDetalladas.parsearFiltros(DIA_11)
