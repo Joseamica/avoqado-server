@@ -231,7 +231,8 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
       guard.requirePermission('payments:read', venueId)
       const proof = await getCashPaymentByKey(venueId, idempotencyKey)
       if (!proof) return text({ ok: true, payment: null })
-      const { amountCents, tipCents, cashRetainedCents, remainingBalanceCents, deliveryCashAllocation, ...identity } = proof
+      const { amountCents, tipCents, cashRetainedCents, cashRoundingCents, remainingBalanceCents, deliveryCashAllocation, ...identity } =
+        proof
       return text({
         ok: true,
         payment: {
@@ -239,6 +240,8 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
           amount: amountCents / 100,
           tipAmount: tipCents / 100,
           cashRetained: cashRetainedCents / 100,
+          // Redondeo de efectivo: el ajuste del cajón (pesos con signo), ya incluido en `cashRetained`.
+          cashRounding: cashRoundingCents / 100,
           remainingBalance: remainingBalanceCents / 100,
           ...(deliveryCashAllocation
             ? {

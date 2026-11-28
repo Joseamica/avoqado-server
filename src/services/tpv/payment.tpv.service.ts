@@ -394,6 +394,7 @@ import { serializedInventoryService } from '../serialized-inventory/serializedIn
 import { getEffectivePaymentConfig } from '../organization-payment-config.service'
 import { logAction } from '../dashboard/activity-log.service'
 import { paymentCountsAsDrawerCash, paymentIsAvoqadoSettled, type TenderSemanticsPayment } from '../shared/tenderSemantics'
+import { esRedondeoValido, type CashRoundingModeTS } from '../shared/redondeoDeEfectivo'
 import { STAFF_PUBLIC_SELECT } from '../../utils/staffPublicSelect'
 // La ÚNICA definición de "qué cuenta como pagado" — la comparten los cuatro
 // caminos de cobro, para que un reembolso no reabra saldo en ninguno.
@@ -1362,7 +1363,13 @@ async function enqueueCommittedPaymentEffects(
   staffId: string | undefined,
   expectsSettlement: boolean,
   /** S3: los datos del aviso de una venta APARTADA (turno o caja ya cerrados); con ellos nace su efecto durable `AVISO_TURNO_CERRADO`. */
-  avisoDeVentaApartada?: { externalId: string; montoCents: number; terminalSerial: string | null },
+  avisoDeVentaApartada?: {
+    externalId: string
+    montoCents: number
+    terminalSerial: string | null
+    cashRoundingCents?: number
+    cashRetainedCents?: number
+  },
   saleEffects = true,
 ): Promise<void> {
   if (payment.status !== 'COMPLETED') return
@@ -2951,15 +2958,42 @@ export async function getPayments(
  * lo manda SÓLO el efecto durable `AVISO_TURNO_CERRADO`, que nace con el dinero y se reintenta hasta que consta (Codex plan r4 #3).
  */
 function avisoDeVentaApartada(
-  payment: { id: string; posRawData: Prisma.JsonValue },
+  payment: { id: string; posRawData: Prisma.JsonValue } & PagoConRedondeo,
   paymentData: Pick<PaymentCreationData, 'idempotencyKey' | 'authenticatedTerminalSerial' | 'amount'>,
-): { externalId: string; montoCents: number; terminalSerial: string | null } | undefined {
+):
+  | { externalId: string; montoCents: number; terminalSerial: string | null; cashRoundingCents?: number; cashRetainedCents?: number }
+  | undefined {
   if (!esVentaDeTurnoCerrado(payment.posRawData) && !esVentaDeCajaCerrada(payment.posRawData)) return undefined
   return {
     externalId: paymentData.idempotencyKey ?? payment.id,
     montoCents: paymentData.amount,
     terminalSerial: paymentData.authenticatedTerminalSerial ?? null,
+    // Redondeo de efectivo: el aviso dice el efectivo retenido y su ajuste (sólo un cobro que está en el cajón).
+    ...efectivoDelCobro(payment),
   }
+}
+
+/** Lo que `efectivoDelCobro` lee de un pago. */
+type PagoConRedondeo = TenderSemanticsPayment & {
+  amount: Prisma.Decimal | number | string
+  tipAmount?: Prisma.Decimal | number | string | null
+  cashRoundingAmount?: Prisma.Decimal | number | string | null
+}
+
+/**
+ * Redondeo de efectivo: el ajuste del cobro y lo que retuvo el cajón (venta + propina + ajuste), en centavos, para que el POS compare
+ * la venta y el efectivo por separado. Sólo en un cobro que está en el cajón; en cualquier otro, nada (la respuesta queda como hoy).
+ */
+function efectivoDelCobro(pago: PagoConRedondeo): { cashRoundingCents?: number; cashRetainedCents?: number } {
+  if (!paymentCountsAsDrawerCash(pago)) return {}
+  const aCentavos = (v: unknown) => Math.round(Number(v ?? 0) * 100)
+  const cashRoundingCents = aCentavos(pago.cashRoundingAmount)
+  return { cashRoundingCents, cashRetainedCents: aCentavos(pago.amount) + aCentavos(pago.tipAmount) + cashRoundingCents }
+}
+
+/** Las TRES salidas exitosas de `/fast` (normal, por llave y tras `P2002`) responden con el redondeo por aquí, y sólo por aquí. */
+function conRedondeo<P extends PagoConRedondeo>(respuesta: P): P & { cashRoundingCents?: number; cashRetainedCents?: number } {
+  return { ...respuesta, ...efectivoDelCobro(respuesta) }
 }
 
 /**
@@ -3113,6 +3147,12 @@ interface PaymentCreationData {
   // Payment's creation closes the TerminalPaymentRequest row + frees the
   // terminal slot atomically. Optional/additive; old TPVs omit it.
   terminalPaymentRequestId?: string
+  /**
+   * Redondeo de efectivo (sólo `/mobile/…/fast`: el esquema de la TPV lo descarta): el ajuste que calculó el POS, en centavos con
+   * signo, y el modo con que lo calculó. El servidor sólo valida su forma (`esRedondeoValido`) y lo guarda en `Payment.cashRoundingAmount`.
+   */
+  cashRoundingCents?: number
+  cashRoundingMode?: CashRoundingModeTS
   /**
    * Codex R3 (P1-3): el slot (PRIMARY/SECONDARY/TERTIARY) que la afiliación acreditada ocupa HOY en la configuración del
    * venue, CONGELADO al cobrar. Si mañana retiran esa afiliación de la configuración, el costo se calcula con la tarifa
@@ -5660,11 +5700,11 @@ export async function recordFastPayment(
       // D7: si el primer registro murió antes del aviso de tarjeta tardía, el reintento con la llave lo vuelve a revisar (una vez).
       // Si el primero entró sin edad (registro en vivo) y este reintento de la libreta sí la trae, cuenta la que trae (Codex r4 #2).
       // Se lanza después de lo que la respuesta espera (Codex r5 #4).
-      const respuesta = {
+      const respuesta = conRedondeo({
         ...((await consolidarRegistroRepetido(existingByKey, paymentData as RegistroEntrante, venueId, null)) ?? existingByKey),
         digitalReceipt: await ensureDigitalReceiptResponse(existingByKey.id, existingByKey.receipts[0]),
         customerLink,
-      }
+      })
       void revisarTarjetaTardia(
         existingByKey,
         horaDelIntentoParaGuardar({ method: existingByKey.method, edadDelIntentoMs: paymentData.edadDelIntentoMs }, llegada)
@@ -5730,6 +5770,20 @@ export async function recordFastPayment(
     const resolucion = await resolverPorReferencia(argumentosDeReferencia)
     if (resolucion.kind === 'EXISTENTE') return devolverExistentePorReferencia(resolucion.registro)
     if (resolucion.kind === 'COLISION') colisionDeReferencia = resolucion.contradicciones
+  }
+
+  // Redondeo de efectivo: el POS decide el ajuste; aquí sólo su forma (como `payCashOrder`). Sólo efectivo de siempre (no un tipo de
+  // pago propio), cobrado y sin solicitud de terminal; el ajuste es el del modo con que lo calculó el aparato, sobre venta + propina.
+  const redondeoCents = paymentData.cashRoundingCents ?? 0
+  if (
+    redondeoCents !== 0 &&
+    (paymentData.method !== 'CASH' ||
+      paymentData.tenderTypeId != null ||
+      paymentData.status !== 'COMPLETED' ||
+      paymentData.terminalPaymentRequestId != null ||
+      !esRedondeoValido(paymentData.amount + paymentData.tip, redondeoCents, paymentData.cashRoundingMode))
+  ) {
+    throw new BadRequestError('El redondeo de efectivo no corresponde a este cobro. Vuelve a cobrar con la versión más reciente de la app.')
   }
 
   await t.time('assertVenueSalesEnabled', () => assertVenueSalesEnabled(venueId))
@@ -6015,6 +6069,8 @@ export async function recordFastPayment(
             clientCreatedAt: horaRealDelAparato(paymentData, llegadaDeLaPeticion(llegada)), // D93: la misma hora del aparato que su orden, sólo para reportes
             amount: totalAmount,
             tipAmount,
+            // Redondeo de efectivo: el ajuste del cajón, aparte de la venta (la venta y la orden quedan exactas).
+            cashRoundingAmount: redondeoCents / 100,
             method: effectiveMethod,
             // El detalle del cobro declarado a mano sólo tiene sentido si el dinero NO
             // pasó por Avoqado; en efectivo se guarda null para no ensuciar el arqueo.
@@ -6325,11 +6381,11 @@ export async function recordFastPayment(
           // La carrera la ganó otra petición: su orden ya existe, así que el cliente se
           // rellena (nunca se reasigna) igual que en cualquier reintento idempotente.
           const winnerCustomerLink = await linkCustomerToExistingOrder(venueId, ordenPropia(winner), effectiveCustomerId, customerActor)
-          const respuesta = {
+          const respuesta = conRedondeo({
             ...((await consolidarRegistroRepetido(winner, paymentData as RegistroEntrante, venueId, null)) ?? winner),
             digitalReceipt: await ensureDigitalReceiptResponse(winner.id, winner.receipts[0]),
             customerLink: winnerCustomerLink,
-          }
+          })
           // D7 (Codex r5 #2): el reenvío de la libreta que pierde la carrera contra el registro en vivo también revisa el aviso.
           void revisarTarjetaTardia(
             winner,
@@ -6391,6 +6447,7 @@ export async function recordFastPayment(
       type: payment.type,
       amount: payment.amount,
       tipAmount: payment.tipAmount,
+      cashRoundingAmount: payment.cashRoundingAmount,
       staffId: payment.processedById,
       orderId: fastOrder.id,
       // S3: el replay con su caja capturada va a ESA caja, y sólo si sigue abierta o la cerró el sistema sin conteo (Codex r6 código #1).
@@ -6613,7 +6670,7 @@ export async function recordFastPayment(
   // hace ninguna consulta de más.
   void revisarTarjetaTardia(payment)
 
-  return {
+  return conRedondeo({
     ...payment,
     digitalReceipt: digitalReceipt
       ? {
@@ -6626,7 +6683,7 @@ export async function recordFastPayment(
     // Campo ADITIVO: qué pasó con el cliente de esta venta. Un POS viejo lo ignora; los
     // nuevos pueden avisar al cajero y ofrecerle reasignar sin volver a cobrar.
     customerLink,
-  }
+  })
 }
 
 /**

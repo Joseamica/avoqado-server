@@ -27,3 +27,28 @@ export function esRedondeoValido(dueCents: number, r: number, mode: CashRounding
   if (!mode || mode === 'OFF') return false
   return r === redondearEfectivo(dueCents, mode)
 }
+
+export const MODOS_DE_REDONDEO: readonly CashRoundingModeTS[] = ['OFF', 'DOWN', 'NEAREST', 'UP']
+
+/** ¿Es un modo que el POS puede declarar? (forma; la regla la decide `esRedondeoValido`). */
+export function esModoDeRedondeo(valor: unknown): valor is CashRoundingModeTS {
+  return typeof valor === 'string' && (MODOS_DE_REDONDEO as readonly string[]).includes(valor)
+}
+
+/** ¿Tiene forma de ajuste? Entero con |r| < paso. */
+export function esAjusteConForma(valor: unknown): valor is number {
+  return typeof valor === 'number' && Number.isInteger(valor) && Math.abs(valor) < PASO_CENTS
+}
+
+/** El efectivo que entra al cajón por un cobro: venta + propina + ajuste (centavos). Las excepciones de «ya entró dinero» lo usan. */
+export function efectivoFisicoCents(amountCents: number, tipCents: number, rCents: number): number {
+  return amountCents + tipCents + rCents
+}
+
+/**
+ * El ajuste que de verdad se queda, cuando el servidor recortó el cobro (otro aparato abonó en el mismo instante): el cajón recibe lo
+ * retenido más `r`, nunca menos de 0. Si se topa, el `r` efectivo es −retenido.
+ */
+export function ajusteEfectivoCents(retenidoCents: number, rCents: number): number {
+  return Math.max(rCents, -retenidoCents) + 0 // `+ 0`: nunca un −0
+}

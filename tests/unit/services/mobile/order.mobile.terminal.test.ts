@@ -576,7 +576,15 @@ describe('S7 — aviso al gerente de una venta de la cola de terminal que llegó
         orderId: 'order-1',
         kind: 'AVISO_TURNO_CERRADO',
         dedupeKey: 'aviso-turno-cerrado:payment-1',
-        payload: { externalId: 'venta-1', montoCents: 9000, orderId: 'order-1', terminalSerial: SERIAL },
+        payload: {
+          externalId: 'venta-1',
+          montoCents: 9000,
+          orderId: 'order-1',
+          terminalSerial: SERIAL,
+          // Redondeo de efectivo: el aviso dice el efectivo retenido y su ajuste (aquí, sin ajuste).
+          cashRoundingCents: 0,
+          cashRetainedCents: 9000,
+        },
       })
     })
 

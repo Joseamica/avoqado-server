@@ -126,7 +126,7 @@ import {
 } from '../middlewares/pin-login-rate-limit.middleware'
 import { capturarVenueDeLaRuta, registerDeviceMiddleware } from '../middlewares/registerDevice.middleware'
 import { validateRequest } from '../middlewares/validation'
-import { recordFastPaymentParamsSchema, recordPaymentBodySchema } from '../schemas/tpv.schema'
+import { recordFastPaymentParamsSchema, recordMobileFastPaymentBodySchema } from '../schemas/tpv.schema'
 import {
   gatewayHeartbeatSchema,
   impresoraObservadaSchema,
@@ -1971,7 +1971,8 @@ router.post(
   authenticateTokenMiddleware,
   checkPermission('payments:create'),
   validateRequest(recordFastPaymentParamsSchema),
-  validateRequest(recordPaymentBodySchema),
+  // Redondeo de efectivo: esquema propio (el de la TPV con `cashRoundingCents`/`cashRoundingMode` dentro de `body`).
+  validateRequest(recordMobileFastPaymentBodySchema),
   paymentMobileController.recordFastPayment,
 )
 

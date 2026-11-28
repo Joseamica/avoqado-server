@@ -32,6 +32,7 @@ import logger from '../../config/logger'
 import AppError, { ConflictError } from '../../errors/AppError'
 import { esErrorTransitorio } from '../shared/erroresTransitorios'
 import { hayDineroQueSeGuarda } from '../shared/orderBalance'
+import { esAjusteConForma, esModoDeRedondeo, type CashRoundingModeTS } from '../shared/redondeoDeEfectivo'
 import { MAX_TERMINAL_PAYMENT_CENTS } from '../shared/inputCaps'
 import { esCobroCompletadoDeLaOrden } from '../shared/cuentaCancelada'
 import { hasFeatureAccess } from '../../middlewares/checkFeatureAccess.middleware'
@@ -1924,6 +1925,20 @@ async function applyPayCash(
   if (saldoEsperado !== undefined && saldoEsperado !== null && antesCents === undefined) {
     logger.warn('[POS SYNC] PAY_CASH: expectedBalanceBeforeCents inválido; se ignora y el cobro sigue', { venueId, intentId: intent.id })
   }
+  // Redondeo de efectivo: el ajuste que calculó el aparato y el modo con que lo calculó (el guardado en su cola, nunca el vigente). La
+  // forma aquí, como el controller; si corresponde al cobro lo decide `payCashOrder`. Ausentes (app vieja): 0, como hoy.
+  const { cashRoundingCents, cashRoundingMode } = intent.payload
+  if (
+    (cashRoundingCents != null && !esAjusteConForma(cashRoundingCents)) ||
+    (cashRoundingMode != null && !esModoDeRedondeo(cashRoundingMode))
+  ) {
+    return {
+      id: intent.id,
+      status: 'REJECTED',
+      errorCode: 'INVALID_PAYLOAD',
+      message: 'PAY_CASH: el redondeo debe ser un entero de −49 a 49 centavos con un modo conocido (OFF, DOWN, NEAREST, UP)',
+    }
+  }
   // Espejo del guard HTTP: una propina negativa es un descuento disfrazado e
   // inconciliable. El reducer no lo validaba y era el hueco por donde entraba.
   if (!Number.isFinite(tipCents) || tipCents < 0) {
@@ -1995,6 +2010,8 @@ async function applyPayCash(
     // el cajero tenía enfrente.
     tenderTypeId: typeof intent.payload.tenderTypeId === 'string' ? intent.payload.tenderTypeId : undefined,
     tenderRevision: Number.isInteger(intent.payload.tenderRevision) ? (intent.payload.tenderRevision as number) : undefined,
+    ...(cashRoundingCents != null ? { cashRoundingCents: cashRoundingCents as number } : {}),
+    ...(cashRoundingMode != null ? { cashRoundingMode: cashRoundingMode as CashRoundingModeTS } : {}),
     // La venta YA ocurrió: se honra su revisión aunque el catálogo haya cambiado
     // mientras el dispositivo estaba sin red.
     isOfflineReplay: true,
@@ -2050,6 +2067,8 @@ function ackDelCobro(
       ...(payment.changeCents !== undefined ? { changeCents: payment.changeCents } : {}),
       // Lo que se queda en el cajón por este cobro; Rappi 2b le sumará su PAY_IN. Aditivo.
       ...(payment.cashRetainedCents !== undefined ? { cashRetainedCents: payment.cashRetainedCents } : {}),
+      // Redondeo de efectivo: el ajuste que quedó registrado (el POS lo compara contra el que firmó). Aditivo.
+      ...(payment.cashRoundingCents !== undefined ? { cashRoundingCents: payment.cashRoundingCents } : {}),
       ...(payment.method !== undefined ? { method: payment.method } : {}),
       // 🔴 El saldo autoritativo TAMBIÉN por aquí. El ack se arma a mano, así
       // que no heredaba los campos nuevos de `payCashOrder` y el contrato nuevo
