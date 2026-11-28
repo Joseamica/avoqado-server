@@ -121,6 +121,20 @@ it('si la consulta de cerradasRecientes falla, el tablero contesta 200 sin ese c
   expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('cerradasRecientes'), expect.objectContaining({ venueId: 'venue-1' }))
 })
 
+// Codex código r3 #8: la pantalla cuenta como conectada en cuanto se leyó su tablero, sin esperar a los folios cerrados.
+it('mientras cerradasRecientes sigue en curso, la lectura de la pantalla ya quedó registrada', async () => {
+  let soltar: (v: string[]) => void = () => undefined
+  mockCerradas.mockReturnValue(new Promise<string[]>(r => (soltar = r)))
+  const r = res()
+  const respuesta = listKdsOrders(req({ stationId: 'st_cocina', kitchenDoneVersion: '1', finishVersion: '1' }), r, jest.fn())
+  await new Promise(listo => setImmediate(listo))
+  expect(mockRegistrar).toHaveBeenCalledWith('venue-1', 'st_cocina')
+  expect(r.json).not.toHaveBeenCalled()
+  soltar(['round:a:st_cocina'])
+  await respuesta
+  expect(r.json).toHaveBeenCalledWith(expect.objectContaining({ cerradasRecientes: ['round:a:st_cocina'] }))
+})
+
 it('la caja lee las pantallas desconectadas de su negocio', async () => {
   const data = { hayPantallas: true, pantallas: ['st_cocina'], completo: true, desconectadas: [{ id: 'st_cocina', name: 'COCINA 1' }] }
   mockDesconectadas.mockResolvedValue(data)

@@ -109,7 +109,8 @@ const sinError = <T>(f: () => T): T | null => {
  * - **Cualquier otra** (QA del conjunto, Flautas, 20-nov; igual que `develop`): sólo «Liberar» o «Marcar listo», sólo si nadie tocó
  *   la fila después (la revisión actual es justo la siguiente; un ACK con otra revisión podía sacar otro papel «LIBERAR», Codex r4)
  *   y lo pedido ya se cumple entero (`accionYaCumplida`). Contesta la fila como está.
- * Cualquier otro caso es el conflicto de siempre. Un error de la base (desconexión) sube y la cola lo reintenta (Codex r5 #5).
+ * Cualquier otro caso es el conflicto de siempre. Un error de la base (desconexión) sube y la cola lo reintenta sólo en la consulta
+ * que develop ya hacía (Codex r5 #5); en las demás es el conflicto de develop (Codex código r3 R3-3).
  */
 async function yaLaHizoOtroAparato(
   tx: Prisma.TransactionClient,
@@ -124,17 +125,32 @@ async function yaLaHizoOtroAparato(
   const { row, action, item } = a
   if (action !== 'RELEASE' && action !== 'START' && action !== 'READY') return null
   const revision = item.expectedRevision + 1
-  const bitacora = await tx.activityLog.findFirst({
-    where: {
-      venueId: a.venueId,
-      entity: 'KdsOrderItem',
-      entityId: a.orderId,
-      action: `KITCHEN_${action}`,
-      data: { path: ['items'], array_contains: [{ id: row.id, revision }] },
-    },
-    select: { data: true },
-    orderBy: { createdAt: 'desc' },
-  })
+  const hoy = sinError(() => parsePreparation(row.preparation, row.quantity))
+  // La consulta que develop ya hacía: «Liberar»/«Listo» justo una revisión atrás y ya cumplido. Ahí un error de la base sube y la
+  // cola lo reintenta (Codex r5 #5). En los demás casos develop contestaba conflicto sin consultar; si esta consulta extra falla,
+  // se contesta ese mismo conflicto y no un RETRY que pausaría el carril de la tablet (Codex código r3 R3-3).
+  const developConsultaba =
+    (action === 'RELEASE' || action === 'READY') &&
+    row.preparationRevision === revision &&
+    hoy != null &&
+    accionYaCumplida(action, hoy, item.quantity)
+  let bitacora: { data: Prisma.JsonValue } | null
+  try {
+    bitacora = await tx.activityLog.findFirst({
+      where: {
+        venueId: a.venueId,
+        entity: 'KdsOrderItem',
+        entityId: a.orderId,
+        action: `KITCHEN_${action}`,
+        data: { path: ['items'], array_contains: [{ id: row.id, revision }] },
+      },
+      select: { data: true },
+      orderBy: { createdAt: 'desc' },
+    })
+  } catch (error) {
+    if (developConsultaba) throw error
+    return null
+  }
   const datos = bitacora?.data as {
     desdeTerminar?: boolean
     items?: Array<{ id: string; revision: number; before: PreparationCounts; after: PreparationCounts }>
@@ -146,9 +162,7 @@ async function yaLaHizoOtroAparato(
   if (datos?.desdeTerminar === true) {
     return accionYaCumplida(action, anterior.after, item.quantity) ? { preparation: anterior.after, preparationRevision: revision } : null
   }
-  if (action === 'START' || row.preparationRevision !== revision) return null
-  const hoy = sinError(() => parsePreparation(row.preparation, row.quantity))
-  return hoy && accionYaCumplida(action, hoy, item.quantity) ? { preparation: hoy, preparationRevision: row.preparationRevision } : null
+  return developConsultaba ? { preparation: hoy!, preparationRevision: row.preparationRevision } : null
 }
 
 /** Same reducer for every client. Exact selections, revision CAS, and audit are one atomic operation. */

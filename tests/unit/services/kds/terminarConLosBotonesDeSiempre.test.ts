@@ -325,6 +325,23 @@ describe('el reconocedor por historia no se vuelve un perdón general', () => {
     })
   })
 
+  it('Codex r3 R3-3: si falla la consulta que develop no hacía (revisión más vieja que la anterior), es el conflicto de develop, no RETRY', async () => {
+    const k = cocina([nueva({ preparation: p({ PENDING: 2 }) })])
+    await k.paso('START', 0, 2) // otra pantalla prepara y marca listo (rev 2)
+    await k.paso('READY', 1, 2)
+    prismaMock.activityLog.findFirst.mockRejectedValueOnce(new Error('Connection terminated unexpectedly'))
+    await expect(k.paso('START', 0, 1)).rejects.toMatchObject({ code: 'PREPARATION_CONFLICT' })
+    prismaMock.activityLog.findFirst.mockRejectedValueOnce(new Error('Connection terminated unexpectedly'))
+    await expect(k.paso('READY', 0, 2)).rejects.toMatchObject({ code: 'PREPARATION_CONFLICT' })
+  })
+
+  it('Codex r5 #5 (develop): en la consulta que develop sí hacía (revisión + 1, ya cumplido), el error de la base sigue subiendo', async () => {
+    const k = cocina([nueva()])
+    await k.paso('RELEASE', 0, 2)
+    prismaMock.activityLog.findFirst.mockRejectedValueOnce(new Error('Connection terminated unexpectedly'))
+    await expect(k.paso('RELEASE', 0, 2)).rejects.toThrow('Connection terminated unexpectedly')
+  })
+
   it('un producto anulado después se rechaza como anulado, aunque su paso esté en la historia', async () => {
     const k = cocina([nueva()])
     await k.terminar()
