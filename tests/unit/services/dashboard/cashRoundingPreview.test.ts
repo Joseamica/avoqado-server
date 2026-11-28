@@ -69,4 +69,23 @@ describe('getCashRoundingPreview', () => {
     expect(sql).toContain(`AT TIME ZONE 'UTC'`)
     expect(consulta.values.some((v: unknown) => v instanceof Date && v.toISOString() === '2026-10-28T18:00:00.000Z')).toBe(true)
   })
+
+  // Codex código r1 #8: los ejemplos no juntan todos los importes de cada grupo (antes `array_agg(...)[1:3]` sobre TODO el grupo).
+  it('🔴 los ejemplos van acotados: sin `[1:3]` sobre el grupo entero, con `LIMIT` de 3 importes y de 3 grupos con resto ≠ 0', async () => {
+    prismaMock.$queryRaw.mockResolvedValue([])
+    await getCashRoundingPreview('venue-1', new Date('2026-11-27T18:00:00.000Z'))
+    const consulta = prismaMock.$queryRaw.mock.calls[0][0]
+    const sql = consulta.strings.join('?')
+    expect(sql).not.toContain('[1:3]')
+    expect(sql.match(/LIMIT \?/g)).toHaveLength(2)
+    expect(sql).toContain('resto <> 0')
+    expect(consulta.values.filter((v: unknown) => v === 3)).toHaveLength(2)
+  })
+
+  it('un grupo sin ejemplos (fuera de los 3 primeros) sí cuenta en las sumas', async () => {
+    prismaMock.$queryRaw.mockResolvedValue([grupo(42, false, 10, [3992]), grupo(12, false, 1, null as unknown as number[])])
+    const r = await getCashRoundingPreview('venue-1', new Date('2026-11-27T18:00:00.000Z'))
+    expect(r.withOddCents).toBe(11)
+    expect(r.examples).toEqual([{ dueCents: 3992, DOWN: -42, NEAREST: 8, UP: 8 }])
+  })
 })

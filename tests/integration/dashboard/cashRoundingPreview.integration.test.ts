@@ -98,6 +98,23 @@ describe('vista previa del redondeo · con los cobros del negocio', () => {
     ])
   })
 
+  // Codex código r1 #8: los ejemplos salen de los 3 grupos con más cobros (los más nuevos de cada uno); un 4.º grupo sólo suma.
+  it('🔴 cuatro grupos con centavos: los ejemplos son de los 3 más comunes y las sumas cuentan los cuatro', async () => {
+    const v = await negocio('grupos')
+    const dia = (d: number) => ({ createdAt: new Date(`2026-11-${10 + d}T18:00:00.000Z`) })
+    for (const d of [1, 2, 3]) await cobro(v, 39.92, dia(d)) // resto 42 ×3
+    for (const d of [1, 2]) await cobro(v, 10.1, dia(d)) // resto 10 ×2
+    await cobro(v, 20.2, dia(1)) // resto 20 ×2 (con el de abajo)
+    await cobro(v, 30.2, dia(4)) // el más nuevo de su grupo
+    await cobro(v, 5.05, dia(5)) // resto 5 ×1: fuera de los ejemplos
+    await cobro(v, 40, dia(5)) // exacto: cuenta, sin centavos
+    const r = await getCashRoundingPreview(v, AHORA)
+    expect([r.cashPayments, r.withOddCents]).toEqual([9, 8])
+    // 42 ×3: −126/+24/+24 · 10 ×2: −20/−20/+80 · 20 ×2: −40/−40/+60 · 5 ×1: −5/−5/+45
+    expect(r.byMode).toEqual({ DOWN: { sum: -1.91 }, NEAREST: { sum: -0.41 }, UP: { sum: 2.09 } })
+    expect(r.examples.map(e => e.dueCents)).toEqual([3992, 1010, 3020])
+  })
+
   it('sin cobros en la ventana: todo en cero', async () => {
     const r = await getCashRoundingPreview(venueId, new Date('2027-02-01T18:00:00.000Z'))
     expect([r.cashPayments, r.withOddCents, r.examples]).toEqual([0, 0, []])
