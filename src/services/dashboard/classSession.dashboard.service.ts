@@ -52,6 +52,7 @@ const SESSION_INCLUDE = {
       confirmationCode: true,
       status: true,
       partySize: true,
+      checkInMethod: true, // cómo llegó (MCP class_session_detail)
       guestName: true,
       guestPhone: true,
       guestEmail: true,

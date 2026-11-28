@@ -481,7 +481,7 @@ async function totalDelRecibo(
   }
   // Las llegadas de las clases con desglose (sólo «sólo quien llegó» lo trae), sumadas en la base sobre la MISMA fuente.
   const [l] = await db.$queryRaw<
-    Array<{ clases: number } & Record<'qr' | 'phone' | 'staff' | 'list' | 'pass' | 'sinMetodo' | 'corregidas', number>>
+    Array<{ clases: number } & Record<'qr' | 'phone' | 'staff' | 'list' | 'pass' | 'code' | 'sinMetodo' | 'corregidas', number>>
   >`
     SELECT COUNT(*)::int AS clases,
            -- D8: cuántas de sus clases tuvieron «Corregir conteo» (el pago usa ese número, no las registradas).
@@ -491,12 +491,13 @@ async function totalDelRecibo(
            COALESCE(SUM((r.llegadas->>'staff')::int), 0)::int AS staff,
            COALESCE(SUM((r.llegadas->>'list')::int), 0)::int AS list,
            COALESCE(SUM((r.llegadas->>'pass')::int), 0)::int AS pass,
+           COALESCE(SUM((r.llegadas->>'code')::int), 0)::int AS code,
            COALESCE(SUM((r.llegadas->>'sinMetodo')::int), 0)::int AS "sinMetodo"
     FROM (${f.sql}) r
     WHERE r.tipo = 'CLASE' AND r.llegadas IS NOT NULL`
   const llegadas =
     l && l.clases > 0
-      ? { qr: l.qr, phone: l.phone, staff: l.staff, list: l.list, pass: l.pass, sinMetodo: l.sinMetodo, corregidas: l.corregidas }
+      ? { qr: l.qr, phone: l.phone, staff: l.staff, list: l.list, pass: l.pass, code: l.code, sinMetodo: l.sinMetodo, corregidas: l.corregidas }
       : null
   return { total, cantidad, porTipo, llegadas }
 }
