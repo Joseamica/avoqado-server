@@ -105,13 +105,12 @@ export function transitionPreparation(
 
 /**
  * QA del conjunto (Flautas, 20-nov-2026): la caja y la cocina liberan el MISMO tiempo (o dos pantallas marcan listo lo mismo) casi a
- * la vez. La segunda llega con la revisión vieja, pero lo que pide YA es cierto: no queda nada en el estado de origen y al menos
- * `quantity` unidades ya pasaron por el de destino (sin contar lo cancelado). Entonces se responde éxito sin cambiar nada, como el
- * resto del mercado con un reintento idempotente. Cualquier otro cambio en medio (una cancelación, una liberación parcial) sigue siendo
- * conflicto. Sólo «Liberar» y «Marcar listo».
+ * la vez. Lo pedido YA es cierto si no queda nada en el estado de origen y al menos `quantity` unidades ya pasaron por los de destino
+ * (sin contar lo cancelado). hz:6ee38407:D2: también «Preparar», porque «Terminar comanda» lo escribe como paso propio.
  */
 export function accionYaCumplida(action: PreparationAction, c: PreparationCounts, quantity: number): boolean {
   if (action === 'RELEASE') return c.HELD === 0 && c.PENDING + c.PREPARING + c.READY + c.DELIVERED >= quantity
+  if (action === 'START') return c.PENDING === 0 && c.PREPARING + c.READY + c.DELIVERED >= quantity
   if (action === 'READY') return c.PREPARING === 0 && c.READY + c.DELIVERED >= quantity
   return false
 }
@@ -177,20 +176,29 @@ export function regresarListoAPreparando(before: PreparationCounts): Preparation
   return { ...before, PREPARING: before.PREPARING + before.READY, READY: 0 }
 }
 
+export type PasoDeTerminar = { action: 'RELEASE' | 'START' | 'READY'; quantity: number; before: PreparationCounts; after: PreparationCounts }
+
 /**
- * hz:6ee38407:D2 «Terminar comanda»: la cocina declara que la comanda acabó, como el «Complete Ticket» de Square. Todo lo retenido,
- * pendiente o preparando queda Listo; lo entregado y lo cancelado no se mueven. `keepHeld`: un producto de varias estaciones conserva
- * su retenido (liberarlo es de la caja, en todas sus estaciones a la vez).
+ * hz:6ee38407:D2 «Terminar comanda» (dirección del 28-nov): la cocina aprieta, en orden, los botones de siempre con la cantidad completa
+ * de cada estado: Liberar lo retenido, Preparar lo pendiente y Listo lo que se prepara. Cada paso es una transición normal (la misma
+ * que usa un avance por producto), así que para cualquier otra tablet es lo mismo que si otra cocina hubiera marcado producto por
+ * producto. Lo entregado y lo cancelado no se mueven. `keepHeld`: un producto de varias estaciones conserva su retenido (liberarlo es
+ * de la caja, en todas sus estaciones a la vez).
  */
-export function finishPreparation(before: PreparationCounts, opts: { keepHeld: boolean }): PreparationCounts {
-  const held = opts.keepHeld ? before.HELD : 0
-  return finishPriority({
-    ...before,
-    HELD: held,
-    PENDING: 0,
-    PREPARING: 0,
-    READY: before.READY + before.PENDING + before.PREPARING + before.HELD - held,
-  })
+export function pasosParaTerminar(before: PreparationCounts, opts: { keepHeld: boolean }): PasoDeTerminar[] {
+  const pasos: PasoDeTerminar[] = []
+  let c = before
+  for (const [action, origen] of [
+    ['RELEASE', 'HELD'],
+    ['START', 'PENDING'],
+    ['READY', 'PREPARING'],
+  ] as const) {
+    if ((action === 'RELEASE' && opts.keepHeld) || c[origen] === 0) continue
+    const after = transitionPreparation(c, action, c[origen])
+    pasos.push({ action, quantity: c[origen], before: c, after })
+    c = after
+  }
+  return pasos
 }
 
 /** Reuses the canonical permission catalog: KITCHEN has update, floor also has create, manager has cancel. */

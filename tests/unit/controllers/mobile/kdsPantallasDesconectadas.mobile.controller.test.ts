@@ -71,14 +71,16 @@ it('sólo la pantalla que pide kitchenDoneVersion deja de recibir lo terminado y
 })
 
 // hz:6ee38407:D2 regla D: los folios que la cocina cerró van APARTE del arreglo de comandas, sólo a la tablet que anuncia
-// `finishVersion=1` (las de la calle ya mandan kitchenDoneVersion=1 desde D17 y no deben pagar la consulta) y en la primera página.
-it('con finishVersion=1 en la primera página: cerradasRecientes junto a data (que sigue siendo el arreglo)', async () => {
+// `finishVersion=1` (las de la calle ya mandan kitchenDoneVersion=1 desde D17 y no deben pagar la consulta), en CUALQUIER página
+// (Codex código r1 #7: una tablet que se queda en la página 2 también retira sus copias; ANDROID lo manda una vez por vuelta).
+it('con finishVersion=1, en cualquier página: cerradasRecientes junto a data (que sigue siendo el arreglo)', async () => {
   mockListar.mockResolvedValue([{ id: 'k1' }])
   mockCerradas.mockResolvedValue(['round:a:st_cocina'])
   for (const query of <Array<Record<string, string>>>[
     { stationId: 'st_cocina', urgencyVersion: '1', kitchenDoneVersion: '1', finishVersion: '1' },
     { stationId: 'st_cocina', urgencyVersion: '1', kitchenDoneVersion: '1', finishVersion: '1', offset: '0' },
     { stationId: 'st_cocina', kitchenDoneVersion: '1', finishVersion: '1' }, // tablero sin páginas
+    { stationId: 'st_cocina', urgencyVersion: '1', kitchenDoneVersion: '1', finishVersion: '1', offset: '100' }, // página 2
   ]) {
     mockCerradas.mockClear()
     const r = res()
@@ -95,7 +97,7 @@ it.each([
     'sin finishVersion (las apps de la calle con kitchenDoneVersion)',
     { stationId: 'st_cocina', urgencyVersion: '1', kitchenDoneVersion: '1' },
   ],
-  ['una página siguiente', { stationId: 'st_cocina', urgencyVersion: '1', kitchenDoneVersion: '1', finishVersion: '1', offset: '100' }],
+  ['sin finishVersion en una página siguiente', { stationId: 'st_cocina', urgencyVersion: '1', kitchenDoneVersion: '1', offset: '100' }],
 ])('%s: la respuesta es la de hoy, sin cerradasRecientes ni su consulta', async (_caso, query) => {
   const r = res()
   await listKdsOrders(req(query as Record<string, string>), r, jest.fn())

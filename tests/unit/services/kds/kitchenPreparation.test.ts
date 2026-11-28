@@ -4,7 +4,7 @@ import {
   preparationTicketStatus,
   deliverableQuantity,
   preparationPermissions,
-  finishPreparation,
+  pasosParaTerminar,
 } from '@/services/kds/kitchenPreparation'
 
 describe('kitchen preparation by product and station', () => {
@@ -87,35 +87,36 @@ describe('kitchen preparation by product and station', () => {
     expect(preparationTicketStatus([ready, initialPreparation(1, 'STANDARD')])).toBe('NEW')
   })
 
-  // hz:6ee38407:D2 · «Terminar comanda» desde la cocina: todo lo sin terminar queda listo.
-  describe('finishPreparation (terminar la comanda)', () => {
-    it('deja todo lo sin terminar en listo y no toca lo entregado ni lo cancelado', () => {
+  // hz:6ee38407:D2 · «Terminar comanda» desde la cocina: aprieta los botones de siempre, en orden y con la cantidad completa.
+  describe('pasosParaTerminar (terminar la comanda)', () => {
+    const final = (pasos: ReturnType<typeof pasosParaTerminar>) => pasos[pasos.length - 1].after
+    it('Liberar → Preparar → Listo, cada uno desde donde quedó el anterior; no toca lo entregado ni lo cancelado', () => {
       const before = { HELD: 1, PENDING: 2, PREPARING: 1, READY: 1, DELIVERED: 1, CANCELLED: 1 }
-      expect(finishPreparation(before, { keepHeld: false })).toEqual({
-        HELD: 0,
-        PENDING: 0,
-        PREPARING: 0,
-        READY: 5,
-        DELIVERED: 1,
-        CANCELLED: 1,
-      })
+      const pasos = pasosParaTerminar(before, { keepHeld: false })
+      expect(pasos.map(p => [p.action, p.quantity])).toEqual([
+        ['RELEASE', 1],
+        ['START', 3],
+        ['READY', 4],
+      ])
+      expect(pasos[1].before).toEqual(pasos[0].after)
+      expect(pasos[2].before).toEqual(pasos[1].after)
+      expect(final(pasos)).toEqual({ HELD: 0, PENDING: 0, PREPARING: 0, READY: 5, DELIVERED: 1, CANCELLED: 1 })
       expect(before).toMatchObject({ HELD: 1, PENDING: 2 }) // no muta la entrada
     })
-    it('con keepHeld conserva lo retenido (producto de varias estaciones: lo libera la caja)', () => {
-      expect(finishPreparation({ HELD: 1, PENDING: 1, PREPARING: 0, READY: 0, DELIVERED: 0, CANCELLED: 0 }, { keepHeld: true })).toEqual({
-        HELD: 1,
-        PENDING: 0,
-        PREPARING: 0,
-        READY: 1,
-        DELIVERED: 0,
-        CANCELLED: 0,
-      })
+    it('se salta el botón que no tiene nada (sólo Listo si todo se prepara; nada si ya está listo)', () => {
+      expect(pasosParaTerminar({ HELD: 0, PENDING: 0, PREPARING: 2, READY: 0, DELIVERED: 0, CANCELLED: 0 }, { keepHeld: false })).toHaveLength(1)
+      expect(pasosParaTerminar({ HELD: 0, PENDING: 0, PREPARING: 0, READY: 2, DELIVERED: 0, CANCELLED: 0 }, { keepHeld: false })).toEqual([])
+    })
+    it('con keepHeld no libera (producto de varias estaciones: lo libera la caja)', () => {
+      const pasos = pasosParaTerminar({ HELD: 1, PENDING: 1, PREPARING: 0, READY: 0, DELIVERED: 0, CANCELLED: 0 }, { keepHeld: true })
+      expect(pasos.map(p => p.action)).toEqual(['START', 'READY'])
+      expect(final(pasos)).toEqual({ HELD: 1, PENDING: 0, PREPARING: 0, READY: 1, DELIVERED: 0, CANCELLED: 0 })
     })
     it('quita la urgencia al terminar, y la conserva si queda algo retenido', () => {
       const urgency = { requestId: 'u-1', acknowledged: false }
       const urgente = { HELD: 0, PENDING: 1, PREPARING: 1, READY: 0, DELIVERED: 0, CANCELLED: 0, urgency }
-      expect(finishPreparation(urgente, { keepHeld: false }).urgency).toBeNull()
-      expect(finishPreparation({ ...urgente, HELD: 1 }, { keepHeld: true }).urgency).toEqual(urgency)
+      expect(final(pasosParaTerminar(urgente, { keepHeld: false })).urgency).toBeNull()
+      expect(final(pasosParaTerminar({ ...urgente, HELD: 1 }, { keepHeld: true })).urgency).toEqual(urgency)
     })
   })
 })

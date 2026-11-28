@@ -218,7 +218,9 @@ test('Codex r4 #1: una porción ya liberada no tapa la cancelación de la otra (
   ).rejects.toMatchObject({ statusCode: 409, code: 'PREPARATION_CONFLICT' })
 })
 
-test('Codex r4 #3: si después de la liberación ya hubo otro avance (revisión +2), la liberación vieja sigue siendo conflicto', async () => {
+// hz:6ee38407:D2 (dirección del 28-nov): antes era conflicto (Codex r4 #3: un ACK con la revisión actual podía sacar otro papel). Ahora
+// el ACK lleva la revisión de la liberación que ya está en la bitácora (la que la caja habría recibido a tiempo) y `yaAplicada`.
+test('una liberación vieja ya hecha, aunque después hubo otro avance (revisión +2): ACK con la revisión de esa liberación', async () => {
   const { order, rows, act } = await fixture()
   await act('RELEASE', 2)
   await act('START', 1)
@@ -229,7 +231,13 @@ test('Codex r4 #3: si después de la liberación ya hubo otro avance (revisión 
       { action: 'RELEASE', items: [{ id: rows[0].id, expectedRevision: 0, quantity: 2 }] },
       staffId,
     ),
-  ).rejects.toMatchObject({ statusCode: 409, code: 'PREPARATION_CONFLICT' })
+  ).resolves.toMatchObject({
+    items: [{ id: rows[0].id, preparationRevision: 1, preparation: { HELD: 0, PENDING: 2 }, yaAplicada: true }],
+  })
+  expect(await prisma.kdsOrderItem.findUniqueOrThrow({ where: { id: rows[0].id } })).toMatchObject({
+    preparationRevision: 2,
+    preparation: { PENDING: 1, PREPARING: 1 },
+  })
 })
 
 test('Codex r4 #4: «Marcar listo» con un origen inválido no se da por cumplido aunque ya esté listo', async () => {
@@ -585,21 +593,26 @@ describe('hz:6ee38407:D2 · POST /kds/orders/:id/finish', () => {
       orderId: order.id,
       terminada: true,
       pendientesDeLiberar: [],
-      items: [{ id: rows[0].id, preparationRevision: 1, preparation: { HELD: 0, READY: 2 } }],
+      items: [{ id: rows[0].id, preparationRevision: 3, preparation: { HELD: 0, READY: 2 } }],
     })
-    expect(await prisma.activityLog.count({ where: { venueId, entityId: order.id, action: 'KITCHEN_FINISH' } })).toBe(1)
+    // Los botones de siempre, uno por paso, marcados desdeTerminar.
+    for (const action of ['KITCHEN_RELEASE', 'KITCHEN_START', 'KITCHEN_READY'])
+      expect(
+        await prisma.activityLog.count({ where: { venueId, entityId: order.id, action, data: { path: ['desdeTerminar'], equals: true } } }),
+      ).toBe(1)
+    expect(await prisma.activityLog.count({ where: { venueId, entityId: order.id, action: 'KITCHEN_FINISH' } })).toBe(0)
 
     const despues = await tablero(stations[0])
     expect(despues.data.some(k => k.id === kdsId)).toBe(false)
     expect(despues.cerradasRecientes).toContain(sourceKey)
-    // Las tablets de la calle (sólo kitchenDoneVersion, sin finishVersion) y las páginas siguientes reciben la respuesta de hoy.
+    // Las tablets de la calle (sólo kitchenDoneVersion, sin finishVersion) reciben la respuesta de hoy.
     const calle = await request(server)
       .get(`${base()}/orders?stationId=${stations[0]}&kitchenDoneVersion=1&urgencyVersion=1`)
       .set('Authorization', `Bearer ${cocina}`)
     expect(calle.status).toBe(200)
     expect(calle.body).not.toHaveProperty('cerradasRecientes')
-    const siguiente = await tablero(stations[0], '&urgencyVersion=1&offset=1&limit=100')
-    expect(siguiente).not.toHaveProperty('cerradasRecientes')
+    // Codex código r1 #7: también en una página siguiente.
+    expect((await tablero(stations[0], '&urgencyVersion=1&offset=1&limit=100')).cerradasRecientes).toContain(sourceKey)
     expect((await tablero(stations[0], '&urgencyVersion=1&offset=0&limit=100')).cerradasRecientes).toContain(sourceKey)
     const reciente = (await recientes(stations[0])).find(k => k.id === kdsId)
     expect(reciente?.completedAt).toEqual(expect.any(String))
@@ -614,11 +627,11 @@ describe('hz:6ee38407:D2 · POST /kds/orders/:id/finish', () => {
     expect(regresada.cerradasRecientes).not.toContain(sourceKey)
 
     // Regla B: un POST atrasado (lo que vio antes del «Deshacer») no pisa el «Deshacer».
-    const atrasado = await terminar(kdsId, [{ id: rows[0].id, preparationRevision: 1 }])
+    const atrasado = await terminar(kdsId, [{ id: rows[0].id, preparationRevision: 3 }])
     expect(atrasado.status).toBe(409)
     expect(atrasado.body).toMatchObject({ code: 'KDS_FINISH_STALE', message: 'La comanda cambió. Revisa el tablero.' })
     expect(await prisma.kdsOrderItem.findUniqueOrThrow({ where: { id: rows[0].id } })).toMatchObject({
-      preparationRevision: 2,
+      preparationRevision: 4,
       preparation: { PREPARING: 2 },
     })
   })
@@ -634,6 +647,81 @@ describe('hz:6ee38407:D2 · POST /kds/orders/:id/finish', () => {
     expect((await prisma.kdsOrderItem.findUniqueOrThrow({ where: { id: estaFila.id } })).preparation).toMatchObject({ HELD: 1, READY: 1 })
     expect((await prisma.kdsOrderItem.findUniqueOrThrow({ where: { id: otraFila.id } })).preparation).toMatchObject({ HELD: 1, PENDING: 1 })
     expect((await tablero(stations[0])).data.some(k => k.id === kdsId)).toBe(true)
+  })
+
+  // Lo que una tablet sin red guardó en su cola, mandado como lo manda ANDROID (un intento por paso, en orden).
+  const cola = (orderId: string, pasos: Array<[string, string, number, number]>) =>
+    processIntents({
+      venueId,
+      staffId,
+      deviceId: `FULLTEST-tablet-${randomUUID()}`,
+      authorizeIntent: () => true,
+      intents: pasos.map(([id, action, expectedRevision, quantity], i) => ({
+        id: randomUUID(),
+        seq: i + 1,
+        type: 'KDS_ITEM_PROGRESS' as const,
+        staffId,
+        payload: { orderId, action, items: [{ id, expectedRevision, quantity }] },
+      })),
+    })
+
+  test('Codex código r1 #1: la cadena atrasada «Liberar → Preparar → Listo» después de Terminar y Deshacer no vuelve a cerrar', async () => {
+    const { order, rows } = await fixture()
+    const kdsId = rows[0].kdsOrderId
+    expect((await terminar(kdsId, await vistasDe(kdsId))).status).toBe(200)
+    const reciente = (await recientes(stations[0])).find(k => k.id === kdsId)
+    const deshacer = await request(server)
+      .post(`${base()}/orders/${kdsId}/recall`)
+      .set('Authorization', `Bearer ${cocina}`)
+      .send({ expectedDoneAt: reciente!.completedAt })
+    expect(deshacer.status).toBe(200)
+
+    const acks = await cola(order.id, [
+      [rows[0].id, 'RELEASE', 0, 2],
+      [rows[0].id, 'START', 1, 2],
+      [rows[0].id, 'READY', 2, 2],
+    ])
+    // Cada uno con la revisión que la tablet proyectó (#2, #4): lo que habría recibido si hubiera llegado a tiempo.
+    expect(acks.map(a => [a.status, (a.result as any)?.items?.[0]?.preparationRevision, (a.result as any)?.items?.[0]?.yaAplicada])).toEqual([
+      ['ACKED', 1, true],
+      ['ACKED', 2, true],
+      ['ACKED', 3, true],
+    ])
+    expect(await prisma.kdsOrderItem.findUniqueOrThrow({ where: { id: rows[0].id } })).toMatchObject({
+      preparationRevision: 4,
+      preparation: { PREPARING: 2, READY: 0 },
+    })
+    expect((await tablero(stations[0])).data.some(k => k.id === kdsId)).toBe(true)
+  })
+
+  test('Codex código r1 #3: dos estaciones con una retenida; la cola pieza por pieza nunca queda en RETRY', async () => {
+    const { order, rows, act } = await fixture(2)
+    await act('RELEASE', 1) // cada estación: 1 retenido y 1 pendiente (revisión 1)
+    const [estaFila] = rows
+    expect((await terminar(estaFila.kdsOrderId, await vistasDe(estaFila.kdsOrderId))).status).toBe(200)
+    expect(await prisma.kdsOrderItem.findUniqueOrThrow({ where: { id: estaFila.id } })).toMatchObject({
+      preparationRevision: 3, // Preparar y Listo, sin Liberar
+      preparation: { HELD: 1, READY: 1 },
+    })
+    const acks = await cola(order.id, [
+      [estaFila.id, 'START', 1, 1], // idéntico al «Preparar» de Terminar
+      [estaFila.id, 'READY', 2, 1], // idéntico a su «Listo»
+      [estaFila.id, 'START', 3, 1], // ya no hay nada pendiente: el conflicto de hoy
+      [estaFila.id, 'READY', 4, 1], // revisión que nadie va a escribir, sin nada que hacer
+    ])
+    expect(acks.map(a => a.status)).toEqual(['ACKED', 'ACKED', 'REJECTED', 'ACKED'])
+    expect(acks.map(a => (a.result as any)?.items?.[0]?.preparationRevision)).toEqual([2, 3, undefined, 3])
+    expect(await prisma.kdsOrderItem.findUniqueOrThrow({ where: { id: estaFila.id } })).toMatchObject({ preparationRevision: 3 })
+  })
+
+  test('el «Liberar» atrasado de la caja después de Terminar: ACK yaAplicada con la revisión de la liberación', async () => {
+    const { order, rows } = await fixture()
+    expect((await terminar(rows[0].kdsOrderId, await vistasDe(rows[0].kdsOrderId))).status).toBe(200)
+    const [ack] = await cola(order.id, [[rows[0].id, 'RELEASE', 0, 2]])
+    expect(ack).toMatchObject({
+      status: 'ACKED',
+      result: { items: [{ id: rows[0].id, preparationRevision: 1, preparation: { PENDING: 2 }, yaAplicada: true }] },
+    })
   })
 
   test('sin permiso de marcar listo (VIEWER): 403 y no cambia nada', async () => {
