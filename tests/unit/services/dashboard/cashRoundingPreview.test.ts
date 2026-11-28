@@ -82,6 +82,18 @@ describe('getCashRoundingPreview', () => {
     expect(consulta.values.filter((v: unknown) => v === 3)).toHaveLength(2)
   })
 
+  // Codex código r3 #4: un cobro de $21,474,836.48 son 2,147,483,648 centavos, uno más que un int4: la conversión va en bigint, y
+  // los importes de ejemplo llegan como BigInt de Postgres y se enseñan como número.
+  it('🔴 los centavos se calculan en bigint (nunca ::int) y un ejemplo BigInt sale como número', async () => {
+    prismaMock.$queryRaw.mockResolvedValue([grupo(48, false, 1, [BigInt(2147483648)] as unknown as number[])])
+    const r = await getCashRoundingPreview('venue-1', new Date('2026-11-27T18:00:00.000Z'))
+    const sql = prismaMock.$queryRaw.mock.calls[0][0].strings.join('?')
+    expect(sql).toContain('::bigint AS due')
+    expect(sql).not.toContain('* 100)::int')
+    expect(r.examples).toEqual([{ dueCents: 2147483648, DOWN: -48, NEAREST: 2, UP: 2 }])
+    expect(() => JSON.stringify(r)).not.toThrow()
+  })
+
   it('un grupo sin ejemplos (fuera de los 3 primeros) sí cuenta en las sumas', async () => {
     prismaMock.$queryRaw.mockResolvedValue([grupo(42, false, 10, [3992]), grupo(12, false, 1, null as unknown as number[])])
     const r = await getCashRoundingPreview('venue-1', new Date('2026-11-27T18:00:00.000Z'))

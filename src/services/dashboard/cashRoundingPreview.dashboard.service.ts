@@ -39,18 +39,22 @@ interface Grupo {
   /** ¿Lo debido es menor que 50¢? Con eso basta para la regla «nunca a $0». */
   chico: boolean
   cobros: number
-  /** Hasta 3 importes reales del grupo, los más nuevos; sólo en los 3 grupos con más cobros y resto ≠ 0 (los demás, null). */
-  ejemplos: number[] | null
+  /**
+   * Hasta 3 importes reales del grupo, los más nuevos; sólo en los 3 grupos con más cobros y resto ≠ 0 (los demás, null). En centavos
+   * `bigint` (Postgres los devuelve como BigInt): se pasan a número al enseñarlos.
+   */
+  ejemplos: Array<number | bigint> | null
 }
 
 export async function getCashRoundingPreview(venueId: string, ahora: Date = new Date()): Promise<CashRoundingPreview> {
   const desde = new Date(ahora.getTime() - DIAS_DE_LA_VISTA_PREVIA * 24 * 60 * 60 * 1000)
   // Venta + propina en centavos, como lo calcula el POS. Sólo cobros con importe (un reembolso es negativo y no se cobra).
+  // En bigint (Codex código r3 #4): $21,474,836.48 ya no cabe en int4 y un solo cobro así tumbaba la vista previa entera.
   // Los conteos con agregados (sin juntar importes); los ejemplos, sólo de los 3 grupos con más cobros y resto ≠ 0, cada uno con
   // `LIMIT 3` (Codex código r1 #8: antes `array_agg` ordenaba y juntaba TODOS los importes de cada grupo, también los exactos).
   const grupos = await prisma.$queryRaw<Grupo[]>(Prisma.sql`
     WITH x AS (
-      SELECT p.id, p."createdAt", ROUND((p.amount + p."tipAmount") * 100)::int AS due
+      SELECT p.id, p."createdAt", ROUND((p.amount + p."tipAmount") * 100)::bigint AS due
       FROM "Payment" p
       WHERE p."venueId" = ${venueId}
         AND p.method = 'CASH'
@@ -99,7 +103,7 @@ export async function getCashRoundingPreview(venueId: string, ahora: Date = new 
   const examples: CashRoundingPreview['examples'] = []
   // (La consulta ya los ordena por cobros; el `sort` estable lo garantiza también si cambia el orden de la consulta.)
   for (const g of [...grupos].filter(x => x.resto !== 0).sort((a, b) => b.cobros - a.cobros)) {
-    for (const dueCents of g.ejemplos ?? []) {
+    for (const dueCents of (g.ejemplos ?? []).map(Number)) {
       if (examples.length >= MAX_EJEMPLOS) break
       if (examples.some(e => e.dueCents === dueCents)) continue
       examples.push({

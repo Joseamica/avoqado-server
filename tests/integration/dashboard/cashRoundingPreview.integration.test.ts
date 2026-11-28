@@ -115,6 +115,21 @@ describe('vista previa del redondeo · con los cobros del negocio', () => {
     expect(r.examples.map(e => e.dueCents)).toEqual([3992, 1010, 3020])
   })
 
+  // Codex código r3 #4: $21,474,836.48 = 2,147,483,648 centavos (no cabe en int4). Antes ese solo cobro tumbaba toda la vista previa.
+  it('🔴 con un cobro de $21,474,836.48 en la ventana, la vista previa responde y sus totales son correctos', async () => {
+    const v = await negocio('enorme')
+    await cobro(v, 21474836.48)
+    await cobro(v, 39.92)
+    const r = await getCashRoundingPreview(v, AHORA)
+    expect([r.cashPayments, r.withOddCents]).toEqual([2, 2])
+    // 48¢: −48/+2/+2 · 42¢: −42/+8/+8
+    expect(r.byMode).toEqual({ DOWN: { sum: -0.9 }, NEAREST: { sum: 0.1 }, UP: { sum: 0.1 } })
+    expect([...r.examples].sort((a, b) => a.dueCents - b.dueCents)).toEqual([
+      { dueCents: 3992, DOWN: -42, NEAREST: 8, UP: 8 },
+      { dueCents: 2147483648, DOWN: -48, NEAREST: 2, UP: 2 },
+    ])
+  })
+
   it('sin cobros en la ventana: todo en cero', async () => {
     const r = await getCashRoundingPreview(venueId, new Date('2027-02-01T18:00:00.000Z'))
     expect([r.cashPayments, r.withOddCents, r.examples]).toEqual([0, 0, []])
