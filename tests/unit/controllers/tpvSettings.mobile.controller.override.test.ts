@@ -4,14 +4,18 @@ import { getVenueTpvSettings } from '@/controllers/mobile/tpvSettings.mobile.con
 import { UpdateVenueSettingsSchema } from '@/schemas/dashboard/venueSettings.schema'
 import { updateVenueSettings } from '@/services/dashboard/venueSettings.dashboard.service'
 
-jest.mock('@/utils/prismaClient', () => ({
-  __esModule: true,
-  default: {
+jest.mock('@/utils/prismaClient', () => {
+  const db: Record<string, unknown> = {
     terminal: { findMany: jest.fn() },
     venueSettings: { findUnique: jest.fn(), upsert: jest.fn() },
     venue: { findUnique: jest.fn() },
-  },
-}))
+    // Guardar el modo de redondeo va en una transacción con candado (Codex código r3 #3): el `tx` es este mismo cliente falso.
+    $queryRaw: jest.fn(),
+    activityLog: { create: jest.fn() },
+  }
+  db.$transaction = jest.fn(async (fn: (tx: unknown) => unknown) => fn(db))
+  return { __esModule: true, default: db }
+})
 jest.mock('@/services/access/basePlan.service', () => ({ getVenuePlanInfo: jest.fn().mockResolvedValue(undefined) }))
 jest.mock('@/services/dashboard/tpv.dashboard.service', () => ({ getTpvSettings: jest.fn().mockResolvedValue(null) }))
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
