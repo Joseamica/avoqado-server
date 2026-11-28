@@ -162,35 +162,14 @@ describe('OPEN_TABLE — el mismo intent dos veces (respuesta perdida)', () => {
   })
 })
 
-// r5 #2: el POS nuevo abre las cuentas con nombre SIEMPRE por la cola, también con red. La apertura en línea (`/open`) evalúa los
-// cargos automáticos («desde N comensales»); la cola, para una cuenta NUEVA en una ficha, hace lo mismo (sin frenar si falla).
-describe('OPEN_TABLE en una ficha — cargo automático por comensales', () => {
-  const mesa = (isTabSlot: boolean) => (prisma.table.findFirst as jest.Mock).mockResolvedValue({ isTabSlot })
-
-  it('cuenta nueva en una ficha ⇒ evalúa los cargos automáticos de esa cuenta', async () => {
-    mesa(true)
-    const acks = await abrir('i-cargo', { visitaNueva: true, customerName: 'Juan', covers: 8 }, Date.now() - 1_000)
+// r5 #2 deshecho (ruling tras Codex r6): reproducir la apertura NO agrega el cargo automático. Al reproducir la cola, un cargo que el
+// cliente nunca vio convertía un pago completo en efectivo sin red en abono (R1) y caía también en aperturas sin nombre de POS viejos
+// (R2). La cuenta de barra queda como una mesa abierta sin red hoy (deuda anotada).
+describe('OPEN_TABLE en una ficha — sin cargo automático al reproducir', () => {
+  it('cuenta nueva en una ficha por la cola ⇒ NO evalúa los cargos automáticos', async () => {
+    ;(prisma.table.findFirst as jest.Mock).mockResolvedValue({ isTabSlot: true })
+    const acks = await abrir('i-sin-cargo', { visitaNueva: true, customerName: 'Juan', covers: 8 }, Date.now() - 1_000)
     expect(acks[0].status).toBe('ACKED')
-    expect(serviceCharges.syncAutomaticServiceCharges).toHaveBeenCalledWith(VENUE, 'cuenta-juan')
-  })
-
-  it('si evaluar el cargo falla, la apertura queda igual (ACKED)', async () => {
-    mesa(true)
-    ;(serviceCharges.syncAutomaticServiceCharges as jest.Mock).mockRejectedValue(new Error('boom'))
-    const acks = await abrir('i-cargo-falla', { visitaNueva: true, customerName: 'Juan' }, Date.now() - 1_000)
-    expect(acks[0]).toMatchObject({ status: 'ACKED', result: { orderId: 'cuenta-juan' } })
-  })
-
-  it('mesa normal ⇒ como hoy, sin evaluar (deuda aparte)', async () => {
-    mesa(false)
-    await abrir('i-mesa-normal', {}, Date.now() - 1_000)
-    expect(serviceCharges.syncAutomaticServiceCharges).not.toHaveBeenCalled()
-  })
-
-  it('cuenta que ya existía (adoptada) ⇒ sin evaluar', async () => {
-    mesa(true)
-    ;(tableService.assignTable as jest.Mock).mockResolvedValue({ order: { id: 'cuenta-juan', version: 3 }, isNewOrder: false })
-    await abrir('i-adoptada', { customerName: 'Juan' })
     expect(serviceCharges.syncAutomaticServiceCharges).not.toHaveBeenCalled()
   })
 })

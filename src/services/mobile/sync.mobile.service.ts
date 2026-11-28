@@ -1337,19 +1337,6 @@ async function applyOpenTable(
         ]),
       )
   if (localOrderId) localRefMap.set(localOrderId, order.id)
-  // La cuenta con nombre se abre SIEMPRE por la cola, también con red: como `/open`, la cuenta nueva de una ficha evalúa sus cargos
-  // automáticos («desde N comensales»), sin frenar la apertura si falla. La mesa normal sin red sigue sin evaluarlos (deuda aparte).
-  if (isNewOrder) {
-    try {
-      const mesa = await prisma.table.findFirst({ where: { id: tableId, venueId }, select: { isTabSlot: true } })
-      if (mesa?.isTabSlot) {
-        const { syncAutomaticServiceCharges } = await import('./service-charge.mobile.service')
-        await syncAutomaticServiceCharges(venueId, order.id)
-      }
-    } catch (error: any) {
-      logger.warn(`[POS SYNC] OPEN_TABLE: cargo automático de la ficha no se evaluó (no frena la apertura): ${error?.message}`)
-    }
-  }
   return {
     id: intent.id,
     status: 'ACKED',
