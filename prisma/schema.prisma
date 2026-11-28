@@ -1273,6 +1273,11 @@ model VenueSettings {
   /// de plan. Switch canónico en el dashboard; el POS sólo lo lee.
   managerPinOverrideEnabled Boolean @default(false)
 
+  /// Redondeo del cobro en efectivo al $0.50 (spec 2026-11-27-redondeo-de-efectivo): apagado, hacia abajo, al más cercano
+  /// (el empate de 25¢ sube) o hacia arriba. Nace OFF, todos los planes. Switch canónico en el dashboard; el POS sólo lo lee
+  /// y decide el ajuste; la venta queda exacta y el ajuste vive aparte en `Payment.cashRoundingAmount`.
+  cashRoundingMode CashRoundingMode @default(OFF)
+
   /// Motivo obligatorio en los descuentos del POS (encargo f998c8, founder «A» 15-nov, como Toast «Discount reason required»).
   /// Prendido: quien pone a mano un descuento o un «Ajuste de precio» en el POS elige un motivo de `discountReasons` (+ comentario
   /// opcional). Nace OFF, todos los planes. Switch canónico en el dashboard; el POS sólo lo lee. El SERVIDOR nunca rechaza una
@@ -5173,6 +5178,10 @@ model Payment {
   /// `amount`/`tipAmount`, o sea fuera de venta, propina, CFDI, comisión y lealtad; entra al cajón como PAY_IN
   /// `srv-third-party:<id>`. Se escribe en la MISMA transacción que el cobro. Null en todo lo demás.
   thirdPartyCashAmount Decimal? @db.Decimal(12, 2)
+  /// Redondeo de efectivo (spec 2026-11-27): ajuste con signo que la cajera tomó de más o de menos al redondear un cobro en
+  /// efectivo al $0.50 (|r| ≤ 0.49). Fuera de `amount`/`tipAmount` (la venta sigue exacta: factura, lealtad y comisiones no lo
+  /// ven); sólo lo suman los lectores del dinero físico y del papel. 0 en todo lo que no se redondeó.
+  cashRoundingAmount   Decimal  @default(0) @db.Decimal(10, 2)
   /// D19 (founder 10-nov «A»): SÓLO en un `type = REFUND`. Cuánto del importe devuelto vuelve a DEBERSE porque, al reembolsar,
   /// la cuenta todavía debía (era un abono). Lo fija UNA vez quien escribe el reembolso, bajo el candado de la cuenta
   /// (`fijarSaldoReabiertoEnTx`), y el saldo lo resta de lo cobrado. En positivo. Null = como antes del 12-nov: no reabre nada.
@@ -17080,6 +17089,9 @@ model CashDrawerEvent {
   staffId   String
   staffName String
   orderId   String?
+  /// Redondeo de efectivo (spec 2026-11-27): la parte de `amount` de un CASH_SALE que es ajuste de redondeo y no venta. Ya va
+  /// sumada en `amount`; aparte para que el corte enseñe «Redondeo de efectivo». 0 en lo demás.
+  cashRoundingAmount Decimal @default(0) @db.Decimal(10, 2)
   /// Llave de idempotencia generada por el POS: el UUID con el que la app guarda el evento
   /// en su base local (Android: `CashDrawerEventEntity.id`). Las apps mandan los eventos a
   /// `/sync` en lote, fire-and-forget y sin cola de reintento; si la respuesta se pierde,
@@ -17261,6 +17273,14 @@ model CashMachineObservation {
 enum CashDrawerStatus {
   OPEN
   CLOSED
+}
+
+/// Redondeo del cobro en efectivo al $0.50 (VenueSettings.cashRoundingMode).
+enum CashRoundingMode {
+  OFF
+  DOWN
+  NEAREST
+  UP
 }
 
 enum CashDrawerEventType {

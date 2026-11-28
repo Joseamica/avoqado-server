@@ -2,12 +2,13 @@ import { Request, Response, NextFunction } from 'express'
 import prisma from '@/utils/prismaClient'
 import { getVenueTpvSettings } from '@/controllers/mobile/tpvSettings.mobile.controller'
 import { UpdateVenueSettingsSchema } from '@/schemas/dashboard/venueSettings.schema'
+import { updateVenueSettings } from '@/services/dashboard/venueSettings.dashboard.service'
 
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {
     terminal: { findMany: jest.fn() },
-    venueSettings: { findUnique: jest.fn() },
+    venueSettings: { findUnique: jest.fn(), upsert: jest.fn() },
     venue: { findUnique: jest.fn() },
   },
 }))
@@ -82,5 +83,53 @@ describe('GET /mobile/venues/:venueId/settings — managerPinOverrideEnabled', (
     expect(data).toHaveProperty('activeTerminalId')
     expect(data).toHaveProperty('deviceTerminal')
     expect(data.promotions).toEqual({ panelCashier: 'TAB', panelCustomer: 'SIDE_PANEL' })
+  })
+})
+
+describe('GET /mobile/venues/:venueId/settings — cashRoundingMode (redondeo de efectivo)', () => {
+  let json: jest.Mock
+  const req = { params: { venueId: 'venue_1' }, headers: {} } as unknown as Request
+  const leer = async () => {
+    json = jest.fn()
+    await getVenueTpvSettings(req, { json } as unknown as Response, jest.fn())
+    return json.mock.calls[0][0].data
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    ;(prisma.terminal.findMany as jest.Mock).mockResolvedValue([])
+    ;(prisma.venue.findUnique as jest.Mock).mockResolvedValue({ id: 'venue_1' })
+  })
+
+  it("devuelve 'OFF' cuando el venue no tiene fila de settings (nace apagado)", async () => {
+    ;(prisma.venueSettings.findUnique as jest.Mock).mockResolvedValue(null)
+    expect((await leer()).cashRoundingMode).toBe('OFF')
+  })
+
+  it("devuelve 'UP' después de guardarlo desde el PUT del dashboard", async () => {
+    let fila: Record<string, unknown> | null = null
+    ;(prisma.venueSettings.findUnique as jest.Mock).mockImplementation(async () => fila)
+    ;(prisma.venueSettings.upsert as jest.Mock).mockImplementation(async ({ create, update }: any) => {
+      fila = fila ? { ...fila, ...update } : { id: 's1', cashRoundingMode: 'OFF', ...create }
+      return fila
+    })
+    await updateVenueSettings('venue_1', { cashRoundingMode: 'UP' }, 'staff_1')
+    expect((await leer()).cashRoundingMode).toBe('UP')
+  })
+
+  it('lo pide explícitamente en el select', async () => {
+    ;(prisma.venueSettings.findUnique as jest.Mock).mockResolvedValue(null)
+    await leer()
+    expect(prisma.venueSettings.findUnique).toHaveBeenCalledWith(
+      expect.objectContaining({ select: expect.objectContaining({ cashRoundingMode: true }) }),
+    )
+  })
+
+  it('si la lectura de la fila falla, lo omite (el POS conserva lo que tenía) y los settings salen igual', async () => {
+    ;(prisma.venueSettings.findUnique as jest.Mock).mockRejectedValue(new Error('db caída'))
+    const data = await leer()
+    expect(data).not.toHaveProperty('cashRoundingMode')
+    expect(data.componentsStatus.promotionsPanel).toBe('failed')
+    expect(data.managerPinOverrideEnabled).toBe(false)
   })
 })

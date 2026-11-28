@@ -10,10 +10,11 @@ jest.mock('../../../src/utils/prismaClient', () => ({
 jest.mock('../../../src/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
 
 import prisma from '../../../src/utils/prismaClient'
+import { logAction } from '../../../src/services/dashboard/activity-log.service'
 
 const mockedPrisma = prisma as unknown as {
   venue: { findUnique: jest.Mock }
-  venueSettings: { upsert: jest.Mock }
+  venueSettings: { findUnique: jest.Mock; upsert: jest.Mock }
 }
 
 describe('updateVenueSettings — googleReviewLink on the CREATE branch', () => {
@@ -94,5 +95,42 @@ describe('updateVenueSettings — enforceTableOwnership on the CREATE branch', (
 
     const callArg = mockedPrisma.venueSettings.upsert.mock.calls[0][0]
     expect(callArg.create).not.toHaveProperty('enforceTableOwnership')
+  })
+})
+
+describe('updateVenueSettings — cashRoundingMode (redondeo de efectivo)', () => {
+  beforeEach(() => jest.clearAllMocks())
+
+  // Mismo defecto que los demás switches: sin fila de settings el primer «prender» cae en la rama CREATE.
+  it("guarda 'UP' en las dos ramas del upsert y la bitácora dice quién y de qué a qué", async () => {
+    mockedPrisma.venue.findUnique.mockResolvedValue({ id: 'v1' })
+    mockedPrisma.venueSettings.findUnique.mockResolvedValue({ cashRoundingMode: 'OFF' })
+    mockedPrisma.venueSettings.upsert.mockResolvedValue({ id: 's1', venueId: 'v1', cashRoundingMode: 'UP' })
+
+    await updateVenueSettings('v1', { cashRoundingMode: 'UP' } as any, 'staff-1')
+
+    const callArg = mockedPrisma.venueSettings.upsert.mock.calls[0][0]
+    expect(callArg.create.cashRoundingMode).toBe('UP')
+    expect(callArg.update).toEqual({ cashRoundingMode: 'UP' })
+    expect(logAction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        staffId: 'staff-1',
+        venueId: 'v1',
+        action: 'SETTINGS_UPDATED',
+        data: expect.objectContaining({ changes: { cashRoundingMode: { from: 'OFF', to: 'UP' } } }),
+      }),
+    )
+  })
+
+  it('un PUT de otro campo no lo toca en ninguna de las dos ramas (nace con el default OFF de la base)', async () => {
+    mockedPrisma.venue.findUnique.mockResolvedValue({ id: 'v1' })
+    mockedPrisma.venueSettings.findUnique.mockResolvedValue(null)
+    mockedPrisma.venueSettings.upsert.mockResolvedValue({ id: 's1', venueId: 'v1' })
+
+    await updateVenueSettings('v1', { notifyBadReviews: false } as any)
+
+    const callArg = mockedPrisma.venueSettings.upsert.mock.calls[0][0]
+    expect(callArg.create).not.toHaveProperty('cashRoundingMode')
+    expect(callArg.update).not.toHaveProperty('cashRoundingMode')
   })
 })

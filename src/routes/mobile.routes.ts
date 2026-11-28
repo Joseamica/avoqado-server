@@ -2498,6 +2498,7 @@ router.patch(
  *                     plan: { type: object, description: Omitido si no se pudo leer }
  *                     promotions: { type: object }
  *                     managerPinOverrideEnabled: { type: boolean }
+ *                     cashRoundingMode: { type: string, enum: [OFF, DOWN, NEAREST, UP], description: 'Redondeo de efectivo al $0.50. Opcional; se omite si la fila no se pudo leer' }
  *                     discountReasonRequired: { type: boolean, description: 'Motivo obligatorio en los descuentos (encargo f998c8). Opcional; ausente = false' }
  *                     discountReasons: { type: array, items: { type: string }, description: 'La lista de motivos del negocio. Opcional; ausente = []' }
  *                     receiptInfo: { type: object, description: Omitido si no se pudo leer }
