@@ -41,7 +41,7 @@ export function registerTableTools(server: McpServer, scope: McpScope) {
     },
     async ({ venueId, area, includeInactive }) => {
       const base = guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
-      const tables = await prisma.table.findMany({
+      const rows = await prisma.table.findMany({
         where: {
           ...base,
           // An archived table still holding a live check stays listed (a device offline with the old floor plan opened it there);
@@ -55,6 +55,7 @@ export function registerTableTools(server: McpServer, scope: McpScope) {
           capacity: true,
           status: true,
           active: true,
+          isTabSlot: true,
           area: { select: { name: true } },
           currentOrder: {
             select: { orderNumber: true, total: true, paidAmount: true, remainingBalance: true, paymentStatus: true, createdAt: true },
@@ -80,13 +81,16 @@ export function registerTableTools(server: McpServer, scope: McpScope) {
         },
         orderBy: { number: 'asc' },
       })
+      // Fichas de barra (cuentas con nombre, «+ Abrir cuenta»): no son mesas. Sus cuentas vivas se cuentan aparte.
+      const tables = rows.filter(t => !t.isTabSlot)
+      const cuentasSinMesa = rows.reduce((n, t) => n + (t.isTabSlot ? t.orders.length : 0), 0)
 
       /**
        * Occupancy mirrored from the clients, by exact rule: a live check is the only
        * truth about occupancy; `status` still rules for RESERVED and CLEANING, which
        * are legitimate states without a check.
        */
-      const effectiveStatus = (t: (typeof tables)[number]): string => {
+      const effectiveStatus = (t: (typeof rows)[number]): string => {
         if (t.status === 'RESERVED' || t.status === 'CLEANING') return t.status
         const hasOpenCheck = t.orders.length > 0 || t.currentOrder !== null
         return hasOpenCheck ? 'OCCUPIED' : 'AVAILABLE'
@@ -110,6 +114,7 @@ export function registerTableTools(server: McpServer, scope: McpScope) {
         total: tables.length,
         enforceTableOwnership: settings?.enforceTableOwnership === true,
         byStatus, // { AVAILABLE: n, OCCUPIED: n, RESERVED: n, CLEANING: n }
+        cuentasSinMesa, // cuentas abiertas con nombre en la barra, sin mesa
         tables: tables.map(t => ({
           number: t.number,
           area: t.area?.name ?? null,

@@ -12,7 +12,7 @@ import { logAction } from '../dashboard/activity-log.service'
 import { turnoAbiertoDelNegocio } from '../shared/turnoDeCaja'
 import { ORDER_LOCK_WAIT_BUDGET, lockExistingOrderForPayment, turnoDeLaOrdenQueNace, ventaDeLaColaEnTx } from '../shared/paymentShiftClaim'
 import { ESTADOS_FUERA_DE_LA_MESA } from '../shared/cuentaEnLaMesa'
-import { asegurarFichasLibres } from './fichas.service'
+import { asegurarFichasLibres, cederNumeroDeFicha, rechazarSiEsFicha } from './fichas.service'
 import { assertCardOrderMoneyFrozenInTx } from '../online-ordering/card/guards'
 
 /**
@@ -878,6 +878,8 @@ export async function releaseTableIfSettled(venueId: string, tableId: string): P
  */
 export async function moveOrderToTableInTransaction(tx: Prisma.TransactionClient, venueId: string, orderId: string, targetTableId: string) {
   logger.info(`🔀 [TABLE SERVICE] Moving order ${orderId} to table ${targetTableId}`)
+  // Una ficha de barra no es destino (para eso está Unir).
+  await rechazarSiEsFicha(tx, venueId, targetTableId, 'Una cuenta no se mueve a un lugar de barra: usa Unir')
   let scope: LockedTableScope
   try {
     scope = await lockTableOrderScope(tx, { venueId, orderIds: [orderId], tableIds: [targetTableId] })
@@ -1152,11 +1154,12 @@ export async function createTable(
     throw new NotFoundError(`Venue not found: ${venueId}`)
   }
 
-  // Validate number is unique
+  // Validate number is unique (una ficha de barra con ese número cede abajo, al crear)
   const existingTable = await prisma.table.findFirst({
     where: {
       venueId,
       number: data.number,
+      isTabSlot: false,
     },
   })
 
@@ -1194,24 +1197,27 @@ export async function createTable(
   }
 
   // Create table
-  const newTable = await prisma.table.create({
-    data: {
-      venueId,
-      number: data.number,
-      capacity: data.capacity,
-      shape: data.shape as TableShape,
-      rotation: data.rotation ?? 0,
-      positionX: data.positionX ?? 0.5, // Default to center
-      positionY: data.positionY ?? 0.5,
-      areaId: data.areaId ?? undefined, // Convert null to undefined for Prisma
-      qrCode: `table-${venueId}-${data.number}-${Date.now()}`, // Generate unique QR code
-      status: 'AVAILABLE',
-    },
-    include: {
-      area: {
-        select: { id: true, name: true },
+  const newTable = await prisma.$transaction(async tx => {
+    await cederNumeroDeFicha(tx, venueId, data.number)
+    return tx.table.create({
+      data: {
+        venueId,
+        number: data.number,
+        capacity: data.capacity,
+        shape: data.shape as TableShape,
+        rotation: data.rotation ?? 0,
+        positionX: data.positionX ?? 0.5, // Default to center
+        positionY: data.positionY ?? 0.5,
+        areaId: data.areaId ?? undefined, // Convert null to undefined for Prisma
+        qrCode: `table-${venueId}-${data.number}-${Date.now()}`, // Generate unique QR code
+        status: 'AVAILABLE',
       },
-    },
+      include: {
+        area: {
+          select: { id: true, name: true },
+        },
+      },
+    })
   })
 
   logger.info(`✅ [TABLE SERVICE] Table ${newTable.number} created successfully`)
@@ -1233,6 +1239,9 @@ export async function createTable(
   }
 }
 
+/** Las fichas de barra (cuentas con nombre) no tienen lugar en el plano y nunca se borran: las mantiene el servidor. */
+const FICHA_NO_SE_EDITA = 'Los lugares de barra no se acomodan, editan ni borran: los mantiene Avoqado'
+
 /**
  * Update table position on floor plan
  * Coordinates are normalized 0-1 values (relative to venue canvas)
@@ -1253,6 +1262,7 @@ export async function updateTablePosition(
   if (!table) {
     throw new NotFoundError(`Table not found in venue ${venueId}`)
   }
+  if (table.isTabSlot) throw new BadRequestError(FICHA_NO_SE_EDITA, 'TAB_SLOT_NOT_ALLOWED')
 
   // Validate coordinates are in valid range (0-1)
   if (positionX < 0 || positionX > 1 || positionY < 0 || positionY > 1) {
@@ -1309,6 +1319,7 @@ export async function updateTable(
   if (!table) {
     throw new NotFoundError(`Table not found in venue ${venueId}`)
   }
+  if (table.isTabSlot) throw new BadRequestError(FICHA_NO_SE_EDITA, 'TAB_SLOT_NOT_ALLOWED')
 
   // Validate area exists if provided
   if (data.areaId) {
@@ -1321,13 +1332,14 @@ export async function updateTable(
     }
   }
 
-  // Validate number is unique if being changed
+  // Validate number is unique if being changed (una ficha de barra con ese número cede abajo, al escribir)
   if (data.number && data.number !== table.number) {
     const existingTable = await prisma.table.findFirst({
       where: {
         venueId,
         number: data.number,
         id: { not: tableId },
+        isTabSlot: false,
       },
     })
 
@@ -1347,34 +1359,37 @@ export async function updateTable(
   }
 
   // Update table
-  const updatedTable = await prisma.table.update({
-    where: { id: tableId },
-    data: {
-      ...(data.number !== undefined && { number: data.number }),
-      ...(data.capacity !== undefined && { capacity: data.capacity }),
-      ...(data.shape !== undefined && { shape: data.shape as TableShape }),
-      ...(data.rotation !== undefined && { rotation: data.rotation }),
-      ...(data.areaId !== undefined && { areaId: data.areaId ?? undefined }),
-    },
-    include: {
-      area: {
-        select: { id: true, name: true },
+  const updatedTable = await prisma.$transaction(async tx => {
+    if (data.number && data.number !== table.number) await cederNumeroDeFicha(tx, venueId, data.number)
+    return tx.table.update({
+      where: { id: tableId },
+      data: {
+        ...(data.number !== undefined && { number: data.number }),
+        ...(data.capacity !== undefined && { capacity: data.capacity }),
+        ...(data.shape !== undefined && { shape: data.shape as TableShape }),
+        ...(data.rotation !== undefined && { rotation: data.rotation }),
+        ...(data.areaId !== undefined && { areaId: data.areaId ?? undefined }),
       },
-      currentOrder: {
-        include: {
-          items: {
-            include: {
-              product: {
-                select: { id: true, name: true },
+      include: {
+        area: {
+          select: { id: true, name: true },
+        },
+        currentOrder: {
+          include: {
+            items: {
+              include: {
+                product: {
+                  select: { id: true, name: true },
+                },
               },
             },
-          },
-          servedBy: {
-            select: { id: true, firstName: true, lastName: true },
+            servedBy: {
+              select: { id: true, firstName: true, lastName: true },
+            },
           },
         },
       },
-    },
+    })
   })
 
   logger.info(`✅ [TABLE SERVICE] Table ${updatedTable.number} updated successfully`)
@@ -1446,6 +1461,7 @@ export async function deleteTable(venueId: string, tableId: string): Promise<voi
     if (!table) {
       throw new NotFoundError(`Table not found in venue ${venueId}`)
     }
+    if (table.isTabSlot) throw new BadRequestError(FICHA_NO_SE_EDITA, 'TAB_SLOT_NOT_ALLOWED')
 
     // Check if table has active order
     if (table.currentOrderId) {
@@ -1474,6 +1490,8 @@ export async function deleteTable(venueId: string, tableId: string): Promise<voi
 }
 
 export async function setTableStatusInTransaction(tx: Prisma.TransactionClient, venueId: string, tableId: string, status: TableStatus) {
+  // El estado de una ficha de barra lo deciden sus cuentas: no se reserva ni se cambia a mano.
+  await rechazarSiEsFicha(tx, venueId, tableId, 'Un lugar de barra no cambia de estado a mano: lo deciden sus cuentas')
   const scope = await lockTableOrderScope(tx, { venueId, orderIds: [], tableIds: [tableId] })
   const table = scope.tables[0]
   if (

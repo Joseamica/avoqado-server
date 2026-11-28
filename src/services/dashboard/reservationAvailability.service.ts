@@ -272,8 +272,9 @@ export async function getAvailableSlots(
 
   // Get tables and staff for availability
   const [tables, staff] = await Promise.all([
+    // Las fichas de barra (cuentas con nombre) no se reservan: ni en la lista ni pidiéndolas por id (la rama de abajo filtra esta lista).
     prisma.table.findMany({
-      where: { venueId, active: true },
+      where: { venueId, active: true, isTabSlot: false },
       select: { id: true, number: true, capacity: true },
       orderBy: { number: 'asc' },
     }),

@@ -105,6 +105,7 @@ import {
   esCuentaDeFolioEnTx,
 } from '../online-ordering/card/guards'
 import { rechazarLlaveDePagarDespues } from '../mobile/pagarDespuesLlave'
+import { FICHA_SOLO_SE_ABRE, rechazarSiEsFicha } from './fichas.service'
 
 /**
  * Helper function to flatten OrderItemModifier structure for Android compatibility
@@ -504,6 +505,7 @@ export async function createOrder(venueId: string, input: CreateOrderInput): Pro
     }
   }
 
+  await rechazarSiEsFicha(prisma, venueId, input.tableId, FICHA_SOLO_SE_ABRE)
   await assertVenueSalesEnabled(venueId)
 
   // Validate staff if provided
@@ -1283,6 +1285,7 @@ export async function createOrderWithItems(
     }
   }
 
+  await rechazarSiEsFicha(prisma, venueId, input.tableId, FICHA_SOLO_SE_ABRE)
   await assertVenueSalesEnabled(venueId)
 
   if (Math.abs(input.taxAmount) > PESOS_TOLERANCE) {

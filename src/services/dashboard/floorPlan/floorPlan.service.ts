@@ -22,6 +22,7 @@ import {
 } from './floorPlanDiff'
 import { getFloorPlan, loadFloorPlanState, pointerIsOpen } from './floorPlan.read'
 import { FLOOR_PLAN_LIMITS, type FloorPlanDto, type PlanTable, type PublishFloorPlanInput } from './floorPlan.types'
+import { cederNumeroDeFicha } from '../../tpv/fichas.service'
 
 export { getFloorPlan }
 
@@ -45,7 +46,7 @@ async function lockLivePlan(tx: Tx, venueId: string, desiredNumbers: string[]): 
   await tx.$queryRaw`SELECT id FROM "Venue" WHERE id = ${venueId} FOR KEY SHARE`
   // La mesa archivada que revive también pertenece a la unión, aunque su id sea menor que todas las activas.
   const tables = await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM "Table" WHERE "venueId" = ${venueId} AND (
-    id IN (SELECT id FROM "Table" WHERE "venueId" = ${venueId} AND active = true ORDER BY id LIMIT ${FLOOR_PLAN_LIMITS.tables + 1})
+    id IN (SELECT id FROM "Table" WHERE "venueId" = ${venueId} AND active = true AND "isTabSlot" = false ORDER BY id LIMIT ${FLOOR_PLAN_LIMITS.tables + 1})
     OR number = ANY(${desiredNumbers}::text[])
   ) ORDER BY id FOR NO KEY UPDATE`
   await tx.$queryRaw`SELECT id FROM "FloorElement" WHERE "venueId" = ${venueId} AND active = true ORDER BY id LIMIT ${FLOOR_PLAN_LIMITS.elements + 1} FOR NO KEY UPDATE`
@@ -183,7 +184,7 @@ async function applyPublication(tx: Tx, venueId: string, input: PublishFloorPlan
   const desiredNumbers = [...desiredNumberSet]
   const archived = desiredNumbers.length
     ? await tx.table.findMany({
-        where: { venueId, active: false, number: { in: desiredNumbers } },
+        where: { venueId, active: false, isTabSlot: false, number: { in: desiredNumbers } },
         select: { id: true, number: true },
         orderBy: { id: 'asc' },
         take: desiredNumbers.length,
@@ -251,6 +252,17 @@ async function applyPublication(tx: Tx, venueId: string, input: PublishFloorPlan
     newAreaIds.set(a.clientId, created.id)
   }
   const areaId = (t: AreaTarget | null) => (t === null ? null : t.kind === 'existing' ? t.id : (newAreaIds.get(t.clientId) as string))
+
+  // Fichas de barra con un número que el plano trae: la libre cede (sin caer en otro número del plano); ocupada ⇒ 400.
+  const fichasConNumeroDelPlano = desiredNumbers.length
+    ? await tx.table.findMany({
+        where: { venueId, isTabSlot: true, number: { in: desiredNumbers } },
+        select: { number: true },
+        orderBy: { id: 'asc' },
+        take: desiredNumbers.length,
+      })
+    : []
+  for (const f of fichasConNumeroDelPlano) await cederNumeroDeFicha(tx, venueId, f.number, desiredNumberSet)
 
   // 3) Mesas: archivar → liberar números reclamados → números temporales → valores finales → nuevas.
   const tableData = (d: TableLayout) => ({

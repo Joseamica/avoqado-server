@@ -199,7 +199,8 @@ export async function getOrderFilterOptions(venueId: string): Promise<OrderFilte
   const [tables, waiters] = await Promise.all([
     tableIds.length > 0
       ? prisma.table.findMany({
-          where: { id: { in: tableIds } },
+          // Sin fichas de barra: su cuenta con nombre no es una mesa que filtrar.
+          where: { id: { in: tableIds }, isTabSlot: false },
           select: { id: true, number: true },
           orderBy: [{ number: 'asc' }, { id: 'asc' }],
         })

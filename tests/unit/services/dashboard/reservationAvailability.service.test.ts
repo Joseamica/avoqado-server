@@ -1048,3 +1048,22 @@ describe('Reservation Availability Service', () => {
     })
   })
 })
+
+describe('Reservation Availability · fichas de barra (isTabSlot)', () => {
+  beforeEach(() => {
+    jest.resetAllMocks()
+    primeReservationStaffMocks()
+    prismaMock.externalBusyBlock.findMany.mockResolvedValue([])
+    prismaMock.product.findMany.mockResolvedValue([])
+  })
+
+  it('la disponibilidad no ofrece fichas: la lista de mesas las deja fuera', async () => {
+    prismaMock.reservation.findMany.mockResolvedValue([])
+    prismaMock.table.findMany.mockResolvedValue([createMockTable()])
+    prismaMock.staff.findMany.mockResolvedValue([createMockStaff()])
+    await getSlots()
+    expect(prismaMock.table.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ isTabSlot: false }) }),
+    )
+  })
+})

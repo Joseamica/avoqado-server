@@ -125,3 +125,26 @@ describe('tables_status', () => {
     expect(where).toMatchObject({ area: { name: { contains: 'barra', mode: 'insensitive' } } })
   })
 })
+
+describe('tables_status y las fichas de barra (isTabSlot)', () => {
+  it('las fichas no cuentan como mesas; sus cuentas vivas salen como «cuentas sin mesa»', async () => {
+    mockTableFind.mockResolvedValueOnce([
+      { number: '12', capacity: 4, status: 'AVAILABLE', area: null, orders: [], currentOrder: null, isTabSlot: false },
+      {
+        number: 'Barra 1',
+        capacity: 1,
+        status: 'OCCUPIED',
+        area: null,
+        orders: [{ id: 'o1' }, { id: 'o2' }],
+        currentOrder: null,
+        isTabSlot: true,
+      },
+      { number: 'Barra 2', capacity: 1, status: 'AVAILABLE', area: null, orders: [], currentOrder: null, isTabSlot: true },
+    ])
+    const out = parse(await call({ venueId: 'v1' }))
+    expect(out.total).toBe(1)
+    expect(out.byStatus).toEqual({ AVAILABLE: 1 })
+    expect(out.tables.map((t: { number: string }) => t.number)).toEqual(['12'])
+    expect(out.cuentasSinMesa).toBe(2)
+  })
+})

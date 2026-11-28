@@ -109,7 +109,7 @@ import { combinarContratos } from '../fiscal/contratoDePrecio'
 import { DESCUENTO_DEL_CLIENTE_SIN_AUTORIZACION, textoDelDescuentoSinPermiso } from '../shared/descuentoDelCliente.service'
 import { leerAutorizacionDelDescuentoConTope } from './permission-override.mobile.service'
 import { membresiaDeQuienLlama } from '../tpv/discount.tpv.service'
-import { nombreDeFicha } from '../tpv/fichas.service'
+import { FICHA_SOLO_SE_ABRE, nombreDeFicha, rechazarSiEsFicha } from '../tpv/fichas.service'
 import {
   apartarClientesDelFiado,
   clienteDelFiado,
@@ -1960,6 +1960,8 @@ export async function crearVentaDeMostradorEnTx(
     // D9: si el POS ya devolvió esta venta a «Carritos guardados» (cerró su llave), la cuenta no nace.
     await rechazarSiLaLlaveSeCerroEnTx(tx, venueId, externalId)
   }
+  // Una ficha de barra sólo se abre abriendo la mesa. Lo que llega por la cola sin red ya se vendió: no se rechaza por esto.
+  if (!enLaCola) await rechazarSiEsFicha(tx, venueId, input.tableId, FICHA_SOLO_SE_ABRE)
 
   // 🔴 buildOrderItemsData lanza 'At least one item is required' con lista
   // vacía. Una venta de PURAS promociones (el combo ES la venta) es legítima,

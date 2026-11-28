@@ -50,9 +50,13 @@ function primerLibre(tomados: Set<string>, desde = 1): { numero: string; n: numb
   return { numero: `${PREFIJO}${n}`, n }
 }
 
-/** Próximo «Barra N» que no existe como mesa del negocio (activa o archivada). */
-export async function siguienteNumeroDeFicha(tx: Prisma.TransactionClient, venueId: string): Promise<string> {
-  return primerLibre(await numerosTomados(tx, venueId)).numero
+/** Próximo «Barra N» que no existe como mesa del negocio (activa o archivada) ni está en `reservados` (lo que el llamador va a crear). */
+export async function siguienteNumeroDeFicha(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  reservados: ReadonlySet<string> = new Set(),
+): Promise<string> {
+  return primerLibre(new Set([...(await numerosTomados(tx, venueId)), ...reservados])).numero
 }
 
 const sinCuentaViva: Prisma.OrderListRelationFilter = { none: { status: { notIn: [...ESTADOS_FUERA_DE_LA_MESA] } } }
@@ -65,6 +69,7 @@ export async function liberarNumeroDeFicha(
   tx: Prisma.TransactionClient,
   venueId: string,
   number: string,
+  reservados?: ReadonlySet<string>,
 ): Promise<'libre' | 'movida' | 'ocupada'> {
   // Mismo candado que el reabasto (reentrante en la misma transacción): dos «siguiente N» iguales chocarían en @@unique.
   await tomarCandado(tx, venueId)
@@ -75,8 +80,42 @@ export async function liberarNumeroDeFicha(
   const status = fila?.status ?? ficha.status
   const viva = await tx.order.count({ where: { tableId: ficha.id, status: { notIn: [...ESTADOS_FUERA_DE_LA_MESA] } } })
   if (viva > 0 || status === 'RESERVED') return 'ocupada'
-  await tx.table.update({ where: { id: ficha.id }, data: { number: await siguienteNumeroDeFicha(tx, venueId) } })
+  await tx.table.update({ where: { id: ficha.id }, data: { number: await siguienteNumeroDeFicha(tx, venueId, reservados) } })
   return 'movida'
+}
+
+/**
+ * Un número que va a usar una mesa normal (plano, alta o renombre de la TPV, SoftRestaurant) y que hoy es de una ficha: la ficha libre
+ * cede (`reservados` = los números que el llamador va a escribir, para que la ficha no caiga en otro de ellos); ocupada ⇒ 400.
+ * Las fichas sólo se llaman «Barra N»: otro número no toca el candado.
+ */
+export async function cederNumeroDeFicha(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  number: string,
+  reservados?: ReadonlySet<string>,
+): Promise<void> {
+  if (!number.startsWith(PREFIJO)) return
+  if ((await liberarNumeroDeFicha(tx, venueId, number, reservados)) === 'ocupada')
+    throw new BadRequestError('Ese nombre lo usa una cuenta abierta de barra', 'TAB_SLOT_NUMBER_IN_USE')
+}
+
+/** El alta genérica de una orden (TPV, venta de mostrador del POS) con el `tableId` de una ficha. */
+export const FICHA_SOLO_SE_ABRE = 'Un lugar de barra sólo se abre con «Abrir cuenta» o abriendo la mesa'
+
+/**
+ * Una ficha sólo se abre por abrir mesa (`assignTable`): no es destino de mover, ni mesa de un alta genérica, ni de una reserva,
+ * ni cambia de estado a mano. `isTabSlot` no cambia nunca, así que se puede leer sin candado.
+ */
+export async function rechazarSiEsFicha(
+  db: Prisma.TransactionClient,
+  venueId: string,
+  tableId: string | null | undefined,
+  mensaje: string,
+): Promise<void> {
+  if (!tableId) return
+  const mesa = await db.table.findFirst({ where: { id: tableId, venueId }, select: { isTabSlot: true } })
+  if (mesa?.isTabSlot === true) throw new BadRequestError(mensaje, 'TAB_SLOT_NOT_ALLOWED')
 }
 
 const INTENTOS = 3
