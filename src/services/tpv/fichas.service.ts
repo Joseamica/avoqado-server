@@ -35,7 +35,12 @@ const tomarCandado = (tx: Prisma.TransactionClient, venueId: string) =>
 
 async function numerosTomados(tx: Prisma.TransactionClient, venueId: string): Promise<Set<string>> {
   // Activas y archivadas: `@@unique([venueId, number])` cubre las dos.
-  const filas = await tx.table.findMany({ where: { venueId, number: { startsWith: PREFIJO } }, select: { number: true } })
+  // ponytail: tope de 2000 «Barra …» por negocio; pasado eso, un choque se vería como P2002 (el reabasto reintenta 3 veces y falla).
+  const filas = await tx.table.findMany({
+    where: { venueId, number: { startsWith: PREFIJO } },
+    select: { number: true },
+    take: 2000,
+  })
   return new Set(filas.map(f => f.number))
 }
 
@@ -66,9 +71,10 @@ export async function liberarNumeroDeFicha(
   const ficha = await tx.table.findFirst({ where: { venueId, number, isTabSlot: true }, select: { id: true, status: true } })
   if (!ficha) return 'libre'
   // Fila bloqueada antes de contar sus cuentas: una apertura concurrente (lockTableOrderScope) espera y no deja una cuenta en una ficha renombrada.
-  await tx.$queryRaw`SELECT id FROM "Table" WHERE id = ${ficha.id} FOR UPDATE`
+  const [fila] = await tx.$queryRaw<Array<{ id: string; status: string }>>`SELECT id, status FROM "Table" WHERE id = ${ficha.id} FOR UPDATE`
+  const status = fila?.status ?? ficha.status
   const viva = await tx.order.count({ where: { tableId: ficha.id, status: { notIn: [...ESTADOS_FUERA_DE_LA_MESA] } } })
-  if (viva > 0 || ficha.status === 'RESERVED') return 'ocupada'
+  if (viva > 0 || status === 'RESERVED') return 'ocupada'
   await tx.table.update({ where: { id: ficha.id }, data: { number: await siguienteNumeroDeFicha(tx, venueId) } })
   return 'movida'
 }

@@ -159,6 +159,14 @@ describe('liberarNumeroDeFicha', () => {
     expect(orden).toEqual(['candado', 'fila', 'count'])
   })
 
+  it('decide con el status releído bajo el bloqueo de fila', async () => {
+    prismaMock.table.findFirst.mockResolvedValue({ id: 'f3', status: 'AVAILABLE' } as any)
+    prismaMock.$queryRaw.mockResolvedValue([{ id: 'f3', status: 'RESERVED' }])
+    prismaMock.order.count.mockResolvedValue(0)
+    expect(await liberarNumeroDeFicha(prismaMock, VENUE, 'Barra 3')).toBe('ocupada')
+    expect(prismaMock.table.update).not.toHaveBeenCalled()
+  })
+
   it('ficha RESERVED → ocupada', async () => {
     prismaMock.table.findFirst.mockResolvedValue({ id: 'f3', status: 'RESERVED' } as any)
     prismaMock.order.count.mockResolvedValue(0)
