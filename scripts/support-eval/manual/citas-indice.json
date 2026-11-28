@@ -92,7 +92,7 @@
       },
       {
         "pagina": "android/personal/iniciar-sesion",
-        "sourceRef": "fa0624481213de8ea62d12f8bae02ba00843c3b6"
+        "sourceRef": "7673f66275afd9bdbb0c0a1acf50b59bf1d6bac5"
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
@@ -100,13 +100,13 @@
       },
       {
         "pagina": "windows/personal/iniciar-sesion",
-        "sourceRef": "fa0624481213de8ea62d12f8bae02ba00843c3b6"
+        "sourceRef": "7673f66275afd9bdbb0c0a1acf50b59bf1d6bac5"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/auth/data/EntrarConGoogle.kt": [
       {
         "pagina": "android/personal/iniciar-sesion",
-        "sourceRef": "fa0624481213de8ea62d12f8bae02ba00843c3b6"
+        "sourceRef": "7673f66275afd9bdbb0c0a1acf50b59bf1d6bac5"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/auth/presentation/AppState.kt": [
@@ -138,21 +138,21 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/auth/presentation/SignInFlowScreen.kt": [
       {
         "pagina": "android/personal/iniciar-sesion",
-        "sourceRef": "fa0624481213de8ea62d12f8bae02ba00843c3b6"
+        "sourceRef": "7673f66275afd9bdbb0c0a1acf50b59bf1d6bac5"
       },
       {
         "pagina": "windows/personal/iniciar-sesion",
-        "sourceRef": "fa0624481213de8ea62d12f8bae02ba00843c3b6"
+        "sourceRef": "7673f66275afd9bdbb0c0a1acf50b59bf1d6bac5"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/auth/presentation/SignInViewModel.kt": [
       {
         "pagina": "android/personal/iniciar-sesion",
-        "sourceRef": "fa0624481213de8ea62d12f8bae02ba00843c3b6"
+        "sourceRef": "7673f66275afd9bdbb0c0a1acf50b59bf1d6bac5"
       },
       {
         "pagina": "windows/personal/iniciar-sesion",
-        "sourceRef": "fa0624481213de8ea62d12f8bae02ba00843c3b6"
+        "sourceRef": "7673f66275afd9bdbb0c0a1acf50b59bf1d6bac5"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/data/CashDrawerRepository.kt": [
@@ -5562,7 +5562,7 @@
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/auth/data/EntrarConGoogle.kt": [
       {
         "pagina": "windows/personal/iniciar-sesion",
-        "sourceRef": "fa0624481213de8ea62d12f8bae02ba00843c3b6"
+        "sourceRef": "7673f66275afd9bdbb0c0a1acf50b59bf1d6bac5"
       }
     ],
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/core/di/DatabaseModule.kt": [

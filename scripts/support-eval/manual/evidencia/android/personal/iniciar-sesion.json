@@ -1,7 +1,7 @@
 {
   "pagina": "android/personal/iniciar-sesion",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "fa0624481213de8ea62d12f8bae02ba00843c3b6",
+  "sourceRef": "7673f66275afd9bdbb0c0a1acf50b59bf1d6bac5",
   "version": "2.25.42",
   "pasos": [
     {
@@ -49,13 +49,13 @@
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/auth/data/EntrarConGoogle.kt",
-      "linea": 25,
+      "linea": 24,
       "cita": "TEXTO_SIN_CHROME ="
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/auth/data/EntrarConGoogle.kt",
-      "linea": 28,
+      "linea": 27,
       "cita": "TEXTO_CAJA_BLOQUEADA ="
     }
   ],
@@ -77,7 +77,7 @@
     {
       "ruta": "Si aparece: entrar con Google no disponible en este aparato",
       "archivo": "app/src/main/java/com/avoqado/pos/auth/data/EntrarConGoogle.kt",
-      "linea": 23
+      "linea": 22
     },
     {
       "ruta": "Antes: huella o rostro",
