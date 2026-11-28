@@ -198,7 +198,7 @@ describe('getKioskRoster', () => {
     }
     expect(tamanos).toEqual([200, 200, 1])
     expect(vistos).toEqual(ids)
-    const orden = prismaMock.reservation.findMany.mock.calls.find(c => c[0].take === 201)![0]
+    const orden = prismaMock.reservation.findMany.mock.calls.find((c: any[]) => c[0].take === 201)![0]
     expect(orden.orderBy).toEqual({ id: 'asc' })
   })
 })
