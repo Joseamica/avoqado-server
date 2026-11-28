@@ -280,7 +280,7 @@ describe('Credit Pack Dashboard Service', () => {
       prismaMock.product.findMany.mockResolvedValue([{ id: 'product-123' }, { id: 'product-456' }])
       prismaMock.creditPack.create.mockResolvedValue(expectedPack)
 
-      const result = await createCreditPack('venue-123', createData)
+      const result = await createCreditPack('venue-123', { ...createData, badgeText: 'Más popular', badgeIcon: 'star' })
 
       expect(result.id).toBe('pack-123')
       expect(result.stripeProductId).toBe('prod_test123')
@@ -298,6 +298,8 @@ describe('Credit Pack Dashboard Service', () => {
         data: expect.objectContaining({
           venueId: 'venue-123',
           name: 'Pack Fitness Premium',
+          badgeText: 'Más popular',
+          badgeIcon: 'star',
           stripeProductId: 'prod_test123',
           stripePriceId: 'price_test123',
           items: {
@@ -360,6 +362,15 @@ describe('Credit Pack Dashboard Service', () => {
       await expect(createCreditPack('venue-123', dataWithDuplicates)).rejects.toThrow(
         'No se puede incluir el mismo producto mas de una vez en un paquete',
       )
+    })
+
+    it('hz:nube0000:na8d234c: Stripe se llama con tope de 5 s y sin reintentos (un Stripe lento no detiene el guardado)', async () => {
+      prismaMock.product.findMany.mockResolvedValue([{ id: 'product-123' }, { id: 'product-456' }])
+      prismaMock.creditPack.create.mockResolvedValue(createMockPack())
+      await createCreditPack('venue-123', createData)
+      const opciones = { timeout: 5000, maxNetworkRetries: 0 }
+      expect(mockStripeInstance.products.create).toHaveBeenCalledWith(expect.anything(), opciones)
+      expect(mockStripeInstance.prices.create).toHaveBeenCalledWith(expect.anything(), opciones)
     })
 
     it('should handle Stripe failure gracefully (create pack without stripe IDs)', async () => {
@@ -450,6 +461,39 @@ describe('Credit Pack Dashboard Service', () => {
       expect(prismaMock.$transaction).toHaveBeenCalled()
     })
 
+    it('quitar el texto del destacado quita también el ícono', async () => {
+      prismaMock.creditPack.findFirst.mockResolvedValue(createMockPack({ price: new Decimal(600) }))
+      prismaMock.creditPack.update.mockResolvedValue(createMockPack())
+
+      await updateCreditPack('venue-123', 'pack-123', { badgeText: null })
+
+      expect(prismaMock.creditPack.update).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ badgeText: null, badgeIcon: null }) }),
+      )
+    })
+
+    it('guarda el destacado completo', async () => {
+      prismaMock.creditPack.findFirst.mockResolvedValue(createMockPack({ price: new Decimal(600) }))
+      prismaMock.creditPack.update.mockResolvedValue(createMockPack())
+
+      await updateCreditPack('venue-123', 'pack-123', { badgeText: 'Más popular', badgeIcon: 'star' })
+
+      expect(prismaMock.creditPack.update).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ badgeText: 'Más popular', badgeIcon: 'star' }) }),
+      )
+    })
+
+    it('un cambio sin las llaves del destacado no las toca', async () => {
+      prismaMock.creditPack.findFirst.mockResolvedValue(createMockPack({ price: new Decimal(600) }))
+      prismaMock.creditPack.update.mockResolvedValue(createMockPack())
+
+      await updateCreditPack('venue-123', 'pack-123', { name: 'Otro nombre' })
+
+      const data = (prismaMock.creditPack.update.mock.calls[0][0] as any).data
+      expect(data).not.toHaveProperty('badgeText')
+      expect(data).not.toHaveProperty('badgeIcon')
+    })
+
     it('guarda active (interruptor «A la venta»), igual que Desactivar', async () => {
       prismaMock.creditPack.findFirst.mockResolvedValue(createMockPack({ price: new Decimal(600) }))
       prismaMock.creditPack.update.mockResolvedValue(createMockPack({ active: false }))
@@ -482,15 +526,18 @@ describe('Credit Pack Dashboard Service', () => {
       await updateCreditPack('venue-123', 'pack-123', { price: 750 })
 
       // The service creates a new Stripe price
-      expect(mockStripeInstance.prices.create).toHaveBeenCalledWith({
-        product: 'prod_test',
-        unit_amount: 75000,
-        currency: 'mxn',
-        metadata: { type: 'credit_pack', venueId: 'venue-123' },
-      })
+      expect(mockStripeInstance.prices.create).toHaveBeenCalledWith(
+        {
+          product: 'prod_test',
+          unit_amount: 75000,
+          currency: 'mxn',
+          metadata: { type: 'credit_pack', venueId: 'venue-123' },
+        },
+        { timeout: 5000, maxNetworkRetries: 0 },
+      )
 
       // The service archives the old price
-      expect(mockStripeInstance.prices.update).toHaveBeenCalledWith('price_old', { active: false })
+      expect(mockStripeInstance.prices.update).toHaveBeenCalledWith('price_old', { active: false }, { timeout: 5000, maxNetworkRetries: 0 })
     })
 
     it('cambiar el producto: el renglón viejo sale (sus saldos vendidos sólo pierden el enlace) y entra el nuevo', async () => {

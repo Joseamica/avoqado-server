@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Jose Antonio Amieva",
-  "approvedAt": "2026-11-27T17:53:02.606Z",
-  "approvedHash": "2b154ead0b0a71af82e00380bfc46f68bf668f43b5f0b0795261cdf5c3abff9d",
+  "approvedAt": "2026-11-28T04:25:47.296Z",
+  "approvedHash": "186442cc3bcd2e2607848fc621c0796f26b5ba6435df7bafcf27c896a8569ce3",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -25,6 +25,12 @@
       "sha256": "af1c997b5bef5d418af9824752e367bb77de07daa5dc67f9142fe3a4a86c35f0",
       "requiredPermissions": [
         "payments:create"
+      ]
+    },
+    "android/caja/reimprimir-un-retiro": {
+      "sha256": "a53a345b2dd8d49c6ad4f0eb761dbf0a9284417a32dde366db2bf733224b40e1",
+      "requiredPermissions": [
+        "payments:read"
       ]
     },
     "android/clientes/agregar-cliente-a-la-venta": {
@@ -752,7 +758,7 @@
       ]
     },
     "dashboard/menu/crear-o-editar-paquete-de-creditos": {
-      "sha256": "70655c5fb4361503f7b3ce1af93e623674ec96807ee028c80520a26bfd6343da",
+      "sha256": "3953bfe2cc24248b2a870b58e316f7e7a358b314be46347ef06d0ffba4f4c8fe",
       "requiredPermissions": [
         "menu:read",
         "creditPacks:read"
