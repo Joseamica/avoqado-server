@@ -44,6 +44,10 @@ const transitions: Partial<Record<PreparationAction, [PreparationState, Preparat
   DELIVER: ['READY', 'DELIVERED'],
 }
 
+/** La urgencia se apaga sola cuando ya no queda nada que hacer. */
+const finishPriority = (counts: PreparationCounts): PreparationCounts =>
+  counts.urgency && counts.HELD + counts.PENDING + counts.PREPARING === 0 ? { ...counts, urgency: null } : counts
+
 export function transitionPreparation(
   before: PreparationCounts,
   action: PreparationAction,
@@ -68,8 +72,6 @@ export function transitionPreparation(
       throw new BadRequestError('Falta identificar la solicitud urgente.', 'PREPARATION_PRIORITY_INVALID')
     return { ...before, HELD: 0, PENDING: before.PENDING + before.HELD, urgency: { requestId: urgencyRequestId, acknowledged: false } }
   }
-  const finishPriority = (counts: PreparationCounts): PreparationCounts =>
-    counts.urgency && counts.HELD + counts.PENDING + counts.PREPARING === 0 ? { ...counts, urgency: null } : counts
   let pair = transitions[action]
   if (action === 'CANCEL' || action === 'REOPEN') {
     if (!reason?.trim() || reason.trim().length > 500)
@@ -173,6 +175,22 @@ export function trabajoDeCocina(c: PreparationCounts): number {
 /** «Deshacer» desde Recientes (D17): lo Listo vuelve a Preparando. Lo entregado y lo cancelado no se mueven. */
 export function regresarListoAPreparando(before: PreparationCounts): PreparationCounts {
   return { ...before, PREPARING: before.PREPARING + before.READY, READY: 0 }
+}
+
+/**
+ * hz:6ee38407:D2 «Terminar comanda»: la cocina declara que la comanda acabó, como el «Complete Ticket» de Square. Todo lo retenido,
+ * pendiente o preparando queda Listo; lo entregado y lo cancelado no se mueven. `keepHeld`: un producto de varias estaciones conserva
+ * su retenido (liberarlo es de la caja, en todas sus estaciones a la vez).
+ */
+export function finishPreparation(before: PreparationCounts, opts: { keepHeld: boolean }): PreparationCounts {
+  const held = opts.keepHeld ? before.HELD : 0
+  return finishPriority({
+    ...before,
+    HELD: held,
+    PENDING: 0,
+    PREPARING: 0,
+    READY: before.READY + before.PENDING + before.PREPARING + before.HELD - held,
+  })
 }
 
 /** Reuses the canonical permission catalog: KITCHEN has update, floor also has create, manager has cancel. */

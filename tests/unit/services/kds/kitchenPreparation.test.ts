@@ -4,6 +4,7 @@ import {
   preparationTicketStatus,
   deliverableQuantity,
   preparationPermissions,
+  finishPreparation,
 } from '@/services/kds/kitchenPreparation'
 
 describe('kitchen preparation by product and station', () => {
@@ -84,5 +85,37 @@ describe('kitchen preparation by product and station', () => {
     const ready = { ...initialPreparation(1, 'IMMEDIATE'), PENDING: 0, READY: 1 }
     expect(preparationTicketStatus([ready])).toBe('READY')
     expect(preparationTicketStatus([ready, initialPreparation(1, 'STANDARD')])).toBe('NEW')
+  })
+
+  // hz:6ee38407:D2 · «Terminar comanda» desde la cocina: todo lo sin terminar queda listo.
+  describe('finishPreparation (terminar la comanda)', () => {
+    it('deja todo lo sin terminar en listo y no toca lo entregado ni lo cancelado', () => {
+      const before = { HELD: 1, PENDING: 2, PREPARING: 1, READY: 1, DELIVERED: 1, CANCELLED: 1 }
+      expect(finishPreparation(before, { keepHeld: false })).toEqual({
+        HELD: 0,
+        PENDING: 0,
+        PREPARING: 0,
+        READY: 5,
+        DELIVERED: 1,
+        CANCELLED: 1,
+      })
+      expect(before).toMatchObject({ HELD: 1, PENDING: 2 }) // no muta la entrada
+    })
+    it('con keepHeld conserva lo retenido (producto de varias estaciones: lo libera la caja)', () => {
+      expect(finishPreparation({ HELD: 1, PENDING: 1, PREPARING: 0, READY: 0, DELIVERED: 0, CANCELLED: 0 }, { keepHeld: true })).toEqual({
+        HELD: 1,
+        PENDING: 0,
+        PREPARING: 0,
+        READY: 1,
+        DELIVERED: 0,
+        CANCELLED: 0,
+      })
+    })
+    it('quita la urgencia al terminar, y la conserva si queda algo retenido', () => {
+      const urgency = { requestId: 'u-1', acknowledged: false }
+      const urgente = { HELD: 0, PENDING: 1, PREPARING: 1, READY: 0, DELIVERED: 0, CANCELLED: 0, urgency }
+      expect(finishPreparation(urgente, { keepHeld: false }).urgency).toBeNull()
+      expect(finishPreparation({ ...urgente, HELD: 1 }, { keepHeld: true }).urgency).toEqual(urgency)
+    })
   })
 })
