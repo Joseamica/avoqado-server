@@ -253,6 +253,8 @@ export async function updateVenueSettings(
     // modo quedaba sin bitácora. Se lee su «antes» en la misma transacción.
     const tocaRedondeo = Object.prototype.hasOwnProperty.call(updates, 'cashRoundingMode')
     return withSerializableRetry(async tx => {
+      // En fila con el guardado normal del modo (Codex código r3 #3), que toma el mismo candado.
+      if (tocaRedondeo) await candadoDelRedondeo(tx, venueId)
       const previousSettings = await tx.venueSettings.findUnique({
         where: { venueId },
         select: { id: true, cashReconciliationEnabled: true, ...(tocaRedondeo && { cashRoundingMode: true }) },
@@ -300,6 +302,40 @@ export async function updateVenueSettings(
     })
   }
 
+  const updatedFields = Object.keys(updates)
+  const bitacoraDelCambio = (previous: Record<string, unknown> | null) => ({
+    updatedFields,
+    changes: Object.fromEntries(
+      updatedFields.map(k => [k, { from: previous?.[k], to: (updates as Record<string, unknown>)[k] }]),
+    ) as unknown as Prisma.InputJsonValue,
+  })
+
+  // Redondeo de efectivo (Codex código r3 #3): el botón del DASHBOARD manda sólo el modo. Leer el «antes», guardar y escribir la
+  // bitácora van en UNA transacción con el candado del negocio: dos guardados a la vez registran cada uno su «antes» real, y el cambio
+  // nunca queda sin su evento (si la bitácora falla, no se guarda).
+  if (Object.prototype.hasOwnProperty.call(updates, 'cashRoundingMode')) {
+    const settings = await prisma.$transaction(async tx => {
+      await candadoDelRedondeo(tx, venueId)
+      if (tocaMotivos) await revalidarMotivosConCandado(tx, venueId, updates)
+      if (tocaSalidaOlvidada) await candadoDeLaRegla(tx, venueId)
+      const previous = (await tx.venueSettings.findUnique({ where: { venueId } })) as Record<string, unknown> | null
+      const guardado = await tx.venueSettings.upsert({ where: { venueId }, create: createData, update: updates })
+      await tx.activityLog.create({
+        data: {
+          staffId: actorStaffId ?? null,
+          venueId,
+          action: 'SETTINGS_UPDATED',
+          entity: 'VenueSettings',
+          entityId: venueId,
+          data: bitacoraDelCambio(previous) as unknown as Prisma.InputJsonValue,
+        },
+      })
+      return guardado
+    })
+    logger.info(`Updated VenueSettings for venue: ${venueId}`, { updatedFields })
+    return settings
+  }
+
   // Lo de antes, para que la bitácora diga "de X a Y" y no sólo "cambió". Un venue sin fila
   // no tiene "antes": queda `undefined` y así se registra.
   const previous = (await prisma.venueSettings.findUnique({ where: { venueId } })) as Record<string, unknown> | null
@@ -319,7 +355,6 @@ export async function updateVenueSettings(
           update: updates,
         })
 
-  const updatedFields = Object.keys(updates)
   logger.info(`Updated VenueSettings for venue: ${venueId}`, { updatedFields })
 
   // Con actor: apagar la asistencia de un negocio tiene que decir QUIÉN lo hizo (Codex P3-1).
@@ -329,15 +364,19 @@ export async function updateVenueSettings(
     action: 'SETTINGS_UPDATED',
     entity: 'VenueSettings',
     entityId: venueId,
-    data: {
-      updatedFields,
-      changes: Object.fromEntries(
-        updatedFields.map(k => [k, { from: previous?.[k], to: (updates as Record<string, unknown>)[k] }]),
-      ) as unknown as Prisma.InputJsonValue,
-    },
+    data: bitacoraDelCambio(previous),
   })
 
   return settings
+}
+
+/**
+ * Redondeo de efectivo (Codex código r3 #3): un candado por negocio (`pg_advisory_xact_lock`, como `revalidarMotivosConCandado`) para
+ * que dos guardados del modo lean su «antes» en fila. No depende de que exista la fila (con `FOR UPDATE`, dos primeros guardados no
+ * se esperarían).
+ */
+async function candadoDelRedondeo(tx: Prisma.TransactionClient, venueId: string) {
+  await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`redondeo-de-efectivo:${venueId}`}, 0))::text`
 }
 
 /**

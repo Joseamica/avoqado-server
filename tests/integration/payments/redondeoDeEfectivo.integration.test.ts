@@ -47,6 +47,7 @@ import { getCurrentSession, getTenderBreakdown } from '@/services/mobile/cash-dr
 import { getDrawerSessions, getDrawerStatus } from '@/services/dashboard/cashDrawer.dashboard.service'
 import { runClaimedPaymentEffect } from '@/services/tpv/paymentEffects.service'
 import { defaults as reconciliador } from '@/jobs/cash-drawer-reconciler.job'
+import { updateVenueSettings } from '@/services/dashboard/venueSettings.dashboard.service'
 
 const express = require('express') as typeof import('express')
 const request = require('supertest') as typeof import('supertest')
@@ -557,4 +558,30 @@ describe('cajón · redondeo de efectivo en la sesión, el POS y el DASHBOARD', 
       expect(aviso.message).toContain('por $39.92 ($40.00 en efectivo, incluye redondeo +$0.08)')
     },
   )
+})
+
+// Codex código r3 #3: el botón del DASHBOARD manda sólo el modo. Dos guardados a la vez: cada bitácora con su «antes» real (una
+// cadena UP → x → y) y el modo final es el del último en entrar.
+describe('guardar el modo del redondeo · dos administradores a la vez', () => {
+  it('🔴 dos guardados simultáneos: cada bitácora registra su «antes» real y el modo final es el último', async () => {
+    const n = await negocio() // nace con «hacia arriba»
+    await Promise.all([
+      updateVenueSettings(n.venueId, { cashRoundingMode: 'NEAREST' } as never, n.staffId),
+      updateVenueSettings(n.venueId, { cashRoundingMode: 'DOWN' } as never, n.staffId),
+    ])
+    const eventos = await prisma.activityLog.findMany({
+      where: { venueId: n.venueId, action: 'SETTINGS_UPDATED' },
+      select: { staffId: true, data: true },
+      take: 10,
+    })
+    const cambios = eventos.map(e => (e.data as { changes: { cashRoundingMode: { from: string; to: string } } }).changes.cashRoundingMode)
+    expect(cambios).toHaveLength(2)
+    expect(eventos.every(e => e.staffId === n.staffId)).toBe(true)
+    const primero = cambios.find(c => c.from === 'UP')
+    const segundo = cambios.find(c => c !== primero)
+    expect(primero).toBeDefined()
+    expect(segundo?.from).toBe(primero?.to)
+    const final = await prisma.venueSettings.findUnique({ where: { venueId: n.venueId }, select: { cashRoundingMode: true } })
+    expect(final?.cashRoundingMode).toBe(segundo?.to)
+  })
 })

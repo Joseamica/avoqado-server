@@ -6,6 +6,7 @@
 const tx = {
   venueSettings: { findUnique: jest.fn(), upsert: jest.fn() },
   activityLog: { create: jest.fn() },
+  $queryRaw: jest.fn(),
 }
 
 jest.mock('@/utils/prismaClient', () => ({
@@ -109,6 +110,9 @@ describe('updateVenueSettings cashReconciliationEnabled', () => {
       where: { venueId: 'venue-1' },
       select: { id: true, cashReconciliationEnabled: true, cashRoundingMode: true },
     })
+    // Codex código r3 #3: el mismo candado que el guardado normal del modo, antes de leer su «antes».
+    expect(tx.$queryRaw.mock.calls[0][1]).toBe('redondeo-de-efectivo:venue-1') // plantilla etiquetada: (textos, ...valores)
+    expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(tx.venueSettings.findUnique.mock.invocationCallOrder[0])
     expect(tx.activityLog.create).toHaveBeenCalledWith({
       data: expect.objectContaining({ action: 'CASH_RECONCILIATION_SETTING_UPDATED', data: { previousValue: false, newValue: true } }),
     })
