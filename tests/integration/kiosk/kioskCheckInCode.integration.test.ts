@@ -33,7 +33,7 @@ import { sendOtpWhatsApp } from '@/services/whatsapp.service'
 import emailService from '@/services/email.service'
 import { checkInReservation, undoCheckIn } from '@/services/reservation/checkIn.service'
 import { updateCustomer } from '@/services/dashboard/customer.dashboard.service'
-import { codigoDeLaReserva, confirmKioskCode, requestKioskCode } from '@/services/reservation/kioskCheckInCode.service'
+import { codigoDeLaReserva, confirmKioskCode, estadoDelCodigo, requestKioskCode } from '@/services/reservation/kioskCheckInCode.service'
 
 const whatsapp = sendOtpWhatsApp as jest.Mock
 const correo = emailService.sendKioskCodeEmail as jest.Mock
@@ -446,7 +446,8 @@ describe('confirmKioskCode · la llegada con el código', () => {
       outcome: 'CHECKED_IN',
       method: 'KIOSK_CODE',
       checkedInNow: true,
-      attemptsLeft: 3,
+      // Consumido: ya no admite intentos.
+      attemptsLeft: 0,
       display: { displayName: 'Ana P.', spotLabel: 'Cama 4' },
       arrivedCount: 1,
       expectedCount: 1,
@@ -589,11 +590,65 @@ describe('confirmKioskCode · la llegada con el código', () => {
       outcome: 'CHECKED_IN',
       checkedInNow: false,
       method: null,
-      attemptsLeft: 3,
+      attemptsLeft: 0,
     })
     // Un intento NUEVO con el código ya gastado no la vuelve a registrar: la registra el mostrador.
-    await expect(confirmar(r.id, code)).rejects.toMatchObject({ statusCode: 409, code: 'KIOSK_CODE_LOCKED' })
+    await expect(confirmar(r.id, code)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'KIOSK_CODE_LOCKED',
+      details: { attemptsLeft: 0, checkedInNow: false },
+    })
     expect((await reservaDe(r.id)).status).toBe('CONFIRMED')
+    // Ronda 1 · 1: pedirlo otra vez no cuenta entrega ni manda nada.
+    whatsapp.mockClear()
+    correo.mockClear()
+    const antes = (await fila(r.id))?.deliveries
+    expect(await pedir(r.id, new Date(Date.now() + 31_000))).toEqual({ outcome: 'NOT_SENT', reason: 'CODIGO_YA_USADO' })
+    expect((await fila(r.id))?.deliveries).toBe(antes)
+    expect(whatsapp).not.toHaveBeenCalled()
+    expect(correo).not.toHaveBeenCalled()
+  })
+
+  it('ronda 1 · 2: estadoDelCodigo da attemptsLeft 0 con el código consumido y null si la reserva no existe', async () => {
+    const { r, code } = await reservaConCodigo()
+    await pedir(r.id)
+    expect(await estadoDelCodigo(venueId!, r.id)).toEqual({ attemptsLeft: 3, checkedInNow: false })
+    await confirmar(r.id, code)
+    expect(await estadoDelCodigo(venueId!, r.id)).toEqual({ attemptsLeft: 0, checkedInNow: true })
+    expect(await estadoDelCodigo(venueId!, 'cnoexiste0000000000000000')).toBeNull()
+    expect(await estadoDelCodigo('otro-venue', r.id)).toBeNull()
+  })
+
+  it('ronda 1 · 4: el mismo attemptId entra a la vez en otra reserva (P2002 al guardar el recibo) ⇒ 400 KIOSK_CODE_ATTEMPT_MISMATCH, sin gastar intento ni registrar', async () => {
+    const a = await reservaConCodigo()
+    const b = await reservaConCodigo()
+    await pedir(a.r.id)
+    await pedir(b.r.id)
+    const filaA = (await fila(a.r.id))!
+    const id = nuevoIntento()
+    // Otra conexión guarda el recibo de A con ese attemptId y no confirma: B no lo ve y choca con la llave al guardar el suyo.
+    const otraD3 = await aMedias(tx =>
+      tx.kioskCheckInCodeAttempt.create({ data: { attemptId: id, venueId: venueId!, codeId: filaA.id, outcome: 'WRONG' } }),
+    )
+    const pendiente = confirmar(b.r.id, otro(b.code), id).catch(e => e)
+    await otraD3.esperando(1)
+    otraD3.soltar()
+    await otraD3.fin
+    expect(await pendiente).toMatchObject({ statusCode: 400, code: 'KIOSK_CODE_ATTEMPT_MISMATCH' })
+    expect((await fila(b.r.id))?.wrongAttempts).toBe(0)
+
+    // Y con el código correcto, tampoco queda la llegada.
+    const id2 = nuevoIntento()
+    const otraD3b = await aMedias(tx =>
+      tx.kioskCheckInCodeAttempt.create({ data: { attemptId: id2, venueId: venueId!, codeId: filaA.id, outcome: 'WRONG' } }),
+    )
+    const pendiente2 = confirmar(b.r.id, b.code, id2).catch(e => e)
+    await otraD3b.esperando(1)
+    otraD3b.soltar()
+    await otraD3b.fin
+    expect(await pendiente2).toMatchObject({ statusCode: 400, code: 'KIOSK_CODE_ATTEMPT_MISMATCH' })
+    expect((await reservaDe(b.r.id)).status).toBe('CONFIRMED')
+    expect((await fila(b.r.id))?.consumedAt).toBeNull()
   })
 
   it('el personal corrige el teléfono después de la entrega ⇒ 409 KIOSK_CODE_CONTACT_CHANGED, sin gastar intento ni registrar', async () => {

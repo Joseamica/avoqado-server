@@ -11,7 +11,7 @@ jest.mock('@/services/reservation/kioskCheckInCode.service', () => ({
 
 import { checkInByCode, kioskReservationCheckIn } from '@/controllers/kiosk/kioskCheckIn.controller'
 import { checkInByIdentifier, kioskCheckInReservation } from '@/services/reservation/kioskCheckIn.service'
-import { confirmKioskCode } from '@/services/reservation/kioskCheckInCode.service'
+import { confirmKioskCode, estadoDelCodigo } from '@/services/reservation/kioskCheckInCode.service'
 
 const APP_NUEVA = { 'x-device-platform': 'ANDROID', 'x-kiosk-capabilities': 'checkin-code-v1' }
 
@@ -42,6 +42,13 @@ describe('hz:d46b99a0 · la llegada con código y el candado de la app nueva', (
       message: 'Registra tu llegada con el código que te mandamos.',
       details: { attemptsLeft: 3, checkedInNow: false },
     })
+    expect(kioskCheckInReservation).not.toHaveBeenCalled()
+  })
+
+  it('ronda 1 · 3: con encabezado y una reserva que no existe ⇒ 404 CHECK_IN_NOT_FOUND, no 409 REQUIRED', async () => {
+    ;(estadoDelCodigo as jest.Mock).mockResolvedValueOnce(null)
+    const { err } = await call({}, APP_NUEVA)
+    expect(err).toMatchObject({ statusCode: 404, code: 'CHECK_IN_NOT_FOUND' })
     expect(kioskCheckInReservation).not.toHaveBeenCalled()
   })
 

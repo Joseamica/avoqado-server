@@ -143,7 +143,7 @@ export async function validarVentanaDelCodigo(tx: Prisma.TransactionClient, venu
   }
 }
 
-export type KioskCodeNotSentReason = 'SIN_CONTACTO' | 'CONTACTO_EDITADO' | 'NO_SALIO' | 'SIN_INTENTOS' | 'SIN_ENTREGAS'
+export type KioskCodeNotSentReason = 'SIN_CONTACTO' | 'CONTACTO_EDITADO' | 'NO_SALIO' | 'SIN_INTENTOS' | 'SIN_ENTREGAS' | 'CODIGO_YA_USADO'
 
 export type KioskCodeRequestResult =
   | {
@@ -189,6 +189,8 @@ export async function requestKioskCode(args: {
     const entregas = fila?.deliveries ?? 0
     const errores = fila?.wrongAttempts ?? 0
     if (errores >= KIOSK_CODE_MAX_WRONG) return noSale('SIN_INTENTOS')
+    // Ya registró una llegada (y recepción la deshizo): el código ya no vale, no se manda otra vez.
+    if (fila?.consumedAt) return noSale('CODIGO_YA_USADO')
 
     const attemptsLeft = KIOSK_CODE_MAX_WRONG - errores
     const desdeLaUltima = fila?.lastDeliveryAt ? args.now.getTime() - fila.lastDeliveryAt.getTime() : Infinity
@@ -275,6 +277,9 @@ export type EstadoDelCodigo = { attemptsLeft: number; checkedInNow: boolean }
 type Fallo = 'WRONG' | 'LOCKED' | 'CONTACT_CHANGED' | 'NOT_SENT'
 type Desenlace = Fallo | 'CHECKED_IN' | 'ALREADY_CHECKED_IN'
 
+const intentoDeOtraReserva = () => new BadRequestError('Ese intento es de otra reservación', 'KIOSK_CODE_ATTEMPT_MISMATCH')
+/** La reserva desapareció entre la transacción y la respuesta. */
+const SIN_RESERVA: EstadoDelCodigo = { attemptsLeft: 0, checkedInNow: false }
 const quedan = (wrongAttempts: number) => Math.max(0, KIOSK_CODE_MAX_WRONG - wrongAttempts)
 
 /** El 409 de la app nueva cuando intenta registrar una llegada sin código (por nombre o por teléfono). */
@@ -303,16 +308,18 @@ function errorDelCodigo(fallo: Fallo, estado: EstadoDelCodigo): AppError {
   }
 }
 
-/** Estado vigente de la reserva y de su código, sin candado (para contestar después de la transacción). */
-export async function estadoDelCodigo(venueId: string, reservationId: string): Promise<EstadoDelCodigo> {
+/** Estado vigente de la reserva y de su código, sin candado (para contestar después de la transacción). `null` = no existe. */
+export async function estadoDelCodigo(venueId: string, reservationId: string): Promise<EstadoDelCodigo | null> {
   const r = await prisma.reservation.findFirst({ where: { id: reservationId, venueId }, select: { status: true, classSessionId: true } })
-  const fila = r?.classSessionId
+  if (!r) return null
+  const fila = r.classSessionId
     ? await prisma.kioskCheckInCode.findFirst({
         where: { reservationId, classSessionId: r.classSessionId },
-        select: { wrongAttempts: true },
+        select: { wrongAttempts: true, consumedAt: true },
       })
     : null
-  return { attemptsLeft: quedan(fila?.wrongAttempts ?? 0), checkedInNow: r?.status === 'CHECKED_IN' }
+  // Un código consumido ya no admite intentos (`LOCKED`), aunque no se haya equivocado.
+  return { attemptsLeft: fila?.consumedAt ? 0 : quedan(fila?.wrongAttempts ?? 0), checkedInNow: r.status === 'CHECKED_IN' }
 }
 
 /**
@@ -345,7 +352,7 @@ export async function confirmKioskCode(args: {
 
     const recibo = await tx.kioskCheckInCodeAttempt.findUnique({ where: { attemptId: args.attemptId } })
     if (recibo) {
-      if (recibo.codeId !== fila?.id) throw new BadRequestError('Ese intento es de otra reservación', 'KIOSK_CODE_ATTEMPT_MISMATCH')
+      if (recibo.codeId !== fila?.id) throw intentoDeOtraReserva()
       return { desenlace: recibo.outcome as Desenlace, llegada: null }
     }
     // Ya llegó (recepción, otra D3): nada que comparar ni gastar, y sin recibo.
@@ -376,12 +383,16 @@ export async function confirmKioskCode(args: {
         data: { attemptId: args.attemptId, venueId: args.venueId, codeId: fila.id, outcome: desenlace },
       })
     return { desenlace, llegada }
+  }).catch(err => {
+    // El mismo `attemptId` entró a la vez en OTRA reserva: la transacción entera se deshizo (sin intento ni llegada).
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') throw intentoDeOtraReserva()
+    throw err
   })
 
   // Nunca el código en el log.
   logger.info('[KIOSK CODE] intento', { venueId: args.venueId, reservationId: args.reservationId, desenlace })
   if (desenlace !== 'CHECKED_IN' && desenlace !== 'ALREADY_CHECKED_IN') {
-    throw errorDelCodigo(desenlace, await estadoDelCodigo(args.venueId, args.reservationId))
+    throw errorDelCodigo(desenlace, (await estadoDelCodigo(args.venueId, args.reservationId)) ?? SIN_RESERVA)
   }
 
   // La orden, fuera de la transacción. Sin una llegada nueva (reintento, ya registrada) sólo se devuelve la viva: nunca otra.
@@ -401,7 +412,7 @@ export async function confirmKioskCode(args: {
       product: { select: { layoutConfig: true } },
     },
   })
-  const estado = await estadoDelCodigo(args.venueId, args.reservationId)
+  const estado = (await estadoDelCodigo(args.venueId, args.reservationId)) ?? SIN_RESERVA
   return {
     reservationId: args.reservationId,
     orderId: orderId ?? null,

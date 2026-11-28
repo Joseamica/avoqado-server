@@ -15,6 +15,7 @@ import { z } from 'zod'
 
 import {
   CHALLENGE_TTL_SECONDS,
+  CHECK_IN_NOT_FOUND,
   checkInByIdentifier,
   consumeKioskCheckInChallenge,
   createKioskCheckInChallenge,
@@ -22,7 +23,7 @@ import {
   getKioskRoster,
   kioskCheckInReservation,
 } from '@/services/reservation/kioskCheckIn.service'
-import { BadRequestError, UnauthorizedError } from '@/errors/AppError'
+import { BadRequestError, NotFoundError, UnauthorizedError } from '@/errors/AppError'
 import { kioscoConCodigo } from '@/services/reservation/kioskCapacidad'
 import { consumeKioskQr, issueKioskQrKey } from '@/services/reservation/kioskQr.service'
 import { codigoRequerido, confirmKioskCode, estadoDelCodigo, requestKioskCode } from '@/services/reservation/kioskCheckInCode.service'
@@ -218,7 +219,11 @@ export async function kioskReservationCheckIn(req: Request, res: Response, next:
       return
     }
     // La app nueva no registra por nombre sin código; su cola vieja (sin el encabezado) sigue como hoy.
-    if (kioscoConCodigo(req.headers)) throw codigoRequerido(await estadoDelCodigo(venueId, req.params.reservationId))
+    if (kioscoConCodigo(req.headers)) {
+      const estado = await estadoDelCodigo(venueId, req.params.reservationId)
+      if (!estado) throw new NotFoundError('No encontramos esa reservación lista para check-in', CHECK_IN_NOT_FOUND)
+      throw codigoRequerido(estado)
+    }
     const parsed = reservationCheckInBody.safeParse(body)
     if (!parsed.success) throw new BadRequestError(parsed.error.issues[0]?.message ?? 'Solicitud incorrecta')
     const { closesAt, msBeforeClose } = parsed.data
