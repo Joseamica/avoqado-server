@@ -12,6 +12,7 @@ import { logAction } from '../dashboard/activity-log.service'
 import { turnoAbiertoDelNegocio } from '../shared/turnoDeCaja'
 import { ORDER_LOCK_WAIT_BUDGET, lockExistingOrderForPayment, turnoDeLaOrdenQueNace, ventaDeLaColaEnTx } from '../shared/paymentShiftClaim'
 import { ESTADOS_FUERA_DE_LA_MESA } from '../shared/cuentaEnLaMesa'
+import { asegurarFichasLibres } from './fichas.service'
 import { assertCardOrderMoneyFrozenInTx } from '../online-ordering/card/guards'
 
 /**
@@ -271,9 +272,12 @@ export async function assignTable(
    * D8 (hz:033d44ca:D8, 16-nov-2026): sólo el reducer `OPEN_TABLE`, con `abiertaSinRedEn`. El aparato soltó sin red esta mesa tras cobrar
    * su cuenta y abrió OTRA visita, POR SU COLA (nunca intentó abrirla en línea: no hay una apertura perdida que unir). No se adopta
    * NINGUNA cuenta viva de la mesa (la anterior que quedó debiendo, una separada de ella, la de otra caja): la nueva nace junto a ellas,
-   * sin soltarlas ni moverles el puntero, con la nota de D51. Sin él, como D51/D71.
+   * sin soltarlas ni moverles el puntero, con la nota de D51. Sin él, como D51/D71. En una ficha de barra (`isTabSlot`) la hora basta:
+   * abrir en una ficha por la cola nunca adopta otra cuenta, aunque no venga este flag.
    */
   visitaNueva?: boolean,
+  /** «Nombre de la cuenta» (`Order.customerName`), ya validado (`nombreDeCuentaDe`): sólo lo lleva la cuenta que NACE. */
+  customerName?: string,
 ): Promise<{ order: Order; isNewOrder: boolean }> {
   logger.info(`🪑 [TABLE SERVICE] Assigning table ${tableId} with ${covers} covers (staff: ${staffId}, terminal: ${terminalId || 'none'})`)
 
@@ -331,8 +335,10 @@ export async function assignTable(
     // D71: con la propiedad de mesa, además, sólo lo de ESTE mesero. Una cuenta sin mesero tampoco (Codex r2 #1): su apertura en línea
     // perdida nació a su nombre (`servedById: staffId`, abajo), así que una sin mesero no es suya y absorbería su venta.
     const delMesero = (o: { servedById: string | null }) => !soloCuentasDe || o.servedById === soloCuentasDe
-    // D8: una visita nueva declarada (sólo con la hora sin red) no adopta nada.
-    const sinAdoptar = !!visitaNueva && !!adoptarHasta
+    // D8: una visita nueva declarada (sólo con la hora sin red) no adopta nada. Fichas de barra: lo que llega por la cola con la hora
+    // (sólo el reducer `OPEN_TABLE` la pasa) nunca adopta: la cuenta con nombre nace junto a la que otra caja abrió ahí. La ruta /open
+    // (sin la hora) adopta como hoy: es el camino de los POS viejos y de la TPV.
+    const sinAdoptar = !!adoptarHasta && (!!visitaNueva || !!table.isTabSlot)
     const adoptable = (o: { createdAt: Date; servedById: string | null }) =>
       !sinAdoptar && delMesero(o) && (!adoptarHasta || (mesaQuieta && o.createdAt.getTime() <= adoptarHasta.getTime()))
 
@@ -447,6 +453,7 @@ export async function assignTable(
         shiftId: currentShift?.id ?? null,
         tableId: table.id,
         covers,
+        ...(customerName ? { customerName } : {}),
         servedById: staffId,
         terminalId: terminalId || null, // Track which terminal created this order
         status: 'PENDING',
@@ -500,6 +507,11 @@ export async function assignTable(
     venueId,
     data: { orderId: newOrder.id, covers },
   })
+
+  // Ficha de barra ocupada: reponer el surtido de libres fuera de la transacción, sin esperar ni propagar su error.
+  if (table.isTabSlot) {
+    void asegurarFichasLibres(venueId).catch(error => logger.warn(`[TABLE SERVICE] Reabasto de fichas falló (no fatal): ${error?.message}`))
+  }
 
   // Emit Socket.IO event for real-time table status update
   const broadcastingService = socketManager.getBroadcastingService()
@@ -615,9 +627,17 @@ export async function cuentaAparteParaRondaTardia(p: {
       )
     }
 
-    const table = await tx.table.findFirst({ where: { id: tableId, venueId }, select: { id: true, number: true, status: true } })
+    const table = await tx.table.findFirst({
+      where: { id: tableId, venueId },
+      select: { id: true, number: true, status: true, isTabSlot: true },
+    })
     if (!table) throw new NotFoundError('Table not found or does not belong to this venue')
     await assertVenueSalesEnabled(venueId, tx)
+    // Ficha de barra: la cuenta aparte lleva el nombre de la cuenta de la que nace (la ronda es de la misma persona).
+    const origen = ultima?.id ?? p.cuentaPedida
+    const customerName = table.isTabSlot
+      ? (await tx.order.findFirst({ where: { id: origen, venueId }, select: { customerName: true } }))?.customerName
+      : null
 
     const otrasCuentas = scope.orders.filter(o => o.tableId === table.id && cuentaQueDebe(o)).map(o => o.id)
     const turnoVivo = await turnoAbiertoDelNegocio(tx, venueId)
@@ -629,6 +649,7 @@ export async function cuentaAparteParaRondaTardia(p: {
         shiftId: turnoVivo?.id ?? null,
         tableId: table.id,
         covers: p.covers,
+        ...(customerName ? { customerName } : {}),
         // D30: la cuenta aparte recibe su propio folio de la base (sin `orderNumber`).
         servedById: staffId,
         terminalId: null,
@@ -641,7 +662,7 @@ export async function cuentaAparteParaRondaTardia(p: {
         total: 0,
         contratoDePrecio: 'IVA_INCLUIDO', // nace vacía; la ronda que entra después trae IVA incluido (plan 2)
         version: 1,
-        rondaTardiaDeId: ultima?.id ?? p.cuentaPedida,
+        rondaTardiaDeId: origen,
         rondaTardiaAparato: p.aparato,
       },
       select: { id: true, orderNumber: true, version: true },

@@ -5,12 +5,30 @@
 import cuid from 'cuid'
 import { Prisma } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
+import { BadRequestError } from '../../errors/AppError'
 import { ESTADOS_FUERA_DE_LA_MESA } from '../shared/cuentaEnLaMesa'
 
 const CLAVE_CANDADO_FICHAS = 7_310_116
 const MINIMO_LIBRES = 10
 const PRIMER_SURTIDO = 30
 const PREFIJO = 'Barra '
+
+const LARGO_MAXIMO_DEL_NOMBRE = 30
+
+/** «Nombre de la cuenta» al abrirla (`customerName?`): ausente ⇒ undefined; texto de 1 a 30 tras recortar ⇒ ese texto; otra cosa ⇒ 400. */
+export function nombreDeCuentaDe(valor: unknown): string | undefined {
+  if (valor === undefined || valor === null) return undefined
+  const nombre = typeof valor === 'string' ? valor.trim() : ''
+  if (nombre.length < 1 || nombre.length > LARGO_MAXIMO_DEL_NOMBRE) {
+    throw new BadRequestError(`El nombre de la cuenta debe tener de 1 a ${LARGO_MAXIMO_DEL_NOMBRE} caracteres`, 'INVALID_CUSTOMER_NAME')
+  }
+  return nombre
+}
+
+/** El nombre que heredan las cuentas que nacen de una cuenta de ficha (separar, por asiento, ronda tardía); null fuera de una ficha. */
+export function nombreDeFicha(cuenta: { customerName?: string | null; table?: { isTabSlot?: boolean | null } | null }): string | null {
+  return cuenta.table?.isTabSlot && cuenta.customerName ? cuenta.customerName : null
+}
 
 const tomarCandado = (tx: Prisma.TransactionClient, venueId: string) =>
   tx.$queryRaw`SELECT pg_advisory_xact_lock(${CLAVE_CANDADO_FICHAS}::int, hashtext(${venueId}))::text`

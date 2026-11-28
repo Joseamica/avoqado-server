@@ -109,6 +109,7 @@ import { combinarContratos } from '../fiscal/contratoDePrecio'
 import { DESCUENTO_DEL_CLIENTE_SIN_AUTORIZACION, textoDelDescuentoSinPermiso } from '../shared/descuentoDelCliente.service'
 import { leerAutorizacionDelDescuentoConTope } from './permission-override.mobile.service'
 import { membresiaDeQuienLlama } from '../tpv/discount.tpv.service'
+import { nombreDeFicha } from '../tpv/fichas.service'
 import {
   apartarClientesDelFiado,
   clienteDelFiado,
@@ -3697,6 +3698,9 @@ export async function splitOrderItemsInTransaction(
       customerId: true,
       orderCustomers: { select: { customerId: true, isPrimary: true } },
       originSystem: true,
+      // Ficha de barra: el nombre de la cuenta viaja a la parte separada.
+      customerName: true,
+      table: { select: { isTabSlot: true } },
       areaTicketCheckoutSession: { select: { id: true } },
       items: { select: { id: true, orderPromotionId: true, areaTicketLineId: true, releasedAreaTicketLineId: true } },
       orderDiscounts: { select: { id: true } },
@@ -3765,6 +3769,7 @@ export async function splitOrderItemsInTransaction(
     if (count.moving === count.total && count.moving > 0) movedPromotionIds.push(orderPromotionId)
   }
 
+  const nombreDeLaCuenta = nombreDeFicha(source)
   const created = await tx.order.create({
     data: {
       venueId,
@@ -3776,6 +3781,7 @@ export async function splitOrderItemsInTransaction(
       shiftId: source.shiftId,
       tableId: source.tableId,
       covers: source.covers,
+      ...(nombreDeLaCuenta ? { customerName: nombreDeLaCuenta } : {}),
       // D30: el folio lo pone la base (`order_number_next()`); el `ORD-<ms>-<4 al azar>` de antes podía repetirse.
       servedById: source.servedById,
       type: source.type,
@@ -3903,6 +3909,9 @@ export async function splitOrderBySeatInTransaction(tx: TxConReintento, venueId:
       customerId: true,
       orderCustomers: { select: { customerId: true, isPrimary: true } },
       originSystem: true,
+      // Ficha de barra: el nombre de la cuenta viaja a cada cuenta por asiento («Juan · Asiento 2»).
+      customerName: true,
+      table: { select: { isTabSlot: true } },
       areaTicketCheckoutSession: { select: { id: true } },
       items: { select: { id: true, seat: true, areaTicketLineId: true, releasedAreaTicketLineId: true } },
       orderDiscounts: { select: { id: true } },
@@ -3957,6 +3966,7 @@ export async function splitOrderBySeatInTransaction(tx: TxConReintento, venueId:
   // D30: cada cuenta por asiento toma SU PROPIO folio de la base (no se manda `orderNumber`); el asiento va en `customerName`.
   // Antes era `<tronco>-S<asiento>`, y la TPV (desde 2.9.1) nombra la foto de verificación con las últimas 8 cifras del folio SIN
   // letras: `ORD-0000000000001-S2` daba `00000012`, las mismas que la orden 12 (auditoría de apps viejas, 18-nov).
+  const nombreDeLaCuenta = nombreDeFicha(source)
   for (const seat of seatsToMove) {
     const itemIds = bySeat.get(seat) as string[]
     const newOrder = await tx.order.create({
@@ -3971,7 +3981,7 @@ export async function splitOrderBySeatInTransaction(tx: TxConReintento, venueId:
         // Un cheque POR ASIENTO es de UNA persona: heredar los covers de la
         // mesa inflaría el conteo y dispararía cargos automáticos por grupo.
         covers: 1,
-        customerName: `Asiento ${seat}`,
+        customerName: nombreDeLaCuenta ? `${nombreDeLaCuenta} · Asiento ${seat}` : `Asiento ${seat}`,
         servedById: source.servedById,
         type: source.type,
         status: 'PENDING',

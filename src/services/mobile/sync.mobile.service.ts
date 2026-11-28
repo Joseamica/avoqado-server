@@ -42,6 +42,7 @@ import {
   staffCanManageAllTables,
 } from '../../middlewares/checkTableOwnership.middleware'
 import * as tableService from '../tpv/table.tpv.service'
+import { nombreDeCuentaDe } from '../tpv/fichas.service'
 import * as orderTpvService from '../tpv/order.tpv.service'
 import * as orderMobileService from './order.mobile.service'
 import { logAction } from '../dashboard/activity-log.service'
@@ -1187,7 +1188,7 @@ async function assertPromotionsFeature(venueId: string): Promise<void> {
 }
 
 /**
- * OPEN_TABLE — payload: { tableId, covers?, localOrderId }
+ * OPEN_TABLE — payload: { tableId, covers?, localOrderId, customerName?, visitaNueva?, cashDrawerSessionId? }
  * Reutiliza assignTable (misma función que la ruta online): reusa la orden
  * activa de la mesa o crea una nueva. El ack mapea localOrderId → orderId.
  */
@@ -1208,6 +1209,13 @@ async function applyOpenTable(
   const localOrderId = typeof intent.payload.localOrderId === 'string' ? intent.payload.localOrderId : null
   if (!tableId) {
     return { id: intent.id, status: 'REJECTED', errorCode: 'INVALID_PAYLOAD', message: 'OPEN_TABLE requiere tableId' }
+  }
+  // Cuenta con nombre (fichas de barra): «Nombre de la cuenta», recortado, de 1 a 30.
+  let customerName: string | undefined
+  try {
+    customerName = nombreDeCuentaDe(intent.payload.customerName)
+  } catch (error: any) {
+    return { id: intent.id, status: 'REJECTED', errorCode: 'INVALID_PAYLOAD', message: `OPEN_TABLE: ${error.message}` }
   }
   // S3: la caja en que el aparato abrió la mesa sin red (misma forma que en PAY_CASH).
   const cajaDeLaMesa = intent.payload.cashDrawerSessionId
@@ -1233,6 +1241,7 @@ async function applyOpenTable(
   const caja = typeof cajaDeLaMesa === 'string' && cajaDeLaMesa !== '' ? { cashDrawerSessionId: cajaDeLaMesa } : undefined
   // D8 (hz:033d44ca:D8): el aparato soltó sin red esta mesa tras cobrar su cuenta y abrió otra visita por su cola. Sólo `true` cuenta;
   // cualquier otro valor se ignora (nunca se rechaza: detrás puede haber efectivo ya cobrado). Sólo con la hora sin red (regla D51).
+  // Fichas de barra: con la hora, assignTable nunca adopta en una ficha aunque no venga `visitaNueva` (el POS siempre manda la hora).
   const visitaNueva = intent.payload.visitaNueva === true && !!abiertaSinRedEn
 
   // Propiedad de mesa: abrir una mesa ocupada por otro reutilizaría su orden.
@@ -1296,7 +1305,8 @@ async function applyOpenTable(
     }
     await dejarHuella?.(tx, admitida)
   }
-  // Sin caja ni hora, la llamada de hoy byte a byte (sin un séptimo argumento).
+  // Sin caja, hora ni nombre, la llamada de hoy byte a byte (sin un séptimo argumento): los opcionales vacíos del final
+  // no se mandan.
   const { order, isNewOrder } = abiertaSinRedEn
     ? await tableService.assignTable(
         venueId,
@@ -1308,8 +1318,8 @@ async function applyOpenTable(
         caja,
         abiertaSinRedEn,
         // D71: sin propiedad de mesa (o con permiso de mesas ajenas), la llamada de D51 (ocho argumentos). D8: la visita nueva, el
-        // décimo (con el noveno aunque no haya propiedad de mesa).
-        ...((visitaNueva ? [soloCuentasDe, true] : soloCuentasDe ? [soloCuentasDe] : []) as [string?, boolean?]),
+        // décimo (con el noveno aunque no haya propiedad de mesa). El nombre, el undécimo.
+        ...(sinVaciosAlFinal([soloCuentasDe, visitaNueva || undefined, customerName]) as [string?, boolean?, string?]),
       )
     : await tableService.assignTable(
         venueId,
@@ -1318,7 +1328,13 @@ async function applyOpenTable(
         covers,
         undefined,
         dejarHuella ? (tx, admitida) => dejarHuella(tx, admitida) : undefined,
-        ...(caja ? [caja] : []),
+        ...(sinVaciosAlFinal([caja, undefined, undefined, undefined, customerName]) as [
+          { cashDrawerSessionId: string }?,
+          Date?,
+          string?,
+          boolean?,
+          string?,
+        ]),
       )
   if (localOrderId) localRefMap.set(localOrderId, order.id)
   return {
@@ -1332,6 +1348,13 @@ async function applyOpenTable(
       ...(localOrderId ? { localOrderId } : {}),
     },
   }
+}
+
+/** Quita los `undefined` del final: los opcionales que no aplican no se mandan (la llamada de antes queda igual). */
+function sinVaciosAlFinal(args: unknown[]): unknown[] {
+  let n = args.length
+  while (n > 0 && args[n - 1] === undefined) n--
+  return args.slice(0, n)
 }
 
 /** Resuelve el orderId real: id de server directo, o localOrderId vía mapa/BD. */
