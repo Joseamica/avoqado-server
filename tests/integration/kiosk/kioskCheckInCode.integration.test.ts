@@ -23,11 +23,17 @@ jest.mock('@/services/email.service', () => ({
   default: { sendKioskCodeEmail: jest.fn() },
 }))
 
+// El código se deriva con el pepper de los OTP: uno fijo para que `reservaConCodigo` sea reproducible.
+process.env.OTP_PEPPER = 'pepper-fijo-de-la-prueba-del-kiosco'
+
+import { randomBytes } from 'crypto'
 import { Prisma, PrismaClient } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { sendOtpWhatsApp } from '@/services/whatsapp.service'
 import emailService from '@/services/email.service'
-import { codigoDeLaReserva, requestKioskCode } from '@/services/reservation/kioskCheckInCode.service'
+import { checkInReservation, undoCheckIn } from '@/services/reservation/checkIn.service'
+import { updateCustomer } from '@/services/dashboard/customer.dashboard.service'
+import { codigoDeLaReserva, confirmKioskCode, requestKioskCode } from '@/services/reservation/kioskCheckInCode.service'
 
 const whatsapp = sendOtpWhatsApp as jest.Mock
 const correo = emailService.sendKioskCodeEmail as jest.Mock
@@ -68,6 +74,8 @@ afterAll(async () => {
   await prisma.kioskCheckInCode.deleteMany({ where: { venueId } })
   await prisma.kioskCheckInAttempt.deleteMany({ where: { venueId } })
   await prisma.activityLog.deleteMany({ where: { organizationId: orgId } })
+  await prisma.orderItem.deleteMany({ where: { order: { venueId } } })
+  await prisma.order.deleteMany({ where: { venueId } })
   await prisma.reservation.deleteMany({ where: { venueId } })
   await prisma.classSession.deleteMany({ where: { venueId } })
   await prisma.customer.deleteMany({ where: { venueId } })
@@ -373,6 +381,350 @@ describe('requestKioskCode · pedir y reenviar', () => {
     const scopes = [`aparato:${KEY}`]
     for (let i = 0; i < 30; i++) await requestKioskCode({ venueId: venueId!, reservationId: r.id, now, scopes })
     await expect(requestKioskCode({ venueId: venueId!, reservationId: r.id, now, scopes })).rejects.toMatchObject({ statusCode: 429 })
+  })
+})
+
+// ─────────────────────────────────────────────────────────────────────────────
+// S6 · confirmar la llegada con el código
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Un id cuid v1 (25, empieza con «c») cuyo código derivado cumple `ok`: se elige antes de sembrar la reserva. */
+function idConCodigo(cs: string, ok: (code: string) => boolean): string {
+  const base = `ctest${randomBytes(6).toString('hex')}`
+  for (let i = 0; ; i++) {
+    const id = `${base}${String(i).padStart(8, '0')}`
+    if (ok(codigoDeLaReserva(id, cs))) return id
+  }
+}
+const otro = (code: string) => String((Number(code) + 1) % 100).padStart(2, '0')
+let intento = 0
+/** `updateCustomer` sólo marca el contacto cuando sabe quién del personal lo cambió. */
+const PERSONAL = 'staff-de-prueba'
+const nuevoIntento = () => `intento-${process.pid}-${++intento}`
+
+/** Una clase (Cama 4) y la reserva de «Ana Pérez», cuyo código es `c` si se pide. */
+async function reservaConCodigo(c?: string, minutos = 5) {
+  const cs = await clase(minutos)
+  const cl = await clienta({ firstName: 'Ana', lastName: 'Pérez' })
+  const id = idConCodigo(cs, code => !c || code === c)
+  const r = await reserva(cs, { id, customerId: cl.id, spotIds: ['s4'] }, minutos)
+  return { cs, c: cl, r, code: codigoDeLaReserva(id, cs) }
+}
+
+const confirmar = (reservationId: string, code: string, attemptId = nuevoIntento(), now = new Date()) =>
+  confirmKioskCode({ venueId: venueId!, reservationId, code, attemptId, now })
+const llegadas = (reservationId: string) =>
+  prisma.activityLog.count({ where: { entityId: reservationId, action: 'RESERVATION_CHECKED_IN' } })
+const ordenes = (reservationId: string) => prisma.order.count({ where: { reservationId } })
+const reservaDe = (id: string) =>
+  prisma.reservation.findUniqueOrThrow({ where: { id }, select: { status: true, checkInMethod: true, checkedInByStaffId: true } })
+const recepcion = (reservationId: string) =>
+  prisma.$transaction(tx =>
+    checkInReservation(tx, {
+      reservationId,
+      venueId: venueId!,
+      actor: { type: 'SERVICE', servicePrincipalId: 'kiosk' },
+      source: 'DASHBOARD',
+      now: new Date(),
+    }),
+  )
+
+describe('confirmKioskCode · la llegada con el código', () => {
+  beforeAll(async () => {
+    await prisma.product.update({
+      where: { id: productId },
+      data: { layoutConfig: { iconType: 'bed', spots: [{ id: 's4', label: '4', enabled: true }] } },
+    })
+  })
+
+  it('código correcto ⇒ CHECKED_IN, method KIOSK_CODE, checkedInNow true, checkedInByStaffId null, display { "Ana P.", "Cama 4" }, fila consumida', async () => {
+    const { r, code } = await reservaConCodigo()
+    await pedir(r.id)
+    const out = await confirmar(r.id, code)
+    expect(out).toMatchObject({
+      reservationId: r.id,
+      outcome: 'CHECKED_IN',
+      method: 'KIOSK_CODE',
+      checkedInNow: true,
+      attemptsLeft: 3,
+      display: { displayName: 'Ana P.', spotLabel: 'Cama 4' },
+      arrivedCount: 1,
+      expectedCount: 1,
+    })
+    expect(await reservaDe(r.id)).toEqual({ status: 'CHECKED_IN', checkInMethod: 'KIOSK_CODE', checkedInByStaffId: null })
+    expect((await fila(r.id))?.consumedAt).not.toBeNull()
+    expect(await llegadas(r.id)).toBe(1)
+  })
+
+  it('«07» en la reserva cuyo código es 07 ⇒ CHECKED_IN; «7» ⇒ 400 sin gastar intento', async () => {
+    const { r } = await reservaConCodigo('07')
+    await pedir(r.id)
+    await expect(confirmar(r.id, '7')).rejects.toMatchObject({ statusCode: 400 })
+    expect((await fila(r.id))?.wrongAttempts).toBe(0)
+    expect(await confirmar(r.id, '07')).toMatchObject({ outcome: 'CHECKED_IN', checkedInNow: true })
+  })
+
+  it('el código de la hija (mismo teléfono) en la reserva de la mamá ⇒ 422 (son códigos distintos)', async () => {
+    const cs = await clase()
+    const mama = await clienta()
+    const deMama = await reserva(cs, { customerId: mama.id })
+    const codigoMama = codigoDeLaReserva(deMama.id, cs)
+    const idHija = idConCodigo(cs, code => code !== codigoMama)
+    const deHija = await reserva(cs, { id: idHija, guestPhone: mama.phone, guestName: 'Hija Prueba' })
+    await pedir(deMama.id)
+    await pedir(deHija.id)
+    await expect(confirmar(deMama.id, codigoDeLaReserva(idHija, cs))).rejects.toMatchObject({
+      statusCode: 422,
+      code: 'KIOSK_CODE_WRONG',
+      details: { attemptsLeft: 2, checkedInNow: false },
+    })
+  })
+
+  it('malo ⇒ 422 attemptsLeft 2; luego 1; el 3.º ⇒ 409 LOCKED; el correcto después ⇒ 409 LOCKED', async () => {
+    const { r, code } = await reservaConCodigo()
+    await pedir(r.id)
+    await expect(confirmar(r.id, otro(code))).rejects.toMatchObject({ statusCode: 422, details: { attemptsLeft: 2, checkedInNow: false } })
+    await expect(confirmar(r.id, otro(code))).rejects.toMatchObject({ statusCode: 422, details: { attemptsLeft: 1 } })
+    await expect(confirmar(r.id, otro(code))).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'KIOSK_CODE_LOCKED',
+      details: { attemptsLeft: 0, checkedInNow: false },
+    })
+    await expect(confirmar(r.id, code)).rejects.toMatchObject({ statusCode: 409, code: 'KIOSK_CODE_LOCKED' })
+    expect((await reservaDe(r.id)).status).toBe('CONFIRMED')
+    expect((await fila(r.id))?.wrongAttempts).toBe(3)
+  })
+
+  it('2 malos + Reenviar + 1 malo ⇒ LOCKED (los intentos no vuelven con la entrega)', async () => {
+    const { r, code } = await reservaConCodigo()
+    const t0 = new Date()
+    await pedir(r.id, t0)
+    await expect(confirmar(r.id, otro(code))).rejects.toMatchObject({ statusCode: 422 })
+    await expect(confirmar(r.id, otro(code))).rejects.toMatchObject({ statusCode: 422 })
+    expect(await pedir(r.id, new Date(t0.getTime() + 31_000))).toMatchObject({ outcome: 'SENT', attemptsLeft: 1 })
+    await expect(confirmar(r.id, otro(code))).rejects.toMatchObject({ statusCode: 409, code: 'KIOSK_CODE_LOCKED' })
+  })
+
+  it('el código sigue valiendo 20 min después de la entrega mientras la ventana siga abierta; con la ventana cerrada ⇒ 422 CHECK_IN_OUTSIDE_WINDOW sin gastar intento', async () => {
+    const t0 = new Date()
+    const abierta = await reservaConCodigo(undefined, 19)
+    await pedir(abierta.r.id, t0)
+    expect(await confirmar(abierta.r.id, abierta.code, nuevoIntento(), new Date(t0.getTime() + 20 * 60_000))).toMatchObject({
+      outcome: 'CHECKED_IN',
+    })
+
+    const cerrada = await reservaConCodigo(undefined, 19)
+    await pedir(cerrada.r.id, t0)
+    await expect(confirmar(cerrada.r.id, cerrada.code, nuevoIntento(), new Date(t0.getTime() + 36 * 60_000))).rejects.toMatchObject({
+      statusCode: 422,
+      code: 'CHECK_IN_OUTSIDE_WINDOW',
+    })
+    expect((await fila(cerrada.r.id))?.wrongAttempts).toBe(0)
+    expect(await prisma.kioskCheckInCodeAttempt.count({ where: { code: { reservationId: cerrada.r.id } } })).toBe(0)
+  })
+
+  it('un «Reenviar» que no salió por ningún canal no invalida el código que ya había llegado', async () => {
+    const { r, code } = await reservaConCodigo()
+    const t0 = new Date()
+    await pedir(r.id, t0)
+    whatsapp.mockResolvedValue(false)
+    correo.mockResolvedValue(false)
+    expect(await pedir(r.id, new Date(t0.getTime() + 31_000))).toEqual({ outcome: 'NOT_SENT', reason: 'NO_SALIO' })
+    expect(await confirmar(r.id, code)).toMatchObject({ outcome: 'CHECKED_IN' })
+  })
+
+  it('sin ninguna entrega ⇒ 409 KIOSK_CODE_NOT_SENT sin gastar intento', async () => {
+    const { r, code } = await reservaConCodigo()
+    await expect(confirmar(r.id, code)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'KIOSK_CODE_NOT_SENT',
+      details: { attemptsLeft: 3, checkedInNow: false },
+    })
+    expect(await fila(r.id)).toBeNull()
+    expect((await reservaDe(r.id)).status).toBe('CONFIRMED')
+  })
+
+  it('mismo attemptId repetido tras un 422 ⇒ el mismo 422; wrongAttempts no sube; details trae el attemptsLeft y checkedInNow vigentes', async () => {
+    const { r, code } = await reservaConCodigo()
+    await pedir(r.id)
+    const id = nuevoIntento()
+    await expect(confirmar(r.id, otro(code), id)).rejects.toMatchObject({ statusCode: 422, details: { attemptsLeft: 2 } })
+    // Recepción la registra mientras tanto: la repetición contesta el 422 guardado con el estado de ahora.
+    await recepcion(r.id)
+    await expect(confirmar(r.id, otro(code), id)).rejects.toMatchObject({
+      statusCode: 422,
+      code: 'KIOSK_CODE_WRONG',
+      details: { attemptsLeft: 2, checkedInNow: true },
+    })
+    expect((await fila(r.id))?.wrongAttempts).toBe(1)
+  })
+
+  it('mismo attemptId repetido tras el éxito ⇒ outcome CHECKED_IN con checkedInNow true, sin abrir otra orden', async () => {
+    const { r, code } = await reservaConCodigo()
+    await pedir(r.id)
+    const id = nuevoIntento()
+    const primero = await confirmar(r.id, code, id)
+    const antes = await ordenes(r.id)
+    const otraVez = await confirmar(r.id, code, id)
+    expect(otraVez).toMatchObject({ outcome: 'CHECKED_IN', checkedInNow: true, method: 'KIOSK_CODE', orderId: primero.orderId })
+    expect(await ordenes(r.id)).toBe(antes)
+    expect(await llegadas(r.id)).toBe(1)
+  })
+
+  it('éxito perdido, recepción deshace la llegada, se repite el attemptId ⇒ outcome CHECKED_IN pero checkedInNow false y attemptsLeft vigente', async () => {
+    const { r, code } = await reservaConCodigo()
+    await pedir(r.id)
+    const id = nuevoIntento()
+    await confirmar(r.id, code, id)
+    await prisma.$transaction(tx =>
+      undoCheckIn(tx, {
+        reservationId: r.id,
+        venueId: venueId!,
+        actor: { type: 'SERVICE', servicePrincipalId: 'kiosk' },
+        source: 'DASHBOARD',
+        now: new Date(),
+      }),
+    )
+    expect(await confirmar(r.id, code, id)).toMatchObject({
+      outcome: 'CHECKED_IN',
+      checkedInNow: false,
+      method: null,
+      attemptsLeft: 3,
+    })
+    // Un intento NUEVO con el código ya gastado no la vuelve a registrar: la registra el mostrador.
+    await expect(confirmar(r.id, code)).rejects.toMatchObject({ statusCode: 409, code: 'KIOSK_CODE_LOCKED' })
+    expect((await reservaDe(r.id)).status).toBe('CONFIRMED')
+  })
+
+  it('el personal corrige el teléfono después de la entrega ⇒ 409 KIOSK_CODE_CONTACT_CHANGED, sin gastar intento ni registrar', async () => {
+    const { r, c, code } = await reservaConCodigo()
+    await pedir(r.id)
+    await updateCustomer(venueId!, c.id, { phone: `+5255${String(20000000 + ++n).slice(-8)}` }, PERSONAL)
+    await expect(confirmar(r.id, code)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'KIOSK_CODE_CONTACT_CHANGED',
+      message: 'Pide que te registren en el mostrador',
+      details: { attemptsLeft: 3, checkedInNow: false },
+    })
+    expect((await fila(r.id))?.wrongAttempts).toBe(0)
+    expect((await reservaDe(r.id)).status).toBe('CONFIRMED')
+  })
+
+  it('cruce contacto: updateCustomer y confirmKioskCode a la vez ⇒ o la llegada entra ANTES de la edición, o sale CONTACT_CHANGED; nunca KIOSK_CODE después de la marca', async () => {
+    // Determinista: la edición del personal tiene la ficha; el código espera su candado y lee la marca ya escrita.
+    const a = await reservaConCodigo()
+    await pedir(a.r.id)
+    const personal = await aMedias(tx =>
+      tx.customer.update({
+        where: { id: a.c.id },
+        data: { phone: '+525599990022', contactEditedByStaffAt: new Date(a.r.createdAt.getTime() + 1000) },
+      }),
+    )
+    const pendiente = confirmar(a.r.id, a.code).catch(e => e)
+    await personal.esperando(1)
+    personal.soltar()
+    await personal.fin
+    expect(await pendiente).toMatchObject({ code: 'KIOSK_CODE_CONTACT_CHANGED' })
+    expect((await reservaDe(a.r.id)).status).toBe('CONFIRMED')
+
+    // A la vez, de verdad: cualquiera de los dos órdenes, nunca los dos a medias.
+    const b = await reservaConCodigo()
+    await pedir(b.r.id)
+    const [edicion, codigo] = await Promise.allSettled([
+      updateCustomer(venueId!, b.c.id, { phone: `+5255${String(30000000 + ++n).slice(-8)}` }, PERSONAL),
+      confirmar(b.r.id, b.code),
+    ])
+    expect(edicion.status).toBe('fulfilled')
+    const marca = (await prisma.customer.findUniqueOrThrow({ where: { id: b.c.id } })).contactEditedByStaffAt
+    expect(marca).not.toBeNull()
+    const estado = await reservaDe(b.r.id)
+    if (codigo.status === 'fulfilled') {
+      expect(codigo.value.outcome).toBe('CHECKED_IN')
+      expect(estado.checkInMethod).toBe('KIOSK_CODE')
+    } else {
+      expect(codigo.reason).toMatchObject({ code: 'KIOSK_CODE_CONTACT_CHANGED' })
+      expect(estado.status).toBe('CONFIRMED')
+    }
+  })
+
+  it('cruce STAFF: recepción marca STAFF y luego llega el código correcto ⇒ ALREADY_CHECKED_IN, method STAFF, fila SIN consumir, wrongAttempts igual', async () => {
+    const { r, code } = await reservaConCodigo()
+    await pedir(r.id)
+    await expect(confirmar(r.id, otro(code))).rejects.toMatchObject({ statusCode: 422 })
+    await recepcion(r.id)
+    expect(await confirmar(r.id, code)).toMatchObject({
+      outcome: 'ALREADY_CHECKED_IN',
+      method: 'STAFF',
+      checkedInNow: true,
+      attemptsLeft: 2,
+    })
+    const f = await fila(r.id)
+    expect(f?.consumedAt).toBeNull()
+    expect(f?.wrongAttempts).toBe(1)
+  })
+
+  it('cruce STAFF concurrente: Promise.all(check-in STAFF, confirmKioskCode) ⇒ exactamente una llegada; si ganó STAFF la fila no se consume', async () => {
+    const { r, code } = await reservaConCodigo()
+    await pedir(r.id)
+    const [staff, codigo] = await Promise.all([recepcion(r.id), confirmar(r.id, code)])
+    expect(await llegadas(r.id)).toBe(1)
+    const { checkInMethod } = await reservaDe(r.id)
+    const f = await fila(r.id)
+    if (checkInMethod === 'STAFF') {
+      expect(staff.outcome).toBe('CHECKED_IN')
+      expect(codigo).toMatchObject({ outcome: 'ALREADY_CHECKED_IN', method: 'STAFF' })
+      expect(f?.consumedAt).toBeNull()
+    } else {
+      expect(checkInMethod).toBe('KIOSK_CODE')
+      expect(staff.outcome).toBe('ALREADY_CHECKED_IN')
+      expect(codigo).toMatchObject({ outcome: 'CHECKED_IN' })
+      expect(f?.consumedAt).not.toBeNull()
+    }
+  })
+
+  it('tercer error y acierto a la vez ⇒ serializados: (LOCKED y 409) o (CHECKED_IN y el error contesta ALREADY_CHECKED_IN); nunca CHECKED_IN después de LOCKED', async () => {
+    const { r, code } = await reservaConCodigo()
+    await pedir(r.id)
+    await expect(confirmar(r.id, otro(code))).rejects.toMatchObject({ statusCode: 422 })
+    await expect(confirmar(r.id, otro(code))).rejects.toMatchObject({ statusCode: 422 })
+    const [malo, bueno] = await Promise.allSettled([confirmar(r.id, otro(code)), confirmar(r.id, code)])
+    const { status } = await reservaDe(r.id)
+    if (status === 'CHECKED_IN') {
+      expect(bueno).toMatchObject({ status: 'fulfilled', value: { outcome: 'CHECKED_IN' } })
+      expect(malo).toMatchObject({ status: 'fulfilled', value: { outcome: 'ALREADY_CHECKED_IN' } })
+      expect((await fila(r.id))?.wrongAttempts).toBe(2)
+    } else {
+      expect(malo).toMatchObject({ status: 'rejected', reason: { code: 'KIOSK_CODE_LOCKED' } })
+      expect(bueno).toMatchObject({ status: 'rejected', reason: { code: 'KIOSK_CODE_LOCKED' } })
+      expect((await fila(r.id))?.wrongAttempts).toBe(3)
+    }
+  })
+
+  it('dos intentos simultáneos con el mismo attemptId ⇒ un solo intento gastado (malo) y una sola llegada (bueno)', async () => {
+    const malo = await reservaConCodigo()
+    await pedir(malo.r.id)
+    const idMalo = nuevoIntento()
+    const dos = await Promise.allSettled([confirmar(malo.r.id, otro(malo.code), idMalo), confirmar(malo.r.id, otro(malo.code), idMalo)])
+    expect(dos.map(d => (d.status === 'rejected' ? d.reason.code : 'ok'))).toEqual(['KIOSK_CODE_WRONG', 'KIOSK_CODE_WRONG'])
+    expect((await fila(malo.r.id))?.wrongAttempts).toBe(1)
+
+    const bueno = await reservaConCodigo()
+    await pedir(bueno.r.id)
+    const idBueno = nuevoIntento()
+    const [x, y] = await Promise.all([confirmar(bueno.r.id, bueno.code, idBueno), confirmar(bueno.r.id, bueno.code, idBueno)])
+    expect([x.outcome, y.outcome]).toEqual(['CHECKED_IN', 'CHECKED_IN'])
+    expect(await llegadas(bueno.r.id)).toBe(1)
+    expect(await ordenes(bueno.r.id)).toBeLessThanOrEqual(1)
+    expect(await prisma.kioskCheckInCodeAttempt.count({ where: { attemptId: idBueno } })).toBe(1)
+  })
+
+  it('clase cancelada entre pedir y confirmar ⇒ 409, sin consumir', async () => {
+    const { cs, r, code } = await reservaConCodigo()
+    await pedir(r.id)
+    await prisma.classSession.update({ where: { id: cs }, data: { status: 'CANCELLED' } })
+    await expect(confirmar(r.id, code)).rejects.toMatchObject({ statusCode: 409, code: 'RESERVATION_NOT_CHECKINABLE' })
+    expect((await fila(r.id))?.consumedAt).toBeNull()
+    expect((await reservaDe(r.id)).status).toBe('CONFIRMED')
   })
 })
 

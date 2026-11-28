@@ -25,7 +25,7 @@ import {
 import { BadRequestError, UnauthorizedError } from '@/errors/AppError'
 import { kioscoConCodigo } from '@/services/reservation/kioskCapacidad'
 import { consumeKioskQr, issueKioskQrKey } from '@/services/reservation/kioskQr.service'
-import { requestKioskCode } from '@/services/reservation/kioskCheckInCode.service'
+import { codigoRequerido, confirmKioskCode, estadoDelCodigo, requestKioskCode } from '@/services/reservation/kioskCheckInCode.service'
 import { createKioskPackCheckout, getAvailablePacks, getKioskPackCheckoutStatus } from '@/services/dashboard/creditPack.public.service'
 import { canVenueChargeOnline } from '@/services/payments/ecommerceCapability'
 
@@ -115,6 +115,9 @@ export async function checkInByCode(req: Request, res: Response, next: NextFunct
   try {
     harden(res)
     const venueId = resolveVenueId(req)
+    // hz:d46b99a0: la app nueva llega con el código que le mandamos; teclear el teléfono ya no registra. Su cola vieja se
+    // reproduce SIN el encabezado y sigue como hoy.
+    if (kioscoConCodigo(req.headers)) throw codigoRequerido()
     // Se acepta `identifier` (teléfono o código); `code` sigue funcionando por si algún
     // cliente ya lo manda así — quitar un campo de una API rompe versiones viejas.
     const identifier = String(req.body?.identifier ?? req.body?.code ?? '').trim()
@@ -181,10 +184,22 @@ const reservationCheckInBody = z
   .partial()
   .refine(b => !b.closesAt === !b.msBeforeClose, 'Manda closesAt y msBeforeClose juntos')
 
+// hz:d46b99a0 — la llegada con el código (app nueva). `attemptId` lo genera el aparato y se repite igual en cada reintento.
+const codeCheckInBody = z.object({
+  code: z.string({ invalid_type_error: 'Código inválido' }).regex(/^\d{2}$/, 'El código son 2 dígitos'),
+  attemptId: z
+    .string({ required_error: 'Falta el intento', invalid_type_error: 'Intento inválido' })
+    .min(8, 'Intento inválido')
+    .max(64, 'Intento inválido'),
+})
+
 /**
  * POST /api/v1/mobile/venues/:venueId/kiosk/reservations/:reservationId/check-in  (0.e)
  *
  * body opcional `{ closesAt, msBeforeClose }` → `{ reservationId, orderId, correction? }`.
+ * hz:d46b99a0 · o `{ code: "07", attemptId }` (app nueva) → además `{ outcome, method, checkedInNow, attemptsLeft, display,
+ * arrivedCount, expectedCount }`; 422 KIOSK_CODE_WRONG · 409 KIOSK_CODE_LOCKED | KIOSK_CODE_CONTACT_CHANGED | KIOSK_CODE_NOT_SENT,
+ * todos con `details: { attemptsLeft, checkedInNow }`. Con `x-kiosk-capabilities` y sin código: 409 KIOSK_CODE_REQUIRED.
  * `correction: { id, pending }` (D4, opcional): el SERVIDOR corrigió un «No asistió» con este toque, o la reserva ya
  * tiene esa corrección sin resolver (repetición). Las apps viejas lo ignoran.
  * 422 CHECK_IN_OUTSIDE_WINDOW · 422 CHECK_IN_TOO_OLD · 409 RESERVATION_NOT_CHECKINABLE.
@@ -193,7 +208,18 @@ export async function kioskReservationCheckIn(req: Request, res: Response, next:
   try {
     harden(res)
     const venueId = resolveVenueId(req)
-    const parsed = reservationCheckInBody.safeParse(req.body ?? {})
+    const body = req.body ?? {}
+    const conCodigo = 'code' in body || 'attemptId' in body
+    if (conCodigo) {
+      if ('closesAt' in body || 'msBeforeClose' in body) throw new BadRequestError('Manda el código o la hora del toque, no los dos')
+      const c = codeCheckInBody.safeParse(body)
+      if (!c.success) throw new BadRequestError(c.error.issues[0]?.message ?? 'Solicitud incorrecta')
+      res.json(await confirmKioskCode({ venueId, reservationId: req.params.reservationId, ...c.data, now: new Date() }))
+      return
+    }
+    // La app nueva no registra por nombre sin código; su cola vieja (sin el encabezado) sigue como hoy.
+    if (kioscoConCodigo(req.headers)) throw codigoRequerido(await estadoDelCodigo(venueId, req.params.reservationId))
+    const parsed = reservationCheckInBody.safeParse(body)
     if (!parsed.success) throw new BadRequestError(parsed.error.issues[0]?.message ?? 'Solicitud incorrecta')
     const { closesAt, msBeforeClose } = parsed.data
 

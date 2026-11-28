@@ -1,24 +1,98 @@
 jest.mock('@/services/reservation/kioskCheckIn.service', () => ({
   ...jest.requireActual('@/services/reservation/kioskCheckIn.service'),
   kioskCheckInReservation: jest.fn(async (a: any) => ({ reservationId: a.reservationId, orderId: null })),
+  checkInByIdentifier: jest.fn(async () => ({ outcome: 'CHECKED_IN', reservationId: 'r1' })),
+}))
+jest.mock('@/services/reservation/kioskCheckInCode.service', () => ({
+  ...jest.requireActual('@/services/reservation/kioskCheckInCode.service'),
+  confirmKioskCode: jest.fn(async (a: any) => ({ reservationId: a.reservationId, orderId: null, outcome: 'CHECKED_IN' })),
+  estadoDelCodigo: jest.fn(async () => ({ attemptsLeft: 3, checkedInNow: false })),
 }))
 
-import { kioskReservationCheckIn } from '@/controllers/kiosk/kioskCheckIn.controller'
-import { kioskCheckInReservation } from '@/services/reservation/kioskCheckIn.service'
+import { checkInByCode, kioskReservationCheckIn } from '@/controllers/kiosk/kioskCheckIn.controller'
+import { checkInByIdentifier, kioskCheckInReservation } from '@/services/reservation/kioskCheckIn.service'
+import { confirmKioskCode } from '@/services/reservation/kioskCheckInCode.service'
+
+const APP_NUEVA = { 'x-device-platform': 'ANDROID', 'x-kiosk-capabilities': 'checkin-code-v1' }
 
 /**
  * 0.e — el cuerpo del check-in del kiosco se valida en el borde: un `msBeforeClose` enorme volvía inválida la hora
  * del toque y terminaba en un 500 (RangeError al formatear la hora). Ahora es un 400 con mensaje en español.
  */
-async function call(body: unknown) {
-  const req: any = { params: { venueId: 'venue-1', reservationId: 'r1' }, body, authContext: { venueId: 'venue-1' } }
+async function call(body: unknown, headers: Record<string, string> = {}) {
+  const req: any = { params: { venueId: 'venue-1', reservationId: 'r1' }, body, headers, authContext: { venueId: 'venue-1' } }
   const res: any = { setHeader: jest.fn(), json: jest.fn() }
   const next = jest.fn()
   await kioskReservationCheckIn(req, res, next)
   return { res, err: next.mock.calls[0]?.[0] }
 }
 
-beforeEach(() => (kioskCheckInReservation as jest.Mock).mockClear())
+beforeEach(() => {
+  ;(kioskCheckInReservation as jest.Mock).mockClear()
+  ;(confirmKioskCode as jest.Mock).mockClear()
+  ;(checkInByIdentifier as jest.Mock).mockClear()
+})
+
+describe('hz:d46b99a0 · la llegada con código y el candado de la app nueva', () => {
+  it('con encabezado, por nombre sin código ⇒ 409 KIOSK_CODE_REQUIRED con el estado vigente', async () => {
+    const { err } = await call({}, APP_NUEVA)
+    expect(err).toMatchObject({
+      statusCode: 409,
+      code: 'KIOSK_CODE_REQUIRED',
+      message: 'Registra tu llegada con el código que te mandamos.',
+      details: { attemptsLeft: 3, checkedInNow: false },
+    })
+    expect(kioskCheckInReservation).not.toHaveBeenCalled()
+  })
+
+  it('sin encabezado, por nombre con closesAt/msBeforeClose (fila de la cola) ⇒ KIOSK_LIST como hoy', async () => {
+    const { err } = await call({ closesAt: '2026-10-28T19:20:00.000Z', msBeforeClose: 60_000 })
+    expect(err).toBeUndefined()
+    expect(kioskCheckInReservation).toHaveBeenCalledTimes(1)
+  })
+
+  it('con encabezado y código ⇒ confirmKioskCode con code y attemptId', async () => {
+    const { res, err } = await call({ code: '07', attemptId: 'intento-1234' }, APP_NUEVA)
+    expect(err).toBeUndefined()
+    expect(confirmKioskCode).toHaveBeenCalledWith(
+      expect.objectContaining({ venueId: 'venue-1', reservationId: 'r1', code: '07', attemptId: 'intento-1234' }),
+    )
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'CHECKED_IN' }))
+    expect(kioskCheckInReservation).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    [{ code: '07', attemptId: 'intento-1234', closesAt: '2026-10-28T19:20:00.000Z', msBeforeClose: 60_000 }],
+    [{ code: '07' }],
+    [{ attemptId: 'intento-1234' }],
+    [{ code: '7', attemptId: 'intento-1234' }],
+    [{ code: 7, attemptId: 'intento-1234' }],
+    [{ code: '07', attemptId: 'corto' }],
+  ])('%j ⇒ 400 sin llegar a ningún servicio', async body => {
+    const { err } = await call(body, APP_NUEVA)
+    expect(err).toMatchObject({ statusCode: 400 })
+    expect(confirmKioskCode).not.toHaveBeenCalled()
+    expect(kioskCheckInReservation).not.toHaveBeenCalled()
+  })
+
+  async function telefono(body: unknown, headers: Record<string, string> = {}) {
+    const req: any = { params: {}, body, headers, ip: '1.2.3.4', authContext: { venueId: 'venue-1' } }
+    const res: any = { setHeader: jest.fn(), json: jest.fn() }
+    const next = jest.fn()
+    await checkInByCode(req, res, next)
+    return next.mock.calls[0]?.[0]
+  }
+
+  it('con encabezado, teléfono ⇒ 409 KIOSK_CODE_REQUIRED; sin encabezado con occurredAt+opId ⇒ PHONE como hoy', async () => {
+    expect(await telefono({ identifier: '5512345678' }, APP_NUEVA)).toMatchObject({ statusCode: 409, code: 'KIOSK_CODE_REQUIRED' })
+    expect(checkInByIdentifier).not.toHaveBeenCalled()
+
+    expect(await telefono({ identifier: '5512345678', occurredAt: '2026-10-28T19:20:00.000Z', opId: 'op-12345678' })).toBeUndefined()
+    expect(checkInByIdentifier).toHaveBeenCalledWith(
+      expect.objectContaining({ identifier: '5512345678', occurredAt: new Date('2026-10-28T19:20:00.000Z'), opId: 'op-12345678' }),
+    )
+  })
+})
 
 describe('POST …/kiosk/reservations/:reservationId/check-in — cuerpo', () => {
   it('msBeforeClose = 1e20 ⇒ 400 en español, sin llegar al servicio', async () => {

@@ -15,7 +15,7 @@
  */
 
 import { createHash, randomBytes } from 'crypto'
-import { NotificationType, Prisma, ReservationStatus } from '@prisma/client'
+import { NotificationType, Prisma, ReservationCheckInMethod, ReservationStatus } from '@prisma/client'
 
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
@@ -690,6 +690,19 @@ export interface KioskRoster {
 const KIOSK_ROSTER_PAGE = 200
 const ROSTER_STATUSES: ReservationStatus[] = ['PENDING', 'CONFIRMED', 'CHECKED_IN']
 
+/** Lugares que ya llegaron y reservados, sobre la clase COMPLETA (no sobre lo que alcanzó en la ventana ni sobre la página). */
+export async function conteoDeLaClase(venueId: string, classSessionId: string): Promise<{ arrivedCount: number; expectedCount: number }> {
+  const por = await prisma.reservation.groupBy({
+    by: ['status'],
+    where: { venueId, classSessionId, status: { in: ROSTER_STATUSES } },
+    _sum: { partySize: true },
+  })
+  return {
+    expectedCount: por.reduce((n, g) => n + (g._sum.partySize ?? 0), 0),
+    arrivedCount: por.filter(g => g.status === 'CHECKED_IN').reduce((n, g) => n + (g._sum.partySize ?? 0), 0),
+  }
+}
+
 /**
  * La clase (o cita) del kiosco ahora mismo: la que empieza primero dentro de la ventana.
  * `conNombres` (app nueva): sólo clases, con su lista por páginas de 200 por `id`; `classSessionId` fija ESA clase mientras siga
@@ -743,14 +756,7 @@ export async function getKioskRoster(args: {
   let arrivedCount: number
   let expectedCount: number
   if (sessionId) {
-    // Sobre la clase COMPLETA, no sobre lo que alcanzó en la ventana ni sobre la página.
-    const por = await prisma.reservation.groupBy({
-      by: ['status'],
-      where: { venueId: args.venueId, classSessionId: sessionId, status: { in: ROSTER_STATUSES } },
-      _sum: { partySize: true },
-    })
-    expectedCount = por.reduce((n, g) => n + (g._sum.partySize ?? 0), 0)
-    arrivedCount = por.filter(g => g.status === 'CHECKED_IN').reduce((n, g) => n + (g._sum.partySize ?? 0), 0)
+    ;({ arrivedCount, expectedCount } = await conteoDeLaClase(args.venueId, sessionId))
   } else {
     const deLaCita = open.filter(r => r.id === first.id)
     arrivedCount = deLaCita.filter(r => r.status === 'CHECKED_IN').reduce((n, r) => n + (r.partySize ?? 1), 0)
@@ -835,6 +841,17 @@ export interface KioskCheckInResult {
   orderId: string | null
   /** D4: la reserva tiene una corrección de «No asistió» sin resolver (al corregir y en cada repetición). */
   correction?: { id: string; pending: string[] }
+  // hz:d46b99a0 — sólo la llegada con código (`confirmKioskCode`); las apps viejas no los reciben.
+  /** El desenlace GUARDADO del intento (un reintento con el mismo `attemptId` contesta el de la primera vez). */
+  outcome?: 'CHECKED_IN' | 'ALREADY_CHECKED_IN'
+  /** Desde aquí, el estado VIGENTE al contestar: la D3 pinta según esto (recepción pudo deshacer la llegada después). */
+  method?: ReservationCheckInMethod | null
+  checkedInNow?: boolean
+  attemptsLeft?: number
+  /** «¡Listo, Sofía! Cama 4». */
+  display?: { displayName: string; spotLabel: string | null }
+  arrivedCount?: number
+  expectedCount?: number
 }
 
 /**
