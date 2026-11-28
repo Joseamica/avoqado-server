@@ -37,9 +37,9 @@ const KIOSK_CODE_RATE_PER_MIN = 30
 
 /** `HMAC_SHA256(OTP_PEPPER, "kiosk-code|" + reservationId + "|" + classSessionId)`, 4 bytes sin signo `% 100`, «07». */
 export function codigoDeLaReserva(reservationId: string, classSessionId: string): string {
-  const mac = createHmac('sha256', process.env.OTP_PEPPER ?? '')
-    .update(`kiosk-code|${reservationId}|${classSessionId}`)
-    .digest()
+  const pepper = process.env.OTP_PEPPER
+  if (!pepper) throw new Error('OTP_PEPPER no está configurado')
+  const mac = createHmac('sha256', pepper).update(`kiosk-code|${reservationId}|${classSessionId}`).digest()
   return String(mac.readUInt32BE(0) % 100).padStart(2, '0')
 }
 
@@ -69,12 +69,15 @@ const noEncontrada = () => new NotFoundError('No encontramos esa reservación li
  * Los candados del código, en el orden de todo el kiosco: clase (`FOR SHARE`) → reserva (`FOR UPDATE`) → ficha (`FOR SHARE`)
  * → fila del código (`FOR UPDATE`). Cada lectura va DESPUÉS de su candado: así se ve lo que el personal ya confirmó. Siempre
  * dentro de `enTxDelKiosco` (la usan pedir y confirmar).
+ *
+ * `fila` es `null` si todavía no hubo ninguna entrega: la crea sólo `requestKioskCode` al CONTAR la primera (con el candado de
+ * la reserva tomado, así que dos pedidos no la crean a la vez). Sin fila = 0 entregas y 0 errores.
  */
 export async function bloquearParaElCodigo(
   tx: TxConReintento,
   venueId: string,
   reservationId: string,
-): Promise<{ reserva: ReservaDelCodigo; ficha: FichaDelCodigo; fila: FilaDelCodigo }> {
+): Promise<{ reserva: ReservaDelCodigo; ficha: FichaDelCodigo; fila: FilaDelCodigo | null }> {
   try {
     await bloquearClaseYReserva(tx, venueId, reservationId)
   } catch (err) {
@@ -106,15 +109,10 @@ export async function bloquearParaElCodigo(
     ficha = f ?? null
   }
 
-  await tx.kioskCheckInCode.upsert({
-    where: { reservationId_classSessionId: { reservationId, classSessionId: reserva.classSessionId } },
-    create: { venueId, reservationId, classSessionId: reserva.classSessionId },
-    update: {},
-  })
   const [fila] = await tx.$queryRaw<FilaDelCodigo[]>`
     SELECT id, deliveries, "wrongAttempts", "lastDeliveryAt", "consumedAt" FROM "KioskCheckInCode"
     WHERE "reservationId" = ${reservationId} AND "classSessionId" = ${reserva.classSessionId} FOR UPDATE`
-  return { reserva, ficha, fila }
+  return { reserva, ficha, fila: fila ?? null }
 }
 
 /** ¿El personal cambió el teléfono o el correo después de que se creó la reserva? */
@@ -175,15 +173,18 @@ export async function requestKioskCode(args: {
     if (reserva.status === 'CHECKED_IN') return { tipo: 'RESPUESTA', respuesta: { outcome: 'ALREADY_CHECKED_IN' } }
     await validarVentanaDelCodigo(tx, args.venueId, reserva, args.now)
 
-    const phone = canonicalPhoneE164(ficha?.phone || reserva.guestPhone || '')
+    // El de la ficha si es válido; si no, el de la reserva.
+    const phone = canonicalPhoneE164(ficha?.phone ?? '') ?? canonicalPhoneE164(reserva.guestPhone ?? '')
     const email = (ficha?.email || reserva.guestEmail || '').trim() || null
     const noSale = (reason: KioskCodeNotSentReason): Decision => ({ tipo: 'RESPUESTA', respuesta: { outcome: 'NOT_SENT', reason } })
     if (!phone && !email) return noSale('SIN_CONTACTO')
     if (contactoEditadoTrasLaReserva(reserva, ficha)) return noSale('CONTACTO_EDITADO')
-    if (fila.wrongAttempts >= KIOSK_CODE_MAX_WRONG) return noSale('SIN_INTENTOS')
+    const entregas = fila?.deliveries ?? 0
+    const errores = fila?.wrongAttempts ?? 0
+    if (errores >= KIOSK_CODE_MAX_WRONG) return noSale('SIN_INTENTOS')
 
-    const attemptsLeft = KIOSK_CODE_MAX_WRONG - fila.wrongAttempts
-    const desdeLaUltima = fila.lastDeliveryAt ? args.now.getTime() - fila.lastDeliveryAt.getTime() : Infinity
+    const attemptsLeft = KIOSK_CODE_MAX_WRONG - errores
+    const desdeLaUltima = fila?.lastDeliveryAt ? args.now.getTime() - fila.lastDeliveryAt.getTime() : Infinity
     if (desdeLaUltima < KIOSK_CODE_RESEND_MS) {
       return {
         tipo: 'RESPUESTA',
@@ -193,22 +194,33 @@ export async function requestKioskCode(args: {
           emailHint: null,
           channels: { whatsapp: false, email: false },
           attemptsLeft,
-          deliveriesLeft: Math.max(0, KIOSK_CODE_MAX_DELIVERIES - fila.deliveries),
+          deliveriesLeft: Math.max(0, KIOSK_CODE_MAX_DELIVERIES - entregas),
           resendInMs: KIOSK_CODE_RESEND_MS - Math.max(0, desdeLaUltima),
           reused: true,
         },
       }
     }
-    if (fila.deliveries >= KIOSK_CODE_MAX_DELIVERIES) return noSale('SIN_ENTREGAS')
+    if (entregas >= KIOSK_CODE_MAX_DELIVERIES) return noSale('SIN_ENTREGAS')
 
-    await tx.kioskCheckInCode.update({ where: { id: fila.id }, data: { deliveries: { increment: 1 }, lastDeliveryAt: args.now } })
+    // La fila nace aquí, con la primera entrega que se cuenta.
+    if (fila) await tx.kioskCheckInCode.update({ where: { id: fila.id }, data: { deliveries: { increment: 1 }, lastDeliveryAt: args.now } })
+    else
+      await tx.kioskCheckInCode.create({
+        data: {
+          venueId: args.venueId,
+          reservationId: reserva.id,
+          classSessionId: reserva.classSessionId,
+          deliveries: 1,
+          lastDeliveryAt: args.now,
+        },
+      })
     return {
       tipo: 'MANDAR',
       code: codigoDeLaReserva(reserva.id, reserva.classSessionId),
       phone,
       email,
       attemptsLeft,
-      deliveriesLeft: KIOSK_CODE_MAX_DELIVERIES - (fila.deliveries + 1),
+      deliveriesLeft: KIOSK_CODE_MAX_DELIVERIES - (entregas + 1),
     }
   })
   if (decision.tipo === 'RESPUESTA') return decision.respuesta

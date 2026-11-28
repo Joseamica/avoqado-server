@@ -225,7 +225,8 @@ export async function kioskReservationCode(req: Request, res: Response, next: Ne
       throw new BadRequestError('Esta versión del kiosco no pide códigos de llegada', 'KIOSK_CAPABILITY_REQUIRED')
     }
     const aparato = (req.header('x-device-id') ?? '').trim().slice(0, 100)
-    const scopes = [...(req.ip ? [`ip:${req.ip}`] : []), ...(aparato ? [`aparato:${aparato}`] : [])]
+    // Contador propio (`codigo-ip:`): no comparte el de 30/min de la búsqueda por teléfono (`ip:`).
+    const scopes = [...(req.ip ? [`codigo-ip:${req.ip}`] : []), ...(aparato ? [`aparato:${aparato}`] : [])]
     res.json(await requestKioskCode({ venueId, reservationId: req.params.reservationId, now: new Date(), scopes }))
   } catch (error) {
     next(error)

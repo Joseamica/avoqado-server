@@ -245,7 +245,7 @@ describe('requestKioskCode · pedir y reenviar', () => {
     expect(await pedir(r.id)).toEqual({ outcome: 'NOT_SENT', reason: 'SIN_CONTACTO' })
     expect(whatsapp).not.toHaveBeenCalled()
     expect(correo).not.toHaveBeenCalled()
-    expect((await fila(r.id))?.deliveries ?? 0).toBe(0)
+    expect(await fila(r.id)).toBeNull()
   })
 
   it('contactEditedByStaffAt de la ficha o de la reserva posterior a reservation.createdAt ⇒ NOT_SENT CONTACTO_EDITADO, 0 envíos', async () => {
@@ -255,6 +255,7 @@ describe('requestKioskCode · pedir y reenviar', () => {
       data: { contactEditedByStaffAt: new Date(deLaFicha.r.createdAt.getTime() + 1000) },
     })
     expect(await pedir(deLaFicha.r.id)).toEqual({ outcome: 'NOT_SENT', reason: 'CONTACTO_EDITADO' })
+    expect(await fila(deLaFicha.r.id)).toBeNull()
 
     const deLaReserva = await escenario()
     await prisma.reservation.update({
@@ -293,6 +294,14 @@ describe('requestKioskCode · pedir y reenviar', () => {
     expect(correo).not.toHaveBeenCalled()
   })
 
+  it('teléfono inválido en la ficha y válido en la reserva ⇒ se usa el de la reserva', async () => {
+    const cs = await clase()
+    const c = await clienta({ phone: '123', email: null })
+    const r = await reserva(cs, { customerId: c.id, guestPhone: '+525511117765' })
+    expect(await pedir(r.id)).toMatchObject({ outcome: 'SENT', phoneHint: '65', channels: { whatsapp: true, email: false } })
+    expect(whatsapp).toHaveBeenCalledWith('+525511117765', codigoDeLaReserva(r.id, cs), { logSeguro: true })
+  })
+
   it('3 errores ya gastados ⇒ NOT_SENT SIN_INTENTOS', async () => {
     const { cs, r } = await escenario()
     await prisma.kioskCheckInCode.create({
@@ -314,6 +323,7 @@ describe('requestKioskCode · pedir y reenviar', () => {
     const c = await clienta()
     const r = await reserva(cs, { customerId: c.id, status: 'CHECKED_IN', checkedInAt: new Date() })
     expect(await pedir(r.id)).toEqual({ outcome: 'ALREADY_CHECKED_IN' })
+    expect(await fila(r.id)).toBeNull()
     expect(whatsapp).not.toHaveBeenCalled()
     expect(correo).not.toHaveBeenCalled()
   })

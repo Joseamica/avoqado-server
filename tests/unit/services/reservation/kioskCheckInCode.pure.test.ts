@@ -31,6 +31,15 @@ describe('codigoDeLaReserva', () => {
     expect(vistos.has('07')).toBe(true)
   })
 
+  it('sin OTP_PEPPER (o vacío) lanza, como lib/otp.ts: nunca un código con secreto vacío', () => {
+    for (const valor of [undefined, '']) {
+      if (valor === undefined) delete process.env.OTP_PEPPER
+      else process.env.OTP_PEPPER = valor
+      expect(() => codigoDeLaReserva('r1', 's1')).toThrow('OTP_PEPPER no está configurado')
+    }
+    process.env.OTP_PEPPER = 'pepper-fijo-de-prueba-kiosco'
+  })
+
   it('depende del pepper: sin el secreto no se adivina', () => {
     const conUno = codigoDeLaReserva('r1', 's1')
     process.env.OTP_PEPPER = 'otro-pepper-de-prueba-kiosco'
