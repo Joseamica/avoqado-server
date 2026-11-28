@@ -312,6 +312,28 @@ describe('máquina de efectivo: ventas en efectivo 250, cajón 100', () => {
       expect(finalWrite.data.totalSales.toFixed(2)).toBe('39.92')
     })
 
+    // Codex código r1 #3: la TPV con el contrato VIEJO (`cashDeclared`) declara los $40.00 que contó: sin sobrante falso de +$0.08.
+    it('🔴 redondeo · cierre viejo con $40.00 declarados: la discrepancia de la bitácora es 0, no +0.08', async () => {
+      mockPrisma.payment.findMany.mockResolvedValue([
+        { ...pago({ amount: new Decimal('39.92'), cashRoundingAmount: new Decimal('0.08') }), id: 'pago-redondeado' },
+      ])
+
+      await closeShiftForVenueWithResult(VENUE_ID, SHIFT_ID, { cashDeclared: 40 })
+
+      expect(auditoria()).toEqual(expect.objectContaining({ declaredCash: '40.00', cashDiscrepancy: 0 }))
+      expect(finalWrite.data.totalCashPayments.toFixed(2)).toBe('39.92')
+    })
+
+    it('🔴 redondeo · cierre viejo sin efectivo declarado: el respaldo del cajón es 40.00, no 39.92', async () => {
+      mockPrisma.payment.findMany.mockResolvedValue([
+        { ...pago({ amount: new Decimal('39.92'), cashRoundingAmount: new Decimal('0.08') }), id: 'pago-redondeado' },
+      ])
+
+      await closeShiftForVenueWithResult(VENUE_ID, SHIFT_ID, { notes: 'Cierre administrativo', cardDeclared: 25 })
+
+      expect(finalWrite.data.endingCash.toFixed(2)).toBe('40.00')
+    })
+
     it('🔴 redondeo: el cierre lee el ajuste del pago (el select real lo pide)', async () => {
       await closeShiftForVenueWithResult(VENUE_ID, SHIFT_ID, { cashReconciliationAction: 'SKIPPED' })
       const select = mockPrisma.payment.findMany.mock.calls.map((c: any[]) => c[0]?.select).find(Boolean)

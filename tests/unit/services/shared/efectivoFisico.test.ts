@@ -29,7 +29,7 @@ describe('efectivoFisicoDeCobros — ventas en efectivo vs lo que está en el ca
     expect(r.ventasEnEfectivo.toNumber()).toBe(250)
     expect(r.propinasEnEfectivo.toNumber()).toBe(0)
     expect(r.alCajon.toNumber()).toBe(100)
-    expect(r.ventasAlCajon.toNumber()).toBe(100)
+    expect(r.alCajonSinPropina.toNumber()).toBe(100)
   })
 
   it('la propina sigue a su cobro: la del cajón entra al cajón, la de la máquina sólo a las propinas en efectivo', () => {
@@ -40,7 +40,7 @@ describe('efectivoFisicoDeCobros — ventas en efectivo vs lo que está en el ca
     expect(r.ventasEnEfectivo.toNumber()).toBe(250)
     expect(r.propinasEnEfectivo.toNumber()).toBe(15)
     expect(r.alCajon.toNumber()).toBe(110)
-    expect(r.ventasAlCajon.toNumber()).toBe(100)
+    expect(r.alCajonSinPropina.toNumber()).toBe(100)
   })
 
   // ── Regresión: lo de antes del `fundsFlow` no cambia de cifra ──
@@ -50,7 +50,7 @@ describe('efectivoFisicoDeCobros — ventas en efectivo vs lo que está en el ca
     expect(r.ventasEnEfectivo.toNumber()).toBe(1770)
     expect(r.propinasEnEfectivo.toNumber()).toBe(20)
     expect(r.alCajon.toNumber()).toBe(1790)
-    expect(r.ventasAlCajon.toNumber()).toBe(1770)
+    expect(r.alCajonSinPropina.toNumber()).toBe(1770)
   })
 
   it('un cobro CASH_DRAWER explícito cuenta igual que uno viejo', () => {
@@ -82,7 +82,7 @@ describe('efectivoFisicoDeCobros — ventas en efectivo vs lo que está en el ca
 
   it('una lista vacía da ceros, y tolera montos nulos y en texto sin perder centavos', () => {
     const vacia = efectivoFisicoDeCobros([])
-    expect([vacia.ventasEnEfectivo, vacia.propinasEnEfectivo, vacia.alCajon, vacia.ventasAlCajon].map(d => d.toNumber())).toEqual([
+    expect([vacia.ventasEnEfectivo, vacia.propinasEnEfectivo, vacia.alCajon, vacia.alCajonSinPropina].map(d => d.toNumber())).toEqual([
       0, 0, 0, 0,
     ])
 
@@ -106,8 +106,8 @@ describe('efectivoFisicoDeCobros — ventas en efectivo vs lo que está en el ca
     expect(r.ventasEnEfectivo.toFixed(2)).toBe('70.22')
     expect(r.propinasEnEfectivo.toFixed(2)).toBe('5.29')
     expect(r.alCajon.toFixed(2)).toBe('55.00')
-    // La venta del cajón sigue exacta: el respaldo del cierre viejo nunca sumó lo que no es venta.
-    expect(r.ventasAlCajon.toFixed(2)).toBe('50.02')
+    // Sin propina, pero con el ajuste (Codex código r1 #3): el respaldo del cierre viejo cuenta los centavos que sí están en el cajón.
+    expect(r.alCajonSinPropina.toFixed(2)).toBe('49.71')
   })
 
   it('sin el campo (cobros de antes o un select sin él) el cajón es el de siempre', () => {

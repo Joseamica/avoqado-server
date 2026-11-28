@@ -43,15 +43,18 @@ export interface EfectivoFisico {
    * `paymentCountsAsDrawerCash`. El redondeo se suma AQUÍ y en ningún otro lado de las fórmulas del turno.
    */
   alCajon: Decimal
-  /** Sólo la venta (sin propina) de lo que está en el cajón: el respaldo y la discrepancia del cierre viejo nunca sumaron propina. */
-  ventasAlCajon: Decimal
+  /**
+   * Lo que está en el cajón SIN la propina (venta + redondeo de efectivo): el respaldo y la discrepancia del cierre viejo nunca
+   * sumaron propina, pero sí los centavos que la cajera cobró de más o de menos (un conteo de $40.00 por $39.92 + 0.08 cuadra en 0).
+   */
+  alCajonSinPropina: Decimal
 }
 
 export function efectivoFisicoDeCobros(pagos: ReadonlyArray<CobroConEfectivo>): EfectivoFisico {
   let ventasEnEfectivo = new Decimal(0)
   let propinasEnEfectivo = new Decimal(0)
   let alCajon = new Decimal(0)
-  let ventasAlCajon = new Decimal(0)
+  let alCajonSinPropina = new Decimal(0)
 
   for (const pago of pagos) {
     if (pago.method !== PaymentMethod.CASH) continue
@@ -60,13 +63,19 @@ export function efectivoFisicoDeCobros(pagos: ReadonlyArray<CobroConEfectivo>): 
     ventasEnEfectivo = ventasEnEfectivo.add(venta)
     propinasEnEfectivo = propinasEnEfectivo.add(propina)
     if (paymentCountsAsDrawerCash(pago)) {
-      alCajon = alCajon
-        .add(venta)
-        .add(propina)
-        .add(new Decimal(pago.cashRoundingAmount || 0))
-      ventasAlCajon = ventasAlCajon.add(venta)
+      const ventaMasRedondeo = venta.add(new Decimal(pago.cashRoundingAmount || 0))
+      alCajon = alCajon.add(ventaMasRedondeo).add(propina)
+      alCajonSinPropina = alCajonSinPropina.add(ventaMasRedondeo)
     }
   }
 
-  return { ventasEnEfectivo, propinasEnEfectivo, alCajon, ventasAlCajon }
+  return { ventasEnEfectivo, propinasEnEfectivo, alCajon, alCajonSinPropina }
 }
+
+/**
+ * El mismo dinero de un cobro en SQL, para las lecturas que suman en Postgres (saldo disponible, su calendario): venta + propina +
+ * redondeo de efectivo, como el esperado del corte (`cashCloseout`). Sólo la fórmula del importe: QUÉ cobros entran lo decide cada
+ * lector, como hoy. `alias` es siempre un literal del código (nunca texto del usuario).
+ */
+export const sqlEfectivoFisico = (alias: string): string =>
+  `(${alias}."amount" + COALESCE(${alias}."tipAmount", 0) + COALESCE(${alias}."cashRoundingAmount", 0))`
