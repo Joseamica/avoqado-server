@@ -22,7 +22,14 @@ import {
   regresarListoAPreparando,
   type PreparationCounts,
 } from '@/services/kds/kitchenPreparation'
-import { listKdsOrders, countKdsOrders, listRecentKdsOrders, recallKdsOrder } from '@/services/mobile/kds.mobile.service'
+import {
+  listKdsOrders,
+  countKdsOrders,
+  listCerradasRecientes,
+  listRecentKdsOrders,
+  recallKdsOrder,
+  KDS_CERRADAS_RECIENTES_MAX,
+} from '@/services/mobile/kds.mobile.service'
 import { liberacionDesdeLaCocina, permisosParaReproducir, requiredPermissionsForIntent } from '@/services/mobile/sync.mobile.service'
 import { archivarComandas, comandasPorArchivar } from '@/services/kds/kdsArchive.service'
 
@@ -567,5 +574,48 @@ describe('hz:6ee38407:D2 · «Terminar comanda» sale del tablero, entra a «Rec
   it('las capacidades anuncian finishVersion: sólo así la tablet enseña el botón', async () => {
     prismaMock.venueSettings.findUnique.mockResolvedValue({ kitchenCanReleaseCourses: false })
     await expect(preparationCapabilities('venue-a')).resolves.toMatchObject({ finishVersion: 1, kitchenDoneVersion: 1 })
+  })
+})
+
+describe('hz:6ee38407:D2 · regla D: el tablero dice qué folios se cerraron en la última hora', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+    prismaMock.printStation.findFirst.mockResolvedValue({ kitchenDisplaySince: null })
+    prismaMock.kdsOrder.findMany.mockResolvedValue([])
+  })
+
+  it('folios de esa estación que la cocina terminó o se archivaron en la última hora, acotado y sin hidratar comandas', async () => {
+    prismaMock.kdsOrder.findMany.mockResolvedValue([{ sourceKey: 'round:a:st-1' }, { sourceKey: 'sale:b:st-1' }])
+    const antes = Date.now()
+    await expect(listCerradasRecientes('venue-a', 'st-1')).resolves.toEqual(['round:a:st-1', 'sale:b:st-1'])
+    const [{ where, select, take, orderBy }] = prismaMock.kdsOrder.findMany.mock.calls[0] as any
+    expect(where).toEqual(
+      expect.objectContaining({
+        venueId: 'venue-a',
+        sourceKey: { not: null },
+        OR: [{ kitchenDoneAt: { gte: expect.any(Date) } }, { archivedAt: { gte: expect.any(Date) } }],
+        // Lo de esta estación, con el mismo filtro que su tablero (lo suyo, «Sin estación» y lo de una sin pantalla).
+        AND: expect.arrayContaining([expect.objectContaining({ OR: expect.arrayContaining([{ printStationId: 'st-1' }]) })]),
+      }),
+    )
+    const desde = where.OR[0].kitchenDoneAt.gte.getTime()
+    expect(antes - desde).toBeGreaterThanOrEqual(60 * 60_000 - 5)
+    expect(antes - desde).toBeLessThan(60 * 60_000 + 5_000)
+    expect(where.OR[1].archivedAt.gte.getTime()).toBe(desde)
+    expect(select).toEqual({ sourceKey: true })
+    expect(take).toBe(KDS_CERRADAS_RECIENTES_MAX)
+    expect(orderBy).toEqual([{ updatedAt: 'desc' }, { id: 'desc' }])
+  })
+
+  it('una estación de otro negocio no recibe nada', async () => {
+    prismaMock.printStation.findFirst.mockResolvedValue(null)
+    await listCerradasRecientes('venue-a', 'st-ajena')
+    expect((prismaMock.kdsOrder.findMany.mock.calls[0][0] as any).where).toEqual(expect.objectContaining({ id: { in: [] } }))
+  })
+
+  it('no cambia el tablero: la lista de comandas sigue siendo un arreglo con su forma de siempre', async () => {
+    await listKdsOrders('venue-a', undefined, 'st-1', undefined, true)
+    const [{ where }] = prismaMock.kdsOrder.findMany.mock.calls[0] as any
+    expect(where).not.toHaveProperty('sourceKey')
   })
 })

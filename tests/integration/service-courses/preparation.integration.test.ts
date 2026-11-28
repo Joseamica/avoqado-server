@@ -516,3 +516,134 @@ test('priority selection occurs in PostgreSQL before the hundred-ticket cap and 
   expect(next.every(row => !first.some(previous => previous.id === row.id))).toBe(true)
   expect(new Set([...first, ...next].filter(row => ids.includes(row.id)).map(row => row.id)).size).toBe(105)
 })
+
+/**
+ * hz:6ee38407:D2 · «Terminar comanda» por la RUTA real (supertest + JWT), con las lecturas reales del tablero: sale del tablero,
+ * entra a «Recientes» y a `cerradasRecientes` (regla D), y «Deshacer» la regresa. Permiso: el de «Marcar listo» de la cocina.
+ */
+describe('hz:6ee38407:D2 · POST /kds/orders/:id/finish', () => {
+  const jwt = require('jsonwebtoken') as typeof import('jsonwebtoken')
+  const request = require('supertest') as typeof import('supertest')
+  const app = (require('@/app') as typeof import('@/app')).default
+  let server: import('http').Server
+  let cocina: string
+  let soloLectura: string
+
+  async function tokenCon(role: 'KITCHEN' | 'VIEWER') {
+    const id = (await prisma.staff.create({ data: { email: `${randomUUID()}@example.test`, firstName: 'FULLTEST', lastName: role } })).id
+    await prisma.staffVenue.create({ data: { staffId: id, venueId, role, active: true } })
+    const { organizationId } = await prisma.venue.findUniqueOrThrow({ where: { id: venueId } })
+    return jwt.sign({ sub: id, orgId: organizationId, venueId, role }, process.env.ACCESS_TOKEN_SECRET as string, { expiresIn: '15m' })
+  }
+
+  beforeAll(async () => {
+    server = app.listen(0, '127.0.0.1')
+    await new Promise<void>(listo => server.once('listening', () => listo()))
+    cocina = await tokenCon('KITCHEN')
+    soloLectura = await tokenCon('VIEWER')
+  })
+  afterAll(async () => {
+    await new Promise<void>(listo => server.close(() => listo()))
+  })
+
+  const base = () => `/api/v1/mobile/venues/${venueId}/kds`
+  const terminar = (kdsId: string, vistas: unknown, token = cocina) =>
+    request(server).post(`${base()}/orders/${kdsId}/finish`).set('Authorization', `Bearer ${token}`).send({ vistas })
+  const tablero = async (stationId: string) => {
+    const res = await request(server)
+      .get(`${base()}/orders?stationId=${stationId}&kitchenDoneVersion=1`)
+      .set('Authorization', `Bearer ${cocina}`)
+    expect(res.status).toBe(200)
+    return res.body as { data: Array<{ id: string }>; cerradasRecientes: string[] }
+  }
+  const recientes = async (stationId: string) => {
+    const res = await request(server)
+      .get(`${base()}/orders/recent?stationId=${stationId}&kitchenDoneVersion=1`)
+      .set('Authorization', `Bearer ${cocina}`)
+    expect(res.status).toBe(200)
+    return res.body.data as Array<{ id: string; completedAt: string | null }>
+  }
+  const vistasDe = async (kdsOrderId: string) =>
+    (await prisma.kdsOrderItem.findMany({ where: { kdsOrderId }, select: { id: true, preparationRevision: true }, take: 10 })).map(r => ({
+      id: r.id,
+      preparationRevision: r.preparationRevision,
+    }))
+
+  test('con un tiempo retenido, en la mesa de otro mesero: 200, sale del tablero, entra a Recientes y «Deshacer» la regresa', async () => {
+    const { order, rows } = await fixture()
+    await prisma.order.update({ where: { id: order.id }, data: { servedById: staffId } }) // la mesa es del mesero, no de la cocina
+    const kdsId = rows[0].kdsOrderId
+    const { sourceKey } = await prisma.kdsOrder.findUniqueOrThrow({ where: { id: kdsId } })
+    const antes = await tablero(stations[0])
+    expect(antes.data.some(k => k.id === kdsId)).toBe(true)
+    expect(antes.cerradasRecientes).not.toContain(sourceKey)
+
+    const res = await terminar(kdsId, await vistasDe(kdsId))
+    expect(res.status).toBe(200)
+    expect(res.body.data).toMatchObject({
+      kdsOrderId: kdsId,
+      orderId: order.id,
+      terminada: true,
+      pendientesDeLiberar: [],
+      items: [{ id: rows[0].id, preparationRevision: 1, preparation: { HELD: 0, READY: 2 } }],
+    })
+    expect(await prisma.activityLog.count({ where: { venueId, entityId: order.id, action: 'KITCHEN_FINISH' } })).toBe(1)
+
+    const despues = await tablero(stations[0])
+    expect(despues.data.some(k => k.id === kdsId)).toBe(false)
+    expect(despues.cerradasRecientes).toContain(sourceKey)
+    const reciente = (await recientes(stations[0])).find(k => k.id === kdsId)
+    expect(reciente?.completedAt).toEqual(expect.any(String))
+
+    const deshacer = await request(server)
+      .post(`${base()}/orders/${kdsId}/recall`)
+      .set('Authorization', `Bearer ${cocina}`)
+      .send({ expectedDoneAt: reciente!.completedAt })
+    expect(deshacer.status).toBe(200)
+    const regresada = await tablero(stations[0])
+    expect(regresada.data.some(k => k.id === kdsId)).toBe(true)
+    expect(regresada.cerradasRecientes).not.toContain(sourceKey)
+
+    // Regla B: un POST atrasado (lo que vio antes del «Deshacer») no pisa el «Deshacer».
+    const atrasado = await terminar(kdsId, [{ id: rows[0].id, preparationRevision: 1 }])
+    expect(atrasado.status).toBe(409)
+    expect(atrasado.body).toMatchObject({ code: 'KDS_FINISH_STALE', message: 'La comanda cambió. Revisa el tablero.' })
+    expect(await prisma.kdsOrderItem.findUniqueOrThrow({ where: { id: rows[0].id } })).toMatchObject({
+      preparationRevision: 2,
+      preparation: { PREPARING: 2 },
+    })
+  })
+
+  test('producto en dos estaciones: lo retenido de esa fila se conserva, la respuesta lo dice y la comanda sigue', async () => {
+    const { rows, act } = await fixture(2)
+    await act('RELEASE', 1) // cada estación: 1 retenido y 1 pendiente
+    const [estaFila, otraFila] = rows
+    const kdsId = estaFila.kdsOrderId
+    const res = await terminar(kdsId, await vistasDe(kdsId))
+    expect(res.status).toBe(200)
+    expect(res.body.data).toMatchObject({ terminada: false, pendientesDeLiberar: ['FULLTEST-Postre'] })
+    expect((await prisma.kdsOrderItem.findUniqueOrThrow({ where: { id: estaFila.id } })).preparation).toMatchObject({ HELD: 1, READY: 1 })
+    expect((await prisma.kdsOrderItem.findUniqueOrThrow({ where: { id: otraFila.id } })).preparation).toMatchObject({ HELD: 1, PENDING: 1 })
+    expect((await tablero(stations[0])).data.some(k => k.id === kdsId)).toBe(true)
+  })
+
+  test('sin permiso de marcar listo (VIEWER): 403 y no cambia nada', async () => {
+    const { rows } = await fixture()
+    const res = await terminar(rows[0].kdsOrderId, await vistasDe(rows[0].kdsOrderId), soloLectura)
+    expect(res.status).toBe(403)
+    expect(await prisma.kdsOrderItem.findUniqueOrThrow({ where: { id: rows[0].id } })).toMatchObject({ preparationRevision: 0 })
+  })
+
+  test.each<[string, unknown]>([
+    ['sin productos', []],
+    ['revisión negativa', [{ id: 'x', preparationRevision: -1 }]],
+    ['revisión con decimales', [{ id: 'x', preparationRevision: 1.5 }]],
+    ['sin id', [{ preparationRevision: 0 }]],
+    ['no es arreglo', 'todo'],
+  ])('cuerpo inválido (%s): 400 y no cambia nada', async (_caso, vistas) => {
+    const { rows } = await fixture()
+    const res = await terminar(rows[0].kdsOrderId, vistas)
+    expect(res.status).toBe(400)
+    expect(await prisma.kdsOrderItem.findUniqueOrThrow({ where: { id: rows[0].id } })).toMatchObject({ preparationRevision: 0 })
+  })
+})

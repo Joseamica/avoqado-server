@@ -11,7 +11,7 @@ import { logControllerError } from '../../errors/logControllerError'
 import * as kdsMobileService from '../../services/mobile/kds.mobile.service'
 import { reportOutOfStock, retryOutOfStock, type ResultadoRetiro } from '../../services/mobile/kdsOutOfStock.mobile.service'
 import { OPERACION_EN_CURSO } from './deliveryOrder.mobile.controller'
-import { listKitchenPreparation, preparationCapabilities } from '../../services/kds/kitchenPreparation.service'
+import { finishPreparationTicket, listKitchenPreparation, preparationCapabilities } from '../../services/kds/kitchenPreparation.service'
 import { pantallasDesconectadas, registrarLecturaDelTablero } from '../../services/kds/kitchenDisplayStations'
 
 export const getPreparationCapabilities = async (req: Request, res: Response, next: NextFunction) => {
@@ -62,11 +62,13 @@ export const listKdsOrders = async (req: Request, res: Response, next: NextFunct
             limit: req.query.limit === undefined ? kdsMobileService.KDS_LIST_MAX : Number(req.query.limit),
           }
         : undefined
-    const [orders, total] = await Promise.all([
+    const [orders, total, cerradasRecientes] = await Promise.all([
       page
         ? kdsMobileService.listKdsOrders(venueId, status as string | undefined, estacion, page, pantallaNueva)
         : kdsMobileService.listKdsOrders(venueId, status as string | undefined, estacion, undefined, pantallaNueva),
       kdsMobileService.countKdsOrders(venueId, status as string | undefined, estacion, pantallaNueva),
+      // hz:6ee38407:D2 regla D: sólo a la pantalla nueva; las viejas no lo leen y no pagan la consulta.
+      pantallaNueva ? kdsMobileService.listCerradasRecientes(venueId, estacion) : undefined,
     ])
     // D6 de Flautas (opción B): la pantalla de esta estación acaba de leer su tablero. Sólo con el tablero ya leído; no se
     // espera ni puede tumbar la respuesta. Lo que lee el vigilante de reparto (sin estación) no es una pantalla.
@@ -96,6 +98,7 @@ export const listKdsOrders = async (req: Request, res: Response, next: NextFunct
             },
           }
         : {}),
+      ...(cerradasRecientes ? { cerradasRecientes } : {}),
     })
   } catch (error) {
     logger.error('Error in listKdsOrders controller:', error)
@@ -355,6 +358,21 @@ export const recallKdsOrder = async (req: Request, res: Response, next: NextFunc
     res.status(200).json({ success: true, data })
   } catch (error) {
     logControllerError('kds recallKdsOrder', error)
+    next(error)
+  }
+}
+
+/**
+ * «Terminar comanda» (hz:6ee38407:D2): la cocina termina de un toque la comanda con tiempos entera. `vistas` (validado en la
+ * ruta) es la revisión de cada fila que vio la cocina: si alguna cambió, 409 `KDS_FINISH_STALE` y no se escribe nada.
+ * @route POST /api/v1/mobile/venues/:venueId/kds/orders/:id/finish
+ */
+export const finishKdsOrder = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const data = await finishPreparationTicket(req.params.venueId, req.params.id, (req as any).authContext?.userId ?? null, req.body.vistas)
+    res.status(200).json({ success: true, data })
+  } catch (error) {
+    logControllerError('kds finishKdsOrder', error)
     next(error)
   }
 }

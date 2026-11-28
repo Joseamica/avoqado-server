@@ -126,6 +126,7 @@ import {
 } from '../middlewares/pin-login-rate-limit.middleware'
 import { capturarVenueDeLaRuta, registerDeviceMiddleware } from '../middlewares/registerDevice.middleware'
 import { validateRequest } from '../middlewares/validation'
+import { finishKdsOrderSchema } from '../schemas/mobile/kdsFinish.mobile.schema'
 import { recordFastPaymentParamsSchema, recordPaymentBodySchema } from '../schemas/tpv.schema'
 import {
   gatewayHeartbeatSchema,
@@ -4308,6 +4309,22 @@ router.post(
   requireVenueMembership,
   checkPermission('orders:update'),
   kdsMobileController.recallKdsOrder,
+)
+
+/**
+ * POST /api/v1/mobile/venues/:venueId/kds/orders/:id/finish
+ * «Terminar comanda» (hz:6ee38407:D2): la cocina termina de un toque la comanda con tiempos entera; lo que faltaba queda Listo.
+ * Body: { vistas: [{ id, preparationRevision }] } (lo que vio la cocina de cada fila). El mismo permiso que «Marcar listo» desde
+ * la cocina, sin dueño de mesa y sin PIN. Respuestas: 200 { terminada, pendientesDeLiberar, items } · 409 KDS_FINISH_STALE
+ * («La comanda cambió. Revisa el tablero.») si alguna fila cambió, sin escribir nada.
+ */
+router.post(
+  '/venues/:venueId/kds/orders/:id/finish',
+  authenticateTokenMiddleware,
+  requireVenueMembership,
+  checkPermission('orders:update'),
+  validateRequest(finishKdsOrderSchema),
+  kdsMobileController.finishKdsOrder,
 )
 
 /**

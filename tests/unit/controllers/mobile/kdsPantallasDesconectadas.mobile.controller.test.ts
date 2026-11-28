@@ -5,10 +5,12 @@
  */
 const mockListar = jest.fn()
 const mockContar = jest.fn()
+const mockCerradas = jest.fn()
 jest.mock('@/services/mobile/kds.mobile.service', () => ({
   KDS_LIST_MAX: 100,
   listKdsOrders: (...a: unknown[]) => mockListar(...a),
   countKdsOrders: (...a: unknown[]) => mockContar(...a),
+  listCerradasRecientes: (...a: unknown[]) => mockCerradas(...a),
 }))
 const mockDesconectadas = jest.fn()
 const mockRegistrar = jest.fn()
@@ -32,6 +34,7 @@ beforeEach(() => {
   jest.clearAllMocks()
   mockListar.mockReset().mockResolvedValue([])
   mockContar.mockReset().mockResolvedValue(0)
+  mockCerradas.mockReset().mockResolvedValue([])
 })
 
 it('el tablero de una estación registra la lectura de su pantalla', async () => {
@@ -65,6 +68,24 @@ it('sólo la pantalla que pide kitchenDoneVersion deja de recibir lo terminado y
   await listKdsOrders(req({ stationId: 'st_cocina', urgencyVersion: '1' }), res(), jest.fn()) // app vieja
   expect(mockListar.mock.calls[1][4]).toBe(false)
   expect(mockContar.mock.calls[1][3]).toBe(false)
+})
+
+// hz:6ee38407:D2 regla D: los folios que la cocina cerró van APARTE del arreglo de comandas; las apps viejas no lo leen.
+it('la pantalla nueva recibe cerradasRecientes junto a data (que sigue siendo el arreglo); la vieja no y no se consulta', async () => {
+  mockListar.mockResolvedValue([{ id: 'k1' }])
+  mockCerradas.mockResolvedValue(['round:a:st_cocina'])
+  const nueva = res()
+  await listKdsOrders(req({ stationId: 'st_cocina', urgencyVersion: '1', kitchenDoneVersion: '1' }), nueva, jest.fn())
+  expect(mockCerradas).toHaveBeenCalledWith('venue-1', 'st_cocina')
+  expect(nueva.json).toHaveBeenCalledWith(
+    expect.objectContaining({ success: true, data: [{ id: 'k1' }], cerradasRecientes: ['round:a:st_cocina'] }),
+  )
+
+  mockCerradas.mockClear()
+  const vieja = res()
+  await listKdsOrders(req({ stationId: 'st_cocina', urgencyVersion: '1' }), vieja, jest.fn())
+  expect(mockCerradas).not.toHaveBeenCalled()
+  expect(vieja.json.mock.calls[0][0]).not.toHaveProperty('cerradasRecientes')
 })
 
 it('la caja lee las pantallas desconectadas de su negocio', async () => {

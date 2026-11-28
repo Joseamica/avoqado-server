@@ -302,6 +302,30 @@ export async function listKdsOrders(
   return orders.map(o => conEstaciones(formatKdsOrderConVenta(o, o.orderId ? ventas.get(o.orderId) : undefined), estaciones))
 }
 
+/**
+ * hz:6ee38407:D2, regla D: los folios de esta estación que la cocina terminó (`kitchenDoneAt`) o que se archivaron en la última
+ * hora. La tablet retira sus copias locales (las que llegaron sólo por WiFi) de esos folios: si no, una comanda terminada en otra
+ * pantalla reaparecería como «sólo local». Viaja APARTE del arreglo de comandas, que no cambia de forma.
+ */
+export const KDS_CERRADAS_RECIENTES_MAX = 200
+
+export async function listCerradasRecientes(venueId: string, stationId?: string): Promise<string[]> {
+  const desde = new Date(Date.now() - RECIENTES_VENTANA_MS)
+  const filas = await prisma.kdsOrder.findMany({
+    // ponytail: sin índice por `kitchenDoneAt`; lee por el índice del venue y la hora filtra. Si el canario lo marca caro,
+    // `@@index([venueId, kitchenDoneAt])` (su propia migración CONCURRENTLY).
+    where: {
+      ...(await filtroDelTablero(venueId, VALID_STATUSES as KdsOrderStatus[], stationId)),
+      sourceKey: { not: null },
+      OR: [{ kitchenDoneAt: { gte: desde } }, { archivedAt: { gte: desde } }],
+    },
+    select: { sourceKey: true },
+    orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
+    take: KDS_CERRADAS_RECIENTES_MAX,
+  })
+  return filas.flatMap(f => (f.sourceKey ? [f.sourceKey] : []))
+}
+
 /** «Recientes»: las últimas terminadas, para deshacer un LISTO por error (spec 2026-09-27 §7). */
 export const KDS_RECENT_MAX = 20
 /**
