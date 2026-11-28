@@ -5,7 +5,7 @@
 import cuid from 'cuid'
 import { Prisma } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
-import { BadRequestError } from '../../errors/AppError'
+import { BadRequestError, ConflictError } from '../../errors/AppError'
 import { ESTADOS_FUERA_DE_LA_MESA } from '../shared/cuentaEnLaMesa'
 
 const CLAVE_CANDADO_FICHAS = 7_310_116
@@ -125,6 +125,21 @@ export async function rechazarSiEsFicha(
   if (!tableId) return
   const mesa = await db.table.findFirst({ where: { id: tableId, venueId }, select: { isTabSlot: true } })
   if (mesa?.isTabSlot === true) throw new BadRequestError(mensaje, 'TAB_SLOT_NOT_ALLOWED')
+}
+
+/**
+ * Unir desde un POS viejo: «Unir mesas» manda TODAS las cuentas de la mesa elegida, y en una ficha con dos cuentas vivas (dos
+ * clientes) eso las mezcla. El POS nuevo une cuenta por cuenta y lo dice con `porCuenta: true`; sin la marca, un origen en una ficha
+ * con más de una cuenta viva ⇒ 409. Se llama bajo el candado de la fusión.
+ */
+export async function rechazarUnionDePosViejo(
+  db: Prisma.TransactionClient,
+  origen: { tableId: string | null; table?: { isTabSlot?: boolean | null } | null },
+  porCuenta: boolean,
+): Promise<void> {
+  if (porCuenta || !origen.tableId || origen.table?.isTabSlot !== true) return
+  const vivas = await db.order.count({ where: { tableId: origen.tableId, status: { notIn: [...ESTADOS_FUERA_DE_LA_MESA] } } })
+  if (vivas > 1) throw new ConflictError('Actualiza el POS para unir cuentas de barra separadas', 'TAB_SLOT_MERGE_NEEDS_UPDATE')
 }
 
 const INTENTOS = 3

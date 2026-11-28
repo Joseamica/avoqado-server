@@ -270,6 +270,11 @@ export async function getAvailableSlots(
     },
   })
 
+  // Una ficha de barra no se reserva (guardarla da 400 TAB_SLOT_NOT_ALLOWED): pedirla por id no ofrece horarios. Sin esto, el modo
+  // anterior seguía ofreciendo horarios con la lista de mesas vacía.
+  if (options.tableId && (await prisma.table.findFirst({ where: { id: options.tableId, venueId, isTabSlot: true }, select: { id: true } })))
+    return []
+
   // Get tables and staff for availability
   const [tables, staff] = await Promise.all([
     // Las fichas de barra (cuentas con nombre) no se reservan: ni en la lista ni pidiéndolas por id (la rama de abajo filtra esta lista).

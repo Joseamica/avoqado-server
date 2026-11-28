@@ -110,7 +110,7 @@ import { combinarContratos } from '../fiscal/contratoDePrecio'
 import { DESCUENTO_DEL_CLIENTE_SIN_AUTORIZACION, textoDelDescuentoSinPermiso } from '../shared/descuentoDelCliente.service'
 import { leerAutorizacionDelDescuentoConTope } from './permission-override.mobile.service'
 import { membresiaDeQuienLlama } from '../tpv/discount.tpv.service'
-import { FICHA_SOLO_SE_ABRE, nombreDeFicha, rechazarSiEsFicha } from '../tpv/fichas.service'
+import { FICHA_SOLO_SE_ABRE, nombreDeFicha, rechazarSiEsFicha, rechazarUnionDePosViejo } from '../tpv/fichas.service'
 import {
   apartarClientesDelFiado,
   clienteDelFiado,
@@ -4075,6 +4075,8 @@ export async function mergeOrdersInTransaction(
   targetOrderId: string,
   sourceOrderId: string,
   staffId?: string,
+  /** Sólo la ruta del POS y su cola: `porCuenta` = el POS nuevo une cuenta por cuenta (`rechazarUnionDePosViejo`). TPV y MCP no lo pasan. */
+  unir?: { porCuenta: boolean },
 ) {
   if (targetOrderId === sourceOrderId) {
     throw new BadRequestError('No se puede fusionar una cuenta consigo misma')
@@ -4131,6 +4133,7 @@ export async function mergeOrdersInTransaction(
         paymentStatus: true,
         tableId: true,
         customerName: true,
+        table: { select: { isTabSlot: true } },
         _count: { select: { items: true } },
         orderDiscounts: { select: { id: true }, take: 1 },
         serviceCharges: { where: { isAutomatic: false }, select: { id: true, isAutomatic: true }, take: 1 },
@@ -4141,6 +4144,7 @@ export async function mergeOrdersInTransaction(
   if (!target) throw new NotFoundError('Cuenta destino no encontrada')
   const validatedTargetId = target.id
   if (!source) throw new NotFoundError('Cuenta origen no encontrada')
+  if (unir) await rechazarUnionDePosViejo(tx, source, unir.porCuenta)
 
   for (const [order, label] of [
     [target, 'destino'],
@@ -4475,8 +4479,14 @@ export async function publishMergedOrders(
   })
 }
 
-export async function mergeOrders(venueId: string, targetOrderId: string, sourceOrderId: string, staffId?: string) {
-  const result = await withDeadlockRetry(tx => mergeOrdersInTransaction(tx, venueId, targetOrderId, sourceOrderId, staffId), {
+export async function mergeOrders(
+  venueId: string,
+  targetOrderId: string,
+  sourceOrderId: string,
+  staffId?: string,
+  unir?: { porCuenta: boolean },
+) {
+  const result = await withDeadlockRetry(tx => mergeOrdersInTransaction(tx, venueId, targetOrderId, sourceOrderId, staffId, unir), {
     etiqueta: 'mergeOrders',
     ...ORDER_LOCK_WAIT_BUDGET,
   })

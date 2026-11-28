@@ -189,4 +189,43 @@ describe('mergeOrders frees the source table even when the source order came fro
     })
     expect(result.tableFreed).toBe(true)
   })
+
+  // r5 #1: un POS viejo une TODAS las cuentas de la mesa que selecciona; en una ficha con dos cuentas vivas (dos clientes) eso las
+  // mezcla. El POS nuevo manda `porCuenta: true`; sin la marca, la ruta del POS y la cola rechazan con 409.
+  describe('ficha de barra con dos cuentas vivas', () => {
+    const enFicha = (vivas: number) => {
+      const base = prismaMock.order.findFirst.getMockImplementation() as any
+      prismaMock.order.findFirst.mockImplementation(async (args: any) => {
+        const row = await base(args)
+        return row && args?.where?.id === SPLIT_CHILD_SOURCE_ID ? { ...row, table: { isTabSlot: true } } : row
+      })
+      prismaMock.order.count.mockImplementation(async (args: any) => (args?.where?.tableId === SOURCE_TABLE_ID ? vivas : 0))
+    }
+
+    it('sin porCuenta ⇒ 409 TAB_SLOT_MERGE_NEEDS_UPDATE y no mueve nada', async () => {
+      enFicha(2)
+      await expect(mergeOrders(VENUE_ID, TARGET_ID, SPLIT_CHILD_SOURCE_ID, 'staff-1', { porCuenta: false })).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'TAB_SLOT_MERGE_NEEDS_UPDATE',
+        message: 'Actualiza el POS para unir cuentas de barra separadas',
+      })
+      expect(prismaMock.orderItem.updateMany).not.toHaveBeenCalled()
+    })
+
+    it('con porCuenta: true ⇒ une como siempre', async () => {
+      enFicha(2)
+      await expect(mergeOrders(VENUE_ID, TARGET_ID, SPLIT_CHILD_SOURCE_ID, 'staff-1', { porCuenta: true })).resolves.toBeDefined()
+      expect(prismaMock.orderItem.updateMany).toHaveBeenCalled()
+    })
+
+    it('una ficha con UNA cuenta viva, sin porCuenta ⇒ une como siempre', async () => {
+      enFicha(1)
+      await expect(mergeOrders(VENUE_ID, TARGET_ID, SPLIT_CHILD_SOURCE_ID, 'staff-1', { porCuenta: false })).resolves.toBeDefined()
+    })
+
+    it('quien no pasa la opción (TPV, MCP) ⇒ une como siempre', async () => {
+      enFicha(2)
+      await expect(mergeOrders(VENUE_ID, TARGET_ID, SPLIT_CHILD_SOURCE_ID, 'staff-1')).resolves.toBeDefined()
+    })
+  })
 })

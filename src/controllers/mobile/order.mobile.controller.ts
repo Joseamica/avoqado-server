@@ -1147,13 +1147,15 @@ export const mergeOrders = async (req: Request, res: Response, next: NextFunctio
   try {
     const { venueId, orderId } = req.params
     const { sourceOrderId } = req.body || {}
+    // El POS nuevo une cuenta por cuenta y lo dice; sin la marca, una ficha con dos cuentas vivas no se une (POS viejo, 409).
+    const unir = { porCuenta: req.body?.porCuenta === true }
     const staffId = (req as any).authContext?.userId as string | undefined
     if (!sourceOrderId || typeof sourceOrderId !== 'string') {
       return res.status(400).json({ success: false, message: 'sourceOrderId is required' })
     }
     const operation = parseHttpOperation(req.body)
     if (!operation) {
-      const result = await orderMobileService.mergeOrders(venueId, orderId, sourceOrderId, staffId)
+      const result = await orderMobileService.mergeOrders(venueId, orderId, sourceOrderId, staffId, unir)
       return res.json({ success: true, data: result })
     }
     if (!staffId) throw new UnauthorizedError('Autenticación requerida')
@@ -1162,7 +1164,7 @@ export const mergeOrders = async (req: Request, res: Response, next: NextFunctio
       throw new BadRequestError('Datos de operación inválidos', 'HTTP_OPERATION_INVALID')
     const manifest = parsed.data
     const reply = await executeHttpOperation({ venueId, actorId: staffId, operation, manifest }, async tx => {
-      const result = await orderMobileService.mergeOrdersInTransaction(tx, venueId, orderId, manifest.refs.sourceOrderId, staffId)
+      const result = await orderMobileService.mergeOrdersInTransaction(tx, venueId, orderId, manifest.refs.sourceOrderId, staffId, unir)
       return { audit: result, response: { status: 200, body: { success: true, data: result.data } }, affectedRefs: result.affectedRefs }
     })
     const result =

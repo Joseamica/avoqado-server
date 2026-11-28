@@ -1337,6 +1337,19 @@ async function applyOpenTable(
         ]),
       )
   if (localOrderId) localRefMap.set(localOrderId, order.id)
+  // La cuenta con nombre se abre SIEMPRE por la cola, también con red: como `/open`, la cuenta nueva de una ficha evalúa sus cargos
+  // automáticos («desde N comensales»), sin frenar la apertura si falla. La mesa normal sin red sigue sin evaluarlos (deuda aparte).
+  if (isNewOrder) {
+    try {
+      const mesa = await prisma.table.findFirst({ where: { id: tableId, venueId }, select: { isTabSlot: true } })
+      if (mesa?.isTabSlot) {
+        const { syncAutomaticServiceCharges } = await import('./service-charge.mobile.service')
+        await syncAutomaticServiceCharges(venueId, order.id)
+      }
+    } catch (error: any) {
+      logger.warn(`[POS SYNC] OPEN_TABLE: cargo automático de la ficha no se evaluó (no frena la apertura): ${error?.message}`)
+    }
+  }
   return {
     id: intent.id,
     status: 'ACKED',
@@ -2566,6 +2579,7 @@ async function applySplitBySeat(
  * MERGE_ORDERS — payload: {
  *   orderId | localOrderId,                    // cheque DESTINO (sobrevive)
  *   sourceOrderId | sourceLocalOrderId,        // cheque ORIGEN (se absorbe)
+ *   porCuenta?,                                // true: el POS nuevo une cuenta por cuenta (fichas de barra)
  * }
  *
  * Ambos lados aceptan id local porque offline se pueden fusionar dos cheques
@@ -2592,7 +2606,8 @@ async function applyMergeOrders(
   await assertOwnership(venueId, staffId, targetOrderId)
   await assertOwnership(venueId, staffId, sourceOrderId)
 
-  await orderMobileService.mergeOrders(venueId, targetOrderId, sourceOrderId, staffId)
+  // El POS nuevo une cuenta por cuenta (`porCuenta: true`); sin la marca, el 409 de POS viejo sale REJECTED (no es transitorio).
+  await orderMobileService.mergeOrders(venueId, targetOrderId, sourceOrderId, staffId, { porCuenta: intent.payload.porCuenta === true })
   const current = await prisma.order.findFirst({ where: { id: targetOrderId, venueId }, select: { version: true } })
   return {
     id: intent.id,

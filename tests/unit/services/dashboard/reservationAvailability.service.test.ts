@@ -1066,4 +1066,25 @@ describe('Reservation Availability · fichas de barra (isTabSlot)', () => {
       expect.objectContaining({ where: expect.objectContaining({ isTabSlot: false }) }),
     )
   })
+
+  // r5 #7: en el modo anterior (sin staff-aware) la consulta por id con una lista vacía seguía ofreciendo horarios; guardar con
+  // esa ficha da 400. Pedir una ficha por id ⇒ ningún horario.
+  it('pedir una ficha por id ⇒ ningún horario', async () => {
+    prismaMock.reservation.findMany.mockResolvedValue([])
+    prismaMock.table.findMany.mockResolvedValue([createMockTable()])
+    prismaMock.staff.findMany.mockResolvedValue([createMockStaff()])
+    prismaMock.table.findFirst.mockResolvedValue({ id: 'ficha-1' })
+    expect(await getSlots({ tableId: 'ficha-1', duration: 60 })).toEqual([])
+    expect(prismaMock.table.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ id: 'ficha-1', venueId: VENUE_ID, isTabSlot: true }) }),
+    )
+  })
+
+  it('regresión: pedir una mesa normal por id ⇒ sus horarios como siempre', async () => {
+    prismaMock.reservation.findMany.mockResolvedValue([])
+    prismaMock.table.findMany.mockResolvedValue([createMockTable()])
+    prismaMock.staff.findMany.mockResolvedValue([createMockStaff()])
+    prismaMock.table.findFirst.mockResolvedValue(null)
+    expect((await getSlots({ tableId: 'table-1', duration: 60 })).length).toBe(14)
+  })
 })

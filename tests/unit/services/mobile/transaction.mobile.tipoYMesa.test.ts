@@ -31,7 +31,7 @@ const pago = (order: Record<string, unknown> | null) => ({
 const pideTipoYMesa = expect.objectContaining({
   select: expect.objectContaining({
     order: expect.objectContaining({
-      select: expect.objectContaining({ type: true, table: { select: { number: true } } }),
+      select: expect.objectContaining({ type: true, customerName: true, table: { select: { number: true, isTabSlot: true } } }),
     }),
   }),
 })
@@ -112,5 +112,34 @@ describe('getTransactions · tipo de la orden y mesa (D4)', () => {
       ['pay_2', null, null],
     ])
     expect(prismaMock.payment.findMany).toHaveBeenCalledWith(pideTipoYMesa)
+  })
+})
+
+// r5 #8: la reimpresión desde Transacciones de una cuenta con nombre dice «Juan», como el recibo del cobro. `etiqueta` es aditivo y
+// tiene el mismo sentido que en cocina y en el detalle de la orden (`etiquetaDeCuenta`); `tableNumber` no cambia.
+describe('Transacciones · etiqueta de la cuenta (fichas de barra)', () => {
+  it('detalle: ficha con nombre ⇒ etiqueta «Juan» y tableNumber «Barra 3»', async () => {
+    prismaMock.payment.findFirst.mockResolvedValue(
+      pago({ orderNumber: '44', type: 'DINE_IN', customerName: 'Juan', table: { number: 'Barra 3', isTabSlot: true }, items: [] }),
+    )
+    const d = await getTransactionDetail('venue_1', 'pay_1')
+    expect([d.etiqueta, d.tableNumber]).toEqual(['Juan', 'Barra 3'])
+  })
+
+  it('lista: ficha ⇒ «Juan»; mesa normal ⇒ «Mesa 5»; sin orden ⇒ null', async () => {
+    prismaMock.$transaction.mockResolvedValue([
+      [
+        pago({ orderNumber: '44', type: 'DINE_IN', customerName: 'Juan', table: { number: 'Barra 3', isTabSlot: true } }),
+        { ...pago({ orderNumber: '42', type: 'DINE_IN', table: { number: '5', isTabSlot: false } }), id: 'pay_2' },
+        { ...pago(null), id: 'pay_3' },
+      ],
+      3,
+    ])
+    const r = await getTransactions('venue_1', 1, 20)
+    expect(r.data.map(t => [t.id, t.etiqueta, t.tableNumber])).toEqual([
+      ['pay_1', 'Juan', 'Barra 3'],
+      ['pay_2', 'Mesa 5', '5'],
+      ['pay_3', null, null],
+    ])
   })
 })

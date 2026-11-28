@@ -10,6 +10,9 @@ import prisma from '@/utils/prismaClient'
 import * as tableService from '@/services/tpv/table.tpv.service'
 import * as featureAccess from '@/middlewares/checkFeatureAccess.middleware'
 import * as tableOwnership from '@/middlewares/checkTableOwnership.middleware'
+import * as orderMobileService from '@/services/mobile/order.mobile.service'
+import * as serviceCharges from '@/services/mobile/service-charge.mobile.service'
+import { ConflictError } from '@/errors/AppError'
 
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
@@ -25,6 +28,7 @@ jest.mock('@/utils/prismaClient', () => ({
       deleteMany: jest.fn(),
     },
     order: { findFirst: jest.fn() },
+    table: { findFirst: jest.fn() },
     payment: { findUnique: jest.fn() },
     orderItem: { findMany: jest.fn() },
     kdsOrder: { findFirst: jest.fn() },
@@ -37,9 +41,12 @@ jest.mock('@/services/tpv/table.tpv.service', () => ({
   clearTable: jest.fn(),
 }))
 jest.mock('@/services/tpv/order.tpv.service', () => ({ addItemsToOrder: jest.fn() }))
-jest.mock('@/services/mobile/order.mobile.service', () => ({ payCashOrder: jest.fn() }))
+jest.mock('@/services/mobile/order.mobile.service', () => ({ payCashOrder: jest.fn(), mergeOrders: jest.fn() }))
 jest.mock('@/services/mobile/comp-item.mobile.service', () => ({ compWholeOrder: jest.fn() }))
-jest.mock('@/services/mobile/service-charge.mobile.service', () => ({ applyServiceCharge: jest.fn() }))
+jest.mock('@/services/mobile/service-charge.mobile.service', () => ({
+  applyServiceCharge: jest.fn(),
+  syncAutomaticServiceCharges: jest.fn(),
+}))
 jest.mock('@/services/promotions/promotion.service', () => ({ applyPromotionToOrder: jest.fn(), removeIntentPromotions: jest.fn() }))
 jest.mock('@/middlewares/checkFeatureAccess.middleware', () => ({ hasFeatureAccess: jest.fn() }))
 jest.mock('@/middlewares/checkTableOwnership.middleware', () => ({
@@ -152,5 +159,63 @@ describe('OPEN_TABLE — el mismo intent dos veces (respuesta perdida)', () => {
     const [segundo] = await abrir('i-repetido', { visitaNueva: true, customerName: 'Juan' }, Date.now() - 1_000)
     expect(segundo).toMatchObject({ id: 'i-repetido', status: 'ACKED', result: primero.result })
     expect(tableService.assignTable).toHaveBeenCalledTimes(1)
+  })
+})
+
+// r5 #2: el POS nuevo abre las cuentas con nombre SIEMPRE por la cola, también con red. La apertura en línea (`/open`) evalúa los
+// cargos automáticos («desde N comensales»); la cola, para una cuenta NUEVA en una ficha, hace lo mismo (sin frenar si falla).
+describe('OPEN_TABLE en una ficha — cargo automático por comensales', () => {
+  const mesa = (isTabSlot: boolean) => (prisma.table.findFirst as jest.Mock).mockResolvedValue({ isTabSlot })
+
+  it('cuenta nueva en una ficha ⇒ evalúa los cargos automáticos de esa cuenta', async () => {
+    mesa(true)
+    const acks = await abrir('i-cargo', { visitaNueva: true, customerName: 'Juan', covers: 8 }, Date.now() - 1_000)
+    expect(acks[0].status).toBe('ACKED')
+    expect(serviceCharges.syncAutomaticServiceCharges).toHaveBeenCalledWith(VENUE, 'cuenta-juan')
+  })
+
+  it('si evaluar el cargo falla, la apertura queda igual (ACKED)', async () => {
+    mesa(true)
+    ;(serviceCharges.syncAutomaticServiceCharges as jest.Mock).mockRejectedValue(new Error('boom'))
+    const acks = await abrir('i-cargo-falla', { visitaNueva: true, customerName: 'Juan' }, Date.now() - 1_000)
+    expect(acks[0]).toMatchObject({ status: 'ACKED', result: { orderId: 'cuenta-juan' } })
+  })
+
+  it('mesa normal ⇒ como hoy, sin evaluar (deuda aparte)', async () => {
+    mesa(false)
+    await abrir('i-mesa-normal', {}, Date.now() - 1_000)
+    expect(serviceCharges.syncAutomaticServiceCharges).not.toHaveBeenCalled()
+  })
+
+  it('cuenta que ya existía (adoptada) ⇒ sin evaluar', async () => {
+    mesa(true)
+    ;(tableService.assignTable as jest.Mock).mockResolvedValue({ order: { id: 'cuenta-juan', version: 3 }, isNewOrder: false })
+    await abrir('i-adoptada', { customerName: 'Juan' })
+    expect(serviceCharges.syncAutomaticServiceCharges).not.toHaveBeenCalled()
+  })
+})
+
+// r5 #1: Unir por la cola. El POS nuevo manda `porCuenta: true`; la cola lo pasa a la fusión. El rechazo por POS viejo es definitivo
+// (REJECTED, nunca RETRY: actualizar el POS no lo arregla un reintento).
+describe('MERGE_ORDERS — porCuenta', () => {
+  const unir = (id: string, payload: Record<string, unknown>) =>
+    processIntents(baseParams([{ id, type: 'MERGE_ORDERS', payload: { orderId: 'o-destino', sourceOrderId: 'o-origen', ...payload } }]))
+
+  it('sin la marca ⇒ la fusión recibe porCuenta: false', async () => {
+    await unir('m-sin', {})
+    expect(orderMobileService.mergeOrders).toHaveBeenCalledWith(VENUE, 'o-destino', 'o-origen', STAFF, { porCuenta: false })
+  })
+
+  it('con porCuenta: true ⇒ la fusión lo recibe', async () => {
+    await unir('m-con', { porCuenta: true })
+    expect(orderMobileService.mergeOrders).toHaveBeenCalledWith(VENUE, 'o-destino', 'o-origen', STAFF, { porCuenta: true })
+  })
+
+  it('el 409 de POS viejo ⇒ REJECTED con su código', async () => {
+    ;(orderMobileService.mergeOrders as jest.Mock).mockRejectedValue(
+      new ConflictError('Actualiza el POS para unir cuentas de barra separadas', 'TAB_SLOT_MERGE_NEEDS_UPDATE'),
+    )
+    const acks = await unir('m-viejo', {})
+    expect(acks[0]).toMatchObject({ status: 'REJECTED', errorCode: 'TAB_SLOT_MERGE_NEEDS_UPDATE' })
   })
 })
