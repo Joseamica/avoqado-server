@@ -23,6 +23,7 @@ import {
   kioskCheckInReservation,
 } from '@/services/reservation/kioskCheckIn.service'
 import { BadRequestError, UnauthorizedError } from '@/errors/AppError'
+import { kioscoConCodigo } from '@/services/reservation/kioskCapacidad'
 import { consumeKioskQr, issueKioskQrKey } from '@/services/reservation/kioskQr.service'
 import { createKioskPackCheckout, getAvailablePacks, getKioskPackCheckoutStatus } from '@/services/dashboard/creditPack.public.service'
 import { canVenueChargeOnline } from '@/services/payments/ecommerceCapability'
@@ -137,6 +138,11 @@ export async function checkInByCode(req: Request, res: Response, next: NextFunct
   }
 }
 
+const rosterQuery = z.object({
+  classSessionId: z.string().cuid().max(64).optional(),
+  cursor: z.string().cuid().max(64).optional(),
+})
+
 /**
  * GET /api/v1/mobile/venues/:venueId/kiosk/roster  (0.e)
  *
@@ -147,7 +153,11 @@ export async function kioskRoster(req: Request, res: Response, next: NextFunctio
   try {
     harden(res)
     const venueId = resolveVenueId(req)
-    res.json({ roster: await getKioskRoster({ venueId, now: new Date() }) })
+    const q = rosterQuery.safeParse(req.query)
+    if (!q.success) throw new BadRequestError('Solicitud incorrecta')
+    res.json({
+      roster: await getKioskRoster({ venueId, now: new Date(), conNombres: kioscoConCodigo(req.headers), ...q.data }),
+    })
   } catch (error) {
     next(error)
   }

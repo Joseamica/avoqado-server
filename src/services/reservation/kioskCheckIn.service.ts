@@ -37,7 +37,8 @@ import {
   RESERVATION_NOT_CHECKINABLE,
   venueOrganizationId,
 } from './checkIn.service'
-import { spotLabel } from './coachClass.service'
+import { spotLabel, spotLabelDelKiosco } from './coachClass.service'
+import { nombreCorto, pistaDelCorreo, pistaDelTelefono } from './kioskCapacidad'
 import { undoNoShow } from './undoNoShow.service'
 import { afterNoShowCorrection, notifyNoShowNeedsReview } from './noShowNotices.service'
 import { exigirSesionProbada, metodoDeLaSesion, type SesionDeLlegada } from './sesionDeLlegada'
@@ -319,7 +320,7 @@ function shortName(first?: string | null, last?: string | null): string {
 }
 
 /** "Ana Gómez" → "Ana G." */
-function shortNameFromFull(full?: string | null): string {
+export function shortNameFromFull(full?: string | null): string {
   const parts = (full ?? '').trim().split(/\s+/).filter(Boolean)
   if (parts.length === 0) return 'Invitado'
   return shortName(parts[0], parts.slice(1).join(' '))
@@ -670,6 +671,12 @@ export interface KioskRosterPerson {
   displayName: string
   checkedIn: boolean
   spotLabel: string | null
+  /** Lugares de esa reserva (un grupo cuenta varios). */
+  partySize: number
+  /** Últimos 2 dígitos del teléfono, para distinguir homónimas. Nunca el número. */
+  phoneHint: string | null
+  /** «an•••@gmail.com». Nunca el correo completo. */
+  emailHint: string | null
 }
 
 export interface KioskRoster {
@@ -677,36 +684,57 @@ export interface KioskRoster {
   startsAt: Date
   staffFirstName: string | null
   /**
-   * 🔴 Siempre vacío desde la asistencia verificada (16-nov-2026, decisión del founder del 15-nov: fijo para todos).
-   * Tocar un nombre dejaba a cualquiera marcar la llegada de otra (Mindform paga a sus coaches por lugar ocupado). El
-   * campo se queda para no romper a las apps viejas: pintan la lista vacía y el respaldo del teléfono.
+   * Vacío para las apps viejas (asistencia verificada, 16-nov-2026): siguen pintando el respaldo del teléfono. La app nueva
+   * (`x-kiosk-capabilities: checkin-code-v1`) recibe aquí la página de la clase, con nombre corto y pistas, y llega con un código.
    */
   people: KioskRosterPerson[]
-  /** Lugares de la clase que ya llegaron (suma de `partySize`). «3 de 8 ya llegaron», sin nombres. */
+  /** Lugares de la clase que ya llegaron (suma de `partySize`) sobre la clase COMPLETA, no sobre la página. */
   arrivedCount: number
-  /** Lugares reservados en la clase (llegaron o no). */
+  /** Lugares reservados en la clase (llegaron o no), sobre la clase completa. */
   expectedCount: number
   /** Cierre de la ventana (startsAt + tolerancia), con la hora del SERVIDOR. */
   closesAt: Date
   /** `closesAt − now` del servidor: el aparato cuenta desde aquí con su reloj monótono, nunca con su hora de pared. */
   closesInMs: number
+  /** La clase que se está listando (para pedir las páginas siguientes de ESA clase). Opcional para apps viejas. */
+  classSessionId?: string | null
+  /** Último `id` de la página, o null si no hay más. Opcional para apps viejas. */
+  nextCursor?: string | null
 }
 
-/** La clase (o cita) del kiosco ahora mismo: la que empieza primero dentro de la ventana. */
-export async function getKioskRoster(args: { venueId: string; now: Date }): Promise<KioskRoster | null> {
+const KIOSK_ROSTER_PAGE = 200
+const ROSTER_STATUSES: ReservationStatus[] = ['PENDING', 'CONFIRMED', 'CHECKED_IN']
+
+/**
+ * La clase (o cita) del kiosco ahora mismo: la que empieza primero dentro de la ventana.
+ * `conNombres` (app nueva): sólo clases, con su lista por páginas de 200 por `id`; `classSessionId` fija ESA clase mientras siga
+ * en ventana y sin cancelar. Los totales siempre salen de la clase completa.
+ */
+export async function getKioskRoster(args: {
+  venueId: string
+  now: Date
+  conNombres?: boolean
+  classSessionId?: string
+  cursor?: string
+}): Promise<KioskRoster | null> {
   const grace = (await getReservationSettings(args.venueId)).scheduling.noShowGraceMin
   const t = args.now.getTime()
+  const conNombres = args.conNombres === true
 
   const rows = await prisma.reservation.findMany({
     where: {
       venueId: args.venueId,
-      status: { in: ['PENDING', 'CONFIRMED', 'CHECKED_IN'] },
+      status: { in: ROSTER_STATUSES },
       // `evaluateKioskWindow` despejada para startsAt: now − tolerancia < startsAt ≤ now + 20 min.
       startsAt: { gt: new Date(t - grace * 60_000), lte: new Date(t + KIOSK_EARLY_CHECK_IN_MIN * 60_000) },
+      // D1: una clase cancelada (aunque alguien ya hubiera llegado) no tapa a la siguiente.
+      ...(conNombres || args.classSessionId
+        ? { classSessionId: args.classSessionId ?? { not: null }, classSession: { status: { not: 'CANCELLED' } } }
+        : { OR: [{ classSessionId: null }, { classSession: { status: { not: 'CANCELLED' } } }] }),
     },
     // Desempates fijos: dos clases a la misma hora no se turnan en la pantalla entre una consulta y otra.
     orderBy: [{ startsAt: 'asc' }, { classSessionId: 'asc' }, { id: 'asc' }],
-    take: 200, // ponytail: 200 reservas en 35 min nunca pasa; paginar si un negocio lo rebasa
+    take: args.classSessionId ? 1 : 200, // ponytail: 200 reservas en 35 min nunca pasa; la primera decide la clase
     select: {
       id: true,
       status: true,
@@ -724,19 +752,73 @@ export async function getKioskRoster(args: { venueId: string; now: Date }): Prom
 
   // Una clase = sus reservas; una cita suelta es su propio grupo. Gana la que empieza primero.
   const first = open[0]
-  const key = first.classSessionId ?? first.id
+  const sessionId = first.classSessionId
   const closesAt = new Date(first.startsAt.getTime() + grace * 60_000)
-  const deLaClase = open.filter(r => (r.classSessionId ?? r.id) === key)
+
+  let arrivedCount: number
+  let expectedCount: number
+  if (sessionId) {
+    // Sobre la clase COMPLETA, no sobre lo que alcanzó en la ventana ni sobre la página.
+    const por = await prisma.reservation.groupBy({
+      by: ['status'],
+      where: { venueId: args.venueId, classSessionId: sessionId, status: { in: ROSTER_STATUSES } },
+      _sum: { partySize: true },
+    })
+    expectedCount = por.reduce((n, g) => n + (g._sum.partySize ?? 0), 0)
+    arrivedCount = por.filter(g => g.status === 'CHECKED_IN').reduce((n, g) => n + (g._sum.partySize ?? 0), 0)
+  } else {
+    const deLaCita = open.filter(r => r.id === first.id)
+    arrivedCount = deLaCita.filter(r => r.status === 'CHECKED_IN').reduce((n, r) => n + (r.partySize ?? 1), 0)
+    expectedCount = deLaCita.reduce((n, r) => n + (r.partySize ?? 1), 0)
+  }
+
+  let people: KioskRosterPerson[] = []
+  let nextCursor: string | null = null
+  if (conNombres && sessionId) {
+    const page = await prisma.reservation.findMany({
+      where: {
+        venueId: args.venueId,
+        classSessionId: sessionId,
+        status: { in: ROSTER_STATUSES },
+        ...(args.cursor ? { id: { gt: args.cursor } } : {}),
+      },
+      orderBy: { id: 'asc' },
+      take: KIOSK_ROSTER_PAGE + 1,
+      select: {
+        id: true,
+        status: true,
+        partySize: true,
+        spotIds: true,
+        guestName: true,
+        customer: { select: { firstName: true, lastName: true, phone: true, email: true } },
+      },
+    })
+    const hayMas = page.length > KIOSK_ROSTER_PAGE
+    const pagina = page.slice(0, KIOSK_ROSTER_PAGE)
+    if (hayMas) nextCursor = pagina[pagina.length - 1].id
+    const layout = first.classSession?.product?.layoutConfig ?? first.product?.layoutConfig
+    people = pagina.map(r => ({
+      reservationId: r.id,
+      displayName: nombreCorto(r),
+      checkedIn: r.status === 'CHECKED_IN',
+      spotLabel: spotLabelDelKiosco(r.spotIds, layout),
+      partySize: r.partySize ?? 1,
+      phoneHint: pistaDelTelefono(r.customer?.phone),
+      emailHint: pistaDelCorreo(r.customer?.email),
+    }))
+  }
 
   return {
     classTitle: first.classSession?.product?.name ?? first.product?.name ?? 'Tu cita',
     startsAt: first.startsAt,
     staffFirstName: first.classSession?.assignedStaff?.firstName ?? first.assignedStaff?.firstName ?? null,
-    people: [],
-    arrivedCount: deLaClase.filter(r => r.status === 'CHECKED_IN').reduce((n, r) => n + (r.partySize ?? 1), 0),
-    expectedCount: deLaClase.reduce((n, r) => n + (r.partySize ?? 1), 0),
+    people,
+    arrivedCount,
+    expectedCount,
     closesAt,
     closesInMs: closesAt.getTime() - t, // > 0: el filtro de la ventana ya lo garantiza
+    classSessionId: sessionId,
+    nextCursor,
   }
 }
 

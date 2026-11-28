@@ -37,6 +37,13 @@ import { getKioskRoster, kioskCheckInReservation } from '@/services/reservation/
  * manda rango), nunca devuelve teléfono ni correo, y el check-in usa la hora del TOQUE
  * (`closesAt − msBeforeClose`), sin ningún reloj del aparato.
  */
+/** Lo que devuelve el groupBy por estado: `llegaron` lugares CHECKED_IN y `faltan` CONFIRMED. */
+function grupos(llegaron: number, faltan: number) {
+  return [
+    { status: 'CHECKED_IN', _sum: { partySize: llegaron } },
+    { status: 'CONFIRMED', _sum: { partySize: faltan } },
+  ]
+}
 const checkInReservationAndOpenOrder = realWrapper as jest.MockedFunction<typeof realWrapper>
 const undoNoShow = realUndo as jest.MockedFunction<typeof realUndo>
 const V = 'venue-1'
@@ -64,6 +71,7 @@ beforeEach(() => {
   undoNoShow.mockReset()
   prismaMock.reservation.findMany.mockReset()
   prismaMock.reservation.findFirst.mockReset()
+  prismaMock.reservation.groupBy.mockReset()
   prismaMock.reservationNoShowCorrection.findFirst.mockReset()
   prismaMock.notification.findFirst.mockReset()
   prismaMock.venue.findUniqueOrThrow.mockResolvedValue({ organizationId: 'org-1' } as any)
@@ -98,6 +106,7 @@ describe('getKioskRoster', () => {
       row({ id: 'r2', status: 'CONFIRMED', spotIds: [], customer: null, guestName: 'Luis Pérez Gómez', partySize: 2 }),
       row({ id: 'r3', status: 'CONFIRMED', startsAt: new Date('2026-10-28T19:15:00.000Z'), classSessionId: 's2' }),
     ] as any)
+    prismaMock.reservation.groupBy.mockResolvedValue(grupos(1, 2) as any)
 
     const r = await getKioskRoster({ venueId: V, now })
 
@@ -114,6 +123,83 @@ describe('getKioskRoster', () => {
     const select = prismaMock.reservation.findMany.mock.calls[0][0].select as any
     expect(select.customer).toBeUndefined()
     expect(select.guestName).toBeUndefined()
+  })
+
+  it('sin encabezado (conNombres=false): people [] y los conteos de hoy, sin leer la página', async () => {
+    prismaMock.reservation.findMany.mockResolvedValue([row()] as any)
+    prismaMock.reservation.groupBy.mockResolvedValue(grupos(1, 2) as any)
+    const r = await getKioskRoster({ venueId: V, now, conNombres: false })
+    expect(r!.people).toEqual([])
+    expect(r!.nextCursor).toBeNull()
+    expect(r!.expectedCount).toBe(3)
+    expect(prismaMock.reservation.findMany).toHaveBeenCalledTimes(1)
+  })
+
+  const abierta = (over = {}) => row({ partySize: 1, customer: { firstName: 'Ana', lastName: 'Pérez', phone: '5512345665', email: 'ana@gmail.com' }, ...over })
+
+  it('con encabezado: «Ana P.» aunque el nombre entero venga en firstName; sin teléfono ni correo completos; spotLabel por id', async () => {
+    prismaMock.reservation.findMany
+      .mockResolvedValueOnce([row()] as any)
+      .mockResolvedValueOnce([
+        abierta({ customer: { firstName: 'Ana Pérez', lastName: '', phone: '5512345665', email: 'ana@gmail.com' } }),
+      ] as any)
+    prismaMock.reservation.groupBy.mockResolvedValue(grupos(0, 1) as any)
+    const r = await getKioskRoster({ venueId: V, now, conNombres: true })
+    expect(r!.people).toEqual([
+      { reservationId: 'r1', displayName: 'Ana P.', checkedIn: true, spotLabel: 'Tapete 4', partySize: 1, phoneHint: '65', emailHint: 'an•••@gmail.com' },
+    ])
+    expect(JSON.stringify(r)).not.toContain('5512345665')
+    expect(JSON.stringify(r)).not.toContain('ana@gmail.com')
+  })
+
+  it('con encabezado: sólo reservas de clase (una cita suelta no sale) y la clase cancelada no cuenta (D1), con y sin nombres', async () => {
+    prismaMock.reservation.findMany.mockResolvedValue([])
+    await getKioskRoster({ venueId: V, now, conNombres: true })
+    expect(prismaMock.reservation.findMany.mock.calls[0][0].where).toEqual(
+      expect.objectContaining({ classSessionId: { not: null }, classSession: { status: { not: 'CANCELLED' } } }),
+    )
+    prismaMock.reservation.findMany.mockClear()
+    await getKioskRoster({ venueId: V, now, conNombres: false })
+    expect(prismaMock.reservation.findMany.mock.calls[0][0].where).toEqual(
+      expect.objectContaining({ OR: [{ classSessionId: null }, { classSession: { status: { not: 'CANCELLED' } } }] }),
+    )
+  })
+
+  it('con classSessionId usa ESA clase (misma ventana y sin cancelar)', async () => {
+    prismaMock.reservation.findMany.mockResolvedValue([])
+    await expect(getKioskRoster({ venueId: V, now, conNombres: true, classSessionId: 's9' })).resolves.toBeNull()
+    expect(prismaMock.reservation.findMany.mock.calls[0][0].where).toEqual(
+      expect.objectContaining({ classSessionId: 's9', classSession: { status: { not: 'CANCELLED' } } }),
+    )
+  })
+
+  it('clase de 401 lugares: páginas de 200/200/1 con nextCursor, sin repetidos ni huecos; totales completos en cada página', async () => {
+    const ids = Array.from({ length: 401 }, (_, i) => `r${String(i).padStart(3, '0')}`)
+    const todas = ids.map(id => abierta({ id, status: 'CONFIRMED' }))
+    // Reserva de 3 lugares llegada + 398 de 1 ⇒ 3 llegadas, 401 esperados.
+    prismaMock.reservation.groupBy.mockResolvedValue(grupos(3, 398) as any)
+    prismaMock.reservation.findMany.mockImplementation((async (a: any) => {
+      if (a.take === 200 || a.take === 1) return [row()] // elegir la clase
+      const gt = a.where.id?.gt
+      return todas.filter(r => !gt || r.id > gt).slice(0, a.take)
+    }) as any)
+
+    const vistos: string[] = []
+    let cursor: string | undefined
+    const tamanos: number[] = []
+    for (;;) {
+      const r = await getKioskRoster({ venueId: V, now, conNombres: true, cursor })
+      expect(r!.arrivedCount).toBe(3)
+      expect(r!.expectedCount).toBe(401)
+      tamanos.push(r!.people.length)
+      vistos.push(...r!.people.map(p => p.reservationId))
+      if (!r!.nextCursor) break
+      cursor = r!.nextCursor
+    }
+    expect(tamanos).toEqual([200, 200, 1])
+    expect(vistos).toEqual(ids)
+    const orden = prismaMock.reservation.findMany.mock.calls.find(c => c[0].take === 201)![0]
+    expect(orden.orderBy).toEqual({ id: 'asc' })
   })
 })
 
