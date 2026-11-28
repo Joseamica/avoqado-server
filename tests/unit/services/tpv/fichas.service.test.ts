@@ -69,6 +69,41 @@ describe('asegurarFichasLibres', () => {
   })
 })
 
+describe('asegurarFichasLibres — carreras', () => {
+  it('ante P2002 rehace la transacción completa y recalcula los números', async () => {
+    fichasTotal = 30
+    fichasLibres = 9
+    existentes = Array.from({ length: 30 }, (_, i) => `Barra ${i + 1}`)
+    prismaMock.table.createMany.mockRejectedValueOnce({ code: 'P2002' })
+    expect(await asegurarFichasLibres(VENUE)).toEqual({ creadas: 1, libres: 10 })
+    expect(prismaMock.$transaction).toHaveBeenCalledTimes(2)
+    expect(prismaMock.table.createMany).toHaveBeenCalledTimes(2)
+  })
+
+  it('tras 3 P2002 seguidos propaga el error; otro error no se reintenta', async () => {
+    fichasTotal = 30
+    fichasLibres = 9
+    prismaMock.table.createMany.mockRejectedValue({ code: 'P2002' })
+    await expect(asegurarFichasLibres(VENUE)).rejects.toMatchObject({ code: 'P2002' })
+    expect(prismaMock.$transaction).toHaveBeenCalledTimes(3)
+    jest.clearAllMocks()
+    prismaMock.$queryRaw.mockResolvedValue([])
+    prismaMock.table.count.mockImplementation(async (a: any) => (a.where.orders ? 9 : 30))
+    prismaMock.table.findMany.mockResolvedValue([] as any)
+    prismaMock.table.createMany.mockRejectedValue(new Error('boom'))
+    await expect(asegurarFichasLibres(VENUE)).rejects.toThrow('boom')
+    expect(prismaMock.$transaction).toHaveBeenCalledTimes(1)
+  })
+
+  it('con fichas (total>0) y <10 libres, salta números tomados por el plano', async () => {
+    fichasTotal = 12
+    fichasLibres = 8
+    existentes = ['Barra 1', 'Barra 2', 'Barra 13', 'Barra 14']
+    await asegurarFichasLibres(VENUE)
+    expect(creados().map((f: any) => f.number)).toEqual(['Barra 3', 'Barra 4'])
+  })
+})
+
 describe('siguienteNumeroDeFicha', () => {
   it('se salta «Barra 3» del plano (o archivada) y cualquier hueco ocupado', async () => {
     existentes = ['Barra 1', 'Barra 2', 'Barra 3', 'Barra 5']
@@ -107,6 +142,21 @@ describe('liberarNumeroDeFicha', () => {
     prismaMock.order.count.mockResolvedValue(1)
     expect(await liberarNumeroDeFicha(prismaMock, VENUE, 'Barra 3')).toBe('ocupada')
     expect(prismaMock.table.update).not.toHaveBeenCalled()
+  })
+
+  it('toma el candado y bloquea la fila de la ficha ANTES de contar sus cuentas', async () => {
+    const orden: string[] = []
+    prismaMock.$queryRaw.mockImplementation(async (q: any) => {
+      orden.push(q.join('?').includes('pg_advisory_xact_lock') ? 'candado' : 'fila')
+      return []
+    })
+    prismaMock.table.findFirst.mockResolvedValue({ id: 'f3', status: 'AVAILABLE' } as any)
+    prismaMock.order.count.mockImplementation(async () => {
+      orden.push('count')
+      return 0
+    })
+    await liberarNumeroDeFicha(prismaMock, VENUE, 'Barra 3')
+    expect(orden).toEqual(['candado', 'fila', 'count'])
   })
 
   it('ficha RESERVED → ocupada', async () => {
