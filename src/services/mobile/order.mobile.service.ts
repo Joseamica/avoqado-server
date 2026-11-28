@@ -1,4 +1,5 @@
 import { bloquearCuentaParaEditar, rechazarSiCuentaAnuladaEnTx } from '../shared/cuentaCancelada'
+import { etiquetaDeCuenta } from '../../utils/etiquetaDeCuenta'
 import { filtroPorFolio } from '@/services/shared/filtroPorFolio'
 import { inventarioDelExtra, type InventarioDelExtra } from '@/services/inventory/inventarioDelExtra'
 import type { ValesSoltados } from './areaTicketV7.mobile.service'
@@ -596,6 +597,8 @@ export interface OrderDetailResponse {
    *  staffId para pintar read-only cuando enforceTableOwnership está encendido. */
   waiter: { id: string; name: string } | null
   customerName: string | null
+  /** Aditivo: cómo se llama la mesa de la cuenta (la ficha de barra enseña el nombre de la cuenta); null sin mesa. */
+  etiqueta?: string | null
   /** Attached customer (Cliente tab) — needed to read their loyalty balance. */
   customerId: string | null
   specialRequests: string | null
@@ -2892,6 +2895,7 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
       venueId,
     },
     include: {
+      table: { select: { number: true, isTabSlot: true } },
       servedBy: {
         select: { firstName: true, lastName: true },
       },
@@ -3016,6 +3020,7 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
         }
       : null,
     customerName: flattenedOrder.customerName,
+    etiqueta: etiquetaDeCuenta(flattenedOrder),
     // The ATTACHED customer (Cliente tab). Additive: the POS needs it to read
     // that customer's loyalty balance for "Recompensas".
     customerId: flattenedOrder.customerId ?? null,

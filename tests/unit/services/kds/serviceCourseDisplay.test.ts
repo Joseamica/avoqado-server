@@ -25,3 +25,15 @@ it('kitchen keeps a renamed immediate label and a removed standard course by lin
     expect.objectContaining({ select: expect.objectContaining({ serviceCourse: true }) }),
   )
 })
+
+it('kitchen gets the account name for a bar slot (etiqueta) and keeps tableNumber', async () => {
+  prismaMock.order.findMany.mockResolvedValue([
+    { id: 'o1', type: 'DINE_IN', status: 'CONFIRMED', customerName: 'Juan', table: { number: 'Barra 7', isTabSlot: true } },
+    { id: 'o2', type: 'DINE_IN', status: 'CONFIRMED', customerName: null, table: { number: '5', isTabSlot: false } },
+  ])
+  prismaMock.orderItem.findMany.mockResolvedValue([])
+  const db = { ...prismaMock, deliveryLineAction: { findMany: jest.fn().mockResolvedValue([]) } }
+  const ventas = await ventasDeComandas(db as any, 'venue', [{ orderId: 'o1' }, { orderId: 'o2' }] as any)
+  expect(ventas.get('o1')).toEqual(expect.objectContaining({ tableNumber: 'Barra 7', etiqueta: 'Juan' }))
+  expect(ventas.get('o2')).toEqual(expect.objectContaining({ tableNumber: '5', etiqueta: 'Mesa 5' }))
+})

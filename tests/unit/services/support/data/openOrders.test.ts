@@ -107,3 +107,18 @@ it('params: always the same, whatever day the person said (no refusal of its own
   const request: DataRequest = { capability: 'open_orders', day: 'other', amount: '850', time: '14:00', otherVenue: false }
   expect(openOrders.params(request, '¿qué cuentas tengo abiertas?', scope)).toEqual({ ok: true, value: {} })
 })
+
+it('a bar slot is named by its account («Juan»), a normal table stays «Mesa N»', () =>
+  expect(
+    render([
+      { ...row(at('12:40'), 'DINE_IN', 'Barra 7'), etiqueta: 'Juan' },
+      { ...row(at('13:05'), 'DINE_IN', '2'), etiqueta: 'Mesa 2' },
+    ]),
+  ).toBe(
+    [
+      'Cuentas abiertas de los últimos 7 días en Flautas Coyoacán (corte 14:32): 2.',
+      'Juan · hoy 12:40',
+      'Mesa 2 · hoy 13:05',
+      'Los montos están en el panel.',
+    ].join('\n'),
+  ))
