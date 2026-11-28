@@ -23,7 +23,7 @@ import { getReservationSettings } from '@/services/dashboard/reservationSettings
 import { RESERVATION_INCLUDE } from '@/services/dashboard/reservation.dashboard.service'
 import { resolveServicesMany } from '@/services/reservation/reservation-services.resolver'
 import { createOrderFromReservation } from '@/services/reservation/createOrderFromReservation'
-import { withSerializableRetry } from '@/utils/serializableRetry'
+import { type TxConReintento, withDeadlockRetry, withSerializableRetry } from '@/utils/serializableRetry'
 import { ORDER_LOCK_WAIT_BUDGET } from '@/services/shared/paymentShiftClaim'
 import { onVenueCheckIn } from '@/services/aggregators/core/visitHook'
 
@@ -189,11 +189,15 @@ export async function bloquearClaseYReserva(
 /** Vueltas extra cuando la reserva se movió de clase a media transacción; después, 409. */
 const VUELTAS_SI_SE_MOVIO = 3
 
-/** `prisma.$transaction(fn)` del kiosco: si la reserva se movió de clase (`ReservaMovidaError`), empieza otra vez desde cero. */
-export async function enTxDelKiosco<T>(fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+/**
+ * La transacción del kiosco: si la reserva se movió de clase (`ReservaMovidaError`), empieza otra vez desde cero. Abre con
+ * `withDeadlockRetry` (la misma llamada a `$transaction` de antes) porque el código bloquea la ficha `Customer` (S5b): un
+ * bloqueo mutuo también se repite completo. Por eso los cuerpos no tienen efectos fuera de la base.
+ */
+export async function enTxDelKiosco<T>(fn: (tx: TxConReintento) => Promise<T>): Promise<T> {
   for (let vuelta = 0; ; vuelta++) {
     try {
-      return await prisma.$transaction(fn)
+      return await withDeadlockRetry(tx => fn(tx), { etiqueta: 'enTxDelKiosco' })
     } catch (err) {
       if (!(err instanceof ReservaMovidaError)) throw err
       if (vuelta >= VUELTAS_SI_SE_MOVIO) throw new ConflictError('La reservación cambió. Intenta otra vez.', RESERVATION_NOT_CHECKINABLE)

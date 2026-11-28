@@ -25,6 +25,7 @@ import {
 import { BadRequestError, UnauthorizedError } from '@/errors/AppError'
 import { kioscoConCodigo } from '@/services/reservation/kioskCapacidad'
 import { consumeKioskQr, issueKioskQrKey } from '@/services/reservation/kioskQr.service'
+import { requestKioskCode } from '@/services/reservation/kioskCheckInCode.service'
 import { createKioskPackCheckout, getAvailablePacks, getKioskPackCheckoutStatus } from '@/services/dashboard/creditPack.public.service'
 import { canVenueChargeOnline } from '@/services/payments/ecommerceCapability'
 
@@ -204,6 +205,28 @@ export async function kioskReservationCheckIn(req: Request, res: Response, next:
       byStaffId: req.authContext?.userId ?? null,
     })
     res.json(out)
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
+ * POST /api/v1/mobile/venues/:venueId/kiosk/reservations/:reservationId/code  (hz:d46b99a0)
+ *
+ * Pedir (o «Reenviar») el código de llegada. Sin body → 200 `KioskCodeRequestResult`. Sólo la app nueva del kiosco
+ * (`x-kiosk-capabilities: checkin-code-v1`); sin el encabezado, 400 `KIOSK_CAPABILITY_REQUIRED`.
+ * 404 CHECK_IN_NOT_FOUND · 409 RESERVATION_NOT_CHECKINABLE · 422 CHECK_IN_OUTSIDE_WINDOW · 429.
+ */
+export async function kioskReservationCode(req: Request, res: Response, next: NextFunction) {
+  try {
+    harden(res)
+    const venueId = resolveVenueId(req)
+    if (!kioscoConCodigo(req.headers)) {
+      throw new BadRequestError('Esta versión del kiosco no pide códigos de llegada', 'KIOSK_CAPABILITY_REQUIRED')
+    }
+    const aparato = (req.header('x-device-id') ?? '').trim().slice(0, 100)
+    const scopes = [...(req.ip ? [`ip:${req.ip}`] : []), ...(aparato ? [`aparato:${aparato}`] : [])]
+    res.json(await requestKioskCode({ venueId, reservationId: req.params.reservationId, now: new Date(), scopes }))
   } catch (error) {
     next(error)
   }

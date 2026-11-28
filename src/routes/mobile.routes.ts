@@ -4788,6 +4788,13 @@ router.post(
   checkPermission('self-service:check-in'),
   kioskCheckInController.kioskReservationCheckIn,
 )
+// hz:d46b99a0 — pedir (o reenviar) el código de llegada: un solo código por reserva y clase, 3 entregas.
+router.post(
+  '/venues/:venueId/kiosk/reservations/:reservationId/code',
+  authenticateTokenMiddleware,
+  checkPermission('self-service:check-in'),
+  kioskCheckInController.kioskReservationCode,
+)
 router.post(
   '/venues/:venueId/kiosk/check-in',
   authenticateTokenMiddleware,

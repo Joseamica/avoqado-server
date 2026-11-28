@@ -17,6 +17,8 @@ jest.mock('@/services/reservation/createOrderFromReservation', () => ({
 jest.mock('@/utils/serializableRetry', () => ({
   __esModule: true,
   withSerializableRetry: jest.fn((fn: any) => fn({})),
+  // enTxDelKiosco abre con la red por traba real, sobre el `prisma.$transaction` falso de la prueba.
+  withDeadlockRetry: jest.requireActual('@/utils/serializableRetry').withDeadlockRetry,
 }))
 
 import { prismaMock } from '@tests/__helpers__/setup'
