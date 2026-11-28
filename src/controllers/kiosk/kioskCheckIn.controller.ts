@@ -138,10 +138,13 @@ export async function checkInByCode(req: Request, res: Response, next: NextFunct
   }
 }
 
-const rosterQuery = z.object({
-  classSessionId: z.string().cuid().max(64).optional(),
-  cursor: z.string().cuid().max(64).optional(),
-})
+// Sin `.cuid()`: puede haber ids viejos con otro formato y un 400 falso dejaría la lista vacía.
+const rosterQuery = z
+  .object({
+    classSessionId: z.string().min(1).max(64).optional(),
+    cursor: z.string().min(1).max(64).optional(),
+  })
+  .refine(q => !q.cursor || q.classSessionId, 'cursor sin classSessionId')
 
 /**
  * GET /api/v1/mobile/venues/:venueId/kiosk/roster  (0.e)

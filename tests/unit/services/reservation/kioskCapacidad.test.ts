@@ -20,6 +20,7 @@ describe('nombreCorto y pistas', () => {
     expect(nombreCorto({ customer: { firstName: 'Ana', lastName: 'Pérez' } })).toBe('Ana P.')
     expect(nombreCorto({ customer: null, guestName: 'Luis Pérez Gómez' })).toBe('Luis P.')
     expect(nombreCorto({})).toBe('Invitado')
+    expect(nombreCorto({ customer: { firstName: '', lastName: null }, guestName: 'Rosa Díaz' })).toBe('Rosa D.')
   })
   it('pistas', () => {
     expect(pistaDelTelefono('5512345665')).toBe('65')
@@ -27,7 +28,8 @@ describe('nombreCorto y pistas', () => {
     expect(pistaDelTelefono('5')).toBeNull()
     expect(pistaDelTelefono(null)).toBeNull()
     expect(pistaDelCorreo('ana@gmail.com')).toBe('an•••@gmail.com')
-    expect(pistaDelCorreo('a@x.mx')).toBe('a•••@x.mx')
+    expect(pistaDelCorreo('a@x.mx')).toBe('•••@x.mx')
+    expect(pistaDelCorreo('ab@x.mx')).toBe('•••@x.mx')
     expect(pistaDelCorreo('sin-arroba')).toBeNull()
     expect(pistaDelCorreo(null)).toBeNull()
   })

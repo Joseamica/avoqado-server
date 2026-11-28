@@ -38,7 +38,7 @@ import {
   venueOrganizationId,
 } from './checkIn.service'
 import { spotLabel, spotLabelDelKiosco } from './coachClass.service'
-import { nombreCorto, pistaDelCorreo, pistaDelTelefono } from './kioskCapacidad'
+import { nombreCorto, pistaDelCorreo, pistaDelTelefono, shortName, shortNameFromFull } from './kioskCapacidad'
 import { undoNoShow } from './undoNoShow.service'
 import { afterNoShowCorrection, notifyNoShowNeedsReview } from './noShowNotices.service'
 import { exigirSesionProbada, metodoDeLaSesion, type SesionDeLlegada } from './sesionDeLlegada'
@@ -309,21 +309,6 @@ export async function consumeKioskCheckInChallenge(args: {
   })
 
   return { outcome: result.outcome, reservationId: target.id }
-}
-
-/** "Ana", "Gómez" → "Ana G." */
-function shortName(first?: string | null, last?: string | null): string {
-  const f = (first ?? '').trim()
-  const l = (last ?? '').trim()
-  if (!f && !l) return 'Invitado'
-  return l ? `${f} ${l[0].toUpperCase()}.` : f
-}
-
-/** "Ana Gómez" → "Ana G." */
-export function shortNameFromFull(full?: string | null): string {
-  const parts = (full ?? '').trim().split(/\s+/).filter(Boolean)
-  if (parts.length === 0) return 'Invitado'
-  return shortName(parts[0], parts.slice(1).join(' '))
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

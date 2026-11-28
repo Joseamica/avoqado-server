@@ -57,3 +57,20 @@ describe('POST …/kiosk/reservations/:reservationId/check-in — cuerpo', () =>
     )
   })
 })
+
+describe('GET …/kiosk/roster — parámetros', () => {
+  async function roster(query: any, headers: any = {}) {
+    const { kioskRoster } = await import('@/controllers/kiosk/kioskCheckIn.controller')
+    const req: any = { params: { venueId: 'venue-1' }, query, headers, authContext: { venueId: 'venue-1' } }
+    const res: any = { setHeader: jest.fn(), json: jest.fn() }
+    const next = jest.fn()
+    await kioskRoster(req, res, next)
+    return next.mock.calls[0]?.[0]
+  }
+  it('cursor sin classSessionId ⇒ 400', async () => {
+    expect(await roster({ cursor: 'abc' })).toMatchObject({ statusCode: 400 })
+  })
+  it('ids con formato viejo (no cuid) no dan 400 falso', async () => {
+    expect(await roster({ classSessionId: 'viejo-1', cursor: 'r_9' })).not.toMatchObject({ statusCode: 400 })
+  })
+})

@@ -188,7 +188,7 @@ describe('getKioskRoster', () => {
     let cursor: string | undefined
     const tamanos: number[] = []
     for (;;) {
-      const r = await getKioskRoster({ venueId: V, now, conNombres: true, cursor })
+      const r = await getKioskRoster({ venueId: V, now, conNombres: true, classSessionId: 's1', cursor })
       expect(r!.arrivedCount).toBe(3)
       expect(r!.expectedCount).toBe(401)
       tamanos.push(r!.people.length)
