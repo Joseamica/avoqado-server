@@ -1,0 +1,29 @@
+// src/services/shared/redondeoDeEfectivo.ts
+
+/**
+ * Redondeo de efectivo configurable: el negocio elige cómo se redondea el cobro EN EFECTIVO al $0.50 (apagado · abajo ·
+ * cercano · arriba). La venta queda exacta; el ajuste `r` (centavos, con signo) es del cajón, como el «cash rounding» de Square.
+ *
+ * 🔴 El POS es el ÚNICO que decide `r` (con su copia espejo en Kotlin, `RedondeoDeEfectivo.kt`, y los mismos vectores de
+ * `tests/fixtures/redondeo-de-efectivo-casos.json`). El SERVIDOR sólo comprueba que el `r` recibido sea el que da el modo con que
+ * el aparato lo calculó (`esRedondeoValido`), nunca lo recalcula con el modo vigente.
+ */
+
+export type CashRoundingModeTS = 'OFF' | 'DOWN' | 'NEAREST' | 'UP'
+
+const PASO_CENTS = 50
+
+/** Ajuste en centavos con signo para cobrar `dueCents` en efectivo. «Nunca a $0»: si dejaría el cobro en 0, no se redondea. */
+export function redondearEfectivo(dueCents: number, mode: CashRoundingModeTS): number {
+  const resto = dueCents % PASO_CENTS
+  if (dueCents <= 0 || resto === 0 || mode === 'OFF') return 0
+  const r = mode === 'DOWN' ? -resto : mode === 'UP' ? PASO_CENTS - resto : resto < PASO_CENTS / 2 ? -resto : PASO_CENTS - resto
+  return dueCents + r <= 0 ? 0 : r
+}
+
+/** `r = 0` siempre vale (abono, app vieja, modo apagado); si no, sólo el redondeo real del modo del aparato. */
+export function esRedondeoValido(dueCents: number, r: number, mode: CashRoundingModeTS | null | undefined): boolean {
+  if (r === 0) return true
+  if (!mode || mode === 'OFF') return false
+  return r === redondearEfectivo(dueCents, mode)
+}
