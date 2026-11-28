@@ -25,6 +25,7 @@ import { getReservationSettings } from '@/services/dashboard/reservationSettings
 import {
   activityActorFields,
   checkInReservation,
+  ClaseCanceladaError,
   enTxDelKiosco,
   evaluateKioskWindow,
   KIOSK_EARLY_CHECK_IN_MIN,
@@ -217,6 +218,8 @@ export async function consumeKioskQr(args: {
       return { outcome: out.outcome, reservationId: target.id }
     } catch (err) {
       if (err instanceof QrYaPresentado) return yaPresentado()
+      // D1: en una clase cancelada no hay «No asistió» que corregir.
+      if (err instanceof ClaseCanceladaError) throw err
       // El «No asistió» automático le ganó entre la lectura y el check-in: se corrige abajo.
       if (!(err instanceof ConflictError) || err.code !== RESERVATION_NOT_CHECKINABLE) throw err
     }

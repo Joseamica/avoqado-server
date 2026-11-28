@@ -150,6 +150,13 @@ export function checkInMethodFor(input: {
 /** hz:d46b99a0:D1 — el kiosco no registra llegadas ni corrige «No asistió» en una clase cancelada. */
 export const CLASE_CANCELADA_MSG = 'La clase se canceló: esta llegada ya no se registra.'
 
+/** El 409 de D1. Clase propia para que los caminos del kiosco la reconozcan sin comparar el texto. */
+export class ClaseCanceladaError extends ConflictError {
+  constructor() {
+    super(CLASE_CANCELADA_MSG, RESERVATION_NOT_CHECKINABLE)
+  }
+}
+
 /** La reserva cambió de clase entre la lectura y el candado: la transacción se deshace y `enTxDelKiosco` vuelve a empezar. */
 export class ReservaMovidaError extends Error {}
 
@@ -170,7 +177,7 @@ export async function bloquearClaseYReserva(
   if (classSessionId) {
     const [clase] = await tx.$queryRaw<{ status: string }[]>`
       SELECT status FROM "ClassSession" WHERE id = ${classSessionId} FOR SHARE`
-    if (clase?.status === 'CANCELLED') throw new ConflictError(CLASE_CANCELADA_MSG, RESERVATION_NOT_CHECKINABLE)
+    if (clase?.status === 'CANCELLED') throw new ClaseCanceladaError()
   }
   const [fila] = await tx.$queryRaw<{ classSessionId: string | null }[]>`
     SELECT "classSessionId" FROM "Reservation" WHERE id = ${reservationId} AND "venueId" = ${venueId} FOR UPDATE`

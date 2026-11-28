@@ -24,6 +24,7 @@ import { prismaMock } from '@tests/__helpers__/setup'
 import { ConflictError, ValidationError } from '@/errors/AppError'
 import {
   CHECK_IN_OUTSIDE_WINDOW,
+  ClaseCanceladaError,
   RESERVATION_NOT_CHECKINABLE,
   checkInReservationAndOpenOrder as realWrapper,
 } from '@/services/reservation/checkIn.service'
@@ -229,6 +230,22 @@ describe('kioskCheckInReservation', () => {
       expect(prismaMock.activityLog.create).not.toHaveBeenCalled() // ni el rastro de «no se pudo»
     },
   )
+
+  it('D1 · la clase se cancela entre el primer intento y la corrección ⇒ el 409 de clase cancelada, sin rastro ni aviso', async () => {
+    rejectNotCheckinable()
+    prismaMock.reservation.findFirst.mockResolvedValue(noShow())
+    undoNoShow.mockRejectedValue(new ClaseCanceladaError())
+
+    const err = await kioskCheckInReservation({ venueId: V, reservationId: 'r1', now: later, tapped: vio(15 * 60_000) }).catch(e => e)
+    await flush()
+
+    expect(err).toBeInstanceOf(ClaseCanceladaError)
+    expect(err).toMatchObject({ statusCode: 409, code: RESERVATION_NOT_CHECKINABLE })
+    expect(undoNoShow).toHaveBeenCalledTimes(1)
+    expect(prismaMock.activityLog.create).not.toHaveBeenCalled()
+    expect(notifyNoShowNeedsReview).not.toHaveBeenCalled()
+    expect(afterNoShowCorrection).not.toHaveBeenCalled()
+  })
 
   it('la corrección ya la hizo otra repetición en carrera (ALREADY_UNDONE) ⇒ éxito con su corrección, sin avisar dos veces', async () => {
     rejectNotCheckinable()

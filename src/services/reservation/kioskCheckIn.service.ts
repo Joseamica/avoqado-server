@@ -28,7 +28,7 @@ import {
   activityActorFields,
   bloquearClaseYReserva,
   CHECK_IN_OUTSIDE_WINDOW,
-  CLASE_CANCELADA_MSG,
+  ClaseCanceladaError,
   checkInReservation,
   checkInReservationAndOpenOrder,
   enTxDelKiosco,
@@ -838,7 +838,7 @@ export async function kioskCheckInReservation(args: {
     // Sólo el toque guardado sin red merece explicación: en vivo, la persona ve el «no» al instante.
     if (!args.tapped || !(err instanceof ConflictError) || err.code !== RESERVATION_NOT_CHECKINABLE) throw err
     // D1: en una clase cancelada no hay «No asistió» que corregir; el 409 tal cual.
-    if (err.message === CLASE_CANCELADA_MSG) throw err
+    if (err instanceof ClaseCanceladaError) throw err
 
     const r = await prisma.reservation.findFirst({
       where: { id: args.reservationId, venueId: args.venueId },
@@ -878,6 +878,8 @@ export async function kioskCheckInReservation(args: {
         // Sólo un «no» de negocio de `undoNoShow` (un pase, la reserva cambió) cae a lo de hoy. Una falla de la base
         // (P2024/P2028, conexión) sube como 5xx: el aparato reintenta en vez de dar la llegada por rechazada.
         if (!(undoErr instanceof ConflictError || undoErr instanceof NotFoundError)) throw undoErr
+        // D1: la clase se canceló entre el primer intento y la corrección: el 409 tal cual, sin rastro ni aviso de «No asistió».
+        if (undoErr instanceof ClaseCanceladaError) throw undoErr
         logger.warn('[KIOSK CHECK-IN] El «No asistió» no se pudo corregir solo; queda para el gerente', {
           reservationId: args.reservationId,
           err: (undoErr as Error)?.message,
