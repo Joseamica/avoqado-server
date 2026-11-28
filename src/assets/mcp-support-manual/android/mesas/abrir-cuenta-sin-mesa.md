@@ -1,0 +1,49 @@
+---
+title: Abrir una cuenta sin mesa (barra) en el POS Android
+description: Abre una cuenta a nombre de una persona, sin mesa del plano, desde Mesas en el POS Android; sirve para la gente parada en la barra.
+product: android
+category: mesas
+task: abrir-cuenta-sin-mesa
+requiredPermissions:
+  - tables:read
+  - tables:update
+featureCode: TABLE_SERVICE
+gateKind: FEATURE
+sourceRepo: avoqado-android
+sourceRef: 1cbdb986268c9b897584cbffdb93b61bc5f0f4ed
+keywords:
+  - gente parada
+  - cuenta aparte
+  - sin mesa
+  - a nombre de
+  - no está en el mapa
+  - cuenta de la barra
+  - abrir cuenta con nombre
+---
+
+## Antes de empezar
+
+*Mesas* sale cuando el aparato está en el modo *Mesas*; si el plan no incluye el servicio de mesas, al entrar dice «Esta función es parte del plan …». Abrir una cuenta pide el permiso de editar mesas. No hay que dibujar nada en el plano: la cuenta vive en un lugar de barra («Barra 1», «Barra 2»…) que no se ve en el mapa de mesas.
+
+## Pasos
+
+1. En *Mesas*, toca *+ Abrir cuenta* (en la columna *Sin mesa* de la tableta con plano, o en la pestaña *Sin mesa* en el teléfono o sin plano).
+2. Escribe el *Nombre* (hasta 30 letras, por ejemplo «Juan») y ajusta los *Comensales* con − y +.
+3. Toca *Abrir*. La cuenta aparece en *Sin mesa* con el nombre grande y «Barra N» chico, con su hora, su monto y el mesero.
+4. Toca la tarjeta, agrega los productos y toca *Enviar* para mandar la ronda a cocina; la comanda y la pantalla de cocina dicen el nombre («Juan»).
+5. Para cobrar, toca la tarjeta y *Pagar*. Al cobrarla, el lugar de barra queda libre otra vez.
+
+Cada tarjeta es una cuenta aparte: dividir, anular, dar cortesía o cobrar sólo afecta a la de esa persona. Para pasarla a una mesa del plano usa *Mover*; para juntarla con otra cuenta usa *Unir*. No se puede mover una cuenta a otro lugar de barra.
+
+## Problemas frecuentes
+
+- Una cuenta «no está en el mapa» de mesas: es normal, las cuentas sin mesa sólo salen en la columna o pestaña *Sin mesa*.
+- Dos personas con el mismo nombre: ábrelas las dos; cada una tiene su propia tarjeta.
+- Si dos cajas abren cuenta al mismo tiempo, cada una queda con su propia tarjeta; no se mezclan.
+- Los lugares de barra libres no se ven; el sistema crea más solo cuando se acaban (con internet).
+
+## Sin internet
+
+- La primera cuenta sin mesa de un negocio necesita internet, porque el sistema tiene que crear los lugares de barra.
+- Después, sin internet la cuenta se abre igual y queda guardada en el aparato; los demás aparatos la ven al volver la red. No la abras dos veces.
+- Si dice «No hay lugares de barra libres sin internet: usa una mesa o espera la conexión», ya se usaron todos los lugares de barra: abre una mesa del plano o espera a que vuelva la red.
