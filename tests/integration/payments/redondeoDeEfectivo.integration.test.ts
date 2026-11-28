@@ -43,6 +43,10 @@ import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
 import { getCashPaymentByKey } from '@/services/mobile/order.mobile.service'
 import { processIntents } from '@/services/mobile/sync.mobile.service'
+import { getCurrentSession } from '@/services/mobile/cash-drawer.mobile.service'
+import { getDrawerSessions, getDrawerStatus } from '@/services/dashboard/cashDrawer.dashboard.service'
+import { runClaimedPaymentEffect } from '@/services/tpv/paymentEffects.service'
+import { defaults as reconciliador } from '@/jobs/cash-drawer-reconciler.job'
 
 const express = require('express') as typeof import('express')
 const request = require('supertest') as typeof import('supertest')
@@ -394,4 +398,103 @@ describe('/mobile/…/fast · redondeo de efectivo', () => {
     expect(p.cashRoundingAmount.toFixed(2)).toBe('0.00')
     expect((await ventasEnCaja(n)).map(cifras)).toEqual([['39.92', '0.00']])
   })
+})
+
+// ── Task 4: los demás lectores del cajón ──────────────────────────────────────────────────────────────────────────────────────────
+
+describe('cajón · redondeo de efectivo en la sesión, el POS y el DASHBOARD', () => {
+  it('una venta $39.92/+0.08 en la caja abierta: el evento al POS trae su ajuste y la sesión lo suma, igual que el DASHBOARD', async () => {
+    const n = await negocio()
+    const o = await cuenta(n, 39.92)
+    expect((await pagar(n, o.id, { amount: 3992, cashRoundingCents: 8, cashRoundingMode: 'UP' })).status).toBe(200)
+
+    const movil: any = await getCurrentSession(n.venueId, true)
+    expect(movil.cashRoundingCents).toBe(8)
+    expect(movil.events.find((e: any) => e.type === 'CASH_SALE')).toMatchObject({ amount: 40, cashRoundingAmount: 0.08 })
+    expect(movil.expectedAmount).toBe(40)
+
+    const conPermiso: any = await getDrawerStatus(n.venueId, true)
+    expect([conPermiso.open.cashSales, conPermiso.open.cashRounding, conPermiso.open.expectedAmount]).toEqual([40, 0.08, 40])
+    const sinPermiso: any = await getDrawerStatus(n.venueId, false)
+    expect(sinPermiso.open).not.toHaveProperty('cashRounding')
+  })
+
+  it('🔴 el reconciliador repone la venta perdida como $40.00 con su ajuste (no $39.92)', async () => {
+    const n = await negocio()
+    const o = await cuenta(n, 39.92)
+    expect((await pagar(n, o.id, { amount: 3992, cashRoundingCents: 8, cashRoundingMode: 'UP' })).status).toBe(200)
+    const [pago] = await pagosDe(o.id)
+    await prisma.cashDrawerEvent.deleteMany({ where: { venueId: n.venueId, sessionId: n.caja, type: 'CASH_SALE' } })
+
+    const pendientes = await reconciliador.findUnpostedCashPayments(new Date(Date.now() - 86_400_000), new Date(), 200)
+    const fila = pendientes.find(p => p.id === pago.id)
+    expect(fila).toBeDefined()
+    expect(await reconciliador.postSale(fila!, n.caja, false)).toBe('POSTED')
+    expect((await ventasEnCaja(n)).map(cifras)).toEqual([['40.00', '0.08']])
+  })
+
+  /** La caja A del turno A, cerrada CON conteo (su corte ya está firmado). */
+  const cajaACerradaConConteo = async (n: Negocio) => {
+    const hace = (horas: number) => new Date(Date.now() - horas * 3_600_000)
+    return (
+      await prisma.cashDrawerSession.create({
+        data: {
+          venueId: n.venueId,
+          shiftId: n.turnoA,
+          openedByStaffId: n.staffId,
+          openedByName: 'Caja Redondeo',
+          openedAt: hace(3),
+          closedAt: hace(1),
+          closedByStaffId: n.staffId,
+          closedByName: 'Caja Redondeo',
+          status: 'CLOSED',
+          startingAmount: new Prisma.Decimal(500),
+          actualAmount: new Prisma.Decimal(500),
+          overShort: new Prisma.Decimal(0),
+        },
+      })
+    ).id
+  }
+
+  /** Corre el aviso durable de la venta apartada (como el trabajador de efectos) y devuelve lo que recibió el dueño. */
+  const avisoAlDueno = async (n: Negocio) => {
+    const efecto = await prisma.paymentEffect.findFirstOrThrow({ where: { venueId: n.venueId, kind: 'AVISO_TURNO_CERRADO' } })
+    const claimToken = randomUUID()
+    const leaseUntil = new Date(Date.now() + 60_000)
+    await prisma.paymentEffect.update({ where: { id: efecto.id }, data: { status: 'PROCESSING', claimToken, leaseUntil } })
+    await runClaimedPaymentEffect({ ...efecto, claimToken, leaseUntil, payload: efecto.payload as Prisma.InputJsonValue } as never)
+    return prisma.notification.findFirstOrThrow({ where: { venueId: n.venueId, recipientId: n.staffId } })
+  }
+
+  it.each(['/pay', '/fast'] as const)(
+    '🔴 venta tardía (sin red) de la caja A cerrada con conteo, por %s: su ajuste no entra a la caja B; el pago lo guarda y el aviso lo dice',
+    async ruta => {
+      const n = await negocio()
+      const cajaA = await cajaACerradaConConteo(n)
+      const tardia = { cashRoundingCents: 8, cashRoundingMode: 'UP', isOfflineReplay: true, shiftIdDeLaVenta: n.turnoA }
+      let pagoId: string
+      if (ruta === '/pay') {
+        const o = await cuenta(n, 39.92)
+        expect((await pagar(n, o.id, { amount: 3992, ...tardia })).status).toBe(200)
+        pagoId = (await pagosDe(o.id))[0].id
+      } else {
+        const r = await ventaRapida(n, tardia)
+        expect(r.status).toBe(201)
+        pagoId = r.body.data.id
+      }
+
+      const pago = await prisma.payment.findUniqueOrThrow({ where: { id: pagoId } })
+      expect(pago.cashRoundingAmount.toFixed(2)).toBe('0.08')
+      // Ni la caja B ni el resumen de su sesión la cuentan (en el POS y en el DASHBOARD).
+      expect(await ventasEnCaja(n)).toHaveLength(0)
+      expect(((await getCurrentSession(n.venueId, true)) as any).cashRoundingCents).toBe(0)
+      expect(((await getDrawerStatus(n.venueId, true)).open as any).cashRounding).toBe(0)
+      // El corte firmado de A no cambia.
+      const historial: any = await getDrawerSessions(n.venueId, { page: 1, pageSize: 10 }, false)
+      expect(historial.sessions.find((s: any) => s.id === cajaA)).toMatchObject({ cashSales: 0, cashRounding: 0, expectedAmount: 500 })
+
+      const aviso = await avisoAlDueno(n)
+      expect(aviso.message).toContain('por $39.92 ($40.00 en efectivo, incluye redondeo +$0.08)')
+    },
+  )
 })

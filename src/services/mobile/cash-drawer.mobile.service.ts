@@ -1743,6 +1743,12 @@ function formatSession(session: any, incluirEsperado = false, llaves?: Map<strin
     overShort: session.overShort ? toDollars(session.overShort) : null,
     closingNote: session.closingNote,
     events: session.events ? session.events.map((event: any) => formatEvent(event, llaves)) : [],
+    // Redondeo de efectivo de ESTA sesión (centavos con signo, aditivo): la suma de sus eventos, nunca por negocio y hora (una venta
+    // tardía apartada de otra caja no entra). No esconde nada del conteo ciego: los eventos, que ya viajan, lo traen uno por uno.
+    cashRoundingCents: (session.events ?? []).reduce(
+      (acc: number, event: any) => acc + Math.round(Number(event.cashRoundingAmount ?? 0) * 100),
+      0,
+    ),
   }
 }
 
@@ -1781,6 +1787,9 @@ function formatEvent(event: any, llaves?: Map<string, string | null>) {
     sessionId: event.sessionId,
     type: event.type,
     amount: toDollars(event.amount),
+    // Redondeo de efectivo (aditivo): la parte del CASH_SALE que no es venta ni propina. El POS lo conserva al adoptar la copia del
+    // SERVIDOR, y su corte enseña la venta exacta y el redondeo aparte. 0 en todo lo demás y en los eventos de antes.
+    cashRoundingAmount: toDollars(event.cashRoundingAmount ?? 0),
     note: event.note,
     staffId: event.staffId,
     staffName: event.staffName,

@@ -207,11 +207,23 @@ describe('el esperado de una edición sale de la GAVETA, igual que el del cierre
 
 describe('máquina de efectivo: la edición del corte espera sólo lo que está en el cajón', () => {
   /** Grupo de `payment.groupBy` por cómo entró el efectivo, como lo devuelve Prisma. */
-  const grupo = (amount: string, fundsFlow: string | null, tipAmount = '0') => ({
+  const grupo = (amount: string, fundsFlow: string | null, tipAmount = '0', cashRoundingAmount: string | null = null) => ({
     method: 'CASH',
     fundsFlow,
     tenderCountsAsCash: null,
-    _sum: { amount, tipAmount },
+    _sum: { amount, tipAmount, cashRoundingAmount },
+  })
+
+  // 🔴 Redondeo de efectivo (Task 4): el turno firmó ventas en efectivo EXACTAS (39.92) y en el cajón hay 40.00.
+  it('🔴 redondeo: corregir el corte espera fondo + 40.00 (venta 39.92 + ajuste 0.08), sin sobrante falso', async () => {
+    mundo({ gaveta: null, turno: { totalCashPayments: '39.92', totalSales: '39.92', cashDeclared: '2040.00', endingCash: '2040.00' } })
+    prismaMock.payment.groupBy.mockResolvedValue([grupo('39.92', null, '0', '0.08')])
+
+    await updateShift(VENUE, TURNO, { totalSales: 39.92 }, DUENO)
+
+    expect(escrito.cashDifference).toBe(0)
+    expect((logAction as jest.Mock).mock.calls.at(-1)![0].data.expectedCash).toBe('2040.00')
+    expect(prismaMock.payment.groupBy.mock.calls.at(-1)![0]._sum).toMatchObject({ cashRoundingAmount: true })
   })
 
   it('🔴 $100 en el cajón + $150 de la máquina: espera fondo + 100, no + 250 (sin faltante falso de $150)', async () => {

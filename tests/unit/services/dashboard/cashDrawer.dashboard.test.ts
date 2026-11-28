@@ -259,3 +259,36 @@ describe('getDrawerSessions — el historial que el dueño no podía ver', () =>
     })
   })
 })
+
+// Redondeo de efectivo (Task 4): «Ventas en efectivo» sigue siendo el CASH_SALE (lo que entró), y el ajuste viaja aparte bajo el MISMO
+// conteo ciego, para que la pantalla enseñe la venta exacta y el redondeo por separado.
+describe('cashRounding — el ajuste de redondeo de la sesión', () => {
+  const venta = (amount: number, cashRoundingAmount: string) => ({ ...evt('CASH_SALE', amount), cashRoundingAmount })
+  const conRedondeo = (over: Record<string, unknown> = {}) =>
+    sesion({ events: [evt('OPEN', 100), venta(40, '0.08'), venta(39.5, '-0.42'), evt('PAY_IN', 50)], ...over })
+
+  it('caja abierta CON permiso: cashRounding = suma de los ajustes de sus eventos; el esperado sigue con el efectivo físico', async () => {
+    ;(prismaMock as any).cashDrawerSession = { findMany: jest.fn().mockResolvedValue([conRedondeo()]) }
+    const r: any = await getDrawerStatus(VENUE, true)
+    expect(r.open.cashRounding).toBe(-0.34)
+    expect(r.open.cashSales).toBe(79.5)
+    expect(r.open.expectedAmount).toBe(229.5)
+  })
+
+  it('caja abierta SIN permiso: no viaja (con él se reconstruiría el esperado)', async () => {
+    ;(prismaMock as any).cashDrawerSession = { findMany: jest.fn().mockResolvedValue([conRedondeo()]) }
+    const r: any = await getDrawerStatus(VENUE, false)
+    expect(r.open).not.toHaveProperty('cashRounding')
+  })
+
+  it('historial cerrado: siempre viaja, y en 0 cuando no hubo redondeo (eventos de antes sin el campo)', async () => {
+    const cerrada = conRedondeo({ status: 'CLOSED', closedAt: new Date('2026-08-16T20:00:00.000Z') })
+    const vieja = sesion({ id: 'session-2', status: 'CLOSED', closedAt: new Date('2026-08-15T20:00:00.000Z') })
+    ;(prismaMock as any).cashDrawerSession = {
+      findMany: jest.fn().mockResolvedValue([cerrada, vieja]),
+      count: jest.fn().mockResolvedValue(2),
+    }
+    const r: any = await getDrawerSessions(VENUE, { page: 1, pageSize: 20 }, false)
+    expect(r.sessions.map((s: any) => s.cashRounding)).toEqual([-0.34, 0])
+  })
+})

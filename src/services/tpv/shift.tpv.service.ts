@@ -339,6 +339,8 @@ const SHIFT_PAYMENT_TOTALS_SELECT = {
   tipAmount: true,
   // Rappi 2b: lo cobrado por cuenta de Rappi (entra al efectivo esperado como `totalDrawerExtra`).
   thirdPartyCashAmount: true,
+  // Redondeo de efectivo: está en el cajón (`alCajon` de `efectivoFisicoDeCobros`) pero no es venta ni propina.
+  cashRoundingAmount: true,
   method: true,
   fundsFlow: true,
   tenderTypeId: true,
@@ -1958,6 +1960,8 @@ export interface ShiftPaymentForTotals {
   tipAmount: Decimal | number | string | null
   /** Rappi 2b: lo cobrado por cuenta de un tercero; está en el cajón pero no es venta ni propina. */
   thirdPartyCashAmount?: Decimal | number | string | null
+  /** Redondeo de efectivo: lo suma `efectivoFisicoDeCobros` al cajón; nunca a ventas ni propinas. */
+  cashRoundingAmount?: Decimal | number | string | null
   method: PaymentMethod | string
   fundsFlow: PaymentFundsFlow | string | null
   tenderTypeId: string | null

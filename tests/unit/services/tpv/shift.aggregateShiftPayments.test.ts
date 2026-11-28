@@ -296,5 +296,26 @@ describe('máquina de efectivo: ventas en efectivo 250, cajón 100', () => {
       // El respaldo viejo nunca sumó la propina; la discrepancia tampoco.
       expect(auditoria()).toEqual(expect.objectContaining({ cashDiscrepancy: -10 }))
     })
+
+    // 🔴 Redondeo de efectivo (Task 4): una venta de $39.92 cobrada como $40.00. Sin gaveta, el esperado del turno sale de
+    // `alCajon`, que suma el ajuste; las VENTAS en efectivo siguen exactas.
+    it('🔴 redondeo: el corte sin gaveta espera fondo + 40.00 y las ventas en efectivo siguen en 39.92', async () => {
+      mockPrisma.payment.findMany.mockResolvedValue([
+        { ...pago({ amount: new Decimal('39.92'), cashRoundingAmount: new Decimal('0.08') }), id: 'pago-redondeado' },
+      ])
+
+      const result = await closeShiftForVenueWithResult(VENUE_ID, SHIFT_ID, { cashReconciliationAction: 'COUNTED', countedCash: '1040.00' })
+
+      expect(result.reconciliation).toEqual({ outcome: 'APPLIED', countedCash: '1040.00', cashDifference: '0.00' })
+      expect(auditoria()).toEqual(expect.objectContaining({ expectedCash: '1040.00', expectedSource: 'TURNO' }))
+      expect(finalWrite.data.totalCashPayments.toFixed(2)).toBe('39.92')
+      expect(finalWrite.data.totalSales.toFixed(2)).toBe('39.92')
+    })
+
+    it('🔴 redondeo: el cierre lee el ajuste del pago (el select real lo pide)', async () => {
+      await closeShiftForVenueWithResult(VENUE_ID, SHIFT_ID, { cashReconciliationAction: 'SKIPPED' })
+      const select = mockPrisma.payment.findMany.mock.calls.map((c: any[]) => c[0]?.select).find(Boolean)
+      expect(select).toMatchObject({ cashRoundingAmount: true })
+    })
   })
 })

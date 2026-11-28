@@ -94,4 +94,23 @@ describe('efectivoFisicoDeCobros — ventas en efectivo vs lo que está en el ca
     expect(r.ventasEnEfectivo.toFixed(2)).toBe('0.30')
     expect(r.alCajon.toFixed(2)).toBe('0.30')
   })
+
+  // ── Redondeo de efectivo (Task 4): el ajuste está en el cajón, nunca en las ventas ──
+
+  it('🔴 $39.92 cobrados como $40.00 (+0.08): ventas 39.92, cajón 40.00; el ajuste de la máquina no entra al cajón', () => {
+    const r = efectivoFisicoDeCobros([
+      pago({ amount: new Decimal('39.92'), cashRoundingAmount: new Decimal('0.08') }),
+      pago({ amount: new Decimal('10.10'), tipAmount: new Decimal('5.29'), cashRoundingAmount: '-0.39', fundsFlow: 'CASH_DRAWER' }),
+      pago({ amount: new Decimal('20.20'), cashRoundingAmount: new Decimal('0.30'), fundsFlow: 'EXTERNAL_RECORDED' }),
+    ])
+    expect(r.ventasEnEfectivo.toFixed(2)).toBe('70.22')
+    expect(r.propinasEnEfectivo.toFixed(2)).toBe('5.29')
+    expect(r.alCajon.toFixed(2)).toBe('55.00')
+    // La venta del cajón sigue exacta: el respaldo del cierre viejo nunca sumó lo que no es venta.
+    expect(r.ventasAlCajon.toFixed(2)).toBe('50.02')
+  })
+
+  it('sin el campo (cobros de antes o un select sin él) el cajón es el de siempre', () => {
+    expect(efectivoFisicoDeCobros([pago({ amount: new Decimal('39.92'), cashRoundingAmount: null })]).alCajon.toFixed(2)).toBe('39.92')
+  })
 })

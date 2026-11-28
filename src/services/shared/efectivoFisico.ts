@@ -26,6 +26,11 @@ type Dinero = Decimal | number | string | null | undefined
 export interface CobroConEfectivo extends TenderSemanticsPayment {
   amount: Dinero
   tipAmount: Dinero
+  /**
+   * Redondeo de efectivo (`Payment.cashRoundingAmount`, pesos con signo): lo que la cajera cobró de más o de menos para no dar centavos.
+   * Está en el cajón, pero NO es venta ni propina. Sin el campo, 0 (cobros de antes).
+   */
+  cashRoundingAmount?: Dinero
 }
 
 export interface EfectivoFisico {
@@ -33,7 +38,10 @@ export interface EfectivoFisico {
   ventasEnEfectivo: Decimal
   /** Propina cobrada con método CASH, esté o no en el cajón. Es `Shift.totalCashTips`. */
   propinasEnEfectivo: Decimal
-  /** Lo que está físicamente en el cajón: venta + propina de los cobros CASH que pasan `paymentCountsAsDrawerCash`. */
+  /**
+   * Lo que está físicamente en el cajón: venta + propina + redondeo de efectivo de los cobros CASH que pasan
+   * `paymentCountsAsDrawerCash`. El redondeo se suma AQUÍ y en ningún otro lado de las fórmulas del turno.
+   */
   alCajon: Decimal
   /** Sólo la venta (sin propina) de lo que está en el cajón: el respaldo y la discrepancia del cierre viejo nunca sumaron propina. */
   ventasAlCajon: Decimal
@@ -52,7 +60,10 @@ export function efectivoFisicoDeCobros(pagos: ReadonlyArray<CobroConEfectivo>): 
     ventasEnEfectivo = ventasEnEfectivo.add(venta)
     propinasEnEfectivo = propinasEnEfectivo.add(propina)
     if (paymentCountsAsDrawerCash(pago)) {
-      alCajon = alCajon.add(venta).add(propina)
+      alCajon = alCajon
+        .add(venta)
+        .add(propina)
+        .add(new Decimal(pago.cashRoundingAmount || 0))
       ventasAlCajon = ventasAlCajon.add(venta)
     }
   }

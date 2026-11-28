@@ -357,3 +357,21 @@ describe('CashDrawerReconcilerJob.runNow', () => {
     expect((prismaMock as any).payment.findMany).not.toHaveBeenCalled()
   })
 })
+
+// 🔴 Redondeo de efectivo (Task 4): la venta de $39.92 que entró como $40.00 se repone como $40.00. Sin el ajuste, el barrido anotaría
+// $39.92 y el corte firmaría un sobrante falso de $0.08 por un dinero que sí está en el cajón.
+describe('CashDrawerReconcilerJob — redondeo de efectivo', () => {
+  it('🔴 el repost lleva el ajuste del pago (lo suma y lo guarda aparte `postCashSaleToDrawer`)', async () => {
+    const { postCashSaleToDrawer } = jest.requireMock('@/services/shared/cashDrawerPosting') as { postCashSaleToDrawer: jest.Mock }
+    postCashSaleToDrawer.mockClear()
+    await defaults.postSale(pago({ amount: '39.92', tipAmount: '0', cashRoundingAmount: '0.08' }) as never, 's-1', false)
+    expect(postCashSaleToDrawer.mock.calls[0][0]).toMatchObject({ amount: '39.92', cashRoundingAmount: '0.08', targetSessionId: 's-1' })
+  })
+
+  it('🔴 la lectura de ventas sin evento trae el ajuste (un select sin él repondría $39.92); los reembolsos no lo llevan', async () => {
+    ;(prismaMock as any).$queryRaw = jest.fn().mockResolvedValue([{ id: 'pay-1' }])
+    ;(prismaMock as any).payment = { findMany: jest.fn().mockResolvedValue([]) }
+    await defaults.findUnpostedCashPayments(new Date('2026-08-20'), new Date('2026-08-27'), 200)
+    expect(((prismaMock as any).payment.findMany as jest.Mock).mock.calls[0][0].select).toMatchObject({ cashRoundingAmount: true })
+  })
+})
