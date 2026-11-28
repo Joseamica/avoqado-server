@@ -120,6 +120,12 @@ export interface SalesSummaryMetrics {
   /** D10.1 — aditivo. Cuántas devoluciones hay en `refunds` (ya no cuentan en `transactionCount`). */
   refundCount?: number
   /**
+   * Redondeo de efectivo — aditivo (pesos con signo): lo que las cajas cobraron de más o de menos en efectivo para no dar centavos
+   * (`Payment.cashRoundingAmount`). NO es venta: las ventas, el total cobrado y la ganancia siguen con la venta exacta. Misma hora
+   * real y mismos filtros que los cobros del resumen.
+   */
+  cashRounding?: number
+  /**
    * Carril F (hz:fefa11b6:D16.2) — aditivo, SÓLO en la vista de movimientos (filtro de método o de comercio): los cobros de esa
    * vista sin las devoluciones, con propina (como «Cobraste» del estado del periodo). Cierra la cuenta de la pantalla al centavo:
    * chargedAmount − refunds − platformFees − tenderCommissions = totalCollected. En la vista de ventas no se manda.
@@ -1504,9 +1510,10 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
   // de un solo enunciado en SQL (el predicado no cabe en Prisma); en la vista de movimientos, como siempre.
   const cobrosDeVentas = !vistaDeMovimientos
     ? await prisma
-        .$queryRawUnsafe<Array<{ tips: Prisma.Decimal | null; cobros: number | null }>>(
+        .$queryRawUnsafe<Array<{ tips: Prisma.Decimal | null; cash_rounding: Prisma.Decimal | null; cobros: number | null }>>(
           `
     SELECT SUM(p."tipAmount") AS tips,
+           SUM(p."cashRoundingAmount") AS cash_rounding,
            (COUNT(*) FILTER (WHERE p.type IS DISTINCT FROM 'REFUND' AND ${sqlOrdenSinTarjetasTexto('p."orderId"')}))::int AS cobros
     FROM "Payment" p
     WHERE p."venueId" = $1
@@ -1518,7 +1525,11 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
           parsedStartDate,
           parsedEndDate,
         )
-        .then(rows => ({ tips: Number(rows[0]?.tips ?? 0), cobros: Number(rows[0]?.cobros ?? 0) }))
+        .then(rows => ({
+          tips: Number(rows[0]?.tips ?? 0),
+          cashRounding: Number(rows[0]?.cash_rounding ?? 0),
+          cobros: Number(rows[0]?.cobros ?? 0),
+        }))
     : null
   const tipsResult = vistaDeMovimientos
     ? await prisma.payment.aggregate({
@@ -1529,6 +1540,8 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
         }),
         _sum: {
           tipAmount: true,
+          // Redondeo de efectivo: los mismos cobros que las propinas de la vista.
+          cashRoundingAmount: true,
         },
       })
     : null
@@ -1677,6 +1690,9 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
       })
   const refundCount = Math.max(0, Number(refundsResult._count || 0) - Number(devolucionesDeAbono || 0))
   const tips = cobrosDeVentas ? cobrosDeVentas.tips : Number(tipsResult?._sum.tipAmount || 0)
+  // Redondeo de efectivo: de los MISMOS cobros que las propinas (hora real, filtros y, en la vista de ventas, sin abonos de una cuenta
+  // abierta), así las barras por periodo suman la cabecera. Aparte de las ventas: no las mueve.
+  const cashRounding = round2(cobrosDeVentas ? cobrosDeVentas.cashRounding : Number(tipsResult?._sum.cashRoundingAmount || 0))
   const platformFees = Number(platformFeesRows[0]?.sum_fee || 0)
   const tenderCommissions = round2(Number(tenderCommissionsRows[0]?.total ?? 0))
   const staffCommissions = Number(staffCommissionsResult?._sum.netCommission || 0)
@@ -1730,6 +1746,7 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
     unpaidOrders,
     tenderCommissions,
     refundCount,
+    cashRounding,
     ...(cobradoEnLaVista !== null ? { chargedAmount: cobradoEnLaVista } : {}),
   }
 
@@ -2528,6 +2545,8 @@ export function flattenSalesSummaryForExport(
     // D13.4: like the screen (staff commissions, then total collected, then net profit).
     rows.push(t('Comisiones a empleados', -s.staffCommissions))
     rows.push(t('Total cobrado', s.totalCollected))
+    // Redondeo de efectivo: aparte, sólo si hubo (no es venta ni entra a «Total cobrado»).
+    if (hay(s.cashRounding)) rows.push(t('Redondeo de efectivo (en el cajón, no es venta)', s.cashRounding))
     rows.push(t('Ganancia neta', s.netProfit))
     // Tarjetas de regalo (spec §7): fuera de las ventas, cada una con su leyenda.
     if (s.giftCardLoads !== undefined) {
@@ -2745,6 +2764,8 @@ export const SALES_SUMMARY_DETAIL_SELECT = {
   processorData: true,
   amount: true,
   tipAmount: true,
+  // Redondeo de efectivo: la columna «Redondeo de efectivo» de «Ventas detalladas».
+  cashRoundingAmount: true,
   status: true,
   source: true,
   orderId: true,
@@ -2931,6 +2952,8 @@ async function calculateTimePeriodMetrics(
       ${groupByExpression} as period,
       COALESCE(SUM(amount), 0) as payment_amount,
       COALESCE(SUM("tipAmount"), 0) as tips,
+      -- Redondeo de efectivo: same population as the headline's (the tips' payments), so the bars sum to it.
+      COALESCE(SUM("cashRoundingAmount"), 0) as cash_rounding,
       -- D1: the third-party commission frozen on each charge, with the headline's population.
       COALESCE(SUM(${sqlComisionDeTerceros('', isFiltered)}), 0) as tender_commissions,
       COUNT(*)${cobrosQueCuentan} as transaction_count
@@ -3060,7 +3083,14 @@ async function calculateTimePeriodMetrics(
   const [orderMetrics, paymentMetrics, refundsMetrics, platformFeesMetrics, staffCommissionsMetrics] = await Promise.all([
     isFiltered ? Promise.resolve([] as FilaDeOrdenes[]) : prisma.$queryRawUnsafe<FilaDeOrdenes[]>(orderMetricsQuery, ...queryParams),
     prisma.$queryRawUnsafe<
-      Array<{ period: Date | number; payment_amount: number; tips: number; tender_commissions: number; transaction_count: bigint }>
+      Array<{
+        period: Date | number
+        payment_amount: number
+        tips: number
+        cash_rounding: number
+        tender_commissions: number
+        transaction_count: bigint
+      }>
     >(paymentMetricsQuery, ...queryParams),
     prisma.$queryRawUnsafe<Array<{ period: Date | number; refunds: number }>>(refundsQuery, ...queryParams),
     prisma.$queryRawUnsafe<Array<{ period: Date | number; platform_fees: number }>>(platformFeesQuery, ...queryParams),
@@ -3233,6 +3263,7 @@ async function calculateTimePeriodMetrics(
         unpaidSales,
         unpaidOrders,
         tenderCommissions,
+        cashRounding: round2(Number(payment?.cash_rounding || 0)),
       },
     }
   })

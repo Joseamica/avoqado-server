@@ -43,7 +43,7 @@ import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
 import { getCashPaymentByKey } from '@/services/mobile/order.mobile.service'
 import { processIntents } from '@/services/mobile/sync.mobile.service'
-import { getCurrentSession } from '@/services/mobile/cash-drawer.mobile.service'
+import { getCurrentSession, getTenderBreakdown } from '@/services/mobile/cash-drawer.mobile.service'
 import { getDrawerSessions, getDrawerStatus } from '@/services/dashboard/cashDrawer.dashboard.service'
 import { runClaimedPaymentEffect } from '@/services/tpv/paymentEffects.service'
 import { defaults as reconciliador } from '@/jobs/cash-drawer-reconciler.job'
@@ -417,6 +417,9 @@ describe('cajón · redondeo de efectivo en la sesión, el POS y el DASHBOARD', 
     expect([conPermiso.open.cashSales, conPermiso.open.cashRounding, conPermiso.open.expectedAmount]).toEqual([40, 0.08, 40])
     const sinPermiso: any = await getDrawerStatus(n.venueId, false)
     expect(sinPermiso.open).not.toHaveProperty('cashRounding')
+    // El desglose por método del corte sigue con la venta exacta (no cambia): CASH 39.92.
+    const desglose = await getTenderBreakdown(n.venueId, new Date(Date.now() - 3_600_000), new Date())
+    expect(desglose.tenderBreakdown).toEqual([{ method: 'CASH', total: 39.92, tips: 0 }])
   })
 
   it('🔴 el reconciliador repone la venta perdida como $40.00 con su ajuste (no $39.92)', async () => {

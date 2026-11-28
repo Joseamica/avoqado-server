@@ -18,6 +18,7 @@ import {
 } from '../shared/ticketTotals'
 import { ORDEN_RECIBO_CANONICO, reciboCanonicoDelPago } from '../shared/reciboCanonico'
 import { productosDelSnapshot } from '../shared/productosDelRecibo'
+import { redondeoDelRecibo } from '../shared/redondeoDeEfectivo'
 
 // Main function to generate and store a digital receipt
 export async function generateAndStoreReceipt(paymentId: string, recipientEmail?: string): Promise<DigitalReceipt>
@@ -190,6 +191,8 @@ export async function generateAndStoreReceipt(
       method: payment.method.toString(),
       status: payment.status.toString(),
       createdAt: payment.createdAt.toISOString(), // Convert to string for consistency
+      // Redondeo de efectivo (UN contrato con el recibo de la TPV): pesos con signo, sólo si hubo.
+      ...redondeoDelRecibo(payment.cashRoundingAmount),
     },
     venue: {
       id: venue.id,
@@ -329,6 +332,8 @@ export async function sendReceiptByEmail(receiptId: string): Promise<DigitalRece
       taxAmount: totales.addedTax,
       tipAmount: totales.tip,
       totalAmount: totales.total,
+      // Redondeo de efectivo: tal como se congeló en el recibo (ausente si no hubo).
+      cashRoundingAmount: typeof payment.cashRoundingAmount === 'number' ? payment.cashRoundingAmount : undefined,
       leyendaIva: totales.addedTax === 0,
       esDevolucion: totales.kind === 'DEVOLUCION',
       // Payment info

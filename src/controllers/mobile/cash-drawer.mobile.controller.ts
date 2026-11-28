@@ -309,7 +309,8 @@ export const getEndOfDay = async (req: Request, res: Response, next: NextFunctio
   try {
     const { venueId } = req.params
     const { getEndOfDaySummary } = await import('../../services/mobile/end-of-day.mobile.service')
-    const summary = await getEndOfDaySummary(venueId)
+    // Redondeo de efectivo: sólo a quien puede ver el esperado de la caja (`marcarPermiso` de la ruta).
+    const summary = await getEndOfDaySummary(venueId, undefined, (req as any).puedeVerEsperado === true)
     return res.json({ success: true, data: summary })
   } catch (error) {
     next(error)

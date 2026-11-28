@@ -54,6 +54,8 @@ export const VENTAS_DETALLADAS_COLUMNAS: ExportColumnDef<FilaVentaDetallada>[] =
   { id: 'amount', label: 'Subtotal', value: r => Number(r.amount) || 0 },
   { id: 'tipAmount', label: 'Propina', value: r => Number(r.tipAmount) || 0 },
   { id: 'totalAmount', label: 'Total', value: r => (Number(r.amount) || 0) + (Number(r.tipAmount) || 0) },
+  // Redondeo de efectivo (pesos con signo): lo que entró de más o de menos al cajón por el cobro. Aparte del «Total» (la venta).
+  { id: 'cashRounding', label: 'Redondeo de efectivo', value: r => Number(r.cashRoundingAmount) || 0 },
   { id: 'status', label: 'Estatus', value: r => r.status ?? '' },
   { id: 'source', label: 'Origen', value: r => r.source ?? '' },
 ]

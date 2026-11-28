@@ -3668,6 +3668,8 @@ router.get(
   '/venues/:venueId/end-of-day',
   authenticateTokenMiddleware,
   checkPermission('payments:read'),
+  // No bloquea: sólo marca si puede ver el esperado; sin el permiso, el redondeo de efectivo no viaja (conteo ciego).
+  marcarPermiso(PERMISO_VER_ESPERADO, 'puedeVerEsperado'),
   cashDrawerMobileController.getEndOfDay,
 )
 

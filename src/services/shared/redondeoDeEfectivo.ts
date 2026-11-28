@@ -52,3 +52,12 @@ export function efectivoFisicoCents(amountCents: number, tipCents: number, rCent
 export function ajusteEfectivoCents(retenidoCents: number, rCents: number): number {
   return Math.max(rCents, -retenidoCents) + 0 // `+ 0`: nunca un −0
 }
+
+/**
+ * Redondeo de efectivo en el comprobante digital: `{ cashRoundingAmount }` en pesos con signo, o nada si es 0 (o el cobro es de antes).
+ * Lo usan los dos generadores (`generateAndStoreReceipt` y el de la TPV) para que `dataSnapshot.payment` tenga UN solo contrato.
+ */
+export function redondeoDelRecibo(cashRoundingAmount: unknown): { cashRoundingAmount?: number } {
+  const r = Number(cashRoundingAmount ?? 0)
+  return Number.isFinite(r) && r !== 0 ? { cashRoundingAmount: r } : {}
+}

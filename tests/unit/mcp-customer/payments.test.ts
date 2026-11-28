@@ -193,6 +193,37 @@ describe('list_payments', () => {
     expect(mockFindMany).toHaveBeenCalledTimes(1)
   })
 
+  // Redondeo de efectivo (27-nov): cada cobro dice su ajuste en PESOS con signo, nunca centavos; la venta sigue exacta.
+  it('redondeo de efectivo: `cashRounding` en pesos con signo por cobro (0 si no hubo), pedido en el select', async () => {
+    mockVenueFind.mockResolvedValueOnce({ timezone: 'America/Mexico_City' })
+    mockGroupBy.mockResolvedValueOnce([])
+    const cobro = (id: string, cashRoundingAmount: unknown) => ({
+      id,
+      status: 'COMPLETED',
+      type: 'REGULAR',
+      method: 'CASH',
+      source: 'APP',
+      amount: new Prisma.Decimal('39.92'),
+      tipAmount: new Prisma.Decimal('0'),
+      cashRoundingAmount,
+      feeAmount: null,
+      netAmount: null,
+      createdAt: new Date('2026-11-27T18:00:00Z'),
+    })
+    mockFindMany.mockResolvedValueOnce([
+      cobro('arriba', new Prisma.Decimal('0.08')),
+      cobro('abajo', new Prisma.Decimal('-0.42')),
+      cobro('viejo', null),
+    ])
+    const out = parse(await call({ venueId: 'v1' }))
+    expect(mockFindMany.mock.calls[0][0].select).toMatchObject({ cashRoundingAmount: true })
+    expect(out.payments.map((p: { amount: number; cashRounding: number }) => [p.amount, p.cashRounding])).toEqual([
+      [39.92, 0.08],
+      [39.92, -0.42],
+      [39.92, 0],
+    ])
+  })
+
   // D3 (10-nov-2026) · Codex r1-4: la respuesta dice si la clasificación por país DECIDIÓ la tarifa de ese cobro.
   it('D3: `authoritativeForMoney` es true sólo desde la versión 2 y con país conocido; lo viejo y lo UNKNOWN siguen siendo observación', async () => {
     const fila = (id: string, extra: Record<string, unknown>) => ({

@@ -17,6 +17,8 @@ export const ReceiptDataSnapshotSchema = z.object({
     authorizationNumber: z.string().optional(),
     referenceNumber: z.string().optional(),
     splitType: z.string().optional(),
+    /** Redondeo de efectivo (pesos con signo; ausente si es 0): el renglón «Redondeo» del recibo. La venta (`amount`) sigue exacta. */
+    cashRoundingAmount: z.number().optional(),
   }),
   venue: z.object({
     id: z.string(),

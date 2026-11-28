@@ -307,6 +307,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
             source: true,
             amount: true,
             tipAmount: true,
+            cashRoundingAmount: true,
             feeAmount: true,
             netAmount: true,
             cardBrand: true,
@@ -358,6 +359,8 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
           source: p.source,
           amount: num(p.amount),
           tip: num(p.tipAmount),
+          // Redondeo de efectivo (pesos con signo): el cajón recibió amount + tip + cashRounding. No es venta.
+          cashRounding: num(p.cashRoundingAmount),
           processorFee: num(p.feeAmount),
           net: num(p.netAmount), // what actually lands after the processor fee
           // Codex R12-16: POR PAGO — `true` = el costo todavía no converge: `processorFee` y `net` son PROVISIONALES.
