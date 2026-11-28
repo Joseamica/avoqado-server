@@ -399,6 +399,38 @@ describe('/mobile/…/fast · redondeo de efectivo', () => {
     expect(await prisma.payment.count({ where: { venueId: n.venueId, referenceNumber } })).toBe(1)
   })
 
+  // Codex código r2 #4: con una solicitud de terminal de una cuenta, `/fast` delegaba al registrador de la cuenta ANTES de validar y
+  // guardaba la venta sin el ajuste. Ahora se rechaza antes de delegar, como la combinación prohibida.
+  it('🔴 con ajuste y la solicitud de terminal de una cuenta ⇒ 400 en español ANTES de delegar; la cuenta queda sin cobro', async () => {
+    const n = await negocio()
+    const orden = await cuenta(n, 39.92)
+    const requestId = `tpr-${randomUUID()}`
+    await prisma.terminalPaymentRequest.create({
+      data: {
+        requestId,
+        venueId: n.venueId,
+        terminalId: 'terminal-redondeo',
+        amountCents: 3992,
+        orderId: orden.id,
+        expiresAt: new Date(Date.now() + 600_000),
+      },
+    })
+    const llave = `rapida-${randomUUID()}`
+    const r = await ventaRapida(n, {
+      cashRoundingCents: 8,
+      cashRoundingMode: 'UP',
+      idempotencyKey: llave,
+      terminalPaymentRequestId: requestId,
+    })
+    expect(r.status).toBe(400)
+    expect(r.body.message).toBe(
+      'El redondeo de efectivo no corresponde a este cobro. Vuelve a cobrar con la versión más reciente de la app.',
+    )
+    expect(await pagosDe(orden.id)).toHaveLength(0)
+    expect(await pagoDeLaLlave(n, llave)).toHaveLength(0)
+    expect(await ventasEnCaja(n)).toHaveLength(0)
+  })
+
   it('un ajuste que no es del modo ⇒ 400 y nada se escribe', async () => {
     const n = await negocio()
     const llave = `rapida-${randomUUID()}`

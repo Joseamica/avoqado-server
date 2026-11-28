@@ -5447,6 +5447,14 @@ export async function recordFastPayment(
   // Fail-open a propósito: si la consulta truena, se sigue por FAST. Un fallo de infra
   // jamás puede impedir registrar dinero que YA se cobró.
   if (paymentData.terminalPaymentRequestId) {
+    // Redondeo de efectivo (Codex código r2 #4): un ajuste con solicitud de terminal es la combinación que la validación de abajo
+    // prohíbe, pero la delegación a la cuenta (`recordOrderPayment`) va ANTES y lo guardaría sin ajuste respondiendo éxito. Se
+    // rechaza aquí, antes de leer la fila: mismo error y misma frase que la validación de abajo.
+    if ((paymentData.cashRoundingCents ?? 0) !== 0) {
+      throw new BadRequestError(
+        'El redondeo de efectivo no corresponde a este cobro. Vuelve a cobrar con la versión más reciente de la app.',
+      )
+    }
     let arbitrationRow: {
       orderId: string | null
       venueId: string
