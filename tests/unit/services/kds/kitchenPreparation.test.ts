@@ -104,8 +104,12 @@ describe('kitchen preparation by product and station', () => {
       expect(before).toMatchObject({ HELD: 1, PENDING: 2 }) // no muta la entrada
     })
     it('se salta el botón que no tiene nada (sólo Listo si todo se prepara; nada si ya está listo)', () => {
-      expect(pasosParaTerminar({ HELD: 0, PENDING: 0, PREPARING: 2, READY: 0, DELIVERED: 0, CANCELLED: 0 }, { keepHeld: false })).toHaveLength(1)
-      expect(pasosParaTerminar({ HELD: 0, PENDING: 0, PREPARING: 0, READY: 2, DELIVERED: 0, CANCELLED: 0 }, { keepHeld: false })).toEqual([])
+      expect(
+        pasosParaTerminar({ HELD: 0, PENDING: 0, PREPARING: 2, READY: 0, DELIVERED: 0, CANCELLED: 0 }, { keepHeld: false }),
+      ).toHaveLength(1)
+      expect(pasosParaTerminar({ HELD: 0, PENDING: 0, PREPARING: 0, READY: 2, DELIVERED: 0, CANCELLED: 0 }, { keepHeld: false })).toEqual(
+        [],
+      )
     })
     it('con keepHeld no libera (producto de varias estaciones: lo libera la caja)', () => {
       const pasos = pasosParaTerminar({ HELD: 1, PENDING: 1, PREPARING: 0, READY: 0, DELIVERED: 0, CANCELLED: 0 }, { keepHeld: true })

@@ -176,7 +176,12 @@ export function regresarListoAPreparando(before: PreparationCounts): Preparation
   return { ...before, PREPARING: before.PREPARING + before.READY, READY: 0 }
 }
 
-export type PasoDeTerminar = { action: 'RELEASE' | 'START' | 'READY'; quantity: number; before: PreparationCounts; after: PreparationCounts }
+export type PasoDeTerminar = {
+  action: 'RELEASE' | 'START' | 'READY'
+  quantity: number
+  before: PreparationCounts
+  after: PreparationCounts
+}
 
 /**
  * hz:6ee38407:D2 «Terminar comanda» (dirección del 28-nov): la cocina aprieta, en orden, los botones de siempre con la cantidad completa

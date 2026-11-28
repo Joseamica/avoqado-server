@@ -6,11 +6,7 @@
  */
 import { prismaMock } from '../../../__helpers__/setup'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
-import {
-  applyKitchenPreparation,
-  finishPreparationTicket,
-  recallPreparationTicket,
-} from '@/services/kds/kitchenPreparation.service'
+import { applyKitchenPreparation, finishPreparationTicket, recallPreparationTicket } from '@/services/kds/kitchenPreparation.service'
 import type { PreparationCounts } from '@/services/kds/kitchenPreparation'
 
 jest.mock('@/services/access/basePlan.service', () => ({ venueHasFeatureAccess: jest.fn() }))
@@ -246,11 +242,7 @@ describe('Codex código r1 #3: producto en dos estaciones con una pieza retenida
     const res = [await desenlace('START', 1), await desenlace('READY', 2), await desenlace('START', 3), await desenlace('READY', 4)]
     expect(res.some(r => 'code' in r && r.code === 'PREPARATION_REVISION_PENDING')).toBe(false)
     // Los tres primeros no están idénticos en la historia (residual declarado: conflicto de hoy, la cola los rechaza).
-    expect(res.slice(0, 3)).toEqual([
-      { code: 'PREPARATION_CONFLICT' },
-      { code: 'PREPARATION_CONFLICT' },
-      { code: 'PREPARATION_CONFLICT' },
-    ])
+    expect(res.slice(0, 3)).toEqual([{ code: 'PREPARATION_CONFLICT' }, { code: 'PREPARATION_CONFLICT' }, { code: 'PREPARATION_CONFLICT' }])
     // El último pide una revisión que nadie va a escribir y ya no hay nada que hacer: ACK con la revisión actual.
     expect(res[3]).toEqual({ ack: { id: 'line-a', preparation: p({ HELD: 1, READY: 2 }), preparationRevision: 3, yaAplicada: true } })
     expect(k.fila()).toMatchObject({ preparation: p({ HELD: 1, READY: 2 }), preparationRevision: 3 })

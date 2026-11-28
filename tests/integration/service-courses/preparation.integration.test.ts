@@ -682,7 +682,9 @@ describe('hz:6ee38407:D2 · POST /kds/orders/:id/finish', () => {
       [rows[0].id, 'READY', 2, 2],
     ])
     // Cada uno con la revisión que la tablet proyectó (#2, #4): lo que habría recibido si hubiera llegado a tiempo.
-    expect(acks.map(a => [a.status, (a.result as any)?.items?.[0]?.preparationRevision, (a.result as any)?.items?.[0]?.yaAplicada])).toEqual([
+    expect(
+      acks.map(a => [a.status, (a.result as any)?.items?.[0]?.preparationRevision, (a.result as any)?.items?.[0]?.yaAplicada]),
+    ).toEqual([
       ['ACKED', 1, true],
       ['ACKED', 2, true],
       ['ACKED', 3, true],
