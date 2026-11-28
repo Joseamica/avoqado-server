@@ -2548,7 +2548,7 @@ export function flattenSalesSummaryForExport(
     // Redondeo de efectivo: aparte, sólo si hubo (no es venta ni entra a «Total cobrado»). Sale aunque el neto sea 0 si algún periodo
     // lo movió (+$0.08 un día y −$0.08 otro): si no, el renglón desaparecía junto con los dos movimientos.
     if (hay(s.cashRounding) || report.byPeriod?.some(p => hay(p.metrics.cashRounding)))
-      rows.push(t('Redondeo de efectivo (en el cajón, no es venta)', s.cashRounding))
+      rows.push(t('Redondeo de efectivo (en el cajón, no es venta)', s.cashRounding ?? 0))
     rows.push(t('Ganancia neta', s.netProfit))
     // Tarjetas de regalo (spec §7): fuera de las ventas, cada una con su leyenda.
     if (s.giftCardLoads !== undefined) {
