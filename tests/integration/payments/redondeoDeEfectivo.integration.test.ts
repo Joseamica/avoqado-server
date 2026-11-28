@@ -328,6 +328,46 @@ describe('PAY_CASH de la cola · redondeo de efectivo', () => {
     expect(ack.status).toBe('REJECTED')
     expect(await pagosDe(o.id)).toHaveLength(0)
   })
+
+  // Codex código r5 #2: la TPV está FUERA del redondeo. Su cola de Mesas entra por /tpv/…/sync/intents al MISMO reducer; esa ruta
+  // descarta los dos campos como el esquema de /tpv/…/fast, y la móvil sigue igual.
+  const colaPorHttp = (n: Negocio, ruta: 'mobile' | 'tpv', payload: Record<string, unknown>) =>
+    request(app)
+      .post(`/api/v1/${ruta}/venues/${n.venueId}/sync/intents`)
+      .set(n.como)
+      .send({ deviceId: `aparato-${ruta}`, intents: [{ id: randomUUID(), seq: 1, type: 'PAY_CASH', payload }] })
+
+  it('🔴 por la ruta de la TPV con +8: pago sin ajuste, cajón $39.92 y el acuse sin redondeo', async () => {
+    const n = await negocio()
+    const o = await cuenta(n, 39.92)
+    const r = await colaPorHttp(n, 'tpv', { orderId: o.id, amountCents: 3992, tipCents: 0, cashRoundingCents: 8, cashRoundingMode: 'UP' })
+    expect(r.status).toBe(200)
+    expect(r.body.data[0]).toMatchObject({ status: 'ACKED', result: { amount: 3992, cashRoundingCents: 0, cashRetainedCents: 3992 } })
+    expect((await pagosDe(o.id)).map(p => p.cashRoundingAmount.toFixed(2))).toEqual(['0.00'])
+    expect((await ventasEnCaja(n)).map(cifras)).toEqual([['39.92', '0.00']])
+  })
+
+  it('por la ruta de la TPV, un ajuste con forma inválida se ignora igual (no rechaza el efectivo ya cobrado)', async () => {
+    const n = await negocio()
+    const o = await cuenta(n, 39.92)
+    const r = await colaPorHttp(n, 'tpv', { orderId: o.id, amountCents: 3992, tipCents: 0, cashRoundingCents: 99, cashRoundingMode: 'X' })
+    expect(r.body.data[0].status).toBe('ACKED')
+    expect((await ventasEnCaja(n)).map(cifras)).toEqual([['39.92', '0.00']])
+  })
+
+  it('por la ruta móvil con +8: sigue guardando el ajuste y el cajón recibe $40.00', async () => {
+    const n = await negocio()
+    const o = await cuenta(n, 39.92)
+    const r = await colaPorHttp(n, 'mobile', {
+      orderId: o.id,
+      amountCents: 3992,
+      tipCents: 0,
+      cashRoundingCents: 8,
+      cashRoundingMode: 'UP',
+    })
+    expect(r.body.data[0]).toMatchObject({ status: 'ACKED', result: { cashRoundingCents: 8, cashRetainedCents: 4000 } })
+    expect((await ventasEnCaja(n)).map(cifras)).toEqual([['40.00', '0.08']])
+  })
 })
 
 describe('/mobile/…/fast · redondeo de efectivo', () => {
