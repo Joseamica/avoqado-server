@@ -715,12 +715,14 @@ model Venue {
   upsellAiRuns      UpsellAiRun[]
 
   // Promociones del POS (tier PRO, código PROMOTIONS)
-  promotions             Promotion[]
-  kioskCheckInChallenges KioskCheckInChallenge[]
-  kioskQrKeys            KioskQrKey[]
-  kioskCheckInOps        KioskCheckInOp[]
-  kioskCheckInAttempts   KioskCheckInAttempt[]
-  kioskOutreachOutbox    KioskOutreachOutbox[]
+  promotions               Promotion[]
+  kioskCheckInChallenges   KioskCheckInChallenge[]
+  kioskQrKeys              KioskQrKey[]
+  kioskCheckInOps          KioskCheckInOp[]
+  kioskCheckInCodes        KioskCheckInCode[]
+  kioskCheckInCodeAttempts KioskCheckInCodeAttempt[]
+  kioskCheckInAttempts     KioskCheckInAttempt[]
+  kioskOutreachOutbox      KioskOutreachOutbox[]
 
   // Fase 0 — versiones de aviso de privacidad
   privacyNoticeVersions PrivacyNoticeVersion[]
@@ -4375,11 +4377,11 @@ model TimeEntry {
   checkoutSkipReason String? // "Sin sistema", "No hubo ventas", "Emergencia", "Otro"
 
   // Auto clock-out tracking
-  autoClockOut     Boolean @default(false) // Was this entry auto-closed by the system?
+  autoClockOut     Boolean   @default(false) // Was this entry auto-closed by the system?
   autoClockOutNote String? // Reason for auto clock-out (e.g., "Hora de cierre: 03:00")
   /// La cerró la regla de «salida olvidada»: el gerente la revisa en Asistencia. Se apaga al corregirla o al llegar la salida
   /// real del MISMO día (celular sin red). Ver `src/services/shared/salidaOlvidada.ts`.
-  salidaOlvidada   Boolean @default(false)
+  salidaOlvidada   Boolean   @default(false)
   /// El límite con el que la regla de «salida olvidada» la cerró. Queda FIJO: cambiar después la hora de corte de la
   /// sucursal no cambia cómo se juzga una salida tardía ni la corrección del gerente (Codex 26-nov r1 #1). null en los
   /// cierres de antes: se juzgan con la regla de fábrica, que era la vigente.
@@ -8555,10 +8557,12 @@ model ActivityLog {
 // ==========================================
 
 model Customer {
-  paymentLinks PaymentLink[]
-  id           String        @id @default(cuid())
-  email        String? // Unique per venue, not globally (allows same email in different venues)
-  phone        String? // Unique per venue, not globally
+  paymentLinks           PaymentLink[]
+  /// Última vez que una persona del negocio editó el contacto de la clienta (invalida el código del kiosco).
+  contactEditedByStaffAt DateTime?
+  id                     String        @id @default(cuid())
+  email                  String? // Unique per venue, not globally (allows same email in different venues)
+  phone                  String? // Unique per venue, not globally
 
   firstName String?
   lastName  String?
@@ -9076,9 +9080,9 @@ model LoyaltyConfig {
   stampRewardLabel     String          @default("Un producto gratis")
 
   // Redemption rules
-  redemptionRate   Decimal @default(0.01) @db.Decimal(5, 4) // $0.01 per point
-  minPointsRedeem  Int     @default(100) // Minimum points to redeem
-  pointsExpireDays Int? // Points expire after X days (null = never expire)
+  redemptionRate    Decimal   @default(0.01) @db.Decimal(5, 4) // $0.01 per point
+  minPointsRedeem   Int       @default(100) // Minimum points to redeem
+  pointsExpireDays  Int? // Points expire after X days (null = never expire)
   /// D27: los días sin actividad cuentan, a lo más, desde esta fecha (lo de antes nunca vence de golpe). La fija el job de
   /// vencimiento la primera vez que ve el negocio, y `updateLoyaltyConfig` al prender, reactivar o acortar la expiración.
   /// Null = el job todavía no la fija (no vence nada hasta entonces).
@@ -9123,10 +9127,10 @@ model LoyaltyTransaction {
   refundPaymentId  String?  @unique
 
   /// EARN: la promoción de lealtad que dio el bono de esta venta. Null = sin promo.
-  promotionId String?
-  promotion   LoyaltyPromotion? @relation(fields: [promotionId], references: [id], onDelete: SetNull)
+  promotionId  String?
+  promotion    LoyaltyPromotion? @relation(fields: [promotionId], references: [id], onDelete: SetNull)
   /// EARN: cuántos de `points` son el bono de la promo. Null = sin promo.
-  bonusPoints Int?
+  bonusPoints  Int?
   /// EXPIRE (D27): true = este vencimiento se llevó TODO el saldo (por inactividad), así que ninguna venta anterior conserva puntos. Las
   /// de antes (por lote, parciales) quedan null: una reversa de reembolso sólo confía en las que traen true.
   wholeBalance Boolean?
@@ -15454,6 +15458,7 @@ enum ReservationCheckInMethod {
   STAFF // a mano: panel, POS, MCP o «Sí llegó» de una persona
   KIOSK_LIST // toque por nombre en la lista del kiosco (apps viejas)
   PASS // conector de pases (TotalPass, Wellhub)
+  KIOSK_CODE // tocó su nombre y tecleó el código que le llegó por WhatsApp o correo
 }
 
 enum ReservationChannel {
@@ -15491,9 +15496,12 @@ enum WaitlistStatus {
 }
 
 model Reservation {
-  id      String @id @default(cuid())
-  venueId String
-  venue   Venue  @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  id                     String             @id @default(cuid())
+  kioskCheckInCodes      KioskCheckInCode[]
+  /// Última vez que una persona del negocio editó el contacto de esta reserva (invalida el código del kiosco).
+  contactEditedByStaffAt DateTime?
+  venueId                String
+  venue                  Venue              @relation(fields: [venueId], references: [id], onDelete: Cascade)
 
   // Human-readable confirmation code (e.g., "RES-A3X7K2") — for display/phone/WhatsApp
   confirmationCode String
@@ -20394,6 +20402,40 @@ model KioskCheckInOp {
   createdAt     DateTime @default(now())
 
   @@index([venueId, createdAt])
+}
+
+/// Código de 2 dígitos del kiosco (check-in por nombre + código), una fila por reserva y clase. El código NO se guarda:
+/// es `HMAC(OTP_PEPPER, "kiosk-code|" + reservationId + "|" + classSessionId) % 100`. Aquí sólo van los contadores.
+model KioskCheckInCode {
+  id             String                    @id @default(cuid())
+  venueId        String
+  venue          Venue                     @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  reservationId  String
+  reservation    Reservation               @relation(fields: [reservationId], references: [id], onDelete: Cascade)
+  classSessionId String
+  deliveries     Int                       @default(0)
+  wrongAttempts  Int                       @default(0)
+  lastDeliveryAt DateTime?
+  consumedAt     DateTime?
+  createdAt      DateTime                  @default(now())
+  updatedAt      DateTime                  @updatedAt
+  attempts       KioskCheckInCodeAttempt[]
+
+  @@unique([reservationId, classSessionId])
+}
+
+/// Un intento de código por `attemptId` (idempotencia del reintento sin red): `outcome` = CHECKED_IN, ALREADY_CHECKED_IN,
+/// WRONG, LOCKED o CONTACT_CHANGED.
+model KioskCheckInCodeAttempt {
+  attemptId String           @id @db.VarChar(64)
+  venueId   String
+  venue     Venue            @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  codeId    String
+  code      KioskCheckInCode @relation(fields: [codeId], references: [id], onDelete: Cascade)
+  outcome   String           @db.VarChar(24)
+  createdAt DateTime         @default(now())
+
+  @@index([codeId])
 }
 
 /// Llave del QR firmado por el aparato (asistencia verificada, 16-nov-2026).
