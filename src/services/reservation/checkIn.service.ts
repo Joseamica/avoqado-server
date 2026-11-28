@@ -147,6 +147,53 @@ export function checkInMethodFor(input: {
   return { checkInMethod, checkedInByStaffId: checkInMethod === 'STAFF' || checkInMethod === 'KIOSK_LIST' ? quien : null }
 }
 
+/** hz:d46b99a0:D1 — el kiosco no registra llegadas ni corrige «No asistió» en una clase cancelada. */
+export const CLASE_CANCELADA_MSG = 'La clase se canceló: esta llegada ya no se registra.'
+
+/** La reserva cambió de clase entre la lectura y el candado: la transacción se deshace y `enTxDelKiosco` vuelve a empezar. */
+export class ReservaMovidaError extends Error {}
+
+/**
+ * Candados del kiosco en el MISMO orden que la cancelación de la clase (clase → reservas): la fila de `ClassSession`
+ * `FOR SHARE` y después la de `Reservation` `FOR UPDATE`. Al revés, un kiosco y una cancelación a la vez se bloquean
+ * cruzados. La clase se lee sin candado para saber cuál bloquear; si con la reserva ya bloqueada resulta otra (la
+ * movieron), `ReservaMovidaError`. Repetirlo en la misma transacción no hace daño (los candados ya son suyos).
+ */
+export async function bloquearClaseYReserva(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  reservationId: string,
+): Promise<{ classSessionId: string | null }> {
+  const leida = await tx.reservation.findFirst({ where: { id: reservationId, venueId }, select: { classSessionId: true } })
+  if (!leida) throw new NotFoundError('Reservacion no encontrada')
+  const classSessionId = leida.classSessionId ?? null
+  if (classSessionId) {
+    const [clase] = await tx.$queryRaw<{ status: string }[]>`
+      SELECT status FROM "ClassSession" WHERE id = ${classSessionId} FOR SHARE`
+    if (clase?.status === 'CANCELLED') throw new ConflictError(CLASE_CANCELADA_MSG, RESERVATION_NOT_CHECKINABLE)
+  }
+  const [fila] = await tx.$queryRaw<{ classSessionId: string | null }[]>`
+    SELECT "classSessionId" FROM "Reservation" WHERE id = ${reservationId} AND "venueId" = ${venueId} FOR UPDATE`
+  if (!fila) throw new NotFoundError('Reservacion no encontrada')
+  if ((fila.classSessionId ?? null) !== classSessionId) throw new ReservaMovidaError()
+  return { classSessionId }
+}
+
+/** Vueltas extra cuando la reserva se movió de clase a media transacción; después, 409. */
+const VUELTAS_SI_SE_MOVIO = 3
+
+/** `prisma.$transaction(fn)` del kiosco: si la reserva se movió de clase (`ReservaMovidaError`), empieza otra vez desde cero. */
+export async function enTxDelKiosco<T>(fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+  for (let vuelta = 0; ; vuelta++) {
+    try {
+      return await prisma.$transaction(fn)
+    } catch (err) {
+      if (!(err instanceof ReservaMovidaError)) throw err
+      if (vuelta >= VUELTAS_SI_SE_MOVIO) throw new ConflictError('La reservación cambió. Intenta otra vez.', RESERVATION_NOT_CHECKINABLE)
+    }
+  }
+}
+
 export interface CheckInResult<R = any> {
   outcome: 'CHECKED_IN' | 'ALREADY_CHECKED_IN'
   reservation: R
@@ -166,7 +213,9 @@ export async function checkInReservation(tx: Prisma.TransactionClient, cmd: Chec
   // 🔴 Codex r5 #1: el candado de la fila PRIMERO. Leer, decidir y reescribir el statusLog es un leer-modificar-escribir: sin
   // candado, un QR y un «deshacer» que pasaran entre la lectura y el CAS dejaban volver a marcar la llegada deshecha y
   // borraban esos movimientos de la historia. El mismo orden que `undoNoShow` (candado de la reserva primero).
-  await tx.$queryRaw`SELECT id FROM "Reservation" WHERE id = ${cmd.reservationId} AND "venueId" = ${cmd.venueId} FOR UPDATE`
+  // hz:d46b99a0:D1 — el kiosco toma antes la clase, como la cancelación (clase → reserva), y no registra en una cancelada.
+  if (cmd.source === 'KIOSK') await bloquearClaseYReserva(tx, cmd.venueId, cmd.reservationId)
+  else await tx.$queryRaw`SELECT id FROM "Reservation" WHERE id = ${cmd.reservationId} AND "venueId" = ${cmd.venueId} FOR UPDATE`
   const current = await tx.reservation.findFirst({ where: { id: cmd.reservationId, venueId: cmd.venueId } })
   if (!current) throw new NotFoundError('Reservacion no encontrada')
 
@@ -288,8 +337,15 @@ export interface CheckInAndOpenOrderResponse {
  * se traga (como hoy) pero deja rastro: logger.error + ActivityLog ORDER_FROM_RESERVATION_FAILED.
  */
 export async function checkInReservationAndOpenOrder(cmd: CheckInCommand): Promise<CheckInAndOpenOrderResponse> {
-  const result = await prisma.$transaction(tx => checkInReservation(tx, cmd))
+  const result =
+    cmd.source === 'KIOSK'
+      ? await enTxDelKiosco(tx => checkInReservation(tx, cmd))
+      : await prisma.$transaction(tx => checkInReservation(tx, cmd))
+  return abrirOrdenTrasLlegada(cmd, result)
+}
 
+/** Lo que corre DESPUÉS de la transacción de la llegada: la orden TPV (o la viva), fuera de la tx. */
+export async function abrirOrdenTrasLlegada(cmd: CheckInCommand, result: CheckInResult): Promise<CheckInAndOpenOrderResponse> {
   // Conector de pases: la visita la paga el agregador; abrir una orden al precio de lista le cobraría al socio algo
   // que ya está pagado (spec §7). Misma respuesta plana, sin orden y sin error.
   const passBooking = await prisma.aggregatorBooking.findUnique({ where: { reservationId: cmd.reservationId }, select: { id: true } })

@@ -20,6 +20,7 @@ import { NO_SHOW_REFUND_REASON_PREFIX, RESERVATION_INCLUDE } from '@/services/da
 import {
   activityActorFields,
   actorLabel,
+  bloquearClaseYReserva,
   checkInMethodFor,
   venueOrganizationId,
   type CheckInActor,
@@ -250,9 +251,13 @@ export async function undoNoShow(tx: Prisma.TransactionClient, cmd: UndoNoShowCo
   // 🔴 El candado de la reserva va PRIMERO: la retención del depósito, la multa y la devolución de la clase de
   // `markNoShow` sólo escriben si la fila sigue en NO_SHOW bajo este mismo candado; o ya escribieron y aquí se ven, o
   // esperan y ya no escriben. Después, los saldos (en orden de id): el mismo orden que la devolución.
-  const locked = await tx.$queryRaw<{ id: string; status: string }[]>`
-    SELECT id, status FROM "Reservation" WHERE id = ${reservationId} AND "venueId" = ${venueId} FOR UPDATE`
-  if (locked.length === 0) throw new NotFoundError('Reservacion no encontrada')
+  // hz:d46b99a0:D1 — desde el kiosco, antes la clase (como la cancelación) y nunca en una clase cancelada.
+  if (source === 'KIOSK') await bloquearClaseYReserva(tx, venueId, reservationId)
+  else {
+    const locked = await tx.$queryRaw<{ id: string; status: string }[]>`
+      SELECT id, status FROM "Reservation" WHERE id = ${reservationId} AND "venueId" = ${venueId} FOR UPDATE`
+    if (locked.length === 0) throw new NotFoundError('Reservacion no encontrada')
+  }
 
   const current = await tx.reservation.findFirst({
     where: { id: reservationId, venueId },

@@ -25,6 +25,7 @@ import { getReservationSettings } from '@/services/dashboard/reservationSettings
 import {
   activityActorFields,
   checkInReservation,
+  enTxDelKiosco,
   evaluateKioskWindow,
   KIOSK_EARLY_CHECK_IN_MIN,
   RESERVATION_NOT_CHECKINABLE,
@@ -207,7 +208,7 @@ export async function consumeKioskQr(args: {
   }
   if (target.status !== 'NO_SHOW') {
     try {
-      const out = await prisma.$transaction(tx =>
+      const out = await enTxDelKiosco(tx =>
         conRecibo(tx, () =>
           checkInReservation(tx, { reservationId: target.id, venueId: args.venueId, actor, source: 'KIOSK', now: at, ...metodo }),
         ),
@@ -225,7 +226,7 @@ export async function consumeKioskQr(args: {
   // kiosco (D4): se corrige con la hora del QR y el gerente se entera.
   let undone
   try {
-    undone = await prisma.$transaction(tx =>
+    undone = await enTxDelKiosco(tx =>
       conRecibo(tx, () =>
         undoNoShow(tx, {
           reservationId: target.id,

@@ -50,6 +50,8 @@ function armReservation(status = 'CONFIRMED') {
   prismaMock.venue.findUniqueOrThrow.mockResolvedValue({ organizationId: 'org-del-venue' } as any)
   prismaMock.product.findMany.mockResolvedValue([{ id: 'svc-1', name: 'Yoga', price: null, duration: 60 }] as any)
   prismaMock.reservation.findFirst.mockResolvedValue(row as any)
+  // D1: el candado del kiosco relee la clase de la reserva bloqueada (sin clase: cita suelta).
+  ;(prismaMock.$queryRaw as jest.Mock).mockResolvedValue([{ id: 'res-1', classSessionId: null }])
   prismaMock.reservation.updateMany.mockResolvedValue({ count: 1 } as any)
   prismaMock.reservation.findUniqueOrThrow.mockResolvedValue({ ...row, status: 'CHECKED_IN', checkedInAt: NOW } as any)
   prismaMock.activityLog.create.mockResolvedValue({} as any)

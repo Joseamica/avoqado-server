@@ -41,7 +41,7 @@ const undoNoShow = realUndo as jest.MockedFunction<typeof realUndo>
 const V = 'venue-1'
 const now = new Date('2026-10-28T19:00:00.000Z')
 
-const yoga = { name: 'Yoga', layoutConfig: { spots: [{ id: 't4', label: 'Tapete 4' }] } }
+const yoga = { name: 'Yoga', layoutConfig: { spots: [{ id: 't4', label: 'Tapete 4', enabled: true }] } }
 function row(over: Record<string, unknown> = {}) {
   return {
     id: 'r1',

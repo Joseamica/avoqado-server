@@ -57,12 +57,34 @@ function displayNameFromFull(full?: string | null): string {
   return displayName(parts[0], parts.slice(1).join(' '))
 }
 
-export function spotLabel(spotIds: unknown, layoutConfig: unknown): string | null {
+type Casilla = { id?: string; label?: string; enabled?: boolean }
+
+/**
+ * Los labels de las casillas de la reserva, buscadas por `id` (puede ser «7» o «r0c1»: nunca igual a su label) y sólo si
+ * están encendidas (`enabled === true`, como `ClassLayoutConfigSchema`). Una casilla que ya no existe o está apagada no sale.
+ */
+function labelsDe(spotIds: unknown, layoutConfig: unknown): { labels: string[]; iconType?: string } {
   const ids = Array.isArray(spotIds) ? spotIds : []
-  if (ids.length === 0) return null
-  const layout = (layoutConfig ?? {}) as { spots?: Array<{ id?: string; label?: string }> }
-  const labels = ids.map(id => layout.spots?.find(sp => sp.id === id)?.label ?? null).filter((x): x is string => Boolean(x))
+  const layout = (layoutConfig ?? {}) as { iconType?: string; spots?: Casilla[] }
+  const spots = Array.isArray(layout.spots) ? layout.spots : []
+  const labels = ids.map(id => spots.find(sp => sp.id === id && sp.enabled === true)?.label ?? null).filter((x): x is string => Boolean(x))
+  return { labels, iconType: layout.iconType }
+}
+
+export function spotLabel(spotIds: unknown, layoutConfig: unknown): string | null {
+  const { labels } = labelsDe(spotIds, layoutConfig)
   return labels.length > 0 ? labels.join(', ') : null
+}
+
+/** Los mismos sustantivos que ANDROID (`LayoutConfig.spotLabelFor`); un tipo desconocido es «Lugar». */
+const SUSTANTIVO: Record<string, string> = { mat: 'Tapete', bike: 'Bici', bed: 'Cama', reformer: 'Reformer', chair: 'Silla' }
+
+/** «Cama 4» si el label es sólo dígitos; si trae letras («Ventana»), tal cual. Varias casillas, unidas con «, ». */
+export function spotLabelDelKiosco(spotIds: unknown, layoutConfig: unknown): string | null {
+  const { labels, iconType } = labelsDe(spotIds, layoutConfig)
+  const sustantivo = SUSTANTIVO[iconType ?? ''] ?? 'Lugar'
+  const out = labels.map(l => (/^\d+$/.test(l.trim()) ? `${sustantivo} ${l.trim()}` : l))
+  return out.length > 0 ? out.join(', ') : null
 }
 
 export async function getMyClassNow(args: { venueId: string; staffId: string; now: Date }): Promise<CoachClassNow | null> {

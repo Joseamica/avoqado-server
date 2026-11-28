@@ -26,9 +26,12 @@ import { ConflictError, GoneError, NotFoundError, TooManyRequestsError, Validati
 import { getReservationSettings } from '@/services/dashboard/reservationSettings.service'
 import {
   activityActorFields,
+  bloquearClaseYReserva,
   CHECK_IN_OUTSIDE_WINDOW,
+  CLASE_CANCELADA_MSG,
   checkInReservation,
   checkInReservationAndOpenOrder,
+  enTxDelKiosco,
   evaluateKioskWindow,
   KIOSK_EARLY_CHECK_IN_MIN,
   RESERVATION_NOT_CHECKINABLE,
@@ -273,7 +276,7 @@ export async function consumeKioskCheckInChallenge(args: {
   }
 
   const metodo = await metodoDeLaSesion({ venueId: args.venueId, customerId: args.customerId, sesion: args.sesion, now: args.now })
-  const result = await prisma.$transaction(async tx => {
+  const result = await enTxDelKiosco(async tx => {
     // CAS sobre el reto: sólo un consumidor gana, aunque dos teléfonos lo abran a la vez.
     const claimed = await tx.kioskCheckInChallenge.updateMany({
       where: { id: ch.id, status: 'PENDING' },
@@ -451,6 +454,9 @@ export async function checkInByIdentifier(args: {
 
   // Con `opId`: el recibo va primero, en la transacción de la llegada. Sin `opId` (en vivo): nada.
   const conRecibo = async <T>(tx: Prisma.TransactionClient, fn: () => Promise<T>): Promise<T> => {
+    // hz:d46b99a0:D1 — clase → reserva ANTES de cualquier otro candado de esta transacción (el de abajo y el de la operación),
+    // en el orden de la cancelación de la clase. Una clase cancelada sale 409 aquí.
+    await bloquearClaseYReserva(tx, args.venueId, reservation.id)
     // Codex r1 #2: entre buscar y escribir, recepción pudo corregir el teléfono de ESTA reserva. Con la fila bloqueada (el mismo
     // candado que toma el check-in, y primero, como `undoNoShow`) se vuelve a comparar; si ya no es el tecleado, no se marca.
     if (phoneTail) {
@@ -483,7 +489,7 @@ export async function checkInByIdentifier(args: {
     // Ya estaba (por QR, a mano u otra fila): con `opId`, queda su recibo para que un reintento nunca la vuelva a marcar.
     if (args.opId) {
       try {
-        await prisma.$transaction(tx => conRecibo(tx, async () => undefined))
+        await enTxDelKiosco(tx => conRecibo(tx, async () => undefined))
       } catch (err) {
         return yaPorOtra(err)
       }
@@ -501,7 +507,7 @@ export async function checkInByIdentifier(args: {
     // con la hora en que lo tecleó y el gerente se entera (la hora la midió el aparato).
     let undone
     try {
-      undone = await prisma.$transaction(tx =>
+      undone = await enTxDelKiosco(tx =>
         conRecibo(tx, () =>
           undoNoShow(tx, {
             reservationId: reservation.id,
@@ -530,7 +536,7 @@ export async function checkInByIdentifier(args: {
 
   let result
   try {
-    result = await prisma.$transaction(tx =>
+    result = await enTxDelKiosco(tx =>
       conRecibo(tx, () =>
         checkInReservation(tx, {
           reservationId: reservation.id,
@@ -831,6 +837,8 @@ export async function kioskCheckInReservation(args: {
   } catch (err) {
     // Sólo el toque guardado sin red merece explicación: en vivo, la persona ve el «no» al instante.
     if (!args.tapped || !(err instanceof ConflictError) || err.code !== RESERVATION_NOT_CHECKINABLE) throw err
+    // D1: en una clase cancelada no hay «No asistió» que corregir; el 409 tal cual.
+    if (err.message === CLASE_CANCELADA_MSG) throw err
 
     const r = await prisma.reservation.findFirst({
       where: { id: args.reservationId, venueId: args.venueId },
@@ -851,7 +859,7 @@ export async function kioskCheckInReservation(args: {
     let corrected = false
     if (verified && evaluateKioskWindow({ startsAt: r.startsAt, now: at, noShowGraceMin: grace })) {
       try {
-        const undone = await prisma.$transaction(tx =>
+        const undone = await enTxDelKiosco(tx =>
           undoNoShow(tx, {
             reservationId: args.reservationId,
             venueId: args.venueId,
