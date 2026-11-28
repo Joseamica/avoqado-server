@@ -44,8 +44,9 @@ export interface EfectivoFisico {
    */
   alCajon: Decimal
   /**
-   * Lo que está en el cajón SIN la propina (venta + redondeo de efectivo): el respaldo y la discrepancia del cierre viejo nunca
-   * sumaron propina, pero sí los centavos que la cajera cobró de más o de menos (un conteo de $40.00 por $39.92 + 0.08 cuadra en 0).
+   * Lo que está en el cajón SIN la propina (venta + redondeo de efectivo, nunca bajo cero por cobro): el respaldo y la discrepancia del
+   * cierre viejo nunca sumaron propina, pero sí los centavos que la cajera cobró de más o de menos (un conteo de $40.00 por $39.92 + 0.08
+   * cuadra en 0). Exacto sólo con cobros sueltos: con grupos ya sumados el tope por cobro no se puede aplicar.
    */
   alCajonSinPropina: Decimal
 }
@@ -65,7 +66,10 @@ export function efectivoFisicoDeCobros(pagos: ReadonlyArray<CobroConEfectivo>): 
     if (paymentCountsAsDrawerCash(pago)) {
       const ventaMasRedondeo = venta.add(new Decimal(pago.cashRoundingAmount || 0))
       alCajon = alCajon.add(ventaMasRedondeo).add(propina)
-      alCajonSinPropina = alCajonSinPropina.add(ventaMasRedondeo)
+      // El ajuste se calculó sobre venta + propina (Codex código r2 #1): $0.10 + $5.29 con −0.39 deja $5.00 en el cajón, y sin la
+      // propina la venta no puede quedar bajo cero; lo que sobra del ajuste lo absorbe la propina. Por cobro, nunca por grupo: el
+      // cierre viejo de la TPV la llama con cada cobro. Un reembolso (venta negativa) sigue restando como siempre.
+      alCajonSinPropina = alCajonSinPropina.add(venta.isNegative() ? ventaMasRedondeo : Decimal.max(ventaMasRedondeo, 0))
     }
   }
 
