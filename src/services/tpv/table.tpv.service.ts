@@ -41,6 +41,8 @@ interface TableStatusResponse {
   height?: number | null
   /** Cuentas fuera del plano (23-oct): mesa ARCHIVADA que sigue aquí porque tiene una cuenta viva. Va sin posición. Opcional. */
   archived?: boolean
+  /** Ficha de barra (cuenta con nombre): sin posición ni área; las apps no la dibujan en el plano. */
+  isTabSlot: boolean
   currentOrder: {
     id: string
     orderNumber: string
@@ -157,6 +159,7 @@ export async function getTablesWithStatus(venueId: string): Promise<TableStatusR
     positionX: table.active ? table.positionX : null,
     positionY: table.active ? table.positionY : null,
     ...(table.active ? {} : { archived: true }),
+    isTabSlot: table.isTabSlot,
     shape: table.shape,
     rotation: table.rotation,
     status: table.status,
@@ -1204,6 +1207,7 @@ export async function createTable(
     status: newTable.status,
     areaId: newTable.areaId,
     areaName: newTable.area?.name || null,
+    isTabSlot: newTable.isTabSlot,
     currentOrder: null, // New tables don't have orders
   }
 }
@@ -1366,6 +1370,7 @@ export async function updateTable(
     status: updatedTable.status,
     areaId: updatedTable.areaId,
     areaName: updatedTable.area?.name || null,
+    isTabSlot: updatedTable.isTabSlot,
     currentOrder: updatedTable.currentOrder
       ? {
           id: updatedTable.currentOrder.id,

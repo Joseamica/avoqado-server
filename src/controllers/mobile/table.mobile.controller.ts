@@ -12,6 +12,7 @@
 
 import { NextFunction, Request, Response } from 'express'
 import * as tableService from '../../services/tpv/table.tpv.service'
+import { asegurarFichasLibres } from '../../services/tpv/fichas.service'
 import { isTableOwnershipEnforced, staffCanManageAllTables } from '../../middlewares/checkTableOwnership.middleware'
 import logger from '../../config/logger'
 import { BadRequestError, UnauthorizedError } from '@/errors/AppError'
@@ -140,6 +141,20 @@ export async function openTable(req: Request, res: Response): Promise<void> {
       success: false,
       message: error.message || 'Internal server error',
     })
+  }
+}
+
+/**
+ * POST /mobile/venues/:venueId/tab-slots/ensure
+ * Deja el surtido de fichas de barra libres (mín. 10; 30 la primera vez). Responde { creadas, libres }.
+ */
+export async function ensureTabSlots(req: Request, res: Response): Promise<void> {
+  try {
+    const data = await asegurarFichasLibres(req.params.venueId)
+    res.status(200).json({ success: true, data })
+  } catch (error: any) {
+    logger.error(`[TABLE MOBILE CONTROLLER] Error ensuring tab slots: ${error.message}`)
+    res.status(error.statusCode || 500).json({ success: false, message: error.message || 'Internal server error' })
   }
 }
 

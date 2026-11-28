@@ -3846,6 +3846,8 @@ model Table {
   areaId   String?
   area     Area?   @relation(fields: [areaId], references: [id])
   active   Boolean @default(true)
+  // Ficha de barra (cuenta con nombre): fila real, invisible (sin posición ni área), permanente y reutilizada.
+  isTabSlot Boolean @default(false)
 
   // Floor plan positioning (normalized 0-1 coordinates)
   positionX Float?
