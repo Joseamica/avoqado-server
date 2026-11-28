@@ -1384,11 +1384,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/kds/data/KitchenPreparationRepository.kt": [
       {
         "pagina": "android/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "9ffba05b58cda839dd74906ede1cca3847653a42"
+        "sourceRef": "19e09d27fcd1d12b9ace8d8d6d6a741a72916675"
       },
       {
         "pagina": "windows/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "9ffba05b58cda839dd74906ede1cca3847653a42"
+        "sourceRef": "19e09d27fcd1d12b9ace8d8d6d6a741a72916675"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/kds/data/PreparationDeliveryService.kt": [
@@ -1398,7 +1398,7 @@
       },
       {
         "pagina": "android/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "9ffba05b58cda839dd74906ede1cca3847653a42"
+        "sourceRef": "19e09d27fcd1d12b9ace8d8d6d6a741a72916675"
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
@@ -1406,7 +1406,7 @@
       },
       {
         "pagina": "windows/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "9ffba05b58cda839dd74906ede1cca3847653a42"
+        "sourceRef": "19e09d27fcd1d12b9ace8d8d6d6a741a72916675"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/kds/domain/KdsReglas.kt": [
@@ -1420,7 +1420,7 @@
       },
       {
         "pagina": "android/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "9ffba05b58cda839dd74906ede1cca3847653a42"
+        "sourceRef": "19e09d27fcd1d12b9ace8d8d6d6a741a72916675"
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
@@ -1432,27 +1432,27 @@
       },
       {
         "pagina": "windows/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "9ffba05b58cda839dd74906ede1cca3847653a42"
+        "sourceRef": "19e09d27fcd1d12b9ace8d8d6d6a741a72916675"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/kds/domain/KitchenPreparation.kt": [
       {
         "pagina": "android/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "9ffba05b58cda839dd74906ede1cca3847653a42"
+        "sourceRef": "19e09d27fcd1d12b9ace8d8d6d6a741a72916675"
       },
       {
         "pagina": "windows/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "9ffba05b58cda839dd74906ede1cca3847653a42"
+        "sourceRef": "19e09d27fcd1d12b9ace8d8d6d6a741a72916675"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/kds/presentation/KDSOrderCard.kt": [
       {
         "pagina": "android/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "9ffba05b58cda839dd74906ede1cca3847653a42"
+        "sourceRef": "19e09d27fcd1d12b9ace8d8d6d6a741a72916675"
       },
       {
         "pagina": "windows/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "9ffba05b58cda839dd74906ede1cca3847653a42"
+        "sourceRef": "19e09d27fcd1d12b9ace8d8d6d6a741a72916675"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/kds/presentation/KDSScreen.kt": [
@@ -1486,7 +1486,7 @@
       },
       {
         "pagina": "android/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "9ffba05b58cda839dd74906ede1cca3847653a42"
+        "sourceRef": "19e09d27fcd1d12b9ace8d8d6d6a741a72916675"
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
@@ -1494,17 +1494,17 @@
       },
       {
         "pagina": "windows/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "9ffba05b58cda839dd74906ede1cca3847653a42"
+        "sourceRef": "19e09d27fcd1d12b9ace8d8d6d6a741a72916675"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/kds/presentation/PreparationServiceSheet.kt": [
       {
         "pagina": "android/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "9ffba05b58cda839dd74906ede1cca3847653a42"
+        "sourceRef": "19e09d27fcd1d12b9ace8d8d6d6a741a72916675"
       },
       {
         "pagina": "windows/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "9ffba05b58cda839dd74906ede1cca3847653a42"
+        "sourceRef": "19e09d27fcd1d12b9ace8d8d6d6a741a72916675"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/loyalty/data/WalletScanRepository.kt": [
@@ -3364,7 +3364,7 @@
       },
       {
         "pagina": "android/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "9ffba05b58cda839dd74906ede1cca3847653a42"
+        "sourceRef": "19e09d27fcd1d12b9ace8d8d6d6a741a72916675"
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
@@ -3376,7 +3376,7 @@
       },
       {
         "pagina": "windows/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "9ffba05b58cda839dd74906ede1cca3847653a42"
+        "sourceRef": "19e09d27fcd1d12b9ace8d8d6d6a741a72916675"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/data/ReplayDeComandasPendientes.kt": [
@@ -3914,7 +3914,7 @@
       },
       {
         "pagina": "android/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "9ffba05b58cda839dd74906ede1cca3847653a42"
+        "sourceRef": "19e09d27fcd1d12b9ace8d8d6d6a741a72916675"
       },
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
@@ -4014,7 +4014,7 @@
       },
       {
         "pagina": "windows/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "9ffba05b58cda839dd74906ede1cca3847653a42"
+        "sourceRef": "19e09d27fcd1d12b9ace8d8d6d6a741a72916675"
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
@@ -4282,7 +4282,7 @@
       },
       {
         "pagina": "android/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "9ffba05b58cda839dd74906ede1cca3847653a42"
+        "sourceRef": "19e09d27fcd1d12b9ace8d8d6d6a741a72916675"
       },
       {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
@@ -4310,7 +4310,7 @@
       },
       {
         "pagina": "windows/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "9ffba05b58cda839dd74906ede1cca3847653a42"
+        "sourceRef": "19e09d27fcd1d12b9ace8d8d6d6a741a72916675"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt": [
@@ -4834,11 +4834,11 @@
     "avoqado-android:avoqado-server/src/routes/dashboard/serviceCourse.routes.ts": [
       {
         "pagina": "android/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "9ffba05b58cda839dd74906ede1cca3847653a42"
+        "sourceRef": "19e09d27fcd1d12b9ace8d8d6d6a741a72916675"
       },
       {
         "pagina": "windows/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "9ffba05b58cda839dd74906ede1cca3847653a42"
+        "sourceRef": "19e09d27fcd1d12b9ace8d8d6d6a741a72916675"
       }
     ],
     "avoqado-android:avoqado-server/src/routes/mobile.routes.ts": [
@@ -4940,7 +4940,7 @@
       },
       {
         "pagina": "android/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "9ffba05b58cda839dd74906ede1cca3847653a42"
+        "sourceRef": "19e09d27fcd1d12b9ace8d8d6d6a741a72916675"
       },
       {
         "pagina": "android/ordenes/agregar-productos-a-la-venta",
@@ -5096,7 +5096,7 @@
       },
       {
         "pagina": "windows/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "9ffba05b58cda839dd74906ede1cca3847653a42"
+        "sourceRef": "19e09d27fcd1d12b9ace8d8d6d6a741a72916675"
       },
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
@@ -5192,11 +5192,11 @@
     "avoqado-android:avoqado-server/src/services/kds/kitchenPreparation.service.ts": [
       {
         "pagina": "android/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "9ffba05b58cda839dd74906ede1cca3847653a42"
+        "sourceRef": "19e09d27fcd1d12b9ace8d8d6d6a741a72916675"
       },
       {
         "pagina": "windows/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "9ffba05b58cda839dd74906ede1cca3847653a42"
+        "sourceRef": "19e09d27fcd1d12b9ace8d8d6d6a741a72916675"
       }
     ],
     "avoqado-android:avoqado-server/src/services/kds/pantallasVivas.ts": [
@@ -5215,16 +5215,8 @@
         "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
       },
       {
-        "pagina": "android/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "9ffba05b58cda839dd74906ede1cca3847653a42"
-      },
-      {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
         "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
-      },
-      {
-        "pagina": "windows/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "9ffba05b58cda839dd74906ede1cca3847653a42"
       }
     ],
     "avoqado-android:avoqado-server/src/services/mobile/loyalty.mobile.service.ts": [
@@ -5414,11 +5406,11 @@
     "avoqado-android:avoqado-web-dashboard/src/locales/es/serviceCourses.json": [
       {
         "pagina": "android/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "9ffba05b58cda839dd74906ede1cca3847653a42"
+        "sourceRef": "19e09d27fcd1d12b9ace8d8d6d6a741a72916675"
       },
       {
         "pagina": "windows/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "9ffba05b58cda839dd74906ede1cca3847653a42"
+        "sourceRef": "19e09d27fcd1d12b9ace8d8d6d6a741a72916675"
       }
     ],
     "avoqado-android:avoqado-web-dashboard/src/locales/es/tpv.json": [
@@ -5430,11 +5422,11 @@
     "avoqado-android:avoqado-web-dashboard/src/pages/Settings/ServiceCourses.tsx": [
       {
         "pagina": "android/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "9ffba05b58cda839dd74906ede1cca3847653a42"
+        "sourceRef": "19e09d27fcd1d12b9ace8d8d6d6a741a72916675"
       },
       {
         "pagina": "windows/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "9ffba05b58cda839dd74906ede1cca3847653a42"
+        "sourceRef": "19e09d27fcd1d12b9ace8d8d6d6a741a72916675"
       }
     ],
     "avoqado-android:avoqado-web-dashboard/src/routes/venueRoutes.tsx": [
