@@ -114,7 +114,8 @@ export function registerTableTools(server: McpServer, scope: McpScope) {
         total: tables.length,
         enforceTableOwnership: settings?.enforceTableOwnership === true,
         byStatus, // { AVAILABLE: n, OCCUPIED: n, RESERVED: n, CLEANING: n }
-        cuentasSinMesa, // cuentas abiertas con nombre en la barra, sin mesa
+        // Cuentas abiertas con nombre en la barra, sin mesa. No tienen área: con el filtro `area` no se cuentan y el campo no va.
+        ...(area ? {} : { cuentasSinMesa }),
         tables: tables.map(t => ({
           number: t.number,
           area: t.area?.name ?? null,

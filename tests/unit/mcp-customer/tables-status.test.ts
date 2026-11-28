@@ -147,4 +147,12 @@ describe('tables_status y las fichas de barra (isTabSlot)', () => {
     expect(out.tables.map((t: { number: string }) => t.number)).toEqual(['12'])
     expect(out.cuentasSinMesa).toBe(2)
   })
+
+  it('con el filtro de área no se manda «cuentasSinMesa» (las fichas no tienen área)', async () => {
+    mockTableFind.mockResolvedValueOnce([
+      { number: '12', capacity: 4, status: 'AVAILABLE', area: { name: 'Terraza' }, orders: [], currentOrder: null, isTabSlot: false },
+    ])
+    const out = parse(await call({ venueId: 'v1', area: 'terraza' }))
+    expect(out).not.toHaveProperty('cuentasSinMesa')
+  })
 })

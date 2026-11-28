@@ -33,6 +33,15 @@ export function nombreDeFicha(cuenta: { customerName?: string | null; table?: { 
 const tomarCandado = (tx: Prisma.TransactionClient, venueId: string) =>
   tx.$queryRaw`SELECT pg_advisory_xact_lock(${CLAVE_CANDADO_FICHAS}::int, hashtext(${venueId}))::text`
 
+/**
+ * El candado de las fichas (reentrante en la transacción). Orden para todos: candado de fichas → fila de la ficha. Quien bloquea filas de
+ * `Table` antes de ceder un número (el plano) lo toma PRIMERO, o choca en un bloqueo mutuo con el alta de la TPV o SoftRestaurant.
+ */
+export const tomarCandadoDeFichas = tomarCandado
+
+/** Las fichas sólo se llaman «Barra N». */
+export const esNumeroDeFicha = (number: string) => number.startsWith(PREFIJO)
+
 async function numerosTomados(tx: Prisma.TransactionClient, venueId: string): Promise<Set<string>> {
   // Activas y archivadas: `@@unique([venueId, number])` cubre las dos.
   // ponytail: tope de 2000 «Barra …» por negocio; pasado eso, un choque se vería como P2002 (el reabasto reintenta 3 veces y falla).
@@ -95,7 +104,7 @@ export async function cederNumeroDeFicha(
   number: string,
   reservados?: ReadonlySet<string>,
 ): Promise<void> {
-  if (!number.startsWith(PREFIJO)) return
+  if (!esNumeroDeFicha(number)) return
   if ((await liberarNumeroDeFicha(tx, venueId, number, reservados)) === 'ocupada')
     throw new BadRequestError('Ese nombre lo usa una cuenta abierta de barra', 'TAB_SLOT_NUMBER_IN_USE')
 }

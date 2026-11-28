@@ -45,6 +45,7 @@ db.floorPlanPublication ??= { findUnique: jest.fn(), create: jest.fn() }
 
 beforeEach(() => {
   jest.clearAllMocks()
+  mockCeder.mockReset()
   prismaMock.area.findMany.mockResolvedValue([])
   db.floorElement.findMany.mockResolvedValue([])
   prismaMock.order.groupBy.mockResolvedValue([] as any)
@@ -131,6 +132,38 @@ it('si la ficha con ese número tiene una cuenta abierta: 400 y no se crea nada'
     publishFloorPlan(V, { saveId: 's', baseFingerprint: base, ...vacio, tables: [planDe(mesa), nueva] } as any),
   ).rejects.toMatchObject({ statusCode: 400, code: 'TAB_SLOT_NUMBER_IN_USE' })
   expect(prismaMock.table.create).not.toHaveBeenCalled()
+})
+
+describe('orden de candados con un «Barra N» en el plano (candado de fichas → filas, como la TPV)', () => {
+  const sqlDe = (c: any[]) => (Array.isArray(c[0]) ? c[0].join('?') : String(c[0]?.strings?.join('?') ?? ''))
+  const esCandadoDeFichas = (s: string) => s.includes('pg_advisory_xact_lock(') && s.includes('::int, hashtext(')
+  const esFilasDelPlano = (s: string) => s.includes('FROM "Table"') && s.includes('FOR NO KEY UPDATE')
+  const nueva = {
+    clientId: 'n1',
+    number: 'Barra 1',
+    capacity: 2,
+    shape: 'SQUARE',
+    rotation: 0,
+    positionX: 0.1,
+    positionY: 0.1,
+    areaRef: null,
+  }
+
+  it('toma el candado de fichas ANTES de bloquear las filas del plano', async () => {
+    const base = (await getFloorPlan(V)).fingerprint
+    prismaMock.table.create.mockResolvedValue({} as any)
+    await publishFloorPlan(V, { saveId: 's', baseFingerprint: base, ...vacio, tables: [planDe(mesa), nueva] } as any)
+    const sql = prismaMock.$queryRaw.mock.calls.map(sqlDe)
+    const candado = sql.findIndex(esCandadoDeFichas)
+    expect(candado).toBeGreaterThanOrEqual(0)
+    expect(candado).toBeLessThan(sql.findIndex(esFilasDelPlano))
+  })
+
+  it('un plano sin «Barra …» no toca el candado de fichas', async () => {
+    const base = (await getFloorPlan(V)).fingerprint
+    await publishFloorPlan(V, { saveId: 's', baseFingerprint: base, ...vacio, tables: [planDe(mesa)] } as any)
+    expect(prismaMock.$queryRaw.mock.calls.map(sqlDe).some(esCandadoDeFichas)).toBe(false)
+  })
 })
 
 function planDe(t: typeof mesa) {

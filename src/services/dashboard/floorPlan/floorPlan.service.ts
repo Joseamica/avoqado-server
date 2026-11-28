@@ -22,7 +22,7 @@ import {
 } from './floorPlanDiff'
 import { getFloorPlan, loadFloorPlanState, pointerIsOpen } from './floorPlan.read'
 import { FLOOR_PLAN_LIMITS, type FloorPlanDto, type PlanTable, type PublishFloorPlanInput } from './floorPlan.types'
-import { cederNumeroDeFicha } from '../../tpv/fichas.service'
+import { cederNumeroDeFicha, esNumeroDeFicha, tomarCandadoDeFichas } from '../../tpv/fichas.service'
 
 export { getFloorPlan }
 
@@ -168,11 +168,12 @@ async function applyPublication(tx: Tx, venueId: string, input: PublishFloorPlan
   })
   if (prior) return { replayed: true as const, publicationId: prior.id }
 
-  const lockedTableIds = await lockLivePlan(
-    tx,
-    venueId,
-    input.tables.map(t => t.number.trim()),
-  )
+  // Un «Barra N» del plano puede ser de una ficha: `lockLivePlan` bloquearía su fila y luego ceder pediría el candado de fichas, al
+  // revés que la TPV y SoftRestaurant (candado → fila) ⇒ bloqueo mutuo. Se toma ANTES de bloquear filas (reentrante: ceder lo repite).
+  const planNumbers = input.tables.map(t => t.number.trim())
+  if (planNumbers.some(esNumeroDeFicha)) await tomarCandadoDeFichas(tx, venueId)
+
+  const lockedTableIds = await lockLivePlan(tx, venueId, planNumbers)
   const current = await loadFloorPlanState(tx, venueId)
   if (current.overLimit)
     throw new ValidationError('Este plano pasa los límites del editor; escríbenos y lo revisamos contigo', 'FLOOR_PLAN_OVER_LIMIT')
