@@ -334,9 +334,8 @@ describe('máquina de efectivo: ventas en efectivo 250, cajón 100', () => {
       expect(finalWrite.data.endingCash.toFixed(2)).toBe('40.00')
     })
 
-    // Codex código r2 #1: el ajuste se calculó sobre venta + propina. $0.10 + $5.29 con −0.39 deja $5.00 en el cajón; el respaldo
-    // sin propina es 0, nunca −0.29.
-    it('🔴 redondeo · cierre viejo sin declarar, venta $0.10 + propina $5.29 con −0.39: el respaldo es 0.00, nunca negativo', async () => {
+    // Codex código r4 #2: sin topes. $0.10 + $5.29 con −0.39 deja $5.00 en el cajón; tras entregar los $5.29 quedan −0.29.
+    it('🔴 redondeo · cierre viejo sin declarar, venta $0.10 + propina $5.29 con −0.39: el respaldo es −0.29 (cajón − propinas)', async () => {
       mockPrisma.payment.findMany.mockResolvedValue([
         {
           ...pago({ amount: new Decimal('0.10'), tipAmount: new Decimal('5.29'), cashRoundingAmount: new Decimal('-0.39') }),
@@ -346,7 +345,22 @@ describe('máquina de efectivo: ventas en efectivo 250, cajón 100', () => {
 
       await closeShiftForVenueWithResult(VENUE_ID, SHIFT_ID, { notes: 'Cierre administrativo', cardDeclared: 25 })
 
-      expect(finalWrite.data.endingCash.toFixed(2)).toBe('0.00')
+      expect(finalWrite.data.endingCash.toFixed(2)).toBe('-0.29')
+    })
+
+    // Codex código r4 #2: con el reembolso completo de $5.39 (venta 0.10 + propina 5.29) el cajón se movió −0.39 y la propina neta es 0.
+    it('🔴 redondeo · cierre viejo sin declarar, $0.10 + $5.29 con −0.39 y su reembolso de $5.39: el respaldo es −0.39, no −0.10', async () => {
+      mockPrisma.payment.findMany.mockResolvedValue([
+        {
+          ...pago({ amount: new Decimal('0.10'), tipAmount: new Decimal('5.29'), cashRoundingAmount: new Decimal('-0.39') }),
+          id: 'pago-con-propina',
+        },
+        { ...pago({ amount: new Decimal('-0.10'), tipAmount: new Decimal('-5.29') }), id: 'reembolso-completo' },
+      ])
+
+      await closeShiftForVenueWithResult(VENUE_ID, SHIFT_ID, { notes: 'Cierre administrativo', cardDeclared: 25 })
+
+      expect(finalWrite.data.endingCash.toFixed(2)).toBe('-0.39')
     })
 
     // Codex código r3 #1: con varios cobros el tope va sobre el total. Entran $15.00 y se entregan $5.29 de propina: quedan $9.71.

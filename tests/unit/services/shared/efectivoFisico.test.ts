@@ -110,14 +110,24 @@ describe('efectivoFisicoDeCobros — ventas en efectivo vs lo que está en el ca
     expect(r.alCajonSinPropina.toFixed(2)).toBe('49.71')
   })
 
-  it('🔴 venta $0.10 + propina $5.29 con −0.39 (Codex código r2 #1): sin propina queda en 0, nunca negativo; el resto lo absorbe la propina', () => {
+  // Codex código r4 #2: sin topes. Entran $5.00 y se entregan los $5.29 de propina: el cajón sin propina es −0.29 (la verdad física).
+  it('🔴 venta $0.10 + propina $5.29 con −0.39: sin propina el cajón es −0.29 (cajón − propinas, sin tope)', () => {
     const r = efectivoFisicoDeCobros([pago({ amount: '0.10', tipAmount: '5.29', cashRoundingAmount: '-0.39' })])
     expect(r.alCajon.toFixed(2)).toBe('5.00')
-    expect(r.alCajonSinPropina.toFixed(2)).toBe('0.00')
+    expect(r.alCajonSinPropina.toFixed(2)).toBe('-0.29')
   })
 
-  // Codex código r3 #1: el tope a 0 va sobre el TOTAL, no por cobro. Entran $15.00; menos los $5.29 de propina quedan $9.71, no $10.00.
-  it('🔴 $10.00 exactos + ($0.10 + propina $5.29 con −0.39): sin propina el cajón es 9.71 (el tope va sobre el total)', () => {
+  // Codex código r4 #2: el reembolso completo ($5.39 = venta 0.10 + propina 5.29) deja la propina neta en 0 y el cajón en −0.39.
+  it('🔴 $0.10 + propina $5.29 con −0.39 y su reembolso completo de $5.39: sin propina el cajón es −0.39, no −0.10', () => {
+    const r = efectivoFisicoDeCobros([
+      pago({ amount: '0.10', tipAmount: '5.29', cashRoundingAmount: '-0.39' }),
+      pago({ amount: '-0.10', tipAmount: '-5.29' }),
+    ])
+    expect(r.alCajon.toFixed(2)).toBe('-0.39')
+    expect(r.alCajonSinPropina.toFixed(2)).toBe('-0.39')
+  })
+
+  it('🔴 $10.00 exactos + ($0.10 + propina $5.29 con −0.39): sin propina el cajón es 9.71', () => {
     const r = efectivoFisicoDeCobros([pago({ amount: '10.00' }), pago({ amount: '0.10', tipAmount: '5.29', cashRoundingAmount: '-0.39' })])
     expect(r.alCajon.toFixed(2)).toBe('15.00')
     expect(r.alCajonSinPropina.toFixed(2)).toBe('9.71')
