@@ -44,9 +44,9 @@ export interface EfectivoFisico {
    */
   alCajon: Decimal
   /**
-   * Lo que está en el cajón SIN la propina (venta + redondeo de efectivo, nunca bajo cero por cobro): el respaldo y la discrepancia del
-   * cierre viejo nunca sumaron propina, pero sí los centavos que la cajera cobró de más o de menos (un conteo de $40.00 por $39.92 + 0.08
-   * cuadra en 0). Exacto sólo con cobros sueltos: con grupos ya sumados el tope por cobro no se puede aplicar.
+   * Lo que está en el cajón SIN la propina (venta + redondeo de efectivo): el respaldo y la discrepancia del cierre viejo nunca sumaron
+   * propina, pero sí los centavos que la cajera cobró de más o de menos (un conteo de $40.00 por $39.92 + 0.08 cuadra en 0). Las ventas
+   * se topan en 0 sobre su TOTAL (nunca por cobro); los reembolsos restan después, como siempre.
    */
   alCajonSinPropina: Decimal
 }
@@ -55,7 +55,9 @@ export function efectivoFisicoDeCobros(pagos: ReadonlyArray<CobroConEfectivo>): 
   let ventasEnEfectivo = new Decimal(0)
   let propinasEnEfectivo = new Decimal(0)
   let alCajon = new Decimal(0)
-  let alCajonSinPropina = new Decimal(0)
+  // Codex código r3 #1: el tope a 0 va sobre el TOTAL de las ventas, no por cobro ($10.00 + ($0.10 − 0.39) = 9.71, no 10.00).
+  let ventasSinPropinaAlCajon = new Decimal(0)
+  let reembolsosAlCajon = new Decimal(0)
 
   for (const pago of pagos) {
     if (pago.method !== PaymentMethod.CASH) continue
@@ -67,12 +69,13 @@ export function efectivoFisicoDeCobros(pagos: ReadonlyArray<CobroConEfectivo>): 
       const ventaMasRedondeo = venta.add(new Decimal(pago.cashRoundingAmount || 0))
       alCajon = alCajon.add(ventaMasRedondeo).add(propina)
       // El ajuste se calculó sobre venta + propina (Codex código r2 #1): $0.10 + $5.29 con −0.39 deja $5.00 en el cajón, y sin la
-      // propina la venta no puede quedar bajo cero; lo que sobra del ajuste lo absorbe la propina. Por cobro, nunca por grupo: el
-      // cierre viejo de la TPV la llama con cada cobro. Un reembolso (venta negativa) sigue restando como siempre.
-      alCajonSinPropina = alCajonSinPropina.add(venta.isNegative() ? ventaMasRedondeo : Decimal.max(ventaMasRedondeo, 0))
+      // propina no puede quedar bajo cero; lo que sobra del ajuste lo absorbe la propina. Un reembolso (venta negativa) resta aparte.
+      if (venta.isNegative()) reembolsosAlCajon = reembolsosAlCajon.add(ventaMasRedondeo)
+      else ventasSinPropinaAlCajon = ventasSinPropinaAlCajon.add(ventaMasRedondeo)
     }
   }
 
+  const alCajonSinPropina = Decimal.max(ventasSinPropinaAlCajon, 0).add(reembolsosAlCajon)
   return { ventasEnEfectivo, propinasEnEfectivo, alCajon, alCajonSinPropina }
 }
 

@@ -349,6 +349,32 @@ describe('máquina de efectivo: ventas en efectivo 250, cajón 100', () => {
       expect(finalWrite.data.endingCash.toFixed(2)).toBe('0.00')
     })
 
+    // Codex código r3 #1: con varios cobros el tope va sobre el total. Entran $15.00 y se entregan $5.29 de propina: quedan $9.71.
+    it('🔴 redondeo · cierre viejo con $10.00 + ($0.10 + $5.29 propina con −0.39): respaldo 9.71 y declarar 9.71 no acusa faltante', async () => {
+      const cobros = [
+        { ...pago({ amount: new Decimal('10.00') }), id: 'pago-exacto' },
+        {
+          ...pago({ amount: new Decimal('0.10'), tipAmount: new Decimal('5.29'), cashRoundingAmount: new Decimal('-0.39') }),
+          id: 'pago-con-propina',
+        },
+      ]
+      mockPrisma.payment.findMany.mockResolvedValue(cobros)
+      await closeShiftForVenueWithResult(VENUE_ID, SHIFT_ID, { notes: 'Cierre administrativo', cardDeclared: 25 })
+      expect(finalWrite.data.endingCash.toFixed(2)).toBe('9.71')
+    })
+
+    it('🔴 redondeo · cierre viejo declarando 9.71 con $10.00 + ($0.10 + $5.29 propina con −0.39): la discrepancia es 0', async () => {
+      mockPrisma.payment.findMany.mockResolvedValue([
+        { ...pago({ amount: new Decimal('10.00') }), id: 'pago-exacto' },
+        {
+          ...pago({ amount: new Decimal('0.10'), tipAmount: new Decimal('5.29'), cashRoundingAmount: new Decimal('-0.39') }),
+          id: 'pago-con-propina',
+        },
+      ])
+      await closeShiftForVenueWithResult(VENUE_ID, SHIFT_ID, { cashDeclared: 9.71 })
+      expect(auditoria()).toEqual(expect.objectContaining({ declaredCash: '9.71', cashDiscrepancy: 0 }))
+    })
+
     it('redondeo · cierre viejo sin declarar y sin propina, $39.92 con −0.42: el respaldo resta el ajuste completo (39.50)', async () => {
       mockPrisma.payment.findMany.mockResolvedValue([
         { ...pago({ amount: new Decimal('39.92'), cashRoundingAmount: new Decimal('-0.42') }), id: 'pago-sin-propina' },

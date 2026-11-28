@@ -116,6 +116,13 @@ describe('efectivoFisicoDeCobros — ventas en efectivo vs lo que está en el ca
     expect(r.alCajonSinPropina.toFixed(2)).toBe('0.00')
   })
 
+  // Codex código r3 #1: el tope a 0 va sobre el TOTAL, no por cobro. Entran $15.00; menos los $5.29 de propina quedan $9.71, no $10.00.
+  it('🔴 $10.00 exactos + ($0.10 + propina $5.29 con −0.39): sin propina el cajón es 9.71 (el tope va sobre el total)', () => {
+    const r = efectivoFisicoDeCobros([pago({ amount: '10.00' }), pago({ amount: '0.10', tipAmount: '5.29', cashRoundingAmount: '-0.39' })])
+    expect(r.alCajon.toFixed(2)).toBe('15.00')
+    expect(r.alCajonSinPropina.toFixed(2)).toBe('9.71')
+  })
+
   it('sin propina el ajuste negativo se resta completo, y un reembolso viejo (monto negativo) sigue restando', () => {
     const r = efectivoFisicoDeCobros([pago({ amount: '39.92', cashRoundingAmount: '-0.42' }), pago({ amount: new Decimal(-30) })])
     expect(r.alCajonSinPropina.toFixed(2)).toBe('9.50')
