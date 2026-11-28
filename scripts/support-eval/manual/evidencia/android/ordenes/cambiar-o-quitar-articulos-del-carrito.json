@@ -1,7 +1,7 @@
 {
   "pagina": "android/ordenes/cambiar-o-quitar-articulos-del-carrito",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "5d68a68ada7362cd3f110a997f1f3bfede7932b4",
+  "sourceRef": "58cc8cbabe4456cf7f493b7c2d1f05eaf100b3b2",
   "version": "2.25.62",
   "pasos": [
     {
@@ -169,9 +169,21 @@
     }
   ],
   "aparato": {
-    "estado": "NO PROBADO EN APARATO",
-    "fotos": [],
-    "filasCreadas": []
+    "estado": "PROBADO",
+    "aparato": "Sunmi D3 del laboratorio del Alien (serial D40625BRJ0469), como «Cobra (caja)»",
+    "version": "2.25.61-dev, .lab compilado en 58cc8cba (rama fix/aviso-quitar-vale) contra el banco de la nube (SERVIDOR 868c7e5c5)",
+    "apkSha256": "c2dba38c3b1bee5f1d55d2e49d99bc0a40ad18a37bc2e7eab8c3726e9c689c56",
+    "fecha": "2026-11-28",
+    "fotos": [
+      "nube:~/banco/recibos/93c567/capturas/133653-A-tras-X.png",
+      "nube:~/banco/recibos/93c567/capturas/133733-A-tras-quitar-vale.png",
+      "nube:~/banco/recibos/93c567/capturas/134100-anular-todo-resultado.png",
+      "nube:~/banco/recibos/93c567/capturas/134610-uno-tras-deslizar.png"
+    ],
+    "filasCreadas": [
+      "Vales reales emitidos en el banco de la nube (p. ej. 9526747451, 3 productos); quedan ISSUED tras «Quitar vale»; dinero sin cambios"
+    ],
+    "nota": "Deslizar un producto de un vale de 3: sale «Quitar el vale completo»; la X lo deja entero; «Quitar vale» quita los 3 y el vale sigue sin cobrar. Producto normal se quita sin aviso; «Anular artículos» con todo el vale no avisa; vale de 1 producto sin aviso; sin red el aviso y la X igual. Reporte: avoqado-android PR #364, comentario ☁️ del 28-nov (nube 93c567)."
   },
   "codex": {
     "lote": 4,
