@@ -1,8 +1,8 @@
 {
   "version": 1,
-  "approvedBy": "Jose Antonio Amieva",
-  "approvedAt": "2026-11-27T17:53:02.606Z",
-  "approvedHash": "2b154ead0b0a71af82e00380bfc46f68bf668f43b5f0b0795261cdf5c3abff9d",
+  "approvedBy": null,
+  "approvedAt": null,
+  "approvedHash": null,
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -176,6 +176,15 @@
       "sha256": "d9866f45bb449cd7bab46039d18dd1d52f3b227cc9da61286828eeaf4c6da893",
       "requiredPermissions": [],
       "featureCode": "LOYALTY_PROGRAM",
+      "gateKind": "FEATURE"
+    },
+    "android/mesas/abrir-cuenta-sin-mesa": {
+      "sha256": "acbdc6f4a49c8b6b3b1a018c5ac33cd03d24b9e7e6bc5904b3471bf60cd7745d",
+      "requiredPermissions": [
+        "tables:read",
+        "tables:update"
+      ],
+      "featureCode": "TABLE_SERVICE",
       "gateKind": "FEATURE"
     },
     "android/mesas/abrir-mesa-y-ordenar": {
@@ -1490,6 +1499,15 @@
       "requiredPermissions": [
         "cash-drawer:pay-out"
       ]
+    },
+    "windows/mesas/abrir-cuenta-sin-mesa": {
+      "sha256": "a0dcc755c07586a333c9ad76bd274daf4a565d15f6ee6827daef52bf85195721",
+      "requiredPermissions": [
+        "tables:read",
+        "tables:update"
+      ],
+      "featureCode": "TABLE_SERVICE",
+      "gateKind": "FEATURE"
     },
     "windows/mesas/abrir-mesa-y-ordenar": {
       "sha256": "48d8b65988206ac760d90993e5e32c1614b3bca812ed4d6bab16673d6bc3e72c",

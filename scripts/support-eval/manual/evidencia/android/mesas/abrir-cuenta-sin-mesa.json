@@ -1,0 +1,133 @@
+{
+  "pagina": "android/mesas/abrir-cuenta-sin-mesa",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "a7651d2a6ecb3bd55bba5a90d67c0f344c37f359",
+  "version": "2.25.42",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/ColumnaSinMesa.kt",
+      "linea": 46,
+      "cita": "+ Abrir cuenta"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/ColumnaSinMesa.kt",
+      "linea": 64,
+      "cita": "\"Sin mesa\""
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt",
+      "linea": 645,
+      "cita": "TEXTO_ABRIR_CUENTA"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/AbrirCuentaSheet.kt",
+      "linea": 76,
+      "cita": "\"Nombre\""
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/AbrirCuentaSheet.kt",
+      "linea": 80,
+      "cita": "MAX_NOMBRE_DE_CUENTA"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/AbrirCuentaSheet.kt",
+      "linea": 102,
+      "cita": "\"Comensales\""
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/AbrirCuentaSheet.kt",
+      "linea": 107,
+      "cita": "\"Abrir\""
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt",
+      "linea": 519,
+      "cita": "onOpenTableOrder()"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 1907,
+      "cita": "\"Enviar\""
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 1904,
+      "cita": "\"Pagar\""
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 2657,
+      "cita": "\"Mover\""
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt",
+      "linea": 685,
+      "cita": "\"Unir\""
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "tables:update",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt",
+      "linea": 184
+    }
+  ],
+  "plan": [
+    {
+      "featureCode": "TABLE_SERVICE",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt",
+      "linea": 150
+    }
+  ],
+  "sinInternet": [
+    {
+      "afirmacion": "Sin internet la cuenta se abre por la cola (OPEN_TABLE con customerName y visitaNueva) y sube sola",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesViewModel.kt",
+      "linea": 528
+    },
+    {
+      "afirmacion": "Sin lugares de barra libres y sin red: «No hay lugares de barra libres sin internet: usa una mesa o espera la conexión»",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/AbrirCuentaSheet.kt",
+      "linea": 45
+    },
+    {
+      "afirmacion": "Con red y sin lugares libres, pide más lugares al SERVIDOR una vez; la primera cuenta de un negocio necesita internet",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesViewModel.kt",
+      "linea": 609
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "POST mobile/venues/{venueId}/tab-slots/ensure",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/data/network/ApiService.kt",
+      "linea": 337
+    },
+    {
+      "ruta": "Mover no ofrece lugares de barra como destino",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/domain/EtiquetaDeMesa.kt",
+      "linea": 36
+    }
+  ],
+  "aparato": {
+    "estado": "NO PROBADO EN APARATO",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "codex": {
+    "lote": 4,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}
