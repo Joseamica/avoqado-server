@@ -6,7 +6,12 @@
  * with items, then sends orderId to TPV for payment processing.
  */
 
-import { esAjusteConForma, esModoDeRedondeo } from '../../services/shared/redondeoDeEfectivo'
+import {
+  esAjusteConForma,
+  esModoDeRedondeo,
+  importesEnterosConAjuste,
+  MENSAJE_IMPORTES_CON_FRACCION,
+} from '../../services/shared/redondeoDeEfectivo'
 import { NextFunction, Request, Response } from 'express'
 import { customerAttributionActor } from '../../middlewares/customerAttribution.middleware'
 import logger from '../../config/logger'
@@ -642,6 +647,9 @@ export const payCash = async (req: Request, res: Response, next: NextFunction) =
     }
     if (cashRoundingMode != null && !esModoDeRedondeo(cashRoundingMode)) {
       return res.status(400).json({ success: false, message: 'Modo de redondeo inválido.' })
+    }
+    if (!importesEnterosConAjuste(amount, tip, cashRoundingCents)) {
+      return res.status(400).json({ success: false, message: MENSAJE_IMPORTES_CON_FRACCION })
     }
 
     // Use authenticated user's staff ID if not provided

@@ -143,4 +143,26 @@ describe('PAY_CASH · redondeo de efectivo', () => {
     expect(acks[0]).toMatchObject({ status: 'REJECTED', errorCode: 'INVALID_PAYLOAD' })
     expect(orderMobileService.payCashOrder).not.toHaveBeenCalled()
   })
+
+  // Codex código r1 #5: con ajuste, 3991.5¢ + 0.5¢ dejaba el asiento en $40.00 y la respuesta en $40.01.
+  it.each([
+    ['venta con fracción de centavo', { amountCents: 3991.5, tipCents: 0.5 }],
+    ['propina con fracción de centavo', { amountCents: 3992, tipCents: 0.5 }],
+  ])('🔴 con ajuste ≠ 0, %s ⇒ REJECTED INVALID_PAYLOAD en español, sin cobrar', async (_c, importes) => {
+    const acks = await processIntents(
+      baseParams([
+        { id: 'i-fraccion', type: 'PAY_CASH', payload: { orderId: 'order-1', ...importes, cashRoundingCents: 8, cashRoundingMode: 'UP' } },
+      ]),
+    )
+    expect(acks[0]).toMatchObject({ status: 'REJECTED', errorCode: 'INVALID_PAYLOAD' })
+    expect(acks[0].message).toMatch(/centavos enteros/)
+    expect(orderMobileService.payCashOrder).not.toHaveBeenCalled()
+  })
+
+  it('sin ajuste, la fracción sigue como hoy (apps viejas): llega a payCashOrder', async () => {
+    await processIntents(
+      baseParams([{ id: 'i-vieja', type: 'PAY_CASH', payload: { orderId: 'order-1', amountCents: 3991.5, tipCents: 0.5 } }]),
+    )
+    expect(orderMobileService.payCashOrder).toHaveBeenCalled()
+  })
 })

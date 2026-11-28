@@ -40,6 +40,16 @@ export function esAjusteConForma(valor: unknown): valor is number {
   return typeof valor === 'number' && Number.isInteger(valor) && Math.abs(valor) < PASO_CENTS
 }
 
+/**
+ * Con ajuste (r ≠ 0), la venta y la propina tienen que ser centavos enteros: con fracciones el asiento suma antes de redondear y la
+ * respuesta redondea cada importe, y un mismo cobro quedaba con dos cifras ($40.00 y $40.01). Sin ajuste no se exige (apps viejas).
+ */
+export function importesEnterosConAjuste(amountCents: unknown, tipCents: unknown, rCents: unknown): boolean {
+  if (rCents == null || rCents === 0) return true
+  return Number.isInteger(amountCents) && (tipCents == null || Number.isInteger(tipCents))
+}
+export const MENSAJE_IMPORTES_CON_FRACCION = 'Con redondeo de efectivo, la venta y la propina deben ser centavos enteros.'
+
 /** El efectivo que entra al cajón por un cobro: venta + propina + ajuste (centavos). Las excepciones de «ya entró dinero» lo usan. */
 export function efectivoFisicoCents(amountCents: number, tipCents: number, rCents: number): number {
   return amountCents + tipCents + rCents

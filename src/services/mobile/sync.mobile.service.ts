@@ -32,7 +32,13 @@ import logger from '../../config/logger'
 import AppError, { ConflictError } from '../../errors/AppError'
 import { esErrorTransitorio } from '../shared/erroresTransitorios'
 import { hayDineroQueSeGuarda } from '../shared/orderBalance'
-import { esAjusteConForma, esModoDeRedondeo, type CashRoundingModeTS } from '../shared/redondeoDeEfectivo'
+import {
+  esAjusteConForma,
+  esModoDeRedondeo,
+  importesEnterosConAjuste,
+  MENSAJE_IMPORTES_CON_FRACCION,
+  type CashRoundingModeTS,
+} from '../shared/redondeoDeEfectivo'
 import { MAX_TERMINAL_PAYMENT_CENTS } from '../shared/inputCaps'
 import { esCobroCompletadoDeLaOrden } from '../shared/cuentaCancelada'
 import { hasFeatureAccess } from '../../middlewares/checkFeatureAccess.middleware'
@@ -1938,6 +1944,9 @@ async function applyPayCash(
       errorCode: 'INVALID_PAYLOAD',
       message: 'PAY_CASH: el redondeo debe ser un entero de −49 a 49 centavos con un modo conocido (OFF, DOWN, NEAREST, UP)',
     }
+  }
+  if (!importesEnterosConAjuste(intent.payload.amountCents, intent.payload.tipCents, cashRoundingCents)) {
+    return { id: intent.id, status: 'REJECTED', errorCode: 'INVALID_PAYLOAD', message: `PAY_CASH: ${MENSAJE_IMPORTES_CON_FRACCION}` }
   }
   // Espejo del guard HTTP: una propina negativa es un descuento disfrazado e
   // inconciliable. El reducer no lo validaba y era el hueco por donde entraba.

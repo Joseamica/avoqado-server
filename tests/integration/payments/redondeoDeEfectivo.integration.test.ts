@@ -188,6 +188,16 @@ describe('/orders/:id/pay · redondeo de efectivo', () => {
     expect(await pagosDe(o.id)).toHaveLength(0)
   })
 
+  // Codex código r1 #5: 3991.5¢ + 0.5¢ con +8 dejaba el asiento en $40.00 y la respuesta en $40.01.
+  it('🔴 con ajuste, importes con fracción de centavo ⇒ 400 en español y nada se escribe', async () => {
+    const n = await negocio()
+    const o = await cuenta(n, 39.92)
+    const r = await pagar(n, o.id, { amount: 3991.5, tip: 0.5, cashRoundingCents: 8, cashRoundingMode: 'UP' })
+    expect(r.status).toBe(400)
+    expect(r.body.message).toMatch(/centavos enteros/)
+    expect(await pagosDe(o.id)).toHaveLength(0)
+  })
+
   it('un pedido sin reparto (pedido en línea propio) sí acepta el ajuste', async () => {
     const n = await negocio()
     const o = await cuenta(n, 39.92, { source: 'WEB' })
@@ -372,6 +382,21 @@ describe('/mobile/…/fast · redondeo de efectivo', () => {
     }
     expect(await pagoDeLaLlave(n, llave)).toHaveLength(1)
     expect((logger.warn as jest.Mock).mock.calls.some(c => String(c[0]).includes('Concurrent race blocked by unique index'))).toBe(true)
+  })
+
+  // Codex código r1 #4: la cuarta salida exitosa (recuperado por REFERENCIA, sin llave) también responde con el ajuste.
+  it('🔴 con referencia y sin llave: el reenvío de la misma referencia devuelve el mismo pago con 8 y 4000', async () => {
+    const n = await negocio()
+    const referenceNumber = `REF-${randomUUID().slice(0, 12)}`
+    const cuerpo = { cashRoundingCents: 8, cashRoundingMode: 'UP', idempotencyKey: undefined, referenceNumber }
+    const primero = await ventaRapida(n, cuerpo)
+    expect(primero.status).toBe(201)
+    expect(primero.body.data).toMatchObject({ cashRoundingCents: 8, cashRetainedCents: 4000 })
+
+    const reenvio = await ventaRapida(n, cuerpo)
+    expect(reenvio.status).toBe(201)
+    expect(reenvio.body.data).toMatchObject({ id: primero.body.data.id, cashRoundingCents: 8, cashRetainedCents: 4000 })
+    expect(await prisma.payment.count({ where: { venueId: n.venueId, referenceNumber } })).toBe(1)
   })
 
   it('un ajuste que no es del modo ⇒ 400 y nada se escribe', async () => {
