@@ -26,7 +26,15 @@ let orgId: string | undefined
 let venueId: string | undefined
 let seq = 0
 
-async function venta(p: { monto: number; redondeo: number; llegada: Date; delAparato?: Date; method?: 'CASH' | 'CREDIT_CARD' }) {
+async function venta(p: {
+  monto: number
+  redondeo: number
+  llegada: Date
+  delAparato?: Date
+  method?: 'CASH' | 'CREDIT_CARD'
+  /** La cuenta queda debiendo (decisión B): el Resumen excluye sus cobros, el estado del periodo no. */
+  totalDeLaCuenta?: number
+}) {
   seq += 1
   const order = await prisma.order.create({
     data: {
@@ -35,13 +43,13 @@ async function venta(p: { monto: number; redondeo: number; llegada: Date; delApa
       createdAt: p.llegada,
       clientCreatedAt: p.delAparato ?? null,
       contratoDePrecio: 'IVA_INCLUIDO',
-      subtotal: p.monto,
+      subtotal: p.totalDeLaCuenta ?? p.monto,
       taxAmount: 0,
       discountAmount: 0,
       tipAmount: 0,
-      total: p.monto,
-      status: 'COMPLETED',
-      paymentStatus: 'PAID',
+      total: p.totalDeLaCuenta ?? p.monto,
+      status: p.totalDeLaCuenta ? 'PENDING' : 'COMPLETED',
+      paymentStatus: p.totalDeLaCuenta ? 'PARTIAL' : 'PAID',
     },
     select: { id: true },
   })
@@ -90,6 +98,9 @@ beforeAll(async () => {
   })
   // El 12 a las 10:00: sin ajuste.
   await venta({ monto: 30, redondeo: 0, llegada: new Date('2026-11-12T16:00:00.000Z') })
+  // El 13 a las 12:00 (decisión B): la cuenta se corrigió a $99.00, el cobro estimado de $98.98 «hacia abajo» (−0.48) se conserva,
+  // el cajón recibe $98.50 y la cuenta queda debiendo 2¢.
+  await venta({ monto: 98.98, redondeo: -0.48, llegada: new Date('2026-11-13T18:00:00.000Z'), totalDeLaCuenta: 99 })
 })
 
 afterAll(async () => {
@@ -138,8 +149,21 @@ describe('Resumen de ventas · redondeo de efectivo', () => {
     // `netToReceive` sigue con las ventas exactas (39.92 + 10.10): el DASHBOARD le suma `summary.cashRounding` en el navegador.
     expect(r.statementDestinations!.drawer.netToReceive).toBeCloseTo(50.02, 2)
     expect(r.summary.cashRounding).toBe(-0.02)
+    expect(r.statementDestinations!.drawer.cashRounding).toBe(-0.02)
     const { rows } = flattenSalesSummaryForExport(r, ['statement'], TZ)
     expect(rows.find(f => f.label === 'Ya en tu mano (efectivo)')?.amount).toBe(50)
+  })
+
+  it('🔴 Estado del periodo con una cuenta que queda debiendo (Codex código r2 #2): el ajuste sale de los cobros del cajón', async () => {
+    const DIA_13 = { startDate: '2026-11-13T06:00:00.000Z', endDate: '2026-11-14T05:59:59.999Z' }
+    const r = await getSalesSummary(venueId!, { ...DIA_13, timezone: TZ, groupBy: 'paymentMethod', includeMerchantBreakdown: true })
+    // El Resumen excluye el abono de la cuenta abierta; el cajón no.
+    expect(r.summary.cashRounding).toBe(0)
+    expect(r.statementDestinations!.drawer.netToReceive).toBeCloseTo(98.98, 2)
+    expect(r.statementDestinations!.drawer.cashRounding).toBe(-0.48)
+    const { rows } = flattenSalesSummaryForExport(r, ['statement'], TZ)
+    expect(rows.find(f => f.label === 'Ya en tu mano (efectivo)')?.amount).toBe(98.5)
+    expect(rows.find(f => f.label === 'Te queda')?.amount).toBe(98.5)
   })
 
   it('🔴 «Ventas detalladas»: la descarga directa y la de segundo plano traen la columna con el ajuste de cada cobro', async () => {

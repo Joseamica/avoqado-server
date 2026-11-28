@@ -45,7 +45,15 @@ describe('Estado del periodo · redondeo de efectivo', () => {
       ...base,
       summary: { ...resumen, cashRounding: 0.08 },
       statementDestinations: {
-        drawer: { collected: 39.92, refunds: 0, refundCount: 0, platformFee: 0, netToReceive: 39.92, transactionCount: 1 },
+        drawer: {
+          collected: 39.92,
+          refunds: 0,
+          refundCount: 0,
+          platformFee: 0,
+          netToReceive: 39.92,
+          transactionCount: 1,
+          cashRounding: 0.08,
+        },
         terminal: vacio(),
         online: vacio(),
         other: vacio(),
@@ -58,6 +66,34 @@ describe('Estado del periodo · redondeo de efectivo', () => {
     expect(monto('Redondeo de efectivo (en el cajón, no es venta)')).toBe(0.08)
     expect(monto('Te queda')).toBe(40)
     expect(monto('Ya en tu mano (efectivo)')).toBe(40)
+  })
+
+  it('🔴 cuenta que queda debiendo 2¢ (Codex código r2 #2): el ajuste sale de los cobros del cajón, no del Resumen', () => {
+    // $98.98 «hacia abajo» (−0.48) en una cuenta abierta: el Resumen la excluye (cashRounding 0), pero el cajón recibió $98.50.
+    const report: svc.SalesSummaryResponse = {
+      ...base,
+      summary: { ...resumen, cashRounding: 0 },
+      statementDestinations: {
+        drawer: {
+          collected: 98.98,
+          refunds: 0,
+          refundCount: 0,
+          platformFee: 0,
+          netToReceive: 98.98,
+          transactionCount: 1,
+          cashRounding: -0.48,
+        },
+        terminal: vacio(),
+        online: vacio(),
+        other: vacio(),
+        tenderCommissions: 0,
+      },
+    }
+    const { rows } = svc.flattenSalesSummaryForExport(report, ['statement'])
+    const monto = (label: string) => rows.find(r => r.label === label)?.amount
+    expect(monto('Ya en tu mano (efectivo)')).toBe(98.5)
+    expect(monto('Te queda')).toBe(98.5)
+    expect(monto('Redondeo de efectivo (en el cajón, no es venta)')).toBe(-0.48)
   })
 
   it('sin ajuste (o un servidor de antes sin el campo): las filas de siempre, sin renglón de redondeo', () => {

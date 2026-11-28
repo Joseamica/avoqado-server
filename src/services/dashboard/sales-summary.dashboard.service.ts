@@ -297,7 +297,7 @@ export interface MoneyDestination {
  * en efectivo sigue entero en el cajón). Cada importe va redondeado al centavo.
  */
 export interface StatementDestinations {
-  drawer: MoneyDestination
+  drawer: DrawerDestination
   terminal: MoneyDestination
   online: MoneyDestination
   other: MoneyDestination
@@ -331,6 +331,15 @@ export interface OtherTypeBreakdown extends MoneyDestination {
 }
 
 export type StatementDestinationKey = 'drawer' | 'terminal' | 'online' | 'other'
+
+/**
+ * El cajón del estado del periodo. `cashRounding` (aditivo, pesos con signo; Codex código r2 #2): el redondeo de efectivo de los
+ * MISMOS cobros que `drawer`, también los de una cuenta que sigue abierta (el Resumen los excluye). NO va sumado a `netToReceive`
+ * (sigue con la venta exacta): «Ya en tu mano» y «Te queda» lo suman aparte.
+ */
+export interface DrawerDestination extends MoneyDestination {
+  cashRounding?: number
+}
 
 /**
  * El destino de un grupo de cobros (carril C). Orden: cajón → (sólo se registra → otros) → comercio de terminal → en línea → otros. Sin
@@ -2011,6 +2020,7 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
             refundAmount: string
             tenderCommissions: string
             cancelledOrderRefunds: string
+            cashRounding: string
           }
         >
       >`
@@ -2034,7 +2044,8 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
                (COUNT(*) FILTER (WHERE p."amount" = 0 AND p."tipAmount" = 0))::int AS "cortesias",
                COALESCE(-SUM(p."amount" + p."tipAmount") FILTER (WHERE p."type" = 'REFUND'), 0)::text AS "refundAmount",
                COALESCE(SUM(COALESCE(p."tenderCommissionAmount", 0)), 0)::text AS "tenderCommissions",
-               COALESCE(-SUM(p."amount" + p."tipAmount") FILTER (WHERE p."type" = 'REFUND' AND o."status" IN ('CANCELLED', 'DELETED')), 0)::text AS "cancelledOrderRefunds"
+               COALESCE(-SUM(p."amount" + p."tipAmount") FILTER (WHERE p."type" = 'REFUND' AND o."status" IN ('CANCELLED', 'DELETED')), 0)::text AS "cancelledOrderRefunds",
+               COALESCE(SUM(p."cashRoundingAmount"), 0)::text AS "cashRounding"
         FROM "Payment" p
         LEFT JOIN "TransactionCost" tc ON tc."paymentId" = p.id
         LEFT JOIN "Order" o ON o.id = p."orderId"
@@ -2089,6 +2100,8 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
     const porTipo = new Map<string, OtherTypeBreakdown>()
     const enOtraMoneda = new Map<string, ForeignCurrencyMovement>()
     let tenderCommissionsTotal = 0
+    // Redondeo de efectivo de los cobros del destino «cajón» (Codex código r2 #2): los mismos que `drawer`, no los del Resumen.
+    let redondeoDelCajon = 0
     for (const row of completedGroups) {
       const { bucket, sub } = bucketOf(row.method, row.cardBrand, row.isIntl)
       const amt = Number(row.amount)
@@ -2148,6 +2161,7 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
       })
       const d = destinos[destino]
       d.collected += amt + tip
+      if (destino === 'drawer') redondeoDelCajon += Number(row.cashRounding ?? 0)
       d.platformFee += feeCents
       d.refunds += refunded
       // Un cobro de $0 (una cuenta cubierta por cortesía o descuento, en la TPV o en el POS) no es dinero: no cuenta como transacción.
@@ -2314,7 +2328,7 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
         return { ...d, collected, platformFee, refunds: round2(d.refunds), netToReceive: round2(collected - platformFee) }
       }
       statementDestinations = {
-        drawer: redondeado(destinos.drawer),
+        drawer: { ...redondeado(destinos.drawer), cashRounding: round2(redondeoDelCajon) },
         terminal: redondeado(destinos.terminal),
         online: redondeado(destinos.online),
         other: redondeado(destinos.other),
@@ -2656,8 +2670,9 @@ export function flattenSalesSummaryForExport(
       percentage: null,
     })
     // Redondeo de efectivo: está en el cajón (no es venta), así que «Ya en tu mano» y «Te queda» lo suman, como el esperado del corte.
-    // Sale de `summary.cashRounding`, igual que en la pantalla (el DASHBOARD lo suma en el navegador; `netToReceive` sigue exacto).
-    const redondeo = s.cashRounding ?? 0
+    // Sale de los MISMOS cobros que el cajón (`drawer.cashRounding`), nunca de `summary.cashRounding`: el Resumen excluye los abonos
+    // de una cuenta abierta y el cajón no (Codex código r2 #2). `netToReceive` sigue exacto.
+    const redondeo = destinos.drawer.cashRounding ?? 0
     const teQueda = suma(d => d.netToReceive) - destinos.tenderCommissions + redondeo
     rows.push(
       fila(
