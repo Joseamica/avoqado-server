@@ -4075,7 +4075,7 @@ export async function mergeOrdersInTransaction(
   targetOrderId: string,
   sourceOrderId: string,
   staffId?: string,
-  /** Sólo la ruta del POS y su cola: `porCuenta` = el POS nuevo une cuenta por cuenta (`rechazarUnionDePosViejo`). TPV y MCP no lo pasan. */
+  /** Rutas de unir del POS (y su cola) y de la TPV: `porCuenta` = el cliente une cuenta por cuenta (`rechazarUnionDePosViejo`). El MCP no lo pasa. */
   unir?: { porCuenta: boolean },
 ) {
   if (targetOrderId === sourceOrderId) {

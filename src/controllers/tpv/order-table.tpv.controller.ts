@@ -121,8 +121,10 @@ export async function mergeOrders(req: Request, res: Response): Promise<void> {
       return
     }
 
+    // Fichas de barra: sin `porCuenta: true` (TPV vieja), una ficha con dos cuentas vivas no se une (409); nunca mezcla dos clientes.
+    const unir = { porCuenta: req.body?.porCuenta === true }
     const result = await withDeadlockRetry(
-      tx => orderMobileService.mergeOrdersInTransaction(tx, venueId, orderId, sourceOrderId, staffId),
+      tx => orderMobileService.mergeOrdersInTransaction(tx, venueId, orderId, sourceOrderId, staffId, unir),
       { etiqueta: 'mergeOrders', ...ORDER_LOCK_WAIT_BUDGET },
     )
     try {
