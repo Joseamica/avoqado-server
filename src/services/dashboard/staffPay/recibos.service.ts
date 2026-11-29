@@ -497,7 +497,16 @@ async function totalDelRecibo(
     WHERE r.tipo = 'CLASE' AND r.llegadas IS NOT NULL`
   const llegadas =
     l && l.clases > 0
-      ? { qr: l.qr, phone: l.phone, staff: l.staff, list: l.list, pass: l.pass, code: l.code, sinMetodo: l.sinMetodo, corregidas: l.corregidas }
+      ? {
+          qr: l.qr,
+          phone: l.phone,
+          staff: l.staff,
+          list: l.list,
+          pass: l.pass,
+          code: l.code,
+          sinMetodo: l.sinMetodo,
+          corregidas: l.corregidas,
+        }
       : null
   return { total, cantidad, porTipo, llegadas }
 }
