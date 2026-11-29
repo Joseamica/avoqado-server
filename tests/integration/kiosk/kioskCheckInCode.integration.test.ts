@@ -33,7 +33,14 @@ import { sendOtpWhatsApp } from '@/services/whatsapp.service'
 import emailService from '@/services/email.service'
 import { checkInReservation, undoCheckIn } from '@/services/reservation/checkIn.service'
 import { updateCustomer } from '@/services/dashboard/customer.dashboard.service'
-import { codigoDeLaReserva, confirmKioskCode, estadoDelCodigo, requestKioskCode } from '@/services/reservation/kioskCheckInCode.service'
+import {
+  codigoDeLaReserva,
+  confirmKioskCode,
+  estadoDelCodigo,
+  huellaDeDestinos,
+  requestKioskCode,
+} from '@/services/reservation/kioskCheckInCode.service'
+import { canonicalPhoneE164 } from '@/utils/phone'
 
 const whatsapp = sendOtpWhatsApp as jest.Mock
 const correo = emailService.sendKioskCodeEmail as jest.Mock
@@ -149,7 +156,13 @@ const escenario = async () => {
   return { cs, c, r }
 }
 
-const pedir = (reservationId: string, now = new Date()) => requestKioskCode({ venueId: venueId!, reservationId, now, scopes: [] })
+/** La clase que la D3 enseña: por default, la que la reserva tiene ahora. */
+const claseDe = async (reservationId: string) =>
+  (await prisma.reservation.findUnique({ where: { id: reservationId }, select: { classSessionId: true } }))?.classSessionId ?? 'sin-clase'
+const pedir = async (reservationId: string, now = new Date(), classSessionId?: string) =>
+  requestKioskCode({ venueId: venueId!, reservationId, classSessionId: classSessionId ?? (await claseDe(reservationId)), now, scopes: [] })
+/** La huella de la primera entrega, para las filas que la prueba siembra a mano. */
+const huellaDe = (c: { phone: string | null; email: string | null }) => huellaDeDestinos(canonicalPhoneE164(c.phone ?? ''), c.email)
 const fila = (reservationId: string) => prisma.kioskCheckInCode.findFirst({ where: { reservationId } })
 
 describe('requestKioskCode · pedir y reenviar', () => {
@@ -165,6 +178,7 @@ describe('requestKioskCode · pedir y reenviar', () => {
       attemptsLeft: 3,
       deliveriesLeft: 2,
       resendInMs: 30_000,
+      retryInSeconds: 30,
       reused: false,
     })
     expect(whatsapp).toHaveBeenCalledTimes(1)
@@ -174,7 +188,7 @@ describe('requestKioskCode · pedir y reenviar', () => {
     expect((await fila(r.id))?.deliveries).toBe(1)
   })
 
-  it('otra vez a los 10 s ⇒ reused true, 0 envíos, deliveries 1, resendInMs 20000', async () => {
+  it('otra vez a los 10 s ⇒ reused true, 0 envíos, deliveries 1, resendInMs 20000 y retryInSeconds 20 (Codex r4 #9)', async () => {
     const { r } = await escenario()
     const t0 = new Date()
     await pedir(r.id, t0)
@@ -185,6 +199,7 @@ describe('requestKioskCode · pedir y reenviar', () => {
       outcome: 'SENT',
       reused: true,
       resendInMs: 20_000,
+      retryInSeconds: 20,
       channels: { whatsapp: false, email: false },
       deliveriesLeft: 2,
     })
@@ -216,9 +231,16 @@ describe('requestKioskCode · pedir y reenviar', () => {
   })
 
   it('3 entregas hechas ⇒ NOT_SENT SIN_ENTREGAS sin envío', async () => {
-    const { cs, r } = await escenario()
+    const { cs, c, r } = await escenario()
     await prisma.kioskCheckInCode.create({
-      data: { venueId: venueId!, reservationId: r.id, classSessionId: cs, deliveries: 3, lastDeliveryAt: new Date(Date.now() - 60_000) },
+      data: {
+        venueId: venueId!,
+        reservationId: r.id,
+        classSessionId: cs,
+        deliveries: 3,
+        lastDeliveryAt: new Date(Date.now() - 60_000),
+        contactFingerprint: huellaDe(c),
+      },
     })
     expect(await pedir(r.id)).toEqual({ outcome: 'NOT_SENT', reason: 'SIN_ENTREGAS' })
     expect(whatsapp).not.toHaveBeenCalled()
@@ -311,7 +333,7 @@ describe('requestKioskCode · pedir y reenviar', () => {
   })
 
   it('3 errores ya gastados ⇒ NOT_SENT SIN_INTENTOS', async () => {
-    const { cs, r } = await escenario()
+    const { cs, c, r } = await escenario()
     await prisma.kioskCheckInCode.create({
       data: {
         venueId: venueId!,
@@ -320,6 +342,7 @@ describe('requestKioskCode · pedir y reenviar', () => {
         deliveries: 1,
         wrongAttempts: 3,
         lastDeliveryAt: new Date(Date.now() - 60_000),
+        contactFingerprint: huellaDe(c),
       },
     })
     expect(await pedir(r.id)).toEqual({ outcome: 'NOT_SENT', reason: 'SIN_INTENTOS' })
@@ -351,7 +374,7 @@ describe('requestKioskCode · pedir y reenviar', () => {
     const deOtroLado = await reserva(await clase(), { customerId: c.id, status: 'NO_SHOW' })
     await expect(pedir(deOtroLado.id)).rejects.toMatchObject({ statusCode: 409, code: 'RESERVATION_NOT_CHECKINABLE' })
     await expect(
-      requestKioskCode({ venueId: 'otro-venue', reservationId: deOtroLado.id, now: new Date(), scopes: [] }),
+      requestKioskCode({ venueId: 'otro-venue', reservationId: deOtroLado.id, classSessionId: 'x', now: new Date(), scopes: [] }),
     ).rejects.toMatchObject({
       statusCode: 404,
       code: 'CHECK_IN_NOT_FOUND',
@@ -379,8 +402,11 @@ describe('requestKioskCode · pedir y reenviar', () => {
     const { r } = await escenario()
     const now = new Date()
     const scopes = [`aparato:${KEY}`]
-    for (let i = 0; i < 30; i++) await requestKioskCode({ venueId: venueId!, reservationId: r.id, now, scopes })
-    await expect(requestKioskCode({ venueId: venueId!, reservationId: r.id, now, scopes })).rejects.toMatchObject({ statusCode: 429 })
+    const classSessionId = await claseDe(r.id)
+    for (let i = 0; i < 30; i++) await requestKioskCode({ venueId: venueId!, reservationId: r.id, classSessionId, now, scopes })
+    await expect(requestKioskCode({ venueId: venueId!, reservationId: r.id, classSessionId, now, scopes })).rejects.toMatchObject({
+      statusCode: 429,
+    })
   })
 })
 
@@ -411,8 +437,15 @@ async function reservaConCodigo(c?: string, minutos = 5) {
   return { cs, c: cl, r, code: codigoDeLaReserva(id, cs) }
 }
 
-const confirmar = (reservationId: string, code: string, attemptId = nuevoIntento(), now = new Date()) =>
-  confirmKioskCode({ venueId: venueId!, reservationId, code, attemptId, now })
+const confirmar = async (reservationId: string, code: string, attemptId = nuevoIntento(), now = new Date(), classSessionId?: string) =>
+  confirmKioskCode({
+    venueId: venueId!,
+    reservationId,
+    classSessionId: classSessionId ?? (await claseDe(reservationId)),
+    code,
+    attemptId,
+    now,
+  })
 const llegadas = (reservationId: string) =>
   prisma.activityLog.count({ where: { entityId: reservationId, action: 'RESERVATION_CHECKED_IN' } })
 const ordenes = (reservationId: string) => prisma.order.count({ where: { reservationId } })
@@ -780,6 +813,137 @@ describe('confirmKioskCode · la llegada con el código', () => {
     await expect(confirmar(r.id, code)).rejects.toMatchObject({ statusCode: 409, code: 'RESERVATION_NOT_CHECKINABLE' })
     expect((await fila(r.id))?.consumedAt).toBeNull()
     expect((await reservaDe(r.id)).status).toBe('CONFIRMED')
+  })
+})
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Codex r4 (código del SERVIDOR): #2 recibo con llegada previa, #3 clase visible, #4 destinos de la primera entrega
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe('Codex r4 · arreglos del SERVIDOR', () => {
+  /** Mueve la reserva a otra clase como lo hace el cambio de clase del panel (la reserva cambia de `classSessionId`). */
+  const mover = (tx: Prisma.TransactionClient, reservationId: string, a: string) =>
+    tx.reservation.update({ where: { id: reservationId }, data: { classSessionId: a } })
+
+  it('#3 · pedir con una clase que ya no es la de la reserva ⇒ 409 KIOSK_CLASS_CHANGED, sin fila ni envíos', async () => {
+    const { r } = await escenario()
+    const otra = await clase()
+    await expect(pedir(r.id, new Date(), otra)).rejects.toMatchObject({ statusCode: 409, code: 'KIOSK_CLASS_CHANGED' })
+    expect(await prisma.kioskCheckInCode.count({ where: { reservationId: r.id } })).toBe(0)
+    expect(whatsapp).not.toHaveBeenCalled()
+    expect(correo).not.toHaveBeenCalled()
+  })
+
+  it('#3 · la reserva se mueve de clase entre pedir y confirmar ⇒ 409 KIOSK_CLASS_CHANGED, sin llegada, sin intento ni recibo', async () => {
+    const { cs, r, code } = await reservaConCodigo()
+    await pedir(r.id)
+    const segunda = await clase()
+    await prisma.$transaction(tx => mover(tx, r.id, segunda))
+    const id = nuevoIntento()
+    await expect(confirmar(r.id, code, id, new Date(), cs)).rejects.toMatchObject({ statusCode: 409, code: 'KIOSK_CLASS_CHANGED' })
+    expect((await reservaDe(r.id)).status).toBe('CONFIRMED')
+    expect(await prisma.kioskCheckInCodeAttempt.count({ where: { attemptId: id } })).toBe(0)
+    expect(await prisma.kioskCheckInCode.findFirst({ where: { reservationId: r.id, classSessionId: cs } })).toMatchObject({
+      wrongAttempts: 0,
+      consumedAt: null,
+    })
+  })
+
+  it('#3 · bajo el candado: el cambio de clase retiene la reserva mientras llega el código ⇒ el código lee la clase nueva: 409 KIOSK_CLASS_CHANGED', async () => {
+    const { cs, r, code } = await reservaConCodigo()
+    await pedir(r.id)
+    const segunda = await clase()
+    const panel = await aMedias(tx => mover(tx, r.id, segunda))
+    const pendiente = confirmar(r.id, code, nuevoIntento(), new Date(), cs).catch(e => e)
+    await panel.esperando(1)
+    panel.soltar()
+    await panel.fin
+    expect(await pendiente).toMatchObject({ statusCode: 409, code: 'KIOSK_CLASS_CHANGED' })
+    expect((await reservaDe(r.id)).status).toBe('CONFIRMED')
+  })
+
+  it('#2 · recepción registra, la D3 confirma (ALREADY_CHECKED_IN con recibo), recepción deshace y se repite el attemptId ⇒ contesta lo guardado y NO vuelve a marcar', async () => {
+    const { r, code } = await reservaConCodigo()
+    await pedir(r.id)
+    await recepcion(r.id)
+    const id = nuevoIntento()
+    expect(await confirmar(r.id, code, id)).toMatchObject({ outcome: 'ALREADY_CHECKED_IN', method: 'STAFF', checkedInNow: true })
+    expect(await prisma.kioskCheckInCodeAttempt.findUnique({ where: { attemptId: id } })).toMatchObject({ outcome: 'ALREADY_CHECKED_IN' })
+
+    await prisma.$transaction(tx =>
+      undoCheckIn(tx, {
+        reservationId: r.id,
+        venueId: venueId!,
+        actor: { type: 'SERVICE', servicePrincipalId: 'kiosk' },
+        source: 'DASHBOARD',
+        now: new Date(),
+      }),
+    )
+    const llegadasAntes = await llegadas(r.id)
+    // La respuesta se perdió y la D3 reintenta el MISMO intento.
+    expect(await confirmar(r.id, code, id)).toMatchObject({ outcome: 'ALREADY_CHECKED_IN', checkedInNow: false })
+    expect(await reservaDe(r.id)).toMatchObject({ status: 'CONFIRMED' })
+    expect(await llegadas(r.id)).toBe(llegadasAntes)
+    expect((await fila(r.id))?.consumedAt).toBeNull()
+  })
+
+  it('#2 · ya llegó y todavía no hay fila (nunca pidió código) ⇒ ALREADY_CHECKED_IN sin recibo ni fila', async () => {
+    const { r, code } = await reservaConCodigo()
+    await recepcion(r.id)
+    const id = nuevoIntento()
+    expect(await confirmar(r.id, code, id)).toMatchObject({ outcome: 'ALREADY_CHECKED_IN' })
+    expect(await prisma.kioskCheckInCodeAttempt.count({ where: { attemptId: id } })).toBe(0)
+    expect(await fila(r.id)).toBeNull()
+  })
+
+  /** Lo que escribe el portal al confirmar el número nuevo (`cambiarTelefonoEnTx`): sin la marca del personal. */
+  const portalCambiaTelefono = (customerId: string, phone: string) =>
+    prisma.customer.update({ where: { id: customerId }, data: { phone, versionDeSesion: { increment: 1 } } })
+
+  it('#4 · la primera entrega guarda la huella de los destinos (HMAC, nunca el teléfono ni el correo)', async () => {
+    const { c, r } = await escenario()
+    await pedir(r.id)
+    const f = await fila(r.id)
+    expect(f?.contactFingerprint).toBe(huellaDe(c))
+    expect(f?.contactFingerprint).toMatch(/^[0-9a-f]{64}$/)
+    expect(f?.contactFingerprint).not.toContain(c.phone!.slice(-6))
+  })
+
+  it('#4 · la alumna cambia y verifica su número desde el portal después del envío ⇒ el código viejo ya no sirve (409 CONTACT_CHANGED) y pedir otro va al mostrador', async () => {
+    const { c, r, code } = await reservaConCodigo()
+    const t0 = new Date()
+    await pedir(r.id, t0)
+    await portalCambiaTelefono(c.id, `+5255${String(40000000 + ++n).slice(-8)}`)
+    expect((await prisma.customer.findUniqueOrThrow({ where: { id: c.id } })).contactEditedByStaffAt).toBeNull()
+
+    await expect(confirmar(r.id, code)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'KIOSK_CODE_CONTACT_CHANGED',
+      details: { attemptsLeft: 3, checkedInNow: false },
+    })
+    expect((await reservaDe(r.id)).status).toBe('CONFIRMED')
+    expect((await fila(r.id))?.wrongAttempts).toBe(0)
+
+    whatsapp.mockClear()
+    correo.mockClear()
+    // Ni dentro de los 30 s (sin «reused») ni después.
+    expect(await pedir(r.id, new Date(t0.getTime() + 5_000))).toEqual({ outcome: 'NOT_SENT', reason: 'CONTACTO_EDITADO' })
+    expect(await pedir(r.id, new Date(t0.getTime() + 31_000))).toEqual({ outcome: 'NOT_SENT', reason: 'CONTACTO_EDITADO' })
+    expect(whatsapp).not.toHaveBeenCalled()
+    expect(correo).not.toHaveBeenCalled()
+    expect((await fila(r.id))?.deliveries).toBe(1)
+  })
+
+  it('#4 · también si cambia el correo; y con los mismos destinos (mayúsculas en el correo) el código sigue sirviendo', async () => {
+    const a = await reservaConCodigo()
+    await pedir(a.r.id)
+    await prisma.customer.update({ where: { id: a.c.id }, data: { email: `otro${++n}@example.test` } })
+    await expect(confirmar(a.r.id, a.code)).rejects.toMatchObject({ code: 'KIOSK_CODE_CONTACT_CHANGED' })
+
+    const b = await reservaConCodigo()
+    await pedir(b.r.id)
+    await prisma.customer.update({ where: { id: b.c.id }, data: { email: b.c.email!.toUpperCase() } })
+    expect(await confirmar(b.r.id, b.code)).toMatchObject({ outcome: 'CHECKED_IN', method: 'KIOSK_CODE' })
   })
 })
 

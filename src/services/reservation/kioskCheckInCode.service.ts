@@ -50,6 +50,18 @@ export function codigoDeLaReserva(reservationId: string, classSessionId: string)
   return String(mac.readUInt32BE(0) % 100).padStart(2, '0')
 }
 
+/**
+ * Codex r4 #4: la huella de los destinos (teléfono ya canónico y correo en minúsculas) a los que salió la primera entrega. HMAC con
+ * el mismo pepper: la fila nunca guarda el dato ni algo que se pueda adivinar probando teléfonos.
+ */
+export function huellaDeDestinos(phone: string | null, email: string | null): string {
+  const pepper = process.env.OTP_PEPPER
+  if (!pepper) throw new Error('OTP_PEPPER no está configurado')
+  return createHmac('sha256', pepper)
+    .update(`kiosk-dest|${phone ?? ''}|${email?.toLowerCase() ?? ''}`)
+    .digest('hex')
+}
+
 type ReservaDelCodigo = {
   id: string
   status: string
@@ -68,6 +80,7 @@ type FilaDelCodigo = {
   wrongAttempts: number
   lastDeliveryAt: Date | null
   consumedAt: Date | null
+  contactFingerprint: string | null
 }
 
 const noEncontrada = () => new NotFoundError('No encontramos esa reservación lista para check-in', CHECK_IN_NOT_FOUND)
@@ -117,9 +130,31 @@ export async function bloquearParaElCodigo(
   }
 
   const [fila] = await tx.$queryRaw<FilaDelCodigo[]>`
-    SELECT id, deliveries, "wrongAttempts", "lastDeliveryAt", "consumedAt" FROM "KioskCheckInCode"
+    SELECT id, deliveries, "wrongAttempts", "lastDeliveryAt", "consumedAt", "contactFingerprint" FROM "KioskCheckInCode"
     WHERE "reservationId" = ${reservationId} AND "classSessionId" = ${reserva.classSessionId} FOR UPDATE`
   return { reserva, ficha, fila: fila ?? null }
+}
+
+/** Teléfono y correo a los que va el código: el de la ficha si es válido; si no, el de la reserva. */
+export function destinosDelCodigo(reserva: ReservaDelCodigo, ficha: FichaDelCodigo): { phone: string | null; email: string | null } {
+  return {
+    phone: canonicalPhoneE164(ficha?.phone ?? '') ?? canonicalPhoneE164(reserva.guestPhone ?? ''),
+    email: (ficha?.email || reserva.guestEmail || '').trim() || null,
+  }
+}
+
+/** Codex r4 #4: ¿los destinos de hoy ya no son los de la primera entrega (la alumna cambió su número o correo)? */
+function destinosCambiaron(fila: FilaDelCodigo | null, phone: string | null, email: string | null): boolean {
+  return !!fila && fila.contactFingerprint !== huellaDeDestinos(phone, email)
+}
+
+export const KIOSK_CLASS_CHANGED = 'KIOSK_CLASS_CHANGED' as const
+
+/** Codex r4 #3: la D3 enseña una clase y la reserva ya está en otra ⇒ 409 y la D3 refresca su lista. Bajo el candado. */
+function exigirLaMismaClase(reserva: ReservaDelCodigo, classSessionId: string) {
+  if (reserva.classSessionId !== classSessionId) {
+    throw new ConflictError('Tu reservación cambió de clase. Revisa la lista otra vez.', KIOSK_CLASS_CHANGED)
+  }
 }
 
 /** ¿El personal cambió el teléfono o el correo después de que se creó la reserva? */
@@ -154,6 +189,8 @@ export type KioskCodeRequestResult =
       attemptsLeft: number
       deliveriesLeft: number
       resendInMs: number
+      /** Codex r4 #9: los segundos que faltan para poder pedir otro (`resendInMs` redondeado hacia arriba). */
+      retryInSeconds: number
       reused: boolean
     }
   | { outcome: 'NOT_SENT'; reason: KioskCodeNotSentReason }
@@ -167,6 +204,8 @@ type Decision =
 export async function requestKioskCode(args: {
   venueId: string
   reservationId: string
+  /** La clase que la D3 enseña (Codex r4 #3). */
+  classSessionId: string
   now: Date
   scopes: string[]
 }): Promise<KioskCodeRequestResult> {
@@ -176,16 +215,15 @@ export async function requestKioskCode(args: {
 
   const decision = await enTxDelKiosco(async (tx): Promise<Decision> => {
     const { reserva, ficha, fila } = await bloquearParaElCodigo(tx, args.venueId, args.reservationId)
+    exigirLaMismaClase(reserva, args.classSessionId)
     // D4: ya llegó ⇒ nada que mandar (antes que la ventana: a media clase sigue siendo «ya habías registrado»).
     if (reserva.status === 'CHECKED_IN') return { tipo: 'RESPUESTA', respuesta: { outcome: 'ALREADY_CHECKED_IN' } }
     await validarVentanaDelCodigo(tx, args.venueId, reserva, args.now)
 
-    // El de la ficha si es válido; si no, el de la reserva.
-    const phone = canonicalPhoneE164(ficha?.phone ?? '') ?? canonicalPhoneE164(reserva.guestPhone ?? '')
-    const email = (ficha?.email || reserva.guestEmail || '').trim() || null
+    const { phone, email } = destinosDelCodigo(reserva, ficha)
     const noSale = (reason: KioskCodeNotSentReason): Decision => ({ tipo: 'RESPUESTA', respuesta: { outcome: 'NOT_SENT', reason } })
     if (!phone && !email) return noSale('SIN_CONTACTO')
-    if (contactoEditadoTrasLaReserva(reserva, ficha)) return noSale('CONTACTO_EDITADO')
+    if (contactoEditadoTrasLaReserva(reserva, ficha) || destinosCambiaron(fila, phone, email)) return noSale('CONTACTO_EDITADO')
     const entregas = fila?.deliveries ?? 0
     const errores = fila?.wrongAttempts ?? 0
     if (errores >= KIOSK_CODE_MAX_WRONG) return noSale('SIN_INTENTOS')
@@ -205,6 +243,7 @@ export async function requestKioskCode(args: {
           attemptsLeft,
           deliveriesLeft: Math.max(0, KIOSK_CODE_MAX_DELIVERIES - entregas),
           resendInMs: KIOSK_CODE_RESEND_MS - Math.max(0, desdeLaUltima),
+          retryInSeconds: Math.ceil((KIOSK_CODE_RESEND_MS - Math.max(0, desdeLaUltima)) / 1000),
           reused: true,
         },
       }
@@ -221,6 +260,7 @@ export async function requestKioskCode(args: {
           classSessionId: reserva.classSessionId,
           deliveries: 1,
           lastDeliveryAt: args.now,
+          contactFingerprint: huellaDeDestinos(phone, email),
         },
       })
     return {
@@ -258,6 +298,7 @@ export async function requestKioskCode(args: {
     attemptsLeft: decision.attemptsLeft,
     deliveriesLeft: decision.deliveriesLeft,
     resendInMs: KIOSK_CODE_RESEND_MS,
+    retryInSeconds: KIOSK_CODE_RESEND_MS / 1000,
     reused: false,
   }
 }
@@ -333,6 +374,8 @@ export async function estadoDelCodigo(venueId: string, reservationId: string): P
 export async function confirmKioskCode(args: {
   venueId: string
   reservationId: string
+  /** La clase que la D3 enseña (Codex r4 #3). */
+  classSessionId: string
   code: string
   attemptId: string
   now: Date
@@ -349,19 +392,29 @@ export async function confirmKioskCode(args: {
 
   const { desenlace, llegada } = await enTxDelKiosco(async (tx): Promise<{ desenlace: Desenlace; llegada: CheckInResult | null }> => {
     const { reserva, ficha, fila } = await bloquearParaElCodigo(tx, args.venueId, args.reservationId)
+    exigirLaMismaClase(reserva, args.classSessionId)
 
     const recibo = await tx.kioskCheckInCodeAttempt.findUnique({ where: { attemptId: args.attemptId } })
     if (recibo) {
       if (recibo.codeId !== fila?.id) throw intentoDeOtraReserva()
       return { desenlace: recibo.outcome as Desenlace, llegada: null }
     }
-    // Ya llegó (recepción, otra D3): nada que comparar ni gastar, y sin recibo.
-    if (reserva.status === 'CHECKED_IN') return { desenlace: 'ALREADY_CHECKED_IN', llegada: null }
+    // Ya llegó (recepción, otra D3): nada que comparar ni gastar. Codex r4 #2: con fila, el recibo se guarda igual; si esta
+    // respuesta se pierde y recepción deshace la llegada, el reintento contesta «ya llegó» en vez de volver a marcarla.
+    if (reserva.status === 'CHECKED_IN') {
+      if (fila) {
+        await tx.kioskCheckInCodeAttempt.create({
+          data: { attemptId: args.attemptId, venueId: args.venueId, codeId: fila.id, outcome: 'ALREADY_CHECKED_IN' },
+        })
+      }
+      return { desenlace: 'ALREADY_CHECKED_IN', llegada: null }
+    }
     await validarVentanaDelCodigo(tx, args.venueId, reserva, args.now)
 
     let desenlace: Desenlace
     let llegada: CheckInResult | null = null
-    if (contactoEditadoTrasLaReserva(reserva, ficha)) desenlace = 'CONTACT_CHANGED'
+    const { phone, email } = destinosDelCodigo(reserva, ficha)
+    if (contactoEditadoTrasLaReserva(reserva, ficha) || destinosCambiaron(fila, phone, email)) desenlace = 'CONTACT_CHANGED'
     // Un código ya usado no vuelve a valer aunque recepción haya deshecho esa llegada: la registra el mostrador.
     else if ((fila?.wrongAttempts ?? 0) >= KIOSK_CODE_MAX_WRONG || fila?.consumedAt) desenlace = 'LOCKED'
     else if (!fila || fila.deliveries === 0) return { desenlace: 'NOT_SENT', llegada: null }

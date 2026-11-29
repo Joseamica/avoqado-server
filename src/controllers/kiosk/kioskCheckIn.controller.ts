@@ -185,22 +185,35 @@ const reservationCheckInBody = z
   .partial()
   .refine(b => !b.closesAt === !b.msBeforeClose, 'Manda closesAt y msBeforeClose juntos')
 
+/** hz:d46b99a0 · Codex r4 #3: la clase que la D3 enseña; si la reserva ya está en otra, 409 KIOSK_CLASS_CHANGED. */
+const claseVisible = z
+  .string({ required_error: 'Falta la clase', invalid_type_error: 'Clase inválida' })
+  .min(1, 'Falta la clase')
+  .max(64, 'Clase inválida')
+
 // hz:d46b99a0 — la llegada con el código (app nueva). `attemptId` lo genera el aparato y se repite igual en cada reintento.
-const codeCheckInBody = z.object({
-  code: z.string({ invalid_type_error: 'Código inválido' }).regex(/^\d{2}$/, 'El código son 2 dígitos'),
+const codeConfirmBody = z.object({
+  code: z.string({ required_error: 'Falta el código', invalid_type_error: 'Código inválido' }).regex(/^\d{2}$/, 'El código son 2 dígitos'),
   attemptId: z
     .string({ required_error: 'Falta el intento', invalid_type_error: 'Intento inválido' })
     .min(8, 'Intento inválido')
     .max(64, 'Intento inválido'),
+  classSessionId: claseVisible,
 })
+const codeRequestBody = z.object({ classSessionId: claseVisible })
+
+function exigirAppConCodigo(req: Request) {
+  if (!kioscoConCodigo(req.headers)) {
+    throw new BadRequestError('Esta versión del kiosco no pide códigos de llegada', 'KIOSK_CAPABILITY_REQUIRED')
+  }
+}
 
 /**
  * POST /api/v1/mobile/venues/:venueId/kiosk/reservations/:reservationId/check-in  (0.e)
  *
- * body opcional `{ closesAt, msBeforeClose }` → `{ reservationId, orderId, correction? }`.
- * hz:d46b99a0 · o `{ code: "07", attemptId }` (app nueva) → además `{ outcome, method, checkedInNow, attemptsLeft, display,
- * arrivedCount, expectedCount }`; 422 KIOSK_CODE_WRONG · 409 KIOSK_CODE_LOCKED | KIOSK_CODE_CONTACT_CHANGED | KIOSK_CODE_NOT_SENT,
- * todos con `details: { attemptsLeft, checkedInNow }`. Con `x-kiosk-capabilities` y sin código: 409 KIOSK_CODE_REQUIRED.
+ * body opcional `{ closesAt, msBeforeClose }` → `{ reservationId, orderId, correction? }`. Apps viejas y su cola: el código NO
+ * se confirma aquí (Codex r4 #1: un SERVIDOR anterior tiraba `code` y registraba por nombre). Con `x-kiosk-capabilities`:
+ * 409 KIOSK_CODE_REQUIRED (la app nueva confirma en `…/code/confirm`).
  * `correction: { id, pending }` (D4, opcional): el SERVIDOR corrigió un «No asistió» con este toque, o la reserva ya
  * tiene esa corrección sin resolver (repetición). Las apps viejas lo ignoran.
  * 422 CHECK_IN_OUTSIDE_WINDOW · 422 CHECK_IN_TOO_OLD · 409 RESERVATION_NOT_CHECKINABLE.
@@ -209,22 +222,13 @@ export async function kioskReservationCheckIn(req: Request, res: Response, next:
   try {
     harden(res)
     const venueId = resolveVenueId(req)
-    const body = req.body ?? {}
-    const conCodigo = 'code' in body || 'attemptId' in body
-    if (conCodigo) {
-      if ('closesAt' in body || 'msBeforeClose' in body) throw new BadRequestError('Manda el código o la hora del toque, no los dos')
-      const c = codeCheckInBody.safeParse(body)
-      if (!c.success) throw new BadRequestError(c.error.issues[0]?.message ?? 'Solicitud incorrecta')
-      res.json(await confirmKioskCode({ venueId, reservationId: req.params.reservationId, ...c.data, now: new Date() }))
-      return
-    }
     // La app nueva no registra por nombre sin código; su cola vieja (sin el encabezado) sigue como hoy.
     if (kioscoConCodigo(req.headers)) {
       const estado = await estadoDelCodigo(venueId, req.params.reservationId)
       if (!estado) throw new NotFoundError('No encontramos esa reservación lista para check-in', CHECK_IN_NOT_FOUND)
       throw codigoRequerido(estado)
     }
-    const parsed = reservationCheckInBody.safeParse(body)
+    const parsed = reservationCheckInBody.safeParse(req.body ?? {})
     if (!parsed.success) throw new BadRequestError(parsed.error.issues[0]?.message ?? 'Solicitud incorrecta')
     const { closesAt, msBeforeClose } = parsed.data
 
@@ -244,21 +248,53 @@ export async function kioskReservationCheckIn(req: Request, res: Response, next:
 /**
  * POST /api/v1/mobile/venues/:venueId/kiosk/reservations/:reservationId/code  (hz:d46b99a0)
  *
- * Pedir (o «Reenviar») el código de llegada. Sin body → 200 `KioskCodeRequestResult`. Sólo la app nueva del kiosco
- * (`x-kiosk-capabilities: checkin-code-v1`); sin el encabezado, 400 `KIOSK_CAPABILITY_REQUIRED`.
- * 404 CHECK_IN_NOT_FOUND · 409 RESERVATION_NOT_CHECKINABLE · 422 CHECK_IN_OUTSIDE_WINDOW · 429.
+ * Pedir (o «Reenviar») el código de llegada. body `{ classSessionId }` (la clase que enseña la D3; sin ella, 400) → 200
+ * `KioskCodeRequestResult` (`reused` trae `retryInSeconds`). Sólo la app nueva del kiosco (`x-kiosk-capabilities:
+ * checkin-code-v1`); sin el encabezado, 400 `KIOSK_CAPABILITY_REQUIRED`.
+ * 404 CHECK_IN_NOT_FOUND · 409 RESERVATION_NOT_CHECKINABLE | KIOSK_CLASS_CHANGED · 422 CHECK_IN_OUTSIDE_WINDOW · 429.
  */
 export async function kioskReservationCode(req: Request, res: Response, next: NextFunction) {
   try {
     harden(res)
     const venueId = resolveVenueId(req)
-    if (!kioscoConCodigo(req.headers)) {
-      throw new BadRequestError('Esta versión del kiosco no pide códigos de llegada', 'KIOSK_CAPABILITY_REQUIRED')
-    }
+    exigirAppConCodigo(req)
+    const parsed = codeRequestBody.safeParse(req.body ?? {})
+    if (!parsed.success) throw new BadRequestError(parsed.error.issues[0]?.message ?? 'Solicitud incorrecta')
     const aparato = (req.header('x-device-id') ?? '').trim().slice(0, 100)
     // Contador propio (`codigo-ip:`): no comparte el de 30/min de la búsqueda por teléfono (`ip:`).
     const scopes = [...(req.ip ? [`codigo-ip:${req.ip}`] : []), ...(aparato ? [`aparato:${aparato}`] : [])]
-    res.json(await requestKioskCode({ venueId, reservationId: req.params.reservationId, now: new Date(), scopes }))
+    res.json(
+      await requestKioskCode({
+        venueId,
+        reservationId: req.params.reservationId,
+        classSessionId: parsed.data.classSessionId,
+        now: new Date(),
+        scopes,
+      }),
+    )
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
+ * POST /api/v1/mobile/venues/:venueId/kiosk/reservations/:reservationId/code/confirm  (hz:d46b99a0, Codex r4 #1)
+ *
+ * La llegada con el código, en su PROPIA ruta: un SERVIDOR que no la conoce contesta 404 en vez de registrar por nombre.
+ * body `{ attemptId, code: "07", classSessionId }` → `{ reservationId, orderId, outcome, method, checkedInNow, attemptsLeft,
+ * display, arrivedCount, expectedCount }`. Sólo la app nueva (sin el encabezado, 400 KIOSK_CAPABILITY_REQUIRED).
+ * 400 · 404 CHECK_IN_NOT_FOUND · 422 KIOSK_CODE_WRONG | CHECK_IN_OUTSIDE_WINDOW · 409 KIOSK_CODE_LOCKED |
+ * KIOSK_CODE_CONTACT_CHANGED | KIOSK_CODE_NOT_SENT | KIOSK_CLASS_CHANGED | RESERVATION_NOT_CHECKINABLE. Los del código llevan
+ * `details: { attemptsLeft, checkedInNow }`.
+ */
+export async function kioskReservationCodeConfirm(req: Request, res: Response, next: NextFunction) {
+  try {
+    harden(res)
+    const venueId = resolveVenueId(req)
+    exigirAppConCodigo(req)
+    const parsed = codeConfirmBody.safeParse(req.body ?? {})
+    if (!parsed.success) throw new BadRequestError(parsed.error.issues[0]?.message ?? 'Solicitud incorrecta')
+    res.json(await confirmKioskCode({ venueId, reservationId: req.params.reservationId, ...parsed.data, now: new Date() }))
   } catch (error) {
     next(error)
   }

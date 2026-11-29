@@ -20407,19 +20407,22 @@ model KioskCheckInOp {
 /// Código de 2 dígitos del kiosco (check-in por nombre + código), una fila por reserva y clase. El código NO se guarda:
 /// es `HMAC(OTP_PEPPER, "kiosk-code|" + reservationId + "|" + classSessionId) % 100`. Aquí sólo van los contadores.
 model KioskCheckInCode {
-  id             String                    @id @default(cuid())
-  venueId        String
-  venue          Venue                     @relation(fields: [venueId], references: [id], onDelete: Cascade)
-  reservationId  String
-  reservation    Reservation               @relation(fields: [reservationId], references: [id], onDelete: Cascade)
-  classSessionId String
-  deliveries     Int                       @default(0)
-  wrongAttempts  Int                       @default(0)
-  lastDeliveryAt DateTime?
-  consumedAt     DateTime?
-  createdAt      DateTime                  @default(now())
-  updatedAt      DateTime                  @updatedAt
-  attempts       KioskCheckInCodeAttempt[]
+  id                 String                    @id @default(cuid())
+  venueId            String
+  venue              Venue                     @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  reservationId      String
+  reservation        Reservation               @relation(fields: [reservationId], references: [id], onDelete: Cascade)
+  classSessionId     String
+  deliveries         Int                       @default(0)
+  wrongAttempts      Int                       @default(0)
+  lastDeliveryAt     DateTime?
+  consumedAt         DateTime?
+  /// Huella (HMAC con el pepper, nunca el dato) del teléfono y el correo de la primera entrega. Si al pedir otra vez o al
+  /// confirmar ya no coinciden (la alumna cambió su número desde el portal), el código ya no vale: mostrador.
+  contactFingerprint String?                   @db.VarChar(64)
+  createdAt          DateTime                  @default(now())
+  updatedAt          DateTime                  @updatedAt
+  attempts           KioskCheckInCodeAttempt[]
 
   @@unique([reservationId, classSessionId])
 }

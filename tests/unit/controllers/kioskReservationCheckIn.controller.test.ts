@@ -9,7 +9,7 @@ jest.mock('@/services/reservation/kioskCheckInCode.service', () => ({
   estadoDelCodigo: jest.fn(async () => ({ attemptsLeft: 3, checkedInNow: false })),
 }))
 
-import { checkInByCode, kioskReservationCheckIn } from '@/controllers/kiosk/kioskCheckIn.controller'
+import { checkInByCode, kioskReservationCheckIn, kioskReservationCodeConfirm } from '@/controllers/kiosk/kioskCheckIn.controller'
 import { checkInByIdentifier, kioskCheckInReservation } from '@/services/reservation/kioskCheckIn.service'
 import { confirmKioskCode, estadoDelCodigo } from '@/services/reservation/kioskCheckInCode.service'
 
@@ -58,28 +58,18 @@ describe('hz:d46b99a0 · la llegada con código y el candado de la app nueva', (
     expect(kioskCheckInReservation).toHaveBeenCalledTimes(1)
   })
 
-  it('con encabezado y código ⇒ confirmKioskCode con code y attemptId', async () => {
-    const { res, err } = await call({ code: '07', attemptId: 'intento-1234' }, APP_NUEVA)
-    expect(err).toBeUndefined()
-    expect(confirmKioskCode).toHaveBeenCalledWith(
-      expect.objectContaining({ venueId: 'venue-1', reservationId: 'r1', code: '07', attemptId: 'intento-1234' }),
-    )
-    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'CHECKED_IN' }))
+  it('Codex r4 #1: con encabezado y código en la ruta vieja ⇒ 409 KIOSK_CODE_REQUIRED; esta ruta ya no confirma códigos', async () => {
+    const { err } = await call({ code: '07', attemptId: 'intento-1234' }, APP_NUEVA)
+    expect(err).toMatchObject({ statusCode: 409, code: 'KIOSK_CODE_REQUIRED' })
+    expect(confirmKioskCode).not.toHaveBeenCalled()
     expect(kioskCheckInReservation).not.toHaveBeenCalled()
   })
 
-  it.each([
-    [{ code: '07', attemptId: 'intento-1234', closesAt: '2026-10-28T19:20:00.000Z', msBeforeClose: 60_000 }],
-    [{ code: '07' }],
-    [{ attemptId: 'intento-1234' }],
-    [{ code: '7', attemptId: 'intento-1234' }],
-    [{ code: 7, attemptId: 'intento-1234' }],
-    [{ code: '07', attemptId: 'corto' }],
-  ])('%j ⇒ 400 sin llegar a ningún servicio', async body => {
-    const { err } = await call(body, APP_NUEVA)
-    expect(err).toMatchObject({ statusCode: 400 })
+  it('Codex r4 #1: sin encabezado, con code y attemptId (como antes de la rama) ⇒ se ignoran y registra por la lista, como hoy', async () => {
+    const { err } = await call({ code: '07', attemptId: 'intento-1234' })
+    expect(err).toBeUndefined()
     expect(confirmKioskCode).not.toHaveBeenCalled()
-    expect(kioskCheckInReservation).not.toHaveBeenCalled()
+    expect(kioskCheckInReservation).toHaveBeenCalledTimes(1)
   })
 
   async function telefono(body: unknown, headers: Record<string, string> = {}) {
@@ -98,6 +88,46 @@ describe('hz:d46b99a0 · la llegada con código y el candado de la app nueva', (
     expect(checkInByIdentifier).toHaveBeenCalledWith(
       expect.objectContaining({ identifier: '5512345678', occurredAt: new Date('2026-10-28T19:20:00.000Z'), opId: 'op-12345678' }),
     )
+  })
+})
+
+describe('Codex r4 #1 · POST …/kiosk/reservations/:reservationId/code/confirm', () => {
+  async function confirmar(body: unknown, headers: Record<string, string> = APP_NUEVA) {
+    const req: any = { params: { venueId: 'venue-1', reservationId: 'r1' }, body, headers, authContext: { venueId: 'venue-1' } }
+    const res: any = { setHeader: jest.fn(), json: jest.fn() }
+    const next = jest.fn()
+    await kioskReservationCodeConfirm(req, res, next)
+    return { res, err: next.mock.calls[0]?.[0] }
+  }
+  const BUENO = { code: '07', attemptId: 'intento-1234', classSessionId: 'cs-1' }
+
+  it('la app nueva ⇒ confirmKioskCode con code, attemptId y la clase visible', async () => {
+    const { res, err } = await confirmar(BUENO)
+    expect(err).toBeUndefined()
+    expect(confirmKioskCode).toHaveBeenCalledWith(
+      expect.objectContaining({ venueId: 'venue-1', reservationId: 'r1', code: '07', attemptId: 'intento-1234', classSessionId: 'cs-1' }),
+    )
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'CHECKED_IN' }))
+  })
+
+  it('sin el encabezado de capacidad ⇒ 400 KIOSK_CAPABILITY_REQUIRED sin llegar al servicio', async () => {
+    const { err } = await confirmar(BUENO, {})
+    expect(err).toMatchObject({ statusCode: 400, code: 'KIOSK_CAPABILITY_REQUIRED' })
+    expect(confirmKioskCode).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    [{ code: '07', attemptId: 'intento-1234' }],
+    [{ code: '07', classSessionId: 'cs-1' }],
+    [{ attemptId: 'intento-1234', classSessionId: 'cs-1' }],
+    [{ code: '7', attemptId: 'intento-1234', classSessionId: 'cs-1' }],
+    [{ code: 7, attemptId: 'intento-1234', classSessionId: 'cs-1' }],
+    [{ code: '07', attemptId: 'corto', classSessionId: 'cs-1' }],
+    [{ code: '07', attemptId: 'intento-1234', classSessionId: '' }],
+  ])('%j ⇒ 400 sin llegar al servicio', async body => {
+    const { err } = await confirmar(body)
+    expect(err).toMatchObject({ statusCode: 400 })
+    expect(confirmKioskCode).not.toHaveBeenCalled()
   })
 })
 

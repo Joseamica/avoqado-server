@@ -38,6 +38,8 @@ describe('mobile.routes — kiosco: checkPermission(self-service:check-in)', () 
     ['post', '/venues/:venueId/kiosk/check-in'],
     // hz:d46b99a0 — pedir (o reenviar) el código de llegada.
     ['post', '/venues/:venueId/kiosk/reservations/:reservationId/code'],
+    // Codex r4 #1: confirmar con el código, en su propia ruta.
+    ['post', '/venues/:venueId/kiosk/reservations/:reservationId/code/confirm'],
   ])('%s %s → autenticada y exige self-service:check-in (string EXACTO)', (method, path) => {
     const r = inspectRoute(mobileRouter, method, path)
     expect(r).toBeDefined()
