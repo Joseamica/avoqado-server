@@ -190,9 +190,7 @@ test('«Marcar listo» repetido sobre lo que otro aparato ya marcó listo respon
   expect(await prisma.activityLog.count({ where: { venueId, entityId: order.id, action: 'KITCHEN_READY' } })).toBe(1)
 })
 
-// hz:6ee38407:D2 «un solo jefe» (founder, 28-nov): antes era conflicto. Sin nada retenido, un «Liberar» no tiene nada que hacer: ACK
-// con la fila como está (que dice «cancelado»), sin escribir; la caja no saca papel.
-test('liberar con la revisión vieja algo que se canceló: no queda nada retenido, ACK con la fila como está (cancelada)', async () => {
+test('un cambio distinto en medio sigue siendo conflicto: liberar con la revisión vieja algo que se canceló', async () => {
   const { order, rows, act } = await fixture()
   await act('CANCEL', 2, 'Se fue la mesa')
   await expect(
@@ -202,11 +200,10 @@ test('liberar con la revisión vieja algo que se canceló: no queda nada retenid
       { action: 'RELEASE', items: [{ id: rows[0].id, expectedRevision: 0, quantity: 2 }] },
       staffId,
     ),
-  ).resolves.toMatchObject({ items: [{ id: rows[0].id, preparationRevision: 1, preparation: { CANCELLED: 2 }, yaAplicada: true }] })
-  expect(await prisma.activityLog.count({ where: { venueId, entityId: order.id, action: 'KITCHEN_RELEASE' } })).toBe(0)
+  ).rejects.toMatchObject({ statusCode: 409, code: 'PREPARATION_CONFLICT' })
 })
 
-test('Codex r4 #1 («un solo jefe», 28-nov): la porción retenida se canceló; liberarla con la revisión vieja ya no tiene nada que hacer', async () => {
+test('Codex r4 #1: una porción ya liberada no tapa la cancelación de la otra (liberar con la revisión vieja sigue siendo conflicto)', async () => {
   const { order, rows, act } = await fixture()
   await act('RELEASE', 1) // HELD 1 · PENDING 1 (revisión 1)
   const { preparationRevision } = await prisma.kdsOrderItem.findUniqueOrThrow({ where: { id: rows[0].id } })
@@ -218,12 +215,10 @@ test('Codex r4 #1 («un solo jefe», 28-nov): la porción retenida se canceló; 
       { action: 'RELEASE', items: [{ id: rows[0].id, expectedRevision: preparationRevision, quantity: 1 }] },
       staffId,
     ),
-  ).resolves.toMatchObject({
-    items: [{ id: rows[0].id, preparationRevision: 2, preparation: { HELD: 0, CANCELLED: 1 }, yaAplicada: true }],
-  })
+  ).rejects.toMatchObject({ statusCode: 409, code: 'PREPARATION_CONFLICT' })
 })
 
-test('Codex r4 #3 («un solo jefe», 28-nov): una liberación vieja tras otro avance ya no tiene nada retenido: ACK con la fila actual', async () => {
+test('Codex r4 #3: si después de la liberación ya hubo otro avance (revisión +2), la liberación vieja sigue siendo conflicto', async () => {
   const { order, rows, act } = await fixture()
   await act('RELEASE', 2)
   await act('START', 1)
@@ -234,9 +229,7 @@ test('Codex r4 #3 («un solo jefe», 28-nov): una liberación vieja tras otro av
       { action: 'RELEASE', items: [{ id: rows[0].id, expectedRevision: 0, quantity: 2 }] },
       staffId,
     ),
-  ).resolves.toMatchObject({
-    items: [{ id: rows[0].id, preparationRevision: 2, preparation: { PENDING: 1, PREPARING: 1 }, yaAplicada: true }],
-  })
+  ).rejects.toMatchObject({ statusCode: 409, code: 'PREPARATION_CONFLICT' })
 })
 
 test('Codex r4 #4: «Marcar listo» con un origen inválido no se da por cumplido aunque ya esté listo', async () => {
@@ -680,14 +673,12 @@ describe('hz:6ee38407:D2 · POST /kds/orders/:id/finish', () => {
       [rows[0].id, 'START', 1, 2],
       [rows[0].id, 'READY', 2, 2],
     ])
-    // «Liberar» ya no tiene nada retenido: ACK con la fila como está (rev 4, sin papel); «Preparar» y «Listo» atrasados, como en
-    // develop: conflicto («un solo jefe», founder, 28-nov). Ninguno vuelve a cerrar la comanda.
-    expect(
-      acks.map(a => [a.status, a.errorCode, (a.result as any)?.items?.[0]?.preparationRevision, (a.result as any)?.items?.[0]?.yaAplicada]),
-    ).toEqual([
-      ['ACKED', undefined, 4, true],
-      ['REJECTED', 'PREPARATION_CONFLICT', undefined, undefined],
-      ['REJECTED', 'PREPARATION_CONFLICT', undefined, undefined],
+    // Los tres pasos atrasados, como en develop: conflicto («un solo jefe», founder, 28-nov; Codex código r6: sin regla nueva en la
+    // cola). Ninguno vuelve a cerrar la comanda.
+    expect(acks.map(a => [a.status, a.errorCode])).toEqual([
+      ['REJECTED', 'PREPARATION_CONFLICT'],
+      ['REJECTED', 'PREPARATION_CONFLICT'],
+      ['REJECTED', 'PREPARATION_CONFLICT'],
     ])
     expect(await prisma.kdsOrderItem.findUniqueOrThrow({ where: { id: rows[0].id } })).toMatchObject({
       preparationRevision: 4,
@@ -722,14 +713,18 @@ describe('hz:6ee38407:D2 · POST /kds/orders/:id/finish', () => {
     expect(await prisma.kdsOrderItem.findUniqueOrThrow({ where: { id: estaFila.id } })).toMatchObject({ preparationRevision: 3 })
   })
 
-  test('el «Liberar» atrasado de la caja después de Terminar: ACK yaAplicada con la fila actual (sin papel)', async () => {
+  // Codex código r6: el «Liberar» atrasado de la caja se porta como cualquier paso atrasado de develop (conflicto, «Revisa su
+  // estado»): sin regla nueva en la cola, las cajas instaladas y el iPad reciben lo de siempre y no sale otro papel.
+  test('el «Liberar» atrasado de la caja después de Terminar: conflicto como en develop, sin escribir', async () => {
     const { order, rows } = await fixture()
     expect((await terminar(rows[0].kdsOrderId, await vistasDe(rows[0].kdsOrderId))).status).toBe(200)
     const [ack] = await cola(order.id, [[rows[0].id, 'RELEASE', 0, 2]])
-    expect(ack).toMatchObject({
-      status: 'ACKED',
-      result: { items: [{ id: rows[0].id, preparationRevision: 3, preparation: { READY: 2 }, yaAplicada: true }] },
+    expect(ack).toMatchObject({ status: 'REJECTED', errorCode: 'PREPARATION_CONFLICT' })
+    expect(await prisma.kdsOrderItem.findUniqueOrThrow({ where: { id: rows[0].id } })).toMatchObject({
+      preparationRevision: 3,
+      preparation: { READY: 2 },
     })
+    expect(await prisma.activityLog.count({ where: { venueId, entityId: order.id, action: 'KITCHEN_RELEASE' } })).toBe(1)
   })
 
   test('sin permiso de marcar listo (VIEWER): 403 y no cambia nada', async () => {

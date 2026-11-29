@@ -82,18 +82,6 @@ describe('persisted kitchen preparation', () => {
     await expect(applyKitchenPreparation('venue-a', 'order-a', otraVez, 'staff-a')).rejects.toThrow('Connection terminated unexpectedly')
     expect(prismaMock.kdsOrderItem.updateMany).not.toHaveBeenCalled()
   })
-  it('«un solo jefe» (28-nov): una liberación repetida sin nada retenido contesta como está, sin leer la bitácora ni escribir', async () => {
-    prismaMock.kdsOrderItem.findMany.mockResolvedValue([
-      { ...line, preparation: { ...initialPreparation(2, 'STANDARD'), HELD: 0, PENDING: 2 }, preparationRevision: 1 },
-    ])
-    prismaMock.activityLog.findFirst.mockRejectedValue(new Error('no debe consultarse'))
-    const otraVez = { action: 'RELEASE', items: [{ id: 'line-a', expectedRevision: 0, quantity: 2 }] }
-    await expect(applyKitchenPreparation('venue-a', 'order-a', otraVez, 'staff-a')).resolves.toMatchObject({
-      items: [{ id: 'line-a', preparationRevision: 1, preparation: { PENDING: 2 }, yaAplicada: true }],
-    })
-    expect(prismaMock.activityLog.findFirst).not.toHaveBeenCalled()
-    expect(prismaMock.kdsOrderItem.updateMany).not.toHaveBeenCalled()
-  })
   it('checks Pro before entering a mutation transaction', async () => {
     ;(venueHasFeatureAccess as jest.Mock).mockResolvedValue(false)
     await expect(applyKitchenPreparation('venue-a', 'order-a', input, 'staff-a')).rejects.toMatchObject({ statusCode: 403 })

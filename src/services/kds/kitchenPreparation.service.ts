@@ -142,18 +142,6 @@ async function yaLaHizoOtroAparato(
   return misma != null && PREPARATION_STATES.every(s => misma[s] === anterior.after[s])
 }
 
-/**
- * hz:6ee38407:D2 «un solo jefe» (founder, 28-nov-2026): la fila ya no tiene nada retenido, así que un «Liberar» no tiene nada que
- * hacer (progreso ilegible: no se adivina, sigue la regla de siempre).
- */
-function nadaRetenido(row: { quantity: number; preparation: Prisma.JsonValue }): boolean {
-  try {
-    return parsePreparation(row.preparation, row.quantity).HELD === 0
-  } catch {
-    return false
-  }
-}
-
 /** Same reducer for every client. Exact selections, revision CAS, and audit are one atomic operation. */
 export async function applyKitchenPreparation(
   venueId: string,
@@ -298,13 +286,6 @@ export async function applyKitchenPreparation(
     const updates: Array<{ row: (typeof selected)[number]; before: PreparationCounts; after: PreparationCounts }> = []
     for (const [index, [row]] of matches.entries()) {
       const item = command.items[index]
-      // hz:6ee38407:D2 «un solo jefe» (founder, 28-nov): un «Liberar» de una fila que ya no tiene nada retenido no tiene nada que
-      // hacer, llegue con la revisión que llegue (vieja, la de hoy o futura): se contesta yaAplicada con la fila como está, sin
-      // escribir. Así el «Liberar» atrasado de la caja tras «Terminar comanda» no se rechaza ni saca otro papel, y nunca espera.
-      if (command.action === 'RELEASE' && nadaRetenido(row)) {
-        yaCumplidas.push(row)
-        continue
-      }
       if (row.preparationRevision !== item.expectedRevision) {
         if (intentId && row.preparationRevision < item.expectedRevision) {
           throw new ConflictError('Una acción anterior de este producto todavía está por sincronizar.', 'PREPARATION_REVISION_PENDING')
