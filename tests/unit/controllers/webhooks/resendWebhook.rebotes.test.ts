@@ -270,8 +270,28 @@ describe('carril viejo del superadmin (handleResendWebhook) — ya no se traga l
     expect(resultado).toEqual({ handled: false, reason: 'Reputation event without CampaignDelivery' })
     expect(logger.warn).toHaveBeenCalledWith(
       expect.stringContaining('Bounce on a non-campaign email'),
-      expect.objectContaining({ recipient: 'Persona@Ejemplo.MX' }),
+      expect.objectContaining({ recipientDomain: 'ejemplo.mx' }),
     )
+  })
+
+  it('hz:d46b99a0 · Codex r4 #7: el log del rebote o la queja no lleva el correo completo ni el asunto (el del kiosco trae su código)', async () => {
+    for (const tipo of ['email.bounced', 'email.complained']) {
+      ;(logger.warn as jest.Mock).mockClear()
+      await carrilDelSuperadmin(
+        aviso(tipo, {
+          to: ['Persona <Persona@Ejemplo.MX>'],
+          subject: 'Tu código de llegada 07',
+          bounce: { type: 'Transient', message: '550 5.1.1 <Persona@Ejemplo.MX>: Recipient address rejected' },
+        }) as any,
+      )
+      const linea = JSON.stringify((logger.warn as jest.Mock).mock.calls)
+      expect(linea).not.toMatch(/persona@/i)
+      expect(linea).not.toContain('Tu código')
+      expect((logger.warn as jest.Mock).mock.calls[0][1]).toMatchObject({
+        recipientDomain: 'ejemplo.mx',
+        bounceMessage: '550 5.1.1 <•••@Ejemplo.MX>: Recipient address rejected',
+      })
+    }
   })
 
   it('una queja sin CampaignDelivery también devuelve handled: false', async () => {
