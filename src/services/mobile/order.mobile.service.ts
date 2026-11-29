@@ -150,6 +150,7 @@ import {
   summarizeRefunds,
   type RefundState,
 } from '../shared/orderBalance'
+import { ajusteEfectivoCents, efectivoFisicoCents, esRedondeoValido, type CashRoundingModeTS } from '../shared/redondeoDeEfectivo'
 import { avisarEfectivoConTarjetaEnDuda } from '../shared/avisoDeEfectivoConTarjetaEnDuda'
 import { avisarSobrepago } from '../shared/avisoDeSobrepago'
 import { rechazarSiEsImportada } from '../shared/ordenImportada'
@@ -4629,6 +4630,13 @@ export interface CashPaymentInput {
    * del servidor al aplicarlo difiere en más de 1 centavo; nunca cambia el cobro.
    */
   saldoEsperadoSinRed?: { antesCents: number; deviceId: string | null }
+  /**
+   * Redondeo de efectivo: el ajuste que el POS calculó (centavos con signo, |r| ≤ 49) y el modo con que lo calculó. El POS es el único
+   * que decide `r`: aquí sólo se valida su forma (`esRedondeoValido` sobre `amount + tip`, efectivo de siempre, sin reparto de plataforma)
+   * y se guarda en `Payment.cashRoundingAmount`. `amount`/`tip` siguen siendo la venta exacta. Sin ellos (app vieja), 0.
+   */
+  cashRoundingCents?: number
+  cashRoundingMode?: CashRoundingModeTS
 }
 
 export interface CashPaymentResponse {
@@ -4640,8 +4648,10 @@ export interface CashPaymentResponse {
   tipAmount: number
   method: PaymentMethod
   status: 'COMPLETED'
-  /** Efectivo retenido por este cobro, en centavos enteros; Rappi2b sumará aquí su PAY_IN. Aditivo. */
+  /** Efectivo retenido por este cobro, en centavos enteros (incluye el redondeo); Rappi2b sumará aquí su PAY_IN. Aditivo. */
   cashRetainedCents?: number
+  /** Redondeo de efectivo que quedó registrado con este cobro, en centavos con signo (0 sin ajuste). Aditivo. */
+  cashRoundingCents?: number
   /**
    * Rappi 2b (aditivo, sólo pedidos de plataforma en efectivo): lo que ESTE pago cubrió de cada parte, en centavos. El servidor reparte
    * lo recibido (terceros → propina → venta), así que la app concilia contra esto y no contra el `amount`/`tip` que mandó.
@@ -4727,9 +4737,27 @@ function cambioDeReintento(pedidoCents: number, registrado: Prisma.Decimal | num
   return Math.max(0, pedidoCents - pesosToCents(Number(registrado ?? 0)))
 }
 
-/** Lo que se quedó en la caja por ESE cobro: venta + propina + lo cobrado por cuenta de terceros (Rappi 2b), en centavos. */
-function retenidoDelCobro(pago: { amount: unknown; tipAmount: unknown; thirdPartyCashAmount?: unknown }): number {
-  return pesosToCents(Number(pago.amount)) + pesosToCents(Number(pago.tipAmount)) + pesosToCents(Number(pago.thirdPartyCashAmount ?? 0))
+/**
+ * Lo que se quedó en la caja por ESE cobro: venta + propina + lo cobrado por cuenta de terceros (Rappi 2b) + el redondeo de efectivo,
+ * en centavos. La ÚNICA cuenta de lo retenido: la usan el cobro nuevo, la consulta por llave y los reintentos.
+ */
+function retenidoDelCobro(pago: {
+  amount: unknown
+  tipAmount: unknown
+  thirdPartyCashAmount?: unknown
+  cashRoundingAmount?: unknown
+}): number {
+  return (
+    pesosToCents(Number(pago.amount)) +
+    pesosToCents(Number(pago.tipAmount)) +
+    pesosToCents(Number(pago.thirdPartyCashAmount ?? 0)) +
+    redondeoDelCobro(pago)
+  )
+}
+
+/** El redondeo de efectivo de ese cobro, en centavos con signo (0 en pagos de antes de la columna o sin ajuste). */
+function redondeoDelCobro(pago: { cashRoundingAmount?: unknown }): number {
+  return pesosToCents(Number(pago.cashRoundingAmount ?? 0))
 }
 
 /** Evidence only: retrying a read must never run a payment responder's receipt/table/customer effects. */
@@ -4751,6 +4779,7 @@ export async function getCashPaymentByKey(venueId: string, idempotencyKey: strin
       amount: true,
       tipAmount: true,
       thirdPartyCashAmount: true,
+      cashRoundingAmount: true,
       splitType: true,
       order: { select: { id: true, venueId: true, externalId: true } },
     },
@@ -4798,6 +4827,7 @@ export async function getCashPaymentByKey(venueId: string, idempotencyKey: strin
     amountCents: pesosToCents(Number(payment.amount)),
     tipCents: pesosToCents(Number(payment.tipAmount)),
     cashRetainedCents: retenidoDelCobro(payment),
+    cashRoundingCents: redondeoDelCobro(payment),
     splitType: payment.splitType,
     ...(payment.thirdPartyCashAmount != null
       ? {
@@ -4964,6 +4994,8 @@ export interface AbonoEnTxEntrada {
   /** Lo SOLICITADO, en centavos enteros (la frontera de `payCashOrder`). */
   amountCents: number
   tipCents: number
+  /** Redondeo de efectivo ya validado en su forma por `payCashOrder` (centavos con signo); sin él, 0. */
+  cashRoundingCents?: number
   method: NonNullable<CashPaymentInput['method']>
   idempotencyKey?: string
   isOfflineReplay?: boolean
@@ -5029,6 +5061,8 @@ export interface AbonoEnTx {
   /** Lo que de verdad se registró como pago (≤ saldo) y lo que sobró, en centavos. */
   aplicadoCents: number
   cambioCents: number
+  /** Redondeo de efectivo que se GUARDÓ (el efectivo: topado si el recorte dejaría el cajón bajo cero), en centavos. */
+  redondeoCents: number
   /** D5 · bloque P: lo que la cuenta debía al recibir este dinero (bajo el candado de la orden), en centavos. */
   saldoAntesCents: number
   /** Rappi 2b (T5b): la propina y lo de terceros que se REGISTRARON (el reparto del servidor), en centavos. */
@@ -5080,6 +5114,8 @@ export async function registrarAbonoEnTx(
   const { venueId, orderId, effectiveStaffId, marcarCocina } = ctx
   const amount = entrada.amountCents
   const tip = entrada.tipCents
+  // Redondeo de efectivo: el ajuste que pidió el POS (ya validado en su forma). El que se guarda puede toparse abajo (recorte).
+  const redondeoPedido = entrada.cashRoundingCents ?? 0
   const paymentMethod = entrada.method
   const amountSolicitadoDecimal = amount / 100
   // Rappi 2b: el reparto del servidor puede cambiarla (terceros → propina → venta); todo lo de abajo usa la repartida.
@@ -5209,6 +5245,14 @@ export async function registrarAbonoEnTx(
   if (!fresh) {
     throw new NotFoundError('Order not found')
   }
+  // Redondeo de efectivo: sólo el efectivo de siempre (no un tipo de pago propio ni la máquina) y nunca en una cuenta con reparto de
+  // plataforma por cobrar (el mismo predicado de `saldoDeCobroDeReparto`: `thirdPartyCashDue != null`, también en $0.00).
+  if (
+    redondeoPedido !== 0 &&
+    (fresh.thirdPartyCashDue != null || resolvedTender != null || maquina != null || effectiveMethod !== 'CASH' || !countsAsDrawerCash)
+  ) {
+    throw new BadRequestError('El redondeo de efectivo no aplica a este cobro.')
+  }
 
   // 🔴 R6-3 (Codex r5 #3): la propiedad de mesa otra vez, bajo el candado (la de antes pudo quedar vieja: una reasignación usa
   // este mismo candado). Misma regla que el middleware: mostrador, sin dueño o propia ⇒ sigue; ajena sin override ⇒ el cobro
@@ -5221,7 +5265,8 @@ export async function registrarAbonoEnTx(
       ownerId: fresh.servedById,
       ownerName: fresh.servedBy ? `${fresh.servedBy.firstName} ${fresh.servedBy.lastName}`.trim() : 'otro mesero',
     }
-    if (!cobroNuevo && hayDineroQueSeGuarda(amount, tip)) {
+    // Redondeo de efectivo: «ya entró dinero» es el efectivo físico (venta + propina + ajuste).
+    if (!cobroNuevo && hayDineroQueSeGuarda(efectivoFisicoCents(amount, tip, redondeoPedido), 0)) {
       mesaAjenaBajoCandado = dueno
     } else {
       throw new MesaAjenaSoloRecuperacion(dueno)
@@ -5306,7 +5351,8 @@ export async function registrarAbonoEnTx(
           orderId,
           status: fresh.status,
           originSystem: fresh.originSystem,
-          cobrado: new Prisma.Decimal(amount + tip).dividedBy(100),
+          // Redondeo de efectivo: lo que entró es el efectivo físico (venta + propina + ajuste).
+          cobrado: new Prisma.Decimal(efectivoFisicoCents(amount, tip, redondeoPedido)).dividedBy(100),
           cubreComoCancelada,
           canal: canalDeReapertura,
           idempotencyKey: input.idempotencyKey ?? null,
@@ -5377,6 +5423,9 @@ export async function registrarAbonoEnTx(
   if (resolvedTender && !resolvedTender.tenderCaptureTip && tipDecimal > 0) {
     throw new BadRequestError(`El tipo de pago "${resolvedTender.tenderLabel}" no acepta propina.`)
   }
+  // Redondeo de efectivo: si el servidor recortó el cobro (otro aparato abonó en el mismo instante), el cajón recibe lo retenido + r,
+  // nunca menos de 0; el `r` que se guarda es ése (asiento, cortes y conciliación leen la misma cifra).
+  const redondeoCents = ajusteEfectivoCents(aplicadoCents + pesosToCents(tipDecimal), redondeoPedido)
 
   const balance = computeOrderBalance(cuenta, [...previousPayments, { amount: amountDecimal, tipAmount: tipDecimal, type: 'REGULAR' }])
 
@@ -5542,6 +5591,8 @@ export async function registrarAbonoEnTx(
       processorData: copiaDelTicket ? ({ lineasDelTicket: copiaDelTicket } as unknown as Prisma.InputJsonValue) : undefined,
       amount: amountDecimal,
       tipAmount: tipDecimal,
+      // Redondeo de efectivo: el ajuste del cajón, aparte de la venta (que queda exacta).
+      cashRoundingAmount: redondeoCents / 100,
       method: resolvedTender?.method ?? paymentMethod,
       status: 'COMPLETED',
       type: 'REGULAR',
@@ -5703,7 +5754,19 @@ export async function registrarAbonoEnTx(
       orderId,
       kind: 'AVISO_TURNO_CERRADO',
       dedupeKey: 'aviso-turno-cerrado:' + newPayment.id,
-      payload: { externalId: input.idempotencyKey ?? orderId, montoCents: amount, orderId, terminalSerial: entrada.terminalSerial ?? null },
+      payload: {
+        externalId: input.idempotencyKey ?? orderId,
+        montoCents: amount,
+        orderId,
+        terminalSerial: entrada.terminalSerial ?? null,
+        // Redondeo de efectivo: el aviso dice el efectivo retenido con su ajuste (de lo GUARDADO, no de lo pedido).
+        ...(countsAsDrawerCash
+          ? {
+              cashRoundingCents: redondeoCents,
+              cashRetainedCents: aplicadoCents + pesosToCents(tipDecimal) + tercerosCents + redondeoCents,
+            }
+          : {}),
+      },
     })
   }
   // Referido: obligación durable con el dinero, como la terminal (`payment.tpv.service.ts`). Si el proceso muere antes
@@ -5751,6 +5814,7 @@ export async function registrarAbonoEnTx(
     cuentaPropiaVivaAlCobrar: claseDeEstado(fresh.status) === 'VIVA' && fresh.originSystem === 'AVOQADO' && fresh.source !== 'RAPPI',
     aplicadoCents,
     cambioCents,
+    redondeoCents,
     saldoAntesCents: pesosToCents(saldoAntes.remainingBalance.toNumber()),
     propinaCents: pesosToCents(tipDecimal),
     tercerosCents: repartoAntes && countsAsDrawerCash ? tercerosCents : 0,
@@ -5921,6 +5985,7 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
       amount: pesosToCents(Number(pago.amount)),
       tipAmount: pesosToCents(Number(pago.tipAmount)),
       cashRetainedCents: retenidoDelCobro(pago),
+      cashRoundingCents: redondeoDelCobro(pago),
       ...(order.thirdPartyCashDue != null
         ? {
             deliveryCashAllocation: {
@@ -5962,6 +6027,20 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
   // protege pagos COMPLETOS; un abono re-encolado crearía un segundo Payment). Mismo patrón que recordFastPayment. R8: va ANTES de
   // la guarda de $0 (un reintento no se juzga contra el saldo de hoy).
   if (existingByKey) return responderConElCobroDeLaLlave(existingByKey, 'consulta rápida')
+
+  // Redondeo de efectivo: el POS es el único que decide `r` (ya tomó ese efectivo, como `cashTendered`). Aquí sólo su forma: el redondeo
+  // real del modo con que lo calculó el aparato sobre venta + propina (nunca el modo vigente ni el saldo), y sólo con efectivo de siempre.
+  // Lo demás (reparto de plataforma, tipo de pago resuelto) se revisa bajo el candado (`registrarAbonoEnTx`). Va DESPUÉS de la llave:
+  // un reintento se juzga por su cobro, no por las reglas de hoy (R8).
+  const redondeoCents = input.cashRoundingCents ?? 0
+  if (
+    redondeoCents !== 0 &&
+    ((input.method ?? 'CASH') !== 'CASH' ||
+      input.tenderTypeId != null ||
+      !esRedondeoValido(amount + tip, redondeoCents, input.cashRoundingMode))
+  ) {
+    throw new BadRequestError('El redondeo de efectivo no corresponde a este cobro. Vuelve a cobrar con la versión más reciente de la app.')
+  }
 
   // 🔴 Cobro en $0 — cerrar una cuenta cortesiada al 100%.
   //
@@ -6088,6 +6167,7 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
             {
               amountCents: amount,
               tipCents: tip,
+              cashRoundingCents: redondeoCents,
               method: paymentMethod,
               idempotencyKey: input.idempotencyKey,
               isOfflineReplay: input.isOfflineReplay,
@@ -6327,6 +6407,8 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
         type: 'REGULAR',
         amount: amountDecimal,
         tipAmount: tipDecimal,
+        // Redondeo de efectivo: el ajuste GUARDADO en el pago (ya topado); el cajón lo suma y lo anota aparte.
+        cashRoundingAmount: paymentResult.redondeoCents / 100,
         // Rappi 2b (T4): la entrada «cobrado por cuenta de Rappi», en la misma caja que la venta.
         thirdPartyCashAmount: tercerosDecimal,
         orderNumber: order.orderNumber,
@@ -6531,7 +6613,9 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
     orderNumber: order.orderNumber,
     amount: pesosToCents(amountDecimal),
     tipAmount: pesosToCents(tipDecimal),
-    cashRetainedCents: pesosToCents(amountDecimal) + pesosToCents(tipDecimal) + pesosToCents(tercerosDecimal),
+    // Redondeo de efectivo: lo retenido incluye el ajuste guardado; el ajuste va aparte para que el POS compare cada cifra.
+    cashRetainedCents: pesosToCents(amountDecimal) + pesosToCents(tipDecimal) + pesosToCents(tercerosDecimal) + paymentResult.redondeoCents,
+    cashRoundingCents: paymentResult.redondeoCents,
     ...(order.thirdPartyCashDue != null
       ? {
           deliveryCashAllocation: {

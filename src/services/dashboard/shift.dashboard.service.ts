@@ -1576,7 +1576,7 @@ export async function updateShift(
     const grupos = await prisma.payment.groupBy({
       by: ['method', 'fundsFlow', 'tenderCountsAsCash'],
       where: { venueId, shiftId: existingShift.id, status: 'COMPLETED' },
-      _sum: { amount: true, tipAmount: true },
+      _sum: { amount: true, tipAmount: true, cashRoundingAmount: true },
     })
     const fisico = efectivoFisicoDeCobros(
       grupos.map(g => ({
@@ -1585,9 +1585,12 @@ export async function updateShift(
         tenderCountsAsCash: g.tenderCountsAsCash,
         amount: g._sum.amount,
         tipAmount: g._sum.tipAmount,
+        cashRoundingAmount: g._sum.cashRoundingAmount,
       })),
     )
     // En `number`, como el resto de esta fórmula: `computeCashDifference` la pasa a Decimal y redondea a centavos.
+    // Redondeo de efectivo: `alCajon` lo trae (está en el cajón y no en `totalCashPayments`), así que aquí resta NEGATIVO y el
+    // esperado sube justo el ajuste (+$0.08 por una venta de $39.92 cobrada como $40.00).
     return fisico.ventasEnEfectivo.add(fisico.propinasEnEfectivo).toNumber() - fisico.alCajon.toNumber()
   }
   const mandaLaFormulaDelTurno = gaveta != null && gaveta.fuente !== 'DESCONOCIDO' && gaveta.esperado == null

@@ -7497,6 +7497,14 @@
       "paginas": []
     },
     {
+      "id": "accion:ruta:venue/settings/local/basic-info/redondeo-de-efectivo",
+      "tipo": "accion",
+      "nombre": "Redondeo de efectivo",
+      "origen": "src/pages/Venue/Edit/components/CashRoundingSetting.tsx:99",
+      "quienLaVe": "Información Básica es de ADMIN para arriba (src/routes/venueRoutes.tsx:836); elegir y Guardar con permiso venues:update (src/pages/Venue/Edit/components/CashRoundingSetting.tsx:55); sin él, sólo lectura (src/pages/Venue/Edit/components/CashRoundingSetting.tsx:146). Rama feat/redondeo-de-efectivo (322ac7ff).",
+      "paginas": ["dashboard/caja/redondeo-de-efectivo"]
+    },
+    {
       "id": "accion:ruta:venue/settings/local/basic-info/salida-automatica",
       "tipo": "accion",
       "nombre": "Salida Automática / Duración Máxima de Turno",

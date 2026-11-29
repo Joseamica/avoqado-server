@@ -6,6 +6,12 @@
  * with items, then sends orderId to TPV for payment processing.
  */
 
+import {
+  esAjusteConForma,
+  esModoDeRedondeo,
+  importesEnterosConAjuste,
+  MENSAJE_IMPORTES_CON_FRACCION,
+} from '../../services/shared/redondeoDeEfectivo'
 import { NextFunction, Request, Response } from 'express'
 import { customerAttributionActor } from '../../middlewares/customerAttribution.middleware'
 import logger from '../../config/logger'
@@ -635,6 +641,18 @@ export const payCash = async (req: Request, res: Response, next: NextFunction) =
       })
     }
 
+    // Redondeo de efectivo (opcional): la forma aquí; si corresponde al cobro lo decide el servicio (`esRedondeoValido`).
+    const { cashRoundingCents, cashRoundingMode } = req.body
+    if (cashRoundingCents != null && !esAjusteConForma(cashRoundingCents)) {
+      return res.status(400).json({ success: false, message: 'El redondeo debe ser un número entero de centavos, de −49 a 49.' })
+    }
+    if (cashRoundingMode != null && !esModoDeRedondeo(cashRoundingMode)) {
+      return res.status(400).json({ success: false, message: 'Modo de redondeo inválido.' })
+    }
+    if (!importesEnterosConAjuste(amount, tip, cashRoundingCents)) {
+      return res.status(400).json({ success: false, message: MENSAJE_IMPORTES_CON_FRACCION })
+    }
+
     // Use authenticated user's staff ID if not provided
     const effectiveStaffId = staffId || req.authContext?.userId
 
@@ -653,6 +671,8 @@ export const payCash = async (req: Request, res: Response, next: NextFunction) =
       externalSource: typeof externalSource === 'string' ? externalSource : undefined,
       tenderTypeId: typeof tenderTypeId === 'string' ? tenderTypeId : undefined,
       tenderRevision: typeof tenderRevision === 'number' ? tenderRevision : undefined,
+      cashRoundingCents: cashRoundingCents ?? undefined,
+      cashRoundingMode: cashRoundingMode ?? undefined,
       // 🔴 "Esta venta YA OCURRIÓ y viene de mi cola." Sólo lo manda la cola de
       // reintentos del POS. Con un tipo del catálogo se honra la revisión que el cajero
       // tenía enfrente al cobrar: si el negocio le subió la comisión el martes, las
