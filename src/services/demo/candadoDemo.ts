@@ -441,6 +441,7 @@ export const APP_PERMITIDAS: ReadonlySet<string> = new Set([
   'refunds',
   'scans',
   'sync',
+  'tab-slots',
   'tables',
   'terminal-payment',
   'time-clock',
