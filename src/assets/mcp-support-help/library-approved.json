@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Jose Antonio Amieva",
-  "approvedAt": "2026-11-28T13:52:17.797Z",
-  "approvedHash": "2456200921cf1ad80ab8ac46efca9644ff02f9c5d97c8e507c224011f07ff28d",
+  "approvedAt": "2026-11-29T03:04:58.509Z",
+  "approvedHash": "79687a09f54fd9294af50cdfaa594740828376c76204afced11c0298e516fdb5",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -243,6 +243,10 @@
     },
     "android/personal/checar-entrada-y-salida": {
       "sha256": "f5b565762bb942e46527809804ddc0756cc1192c5c49a3edac754abac39ddc6d",
+      "requiredPermissions": []
+    },
+    "android/personal/iniciar-sesion": {
+      "sha256": "54fa3dacead305b1c426ecf17d32a87e900c2292ff8ba29b063018360423a08d",
       "requiredPermissions": []
     },
     "android/promociones/crear-editar-o-eliminar-cupones-y-descuentos": {
@@ -1546,6 +1550,10 @@
     },
     "windows/personal/checar-entrada-y-salida": {
       "sha256": "4bd6ea1f12850938c044895e1b7464cd46541425a36f1f6f93e147e5b44eb5c7",
+      "requiredPermissions": []
+    },
+    "windows/personal/iniciar-sesion": {
+      "sha256": "98fdc98c2191faef1db916f04b7eb1ee5c143616037594cb34e95c4a1a1582b6",
       "requiredPermissions": []
     },
     "windows/promociones/crear-editar-o-eliminar-cupones-y-descuentos": {
