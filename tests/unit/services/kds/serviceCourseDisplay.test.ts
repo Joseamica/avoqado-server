@@ -35,5 +35,6 @@ it('kitchen gets the account name for a bar slot (etiqueta) and keeps tableNumbe
   const db = { ...prismaMock, deliveryLineAction: { findMany: jest.fn().mockResolvedValue([]) } }
   const ventas = await ventasDeComandas(db as any, 'venue', [{ orderId: 'o1' }, { orderId: 'o2' }] as any)
   expect(ventas.get('o1')).toEqual(expect.objectContaining({ tableNumber: 'Barra 7', etiqueta: 'Juan' }))
-  expect(ventas.get('o2')).toEqual(expect.objectContaining({ tableNumber: '5', etiqueta: 'Mesa 5' }))
+  // Ola 9: en una mesa normal, `etiqueta` va null (el POS aplica su regla de nombre propio).
+  expect(ventas.get('o2')).toEqual(expect.objectContaining({ tableNumber: '5', etiqueta: null }))
 })

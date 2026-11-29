@@ -10,7 +10,7 @@ import { PaymentMethod, Prisma, TransactionStatus } from '@prisma/client'
 import { filtroPorFolio } from '@/services/shared/filtroPorFolio'
 import { NotFoundError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
-import { etiquetaDeCuenta } from '../../utils/etiquetaDeCuenta'
+import { etiquetaDeFicha } from '../../utils/etiquetaDeCuenta'
 import { isCustomerAssignableSale, type CustomerAttributionActor } from '../shared/customerAttributionPolicy'
 import { listRefundsForPayment } from '../dashboard/refund.dashboard.service'
 import { chargedTotalDe, leerCobradoDeLaOrden } from '../fiscal/cobradoDeLaOrden'
@@ -151,7 +151,7 @@ export async function getTransactions(venueId: string, page: number, pageSize: n
       orderType: p.order?.type ?? null,
       tableNumber: p.order?.table?.number ?? null,
       // Aditivo (fichas de barra): el mismo texto que cocina y el detalle de la orden («Juan», «Mesa 5»); sin orden o sin mesa, null.
-      etiqueta: p.order ? etiquetaDeCuenta(p.order) : null,
+      etiqueta: p.order ? etiquetaDeFicha(p.order) : null,
       // Aditivo (1b Q28): las apps lo nombran «Tarjeta de regalo».
       esSaldoDeTarjeta: isGiftCardTenderKind(p.tenderType?.systemKind),
       // Aditivo (saldo a favor): sólo en la devolución a saldo; «Devuelto con: Saldo a favor (nombre)».
@@ -359,7 +359,7 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
     orderType: payment.order?.type ?? null,
     tableNumber: payment.order?.table?.number ?? null,
     // Aditivo (fichas de barra): la reimpresión dice «Juan» como el recibo del cobro (mismo texto que cocina y el detalle de la orden).
-    etiqueta: payment.order ? etiquetaDeCuenta(payment.order) : null,
+    etiqueta: payment.order ? etiquetaDeFicha(payment.order) : null,
     remainingRefundable,
     remainingRefundableSale,
     remainingRefundableTip,

@@ -126,7 +126,7 @@ describe('Transacciones · etiqueta de la cuenta (fichas de barra)', () => {
     expect([d.etiqueta, d.tableNumber]).toEqual(['Juan', 'Barra 3'])
   })
 
-  it('lista: ficha ⇒ «Juan»; mesa normal ⇒ «Mesa 5»; sin orden ⇒ null', async () => {
+  it('lista: ficha ⇒ «Juan»; mesa normal ⇒ null (Ola 9: la regla es del POS); sin orden ⇒ null', async () => {
     prismaMock.$transaction.mockResolvedValue([
       [
         pago({ orderNumber: '44', type: 'DINE_IN', customerName: 'Juan', table: { number: 'Barra 3', isTabSlot: true } }),
@@ -138,7 +138,7 @@ describe('Transacciones · etiqueta de la cuenta (fichas de barra)', () => {
     const r = await getTransactions('venue_1', 1, 20)
     expect(r.data.map(t => [t.id, t.etiqueta, t.tableNumber])).toEqual([
       ['pay_1', 'Juan', 'Barra 3'],
-      ['pay_2', 'Mesa 5', '5'],
+      ['pay_2', null, '5'],
       ['pay_3', null, null],
     ])
   })

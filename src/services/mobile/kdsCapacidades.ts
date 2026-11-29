@@ -4,7 +4,7 @@
  * aquí: si una condición viviera en dos copias, el botón aparecería donde la ruta lo niega. Las
  * apps sólo leen booleanos, nunca re-derivan una regla de negocio.
  */
-import { etiquetaDeCuenta } from '../../utils/etiquetaDeCuenta'
+import { etiquetaDeFicha } from '../../utils/etiquetaDeCuenta'
 import { OrderType, Prisma } from '@prisma/client'
 import { parseServiceCourseSnapshot } from '@/services/service-courses/serviceCourseContract'
 
@@ -233,7 +233,7 @@ export async function ventasDeComandas(db: Prisma.TransactionClient, venueId: st
       retiros: new Map(propias.filter(a => a.action === 'REMOVE_ITEM').map(a => [a.lineId, a])),
       renglones: new Map((renglonesDe.get(v.id) ?? []).map(r => [r.id, r])),
       tableNumber: table?.number ?? null,
-      etiqueta: etiquetaDeCuenta({ table, customerName }),
+      etiqueta: etiquetaDeFicha({ table, customerName }),
       // El link sólo vale si es del proveedor del pedido (misma regla que `conLink`); si no, el default (como el salón).
       impresionReparto: origen
         ? resolverImpresionReparto(

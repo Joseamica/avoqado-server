@@ -1,5 +1,5 @@
 import { bloquearCuentaParaEditar, rechazarSiCuentaAnuladaEnTx } from '../shared/cuentaCancelada'
-import { etiquetaDeCuenta } from '../../utils/etiquetaDeCuenta'
+import { etiquetaDeFicha } from '../../utils/etiquetaDeCuenta'
 import { filtroPorFolio } from '@/services/shared/filtroPorFolio'
 import { inventarioDelExtra, type InventarioDelExtra } from '@/services/inventory/inventarioDelExtra'
 import type { ValesSoltados } from './areaTicketV7.mobile.service'
@@ -3021,7 +3021,7 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
         }
       : null,
     customerName: flattenedOrder.customerName,
-    etiqueta: etiquetaDeCuenta(flattenedOrder),
+    etiqueta: etiquetaDeFicha(flattenedOrder),
     // The ATTACHED customer (Cliente tab). Additive: the POS needs it to read
     // that customer's loyalty balance for "Recompensas".
     customerId: flattenedOrder.customerId ?? null,

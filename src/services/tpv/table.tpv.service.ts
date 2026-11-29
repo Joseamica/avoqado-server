@@ -11,7 +11,7 @@ import { assertVenueSalesEnabled } from '../venueSalesGuard'
 import { logAction } from '../dashboard/activity-log.service'
 import { turnoAbiertoDelNegocio } from '../shared/turnoDeCaja'
 import { ORDER_LOCK_WAIT_BUDGET, lockExistingOrderForPayment, turnoDeLaOrdenQueNace, ventaDeLaColaEnTx } from '../shared/paymentShiftClaim'
-import { ESTADOS_FUERA_DE_LA_MESA } from '../shared/cuentaEnLaMesa'
+import { ESTADOS_FUERA_DE_LA_MESA, esCuentaVivaSinPagar } from '../shared/cuentaEnLaMesa'
 import { asegurarFichasLibres, cederNumeroDeFicha, rechazarSiEsFicha } from './fichas.service'
 import { assertCardOrderMoneyFrozenInTx } from '../online-ordering/card/guards'
 
@@ -1012,9 +1012,9 @@ export async function reconcileTableAfterOrderRemovedInTransaction(
   const relevant = scope.tables.filter(t => t.id === removed?.tableId || t.currentOrderId === removedOrderId)
   const tables: TableRow[] = []
   for (const table of relevant) {
-    const vivas = scope.orders.filter(
-      o => o.id !== removedOrderId && o.tableId === table.id && !['COMPLETED', 'CANCELLED', 'DELETED'].includes(o.status),
-    )
+    // Ola 9 (r13 daño 1): una hermana ya PAGADA (liquidada desde el DASHBOARD, aunque siga CONFIRMED) no retiene la mesa, como en
+    // `clearTable` (`CUENTA_VIVA_SIN_PAGAR`).
+    const vivas = scope.orders.filter(o => o.id !== removedOrderId && o.tableId === table.id && esCuentaVivaSinPagar(o))
     // D71 (Codex r3 #1): si la cuenta que se va NO era la principal y la principal sigue viva en la mesa, se queda. Antes se
     // re-apuntaba siempre a la más antigua: mover o cancelar la cuenta aparte de una mesa sin red le quitaba el lugar a la del otro.
     const sibling =

@@ -1,4 +1,4 @@
-import { etiquetaDeCuenta } from '@/utils/etiquetaDeCuenta'
+import { etiquetaDeCuenta, etiquetaDeFicha } from '@/utils/etiquetaDeCuenta'
 
 describe('etiquetaDeCuenta', () => {
   it('ficha con nombre de cuenta ⇒ el nombre', () => {
@@ -28,4 +28,17 @@ describe('etiquetaDeCuenta', () => {
   ])('mesa normal «%s» ⇒ «%s»', (number, etiqueta) => {
     expect(etiquetaDeCuenta({ table: { number, isTabSlot: false }, customerName: 'Ana' })).toBe(etiqueta)
   })
+})
+
+// Ola 9 (r13 #4): el campo aditivo `etiqueta` del POS (cocina, detalle de la orden, Transacciones) sólo nombra fichas; en una mesa normal
+// va null y el POS aplica su propia regla de nombre propio (una sola regla). La TPV y el MCP siguen con `etiquetaDeCuenta`.
+describe('etiquetaDeFicha', () => {
+  it('ficha con nombre ⇒ el nombre; sin nombre ⇒ «Barra N»', () => {
+    expect(etiquetaDeFicha({ table: { number: 'Barra 7', isTabSlot: true }, customerName: 'Juan' })).toBe('Juan')
+    expect(etiquetaDeFicha({ table: { number: 'Barra 7', isTabSlot: true }, customerName: null })).toBe('Barra 7')
+  })
+  it.each(['7', 'Mesa 7', 'Barra 7', 'Patio 1'])('mesa normal «%s» ⇒ null', number => {
+    expect(etiquetaDeFicha({ table: { number, isTabSlot: false }, customerName: 'Ana' })).toBeNull()
+  })
+  it('sin mesa ⇒ null', () => expect(etiquetaDeFicha({ table: null })).toBeNull())
 })
