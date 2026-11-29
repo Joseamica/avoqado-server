@@ -224,6 +224,15 @@
       "featureCode": "TABLE_SERVICE",
       "gateKind": "FEATURE"
     },
+    "android/mesas/pagar-mesa-con-varias-formas": {
+      "sha256": "bc05edd914b5d49f2c04504377d57e906e5e6027a665971aab5ae09675859000",
+      "requiredPermissions": [
+        "tables:read",
+        "payments:create"
+      ],
+      "featureCode": "TABLE_SERVICE",
+      "gateKind": "FEATURE"
+    },
     "android/mesas/tiempos-cocina-y-liberar": {
       "sha256": "7c788ee78ae1f48d3af78b7f8404972307200ebe4f0a67c592c9ed70c79e8257",
       "requiredPermissions": [
@@ -1533,6 +1542,15 @@
       "sha256": "5f67bcf89609fedc4643637712d13d8ffcae427214c1c7a6150ee5114c610d04",
       "requiredPermissions": [
         "tables:read"
+      ],
+      "featureCode": "TABLE_SERVICE",
+      "gateKind": "FEATURE"
+    },
+    "windows/mesas/pagar-mesa-con-varias-formas": {
+      "sha256": "10bb0261b67b07a93223bd37621ee4b00bfced7e8b667a87b70f286baa452e43",
+      "requiredPermissions": [
+        "tables:read",
+        "payments:create"
       ],
       "featureCode": "TABLE_SERVICE",
       "gateKind": "FEATURE"

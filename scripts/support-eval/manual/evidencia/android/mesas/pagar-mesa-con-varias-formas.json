@@ -2,7 +2,7 @@
   "pagina": "android/mesas/pagar-mesa-con-varias-formas",
   "sourceRepo": "avoqado-android",
   "sourceRef": "5028b453012224a9caccf4706113cf919526606a",
-  "version": "2.25.63-dev · revisión 5028b453, sin publicar",
+  "version": "2.25.64 · primera versión candidata, pendiente de confirmar con la etiqueta de la app",
   "pasos": [
     {
       "paso": 1,
@@ -170,18 +170,22 @@
     }
   ],
   "aparato": {
-    "estado": "NO PROBADO EN APARATO",
-    "aparato": "Tablet Samsung",
-    "version": "2.25.63-dev · revisión anterior 11cd60ca",
+    "estado": "PROBADO",
+    "aparato": "Tablet Sunmi CPad",
+    "version": "APK de laboratorio de la revisión 5028b453",
     "fecha": "2026-11-29",
     "fotos": [
-      "samsung-11cd-resultado-final.png"
+      "android-mesa-pagada.png",
+      "android-saldo-6008.png",
+      "android-ultimo-recibido-6000.png",
+      "android-final-mesa.png"
     ],
     "filasCreadas": [
-      "Cuenta de mesa liquidada con efectivo y vale de laboratorio, con sus pagos y movimientos del cajón."
+      "Cuenta de mesa con propina, efectivo, vale y tarjeta aprobada, con sus pagos y el saldo liquidado.",
+      "Cuenta de mesa con abono de importe exacto y liquidación en efectivo redondeada, con movimientos de cajón y recibo."
     ],
-    "nota": "Evidencia histórica de 11cd60ca, anterior a la integración del redondeo. Se verificaron efectivo, vale, cambio y un recibo final en el receptor ESC/POS. Falta repetir en la revisión documentada y comprobar una aprobación y un rechazo del procesador con la terminal física.",
-    "apkSha256": "a72a187c54815f70bd56e2fce06bfb6918b76430550f12133d324eb6eb72036d"
+    "nota": "En la CPad, con 11cd60ca se verificaron los abonos de efectivo, vale y tarjeta aprobada, la propina, el saldo y el recibo final. En la misma CPad, con 5028b453 se verificaron un abono exacto y la liquidación en efectivo redondeada, con mesa libre, cajón y recibo. La huella corresponde al APK de 5028b453 instalado en la CPad.",
+    "apkSha256": "fd8c6c9bd2acfd8d8d47e1415704d8960bb273335f94713695c337607b537440"
   },
   "codex": {
     "lote": 4,

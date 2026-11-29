@@ -10,6 +10,8 @@ requiredPermissions:
 featureCode: TABLE_SERVICE
 gateKind: FEATURE
 money: true
+versionMin: 2.25.64
+deviceTested: 2026-11-29
 sourceRepo: avoqado-android
 sourceRef: 5028b453012224a9caccf4706113cf919526606a
 keywords:
@@ -36,7 +38,7 @@ Abre la cuenta desde *Mesas*. Para cobrar en partes hace falta internet. Si aún
 
 ## Problemas frecuentes
 
-- Si para cubrir todo el saldo te entregan más efectivo, puedes escribir lo recibido en *Monto* y después elegir *Efectivo*. Si ya elegiste un abono, escribe el dinero entregado en *Monto recibido*. El importe aplicado sigue siendo el del abono.
+- Si ya elegiste cuánto abonar y el cliente te entrega más efectivo, captura lo que te entregó en *Monto recibido*. El POS aplica el importe del abono que elegiste y muestra el *Cambio*.
 - Si tu negocio tiene redondeo, los abonos en efectivo van exactos. Para liquidar en efectivo, fíjate en el importe que dice *Efectivo*. El total de la cuenta sigue exacto y el recibo muestra el *Redondeo* en su propio renglón cuando esta caja tiene el dato.
 - Si la mesa ya tiene un abono, en esta pantalla elige efectivo, tarjeta bancaria u otro método disponible. El saldo de una tarjeta de regalo no está disponible aquí después de un abono.
 - Si el monto o el método elegido no admite toda la propina, usa *Quitar la propina* para continuar sin ella o *Elegir otra forma*.

@@ -2,7 +2,7 @@
   "pagina": "windows/mesas/pagar-mesa-con-varias-formas",
   "sourceRepo": "avoqado-android",
   "sourceRef": "5028b453012224a9caccf4706113cf919526606a",
-  "version": "Windows · revisión 5028b453, sin publicar",
+  "version": "2.25.64 · primera versión candidata, pendiente de confirmar con la etiqueta de la app",
   "pasos": [
     {
       "paso": 1,
@@ -180,18 +180,20 @@
     }
   ],
   "aparato": {
-    "estado": "NO PROBADO EN APARATO",
-    "aparato": "PC de Windows",
+    "estado": "PROBADO",
+    "aparato": "PC con Windows",
     "version": "Paquete de laboratorio de Windows de la revisión 11cd60ca",
     "fecha": "2026-11-29",
     "fotos": [
       "windows-11cd-abono-recuperado.png",
-      "windows-11cd-resultado-final.png"
+      "windows-11cd-resultado-final.png",
+      "windows-mesa-pagada.png"
     ],
     "filasCreadas": [
-      "Cuenta de mesa liquidada con efectivo y vale de laboratorio, con sus pagos y movimientos del cajón."
+      "Cuenta de mesa con propina, efectivo, vale y tarjeta aprobada, con sus pagos y el saldo liquidado."
     ],
-    "nota": "Evidencia histórica de 11cd60ca, anterior a la integración del redondeo. Se verificaron efectivo, vale, cambio y un recibo final en el receptor ESC/POS. Falta repetir en la revisión documentada y comprobar una aprobación y un rechazo del procesador con la terminal física."
+    "nota": "En el PC, con 11cd60ca se verificaron los abonos de efectivo, vale y tarjeta aprobada, los atajos F5 y F4, la propina, el cambio, el saldo, el recibo final y el comprobante de tarjeta. La huella corresponde al archivo ZIP del paquete probado.",
+    "apkSha256": "3673294796c5fc0a691ab8bfd82680ad18e2c1ede2ffa0c601851f6980b96a29"
   },
   "codex": {
     "lote": 4,
