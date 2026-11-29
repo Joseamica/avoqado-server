@@ -22,7 +22,7 @@ keywords:
 
 ## Antes de empezar
 
-Es para una venta del carrito de *Cobrar*, no para una cuenta de *Mesas*.
+En el carrito de *Cobrar*, usa *Dividir importe* para cobrar por separado. Para una cuenta de *Mesas*, abre la mesa y toca *Pagar*. Si en la pantalla ves *Monto*, puedes escribir tu abono y elegir la forma de pago ahí mismo.
 
 ## Pasos
 

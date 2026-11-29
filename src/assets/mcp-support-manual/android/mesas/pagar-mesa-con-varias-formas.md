@@ -1,0 +1,50 @@
+---
+title: Pagar una mesa con varias formas de pago en el POS Android
+description: Cobra una parte de la mesa en efectivo, tarjeta u otro método y ve lo que falta desde la misma pantalla del POS Android.
+product: android
+category: mesas
+task: pagar-mesa-con-varias-formas
+requiredPermissions:
+  - tables:read
+  - payments:create
+featureCode: TABLE_SERVICE
+gateKind: FEATURE
+money: true
+sourceRepo: avoqado-android
+sourceRef: e513466699d7e159776a5a713e1f9046f49e63a9
+keywords:
+  - pagar mixto
+  - efectivo y tarjeta
+  - mitad efectivo mitad tarjeta
+  - no quiero dividir
+  - pagar con dos formas
+  - vales y tarjeta
+---
+
+## Antes de empezar
+
+Abre la cuenta desde *Mesas*. Para cobrar en partes hace falta internet. Si aún hay productos sin enviar, toca *Enviar* antes de abrir el cobro.
+
+## Pasos
+
+1. En *Mesas*, abre la cuenta y toca *Pagar*. Si aparece la propina, el porcentaje se calcula sobre el total de la cuenta. También puedes ponerla después con *+ Agregar propina*.
+2. En *Monto*, escribe lo que el cliente quiere pagar ahora. Para cobrar todo lo que falta, deja el monto que aparece.
+3. Elige *Efectivo*, *Tarjeta* u *Otro método*. Para *Tarjeta*, selecciona la terminal y completa el cobro ahí. Si pagan todo en efectivo, puedes tocar una sugerencia de efectivo para registrar lo recibido en un toque.
+4. Después de cada abono, mira *Pagos* y *Por pagar* en la misma pantalla. Usa el nuevo saldo para registrar la siguiente parte. Si diste cambio, toca *Entendido* en el aviso de *Cambio*.
+5. Cuando la cuenta quede pagada, el POS muestra el resultado final. El recibo de la cuenta desglosa los pagos.
+
+## Problemas frecuentes
+
+- Si la mesa ya tiene un abono, en esta pantalla elige efectivo, tarjeta bancaria u otro método disponible. El saldo de una tarjeta de regalo no está disponible aquí después de un abono.
+- Si el monto o el método elegido no admite toda la propina, usa *Quitar la propina* para continuar sin ella o *Elegir otra forma*.
+- Si ves *Esperando que suba el pago anterior*, espera a que se confirme antes de cobrar otro. Si aparece *Revisar*, ábrelo y pide al gerente que revise el cobro.
+- Si otra caja abona a la misma cuenta, revisa *Por pagar* antes de cobrar. Los pagos que se registraron desde otra caja pueden aparecer con un nombre genérico.
+- Si aparece que un cobro anterior con tarjeta sí pasó, revisa *Pagos*. Si quedó duplicado, pide al gerente revisar el cobro y hacer el reembolso que corresponda.
+- Si ya recibiste una transferencia mayor al saldo, revisa lo recibido con el gerente. Una transferencia ya recibida puede quedar registrada por su importe completo.
+- Si cierras el POS antes de cobrar la propina, tendrás que capturarla de nuevo.
+- El recibo final impreso por el POS desglosa la cuenta. El recibo digital se comparte por pago. Para una tarjeta aprobada, usa *Imprimir comprobante de la tarjeta* mientras el cobro siga abierto en el POS. Si el POS sigue leyendo la cuenta, *Reintentar* vuelve a consultar el saldo. Después puedes revisar qué recibo permite imprimir el historial de la terminal.
+- En el carrito de *Cobrar*, el botón para pagar en partes se llama *Dividir importe*.
+
+## Sin internet
+
+Si la cuenta se puede cobrar sin conexión, paga el saldo completo con una sola forma disponible. Si el POS dice que guardó un cobro y falta confirmarlo, espera a que vuelva la conexión y verifica *Pagos* antes de volver a cobrar.

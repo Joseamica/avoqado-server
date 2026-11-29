@@ -1,8 +1,8 @@
 {
   "version": 1,
-  "approvedBy": "Jose Antonio Amieva",
-  "approvedAt": "2026-11-29T03:04:58.509Z",
-  "approvedHash": "79687a09f54fd9294af50cdfaa594740828376c76204afced11c0298e516fdb5",
+  "approvedBy": null,
+  "approvedAt": null,
+  "approvedHash": null,
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -72,7 +72,7 @@
       "requiredPermissions": []
     },
     "android/cobro/agregar-propina": {
-      "sha256": "efa768d7ffd2b218a9b331af758905d0e583f4df5b39ec9aedf7dc0171753a9b",
+      "sha256": "112414ecfc1d0110dd04d402e72fdd94ae88d82f51e24f6a259fffe885d229f1",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -115,7 +115,7 @@
       ]
     },
     "android/cobro/dividir-la-cuenta": {
-      "sha256": "b9f84d09c5c3582121b83affe34d568f13a4d9081e5f48b213fc8d2e2732d196",
+      "sha256": "2fcc66d96661f5b73cb9ed98607b0b63d218989c800ab10b064aca7c40ea458f",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -1374,7 +1374,7 @@
       "requiredPermissions": []
     },
     "windows/cobro/agregar-propina": {
-      "sha256": "6dada947d5dae35607fb16b22c4598ec5ab34620284e4448381f872d875aa880",
+      "sha256": "2ff2b7da7dbe383aa0862921052ccab2f3f1b78531e5a073b0f21419b59bd094",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -1417,7 +1417,7 @@
       ]
     },
     "windows/cobro/dividir-la-cuenta": {
-      "sha256": "fdf7c5be6b214894f23d933f04d996d2b79b2728f82c9ec7a840c0c5d6910dd1",
+      "sha256": "1280d6967107d01338e57d6a9d99ec599f450f83a73ea95e8e7212a181c17997",
       "requiredPermissions": [
         "payments:create"
       ]
