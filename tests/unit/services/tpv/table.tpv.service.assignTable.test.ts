@@ -250,9 +250,9 @@ describe('assignTable — cuenta con nombre en una ficha de barra', () => {
 
   // Codex apps viejas #2 (29-nov): un POS viejo o la TPV que ve la ficha libre (sin refrescar) adoptaba la cuenta de OTRO cliente.
   // Su «Ver cuenta» de una mesa ocupada no pasa por aquí (usa primaryCheck), así que cobrar la cuenta de Ana sigue igual.
-  it('ruta /open (POS viejo, TPV) en una ficha ocupada → 409 TAB_SLOT_TAKEN: no adopta la cuenta ajena ni crea otra', async () => {
+  it('ruta /open (POS viejo, TPV) en una ficha ocupada → 403 TAB_SLOT_TAKEN (las apps viejas leen el texto): no adopta la cuenta ajena ni crea otra', async () => {
     fichaOcupada()
-    await expect(assignTable(VENUE, TABLE, 'staff-1', 1, null)).rejects.toMatchObject({ statusCode: 409, code: 'TAB_SLOT_TAKEN' })
+    await expect(assignTable(VENUE, TABLE, 'staff-1', 1, null)).rejects.toMatchObject({ statusCode: 403, code: 'TAB_SLOT_TAKEN', message: 'Ese lugar de barra ya lo ocupa otra cuenta. Actualiza y elige otro.' })
     expect(prismaMock.order.create).not.toHaveBeenCalled()
     expect(prismaMock.table.update).not.toHaveBeenCalled()
   })
