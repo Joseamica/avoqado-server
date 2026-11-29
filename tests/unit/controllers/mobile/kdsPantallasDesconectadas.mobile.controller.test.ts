@@ -5,10 +5,12 @@
  */
 const mockListar = jest.fn()
 const mockContar = jest.fn()
+const mockCerradas = jest.fn()
 jest.mock('@/services/mobile/kds.mobile.service', () => ({
   KDS_LIST_MAX: 100,
   listKdsOrders: (...a: unknown[]) => mockListar(...a),
   countKdsOrders: (...a: unknown[]) => mockContar(...a),
+  listCerradasRecientes: (...a: unknown[]) => mockCerradas(...a),
 }))
 const mockDesconectadas = jest.fn()
 const mockRegistrar = jest.fn()
@@ -18,6 +20,7 @@ jest.mock('@/services/kds/kitchenDisplayStations', () => ({
 }))
 
 import { listKdsOrders, listarPantallasDesconectadas } from '@/controllers/mobile/kds.mobile.controller'
+import logger from '@/config/logger'
 
 function res() {
   const r: any = {}
@@ -32,6 +35,7 @@ beforeEach(() => {
   jest.clearAllMocks()
   mockListar.mockReset().mockResolvedValue([])
   mockContar.mockReset().mockResolvedValue(0)
+  mockCerradas.mockReset().mockResolvedValue([])
 })
 
 it('el tablero de una estación registra la lectura de su pantalla', async () => {
@@ -66,6 +70,80 @@ it('sólo la pantalla que pide kitchenDoneVersion deja de recibir lo terminado y
   expect(mockListar.mock.calls[1][4]).toBe(false)
   expect(mockContar.mock.calls[1][3]).toBe(false)
 })
+
+// hz:6ee38407:D2 regla D: los folios que la cocina cerró van APARTE del arreglo de comandas, sólo a la tablet que anuncia
+// `finishVersion=1` (las de la calle ya mandan kitchenDoneVersion=1 desde D17 y no deben pagar la consulta), en CUALQUIER página
+// (Codex código r1 #7: una tablet que se queda en la página 2 también retira sus copias; ANDROID lo manda una vez por vuelta).
+it('con finishVersion=1, en cualquier página: cerradasRecientes junto a data (que sigue siendo el arreglo)', async () => {
+  mockListar.mockResolvedValue([{ id: 'k1' }])
+  mockCerradas.mockResolvedValue(['round:a:st_cocina'])
+  for (const query of <Array<Record<string, string>>>[
+    { stationId: 'st_cocina', urgencyVersion: '1', kitchenDoneVersion: '1', finishVersion: '1' },
+    { stationId: 'st_cocina', urgencyVersion: '1', kitchenDoneVersion: '1', finishVersion: '1', offset: '0' },
+    { stationId: 'st_cocina', kitchenDoneVersion: '1', finishVersion: '1' }, // tablero sin páginas
+    { stationId: 'st_cocina', urgencyVersion: '1', kitchenDoneVersion: '1', finishVersion: '1', offset: '100' }, // página 2
+  ]) {
+    mockCerradas.mockClear()
+    const r = res()
+    await listKdsOrders(req(query), r, jest.fn())
+    expect(mockCerradas).toHaveBeenCalledWith('venue-1', 'st_cocina')
+    expect(r.json).toHaveBeenCalledWith(
+      expect.objectContaining({ success: true, data: [{ id: 'k1' }], cerradasRecientes: ['round:a:st_cocina'] }),
+    )
+  }
+})
+
+it.each([
+  [
+    'sin finishVersion (las apps de la calle con kitchenDoneVersion)',
+    { stationId: 'st_cocina', urgencyVersion: '1', kitchenDoneVersion: '1' },
+  ],
+  ['sin finishVersion en una página siguiente', { stationId: 'st_cocina', urgencyVersion: '1', kitchenDoneVersion: '1', offset: '100' }],
+])('%s: la respuesta es la de hoy, sin cerradasRecientes ni su consulta', async (_caso, query) => {
+  const r = res()
+  await listKdsOrders(req(query as Record<string, string>), r, jest.fn())
+  expect(mockCerradas).not.toHaveBeenCalled()
+  expect(r.json.mock.calls[0][0]).not.toHaveProperty('cerradasRecientes')
+})
+
+// Codex código r2 #8: el tablero no puede caerse por los folios cerrados; sin ellos contesta lo de hoy y lo dice en el log.
+it('si la consulta de cerradasRecientes falla, el tablero contesta 200 sin ese campo y deja un aviso', async () => {
+  mockListar.mockResolvedValue([{ id: 'k1' }])
+  mockCerradas.mockRejectedValue(new Error('statement timeout'))
+  ;(logger.warn as jest.Mock).mockClear()
+  const r = res()
+  const next = jest.fn()
+  await listKdsOrders(req({ stationId: 'st_cocina', urgencyVersion: '1', kitchenDoneVersion: '1', finishVersion: '1' }), r, next)
+  expect(next).not.toHaveBeenCalled()
+  expect(r.status).toHaveBeenCalledWith(200)
+  expect(r.json.mock.calls[0][0]).toMatchObject({ success: true, data: [{ id: 'k1' }] })
+  expect(r.json.mock.calls[0][0]).not.toHaveProperty('cerradasRecientes')
+  expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('cerradasRecientes'), expect.objectContaining({ venueId: 'venue-1' }))
+})
+
+// Codex código r3 #8: la pantalla cuenta como conectada en cuanto se leyó su tablero, sin esperar a los folios cerrados.
+it('mientras cerradasRecientes sigue en curso, la lectura de la pantalla ya quedó registrada', async () => {
+  let soltar: (v: string[]) => void = () => undefined
+  mockCerradas.mockReturnValue(new Promise<string[]>(r => (soltar = r)))
+  const r = res()
+  const respuesta = listKdsOrders(req({ stationId: 'st_cocina', kitchenDoneVersion: '1', finishVersion: '1' }), r, jest.fn())
+  await new Promise(listo => setImmediate(listo))
+  expect(mockRegistrar).toHaveBeenCalledWith('venue-1', 'st_cocina')
+  expect(r.json).not.toHaveBeenCalled()
+  soltar(['round:a:st_cocina'])
+  await respuesta
+  expect(r.json).toHaveBeenCalledWith(expect.objectContaining({ cerradasRecientes: ['round:a:st_cocina'] }))
+})
+
+// «Un solo jefe» (founder, 28-nov): sin tope de tiempo; la respuesta espera a los folios cerrados aunque tarden (la pantalla ya
+// quedó registrada como conectada antes).
+it('una consulta de cerradasRecientes lenta (1.7 s) sí llega en la respuesta: no hay tope de tiempo', async () => {
+  mockListar.mockResolvedValue([{ id: 'k1' }])
+  mockCerradas.mockReturnValue(new Promise<string[]>(listo => setTimeout(() => listo(['round:a:st_cocina']), 1700)))
+  const r = res()
+  await listKdsOrders(req({ stationId: 'st_cocina', kitchenDoneVersion: '1', finishVersion: '1' }), r, jest.fn())
+  expect(r.json).toHaveBeenCalledWith(expect.objectContaining({ cerradasRecientes: ['round:a:st_cocina'] }))
+}, 10_000)
 
 it('la caja lee las pantallas desconectadas de su negocio', async () => {
   const data = { hayPantallas: true, pantallas: ['st_cocina'], completo: true, desconectadas: [{ id: 'st_cocina', name: 'COCINA 1' }] }

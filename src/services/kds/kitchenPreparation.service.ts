@@ -8,6 +8,8 @@ import { tomarCandadoDeComandas } from './kitchenTicketAuthoring.service'
 import { ORDER_LOCK_WAIT_BUDGET } from '../shared/paymentShiftClaim'
 import {
   accionYaCumplida,
+  pasosParaTerminar,
+  type PasoDeTerminar,
   parsePreparation,
   type PreparationAction,
   type PreparationCounts,
@@ -67,6 +69,8 @@ export async function preparationCapabilities(venueId: string) {
      * esconderlo dejaba la comanda sin «Deshacer»).
      */
     kitchenDoneVersion: 1,
+    /** hz:6ee38407:D2: este servidor termina la comanda entera (`POST …/kds/orders/:id/finish`); sin esto la tablet no enseña el botón. */
+    finishVersion: 1,
   }
 }
 
@@ -491,6 +495,143 @@ export async function recallPreparationTicket(
       },
     })
     return { kdsOrderId: ticket.id, orderId, items: cambios.length }
+  }, ORDER_LOCK_WAIT_BUDGET)
+}
+
+/**
+ * hz:6ee38407:D2 «Terminar comanda» (founder, 27-nov-2026: un toque, sin PIN, sólo con internet; como «Complete Ticket» de Square).
+ * Llamada directa, no pasa por la cola: en UNA transacción, con el mismo esqueleto que «Deshacer» (candado del venue y de la cuenta,
+ * sólo v1, cuenta anulada → error, CAS por revisión), todo lo retenido, pendiente o preparando de la comanda queda Listo apretando
+ * los botones de siempre (`pasosParaTerminar`: Liberar → Preparar → Listo, cada uno con su revisión y su bitácora). Lo anulado
+ * en la caja se salta. Un producto de varias estaciones conserva su retenido (regla F: lo libera la caja en todas; las hermanas se
+ * cuentan aquí, no con el conteo recortado del tablero) y lo dice en `pendientesDeLiberar`. `vistas` es la revisión que vio la
+ * cocina de cada fila: si algo cambió (otro «Deshacer» en medio), 409 sin escribir (regla B). Sin nada que terminar contesta como
+ * está, sin escribir ni comparar `vistas` (repetirlo no hace nada).
+ */
+export async function finishPreparationTicket(
+  venueId: string,
+  kdsOrderId: string,
+  staffId: string | null,
+  vistas: Array<{ id: string; preparationRevision: number }>,
+): Promise<{
+  kdsOrderId: string
+  orderId: string
+  terminada: boolean
+  pendientesDeLiberar: string[]
+  items: Array<{ id: string; preparation: PreparationCounts; preparationRevision: number }>
+}> {
+  await assertEnabled(venueId)
+  const cabeza = await prisma.kdsOrder.findFirst({
+    where: { id: kdsOrderId, venueId, preparationVersion: PREPARATION_VERSION },
+    select: { orderId: true },
+  })
+  if (!cabeza?.orderId) throw new NotFoundError('No hay una comanda con tiempos con ese id')
+  const orderId = cabeza.orderId
+  return prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT id FROM "Venue" WHERE id=${venueId} FOR KEY SHARE`
+    await tomarCandadoDeComandas(tx, orderId)
+    const ticket = await tx.kdsOrder.findFirst({
+      where: { id: kdsOrderId, venueId, orderId, preparationVersion: PREPARATION_VERSION },
+      select: { id: true, kitchenDoneAt: true, printStationId: true },
+    })
+    if (!ticket) throw new NotFoundError('No hay una comanda con tiempos con ese id')
+    const order = await tx.order.findFirst({ where: { id: orderId, venueId }, select: { status: true } })
+    if (!order || order.status === 'CANCELLED' || order.status === 'DELETED') {
+      throw new ConflictError('La cuenta fue anulada. Revisa la reposición antes de continuar.', 'PREPARATION_ORDER_CANCELLED')
+    }
+    const rows = await tx.kdsOrderItem.findMany({
+      where: { kdsOrderId: ticket.id, kdsOrder: { venueId, orderId } },
+      select: {
+        id: true,
+        orderItemId: true,
+        productName: true,
+        quantity: true,
+        preparation: true,
+        preparationRevision: true,
+        removedAt: true,
+      },
+      orderBy: { id: 'asc' },
+      take: 5001,
+    })
+    if (rows.length > 5000) throw new ConflictError('Divide esta comanda antes de terminarla.', 'PREPARATION_TICKET_TOO_LARGE')
+    const vigentes = rows.filter(r => r.removedAt == null)
+    const productos = [...new Set(vigentes.map(r => r.orderItemId).filter((id): id is string => Boolean(id)))]
+    // Regla F: el mismo conteo que `estacionesPorProducto` del tablero, pero completo y dentro de la transacción.
+    const grupos = productos.length
+      ? await tx.kdsOrderItem.groupBy({
+          by: ['orderItemId'],
+          where: { orderItemId: { in: productos }, kdsOrder: { venueId, preparationVersion: PREPARATION_VERSION } },
+          _count: { _all: true },
+          orderBy: { orderItemId: 'asc' },
+          take: productos.length,
+        })
+      : []
+    const estaciones = new Map(grupos.map(g => [g.orderItemId, g._count._all]))
+    const filas = vigentes.map(row => {
+      const before = parsePreparation(row.preparation, row.quantity)
+      const keepHeld = (row.orderItemId ? (estaciones.get(row.orderItemId) ?? 1) : 1) > 1
+      const pasos = pasosParaTerminar(before, { keepHeld })
+      return { row, before, pasos, after: pasos.length ? pasos[pasos.length - 1].after : before }
+    })
+    const cambios = filas.filter(f => f.pasos.length > 0)
+    const respuesta = {
+      kdsOrderId: ticket.id,
+      orderId,
+      terminada: filas.every(f => f.after.HELD + f.after.PENDING + f.after.PREPARING === 0),
+      pendientesDeLiberar: [...new Set(filas.filter(f => f.after.HELD > 0).map(f => f.row.productName))],
+      items: filas.map(f => ({ id: f.row.id, preparation: f.after, preparationRevision: f.row.preparationRevision + f.pasos.length })),
+    }
+    if (cambios.length === 0) return respuesta
+    // Regla B: lo anulado no cuenta (su anulación cambia la revisión y se salta de todos modos).
+    const visto = new Map(vistas.map(v => [v.id, v.preparationRevision]))
+    const existentes = new Set(rows.map(r => r.id))
+    if (vigentes.some(r => visto.get(r.id) !== r.preparationRevision) || vistas.some(v => !existentes.has(v.id))) {
+      throw new ConflictError('La comanda cambió. Revisa el tablero.', 'KDS_FINISH_STALE')
+    }
+    // Una escritura por fila con el estado final; la revisión sube un paso por cada botón (lo intermedio vive en la bitácora).
+    for (const { row, after, pasos } of cambios) {
+      const cas = await tx.kdsOrderItem.updateMany({
+        where: { id: row.id, preparationRevision: row.preparationRevision, removedAt: null, kdsOrder: { venueId, orderId } },
+        data: { preparation: after as Prisma.InputJsonValue, preparationRevision: { increment: pasos.length } },
+      })
+      if (cas.count !== 1) throw new ConflictError('Otro compañero cambió el producto. Revisa su estado.', 'PREPARATION_CONFLICT')
+    }
+    await tx.kdsOrder.updateMany({
+      where: { id: ticket.id, venueId, preparationVersion: PREPARATION_VERSION },
+      data: recalculoDeComanda(
+        filas.map(f => f.after),
+        { kitchenDoneAt: ticket.kitchenDoneAt },
+      ),
+    })
+    // La bitácora de siempre, un renglón por botón y en su orden, con la misma forma que un avance normal: así una tablet atrasada
+    // encuentra su paso idéntico (`yaLaHizoOtroAparato`) como si otra cocina lo hubiera marcado.
+    for (const action of ['RELEASE', 'START', 'READY'] as const) {
+      const items = cambios.flatMap(({ row, pasos }) =>
+        pasos
+          .map((paso: PasoDeTerminar, i) => ({ paso, revision: row.preparationRevision + i + 1 }))
+          .filter(({ paso }) => paso.action === action)
+          .map(({ paso, revision }) => ({
+            id: row.id,
+            orderItemId: row.orderItemId,
+            stationId: ticket.printStationId,
+            revision,
+            before: paso.before,
+            after: paso.after,
+          })),
+      )
+      if (items.length === 0) continue
+      await tx.activityLog.create({
+        data: {
+          venueId,
+          staffId,
+          action: `KITCHEN_${action}`,
+          entity: 'KdsOrderItem',
+          entityId: orderId,
+          data: { orderId, kdsOrderId: ticket.id, reason: null, desdeTerminar: true, items } as Prisma.InputJsonValue,
+        },
+      })
+    }
+    return respuesta
   }, ORDER_LOCK_WAIT_BUDGET)
 }
 

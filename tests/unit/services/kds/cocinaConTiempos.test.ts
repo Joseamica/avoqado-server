@@ -6,9 +6,11 @@
  * Promesa y auditorías: docs/audit/2026-11-20-cocina-con-tiempos/ (workspace).
  */
 import { prismaMock } from '../../../__helpers__/setup'
+import logger from '@/config/logger'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import {
   applyKitchenPreparation,
+  finishPreparationTicket,
   laCocinaPuedeLiberar,
   preparationCapabilities,
   recallPreparationTicket,
@@ -21,7 +23,14 @@ import {
   regresarListoAPreparando,
   type PreparationCounts,
 } from '@/services/kds/kitchenPreparation'
-import { listKdsOrders, countKdsOrders, listRecentKdsOrders, recallKdsOrder } from '@/services/mobile/kds.mobile.service'
+import {
+  listKdsOrders,
+  countKdsOrders,
+  listCerradasRecientes,
+  listRecentKdsOrders,
+  recallKdsOrder,
+  KDS_CERRADAS_RECIENTES_MAX,
+} from '@/services/mobile/kds.mobile.service'
 import { liberacionDesdeLaCocina, permisosParaReproducir, requiredPermissionsForIntent } from '@/services/mobile/sync.mobile.service'
 import { archivarComandas, comandasPorArchivar } from '@/services/kds/kdsArchive.service'
 
@@ -505,5 +514,129 @@ describe('D17 · archivado al cerrar el día', () => {
     await expect(archivarComandas(db as any, [], ahora)).resolves.toEqual([])
     expect(db.$queryRawUnsafe).not.toHaveBeenCalled()
     expect(db.activityLog.createMany).not.toHaveBeenCalled()
+  })
+})
+
+describe('hz:6ee38407:D2 · «Terminar comanda» sale del tablero, entra a «Recientes» y «Deshacer» la regresa', () => {
+  const fila = (id: string, prep: PreparationCounts, revision = 0) => ({
+    id,
+    orderItemId: `oi-${id}`,
+    productName: id,
+    quantity: Object.values(prep).reduce((n: number, v) => n + (typeof v === 'number' ? v : 0), 0),
+    preparation: prep,
+    preparationRevision: revision,
+    removedAt: null,
+  })
+  beforeEach(() => {
+    jest.clearAllMocks()
+    ;(venueHasFeatureAccess as jest.Mock).mockResolvedValue(true)
+    prismaMock.$transaction.mockImplementation(async (cb: any) => cb(prismaMock))
+    prismaMock.$queryRaw.mockResolvedValue([{ id: 'venue-a' }])
+    prismaMock.order.findFirst.mockResolvedValue({ status: 'COMPLETED' }) // cobrada al pedir: pagada no es servida
+    prismaMock.kdsOrderItem.groupBy.mockResolvedValue([])
+    prismaMock.kdsOrderItem.updateMany.mockResolvedValue({ count: 1 })
+    prismaMock.kdsOrder.updateMany.mockResolvedValue({ count: 1 })
+    prismaMock.activityLog.create.mockResolvedValue({ id: 'log' })
+  })
+
+  it('una comanda con un postre retenido: Terminar la deja READY con kitchenDoneAt y «Deshacer» con esa hora la regresa', async () => {
+    const filas = [fila('taco', c({ PREPARING: 2 })), fila('postre', c({ HELD: 1 }))]
+    prismaMock.kdsOrder.findFirst
+      .mockResolvedValueOnce({ orderId: 'order-a' })
+      .mockResolvedValueOnce({ id: 'ticket-a', kitchenDoneAt: null, archivedAt: null })
+    prismaMock.kdsOrderItem.findMany.mockResolvedValueOnce(filas)
+    const r = await finishPreparationTicket(
+      'venue-a',
+      'ticket-a',
+      'staff-k',
+      filas.map(f => ({ id: f.id, preparationRevision: f.preparationRevision })),
+    )
+    expect(r).toMatchObject({ terminada: true, pendientesDeLiberar: [] })
+    const escrito = prismaMock.kdsOrder.updateMany.mock.calls[0][0].data as any
+    // Lo que el tablero de la pantalla nueva excluye (v1 READY) y lo que «Recientes» lee (kitchenDoneAt, sin archivar).
+    expect(escrito).toMatchObject({ status: 'READY', kitchenDoneAt: expect.any(Date), archivedAt: null })
+
+    jest.clearAllMocks()
+    prismaMock.kdsOrder.findFirst
+      .mockResolvedValueOnce({ orderId: 'order-a' })
+      .mockResolvedValueOnce({ id: 'ticket-a', status: 'READY', kitchenDoneAt: escrito.kitchenDoneAt, archivedAt: null })
+    prismaMock.kdsOrderItem.findMany.mockResolvedValueOnce(
+      r.items.map(i => ({ ...fila(i.id, i.preparation), preparationRevision: i.preparationRevision })),
+    )
+    await expect(recallPreparationTicket('venue-a', 'ticket-a', 'staff-k', escrito.kitchenDoneAt.toISOString())).resolves.toMatchObject({
+      items: 2,
+    })
+    // Lo que estaba retenido regresa como «Preparando» (limitación aceptada en el diseño).
+    expect(prismaMock.kdsOrder.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ status: 'PREPARING', kitchenDoneAt: null }) }),
+    )
+  })
+
+  it('las capacidades anuncian finishVersion: sólo así la tablet enseña el botón', async () => {
+    prismaMock.venueSettings.findUnique.mockResolvedValue({ kitchenCanReleaseCourses: false })
+    await expect(preparationCapabilities('venue-a')).resolves.toMatchObject({ finishVersion: 1, kitchenDoneVersion: 1 })
+  })
+})
+
+describe('hz:6ee38407:D2 · regla D: el tablero dice qué folios se cerraron en la última hora', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+    prismaMock.printStation.findFirst.mockResolvedValue({ kitchenDisplaySince: null })
+    prismaMock.kdsOrder.findMany.mockResolvedValue([])
+  })
+  const consultas = () => prismaMock.kdsOrder.findMany.mock.calls.map((c: unknown[]) => c[0] as any)
+
+  it('dos consultas, cada una por un índice que ya existe: lo archivado por hora y lo que la cocina terminó (v1)', async () => {
+    prismaMock.kdsOrder.findMany
+      .mockResolvedValueOnce([{ sourceKey: 'round:a:st-1' }, { sourceKey: 'sale:b:st-1' }])
+      .mockResolvedValueOnce([{ sourceKey: 'sale:b:st-1' }, { sourceKey: 'round:c:st-1' }])
+    const antes = Date.now()
+    await expect(listCerradasRecientes('venue-a', 'st-1')).resolves.toEqual(['round:a:st-1', 'sale:b:st-1', 'round:c:st-1'])
+    const [archivadas, terminadas] = consultas()
+    const estacion = expect.arrayContaining([expect.objectContaining({ OR: expect.arrayContaining([{ printStationId: 'st-1' }]) })])
+    // @@index([archivedAt, status, createdAt]): el rango de la última hora va primero.
+    expect(archivadas.where).toEqual(
+      expect.objectContaining({ venueId: 'venue-a', sourceKey: { not: null }, archivedAt: { gte: expect.any(Date) }, AND: estacion }),
+    )
+    expect(archivadas.where.status).toEqual({ in: ['NEW', 'PREPARING', 'READY', 'COMPLETED'] })
+    expect(archivadas.orderBy).toEqual([{ archivedAt: 'desc' }, { id: 'desc' }])
+    // @@index([venueId, preparationVersion, status, id]): sólo v1 lleva kitchenDoneAt.
+    expect(terminadas.where).toEqual(
+      expect.objectContaining({
+        venueId: 'venue-a',
+        preparationVersion: 1,
+        status: { in: ['READY', 'COMPLETED'] },
+        sourceKey: { not: null },
+        kitchenDoneAt: { gte: expect.any(Date) },
+        AND: estacion,
+      }),
+    )
+    expect(terminadas.orderBy).toEqual([{ kitchenDoneAt: 'desc' }, { id: 'desc' }])
+    const desde = terminadas.where.kitchenDoneAt.gte.getTime()
+    expect(antes - desde).toBeGreaterThanOrEqual(60 * 60_000 - 5)
+    expect(antes - desde).toBeLessThan(60 * 60_000 + 5_000)
+    expect(archivadas.where.archivedAt.gte.getTime()).toBe(desde)
+    for (const q of [archivadas, terminadas]) {
+      expect(q.select).toEqual({ sourceKey: true })
+      expect(q.take).toBe(KDS_CERRADAS_RECIENTES_MAX)
+      expect(JSON.stringify(q.where)).not.toContain('"OR":[{"kitchenDoneAt"') // nada de OR sin índice
+    }
+  })
+
+  it('si una consulta llega al tope, lo dice en el log (no se recorta en silencio)', async () => {
+    const lleno = Array.from({ length: KDS_CERRADAS_RECIENTES_MAX }, (_, n) => ({ sourceKey: `round:${n}:st-1` }))
+    prismaMock.kdsOrder.findMany.mockResolvedValueOnce(lleno).mockResolvedValueOnce([])
+    ;(logger.warn as jest.Mock).mockClear()
+    await listCerradasRecientes('venue-a', 'st-1')
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.stringContaining('cerradasRecientes'),
+      expect.objectContaining({ venueId: 'venue-a', archivadas: KDS_CERRADAS_RECIENTES_MAX, terminadas: 0 }),
+    )
+  })
+
+  it('una estación de otro negocio no recibe nada', async () => {
+    prismaMock.printStation.findFirst.mockResolvedValue(null)
+    await listCerradasRecientes('venue-a', 'st-ajena')
+    for (const q of consultas()) expect(q.where).toEqual(expect.objectContaining({ id: { in: [] } }))
   })
 })
