@@ -859,16 +859,8 @@ export async function closeSession(params: CloseSessionParams) {
     })
   }
 
-  // 🔴 El cierre YA se guardó: tumbar la respuesta por una ayuda de la fusión le diría al POS que no cerró, y su reintento recibiría
-  // «No hay una caja abierta». Aquí (sólo aquí) la falla de las llaves se tolera y la caja cerrada sale sin el campo.
-  const llaves = await llavesDeLosCobros(venueId, closedSession.events).catch(error => {
-    logger.warn('💵 [CASH-DRAWER] La caja se cerró pero no se pudieron leer las llaves de los cobros; sale sin ellas', {
-      venueId,
-      sessionId: closedSession.id,
-      error: error instanceof Error ? error.message : String(error),
-    })
-    return new Map<string, string | null>()
-  })
+  // Si fallan las llaves, la caja cerrada sale sin ellas y SIN `paymentKeysUnavailable` (el cierre ya se guardó; se queda como estaba).
+  const llaves = (await llavesDeLosCobros(venueId, closedSession.events)) ?? new Map<string, string | null>()
   // `shiftId` es ADITIVO: el turno que este cierre cerró, o `null` si no había ninguno abierto.
   return { ...formatSession(closedSession, false, llaves), shiftId }
 }
@@ -1732,7 +1724,7 @@ function dollarsToDecimal(dollars: number): Decimal {
  * Una sesión CERRADA lo revela siempre: ese es el resultado que el cajero debe ver al
  * confirmar su conteo, y por eso el cierre no necesita tratarse aparte.
  */
-function formatSession(session: any, incluirEsperado = false, llaves?: Map<string, string | null>) {
+function formatSession(session: any, incluirEsperado = false, llaves?: Map<string, string | null> | null) {
   const expectedAmount = calculateExpectedAmount(session)
   const revelar = incluirEsperado || session.status !== 'OPEN'
 
@@ -1752,7 +1744,10 @@ function formatSession(session: any, incluirEsperado = false, llaves?: Map<strin
     ...(revelar ? { expectedAmount: Number(expectedAmount.toFixed(2)) } : {}),
     overShort: session.overShort ? toDollars(session.overShort) : null,
     closingNote: session.closingNote,
-    events: session.events ? session.events.map((event: any) => formatEvent(event, llaves)) : [],
+    events: session.events ? session.events.map((event: any) => formatEvent(event, llaves ?? undefined)) : [],
+    // 🔴 Aditivo y opcional (apps viejas lo ignoran): sólo viene, en `true`, cuando falló la lectura de las llaves de los cobros. Sus
+    // ventas del servidor salen sin `paymentIdempotencyKey` (como antes de D23) y el POS nuevo sabe que es «no lo sé», no «servidor viejo».
+    ...(llaves === null ? { paymentKeysUnavailable: true } : {}),
     // Redondeo de efectivo de ESTA sesión (centavos con signo, aditivo): la suma de sus eventos, nunca por negocio y hora (una venta
     // tardía apartada de otra caja no entra). No esconde nada del conteo ciego: los eventos, que ya viajan, lo traen uno por uno.
     cashRoundingCents: (session.events ?? []).reduce(
@@ -1823,26 +1818,34 @@ function formatEvent(event: any, llaves?: Map<string, string | null>) {
  * Devuelve sólo las ventas cuyo pago SE ENCONTRÓ (`localId` → llave, o `null` si el pago no tiene). Una sola lectura, acotada a la
  * sucursal y con tope. Un pago que ya no está en esta sucursal (Codex r2: el job de «SIM de Evento» de PlayTelecom mueve la orden y sus
  * pagos a otra y deja la caja) no se encontró: su venta sale SIN el campo («no lo sé»), nunca con un `null` que diga «no es tuya».
- * 🔴 Si la lectura FALLA, LANZA (Codex POS r5 #3): el campo ausente en una venta del servidor le dice al POS «servidor viejo» y lo
- * empareja por importe, así que tragarse la falla le hacía tomar la venta de otra caja por su propio cobro y omitir $40 del cajón.
- * La respuesta de la caja falla entera (5xx) y el POS conserva lo suyo, como con cualquier lectura que falla. Sólo `closeSession`,
- * que lee DESPUÉS de guardar el cierre, la tolera (ver ahí).
+ * 🔴 Si la lectura FALLA devuelve `null` (nunca lanza): la caja contesta igual que antes de D23 (ventas sin el campo) y la sesión
+ * trae `paymentKeysUnavailable: true` (ver [formatSession]). Fallar entera (79defcaa1) le daba 5xx a las apps viejas en /current,
+ * /open y el historial (revisión de apps viejas, hallazgo 1); con la bandera el POS nuevo no confunde la falla con un servidor viejo.
  */
 async function llavesDeLosCobros(
   venueId: string,
   events: Array<{ type: string; localId?: string | null }>,
-): Promise<Map<string, string | null>> {
+): Promise<Map<string, string | null> | null> {
   const ventaDelPago = new Map<string, string>() // paymentId → localId
   for (const event of events) {
     const paymentId = event.type === 'CASH_SALE' ? paymentIdDeLaVentaDelServidor(event.localId) : null
     if (paymentId) ventaDelPago.set(paymentId, event.localId as string)
   }
   if (ventaDelPago.size === 0) return new Map()
-  const pagos = await prisma.payment.findMany({
-    where: { venueId, id: { in: [...ventaDelPago.keys()] } },
-    select: { id: true, idempotencyKey: true },
-    take: ventaDelPago.size,
-  })
+  let pagos: Array<{ id: string; idempotencyKey: string | null }>
+  try {
+    pagos = await prisma.payment.findMany({
+      where: { venueId, id: { in: [...ventaDelPago.keys()] } },
+      select: { id: true, idempotencyKey: true },
+      take: ventaDelPago.size,
+    })
+  } catch (error) {
+    logger.warn('💵 [CASH-DRAWER] No se pudieron leer las llaves de los cobros; la caja sale sin ellas y con paymentKeysUnavailable', {
+      venueId,
+      error: error instanceof Error ? error.message : String(error),
+    })
+    return null
+  }
   const llaves = new Map<string, string | null>()
   for (const pago of pagos) {
     const localId = ventaDelPago.get(pago.id)
