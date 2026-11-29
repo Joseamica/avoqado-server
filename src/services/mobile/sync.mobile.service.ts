@@ -2569,7 +2569,7 @@ async function applySplitBySeat(
  *   orderId | localOrderId,                    // cheque DESTINO (sobrevive)
  *   sourceOrderId | sourceLocalOrderId,        // cheque ORIGEN (se absorbe)
  *   porCuenta?,                                // true: el POS nuevo une cuenta por cuenta (fichas de barra)
- *   esperado?: { destino: { tableId }, origenes: [{ orderId, tableId }] }, // Ola 4: dónde los vio (409 ORDER_MOVED)
+ *   esperado?: { destino: { tableId }, origenes: [{ orderId | id local del origen, tableId }] }, // Ola 4 (409 ORDER_MOVED)
  * }
  *
  * Ambos lados aceptan id local porque offline se pueden fusionar dos cheques
@@ -2600,7 +2600,12 @@ async function applyMergeOrders(
   // Ola 4: `esperado` (dónde los vio el POS); mal formado ⇒ REJECTED INVALID_PAYLOAD, y ORDER_MOVED también es definitivo.
   await orderMobileService.mergeOrders(venueId, targetOrderId, sourceOrderId, staffId, {
     porCuenta: intent.payload.porCuenta === true,
-    esperado: esperadoDeUnir(intent.payload.esperado, sourceOrderId),
+    // Una cuenta abierta sin red llega con su id local (`sourceLocalOrderId`): se compara ya traducido, como el origen.
+    esperado: esperadoDeUnir(
+      intent.payload.esperado,
+      sourceOrderId,
+      [intent.payload.sourceLocalOrderId, intent.payload.sourceOrderId].filter((v): v is string => typeof v === 'string' && v.length > 0),
+    ),
   })
   const current = await prisma.order.findFirst({ where: { id: targetOrderId, venueId }, select: { version: true } })
   return {

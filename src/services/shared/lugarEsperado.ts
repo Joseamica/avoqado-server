@@ -37,12 +37,19 @@ export function esperadoDeAnular(valor: unknown): EsperadoDeAnular | undefined {
 /**
  * «Unir»: `esperado?: { destino: { tableId }, origenes: [{ orderId, tableId }] }`. La fusión es de a una (destino + un origen) y sólo
  * esas dos órdenes están bajo su candado: `origenes` nombra sólo el origen de ESTA petición. Otro ⇒ 400 (nunca se ignora en silencio).
+ * `otrosIdsDelOrigen`: en la cola, el id local con que el aparato conoce al origen (cuenta abierta sin red); se traduce al del servidor.
  */
-export function esperadoDeUnir(valor: unknown, sourceOrderId: string): EsperadoDeUnir | undefined {
+export function esperadoDeUnir(
+  valor: unknown,
+  sourceOrderId: string,
+  otrosIdsDelOrigen: readonly string[] = [],
+): EsperadoDeUnir | undefined {
   if (valor === undefined) return undefined
   const r = unirSchema.safeParse(valor)
-  if (!r.success || r.data.origenes.some(o => o.orderId !== sourceOrderId)) throw malFormado()
-  return r.data
+  if (!r.success) throw malFormado()
+  const origenes = r.data.origenes.map(o => (otrosIdsDelOrigen.includes(o.orderId) ? { ...o, orderId: sourceOrderId } : o))
+  if (origenes.some(o => o.orderId !== sourceOrderId)) throw malFormado()
+  return { ...r.data, origenes }
 }
 
 /**

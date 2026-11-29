@@ -260,3 +260,44 @@ describe('Ola 4 — esperado en la cola', () => {
     expect(acks[0]).toMatchObject({ status: 'REJECTED', errorCode: 'ORDER_MOVED' })
   })
 })
+
+// Ola 4, cola sin red: la cuenta abierta sin red todavía no tiene id del servidor. `esperado.origenes[0].orderId` puede ser el id
+// LOCAL del origen (el de `sourceLocalOrderId`); se compara ya traducido, como el origen.
+describe('Ola 4 — unir un origen provisional en la cola', () => {
+  // `clearAllMocks` no borra el rechazo que dejaron las pruebas de arriba.
+  beforeEach(() => (orderMobileService.mergeOrders as jest.Mock).mockReset().mockResolvedValue(undefined))
+  const lote = (esperado: Record<string, unknown>) =>
+    processIntents(
+      baseParams([
+        { id: 'p-abrir', type: 'OPEN_TABLE', payload: { tableId: 'ficha-1', localOrderId: 'L-juan', customerName: 'Juan' } },
+        {
+          id: 'p-unir',
+          type: 'MERGE_ORDERS',
+          payload: { orderId: 'o-destino', sourceLocalOrderId: 'L-juan', porCuenta: true, esperado },
+        },
+      ]),
+    )
+
+  it('el origen con su id local ⇒ se une, y la fusión recibe el id del servidor', async () => {
+    const acks = await lote({ destino: { tableId: 'mesa-3' }, origenes: [{ orderId: 'L-juan', tableId: 'ficha-1' }] })
+    expect(acks.map(a => a.status)).toEqual(['ACKED', 'ACKED'])
+    expect(orderMobileService.mergeOrders).toHaveBeenCalledWith(VENUE, 'o-destino', 'cuenta-juan', STAFF, {
+      porCuenta: true,
+      esperado: { destino: { tableId: 'mesa-3' }, origenes: [{ orderId: 'cuenta-juan', tableId: 'ficha-1' }] },
+    })
+  })
+
+  it('el origen provisional se movió ⇒ REJECTED ORDER_MOVED', async () => {
+    ;(orderMobileService.mergeOrders as jest.Mock).mockRejectedValue(
+      new ConflictError('Esa cuenta cambió de lugar; vuelve a elegirla.', 'ORDER_MOVED', { orderIds: ['cuenta-juan'] }),
+    )
+    const acks = await lote({ destino: { tableId: 'mesa-3' }, origenes: [{ orderId: 'L-juan', tableId: 'ficha-1' }] })
+    expect(acks[1]).toMatchObject({ status: 'REJECTED', errorCode: 'ORDER_MOVED' })
+  })
+
+  it('un id que no es el del origen (ni el local ni el del servidor) ⇒ REJECTED INVALID_PAYLOAD', async () => {
+    const acks = await lote({ destino: { tableId: 'mesa-3' }, origenes: [{ orderId: 'L-otra', tableId: 'ficha-1' }] })
+    expect(acks[1]).toMatchObject({ status: 'REJECTED', errorCode: 'INVALID_PAYLOAD' })
+    expect(orderMobileService.mergeOrders).not.toHaveBeenCalled()
+  })
+})
