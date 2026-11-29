@@ -1,4 +1,7 @@
+import { Request, Response } from 'express'
 import { UpdateVenueSettingsSchema } from '../../../src/schemas/dashboard/venueSettings.schema'
+import { validateRequest } from '../../../src/middlewares/validation'
+import { BadRequestError } from '../../../src/errors/AppError'
 
 const parseBody = (body: unknown) => UpdateVenueSettingsSchema.safeParse({ params: { venueId: 'v1' }, body })
 
@@ -55,5 +58,30 @@ describe('UpdateVenueSettingsSchema salidaOlvidadaCorte', () => {
     const r = parseBody({ salidaOlvidadaCorte: v })
     expect(r.success).toBe(false)
     if (!r.success) expect(r.error.issues[0].message).toBe('La hora de corte debe ir de 00:00 a 23:59, como 22:00')
+  })
+})
+
+describe('UpdateVenueSettingsSchema cashRoundingMode (redondeo de efectivo)', () => {
+  it.each(['OFF', 'DOWN', 'NEAREST', 'UP'])('acepta y conserva %s', cashRoundingMode => {
+    const r = parseBody({ cashRoundingMode })
+    expect(r.success && r.data.body).toEqual({ cashRoundingMode })
+  })
+
+  it('es opcional: un PUT que no lo trae no lo inventa', () => {
+    const r = parseBody({ enableShifts: false })
+    expect(r.success && r.data.body).toEqual({ enableShifts: false })
+  })
+
+  it.each(['ARRIBA', 'up', null, 50])('el PUT con %j responde 400 en español', async cashRoundingMode => {
+    const next = jest.fn()
+    await validateRequest(UpdateVenueSettingsSchema)(
+      { body: { cashRoundingMode }, query: {}, params: { venueId: 'v1' } } as unknown as Request,
+      {} as Response,
+      next,
+    )
+    const err = next.mock.calls[0][0]
+    expect(err).toBeInstanceOf(BadRequestError)
+    expect(err.statusCode).toBe(400)
+    expect(err.message).toContain('El redondeo de efectivo debe ser')
   })
 })

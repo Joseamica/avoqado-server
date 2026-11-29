@@ -44,6 +44,9 @@ export interface DatosDelAviso {
   quien?: string
   horaDelAparato?: string
   llegada?: string
+  /** Redondeo de efectivo: el ajuste y el efectivo que se quedó en el cajón por la venta (centavos). Sólo cuenta si el ajuste no es 0. */
+  cashRoundingCents?: number
+  cashRetainedCents?: number
 }
 
 const TANDA = 50
@@ -59,6 +62,11 @@ const MXN = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' 
 // S3: el POS (ANDROID/iOS) no tiene serial de terminal: su venta apartada también avisa, como «Un aparato».
 const deLaTerminal = (d: DatosDelAviso) => (d.terminalSerial ? `La terminal ${d.terminalSerial}` : 'Un aparato')
 const porMonto = (d: DatosDelAviso) => (typeof d.montoCents === 'number' ? ` por ${MXN.format(d.montoCents / 100)}` : '')
+/** Redondeo de efectivo: « ($40.00 en efectivo, incluye redondeo +$0.08)», sólo cuando hubo ajuste. */
+const conRedondeo = (d: DatosDelAviso) =>
+  typeof d.cashRoundingCents === 'number' && d.cashRoundingCents !== 0 && typeof d.cashRetainedCents === 'number'
+    ? ` (${MXN.format(d.cashRetainedCents / 100)} en efectivo, incluye redondeo ${d.cashRoundingCents > 0 ? '+' : '−'}${MXN.format(Math.abs(d.cashRoundingCents) / 100)})`
+    : ''
 /** Fecha y hora en la zona del NEGOCIO (nunca la del servidor, que corre en UTC): «13 nov, 02:31 p.m.». */
 const aLas = (iso: string, zona: string) =>
   new Date(iso).toLocaleString('es-MX', { timeZone: zona, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
@@ -94,7 +102,7 @@ const TEXTOS: Record<
   }),
   TURNO_CERRADO: d => ({
     title: 'Llegó una venta de un turno ya cerrado',
-    message: `${deLaTerminal(d)} subió una venta${porMonto(d)} que hizo sin conexión en un turno que ya se cerró. No se sumó al turno abierto ni cambió el corte firmado: concíliala contra el corte de su turno.`,
+    message: `${deLaTerminal(d)} subió una venta${porMonto(d)}${conRedondeo(d)} que hizo sin conexión en un turno que ya se cerró. No se sumó al turno abierto ni cambió el corte firmado: concíliala contra el corte de su turno.`,
     priority: NotificationPriority.HIGH,
   }),
 }

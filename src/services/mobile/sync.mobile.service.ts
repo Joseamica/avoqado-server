@@ -32,6 +32,13 @@ import logger from '../../config/logger'
 import AppError, { ConflictError } from '../../errors/AppError'
 import { esErrorTransitorio } from '../shared/erroresTransitorios'
 import { hayDineroQueSeGuarda } from '../shared/orderBalance'
+import {
+  esAjusteConForma,
+  esModoDeRedondeo,
+  importesEnterosConAjuste,
+  MENSAJE_IMPORTES_CON_FRACCION,
+  type CashRoundingModeTS,
+} from '../shared/redondeoDeEfectivo'
 import { MAX_TERMINAL_PAYMENT_CENTS } from '../shared/inputCaps'
 import { esCobroCompletadoDeLaOrden } from '../shared/cuentaCancelada'
 import { hasFeatureAccess } from '../../middlewares/checkFeatureAccess.middleware'
@@ -42,6 +49,8 @@ import {
   staffCanManageAllTables,
 } from '../../middlewares/checkTableOwnership.middleware'
 import * as tableService from '../tpv/table.tpv.service'
+import { nombreDeCuentaDe } from '../tpv/fichas.service'
+import { esperadoDeAnular, exigirQueNombreAlOrigen, formaDeEsperadoDeUnir } from '../shared/lugarEsperado'
 import * as orderTpvService from '../tpv/order.tpv.service'
 import * as orderMobileService from './order.mobile.service'
 import { logAction } from '../dashboard/activity-log.service'
@@ -208,6 +217,8 @@ function textoDelRechazoRepetido(errorCode: string | null | undefined, tipo: str
       return 'No se pudo confirmar si la operación terminó. Revisa la cuenta antes de repetirla.'
     case 'UNKNOWN_INTENT_TYPE':
       return `Tipo de intent desconocido: ${tipo ?? ''}`.trimEnd()
+    case 'ORDER_MOVED':
+      return 'Esa cuenta cambió de lugar; vuelve a elegirla.'
     default:
       return 'El servidor ya había rechazado esta operación. Revisa la cuenta antes de repetirla.'
   }
@@ -219,13 +230,26 @@ function ackDeFilaCerrada(
   intentId: string,
 ): SyncIntentAck {
   const status = fila.status as 'ACKED' | 'REJECTED'
+  const { [DETALLES_DEL_RECHAZO]: details, ...result } = (fila.resultJson as Record<string, unknown> | null) ?? {}
   return {
     id: intentId,
     status,
     errorCode: fila.errorCode ?? undefined,
     ...(status === 'REJECTED' ? { message: textoDelRechazoRepetido(fila.errorCode, fila.type) } : {}),
-    result: (fila.resultJson as Record<string, unknown> | null) ?? undefined,
+    result: fila.resultJson == null || (details !== undefined && Object.keys(result).length === 0) ? undefined : result,
+    // Ola 5 (r9 #5): el rechazo repetido trae los mismos `details` (p. ej. los `orderIds` de ORDER_MOVED).
+    ...(status === 'REJECTED' && details !== undefined ? { details } : {}),
   }
+}
+
+/** Dónde guarda la fila de un rechazo sus `details` (la tabla no tiene columna; `resultJson` se devuelve sin ella). */
+const DETALLES_DEL_RECHAZO = '__detallesDelRechazo'
+
+/** Lo que se guarda en `resultJson` al cerrar la reserva: el `result`, y en un rechazo también sus `details`. */
+function resultadoGuardado(ack: SyncIntentAck): Prisma.InputJsonValue | typeof Prisma.DbNull {
+  if (ack.status === 'REJECTED' && ack.details !== undefined)
+    return { ...(ack.result ?? {}), [DETALLES_DEL_RECHAZO]: ack.details } as Prisma.InputJsonValue
+  return ack.result ? (ack.result as Prisma.InputJsonValue) : Prisma.DbNull
 }
 
 const KNOWN_TYPES: SyncIntentType[] = [
@@ -761,7 +785,7 @@ export async function processIntents(params: {
         data: {
           status: ack.status,
           errorCode: ack.errorCode ?? null,
-          resultJson: ack.result ? (ack.result as Prisma.InputJsonValue) : Prisma.DbNull,
+          resultJson: resultadoGuardado(ack),
         },
       })
       if (count !== 1) {
@@ -1187,7 +1211,7 @@ async function assertPromotionsFeature(venueId: string): Promise<void> {
 }
 
 /**
- * OPEN_TABLE — payload: { tableId, covers?, localOrderId }
+ * OPEN_TABLE — payload: { tableId, covers?, localOrderId, customerName?, visitaNueva?, cashDrawerSessionId? }
  * Reutiliza assignTable (misma función que la ruta online): reusa la orden
  * activa de la mesa o crea una nueva. El ack mapea localOrderId → orderId.
  */
@@ -1208,6 +1232,13 @@ async function applyOpenTable(
   const localOrderId = typeof intent.payload.localOrderId === 'string' ? intent.payload.localOrderId : null
   if (!tableId) {
     return { id: intent.id, status: 'REJECTED', errorCode: 'INVALID_PAYLOAD', message: 'OPEN_TABLE requiere tableId' }
+  }
+  // Cuenta con nombre (fichas de barra): «Nombre de la cuenta», recortado, de 1 a 30.
+  let customerName: string | undefined
+  try {
+    customerName = nombreDeCuentaDe(intent.payload.customerName)
+  } catch (error: any) {
+    return { id: intent.id, status: 'REJECTED', errorCode: 'INVALID_PAYLOAD', message: `OPEN_TABLE: ${error.message}` }
   }
   // S3: la caja en que el aparato abrió la mesa sin red (misma forma que en PAY_CASH).
   const cajaDeLaMesa = intent.payload.cashDrawerSessionId
@@ -1233,6 +1264,7 @@ async function applyOpenTable(
   const caja = typeof cajaDeLaMesa === 'string' && cajaDeLaMesa !== '' ? { cashDrawerSessionId: cajaDeLaMesa } : undefined
   // D8 (hz:033d44ca:D8): el aparato soltó sin red esta mesa tras cobrar su cuenta y abrió otra visita por su cola. Sólo `true` cuenta;
   // cualquier otro valor se ignora (nunca se rechaza: detrás puede haber efectivo ya cobrado). Sólo con la hora sin red (regla D51).
+  // Fichas de barra: con la hora, assignTable nunca adopta en una ficha aunque no venga `visitaNueva` (el POS siempre manda la hora).
   const visitaNueva = intent.payload.visitaNueva === true && !!abiertaSinRedEn
 
   // Propiedad de mesa: abrir una mesa ocupada por otro reutilizaría su orden.
@@ -1296,7 +1328,8 @@ async function applyOpenTable(
     }
     await dejarHuella?.(tx, admitida)
   }
-  // Sin caja ni hora, la llamada de hoy byte a byte (sin un séptimo argumento).
+  // Sin caja, hora ni nombre, la llamada de hoy byte a byte (sin un séptimo argumento): los opcionales vacíos del final
+  // no se mandan.
   const { order, isNewOrder } = abiertaSinRedEn
     ? await tableService.assignTable(
         venueId,
@@ -1308,8 +1341,8 @@ async function applyOpenTable(
         caja,
         abiertaSinRedEn,
         // D71: sin propiedad de mesa (o con permiso de mesas ajenas), la llamada de D51 (ocho argumentos). D8: la visita nueva, el
-        // décimo (con el noveno aunque no haya propiedad de mesa).
-        ...((visitaNueva ? [soloCuentasDe, true] : soloCuentasDe ? [soloCuentasDe] : []) as [string?, boolean?]),
+        // décimo (con el noveno aunque no haya propiedad de mesa). El nombre, el undécimo.
+        ...(sinVaciosAlFinal([soloCuentasDe, visitaNueva || undefined, customerName]) as [string?, boolean?, string?]),
       )
     : await tableService.assignTable(
         venueId,
@@ -1318,7 +1351,13 @@ async function applyOpenTable(
         covers,
         undefined,
         dejarHuella ? (tx, admitida) => dejarHuella(tx, admitida) : undefined,
-        ...(caja ? [caja] : []),
+        ...(sinVaciosAlFinal([caja, undefined, undefined, undefined, customerName]) as [
+          { cashDrawerSessionId: string }?,
+          Date?,
+          string?,
+          boolean?,
+          string?,
+        ]),
       )
   if (localOrderId) localRefMap.set(localOrderId, order.id)
   return {
@@ -1332,6 +1371,53 @@ async function applyOpenTable(
       ...(localOrderId ? { localOrderId } : {}),
     },
   }
+}
+
+/** Quita los `undefined` del final: los opcionales que no aplican no se mandan (la llamada de antes queda igual). */
+function sinVaciosAlFinal(args: unknown[]): unknown[] {
+  let n = args.length
+  while (n > 0 && args[n - 1] === undefined) n--
+  return args.slice(0, n)
+}
+
+/** Un id del SERVIDOR es cuid v1 (25 caracteres, empieza con `c`); el id local del POS no (UUID). */
+const ID_DEL_SERVIDOR = /^c[a-z0-9]{24}$/
+
+/**
+ * Ola 5 (r9 #3): un POS que manda el id provisional en el campo DIRECTO (`orderId`/`sourceOrderId`). Si ese id es el local de una
+ * apertura ya confirmada (en este lote o en uno anterior), se traduce igual que el campo local; si no, se usa tal cual.
+ */
+async function traducirIdDirecto(venueId: string, id: string, localRefMap: Map<string, string>): Promise<string> {
+  const mapeado = localRefMap.get(id)
+  if (mapeado) return mapeado
+  if (ID_DEL_SERVIDOR.test(id)) return id
+  const prior = await prisma.posSyncIntent.findFirst({
+    where: { venueId, localRef: id, status: 'ACKED', type: 'OPEN_TABLE' },
+    orderBy: { createdAt: 'desc' },
+    select: { resultJson: true },
+  })
+  const orderId = (prior?.resultJson as Record<string, unknown> | null | undefined)?.orderId
+  if (typeof orderId !== 'string') return id
+  localRefMap.set(id, orderId)
+  return orderId
+}
+
+/**
+ * Ola 5 (r9 #3 y #6): la cuenta de una referencia con sus dos campos (directo y local), para anular y unir. Los dos se traducen; si
+ * nombran cuentas DISTINTAS ⇒ `choque` (quien llama rechaza INVALID_PAYLOAD), nunca se elige uno en silencio.
+ */
+async function resolverCuenta(
+  venueId: string,
+  directo: unknown,
+  local: unknown,
+  localRefMap: Map<string, string>,
+): Promise<{ id: string | null; choque: boolean }> {
+  const dir = typeof directo === 'string' && directo.length > 0 ? directo : null
+  const loc = typeof local === 'string' && local.length > 0 ? local : null
+  const porLocal = loc ? await resolveOrderId(venueId, { localOrderId: loc }, localRefMap) : null
+  const porDirecto = dir ? await traducirIdDirecto(venueId, dir, localRefMap) : null
+  // Ola 6 (r10): un local que no es alias de nada se compara tal cual (puede ser un id real): si no es la misma cuenta, choque.
+  return { id: porLocal ?? porDirecto, choque: Boolean(loc && porDirecto && (porLocal ?? loc) !== porDirecto) }
 }
 
 /** Resuelve el orderId real: id de server directo, o localOrderId vía mapa/BD. */
@@ -1924,6 +2010,23 @@ async function applyPayCash(
   if (saldoEsperado !== undefined && saldoEsperado !== null && antesCents === undefined) {
     logger.warn('[POS SYNC] PAY_CASH: expectedBalanceBeforeCents inválido; se ignora y el cobro sigue', { venueId, intentId: intent.id })
   }
+  // Redondeo de efectivo: el ajuste que calculó el aparato y el modo con que lo calculó (el guardado en su cola, nunca el vigente). La
+  // forma aquí, como el controller; si corresponde al cobro lo decide `payCashOrder`. Ausentes (app vieja): 0, como hoy.
+  const { cashRoundingCents, cashRoundingMode } = intent.payload
+  if (
+    (cashRoundingCents != null && !esAjusteConForma(cashRoundingCents)) ||
+    (cashRoundingMode != null && !esModoDeRedondeo(cashRoundingMode))
+  ) {
+    return {
+      id: intent.id,
+      status: 'REJECTED',
+      errorCode: 'INVALID_PAYLOAD',
+      message: 'PAY_CASH: el redondeo debe ser un entero de −49 a 49 centavos con un modo conocido (OFF, DOWN, NEAREST, UP)',
+    }
+  }
+  if (!importesEnterosConAjuste(intent.payload.amountCents, intent.payload.tipCents, cashRoundingCents)) {
+    return { id: intent.id, status: 'REJECTED', errorCode: 'INVALID_PAYLOAD', message: `PAY_CASH: ${MENSAJE_IMPORTES_CON_FRACCION}` }
+  }
   // Espejo del guard HTTP: una propina negativa es un descuento disfrazado e
   // inconciliable. El reducer no lo validaba y era el hueco por donde entraba.
   if (!Number.isFinite(tipCents) || tipCents < 0) {
@@ -1995,6 +2098,8 @@ async function applyPayCash(
     // el cajero tenía enfrente.
     tenderTypeId: typeof intent.payload.tenderTypeId === 'string' ? intent.payload.tenderTypeId : undefined,
     tenderRevision: Number.isInteger(intent.payload.tenderRevision) ? (intent.payload.tenderRevision as number) : undefined,
+    ...(cashRoundingCents != null ? { cashRoundingCents: cashRoundingCents as number } : {}),
+    ...(cashRoundingMode != null ? { cashRoundingMode: cashRoundingMode as CashRoundingModeTS } : {}),
     // La venta YA ocurrió: se honra su revisión aunque el catálogo haya cambiado
     // mientras el dispositivo estaba sin red.
     isOfflineReplay: true,
@@ -2050,6 +2155,8 @@ function ackDelCobro(
       ...(payment.changeCents !== undefined ? { changeCents: payment.changeCents } : {}),
       // Lo que se queda en el cajón por este cobro; Rappi 2b le sumará su PAY_IN. Aditivo.
       ...(payment.cashRetainedCents !== undefined ? { cashRetainedCents: payment.cashRetainedCents } : {}),
+      // Redondeo de efectivo: el ajuste que quedó registrado (el POS lo compara contra el que firmó). Aditivo.
+      ...(payment.cashRoundingCents !== undefined ? { cashRoundingCents: payment.cashRoundingCents } : {}),
       ...(payment.method !== undefined ? { method: payment.method } : {}),
       // 🔴 El saldo autoritativo TAMBIÉN por aquí. El ack se arma a mano, así
       // que no heredaba los campos nuevos de `payCashOrder` y el contrato nuevo
@@ -2088,7 +2195,13 @@ async function applyOrderMutation(
   authorizeIntent?: (intent: SyncIntentInput, requiredPermission: string) => boolean,
 ): Promise<SyncIntentAck> {
   await assertTableService(venueId)
-  const orderId = await resolveOrderId(venueId, intent.payload, localRefMap)
+  // Ola 5 (r9 #3 y #6): anular traduce también un id provisional en el campo directo y rechaza dos campos que nombran cuentas distintas.
+  const cuenta =
+    intent.type === 'CANCEL_ORDER'
+      ? await resolverCuenta(venueId, intent.payload.orderId, intent.payload.localOrderId, localRefMap)
+      : { id: await resolveOrderId(venueId, intent.payload, localRefMap), choque: false }
+  if (cuenta.choque) return invalid(intent, `${intent.type}: el id directo y el local nombran cuentas distintas`)
+  const orderId = cuenta.id
   if (!orderId) {
     return { id: intent.id, status: 'REJECTED', errorCode: 'INVALID_PAYLOAD', message: `${intent.type} requiere orderId/localOrderId` }
   }
@@ -2182,13 +2295,14 @@ async function applyOrderMutation(
       break
     }
     case 'CANCEL_ORDER': {
-      await orderMobileService.cancelOrder(
-        venueId,
-        orderId,
-        typeof p.reason === 'string' ? p.reason : undefined,
-        staffId,
-        dejarHuella ? (tx, cancelada) => dejarHuella(tx, cancelada) : undefined,
-      )
+      // Ola 4: dónde vio la cuenta el POS (`esperado: { tableId }`); sin él, la llamada de hoy.
+      const esperado = esperadoDeAnular(p.esperado)
+      const huella: Parameters<typeof orderMobileService.cancelOrder>[4] = dejarHuella
+        ? (tx, cancelada) => dejarHuella(tx, cancelada)
+        : undefined
+      const reason = typeof p.reason === 'string' ? p.reason : undefined
+      if (esperado) await orderMobileService.cancelOrder(venueId, orderId, reason, staffId, huella, esperado)
+      else await orderMobileService.cancelOrder(venueId, orderId, reason, staffId, huella)
       break
     }
     case 'MOVE_ORDER': {
@@ -2543,6 +2657,8 @@ async function applySplitBySeat(
  * MERGE_ORDERS — payload: {
  *   orderId | localOrderId,                    // cheque DESTINO (sobrevive)
  *   sourceOrderId | sourceLocalOrderId,        // cheque ORIGEN (se absorbe)
+ *   porCuenta?,                                // true: el POS nuevo une cuenta por cuenta (fichas de barra)
+ *   esperado?: { destino: { tableId }, origenes: [{ orderId | id local del origen, tableId }] }, // Ola 4 (409 ORDER_MOVED)
  * }
  *
  * Ambos lados aceptan id local porque offline se pueden fusionar dos cheques
@@ -2557,19 +2673,39 @@ async function applyMergeOrders(
   localRefMap: Map<string, string>,
 ): Promise<SyncIntentAck> {
   await assertTableService(venueId)
-  const targetOrderId = await resolveOrderId(venueId, intent.payload, localRefMap)
-  const sourceOrderId = await resolveOrderId(
-    venueId,
-    { orderId: intent.payload.sourceOrderId, localOrderId: intent.payload.sourceLocalOrderId },
-    localRefMap,
-  )
+  const p = intent.payload
+  const destino = await resolverCuenta(venueId, p.orderId, p.localOrderId, localRefMap)
+  const origen = await resolverCuenta(venueId, p.sourceOrderId, p.sourceLocalOrderId, localRefMap)
+  if (destino.choque || origen.choque) {
+    return invalid(intent, 'MERGE_ORDERS: el id directo y el local nombran cuentas distintas')
+  }
+  const targetOrderId = destino.id
+  const sourceOrderId = origen.id
   if (!targetOrderId || !sourceOrderId) {
     return invalid(intent, 'MERGE_ORDERS requiere el cheque destino y el origen (orderId/localOrderId)')
   }
+  // Ola 4/5: `esperado` (dónde los vio el POS). Su origen se traduce igual (id del servidor o local) y debe ser la MISMA cuenta que el
+  // origen; mal formado u otra cuenta ⇒ REJECTED INVALID_PAYLOAD. ORDER_MOVED también es definitivo.
+  const forma = formaDeEsperadoDeUnir(p.esperado)
+  const esperado = forma && {
+    ...forma,
+    origenes: await Promise.all(
+      // Los campos del origen ya resolvieron a `sourceOrderId` sin choque (incluido el hijo de una división); otro id se traduce aparte.
+      forma.origenes.map(async o => ({
+        ...o,
+        orderId:
+          o.orderId === p.sourceOrderId || o.orderId === p.sourceLocalOrderId
+            ? sourceOrderId
+            : ((await resolverCuenta(venueId, o.orderId, undefined, localRefMap)).id ?? o.orderId),
+      })),
+    ),
+  }
+  exigirQueNombreAlOrigen(esperado, sourceOrderId)
   await assertOwnership(venueId, staffId, targetOrderId)
   await assertOwnership(venueId, staffId, sourceOrderId)
 
-  await orderMobileService.mergeOrders(venueId, targetOrderId, sourceOrderId, staffId)
+  // El POS nuevo une cuenta por cuenta (`porCuenta: true`); sin la marca, el 409 de POS viejo sale REJECTED (no es transitorio).
+  await orderMobileService.mergeOrders(venueId, targetOrderId, sourceOrderId, staffId, { porCuenta: p.porCuenta === true, esperado })
   const current = await prisma.order.findFirst({ where: { id: targetOrderId, venueId }, select: { version: true } })
   return {
     id: intent.id,

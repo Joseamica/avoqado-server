@@ -182,11 +182,12 @@ async function validateResourceOwnership(
   if (resources.tableId) {
     const table = await tx.table.findFirst({
       where: { id: resources.tableId, venueId },
-      select: { id: true },
+      select: { id: true, isTabSlot: true },
     })
     if (!table) {
       throw new BadRequestError('La mesa seleccionada no pertenece a este negocio')
     }
+    if (table.isTabSlot) throw new BadRequestError('Un lugar de barra no se reserva: elige una mesa', 'TAB_SLOT_NOT_ALLOWED')
   }
 
   let products: ValidatedResources['products'] = []

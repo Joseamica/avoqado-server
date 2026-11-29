@@ -928,7 +928,8 @@ const openOrdersFixture: CapabilityFixture = {
     await seedOrder(venueId, earlierToday(timezone), { table, total, paymentStatus: 'PARTIAL' })
     if (!other) await seedOrder(venueId, earlierToday(timezone), { type: 'TAKEOUT', total: 987.65 })
     return {
-      figures: [`Mesa ${table}`],
+      // La mesa sale con su nombre propio si ya lo trae («Patio 1»), si no «Mesa 7» (la regla del DASHBOARD, `etiquetaDeCuenta`).
+      figures: [other ? table : `Mesa ${table}`],
       amounts: other ? [total] : [own.total, 987.65],
       window: { from: lastDaysStart(7, { timezone, now }), to: now },
     }

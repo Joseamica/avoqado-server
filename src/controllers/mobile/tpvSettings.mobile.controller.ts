@@ -146,6 +146,7 @@ export const getVenueTpvSettings = async (req: Request, res: Response, next: Nex
             promotionsPanelCashier: true,
             promotionsPanelCustomer: true,
             managerPinOverrideEnabled: true,
+            cashRoundingMode: true,
             discountReasonRequired: true,
             discountReasons: true,
             exchangesEnabled: true,
@@ -270,6 +271,9 @@ export const getVenueTpvSettings = async (req: Request, res: Response, next: Nex
         // es el comportamiento de hoy. Es de VENUE, no de terminal — por eso vive
         // aquí y no dentro de `settings`.
         managerPinOverrideEnabled: venueSettings?.managerPinOverrideEnabled ?? false,
+        // Redondeo de efectivo (spec 2026-11-27). Aditivo y opcional: un POS viejo lo ignora. Sin fila = 'OFF'. Si la lectura
+        // falló se OMITE (no 'OFF'): ausente = «conserva lo que tenías», igual que `componentsStatus.promotionsPanel: failed`.
+        ...(venueSettingsLeido.ok ? { cashRoundingMode: venueSettings?.cashRoundingMode ?? 'OFF' } : {}),
         // Motivo en los descuentos (encargo f998c8). Aditivos y opcionales (mismo contrato que `plan`): un POS viejo los ignora; uno
         // nuevo sin ellos no pide motivo (lo de hoy). Prendido sin lista no se puede guardar, pero si llegara, el POS no pide nada.
         discountReasonRequired: venueSettings?.discountReasonRequired ?? false,

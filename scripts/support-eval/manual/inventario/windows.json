@@ -980,7 +980,12 @@
       "nombre": "Efectivo",
       "origen": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt:232",
       "quienLaVe": "Quien ve Cobrar (app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:56); «Personalizado» abre «Monto recibido» con «Confirmar» (app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt:621, :747). En Windows también con F5 (app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt:121).",
-      "paginas": ["windows/cobro/cobrar-en-efectivo", "windows/cobro/cobrar-sin-internet", "windows/cobro/cobrar-con-el-teclado"]
+      "paginas": [
+        "windows/cobro/cobrar-en-efectivo",
+        "windows/cobro/cobrar-sin-internet",
+        "windows/cobro/cobrar-con-el-teclado",
+        "windows/cobro/redondeo-de-efectivo"
+      ]
     },
     {
       "id": "accion:nav:MainTab.CHECKOUT.route/cobrar-con-terminal",
@@ -2541,7 +2546,7 @@
       "nombre": "Iniciar sesión",
       "origen": "desktop/pos/src/main/kotlin/com/avoqado/pos/auth/presentation/LandingScreen.kt:50",
       "quienLaVe": "Todos los que abren la app sin sesión iniciada: app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:196 la pinta cuando isLoggedIn es falso. En Windows es el reemplazo de escritorio (fondo fijo en vez de video, desktop/pos/src/main/kotlin/com/avoqado/pos/auth/presentation/LandingScreen.kt:41).",
-      "paginas": []
+      "paginas": ["windows/personal/iniciar-sesion"]
     },
     {
       "id": "accion:pantalla:Landing/iniciar-sesion",
@@ -2549,7 +2554,7 @@
       "nombre": "Iniciar sesión",
       "origen": "app/src/main/java/com/avoqado/pos/auth/presentation/SignInFlowScreen.kt:346",
       "quienLaVe": "Todos los que entran: correo y contraseña, sin permiso previo (desktop/pos/src/main/kotlin/com/avoqado/pos/auth/presentation/LandingScreen.kt:108 abre SignInFlowScreen; el botón se activa con la contraseña de 4 caracteres o más, app/src/main/java/com/avoqado/pos/auth/presentation/SignInFlowScreen.kt:348). La biometría no existe en Windows (desktop/pos/src/main/kotlin/com/avoqado/pos/auth/data/BiometricAuthManager.kt:13).",
-      "paginas": []
+      "paginas": ["windows/personal/iniciar-sesion"]
     },
     {
       "id": "accion:pantalla:Landing/restablecer-contrasena",
@@ -2557,7 +2562,7 @@
       "nombre": "¿Olvidaste tu contraseña?",
       "origen": "app/src/main/java/com/avoqado/pos/auth/presentation/SignInFlowScreen.kt:327",
       "quienLaVe": "Todos los que llegan al paso de la contraseña (app/src/main/java/com/avoqado/pos/auth/presentation/SignInFlowScreen.kt:332); muestra el aviso «Restablecer contraseña» exista o no la cuenta (app/src/main/java/com/avoqado/pos/auth/presentation/SignInFlowScreen.kt:152).",
-      "paginas": []
+      "paginas": ["windows/personal/iniciar-sesion"]
     },
     {
       "id": "accion:pantalla:Landing/crear-cuenta",
@@ -3029,6 +3034,16 @@
       "origen": "desktop/pos/src/main/kotlin/com/avoqado/pos/escritorio/dibujo/AvisoDeDibujo.kt:126",
       "quienLaVe": "Sólo en WINDOWS, quien esté en sesión, en Más junto a Ajustes (app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:803), también con el apagador de soporte; muestra el veredicto de la PC (desktop/pos/src/main/kotlin/com/avoqado/pos/escritorio/diagnostico/Veredicto.kt:23). Rama feat/windows-modo-rapido (8f540228), posterior a la ref de este inventario: no existe en las versiones vivas y su página lleva versionMin.",
       "paginas": ["windows/ayuda/pantalla-lenta-o-trabada"]
+    },
+    {
+      "id": "accion:nav:MainTab.TABLES.route/abrir-cuenta-sin-mesa",
+      "tipo": "accion",
+      "nombre": "+ Abrir cuenta",
+      "origen": "app/src/main/java/com/avoqado/pos/tables/presentation/ColumnaSinMesa.kt:46",
+      "quienLaVe": "Quien entra a Mesas con el permiso de abrir mesa (tables:update, app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt:184) y el plan con TABLE_SERVICE (app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt:150).",
+      "paginas": [
+        "windows/mesas/abrir-cuenta-sin-mesa"
+      ]
     }
   ]
 }

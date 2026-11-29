@@ -105,6 +105,8 @@ import {
   esCuentaDeFolioEnTx,
 } from '../online-ordering/card/guards'
 import { rechazarLlaveDePagarDespues } from '../mobile/pagarDespuesLlave'
+import { FICHA_SOLO_SE_ABRE, rechazarSiEsFicha } from './fichas.service'
+import { etiquetaDeCuenta } from '../../utils/etiquetaDeCuenta'
 
 /**
  * Helper function to flatten OrderItemModifier structure for Android compatibility
@@ -237,6 +239,7 @@ export async function getOrders(
         select: {
           id: true,
           number: true,
+          isTabSlot: true,
         },
       },
       orderCustomers: {
@@ -261,7 +264,7 @@ export async function getOrders(
   // Add computed tableName for Android app + flatten modifiers
   return orders.map(order => ({
     ...flattenOrderModifiers(order),
-    tableName: order.table ? `Mesa ${order.table.number}` : null,
+    tableName: etiquetaDeCuenta(order),
   }))
 }
 
@@ -348,6 +351,7 @@ export async function getOrder(
         select: {
           id: true,
           number: true,
+          isTabSlot: true,
         },
       },
       // 🆕 Itemized check breakdown (Plan B gap fix, 2026-07-29): the TPV "Mesas"
@@ -387,7 +391,7 @@ export async function getOrder(
   const amount_left = restanteDeLaMesa(order, order.payments)
 
   // Construct table name for display in Android app
-  const tableName = order.table ? `Mesa ${order.table.number}` : null
+  const tableName = etiquetaDeCuenta(order)
 
   const flattenedOrder = flattenOrderModifiers(order)
 
@@ -475,6 +479,7 @@ export async function createOrder(venueId: string, input: CreateOrderInput): Pro
           select: {
             id: true,
             number: true,
+            isTabSlot: true,
           },
         },
         createdBy: {
@@ -496,7 +501,7 @@ export async function createOrder(venueId: string, input: CreateOrderInput): Pro
 
     if (existingOrder) {
       logger.warn(`🔄 [ORDER SERVICE] Duplicate createOrder detected (externalId=${input.externalId}) - returning existing order`)
-      const tableName = existingOrder.table ? `Mesa ${existingOrder.table.number}` : null
+      const tableName = etiquetaDeCuenta(existingOrder)
       return {
         ...flattenOrderModifiers(existingOrder),
         tableName,
@@ -504,6 +509,7 @@ export async function createOrder(venueId: string, input: CreateOrderInput): Pro
     }
   }
 
+  await rechazarSiEsFicha(prisma, venueId, input.tableId, FICHA_SOLO_SE_ABRE)
   await assertVenueSalesEnabled(venueId)
 
   // Validate staff if provided
@@ -568,6 +574,7 @@ export async function createOrder(venueId: string, input: CreateOrderInput): Pro
           select: {
             id: true,
             number: true,
+            isTabSlot: true,
           },
         },
         createdBy: {
@@ -609,7 +616,7 @@ export async function createOrder(venueId: string, input: CreateOrderInput): Pro
   }
 
   // Construct table name for display in Android app
-  const tableName = order.table ? `Mesa ${order.table.number}` : null
+  const tableName = etiquetaDeCuenta(order)
 
   return {
     ...flattenOrderModifiers(order),
@@ -987,6 +994,7 @@ async function fetchOrderForTpvResponse(orderId: string) {
         select: {
           id: true,
           number: true,
+          isTabSlot: true,
         },
       },
       createdBy: {
@@ -1205,7 +1213,7 @@ export async function deductTrackedInventoryForFreeCart(order: any, staffId: str
  */
 async function buildCreateOrderResponse(orderId: string): Promise<Order & { tableName: string | null }> {
   const fullOrder = await fetchOrderForTpvResponse(orderId)
-  const tableName = fullOrder.table ? `Mesa ${fullOrder.table.number}` : null
+  const tableName = etiquetaDeCuenta(fullOrder)
   return {
     ...flattenOrderModifiers(fullOrder),
     tableName,
@@ -1283,6 +1291,7 @@ export async function createOrderWithItems(
     }
   }
 
+  await rechazarSiEsFicha(prisma, venueId, input.tableId, FICHA_SOLO_SE_ABRE)
   await assertVenueSalesEnabled(venueId)
 
   if (Math.abs(input.taxAmount) > PESOS_TOLERANCE) {
@@ -1836,7 +1845,7 @@ export async function createOrderWithItems(
     })
   }
 
-  const tableName = fullOrder.table ? `Mesa ${fullOrder.table.number}` : null
+  const tableName = etiquetaDeCuenta(fullOrder)
   return {
     ...flattenOrderModifiers(fullOrder),
     tableName,
@@ -2735,6 +2744,7 @@ export async function addItemsToOrder(
             select: {
               id: true,
               number: true,
+              isTabSlot: true,
             },
           },
           createdBy: {
@@ -2801,7 +2811,7 @@ export async function addItemsToOrder(
   }
 
   // Construct table name for display in Android app
-  const tableName = updatedOrder.table ? `Mesa ${updatedOrder.table.number}` : null
+  const tableName = etiquetaDeCuenta(updatedOrder)
 
   return {
     ...flattenOrderModifiers(updatedOrder),
@@ -2894,6 +2904,7 @@ export async function updateGuestInfo(
             select: {
               id: true,
               number: true,
+              isTabSlot: true,
             },
           },
           createdBy: {
@@ -2935,7 +2946,7 @@ export async function updateGuestInfo(
     })
   }
 
-  const updatedTableName = updatedOrder.table ? `Mesa ${updatedOrder.table.number}` : null
+  const updatedTableName = etiquetaDeCuenta(updatedOrder)
 
   return {
     ...flattenOrderModifiers(updatedOrder),
@@ -3133,6 +3144,7 @@ export async function removeOrderItem(
             select: {
               id: true,
               number: true,
+              isTabSlot: true,
             },
           },
           createdBy: {
@@ -3188,7 +3200,7 @@ export async function removeOrderItem(
   }
 
   // Construct table name for display in Android app
-  const tableName = updatedOrder.table ? `Mesa ${updatedOrder.table.number}` : null
+  const tableName = etiquetaDeCuenta(updatedOrder)
 
   return {
     ...flattenOrderModifiers(updatedOrder),
@@ -3453,6 +3465,7 @@ export async function compItems(venueId: string, orderId: string, input: CompIte
               select: {
                 id: true,
                 number: true,
+                isTabSlot: true,
               },
             },
             createdBy: {
@@ -3525,7 +3538,7 @@ export async function compItems(venueId: string, orderId: string, input: CompIte
     })
   }
 
-  const compTableName = updatedOrder.table ? `Mesa ${updatedOrder.table.number}` : null
+  const compTableName = etiquetaDeCuenta(updatedOrder)
 
   return {
     ...flattenOrderModifiers(updatedOrder),
@@ -3898,6 +3911,7 @@ export async function voidItems(venueId: string, orderId: string, input: VoidIte
               select: {
                 id: true,
                 number: true,
+                isTabSlot: true,
               },
             },
             createdBy: {
@@ -4008,7 +4022,7 @@ export async function voidItems(venueId: string, orderId: string, input: VoidIte
     await onOrderCancelled({ orderId, venueId })
   }
 
-  const voidTableName = updatedOrder.table ? `Mesa ${updatedOrder.table.number}` : null
+  const voidTableName = etiquetaDeCuenta(updatedOrder)
 
   return {
     ...flattenOrderModifiers(updatedOrder),
@@ -4264,6 +4278,7 @@ export async function applyDiscount(
               select: {
                 id: true,
                 number: true,
+                isTabSlot: true,
               },
             },
             createdBy: {
@@ -4329,7 +4344,7 @@ export async function applyDiscount(
     })
   }
 
-  const discountTableName = updatedOrder.table ? `Mesa ${updatedOrder.table.number}` : null
+  const discountTableName = etiquetaDeCuenta(updatedOrder)
 
   return {
     ...flattenOrderModifiers(updatedOrder),
@@ -5041,7 +5056,7 @@ export async function addSerializedItemToOrder(
             },
           },
           payments: { include: { allocations: true } },
-          table: { select: { id: true, number: true } },
+          table: { select: { id: true, number: true, isTabSlot: true } },
           createdBy: { select: { id: true, firstName: true, lastName: true } },
           servedBy: { select: { id: true, firstName: true, lastName: true } },
         },
@@ -5067,7 +5082,7 @@ export async function addSerializedItemToOrder(
     })
   }
 
-  const tableName = result.table ? `Mesa ${result.table.number}` : null
+  const tableName = etiquetaDeCuenta(result)
   return { ...flattenOrderModifiers(result), tableName }
 }
 
@@ -5214,7 +5229,7 @@ export async function sellSerializedItem(
           },
         },
         payments: { include: { allocations: true } },
-        table: { select: { id: true, number: true } },
+        table: { select: { id: true, number: true, isTabSlot: true } },
         createdBy: { select: { id: true, firstName: true, lastName: true } },
         servedBy: { select: { id: true, firstName: true, lastName: true } },
       },
@@ -5237,6 +5252,6 @@ export async function sellSerializedItem(
     })
   }
 
-  const tableName = result.table ? `Mesa ${result.table.number}` : null
+  const tableName = etiquetaDeCuenta(result)
   return { ...flattenOrderModifiers(result), tableName }
 }

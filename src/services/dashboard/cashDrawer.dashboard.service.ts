@@ -20,6 +20,7 @@
  *     olvidada hace semanas tiene que aparecer.
  */
 
+import { Decimal } from '@prisma/client/runtime/library'
 import prisma from '@/utils/prismaClient'
 import { calculateExpectedAmount } from '@/services/mobile/cash-drawer.mobile.service'
 
@@ -52,6 +53,12 @@ export interface DrawerSessionView {
   payIns?: number
   payOuts?: number
   expectedAmount?: number
+  /**
+   * Redondeo de efectivo de la sesión (pesos con signo): la suma de `cashRoundingAmount` de SUS eventos. Ya está dentro de `cashSales`
+   * (el CASH_SALE es lo que entró al cajón); la pantalla enseña «Ventas en efectivo» = `cashSales − cashRounding` y el redondeo aparte.
+   * Mismo conteo ciego que `cashSales`: con él se reconstruiría el esperado.
+   */
+  cashRounding?: number
   /** true sólo si el cajero CONTÓ al cerrar; con false, `actualAmount` y `overShort` son null */
   counted: boolean
   actualAmount: number | null
@@ -82,7 +89,7 @@ function sumByType(events: Array<{ type: string; amount: unknown }>, type: strin
  * está firmado y se revela: eso es justamente el diseño del conteo ciego.
  */
 function toView(session: any, incluirEsperado = false): DrawerSessionView {
-  const events: Array<{ type: string; amount: unknown }> = session.events ?? []
+  const events: Array<{ type: string; amount: unknown; cashRoundingAmount?: unknown }> = session.events ?? []
   const counted = session.actualAmount !== null && session.actualAmount !== undefined
   const revelar = incluirEsperado || session.status !== 'OPEN'
   return {
@@ -103,6 +110,7 @@ function toView(session: any, incluirEsperado = false): DrawerSessionView {
           payIns: sumByType(events, 'PAY_IN'),
           payOuts: sumByType(events, 'PAY_OUT'),
           expectedAmount: calculateExpectedAmount({ ...session, events }),
+          cashRounding: events.reduce((acc, e) => acc.plus(String(e.cashRoundingAmount ?? 0)), new Decimal(0)).toNumber(),
         }
       : {}),
     counted,

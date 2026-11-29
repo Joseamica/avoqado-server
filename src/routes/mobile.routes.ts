@@ -126,7 +126,10 @@ import {
 } from '../middlewares/pin-login-rate-limit.middleware'
 import { capturarVenueDeLaRuta, registerDeviceMiddleware } from '../middlewares/registerDevice.middleware'
 import { validateRequest } from '../middlewares/validation'
-import { recordFastPaymentParamsSchema, recordPaymentBodySchema } from '../schemas/tpv.schema'
+import { googleLoginSchema } from '../schemas/mobile/googleLogin.mobile.schema'
+import rateLimit from 'express-rate-limit'
+import { ipDelCliente } from '../utils/clientIp'
+import { recordFastPaymentParamsSchema, recordMobileFastPaymentBodySchema } from '../schemas/tpv.schema'
 import {
   gatewayHeartbeatSchema,
   impresoraObservadaSchema,
@@ -150,6 +153,20 @@ import {
 import { parseCourtesyReviewPublicInput } from '../services/mobile/cortesia-pendiente.public'
 
 const router = Router()
+
+// Entrar con Google (hz:6bfcd3a1:D1): rutas sin sesión, con tope propio por la IP REAL del visitante (como `public.routes.ts`).
+const limiteDeGoogle = (max: number) =>
+  rateLimit({
+    windowMs: 60_000,
+    max,
+    keyGenerator: req => ipDelCliente(req) || 'desconocida',
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { success: false, code: 'RATE_LIMIT_EXCEEDED', message: 'Demasiados intentos. Espera un minuto y vuelve a intentarlo.' },
+  })
+const limiteDeGoogleConfig = limiteDeGoogle(60)
+const limiteDeGoogleVuelta = limiteDeGoogle(60) // contador aparte del de config
+const limiteDeGoogleLogin = limiteDeGoogle(20)
 
 // Registro pasivo de dispositivos (estilo Square Device Management).
 //
@@ -254,6 +271,68 @@ router.param('venueId', capturarVenueDeLaRuta)
  *         description: Account locked, email not verified, or no venue access
  */
 router.post('/auth/login', authMobileController.login)
+
+/**
+ * @openapi
+ * /api/v1/mobile/auth/google/config:
+ *   get:
+ *     tags: [Mobile - Authentication]
+ *     summary: Datos públicos para entrar al POS con Google
+ *     description: |
+ *       `{ success, android, windows, webClientId, redirectUri, desktopClientId }`. ANDROID se prende sólo con el cliente
+ *       web completo (id, secreto y dirección de vuelta); lo apagado va en `null`. Nunca devuelve secretos.
+ *     responses:
+ *       200:
+ *         description: Config de Google para el POS
+ */
+router.get('/auth/google/config', limiteDeGoogleConfig, authMobileController.googleConfig)
+
+/**
+ * @openapi
+ * /api/v1/mobile/auth/google/vuelta:
+ *   get:
+ *     tags: [Mobile - Authentication]
+ *     summary: La vuelta de Google para ANDROID (la abre la pestaña de Google, no la app)
+ *     description: |
+ *       Guarda el `code` por `state` (5 minutos, un solo uso, el primero gana) y regresa a la app. Nunca registra `code`.
+ *     parameters:
+ *       - { in: query, name: state, required: true, schema: { type: string, pattern: '^[A-Za-z0-9_-]{43}$' } }
+ *       - { in: query, name: code, schema: { type: string } }
+ *       - { in: query, name: error, schema: { type: string } }
+ *     responses:
+ *       302:
+ *         description: |
+ *           A `avoqado-pos://google?state=…`, o con `&error=<el de Google>` (o `sin_codigo`) si no llegó un código.
+ *           Con `Cache-Control: no-store`.
+ *       400:
+ *         description: "`state` mal formado (texto plano: «Vuelve al POS y toca otra vez «Continuar con Google».»)"
+ *       429:
+ *         description: Más de 60 por minuto desde la misma IP
+ */
+router.get('/auth/google/vuelta', limiteDeGoogleVuelta, authMobileController.googleVuelta)
+
+/**
+ * @openapi
+ * /api/v1/mobile/auth/google:
+ *   post:
+ *     tags: [Mobile - Authentication]
+ *     summary: Entrar al POS con Google
+ *     description: |
+ *       PUBLIC. ANDROID manda `state` + `codeVerifier` (la vuelta ya llegó a `/auth/google/vuelta`); WINDOWS manda
+ *       `code` + `codeVerifier` + `redirectUri`. Nunca las dos. Misma respuesta que `/auth/login`.
+ *     responses:
+ *       200:
+ *         description: Login exitoso (accessToken, refreshToken, user, selectedVenueId)
+ *       400:
+ *         description: Cuerpo inválido
+ *       401:
+ *         description: Google no pudo confirmarse o la cuenta no coincide
+ *       404:
+ *         description: No hay cuenta de Avoqado con ese correo
+ *       503:
+ *         description: Entrar con Google no está disponible
+ */
+router.post('/auth/google', limiteDeGoogleLogin, validateRequest(googleLoginSchema), authMobileController.googleLogin)
 
 /**
  * @openapi
@@ -1971,7 +2050,8 @@ router.post(
   authenticateTokenMiddleware,
   checkPermission('payments:create'),
   validateRequest(recordFastPaymentParamsSchema),
-  validateRequest(recordPaymentBodySchema),
+  // Redondeo de efectivo: esquema propio (el de la TPV con `cashRoundingCents`/`cashRoundingMode` dentro de `body`).
+  validateRequest(recordMobileFastPaymentBodySchema),
   paymentMobileController.recordFastPayment,
 )
 
@@ -2498,6 +2578,7 @@ router.patch(
  *                     plan: { type: object, description: Omitido si no se pudo leer }
  *                     promotions: { type: object }
  *                     managerPinOverrideEnabled: { type: boolean }
+ *                     cashRoundingMode: { type: string, enum: [OFF, DOWN, NEAREST, UP], description: 'Redondeo de efectivo al $0.50. Opcional; se omite si la fila no se pudo leer' }
  *                     discountReasonRequired: { type: boolean, description: 'Motivo obligatorio en los descuentos (encargo f998c8). Opcional; ausente = false' }
  *                     discountReasons: { type: array, items: { type: string }, description: 'La lista de motivos del negocio. Opcional; ausente = []' }
  *                     receiptInfo: { type: object, description: Omitido si no se pudo leer }
@@ -2968,6 +3049,15 @@ router.post(
   // orden activa → 403 TABLE_OWNED_BY_OTHER (el cliente muestra read-only).
   checkTableOwnership('table'),
   tableMobileController.openTable,
+)
+
+// Fichas de barra (cuenta con nombre): reabasto del surtido libre. Mismo permiso que abrir una mesa.
+router.post(
+  '/venues/:venueId/tab-slots/ensure',
+  authenticateTokenMiddleware,
+  checkFeatureAccess('TABLE_SERVICE'),
+  checkPermission('tables:update'),
+  tableMobileController.ensureTabSlots,
 )
 
 /**
@@ -3666,6 +3756,8 @@ router.get(
   '/venues/:venueId/end-of-day',
   authenticateTokenMiddleware,
   checkPermission('payments:read'),
+  // No bloquea: sólo marca si puede ver el esperado; sin el permiso, el redondeo de efectivo no viaja (conteo ciego).
+  marcarPermiso(PERMISO_VER_ESPERADO, 'puedeVerEsperado'),
   cashDrawerMobileController.getEndOfDay,
 )
 

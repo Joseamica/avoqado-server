@@ -71,9 +71,9 @@ describe('requisitos y prender', () => {
     expect(prismaMock.activityLog.create).not.toHaveBeenCalled()
   })
 
-  it('🔴 el módulo REAL: en B1 SERVIDOR_LISTO es false y SERVIDOR_LISTO sigue en false (poner true en un commit rompe esto)', () => {
+  it('🔴 el módulo REAL: desde B5 (la LANDING ya lee la oferta en producción) SERVIDOR_LISTO es true', () => {
     const real = jest.requireActual('@/services/billing/planesEditablesListos')
-    expect(real.SERVIDOR_LISTO_PARA_PLANES_EDITABLES).toBe(false)
+    expect(real.SERVIDOR_LISTO_PARA_PLANES_EDITABLES).toBe(true)
     // B4: con una versión del editor el cupón nunca se aplica (B2 §12.2), así que el requisito se cumple por eso.
     expect(real.cuponDeIntroduccionExcluidoConVersion()).toBe(true)
   })

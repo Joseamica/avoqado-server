@@ -1348,6 +1348,27 @@ describe('Reservation Dashboard Service', () => {
       expect(occupancy).not.toHaveBeenCalled()
     })
 
+    it('una ficha de barra (isTabSlot) no se reserva: 400 sin escribir', async () => {
+      prismaMock.table.findFirst.mockResolvedValue({ id: 'ficha-1', isTabSlot: true })
+      await expect(
+        createReservation(
+          VENUE_ID,
+          {
+            startsAt: new Date('2026-03-01T14:00:00Z'),
+            endsAt: new Date('2026-03-01T15:00:00Z'),
+            duration: 60,
+            guestName: 'Juan Perez',
+            guestPhone: '+525551234567',
+            partySize: 2,
+            tableId: 'ficha-1',
+          },
+          DASHBOARD_WRITE,
+          STAFF_ID,
+        ),
+      ).rejects.toMatchObject({ statusCode: 400, code: 'TAB_SLOT_NOT_ALLOWED' })
+      expect(prismaMock.reservation.create).not.toHaveBeenCalled()
+    })
+
     it('should create a reservation with auto-confirm (default)', async () => {
       const mockCreated = createMockReservation()
 

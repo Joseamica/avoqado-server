@@ -165,6 +165,11 @@ export interface CashSaleDrawerPosting extends TenderSemanticsPayment {
    * sesión que la venta, nunca como venta.
    */
   thirdPartyCashAmount?: Decimal | number | string | null
+  /**
+   * Redondeo de efectivo (`Payment.cashRoundingAmount`, pesos con signo): lo que la cajera cobró de más o de menos para no dar
+   * centavos. Entra al CASH_SALE (el billete está en el cajón) y se guarda aparte en el evento. Sin él, 0 (como hoy).
+   */
+  cashRoundingAmount?: Decimal | number | string | null
   /** Para la nota del PAY_IN; si falta, se lee de la orden. */
   orderNumber?: string | null
   staffId?: string | null
@@ -240,7 +245,11 @@ export async function postCashSaleToDrawer(posting: CashSaleDrawerPosting): Prom
     // 🔴 La ÚNICA respuesta válida a "¿este dinero está en el cajón?".
     if (!paymentCountsAsDrawerCash(posting)) return 'NOT_DRAWER_CASH'
 
-    const total = new Decimal(String(posting.amount ?? 0)).plus(new Decimal(String(posting.tipAmount ?? 0)))
+    const venta = new Decimal(String(posting.amount ?? 0)).plus(new Decimal(String(posting.tipAmount ?? 0)))
+    // Redondeo de efectivo: venta + propina + ajuste, topado en 0 (recorte por sobrepago); el evento guarda el ajuste que quedó.
+    const ajustePedido = new Decimal(String(posting.cashRoundingAmount ?? 0))
+    const ajuste = venta.plus(ajustePedido).isNegative() ? venta.negated() : ajustePedido
+    const total = venta.plus(ajuste)
     // Rappi 2b: un cobro que sólo cubrió la tarifa de Rappi (venta y propina en $0) SÍ movió efectivo.
     const terceros = new Decimal(String(posting.thirdPartyCashAmount ?? 0))
     // Un cobro en $0 (cuenta cortesiada al 100%) es una venta legítima que NO movió
@@ -303,6 +312,7 @@ export async function postCashSaleToDrawer(posting: CashSaleDrawerPosting): Prom
         venueId: posting.venueId,
         type: 'CASH_SALE',
         amount: total,
+        cashRoundingAmount: ajuste,
         staffId: posting.staffId || 'SYSTEM',
         staffName,
         orderId: posting.orderId || null,

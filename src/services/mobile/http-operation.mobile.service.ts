@@ -8,6 +8,7 @@ import { resolveUserRoleForVenue } from '@/middlewares/checkPermission.middlewar
 import { evaluatePermissionList, hasPermission } from '@/lib/permissions'
 import { ORDER_LOCK_WAIT_BUDGET } from '@/services/shared/paymentShiftClaim'
 import { tryDrainCancelledOrderEffects, type CancellationEffects } from './cancelOrderEffects.service'
+import { esperadoDeAnularSchema, esperadoDeUnirSchema } from '@/services/shared/lugarEsperado'
 
 export const HTTP_TYPE = 'HTTP_OP_V1' as const
 export const HTTP_PREFIX = 'http:v1:' as const
@@ -55,7 +56,12 @@ export const manifestSchema = z.discriminatedUnion('action', [
   manifestShape('moveOrder', orderRefs.extend({ targetTableId: idSchema }), emptyPayload),
   manifestShape('assignOrder', orderRefs.extend({ staffId: idSchema }), emptyPayload),
   manifestShape('applyServiceCharge', orderRefs.extend({ serviceChargeId: idSchema }), emptyPayload),
-  manifestShape('mergeOrders', orderRefs.extend({ sourceOrderId: idSchema }), emptyPayload),
+  // Ola 5 (r9 #7): `porCuenta` y `esperado` van en la huella: el reenvío idéntico recibe el mismo recibo, otro cuerpo no.
+  manifestShape(
+    'mergeOrders',
+    orderRefs.extend({ sourceOrderId: idSchema }),
+    z.object({ porCuenta: z.literal(true).optional(), esperado: esperadoDeUnirSchema.optional() }).strict(),
+  ),
   manifestShape('splitOrderBySeat', orderRefs, emptyPayload),
   manifestShape('applyOrderDiscount', orderRefs.extend({ discountId: idSchema }), emptyPayload),
   manifestShape('compWholeOrder', orderRefs, compPayload),
@@ -70,6 +76,8 @@ export const manifestSchema = z.discriminatedUnion('action', [
           .nullable()
           .optional()
           .transform(r => r ?? null),
+        // Ola 5 (r9 #7): dónde vio la cuenta el POS, en la huella.
+        esperado: esperadoDeAnularSchema.optional(),
       })
       .strict(),
   ),
@@ -197,7 +205,18 @@ const receiptFor = <A extends HttpManifest['action'], R extends z.ZodTypeAny, S 
       .extend({
         outcome: z.literal('REJECTED'),
         fencedByStaffId: text.optional(),
-        rejection: z.object({ status: z.number().int().min(400).max(499), code: text, message: text }).strict(),
+        rejection: z
+          .object({
+            status: z.number().int().min(400).max(499),
+            code: text,
+            message: text,
+            // Ola 5 (r9 #7): el 409 ORDER_MOVED guarda sus cuentas, para que el reenvío diga lo mismo.
+            details: z
+              .object({ orderIds: z.array(idSchema) })
+              .strict()
+              .optional(),
+          })
+          .strict(),
       })
       .strict(),
   ])
@@ -267,8 +286,9 @@ export type OperationReply =
   | { kind: 'TERMINAL'; envelope: HttpEnvelope; appliedNow: boolean; audit?: unknown }
   | { kind: 'RETRY'; code: 'OPERATION_OUTCOME_PENDING' }
 
+type HttpRejection = { status: number; code: string; message: string; details?: { orderIds: string[] } }
 export class DomainRejected extends Error {
-  constructor(readonly rejection: { status: number; code: string; message: string }) {
+  constructor(readonly rejection: HttpRejection) {
     super(rejection.code)
   }
 }
@@ -538,11 +558,7 @@ function declaredRefs(m: HttpManifest): HttpEnvelope['affectedRefs'] {
 }
 
 class UnknownRefs extends Error {}
-async function insertRejected(
-  i: OperationInput,
-  originalActorId: string | null,
-  rejection: { status: number; code: string; message: string },
-): Promise<OperationReply> {
+async function insertRejected(i: OperationInput, originalActorId: string | null, rejection: HttpRejection): Promise<OperationReply> {
   try {
     const e = serializeEnvelope(
       envelopeSchema.parse({
@@ -626,6 +642,14 @@ export function executeHttpOperation<A extends Action>(
           } catch (error) {
             if (error instanceof BadRequestError || error instanceof NotFoundError)
               throw new DomainRejected({ status: error.statusCode, code: error.code ?? 'OPERATION_REJECTED', message: error.message })
+            // Ola 5 (r9 #7): el juez de «Anular»/«Unir» es definitivo: su 409 se guarda como recibo terminal (con sus cuentas).
+            if (error instanceof ConflictError && error.code === 'ORDER_MOVED')
+              throw new DomainRejected({
+                status: 409,
+                code: 'ORDER_MOVED',
+                message: error.message,
+                details: error.details as { orderIds: string[] },
+              })
             throw error
           }
           const e = serializeEnvelope(

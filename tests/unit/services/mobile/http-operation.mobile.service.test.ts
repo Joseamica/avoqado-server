@@ -414,3 +414,66 @@ describe('[repetirNoDuplica:executeHttpOperation] executeHttpOperation — la re
     }
   })
 })
+
+// Ola 5 (r9 #7): `esperado` y `porCuenta` van en la huella, y el 409 ORDER_MOVED queda como recibo terminal con sus cuentas.
+describe('Ola 5 — huella y recibo del juez', () => {
+  const cancelar = (payload: Record<string, unknown>) =>
+    ({ action: 'cancelOrder', refs: { orderId: 'order-1' }, payload: { reason: null, ...payload } }) as HttpManifest
+  const unir = (payload: Record<string, unknown>) =>
+    ({ action: 'mergeOrders', refs: { orderId: 'order-1', sourceOrderId: 'order-2' }, payload }) as HttpManifest
+
+  it('la huella cambia con esperado o porCuenta; sin ellos es la de siempre', () => {
+    const deSiempre = createHash('sha256')
+      .update(JSON.stringify({ action: 'cancelOrder', method: 'DELETE', refs: { orderId: 'order-1' }, payload: { reason: null } }))
+      .digest('hex')
+    expect(fingerprint(cancelar({}))).toBe(deSiempre)
+    expect(fingerprint(cancelar({ esperado: { tableId: 'mesa-3' } }))).not.toBe(deSiempre)
+    expect(fingerprint(cancelar({ esperado: { tableId: 'mesa-3' } }))).not.toBe(fingerprint(cancelar({ esperado: { tableId: null } })))
+    const esperado = { destino: { tableId: null }, origenes: [{ orderId: 'order-2', tableId: 'mesa-3' }] }
+    expect(
+      new Set([fingerprint(unir({})), fingerprint(unir({ porCuenta: true })), fingerprint(unir({ porCuenta: true, esperado }))]).size,
+    ).toBe(3)
+  })
+
+  it('un esperado mal formado no es un manifiesto válido', () => {
+    expect(manifestSchema.safeParse(cancelar({ esperado: { tableId: 5 } })).success).toBe(false)
+    expect(manifestSchema.safeParse(unir({ porCuenta: false })).success).toBe(false)
+  })
+
+  it('el 409 ORDER_MOVED se guarda como recibo terminal REJECTED con sus orderIds', async () => {
+    const { ConflictError } = jest.requireActual('@/errors/AppError')
+    const posSyncIntentOriginal = (prismaMock as any).posSyncIntent
+    ;(prismaMock as any).posSyncIntent = {
+      findUnique: jest.fn().mockResolvedValue(null),
+      create: jest.fn().mockResolvedValue({ id: 'reserva-1' }),
+      update: jest.fn().mockResolvedValue({}),
+    }
+    prismaMock.$queryRaw.mockResolvedValue([] as any)
+    prismaMock.$transaction.mockImplementation(((cb: any) => cb(prismaMock)) as any)
+    prismaMock.order.findFirst.mockResolvedValue({ id: 'order-1' } as any)
+    try {
+      const reply = await executeHttpOperation(
+        {
+          venueId: 'v1',
+          actorId: 'staff-1',
+          operation: { version: 1, id: ID, deviceId: DEVICE } as any,
+          manifest: cancelar({ esperado: { tableId: 'mesa-3' } }) as any,
+        },
+        (async () => {
+          throw new ConflictError('Esa cuenta cambió de lugar; vuelve a elegirla.', 'ORDER_MOVED', { orderIds: ['order-1'] })
+        }) as any,
+      )
+      expect(reply).toMatchObject({
+        kind: 'TERMINAL',
+        envelope: { outcome: 'REJECTED', rejection: { status: 409, code: 'ORDER_MOVED', details: { orderIds: ['order-1'] } } },
+      })
+      const guardado = (prismaMock as any).posSyncIntent.create.mock.calls.find((c: any) => c[0].data.status === 'REJECTED')
+      expect(guardado[0].data).toMatchObject({
+        errorCode: 'ORDER_MOVED',
+        resultJson: { rejection: { details: { orderIds: ['order-1'] } } },
+      })
+    } finally {
+      ;(prismaMock as any).posSyncIntent = posSyncIntentOriginal
+    }
+  })
+})

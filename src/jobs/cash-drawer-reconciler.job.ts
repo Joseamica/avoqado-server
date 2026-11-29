@@ -67,6 +67,8 @@ export interface UnpostedCashPayment {
   tipAmount: unknown
   /** Rappi 2b: lo cobrado por cuenta de un tercero; su PAY_IN va a la misma sesión que la venta. */
   thirdPartyCashAmount?: unknown
+  /** Redondeo de efectivo: lo que la cajera cobró de más o de menos; el CASH_SALE repuesto lo suma (como al cobrar). */
+  cashRoundingAmount?: unknown
   processedById: string | null
   createdAt: Date
   /** Cambio: la elección durable manda sobre cualquier ventana/turno inferido, incluso si fue «sin caja». */
@@ -249,6 +251,8 @@ async function findUnpostedCashPaymentsDb(since: Date, until: Date, limit: numbe
       amount: true,
       tipAmount: true,
       thirdPartyCashAmount: true,
+      // Redondeo de efectivo: sin él la venta de $39.92 cobrada como $40.00 se repondría como $39.92 (sobrante falso al cerrar).
+      cashRoundingAmount: true,
       processedById: true,
       createdAt: true,
       posRawData: true,
@@ -260,7 +264,11 @@ async function findUnpostedCashPaymentsDb(since: Date, until: Date, limit: numbe
   // El anti-join ya se hizo en SQL: aquí no queda nada que filtrar, y se ahorra la consulta
   // extra que antes traía los `localId` de las 200 filas para descartarlas en memoria.
   const choices = new Map(candidatos.map(c => [c.id, c]))
-  return rows.map(({ posRawData, ...row }) => ({ ...row, ...choices.get(row.id), cajaDeLaVenta: cajaDeLaVentaDe(posRawData) })) as UnpostedCashPayment[]
+  return rows.map(({ posRawData, ...row }) => ({
+    ...row,
+    ...choices.get(row.id),
+    cajaDeLaVenta: cajaDeLaVentaDe(posRawData),
+  })) as UnpostedCashPayment[]
 }
 
 async function findUnpostedCashRefundsDb(since: Date, until: Date, limit: number): Promise<UnpostedCashPayment[]> {
@@ -352,6 +360,7 @@ export const defaults: Dependencies = {
       amount: p.amount as never,
       tipAmount: p.tipAmount as never,
       thirdPartyCashAmount: (p.thirdPartyCashAmount ?? null) as never,
+      cashRoundingAmount: (p.cashRoundingAmount ?? null) as never,
       method: p.method,
       fundsFlow: p.fundsFlow,
       tenderTypeId: p.tenderTypeId,

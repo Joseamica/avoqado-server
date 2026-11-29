@@ -1,0 +1,254 @@
+{
+  "pagina": "android/cobro/redondeo-de-efectivo",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "5799db48ffea56d1972a3f0ea33e4c87bdad70e9",
+  "version": "2.25.61-dev (rama feat/redondeo-de-efectivo)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
+      "linea": 266,
+      "cita": "text = \"Efectivo\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
+      "linea": 274,
+      "cita": "text = formatMoney(efectivoCents / 100.0),"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
+      "linea": 280,
+      "cita": "text = lineaDeRedondeo,"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 7238,
+      "cita": "fun lineaDeRedondeo(totalCents: Int): String? {"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/domain/RedondeoDeEfectivo.kt",
+      "linea": 39,
+      "cita": "return \"Redondeo $signo${formatMoneyFromCents(abs(r))} · $como\""
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/domain/RedondeoDeEfectivo.kt",
+      "linea": 35,
+      "cita": "ModoDeRedondeo.DOWN -> \"hacia abajo\""
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/domain/RedondeoDeEfectivo.kt",
+      "linea": 37,
+      "cita": "else -> \"al \\$0.50 más cercano\""
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
+      "linea": 342,
+      "cita": "efectivoCents = viewModel.efectivoACobrar(currentState.amount).first,"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
+      "linea": 130,
+      "cita": "val suggestions = remember(efectivoCents) { calculateCashSuggestions(efectivoCents) }"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
+      "linea": 318,
+      "cita": "text = \"Personalizado\","
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
+      "linea": 479,
+      "cita": "totalCents = efectivoCents,"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
+      "linea": 536,
+      "cita": "lineaDeRedondeo = com.avoqado.pos.payment.domain.lineaDeVentaYRedondeo(currentState.saleCents, currentState.roundingCents),"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/domain/RedondeoDeEfectivo.kt",
+      "linea": 50,
+      "cita": "if (r == 0) null else \"Venta ${formatMoneyFromCents(ventaCents)} · Redondeo ${importeDeRedondeo(r)}\""
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentResultScreen.kt",
+      "linea": 299,
+      "cita": "lineaDeRedondeo?.let {"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentResultScreen.kt",
+      "linea": 320,
+      "cita": "text = \"Cambio: ${formatMoney(changeCents / 100.0)}\","
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
+      "linea": 357,
+      "cita": "label = \"Ventas en efectivo\","
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
+      "linea": 363,
+      "cita": "ReportRow(label = \"Redondeo de efectivo\", value = CorteTicketBuilder.importeDelRedondeo(cifras.redondeoCents))"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
+      "linea": 372,
+      "cita": "label = \"Efectivo esperado\","
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/EndOfDayScreen.kt",
+      "linea": 194,
+      "cita": "ReportRow(label = \"Redondeo de efectivo\", value = com.avoqado.pos.cashdrawer.data.CorteTicketBuilder.importeDelRedondeo(it))"
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "payments:create",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 1013
+    },
+    {
+      "permiso": "payments:create",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 1972
+    }
+  ],
+  "plan": [],
+  "sinInternet": [
+    {
+      "afirmacion": "El modo se guarda en el aparato para cobrar sin red (sólo el de la sucursal activa)",
+      "archivo": "app/src/main/java/com/avoqado/pos/tpvsettings/data/TpvSettingsRepository.kt",
+      "linea": 439
+    },
+    {
+      "afirmacion": "El ajuste y su modo se guardan con la fila del cobro ANTES de la red",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 663
+    },
+    {
+      "afirmacion": "La cola de pagos guarda el ajuste y su modo (Room, v25)",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/data/local/database/PendingPaymentEntity.kt",
+      "linea": 105
+    },
+    {
+      "afirmacion": "El reenvío manda el ajuste guardado, no lo recalcula",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/data/CashPaymentRepository.kt",
+      "linea": 248
+    },
+    {
+      "afirmacion": "La cola de intentos manda el mismo ajuste firmado",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/data/sync/SyncOutbox.kt",
+      "linea": 764
+    },
+    {
+      "afirmacion": "Texto «Se sincronizará cuando haya conexión»",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentResultScreen.kt",
+      "linea": 250
+    },
+    {
+      "afirmacion": "El SERVIDOR sólo comprueba el ajuste con el modo con que el aparato lo calculó, nunca con el vigente",
+      "archivo": "avoqado-server/src/services/shared/redondeoDeEfectivo.ts",
+      "linea": 8
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "Problema: se cambia en el panel (el POS sólo lee el modo del SERVIDOR)",
+      "archivo": "app/src/main/java/com/avoqado/pos/tpvsettings/data/TpvSettingsRepository.kt",
+      "linea": 485
+    },
+    {
+      "ruta": "Problema: sólo el pago que liquida, sin plataforma ni máquina",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 7224
+    },
+    {
+      "ruta": "Problema: liquida la cuenta",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 7220
+    },
+    {
+      "ruta": "Problema: nunca a $0",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/domain/RedondeoDeEfectivo.kt",
+      "linea": 25
+    },
+    {
+      "ruta": "Problema: pedido de plataforma (Rappi «por cobrar»)",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/domain/OrigenDelCobro.kt",
+      "linea": 42
+    },
+    {
+      "ruta": "Problema: aviso del cambio cuando el SERVIDOR corrige el total",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 4539
+    },
+    {
+      "ruta": "Problema: texto «Devuelve $X más de cambio.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/data/model/PrecioQueVioElCliente.kt",
+      "linea": 56
+    },
+    {
+      "ruta": "Problema: texto «El cambio correcto es $Y: diste $X de más.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/data/model/PrecioQueVioElCliente.kt",
+      "linea": 58
+    },
+    {
+      "ruta": "Problema: el redondeo del corte con el mismo candado del conteo ciego",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
+      "linea": 361
+    },
+    {
+      "ruta": "Antes de empezar: el ticket impreso lleva el renglón «Redondeo:» (no probado: el aparato no tenía impresora)",
+      "archivo": "app/src/main/java/com/avoqado/pos/printing/receiptlayout/ReceiptLayoutInterpreter.kt",
+      "linea": 239
+    }
+  ],
+  "aparato": {
+    "estado": "PROBADO",
+    "aparato": "SUNMI OrderPAD 3 (CPAD) del laboratorio del Alien",
+    "version": "2.25.61-dev, copia de QA com.avoqado.pos.redondeo compilada de feat/redondeo-de-efectivo (5799db48), contra el SERVIDOR de QA de la rama (79defcaa1)",
+    "apkSha256": "94be247fbc8df5c658e254ac5fc9ccd113048904e77ccba5d4fda0b3bff544a8",
+    "fecha": "2026-11-28",
+    "fotos": [
+      "docs/audit/2026-11-27-redondeo-de-efectivo/full-testing/20a-metodos-NEAREST.png",
+      "docs/audit/2026-11-27-redondeo-de-efectivo/full-testing/20c-exito-NEAREST.png",
+      "docs/audit/2026-11-27-redondeo-de-efectivo/full-testing/22a-exito-NEAREST-50.png",
+      "docs/audit/2026-11-27-redondeo-de-efectivo/full-testing/24a-metodos-DOWN.png",
+      "docs/audit/2026-11-27-redondeo-de-efectivo/full-testing/24b-exito-DOWN.png",
+      "docs/audit/2026-11-27-redondeo-de-efectivo/full-testing/25a-metodos-sinred-DOWN.png",
+      "docs/audit/2026-11-27-redondeo-de-efectivo/full-testing/25b-exito-sinred-DOWN.png",
+      "docs/audit/2026-11-27-redondeo-de-efectivo/full-testing/28e-ultima-parte-metodos.png",
+      "docs/audit/2026-11-27-redondeo-de-efectivo/full-testing/28f-ultima-parte-exito.png",
+      "docs/audit/2026-11-27-redondeo-de-efectivo/full-testing/29b-corte-parcial.png",
+      "docs/audit/2026-11-27-redondeo-de-efectivo/full-testing/32-cierre-del-dia.png",
+      "docs/audit/2026-11-27-redondeo-de-efectivo/full-testing/30a-metodos-OFF.png"
+    ],
+    "filasCreadas": [
+      "11 Payment y 10 Order de prueba en la copia local de la base (venue demo «Avoqado Full»), p. ej. $39.92 con +$0.08 (Al más cercano) y $39.92 con −$0.42 (Hacia abajo), y su CASH_SALE en la caja"
+    ],
+    "nota": "$39.92 tecleado. Al más cercano: fila Efectivo $40.00 + «Redondeo +$0.08 · al $0.50 más cercano», total grande $39.92 (foto 1); con $50, «Venta $39.92 · Redondeo +$0.08» y «Cambio: $10.00» (fotos 2-3). Hacia abajo: $39.50, cambio $0.50 (fotos 4-5). Sin red de verdad: «Se sincronizará…» con $39.50 y «Venta $39.92 · Redondeo −$0.42», al volver 1 pago (fotos 6-7). Dividir: el abono de $20.26 exacto y la última parte $19.66 → $19.50 (fotos 8-9). Corte parcial: «Ventas en efectivo», «Redondeo de efectivo -$1.67» y «Efectivo esperado» (foto 10); cierre del día (foto 11). Apagado: sin línea gris (foto 12). El apkSha256 es el del único APK com.avoqado.pos.redondeo de la Mac (compilado el 28-nov a las 19:25, antes del recorrido). Ticket impreso NO PROBADO (sin impresora). Reporte: docs/audit/2026-11-27-redondeo-de-efectivo/full-testing/report.md."
+  },
+  "codex": {
+    "lote": 1,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

@@ -10,6 +10,7 @@ import { PaymentMethod, Prisma, TransactionStatus } from '@prisma/client'
 import { filtroPorFolio } from '@/services/shared/filtroPorFolio'
 import { NotFoundError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
+import { etiquetaDeFicha } from '../../utils/etiquetaDeCuenta'
 import { isCustomerAssignableSale, type CustomerAttributionActor } from '../shared/customerAttributionPolicy'
 import { listRefundsForPayment } from '../dashboard/refund.dashboard.service'
 import { chargedTotalDe, leerCobradoDeLaOrden } from '../fiscal/cobradoDeLaOrden'
@@ -104,7 +105,9 @@ export async function getTransactions(venueId: string, page: number, pageSize: n
             orderNumber: true,
             // D4 (mesas40): la reimpresión dice «Mesa N» / «Para llevar» como el ticket del cobro.
             type: true,
-            table: { select: { number: true } },
+            // La ficha de barra enseña el nombre de la cuenta (`etiqueta`).
+            customerName: true,
+            table: { select: { number: true, isTabSlot: true } },
           },
         },
         processedBy: {
@@ -147,6 +150,8 @@ export async function getTransactions(venueId: string, page: number, pageSize: n
       // Aditivos (D4, mesas40): opcionales; sin orden o sin mesa, null.
       orderType: p.order?.type ?? null,
       tableNumber: p.order?.table?.number ?? null,
+      // Aditivo (fichas de barra): el mismo texto que cocina y el detalle de la orden («Juan», «Mesa 5»); sin orden o sin mesa, null.
+      etiqueta: p.order ? etiquetaDeFicha(p.order) : null,
       // Aditivo (1b Q28): las apps lo nombran «Tarjeta de regalo».
       esSaldoDeTarjeta: isGiftCardTenderKind(p.tenderType?.systemKind),
       // Aditivo (saldo a favor): sólo en la devolución a saldo; «Devuelto con: Saldo a favor (nombre)».
@@ -181,6 +186,8 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
       id: true,
       amount: true,
       tipAmount: true,
+      // Redondeo de efectivo: la reimpresión del POS imprime el renglón «Redondeo» (la venta sigue exacta).
+      cashRoundingAmount: true,
       method: true,
       source: true,
       externalSource: true,
@@ -220,7 +227,7 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
           orderNumber: true,
           // D4 (mesas40): la reimpresión dice «Mesa N» / «Para llevar» como el ticket del cobro.
           type: true,
-          table: { select: { number: true } },
+          table: { select: { number: true, isTabSlot: true } },
           items: {
             select: {
               id: true,
@@ -341,6 +348,8 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
       isCustomerAssignableSale(payment, payment.order) && !payment.order?.customerId && !payment.order?.orderCustomers?.[0],
     amount: Number(payment.amount),
     tipAmount: Number(payment.tipAmount),
+    // Aditivo (redondeo de efectivo): pesos con signo; 0 si no hubo. Lo que entró al cajón = amount + tipAmount + cashRoundingAmount.
+    cashRoundingAmount: Number(payment.cashRoundingAmount ?? 0),
     method: payment.method,
     status: payment.status,
     cardBrand: payment.cardBrand,
@@ -353,6 +362,8 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
     // Aditivos (D4, mesas40): opcionales; sin orden o sin mesa, null.
     orderType: payment.order?.type ?? null,
     tableNumber: payment.order?.table?.number ?? null,
+    // Aditivo (fichas de barra): la reimpresión dice «Juan» como el recibo del cobro (mismo texto que cocina y el detalle de la orden).
+    etiqueta: payment.order ? etiquetaDeFicha(payment.order) : null,
     remainingRefundable,
     remainingRefundableSale,
     remainingRefundableTip,
