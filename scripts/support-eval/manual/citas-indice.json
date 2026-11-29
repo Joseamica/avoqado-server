@@ -417,6 +417,10 @@
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
       },
       {
+        "pagina": "android/mesas/pagar-mesa-con-varias-formas",
+        "sourceRef": "11cd60cab72e992218a90452ee45c6cc1c098e00"
+      },
+      {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
         "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
       },
@@ -427,6 +431,10 @@
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
         "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+      },
+      {
+        "pagina": "windows/mesas/pagar-mesa-con-varias-formas",
+        "sourceRef": "11cd60cab72e992218a90452ee45c6cc1c098e00"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/core/data/network/ForbiddenInterceptor.kt": [
@@ -2305,12 +2313,20 @@
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
       },
       {
+        "pagina": "android/mesas/pagar-mesa-con-varias-formas",
+        "sourceRef": "11cd60cab72e992218a90452ee45c6cc1c098e00"
+      },
+      {
         "pagina": "windows/cobro/cobrar-con-terminal",
         "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
       },
       {
         "pagina": "windows/lealtad/sello-que-no-se-sumo",
         "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+      },
+      {
+        "pagina": "windows/mesas/pagar-mesa-con-varias-formas",
+        "sourceRef": "11cd60cab72e992218a90452ee45c6cc1c098e00"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/data/model/PaymentModels.kt": [
@@ -2409,6 +2425,16 @@
         "sourceRef": "c08d1cdd24dca7a7d172cce44d8a88fd94ab4081"
       }
     ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/payment/presentation/PagosDelCobro.kt": [
+      {
+        "pagina": "android/mesas/pagar-mesa-con-varias-formas",
+        "sourceRef": "11cd60cab72e992218a90452ee45c6cc1c098e00"
+      },
+      {
+        "pagina": "windows/mesas/pagar-mesa-con-varias-formas",
+        "sourceRef": "11cd60cab72e992218a90452ee45c6cc1c098e00"
+      }
+    ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt": [
       {
         "pagina": "android/cobro/agregar-propina",
@@ -2441,6 +2467,10 @@
       {
         "pagina": "android/lealtad/sello-que-no-se-sumo",
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+      },
+      {
+        "pagina": "android/mesas/pagar-mesa-con-varias-formas",
+        "sourceRef": "11cd60cab72e992218a90452ee45c6cc1c098e00"
       },
       {
         "pagina": "android/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
@@ -2481,6 +2511,10 @@
       {
         "pagina": "windows/lealtad/sello-que-no-se-sumo",
         "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+      },
+      {
+        "pagina": "windows/mesas/pagar-mesa-con-varias-formas",
+        "sourceRef": "11cd60cab72e992218a90452ee45c6cc1c098e00"
       },
       {
         "pagina": "windows/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
@@ -2531,6 +2565,10 @@
       {
         "pagina": "android/lealtad/sello-que-no-se-sumo",
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+      },
+      {
+        "pagina": "android/mesas/pagar-mesa-con-varias-formas",
+        "sourceRef": "11cd60cab72e992218a90452ee45c6cc1c098e00"
       },
       {
         "pagina": "android/ordenes/cambiar-o-quitar-articulos-del-carrito",
@@ -2585,6 +2623,10 @@
         "sourceRef": "e7d51ad0634df24ba3522a7364884567fd82009d"
       },
       {
+        "pagina": "windows/mesas/pagar-mesa-con-varias-formas",
+        "sourceRef": "11cd60cab72e992218a90452ee45c6cc1c098e00"
+      },
+      {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
         "sourceRef": "58cc8cbabe4456cf7f493b7c2d1f05eaf100b3b2"
       },
@@ -2613,6 +2655,10 @@
       {
         "pagina": "android/cobro/dividir-la-cuenta",
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+      },
+      {
+        "pagina": "android/mesas/pagar-mesa-con-varias-formas",
+        "sourceRef": "11cd60cab72e992218a90452ee45c6cc1c098e00"
       },
       {
         "pagina": "android/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
@@ -2645,6 +2691,10 @@
       {
         "pagina": "windows/maquina-de-efectivo/cobrar-en-la-maquina-de-efectivo",
         "sourceRef": "e7d51ad0634df24ba3522a7364884567fd82009d"
+      },
+      {
+        "pagina": "windows/mesas/pagar-mesa-con-varias-formas",
+        "sourceRef": "11cd60cab72e992218a90452ee45c6cc1c098e00"
       },
       {
         "pagina": "windows/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
@@ -2771,12 +2821,20 @@
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
       },
       {
+        "pagina": "android/mesas/pagar-mesa-con-varias-formas",
+        "sourceRef": "11cd60cab72e992218a90452ee45c6cc1c098e00"
+      },
+      {
         "pagina": "windows/cobro/cobrar-con-el-teclado",
         "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
       },
       {
         "pagina": "windows/cobro/cobrar-con-terminal",
         "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+      },
+      {
+        "pagina": "windows/mesas/pagar-mesa-con-varias-formas",
+        "sourceRef": "11cd60cab72e992218a90452ee45c6cc1c098e00"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/presentation/TipSelectionScreen.kt": [
@@ -4337,6 +4395,16 @@
         "sourceRef": "c08d1cdd24dca7a7d172cce44d8a88fd94ab4081"
       }
     ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/tables/presentation/SaldoSinRed.kt": [
+      {
+        "pagina": "android/mesas/pagar-mesa-con-varias-formas",
+        "sourceRef": "11cd60cab72e992218a90452ee45c6cc1c098e00"
+      },
+      {
+        "pagina": "windows/mesas/pagar-mesa-con-varias-formas",
+        "sourceRef": "11cd60cab72e992218a90452ee45c6cc1c098e00"
+      }
+    ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt": [
       {
         "pagina": "android/cobro/dar-descuento-o-cortesia",
@@ -4361,6 +4429,10 @@
       {
         "pagina": "android/mesas/cliente-y-comensales-de-la-mesa",
         "sourceRef": "78e5372f37ed7791d86fc1fe621d4a073e5a09ff"
+      },
+      {
+        "pagina": "android/mesas/pagar-mesa-con-varias-formas",
+        "sourceRef": "11cd60cab72e992218a90452ee45c6cc1c098e00"
       },
       {
         "pagina": "android/mesas/tiempos-cocina-y-liberar",
@@ -4389,6 +4461,10 @@
       {
         "pagina": "windows/mesas/cliente-y-comensales-de-la-mesa",
         "sourceRef": "78e5372f37ed7791d86fc1fe621d4a073e5a09ff"
+      },
+      {
+        "pagina": "windows/mesas/pagar-mesa-con-varias-formas",
+        "sourceRef": "11cd60cab72e992218a90452ee45c6cc1c098e00"
       },
       {
         "pagina": "windows/mesas/tiempos-cocina-y-liberar",
@@ -4471,6 +4547,10 @@
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
       },
       {
+        "pagina": "android/mesas/pagar-mesa-con-varias-formas",
+        "sourceRef": "11cd60cab72e992218a90452ee45c6cc1c098e00"
+      },
+      {
         "pagina": "windows/lealtad/canjear-puntos",
         "sourceRef": "c08d1cdd24dca7a7d172cce44d8a88fd94ab4081"
       },
@@ -4485,6 +4565,10 @@
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
         "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+      },
+      {
+        "pagina": "windows/mesas/pagar-mesa-con-varias-formas",
+        "sourceRef": "11cd60cab72e992218a90452ee45c6cc1c098e00"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/tables/presentation/TablesViewModel.kt": [
@@ -5025,6 +5109,10 @@
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
       },
       {
+        "pagina": "android/mesas/pagar-mesa-con-varias-formas",
+        "sourceRef": "11cd60cab72e992218a90452ee45c6cc1c098e00"
+      },
+      {
         "pagina": "android/mesas/tiempos-cocina-y-liberar",
         "sourceRef": "9ffba05b58cda839dd74906ede1cca3847653a42"
       },
@@ -5179,6 +5267,10 @@
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
         "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+      },
+      {
+        "pagina": "windows/mesas/pagar-mesa-con-varias-formas",
+        "sourceRef": "11cd60cab72e992218a90452ee45c6cc1c098e00"
       },
       {
         "pagina": "windows/mesas/tiempos-cocina-y-liberar",

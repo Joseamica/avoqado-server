@@ -29,7 +29,7 @@ Abre la cuenta desde *Mesas*. Para cobrar en partes hace falta internet. Si aún
 
 1. En *Mesas*, abre la cuenta y toca *Pagar*. Si aparece la propina, el porcentaje se calcula sobre el total de la cuenta. También puedes ponerla después con *+ Agregar propina*.
 2. En *Monto*, escribe lo que el cliente quiere pagar ahora. Para cobrar todo lo que falta, deja el monto que aparece.
-3. Elige *Efectivo*, *Tarjeta* u *Otro método*. Para *Tarjeta*, selecciona la terminal y completa el cobro ahí. Si pagan todo en efectivo, puedes tocar una sugerencia de efectivo para registrar lo recibido en un toque. Usa F5 para efectivo o F4 para tarjeta.
+3. Elige *Efectivo* (F5), *Tarjeta* (F4) u *Otro método*. Con tarjeta, selecciona la terminal y cobra ahí. Si pagan todo en efectivo, toca la sugerencia que coincida con lo recibido.
 4. Después de cada abono, mira *Pagos* y *Por pagar* en la misma pantalla. Usa el nuevo saldo para registrar la siguiente parte. Si diste cambio, toca *Entendido* en el aviso de *Cambio*.
 5. Cuando la cuenta quede pagada, el POS muestra el resultado final. El recibo de la cuenta desglosa los pagos.
 
