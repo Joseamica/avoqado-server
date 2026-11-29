@@ -201,8 +201,8 @@ describe('B2 Task 10 · lista de precios y ofertas públicas con la versión del
     expect(conV2.body.data).toMatchObject({ slug: 'plan-basico', purchaseAvailable: false })
   })
 
-  it('🔴 b2-r3 #8: sin versión del editor, la selección con offerVersion "x" o null → como hoy (el campo se ignora)', async () => {
-    for (const offerVersion of ['x', null, 7]) {
+  it('🔴 b2-r3 #8: sin versión del editor, la selección con offerVersion "x", null o 1 → como hoy (el campo se ignora)', async () => {
+    for (const offerVersion of ['x', null, 1]) {
       const res = await elegir({ nombre: 'Prospecto', ids: ['CFDI'], offerVersion })
       expect(res.status).toBe(200)
       expect(res.body.data).toEqual({ best: { kind: 'SUELTO', totalCents: 22900, extras: [] }, savingsCents: 0, chosen: ['CFDI'] })
@@ -210,5 +210,12 @@ describe('B2 Task 10 · lista de precios y ofertas públicas con la versión del
     expect(send).toHaveBeenCalledTimes(3)
     const lista = await request(app).get('/api/v1/public/price-list').expect(200)
     expect(lista.body.data).not.toHaveProperty('offerVersion')
+  })
+
+  it('🔴 b5b-r2 #2: sin versión del editor, una pestaña que cita una (entero ≥ 2) → 409 PRICE_LIST_CHANGED y no se manda nada', async () => {
+    const res = await elegir({ nombre: 'Prospecto', ids: ['CFDI'], offerVersion: 7 })
+    expect(res.status).toBe(409)
+    expect(res.body).toMatchObject({ code: 'PRICE_LIST_CHANGED' })
+    expect(send).not.toHaveBeenCalled()
   })
 })
