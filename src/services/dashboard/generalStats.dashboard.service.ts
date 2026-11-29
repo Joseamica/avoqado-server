@@ -237,12 +237,12 @@ async function generateExtraMetrics(venueId: string, fromDate: Date, toDate: Dat
 async function generateTablePerformance(venueId: string, fromDate: Date, toDate: Date) {
   // Antes: todas las órdenes del rango con su mesa, reducidas en Node. El GROUP BY
   // devuelve una fila por mesa; las órdenes sin mesa quedan fuera (INNER JOIN),
-  // igual que el `if (order.table)` de siempre.
+  // igual que el `if (order.table)` de siempre, y también las de fichas de barra (no son mesas).
   const rows = await prisma.$queryRaw<Array<{ tableId: string; tableNumber: string; totalSales: Prisma.Decimal; orderCount: number }>>`
     SELECT t."id" AS "tableId", t."number" AS "tableNumber",
            SUM(o."total") AS "totalSales", COUNT(*)::int AS "orderCount"
     FROM "Order" o
-    JOIN "Table" t ON t."id" = o."tableId"
+    JOIN "Table" t ON t."id" = o."tableId" AND t."isTabSlot" = false
     WHERE ${orderScope(venueId, fromDate, toDate)}
     GROUP BY t."id", t."number"
     ORDER BY SUM(o."total") DESC, t."id"

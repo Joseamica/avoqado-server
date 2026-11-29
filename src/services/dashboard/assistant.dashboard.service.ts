@@ -1448,10 +1448,12 @@ ${JSON.stringify(liveData, null, 2)}`
       })
 
       // Obtener información de mesas
+      // Sin fichas de barra (cuentas con nombre): no son mesas.
       const mesasInfo = await prisma.table.aggregate({
         where: {
           venueId,
           active: true,
+          isTabSlot: false,
         },
         _count: {
           id: true,
@@ -1468,6 +1470,7 @@ ${JSON.stringify(liveData, null, 2)}`
           tableId: {
             not: null,
           },
+          table: { is: { isTabSlot: false } },
         },
       })
 

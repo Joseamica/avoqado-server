@@ -1,4 +1,5 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { etiquetaDeCuenta } from '../../utils/etiquetaDeCuenta'
 import { z } from 'zod'
 import { OrderStatus, OrderType, TransactionStatus } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
@@ -399,7 +400,8 @@ export function registerOrderTools(server: McpServer, scope: McpScope) {
             remainingBalance: true,
             covers: true,
             createdAt: true,
-            table: { select: { number: true } },
+            customerName: true,
+            table: { select: { number: true, isTabSlot: true } },
             venue: { select: { name: true } },
             _count: { select: { items: true } },
           },
@@ -420,6 +422,7 @@ export function registerOrderTools(server: McpServer, scope: McpScope) {
           orderNumber: o.orderNumber,
           venue: o.venue?.name ?? null,
           table: o.table?.number ?? null,
+          tableLabel: etiquetaDeCuenta(o), // aditivo: una ficha de barra enseña el nombre de la cuenta
           covers: o.covers,
           type: o.type,
           status: o.status,
@@ -479,7 +482,8 @@ export function registerOrderTools(server: McpServer, scope: McpScope) {
             total: true,
             createdAt: true,
             venue: { select: { name: true } },
-            table: { select: { number: true } },
+            customerName: true,
+            table: { select: { number: true, isTabSlot: true } },
           },
           orderBy: { createdAt: 'desc' },
           take: limit,
@@ -495,6 +499,7 @@ export function registerOrderTools(server: McpServer, scope: McpScope) {
           orderNumber: o.orderNumber,
           venue: o.venue?.name ?? null,
           table: o.table?.number ?? null,
+          tableLabel: etiquetaDeCuenta(o), // aditivo: una ficha de barra enseña el nombre de la cuenta
           type: o.type,
           status: o.status,
           paymentStatus: o.paymentStatus,

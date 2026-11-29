@@ -156,7 +156,9 @@ describe('order-table.tpv.controller — mergeOrders', () => {
 
     await controller.mergeOrders(req, mockRes())
 
-    expect(mergeOrdersMock).toHaveBeenCalledWith(prismaMock, 'venue-a', 'orden-destino', 'orden-origen', 'staff-real')
+    expect(mergeOrdersMock).toHaveBeenCalledWith(prismaMock, 'venue-a', 'orden-destino', 'orden-origen', 'staff-real', {
+      porCuenta: false,
+    })
   })
 
   it('delega los argumentos en el orden exacto (venueId, targetOrderId, sourceOrderId, staffId)', async () => {
@@ -169,7 +171,14 @@ describe('order-table.tpv.controller — mergeOrders', () => {
 
     await controller.mergeOrders(req, mockRes())
 
-    expect(mergeOrdersMock.mock.calls[0]).toEqual([prismaMock, 'venue-a', 'orden-destino', 'orden-origen', 'staff-real'])
+    expect(mergeOrdersMock.mock.calls[0]).toEqual([
+      prismaMock,
+      'venue-a',
+      'orden-destino',
+      'orden-origen',
+      'staff-real',
+      { porCuenta: false },
+    ])
   })
 
   // 🔴 El guard importante: sourceOrderId ausente se rechaza EN EL CONTROLLER,
@@ -240,6 +249,48 @@ describe('order-table.tpv.controller — mergeOrders', () => {
       success: true,
       data: { target: { id: 't' }, merged: { id: 'orden-origen' }, tableFreed: false },
     })
+  })
+})
+
+// r5 #1 (también en la TPV, ruling del controlador): una TPV vieja no manda la marca; una ficha con dos cuentas vivas no se une (409),
+// nunca se mezclan dos clientes. Con `porCuenta: true`, como siempre.
+describe('order-table.tpv.controller — mergeOrders · porCuenta (fichas de barra)', () => {
+  const req = (body: Record<string, unknown>): any => ({
+    params: { venueId: 'venue-a', orderId: 'orden-destino' },
+    body: { sourceOrderId: 'orden-origen', ...body },
+    authContext: { userId: 'staff-real' },
+  })
+
+  it('con porCuenta: true ⇒ la fusión lo recibe', async () => {
+    mergeOrdersMock.mockResolvedValue({ data: {}, tpvTableFreed: false })
+    await controller.mergeOrders(req({ porCuenta: true }), mockRes())
+    expect(mergeOrdersMock.mock.calls[0][5]).toEqual({ porCuenta: true })
+  })
+
+  it('el rechazo de TPV vieja ⇒ 409 TAB_SLOT_MERGE_NEEDS_UPDATE', async () => {
+    mergeOrdersMock.mockRejectedValue(
+      new ConflictError('Actualiza la app para unir cuentas de barra separadas', 'TAB_SLOT_MERGE_NEEDS_UPDATE'),
+    )
+    const res = mockRes()
+    await controller.mergeOrders(req({}), res)
+    expect(res.status).toHaveBeenCalledWith(409)
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'TAB_SLOT_MERGE_NEEDS_UPDATE' }))
+  })
+
+  // Ola 4: el SERVIDOR es el juez; la TPV también puede mandar dónde vio las cuentas.
+  it('con esperado ⇒ la fusión lo recibe', async () => {
+    mergeOrdersMock.mockResolvedValue({ data: {}, tpvTableFreed: false })
+    const esperado = { destino: { tableId: 'mesa-1' }, origenes: [{ orderId: 'orden-origen', tableId: null }] }
+    await controller.mergeOrders(req({ porCuenta: true, esperado }), mockRes())
+    expect(mergeOrdersMock.mock.calls[0][5]).toEqual({ porCuenta: true, esperado })
+  })
+
+  it('con esperado mal formado ⇒ 400 INVALID_PAYLOAD y no une', async () => {
+    const res = mockRes()
+    await controller.mergeOrders(req({ esperado: { destino: { tableId: 'mesa-1' }, origenes: [] } }), res)
+    expect(res.status).toHaveBeenCalledWith(400)
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'INVALID_PAYLOAD' }))
+    expect(mergeOrdersMock).not.toHaveBeenCalled()
   })
 })
 

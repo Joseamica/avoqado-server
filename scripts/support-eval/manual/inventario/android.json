@@ -2979,6 +2979,16 @@
       "paginas": ["android/impresoras/pantalla-de-cocina-sin-internet"]
     },
     {
+      "id": "accion:nav:MainTab.TABLES.route/abrir-cuenta-sin-mesa",
+      "tipo": "accion",
+      "nombre": "+ Abrir cuenta",
+      "origen": "app/src/main/java/com/avoqado/pos/tables/presentation/ColumnaSinMesa.kt:46",
+      "quienLaVe": "Quien entra a Mesas con el permiso de abrir mesa (tables:update, app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt:184) y el plan con TABLE_SERVICE (app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt:150).",
+      "paginas": [
+        "android/mesas/abrir-cuenta-sin-mesa"
+      ]
+    },
+    {
       "id": "accion:nav:MainTab.MORE.route/reimprimir-un-retiro",
       "tipo": "accion",
       "nombre": "Reimprimir retiro",
