@@ -1,5 +1,6 @@
 import { Request, Response } from 'express'
 import * as orderMobileService from '../../services/mobile/order.mobile.service'
+import { esperadoDeUnir } from '../../services/shared/lugarEsperado'
 import * as serviceChargeMobileService from '../../services/mobile/service-charge.mobile.service'
 import prisma from '../../utils/prismaClient'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
@@ -122,7 +123,8 @@ export async function mergeOrders(req: Request, res: Response): Promise<void> {
     }
 
     // Fichas de barra: sin `porCuenta: true` (TPV vieja), una ficha con dos cuentas vivas no se une (409); nunca mezcla dos clientes.
-    const unir = { porCuenta: req.body?.porCuenta === true }
+    // Ola 4: `esperado` = dónde vio la TPV el destino y el origen (409 ORDER_MOVED si cambiaron); mal formado ⇒ 400.
+    const unir = { porCuenta: req.body?.porCuenta === true, esperado: esperadoDeUnir(req.body?.esperado, sourceOrderId) }
     const result = await withDeadlockRetry(
       tx => orderMobileService.mergeOrdersInTransaction(tx, venueId, orderId, sourceOrderId, staffId, unir),
       { etiqueta: 'mergeOrders', ...ORDER_LOCK_WAIT_BUDGET },

@@ -276,6 +276,22 @@ describe('order-table.tpv.controller — mergeOrders · porCuenta (fichas de bar
     expect(res.status).toHaveBeenCalledWith(409)
     expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'TAB_SLOT_MERGE_NEEDS_UPDATE' }))
   })
+
+  // Ola 4: el SERVIDOR es el juez; la TPV también puede mandar dónde vio las cuentas.
+  it('con esperado ⇒ la fusión lo recibe', async () => {
+    mergeOrdersMock.mockResolvedValue({ data: {}, tpvTableFreed: false })
+    const esperado = { destino: { tableId: 'mesa-1' }, origenes: [{ orderId: 'orden-origen', tableId: null }] }
+    await controller.mergeOrders(req({ porCuenta: true, esperado }), mockRes())
+    expect(mergeOrdersMock.mock.calls[0][5]).toEqual({ porCuenta: true, esperado })
+  })
+
+  it('con esperado mal formado ⇒ 400 INVALID_PAYLOAD y no une', async () => {
+    const res = mockRes()
+    await controller.mergeOrders(req({ esperado: { destino: { tableId: 'mesa-1' }, origenes: [] } }), res)
+    expect(res.status).toHaveBeenCalledWith(400)
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'INVALID_PAYLOAD' }))
+    expect(mergeOrdersMock).not.toHaveBeenCalled()
+  })
 })
 
 describe('order-table.tpv.controller — cancelOrder', () => {

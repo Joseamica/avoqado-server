@@ -43,6 +43,7 @@ import {
 } from '../../middlewares/checkTableOwnership.middleware'
 import * as tableService from '../tpv/table.tpv.service'
 import { nombreDeCuentaDe } from '../tpv/fichas.service'
+import { esperadoDeAnular, esperadoDeUnir } from '../shared/lugarEsperado'
 import * as orderTpvService from '../tpv/order.tpv.service'
 import * as orderMobileService from './order.mobile.service'
 import { logAction } from '../dashboard/activity-log.service'
@@ -2205,13 +2206,14 @@ async function applyOrderMutation(
       break
     }
     case 'CANCEL_ORDER': {
-      await orderMobileService.cancelOrder(
-        venueId,
-        orderId,
-        typeof p.reason === 'string' ? p.reason : undefined,
-        staffId,
-        dejarHuella ? (tx, cancelada) => dejarHuella(tx, cancelada) : undefined,
-      )
+      // Ola 4: dónde vio la cuenta el POS (`esperado: { tableId }`); sin él, la llamada de hoy.
+      const esperado = esperadoDeAnular(p.esperado)
+      const huella: Parameters<typeof orderMobileService.cancelOrder>[4] = dejarHuella
+        ? (tx, cancelada) => dejarHuella(tx, cancelada)
+        : undefined
+      const reason = typeof p.reason === 'string' ? p.reason : undefined
+      if (esperado) await orderMobileService.cancelOrder(venueId, orderId, reason, staffId, huella, esperado)
+      else await orderMobileService.cancelOrder(venueId, orderId, reason, staffId, huella)
       break
     }
     case 'MOVE_ORDER': {
@@ -2567,6 +2569,7 @@ async function applySplitBySeat(
  *   orderId | localOrderId,                    // cheque DESTINO (sobrevive)
  *   sourceOrderId | sourceLocalOrderId,        // cheque ORIGEN (se absorbe)
  *   porCuenta?,                                // true: el POS nuevo une cuenta por cuenta (fichas de barra)
+ *   esperado?: { destino: { tableId }, origenes: [{ orderId, tableId }] }, // Ola 4: dónde los vio (409 ORDER_MOVED)
  * }
  *
  * Ambos lados aceptan id local porque offline se pueden fusionar dos cheques
@@ -2594,7 +2597,11 @@ async function applyMergeOrders(
   await assertOwnership(venueId, staffId, sourceOrderId)
 
   // El POS nuevo une cuenta por cuenta (`porCuenta: true`); sin la marca, el 409 de POS viejo sale REJECTED (no es transitorio).
-  await orderMobileService.mergeOrders(venueId, targetOrderId, sourceOrderId, staffId, { porCuenta: intent.payload.porCuenta === true })
+  // Ola 4: `esperado` (dónde los vio el POS); mal formado ⇒ REJECTED INVALID_PAYLOAD, y ORDER_MOVED también es definitivo.
+  await orderMobileService.mergeOrders(venueId, targetOrderId, sourceOrderId, staffId, {
+    porCuenta: intent.payload.porCuenta === true,
+    esperado: esperadoDeUnir(intent.payload.esperado, sourceOrderId),
+  })
   const current = await prisma.order.findFirst({ where: { id: targetOrderId, venueId }, select: { version: true } })
   return {
     id: intent.id,

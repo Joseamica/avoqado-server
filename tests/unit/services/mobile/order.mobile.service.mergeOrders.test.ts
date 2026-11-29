@@ -228,4 +228,30 @@ describe('mergeOrders frees the source table even when the source order came fro
       await expect(mergeOrders(VENUE_ID, TARGET_ID, SPLIT_CHILD_SOURCE_ID, 'staff-1')).resolves.toBeDefined()
     })
   })
+
+  // Ola 4: el POS manda dónde vio el destino y el origen; si el origen ya no está ahí ⇒ 409 ORDER_MOVED y no se une nada.
+  describe('esperado (Ola 4)', () => {
+    it('destino y origen en su lugar ⇒ une', async () => {
+      const esperado = { destino: { tableId: null }, origenes: [{ orderId: SPLIT_CHILD_SOURCE_ID, tableId: SOURCE_TABLE_ID }] }
+      await expect(mergeOrders(VENUE_ID, TARGET_ID, SPLIT_CHILD_SOURCE_ID, 'staff-1', { porCuenta: true, esperado })).resolves.toBeDefined()
+      expect(prismaMock.orderItem.updateMany).toHaveBeenCalled()
+    })
+
+    it('el origen se movió a otra mesa ⇒ 409 ORDER_MOVED y nada se une', async () => {
+      const esperado = { destino: { tableId: null }, origenes: [{ orderId: SPLIT_CHILD_SOURCE_ID, tableId: 'otra-mesa' }] }
+      await expect(mergeOrders(VENUE_ID, TARGET_ID, SPLIT_CHILD_SOURCE_ID, 'staff-1', { porCuenta: true, esperado })).rejects.toMatchObject(
+        { statusCode: 409, code: 'ORDER_MOVED', details: { orderIds: [SPLIT_CHILD_SOURCE_ID] } },
+      )
+      expect(prismaMock.orderItem.updateMany).not.toHaveBeenCalled()
+      expect(prismaMock.order.update).not.toHaveBeenCalled()
+    })
+
+    it('el destino se movió ⇒ 409 ORDER_MOVED con su id', async () => {
+      const esperado = { destino: { tableId: 'mesa-9' }, origenes: [{ orderId: SPLIT_CHILD_SOURCE_ID, tableId: SOURCE_TABLE_ID }] }
+      await expect(mergeOrders(VENUE_ID, TARGET_ID, SPLIT_CHILD_SOURCE_ID, 'staff-1', { porCuenta: true, esperado })).rejects.toMatchObject(
+        { code: 'ORDER_MOVED', details: { orderIds: [TARGET_ID] } },
+      )
+      expect(prismaMock.orderItem.updateMany).not.toHaveBeenCalled()
+    })
+  })
 })

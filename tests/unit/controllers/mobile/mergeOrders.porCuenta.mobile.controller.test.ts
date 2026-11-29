@@ -37,4 +37,17 @@ describe('Unir del POS: porCuenta', () => {
     expect(next).not.toHaveBeenCalled()
     expect(mergeMock).toHaveBeenCalledWith('venue-1', 'destino', 'origen', 's', { porCuenta: esperado })
   })
+
+  // Ola 4: `esperado` viaja a la fusión; mal formado ⇒ 400 sin unir.
+  it('con esperado ⇒ la fusión lo recibe', async () => {
+    const esperado = { destino: { tableId: null }, origenes: [{ orderId: 'origen', tableId: 'ficha-1' }] }
+    await mergeOrders(req({ sourceOrderId: 'origen', porCuenta: true, esperado }), res(), next)
+    expect(mergeMock).toHaveBeenCalledWith('venue-1', 'destino', 'origen', 's', { porCuenta: true, esperado })
+  })
+
+  it('con esperado mal formado ⇒ 400 INVALID_PAYLOAD y no une', async () => {
+    await mergeOrders(req({ sourceOrderId: 'origen', esperado: { origenes: [] } }), res(), next)
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 400, code: 'INVALID_PAYLOAD' }))
+    expect(mergeMock).not.toHaveBeenCalled()
+  })
 })

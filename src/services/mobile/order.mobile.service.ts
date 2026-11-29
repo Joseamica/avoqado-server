@@ -111,6 +111,7 @@ import { DESCUENTO_DEL_CLIENTE_SIN_AUTORIZACION, textoDelDescuentoSinPermiso } f
 import { leerAutorizacionDelDescuentoConTope } from './permission-override.mobile.service'
 import { membresiaDeQuienLlama } from '../tpv/discount.tpv.service'
 import { FICHA_SOLO_SE_ABRE, nombreDeFicha, rechazarSiEsFicha, rechazarUnionDePosViejo } from '../tpv/fichas.service'
+import { exigirLugarEsperado, type EsperadoDeAnular, type EsperadoDeUnir } from '../shared/lugarEsperado'
 import {
   apartarClientesDelFiado,
   clienteDelFiado,
@@ -4075,8 +4076,11 @@ export async function mergeOrdersInTransaction(
   targetOrderId: string,
   sourceOrderId: string,
   staffId?: string,
-  /** Rutas de unir del POS (y su cola) y de la TPV: `porCuenta` = el cliente une cuenta por cuenta (`rechazarUnionDePosViejo`). El MCP no lo pasa. */
-  unir?: { porCuenta: boolean },
+  /**
+   * Rutas de unir del POS (y su cola) y de la TPV: `porCuenta` = el cliente une cuenta por cuenta (`rechazarUnionDePosViejo`);
+   * `esperado` (Ola 4) = dónde vio el destino y el origen (`exigirLugarEsperado`). El MCP no lo pasa.
+   */
+  unir?: { porCuenta: boolean; esperado?: EsperadoDeUnir },
 ) {
   if (targetOrderId === sourceOrderId) {
     throw new BadRequestError('No se puede fusionar una cuenta consigo misma')
@@ -4101,6 +4105,9 @@ export async function mergeOrdersInTransaction(
     }
     throw error
   }
+  // Ola 4: bajo ese mismo candado y antes de escribir, el destino y el origen siguen vivos donde el POS los vio (409 ORDER_MOVED).
+  if (unir?.esperado)
+    await exigirLugarEsperado(tx, venueId, [{ orderId: targetOrderId, tableId: unir.esperado.destino.tableId }, ...unir.esperado.origenes])
   await rechazarSiCuentaAnuladaEnTx(tx, { venueId, orderId: targetOrderId, additionalOrderIds: [sourceOrderId] })
   // Pedidos en línea fase 2: juntar cambia el dinero de las dos cuentas; ninguna puede ser un pedido de tarjeta sin cobrar.
   await assertCardOrderMoneyFrozenInTx(tx, { venueId, orderId: targetOrderId })
@@ -4484,7 +4491,7 @@ export async function mergeOrders(
   targetOrderId: string,
   sourceOrderId: string,
   staffId?: string,
-  unir?: { porCuenta: boolean },
+  unir?: { porCuenta: boolean; esperado?: EsperadoDeUnir },
 ) {
   const result = await withDeadlockRetry(tx => mergeOrdersInTransaction(tx, venueId, targetOrderId, sourceOrderId, staffId, unir), {
     etiqueta: 'mergeOrders',
@@ -8111,6 +8118,8 @@ export async function cancelOrderInTransaction(
      * estado). Quien anula por una regla (la limpieza de ventas abandonadas) la relee aquí tal como está; si lanza, no se escribe nada.
      */
     comprobarBajoElCandado?: (tx: TxConReintento) => Promise<void>
+    /** Ola 4: dónde vio la cuenta quien anula (el POS); ver `exigirLugarEsperado`. */
+    esperado?: EsperadoDeAnular
   },
 ) {
   logger.info(`📱 [ORDER.MOBILE] Cancelling order ${orderId} | venue=${venueId} | reason=${reason || 'none'}`)
@@ -8124,6 +8133,8 @@ export async function cancelOrderInTransaction(
     throw error
   }
   await opcionesDeGuardia?.comprobarBajoElCandado?.(tx)
+  // Ola 4: bajo el candado de la anulación y antes de escribir, la cuenta sigue viva donde el POS la vio (409 ORDER_MOVED).
+  if (opcionesDeGuardia?.esperado) await exigirLugarEsperado(tx, venueId, [{ orderId, tableId: opcionesDeGuardia.esperado.tableId }])
   const kds = await retirarComandasDeVentaAnulada(tx, venueId, orderId, { staffId: performedBy, reason })
   await assertOrderCancellableUnderLock(tx, { venueId, orderId }, opcionesDeGuardia)
   // 🔴 D2: una venta de vales queda como por la ruta de vales: sus vales vuelven a poder cobrarse (sin esperar por ellos).
@@ -8258,11 +8269,13 @@ export async function cancelOrder(
   reason?: string,
   performedBy?: string,
   dentroDeLaTx?: (tx: TxConReintento, cancelada: { orderId: string }) => Promise<void>,
+  /** Ola 4: dónde vio la cuenta el POS. Sin él, la llamada de hoy. */
+  esperado?: EsperadoDeAnular,
 ): Promise<void> {
-  const result = await withDeadlockRetry(tx => cancelOrderInTransaction(tx, venueId, orderId, reason, performedBy, dentroDeLaTx), {
-    etiqueta: 'cancelOrder',
-    ...ORDER_LOCK_WAIT_BUDGET,
-  })
+  const result = await withDeadlockRetry(
+    tx => cancelOrderInTransaction(tx, venueId, orderId, reason, performedBy, dentroDeLaTx, esperado ? { esperado } : undefined),
+    { etiqueta: 'cancelOrder', ...ORDER_LOCK_WAIT_BUDGET },
+  )
   await publishCancelledOrder(venueId, result, performedBy, reason)
 }
 

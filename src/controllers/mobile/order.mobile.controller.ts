@@ -10,6 +10,7 @@ import { NextFunction, Request, Response } from 'express'
 import { customerAttributionActor } from '../../middlewares/customerAttribution.middleware'
 import logger from '../../config/logger'
 import * as orderMobileService from '../../services/mobile/order.mobile.service'
+import { esperadoDeAnular, esperadoDeUnir } from '../../services/shared/lugarEsperado'
 import { liberarLlaveDePagarDespues } from '../../services/mobile/pagarDespuesLlave'
 import * as orderTpvService from '../../services/tpv/order.tpv.service'
 import { BadRequestError, ForbiddenError, UnauthorizedError } from '@/errors/AppError'
@@ -716,10 +717,13 @@ export const cancelOrder = async (req: Request, res: Response, next: NextFunctio
     const { venueId, orderId } = req.params
     const { reason } = req.body
     const performedBy = (req as any).authContext?.userId as string | undefined
+    // Ola 4: dónde vio la cuenta el POS (`{ tableId }`); el SERVIDOR lo compara bajo el candado (409 ORDER_MOVED). Sin él, como hoy.
+    const esperado = esperadoDeAnular(req.body?.esperado)
 
     const operation = parseHttpOperation(req.body)
     if (!operation) {
-      await orderMobileService.cancelOrder(venueId, orderId, reason, performedBy)
+      if (esperado) await orderMobileService.cancelOrder(venueId, orderId, reason, performedBy, undefined, esperado)
+      else await orderMobileService.cancelOrder(venueId, orderId, reason, performedBy)
       res.status(200).json({ success: true, message: 'Orden cancelada exitosamente' })
       return
     }
@@ -735,6 +739,8 @@ export const cancelOrder = async (req: Request, res: Response, next: NextFunctio
         orderId,
         manifest.payload.reason ?? undefined,
         performedBy,
+        undefined,
+        esperado ? { esperado } : undefined,
       )
       return {
         response: { status: 200, body: { success: true, message: 'Orden cancelada exitosamente' } },
@@ -1148,11 +1154,12 @@ export const mergeOrders = async (req: Request, res: Response, next: NextFunctio
     const { venueId, orderId } = req.params
     const { sourceOrderId } = req.body || {}
     // El POS nuevo une cuenta por cuenta y lo dice; sin la marca, una ficha con dos cuentas vivas no se une (POS viejo, 409).
-    const unir = { porCuenta: req.body?.porCuenta === true }
     const staffId = (req as any).authContext?.userId as string | undefined
     if (!sourceOrderId || typeof sourceOrderId !== 'string') {
       return res.status(400).json({ success: false, message: 'sourceOrderId is required' })
     }
+    // Ola 4: `esperado` = dónde vio el POS el destino y el origen (409 ORDER_MOVED si cambiaron).
+    const unir = { porCuenta: req.body?.porCuenta === true, esperado: esperadoDeUnir(req.body?.esperado, sourceOrderId) }
     const operation = parseHttpOperation(req.body)
     if (!operation) {
       const result = await orderMobileService.mergeOrders(venueId, orderId, sourceOrderId, staffId, unir)

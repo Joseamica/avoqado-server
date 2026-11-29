@@ -41,7 +41,7 @@ jest.mock('@/services/tpv/table.tpv.service', () => ({
   clearTable: jest.fn(),
 }))
 jest.mock('@/services/tpv/order.tpv.service', () => ({ addItemsToOrder: jest.fn() }))
-jest.mock('@/services/mobile/order.mobile.service', () => ({ payCashOrder: jest.fn(), mergeOrders: jest.fn() }))
+jest.mock('@/services/mobile/order.mobile.service', () => ({ payCashOrder: jest.fn(), mergeOrders: jest.fn(), cancelOrder: jest.fn() }))
 jest.mock('@/services/mobile/comp-item.mobile.service', () => ({ compWholeOrder: jest.fn() }))
 jest.mock('@/services/mobile/service-charge.mobile.service', () => ({
   applyServiceCharge: jest.fn(),
@@ -182,12 +182,18 @@ describe('MERGE_ORDERS — porCuenta', () => {
 
   it('sin la marca ⇒ la fusión recibe porCuenta: false', async () => {
     await unir('m-sin', {})
-    expect(orderMobileService.mergeOrders).toHaveBeenCalledWith(VENUE, 'o-destino', 'o-origen', STAFF, { porCuenta: false })
+    expect(orderMobileService.mergeOrders).toHaveBeenCalledWith(VENUE, 'o-destino', 'o-origen', STAFF, {
+      porCuenta: false,
+      esperado: undefined,
+    })
   })
 
   it('con porCuenta: true ⇒ la fusión lo recibe', async () => {
     await unir('m-con', { porCuenta: true })
-    expect(orderMobileService.mergeOrders).toHaveBeenCalledWith(VENUE, 'o-destino', 'o-origen', STAFF, { porCuenta: true })
+    expect(orderMobileService.mergeOrders).toHaveBeenCalledWith(VENUE, 'o-destino', 'o-origen', STAFF, {
+      porCuenta: true,
+      esperado: undefined,
+    })
   })
 
   it('el 409 de POS viejo ⇒ REJECTED con su código', async () => {
@@ -196,5 +202,61 @@ describe('MERGE_ORDERS — porCuenta', () => {
     )
     const acks = await unir('m-viejo', {})
     expect(acks[0]).toMatchObject({ status: 'REJECTED', errorCode: 'TAB_SLOT_MERGE_NEEDS_UPDATE' })
+  })
+})
+
+// Ola 4: el SERVIDOR es el juez. La cola pasa `esperado` a anular y a unir; el 409 ORDER_MOVED es definitivo (REJECTED, nunca RETRY);
+// un `esperado` mal formado ⇒ REJECTED INVALID_PAYLOAD sin tocar nada.
+describe('Ola 4 — esperado en la cola', () => {
+  const esperadoDeUnir = { destino: { tableId: 'ficha-1' }, origenes: [{ orderId: 'o-origen', tableId: 'mesa-3' }] }
+  const unir = (id: string, payload: Record<string, unknown>) =>
+    processIntents(baseParams([{ id, type: 'MERGE_ORDERS', payload: { orderId: 'o-destino', sourceOrderId: 'o-origen', ...payload } }]))
+  const anular = (id: string, payload: Record<string, unknown>) =>
+    processIntents(baseParams([{ id, type: 'CANCEL_ORDER', payload: { orderId: 'o-1', reason: 'x', ...payload } }]))
+
+  it('MERGE_ORDERS con esperado ⇒ la fusión lo recibe', async () => {
+    await unir('e-unir', { porCuenta: true, esperado: esperadoDeUnir })
+    expect(orderMobileService.mergeOrders).toHaveBeenCalledWith(VENUE, 'o-destino', 'o-origen', STAFF, {
+      porCuenta: true,
+      esperado: esperadoDeUnir,
+    })
+  })
+
+  it('MERGE_ORDERS con esperado mal formado ⇒ REJECTED INVALID_PAYLOAD sin unir', async () => {
+    const acks = await unir('e-unir-malo', { porCuenta: true, esperado: { destino: {} } })
+    expect(acks[0]).toMatchObject({ status: 'REJECTED', errorCode: 'INVALID_PAYLOAD' })
+    expect(orderMobileService.mergeOrders).not.toHaveBeenCalled()
+  })
+
+  it('MERGE_ORDERS con el 409 ORDER_MOVED ⇒ REJECTED ORDER_MOVED con sus orderIds', async () => {
+    ;(orderMobileService.mergeOrders as jest.Mock).mockRejectedValue(
+      new ConflictError('Esa cuenta cambió de lugar; vuelve a elegirla.', 'ORDER_MOVED', { orderIds: ['o-origen'] }),
+    )
+    const acks = await unir('e-unir-movida', { porCuenta: true, esperado: esperadoDeUnir })
+    expect(acks[0]).toMatchObject({ status: 'REJECTED', errorCode: 'ORDER_MOVED', details: { orderIds: ['o-origen'] } })
+  })
+
+  it('CANCEL_ORDER con esperado ⇒ la anulación lo recibe (6.º argumento)', async () => {
+    await anular('e-anular', { esperado: { tableId: null } })
+    expect((orderMobileService.cancelOrder as jest.Mock).mock.calls[0][5]).toEqual({ tableId: null })
+  })
+
+  it('CANCEL_ORDER sin esperado ⇒ como hoy (sin 6.º)', async () => {
+    await anular('e-anular-hoy', {})
+    expect((orderMobileService.cancelOrder as jest.Mock).mock.calls[0][5]).toBeUndefined()
+  })
+
+  it('CANCEL_ORDER con esperado mal formado ⇒ REJECTED INVALID_PAYLOAD sin anular', async () => {
+    const acks = await anular('e-anular-malo', { esperado: { tableId: 7 } })
+    expect(acks[0]).toMatchObject({ status: 'REJECTED', errorCode: 'INVALID_PAYLOAD' })
+    expect(orderMobileService.cancelOrder).not.toHaveBeenCalled()
+  })
+
+  it('CANCEL_ORDER con el 409 ORDER_MOVED ⇒ REJECTED ORDER_MOVED', async () => {
+    ;(orderMobileService.cancelOrder as jest.Mock).mockRejectedValue(
+      new ConflictError('Esa cuenta cambió de lugar; vuelve a elegirla.', 'ORDER_MOVED', { orderIds: ['o-1'] }),
+    )
+    const acks = await anular('e-anular-movida', { esperado: { tableId: 'mesa-3' } })
+    expect(acks[0]).toMatchObject({ status: 'REJECTED', errorCode: 'ORDER_MOVED' })
   })
 })
