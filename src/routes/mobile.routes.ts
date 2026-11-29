@@ -129,7 +129,7 @@ import { validateRequest } from '../middlewares/validation'
 import { googleLoginSchema } from '../schemas/mobile/googleLogin.mobile.schema'
 import rateLimit from 'express-rate-limit'
 import { ipDelCliente } from '../utils/clientIp'
-import { recordFastPaymentParamsSchema, recordPaymentBodySchema } from '../schemas/tpv.schema'
+import { recordFastPaymentParamsSchema, recordMobileFastPaymentBodySchema } from '../schemas/tpv.schema'
 import {
   gatewayHeartbeatSchema,
   impresoraObservadaSchema,
@@ -2050,7 +2050,8 @@ router.post(
   authenticateTokenMiddleware,
   checkPermission('payments:create'),
   validateRequest(recordFastPaymentParamsSchema),
-  validateRequest(recordPaymentBodySchema),
+  // Redondeo de efectivo: esquema propio (el de la TPV con `cashRoundingCents`/`cashRoundingMode` dentro de `body`).
+  validateRequest(recordMobileFastPaymentBodySchema),
   paymentMobileController.recordFastPayment,
 )
 
@@ -2577,6 +2578,7 @@ router.patch(
  *                     plan: { type: object, description: Omitido si no se pudo leer }
  *                     promotions: { type: object }
  *                     managerPinOverrideEnabled: { type: boolean }
+ *                     cashRoundingMode: { type: string, enum: [OFF, DOWN, NEAREST, UP], description: 'Redondeo de efectivo al $0.50. Opcional; se omite si la fila no se pudo leer' }
  *                     discountReasonRequired: { type: boolean, description: 'Motivo obligatorio en los descuentos (encargo f998c8). Opcional; ausente = false' }
  *                     discountReasons: { type: array, items: { type: string }, description: 'La lista de motivos del negocio. Opcional; ausente = []' }
  *                     receiptInfo: { type: object, description: Omitido si no se pudo leer }
@@ -3745,6 +3747,8 @@ router.get(
   '/venues/:venueId/end-of-day',
   authenticateTokenMiddleware,
   checkPermission('payments:read'),
+  // No bloquea: sólo marca si puede ver el esperado; sin el permiso, el redondeo de efectivo no viaja (conteo ciego).
+  marcarPermiso(PERMISO_VER_ESPERADO, 'puedeVerEsperado'),
   cashDrawerMobileController.getEndOfDay,
 )
 

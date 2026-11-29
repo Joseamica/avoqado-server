@@ -38,6 +38,8 @@ export interface ReceiptTender {
   referenceNumber?: string | null
   tenderedCents?: number | null
   changeCents?: number | null
+  /** Redondeo de efectivo (centavos con signo): lo que se cobró de más o de menos para no dar centavos. 0/null ⇒ no se imprime. */
+  roundingCents?: number | null
   merchantAccountId?: string | null
 }
 

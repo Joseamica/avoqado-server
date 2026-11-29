@@ -11,8 +11,8 @@
  * tpv.tables.routes.permissions.test.ts — no mocked middleware, no supertest. It proves
  * three things that would otherwise fail silently:
  *
- *   1. The /tpv route and the /mobile route resolve to the exact SAME handler function
- *      (by reference) — the property that keeps the two namespaces from diverging.
+ *   1. The /tpv route resolves to the TPV controller, a thin wrapper that only drops the cash rounding fields and
+ *      delegates to the /mobile controller (no copy of the reducer, so the namespaces cannot diverge).
  *   2. Ambas rutas llevan validateVenueAccess, así una sonda cross-tenant no
  *      alcanza el reducer.
  *   3. Ninguna ruta usa un permiso genérico para todo el batch: el controller
@@ -64,16 +64,15 @@ describe('sync/intents mounted under /tpv (Plan B Task 3)', () => {
     expect(route).toBeDefined()
   })
 
-  it('/tpv and /mobile resolve to the LITERAL SAME handler function (no divergent copy)', () => {
+  // Redondeo de efectivo (Codex código r5 #2): /tpv ya no es la MISMA función, sino una envoltura que quita el redondeo del PAY_CASH
+  // y delega en el controller de /mobile (sigue sin copia del reducer: lo pin-ea tests/unit/controllers/tpv/sync.tpv.controller.test.ts).
+  it('/tpv uses its own controller wrapper and /mobile the mobile controller (no divergent copy of the reducer)', () => {
     const tpvRoute = inspectRoute(tpvRouter, 'post', TPV_PATH)!
     const mobileRoute = inspectRoute(mobileRouter, 'post', MOBILE_PATH)!
 
-    expect(tpvRoute.finalHandler).toBe(mobileRoute.finalHandler)
-    // Anchor both ends to the imported controllers directly too, not just to each other —
-    // guards against both sides drifting to the same WRONG function.
     expect(tpvRoute.finalHandler).toBe(syncTpvHandler)
-    expect(tpvRoute.finalHandler).toBe(syncMobileHandler)
     expect(mobileRoute.finalHandler).toBe(syncMobileHandler)
+    expect(tpvRoute.finalHandler).not.toBe(mobileRoute.finalHandler)
   })
 
   it('/tpv carries authenticateTokenMiddleware + validateVenueAccess (tenant isolation)', () => {

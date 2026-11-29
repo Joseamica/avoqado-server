@@ -419,7 +419,8 @@ describe('regresión: la app que no manda `localId` sigue funcionando idéntico'
     const { event } = await payIn(ingreso({ localId: LLAVE, note: 'Fondo extra' }))
 
     expect(Object.keys(event).sort()).toEqual(
-      ['amount', 'createdAt', 'id', 'localId', 'note', 'orderId', 'sessionId', 'staffId', 'staffName', 'type'].sort(),
+      // `cashRoundingAmount`: aditivo (redondeo de efectivo, 27-nov).
+      ['amount', 'cashRoundingAmount', 'createdAt', 'id', 'localId', 'note', 'orderId', 'sessionId', 'staffId', 'staffName', 'type'].sort(),
     )
     expect(event).toMatchObject({
       sessionId: 'session-1',

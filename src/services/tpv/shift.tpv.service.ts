@@ -339,6 +339,8 @@ const SHIFT_PAYMENT_TOTALS_SELECT = {
   tipAmount: true,
   // Rappi 2b: lo cobrado por cuenta de Rappi (entra al efectivo esperado como `totalDrawerExtra`).
   thirdPartyCashAmount: true,
+  // Redondeo de efectivo: está en el cajón (`alCajon` de `efectivoFisicoDeCobros`) pero no es venta ni propina.
+  cashRoundingAmount: true,
   method: true,
   fundsFlow: true,
   tenderTypeId: true,
@@ -1958,6 +1960,8 @@ export interface ShiftPaymentForTotals {
   tipAmount: Decimal | number | string | null
   /** Rappi 2b: lo cobrado por cuenta de un tercero; está en el cajón pero no es venta ni propina. */
   thirdPartyCashAmount?: Decimal | number | string | null
+  /** Redondeo de efectivo: lo suma `efectivoFisicoDeCobros` al cajón; nunca a ventas ni propinas. */
+  cashRoundingAmount?: Decimal | number | string | null
   method: PaymentMethod | string
   fundsFlow: PaymentFundsFlow | string | null
   tenderTypeId: string | null
@@ -2323,8 +2327,8 @@ async function closeShiftUsingRequest(
     // Ver los comentarios donde se acumulan `totalCashTips` y `totalDrawerExtra`.
     // 🔴 Máquina de efectivo (A5): de lo cobrado en efectivo sólo cuenta lo que está EN EL CAJÓN (`alCajon`); lo que cobró la
     // máquina es venta en efectivo pero el billete se quedó allá. Sin cobros de la máquina, `alCajon` = ventas + propinas en
-    // efectivo, como siempre. `ventasAlCajon` es lo mismo sin propina, para el respaldo del cierre viejo.
-    const { alCajon, ventasAlCajon } = efectivoFisicoDeCobros(shiftPayments)
+    // efectivo, como siempre. `alCajonSinPropina` es lo mismo sin propina (con el redondeo), para el respaldo del cierre viejo.
+    const { alCajon, alCajonSinPropina } = efectivoFisicoDeCobros(shiftPayments)
     const cashInDrawer = alCajon.add(totalDrawerExtra)
 
     // 🔴 EL ESPERADO SALE DE LA GAVETA, no de un fondo congelado en la apertura (Task 5).
@@ -2388,7 +2392,7 @@ async function closeShiftUsingRequest(
       }
     } else if (request.source === 'LEGACY' && request.legacyCloseData) {
       const legacyCash = new Decimal(request.legacyCloseData.cashDeclared ?? 0)
-      endingCash = request.legacyCloseData.cashDeclared ? new Decimal(shift.startingCash || 0).add(legacyCash) : ventasAlCajon
+      endingCash = request.legacyCloseData.cashDeclared ? new Decimal(shift.startingCash || 0).add(legacyCash) : alCajonSinPropina
       cashDeclared = request.legacyCloseData.cashDeclared ? legacyCash : null
       // Preserve the active Desktop/legacy database contract: declarations remain stored and
       // continue driving endingCash, but H0.6 does not retrofit a reconciliation difference.
@@ -2452,7 +2456,8 @@ async function closeShiftUsingRequest(
     }
     if (legacy) {
       auditData.declaredCash = moneyString(new Decimal(legacy.cashDeclared ?? 0))
-      auditData.cashDiscrepancy = legacy.cashDeclared != null ? new Decimal(legacy.cashDeclared).sub(ventasAlCajon).toNumber() : undefined
+      auditData.cashDiscrepancy =
+        legacy.cashDeclared != null ? new Decimal(legacy.cashDeclared).sub(alCajonSinPropina).toNumber() : undefined
     }
 
     const reconciliation: CashReconciliationResult = { outcome }

@@ -9,6 +9,7 @@
 
 import { NextFunction, Request, Response } from 'express'
 import * as venueSettingsService from '../../services/dashboard/venueSettings.dashboard.service'
+import * as cashRoundingPreviewService from '../../services/dashboard/cashRoundingPreview.dashboard.service'
 import * as tpvDashboardService from '../../services/dashboard/tpv.dashboard.service'
 
 /**
@@ -20,6 +21,18 @@ export async function getVenueSettings(req: Request<{ venueId: string }>, res: R
     const { venueId } = req.params
     const settings = await venueSettingsService.getVenueSettings(venueId)
     res.status(200).json(settings)
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
+ * GET /venues/:venueId/settings/cash-rounding-preview
+ * Redondeo de efectivo: qué habría pasado con los cobros en efectivo de los últimos 30 días en cada modo (aproximado).
+ */
+export async function getCashRoundingPreview(req: Request<{ venueId: string }>, res: Response, next: NextFunction): Promise<void> {
+  try {
+    res.status(200).json(await cashRoundingPreviewService.getCashRoundingPreview(req.params.venueId))
   } catch (error) {
     next(error)
   }

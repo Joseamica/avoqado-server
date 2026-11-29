@@ -157,6 +157,8 @@ interface ReceiptEmailData {
   leyendaIva?: boolean
   /** Comprobante de una devolución: «Total reembolsado». */
   esDevolucion?: boolean
+  /** Redondeo de efectivo (pesos con signo): renglón «Redondeo» después del total. Ausente o 0 ⇒ no sale. */
+  cashRoundingAmount?: number
   // Payment info
   paymentMethod?: string
   paymentDate?: string
@@ -734,6 +736,12 @@ class EmailService {
       return methods[method] || method
     }
 
+    // Redondeo de efectivo: «Redondeo +$0.08» / «Redondeo −$0.42», sólo cuando hubo. La venta (el total) sigue exacta.
+    const redondeo =
+      data.cashRoundingAmount && Math.abs(data.cashRoundingAmount) >= 0.005
+        ? `${data.cashRoundingAmount > 0 ? '+' : '−'}${formatCurrency(Math.abs(data.cashRoundingAmount))}`
+        : null
+
     // Build items HTML
     const itemsHtml =
       data.items && data.items.length > 0
@@ -847,6 +855,7 @@ class EmailService {
           <td style="padding: 16px 0 0 0; font-size: 18px; font-weight: 600; color: #000;">${data.esDevolucion ? 'Total reembolsado' : 'Total'}</td>
           <td style="padding: 16px 0 0 0; font-size: 18px; font-weight: 600; color: #000; text-align: right;">${formatCurrency(data.totalAmount)}</td>
         </tr>
+        ${redondeo ? `<tr><td style="padding: 8px 0; font-size: 14px; color: #666;">Redondeo</td><td style="padding: 8px 0; font-size: 14px; color: #666; text-align: right;">${redondeo}</td></tr>` : ''}
       </table>
     </div>
 
@@ -893,6 +902,7 @@ ${data.serviceChargeAmount !== undefined && data.serviceChargeAmount > 0 ? `Carg
 ${data.taxAmount !== undefined && data.taxAmount > 0 ? `IVA agregado: ${formatCurrency(data.taxAmount)}` : data.leyendaIva ? 'IVA incluido cuando aplica' : ''}
 ${data.tipAmount !== undefined && data.tipAmount > 0 ? `Propina: ${formatCurrency(data.tipAmount)}` : ''}
 ${data.esDevolucion ? 'Total reembolsado' : 'TOTAL'}: ${formatCurrency(data.totalAmount)}
+${redondeo ? `Redondeo ${redondeo}` : ''}
 
 Metodo de pago: ${formatPaymentMethod(data.paymentMethod)}
 

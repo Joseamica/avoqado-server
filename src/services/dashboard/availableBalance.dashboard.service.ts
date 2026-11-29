@@ -11,6 +11,10 @@ import { DEFAULT_TIMEZONE } from '../../utils/datetime'
 import { utcTs } from '../../utils/sqlDates'
 import { getLastCloseoutDate } from './cashCloseout.dashboard.service'
 import { paymentIsAvoqadoSettled, TENDER_SEMANTICS_SELECT } from '../shared/tenderSemantics'
+import { sqlEfectivoFisico } from '../shared/efectivoFisico'
+
+/** Venta + propina + redondeo de efectivo de cada cobro: el mismo dinero que el esperado del corte. */
+const EFECTIVO_FISICO = Prisma.raw(sqlEfectivoFisico('p'))
 
 // Extended card type that includes CASH (for frontend compatibility)
 // CASH is not in Prisma enum but we treat it as a synthetic type
@@ -70,7 +74,9 @@ export interface CardTypeBreakdown {
   cardType: ExtendedCardType
   baseSales: number // Venta (monto sin propina)
   tips: number // Propina
-  totalSales: number // monto + propina (lo que el cliente cargó a la tarjeta)
+  /** Aditivo, sólo en CASH y si no es 0: redondeo de efectivo (pesos con signo). Ya va dentro de `totalSales`; no es venta ni propina. */
+  cashRounding?: number
+  totalSales: number // monto + propina (lo que el cliente cargó a la tarjeta); en CASH, + el redondeo de efectivo
   fees: number
   netAmount: number // totalSales - fees
   settlementDays: number | null // Typical settlement days (0 for cash - instant)
@@ -336,7 +342,7 @@ export async function getAvailableBalance(venueId: string, dateRange?: { from: D
     : Prisma.sql`p."createdAt" > ${utcTs(lastCloseout)}`
   const cashRows =
     ((await prisma.$queryRaw<Array<{ total: Prisma.Decimal | null }>>`
-    SELECT SUM(p."amount" + COALESCE(p."tipAmount", 0)) AS "total"
+    SELECT SUM(${EFECTIVO_FISICO}) AS "total"
     FROM "Payment" p
     WHERE p."venueId" = ${venueId} AND p."status" = 'COMPLETED' AND p."method" = 'CASH'
       AND ${cashCreatedAt}
@@ -463,8 +469,11 @@ export async function getBalanceByCardType(venueId: string, dateRange?: { from: 
   const cashCond = dateRange
     ? Prisma.sql`p."createdAt" >= ${utcTs(dateRange.from)} AND p."createdAt" <= ${utcTs(dateRange.to)}`
     : Prisma.sql`p."createdAt" > ${utcTs(lastCloseoutForCash)}`
-  const cashAgg = await prisma.$queryRaw<Array<{ baseSales: Prisma.Decimal | null; tips: Prisma.Decimal | null; n: number }>>`
-    SELECT SUM(p."amount") AS "baseSales", SUM(COALESCE(p."tipAmount", 0)) AS "tips", COUNT(*)::int AS "n"
+  const cashAgg = await prisma.$queryRaw<
+    Array<{ baseSales: Prisma.Decimal | null; tips: Prisma.Decimal | null; n: number; cashRounding: Prisma.Decimal | null }>
+  >`
+    SELECT SUM(p."amount") AS "baseSales", SUM(COALESCE(p."tipAmount", 0)) AS "tips", COUNT(*)::int AS "n",
+           SUM(COALESCE(p."cashRoundingAmount", 0)) AS "cashRounding"
     FROM "Payment" p
     WHERE p."venueId" = ${venueId} AND p."status" = 'COMPLETED' AND p."method" = 'CASH' AND ${cashCond}
   `
@@ -503,6 +512,7 @@ export async function getBalanceByCardType(venueId: string, dateRange?: { from: 
       settledAmount: number
       transactionCount: number
       settlementDays: number | null // configured business days from SettlementConfiguration
+      cashRounding?: number
     }
   >()
 
@@ -526,10 +536,13 @@ export async function getBalanceByCardType(venueId: string, dateRange?: { from: 
   if (cashCount > 0) {
     const cashBase = Number(cashAgg[0]?.baseSales ?? 0)
     const cashTips = Number(cashAgg[0]?.tips ?? 0)
-    const cashTotalSales = cashBase + cashTips
+    // Redondeo de efectivo: está en el cajón (como en el esperado del corte), pero no es venta ni propina.
+    const cashRounding = Number(cashAgg[0]?.cashRounding ?? 0)
+    const cashTotalSales = cashBase + cashTips + cashRounding
     byCardType.set('CASH', {
       baseSales: cashBase,
       tips: cashTips,
+      ...(cashRounding !== 0 ? { cashRounding } : {}),
       totalSales: cashTotalSales,
       fees: 0, // Cash has no processing fees
       pendingAmount: 0, // Cash is never pending
@@ -546,6 +559,7 @@ export async function getBalanceByCardType(venueId: string, dateRange?: { from: 
       cardType,
       baseSales: data.baseSales,
       tips: data.tips,
+      ...(data.cashRounding !== undefined ? { cashRounding: data.cashRounding } : {}),
       totalSales: data.totalSales,
       fees: data.fees,
       netAmount: data.totalSales - data.fees,
@@ -607,6 +621,7 @@ export async function getSettlementTimeline(venueId: string, dateRange: { from: 
         id: true,
         amount: true,
         tipAmount: true,
+        cashRoundingAmount: true,
         feeAmount: true,
         ecommerceMerchantId: true,
         fundsFlow: true,
@@ -648,7 +663,8 @@ export async function getSettlementTimeline(venueId: string, dateRange: { from: 
       const cardType: ExtendedCardType =
         payment.method === PaymentMethod.CASH ? 'CASH' : (payment.transactionCost?.transactionType ?? TransactionCardType.OTHER)
       const groupKey = `${dateKey}::${cardType}`
-      const amount = Number(payment.amount) + Number(payment.tipAmount ?? 0)
+      // + el redondeo de efectivo (sólo lo trae el efectivo): está en el cajón, como en el esperado del corte.
+      const amount = Number(payment.amount) + Number(payment.tipAmount ?? 0) + Number(payment.cashRoundingAmount ?? 0)
       const fees = comisionDelCobro(payment)
       const netAmount = amount - fees
 
@@ -907,7 +923,7 @@ export async function getSettlementCalendar(
   const cashGroups = await prisma.$queryRaw<Array<{ dateKey: string; firstCreated: Date; net: Prisma.Decimal; n: number }>>`
     SELECT to_char((p."createdAt" AT TIME ZONE 'UTC') AT TIME ZONE ${venueTimezone}, 'YYYY-MM-DD') AS "dateKey",
            MIN(p."createdAt") AS "firstCreated",
-           SUM(p."amount" + COALESCE(p."tipAmount", 0)) AS "net",
+           SUM(${EFECTIVO_FISICO}) AS "net",
            COUNT(*)::int AS "n"
     FROM "Payment" p
     WHERE p."venueId" = ${venueId}

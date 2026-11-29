@@ -317,6 +317,25 @@ describe('avisarVentaSinRed', () => {
     expect(bitacora().map(b => b.action)).toEqual(['VENTA_SIN_RED_TURNO_CERRADO', 'VENTA_SIN_RED_PRECIO_CAMBIADO'])
   })
 
+  it('TURNO_CERRADO con redondeo de efectivo dice el efectivo retenido y su ajuste; sin ajuste, como siempre', async () => {
+    await avisarVentaSinRed(VENUE, 'TURNO_CERRADO', {
+      externalId: LLAVE,
+      montoCents: 3992,
+      cashRetainedCents: 4000,
+      cashRoundingCents: 8,
+    })
+    await avisarVentaSinRed(VENUE, 'TURNO_CERRADO', {
+      externalId: `${LLAVE}-2`,
+      montoCents: 3992,
+      cashRetainedCents: 3992,
+      cashRoundingCents: 0,
+    })
+    const conAjuste = notificaciones().find(n => n.entityId === `TURNO_CERRADO:${LLAVE}`)
+    const sinAjuste = notificaciones().find(n => n.entityId === `TURNO_CERRADO:${LLAVE}-2`)
+    expect(conAjuste.message).toContain('$40.00 en efectivo, incluye redondeo +$0.08')
+    expect(sinAjuste.message).not.toContain('redondeo')
+  })
+
   it('DESCUENTO_SIN_APROBACION (D22) dice qué descuento, cuánto, quién la subió, las horas en la zona del negocio y que entró sin aprobación', async () => {
     prismaMock.venue.findUnique.mockResolvedValue({ slug: 'cafe-centro', timezone: 'America/Mazatlan' })
     await avisarVentaSinRed(VENUE, 'DESCUENTO_SIN_APROBACION', {
