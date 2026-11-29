@@ -59,6 +59,12 @@ async function cobro(venueId: string, amount: number, extra: Partial<Prisma.Paym
 }
 
 let venueId: string
+/** Sólo la suma de cada modo (`changed` y `examples` por modo se prueban aparte). */
+const sumas = (r: Awaited<ReturnType<typeof getCashRoundingPreview>>) => ({
+  DOWN: { sum: r.byMode.DOWN.sum },
+  NEAREST: { sum: r.byMode.NEAREST.sum },
+  UP: { sum: r.byMode.UP.sum },
+})
 
 beforeAll(async () => {
   orgId = (
@@ -91,7 +97,7 @@ describe('vista previa del redondeo · con los cobros del negocio', () => {
   it('🔴 3 cobros en efectivo (39.92, 10.10, 30.00): 2 con centavos; las sumas por modo en pesos con signo', async () => {
     const r = await getCashRoundingPreview(venueId, AHORA)
     expect([r.days, r.cashPayments, r.withOddCents]).toEqual([30, 3, 2])
-    expect(r.byMode).toEqual({ DOWN: { sum: -0.52 }, NEAREST: { sum: -0.02 }, UP: { sum: 0.48 } })
+    expect(sumas(r)).toEqual({ DOWN: { sum: -0.52 }, NEAREST: { sum: -0.02 }, UP: { sum: 0.48 } })
     expect([...r.examples].sort((a, b) => a.dueCents - b.dueCents)).toEqual([
       { dueCents: 1010, DOWN: -10, NEAREST: -10, UP: 40 },
       { dueCents: 3992, DOWN: -42, NEAREST: 8, UP: 8 },
@@ -111,7 +117,7 @@ describe('vista previa del redondeo · con los cobros del negocio', () => {
     const r = await getCashRoundingPreview(v, AHORA)
     expect([r.cashPayments, r.withOddCents]).toEqual([9, 8])
     // 42 ×3: −126/+24/+24 · 10 ×2: −20/−20/+80 · 20 ×2: −40/−40/+60 · 5 ×1: −5/−5/+45
-    expect(r.byMode).toEqual({ DOWN: { sum: -1.91 }, NEAREST: { sum: -0.41 }, UP: { sum: 2.09 } })
+    expect(sumas(r)).toEqual({ DOWN: { sum: -1.91 }, NEAREST: { sum: -0.41 }, UP: { sum: 2.09 } })
     expect(r.examples.map(e => e.dueCents)).toEqual([3992, 1010, 3020])
   })
 
@@ -123,11 +129,28 @@ describe('vista previa del redondeo · con los cobros del negocio', () => {
     const r = await getCashRoundingPreview(v, AHORA)
     expect([r.cashPayments, r.withOddCents]).toEqual([2, 2])
     // 48¢: −48/+2/+2 · 42¢: −42/+8/+8
-    expect(r.byMode).toEqual({ DOWN: { sum: -0.9 }, NEAREST: { sum: 0.1 }, UP: { sum: 0.1 } })
+    expect(sumas(r)).toEqual({ DOWN: { sum: -0.9 }, NEAREST: { sum: 0.1 }, UP: { sum: 0.1 } })
     expect([...r.examples].sort((a, b) => a.dueCents - b.dueCents)).toEqual([
       { dueCents: 3992, DOWN: -42, NEAREST: 8, UP: 8 },
       { dueCents: 2147483648, DOWN: -48, NEAREST: 2, UP: 2 },
     ])
+  })
+
+  // Codex final #3: los 3 grupos más comunes ($0.10, $0.15, $0.20) no cambian «Hacia abajo» (nunca a $0); cada modo trae SUS ejemplos.
+  it('🔴 «Hacia abajo» enseña el cobro de $39.92 aunque los más comunes sean de centavos, y cuenta 1 cobro', async () => {
+    const v = await negocio('chicos')
+    for (const [pesos, veces] of [
+      [0.1, 4],
+      [0.15, 3],
+      [0.2, 2],
+    ] as const)
+      for (let i = 0; i < veces; i++) await cobro(v, pesos)
+    await cobro(v, 39.92)
+    const r = await getCashRoundingPreview(v, AHORA)
+    expect(r.byMode.DOWN).toEqual({ sum: -0.42, changed: 1, examples: [{ dueCents: 3992, r: -42 }] })
+    expect(r.byMode.UP.changed).toBe(10)
+    expect(r.byMode.UP.examples.map(e => e.dueCents)).toEqual([10, 15, 20])
+    expect(r.examples.map(e => e.dueCents)).toEqual([10, 15, 20])
   })
 
   it('sin cobros en la ventana: todo en cero', async () => {
