@@ -67,6 +67,7 @@ import {
   NON_INVENTORIABLE_MESSAGE,
 } from './quantityInventoryRow'
 import type { CatalogActor } from '../../types/master-catalog'
+import { leerEnTandas } from '../../utils/enTandas'
 import {
   assertLegacyCatalogGovernanceComputedForVenue,
   assertLegacyCatalogGovernanceForVenue,
@@ -86,7 +87,10 @@ export async function getMenus(venueId: string) {
         include: {
           category: {
             include: {
-              products: { where: { deletedAt: null }, include: productGroupInclude },
+              // hz:bbfddc5d:D2: aquí sólo los ids (mismo filtro y mismo orden de siempre); las filas completas se leen abajo en
+              // tandas y UNA vez por producto. Antes Prisma convertía cada producto una vez por menú, de un jalón: con ~1,000
+              // productos y varios menús retenía el hilo.
+              products: { where: { deletedAt: null }, select: { id: true } },
             },
           },
         },
@@ -96,12 +100,25 @@ export async function getMenus(venueId: string) {
       displayOrder: 'asc',
     },
   })
+  const ids = [...new Set(menus.flatMap(menu => menu.categories.flatMap(a => a.category.products.map(p => p.id))))]
   // Variantes: productGroupId/Name/ImageUrl + variantOptions (nunca un campo «variants»).
+  const productos = await leerEnTandas(ids, async tanda =>
+    (
+      await prisma.product.findMany({ take: tanda.length, where: { id: { in: tanda }, deletedAt: null }, include: productGroupInclude })
+    ).map(withVariantFields),
+  )
+  const porId = new Map(productos.map(p => [p.id, p]))
   return menus.map(menu => ({
     ...menu,
     categories: menu.categories.map(asignacion => ({
       ...asignacion,
-      category: { ...asignacion.category, products: asignacion.category.products.map(withVariantFields) },
+      category: {
+        ...asignacion.category,
+        products: asignacion.category.products.flatMap(p => {
+          const producto = porId.get(p.id)
+          return producto ? [producto] : []
+        }),
+      },
     })),
   }))
 }

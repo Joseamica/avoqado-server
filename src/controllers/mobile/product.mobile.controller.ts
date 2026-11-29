@@ -36,6 +36,7 @@ import { registrarCambioDeIva } from '../../services/fiscal/encendidoIva.service
 import { ajustarParejaAlProducto } from '../../services/commerce-channels/shopify/shopify.store.service'
 import { categoriaParaProductoSinCategoria } from '../../services/mobile/categoriaGeneral.service'
 import { catalogoMovilCacheado, guardarCatalogoMovil, versionDelCatalogoMovil } from '../../services/mobile/catalogoMovil.cache'
+import { leerEnTandas, listaJsonEnTandas } from '../../utils/enTandas'
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -111,21 +112,27 @@ export async function listProducts(req: Request, res: Response, next: NextFuncti
     const version = await versionDelCatalogoMovil(venueId)
     let dataJson = version ? catalogoMovilCacheado(venueId, version) : undefined
     if (dataJson === undefined) {
-      const products = await prisma.product.findMany({
-        where: {
-          venueId,
-          active: true,
-          deletedAt: null,
-        },
-        include: productInclude,
+      const where = { venueId, active: true, deletedAt: null }
+      // hz:bbfddc5d:D2: cada venta cambia existencias y con ellas la versión, así que tras una venta la siguiente bajada se
+      // vuelve a armar. Armarla de un jalón retenía el hilo (~1,000 productos): primero los ids en el orden de siempre y luego
+      // las filas en tandas, que Prisma convierte por separado. Mismas filas, mismo orden.
+      const ids = await prisma.product.findMany({
+        where,
+        select: { id: true },
         orderBy: [{ category: { displayOrder: 'asc' } }, { displayOrder: 'asc' }, { name: 'asc' }],
       })
-      const data = products.map(withAvailableQuantity)
+      const data = await leerEnTandas(
+        ids.map(p => p.id),
+        async tanda =>
+          (await prisma.product.findMany({ take: tanda.length, where: { ...where, id: { in: tanda } }, include: productInclude })).map(
+            withAvailableQuantity,
+          ),
+      )
       // `catalogAt` es aditivo y sólo vive en la raíz: `data` no cambia para las apps viejas.
-      if (!version) return res.json({ success: true, data, catalogAt })
-      // Con el mismo replacer de la app que usa `res.json` (app.ts): el cuerpo sale idéntico byte por byte.
-      dataJson = JSON.stringify(data, req.app?.get('json replacer'))
-      guardarCatalogoMovil(venueId, version, dataJson)
+      // Con el mismo replacer de la app que usa `res.json` (app.ts): el cuerpo sale idéntico byte por byte. Sin versión (no se
+      // pudo leer) no se guarda, como antes.
+      dataJson = await listaJsonEnTandas(data, req.app?.get('json replacer'))
+      if (version) guardarCatalogoMovil(venueId, version, dataJson)
     }
 
     // Lo mismo que escribiría `res.json({ success: true, data, catalogAt })`, sin volver a convertir `data`.

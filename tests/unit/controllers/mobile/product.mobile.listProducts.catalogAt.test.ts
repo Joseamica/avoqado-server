@@ -10,6 +10,14 @@ const prismaMock = prisma as any
 
 const PRODUCTO = { id: 'p1', name: 'Café', price: 45, trackInventory: false, inventory: null, recipe: null }
 
+/** El cuerpo que sale por la red: con caché o sin ella, el catálogo se manda ya convertido (`res.type('json').send`). */
+async function pedir() {
+  const res: any = { json: jest.fn(), send: jest.fn(), type: jest.fn() }
+  res.type.mockReturnValue(res)
+  await listProducts({ params: { venueId: 'v1' } } as any, res, jest.fn())
+  return res.json.mock.calls.length ? res.json.mock.calls[0][0] : JSON.parse(res.send.mock.calls[0][0])
+}
+
 describe('GET /mobile/venues/:venueId/products — catalogAt', () => {
   beforeEach(() => {
     jest.useFakeTimers()
@@ -24,20 +32,14 @@ describe('GET /mobile/venues/:venueId/products — catalogAt', () => {
       jest.setSystemTime(new Date('2026-10-17T18:00:05.000Z')) // la lectura tarda 5 s
       return [PRODUCTO]
     })
-    const res: any = { json: jest.fn() }
-    await listProducts({ params: { venueId: 'v1' } } as any, res, jest.fn())
-
-    const body = res.json.mock.calls[0][0]
+    const body = await pedir()
     expect(body.catalogAt).toBe('2026-10-17T18:00:00.000Z')
   })
 
   it('formato fijo: 24 caracteres, UTC, con milisegundos (iOS lo parsea con fracciones)', async () => {
     jest.setSystemTime(new Date('2026-10-17T18:00:00.007Z'))
     prismaMock.product.findMany.mockResolvedValue([PRODUCTO])
-    const res: any = { json: jest.fn() }
-    await listProducts({ params: { venueId: 'v1' } } as any, res, jest.fn())
-
-    const { catalogAt } = res.json.mock.calls[0][0]
+    const { catalogAt } = await pedir()
     expect(catalogAt).toHaveLength(24)
     expect(catalogAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/)
     expect(catalogAt).toBe('2026-10-17T18:00:00.007Z')
@@ -45,10 +47,7 @@ describe('GET /mobile/venues/:venueId/products — catalogAt', () => {
 
   it('aditivo: success y data quedan idénticos y catalogAt sólo vive en la raíz', async () => {
     prismaMock.product.findMany.mockResolvedValue([PRODUCTO])
-    const res: any = { json: jest.fn() }
-    await listProducts({ params: { venueId: 'v1' } } as any, res, jest.fn())
-
-    const body = res.json.mock.calls[0][0]
+    const body = await pedir()
     expect(Object.keys(body).sort()).toEqual(['catalogAt', 'data', 'success'])
     expect(body.success).toBe(true)
     expect(body.data).toHaveLength(1)
