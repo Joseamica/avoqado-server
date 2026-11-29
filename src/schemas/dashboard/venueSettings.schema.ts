@@ -67,6 +67,13 @@ export const UpdateVenueSettingsSchema = z.object({
     // el POS sólo lo lee. Sin esta línea el PUT descartaba el campo en silencio
     // y el switch parecería funcionar sin guardar nada.
     managerPinOverrideEnabled: z.boolean().optional(),
+    // Redondeo de efectivo (spec 2026-11-27): el switch canónico vive aquí; el POS sólo lo lee. Sin esta línea el middleware
+    // tiraría el campo en silencio.
+    cashRoundingMode: z
+      .enum(['OFF', 'DOWN', 'NEAREST', 'UP'], {
+        errorMap: () => ({ message: 'El redondeo de efectivo debe ser OFF, DOWN, NEAREST o UP' }),
+      })
+      .optional(),
     // Motivo en los descuentos (encargo f998c8). Sólo la forma; las reglas (tope, repetidos, lista vacía) viven en el servicio.
     discountReasonRequired: z
       .boolean({ invalid_type_error: 'El ajuste «Pedir motivo en los descuentos» debe ser true o false' })

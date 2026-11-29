@@ -11,7 +11,7 @@ featureCode: TABLE_SERVICE
 gateKind: FEATURE
 money: true
 sourceRepo: avoqado-android
-sourceRef: 11cd60cab72e992218a90452ee45c6cc1c098e00
+sourceRef: 5028b453012224a9caccf4706113cf919526606a
 keywords:
   - pagar mixto
   - efectivo y tarjeta
@@ -28,17 +28,20 @@ Abre la cuenta desde *Mesas*. Para cobrar en partes hace falta internet. Si aún
 ## Pasos
 
 1. En *Mesas*, abre la cuenta y toca *Pagar*. Si aparece la propina, el porcentaje se calcula sobre el total de la cuenta. También puedes ponerla después con *+ Agregar propina*.
-2. En *Monto*, escribe lo que el cliente quiere pagar ahora. Para cobrar todo lo que falta, deja el monto que aparece.
-3. Elige *Efectivo* (F5), *Tarjeta* (F4) u *Otro método*. Con tarjeta, selecciona la terminal y cobra ahí. Si pagan todo en efectivo, toca la sugerencia que coincida con lo recibido.
-4. Después de cada abono, mira *Pagos* y *Por pagar* en la misma pantalla. Usa el nuevo saldo para registrar la siguiente parte. Si diste cambio, toca *Entendido* en el aviso de *Cambio*.
-5. Cuando la cuenta quede pagada, el POS muestra el resultado final. El recibo de la cuenta desglosa los pagos.
+2. En *Monto*, escribe cuánto van a pagar ahora. Para cobrar el saldo completo, deja el monto sugerido. El monto de *Tarjeta* u *Otro método* puede ser hasta el importe de *Por pagar*.
+3. Elige *Efectivo* (F5), *Tarjeta* (F4) u *Otro método*. Para *Tarjeta*, selecciona la terminal y completa el cobro ahí.
+4. Para *Efectivo*, revisa el dinero en *Monto recibido* y el *Cambio*. Puedes confirmar con F5. Para cubrir todo el saldo, también puedes tocar la sugerencia que coincide con lo recibido.
+5. Después de cada abono, mira *Pagos* y *Por pagar* en la misma pantalla. Usa el nuevo saldo para registrar la siguiente parte. Si diste cambio, toca *Entendido* en el aviso de *Cambio*.
+6. Cuando la cuenta quede pagada, el POS muestra el resultado final. El recibo de la cuenta desglosa los pagos.
 
 ## Problemas frecuentes
 
+- Si para cubrir todo el saldo te entregan más efectivo, puedes escribir lo recibido en *Monto* y después elegir *Efectivo*. Si ya elegiste un abono, escribe el dinero entregado en *Monto recibido*. El importe aplicado sigue siendo el del abono.
+- Si tu negocio tiene redondeo, los abonos en efectivo van exactos. Para liquidar en efectivo, fíjate en el importe que dice *Efectivo*. El total de la cuenta sigue exacto y el recibo muestra el *Redondeo* en su propio renglón cuando esta caja tiene el dato.
 - Si la mesa ya tiene un abono, en esta pantalla elige efectivo, tarjeta bancaria u otro método disponible. El saldo de una tarjeta de regalo no está disponible aquí después de un abono.
 - Si el monto o el método elegido no admite toda la propina, usa *Quitar la propina* para continuar sin ella o *Elegir otra forma*.
 - Si ves *Esperando que suba el pago anterior*, espera a que se confirme antes de cobrar otro. Si aparece *Revisar*, ábrelo y pide al gerente que revise el cobro.
-- Si otra caja abona a la misma cuenta, revisa *Por pagar* antes de cobrar. Un pago puede aparecer con un nombre genérico si se registró desde otra caja o si saliste del cobro y volviste a abrirlo.
+- Si otra caja abona a la misma cuenta, revisa *Por pagar* antes de cobrar. En *Pagos* verás cuánto se aplicó a la cuenta. El nombre del método puede ser genérico. *Recibió* y *Cambio* aparecen cuando esta caja tiene esos datos.
 - Si aparece que un cobro anterior con tarjeta sí pasó, revisa *Pagos*. Si quedó duplicado, pide al gerente revisar el cobro y hacer el reembolso que corresponda.
 - Si ya recibiste una transferencia mayor al saldo, revisa lo recibido con el gerente. Una transferencia ya recibida puede quedar registrada por su importe completo.
 - Si cierras el POS antes de cobrar la propina, tendrás que capturarla de nuevo.

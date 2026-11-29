@@ -246,6 +246,8 @@ describe('processPosShiftEvent closed — Payment canónico + CAS observado', ()
         amount: true,
         tipAmount: true,
         thirdPartyCashAmount: true,
+        // Redondeo de efectivo: está en el cajón (`alCajon`), no en ventas ni propinas.
+        cashRoundingAmount: true,
         method: true,
         fundsFlow: true,
         tenderTypeId: true,

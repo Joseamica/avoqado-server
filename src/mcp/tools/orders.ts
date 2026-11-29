@@ -315,6 +315,8 @@ export function registerOrderTools(server: McpServer, scope: McpScope) {
               createdAt: true,
               reopenedAmount: true,
               reopenedTipAmount: true,
+              // Redondeo de efectivo (pesos con signo): lo que entró al cajón de más o de menos; la venta (`amount`) sigue exacta.
+              cashRoundingAmount: true,
             },
           },
         },

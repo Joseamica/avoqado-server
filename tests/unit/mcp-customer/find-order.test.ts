@@ -214,3 +214,23 @@ describe('find_order · la cortesía se lee igual en Mesas y en Mostrador (encar
     expect(mockOrderFind.mock.calls[0][0].select.items.select.isCortesia).toBe(true)
   })
 })
+
+// Redondeo de efectivo (27-nov): cada cobro de la orden trae su ajuste en PESOS con signo; la venta y el total siguen exactos.
+describe('find_order · redondeo de efectivo', () => {
+  it('los cobros traen cashRoundingAmount en pesos (pedido en el select)', async () => {
+    mockOrderMatches.mockResolvedValueOnce([{ id: 'ord-r' }])
+    mockOrderFind.mockResolvedValueOnce({
+      id: 'ord-r',
+      orderNumber: 'FAST-1',
+      status: 'COMPLETED',
+      total: '39.92',
+      venue: { name: 'Un negocio' },
+      items: [],
+      payments: [{ amount: '39.92', tipAmount: '0', method: 'CASH', status: 'COMPLETED', type: 'FAST', cashRoundingAmount: '0.08' }],
+    })
+    const out = parse(await call({ orderNumber: 'FAST-1' }))
+    expect(mockOrderFind.mock.calls[0][0].select.payments.select).toMatchObject({ cashRoundingAmount: true })
+    expect(Number(out.order.payments[0].cashRoundingAmount)).toBe(0.08)
+    expect(Number(out.order.total)).toBe(39.92)
+  })
+})

@@ -120,6 +120,12 @@ export interface SalesSummaryMetrics {
   /** D10.1 — aditivo. Cuántas devoluciones hay en `refunds` (ya no cuentan en `transactionCount`). */
   refundCount?: number
   /**
+   * Redondeo de efectivo — aditivo (pesos con signo): lo que las cajas cobraron de más o de menos en efectivo para no dar centavos
+   * (`Payment.cashRoundingAmount`). NO es venta: las ventas, el total cobrado y la ganancia siguen con la venta exacta. Misma hora
+   * real y mismos filtros que los cobros del resumen.
+   */
+  cashRounding?: number
+  /**
    * Carril F (hz:fefa11b6:D16.2) — aditivo, SÓLO en la vista de movimientos (filtro de método o de comercio): los cobros de esa
    * vista sin las devoluciones, con propina (como «Cobraste» del estado del periodo). Cierra la cuenta de la pantalla al centavo:
    * chargedAmount − refunds − platformFees − tenderCommissions = totalCollected. En la vista de ventas no se manda.
@@ -291,7 +297,7 @@ export interface MoneyDestination {
  * en efectivo sigue entero en el cajón). Cada importe va redondeado al centavo.
  */
 export interface StatementDestinations {
-  drawer: MoneyDestination
+  drawer: DrawerDestination
   terminal: MoneyDestination
   online: MoneyDestination
   other: MoneyDestination
@@ -325,6 +331,15 @@ export interface OtherTypeBreakdown extends MoneyDestination {
 }
 
 export type StatementDestinationKey = 'drawer' | 'terminal' | 'online' | 'other'
+
+/**
+ * El cajón del estado del periodo. `cashRounding` (aditivo, pesos con signo; Codex código r2 #2): el redondeo de efectivo de los
+ * MISMOS cobros que `drawer`, también los de una cuenta que sigue abierta (el Resumen los excluye). NO va sumado a `netToReceive`
+ * (sigue con la venta exacta): «Ya en tu mano» y «Te queda» lo suman aparte.
+ */
+export interface DrawerDestination extends MoneyDestination {
+  cashRounding?: number
+}
 
 /**
  * El destino de un grupo de cobros (carril C). Orden: cajón → (sólo se registra → otros) → comercio de terminal → en línea → otros. Sin
@@ -1504,9 +1519,10 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
   // de un solo enunciado en SQL (el predicado no cabe en Prisma); en la vista de movimientos, como siempre.
   const cobrosDeVentas = !vistaDeMovimientos
     ? await prisma
-        .$queryRawUnsafe<Array<{ tips: Prisma.Decimal | null; cobros: number | null }>>(
+        .$queryRawUnsafe<Array<{ tips: Prisma.Decimal | null; cash_rounding: Prisma.Decimal | null; cobros: number | null }>>(
           `
     SELECT SUM(p."tipAmount") AS tips,
+           SUM(p."cashRoundingAmount") AS cash_rounding,
            (COUNT(*) FILTER (WHERE p.type IS DISTINCT FROM 'REFUND' AND ${sqlOrdenSinTarjetasTexto('p."orderId"')}))::int AS cobros
     FROM "Payment" p
     WHERE p."venueId" = $1
@@ -1518,7 +1534,11 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
           parsedStartDate,
           parsedEndDate,
         )
-        .then(rows => ({ tips: Number(rows[0]?.tips ?? 0), cobros: Number(rows[0]?.cobros ?? 0) }))
+        .then(rows => ({
+          tips: Number(rows[0]?.tips ?? 0),
+          cashRounding: Number(rows[0]?.cash_rounding ?? 0),
+          cobros: Number(rows[0]?.cobros ?? 0),
+        }))
     : null
   const tipsResult = vistaDeMovimientos
     ? await prisma.payment.aggregate({
@@ -1529,6 +1549,8 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
         }),
         _sum: {
           tipAmount: true,
+          // Redondeo de efectivo: los mismos cobros que las propinas de la vista.
+          cashRoundingAmount: true,
         },
       })
     : null
@@ -1677,6 +1699,9 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
       })
   const refundCount = Math.max(0, Number(refundsResult._count || 0) - Number(devolucionesDeAbono || 0))
   const tips = cobrosDeVentas ? cobrosDeVentas.tips : Number(tipsResult?._sum.tipAmount || 0)
+  // Redondeo de efectivo: de los MISMOS cobros que las propinas (hora real, filtros y, en la vista de ventas, sin abonos de una cuenta
+  // abierta), así las barras por periodo suman la cabecera. Aparte de las ventas: no las mueve.
+  const cashRounding = round2(cobrosDeVentas ? cobrosDeVentas.cashRounding : Number(tipsResult?._sum.cashRoundingAmount || 0))
   const platformFees = Number(platformFeesRows[0]?.sum_fee || 0)
   const tenderCommissions = round2(Number(tenderCommissionsRows[0]?.total ?? 0))
   const staffCommissions = Number(staffCommissionsResult?._sum.netCommission || 0)
@@ -1730,6 +1755,7 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
     unpaidOrders,
     tenderCommissions,
     refundCount,
+    cashRounding,
     ...(cobradoEnLaVista !== null ? { chargedAmount: cobradoEnLaVista } : {}),
   }
 
@@ -1994,6 +2020,7 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
             refundAmount: string
             tenderCommissions: string
             cancelledOrderRefunds: string
+            cashRounding: string
           }
         >
       >`
@@ -2017,7 +2044,8 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
                (COUNT(*) FILTER (WHERE p."amount" = 0 AND p."tipAmount" = 0))::int AS "cortesias",
                COALESCE(-SUM(p."amount" + p."tipAmount") FILTER (WHERE p."type" = 'REFUND'), 0)::text AS "refundAmount",
                COALESCE(SUM(COALESCE(p."tenderCommissionAmount", 0)), 0)::text AS "tenderCommissions",
-               COALESCE(-SUM(p."amount" + p."tipAmount") FILTER (WHERE p."type" = 'REFUND' AND o."status" IN ('CANCELLED', 'DELETED')), 0)::text AS "cancelledOrderRefunds"
+               COALESCE(-SUM(p."amount" + p."tipAmount") FILTER (WHERE p."type" = 'REFUND' AND o."status" IN ('CANCELLED', 'DELETED')), 0)::text AS "cancelledOrderRefunds",
+               COALESCE(SUM(p."cashRoundingAmount"), 0)::text AS "cashRounding"
         FROM "Payment" p
         LEFT JOIN "TransactionCost" tc ON tc."paymentId" = p.id
         LEFT JOIN "Order" o ON o.id = p."orderId"
@@ -2072,6 +2100,8 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
     const porTipo = new Map<string, OtherTypeBreakdown>()
     const enOtraMoneda = new Map<string, ForeignCurrencyMovement>()
     let tenderCommissionsTotal = 0
+    // Redondeo de efectivo de los cobros del destino «cajón» (Codex código r2 #2): los mismos que `drawer`, no los del Resumen.
+    let redondeoDelCajon = 0
     for (const row of completedGroups) {
       const { bucket, sub } = bucketOf(row.method, row.cardBrand, row.isIntl)
       const amt = Number(row.amount)
@@ -2131,6 +2161,7 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
       })
       const d = destinos[destino]
       d.collected += amt + tip
+      if (destino === 'drawer') redondeoDelCajon += Number(row.cashRounding ?? 0)
       d.platformFee += feeCents
       d.refunds += refunded
       // Un cobro de $0 (una cuenta cubierta por cortesía o descuento, en la TPV o en el POS) no es dinero: no cuenta como transacción.
@@ -2297,7 +2328,7 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
         return { ...d, collected, platformFee, refunds: round2(d.refunds), netToReceive: round2(collected - platformFee) }
       }
       statementDestinations = {
-        drawer: redondeado(destinos.drawer),
+        drawer: { ...redondeado(destinos.drawer), cashRounding: round2(redondeoDelCajon) },
         terminal: redondeado(destinos.terminal),
         online: redondeado(destinos.online),
         other: redondeado(destinos.other),
@@ -2528,6 +2559,10 @@ export function flattenSalesSummaryForExport(
     // D13.4: like the screen (staff commissions, then total collected, then net profit).
     rows.push(t('Comisiones a empleados', -s.staffCommissions))
     rows.push(t('Total cobrado', s.totalCollected))
+    // Redondeo de efectivo: aparte, sólo si hubo (no es venta ni entra a «Total cobrado»). Sale aunque el neto sea 0 si algún periodo
+    // lo movió (+$0.08 un día y −$0.08 otro): si no, el renglón desaparecía junto con los dos movimientos.
+    if (hay(s.cashRounding) || report.byPeriod?.some(p => hay(p.metrics.cashRounding)))
+      rows.push(t('Redondeo de efectivo (en el cajón, no es venta)', s.cashRounding ?? 0))
     rows.push(t('Ganancia neta', s.netProfit))
     // Tarjetas de regalo (spec §7): fuera de las ventas, cada una con su leyenda.
     if (s.giftCardLoads !== undefined) {
@@ -2634,7 +2669,11 @@ export function flattenSalesSummaryForExport(
       amount: round2x(amount),
       percentage: null,
     })
-    const teQueda = suma(d => d.netToReceive) - destinos.tenderCommissions
+    // Redondeo de efectivo: está en el cajón (no es venta), así que «Ya en tu mano» y «Te queda» lo suman, como el esperado del corte.
+    // Sale de los MISMOS cobros que el cajón (`drawer.cashRounding`), nunca de `summary.cashRounding`: el Resumen excluye los abonos
+    // de una cuenta abierta y el cajón no (Codex código r2 #2). `netToReceive` sigue exacto.
+    const redondeo = destinos.drawer.cashRounding ?? 0
+    const teQueda = suma(d => d.netToReceive) - destinos.tenderCommissions + redondeo
     rows.push(
       fila(
         'Cobraste',
@@ -2651,8 +2690,9 @@ export function flattenSalesSummaryForExport(
     )
     rows.push(fila('Comisiones de Avoqado', -suma(d => d.platformFee)))
     rows.push(fila('Comisión de plataformas y tipos de pago', -destinos.tenderCommissions))
+    if (round2x(redondeo) !== 0) rows.push(fila('Redondeo de efectivo (en el cajón, no es venta)', redondeo))
     rows.push(fila('Te queda', teQueda))
-    rows.push(fila('Ya en tu mano (efectivo)', destinos.drawer.netToReceive))
+    rows.push(fila('Ya en tu mano (efectivo)', destinos.drawer.netToReceive + redondeo))
     rows.push(fila('Llega a tu banco', destinos.terminal.netToReceive + destinos.online.netToReceive))
     rows.push(fila('Otros métodos', destinos.other.netToReceive))
     // Carril C2 (D12.3): «Otros métodos» por tipo de pago, con su nombre; suman el renglón de arriba.
@@ -2681,13 +2721,25 @@ export function flattenSalesSummaryForExport(
   if (want.has('byPeriod') && report.byPeriod) {
     const vistas = new Set<string>()
     for (const p of report.byPeriod) {
+      const label = timezone ? etiquetaDelPeriodoEnElArchivo(p.period, report.reportType, timezone, vistas) : p.periodLabel || p.period
       rows.push({
         section: 'byPeriod',
-        label: timezone ? etiquetaDelPeriodoEnElArchivo(p.period, report.reportType, timezone, vistas) : p.periodLabel || p.period,
+        label,
         count: p.metrics.transactionCount,
         amount: round2x(p.metrics.totalCollected),
         percentage: null,
       })
+      // Redondeo de efectivo del periodo, en su propio renglón y sólo si hubo (como en la tabla de la pantalla).
+      const redondeo = round2x(p.metrics.cashRounding)
+      if (redondeo) {
+        rows.push({
+          section: 'byPeriod',
+          label: `${label} · Redondeo de efectivo (en el cajón, no es venta)`,
+          count: null,
+          amount: redondeo,
+          percentage: null,
+        })
+      }
     }
   }
   return { rows }
@@ -2745,6 +2797,8 @@ export const SALES_SUMMARY_DETAIL_SELECT = {
   processorData: true,
   amount: true,
   tipAmount: true,
+  // Redondeo de efectivo: la columna «Redondeo de efectivo» de «Ventas detalladas».
+  cashRoundingAmount: true,
   status: true,
   source: true,
   orderId: true,
@@ -2931,6 +2985,8 @@ async function calculateTimePeriodMetrics(
       ${groupByExpression} as period,
       COALESCE(SUM(amount), 0) as payment_amount,
       COALESCE(SUM("tipAmount"), 0) as tips,
+      -- Redondeo de efectivo: same population as the headline's (the tips' payments), so the bars sum to it.
+      COALESCE(SUM("cashRoundingAmount"), 0) as cash_rounding,
       -- D1: the third-party commission frozen on each charge, with the headline's population.
       COALESCE(SUM(${sqlComisionDeTerceros('', isFiltered)}), 0) as tender_commissions,
       COUNT(*)${cobrosQueCuentan} as transaction_count
@@ -3060,7 +3116,14 @@ async function calculateTimePeriodMetrics(
   const [orderMetrics, paymentMetrics, refundsMetrics, platformFeesMetrics, staffCommissionsMetrics] = await Promise.all([
     isFiltered ? Promise.resolve([] as FilaDeOrdenes[]) : prisma.$queryRawUnsafe<FilaDeOrdenes[]>(orderMetricsQuery, ...queryParams),
     prisma.$queryRawUnsafe<
-      Array<{ period: Date | number; payment_amount: number; tips: number; tender_commissions: number; transaction_count: bigint }>
+      Array<{
+        period: Date | number
+        payment_amount: number
+        tips: number
+        cash_rounding: number
+        tender_commissions: number
+        transaction_count: bigint
+      }>
     >(paymentMetricsQuery, ...queryParams),
     prisma.$queryRawUnsafe<Array<{ period: Date | number; refunds: number }>>(refundsQuery, ...queryParams),
     prisma.$queryRawUnsafe<Array<{ period: Date | number; platform_fees: number }>>(platformFeesQuery, ...queryParams),
@@ -3233,6 +3296,7 @@ async function calculateTimePeriodMetrics(
         unpaidSales,
         unpaidOrders,
         tenderCommissions,
+        cashRounding: round2(Number(payment?.cash_rounding || 0)),
       },
     }
   })

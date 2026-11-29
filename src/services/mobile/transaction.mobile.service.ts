@@ -181,6 +181,8 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
       id: true,
       amount: true,
       tipAmount: true,
+      // Redondeo de efectivo: la reimpresión del POS imprime el renglón «Redondeo» (la venta sigue exacta).
+      cashRoundingAmount: true,
       method: true,
       source: true,
       externalSource: true,
@@ -341,6 +343,8 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
       isCustomerAssignableSale(payment, payment.order) && !payment.order?.customerId && !payment.order?.orderCustomers?.[0],
     amount: Number(payment.amount),
     tipAmount: Number(payment.tipAmount),
+    // Aditivo (redondeo de efectivo): pesos con signo; 0 si no hubo. Lo que entró al cajón = amount + tipAmount + cashRoundingAmount.
+    cashRoundingAmount: Number(payment.cashRoundingAmount ?? 0),
     method: payment.method,
     status: payment.status,
     cardBrand: payment.cardBrand,

@@ -493,7 +493,7 @@
       "nombre": "Efectivo",
       "origen": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt:232",
       "quienLaVe": "quien entra a Cobrar (canAccessPOS: WAITER, CASHIER, MANAGER, ADMIN, OWNER, SUPERADMIN, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:55-56); «Confirmar» con el monto recibido (app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt:747).",
-      "paginas": ["android/cobro/cobrar-en-efectivo", "android/cobro/cobrar-sin-internet"]
+      "paginas": ["android/cobro/cobrar-en-efectivo", "android/cobro/cobrar-sin-internet", "android/cobro/redondeo-de-efectivo"]
     },
     {
       "id": "accion:nav:MainTab.CHECKOUT.route/cobrar-con-terminal",

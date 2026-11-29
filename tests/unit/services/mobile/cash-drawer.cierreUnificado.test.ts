@@ -203,6 +203,8 @@ describe('cerrar la caja desde la tablet cierra el turno del negocio', () => {
     expect(Object.keys(sesion).sort()).toEqual(
       [
         'actualAmount',
+        // Aditivo (redondeo de efectivo, 27-nov): la suma del ajuste de los eventos de la sesión.
+        'cashRoundingCents',
         'closedAt',
         'closedByName',
         'closedByStaffId',
