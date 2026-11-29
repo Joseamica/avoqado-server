@@ -1,8 +1,8 @@
 {
   "version": 1,
-  "approvedBy": "Jose Antonio Amieva",
-  "approvedAt": "2026-11-29T03:11:43.082Z",
-  "approvedHash": "452eefee109d559a8e517805de99e180e6f1047722aac5961d80b17ac0b26789",
+  "approvedBy": null,
+  "approvedAt": null,
+  "approvedHash": null,
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -25,6 +25,12 @@
       "sha256": "af1c997b5bef5d418af9824752e367bb77de07daa5dc67f9142fe3a4a86c35f0",
       "requiredPermissions": [
         "payments:create"
+      ]
+    },
+    "android/caja/reimprimir-un-retiro": {
+      "sha256": "a53a345b2dd8d49c6ad4f0eb761dbf0a9284417a32dde366db2bf733224b40e1",
+      "requiredPermissions": [
+        "payments:read"
       ]
     },
     "android/clientes/agregar-cliente-a-la-venta": {
@@ -237,7 +243,7 @@
       ]
     },
     "android/ordenes/cambiar-o-quitar-articulos-del-carrito": {
-      "sha256": "29bfe18b1cc68e1a3dfb78e8c7286ea9afbf73ab821c47ca46ed332f5951cbb6",
+      "sha256": "c8c77abcf34eed29bb8cc725f0624b6d1c26777c78084932d069ebc218c6fd1e",
       "requiredPermissions": []
     },
     "android/personal/cambiar-de-usuario": {
@@ -246,6 +252,10 @@
     },
     "android/personal/checar-entrada-y-salida": {
       "sha256": "f5b565762bb942e46527809804ddc0756cc1192c5c49a3edac754abac39ddc6d",
+      "requiredPermissions": []
+    },
+    "android/personal/iniciar-sesion": {
+      "sha256": "54fa3dacead305b1c426ecf17d32a87e900c2292ff8ba29b063018360423a08d",
       "requiredPermissions": []
     },
     "android/promociones/crear-editar-o-eliminar-cupones-y-descuentos": {
@@ -761,7 +771,7 @@
       ]
     },
     "dashboard/menu/crear-o-editar-paquete-de-creditos": {
-      "sha256": "70655c5fb4361503f7b3ce1af93e623674ec96807ee028c80520a26bfd6343da",
+      "sha256": "3953bfe2cc24248b2a870b58e316f7e7a358b314be46347ef06d0ffba4f4c8fe",
       "requiredPermissions": [
         "menu:read",
         "creditPacks:read"
@@ -1549,7 +1559,7 @@
       ]
     },
     "windows/ordenes/cambiar-o-quitar-articulos-del-carrito": {
-      "sha256": "70ba3e9e7e87a2a2fc329796ce8b58e846abd15c4323b0b51ae1eb626c6eeca9",
+      "sha256": "b05505d65557fe3cde10e825eb99338d50b492890244e85ae5ed2dda8c05a103",
       "requiredPermissions": []
     },
     "windows/personal/cambiar-de-usuario": {
@@ -1558,6 +1568,10 @@
     },
     "windows/personal/checar-entrada-y-salida": {
       "sha256": "4bd6ea1f12850938c044895e1b7464cd46541425a36f1f6f93e147e5b44eb5c7",
+      "requiredPermissions": []
+    },
+    "windows/personal/iniciar-sesion": {
+      "sha256": "98fdc98c2191faef1db916f04b7eb1ee5c143616037594cb34e95c4a1a1582b6",
       "requiredPermissions": []
     },
     "windows/promociones/crear-editar-o-eliminar-cupones-y-descuentos": {

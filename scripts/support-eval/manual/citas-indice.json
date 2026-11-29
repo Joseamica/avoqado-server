@@ -91,8 +91,22 @@
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
       },
       {
+        "pagina": "android/personal/iniciar-sesion",
+        "sourceRef": "7673f66275afd9bdbb0c0a1acf50b59bf1d6bac5"
+      },
+      {
         "pagina": "windows/personal/cambiar-de-usuario",
         "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+      },
+      {
+        "pagina": "windows/personal/iniciar-sesion",
+        "sourceRef": "7673f66275afd9bdbb0c0a1acf50b59bf1d6bac5"
+      }
+    ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/auth/data/EntrarConGoogle.kt": [
+      {
+        "pagina": "android/personal/iniciar-sesion",
+        "sourceRef": "7673f66275afd9bdbb0c0a1acf50b59bf1d6bac5"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/auth/presentation/AppState.kt": [
@@ -121,6 +135,26 @@
         "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
       }
     ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/auth/presentation/SignInFlowScreen.kt": [
+      {
+        "pagina": "android/personal/iniciar-sesion",
+        "sourceRef": "7673f66275afd9bdbb0c0a1acf50b59bf1d6bac5"
+      },
+      {
+        "pagina": "windows/personal/iniciar-sesion",
+        "sourceRef": "7673f66275afd9bdbb0c0a1acf50b59bf1d6bac5"
+      }
+    ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/auth/presentation/SignInViewModel.kt": [
+      {
+        "pagina": "android/personal/iniciar-sesion",
+        "sourceRef": "7673f66275afd9bdbb0c0a1acf50b59bf1d6bac5"
+      },
+      {
+        "pagina": "windows/personal/iniciar-sesion",
+        "sourceRef": "7673f66275afd9bdbb0c0a1acf50b59bf1d6bac5"
+      }
+    ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/data/CashDrawerRepository.kt": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
@@ -137,6 +171,12 @@
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
         "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+      }
+    ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/data/ComprobantesDeRetiroPorImprimir.kt": [
+      {
+        "pagina": "android/caja/reimprimir-un-retiro",
+        "sourceRef": "adc29e59deece813637b183210db8f6f5905110f"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/data/ConteoSospechoso.kt": [
@@ -175,6 +215,12 @@
         "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
       }
     ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/data/RetiroTicketBuilder.kt": [
+      {
+        "pagina": "android/caja/reimprimir-un-retiro",
+        "sourceRef": "adc29e59deece813637b183210db8f6f5905110f"
+      }
+    ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/domain/AccesoAlRetiro.kt": [
       {
         "pagina": "windows/maquina-de-efectivo/pagar-te-debemos-de-la-maquina",
@@ -193,6 +239,10 @@
       {
         "pagina": "android/caja/registrar-ingreso-de-efectivo",
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+      },
+      {
+        "pagina": "android/caja/reimprimir-un-retiro",
+        "sourceRef": "adc29e59deece813637b183210db8f6f5905110f"
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
@@ -223,6 +273,10 @@
       {
         "pagina": "android/caja/registrar-ingreso-de-efectivo",
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+      },
+      {
+        "pagina": "android/caja/reimprimir-un-retiro",
+        "sourceRef": "adc29e59deece813637b183210db8f6f5905110f"
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
@@ -449,6 +503,10 @@
       {
         "pagina": "android/caja/registrar-ingreso-de-efectivo",
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+      },
+      {
+        "pagina": "android/caja/reimprimir-un-retiro",
+        "sourceRef": "adc29e59deece813637b183210db8f6f5905110f"
       },
       {
         "pagina": "android/clientes/agregar-cliente-a-la-venta",
@@ -1678,7 +1736,7 @@
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "212f9cf4f150b7770cf6e753e5e2dbd78451948f"
+        "sourceRef": "58cc8cbabe4456cf7f493b7c2d1f05eaf100b3b2"
       },
       {
         "pagina": "windows/reservas/lista-de-espera",
@@ -1697,6 +1755,10 @@
       {
         "pagina": "android/caja/registrar-ingreso-de-efectivo",
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+      },
+      {
+        "pagina": "android/caja/reimprimir-un-retiro",
+        "sourceRef": "adc29e59deece813637b183210db8f6f5905110f"
       },
       {
         "pagina": "android/clientes/agregar-cliente-a-una-venta-cobrada",
@@ -2480,7 +2542,7 @@
       },
       {
         "pagina": "android/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "212f9cf4f150b7770cf6e753e5e2dbd78451948f"
+        "sourceRef": "58cc8cbabe4456cf7f493b7c2d1f05eaf100b3b2"
       },
       {
         "pagina": "android/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
@@ -2532,7 +2594,7 @@
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "212f9cf4f150b7770cf6e753e5e2dbd78451948f"
+        "sourceRef": "58cc8cbabe4456cf7f493b7c2d1f05eaf100b3b2"
       },
       {
         "pagina": "windows/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
@@ -2880,7 +2942,7 @@
       },
       {
         "pagina": "android/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "212f9cf4f150b7770cf6e753e5e2dbd78451948f"
+        "sourceRef": "58cc8cbabe4456cf7f493b7c2d1f05eaf100b3b2"
       },
       {
         "pagina": "windows/clientes/agregar-cliente-a-la-venta",
@@ -2932,7 +2994,7 @@
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "212f9cf4f150b7770cf6e753e5e2dbd78451948f"
+        "sourceRef": "58cc8cbabe4456cf7f493b7c2d1f05eaf100b3b2"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt": [
@@ -2953,6 +3015,10 @@
         "sourceRef": "9b6b04105532c39e5e721772090ec66092242c3e"
       },
       {
+        "pagina": "android/ordenes/cambiar-o-quitar-articulos-del-carrito",
+        "sourceRef": "58cc8cbabe4456cf7f493b7c2d1f05eaf100b3b2"
+      },
+      {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
         "sourceRef": "212f9cf4f150b7770cf6e753e5e2dbd78451948f"
       },
@@ -2967,6 +3033,10 @@
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
         "sourceRef": "9b6b04105532c39e5e721772090ec66092242c3e"
+      },
+      {
+        "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
+        "sourceRef": "58cc8cbabe4456cf7f493b7c2d1f05eaf100b3b2"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/cart/OrderDiscountSheet.kt": [
@@ -3026,7 +3096,7 @@
       },
       {
         "pagina": "android/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "212f9cf4f150b7770cf6e753e5e2dbd78451948f"
+        "sourceRef": "58cc8cbabe4456cf7f493b7c2d1f05eaf100b3b2"
       },
       {
         "pagina": "android/tarjetas-de-regalo/prender-tarjetas-de-regalo",
@@ -3082,7 +3152,7 @@
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "212f9cf4f150b7770cf6e753e5e2dbd78451948f"
+        "sourceRef": "58cc8cbabe4456cf7f493b7c2d1f05eaf100b3b2"
       },
       {
         "pagina": "windows/tarjetas-de-regalo/prender-tarjetas-de-regalo",
@@ -3109,6 +3179,10 @@
         "sourceRef": "212f9cf4f150b7770cf6e753e5e2dbd78451948f"
       },
       {
+        "pagina": "android/ordenes/cambiar-o-quitar-articulos-del-carrito",
+        "sourceRef": "58cc8cbabe4456cf7f493b7c2d1f05eaf100b3b2"
+      },
+      {
         "pagina": "android/tarjetas-de-regalo/prender-tarjetas-de-regalo",
         "sourceRef": "78e5372f37ed7791d86fc1fe621d4a073e5a09ff"
       },
@@ -3123,6 +3197,10 @@
       {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
         "sourceRef": "212f9cf4f150b7770cf6e753e5e2dbd78451948f"
+      },
+      {
+        "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
+        "sourceRef": "58cc8cbabe4456cf7f493b7c2d1f05eaf100b3b2"
       },
       {
         "pagina": "windows/tarjetas-de-regalo/prender-tarjetas-de-regalo",
@@ -3178,7 +3256,7 @@
       },
       {
         "pagina": "android/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "212f9cf4f150b7770cf6e753e5e2dbd78451948f"
+        "sourceRef": "58cc8cbabe4456cf7f493b7c2d1f05eaf100b3b2"
       },
       {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
@@ -3194,7 +3272,7 @@
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "212f9cf4f150b7770cf6e753e5e2dbd78451948f"
+        "sourceRef": "58cc8cbabe4456cf7f493b7c2d1f05eaf100b3b2"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/product/TextosMenuDelAparato.kt": [
@@ -3887,6 +3965,10 @@
       {
         "pagina": "android/caja/registrar-ingreso-de-efectivo",
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+      },
+      {
+        "pagina": "android/caja/reimprimir-un-retiro",
+        "sourceRef": "adc29e59deece813637b183210db8f6f5905110f"
       },
       {
         "pagina": "android/clientes/crear-cliente",
@@ -4917,6 +4999,10 @@
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
       },
       {
+        "pagina": "android/caja/reimprimir-un-retiro",
+        "sourceRef": "adc29e59deece813637b183210db8f6f5905110f"
+      },
+      {
         "pagina": "android/clientes/agregar-cliente-a-la-venta",
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
       },
@@ -5392,7 +5478,7 @@
       },
       {
         "pagina": "android/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "212f9cf4f150b7770cf6e753e5e2dbd78451948f"
+        "sourceRef": "58cc8cbabe4456cf7f493b7c2d1f05eaf100b3b2"
       },
       {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
@@ -5400,7 +5486,7 @@
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "212f9cf4f150b7770cf6e753e5e2dbd78451948f"
+        "sourceRef": "58cc8cbabe4456cf7f493b7c2d1f05eaf100b3b2"
       }
     ],
     "avoqado-android:avoqado-server/src/services/shared/discount.service.ts": [
@@ -5638,7 +5724,13 @@
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "212f9cf4f150b7770cf6e753e5e2dbd78451948f"
+        "sourceRef": "58cc8cbabe4456cf7f493b7c2d1f05eaf100b3b2"
+      }
+    ],
+    "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/auth/data/EntrarConGoogle.kt": [
+      {
+        "pagina": "windows/personal/iniciar-sesion",
+        "sourceRef": "7673f66275afd9bdbb0c0a1acf50b59bf1d6bac5"
       }
     ],
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/core/di/DatabaseModule.kt": [
@@ -5748,7 +5840,7 @@
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "212f9cf4f150b7770cf6e753e5e2dbd78451948f"
+        "sourceRef": "58cc8cbabe4456cf7f493b7c2d1f05eaf100b3b2"
       },
       {
         "pagina": "windows/reembolsos/hacer-cambio",
@@ -5812,7 +5904,7 @@
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "212f9cf4f150b7770cf6e753e5e2dbd78451948f"
+        "sourceRef": "58cc8cbabe4456cf7f493b7c2d1f05eaf100b3b2"
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
@@ -7435,6 +7527,12 @@
         "sourceRef": "f4e3180b42107eeb9e66a62174fa76fa21ffe9ad"
       }
     ],
+    "avoqado-web-dashboard:avoqado-booking-widget/src/components/ui/PaqueteExtras.tsx": [
+      {
+        "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
+        "sourceRef": "d883562edd583becbc3b9e0b4d800e6717d0a0d2"
+      }
+    ],
     "avoqado-web-dashboard:avoqado-booking-widget/src/order/i18n/es.json": [
       {
         "pagina": "dashboard/pedidos-en-linea/devolver-pedido-pagado-en-linea",
@@ -7652,7 +7750,7 @@
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard/creditPack.routes.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "0910a27a6665667fd0f7001f8b822bf933ff6ef8"
+        "sourceRef": "d883562edd583becbc3b9e0b4d800e6717d0a0d2"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard/financialConnection.routes.ts": [
@@ -7774,7 +7872,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/credits/ilimitado.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "0910a27a6665667fd0f7001f8b822bf933ff6ef8"
+        "sourceRef": "d883562edd583becbc3b9e0b4d800e6717d0a0d2"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/availableBalance.dashboard.service.ts": [
@@ -7792,7 +7890,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/creditPack.dashboard.service.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "0910a27a6665667fd0f7001f8b822bf933ff6ef8"
+        "sourceRef": "d883562edd583becbc3b9e0b4d800e6717d0a0d2"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/customer.dashboard.service.ts": [
@@ -8120,7 +8218,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "0910a27a6665667fd0f7001f8b822bf933ff6ef8"
+        "sourceRef": "d883562edd583becbc3b9e0b4d800e6717d0a0d2"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -8274,7 +8372,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "0910a27a6665667fd0f7001f8b822bf933ff6ef8"
+        "sourceRef": "d883562edd583becbc3b9e0b4d800e6717d0a0d2"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -8408,7 +8506,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "0910a27a6665667fd0f7001f8b822bf933ff6ef8"
+        "sourceRef": "d883562edd583becbc3b9e0b4d800e6717d0a0d2"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -8536,7 +8634,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "0910a27a6665667fd0f7001f8b822bf933ff6ef8"
+        "sourceRef": "d883562edd583becbc3b9e0b4d800e6717d0a0d2"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -8566,7 +8664,7 @@
     "avoqado-web-dashboard:src/locales/es/creditPacks.json": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "0910a27a6665667fd0f7001f8b822bf933ff6ef8"
+        "sourceRef": "d883562edd583becbc3b9e0b4d800e6717d0a0d2"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/customers.json": [
@@ -8882,7 +8980,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "0910a27a6665667fd0f7001f8b822bf933ff6ef8"
+        "sourceRef": "d883562edd583becbc3b9e0b4d800e6717d0a0d2"
       },
       {
         "pagina": "dashboard/pagos/enviar-recibo-por-correo",
@@ -9072,19 +9170,19 @@
     "avoqado-web-dashboard:src/pages/CreditPacks/CreditPackForm.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "0910a27a6665667fd0f7001f8b822bf933ff6ef8"
+        "sourceRef": "d883562edd583becbc3b9e0b4d800e6717d0a0d2"
       }
     ],
     "avoqado-web-dashboard:src/pages/CreditPacks/CreditPackPurchases.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "0910a27a6665667fd0f7001f8b822bf933ff6ef8"
+        "sourceRef": "d883562edd583becbc3b9e0b4d800e6717d0a0d2"
       }
     ],
     "avoqado-web-dashboard:src/pages/CreditPacks/CreditPacks.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "0910a27a6665667fd0f7001f8b822bf933ff6ef8"
+        "sourceRef": "d883562edd583becbc3b9e0b4d800e6717d0a0d2"
       }
     ],
     "avoqado-web-dashboard:src/pages/Customers/CustomerDetail.tsx": [
@@ -9098,7 +9196,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "0910a27a6665667fd0f7001f8b822bf933ff6ef8"
+        "sourceRef": "d883562edd583becbc3b9e0b4d800e6717d0a0d2"
       }
     ],
     "avoqado-web-dashboard:src/pages/Customers/CustomerGroups.tsx": [
@@ -9858,7 +9956,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "0910a27a6665667fd0f7001f8b822bf933ff6ef8"
+        "sourceRef": "d883562edd583becbc3b9e0b4d800e6717d0a0d2"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -9971,6 +10069,12 @@
       {
         "pagina": "dashboard/reservaciones/crear-cita",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+      }
+    ],
+    "avoqado-web-dashboard:src/types/creditPack.ts": [
+      {
+        "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
+        "sourceRef": "d883562edd583becbc3b9e0b4d800e6717d0a0d2"
       }
     ],
     "avoqado-web-dashboard:src/utils/datetime.ts": [
