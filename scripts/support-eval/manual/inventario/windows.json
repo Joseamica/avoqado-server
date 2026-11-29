@@ -980,7 +980,12 @@
       "nombre": "Efectivo",
       "origen": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt:232",
       "quienLaVe": "Quien ve Cobrar (app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:56); «Personalizado» abre «Monto recibido» con «Confirmar» (app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt:621, :747). En Windows también con F5 (app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt:121).",
-      "paginas": ["windows/cobro/cobrar-en-efectivo", "windows/cobro/cobrar-sin-internet", "windows/cobro/cobrar-con-el-teclado"]
+      "paginas": [
+        "windows/cobro/cobrar-en-efectivo",
+        "windows/cobro/cobrar-sin-internet",
+        "windows/cobro/cobrar-con-el-teclado",
+        "windows/cobro/redondeo-de-efectivo"
+      ]
     },
     {
       "id": "accion:nav:MainTab.CHECKOUT.route/cobrar-con-terminal",
