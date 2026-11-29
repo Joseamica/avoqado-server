@@ -7,7 +7,7 @@ task: pantalla-del-cliente
 requiredPermissions: []
 versionMin: 2.18.4
 sourceRepo: avoqado-android
-sourceRef: 78e5372f37ed7791d86fc1fe621d4a073e5a09ff
+sourceRef: a333b3713e2470b3f0317661b411be57c843b63f
 keywords:
   - pantalla del cliente
   - segunda pantalla
@@ -16,6 +16,9 @@ keywords:
   - calificación en la pantalla del cliente
   - algo más en la pantalla
   - pantalla del cliente no detectada
+  - no le llegó el código
+  - código del kiosco
+  - ya no quedan intentos
 ---
 
 ## Antes de empezar
@@ -36,4 +39,5 @@ Sirve en aparatos con segunda pantalla para el cliente. En reposo dice «Bienven
 - Si «Invertir pantallas» dice «Termina la venta en curso para poder cambiar de pantalla.», cobra o guarda la venta y vuelve a intentar.
 - Las sugerencias de «¿Algo más?» se configuran en el panel, en *Promociones* › *Sugerencias al cobrar*.
 - Prender la segunda pantalla no prende la propina ni la calificación: si el negocio no las pide en ese cobro, no salen.
-- «Kiosco de check-in» cambia la pantalla del cliente para que cada quien registre su llegada a su clase: desde la 2.25.47 con un QR; en versiones anteriores, tocando su nombre en una lista.
+- «Kiosco de check-in» cambia la pantalla del cliente para que cada quien registre su llegada a su clase. Desde la versión que trae el código: la alumna toca su nombre y teclea el código de 2 dígitos que le llega por WhatsApp y por correo («Te mandamos un código al WhatsApp que termina en NN y a tu correo»). Tiene 3 intentos («Te quedan N intentos»). Si lo acierta, ve «¡Listo, Sofía! Cama 4»; si ya había llegado, «Ya habías registrado tu llegada». De la 2.25.47 a la 2.25.61 se registraba con un QR; antes, tocando su nombre en una lista.
+- Si a la alumna no le llega el código, no hay internet («Sin conexión: no podemos mandarte el código. Pide que te registren en el mostrador») o se le acaban los intentos («Ya no quedan intentos. Pide que te registren en el mostrador»), la gerente la registra desde el POS. La coach no marca llegadas en el kiosco.
