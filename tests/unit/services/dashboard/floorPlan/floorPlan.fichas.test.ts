@@ -74,7 +74,7 @@ it('el candado del plano deja fuera las fichas ANTES de su límite', async () =>
   const sql = prismaMock.$queryRaw.mock.calls.map((c: any) =>
     Array.isArray(c[0]) ? c[0].join('?') : String(c[0]?.strings?.join('?') ?? ''),
   )
-  expect(sql.find(s => s.includes('FROM "Table"') && s.includes('LIMIT'))).toMatch(
+  expect(sql.find((s: string) => s.includes('FROM "Table"') && s.includes('LIMIT'))).toMatch(
     /active = true AND "isTabSlot" = false ORDER BY id LIMIT/,
   )
 })

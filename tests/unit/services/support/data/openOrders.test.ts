@@ -25,7 +25,7 @@ const scope: DataScope = {
   depositTimeoutMs: 3000,
 }
 const at = (hhmm: string, day = 12) => new Date(`2026-11-${day}T${hhmm}:00-06:00`)
-type Row = { createdAt: Date; type: OrderType; tableNumber: string | null }
+type Row = { createdAt: Date; type: OrderType; tableNumber: string | null; etiqueta?: string | null }
 const row = (createdAt: Date, type: OrderType, tableNumber: string | null = null): Row => ({ createdAt, type, tableNumber })
 const render = (orders: Row[], total = orders.length, over: Partial<DataScope> = {}) => {
   const s = { ...scope, ...over }

@@ -1585,19 +1585,18 @@ test('clearTable revoked effective table read and delegation roll back tentative
     await prisma.staffVenue.update({ where: { staffId_venueId: { staffId: managerId, venueId } }, data: original })
   }
 })
-const missingManifests = (orderId: string) =>
-  [
-    { action: 'removeOrderDiscount', refs: { orderId, orderDiscountId: randomUUID() }, payload: {} },
-    { action: 'compItem', refs: { orderId, itemId: randomUUID() }, payload: { reason: 'ok' } },
-    { action: 'redeemLoyaltyPoints', refs: { orderId, customerId: randomUUID() }, payload: { points: 10 } },
-    { action: 'updateOrderDetails', refs: { orderId }, payload: { customerId: randomUUID() } },
-    { action: 'applyServiceCharge', refs: { orderId, serviceChargeId: randomUUID() }, payload: {} },
-    { action: 'applyOrderDiscount', refs: { orderId, discountId: randomUUID() }, payload: {} },
-    { action: 'moveOrder', refs: { orderId, targetTableId: randomUUID() }, payload: {} },
-    { action: 'mergeOrders', refs: { orderId, sourceOrderId: randomUUID() }, payload: {} },
-    { action: 'assignOrder', refs: { orderId, staffId: randomUUID() }, payload: {} },
-    { action: 'splitOrder', refs: { orderId }, payload: { itemIds: [randomUUID(), randomUUID()] } },
-  ] satisfies OperationInput['manifest'][]
+const missingManifests = (orderId: string): OperationInput['manifest'][] => [
+  { action: 'removeOrderDiscount', refs: { orderId, orderDiscountId: randomUUID() }, payload: {} },
+  { action: 'compItem', refs: { orderId, itemId: randomUUID() }, payload: { reason: 'ok' } },
+  { action: 'redeemLoyaltyPoints', refs: { orderId, customerId: randomUUID() }, payload: { points: 10 } },
+  { action: 'updateOrderDetails', refs: { orderId }, payload: { customerId: randomUUID() } },
+  { action: 'applyServiceCharge', refs: { orderId, serviceChargeId: randomUUID() }, payload: {} },
+  { action: 'applyOrderDiscount', refs: { orderId, discountId: randomUUID() }, payload: {} },
+  { action: 'moveOrder', refs: { orderId, targetTableId: randomUUID() }, payload: {} },
+  { action: 'mergeOrders', refs: { orderId, sourceOrderId: randomUUID() }, payload: {} },
+  { action: 'assignOrder', refs: { orderId, staffId: randomUUID() }, payload: {} },
+  { action: 'splitOrder', refs: { orderId }, payload: { itemIds: [randomUUID(), randomUUID()] } },
+]
 test.each(Array.from({ length: 10 }, (_, index) => index))('missing new leaf %i returns RETRY without tentative rejection', async index => {
   const old = await fixture()
   const i: OperationInput = { ...old, actorId: managerId, manifest: missingManifests(old.manifest.refs.orderId)[index] }

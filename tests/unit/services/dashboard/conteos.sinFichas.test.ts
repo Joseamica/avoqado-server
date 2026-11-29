@@ -24,7 +24,7 @@ beforeEach(() => {
 it('generalStats · rendimiento por mesa sin fichas (mismo contrato, sin fila nueva)', async () => {
   prismaMock.venue.findUnique.mockResolvedValue({ id: 'v1' } as any)
   await getExtendedMetrics('v1', 'table-performance')
-  const sql = prismaMock.$queryRaw.mock.calls.map(sqlDe).find(s => s.includes('JOIN "Table" t'))
+  const sql = prismaMock.$queryRaw.mock.calls.map(sqlDe).find((s: string) => s.includes('JOIN "Table" t'))
   expect(sql).toMatch(/JOIN "Table" t ON t\."id" = o\."tableId" AND t\."isTabSlot" = false/)
 })
 
