@@ -12,6 +12,7 @@
 
 import { NextFunction, Request, Response } from 'express'
 import * as tableService from '../../services/tpv/table.tpv.service'
+import { asegurarFichasLibres, nombreDeCuentaDe } from '../../services/tpv/fichas.service'
 import { isTableOwnershipEnforced, staffCanManageAllTables } from '../../middlewares/checkTableOwnership.middleware'
 import logger from '../../config/logger'
 import { BadRequestError, UnauthorizedError } from '@/errors/AppError'
@@ -106,7 +107,8 @@ export async function getFloorPlan(req: Request, res: Response, next: NextFuncti
  * exists, otherwise creates an empty DINE_IN order and marks the table
  * OCCUPIED (same service the TPV terminal uses, so Socket.IO
  * TABLE_STATUS_CHANGE broadcasts stay consistent across clients).
- * Body: { covers?: number }
+ * Body: { covers?: number, customerName?: string } — el nombre (1–30, recortado) lo lleva la cuenta que NACE. En una ficha de barra
+ * ocupada esta ruta adopta como hoy (POS viejos y TPV); el POS nuevo abre en fichas por la cola (`OPEN_TABLE`), que nunca adopta.
  */
 export async function openTable(req: Request, res: Response): Promise<void> {
   try {
@@ -117,8 +119,25 @@ export async function openTable(req: Request, res: Response): Promise<void> {
       return
     }
     const covers = Number(req.body?.covers) > 0 ? Number(req.body.covers) : 1
+    const customerName = nombreDeCuentaDe(req.body?.customerName)
 
-    const result = await tableService.assignTable(venueId, tableId, staffId, covers, null)
+    // Sin nombre, la llamada de hoy byte a byte.
+    const result =
+      customerName === undefined
+        ? await tableService.assignTable(venueId, tableId, staffId, covers, null)
+        : await tableService.assignTable(
+            venueId,
+            tableId,
+            staffId,
+            covers,
+            null,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            customerName,
+          )
 
     // Cobros por servicio automáticos (auditoría): la regla "desde N comensales"
     // debe evaluar AL ABRIR, no solo al editar el conteo — si no, el caso
@@ -140,6 +159,20 @@ export async function openTable(req: Request, res: Response): Promise<void> {
       success: false,
       message: error.message || 'Internal server error',
     })
+  }
+}
+
+/**
+ * POST /mobile/venues/:venueId/tab-slots/ensure
+ * Deja el surtido de fichas de barra libres (mín. 10; 30 la primera vez). Responde { creadas, libres }.
+ */
+export async function ensureTabSlots(req: Request, res: Response): Promise<void> {
+  try {
+    const data = await asegurarFichasLibres(req.params.venueId)
+    res.status(200).json({ success: true, data })
+  } catch (error: any) {
+    logger.error(`[TABLE MOBILE CONTROLLER] Error ensuring tab slots: ${error.message}`)
+    res.status(error.statusCode || 500).json({ success: false, message: error.message || 'Internal server error' })
   }
 }
 

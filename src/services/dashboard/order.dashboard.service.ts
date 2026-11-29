@@ -55,6 +55,7 @@ import {
 import { desactivarSobresPendientesDeCuentaEnTx } from '../giftCards/cuentaDeTarjetas'
 import { formatoPesos } from '../giftCards/giftCardLimits'
 import { CAMPOS_DE_LA_REGLA, estadoDeFacturaDeLaVenta, FACTURAS_QUE_CUENTAN_DE_LA_VENTA } from '../fiscal/facturaDeLaVenta'
+import { FICHA_SOLO_SE_ABRE, rechazarSiEsFicha } from '../tpv/fichas.service'
 
 /**
  * Flatten order modifiers from nested structure to flat array
@@ -764,6 +765,8 @@ export async function updateOrder(
       if (!table) {
         throw new NotFoundError(`Table with ID ${tableId} not found in this venue`)
       }
+      // Una ficha de barra sólo se abre con «Abrir cuenta» o abriendo la mesa: el panel no mete ahí una venta (reenviar la suya, sí).
+      if (tableId !== currentOrder.tableId) await rechazarSiEsFicha(client, venueId, tableId, FICHA_SOLO_SE_ABRE)
     }
 
     if (servedById) {

@@ -437,6 +437,10 @@
         "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
       },
       {
+        "pagina": "android/mesas/abrir-cuenta-sin-mesa",
+        "sourceRef": "a7651d2a6ecb3bd55bba5a90d67c0f344c37f359"
+      },
+      {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
       },
@@ -451,6 +455,10 @@
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
         "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+      },
+      {
+        "pagina": "windows/mesas/abrir-cuenta-sin-mesa",
+        "sourceRef": "a7651d2a6ecb3bd55bba5a90d67c0f344c37f359"
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
@@ -4497,6 +4505,36 @@
         "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
       }
     ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/tables/domain/EtiquetaDeMesa.kt": [
+      {
+        "pagina": "android/mesas/abrir-cuenta-sin-mesa",
+        "sourceRef": "a7651d2a6ecb3bd55bba5a90d67c0f344c37f359"
+      },
+      {
+        "pagina": "windows/mesas/abrir-cuenta-sin-mesa",
+        "sourceRef": "a7651d2a6ecb3bd55bba5a90d67c0f344c37f359"
+      }
+    ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/tables/presentation/AbrirCuentaSheet.kt": [
+      {
+        "pagina": "android/mesas/abrir-cuenta-sin-mesa",
+        "sourceRef": "a7651d2a6ecb3bd55bba5a90d67c0f344c37f359"
+      },
+      {
+        "pagina": "windows/mesas/abrir-cuenta-sin-mesa",
+        "sourceRef": "a7651d2a6ecb3bd55bba5a90d67c0f344c37f359"
+      }
+    ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/tables/presentation/ColumnaSinMesa.kt": [
+      {
+        "pagina": "android/mesas/abrir-cuenta-sin-mesa",
+        "sourceRef": "a7651d2a6ecb3bd55bba5a90d67c0f344c37f359"
+      },
+      {
+        "pagina": "windows/mesas/abrir-cuenta-sin-mesa",
+        "sourceRef": "a7651d2a6ecb3bd55bba5a90d67c0f344c37f359"
+      }
+    ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/tables/presentation/RebajaFija.kt": [
       {
         "pagina": "android/cobro/dar-descuento-o-cortesia",
@@ -4541,6 +4579,10 @@
         "sourceRef": "c08d1cdd24dca7a7d172cce44d8a88fd94ab4081"
       },
       {
+        "pagina": "android/mesas/abrir-cuenta-sin-mesa",
+        "sourceRef": "a7651d2a6ecb3bd55bba5a90d67c0f344c37f359"
+      },
+      {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
       },
@@ -4571,6 +4613,10 @@
       {
         "pagina": "windows/lealtad/canjear-puntos",
         "sourceRef": "c08d1cdd24dca7a7d172cce44d8a88fd94ab4081"
+      },
+      {
+        "pagina": "windows/mesas/abrir-cuenta-sin-mesa",
+        "sourceRef": "a7651d2a6ecb3bd55bba5a90d67c0f344c37f359"
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
@@ -4657,6 +4703,10 @@
         "sourceRef": "c08d1cdd24dca7a7d172cce44d8a88fd94ab4081"
       },
       {
+        "pagina": "android/mesas/abrir-cuenta-sin-mesa",
+        "sourceRef": "a7651d2a6ecb3bd55bba5a90d67c0f344c37f359"
+      },
+      {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
       },
@@ -4677,6 +4727,10 @@
         "sourceRef": "c08d1cdd24dca7a7d172cce44d8a88fd94ab4081"
       },
       {
+        "pagina": "windows/mesas/abrir-cuenta-sin-mesa",
+        "sourceRef": "a7651d2a6ecb3bd55bba5a90d67c0f344c37f359"
+      },
+      {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
         "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
       },
@@ -4695,12 +4749,20 @@
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/tables/presentation/TablesViewModel.kt": [
       {
+        "pagina": "android/mesas/abrir-cuenta-sin-mesa",
+        "sourceRef": "a7651d2a6ecb3bd55bba5a90d67c0f344c37f359"
+      },
+      {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
       },
       {
         "pagina": "android/mesas/mover-o-unir-cuentas",
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+      },
+      {
+        "pagina": "windows/mesas/abrir-cuenta-sin-mesa",
+        "sourceRef": "a7651d2a6ecb3bd55bba5a90d67c0f344c37f359"
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",

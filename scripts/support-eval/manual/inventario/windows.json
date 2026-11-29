@@ -3034,6 +3034,16 @@
       "origen": "desktop/pos/src/main/kotlin/com/avoqado/pos/escritorio/dibujo/AvisoDeDibujo.kt:126",
       "quienLaVe": "Sólo en WINDOWS, quien esté en sesión, en Más junto a Ajustes (app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:803), también con el apagador de soporte; muestra el veredicto de la PC (desktop/pos/src/main/kotlin/com/avoqado/pos/escritorio/diagnostico/Veredicto.kt:23). Rama feat/windows-modo-rapido (8f540228), posterior a la ref de este inventario: no existe en las versiones vivas y su página lleva versionMin.",
       "paginas": ["windows/ayuda/pantalla-lenta-o-trabada"]
+    },
+    {
+      "id": "accion:nav:MainTab.TABLES.route/abrir-cuenta-sin-mesa",
+      "tipo": "accion",
+      "nombre": "+ Abrir cuenta",
+      "origen": "app/src/main/java/com/avoqado/pos/tables/presentation/ColumnaSinMesa.kt:46",
+      "quienLaVe": "Quien entra a Mesas con el permiso de abrir mesa (tables:update, app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt:184) y el plan con TABLE_SERVICE (app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt:150).",
+      "paginas": [
+        "windows/mesas/abrir-cuenta-sin-mesa"
+      ]
     }
   ]
 }

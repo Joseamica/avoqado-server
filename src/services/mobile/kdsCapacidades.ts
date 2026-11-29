@@ -4,6 +4,7 @@
  * aquí: si una condición viviera en dos copias, el botón aparecería donde la ruta lo niega. Las
  * apps sólo leen booleanos, nunca re-derivan una regla de negocio.
  */
+import { etiquetaDeFicha } from '../../utils/etiquetaDeCuenta'
 import { OrderType, Prisma } from '@prisma/client'
 import { parseServiceCourseSnapshot } from '@/services/service-courses/serviceCourseContract'
 
@@ -111,6 +112,8 @@ export type VentaDeComanda = PedidoVivo & {
   renglones: Map<string, { externalLineId: string | null; removedAt: Date | null }>
   /** La mesa de la cuenta HOY (si el mesero la movió, la cocina ve la nueva). `null` = sin mesa. */
   tableNumber: string | null
+  /** Aditivo: la mesa como se muestra (la ficha de barra, el nombre de la cuenta). */
+  etiqueta: string | null
   /** El tiempo («Aperitivos») de cada renglón, por `OrderItem.id`. Sólo los que tienen. */
   cursos: Map<string, string>
   /** Dónde se imprime este reparto de proveedor (la elección de su canal). `null` si no es reparto de proveedor. */
@@ -138,7 +141,8 @@ export async function ventasDeComandas(db: Prisma.TransactionClient, venueId: st
           readyReportedAt: true,
           deliveryOpInFlight: true,
           deliveryOpInFlightAt: true,
-          table: { select: { number: true } },
+          customerName: true,
+          table: { select: { number: true, isTabSlot: true } },
         },
         take: orderIds.length,
       })
@@ -213,7 +217,7 @@ export async function ventasDeComandas(db: Prisma.TransactionClient, venueId: st
   const cursosDe = agrupar(cursos)
 
   const porId = new Map<string, VentaDeComanda>()
-  for (const { table, ...v } of ventas) {
+  for (const { table, customerName, ...v } of ventas) {
     const origen = v.type === OrderType.DELIVERY ? proveedorDelPedido(v.externalId) : null
     const link = v.deliveryChannelLinkId ? linkPorId.get(v.deliveryChannelLinkId) : undefined
     const propias = accionesDe.get(v.id) ?? []
@@ -229,6 +233,7 @@ export async function ventasDeComandas(db: Prisma.TransactionClient, venueId: st
       retiros: new Map(propias.filter(a => a.action === 'REMOVE_ITEM').map(a => [a.lineId, a])),
       renglones: new Map((renglonesDe.get(v.id) ?? []).map(r => [r.id, r])),
       tableNumber: table?.number ?? null,
+      etiqueta: etiquetaDeFicha({ table, customerName }),
       // El link sólo vale si es del proveedor del pedido (misma regla que `conLink`); si no, el default (como el salón).
       impresionReparto: origen
         ? resolverImpresionReparto(
@@ -262,6 +267,7 @@ export function anexarMesaYTiempos<B extends { items: Array<{ id: string }> }>(b
   return {
     ...base,
     tableNumber: v.tableNumber,
+    etiqueta: v.etiqueta,
     items: base.items.map(item => {
       const renglon = renglonDe.get(item.id)
       return { ...item, course: (renglon && v.cursos.get(renglon)) ?? null }

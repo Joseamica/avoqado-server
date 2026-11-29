@@ -3051,6 +3051,15 @@ router.post(
   tableMobileController.openTable,
 )
 
+// Fichas de barra (cuenta con nombre): reabasto del surtido libre. Mismo permiso que abrir una mesa.
+router.post(
+  '/venues/:venueId/tab-slots/ensure',
+  authenticateTokenMiddleware,
+  checkFeatureAccess('TABLE_SERVICE'),
+  checkPermission('tables:update'),
+  tableMobileController.ensureTabSlots,
+)
+
 /**
  * POST /api/v1/mobile/venues/{venueId}/tables/{tableId}/clear
  * Release a table after its order is PAID (rejects unpaid orders).

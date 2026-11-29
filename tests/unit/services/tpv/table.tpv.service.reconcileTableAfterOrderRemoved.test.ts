@@ -43,6 +43,7 @@ const VENUE_ID = 'venue-1'
 const REMOVED_ORDER_ID = 'split-child-order-1'
 const TABLE_ID = 'table-1'
 let siblingId: string | null = null
+let siblingPaymentStatus = 'PENDING'
 let removedTableId: string | null
 let tableFixture: { id: string; number: string; status: string; currentOrderId: string | null } | null
 const selectedTable = { id: true, number: true, status: true, currentOrderId: true }
@@ -51,6 +52,7 @@ describe('table.tpv.service — reconcileTableAfterOrderRemoved', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     siblingId = null
+    siblingPaymentStatus = 'PENDING'
     removedTableId = TABLE_ID
     tableFixture = { id: TABLE_ID, number: '7', status: 'OCCUPIED', currentOrderId: null }
     mockedPrisma.order.findFirst.mockImplementation(async args =>
@@ -67,7 +69,9 @@ describe('table.tpv.service — reconcileTableAfterOrderRemoved', () => {
           paymentStatus: 'PAID',
           createdAt: new Date(0),
         })),
-        ...(siblingId ? [{ id: siblingId, tableId: TABLE_ID, status: 'PENDING', paymentStatus: 'PENDING', createdAt: new Date(1) }] : []),
+        ...(siblingId
+          ? [{ id: siblingId, tableId: TABLE_ID, status: 'CONFIRMED', paymentStatus: siblingPaymentStatus, createdAt: new Date(1) }]
+          : []),
       ]
       return rows.filter(row =>
         args.where.id?.in
@@ -118,6 +122,31 @@ describe('table.tpv.service — reconcileTableAfterOrderRemoved', () => {
       select: selectedTable,
     })
     expect(result).toEqual({ tableFreed: false })
+  })
+
+  // Ola 9 (r13 daño 1): la última cuenta impaga se va y la única hermana ya está PAGADA (liquidada desde el DASHBOARD, todavía
+  // CONFIRMED). Una cuenta pagada no retiene la mesa: queda AVAILABLE, como la dejaba el `clearTable` del POS.
+  it('a PAID sibling (still CONFIRMED) does not hold the table: it is released', async () => {
+    siblingId = 'sibling-paid'
+    siblingPaymentStatus = 'PAID'
+    const result = await reconcileTableAfterOrderRemoved(VENUE_ID, REMOVED_ORDER_ID)
+    expect(mockedPrisma.table.update).toHaveBeenCalledWith({
+      where: { id: TABLE_ID },
+      data: { status: 'AVAILABLE', currentOrderId: null },
+      select: selectedTable,
+    })
+    expect(result).toEqual({ tableFreed: true })
+  })
+
+  it('an UNPAID sibling (also with a partial payment) still holds the table', async () => {
+    siblingId = 'sibling-partial'
+    siblingPaymentStatus = 'PARTIAL'
+    await reconcileTableAfterOrderRemoved(VENUE_ID, REMOVED_ORDER_ID)
+    expect(mockedPrisma.table.update).toHaveBeenCalledWith({
+      where: { id: TABLE_ID },
+      data: { status: 'OCCUPIED', currentOrderId: 'sibling-partial' },
+      select: selectedTable,
+    })
   })
 
   it('the sibling lookup excludes the removed order itself and CANCELLED/COMPLETED/DELETED orders', async () => {

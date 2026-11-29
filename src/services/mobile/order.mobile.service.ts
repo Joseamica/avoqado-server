@@ -1,4 +1,5 @@
 import { bloquearCuentaParaEditar, rechazarSiCuentaAnuladaEnTx } from '../shared/cuentaCancelada'
+import { etiquetaDeFicha } from '../../utils/etiquetaDeCuenta'
 import { filtroPorFolio } from '@/services/shared/filtroPorFolio'
 import { inventarioDelExtra, type InventarioDelExtra } from '@/services/inventory/inventarioDelExtra'
 import type { ValesSoltados } from './areaTicketV7.mobile.service'
@@ -109,6 +110,8 @@ import { combinarContratos } from '../fiscal/contratoDePrecio'
 import { DESCUENTO_DEL_CLIENTE_SIN_AUTORIZACION, textoDelDescuentoSinPermiso } from '../shared/descuentoDelCliente.service'
 import { leerAutorizacionDelDescuentoConTope } from './permission-override.mobile.service'
 import { membresiaDeQuienLlama } from '../tpv/discount.tpv.service'
+import { FICHA_SOLO_SE_ABRE, nombreDeFicha, rechazarSiEsFicha, rechazarUnionDePosViejo } from '../tpv/fichas.service'
+import { exigirLugarEsperado, juzgarFalloDelCandado, type EsperadoDeAnular, type EsperadoDeUnir } from '../shared/lugarEsperado'
 import {
   apartarClientesDelFiado,
   clienteDelFiado,
@@ -596,6 +599,8 @@ export interface OrderDetailResponse {
    *  staffId para pintar read-only cuando enforceTableOwnership está encendido. */
   waiter: { id: string; name: string } | null
   customerName: string | null
+  /** Aditivo: cómo se llama la mesa de la cuenta (la ficha de barra enseña el nombre de la cuenta); null sin mesa. */
+  etiqueta?: string | null
   /** Attached customer (Cliente tab) — needed to read their loyalty balance. */
   customerId: string | null
   specialRequests: string | null
@@ -1960,6 +1965,8 @@ export async function crearVentaDeMostradorEnTx(
     // D9: si el POS ya devolvió esta venta a «Carritos guardados» (cerró su llave), la cuenta no nace.
     await rechazarSiLaLlaveSeCerroEnTx(tx, venueId, externalId)
   }
+  // Una ficha de barra sólo se abre abriendo la mesa. Lo que llega por la cola sin red ya se vendió: no se rechaza por esto.
+  if (!enLaCola) await rechazarSiEsFicha(tx, venueId, input.tableId, FICHA_SOLO_SE_ABRE)
 
   // 🔴 buildOrderItemsData lanza 'At least one item is required' con lista
   // vacía. Una venta de PURAS promociones (el combo ES la venta) es legítima,
@@ -2890,6 +2897,7 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
       venueId,
     },
     include: {
+      table: { select: { number: true, isTabSlot: true } },
       servedBy: {
         select: { firstName: true, lastName: true },
       },
@@ -3014,6 +3022,7 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
         }
       : null,
     customerName: flattenedOrder.customerName,
+    etiqueta: etiquetaDeFicha(flattenedOrder),
     // The ATTACHED customer (Cliente tab). Additive: the POS needs it to read
     // that customer's loyalty balance for "Recompensas".
     customerId: flattenedOrder.customerId ?? null,
@@ -3698,6 +3707,9 @@ export async function splitOrderItemsInTransaction(
       customerId: true,
       orderCustomers: { select: { customerId: true, isPrimary: true } },
       originSystem: true,
+      // Ficha de barra: el nombre de la cuenta viaja a la parte separada.
+      customerName: true,
+      table: { select: { isTabSlot: true } },
       areaTicketCheckoutSession: { select: { id: true } },
       items: { select: { id: true, orderPromotionId: true, areaTicketLineId: true, releasedAreaTicketLineId: true } },
       orderDiscounts: { select: { id: true } },
@@ -3766,6 +3778,7 @@ export async function splitOrderItemsInTransaction(
     if (count.moving === count.total && count.moving > 0) movedPromotionIds.push(orderPromotionId)
   }
 
+  const nombreDeLaCuenta = nombreDeFicha(source)
   const created = await tx.order.create({
     data: {
       venueId,
@@ -3777,6 +3790,7 @@ export async function splitOrderItemsInTransaction(
       shiftId: source.shiftId,
       tableId: source.tableId,
       covers: source.covers,
+      ...(nombreDeLaCuenta ? { customerName: nombreDeLaCuenta } : {}),
       // D30: el folio lo pone la base (`order_number_next()`); el `ORD-<ms>-<4 al azar>` de antes podía repetirse.
       servedById: source.servedById,
       type: source.type,
@@ -3904,6 +3918,9 @@ export async function splitOrderBySeatInTransaction(tx: TxConReintento, venueId:
       customerId: true,
       orderCustomers: { select: { customerId: true, isPrimary: true } },
       originSystem: true,
+      // Ficha de barra: el nombre de la cuenta viaja a cada cuenta por asiento («Juan · Asiento 2»).
+      customerName: true,
+      table: { select: { isTabSlot: true } },
       areaTicketCheckoutSession: { select: { id: true } },
       items: { select: { id: true, seat: true, areaTicketLineId: true, releasedAreaTicketLineId: true } },
       orderDiscounts: { select: { id: true } },
@@ -3958,6 +3975,7 @@ export async function splitOrderBySeatInTransaction(tx: TxConReintento, venueId:
   // D30: cada cuenta por asiento toma SU PROPIO folio de la base (no se manda `orderNumber`); el asiento va en `customerName`.
   // Antes era `<tronco>-S<asiento>`, y la TPV (desde 2.9.1) nombra la foto de verificación con las últimas 8 cifras del folio SIN
   // letras: `ORD-0000000000001-S2` daba `00000012`, las mismas que la orden 12 (auditoría de apps viejas, 18-nov).
+  const nombreDeLaCuenta = nombreDeFicha(source)
   for (const seat of seatsToMove) {
     const itemIds = bySeat.get(seat) as string[]
     const newOrder = await tx.order.create({
@@ -3972,7 +3990,7 @@ export async function splitOrderBySeatInTransaction(tx: TxConReintento, venueId:
         // Un cheque POR ASIENTO es de UNA persona: heredar los covers de la
         // mesa inflaría el conteo y dispararía cargos automáticos por grupo.
         covers: 1,
-        customerName: `Asiento ${seat}`,
+        customerName: nombreDeLaCuenta ? `${nombreDeLaCuenta} · Asiento ${seat}` : `Asiento ${seat}`,
         servedById: source.servedById,
         type: source.type,
         status: 'PENDING',
@@ -4059,11 +4077,20 @@ export async function mergeOrdersInTransaction(
   targetOrderId: string,
   sourceOrderId: string,
   staffId?: string,
+  /**
+   * Rutas de unir del POS (y su cola) y de la TPV: `porCuenta` = el cliente une cuenta por cuenta (`rechazarUnionDePosViejo`);
+   * `esperado` (Ola 4) = dónde vio el destino y el origen (`exigirLugarEsperado`). El MCP no lo pasa.
+   */
+  unir?: { porCuenta: boolean; esperado?: EsperadoDeUnir },
 ) {
   if (targetOrderId === sourceOrderId) {
     throw new BadRequestError('No se puede fusionar una cuenta consigo misma')
   }
 
+  // Ola 4: dónde vio el POS el destino y el origen (`exigirLugarEsperado`).
+  const esperados = unir?.esperado
+    ? [{ orderId: targetOrderId, tableId: unir.esperado.destino.tableId }, ...unir.esperado.origenes]
+    : undefined
   // Negocio → Cliente → mesa (`apartarClientesDelFiado`): la cuenta que queda recibe el vínculo del fiado.
   const clientesApartados = await apartarClientesDelFiado(tx, venueId, [targetOrderId, sourceOrderId])
   let scope: Awaited<ReturnType<typeof lockTableOrderScope>>
@@ -4074,6 +4101,8 @@ export async function mergeOrdersInTransaction(
     const kdsOrderIds = [targetOrderId, ...(await cuentasDeSusComandas(tx, venueId, sourceOrderId))]
     scope = await lockTableOrderScope(tx, { venueId, orderIds: [targetOrderId, sourceOrderId], kdsOrderIds })
   } catch (error) {
+    // Ola 5: con `esperado`, la cuenta que desapareció o cambió de mesa mientras se tomaban los candados ⇒ ORDER_MOVED definitivo.
+    if (esperados) await juzgarFalloDelCandado(tx, venueId, esperados, error)
     // Failed topology discovery performs no mutation; identify the original missing-side DTO.
     if (error instanceof NotFoundError) {
       const existingTarget = await tx.order.findFirst({ where: { id: targetOrderId, venueId }, select: { id: true } })
@@ -4083,6 +4112,8 @@ export async function mergeOrdersInTransaction(
     }
     throw error
   }
+  // Ola 4: bajo ese mismo candado y antes de escribir, el destino y el origen siguen vivos donde el POS los vio (409 ORDER_MOVED).
+  if (esperados) await exigirLugarEsperado(tx, venueId, esperados)
   await rechazarSiCuentaAnuladaEnTx(tx, { venueId, orderId: targetOrderId, additionalOrderIds: [sourceOrderId] })
   // Pedidos en línea fase 2: juntar cambia el dinero de las dos cuentas; ninguna puede ser un pedido de tarjeta sin cobrar.
   await assertCardOrderMoneyFrozenInTx(tx, { venueId, orderId: targetOrderId })
@@ -4115,6 +4146,7 @@ export async function mergeOrdersInTransaction(
         paymentStatus: true,
         tableId: true,
         customerName: true,
+        table: { select: { isTabSlot: true } },
         _count: { select: { items: true } },
         orderDiscounts: { select: { id: true }, take: 1 },
         serviceCharges: { where: { isAutomatic: false }, select: { id: true, isAutomatic: true }, take: 1 },
@@ -4125,6 +4157,7 @@ export async function mergeOrdersInTransaction(
   if (!target) throw new NotFoundError('Cuenta destino no encontrada')
   const validatedTargetId = target.id
   if (!source) throw new NotFoundError('Cuenta origen no encontrada')
+  if (unir) await rechazarUnionDePosViejo(tx, source, unir.porCuenta)
 
   for (const [order, label] of [
     [target, 'destino'],
@@ -4459,8 +4492,14 @@ export async function publishMergedOrders(
   })
 }
 
-export async function mergeOrders(venueId: string, targetOrderId: string, sourceOrderId: string, staffId?: string) {
-  const result = await withDeadlockRetry(tx => mergeOrdersInTransaction(tx, venueId, targetOrderId, sourceOrderId, staffId), {
+export async function mergeOrders(
+  venueId: string,
+  targetOrderId: string,
+  sourceOrderId: string,
+  staffId?: string,
+  unir?: { porCuenta: boolean; esperado?: EsperadoDeUnir },
+) {
+  const result = await withDeadlockRetry(tx => mergeOrdersInTransaction(tx, venueId, targetOrderId, sourceOrderId, staffId, unir), {
     etiqueta: 'mergeOrders',
     ...ORDER_LOCK_WAIT_BUDGET,
   })
@@ -8168,6 +8207,8 @@ export async function cancelOrderInTransaction(
      * estado). Quien anula por una regla (la limpieza de ventas abandonadas) la relee aquí tal como está; si lanza, no se escribe nada.
      */
     comprobarBajoElCandado?: (tx: TxConReintento) => Promise<void>
+    /** Ola 4: dónde vio la cuenta quien anula (el POS); ver `exigirLugarEsperado`. */
+    esperado?: EsperadoDeAnular
   },
 ) {
   logger.info(`📱 [ORDER.MOBILE] Cancelling order ${orderId} | venue=${venueId} | reason=${reason || 'none'}`)
@@ -8177,10 +8218,15 @@ export async function cancelOrderInTransaction(
     // cuentas ligadas por comandas, que el retiro de comandas pedía a media transacción (ciclo con unir esa cuenta a la vez).
     scope = await lockTableOrderScope(tx, { venueId, orderIds: [orderId], kdsOrderIds: await cuentasDeSusComandas(tx, venueId, orderId) })
   } catch (error) {
+    // Ola 5: con `esperado`, la cuenta que desapareció o cambió de mesa mientras se tomaban los candados ⇒ ORDER_MOVED definitivo.
+    if (opcionesDeGuardia?.esperado)
+      await juzgarFalloDelCandado(tx, venueId, [{ orderId, tableId: opcionesDeGuardia.esperado.tableId }], error)
     if (error instanceof NotFoundError && error.message === 'Venue not found') throw new NotFoundError('Order not found')
     throw error
   }
   await opcionesDeGuardia?.comprobarBajoElCandado?.(tx)
+  // Ola 4: bajo el candado de la anulación y antes de escribir, la cuenta sigue viva donde el POS la vio (409 ORDER_MOVED).
+  if (opcionesDeGuardia?.esperado) await exigirLugarEsperado(tx, venueId, [{ orderId, tableId: opcionesDeGuardia.esperado.tableId }])
   const kds = await retirarComandasDeVentaAnulada(tx, venueId, orderId, { staffId: performedBy, reason })
   await assertOrderCancellableUnderLock(tx, { venueId, orderId }, opcionesDeGuardia)
   // 🔴 D2: una venta de vales queda como por la ruta de vales: sus vales vuelven a poder cobrarse (sin esperar por ellos).
@@ -8315,11 +8361,13 @@ export async function cancelOrder(
   reason?: string,
   performedBy?: string,
   dentroDeLaTx?: (tx: TxConReintento, cancelada: { orderId: string }) => Promise<void>,
+  /** Ola 4: dónde vio la cuenta el POS. Sin él, la llamada de hoy. */
+  esperado?: EsperadoDeAnular,
 ): Promise<void> {
-  const result = await withDeadlockRetry(tx => cancelOrderInTransaction(tx, venueId, orderId, reason, performedBy, dentroDeLaTx), {
-    etiqueta: 'cancelOrder',
-    ...ORDER_LOCK_WAIT_BUDGET,
-  })
+  const result = await withDeadlockRetry(
+    tx => cancelOrderInTransaction(tx, venueId, orderId, reason, performedBy, dentroDeLaTx, esperado ? { esperado } : undefined),
+    { etiqueta: 'cancelOrder', ...ORDER_LOCK_WAIT_BUDGET },
+  )
   await publishCancelledOrder(venueId, result, performedBy, reason)
 }
 
