@@ -21,7 +21,7 @@ keywords:
 
 ## Antes de empezar
 
-Sólo entran cuentas que ya existen. El POS no crea cuentas ni negocios: si eres dueño, crea tu cuenta en el panel de Avoqado, y si te invitaron, acepta la invitación desde tu correo. Entrar necesita internet.
+*Continuar con Google* está desde la versión 2.25.63 de la app; en una versión anterior no aparece: actualiza la app o entra con tu correo y contraseña. Sólo entran cuentas que ya existen. El POS no crea cuentas ni negocios: si eres dueño, crea tu cuenta en el panel de Avoqado, y si te invitaron, acepta la invitación desde tu correo. Entrar necesita internet.
 
 ## Pasos
 
@@ -29,7 +29,7 @@ Sólo entran cuentas que ya existen. El POS no crea cuentas ni negocios: si eres
 2. Escribe tu contraseña y toca *Iniciar sesión*.
 3. Si no la recuerdas, toca *¿Olvidaste tu contraseña?*: te llega un enlace al correo, si la cuenta existe.
 4. O toca *Continuar con Google*, debajo de *Siguiente*.
-5. Se abre Google en una pestaña de Chrome: escribe tu correo y contraseña de Google, o elige la cuenta. Al terminar, el POS entra solo.
+5. Se abre Google en una pestaña de Chrome: escribe tu correo y contraseña de Google. Al terminar, el POS entra solo.
 
 Entrar con Google no deja nada guardado en la tableta: ni la cuenta de Google en Ajustes ni la sesión en Chrome. Si cancelas (Atrás o cerrando la pestaña), no pasa nada.
 

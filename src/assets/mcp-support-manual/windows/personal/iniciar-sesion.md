@@ -19,7 +19,7 @@ keywords:
 
 ## Antes de empezar
 
-Sólo entran cuentas que ya existen. El POS no crea cuentas ni negocios: si eres dueño, crea tu cuenta en el panel de Avoqado, y si te invitaron, acepta la invitación desde tu correo. Entrar necesita internet.
+*Continuar con Google* está desde la versión 2.25.63 de la app; en una versión anterior no aparece: actualiza la app o entra con tu correo y contraseña. Sólo entran cuentas que ya existen. El POS no crea cuentas ni negocios: si eres dueño, crea tu cuenta en el panel de Avoqado, y si te invitaron, acepta la invitación desde tu correo. Entrar necesita internet.
 
 ## Pasos
 
