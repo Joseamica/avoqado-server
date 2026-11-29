@@ -99,7 +99,10 @@ describe('B2 Task 10 · la lista de precios lee una sola foto de la versión', (
       expect(version).not.toHaveBeenCalled()
       const hoy = priceSelection(list, PRO)
       expect(hoy.best.kind).toBe('PRO')
-      for (const cualquiera of [undefined, 1, 2, 2.5, Number.NaN]) expect(priceSelection(list, PRO, cualquiera)).toEqual(hoy)
+      for (const cualquiera of [undefined, 1, 2.5, Number.NaN]) expect(priceSelection(list, PRO, cualquiera)).toEqual(hoy)
+      // Codex b5b-r2 #2: una pestaña que cita una versión del editor (entero ≥ 2) cuando ya no hay ninguna (se dañó, o se apagó)
+      // vio otros planes: 409 y recarga, en vez de mandar a ventas una recomendación de una versión que ya no se vende.
+      for (const vieja of [2, 7]) expect(() => priceSelection(list, PRO, vieja)).toThrow(PriceListVersionChangedError)
     }
   })
 
