@@ -190,7 +190,9 @@ test('«Marcar listo» repetido sobre lo que otro aparato ya marcó listo respon
   expect(await prisma.activityLog.count({ where: { venueId, entityId: order.id, action: 'KITCHEN_READY' } })).toBe(1)
 })
 
-test('un cambio distinto en medio sigue siendo conflicto: liberar con la revisión vieja algo que se canceló', async () => {
+// hz:6ee38407:D2 «un solo jefe» (founder, 28-nov): antes era conflicto. Sin nada retenido, un «Liberar» no tiene nada que hacer: ACK
+// con la fila como está (que dice «cancelado»), sin escribir; la caja no saca papel.
+test('liberar con la revisión vieja algo que se canceló: no queda nada retenido, ACK con la fila como está (cancelada)', async () => {
   const { order, rows, act } = await fixture()
   await act('CANCEL', 2, 'Se fue la mesa')
   await expect(
@@ -200,10 +202,11 @@ test('un cambio distinto en medio sigue siendo conflicto: liberar con la revisi�
       { action: 'RELEASE', items: [{ id: rows[0].id, expectedRevision: 0, quantity: 2 }] },
       staffId,
     ),
-  ).rejects.toMatchObject({ statusCode: 409, code: 'PREPARATION_CONFLICT' })
+  ).resolves.toMatchObject({ items: [{ id: rows[0].id, preparationRevision: 1, preparation: { CANCELLED: 2 }, yaAplicada: true }] })
+  expect(await prisma.activityLog.count({ where: { venueId, entityId: order.id, action: 'KITCHEN_RELEASE' } })).toBe(0)
 })
 
-test('Codex r4 #1: una porción ya liberada no tapa la cancelación de la otra (liberar con la revisión vieja sigue siendo conflicto)', async () => {
+test('Codex r4 #1 («un solo jefe», 28-nov): la porción retenida se canceló; liberarla con la revisión vieja ya no tiene nada que hacer', async () => {
   const { order, rows, act } = await fixture()
   await act('RELEASE', 1) // HELD 1 · PENDING 1 (revisión 1)
   const { preparationRevision } = await prisma.kdsOrderItem.findUniqueOrThrow({ where: { id: rows[0].id } })
@@ -215,10 +218,12 @@ test('Codex r4 #1: una porción ya liberada no tapa la cancelación de la otra (
       { action: 'RELEASE', items: [{ id: rows[0].id, expectedRevision: preparationRevision, quantity: 1 }] },
       staffId,
     ),
-  ).rejects.toMatchObject({ statusCode: 409, code: 'PREPARATION_CONFLICT' })
+  ).resolves.toMatchObject({
+    items: [{ id: rows[0].id, preparationRevision: 2, preparation: { HELD: 0, CANCELLED: 1 }, yaAplicada: true }],
+  })
 })
 
-test('Codex r4 #3: si después de la liberación ya hubo otro avance (revisión +2), la liberación vieja sigue siendo conflicto', async () => {
+test('Codex r4 #3 («un solo jefe», 28-nov): una liberación vieja tras otro avance ya no tiene nada retenido: ACK con la fila actual', async () => {
   const { order, rows, act } = await fixture()
   await act('RELEASE', 2)
   await act('START', 1)
@@ -229,7 +234,9 @@ test('Codex r4 #3: si después de la liberación ya hubo otro avance (revisión 
       { action: 'RELEASE', items: [{ id: rows[0].id, expectedRevision: 0, quantity: 2 }] },
       staffId,
     ),
-  ).rejects.toMatchObject({ statusCode: 409, code: 'PREPARATION_CONFLICT' })
+  ).resolves.toMatchObject({
+    items: [{ id: rows[0].id, preparationRevision: 2, preparation: { PENDING: 1, PREPARING: 1 }, yaAplicada: true }],
+  })
 })
 
 test('Codex r4 #4: «Marcar listo» con un origen inválido no se da por cumplido aunque ya esté listo', async () => {
@@ -673,12 +680,12 @@ describe('hz:6ee38407:D2 · POST /kds/orders/:id/finish', () => {
       [rows[0].id, 'START', 1, 2],
       [rows[0].id, 'READY', 2, 2],
     ])
-    // «Liberar» es la liberación que escribió Terminar (rev 1, sin segundo papel); «Preparar» y «Listo» atrasados, como en develop:
-    // conflicto (Codex código r4). Ninguno vuelve a cerrar la comanda.
+    // «Liberar» ya no tiene nada retenido: ACK con la fila como está (rev 4, sin papel); «Preparar» y «Listo» atrasados, como en
+    // develop: conflicto («un solo jefe», founder, 28-nov). Ninguno vuelve a cerrar la comanda.
     expect(
       acks.map(a => [a.status, a.errorCode, (a.result as any)?.items?.[0]?.preparationRevision, (a.result as any)?.items?.[0]?.yaAplicada]),
     ).toEqual([
-      ['ACKED', undefined, 1, true],
+      ['ACKED', undefined, 4, true],
       ['REJECTED', 'PREPARATION_CONFLICT', undefined, undefined],
       ['REJECTED', 'PREPARATION_CONFLICT', undefined, undefined],
     ])
@@ -715,13 +722,13 @@ describe('hz:6ee38407:D2 · POST /kds/orders/:id/finish', () => {
     expect(await prisma.kdsOrderItem.findUniqueOrThrow({ where: { id: estaFila.id } })).toMatchObject({ preparationRevision: 3 })
   })
 
-  test('el «Liberar» atrasado de la caja después de Terminar: ACK yaAplicada con la revisión de la liberación', async () => {
+  test('el «Liberar» atrasado de la caja después de Terminar: ACK yaAplicada con la fila actual (sin papel)', async () => {
     const { order, rows } = await fixture()
     expect((await terminar(rows[0].kdsOrderId, await vistasDe(rows[0].kdsOrderId))).status).toBe(200)
     const [ack] = await cola(order.id, [[rows[0].id, 'RELEASE', 0, 2]])
     expect(ack).toMatchObject({
       status: 'ACKED',
-      result: { items: [{ id: rows[0].id, preparationRevision: 1, preparation: { PENDING: 2 }, yaAplicada: true }] },
+      result: { items: [{ id: rows[0].id, preparationRevision: 3, preparation: { READY: 2 }, yaAplicada: true }] },
     })
   })
 

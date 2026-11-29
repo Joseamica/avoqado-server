@@ -73,13 +73,25 @@ describe('persisted kitchen preparation', () => {
     expect(prismaMock.kdsOrderItem.updateMany).not.toHaveBeenCalled()
     expect(prismaMock.activityLog.create).not.toHaveBeenCalled()
   })
-  it('Codex r5 #5: si la base falla al leer la bitácora de una liberación repetida, el error sube (la cola lo reintenta), no es conflicto', async () => {
+  it('Codex r5 #5: si la base falla al leer la bitácora de un «Listo» repetido, el error sube (la cola lo reintenta), no es conflicto', async () => {
+    prismaMock.kdsOrderItem.findMany.mockResolvedValue([
+      { ...line, preparation: { ...initialPreparation(2, 'STANDARD'), HELD: 0, READY: 2 }, preparationRevision: 1 },
+    ])
+    prismaMock.activityLog.findFirst.mockRejectedValue(new Error('Connection terminated unexpectedly'))
+    const otraVez = { action: 'READY', items: [{ id: 'line-a', expectedRevision: 0, quantity: 2 }] }
+    await expect(applyKitchenPreparation('venue-a', 'order-a', otraVez, 'staff-a')).rejects.toThrow('Connection terminated unexpectedly')
+    expect(prismaMock.kdsOrderItem.updateMany).not.toHaveBeenCalled()
+  })
+  it('«un solo jefe» (28-nov): una liberación repetida sin nada retenido contesta como está, sin leer la bitácora ni escribir', async () => {
     prismaMock.kdsOrderItem.findMany.mockResolvedValue([
       { ...line, preparation: { ...initialPreparation(2, 'STANDARD'), HELD: 0, PENDING: 2 }, preparationRevision: 1 },
     ])
-    prismaMock.activityLog.findFirst.mockRejectedValue(new Error('Connection terminated unexpectedly'))
+    prismaMock.activityLog.findFirst.mockRejectedValue(new Error('no debe consultarse'))
     const otraVez = { action: 'RELEASE', items: [{ id: 'line-a', expectedRevision: 0, quantity: 2 }] }
-    await expect(applyKitchenPreparation('venue-a', 'order-a', otraVez, 'staff-a')).rejects.toThrow('Connection terminated unexpectedly')
+    await expect(applyKitchenPreparation('venue-a', 'order-a', otraVez, 'staff-a')).resolves.toMatchObject({
+      items: [{ id: 'line-a', preparationRevision: 1, preparation: { PENDING: 2 }, yaAplicada: true }],
+    })
+    expect(prismaMock.activityLog.findFirst).not.toHaveBeenCalled()
     expect(prismaMock.kdsOrderItem.updateMany).not.toHaveBeenCalled()
   })
   it('checks Pro before entering a mutation transaction', async () => {
@@ -416,15 +428,10 @@ describe('accionYaCumplida (QA del conjunto: dos aparatos piden lo mismo casi a 
     expect(accionYaCumplida('RELEASE', c({ HELD: 1, PENDING: 1 }), 1)).toBe(false)
     expect(accionYaCumplida('RELEASE', c({ CANCELLED: 2 }), 2)).toBe(false)
   })
-  it('preparar (hz:6ee38407:D2, «Terminar» lo escribe como paso): nada pendiente y lo pedido ya se prepara, está listo o entregado', () => {
-    expect(accionYaCumplida('START', c({ PREPARING: 2 }), 2)).toBe(true)
-    expect(accionYaCumplida('START', c({ READY: 1, DELIVERED: 1 }), 2)).toBe(true)
-    expect(accionYaCumplida('START', c({ PENDING: 1, PREPARING: 1 }), 1)).toBe(false)
-  })
   it('marcar listo: nada preparando y lo pedido ya está listo o entregado; otras acciones nunca', () => {
     expect(accionYaCumplida('READY', c({ READY: 1, DELIVERED: 1 }), 2)).toBe(true)
     expect(accionYaCumplida('READY', c({ PREPARING: 1, READY: 1 }), 1)).toBe(false)
-    expect(accionYaCumplida('CLEAR_URGENT', c({ READY: 2 }), 1)).toBe(false)
+    expect(accionYaCumplida('START', c({ PREPARING: 2 }), 2)).toBe(false)
     expect(accionYaCumplida('CANCEL', c({ CANCELLED: 2 }), 2)).toBe(false)
   })
 })
