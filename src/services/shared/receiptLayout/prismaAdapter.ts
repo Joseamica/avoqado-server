@@ -61,6 +61,8 @@ export interface PaymentParaTicket {
   referenceNumber: string | null
   receiptUrl: string | null
   processedBy?: { firstName: string | null; lastName: string | null } | null
+  /** Redondeo de efectivo (pesos con signo). Opcional: sin él, el ticket no imprime el renglón. */
+  cashRoundingAmount?: Prisma.Decimal | null
 }
 
 export interface VenueParaTicket {
@@ -130,6 +132,8 @@ function aTender(payment: PaymentParaTicket): ReceiptTender {
     referenceNumber: payment.referenceNumber,
     tenderedCents: null,
     changeCents: null,
+    // Redondeo de efectivo: sí se guarda en el cobro (a diferencia de lo recibido y el cambio).
+    roundingCents: esEfectivo && payment.cashRoundingAmount ? Math.round(Number(payment.cashRoundingAmount) * 100) : null,
     merchantAccountId: payment.merchantAccountId,
   }
 }

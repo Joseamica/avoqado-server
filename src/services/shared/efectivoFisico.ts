@@ -26,6 +26,11 @@ type Dinero = Decimal | number | string | null | undefined
 export interface CobroConEfectivo extends TenderSemanticsPayment {
   amount: Dinero
   tipAmount: Dinero
+  /**
+   * Redondeo de efectivo (`Payment.cashRoundingAmount`, pesos con signo): lo que la cajera cobró de más o de menos para no dar centavos.
+   * Está en el cajón, pero NO es venta ni propina. Sin el campo, 0 (cobros de antes).
+   */
+  cashRoundingAmount?: Dinero
 }
 
 export interface EfectivoFisico {
@@ -33,17 +38,27 @@ export interface EfectivoFisico {
   ventasEnEfectivo: Decimal
   /** Propina cobrada con método CASH, esté o no en el cajón. Es `Shift.totalCashTips`. */
   propinasEnEfectivo: Decimal
-  /** Lo que está físicamente en el cajón: venta + propina de los cobros CASH que pasan `paymentCountsAsDrawerCash`. */
+  /**
+   * Lo que está físicamente en el cajón: venta + propina + redondeo de efectivo de los cobros CASH que pasan
+   * `paymentCountsAsDrawerCash`. El redondeo se suma AQUÍ y en ningún otro lado de las fórmulas del turno.
+   */
   alCajon: Decimal
-  /** Sólo la venta (sin propina) de lo que está en el cajón: el respaldo y la discrepancia del cierre viejo nunca sumaron propina. */
-  ventasAlCajon: Decimal
+  /**
+   * Lo que queda en el cajón si se entregan las propinas: `alCajon` − las propinas netas de esos mismos cobros (reembolsos incluidos).
+   * El respaldo y la discrepancia del cierre viejo nunca sumaron propina, pero sí los centavos del redondeo (un conteo de $40.00 por
+   * $39.92 + 0.08 cuadra en 0). Sin redondeo es exactamente la fórmula vieja (`ventasAlCajon`, la suma de las ventas del cajón).
+   *
+   * 🔴 SIN topes ni casos por cobro (Codex código r1–r4: cada tope dejaba otro caso descuadrado). Si un ajuste hacia abajo cae sobre la
+   * propina ($0.10 + $5.29 con −0.39 deja $5.00), el resultado es −0.29: es lo que físicamente queda tras entregar los $5.29.
+   */
+  alCajonSinPropina: Decimal
 }
 
 export function efectivoFisicoDeCobros(pagos: ReadonlyArray<CobroConEfectivo>): EfectivoFisico {
   let ventasEnEfectivo = new Decimal(0)
   let propinasEnEfectivo = new Decimal(0)
   let alCajon = new Decimal(0)
-  let ventasAlCajon = new Decimal(0)
+  let propinasAlCajon = new Decimal(0)
 
   for (const pago of pagos) {
     if (pago.method !== PaymentMethod.CASH) continue
@@ -52,10 +67,22 @@ export function efectivoFisicoDeCobros(pagos: ReadonlyArray<CobroConEfectivo>): 
     ventasEnEfectivo = ventasEnEfectivo.add(venta)
     propinasEnEfectivo = propinasEnEfectivo.add(propina)
     if (paymentCountsAsDrawerCash(pago)) {
-      alCajon = alCajon.add(venta).add(propina)
-      ventasAlCajon = ventasAlCajon.add(venta)
+      alCajon = alCajon
+        .add(venta)
+        .add(propina)
+        .add(new Decimal(pago.cashRoundingAmount || 0))
+      propinasAlCajon = propinasAlCajon.add(propina)
     }
   }
 
-  return { ventasEnEfectivo, propinasEnEfectivo, alCajon, ventasAlCajon }
+  const alCajonSinPropina = alCajon.sub(propinasAlCajon)
+  return { ventasEnEfectivo, propinasEnEfectivo, alCajon, alCajonSinPropina }
 }
+
+/**
+ * El mismo dinero de un cobro en SQL, para las lecturas que suman en Postgres (saldo disponible, su calendario): venta + propina +
+ * redondeo de efectivo, como el esperado del corte (`cashCloseout`). Sólo la fórmula del importe: QUÉ cobros entran lo decide cada
+ * lector, como hoy. `alias` es siempre un literal del código (nunca texto del usuario).
+ */
+export const sqlEfectivoFisico = (alias: string): string =>
+  `(${alias}."amount" + COALESCE(${alias}."tipAmount", 0) + COALESCE(${alias}."cashRoundingAmount", 0))`

@@ -34,13 +34,19 @@ export interface EndOfDaySummary {
   clockedInStaff: Array<{ id: string; name: string; clockInTime: string; status: string }>
   /** True when nothing blocks the close. */
   readyToClose: boolean
+  /**
+   * Redondeo de efectivo del día (pesos con signo, aditivo): lo que las cajas cobraron de más o de menos para no dar centavos. Ya NO
+   * está en `sales` (que siguen con la venta exacta). Sólo con `cash-drawer:view-expected`: con él y las ventas en efectivo se
+   * reconstruye el esperado del cajón (conteo ciego).
+   */
+  cashRounding?: number
 }
 
 function toCents(value: any): number {
   return Math.round(Number(value) * 100)
 }
 
-export async function getEndOfDaySummary(venueId: string, referenceDate?: Date): Promise<EndOfDaySummary> {
+export async function getEndOfDaySummary(venueId: string, referenceDate?: Date, incluirRedondeo = false): Promise<EndOfDaySummary> {
   const venue = await prisma.venue.findUnique({
     where: { id: venueId },
     select: { timezone: true },
@@ -52,7 +58,7 @@ export async function getEndOfDaySummary(venueId: string, referenceDate?: Date):
   const [payments, openOrders, openDrawers, clockedIn] = await Promise.all([
     prisma.payment.findMany({
       where: { venueId, status: 'COMPLETED', createdAt: { gte: from, lte: to } },
-      select: { method: true, amount: true, tipAmount: true },
+      select: { method: true, amount: true, tipAmount: true, cashRoundingAmount: true },
     }),
     // Open checks = orders neither completed nor cancelled/deleted.
     prisma.order.findMany({
@@ -81,7 +87,9 @@ export async function getEndOfDaySummary(venueId: string, referenceDate?: Date):
   const byMethod = new Map<string, number>()
   let totalCents = 0
   let tipsCents = 0
+  let roundingCents = 0
   for (const p of payments) {
+    roundingCents += toCents(p.cashRoundingAmount ?? 0)
     const method = p.method || 'OTHER'
     const cents = toCents(p.amount) + toCents(p.tipAmount ?? 0)
     byMethod.set(method, (byMethod.get(method) || 0) + cents)
@@ -120,5 +128,6 @@ export async function getEndOfDaySummary(venueId: string, referenceDate?: Date):
       status: t.status,
     })),
     readyToClose: openOrders.length === 0 && openDrawers.length === 0 && clockedIn.length === 0,
+    ...(incluirRedondeo ? { cashRounding: roundingCents / 100 } : {}),
   }
 }

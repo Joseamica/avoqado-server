@@ -32,6 +32,7 @@ keywords:
 
 - En *Monto recibido*, *Confirmar* se prende hasta que el monto llega al total.
 - Si este aparato tiene prendido *El cliente elige propina y calificación* y una pantalla del cliente que se puede tocar, el cliente califica o elige la propina en su pantalla; para seguir sin eso, a los 8 segundos sale *Continuar sin calificación* o *Continuar sin propina*.
+- Si debajo de *Efectivo* sale una línea gris «Redondeo …» y el monto a pedir no es el total, el negocio prendió el redondeo de efectivo: ve «Por qué el efectivo sale redondeado en el POS Android».
 
 ## Sin internet
 

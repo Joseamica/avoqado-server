@@ -62,7 +62,8 @@ describe('exportador ventas-detalladas', () => {
     }
     expect(vistos).toEqual(['e', 'd', 'c', 'b', 'a'])
   })
-  it('las columnas son las mismas 13 del exporte de hoy, en el mismo orden', () => {
+  // Redondeo de efectivo (27-nov): una columna nueva al final de los importes; las 13 de antes no cambian de orden.
+  it('las columnas son las 13 del exporte de antes, en el mismo orden, más «Redondeo de efectivo»', () => {
     expect(VENTAS_DETALLADAS_COLUMNAS.map(c => c.id)).toEqual([
       'createdAt',
       'paymentId',
@@ -75,9 +76,17 @@ describe('exportador ventas-detalladas', () => {
       'amount',
       'tipAmount',
       'totalAmount',
+      'cashRounding',
       'status',
       'source',
     ])
+  })
+  it('🔴 «Redondeo de efectivo» es el ajuste del cobro en pesos con signo; el «Total» sigue siendo la venta', () => {
+    const col = (fila: object, id: string) => VENTAS_DETALLADAS_COLUMNAS.find(c => c.id === id)!.value(fila as never)
+    const redondeado = { amount: '39.92', tipAmount: '0', cashRoundingAmount: '0.08' }
+    expect([col(redondeado, 'cashRounding'), col(redondeado, 'totalAmount')]).toEqual([0.08, 39.92])
+    expect(col({ amount: '39.92', tipAmount: '0', cashRoundingAmount: '-0.42' }, 'cashRounding')).toBe(-0.42)
+    expect(VENTAS_DETALLADAS_COLUMNAS.find(c => c.id === 'cashRounding')!.label).toBe('Redondeo de efectivo')
   })
   it('total = subtotal + propina; últimos 4 del maskedPan', () => {
     const fila = {

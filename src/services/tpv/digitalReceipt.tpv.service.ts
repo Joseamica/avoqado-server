@@ -4,6 +4,7 @@ import { DigitalReceipt, ReceiptStatus } from '@prisma/client'
 import { contarCobrosDeVenta, cortesiaEnCeroDe, ticketTotals, totalDelRenglonEnElTicket, type TicketTotals } from '../shared/ticketTotals'
 import { copiaGuardada, type LineasDelTicket } from '../shared/lineasDelTicket'
 import { reciboCanonicoDelPago } from '../shared/reciboCanonico'
+import { redondeoDelRecibo } from '../shared/redondeoDeEfectivo'
 
 /**
  * Interface for digital receipt data snapshot
@@ -23,6 +24,8 @@ interface ReceiptDataSnapshot {
     authorizationNumber?: string
     referenceNumber?: string
     createdAt: string
+    /** Redondeo de efectivo (pesos con signo; ausente si es 0). Mismo contrato que el recibo del DASHBOARD (`redondeoDelRecibo`). */
+    cashRoundingAmount?: number
   }
   // Venue info
   venue: {
@@ -232,6 +235,7 @@ export async function generateDigitalReceipt(paymentId: string): Promise<Digital
           authorizationNumber: paymentData.authorizationNumber || undefined,
           referenceNumber: paymentData.referenceNumber || undefined,
           createdAt: paymentData.createdAt.toISOString(),
+          ...redondeoDelRecibo(paymentData.cashRoundingAmount),
         },
         venue: {
           id: paymentData.venue.id,

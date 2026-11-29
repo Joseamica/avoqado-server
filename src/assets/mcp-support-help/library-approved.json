@@ -27,6 +27,12 @@
         "payments:create"
       ]
     },
+    "android/caja/reimprimir-un-retiro": {
+      "sha256": "a53a345b2dd8d49c6ad4f0eb761dbf0a9284417a32dde366db2bf733224b40e1",
+      "requiredPermissions": [
+        "payments:read"
+      ]
+    },
     "android/clientes/agregar-cliente-a-la-venta": {
       "sha256": "5820fc9384eb1d8c1ccbc440c2d669cf8f568bbac5a67b4232c5f83e5f4f4398",
       "requiredPermissions": [
@@ -91,7 +97,7 @@
       ]
     },
     "android/cobro/cobrar-en-efectivo": {
-      "sha256": "c42700b35da4ef92b6001a64c96202950063bd8ba2bdd2690b40c7be1293b8e3",
+      "sha256": "72ed5a2c7577ba32cf3285cd09b2b78318ba3162ab7d02f53cbf2726b8654cb0",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -110,6 +116,12 @@
     },
     "android/cobro/dividir-la-cuenta": {
       "sha256": "b9f84d09c5c3582121b83affe34d568f13a4d9081e5f48b213fc8d2e2732d196",
+      "requiredPermissions": [
+        "payments:create"
+      ]
+    },
+    "android/cobro/redondeo-de-efectivo": {
+      "sha256": "292f3810b7a114f699df286f658e9a1396959624603eca5f19d922a97a8b376a",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -213,7 +225,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/tiempos-cocina-y-liberar": {
-      "sha256": "1c3057ad2da039e8b9bce396b9b0fd604543dbbb0d7d01e167052ea1429c00e5",
+      "sha256": "16546535fd451c6e7565ae8e2a3c80e90ff8be47d943d2bf1f4a5d5673c3c48c",
       "requiredPermissions": [
         "orders:read",
         "orders:update"
@@ -228,7 +240,7 @@
       ]
     },
     "android/ordenes/cambiar-o-quitar-articulos-del-carrito": {
-      "sha256": "29bfe18b1cc68e1a3dfb78e8c7286ea9afbf73ab821c47ca46ed332f5951cbb6",
+      "sha256": "c8c77abcf34eed29bb8cc725f0624b6d1c26777c78084932d069ebc218c6fd1e",
       "requiredPermissions": []
     },
     "android/personal/cambiar-de-usuario": {
@@ -237,6 +249,10 @@
     },
     "android/personal/checar-entrada-y-salida": {
       "sha256": "f5b565762bb942e46527809804ddc0756cc1192c5c49a3edac754abac39ddc6d",
+      "requiredPermissions": []
+    },
+    "android/personal/iniciar-sesion": {
+      "sha256": "54fa3dacead305b1c426ecf17d32a87e900c2292ff8ba29b063018360423a08d",
       "requiredPermissions": []
     },
     "android/promociones/crear-editar-o-eliminar-cupones-y-descuentos": {
@@ -341,6 +357,12 @@
       "sha256": "203313c7166ca4363b38cefaa8fbcf9bfd2c7a175851bb7c844f8063f2c09ee2",
       "requiredPermissions": [
         "shifts:update"
+      ]
+    },
+    "dashboard/caja/redondeo-de-efectivo": {
+      "sha256": "6dd7b76c64f9a245d94a90c2de9964cfc00af69309ba2a8aba1b5e2a430cf419",
+      "requiredPermissions": [
+        "venues:update"
       ]
     },
     "dashboard/clientes/agregar-o-editar-cliente": {
@@ -752,7 +774,7 @@
       ]
     },
     "dashboard/menu/crear-o-editar-paquete-de-creditos": {
-      "sha256": "70655c5fb4361503f7b3ce1af93e623674ec96807ee028c80520a26bfd6343da",
+      "sha256": "3953bfe2cc24248b2a870b58e316f7e7a358b314be46347ef06d0ffba4f4c8fe",
       "requiredPermissions": [
         "menu:read",
         "creditPacks:read"
@@ -1395,7 +1417,7 @@
       ]
     },
     "windows/cobro/cobrar-en-efectivo": {
-      "sha256": "dcbe589a30868a7063735f0a2b24b5d8953d665aa2b3826d96e7cd8489b7770a",
+      "sha256": "dd65df2630e89f6aae282c8ab80d5c569430562b9a99824de8caec8bbbfbc364",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -1516,7 +1538,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/tiempos-cocina-y-liberar": {
-      "sha256": "cad28c7a0efedac2b6162f27bd8e8f5163dc255da0af41410ec0bf3a5dfbeac8",
+      "sha256": "7d9e08d5e9a3816fcd98c30b034c625eabab206095654aed530320694c26e828",
       "requiredPermissions": [
         "orders:read",
         "orders:update"
@@ -1531,7 +1553,7 @@
       ]
     },
     "windows/ordenes/cambiar-o-quitar-articulos-del-carrito": {
-      "sha256": "70ba3e9e7e87a2a2fc329796ce8b58e846abd15c4323b0b51ae1eb626c6eeca9",
+      "sha256": "b05505d65557fe3cde10e825eb99338d50b492890244e85ae5ed2dda8c05a103",
       "requiredPermissions": []
     },
     "windows/personal/cambiar-de-usuario": {
@@ -1540,6 +1562,10 @@
     },
     "windows/personal/checar-entrada-y-salida": {
       "sha256": "4bd6ea1f12850938c044895e1b7464cd46541425a36f1f6f93e147e5b44eb5c7",
+      "requiredPermissions": []
+    },
+    "windows/personal/iniciar-sesion": {
+      "sha256": "98fdc98c2191faef1db916f04b7eb1ee5c143616037594cb34e95c4a1a1582b6",
       "requiredPermissions": []
     },
     "windows/promociones/crear-editar-o-eliminar-cupones-y-descuentos": {

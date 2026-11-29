@@ -73,6 +73,8 @@ export interface PaymentStatusGroup {
   _sum: {
     amount: { toString(): string } | null
     tipAmount: { toString(): string } | null
+    /** Redondeo de efectivo (pesos con signo). Opcional: lo trae `list_payments`, no todo lector del resumen. */
+    cashRoundingAmount?: { toString(): string } | null
     feeAmount: { toString(): string } | null
     netAmount: { toString(): string } | null
   }
@@ -98,6 +100,13 @@ export interface PaymentsSummary {
   giftCardLoads?: { count: number; amount: number }
   /** Sólo cuando `giftCardLoads.count > 0`. */
   note?: string
+  /**
+   * Redondeo de efectivo (pesos con signo) de TODOS los cobros y reembolsos del filtro, no sólo de las filas listadas: está en el cajón
+   * y no es venta ni propina. Sólo existe en efectivo (Codex código r3 #2 y r4 #1).
+   */
+  cashRounding: number
+  /** Sólo cuando `cashRounding ≠ 0`: qué es el ajuste y cómo leer el efectivo sin mezclar medios (la descripción certificada no lo dice). */
+  cashRoundingNote?: string
 }
 
 /**
@@ -115,6 +124,7 @@ export function buildPaymentsSummary(groups: PaymentStatusGroup[]): PaymentsSumm
     byStatus: {},
     completed: { count: 0, gross: 0, tips: 0, processorFees: 0, net: 0 },
     refunds: { count: 0, amount: 0, tips: 0 },
+    cashRounding: 0,
   }
   const bump = (key: string, count: number, amount: number, tips: number) => {
     const b = out.byStatus[key] ?? { count: 0, amount: 0, tips: 0 }
@@ -126,7 +136,12 @@ export function buildPaymentsSummary(groups: PaymentStatusGroup[]): PaymentsSumm
     out.count += g._count._all
     // Modern refunds: status=COMPLETED + type=REFUND, negative amount. Route them to their OWN
     // line and a synthetic 'REFUND' byStatus bucket — never into `completed` (that was the bug).
-    if (g.type === PaymentType.REFUND || g.status === TransactionStatus.REFUNDED) {
+    // El redondeo cuenta en los mismos renglones que la fórmula del efectivo (cobros completados y reembolsos), nunca en un fallido.
+    const esReembolso = g.type === PaymentType.REFUND || g.status === TransactionStatus.REFUNDED
+    if (esReembolso || g.status === TransactionStatus.COMPLETED) {
+      out.cashRounding = round2(out.cashRounding + num(g._sum.cashRoundingAmount ?? null))
+    }
+    if (esReembolso) {
       out.refunds.count += g._count._all
       out.refunds.amount = round2(out.refunds.amount + amount)
       out.refunds.tips = round2(out.refunds.tips + tips)
@@ -143,6 +158,13 @@ export function buildPaymentsSummary(groups: PaymentStatusGroup[]): PaymentsSumm
         net: round2(out.completed.net + num(g._sum.netAmount)),
       }
     }
+  }
+  if (out.cashRounding !== 0) {
+    // Codex código r4 #1: el resumen agrupa TODOS los medios del filtro; una fórmula «del efectivo» sobre completed/refunds sumaría la
+    // tarjeta ($40.00 en efectivo + $100 con tarjeta daba $140). La nota sólo dice qué es el ajuste y cómo leer el efectivo sin mezclar.
+    // Codex código r5 #1: tampoco «filtra por method=cash para el total del cajón»: la máquina de efectivo también es CASH y su dinero
+    // no está en el cajón ($40.00 de cajón + $100 de máquina daba $140). Lo del cajón lo contestan las herramientas de caja.
+    out.cashRoundingNote = `cashRounding = ${formatoPesos(out.cashRounding)} es el total del ajuste de redondeo de efectivo (con signo) de estos cobros; no es venta ni propina. completed y refunds incluyen todos los medios del filtro, y method CASH incluye también la máquina de efectivo, cuyo dinero no está en el cajón. El efectivo de un cobro es amount + tip + cashRounding de su fila. Lo que hay en el cajón lo dan get_cash_drawer_status y cash_closeout, no esta lista.`
   }
   return out
 }
@@ -231,7 +253,8 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
       guard.requirePermission('payments:read', venueId)
       const proof = await getCashPaymentByKey(venueId, idempotencyKey)
       if (!proof) return text({ ok: true, payment: null })
-      const { amountCents, tipCents, cashRetainedCents, remainingBalanceCents, deliveryCashAllocation, ...identity } = proof
+      const { amountCents, tipCents, cashRetainedCents, cashRoundingCents, remainingBalanceCents, deliveryCashAllocation, ...identity } =
+        proof
       return text({
         ok: true,
         payment: {
@@ -239,6 +262,8 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
           amount: amountCents / 100,
           tipAmount: tipCents / 100,
           cashRetained: cashRetainedCents / 100,
+          // Redondeo de efectivo: el ajuste del cajón (pesos con signo), ya incluido en `cashRetained`.
+          cashRounding: cashRoundingCents / 100,
           remainingBalance: remainingBalanceCents / 100,
           ...(deliveryCashAllocation
             ? {
@@ -292,7 +317,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
           by: ['status', 'type'],
           where,
           _count: { _all: true },
-          _sum: { amount: true, tipAmount: true, feeAmount: true, netAmount: true },
+          _sum: { amount: true, tipAmount: true, cashRoundingAmount: true, feeAmount: true, netAmount: true },
         }),
         prisma.payment.findMany({
           where,
@@ -304,6 +329,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
             source: true,
             amount: true,
             tipAmount: true,
+            cashRoundingAmount: true,
             feeAmount: true,
             netAmount: true,
             cardBrand: true,
@@ -355,6 +381,8 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
           source: p.source,
           amount: num(p.amount),
           tip: num(p.tipAmount),
+          // Redondeo de efectivo (pesos con signo): el cajón recibió amount + tip + cashRounding. No es venta.
+          cashRounding: num(p.cashRoundingAmount),
           processorFee: num(p.feeAmount),
           net: num(p.netAmount), // what actually lands after the processor fee
           // Codex R12-16: POR PAGO — `true` = el costo todavía no converge: `processorFee` y `net` son PROVISIONALES.

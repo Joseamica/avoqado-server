@@ -260,8 +260,11 @@ export async function getPublicPriceList(): Promise<PublicPriceList> {
  */
 export function priceSelection(list: PublicPriceList, ids: string[], offerVersion?: number): PriceSelection {
   // Planes editables (B2, Task 10): una lista que cita su versión exige la misma, entera (una pestaña vieja, sin ella o con otra, 409 y
-  // recarga). Una lista sin versión (sin versión del editor) ignora la que llegue (b2-r3 #8).
+  // recarga). Una lista sin versión (sin versión del editor) ignora lo que llegue (b2-r3 #8), salvo una versión del editor (entero ≥ 2):
+  // esa pestaña vio planes que ya no se arman (la versión se dañó o se apagó) y recarga en vez de mandar a ventas otra oferta (b5b-r2 #2).
   if (list.offerVersion !== undefined && (!Number.isInteger(offerVersion) || offerVersion !== list.offerVersion))
+    throw new PriceListVersionChangedError()
+  if (list.offerVersion === undefined && Number.isSafeInteger(offerVersion) && (offerVersion as number) >= 2)
     throw new PriceListVersionChangedError()
   const byId = new Map(list.features.map(f => [f.id, f]))
   if (new Set(ids).size !== ids.length) throw new PriceListChangedError()

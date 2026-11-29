@@ -13020,6 +13020,18 @@ router.put(
 )
 
 /**
+ * GET /api/v1/dashboard/venues/{venueId}/settings/cash-rounding-preview
+ * Redondeo de efectivo: la vista previa con las ventas del negocio (últimos 30 días, aproximada). Sólo lectura, una agregación
+ * acotada. Mismo permiso que editar los ajustes: la ve quien puede cambiar el modo.
+ */
+router.get(
+  '/venues/:venueId/settings/cash-rounding-preview',
+  authenticateTokenMiddleware,
+  checkPermission('venues:update'),
+  venueSettingsController.getCashRoundingPreview,
+)
+
+/**
  * @openapi
  * /api/v1/dashboard/venues/{venueId}/settings/tpv:
  *   get:

@@ -251,13 +251,23 @@ export async function runClaimedPaymentEffect(claim: PaymentEffectClaim, db: Pri
       // otra ejecución con la llave en vuelo—, vuelve a PENDIENTE SIN gastar intentos, como la espera de `TRANSACTION_COST`: un aviso
       // prometido nunca llega a DEAD_LETTER ni queda DONE sin notificación. Su dedupe por persona evita repetirlo.
       const { enviarAvisoDeVentaSinRed } = await import('../mobile/avisoDeVentaSinRed')
-      const datos = external.payload as { externalId: string; montoCents?: number; orderId?: string; terminalSerial?: string | null }
+      const datos = external.payload as {
+        externalId: string
+        montoCents?: number
+        orderId?: string
+        terminalSerial?: string | null
+        cashRoundingCents?: number
+        cashRetainedCents?: number
+      }
       try {
         await enviarAvisoDeVentaSinRed(external.venueId, 'TURNO_CERRADO', {
           externalId: datos.externalId,
           montoCents: datos.montoCents,
           orderId: datos.orderId,
           terminalSerial: datos.terminalSerial ?? undefined,
+          // Redondeo de efectivo: el efectivo retenido y su ajuste (ausentes en avisos de antes: el texto queda como siempre).
+          cashRoundingCents: datos.cashRoundingCents,
+          cashRetainedCents: datos.cashRetainedCents,
         })
       } catch (error) {
         const motivo = codigoDelErrorDelAviso(error)

@@ -37,6 +37,8 @@ export const LABELS = {
   tarjeta: 'Tarjeta:',
   autorizacion: 'Autorización:',
   referencia: 'Referencia:',
+  // Redondeo de efectivo (27-nov): el ajuste del cobro en efectivo; el TOTAL sigue siendo la venta exacta.
+  redondeo: 'Redondeo:',
   recibido: 'Recibido:',
   cambio: 'Cambio:',
   entregaPorArea: 'ENTREGA POR ÁREA',

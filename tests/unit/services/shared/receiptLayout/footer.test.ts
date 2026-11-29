@@ -168,6 +168,25 @@ describe('renderPayment — el voucher de tarjeta SIEMPRE lleva autorización y 
     )
     for (const l of r) if (l.kind === 'text') expect(l.text.length).toBeLessThanOrEqual(W)
   })
+  // Redondeo de efectivo (27-nov): el TOTAL sigue siendo la venta exacta; el ajuste va en el bloque de pago, antes de «Recibido».
+  it('🔴 redondeo: «Redondeo: +$0.08» antes de «Recibido»; hacia abajo con «-»; sin ajuste no sale', () => {
+    const efectivo = (roundingCents: number | null) =>
+      renderPayment(
+        { type: 'payment', showChange: true, showCardLastFour: true },
+        input({ tender: { kind: 'CASH', label: 'Efectivo', tenderedCents: 5000, changeCents: 1000, roundingCents } }),
+        W,
+      )
+    expect(efectivo(8)).toEqual([
+      { kind: 'feed', lines: 1 },
+      line('Pago:' + sp(19) + 'Efectivo'),
+      line('Redondeo:' + sp(17) + '+$0.08'),
+      line('Recibido:' + sp(17) + '$50.00'),
+      line('Cambio:' + sp(19) + '$10.00', true),
+    ])
+    expect(efectivo(-42)[2]).toEqual(line('Redondeo:' + sp(17) + '-$0.42'))
+    expect(efectivo(0)).toHaveLength(4)
+    expect(efectivo(null)).toHaveLength(4)
+  })
   it('P1 pre-cuenta: sin tender el bloque de pago no imprime nada', () => {
     expect(renderPayment({ type: 'payment', showChange: true, showCardLastFour: true }, input({ tender: null }), W)).toEqual([])
   })

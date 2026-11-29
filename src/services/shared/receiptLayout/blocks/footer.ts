@@ -59,6 +59,8 @@ export function renderPayment(block: Of<'payment'>, input: ReceiptInput, width: 
     if (t.referenceNumber) lines.push(...row(LABELS.referencia, forceReceiptText(t.referenceNumber)))
   }
   if (t.kind === 'CASH') {
+    // `-` ASCII (no «−»): la impresora térmica no siempre trae el carácter tipográfico.
+    if (t.roundingCents) lines.push(...row(LABELS.redondeo, `${t.roundingCents > 0 ? '+' : ''}${formatMoney(t.roundingCents)}`))
     if (t.tenderedCents != null) lines.push(...row(LABELS.recibido, formatMoney(t.tenderedCents)))
     if (block.showChange && t.changeCents && t.changeCents > 0)
       lines.push(...row(LABELS.cambio, formatMoney(t.changeCents), { bold: true }))
