@@ -7,7 +7,7 @@ task: pantalla-del-cliente
 requiredPermissions: []
 versionMin: 2.22.2
 sourceRepo: avoqado-android
-sourceRef: a333b3713e2470b3f0317661b411be57c843b63f
+sourceRef: 78e5372f37ed7791d86fc1fe621d4a073e5a09ff
 keywords:
   - pantalla del cliente
   - segunda pantalla
