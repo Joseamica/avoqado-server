@@ -254,4 +254,29 @@ describe('mergeOrders frees the source table even when the source order came fro
       expect(prismaMock.orderItem.updateMany).not.toHaveBeenCalled()
     })
   })
+
+  // Ola 5 (r9 #4): el origen desapareció antes del candado. Con `esperado` ⇒ 409 ORDER_MOVED con su id; sin él, el 404 de hoy.
+  describe('cuenta desaparecida antes del candado (Ola 5)', () => {
+    beforeEach(() => {
+      prismaMock.order.findMany.mockImplementation(async (args: any) =>
+        args.where.id
+          ? [{ id: TARGET_ID, tableId: null, status: 'CONFIRMED', paymentStatus: 'PENDING', createdAt: new Date(0) }].filter(row =>
+              args.where.id.in.includes(row.id),
+            )
+          : [],
+      )
+    })
+    const esperado = { destino: { tableId: null }, origenes: [{ orderId: SPLIT_CHILD_SOURCE_ID, tableId: SOURCE_TABLE_ID }] }
+
+    it('con esperado ⇒ 409 ORDER_MOVED con el id del origen', async () => {
+      await expect(mergeOrders(VENUE_ID, TARGET_ID, SPLIT_CHILD_SOURCE_ID, 'staff-1', { porCuenta: true, esperado })).rejects.toMatchObject(
+        { statusCode: 409, code: 'ORDER_MOVED', details: { orderIds: [SPLIT_CHILD_SOURCE_ID] } },
+      )
+      expect(prismaMock.orderItem.updateMany).not.toHaveBeenCalled()
+    })
+
+    it('sin esperado ⇒ el 404 de hoy', async () => {
+      await expect(mergeOrders(VENUE_ID, TARGET_ID, SPLIT_CHILD_SOURCE_ID, 'staff-1')).rejects.toMatchObject({ statusCode: 404 })
+    })
+  })
 })

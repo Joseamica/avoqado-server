@@ -728,7 +728,11 @@ export const cancelOrder = async (req: Request, res: Response, next: NextFunctio
       return
     }
     if (!performedBy) throw new UnauthorizedError('Autenticación requerida')
-    const parsed = manifestSchema.safeParse({ action: 'cancelOrder', refs: { orderId }, payload: { reason: reason ?? null } })
+    const parsed = manifestSchema.safeParse({
+      action: 'cancelOrder',
+      refs: { orderId },
+      payload: { reason: reason ?? null, ...(esperado ? { esperado } : {}) },
+    })
     if (!parsed.success || parsed.data.action !== 'cancelOrder')
       throw new BadRequestError('Datos de operación inválidos', 'HTTP_OPERATION_INVALID')
     const manifest = parsed.data
@@ -1166,7 +1170,11 @@ export const mergeOrders = async (req: Request, res: Response, next: NextFunctio
       return res.json({ success: true, data: result })
     }
     if (!staffId) throw new UnauthorizedError('Autenticación requerida')
-    const parsed = manifestSchema.safeParse({ action: 'mergeOrders', refs: { orderId, sourceOrderId }, payload: {} })
+    const parsed = manifestSchema.safeParse({
+      action: 'mergeOrders',
+      refs: { orderId, sourceOrderId },
+      payload: { ...(unir.porCuenta ? { porCuenta: true } : {}), ...(unir.esperado ? { esperado: unir.esperado } : {}) },
+    })
     if (!parsed.success || parsed.data.action !== 'mergeOrders')
       throw new BadRequestError('Datos de operación inválidos', 'HTTP_OPERATION_INVALID')
     const manifest = parsed.data

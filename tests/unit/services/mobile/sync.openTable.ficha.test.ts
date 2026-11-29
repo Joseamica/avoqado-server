@@ -301,3 +301,145 @@ describe('Ola 4 — unir un origen provisional en la cola', () => {
     expect(orderMobileService.mergeOrders).not.toHaveBeenCalled()
   })
 })
+
+// Ola 5 (r9 #5): el acuse guardado conserva `details`; el reenvío devuelve los mismos `orderIds`.
+describe('Ola 5 — acuse guardado de ORDER_MOVED', () => {
+  beforeEach(() => (orderMobileService.mergeOrders as jest.Mock).mockReset().mockResolvedValue(undefined))
+  const unir = (id: string) =>
+    processIntents(
+      baseParams([
+        {
+          id,
+          type: 'MERGE_ORDERS',
+          payload: {
+            orderId: 'o-destino',
+            sourceOrderId: 'o-origen',
+            porCuenta: true,
+            esperado: { destino: { tableId: null }, origenes: [{ orderId: 'o-origen', tableId: 'mesa-3' }] },
+          },
+        },
+      ]),
+    )
+
+  it('el rechazo se guarda con sus details', async () => {
+    ;(orderMobileService.mergeOrders as jest.Mock).mockRejectedValue(
+      new ConflictError('Esa cuenta cambió de lugar; vuelve a elegirla.', 'ORDER_MOVED', { orderIds: ['o-origen'] }),
+    )
+    await unir('g-1')
+    const cierre = (prisma.posSyncIntent.updateMany as jest.Mock).mock.calls.find(c => c[0].data?.status === 'REJECTED')
+    expect(cierre[0].data).toMatchObject({ errorCode: 'ORDER_MOVED', resultJson: { __detallesDelRechazo: { orderIds: ['o-origen'] } } })
+  })
+
+  it('el reenvío devuelve el mismo rechazo con los mismos details, sin volver a unir', async () => {
+    ;(prisma.posSyncIntent.findUnique as jest.Mock).mockResolvedValue({
+      status: 'REJECTED',
+      errorCode: 'ORDER_MOVED',
+      localRef: null,
+      type: 'MERGE_ORDERS',
+      resultJson: { __detallesDelRechazo: { orderIds: ['o-origen'] } },
+    })
+    const [ack] = await unir('g-1')
+    expect(ack).toMatchObject({
+      status: 'REJECTED',
+      errorCode: 'ORDER_MOVED',
+      message: 'Esa cuenta cambió de lugar; vuelve a elegirla.',
+      details: { orderIds: ['o-origen'] },
+    })
+    expect(ack.result).toBeUndefined()
+    expect(orderMobileService.mergeOrders).not.toHaveBeenCalled()
+  })
+})
+
+// Ola 5 (r9 #3 y #6): el id provisional puede venir en el campo DIRECTO (se traduce igual), y dos campos que nombran cuentas
+// distintas se rechazan.
+describe('Ola 5 — referencias de la cuenta en la cola', () => {
+  beforeEach(() => {
+    ;(orderMobileService.mergeOrders as jest.Mock).mockReset().mockResolvedValue(undefined)
+    ;(orderMobileService.cancelOrder as jest.Mock).mockReset().mockResolvedValue(undefined)
+  })
+  const abrirJuan = { id: 'r-abrir', type: 'OPEN_TABLE', payload: { tableId: 'ficha-1', localOrderId: 'L-juan', customerName: 'Juan' } }
+
+  it('unir: el origen provisional en sourceOrderId ⇒ se traduce y une', async () => {
+    const acks = await processIntents(
+      baseParams([
+        abrirJuan,
+        {
+          id: 'r-unir',
+          type: 'MERGE_ORDERS',
+          payload: {
+            orderId: 'o-destino',
+            sourceOrderId: 'L-juan',
+            porCuenta: true,
+            esperado: { destino: { tableId: 'mesa-3' }, origenes: [{ orderId: 'L-juan', tableId: 'ficha-1' }] },
+          },
+        },
+      ]),
+    )
+    expect(acks.map(a => a.status)).toEqual(['ACKED', 'ACKED'])
+    expect(orderMobileService.mergeOrders).toHaveBeenCalledWith(VENUE, 'o-destino', 'cuenta-juan', STAFF, {
+      porCuenta: true,
+      esperado: { destino: { tableId: 'mesa-3' }, origenes: [{ orderId: 'cuenta-juan', tableId: 'ficha-1' }] },
+    })
+  })
+
+  it('unir: el destino provisional en orderId ⇒ se traduce', async () => {
+    await processIntents(
+      baseParams([
+        abrirJuan,
+        { id: 'r-unir-destino', type: 'MERGE_ORDERS', payload: { orderId: 'L-juan', sourceOrderId: 'o-origen', porCuenta: true } },
+      ]),
+    )
+    expect((orderMobileService.mergeOrders as jest.Mock).mock.calls[0].slice(0, 3)).toEqual([VENUE, 'cuenta-juan', 'o-origen'])
+  })
+
+  it('unir: sourceOrderId y sourceLocalOrderId nombran cuentas distintas ⇒ REJECTED INVALID_PAYLOAD sin unir', async () => {
+    const acks = await processIntents(
+      baseParams([
+        abrirJuan,
+        {
+          id: 'r-unir-choque',
+          type: 'MERGE_ORDERS',
+          payload: { orderId: 'o-destino', sourceOrderId: 'o-ana', sourceLocalOrderId: 'L-juan', porCuenta: true },
+        },
+      ]),
+    )
+    expect(acks[1]).toMatchObject({ status: 'REJECTED', errorCode: 'INVALID_PAYLOAD' })
+    expect(orderMobileService.mergeOrders).not.toHaveBeenCalled()
+  })
+
+  it('unir: esperado nombra otra cuenta que el origen ⇒ REJECTED INVALID_PAYLOAD', async () => {
+    const acks = await processIntents(
+      baseParams([
+        abrirJuan,
+        {
+          id: 'r-unir-esperado-ajeno',
+          type: 'MERGE_ORDERS',
+          payload: {
+            orderId: 'o-destino',
+            sourceLocalOrderId: 'L-juan',
+            porCuenta: true,
+            esperado: { destino: { tableId: null }, origenes: [{ orderId: 'o-ana', tableId: 'ficha-1' }] },
+          },
+        },
+      ]),
+    )
+    expect(acks[1]).toMatchObject({ status: 'REJECTED', errorCode: 'INVALID_PAYLOAD' })
+    expect(orderMobileService.mergeOrders).not.toHaveBeenCalled()
+  })
+
+  it('anular: la cuenta provisional en orderId ⇒ se traduce', async () => {
+    await processIntents(baseParams([abrirJuan, { id: 'r-anular', type: 'CANCEL_ORDER', payload: { orderId: 'L-juan', reason: 'x' } }]))
+    expect((orderMobileService.cancelOrder as jest.Mock).mock.calls[0].slice(0, 2)).toEqual([VENUE, 'cuenta-juan'])
+  })
+
+  it('anular: orderId y localOrderId nombran cuentas distintas ⇒ REJECTED INVALID_PAYLOAD sin anular', async () => {
+    const acks = await processIntents(
+      baseParams([
+        abrirJuan,
+        { id: 'r-anular-choque', type: 'CANCEL_ORDER', payload: { orderId: 'o-ana', localOrderId: 'L-juan', reason: 'x' } },
+      ]),
+    )
+    expect(acks[1]).toMatchObject({ status: 'REJECTED', errorCode: 'INVALID_PAYLOAD' })
+    expect(orderMobileService.cancelOrder).not.toHaveBeenCalled()
+  })
+})

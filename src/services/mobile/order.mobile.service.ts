@@ -111,7 +111,7 @@ import { DESCUENTO_DEL_CLIENTE_SIN_AUTORIZACION, textoDelDescuentoSinPermiso } f
 import { leerAutorizacionDelDescuentoConTope } from './permission-override.mobile.service'
 import { membresiaDeQuienLlama } from '../tpv/discount.tpv.service'
 import { FICHA_SOLO_SE_ABRE, nombreDeFicha, rechazarSiEsFicha, rechazarUnionDePosViejo } from '../tpv/fichas.service'
-import { exigirLugarEsperado, type EsperadoDeAnular, type EsperadoDeUnir } from '../shared/lugarEsperado'
+import { exigirLugarEsperado, juzgarFalloDelCandado, type EsperadoDeAnular, type EsperadoDeUnir } from '../shared/lugarEsperado'
 import {
   apartarClientesDelFiado,
   clienteDelFiado,
@@ -4086,6 +4086,10 @@ export async function mergeOrdersInTransaction(
     throw new BadRequestError('No se puede fusionar una cuenta consigo misma')
   }
 
+  // Ola 4: dónde vio el POS el destino y el origen (`exigirLugarEsperado`).
+  const esperados = unir?.esperado
+    ? [{ orderId: targetOrderId, tableId: unir.esperado.destino.tableId }, ...unir.esperado.origenes]
+    : undefined
   // Negocio → Cliente → mesa (`apartarClientesDelFiado`): la cuenta que queda recibe el vínculo del fiado.
   const clientesApartados = await apartarClientesDelFiado(tx, venueId, [targetOrderId, sourceOrderId])
   let scope: Awaited<ReturnType<typeof lockTableOrderScope>>
@@ -4096,6 +4100,8 @@ export async function mergeOrdersInTransaction(
     const kdsOrderIds = [targetOrderId, ...(await cuentasDeSusComandas(tx, venueId, sourceOrderId))]
     scope = await lockTableOrderScope(tx, { venueId, orderIds: [targetOrderId, sourceOrderId], kdsOrderIds })
   } catch (error) {
+    // Ola 5: con `esperado`, la cuenta que desapareció o cambió de mesa mientras se tomaban los candados ⇒ ORDER_MOVED definitivo.
+    if (esperados) await juzgarFalloDelCandado(tx, venueId, esperados, error)
     // Failed topology discovery performs no mutation; identify the original missing-side DTO.
     if (error instanceof NotFoundError) {
       const existingTarget = await tx.order.findFirst({ where: { id: targetOrderId, venueId }, select: { id: true } })
@@ -4106,8 +4112,7 @@ export async function mergeOrdersInTransaction(
     throw error
   }
   // Ola 4: bajo ese mismo candado y antes de escribir, el destino y el origen siguen vivos donde el POS los vio (409 ORDER_MOVED).
-  if (unir?.esperado)
-    await exigirLugarEsperado(tx, venueId, [{ orderId: targetOrderId, tableId: unir.esperado.destino.tableId }, ...unir.esperado.origenes])
+  if (esperados) await exigirLugarEsperado(tx, venueId, esperados)
   await rechazarSiCuentaAnuladaEnTx(tx, { venueId, orderId: targetOrderId, additionalOrderIds: [sourceOrderId] })
   // Pedidos en línea fase 2: juntar cambia el dinero de las dos cuentas; ninguna puede ser un pedido de tarjeta sin cobrar.
   await assertCardOrderMoneyFrozenInTx(tx, { venueId, orderId: targetOrderId })
@@ -8129,6 +8134,9 @@ export async function cancelOrderInTransaction(
     // cuentas ligadas por comandas, que el retiro de comandas pedía a media transacción (ciclo con unir esa cuenta a la vez).
     scope = await lockTableOrderScope(tx, { venueId, orderIds: [orderId], kdsOrderIds: await cuentasDeSusComandas(tx, venueId, orderId) })
   } catch (error) {
+    // Ola 5: con `esperado`, la cuenta que desapareció o cambió de mesa mientras se tomaban los candados ⇒ ORDER_MOVED definitivo.
+    if (opcionesDeGuardia?.esperado)
+      await juzgarFalloDelCandado(tx, venueId, [{ orderId, tableId: opcionesDeGuardia.esperado.tableId }], error)
     if (error instanceof NotFoundError && error.message === 'Venue not found') throw new NotFoundError('Order not found')
     throw error
   }

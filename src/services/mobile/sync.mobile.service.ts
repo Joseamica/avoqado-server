@@ -43,7 +43,7 @@ import {
 } from '../../middlewares/checkTableOwnership.middleware'
 import * as tableService from '../tpv/table.tpv.service'
 import { nombreDeCuentaDe } from '../tpv/fichas.service'
-import { esperadoDeAnular, esperadoDeUnir } from '../shared/lugarEsperado'
+import { esperadoDeAnular, exigirQueNombreAlOrigen, formaDeEsperadoDeUnir } from '../shared/lugarEsperado'
 import * as orderTpvService from '../tpv/order.tpv.service'
 import * as orderMobileService from './order.mobile.service'
 import { logAction } from '../dashboard/activity-log.service'
@@ -210,6 +210,8 @@ function textoDelRechazoRepetido(errorCode: string | null | undefined, tipo: str
       return 'No se pudo confirmar si la operación terminó. Revisa la cuenta antes de repetirla.'
     case 'UNKNOWN_INTENT_TYPE':
       return `Tipo de intent desconocido: ${tipo ?? ''}`.trimEnd()
+    case 'ORDER_MOVED':
+      return 'Esa cuenta cambió de lugar; vuelve a elegirla.'
     default:
       return 'El servidor ya había rechazado esta operación. Revisa la cuenta antes de repetirla.'
   }
@@ -221,13 +223,26 @@ function ackDeFilaCerrada(
   intentId: string,
 ): SyncIntentAck {
   const status = fila.status as 'ACKED' | 'REJECTED'
+  const { [DETALLES_DEL_RECHAZO]: details, ...result } = (fila.resultJson as Record<string, unknown> | null) ?? {}
   return {
     id: intentId,
     status,
     errorCode: fila.errorCode ?? undefined,
     ...(status === 'REJECTED' ? { message: textoDelRechazoRepetido(fila.errorCode, fila.type) } : {}),
-    result: (fila.resultJson as Record<string, unknown> | null) ?? undefined,
+    result: fila.resultJson == null || (details !== undefined && Object.keys(result).length === 0) ? undefined : result,
+    // Ola 5 (r9 #5): el rechazo repetido trae los mismos `details` (p. ej. los `orderIds` de ORDER_MOVED).
+    ...(status === 'REJECTED' && details !== undefined ? { details } : {}),
   }
+}
+
+/** Dónde guarda la fila de un rechazo sus `details` (la tabla no tiene columna; `resultJson` se devuelve sin ella). */
+const DETALLES_DEL_RECHAZO = '__detallesDelRechazo'
+
+/** Lo que se guarda en `resultJson` al cerrar la reserva: el `result`, y en un rechazo también sus `details`. */
+function resultadoGuardado(ack: SyncIntentAck): Prisma.InputJsonValue | typeof Prisma.DbNull {
+  if (ack.status === 'REJECTED' && ack.details !== undefined)
+    return { ...(ack.result ?? {}), [DETALLES_DEL_RECHAZO]: ack.details } as Prisma.InputJsonValue
+  return ack.result ? (ack.result as Prisma.InputJsonValue) : Prisma.DbNull
 }
 
 const KNOWN_TYPES: SyncIntentType[] = [
@@ -763,7 +778,7 @@ export async function processIntents(params: {
         data: {
           status: ack.status,
           errorCode: ack.errorCode ?? null,
-          resultJson: ack.result ? (ack.result as Prisma.InputJsonValue) : Prisma.DbNull,
+          resultJson: resultadoGuardado(ack),
         },
       })
       if (count !== 1) {
@@ -1356,6 +1371,45 @@ function sinVaciosAlFinal(args: unknown[]): unknown[] {
   let n = args.length
   while (n > 0 && args[n - 1] === undefined) n--
   return args.slice(0, n)
+}
+
+/** Un id del SERVIDOR es cuid v1 (25 caracteres, empieza con `c`); el id local del POS no (UUID). */
+const ID_DEL_SERVIDOR = /^c[a-z0-9]{24}$/
+
+/**
+ * Ola 5 (r9 #3): un POS que manda el id provisional en el campo DIRECTO (`orderId`/`sourceOrderId`). Si ese id es el local de una
+ * apertura ya confirmada (en este lote o en uno anterior), se traduce igual que el campo local; si no, se usa tal cual.
+ */
+async function traducirIdDirecto(venueId: string, id: string, localRefMap: Map<string, string>): Promise<string> {
+  const mapeado = localRefMap.get(id)
+  if (mapeado) return mapeado
+  if (ID_DEL_SERVIDOR.test(id)) return id
+  const prior = await prisma.posSyncIntent.findFirst({
+    where: { venueId, localRef: id, status: 'ACKED', type: 'OPEN_TABLE' },
+    orderBy: { createdAt: 'desc' },
+    select: { resultJson: true },
+  })
+  const orderId = (prior?.resultJson as Record<string, unknown> | null | undefined)?.orderId
+  if (typeof orderId !== 'string') return id
+  localRefMap.set(id, orderId)
+  return orderId
+}
+
+/**
+ * Ola 5 (r9 #3 y #6): la cuenta de una referencia con sus dos campos (directo y local), para anular y unir. Los dos se traducen; si
+ * nombran cuentas DISTINTAS ⇒ `choque` (quien llama rechaza INVALID_PAYLOAD), nunca se elige uno en silencio.
+ */
+async function resolverCuenta(
+  venueId: string,
+  directo: unknown,
+  local: unknown,
+  localRefMap: Map<string, string>,
+): Promise<{ id: string | null; choque: boolean }> {
+  const dir = typeof directo === 'string' && directo.length > 0 ? directo : null
+  const loc = typeof local === 'string' && local.length > 0 ? local : null
+  const porLocal = loc ? await resolveOrderId(venueId, { localOrderId: loc }, localRefMap) : null
+  const porDirecto = dir ? await traducirIdDirecto(venueId, dir, localRefMap) : null
+  return { id: porLocal ?? porDirecto, choque: Boolean(porLocal && porDirecto && porLocal !== porDirecto) }
 }
 
 /** Resuelve el orderId real: id de server directo, o localOrderId vía mapa/BD. */
@@ -2112,7 +2166,13 @@ async function applyOrderMutation(
   authorizeIntent?: (intent: SyncIntentInput, requiredPermission: string) => boolean,
 ): Promise<SyncIntentAck> {
   await assertTableService(venueId)
-  const orderId = await resolveOrderId(venueId, intent.payload, localRefMap)
+  // Ola 5 (r9 #3 y #6): anular traduce también un id provisional en el campo directo y rechaza dos campos que nombran cuentas distintas.
+  const cuenta =
+    intent.type === 'CANCEL_ORDER'
+      ? await resolverCuenta(venueId, intent.payload.orderId, intent.payload.localOrderId, localRefMap)
+      : { id: await resolveOrderId(venueId, intent.payload, localRefMap), choque: false }
+  if (cuenta.choque) return invalid(intent, `${intent.type}: el id directo y el local nombran cuentas distintas`)
+  const orderId = cuenta.id
   if (!orderId) {
     return { id: intent.id, status: 'REJECTED', errorCode: 'INVALID_PAYLOAD', message: `${intent.type} requiere orderId/localOrderId` }
   }
@@ -2584,29 +2644,39 @@ async function applyMergeOrders(
   localRefMap: Map<string, string>,
 ): Promise<SyncIntentAck> {
   await assertTableService(venueId)
-  const targetOrderId = await resolveOrderId(venueId, intent.payload, localRefMap)
-  const sourceOrderId = await resolveOrderId(
-    venueId,
-    { orderId: intent.payload.sourceOrderId, localOrderId: intent.payload.sourceLocalOrderId },
-    localRefMap,
-  )
+  const p = intent.payload
+  const destino = await resolverCuenta(venueId, p.orderId, p.localOrderId, localRefMap)
+  const origen = await resolverCuenta(venueId, p.sourceOrderId, p.sourceLocalOrderId, localRefMap)
+  if (destino.choque || origen.choque) {
+    return invalid(intent, 'MERGE_ORDERS: el id directo y el local nombran cuentas distintas')
+  }
+  const targetOrderId = destino.id
+  const sourceOrderId = origen.id
   if (!targetOrderId || !sourceOrderId) {
     return invalid(intent, 'MERGE_ORDERS requiere el cheque destino y el origen (orderId/localOrderId)')
   }
+  // Ola 4/5: `esperado` (dónde los vio el POS). Su origen se traduce igual (id del servidor o local) y debe ser la MISMA cuenta que el
+  // origen; mal formado u otra cuenta ⇒ REJECTED INVALID_PAYLOAD. ORDER_MOVED también es definitivo.
+  const forma = formaDeEsperadoDeUnir(p.esperado)
+  const esperado = forma && {
+    ...forma,
+    origenes: await Promise.all(
+      // Los campos del origen ya resolvieron a `sourceOrderId` sin choque (incluido el hijo de una división); otro id se traduce aparte.
+      forma.origenes.map(async o => ({
+        ...o,
+        orderId:
+          o.orderId === p.sourceOrderId || o.orderId === p.sourceLocalOrderId
+            ? sourceOrderId
+            : ((await resolverCuenta(venueId, o.orderId, undefined, localRefMap)).id ?? o.orderId),
+      })),
+    ),
+  }
+  exigirQueNombreAlOrigen(esperado, sourceOrderId)
   await assertOwnership(venueId, staffId, targetOrderId)
   await assertOwnership(venueId, staffId, sourceOrderId)
 
   // El POS nuevo une cuenta por cuenta (`porCuenta: true`); sin la marca, el 409 de POS viejo sale REJECTED (no es transitorio).
-  // Ola 4: `esperado` (dónde los vio el POS); mal formado ⇒ REJECTED INVALID_PAYLOAD, y ORDER_MOVED también es definitivo.
-  await orderMobileService.mergeOrders(venueId, targetOrderId, sourceOrderId, staffId, {
-    porCuenta: intent.payload.porCuenta === true,
-    // Una cuenta abierta sin red llega con su id local (`sourceLocalOrderId`): se compara ya traducido, como el origen.
-    esperado: esperadoDeUnir(
-      intent.payload.esperado,
-      sourceOrderId,
-      [intent.payload.sourceLocalOrderId, intent.payload.sourceOrderId].filter((v): v is string => typeof v === 'string' && v.length > 0),
-    ),
-  })
+  await orderMobileService.mergeOrders(venueId, targetOrderId, sourceOrderId, staffId, { porCuenta: p.porCuenta === true, esperado })
   const current = await prisma.order.findFirst({ where: { id: targetOrderId, venueId }, select: { version: true } })
   return {
     id: intent.id,

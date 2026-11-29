@@ -1190,6 +1190,18 @@ describe('cancelOrder — guard against live terminal charges', () => {
       expect(prismaMock.order.update).not.toHaveBeenCalled()
     })
 
+    // Ola 5 (r9 #4): la cuenta ya no existe cuando se toma el candado (404). Con esperado ⇒ 409 ORDER_MOVED; sin él, el 404.
+    it('la cuenta desapareció ⇒ 409 ORDER_MOVED con su id; sin esperado, 404', async () => {
+      prismaMock.order.findMany.mockResolvedValue([])
+      await expect(cancelOrder('venue-1', 'order-1', 'x', 'staff-1', undefined, { tableId: null })).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'ORDER_MOVED',
+        details: { orderIds: ['order-1'] },
+      })
+      await expect(cancelOrder('venue-1', 'order-1', 'x', 'staff-1')).rejects.toMatchObject({ statusCode: 404 })
+      expect(prismaMock.order.update).not.toHaveBeenCalled()
+    })
+
     it('ya cobrada ⇒ 409 ORDER_MOVED (no el 400 de hoy) y no se anula', async () => {
       prismaMock.order.findUnique.mockResolvedValue({ id: 'order-1', paymentStatus: 'PAID', status: 'CONFIRMED' })
       await expect(cancelOrder('venue-1', 'order-1', 'x', 'staff-1', undefined, { tableId: null })).rejects.toMatchObject({

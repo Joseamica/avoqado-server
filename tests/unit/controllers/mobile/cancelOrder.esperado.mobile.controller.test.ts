@@ -45,3 +45,26 @@ describe('Anular del POS: esperado', () => {
     expect(cancelMock).not.toHaveBeenCalled()
   })
 })
+
+// Ola 5 (r9 #7): el recibo terminal de ORDER_MOVED contesta con sus `details` (el reenvío dice lo mismo que la primera vez).
+describe('recibo REJECTED con details', () => {
+  it('sendHttpOperationReply incluye details del rechazo', () => {
+    const { sendHttpOperationReply } = jest.requireActual('@/controllers/mobile/http-operation.mobile.controller')
+    const r = res()
+    const op = { version: 1, id: 'op', deviceId: 'dev' }
+    sendHttpOperationReply(r, op, {
+      kind: 'TERMINAL',
+      envelope: {
+        outcome: 'REJECTED',
+        rejection: {
+          status: 409,
+          code: 'ORDER_MOVED',
+          message: 'Esa cuenta cambió de lugar; vuelve a elegirla.',
+          details: { orderIds: ['o-1'] },
+        },
+      },
+    })
+    expect(r.status).toHaveBeenCalledWith(409)
+    expect(r.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'ORDER_MOVED', details: { orderIds: ['o-1'] } }))
+  })
+})

@@ -5,7 +5,9 @@
  */
 import { prismaMock } from '@tests/__helpers__/setup'
 import { BadRequestError, ConflictError } from '@/errors/AppError'
-import { esperadoDeAnular, esperadoDeUnir, exigirLugarEsperado } from '@/services/shared/lugarEsperado'
+import { esperadoDeAnular, esperadoDeUnir, exigirLugarEsperado, juzgarFalloDelCandado } from '@/services/shared/lugarEsperado'
+import { NotFoundError } from '@/errors/AppError'
+import { OrderTableTopologyChanged } from '@/services/shared/tableOrderLock'
 
 const VENUE = 'venue-1'
 const fila = (id: string, over: Record<string, unknown> = {}) => ({
@@ -103,5 +105,37 @@ describe('exigirLugarEsperado', () => {
       code: 'ORDER_MOVED',
       details: { orderIds: ['o-1'] },
     })
+  })
+})
+
+// Ola 5 (r9 #4): el candado falló antes del juez. Con `esperado`, lo que ya no está donde se vio es ORDER_MOVED definitivo.
+describe('juzgarFalloDelCandado', () => {
+  const esperados = [{ orderId: 'o-1', tableId: 'mesa-3' }]
+
+  it('la cuenta cambió de mesa mientras se tomaban los candados ⇒ 409 ORDER_MOVED (no RETRY)', async () => {
+    prismaMock.order.findMany.mockResolvedValue([fila('o-1', { tableId: 'mesa-7' })])
+    await expect(juzgarFalloDelCandado(prismaMock as any, VENUE, esperados, new OrderTableTopologyChanged())).rejects.toMatchObject({
+      code: 'ORDER_MOVED',
+      details: { orderIds: ['o-1'] },
+    })
+  })
+
+  it('el cambio de la mesa fue otro y la cuenta sigue donde se vio ⇒ no lanza (sigue el error de siempre)', async () => {
+    prismaMock.order.findMany.mockResolvedValue([fila('o-1')])
+    await expect(juzgarFalloDelCandado(prismaMock as any, VENUE, esperados, new OrderTableTopologyChanged())).resolves.toBeUndefined()
+  })
+
+  it('la cuenta ya no existe (404 del candado) ⇒ 409 ORDER_MOVED con su id', async () => {
+    prismaMock.order.findMany.mockResolvedValue([])
+    await expect(juzgarFalloDelCandado(prismaMock as any, VENUE, esperados, new NotFoundError('Order not found'))).rejects.toMatchObject({
+      code: 'ORDER_MOVED',
+      details: { orderIds: ['o-1'] },
+    })
+  })
+
+  it('otro error (p. ej. el negocio no existe) ⇒ no consulta ni lanza', async () => {
+    prismaMock.order.findMany.mockClear()
+    await expect(juzgarFalloDelCandado(prismaMock as any, VENUE, esperados, new NotFoundError('Venue not found'))).resolves.toBeUndefined()
+    expect(prismaMock.order.findMany).not.toHaveBeenCalled()
   })
 })
