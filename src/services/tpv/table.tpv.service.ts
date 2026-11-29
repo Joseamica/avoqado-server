@@ -3,7 +3,7 @@ import type { HttpEnvelope } from '../mobile/http-operation.mobile.service'
 import { lockTableOrderScope, tableSelect, type LockedTableScope, type TableRow } from '../shared/tableOrderLock'
 import { TableStatus, TableShape, Order, PaymentStatus, Prisma } from '@prisma/client'
 import logger from '../../config/logger'
-import { BadRequestError, NotFoundError } from '../../errors/AppError'
+import { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
 import socketManager from '../../communication/sockets'
 import { SocketEventType } from '../../communication/sockets/types'
@@ -348,6 +348,14 @@ export async function assignTable(
       table.status === 'OCCUPIED' &&
       !['COMPLETED', 'CANCELLED', 'DELETED'].includes(table.currentOrder.status) &&
       table.currentOrder.paymentStatus !== 'PAID'
+    // Codex apps viejas #2 (29-nov): la ruta /open (sin la hora: POS viejos y TPV) en una ficha con una cuenta viva no adopta: es la
+    // cuenta de OTRO cliente (la app vieja vio la ficha libre sin refrescar). 409 para que refresque y elija otra. Su «Ver cuenta» de
+    // una mesa ocupada no pasa por aquí, y el POS nuevo abre fichas por la cola (con la hora), que ya nunca adopta.
+    const cuentaViva = (o: { tableId: string | null; status: string; paymentStatus: string }) =>
+      o.tableId === table.id && !['COMPLETED', 'CANCELLED', 'DELETED'].includes(o.status) && o.paymentStatus !== 'PAID'
+    if (!adoptarHasta && table.isTabSlot && (punteroVivo || scope.orders.some(cuentaViva))) {
+      throw new ConflictError('Ese lugar de barra ya lo ocupa otra cuenta. Actualiza y elige otro.', 'TAB_SLOT_TAKEN')
+    }
     if (table.currentOrder && punteroVivo && adoptable(table.currentOrder)) {
       logger.info(`✅ [TABLE SERVICE] Table ${table.number} already has order ${table.currentOrder.orderNumber}`)
       await rechazarSiCuentaAnuladaEnTx(tx, { venueId, orderId: table.currentOrder.id })
