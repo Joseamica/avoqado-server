@@ -326,21 +326,22 @@ describe('los errores del servicio pasan con su código y sus detalles', () => {
 })
 
 describe('el interruptor y los destinatarios', () => {
-  it('POST /interruptor {prendido:true} con el código de B1 → 409 PLAN_EDIT_PREREQUISITE con faltan', async () => {
+  it('POST /interruptor {prendido:true} con una campaña de lanzamiento activa → 409 PLAN_EDIT_PREREQUISITE con faltan', async () => {
+    prismaMock.launchCampaign.count.mockResolvedValue(1)
     const res = await api().post(`${BASE}/interruptor`).set(como()).send({ prendido: true })
     expect(res.status).toBe(409)
-    expect(res.body).toMatchObject({ code: 'PLAN_EDIT_PREREQUISITE', details: { faltan: expect.arrayContaining(['SERVIDOR_LISTO']) } })
-    // La v1 es válida: lo que falta es el SERVIDOR (B4), no la versión.
-    expect(res.body.details.faltan).not.toContain('VERSION_1')
+    expect(res.body).toMatchObject({ code: 'PLAN_EDIT_PREREQUISITE', details: { faltan: ['CAMPANAS_ACTIVAS'] } })
+    // La v1 es válida y el SERVIDOR ya está listo (B5): lo único que falta es pausar la campaña.
     expect(prismaMock.activityLog.create).not.toHaveBeenCalled()
   })
 
   it('POST /interruptor {prendido:false} sin renglón → 200 con el estado del interruptor (apagado)', async () => {
+    prismaMock.launchCampaign.count.mockResolvedValue(1)
     const res = await api().post(`${BASE}/interruptor`).set(como()).send({ prendido: false })
     expect(res.status).toBe(200)
     expect(res.body).toEqual({
       success: true,
-      data: { prendido: false, desde: null, actualizadoPor: null, faltan: expect.arrayContaining(['SERVIDOR_LISTO']) },
+      data: { prendido: false, desde: null, actualizadoPor: null, faltan: ['CAMPANAS_ACTIVAS'] },
     })
     expect(prismaMock.activityLog.create).not.toHaveBeenCalled()
   })
