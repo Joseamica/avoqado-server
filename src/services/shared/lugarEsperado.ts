@@ -17,7 +17,8 @@ export const esperadoDeAnularSchema = z.object({ tableId: mesa }).strict()
 export const esperadoDeUnirSchema = z
   .object({
     destino: z.object({ tableId: mesa }).strict(),
-    origenes: z.array(z.object({ orderId: id, tableId: mesa }).strict()).min(1),
+    // Ola 6: exactamente uno (la fusión es de a una); una lista no dispara consultas sin tope.
+    origenes: z.array(z.object({ orderId: id, tableId: mesa }).strict()).length(1),
   })
   .strict()
 

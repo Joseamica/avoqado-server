@@ -443,3 +443,51 @@ describe('Ola 5 — referencias de la cuenta en la cola', () => {
     expect(orderMobileService.cancelOrder).not.toHaveBeenCalled()
   })
 })
+
+// Ola 6 (r9 #6 / r10): los dos campos de una referencia deben ser la MISMA cuenta, también cuando el local trae un id real que no es
+// alias de nada. Nunca gana uno en silencio.
+describe('Ola 6 — dos campos de una referencia, sin ambigüedad', () => {
+  beforeEach(() => {
+    // La búsqueda del hijo de una división (`resolveFromSplitResult`) en una base sin filas.
+    ;(prisma.$queryRaw as jest.Mock).mockResolvedValue([])
+    ;(orderMobileService.mergeOrders as jest.Mock).mockReset().mockResolvedValue(undefined)
+    ;(orderMobileService.cancelOrder as jest.Mock).mockReset().mockResolvedValue(undefined)
+  })
+  const uno = (intent: Record<string, unknown>) => processIntents(baseParams([intent]))
+
+  it('unir: sourceOrderId A y sourceLocalOrderId B (id real, sin alias) ⇒ REJECTED INVALID_PAYLOAD', async () => {
+    const [ack] = await uno({
+      id: 'u6-origen',
+      type: 'MERGE_ORDERS',
+      payload: { orderId: 'o-destino', sourceOrderId: 'o-ana', sourceLocalOrderId: 'o-luis', porCuenta: true },
+    })
+    expect(ack).toMatchObject({ status: 'REJECTED', errorCode: 'INVALID_PAYLOAD' })
+    expect(orderMobileService.mergeOrders).not.toHaveBeenCalled()
+  })
+
+  it('unir: orderId A y localOrderId B del destino ⇒ REJECTED INVALID_PAYLOAD', async () => {
+    const [ack] = await uno({
+      id: 'u6-destino',
+      type: 'MERGE_ORDERS',
+      payload: { orderId: 'o-ana', localOrderId: 'o-luis', sourceOrderId: 'o-origen', porCuenta: true },
+    })
+    expect(ack).toMatchObject({ status: 'REJECTED', errorCode: 'INVALID_PAYLOAD' })
+    expect(orderMobileService.mergeOrders).not.toHaveBeenCalled()
+  })
+
+  it('anular: orderId A y localOrderId B (sin alias) ⇒ REJECTED INVALID_PAYLOAD', async () => {
+    const [ack] = await uno({ id: 'u6-anular', type: 'CANCEL_ORDER', payload: { orderId: 'o-ana', localOrderId: 'o-luis', reason: 'x' } })
+    expect(ack).toMatchObject({ status: 'REJECTED', errorCode: 'INVALID_PAYLOAD' })
+    expect(orderMobileService.cancelOrder).not.toHaveBeenCalled()
+  })
+
+  it('regresión: los dos campos con el MISMO id ⇒ une', async () => {
+    const [ack] = await uno({
+      id: 'u6-igual',
+      type: 'MERGE_ORDERS',
+      payload: { orderId: 'o-destino', sourceOrderId: 'o-ana', sourceLocalOrderId: 'o-ana', porCuenta: true },
+    })
+    expect(ack.status).toBe('ACKED')
+    expect((orderMobileService.mergeOrders as jest.Mock).mock.calls[0][2]).toBe('o-ana')
+  })
+})

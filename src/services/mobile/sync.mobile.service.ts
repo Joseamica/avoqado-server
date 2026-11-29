@@ -1409,7 +1409,8 @@ async function resolverCuenta(
   const loc = typeof local === 'string' && local.length > 0 ? local : null
   const porLocal = loc ? await resolveOrderId(venueId, { localOrderId: loc }, localRefMap) : null
   const porDirecto = dir ? await traducirIdDirecto(venueId, dir, localRefMap) : null
-  return { id: porLocal ?? porDirecto, choque: Boolean(porLocal && porDirecto && porLocal !== porDirecto) }
+  // Ola 6 (r10): un local que no es alias de nada se compara tal cual (puede ser un id real): si no es la misma cuenta, choque.
+  return { id: porLocal ?? porDirecto, choque: Boolean(loc && porDirecto && (porLocal ?? loc) !== porDirecto) }
 }
 
 /** Resuelve el orderId real: id de server directo, o localOrderId vía mapa/BD. */

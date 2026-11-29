@@ -5,7 +5,13 @@
  */
 import { prismaMock } from '@tests/__helpers__/setup'
 import { BadRequestError, ConflictError } from '@/errors/AppError'
-import { esperadoDeAnular, esperadoDeUnir, exigirLugarEsperado, juzgarFalloDelCandado } from '@/services/shared/lugarEsperado'
+import {
+  esperadoDeAnular,
+  esperadoDeUnir,
+  exigirLugarEsperado,
+  formaDeEsperadoDeUnir,
+  juzgarFalloDelCandado,
+} from '@/services/shared/lugarEsperado'
 import { NotFoundError } from '@/errors/AppError'
 import { OrderTableTopologyChanged } from '@/services/shared/tableOrderLock'
 
@@ -137,5 +143,13 @@ describe('juzgarFalloDelCandado', () => {
     prismaMock.order.findMany.mockClear()
     await expect(juzgarFalloDelCandado(prismaMock as any, VENUE, esperados, new NotFoundError('Venue not found'))).resolves.toBeUndefined()
     expect(prismaMock.order.findMany).not.toHaveBeenCalled()
+  })
+})
+
+// Ola 6 (r10 AJENO): un solo origen por petición, también en la forma (sin listas que disparen consultas sin tope).
+describe('esperado de unir: exactamente un origen', () => {
+  it('dos orígenes, aunque sean el mismo id ⇒ 400 INVALID_PAYLOAD', () => {
+    const o = { orderId: 'o-2', tableId: null }
+    expect(() => formaDeEsperadoDeUnir({ destino: { tableId: null }, origenes: [o, o] })).toThrow(BadRequestError)
   })
 })
