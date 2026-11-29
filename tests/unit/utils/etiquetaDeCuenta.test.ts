@@ -14,4 +14,18 @@ describe('etiquetaDeCuenta', () => {
   it('sin mesa ⇒ null', () => {
     expect(etiquetaDeCuenta({ table: null, customerName: 'Juan' })).toBeNull()
   })
+
+  // Ola 8 (r12 #4): el nombre propio de una mesa normal (regla del DASHBOARD #429 y de ANDROID): si el número ya trae una palabra, se
+  // muestra tal cual; si no, «Mesa N». La cocina y la TPV nunca reciben «Mesa Mesa 7» ni «Mesa Barra 7».
+  it.each([
+    ['7', 'Mesa 7'],
+    ['Mesa 7', 'Mesa 7'],
+    ['Barra 7', 'Barra 7'],
+    ['Bar 1', 'Bar 1'],
+    ['Terraza', 'Terraza'],
+    ['A1', 'Mesa A1'],
+    ['12B', 'Mesa 12B'],
+  ])('mesa normal «%s» ⇒ «%s»', (number, etiqueta) => {
+    expect(etiquetaDeCuenta({ table: { number, isTabSlot: false }, customerName: 'Ana' })).toBe(etiqueta)
+  })
 })
