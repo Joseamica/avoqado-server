@@ -1547,7 +1547,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/pagar-mesa-con-varias-formas": {
-      "sha256": "10bb0261b67b07a93223bd37621ee4b00bfced7e8b667a87b70f286baa452e43",
+      "sha256": "b12cbe4b23ab7a37973372a92c18caec0b200bf751db97b7f5bca1fdc9f0e5c1",
       "requiredPermissions": [
         "tables:read",
         "payments:create"

@@ -182,18 +182,22 @@
   "aparato": {
     "estado": "PROBADO",
     "aparato": "PC con Windows",
-    "version": "Paquete de laboratorio de Windows de la revisión 11cd60ca",
+    "version": "Paquete de laboratorio de Windows de la revisión 83e06df5dbc07a176682746ecb20771796d4c89a",
     "fecha": "2026-11-29",
     "fotos": [
       "windows-11cd-abono-recuperado.png",
       "windows-11cd-resultado-final.png",
-      "windows-mesa-pagada.png"
+      "windows-mesa-pagada.png",
+      "windows-final-abajo.png",
+      "windows-cambio-950-f5.png",
+      "windows-final-arriba.png"
     ],
     "filasCreadas": [
-      "Cuenta de mesa con propina, efectivo, vale y tarjeta aprobada, con sus pagos y el saldo liquidado."
+      "Cuenta de mesa con propina, efectivo, vale y tarjeta aprobada, con sus pagos y el saldo liquidado.",
+      "Dos cuentas de mesa con abono de importe exacto y liquidación en efectivo redondeada, con movimientos de cajón y recibo."
     ],
-    "nota": "En el PC, con 11cd60ca se verificaron los abonos de efectivo, vale y tarjeta aprobada, los atajos F5 y F4, la propina, el cambio, el saldo, el recibo final y el comprobante de tarjeta. La huella corresponde al archivo ZIP del paquete probado.",
-    "apkSha256": "3673294796c5fc0a691ab8bfd82680ad18e2c1ede2ffa0c601851f6980b96a29"
+    "nota": "En el PC, con 11cd60ca se verificaron los abonos de efectivo, vale y tarjeta aprobada, F5 y F4, propina, cambio, saldo, recibo final y comprobante de tarjeta. Con 83e06df5 se verificaron el abono exacto, redondeo hacia abajo y hacia arriba al liquidar, confirmación con F5, cambio, cierre de mesa y recibos con los dos pagos. Esta revisión sólo añade un cambio de prueba al código documentado en 5028b453. La huella corresponde al ZIP de Windows de 83e06df5.",
+    "apkSha256": "85d6658c04276492a8ebf983970c4c9f7695ebbc9c231bd748d4d87d6564f600"
   },
   "codex": {
     "lote": 4,

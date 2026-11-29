@@ -39,6 +39,7 @@ Abre la cuenta desde *Mesas*. Para cobrar en partes hace falta internet. Si aún
 ## Problemas frecuentes
 
 - Si ya elegiste cuánto abonar y el cliente te entrega más efectivo, captura lo que te entregó en *Monto recibido*. El POS aplica el importe del abono que elegiste y muestra el *Cambio*.
+- Si tu negocio tiene redondeo, los abonos en efectivo van exactos. Para liquidar en efectivo, fíjate en el importe que dice *Efectivo*. El total de la cuenta sigue exacto y el recibo muestra el *Redondeo* en su propio renglón cuando esta caja tiene el dato.
 - Si la mesa ya tiene un abono, en esta pantalla elige efectivo, tarjeta bancaria u otro método disponible. El saldo de una tarjeta de regalo no está disponible aquí después de un abono.
 - Si el monto o el método elegido no admite toda la propina, usa *Quitar la propina* para continuar sin ella o *Elegir otra forma*.
 - Si ves *Esperando que suba el pago anterior*, espera a que se confirme antes de cobrar otro. Si aparece *Revisar*, ábrelo y pide al gerente que revise el cobro.
