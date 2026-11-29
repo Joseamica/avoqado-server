@@ -83,7 +83,7 @@ const ANDROID_KNOWN_PRODUCT_TYPES: readonly string[] = ['REGULAR', 'FOOD_AND_BEV
  * so the POS "agotado" modal can explain exactly WHAT ran out. Additive fields:
  * old clients keep reading availableQuantity and ignore the rest.
  */
-function withAvailableQuantity(product: any) {
+function withAvailableQuantity<T extends { id: string }>(product: T) {
   const legacyProduct = withVariantFields(toLegacyProductPayload(product))
   return { ...legacyProduct, ...computeInventoryAvailability(legacyProduct) }
 }
