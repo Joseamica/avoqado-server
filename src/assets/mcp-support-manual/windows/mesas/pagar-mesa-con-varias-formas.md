@@ -11,7 +11,7 @@ featureCode: TABLE_SERVICE
 gateKind: FEATURE
 money: true
 sourceRepo: avoqado-android
-sourceRef: e513466699d7e159776a5a713e1f9046f49e63a9
+sourceRef: 11cd60cab72e992218a90452ee45c6cc1c098e00
 keywords:
   - pagar mixto
   - efectivo y tarjeta
@@ -38,7 +38,7 @@ Abre la cuenta desde *Mesas*. Para cobrar en partes hace falta internet. Si aún
 - Si la mesa ya tiene un abono, en esta pantalla elige efectivo, tarjeta bancaria u otro método disponible. El saldo de una tarjeta de regalo no está disponible aquí después de un abono.
 - Si el monto o el método elegido no admite toda la propina, usa *Quitar la propina* para continuar sin ella o *Elegir otra forma*.
 - Si ves *Esperando que suba el pago anterior*, espera a que se confirme antes de cobrar otro. Si aparece *Revisar*, ábrelo y pide al gerente que revise el cobro.
-- Si otra caja abona a la misma cuenta, revisa *Por pagar* antes de cobrar. Los pagos que se registraron desde otra caja pueden aparecer con un nombre genérico.
+- Si otra caja abona a la misma cuenta, revisa *Por pagar* antes de cobrar. Un pago puede aparecer con un nombre genérico si se registró desde otra caja o si saliste del cobro y volviste a abrirlo.
 - Si aparece que un cobro anterior con tarjeta sí pasó, revisa *Pagos*. Si quedó duplicado, pide al gerente revisar el cobro y hacer el reembolso que corresponda.
 - Si ya recibiste una transferencia mayor al saldo, revisa lo recibido con el gerente. Una transferencia ya recibida puede quedar registrada por su importe completo.
 - Si cierras el POS antes de cobrar la propina, tendrás que capturarla de nuevo.
