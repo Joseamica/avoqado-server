@@ -121,9 +121,23 @@
     }
   ],
   "aparato": {
-    "estado": "NO PROBADO EN APARATO",
-    "fotos": [],
-    "filasCreadas": []
+    "estado": "PROBADO",
+    "aparato": "SAMSUNG SM-X133 (tableta del laboratorio del Alien)",
+    "version": "APK debug .dev del commit 872aa1b7 de la rama feat/cuenta-con-nombre, contra el SERVIDOR de QA en una copia de la base",
+    "apkSha256": "a7c0338c268acf908ae54de634664be6d3f2f57569f51c133ffe9f9efd4fb4c2",
+    "fecha": "2026-11-28",
+    "fotos": [
+      "docs/audit/2026-11-27-cuenta-con-nombre-mesa-temporal/full-testing/screenshots/03-hoja-abrir.png",
+      "docs/audit/2026-11-27-cuenta-con-nombre-mesa-temporal/full-testing/screenshots/04-juan-abierta.png",
+      "docs/audit/2026-11-27-cuenta-con-nombre-mesa-temporal/full-testing/screenshots/07-ronda1-enviada.png",
+      "docs/audit/2026-11-27-cuenta-con-nombre-mesa-temporal/full-testing/screenshots/10-mover-ana.png",
+      "docs/audit/2026-11-27-cuenta-con-nombre-mesa-temporal/full-testing/screenshots/21-pago-hecho.png",
+      "docs/audit/2026-11-27-cuenta-con-nombre-mesa-temporal/full-testing/screenshots/24-sin-red.png"
+    ],
+    "filasCreadas": [
+      "Cuentas «JUAN», «ANA» y «PEDRO» con sus pagos en efectivo en la copia av-db-25-cuenta-nombre"
+    ],
+    "nota": "Abrir JUAN con 2 comensales crea 30 lugares de barra y la tarjeta sale en «Sin mesa»; mover sólo ofrece mesas del plano; cobrar en efectivo deja un solo pago y la tarjeta sale de «Sin mesa»; sin red de verdad la cuenta se abre y se cobra y al volver la red queda una sola. WINDOWS no se probó."
   },
   "codex": {
     "lote": 4,

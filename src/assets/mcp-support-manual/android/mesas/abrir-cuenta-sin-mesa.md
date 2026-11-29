@@ -9,6 +9,7 @@ requiredPermissions:
   - tables:update
 featureCode: TABLE_SERVICE
 gateKind: FEATURE
+deviceTested: 2026-11-28
 sourceRepo: avoqado-android
 sourceRef: a7651d2a6ecb3bd55bba5a90d67c0f344c37f359
 keywords:

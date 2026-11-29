@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Jose Antonio Amieva",
-  "approvedAt": "2026-11-29T02:32:25.054Z",
-  "approvedHash": "e6a20a971886d7f858068733c796bb717883cc4a743d0ca60328318f2b789d1a",
+  "approvedAt": "2026-11-29T03:11:43.082Z",
+  "approvedHash": "452eefee109d559a8e517805de99e180e6f1047722aac5961d80b17ac0b26789",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -179,7 +179,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/abrir-cuenta-sin-mesa": {
-      "sha256": "acbdc6f4a49c8b6b3b1a018c5ac33cd03d24b9e7e6bc5904b3471bf60cd7745d",
+      "sha256": "bef6513d2f00eb5185b9d84aa114dcfcfe1aafbf4447a1a426188e069f2d4176",
       "requiredPermissions": [
         "tables:read",
         "tables:update"
