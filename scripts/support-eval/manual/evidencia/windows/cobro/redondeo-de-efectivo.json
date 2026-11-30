@@ -227,10 +227,26 @@
     }
   ],
   "aparato": {
-    "estado": "NO PROBADO EN APARATO",
-    "fotos": [],
-    "filasCreadas": [],
-    "nota": "El POS de WINDOWS es la misma app (avoqado-android); en el /full-testingv2 del 28-nov no se probó en WINDOWS (el Alien compilaba el WINDOWS de otra conversación). Sin deviceTested la página no entra a la biblioteca hasta probarla en la PC."
+    "estado": "PROBADO",
+    "aparato": "POS de WINDOWS en el escritorio del Alien (Windows 11, apartado por la puerta del laboratorio)",
+    "version": "2.25.61-escritorio (pantalla «Más»), avoqado-android 5799db48 (feat/redondeo-de-efectivo); paquete de prueba avoqado-pos-windows-prueba.zip de :pos:empaquetarWindows compilado en el WSL del Alien (Temurin 17.0.20.1 + JRE 17 de Windows de tienda-windows.yml), contra el SERVIDOR develop (17775f174) en el puerto 3007 de la Mac sobre una copia de la base",
+    "apkSha256": "d36cc0910dd4cb1e431758405471084a2558259de05488bcf16c0760f5e5fd67",
+    "fecha": "2026-11-30",
+    "fotos": [
+      "docs/audit/2026-11-27-redondeo-de-efectivo/full-testing-5-windows/w01-metodos-NEAREST.png",
+      "docs/audit/2026-11-27-redondeo-de-efectivo/full-testing-5-windows/w02-personalizado-minimo-40.png",
+      "docs/audit/2026-11-27-redondeo-de-efectivo/full-testing-5-windows/w03-recibido-50-cambio-10.png",
+      "docs/audit/2026-11-27-redondeo-de-efectivo/full-testing-5-windows/w04-exito-NEAREST-cambio-10.png",
+      "docs/audit/2026-11-27-redondeo-de-efectivo/full-testing-5-windows/w05-caja-esperado-540.png",
+      "docs/audit/2026-11-27-redondeo-de-efectivo/full-testing-5-windows/w06-corte-parcial.png",
+      "docs/audit/2026-11-27-redondeo-de-efectivo/full-testing-5-windows/w07-metodos-DOWN.png",
+      "docs/audit/2026-11-27-redondeo-de-efectivo/full-testing-5-windows/w08-exito-DOWN-cambio-050.png",
+      "docs/audit/2026-11-27-redondeo-de-efectivo/full-testing-5-windows/w09-corte-parcial-final.png"
+    ],
+    "filasCreadas": [
+      "En la copia av-db-25-redondeoguia (venue demo «Avoqado Full», borrada al terminar): 1 Terminal, 1 caja abierta con $500, 2 Order y 2 Payment de $39.92 (+$0.08 Al más cercano y −$0.42 Hacia abajo) con sus 2 CASH_SALE (40.00 y 39.50)"
+    ],
+    "nota": "$39.92 tecleado. Al más cercano: total grande $39.92, fila Efectivo «$40.00» y «Redondeo +$0.08 · al $0.50 más cercano» (foto 1); Personalizado con «Mínimo $40.00» y con $50 «Cambio: $10.00» (fotos 2-3); al terminar «Venta $39.92 · Redondeo +$0.08» y «Cambio: $10.00» (foto 4). Caja y corte parcial: «Ventas en efectivo +$39.92», «Redondeo de efectivo +$0.08» y «Efectivo esperado $540.00» sobre $500 de fondo (fotos 5-6). Hacia abajo (el modo se cambió en la copia de la base y la PC lo tomó al reabrir el POS): «$39.50», «Redondeo −$0.42 · hacia abajo», «Venta $39.92 · Redondeo −$0.42», «Cambio: $0.50» (fotos 7-8); corte final «Redondeo de efectivo -$0.34» y «Efectivo esperado $579.50» (foto 9). En la base: Payment.cashRoundingAmount 0.08 y −0.42, CASH_SALE 40.00 y 39.50. El apkSha256 es el sha256 del ZIP de WINDOWS, calculado antes de descomprimirlo. Sin impresora: ticket NO PROBADO. Reporte: docs/audit/2026-11-27-redondeo-de-efectivo/full-testing-5-windows/report.md."
   },
   "codex": {
     "lote": 1,
