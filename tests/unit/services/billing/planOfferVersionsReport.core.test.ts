@@ -1,20 +1,6 @@
-import {
-  contarGrupo,
-  resultadoDelRegistro,
-  ventanasDeVersiones,
-  versionDeLaFecha,
-  type DatosDelRegistro,
-  type ResultadoDelRegistro,
-} from '@/services/billing/planOfferVersionsReport.core'
+import { armarConteos, ventanasDeVersiones, versionDeLaFecha } from '@/services/billing/planOfferVersionsReport.core'
 
 const d = (iso: string) => new Date(iso)
-
-const datos = (p: Partial<DatosDelRegistro> & { plan?: Partial<DatosDelRegistro['plan']> }): DatosDelRegistro => ({
-  plan: { nivel: 'FREE', condicion: null, pagoVencido: false, ...p.plan },
-  contratoVivo: p.contratoVivo ?? false,
-  eligioAlgunaVez: p.eligioAlgunaVez ?? false,
-  ultimaIntencion: p.ultimaIntencion ?? null,
-})
 
 describe('planOfferVersionsReport.core', () => {
   it('ventanas: la v1 semilla cuenta los 30 días antes de la v2', () => {
@@ -62,88 +48,36 @@ describe('planOfferVersionsReport.core', () => {
     expect(versionDeLaFecha(v, d('2026-10-01T00:00:00Z'))).toBeNull()
   })
 
-  it('pagando con plan pagado o campaña', () => {
-    expect(resultadoDelRegistro(datos({ plan: { nivel: 'PRO', condicion: 'PAGADO' } }))).toEqual({
-      resultado: 'PAGANDO',
-      nivel: 'PRO',
-      pidioCancelar: false,
-    })
-    expect(resultadoDelRegistro(datos({ plan: { nivel: 'PRO', condicion: 'CAMPANA' } })).resultado).toBe('PAGANDO')
-    expect(resultadoDelRegistro(datos({ plan: { nivel: 'PREMIUM', condicion: null } }))).toMatchObject({
-      resultado: 'PAGANDO',
-      nivel: 'PREMIUM',
-    })
-  })
-
-  it('campaña o Básico con nivel Gratis es pagando', () => {
-    expect(resultadoDelRegistro(datos({ plan: { nivel: 'FREE' }, contratoVivo: true }))).toMatchObject({
-      resultado: 'PAGANDO',
-      nivel: null,
-    })
-  })
-
-  it('cobro rechazado', () => {
-    expect(resultadoDelRegistro(datos({ plan: { nivel: 'PRO', condicion: 'PAGADO', pagoVencido: true } })).resultado).toBe(
-      'COBRO_RECHAZADO',
+  it('armarConteos: suma por versión y calcula cuántos pagan de cada 100', () => {
+    const m = armarConteos(
+      [2, 1],
+      [
+        { number: 2, resultado: 'PAGA_PRO', n: 2 },
+        { number: 2, resultado: 'PAGA_PREMIUM', n: 1 },
+        { number: 2, resultado: 'PRUEBA', n: 4 },
+        { number: 2, resultado: 'ALTA', n: 20 },
+        { number: 2, resultado: 'RESTO', n: 2 },
+        { number: 2, resultado: 'PAUSA', n: 1 },
+        { number: 9, resultado: 'PAGA_PRO', n: 50 },
+      ],
     )
-  })
-
-  it('en prueba', () => {
-    expect(resultadoDelRegistro(datos({ plan: { nivel: 'PRO', condicion: 'PRUEBA_SIN_TARJETA' } })).resultado).toBe('EN_PRUEBA')
-    expect(resultadoDelRegistro(datos({ plan: { nivel: 'PRO', condicion: 'PRUEBA_CON_TARJETA' } })).resultado).toBe('EN_PRUEBA')
-    expect(
-      resultadoDelRegistro(datos({ plan: { nivel: 'PRO', condicion: 'PRUEBA_CON_TARJETA' }, ultimaIntencion: 'CANCELAR' })).pidioCancelar,
-    ).toBe(true)
-  })
-
-  it('dejó el plan: lo canceló él / se le acabó la prueba / reactivó y luego se fue', () => {
-    expect(resultadoDelRegistro(datos({ eligioAlgunaVez: true, ultimaIntencion: 'CANCELAR' }))).toMatchObject({
-      resultado: 'DEJO_EL_PLAN',
-      pidioCancelar: true,
+    expect([...m.keys()]).toEqual([2, 1])
+    expect(m.get(2)).toEqual({
+      registros: 30,
+      enPrueba: 4,
+      pagan: { total: 3, pro: 2, premium: 1 },
+      enPausa: 1,
+      seQuedaronEnElAlta: 20,
+      pagaDeCada100: 10,
     })
-    expect(resultadoDelRegistro(datos({ eligioAlgunaVez: true }))).toMatchObject({ resultado: 'DEJO_EL_PLAN', pidioCancelar: false })
-    expect(resultadoDelRegistro(datos({ eligioAlgunaVez: true, ultimaIntencion: 'REACTIVAR' }))).toMatchObject({
-      resultado: 'DEJO_EL_PLAN',
-      pidioCancelar: false,
+    expect(m.get(1)).toEqual({
+      registros: 0,
+      enPrueba: 0,
+      pagan: { total: 0, pro: 0, premium: 0 },
+      enPausa: 0,
+      seQuedaronEnElAlta: 0,
+      pagaDeCada100: null,
     })
-  })
-
-  it('nunca eligió', () => {
-    expect(resultadoDelRegistro(datos({})).resultado).toBe('NUNCA_ELIGIO')
-    expect(resultadoDelRegistro(datos({ plan: { nivel: 'FREE', condicion: 'DE_ANTES' } })).resultado).toBe('NUNCA_ELIGIO')
-  })
-
-  it('cortesía aparte', () => {
-    expect(resultadoDelRegistro(datos({ plan: { nivel: 'PRO', condicion: 'CORTESIA' } })).resultado).toBe('CORTESIA')
-  })
-
-  it('contarGrupo', () => {
-    const r = (resultado: ResultadoDelRegistro['resultado'], nivel: ResultadoDelRegistro['nivel'] = null, pidioCancelar = false) => ({
-      resultado,
-      nivel,
-      pidioCancelar,
-    })
-    const c = contarGrupo([
-      r('PAGANDO', 'PRO'),
-      r('PAGANDO', 'PRO'),
-      r('PAGANDO', 'PREMIUM'),
-      r('COBRO_RECHAZADO', 'PRO'),
-      r('EN_PRUEBA', 'PRO', true),
-      r('EN_PRUEBA', 'PRO'),
-      r('DEJO_EL_PLAN', null, true),
-      r('DEJO_EL_PLAN'),
-      r('CORTESIA', 'PRO'),
-      r('NUNCA_ELIGIO'),
-    ])
-    expect(c).toEqual({
-      registros: 10,
-      eligieron: 9,
-      enPrueba: { total: 2, pidieronCancelar: 1 },
-      pagando: { total: 3, pro: 2, premium: 1, cobroRechazado: 1 },
-      dejaron: { total: 2, loCancelaron: 1, seLesAcaboLaPrueba: 1 },
-      cortesia: 1,
-      pagaDeCada100: 30,
-    })
-    expect(contarGrupo([]).pagaDeCada100).toBeNull()
+    expect(m.has(9)).toBe(false)
   })
 })

@@ -38,66 +38,40 @@ export function versionDeLaFecha(ventanas: Ventana[], fecha: Date): number | nul
   return v ? v.number : null
 }
 
-export interface DatosDelRegistro {
-  plan: { nivel: 'FREE' | 'PRO' | 'PREMIUM'; condicion: string | null; pagoVencido: boolean }
-  contratoVivo: boolean
-  eligioAlgunaVez: boolean
-  ultimaIntencion: 'CANCELAR' | 'REACTIVAR' | null
+/** Dónde está hoy un registro; lo decide el SQL (dirección C) y aquí sólo se cuenta. */
+export type ResultadoDeHoy = 'PAUSA' | 'PAGA_PREMIUM' | 'PAGA_PRO' | 'PRUEBA' | 'ALTA' | 'RESTO'
+/** Una fila por (versión, resultado) que devuelve el SQL. */
+export interface FilaDeConteo {
+  number: number
+  resultado: ResultadoDeHoy
+  n: number
 }
-export type Resultado = 'PAGANDO' | 'COBRO_RECHAZADO' | 'EN_PRUEBA' | 'CORTESIA' | 'DEJO_EL_PLAN' | 'NUNCA_ELIGIO'
-export interface ResultadoDelRegistro {
-  resultado: Resultado
-  nivel: 'PRO' | 'PREMIUM' | null
-  pidioCancelar: boolean
-}
-
-/** Dónde está hoy un registro (spec §12). */
-export function resultadoDelRegistro(d: DatosDelRegistro): ResultadoDelRegistro {
-  const pidioCancelar = d.ultimaIntencion === 'CANCELAR'
-  const { nivel, condicion, pagoVencido } = d.plan
-  if (nivel === 'PRO' || nivel === 'PREMIUM') {
-    if (pagoVencido) return { resultado: 'COBRO_RECHAZADO', nivel, pidioCancelar }
-    if (condicion === 'PRUEBA_CON_TARJETA' || condicion === 'PRUEBA_SIN_TARJETA') return { resultado: 'EN_PRUEBA', nivel, pidioCancelar }
-    if (condicion === 'CORTESIA') return { resultado: 'CORTESIA', nivel, pidioCancelar }
-    return { resultado: 'PAGANDO', nivel, pidioCancelar }
-  }
-  if (d.contratoVivo) return { resultado: 'PAGANDO', nivel: null, pidioCancelar }
-  if (d.eligioAlgunaVez) return { resultado: 'DEJO_EL_PLAN', nivel: null, pidioCancelar }
-  return { resultado: 'NUNCA_ELIGIO', nivel: null, pidioCancelar }
-}
-
 export interface Conteo {
   registros: number
-  eligieron: number
-  enPrueba: { total: number; pidieronCancelar: number }
-  pagando: { total: number; pro: number; premium: number; cobroRechazado: number }
-  dejaron: { total: number; loCancelaron: number; seLesAcaboLaPrueba: number }
-  cortesia: number
+  enPrueba: number
+  pagan: { total: number; pro: number; premium: number }
+  enPausa: number
+  seQuedaronEnElAlta: number
   pagaDeCada100: number | null
 }
 
-export function contarGrupo(resultados: ResultadoDelRegistro[]): Conteo {
-  const de = (r: Resultado) => resultados.filter(x => x.resultado === r)
-  const enPrueba = de('EN_PRUEBA')
-  const pagando = de('PAGANDO')
-  const rechazados = de('COBRO_RECHAZADO')
-  const dejaron = de('DEJO_EL_PLAN')
-  const loCancelaron = dejaron.filter(x => x.pidioCancelar).length
-  // El cobro rechazado se cuenta aparte: no suma al total que paga.
-  const pagandoTotal = pagando.length
-  const registros = resultados.length
-  return {
-    registros,
-    eligieron: registros - de('NUNCA_ELIGIO').length,
-    enPrueba: { total: enPrueba.length, pidieronCancelar: enPrueba.filter(x => x.pidioCancelar).length },
-    pagando: {
-      total: pagandoTotal,
-      pro: pagando.filter(x => x.nivel === 'PRO').length,
-      premium: pagando.filter(x => x.nivel === 'PREMIUM').length,
-      cobroRechazado: rechazados.length,
-    },
-    dejaron: { total: dejaron.length, loCancelaron, seLesAcaboLaPrueba: dejaron.length - loCancelaron },
-    cortesia: de('CORTESIA').length,
-    pagaDeCada100: registros === 0 ? null : Math.round((100 * pagandoTotal) / registros),
+/** Una entrada por cada número pedido (en ceros si no trae filas); las filas de números ajenos se ignoran. */
+export function armarConteos(numeros: number[], filas: FilaDeConteo[]): Map<number, Conteo> {
+  const out = new Map<number, Conteo>()
+  for (const number of numeros) {
+    const de = (r: ResultadoDeHoy) => filas.filter(f => f.number === number && f.resultado === r).reduce((a, f) => a + f.n, 0)
+    const pro = de('PAGA_PRO')
+    const premium = de('PAGA_PREMIUM')
+    const total = pro + premium
+    const registros = de('PAUSA') + total + de('PRUEBA') + de('ALTA') + de('RESTO')
+    out.set(number, {
+      registros,
+      enPrueba: de('PRUEBA'),
+      pagan: { total, pro, premium },
+      enPausa: de('PAUSA'),
+      seQuedaronEnElAlta: de('ALTA'),
+      pagaDeCada100: registros === 0 ? null : Math.round((100 * total) / registros),
+    })
   }
+  return out
 }
