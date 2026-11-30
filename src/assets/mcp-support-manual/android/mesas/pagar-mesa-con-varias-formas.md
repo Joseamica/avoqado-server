@@ -12,7 +12,7 @@ gateKind: FEATURE
 money: true
 versionMin: 2.25.65
 sourceRepo: avoqado-android
-sourceRef: c0777f5b053e90f4fb55cf22bf6e2a476c2aa59a
+sourceRef: f1aea85f96755943d38d6bf4f7c524b611ab47c0
 deviceTested: 2026-11-30
 keywords:
   - pagar mixto

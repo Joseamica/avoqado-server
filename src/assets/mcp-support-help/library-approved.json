@@ -1,8 +1,8 @@
 {
   "version": 1,
-  "approvedBy": "Jose Antonio Amieva",
-  "approvedAt": "2026-11-30T14:20:48.388Z",
-  "approvedHash": "9ec1e44902b8475371a6613d4c964f499660ca9c7cb31deae064ae1f9e6d55fb",
+  "approvedBy": null,
+  "approvedAt": null,
+  "approvedHash": null,
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -234,7 +234,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/pagar-mesa-con-varias-formas": {
-      "sha256": "bdb37faf20f509d8a6ffb23c31cf95263580527d8d9770d58368ee867e2ebf1e",
+      "sha256": "fdaf7c6cd4a1cc2e56da67dc5e4251bf6b091370aa17ac87c37aa62b2f77e813",
       "requiredPermissions": [
         "tables:read",
         "payments:create"
@@ -1560,6 +1560,15 @@
       "sha256": "5f67bcf89609fedc4643637712d13d8ffcae427214c1c7a6150ee5114c610d04",
       "requiredPermissions": [
         "tables:read"
+      ],
+      "featureCode": "TABLE_SERVICE",
+      "gateKind": "FEATURE"
+    },
+    "windows/mesas/pagar-mesa-con-varias-formas": {
+      "sha256": "8526152acedcc08c1d0cf9cb200afc2afc96b519e9c86c74e0a496d8ac4c8105",
+      "requiredPermissions": [
+        "tables:read",
+        "payments:create"
       ],
       "featureCode": "TABLE_SERVICE",
       "gateKind": "FEATURE"
