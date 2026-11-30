@@ -346,6 +346,35 @@ export async function listCerradasRecientes(venueId: string, stationId?: string)
   return [...new Set([...archivadas, ...terminadas].map(f => f.sourceKey!))]
 }
 
+/**
+ * hz:6ee38407:D4: de los folios que la tablet todavía guarda como copia local (le llegaron por WiFi y el tablero no se los devolvió),
+ * los que el SERVIDOR ya cerró: existen y el tablero activo de esa pantalla ya no los manda (archivados, v1 terminados, entregados o
+ * con papel de respaldo). Un folio que el SERVIDOR no tiene nunca sale aquí: la caja puede seguir sin red. Sin ventana de tiempo,
+ * porque la copia vive 12 h en la tablet y el barrido de las 4 a. m. cierra cientos a la vez; el tope lo pone la pregunta (100).
+ */
+export const KDS_FOLIOS_POR_PREGUNTA_MAX = 100
+
+export async function listFoliosCerrados(
+  venueId: string,
+  stationId: string | undefined,
+  folios: string[],
+  statusFilter?: string,
+): Promise<string[]> {
+  const pedidos = [...new Set(folios)].slice(0, KDS_FOLIOS_POR_PREGUNTA_MAX)
+  if (pedidos.length === 0) return []
+  // `@@unique([venueId, sourceKey])`: las dos entran por ese índice y regresan a lo más un renglón por folio.
+  const [existentes, activos] = await Promise.all([
+    prisma.kdsOrder.findMany({ where: { venueId, sourceKey: { in: pedidos } }, select: { sourceKey: true }, take: pedidos.length }),
+    prisma.kdsOrder.findMany({
+      where: { ...(await filtroDelTableroActivo(venueId, statusesDelFiltro(statusFilter), stationId, true)), sourceKey: { in: pedidos } },
+      select: { sourceKey: true },
+      take: pedidos.length,
+    }),
+  ])
+  const vivos = new Set(activos.map(a => a.sourceKey))
+  return existentes.map(e => e.sourceKey!).filter(f => !vivos.has(f))
+}
+
 /** «Recientes»: las últimas terminadas, para deshacer un LISTO por error (spec 2026-09-27 §7). */
 export const KDS_RECENT_MAX = 20
 /**

@@ -6,11 +6,14 @@
 const mockListar = jest.fn()
 const mockContar = jest.fn()
 const mockCerradas = jest.fn()
+const mockFoliosCerrados = jest.fn()
 jest.mock('@/services/mobile/kds.mobile.service', () => ({
   KDS_LIST_MAX: 100,
+  KDS_FOLIOS_POR_PREGUNTA_MAX: 100,
   listKdsOrders: (...a: unknown[]) => mockListar(...a),
   countKdsOrders: (...a: unknown[]) => mockContar(...a),
   listCerradasRecientes: (...a: unknown[]) => mockCerradas(...a),
+  listFoliosCerrados: (...a: unknown[]) => mockFoliosCerrados(...a),
 }))
 const mockDesconectadas = jest.fn()
 const mockRegistrar = jest.fn()
@@ -36,6 +39,7 @@ beforeEach(() => {
   mockListar.mockReset().mockResolvedValue([])
   mockContar.mockReset().mockResolvedValue(0)
   mockCerradas.mockReset().mockResolvedValue([])
+  mockFoliosCerrados.mockReset().mockResolvedValue([])
 })
 
 it('el tablero de una estación registra la lectura de su pantalla', async () => {
@@ -104,6 +108,46 @@ it.each([
   await listKdsOrders(req(query as Record<string, string>), r, jest.fn())
   expect(mockCerradas).not.toHaveBeenCalled()
   expect(r.json.mock.calls[0][0]).not.toHaveProperty('cerradasRecientes')
+})
+
+// hz:6ee38407:D4: la tablet pregunta por SUS copias que el tablero no le devolvió; el SERVIDOR agrega las que ya cerró, sin ventana
+// de tiempo (la copia vive 12 h y el barrido de las 4 a. m. puede cerrar cientos a la vez).
+it('con finishVersion=1 y folios: agrega a cerradasRecientes los folios que el SERVIDOR ya cerró, sin repetir', async () => {
+  mockCerradas.mockResolvedValue(['round:a:st_cocina'])
+  mockFoliosCerrados.mockResolvedValue(['round:a:st_cocina', 'round:b:st_cocina'])
+  const r = res()
+  const query = {
+    stationId: 'st_cocina',
+    kitchenDoneVersion: '1',
+    finishVersion: '1',
+    folios: ['round:a:st_cocina', 'round:b:st_cocina', 'round:c:st_cocina'],
+  }
+  await listKdsOrders(req(query as any), r, jest.fn())
+  expect(mockFoliosCerrados).toHaveBeenCalledWith(
+    'venue-1',
+    'st_cocina',
+    ['round:a:st_cocina', 'round:b:st_cocina', 'round:c:st_cocina'],
+    undefined,
+  )
+  expect(r.json.mock.calls[0][0].cerradasRecientes).toEqual(['round:a:st_cocina', 'round:b:st_cocina'])
+})
+
+it('folios: uno solo como texto vale; vacíos y de más de 200 caracteres se ignoran; a lo más 100', async () => {
+  await listKdsOrders(req({ stationId: 'st_cocina', finishVersion: '1', folios: 'round:x:st_cocina' } as any), res(), jest.fn())
+  expect(mockFoliosCerrados).toHaveBeenLastCalledWith('venue-1', 'st_cocina', ['round:x:st_cocina'], undefined)
+  const muchos = Array.from({ length: 150 }, (_, i) => `round:${i}:st_cocina`)
+  await listKdsOrders(
+    req({ stationId: 'st_cocina', finishVersion: '1', folios: ['', 'x'.repeat(201), ...muchos] } as any),
+    res(),
+    jest.fn(),
+  )
+  expect(mockFoliosCerrados).toHaveBeenLastCalledWith('venue-1', 'st_cocina', muchos.slice(0, 100), undefined)
+})
+
+it('sin folios no se consulta nada extra; sin finishVersion los folios se ignoran', async () => {
+  await listKdsOrders(req({ stationId: 'st_cocina', finishVersion: '1' }), res(), jest.fn())
+  await listKdsOrders(req({ stationId: 'st_cocina', kitchenDoneVersion: '1', folios: ['round:a:st_cocina'] } as any), res(), jest.fn())
+  expect(mockFoliosCerrados).not.toHaveBeenCalled()
 })
 
 // Codex código r2 #8: el tablero no puede caerse por los folios cerrados; sin ellos contesta lo de hoy y lo dice en el log.

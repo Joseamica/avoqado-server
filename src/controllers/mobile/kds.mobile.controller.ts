@@ -68,11 +68,22 @@ export const listKdsOrders = async (req: Request, res: Response, next: NextFunct
     // ANDROID lo pide una vez por vuelta del sondeo). Tope de 200 por consulta, avisado en el log. Las demás reciben lo de hoy.
     // Arranca junto con el tablero (Codex código r3 #8) y, si falla, el tablero contesta igual sin el campo (r2 #8). Sin tope de
     // tiempo («un solo jefe», founder, 28-nov): la respuesta espera esta consulta; la lectura de la pantalla se registra antes.
+    // hz:6ee38407:D4: las copias locales (sólo por WiFi) que el tablero no le devolvió a la tablet; el SERVIDOR dice cuáles ya cerró,
+    // sin ventana de tiempo. Hasta 100, de texto y de hasta 200 caracteres; lo demás se ignora.
+    const foliosCrudos = req.query.folios
+    const folios = (Array.isArray(foliosCrudos) ? foliosCrudos : foliosCrudos === undefined ? [] : [foliosCrudos])
+      .filter((f): f is string => typeof f === 'string' && f.length > 0 && f.length <= 200)
+      .slice(0, kdsMobileService.KDS_FOLIOS_POR_PREGUNTA_MAX)
     const cerradas = conCerradas
-      ? kdsMobileService.listCerradasRecientes(venueId, estacion).catch(error => {
-          logger.warn('KDS: no se pudo leer cerradasRecientes; el tablero sale sin ese campo', { venueId, stationId: estacion, error })
-          return undefined
-        })
+      ? Promise.all([
+          kdsMobileService.listCerradasRecientes(venueId, estacion),
+          folios.length ? kdsMobileService.listFoliosCerrados(venueId, estacion, folios, status as string | undefined) : [],
+        ])
+          .then(([recientes, deFolios]) => [...new Set([...recientes, ...deFolios])])
+          .catch(error => {
+            logger.warn('KDS: no se pudo leer cerradasRecientes; el tablero sale sin ese campo', { venueId, stationId: estacion, error })
+            return undefined
+          })
       : undefined
     const [orders, total] = await Promise.all([
       page
