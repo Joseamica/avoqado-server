@@ -1558,6 +1558,22 @@ function synchronizeUpdatedProductIdentity(
   }
 }
 
+const igualContacto = (nuevo: string | null | undefined, previo: string | null | undefined) =>
+  (nuevo?.trim() || null) === (previo?.trim() || null)
+
+/** ¿Este cambio mueve el teléfono (en cualquier formato) o el correo de la reserva? Lo usan el candado del titular y la marca del kiosco. */
+function cambiaElContacto(
+  data: { guestPhone?: string | null; guestEmail?: string | null },
+  actual: { guestPhone?: string | null; guestEmail?: string | null } | null | undefined,
+): boolean {
+  return (
+    (data.guestEmail !== undefined && !igualContacto(data.guestEmail, actual?.guestEmail)) ||
+    (data.guestPhone !== undefined &&
+      !igualContacto(data.guestPhone, actual?.guestPhone) &&
+      !(data.guestPhone && actual?.guestPhone && phonesMatch(data.guestPhone, actual.guestPhone)))
+  )
+}
+
 export async function updateReservation(
   venueId: string,
   reservationId: string,
@@ -1589,21 +1605,19 @@ export async function updateReservation(
 
     // D679 (C5, C6): una reserva pagada con un Ilimitado es de su titular, de 1 persona y dentro de la vigencia de cada pase.
     const pases = await pasesDeLaReserva(tx, venueId, reservationId)
+    // Una sola lectura del contacto actual: la comparan el candado del titular (abajo) y la marca del kiosco (en la escritura).
+    const actual =
+      data.guestName !== undefined || data.guestPhone !== undefined || data.guestEmail !== undefined
+        ? await tx.reservation.findUnique({
+            where: { id: reservationId },
+            select: { guestName: true, guestPhone: true, guestEmail: true },
+          })
+        : null
+    const contactoCambia = cambiaElContacto(data, actual)
     if (pases.length > 0) {
       if (data.guestName !== undefined || data.guestPhone !== undefined || data.guestEmail !== undefined) {
-        const actual = await tx.reservation.findUnique({
-          where: { id: reservationId },
-          select: { guestName: true, guestPhone: true, guestEmail: true },
-        })
-        const igual = (nuevo: string | null | undefined, previo: string | null | undefined) =>
-          (nuevo?.trim() || null) === (previo?.trim() || null)
         // Reenviar lo mismo (un formulario que manda todo) no es cambiarlo; el teléfono, en cualquier formato.
-        const cambia =
-          (data.guestName !== undefined && !igual(data.guestName, actual?.guestName)) ||
-          (data.guestEmail !== undefined && !igual(data.guestEmail, actual?.guestEmail)) ||
-          (data.guestPhone !== undefined &&
-            !igual(data.guestPhone, actual?.guestPhone) &&
-            !(data.guestPhone && actual?.guestPhone && phonesMatch(data.guestPhone, actual.guestPhone)))
+        const cambia = (data.guestName !== undefined && !igualContacto(data.guestName, actual?.guestName)) || contactoCambia
         if (cambia) throw errorIlimitado('CREDIT_UNLIMITED_TITULAR')
       }
       const audiencia = audienciaDelIlimitado(context.writeOrigin)
@@ -1869,6 +1883,8 @@ export async function updateReservation(
         ...(data.guestName !== undefined && { guestName: data.guestName }),
         ...(data.guestPhone !== undefined && { guestPhone: data.guestPhone }),
         ...(data.guestEmail !== undefined && { guestEmail: data.guestEmail }),
+        // El kiosco de llegadas deja de confiar en el contacto de la reserva si el personal lo cambió: misma escritura.
+        ...(contactoCambia && { contactEditedByStaffAt: new Date() }),
         ...(data.partySize !== undefined && { partySize: data.partySize }),
         ...(data.tableId !== undefined && { tableId: data.tableId }),
         ...(data.productId !== undefined && { productId: newProductId, productIds: newProductIds }),

@@ -112,6 +112,7 @@ export function textoDeLlegadas(llegadas: Prisma.JsonValue | null | undefined): 
   const lista = nombres('desdeLaLista')
   const partes = [
     n('qr') ? `${n('qr')} con celular` : null,
+    n('code') ? `${n('code')} con código del kiosco` : null,
     n('phone') ? `${n('phone')} con teléfono` : null,
     n('staff') ? `${n('staff')} a mano${aMano.length ? ` por ${aMano.join(', ')}` : ''}` : null,
     n('list') ? `${n('list')} desde la lista${lista.length ? ` (sesión de ${lista.join(', ')})` : ''}` : null,

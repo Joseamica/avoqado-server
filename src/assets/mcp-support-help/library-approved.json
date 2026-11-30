@@ -68,7 +68,7 @@
       ]
     },
     "android/clientes/pantalla-del-cliente": {
-      "sha256": "e5e84ccf70f624ad277f1928c9cbef0fc3638801b940a2bf0be1092bbe2a790c",
+      "sha256": "4724d49aa7522a97826b7cb83732a769be5b63e87d62101c08069d015dd2c542",
       "requiredPermissions": []
     },
     "android/cobro/agregar-propina": {
@@ -121,7 +121,7 @@
       ]
     },
     "android/cobro/redondeo-de-efectivo": {
-      "sha256": "292f3810b7a114f699df286f658e9a1396959624603eca5f19d922a97a8b376a",
+      "sha256": "bba8ce816c03deb5e56c55de8f69c4dd50897c250cc570a44dca19d0ddec033b",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -243,7 +243,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/tiempos-cocina-y-liberar": {
-      "sha256": "7c788ee78ae1f48d3af78b7f8404972307200ebe4f0a67c592c9ed70c79e8257",
+      "sha256": "ab125dd29b6b280d366b8d872f9c79da0a22fe147b6352322a4080b918dbabe0",
       "requiredPermissions": [
         "orders:read",
         "orders:update"
@@ -258,7 +258,7 @@
       ]
     },
     "android/ordenes/cambiar-o-quitar-articulos-del-carrito": {
-      "sha256": "c8c77abcf34eed29bb8cc725f0624b6d1c26777c78084932d069ebc218c6fd1e",
+      "sha256": "5dba6a0b538a3b85460ed69712f0f1bc439e688dbcd5edf0130ae28c8cf83f46",
       "requiredPermissions": []
     },
     "android/personal/cambiar-de-usuario": {
@@ -378,7 +378,7 @@
       ]
     },
     "dashboard/caja/redondeo-de-efectivo": {
-      "sha256": "6dd7b76c64f9a245d94a90c2de9964cfc00af69309ba2a8aba1b5e2a430cf419",
+      "sha256": "d0b4908f32115358a7cc5d7f14f09c3baa21dde0b44ea8c6405a8221ec3a029c",
       "requiredPermissions": [
         "venues:update"
       ]
@@ -1400,7 +1400,7 @@
       ]
     },
     "windows/clientes/pantalla-del-cliente": {
-      "sha256": "3bfff2b9b74c2ac6832893f0146945ff5afbc09058460e2d925da62177dd45dc",
+      "sha256": "6869e1368b581ab8f78499ed1249b0900a06818451c42cd2346f40a41f83f4bc",
       "requiredPermissions": []
     },
     "windows/cobro/agregar-propina": {
@@ -1448,6 +1448,12 @@
     },
     "windows/cobro/dividir-la-cuenta": {
       "sha256": "e2eba1871e078084d6cdc81fb76fe91c6bee9011d83635c79410975e00c15917",
+      "requiredPermissions": [
+        "payments:create"
+      ]
+    },
+    "windows/cobro/redondeo-de-efectivo": {
+      "sha256": "b20bd4614c3667f05c99b31f6162d52769246fa07b681f9a1e372a25e65bf074",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -1574,7 +1580,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/tiempos-cocina-y-liberar": {
-      "sha256": "b33e58341c970908ee36c70e9a507db91f07d682b35c40e2663ef1f86f29d627",
+      "sha256": "33d00f35e4603548a0f280db11099f0409fcd4d8c6566dfac4202bb170297ca6",
       "requiredPermissions": [
         "orders:read",
         "orders:update"
@@ -1589,7 +1595,7 @@
       ]
     },
     "windows/ordenes/cambiar-o-quitar-articulos-del-carrito": {
-      "sha256": "b05505d65557fe3cde10e825eb99338d50b492890244e85ae5ed2dda8c05a103",
+      "sha256": "cef73e929ad73a98a2ac9d364ad27be9468cbee08b8f7ad70e1dcf6f404b77a6",
       "requiredPermissions": []
     },
     "windows/personal/cambiar-de-usuario": {

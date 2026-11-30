@@ -11,7 +11,7 @@ import { logControllerError } from '../../errors/logControllerError'
 import * as kdsMobileService from '../../services/mobile/kds.mobile.service'
 import { reportOutOfStock, retryOutOfStock, type ResultadoRetiro } from '../../services/mobile/kdsOutOfStock.mobile.service'
 import { OPERACION_EN_CURSO } from './deliveryOrder.mobile.controller'
-import { listKitchenPreparation, preparationCapabilities } from '../../services/kds/kitchenPreparation.service'
+import { finishPreparationTicket, listKitchenPreparation, preparationCapabilities } from '../../services/kds/kitchenPreparation.service'
 import { pantallasDesconectadas, registrarLecturaDelTablero } from '../../services/kds/kitchenDisplayStations'
 
 export const getPreparationCapabilities = async (req: Request, res: Response, next: NextFunction) => {
@@ -62,6 +62,47 @@ export const listKdsOrders = async (req: Request, res: Response, next: NextFunct
             limit: req.query.limit === undefined ? kdsMobileService.KDS_LIST_MAX : Number(req.query.limit),
           }
         : undefined
+    const conCerradas = Number(req.query.finishVersion) >= 1
+    // hz:6ee38407:D2 regla D: sólo a la tablet que sabe «Terminar comanda» (`finishVersion`; las de la calle ya mandan
+    // kitchenDoneVersion desde D17), en cualquier página (Codex código r1 #7: la que se queda en la página 2 también la necesita;
+    // ANDROID lo pide una vez por vuelta del sondeo). Tope de 200 por consulta, avisado en el log. Las demás reciben lo de hoy.
+    // Arranca junto con el tablero (Codex código r3 #8) y, si falla, el tablero contesta igual sin el campo (r2 #8). Sin tope de
+    // tiempo («un solo jefe», founder, 28-nov): la respuesta espera esta consulta; la lectura de la pantalla se registra antes.
+    // hz:6ee38407:D4: las copias locales (sólo por WiFi) que el tablero no le devolvió a la tablet; el SERVIDOR dice cuáles ya cerró,
+    // sin ventana de tiempo. Hasta 100, de texto y de hasta 200 caracteres; lo demás se ignora.
+    const foliosCrudos = req.query.folios
+    // Codex r2 #1: con más de 20 repetidos, Express (qs, arrayLimit 20) los entrega como objeto {"0": …, "1": …}.
+    const listaDeFolios = Array.isArray(foliosCrudos)
+      ? foliosCrudos
+      : foliosCrudos && typeof foliosCrudos === 'object'
+        ? Object.values(foliosCrudos)
+        : foliosCrudos === undefined
+          ? []
+          : [foliosCrudos]
+    const folios = listaDeFolios
+      .filter((f): f is string => typeof f === 'string' && f.length > 0 && f.length <= 200)
+      .slice(0, kdsMobileService.KDS_FOLIOS_POR_PREGUNTA_MAX)
+    // Codex r2 #3 / r1 #6: cada consulta falla por su cuenta y lo que sí se leyó llega; si no se leyó nada, el campo no va.
+    const cerradas = conCerradas
+      ? Promise.all([
+          kdsMobileService.listCerradasRecientes(venueId, estacion).catch(error => {
+            logger.warn('KDS: no se pudo leer cerradasRecientes; el tablero sale sin ese campo', { venueId, stationId: estacion, error })
+            return undefined
+          }),
+          folios.length
+            ? kdsMobileService.listFoliosCerrados(venueId, estacion, folios, status as string | undefined).catch(error => {
+                logger.warn('KDS: no se pudo preguntar por los folios locales; salen sólo los cierres recientes', {
+                  venueId,
+                  stationId: estacion,
+                  error,
+                })
+                return [] as string[]
+              })
+            : [],
+        ]).then(([recientes, deFolios]) =>
+          recientes === undefined && deFolios.length === 0 ? undefined : [...new Set([...(recientes ?? []), ...deFolios])],
+        )
+      : undefined
     const [orders, total] = await Promise.all([
       page
         ? kdsMobileService.listKdsOrders(venueId, status as string | undefined, estacion, page, pantallaNueva)
@@ -69,8 +110,10 @@ export const listKdsOrders = async (req: Request, res: Response, next: NextFunct
       kdsMobileService.countKdsOrders(venueId, status as string | undefined, estacion, pantallaNueva),
     ])
     // D6 de Flautas (opción B): la pantalla de esta estación acaba de leer su tablero. Sólo con el tablero ya leído; no se
-    // espera ni puede tumbar la respuesta. Lo que lee el vigilante de reparto (sin estación) no es una pantalla.
+    // espera ni puede tumbar la respuesta, y no espera a los folios cerrados. Lo que lee el vigilante de reparto (sin estación)
+    // no es una pantalla.
     if (estacion) registrarLecturaDelTablero(venueId, estacion)
+    const cerradasRecientes = await cerradas
 
     // El total va en un encabezado y no en el cuerpo: las apps de la calle leen `data` como
     // arreglo y no deben cambiar. Si el tope recortó, queda dicho en el log (por negocio).
@@ -96,6 +139,7 @@ export const listKdsOrders = async (req: Request, res: Response, next: NextFunct
             },
           }
         : {}),
+      ...(cerradasRecientes ? { cerradasRecientes } : {}),
     })
   } catch (error) {
     logger.error('Error in listKdsOrders controller:', error)
@@ -355,6 +399,21 @@ export const recallKdsOrder = async (req: Request, res: Response, next: NextFunc
     res.status(200).json({ success: true, data })
   } catch (error) {
     logControllerError('kds recallKdsOrder', error)
+    next(error)
+  }
+}
+
+/**
+ * «Terminar comanda» (hz:6ee38407:D2): la cocina termina de un toque la comanda con tiempos entera. `vistas` (validado en la
+ * ruta) es la revisión de cada fila que vio la cocina: si alguna cambió, 409 `KDS_FINISH_STALE` y no se escribe nada.
+ * @route POST /api/v1/mobile/venues/:venueId/kds/orders/:id/finish
+ */
+export const finishKdsOrder = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const data = await finishPreparationTicket(req.params.venueId, req.params.id, (req as any).authContext?.userId ?? null, req.body.vistas)
+    res.status(200).json({ success: true, data })
+  } catch (error) {
+    logControllerError('kds finishKdsOrder', error)
     next(error)
   }
 }

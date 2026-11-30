@@ -3,7 +3,7 @@ import type { HttpEnvelope } from '../mobile/http-operation.mobile.service'
 import { lockTableOrderScope, tableSelect, type LockedTableScope, type TableRow } from '../shared/tableOrderLock'
 import { TableStatus, TableShape, Order, PaymentStatus, Prisma } from '@prisma/client'
 import logger from '../../config/logger'
-import { BadRequestError, NotFoundError } from '../../errors/AppError'
+import { BadRequestError, ForbiddenError, NotFoundError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
 import socketManager from '../../communication/sockets'
 import { SocketEventType } from '../../communication/sockets/types'
@@ -348,6 +348,17 @@ export async function assignTable(
       table.status === 'OCCUPIED' &&
       !['COMPLETED', 'CANCELLED', 'DELETED'].includes(table.currentOrder.status) &&
       table.currentOrder.paymentStatus !== 'PAID'
+    // Codex apps viejas #2 (29-nov): la ruta /open (sin la hora: POS viejos y TPV) en una ficha con una cuenta viva no adopta: es la
+    // cuenta de OTRO cliente (la app vieja vio la ficha libre sin refrescar). 409 para que refresque y elija otra. Su «Ver cuenta» de
+    // una mesa ocupada no pasa por aquí, y el POS nuevo abre fichas por la cola (con la hora), que ya nunca adopta.
+    // 403 y no 409 a propósito (Codex r15 #1): ANDROID 2.25.45–2.25.63 y WINDOWS sólo leen el texto del SERVIDOR en un 403 (como
+    // TABLE_OWNED_BY_OTHER); sin `required` no piden PIN de gerente. Con 409 el mesero veía «HTTP 409». Costo aceptado (r15 #2): la
+    // pantalla legacy «Órdenes» de TPV 2.9.1–2.20.0 ya no reentra a una cuenta de barra tocando la ficha; «Mesas» sí la cobra.
+    const cuentaViva = (o: { tableId: string | null; status: string; paymentStatus: string }) =>
+      o.tableId === table.id && !['COMPLETED', 'CANCELLED', 'DELETED'].includes(o.status) && o.paymentStatus !== 'PAID'
+    if (!adoptarHasta && table.isTabSlot && (punteroVivo || scope.orders.some(cuentaViva))) {
+      throw new ForbiddenError('Ese lugar de barra ya lo ocupa otra cuenta. Actualiza y elige otro.', 'TAB_SLOT_TAKEN')
+    }
     if (table.currentOrder && punteroVivo && adoptable(table.currentOrder)) {
       logger.info(`✅ [TABLE SERVICE] Table ${table.number} already has order ${table.currentOrder.orderNumber}`)
       await rechazarSiCuentaAnuladaEnTx(tx, { venueId, orderId: table.currentOrder.id })

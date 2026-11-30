@@ -16,6 +16,8 @@ export interface LlegadasPorMetodo {
   staff: number
   list: number
   pass: number
+  /** Lugares que llegaron tecleando el código del kiosco (`KIOSK_CODE`): llegada verificada igual que QR o STAFF. */
+  code: number
   sinMetodo: number
   /** Quiénes marcaron a mano, para decir «a mano por Ana P.». */
   aMano: string[]
@@ -274,7 +276,7 @@ export function valoracionCte(f: FiltroValoracion): Prisma.Sql {
       SELECT r0.*,
              CASE WHEN r0.cancelada_tarde THEN 0 ELSE cnt.n END AS conteo_calculado,
              CASE WHEN r0.cancelada_tarde THEN 0 ELSE COALESCE(r0."payCountOverride", cnt.n) END AS conteo,
-             lleg.qr AS lleg_qr, lleg.phone AS lleg_phone, lleg.staff AS lleg_staff, lleg.list AS lleg_list, lleg.pass AS lleg_pass,
+             lleg.qr AS lleg_qr, lleg.phone AS lleg_phone, lleg.staff AS lleg_staff, lleg.list AS lleg_list, lleg.pass AS lleg_pass, lleg.code AS lleg_code,
              lleg.sin_metodo AS lleg_sin_metodo, lleg.a_mano AS lleg_a_mano, lleg.a_lista AS lleg_a_lista,
              -- Fase 0b (Codex §12.2-5): en «sólo quien llegó» el check-in es por reserva; un grupo de 3 donde llegó 1 contaría 3.
              -- Hasta que alguien corrija el conteo (o acuerde el monto), la clase no se paga sola.
@@ -299,6 +301,7 @@ export function valoracionCte(f: FiltroValoracion): Prisma.Sql {
                COALESCE(SUM(r."partySize") FILTER (WHERE r."checkInMethod" = 'STAFF'), 0)::int AS staff,
                COALESCE(SUM(r."partySize") FILTER (WHERE r."checkInMethod" = 'KIOSK_LIST'), 0)::int AS list,
                COALESCE(SUM(r."partySize") FILTER (WHERE r."checkInMethod" = 'PASS'), 0)::int AS pass,
+               COALESCE(SUM(r."partySize") FILTER (WHERE r."checkInMethod" = 'KIOSK_CODE'), 0)::int AS code,
                COALESCE(SUM(r."partySize") FILTER (WHERE r."checkInMethod" IS NULL), 0)::int AS sin_metodo,
                COALESCE(bool_or(r."partySize" > 1), false) AS grupo,
                COALESCE(
@@ -373,7 +376,7 @@ export function valoracionCte(f: FiltroValoracion): Prisma.Sql {
                         'bono', cc.cover_monto::text)
              END AS regla,
              jsonb_build_object('qr', cc.lleg_qr, 'phone', cc.lleg_phone, 'staff', cc.lleg_staff, 'list', cc.lleg_list,
-                                'pass', cc.lleg_pass, 'sinMetodo', cc.lleg_sin_metodo, 'aMano', to_jsonb(cc.lleg_a_mano),
+                                'pass', cc.lleg_pass, 'code', cc.lleg_code, 'sinMetodo', cc.lleg_sin_metodo, 'aMano', to_jsonb(cc.lleg_a_mano),
                                 'desdeLaLista', to_jsonb(cc.lleg_a_lista),
                                 'corregidoA', cc."payCountOverride") AS llegadas
       FROM con_conteo cc
@@ -427,6 +430,7 @@ export async function resumenPorPersona(db: Db, f: FiltroValoracion): Promise<Re
              'staff', COALESCE(SUM((llegadas->>'staff')::int) FILTER (WHERE "countMode" = 'ATTENDED'), 0),
              'list', COALESCE(SUM((llegadas->>'list')::int) FILTER (WHERE "countMode" = 'ATTENDED'), 0),
              'pass', COALESCE(SUM((llegadas->>'pass')::int) FILTER (WHERE "countMode" = 'ATTENDED'), 0),
+             'code', COALESCE(SUM((llegadas->>'code')::int) FILTER (WHERE "countMode" = 'ATTENDED'), 0),
              'sinMetodo', COALESCE(SUM((llegadas->>'sinMetodo')::int) FILTER (WHERE "countMode" = 'ATTENDED'), 0),
              'corregidas', COUNT(*) FILTER (WHERE "countMode" = 'ATTENDED' AND llegadas->>'corregidoA' IS NOT NULL)
            ) END AS llegadas

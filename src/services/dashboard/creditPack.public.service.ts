@@ -183,7 +183,7 @@ export async function createCheckoutSession(
    * cuenta por ese id (no por el email del body, que es manipulable) y viaja en la
    * metadata de Stripe para que el fulfillment ligue la compra a ESA cuenta.
    */
-  identity?: { customerId?: string | null },
+  identity?: { customerId?: string | null; shown?: { priceCents: number; validityDays: number | null } },
 ) {
   const sessionCustomerId = identity?.customerId ?? null
 
@@ -201,6 +201,13 @@ export async function createCheckoutSession(
 
   if (!pack) {
     throw new NotFoundError('Paquete no encontrado o no disponible')
+  }
+
+  // Kiosco: lo que la alumna vio en pantalla debe ser lo que se cobra. El cotejo va con ESTA fila, la
+  // misma que arma el precio de Stripe: una lectura aparte dejaría colar una edición entre las dos.
+  const shown = identity?.shown
+  if (shown && (new Prisma.Decimal(pack.price).mul(100).toNumber() !== shown.priceCents || pack.validityDays !== shown.validityDays)) {
+    throw new ConflictError('El paquete cambió. Revísalo antes de pagar.', 'KIOSK_PACK_CHANGED')
   }
 
   // 🔒 Gate + money routing: a pack can only be sold when the venue can collect
@@ -325,8 +332,10 @@ export async function createKioskPackCheckout(args: {
   venueId: string
   packId: string
   phone: string
+  /** Lo que el kiosco le enseñó a la alumna; ausente en apps viejas. */
+  shown?: { priceCents: number; validityDays: number | null }
 }): Promise<{ url: string; sessionId: string; expiresAt: string | null }> {
-  const { venueId, packId, phone } = args
+  const { venueId, packId, phone, shown } = args
   const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { slug: true } })
   if (!venue) throw new NotFoundError('Local no encontrado')
 
@@ -343,7 +352,7 @@ export async function createKioskPackCheckout(args: {
       phone,
       `${base}/${venue.slug}?packs=1&ok=1`,
       `${base}/${venue.slug}?packs=1`,
-      { customerId: customer?.id ?? null },
+      { customerId: customer?.id ?? null, shown },
     )
   } catch (error) {
     // 🔴 Un 401 aquí le cierra la sesión al POS: la app lo toma como token vencido, refresca,

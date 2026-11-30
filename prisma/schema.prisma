@@ -719,6 +719,8 @@ model Venue {
   kioskCheckInChallenges KioskCheckInChallenge[]
   kioskQrKeys            KioskQrKey[]
   kioskCheckInOps        KioskCheckInOp[]
+  kioskCheckInCodes      KioskCheckInCode[]
+  kioskCheckInCodeAttempts KioskCheckInCodeAttempt[]
   kioskCheckInAttempts   KioskCheckInAttempt[]
   kioskOutreachOutbox    KioskOutreachOutbox[]
 
@@ -4507,6 +4509,10 @@ model Order {
   // Terminal that created this order (for sales attribution by device)
   terminalId String?
   terminal   Terminal? @relation("OrderTerminal", fields: [terminalId], references: [id], onDelete: SetNull)
+  // hz:6ee38407:D1: el aparato del POS (ANDROID/WINDOWS) que mandó la petición que creó la venta: su `X-Device-ID`, que se liga a
+  // `Terminal` por (venueId, deviceUid). Lo escribe sola la extensión `extensionAparatoDelPos`; NO es `terminalId` (ése dice «se cobró
+  // en una terminal» y lo leen el efectivo duplicado, los reembolsos y el origen de la venta). Campo nuevo y opcional en las respuestas.
+  createdByDeviceUid String?
 
   // Relations
   tableId      String?
@@ -5167,6 +5173,8 @@ model Payment {
   // Terminal that processed this payment (for payment reconciliation by device)
   terminalId String?
   terminal   Terminal? @relation("PaymentTerminal", fields: [terminalId], references: [id], onDelete: SetNull)
+  // hz:6ee38407:D1: el aparato del POS que mandó la petición que creó el cobro (ver `Order.createdByDeviceUid`).
+  createdByDeviceUid String?
 
   // Snapshot de la evaluación de reglas de merchant (MERCHANT_ROUTING_RULES) al momento del
   // cobro: { evaluatedAt, eligibleIds, fallbackAll, autoSelectedId, reasons } — auditoría de
@@ -8567,6 +8575,8 @@ model ActivityLog {
 
 model Customer {
   paymentLinks PaymentLink[]
+  /// Última vez que una persona del negocio editó el contacto de la clienta (invalida el código del kiosco).
+  contactEditedByStaffAt DateTime?
   id           String        @id @default(cuid())
   email        String? // Unique per venue, not globally (allows same email in different venues)
   phone        String? // Unique per venue, not globally
@@ -15465,6 +15475,7 @@ enum ReservationCheckInMethod {
   STAFF // a mano: panel, POS, MCP o «Sí llegó» de una persona
   KIOSK_LIST // toque por nombre en la lista del kiosco (apps viejas)
   PASS // conector de pases (TotalPass, Wellhub)
+  KIOSK_CODE // tocó su nombre y tecleó el código que le llegó por WhatsApp o correo
 }
 
 enum ReservationChannel {
@@ -15503,6 +15514,9 @@ enum WaitlistStatus {
 
 model Reservation {
   id      String @id @default(cuid())
+  kioskCheckInCodes KioskCheckInCode[]
+  /// Última vez que una persona del negocio editó el contacto de esta reserva (invalida el código del kiosco).
+  contactEditedByStaffAt DateTime?
   venueId String
   venue   Venue  @relation(fields: [venueId], references: [id], onDelete: Cascade)
 
@@ -20192,6 +20206,21 @@ model PlatformChargeDigest {
   updatedAt  DateTime @updatedAt
 }
 
+/// El aviso interno de cada mañana (planes editables B3): un renglón por día y destinatario; los del día se apartan JUNTOS, bajo candado, con el mismo correo.
+model AvisoAltasAMedias {
+  day        String // YYYY-MM-DD de CDMX en que se manda (lista a los registrados el día anterior)
+  correo     String // destinatario en minúsculas
+  modo       String // REAL | PRUEBA
+  status     String // APARTADO | ENVIADO | FALLO
+  attempts   Int      @default(0)
+  reservedAt DateTime @default(now())
+  content    Json // { subject, html, text }: igual para todos los del día
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@id([day, correo])
+}
+
 /// Offline-first (Fase 1, Corte D — spec Avoqado/docs/plans/offline-first-pos-fase1.md):
 /// registro + dedup de los intents que los POS encolan offline y reproducen al
 /// reconectar (FIFO por dispositivo, viejo→nuevo). Un renglón por intent
@@ -20416,6 +20445,43 @@ model KioskCheckInOp {
   createdAt     DateTime @default(now())
 
   @@index([venueId, createdAt])
+}
+
+/// Código de 2 dígitos del kiosco (check-in por nombre + código), una fila por reserva y clase. El código NO se guarda:
+/// es `HMAC(OTP_PEPPER, "kiosk-code|" + reservationId + "|" + classSessionId) % 100`. Aquí sólo van los contadores.
+model KioskCheckInCode {
+  id                 String                    @id @default(cuid())
+  venueId            String
+  venue              Venue                     @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  reservationId      String
+  reservation        Reservation               @relation(fields: [reservationId], references: [id], onDelete: Cascade)
+  classSessionId     String
+  deliveries         Int                       @default(0)
+  wrongAttempts      Int                       @default(0)
+  lastDeliveryAt     DateTime?
+  consumedAt         DateTime?
+  /// Huella (HMAC con el pepper, nunca el dato) del teléfono y el correo de la primera entrega. Si al pedir otra vez o al
+  /// confirmar ya no coinciden (la alumna cambió su número desde el portal), el código ya no vale: mostrador.
+  contactFingerprint String?                   @db.VarChar(64)
+  createdAt          DateTime                  @default(now())
+  updatedAt          DateTime                  @updatedAt
+  attempts           KioskCheckInCodeAttempt[]
+
+  @@unique([reservationId, classSessionId])
+}
+
+/// Un intento de código por `attemptId` (idempotencia del reintento sin red): `outcome` = CHECKED_IN, ALREADY_CHECKED_IN,
+/// WRONG, LOCKED o CONTACT_CHANGED.
+model KioskCheckInCodeAttempt {
+  attemptId String           @id @db.VarChar(64)
+  venueId   String
+  venue     Venue            @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  codeId    String
+  code      KioskCheckInCode @relation(fields: [codeId], references: [id], onDelete: Cascade)
+  outcome   String           @db.VarChar(24)
+  createdAt DateTime         @default(now())
+
+  @@index([codeId])
 }
 
 /// Llave del QR firmado por el aparato (asistencia verificada, 16-nov-2026).

@@ -112,7 +112,10 @@ async function sendTemplateMessage(
    * 5 min y sin tope undici espera hasta 300 s. Los demás llamadores no lo pasan y siguen exactamente igual.
    */
   timeoutMs?: number,
+  /** Códigos de un solo uso (kiosco): los logs no llevan el teléfono completo (sólo `…65`), ni el mensaje de Meta, ni el resultado. */
+  opciones: { logSeguro?: boolean } = {},
 ): Promise<{ messageId: string }> {
+  const seguro = opciones.logSeguro === true
   // Negocios demo (capa 2): ningún WhatsApp sale de un negocio demo. Se contesta como enviado para no romper a quien llama.
   const motivoDemo = await omitirPorDemo(`WhatsApp «${templateName}»`)
   if (motivoDemo === 'sin confirmar') throw new Error('No se pudo confirmar el negocio: el WhatsApp no se envió')
@@ -126,6 +129,7 @@ async function sendTemplateMessage(
   }
 
   const fullPhone = normalizePhone(phone)
+  const telefonoEnLog = seguro ? `…${fullPhone.slice(-2)}` : fullPhone
   const url = `${WHATSAPP_API_URL}/${phoneNumberId}/messages`
 
   const components: Array<Record<string, unknown>> = [
@@ -170,7 +174,8 @@ async function sendTemplateMessage(
 
     if (!response.ok) {
       const errorMsg = result?.error?.message || `HTTP ${response.status}`
-      logger.error(`WhatsApp API error: ${errorMsg}`, { phone: fullPhone, template: templateName, status: response.status })
+      if (seguro) logger.error('WhatsApp API error', { phone: telefonoEnLog, template: templateName, status: response.status })
+      else logger.error(`WhatsApp API error: ${errorMsg}`, { phone: fullPhone, template: templateName, status: response.status })
       // Con el código de Meta, quien llama distingue «la plantilla no existe / no está aprobada» de un fallo pasajero
       // (tarjetas de regalo, S3). El mensaje no cambia: los demás llamadores siguen leyendo «Error al enviar WhatsApp».
       throw new WhatsappCloudApiError(
@@ -181,17 +186,19 @@ async function sendTemplateMessage(
 
     const messageId = result?.messages?.[0]?.id
     if (!messageId) {
-      logger.error('WhatsApp API returned 200 but no messages[0].id', { phone: fullPhone, template: templateName, result })
+      if (seguro) logger.error('WhatsApp API returned 200 but no messages[0].id', { phone: telefonoEnLog, template: templateName })
+      else logger.error('WhatsApp API returned 200 but no messages[0].id', { phone: fullPhone, template: templateName, result })
       throw new Error('Error al enviar WhatsApp: no message id in response')
     }
 
-    logger.info(`WhatsApp template "${templateName}" sent to ${fullPhone}`, { messageId })
+    logger.info(`WhatsApp template "${templateName}" sent to ${telefonoEnLog}`, { messageId })
     return { messageId }
   } catch (error) {
     if ((error as Error).message.startsWith('Error al enviar') || (error as Error).message.startsWith('WhatsApp Business API')) {
       throw error
     }
-    logger.error(`WhatsApp send failed: ${(error as Error).message}`, { phone: fullPhone, template: templateName })
+    if (seguro) logger.error('WhatsApp send failed', { phone: telefonoEnLog, template: templateName, error: (error as Error).name })
+    else logger.error(`WhatsApp send failed: ${(error as Error).message}`, { phone: fullPhone, template: templateName })
     throw new Error(`No se pudo enviar el mensaje de WhatsApp: ${(error as Error).message}`)
   }
 }
@@ -633,8 +640,8 @@ export async function markSupportMessageReadTyping(inboundWamid: string): Promis
  * Body {{1}} = code; the copy-code button also receives the code (reuses the
  * buttonUrlParam path — same sub_type:'url' component shape).
  */
-export async function sendOtpWhatsApp(phone: string, code: string): Promise<boolean> {
-  const { messageId } = await sendTemplateMessage(phone, 'otp_verify', [{ type: 'text', text: code }], code, 'es')
+export async function sendOtpWhatsApp(phone: string, code: string, opciones: { logSeguro?: boolean } = {}): Promise<boolean> {
+  const { messageId } = await sendTemplateMessage(phone, 'otp_verify', [{ type: 'text', text: code }], code, 'es', undefined, opciones)
   // D17: un negocio demo no manda nada (el candado contesta `negocio-demo`); para el código eso es «no salió», no «enviado».
   return messageId !== 'negocio-demo'
 }

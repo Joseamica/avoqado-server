@@ -140,6 +140,12 @@ export function classifyUndeliverable(email: string): UndeliverableReason | null
   return null
 }
 
+/** Para logs de códigos de un solo uso: `an•••@dominio`, nunca el correo completo. */
+export function correoParcial(email: string): string {
+  const [local = '', dominio = ''] = String(email).split('@')
+  return `${local.slice(0, Math.min(2, local.length - 1))}•••@${dominio}`
+}
+
 /** Convenience predicate over {@link classifyUndeliverable}. */
 export function isUndeliverableEmail(email: string): boolean {
   return classifyUndeliverable(email) !== null
@@ -172,11 +178,11 @@ export function partitionRecipients(recipients: string[]): {
  *
  * Returns `true` when the send should proceed.
  */
-export function isDeliverableRecipient(email: string, source: string, meta?: Record<string, unknown>): boolean {
+export function isDeliverableRecipient(email: string, source: string, meta?: Record<string, unknown>, logSeguro?: boolean): boolean {
   const reason = classifyUndeliverable(email)
   if (!reason) return true
 
-  logger.warn('📧 Skipped undeliverable recipient', { to: email, reason, source, ...meta })
+  logger.warn('📧 Skipped undeliverable recipient', { to: logSeguro ? correoParcial(email) : email, reason, source, ...meta })
   return false
 }
 

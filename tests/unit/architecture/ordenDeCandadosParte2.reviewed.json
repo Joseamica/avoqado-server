@@ -30,6 +30,10 @@
     "src/services/cashMachine/ventaDeLaMaquina.ts#conElFolio": {
       "cuerpo": 2,
       "motivo": "Máquina de efectivo (rediseño r3): abre withDeadlockRetry con el candado del folio, lee lo que el folio tiene y recibe el cuerpo por parámetro; cada entrada del folio (venta, duda, GET, resolución, revisión, repetición, carrera) decide ahí con decidirSobreElFolio. Sólo base: folio congelado, observaciones, incidencias, cierres de la máquina y su duda."
+    },
+    "src/services/reservation/checkIn.service.ts#enTxDelKiosco": {
+      "cuerpo": 1,
+      "motivo": "hz:d46b99a0: la transacción del kiosco abre withDeadlockRetry (y vuelve a empezar si la reserva se movió de clase) y recibe el cuerpo por parámetro; el código del kiosco bloquea la ficha Customer (bloquearParaElCodigo). Los envíos de WhatsApp y correo salen después, del retorno."
     }
   },
   "castsPermitidos": {
@@ -514,6 +518,10 @@
     "src/services/loyalty/vencimientoDePuntos.ts#vencerPuntosDelCliente": {
       "clase": "EN_TX",
       "etiqueta": "vencerPuntosDelCliente"
+    },
+    "src/services/reservation/kioskCheckInCode.service.ts#bloquearParaElCodigo": {
+      "clase": "EN_TX",
+      "etiqueta": "bloquearParaElCodigo"
     }
   },
   "aperturas": {
@@ -1186,6 +1194,10 @@
       "etiqueta": "vencerPuntosDelCliente",
       "cantidad": 1,
       "nota": "D27: advisory del cliente → Customer FOR UPDATE → LoyaltyConfig FOR SHARE; EXPIRE, saldo y ActivityLog en la misma transacción."
+    },
+    "src/services/reservation/checkIn.service.ts#enTxDelKiosco": {
+      "etiqueta": "enTxDelKiosco",
+      "cantidad": 1
     }
   },
   "efectosRevisados": {

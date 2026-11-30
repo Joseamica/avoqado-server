@@ -302,6 +302,80 @@ export async function listKdsOrders(
   return orders.map(o => conEstaciones(formatKdsOrderConVenta(o, o.orderId ? ventas.get(o.orderId) : undefined), estaciones))
 }
 
+/**
+ * hz:6ee38407:D2, regla D: los folios de esta estación que la cocina terminó (`kitchenDoneAt`) o que se archivaron en la última
+ * hora. La tablet retira sus copias locales (las que llegaron sólo por WiFi) de esos folios: si no, una comanda terminada en otra
+ * pantalla reaparecería como «sólo local». Viaja APARTE del arreglo de comandas, que no cambia de forma.
+ */
+export const KDS_CERRADAS_RECIENTES_MAX = 200
+
+export async function listCerradasRecientes(venueId: string, stationId?: string): Promise<string[]> {
+  const desde = new Date(Date.now() - RECIENTES_VENTANA_MS)
+  const consulta = async (
+    statuses: KdsOrderStatus[],
+    extra: Prisma.KdsOrderWhereInput,
+    orderBy: Prisma.KdsOrderOrderByWithRelationInput[],
+  ) =>
+    prisma.kdsOrder.findMany({
+      where: { ...(await filtroDelTablero(venueId, statuses, stationId)), sourceKey: { not: null }, ...extra },
+      select: { sourceKey: true },
+      orderBy,
+      take: KDS_CERRADAS_RECIENTES_MAX,
+    })
+  // Dos consultas y no un OR: cada una entra por un índice que ya existe (sin migración).
+  const [archivadas, terminadas] = await Promise.all([
+    // `@@index([archivedAt, status, createdAt])`: sólo recorre lo archivado en la última hora.
+    consulta(VALID_STATUSES as KdsOrderStatus[], { archivedAt: { gte: desde } }, [{ archivedAt: 'desc' }, { id: 'desc' }]),
+    // `@@index([venueId, preparationVersion, status, id])`: sólo v1 lleva kitchenDoneAt.
+    // ponytail: ese índice no tiene la hora, así que recorre TODAS las v1 READY/COMPLETED del negocio (crecen con cada comanda con
+    // tiempos y no se borran) y filtra por `kitchenDoneAt`. Techo: las v1 terminadas de su historia. Arreglo:
+    // `@@index([venueId, kitchenDoneAt])` CONCURRENTLY en su propia migración.
+    consulta([KdsStatus.READY, KdsStatus.COMPLETED] as KdsOrderStatus[], { preparationVersion: 1, kitchenDoneAt: { gte: desde } }, [
+      { kitchenDoneAt: 'desc' },
+      { id: 'desc' },
+    ]),
+  ])
+  if (archivadas.length === KDS_CERRADAS_RECIENTES_MAX || terminadas.length === KDS_CERRADAS_RECIENTES_MAX) {
+    logger.warn('KDS: cerradasRecientes llegó al tope; la tablet puede conservar alguna copia local de más', {
+      venueId,
+      stationId,
+      archivadas: archivadas.length,
+      terminadas: terminadas.length,
+    })
+  }
+  return [...new Set([...archivadas, ...terminadas].map(f => f.sourceKey!))]
+}
+
+/**
+ * hz:6ee38407:D4: de los folios que la tablet todavía guarda como copia local (le llegaron por WiFi y el tablero no se los devolvió),
+ * los que el SERVIDOR ya cerró: existen y el tablero activo de esa pantalla ya no los manda (archivados, v1 terminados, entregados o
+ * con papel de respaldo). Un folio que el SERVIDOR no tiene nunca sale aquí: la caja puede seguir sin red. Sin ventana de tiempo,
+ * porque la copia vive 12 h en la tablet y el barrido de las 4 a. m. cierra cientos a la vez; el tope lo pone la pregunta (100).
+ */
+export const KDS_FOLIOS_POR_PREGUNTA_MAX = 100
+
+export async function listFoliosCerrados(
+  venueId: string,
+  stationId: string | undefined,
+  folios: string[],
+  statusFilter?: string,
+): Promise<string[]> {
+  const pedidos = [...new Set(folios)].slice(0, KDS_FOLIOS_POR_PREGUNTA_MAX)
+  if (pedidos.length === 0) return []
+  const activo = await filtroDelTableroActivo(venueId, statusesDelFiltro(statusFilter), stationId, true)
+  // Estación que no existe: su filtro es «nada» y su negación sería «todo»; no se declara cerrado ningún folio.
+  if (Array.isArray((activo.id as { in?: unknown } | undefined)?.in)) return []
+  // Codex r1 #1: UNA consulta (`@@unique([venueId, sourceKey])`): «existe» y «el tablero activo no la manda» se leen en el mismo
+  // instante, así una comanda que nace en medio nunca sale como cerrada. Si alguna condición da desconocido (NULL), la fila no
+  // sale: conservar una copia de más es el lado seguro.
+  const filas = await prisma.kdsOrder.findMany({
+    where: { venueId, sourceKey: { in: pedidos }, NOT: activo },
+    select: { sourceKey: true },
+    take: pedidos.length,
+  })
+  return filas.map(f => f.sourceKey!)
+}
+
 /** «Recientes»: las últimas terminadas, para deshacer un LISTO por error (spec 2026-09-27 §7). */
 export const KDS_RECENT_MAX = 20
 /**

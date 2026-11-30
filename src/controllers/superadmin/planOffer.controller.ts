@@ -24,6 +24,7 @@ import {
 } from '@/services/billing/planOfferPublisher'
 import { apagarPlanesEditables, estadoDelInterruptor, prenderPlanesEditables } from '@/services/billing/interruptorPlanesEditables'
 import { setDestinatariosDelAlta } from '@/services/superadmin/platformSettings.service'
+import { versionesConResultados } from '@/services/billing/planOfferVersionsReport'
 
 const errorMap: z.ZodErrorMap = () => ({ message: 'Falta este dato o no tiene el formato esperado.' })
 const NO_ADMITIDO = 'Trae un campo que no se conoce.'
@@ -46,6 +47,18 @@ const cuerpoDelInterruptor = z.object({ prendido: z.boolean({ errorMap }) }, { e
 const cuerpoDeLosDestinatarios = z
   .object({ correos: z.array(z.string({ errorMap }), { errorMap }).max(100, 'Son demasiados correos.') }, { errorMap })
   .strict(NO_ADMITIDO)
+// La página de «Versiones» (de 10): un entero de 1 en adelante; sin `page`, la 1. El techo sólo evita un salto absurdo.
+const consultaDeVersiones = z.object(
+  {
+    page: z.coerce
+      .number({ errorMap })
+      .int('La página debe ser un número entero.')
+      .min(1, 'La página empieza en 1.')
+      .max(100_000, 'La página es demasiado grande.')
+      .default(1),
+  },
+  { errorMap },
+)
 const parametrosDeLaPendiente = z.object(
   { versionId: z.string({ errorMap }).cuid('El identificador de la versión no es válido.') },
   { errorMap },
@@ -67,6 +80,12 @@ function parse<T extends z.ZodTypeAny>(schema: T, input: unknown): z.output<T> {
 /** `GET /` — la vigente (con la entrada que llena el editor), la pendiente, el interruptor y los destinatarios. */
 export const estado = asyncHandler(async (_req, res) => {
   res.json({ success: true, data: await estadoDeLaOferta() })
+})
+
+/** `GET /versions?page=N` — B3: cada versión publicada (10 por página), cuántos se registraron mientras regía y dónde están hoy. */
+export const versiones = asyncHandler(async (req, res) => {
+  const { page } = parse(consultaDeVersiones, req.query)
+  res.json({ success: true, data: await versionesConResultados({ page }) })
 })
 
 /** `POST /preview` — lo que publicar haría con esta `entrada`. No escribe. */

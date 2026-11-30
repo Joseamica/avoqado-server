@@ -596,3 +596,150 @@ describe('Founder 3-oct + Codex r10 #2: sobre una cancelada, el efectivo en vivo
     expect(bitacoras('ORDER_REOPENED_BY_CAPTURED_PAYMENT')).toHaveLength(1)
   })
 })
+
+/**
+ * 🔴 hz:52819893:D3 (MESAS → PAGAR, pago mixto). La caja A leyó que faltaban $90 y cobra esos $90 en efectivo; en ese mismo segundo
+ * otra caja abonó $50. Hoy el servidor recorta el efectivo de A a los $40 que faltan y el cambio real crece en $50: si A recibe la
+ * respuesta lo ve, pero si la respuesta se pierde el cajero entrega el cambio que calculó y al cliente le faltan $50. Con lo que la caja
+ * leyó (`expectedRemainingCents`, el mismo dato que la tarjeta del pago mixto ya manda) el servidor ya no recorta: rechaza y la caja
+ * relee. Sólo el efectivo de cajón EN VIVO; lo ya capturado nunca se rechaza (S1/S2, D5·B2b). Sin el dato, como hoy.
+ */
+describe('D3: Mesas — el efectivo cuyo saldo bajó desde que la caja lo leyó se rechaza en vez de recortarse', () => {
+  beforeEach(() => jest.clearAllMocks())
+  const otraCajaAbono50 = () =>
+    prismaMock.payment.findMany.mockResolvedValue([{ amount: new Decimal(50), tipAmount: new Decimal(0), type: 'REGULAR' }])
+  const gritosDeSobrepago = (spy: jest.SpyInstance) => spy.mock.calls.filter(c => String(c[0]).includes('🚨 [Sobrepago]'))
+
+  it('D3-1 🔴 en vivo con lo que leyó la caja: 409 ORDER_BALANCE_CHANGED, nada se escribe y dice cuánto falta', async () => {
+    seedOrder() // debe $90
+    otraCajaAbono50() // ahora faltan $40
+
+    const error = await payCashOrder('venue-1', 'order-1', {
+      amount: 9000,
+      tip: 0,
+      staffId: 'staff-1',
+      idempotencyKey: 'k-d3',
+      expectedRemainingCents: 9000,
+    }).catch(e => e)
+
+    expect(error).toMatchObject({
+      statusCode: 409,
+      code: 'ORDER_BALANCE_CHANGED',
+      details: { remainingCents: 4000, expectedRemainingCents: 9000 },
+    })
+    expect(error.message).toMatch(/ahora falta \$40\.00/)
+    expect(error.message).toMatch(/No se registró este efectivo/)
+    expect(prismaMock.payment.create).not.toHaveBeenCalled()
+    expect(prismaMock.order.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('D3-2 sin el dato (apps publicadas, Mostrador): recorta al saldo y devuelve el cambio como hoy', async () => {
+    seedOrder()
+    otraCajaAbono50()
+
+    const r = await payCashOrder('venue-1', 'order-1', { amount: 9000, tip: 0, staffId: 'staff-1', idempotencyKey: 'k-vieja' })
+
+    expect(pagoRegistrado().amount).toBe(40)
+    expect([r.amount, r.changeCents, r.orderPaymentStatus]).toEqual([4000, 5000, 'PAID'])
+  })
+
+  it('D3-3 el abono todavía cabe en lo que falta: se registra completo, sin rechazo ni cambio', async () => {
+    seedOrder()
+    otraCajaAbono50()
+
+    const r = await payCashOrder('venue-1', 'order-1', {
+      amount: 3000,
+      tip: 0,
+      staffId: 'staff-1',
+      idempotencyKey: 'k-cabe',
+      expectedRemainingCents: 9000,
+    })
+
+    expect(pagoRegistrado().amount).toBe(30)
+    expect([r.amount, r.changeCents, r.orderPaymentStatus]).toEqual([3000, 0, 'PARTIAL'])
+  })
+
+  it.each([
+    ['el saldo no cambió', 9000],
+    ['el saldo SUBIÓ (otra caja agregó productos)', 6000],
+  ])('D3-4 %s: se registra como siempre', async (_caso, leido) => {
+    seedOrder() // debe $90 y nadie abonó
+
+    const r = await payCashOrder('venue-1', 'order-1', {
+      amount: 6000,
+      tip: 0,
+      staffId: 'staff-1',
+      idempotencyKey: `k-${leido}`,
+      expectedRemainingCents: leido,
+    })
+
+    expect(pagoRegistrado().amount).toBe(60)
+    expect([r.amount, r.changeCents]).toEqual([6000, 0])
+  })
+
+  it('D3-5 lo ya capturado (la cola de una respuesta perdida) nunca se rechaza: registra lo aplicado y grita el sobrepago', async () => {
+    seedOrder()
+    otraCajaAbono50()
+    const error = jest.spyOn(logger, 'error').mockImplementation(() => logger)
+    // El aviso de sobrepago deja su bitácora (`SOBREPAGO_DETECTADO`) fuera de la transacción.
+    prismaMock.activityLog.create.mockResolvedValue({} as any)
+
+    const r = await payCashOrder('venue-1', 'order-1', {
+      amount: 9000,
+      tip: 0,
+      staffId: 'staff-1',
+      idempotencyKey: 'k-cola',
+      isOfflineReplay: true,
+      expectedRemainingCents: 9000,
+    })
+
+    expect(pagoRegistrado().amount).toBe(90)
+    expect([r.amount, r.changeCents]).toEqual([9000, 0])
+    expect(gritosDeSobrepago(error)).toHaveLength(1)
+    expect(prismaMock.activityLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ action: 'SOBREPAGO_DETECTADO', entityId: 'order-1' }) }),
+    )
+  })
+
+  it('D3-6 el reintento de una llave que ya tiene su cobro devuelve ese cobro aunque el saldo de hoy ya no sea el leído', async () => {
+    seedOrder()
+    otraCajaAbono50()
+    prismaMock.payment.findUnique.mockResolvedValue({
+      id: 'payment-previo',
+      orderId: 'order-1',
+      amount: new Decimal(90),
+      tipAmount: new Decimal(0),
+      method: 'CASH',
+      status: 'COMPLETED',
+      receipts: [],
+    })
+
+    const r = await payCashOrder('venue-1', 'order-1', {
+      amount: 9000,
+      tip: 0,
+      staffId: 'staff-1',
+      idempotencyKey: 'k-previa',
+      expectedRemainingCents: 9000,
+    })
+
+    expect(r.paymentId).toBe('payment-previo')
+    expect(prismaMock.payment.create).not.toHaveBeenCalled()
+  })
+
+  it('D3-7 una tarjeta de terminal ajena registrada en vivo ya se cobró: el dato no la rechaza', async () => {
+    seedOrder()
+    otraCajaAbono50()
+
+    await payCashOrder('venue-1', 'order-1', {
+      amount: 9000,
+      tip: 0,
+      method: 'CREDIT_CARD',
+      externalSource: 'Terminal BBVA',
+      staffId: 'staff-1',
+      idempotencyKey: 'k-tarjeta',
+      expectedRemainingCents: 9000,
+    })
+
+    expect(pagoRegistrado()).toMatchObject({ amount: 90, method: 'CREDIT_CARD' })
+  })
+})

@@ -2,6 +2,7 @@ import { PrismaClient } from '@prisma/client'
 import { extensionResultadoGigante } from './queryResultGuard'
 import { extensionCancellableReads, extensionCancellableTransactions } from './requestCancellation'
 import { buildDatasourceUrl } from './datasourceUrl'
+import { extensionAparatoDelPos } from './aparatoDelPos'
 
 /**
  * Prisma Client Singleton
@@ -69,6 +70,8 @@ const prismaBase = datasourceUrl
 const prisma = prismaBase
   .$extends(extensionResultadoGigante)
   .$extends(extensionCancellableReads)
+  // hz:6ee38407:D1: antes de la de transacciones, para que el `tx` de una transacción interactiva también anote el aparato.
+  .$extends(extensionAparatoDelPos)
   .$extends(extensionCancellableTransactions) as unknown as PrismaClient
 
 // Graceful shutdown to close database connections
