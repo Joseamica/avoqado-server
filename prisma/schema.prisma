@@ -4509,6 +4509,10 @@ model Order {
   // Terminal that created this order (for sales attribution by device)
   terminalId String?
   terminal   Terminal? @relation("OrderTerminal", fields: [terminalId], references: [id], onDelete: SetNull)
+  // hz:6ee38407:D1: el aparato del POS (ANDROID/WINDOWS) que mandó la petición que creó la venta: su `X-Device-ID`, que se liga a
+  // `Terminal` por (venueId, deviceUid). Lo escribe sola la extensión `extensionAparatoDelPos`; NO es `terminalId` (ése dice «se cobró
+  // en una terminal» y lo leen el efectivo duplicado, los reembolsos y el origen de la venta). Campo nuevo y opcional en las respuestas.
+  createdByDeviceUid String?
 
   // Relations
   tableId      String?
@@ -5169,6 +5173,8 @@ model Payment {
   // Terminal that processed this payment (for payment reconciliation by device)
   terminalId String?
   terminal   Terminal? @relation("PaymentTerminal", fields: [terminalId], references: [id], onDelete: SetNull)
+  // hz:6ee38407:D1: el aparato del POS que mandó la petición que creó el cobro (ver `Order.createdByDeviceUid`).
+  createdByDeviceUid String?
 
   // Snapshot de la evaluación de reglas de merchant (MERCHANT_ROUTING_RULES) al momento del
   // cobro: { evaluatedAt, eligibleIds, fallbackAll, autoSelectedId, reasons } — auditoría de

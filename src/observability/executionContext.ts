@@ -56,6 +56,11 @@ export interface ExecutionContext {
   role?: string
   terminalSerial?: string
   /**
+   * hz:6ee38407:D1: el `X-Device-ID` de una petición del POS (ANDROID/WINDOWS) ya autenticada (`aparatoDelPosDe`). La extensión de Prisma
+   * `extensionAparatoDelPos` lo anota en cada Order/Payment que se crea. Nunca se registra en el log (no está en la lista).
+   */
+  aparatoDelPos?: string
+  /**
    * D93: epoch ms en que la petición HTTP ENTRÓ al servidor (lo estampa `requestLogger`, antes de cualquier middleware o espera). Es la
    * «llegada» contra la que se acota la hora del aparato de lo vendido sin internet (`horaRealDelAparato.llegadaDeLaPeticion`).
    */

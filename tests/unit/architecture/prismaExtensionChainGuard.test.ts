@@ -29,6 +29,9 @@ const PRISMA_CLIENT = path.join(SRC_DIR, 'utils/prismaClient.ts')
 const APPROVED_CHAIN = [
   { name: 'extensionResultadoGigante', module: './queryResultGuard', file: 'utils/queryResultGuard.ts' },
   { name: 'extensionCancellableReads', module: './requestCancellation', file: 'utils/requestCancellation.ts' },
+  // hz:6ee38407:D1 (revisado): sólo agrega `createdByDeviceUid` a los argumentos de un create de Order/Payment y llama a `query(args)`;
+  // no lanza consultas propias, así que una operación de un lote sigue siendo una. Antes de la de transacciones a propósito.
+  { name: 'extensionAparatoDelPos', module: './aparatoDelPos', file: 'utils/aparatoDelPos.ts' },
   { name: 'extensionCancellableTransactions', module: './requestCancellation', file: 'utils/requestCancellation.ts' },
 ]
 const APPROVED_NAMES = new Set(APPROVED_CHAIN.map(e => e.name))
@@ -38,6 +41,8 @@ const APPROVED_RUNTIME_DEPENDENCIES: Record<string, string[]> = {
   'utils/queryResultGuard.ts': ['../config/logger'],
   'utils/requestCancellation.ts': ['@prisma/client', '@/observability/executionContext', './readOnlySql'],
   'utils/readOnlySql.ts': [],
+  'utils/aparatoDelPos.ts': ['../observability/executionContext', './requestDeviceUid'],
+  'utils/requestDeviceUid.ts': [],
   'observability/executionContext.ts': ['node:async_hooks'],
 }
 
@@ -210,7 +215,7 @@ const read = (relative: string) => fs.readFileSync(path.join(SRC_DIR, relative),
 describe('la cadena de extensiones del cliente de Prisma compartido (freno del MCP, marca del lote)', () => {
   const clientSource = fs.readFileSync(PRISMA_CLIENT, 'utf8')
 
-  it('el cliente compartido es UNA cadena sobre el cliente base: la guardia de resultados, el freno de lecturas y el de transacciones', () => {
+  it('el cliente compartido es UNA cadena sobre el cliente base: la guardia de resultados, el freno de lecturas, el aparato del POS y el de transacciones', () => {
     const chains: Array<{ base: string; args: string[] } | null> = []
     walk(parse(clientSource), node => {
       if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === 'prisma' && node.initializer) {
@@ -218,7 +223,7 @@ describe('la cadena de extensiones del cliente de Prisma compartido (freno del M
       }
     })
     expect(chains).toEqual([{ base: 'prismaBase', args: APPROVED_CHAIN.map(e => e.name) }])
-    // …y no hay ningún otro `$extends` en el archivo: tres accesos, los tres de esa cadena.
+    // …y no hay ningún otro `$extends` en el archivo: un acceso por cada eslabón de esa cadena.
     expect(extendsAccesses(clientSource)).toBe(APPROVED_CHAIN.length)
   })
 
