@@ -1,6 +1,6 @@
 # Schema Domain Map — avoqado-server
 
-`prisma/schema.prisma` is **512 models / 438 enums / ~22,800 lines**. Nobody reads it top to bottom. This file is the **index**: 23 domains,
+`prisma/schema.prisma` is **513 models / 438 enums / ~22,800 lines**. Nobody reads it top to bottom. This file is the **index**: 23 domains,
 what each is for, and where it lives. Find your domain → jump to the `schema.prisma:LINE` → for field-level detail read
 `docs/DATABASE_SCHEMA.md`.
 
@@ -29,7 +29,7 @@ primary domain.
 | 10  | **Payments & Fees**                     | The payment record itself + allocations, receipts, fee schedules.                                              | `BankStatement`, `BankStatementLine`, `DigitalReceipt`, `FeeSchedule`, `FeeTier`, `IdempotencyRequest`, `MerchantRoutingRule`, `Payment`, `PaymentAllocation`, `PaymentEffect`, `TransactionCost`, `VenueTenderType`, `VenueTenderTypeRevision`, `VenueTransaction`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | 11  | **Payment Providers & Settlement**      | Blumon / Stripe / MercadoPago / AngelPay merchant accounts, webhooks, settlement.                              | `Aggregator`, `AngelPayUserAccount`, `CheckoutSession`, `EcommerceMerchant`, `FinancialAccount`, `FinancialConnection`, `FinancialProvider`, `MercadoPagoWebhookEvent`, `MerchantAccount`, `MerchantRevenueShare`, `OrganizationPaymentConfig`, `OrganizationPayoutConfig`, `PaymentProvider`, `ProcessedStripeEvent`, `ProcessorReliabilityMetric`, `ProviderCostStructure`, `ProviderEventLog`, `RateCorrectionBatch`, `RateCorrectionEntry`, `SettlementConfiguration`, `SettlementConfirmation`, `SettlementIncident`, `SettlementSimulation`, `StripeWebhookEvent`, `VenuePaymentConfig`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | 12  | **Payment Links**                       | Pay-by-link: links, line items, attribution.                                                                   | `PaymentLink`, `PaymentLinkAttribution`, `PaymentLinkItem`, `PaymentLinkItemModifier`, `PaymentLinkStockHold`, `VenuePaymentLinkSettings`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| 13  | **Facturación (CFDI)**                  | Mexican CFDI 4.0 e-invoicing: fiscal emisores + CSD, per-merchant config, issued CFDIs, receptor tax profiles. | `AccountingPeriodLock`, `AccountMapping`, `BillingTaxProfile`, `Cfdi`, `CfdiGlobalOrden`, `CustomerTaxProfile`, `Employee`, `Expense`, `FiscalEmisor`, `FiscalLossCarryforward`, `FixedAsset`, `FixedAssetDepreciation`, `JournalEntry`, `JournalLine`, `LedgerAccount`, `MerchantFiscalConfig`, `OrderItemSelloIva`, `PayrollLine`, `PayrollRun`, `PlatformCfdi`, `PlatformCharge`, `PlatformChargeDigest`, `PlatformChargeOccurrence`, `PlatformEmisor`, `SalesRetention`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| 13  | **Facturación (CFDI)**                  | Mexican CFDI 4.0 e-invoicing: fiscal emisores + CSD, per-merchant config, issued CFDIs, receptor tax profiles. | `AccountingPeriodLock`, `AccountMapping`, `AvisoAltasAMedias`, `BillingTaxProfile`, `Cfdi`, `CfdiGlobalOrden`, `CustomerTaxProfile`, `Employee`, `Expense`, `FiscalEmisor`, `FiscalLossCarryforward`, `FixedAsset`, `FixedAssetDepreciation`, `JournalEntry`, `JournalLine`, `LedgerAccount`, `MerchantFiscalConfig`, `OrderItemSelloIva`, `PayrollLine`, `PayrollRun`, `PlatformCfdi`, `PlatformCharge`, `PlatformChargeDigest`, `PlatformChargeOccurrence`, `PlatformEmisor`, `SalesRetention`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | 14  | **Pricing, Costs & Venue Lending**      | MCC pricing structures, monthly profit, and SOFOM-style venue credit assessment.                               | `CreditAssessmentHistory`, `CreditOffer`, `MonthlyVenueProfit`, `OrganizationPricingStructure`, `PricingPolicy`, `VenueCreditAssessment`, `VenuePricingStructure`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | 15  | **Discounts, Loyalty & Credit Packs**   | Discounts/coupons, loyalty points, and prepaid credit-pack bundles.                                            | `CouponCode`, `CouponRedemption`, `CreditItemBalance`, `CreditPack`, `CreditPackItem`, `CreditPackPurchase`, `CreditTransaction`, `CustomerDiscount`, `CustomerOrderMetric`, `Discount`, `GiftCard`, `GiftCardActivity`, `GiftCardSettings`, `LoyaltyConfig`, `LoyaltyPromotion`, `LoyaltyPromotionUse`, `LoyaltyTransaction`, `Promotion`, `PromotionGroup`, `PromotionOption`, `Referral`, `ReferralProgramConfig`, `ReferralRewardGrant`, `ReferralTierReward`, `ReferralTierUnlock`, `StampCard`, `StampEvent`, `StampReward`, `UpsellAcceptance`, `UpsellAiRun`, `UpsellImpression`, `UpsellRule`, `WalletCardDesign`, `WalletPass`, `WalletPassOutbox`, `WalletPassRegistration`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | 16  | **Commissions & Sales Goals**           | Sales-rep commission tiers, payouts, clawbacks, org goals (CommandCenter).                                     | `CashOutCommissionRate`, `CashOutScheduleDay`, `CashOutWithdrawal`, `ClassSessionPayState`, `CommissionCalculation`, `CommissionClawback`, `CommissionConfig`, `CommissionMilestone`, `CommissionOverride`, `CommissionPayout`, `CommissionSummary`, `CommissionTier`, `MilestoneAchievement`, `OrganizationGoal`, `OrganizationSalesGoalConfig`, `PerformanceGoal`, `PromoterBankAccount`, `PromoterCommissionEntry`, `ServiceEarning`, `ServicePayPeriod`, `ServicePayTable`, `ServicePayTableCell`, `ServicePayTableVersion`, `StaffPayLevel`, `StaffPayLevelAssignment`, `StaffPayStatement`, `StaffPayTipWindow`, `StaffPayVenueWindow`, `VenueCommission`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
@@ -74,6 +74,7 @@ Every model A–Z with its location in `prisma/schema.prisma`.
 - `AreaTicketLine` → `schema.prisma:L18156`
 - `AreaTicketPaymentAttempt` → `schema.prisma:L18254`
 - `AreaTicketPrintAttempt` → `schema.prisma:L18277`
+- `AvisoAltasAMedias` → `schema.prisma:L20204`
 - `BankStatement` → `schema.prisma:L19176`
 - `BankStatementLine` → `schema.prisma:L19197`
 - `BillingObligationConflict` → `schema.prisma:L6014`
@@ -120,7 +121,7 @@ Every model A–Z with its location in `prisma/schema.prisma`.
 - `CatalogVenueEventSequence` → `schema.prisma:L13819`
 - `CatalogVenueOverride` → `schema.prisma:L13490`
 - `CatalogVenueRollout` → `schema.prisma:L13350`
-- `CelularDeCampo` → `schema.prisma:L22743`
+- `CelularDeCampo` → `schema.prisma:L22758`
 - `Cfdi` → `schema.prisma:L18998`
 - `CfdiGlobalOrden` → `schema.prisma:L19129`
 - `ChatbotTokenBudget` → `schema.prisma:L11866`
@@ -131,8 +132,8 @@ Every model A–Z with its location in `prisma/schema.prisma`.
 - `ChatTrainingData` → `schema.prisma:L11678`
 - `CheckoutSession` → `schema.prisma:L7346`
 - `ClassSession` → `schema.prisma:L15864`
-- `ClassSessionPayState` → `schema.prisma:L21272`
-- `CodigoDeCelular` → `schema.prisma:L22782`
+- `ClassSessionPayState` → `schema.prisma:L21287`
+- `CodigoDeCelular` → `schema.prisma:L22797`
 - `CommissionCalculation` → `schema.prisma:L14524`
 - `CommissionClawback` → `schema.prisma:L14701`
 - `CommissionConfig` → `schema.prisma:L14283`
@@ -153,26 +154,26 @@ Every model A–Z with its location in `prisma/schema.prisma`.
 - `CreditPackItem` → `schema.prisma:L16704`
 - `CreditPackPurchase` → `schema.prisma:L16725`
 - `CreditTransaction` → `schema.prisma:L16807`
-- `CrmAccount` → `schema.prisma:L22289`
-- `CrmActivity` → `schema.prisma:L22417`
-- `CrmCampaign` → `schema.prisma:L22540`
-- `CrmCampaignDelivery` → `schema.prisma:L22566`
-- `CrmContact` → `schema.prisma:L22375`
-- `CrmDigestSend` → `schema.prisma:L22499`
-- `CrmEmailConsent` → `schema.prisma:L22609`
-- `CrmEmailMessage` → `schema.prisma:L22652`
-- `CrmEmailOptOut` → `schema.prisma:L22599`
-- `CrmEmailTemplate` → `schema.prisma:L22522`
-- `CrmErased` → `schema.prisma:L22485`
-- `CrmGmailAccountSeen` → `schema.prisma:L22644`
-- `CrmGmailConnection` → `schema.prisma:L22628`
-- `CrmHiddenClient` → `schema.prisma:L22279`
-- `CrmInboundEntry` → `schema.prisma:L22454`
-- `CrmLostReason` → `schema.prisma:L22407`
-- `CrmStage` → `schema.prisma:L22395`
-- `CrmTeam` → `schema.prisma:L22266`
-- `CrmTimelineEvent` → `schema.prisma:L22439`
-- `CrmWhatsappMessage` → `schema.prisma:L22682`
+- `CrmAccount` → `schema.prisma:L22304`
+- `CrmActivity` → `schema.prisma:L22432`
+- `CrmCampaign` → `schema.prisma:L22555`
+- `CrmCampaignDelivery` → `schema.prisma:L22581`
+- `CrmContact` → `schema.prisma:L22390`
+- `CrmDigestSend` → `schema.prisma:L22514`
+- `CrmEmailConsent` → `schema.prisma:L22624`
+- `CrmEmailMessage` → `schema.prisma:L22667`
+- `CrmEmailOptOut` → `schema.prisma:L22614`
+- `CrmEmailTemplate` → `schema.prisma:L22537`
+- `CrmErased` → `schema.prisma:L22500`
+- `CrmGmailAccountSeen` → `schema.prisma:L22659`
+- `CrmGmailConnection` → `schema.prisma:L22643`
+- `CrmHiddenClient` → `schema.prisma:L22294`
+- `CrmInboundEntry` → `schema.prisma:L22469`
+- `CrmLostReason` → `schema.prisma:L22422`
+- `CrmStage` → `schema.prisma:L22410`
+- `CrmTeam` → `schema.prisma:L22281`
+- `CrmTimelineEvent` → `schema.prisma:L22454`
+- `CrmWhatsappMessage` → `schema.prisma:L22697`
 - `Customer` → `schema.prisma:L8570`
 - `CustomerApprovalDelivery` → `schema.prisma:L11373`
 - `CustomerApprovalOutbox` → `schema.prisma:L11348`
@@ -195,23 +196,23 @@ Every model A–Z with its location in `prisma/schema.prisma`.
 - `DeviceToken` → `schema.prisma:L10658`
 - `DigitalReceipt` → `schema.prisma:L5470`
 - `Discount` → `schema.prisma:L9955`
-- `DocumentRequest` → `schema.prisma:L22089`
-- `DocumentRequestDelivery` → `schema.prisma:L22155`
-- `DocumentRequestFile` → `schema.prisma:L22132`
-- `DocumentRequestSubmission` → `schema.prisma:L22176`
-- `DocumentRequestSubmissionFile` → `schema.prisma:L22190`
-- `DocumentRequestVenueLink` → `schema.prisma:L22200`
+- `DocumentRequest` → `schema.prisma:L22104`
+- `DocumentRequestDelivery` → `schema.prisma:L22170`
+- `DocumentRequestFile` → `schema.prisma:L22147`
+- `DocumentRequestSubmission` → `schema.prisma:L22191`
+- `DocumentRequestSubmissionFile` → `schema.prisma:L22205`
+- `DocumentRequestVenueLink` → `schema.prisma:L22215`
 - `EcommerceMerchant` → `schema.prisma:L7153`
 - `EmailQuotaAlert` → `schema.prisma:L8956`
 - `EmailQuotaLedger` → `schema.prisma:L8940`
 - `EmailSuppression` → `schema.prisma:L8928`
 - `EmailTemplate` → `schema.prisma:L15102`
 - `Employee` → `schema.prisma:L19664`
-- `EnvioRetenidoDeCampo` → `schema.prisma:L22802`
+- `EnvioRetenidoDeCampo` → `schema.prisma:L22817`
 - `Estimate` → `schema.prisma:L17340`
 - `EstimateItem` → `schema.prisma:L17369`
-- `Exchange` → `schema.prisma:L20895`
-- `ExchangeCreditLink` → `schema.prisma:L20937`
+- `Exchange` → `schema.prisma:L20910`
+- `ExchangeCreditLink` → `schema.prisma:L20952`
 - `Expense` → `schema.prisma:L19451`
 - `ExportRun` → `schema.prisma:L10569`
 - `ExternalBusyBlock` → `schema.prisma:L16163`
@@ -249,7 +250,7 @@ Every model A–Z with its location in `prisma/schema.prisma`.
 - `HybridPurchase` → `schema.prisma:L5864`
 - `HybridRedemption` → `schema.prisma:L5957`
 - `IdempotencyRequest` → `schema.prisma:L14158`
-- `InterruptorDePlataforma` → `schema.prisma:L21810`
+- `InterruptorDePlataforma` → `schema.prisma:L21825`
 - `InterVenueTransfer` → `schema.prisma:L3642`
 - `InterVenueTransferAllocation` → `schema.prisma:L3725`
 - `InterVenueTransferItem` → `schema.prisma:L3694`
@@ -271,15 +272,15 @@ Every model A–Z with its location in `prisma/schema.prisma`.
 - `JournalLine` → `schema.prisma:L19389`
 - `KdsOrder` → `schema.prisma:L17672`
 - `KdsOrderItem` → `schema.prisma:L17750`
-- `KioskCheckInAttempt` → `schema.prisma:L20497`
-- `KioskCheckInChallenge` → `schema.prisma:L20379`
-- `KioskCheckInCode` → `schema.prisma:L20431`
-- `KioskCheckInCodeAttempt` → `schema.prisma:L20454`
-- `KioskCheckInOp` → `schema.prisma:L20419`
-- `KioskOutreachOutbox` → `schema.prisma:L20518`
-- `KioskQrKey` → `schema.prisma:L20471`
-- `LaunchCampaign` → `schema.prisma:L20992`
-- `LaunchCampaignRedemption` → `schema.prisma:L21109`
+- `KioskCheckInAttempt` → `schema.prisma:L20512`
+- `KioskCheckInChallenge` → `schema.prisma:L20394`
+- `KioskCheckInCode` → `schema.prisma:L20446`
+- `KioskCheckInCodeAttempt` → `schema.prisma:L20469`
+- `KioskCheckInOp` → `schema.prisma:L20434`
+- `KioskOutreachOutbox` → `schema.prisma:L20533`
+- `KioskQrKey` → `schema.prisma:L20486`
+- `LaunchCampaign` → `schema.prisma:L21007`
+- `LaunchCampaignRedemption` → `schema.prisma:L21124`
 - `LearnedPatterns` → `schema.prisma:L11788`
 - `LedgerAccount` → `schema.prisma:L19252`
 - `LiveDemoSession` → `schema.prisma:L1228`
@@ -314,11 +315,11 @@ Every model A–Z with its location in `prisma/schema.prisma`.
 - `NotificationTemplate` → `schema.prisma:L10634`
 - `OAuthState` → `schema.prisma:L2011`
 - `OnboardingProgress` → `schema.prisma:L2029`
-- `OnlineOrder` → `schema.prisma:L21867`
-- `OnlineOrderCardRefund` → `schema.prisma:L22021`
-- `OnlineOrderCardRefundReversal` → `schema.prisma:L22066`
-- `OnlineOrderCharge` → `schema.prisma:L21945`
-- `OnlineOrderingSettings` → `schema.prisma:L21818`
+- `OnlineOrder` → `schema.prisma:L21882`
+- `OnlineOrderCardRefund` → `schema.prisma:L22036`
+- `OnlineOrderCardRefundReversal` → `schema.prisma:L22081`
+- `OnlineOrderCharge` → `schema.prisma:L21960`
+- `OnlineOrderingSettings` → `schema.prisma:L21833`
 - `Order` → `schema.prisma:L4492`
 - `OrderAction` → `schema.prisma:L5115`
 - `OrderCustomer` → `schema.prisma:L4774`
@@ -329,7 +330,7 @@ Every model A–Z with its location in `prisma/schema.prisma`.
 - `OrderItemModifier` → `schema.prisma:L5093`
 - `OrderItemSelloIva` → `schema.prisma:L19109`
 - `OrderKeyRelease` → `schema.prisma:L4482`
-- `OrderPromotion` → `schema.prisma:L20341`
+- `OrderPromotion` → `schema.prisma:L20356`
 - `OrderServiceCharge` → `schema.prisma:L10451`
 - `Organization` → `schema.prisma:L18`
 - `OrganizationAttendanceConfig` → `schema.prisma:L14863`
@@ -345,7 +346,7 @@ Every model A–Z with its location in `prisma/schema.prisma`.
 - `PartnerAPIKey` → `schema.prisma:L7300`
 - `Payment` → `schema.prisma:L5148`
 - `PaymentAllocation` → `schema.prisma:L5449`
-- `PaymentEffect` → `schema.prisma:L20838`
+- `PaymentEffect` → `schema.prisma:L20853`
 - `PaymentLink` → `schema.prisma:L16853`
 - `PaymentLinkAttribution` → `schema.prisma:L17017`
 - `PaymentLinkItem` → `schema.prisma:L16938`
@@ -360,11 +361,11 @@ Every model A–Z with its location in `prisma/schema.prisma`.
 - `PlanAcceptance` → `schema.prisma:L5834`
 - `PlanOfferPointer` → `schema.prisma:L5852`
 - `PlanOfferVersion` → `schema.prisma:L5811`
-- `PlatformAccess` → `schema.prisma:L22231`
-- `PlatformAnnouncement` → `schema.prisma:L20578`
-- `PlatformAnnouncementClick` → `schema.prisma:L20658`
-- `PlatformAnnouncementDelivery` → `schema.prisma:L20695`
-- `PlatformAnnouncementEmail` → `schema.prisma:L20732`
+- `PlatformAccess` → `schema.prisma:L22246`
+- `PlatformAnnouncement` → `schema.prisma:L20593`
+- `PlatformAnnouncementClick` → `schema.prisma:L20673`
+- `PlatformAnnouncementDelivery` → `schema.prisma:L20710`
+- `PlatformAnnouncementEmail` → `schema.prisma:L20747`
 - `PlatformCfdi` → `schema.prisma:L20032`
 - `PlatformCharge` → `schema.prisma:L20139`
 - `PlatformChargeDigest` → `schema.prisma:L20193`
@@ -374,7 +375,7 @@ Every model A–Z with its location in `prisma/schema.prisma`.
 - `PosAppVersionPolicy` → `schema.prisma:L15023`
 - `PosCommand` → `schema.prisma:L10688`
 - `PosConnectionStatus` → `schema.prisma:L1413`
-- `PosSyncIntent` → `schema.prisma:L20210`
+- `PosSyncIntent` → `schema.prisma:L20225`
 - `PricingPolicy` → `schema.prisma:L3368`
 - `Printer` → `schema.prisma:L17808`
 - `PrintGateway` → `schema.prisma:L17865`
@@ -397,9 +398,9 @@ Every model A–Z with its location in `prisma/schema.prisma`.
 - `PromoterBankAccount` → `schema.prisma:L19855`
 - `PromoterCommissionEntry` → `schema.prisma:L19874`
 - `PromoterLocationPing` → `schema.prisma:L4444`
-- `Promotion` → `schema.prisma:L20263`
-- `PromotionGroup` → `schema.prisma:L20302`
-- `PromotionOption` → `schema.prisma:L20318`
+- `Promotion` → `schema.prisma:L20278`
+- `PromotionGroup` → `schema.prisma:L20317`
+- `PromotionOption` → `schema.prisma:L20333`
 - `ProviderCostStructure` → `schema.prisma:L7954`
 - `ProviderEventLog` → `schema.prisma:L7583`
 - `PurchaseOrder` → `schema.prisma:L3074`
@@ -411,7 +412,7 @@ Every model A–Z with its location in `prisma/schema.prisma`.
 - `RawMaterial` → `schema.prisma:L2830`
 - `RawMaterialMovement` → `schema.prisma:L3421`
 - `RawMaterialPresentation` → `schema.prisma:L2906`
-- `ReceiptLayout` → `schema.prisma:L20958`
+- `ReceiptLayout` → `schema.prisma:L20973`
 - `Recipe` → `schema.prisma:L2926`
 - `RecipeLine` → `schema.prisma:L2950`
 - `Referral` → `schema.prisma:L9803`
@@ -419,7 +420,7 @@ Every model A–Z with its location in `prisma/schema.prisma`.
 - `ReferralRewardGrant` → `schema.prisma:L9894`
 - `ReferralTierReward` → `schema.prisma:L9866`
 - `ReferralTierUnlock` → `schema.prisma:L9939`
-- `RefreshGrant` → `schema.prisma:L20817`
+- `RefreshGrant` → `schema.prisma:L20832`
 - `Reservation` → `schema.prisma:L15509`
 - `ReservationGoogleEventMapping` → `schema.prisma:L16602`
 - `ReservationModifier` → `schema.prisma:L15727`
@@ -435,25 +436,25 @@ Every model A–Z with its location in `prisma/schema.prisma`.
 - `SerializedItem` → `schema.prisma:L13914`
 - `SerializedItemCustodyEvent` → `schema.prisma:L14081`
 - `ServiceCharge` → `schema.prisma:L10422`
-- `ServiceEarning` → `schema.prisma:L21334`
-- `ServicePayPeriod` → `schema.prisma:L21310`
-- `ServicePayTable` → `schema.prisma:L21218`
-- `ServicePayTableCell` → `schema.prisma:L21260`
-- `ServicePayTableVersion` → `schema.prisma:L21235`
-- `Session` → `schema.prisma:L20795`
+- `ServiceEarning` → `schema.prisma:L21349`
+- `ServicePayPeriod` → `schema.prisma:L21325`
+- `ServicePayTable` → `schema.prisma:L21233`
+- `ServicePayTableCell` → `schema.prisma:L21275`
+- `ServicePayTableVersion` → `schema.prisma:L21250`
+- `Session` → `schema.prisma:L20810`
 - `SettlementConfiguration` → `schema.prisma:L8258`
 - `SettlementConfirmation` → `schema.prisma:L8371`
 - `SettlementIncident` → `schema.prisma:L8322`
 - `SettlementSimulation` → `schema.prisma:L8293`
 - `Shift` → `schema.prisma:L3986`
-- `ShopifyConnectIntent` → `schema.prisma:L21658`
-- `ShopifyImportIssue` → `schema.prisma:L21712`
-- `ShopifyInboundEvent` → `schema.prisma:L21634`
-- `ShopifyLocationLink` → `schema.prisma:L21506`
-- `ShopifyReviewItem` → `schema.prisma:L21680`
-- `ShopifyStockOutbox` → `schema.prisma:L21604`
-- `ShopifyStore` → `schema.prisma:L21477`
-- `ShopifyVariantLink` → `schema.prisma:L21554`
+- `ShopifyConnectIntent` → `schema.prisma:L21673`
+- `ShopifyImportIssue` → `schema.prisma:L21727`
+- `ShopifyInboundEvent` → `schema.prisma:L21649`
+- `ShopifyLocationLink` → `schema.prisma:L21521`
+- `ShopifyReviewItem` → `schema.prisma:L21695`
+- `ShopifyStockOutbox` → `schema.prisma:L21619`
+- `ShopifyStore` → `schema.prisma:L21492`
+- `ShopifyVariantLink` → `schema.prisma:L21569`
 - `SimRegistrationRequest` → `schema.prisma:L14119`
 - `SimRegistrationRequestItem` → `schema.prisma:L14141`
 - `SlotHold` → `schema.prisma:L15810`
@@ -463,11 +464,11 @@ Every model A–Z with its location in `prisma/schema.prisma`.
 - `StaffOnboardingState` → `schema.prisma:L18672`
 - `StaffOrganization` → `schema.prisma:L1782`
 - `StaffPasskey` → `schema.prisma:L1809`
-- `StaffPayLevel` → `schema.prisma:L21182`
-- `StaffPayLevelAssignment` → `schema.prisma:L21200`
-- `StaffPayStatement` → `schema.prisma:L21366`
-- `StaffPayTipWindow` → `schema.prisma:L21731`
-- `StaffPayVenueWindow` → `schema.prisma:L21748`
+- `StaffPayLevel` → `schema.prisma:L21197`
+- `StaffPayLevelAssignment` → `schema.prisma:L21215`
+- `StaffPayStatement` → `schema.prisma:L21381`
+- `StaffPayTipWindow` → `schema.prisma:L21746`
+- `StaffPayVenueWindow` → `schema.prisma:L21763`
 - `StaffPosition` → `schema.prisma:L4252`
 - `StaffSchedule` → `schema.prisma:L15750`
 - `StaffScheduleException` → `schema.prisma:L15762`
@@ -528,7 +529,7 @@ Every model A–Z with its location in `prisma/schema.prisma`.
 - `UpsellImpression` → `schema.prisma:L10187`
 - `UpsellRule` → `schema.prisma:L10107`
 - `user_sessions` → `schema.prisma:L7335`
-- `VentaDeCampo` → `schema.prisma:L22715`
+- `VentaDeCampo` → `schema.prisma:L22730`
 - `Venue` → `schema.prisma:L194`
 - `VenueAreaTicketSettings` → `schema.prisma:L18074`
 - `VenueChatMessage` → `schema.prisma:L1204`

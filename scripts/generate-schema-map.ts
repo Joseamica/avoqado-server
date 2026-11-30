@@ -477,6 +477,8 @@ const MODEL_TO_DOMAIN: Record<string, string> = {
   PlatformCharge: 'Facturación (CFDI)',
   PlatformChargeOccurrence: 'Facturación (CFDI)',
   PlatformChargeDigest: 'Facturación (CFDI)',
+  // Planes editables B3: el aviso interno de cada mañana con las altas a medias (mismo patrón de un renglón por día)
+  AvisoAltasAMedias: 'Facturación (CFDI)',
 
   // 13. Pricing, Costs & Venue Lending
   PricingPolicy: 'Pricing, Costs & Venue Lending',
