@@ -1,0 +1,250 @@
+{
+  "pagina": "android/personal/checar-en-el-kiosco",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "174446aab52e6af5b61a16a4350e46b453f06cba",
+  "version": "2.25.64",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/kiosk/presentation/KioskScreen.kt",
+      "linea": 617,
+      "cita": "text = \"Coach\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/kiosk/presentation/KioskScreen.kt",
+      "linea": 187,
+      "cita": "if (coach != null && (c is KioskContent.Welcome || (c is KioskContent.Roster && c.openPanelId == null))) {"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/kiosk/presentation/KioskScreen.kt",
+      "linea": 188,
+      "cita": "CoachCorner(onClick = coach, modifier = Modifier.align(Alignment.TopEnd))"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/kiosk/presentation/KioskScreen.kt",
+      "linea": 234,
+      "cita": "Big(\"Bienvenida\")"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/kiosk/domain/KioskDriver.kt",
+      "linea": 169,
+      "cita": "kiosk.onCoach = { touched(); openCoach() }"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/kiosk/presentation/KioskSelfServiceScreens.kt",
+      "linea": 598,
+      "cita": "Big(\"Escribe tu PIN para registrar tu entrada o tu salida\")"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/kiosk/domain/KioskCoach.kt",
+      "linea": 42,
+      "cita": "const val COACH_PIN_MIN = 4"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/kiosk/domain/KioskCoach.kt",
+      "linea": 43,
+      "cita": "const val COACH_PIN_MAX = 10"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/kiosk/presentation/KioskSelfServiceScreens.kt",
+      "linea": 615,
+      "cita": "PrimaryAction(\"Registrar\", enabled = content.canRegister, onClick = onRegister)"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/kiosk/domain/KioskContent.kt",
+      "linea": 209,
+      "cita": "get() = pin.length >= COACH_PIN_MIN && !sending"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/kiosk/presentation/KioskSelfServiceScreens.kt",
+      "linea": 610,
+      "cita": "content.sending -> Sub(\"Registrando…\")"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/kiosk/domain/KioskCoach.kt",
+      "linea": 47,
+      "cita": "CoachResultado.CLOCKED_IN -> listOfNotNull(\"✅ Entrada registrada\", a.firstName.ifBlank { null }, a.hora).joinToString(\" · \")"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/kiosk/domain/KioskCoach.kt",
+      "linea": 48,
+      "cita": "CoachResultado.CLOCKED_OUT -> listOfNotNull(\"✅ Salida registrada\", a.firstName.ifBlank { null }, a.hora).joinToString(\" · \")"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/kiosk/domain/KioskCoach.kt",
+      "linea": 49,
+      "cita": "CoachResultado.CLOCKED_OUT_FROM_BREAK -> \"✅ Salida registrada · terminó tu descanso\""
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/kiosk/domain/KioskDriver.kt",
+      "linea": 717,
+      "cita": "kiosk.show(KioskContent.Coach(aviso = CoachAviso.Hecho(r.result, r.firstName, horaDelCoach(r.at))))"
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/kiosk/domain/KioskState.kt",
+      "linea": 377,
+      "cita": "const val COACH_DONE_MS = 6_000L"
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/kiosk/domain/KioskState.kt",
+      "linea": 178,
+      "cita": "aviso is CoachAviso.Hecho -> COACH_DONE_MS"
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/kiosk/domain/KioskState.kt",
+      "linea": 376,
+      "cita": "const val COACH_IDLE_MS = 30_000L"
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/kiosk/domain/KioskState.kt",
+      "linea": 181,
+      "cita": "else -> COACH_IDLE_MS"
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/kiosk/domain/KioskState.kt",
+      "linea": 146,
+      "cita": "backToList()"
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/kiosk/presentation/KioskSelfServiceScreens.kt",
+      "linea": 618,
+      "cita": "GhostAction(\"Cancelar\", onClick = { if (!content.sending) onCancel() })"
+    }
+  ],
+  "permisos": [],
+  "plan": [],
+  "sinInternet": [
+    {
+      "afirmacion": "«Sin conexión. Registra tu entrada en el mostrador cuando vuelva el internet»",
+      "archivo": "app/src/main/java/com/avoqado/pos/kiosk/domain/KioskCoach.kt",
+      "linea": 57
+    },
+    {
+      "afirmacion": "Sin red no se guarda nada: las dos peticiones se quedaron en el aparato",
+      "archivo": "app/src/main/java/com/avoqado/pos/kiosk/domain/KioskDriver.kt",
+      "linea": 737
+    },
+    {
+      "afirmacion": "Sin red es un estado en gris, no el rojo de un PIN incorrecto",
+      "archivo": "app/src/main/java/com/avoqado/pos/kiosk/domain/KioskCoach.kt",
+      "linea": 63
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "Problema: «PIN incorrecto»",
+      "archivo": "app/src/main/java/com/avoqado/pos/kiosk/domain/KioskCoach.kt",
+      "linea": 54
+    },
+    {
+      "ruta": "Problema: 3 PIN malos seguidos en este aparato",
+      "archivo": "app/src/main/java/com/avoqado/pos/kiosk/domain/KioskDriver.kt",
+      "linea": 1117
+    },
+    {
+      "ruta": "Problema: espera local de 30 s",
+      "archivo": "app/src/main/java/com/avoqado/pos/kiosk/domain/KioskDriver.kt",
+      "linea": 1118
+    },
+    {
+      "ruta": "Problema: «PIN incorrecto. Espera N s» o «Demasiados intentos. Espera N s»",
+      "archivo": "app/src/main/java/com/avoqado/pos/kiosk/domain/KioskCoach.kt",
+      "linea": 55
+    },
+    {
+      "ruta": "Problema: el tope de PIN malos de la sucursal (429)",
+      "archivo": "app/src/main/java/com/avoqado/pos/kiosk/domain/KioskDriver.kt",
+      "linea": 733
+    },
+    {
+      "ruta": "Problema: entrada de otro día cerrada como salida olvidada",
+      "archivo": "app/src/main/java/com/avoqado/pos/kiosk/domain/KioskCoach.kt",
+      "linea": 51
+    },
+    {
+      "ruta": "Problema: entrada abierta de otro día con el cierre automático apagado",
+      "archivo": "app/src/main/java/com/avoqado/pos/kiosk/domain/KioskCoach.kt",
+      "linea": 52
+    },
+    {
+      "ruta": "Problema: el SERVIDOR no escribe nada con STALE_OPEN",
+      "archivo": "avoqado-server/src/services/mobile/kioskCoachClock.service.ts",
+      "linea": 16
+    },
+    {
+      "ruta": "Problema: foto obligatoria, el kiosco lo rechaza",
+      "archivo": "app/src/main/java/com/avoqado/pos/kiosk/domain/KioskDriver.kt",
+      "linea": 734
+    },
+    {
+      "ruta": "Problema: el texto de la foto obligatoria",
+      "archivo": "avoqado-server/src/services/mobile/kioskCoachClock.service.ts",
+      "linea": 212
+    },
+    {
+      "ruta": "Problema: «No supimos si quedó…»",
+      "archivo": "app/src/main/java/com/avoqado/pos/kiosk/domain/KioskCoach.kt",
+      "linea": 59
+    },
+    {
+      "ruta": "Problema: el mismo actionId vale 2 minutos",
+      "archivo": "app/src/main/java/com/avoqado/pos/kiosk/domain/KioskDriver.kt",
+      "linea": 1108
+    },
+    {
+      "ruta": "Problema: el siguiente «Registrar» lleva el actionId del «No supimos»",
+      "archivo": "app/src/main/java/com/avoqado/pos/kiosk/domain/KioskDriver.kt",
+      "linea": 706
+    },
+    {
+      "ruta": "Antes: el SERVIDOR identifica por el PIN del equipo de la sucursal (el del Reloj checador)",
+      "archivo": "avoqado-server/src/services/mobile/kioskCoachClock.service.ts",
+      "linea": 134
+    },
+    {
+      "ruta": "El SERVIDOR: POST …/kiosk/coach-clock",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 4985
+    }
+  ],
+  "aparato": {
+    "estado": "PROBADO",
+    "aparato": "Sunmi D3 (Alien, D40625BRJ0469)",
+    "version": "2.25.64-dev",
+    "apkSha256": "7d6844bfe4c1539ce87fc0b154b004e35915a51b39db00002920a4365923ca33",
+    "fecha": "2026-11-30",
+    "fotos": [
+      "docs/audit/2026-11-30-kiosco-lo-que-falto/capturas/qa3-coach-pin.png",
+      "docs/audit/2026-11-30-kiosco-lo-que-falto/capturas/qa3-coach-in.png",
+      "docs/audit/2026-11-30-kiosco-lo-que-falto/capturas/qa3-perdida-24.png",
+      "docs/audit/2026-11-30-kiosco-lo-que-falto/capturas/qa3-otra-coach.png"
+    ],
+    "filasCreadas": [],
+    "nota": "APK de 174446aa con sufijo de aplicación .kioscoqa. Recorrido real: la entrada de una coach («✅ Entrada registrada · …», pasos 1–4), «No supimos si quedó…» con el SERVIDOR congelado, otra coach en medio (se registró la suya, normal) y la misma coach otra vez, que recibió su salida ya guardada sin registrar dos veces. No se vieron en el aparato: la espera de 3 PIN malos, «Demasiados intentos», la foto obligatoria, las entradas de otro día ni «Sin conexión»."
+  },
+  "codex": {
+    "lote": 14,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

@@ -1,8 +1,8 @@
 {
   "pagina": "windows/clientes/pantalla-del-cliente",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "78e5372f37ed7791d86fc1fe621d4a073e5a09ff",
-  "version": "2.25.58-escritorio",
+  "sourceRef": "174446aab52e6af5b61a16a4350e46b453f06cba",
+  "version": "2.25.64-escritorio",
   "pasos": [
     {
       "paso": 1,
@@ -13,13 +13,13 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 1987,
+      "linea": 2002,
       "cita": "label = \"Pantalla del cliente\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 1988,
+      "linea": 2003,
       "cita": "subtitle = if (customerDisplayDetected) \"Detectada\" else \"No detectada\","
     },
     {
@@ -37,43 +37,43 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/customerdisplay/CustomerDisplayScreen.kt",
-      "linea": 929,
+      "linea": 956,
       "cita": "text = \"¿Cómo estuvo tu experiencia?\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/customerdisplay/CustomerDisplayScreen.kt",
-      "linea": 937,
+      "linea": 964,
       "cita": "(1..5).forEach { star ->"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/customerdisplay/CustomerDisplayScreen.kt",
-      "linea": 965,
+      "linea": 992,
       "cita": "text = \"¿Deseas dejar propina?\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/customerdisplay/CustomerDisplayScreen.kt",
-      "linea": 1023,
+      "linea": 1050,
       "cita": "text = \"Sin propina\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/customerdisplay/CustomerDisplayScreen.kt",
-      "linea": 760,
+      "linea": 787,
       "cita": "text = \"¿Algo más?\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/customerdisplay/CustomerDisplayScreen.kt",
-      "linea": 798,
+      "linea": 825,
       "cita": "text = if (hasSelection && !botonesEnFila) \"Agregar · ${money(c.selectedDeltaCents)}\" else \"Agregar\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/customerdisplay/CustomerDisplayScreen.kt",
-      "linea": 815,
+      "linea": 842,
       "cita": "Text(\"No, gracias\", fontSize = CdBody, fontWeight = FontWeight.Bold)"
     },
     {
@@ -96,22 +96,47 @@
     {
       "ruta": "En reposo dice Bienvenido",
       "archivo": "app/src/main/java/com/avoqado/pos/customerdisplay/CustomerDisplayScreen.kt",
-      "linea": 286
+      "linea": 295
     },
     {
       "ruta": "Mientras se cobra: Tu compra",
       "archivo": "app/src/main/java/com/avoqado/pos/customerdisplay/CustomerDisplayScreen.kt",
-      "linea": 530
+      "linea": 557
     },
     {
       "ruta": "Al final: Gracias por tu compra",
       "archivo": "app/src/main/java/com/avoqado/pos/customerdisplay/CustomerDisplayScreen.kt",
-      "linea": 1133
+      "linea": 1167
     },
     {
       "ruta": "Kiosco de check-in",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/presentation/CustomerDisplaySheet.kt",
       "linea": 148
+    },
+    {
+      "ruta": "Problema: la coach checa con «Coach» del kiosco (guía de checar en el kiosco)",
+      "archivo": "app/src/main/java/com/avoqado/pos/kiosk/presentation/KioskScreen.kt",
+      "linea": 617
+    },
+    {
+      "ruta": "Problema: «Comprar paquete» al pie del kiosco",
+      "archivo": "app/src/main/java/com/avoqado/pos/kiosk/presentation/KioskScreen.kt",
+      "linea": 411
+    },
+    {
+      "ruta": "Problema: la compra pide el teléfono",
+      "archivo": "app/src/main/java/com/avoqado/pos/kiosk/presentation/KioskSelfServiceScreens.kt",
+      "linea": 139
+    },
+    {
+      "ruta": "Problema: «Escanea para pagar»",
+      "archivo": "app/src/main/java/com/avoqado/pos/kiosk/presentation/KioskSelfServiceScreens.kt",
+      "linea": 492
+    },
+    {
+      "ruta": "Problema: «Compra confirmada» en el kiosco",
+      "archivo": "app/src/main/java/com/avoqado/pos/kiosk/presentation/KioskSelfServiceScreens.kt",
+      "linea": 523
     }
   ],
   "aparato": {

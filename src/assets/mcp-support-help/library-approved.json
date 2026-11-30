@@ -68,7 +68,7 @@
       ]
     },
     "android/clientes/pantalla-del-cliente": {
-      "sha256": "e6ba05816a7bf7d7e14c3478a99baa0de1d367bde13798f446e9cf2c8cbb9f8d",
+      "sha256": "1c8fba7b71f4bab8a6fd2f6f50e49997e0c13620b129bf74cf9c90aa24550a8b",
       "requiredPermissions": []
     },
     "android/cobro/agregar-propina": {
@@ -257,7 +257,7 @@
       "requiredPermissions": []
     },
     "android/personal/checar-en-el-kiosco": {
-      "sha256": "400c7c4298210f3f388cce32c072c191573d02295b0d04ca2049e40d69c610da",
+      "sha256": "628775565010244c8d394d6c38e374f7b406dbe3a8c7f378bd496b7e22f39cdd",
       "requiredPermissions": []
     },
     "android/personal/checar-entrada-y-salida": {
@@ -1395,7 +1395,7 @@
       ]
     },
     "windows/clientes/pantalla-del-cliente": {
-      "sha256": "2f876fa853f35b2cb03823371a53837c52671e857a46cc8426d9cd1db9627436",
+      "sha256": "b879b4a687ee4d7c3aaa991f6b471a7d9c63a597ce353447213b14f4e0676f49",
       "requiredPermissions": []
     },
     "windows/cobro/agregar-propina": {
@@ -1589,7 +1589,7 @@
       "requiredPermissions": []
     },
     "windows/personal/checar-en-el-kiosco": {
-      "sha256": "37c62ef474d2b47269ea29ce6996835d09242ec61605f5f7409515f9735211cd",
+      "sha256": "0b158466c289e85f415c8cc47813b31d40757585ac87a90898f86ad0a9331c8e",
       "requiredPermissions": []
     },
     "windows/personal/checar-entrada-y-salida": {
