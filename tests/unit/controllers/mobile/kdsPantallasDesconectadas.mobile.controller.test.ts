@@ -132,6 +132,17 @@ it('con finishVersion=1 y folios: agrega a cerradasRecientes los folios que el S
   expect(r.json.mock.calls[0][0].cerradasRecientes).toEqual(['round:a:st_cocina', 'round:b:st_cocina'])
 })
 
+// Codex r1 #6 (D4): si falla la pregunta por folios, los cierres de la última hora siguen llegando.
+it('si la pregunta por folios falla, cerradasRecientes conserva los cierres de la última hora y deja un aviso', async () => {
+  mockCerradas.mockResolvedValue(['round:a:st_cocina'])
+  mockFoliosCerrados.mockRejectedValue(new Error('timeout esperando conexión'))
+  ;(logger.warn as jest.Mock).mockClear()
+  const r = res()
+  await listKdsOrders(req({ stationId: 'st_cocina', finishVersion: '1', folios: ['round:b:st_cocina'] } as any), r, jest.fn())
+  expect(r.json.mock.calls[0][0].cerradasRecientes).toEqual(['round:a:st_cocina'])
+  expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('folios'), expect.objectContaining({ venueId: 'venue-1' }))
+})
+
 it('folios: uno solo como texto vale; vacíos y de más de 200 caracteres se ignoran; a lo más 100', async () => {
   await listKdsOrders(req({ stationId: 'st_cocina', finishVersion: '1', folios: 'round:x:st_cocina' } as any), res(), jest.fn())
   expect(mockFoliosCerrados).toHaveBeenLastCalledWith('venue-1', 'st_cocina', ['round:x:st_cocina'], undefined)

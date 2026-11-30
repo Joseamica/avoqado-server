@@ -362,17 +362,18 @@ export async function listFoliosCerrados(
 ): Promise<string[]> {
   const pedidos = [...new Set(folios)].slice(0, KDS_FOLIOS_POR_PREGUNTA_MAX)
   if (pedidos.length === 0) return []
-  // `@@unique([venueId, sourceKey])`: las dos entran por ese índice y regresan a lo más un renglón por folio.
-  const [existentes, activos] = await Promise.all([
-    prisma.kdsOrder.findMany({ where: { venueId, sourceKey: { in: pedidos } }, select: { sourceKey: true }, take: pedidos.length }),
-    prisma.kdsOrder.findMany({
-      where: { ...(await filtroDelTableroActivo(venueId, statusesDelFiltro(statusFilter), stationId, true)), sourceKey: { in: pedidos } },
-      select: { sourceKey: true },
-      take: pedidos.length,
-    }),
-  ])
-  const vivos = new Set(activos.map(a => a.sourceKey))
-  return existentes.map(e => e.sourceKey!).filter(f => !vivos.has(f))
+  const activo = await filtroDelTableroActivo(venueId, statusesDelFiltro(statusFilter), stationId, true)
+  // Estación que no existe: su filtro es «nada» y su negación sería «todo»; no se declara cerrado ningún folio.
+  if (Array.isArray((activo.id as { in?: unknown } | undefined)?.in)) return []
+  // Codex r1 #1: UNA consulta (`@@unique([venueId, sourceKey])`): «existe» y «el tablero activo no la manda» se leen en el mismo
+  // instante, así una comanda que nace en medio nunca sale como cerrada. Si alguna condición da desconocido (NULL), la fila no
+  // sale: conservar una copia de más es el lado seguro.
+  const filas = await prisma.kdsOrder.findMany({
+    where: { venueId, sourceKey: { in: pedidos }, NOT: activo },
+    select: { sourceKey: true },
+    take: pedidos.length,
+  })
+  return filas.map(f => f.sourceKey!)
 }
 
 /** «Recientes»: las últimas terminadas, para deshacer un LISTO por error (spec 2026-09-27 §7). */

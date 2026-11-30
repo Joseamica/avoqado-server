@@ -77,7 +77,17 @@ export const listKdsOrders = async (req: Request, res: Response, next: NextFunct
     const cerradas = conCerradas
       ? Promise.all([
           kdsMobileService.listCerradasRecientes(venueId, estacion),
-          folios.length ? kdsMobileService.listFoliosCerrados(venueId, estacion, folios, status as string | undefined) : [],
+          // Codex r1 #6: su falla no se lleva los cierres de la última hora.
+          folios.length
+            ? kdsMobileService.listFoliosCerrados(venueId, estacion, folios, status as string | undefined).catch(error => {
+                logger.warn('KDS: no se pudo preguntar por los folios locales; salen sólo los cierres recientes', {
+                  venueId,
+                  stationId: estacion,
+                  error,
+                })
+                return [] as string[]
+              })
+            : [],
         ])
           .then(([recientes, deFolios]) => [...new Set([...recientes, ...deFolios])])
           .catch(error => {
