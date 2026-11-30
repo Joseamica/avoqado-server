@@ -86,11 +86,13 @@ export interface PlanPagadoDeLaVersion {
   annual: PrecioDeLaVersion
   /** El nombre que el producto de Stripe debe llevar. `null` = el que ya tenga (la v1 no renombra nada). */
   stripeProductName: string | null
+  /** Las funciones del plan (códigos). Opcional: una versión sin ellas sigue valiendo. */
+  features?: string[]
 }
 
 export interface PlanOfferDefinition {
   schemaVersion: 1
-  FREE: { displayName: string }
+  FREE: { displayName: string; features?: string[] }
   PRO: PlanPagadoDeLaVersion
   PREMIUM: PlanPagadoDeLaVersion
 }
@@ -135,6 +137,19 @@ const precioGuardado = z
   })
   .strict(CAMPO_DESCONOCIDO)
 
+const CODIGO_DE_FUNCION = /^[A-Z][A-Z0-9_]{0,63}$/
+const funcionesGuardadas = z
+  .array(
+    z
+      .string({ invalid_type_error: 'Cada función debe ser un código de texto.' })
+      .regex(CODIGO_DE_FUNCION, 'Un código de función no es válido.'),
+    {
+      invalid_type_error: 'Las funciones deben ser una lista.',
+    },
+  )
+  .refine(lista => new Set(lista).size === lista.length, 'Hay funciones repetidas en la lista.')
+  .optional()
+
 const planGuardado = z
   .object({
     displayName: texto('el nombre').min(1, 'El nombre no puede estar vacío.'),
@@ -144,6 +159,7 @@ const planGuardado = z
     monthly: precioGuardado,
     annual: precioGuardado,
     stripeProductName: texto('el nombre del producto').min(1, 'El nombre del producto no puede estar vacío.').nullable(),
+    features: funcionesGuardadas,
   })
   .strict(CAMPO_DESCONOCIDO)
   .superRefine((plan, ctx) => {
@@ -163,7 +179,9 @@ const planGuardado = z
 export const planOfferDefinition: z.ZodType<PlanOfferDefinition> = z
   .object({
     schemaVersion: z.literal(1, { errorMap: () => ({ message: 'Versión de formato desconocida.' }) }),
-    FREE: z.object({ displayName: texto('el nombre').min(1, 'El nombre no puede estar vacío.') }).strict(CAMPO_DESCONOCIDO),
+    FREE: z
+      .object({ displayName: texto('el nombre').min(1, 'El nombre no puede estar vacío.'), features: funcionesGuardadas })
+      .strict(CAMPO_DESCONOCIDO),
     PRO: planGuardado,
     PREMIUM: planGuardado,
   })
@@ -438,9 +456,15 @@ export function definicionDesdeEntrada(entrada: PlanOfferInput, vigente: PlanOff
       monthly: ranura('monthly'),
       annual: ranura('annual'),
       stripeProductName: displayName === v.displayName ? v.stripeProductName : nombreDelProductoEnStripe(displayName),
+      ...(v.features ? { features: [...v.features] } : {}),
     }
   }
-  return { schemaVersion: 1, FREE: { displayName: entrada.FREE.displayName.trim() }, PRO: plan('PRO'), PREMIUM: plan('PREMIUM') }
+  return {
+    schemaVersion: 1,
+    FREE: { displayName: entrada.FREE.displayName.trim(), ...(vigente.FREE.features ? { features: [...vigente.FREE.features] } : {}) },
+    PRO: plan('PRO'),
+    PREMIUM: plan('PREMIUM'),
+  }
 }
 
 /** Lo que el editor muestra para editar una definición: los netos, sin IVA ni `priceId`. */
