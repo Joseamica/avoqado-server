@@ -1,0 +1,98 @@
+/**
+ * «Cambiar usuario» después de cambiar de sucursal, por HTTP y con un Postgres real y desechable.
+ *
+ * Lo que pasó en producción (30-nov): un dueño con varias sucursales entró al POS de WINDOWS, se cambió a otra sucursal
+ * y en «Cambiar usuario» tecleó el PIN correcto de un gerente de esa sucursal. El POS dijo «PIN incorrecto»: el servidor
+ * ni miró el PIN («Relevo rechazado: sesión saliente inválida»), porque el token ya era de la sucursal nueva pero la
+ * Session seguía anotada en la de entrada.
+ *
+ * Recorrido: entrar con correo (la sesión nace en la sucursal A) → renovar pidiendo la B → «Cambiar usuario» en la B con
+ * el PIN de alguien de la B → 200, y la sesión de quien entra queda en la B.
+ */
+import type { Server } from 'http'
+import { StaffRole } from '@prisma/client'
+import bcrypt from 'bcryptjs'
+import request from 'supertest'
+import app from '@/app'
+import prisma from '@/utils/prismaClient'
+import { hashToken } from '@/services/auth/refreshGrant.service'
+
+jest.setTimeout(60_000)
+
+const SUF = `cambsuc_${Date.now()}`
+const CORREO = `${SUF}@test.local`
+const CONTRASENA = 'Clave-de-prueba-1'
+const APARATO = `aparato-${SUF}`
+const PIN_DEL_GERENTE = '1993'
+
+let server: Server
+let orgId: string
+let venueA: string
+let venueB: string
+let duenoId: string
+let gerenteId: string
+
+beforeAll(async () => {
+  server = app.listen(0, '127.0.0.1')
+  await new Promise<void>(listo => server.once('listening', () => listo()))
+  orgId = (await prisma.organization.create({ data: { name: `Org ${SUF}`, email: `org-${SUF}@test.local`, phone: '5555555555' } })).id
+  venueA = (await prisma.venue.create({ data: { organizationId: orgId, name: `A ${SUF}`, slug: `a-${SUF}`, status: 'ACTIVE' } })).id
+  venueB = (await prisma.venue.create({ data: { organizationId: orgId, name: `B ${SUF}`, slug: `b-${SUF}`, status: 'ACTIVE' } })).id
+  duenoId = (
+    await prisma.staff.create({
+      data: { email: CORREO, firstName: 'Dueño', lastName: 'Varias', password: await bcrypt.hash(CONTRASENA, 4), emailVerified: true, active: true },
+    })
+  ).id
+  await prisma.staffVenue.create({ data: { staffId: duenoId, venueId: venueA, role: StaffRole.OWNER, active: true } })
+  await prisma.staffVenue.create({ data: { staffId: duenoId, venueId: venueB, role: StaffRole.OWNER, active: true } })
+  // El gerente de la B, sin correo real ni contraseña: sólo PIN (como «Solo TPV»).
+  gerenteId = (
+    await prisma.staff.create({
+      data: { email: `tpv-${SUF}@internal.avoqado.io`, firstName: 'Manager', lastName: 'A', active: true, emailVerified: false },
+    })
+  ).id
+  // Está en las dos para que la prueba no dependa de en cuál nace la sesión del dueño (el login toma la primera operativa).
+  await prisma.staffVenue.create({ data: { staffId: gerenteId, venueId: venueA, role: StaffRole.MANAGER, pin: PIN_DEL_GERENTE, active: true } })
+  await prisma.staffVenue.create({ data: { staffId: gerenteId, venueId: venueB, role: StaffRole.MANAGER, pin: PIN_DEL_GERENTE, active: true } })
+})
+
+afterAll(async () => {
+  // Sin venues no se creó nada de este archivo: ningún deleteMany corre con filtros vacíos.
+  if (!venueA) return
+  try {
+    const personas = [duenoId, gerenteId].filter(Boolean)
+    await prisma.session.deleteMany({ where: { staffId: { in: personas } } }) // sus RefreshGrant caen en cascada
+    await prisma.staffVenue.deleteMany({ where: { staffId: { in: personas } } })
+    await prisma.staff.deleteMany({ where: { id: { in: personas } } })
+    await prisma.venue.deleteMany({ where: { id: { in: [venueA, venueB].filter(Boolean) } } })
+    if (orgId) await prisma.organization.deleteMany({ where: { id: orgId } })
+  } catch {
+    /* fixtures */
+  }
+  await new Promise<void>(listo => server.close(() => listo()))
+})
+
+it('entra en una sucursal, se cambia a la otra y «Cambiar usuario» con el PIN de esa sucursal entra', async () => {
+  // 1. Entrar con correo: la sesión nace en la primera sucursal operativa.
+  const login = await request(server).post('/api/v1/mobile/auth/login').set('X-Device-Id', APARATO).send({ email: CORREO, password: CONTRASENA })
+  expect(login.status).toBe(200)
+  const { sessionId } = await prisma.refreshGrant.findUniqueOrThrow({ where: { tokenHash: hashToken(login.body.refreshToken) } })
+  const entrada = (await prisma.session.findUniqueOrThrow({ where: { id: sessionId } })).venueId
+  const otra = entrada === venueA ? venueB : venueA
+
+  // 2. Cambiar de sucursal en el POS = renovar pidiendo la otra.
+  const cambio = await request(server).post('/api/v1/mobile/auth/refresh').set('X-Device-Id', APARATO).send({ refreshToken: login.body.refreshToken, venueId: otra })
+  expect(cambio.status).toBe(200)
+  expect((await prisma.session.findUniqueOrThrow({ where: { id: sessionId } })).venueId).toBe(otra)
+
+  // 3. «Cambiar usuario» en la sucursal a la que se cambió, con el PIN de su gerente.
+  const relevo = await request(server)
+    .post(`/api/v1/mobile/venues/${otra}/auth/switch-user`)
+    .set('Authorization', `Bearer ${cambio.body.accessToken}`)
+    .set('X-Device-Id', APARATO)
+    .send({ pin: PIN_DEL_GERENTE })
+
+  expect({ status: relevo.status, error: relevo.status === 200 ? null : relevo.body }).toEqual({ status: 200, error: null })
+  const sesionDelGerente = await prisma.session.findFirstOrThrow({ where: { staffId: gerenteId, revokedAt: null } })
+  expect(sesionDelGerente).toMatchObject({ venueId: otra, deviceId: APARATO })
+})

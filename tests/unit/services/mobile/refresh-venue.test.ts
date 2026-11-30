@@ -150,6 +150,67 @@ describe('refresco: sólo una sesión PIN queda anclada a su sucursal', () => {
   })
 })
 
+// Dueño con varias sucursales (30-nov, en producción): entró en una, se cambió a otra en el POS y
+// «Cambiar usuario» con un PIN correcto decía «PIN incorrecto». El token ya era de la sucursal nueva,
+// pero la Session seguía anotada en la de entrada, y `switchUserByPin` exige que coincidan.
+describe('refresco: la sesión sigue al aparato cuando cambia de sucursal', () => {
+  beforeEach(() => {
+    prismaMock.session.updateMany.mockReset()
+    prismaMock.session.updateMany.mockResolvedValue({ count: 1 })
+  })
+
+  it('al cambiar de sucursal, la sesión queda anotada en la sucursal nueva', async () => {
+    primeSesion({ authMethod: 'PASSWORD', venueId: 'venue_actual' })
+
+    await refreshAccessToken('refresh-viejo', 'otro_venue')
+
+    expect(prismaMock.session.updateMany).toHaveBeenCalledWith({
+      where: { id: SESSION_ID, revokedAt: null },
+      data: { venueId: 'otro_venue' },
+    })
+  })
+
+  it('una sesión que ya quedó atorada en otra sucursal se corrige en su siguiente renovación', async () => {
+    // El token ya es de `otro_venue` (se cambió antes del arreglo); la Session dice `venue_actual`.
+    verificaComoTokenConSid('otro_venue')
+    primeSesion({ authMethod: 'PASSWORD', venueId: 'venue_actual' })
+
+    await refreshAccessToken('refresh-viejo')
+
+    expect(venueDelTokenEmitido()).toBe('otro_venue')
+    expect(prismaMock.session.updateMany).toHaveBeenCalledWith({
+      where: { id: SESSION_ID, revokedAt: null },
+      data: { venueId: 'otro_venue' },
+    })
+  })
+
+  it('si la sucursal no cambia, no escribe nada', async () => {
+    primeSesion({ authMethod: 'PASSWORD', venueId: 'venue_actual' })
+
+    await refreshAccessToken('refresh-viejo')
+
+    expect(prismaMock.session.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('un refresco rechazado por reutilización NO mueve la sesión', async () => {
+    primeSesion({ authMethod: 'PASSWORD', venueId: 'venue_actual' })
+    ;(grants.rotateGrant as jest.Mock).mockResolvedValue({ reutilizado: true })
+
+    await expect(refreshAccessToken('refresh-robado', 'otro_venue')).rejects.toThrow()
+    expect(prismaMock.session.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('una sesión PIN nunca se mueve de sucursal', async () => {
+    // Token de otra sucursal sobre una sesión PIN (no debería existir): no se «arregla» moviéndola.
+    verificaComoTokenConSid('otro_venue')
+    primeSesion({ authMethod: 'PIN', venueId: 'venue_actual' })
+
+    await refreshAccessToken('refresh-viejo').catch(() => undefined)
+
+    expect(prismaMock.session.updateMany).not.toHaveBeenCalled()
+  })
+})
+
 describe('refresco: compatibilidad con tokens legacy (sin sid)', () => {
   it('un token LEGACY sin sid se comporta como hoy (puede cambiar de sucursal)', async () => {
     verificaComoTokenLegacy()
