@@ -96,6 +96,14 @@ function app(correlationId: string | null = 'corr-1') {
   })
   a.get('/tpv/venues/:venueId/products', getProducts)
   a.get('/dashboard/venues/:venueId/products', getProductsHandler)
+  // El handler del panel tal cual estaba ANTES de D2.
+  a.get('/panel-antes/venues/:venueId/products', async (req, res, next) => {
+    try {
+      res.status(200).json(await buildProductsListResponse(req))
+    } catch (e) {
+      next(e)
+    }
+  })
   // El handler de la TPV tal cual estaba ANTES de D20.
   a.get('/antes/venues/:venueId/products', async (req, res, next) => {
     try {
@@ -285,7 +293,8 @@ describe('D20 — catálogo de la TPV: no se vuelve a armar si no cambió', () =
     })
 
     const r = await pedir(app())
-    expect(orden).toEqual(['version', 'productos'])
+    // D2: la de afuera decide si hay copia; al armar, la huella y los productos van juntos en una foto.
+    expect(orden).toEqual(['version', 'version', 'productos'])
     expect(JSON.parse(r.text).catalogAt).toBe(AHORA.toISOString())
   })
 
@@ -298,7 +307,7 @@ describe('D20 — catálogo de la TPV: no se vuelve a armar si no cambió', () =
     const categoria = (i: number) => `${i}-`.padEnd(4_000, 'x')
     const llave = (i: number) =>
       JSON.stringify([
-        'tpv',
+        'lista',
         'v1',
         { includeRecipe: true, includeModifiers: true, includePricingPolicy: false, categoryId: categoria(i), orderBy: 'displayOrder' },
       ])
@@ -313,14 +322,69 @@ describe('D20 — catálogo de la TPV: no se vuelve a armar si no cambió', () =
     expect(catalogoMovilCacheado(llave(caben + 1), 'v')).toBe('[]')
   })
 
-  it('el panel (DASHBOARD) no recibe caché: cada bajada arma y ni siquiera lee la versión', async () => {
+  it('D2: el panel (DASHBOARD) usa la copia y sale idéntico a antes byte por byte (cuerpo, Content-Type, ETag, HEAD y 304)', async () => {
+    const productos = [producto('p1'), producto('p2', { precio: '30.5' })]
+    prismaMock.$queryRaw.mockResolvedValue([{ version: 'ver-1' }])
+    prismaMock.product.findMany.mockResolvedValue(productos)
+    const a = app()
+
+    const antes = await pedir(a, '/panel-antes/venues/v1/products')
+    const primera = await pedir(a, '/dashboard/venues/v1/products')
+    const segunda = await pedir(a, '/dashboard/venues/v1/products')
+    for (const r of [primera, segunda]) {
+      expect(r.status).toBe(antes.status)
+      expect(r.headers['content-type']).toBe(antes.headers['content-type'])
+      expect(r.text).toBe(antes.text)
+      expect(r.headers.etag).toBe(antes.headers.etag)
+    }
+    expect(Object.keys(JSON.parse(segunda.text))).toEqual(['message', 'data', 'correlationId'])
+    const cabeza = await request(a).head('/dashboard/venues/v1/products')
+    expect(cabeza.status).toBe(200)
+    expect(cabeza.headers.etag).toBe(antes.headers.etag)
+    expect((await request(a).get('/dashboard/venues/v1/products').set('If-None-Match', antes.headers.etag)).status).toBe(304)
+    // `/panel-antes` armó una vez; el panel, sólo la primera.
+    expect(prismaMock.product.findMany).toHaveBeenCalledTimes(2)
+  })
+
+  it('D2: sin correlationId el panel no lo escribe, como res.json; y cada combinación de la query tiene su copia', async () => {
+    prismaMock.$queryRaw.mockResolvedValue([{ version: 'ver-1' }])
+    prismaMock.product.findMany
+      .mockResolvedValueOnce([producto('a')])
+      .mockResolvedValueOnce([producto('a')])
+      .mockResolvedValueOnce([producto('b')])
+    const a = app(null)
+
+    const antes = await pedir(a, '/panel-antes/venues/v1/products')
+    const sin = await pedir(a, '/dashboard/venues/v1/products')
+    expect(sin.text).toBe(antes.text)
+    expect(JSON.parse(sin.text)).not.toHaveProperty('correlationId')
+    expect(JSON.parse((await pedir(a, '/dashboard/venues/v1/products?orderBy=name')).text).data[0].id).toBe('b')
+    expect(JSON.parse((await pedir(a, '/dashboard/venues/v1/products')).text).data[0].id).toBe('a')
+    expect(prismaMock.product.findMany).toHaveBeenCalledTimes(3)
+  })
+
+  it('D2: el panel y la TPV comparten la copia de la misma combinación, cada uno con su sobre', async () => {
     prismaMock.$queryRaw.mockResolvedValue([{ version: 'ver-1' }])
     prismaMock.product.findMany.mockResolvedValue([producto('p1')])
     const a = app()
 
-    await pedir(a, '/dashboard/venues/v1/products')
-    await pedir(a, '/dashboard/venues/v1/products')
-    expect(prismaMock.product.findMany).toHaveBeenCalledTimes(2)
-    expect(prismaMock.$queryRaw).not.toHaveBeenCalled()
+    const tpv = JSON.parse((await pedir(a, '/tpv/venues/v1/products')).text)
+    const panel = JSON.parse((await pedir(a, '/dashboard/venues/v1/products')).text)
+    expect(panel.data).toEqual(tpv.data)
+    expect(tpv).toHaveProperty('catalogAt')
+    expect(panel).not.toHaveProperty('catalogAt')
+    expect(prismaMock.product.findMany).toHaveBeenCalledTimes(1)
+  })
+
+  it('D2: si cambia la huella, el panel sale con lo nuevo', async () => {
+    prismaMock.$queryRaw
+      .mockResolvedValueOnce([{ version: 'ver-1' }])
+      .mockResolvedValueOnce([{ version: 'ver-1' }])
+      .mockResolvedValue([{ version: 'ver-2' }])
+    prismaMock.product.findMany.mockResolvedValueOnce([producto('p1')]).mockResolvedValueOnce([producto('p1', { precio: '50' })])
+    const a = app()
+
+    expect(JSON.parse((await pedir(a, '/dashboard/venues/v1/products')).text).data[0].price).toBe('45')
+    expect(JSON.parse((await pedir(a, '/dashboard/venues/v1/products')).text).data[0].price).toBe('50')
   })
 })
