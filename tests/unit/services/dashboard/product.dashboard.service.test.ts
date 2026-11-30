@@ -18,6 +18,7 @@ import {
 } from '../../../../src/services/master-catalog/catalogGovernance.service'
 import AppError, { ConflictError } from '../../../../src/errors/AppError'
 import { logAction } from '@/services/dashboard/activity-log.service'
+import { TANDA_DEL_CATALOGO } from '@/utils/enTandas'
 
 const humanActor = { type: 'HUMAN' as const, staffId: 'staff-1', impersonating: false }
 const serviceActor = { type: 'SERVICE' as const, servicePrincipalId: 'DEMO_VENUE_SEED' }
@@ -101,21 +102,24 @@ jest.mock('../../../../src/services/master-catalog/catalogGovernance.service', (
   writeLegacyServiceProductCreationAuditForVenue: jest.fn().mockResolvedValue(undefined),
 }))
 
+/** La lectura de las filas completas (hz:bbfddc5d:D2: la primera consulta sólo trae los ids, en orden). */
+const lecturaCompleta = () => (prismaMock.product.findMany as jest.Mock).mock.calls.find(([arg]) => arg.include)?.[0]
+
 describe('getProducts — recipe/modifier trees are opt-out (perf: fan-out to ~10 pages)', () => {
   beforeEach(() => jest.clearAllMocks())
 
   it('DEFAULT (no options) loads BOTH the modifier tree and the recipe tree (backward-compatible)', async () => {
-    prismaMock.product.findMany.mockResolvedValue([] as any)
+    prismaMock.product.findMany.mockResolvedValue([{ id: 'p1' }] as any)
     await productService.getProducts('venue-xyz')
-    const arg = (prismaMock.product.findMany as jest.Mock).mock.calls[0][0]
+    const arg = lecturaCompleta()
     expect(arg.include.modifierGroups).toBeDefined()
     expect(arg.include.recipe).toBeDefined()
   })
 
   it('🔒 includeRecipe:false + includeModifiers:false SKIP both deep trees (light path for dropdowns)', async () => {
-    prismaMock.product.findMany.mockResolvedValue([] as any)
+    prismaMock.product.findMany.mockResolvedValue([{ id: 'p1' }] as any)
     await productService.getProducts('venue-xyz', { includeRecipe: false, includeModifiers: false })
-    const arg = (prismaMock.product.findMany as jest.Mock).mock.calls[0][0]
+    const arg = lecturaCompleta()
     expect(arg.include.modifierGroups).toBeUndefined()
     expect(arg.include.recipe).toBeUndefined()
     expect(arg.include.category).toBe(true) // light fields still loaded
@@ -123,9 +127,9 @@ describe('getProducts — recipe/modifier trees are opt-out (perf: fan-out to ~1
   })
 
   it('honors includeRecipe INDEPENDENTLY (regression: the flag used to be ignored — recipe always loaded)', async () => {
-    prismaMock.product.findMany.mockResolvedValue([] as any)
+    prismaMock.product.findMany.mockResolvedValue([{ id: 'p1' }] as any)
     await productService.getProducts('venue-xyz', { includeRecipe: false }) // modifiers default ON
-    const arg = (prismaMock.product.findMany as jest.Mock).mock.calls[0][0]
+    const arg = lecturaCompleta()
     expect(arg.include.recipe).toBeUndefined() // recipe skipped
     expect(arg.include.modifierGroups).toBeDefined() // modifiers still loaded (default ON)
   })
@@ -138,6 +142,37 @@ describe('getProducts — recipe/modifier trees are opt-out (perf: fan-out to ~1
     prismaMock.product.findMany.mockResolvedValue([makeMockProduct()] as any)
     const heavy = await productService.getProducts('venue-xyz')
     expect(heavy[0]).toHaveProperty('availableQuantity') // computeInventoryAvailability ran
+  })
+})
+
+describe('hz:bbfddc5d:D2 — catálogo grande: se lee en tandas, mismas filas y mismo orden', () => {
+  beforeEach(() => jest.clearAllMocks())
+
+  it('250 productos: ninguna lectura completa pide más de una tanda, todas filtran por el negocio, y salen en el orden de la lista', async () => {
+    const ids = Array.from({ length: 250 }, (_, i) => `p${String(i).padStart(3, '0')}`).reverse() // el orden lo da la base
+    prismaMock.product.findMany.mockImplementation((async (arg: any) => {
+      if (arg.select) return ids.map(id => ({ id }))
+      // La base devuelve cada tanda en cualquier orden: el servicio lo reacomoda.
+      return [...arg.where.id.in].sort().map((id: string) => makeMockProduct({ id }))
+    }) as any)
+
+    const productos = await productService.getProducts('venue-xyz', { categoryId: 'cat-001', orderBy: 'name' })
+
+    expect(productos.map(p => p.id)).toEqual(ids)
+    const [lista, ...tandas] = (prismaMock.product.findMany as jest.Mock).mock.calls.map(([arg]) => arg)
+    expect(lista).toEqual({
+      where: { venueId: 'venue-xyz', deletedAt: null, categoryId: 'cat-001' },
+      select: { id: true },
+      orderBy: { name: 'asc' },
+    })
+    expect(tandas).toHaveLength(Math.ceil(250 / TANDA_DEL_CATALOGO))
+    for (const t of tandas) {
+      expect(t.where.id.in.length).toBeLessThanOrEqual(TANDA_DEL_CATALOGO)
+      expect(t.take).toBe(t.where.id.in.length)
+      expect(t.where).toMatchObject({ venueId: 'venue-xyz', deletedAt: null, categoryId: 'cat-001' })
+      expect(t.include.modifierGroups).toBeDefined()
+    }
+    expect(productos[0]).toHaveProperty('availableQuantity') // el cálculo de existencias sigue saliendo
   })
 })
 

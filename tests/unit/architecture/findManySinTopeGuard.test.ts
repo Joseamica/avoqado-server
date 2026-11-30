@@ -71,7 +71,9 @@ const INVENTARIO: Record<string, number> = {
   'src/controllers/mobile/category.mobile.controller.ts': 1,
   'src/controllers/mobile/coupon.mobile.controller.ts': 1,
   'src/controllers/mobile/discount.mobile.controller.ts': 1,
-  'src/controllers/mobile/product.mobile.controller.ts': 2,
+  // hz:bbfddc5d:D2 (29-nov): el listado del catálogo ahora lee ids y luego tandas con `take`. Ojo: la consulta de ids sigue
+  // sin tope (las mismas filas que antes, sólo su id); el conteo baja porque el `take` de la tanda cae en la ventana.
+  'src/controllers/mobile/product.mobile.controller.ts': 1,
   'src/controllers/mobile/staff.mobile.controller.ts': 1,
   'src/controllers/mobile/supplier.mobile.controller.ts': 1,
   'src/controllers/mobile/tpvSettings.mobile.controller.ts': 1,
@@ -225,7 +227,9 @@ const INVENTARIO: Record<string, number> = {
   'src/services/dashboard/interVenueTransfer.service.ts': 4,
   'src/services/dashboard/itemCategory.dashboard.service.ts': 1,
   'src/services/dashboard/manualSale.resolvers.ts': 1,
-  'src/services/dashboard/menu.dashboard.service.ts': 4,
+  // hz:bbfddc5d:D2 (29-nov): el listado del catálogo ahora lee ids y luego tandas con `take`. Ojo: la consulta de ids sigue
+  // sin tope (las mismas filas que antes, sólo su id); el conteo baja porque el `take` de la tanda cae en la ventana.
+  'src/services/dashboard/menu.dashboard.service.ts': 3,
   'src/services/dashboard/merchantRouting.dashboard.service.ts': 1,
   'src/services/dashboard/modifierInventoryAnalytics.service.ts': 2,
   'src/services/dashboard/notification.dashboard.service.ts': 2,
@@ -241,7 +245,9 @@ const INVENTARIO: Record<string, number> = {
   'src/services/dashboard/permissionSet.service.ts': 1,
   'src/services/dashboard/pricing.service.ts': 2,
   'src/services/dashboard/printStation.dashboard.service.ts': 4,
-  'src/services/dashboard/product.dashboard.service.ts': 2,
+  // hz:bbfddc5d:D2 (29-nov): el listado del catálogo ahora lee ids y luego tandas con `take`. Ojo: la consulta de ids sigue
+  // sin tope (las mismas filas que antes, sólo su id); el conteo baja porque el `take` de la tanda cae en la ventana.
+  'src/services/dashboard/product.dashboard.service.ts': 1,
   'src/services/dashboard/productInventoryIntegration.service.ts': 1,
   'src/services/dashboard/productLabel.service.ts': 1,
   'src/services/dashboard/productStaff.service.ts': 2,

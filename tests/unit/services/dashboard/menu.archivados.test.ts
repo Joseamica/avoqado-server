@@ -29,10 +29,19 @@ const productosDelMenu = (arg: unknown) => (arg as ConMenu).include.categories.i
 
 describe('plan 5 · las lecturas del menú sólo traen productos vigentes', () => {
   it('getMenus (dashboard y /tpv/venues/:id/menus)', async () => {
-    prismaMock.menu.findMany.mockResolvedValue([])
+    prismaMock.menu.findMany.mockResolvedValue([
+      { id: 'm1', categories: [{ categoryId: 'c1', category: { id: 'c1', products: [{ id: 'p1' }] } }] },
+    ] as never)
+    prismaMock.product.findMany.mockResolvedValue([{ id: 'p1', productGroup: null, variantValues: [] }] as never)
     await menuService.getMenus(V)
-    // Variantes (2026-10-14): también los 4 campos del contrato (`productGroupInclude`); sigue pidiendo sólo los vigentes.
-    expect(productosDelMenu(prismaMock.menu.findMany.mock.calls[0][0])).toEqual({ where: VIGENTES, include: productGroupInclude })
+    // hz:bbfddc5d:D2: el menú sólo trae los ids de los vigentes; las filas se leen aparte, en tandas, también sólo vigentes y
+    // con los 4 campos del contrato de variantes (`productGroupInclude`, 2026-10-14).
+    expect(productosDelMenu(prismaMock.menu.findMany.mock.calls[0][0])).toEqual({ where: VIGENTES, select: { id: true } })
+    expect(prismaMock.product.findMany.mock.calls[0][0]).toEqual({
+      take: 1,
+      where: { id: { in: ['p1'] }, ...VIGENTES },
+      include: productGroupInclude,
+    })
   })
 
   it('getMenuById conserva su orden y sus modificadores', async () => {
