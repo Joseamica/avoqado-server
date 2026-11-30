@@ -113,7 +113,7 @@ function planesEnPesos(definition: PlanOfferDefinition) {
 }
 
 const COMO_SE_CUENTA =
-  'Cuenta a quienes se registraron mientras regía cada versión y dónde están HOY, con las reglas del CRM. Pagan = cobra mensualidad Pro o Premium hoy en alguna sucursal; una pausa de retención o un cobro rechazado en gracia van aparte. No dice por qué se fue quien ya no tiene plan.'
+  'Cuenta a quienes se registraron mientras regía cada versión y dónde están HOY, con las reglas del CRM. Pagan = cobra mensualidad Pro o Premium hoy en alguna sucursal; una pausa de retención o un cobro rechazado que no se ha pagado van aparte. No dice por qué se fue quien ya no tiene plan. Una versión pasada que no se pudo leer sale con su oferta vacía (null) y sus conteos.'
 
 const planVistoEnPesos = (p: PlanVisto) => ({
   nombre: p.displayName,
@@ -123,11 +123,15 @@ const planVistoEnPesos = (p: PlanVisto) => ({
   mensual: dinero(p.monthlyNetCents, brutoDeNeto(p.monthlyNetCents)),
 })
 
-/** Una versión de la tabla con su oferta en pesos (sin y con IVA); los conteos van tal cual. */
+/** Una versión de la tabla con su oferta en pesos (sin y con IVA; `null` si no se pudo leer); los conteos van tal cual. */
 function versionEnPesos({ oferta, ...resto }: VersionConResultados) {
   return {
     ...resto,
-    oferta: { FREE: { nombre: oferta.FREE.displayName }, PRO: planVistoEnPesos(oferta.PRO), PREMIUM: planVistoEnPesos(oferta.PREMIUM) },
+    oferta: oferta && {
+      FREE: { nombre: oferta.FREE.displayName },
+      PRO: planVistoEnPesos(oferta.PRO),
+      PREMIUM: planVistoEnPesos(oferta.PREMIUM),
+    },
   }
 }
 

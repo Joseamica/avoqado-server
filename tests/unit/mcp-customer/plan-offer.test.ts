@@ -548,7 +548,7 @@ describe('plan_offer_versions (B3)', () => {
     expect(versionesConResultados).toHaveBeenCalledWith({ page: 1 })
     expect(r).toMatchObject({ ok: true, total: 2, page: 1, pageSize: 10 })
     expect(r.comoSeCuenta).toMatch(/con las reglas del CRM/)
-    expect(r.comoSeCuenta).toMatch(/cobro rechazado en gracia van aparte/)
+    expect(r.comoSeCuenta).toMatch(/cobro rechazado que no se ha pagado van aparte/)
     const v = r.versiones[0]
     expect(v).toMatchObject({
       number: 2,
@@ -575,6 +575,14 @@ describe('plan_offer_versions (B3)', () => {
 
     await call('plan_offer_versions', { page: 2 })
     expect(versionesConResultados).toHaveBeenLastCalledWith({ page: 2 })
+  })
+
+  it('una versión pasada que no se pudo leer sale con `oferta: null` y sus conteos', async () => {
+    const vieja = { ...pagina.versiones[0], number: 1, vigente: false, oferta: null }
+    ;(versionesConResultados as jest.Mock).mockResolvedValue({ ...pagina, versiones: [pagina.versiones[0], vieja] })
+    const r = read(await call('plan_offer_versions', {}))
+    expect(r.versiones[1]).toMatchObject({ number: 1, oferta: null, registros: 10 })
+    expect(r.versiones[0].oferta.PRO.mensual).toEqual({ sinIva: 799, conIva: 926.84 })
   })
 
   it('la página tiene el mismo techo que la ruta HTTP (100,000)', () => {

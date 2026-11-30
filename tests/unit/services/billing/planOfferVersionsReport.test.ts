@@ -155,9 +155,13 @@ describe('versionesConResultados', () => {
     })
   })
 
-  it('una versión PASADA que no se puede leer tumba la tabla con el 503 de siempre, pero la alerta no dice que no se vende', async () => {
+  it('una versión PASADA que no se puede leer NO tumba la tabla: sale con `oferta: null` y sus conteos, y la alerta no dice que no se vende', async () => {
     todas.find(v => v.number === 5)!.definition = { roto: true }
-    await expect(versionesConResultados({ page: 1, now: NOW })).rejects.toMatchObject({ statusCode: 503, code: 'PLAN_NOT_CONFIGURED' })
+    prismaMock.$queryRaw.mockResolvedValue([{ number: 5, resultado: 'ALTA', n: 2 }])
+    const r = await versionesConResultados({ page: 1, now: NOW })
+    const v5 = r.versiones.find(v => v.number === 5)!
+    expect(v5).toMatchObject({ oferta: null, registros: 2, seQuedaronEnElAlta: 2, desde: publicada(5).toISOString() })
+    expect(r.versiones.find(v => v.number === 4)!.oferta).not.toBeNull()
     const mensajes = (logger.error as jest.Mock).mock.calls.map(c => String(c[0]))
     expect(mensajes).toHaveLength(1)
     expect(mensajes[0]).not.toMatch(/NO se vende/)

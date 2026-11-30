@@ -97,13 +97,18 @@ const fila = (over: Record<string, unknown> = {}) => ({
 })
 let filas: Array<ReturnType<typeof fila>>
 
-/** Las versiones publicadas; el doble respeta `publishedAt` (lt/gte), el orden por número y `take`, como Postgres. */
+/** Las versiones publicadas; el doble respeta `publishedAt` (lt/lte/gt/gte), `number.in`, el orden y `take`, como Postgres. */
 let versiones: Array<{ number: number; publishedAt: Date }>
-const deLasVersiones = (where: any = {}, orderBy: any = {}) =>
-  versiones
-    .filter(v => where.publishedAt?.lt === undefined || v.publishedAt < where.publishedAt.lt)
-    .filter(v => where.publishedAt?.gte === undefined || v.publishedAt >= where.publishedAt.gte)
+const deLasVersiones = (where: any = {}, orderBy: any = {}) => {
+  const f = where.publishedAt ?? {}
+  return versiones
+    .filter(v => f.lt === undefined || v.publishedAt < f.lt)
+    .filter(v => f.lte === undefined || v.publishedAt <= f.lte)
+    .filter(v => f.gt === undefined || v.publishedAt > f.gt)
+    .filter(v => f.gte === undefined || v.publishedAt >= f.gte)
+    .filter(v => !where.number?.in || where.number.in.includes(v.number))
     .sort((a, b) => (orderBy.number === 'asc' ? 1 : -1) * (a.number - b.number))
+}
 
 beforeEach(() => {
   for (const k of ENV) setEnv(k, undefined)
@@ -336,6 +341,36 @@ describe('altasAMediasDelDia: lo que dice cada renglón', () => {
       expect(altas[0].version).toBe(5)
     })
 
+    it('con 1,001 versiones publicadas, un alta de los 30 días de la v1 sigue llevando la v1 (no hay tope de versiones)', async () => {
+      const v2 = Date.UTC(2020, 0, 20)
+      versiones = Array.from({ length: 1001 }, (_, i) => ({
+        number: i + 1,
+        publishedAt: new Date(i === 0 ? Date.UTC(2020, 0, 15) : v2 + (i - 1) * 3_600_000),
+      }))
+      filas = [fila({ createdAt: new Date('2020-01-05T18:00:00Z') })]
+      const { altas } = await altasAMediasDelDia('2020-01-05', T0)
+      expect(altas[0].version).toBe(1)
+      // Sólo lee las versiones que delimitan el día (más la v1 y la v2), nunca las 1,001.
+      const leidas = prismaMock.planOfferVersion.findMany.mock.results
+      const cuantas = (await Promise.all(leidas.map((r: { value: Promise<unknown[]> }) => r.value))).reduce(
+        (n: number, l: unknown[]) => n + l.length,
+        0,
+      )
+      expect(cuantas).toBeLessThanOrEqual(4)
+    })
+
+    it('el día de una publicación: antes de ella, la anterior; después, la nueva', async () => {
+      versiones = [
+        { number: 1, publishedAt: new Date('2026-10-01T00:00:00Z') },
+        { number: 2, publishedAt: new Date('2026-10-02T00:00:00Z') },
+        { number: 3, publishedAt: new Date('2026-11-29T20:00:00Z') }, // 14:00 de CDMX
+        { number: 4, publishedAt: new Date('2026-12-03T00:00:00Z') },
+      ]
+      filas = [fila({ createdAt: new Date('2026-11-29T15:00:00Z') }), fila({ createdAt: new Date('2026-11-29T21:00:00Z') })]
+      const { altas } = await altasAMediasDelDia(AYER, T0)
+      expect(altas.map(a => a.version)).toEqual([2, 3])
+    })
+
     it('con la v1 sola, sus 30 días se cuentan desde el «ahora» de la vuelta, no desde el reloj del proceso', async () => {
       servicioReal()
       versiones = [{ number: 1, publishedAt: new Date('2001-01-01T00:00:00Z') }]
@@ -500,6 +535,31 @@ describe('la hora se vuelve a leer después de la retoma', () => {
     await runAvisoAltasAMedias(at(3 * 60 + 50))
     expect(prismaMock.avisoAltasAMedias.createMany).not.toHaveBeenCalled()
     expect(send).not.toHaveBeenCalled()
+  })
+
+  it('la hora se lee DENTRO del candado: si la lista tarda y ya son las 12:00:01, no se aparta nada', async () => {
+    prismaMock.$queryRaw.mockImplementationOnce(async () => {
+      reloj += 2_000 // la lista del día tarda 2 s
+      orden.push('lista')
+      return filas
+    })
+    await runAvisoAltasAMedias(new Date(T0.getTime() + 239 * MIN + 50_000)) // 11:59:59 de CDMX
+    expect(orden).toContain('candado')
+    expect(prismaMock.avisoAltasAMedias.createMany).not.toHaveBeenCalled()
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('el apartado lleva la hora leída dentro del candado (la espera del candado cuenta)', async () => {
+    prismaMock.$executeRaw.mockImplementationOnce(async () => {
+      reloj += 3 * MIN // otra vuelta tenía el candado
+      orden.push('candado')
+      return 0
+    })
+    await runAvisoAltasAMedias(T0)
+    expect(avisos.map(a => [a.createdAt.toISOString(), a.reservedAt.toISOString(), a.status])).toEqual([
+      [at(3).toISOString(), at(3).toISOString(), 'ENVIADO'],
+      [at(3).toISOString(), at(3).toISOString(), 'ENVIADO'],
+    ])
   })
 
   it('a las 08:00 con una retoma de 5 min: el apartado lleva la hora de después (08:05), no la de arranque', async () => {

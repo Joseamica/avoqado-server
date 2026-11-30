@@ -320,6 +320,8 @@ describe('«Versiones»: registros por versión y dónde están hoy (Postgres)',
       planRow(v, 'PRO', { endDate: dentroDe(4 * DIA), gracePeriodEndsAt: dentroDe(4 * DIA) }),
     )
     await conSucursal('cobroRechazadoDeQuienPagaba', v => planRow(v, 'PRO', { gracePeriodEndsAt: dentroDe(7 * DIA) }))
+    // La gracia ya venció y el cobro sigue sin pagarse (un pago la habría limpiado): no vuelve a «pagan» sólo porque pasó el tiempo.
+    await conSucursal('cobroRechazadoConGraciaVencida', v => planRow(v, 'PRO', { gracePeriodEndsAt: hace(DIA) }))
     await conSucursal('pausaDeLaUnica', async v => {
       await planRow(v, 'PRO', { sub: `sub_pausa_${suffix}` })
       await pausa(v, `sub_pausa_${suffix}`, dentroDe(60 * DIA))
@@ -434,6 +436,7 @@ describe('«Versiones»: registros por versión y dónde están hoy (Postgres)',
       // Un cobro rechazado (en gracia) no paga ni es prueba: va aparte.
       cobroRechazadoTrasLaPrueba: 'COBRO_RECHAZADO',
       cobroRechazadoDeQuienPagaba: 'COBRO_RECHAZADO',
+      cobroRechazadoConGraciaVencida: 'COBRO_RECHAZADO',
       pausaDeLaUnica: 'PAUSA',
       // La pausa es de SU sucursal y SU suscripción: la otra sucursal sí paga.
       pausaEnAyPagoEnB: 'PAGA_PRO',
@@ -488,7 +491,7 @@ describe('«Versiones»: registros por versión y dónde están hoy (Postgres)',
     const v3 = p.versiones.find(v => v.number === N(3))!
     expect(v3).toMatchObject({ hasta: publicada(4).toISOString(), registros: 2, seQuedaronEnElAlta: 2 })
     for (const k of [4, 5, 6, 7, 8, 9, 10, 11]) expect(p.versiones.find(v => v.number === N(k))!.registros).toBe(0)
-    expect(p.versiones.find(v => v.number === N(4))!.oferta.PRO.monthlyNetCents).toBe(80300)
+    expect(p.versiones.find(v => v.number === N(4))!.oferta!.PRO.monthlyNetCents).toBe(80300)
   })
 
   it('página 2: la v2 termina donde empieza la v3 y cuenta lo de su ventana; la primera cuenta lo suyo', async () => {
@@ -496,16 +499,16 @@ describe('«Versiones»: registros por versión y dónde están hoy (Postgres)',
     expect(p.versiones.slice(0, 2).map(v => v.number)).toEqual([N(2), N(1)])
     const [v2, v1] = p.versiones
     expect(v2).toMatchObject({ desde: publicada(2).toISOString(), hasta: publicada(3).toISOString(), recortada: false })
-    // Los 16 de la ventana de la v2 (todos los del primer caso menos enV3, demoConSucursalReal, enLaPrimera y antesDeLaPrimera): 6 pagan (5 Pro, 1 Premium),
-    // 2 en prueba, 1 en pausa, 2 con cobro rechazado, 3 en el alta y 2 en el resto.
+    // Los 17 de la ventana de la v2 (todos los del primer caso menos enV3, demoConSucursalReal, enLaPrimera y antesDeLaPrimera):
+    // 6 pagan (5 Pro, 1 Premium), 2 en prueba, 1 en pausa, 3 con cobro rechazado, 3 en el alta y 2 en el resto.
     expect(v2).toMatchObject({
-      registros: 16,
+      registros: 17,
       pagan: { total: 6, pro: 5, premium: 1 },
       enPrueba: 2,
       enPausa: 1,
-      cobroRechazado: 2,
+      cobroRechazado: 3,
       seQuedaronEnElAlta: 3,
-      pagaDeCada100: 38,
+      pagaDeCada100: 35,
     })
     expect(v1).toMatchObject({
       recortada: false,
@@ -515,5 +518,97 @@ describe('«Versiones»: registros por versión y dónde están hoy (Postgres)',
       seQuedaronEnElAlta: 1,
       publicadaPor: 'Beto Editor',
     })
+  })
+})
+
+/**
+ * La regla de la v1 contra Postgres, con versiones de verdad número 1 y 2 (codex-b3-code r2 #5): la v1 es la semilla y cuenta los
+ * 30 días antes de la v2, aunque la v1 se haya sembrado DESPUÉS (un alta de antes de sembrarla, dentro de los 30 días, es de la v1);
+ * una de antes de esos 30 días no es de ninguna. Si la base ya trae una 1 o una 2, se les mueve el número lejos mientras corre y al
+ * final se les regresa EXACTO (mismas filas; el puntero no se toca). Las fechas caen 200 días después de las del bloque de arriba.
+ */
+describe('«Versiones»: los 30 días de la v1, con una v1 y una v2 reales (Postgres)', () => {
+  const v2Pub = new Date(BASE + 200 * DIA)
+  const v1Pub = new Date(v2Pub.getTime() - 5 * DIA) // sembrada 5 días antes de la v2
+  const LEJOS = 2_000_000_000 + Math.floor(Math.random() * 100_000) * 10
+  const movidas: Array<{ id: string; number: number }> = []
+  const nuestras: string[] = []
+  const orgs: string[] = []
+  let editor = ''
+  let dentro = ''
+  let antes = ''
+
+  beforeAll(async () => {
+    const ocupadas = await prisma.planOfferVersion.findMany({
+      where: { number: { in: [1, 2] } },
+      select: { id: true, number: true },
+      take: 2,
+    })
+    for (const v of ocupadas) {
+      await prisma.planOfferVersion.update({ where: { id: v.id }, data: { number: LEJOS + v.number! } })
+      movidas.push({ id: v.id, number: v.number! })
+    }
+    editor = (await prisma.staff.create({ data: { email: `editor-v1-${suffix}@test.mx`, firstName: 'Sem', lastName: 'Illa' } })).id
+    for (const [number, publishedAt] of [
+      [1, v1Pub],
+      [2, v2Pub],
+    ] as const) {
+      const v = await prisma.planOfferVersion.create({
+        data: { number, status: 'SUPERSEDED', definition: definicionDePrueba(), createdById: editor, publishedById: editor, publishedAt },
+      })
+      nuestras.push(v.id)
+    }
+    const alta = async (createdAt: Date) => {
+      const { id } = await prisma.organization.create({
+        data: { name: `Org v1 ${suffix}${++n}`, email: `v1-${suffix}${n}@test.mx`, phone: '5555555555', createdAt },
+      })
+      orgs.push(id)
+      await prisma.onboardingProgress.create({
+        data: {
+          organizationId: id,
+          completedSteps: [],
+          acquisitionSource: 'landing_oferta',
+          startedAt: createdAt,
+          step2_onboardingType: 'REAL',
+        },
+      })
+      return id
+    }
+    dentro = await alta(new Date(v2Pub.getTime() - 10 * DIA)) // antes de sembrar la v1, dentro de los 30 días
+    antes = await alta(new Date(v2Pub.getTime() - 31 * DIA))
+  })
+
+  afterAll(async () => {
+    if (orgs.length) {
+      await prisma.onboardingProgress.deleteMany({ where: { organizationId: { in: orgs } } })
+      await prisma.organization.deleteMany({ where: { id: { in: orgs } } })
+    }
+    if (nuestras.length) await prisma.planOfferVersion.deleteMany({ where: { id: { in: nuestras } } })
+    for (const v of movidas) await prisma.planOfferVersion.update({ where: { id: v.id }, data: { number: v.number } })
+    if (editor) await prisma.staff.deleteMany({ where: { id: editor } })
+  })
+
+  it('un alta dentro de los 30 días antes de la v2 cuenta en la v1; una de antes no cuenta en ninguna', async () => {
+    // Las dos son registros (ninguna regla las saca): lo único que las separa es la ventana.
+    const r = await resultados([dentro, antes])
+    expect([r.get(dentro), r.get(antes)]).toEqual(['ALTA', 'ALTA'])
+
+    // La 1 y la 2 son las más bajas: están en la última página (o la penúltima si la última sólo trae una).
+    const { total } = await versionesConResultados({ page: 1, now: NOW })
+    const ultima = Math.max(1, Math.ceil(total / 10))
+    const paginas = await Promise.all([ultima - 1, ultima].filter(p => p >= 1).map(page => versionesConResultados({ page, now: NOW })))
+    const todas = paginas.flatMap(p => p.versiones)
+    const v1 = todas.find(v => v.number === 1)!
+    const v2 = todas.find(v => v.number === 2)!
+    expect(v1).toMatchObject({
+      recortada: true,
+      desde: new Date(v2Pub.getTime() - 30 * DIA).toISOString(),
+      hasta: v2Pub.toISOString(),
+      registros: 1,
+      seQuedaronEnElAlta: 1,
+      publicadaPor: 'Sem Illa',
+    })
+    // La de antes de los 30 días queda antes del inicio de la v1, que es la primera: no tiene versión.
+    expect(v2.desde).toBe(v2Pub.toISOString())
   })
 })

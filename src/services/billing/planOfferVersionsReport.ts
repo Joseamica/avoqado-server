@@ -3,16 +3,20 @@
  * registraron mientras regía (su ventana: `ventanasDeVersiones`) y dónde están HOY, con las reglas del CRM (dirección C).
  *
  * Dónde está hoy cada organización se decide POR SUCURSAL real y después se junta (r3 #3-#5):
- * - paga = una fila clásica del plan con suscripción, en su ventana, sin fin, fuera de la gracia de cobranza y sin una pausa
- *   vigente de ESA suscripción; o la concesión comercial de ese nivel en esa sucursal (`concesionComercialSql`);
- * - en pausa = la fila clásica en su ventana con esa pausa; cobro rechazado = la fila clásica con suscripción en la gracia;
+ * - paga = una fila clásica del plan con suscripción, en su ventana, sin fin, SIN gracia de cobranza (ni vigente ni vencida) y sin
+ *   una pausa vigente de ESA suscripción; o la concesión comercial de ese nivel en esa sucursal (`concesionComercialSql`);
+ * - en pausa = la fila clásica en su ventana con esa pausa; cobro rechazado = la fila clásica con suscripción y una gracia puesta,
+ *   vigente o ya vencida: el pago la limpia (`invoice.payment_succeeded` y `subscription.updated` activa escriben
+ *   `gracePeriodEndsAt: null`), así que mientras siga puesta el cobro no se ha pagado y el tiempo solo no lo vuelve «paga»;
  * - en prueba = una fila del plan en su ventana, con fin todavía por llegar y fuera de la gracia;
  * - si no, se quedó en el alta (`altaPendienteSql`) o el resto.
  *
  * Versiones y conteos se leen en UNA transacción `RepeatableRead`: publicar a media lectura no mezcla dos fotos (r3 #6).
- * Dinero: centavos SIN IVA (la forma de la oferta); el MCP los pasa a pesos.
+ * Dinero: centavos SIN IVA (la forma de la oferta); el MCP los pasa a pesos. Una versión PASADA que no se puede leer sale con
+ * `oferta: null` y sus conteos (la historia no tumba la tabla); sólo la vigente ilegible da el 503 de siempre.
  */
 import { Prisma } from '@prisma/client'
+import logger from '../../config/logger'
 import prisma from '../../utils/prismaClient'
 import { utcTs, utcTsOrNull } from '../../utils/sqlDates'
 import { altaPendienteSql, concesionComercialSql, ventanaDeAccesoSql } from '../crm/clientFacts'
@@ -38,7 +42,8 @@ export interface VersionConResultados extends Conteo {
   recortada: boolean
   /** El nombre de quien la publicó (en la v1, quien sembró la oferta). */
   publicadaPor: string | null
-  oferta: { FREE: { displayName: string }; PRO: PlanVisto; PREMIUM: PlanVisto }
+  /** `null` = una versión pasada cuya oferta guardada no se puede leer (sus conteos sí salen). */
+  oferta: { FREE: { displayName: string }; PRO: PlanVisto; PREMIUM: PlanVisto } | null
 }
 export interface VersionesConResultados {
   versiones: VersionConResultados[]
@@ -72,16 +77,18 @@ export function resultadoDeHoySql(now: Date): Prisma.Sql {
       AND ((al."data"->>'resumesAt')::timestamptz AT TIME ZONE 'UTC') > ${utcTs(now)}
   )`
   const fueraDeLaGracia = Prisma.sql`(vf."gracePeriodEndsAt" IS NULL OR vf."gracePeriodEndsAt" < ${utcTs(now)})`
+  // Un pago limpia la gracia; una puesta (vigente o vencida) es un cobro rechazado que no se ha pagado.
+  const sinGracia = Prisma.sql`vf."gracePeriodEndsAt" IS NULL`
   const conSuscripcion = Prisma.sql`vf."stripeSubscriptionId" IS NOT NULL AND ${ventanaDeAccesoSql('vf', now)}`
   const paga = (tier: 'PRO' | 'PREMIUM') =>
     algunaSucursal(Prisma.sql`${filaDelPlan(
       codigoDe(tier),
-      Prisma.sql`${conSuscripcion} AND vf."endDate" IS NULL AND ${fueraDeLaGracia} AND NOT ${pausaVigente}`,
+      Prisma.sql`${conSuscripcion} AND vf."endDate" IS NULL AND ${sinGracia} AND NOT ${pausaVigente}`,
     )}
       OR ${concesionComercialSql('v', now, tier)}`)
   const pausada = algunaSucursal(filaDelPlan(LOS_DOS_PLANES, Prisma.sql`${conSuscripcion} AND ${pausaVigente}`))
-  // Una fila en la gracia vigente siempre está en su ventana; pedirla deja fuera una fila apagada con una gracia vieja.
-  const enGracia = algunaSucursal(filaDelPlan(LOS_DOS_PLANES, Prisma.sql`${conSuscripcion} AND vf."gracePeriodEndsAt" >= ${utcTs(now)}`))
+  // Con la gracia puesta (vigente o vencida) y todavía en su ventana: una fila ya apagada o suspendida no es «cobro rechazado».
+  const enGracia = algunaSucursal(filaDelPlan(LOS_DOS_PLANES, Prisma.sql`${conSuscripcion} AND NOT ${sinGracia}`))
   const prueba = algunaSucursal(
     filaDelPlan(LOS_DOS_PLANES, Prisma.sql`${ventanaDeAccesoSql('vf', now)} AND vf."endDate" >= ${utcTs(now)} AND ${fueraDeLaGracia}`),
   )
@@ -168,9 +175,15 @@ export async function versionesConResultados(opts: { page: number; now?: Date })
 
       const versiones = delaPagina.map((f): VersionConResultados => {
         const leida = planOfferDefinition.safeParse(f.definition)
+        const motivo = leida.success ? '' : leida.error.issues.map(i => `${i.path.join('.')}: ${i.message}`).join('; ')
+        // La vigente ilegible no se vende: el 503 de siempre. Una pasada sólo pierde su oferta en la tabla.
+        if (!leida.success && f.number === vigente) throw ofertaRota(f.id, motivo)
         if (!leida.success) {
-          const motivo = leida.error.issues.map(i => `${i.path.join('.')}: ${i.message}`).join('; ')
-          throw ofertaRota(f.id, motivo, { vigente: f.number === vigente })
+          logger.error('🚨 planOffer: una versión pasada de la oferta guardada no es válida — sale sin su oferta en «Versiones»', {
+            versionId: f.id,
+            number: f.number,
+            motivo,
+          })
         }
         const w = ventana.get(f.number)!
         return {
@@ -180,11 +193,13 @@ export async function versionesConResultados(opts: { page: number; now?: Date })
           hasta: w.hasta ? w.hasta.toISOString() : null,
           recortada: w.recortada,
           publicadaPor: f.publishedById ? (nombre.get(f.publishedById) ?? null) : null,
-          oferta: {
-            FREE: { displayName: leida.data.FREE.displayName },
-            PRO: planVisto(leida.data.PRO),
-            PREMIUM: planVisto(leida.data.PREMIUM),
-          },
+          oferta: leida.success
+            ? {
+                FREE: { displayName: leida.data.FREE.displayName },
+                PRO: planVisto(leida.data.PRO),
+                PREMIUM: planVisto(leida.data.PREMIUM),
+              }
+            : null,
           ...conteos.get(f.number)!,
         }
       })

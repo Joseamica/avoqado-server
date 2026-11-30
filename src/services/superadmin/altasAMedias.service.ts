@@ -7,10 +7,11 @@
  *   1. decide quién puede mandar (`modo`), antes de leer nada;
  *   2. cierra y vacía lo de más de 24 h que todavía guarda el correo (una caída larga no deja datos de prospectos guardados);
  *   3. retoma lo que una vuelta anterior dejó a medias, a cualquier hora (hasta 24 h desde el primer envío: lo que recuerda Resend);
- *   4. vuelve a leer el reloj (la retoma pudo tardar) y fuera de 08:00–11:59 de CDMX termina;
+ *   4. vuelve a leer el reloj (la retoma pudo tardar) y fuera de 08:00–11:59 de CDMX termina (se vuelve a preguntar bajo el candado);
  *   5. si ya hay cualquier renglón de hoy, termina; lee la lista de ayer y, si no hay nadie, termina SIN apartar;
- *   6. en UNA transacción, bajo el candado del día: si ya hay renglones de hoy sale; RELEE a quién se manda (quitar a alguien de la
- *      lista un segundo antes cuenta, r3 #11) y aparta un renglón por destinatario, todos con el mismo correo;
+ *   6. en UNA transacción, bajo el candado del día: si ya hay renglones de hoy sale; lee el reloj OTRA vez y fuera de la ventana sale
+ *      (esa hora es la del apartado); RELEE a quién se manda (quitar a alguien de la lista un segundo antes cuenta, r3 #11) y aparta
+ *      un renglón por destinatario, todos con el mismo correo;
  *   7. manda cada renglón con su llave (`<prefijo>:<día>:<huella del correo>`).
  *
  * 🔴 Quién puede mandar (`modo`): el correo de verdad sólo sale del servicio de producción. Un servidor de pruebas (local, QA, la
@@ -61,8 +62,6 @@ const LLAVE_POR_VENCER = 'LLAVE_POR_VENCER'
 const EN_VUELO = 'concurrent_idempotent_requests'
 const ASUNTO_MAX = 60
 const LOGO = 'https://avoqado.io/isotipo.svg'
-/** Las versiones publicadas que se leen para las ventanas: las más nuevas (en la práctica, unas cuantas al mes). */
-const VERSIONES_LEIDAS = 1000
 /** Renglones viejos que cierra cada vuelta (unos cuantos por día; lo que sobre lo cierra la vuelta siguiente). */
 const BARRIDO_MAX = 200
 
@@ -177,19 +176,49 @@ function armarAlta(f: FilaCruda, ventanas: ReturnType<typeof ventanasDeVersiones
 }
 
 /**
- * Las ventanas de las versiones con el MISMO conjunto y la MISMA regla que la tabla «Versiones» (todas las publicadas, por número; la
- * v1 cuenta los 30 días antes de la v2): sin otro criterio por fecha, un registro tiene la misma versión en la tabla y en el correo.
+ * Las ventanas de las versiones que delimitan el día `[desde, hasta)`, con el MISMO conjunto (`PUBLICADAS`, por número) y la MISMA
+ * regla (`ventanasDeVersiones`) que la tabla «Versiones», sin tope: la última publicada al empezar el día, las publicadas en él y la
+ * siguiente; más la v1 y la v2, por la regla de los 30 días de la v1. Para una fecha del día salen las mismas ventanas que en la
+ * tabla: cada versión que puede regirla queda junto a su sucesora real. (Una versión de antes, como la v2 frente a la del día,
+ * termina antes de `desde` y no alcanza al día.) Las publicadas en el día se leen con su tope exacto: los números entre la de antes
+ * y la siguiente.
  */
-async function ventanasDeLasPublicadas(now: Date) {
-  // ponytail: las 1000 más nuevas; con más, un registro anterior a la más vieja leída sale sin versión (nunca con otra).
-  const publicadas = await prisma.planOfferVersion.findMany({
-    where: PUBLICADAS,
-    orderBy: { number: 'desc' },
-    take: VERSIONES_LEIDAS,
-    select: { number: true, publishedAt: true },
-  })
-  const enOrden: VersionParaVentana[] = publicadas.map(v => ({ number: v.number!, publishedAt: v.publishedAt! })).reverse()
-  return ventanasDeVersiones(enOrden, null, now)
+async function ventanasDelDia(desde: Date, hasta: Date, now: Date) {
+  const select = { number: true, publishedAt: true } as const
+  const [antes, siguiente, ultima, v1yv2] = await Promise.all([
+    prisma.planOfferVersion.findFirst({
+      where: { ...PUBLICADAS, publishedAt: { not: null, lte: desde } },
+      orderBy: { number: 'desc' },
+      select,
+    }),
+    prisma.planOfferVersion.findFirst({
+      where: { ...PUBLICADAS, publishedAt: { not: null, gte: hasta } },
+      orderBy: { number: 'asc' },
+      select,
+    }),
+    prisma.planOfferVersion.findFirst({ where: PUBLICADAS, orderBy: { number: 'desc' }, select }),
+    prisma.planOfferVersion.findMany({ where: { ...PUBLICADAS, number: { in: [1, 2] } }, orderBy: { number: 'asc' }, take: 2, select }),
+  ])
+  const desdeNumero = antes?.number ?? 0
+  const hastaNumero = siguiente?.number ?? (ultima?.number ?? 0) + 1
+  const enElDia =
+    hastaNumero - desdeNumero > 1
+      ? await prisma.planOfferVersion.findMany({
+          where: { ...PUBLICADAS, publishedAt: { not: null, gt: desde, lt: hasta } },
+          orderBy: { number: 'asc' },
+          take: hastaNumero - desdeNumero - 1, // los números que caben entre la de antes y la siguiente
+          select,
+        })
+      : []
+  const porNumero = new Map<number, VersionParaVentana>()
+  for (const v of [...v1yv2, antes, ...enElDia, siguiente]) {
+    if (v) porNumero.set(v.number!, { number: v.number!, publishedAt: v.publishedAt! })
+  }
+  return ventanasDeVersiones(
+    [...porNumero.values()].sort((a, b) => a.number - b.number),
+    null,
+    now,
+  )
 }
 
 /**
@@ -219,7 +248,7 @@ export async function altasAMediasDelDia(dia: string, now: Date = new Date()): P
     ORDER BY o."createdAt" ASC, o."id" ASC
     LIMIT 50`) // los renglones del correo; lo demás se dice con «y N más»
   if (!filas.length) return { altas: [], total: 0 }
-  const ventanas = await ventanasDeLasPublicadas(now)
+  const ventanas = await ventanasDelDia(desde, hasta, now)
   return { altas: filas.map(f => armarAlta(f, ventanas)), total: filas[0].total }
 }
 
@@ -481,15 +510,33 @@ async function barrer(now: Date): Promise<void> {
   )
 }
 
-/** En UNA transacción y bajo el candado del día: aparta un renglón por destinatario de AHORA, o ninguno. Devuelve a quién. */
-async function apartar(m: Modo, hoy: string, contenido: Contenido, now: Date): Promise<string[]> {
+/** La hora de la vuelta (`ahora`) y el reloj real con que se tomó (`real`, para medir lo que tarde lo que sigue). */
+interface Hora {
+  ahora: Date
+  real: number
+}
+
+/** ¿`ahora` cae en el día `hoy` y entre 08:00 y 11:59 de CDMX? */
+const enLaVentana = (ahora: Date, hoy: string) => {
+  const hora = formatInVenueTimezone(ahora, TZ, 'HH:mm')
+  return todayInMexico(ahora) === hoy && hora >= DESDE && hora <= HASTA
+}
+
+/**
+ * En UNA transacción y bajo el candado del día: aparta un renglón por destinatario de AHORA, o ninguno. La hora se lee DESPUÉS del
+ * candado (la lista y la espera del candado pudieron cruzar las 12:00): fuera de la ventana no aparta, y esa hora es la del apartado.
+ * Devuelve a quién y con qué hora, o `null` si no apartó.
+ */
+async function apartar(m: Modo, hoy: string, contenido: Contenido, reloj: () => Hora): Promise<{ correos: string[]; hora: Hora } | null> {
   return prisma.$transaction(async tx => {
     await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`altas-a-medias:${hoy}`}, 0))`)
-    if (await tx.avisoAltasAMedias.findFirst({ where: { day: hoy }, select: { day: true } })) return []
+    if (await tx.avisoAltasAMedias.findFirst({ where: { day: hoy }, select: { day: true } })) return null
+    const hora = reloj()
+    if (!enLaVentana(hora.ahora, hoy)) return null
     // Se relee aquí, después del candado (r3 #11): quitar a alguien un segundo antes cuenta.
     const lista = m.buzon ? [m.buzon] : await getDestinatariosDelAlta(tx)
     const correos = [...new Set(lista.map(c => c.trim().toLowerCase()).filter(Boolean))]
-    if (!correos.length) return []
+    if (!correos.length) return null
     await tx.avisoAltasAMedias.createMany({
       data: correos.map(correo => ({
         day: hoy,
@@ -497,12 +544,12 @@ async function apartar(m: Modo, hoy: string, contenido: Contenido, now: Date): P
         modo: m.modo,
         status: 'APARTADO',
         attempts: 0,
-        reservedAt: now,
-        createdAt: now,
+        reservedAt: hora.ahora,
+        createdAt: hora.ahora,
         content: { ...contenido },
       })),
     })
-    return correos
+    return { correos, hora }
   })
 }
 
@@ -519,11 +566,14 @@ export async function runAvisoAltasAMedias(now: Date = new Date()): Promise<void
   await barrer(now)
   await retomar(m, hoy, now, inicio)
 
-  // La retoma pudo tardar (reintentos, Resend lento): la ventana y el apartado usan la hora de AHORA, no la de arranque.
-  const inicioDelApartado = Date.now()
-  const ahora = new Date(now.getTime() + (inicioDelApartado - inicio))
-  const hora = formatInVenueTimezone(ahora, TZ, 'HH:mm')
-  if (todayInMexico(ahora) !== hoy || hora < DESDE || hora > HASTA) return
+  // La retoma pudo tardar (reintentos, Resend lento): la ventana usa la hora de AHORA, no la de arranque. Es una salida barata; la que
+  // decide es la de dentro del candado.
+  const reloj = (): Hora => {
+    const real = Date.now()
+    return { ahora: new Date(now.getTime() + (real - inicio)), real }
+  }
+  const { ahora } = reloj()
+  if (!enLaVentana(ahora, hoy)) return
   // Cualquier renglón de hoy, de cualquier estado: el día ya se apartó.
   if (await prisma.avisoAltasAMedias.findFirst({ where: { day: hoy }, select: { day: true } })) return
 
@@ -532,10 +582,12 @@ export async function runAvisoAltasAMedias(now: Date = new Date()): Promise<void
   if (!altas.length) return // nadie a medias: sin renglón, la vuelta siguiente vuelve a mirar hasta las 11:59
 
   const contenido = armarCorreo(m.prefijoDelAsunto, ayer, altas, total)
-  const correos = await apartar(m, hoy, contenido, ahora)
+  const apartado = await apartar(m, hoy, contenido, reloj)
+  if (!apartado) return
+  const { correos, hora } = apartado
   for (const correo of correos) {
     try {
-      await entregar(m, { day: hoy, correo, createdAt: ahora, attempts: 0 }, contenido, ahora, inicioDelApartado)
+      await entregar(m, { day: hoy, correo, createdAt: hora.ahora, attempts: 0 }, contenido, hora.ahora, hora.real)
     } catch (error) {
       logger.error('[altas-a-medias] Un aviso apartado no se pudo marcar; la retoma lo termina', { day: hoy, error: errorText(error) })
     }
