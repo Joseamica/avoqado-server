@@ -7,7 +7,8 @@
  * Corre, negocio por negocio, la regla nueva y la copia congelada de la de antes (tests/__helpers__/reglaDeAccesoAnterior.ts)
  * en las ocho salidas (acceso, lote, organización, grantedFeatureCodes, payload de funciones, panel, «ya lo incluye tu plan»
  * y cuadrícula) y escribe cada diferencia por negocio y código, separada en «gana» (la nueva concede y la vieja no),
- * «pierde» (al revés) y «distinto» (mismo sí/no, resultado distinto). Sale con 1 si hay alguna.
+ * «pierde» (al revés), «distinto» (mismo sí/no, resultado distinto) e «inconcluso» (alguna no contestó: un 500 o una
+ * excepción del portero; dos errores nunca cuentan como iguales). Sale con 1 si hay alguna.
  *
  * 🔴 SÓLO LECTURA, por construcción: cada conexión abre con `default_transaction_read_only=on` y el script lo comprueba
  * con el servidor antes de empezar; cualquier escritura la rechaza Postgres. Y sólo contra la base LOCAL: aborta con
@@ -91,7 +92,7 @@ async function main() {
   for (const d of diferencias) porNegocio.set(d.negocio, [...(porNegocio.get(d.negocio) ?? []), d])
   for (const [negocio, lista] of [...porNegocio].sort(([a], [b]) => a.localeCompare(b))) {
     console.log(`\n${negocio}`)
-    for (const tipo of ['gana', 'pierde', 'distinto'] as const) {
+    for (const tipo of ['gana', 'pierde', 'distinto', 'inconcluso'] as const) {
       const delTipo = lista
         .filter(d => d.tipo === tipo)
         .sort((a, b) => a.codigo.localeCompare(b.codigo) || a.salida.localeCompare(b.salida))
@@ -103,7 +104,8 @@ async function main() {
     `\n[comparar-regla] ${negocios} negocios · ${organizaciones.size} organizaciones · panel omitido en ${panelesOmitidos} ` +
       `(tarjeta guardada: consultaría Stripe) · ${diferencias.length} diferencias ` +
       `(gana ${diferencias.filter(d => d.tipo === 'gana').length}, pierde ${diferencias.filter(d => d.tipo === 'pierde').length}, ` +
-      `distinto ${diferencias.filter(d => d.tipo === 'distinto').length})`,
+      `distinto ${diferencias.filter(d => d.tipo === 'distinto').length}, ` +
+      `inconcluso ${diferencias.filter(d => d.tipo === 'inconcluso').length})`,
   )
   await prisma.$disconnect()
   return diferencias.length === 0 ? 0 : 1

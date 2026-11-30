@@ -22,13 +22,15 @@ import {
   organizationHasFeatureAccess,
   venueHasFeatureAccess,
   venuesWithFeatureAccess,
+  type VenuePlanInfo,
 } from '@/services/access/basePlan.service'
 import { getFeatureMetadataForVenue } from '@/services/access/feature-metadata.service'
 import { assertNoIncluidaEnElPlan, getVenueFeatureStatus } from '@/services/dashboard/venueFeature.dashboard.service'
 import { getHybridFeatureGrid } from '@/services/launchCampaigns/hybridFeatureGrid.service'
 import * as anterior from './reglaDeAccesoAnterior'
 
-export type TipoDeDiferencia = 'gana' | 'pierde' | 'distinto'
+/** «inconcluso»: una de las dos (o las dos) no contestó (un 500, otro código o una excepción). Nunca cuenta como igual. */
+export type TipoDeDiferencia = 'gana' | 'pierde' | 'distinto' | 'inconcluso'
 export interface Diferencia {
   salida: string
   negocio: string
@@ -68,7 +70,10 @@ export const CODIGOS_DEL_PORTERO: readonly string[] = [
 /** Quien pide no es superadmin: un id que ninguna fila de personal tiene. */
 const QUIEN_PIDE = 'comparar-regla-sin-personal'
 
-/** Lo que decide un portero: el código HTTP (200 = deja pasar) y lo que cuelga en `req.venueFeature` (su `grantedBy`). */
+/**
+ * Lo que decide un portero: el código HTTP (200 = deja pasar) y lo que cuelga en `req.venueFeature` (su `grantedBy`). Si el
+ * portero lanza, `status` queda en -1.
+ */
 async function decisionDelPortero(portero: typeof checkFeatureAccess, venueId: string, codigo: string) {
   const req: any = { authContext: { userId: QUIEN_PIDE }, params: { venueId }, headers: {} }
   let status = 0
@@ -76,14 +81,86 @@ async function decisionDelPortero(portero: typeof checkFeatureAccess, venueId: s
     status: (s: number) => ((status = s), res),
     json: () => res,
   }
-  await portero(codigo)(req, res, () => {
-    status = 200
-  })
+  try {
+    await portero(codigo)(req, res, () => {
+      status = 200
+    })
+  } catch {
+    status = -1
+  }
   return { status, venueFeature: req.venueFeature ?? null }
 }
 
+/** Sólo dejar pasar (200) o negar (403) es una respuesta; un 500, otro código o una excepción no se comparan (Codex b1 #4a). */
+const contesto = (d: { status: number }) => d.status === 200 || d.status === 403
+
 const porConcesion = (salida: string, negocio: string, codigo: string, antes: boolean, ahora: boolean): Diferencia[] =>
   antes === ahora ? [] : [{ salida, negocio, codigo, tipo: ahora ? 'gana' : 'pierde' }]
+
+/**
+ * El portero HTTP de antes contra el de hoy, código por código. Si alguno de los dos no contestó (ver {@link contesto}), ese
+ * código sale «inconcluso» aunque los dos hayan fallado igual: dos errores no prueban que la regla conteste lo mismo.
+ */
+export async function diferenciasDelPortero(
+  venueId: string,
+  porteroAntes: typeof checkFeatureAccess,
+  porteroAhora: typeof checkFeatureAccess,
+  codigos: readonly string[] = CODIGOS_DEL_PORTERO,
+): Promise<Diferencia[]> {
+  const pares = await Promise.all(
+    codigos.map(
+      async c => [c, await decisionDelPortero(porteroAntes, venueId, c), await decisionDelPortero(porteroAhora, venueId, c)] as const,
+    ),
+  )
+  const comparables = pares.filter(([, antes, ahora]) => contesto(antes) && contesto(ahora))
+  return [
+    ...pares
+      .filter(p => !comparables.includes(p))
+      .map(([codigo]): Diferencia => ({ salida: 'portero', negocio: venueId, codigo, tipo: 'inconcluso' })),
+    ...porCodigo(
+      'portero',
+      venueId,
+      new Map(comparables.map(([c, antes]) => [c, antes] as const)),
+      new Map(comparables.map(([c, , ahora]) => [c, ahora] as const)),
+      r => r?.status === 200,
+    ),
+  ]
+}
+
+/**
+ * La foto del plan (`getVenuePlanInfo`) de antes contra la de hoy (Codex b1 #4b). `grantedFeatureCodes` se compara código por
+ * código y, además, como LISTA (orden y repetidos incluidos). `accessObservedAt` es la hora de la foto: no se compara entre
+ * las dos, pero cada una debe traerla, en ISO válido y no antes de `desde` (ms en que empezó la comparación).
+ */
+export function diferenciasDelPlanInfo(venueId: string, antes: VenuePlanInfo, ahora: VenuePlanInfo, desde: number): Diferencia[] {
+  const diferencias: Diferencia[] = []
+  for (const campo of ['tier', 'grandfathered', 'exempt', 'commercialPlanTier', 'accessSchemaVersion'] as const) {
+    if (!isDeepStrictEqual(antes[campo], ahora[campo])) {
+      diferencias.push({ salida: `planInfo.${campo}`, negocio: venueId, codigo: '—', tipo: 'distinto' })
+    }
+  }
+  diferencias.push(
+    ...porCodigo(
+      'grantedFeatureCodes',
+      venueId,
+      enConjunto(antes.grantedFeatureCodes ?? []),
+      enConjunto(ahora.grantedFeatureCodes ?? []),
+      r => r === true,
+    ),
+  )
+  if (!isDeepStrictEqual(antes.grantedFeatureCodes, ahora.grantedFeatureCodes)) {
+    diferencias.push({ salida: 'grantedFeatureCodes.lista', negocio: venueId, codigo: '—', tipo: 'distinto' })
+  }
+  for (const [lado, info] of [
+    ['antes', antes],
+    ['ahora', ahora],
+  ] as const) {
+    const t = info.accessObservedAt
+    const valida = typeof t === 'string' && !Number.isNaN(Date.parse(t)) && new Date(t).toISOString() === t && Date.parse(t) >= desde
+    if (!valida) diferencias.push({ salida: 'planInfo.accessObservedAt', negocio: venueId, codigo: lado, tipo: 'distinto' })
+  }
+  return diferencias
+}
 
 /** Compara dos mapas código → resultado: primero si concede, después si es idéntico. */
 function porCodigo<T>(
@@ -149,21 +226,9 @@ export async function diferenciasDelNegocio(
   )
   for (const [c, antes, ahora] of acceso) diferencias.push(...porConcesion('acceso', venueId, c, antes, ahora))
 
+  const desde = Date.now()
   const [infoAntes, info] = await Promise.all([anterior.getVenuePlanInfo(venueId), getVenuePlanInfo(venueId)])
-  for (const campo of ['tier', 'grandfathered', 'exempt', 'commercialPlanTier', 'accessSchemaVersion'] as const) {
-    if (!isDeepStrictEqual(infoAntes[campo], info[campo])) {
-      diferencias.push({ salida: `planInfo.${campo}`, negocio: venueId, codigo: '—', tipo: 'distinto' })
-    }
-  }
-  diferencias.push(
-    ...porCodigo(
-      'grantedFeatureCodes',
-      venueId,
-      enConjunto(infoAntes.grantedFeatureCodes ?? []),
-      enConjunto(info.grantedFeatureCodes ?? []),
-      r => r === true,
-    ),
-  )
+  diferencias.push(...diferenciasDelPlanInfo(venueId, infoAntes, info, desde))
 
   for (const [salida, opciones] of [
     ['baseTier', {}],
@@ -175,25 +240,7 @@ export async function diferenciasDelNegocio(
     }
   }
 
-  const portero = await Promise.all(
-    CODIGOS_DEL_PORTERO.map(
-      async c =>
-        [
-          c,
-          await decisionDelPortero(anterior.checkFeatureAccess, venueId, c),
-          await decisionDelPortero(checkFeatureAccess, venueId, c),
-        ] as const,
-    ),
-  )
-  diferencias.push(
-    ...porCodigo(
-      'portero',
-      venueId,
-      new Map(portero.map(([c, antes]) => [c, antes] as const)),
-      new Map(portero.map(([c, , ahora]) => [c, ahora] as const)),
-      r => r?.status === 200,
-    ),
-  )
+  diferencias.push(...(await diferenciasDelPortero(venueId, anterior.checkFeatureAccess, checkFeatureAccess)))
 
   const [metaAntes, metaAhora] = await Promise.all([anterior.getFeatureMetadataForVenue(venueId), getFeatureMetadataForVenue(venueId)])
   const daAccesoEnMeta = (m: unknown) => m != null && ['ACTIVE', 'TRIALING', 'GRACE_PERIOD'].includes((m as { state: string }).state)
