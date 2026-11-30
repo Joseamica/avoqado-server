@@ -123,6 +123,12 @@ export const DATABASE_JOB_SCHEDULES = {
   // sin la bandera la vuelta no hace nada. Segundo :39, libre en todo este archivo (en `origin/develop` y en los demás worktrees
   // también): los vecinos más cercanos son :38 (watchdog de pagos) y :40 (vencimiento de pedidos en línea), los dos cada 30 s.
   platformChargeDigest: '39 */15 * * * *',
+  // Planes editables B3: el aviso interno de cada mañana con las altas a medias de ayer. Cada 15 min todo el día (CDMX): el servicio
+  // sólo aparta y manda de 8:00 a 11:59 y a cualquier hora retoma lo que quedó a medias; fuera del servicio de producción, sin
+  // ALTAS_A_MEDIAS_SANDBOX, la vuelta no hace nada. Ningún segundo está libre en todos los minutos, así que va en el segundo :09 de
+  // los minutos 4, 19, 34 y 49: ese segundo sólo lo usa kdsArchiveClosedDay (minutos 7, 22, 37 y 52), y esos minutos quedan lejos
+  // del :00 de la estampida y de los */5 y */10.
+  altasAMedias: '9 4,19,34,49 * * * *',
   // Exportes en segundo plano: el cocinero mira la fila cada 30 s (además lo despierta cada pedido nuevo). Segundos :28/:58,
   // libres en todo el archivo el 3-nov (:39 ya era de platformChargeDigest).
   exportRunner: '28,58 * * * * *',

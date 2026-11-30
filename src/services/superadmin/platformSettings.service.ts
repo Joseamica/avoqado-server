@@ -120,9 +120,12 @@ export async function updatePlatformSettings(input: UpdatePlatformSettingsInput,
 export const MAXIMO_DE_DESTINATARIOS = 10
 const correoValido = z.string().email()
 
-/** Los destinatarios guardados. Sin renglón, `[]` (y no se crea nada: es una lectura). */
-export async function getDestinatariosDelAlta(): Promise<string[]> {
-  const fila = await prisma.platformSettings.findUnique({ where: { id: SINGLETON_ID }, select: { avisosDelAltaCorreos: true } })
+/**
+ * Los destinatarios guardados. Sin renglón, `[]` (y no se crea nada: es una lectura). `db` deja leerlos dentro de una transacción
+ * (el aviso de las altas a medias los relee bajo su candado).
+ */
+export async function getDestinatariosDelAlta(db: Pick<Prisma.TransactionClient, 'platformSettings'> = prisma): Promise<string[]> {
+  const fila = await db.platformSettings.findUnique({ where: { id: SINGLETON_ID }, select: { avisosDelAltaCorreos: true } })
   return fila?.avisosDelAltaCorreos ?? []
 }
 

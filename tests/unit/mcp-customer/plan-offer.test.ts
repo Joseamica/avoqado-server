@@ -1,9 +1,10 @@
 /**
- * Planes editables B1 (Task 10): las tres herramientas del MCP de la oferta de planes (`get_plan_offer`, `publish_plan_offer`,
- * `resolve_pending_plan_offer`). Sólo SUPERADMIN, sólo en el modo libre. Dinero que se LEE en pesos; la `entrada` que se publica
+ * Planes editables B1 (Task 10): las herramientas del MCP de la oferta de planes (`get_plan_offer`, `publish_plan_offer`,
+ * `resolve_pending_plan_offer` y, desde B3, `plan_offer_versions` y `signups_left_unfinished`). Sólo SUPERADMIN, sólo en el modo libre. Dinero que se LEE en pesos; la `entrada` que se publica
  * es la del editor (centavos SIN IVA) y el token de confirmación la ata junto con `expectedRevision`.
  */
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { z } from 'zod'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { configureToolCatalog, TOOL_EFFECTS } from '@/mcp/catalog'
@@ -21,6 +22,8 @@ import {
   reintentarPublicacion,
   vistaPreviaDeLaOferta,
 } from '@/services/billing/planOfferPublisher'
+import { versionesConResultados } from '@/services/billing/planOfferVersionsReport'
+import { altasAMediasDelDia } from '@/services/superadmin/altasAMedias.service'
 
 jest.mock('@/services/billing/planOfferPublisher', () => ({
   estadoDeLaOferta: jest.fn(),
@@ -30,8 +33,10 @@ jest.mock('@/services/billing/planOfferPublisher', () => ({
   descartarPublicacion: jest.fn(),
 }))
 jest.mock('@/mcp/audit', () => ({ auditMcpWrite: jest.fn() }))
+jest.mock('@/services/billing/planOfferVersionsReport', () => ({ PAGE_SIZE: 10, versionesConResultados: jest.fn() }))
+jest.mock('@/services/superadmin/altasAMedias.service', () => ({ altasAMediasDelDia: jest.fn() }))
 
-const TOOLS = ['get_plan_offer', 'publish_plan_offer', 'resolve_pending_plan_offer']
+const TOOLS = ['get_plan_offer', 'publish_plan_offer', 'resolve_pending_plan_offer', 'plan_offer_versions', 'signups_left_unfinished']
 const superadmin = {
   staffId: 'staff-1',
   activeOrg: 'org-1',
@@ -91,14 +96,16 @@ type Handler = (args: any) => Promise<any>
 function toolsFor(overrides: Partial<McpScope> = {}) {
   const handlers = new Map<string, Handler>()
   const descriptions = new Map<string, string>()
+  const shapes = new Map<string, z.ZodRawShape>()
   const server = {
     tool: (...args: any[]) => {
       handlers.set(args[0], args[args.length - 1])
       descriptions.set(args[0], args[1])
+      if (args.length === 4) shapes.set(args[0], args[2])
     },
   } as any
   registerPlanOfferTools(server, { ...superadmin, ...overrides })
-  return { handlers, descriptions }
+  return { handlers, descriptions, shapes }
 }
 const call = (name: string, args: object, overrides: Partial<McpScope> = {}) => toolsFor(overrides).handlers.get(name)!(args)
 const read = (value: any) => JSON.parse(value.content[0].text)
@@ -135,7 +142,7 @@ describe('catálogo', () => {
     }
   }
 
-  it('tools/list de un SUPERADMIN incluye las tres; la de un OWNER con mcp:write no', async () => {
+  it('tools/list de un SUPERADMIN incluye las cinco; la de un OWNER con mcp:write no', async () => {
     const nombres = await listar(superadmin)
     for (const t of TOOLS) expect(nombres).toContain(t)
     const owner = {
@@ -153,6 +160,8 @@ describe('catálogo', () => {
     expect(TOOL_EFFECTS.get_plan_offer).toBe('read')
     expect(TOOL_EFFECTS.publish_plan_offer).toBe('write')
     expect(TOOL_EFFECTS.resolve_pending_plan_offer).toBe('write')
+    expect(TOOL_EFFECTS.plan_offer_versions).toBe('read')
+    expect(TOOL_EFFECTS.signups_left_unfinished).toBe('read')
     for (const t of TOOLS) expect(DIRECTORY_TOOLS.has(t)).toBe(false)
   })
 
@@ -493,4 +502,151 @@ describe('los demás rechazos regresan como datos', () => {
       expect(r).toEqual({ ok: false, codigo, error: 'Motivo.', detalles: { x: 1 } })
     },
   )
+})
+
+describe('plan_offer_versions (B3)', () => {
+  const planVisto = (displayName: string, monthlyNetCents: number) => ({
+    displayName,
+    onSale: true,
+    requiresCard: true,
+    trialDays: 30,
+    monthlyNetCents,
+  })
+  const pagina = {
+    versiones: [
+      {
+        number: 2,
+        vigente: true,
+        desde: '2026-11-30T01:50:18.000Z',
+        hasta: null,
+        recortada: false,
+        publicadaPor: 'Beto Editor',
+        oferta: { FREE: { displayName: 'Gratis' }, PRO: planVisto('Pro', 79900), PREMIUM: planVisto('Premium', 139900) },
+        registros: 10,
+        enPrueba: 3,
+        pagan: { total: 2, pro: 1, premium: 1 },
+        enPausa: 1,
+        cobroRechazado: 1,
+        seQuedaronEnElAlta: 2,
+        pagaDeCada100: 20,
+      },
+    ],
+    total: 2,
+    page: 1,
+    pageSize: 10,
+  }
+  beforeEach(() => (versionesConResultados as jest.Mock).mockResolvedValue(pagina))
+
+  it('un negocio recibe la respuesta de forbidden() y no se consulta nada', async () => {
+    const r = read(await call('plan_offer_versions', {}, { isSuperAdmin: false }))
+    expect(r).toEqual({ ok: false, error: 'Solo Avoqado puede ver o cambiar la oferta de los planes.' })
+    expect(versionesConResultados).not.toHaveBeenCalled()
+  })
+
+  it('SUPERADMIN: la página pedida (1 por default), los conteos, cómo se cuenta y la oferta en pesos sin y con IVA', async () => {
+    const r = read(await call('plan_offer_versions', {}))
+    expect(versionesConResultados).toHaveBeenCalledWith({ page: 1 })
+    expect(r).toMatchObject({ ok: true, total: 2, page: 1, pageSize: 10 })
+    expect(r.comoSeCuenta).toMatch(/con las reglas del CRM/)
+    expect(r.comoSeCuenta).toMatch(/cobro rechazado que no se ha pagado van aparte/)
+    const v = r.versiones[0]
+    expect(v).toMatchObject({
+      number: 2,
+      vigente: true,
+      publicadaPor: 'Beto Editor',
+      registros: 10,
+      enPrueba: 3,
+      pagan: { total: 2, pro: 1, premium: 1 },
+      enPausa: 1,
+      cobroRechazado: 1,
+      seQuedaronEnElAlta: 2,
+      pagaDeCada100: 20,
+    })
+    expect(v.oferta.FREE).toEqual({ nombre: 'Gratis' })
+    expect(v.oferta.PRO).toEqual({
+      nombre: 'Pro',
+      enVenta: true,
+      pideTarjeta: true,
+      diasDePrueba: 30,
+      mensual: { sinIva: 799, conIva: 926.84 },
+    })
+    expect(v.oferta.PREMIUM.mensual).toEqual({ sinIva: 1399, conIva: 1622.84 })
+    sinCentavos(r)
+
+    await call('plan_offer_versions', { page: 2 })
+    expect(versionesConResultados).toHaveBeenLastCalledWith({ page: 2 })
+  })
+
+  it('una versión pasada que no se pudo leer sale con `oferta: null` y sus conteos', async () => {
+    const vieja = { ...pagina.versiones[0], number: 1, vigente: false, oferta: null }
+    ;(versionesConResultados as jest.Mock).mockResolvedValue({ ...pagina, versiones: [pagina.versiones[0], vieja] })
+    const r = read(await call('plan_offer_versions', {}))
+    expect(r.versiones[1]).toMatchObject({ number: 1, oferta: null, registros: 10 })
+    expect(r.versiones[0].oferta.PRO.mensual).toEqual({ sinIva: 799, conIva: 926.84 })
+  })
+
+  it('la página tiene el mismo techo que la ruta HTTP (100,000)', () => {
+    const forma = z.object(toolsFor().shapes.get('plan_offer_versions')!)
+    expect(forma.safeParse({ page: 100_000 }).success).toBe(true)
+    expect(forma.safeParse({ page: 100_001 }).success).toBe(false)
+  })
+
+  it('su descripción no habla de centavos y dice que sólo lee', () => {
+    const d = toolsFor().descriptions.get('plan_offer_versions')!
+    expect(d).toMatch(/Sólo lectura/)
+    expect(d).not.toMatch(/centavos/)
+  })
+})
+
+describe('signups_left_unfinished (B3)', () => {
+  const lista = {
+    altas: [
+      {
+        organizationId: 'corgaltasamedias000000001',
+        registradoEn: '2026-11-29T18:30:00.000Z',
+        nombre: 'Ana Prueba',
+        negocio: 'Café Luna',
+        giro: 'CAFE',
+        telefono: '5512345678',
+        whatsapp: 'https://wa.me/525512345678',
+        correo: 'dueno@ejemplo.test',
+        paso: 'Eligió el giro',
+        version: 3,
+        origen: 'landing_oferta',
+        fichaCrm: null,
+      },
+    ],
+    total: 1,
+  }
+  beforeEach(() => (altasAMediasDelDia as jest.Mock).mockResolvedValue(lista))
+  afterEach(() => jest.useRealTimers())
+
+  it('un negocio recibe la respuesta de forbidden() y no se consulta nada', async () => {
+    const r = read(await call('signups_left_unfinished', {}, { isSuperAdmin: false }))
+    expect(r).toEqual({ ok: false, error: 'Solo Avoqado puede ver o cambiar la oferta de los planes.' })
+    expect(altasAMediasDelDia).not.toHaveBeenCalled()
+  })
+
+  it('SUPERADMIN: la lista de ayer (CDMX) por default, o la del día pedido', async () => {
+    // 30-nov a las 00:30 de CDMX (06:30 UTC): «ayer» es el 29, no el 30 de UTC.
+    jest.useFakeTimers({ now: new Date('2026-11-30T06:30:00Z'), doNotFake: ['setImmediate', 'nextTick'] })
+    const r = read(await call('signups_left_unfinished', {}))
+    expect(altasAMediasDelDia).toHaveBeenCalledWith('2026-11-29')
+    expect(r).toEqual({ ok: true, dia: '2026-11-29', ...lista })
+
+    await call('signups_left_unfinished', { day: '2026-11-02' })
+    expect(altasAMediasDelDia).toHaveBeenLastCalledWith('2026-11-02')
+  })
+
+  it('un día que no existe se contesta como dato, sin consultar', async () => {
+    const r = read(await call('signups_left_unfinished', { day: '2026-02-30' }))
+    expect(r.ok).toBe(false)
+    expect(altasAMediasDelDia).not.toHaveBeenCalled()
+  })
+
+  it('su descripción dice que sólo lee y es sólo para Avoqado', () => {
+    const d = toolsFor().descriptions.get('signups_left_unfinished')!
+    expect(d).toMatch(/Sólo lectura/)
+    expect(d).toMatch(/Sólo para Avoqado/)
+  })
 })

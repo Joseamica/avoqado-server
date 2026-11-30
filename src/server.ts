@@ -74,6 +74,7 @@ import { crmDailyDigestJob } from './jobs/crm-daily-digest.job'
 import { crmGmailRepliesJob } from './jobs/crm-gmail-replies.job'
 import { crmSweepJob } from './jobs/crm-sweep.job'
 import { platformChargeDigestJob } from './jobs/platform-charge-digest.job'
+import { altasAMediasJob } from './jobs/altas-a-medias.job'
 import { kioskOutreachJob } from './jobs/kiosk-outreach.job'
 import { campaignSenderJob } from './jobs/campaign-sender.job'
 import { birthdaySweepJob } from './jobs/birthday-sweep.job'
@@ -345,6 +346,8 @@ const gracefulShutdown = async (signal: string) => {
       crmGmailRepliesJob.stop()
       // «Por cobrar»: el correo diario al founder y la generación de fechas por cobrar
       platformChargeDigestJob.stop()
+      // Planes editables B3: el aviso de cada mañana con las altas a medias
+      altasAMediasJob.stop()
 
       // Stop Mercado Pago marketplace jobs
       mercadoPagoTokenRefreshJob.stop()
@@ -745,6 +748,10 @@ const startApplication = async (retries = 3) => {
       // proceso, la generación de las fechas por cobrar. Va en el mismo bloque que el resto: con DEMO_MODE=true no corre. Fuera de
       // producción sólo trabaja con PLATFORM_CHARGES_SANDBOX=true (si no, la vuelta no hace nada).
       platformChargeDigestJob.start()
+      // Planes editables B3: el aviso interno de cada mañana con las altas a medias de ayer (de 8:00 a 11:59; cada 15 min retoma lo
+      // que quedó a medias). Mismo bloque: con DEMO_MODE=true no corre. Fuera del servicio de producción sólo trabaja con
+      // ALTAS_A_MEDIAS_SANDBOX=true y su buzón de prueba (si no, la vuelta no hace nada).
+      altasAMediasJob.start()
       // Channel renewal: refresh events.watch before 7-day expiry (every 12h)
       gcalChannelRenewalJob.start()
       // Horizon refresh: re-sync events newly inside the booking window (daily 04:00)
