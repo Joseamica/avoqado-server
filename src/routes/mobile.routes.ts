@@ -4897,6 +4897,20 @@ router.post(
   checkPermission('self-service:check-in'),
   kioskCheckInController.kioskReservationCheckIn,
 )
+// hz:d46b99a0 — pedir (o reenviar) el código de llegada: un solo código por reserva y clase, 3 entregas.
+router.post(
+  '/venues/:venueId/kiosk/reservations/:reservationId/code',
+  authenticateTokenMiddleware,
+  checkPermission('self-service:check-in'),
+  kioskCheckInController.kioskReservationCode,
+)
+// Codex r4 #1: confirmar con el código en su propia ruta (la de check-in por reserva queda como antes para apps viejas).
+router.post(
+  '/venues/:venueId/kiosk/reservations/:reservationId/code/confirm',
+  authenticateTokenMiddleware,
+  checkPermission('self-service:check-in'),
+  kioskCheckInController.kioskReservationCodeConfirm,
+)
 router.post(
   '/venues/:venueId/kiosk/check-in',
   authenticateTokenMiddleware,

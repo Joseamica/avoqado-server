@@ -35,7 +35,8 @@ function mkTx(row: Partial<any> = {}) {
   }
   return {
     // Codex r5 #1: el candado de la fila al empezar.
-    $queryRaw: jest.fn(async () => []),
+    // D1: el candado de la reserva devuelve su clase (el kiosco comprueba que no la movieron).
+    $queryRaw: jest.fn(async () => [{ id: 'res-1', classSessionId: null }]),
     reservation: {
       findFirst: jest.fn(async () => reservation),
       updateMany: jest.fn(async () => ({ count: 1 })),

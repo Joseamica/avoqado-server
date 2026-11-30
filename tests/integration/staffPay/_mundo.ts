@@ -134,7 +134,7 @@ export async function clase(
       partySize?: number
       confirmed?: boolean
       /** Asistencia verificada: cómo se demostró la llegada y quién la marcó (a mano / lista). */
-      checkInMethod?: 'QR' | 'PHONE' | 'STAFF' | 'KIOSK_LIST' | 'PASS'
+      checkInMethod?: 'QR' | 'PHONE' | 'STAFF' | 'KIOSK_LIST' | 'PASS' | 'KIOSK_CODE'
       checkedInByStaffId?: string
     }>
     venueId?: string

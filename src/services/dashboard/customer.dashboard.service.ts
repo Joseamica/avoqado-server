@@ -33,6 +33,7 @@ import {
   recordPendingPaymentShiftReconciliation,
   resolvePaymentShiftReconciliationEnabled,
 } from '../shared/paymentShiftClaim'
+import { phonesMatch } from '@/utils/phone'
 import { grantMarketingConsent, revokeMarketingConsent } from '@/services/customer/consent.service'
 import { NO_ES_COBRO_DEL_MOMENTO } from '../shared/porCobrar'
 import { notarDineroEnFolioCerradoEnTx } from '../shared/cuentaCancelada'
@@ -708,6 +709,13 @@ export async function updateCustomer(venueId: string, customerId: string, data: 
     }
   }
 
+  // El kiosco de llegadas confía en el contacto de la ficha salvo que el personal lo haya cambiado: la marca viaja en la MISMA
+  // escritura (sin relleno histórico; sin `performedBy` no hay persona que marcar).
+  const contactoCambiado =
+    !!performedBy &&
+    ((!!phone && !(existingCustomer.phone && phonesMatch(phone, existingCustomer.phone))) ||
+      (!!normalizedEmail && normalizedEmail !== existingNormalizedEmail))
+
   const updatedCustomer = await withDeadlockRetry(
     tx =>
       tx.customer.update({
@@ -715,6 +723,7 @@ export async function updateCustomer(venueId: string, customerId: string, data: 
         data: {
           email: normalizedEmail,
           phone,
+          ...(contactoCambiado && { contactEditedByStaffAt: new Date() }),
           firstName: data.firstName,
           lastName: data.lastName,
           birthDate: data.birthDate,

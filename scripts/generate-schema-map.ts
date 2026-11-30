@@ -566,6 +566,8 @@ const MODEL_TO_DOMAIN: Record<string, string> = {
   KioskCheckInChallenge: 'Reservations & Booking',
   KioskQrKey: 'Reservations & Booking',
   KioskCheckInOp: 'Reservations & Booking',
+  KioskCheckInCode: 'Reservations & Booking',
+  KioskCheckInCodeAttempt: 'Reservations & Booking',
   KioskCheckInAttempt: 'Reservations & Booking',
   KioskOutreachOutbox: 'Reservations & Booking',
   ReservationSettings: 'Reservations & Booking',

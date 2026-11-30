@@ -263,3 +263,53 @@ describe('getKioskPackCheckoutStatus', () => {
     expect(mockStripeCheckoutRetrieve).toHaveBeenCalledWith('cs_test_1', undefined, { stripeAccount: 'acct_1' })
   })
 })
+
+describe('createKioskPackCheckout · «El paquete cambió» (cotejo en la misma lectura que alimenta a Stripe)', () => {
+  const preparar = (pack: Record<string, unknown> = {}) => {
+    mocksDeVenta()
+    prismaMock.creditPack.findFirst.mockResolvedValue({ ...createMockPack(), ...pack } as any)
+    findCustomerIdByPhone.mockResolvedValue(null)
+  }
+  const kiosko = (shown?: { priceCents: number; validityDays: number | null }) =>
+    createKioskPackCheckout({ venueId: VENUE_ID, packId: PACK_ID, phone: PHONE, shown })
+
+  it('lo que enseñó coincide → crea la sesión y Stripe cobra shown.priceCents', async () => {
+    preparar()
+    await kiosko({ priceCents: 150000, validityDays: 30 })
+    expect(mockStripeCheckoutCreate.mock.calls[0][0].line_items[0].price_data.unit_amount).toBe(150000)
+  })
+
+  it('el precio cambió entre la lista y el pago → 409 KIOSK_PACK_CHANGED y Stripe no se llama', async () => {
+    preparar({ price: new Decimal(1800) })
+    await expect(kiosko({ priceCents: 150000, validityDays: 30 })).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'KIOSK_PACK_CHANGED',
+      message: 'El paquete cambió. Revísalo antes de pagar.',
+    })
+    expect(mockStripeCheckoutCreate).not.toHaveBeenCalled()
+  })
+
+  it('la vigencia cambió de 30 a 7 → 409 y Stripe no se llama', async () => {
+    preparar({ validityDays: 7 })
+    await expect(kiosko({ priceCents: 150000, validityDays: 30 })).rejects.toMatchObject({ statusCode: 409, code: 'KIOSK_PACK_CHANGED' })
+    expect(mockStripeCheckoutCreate).not.toHaveBeenCalled()
+  })
+
+  it('sin vigencia (null) contra null → pasa', async () => {
+    preparar({ validityDays: null })
+    await kiosko({ priceCents: 150000, validityDays: null })
+    expect(mockStripeCheckoutCreate).toHaveBeenCalledTimes(1)
+  })
+
+  it('app vieja sin `shown` → como hoy', async () => {
+    preparar({ price: new Decimal(1800), validityDays: 7 })
+    await kiosko()
+    expect(mockStripeCheckoutCreate).toHaveBeenCalledTimes(1)
+  })
+
+  it('el paquete se lee UNA sola vez en el camino del kiosco', async () => {
+    preparar()
+    await kiosko({ priceCents: 150000, validityDays: 30 })
+    expect(prismaMock.creditPack.findFirst).toHaveBeenCalledTimes(1)
+  })
+})

@@ -854,8 +854,10 @@ export async function handleResendWebhook(payload: ResendWebhookPayload) {
     // send has no CampaignDelivery row. Opens/clicks on those are noise, but a
     // bounce or a spam complaint is a reputation event — dropping it in silence
     // is how ~16 daily hard bounces went unnoticed until 2026-08-23. Log them
-    // with the recipient AND our own classification, so the line answers "was
-    // this a real customer, or seed data we should never have emailed?".
+    // with our own classification, so the line answers "was this a real
+    // customer, or seed data we should never have emailed?".
+    // hz:d46b99a0 · Codex r4 #7: sin el correo completo ni el asunto (el del kiosco lleva su código de llegada a la vista de los
+    // logs). Sólo el dominio; la dirección completa sigue en la supresión y en Resend, buscándola por `resendId`.
     if (REPUTATION_EVENTS.includes(type)) {
       const recipient = data.to?.[0] ?? null
       // Deliberately not "hard bounce": Resend reports most of ours as Transient,
@@ -864,13 +866,18 @@ export async function handleResendWebhook(payload: ResendWebhookPayload) {
       const label = type === 'email.complained' ? 'Spam complaint' : 'Bounce'
 
       logger.warn(`📧 [Resend] ${label} on a non-campaign email`, {
-        recipient,
+        recipientDomain:
+          recipient
+            ?.split('@')
+            .pop()
+            ?.replace(/[>\s].*$/, '')
+            .toLowerCase() ?? null,
         recipientClass: recipient ? classifyUndeliverable(recipient) : null,
         resendId,
-        subject: data.subject ?? null,
         bounceType: data.bounce?.type ?? null,
         bounceSubType: data.bounce?.subType ?? null,
-        bounceMessage: data.bounce?.message ?? null,
+        // El mensaje del servidor de correo suele repetir la dirección.
+        bounceMessage: data.bounce?.message?.replace(/[^\s<>"'@]+@/g, '•••@') ?? null,
       })
 
       // 🔴 `handled: false` a propósito. Con `true` el controlador daba el aviso por atendido y los demás carriles (campañas a

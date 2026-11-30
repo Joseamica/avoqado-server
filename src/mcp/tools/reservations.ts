@@ -703,7 +703,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'reservation_detail',
-    'Full detail of ONE reservation in a venue you can access, by its confirmation code: status, when (start/end), party size, guest (name/phone/email), the table or the ALL services booked (multi-service appointments return the full `services` list with per-service duration + price, not just the lead one) plus any picked add-on `modifiers`, deposit (amount, status, paid-at), check-in / no-show timestamps, how the arrival was proven (checkInMethod: QR = with her own phone, PHONE = typed her phone at the kiosk, STAFF = marked by hand with checkedInBy, KIOSK_LIST, PASS), special requests and internal notes. The drill-down after the reservations list. Answers "dame los detalles de la reserva ABC123". Does NOT expose payment-processor references. Pass venueId + confirmationCode.',
+    'Full detail of ONE reservation in a venue you can access, by its confirmation code: status, when (start/end), party size, guest (name/phone/email), the table or the ALL services booked (multi-service appointments return the full `services` list with per-service duration + price, not just the lead one) plus any picked add-on `modifiers`, deposit (amount, status, paid-at), check-in / no-show timestamps, how the arrival was proven (checkInMethod: QR = with her own phone, PHONE = typed her phone at the kiosk, STAFF = marked by hand with checkedInBy, KIOSK_CODE = typed the 2-digit code sent to her WhatsApp/email, KIOSK_LIST, PASS), special requests and internal notes. The drill-down after the reservations list. Answers "dame los detalles de la reserva ABC123". Does NOT expose payment-processor references. Pass venueId + confirmationCode.',
     {
       venueId: z.string().describe('Venue that owns the reservation (must be in your scope)'),
       confirmationCode: z.string().min(1).describe('The reservation confirmation code'),
@@ -777,7 +777,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
               : null,
           checkedInAt: r.checkedInAt?.toISOString() ?? null,
           // Asistencia verificada (16-nov): cómo se demostró la llegada. QR = con su celular · PHONE = tecleó su teléfono en el
-          // kiosco · STAFF = a mano (checkedInBy) · KIOSK_LIST = lista de una app vieja · PASS = pase · null = antes de esa fecha.
+          // kiosco · STAFF = a mano (checkedInBy) · KIOSK_CODE = tecleó el código de 2 dígitos que le llegó · KIOSK_LIST = lista de una app vieja · PASS = pase · null = antes de esa fecha.
           checkInMethod: r.checkInMethod ?? null,
           checkedInBy: r.checkedInBy ? [r.checkedInBy.firstName, r.checkedInBy.lastName].filter(Boolean).join(' ') : null,
           noShowAt: r.noShowAt?.toISOString() ?? null,
@@ -1230,7 +1230,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'class_session_detail',
-    'The roster of ONE class session in a venue you can access, by its sessionId (from list_class_sessions): the class, when, capacity / enrolled / available, the instructor, and the list of ATTENDEES (name, party size, status, confirmation code). Pass members (TotalPass/Wellhub) carry pass.provider, pass.visitStatus and, when the venue must confirm the arrival by hand, pass.awaitingVenueUntil. Answers "¿quién está inscrito en la clase de las 6?". Pass venueId + sessionId.',
+    'The roster of ONE class session in a venue you can access, by its sessionId (from list_class_sessions): the class, when, capacity / enrolled / available, the instructor, and the list of ATTENDEES (name, party size, status, confirmation code, checkInMethod = how the arrival was proven: QR, PHONE, STAFF, KIOSK_CODE = typed the 2-digit code sent to her WhatsApp/email, KIOSK_LIST, PASS; null if not arrived). Pass members (TotalPass/Wellhub) carry pass.provider, pass.visitStatus and, when the venue must confirm the arrival by hand, pass.awaitingVenueUntil. Answers "¿quién está inscrito en la clase de las 6?". Pass venueId + sessionId.',
     {
       venueId: z.string().describe('Venue that owns the session (must be in your scope)'),
       sessionId: z.string().min(1).describe('Class session id (from list_class_sessions)'),
@@ -1263,6 +1263,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
             partySize: r.partySize,
             status: r.status, // PENDING | CONFIRMED | CHECKED_IN
             confirmationCode: r.confirmationCode,
+            checkInMethod: r.checkInMethod ?? null,
             // Socio de un pase (TotalPass/Wellhub): proveedor, estado de su visita y, si el negocio confirma a mano,
             // hasta cuándo puede confirmarla. null = cliente propio.
             pass: r.aggregatorBooking
