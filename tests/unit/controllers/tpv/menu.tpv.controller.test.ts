@@ -36,7 +36,17 @@ const mockRes = () => {
   const r: any = {}
   r.status = jest.fn().mockReturnValue(r)
   r.json = jest.fn().mockReturnValue(r)
+  r.type = jest.fn().mockReturnValue(r)
+  r.send = jest.fn().mockReturnValue(r)
   return r
+}
+
+/** El cuerpo que salió: hz:bbfddc5d:D2 manda catálogo y menús ya convertidos (`res.type('json').send`), no con `res.json`. */
+const cuerpo = (res: any) => {
+  if (res.json.mock.calls.length) return res.json.mock.calls[0][0]
+  if (!res.send.mock.calls.length) return undefined
+  expect(res.type).toHaveBeenCalledWith('json')
+  return JSON.parse(res.send.mock.calls[0][0])
 }
 
 const getProductsMock = productService.getProducts as jest.Mock
@@ -76,7 +86,7 @@ describe('menu.tpv.controller — getProducts (mismo sobre que dashboard + catal
 
     expect(res.status).toHaveBeenCalledWith(200)
     // `catalogAt` es ADITIVO (Cobrar sin red, S1): lo demás queda idéntico al panel
-    const { catalogAt, ...resto } = res.json.mock.calls[0][0]
+    const { catalogAt, ...resto } = cuerpo(res)
     expect(typeof catalogAt).toBe('string')
     expect(resto).toEqual({
       message: 'Products for venue venue-a',
@@ -121,7 +131,7 @@ describe('menu.tpv.controller — getProducts · catalogAt (Cobrar sin red, S1)'
     const res = mockRes()
     const next = jest.fn()
     await (controller.getProducts as any)(req, res, next)
-    return { res, next, body: res.json.mock.calls[0]?.[0] }
+    return { res, next, body: cuerpo(res) }
   }
 
   beforeEach(() => {
@@ -194,7 +204,7 @@ describe('menu.tpv.controller — getProducts · catalogAt (Cobrar sin red, S1)'
 
     await getProductsHandler({ params: { venueId: 'venue-a' }, query: {}, correlationId: 'corr-1' } as any, res, jest.fn())
 
-    const body = res.json.mock.calls[0][0]
+    const body = cuerpo(res)
     expect(Object.keys(body).sort()).toEqual(['correlationId', 'data', 'message'])
   })
 })
@@ -267,7 +277,7 @@ describe('menu.tpv.controller — getMenus', () => {
     await controller.getMenus(req, res, next)
 
     expect(res.status).toHaveBeenCalledWith(200)
-    expect(res.json).toHaveBeenCalledWith([menu])
+    expect(cuerpo(res)).toEqual([menu])
     expect(next).not.toHaveBeenCalled()
   })
 

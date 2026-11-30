@@ -302,6 +302,50 @@ export async function listKdsOrders(
   return orders.map(o => conEstaciones(formatKdsOrderConVenta(o, o.orderId ? ventas.get(o.orderId) : undefined), estaciones))
 }
 
+/**
+ * hz:6ee38407:D2, regla D: los folios de esta estación que la cocina terminó (`kitchenDoneAt`) o que se archivaron en la última
+ * hora. La tablet retira sus copias locales (las que llegaron sólo por WiFi) de esos folios: si no, una comanda terminada en otra
+ * pantalla reaparecería como «sólo local». Viaja APARTE del arreglo de comandas, que no cambia de forma.
+ */
+export const KDS_CERRADAS_RECIENTES_MAX = 200
+
+export async function listCerradasRecientes(venueId: string, stationId?: string): Promise<string[]> {
+  const desde = new Date(Date.now() - RECIENTES_VENTANA_MS)
+  const consulta = async (
+    statuses: KdsOrderStatus[],
+    extra: Prisma.KdsOrderWhereInput,
+    orderBy: Prisma.KdsOrderOrderByWithRelationInput[],
+  ) =>
+    prisma.kdsOrder.findMany({
+      where: { ...(await filtroDelTablero(venueId, statuses, stationId)), sourceKey: { not: null }, ...extra },
+      select: { sourceKey: true },
+      orderBy,
+      take: KDS_CERRADAS_RECIENTES_MAX,
+    })
+  // Dos consultas y no un OR: cada una entra por un índice que ya existe (sin migración).
+  const [archivadas, terminadas] = await Promise.all([
+    // `@@index([archivedAt, status, createdAt])`: sólo recorre lo archivado en la última hora.
+    consulta(VALID_STATUSES as KdsOrderStatus[], { archivedAt: { gte: desde } }, [{ archivedAt: 'desc' }, { id: 'desc' }]),
+    // `@@index([venueId, preparationVersion, status, id])`: sólo v1 lleva kitchenDoneAt.
+    // ponytail: ese índice no tiene la hora, así que recorre TODAS las v1 READY/COMPLETED del negocio (crecen con cada comanda con
+    // tiempos y no se borran) y filtra por `kitchenDoneAt`. Techo: las v1 terminadas de su historia. Arreglo:
+    // `@@index([venueId, kitchenDoneAt])` CONCURRENTLY en su propia migración.
+    consulta([KdsStatus.READY, KdsStatus.COMPLETED] as KdsOrderStatus[], { preparationVersion: 1, kitchenDoneAt: { gte: desde } }, [
+      { kitchenDoneAt: 'desc' },
+      { id: 'desc' },
+    ]),
+  ])
+  if (archivadas.length === KDS_CERRADAS_RECIENTES_MAX || terminadas.length === KDS_CERRADAS_RECIENTES_MAX) {
+    logger.warn('KDS: cerradasRecientes llegó al tope; la tablet puede conservar alguna copia local de más', {
+      venueId,
+      stationId,
+      archivadas: archivadas.length,
+      terminadas: terminadas.length,
+    })
+  }
+  return [...new Set([...archivadas, ...terminadas].map(f => f.sourceKey!))]
+}
+
 /** «Recientes»: las últimas terminadas, para deshacer un LISTO por error (spec 2026-09-27 §7). */
 export const KDS_RECENT_MAX = 20
 /**

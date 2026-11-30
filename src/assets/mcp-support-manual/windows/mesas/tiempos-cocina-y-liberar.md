@@ -1,6 +1,6 @@
 ---
 title: Liberar tiempos y la comanda que sale de la pantalla de cocina en el POS Windows
-description: Liberar el siguiente tiempo desde la caja o la cocina, cuándo sale la comanda de la pantalla de cocina y cómo regresarla.
+description: Liberar tiempos desde la caja o la cocina, cuándo sale la comanda de la pantalla de cocina, cómo terminarla de un toque y cómo regresarla.
 product: windows
 category: mesas
 task: tiempos-cocina-y-liberar
@@ -11,7 +11,7 @@ featureCode: TABLE_SERVICE
 gateKind: FEATURE
 versionMin: 2.25.55
 sourceRepo: avoqado-android
-sourceRef: 9ffba05b58cda839dd74906ede1cca3847653a42
+sourceRef: 19e09d27fcd1d12b9ace8d8d6d6a741a72916675
 keywords:
   - segundo tiempo
   - no me deja marcar el segundo tiempo
@@ -27,6 +27,14 @@ keywords:
   - ver preparación y liberar
   - esa estación no tiene impresora al liberar
   - la caja y la cocina liberaron al mismo tiempo
+  - terminar comanda
+  - ya no me deja cerrar las comandas
+  - hay que scrollear para ver las comandas actuales
+  - la comanda cambió revisa el tablero
+  - la caja todavía tiene que liberar
+  - terminar comanda gris sin conexión
+  - espera a que se sincronice
+  - no se pudo confirmar revisa el tablero
 ---
 
 ## Antes de empezar
@@ -38,8 +46,8 @@ En una mesa con tiempos (Primer, Segundo, Tercer tiempo…), lo *Inmediato* lleg
 1. Desde la caja: en *Más › Servicio y entregas* (o en la cuenta, *⋯* del tiempo › *Ver preparación y liberar*) toca *Liberar*, elige cuántos y confirma. Con impresora sale el ticket «LIBERAR»; con sólo pantalla, no.
 2. Para que la cocina libere: en el panel, *Configuración › Tiempos de servicio*, prende *La cocina puede liberar tiempos desde su pantalla* (viene apagado). La pantalla de cocina lo nota en un minuto.
 3. En *Más › Pantalla de cocina*, cada producto avanza con *Preparar* y *Marcar listo* (eliges cuántos); con el interruptor prendido también sale *Liberar*, sin ticket. Sin tiempos, un solo botón *Listo*.
-4. Cuando todos los productos quedan en «Listo» (o entregados o cancelados), la comanda sale sola de la pantalla y pasa a *Recientes* una hora. Si le queda algo retenido, se queda.
-5. Para regresarla si se marcó por error: en la pantalla de cocina toca *Recientes* y luego *Deshacer*. Lo que estaba «Listo» vuelve a «Preparando».
+4. Con todo «Listo» (o entregado o cancelado), la comanda sale sola a *Recientes* una hora. Desde la versión 2.25.62: *Terminar comanda* abajo de sus productos la quita de un toque; confirma con *Terminar*.
+5. Para regresarla si se marcó o se terminó por error: en la pantalla de cocina toca *Recientes* y luego *Deshacer*. Lo que estaba «Listo» vuelve a «Preparando».
 6. La entrega a la mesa se sigue marcando con *Entregar* en *Servicio y entregas*.
 
 ## Problemas frecuentes
@@ -51,6 +59,12 @@ En una mesa con tiempos (Primer, Segundo, Tercer tiempo…), lo *Inmediato* lleg
 - En *Servicio y entregas* un producto que se anuló aparece en unos segundos como «ANULADO · …» con «Anulado en la caja: ya no se prepara ni se entrega.», sin cerrar la hoja.
 - Si un producto va a dos estaciones (cocina y barra), la pantalla de cocina no ofrece *Liberar*: lo libera la caja desde *Servicio y entregas*, para las dos a la vez.
 - Comandas de días pasados que no se quitaban: las de una cuenta ya cobrada o anulada se archivan solas al terminar el día del negocio (a las 4:00 a. m., y al menos una hora después de su último cambio). Las de una cuenta todavía abierta se quedan.
+- *Terminar comanda* (y todo lo de *Terminar comanda* y *Deshacer* de abajo) existe desde la versión 2.25.62 del POS; con una anterior no sale el botón. Deja «Listo» todo lo que faltaba, también lo que espera su tiempo, y dice «Comanda terminada». No pide PIN: lo usa quien puede marcar listo. Sin tocarlo, una comanda con algo retenido se queda en la pantalla.
+- Después de *Terminar comanda*, *Deshacer* regresa como «Preparando» también lo que esperaba su tiempo.
+- No veo *Terminar comanda*: sólo sale en las comandas con tiempos que todavía tienen algo sin terminar, a quien puede marcar listo y con la app actualizada.
+- *Terminar comanda* se ve gris y dice «Espera a que se sincronice»: esa comanda tiene un cambio de esta pantalla que todavía no sube. Espera unos segundos con internet y vuelve a intentar.
+- Al terminar dice «La comanda cambió. Revisa el tablero.»: otra pantalla o la caja la cambió mientras la veías (por ejemplo, alguien tocó *Deshacer*). No se cambió nada: mira el tablero y vuelve a intentar si hace falta.
+- Al terminar dice «La caja todavía tiene que liberar: …»: ese producto se prepara en dos estaciones (cocina y barra) y su tiempo sigue retenido. Lo demás ya quedó listo; la caja lo libera desde *Servicio y entregas* y la comanda sigue en la pantalla mientras tanto.
 - *Deshacer* dice «Actualiza la app de la pantalla de cocina…»: esa tablet tiene una versión anterior; actualízala.
 - *Deshacer* dice «Esta comanda cambió desde que abriste Recientes»: ciérralo y vuelve a abrir *Recientes*.
 - *Deshacer* dice «Pasó más de una hora…»: después de una hora ya no se regresa desde *Recientes*; la caja puede corregir el producto desde *Servicio y entregas*.
@@ -58,6 +72,7 @@ En una mesa con tiempos (Primer, Segundo, Tercer tiempo…), lo *Inmediato* lleg
 ## Sin internet
 
 - *Preparar*, *Marcar listo* y *Liberar* (con el interruptor prendido) funcionan igual sin internet: se guardan en la tablet y suben solos. La comanda también sale de la pantalla al quedar todo listo.
-- *Recientes* y *Deshacer* necesitan internet.
+- *Recientes*, *Deshacer* y *Terminar comanda* necesitan internet. Sin internet, *Terminar comanda* se ve gris con «Sin conexión: márcala producto por producto o espera a que regrese la red»: *Preparar* y *Marcar listo* siguen funcionando.
+- Si la red se cae justo al tocar *Terminar*, sale «No se pudo confirmar. Revisa el tablero cuando vuelva la red.»: no se sabe si se terminó. Cuando regrese el internet, mira el tablero o *Recientes* antes de volver a tocarlo.
 - Si la caja libera sin internet y la pantalla de cocina tampoco le contesta por el WiFi del local, la hoja dice «Pendiente de sincronizar» y, si esa estación no tiene impresora, a los pocos segundos (menos de un minuto) dice «Esa estación no tiene impresora: revisa la configuración de impresoras.»: avisa a cocina. Al volver la red se libera una sola vez.
 - Si el negocio apaga el interruptor mientras la tablet de cocina está sin internet, lo que esa tablet libere ya no se acepta al volver la red: queda marcado para revisión y lo libera la caja.

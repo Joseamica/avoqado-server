@@ -3,6 +3,7 @@ import prisma from '../../utils/prismaClient'
 import * as menuCategoryService from '../../services/dashboard/menu.dashboard.service'
 import { buildProductsListResponse, opcionesDelListadoDeProductos } from '../dashboard/product.dashboard.controller'
 import { catalogoMovilCacheado, guardarCatalogoMovil, versionDelCatalogoMovil } from '../../services/mobile/catalogoMovil.cache'
+import { listaJsonEnTandas } from '../../utils/enTandas'
 
 /**
  * Menú, productos y categorías bajo `/tpv` (Plan B Task 5, 2026-07-27).
@@ -39,12 +40,9 @@ export const getProducts = async (req: Request, res: Response, next: NextFunctio
     let dataJson = version ? catalogoMovilCacheado(llave, version) : undefined
     if (dataJson === undefined) {
       const body = await buildProductsListResponse(req)
-      if (!version) {
-        res.status(200).json({ ...body, catalogAt })
-        return
-      }
-      dataJson = JSON.stringify(body.data, replacer)
-      guardarCatalogoMovil(llave, version, dataJson)
+      // hz:bbfddc5d:D2: en tandas; de un jalón, ~1,000 productos retenían el hilo. Sin versión no se guarda (se arma como antes).
+      dataJson = await listaJsonEnTandas(body.data, replacer)
+      if (version) guardarCatalogoMovil(llave, version, dataJson)
     }
     // Lo mismo que escribiría `res.json({ message, data, correlationId, catalogAt })`, sin volver a convertir `data`
     // (el replacer de la app va por llave: da lo mismo aplicarlo por partes). Sin correlationId, la llave no sale.
@@ -108,8 +106,11 @@ export async function getMenus(req: Request, res: Response, next: NextFunction):
     const { venueId } = req.params
 
     const menus = await menuCategoryService.getMenus(venueId)
-
-    res.status(200).json(menus)
+    // hz:bbfddc5d:D2: lo mismo que `res.json(menus)`, cediendo el hilo entre menú y menú.
+    res
+      .status(200)
+      .type('json')
+      .send(await listaJsonEnTandas(menus, req.app?.get('json replacer'), 1))
   } catch (error) {
     next(error)
   }

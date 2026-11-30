@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Jose Antonio Amieva",
-  "approvedAt": "2026-11-30T00:37:37.748Z",
-  "approvedHash": "eee900fb93590db3005b42799a10b8c798f1083906c9481665ecc34a619b03ba",
+  "approvedAt": "2026-11-29T23:01:31.594Z",
+  "approvedHash": "74c59a7c164bb3194d82d1207642c68c7d8436360aa27a6ee9be23a4f6f8f82e",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -68,7 +68,7 @@
       ]
     },
     "android/clientes/pantalla-del-cliente": {
-      "sha256": "62d713e4e4ccd8e84e070ca7b6d40796a4f3dc0c3f42c5743bd156a772539e6e",
+      "sha256": "e5e84ccf70f624ad277f1928c9cbef0fc3638801b940a2bf0be1092bbe2a790c",
       "requiredPermissions": []
     },
     "android/cobro/agregar-propina": {
@@ -234,7 +234,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/tiempos-cocina-y-liberar": {
-      "sha256": "7c788ee78ae1f48d3af78b7f8404972307200ebe4f0a67c592c9ed70c79e8257",
+      "sha256": "16546535fd451c6e7565ae8e2a3c80e90ff8be47d943d2bf1f4a5d5673c3c48c",
       "requiredPermissions": [
         "orders:read",
         "orders:update"
@@ -1391,7 +1391,7 @@
       ]
     },
     "windows/clientes/pantalla-del-cliente": {
-      "sha256": "c36adb0f9dfddae0b22b580e290570ec622132bc37ed9a576ffcdc2392a5d12e",
+      "sha256": "3bfff2b9b74c2ac6832893f0146945ff5afbc09058460e2d925da62177dd45dc",
       "requiredPermissions": []
     },
     "windows/cobro/agregar-propina": {
@@ -1556,7 +1556,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/tiempos-cocina-y-liberar": {
-      "sha256": "b33e58341c970908ee36c70e9a507db91f07d682b35c40e2663ef1f86f29d627",
+      "sha256": "7d9e08d5e9a3816fcd98c30b034c625eabab206095654aed530320694c26e828",
       "requiredPermissions": [
         "orders:read",
         "orders:update"

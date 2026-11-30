@@ -10,6 +10,7 @@ import { listProducts } from '@/controllers/mobile/product.mobile.controller'
 import { computeInventoryAvailability } from '@/services/dashboard/product.dashboard.service'
 import { toLegacyProductPayload } from '@/utils/legacyProductPayload'
 import { withVariantFields } from '@/services/product-variants/variantPayload'
+import { TANDA_DEL_CATALOGO } from '@/utils/enTandas'
 import {
   catalogoMovilCacheado,
   guardarCatalogoMovil,
@@ -76,6 +77,22 @@ async function pedir(venueId = 'v1') {
   return JSON.parse(await pedirTexto(venueId))
 }
 
+/**
+ * hz:bbfddc5d:D2: armar el catálogo es una consulta de ids (en orden) y luego las filas en tandas. Cada armado toma la
+ * siguiente lista (la última se repite); `armados()` cuenta las veces que se armó.
+ */
+function catalogo(...listas: any[][]) {
+  let actual: any[] = []
+  prismaMock.product.findMany.mockImplementation(async (arg: any) => {
+    if (arg.select) {
+      actual = listas.length > 1 ? listas.shift()! : listas[0]
+      return actual.map(p => ({ id: p.id }))
+    }
+    return actual.filter(p => arg.where.id.in.includes(p.id))
+  })
+}
+const armados = () => prismaMock.product.findMany.mock.calls.filter(([arg]: any[]) => arg.select).length
+
 describe('D6 — catálogo del POS: no se vuelve a armar si no cambió', () => {
   beforeEach(() => {
     vaciarCacheDelCatalogoMovil()
@@ -86,18 +103,18 @@ describe('D6 — catálogo del POS: no se vuelve a armar si no cambió', () => {
 
   it('dos bajadas seguidas con la misma versión leen los productos UNA sola vez', async () => {
     prismaMock.$queryRaw.mockResolvedValue([{ version: 'ver-1' }])
-    prismaMock.product.findMany.mockResolvedValue([producto('p1', '45'), producto('p2', '30.5')])
+    catalogo([producto('p1', '45'), producto('p2', '30.5')])
 
     await pedir()
     await pedir()
 
-    expect(prismaMock.product.findMany).toHaveBeenCalledTimes(1)
+    expect(armados()).toBe(1)
   })
 
   it('la respuesta reutilizada es idéntica, byte por byte, a la de antes; sólo catalogAt es la hora nueva', async () => {
     const productos = [producto('p1', '45'), producto('p2', '30.5')]
     prismaMock.$queryRaw.mockResolvedValue([{ version: 'ver-1' }])
-    prismaMock.product.findMany.mockResolvedValue(productos)
+    catalogo(productos)
 
     expect(await pedirTexto()).toBe(cuerpoDeAntes(productos, '2026-11-04T18:39:51.000Z'))
 
@@ -111,26 +128,26 @@ describe('D6 — catálogo del POS: no se vuelve a armar si no cambió', () => {
 
   it('si la versión cambió (un precio, el stock, un modificador), se vuelve a leer y sale lo nuevo', async () => {
     prismaMock.$queryRaw.mockResolvedValueOnce([{ version: 'ver-1' }]).mockResolvedValueOnce([{ version: 'ver-2' }])
-    prismaMock.product.findMany.mockResolvedValueOnce([producto('p1', '45')]).mockResolvedValueOnce([producto('p1', '50')])
+    catalogo([producto('p1', '45')], [producto('p1', '50')])
 
     expect((await pedir()).data[0].price).toBe('45')
     expect((await pedir()).data[0].price).toBe('50')
-    expect(prismaMock.product.findMany).toHaveBeenCalledTimes(2)
+    expect(armados()).toBe(2)
   })
 
   it('cada negocio tiene su propio catálogo, aunque la versión coincida', async () => {
     prismaMock.$queryRaw.mockResolvedValue([{ version: 'misma' }])
-    prismaMock.product.findMany.mockResolvedValueOnce([producto('a', '1')]).mockResolvedValueOnce([producto('b', '2')])
+    catalogo([producto('a', '1')], [producto('b', '2')])
 
     expect((await pedir('venue-a')).data[0].id).toBe('a')
     expect((await pedir('venue-b')).data[0].id).toBe('b')
     expect((await pedir('venue-a')).data[0].id).toBe('a')
-    expect(prismaMock.product.findMany).toHaveBeenCalledTimes(2)
+    expect(armados()).toBe(2)
   })
 
   it('guarda el JSON (texto), no los objetos de Prisma: los Decimal ocupaban hasta 30× su JSON (Codex r2 P2)', async () => {
     prismaMock.$queryRaw.mockResolvedValue([{ version: 'ver-1' }])
-    prismaMock.product.findMany.mockResolvedValue([producto('p1', '45')])
+    catalogo([producto('p1', '45')])
     await pedir()
     const guardado = catalogoMovilCacheado('v1', 'ver-1')
     expect(typeof guardado).toBe('string')
@@ -139,12 +156,12 @@ describe('D6 — catálogo del POS: no se vuelve a armar si no cambió', () => {
 
   it('si la versión no se puede leer, se arma como antes y no se guarda nada (la bajada nunca falla por la caché)', async () => {
     prismaMock.$queryRaw.mockRejectedValue(new Error('timeout'))
-    prismaMock.product.findMany.mockResolvedValue([producto('p1', '45')])
+    catalogo([producto('p1', '45')])
 
     await pedir()
     await pedir()
 
-    expect(prismaMock.product.findMany).toHaveBeenCalledTimes(2)
+    expect(armados()).toBe(2)
   })
 
   it('la versión se lee ANTES que los productos: un cambio a media lectura nunca queda guardado como «sin cambios»', async () => {
@@ -153,25 +170,43 @@ describe('D6 — catálogo del POS: no se vuelve a armar si no cambió', () => {
       orden.push('version')
       return [{ version: 'ver-1' }]
     })
-    prismaMock.product.findMany.mockImplementation(async () => {
-      orden.push('productos')
+    prismaMock.product.findMany.mockImplementation(async (arg: any) => {
+      orden.push(arg.select ? 'ids' : 'productos')
       return [producto('p1', '45')]
     })
     await pedir()
-    expect(orden).toEqual(['version', 'productos'])
+    expect(orden).toEqual(['version', 'ids', 'productos'])
   })
 
   it('D8: un POS que pide cada 5 min toda una noche sin cambios lo arma UNA vez (con vida de 30 min lo armaba cada 35)', async () => {
     // Medido en producción el 9-nov (Better Stack): La Galeterie pide cada 5 min; con vida de 30 min, la 7.ª bajada
     // volvía a armar todo (420–760 ms con el hilo retenido) aunque nada hubiera cambiado. La versión es la que manda.
     prismaMock.$queryRaw.mockResolvedValue([{ version: 'ver-1' }])
-    prismaMock.product.findMany.mockResolvedValue([producto('p1', '45')])
+    catalogo([producto('p1', '45')])
     const inicio = new Date('2026-11-09T02:03:22.000Z').getTime()
     for (let i = 0; i < 12 * 8; i++) {
       jest.setSystemTime(new Date(inicio + i * 5 * 60_000))
       await pedir()
     }
-    expect(prismaMock.product.findMany).toHaveBeenCalledTimes(1)
+    expect(armados()).toBe(1)
+  })
+
+  it('hz:bbfddc5d:D2 — 250 productos: se leen en tandas y el cuerpo sale idéntico, byte por byte, al de antes', async () => {
+    jest.useRealTimers() // entre tanda y tanda se cede el hilo con setImmediate
+    const productos = Array.from({ length: 250 }, (_, i) => producto(`p${i}`, `${10 + i}.5`))
+    prismaMock.$queryRaw.mockResolvedValue([{ version: 'ver-1' }])
+    catalogo(productos)
+
+    const texto = await pedirTexto()
+
+    const { catalogAt } = JSON.parse(texto)
+    expect(texto).toBe(cuerpoDeAntes(productos, catalogAt))
+    const tandas = prismaMock.product.findMany.mock.calls.filter(([arg]: any[]) => arg.include).map(([arg]: any[]) => arg)
+    expect(tandas).toHaveLength(Math.ceil(250 / TANDA_DEL_CATALOGO))
+    for (const t of tandas) {
+      expect(t.where.id.in.length).toBeLessThanOrEqual(TANDA_DEL_CATALOGO)
+      expect(t.where).toMatchObject({ venueId: 'v1', active: true, deletedAt: null })
+    }
   })
 })
 
