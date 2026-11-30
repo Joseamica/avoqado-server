@@ -143,6 +143,22 @@ it('si la pregunta por folios falla, cerradasRecientes conserva los cierres de l
   expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('folios'), expect.objectContaining({ venueId: 'venue-1' }))
 })
 
+// Codex r2 #1 (D4): con más de 20 repetidos, Express entrega los folios como objeto {"0": …, "1": …}.
+it('folios: más de 20 llegan como objeto y también se preguntan', async () => {
+  const muchos = Array.from({ length: 30 }, (_, i) => `round:${i}:st_cocina`)
+  await listKdsOrders(req({ stationId: 'st_cocina', finishVersion: '1', folios: { ...muchos } } as any), res(), jest.fn())
+  expect(mockFoliosCerrados).toHaveBeenLastCalledWith('venue-1', 'st_cocina', muchos, undefined)
+})
+
+// Codex r2 #3 (D4): si falla la consulta de la última hora, los cierres por folio sí llegan.
+it('si falla la consulta de la última hora, los folios cerrados sí llegan', async () => {
+  mockCerradas.mockRejectedValue(new Error('statement timeout'))
+  mockFoliosCerrados.mockResolvedValue(['round:b:st_cocina'])
+  const r = res()
+  await listKdsOrders(req({ stationId: 'st_cocina', finishVersion: '1', folios: ['round:b:st_cocina'] } as any), r, jest.fn())
+  expect(r.json.mock.calls[0][0].cerradasRecientes).toEqual(['round:b:st_cocina'])
+})
+
 it('folios: uno solo como texto vale; vacíos y de más de 200 caracteres se ignoran; a lo más 100', async () => {
   await listKdsOrders(req({ stationId: 'st_cocina', finishVersion: '1', folios: 'round:x:st_cocina' } as any), res(), jest.fn())
   expect(mockFoliosCerrados).toHaveBeenLastCalledWith('venue-1', 'st_cocina', ['round:x:st_cocina'], undefined)

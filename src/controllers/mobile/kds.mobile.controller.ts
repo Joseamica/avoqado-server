@@ -71,13 +71,24 @@ export const listKdsOrders = async (req: Request, res: Response, next: NextFunct
     // hz:6ee38407:D4: las copias locales (sólo por WiFi) que el tablero no le devolvió a la tablet; el SERVIDOR dice cuáles ya cerró,
     // sin ventana de tiempo. Hasta 100, de texto y de hasta 200 caracteres; lo demás se ignora.
     const foliosCrudos = req.query.folios
-    const folios = (Array.isArray(foliosCrudos) ? foliosCrudos : foliosCrudos === undefined ? [] : [foliosCrudos])
+    // Codex r2 #1: con más de 20 repetidos, Express (qs, arrayLimit 20) los entrega como objeto {"0": …, "1": …}.
+    const listaDeFolios = Array.isArray(foliosCrudos)
+      ? foliosCrudos
+      : foliosCrudos && typeof foliosCrudos === 'object'
+        ? Object.values(foliosCrudos)
+        : foliosCrudos === undefined
+          ? []
+          : [foliosCrudos]
+    const folios = listaDeFolios
       .filter((f): f is string => typeof f === 'string' && f.length > 0 && f.length <= 200)
       .slice(0, kdsMobileService.KDS_FOLIOS_POR_PREGUNTA_MAX)
+    // Codex r2 #3 / r1 #6: cada consulta falla por su cuenta y lo que sí se leyó llega; si no se leyó nada, el campo no va.
     const cerradas = conCerradas
       ? Promise.all([
-          kdsMobileService.listCerradasRecientes(venueId, estacion),
-          // Codex r1 #6: su falla no se lleva los cierres de la última hora.
+          kdsMobileService.listCerradasRecientes(venueId, estacion).catch(error => {
+            logger.warn('KDS: no se pudo leer cerradasRecientes; el tablero sale sin ese campo', { venueId, stationId: estacion, error })
+            return undefined
+          }),
           folios.length
             ? kdsMobileService.listFoliosCerrados(venueId, estacion, folios, status as string | undefined).catch(error => {
                 logger.warn('KDS: no se pudo preguntar por los folios locales; salen sólo los cierres recientes', {
@@ -88,12 +99,9 @@ export const listKdsOrders = async (req: Request, res: Response, next: NextFunct
                 return [] as string[]
               })
             : [],
-        ])
-          .then(([recientes, deFolios]) => [...new Set([...recientes, ...deFolios])])
-          .catch(error => {
-            logger.warn('KDS: no se pudo leer cerradasRecientes; el tablero sale sin ese campo', { venueId, stationId: estacion, error })
-            return undefined
-          })
+        ]).then(([recientes, deFolios]) =>
+          recientes === undefined && deFolios.length === 0 ? undefined : [...new Set([...(recientes ?? []), ...deFolios])],
+        )
       : undefined
     const [orders, total] = await Promise.all([
       page

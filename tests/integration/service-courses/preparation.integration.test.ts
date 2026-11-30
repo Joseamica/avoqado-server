@@ -738,7 +738,9 @@ describe('hz:6ee38407:D2 · POST /kds/orders/:id/finish', () => {
       select: { sourceKey: true },
     })
     const { sourceKey: folioActivo } = await prisma.kdsOrder.findUniqueOrThrow({ where: { id: activa.rows[0].kdsOrderId } })
-    const pide = [kdsCerrada.sourceKey!, folioActivo!, 'round:no-existe:x'].map(f => `&folios=${encodeURIComponent(f)}`).join('')
+    // Codex r2 #1: más de 20 folios (Express los entrega como objeto) también se preguntan.
+    const relleno = Array.from({ length: 25 }, (_, i) => `round:no-existe-${i}:x`)
+    const pide = [...relleno, kdsCerrada.sourceKey!, folioActivo!, 'round:no-existe:x'].map(f => `&folios=${encodeURIComponent(f)}`).join('')
     const sinPreguntar = await tablero(stations[0])
     expect(sinPreguntar.cerradasRecientes).not.toContain(kdsCerrada.sourceKey)
     const conPregunta = await tablero(stations[0], pide)
