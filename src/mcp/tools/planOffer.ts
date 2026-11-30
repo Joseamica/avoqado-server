@@ -1,6 +1,6 @@
 /**
  * La oferta de los planes (Pro y Premium) desde el MCP: leerla, publicar una versión nueva y resolver una pendiente
- * (planes editables B1, Task 10).
+ * (planes editables B1, Task 10), y cuántos se registraron con cada versión y dónde están hoy (B3, `plan_offer_versions`).
  *
  * 🔴 SOLO SUPERADMIN, con defensa doble: `registerLaunchCampaignTools` sólo se registra para superadmin y cada manejador lo vuelve a
  * comprobar. Es la oferta de PLATAFORMA (lo que se le cobra a todos los negocios), no datos de un local.
@@ -25,6 +25,7 @@ import {
   type EstadoDeLaOferta,
 } from '@/services/billing/planOfferPublisher'
 import { brutoDeNeto, type PlanOfferDefinition, type PlanOfferInput, type PlanPagado } from '@/services/billing/planOffer'
+import { versionesConResultados, type PlanVisto, type VersionConResultados } from '@/services/billing/planOfferVersionsReport'
 
 const SOLO_AVOQADO = 'Solo Avoqado puede ver o cambiar la oferta de los planes.'
 const confirm = z.boolean().optional().describe('true sólo después de revisar y aceptar la vista previa')
@@ -108,6 +109,25 @@ function planesEnPesos(definition: PlanOfferDefinition) {
   return planes
 }
 
+const COMO_SE_CUENTA =
+  'Cuenta a quienes se registraron mientras regía cada versión y dónde están HOY, con las reglas del CRM. Pagan = cobra mensualidad Pro o Premium hoy en alguna sucursal; una pausa de retención o un cobro rechazado en gracia van aparte. No dice por qué se fue quien ya no tiene plan.'
+
+const planVistoEnPesos = (p: PlanVisto) => ({
+  nombre: p.displayName,
+  enVenta: p.onSale,
+  pideTarjeta: p.requiresCard,
+  diasDePrueba: p.trialDays,
+  mensual: dinero(p.monthlyNetCents, brutoDeNeto(p.monthlyNetCents)),
+})
+
+/** Una versión de la tabla con su oferta en pesos (sin y con IVA); los conteos van tal cual. */
+function versionEnPesos({ oferta, ...resto }: VersionConResultados) {
+  return {
+    ...resto,
+    oferta: { FREE: { nombre: oferta.FREE.displayName }, PRO: planVistoEnPesos(oferta.PRO), PREMIUM: planVistoEnPesos(oferta.PREMIUM) },
+  }
+}
+
 const RECHAZOS = new Set([
   'PLAN_EDIT_DISABLED',
   'PLAN_OFFER_STALE',
@@ -166,6 +186,17 @@ export function registerPlanOfferTools(server: McpServer, scope: McpScope): void
     async () => {
       if (!scope.isSuperAdmin) return forbidden()
       return text({ ok: true, ...estadoEnPesos(await estadoDeLaOferta()) })
+    },
+  )
+
+  server.tool(
+    'plan_offer_versions',
+    'Las versiones publicadas de la oferta de los planes, 10 por página (la 1 trae las más nuevas): cuándo rigió cada una, quién la publicó, lo que ofrecía (por plan: nombre, si estaba en venta, si la prueba pedía tarjeta, días de prueba y mensual sin y con IVA, en pesos MXN) y, de quienes se registraron mientras regía, cuántos están hoy en prueba, pagan Pro o Premium, en pausa, con un cobro rechazado, se quedaron en el alta, y cuántos pagan de cada 100. La primera versión cuenta sólo sus últimos 30 días. Sólo lectura. Sólo para Avoqado.',
+    { page: z.number().int().min(1).optional().describe('Página de 10 versiones; la 1 (default) trae las más nuevas') },
+    async ({ page }) => {
+      if (!scope.isSuperAdmin) return forbidden()
+      const r = await versionesConResultados({ page: page ?? 1 })
+      return text({ ok: true, comoSeCuenta: COMO_SE_CUENTA, ...r, versiones: r.versiones.map(versionEnPesos) })
     },
   )
 

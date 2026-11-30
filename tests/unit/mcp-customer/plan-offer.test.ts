@@ -1,6 +1,6 @@
 /**
- * Planes editables B1 (Task 10): las tres herramientas del MCP de la oferta de planes (`get_plan_offer`, `publish_plan_offer`,
- * `resolve_pending_plan_offer`). Sólo SUPERADMIN, sólo en el modo libre. Dinero que se LEE en pesos; la `entrada` que se publica
+ * Planes editables B1 (Task 10): las herramientas del MCP de la oferta de planes (`get_plan_offer`, `publish_plan_offer`,
+ * `resolve_pending_plan_offer` y, desde B3, `plan_offer_versions`). Sólo SUPERADMIN, sólo en el modo libre. Dinero que se LEE en pesos; la `entrada` que se publica
  * es la del editor (centavos SIN IVA) y el token de confirmación la ata junto con `expectedRevision`.
  */
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
@@ -21,6 +21,7 @@ import {
   reintentarPublicacion,
   vistaPreviaDeLaOferta,
 } from '@/services/billing/planOfferPublisher'
+import { versionesConResultados } from '@/services/billing/planOfferVersionsReport'
 
 jest.mock('@/services/billing/planOfferPublisher', () => ({
   estadoDeLaOferta: jest.fn(),
@@ -30,8 +31,9 @@ jest.mock('@/services/billing/planOfferPublisher', () => ({
   descartarPublicacion: jest.fn(),
 }))
 jest.mock('@/mcp/audit', () => ({ auditMcpWrite: jest.fn() }))
+jest.mock('@/services/billing/planOfferVersionsReport', () => ({ PAGE_SIZE: 10, versionesConResultados: jest.fn() }))
 
-const TOOLS = ['get_plan_offer', 'publish_plan_offer', 'resolve_pending_plan_offer']
+const TOOLS = ['get_plan_offer', 'publish_plan_offer', 'resolve_pending_plan_offer', 'plan_offer_versions']
 const superadmin = {
   staffId: 'staff-1',
   activeOrg: 'org-1',
@@ -135,7 +137,7 @@ describe('catálogo', () => {
     }
   }
 
-  it('tools/list de un SUPERADMIN incluye las tres; la de un OWNER con mcp:write no', async () => {
+  it('tools/list de un SUPERADMIN incluye las cuatro; la de un OWNER con mcp:write no', async () => {
     const nombres = await listar(superadmin)
     for (const t of TOOLS) expect(nombres).toContain(t)
     const owner = {
@@ -153,6 +155,7 @@ describe('catálogo', () => {
     expect(TOOL_EFFECTS.get_plan_offer).toBe('read')
     expect(TOOL_EFFECTS.publish_plan_offer).toBe('write')
     expect(TOOL_EFFECTS.resolve_pending_plan_offer).toBe('write')
+    expect(TOOL_EFFECTS.plan_offer_versions).toBe('read')
     for (const t of TOOLS) expect(DIRECTORY_TOOLS.has(t)).toBe(false)
   })
 
@@ -493,4 +496,84 @@ describe('los demás rechazos regresan como datos', () => {
       expect(r).toEqual({ ok: false, codigo, error: 'Motivo.', detalles: { x: 1 } })
     },
   )
+})
+
+describe('plan_offer_versions (B3)', () => {
+  const planVisto = (displayName: string, monthlyNetCents: number) => ({
+    displayName,
+    onSale: true,
+    requiresCard: true,
+    trialDays: 30,
+    monthlyNetCents,
+  })
+  const pagina = {
+    versiones: [
+      {
+        number: 2,
+        vigente: true,
+        desde: '2026-11-30T01:50:18.000Z',
+        hasta: null,
+        recortada: false,
+        publicadaPor: 'Beto Editor',
+        oferta: { FREE: { displayName: 'Gratis' }, PRO: planVisto('Pro', 79900), PREMIUM: planVisto('Premium', 139900) },
+        registros: 10,
+        enPrueba: 3,
+        pagan: { total: 2, pro: 1, premium: 1 },
+        enPausa: 1,
+        cobroRechazado: 1,
+        seQuedaronEnElAlta: 2,
+        pagaDeCada100: 20,
+      },
+    ],
+    total: 2,
+    page: 1,
+    pageSize: 10,
+  }
+  beforeEach(() => (versionesConResultados as jest.Mock).mockResolvedValue(pagina))
+
+  it('un negocio recibe la respuesta de forbidden() y no se consulta nada', async () => {
+    const r = read(await call('plan_offer_versions', {}, { isSuperAdmin: false }))
+    expect(r).toEqual({ ok: false, error: 'Solo Avoqado puede ver o cambiar la oferta de los planes.' })
+    expect(versionesConResultados).not.toHaveBeenCalled()
+  })
+
+  it('SUPERADMIN: la página pedida (1 por default), los conteos, cómo se cuenta y la oferta en pesos sin y con IVA', async () => {
+    const r = read(await call('plan_offer_versions', {}))
+    expect(versionesConResultados).toHaveBeenCalledWith({ page: 1 })
+    expect(r).toMatchObject({ ok: true, total: 2, page: 1, pageSize: 10 })
+    expect(r.comoSeCuenta).toMatch(/con las reglas del CRM/)
+    expect(r.comoSeCuenta).toMatch(/cobro rechazado en gracia van aparte/)
+    const v = r.versiones[0]
+    expect(v).toMatchObject({
+      number: 2,
+      vigente: true,
+      publicadaPor: 'Beto Editor',
+      registros: 10,
+      enPrueba: 3,
+      pagan: { total: 2, pro: 1, premium: 1 },
+      enPausa: 1,
+      cobroRechazado: 1,
+      seQuedaronEnElAlta: 2,
+      pagaDeCada100: 20,
+    })
+    expect(v.oferta.FREE).toEqual({ nombre: 'Gratis' })
+    expect(v.oferta.PRO).toEqual({
+      nombre: 'Pro',
+      enVenta: true,
+      pideTarjeta: true,
+      diasDePrueba: 30,
+      mensual: { sinIva: 799, conIva: 926.84 },
+    })
+    expect(v.oferta.PREMIUM.mensual).toEqual({ sinIva: 1399, conIva: 1622.84 })
+    sinCentavos(r)
+
+    await call('plan_offer_versions', { page: 2 })
+    expect(versionesConResultados).toHaveBeenLastCalledWith({ page: 2 })
+  })
+
+  it('su descripción no habla de centavos y dice que sólo lee', () => {
+    const d = toolsFor().descriptions.get('plan_offer_versions')!
+    expect(d).toMatch(/Sólo lectura/)
+    expect(d).not.toMatch(/centavos/)
+  })
 })
