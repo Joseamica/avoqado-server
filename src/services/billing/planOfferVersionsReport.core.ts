@@ -38,8 +38,11 @@ export function versionDeLaFecha(ventanas: Ventana[], fecha: Date): number | nul
   return v ? v.number : null
 }
 
-/** Dónde está hoy un registro; lo decide el SQL (dirección C) y aquí sólo se cuenta. */
-export type ResultadoDeHoy = 'PAUSA' | 'PAGA_PREMIUM' | 'PAGA_PRO' | 'PRUEBA' | 'ALTA' | 'RESTO'
+/**
+ * Dónde está hoy un registro; lo decide el SQL (dirección C) y aquí sólo se cuenta. `COBRO_RECHAZADO` = su plan está en la
+ * gracia de un cobro que falló: es un registro, pero no paga (r3 #3).
+ */
+export type ResultadoDeHoy = 'PAUSA' | 'PAGA_PREMIUM' | 'PAGA_PRO' | 'PRUEBA' | 'COBRO_RECHAZADO' | 'ALTA' | 'RESTO'
 /** Una fila por (versión, resultado) que devuelve el SQL. */
 export interface FilaDeConteo {
   number: number
@@ -51,6 +54,7 @@ export interface Conteo {
   enPrueba: number
   pagan: { total: number; pro: number; premium: number }
   enPausa: number
+  cobroRechazado: number
   seQuedaronEnElAlta: number
   pagaDeCada100: number | null
 }
@@ -63,12 +67,13 @@ export function armarConteos(numeros: number[], filas: FilaDeConteo[]): Map<numb
     const pro = de('PAGA_PRO')
     const premium = de('PAGA_PREMIUM')
     const total = pro + premium
-    const registros = de('PAUSA') + total + de('PRUEBA') + de('ALTA') + de('RESTO')
+    const registros = de('PAUSA') + total + de('PRUEBA') + de('COBRO_RECHAZADO') + de('ALTA') + de('RESTO')
     out.set(number, {
       registros,
       enPrueba: de('PRUEBA'),
       pagan: { total, pro, premium },
       enPausa: de('PAUSA'),
+      cobroRechazado: de('COBRO_RECHAZADO'),
       seQuedaronEnElAlta: de('ALTA'),
       pagaDeCada100: registros === 0 ? null : Math.round((100 * total) / registros),
     })

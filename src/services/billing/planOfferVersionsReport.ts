@@ -1,0 +1,191 @@
+/**
+ * Planes editables B3 (Task 2): la tabla «Versiones» del SUPERADMIN. Por cada versión publicada de la oferta, cuántos se
+ * registraron mientras regía (su ventana: `ventanasDeVersiones`) y dónde están HOY, con las reglas del CRM (dirección C).
+ *
+ * Dónde está hoy cada organización se decide POR SUCURSAL real y después se junta (r3 #3-#5):
+ * - paga = una fila clásica del plan con suscripción, en su ventana, sin fin, fuera de la gracia de cobranza y sin una pausa
+ *   vigente de ESA suscripción; o la concesión comercial de ese nivel en esa sucursal (`concesionComercialSql`);
+ * - en pausa = la fila clásica en su ventana con esa pausa; cobro rechazado = la fila clásica con suscripción en la gracia;
+ * - en prueba = una fila del plan en su ventana, con fin todavía por llegar y fuera de la gracia;
+ * - si no, se quedó en el alta (`altaPendienteSql`) o el resto.
+ *
+ * Versiones y conteos se leen en UNA transacción `RepeatableRead`: publicar a media lectura no mezcla dos fotos (r3 #6).
+ * Dinero: centavos SIN IVA (la forma de la oferta); el MCP los pasa a pesos.
+ */
+import { Prisma } from '@prisma/client'
+import prisma from '../../utils/prismaClient'
+import { utcTs, utcTsOrNull } from '../../utils/sqlDates'
+import { altaPendienteSql, concesionComercialSql, ventanaDeAccesoSql } from '../crm/clientFacts'
+import { REAL_VENUE_SQL } from '../crm/realVenueSql'
+import { registroContableSql } from '../superadmin/registrosDelAlta'
+import { numeroDeLaVigente, ofertaRota, planOfferDefinition, type PlanPagadoDeLaVersion } from './planOffer'
+import { armarConteos, ventanasDeVersiones, type Conteo, type FilaDeConteo } from './planOfferVersionsReport.core'
+
+export const PAGE_SIZE = 10
+
+export interface PlanVisto {
+  displayName: string
+  onSale: boolean
+  requiresCard: boolean
+  trialDays: number
+  monthlyNetCents: number
+}
+export interface VersionConResultados extends Conteo {
+  number: number
+  vigente: boolean
+  desde: string
+  hasta: string | null
+  recortada: boolean
+  /** El nombre de quien la publicó (en la v1, quien sembró la oferta). */
+  publicadaPor: string | null
+  oferta: { FREE: { displayName: string }; PRO: PlanVisto; PREMIUM: PlanVisto }
+}
+export interface VersionesConResultados {
+  versiones: VersionConResultados[]
+  total: number
+  page: number
+  pageSize: number
+}
+
+/** Una fila de plan (`vf`) de la sucursal `v` con alguno de esos códigos, que además cumple `condicion`. */
+const filaDelPlan = (codigos: Prisma.Sql, condicion: Prisma.Sql) => Prisma.sql`EXISTS (
+  SELECT 1 FROM "VenueFeature" vf JOIN "Feature" ft ON ft."id" = vf."featureId"
+  WHERE vf."venueId" = v."id" AND ft."code" IN (${codigos}) AND ${condicion}
+)`
+const codigoDe = (tier: 'PRO' | 'PREMIUM') => (tier === 'PREMIUM' ? Prisma.sql`'PLAN_PREMIUM'` : Prisma.sql`'PLAN_PRO'`)
+const LOS_DOS_PLANES = Prisma.sql`'PLAN_PRO', 'PLAN_PREMIUM'`
+
+/** Una sucursal real de `o` cumple `condicion` (sobre `v`). */
+const algunaSucursal = (condicion: Prisma.Sql) =>
+  Prisma.sql`EXISTS (SELECT 1 FROM "Venue" v WHERE v."organizationId" = o."id" AND ${REAL_VENUE_SQL} AND (${condicion}))`
+
+/**
+ * Dónde está HOY `o` (un `ResultadoDeHoy`), sobre el alias `o`. Se exporta también para que la integración vea a cada
+ * organización por separado. Siempre uno de los siete: cada pregunta es un `EXISTS` (nunca NULL).
+ */
+export function resultadoDeHoySql(now: Date): Prisma.Sql {
+  // La pausa de retención de ESA sucursal y ESA suscripción, todavía sin reanudar (la escribe `applyRetentionOffer`).
+  const pausaVigente = Prisma.sql`EXISTS (
+    SELECT 1 FROM "ActivityLog" al
+    WHERE al."venueId" = v."id" AND al."action" = 'PLAN_RETENTION_PAUSE'
+      AND al."data"->>'subscriptionId' = vf."stripeSubscriptionId"
+      AND ((al."data"->>'resumesAt')::timestamptz AT TIME ZONE 'UTC') > ${utcTs(now)}
+  )`
+  const fueraDeLaGracia = Prisma.sql`(vf."gracePeriodEndsAt" IS NULL OR vf."gracePeriodEndsAt" < ${utcTs(now)})`
+  const conSuscripcion = Prisma.sql`vf."stripeSubscriptionId" IS NOT NULL AND ${ventanaDeAccesoSql('vf', now)}`
+  const paga = (tier: 'PRO' | 'PREMIUM') =>
+    algunaSucursal(Prisma.sql`${filaDelPlan(
+      codigoDe(tier),
+      Prisma.sql`${conSuscripcion} AND vf."endDate" IS NULL AND ${fueraDeLaGracia} AND NOT ${pausaVigente}`,
+    )}
+      OR ${concesionComercialSql('v', now, tier)}`)
+  const pausada = algunaSucursal(filaDelPlan(LOS_DOS_PLANES, Prisma.sql`${conSuscripcion} AND ${pausaVigente}`))
+  // Una fila en la gracia vigente siempre está en su ventana; pedirla deja fuera una fila apagada con una gracia vieja.
+  const enGracia = algunaSucursal(filaDelPlan(LOS_DOS_PLANES, Prisma.sql`${conSuscripcion} AND vf."gracePeriodEndsAt" >= ${utcTs(now)}`))
+  const prueba = algunaSucursal(
+    filaDelPlan(LOS_DOS_PLANES, Prisma.sql`${ventanaDeAccesoSql('vf', now)} AND vf."endDate" >= ${utcTs(now)} AND ${fueraDeLaGracia}`),
+  )
+  return Prisma.sql`(CASE
+    WHEN ${paga('PREMIUM')} THEN 'PAGA_PREMIUM'
+    WHEN ${paga('PRO')} THEN 'PAGA_PRO'
+    WHEN ${pausada} THEN 'PAUSA'
+    WHEN ${enGracia} THEN 'COBRO_RECHAZADO'
+    WHEN ${prueba} THEN 'PRUEBA'
+    WHEN ${altaPendienteSql()} THEN 'ALTA'
+    ELSE 'RESTO' END)`
+}
+
+const PUBLICADAS = {
+  status: { in: ['PUBLISHED', 'SUPERSEDED'] as Array<'PUBLISHED' | 'SUPERSEDED'> },
+  number: { not: null },
+  publishedAt: { not: null },
+} satisfies Prisma.PlanOfferVersionWhereInput
+
+const planVisto = (p: PlanPagadoDeLaVersion): PlanVisto => ({
+  displayName: p.displayName,
+  onSale: p.onSale,
+  requiresCard: p.requiresCard,
+  trialDays: p.trialDays,
+  monthlyNetCents: p.monthly.netCents,
+})
+
+/** Una página (10 versiones, la más nueva primero) con su total y los conteos de cada una. */
+export async function versionesConResultados(opts: { page: number; now?: Date }): Promise<VersionesConResultados> {
+  const { page } = opts
+  const now = opts.now ?? new Date()
+  const esRegistro = await registroContableSql()
+  return prisma.$transaction(
+    async tx => {
+      const total = await tx.planOfferVersion.count({ where: PUBLICADAS })
+      const filas = await tx.planOfferVersion.findMany({
+        where: PUBLICADAS,
+        orderBy: { number: 'desc' },
+        skip: (page - 1) * PAGE_SIZE,
+        take: PAGE_SIZE,
+        select: { id: true, number: true, publishedAt: true, publishedById: true, definition: true },
+      })
+      if (!filas.length) return { versiones: [], total, page, pageSize: PAGE_SIZE }
+
+      // `PUBLICADAS` garantiza número y fecha.
+      const delaPagina = filas.map(f => ({ ...f, number: f.number!, publishedAt: f.publishedAt! }))
+      const siguiente = await tx.planOfferVersion.findFirst({
+        where: { ...PUBLICADAS, number: { not: null, gt: delaPagina[0].number } },
+        orderBy: { number: 'asc' },
+        select: { number: true, publishedAt: true },
+      })
+      const vigente = await numeroDeLaVigente(tx)
+      const ventanas = ventanasDeVersiones(
+        [...delaPagina].reverse(),
+        siguiente ? { number: siguiente.number!, publishedAt: siguiente.publishedAt! } : null,
+        now,
+      )
+
+      // ponytail: un agregado por página de 10 versiones; si un día pesa, precalcular por organización.
+      const valores = Prisma.join(ventanas.map(w => Prisma.sql`(${w.number}::int, ${utcTs(w.desde)}, ${utcTsOrNull(w.hasta)})`))
+      const conteo = await tx.$queryRaw<FilaDeConteo[]>(Prisma.sql`
+        SELECT w."number", r."resultado", COUNT(*)::int AS "n"
+        FROM (VALUES ${valores}) AS w("number", "desde", "hasta")
+        JOIN "Organization" o ON o."createdAt" >= w."desde" AND (w."hasta" IS NULL OR o."createdAt" < w."hasta")
+        CROSS JOIN LATERAL (SELECT ${resultadoDeHoySql(now)} AS "resultado") r
+        WHERE ${esRegistro}
+        GROUP BY w."number", r."resultado"`)
+      const conteos = armarConteos(
+        ventanas.map(w => w.number),
+        conteo,
+      )
+
+      const autores = [...new Set(delaPagina.map(f => f.publishedById).filter((id): id is string => !!id))]
+      const personas = autores.length
+        ? await tx.staff.findMany({
+            where: { id: { in: autores } },
+            select: { id: true, firstName: true, lastName: true },
+            take: autores.length,
+          })
+        : []
+      const nombre = new Map(personas.map(p => [p.id, `${p.firstName} ${p.lastName}`.trim()]))
+      const ventana = new Map(ventanas.map(w => [w.number, w]))
+
+      const versiones = delaPagina.map((f): VersionConResultados => {
+        const leida = planOfferDefinition.safeParse(f.definition)
+        if (!leida.success) throw ofertaRota(f.id, leida.error.issues.map(i => `${i.path.join('.')}: ${i.message}`).join('; '))
+        const w = ventana.get(f.number)!
+        return {
+          number: f.number,
+          vigente: f.number === vigente,
+          desde: w.desde.toISOString(),
+          hasta: w.hasta ? w.hasta.toISOString() : null,
+          recortada: w.recortada,
+          publicadaPor: f.publishedById ? (nombre.get(f.publishedById) ?? null) : null,
+          oferta: {
+            FREE: { displayName: leida.data.FREE.displayName },
+            PRO: planVisto(leida.data.PRO),
+            PREMIUM: planVisto(leida.data.PREMIUM),
+          },
+          ...conteos.get(f.number)!,
+        }
+      })
+      return { versiones, total, page, pageSize: PAGE_SIZE }
+    },
+    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+  )
+}

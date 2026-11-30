@@ -4,6 +4,7 @@
  * found by a search and can be brought back. Exact domains only: `noavoqado.io` is a prospect.
  */
 const TEST_DOMAINS = new Set(['avoqado.io', 'resend.dev'])
+export const DOMINIOS_DE_PRUEBA = [...TEST_DOMAINS]
 
 export function esCorreoDePrueba(email: string | null | undefined): boolean {
   const clean = email?.trim().toLowerCase() ?? ''

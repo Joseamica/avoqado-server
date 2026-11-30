@@ -67,6 +67,7 @@ describe('planOfferVersionsReport.core', () => {
       enPrueba: 4,
       pagan: { total: 3, pro: 2, premium: 1 },
       enPausa: 1,
+      cobroRechazado: 0,
       seQuedaronEnElAlta: 20,
       pagaDeCada100: 10,
     })
@@ -75,9 +76,30 @@ describe('planOfferVersionsReport.core', () => {
       enPrueba: 0,
       pagan: { total: 0, pro: 0, premium: 0 },
       enPausa: 0,
+      cobroRechazado: 0,
       seQuedaronEnElAlta: 0,
       pagaDeCada100: null,
     })
     expect(m.has(9)).toBe(false)
+  })
+
+  it('armarConteos: un cobro rechazado en gracia es un registro, pero no paga ni sube «de cada 100»', () => {
+    const m = armarConteos(
+      [3],
+      [
+        { number: 3, resultado: 'PAGA_PRO', n: 1 },
+        { number: 3, resultado: 'COBRO_RECHAZADO', n: 2 },
+        { number: 3, resultado: 'RESTO', n: 1 },
+      ],
+    )
+    expect(m.get(3)).toEqual({
+      registros: 4,
+      enPrueba: 0,
+      pagan: { total: 1, pro: 1, premium: 0 },
+      enPausa: 0,
+      cobroRechazado: 2,
+      seQuedaronEnElAlta: 0,
+      pagaDeCada100: 25,
+    })
   })
 })
