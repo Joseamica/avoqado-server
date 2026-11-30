@@ -1012,15 +1012,6 @@ export async function refreshAccessToken(refreshToken: string, requestedVenueId?
       })
     }
     newRefreshToken = resultado.sucesor
-
-    // La sesión vive en la sucursal donde está el aparato. Al cambiar de sucursal, el token ya salía de la
-    // nueva pero la Session seguía anotada en la de entrada, y «Cambiar usuario» (`switchUserByPin`, que exige
-    // que coincidan) contestaba «PIN incorrecto» con el PIN correcto: dueño con varias sucursales, 30-nov.
-    // También corrige, en su siguiente renovación, a las sesiones que ya quedaron atoradas así. Una sesión PIN
-    // no se mueve: está anclada a su sucursal a propósito (arriba).
-    if (session.authMethod !== AuthMethod.PIN && session.venueId !== selectedVenue.venueId) {
-      await prisma.session.updateMany({ where: { id: session.id, revokedAt: null }, data: { venueId: selectedVenue.venueId } })
-    }
   }
 
   logger.info(`🔐 [MOBILE AUTH] Token refreshed for: ${staff.email}`)

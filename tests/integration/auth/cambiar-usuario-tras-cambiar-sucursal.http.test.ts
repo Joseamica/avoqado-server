@@ -7,7 +7,7 @@
  * Session seguía anotada en la de entrada.
  *
  * Recorrido: entrar con correo (la sesión nace en la sucursal A) → renovar pidiendo la B → «Cambiar usuario» en la B con
- * el PIN de alguien de la B → 200, y la sesión de quien entra queda en la B.
+ * el PIN de alguien de la B → 200, y la sesión de quien entra queda en la B. La sesión del dueño se queda anotada en la A.
  */
 import type { Server } from 'http'
 import { StaffRole } from '@prisma/client'
@@ -83,7 +83,8 @@ it('entra en una sucursal, se cambia a la otra y «Cambiar usuario» con el PIN 
   // 2. Cambiar de sucursal en el POS = renovar pidiendo la otra.
   const cambio = await request(server).post('/api/v1/mobile/auth/refresh').set('X-Device-Id', APARATO).send({ refreshToken: login.body.refreshToken, venueId: otra })
   expect(cambio.status).toBe(200)
-  expect((await prisma.session.findUniqueOrThrow({ where: { id: sessionId } })).venueId).toBe(otra)
+  // La fila de la sesión se queda donde nació, a propósito («sacar esta tablet» la busca ahí).
+  expect((await prisma.session.findUniqueOrThrow({ where: { id: sessionId } })).venueId).toBe(entrada)
 
   // 3. «Cambiar usuario» en la sucursal a la que se cambió, con el PIN de su gerente.
   const relevo = await request(server)

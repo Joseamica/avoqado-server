@@ -261,8 +261,15 @@ describe('switchUserByPin — cierres de la auditoría (2026-08-30)', () => {
     expect(createSessionMock).not.toHaveBeenCalled()
   })
 
-  it('🔴 la sesión saliente tiene que ser de ESTE venue, y estar viva', async () => {
-    mockPrisma.session.findUnique.mockResolvedValue({ id: SESION_ACTUAL, venueId: 'otro_venue', deviceId: APARATO, revokedAt: null })
+  it('🔴 una sesión que entró por PIN sólo releva en SU venue, y la saliente tiene que estar viva', async () => {
+    // Una sesión PIN está anclada a su sucursal (no puede renovarse hacia otra): tampoco releva en otra.
+    mockPrisma.session.findUnique.mockResolvedValue({
+      id: SESION_ACTUAL,
+      venueId: 'otro_venue',
+      deviceId: APARATO,
+      revokedAt: null,
+      authMethod: AuthMethod.PIN,
+    })
     await expect(llamar()).rejects.toThrow()
 
     mockPrisma.session.findUnique.mockResolvedValue({ id: SESION_ACTUAL, venueId: VENUE, deviceId: APARATO, revokedAt: new Date() })
@@ -272,6 +279,24 @@ describe('switchUserByPin — cierres de la auditoría (2026-08-30)', () => {
     await expect(llamar()).rejects.toThrow()
 
     expect(createSessionMock).not.toHaveBeenCalled()
+  })
+
+  it('🔑 quien entró con contraseña en otra sucursal y se cambió a ésta SÍ releva aquí (dueño con varias sucursales, 30-nov)', async () => {
+    // Producción, 30-nov: el dueño entró en una sucursal, se cambió a otra en el POS (la renovación lo permite a una
+    // sesión de contraseña) y «Cambiar usuario» con el PIN correcto del gerente de ESTA decía «PIN incorrecto»,
+    // porque la sesión seguía anotada en la de entrada. La ruta ya exige que quien llama pertenezca a esta sucursal.
+    mockPrisma.session.findUnique.mockResolvedValue({
+      id: SESION_ACTUAL,
+      venueId: 'otro_venue',
+      deviceId: APARATO,
+      revokedAt: null,
+      authMethod: AuthMethod.PASSWORD,
+    })
+
+    await expect(llamar()).resolves.toHaveProperty('accessToken')
+    expect(createSessionMock).toHaveBeenCalledWith(
+      expect.objectContaining({ venueId: VENUE, authMethod: AuthMethod.PIN, parentSessionId: SESION_ACTUAL, deviceId: APARATO }),
+    )
   })
 
   it.each(['SUSPENDED', 'ADMIN_SUSPENDED', 'CLOSED'])('🔴 [P1] un venue %s no puede acuñar tokens nuevos por PIN', async estado => {
