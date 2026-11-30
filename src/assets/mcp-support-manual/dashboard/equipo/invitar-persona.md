@@ -1,6 +1,6 @@
 ---
-title: Invitar a una persona al equipo en el panel
-description: Invita a alguien al equipo por correo, o dale acceso sólo a la terminal con un PIN, desde RH › Personas en el panel.
+title: Agregar a una persona al equipo en el panel
+description: Agrega a alguien desde RH › Personas con un PIN (entra hoy a la terminal y al POS) o con su correo (le llega una invitación al panel).
 product: dashboard
 category: equipo
 task: invitar-persona
@@ -8,28 +8,35 @@ requiredPermissions:
   - teams:read
   - teams:invite
 sourceRepo: avoqado-web-dashboard
-sourceRef: 1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a
+sourceRef: d91bf87025ae41f10f3aff1ee558b8a03b5be72a
 keywords:
   - invitar empleado
   - agregar mesero
   - dar de alta empleado
   - invitar miembro
+  - agregar al equipo
+  - agregar sin correo
+  - no tiene correo
+  - no me deja poner 8 números
 ---
 
 ## Antes de empezar
 
-El menú ahora se llama *RH* (antes *Equipo*). Necesitas permiso para ver el equipo y para invitar.
+El menú ahora se llama *RH* (antes *Equipo*). Necesitas permiso para ver el equipo y para agregar personas.
 
 ## Pasos
 
-1. En *RH* › *Personas*, toca *Invitar Miembro*.
-2. Elige *Con correo* (entra con su correo) o *Solo TPV* (entra con PIN, sin correo).
-3. Escribe el *Nombre* y el *Apellido* y elige el *Rol*. Con correo, escribe el *Correo del invitado*; con *Solo TPV*, el *PIN de acceso* de 4 a 10 dígitos.
-4. Toca *Enviar Invitación*.
+1. En *RH* › *Personas*, toca *Agregar al equipo*.
+2. Escribe el *Nombre* y el *Apellido* y elige el *Rol*.
+3. Con PIN: escribe el *PIN*, sólo números, de 4 a 10 pero no de 8 (la terminal usa 8 para el acceso de soporte). Entra hoy a la terminal y al POS, sin correo, y no entra al panel.
+4. Con correo: deja el PIN vacío y escribe el *Correo (opcional)*. Le llega una invitación para entrar al panel.
+5. Escribe sólo uno. Si llenas los dos, el formulario dice «Escribe sólo uno» y te deja *Quitar el correo* o *Quitar el PIN*.
+6. Toca *Agregar al equipo* (con PIN) o *Mandar invitación* (con correo).
 
 ## Problemas frecuentes
 
-- Si al tocar *Invitar Miembro* sale «Llegaste al límite de tu plan Gratis», el plan Gratis permite 2 usuarios: para invitar a más hay que mejorar el plan.
+- Si al tocar *Agregar al equipo* sale «Llegaste al límite de tu plan Gratis», el plan Gratis permite 2 usuarios: para agregar a más hay que mejorar el plan.
+- Si la persona no tiene correo o no sabe usarlo, agrégala con PIN.
 - Con correo, «Invitación enviada» quiere decir que la invitación quedó creada: el panel no confirma que el correo haya llegado.
 - Si ya hay una invitación pendiente para ese correo, el panel ofrece volver a enviarla.
 - Si sale «Error», el aviso trae la razón; si no la trae, dice «Error al enviar la invitación».

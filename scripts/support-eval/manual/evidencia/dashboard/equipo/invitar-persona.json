@@ -1,13 +1,13 @@
 {
   "pagina": "dashboard/equipo/invitar-persona",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a",
+  "sourceRef": "d91bf87025ae41f10f3aff1ee558b8a03b5be72a",
   "version": "main",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 1302,
+      "linea": 1267,
       "cita": "title: t('rh:menu.title', { defaultValue: 'RH' }),"
     },
     {
@@ -19,7 +19,7 @@
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 681,
+      "linea": 697,
       "cita": "title: t('rh:menu.people', { defaultValue: 'Personas' }),"
     },
     {
@@ -31,115 +31,169 @@
     {
       "paso": 1,
       "archivo": "src/pages/Team/Teams.tsx",
-      "linea": 912,
+      "linea": 910,
       "cita": "{t('header.inviteButton')}"
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/team.json",
-      "linea": 99,
-      "cita": "\"inviteButton\": \"Invitar Miembro\","
+      "linea": 126,
+      "cita": "\"inviteButton\": \"Agregar al equipo\","
     },
     {
       "paso": 2,
       "archivo": "src/pages/Team/components/InviteTeamMemberForm.tsx",
-      "linea": 565,
-      "cita": "{t('invite.typeEmail', { defaultValue: 'Con correo' })}"
-    },
-    {
-      "paso": 2,
-      "archivo": "src/pages/Team/components/InviteTeamMemberForm.tsx",
-      "linea": 568,
-      "cita": "{t('invite.typeEmailDesc', { defaultValue: 'Enviar invitación por email' })}"
-    },
-    {
-      "paso": 2,
-      "archivo": "src/pages/Team/components/InviteTeamMemberForm.tsx",
-      "linea": 587,
-      "cita": "{t('invite.typeTpvOnly', { defaultValue: 'Solo TPV' })}"
-    },
-    {
-      "paso": 2,
-      "archivo": "src/pages/Team/components/InviteTeamMemberForm.tsx",
-      "linea": 590,
-      "cita": "{t('invite.typeTpvOnlyDesc', { defaultValue: 'Acceso con PIN, sin correo' })}"
-    },
-    {
-      "paso": 3,
-      "archivo": "src/pages/Team/components/InviteTeamMemberForm.tsx",
-      "linea": 644,
+      "linea": 635,
       "cita": "<Label htmlFor=\"firstName\">{t('invite.firstNameLabel')} *</Label>"
     },
     {
-      "paso": 3,
+      "paso": 2,
       "archivo": "src/locales/es/team.json",
-      "linea": 52,
+      "linea": 53,
       "cita": "\"firstNameLabel\": \"Nombre\","
     },
     {
-      "paso": 3,
+      "paso": 2,
+      "archivo": "src/pages/Team/components/InviteTeamMemberForm.tsx",
+      "linea": 641,
+      "cita": "<Label htmlFor=\"lastName\">{t('invite.lastNameLabel')} *</Label>"
+    },
+    {
+      "paso": 2,
       "archivo": "src/locales/es/team.json",
-      "linea": 53,
+      "linea": 54,
       "cita": "\"lastNameLabel\": \"Apellido\","
     },
     {
-      "paso": 3,
+      "paso": 2,
+      "archivo": "src/pages/Team/components/InviteTeamMemberForm.tsx",
+      "linea": 649,
+      "cita": "<Label>{t('invite.roleLabel')} *</Label>"
+    },
+    {
+      "paso": 2,
       "archivo": "src/locales/es/team.json",
-      "linea": 54,
+      "linea": 55,
       "cita": "\"roleLabel\": \"Rol\","
     },
     {
       "paso": 3,
       "archivo": "src/pages/Team/components/InviteTeamMemberForm.tsx",
-      "linea": 616,
-      "cita": "<Label htmlFor=\"email\">{t('invite.emailLabel')} *</Label>"
+      "linea": 737,
+      "cita": "<Label htmlFor=\"pin\">{t('invite.una.pinLabel')}</Label>"
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/team.json",
-      "linea": 51,
-      "cita": "\"emailLabel\": \"Correo del invitado\","
+      "linea": 104,
+      "cita": "\"pinLabel\": \"PIN\","
     },
     {
       "paso": 3,
-      "archivo": "src/pages/Team/components/InviteTeamMemberForm.tsx",
-      "linea": 730,
-      "cita": "<Label htmlFor=\"pin\">{t('invite.pinLabel', { defaultValue: 'PIN de acceso' })} *</Label>"
+      "archivo": "src/utils/pin.ts",
+      "linea": 11,
+      "cita": "if (!/^\\d{4,10}$/.test(pin)) return textos?.formato ?? PIN_FORMATO_MOTIVO"
     },
     {
       "paso": 3,
-      "archivo": "src/pages/Team/components/InviteTeamMemberForm.tsx",
-      "linea": 155,
-      "cita": "pin: inviteType === 'tpv-only' ? z.string().regex(/^\\d{4,10}$/, t('invite.validation.pinFormat')) : z.string().optional(),"
+      "archivo": "src/utils/pin.ts",
+      "linea": 12,
+      "cita": "if (pin.length === 8) return textos?.ocho ?? PIN_DE_8_MOTIVO"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/utils/pin.ts",
+      "linea": 3,
+      "cita": "export const PIN_DE_8_MOTIVO = 'Un PIN de 8 números no sirve: la terminal lo usa para el acceso de soporte. Usa 4 a 7, 9 o 10.'"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/team.json",
+      "linea": 105,
+      "cita": "\"pinHelp\": \"Con PIN entra hoy a la terminal y al POS, sin correo.\","
     },
     {
       "paso": 4,
-      "archivo": "src/pages/Team/Teams.tsx",
-      "linea": 931,
-      "cita": "t('invite.sendButton')"
+      "archivo": "src/pages/Team/components/InviteTeamMemberForm.tsx",
+      "linea": 754,
+      "cita": "<Label htmlFor=\"email\">{t('invite.una.emailLabel')}</Label>"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/team.json",
-      "linea": 59,
-      "cita": "\"sendButton\": \"Enviar Invitación\","
+      "linea": 106,
+      "cita": "\"emailLabel\": \"Correo (opcional)\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/team.json",
+      "linea": 107,
+      "cita": "\"emailHelp\": \"Para que entre al panel: le llega una invitación.\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/pages/Team/components/InviteTeamMemberForm.tsx",
+      "linea": 780,
+      "cita": "<p className=\"text-sm\">{t('invite.una.ambos')}</p>"
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/team.json",
+      "linea": 108,
+      "cita": "\"ambos\": \"Escribe sólo uno. Con PIN entra hoy a la terminal y al POS, sin correo. Con correo le llega una invitación para entrar al panel.\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/team.json",
+      "linea": 109,
+      "cita": "\"quitarCorreo\": \"Quitar el correo\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/team.json",
+      "linea": 110,
+      "cita": "\"quitarPin\": \"Quitar el PIN\","
+    },
+    {
+      "paso": 6,
+      "archivo": "src/pages/Team/components/InviteTeamMemberDialog.tsx",
+      "linea": 41,
+      "cita": "t('invite.una.submitEmail')"
+    },
+    {
+      "paso": 6,
+      "archivo": "src/pages/Team/components/InviteTeamMemberDialog.tsx",
+      "linea": 43,
+      "cita": "t('invite.una.submitPin')"
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/team.json",
+      "linea": 99,
+      "cita": "\"submitPin\": \"Agregar al equipo\","
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/team.json",
+      "linea": 100,
+      "cita": "\"submitEmail\": \"Mandar invitación\","
     }
   ],
   "permisos": [
     {
       "permiso": "teams:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 554
+      "linea": 570
     },
     {
       "permiso": "teams:invite",
       "archivo": "src/pages/Team/Teams.tsx",
-      "linea": 905
+      "linea": 903
     },
     {
       "permiso": "teams:invite",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 8120
+      "linea": 8180
     }
   ],
   "plan": [],
@@ -148,62 +202,67 @@
     {
       "ruta": "Antes: el menú se llama RH (antes Equipo)",
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 1298
+      "linea": 1263
     },
     {
-      "ruta": "Problema: con el tope, Invitar Miembro abre el aviso",
+      "ruta": "Problema: con el tope, Agregar al equipo abre el aviso",
       "archivo": "src/pages/Team/Teams.tsx",
-      "linea": 909
+      "linea": 907
     },
     {
       "ruta": "Problema: título del aviso",
       "archivo": "src/locales/es/team.json",
-      "linea": 106
+      "linea": 133
     },
     {
       "ruta": "Problema: texto del aviso",
       "archivo": "src/locales/es/team.json",
-      "linea": 107
+      "linea": 134
     },
     {
       "ruta": "Problema: el SERVIDOR contesta éxito aunque el correo no salga (emailSent)",
       "archivo": "avoqado-server/src/services/dashboard/team.dashboard.service.ts",
-      "linea": 788
+      "linea": 813
     },
     {
       "ruta": "Problema: el envío devuelve false si falla",
       "archivo": "avoqado-server/src/services/email.service.ts",
-      "linea": 741
+      "linea": 637
     },
     {
       "ruta": "Problema: el panel muestra éxito sin mirar emailSent",
       "archivo": "src/pages/Team/components/InviteTeamMemberForm.tsx",
-      "linea": 367
+      "linea": 433
     },
     {
       "ruta": "Problema: texto Invitación enviada",
       "archivo": "src/locales/es/team.json",
-      "linea": 49
+      "linea": 50
     },
     {
       "ruta": "Problema: invitación pendiente ofrece reenviar",
       "archivo": "src/pages/Team/components/InviteTeamMemberForm.tsx",
-      "linea": 413
+      "linea": 483
     },
     {
       "ruta": "Problema: el SERVIDOR dice pending invitation",
       "archivo": "avoqado-server/src/services/dashboard/team.dashboard.service.ts",
-      "linea": 554
+      "linea": 566
     },
     {
       "ruta": "Problema: el error trae la razón del SERVIDOR",
       "archivo": "src/pages/Team/components/InviteTeamMemberForm.tsx",
-      "linea": 424
+      "linea": 469
     },
     {
       "ruta": "Problema: texto por omisión",
       "archivo": "src/locales/es/team.json",
-      "linea": 87
+      "linea": 89
+    },
+    {
+      "ruta": "Problema: sin correo, con PIN entra a la terminal y al POS",
+      "archivo": "src/locales/es/team.json",
+      "linea": 105
     }
   ],
   "aparato": {

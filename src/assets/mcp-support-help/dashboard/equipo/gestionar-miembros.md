@@ -38,7 +38,7 @@ Si tu negocio tiene varias sucursales, confirma si el usuario debe entrar a una 
 1. Abre **RH > Personas**.
 2. Busca al usuario por nombre o correo.
 3. Abre el perfil para revisar rol, sucursales asignadas y estado.
-4. Para agregar a alguien, usa el botón **Agregar al equipo** (ya no hay tarjetas separadas «Con correo» y «Solo TPV»). Escribe Nombre y Apellido y elige el rol. Se agrega a la sucursal en la que estás; si el rol es gerente o más y tu negocio tiene varias sucursales, puedes marcar **Dar acceso a todos los establecimientos**. Luego elige cómo va a entrar:
+4. Para agregar a alguien, usa el botón **Agregar al equipo** (ya no hay tarjetas separadas «Con correo» y «Solo TPV»). Escribe Nombre y Apellido y elige el rol. Se agrega a la sucursal en la que estás; si el rol es administrador o dueño y tu negocio tiene varias sucursales, puedes marcar **Dar acceso a todos los establecimientos**. Luego elige cómo va a entrar:
    - **Con PIN:** escribe un PIN. La persona entra hoy con ese PIN a la terminal (TPV) y al POS (tableta o computadora), con **Cambiar usuario**. No necesita correo y no entra al panel web.
    - **Con correo:** escribe sólo el correo. Le llega una invitación para entrar al panel.
 5. Si cambias permisos, explica al usuario que puede necesitar cerrar y volver a iniciar sesión.
