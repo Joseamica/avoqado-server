@@ -224,6 +224,12 @@ describe('venueHasFeatureAccess', () => {
     mockVenue([{ code: 'PLAN_PRO', row: ACTIVE }], { [PREMIUM_FEATURE]: { active: true, suspendedAt: null, endDate: past } })
     expect(await venueHasFeatureAccess('v', PREMIUM_FEATURE)).toBe(false)
   })
+
+  it('CHATBOT sin plan → true SIN leer las filas del plan, como antes (Codex b1 #2: esa lectura de más podía dar 500)', async () => {
+    mockVenue([])
+    expect(await venueHasFeatureAccess('v', 'CHATBOT')).toBe(true)
+    expect(findMany).not.toHaveBeenCalled()
+  })
 })
 
 describe('venuesWithFeatureAccess (batch) mirrors single-venue results', () => {
@@ -231,8 +237,8 @@ describe('venuesWithFeatureAccess (batch) mirrors single-venue results', () => {
   const ALL = ['vPro', 'vPremium', 'vNone', 'vGrand']
 
   /**
-   * Batch mock: findMany is called up to 3 times by venuesWithFeatureAccess —
-   * (1) own feature rows for the code, (2) active PLAN_PREMIUM, (3) active PLAN_PRO.
+   * Batch mock: findMany is called at most twice by venuesWithFeatureAccess —
+   * (1) own feature rows for the code, (2) the active PLAN_* rows that grant it, in ONE read (`code: { in }`).
    * We answer each by inspecting the `feature.code` filter.
    */
   function mockBatch(opts: { code: string; ownGrants: string[]; premium: string[]; pro: string[]; exempt?: string[] }) {
@@ -240,13 +246,30 @@ describe('venuesWithFeatureAccess (batch) mirrors single-venue results', () => {
     // venuesWithFeatureAccess now fetches seatCapExempt+status FIRST (the exemption short-circuit).
     ;(prisma as any).venue.findMany.mockResolvedValue(ALL.map(id => ({ id, seatCapExempt: exempt.includes(id), status: 'ACTIVE' })))
     findMany.mockImplementation(async ({ where }: any) => {
-      const { single } = codeFilter(where)
+      const { single, list } = codeFilter(where)
       if (single === opts.code) return opts.ownGrants.map(venueId => ({ venueId }))
-      if (single === 'PLAN_PREMIUM') return opts.premium.map(venueId => ({ venueId }))
-      if (single === 'PLAN_PRO') return opts.pro.map(venueId => ({ venueId }))
-      return []
+      const planes = list ?? (single ? [single] : [])
+      return [...(planes.includes('PLAN_PREMIUM') ? opts.premium : []), ...(planes.includes('PLAN_PRO') ? opts.pro : [])].map(venueId => ({
+        venueId,
+      }))
     })
   }
+
+  it('lee las filas de plan UNA vez: un cambio Premium → Pro a media consulta no saca a la sucursal (Codex b1 #1)', async () => {
+    ;(prisma as any).venue.findMany.mockResolvedValue([{ id: 'vCambia', seatCapExempt: false, status: 'ACTIVE' }])
+    // La primera lectura de planes ve PLAN_PREMIUM; cualquier lectura posterior ya ve PLAN_PRO (el superadmin lo cambió).
+    let lecturasDePlan = 0
+    findMany.mockImplementation(async ({ where }: any) => {
+      const { single, list } = codeFilter(where)
+      const planes: string[] = list ?? (single ? [single] : [])
+      if (!planes.some(c => (PAID_PLAN_TIER_CODES as readonly string[]).includes(c))) return []
+      const filaDeHoy = lecturasDePlan++ === 0 ? 'PLAN_PREMIUM' : 'PLAN_PRO'
+      return planes.includes(filaDeHoy) ? [{ venueId: 'vCambia' }] : []
+    })
+    // ADVANCED_REPORTS lo traen los dos planes: la sucursal tiene acceso antes y después del cambio.
+    expect(await venuesWithFeatureAccess(['vCambia'], 'ADVANCED_REPORTS')).toEqual(new Set(['vCambia']))
+    expect(lecturasDePlan).toBe(1)
+  })
 
   it('normal feature: Pro + Premium entitled, grandfathered entitled, none excluded', async () => {
     mockBatch({ code: PRO_FEATURE, ownGrants: ['vGrand'], premium: ['vPremium'], pro: ['vPro'] })

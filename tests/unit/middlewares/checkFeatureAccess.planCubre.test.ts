@@ -86,3 +86,18 @@ describe('🔴 lo que es gratis para todos no lo bloquea una fila vieja (Codex, 
     expect(await correr('CHATBOT', { endDate: null, suspendedAt: ayer })).toMatchObject({ paso: true })
   })
 })
+
+describe('🔴 CHATBOT no lee el plan: si esa lectura falla, el portero no da 500 (Codex b1 #2)', () => {
+  it('sin fila propia, sin plan y con la lectura del plan fallando → pasa, sin leer el plan', async () => {
+    mockVfFindFirst.mockResolvedValue(null)
+    mockVfFindMany.mockRejectedValue(new Error('la base no contestó'))
+    const req: any = { authContext: { userId: 'staff-1' }, params: { venueId: 'venue-1' } }
+    const res: any = { status: jest.fn().mockReturnThis(), json: jest.fn().mockReturnThis() }
+    const next = jest.fn()
+    await checkFeatureAccess('CHATBOT')(req, res, next)
+    expect(next).toHaveBeenCalledTimes(1)
+    expect(res.status).not.toHaveBeenCalled()
+    expect(req.venueFeature).toEqual({ featureCode: 'CHATBOT', grantedBy: 'EFFECTIVE_ACCESS' })
+    expect(mockVfFindMany).not.toHaveBeenCalled()
+  })
+})

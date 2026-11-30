@@ -132,8 +132,9 @@ export async function planDelNegocio(venueId: string): Promise<{ plan: PlanDelNe
  *   - `contratos`: los planes cuyo contrato híbrido lo concede (en este bloque nadie lo lee: Task 10).
  * No editable: la regla fija de siempre ({@link elPlanConcede}). Editable: el reparto vigente. Con la v1 contesta, código por
  * código, lo mismo que hoy. La fila pagada de una versión anterior (`stripeSubscriptionId` y `planOfferVersionNumber <= M`)
- * entra en Task 10, cuando exista la columna; entonces `filas` se ensancha a `Prisma.VenueFeatureWhereInput` y la lista
- * aplanada de {@link organizationHasFeatureAccess} deja de compilar a propósito: esa fila va aparte, nunca dentro del `in`.
+ * entra en Task 10, cuando exista la columna; entonces `filas` se ensancha a `Prisma.VenueFeatureWhereInput` y las listas
+ * aplanadas de {@link organizationHasFeatureAccess} y {@link venuesWithFeatureAccess} dejan de compilar a propósito: esa fila
+ * va aparte (en la MISMA lectura, con un OR), nunca dentro del `in`.
  */
 export function condicionesDelPlan(
   code: string,
@@ -335,7 +336,11 @@ export async function venueHasFeatureAccess(venueId: string, featureCode: string
   // 2. Tier codes are not self-granting via the blanket logic.
   if ((PAID_PLAN_TIER_CODES as readonly string[]).includes(featureCode)) return false
 
-  // 3-5. Free-tier promises (everyone, even with no plan) and the plan's own grant: one rule, elPlanIncluye.
+  // 2.5. Lo gratis fijo (no editable) es de todos: se contesta ANTES de leer el plan, como siempre. Sin esto CHATBOT hacía
+  //      una consulta de más y, si fallaba, el portero devolvía 500 donde antes dejaba pasar (Codex b1 #2).
+  if ((FREE_TIER_CODES as readonly string[]).includes(featureCode)) return true
+
+  // 3-5. The plan's own grant (and what the vigente reparto makes free): one rule, elPlanIncluye.
   const { plan, repartos } = await planDelNegocio(venueId)
   return elPlanIncluye(plan, featureCode, repartos)
 }
@@ -411,16 +416,16 @@ export async function venuesWithFeatureAccess(venueIds: string[], featureCode: s
   if ((PAID_PLAN_TIER_CODES as readonly string[]).includes(featureCode)) return entitled
 
   // 2-3. The plan rule (the same as one branch): what the Free plan brings entitles every venue, even with no plan; otherwise
-  //      each active PLAN_T row that grants the code. At most one query per paid tier, whatever N is.
+  //      the active PLAN_T rows that grant the code, in ONE read: two reads leave a gap where a plan change (Premium → Pro)
+  //      is seen by neither and drops a venue both plans cover (Codex b1 #1). Same flattening as organizationHasFeatureAccess.
   const { todos, filas } = condicionesDelPlan(featureCode, REPARTOS_V1)
   if (todos) return new Set(venueIds)
-  for (const fila of filas) {
-    const withPlan = await prisma.venueFeature.findMany({
-      where: { venueId: { in: venueIds }, ...fila, ...activeWindow },
-      select: { venueId: true },
-    })
-    for (const v of withPlan) entitled.add(v.venueId)
-  }
+  if (filas.length === 0) return entitled
+  const withPlan = await prisma.venueFeature.findMany({
+    where: { venueId: { in: venueIds }, feature: { code: { in: filas.map(f => f.feature.code) } }, ...activeWindow },
+    select: { venueId: true },
+  })
+  for (const v of withPlan) entitled.add(v.venueId)
 
   return entitled
 }
