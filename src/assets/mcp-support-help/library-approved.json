@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Jose Antonio Amieva",
-  "approvedAt": "2026-11-29T23:01:31.594Z",
-  "approvedHash": "74c59a7c164bb3194d82d1207642c68c7d8436360aa27a6ee9be23a4f6f8f82e",
+  "approvedAt": "2026-11-30T00:48:09.564Z",
+  "approvedHash": "789b22d8aa4fa415973753057afbc181b7dc65c8d98b469c67dcf2be8b84e94a",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -68,7 +68,7 @@
       ]
     },
     "android/clientes/pantalla-del-cliente": {
-      "sha256": "e5e84ccf70f624ad277f1928c9cbef0fc3638801b940a2bf0be1092bbe2a790c",
+      "sha256": "62d713e4e4ccd8e84e070ca7b6d40796a4f3dc0c3f42c5743bd156a772539e6e",
       "requiredPermissions": []
     },
     "android/cobro/agregar-propina": {
@@ -1391,7 +1391,7 @@
       ]
     },
     "windows/clientes/pantalla-del-cliente": {
-      "sha256": "3bfff2b9b74c2ac6832893f0146945ff5afbc09058460e2d925da62177dd45dc",
+      "sha256": "c36adb0f9dfddae0b22b580e290570ec622132bc37ed9a576ffcdc2392a5d12e",
       "requiredPermissions": []
     },
     "windows/cobro/agregar-propina": {
