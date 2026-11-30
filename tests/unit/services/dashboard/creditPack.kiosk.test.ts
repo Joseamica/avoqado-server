@@ -65,6 +65,22 @@ const createMockPack = () => ({
   active: true,
 })
 
+/** Una compra guardada como la lee el recibo (lo que guardó + el nombre del paquete y de cada clase). */
+const compraGuardada = (extra: Record<string, unknown> = {}) => ({
+  id: 'cmpra000000000000a1b2c3d4',
+  amountPaid: new Decimal(1250),
+  currency: 'USD',
+  expiresAt: new Date('2026-12-30T15:00:00.000Z'),
+  purchasedAt: new Date('2026-11-30T15:00:00.000Z'),
+  creditPack: { name: 'Paquete 20', currency: 'MXN' },
+  venue: { name: 'Un negocio' },
+  itemBalances: [
+    { originalQuantity: 20, unlimited: false, product: { name: 'Clase de yoga' } },
+    { originalQuantity: 99999, unlimited: true, product: { name: 'Pilates' } },
+  ],
+  ...extra,
+})
+
 function mocksDeVenta() {
   resolveChargeableStripeMerchant.mockResolvedValue(MERCHANT)
   prismaMock.venue.findUnique.mockResolvedValue({ slug: 'mindform' } as any)
@@ -97,9 +113,10 @@ describe('createKioskPackCheckout', () => {
       customerPhone: PHONE,
     })
     expect(options).toEqual(expect.objectContaining({ stripeAccount: 'acct_1' }))
-    // Las URLs de regreso se mudaron del controlador al servicio, sin cambiar.
-    expect(params.success_url).toMatch(/\/mindform\?packs=1&ok=1$/)
+    // 30-nov: la alumna regresa a la página que confirma SU compra; Stripe pone el id literal. La cancelación, como antes.
+    expect(params.success_url).toMatch(/\/mindform\/compra\?s=\{CHECKOUT_SESSION_ID\}$/)
     expect(params.cancel_url).toMatch(/\/mindform\?packs=1$/)
+    expect(params.metadata.source).toBe('kiosk')
   })
 
   it('🔒 nunca le enseña a quien escanea el correo de la ficha que encontró por teléfono', async () => {
@@ -191,14 +208,46 @@ describe('createCheckoutSession (regresión: widget y app de clientes siguen ley
 
 describe('getKioskPackCheckoutStatus', () => {
   it('PAID cuando ya existe la compra de esa sesión EN ESTE negocio, sin preguntarle a Stripe', async () => {
-    prismaMock.creditPackPurchase.findFirst.mockResolvedValue({ id: 'p1' } as any)
+    prismaMock.creditPackPurchase.findFirst.mockResolvedValue(compraGuardada() as any)
 
-    await expect(getKioskPackCheckoutStatus({ venueId: VENUE_ID, sessionId: 'cs_test_1' })).resolves.toBe('PAID')
+    await expect(getKioskPackCheckoutStatus({ venueId: VENUE_ID, sessionId: 'cs_test_1' })).resolves.toMatchObject({ status: 'PAID' })
     expect(prismaMock.creditPackPurchase.findFirst).toHaveBeenCalledWith({
       where: { stripeCheckoutSessionId: 'cs_test_1', venueId: VENUE_ID },
-      select: { id: true },
+      select: expect.objectContaining({ id: true, amountPaid: true, currency: true }),
     })
     expect(mockStripeCheckoutRetrieve).not.toHaveBeenCalled()
+  })
+
+  it('con PAID va el recibo (contrato §2), de lo que GUARDÓ la compra y SIN nombre ni correo de la alumna', async () => {
+    prismaMock.creditPackPurchase.findFirst.mockResolvedValue(compraGuardada() as any)
+
+    const out = await getKioskPackCheckoutStatus({ venueId: VENUE_ID, sessionId: 'cs_test_1' })
+
+    expect(out).toEqual({
+      status: 'PAID',
+      purchase: {
+        ref: 'A1B2C3D4',
+        packName: 'Paquete 20',
+        items: [
+          { name: 'Clase de yoga', qty: 20, unlimited: false },
+          { name: 'Pilates', qty: 99999, unlimited: true },
+        ],
+        amountPaidCents: 125000,
+        // La moneda del COBRO, no la del paquete (que la dueña pudo cambiar después).
+        currency: 'USD',
+        expiresAt: '2026-12-30T15:00:00.000Z',
+        purchasedAt: '2026-11-30T15:00:00.000Z',
+        venueName: 'Un negocio',
+      },
+    })
+    expect(JSON.stringify(out)).not.toMatch(/firstName|email|Ana/)
+  })
+
+  it('compra de antes del 30-nov (sin moneda guardada) → la del paquete', async () => {
+    prismaMock.creditPackPurchase.findFirst.mockResolvedValue(compraGuardada({ currency: null }) as any)
+
+    const out = await getKioskPackCheckoutStatus({ venueId: VENUE_ID, sessionId: 'cs_test_1' })
+    expect(out.purchase?.currency).toBe('MXN')
   })
 
   it('EXPIRED cuando Stripe dice expired', async () => {
@@ -206,7 +255,7 @@ describe('getKioskPackCheckoutStatus', () => {
     resolveChargeableStripeMerchant.mockResolvedValue(MERCHANT)
     mockStripeCheckoutRetrieve.mockResolvedValue({ status: 'expired', metadata: { type: 'credit_pack_purchase', venueId: VENUE_ID } })
 
-    await expect(getKioskPackCheckoutStatus({ venueId: VENUE_ID, sessionId: 'cs_test_1' })).resolves.toBe('EXPIRED')
+    await expect(getKioskPackCheckoutStatus({ venueId: VENUE_ID, sessionId: 'cs_test_1' })).resolves.toEqual({ status: 'EXPIRED' })
   })
 
   it('OPEN cuando Stripe ya cobró pero el webhook todavía no entrega (las clases aún no son suyas)', async () => {
@@ -218,7 +267,7 @@ describe('getKioskPackCheckoutStatus', () => {
       metadata: { type: 'credit_pack_purchase', venueId: VENUE_ID },
     })
 
-    await expect(getKioskPackCheckoutStatus({ venueId: VENUE_ID, sessionId: 'cs_test_1' })).resolves.toBe('OPEN')
+    await expect(getKioskPackCheckoutStatus({ venueId: VENUE_ID, sessionId: 'cs_test_1' })).resolves.toEqual({ status: 'OPEN' })
   })
 
   it('sesión de otro negocio → NotFoundError', async () => {
@@ -249,7 +298,7 @@ describe('getKioskPackCheckoutStatus', () => {
     prismaMock.creditPackPurchase.findFirst.mockResolvedValue(null)
     resolveChargeableStripeMerchant.mockResolvedValue(null)
 
-    await expect(getKioskPackCheckoutStatus({ venueId: VENUE_ID, sessionId: 'cs_test_1' })).resolves.toBe('OPEN')
+    await expect(getKioskPackCheckoutStatus({ venueId: VENUE_ID, sessionId: 'cs_test_1' })).resolves.toEqual({ status: 'OPEN' })
     expect(mockStripeCheckoutRetrieve).not.toHaveBeenCalled()
   })
 

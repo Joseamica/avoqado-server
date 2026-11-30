@@ -193,7 +193,8 @@ const ENTRADA_SELECT = {
 
 type EntradaAbierta = Prisma.TimeEntryGetPayload<{ select: typeof ENTRADA_SELECT }>
 
-export type Disparador = 'JOB' | 'ENTRADA' | 'SALIDA' | 'IDENTIFICAR'
+/** KIOSCO = el botón «Coach» del kiosco, que decide entrada o salida con lo que encuentra. */
+export type Disparador = 'JOB' | 'ENTRADA' | 'SALIDA' | 'IDENTIFICAR' | 'KIOSCO'
 
 export interface SalidaOlvidadaCerrada {
   timeEntryId: string
@@ -709,7 +710,7 @@ export async function corregirSalidaOlvidada(params: {
 export async function anotarSalidaQueNoSeUso(params: {
   staffId: string
   venueId: string
-  origen: 'PAX' | 'POS'
+  origen: 'PAX' | 'POS' | 'KIOSCO'
   checkOutPhotoUrl?: string | null
   depositPhotoUrl?: string | null
   skipReason?: string | null
@@ -741,7 +742,8 @@ export async function anotarSalidaQueNoSeUso(params: {
   })
   if (!e) return null
   const hora = DateTime.fromJSDate(ahora, { zone: zonaDe(e.venue.timezone) }).toFormat('HH:mm dd/MM')
-  const anotacion = `Salida de la ${params.origen} a las ${hora}: llegó después del cierre de salida olvidada y no se usó. Revisa la hora real.`
+  const deDonde = params.origen === 'KIOSCO' ? 'del kiosco' : `de la ${params.origen}`
+  const anotacion = `Salida ${deDonde} a las ${hora}: llegó después del cierre de salida olvidada y no se usó. Revisa la hora real.`
   // Primero la nota con su evidencia y después el asiento con la hora real, que es lo que lee la bitácora de marca blanca
   // (hz:0433f0cb:D4). Si el asiento fallara, la evidencia ya quedó: sólo falta esa línea y la marca «revisar» sigue (Codex D4
   // r2 #1; founder delegó: «A»). La PAX y el POS no reenvían la misma salida, así que no se juntan en una transacción.

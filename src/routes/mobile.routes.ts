@@ -4917,6 +4917,73 @@ router.post(
   checkPermission('self-service:check-in'),
   kioskCheckInController.checkInByCode,
 )
+/**
+ * @openapi
+ * /api/v1/mobile/venues/{venueId}/kiosk/coach-clock:
+ *   post:
+ *     tags: [Mobile - Time Clock]
+ *     summary: Botón «Coach» del kiosco (entrada o salida en UN paso)
+ *     description: |
+ *       La coach escribe su PIN y el servidor decide la única acción posible con su estado, y la aplica en el mismo toque.
+ *       Una entrada de un día anterior se cierra como salida olvidada y NO se abre la de hoy (`STALE_CLOSED`).
+ *       El mismo `actionId` repetido devuelve el MISMO cuerpo de la primera vez, sin escribir.
+ *       Un PIN malo es 422 (nunca 401). Más de 10 PIN malos en 15 min en la sucursal ⇒ 429.
+ *     parameters:
+ *       - name: venueId
+ *         in: path
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [pin, actionId]
+ *             properties:
+ *               pin:
+ *                 type: string
+ *                 description: PIN de 4 a 10 dígitos
+ *               actionId:
+ *                 type: string
+ *                 format: uuid
+ *                 description: UUID v4 que genera la D3 antes de mandar (se repite en el reintento)
+ *     responses:
+ *       200:
+ *         description: Registrado
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 result:
+ *                   type: string
+ *                   enum: [CLOCKED_IN, CLOCKED_OUT, CLOCKED_OUT_FROM_BREAK, STALE_CLOSED]
+ *                 firstName:
+ *                   type: string
+ *                 at:
+ *                   type: string
+ *                   format: date-time
+ *                 staleStartedAt:
+ *                   type: string
+ *                   format: date-time
+ *                   description: Sólo con STALE_CLOSED
+ *       400:
+ *         description: Cuerpo mal formado, o la checada cambió mientras se registraba (`CHECADA_CAMBIO`)
+ *       409:
+ *         description: "`PHOTO_REQUIRED`: el negocio pide foto al checar la entrada"
+ *       422:
+ *         description: "`PIN_INCORRECTO`"
+ *       429:
+ *         description: "`{ code: 'DEMASIADOS_INTENTOS', retryAfterSeconds }`"
+ */
+router.post(
+  '/venues/:venueId/kiosk/coach-clock',
+  authenticateTokenMiddleware,
+  checkPermission('self-service:check-in'),
+  kioskCheckInController.kioskCoachClock,
+)
 // Asistencia verificada (16-nov): la llave con la que el kiosco firma su QR (una por aparato; sirve sin red).
 router.post(
   '/venues/:venueId/kiosk/qr-key',

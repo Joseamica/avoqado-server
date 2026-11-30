@@ -722,6 +722,7 @@ model Venue {
   kioskCheckInCodes      KioskCheckInCode[]
   kioskCheckInCodeAttempts KioskCheckInCodeAttempt[]
   kioskCheckInAttempts   KioskCheckInAttempt[]
+  kioskCoachActions      KioskCoachAction[]
   kioskOutreachOutbox    KioskOutreachOutbox[]
 
   // Fase 0 — versiones de aviso de privacidad
@@ -16746,6 +16747,9 @@ model CreditPackPurchase {
   stripeCheckoutSessionId String? @unique
   stripePaymentIntentId   String?
   amountPaid              Decimal @db.Decimal(10, 2)
+  /// Moneda del cobro (la de la sesión de Stripe, en mayúsculas). El recibo y el correo usan ésta: la del paquete se puede
+  /// editar después. null = compras de antes del 30-nov-2026 o cobradas en persona: el recibo usa la del paquete.
+  currency                String?
 
   // Cobro en persona (POS / terminal PAX). Es la MISMA idea que
   // `stripeCheckoutSessionId` para el carril en linea: la unicidad es lo que hace
@@ -20529,6 +20533,22 @@ model KioskCheckInAttempt {
 
   @@unique([venueId, scope, windowStart])
   @@index([windowStart])
+}
+
+/// Botón «Coach» del kiosco (30-nov-2026): cada toque de «Registrar» con el `actionId` (UUID) que la D3 genera antes de
+/// mandarlo. Se inserta en la MISMA transacción que la checada: el mismo `actionId` devuelve su primer resultado sin escribir
+/// otra vez (respuesta perdida + un reintento de la D3).
+model KioskCoachAction {
+  actionId String @id
+  venueId  String
+  venue    Venue  @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  staffId  String
+  /// El cuerpo 200 que se contestó la primera vez.
+  result   Json
+
+  createdAt DateTime @default(now())
+
+  @@index([venueId, createdAt])
 }
 
 /// Fase 9 del kiosco — la fila durable del aviso nocturno.

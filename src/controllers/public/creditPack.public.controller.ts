@@ -35,6 +35,24 @@ export async function getAvailablePacks(req: Request, res: Response, next: NextF
 }
 
 /**
+ * GET /public/venues/:venueSlug/pack-purchase/:sessionId
+ *
+ * La página del celular de la alumna tras pagar en el kiosco (contrato §3). Nunca se guarda en caché ni viaja en un
+ * `Referer`: el id de la sesión de Stripe es la llave. También en los errores.
+ */
+export async function getKioskPurchase(req: Request, res: Response, next: NextFunction) {
+  try {
+    res.setHeader('Cache-Control', 'no-store')
+    res.setHeader('Referrer-Policy', 'no-referrer')
+    const { venueSlug, sessionId } = req.params
+    if (!/^cs_[A-Za-z0-9_]{1,250}$/.test(sessionId ?? '')) throw new NotFoundError('Compra no encontrada')
+    res.json(await creditPackPublicService.getKioskPurchaseForPhone({ venueSlug, sessionId }))
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
  * GET /public/venues/:venueSlug/credit-packs/balance?seats=N&productId=&productIds=a,b,c
  *
  * Fase 0.B: requiere sesión de cliente (`authenticateCustomer` en la ruta). El balance es

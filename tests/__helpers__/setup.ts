@@ -432,6 +432,7 @@ const prismaMock: any = {
   reservationNoShowCorrection: createMockModel(),
   kioskCheckInChallenge: createMockModel(),
   kioskCheckInAttempt: createMockModel(),
+  kioskCoachAction: createMockModel(),
   kioskQrKey: createMockModel(),
   kioskCheckInOp: createMockModel(),
   kioskOutreachOutbox: createMockModel(),

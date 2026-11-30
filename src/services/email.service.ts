@@ -4624,6 +4624,8 @@ Servicios Tecnologicos Avo S.A. de C.V.`
       validUntilIso: string | null
       /** Confirmation code for the purchase (CreditPackPurchase.id or similar). */
       purchaseRef: string
+      /** Clave de Resend (`creditpack-receipt:<purchaseId>`): un solo recibo por compra aunque se intente dos veces. */
+      idempotencyKey?: string
     },
   ): Promise<boolean> {
     const logoUrl = 'https://avoqado.io/isotipo.svg'
@@ -4731,7 +4733,7 @@ Reservar mi primera sesión: ${portalUrl}
 ---
 Servicios Tecnologicos Avo S.A. de C.V.`
 
-    return this.sendEmail({ to: email, subject, html, text })
+    return this.sendEmail({ to: email, subject, html, text, idempotencyKey: data.idempotencyKey })
   }
 
   async sendPaymentLinkPaidEmail(

@@ -374,7 +374,6 @@ const INVENTARIO: Record<string, number> = {
   'src/services/mobile/push.mobile.service.ts': 2,
   'src/services/mobile/service-charge.mobile.service.ts': 4,
   'src/services/mobile/sync.mobile.service.ts': 1,
-  'src/services/mobile/time-entry.mobile.service.ts': 1,
   'src/services/mobile/transaction.mobile.service.ts': 1,
   'src/services/modules/module.service.ts': 9,
   'src/services/notifications/emailUnsubscribe.service.ts': 1,
