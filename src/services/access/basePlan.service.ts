@@ -9,6 +9,7 @@ import {
   PAID_PLAN_TIER_CODES,
   PREMIUM_ONLY_CODES,
   FREE_TIER_CODES,
+  CODIGOS_DE_PILOTO,
   LEGACY_PLAN_CODES,
   CODIGOS_EDITABLES,
   REPARTOS_V1,
@@ -108,9 +109,9 @@ export async function getVenueBaseTier(venueId: string, options: { legacyOnly?: 
 
 /**
  * El plan del negocio para {@link elPlanIncluye}, la única regla del plan en los portones de una sucursal.
- * Bloque 1: `legacy` = TODAS las filas PLAN_* en ventana de acceso (misma consulta y misma ventana que
- * {@link getVenueBaseTier}; a lo más dos filas por el único `venueId + featureId`), sin campaña ni versiones pagadas, con la
- * v1. Sumar las filas contesta lo mismo que el tier más alto porque PREMIUM ⊇ PRO.
+ * Bloque 1: `legacy` = TODAS las filas PLAN_* en ventana de acceso ({@link getVenueBaseTier} lee lo legacy de aquí; a lo
+ * más dos filas por el único `venueId + featureId`), sin campaña ni versiones pagadas, con la v1. Sumar las filas contesta
+ * lo mismo que el tier más alto porque PREMIUM ⊇ PRO.
  */
 export async function planDelNegocio(venueId: string): Promise<{ plan: PlanDelNegocio; repartos: Repartos }> {
   const rows = await prisma.venueFeature.findMany({
@@ -140,6 +141,10 @@ export function condicionesDelPlan(
 ): { todos: boolean; filas: { feature: { code: `PLAN_${BaseTier}` } }[]; contratos: BaseTier[] } {
   const fila = (t: BaseTier) => ({ feature: { code: `PLAN_${t}` as const } })
   const planes = ['PRO', 'PREMIUM'] as const
+  // Como elPlanIncluye: un plan no concede otro plan ni un piloto (los pilotos los concede sólo el superadmin).
+  if ((PAID_PLAN_TIER_CODES as readonly string[]).includes(code) || (CODIGOS_DE_PILOTO as readonly string[]).includes(code)) {
+    return { todos: false, filas: [], contratos: [] }
+  }
   if (!CODIGOS_EDITABLES.includes(code)) {
     return {
       todos: (FREE_TIER_CODES as readonly string[]).includes(code),
