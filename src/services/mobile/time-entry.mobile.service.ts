@@ -397,8 +397,8 @@ export interface EntradaPorCerrar {
  *
  * - Condicional, con la condición de siempre del POS: la misma entrada, todavía sin salida (código r2 #18). Que otro aparato
  *   termine o empiece el descanso entre la lectura y aquí no la rechaza. Si el cierre automático ganó, devuelve false.
- * - En la misma transacción termina el descanso que esté abierto AL ESCRIBIR, y las horas salen de los descansos como
- *   quedaron ya cerrados (no de lo que se leyó antes de escribir).
+ * - En la misma transacción termina el descanso que esté abierto AL ESCRIBIR (con fin = max(salida, su inicio)), y las horas
+ *   salen de los descansos como quedaron ya cerrados (no de lo que se leyó antes de escribir).
  * - Primero la checada y luego el descanso, como `endBreak` y la salida automática (al revés se trababan: hz:4c64c58b:D2).
  */
 export async function cerrarEntrada(
@@ -424,8 +424,17 @@ export async function cerrarEntrada(
     },
   })
   if (count !== 1) return false
-  // 2. El descanso abierto en este momento termina con la salida.
-  await db.timeEntryBreak.updateMany({ where: { timeEntryId: entrada.id, endTime: null }, data: { endTime: clockOutTime } })
+  // 2. El descanso abierto en este momento termina con la salida; uno que otro POS empezó DESPUÉS de la hora de salida (y
+  // antes de que esto escribiera) termina en su propio inicio: nunca un descanso que acaba antes de empezar (código r3 #28).
+  const abiertos = await db.timeEntryBreak.findMany({
+    where: { timeEntryId: entrada.id, endTime: null },
+    select: { id: true, startTime: true },
+    take: 50,
+  })
+  for (const b of abiertos) {
+    const fin = b.startTime > clockOutTime ? b.startTime : clockOutTime
+    await db.timeEntryBreak.updateMany({ where: { id: b.id, endTime: null }, data: { endTime: fin } })
+  }
   // 3. Las horas, con los descansos como quedaron.
   // ponytail: un turno con más de 1,000 descansos no existe; si existiera, sus minutos de descanso saldrían cortos.
   const breaks = await db.timeEntryBreak.findMany({

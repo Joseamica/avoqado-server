@@ -73,7 +73,7 @@ it('entrada, el reintento con el mismo actionId contesta lo mismo sin escribir, 
   expect(entrada).toMatchObject({ result: 'CLOCKED_IN', firstName: 'Lucía' })
 
   // Respuesta perdida: la D3 reintenta con el MISMO actionId.
-  await expect(checarCoachEnKiosco({ venueId, pin: PIN, actionId: primerToque })).resolves.toEqual(entrada)
+  await expect(checarCoachEnKiosco({ venueId, pin: PIN, actionId: primerToque })).resolves.toEqual({ ...entrada, replayed: true })
   expect(await prisma.timeEntry.count({ where: { staffId } })).toBe(1)
 
   const salida = await checarCoachEnKiosco({ venueId, pin: PIN, actionId: randomUUID() })
@@ -90,7 +90,10 @@ it('dos toques a la vez con el mismo actionId: una sola entrada y el mismo cuerp
     checarCoachEnKiosco({ venueId, pin: PIN, actionId: toque }),
     checarCoachEnKiosco({ venueId, pin: PIN, actionId: toque }),
   ])
-  expect(a).toEqual(b)
+  // El mismo cuerpo; la que llegó después sale de lo guardado y lo dice (r3 #25).
+  const sinMarca = ({ replayed: _marca, ...cuerpo }: { replayed?: boolean } & Record<string, unknown>) => cuerpo
+  expect(sinMarca(a)).toEqual(sinMarca(b))
+  expect([a.replayed, b.replayed].filter(Boolean)).toHaveLength(1)
   expect(await prisma.timeEntry.count({ where: { staffId } })).toBe(1)
 })
 
@@ -124,7 +127,7 @@ it('r1 #2: el reenvío del MISMO PIN malo no gasta otro intento, y la checada ya
   }
   await expect(checarCoachEnKiosco({ venueId, pin: PIN, actionId: randomUUID() })).rejects.toMatchObject({ statusCode: 429 })
   // El reintento de la checada que sí se hizo contesta lo mismo.
-  await expect(checarCoachEnKiosco({ venueId, pin: PIN, actionId: hecha })).resolves.toEqual(entrada)
+  await expect(checarCoachEnKiosco({ venueId, pin: PIN, actionId: hecha })).resolves.toEqual({ ...entrada, replayed: true })
   expect(await prisma.timeEntry.count({ where: { staffId } })).toBe(1)
 })
 
@@ -138,8 +141,8 @@ it('la llave es (actionId, persona): el mismo actionId con el PIN de OTRA coach 
   expect(deMarta).toMatchObject({ result: 'CLOCKED_IN', firstName: 'Marta' })
   expect(await prisma.timeEntry.count({ where: { staffId: martaId, status: 'CLOCKED_IN' } })).toBe(1)
   // Y el reintento de cada una contesta lo suyo.
-  await expect(checarCoachEnKiosco({ venueId, pin: PIN, actionId: pendiente })).resolves.toEqual(deLucia)
-  await expect(checarCoachEnKiosco({ venueId, pin: PIN_MARTA, actionId: pendiente })).resolves.toEqual(deMarta)
+  await expect(checarCoachEnKiosco({ venueId, pin: PIN, actionId: pendiente })).resolves.toEqual({ ...deLucia, replayed: true })
+  await expect(checarCoachEnKiosco({ venueId, pin: PIN_MARTA, actionId: pendiente })).resolves.toEqual({ ...deMarta, replayed: true })
 })
 
 it('r2 #2: las huellas de PIN malo son un CONJUNTO por actionId (base real: varias filas sin persona con el mismo actionId)', async () => {

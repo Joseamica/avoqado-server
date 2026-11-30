@@ -13,7 +13,8 @@
  * - Registrar, en UNA transacción con el candado de entrada de la PERSONA (el mismo del POS y la TPV): la hora se toma ya con
  *   el candado (r1 #4), se lee su estado en ESTA sucursal (r1 #3) y se escribe sobre la entrada que se leyó (#35). Una entrada
  *   de un día ya terminado la cierra la regla de salida olvidada, con su evidencia en la misma transacción (r1 #6), y NO se
- *   abre la de hoy (`STALE_CLOSED`); si el negocio apagó esa regla, no se escribe nada (`STALE_OPEN`, r1 #5).
+ *   abre la de hoy (`STALE_CLOSED`); si no se puede cerrar así, la checada no se toca (`STALE_OPEN`, r1 #5 y r2 #19) y sólo
+ *   se guarda ese resultado (r3 #26). Lo que sale de lo guardado lleva `replayed: true` (r3 #25).
  * - Con foto obligatoria, nada se registra aquí: entrada y salida van al mostrador (r1 #7).
  */
 import { createHash } from 'crypto'
@@ -46,7 +47,15 @@ export type ResultadoCoach = {
   at: string
   /** Con STALE_CLOSED o STALE_OPEN: cuándo empezó la entrada del día anterior. */
   staleStartedAt?: string
+  /**
+   * Sólo en lo que sale de lo ya guardado para (actionId, persona) (código r3 #25): la D3 sabe que es la respuesta de su toque
+   * anterior y suelta el actionId pendiente. Nunca se guarda.
+   */
+  replayed?: true
 }
+
+/** Lo guardado de un toque anterior, marcado como reenvío. */
+const reenviado = (r: ResultadoCoach): ResultadoCoach => ({ ...r, replayed: true })
 
 /** 429 con la espera: el controlador lo contesta con `retryAfterSeconds` arriba (el manejador global lo metería en `details`). */
 export class DemasiadosIntentosError extends AppError {
@@ -174,7 +183,7 @@ export async function checarCoachEnKiosco(args: {
   const { venueId, pin, actionId } = args
   const reloj = args.reloj ?? (() => new Date())
   const identificada = await identificar(venueId, pin, actionId, reloj())
-  if (identificada.tipo === 'repetida') return identificada.resultado
+  if (identificada.tipo === 'repetida') return reenviado(identificada.resultado)
   const { staffId, firstName } = identificada
 
   let hecho: {
@@ -189,7 +198,7 @@ export async function checarCoachEnKiosco(args: {
       const ahora = reloj()
       const at = ahora.toISOString()
       const previo = await checadaGuardada(tx, actionId, venueId, staffId)
-      if (previo) return { resultado: previo, cerradas: [], nuevo: false }
+      if (previo) return { resultado: reenviado(previo), cerradas: [], nuevo: false }
 
       const venue = await tx.venue.findUnique({
         where: { id: venueId },
@@ -243,23 +252,22 @@ export async function checarCoachEnKiosco(args: {
 
       let resultado: ResultadoCoach
       if (abierta) {
-        // Una entrada vencida NUNCA se convierte en salida normal (sumaría la noche como trabajada): con el cierre automático
-        // apagado (r1 #5) o si el reintento tampoco la cerró (r2 #19), no se escribe nada y se cierra en el mostrador.
         if (await vencida(abierta)) {
-          return {
-            resultado: { result: 'STALE_OPEN', firstName, at, staleStartedAt: abierta.clockInTime.toISOString() },
-            cerradas,
-            nuevo: false,
+          // Una entrada vencida NUNCA se convierte en salida normal (sumaría la noche como trabajada): con el cierre automático
+          // apagado (r1 #5) o si el reintento tampoco la cerró (r2 #19), la checada no se toca y se cierra en el mostrador. El
+          // resultado SÍ se guarda (r3 #26): un reenvío contesta STALE_OPEN y nunca vuelve a decidir con el turno que encuentre
+          // (que para entonces puede ser el de hoy).
+          resultado = { result: 'STALE_OPEN', firstName, at, staleStartedAt: abierta.clockInTime.toISOString() }
+        } else {
+          if (!(await cerrarEntrada(tx, abierta, { clockOutTime: ahora }))) {
+            // Otro escritor (el cierre automático, una salida desde el POS) cerró ESA entrada entre la lectura y aquí.
+            throw new BadRequestError('Tu checada cambió mientras se registraba. Vuelve a poner tu PIN.', 'CHECADA_CAMBIO')
           }
-        }
-        if (!(await cerrarEntrada(tx, abierta, { clockOutTime: ahora }))) {
-          // Otro escritor (el cierre automático, una salida desde el POS) cerró ESA entrada entre la lectura y aquí.
-          throw new BadRequestError('Tu checada cambió mientras se registraba. Vuelve a poner tu PIN.', 'CHECADA_CAMBIO')
-        }
-        resultado = {
-          result: abierta.status === TimeEntryStatus.ON_BREAK ? 'CLOCKED_OUT_FROM_BREAK' : 'CLOCKED_OUT',
-          firstName,
-          at,
+          resultado = {
+            result: abierta.status === TimeEntryStatus.ON_BREAK ? 'CLOCKED_OUT_FROM_BREAK' : 'CLOCKED_OUT',
+            firstName,
+            at,
+          }
         }
       } else {
         const vieja = cerradas.find(c => c.venueId === venueId)
@@ -301,7 +309,7 @@ export async function checarCoachEnKiosco(args: {
     if ((error as { code?: string })?.code !== 'P2002') throw error
     const previo = await checadaGuardada(prisma, actionId, venueId, staffId)
     if (!previo) throw error
-    return previo
+    return reenviado(previo)
   }
 
   if (hecho.nuevo) {

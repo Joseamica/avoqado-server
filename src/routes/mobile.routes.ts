@@ -4972,6 +4972,9 @@ router.post(
  *                   type: string
  *                   format: date-time
  *                   description: Sólo con STALE_CLOSED o STALE_OPEN
+ *                 replayed:
+ *                   type: boolean
+ *                   description: Sólo cuando la respuesta sale de lo ya guardado para (actionId, persona); las nuevas no lo traen
  *       400:
  *         description: Cuerpo mal formado, o la checada cambió mientras se registraba (`CHECADA_CAMBIO`)
  *       409:

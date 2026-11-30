@@ -162,7 +162,8 @@ describe('actionId PRIMERO (r1 #2: el reenvío no gasta intentos de la sucursal)
     prismaMock.kioskCoachAction.findMany.mockResolvedValue([checadaDeLucia] as any)
     prismaMock.kioskCheckInAttempt.findMany.mockResolvedValue([{ windowStart: new Date(AHORA.getTime() - MIN), count: 50 }] as any)
 
-    await expect(checar()).resolves.toEqual(primera)
+    // r3 #25: lo que sale de lo ya guardado lleva `replayed: true` (la D3 sabe que es la respuesta de su toque anterior).
+    await expect(checar()).resolves.toEqual({ ...primera, replayed: true })
 
     expect(prismaMock.kioskCoachAction.findMany).toHaveBeenCalledWith({
       where: { actionId: ACTION, venueId: VENUE },
@@ -281,7 +282,7 @@ describe('actionId PRIMERO (r1 #2: el reenvío no gasta intentos de la sucursal)
     prismaMock.kioskCoachAction.create.mockRejectedValue(Object.assign(new Error('Unique constraint'), { code: 'P2002' }))
     prismaMock.kioskCoachAction.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ result: primeraVez } as any)
 
-    await expect(checar()).resolves.toEqual(primeraVez)
+    await expect(checar()).resolves.toEqual({ ...primeraVez, replayed: true })
   })
 })
 
@@ -344,7 +345,9 @@ describe('qué registra', () => {
       clockInTime: new Date(AHORA.getTime() - 3 * 60 * MIN),
       notes: null,
     } as any)
-    prismaMock.timeEntryBreak.findMany.mockResolvedValue([{ startTime: new Date(AHORA.getTime() - 30 * MIN), endTime: null }] as any)
+    prismaMock.timeEntryBreak.findMany.mockResolvedValue([
+      { id: 'b-1', startTime: new Date(AHORA.getTime() - 30 * MIN), endTime: null },
+    ] as any)
 
     const out = await checar()
 
@@ -355,7 +358,7 @@ describe('qué registra', () => {
     })
     expect(prismaMock.timeEntry.update).toHaveBeenCalledWith({ where: { id: 'te-1' }, data: { totalHours: 2.5, breakMinutes: 30 } })
     expect(prismaMock.timeEntryBreak.updateMany).toHaveBeenCalledWith({
-      where: { timeEntryId: 'te-1', endTime: null },
+      where: { id: 'b-1', endTime: null },
       data: { endTime: AHORA },
     })
   })
@@ -466,7 +469,10 @@ describe('qué registra', () => {
     expect(cerrarOlvidadas).toHaveBeenCalledTimes(2)
     expect(out).toEqual({ result: 'STALE_OPEN', firstName: 'Lucía', at: AHORA.toISOString(), staleStartedAt: ayer.toISOString() })
     expect(prismaMock.timeEntry.updateMany).not.toHaveBeenCalled()
-    expect(prismaMock.kioskCoachAction.create).not.toHaveBeenCalled()
+    // r3 #26: el STALE_OPEN también se guarda para (actionId, persona); es la única escritura de esa transacción.
+    expect(prismaMock.kioskCoachAction.create).toHaveBeenCalledWith({
+      data: { actionId: ACTION, venueId: VENUE, staffId: STAFF, result: out },
+    })
   })
 
   it('r2 #19: «vencida» usa el límite real con su horario (un nocturno con horario todavía es su turno → salida normal)', async () => {
@@ -491,7 +497,32 @@ describe('qué registra', () => {
     expect(out).toEqual({ result: 'STALE_OPEN', firstName: 'Lucía', at: AHORA.toISOString(), staleStartedAt: haceDosDias.toISOString() })
     expect(prismaMock.timeEntry.updateMany).not.toHaveBeenCalled()
     expect(prismaMock.timeEntry.create).not.toHaveBeenCalled()
-    expect(prismaMock.kioskCoachAction.create).not.toHaveBeenCalled()
+    expect(prismaMock.timeEntryBreak.updateMany).not.toHaveBeenCalled()
+    // r3 #26: sólo se guarda el resultado.
+    expect(prismaMock.kioskCoachAction.create).toHaveBeenCalledWith({
+      data: { actionId: ACTION, venueId: VENUE, staffId: STAFF, result: out },
+    })
+  })
+
+  it('🔴 r3 #26: el reenvío de un STALE_OPEN contesta STALE_OPEN (replayed), nunca vuelve a decidir con el turno que encuentre', async () => {
+    const guardado = {
+      result: 'STALE_OPEN',
+      firstName: 'Lucía',
+      at: '2026-11-30T14:59:00.000Z',
+      staleStartedAt: '2026-11-28T14:00:00.000Z',
+    }
+    // Entre el toque y el reenvío, el gerente cerró el turno viejo y la coach abrió el de hoy en el POS.
+    prismaMock.kioskCoachAction.findMany.mockResolvedValue([{ id: 'kca-1', staffId: STAFF, result: guardado }] as any)
+    prismaMock.timeEntry.findFirst.mockResolvedValue({ id: 'te-hoy', status: 'CLOCKED_IN', clockInTime: AHORA, notes: null } as any)
+
+    await expect(checar()).resolves.toEqual({ ...guardado, replayed: true })
+    expect(prismaMock.timeEntry.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('r3 #25: una respuesta NUEVA no lleva `replayed`', async () => {
+    const out = await checar()
+    expect(out).not.toHaveProperty('replayed')
+    expect(prismaMock.kioskCoachAction.create.mock.calls[0][0].data.result).not.toHaveProperty('replayed')
   })
 
   it('cierre automático apagado pero la entrada es de HOY → salida normal', async () => {

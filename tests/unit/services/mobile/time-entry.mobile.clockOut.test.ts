@@ -23,8 +23,8 @@ describe('clockOut del POS (regresión del cierre compartido)', () => {
       notes: 'nota vieja',
     } as any)
     prismaMock.timeEntryBreak.findMany.mockResolvedValue([
-      { startTime: new Date(TOQUE.getTime() - 3 * 3_600_000), endTime: new Date(TOQUE.getTime() - 2.5 * 3_600_000) },
-      { startTime: new Date(TOQUE.getTime() - 30 * 60_000), endTime: null },
+      { id: 'b-1', startTime: new Date(TOQUE.getTime() - 3 * 3_600_000), endTime: new Date(TOQUE.getTime() - 2.5 * 3_600_000) },
+      { id: 'b-2', startTime: new Date(TOQUE.getTime() - 30 * 60_000), endTime: null },
     ] as any)
     prismaMock.timeEntry.updateMany.mockResolvedValue({ count: 1 })
     prismaMock.timeEntryBreak.updateMany.mockResolvedValue({ count: 1 })
@@ -42,10 +42,7 @@ describe('clockOut del POS (regresión del cierre compartido)', () => {
       data: expect.objectContaining({ clockOutTime: TOQUE, status: 'CLOCKED_OUT', notes: 'nota vieja\n[Clock-out] me fui' }),
     })
     expect(prismaMock.timeEntry.update).toHaveBeenCalledWith({ where: { id: 'te-1' }, data: { totalHours: 3, breakMinutes: 60 } })
-    expect(prismaMock.timeEntryBreak.updateMany).toHaveBeenCalledWith({
-      where: { timeEntryId: 'te-1', endTime: null },
-      data: { endTime: TOQUE },
-    })
+    expect(prismaMock.timeEntryBreak.updateMany).toHaveBeenCalledWith({ where: { id: 'b-2', endTime: null }, data: { endTime: TOQUE } })
   })
 
   it('🔴 r1 #8 (regresión del POS): la salida y el fin del descanso van en UNA transacción; si la segunda escritura falla, falla todo', async () => {
@@ -94,6 +91,27 @@ describe('clockOut del POS (regresión del cierre compartido)', () => {
     expect(base.clockOutTime).toEqual(TOQUE)
     // Las horas salen de los descansos como quedaron al escribir (20 min), no de lo que se leyó antes.
     expect(prismaMock.timeEntry.update).toHaveBeenCalledWith({ where: { id: 'te-1' }, data: { totalHours: 3.67, breakMinutes: 20 } })
+  })
+
+  it('🔴 r3 #28: un descanso que otro POS empezó DESPUÉS de la hora de salida se cierra en su inicio, nunca antes de empezar', async () => {
+    // El orden de Codex: el POS toma la hora de salida → otro POS registra «Iniciar descanso» (1 s después) → el POS guarda.
+    const inicio = new Date(TOQUE.getTime() + 1000)
+    prismaMock.timeEntry.findFirst.mockResolvedValue({
+      id: 'te-1',
+      status: 'CLOCKED_IN',
+      clockInTime: new Date(TOQUE.getTime() - 4 * 3_600_000),
+      notes: null,
+    } as any)
+    prismaMock.timeEntryBreak.findMany.mockResolvedValue([{ id: 'b-tarde', startTime: inicio, endTime: null }] as any)
+
+    await clockOut({ venueId: 'venue-1', pin: '1234' })
+
+    expect(prismaMock.timeEntryBreak.updateMany).toHaveBeenCalledWith({
+      where: { id: 'b-tarde', endTime: null },
+      data: { endTime: inicio },
+    })
+    // Y no le quita tiempo trabajado: 0 min de descanso.
+    expect(prismaMock.timeEntry.update).toHaveBeenCalledWith({ where: { id: 'te-1' }, data: { totalHours: 4, breakMinutes: 0 } })
   })
 
   it('si el cierre automático ganó → 400 con la evidencia anotada, y el descanso no se toca', async () => {
