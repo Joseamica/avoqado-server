@@ -30,6 +30,7 @@ import {
   versionQueCobra,
   type PlanOfferInput,
 } from '@/services/billing/planOffer'
+import { REPARTO_V1 } from '@/services/access/repartoDePlanes'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { definicionDePrueba, idsDeLaVersion, punteroA, versionUno } from '@tests/__helpers__/planOfferFixtures'
 
@@ -388,6 +389,79 @@ describe('funciones por plan (features) en la versión guardada', () => {
     const nueva = definicionDesdeEntrada(entradaDesdeDefinicion(v), v)
     expect('features' in nueva.FREE).toBe(false)
     expect('features' in nueva.PRO).toBe(false)
+  })
+})
+
+describe('features en la entrada (Task 6)', () => {
+  const pro = [...REPARTO_V1.PRO]
+  const premium = [...REPARTO_V1.PREMIUM]
+  const conListas = (f: Partial<Record<'FREE' | 'PRO' | 'PREMIUM', string[]>>) => {
+    const e = entradaDeHoy()
+    if (f.FREE) e.FREE.features = f.FREE
+    if (f.PRO) e.PRO.features = f.PRO
+    if (f.PREMIUM) e.PREMIUM.features = f.PREMIUM
+    return e
+  }
+  it('sin features copia las de la vigente', () => {
+    const v = versionUno() as any
+    v.PRO.features = ['B', 'A'].sort()
+    const nueva = definicionDesdeEntrada(entradaDeHoy(), v)
+    expect(nueva.PRO.features).toEqual(['A', 'B'])
+  })
+  it('una publicación de sólo precio sobre la v1 no escribe features', () => {
+    const v = versionUno()
+    const e = entradaDesdeDefinicion(v)
+    e.PRO.monthlyNetCents = 79900
+    const nueva = definicionDesdeEntrada(e, v)
+    expect('features' in nueva.FREE || 'features' in nueva.PRO || 'features' in nueva.PREMIUM).toBe(false)
+  })
+  it('una lista distinta las escribe, ordenadas, en los tres planes', () => {
+    const v = versionUno()
+    const nueva = definicionDesdeEntrada(conListas({ PRO: pro.filter(c => c !== 'GIFT_CARDS').reverse() }), v)
+    expect(nueva.PRO.features).toEqual(pro.filter(c => c !== 'GIFT_CARDS').sort())
+    expect(nueva.FREE.features).toEqual([])
+    expect(nueva.PREMIUM.features).toEqual([...premium].sort())
+  })
+  it('lo de hoy no tiene problemas y la entrada trae las listas si la definición las trae', () => {
+    expect(problemasDeLaOferta(entradaDeHoy())).toEqual([])
+    const v = versionUno() as any
+    v.FREE.features = []
+    expect(entradaDesdeDefinicion(v).FREE.features).toEqual([])
+  })
+  describe('con el interruptor prendido', () => {
+    beforeAll(() => {
+      jest.resetModules()
+    })
+    const cargar = () => {
+      let m: typeof import('@/services/billing/planOffer')
+      jest.isolateModules(() => {
+        jest.doMock('@/services/billing/funcionesListas', () => ({ FUNCIONES_EDITABLES_LISTAS: true }))
+        m = require('@/services/billing/planOffer')
+      })
+      return m!
+    }
+    it('cambiar listas no da problema', () => {
+      const m = cargar()
+      const e = entradaDeHoy()
+      e.PRO.features = pro.filter(c => c !== 'GIFT_CARDS')
+      expect(m.problemasDeLaOferta(e)).toEqual([])
+    })
+    afterAll(() => jest.dontMock('@/services/billing/funcionesListas'))
+  })
+  it('con el interruptor apagado, una lista distinta da el problema en FREE.features', () => {
+    const e = conListas({ PRO: pro.filter(c => c !== 'GIFT_CARDS') })
+    expect(problemasDeLaOferta(e)).toEqual([{ path: 'FREE.features', message: 'Las funciones de cada plan todavía no se pueden cambiar.' }])
+  })
+  it('cada mensaje sale con su path', () => {
+    const p = problemasDeLaOferta(
+      conListas({ FREE: ['CHATBOT', 'CHATBOT'], PRO: [...pro, 'NO_EXISTE', 'AUTO_REORDER'], PREMIUM: premium.filter(c => c !== 'AUTO_REORDER' && c !== 'INVENTORY_TRACKING') }),
+    )
+    const msgs = p.map(x => `${x.path}|${x.message}`)
+    expect(msgs).toContain('FREE.features|CHATBOT está dos veces.')
+    expect(msgs).toContain('PRO.features|Esta función no se puede poner en un plan: NO_EXISTE.')
+    expect(msgs).toContain('PRO.features|AUTO_REORDER necesita INVENTORY_TRACKING en el mismo plan.')
+    expect(msgs.some(m => m.startsWith('FREE.features|Lo que trae Gratis también debe estar en Pro: '))).toBe(true)
+    expect(msgs.some(m => m.startsWith('PRO.features|Lo que trae Pro también debe estar en Premium: '))).toBe(true)
   })
 })
 

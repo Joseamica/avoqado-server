@@ -25,6 +25,9 @@ import logger from '../../config/logger'
 import AppError, { ConflictError, NotFoundError } from '../../errors/AppError'
 import { nombreQueElBotPuedeDecir } from '../support/data/planText'
 import { STANDARD_PLAN_GROSS_CENTS, STANDARD_PLAN_NET_CENTS, TRIAL_DAYS } from '../access/planPricing.constants'
+import { CODIGOS_EDITABLES, REPARTO_V1, type PlanTier, type RepartoDePlanes } from '../access/repartoDePlanes'
+import { HYBRID_DEPENDENCIES } from '../launchCampaigns/hybridDependencies'
+import { FUNCIONES_EDITABLES_LISTAS } from './funcionesListas'
 
 export type PlanPagado = 'PRO' | 'PREMIUM'
 export type Periodicidad = 'monthly' | 'annual'
@@ -106,11 +109,11 @@ export interface EntradaDelPlan {
   annualNetCents: number
 }
 
-/** Lo que escribe el founder: precios SIN IVA. FREE sólo tiene nombre. */
+/** Lo que escribe el founder: precios SIN IVA. FREE sólo tiene nombre. `features` opcional: si falta, se usa la de la vigente. */
 export interface PlanOfferInput {
-  FREE: { displayName: string }
-  PRO: EntradaDelPlan
-  PREMIUM: EntradaDelPlan
+  FREE: { displayName: string; features?: string[] }
+  PRO: EntradaDelPlan & { features?: string[] }
+  PREMIUM: EntradaDelPlan & { features?: string[] }
 }
 
 const CAMPO_DESCONOCIDO = 'Trae un campo que no se conoce.'
@@ -195,13 +198,23 @@ const entradaDelPlan = z
     trialDays: dias(),
     monthlyNetCents: centavos('el precio mensual sin IVA'),
     annualNetCents: centavos('el precio anual sin IVA'),
+    features: z
+      .array(z.string({ invalid_type_error: 'Cada función debe ser un código de texto.' }), {
+        invalid_type_error: 'Las funciones deben ser una lista.',
+      })
+      .optional(),
   })
   .strict(CAMPO_DESCONOCIDO)
 
 /** La ENTRADA del founder (forma; las reglas de negocio las dice `problemasDeLaOferta`). */
 export const planOfferInput: z.ZodType<PlanOfferInput> = z
   .object({
-    FREE: z.object({ displayName: texto('el nombre') }).strict(CAMPO_DESCONOCIDO),
+    FREE: z
+      .object({
+        displayName: texto('el nombre'),
+        features: z.array(z.string({ invalid_type_error: 'Cada función debe ser un código de texto.' })).optional(),
+      })
+      .strict(CAMPO_DESCONOCIDO),
     PRO: entradaDelPlan,
     PREMIUM: entradaDelPlan,
   })
@@ -225,7 +238,10 @@ const NOMBRE_VALIDO = /^[\p{L}\p{N}][\p{L}\p{N} .+\-]*$/u
  *   asistente de WhatsApp pueda decir (`nombreQueElBotPuedeDecir`: sin precios, monedas, «IVA», números largos, ligas ni correos), y los
  *   tres distintos sin importar mayúsculas (el repetido se señala en el segundo).
  */
-export function problemasDeLaOferta(entrada: PlanOfferInput): { path: string; message: string }[] {
+export function problemasDeLaOferta(
+  entrada: PlanOfferInput,
+  vigente: PlanOfferDefinition = ofertaDeRespaldo(),
+): { path: string; message: string }[] {
   const problemas: { path: string; message: string }[] = []
 
   const vistos = new Set<string>()
@@ -278,7 +294,61 @@ export function problemasDeLaOferta(entrada: PlanOfferInput): { path: string; me
     }
   }
 
+  problemas.push(...problemasDeLasFunciones(entrada, vigente))
   return problemas
+}
+
+const TIERS: readonly PlanTier[] = ['FREE', 'PRO', 'PREMIUM']
+const mismoConjunto = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every(c => b.includes(c))
+
+/** Las funciones de cada plan de una entrada: la que trae, o la de la vigente. */
+function listasDeLaEntrada(entrada: PlanOfferInput, vigente: PlanOfferDefinition): RepartoDePlanes {
+  const base = repartoDeDefinicion(vigente)
+  return {
+    FREE: entrada.FREE.features ?? base.FREE,
+    PRO: entrada.PRO.features ?? base.PRO,
+    PREMIUM: entrada.PREMIUM.features ?? base.PREMIUM,
+  }
+}
+
+function problemasDeLasFunciones(entrada: PlanOfferInput, vigente: PlanOfferDefinition): { path: string; message: string }[] {
+  const problemas: { path: string; message: string }[] = []
+  const listas = listasDeLaEntrada(entrada, vigente)
+  const base = repartoDeDefinicion(vigente)
+  for (const tier of TIERS) {
+    const path = `${tier}.features`
+    const lista = listas[tier]
+    for (const code of new Set(lista.filter(c => !CODIGOS_EDITABLES.includes(c)))) {
+      problemas.push({ path, message: `Esta función no se puede poner en un plan: ${code}.` })
+    }
+    for (const code of new Set(lista.filter((c, i) => lista.indexOf(c) !== i))) {
+      problemas.push({ path, message: `${code} está dos veces.` })
+    }
+    for (const code of lista) {
+      for (const dep of HYBRID_DEPENDENCIES[code] ?? []) {
+        if (!lista.includes(dep)) problemas.push({ path, message: `${code} necesita ${dep} en el mismo plan.` })
+      }
+    }
+  }
+  const faltantes = (menor: readonly string[], mayor: readonly string[]) => [...new Set(menor.filter(c => !mayor.includes(c)))].sort()
+  const gratis = faltantes(listas.FREE, listas.PRO)
+  if (gratis.length)
+    problemas.push({ path: 'FREE.features', message: `Lo que trae Gratis también debe estar en Pro: ${gratis.join(', ')}.` })
+  const pro = faltantes(listas.PRO, listas.PREMIUM)
+  if (pro.length) problemas.push({ path: 'PRO.features', message: `Lo que trae Pro también debe estar en Premium: ${pro.join(', ')}.` })
+  if (!FUNCIONES_EDITABLES_LISTAS && TIERS.some(t => !mismoConjunto(listas[t], base[t]))) {
+    problemas.push({ path: 'FREE.features', message: 'Las funciones de cada plan todavía no se pueden cambiar.' })
+  }
+  return problemas
+}
+
+/** La lista guardada de cada plan, o la de la v1 si la versión no la trae. */
+export function repartoDeDefinicion(def: PlanOfferDefinition): RepartoDePlanes {
+  return {
+    FREE: def.FREE.features ?? REPARTO_V1.FREE,
+    PRO: def.PRO.features ?? REPARTO_V1.PRO,
+    PREMIUM: def.PREMIUM.features ?? REPARTO_V1.PREMIUM,
+  }
 }
 
 /** El nombre del producto de Stripe de un plan con ese nombre visible. */
@@ -439,6 +509,11 @@ export async function priceIdVigente(tier: PlanPagado, interval: Periodicidad): 
  * - el nombre del producto se hereda si el nombre visible no cambió, y se arma si cambió.
  */
 export function definicionDesdeEntrada(entrada: PlanOfferInput, vigente: PlanOfferDefinition): PlanOfferDefinition {
+  // Las listas se escriben (en los tres planes, ordenadas) sólo si alguna cambia o la vigente ya las trae.
+  const listas = listasDeLaEntrada(entrada, vigente)
+  const base = repartoDeDefinicion(vigente)
+  const conFunciones = TIERS.some(t => !mismoConjunto(listas[t], base[t])) || TIERS.some(t => vigente[t].features !== undefined)
+  const ordenada = (t: PlanTier) => [...listas[t]].sort()
   const plan = (tier: PlanPagado): PlanPagadoDeLaVersion => {
     const e = entrada[tier]
     const v = vigente[tier]
@@ -456,12 +531,12 @@ export function definicionDesdeEntrada(entrada: PlanOfferInput, vigente: PlanOff
       monthly: ranura('monthly'),
       annual: ranura('annual'),
       stripeProductName: displayName === v.displayName ? v.stripeProductName : nombreDelProductoEnStripe(displayName),
-      ...(v.features ? { features: [...v.features] } : {}),
+      ...(conFunciones ? { features: ordenada(tier) } : {}),
     }
   }
   return {
     schemaVersion: 1,
-    FREE: { displayName: entrada.FREE.displayName.trim(), ...(vigente.FREE.features ? { features: [...vigente.FREE.features] } : {}) },
+    FREE: { displayName: entrada.FREE.displayName.trim(), ...(conFunciones ? { features: ordenada('FREE') } : {}) },
     PRO: plan('PRO'),
     PREMIUM: plan('PREMIUM'),
   }
@@ -478,9 +553,14 @@ export function entradaDesdeDefinicion(definition: PlanOfferDefinition): PlanOff
       trialDays: p.trialDays,
       monthlyNetCents: p.monthly.netCents,
       annualNetCents: p.annual.netCents,
+      ...(p.features ? { features: [...p.features] } : {}),
     }
   }
-  return { FREE: { displayName: definition.FREE.displayName }, PRO: plan('PRO'), PREMIUM: plan('PREMIUM') }
+  return {
+    FREE: { displayName: definition.FREE.displayName, ...(definition.FREE.features ? { features: [...definition.FREE.features] } : {}) },
+    PRO: plan('PRO'),
+    PREMIUM: plan('PREMIUM'),
+  }
 }
 
 /** Las ranuras cuyo precio con IVA cambia (las que necesitan un precio nuevo en Stripe), en orden fijo. */
