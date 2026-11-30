@@ -49,4 +49,4 @@ El redondeo sólo cambia lo que se cobra **en efectivo** en el POS (Android y Wi
 - Si la vista previa dice «No se pudo calcular con tus cobros.», toca *Reintentar*; puedes guardar aunque no salga.
 - Un abono que no termina de pagar la cuenta se cobra exacto: sólo se redondea el pago en efectivo que la liquida.
 - Si redondear dejaría el cobro en $0, se cobra exacto.
-- Un POS con una versión anterior cobra exacto hasta que se actualice.
+- El POS de Android o Windows redondea desde la versión 2.25.64; uno anterior cobra exacto hasta que se actualice. El POS del iPad todavía no redondea: cobra exacto. Conviene prenderlo cuando todas las cajas del negocio tengan la 2.25.64 o más nueva.

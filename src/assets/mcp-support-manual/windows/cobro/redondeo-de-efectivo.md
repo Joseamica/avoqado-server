@@ -9,6 +9,7 @@ requiredPermissions:
 money: true
 sourceRepo: avoqado-android
 sourceRef: 5799db48ffea56d1972a3f0ea33e4c87bdad70e9
+deviceTested: 2026-11-28
 keywords:
   - redondeo
   - redondeo de efectivo
@@ -39,6 +40,7 @@ Si el negocio prendió el redondeo de efectivo en el panel, el POS Windows cobra
 - Si redondear dejaría el cobro en $0, se cobra exacto. Un pedido de Rappi «por cobrar» en efectivo también se cobra exacto, y con la máquina de efectivo tampoco se redondea.
 - Si al cobrar el sistema corrige un precio y eso cambia el cambio, sale un aviso con el correcto: «Devuelve $X más de cambio.» o «El cambio correcto es $Y: diste $X de más.».
 - *Redondeo de efectivo* sale en el corte sólo si tu rol puede ver el efectivo esperado.
+- El redondeo existe desde la versión 2.25.64: una versión anterior cobra exacto aunque esté prendido (actualiza la app).
 
 ## Sin internet
 
