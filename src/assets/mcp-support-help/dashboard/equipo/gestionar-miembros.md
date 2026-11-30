@@ -47,8 +47,7 @@ Si tu negocio tiene varias sucursales, confirma si el usuario debe entrar a una 
 ### Reglas del formulario
 
 - **Escribe sólo uno: PIN o correo.** Si llenas los dos, el formulario avisa: «Escribe sólo uno. Con PIN entra hoy a la terminal y al POS, sin correo. Con correo le llega una invitación para entrar al panel.» Elige **Quitar el correo** o **Quitar el PIN**.
-- **El PIN sólo lleva números**, de 4 a 10. Las letras no se pueden escribir.
-- **Un PIN de 8 números no sirve:** la terminal lo usa para el acceso de soporte. Usa 4 a 7, 9 o 10 números.
+- **El PIN sólo lleva números**, de 4 a 10, pero no de 8 (la terminal usa 8 números para el acceso de soporte). Usa 4 a 7, 9 o 10. Las letras no se pueden escribir.
 - En la lista del equipo, quien no tiene correo aparece como **Sin correo · entra con PIN** (o **Sin correo**, si en esa sucursal no tiene PIN).
 
 ### Entrar con PIN en el POS
@@ -57,7 +56,7 @@ Quien ya tiene la sesión abierta en la tableta o computadora toca **Cambiar usu
 
 ## Problemas frecuentes
 
-Si un usuario no puede entrar al panel, revisa que el correo sea correcto y que el usuario esté activo. Si no sabe usar su correo o no tiene uno, agrégalo con PIN: entra a la terminal y al POS sin correo. Si dice «PIN incorrecto», confirma que escribe el PIN de esa sucursal y que son sólo números; si el PIN que querías tiene 8 números, no se puede: elige uno de 4 a 7, 9 o 10. Si entra pero no ve una sección, revisa rol y permisos. Si no aparece una sucursal, falta asignación al local. Si alguien ve información que no debería, baja permisos de inmediato y revisa accesos en otras sucursales.
+Si un usuario no puede entrar al panel, revisa que el correo sea correcto y que el usuario esté activo. Si no sabe usar su correo o no tiene uno, agrégalo con PIN: entra a la terminal y al POS sin correo. Si ya tenía una invitación por correo, agregarlo con PIN es darlo de alta de nuevo, como una persona nueva: no convierte su cuenta. Si dice «PIN incorrecto», confirma que escribe el PIN de esa sucursal y que son sólo números; si el PIN que querías tiene 8 números, no se puede: elige uno de 4 a 7, 9 o 10. Si entra pero no ve una sección, revisa rol y permisos. Si no aparece una sucursal, falta asignación al local. Si alguien ve información que no debería, baja permisos de inmediato y revisa accesos en otras sucursales.
 
 ## Recomendaciones de permisos
 
