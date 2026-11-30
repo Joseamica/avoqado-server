@@ -36,7 +36,7 @@ function cumple(v: VersionFalsa, where: any = {}): boolean {
   return true
 }
 const ordenar = (lista: VersionFalsa[], orderBy: any) => {
-  const dir = orderBy?.number === 'asc' ? 1 : -1
+  const dir = (Array.isArray(orderBy) ? orderBy[0] : orderBy)?.number === 'asc' ? 1 : -1
   return [...lista].sort((a, b) => dir * ((a.number ?? 0) - (b.number ?? 0)))
 }
 

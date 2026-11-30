@@ -513,7 +513,7 @@ describe('la vuelta de la mañana', () => {
 
 // ── La hora de la vuelta ────────────────────────────────────────────────────────────────────────────────────────────────
 
-describe('la hora se vuelve a leer después de la retoma', () => {
+describe('la hora: la vuelta decide al EMPEZAR y lo guardado lleva la hora real de la escritura', () => {
   beforeEach(servicioReal)
   let reloj: number
   let spy: jest.SpyInstance
@@ -529,46 +529,56 @@ describe('la hora se vuelve a leer después de la retoma', () => {
       reloj += minutos * MIN
       return []
     })
+  const horasGuardadas = () => avisos.map(a => [a.createdAt.toISOString(), a.reservedAt.toISOString(), a.status])
+  const dos = (cuando: Date) => [
+    [cuando.toISOString(), cuando.toISOString(), 'ENVIADO'],
+    [cuando.toISOString(), cuando.toISOString(), 'ENVIADO'],
+  ]
 
-  it('una retoma que empieza a las 11:50 y tarda 14 min ya no aparta el día: son las 12:04', async () => {
-    retomaQueTarda(14)
-    await runAvisoAltasAMedias(at(3 * 60 + 50))
-    expect(prismaMock.avisoAltasAMedias.createMany).not.toHaveBeenCalled()
-    expect(send).not.toHaveBeenCalled()
-  })
-
-  it('la hora se lee DENTRO del candado: si la lista tarda y ya son las 12:00:01, no se aparta nada', async () => {
+  it('arranca a las 11:59:59 y escribe a las 12:00:01 (la lista y los destinatarios tardan): SÍ aparta, con 12:00:01', async () => {
     prismaMock.$queryRaw.mockImplementationOnce(async () => {
-      reloj += 2_000 // la lista del día tarda 2 s
-      orden.push('lista')
+      reloj += 1_000
       return filas
     })
-    await runAvisoAltasAMedias(new Date(T0.getTime() + 239 * MIN + 50_000)) // 11:59:59 de CDMX
-    expect(orden).toContain('candado')
-    expect(prismaMock.avisoAltasAMedias.createMany).not.toHaveBeenCalled()
-    expect(send).not.toHaveBeenCalled()
+    prismaMock.platformSettings.findUnique.mockImplementationOnce(async () => {
+      reloj += 1_000
+      return { avisosDelAltaCorreos: destinatarios }
+    })
+    const inicio = new Date(T0.getTime() + 239 * MIN + 50_000) // 11:59:59 de CDMX
+    await runAvisoAltasAMedias(inicio)
+    expect(horasGuardadas()).toEqual(dos(new Date(inicio.getTime() + 2_000)))
+    expect(send).toHaveBeenCalledTimes(2)
   })
 
-  it('el apartado lleva la hora leída dentro del candado (la espera del candado cuenta)', async () => {
+  it('una retoma de 14 min desde las 11:50 no le quita el día: aparta con la hora real de la escritura (12:04)', async () => {
+    retomaQueTarda(14)
+    await runAvisoAltasAMedias(at(3 * 60 + 50))
+    expect(horasGuardadas()).toEqual(dos(at(3 * 60 + 64)))
+  })
+
+  it('la espera del candado cuenta en la hora guardada', async () => {
     prismaMock.$executeRaw.mockImplementationOnce(async () => {
       reloj += 3 * MIN // otra vuelta tenía el candado
       orden.push('candado')
       return 0
     })
     await runAvisoAltasAMedias(T0)
-    expect(avisos.map(a => [a.createdAt.toISOString(), a.reservedAt.toISOString(), a.status])).toEqual([
-      [at(3).toISOString(), at(3).toISOString(), 'ENVIADO'],
-      [at(3).toISOString(), at(3).toISOString(), 'ENVIADO'],
-    ])
+    expect(horasGuardadas()).toEqual(dos(at(3)))
   })
 
-  it('a las 08:00 con una retoma de 5 min: el apartado lleva la hora de después (08:05), no la de arranque', async () => {
+  it('a las 08:00 con una retoma de 5 min: lo guardado lleva 08:05, no la hora de arranque', async () => {
     retomaQueTarda(5)
     await runAvisoAltasAMedias(T0)
-    expect(avisos.map(a => [a.createdAt.toISOString(), a.reservedAt.toISOString(), a.status])).toEqual([
-      [at(5).toISOString(), at(5).toISOString(), 'ENVIADO'],
-      [at(5).toISOString(), at(5).toISOString(), 'ENVIADO'],
-    ])
+    expect(horasGuardadas()).toEqual(dos(at(5)))
+  })
+
+  it('arranca a las 12:00:00: no abre envío nuevo, pero sí retoma lo pendiente', async () => {
+    const mediodia = new Date(T0.getTime() + 240 * MIN - 9_000)
+    avisos = [leftover({ createdAt: T0, reservedAt: new Date(mediodia.getTime() - 30 * MIN) })]
+    await runAvisoAltasAMedias(mediodia)
+    expect(prismaMock.avisoAltasAMedias.createMany).not.toHaveBeenCalled()
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(avisos[0].status).toBe('ENVIADO')
   })
 })
 

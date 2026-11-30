@@ -5,9 +5,11 @@
  * Dónde está hoy cada organización se decide POR SUCURSAL real y después se junta (r3 #3-#5):
  * - paga = una fila clásica del plan con suscripción, en su ventana, sin fin, SIN gracia de cobranza (ni vigente ni vencida) y sin
  *   una pausa vigente de ESA suscripción; o la concesión comercial de ese nivel en esa sucursal (`concesionComercialSql`);
- * - en pausa = la fila clásica en su ventana con esa pausa; cobro rechazado = la fila clásica con suscripción y una gracia puesta,
- *   vigente o ya vencida: el pago la limpia (`invoice.payment_succeeded` y `subscription.updated` activa escriben
- *   `gracePeriodEndsAt: null`), así que mientras siga puesta el cobro no se ha pagado y el tiempo solo no lo vuelve «paga»;
+ * - en pausa = la fila clásica en su ventana con esa pausa; cobro rechazado = la sucursal CONSERVA el acceso (la fila en su
+ *   ventana) y tiene la gracia puesta. Un pago la limpia (`invoice.payment_succeeded` y `subscription.updated` activa escriben
+ *   `gracePeriodEndsAt: null`), así que una gracia vencida de quien sigue con acceso (el recurrente, hasta el 4.º intento) sigue
+ *   siendo cobro rechazado y nunca «paga». Quien ya perdió el acceso por no pagar (tras la prueba vencen la gracia y el fin, que
+ *   son la misma fecha) sale de ahí, como una prueba que venció (codex-b3-code r3 #1);
  * - en prueba = una fila del plan en su ventana, con fin todavía por llegar y fuera de la gracia;
  * - si no, se quedó en el alta (`altaPendienteSql`) o el resto.
  *
@@ -87,7 +89,8 @@ export function resultadoDeHoySql(now: Date): Prisma.Sql {
     )}
       OR ${concesionComercialSql('v', now, tier)}`)
   const pausada = algunaSucursal(filaDelPlan(LOS_DOS_PLANES, Prisma.sql`${conSuscripcion} AND ${pausaVigente}`))
-  // Con la gracia puesta (vigente o vencida) y todavía en su ventana: una fila ya apagada o suspendida no es «cobro rechazado».
+  // Conserva el acceso (su ventana) con la gracia puesta, vigente o vencida. Sin acceso (apagada, suspendida, o tras la prueba con la
+  // gracia y el fin vencidos) ya no es «cobro rechazado».
   const enGracia = algunaSucursal(filaDelPlan(LOS_DOS_PLANES, Prisma.sql`${conSuscripcion} AND NOT ${sinGracia}`))
   const prueba = algunaSucursal(
     filaDelPlan(LOS_DOS_PLANES, Prisma.sql`${ventanaDeAccesoSql('vf', now)} AND vf."endDate" >= ${utcTs(now)} AND ${fueraDeLaGracia}`),
@@ -127,7 +130,7 @@ export async function versionesConResultados(opts: { page: number; now?: Date })
       const total = await tx.planOfferVersion.count({ where: PUBLICADAS })
       const filas = await tx.planOfferVersion.findMany({
         where: PUBLICADAS,
-        orderBy: { number: 'desc' },
+        orderBy: [{ number: 'desc' }, { id: 'desc' }],
         skip: (page - 1) * PAGE_SIZE,
         take: PAGE_SIZE,
         select: { id: true, number: true, publishedAt: true, publishedById: true, definition: true },

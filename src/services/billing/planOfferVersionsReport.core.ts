@@ -40,7 +40,7 @@ export function versionDeLaFecha(ventanas: Ventana[], fecha: Date): number | nul
 
 /**
  * Dónde está hoy un registro; lo decide el SQL (dirección C) y aquí sólo se cuenta. `COBRO_RECHAZADO` = un cobro de su plan falló
- * y no se ha pagado (en la gracia o con ella ya vencida): es un registro, pero no paga (r3 #3).
+ * y la sucursal conserva el acceso con la gracia puesta: es un registro, pero no paga (r3 #3).
  */
 export type ResultadoDeHoy = 'PAUSA' | 'PAGA_PREMIUM' | 'PAGA_PRO' | 'PRUEBA' | 'COBRO_RECHAZADO' | 'ALTA' | 'RESTO'
 /** Una fila por (versión, resultado) que devuelve el SQL. */

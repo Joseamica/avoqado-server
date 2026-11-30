@@ -7,12 +7,15 @@
  *   1. decide quién puede mandar (`modo`), antes de leer nada;
  *   2. cierra y vacía lo de más de 24 h que todavía guarda el correo (una caída larga no deja datos de prospectos guardados);
  *   3. retoma lo que una vuelta anterior dejó a medias, a cualquier hora (hasta 24 h desde el primer envío: lo que recuerda Resend);
- *   4. vuelve a leer el reloj (la retoma pudo tardar) y fuera de 08:00–11:59 de CDMX termina (se vuelve a preguntar bajo el candado);
+ *   4. si la vuelta EMPEZÓ fuera de 08:00–11:59 de CDMX termina: la hora de arranque decide el día y si abre el envío, aunque la
+ *      vuelta acabe después de las 12:00 (founder, 30-nov: «cambiar planteamiento»);
  *   5. si ya hay cualquier renglón de hoy, termina; lee la lista de ayer y, si no hay nadie, termina SIN apartar;
- *   6. en UNA transacción, bajo el candado del día: si ya hay renglones de hoy sale; lee el reloj OTRA vez y fuera de la ventana sale
- *      (esa hora es la del apartado); RELEE a quién se manda (quitar a alguien de la lista un segundo antes cuenta, r3 #11) y aparta
- *      un renglón por destinatario, todos con el mismo correo;
+ *   6. en UNA transacción, bajo el candado del día: si ya hay renglones de hoy sale; RELEE a quién se manda (quitar a alguien de la
+ *      lista un segundo antes cuenta, r3 #11) y aparta un renglón por destinatario, todos con el mismo correo;
  *   7. manda cada renglón con su llave (`<prefijo>:<día>:<huella del correo>`).
+ *
+ * Lo que se GUARDA (`createdAt`, `reservedAt`) es la hora real de la escritura (`reloj()` al escribir): la retoma de un proceso
+ * muerto (10 min) y el margen de la llave (24 h) se miden desde ahí.
  *
  * 🔴 Quién puede mandar (`modo`): el correo de verdad sólo sale del servicio de producción. Un servidor de pruebas (local, QA, la
  * nube) sólo con `ALTAS_A_MEDIAS_SANDBOX=true` Y `ALTAS_A_MEDIAS_SANDBOX_TO`, y entonces SÓLO a ese buzón, con «[PRUEBA] » y una
@@ -47,7 +50,7 @@ import { utcTs } from '@/utils/sqlDates'
  */
 const SERVICIO_REAL = 'avoqado-server'
 const TZ = DEFAULT_TIMEZONE
-/** La primera vuelta que manda; a las 12:00 ya no se aparta un día nuevo (lo pendiente se retoma a cualquier hora). */
+/** La ventana en que una vuelta puede EMPEZAR el envío del día; lo pendiente se retoma a cualquier hora. */
 const DESDE = '08:00'
 const HASTA = '11:59'
 /** Un apartado más viejo que esto lo dejó un proceso que murió, antes o después de mandar. */
@@ -410,16 +413,15 @@ interface Renglon {
 }
 
 /**
- * Manda el correo guardado de un renglón y lo marca, sólo mientras siga siendo nuestro (`reservedAt` = la marca de esta vuelta).
- * A 15 min de vencer la llave ya no se manda y el renglón se cierra: se pregunta ANTES de llamar a Resend y otra vez en
+ * Manda el correo guardado de un renglón y lo marca, sólo mientras siga siendo nuestro (`reservedAt` = `marca`, la que escribió esta
+ * vuelta). A 15 min de vencer la llave ya no se manda y el renglón se cierra: se pregunta ANTES de llamar a Resend y otra vez en
  * `antesDeMandar` (la última pregunta antes de enviar). Un rechazo que no va a cambiar también lo cierra; uno transitorio (un 409 de la
  * misma llave en vuelo incluido) suma un intento y la retoma lo vuelve a intentar dentro de las 24 h. Cerrado o enviado, el contenido
- * se vacía (no se guardan datos de prospectos de más). `inicio` = el reloj real cuando se tomó `now`: `ahora` corre con él para que
- * una vuelta larga no se pase del margen.
+ * se vacía (no se guardan datos de prospectos de más).
  */
-async function entregar(m: Modo, r: Renglon, contenido: Contenido, now: Date, inicio: number): Promise<void> {
+async function entregar(m: Modo, r: Renglon, contenido: Contenido, marca: Date, reloj: () => Date): Promise<void> {
   const vence = r.createdAt.getTime() + DIA_MS - MARGEN_DE_LA_LLAVE_MS
-  const porVencer = () => now.getTime() + (Date.now() - inicio) >= vence
+  const porVencer = () => reloj().getTime() >= vence
   let ok = false
   let cerrar = false
   let fallo = ''
@@ -447,7 +449,7 @@ async function entregar(m: Modo, r: Renglon, contenido: Contenido, now: Date, in
     else logger.warn('[altas-a-medias] El aviso de las altas a medias no salió; se retoma', detalle)
   }
   await prisma.avisoAltasAMedias.updateMany({
-    where: { day: r.day, correo: r.correo, reservedAt: now },
+    where: { day: r.day, correo: r.correo, reservedAt: marca },
     data: ok
       ? { status: 'ENVIADO', content: {} }
       : cerrar
@@ -461,7 +463,7 @@ async function entregar(m: Modo, r: Renglon, contenido: Contenido, now: Date, in
  * sólo del buzón de prueba, r2 #8), `APARTADO` desde hace más de 10 min o `FALLO` (transitorio; lo cerrado es `CERRADO` y no se
  * toma). Cada uno se toma con un compare-and-set sobre su estado y su marca, así que dos vueltas nunca lo mandan las dos.
  */
-async function retomar(m: Modo, hoy: string, now: Date, inicio: number): Promise<void> {
+async function retomar(m: Modo, hoy: string, now: Date, reloj: () => Date): Promise<void> {
   const pendientes = await entryRead('altas-a-medias.retoma', () =>
     prisma.avisoAltasAMedias.findMany({
       where: {
@@ -482,12 +484,13 @@ async function retomar(m: Modo, hoy: string, now: Date, inicio: number): Promise
         logger.error('[altas-a-medias] Un aviso apartado no trae el correo guardado para repetirlo', { day: fila.day })
         continue
       }
+      const marca = reloj()
       const { count } = await prisma.avisoAltasAMedias.updateMany({
         where: { day: fila.day, correo: fila.correo, status: fila.status, reservedAt: fila.reservedAt },
-        data: { status: 'APARTADO', reservedAt: now },
+        data: { status: 'APARTADO', reservedAt: marca },
       })
       if (count !== 1) continue
-      await entregar(m, fila, fila.content, now, inicio)
+      await entregar(m, fila, fila.content, marca, reloj)
     } catch (error) {
       // Un renglón que falla no frena a los demás ni al aviso de hoy.
       logger.error('[altas-a-medias] Un aviso no se pudo retomar', { day: fila.day, error: errorText(error) })
@@ -510,33 +513,19 @@ async function barrer(now: Date): Promise<void> {
   )
 }
 
-/** La hora de la vuelta (`ahora`) y el reloj real con que se tomó (`real`, para medir lo que tarde lo que sigue). */
-interface Hora {
-  ahora: Date
-  real: number
-}
-
-/** ¿`ahora` cae en el día `hoy` y entre 08:00 y 11:59 de CDMX? */
-const enLaVentana = (ahora: Date, hoy: string) => {
-  const hora = formatInVenueTimezone(ahora, TZ, 'HH:mm')
-  return todayInMexico(ahora) === hoy && hora >= DESDE && hora <= HASTA
-}
-
 /**
- * En UNA transacción y bajo el candado del día: aparta un renglón por destinatario de AHORA, o ninguno. La hora se lee DESPUÉS del
- * candado (la lista y la espera del candado pudieron cruzar las 12:00): fuera de la ventana no aparta, y esa hora es la del apartado.
- * Devuelve a quién y con qué hora, o `null` si no apartó.
+ * En UNA transacción y bajo el candado del día: aparta un renglón por destinatario de AHORA, o ninguno, con la hora real de la
+ * escritura (`reloj()` justo al crear). Devuelve a quién y esa hora, o `null` si no apartó.
  */
-async function apartar(m: Modo, hoy: string, contenido: Contenido, reloj: () => Hora): Promise<{ correos: string[]; hora: Hora } | null> {
+async function apartar(m: Modo, hoy: string, contenido: Contenido, reloj: () => Date): Promise<{ correos: string[]; at: Date } | null> {
   return prisma.$transaction(async tx => {
     await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`altas-a-medias:${hoy}`}, 0))`)
     if (await tx.avisoAltasAMedias.findFirst({ where: { day: hoy }, select: { day: true } })) return null
-    const hora = reloj()
-    if (!enLaVentana(hora.ahora, hoy)) return null
     // Se relee aquí, después del candado (r3 #11): quitar a alguien un segundo antes cuenta.
     const lista = m.buzon ? [m.buzon] : await getDestinatariosDelAlta(tx)
     const correos = [...new Set(lista.map(c => c.trim().toLowerCase()).filter(Boolean))]
     if (!correos.length) return null
+    const at = reloj()
     await tx.avisoAltasAMedias.createMany({
       data: correos.map(correo => ({
         day: hoy,
@@ -544,12 +533,12 @@ async function apartar(m: Modo, hoy: string, contenido: Contenido, reloj: () => 
         modo: m.modo,
         status: 'APARTADO',
         attempts: 0,
-        reservedAt: hora.ahora,
-        createdAt: hora.ahora,
+        reservedAt: at,
+        createdAt: at,
         content: { ...contenido },
       })),
     })
-    return { correos, hora }
+    return { correos, at }
   })
 }
 
@@ -561,33 +550,29 @@ async function apartar(m: Modo, hoy: string, contenido: Contenido, reloj: () => 
 export async function runAvisoAltasAMedias(now: Date = new Date()): Promise<void> {
   const m = modo()
   if (!m) return
+  // La hora real como la ve esta vuelta: `now` corre con el reloj del proceso (para lo que se guarda y el margen de la llave).
   const inicio = Date.now()
+  const reloj = () => new Date(now.getTime() + (Date.now() - inicio))
   const hoy = todayInMexico(now)
   await barrer(now)
-  await retomar(m, hoy, now, inicio)
+  await retomar(m, hoy, now, reloj)
 
-  // La retoma pudo tardar (reintentos, Resend lento): la ventana usa la hora de AHORA, no la de arranque. Es una salida barata; la que
-  // decide es la de dentro del candado.
-  const reloj = (): Hora => {
-    const real = Date.now()
-    return { ahora: new Date(now.getTime() + (real - inicio)), real }
-  }
-  const { ahora } = reloj()
-  if (!enLaVentana(ahora, hoy)) return
+  // La hora de ARRANQUE decide si se abre el envío del día (el encabezado, paso 4).
+  const hora = formatInVenueTimezone(now, TZ, 'HH:mm')
+  if (hora < DESDE || hora > HASTA) return
   // Cualquier renglón de hoy, de cualquier estado: el día ya se apartó.
   if (await prisma.avisoAltasAMedias.findFirst({ where: { day: hoy }, select: { day: true } })) return
 
   const ayer = addDays(hoy, -1)
-  const { altas, total } = await altasAMediasDelDia(ayer, ahora)
+  const { altas, total } = await altasAMediasDelDia(ayer, now)
   if (!altas.length) return // nadie a medias: sin renglón, la vuelta siguiente vuelve a mirar hasta las 11:59
 
   const contenido = armarCorreo(m.prefijoDelAsunto, ayer, altas, total)
   const apartado = await apartar(m, hoy, contenido, reloj)
   if (!apartado) return
-  const { correos, hora } = apartado
-  for (const correo of correos) {
+  for (const correo of apartado.correos) {
     try {
-      await entregar(m, { day: hoy, correo, createdAt: hora.ahora, attempts: 0 }, contenido, hora.ahora, hora.real)
+      await entregar(m, { day: hoy, correo, createdAt: apartado.at, attempts: 0 }, contenido, apartado.at, reloj)
     } catch (error) {
       logger.error('[altas-a-medias] Un aviso apartado no se pudo marcar; la retoma lo termina', { day: hoy, error: errorText(error) })
     }

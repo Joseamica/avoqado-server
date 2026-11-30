@@ -5,10 +5,11 @@
  *   · dos vueltas a la vez, con la lista de destinatarios cambiando mientras esperan, apartan UNA sola tanda y con la lista que
  *     había DESPUÉS del candado (r2 #9, r3 #11). El cruce se fuerza y se comprueba en `pg_stat_activity`, no por tiempos.
  *
- * El correo es un doble: nunca se llama a Resend. Higiene: todo nace en un día viejo ELEGIDO AL AZAR (2001–2019) y se borra por los
- * ids, el día y los correos que crea este archivo; nunca lo que no creó. La fila de los ajustes de la plataforma se deja como estaba:
- * se borra sólo si esta prueba la creó (lo marca al crearla) y, si ya existía, se le regresan sus destinatarios. Las vueltas reales
- * barren y retoman avisos de TODA la base: antes de correrlas se guarda todo aviso ajeno y después se regresa EXACTO.
+ * El correo es un doble: nunca se llama a Resend. Base propia, como las pruebas de B1 (`plan-offer.http`): sólo corre en una base
+ * desechable y, bajo esa guarda, la suite es dueña de la tabla del aviso: la vacía al empezar (las vueltas reales barren y retoman
+ * toda la tabla) y al terminar borra lo suyo. Lo demás nace en un día viejo ELEGIDO AL AZAR (2001–2019) y se borra por los ids que
+ * crea. La fila de los ajustes de la plataforma se deja como estaba: se borra sólo si esta prueba la creó (lo marca al crearla) y, si
+ * ya existía, se le regresan sus destinatarios.
  */
 import { Prisma } from '@prisma/client'
 import { fromZonedTime } from 'date-fns-tz'
@@ -37,6 +38,8 @@ const A_LAS_OCHO_Y_MEDIA = fromZonedTime(`${SIGUIENTE}T08:30:00.000`, TZ)
 const organizationIds: string[] = []
 const staffIds: string[] = []
 let aMedias: string
+/** `true` sólo cuando pasó la guarda de la base desechable: si no, la limpieza no toca nada. */
+let preparada = false
 /** `creados` = la fila `default` no existía y la creó esta prueba; `antes` = sus destinatarios si ya existía (se leen al tocarla). */
 const ajustes: { creados: boolean; antes: string[] | null } = { creados: false, antes: null }
 
@@ -60,23 +63,11 @@ async function destinatarios(correos: string[]) {
   await prisma.platformSettings.update({ where: { id: 'default' }, data: { avisosDelAltaCorreos: correos } })
 }
 
-/** Todo aviso que no sea de las vueltas de esta prueba (el barrido y la retoma podrían tocarlo), para regresarlo EXACTO después. */
-async function guardarAjenos() {
-  const filas = await prisma.avisoAltasAMedias.findMany({ where: { NOT: { day: SIGUIENTE, correo: { contains: suffix } } }, take: 1000 })
-  if (filas.length === 1000) throw new Error('Demasiados avisos ajenos para guardarlos y regresarlos: la prueba no corre')
-  return filas
-}
-async function regresarAjenos(filas: Awaited<ReturnType<typeof guardarAjenos>>) {
-  for (const { day, correo, content, ...resto } of filas) {
-    await prisma.avisoAltasAMedias.update({
-      where: { day_correo: { day, correo } },
-      data: { ...resto, content: content as Prisma.InputJsonValue },
-    })
-  }
-}
-
 describe('El aviso de cada mañana (Postgres)', () => {
   beforeAll(async () => {
+    if (!/test|hybrid/i.test(new URL(process.env.TEST_DATABASE_URL!).pathname)) throw new Error('Disposable DB required')
+    preparada = true
+    await prisma.avisoAltasAMedias.deleteMany({})
     // 501 altas propias que SÍ terminaron, repartidas en la mañana del día: llenan de sobra el tope de 50.
     const terminadas = await prisma.organization.createManyAndReturn({
       data: Array.from({ length: 501 }, (_, i) => ({
@@ -131,6 +122,7 @@ describe('El aviso de cada mañana (Postgres)', () => {
 
   afterAll(async () => {
     restaurar()
+    if (!preparada) return
     await prisma.avisoAltasAMedias.deleteMany({ where: { correo: { contains: suffix } } })
     if (ajustes.creados) await prisma.platformSettings.deleteMany({ where: { id: 'default' } })
     else if (ajustes.antes !== null) {
@@ -182,21 +174,6 @@ describe('El aviso de cada mañana (Postgres)', () => {
     )
     const bloqueador = await aTiempo(pidDelBloqueo, 10_000, 'el bloqueo no tomó el candado')
 
-    // Un aviso de OTRA prueba, viejo y a medias: el barrido de la vuelta lo alcanza. Después de las vueltas tiene que estar igual.
-    const vecino = await prisma.avisoAltasAMedias.create({
-      data: {
-        day: addDays(DIA, -3),
-        correo: `vecino-${suffix}@ejemplo.test`,
-        modo: 'REAL',
-        status: 'APARTADO',
-        attempts: 1,
-        reservedAt: enElDia(-3 * 24 * 60),
-        createdAt: enElDia(-3 * 24 * 60),
-        content: { subject: 'Guardado', html: '<p>guardado</p>', text: 'guardado' },
-      },
-    })
-
-    const ajenos = await guardarAjenos()
     const vueltas = [runAvisoAltasAMedias(A_LAS_OCHO_Y_MEDIA), runAvisoAltasAMedias(A_LAS_OCHO_Y_MEDIA)]
     try {
       const primera = await esperarBloqueado(prisma, { bloqueadoPor: [bloqueador], consulta: /hashtextextended/ })
@@ -212,8 +189,6 @@ describe('El aviso de cada mañana (Postgres)', () => {
     } finally {
       soltar()
       await bloqueo
-      await Promise.allSettled(vueltas)
-      await regresarAjenos(ajenos)
     }
     await Promise.all(vueltas)
 
@@ -223,7 +198,5 @@ describe('El aviso de cada mañana (Postgres)', () => {
     expect(send.mock.calls.map(([o]) => o.to).sort()).toEqual(despues)
     const [a, b] = send.mock.calls.map(([o]) => o)
     expect([b.subject, b.html, b.text]).toEqual([a.subject, a.html, a.text])
-    // Lo ajeno queda EXACTO (también su `updatedAt`): la prueba no altera lo que no creó para ella.
-    expect(await prisma.avisoAltasAMedias.findUnique({ where: { day_correo: { day: vecino.day, correo: vecino.correo } } })).toEqual(vecino)
   })
 })
