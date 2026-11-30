@@ -9,7 +9,7 @@ dashboardRoutes:
 roles:
   - OWNER
   - ADMIN
-lastVerified: 2026-05-20
+lastVerified: 2026-11-30
 sourceRepo: avoqado-web-dashboard
 popular: true
 keywords:
@@ -19,6 +19,12 @@ keywords:
   - el usuario no puede entrar
   - no le aparece la sucursal
   - ve información que no debería
+  - no sabe usar su correo
+  - no tiene correo
+  - PIN incorrecto
+  - no acepta letras
+  - no me deja poner 8 números
+  - quiero agregar a mi mesero sin correo
 ---
 
 ## Antes de empezar
@@ -32,13 +38,26 @@ Si tu negocio tiene varias sucursales, confirma si el usuario debe entrar a una 
 1. Abre **RH > Personas**.
 2. Busca al usuario por nombre o correo.
 3. Abre el perfil para revisar rol, sucursales asignadas y estado.
-4. Si agregas un usuario, captura correo correcto y rol inicial.
+4. Para agregar a alguien, usa el formulario **Agregar al equipo** (ya no hay tarjetas separadas «Con correo» y «Solo TPV»). Escribe nombre, rol y sucursal, y elige cómo va a entrar:
+   - **Con PIN:** escribe un PIN. La persona entra hoy con ese PIN a la terminal (TPV) y al POS (tableta o computadora), con **Cambiar usuario**. No necesita correo y no entra al panel web.
+   - **Con correo:** escribe sólo el correo. Le llega una invitación para entrar al panel.
 5. Si cambias permisos, explica al usuario que puede necesitar cerrar y volver a iniciar sesión.
 6. Verifica después que el usuario vea las secciones necesarias.
 
+### Reglas del formulario
+
+- **Escribe sólo uno: PIN o correo.** Si llenas los dos, el formulario avisa: «Escribe sólo uno. Con PIN entra hoy a la terminal y al POS, sin correo. Con correo le llega una invitación para entrar al panel.» Elige **Quitar el correo** o **Quitar el PIN**.
+- **El PIN sólo lleva números**, de 4 a 10. Las letras no se pueden escribir.
+- **Un PIN de 8 números no sirve:** la terminal lo usa para el acceso de soporte. Usa 4 a 7, 9 o 10 números.
+- En la lista del equipo, quien no tiene correo aparece como **Sin correo · entra con PIN** (o **Sin correo**, si en esa sucursal no tiene PIN).
+
+### Entrar con PIN en el POS
+
+Quien ya tiene la sesión abierta en la tableta o computadora toca **Cambiar usuario**, y el empleado escribe su PIN. También funciona después de que el dueño cambió de sucursal en el POS.
+
 ## Problemas frecuentes
 
-Si un usuario no puede entrar, revisa que el correo sea correcto y que el usuario esté activo. Si entra pero no ve una sección, revisa rol y permisos. Si no aparece una sucursal, falta asignación al local. Si alguien ve información que no debería, baja permisos de inmediato y revisa accesos en otras sucursales.
+Si un usuario no puede entrar al panel, revisa que el correo sea correcto y que el usuario esté activo. Si no sabe usar su correo o no tiene uno, agrégalo con PIN: entra a la terminal y al POS sin correo. Si dice «PIN incorrecto», confirma que escribe el PIN de esa sucursal y que son sólo números; si el PIN que querías tiene 8 números, no se puede: elige uno de 4 a 7, 9 o 10. Si entra pero no ve una sección, revisa rol y permisos. Si no aparece una sucursal, falta asignación al local. Si alguien ve información que no debería, baja permisos de inmediato y revisa accesos en otras sucursales.
 
 ## Recomendaciones de permisos
 
