@@ -653,6 +653,15 @@ export const payCash = async (req: Request, res: Response, next: NextFunction) =
       return res.status(400).json({ success: false, message: MENSAJE_IMPORTES_CON_FRACCION })
     }
 
+    // hz:52819893:D3: lo que faltaba según la caja que armó el cobro (pago mixto de Mesas). Mal formado se IGNORA con aviso: un dato
+    // de protección nunca impide cobrar (como en `terminal-payment`). Las apps publicadas no lo mandan.
+    const { expectedRemainingCents } = req.body
+    const faltabaEnLaCaja =
+      Number.isSafeInteger(expectedRemainingCents) && expectedRemainingCents >= 0 ? (expectedRemainingCents as number) : undefined
+    if (expectedRemainingCents != null && faltabaEnLaCaja === undefined) {
+      logger.warn('payCash: expectedRemainingCents inválido; se ignora y el cobro sigue', { venueId, orderId })
+    }
+
     // Use authenticated user's staff ID if not provided
     const effectiveStaffId = staffId || req.authContext?.userId
 
@@ -700,6 +709,7 @@ export const payCash = async (req: Request, res: Response, next: NextFunction) =
       terminalSerialNumber: req.authContext?.terminalSerialNumber ?? null,
       // D1 «fotocopia del ticket»: los renglones que imprimió este cobro, opcional. El servicio la guarda sólo si cuadra con lo cobrado.
       lineasDelTicket: req.body.lineasDelTicket,
+      expectedRemainingCents: faltabaEnLaCaja,
     })
 
     res.status(200).json({
