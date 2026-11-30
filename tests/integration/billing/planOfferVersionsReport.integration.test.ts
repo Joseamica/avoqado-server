@@ -6,9 +6,10 @@
  *
  * Base propia, como las pruebas de B1 (`plan-offer.http`): sólo corre en una base desechable y, bajo esa guarda, la suite es dueña de
  * la oferta: al empezar vacía el puntero y las versiones y publica las suyas con los números 1 a 12 de verdad. Sus versiones, sus
- * altas y el `now` que se pasa caen LEJOS (en 2090, un día al azar): ningún registro de otra suite cae en sus ventanas, así que los
- * conteos son exactos (también los de la versión abierta). Al terminar borra lo suyo por los ids que creó (un contrato no se puede
- * borrar: su organización se queda).
+ * altas y el `now` que se pasa caen LEJOS (en 2090, en fechas fijas): ningún registro de otra suite cae en sus ventanas, así que los
+ * conteos son exactos (también los de la versión abierta). Al terminar borra TODO lo que creó, por los ids que guardó: también los
+ * contratos y su organización (la compra y la publicación son inmutables por trigger: se borran con los triggers apagados sólo en
+ * esa transacción, como `venueDuplication.service.test.ts`). Así el archivo se puede correr dos veces seguidas en la misma base.
  */
 import { Prisma, VenueStatus } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
@@ -20,8 +21,9 @@ import { resultadoDeHoySql, versionesConResultados } from '@/services/billing/pl
 const suffix = `b3v${Date.now()}`
 const DIA = 86_400_000
 const MIN = 60_000
-// Un día al azar de 2090 en adelante, a las 00:00 UTC: la v1 se publica ahí y cada versión siguiente un día después.
-const BASE = Date.UTC(2090, 0, 1) + Math.floor(Math.random() * 3000) * DIA
+// Fecha FIJA (dos corridas seguidas en la misma base dan lo mismo): la v1 se publica el 1-ene-2090 y cada versión siguiente un
+// día después.
+const BASE = Date.UTC(2090, 0, 1)
 const publicada = (k: number) => new Date(BASE + (k - 1) * DIA)
 /** El «ahora» de la suite: después de la última versión (las filas de plan se miden contra él). */
 const NOW = new Date(BASE + 60 * DIA)
@@ -33,7 +35,10 @@ const enLaVentana = (k: number, minutos = 0) => new Date(publicada(k).getTime() 
 const organizationIds: string[] = []
 const venueIds: string[] = []
 const staffIds: string[] = []
-const hybridContractIds: string[] = []
+/** La cadena de cada contrato, para borrarla completa al final. */
+const hibridos: Array<{ campaign: string; publication: string; purchase: string; contract: string; period?: string }> = []
+/** Los planes que esta suite tuvo que crear (si ya existían, no se tocan). */
+const planesCreados: string[] = []
 let editorId: string
 let planProId: string
 let planPremiumId: string
@@ -179,7 +184,13 @@ async function contrato(venueId: string, planTier: 'PRO' | 'PREMIUM', concesion:
       paidThrough: concesion?.[1] ?? NOW,
     },
   })
-  hybridContractIds.push(created.id)
+  const cadena = {
+    campaign: campaign.id,
+    publication: publication.id,
+    purchase: purchase.id,
+    contract: created.id,
+  } as (typeof hibridos)[number]
+  hibridos.push(cadena)
   if (!concesion) return
   const [inicio, fin] = concesion
   const period = await prisma.hybridPaymentPeriod.create({
@@ -193,6 +204,7 @@ async function contrato(venueId: string, planTier: 'PRO' | 'PREMIUM', concesion:
       composition: [{ contractId: created.id, itemId: `si_${key}`, featureCodes: funciones, priceId: `price_${key}`, amount: '999.00' }],
     },
   })
+  cadena.period = period.id
   await prisma.capabilityGrant.create({
     data: {
       venueId,
@@ -255,20 +267,15 @@ describe('«Versiones»: registros por versión y dónde están hoy (Postgres)',
     await prisma.planOfferVersion.deleteMany({})
     editorId = (await prisma.staff.create({ data: { email: `editor-${suffix}@test.mx`, firstName: 'Beto', lastName: 'Editor' } })).id
     staffIds.push(editorId)
-    planProId = (
-      await prisma.feature.upsert({
-        where: { code: 'PLAN_PRO' },
-        update: {},
-        create: { code: 'PLAN_PRO', name: 'Plan Pro', category: 'OPERATIONS', monthlyPrice: 999 },
-      })
-    ).id
-    planPremiumId = (
-      await prisma.feature.upsert({
-        where: { code: 'PLAN_PREMIUM' },
-        update: {},
-        create: { code: 'PLAN_PREMIUM', name: 'Plan Premium', category: 'OPERATIONS', monthlyPrice: 1699 },
-      })
-    ).id
+    const plan = async (code: string, name: string, monthlyPrice: number) => {
+      const ya = await prisma.feature.findUnique({ where: { code }, select: { id: true } })
+      if (ya) return ya.id
+      const { id } = await prisma.feature.create({ data: { code, name, category: 'OPERATIONS', monthlyPrice } })
+      planesCreados.push(id)
+      return id
+    }
+    planProId = await plan('PLAN_PRO', 'Plan Pro', 999)
+    planPremiumId = await plan('PLAN_PREMIUM', 'Plan Premium', 1699)
 
     // 12 versiones publicadas (la 12 vigente) y una en preparación que no sale.
     let vigenteId = ''
@@ -403,22 +410,31 @@ describe('«Versiones»: registros por versión y dónde están hoy (Postgres)',
     if (venueIds.length) await prisma.activityLog.deleteMany({ where: { venueId: { in: venueIds } } })
     if (organizationIds.length) await prisma.crmHiddenClient.deleteMany({ where: { organizationId: { in: organizationIds } } })
     if (organizationIds.length) await prisma.staffOrganization.deleteMany({ where: { organizationId: { in: organizationIds } } })
-    if (hybridContractIds.length) {
-      await prisma.hybridContract.updateMany({ where: { id: { in: hybridContractIds } }, data: { endedAt: new Date() } })
+    // La cadena de los contratos: la compra y la publicación son inmutables por trigger; se borran con los triggers apagados SÓLO en
+    // esta transacción y SÓLO por los ids que creó esta suite.
+    if (hibridos.length) {
+      const de = (k: 'campaign' | 'publication' | 'purchase' | 'contract' | 'period') =>
+        hibridos.map(h => h[k]).filter((id): id is string => !!id)
+      await prisma.$transaction(async tx => {
+        await tx.$executeRaw`SET LOCAL session_replication_role = replica`
+        await tx.capabilityGrant.deleteMany({ where: { contractId: { in: de('contract') } } })
+        await tx.hybridPaymentPeriod.deleteMany({ where: { id: { in: de('period') } } })
+        await tx.hybridContract.deleteMany({ where: { id: { in: de('contract') } } })
+        await tx.hybridPurchase.deleteMany({ where: { id: { in: de('purchase') } } })
+        await tx.hybridOfferPublication.deleteMany({ where: { id: { in: de('publication') } } })
+        await tx.hybridCampaign.deleteMany({ where: { id: { in: de('campaign') } } })
+      })
     }
     if (venueIds.length) {
       await prisma.venueFeature.deleteMany({ where: { venueId: { in: venueIds } } })
-      await prisma.venue.deleteMany({ where: { id: { in: venueIds }, hybridContracts: { none: {} } } })
+      await prisma.venue.deleteMany({ where: { id: { in: venueIds } } })
     }
     if (organizationIds.length) {
-      await prisma.onboardingProgress.deleteMany({
-        where: { organizationId: { in: organizationIds }, organization: { venues: { none: {} } } },
-      })
-      await prisma.organization.deleteMany({ where: { id: { in: organizationIds }, venues: { none: {} } } })
+      await prisma.onboardingProgress.deleteMany({ where: { organizationId: { in: organizationIds } } })
+      await prisma.organization.deleteMany({ where: { id: { in: organizationIds } } })
     }
-    // El editor se queda si un contrato lo cita (sus campañas y publicaciones no se borran).
-    const libres = staffIds.filter(id => id !== editorId || !hybridContractIds.length)
-    if (libres.length) await prisma.staff.deleteMany({ where: { id: { in: libres } } })
+    if (staffIds.length) await prisma.staff.deleteMany({ where: { id: { in: staffIds } } })
+    if (planesCreados.length) await prisma.feature.deleteMany({ where: { id: { in: planesCreados } } })
   })
 
   it('cada organización, evaluada por sucursal, cae donde dicen las reglas del CRM', async () => {

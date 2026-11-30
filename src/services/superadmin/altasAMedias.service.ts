@@ -459,15 +459,15 @@ async function entregar(m: Modo, r: Renglon, contenido: Contenido, marca: Date, 
 }
 
 /**
- * Termina lo que una vuelta anterior dejó a medias: renglones de hoy o de ayer, de menos de 24 h, del modo de ahora (y en prueba,
- * sólo del buzón de prueba, r2 #8), `APARTADO` desde hace más de 10 min o `FALLO` (transitorio; lo cerrado es `CERRADO` y no se
- * toma). Cada uno se toma con un compare-and-set sobre su estado y su marca, así que dos vueltas nunca lo mandan las dos.
+ * Termina lo que una vuelta anterior dejó a medias: renglones de menos de 24 h desde que se escribieron (lo que recuerda la llave de
+ * Resend), sin importar la etiqueta de su día (una vuelta que decidió el lunes pudo escribir el martes), del modo de ahora (y en
+ * prueba, sólo del buzón de prueba, r2 #8), `APARTADO` desde hace más de 10 min o `FALLO` (transitorio; lo cerrado es `CERRADO` y no
+ * se toma). Cada uno se toma con un compare-and-set sobre su estado y su marca, así que dos vueltas nunca lo mandan las dos.
  */
-async function retomar(m: Modo, hoy: string, now: Date, reloj: () => Date): Promise<void> {
+async function retomar(m: Modo, now: Date, reloj: () => Date): Promise<void> {
   const pendientes = await entryRead('altas-a-medias.retoma', () =>
     prisma.avisoAltasAMedias.findMany({
       where: {
-        day: { in: [addDays(hoy, -1), hoy] },
         createdAt: { gt: new Date(now.getTime() - DIA_MS) },
         modo: m.modo,
         ...(m.buzon ? { correo: m.buzon } : {}),
@@ -555,7 +555,7 @@ export async function runAvisoAltasAMedias(now: Date = new Date()): Promise<void
   const reloj = () => new Date(now.getTime() + (Date.now() - inicio))
   const hoy = todayInMexico(now)
   await barrer(now)
-  await retomar(m, hoy, now, reloj)
+  await retomar(m, now, reloj)
 
   // La hora de ARRANQUE decide si se abre el envío del día (el encabezado, paso 4).
   const hora = formatInVenueTimezone(now, TZ, 'HH:mm')

@@ -572,6 +572,30 @@ describe('la hora: la vuelta decide al EMPEZAR y lo guardado lleva la hora real 
     expect(horasGuardadas()).toEqual(dos(at(5)))
   })
 
+  it('la retoma no mira la etiqueta del día: apartado el martes 01:00 con etiqueta del lunes, el miércoles 00:04 se retoma (23 h 04 min)', async () => {
+    // El lunes la vuelta arranca a las 11:49 (decide el día: lunes) y la lista tarda hasta el martes a la 01:00, cuando escribe.
+    prismaMock.$queryRaw.mockImplementationOnce(async () => {
+      reloj += 13 * HORA + 11 * MIN
+      return filas
+    })
+    send.mockResolvedValueOnce({ ok: false, transient: true, errorCode: 'timeout' })
+    send.mockResolvedValueOnce({ ok: false, transient: true, errorCode: 'timeout' })
+    const lunes1149 = new Date('2026-11-30T17:49:00Z')
+    await runAvisoAltasAMedias(lunes1149)
+    const martes0100 = new Date('2026-12-01T07:00:00Z')
+    expect(avisos.map(a => [a.day, a.status, a.createdAt.toISOString()])).toEqual([
+      [HOY, 'FALLO', martes0100.toISOString()],
+      [HOY, 'FALLO', martes0100.toISOString()],
+    ])
+
+    // El miércoles a las 00:04 la llave sigue viva (23 h 04 min): se retoma y sale, en vez de que el barrido la cierre sin envío.
+    send.mockClear()
+    reloj += 23 * HORA + 4 * MIN
+    await runAvisoAltasAMedias(new Date('2026-12-02T06:04:00Z'))
+    expect(send).toHaveBeenCalledTimes(2)
+    expect(avisos.map(a => a.status)).toEqual(['ENVIADO', 'ENVIADO'])
+  })
+
   it('arranca a las 12:00:00: no abre envío nuevo, pero sí retoma lo pendiente', async () => {
     const mediodia = new Date(T0.getTime() + 240 * MIN - 9_000)
     avisos = [leftover({ createdAt: T0, reservedAt: new Date(mediodia.getTime() - 30 * MIN) })]

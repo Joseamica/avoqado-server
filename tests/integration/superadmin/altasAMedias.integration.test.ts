@@ -189,6 +189,8 @@ describe('El aviso de cada mañana (Postgres)', () => {
     } finally {
       soltar()
       await bloqueo
+      // Aunque falle una aserción de arriba, la prueba no sale con las vueltas trabajando: la limpieza no debe correr debajo de ellas.
+      await Promise.allSettled(vueltas)
     }
     await Promise.all(vueltas)
 
