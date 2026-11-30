@@ -12,7 +12,8 @@ gateKind: FEATURE
 money: true
 versionMin: 2.25.65
 sourceRepo: avoqado-android
-sourceRef: 12d5f9d12ce553bc114906d83a4a998d70f2c535
+sourceRef: c0777f5b053e90f4fb55cf22bf6e2a476c2aa59a
+deviceTested: 2026-11-30
 keywords:
   - pagar mixto
   - efectivo y tarjeta

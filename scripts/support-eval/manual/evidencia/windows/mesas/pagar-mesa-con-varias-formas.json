@@ -1,7 +1,7 @@
 {
   "pagina": "windows/mesas/pagar-mesa-con-varias-formas",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "12d5f9d12ce553bc114906d83a4a998d70f2c535",
+  "sourceRef": "c0777f5b053e90f4fb55cf22bf6e2a476c2aa59a",
   "version": "2.25.65 · candidata (diseño v5 de Mesas); revisar contra la etiqueta de la app al publicar",
   "pasos": [
     {
@@ -64,7 +64,7 @@
     {
       "afirmacion": "Sin conexión sólo se cobra un efectivo que liquide toda la cuenta; varias partes o tarjeta esperan la red y la lista queda guardada.",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 2676
+      "linea": 2679
     },
     {
       "afirmacion": "Si el POS guardó el pago sin conexión, muestra que falta confirmarlo.",
@@ -121,7 +121,7 @@
     {
       "ruta": "La base del porcentaje de propina del pago mixto es la cuenta completa.",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 4737
+      "linea": 4749
     },
     {
       "ruta": "En pantalla ancha (1000 dp o más) hay tres columnas: cuenta, teclado y «¿Cómo paga?».",
@@ -206,7 +206,7 @@
     {
       "ruta": "Un efectivo sin «Recibí» capturado se cobra exacto por el importe del pago.",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 2776
+      "linea": 2784
     },
     {
       "ruta": "Selección de la terminal que procesa la tarjeta.",
@@ -261,17 +261,17 @@
     {
       "ruta": "El abono de una parte mantiene el saldo pendiente.",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 3751
+      "linea": 3759
     },
     {
       "ruta": "«Finalizar cobro» vuelve a leer la cuenta y cobra los pagos de la lista uno por uno.",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 2702
+      "linea": 2710
     },
     {
       "ruta": "Si otra caja cobró, «Finalizar cobro» se detiene: «La cuenta cambió».",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 2714
+      "linea": 2722
     },
     {
       "ruta": "Mientras cobra, el POS dice «Cobrando…».",
@@ -281,12 +281,12 @@
     {
       "ruta": "Con una parte en tarjeta, el POS la manda a la terminal elegida.",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 2773
+      "linea": 2781
     },
     {
       "ruta": "Al confirmarse todos los pagos se abre el recibo.",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 3734
+      "linea": 3742
     },
     {
       "ruta": "Con un efectivo dice «Entrega el cambio»; con varios, «Entrega el cambio de cada pago».",
@@ -301,7 +301,7 @@
     {
       "ruta": "El cambio se anota al abrir el cajón y sólo «Listo» lo quita.",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 3574
+      "linea": 3582
     },
     {
       "ruta": "El aviso «Entrega el cambio» se quita con «Listo».",
@@ -336,7 +336,7 @@
     {
       "ruta": "Los datos de Recibió y Cambio se muestran cuando consta el efectivo de esta caja.",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 3088
+      "linea": 3096
     },
     {
       "ruta": "La tarjeta de regalo está en «Otro método», para el saldo completo y sin pagos en la lista.",
@@ -351,12 +351,12 @@
     {
       "ruta": "El recibo digital es de cada pago.",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 3594
+      "linea": 3602
     },
     {
       "ruta": "El recibo final del POS lleva el desglose de los pagos de la mesa.",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 3735
+      "linea": 3743
     },
     {
       "ruta": "El recibo conserva el total y distingue el redondeo de cada pago registrado.",
@@ -376,7 +376,7 @@
     {
       "ruta": "El rechazo del último pago se reconoce intencionalmente desde la cuenta.",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 3785
+      "linea": 3793
     },
     {
       "ruta": "GET mobile/venues/{venueId}/orders/{orderId}",
@@ -422,7 +422,7 @@
   "aparato": {
     "estado": "NO PROBADO EN APARATO",
     "aparato": "PC con Windows",
-    "version": "Rama codex/mesas-finalizar-cobro 12d5f9d1",
+    "version": "Rama codex/mesas-finalizar-cobro c0777f5b",
     "fotos": [],
     "filasCreadas": [],
     "nota": "Pruebas de pantalla de WINDOWS en verde (1,020); falta la prueba en la PC (hz:52819893:D5)."

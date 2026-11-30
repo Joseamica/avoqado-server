@@ -1,8 +1,8 @@
 {
   "version": 1,
-  "approvedBy": null,
-  "approvedAt": null,
-  "approvedHash": null,
+  "approvedBy": "Jose Antonio Amieva",
+  "approvedAt": "2026-11-30T14:20:48.388Z",
+  "approvedHash": "9ec1e44902b8475371a6613d4c964f499660ca9c7cb31deae064ae1f9e6d55fb",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -229,6 +229,15 @@
       "sha256": "89889d14504557cb01b7f4865f1e1ea3bcfa97fb360b33b49beca6f8966c9485",
       "requiredPermissions": [
         "tables:read"
+      ],
+      "featureCode": "TABLE_SERVICE",
+      "gateKind": "FEATURE"
+    },
+    "android/mesas/pagar-mesa-con-varias-formas": {
+      "sha256": "bdb37faf20f509d8a6ffb23c31cf95263580527d8d9770d58368ee867e2ebf1e",
+      "requiredPermissions": [
+        "tables:read",
+        "payments:create"
       ],
       "featureCode": "TABLE_SERVICE",
       "gateKind": "FEATURE"
