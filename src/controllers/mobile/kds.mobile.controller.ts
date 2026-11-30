@@ -68,11 +68,40 @@ export const listKdsOrders = async (req: Request, res: Response, next: NextFunct
     // ANDROID lo pide una vez por vuelta del sondeo). Tope de 200 por consulta, avisado en el log. Las demás reciben lo de hoy.
     // Arranca junto con el tablero (Codex código r3 #8) y, si falla, el tablero contesta igual sin el campo (r2 #8). Sin tope de
     // tiempo («un solo jefe», founder, 28-nov): la respuesta espera esta consulta; la lectura de la pantalla se registra antes.
+    // hz:6ee38407:D4: las copias locales (sólo por WiFi) que el tablero no le devolvió a la tablet; el SERVIDOR dice cuáles ya cerró,
+    // sin ventana de tiempo. Hasta 100, de texto y de hasta 200 caracteres; lo demás se ignora.
+    const foliosCrudos = req.query.folios
+    // Codex r2 #1: con más de 20 repetidos, Express (qs, arrayLimit 20) los entrega como objeto {"0": …, "1": …}.
+    const listaDeFolios = Array.isArray(foliosCrudos)
+      ? foliosCrudos
+      : foliosCrudos && typeof foliosCrudos === 'object'
+        ? Object.values(foliosCrudos)
+        : foliosCrudos === undefined
+          ? []
+          : [foliosCrudos]
+    const folios = listaDeFolios
+      .filter((f): f is string => typeof f === 'string' && f.length > 0 && f.length <= 200)
+      .slice(0, kdsMobileService.KDS_FOLIOS_POR_PREGUNTA_MAX)
+    // Codex r2 #3 / r1 #6: cada consulta falla por su cuenta y lo que sí se leyó llega; si no se leyó nada, el campo no va.
     const cerradas = conCerradas
-      ? kdsMobileService.listCerradasRecientes(venueId, estacion).catch(error => {
-          logger.warn('KDS: no se pudo leer cerradasRecientes; el tablero sale sin ese campo', { venueId, stationId: estacion, error })
-          return undefined
-        })
+      ? Promise.all([
+          kdsMobileService.listCerradasRecientes(venueId, estacion).catch(error => {
+            logger.warn('KDS: no se pudo leer cerradasRecientes; el tablero sale sin ese campo', { venueId, stationId: estacion, error })
+            return undefined
+          }),
+          folios.length
+            ? kdsMobileService.listFoliosCerrados(venueId, estacion, folios, status as string | undefined).catch(error => {
+                logger.warn('KDS: no se pudo preguntar por los folios locales; salen sólo los cierres recientes', {
+                  venueId,
+                  stationId: estacion,
+                  error,
+                })
+                return [] as string[]
+              })
+            : [],
+        ]).then(([recientes, deFolios]) =>
+          recientes === undefined && deFolios.length === 0 ? undefined : [...new Set([...(recientes ?? []), ...deFolios])],
+        )
       : undefined
     const [orders, total] = await Promise.all([
       page

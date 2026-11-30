@@ -727,6 +727,29 @@ describe('hz:6ee38407:D2 · POST /kds/orders/:id/finish', () => {
     expect(await prisma.activityLog.count({ where: { venueId, entityId: order.id, action: 'KITCHEN_RELEASE' } })).toBe(1)
   })
 
+  // hz:6ee38407:D4: la tablet pregunta por sus copias locales que el tablero no le devolvió. Lo cerrado hace más de una hora (fuera de
+  // la regla D) sí sale; lo que el SERVIDOR no tiene y lo que sigue activo, no.
+  test('folios: cerrado hace 3 h sale en cerradasRecientes; uno que no existe y uno activo, no', async () => {
+    const cerrada = await fixture()
+    const activa = await fixture()
+    const kdsCerrada = await prisma.kdsOrder.update({
+      where: { id: cerrada.rows[0].kdsOrderId },
+      data: { archivedAt: new Date(Date.now() - 3 * 60 * 60 * 1000) },
+      select: { sourceKey: true },
+    })
+    const { sourceKey: folioActivo } = await prisma.kdsOrder.findUniqueOrThrow({ where: { id: activa.rows[0].kdsOrderId } })
+    // Codex r2 #1: más de 20 folios (Express los entrega como objeto) también se preguntan.
+    const relleno = Array.from({ length: 25 }, (_, i) => `round:no-existe-${i}:x`)
+    const pide = [...relleno, kdsCerrada.sourceKey!, folioActivo!, 'round:no-existe:x'].map(f => `&folios=${encodeURIComponent(f)}`).join('')
+    const sinPreguntar = await tablero(stations[0])
+    expect(sinPreguntar.cerradasRecientes).not.toContain(kdsCerrada.sourceKey)
+    const conPregunta = await tablero(stations[0], pide)
+    expect(conPregunta.cerradasRecientes).toContain(kdsCerrada.sourceKey)
+    expect(conPregunta.cerradasRecientes).not.toContain(folioActivo)
+    expect(conPregunta.cerradasRecientes).not.toContain('round:no-existe:x')
+    expect(conPregunta.data.some(k => k.id === activa.rows[0].kdsOrderId)).toBe(true)
+  })
+
   test('sin permiso de marcar listo (VIEWER): 403 y no cambia nada', async () => {
     const { rows } = await fixture()
     const res = await terminar(rows[0].kdsOrderId, await vistasDe(rows[0].kdsOrderId), soloLectura)
