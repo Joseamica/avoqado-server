@@ -95,7 +95,7 @@ beforeEach(() => {
     if (text.includes('FROM "ClassSession"')) return [{ status: clases[vals[0] as string] }]
     if (text.includes('FOR UPDATE OF r')) return [{ guestPhone: null, customerPhone: '+525512345678' }]
     if (text.includes('pg_advisory_xact_lock')) return [{}]
-    if (text.includes('FROM "Reservation"') && text.includes('FOR UPDATE')) return [{ id: 'res-1', classSessionId: toma(bloqueadas) }]
+    if (text.includes('FROM "Reservation"') && text.includes('FOR UPDATE')) return [{ id: 'res-1', classSessionId: toma(bloqueadas), status: estado }]
     if (text.includes('SELECT r.id FROM "Reservation" r')) return [{ id: 'res-1' }]
     return []
   })
@@ -135,6 +135,34 @@ describe('D1 · clase cancelada en el kiosco', () => {
       code: RESERVATION_NOT_CHECKINABLE,
       message: CLASE_CANCELADA_MSG,
     })
+    expect(prismaMock.reservation.updateMany).not.toHaveBeenCalled()
+    expect(prismaMock.activityLog.create).not.toHaveBeenCalled()
+  })
+
+  // Codex (apps viejas, r4 #1, antes de publicar #673): un kiosco viejo guardó la llegada sin red; recepción la registró y
+  // luego canceló la clase. Antes de D1 el reintento recibía «ya registrada»; con D1 recibía 409 y caía en los rechazos del
+  // gerente. Quien YA llegó sigue recibiendo «ya registrada»; sólo una llegada NUEVA a una clase cancelada es 409.
+  it('apps viejas: reserva YA registrada en una clase cancelada ⇒ la cola por teléfono contesta ALREADY_CHECKED_IN, no 409', async () => {
+    clases['cs-1'] = 'CANCELLED'
+    estado = 'CHECKED_IN'
+    const out = await checkInByIdentifier({
+      venueId: 'v1',
+      terminalId: null,
+      stationKey: 'B',
+      identifier: '55 1234 5678',
+      now: NOW,
+      occurredAt: new Date(NOW.getTime() - 1000),
+      opId: 'op-viejo',
+    })
+    expect(out.outcome).toBe('ALREADY_CHECKED_IN')
+    expect(prismaMock.reservation.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('apps viejas: reserva YA registrada en una clase cancelada ⇒ el toque por nombre contesta ALREADY_CHECKED_IN, no 409', async () => {
+    clases['cs-1'] = 'CANCELLED'
+    estado = 'CHECKED_IN'
+    const out = await checkInReservation(prismaMock as any, kioskCmd)
+    expect(out.outcome).toBe('ALREADY_CHECKED_IN')
     expect(prismaMock.reservation.updateMany).not.toHaveBeenCalled()
     expect(prismaMock.activityLog.create).not.toHaveBeenCalled()
   })
