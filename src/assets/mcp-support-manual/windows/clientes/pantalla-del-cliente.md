@@ -7,7 +7,7 @@ task: pantalla-del-cliente
 requiredPermissions: []
 versionMin: 2.22.2
 sourceRepo: avoqado-android
-sourceRef: 78e5372f37ed7791d86fc1fe621d4a073e5a09ff
+sourceRef: 5a3adc51c9c1fcdb8ae3706dc4fa65045174d37e
 keywords:
   - pantalla del cliente
   - segunda pantalla
@@ -19,6 +19,9 @@ keywords:
   - no le llegó el código
   - código del kiosco
   - ya no quedan intentos
+  - comprar paquete en el kiosco
+  - compra confirmada
+  - recibimos tu pago
 ---
 
 ## Antes de empezar
@@ -40,4 +43,7 @@ Sirve cuando la computadora tiene un segundo monitor para el cliente. En reposo 
 - Las sugerencias de «¿Algo más?» se configuran en el panel, en *Promociones* › *Sugerencias al cobrar*.
 - Prender la segunda pantalla no prende la propina ni la calificación: si el negocio no las pide en ese cobro, no salen.
 - «Kiosco de check-in» cambia la pantalla del cliente para que cada quien registre su llegada a su clase. Desde la versión que trae el código: la alumna toca su nombre y teclea el código de 2 dígitos que le llega por WhatsApp y por correo («Te mandamos un código al WhatsApp que termina en NN y a tu correo»). Tiene 3 intentos («Te quedan N intentos»). Si lo acierta, ve «¡Listo, Sofía! Cama 4»; si ya había llegado, «Ya habías registrado tu llegada». De la 2.25.47 a la 2.25.63 se registraba con un QR; antes, tocando su nombre en una lista.
-- Si a la alumna no le llega el código, no hay internet («Sin conexión: no podemos mandarte el código. Pide que te registren en el mostrador») o se le acaban los intentos («Ya no quedan intentos. Pide que te registren en el mostrador»), la gerente la registra desde el POS. Si pide el código más de 3 veces, la pantalla le deja teclear el que ya le llegó: «Ya pediste el código 3 veces. Si te llegó, escríbelo aquí o pide que te registren en el mostrador». La coach no marca llegadas en el kiosco.
+- Si a la alumna no le llega el código, no hay internet («Sin conexión: no podemos mandarte el código. Pide que te registren en el mostrador») o se le acaban los intentos («Ya no quedan intentos. Pide que te registren en el mostrador»), la gerente la registra desde el POS. Si pide el código más de 3 veces, la pantalla le deja teclear el que ya le llegó: «Ya pediste el código 3 veces. Si te llegó, escríbelo aquí o pide que te registren en el mostrador».
+- La coach no marca llegadas de alumnas en el kiosco, pero su propia entrada y salida sí: toca *Coach* y escribe su PIN (guía «La coach checa su entrada y su salida en el kiosco de check-in»).
+- *Comprar paquete* (al pie del kiosco) enseña los paquetes: la alumna elige uno, escribe su teléfono y paga escaneando el QR con su celular («Escanea para pagar»). Al terminar, su celular dice «Compra confirmada» con su folio, y le llega la confirmación a su correo y a su WhatsApp si el negocio los tiene. Si sigue frente al kiosco, ahí también ve «Compra confirmada» con el folio, sus clases y la vigencia.
+- Si el celular dice «Recibimos tu pago. Tus clases se están registrando», el pago sí entró: que espere un momento o toque *Volver a revisar*. «No pudimos confirmar todavía» no quiere decir que no se cobró: que revise otra vez o pregunte en el mostrador con su referencia.
