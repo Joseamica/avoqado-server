@@ -450,7 +450,7 @@
       },
       {
         "pagina": "android/mesas/pagar-mesa-con-varias-formas",
-        "sourceRef": "5028b453012224a9caccf4706113cf919526606a"
+        "sourceRef": "703766777aab037bdefbf310f3e9948c6c28bc0d"
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
@@ -470,7 +470,7 @@
       },
       {
         "pagina": "windows/mesas/pagar-mesa-con-varias-formas",
-        "sourceRef": "5028b453012224a9caccf4706113cf919526606a"
+        "sourceRef": "703766777aab037bdefbf310f3e9948c6c28bc0d"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/core/data/network/ForbiddenInterceptor.kt": [
@@ -2366,7 +2366,7 @@
       },
       {
         "pagina": "android/mesas/pagar-mesa-con-varias-formas",
-        "sourceRef": "5028b453012224a9caccf4706113cf919526606a"
+        "sourceRef": "703766777aab037bdefbf310f3e9948c6c28bc0d"
       },
       {
         "pagina": "windows/cobro/cobrar-con-terminal",
@@ -2378,7 +2378,7 @@
       },
       {
         "pagina": "windows/mesas/pagar-mesa-con-varias-formas",
-        "sourceRef": "5028b453012224a9caccf4706113cf919526606a"
+        "sourceRef": "703766777aab037bdefbf310f3e9948c6c28bc0d"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/data/model/PaymentModels.kt": [
@@ -2469,6 +2469,16 @@
         "sourceRef": "5799db48ffea56d1972a3f0ea33e4c87bdad70e9"
       }
     ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/payment/domain/PreparacionDeMesa.kt": [
+      {
+        "pagina": "android/mesas/pagar-mesa-con-varias-formas",
+        "sourceRef": "703766777aab037bdefbf310f3e9948c6c28bc0d"
+      },
+      {
+        "pagina": "windows/mesas/pagar-mesa-con-varias-formas",
+        "sourceRef": "703766777aab037bdefbf310f3e9948c6c28bc0d"
+      }
+    ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/domain/RedondeoDeEfectivo.kt": [
       {
         "pagina": "android/cobro/redondeo-de-efectivo",
@@ -2500,11 +2510,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/presentation/PagosDelCobro.kt": [
       {
         "pagina": "android/mesas/pagar-mesa-con-varias-formas",
-        "sourceRef": "5028b453012224a9caccf4706113cf919526606a"
+        "sourceRef": "703766777aab037bdefbf310f3e9948c6c28bc0d"
       },
       {
         "pagina": "windows/mesas/pagar-mesa-con-varias-formas",
-        "sourceRef": "5028b453012224a9caccf4706113cf919526606a"
+        "sourceRef": "703766777aab037bdefbf310f3e9948c6c28bc0d"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt": [
@@ -2546,7 +2556,7 @@
       },
       {
         "pagina": "android/mesas/pagar-mesa-con-varias-formas",
-        "sourceRef": "5028b453012224a9caccf4706113cf919526606a"
+        "sourceRef": "703766777aab037bdefbf310f3e9948c6c28bc0d"
       },
       {
         "pagina": "android/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
@@ -2594,7 +2604,7 @@
       },
       {
         "pagina": "windows/mesas/pagar-mesa-con-varias-formas",
-        "sourceRef": "5028b453012224a9caccf4706113cf919526606a"
+        "sourceRef": "703766777aab037bdefbf310f3e9948c6c28bc0d"
       },
       {
         "pagina": "windows/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
@@ -2652,7 +2662,7 @@
       },
       {
         "pagina": "android/mesas/pagar-mesa-con-varias-formas",
-        "sourceRef": "5028b453012224a9caccf4706113cf919526606a"
+        "sourceRef": "703766777aab037bdefbf310f3e9948c6c28bc0d"
       },
       {
         "pagina": "android/ordenes/cambiar-o-quitar-articulos-del-carrito",
@@ -2712,7 +2722,7 @@
       },
       {
         "pagina": "windows/mesas/pagar-mesa-con-varias-formas",
-        "sourceRef": "5028b453012224a9caccf4706113cf919526606a"
+        "sourceRef": "703766777aab037bdefbf310f3e9948c6c28bc0d"
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
@@ -2750,7 +2760,7 @@
       },
       {
         "pagina": "android/mesas/pagar-mesa-con-varias-formas",
-        "sourceRef": "5028b453012224a9caccf4706113cf919526606a"
+        "sourceRef": "703766777aab037bdefbf310f3e9948c6c28bc0d"
       },
       {
         "pagina": "android/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
@@ -2790,7 +2800,7 @@
       },
       {
         "pagina": "windows/mesas/pagar-mesa-con-varias-formas",
-        "sourceRef": "5028b453012224a9caccf4706113cf919526606a"
+        "sourceRef": "703766777aab037bdefbf310f3e9948c6c28bc0d"
       },
       {
         "pagina": "windows/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
@@ -2926,7 +2936,7 @@
       },
       {
         "pagina": "android/mesas/pagar-mesa-con-varias-formas",
-        "sourceRef": "5028b453012224a9caccf4706113cf919526606a"
+        "sourceRef": "703766777aab037bdefbf310f3e9948c6c28bc0d"
       },
       {
         "pagina": "windows/cobro/cobrar-con-el-teclado",
@@ -2938,7 +2948,7 @@
       },
       {
         "pagina": "windows/mesas/pagar-mesa-con-varias-formas",
-        "sourceRef": "5028b453012224a9caccf4706113cf919526606a"
+        "sourceRef": "703766777aab037bdefbf310f3e9948c6c28bc0d"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/presentation/TipSelectionScreen.kt": [
@@ -3682,7 +3692,7 @@
       },
       {
         "pagina": "android/mesas/pagar-mesa-con-varias-formas",
-        "sourceRef": "5028b453012224a9caccf4706113cf919526606a"
+        "sourceRef": "703766777aab037bdefbf310f3e9948c6c28bc0d"
       },
       {
         "pagina": "windows/cobro/redondeo-de-efectivo",
@@ -3694,7 +3704,7 @@
       },
       {
         "pagina": "windows/mesas/pagar-mesa-con-varias-formas",
-        "sourceRef": "5028b453012224a9caccf4706113cf919526606a"
+        "sourceRef": "703766777aab037bdefbf310f3e9948c6c28bc0d"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/receiptlayout/ReceiptLayoutModels.kt": [
@@ -4558,11 +4568,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/tables/presentation/SaldoSinRed.kt": [
       {
         "pagina": "android/mesas/pagar-mesa-con-varias-formas",
-        "sourceRef": "5028b453012224a9caccf4706113cf919526606a"
+        "sourceRef": "703766777aab037bdefbf310f3e9948c6c28bc0d"
       },
       {
         "pagina": "windows/mesas/pagar-mesa-con-varias-formas",
-        "sourceRef": "5028b453012224a9caccf4706113cf919526606a"
+        "sourceRef": "703766777aab037bdefbf310f3e9948c6c28bc0d"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt": [
@@ -4596,7 +4606,7 @@
       },
       {
         "pagina": "android/mesas/pagar-mesa-con-varias-formas",
-        "sourceRef": "5028b453012224a9caccf4706113cf919526606a"
+        "sourceRef": "703766777aab037bdefbf310f3e9948c6c28bc0d"
       },
       {
         "pagina": "android/mesas/tiempos-cocina-y-liberar",
@@ -4632,7 +4642,7 @@
       },
       {
         "pagina": "windows/mesas/pagar-mesa-con-varias-formas",
-        "sourceRef": "5028b453012224a9caccf4706113cf919526606a"
+        "sourceRef": "703766777aab037bdefbf310f3e9948c6c28bc0d"
       },
       {
         "pagina": "windows/mesas/tiempos-cocina-y-liberar",
@@ -4720,7 +4730,7 @@
       },
       {
         "pagina": "android/mesas/pagar-mesa-con-varias-formas",
-        "sourceRef": "5028b453012224a9caccf4706113cf919526606a"
+        "sourceRef": "703766777aab037bdefbf310f3e9948c6c28bc0d"
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
@@ -4744,7 +4754,7 @@
       },
       {
         "pagina": "windows/mesas/pagar-mesa-con-varias-formas",
-        "sourceRef": "5028b453012224a9caccf4706113cf919526606a"
+        "sourceRef": "703766777aab037bdefbf310f3e9948c6c28bc0d"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/tables/presentation/TablesViewModel.kt": [
@@ -4829,6 +4839,10 @@
         "sourceRef": "78e5372f37ed7791d86fc1fe621d4a073e5a09ff"
       },
       {
+        "pagina": "android/mesas/pagar-mesa-con-varias-formas",
+        "sourceRef": "703766777aab037bdefbf310f3e9948c6c28bc0d"
+      },
+      {
         "pagina": "android/recibos/imprimir-y-reimprimir-recibo",
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
       },
@@ -4843,6 +4857,10 @@
       {
         "pagina": "windows/clientes/agregar-cliente-a-una-venta-cobrada",
         "sourceRef": "78e5372f37ed7791d86fc1fe621d4a073e5a09ff"
+      },
+      {
+        "pagina": "windows/mesas/pagar-mesa-con-varias-formas",
+        "sourceRef": "703766777aab037bdefbf310f3e9948c6c28bc0d"
       },
       {
         "pagina": "windows/recibos/imprimir-y-reimprimir-recibo",
@@ -5308,7 +5326,7 @@
       },
       {
         "pagina": "android/mesas/pagar-mesa-con-varias-formas",
-        "sourceRef": "5028b453012224a9caccf4706113cf919526606a"
+        "sourceRef": "703766777aab037bdefbf310f3e9948c6c28bc0d"
       },
       {
         "pagina": "android/mesas/tiempos-cocina-y-liberar",
@@ -5472,7 +5490,7 @@
       },
       {
         "pagina": "windows/mesas/pagar-mesa-con-varias-formas",
-        "sourceRef": "5028b453012224a9caccf4706113cf919526606a"
+        "sourceRef": "703766777aab037bdefbf310f3e9948c6c28bc0d"
       },
       {
         "pagina": "windows/mesas/tiempos-cocina-y-liberar",

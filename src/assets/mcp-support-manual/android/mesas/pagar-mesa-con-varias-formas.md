@@ -12,9 +12,11 @@ gateKind: FEATURE
 money: true
 versionMin: 2.25.65
 sourceRepo: avoqado-android
-sourceRef: f1aea85f96755943d38d6bf4f7c524b611ab47c0
+sourceRef: 703766777aab037bdefbf310f3e9948c6c28bc0d
 deviceTested: 2026-11-30
 keywords:
+  - la terminal no cobró
+  - no aparece dividir cuenta
   - pagar mixto
   - efectivo y tarjeta
   - mitad efectivo mitad tarjeta
@@ -54,6 +56,8 @@ Desde *Mesas*, abre la cuenta y toca *Pagar*. Si aún hay productos sin enviar, 
 - *No me deja tocar Efectivo*. Revisa la casilla *Recibí en efectivo*: si dice *Falta*, lo que escribiste es menos que el pago. Corrígelo o toca otro billete. Para cobrar el importe exacto, toca la casilla y bórrala con *C*.
 - *Dos personas pagaron en efectivo y no sé a quién le toca el cambio*. *Entrega el cambio de cada pago* lista un cambio por persona con lo que pagó y con cuánto pagó. Entrega cada uno y toca *Listo*.
 - *Me equivoqué en un pago*. Si tiene el lápiz, tócalo para cambiar el monto o quitarlo. Si ya dice *Pagado*, toca la fila para abrir su detalle. Quien tenga permiso para reembolsar puede tramitar la devolución desde el detalle del pago.
+- *No aparece Dividir cuenta*. Si en la pantalla dice *Entrega el cambio*, entrega ese cambio y toca *Listo*: mientras hay un cambio por entregar, *Dividir cuenta* no se ofrece.
+- *La terminal no cobró la tarjeta y no sé por qué*. Debajo del monto queda en rojo lo que contestó la terminal, por ejemplo *En la terminal: Abre la caja antes de iniciar otra venta.*, hasta que toques *Entendido*. Los pagos que preparaste siguen en *Pagos*: resuelve lo que dice y vuelve a tocar *Finalizar cobro*.
 - *La terminal rechazó la tarjeta después de cobrar el efectivo*. Revisa los pagos y *Por pagar*. El efectivo que ya dice *Pagado* cuenta como abono. Elige cómo cubrir lo que todavía debe la mesa.
 - *Otra caja ya recibió dinero de esta mesa*. Revisa los pagos y el saldo que trae el POS antes de cobrar lo que preparaste.
 - Si tu negocio tiene redondeo, los abonos parciales en efectivo van exactos. Al liquidar en efectivo, revisa la línea de *Redondeo* y el importe que debes recibir; la casilla *Recibí* calcula el cambio contra ese importe.

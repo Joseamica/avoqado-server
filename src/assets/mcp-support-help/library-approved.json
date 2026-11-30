@@ -234,7 +234,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/pagar-mesa-con-varias-formas": {
-      "sha256": "fdaf7c6cd4a1cc2e56da67dc5e4251bf6b091370aa17ac87c37aa62b2f77e813",
+      "sha256": "a1e4d74d2e731179ca599442c04c324f94fde2ff779c6c6adcd35b1d9be5f5fe",
       "requiredPermissions": [
         "tables:read",
         "payments:create"
@@ -1565,7 +1565,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/pagar-mesa-con-varias-formas": {
-      "sha256": "8526152acedcc08c1d0cf9cb200afc2afc96b519e9c86c74e0a496d8ac4c8105",
+      "sha256": "93ce2c4f37da90cf1e988a925657a0d437ec5a7c24704a82b5c9bb04a10e5f43",
       "requiredPermissions": [
         "tables:read",
         "payments:create"
