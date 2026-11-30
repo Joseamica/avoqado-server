@@ -2,7 +2,8 @@
  * Reinvitar a una persona que ya tiene asignaciones NO borra ni revive PINs:
  * - activa: conserva su PIN (principal sin PIN nuevo, o secundaria)
  * - dada de baja: se queda sin PIN (un PIN viejo no revive)
- * - baja por tope de plazas (deactivatedBySeatCap): conserva su PIN a propósito, y la marca se limpia al reactivarse
+ * - suspendida por tope de plazas (deactivatedBySeatCap): al ACEPTAR vuelve sin PIN, como una baja (decisión A del
+ *   founder, 30-nov); la restauración automática de cupos sí lo conserva. La marca se limpia al reactivarse
  * - conservar = NO escribir el campo `pin` (reescribir el leído podía deshacer un cambio del dueño hecho mientras tanto)
  * - el PIN repetido ignora la fila de la propia persona y cuenta activas e inactivas de OTRAS
  * - si dos aceptan el mismo PIN a la vez y la base frena a la segunda (P2002), es el mismo 409 que la consulta
@@ -154,23 +155,18 @@ describe('Invitación: PINs de asignaciones existentes', () => {
     expect(pinEscrito('venue-1')).toBe('9090')
   })
 
-  it('baja por tope de plazas conserva su PIN al reactivarse (a propósito) y se le quita la marca', async () => {
+  it('decisión A: suspendida por cupo vuelve SIN su PIN viejo al aceptar y se le quita la marca', async () => {
     mockStaffVenueFindMany.mockResolvedValue([fila('venue-1', { active: false, deactivatedBySeatCap: true, pin: '4821' })])
     await aceptar()
-    expect(datosEscritos('venue-1')).not.toHaveProperty('pin')
-    expect(datosEscritos('venue-1')).toMatchObject({ active: true, deactivatedBySeatCap: false })
+    expect(datosEscritos('venue-1')).toMatchObject({ active: true, pin: null, deactivatedBySeatCap: false })
   })
 
-  it('suspendida por cupo → acepta (conserva PIN) → baja manual → acepta otra: el PIN ya no revive', async () => {
+  it('decisión A: con la marca de cupo vieja tras una baja manual («Desactivar» de Organización), el PIN tampoco revive', async () => {
     const row: any = fila('venue-1', { active: false, deactivatedBySeatCap: true, pin: '4821' })
     mockStaffVenueFindMany.mockImplementation(async () => [{ ...row }])
     mockStaffVenueUpdateMany.mockImplementation(async ({ data }: any) => (Object.assign(row, data), { count: 1 }))
     await aceptar()
-    expect(row).toMatchObject({ active: true, pin: '4821', deactivatedBySeatCap: false })
-    // Baja manual desde «Editar» del dueño (updateTeamMember escribe `active: false`).
-    row.active = false
-    await aceptar()
-    expect(row.pin).toBeNull()
+    expect(row).toMatchObject({ active: true, pin: null, deactivatedBySeatCap: false })
   })
 
   it('principal que fue baja real y no trae PIN nuevo: null', async () => {

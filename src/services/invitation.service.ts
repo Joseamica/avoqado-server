@@ -457,10 +457,11 @@ export async function acceptInvitation(
                 ? existingAssignment.role
                 : invitation.role
 
-            // PIN: uno nuevo y validado gana en la principal. Si no, la fila activa (o la suspendida por tope de
-            // plazas, que lo conserva a propósito) se queda con el suyo SIN reescribirlo: reescribir el que se leyó
-            // arriba deshacía un cambio de PIN del dueño hecho mientras tanto. Una baja real no revive su PIN viejo.
-            const conservaPin = existingAssignment.active || existingAssignment.deactivatedBySeatCap
+            // PIN: uno nuevo y validado gana en la principal. Si no, sólo la fila ACTIVA se queda con el suyo, SIN
+            // reescribirlo (reescribir el que se leyó deshacía un cambio de PIN del dueño hecho mientras tanto). Una fila
+            // inactiva, por baja o suspendida por tope de plazas, vuelve sin PIN: lo elige al aceptar o se lo pone el dueño
+            // (decisión A del founder, 30-nov). La restauración automática de cupos sí conserva el PIN; aceptar, no.
+            const conservaPin = existingAssignment.active
             const pinNuevo = v.id === invitation.venueId && validatedPin ? validatedPin : conservaPin ? undefined : null
 
             // Sólo si la fila sigue como se leyó: lo de arriba se decidió con ese estado. Si el dueño la apagó, la prendió o
