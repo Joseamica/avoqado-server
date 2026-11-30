@@ -127,6 +127,13 @@ export async function getInvitationByToken(token: string) {
   }
 }
 
+// P2002 del único (venueId, pin): `meta.target` trae las columnas o el nombre del índice (ver turnoDeCaja.ts).
+function esChoqueDePin(error: unknown): boolean {
+  const e = error as { code?: string; meta?: { target?: unknown } } | null
+  const target = e?.code === 'P2002' ? e.meta?.target : undefined
+  return Array.isArray(target) ? target.includes('pin') : typeof target === 'string' && target.includes('_pin_')
+}
+
 export async function acceptInvitation(
   token: string,
   userData: AcceptInvitationData,
@@ -450,19 +457,22 @@ export async function acceptInvitation(
                 ? existingAssignment.role
                 : invitation.role
 
-            // PIN: uno nuevo y validado gana en la principal; si no, se conserva el actual sólo si la fila
-            // estaba activa. Una baja real no revive su PIN viejo, pero la baja por tope de plazas
-            // (deactivatedBySeatCap) lo conserva a propósito: se le devuelve cuando el plan se recupera.
-            const pinConservado = existingAssignment.active || existingAssignment.deactivatedBySeatCap ? existingAssignment.pin : null
-            const pinFinal = v.id === invitation.venueId && validatedPin ? validatedPin : pinConservado
+            // PIN: uno nuevo y validado gana en la principal. Si no, la fila activa (o la suspendida por tope de
+            // plazas, que lo conserva a propósito) se queda con el suyo SIN reescribirlo: reescribir el que se leyó
+            // arriba deshacía un cambio de PIN del dueño hecho mientras tanto. Una baja real no revive su PIN viejo.
+            const conservaPin = existingAssignment.active || existingAssignment.deactivatedBySeatCap
+            const pinNuevo = v.id === invitation.venueId && validatedPin ? validatedPin : conservaPin ? undefined : null
 
             // Update existing assignment
             await tx.staffVenue.update({
               where: { id: existingAssignment.id },
               data: {
                 role: effectiveRole,
-                pin: pinFinal,
+                ...(pinNuevo !== undefined ? { pin: pinNuevo } : {}),
                 active: true,
+                // Ya no está suspendida por cupo: con la marca vieja, una baja manual posterior pasaba por
+                // suspensión y la siguiente aceptación le revivía el PIN.
+                deactivatedBySeatCap: false,
                 startDate: new Date(),
                 // 🔴 S6 (Codex ronda 3): el juego de permisos SUSTITUYE los del rol. Una asignación dada de
                 // baja no conserva el suyo: reinvitar como mesero a un ex-admin no le devuelve `venues:manage`.
@@ -558,7 +568,12 @@ export async function acceptInvitation(
       maxWait: 10000, // wait up to 10s to acquire a pooled connection before giving up
       timeout: 30000, // allow the multi-venue (inviteToAllVenues) fan-out to finish; default was 5s
     },
-  )
+  ).catch((error: unknown) => {
+    // Dos personas eligen el mismo PIN casi al mismo tiempo: las dos pasan la consulta de arriba y la base frena a
+    // la segunda (@@unique([venueId, pin])). Se le contesta lo mismo que a la consulta, no un 500.
+    if (esChoqueDePin(error)) throw new AppError('PIN no disponible. Por favor, elige otro diferente.', 409)
+    throw error
+  })
 
   if (acceptedVenueId) {
     logAction({

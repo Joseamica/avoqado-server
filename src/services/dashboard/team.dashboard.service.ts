@@ -971,7 +971,8 @@ export async function updateTeamMember(venueId: string, teamMemberId: string, up
       where: { id: teamMemberId, ...(updates.expectedState ? { venueId, ...updates.expectedState } : {}) },
       data: {
         ...(updates.role && { role: updates.role }),
-        ...(updates.active !== undefined && { active: updates.active }),
+        // Prender o apagar a mano quita la marca de «suspendida por cupo»: la decisión ya es del dueño.
+        ...(updates.active !== undefined && { active: updates.active, deactivatedBySeatCap: false }),
         ...(pinToStore !== undefined && { pin: pinToStore }),
       },
       include: {

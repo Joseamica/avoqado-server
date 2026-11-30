@@ -2,11 +2,13 @@
  * Reinvitar a una persona que ya tiene asignaciones NO borra ni revive PINs:
  * - activa: conserva su PIN (principal sin PIN nuevo, o secundaria)
  * - dada de baja: se queda sin PIN (un PIN viejo no revive)
- * - baja por tope de plazas (deactivatedBySeatCap): conserva su PIN a propósito
+ * - baja por tope de plazas (deactivatedBySeatCap): conserva su PIN a propósito, y la marca se limpia al reactivarse
+ * - conservar = NO escribir el campo `pin` (reescribir el leído podía deshacer un cambio del dueño hecho mientras tanto)
  * - el PIN repetido ignora la fila de la propia persona y cuenta activas e inactivas de OTRAS
+ * - si dos aceptan el mismo PIN a la vez y la base frena a la segunda (P2002), es el mismo 409 que la consulta
  */
 
-import { InvitationStatus, StaffRole } from '@prisma/client'
+import { InvitationStatus, Prisma, StaffRole } from '@prisma/client'
 
 jest.mock('../../../src/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
 
@@ -97,8 +99,8 @@ const fila = (venueId: string, extra: Record<string, any> = {}) => ({
 })
 
 const aceptar = (pin?: string) => acceptInvitation('tok', { password: 'Zorro-verde-42', ...(pin ? { pin } : {}) })
-const pinEscrito = (venueId: string) =>
-  mockStaffVenueUpdate.mock.calls.find(c => c[0].where.id === `sv-${venueId}`)?.[0].data.pin
+const datosEscritos = (venueId: string) => mockStaffVenueUpdate.mock.calls.find(c => c[0].where.id === `sv-${venueId}`)?.[0].data
+const pinEscrito = (venueId: string) => datosEscritos(venueId)?.pin
 
 describe('Invitación: PINs de asignaciones existentes', () => {
   beforeEach(() => {
@@ -106,12 +108,13 @@ describe('Invitación: PINs de asignaciones existentes', () => {
     mockInvitationPermissions = null
     mockStaffVenueFindFirst.mockResolvedValue(null)
     mockStaffVenueFindMany.mockResolvedValue([])
+    mockStaffVenueUpdate.mockResolvedValue({})
   })
 
-  it('(a) principal activa con PIN y aceptación sin PIN: conserva el suyo', async () => {
+  it('(a) principal activa con PIN y aceptación sin PIN: conserva el suyo sin reescribirlo', async () => {
     mockStaffVenueFindMany.mockResolvedValue([fila('venue-1', { pin: '4821' })])
     await aceptar()
-    expect(pinEscrito('venue-1')).toBe('4821')
+    expect(datosEscritos('venue-1')).not.toHaveProperty('pin')
   })
 
   it('(b) principal activa que reescribe su mismo PIN: sin conflicto, conserva 4821', async () => {
@@ -122,12 +125,18 @@ describe('Invitación: PINs de asignaciones existentes', () => {
     expect(pinEscrito('venue-1')).toBe('4821')
   })
 
+  it('principal activa SIN PIN y aceptación sin PIN: no escribe `pin` (no borra uno que el dueño acaba de poner)', async () => {
+    mockStaffVenueFindMany.mockResolvedValue([fila('venue-1')])
+    await aceptar()
+    expect(datosEscritos('venue-1')).not.toHaveProperty('pin')
+  })
+
   it('(c) secundaria activa con PIN: lo conserva al reinvitar a todas', async () => {
     mockInvitationPermissions = { inviteToAllVenues: true }
     mockVenueFindMany.mockResolvedValue([{ id: 'venue-1' }, { id: 'venue-2' }])
     mockStaffVenueFindMany.mockResolvedValue([fila('venue-1'), fila('venue-2', { pin: '5555' })])
     await aceptar()
-    expect(pinEscrito('venue-2')).toBe('5555')
+    expect(datosEscritos('venue-2')).not.toHaveProperty('pin')
   })
 
   it('(d) secundaria dada de baja con PIN viejo que se reactiva: queda sin PIN', async () => {
@@ -144,10 +153,23 @@ describe('Invitación: PINs de asignaciones existentes', () => {
     expect(pinEscrito('venue-1')).toBe('9090')
   })
 
-  it('baja por tope de plazas conserva su PIN al reactivarse (a propósito)', async () => {
+  it('baja por tope de plazas conserva su PIN al reactivarse (a propósito) y se le quita la marca', async () => {
     mockStaffVenueFindMany.mockResolvedValue([fila('venue-1', { active: false, deactivatedBySeatCap: true, pin: '4821' })])
     await aceptar()
-    expect(pinEscrito('venue-1')).toBe('4821')
+    expect(datosEscritos('venue-1')).not.toHaveProperty('pin')
+    expect(datosEscritos('venue-1')).toMatchObject({ active: true, deactivatedBySeatCap: false })
+  })
+
+  it('suspendida por cupo → acepta (conserva PIN) → baja manual → acepta otra: el PIN ya no revive', async () => {
+    const row: any = fila('venue-1', { active: false, deactivatedBySeatCap: true, pin: '4821' })
+    mockStaffVenueFindMany.mockImplementation(async () => [{ ...row }])
+    mockStaffVenueUpdate.mockImplementation(async ({ data }: any) => Object.assign(row, data))
+    await aceptar()
+    expect(row).toMatchObject({ active: true, pin: '4821', deactivatedBySeatCap: false })
+    // Baja manual desde «Editar» del dueño (updateTeamMember escribe `active: false`).
+    row.active = false
+    await aceptar()
+    expect(row.pin).toBeNull()
   })
 
   it('principal que fue baja real y no trae PIN nuevo: null', async () => {
@@ -160,5 +182,29 @@ describe('Invitación: PINs de asignaciones existentes', () => {
     mockStaffVenueFindMany.mockResolvedValue([fila('venue-1')])
     mockStaffVenueFindFirst.mockResolvedValue({ id: 'otra', staffId: 'staff-2', active: false })
     await expect(aceptar('1234')).rejects.toMatchObject({ statusCode: 409 })
+  })
+
+  it('dos aceptan el mismo PIN a la vez y la base frena a la segunda (P2002 en venueId+pin): 409 «PIN no disponible»', async () => {
+    mockStaffVenueFindMany.mockResolvedValue([fila('venue-1')])
+    mockStaffVenueUpdate.mockRejectedValue(
+      new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
+        code: 'P2002',
+        clientVersion: 'test',
+        meta: { modelName: 'StaffVenue', target: ['venueId', 'pin'] },
+      }),
+    )
+    await expect(aceptar('1234')).rejects.toMatchObject({ statusCode: 409, message: 'PIN no disponible. Por favor, elige otro diferente.' })
+  })
+
+  it('un P2002 de OTRO único no se disfraza de PIN no disponible', async () => {
+    mockStaffVenueFindMany.mockResolvedValue([fila('venue-1')])
+    mockStaffVenueUpdate.mockRejectedValue(
+      new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
+        code: 'P2002',
+        clientVersion: 'test',
+        meta: { modelName: 'StaffVenue', target: ['staffId', 'venueId'] },
+      }),
+    )
+    await expect(aceptar('1234')).rejects.toMatchObject({ code: 'P2002' })
   })
 })
