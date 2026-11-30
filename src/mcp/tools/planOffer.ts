@@ -195,7 +195,7 @@ export function registerPlanOfferTools(server: McpServer, scope: McpScope): void
   server.tool(
     'plan_offer_versions',
     'Las versiones publicadas de la oferta de los planes, 10 por página (la 1 trae las más nuevas): cuándo rigió cada una, quién la publicó, lo que ofrecía (por plan: nombre, si estaba en venta, si la prueba pedía tarjeta, días de prueba y mensual sin y con IVA, en pesos MXN) y, de quienes se registraron mientras regía, cuántos están hoy en prueba, pagan Pro o Premium, en pausa, con un cobro rechazado, se quedaron en el alta, y cuántos pagan de cada 100. La primera versión cuenta sólo sus últimos 30 días. Sólo lectura. Sólo para Avoqado.',
-    { page: z.number().int().min(1).optional().describe('Página de 10 versiones; la 1 (default) trae las más nuevas') },
+    { page: z.number().int().min(1).max(100_000).optional().describe('Página de 10 versiones; la 1 (default) trae las más nuevas') },
     async ({ page }) => {
       if (!scope.isSuperAdmin) return forbidden()
       const r = await versionesConResultados({ page: page ?? 1 })

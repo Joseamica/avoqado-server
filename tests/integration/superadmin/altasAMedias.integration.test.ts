@@ -1,12 +1,13 @@
 /**
  * Planes editables B3 (Task 3): el aviso de cada mañana contra Postgres REAL. Sólo la base prueba que:
  *   · los filtros y los dos sellos de «terminó» van ANTES del tope de 50 (501 terminadas y una a medias ⇒ total 1, r2 #10, r3 #12);
- *   · un dueño dado de baja no regresa como contacto por la organización (r3 #9);
+ *   · un dueño dado de baja no regresa como contacto: ni por la organización ni por el teléfono que escribió en el asistente (r3 #9);
  *   · dos vueltas a la vez, con la lista de destinatarios cambiando mientras esperan, apartan UNA sola tanda y con la lista que
  *     había DESPUÉS del candado (r2 #9, r3 #11). El cruce se fuerza y se comprueba en `pg_stat_activity`, no por tiempos.
  *
  * El correo es un doble: nunca se llama a Resend. Higiene: todo nace en un día viejo ELEGIDO AL AZAR (2001–2019) y se borra por los
- * ids y el día que crea este archivo. La fila de los ajustes de la plataforma se deja como estaba.
+ * ids, el día y los correos que crea este archivo; nunca lo que no creó. La fila de los ajustes de la plataforma se deja como estaba:
+ * se borra sólo si esta prueba la creó (lo marca al crearla) y, si ya existía, se le regresan sus destinatarios.
  */
 import { Prisma } from '@prisma/client'
 import { fromZonedTime } from 'date-fns-tz'
@@ -35,7 +36,8 @@ const A_LAS_OCHO_Y_MEDIA = fromZonedTime(`${SIGUIENTE}T08:30:00.000`, TZ)
 const organizationIds: string[] = []
 const staffIds: string[] = []
 let aMedias: string
-let ajustesAntes: { existia: boolean; correos: string[] }
+/** `creados` = la fila `default` no existía y la creó esta prueba; `antes` = sus destinatarios si ya existía (se leen al tocarla). */
+const ajustes: { creados: boolean; antes: string[] | null } = { creados: false, antes: null }
 
 const ENV = ['NODE_ENV', 'RENDER_SERVICE_NAME', 'ALTAS_A_MEDIAS_SANDBOX', 'ALTAS_A_MEDIAS_SANDBOX_TO'] as const
 const original = Object.fromEntries(ENV.map(k => [k, process.env[k]]))
@@ -47,11 +49,14 @@ const restaurar = () => {
 }
 
 async function destinatarios(correos: string[]) {
-  await prisma.platformSettings.upsert({
-    where: { id: 'default' },
-    create: { id: 'default', avisosDelAltaCorreos: correos },
-    update: { avisosDelAltaCorreos: correos },
-  })
+  const fila = await prisma.platformSettings.findUnique({ where: { id: 'default' }, select: { avisosDelAltaCorreos: true } })
+  if (!fila) {
+    await prisma.platformSettings.create({ data: { id: 'default', avisosDelAltaCorreos: correos } })
+    ajustes.creados = true
+    return
+  }
+  if (!ajustes.creados && ajustes.antes === null) ajustes.antes = fila.avisosDelAltaCorreos
+  await prisma.platformSettings.update({ where: { id: 'default' }, data: { avisosDelAltaCorreos: correos } })
 }
 
 describe('El aviso de cada mañana (Postgres)', () => {
@@ -95,7 +100,8 @@ describe('El aviso de cada mañana (Postgres)', () => {
         startedAt: org.createdAt,
         step2_onboardingType: 'REAL',
         wizardVersion: 2,
-        v2SetupData: { step2: { businessName: 'Florería de prueba' } },
+        // El teléfono que escribió en el asistente tampoco sale: sin dueño activo, el renglón va sin contacto (codex-b3-code r1 #1).
+        v2SetupData: { step2: { businessName: 'Florería de prueba', phone: '5512340000' } },
       },
     })
     const dueno = await prisma.staff.create({
@@ -103,25 +109,24 @@ describe('El aviso de cada mañana (Postgres)', () => {
     })
     staffIds.push(dueno.id)
     await prisma.staffOrganization.create({ data: { staffId: dueno.id, organizationId: org.id, role: 'OWNER', isPrimary: true } })
-
-    const fila = await prisma.platformSettings.findUnique({ where: { id: 'default' }, select: { avisosDelAltaCorreos: true } })
-    ajustesAntes = { existia: !!fila, correos: fila?.avisosDelAltaCorreos ?? [] }
   })
 
   afterEach(restaurar)
 
   afterAll(async () => {
     restaurar()
-    await prisma.avisoAltasAMedias.deleteMany({ where: { day: { in: [DIA, SIGUIENTE] } } })
-    if (ajustesAntes?.existia) await destinatarios(ajustesAntes.correos)
-    else await prisma.platformSettings.deleteMany({ where: { id: 'default' } })
+    await prisma.avisoAltasAMedias.deleteMany({ where: { day: { in: [DIA, SIGUIENTE] }, correo: { contains: suffix } } })
+    if (ajustes.creados) await prisma.platformSettings.deleteMany({ where: { id: 'default' } })
+    else if (ajustes.antes !== null) {
+      await prisma.platformSettings.update({ where: { id: 'default' }, data: { avisosDelAltaCorreos: ajustes.antes } })
+    }
     await prisma.staffOrganization.deleteMany({ where: { organizationId: { in: organizationIds } } })
     await prisma.onboardingProgress.deleteMany({ where: { organizationId: { in: organizationIds } } })
     await prisma.organization.deleteMany({ where: { id: { in: organizationIds } } })
     if (staffIds.length) await prisma.staff.deleteMany({ where: { id: { in: staffIds } } })
   })
 
-  it('501 terminadas y una a medias el mismo día: total 1, y el dueño dado de baja no sale como contacto', async () => {
+  it('501 terminadas y una a medias el mismo día: total 1, y sin dueño activo no sale ningún contacto (ni el del asistente)', async () => {
     const { altas, total } = await altasAMediasDelDia(DIA)
     expect(total).toBe(1)
     expect(altas).toHaveLength(1)

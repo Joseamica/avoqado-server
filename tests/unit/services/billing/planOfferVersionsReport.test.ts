@@ -6,6 +6,7 @@
  */
 import { Prisma } from '@prisma/client'
 import { prismaMock } from '@tests/__helpers__/setup'
+import logger from '@/config/logger'
 import { definicionDePrueba } from '@tests/__helpers__/planOfferFixtures'
 import { PAGE_SIZE, versionesConResultados } from '@/services/billing/planOfferVersionsReport'
 import { versiones as rutaDeVersiones } from '@/controllers/superadmin/planOffer.controller'
@@ -152,6 +153,21 @@ describe('versionesConResultados', () => {
       PRO: { displayName: 'Pro', onSale: true, requiresCard: true, trialDays: 30, monthlyNetCents: 80200 },
       PREMIUM: { displayName: 'Premium', onSale: true, requiresCard: true, trialDays: 30, monthlyNetCents: 169900 },
     })
+  })
+
+  it('una versión PASADA que no se puede leer tumba la tabla con el 503 de siempre, pero la alerta no dice que no se vende', async () => {
+    todas.find(v => v.number === 5)!.definition = { roto: true }
+    await expect(versionesConResultados({ page: 1, now: NOW })).rejects.toMatchObject({ statusCode: 503, code: 'PLAN_NOT_CONFIGURED' })
+    const mensajes = (logger.error as jest.Mock).mock.calls.map(c => String(c[0]))
+    expect(mensajes).toHaveLength(1)
+    expect(mensajes[0]).not.toMatch(/NO se vende/)
+  })
+
+  it('si la que no se puede leer es la VIGENTE, la alerta sí dice que no se vende', async () => {
+    todas.find(v => v.number === 12)!.definition = { roto: true }
+    await expect(versionesConResultados({ page: 1, now: NOW })).rejects.toMatchObject({ statusCode: 503, code: 'PLAN_NOT_CONFIGURED' })
+    const mensajes = (logger.error as jest.Mock).mock.calls.map(c => String(c[0]))
+    expect(mensajes.some(m => /NO se vende/.test(m))).toBe(true)
   })
 
   it('una página después de la última: vacía, con el total, y sin consultar los conteos', async () => {

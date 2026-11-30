@@ -302,9 +302,15 @@ export interface OfertaVigente {
 const MENSAJE_OFERTA_ROTA =
   'Los planes no están disponibles por un problema nuestro de configuración. No se cobró nada. Escríbenos y lo resolvemos.'
 
-export function ofertaRota(versionId: string, motivo: string): AppError {
-  // 🚨 a propósito: la oferta guardada no se puede leer y nadie puede comprar un plan hasta corregirla.
-  logger.error('🚨 planOffer: la versión de la oferta guardada no es válida — NO se vende con ella', { versionId, motivo })
+/** `vigente: false` = una versión pasada (la tabla «Versiones» no se puede armar, pero la venta no depende de ella). */
+export function ofertaRota(versionId: string, motivo: string, { vigente = true }: { vigente?: boolean } = {}): AppError {
+  // 🚨 a propósito: la oferta guardada no se puede leer; si es la vigente, nadie puede comprar un plan hasta corregirla.
+  logger.error(
+    vigente
+      ? '🚨 planOffer: la versión de la oferta guardada no es válida — NO se vende con ella'
+      : '🚨 planOffer: una versión pasada de la oferta guardada no es válida — la tabla «Versiones» no se puede mostrar',
+    { versionId, motivo },
+  )
   return new AppError(MENSAJE_OFERTA_ROTA, 503, true, 'PLAN_NOT_CONFIGURED', { versionId })
 }
 

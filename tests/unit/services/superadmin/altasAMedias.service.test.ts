@@ -97,6 +97,14 @@ const fila = (over: Record<string, unknown> = {}) => ({
 })
 let filas: Array<ReturnType<typeof fila>>
 
+/** Las versiones publicadas; el doble respeta `publishedAt` (lt/gte), el orden por número y `take`, como Postgres. */
+let versiones: Array<{ number: number; publishedAt: Date }>
+const deLasVersiones = (where: any = {}, orderBy: any = {}) =>
+  versiones
+    .filter(v => where.publishedAt?.lt === undefined || v.publishedAt < where.publishedAt.lt)
+    .filter(v => where.publishedAt?.gte === undefined || v.publishedAt >= where.publishedAt.gte)
+    .sort((a, b) => (orderBy.number === 'asc' ? 1 : -1) * (a.number - b.number))
+
 beforeEach(() => {
   for (const k of ENV) setEnv(k, undefined)
   setEnv('NODE_ENV', 'test')
@@ -123,8 +131,14 @@ beforeEach(() => {
     return filas
   })
   prismaMock.crmTeam.findUnique.mockReset().mockResolvedValue(null)
-  prismaMock.planOfferVersion.findMany.mockReset().mockResolvedValue([])
-  prismaMock.planOfferVersion.findFirst.mockReset().mockResolvedValue(null)
+  versiones = []
+  prismaMock.planOfferVersion.findMany.mockReset().mockImplementation(async ({ where, orderBy, take }: any) => {
+    if (take === undefined) throw new Error('findMany sin take')
+    return deLasVersiones(where, orderBy).slice(0, take)
+  })
+  prismaMock.planOfferVersion.findFirst
+    .mockReset()
+    .mockImplementation(async ({ where, orderBy }: any) => deLasVersiones(where, orderBy)[0] ?? null)
   prismaMock.platformSettings.findUnique.mockReset().mockImplementation(async () => {
     orden.push('destinatarios')
     const candadoTomado = orden.includes('candado')
@@ -235,7 +249,7 @@ describe('altasAMediasDelDia: lo que dice cada renglón', () => {
   })
 
   it('asistente v2: negocio, teléfono del paso 2 (o del 4), giro, origen con su campaña, versión y ficha del CRM', async () => {
-    prismaMock.planOfferVersion.findMany.mockResolvedValue([{ number: 3, publishedAt: new Date('2026-11-20T00:00:00Z') }])
+    versiones = [{ number: 3, publishedAt: new Date('2026-11-20T00:00:00Z') }]
     const alta = await unaAlta({
       v2SetupData: {
         step2: { businessName: '  Café Luna ', phone: '' },
@@ -288,6 +302,47 @@ describe('altasAMediasDelDia: lo que dice cada renglón', () => {
     const sql = (prismaMock.$queryRaw.mock.calls[0][0] as Prisma.Sql).sql
     expect(sql).not.toMatch(/o\."phone"/)
     expect(sql).not.toMatch(/o\."email"\s+AS/)
+  })
+
+  it('sin dueño activo tampoco sale el teléfono que escribió en el asistente: nombre, correo, teléfono y WhatsApp en null (r3 #9)', async () => {
+    const alta = await unaAlta({
+      v2SetupData: { step2: { businessName: 'Florería', phone: '5512340000' } },
+      firstName: null,
+      lastName: null,
+      duenoEmail: null,
+      duenoPhone: null,
+    })
+    expect(alta).toMatchObject({ negocio: 'Florería', nombre: null, correo: null, telefono: null, whatsapp: null })
+  })
+
+  describe('la versión de cada renglón sale del MISMO conjunto que la tabla «Versiones»', () => {
+    it('v1 sembrada el 24 y v2 publicada el 29: un registro del 15 cae en los 30 días de la v1', async () => {
+      versiones = [
+        { number: 1, publishedAt: new Date('2026-11-24T18:00:00Z') },
+        { number: 2, publishedAt: new Date('2026-11-29T18:00:00Z') },
+      ]
+      filas = [fila({ createdAt: new Date('2026-11-15T18:00:00Z') })]
+      const { altas } = await altasAMediasDelDia('2026-11-15', T0)
+      expect(altas[0].version).toBe(1)
+    })
+
+    it('25 publicaciones en un día: el registro de esa mañana lleva la versión que regía entonces', async () => {
+      versiones = [
+        { number: 5, publishedAt: new Date('2026-11-28T18:00:00Z') },
+        ...Array.from({ length: 25 }, (_, i) => ({ number: 6 + i, publishedAt: new Date(Date.UTC(2026, 10, 29, 18, 10 * i)) })),
+      ]
+      filas = [fila({ createdAt: new Date('2026-11-29T14:00:00Z') })] // 08:00 de CDMX, antes de la primera del día
+      const { altas } = await altasAMediasDelDia(AYER, T0)
+      expect(altas[0].version).toBe(5)
+    })
+
+    it('con la v1 sola, sus 30 días se cuentan desde el «ahora» de la vuelta, no desde el reloj del proceso', async () => {
+      servicioReal()
+      versiones = [{ number: 1, publishedAt: new Date('2001-01-01T00:00:00Z') }]
+      filas = [fila({ createdAt: new Date('2001-05-10T18:00:00Z') })]
+      await runAvisoAltasAMedias(new Date('2001-05-11T14:30:00Z')) // en la mañana de CDMX
+      expect(enviados()[0].text).toContain('oferta v1')
+    })
   })
 
   it('UNA lectura: los del día de CDMX, con el total de la ventana y tope de 50; sin renglones, total 0', async () => {
@@ -413,11 +468,91 @@ describe('la vuelta de la mañana', () => {
     ])
   })
 
-  it('un rechazo permanente cierra el renglón con 99 intentos y sin contenido', async () => {
+  it('un rechazo permanente cierra el renglón (CERRADO) y sin contenido', async () => {
     send.mockResolvedValue({ ok: false, transient: false, errorCode: 'validation_error' })
     destinatarios = ['ana@ejemplo.test']
     await runAvisoAltasAMedias(T0)
-    expect(avisos[0]).toMatchObject({ status: 'FALLO', attempts: 99, content: {} })
+    expect(avisos[0]).toMatchObject({ status: 'CERRADO', content: {} })
+  })
+})
+
+// ── La hora de la vuelta ────────────────────────────────────────────────────────────────────────────────────────────────
+
+describe('la hora se vuelve a leer después de la retoma', () => {
+  beforeEach(servicioReal)
+  let reloj: number
+  let spy: jest.SpyInstance
+  beforeEach(() => {
+    reloj = 1_000_000_000
+    spy = jest.spyOn(Date, 'now').mockImplementation(() => reloj)
+  })
+  afterEach(() => spy.mockRestore())
+
+  /** La lectura de la retoma tarda `minutos` (reintentos, una base lenta). */
+  const retomaQueTarda = (minutos: number) =>
+    prismaMock.avisoAltasAMedias.findMany.mockImplementationOnce(async () => {
+      reloj += minutos * MIN
+      return []
+    })
+
+  it('una retoma que empieza a las 11:50 y tarda 14 min ya no aparta el día: son las 12:04', async () => {
+    retomaQueTarda(14)
+    await runAvisoAltasAMedias(at(3 * 60 + 50))
+    expect(prismaMock.avisoAltasAMedias.createMany).not.toHaveBeenCalled()
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('a las 08:00 con una retoma de 5 min: el apartado lleva la hora de después (08:05), no la de arranque', async () => {
+    retomaQueTarda(5)
+    await runAvisoAltasAMedias(T0)
+    expect(avisos.map(a => [a.createdAt.toISOString(), a.reservedAt.toISOString(), a.status])).toEqual([
+      [at(5).toISOString(), at(5).toISOString(), 'ENVIADO'],
+      [at(5).toISOString(), at(5).toISOString(), 'ENVIADO'],
+    ])
+  })
+})
+
+// ── El barrido de lo viejo ──────────────────────────────────────────────────────────────────────────────────────────────
+
+describe('el barrido de lo de más de 24 h', () => {
+  beforeEach(servicioReal)
+  const TARDE = at(8 * 60)
+  const hace = (horas: number) => new Date(TARDE.getTime() - horas * HORA)
+
+  it('al empezar la vuelta, lo de más de 24 h que todavía guarda el correo se cierra y se vacía, sin mandar nada', async () => {
+    avisos = [
+      leftover({ day: AYER, createdAt: hace(25), reservedAt: hace(25) }),
+      leftover({
+        day: '2026-11-20',
+        correo: 'beto@ejemplo.test',
+        status: 'FALLO',
+        attempts: 2,
+        createdAt: hace(200),
+        reservedAt: hace(199),
+      }),
+      leftover({
+        day: '2026-11-20',
+        correo: 'carla@ejemplo.test',
+        status: 'ENVIADO',
+        content: {},
+        createdAt: hace(200),
+        reservedAt: hace(200),
+      }),
+    ]
+    await runAvisoAltasAMedias(TARDE)
+    expect(send).not.toHaveBeenCalled()
+    expect(avisos.map(a => [a.correo, a.status, a.content])).toEqual([
+      ['ana@ejemplo.test', 'CERRADO', {}],
+      ['beto@ejemplo.test', 'CERRADO', {}],
+      ['carla@ejemplo.test', 'ENVIADO', {}],
+    ])
+  })
+
+  it('lo de menos de 24 h no lo toca el barrido: lo termina la retoma', async () => {
+    avisos = [leftover({ day: AYER, status: 'FALLO', attempts: 1, createdAt: hace(23), reservedAt: hace(23) })]
+    await runAvisoAltasAMedias(TARDE)
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(avisos[0].status).toBe('ENVIADO')
   })
 })
 
@@ -450,10 +585,17 @@ describe('la retoma (a cualquier hora)', () => {
     expect(avisos[0].content).toMatchObject({ subject: 'Guardado' })
   })
 
-  it('un FALLO permanente no se retoma', async () => {
-    avisos = [leftover({ status: 'FALLO', attempts: 99, content: {}, createdAt: at(-30) })]
+  it('un renglón CERRADO no se retoma', async () => {
+    avisos = [leftover({ status: 'CERRADO', attempts: 3, createdAt: at(-30) })]
     await runAvisoAltasAMedias(TARDE)
     expect(send).not.toHaveBeenCalled()
+  })
+
+  it('un FALLO transitorio se retoma tenga los intentos que tenga (lo cierra el tiempo, no un contador)', async () => {
+    avisos = [leftover({ status: 'FALLO', attempts: 120, createdAt: at(-30) })]
+    await runAvisoAltasAMedias(TARDE)
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(avisos[0].status).toBe('ENVIADO')
   })
 
   it('si otro proceso ganó el compare-and-set, no se manda', async () => {
@@ -479,13 +621,12 @@ describe('la retoma (a cualquier hora)', () => {
     expect(send).not.toHaveBeenCalled()
   })
 
-  it('a 23 h 50 min de su primer envío no se manda (la llave de Resend vence a las 24 h) y el renglón se cierra', async () => {
+  it('a 23 h 50 min de su primer envío ni se llama a Resend (la llave vence a las 24 h): el renglón se cierra y se vacía', async () => {
     const ahora = new Date(T0.getTime() + 23 * HORA + 50 * MIN)
     avisos = [leftover({ status: 'FALLO', attempts: 3, createdAt: T0, reservedAt: T0 })]
     await runAvisoAltasAMedias(ahora)
-    expect(send).toHaveBeenCalledTimes(1)
-    await expect(send.mock.results[0].value).resolves.toMatchObject({ ok: false, errorCode: expect.any(String) })
-    expect(avisos[0]).toMatchObject({ status: 'FALLO', attempts: 99, content: {} })
+    expect(send).not.toHaveBeenCalled()
+    expect(avisos[0]).toMatchObject({ status: 'CERRADO', content: {} })
   })
 })
 
@@ -496,6 +637,7 @@ describe('modo', () => {
     expect(prismaMock.avisoAltasAMedias.findMany).not.toHaveBeenCalled()
     expect(prismaMock.avisoAltasAMedias.findFirst).not.toHaveBeenCalled()
     expect(prismaMock.$queryRaw).not.toHaveBeenCalled()
+    expect(prismaMock.avisoAltasAMedias.updateMany).not.toHaveBeenCalled()
     expect(send).not.toHaveBeenCalled()
   }
 

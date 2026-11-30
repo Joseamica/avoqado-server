@@ -168,7 +168,10 @@ export async function versionesConResultados(opts: { page: number; now?: Date })
 
       const versiones = delaPagina.map((f): VersionConResultados => {
         const leida = planOfferDefinition.safeParse(f.definition)
-        if (!leida.success) throw ofertaRota(f.id, leida.error.issues.map(i => `${i.path.join('.')}: ${i.message}`).join('; '))
+        if (!leida.success) {
+          const motivo = leida.error.issues.map(i => `${i.path.join('.')}: ${i.message}`).join('; ')
+          throw ofertaRota(f.id, motivo, { vigente: f.number === vigente })
+        }
         const w = ventana.get(f.number)!
         return {
           number: f.number,

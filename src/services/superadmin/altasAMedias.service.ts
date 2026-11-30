@@ -5,20 +5,22 @@
  *
  * Cada vuelta (cada 15 min, todo el día):
  *   1. decide quién puede mandar (`modo`), antes de leer nada;
- *   2. retoma lo que una vuelta anterior dejó a medias, a cualquier hora (hasta 24 h desde el primer envío: lo que recuerda Resend);
- *   3. fuera de 08:00–11:59 de CDMX termina;
- *   4. si ya hay cualquier renglón de hoy, termina; lee la lista de ayer y, si no hay nadie, termina SIN apartar;
- *   5. en UNA transacción, bajo el candado del día: si ya hay renglones de hoy sale; RELEE a quién se manda (quitar a alguien de la
+ *   2. cierra y vacía lo de más de 24 h que todavía guarda el correo (una caída larga no deja datos de prospectos guardados);
+ *   3. retoma lo que una vuelta anterior dejó a medias, a cualquier hora (hasta 24 h desde el primer envío: lo que recuerda Resend);
+ *   4. vuelve a leer el reloj (la retoma pudo tardar) y fuera de 08:00–11:59 de CDMX termina;
+ *   5. si ya hay cualquier renglón de hoy, termina; lee la lista de ayer y, si no hay nadie, termina SIN apartar;
+ *   6. en UNA transacción, bajo el candado del día: si ya hay renglones de hoy sale; RELEE a quién se manda (quitar a alguien de la
  *      lista un segundo antes cuenta, r3 #11) y aparta un renglón por destinatario, todos con el mismo correo;
- *   6. manda cada renglón con su llave (`<prefijo>:<día>:<huella del correo>`).
+ *   7. manda cada renglón con su llave (`<prefijo>:<día>:<huella del correo>`).
  *
  * 🔴 Quién puede mandar (`modo`): el correo de verdad sólo sale del servicio de producción. Un servidor de pruebas (local, QA, la
  * nube) sólo con `ALTAS_A_MEDIAS_SANDBOX=true` Y `ALTAS_A_MEDIAS_SANDBOX_TO`, y entonces SÓLO a ese buzón, con «[PRUEBA] » y una
  * llave propia. Cualquier otro caso no lee ni manda nada: ~20 servidores locales comparten base y la llave de Resend es de toda la
  * cuenta. La bandera en el servicio real lanza: es una configuración equivocada que no debe pasar en silencio.
  *
- * 🔴 Persona y contacto SÓLO del dueño activo o de lo que escribió en el asistente; nunca el correo ni el teléfono de la organización
- * (un dueño dado de baja no regresa por ahí, r3 #9). El paso sale SÓLO del asistente (r3 #10).
+ * 🔴 Persona y contacto SÓLO con un dueño activo (su nombre y correo; el teléfono del asistente o el suyo); nunca el correo ni el
+ * teléfono de la organización. Sin dueño activo el renglón sale con el negocio y sin contacto (r3 #9). El paso sale SÓLO del
+ * asistente (r3 #10).
  */
 import crypto from 'node:crypto'
 import { Prisma } from '@prisma/client'
@@ -52,15 +54,17 @@ const APARTADO_VENCIDO_MS = 10 * 60_000
 const DIA_MS = 24 * 60 * 60_000
 /** Resend recuerda una llave 24 h desde el PRIMER envío; 15 min antes ya no se manda (r3 #14). */
 const MARGEN_DE_LA_LLAVE_MS = 15 * 60_000
-/** Los intentos de un renglón cerrado: un rechazo que no va a cambiar o una llave por vencer. La retoma no lo vuelve a tomar. */
-const CERRADO = 99
+/** Un renglón que ya no se manda (un rechazo que no va a cambiar, una llave por vencer o más de 24 h): sin contenido y sin retoma. */
+const CERRADO = 'CERRADO'
 const LLAVE_POR_VENCER = 'LLAVE_POR_VENCER'
 /** Un 409 de Resend con la misma llave en vuelo: el otro envío decide; no es un rechazo (r3 #13). */
 const EN_VUELO = 'concurrent_idempotent_requests'
 const ASUNTO_MAX = 60
 const LOGO = 'https://avoqado.io/isotipo.svg'
-/** Versiones publicadas en un mismo día que se leen como máximo (en la práctica, una o dos). */
-const VERSIONES_DEL_DIA = 20
+/** Las versiones publicadas que se leen para las ventanas: las más nuevas (en la práctica, unas cuantas al mes). */
+const VERSIONES_LEIDAS = 1000
+/** Renglones viejos que cierra cada vuelta (unos cuantos por día; lo que sobre lo cierra la vuelta siguiente). */
+const BARRIDO_MAX = 200
 
 export interface AltaAMedias {
   organizationId: string
@@ -152,7 +156,9 @@ function pasoDe(f: FilaCruda, a: ReturnType<typeof delAsistente>): string {
 function armarAlta(f: FilaCruda, ventanas: ReturnType<typeof ventanasDeVersiones>): AltaAMedias {
   const a = delAsistente(f)
   const nombreDeLaOrg = primero(f.orgName)
-  const telefono = primero(a.telefono, f.duenoPhone)
+  // `Staff.email` es obligatorio: sin correo del dueño, no hay dueño activo y no sale ningún contacto (tampoco el del asistente).
+  const conDueno = f.duenoEmail !== null
+  const telefono = conDueno ? primero(a.telefono, f.duenoPhone) : null
   const campana = primero(obj(f.acquisitionUtm).utm_campaign)
   return {
     organizationId: f.organizationId,
@@ -170,33 +176,28 @@ function armarAlta(f: FilaCruda, ventanas: ReturnType<typeof ventanasDeVersiones
   }
 }
 
-/** Las ventanas de las versiones que pudieron regir ese día: la última publicada antes y las publicadas en él. */
-async function ventanasDelDia(desde: Date, hasta: Date) {
-  const select = { number: true, publishedAt: true } as const
-  const [hastaElDia, siguiente] = await Promise.all([
-    prisma.planOfferVersion.findMany({
-      where: { ...PUBLICADAS, publishedAt: { not: null, lt: hasta } },
-      orderBy: { number: 'desc' },
-      take: VERSIONES_DEL_DIA,
-      select,
-    }),
-    prisma.planOfferVersion.findFirst({
-      where: { ...PUBLICADAS, publishedAt: { not: null, gte: hasta } },
-      orderBy: { number: 'asc' },
-      select,
-    }),
-  ])
-  const versiones = hastaElDia.map(v => ({ number: v.number!, publishedAt: v.publishedAt! }))
-  const antes = versiones.findIndex(v => v.publishedAt.getTime() <= desde.getTime())
-  const utiles: VersionParaVentana[] = (antes === -1 ? versiones : versiones.slice(0, antes + 1)).reverse()
-  return ventanasDeVersiones(utiles, siguiente ? { number: siguiente.number!, publishedAt: siguiente.publishedAt! } : null, new Date())
+/**
+ * Las ventanas de las versiones con el MISMO conjunto y la MISMA regla que la tabla «Versiones» (todas las publicadas, por número; la
+ * v1 cuenta los 30 días antes de la v2): sin otro criterio por fecha, un registro tiene la misma versión en la tabla y en el correo.
+ */
+async function ventanasDeLasPublicadas(now: Date) {
+  // ponytail: las 1000 más nuevas; con más, un registro anterior a la más vieja leída sale sin versión (nunca con otra).
+  const publicadas = await prisma.planOfferVersion.findMany({
+    where: PUBLICADAS,
+    orderBy: { number: 'desc' },
+    take: VERSIONES_LEIDAS,
+    select: { number: true, publishedAt: true },
+  })
+  const enOrden: VersionParaVentana[] = publicadas.map(v => ({ number: v.number!, publishedAt: v.publishedAt! })).reverse()
+  return ventanasDeVersiones(enOrden, null, now)
 }
 
 /**
  * Quienes se registraron en `dia` (AAAA-MM-DD de CDMX) y no terminaron el alta: registro contable (`registroContableSql`) y sin uno de
- * los dos sellos de «terminó». UNA lectura con su total (`COUNT(*) OVER()`) y hasta 50, en orden de registro (r3 #12).
+ * los dos sellos de «terminó». UNA lectura con su total (`COUNT(*) OVER()`) y hasta 50, en orden de registro (r3 #12). `now` = el de
+ * la vuelta (la ventana de la v1 sola se cuenta desde ahí).
  */
-export async function altasAMediasDelDia(dia: string): Promise<{ altas: AltaAMedias[]; total: number }> {
+export async function altasAMediasDelDia(dia: string, now: Date = new Date()): Promise<{ altas: AltaAMedias[]; total: number }> {
   // Un texto sin desfase, leído en CDMX sin importar la zona del proceso; `addDays` lanza si el día no existe.
   const desde = fromZonedTime(`${dia}T00:00:00.000`, TZ)
   const hasta = fromZonedTime(`${addDays(dia, 1)}T00:00:00.000`, TZ)
@@ -218,7 +219,7 @@ export async function altasAMediasDelDia(dia: string): Promise<{ altas: AltaAMed
     ORDER BY o."createdAt" ASC, o."id" ASC
     LIMIT 50`) // los renglones del correo; lo demás se dice con «y N más»
   if (!filas.length) return { altas: [], total: 0 }
-  const ventanas = await ventanasDelDia(desde, hasta)
+  const ventanas = await ventanasDeLasPublicadas(now)
   return { altas: filas.map(f => armarAlta(f, ventanas)), total: filas[0].total }
 }
 
@@ -381,28 +382,35 @@ interface Renglon {
 
 /**
  * Manda el correo guardado de un renglón y lo marca, sólo mientras siga siendo nuestro (`reservedAt` = la marca de esta vuelta).
- * `antesDeMandar` es la última pregunta antes de Resend: a 15 min de vencer la llave ya no se manda y el renglón se cierra. Un
- * rechazo que no va a cambiar también lo cierra; uno transitorio (un 409 de la misma llave en vuelo incluido) suma un intento y la
- * retoma lo vuelve a intentar dentro de las 24 h. Cerrado o enviado, el contenido se vacía (no se guardan datos de prospectos de más).
- * `inicio` = el reloj real al empezar la vuelta: `ahora` corre con él para que una vuelta larga no se pase del margen.
+ * A 15 min de vencer la llave ya no se manda y el renglón se cierra: se pregunta ANTES de llamar a Resend y otra vez en
+ * `antesDeMandar` (la última pregunta antes de enviar). Un rechazo que no va a cambiar también lo cierra; uno transitorio (un 409 de la
+ * misma llave en vuelo incluido) suma un intento y la retoma lo vuelve a intentar dentro de las 24 h. Cerrado o enviado, el contenido
+ * se vacía (no se guardan datos de prospectos de más). `inicio` = el reloj real cuando se tomó `now`: `ahora` corre con él para que
+ * una vuelta larga no se pase del margen.
  */
 async function entregar(m: Modo, r: Renglon, contenido: Contenido, now: Date, inicio: number): Promise<void> {
   const vence = r.createdAt.getTime() + DIA_MS - MARGEN_DE_LA_LLAVE_MS
+  const porVencer = () => now.getTime() + (Date.now() - inicio) >= vence
   let ok = false
   let cerrar = false
   let fallo = ''
-  try {
-    const result = await emailService.sendEmailWithResult({
-      to: r.correo,
-      ...contenido,
-      idempotencyKey: llaveDe(m, r.day, r.correo),
-      antesDeMandar: () => (now.getTime() + (Date.now() - inicio) >= vence ? LLAVE_POR_VENCER : null),
-    })
-    ok = result.ok
-    fallo = ok ? '' : (result.errorCode ?? 'not sent')
-    cerrar = !ok && (fallo === LLAVE_POR_VENCER || (result.transient === false && fallo !== EN_VUELO))
-  } catch (error) {
-    fallo = errorText(error)
+  if (porVencer()) {
+    cerrar = true
+    fallo = LLAVE_POR_VENCER
+  } else {
+    try {
+      const result = await emailService.sendEmailWithResult({
+        to: r.correo,
+        ...contenido,
+        idempotencyKey: llaveDe(m, r.day, r.correo),
+        antesDeMandar: () => (porVencer() ? LLAVE_POR_VENCER : null),
+      })
+      ok = result.ok
+      fallo = ok ? '' : (result.errorCode ?? 'not sent')
+      cerrar = !ok && (fallo === LLAVE_POR_VENCER || (result.transient === false && fallo !== EN_VUELO))
+    } catch (error) {
+      fallo = errorText(error)
+    }
   }
   if (!ok) {
     const detalle = { day: r.day, error: fallo, attempt: r.attempts + 1, cerrado: cerrar }
@@ -414,15 +422,15 @@ async function entregar(m: Modo, r: Renglon, contenido: Contenido, now: Date, in
     data: ok
       ? { status: 'ENVIADO', content: {} }
       : cerrar
-        ? { status: 'FALLO', attempts: CERRADO, content: {} }
+        ? { status: CERRADO, content: {} }
         : { status: 'FALLO', attempts: { increment: 1 } },
   })
 }
 
 /**
  * Termina lo que una vuelta anterior dejó a medias: renglones de hoy o de ayer, de menos de 24 h, del modo de ahora (y en prueba,
- * sólo del buzón de prueba, r2 #8), `APARTADO` desde hace más de 10 min o `FALLO` no cerrado. Cada uno se toma con un compare-and-set
- * sobre su estado y su marca, así que dos vueltas nunca lo mandan las dos.
+ * sólo del buzón de prueba, r2 #8), `APARTADO` desde hace más de 10 min o `FALLO` (transitorio; lo cerrado es `CERRADO` y no se
+ * toma). Cada uno se toma con un compare-and-set sobre su estado y su marca, así que dos vueltas nunca lo mandan las dos.
  */
 async function retomar(m: Modo, hoy: string, now: Date, inicio: number): Promise<void> {
   const pendientes = await entryRead('altas-a-medias.retoma', () =>
@@ -432,10 +440,7 @@ async function retomar(m: Modo, hoy: string, now: Date, inicio: number): Promise
         createdAt: { gt: new Date(now.getTime() - DIA_MS) },
         modo: m.modo,
         ...(m.buzon ? { correo: m.buzon } : {}),
-        OR: [
-          { status: 'APARTADO', reservedAt: { lt: new Date(now.getTime() - APARTADO_VENCIDO_MS) } },
-          { status: 'FALLO', attempts: { lt: CERRADO } },
-        ],
+        OR: [{ status: 'APARTADO', reservedAt: { lt: new Date(now.getTime() - APARTADO_VENCIDO_MS) } }, { status: 'FALLO' }],
       },
       select: { day: true, correo: true, status: true, attempts: true, reservedAt: true, createdAt: true, content: true },
       orderBy: [{ day: 'asc' }, { correo: 'asc' }],
@@ -459,6 +464,21 @@ async function retomar(m: Modo, hoy: string, now: Date, inicio: number): Promise
       logger.error('[altas-a-medias] Un aviso no se pudo retomar', { day: fila.day, error: errorText(error) })
     }
   }
+}
+
+/**
+ * Cierra y vacía lo de más de 24 h que todavía guarda el correo (`APARTADO` o `FALLO`): la retoma ya no lo toma (la llave de Resend
+ * venció) y, sin esto, una caída de más de un día dejaba guardados los datos de los prospectos para siempre. De cualquier modo y
+ * buzón: lo viejo no se manda en ninguno. Acotado; lo que sobre lo cierra la vuelta siguiente.
+ */
+async function barrer(now: Date): Promise<void> {
+  await entryRead('altas-a-medias.barrido', () =>
+    prisma.avisoAltasAMedias.updateMany({
+      where: { createdAt: { lt: new Date(now.getTime() - DIA_MS) }, status: { in: ['APARTADO', 'FALLO'] } },
+      data: { status: CERRADO, content: {} },
+      limit: BARRIDO_MAX,
+    }),
+  )
 }
 
 /** En UNA transacción y bajo el candado del día: aparta un renglón por destinatario de AHORA, o ninguno. Devuelve a quién. */
@@ -496,22 +516,26 @@ export async function runAvisoAltasAMedias(now: Date = new Date()): Promise<void
   if (!m) return
   const inicio = Date.now()
   const hoy = todayInMexico(now)
+  await barrer(now)
   await retomar(m, hoy, now, inicio)
 
-  const hora = formatInVenueTimezone(now, TZ, 'HH:mm')
-  if (hora < DESDE || hora > HASTA) return
+  // La retoma pudo tardar (reintentos, Resend lento): la ventana y el apartado usan la hora de AHORA, no la de arranque.
+  const inicioDelApartado = Date.now()
+  const ahora = new Date(now.getTime() + (inicioDelApartado - inicio))
+  const hora = formatInVenueTimezone(ahora, TZ, 'HH:mm')
+  if (todayInMexico(ahora) !== hoy || hora < DESDE || hora > HASTA) return
   // Cualquier renglón de hoy, de cualquier estado: el día ya se apartó.
   if (await prisma.avisoAltasAMedias.findFirst({ where: { day: hoy }, select: { day: true } })) return
 
   const ayer = addDays(hoy, -1)
-  const { altas, total } = await altasAMediasDelDia(ayer)
+  const { altas, total } = await altasAMediasDelDia(ayer, ahora)
   if (!altas.length) return // nadie a medias: sin renglón, la vuelta siguiente vuelve a mirar hasta las 11:59
 
   const contenido = armarCorreo(m.prefijoDelAsunto, ayer, altas, total)
-  const correos = await apartar(m, hoy, contenido, now)
+  const correos = await apartar(m, hoy, contenido, ahora)
   for (const correo of correos) {
     try {
-      await entregar(m, { day: hoy, correo, createdAt: now, attempts: 0 }, contenido, now, inicio)
+      await entregar(m, { day: hoy, correo, createdAt: ahora, attempts: 0 }, contenido, ahora, inicioDelApartado)
     } catch (error) {
       logger.error('[altas-a-medias] Un aviso apartado no se pudo marcar; la retoma lo termina', { day: hoy, error: errorText(error) })
     }

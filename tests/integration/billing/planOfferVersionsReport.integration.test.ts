@@ -3,16 +3,19 @@
  * qué organización es un registro (alta propia, ni demo, ni de prueba, ni oculta), dónde está HOY cada una, evaluada POR SUCURSAL
  * (paga, pausa, cobro rechazado en gracia, prueba, alta), que ninguna condición dé NULL y que la página corte bien las ventanas.
  *
- * Higiene: las filas de la oferta (puntero y versiones) se borran antes y después, como en `plan-offer.candado`. Las 12 versiones
- * se publican en días de una fecha vieja ELEGIDA AL AZAR, y cada organización nace en esa ventana: lo que otras suites dejen hoy
- * cae en la versión abierta (la 12), que aquí no se cuenta, y otra corrida en la misma base cae en otras fechas (un contrato no se
- * puede borrar: su organización se queda). Todo lo demás se borra por los ids que crea este archivo.
+ * Higiene: nunca se borra lo que este archivo no creó, aunque la base ya traiga una oferta. Las 12 versiones llevan números LEJOS de
+ * los reales (mil millones y algo, al azar): son las más altas, así que la página 1 es entera nuestra, y las de la base (si hay) van
+ * después en la página 2. Se publican en días de una fecha vieja ELEGIDA AL AZAR y cada organización nace en esas ventanas: lo que
+ * otras suites dejen hoy cae en la versión abierta (la 12), que aquí no se cuenta. El puntero de la vigente: si no existía se crea y
+ * se borra; si existía se apunta a la nuestra y al final se regresa a donde estaba. Todo lo demás se borra por los ids que crea este
+ * archivo (un contrato no se puede borrar: su organización se queda).
  */
 import { Prisma, VenueStatus } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { definicionDePrueba } from '@tests/__helpers__/planOfferFixtures'
+import * as inbound from '@/services/crm/inbound.service'
 import { duenoActivoSql, registroContableSql } from '@/services/superadmin/registrosDelAlta'
-import { resultadoDeHoySql, versionesConResultados } from '@/services/billing/planOfferVersionsReport'
+import { PUBLICADAS, resultadoDeHoySql, versionesConResultados } from '@/services/billing/planOfferVersionsReport'
 
 const suffix = `b3v${Date.now()}`
 const NOW = new Date()
@@ -23,7 +26,10 @@ const hace = (ms: number) => new Date(NOW.getTime() - ms)
 // Una fecha vieja al azar (2001–2019), a las 00:00 UTC: la v1 se publica ahí y cada versión siguiente un día después.
 const BASE = Date.UTC(2001, 0, 1) + Math.floor(Math.random() * 6900) * DIA
 const publicada = (k: number) => new Date(BASE + (k - 1) * DIA)
-/** Un momento dentro de la ventana de la versión k (k ≥ 2): seis horas después de publicarse, más unos minutos. */
+/** El número de nuestra versión k: lejos de los reales, para no chocar con una oferta que la base ya traiga. */
+const NUM0 = 1_000_000_000 + Math.floor(Math.random() * 100_000) * 100
+const N = (k: number) => NUM0 + k
+/** Un momento dentro de la ventana de la versión k: seis horas después de publicarse, más unos minutos. */
 const enLaVentana = (k: number, minutos = 0) => new Date(publicada(k).getTime() + 6 * 3_600_000 + minutos * MIN)
 
 const organizationIds: string[] = []
@@ -34,11 +40,11 @@ let editorId: string
 let planProId: string
 let planPremiumId: string
 let n = 0
-
-async function limpiarLaOferta() {
-  await prisma.planOfferPointer.deleteMany({})
-  await prisma.planOfferVersion.deleteMany({})
-}
+const versionIds: string[] = []
+let publicadasAntes = 0
+/** El puntero: `creado` = no existía y lo creamos; si no, a qué versión apuntaba (para regresarlo). */
+let puntero: { creado: true } | { creado: false; antes: string | null } | null = null
+let equipoId: string
 
 interface Alta {
   createdAt: Date
@@ -245,7 +251,7 @@ const fuera: Record<string, string> = {}
 
 describe('«Versiones»: registros por versión y dónde están hoy (Postgres)', () => {
   beforeAll(async () => {
-    await limpiarLaOferta()
+    publicadasAntes = await prisma.planOfferVersion.count({ where: PUBLICADAS })
     editorId = (await prisma.staff.create({ data: { email: `editor-${suffix}@test.mx`, firstName: 'Beto', lastName: 'Editor' } })).id
     staffIds.push(editorId)
     planProId = (
@@ -268,7 +274,7 @@ describe('«Versiones»: registros por versión y dónde están hoy (Postgres)',
     for (let k = 1; k <= 12; k++) {
       const v = await prisma.planOfferVersion.create({
         data: {
-          number: k,
+          number: N(k),
           status: k === 12 ? 'PUBLISHED' : 'SUPERSEDED',
           definition: definicionDePrueba({ netos: { 'PRO:monthly': 79900 + k * 100 } }),
           createdById: editorId,
@@ -276,10 +282,21 @@ describe('«Versiones»: registros por versión y dónde están hoy (Postgres)',
           publishedAt: publicada(k),
         },
       })
+      versionIds.push(v.id)
       if (k === 12) vigenteId = v.id
     }
-    await prisma.planOfferVersion.create({ data: { status: 'PREPARING', definition: definicionDePrueba(), createdById: editorId } })
-    await prisma.planOfferPointer.create({ data: { id: 'vigente', currentVersionId: vigenteId, revision: 12 } })
+    const preparando = await prisma.planOfferVersion.create({
+      data: { status: 'PREPARING', definition: definicionDePrueba(), createdById: editorId },
+    })
+    versionIds.push(preparando.id)
+    const previo = await prisma.planOfferPointer.findUnique({ where: { id: 'vigente' }, select: { currentVersionId: true } })
+    if (previo) {
+      puntero = { creado: false, antes: previo.currentVersionId }
+      await prisma.planOfferPointer.update({ where: { id: 'vigente' }, data: { currentVersionId: vigenteId } })
+    } else {
+      await prisma.planOfferPointer.create({ data: { id: 'vigente', currentVersionId: vigenteId, revision: 12 } })
+      puntero = { creado: true }
+    }
 
     // ── Cuentan, en la ventana de la v2 ──────────────────────────────────────────────────────────────────────────────
     let m = 0
@@ -352,16 +369,36 @@ describe('«Versiones»: registros por versión y dónde están hoy (Postgres)',
     fuera.hechaAMano = await org({ ...aMano, acquisitionSource: 'dashboard_attach', startedAt: new Date(aMano.createdAt.getTime() + DIA) })
     fuera.soloLiveDemo = await org(enV2())
     await venue(fuera.soloLiveDemo, VenueStatus.LIVE_DEMO)
+    fuera.soloTrial = await org(enV2())
+    await venue(fuera.soloTrial, VenueStatus.TRIAL)
+    // Hecha a mano; el dueño abre el asistente a los 5 min y reclama una campaña: tampoco es un alta propia (codex-b3-code r1 #4).
+    const aMano5 = enV2()
+    fuera.abreElAsistenteA5Min = await org({
+      ...aMano5,
+      acquisitionSource: 'dashboard_attach',
+      startedAt: new Date(aMano5.createdAt.getTime() + 5 * MIN),
+    })
+    // Un tabulador y un espacio duro alrededor no esconden un correo de prueba (`BTRIM` recorta lo mismo que `trim()` de JS).
+    fuera.correoDePruebaConEspacios = await org({ ...enV2(), email: `\talguien-${suffix}@resend.dev\u00a0\n` })
 
-    // ── Otras ventanas: la v3 (página 1) y la v1 recortada (página 2) ───────────────────────────────────────────────
+    // ── Otras ventanas: la v3 (página 1) y la primera, la de la página 2 ───────────────────────────────────────────
     casos.enV3 = await org({ createdAt: enLaVentana(3) })
-    casos.enV1 = await org({ createdAt: new Date(publicada(2).getTime() - 10 * DIA) })
-    // 31 días antes de la v2: fuera de la v1 recortada, sin versión.
-    casos.antesDeLaV1 = await org({ createdAt: new Date(publicada(2).getTime() - 31 * DIA) })
+    // Eligió DEMO pero tiene una sucursal real: sí es un registro.
+    casos.demoConSucursalReal = await org({ createdAt: enLaVentana(3, 5), tipo: 'DEMO' })
+    await venue(casos.demoConSucursalReal)
+    casos.enLaPrimera = await org({ createdAt: enLaVentana(1) })
+    // 31 días antes de nuestra primera versión: sin versión de este archivo.
+    casos.antesDeLaPrimera = await org({ createdAt: new Date(publicada(1).getTime() - 31 * DIA) })
+    // La del equipo de ventas, fuera de toda ventana: sólo la prueba del equipo la mira.
+    equipoId = await org({ createdAt: new Date(publicada(1).getTime() - 40 * DIA) })
   })
 
   afterAll(async () => {
-    await limpiarLaOferta()
+    // Primero el puntero (su llave impide borrar la versión a la que apunta), y sólo si sigue apuntando a la nuestra.
+    const nuestras = { id: 'vigente', currentVersionId: { in: versionIds } }
+    if (puntero?.creado) await prisma.planOfferPointer.deleteMany({ where: nuestras })
+    else if (puntero) await prisma.planOfferPointer.updateMany({ where: nuestras, data: { currentVersionId: puntero.antes } })
+    if (versionIds.length) await prisma.planOfferVersion.deleteMany({ where: { id: { in: versionIds } } })
     if (venueIds.length) await prisma.activityLog.deleteMany({ where: { venueId: { in: venueIds } } })
     if (organizationIds.length) await prisma.crmHiddenClient.deleteMany({ where: { organizationId: { in: organizationIds } } })
     if (organizationIds.length) await prisma.staffOrganization.deleteMany({ where: { organizationId: { in: organizationIds } } })
@@ -410,14 +447,25 @@ describe('«Versiones»: registros por versión y dónde están hoy (Postgres)',
       conDuenos: 'ALTA',
       terminadaSinPlan: 'RESTO',
       enV3: 'ALTA',
-      enV1: 'ALTA',
-      antesDeLaV1: 'ALTA',
+      demoConSucursalReal: 'ALTA',
+      enLaPrimera: 'ALTA',
+      antesDeLaPrimera: 'ALTA',
     })
   })
 
-  it('no cuentan: demo sin sucursal, correo de la organización o de un dueño activo de prueba, oculta, sin origen, hecha a mano, sólo demo', async () => {
+  it('no cuentan: demo sin sucursal, correo de prueba (también con espacios), oculta, sin origen, hecha a mano (un día o 5 min después), sólo demo o TRIAL', async () => {
     const r = await resultados(Object.values(fuera))
     expect(Object.keys(fuera).filter(nombre => r.has(fuera[nombre]))).toEqual([])
+  })
+
+  it('la organización del equipo de ventas no cuenta, aunque por lo demás sea un alta propia', async () => {
+    expect((await resultados([equipoId])).get(equipoId)).toBe('ALTA')
+    const spy = jest.spyOn(inbound, 'teamOrganizationId').mockResolvedValue(equipoId)
+    try {
+      expect((await resultados([equipoId])).has(equipoId)).toBe(false)
+    } finally {
+      spy.mockRestore()
+    }
   })
 
   it('duenoActivoSql: el dueño activo primario, si no el que entró primero; nunca uno inactivo ni dado de baja', async () => {
@@ -432,23 +480,23 @@ describe('«Versiones»: registros por versión y dónde están hoy (Postgres)',
     expect(sin.email).toBeNull()
   })
 
-  it('página 1: 12…3, total 12; la v3 cuenta lo suyo y nada de la v2', async () => {
+  it('página 1: 12…3 (todas nuestras), el total con las que ya hubiera; la v3 cuenta lo suyo y nada de la v2', async () => {
     const p = await versionesConResultados({ page: 1, now: NOW })
-    expect(p.versiones.map(v => v.number)).toEqual([12, 11, 10, 9, 8, 7, 6, 5, 4, 3])
-    expect(p).toMatchObject({ total: 12, page: 1, pageSize: 10 })
+    expect(p.versiones.map(v => v.number)).toEqual([12, 11, 10, 9, 8, 7, 6, 5, 4, 3].map(N))
+    expect(p).toMatchObject({ total: publicadasAntes + 12, page: 1, pageSize: 10 })
     expect(p.versiones[0]).toMatchObject({ vigente: true, hasta: null, publicadaPor: 'Beto Editor' })
-    const v3 = p.versiones.find(v => v.number === 3)!
-    expect(v3).toMatchObject({ hasta: publicada(4).toISOString(), registros: 1, seQuedaronEnElAlta: 1 })
-    for (const k of [4, 5, 6, 7, 8, 9, 10, 11]) expect(p.versiones.find(v => v.number === k)!.registros).toBe(0)
-    expect(p.versiones.find(v => v.number === 4)!.oferta.PRO.monthlyNetCents).toBe(80300)
+    const v3 = p.versiones.find(v => v.number === N(3))!
+    expect(v3).toMatchObject({ hasta: publicada(4).toISOString(), registros: 2, seQuedaronEnElAlta: 2 })
+    for (const k of [4, 5, 6, 7, 8, 9, 10, 11]) expect(p.versiones.find(v => v.number === N(k))!.registros).toBe(0)
+    expect(p.versiones.find(v => v.number === N(4))!.oferta.PRO.monthlyNetCents).toBe(80300)
   })
 
-  it('página 2: la v2 termina donde empieza la v3 y cuenta lo de su ventana; la v1 recortada cuenta sus 30 días', async () => {
+  it('página 2: la v2 termina donde empieza la v3 y cuenta lo de su ventana; la primera cuenta lo suyo', async () => {
     const p = await versionesConResultados({ page: 2, now: NOW })
-    expect(p.versiones.map(v => v.number)).toEqual([2, 1])
+    expect(p.versiones.slice(0, 2).map(v => v.number)).toEqual([N(2), N(1)])
     const [v2, v1] = p.versiones
     expect(v2).toMatchObject({ desde: publicada(2).toISOString(), hasta: publicada(3).toISOString(), recortada: false })
-    // Los 16 de la ventana de la v2 (todos los del primer caso menos enV3, enV1 y antesDeLaV1): 6 pagan (5 Pro, 1 Premium),
+    // Los 16 de la ventana de la v2 (todos los del primer caso menos enV3, demoConSucursalReal, enLaPrimera y antesDeLaPrimera): 6 pagan (5 Pro, 1 Premium),
     // 2 en prueba, 1 en pausa, 2 con cobro rechazado, 3 en el alta y 2 en el resto.
     expect(v2).toMatchObject({
       registros: 16,
@@ -460,8 +508,8 @@ describe('«Versiones»: registros por versión y dónde están hoy (Postgres)',
       pagaDeCada100: 38,
     })
     expect(v1).toMatchObject({
-      recortada: true,
-      desde: new Date(publicada(2).getTime() - 30 * DIA).toISOString(),
+      recortada: false,
+      desde: publicada(1).toISOString(),
       hasta: publicada(2).toISOString(),
       registros: 1,
       seQuedaronEnElAlta: 1,

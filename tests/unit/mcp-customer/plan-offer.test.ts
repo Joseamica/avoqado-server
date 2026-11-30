@@ -4,6 +4,7 @@
  * es la del editor (centavos SIN IVA) y el token de confirmación la ata junto con `expectedRevision`.
  */
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { z } from 'zod'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { configureToolCatalog, TOOL_EFFECTS } from '@/mcp/catalog'
@@ -95,14 +96,16 @@ type Handler = (args: any) => Promise<any>
 function toolsFor(overrides: Partial<McpScope> = {}) {
   const handlers = new Map<string, Handler>()
   const descriptions = new Map<string, string>()
+  const shapes = new Map<string, z.ZodRawShape>()
   const server = {
     tool: (...args: any[]) => {
       handlers.set(args[0], args[args.length - 1])
       descriptions.set(args[0], args[1])
+      if (args.length === 4) shapes.set(args[0], args[2])
     },
   } as any
   registerPlanOfferTools(server, { ...superadmin, ...overrides })
-  return { handlers, descriptions }
+  return { handlers, descriptions, shapes }
 }
 const call = (name: string, args: object, overrides: Partial<McpScope> = {}) => toolsFor(overrides).handlers.get(name)!(args)
 const read = (value: any) => JSON.parse(value.content[0].text)
@@ -572,6 +575,12 @@ describe('plan_offer_versions (B3)', () => {
 
     await call('plan_offer_versions', { page: 2 })
     expect(versionesConResultados).toHaveBeenLastCalledWith({ page: 2 })
+  })
+
+  it('la página tiene el mismo techo que la ruta HTTP (100,000)', () => {
+    const forma = z.object(toolsFor().shapes.get('plan_offer_versions')!)
+    expect(forma.safeParse({ page: 100_000 }).success).toBe(true)
+    expect(forma.safeParse({ page: 100_001 }).success).toBe(false)
   })
 
   it('su descripción no habla de centavos y dice que sólo lee', () => {
