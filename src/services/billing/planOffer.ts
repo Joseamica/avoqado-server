@@ -325,7 +325,8 @@ function problemasDeLasFunciones(entrada: PlanOfferInput, vigente: PlanOfferDefi
       problemas.push({ path, message: `${code} está dos veces.` })
     }
     for (const code of lista) {
-      for (const dep of HYBRID_DEPENDENCIES[code] ?? []) {
+      if (!CODIGOS_EDITABLES.includes(code)) continue
+      for (const dep of Object.hasOwn(HYBRID_DEPENDENCIES, code) ? HYBRID_DEPENDENCIES[code] : []) {
         if (!lista.includes(dep)) problemas.push({ path, message: `${code} necesita ${dep} en el mismo plan.` })
       }
     }

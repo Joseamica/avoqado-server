@@ -464,6 +464,11 @@ describe('features en la entrada (Task 6)', () => {
     distinta.PRO.features = [...pro]
     expect(problemasDeLaOferta(distinta, v).map(x => x.message)).toContain('Las funciones de cada plan todavía no se pueden cambiar.')
   })
+  it.each(['constructor', '__proto__', 'hasOwnProperty', 'toString'])('un código con nombre de prototipo (%s) es un problema, no un error', code => {
+    const e = conListas({ PRO: [...pro, code] })
+    const msgs = problemasDeLaOferta(e).map(x => `${x.path}|${x.message}`)
+    expect(msgs).toContain(`PRO.features|Esta función no se puede poner en un plan: ${code}.`)
+  })
   it('cada mensaje sale con su path', () => {
     const p = problemasDeLaOferta(
       conListas({ FREE: ['CHATBOT', 'CHATBOT'], PRO: [...pro, 'NO_EXISTE', 'AUTO_REORDER'], PREMIUM: premium.filter(c => c !== 'AUTO_REORDER' && c !== 'INVENTORY_TRACKING') }),
