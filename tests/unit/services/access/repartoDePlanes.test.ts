@@ -30,6 +30,15 @@ const TODOS = [
 const conPlan = (t?: BaseTier): PlanDelNegocio => ({ legacy: t ? [t] : [], campana: [], pagadas: [] })
 
 describe('repartoDePlanes', () => {
+  it('lo gratis para todos (FREE_TIER_CODES) no es editable: ninguna versión puede quitarlo', () => {
+    expect(CODIGOS_EDITABLES.filter(c => (FREE_TIER_CODES as readonly string[]).includes(c))).toEqual([])
+  })
+
+  it('la v1 está congelada hasta adentro', () => {
+    expect(Object.isFrozen(REPARTO_V1)).toBe(true)
+    for (const t of ['FREE', 'PRO', 'PREMIUM'] as const) expect(Object.isFrozen(REPARTO_V1[t])).toBe(true)
+  })
+
   it('con la v1 contesta exactamente lo de hoy, código por código', () => {
     for (const code of TODOS) {
       expect(elPlanIncluye(conPlan('PRO'), code, REPARTOS_V1)).toBe(elPlanConcede('PRO', code))

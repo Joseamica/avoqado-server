@@ -10,8 +10,13 @@ import {
   PREMIUM_ONLY_CODES,
   FREE_TIER_CODES,
   LEGACY_PLAN_CODES,
+  CODIGOS_EDITABLES,
+  REPARTOS_V1,
   elPlanConcede,
+  elPlanIncluye,
   type BaseTier,
+  type PlanDelNegocio,
+  type Repartos,
 } from './repartoDePlanes'
 
 // Re-exported so the grandfather resolver is discoverable from the access service everyone
@@ -106,6 +111,29 @@ export async function getVenueBaseTier(venueId: string, options: { legacyOnly?: 
   }
   const commercial = options.legacyOnly ? null : await getContractBaseTier(venueId)
   return commercial === 'PREMIUM' ? 'PREMIUM' : hasPro || commercial === 'PRO' ? 'PRO' : null
+}
+
+/**
+ * El plan del negocio para {@link elPlanIncluye}, la única regla del plan en los portones de una sucursal.
+ * Bloque 1: `legacy` = TODAS las filas PLAN_* en ventana de acceso (misma consulta y misma ventana que
+ * {@link getVenueBaseTier}; a lo más dos filas por el único `venueId + featureId`), sin campaña ni versiones pagadas, con la
+ * v1. Sumar las filas contesta lo mismo que el tier más alto porque PREMIUM ⊇ PRO.
+ */
+export async function planDelNegocio(venueId: string): Promise<{ plan: PlanDelNegocio; repartos: Repartos }> {
+  const rows = await prisma.venueFeature.findMany({
+    where: { venueId, feature: { code: { in: [...PAID_PLAN_TIER_CODES] } } },
+    select: { active: true, suspendedAt: true, endDate: true, gracePeriodEndsAt: true, feature: { select: { code: true } } },
+  })
+  const now = new Date()
+  const legacy = rows.flatMap((r): BaseTier[] =>
+    !isActiveWindow(r, now) ? [] : r.feature.code === 'PLAN_PREMIUM' ? ['PREMIUM'] : r.feature.code === 'PLAN_PRO' ? ['PRO'] : [],
+  )
+  return { plan: { legacy, campana: [], pagadas: [] }, repartos: REPARTOS_V1 }
+}
+
+/** El tier de las etiquetas (`tier`, errores) a partir de las filas: PREMIUM gana a PRO, como {@link getVenueBaseTier}. */
+export function tierMasAlto(legacy: readonly BaseTier[]): BaseTier | null {
+  return legacy.includes('PREMIUM') ? 'PREMIUM' : legacy.includes('PRO') ? 'PRO' : null
 }
 
 /**
@@ -221,7 +249,7 @@ export async function getVenuePlanInfo(venueId: string, o: { esperarTodasLasRama
     getContractBaseTier(venueId),
     prisma.venue.findUnique({ where: { id: venueId }, select: { ...GRANDFATHER_SELECT, status: true } }),
     getVenueGrantedFeatureCodes(venueId),
-    getVenueBaseTier(venueId, { legacyOnly: true }),
+    planDelNegocio(venueId),
     prisma.hybridContract.findFirst({
       where: {
         venueId,
@@ -234,16 +262,16 @@ export async function getVenuePlanInfo(venueId: string, o: { esperarTodasLasRama
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     }),
   ] as const
-  const [commercialTier, venue, individualCodes, legacyTier, billingPlan] = await (o.esperarTodasLasRamas
+  const [commercialTier, venue, individualCodes, { plan, repartos }, billingPlan] = await (o.esperarTodasLasRamas
     ? esperarTodas(ramas)
     : Promise.all(ramas))
+  const legacyTier = tierMasAlto(plan.legacy)
   const grandfathered = resolveGrandfathered(venue)
   const exempt = grandfathered || (venue != null && (DEMO_VENUE_STATUSES as readonly string[]).includes(venue.status as string))
   const grantedFeatureCodes = [
     ...new Set([
       ...individualCodes,
-      ...FREE_TIER_CODES,
-      ...[...LEGACY_PLAN_CODES].filter(code => legacyTier && elPlanConcede(legacyTier, code)),
+      ...[...LEGACY_PLAN_CODES, ...CODIGOS_EDITABLES, ...FREE_TIER_CODES].filter(code => elPlanIncluye(plan, code, repartos)),
     ]),
   ].sort()
   const tier = legacyTier === 'PREMIUM' || commercialTier === 'PREMIUM' ? 'PREMIUM' : (legacyTier ?? commercialTier ?? 'FREE')
@@ -281,12 +309,9 @@ export async function venueHasFeatureAccess(venueId: string, featureCode: string
   // 2. Tier codes are not self-granting via the blanket logic.
   if ((PAID_PLAN_TIER_CODES as readonly string[]).includes(featureCode)) return false
 
-  // 2.5. Free-tier promises are granted to everyone (even venues with no plan).
-  if ((FREE_TIER_CODES as readonly string[]).includes(featureCode)) return true
-
-  // 3-5. Otherwise the tier decides.
-  const tier = await getVenueBaseTier(venueId, { legacyOnly: true })
-  return tier != null && elPlanConcede(tier, featureCode)
+  // 3-5. Free-tier promises (everyone, even with no plan) and the plan's own grant: one rule, elPlanIncluye.
+  const { plan, repartos } = await planDelNegocio(venueId)
+  return elPlanIncluye(plan, featureCode, repartos)
 }
 
 /** Whether any branch can use the capability. One scoped EXISTS-style lookup,

@@ -146,11 +146,9 @@ export const LEGACY_PLAN_CODES = new Set<string>([
 /**
  * ¿El plan `tier` concede por sí solo el código `code`? Predicado PURO, sin base de datos.
  *
- * ⚠️ Hoy esta regla vive escrita tres veces (aquí, en `venueHasFeatureAccess` y en el `tierGrants`
- * del payload del dashboard). No se unifican en este cambio a propósito: el camino del acceso es
- * el que la fase 1 del plan de coexistencia va a reescribir para leer la política desde una tabla
- * (`PlanFeatureGrant`), y tocarlo dos veces multiplica el riesgo. Cuando eso entre, los tres pasan
- * a llamar aquí. Ver `docs/superpowers/plans/2026-09-21-coexistencia-planes-y-funciones-sueltas.md`.
+ * Los portones de una sucursal (acceso, payload de funciones, estado del panel, «ya lo incluye tu plan» y la cuadrícula
+ * híbrida) ya NO llaman aquí: su única entrada es {@link elPlanIncluye}. Esta regla queda como la fija para los códigos NO
+ * editables y como la foto congelada de la v1 (`REPARTO_V1` debe coincidir con ella); el sistema híbrido también la usa.
  */
 export function elPlanConcede(tier: BaseTier, code: string): boolean {
   if ((PAID_PLAN_TIER_CODES as readonly string[]).includes(code)) return false // un plan no concede otro plan
@@ -182,8 +180,8 @@ export const CODIGOS_EDITABLES: readonly string[] = (() => {
  * y obliga a decidir. La v1 nunca cambia sola.
  */
 export const REPARTO_V1: RepartoDePlanes = Object.freeze({
-  FREE: [],
-  PRO: [
+  FREE: Object.freeze([]),
+  PRO: Object.freeze([
     'ADVANCED_REPORTS',
     'AGGREGATOR_PASSES',
     'AI_ASSISTANT_BUBBLE',
@@ -209,8 +207,8 @@ export const REPARTO_V1: RepartoDePlanes = Object.freeze({
     'UPSELL',
     'VARIABLE_WEIGHT_BARCODE',
     'VENUE_AUDIT_LOG',
-  ],
-  PREMIUM: [
+  ]),
+  PREMIUM: Object.freeze([
     'ADVANCED_REPORTS',
     'AGGREGATOR_PASSES',
     'AI_ASSISTANT_BUBBLE',
@@ -248,7 +246,7 @@ export const REPARTO_V1: RepartoDePlanes = Object.freeze({
     'UPSELL_AI',
     'VARIABLE_WEIGHT_BARCODE',
     'VENUE_AUDIT_LOG',
-  ],
+  ]),
 })
 
 export interface VersionPublicada {

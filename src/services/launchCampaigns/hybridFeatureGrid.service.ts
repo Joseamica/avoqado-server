@@ -1,13 +1,8 @@
 import prisma from '@/utils/prismaClient'
 import { ConflictError, NotFoundError } from '@/errors/AppError'
 import { FEATURE_CATALOG, RETIRADAS_DE_LA_VENTA, type FeatureCatalogEntry } from '@/config/featureCatalog'
-import {
-  FREE_TIER_CODES,
-  elPlanConcede,
-  getVenueBaseTier,
-  getVenueGrantedFeatureCodes,
-  type BaseTier,
-} from '@/services/access/basePlan.service'
+import { FREE_TIER_CODES, getVenueGrantedFeatureCodes, planDelNegocio } from '@/services/access/basePlan.service'
+import { elPlanIncluye, type PlanDelNegocio, type Repartos } from '@/services/access/repartoDePlanes'
 import { resolveGrandfathered } from '@/services/access/grandfather'
 import { catalogVersion } from './featureCatalog.service'
 import { bestOffersByProduct, type BestOffers } from './hybridBestOffer'
@@ -84,7 +79,13 @@ const accessOf = (source: FeatureAccessSource, contract?: ContractRef): FeatureA
  */
 export function resolveFeatureAccess(
   entry: FeatureCatalogEntry,
-  venue: { grandfathered: boolean; legacyTier: BaseTier | null; contracts: Map<string, ContractRef>; granted: ReadonlySet<string> },
+  venue: {
+    grandfathered: boolean
+    plan: PlanDelNegocio
+    repartos: Repartos
+    contracts: Map<string, ContractRef>
+    granted: ReadonlySet<string>
+  },
 ): FeatureAccess {
   if (venue.grandfathered) return accessOf('GRANDFATHERED')
   const code = entry.featureCode
@@ -93,7 +94,7 @@ export function resolveFeatureAccess(
   if (entry.offering === 'CONTACT') return contract ? accessOf('CONTRACT', contract) : accessOf('NONE')
   if (!code) return accessOf('NONE')
   if (contract?.planTier) return accessOf('PLAN', contract)
-  if (venue.legacyTier && elPlanConcede(venue.legacyTier, code)) return accessOf('PLAN')
+  if (elPlanIncluye(venue.plan, code, venue.repartos)) return accessOf('PLAN')
   if (contract) return accessOf('CONTRACT', contract)
   if (venue.granted.has(code)) return accessOf('STANDALONE')
   return accessOf('NONE')
@@ -111,8 +112,8 @@ export async function getHybridFeatureGrid(venueId: string): Promise<FeatureGrid
   if (!venue?.organization) throw new NotFoundError('Negocio no encontrado.')
   const organization = venue.organization
   const now = new Date()
-  const [legacyTier, granted, grants] = await Promise.all([
-    getVenueBaseTier(venueId, { legacyOnly: true }),
+  const [{ plan, repartos }, granted, grants] = await Promise.all([
+    planDelNegocio(venueId),
     getVenueGrantedFeatureCodes(venueId),
     prisma.capabilityGrant.findMany({
       where: { venueId, revokedAt: null, startsAt: { lte: now }, endsAt: { gt: now }, contractId: { not: null } },
@@ -124,7 +125,7 @@ export async function getHybridFeatureGrid(venueId: string): Promise<FeatureGrid
   if (grants.length > 1000) throw new ConflictError('No pudimos revisar todos los accesos del negocio.', 'HYBRID_ACCESS_UNVERIFIED')
   const contracts = new Map<string, ContractRef>()
   for (const grant of grants) if (grant.contract && !contracts.has(grant.featureCode)) contracts.set(grant.featureCode, grant.contract)
-  const context = { grandfathered: resolveGrandfathered(venue), legacyTier, contracts, granted: new Set(granted) }
+  const context = { grandfathered: resolveGrandfathered(venue), plan, repartos, contracts, granted: new Set(granted) }
 
   const purchasesEnabled = process.env.HYBRID_BILLING_ENABLED === 'true'
   const { best, list }: BestOffers = purchasesEnabled ? await bestOffersByProduct(organization, now) : { best: new Map(), list: new Map() }
