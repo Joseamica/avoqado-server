@@ -68,7 +68,7 @@
       ]
     },
     "android/clientes/pantalla-del-cliente": {
-      "sha256": "0f0e65a30752f7e045086124d73b6d3d6944681bb092a85f2abb186975d72d6f",
+      "sha256": "e6ba05816a7bf7d7e14c3478a99baa0de1d367bde13798f446e9cf2c8cbb9f8d",
       "requiredPermissions": []
     },
     "android/cobro/agregar-propina": {
@@ -1395,7 +1395,7 @@
       ]
     },
     "windows/clientes/pantalla-del-cliente": {
-      "sha256": "1f99ad7c8553cfaabaead431e4f419e3ae7db270fd69ae9776471303d3c1212d",
+      "sha256": "2f876fa853f35b2cb03823371a53837c52671e857a46cc8426d9cd1db9627436",
       "requiredPermissions": []
     },
     "windows/cobro/agregar-propina": {
