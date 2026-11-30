@@ -97,6 +97,7 @@ const fila = (venueId: string, extra: Record<string, any> = {}) => ({
   active: true,
   pin: null,
   deactivatedBySeatCap: false,
+  permissionSetId: null,
   ...extra,
 })
 
@@ -205,11 +206,33 @@ describe('Invitación: PINs de asignaciones existentes', () => {
     await expect(aceptar('1234')).rejects.toMatchObject({ code: 'P2002' })
   })
 
-  it('la escritura va condicionada a lo que se leyó (activa, marca de cupo, PIN y rol)', async () => {
+  it('la escritura va condicionada a lo que se leyó (activa, marca de cupo, PIN, rol y conjunto de permisos)', async () => {
     mockStaffVenueFindMany.mockResolvedValue([fila('venue-1', { pin: '4821' })])
     await aceptar()
     const where = mockStaffVenueUpdateMany.mock.calls[0][0].where
-    expect(where).toEqual({ id: 'sv-venue-1', active: true, deactivatedBySeatCap: false, pin: '4821', role: StaffRole.WAITER })
+    expect(where).toEqual({
+      id: 'sv-venue-1',
+      active: true,
+      deactivatedBySeatCap: false,
+      pin: '4821',
+      role: StaffRole.WAITER,
+      permissionSetId: null,
+    })
+  })
+
+  it('el dueño guardó un conjunto de permisos mientras se aceptaba una fila inactiva: 409 y no se borra su conjunto', async () => {
+    const leida = fila('venue-1', { active: false })
+    // En la base, el dueño ya guardó «Conjunto de Permisos» después de la lectura.
+    const enLaBase: any = { ...leida, permissionSetId: 'ps-nuevo' }
+    mockStaffVenueFindMany.mockResolvedValue([leida])
+    mockStaffVenueUpdateMany.mockImplementation(async ({ where, data }: any) => {
+      const coincide = Object.entries(where).every(([k, v]) => enLaBase[k] === v)
+      if (!coincide) return { count: 0 }
+      Object.assign(enLaBase, data)
+      return { count: 1 }
+    })
+    await expect(aceptar()).rejects.toMatchObject({ statusCode: 409 })
+    expect(enLaBase).toMatchObject({ permissionSetId: 'ps-nuevo', active: false })
   })
 
   it('el dueño la apagó mientras se aceptaba (la fila ya no es la que se leyó): 409, vuelve a intentar', async () => {

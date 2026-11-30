@@ -465,7 +465,8 @@ export async function acceptInvitation(
             const pinNuevo = v.id === invitation.venueId && validatedPin ? validatedPin : conservaPin ? undefined : null
 
             // Sólo si la fila sigue como se leyó: lo de arriba se decidió con ese estado. Si el dueño la apagó, la prendió o
-            // le cambió el PIN o el rol mientras tanto, no se pisa su cambio: 409 y se vuelve a intentar con el estado nuevo.
+            // le cambió el PIN, el rol o el conjunto de permisos (al reactivar se borra) mientras tanto, no se pisa su cambio:
+            // 409 y se vuelve a intentar con el estado nuevo.
             const escrita = await tx.staffVenue.updateMany({
               where: {
                 id: existingAssignment.id,
@@ -473,6 +474,7 @@ export async function acceptInvitation(
                 deactivatedBySeatCap: existingAssignment.deactivatedBySeatCap,
                 pin: existingAssignment.pin,
                 role: existingAssignment.role,
+                permissionSetId: existingAssignment.permissionSetId,
               },
               data: {
                 role: effectiveRole,
