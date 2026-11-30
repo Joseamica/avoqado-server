@@ -37,6 +37,9 @@ describe('repartoDePlanes', () => {
   it('la v1 está congelada hasta adentro', () => {
     expect(Object.isFrozen(REPARTO_V1)).toBe(true)
     for (const t of ['FREE', 'PRO', 'PREMIUM'] as const) expect(Object.isFrozen(REPARTO_V1[t])).toBe(true)
+    expect(Object.isFrozen(REPARTOS_V1)).toBe(true)
+    expect(Object.isFrozen(REPARTOS_V1.versiones)).toBe(true)
+    for (const v of REPARTOS_V1.versiones) expect(Object.isFrozen(v)).toBe(true)
   })
 
   it('con la v1 contesta exactamente lo de hoy, código por código', () => {

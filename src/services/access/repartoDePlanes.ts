@@ -258,7 +258,10 @@ export interface Repartos {
   vigente: number
   versiones: readonly VersionPublicada[]
 }
-export const REPARTOS_V1: Repartos = { vigente: 1, versiones: [{ numero: 1, publicadaEn: null, reparto: REPARTO_V1 }] }
+export const REPARTOS_V1: Repartos = Object.freeze({
+  vigente: 1,
+  versiones: Object.freeze([Object.freeze({ numero: 1, publicadaEn: null, reparto: REPARTO_V1 })]),
+})
 
 export function repartoVigente(r: Repartos): RepartoDePlanes {
   const v = r.versiones.find(x => x.numero === r.vigente)

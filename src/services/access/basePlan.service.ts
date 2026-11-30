@@ -14,6 +14,7 @@ import {
   REPARTOS_V1,
   elPlanConcede,
   elPlanIncluye,
+  repartoVigente,
   type BaseTier,
   type PlanDelNegocio,
   type Repartos,
@@ -98,19 +99,11 @@ async function getContractBaseTier(venueId: string): Promise<BaseTier | null> {
 }
 
 export async function getVenueBaseTier(venueId: string, options: { legacyOnly?: boolean } = {}): Promise<BaseTier | null> {
-  const rows = await prisma.venueFeature.findMany({
-    where: { venueId, feature: { code: { in: [...PAID_PLAN_TIER_CODES] } } },
-    select: { active: true, suspendedAt: true, endDate: true, gracePeriodEndsAt: true, feature: { select: { code: true } } },
-  })
-  const now = new Date()
-  let hasPro = false
-  for (const r of rows) {
-    if (!isActiveWindow(r, now)) continue
-    if (r.feature.code === 'PLAN_PREMIUM') return 'PREMIUM' // top tier short-circuits
-    if (r.feature.code === 'PLAN_PRO') hasPro = true
-  }
-  const commercial = options.legacyOnly ? null : await getContractBaseTier(venueId)
-  return commercial === 'PREMIUM' ? 'PREMIUM' : hasPro || commercial === 'PRO' ? 'PRO' : null
+  // Las filas PLAN_* salen de la misma fuente que los portones (planDelNegocio): una sola lectura del plan legacy.
+  const legacy = tierMasAlto((await planDelNegocio(venueId)).plan.legacy)
+  if (legacy === 'PREMIUM' || options.legacyOnly) return legacy // top tier short-circuits
+  const commercial = await getContractBaseTier(venueId)
+  return commercial === 'PREMIUM' ? 'PREMIUM' : legacy === 'PRO' || commercial === 'PRO' ? 'PRO' : null
 }
 
 /**
@@ -129,6 +122,34 @@ export async function planDelNegocio(venueId: string): Promise<{ plan: PlanDelNe
     !isActiveWindow(r, now) ? [] : r.feature.code === 'PLAN_PREMIUM' ? ['PREMIUM'] : r.feature.code === 'PLAN_PRO' ? ['PRO'] : [],
   )
   return { plan: { legacy, campana: [], pagadas: [] }, repartos: REPARTOS_V1 }
+}
+
+/**
+ * {@link elPlanIncluye} dicha como consultas, para los portones de lote y de organización (no tienen UN negocio que leer):
+ *   - `todos`: el plan Gratis lo trae; cualquier negocio lo tiene, aun sin plan.
+ *   - `filas`: una fila `PLAN_T` lo concede. Los portones las piden SIEMPRE con `activeWindowWhere(now)`.
+ *   - `contratos`: los planes cuyo contrato híbrido lo concede (en este bloque nadie lo lee: Task 10).
+ * No editable: la regla fija de siempre ({@link elPlanConcede}). Editable: el reparto vigente. Con la v1 contesta, código por
+ * código, lo mismo que hoy. La fila pagada de una versión anterior (`stripeSubscriptionId` y `planOfferVersionNumber <= M`)
+ * entra en Task 10, cuando exista la columna; entonces `filas` se ensancha a `Prisma.VenueFeatureWhereInput` y la lista
+ * aplanada de {@link organizationHasFeatureAccess} deja de compilar a propósito: esa fila va aparte, nunca dentro del `in`.
+ */
+export function condicionesDelPlan(
+  code: string,
+  r: Repartos,
+): { todos: boolean; filas: { feature: { code: `PLAN_${BaseTier}` } }[]; contratos: BaseTier[] } {
+  const fila = (t: BaseTier) => ({ feature: { code: `PLAN_${t}` as const } })
+  const planes = ['PRO', 'PREMIUM'] as const
+  if (!CODIGOS_EDITABLES.includes(code)) {
+    return {
+      todos: (FREE_TIER_CODES as readonly string[]).includes(code),
+      filas: planes.filter(t => elPlanConcede(t, code)).map(fila),
+      contratos: [],
+    }
+  }
+  const v = repartoVigente(r)
+  const contratos = planes.filter(t => v[t].includes(code))
+  return { todos: v.FREE.includes(code), filas: contratos.map(fila), contratos }
 }
 
 /** El tier de las etiquetas (`tier`, errores) a partir de las filas: PREMIUM gana a PRO, como {@link getVenueBaseTier}. */
@@ -320,13 +341,13 @@ export async function venueHasFeatureAccess(venueId: string, featureCode: string
  */
 export async function organizationHasFeatureAccess(organizationId: string, featureCode: string): Promise<boolean> {
   const now = new Date()
-  const codes = [featureCode]
-  if (elPlanConcede('PRO', featureCode)) codes.push('PLAN_PRO')
-  if (elPlanConcede('PREMIUM', featureCode)) codes.push('PLAN_PREMIUM')
+  const { todos, filas } = condicionesDelPlan(featureCode, REPARTOS_V1)
+  // La función y los planes que la conceden, en una sola lista: cada fila es sólo «el plan T» (ver condicionesDelPlan).
+  const codes = [featureCode, ...filas.map(f => f.feature.code)]
   const venue = await prisma.venue.findFirst({
     where: {
       organizationId,
-      ...((FREE_TIER_CODES as readonly string[]).includes(featureCode)
+      ...(todos
         ? {}
         : {
             OR: [
@@ -345,11 +366,10 @@ export async function organizationHasFeatureAccess(organizationId: string, featu
 
 /**
  * Batch version of {@link venueHasFeatureAccess}: of the given venues, which ones may use
- * `featureCode`. Same tier-aware semantics, in a small constant number of queries (≤3
- * regardless of N):
+ * `featureCode`. Same tier-aware semantics, in a small constant number of queries (regardless of N):
  *   - venues with their OWN active VenueFeature for the code → entitled (grandfather).
- *   - venues with active PLAN_PREMIUM → entitled for any non-tier code.
- *   - venues with active PLAN_PRO → entitled ONLY IF the code is not a PREMIUM_ONLY_CODES differentiator.
+ *   - the plan rule from {@link condicionesDelPlan} (the same as one branch's {@link elPlanIncluye}): with the v1, active
+ *     PLAN_PREMIUM entitles any non-tier code and PLAN_PRO all but the PREMIUM_ONLY_CODES differentiators.
  *   - tier codes themselves are not blanket-granted (only an own grant entitles them).
  * Use to scope a multi-venue read to only the entitled venues.
  */
@@ -385,25 +405,16 @@ export async function venuesWithFeatureAccess(venueIds: string[], featureCode: s
   // Tier codes are not blanket-granted: only an own grant (or exemption above) entitles them.
   if ((PAID_PLAN_TIER_CODES as readonly string[]).includes(featureCode)) return entitled
 
-  // Free-tier promises entitle every venue (even with no plan).
-  if ((FREE_TIER_CODES as readonly string[]).includes(featureCode)) return new Set(venueIds)
-
-  if (!elPlanConcede('PREMIUM', featureCode)) return entitled
-
-  // 2. Active PLAN_PREMIUM entitles any non-tier code.
-  const withPremium = await prisma.venueFeature.findMany({
-    where: { venueId: { in: venueIds }, feature: { code: 'PLAN_PREMIUM' }, ...activeWindow },
-    select: { venueId: true },
-  })
-  for (const v of withPremium) entitled.add(v.venueId)
-
-  // 3. Active PLAN_PRO entitles only non-Premium-only codes.
-  if (elPlanConcede('PRO', featureCode)) {
-    const withPro = await prisma.venueFeature.findMany({
-      where: { venueId: { in: venueIds }, feature: { code: 'PLAN_PRO' }, ...activeWindow },
+  // 2-3. The plan rule (the same as one branch): what the Free plan brings entitles every venue, even with no plan; otherwise
+  //      each active PLAN_T row that grants the code. At most one query per paid tier, whatever N is.
+  const { todos, filas } = condicionesDelPlan(featureCode, REPARTOS_V1)
+  if (todos) return new Set(venueIds)
+  for (const fila of filas) {
+    const withPlan = await prisma.venueFeature.findMany({
+      where: { venueId: { in: venueIds }, ...fila, ...activeWindow },
       select: { venueId: true },
     })
-    for (const v of withPro) entitled.add(v.venueId)
+    for (const v of withPlan) entitled.add(v.venueId)
   }
 
   return entitled

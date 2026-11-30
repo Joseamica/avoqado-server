@@ -532,7 +532,7 @@ export async function getVenueFeatureStatus(venueId: string) {
   const isPlanTierCode = (code: string): boolean => (PAID_PLAN_TIER_CODES as readonly string[]).includes(code)
   const contractCodes = new Set(await grantedCapabilityCodes(venueId))
   // Tier-aware grant predicate — same rule as the checkFeatureAccess middleware:
-  // grantedByPlan = grandfathered || FREE_TIER_CODES || tier === 'PREMIUM' || (tier === 'PRO' && !PREMIUM_ONLY_CODES.includes(code))
+  // grantedByPlan = !tierCode && !pilot && (grandfathered || elPlanIncluye(plan, code, repartos))
   const tierGrants = (code: string): boolean => {
     if (isPlanTierCode(code)) return false // tier codes never self-grant via the blanket
     // 🔴 D5 · R5-3: un código de piloto sólo existe con la concesión real del superadmin (ANDROID lee la lista exacta). Fingirlo

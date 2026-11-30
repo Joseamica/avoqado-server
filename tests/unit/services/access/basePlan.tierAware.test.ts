@@ -20,15 +20,49 @@ jest.mock('../../../../src/utils/prismaClient', () => ({
     venueFeature: { findFirst: jest.fn(), findMany: jest.fn() },
   },
 }))
+// Repartos simulados: los portones leen `REPARTOS_V1` al momento de la consulta; sin simulación, la v1 de verdad.
+let mockRepartos: any = null
+jest.mock('../../../../src/services/access/repartoDePlanes', () => {
+  const real = jest.requireActual('../../../../src/services/access/repartoDePlanes')
+  return {
+    __esModule: true,
+    ...real,
+    get REPARTOS_V1() {
+      return mockRepartos ?? real.REPARTOS_V1
+    },
+  }
+})
 import prisma from '../../../../src/utils/prismaClient'
 import {
   getVenueBaseTier,
   venueHasFeatureAccess,
   venuesWithFeatureAccess,
   venueHasActiveBasePlan,
+  condicionesDelPlan,
   PREMIUM_ONLY_CODES,
   PAID_PLAN_TIER_CODES,
 } from '../../../../src/services/access/basePlan.service'
+import {
+  CODIGOS_DE_PILOTO,
+  CODIGOS_EDITABLES,
+  FREE_TIER_CODES,
+  LEGACY_PLAN_CODES,
+  REPARTOS_V1,
+  REPARTO_V1,
+  elPlanConcede,
+  type Repartos,
+} from '../../../../src/services/access/repartoDePlanes'
+
+afterEach(() => {
+  mockRepartos = null
+})
+const conGratis = (code: string): Repartos => ({
+  vigente: 2,
+  versiones: [
+    { numero: 1, publicadaEn: null, reparto: REPARTO_V1 },
+    { numero: 2, publicadaEn: new Date('2026-12-01'), reparto: { ...REPARTO_V1, FREE: [code] } },
+  ],
+})
 
 const findFirst = (prisma as any).venueFeature.findFirst as jest.Mock
 const findMany = (prisma as any).venueFeature.findMany as jest.Mock
@@ -256,5 +290,42 @@ describe('venuesWithFeatureAccess (batch) mirrors single-venue results', () => {
     // a NON-exempt venue with no plan/grant stays excluded (control — gate still works).
     mockBatch({ code: PRO_FEATURE, ownGrants: [], premium: [], pro: [], exempt: [] })
     expect((await venuesWithFeatureAccess(ALL, PRO_FEATURE)).has('vNone')).toBe(false)
+  })
+
+  it('Gratis trae RESERVATIONS en el reparto vigente → el lote concede también al negocio sin plan', async () => {
+    mockRepartos = conGratis('RESERVATIONS')
+    mockBatch({ code: 'RESERVATIONS', ownGrants: [], premium: [], pro: [] })
+    expect(await venuesWithFeatureAccess(ALL, 'RESERVATIONS')).toEqual(new Set(ALL))
+  })
+
+  it('MASTER_CATALOG (no editable) sigue concedido por PLAN_PRO en el lote (Codex r1 #2)', async () => {
+    mockBatch({ code: 'MASTER_CATALOG', ownGrants: [], premium: ['vPremium'], pro: ['vPro'] })
+    expect(await venuesWithFeatureAccess(ALL, 'MASTER_CATALOG')).toEqual(new Set(['vPro', 'vPremium']))
+  })
+})
+
+describe('condicionesDelPlan con la v1 contesta lo de hoy, código por código', () => {
+  const TODOS = [
+    ...new Set([
+      ...LEGACY_PLAN_CODES,
+      ...CODIGOS_EDITABLES,
+      ...FREE_TIER_CODES,
+      ...PAID_PLAN_TIER_CODES,
+      ...CODIGOS_DE_PILOTO,
+      'NO_EXISTE',
+    ]),
+  ]
+  it('todos = lo gratis de siempre; filas = un PLAN_T por cada tier que hoy lo concede', () => {
+    for (const code of TODOS) {
+      const hoy = (['PRO', 'PREMIUM'] as const).filter(t => elPlanConcede(t, code))
+      expect([code, condicionesDelPlan(code, REPARTOS_V1)]).toEqual([
+        code,
+        {
+          todos: (FREE_TIER_CODES as readonly string[]).includes(code),
+          filas: hoy.map(t => ({ feature: { code: `PLAN_${t}` } })),
+          contratos: CODIGOS_EDITABLES.includes(code) ? hoy : [],
+        },
+      ])
+    }
   })
 })
