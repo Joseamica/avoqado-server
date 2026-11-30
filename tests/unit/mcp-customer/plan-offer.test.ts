@@ -1,6 +1,6 @@
 /**
  * Planes editables B1 (Task 10): las herramientas del MCP de la oferta de planes (`get_plan_offer`, `publish_plan_offer`,
- * `resolve_pending_plan_offer` y, desde B3, `plan_offer_versions`). Sólo SUPERADMIN, sólo en el modo libre. Dinero que se LEE en pesos; la `entrada` que se publica
+ * `resolve_pending_plan_offer` y, desde B3, `plan_offer_versions` y `signups_left_unfinished`). Sólo SUPERADMIN, sólo en el modo libre. Dinero que se LEE en pesos; la `entrada` que se publica
  * es la del editor (centavos SIN IVA) y el token de confirmación la ata junto con `expectedRevision`.
  */
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
@@ -22,6 +22,7 @@ import {
   vistaPreviaDeLaOferta,
 } from '@/services/billing/planOfferPublisher'
 import { versionesConResultados } from '@/services/billing/planOfferVersionsReport'
+import { altasAMediasDelDia } from '@/services/superadmin/altasAMedias.service'
 
 jest.mock('@/services/billing/planOfferPublisher', () => ({
   estadoDeLaOferta: jest.fn(),
@@ -32,8 +33,9 @@ jest.mock('@/services/billing/planOfferPublisher', () => ({
 }))
 jest.mock('@/mcp/audit', () => ({ auditMcpWrite: jest.fn() }))
 jest.mock('@/services/billing/planOfferVersionsReport', () => ({ PAGE_SIZE: 10, versionesConResultados: jest.fn() }))
+jest.mock('@/services/superadmin/altasAMedias.service', () => ({ altasAMediasDelDia: jest.fn() }))
 
-const TOOLS = ['get_plan_offer', 'publish_plan_offer', 'resolve_pending_plan_offer', 'plan_offer_versions']
+const TOOLS = ['get_plan_offer', 'publish_plan_offer', 'resolve_pending_plan_offer', 'plan_offer_versions', 'signups_left_unfinished']
 const superadmin = {
   staffId: 'staff-1',
   activeOrg: 'org-1',
@@ -137,7 +139,7 @@ describe('catálogo', () => {
     }
   }
 
-  it('tools/list de un SUPERADMIN incluye las cuatro; la de un OWNER con mcp:write no', async () => {
+  it('tools/list de un SUPERADMIN incluye las cinco; la de un OWNER con mcp:write no', async () => {
     const nombres = await listar(superadmin)
     for (const t of TOOLS) expect(nombres).toContain(t)
     const owner = {
@@ -156,6 +158,7 @@ describe('catálogo', () => {
     expect(TOOL_EFFECTS.publish_plan_offer).toBe('write')
     expect(TOOL_EFFECTS.resolve_pending_plan_offer).toBe('write')
     expect(TOOL_EFFECTS.plan_offer_versions).toBe('read')
+    expect(TOOL_EFFECTS.signups_left_unfinished).toBe('read')
     for (const t of TOOLS) expect(DIRECTORY_TOOLS.has(t)).toBe(false)
   })
 
@@ -575,5 +578,58 @@ describe('plan_offer_versions (B3)', () => {
     const d = toolsFor().descriptions.get('plan_offer_versions')!
     expect(d).toMatch(/Sólo lectura/)
     expect(d).not.toMatch(/centavos/)
+  })
+})
+
+describe('signups_left_unfinished (B3)', () => {
+  const lista = {
+    altas: [
+      {
+        organizationId: 'corgaltasamedias000000001',
+        registradoEn: '2026-11-29T18:30:00.000Z',
+        nombre: 'Ana Prueba',
+        negocio: 'Café Luna',
+        giro: 'CAFE',
+        telefono: '5512345678',
+        whatsapp: 'https://wa.me/525512345678',
+        correo: 'dueno@ejemplo.test',
+        paso: 'Eligió el giro',
+        version: 3,
+        origen: 'landing_oferta',
+        fichaCrm: null,
+      },
+    ],
+    total: 1,
+  }
+  beforeEach(() => (altasAMediasDelDia as jest.Mock).mockResolvedValue(lista))
+  afterEach(() => jest.useRealTimers())
+
+  it('un negocio recibe la respuesta de forbidden() y no se consulta nada', async () => {
+    const r = read(await call('signups_left_unfinished', {}, { isSuperAdmin: false }))
+    expect(r).toEqual({ ok: false, error: 'Solo Avoqado puede ver o cambiar la oferta de los planes.' })
+    expect(altasAMediasDelDia).not.toHaveBeenCalled()
+  })
+
+  it('SUPERADMIN: la lista de ayer (CDMX) por default, o la del día pedido', async () => {
+    // 30-nov a las 00:30 de CDMX (06:30 UTC): «ayer» es el 29, no el 30 de UTC.
+    jest.useFakeTimers({ now: new Date('2026-11-30T06:30:00Z'), doNotFake: ['setImmediate', 'nextTick'] })
+    const r = read(await call('signups_left_unfinished', {}))
+    expect(altasAMediasDelDia).toHaveBeenCalledWith('2026-11-29')
+    expect(r).toEqual({ ok: true, dia: '2026-11-29', ...lista })
+
+    await call('signups_left_unfinished', { day: '2026-11-02' })
+    expect(altasAMediasDelDia).toHaveBeenLastCalledWith('2026-11-02')
+  })
+
+  it('un día que no existe se contesta como dato, sin consultar', async () => {
+    const r = read(await call('signups_left_unfinished', { day: '2026-02-30' }))
+    expect(r.ok).toBe(false)
+    expect(altasAMediasDelDia).not.toHaveBeenCalled()
+  })
+
+  it('su descripción dice que sólo lee y es sólo para Avoqado', () => {
+    const d = toolsFor().descriptions.get('signups_left_unfinished')!
+    expect(d).toMatch(/Sólo lectura/)
+    expect(d).toMatch(/Sólo para Avoqado/)
   })
 })

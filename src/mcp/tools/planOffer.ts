@@ -1,6 +1,7 @@
 /**
  * La oferta de los planes (Pro y Premium) desde el MCP: leerla, publicar una versión nueva y resolver una pendiente
- * (planes editables B1, Task 10), y cuántos se registraron con cada versión y dónde están hoy (B3, `plan_offer_versions`).
+ * (planes editables B1, Task 10), cuántos se registraron con cada versión y dónde están hoy (B3, `plan_offer_versions`), y quiénes
+ * se registraron un día y no terminaron el alta (B3, `signups_left_unfinished`, la misma lista del aviso de cada mañana).
  *
  * 🔴 SOLO SUPERADMIN, con defensa doble: `registerLaunchCampaignTools` sólo se registra para superadmin y cada manejador lo vuelve a
  * comprobar. Es la oferta de PLATAFORMA (lo que se le cobra a todos los negocios), no datos de un local.
@@ -26,6 +27,8 @@ import {
 } from '@/services/billing/planOfferPublisher'
 import { brutoDeNeto, type PlanOfferDefinition, type PlanOfferInput, type PlanPagado } from '@/services/billing/planOffer'
 import { versionesConResultados, type PlanVisto, type VersionConResultados } from '@/services/billing/planOfferVersionsReport'
+import { altasAMediasDelDia } from '@/services/superadmin/altasAMedias.service'
+import { addDays, todayInMexico } from '@/services/superadmin/platform-charges/schedule'
 
 const SOLO_AVOQADO = 'Solo Avoqado puede ver o cambiar la oferta de los planes.'
 const confirm = z.boolean().optional().describe('true sólo después de revisar y aceptar la vista previa')
@@ -197,6 +200,28 @@ export function registerPlanOfferTools(server: McpServer, scope: McpScope): void
       if (!scope.isSuperAdmin) return forbidden()
       const r = await versionesConResultados({ page: page ?? 1 })
       return text({ ok: true, comoSeCuenta: COMO_SE_CUENTA, ...r, versiones: r.versiones.map(versionEnPesos) })
+    },
+  )
+
+  server.tool(
+    'signups_left_unfinished',
+    'Quienes se registraron solos en Avoqado un día (de la Ciudad de México; por default ayer) y no terminaron el alta, la misma lista del aviso de cada mañana: negocio, dueño, correo, teléfono con su liga de WhatsApp, giro, hasta dónde llegaron, la versión de la oferta con que se registraron, de dónde llegaron y su ficha del CRM si la tiene. Hasta 50, en orden de registro, con el total del día. Sólo lectura. Sólo para Avoqado.',
+    {
+      day: z
+        .string()
+        .regex(/^\d{4}-\d{2}-\d{2}$/, 'El día va como AAAA-MM-DD')
+        .optional()
+        .describe('El día (AAAA-MM-DD); por default ayer'),
+    },
+    async ({ day }) => {
+      if (!scope.isSuperAdmin) return forbidden()
+      const dia = day ?? addDays(todayInMexico(new Date()), -1)
+      try {
+        addDays(dia, 0) // lanza si el día no existe (un 30 de febrero)
+      } catch {
+        return text({ ok: false, error: 'Ese día no existe; va como AAAA-MM-DD.' })
+      }
+      return text({ ok: true, dia, ...(await altasAMediasDelDia(dia)) })
     },
   )
 

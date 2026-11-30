@@ -25,6 +25,8 @@ const NUNCA_TOCAN_UN_DEMO: Record<string, string> = {
   'announcementEmail.job.ts':
     'cada correo de anuncio se manda con conNegocio(d.venueId) en announcementEmail.service y salta DEMO antes de reservar (la prueba de abajo lo exige)',
   'altas-a-medio-pago.job.ts': 'altas de la landing a medio pagar; un negocio demo no pasa por el alta',
+  'altas-a-medias.job.ts':
+    'sólo le escribe al equipo de Avoqado (los destinatarios guardados del alta, o el buzón de prueba) quién se quedó a medias; nunca a personas de un negocio',
   'campaign-sender.job.ts': 'sólo manda lo que se publicó (bloqueado en el demo, capa 1) o encoló cumpleaños (sólo negocios ACTIVE)',
   'cfdiGlobal.job.ts': 'el correo de la factura pasa por cfdiEmail.enviar, que revisa el negocio de la factura (capa 2)',
   'cfdiReconcile.job.ts': 'el correo de la factura pasa por cfdiEmail.enviar, que revisa el negocio de la factura (capa 2)',

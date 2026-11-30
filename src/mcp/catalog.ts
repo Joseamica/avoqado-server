@@ -185,6 +185,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   get_hybrid_campaign: 'read',
   get_plan_offer: 'read',
   plan_offer_versions: 'read',
+  signups_left_unfinished: 'read',
   get_inventory_movements: 'read',
   get_launch_campaign: 'read',
   get_recipe: 'read',

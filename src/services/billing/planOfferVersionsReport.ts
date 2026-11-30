@@ -95,7 +95,8 @@ export function resultadoDeHoySql(now: Date): Prisma.Sql {
     ELSE 'RESTO' END)`
 }
 
-const PUBLICADAS = {
+/** Las versiones que ya rigieron o rigen (con número y fecha de publicación). También las lee el aviso de las altas a medias. */
+export const PUBLICADAS = {
   status: { in: ['PUBLISHED', 'SUPERSEDED'] as Array<'PUBLISHED' | 'SUPERSEDED'> },
   number: { not: null },
   publishedAt: { not: null },
