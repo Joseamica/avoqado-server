@@ -4,6 +4,7 @@ const router = Router()
 // La oferta de los planes (planes editables B1, Task 9). Hereda el token y el rol SUPERADMIN del padre (superadmin.routes).
 // Lo que escribe responde 409 PLAN_EDIT_DISABLED con el interruptor apagado, salvo descartar, el interruptor y los destinatarios.
 router.get('/', controller.estado)
+router.get('/versions', controller.versiones)
 router.post('/preview', controller.vistaPrevia)
 router.post('/publish', controller.publicar)
 router.post('/pending/:versionId/retry', controller.reintentar)

@@ -40,6 +40,7 @@ Si el negocio prendió el redondeo de efectivo en el panel, el POS Android cobra
 - Si redondear dejaría el cobro en $0, se cobra exacto. Un pedido de Rappi «por cobrar» en efectivo también se cobra exacto.
 - Si al cobrar el sistema corrige un precio y eso cambia el cambio, sale un aviso con el correcto: «Devuelve $X más de cambio.» o «El cambio correcto es $Y: diste $X de más.».
 - *Redondeo de efectivo* sale en el corte sólo si tu rol puede ver el efectivo esperado.
+- El redondeo existe desde la versión 2.25.64: una versión anterior cobra exacto aunque esté prendido (actualiza la app).
 
 ## Sin internet
 

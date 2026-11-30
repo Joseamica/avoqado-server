@@ -20206,6 +20206,21 @@ model PlatformChargeDigest {
   updatedAt  DateTime @updatedAt
 }
 
+/// El aviso interno de cada mañana (planes editables B3): un renglón por día y destinatario; los del día se apartan JUNTOS, bajo candado, con el mismo correo.
+model AvisoAltasAMedias {
+  day        String // YYYY-MM-DD de CDMX en que se manda (lista a los registrados el día anterior)
+  correo     String // destinatario en minúsculas
+  modo       String // REAL | PRUEBA
+  status     String // APARTADO | ENVIADO | FALLO
+  attempts   Int      @default(0)
+  reservedAt DateTime @default(now())
+  content    Json // { subject, html, text }: igual para todos los del día
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@id([day, correo])
+}
+
 /// Offline-first (Fase 1, Corte D — spec Avoqado/docs/plans/offline-first-pos-fase1.md):
 /// registro + dedup de los intents que los POS encolan offline y reproducen al
 /// reconectar (FIFO por dispositivo, viejo→nuevo). Un renglón por intent

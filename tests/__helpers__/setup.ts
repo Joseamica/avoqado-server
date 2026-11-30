@@ -253,6 +253,8 @@ const prismaMock: any = {
   platformCharge: createMockModel(),
   platformChargeOccurrence: createMockModel(),
   platformChargeDigest: createMockModel(),
+  // Planes editables B3: el aviso de cada mañana con las altas a medias (un renglón por día y destinatario).
+  avisoAltasAMedias: createMockModel(),
   // Planes editables B1 (Task 9): los destinatarios de los avisos internos (`avisosDelAltaCorreos`) los lee `estadoDeLaOferta`.
   // Sin renglón (`findUnique` → undefined) la lista es [].
   platformSettings: createMockModel(),

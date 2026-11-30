@@ -462,6 +462,8 @@ export async function getProducts(
     categoryId?: string
     orderBy?: 'displayOrder' | 'name'
   },
+  // D2 (30-nov): la copia del catálogo lee la huella y los productos en UNA foto (`leerConSuVersion`).
+  db: Prisma.TransactionClient = prisma,
 ): Promise<any[]> {
   // Heavy relations default ON (backward-compatible — this endpoint always loaded them). But this
   // one list query is fanned out to ~10 dashboard pages, and most only need id/name/price for a
@@ -471,7 +473,7 @@ export async function getProducts(
   // includeRecipe:false / includeModifiers:false to skip the deep trees they don't use.
   const includeRecipe = options?.includeRecipe ?? true
   const includeModifiers = options?.includeModifiers ?? true
-  const products = await prisma.product.findMany({
+  const products = await db.product.findMany({
     where: {
       venueId,
       deletedAt: null, // Exclude soft-deleted products
