@@ -9,6 +9,7 @@ import { mensajeDeCorte, motivoDeSesionInvalidada } from '../utils/passwordChang
 import { enforceImpersonationRules } from './impersonationGuard.middleware'
 import { revisarCandadoDemo } from '../services/demo/candadoDemo'
 import { enrichContext } from '../observability/executionContext'
+import { aparatoDelPosDe } from '../utils/aparatoDelPos'
 import { getVenueName } from '../observability/venueNames'
 import { isSessionAliveCached } from '../services/auth/sessionCache'
 import { ForbiddenError, UnauthorizedError } from '../errors/AppError'
@@ -204,6 +205,8 @@ export const authenticateTokenMiddleware = async (req: Request, res: Response, n
       userId: authContext.userId,
       role: authContext.role,
       terminalSerial: authContext.terminalSerialNumber,
+      // hz:6ee38407:D1: el aparato del POS que manda la petición; lo anota en la venta y el cobro `extensionAparatoDelPos`.
+      aparatoDelPos: aparatoDelPosDe(authContext, req),
     })
 
     // Enforce impersonation rules (read-only, blocked routes, target validity).
