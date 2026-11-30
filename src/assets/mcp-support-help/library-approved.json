@@ -1,8 +1,8 @@
 {
   "version": 1,
-  "approvedBy": "Jose Antonio Amieva",
-  "approvedAt": "2026-11-30T14:55:21.791Z",
-  "approvedHash": "a9c40090ae3da98a93689368763719052d0c522d981e8937d8c5d930904a43c9",
+  "approvedBy": null,
+  "approvedAt": null,
+  "approvedHash": null,
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -614,7 +614,7 @@
       ]
     },
     "dashboard/equipo/gestionar-miembros": {
-      "sha256": "5b1fec626c48f4528c14ebbf00960aaffcb76fc23916dcd17e963353719a7f6c",
+      "sha256": "7ddf56104c3bc682dd1ceae2d86740cba3513d064d2051095b4908301318811c",
       "requiredPermissions": [
         "teams:invite"
       ]
