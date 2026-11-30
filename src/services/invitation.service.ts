@@ -221,13 +221,15 @@ export async function acceptInvitation(
       // ⚠️ PIN is NOT hashed - auth.tpv.service.ts does plain text comparison
       let validatedPin: string | null = null
       if (userData.pin) {
-        // Check if PIN is already used in this venue (plain text comparison)
+        // Check if PIN is already used in this venue (plain text comparison).
+        // Cuenta filas activas E inactivas de OTRAS personas (el único @@unique([venueId, pin]) las bloquea
+        // a todas) y excluye la fila de la propia persona, para que pueda reescribir su mismo PIN.
         if (invitation.venueId) {
           const existingPinUser = await tx.staffVenue.findFirst({
             where: {
               venueId: invitation.venueId,
               pin: userData.pin, // Plain text comparison
-              active: true,
+              ...(existingStaff ? { staffId: { not: existingStaff.id } } : {}),
             },
           })
 
@@ -448,12 +450,18 @@ export async function acceptInvitation(
                 ? existingAssignment.role
                 : invitation.role
 
+            // PIN: uno nuevo y validado gana en la principal; si no, se conserva el actual sólo si la fila
+            // estaba activa. Una baja real no revive su PIN viejo, pero la baja por tope de plazas
+            // (deactivatedBySeatCap) lo conserva a propósito: se le devuelve cuando el plan se recupera.
+            const pinConservado = existingAssignment.active || existingAssignment.deactivatedBySeatCap ? existingAssignment.pin : null
+            const pinFinal = v.id === invitation.venueId && validatedPin ? validatedPin : pinConservado
+
             // Update existing assignment
             await tx.staffVenue.update({
               where: { id: existingAssignment.id },
               data: {
                 role: effectiveRole,
-                pin: v.id === invitation.venueId ? validatedPin : null, // PIN only for primary venue
+                pin: pinFinal,
                 active: true,
                 startDate: new Date(),
                 // 🔴 S6 (Codex ronda 3): el juego de permisos SUSTITUYE los del rol. Una asignación dada de
