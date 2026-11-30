@@ -335,7 +335,7 @@ describe('regla del conector Shopify (índice v2 §9-§12, lo entregado)', () =>
     const conteo = leer(`${SHOPIFY}/shopify.count.service.ts`)
     expect(conteo).toContain("? 'el conector con Shopify no está activo en este local'")
     expect(conteo).not.toContain('por el plan')
-    expect(leer('src/services/access/basePlan.service.ts')).toContain(
+    expect(leer('src/services/access/repartoDePlanes.ts')).toContain(
       "export const PREMIUM_ONLY_SIN_CATALOGO = ['SHOPIFY_INTEGRATION'] as const",
     )
     for (const f of ['src/services/dashboard/venueFeature.dashboard.service.ts', 'src/services/stripe.service.ts']) {

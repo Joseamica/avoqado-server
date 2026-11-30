@@ -5,6 +5,14 @@ import { GRANDFATHER_SELECT, resolveGrandfathered } from './grandfather'
 import { grantedCapabilityCodes, hasCapabilityGrant, venuesWithCapabilityGrant } from './capabilityGrants.service'
 import { esperarTodas } from '@/services/customer-display/pollWork' // PURO y sin imports: no arrastra nada
 import { daAcceso, ventanaDeAccesoWhere, type FilaConVentana } from './ventanaDeAcceso'
+import {
+  PAID_PLAN_TIER_CODES,
+  PREMIUM_ONLY_CODES,
+  FREE_TIER_CODES,
+  LEGACY_PLAN_CODES,
+  elPlanConcede,
+  type BaseTier,
+} from './repartoDePlanes'
 
 // Re-exported so the grandfather resolver is discoverable from the access service everyone
 // already imports. Callers OUTSIDE this module should prefer importing from './grandfather'
@@ -12,163 +20,16 @@ import { daAcceso, ventanaDeAccesoWhere, type FilaConVentana } from './ventanaDe
 export { GRANDFATHER_SELECT, resolveGrandfathered } from './grandfather'
 export type { GrandfatherSource } from './grandfather'
 
-/**
- * Paid base-plan tier codes (Feature.code), highest tier last in conceptual order.
- * Both grant a paid-plan blanket unlock, but they differ in WHICH features they
- * unlock — see {@link PREMIUM_ONLY_CODES} and {@link getVenueBaseTier}:
- *   - PLAN_PREMIUM (top tier) unlocks ALL non-tier features.
- *   - PLAN_PRO unlocks all non-tier features EXCEPT the Premium-only differentiators.
- */
-export const PAID_PLAN_TIER_CODES = ['PLAN_PRO', 'PLAN_PREMIUM'] as const
-
-/**
- * Premium-only differentiators (Feature.code): features that require an active
- * PLAN_PREMIUM base plan. The PLAN_PRO tier does NOT blanket-grant these — a Pro
- * venue only gets them via its OWN explicit, active VenueFeature row (grandfather),
- * never from the tier grant.
- *
- * MUST mirror the PREMIUM tier's `includes` in the dashboard catalog
- * (avoqado-web-dashboard/src/config/plan-catalog.ts) by exact name — a mismatch
- * means the server blanket-grants to Pro something the catalog sells as Premium.
- * Codes without a Feature row are still valid here: the gate works off the code
- * string (the explicit-grant lookup simply finds nothing).
- *
- * PROMOTIONS (combos, bundles, 2x1) es PRO a propósito y por eso NO aparece
- * aquí: el gating es allow-by-default. Ver promotionsFeature.test.ts, que ancla
- * la decisión — meterlo en esta lista dejaría fuera a los PRO, que son los que
- * más pelean por ticket promedio.
- */
-export const PREMIUM_ONLY_CODES = [
-  'CFDI',
-  'INVENTORY_TRACKING',
-  // 'ADVANCED_ANALYTICS' removed 2026-07-01: dead pay-per-feature code (deactivated as sellable
-  // in Jan 2025, never gated any route/tool). Do NOT re-add from old docs — the Premium "analítica
-  // predictiva" sales bullet is featureKeys copy, not a real code. See plan-catalog.ts PREMIUM.
-  'COMMISSIONS',
-  'ATTENDANCE_TRACKING',
-  'SERIALIZED_INVENTORY',
-  'AUTO_REORDER',
-  'TRANSACTION_EXPORT',
-  'MERCHANT_ROUTING_RULES', // Reglas condicionales de visibilidad/auto-selección de merchants en TPV (2026-07-10)
-  'DELIVERY_CHANNELS', // Delivery apps vía agregador (2026-07-18)
-  // Hub LAN offline (Fase 3, 2026-07-24): sin internet los POS se coordinan
-  // ENTRE SÍ por la red local (árbitro electo + leases de mesa con TTL y época)
-  // para PREVENIR el doble-abre en vez de detectarlo al reconectar. Solo tiene
-  // sentido con varios dispositivos — el perfil que ya paga Premium.
-  'OFFLINE_LAN_HUB',
-  // Báscula por USB-serial (vales por área, 2026-07-28): driver de trama real
-  // (estable/inestable, neto/bruto, sobrecarga), no el parser de captura manual.
-  // Premium porque va con kit certificado e INSTALACIÓN: una sola combinación
-  // probada (Rhino BAR-8RS + adaptador concreto + Sunmi D3) antes de prometer
-  // chipsets genéricos. El riesgo principal es el baud/trama, no el software.
-  //
-  // 🔴 AQUÍ VA SÓLO ESTE CÓDIGO DE LOS TRES DEL SPEC. `AREA_TICKETS` y
-  // `VARIABLE_WEIGHT_BARCODE` son **PRO**, y PRO es BLANKET: esta lista sólo
-  // enumera los diferenciadores PREMIUM, así que meter un código PRO aquí lo
-  // volvería Premium y le quitaría a los venues Pro algo que ya les vendimos.
-  // El test `tests/unit/services/access/areaTicketsTierMirror.test.ts` falla si
-  // alguien los agrega.
-  'SCALE_INTEGRATION',
-  // Generación de sugerencias de upsell por IA (2026-08-04). PREMIUM porque son
-  // tokens que paga Avoqado, no el cliente.
-  //
-  // 🔴 AQUÍ VA SÓLO `UPSELL_AI`. El motor de upsell (`UPSELL`) es **PRO**, y PRO
-  // es BLANKET: esta lista enumera únicamente los diferenciadores PREMIUM, así que
-  // meter `UPSELL` aquí lo volvería Premium y le quitaría a los venues Pro algo que
-  // ya les vendimos. Sin PREMIUM el motor funciona completo — sólo no autogenera
-  // propuestas ni textos.
-  'UPSELL_AI',
-] as const
-
-/**
- * Diferenciadores Premium por REGLA que todavía NO viven en el catálogo de presentación (`FEATURE_CATALOG`): no se
- * listan, no se venden y no entran en ninguna oferta comercial. Existe porque `featureCatalog.test.ts` exige que cada
- * código de `PREMIUM_ONLY_CODES` tenga su entrada Premium en el catálogo, y agregar una entrada cambia la huella
- * (`definitionHash`) de TODAS las publicaciones vigentes.
- *
- * SHOPIFY_INTEGRATION — conector Shopify, Fase 1 piloto (spec 2026-10-07 §12 bis.15). En la Fase 5 (App 2 pública) se
- * mueve a PREMIUM_ONLY_CODES junto con su entrada en FEATURE_CATALOG; `shopifyTierMirror.test.ts` falla si queda en los
- * dos. El dashboard NO la espeja en plan-catalog.ts ni en plan-comparison.ts (comprar Premium hoy no la ANUNCIA; el
- * acceso lo concede la regla y el piloto lo cierra SHOPIFY_PILOTO_SHOPS): su pantalla decide con `grantedFeatureCodes`
- * de /plan-tier y, sin acceso, enseña «Shopify está en piloto».
- */
-export const PREMIUM_ONLY_SIN_CATALOGO = ['SHOPIFY_INTEGRATION'] as const
-
-/**
- * Funciones de PILOTO: las concede SÓLO el superadmin, negocio por negocio (diálogo «Activar función»). $0, fuera de
- * `FEATURE_CATALOG` y de toda lista de plan. 🔴 No van en ninguna lista de arriba: cualquiera de ellas las concedería por plan.
- * Se excluyen de todo lo que concede «todas las funciones» (demo en vivo, semilla, alta), de la concesión ficticia por exención
- * del estado de funciones del panel y de la sincronización con Stripe. Las apps las leen de `grantedFeatureCodes`, que sólo trae
- * concesiones reales.
- *
- * MESAS_SIN_RED — D5 (11-nov-2026): la tablet que tomó una mesa la cobra en efectivo sin internet; piloto en 3–5 restaurantes
- * (docs/audit/2026-11-11-mesas-cobro-sin-red/rulings-r5.md, R5-2 y R5-3). Al terminar el piloto se quitan el código y su fila.
- */
-export const CODIGOS_DE_PILOTO = ['MESAS_SIN_RED'] as const
-
-/**
- * Free-tier codes (Feature.code): capabilities the FREE plan PROMISES (dashboard
- * catalog FREE `includes`), granted to EVERY venue regardless of plan — even with
- * no base plan at all. Without this, a brand-new Free venue gets 403 on routes the
- * pricing page says are included (e.g. the chatbot). Mirror plan-catalog.ts FREE.
- */
-export const FREE_TIER_CODES = ['CHATBOT'] as const // AVAILABLE_BALANCE moved to PRO (founder: available balance = PRO)
-
-export type BaseTier = 'PREMIUM' | 'PRO'
-
-// The legacy plan contract as of 2026-09-27. Adding presentation catalog entries must not
-// silently expand it. New commercial plan publications freeze their own inclusion snapshot.
-const LEGACY_PLAN_CODES = new Set([
-  'CHATBOT',
-  'ADVANCED_REPORTS',
-  'LOYALTY_PROGRAM',
-  'RESERVATIONS',
-  'TABLE_SERVICE',
-  'ONLINE_ORDERING',
-  'UPSELL',
-  'REFERRAL_PROGRAM',
-  'PROMOTIONS',
-  'CUSTOMER_CAMPAIGNS',
-  'GOOGLE_REVIEW_REDIRECT',
-  'CASH_RECONCILIATION',
-  'BANK_RECONCILIATION',
-  'AVAILABLE_BALANCE',
-  'BANKING_HUB',
-  'VENUE_AUDIT_LOG',
-  'AI_ASSISTANT_BUBBLE',
-  'AREA_TICKETS',
-  'VARIABLE_WEIGHT_BARCODE',
-  'PRICE_LABELS', // Already PRO on Android/iOS since 2026-09-23; preserve it in exact snapshots.
-  'WHITE_LABEL_DASHBOARD',
-  'MASTER_CATALOG',
-  'KITCHEN_DISPLAY', // Pro (founder D-A, 27-sep): kitchen display by station, offline included.
-  'AGGREGATOR_PASSES', // Pro (founder D4, 2-oct): pases de TotalPass y Wellhub; suelta $199/mes.
-  'SERVICE_PAY', // Pro (founder D3, 5-oct): pago al personal (clases, comisiones y propinas); suelta $199/mes por sucursal.
-  'CUSTOMER_DISPLAY_PROMOS', // Pro (founder, spec §5.8, 21-sep): promos en reposo de la pantalla del cliente; sin venta suelta ni fila Feature hasta F3.
-  'GIFT_CARDS', // Pro (founder D1, 14-oct): tarjetas de regalo; suelta $249/mes con IVA. El candado sólo cubre VENDER y PRENDER.
-  'PRODUCT_VARIANTS', // Pro (founder, 12-oct): variantes de producto (talla, color, presentación). Square y Clip las dan gratis; aquí se cobran en el plan.
-  'DEVICE_MENUS', // Pro (founder 30-oct): menú de cada aparato, sin precio suelto
-  ...PREMIUM_ONLY_CODES,
-  ...PREMIUM_ONLY_SIN_CATALOGO,
-])
-
-/**
- * ¿El plan `tier` concede por sí solo el código `code`? Predicado PURO, sin base de datos.
- *
- * ⚠️ Hoy esta regla vive escrita tres veces (aquí, en `venueHasFeatureAccess` y en el `tierGrants`
- * del payload del dashboard). No se unifican en este cambio a propósito: el camino del acceso es
- * el que la fase 1 del plan de coexistencia va a reescribir para leer la política desde una tabla
- * (`PlanFeatureGrant`), y tocarlo dos veces multiplica el riesgo. Cuando eso entre, los tres pasan
- * a llamar aquí. Ver `docs/superpowers/plans/2026-09-21-coexistencia-planes-y-funciones-sueltas.md`.
- */
-export function elPlanConcede(tier: BaseTier, code: string): boolean {
-  if ((PAID_PLAN_TIER_CODES as readonly string[]).includes(code)) return false // un plan no concede otro plan
-  if ((FREE_TIER_CODES as readonly string[]).includes(code)) return true // ya es gratis para todos
-  // Explicit current catalog; a new unknown code cannot inherit a paid tier by omission.
-  if (!LEGACY_PLAN_CODES.has(code)) return false
-  if (tier === 'PREMIUM') return true
-  return !(PREMIUM_ONLY_CODES as readonly string[]).includes(code) && !(PREMIUM_ONLY_SIN_CATALOGO as readonly string[]).includes(code)
-}
+export {
+  PAID_PLAN_TIER_CODES,
+  PREMIUM_ONLY_CODES,
+  PREMIUM_ONLY_SIN_CATALOGO,
+  CODIGOS_DE_PILOTO,
+  FREE_TIER_CODES,
+  LEGACY_PLAN_CODES,
+  elPlanConcede,
+} from './repartoDePlanes'
+export type { BaseTier } from './repartoDePlanes'
 
 /**
  * De las funciones SUELTAS que el negocio ya paga, cuáles quedan absorbidas al mudarse a `tier`.
