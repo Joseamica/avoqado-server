@@ -31,16 +31,13 @@ const internalProduct = {
 }
 
 function makeResponse(): Response {
-  const response = { status: jest.fn(), json: jest.fn(), type: jest.fn(), send: jest.fn() } as unknown as Response
+  const response = { status: jest.fn(), json: jest.fn() } as unknown as Response
   ;(response.status as jest.Mock).mockReturnValue(response)
-  ;(response.type as jest.Mock).mockReturnValue(response)
   return response
 }
 
-/** hz:bbfddc5d:D2: los listados del catálogo salen ya convertidos (`res.type('json').send`); lo demás, con `res.json`. */
 function responseBody(response: Response): any {
-  const json = (response.json as jest.Mock).mock.calls
-  return json.length ? json[0][0] : JSON.parse((response.send as jest.Mock).mock.calls[0][0])
+  return (response.json as jest.Mock).mock.calls[0][0]
 }
 
 function expectSanitizedProduct(product: any): void {

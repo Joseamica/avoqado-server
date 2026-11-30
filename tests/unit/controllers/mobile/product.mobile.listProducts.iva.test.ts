@@ -11,12 +11,10 @@ it('control — GET /mobile/venues/:venueId/products manda ivaTratamiento en cad
   prismaMock.product.findMany.mockResolvedValue([
     { id: 'p1', name: 'GRN TURISMO 2 KG', ivaTratamiento: 'IVA_0', trackInventory: false, inventory: null, recipe: null },
   ])
-  const res: any = { json: jest.fn(), send: jest.fn(), type: jest.fn() }
-  res.type.mockReturnValue(res)
+  const res: any = { json: jest.fn() }
   await listProducts({ params: { venueId: 'v1' } } as any, res, jest.fn())
-  // hz:bbfddc5d:D2: la primera consulta sólo trae los ids; las filas completas salen de la que trae `include`.
-  const args = prismaMock.product.findMany.mock.calls.find(([a]: any[]) => a.include)[0]
+  const args = prismaMock.product.findMany.mock.calls[0][0]
   // Con `select` habría que pedir ivaTratamiento a mano; con `include` viene solo.
   expect(args.select === undefined || args.select.ivaTratamiento === true).toBe(true)
-  expect(JSON.parse(res.send.mock.calls[0][0]).data[0].ivaTratamiento).toBe('IVA_0')
+  expect(res.json.mock.calls[0][0].data[0].ivaTratamiento).toBe('IVA_0')
 })

@@ -25,10 +25,8 @@ const makeReq = (role = 'OWNER') =>
   }) as unknown as Request<{ venueId: string }>
 
 const makeRes = () => {
-  // hz:bbfddc5d:D2: los menús salen ya convertidos (`res.type('json').send`).
-  const res = { status: jest.fn(), json: jest.fn(), type: jest.fn(), send: jest.fn() } as unknown as Response
+  const res = { status: jest.fn(), json: jest.fn() } as unknown as Response
   ;(res.status as jest.Mock).mockReturnValue(res)
-  ;(res.type as jest.Mock).mockReturnValue(res)
   return res
 }
 
