@@ -3,7 +3,7 @@
  * que sale. Un negocio con ~1,000 productos retenía el hilo único del SERVIDOR hasta 1.3 s por bajada.
  */
 import { Prisma } from '@prisma/client'
-import { leerEnTandas, listaJsonEnTandas, TANDA_DEL_CATALOGO } from '@/utils/enTandas'
+import { jsonEnTandas, leerEnTandas, listaJsonEnTandas, TANDA_DEL_CATALOGO } from '@/utils/enTandas'
 
 /** El replacer de src/app.ts. */
 const replacer = (key: string, value: unknown) => (key === 'angelpayWebhookSecret' ? undefined : value)
@@ -84,5 +84,57 @@ describe('listaJsonEnTandas', () => {
     const { resultado, vueltas } = await vueltasDurante(() => listaJsonEnTandas(lista, replacer))
     expect(resultado).toBe(JSON.stringify(lista, replacer))
     expect(vueltas).toBeGreaterThanOrEqual(2)
+  })
+})
+
+describe('jsonEnTandas (menús: entra hasta los productos)', () => {
+  const RUTA = ['*', 'categories', '*', 'category', 'products', '*']
+  const producto = (i: number) => ({
+    id: `p${i}`,
+    price: new Prisma.Decimal(`${i}.50`),
+    createdAt: new Date(Date.UTC(2026, 10, 1, 12, 0, i % 60)),
+    description: undefined,
+    angelpayWebhookSecret: 'nunca-sale',
+    variantOptions: i % 2 ? null : [{ name: 'Talla', value: 'M' }],
+  })
+  const menus = (porCategoria: number[]) => [
+    {
+      id: 'm1',
+      name: 'Menú «uno»',
+      createdAt: new Date('2026-11-01T00:00:00.000Z'),
+      availableDays: ['MON', undefined],
+      angelpayWebhookSecret: 'no',
+      nota: undefined,
+      categories: porCategoria.map((n, c) => ({
+        id: `a${c}`,
+        displayOrder: c,
+        category: {
+          id: `c${c}`,
+          name: `Cat ${c}`,
+          products: Array.from({ length: n }, (_, i) => producto(c * 1000 + i)),
+          extra: undefined,
+        },
+      })),
+      updatedAt: new Date('2026-11-02T00:00:00.000Z'),
+    },
+    { id: 'm2', categories: [], vacio: null },
+  ]
+
+  it('idéntico byte por byte a JSON.stringify(menus, replacer), con Decimal, Date, undefined y llaves que el replacer quita', async () => {
+    for (const forma of [[3, 0, 250], [], [1]]) {
+      const m = menus(forma)
+      expect(await jsonEnTandas(m, RUTA, replacer)).toBe(JSON.stringify(m, replacer))
+      expect(await jsonEnTandas(m, RUTA)).toBe(JSON.stringify(m))
+    }
+    expect(await jsonEnTandas([], RUTA, replacer)).toBe('[]')
+  })
+
+  it('cede el hilo dentro de UN menú grande: cada tanda de productos, aunque vengan en muchas categorías chicas', async () => {
+    for (const forma of [[TANDA_DEL_CATALOGO * 3], Array.from({ length: 60 }, () => 5)]) {
+      const m = menus(forma)
+      const { resultado, vueltas } = await vueltasDurante(() => jsonEnTandas(m, RUTA, replacer))
+      expect(resultado).toBe(JSON.stringify(m, replacer))
+      expect(vueltas).toBeGreaterThanOrEqual(2)
+    }
   })
 })

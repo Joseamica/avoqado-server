@@ -67,7 +67,7 @@ import {
   NON_INVENTORIABLE_MESSAGE,
 } from './quantityInventoryRow'
 import type { CatalogActor } from '../../types/master-catalog'
-import { leerEnTandas } from '../../utils/enTandas'
+import { EN_UNA_SOLA_FOTO, leerEnTandas } from '../../utils/enTandas'
 import {
   assertLegacyCatalogGovernanceComputedForVenue,
   assertLegacyCatalogGovernanceForVenue,
@@ -76,51 +76,55 @@ import {
 
 // Sin tipo de retorno explícito: lo lee la TPV (`/tpv/venues/:venueId/menus`) y cada producto lleva los 4 campos de variantes.
 export async function getMenus(venueId: string) {
-  const menus = await prisma.menu.findMany({
-    where: { venueId },
-    include: {
-      categories: {
-        where: { category: { deletedAt: null } }, // una eliminada no sale en el menú (encargo bc1dcc)
-        orderBy: {
-          displayOrder: 'asc',
-        },
-        include: {
-          category: {
-            include: {
-              // hz:bbfddc5d:D2: aquí sólo los ids (mismo filtro y mismo orden de siempre); las filas completas se leen abajo en
-              // tandas y UNA vez por producto. Antes Prisma convertía cada producto una vez por menú, de un jalón: con ~1,000
-              // productos y varios menús retenía el hilo.
-              products: { where: { deletedAt: null }, select: { id: true } },
+  // El árbol, los ids y las fichas, en una misma foto de la base (`EN_UNA_SOLA_FOTO`): un producto que cambia de categoría a
+  // media descarga sale donde estaba, con su categoría de entonces.
+  return prisma.$transaction(async tx => {
+    const menus = await tx.menu.findMany({
+      where: { venueId },
+      include: {
+        categories: {
+          where: { category: { deletedAt: null } }, // una eliminada no sale en el menú (encargo bc1dcc)
+          orderBy: {
+            displayOrder: 'asc',
+          },
+          include: {
+            category: {
+              include: {
+                // hz:bbfddc5d:D2: aquí sólo los ids (mismo filtro y mismo orden de siempre); las filas completas se leen abajo en
+                // tandas y UNA vez por producto. Antes Prisma convertía cada producto una vez por menú, de un jalón: con ~1,000
+                // productos y varios menús retenía el hilo.
+                products: { where: { deletedAt: null }, select: { id: true } },
+              },
             },
           },
         },
       },
-    },
-    orderBy: {
-      displayOrder: 'asc',
-    },
-  })
-  const ids = [...new Set(menus.flatMap(menu => menu.categories.flatMap(a => a.category.products.map(p => p.id))))]
-  // Variantes: productGroupId/Name/ImageUrl + variantOptions (nunca un campo «variants»).
-  const productos = await leerEnTandas(ids, async tanda =>
-    (
-      await prisma.product.findMany({ take: tanda.length, where: { id: { in: tanda }, deletedAt: null }, include: productGroupInclude })
-    ).map(withVariantFields),
-  )
-  const porId = new Map(productos.map(p => [p.id, p]))
-  return menus.map(menu => ({
-    ...menu,
-    categories: menu.categories.map(asignacion => ({
-      ...asignacion,
-      category: {
-        ...asignacion.category,
-        products: asignacion.category.products.flatMap(p => {
-          const producto = porId.get(p.id)
-          return producto ? [producto] : []
-        }),
+      orderBy: {
+        displayOrder: 'asc',
       },
-    })),
-  }))
+    })
+    const ids = [...new Set(menus.flatMap(menu => menu.categories.flatMap(a => a.category.products.map(p => p.id))))]
+    // Variantes: productGroupId/Name/ImageUrl + variantOptions (nunca un campo «variants»).
+    const productos = await leerEnTandas(ids, async tanda =>
+      (await tx.product.findMany({ take: tanda.length, where: { id: { in: tanda }, deletedAt: null }, include: productGroupInclude })).map(
+        withVariantFields,
+      ),
+    )
+    const porId = new Map(productos.map(p => [p.id, p]))
+    return menus.map(menu => ({
+      ...menu,
+      categories: menu.categories.map(asignacion => ({
+        ...asignacion,
+        category: {
+          ...asignacion.category,
+          products: asignacion.category.products.flatMap(p => {
+            const producto = porId.get(p.id)
+            return producto ? [producto] : []
+          }),
+        },
+      })),
+    }))
+  }, EN_UNA_SOLA_FOTO)
 }
 
 /** Lo agruparon entre el pre-chequeo y la escritura: el trigger del escritor único lo frena; 409 en español, nunca 500. */

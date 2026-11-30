@@ -122,6 +122,34 @@ function respuestaFalsa() {
   return { res, texto }
 }
 
+/**
+ * Codex r3: corre la descarga y, en cuanto termina su PRIMERA tanda de fichas, hace `escritura` desde otra conexión (como
+ * otro aparato o el panel a la vez). Envuelve la transacción de la descarga para meterse entre tanda y tanda.
+ */
+async function conEscrituraEntreTandas<T>(descargar: () => Promise<T>, escritura: () => Promise<unknown>): Promise<T> {
+  const original = prisma.$transaction.bind(prisma) as any
+  let tandas = 0
+  const espia = jest.spyOn(prisma, '$transaction').mockImplementation(((fn: any, opciones: any) =>
+    original(async (tx: any) => {
+      const product = new Proxy(tx.product, {
+        get: (t, llave) =>
+          llave !== 'findMany'
+            ? t[llave]
+            : async (args: any) => {
+                const filas = await t.findMany(args)
+                if (args.include && ++tandas === 1) await escritura()
+                return filas
+              },
+      })
+      return fn(new Proxy(tx, { get: (t, llave) => (llave === 'product' ? product : t[llave]) }))
+    }, opciones)) as any)
+  try {
+    return await descargar()
+  } finally {
+    espia.mockRestore()
+  }
+}
+
 describe('hz:bbfddc5d:D2 — catálogo en tandas: misma respuesta que de un jalón', () => {
   let n: NegocioDePrueba
   const extras: { menus: string[]; materias: string[]; grupos: string[] } = { menus: [], materias: [], grupos: [] }
@@ -254,6 +282,56 @@ describe('hz:bbfddc5d:D2 — catálogo en tandas: misma respuesta que de un jal�
     await listProducts({ params: { venueId: n.venueId }, app: { get: () => replacer } } as any, res, e => expect(e).toBeUndefined())
     const cuerpo = await texto
     expect(cuerpo).toBe(await cuerpoMovilDeAntes(n.venueId, JSON.parse(cuerpo).catalogAt))
+  })
+
+  it('Codex r3 · dos productos archivados JUNTOS a media descarga, en tandas distintas: salen los dos o ninguno (una sola foto)', async () => {
+    const antes = await productService.getProducts(n.venueId)
+    const [primero, ultimo] = [antes[0].id, antes[antes.length - 1].id]
+    const archivarJuntos = () => prisma.product.updateMany({ where: { id: { in: [primero, ultimo] } }, data: { deletedAt: new Date() } })
+    const restaurar = () => prisma.product.updateMany({ where: { id: { in: [primero, ultimo] } }, data: { deletedAt: null } })
+    try {
+      // Panel y TPV (`getProducts`)
+      const panel = await conEscrituraEntreTandas(() => productService.getProducts(n.venueId), archivarJuntos)
+      expect(panel.map(p => p.id)).toEqual(antes.map(p => p.id))
+      await restaurar()
+      // POS (`/mobile`), sin copia
+      vaciarCacheDelCatalogoMovil()
+      const movilAntes = JSON.parse(await cuerpoMovilDeAntes(n.venueId, 'X')).data.map((p: any) => p.id)
+      const { res, texto } = respuestaFalsa()
+      await conEscrituraEntreTandas(
+        () => listProducts({ params: { venueId: n.venueId }, app: { get: () => replacer } } as any, res, e => expect(e).toBeUndefined()),
+        () =>
+          prisma.product.updateMany({
+            where: { id: { in: [movilAntes[0], movilAntes[movilAntes.length - 1]] } },
+            data: { deletedAt: new Date() },
+          }),
+      )
+      expect(JSON.parse(await texto).data.map((p: any) => p.id)).toEqual(movilAntes)
+      await prisma.product.updateMany({
+        where: { id: { in: [movilAntes[0], movilAntes[movilAntes.length - 1]] } },
+        data: { deletedAt: null },
+      })
+    } finally {
+      await restaurar()
+    }
+  })
+
+  it('Codex r3 · un producto movido de categoría a media descarga sale donde estaba, con su categoría de entonces (menús)', async () => {
+    const antes = await getMenus(n.venueId)
+    const asignaciones = antes[0].categories
+    const origen = asignaciones[asignaciones.length - 1].category
+    const destino = asignaciones[0].category
+    const movido = (origen.products as any[])[origen.products.length - 1]
+    expect(movido.categoryId).toBe(origen.id)
+    try {
+      const menus = await conEscrituraEntreTandas(
+        () => getMenus(n.venueId),
+        () => prisma.product.update({ where: { id: movido.id }, data: { categoryId: destino.id } }),
+      )
+      expect(JSON.stringify(menus, replacer)).toBe(JSON.stringify(antes, replacer))
+    } finally {
+      await prisma.product.update({ where: { id: movido.id }, data: { categoryId: origen.id } })
+    }
   })
 
   it('getMenus (panel y TPV): idéntico al de antes, con categorías compartidas entre menús', async () => {

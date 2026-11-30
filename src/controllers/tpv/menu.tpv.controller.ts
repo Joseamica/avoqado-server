@@ -3,7 +3,7 @@ import prisma from '../../utils/prismaClient'
 import * as menuCategoryService from '../../services/dashboard/menu.dashboard.service'
 import { buildProductsListResponse, opcionesDelListadoDeProductos } from '../dashboard/product.dashboard.controller'
 import { catalogoMovilCacheado, guardarCatalogoMovil, versionDelCatalogoMovil } from '../../services/mobile/catalogoMovil.cache'
-import { listaJsonEnTandas } from '../../utils/enTandas'
+import { jsonEnTandas, listaJsonEnTandas, RUTA_A_LOS_PRODUCTOS_DEL_MENU } from '../../utils/enTandas'
 
 /**
  * Menú, productos y categorías bajo `/tpv` (Plan B Task 5, 2026-07-27).
@@ -106,11 +106,11 @@ export async function getMenus(req: Request, res: Response, next: NextFunction):
     const { venueId } = req.params
 
     const menus = await menuCategoryService.getMenus(venueId)
-    // hz:bbfddc5d:D2: lo mismo que `res.json(menus)`, cediendo el hilo entre menú y menú.
+    // hz:bbfddc5d:D2: lo mismo que `res.json(menus)`, cediendo el hilo cada tanda de productos.
     res
       .status(200)
       .type('json')
-      .send(await listaJsonEnTandas(menus, req.app?.get('json replacer'), 1))
+      .send(await jsonEnTandas(menus, RUTA_A_LOS_PRODUCTOS_DEL_MENU, req.app?.get('json replacer')))
   } catch (error) {
     next(error)
   }

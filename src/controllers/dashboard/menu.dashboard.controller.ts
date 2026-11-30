@@ -18,7 +18,7 @@ import {
   AssignModifierGroupToProductDto,
 } from '../../schemas/dashboard/menu.schema'
 import { resolveLegacyCatalogActor } from '../../services/master-catalog/catalogGovernance.service'
-import { listaJsonEnTandas } from '../../utils/enTandas'
+import { jsonEnTandas, RUTA_A_LOS_PRODUCTOS_DEL_MENU } from '../../utils/enTandas'
 
 // Helper to check venue access against authContext.
 // 🔴 Usa el chequeo BARATO (select { id }), nunca getVenueById: cargar el venue completo
@@ -40,11 +40,11 @@ export async function getMenusHandler(req: Request<{ venueId: string }>, res: Re
     await checkVenueAccess(orgId, venueId, req.authContext?.role || '')
 
     const menus = await menuCategoryService.getMenus(venueId)
-    // hz:bbfddc5d:D2: lo mismo que `res.json(menus)`, cediendo el hilo entre menú y menú.
+    // hz:bbfddc5d:D2: lo mismo que `res.json(menus)`, cediendo el hilo cada tanda de productos.
     res
       .status(200)
       .type('json')
-      .send(await listaJsonEnTandas(menus, req.app?.get('json replacer'), 1))
+      .send(await jsonEnTandas(menus, RUTA_A_LOS_PRODUCTOS_DEL_MENU, req.app?.get('json replacer')))
   } catch (error) {
     next(error)
   }

@@ -36,7 +36,7 @@ import { registrarCambioDeIva } from '../../services/fiscal/encendidoIva.service
 import { ajustarParejaAlProducto } from '../../services/commerce-channels/shopify/shopify.store.service'
 import { categoriaParaProductoSinCategoria } from '../../services/mobile/categoriaGeneral.service'
 import { catalogoMovilCacheado, guardarCatalogoMovil, versionDelCatalogoMovil } from '../../services/mobile/catalogoMovil.cache'
-import { leerEnTandas, listaJsonEnTandas } from '../../utils/enTandas'
+import { EN_UNA_SOLA_FOTO, leerEnTandas, listaJsonEnTandas } from '../../utils/enTandas'
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -116,18 +116,21 @@ export async function listProducts(req: Request, res: Response, next: NextFuncti
       // hz:bbfddc5d:D2: cada venta cambia existencias y con ellas la versión, así que tras una venta la siguiente bajada se
       // vuelve a armar. Armarla de un jalón retenía el hilo (~1,000 productos): primero los ids en el orden de siempre y luego
       // las filas en tandas, que Prisma convierte por separado. Mismas filas, mismo orden.
-      const ids = await prisma.product.findMany({
-        where,
-        select: { id: true },
-        orderBy: [{ category: { displayOrder: 'asc' } }, { displayOrder: 'asc' }, { name: 'asc' }],
-      })
-      const data = await leerEnTandas(
-        ids.map(p => p.id),
-        async tanda =>
-          (await prisma.product.findMany({ take: tanda.length, where: { ...where, id: { in: tanda } }, include: productInclude })).map(
-            withAvailableQuantity,
-          ),
-      )
+      // La lista y todas las tandas, en una misma foto de la base (`EN_UNA_SOLA_FOTO`).
+      const data = await prisma.$transaction(async tx => {
+        const ids = await tx.product.findMany({
+          where,
+          select: { id: true },
+          orderBy: [{ category: { displayOrder: 'asc' } }, { displayOrder: 'asc' }, { name: 'asc' }],
+        })
+        return leerEnTandas(
+          ids.map(p => p.id),
+          async tanda =>
+            (await tx.product.findMany({ take: tanda.length, where: { ...where, id: { in: tanda } }, include: productInclude })).map(
+              withAvailableQuantity,
+            ),
+        )
+      }, EN_UNA_SOLA_FOTO)
       // `catalogAt` es aditivo y sólo vive en la raíz: `data` no cambia para las apps viejas.
       // Con el mismo replacer de la app que usa `res.json` (app.ts): el cuerpo sale idéntico byte por byte. Sin versión (no se
       // pudo leer) no se guarda, como antes.
