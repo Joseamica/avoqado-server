@@ -17,6 +17,12 @@
  *   - src/services/launchCampaigns/hybridFeatureGrid.service.ts: `resolveFeatureAccess` y el `access` de
  *     `getHybridFeatureGrid`.
  *
+ * Agregado en la ronda de arreglos (Codex b1 #4), con el mismo `git show 56389e450` y la misma regla (no se edita): de
+ * basePlan.service.ts, `getContractBaseTier`, `getVenueBaseTier` en sus DOS modos y `getVenuePlanInfo` completo (sin la
+ * opción `esperarTodasLasRamas`, que sólo cambia cómo espera, no qué contesta); de
+ * src/middlewares/checkFeatureAccess.middleware.ts, `checkFeatureAccess` (el portero HTTP) sin logs. El portero no lo tocó
+ * el bloque 1: se congela para que corra contra la regla de antes, no contra la nueva.
+ *
  * Adaptada SÓLO para correr en una prueba: sin comentarios largos ni logs; el panel no consulta Stripe (se niega con un
  * negocio que tiene tarjeta guardada); la cuadrícula devuelve sólo `id` y `access`. Lo que el bloque 1 no tocó se importa:
  * prisma, la ventana de acceso, el resolutor de exentos, las concesiones comerciales, el catálogo y los errores.
@@ -27,6 +33,9 @@ import { FEATURE_CATALOG, RETIRADAS_DE_LA_VENTA, type FeatureCatalogEntry } from
 import { daAcceso, ventanaDeAccesoWhere, type FilaConVentana } from '@/services/access/ventanaDeAcceso'
 import { GRANDFATHER_SELECT, resolveGrandfathered } from '@/services/access/grandfather'
 import { grantedCapabilityCodes, hasCapabilityGrant, venuesWithCapabilityGrant } from '@/services/access/capabilityGrants.service'
+import type { Request, Response, NextFunction } from 'express'
+import { requestIsSuperAdmin } from '@/middlewares/checkFeatureAccess.middleware'
+import { resolveRequestVenueId } from '@/middlewares/checkPermission.middleware'
 
 // ───────────────────────── basePlan.service.ts ─────────────────────────
 
@@ -502,4 +511,181 @@ export async function accesoDeLaCuadricula(venueId: string): Promise<{ id: strin
     featureCode: entry.featureCode,
     access: resolveFeatureAccess(entry, context),
   }))
+}
+
+// ───────────────────────── basePlan.service.ts (ronda de arreglos, Codex b1 #4) ─────────────────────────
+
+async function getContractBaseTier(venueId: string): Promise<BaseTier | null> {
+  const now = new Date()
+  const grant = await prisma.capabilityGrant.findFirst({
+    where: {
+      venueId,
+      revokedAt: null,
+      startsAt: { lte: now },
+      endsAt: { gt: now },
+      contract: { venueId, endedAt: null, planTier: { in: ['PRO', 'PREMIUM'] } },
+    },
+    orderBy: [{ contract: { planTier: 'asc' } }, { id: 'asc' }],
+    select: { contract: { select: { planTier: true } } },
+  })
+  const tier = grant?.contract?.planTier
+  return tier === 'PRO' || tier === 'PREMIUM' ? tier : null
+}
+
+export async function getVenueBaseTier(venueId: string, options: { legacyOnly?: boolean } = {}): Promise<BaseTier | null> {
+  const rows = await prisma.venueFeature.findMany({
+    where: { venueId, feature: { code: { in: [...PAID_PLAN_TIER_CODES] } } },
+    select: { active: true, suspendedAt: true, endDate: true, gracePeriodEndsAt: true, feature: { select: { code: true } } },
+  })
+  const now = new Date()
+  let hasPro = false
+  for (const r of rows) {
+    if (!isActiveWindow(r, now)) continue
+    if (r.feature.code === 'PLAN_PREMIUM') return 'PREMIUM'
+    if (r.feature.code === 'PLAN_PRO') hasPro = true
+  }
+  const commercial = options.legacyOnly ? null : await getContractBaseTier(venueId)
+  return commercial === 'PREMIUM' ? 'PREMIUM' : hasPro || commercial === 'PRO' ? 'PRO' : null
+}
+
+type ClientPlanTier = 'FREE' | 'PRO' | 'PREMIUM' | 'ENTERPRISE'
+
+export interface VenuePlanInfo {
+  tier: ClientPlanTier
+  grandfathered: boolean
+  exempt: boolean
+  grantedFeatureCodes?: string[]
+  accessSchemaVersion?: 1
+  accessObservedAt?: string
+  commercialPlanTier?: 'PRO' | 'PREMIUM' | null
+}
+
+export async function getVenuePlanInfo(venueId: string): Promise<VenuePlanInfo> {
+  const accessObservedAt = new Date().toISOString()
+  const [commercialTier, venue, individualCodes, legacyTier, billingPlan] = await Promise.all([
+    getContractBaseTier(venueId),
+    prisma.venue.findUnique({ where: { id: venueId }, select: { ...GRANDFATHER_SELECT, status: true } }),
+    getVenueGrantedFeatureCodes(venueId),
+    getVenueBaseTier(venueId, { legacyOnly: true }),
+    prisma.hybridContract.findFirst({
+      where: {
+        venueId,
+        endedAt: null,
+        planTier: { in: ['PRO', 'PREMIUM'] },
+        OR: [{ cancelAt: null }, { cancelAt: { gt: new Date() } }],
+      },
+      select: { planTier: true },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    }),
+  ])
+  const grandfathered = resolveGrandfathered(venue)
+  const exempt = grandfathered || (venue != null && (DEMO_VENUE_STATUSES as readonly string[]).includes(venue.status as string))
+  const grantedFeatureCodes = [
+    ...new Set([
+      ...individualCodes,
+      ...FREE_TIER_CODES,
+      ...[...LEGACY_PLAN_CODES].filter(code => legacyTier && elPlanConcede(legacyTier, code)),
+    ]),
+  ].sort()
+  const tier = legacyTier === 'PREMIUM' || commercialTier === 'PREMIUM' ? 'PREMIUM' : (legacyTier ?? commercialTier ?? 'FREE')
+  const commercialPlanTier = billingPlan?.planTier === 'PRO' || billingPlan?.planTier === 'PREMIUM' ? billingPlan.planTier : null
+  return { tier, grandfathered, exempt, grantedFeatureCodes, accessSchemaVersion: 1, accessObservedAt, commercialPlanTier }
+}
+
+// ───────────────────────── checkFeatureAccess.middleware.ts (ronda de arreglos, Codex b1 #4) ─────────────────────────
+
+export function checkFeatureAccess(featureCode: string) {
+  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const authContext = (req as any).authContext
+
+      if (!authContext || !authContext.userId) {
+        res.status(401).json({ error: 'Unauthorized', message: 'No venue context found' })
+        return
+      }
+
+      const venueId = resolveRequestVenueId(req, authContext)
+      if (!venueId) {
+        res.status(401).json({ error: 'Unauthorized', message: 'No venue context found' })
+        return
+      }
+
+      if (await requestIsSuperAdmin(authContext)) {
+        ;(req as any).venueFeature = { featureCode, grantedBy: 'SUPERADMIN' }
+        return next()
+      }
+
+      if (await venueIsExemptFromPlanGating(venueId)) {
+        ;(req as any).venueFeature = { featureCode, grantedBy: 'GRANDFATHERED_OR_DEMO' }
+        return next()
+      }
+
+      const venueFeature = await prisma.venueFeature.findFirst({
+        where: { venueId, feature: { code: featureCode } },
+        include: { feature: true },
+      })
+
+      if (!venueFeature || !venueFeature.active) {
+        if (await venueHasFeatureAccess(venueId, featureCode)) {
+          ;(req as any).venueFeature = { featureCode, grantedBy: 'EFFECTIVE_ACCESS' }
+          return next()
+        }
+
+        res.status(403).json({
+          error: 'Feature not available',
+          message: `This venue does not have access to the ${featureCode} feature. Please subscribe to enable this feature.`,
+          featureCode,
+          subscriptionRequired: true,
+        })
+        return
+      }
+
+      const now = new Date()
+      if (!daAcceso(venueFeature, now)) {
+        if (await venueHasFeatureAccess(venueId, featureCode)) {
+          ;(req as any).venueFeature = { featureCode, grantedBy: 'BASE_PLAN' }
+          return next()
+        }
+      }
+
+      if (!daAcceso(venueFeature, now) && !venueFeature.suspendedAt && !venueFeature.gracePeriodEndsAt) {
+        res.status(403).json({
+          error: 'Feature trial expired',
+          message: `Your trial for ${venueFeature.feature.name} has expired. Please add a payment method to continue using this feature.`,
+          featureCode,
+          featureName: venueFeature.feature.name,
+          trialExpired: true,
+          expirationDate: venueFeature.endDate,
+        })
+        return
+      }
+
+      if (!daAcceso(venueFeature, now)) {
+        res.status(403).json({
+          error: 'Subscription suspended',
+          message: `Your subscription for ${venueFeature.feature.name} has been suspended due to payment failure. Please update your payment method to restore access.`,
+          featureCode,
+          featureName: venueFeature.feature.name,
+          suspended: true,
+          suspendedAt: venueFeature.suspendedAt,
+          gracePeriodEndsAt: venueFeature.gracePeriodEndsAt,
+          paymentFailureCount: venueFeature.paymentFailureCount,
+        })
+        return
+      }
+
+      ;(req as any).venueFeature = {
+        id: venueFeature.id,
+        featureCode,
+        featureName: venueFeature.feature.name,
+        isTrialing: !!venueFeature.endDate,
+        trialEndsAt: venueFeature.endDate,
+        subscriptionId: venueFeature.stripeSubscriptionId,
+      }
+
+      next()
+    } catch {
+      res.status(500).json({ error: 'Internal server error', message: 'Failed to verify feature access' })
+    }
+  }
 }

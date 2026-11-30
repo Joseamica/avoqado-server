@@ -1,7 +1,10 @@
 /**
  * La regla única del plan (bloque 1) contra la copia congelada de la de antes (`reglaDeAccesoAnterior.ts`), en las ocho
  * salidas: acceso de una sucursal, lote, organización, `grantedFeatureCodes`, los dos `tierGrants` (payload de funciones y
- * estado del panel), «ya lo incluye tu plan» y el `access` de la cuadrícula. Sólo LEE.
+ * estado del panel), «ya lo incluye tu plan» y el `access` de la cuadrícula. Desde la ronda de arreglos (Codex b1 #4 y #5),
+ * además: `getVenuePlanInfo` completo (tier, grandfathered, exempt, commercialPlanTier), `getVenueBaseTier` en sus dos modos,
+ * la decisión del portero HTTP (`checkFeatureAccess`: código y con qué deja pasar) y el lote como CONJUNTO (una sucursal de
+ * más también es diferencia). Sólo LEE.
  *
  * Cada diferencia sale por negocio y código: «gana» = la regla nueva concede y la vieja no; «pierde» = al revés;
  * «distinto» = las dos conceden (o niegan) pero el resultado no es idéntico. Lo usan la prueba de integración
@@ -11,8 +14,10 @@ import { isDeepStrictEqual } from 'node:util'
 import prisma from '@/utils/prismaClient'
 import { ConflictError } from '@/errors/AppError'
 import { FEATURE_CATALOG } from '@/config/featureCatalog'
+import { checkFeatureAccess } from '@/middlewares/checkFeatureAccess.middleware'
 import {
   LEGACY_PLAN_CODES,
+  getVenueBaseTier,
   getVenuePlanInfo,
   organizationHasFeatureAccess,
   venueHasFeatureAccess,
@@ -43,6 +48,39 @@ export const CODIGOS_A_COMPARAR: readonly string[] = [
     'CODIGO_QUE_NO_EXISTE',
   ]),
 ].sort()
+
+/**
+ * Los códigos con que se prueba el portero HTTP: uno por clase (gratis, PRO editable, sólo PREMIUM editable, PRO no editable,
+ * sólo PREMIUM fuera del catálogo, el plan mismo, un piloto y uno que no existe). Por negocio, no los ~60: cada pasada son
+ * varias consultas y el script recorre todos los negocios de la base.
+ */
+export const CODIGOS_DEL_PORTERO: readonly string[] = [
+  'CHATBOT',
+  'RESERVATIONS',
+  'CFDI',
+  'MASTER_CATALOG',
+  'SHOPIFY_INTEGRATION',
+  'PLAN_PRO',
+  'MESAS_SIN_RED',
+  'CODIGO_QUE_NO_EXISTE',
+]
+
+/** Quien pide no es superadmin: un id que ninguna fila de personal tiene. */
+const QUIEN_PIDE = 'comparar-regla-sin-personal'
+
+/** Lo que decide un portero: el código HTTP (200 = deja pasar) y lo que cuelga en `req.venueFeature` (su `grantedBy`). */
+async function decisionDelPortero(portero: typeof checkFeatureAccess, venueId: string, codigo: string) {
+  const req: any = { authContext: { userId: QUIEN_PIDE }, params: { venueId }, headers: {} }
+  let status = 0
+  const res: any = {
+    status: (s: number) => ((status = s), res),
+    json: () => res,
+  }
+  await portero(codigo)(req, res, () => {
+    status = 200
+  })
+  return { status, venueFeature: req.venueFeature ?? null }
+}
 
 const porConcesion = (salida: string, negocio: string, codigo: string, antes: boolean, ahora: boolean): Diferencia[] =>
   antes === ahora ? [] : [{ salida, negocio, codigo, tipo: ahora ? 'gana' : 'pierde' }]
@@ -111,9 +149,50 @@ export async function diferenciasDelNegocio(
   )
   for (const [c, antes, ahora] of acceso) diferencias.push(...porConcesion('acceso', venueId, c, antes, ahora))
 
-  const [codigosAntes, info] = await Promise.all([anterior.grantedFeatureCodes(venueId), getVenuePlanInfo(venueId)])
+  const [infoAntes, info] = await Promise.all([anterior.getVenuePlanInfo(venueId), getVenuePlanInfo(venueId)])
+  for (const campo of ['tier', 'grandfathered', 'exempt', 'commercialPlanTier', 'accessSchemaVersion'] as const) {
+    if (!isDeepStrictEqual(infoAntes[campo], info[campo])) {
+      diferencias.push({ salida: `planInfo.${campo}`, negocio: venueId, codigo: '—', tipo: 'distinto' })
+    }
+  }
   diferencias.push(
-    ...porCodigo('grantedFeatureCodes', venueId, enConjunto(codigosAntes), enConjunto(info.grantedFeatureCodes ?? []), r => r === true),
+    ...porCodigo(
+      'grantedFeatureCodes',
+      venueId,
+      enConjunto(infoAntes.grantedFeatureCodes ?? []),
+      enConjunto(info.grantedFeatureCodes ?? []),
+      r => r === true,
+    ),
+  )
+
+  for (const [salida, opciones] of [
+    ['baseTier', {}],
+    ['baseTier.legacyOnly', { legacyOnly: true }],
+  ] as const) {
+    const [antes, ahora] = await Promise.all([anterior.getVenueBaseTier(venueId, opciones), getVenueBaseTier(venueId, opciones)])
+    if (antes !== ahora) {
+      diferencias.push({ salida, negocio: venueId, codigo: '—', tipo: antes == null ? 'gana' : ahora == null ? 'pierde' : 'distinto' })
+    }
+  }
+
+  const portero = await Promise.all(
+    CODIGOS_DEL_PORTERO.map(
+      async c =>
+        [
+          c,
+          await decisionDelPortero(anterior.checkFeatureAccess, venueId, c),
+          await decisionDelPortero(checkFeatureAccess, venueId, c),
+        ] as const,
+    ),
+  )
+  diferencias.push(
+    ...porCodigo(
+      'portero',
+      venueId,
+      new Map(portero.map(([c, antes]) => [c, antes] as const)),
+      new Map(portero.map(([c, , ahora]) => [c, ahora] as const)),
+      r => r?.status === 200,
+    ),
   )
 
   const [metaAntes, metaAhora] = await Promise.all([anterior.getFeatureMetadataForVenue(venueId), getFeatureMetadataForVenue(venueId)])
@@ -160,12 +239,15 @@ export async function diferenciasDelNegocio(
   return { diferencias, panelOmitido }
 }
 
-/** El lote: los mismos negocios de una vez, código por código. */
+/**
+ * El lote: los mismos negocios de una vez, código por código. Se comparan los CONJUNTOS completos, no sólo los ids pedidos:
+ * una sucursal que nadie pidió y que una de las dos devuelve también es diferencia (Codex b1 #5).
+ */
 export async function diferenciasDelLote(venueIds: string[], codigos: readonly string[] = CODIGOS_A_COMPARAR): Promise<Diferencia[]> {
   const diferencias: Diferencia[] = []
   for (const c of codigos) {
     const [antes, ahora] = await Promise.all([anterior.venuesWithFeatureAccess(venueIds, c), venuesWithFeatureAccess(venueIds, c)])
-    for (const v of venueIds) diferencias.push(...porConcesion('lote', v, c, antes.has(v), ahora.has(v)))
+    for (const v of new Set([...venueIds, ...antes, ...ahora])) diferencias.push(...porConcesion('lote', v, c, antes.has(v), ahora.has(v)))
   }
   return diferencias
 }

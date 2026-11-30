@@ -2,12 +2,14 @@
 // Planes editables fase 2, bloque 1 (Task 5): la regla única del plan contesta IGUAL que la de antes, negocio por negocio y
 // código por código, en las ocho salidas. La de antes es la copia congelada de origin/develop 56389e450
 // (tests/__helpers__/reglaDeAccesoAnterior.ts). Cada caso vive en SU organización: un negocio exento o demo en la misma
-// organización escondería las diferencias de la consulta por organización.
+// organización escondería las diferencias de la consulta por organización. Aparte, organizaciones de VARIAS sucursales donde
+// sólo la segunda tiene acceso (o ninguna): una regla que mirara sólo la primera se vería ahí (Codex b1 #5). La comparación
+// cubre también el portero HTTP, `getVenuePlanInfo` completo y `getVenueBaseTier` en sus dos modos (Codex b1 #4).
 //
 //   node scripts/run-with-launch-campaigns-test-db.cjs npx jest --selectProjects integration --runInBand \
 //     --runTestsByPath tests/integration/access/reglaUnica.mismaRespuesta.integration.test.ts
 import prisma from '@/utils/prismaClient'
-import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
+import { organizationHasFeatureAccess, venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import {
   CODIGOS_A_COMPARAR,
   diferenciasDeLaOrganizacion,
@@ -80,7 +82,26 @@ const CASOS: Caso[] = [
   { nombre: 'piloto concedido', filas: [{ code: 'MESAS_SIN_RED' }], alcanza: ['CHATBOT', 'MESAS_SIN_RED'] },
 ]
 
+/**
+ * Organizaciones de varias sucursales (Codex b1 #5). Las sucursales se crean en orden: la única con plan es la SEGUNDA.
+ * `alcanza` es lo que la organización alcanza entre las sondas (alguna sucursal lo tiene).
+ */
+interface OrgDeVarias {
+  nombre: string
+  sucursales: Fila[][]
+  alcanza: string[]
+}
+const ORGS_DE_VARIAS: OrgDeVarias[] = [
+  {
+    nombre: 'dos sucursales, sólo la segunda con PLAN_PREMIUM',
+    sucursales: [[], [{ code: 'PLAN_PREMIUM', stripe: true }]],
+    alcanza: PREMIUM,
+  },
+  { nombre: 'dos sucursales, ninguna con acceso', sucursales: [[], [{ code: 'PLAN_PRO', endDate: hace(3) }]], alcanza: ['CHATBOT'] },
+]
+
 const sembrados = new Map<string, { venueId: string; organizationId: string }>()
+const deVarias = new Map<string, { organizationId: string; venueIds: string[] }>()
 const featurePorCodigo = new Map<string, string>()
 let featuresCreadas: string[] = []
 const hibridos: { campaign: string; publication: string; purchase: string; contract: string; period?: string }[] = []
@@ -187,13 +208,12 @@ beforeAll(async () => {
     featurePorCodigo.set(f.code, f.id)
   }
 
-  for (const caso of CASOS) {
-    const organizationId = (
-      await prisma.organization.create({ data: { name: unico('org'), email: `${unico('org')}@example.test`, phone: '5550000000' } })
-    ).id
+  const organizacion = async () =>
+    (await prisma.organization.create({ data: { name: unico('org'), email: `${unico('org')}@example.test`, phone: '5550000000' } })).id
+  const sucursal = async (organizationId: string, nombre: string, filas: Fila[], venue: Caso['venue'] = {}) => {
     const slug = unico('v').toLowerCase()
-    const venueId = (await prisma.venue.create({ data: { name: `Negocio ${caso.nombre}`, slug, organizationId, ...caso.venue } })).id
-    for (const fila of caso.filas ?? []) {
+    const venueId = (await prisma.venue.create({ data: { name: `Negocio ${nombre}`, slug, organizationId, ...venue } })).id
+    for (const fila of filas) {
       await prisma.venueFeature.create({
         data: {
           venueId,
@@ -207,13 +227,26 @@ beforeAll(async () => {
         },
       })
     }
+    return venueId
+  }
+
+  for (const caso of CASOS) {
+    const organizationId = await organizacion()
+    const venueId = await sucursal(organizationId, caso.nombre, caso.filas ?? [], caso.venue)
     if (caso.contratoPro) await contratoPro(venueId, caso.contratoPro.concesion)
     sembrados.set(caso.nombre, { venueId, organizationId })
+  }
+  for (const org of ORGS_DE_VARIAS) {
+    const organizationId = await organizacion()
+    const venueIds: string[] = []
+    for (const [i, filas] of org.sucursales.entries()) venueIds.push(await sucursal(organizationId, `${org.nombre} #${i + 1}`, filas))
+    deVarias.set(org.nombre, { organizationId, venueIds })
   }
 })
 
 afterAll(async () => {
-  const venueIds = [...sembrados.values()].map(s => s.venueId)
+  const venueIds = [...[...sembrados.values()].map(s => s.venueId), ...[...deVarias.values()].flatMap(o => o.venueIds)]
+  const organizationIds = [...[...sembrados.values()].map(s => s.organizationId), ...[...deVarias.values()].map(o => o.organizationId)]
   // La compra y la publicación son inmutables por trigger: se borran con los triggers apagados SÓLO en esta transacción y SÓLO
   // por los ids que creó esta suite (mismo patrón que planOfferVersionsReport.integration.test.ts).
   if (hibridos.length) {
@@ -231,7 +264,7 @@ afterAll(async () => {
   }
   await prisma.venueFeature.deleteMany({ where: { venueId: { in: venueIds } } })
   await prisma.venue.deleteMany({ where: { id: { in: venueIds } } })
-  await prisma.organization.deleteMany({ where: { id: { in: [...sembrados.values()].map(s => s.organizationId) } } })
+  await prisma.organization.deleteMany({ where: { id: { in: organizationIds } } })
   await prisma.feature.deleteMany({ where: { code: { in: featuresCreadas } } })
 })
 
@@ -259,6 +292,29 @@ describe('la regla única contesta igual que la de hoy, negocio por negocio', ()
   })
 
   it('el lote con todos los negocios a la vez contesta igual', async () => {
-    expect(await diferenciasDelLote([...sembrados.values()].map(s => s.venueId))).toEqual([])
+    const todos = [...[...sembrados.values()].map(s => s.venueId), ...[...deVarias.values()].flatMap(o => o.venueIds)]
+    expect(await diferenciasDelLote(todos)).toEqual([])
+  })
+})
+
+describe('organizaciones de varias sucursales: el acceso vive sólo en la segunda, o en ninguna (Codex b1 #5)', () => {
+  it.each(ORGS_DE_VARIAS.map(o => [o.nombre, o] as const))('%s: la organización sembró lo que dice', async (nombre, org) => {
+    const { organizationId, venueIds } = deVarias.get(nombre)!
+    const alcanza: string[] = []
+    for (const codigo of SONDAS) if (await organizationHasFeatureAccess(organizationId, codigo)) alcanza.push(codigo)
+    expect(alcanza).toEqual(SONDAS.filter(s => org.alcanza.includes(s)))
+    // La primera sucursal no tiene nada propio: si la organización alcanza algo de pago, viene de la segunda.
+    for (const codigo of SONDAS) expect([codigo, await venueHasFeatureAccess(venueIds[0], codigo)]).toEqual([codigo, codigo === 'CHATBOT'])
+  })
+
+  it.each(ORGS_DE_VARIAS.map(o => [o.nombre] as const))('%s: la organización y cada sucursal contestan igual', async nombre => {
+    const { organizationId, venueIds } = deVarias.get(nombre)!
+    const diferencias = await diferenciasDeLaOrganizacion(organizationId)
+    for (const venueId of venueIds) diferencias.push(...(await diferenciasDelNegocio(venueId)).diferencias)
+    expect(diferencias).toEqual([])
+  })
+
+  it('el lote con SÓLO las primeras sucursales contesta igual, como conjunto (ninguna regla trae una de más)', async () => {
+    expect(await diferenciasDelLote([...deVarias.values()].map(o => o.venueIds[0]))).toEqual([])
   })
 })

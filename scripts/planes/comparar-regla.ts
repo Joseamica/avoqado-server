@@ -11,11 +11,13 @@
  *
  * 🔴 SÓLO LECTURA, por construcción: cada conexión abre con `default_transaction_read_only=on` y el script lo comprueba
  * con el servidor antes de empezar; cualquier escritura la rechaza Postgres. Y sólo contra la base LOCAL: aborta con
- * `USE_RENDER_DB=true` o si el host no es localhost/127.0.0.1. Lo primero que imprime es el host y la base, preguntados al
- * servidor. El panel de un negocio con tarjeta guardada consulta Stripe: ése no se compara y se cuenta aparte.
+ * `USE_RENDER_DB=true`, si el host no es localhost/127.0.0.1 o si el CLÚSTER no es uno autorizado en `AVQ_LOCAL_DB_ID` (un
+ * túnel SSH hace que una base remota se vea idéntica a localhost; su identificador de clúster no se falsifica, ver
+ * `scripts/_solo-base-local.ts`). Lo primero que imprime es el host y la base, preguntados al servidor. El panel de un
+ * negocio con tarjeta guardada consulta Stripe: ése no se compara y se cuenta aparte.
  */
 import 'dotenv/config'
-import { esBaseLocal } from '../_solo-base-local'
+import { esBaseLocal, esClusterAutorizado } from '../_solo-base-local'
 
 const PAGINA = 200
 
@@ -35,6 +37,11 @@ async function main() {
   process.env.HYBRID_BILLING_ENABLED = 'false'
 
   const { default: prisma } = await import('@/utils/prismaClient')
+  // Antes de leer un solo negocio: ¿el clúster es el local autorizado? Host, puerto y nombre los escribe quien abre el túnel.
+  const cluster = await esClusterAutorizado(prisma)
+  if (!cluster.ok) throw new Error(`no puedo probar que la base sea la local: ${cluster.motivo}. ABORTA.`)
+  if (cluster.base !== corte.base) throw new Error(`el clúster contestó desde «${cluster.base}», no «${corte.base}». ABORTA.`)
+  console.log(`[comparar-regla] clúster autorizado en AVQ_LOCAL_DB_ID · base ${cluster.base}`)
   const comparar = await import('@tests/__helpers__/compararReglaDeAcceso')
 
   const [servidor] = await prisma.$queryRawUnsafe<{ host: string | null; base: string; solo_lectura: string }[]>(
