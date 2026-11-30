@@ -352,15 +352,12 @@ export async function clockOut(params: ClockOutParams) {
     throw new BadRequestError('No tienes entrada registrada')
   }
 
-  // Se cierra ESA entrada (la que se leyó), con su descanso abierto: `cerrarEntrada` es el mismo cierre del kiosco.
-  const cerrada = await cerrarEntrada(prisma, activeEntry, {
-    clockOutTime: new Date(),
-    checkOutPhotoUrl,
-    latitude,
-    longitude,
-    accuracy,
-    note,
-  })
+  // Se cierra ESA entrada (la que se leyó) y su descanso abierto en UNA transacción (código r1 #8): si la segunda escritura
+  // fallara, no queda un turno cerrado con el descanso abierto y el reintento encuentra la entrada otra vez.
+  const clockOutTime = new Date()
+  const cerrada = await prisma.$transaction(tx =>
+    cerrarEntrada(tx, activeEntry, { clockOutTime, checkOutPhotoUrl, latitude, longitude, accuracy, note }),
+  )
   // Condicional (Codex r2 #6): si el cierre automático la cerró mientras esta salida leía, no se pisa su cierre.
   if (!cerrada) {
     const yaOlvidada = await anotarSalidaQueNoSeUso({ staffId, venueId, origen: 'POS', checkOutPhotoUrl, latitude, longitude, accuracy })
@@ -385,8 +382,6 @@ export async function clockOut(params: ClockOutParams) {
   return updatedEntry
 }
 
-type Db = Prisma.TransactionClient | typeof prisma
-
 /** Lo que se necesita de una entrada abierta para cerrarla. */
 export interface EntradaPorCerrar {
   id: string
@@ -398,6 +393,7 @@ export interface EntradaPorCerrar {
 /**
  * Cierra ESA entrada (la que leyó quien llama), no «la abierta de la persona», que para cuando se escribe puede ser otra
  * (Codex r3 #35 del kiosco). La usan la salida del POS (`clockOut`) y el Coach del kiosco (`kioskCoachClock`).
+ * 🔴 Va SIEMPRE dentro de una transacción (`db` es su `tx`): son dos escrituras, la checada y su descanso (código r1 #8).
  *
  * - Condicional: sólo si sigue sin salida y con el MISMO estado que se leyó. Si el cierre automático ganó, o empezó un
  *   descanso entre la lectura y aquí, no se pisa nada y devuelve false (quien llama decide qué decir).
@@ -405,7 +401,7 @@ export interface EntradaPorCerrar {
  * - Primero la checada y luego el descanso, como `endBreak` y la salida automática (al revés se trababan: hz:4c64c58b:D2).
  */
 export async function cerrarEntrada(
-  db: Db,
+  db: Prisma.TransactionClient,
   entrada: EntradaPorCerrar,
   datos: { clockOutTime: Date; checkOutPhotoUrl?: string; latitude?: number; longitude?: number; accuracy?: number; note?: string },
 ): Promise<boolean> {

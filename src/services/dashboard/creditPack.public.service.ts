@@ -25,6 +25,7 @@ import { resolveChargeableStripeMerchant } from '@/services/payments/ecommerceCa
 import { calculateApplicationFeeWithVAT, toStripeAmount } from '@/services/payments/providers/money'
 import { getVatRateBps } from '@/services/superadmin/platformSettings.service'
 import { UNLIMITED_LATE_CANCEL_MARK, renglonesVivos, vigenciaAlEntregar } from '@/services/credits/ilimitado'
+import { DEFAULT_TIMEZONE } from '@/utils/datetime'
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || '')
 
@@ -377,8 +378,9 @@ export async function createKioskPackCheckout(args: {
 
 /**
  * Lo que se lee de una compra para su recibo (pantalla de la D3, papel y página del celular). Las cantidades, la marca de
- * Ilimitado, el monto y la moneda salen de lo que GUARDÓ la compra, no del catálogo editable (#34). Sólo el nombre del paquete
- * y de cada clase vienen del catálogo: la compra no guarda copia.
+ * Ilimitado, el monto y la moneda salen de lo que GUARDÓ la compra, no del catálogo editable (#34). Los nombres del paquete y
+ * de cada clase salen de su foto (`receiptSnapshot`, código r1 #16); las compras de antes de la foto los toman del catálogo.
+ * Todos los renglones, sin corte (r1 #15): un paquete tiene los renglones que le puso la dueña, y el recibo los enseña todos.
  */
 const RECIBO_SELECT = {
   id: true,
@@ -386,29 +388,42 @@ const RECIBO_SELECT = {
   currency: true,
   expiresAt: true,
   purchasedAt: true,
+  receiptSnapshot: true,
   creditPack: { select: { name: true, currency: true } },
-  venue: { select: { name: true } },
+  venue: { select: { name: true, timezone: true } },
   itemBalances: {
     select: { originalQuantity: true, unlimited: true, product: { select: { name: true } } },
     orderBy: { id: 'asc' },
-    take: 50,
   },
 } satisfies Prisma.CreditPackPurchaseSelect
 
 type CompraParaRecibo = Prisma.CreditPackPurchaseGetPayload<{ select: typeof RECIBO_SELECT }>
+
+type RenglonDelRecibo = { name: string; qty: number; unlimited: boolean }
+
+/** La foto que guarda la entrega: lo que se vendió, con los nombres de ese momento. */
+export type FotoDelRecibo = {
+  packName: string
+  items: RenglonDelRecibo[]
+}
 
 /** El recibo de una compra, SIN nombre ni correo: la D3 puede verlo quien sigue en la fila (#31). Contrato §2. */
 export interface ReciboDeCompra {
   ref: string
   packName: string
   /** `qty` es lo que se compró; con `unlimited` el número no se enseña (D679 N3: nunca «99999 clases»). */
-  items: Array<{ name: string; qty: number; unlimited: boolean }>
+  items: RenglonDelRecibo[]
+  /** Las clases de todos los renglones, contadas aquí (r1 #15). null si alguno es Ilimitado (entonces `unlimited`). */
+  totalClasses: number | null
+  unlimited: boolean
   /** Centavos a propósito: es el contrato con la D3 y el widget (las dos pintan desde centavos, como Stripe). */
   amountPaidCents: number
   currency: string
   expiresAt: string | null
   purchasedAt: string
   venueName: string
+  /** La zona de la sucursal: las fechas se formatean como en la D3 (r1 #14). */
+  timeZone: string
 }
 
 /** El folio de la compra: el mismo del correo («Folio XXXX» en la D3, en el papel y en el celular). */
@@ -418,16 +433,38 @@ export const refDeCompra = (purchaseId: string) => purchaseId.slice(-8).toUpperC
 const monedaDeLaCompra = (c: { currency: string | null; creditPack: { currency: string | null } }) =>
   (c.currency || c.creditPack.currency || 'MXN').toUpperCase()
 
+/** La foto guardada, si tiene la forma que escribe `fulfillPurchase`; si no (compra vieja), null. */
+function leerFoto(foto: Prisma.JsonValue | null): FotoDelRecibo | null {
+  if (!foto || typeof foto !== 'object' || Array.isArray(foto)) return null
+  const f = foto as Record<string, unknown>
+  if (typeof f.packName !== 'string' || !Array.isArray(f.items)) return null
+  const items = f.items.filter(
+    (i): i is RenglonDelRecibo =>
+      !!i &&
+      typeof i === 'object' &&
+      typeof (i as any).name === 'string' &&
+      typeof (i as any).qty === 'number' &&
+      typeof (i as any).unlimited === 'boolean',
+  )
+  return items.length === f.items.length ? { packName: f.packName, items } : null
+}
+
 function reciboDeCompra(c: CompraParaRecibo): ReciboDeCompra {
+  const foto = leerFoto(c.receiptSnapshot)
+  const items = foto?.items ?? c.itemBalances.map(b => ({ name: b.product.name, qty: b.originalQuantity, unlimited: b.unlimited }))
+  const unlimited = items.some(i => i.unlimited)
   return {
     ref: refDeCompra(c.id),
-    packName: c.creditPack.name,
-    items: c.itemBalances.map(b => ({ name: b.product.name, qty: b.originalQuantity, unlimited: b.unlimited })),
+    packName: foto?.packName ?? c.creditPack.name,
+    items,
+    totalClasses: unlimited ? null : items.reduce((t, i) => t + i.qty, 0),
+    unlimited,
     amountPaidCents: new Prisma.Decimal(c.amountPaid).mul(100).toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP).toNumber(),
     currency: monedaDeLaCompra(c),
     expiresAt: c.expiresAt ? c.expiresAt.toISOString() : null,
     purchasedAt: c.purchasedAt.toISOString(),
     venueName: c.venue.name,
+    timeZone: c.venue.timezone || DEFAULT_TIMEZONE,
   }
 }
 
@@ -467,31 +504,21 @@ export async function getKioskPackCheckoutStatus(args: {
   return { status: session.status === 'expired' ? 'EXPIRED' : 'OPEN' }
 }
 
-/** La página del celular sólo contesta durante 48 h después de la compra (#30). */
-const VENTANA_DE_LA_PAGINA_MS = 48 * 3_600_000
-/** Pagada en Stripe y sin compra nuestra después de esto ⇒ «en revisión» (el aviso de Stripe normalmente llega en segundos). */
-const REVISION_TRAS_MS = 2 * 60_000
+/**
+ * La página del celular contesta durante 72 h desde que se CREÓ la sesión de Stripe: las 24 h que vive el QR más 48 h. Un solo
+ * reloj para los dos caminos, con compra local o sin ella (código r1 #10).
+ */
+const VENTANA_DE_LA_PAGINA_MS = 72 * 3_600_000
 
 export type EstadoDeLaCompraEnElCelular = 'PAID' | 'PAID_EN_REVISION' | 'OPEN' | 'EXPIRED' | 'DESCONOCIDO'
-
-/** Cuándo se cobró: el cargo si Stripe lo trae expandido; si no, el intento de pago; si no, la sesión. */
-function momentoDelCobroMs(session: Stripe.Checkout.Session): number {
-  const pi = session.payment_intent
-  if (pi && typeof pi === 'object') {
-    const cargo = pi.latest_charge
-    if (cargo && typeof cargo === 'object' && cargo.created) return cargo.created * 1000
-    if (pi.created) return pi.created * 1000
-  }
-  return (session.created ?? 0) * 1000
-}
 
 /**
  * Página del celular de la alumna (`/<slug>/compra?s=…`, contrato §3). Pública: la llave es el id de la sesión de Stripe.
  *
- * - Sólo sesiones del KIOSCO (`metadata.source`) de ESTA sucursal y hasta 48 h después de la compra; lo demás, 404 (#30).
- * - `PAID` sólo si la compra local existe. `PAID_EN_REVISION` sólo si Stripe, en la cuenta Connect que cobró, dice
- *   `payment_status=paid` y pasaron 2 min sin compra local (#29). Cualquier error al leer Stripe ⇒ `DESCONOCIDO`: nunca se
- *   afirma un pago por tiempo.
+ * - 404 sólo cuando la sesión SÍ se leyó y no es del KIOSCO, no es de ESTA sucursal o pasaron 72 h desde que se creó (#30,
+ *   r1 #10). Si no se pudo leer en la cuenta Stripe de hoy (cuenta cambiada, red, 429): `DESCONOCIDO`, nunca 404 (r1 #11).
+ * - `PAID` sólo si la compra local existe. Si Stripe, en la cuenta Connect que cobró, dice `payment_status=paid` y aún no hay
+ *   compra local: `PAID_EN_REVISION` de inmediato, con su referencia (r1 #9); la página sigue preguntando.
  * - El recibo lleva el nombre de pila de la beneficiaria, nunca su correo ni su apellido.
  */
 export async function getKioskPurchaseForPhone(args: { venueSlug: string; sessionId: string; ahora?: Date }): Promise<{
@@ -501,45 +528,37 @@ export async function getKioskPurchaseForPhone(args: { venueSlug: string; sessio
 }> {
   const ahora = (args.ahora ?? new Date()).getTime()
   const noEncontrada = () => new NotFoundError('Compra no encontrada')
+  // Sin sucursal no hay a quién preguntarle: 404 (un enlace con un negocio que ya no existe o está apagado).
   const venue = await prisma.venue.findFirst({ where: { slug: args.venueSlug, active: true }, select: { id: true } })
   if (!venue) throw noEncontrada()
 
-  const compra = await prisma.creditPackPurchase.findFirst({
-    where: { stripeCheckoutSessionId: args.sessionId, venueId: venue.id },
-    select: { ...RECIBO_SELECT, customer: { select: { firstName: true } } },
-  })
-
-  // El origen (`source`) vive en la sesión de Stripe: sin leerla no se puede saber si es del kiosco, ni con la compra local.
+  // El origen (`source`) y la hora de creación viven en la sesión de Stripe: sin leerla no se afirma nada.
   const merchant = await resolveChargeableStripeMerchant(venue.id)
   const stripeAccount = (merchant?.providerCredentials as { connectAccountId?: string } | null)?.connectAccountId
   if (!merchant || !stripeAccount) return { status: 'DESCONOCIDO' }
 
   let session: Stripe.Checkout.Session
   try {
-    session = await stripe.checkout.sessions.retrieve(args.sessionId, { expand: ['payment_intent.latest_charge'] }, { stripeAccount })
+    session = await stripe.checkout.sessions.retrieve(args.sessionId, undefined, { stripeAccount })
   } catch (error: any) {
-    // No existe en la cuenta de hoy: con compra local, la cuenta cambió (DESCONOCIDO); sin ella, no es de aquí.
-    if (error?.code === 'resource_missing' && !compra) throw noEncontrada()
     logger.warn('[CREDIT PACK] Página de compra: no se pudo leer la sesión en Stripe', { venueId: venue.id, code: error?.code })
     return { status: 'DESCONOCIDO' }
   }
   const md = session.metadata ?? {}
   if (md.type !== 'credit_pack_purchase' || md.venueId !== venue.id || md.source !== 'kiosk') throw noEncontrada()
+  if (!session.created || ahora - session.created * 1000 > VENTANA_DE_LA_PAGINA_MS) throw noEncontrada()
 
-  if (compra) {
-    if (ahora - compra.purchasedAt.getTime() > VENTANA_DE_LA_PAGINA_MS) throw noEncontrada()
-    return { status: 'PAID', purchase: { ...reciboDeCompra(compra), firstName: compra.customer.firstName ?? null } }
-  }
-  if (ahora - (session.created ?? 0) * 1000 > VENTANA_DE_LA_PAGINA_MS) throw noEncontrada()
+  const compra = await prisma.creditPackPurchase.findFirst({
+    where: { stripeCheckoutSessionId: args.sessionId, venueId: venue.id },
+    select: { ...RECIBO_SELECT, customer: { select: { firstName: true } } },
+  })
+  if (compra) return { status: 'PAID', purchase: { ...reciboDeCompra(compra), firstName: compra.customer.firstName ?? null } }
   if (session.status === 'expired') return { status: 'EXPIRED' }
   if (session.payment_status === 'paid') {
     // Se leyó en la cuenta del comercio de HOY; sólo vale si es el mismo que cobró según la sesión.
     if (md.ecommerceMerchantId !== merchant.id) return { status: 'DESCONOCIDO' }
-    if (ahora - momentoDelCobroMs(session) >= REVISION_TRAS_MS) {
-      return { status: 'PAID_EN_REVISION', ref: args.sessionId.slice(-8).toUpperCase() }
-    }
+    return { status: 'PAID_EN_REVISION', ref: args.sessionId.slice(-8).toUpperCase() }
   }
-  // Pagada hace menos de 2 min: el aviso de Stripe está en camino; la página sigue preguntando.
   return { status: 'OPEN' }
 }
 
@@ -687,6 +706,30 @@ export async function fulfillPurchase(checkoutSessionId: string, connectAccountI
 
   const amountPaid = new Prisma.Decimal((session.amount_total || 0) / 100)
 
+  // Los nombres de lo que se vende, leídos ANTES de entregar: van en la foto del recibo (código r1 #16), así un folio nunca
+  // cambia de paquete si la dueña renombra algo después, y en el correo. Si la lectura falla, la compra se entrega igual y su
+  // recibo usa el catálogo (como las compras de antes).
+  let nombreDe: (productId: string | null) => string = () => 'Servicio'
+  let receiptSnapshot: FotoDelRecibo | null = null
+  try {
+    const itemProductIds = [...new Set(pack.items.map(i => i.productId).filter((v): v is string => !!v))]
+    const itemProducts =
+      itemProductIds.length > 0
+        ? await prisma.product.findMany({
+            where: { id: { in: itemProductIds }, venueId },
+            select: { id: true, name: true },
+          })
+        : []
+    const itemNameById = new Map(itemProducts.map(p => [p.id, p.name]))
+    nombreDe = productId => (productId ? (itemNameById.get(productId) ?? 'Servicio') : 'Servicio')
+    receiptSnapshot = {
+      packName: pack.name,
+      items: pack.items.map(it => ({ name: nombreDe(it.productId), qty: it.quantity, unlimited: !!it.unlimited })),
+    }
+  } catch (error) {
+    logger.warn(`[CREDIT PACK] Sin foto del recibo para la sesión ${checkoutSessionId}: ${(error as Error).message}`)
+  }
+
   // Create everything in a transaction
   const purchase = await withDeadlockRetry(
     async tx => {
@@ -704,6 +747,7 @@ export async function fulfillPurchase(checkoutSessionId: string, connectAccountI
           stripePaymentIntentId: session.payment_intent as string,
           amountPaid,
           ...(currency ? { currency } : {}),
+          ...(receiptSnapshot ? { receiptSnapshot: receiptSnapshot as unknown as Prisma.InputJsonValue } : {}),
           expiresAt,
           status: CreditPurchaseStatus.ACTIVE,
         },
@@ -793,19 +837,9 @@ export async function fulfillPurchase(checkoutSessionId: string, connectAccountI
 
     if (receiptEmail) {
       try {
-        // Hydrate product names so the email shows "5 sesiones de Iyashi"
-        // instead of opaque IDs. Done post-tx to keep the critical path lean.
-        const itemProductIds = pack.items.map(i => i.productId).filter((v): v is string => !!v)
-        const itemProducts =
-          itemProductIds.length > 0
-            ? await prisma.product.findMany({
-                where: { id: { in: itemProductIds } },
-                select: { id: true, name: true },
-              })
-            : []
-        const itemNameById = new Map(itemProducts.map(p => [p.id, p.name]))
+        // Los nombres de la foto del recibo: el correo dice «5 sesiones de Yoga», no ids.
         const itemLines = pack.items.map(it => {
-          const name = it.productId ? (itemNameById.get(it.productId) ?? 'Servicio') : 'Servicio'
+          const name = nombreDe(it.productId)
           // D679 (N3): nunca «99999 sesiones».
           if (it.unlimited) return `Ilimitado de ${name}`
           return `${it.quantity} ${it.quantity === 1 ? 'sesión' : 'sesiones'} de ${name}`
@@ -815,7 +849,7 @@ export async function fulfillPurchase(checkoutSessionId: string, connectAccountI
           customerName,
           venueName: venue?.name ?? 'tu negocio',
           venueSlug: venue?.slug ?? '',
-          packName: pack.name,
+          packName: receiptSnapshot?.packName ?? pack.name,
           itemLines,
           amountPaid: Number(amountPaid),
           currency: moneda,

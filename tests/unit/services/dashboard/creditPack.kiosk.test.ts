@@ -72,8 +72,9 @@ const compraGuardada = (extra: Record<string, unknown> = {}) => ({
   currency: 'USD',
   expiresAt: new Date('2026-12-30T15:00:00.000Z'),
   purchasedAt: new Date('2026-11-30T15:00:00.000Z'),
+  receiptSnapshot: null,
   creditPack: { name: 'Paquete 20', currency: 'MXN' },
-  venue: { name: 'Un negocio' },
+  venue: { name: 'Un negocio', timezone: 'America/Mexico_City' },
   itemBalances: [
     { originalQuantity: 20, unlimited: false, product: { name: 'Clase de yoga' } },
     { originalQuantity: 99999, unlimited: true, product: { name: 'Pilates' } },
@@ -232,12 +233,17 @@ describe('getKioskPackCheckoutStatus', () => {
           { name: 'Clase de yoga', qty: 20, unlimited: false },
           { name: 'Pilates', qty: 99999, unlimited: true },
         ],
+        // r1 #15: el total lo cuenta el SERVIDOR; con un Ilimitado no hay total.
+        totalClasses: null,
+        unlimited: true,
         amountPaidCents: 125000,
         // La moneda del COBRO, no la del paquete (que la dueña pudo cambiar después).
         currency: 'USD',
         expiresAt: '2026-12-30T15:00:00.000Z',
         purchasedAt: '2026-11-30T15:00:00.000Z',
         venueName: 'Un negocio',
+        // r1 #14: la zona de la sucursal, para que el celular formatee las fechas como la D3.
+        timeZone: 'America/Mexico_City',
       },
     })
     expect(JSON.stringify(out)).not.toMatch(/firstName|email|Ana/)

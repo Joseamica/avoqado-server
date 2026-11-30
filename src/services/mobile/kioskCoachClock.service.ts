@@ -1,25 +1,36 @@
 /**
- * Botón «Coach» del kiosco (D3, 30-nov-2026; diseño r4 y contrato §1 de `docs/audit/2026-11-30-kiosco-lo-que-falto/`).
+ * Botón «Coach» del kiosco (D3, 30-nov-2026; diseño r4, contrato §1 y correcciones de código r1 de
+ * `docs/audit/2026-11-30-kiosco-lo-que-falto/`).
  *
  * UN paso: la coach escribe su PIN y el SERVIDOR decide la única acción posible con lo que encuentra, y la aplica en el MISMO
  * toque. No hay un segundo botón que otra persona de la fila pueda tocar.
  *
- * - Identificar: el PIN se compara bajo el candado de la SUCURSAL, junto con el tope de PIN malos (#38): dos D3 de la misma
- *   sucursal no pueden leer «van 9» a la vez. Sólo cuentan los PIN malos. Nunca se contesta 401: la D3 lo toma como sesión
- *   vencida y la borra.
- * - Registrar: en UNA transacción con el candado de entrada de la PERSONA (el mismo del POS y la TPV), se lee su estado y se
- *   escribe sobre la entrada que se leyó (#35). Si la abierta es de un día ya terminado, la cierra la regla de salida
- *   olvidada y NO se abre la de hoy (`STALE_CLOSED`).
- * - Idempotencia (#36): el `actionId` que genera la D3 se guarda con su resultado en la misma transacción; el reintento con el
- *   mismo `actionId` contesta el primer resultado sin escribir.
+ * - Identificar, bajo el candado de la SUCURSAL: primero lo que ya registró ese `actionId` (r1 #2: el reenvío de una checada
+ *   ya hecha contesta lo mismo sin tope ni conteo, y el del MISMO PIN malo no gasta otro intento). La llave es (actionId,
+ *   persona): el mismo actionId con el PIN de OTRA coach registra la suya, normal. Luego el tope de PIN malos
+ *   (#38: dos D3 de la misma sucursal no pueden leer «van 9» a la vez) y la comparación. Sólo cuentan los PIN malos. Nunca se
+ *   contesta 401: la D3 lo toma como sesión vencida y la borra.
+ * - Registrar, en UNA transacción con el candado de entrada de la PERSONA (el mismo del POS y la TPV): la hora se toma ya con
+ *   el candado (r1 #4), se lee su estado en ESTA sucursal (r1 #3) y se escribe sobre la entrada que se leyó (#35). Una entrada
+ *   de un día ya terminado la cierra la regla de salida olvidada, con su evidencia en la misma transacción (r1 #6), y NO se
+ *   abre la de hoy (`STALE_CLOSED`); si el negocio apagó esa regla, no se escribe nada (`STALE_OPEN`, r1 #5).
+ * - Con foto obligatoria, nada se registra aquí: entrada y salida van al mostrador (r1 #7).
  */
-import { TimeEntryStatus } from '@prisma/client'
+import { createHash } from 'crypto'
+import { Prisma, TimeEntryStatus } from '@prisma/client'
 
 import AppError, { BadRequestError, ConflictError, ValidationError } from '../../errors/AppError'
 import logger from '../../config/logger'
 import prisma from '../../utils/prismaClient'
+import { logAction } from '../dashboard/activity-log.service'
 import { AttendanceDisabledError } from '../dashboard/attendanceGate'
-import { anotarCierres, anotarSalidaQueNoSeUso, cerrarSalidasOlvidadasDe, type SalidaOlvidadaCerrada } from '../shared/salidaOlvidada'
+import {
+  anotarCierres,
+  anotarSalidaQueNoSeUsoEn,
+  cerrarSalidasOlvidadasDe,
+  limiteDelTurno,
+  type SalidaOlvidadaCerrada,
+} from '../shared/salidaOlvidada'
 import { conCandadoDeEntrada } from '../tpv/candadoDeEntrada'
 import { cerrarEntrada } from './time-entry.mobile.service'
 
@@ -31,10 +42,10 @@ const MINUTO_MS = 60_000
 const SCOPE = 'coach-pin-fail'
 
 export type ResultadoCoach = {
-  result: 'CLOCKED_IN' | 'CLOCKED_OUT' | 'CLOCKED_OUT_FROM_BREAK' | 'STALE_CLOSED'
+  result: 'CLOCKED_IN' | 'CLOCKED_OUT' | 'CLOCKED_OUT_FROM_BREAK' | 'STALE_CLOSED' | 'STALE_OPEN'
   firstName: string
   at: string
-  /** Sólo con STALE_CLOSED: la entrada del día anterior que se cerró como salida olvidada. */
+  /** Con STALE_CLOSED o STALE_OPEN: cuándo empezó la entrada del día anterior. */
   staleStartedAt?: string
 }
 
@@ -62,10 +73,51 @@ function segundosDeEspera(ventanas: Array<{ windowStart: Date; count: number }>,
   return Math.ceil((VENTANA_MS + MINUTO_MS) / 1000)
 }
 
-/** Identifica por PIN bajo el candado de la sucursal, sin efectos salvo contar el PIN malo. */
-async function identificar(venueId: string, pin: string, ahora: Date): Promise<{ staffId: string; firstName: string }> {
+/** La huella de un PIN malo para ESE actionId: reconoce el reenvío del mismo PIN sin guardarlo (r1 #2). */
+const huellaDelPinMalo = (actionId: string, pin: string) =>
+  createHash('sha256')
+    .update(`${actionId}|${pin}|${process.env.OTP_PEPPER ?? ''}`)
+    .digest('hex')
+
+const esHuella = (result: Prisma.JsonValue, huella: string) =>
+  !!result && typeof result === 'object' && !Array.isArray(result) && (result as Record<string, unknown>).pinMalo === huella
+
+type Identificada =
+  | { tipo: 'nueva'; staffId: string; firstName: string }
+  /** Ese actionId ya registró la checada de ESTA persona: se contesta lo mismo. */
+  | { tipo: 'repetida'; resultado: ResultadoCoach }
+
+/**
+ * Identifica por PIN bajo el candado de la sucursal, sin efectos salvo contar el PIN malo (y dejar su huella).
+ *
+ * La llave de la idempotencia es (actionId, persona), no el actionId solo: tras «No supimos si quedó», la D3 reusa el actionId
+ * pendiente en el SIGUIENTE «Registrar» durante 2 min sin saber quién teclea. Si es OTRA coach, se registra la suya, normal.
+ */
+async function identificar(venueId: string, pin: string, actionId: string, ahora: Date): Promise<Identificada> {
+  const huella = huellaDelPinMalo(actionId, pin)
   const r = await prisma.$transaction(async tx => {
     await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`${SCOPE}:${venueId}`}, 0))::text`
+
+    // 1. Lo que ya registró ese actionId en esta sucursal, ANTES del tope y del conteo (r1 #2).
+    const previas = await tx.kioskCoachAction.findMany({
+      where: { actionId, venueId },
+      select: { id: true, staffId: true, result: true },
+      take: 20, // una huella de PIN malo y, a lo más, una checada por coach que tocó en esos 2 min
+    })
+    const checadas = previas.filter(p => p.staffId !== null)
+    if (checadas.length > 0) {
+      // Sólo el PIN de una persona con checada en ESE actionId recibe su resultado; otro PIN sigue el camino normal.
+      const misma = await tx.staffVenue.findFirst({
+        where: { venueId, staffId: { in: checadas.map(c => c.staffId!) }, pin, active: true, staff: { active: true } },
+        select: { staffId: true },
+      })
+      const suya = misma && checadas.find(c => c.staffId === misma.staffId)
+      if (suya) return { tipo: 'repetida', resultado: suya.result as ResultadoCoach } as const
+    }
+    const fallo = previas.find(p => p.staffId === null)
+    if (fallo && esHuella(fallo.result, huella)) return { tipo: 'pinMalo' } as const // el reenvío del MISMO PIN malo no cuenta
+
+    // 2. El tope, antes de comparar.
     const ventanas = await tx.kioskCheckInAttempt.findMany({
       where: { venueId, scope: SCOPE, windowStart: { gte: inicioDeVentana(new Date(ahora.getTime() - VENTANA_MS)) } },
       select: { windowStart: true, count: true },
@@ -75,59 +127,87 @@ async function identificar(venueId: string, pin: string, ahora: Date): Promise<{
     if (ventanas.reduce((t, v) => t + v.count, 0) >= TOPE_PIN_MALOS) {
       return { tipo: 'espera', segundos: segundosDeEspera(ventanas, ahora) } as const
     }
+
+    // 3. Comparar.
     const quien = await tx.staffVenue.findFirst({
       where: { venueId, pin, active: true, staff: { active: true } },
       select: { staffId: true, staff: { select: { firstName: true } } },
     })
-    if (quien) return { tipo: 'ok', staffId: quien.staffId, firstName: quien.staff.firstName } as const
+    if (quien) return { tipo: 'nueva', staffId: quien.staffId, firstName: quien.staff.firstName } as const
+
     const windowStart = inicioDeVentana(ahora)
     await tx.kioskCheckInAttempt.upsert({
       where: { venueId_scope_windowStart: { venueId, scope: SCOPE, windowStart } },
       create: { venueId, scope: SCOPE, windowStart, count: 1 },
       update: { count: { increment: 1 } },
     })
+    // La huella del fallo (sin persona), para su reenvío. Las checadas de ese actionId no se tocan.
+    if (fallo) await tx.kioskCoachAction.update({ where: { id: fallo.id }, data: { result: { pinMalo: huella } } })
+    else await tx.kioskCoachAction.create({ data: { actionId, venueId, staffId: null, result: { pinMalo: huella } } })
     return { tipo: 'pinMalo' } as const
   })
   // Los errores van DESPUÉS de la transacción: lanzarlos adentro desharía el fallo que se acaba de contar.
   if (r.tipo === 'espera') throw new DemasiadosIntentosError(r.segundos)
   if (r.tipo === 'pinMalo') throw new ValidationError('PIN incorrecto', 'PIN_INCORRECTO')
-  return { staffId: r.staffId, firstName: r.firstName }
+  return r
 }
 
-/** El primer resultado guardado de ese `actionId`, si es de esta persona y sucursal; de otra, 400 sin enseñarlo. */
-function resultadoGuardado(
-  fila: { venueId: string; staffId: string; result: unknown } | null,
+/** La checada que ya registró ese actionId para ESTA persona en esta sucursal, si existe. */
+async function checadaGuardada(
+  db: Pick<Prisma.TransactionClient, 'kioskCoachAction'>,
+  actionId: string,
   venueId: string,
   staffId: string,
-): ResultadoCoach | null {
-  if (!fila) return null
-  if (fila.venueId !== venueId || fila.staffId !== staffId) {
-    throw new BadRequestError('Ese registro ya se usó. Vuelve a poner tu PIN.', 'ACTION_ID_REPETIDO')
-  }
-  return fila.result as ResultadoCoach
+): Promise<ResultadoCoach | null> {
+  const fila = await db.kioskCoachAction.findFirst({ where: { actionId, venueId, staffId }, select: { result: true } })
+  return fila ? (fila.result as ResultadoCoach) : null
 }
 
-export async function checarCoachEnKiosco(args: { venueId: string; pin: string; actionId: string; ahora?: Date }): Promise<ResultadoCoach> {
+export async function checarCoachEnKiosco(args: {
+  venueId: string
+  pin: string
+  actionId: string
+  /** Para las pruebas. La hora de la checada se lee ya con el candado de la persona (r1 #4). */
+  reloj?: () => Date
+}): Promise<ResultadoCoach> {
   const { venueId, pin, actionId } = args
-  // La hora del toque, antes de cualquier candado: esperar un candado no es tiempo trabajado.
-  const ahora = args.ahora ?? new Date()
-  const { staffId, firstName } = await identificar(venueId, pin, ahora)
+  const reloj = args.reloj ?? (() => new Date())
+  const identificada = await identificar(venueId, pin, actionId, reloj())
+  if (identificada.tipo === 'repetida') return identificada.resultado
+  const { staffId, firstName } = identificada
 
-  // Lectura de ajustes fuera de la transacción (no pide otra conexión con la transacción abierta).
-  const ajustes = await prisma.venueSettings.findUnique({
-    where: { venueId },
-    select: { requireClockInPhoto: true, attendanceEnabled: true },
-  })
-  const at = ahora.toISOString()
-
-  let hecho: { resultado: ResultadoCoach; cerradas: SalidaOlvidadaCerrada[]; nuevo: boolean }
+  let hecho: {
+    resultado: ResultadoCoach
+    cerradas: SalidaOlvidadaCerrada[]
+    nuevo: boolean
+    bitacora: Parameters<typeof logAction>[0] | null
+  }
   try {
     hecho = await conCandadoDeEntrada(venueId, staffId, async tx => {
-      const previo = resultadoGuardado(await tx.kioskCoachAction.findUnique({ where: { actionId } }), venueId, staffId)
-      if (previo) return { resultado: previo, cerradas: [], nuevo: false }
+      // La hora del toque se toma YA con el candado: una entrada que guardó otro aparato mientras se esperaba nunca queda con
+      // una salida anterior a ella (r1 #4).
+      const ahora = reloj()
+      const at = ahora.toISOString()
+      const previo = await checadaGuardada(tx, actionId, venueId, staffId)
+      if (previo) return { resultado: previo, cerradas: [], nuevo: false, bitacora: null }
 
-      // Una entrada de un día ya terminado la cierra la regla de salida olvidada (en cualquier sucursal de la persona).
-      const cerradas = await cerrarSalidasOlvidadasDe(tx, staffId, ahora, 'KIOSCO')
+      const venue = await tx.venue.findUnique({
+        where: { id: venueId },
+        select: {
+          timezone: true,
+          settings: {
+            select: { requireClockInPhoto: true, attendanceEnabled: true, salidaOlvidadaEnabled: true, salidaOlvidadaCorte: true },
+          },
+        },
+      })
+      const ajustes = venue?.settings
+      // Con foto obligatoria, el kiosco no registra ni la entrada ni la salida (r1 #7). El POS no cambia.
+      if (ajustes?.requireClockInPhoto === true) {
+        throw new ConflictError('Tu negocio pide foto al checar: hazlo en el mostrador', 'PHOTO_REQUIRED')
+      }
+
+      // Una entrada de un día ya terminado la cierra la regla de salida olvidada, sólo en ESTA sucursal (r1 #3).
+      const cerradas = await cerrarSalidasOlvidadasDe(tx, staffId, ahora, 'KIOSCO', venueId)
       const abierta = await tx.timeEntry.findFirst({
         where: { staffId, venueId, status: { in: [TimeEntryStatus.CLOCKED_IN, TimeEntryStatus.ON_BREAK] }, clockOutTime: null },
         select: { id: true, status: true, clockInTime: true, notes: true },
@@ -135,7 +215,19 @@ export async function checarCoachEnKiosco(args: { venueId: string; pin: string; 
       })
 
       let resultado: ResultadoCoach
+      let bitacora: Parameters<typeof logAction>[0] | null = null
       if (abierta) {
+        // El negocio apagó el cierre de salidas olvidadas y la entrada es de otro día: el kiosco no la cierra a la hora de hoy
+        // (sumaría la noche como trabajada) ni abre otra. Se cierra en el mostrador (r1 #5).
+        const vencida = ahora >= limiteDelTurno(abierta.clockInTime, venue?.timezone, null, ajustes?.salidaOlvidadaCorte)
+        if (ajustes?.salidaOlvidadaEnabled === false && vencida) {
+          return {
+            resultado: { result: 'STALE_OPEN', firstName, at, staleStartedAt: abierta.clockInTime.toISOString() },
+            cerradas,
+            nuevo: false,
+            bitacora: null,
+          }
+        }
         if (!(await cerrarEntrada(tx, abierta, { clockOutTime: ahora }))) {
           // Otro escritor (cierre automático, un descanso desde el POS) cambió ESA entrada entre la lectura y aquí.
           throw new BadRequestError('Tu checada cambió mientras se registraba. Vuelve a poner tu PIN.', 'CHECADA_CAMBIO')
@@ -149,11 +241,9 @@ export async function checarCoachEnKiosco(args: { venueId: string; pin: string; 
         const vieja = cerradas.find(c => c.venueId === venueId)
         if (vieja) {
           resultado = { result: 'STALE_CLOSED', firstName, at, staleStartedAt: vieja.clockInTime.toISOString() }
+          // La misma evidencia que deja la salida del POS (la hora real de este intento), en ESTA transacción (r1 #6).
+          bitacora = (await anotarSalidaQueNoSeUsoEn(tx, { staffId, venueId, origen: 'KIOSCO', ahora })).bitacora
         } else {
-          // Sólo la ENTRADA pide foto y asistencia prendida, como en el POS: la salida nunca se le niega a nadie.
-          if (ajustes?.requireClockInPhoto === true) {
-            throw new ConflictError('Tu negocio pide foto al checar: hazlo en el mostrador', 'PHOTO_REQUIRED')
-          }
           if (ajustes?.attendanceEnabled === false) throw new AttendanceDisabledError()
           await tx.timeEntry.create({
             data: { staffId, venueId, clockInTime: ahora, status: TimeEntryStatus.CLOCKED_IN },
@@ -163,27 +253,21 @@ export async function checarCoachEnKiosco(args: { venueId: string; pin: string; 
         }
       }
       await tx.kioskCoachAction.create({ data: { actionId, venueId, staffId, result: resultado } })
-      return { resultado, cerradas, nuevo: true }
+      return { resultado, cerradas, nuevo: true, bitacora }
     })
   } catch (error) {
-    // Dos peticiones con el mismo actionId en el mismo instante: la segunda choca con la llave y contesta lo de la primera.
+    // Dos peticiones de la misma coach con el mismo actionId en el mismo instante: la segunda choca con la llave
+    // (actionId, persona) y contesta lo de la primera.
     if ((error as { code?: string })?.code !== 'P2002') throw error
-    const previo = resultadoGuardado(await prisma.kioskCoachAction.findUnique({ where: { actionId } }), venueId, staffId)
+    const previo = await checadaGuardada(prisma, actionId, venueId, staffId)
     if (!previo) throw error
     return previo
   }
 
   if (hecho.nuevo) {
-    // Bitácora de las salidas olvidadas, fuera de la transacción (nunca la tumba).
+    // Bitácoras fuera de la transacción (nunca la tumban).
     anotarCierres(hecho.cerradas)
-    if (hecho.resultado.result === 'STALE_CLOSED') {
-      // La misma evidencia que deja la salida del POS: la hora real de este intento queda anotada en esa checada.
-      try {
-        await anotarSalidaQueNoSeUso({ staffId, venueId, origen: 'KIOSCO', ahora })
-      } catch (error) {
-        logger.warn('Kiosco · Coach: no se pudo anotar el intento en la salida olvidada', { venueId, error })
-      }
-    }
+    if (hecho.bitacora) void logAction(hecho.bitacora)
   }
   logger.info(`✅ [KIOSCO · COACH] ${hecho.resultado.result}`, { venueId, nuevo: hecho.nuevo })
   return hecho.resultado

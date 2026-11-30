@@ -51,6 +51,25 @@ describe('clockOut del POS (regresión del cierre compartido)', () => {
     })
   })
 
+  it('🔴 r1 #8 (regresión del POS): la salida y el fin del descanso van en UNA transacción; si la segunda escritura falla, falla todo', async () => {
+    // Un cliente de transacción aparte: si alguna escritura se fuera por el cliente global, quedaría fuera del rollback.
+    const tx = {
+      timeEntry: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      timeEntryBreak: {
+        findMany: jest.fn().mockResolvedValue([{ startTime: new Date(TOQUE.getTime() - 30 * 60_000), endTime: null }]),
+        updateMany: jest.fn().mockRejectedValue(new Error('se cayó la conexión')),
+      },
+    }
+    prismaMock.$transaction.mockImplementationOnce((cb: any) => cb(tx))
+
+    await expect(clockOut({ venueId: 'venue-1', pin: '1234' })).rejects.toThrow('se cayó la conexión')
+
+    expect(tx.timeEntry.updateMany).toHaveBeenCalledTimes(1)
+    expect(tx.timeEntryBreak.updateMany).toHaveBeenCalledTimes(1)
+    expect(prismaMock.timeEntry.updateMany).not.toHaveBeenCalled()
+    expect(prismaMock.timeEntryBreak.updateMany).not.toHaveBeenCalled()
+  })
+
   it('si el cierre automático ganó → 400 con la evidencia anotada, y el descanso no se toca', async () => {
     prismaMock.timeEntry.updateMany.mockResolvedValue({ count: 0 })
     anotar.mockResolvedValueOnce('Tu entrada del 29-nov se cerró como salida olvidada')

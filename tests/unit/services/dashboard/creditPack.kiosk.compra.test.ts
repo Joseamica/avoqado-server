@@ -229,7 +229,24 @@ describe('createCheckoutSession · source', () => {
   })
 })
 
-describe('getKioskPurchaseForPhone (página del celular, contrato §3)', () => {
+describe('fulfillPurchase · foto del recibo (código r1 #16)', () => {
+  beforeEach(() => armarEntrega())
+
+  it('🔴 guarda al entregar el nombre del paquete y de cada clase tal como se vendieron', async () => {
+    mockStripeCheckoutRetrieve.mockResolvedValue(sesionPagada({ source: 'kiosk', customerId: HIJA, customerPhone: '+525512345678' }))
+    prismaMock.customer.findFirst.mockResolvedValue({ id: HIJA, firstName: 'Ana' } as any)
+
+    await fulfillPurchase(SESSION, 'acct_1')
+
+    expect(prismaMock.creditPackPurchase.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        receiptSnapshot: { packName: 'Paquete 20', items: [{ name: 'Clase de yoga', qty: 20, unlimited: false }] },
+      }),
+    })
+  })
+})
+
+describe('getKioskPurchaseForPhone (página del celular, contrato §3 + correcciones r1)', () => {
   const AHORA = new Date('2026-11-30T15:00:00.000Z')
   const seg = (d: Date) => Math.floor(d.getTime() / 1000)
   const hace = (min: number) => new Date(AHORA.getTime() - min * 60_000)
@@ -240,8 +257,9 @@ describe('getKioskPurchaseForPhone (página del celular, contrato §3)', () => {
     currency: 'MXN',
     expiresAt: null,
     purchasedAt: hace(5),
+    receiptSnapshot: null,
     creditPack: { name: 'Paquete 20', currency: 'MXN' },
-    venue: { name: 'Un negocio' },
+    venue: { name: 'Un negocio', timezone: 'America/Tijuana' },
     customer: { firstName: 'Ana' },
     itemBalances: [{ originalQuantity: 20, unlimited: false, product: { name: 'Clase de yoga' } }],
     ...extra,
@@ -251,7 +269,6 @@ describe('getKioskPurchaseForPhone (página del celular, contrato §3)', () => {
     created: seg(hace(10)),
     status: 'complete',
     payment_status: 'paid',
-    payment_intent: { created: seg(hace(9)), latest_charge: { created: seg(hace(8)) } },
     metadata: { type: 'credit_pack_purchase', venueId: VENUE, source: 'kiosk', ecommerceMerchantId: MERCHANT.id, ...metadata },
     ...extra,
   })
@@ -268,7 +285,7 @@ describe('getKioskPurchaseForPhone (página del celular, contrato §3)', () => {
     expect(mockStripeCheckoutRetrieve).not.toHaveBeenCalled()
   })
 
-  it('PAID con la compra local: el recibo con el nombre de pila y SIN correo', async () => {
+  it('PAID con la compra local: el recibo con el nombre de pila, la zona de la sucursal y el total de clases, SIN correo', async () => {
     prismaMock.creditPackPurchase.findFirst.mockResolvedValue(compraLocal() as any)
     mockStripeCheckoutRetrieve.mockResolvedValue(sesion())
 
@@ -281,22 +298,56 @@ describe('getKioskPurchaseForPhone (página del celular, contrato §3)', () => {
         firstName: 'Ana',
         packName: 'Paquete 20',
         items: [{ name: 'Clase de yoga', qty: 20, unlimited: false }],
+        totalClasses: 20,
+        unlimited: false,
         amountPaidCents: 125000,
         currency: 'MXN',
         expiresAt: null,
         purchasedAt: hace(5).toISOString(),
         venueName: 'Un negocio',
+        timeZone: 'America/Tijuana',
       },
     })
     expect(prismaMock.creditPackPurchase.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({ where: { stripeCheckoutSessionId: SESSION, venueId: VENUE } }),
     )
     // Lee en la cuenta Connect del negocio.
-    expect(mockStripeCheckoutRetrieve).toHaveBeenCalledWith(
-      SESSION,
-      { expand: ['payment_intent.latest_charge'] },
-      { stripeAccount: 'acct_1' },
+    expect(mockStripeCheckoutRetrieve).toHaveBeenCalledWith(SESSION, undefined, { stripeAccount: 'acct_1' })
+  })
+
+  it('🔴 r1 #16: con la foto del recibo, el paquete y las clases salen de la FOTO aunque la dueña los renombre después', async () => {
+    prismaMock.creditPackPurchase.findFirst.mockResolvedValue(
+      compraLocal({
+        receiptSnapshot: { packName: 'Inicial', items: [{ name: 'Yoga suave', qty: 8, unlimited: false }] },
+        creditPack: { name: 'Avanzado', currency: 'MXN' },
+        itemBalances: [{ originalQuantity: 8, unlimited: false, product: { name: 'Yoga intenso' } }],
+      }) as any,
     )
+    mockStripeCheckoutRetrieve.mockResolvedValue(sesion())
+
+    const out = await consultar()
+
+    expect(out.purchase).toMatchObject({ packName: 'Inicial', items: [{ name: 'Yoga suave', qty: 8, unlimited: false }], totalClasses: 8 })
+  })
+
+  it('🔴 r1 #15: todos los renglones (51) y el total lo cuenta el SERVIDOR; con un Ilimitado → unlimited y sin total', async () => {
+    const renglones = Array.from({ length: 51 }, (_, i) => ({ originalQuantity: 1, unlimited: false, product: { name: `Clase ${i}` } }))
+    prismaMock.creditPackPurchase.findFirst.mockResolvedValue(compraLocal({ itemBalances: renglones }) as any)
+    mockStripeCheckoutRetrieve.mockResolvedValue(sesion())
+
+    const out = await consultar()
+    expect(out.purchase?.items).toHaveLength(51)
+    expect(out.purchase).toMatchObject({ totalClasses: 51, unlimited: false })
+    // Sin corte en la lectura.
+    expect(JSON.stringify(prismaMock.creditPackPurchase.findFirst.mock.calls[0][0])).not.toContain('"take"')
+
+    prismaMock.creditPackPurchase.findFirst.mockResolvedValue(
+      compraLocal({
+        itemBalances: [...renglones.slice(0, 2), { originalQuantity: 99999, unlimited: true, product: { name: 'Pilates' } }],
+      }) as any,
+    )
+    const conIlimitado = await consultar()
+    expect(conIlimitado.purchase).toMatchObject({ totalClasses: null, unlimited: true })
   })
 
   it('🔴 sesión de la WEB (sin source kiosk) → 404 aunque exista la compra local', async () => {
@@ -315,27 +366,24 @@ describe('getKioskPurchaseForPhone (página del celular, contrato §3)', () => {
     await expect(consultar()).rejects.toMatchObject({ statusCode: 404 })
   })
 
-  it('🔴 más de 48 h después de la compra → 404', async () => {
-    prismaMock.creditPackPurchase.findFirst.mockResolvedValue(compraLocal({ purchasedAt: hace(48 * 60 + 1) }) as any)
-    mockStripeCheckoutRetrieve.mockResolvedValue(sesion())
+  it('🔴 r1 #10: la ventana es de 72 h desde que se CREÓ la sesión, con compra local o sin ella', async () => {
+    const vieja = sesion({ created: seg(hace(72 * 60 + 1)) })
+    mockStripeCheckoutRetrieve.mockResolvedValue(vieja)
+    // Con compra local (aunque la compra sea de hace 5 min: el aviso pudo tardar) → 404.
+    prismaMock.creditPackPurchase.findFirst.mockResolvedValue(compraLocal() as any)
     await expect(consultar()).rejects.toMatchObject({ statusCode: 404 })
+    // Sin compra local → 404.
+    prismaMock.creditPackPurchase.findFirst.mockResolvedValue(null)
+    await expect(consultar()).rejects.toMatchObject({ statusCode: 404 })
+    // Con 71 h, una compra de hace 50 h todavía se ve.
+    mockStripeCheckoutRetrieve.mockResolvedValue(sesion({ created: seg(hace(71 * 60)) }))
+    prismaMock.creditPackPurchase.findFirst.mockResolvedValue(compraLocal({ purchasedAt: hace(50 * 60) }) as any)
+    await expect(consultar()).resolves.toMatchObject({ status: 'PAID' })
   })
 
-  it('sin compra local y sesión de hace más de 48 h → 404', async () => {
-    mockStripeCheckoutRetrieve.mockResolvedValue(sesion({ created: seg(hace(48 * 60 + 1)), payment_status: 'unpaid', status: 'open' }))
-    await expect(consultar()).rejects.toMatchObject({ statusCode: 404 })
-  })
-
-  it('🔴 pagada en Stripe y sin compra local 2+ min después del cobro → PAID_EN_REVISION con ref = últimos 8 de la sesión', async () => {
+  it('🔴 r1 #9: pagada en Stripe y sin compra local → PAID_EN_REVISION DE INMEDIATO, con ref en mayúsculas', async () => {
     mockStripeCheckoutRetrieve.mockResolvedValue(sesion())
     await expect(consultar()).resolves.toEqual({ status: 'PAID_EN_REVISION', ref: 'E5F6G7H8' })
-  })
-
-  it('pagada hace menos de 2 min (el aviso de Stripe va en camino) → OPEN, nunca «en revisión» antes de tiempo', async () => {
-    mockStripeCheckoutRetrieve.mockResolvedValue(
-      sesion({ payment_intent: { created: seg(hace(2)), latest_charge: { created: seg(hace(1)) } } }),
-    )
-    await expect(consultar()).resolves.toEqual({ status: 'OPEN' })
   })
 
   it('pagada pero la sesión dice que cobró OTRO comercio que el que se leyó → DESCONOCIDO', async () => {
@@ -356,9 +404,9 @@ describe('getKioskPurchaseForPhone (página del celular, contrato §3)', () => {
     await expect(consultar()).resolves.toEqual({ status: 'DESCONOCIDO' })
   })
 
-  it('Stripe no la conoce: sin compra local → 404; con compra local (cuenta cambiada) → DESCONOCIDO', async () => {
+  it('🔴 r1 #11: Stripe no la conoce en la cuenta de hoy (cuenta cambiada) → DESCONOCIDO, nunca 404, con o sin compra local', async () => {
     mockStripeCheckoutRetrieve.mockRejectedValue(Object.assign(new Error('No such checkout.session'), { code: 'resource_missing' }))
-    await expect(consultar()).rejects.toMatchObject({ statusCode: 404 })
+    await expect(consultar()).resolves.toEqual({ status: 'DESCONOCIDO' })
     prismaMock.creditPackPurchase.findFirst.mockResolvedValue(compraLocal() as any)
     await expect(consultar()).resolves.toEqual({ status: 'DESCONOCIDO' })
   })

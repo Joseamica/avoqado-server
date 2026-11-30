@@ -13,9 +13,11 @@ jest.setTimeout(120000)
 
 const sufijo = randomUUID().slice(0, 8)
 const PIN = String(100000 + Math.floor(Math.random() * 899999))
+const PIN_MARTA = String(Number(PIN) + 1)
 let orgId: string
 let venueId: string
 let staffId: string
+let martaId: string
 
 beforeAll(async () => {
   orgId = (
@@ -33,23 +35,34 @@ beforeAll(async () => {
       },
     })
   ).id
+  martaId = (
+    await prisma.staff.create({
+      data: {
+        email: `coach2-${sufijo}@example.test`,
+        firstName: 'Marta',
+        lastName: 'Coach',
+        organizations: { create: { organizationId: orgId, role: 'MEMBER', isPrimary: true, isActive: true } },
+        venues: { create: [{ venueId, role: 'HOST', active: true, pin: PIN_MARTA }] },
+      },
+    })
+  ).id
 })
 
 beforeEach(async () => {
-  if (!staffId || !venueId) throw new Error('La preparación no creó a la persona de prueba')
-  await prisma.timeEntry.deleteMany({ where: { staffId } })
+  if (!staffId || !martaId || !venueId) throw new Error('La preparación no creó a las personas de prueba')
+  await prisma.timeEntry.deleteMany({ where: { staffId: { in: [staffId, martaId] } } })
   await prisma.kioskCoachAction.deleteMany({ where: { venueId } })
   await prisma.kioskCheckInAttempt.deleteMany({ where: { venueId } })
 })
 
 afterAll(async () => {
   if (!orgId || !venueId || !staffId) return
-  await prisma.timeEntry.deleteMany({ where: { staffId } })
+  await prisma.timeEntry.deleteMany({ where: { staffId: { in: [staffId, martaId].filter(Boolean) } } })
   await prisma.kioskCoachAction.deleteMany({ where: { venueId } })
   await prisma.kioskCheckInAttempt.deleteMany({ where: { venueId } })
   await prisma.staffVenue.deleteMany({ where: { venueId } })
   await prisma.staffOrganization.deleteMany({ where: { organizationId: orgId } })
-  await prisma.staff.deleteMany({ where: { id: staffId } })
+  await prisma.staff.deleteMany({ where: { id: { in: [staffId, martaId].filter(Boolean) } } })
   await prisma.venue.deleteMany({ where: { id: venueId } })
   await prisma.organization.deleteMany({ where: { id: orgId } })
 })
@@ -92,4 +105,39 @@ it(`PIN malo: 422 y cuenta; con ${TOPE_PIN_MALOS} fallos en la sucursal, el PIN 
   expect(err).toMatchObject({ statusCode: 429, code: 'DEMASIADOS_INTENTOS' })
   expect(err.retryAfterSeconds).toBeGreaterThan(0)
   expect(await prisma.timeEntry.count({ where: { staffId } })).toBe(0)
+})
+
+it('r1 #2: el reenvío del MISMO PIN malo no gasta otro intento, y la checada ya hecha se contesta aunque la sucursal llegue al tope', async () => {
+  const hecha = randomUUID()
+  const entrada = await checarCoachEnKiosco({ venueId, pin: PIN, actionId: hecha })
+
+  const mismoToque = randomUUID()
+  for (let i = 0; i < 3; i++) {
+    await expect(checarCoachEnKiosco({ venueId, pin: '0000', actionId: mismoToque })).rejects.toMatchObject({ statusCode: 422 })
+  }
+  const contados = await prisma.kioskCheckInAttempt.aggregate({ where: { venueId, scope: 'coach-pin-fail' }, _sum: { count: true } })
+  expect(contados._sum.count).toBe(1)
+
+  // La sucursal llega al tope con otros PIN malos.
+  for (let i = 0; i < TOPE_PIN_MALOS - 1; i++) {
+    await checarCoachEnKiosco({ venueId, pin: '0000', actionId: randomUUID() }).catch(() => {})
+  }
+  await expect(checarCoachEnKiosco({ venueId, pin: PIN, actionId: randomUUID() })).rejects.toMatchObject({ statusCode: 429 })
+  // El reintento de la checada que sí se hizo contesta lo mismo.
+  await expect(checarCoachEnKiosco({ venueId, pin: PIN, actionId: hecha })).resolves.toEqual(entrada)
+  expect(await prisma.timeEntry.count({ where: { staffId } })).toBe(1)
+})
+
+it('la llave es (actionId, persona): el mismo actionId con el PIN de OTRA coach registra la suya', async () => {
+  const pendiente = randomUUID()
+  const deLucia = await checarCoachEnKiosco({ venueId, pin: PIN, actionId: pendiente })
+  // La D3 reusa el actionId pendiente en el siguiente «Registrar», y quien teclea es otra coach.
+  const deMarta = await checarCoachEnKiosco({ venueId, pin: PIN_MARTA, actionId: pendiente })
+
+  expect(deLucia).toMatchObject({ result: 'CLOCKED_IN', firstName: 'Lucía' })
+  expect(deMarta).toMatchObject({ result: 'CLOCKED_IN', firstName: 'Marta' })
+  expect(await prisma.timeEntry.count({ where: { staffId: martaId, status: 'CLOCKED_IN' } })).toBe(1)
+  // Y el reintento de cada una contesta lo suyo.
+  await expect(checarCoachEnKiosco({ venueId, pin: PIN, actionId: pendiente })).resolves.toEqual(deLucia)
+  await expect(checarCoachEnKiosco({ venueId, pin: PIN_MARTA, actionId: pendiente })).resolves.toEqual(deMarta)
 })

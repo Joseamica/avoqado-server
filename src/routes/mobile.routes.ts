@@ -4925,8 +4925,10 @@ router.post(
  *     summary: Botón «Coach» del kiosco (entrada o salida en UN paso)
  *     description: |
  *       La coach escribe su PIN y el servidor decide la única acción posible con su estado, y la aplica en el mismo toque.
- *       Una entrada de un día anterior se cierra como salida olvidada y NO se abre la de hoy (`STALE_CLOSED`).
- *       El mismo `actionId` repetido devuelve el MISMO cuerpo de la primera vez, sin escribir.
+ *       Una entrada de un día anterior se cierra como salida olvidada y NO se abre la de hoy (`STALE_CLOSED`). Si el negocio
+ *       apagó ese cierre automático, no se escribe nada (`STALE_OPEN`: ciérrala en el mostrador).
+ *       El mismo `actionId` repetido devuelve el MISMO cuerpo de la primera vez, sin escribir ni contar intentos.
+ *       Con foto obligatoria, 409 `PHOTO_REQUIRED` tanto para la entrada como para la salida.
  *       Un PIN malo es 422 (nunca 401). Más de 10 PIN malos en 15 min en la sucursal ⇒ 429.
  *     parameters:
  *       - name: venueId
@@ -4959,7 +4961,7 @@ router.post(
  *               properties:
  *                 result:
  *                   type: string
- *                   enum: [CLOCKED_IN, CLOCKED_OUT, CLOCKED_OUT_FROM_BREAK, STALE_CLOSED]
+ *                   enum: [CLOCKED_IN, CLOCKED_OUT, CLOCKED_OUT_FROM_BREAK, STALE_CLOSED, STALE_OPEN]
  *                 firstName:
  *                   type: string
  *                 at:
@@ -4968,11 +4970,11 @@ router.post(
  *                 staleStartedAt:
  *                   type: string
  *                   format: date-time
- *                   description: Sólo con STALE_CLOSED
+ *                   description: Sólo con STALE_CLOSED o STALE_OPEN
  *       400:
  *         description: Cuerpo mal formado, o la checada cambió mientras se registraba (`CHECADA_CAMBIO`)
  *       409:
- *         description: "`PHOTO_REQUIRED`: el negocio pide foto al checar la entrada"
+ *         description: "`PHOTO_REQUIRED`: el negocio pide foto al checar (entrada y salida)"
  *       422:
  *         description: "`PIN_INCORRECTO`"
  *       429:
