@@ -18,6 +18,7 @@ import { StaffRole } from '@prisma/client'
 import { canAssignRole, ROLE_HIERARCHY } from '../../lib/permissions'
 import { validateRequest } from '../../middlewares/validation'
 import { updateOrgTpvDefaultsSchema } from '../../schemas/dashboard/tpv.schema'
+import { PIN_ERROR_MESSAGE, motivoPinNuevoInvalido } from '../../schemas/common/pin.schema'
 import { revisarCambioDeSucursales } from '../../services/organization-dashboard/reglasDeSucursalesDeUnaPersona'
 
 const router = Router({ mergeParams: true })
@@ -913,9 +914,10 @@ router.patch('/team/:staffId/pin', orgOwnerAccess, async (req: Request, res: Res
     const { pin } = req.body as { pin: string }
     const authContext = (req as any).authContext
 
-    // Validate PIN format: 4-6 digits
-    if (!pin || !/^\d{4,6}$/.test(pin)) {
-      return res.status(400).json({ success: false, error: 'validation', message: 'El PIN debe ser de 4 a 6 dígitos' })
+    // PIN nuevo: 4-10 dígitos y nunca 8 (la TPV lo toma como acceso de soporte)
+    const motivoPin = typeof pin === 'string' ? motivoPinNuevoInvalido(pin) : PIN_ERROR_MESSAGE
+    if (motivoPin) {
+      return res.status(400).json({ success: false, error: 'validation', message: motivoPin })
     }
 
     // Verify staff belongs to org

@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { PIN_ERROR_MESSAGE, PIN_REGEX } from '../common/pin.schema'
+import { pinNuevoSchema } from '../common/pin.schema'
 
 // ===========================================
 // PARAM SCHEMAS
@@ -65,7 +65,7 @@ export const createStaffSchema = z.object({
     // El PIN se guarda en claro a propósito (decisión founder 2026-08-15), así
     // que su única defensa es poder ser LARGO — caparlo a 6 aquí dejaba fuera
     // del alta por superadmin justo a los PINs que sostienen esa premisa.
-    pin: z.string().regex(PIN_REGEX, PIN_ERROR_MESSAGE).optional(),
+    pin: pinNuevoSchema.optional(),
   }),
 })
 
@@ -111,7 +111,7 @@ export const assignVenueSchema = z.object({
       errorMap: () => ({ message: 'Rol de sucursal inválido' }),
     }),
     // 4-10 dígitos: mismo rango que tpv.schema.ts e invitation.schema.ts.
-    pin: z.string().regex(PIN_REGEX, PIN_ERROR_MESSAGE).optional(),
+    pin: pinNuevoSchema.optional(),
   }),
 })
 
@@ -127,7 +127,7 @@ export const updateVenueAssignmentSchema = z.object({
       })
       .optional(),
     // 4-10 dígitos: mismo rango que tpv.schema.ts e invitation.schema.ts.
-    pin: z.string().regex(PIN_REGEX, PIN_ERROR_MESSAGE).optional().nullable(),
+    pin: pinNuevoSchema.optional().nullable(),
     active: z.boolean().optional(),
   }),
 })

@@ -8299,7 +8299,7 @@ router.get(
  *             properties:
  *               role: { type: string, enum: [OWNER, ADMIN, MANAGER, WAITER, CASHIER, KITCHEN, HOST, VIEWER] }
  *               active: { type: boolean }
- *               pin: { type: string, pattern: '^\d{4,6}$' }
+ *               pin: { type: string, pattern: '^\d{4,10}$', description: 'No puede medir 8 dígitos' }
  *     responses:
  *       200:
  *         description: Team member updated successfully

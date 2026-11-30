@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { StaffRole } from '@prisma/client'
-import { PIN_ERROR_MESSAGE, PIN_REGEX, optionalClearablePinSchema } from '../common/pin.schema'
+import { PIN_ERROR_MESSAGE, PIN_REGEX, optionalClearablePinNuevoSchema } from '../common/pin.schema'
 
 // Helper: Accept CUID, CUID2, and UUID formats (for legacy data compatibility)
 // CUID: starts with 'c', 25 chars total
@@ -96,7 +96,7 @@ export const UpdateTeamMemberSchema = z.object({
       // Rango compartido: ver src/schemas/common/pin.schema.ts. Aquí decía 4-6
       // mientras el resto ya era 4-10, así que esta pantalla —la que los venues
       // usan para alargar el PIN de su gerente— rechazaba los códigos largos.
-      pin: optionalClearablePinSchema,
+      pin: optionalClearablePinNuevoSchema,
     })
     .refine(data => Object.keys(data).length > 0, 'Cambia al menos un dato del miembro del equipo'),
 })

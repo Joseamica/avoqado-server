@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { optionalClearablePinSchema } from '../common/pin.schema'
+import { optionalClearablePinNuevoSchema } from '../common/pin.schema'
 import { contrasenaNuevaSchema } from '../../utils/contrasenaNueva'
 
 export const loginSchema = z.object({
@@ -38,7 +38,7 @@ export const updateAccountSchema = z.object({
       lastName: z.string().min(1, { message: 'El apellido es requerido.' }).optional(),
       email: z.string().email({ message: 'Email inválido.' }).optional(),
       phone: z.string().optional(), // Phone is completely optional
-      pin: optionalClearablePinSchema, // PIN for TPV access (on StaffVenue)
+      pin: optionalClearablePinNuevoSchema, // PIN for TPV access (on StaffVenue)
       old_password: z.string().optional(),
       password: strongPasswordSchema.optional(),
     })

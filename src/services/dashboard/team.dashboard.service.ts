@@ -9,6 +9,7 @@ import {
   SaleVerificationStatus,
 } from '@prisma/client'
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError, UnauthorizedError } from '../../errors/AppError'
+import { motivoPinNuevoInvalido } from '../../schemas/common/pin.schema'
 import logger from '../../config/logger'
 import emailService from '../email.service'
 import { getRoleDisplayName } from './venueRoleConfig.dashboard.service'
@@ -476,8 +477,9 @@ export async function inviteTeamMember(
 
     // Validate PIN if provided
     if (request.pin) {
-      if (!/^\d{4,10}$/.test(request.pin)) {
-        throw new BadRequestError('PIN must be between 4 and 10 digits')
+      const motivoPin = motivoPinNuevoInvalido(request.pin)
+      if (motivoPin) {
+        throw new BadRequestError(motivoPin)
       }
 
       // Check if PIN is already used in this venue (active OR inactive — the
@@ -939,9 +941,10 @@ export async function updateTeamMember(venueId: string, teamMemberId: string, up
     if (updates.pin === null || updates.pin === '') {
       pinToStore = null
     } else {
-      // Validate PIN format (4-10 digits)
-      if (!/^\d{4,10}$/.test(updates.pin)) {
-        throw new BadRequestError('PIN must be between 4 and 10 digits')
+      // PIN nuevo: 4-10 dígitos y nunca 8 (la TPV lo toma como acceso de soporte)
+      const motivoPin = motivoPinNuevoInvalido(updates.pin)
+      if (motivoPin) {
+        throw new BadRequestError(motivoPin)
       }
 
       // Check if PIN is already used by another team member in this venue
