@@ -194,7 +194,11 @@ describe('D20 — catálogo de la TPV: no se vuelve a armar si no cambió', () =
     ['el precio especial', { precioEspecial: '39.9' }, (b: any) => b.data[0].pricingPolicy.currentPrice, '39.9'],
     ['la receta (existencia del insumo)', { insumo: '1' }, (b: any) => b.data[0].availableQuantity, 2],
   ])('si cambia %s, la versión cambia y la bajada sale con lo nuevo', async (_n, cambio, leer, esperado) => {
-    prismaMock.$queryRaw.mockResolvedValueOnce([{ version: 'ver-1' }]).mockResolvedValueOnce([{ version: 'ver-2' }])
+    // Codex r2 #2 (D2): cada bajada que arma lee dos huellas (afuera y en la foto); las dos de la primera son ver-1.
+    prismaMock.$queryRaw
+      .mockResolvedValueOnce([{ version: 'ver-1' }])
+      .mockResolvedValueOnce([{ version: 'ver-1' }])
+      .mockResolvedValue([{ version: 'ver-2' }])
     prismaMock.product.findMany.mockResolvedValueOnce([producto('p1')]).mockResolvedValueOnce([producto('p1', cambio)])
     const a = app()
 
@@ -203,7 +207,27 @@ describe('D20 — catálogo de la TPV: no se vuelve a armar si no cambió', () =
 
     expect(leer(segunda)).toBe(esperado)
     expect(leer(segunda)).not.toBe(leer(primera))
+    // Con ver-2 sin cambios, la tercera ya sale de la copia nueva.
+    const tercera = JSON.parse((await pedir(a, '/tpv/venues/v1/products?includePricingPolicy=true')).text)
+    expect(leer(tercera)).toBe(esperado)
     expect(prismaMock.product.findMany).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([
+    ['la TPV', '/tpv/venues/v1/products'],
+    ['el panel', '/dashboard/venues/v1/products'],
+  ])('Codex r2 #1 (D2): %s lee los productos de la FOTO (la transacción), no del cliente global', async (_n, ruta) => {
+    prismaMock.$queryRaw.mockResolvedValue([{ version: 'ver-afuera' }])
+    prismaMock.product.findMany.mockResolvedValue([producto('del-global')])
+    const foto = {
+      $queryRaw: jest.fn().mockResolvedValue([{ version: 'ver-foto' }]),
+      product: { findMany: jest.fn().mockResolvedValue([producto('de-la-foto')]) },
+    }
+    prismaMock.$transaction.mockImplementationOnce(async (fn: any) => fn(foto))
+
+    expect(JSON.parse((await pedir(app(), ruta)).text).data[0].id).toBe('de-la-foto')
+    expect(prismaMock.product.findMany).not.toHaveBeenCalled()
+    expect(foto.product.findMany).toHaveBeenCalledTimes(1)
   })
 
   it('cada combinación de la query tiene su propia copia, aunque la versión sea la misma', async () => {

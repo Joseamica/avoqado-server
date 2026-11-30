@@ -110,12 +110,32 @@ describe('D6 — catálogo del POS: no se vuelve a armar si no cambió', () => {
   })
 
   it('si la versión cambió (un precio, el stock, un modificador), se vuelve a leer y sale lo nuevo', async () => {
-    prismaMock.$queryRaw.mockResolvedValueOnce([{ version: 'ver-1' }]).mockResolvedValueOnce([{ version: 'ver-2' }])
+    // Codex r2 #2 (D2): cada bajada que arma lee dos huellas (afuera y en la foto); las dos de la primera son ver-1.
+    prismaMock.$queryRaw
+      .mockResolvedValueOnce([{ version: 'ver-1' }])
+      .mockResolvedValueOnce([{ version: 'ver-1' }])
+      .mockResolvedValue([{ version: 'ver-2' }])
     prismaMock.product.findMany.mockResolvedValueOnce([producto('p1', '45')]).mockResolvedValueOnce([producto('p1', '50')])
 
     expect((await pedir()).data[0].price).toBe('45')
     expect((await pedir()).data[0].price).toBe('50')
+    // Con ver-2 sin cambios, la tercera ya sale de la copia nueva.
+    expect((await pedir()).data[0].price).toBe('50')
     expect(prismaMock.product.findMany).toHaveBeenCalledTimes(2)
+  })
+
+  it('Codex r2 #1 (D2): los productos salen de la FOTO (la transacción), no del cliente global', async () => {
+    prismaMock.$queryRaw.mockResolvedValue([{ version: 'ver-afuera' }])
+    prismaMock.product.findMany.mockResolvedValue([producto('del-global', '1')])
+    const foto = {
+      $queryRaw: jest.fn().mockResolvedValue([{ version: 'ver-foto' }]),
+      product: { findMany: jest.fn().mockResolvedValue([producto('de-la-foto', '2')]) },
+    }
+    prismaMock.$transaction.mockImplementationOnce(async (fn: any) => fn(foto))
+
+    expect((await pedir()).data[0].id).toBe('de-la-foto')
+    expect(prismaMock.product.findMany).not.toHaveBeenCalled()
+    expect(catalogoMovilCacheado('v1', 'ver-foto')).toContain('de-la-foto')
   })
 
   it('cada negocio tiene su propio catálogo, aunque la versión coincida', async () => {
