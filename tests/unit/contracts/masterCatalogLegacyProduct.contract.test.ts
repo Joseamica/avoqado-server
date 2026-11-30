@@ -206,16 +206,6 @@ const mobileProductQuery = {
   orderBy: [{ category: { displayOrder: 'asc' } }, { displayOrder: 'asc' }, { name: 'asc' }],
 }
 
-/**
- * hz:bbfddc5d:D2: el listado se lee en dos pasos —los ids en el orden de siempre, luego las filas en tandas— con el MISMO
- * filtro, orden e include congelados arriba. Lo que sale por HTTP no cambia.
- */
-const enDosPasos = ({ where, include, orderBy }: { where: object; include: object; orderBy: unknown }, ids: string[]) => [
-  { where, select: { id: true }, orderBy },
-  { take: ids.length, where: { ...where, id: { in: ids } }, include },
-]
-const llamadasDeFindMany = () => (prismaMock.product.findMany as jest.Mock).mock.calls.map(([arg]) => arg)
-
 const jsonRoundTrip = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T
 
 const makeApp = () => {
@@ -308,7 +298,7 @@ describe('H1A legacy Product contracts', () => {
     expect(created.body).toEqual(dashboardFixture.create.body)
     expect(updated.status).toBe(dashboardFixture.update.status)
     expect(updated.body).toEqual(dashboardFixture.update.body)
-    expect(llamadasDeFindMany()).toEqual(enDosPasos(dashboardProductQuery, [productId]))
+    expect(prismaMock.product.findMany).toHaveBeenCalledWith(dashboardProductQuery)
     expect(prismaMock.product.create).toHaveBeenCalledWith({
       data: {
         name: 'Café americano',
@@ -402,7 +392,7 @@ describe('H1A legacy Product contracts', () => {
     expect(updated.body).toEqual(mobileFixture.update.body)
     expect(validationError.status).toBe(mobileFixture.validationError.status)
     expect(validationError.body).toEqual(mobileFixture.validationError.body)
-    for (const paso of enDosPasos(mobileProductQuery, [productId])) expect(prismaMock.product.findMany).toHaveBeenCalledWith(paso)
+    expect(prismaMock.product.findMany).toHaveBeenCalledWith(mobileProductQuery)
     expectNoH1Fields(list.body)
     expectNoH1Fields(created.body)
     expectNoH1Fields(updated.body)
@@ -415,10 +405,7 @@ describe('H1A legacy Product contracts', () => {
     // Cobrar sin red (S1): `/tpv` ya no re-exporta el handler del panel; comparte su cuerpo (`buildProductsListResponse`)
     // y SUMA `catalogAt` en la raíz. Todo lo demás sigue byte a byte igual al panel.
     expect(tpvMenuController.getProducts).not.toBe(dashboardProductController.getProductsHandler)
-    prismaMock.product.findMany
-      .mockResolvedValueOnce([legacyProductReturn])
-      .mockResolvedValueOnce([legacyProductReturn])
-      .mockRejectedValueOnce(new Error('database unavailable'))
+    prismaMock.product.findMany.mockResolvedValueOnce([legacyProductReturn]).mockRejectedValueOnce(new Error('database unavailable'))
 
     const app = makeApp()
     app.get('/venues/:venueId/products', tpvMenuController.getProducts)
@@ -433,8 +420,8 @@ describe('H1A legacy Product contracts', () => {
     expect(successSinCatalogAt).toEqual(tpvFixture.list.body)
     expect(failure.status).toBe(tpvFixture.error.status)
     expect(failure.body).toEqual(tpvFixture.error.body)
-    const [lista, tanda] = enDosPasos(dashboardProductQuery, [productId])
-    expect(llamadasDeFindMany()).toEqual([lista, tanda, lista])
+    expect(prismaMock.product.findMany.mock.calls[0][0]).toEqual(dashboardProductQuery)
+    expect(prismaMock.product.findMany.mock.calls[1][0]).toEqual(dashboardProductQuery)
     expectNoH1Fields(success.body)
     expectNoUnexpectedPrismaAccess()
     expect(tpvFixture.detail).toBeNull()

@@ -5,7 +5,6 @@ import logger from '../../config/logger'
 import { toLegacyProductPayload } from '../../utils/legacyProductPayload'
 import { resolveLegacyCatalogActor } from '../../services/master-catalog/catalogGovernance.service'
 import { estadoIvaPorProducto } from '../../services/fiscal/encendidoIva.service'
-import { listaJsonEnTandas } from '../../utils/enTandas'
 
 /**
  * Cómo lee la query el listado de productos. La terminal arma con esto su llave de caché (D20): una opción nueva aquí entra
@@ -59,16 +58,8 @@ export const buildProductsListResponse = async (req: Request) => {
  */
 export const getProductsHandler = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
-    const { message, data, correlationId } = await buildProductsListResponse(req)
-    // hz:bbfddc5d:D2: lo mismo que escribiría `res.json(body)`, pero `data` se convierte en tandas (con ~1,000 productos, de
-    // un jalón retenía el hilo). Sin correlationId la llave no sale, como con res.json.
-    const replacer = req.app?.get('json replacer')
-    const dataJson = await listaJsonEnTandas(data, replacer)
-    const cola = JSON.stringify({ correlationId }, replacer)
-    res
-      .status(200)
-      .type('json')
-      .send(`{"message":${JSON.stringify(message)},"data":${dataJson}${cola === '{}' ? '}' : `,${cola.slice(1)}`}`)
+    const body = await buildProductsListResponse(req)
+    res.status(200).json(body)
   } catch (error) {
     next(error)
   }

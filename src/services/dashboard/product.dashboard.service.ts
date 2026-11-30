@@ -29,7 +29,6 @@ import { ajustarParejaAlProducto } from '../commerce-channels/shopify/shopify.st
 import { productGroupInclude, withVariantFields } from '../product-variants/variantPayload'
 import { assertLooseProductForModifiers, assertNoGroupOwnedChanges } from '../product-variants/groupOwnedFields'
 import { groupOwnedFieldError, isGroupWriterViolation } from '../product-variants/variantErrors'
-import { leerEnTandas } from '../../utils/enTandas'
 
 export interface CreateProductDto {
   name: string
@@ -472,77 +471,62 @@ export async function getProducts(
   // includeRecipe:false / includeModifiers:false to skip the deep trees they don't use.
   const includeRecipe = options?.includeRecipe ?? true
   const includeModifiers = options?.includeModifiers ?? true
-  const where = {
-    venueId,
-    deletedAt: null, // Exclude soft-deleted products
-    ...(options?.categoryId && { categoryId: options.categoryId }),
-  }
-  // hz:bbfddc5d:D2: primero los ids en el orden de siempre (barato) y luego las filas completas en tandas. Prisma convierte
-  // cada tanda por separado y entre una y otra entran las demás peticiones; leído de un jalón, ~1,000 productos retenían el
-  // hilo hasta 1.3 s. Mismas filas, mismo orden.
-  const ids = await prisma.product.findMany({
-    where,
-    select: { id: true },
-    orderBy: options?.orderBy === 'name' ? { name: 'asc' } : { displayOrder: 'asc' },
-  })
-  // Cada tanda sale ya calculada: así su cálculo también cae en su propio bloque y no en uno solo al final.
-  const leerTanda = async (tanda: string[]) => {
-    const filas = await prisma.product.findMany({
-      take: tanda.length,
-      where: { ...where, id: { in: tanda } },
-      include: {
-        category: true,
-        inventory: true, // ✅ For QUANTITY tracking
-        ...productGroupInclude, // Variantes: 4 campos opcionales del contrato (nunca `variants`)
-        ...(includeModifiers && {
-          modifierGroups: {
-            include: {
-              group: {
-                include: {
-                  modifiers: { where: { active: true } },
-                },
+  const products = await prisma.product.findMany({
+    where: {
+      venueId,
+      deletedAt: null, // Exclude soft-deleted products
+      ...(options?.categoryId && { categoryId: options.categoryId }),
+    },
+    include: {
+      category: true,
+      inventory: true, // ✅ For QUANTITY tracking
+      ...productGroupInclude, // Variantes: 4 campos opcionales del contrato (nunca `variants`)
+      ...(includeModifiers && {
+        modifierGroups: {
+          include: {
+            group: {
+              include: {
+                modifiers: { where: { active: true } },
               },
             },
-            orderBy: { displayOrder: 'asc' as const },
           },
-        }),
-        ...(includeRecipe && {
-          recipe: {
-            include: {
-              lines: {
-                include: {
-                  rawMaterial: {
-                    select: {
-                      id: true,
-                      name: true,
-                      sku: true,
-                      unit: true,
-                      currentStock: true,
-                      minimumStock: true,
-                      avgCostPerUnit: true,
-                      active: true,
-                    },
+          orderBy: { displayOrder: 'asc' as const },
+        },
+      }),
+      ...(includeRecipe && {
+        recipe: {
+          include: {
+            lines: {
+              include: {
+                rawMaterial: {
+                  select: {
+                    id: true,
+                    name: true,
+                    sku: true,
+                    unit: true,
+                    currentStock: true,
+                    minimumStock: true,
+                    avgCostPerUnit: true,
+                    active: true,
                   },
                 },
               },
             },
           },
-        }),
-        // ✅ Include pricing policy for pricing analysis page
-        ...(options?.includePricingPolicy && {
-          pricingPolicy: true,
-        }),
-      },
-    })
-    // availableQuantity needs the recipe tree — only compute it when recipe was loaded. Light callers
-    // (includeRecipe:false) don't use availableQuantity, so we skip the per-product availability work.
-    const salida = includeRecipe ? filas.map(product => ({ ...product, ...computeInventoryAvailability(product) })) : filas
-    return salida.map(withVariantFields)
-  }
-  return leerEnTandas(
-    ids.map(p => p.id),
-    leerTanda,
-  )
+        },
+      }),
+      // ✅ Include pricing policy for pricing analysis page
+      ...(options?.includePricingPolicy && {
+        pricingPolicy: true,
+      }),
+    },
+    orderBy: options?.orderBy === 'name' ? { name: 'asc' } : { displayOrder: 'asc' },
+  })
+
+  // availableQuantity needs the recipe tree — only compute it when recipe was loaded. Light callers
+  // (includeRecipe:false) don't use availableQuantity, so we skip the per-product availability work.
+  const salida = includeRecipe ? products.map(product => ({ ...product, ...computeInventoryAvailability(product) })) : products
+  return salida.map(withVariantFields)
 }
 
 /**
