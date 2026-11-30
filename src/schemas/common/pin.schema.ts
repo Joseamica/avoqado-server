@@ -41,7 +41,7 @@ export const optionalClearablePinSchema = z.union([pinSchema, z.literal(''), z.n
  * `pinSchema`/`PIN_REGEX` porque hay PINs de 8 ya guardados que deben entrar.
  */
 export const PIN_NUEVO_LONGITUD_RESERVADA = 8
-export const PIN_NUEVO_8_MESSAGE = 'Un PIN de 8 dígitos no se puede usar. Elige uno de 4 a 7 o de 9 a 10 dígitos'
+export const PIN_NUEVO_8_MESSAGE = 'Un PIN de 8 números no sirve: la terminal lo usa para el acceso de soporte. Usa 4 a 7, 9 o 10.'
 
 /** `null` si el PIN sirve para guardarse; si no, el texto del error. */
 export function motivoPinNuevoInvalido(pin: string): string | null {
