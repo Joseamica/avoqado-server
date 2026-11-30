@@ -463,9 +463,16 @@ export async function acceptInvitation(
             const conservaPin = existingAssignment.active || existingAssignment.deactivatedBySeatCap
             const pinNuevo = v.id === invitation.venueId && validatedPin ? validatedPin : conservaPin ? undefined : null
 
-            // Update existing assignment
-            await tx.staffVenue.update({
-              where: { id: existingAssignment.id },
+            // Sólo si la fila sigue como se leyó: lo de arriba se decidió con ese estado. Si el dueño la apagó, la prendió o
+            // le cambió el PIN o el rol mientras tanto, no se pisa su cambio: 409 y se vuelve a intentar con el estado nuevo.
+            const escrita = await tx.staffVenue.updateMany({
+              where: {
+                id: existingAssignment.id,
+                active: existingAssignment.active,
+                deactivatedBySeatCap: existingAssignment.deactivatedBySeatCap,
+                pin: existingAssignment.pin,
+                role: existingAssignment.role,
+              },
               data: {
                 role: effectiveRole,
                 ...(pinNuevo !== undefined ? { pin: pinNuevo } : {}),
@@ -479,6 +486,9 @@ export async function acceptInvitation(
                 ...(existingAssignment.active ? {} : { permissionSetId: null }),
               },
             })
+            if (escrita.count === 0) {
+              throw new AppError('Tu acceso a esta sucursal cambió mientras aceptabas la invitación. Vuelve a intentarlo.', 409)
+            }
           } else {
             // Create new assignment
             await tx.staffVenue.create({

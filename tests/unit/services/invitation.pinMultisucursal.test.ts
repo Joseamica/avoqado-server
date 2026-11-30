@@ -6,13 +6,14 @@
  * - conservar = NO escribir el campo `pin` (reescribir el leído podía deshacer un cambio del dueño hecho mientras tanto)
  * - el PIN repetido ignora la fila de la propia persona y cuenta activas e inactivas de OTRAS
  * - si dos aceptan el mismo PIN a la vez y la base frena a la segunda (P2002), es el mismo 409 que la consulta
+ * - la escritura sólo aplica si la fila sigue como se leyó: si el dueño la cambió mientras tanto, 409 y no se pisa nada
  */
 
 import { InvitationStatus, Prisma, StaffRole } from '@prisma/client'
 
 jest.mock('../../../src/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
 
-const mockStaffVenueUpdate = jest.fn().mockResolvedValue({})
+const mockStaffVenueUpdateMany = jest.fn().mockResolvedValue({ count: 1 })
 const mockStaffVenueFindFirst = jest.fn()
 const mockStaffVenueFindMany = jest.fn()
 const mockVenueFindMany = jest.fn()
@@ -57,7 +58,7 @@ jest.mock('../../../src/utils/prismaClient', () => ({
         staffVenue: {
           findFirst: mockStaffVenueFindFirst,
           findMany: mockStaffVenueFindMany,
-          update: mockStaffVenueUpdate,
+          updateMany: mockStaffVenueUpdateMany,
           create: jest.fn().mockResolvedValue({}),
         },
         staffOrganization: { create: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
@@ -99,7 +100,7 @@ const fila = (venueId: string, extra: Record<string, any> = {}) => ({
 })
 
 const aceptar = (pin?: string) => acceptInvitation('tok', { password: 'Zorro-verde-42', ...(pin ? { pin } : {}) })
-const datosEscritos = (venueId: string) => mockStaffVenueUpdate.mock.calls.find(c => c[0].where.id === `sv-${venueId}`)?.[0].data
+const datosEscritos = (venueId: string) => mockStaffVenueUpdateMany.mock.calls.find(c => c[0].where.id === `sv-${venueId}`)?.[0].data
 const pinEscrito = (venueId: string) => datosEscritos(venueId)?.pin
 
 describe('Invitación: PINs de asignaciones existentes', () => {
@@ -108,7 +109,7 @@ describe('Invitación: PINs de asignaciones existentes', () => {
     mockInvitationPermissions = null
     mockStaffVenueFindFirst.mockResolvedValue(null)
     mockStaffVenueFindMany.mockResolvedValue([])
-    mockStaffVenueUpdate.mockResolvedValue({})
+    mockStaffVenueUpdateMany.mockResolvedValue({ count: 1 })
   })
 
   it('(a) principal activa con PIN y aceptación sin PIN: conserva el suyo sin reescribirlo', async () => {
@@ -163,7 +164,7 @@ describe('Invitación: PINs de asignaciones existentes', () => {
   it('suspendida por cupo → acepta (conserva PIN) → baja manual → acepta otra: el PIN ya no revive', async () => {
     const row: any = fila('venue-1', { active: false, deactivatedBySeatCap: true, pin: '4821' })
     mockStaffVenueFindMany.mockImplementation(async () => [{ ...row }])
-    mockStaffVenueUpdate.mockImplementation(async ({ data }: any) => Object.assign(row, data))
+    mockStaffVenueUpdateMany.mockImplementation(async ({ data }: any) => (Object.assign(row, data), { count: 1 }))
     await aceptar()
     expect(row).toMatchObject({ active: true, pin: '4821', deactivatedBySeatCap: false })
     // Baja manual desde «Editar» del dueño (updateTeamMember escribe `active: false`).
@@ -186,7 +187,7 @@ describe('Invitación: PINs de asignaciones existentes', () => {
 
   it('dos aceptan el mismo PIN a la vez y la base frena a la segunda (P2002 en venueId+pin): 409 «PIN no disponible»', async () => {
     mockStaffVenueFindMany.mockResolvedValue([fila('venue-1')])
-    mockStaffVenueUpdate.mockRejectedValue(
+    mockStaffVenueUpdateMany.mockRejectedValue(
       new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
         code: 'P2002',
         clientVersion: 'test',
@@ -198,7 +199,7 @@ describe('Invitación: PINs de asignaciones existentes', () => {
 
   it('un P2002 de OTRO único no se disfraza de PIN no disponible', async () => {
     mockStaffVenueFindMany.mockResolvedValue([fila('venue-1')])
-    mockStaffVenueUpdate.mockRejectedValue(
+    mockStaffVenueUpdateMany.mockRejectedValue(
       new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
         code: 'P2002',
         clientVersion: 'test',
@@ -206,5 +207,21 @@ describe('Invitación: PINs de asignaciones existentes', () => {
       }),
     )
     await expect(aceptar('1234')).rejects.toMatchObject({ code: 'P2002' })
+  })
+
+  it('la escritura va condicionada a lo que se leyó (activa, marca de cupo, PIN y rol)', async () => {
+    mockStaffVenueFindMany.mockResolvedValue([fila('venue-1', { pin: '4821' })])
+    await aceptar()
+    const where = mockStaffVenueUpdateMany.mock.calls[0][0].where
+    expect(where).toEqual({ id: 'sv-venue-1', active: true, deactivatedBySeatCap: false, pin: '4821', role: StaffRole.WAITER })
+  })
+
+  it('el dueño la apagó mientras se aceptaba (la fila ya no es la que se leyó): 409, vuelve a intentar', async () => {
+    mockStaffVenueFindMany.mockResolvedValue([fila('venue-1', { pin: '4821' })])
+    mockStaffVenueUpdateMany.mockResolvedValue({ count: 0 })
+    await expect(aceptar()).rejects.toMatchObject({
+      statusCode: 409,
+      message: 'Tu acceso a esta sucursal cambió mientras aceptabas la invitación. Vuelve a intentarlo.',
+    })
   })
 })
