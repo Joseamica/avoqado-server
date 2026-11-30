@@ -299,6 +299,28 @@ describe('switchUserByPin — cierres de la auditoría (2026-08-30)', () => {
     )
   })
 
+  it('🔴 al cruzar de sucursal, quien entrega la tablet tiene que estar dado de alta y activo AQUÍ (lo mismo que pide la renovación)', async () => {
+    // Codex r2 (30-nov): un dueño sólo por organización, o con su acceso a esta sucursal desactivado, no podía renovar
+    // hacia aquí, pero sí entregar la tablet aquí. Ahora se le pide la misma membresía directa y activa.
+    mockPrisma.session.findUnique.mockResolvedValue({
+      id: SESION_ACTUAL,
+      staffId: 'staff_dueno',
+      venueId: 'otro_venue',
+      deviceId: APARATO,
+      revokedAt: null,
+      authMethod: AuthMethod.PASSWORD,
+    })
+    mockPrisma.staffVenue.findFirst.mockResolvedValueOnce(null) // la membresía del saliente aquí: no hay
+
+    await expect(llamar()).rejects.toThrow()
+    expect(mockPrisma.staffVenue.findFirst).toHaveBeenNthCalledWith(1, {
+      where: { staffId: 'staff_dueno', venueId: VENUE, active: true, staff: { active: true } },
+      select: { id: true },
+    })
+    expect(revokeSessionMock).not.toHaveBeenCalled()
+    expect(createSessionMock).not.toHaveBeenCalled()
+  })
+
   it.each(['SUSPENDED', 'ADMIN_SUSPENDED', 'CLOSED'])('🔴 [P1] un venue %s no puede acuñar tokens nuevos por PIN', async estado => {
     // Yo leía `venue.status` en el `select` y no lo comparaba con nada. El login móvil sí lo
     // aplica (`pickOperationalVenueForLogin`), así que un local cortado por falta de pago no

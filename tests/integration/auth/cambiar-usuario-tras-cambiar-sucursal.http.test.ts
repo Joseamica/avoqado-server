@@ -10,7 +10,7 @@
  * el PIN de alguien de la B → 200, y la sesión de quien entra queda en la B. La sesión del dueño se queda anotada en la A.
  */
 import type { Server } from 'http'
-import { StaffRole } from '@prisma/client'
+import { OrgRole, StaffRole } from '@prisma/client'
 import bcrypt from 'bcryptjs'
 import request from 'supertest'
 import app from '@/app'
@@ -96,4 +96,35 @@ it('entra en una sucursal, se cambia a la otra y «Cambiar usuario» con el PIN 
   expect({ status: relevo.status, error: relevo.status === 200 ? null : relevo.body }).toEqual({ status: 200, error: null })
   const sesionDelGerente = await prisma.session.findFirstOrThrow({ where: { staffId: gerenteId, revokedAt: null } })
   expect(sesionDelGerente).toMatchObject({ venueId: otra, deviceId: APARATO })
+})
+
+it('un dueño SÓLO por organización (sin alta en la otra sucursal) no entrega la tablet allá: lo mismo que la renovación', async () => {
+  // Codex r2: `requireVenueMembership` lo deja pasar por ser dueño de la organización, pero no podría renovar hacia la B.
+  const correo = `org-${CORREO}`
+  const duenoOrg = (
+    await prisma.staff.create({
+      data: { email: correo, firstName: 'Dueño', lastName: 'Org', password: await bcrypt.hash(CONTRASENA, 4), emailVerified: true, active: true },
+    })
+  ).id
+  try {
+    await prisma.staffOrganization.create({ data: { staffId: duenoOrg, organizationId: orgId, role: OrgRole.OWNER, isActive: true, isPrimary: true } })
+    await prisma.staffVenue.create({ data: { staffId: duenoOrg, venueId: venueA, role: StaffRole.OWNER, active: true } })
+    const aparato = `${APARATO}-org`
+    const login = await request(server).post('/api/v1/mobile/auth/login').set('X-Device-Id', aparato).send({ email: correo, password: CONTRASENA })
+    expect(login.status).toBe(200)
+
+    const relevo = await request(server)
+      .post(`/api/v1/mobile/venues/${venueB}/auth/switch-user`)
+      .set('Authorization', `Bearer ${login.body.accessToken}`)
+      .set('X-Device-Id', aparato)
+      .send({ pin: PIN_DEL_GERENTE })
+
+    expect(relevo.status).toBe(401)
+    expect(await prisma.session.count({ where: { staffId: gerenteId, venueId: venueB, deviceId: aparato } })).toBe(0)
+  } finally {
+    await prisma.session.deleteMany({ where: { staffId: duenoOrg } })
+    await prisma.staffVenue.deleteMany({ where: { staffId: duenoOrg } })
+    await prisma.staffOrganization.deleteMany({ where: { staffId: duenoOrg } })
+    await prisma.staff.deleteMany({ where: { id: duenoOrg } })
+  }
 })

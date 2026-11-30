@@ -96,7 +96,7 @@ export async function switchUserByPin(params: SwitchUserParams) {
   // (`requireVenueMembership`), así que relevar aquí es lo mismo que ya podía hacer renovando.
   const saliente = await prisma.session.findUnique({
     where: { id: sesionActualId },
-    select: { id: true, venueId: true, deviceId: true, revokedAt: true, authMethod: true },
+    select: { id: true, staffId: true, venueId: true, deviceId: true, revokedAt: true, authMethod: true },
   })
   if (!saliente || saliente.revokedAt !== null || (saliente.authMethod === AuthMethod.PIN && saliente.venueId !== venueId)) {
     logger.warn(`🔐 [SWITCH-USER] Relevo rechazado: sesión saliente inválida | venue=${venueId}`)
@@ -122,6 +122,20 @@ export async function switchUserByPin(params: SwitchUserParams) {
   if (saliente.deviceId !== aparato) {
     logger.warn(`🔐 [SWITCH-USER] Relevo rechazado: el aparato no coincide con el de la sesión | venue=${venueId}`)
     throw new AuthenticationError(ERROR_GENERICO)
+  }
+
+  // Si el relevo cruza de sucursal (sesión de contraseña que nació en otra), quien entrega la tablet tiene que estar
+  // dado de alta y activo AQUÍ: lo mismo que exige la renovación para cambiarse de sucursal. `requireVenueMembership`
+  // deja pasar también al dueño sólo por organización, y ése no puede renovar hacia aquí (Codex r2, 30-nov).
+  if (saliente.venueId !== venueId) {
+    const miembroAqui = await prisma.staffVenue.findFirst({
+      where: { staffId: saliente.staffId, venueId, active: true, staff: { active: true } },
+      select: { id: true },
+    })
+    if (!miembroAqui) {
+      logger.warn(`🔐 [SWITCH-USER] Relevo rechazado: quien entrega la tablet no está activo en esta sucursal | venue=${venueId}`)
+      throw new AuthenticationError(ERROR_GENERICO)
+    }
   }
 
   // Mismo patrón que el checador (`identifyByPin`): acotado a ESTE venue, con el acceso y la
