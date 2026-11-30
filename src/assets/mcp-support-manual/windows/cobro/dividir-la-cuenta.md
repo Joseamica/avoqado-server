@@ -22,7 +22,7 @@ keywords:
 
 ## Antes de empezar
 
-En el carrito de *Cobrar*, usa *Dividir importe* para cobrar por separado. Para una cuenta de *Mesas*, abre la mesa y toca *Pagar*. Si en la pantalla ves *Monto*, puedes escribir tu abono y elegir la forma de pago ahí mismo.
+En el carrito de *Cobrar*, usa *Dividir importe* para cobrar por separado. Para una cuenta de *Mesas*, abre la mesa y toca *Pagar*. Escribe la parte en *Monto de este pago* y elige la forma. Para cobrar esa parte y dejar abierta la mesa, toca *Cobrar abono*. Para liquidarla, elige cómo se paga todo hasta que *Por pagar* llegue a $0.00 y toca *Finalizar cobro*.
 
 ## Pasos
 

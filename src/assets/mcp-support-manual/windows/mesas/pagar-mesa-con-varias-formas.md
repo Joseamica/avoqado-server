@@ -10,10 +10,9 @@ requiredPermissions:
 featureCode: TABLE_SERVICE
 gateKind: FEATURE
 money: true
-versionMin: 2.25.64
-deviceTested: 2026-11-29
+versionMin: 2.25.65
 sourceRepo: avoqado-android
-sourceRef: 5028b453012224a9caccf4706113cf919526606a
+sourceRef: 12d5f9d12ce553bc114906d83a4a998d70f2c535
 keywords:
   - pagar mixto
   - efectivo y tarjeta
@@ -21,35 +20,47 @@ keywords:
   - no quiero dividir
   - pagar con dos formas
   - vales y tarjeta
+  - finalizar cobro
+  - cobrar abono
+  - por pagar
+  - saldo de la mesa
+  - recibí en efectivo
+  - cuánto devuelvo
+  - cambio de billete
+  - borrar monto
+  - quitar pago
+  - no me deja cobrar efectivo
 ---
 
 ## Antes de empezar
 
-Abre la cuenta desde *Mesas*. Para cobrar en partes hace falta internet. Si aún hay productos sin enviar, toca *Enviar* antes de abrir el cobro.
+Desde *Mesas*, abre la cuenta y toca *Pagar*. Si aún hay productos sin enviar, toca *Enviar*. Si el cliente deja propina, puedes agregarla antes de elegir cómo se paga. En una PC o tablet ancha la pantalla tiene tres columnas: a la izquierda la *Orden* y los *Pagos*, al centro el teclado y a la derecha *¿Cómo paga?*. En pantallas angostas abajo salen *Efectivo*, *Tarjeta* y *Otro método*, y los métodos de tu negocio están dentro de *Otro método*.
 
 ## Pasos
 
-1. En *Mesas*, abre la cuenta y toca *Pagar*. Si aparece la propina, el porcentaje se calcula sobre el total de la cuenta. También puedes ponerla después con *+ Agregar propina*.
-2. En *Monto*, escribe cuánto van a pagar ahora. Para cobrar el saldo completo, deja el monto sugerido. El monto de *Tarjeta* u *Otro método* puede ser hasta el importe de *Por pagar*.
-3. Elige *Efectivo* (F5), *Tarjeta* (F4) u *Otro método*. Para *Tarjeta*, selecciona la terminal y completa el cobro ahí.
-4. Para *Efectivo*, revisa el dinero en *Monto recibido* y el *Cambio*. Puedes confirmar con F5. Para cubrir todo el saldo, también puedes tocar la sugerencia que coincide con lo recibido.
-5. Después de cada abono, mira *Pagos* y *Por pagar* en la misma pantalla. Usa el nuevo saldo para registrar la siguiente parte. Si diste cambio, toca *Entendido* en el aviso de *Cambio*.
-6. Cuando la cuenta quede pagada, el POS muestra el resultado final. El recibo de la cuenta desglosa los pagos.
+1. Escribe en *Monto de este pago* la parte que paga el cliente (también con el teclado de la PC) o toca *Todo lo que falta*. *C* limpia lo que escribes y Retroceso quita el último dígito.
+2. Si te dan un billete mayor, toca el billete en la cuarta columna del teclado (por ejemplo *Recibí $50*) o la casilla *Recibí en efectivo* y escribe cuánto te dieron. La casilla dice *Devuelve* o *Falta*.
+3. Toca *Efectivo* (F5), o *Tarjeta* (F4) y la terminal, o el método de tu negocio en *¿Cómo paga?*. El pago queda en *Pagos* con un lápiz, todavía sin cobrar, y *Por pagar* baja.
+4. Para cobrar sólo esa parte y dejar la mesa abierta, toca *Cobrar abono* debajo de *Por pagar*. Si fue efectivo con cambio, la pantalla dice *Entrega el cambio*: entrégalo y toca *Listo*.
+5. Para cobrar todo junto, agrega los demás pagos hasta que *Por pagar* diga $0.00 y toca *Finalizar cobro* (F12). Espera mientras dice *Cobrando…*; si hay tarjeta, la terminal la pedirá.
+6. Al terminar se abre el recibo. Si varias personas pagaron en efectivo, sale el cambio de cada pago, por ejemplo *$10.00 a quien pagó $40.00 con $50.00*. Entrégalos y toca *Listo*.
 
 ## Problemas frecuentes
 
-- Si ya elegiste cuánto abonar y el cliente te entrega más efectivo, captura lo que te entregó en *Monto recibido*. El POS aplica el importe del abono que elegiste y muestra el *Cambio*.
-- Si tu negocio tiene redondeo, los abonos en efectivo van exactos. Para liquidar en efectivo, fíjate en el importe que dice *Efectivo*. El total de la cuenta sigue exacto y el recibo muestra el *Redondeo* en su propio renglón cuando esta caja tiene el dato.
-- Si la mesa ya tiene un abono, en esta pantalla elige efectivo, tarjeta bancaria u otro método disponible. El saldo de una tarjeta de regalo no está disponible aquí después de un abono.
-- Si el monto o el método elegido no admite toda la propina, usa *Quitar la propina* para continuar sin ella o *Elegir otra forma*.
-- Si ves *Esperando que suba el pago anterior*, espera a que se confirme antes de cobrar otro. Si aparece *Revisar*, ábrelo y pide al gerente que revise el cobro.
-- Si otra caja abona a la misma cuenta, revisa *Por pagar* antes de cobrar. En *Pagos* verás cuánto se aplicó a la cuenta. El nombre del método puede ser genérico. *Recibió* y *Cambio* aparecen cuando esta caja tiene esos datos.
-- Si aparece que un cobro anterior con tarjeta sí pasó, revisa *Pagos*. Si quedó duplicado, pide al gerente revisar el cobro y hacer el reembolso que corresponda.
-- Si ya recibiste una transferencia mayor al saldo, revisa lo recibido con el gerente. Una transferencia ya recibida puede quedar registrada por su importe completo.
-- Si cierras el POS antes de cobrar la propina, tendrás que capturarla de nuevo.
-- El recibo final impreso por el POS desglosa la cuenta. El recibo digital se comparte por pago. Para una tarjeta aprobada, usa *Imprimir comprobante de la tarjeta* mientras el cobro siga abierto en el POS. Si el POS sigue leyendo la cuenta, *Reintentar* vuelve a consultar el saldo. Después puedes revisar qué recibo permite imprimir el historial de la terminal.
-- En el carrito de *Cobrar*, el botón para pagar en partes se llama *Dividir importe*.
+- *¿Qué es Saldo de la mesa?* Si preparas $20 de una mesa de $120, *Por pagar* dice $100 y arriba aparece *Saldo de la mesa* con los $120 que la mesa debe todavía, hasta que cobres.
+- *Cobré un abono y el cliente se fue*. La mesa queda abierta con lo que falta y el pago dice ✓ *Pagado*. Puedes salir y volver a *Pagar*; si no tocaste *Listo*, el aviso del cambio sigue ahí.
+- *Quiero poner $20 pero la cuenta trae $20 de propina*. En una cuenta de $100 de consumo más $20 de propina, puedes preparar $20 en efectivo y $100 con tarjeta. La tarjeta cubre los $80 de consumo restantes y los $20 de propina. Revisa los pagos antes de finalizar.
+- *No me deja tocar Efectivo*. Revisa la casilla *Recibí en efectivo*: si dice *Falta*, lo que escribiste es menos que el pago. Corrígelo o toca otro billete. Para cobrar el importe exacto, toca la casilla y bórrala con *C*.
+- *Dos personas pagaron en efectivo y no sé a quién le toca el cambio*. *Entrega el cambio de cada pago* lista un cambio por persona con lo que pagó y con cuánto pagó. Entrega cada uno y toca *Listo*.
+- *Me equivoqué en un pago*. Si tiene el lápiz, tócalo para cambiar el monto o quitarlo. Si ya dice *Pagado*, toca la fila para abrir su detalle. Quien tenga permiso para reembolsar puede tramitar la devolución desde el detalle del pago.
+- *La terminal rechazó la tarjeta después de cobrar el efectivo*. Revisa los pagos y *Por pagar*. El efectivo que ya dice *Pagado* cuenta como abono. Elige cómo cubrir lo que todavía debe la mesa.
+- *Otra caja ya recibió dinero de esta mesa*. Revisa los pagos y el saldo que trae el POS antes de cobrar lo que preparaste.
+- Si tu negocio tiene redondeo, los abonos parciales en efectivo van exactos. Al liquidar en efectivo, revisa la línea de *Redondeo* y el importe que debes recibir; la casilla *Recibí* calcula el cambio contra ese importe.
+- Si la mesa ya tiene abonos, usa una de las formas habilitadas para el saldo restante. Una tarjeta de regalo se canjea desde *Otro método* cuando esté disponible.
+- Para una tarjeta aprobada, *Imprimir comprobante de la tarjeta* imprime su comprobante individual. El recibo final impreso desglosa los pagos de la cuenta. El recibo digital se comparte por pago.
 
 ## Sin internet
 
-Si la cuenta se puede cobrar sin conexión, paga el saldo completo con una sola forma disponible. Si el POS dice que guardó un cobro y falta confirmarlo, espera a que vuelva la conexión y verifica *Pagos* antes de volver a cobrar.
+El POS conserva en este aparato los pagos que agregaste. Para cobrar varias partes o enviar una tarjeta a la terminal, espera a que vuelva la conexión: el botón *Tarjeta* se ve apagado (en pantallas anchas dice *Necesita internet*). Si esta mesa admite efectivo sin red, puedes cobrar todo el saldo en un solo pago en efectivo y tocar *Finalizar cobro*.
+
+Si el POS indica que el pago quedó guardado y falta confirmar el saldo, espera la confirmación. *Volver a consultar* revisa el saldo de la mesa. Si aparece *Revisar*, abre el aviso y pide al gerente revisar ese pago antes de volver a cobrarlo.

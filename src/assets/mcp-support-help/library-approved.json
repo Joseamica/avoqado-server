@@ -115,7 +115,7 @@
       ]
     },
     "android/cobro/dividir-la-cuenta": {
-      "sha256": "2fcc66d96661f5b73cb9ed98607b0b63d218989c800ab10b064aca7c40ea458f",
+      "sha256": "c0e481f1a00ebc57d695f7bc4e537be99f62f785ff2b650a1af1aa0a96e4803d",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -229,15 +229,6 @@
       "sha256": "89889d14504557cb01b7f4865f1e1ea3bcfa97fb360b33b49beca6f8966c9485",
       "requiredPermissions": [
         "tables:read"
-      ],
-      "featureCode": "TABLE_SERVICE",
-      "gateKind": "FEATURE"
-    },
-    "android/mesas/pagar-mesa-con-varias-formas": {
-      "sha256": "bc05edd914b5d49f2c04504377d57e906e5e6027a665971aab5ae09675859000",
-      "requiredPermissions": [
-        "tables:read",
-        "payments:create"
       ],
       "featureCode": "TABLE_SERVICE",
       "gateKind": "FEATURE"
@@ -1447,7 +1438,7 @@
       ]
     },
     "windows/cobro/dividir-la-cuenta": {
-      "sha256": "1280d6967107d01338e57d6a9d99ec599f450f83a73ea95e8e7212a181c17997",
+      "sha256": "e2eba1871e078084d6cdc81fb76fe91c6bee9011d83635c79410975e00c15917",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -1560,15 +1551,6 @@
       "sha256": "5f67bcf89609fedc4643637712d13d8ffcae427214c1c7a6150ee5114c610d04",
       "requiredPermissions": [
         "tables:read"
-      ],
-      "featureCode": "TABLE_SERVICE",
-      "gateKind": "FEATURE"
-    },
-    "windows/mesas/pagar-mesa-con-varias-formas": {
-      "sha256": "b12cbe4b23ab7a37973372a92c18caec0b200bf751db97b7f5bca1fdc9f0e5c1",
-      "requiredPermissions": [
-        "tables:read",
-        "payments:create"
       ],
       "featureCode": "TABLE_SERVICE",
       "gateKind": "FEATURE"
