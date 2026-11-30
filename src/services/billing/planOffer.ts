@@ -240,7 +240,7 @@ const NOMBRE_VALIDO = /^[\p{L}\p{N}][\p{L}\p{N} .+\-]*$/u
  */
 export function problemasDeLaOferta(
   entrada: PlanOfferInput,
-  vigente: PlanOfferDefinition = ofertaDeRespaldo(),
+  vigente: PlanOfferDefinition = ofertaDeRespaldo(), // los llamadores de producción pasan la vigente REAL
 ): { path: string; message: string }[] {
   const problemas: { path: string; message: string }[] = []
 

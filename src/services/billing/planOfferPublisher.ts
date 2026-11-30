@@ -277,8 +277,8 @@ export async function publicarVersion(
   if (!(await planesEditablesPrendidos())) throw apagado()
 
   // 1. La entrada, que haya cambios, la revisión y que no haya otra pendiente.
-  const datos = validarEntrada(entrada)
   const vigente = await ofertaVigente()
+  const datos = validarEntrada(entrada, vigente.definition)
   const nueva = definicionDesdeEntrada(datos, vigente.definition)
   if (!cambiosEntre(vigente.definition, nueva).length)
     throw new BadRequestError('La oferta que mandaste es igual a la vigente: no hay nada que publicar.', 'PLAN_OFFER_UNCHANGED')

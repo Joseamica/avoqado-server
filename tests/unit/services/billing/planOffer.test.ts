@@ -452,6 +452,18 @@ describe('features en la entrada (Task 6)', () => {
     const e = conListas({ PRO: pro.filter(c => c !== 'GIFT_CARDS') })
     expect(problemasDeLaOferta(e)).toEqual([{ path: 'FREE.features', message: 'Las funciones de cada plan todavía no se pueden cambiar.' }])
   })
+  it('contra una vigente que ya guarda listas: la igual no da problema y una distinta sí', () => {
+    const v = versionUno() as any
+    const listas = { FREE: [] as string[], PRO: pro.filter(c => c !== 'GIFT_CARDS'), PREMIUM: [...premium] }
+    v.FREE.features = listas.FREE
+    v.PRO.features = listas.PRO
+    v.PREMIUM.features = listas.PREMIUM
+    const igual = entradaDesdeDefinicion(v)
+    expect(problemasDeLaOferta(igual, v)).toEqual([])
+    const distinta = entradaDesdeDefinicion(v)
+    distinta.PRO.features = [...pro]
+    expect(problemasDeLaOferta(distinta, v).map(x => x.message)).toContain('Las funciones de cada plan todavía no se pueden cambiar.')
+  })
   it('cada mensaje sale con su path', () => {
     const p = problemasDeLaOferta(
       conListas({ FREE: ['CHATBOT', 'CHATBOT'], PRO: [...pro, 'NO_EXISTE', 'AUTO_REORDER'], PREMIUM: premium.filter(c => c !== 'AUTO_REORDER' && c !== 'INVENTORY_TRACKING') }),

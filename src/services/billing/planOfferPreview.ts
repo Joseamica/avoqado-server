@@ -110,10 +110,10 @@ export const desfasada = (details?: Record<string, unknown>) =>
 // ---------------------------------------------------------------------------------------------------------------------
 
 /** La forma (`planOfferInput`) y luego las reglas (`problemasDeLaOferta`): con cualquier problema, 400 `PLAN_OFFER_INVALID`. */
-export function validarEntrada(entrada: unknown): PlanOfferInput {
+export function validarEntrada(entrada: unknown, vigente: PlanOfferDefinition): PlanOfferInput {
   const forma = planOfferInput.safeParse(entrada)
   const issues = forma.success
-    ? problemasDeLaOferta(forma.data)
+    ? problemasDeLaOferta(forma.data, vigente)
     : forma.error.issues.map(issue => ({ path: issue.path.join('.'), message: issue.message }))
   if (!forma.success || issues.length) {
     throw new BadRequestError('Hay datos de la oferta que hay que corregir antes de publicar.', 'PLAN_OFFER_INVALID', { issues })
@@ -270,8 +270,8 @@ export async function estadoDeLaOferta(): Promise<EstadoDeLaOferta> {
 
 /** Lo que publicar haría con esta `entrada`. Valida igual que publicar y NO escribe (tampoco pide el interruptor). */
 export async function vistaPreviaDeLaOferta(entrada: unknown): Promise<VistaPrevia> {
-  const datos = validarEntrada(entrada)
   const vigente = await ofertaVigente()
+  const datos = validarEntrada(entrada, vigente.definition)
   const nueva = definicionDesdeEntrada(datos, vigente.definition)
   const campanas = await campanasQueBloquean(prisma, vigente.definition, nueva)
   return {
