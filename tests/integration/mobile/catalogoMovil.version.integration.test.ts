@@ -7,6 +7,7 @@
  */
 import prisma from '@/utils/prismaClient'
 import { listProducts } from '@/controllers/mobile/product.mobile.controller'
+import * as catalogo from '@/services/mobile/catalogoMovil.cache'
 import { vaciarCacheDelCatalogoMovil, versionDelCatalogoMovil } from '@/services/mobile/catalogoMovil.cache'
 import { createProductWithVariants } from '@/services/product-variants/productGroup.service'
 import { crearNegocio, NegocioDePrueba } from '../product-variants/fixtures'
@@ -294,5 +295,33 @@ describe('D6 — versión del catálogo del POS', () => {
     const cuarta = await listar(n.venueId)
     // 1 kg de harina / 0.6 kg por pieza = 1 pieza disponible: la receta se recalculó con el insumo nuevo.
     expect(cuarta.data.find((p: any) => p.id === productoId).availableQuantity).toBe(1)
+  })
+
+  it('D2 (Codex catalogo-r2 #3): un extra ligado y desligado mientras se arma la copia no se queda en ella', async () => {
+    const extra = await prisma.modifierGroup.create({
+      data: { venueId: n.venueId, name: `Extra ${t()}`, modifiers: { create: [{ name: 'Chispas', price: 5 }] } },
+    })
+    try {
+      // Entre la huella y los productos el negocio liga el extra; ya armada la copia, lo desliga: la huella vuelve a ser la misma.
+      const original = catalogo.versionDelCatalogoMovil
+      let huellaDeAntes: string | null = null
+      jest.spyOn(catalogo, 'versionDelCatalogoMovil').mockImplementationOnce(async venueId => {
+        huellaDeAntes = await original(venueId)
+        await prisma.productModifierGroup.create({ data: { productId: productoId, groupId: extra.id, displayOrder: 9 } as any })
+        return huellaDeAntes
+      })
+      const conExtra = await listar(n.venueId)
+      expect(conExtra.data.find((p: any) => p.id === productoId).modifierGroups.map((m: any) => m.groupId)).toContain(extra.id)
+      await prisma.productModifierGroup.deleteMany({ where: { productId: productoId, groupId: extra.id } })
+      expect(await versionDelCatalogoMovil(n.venueId)).toBe(huellaDeAntes)
+
+      const despues = await listar(n.venueId)
+      expect(despues.data.find((p: any) => p.id === productoId).modifierGroups.map((m: any) => m.groupId)).not.toContain(extra.id)
+    } finally {
+      jest.restoreAllMocks()
+      await prisma.productModifierGroup.deleteMany({ where: { groupId: extra.id } })
+      await prisma.modifier.deleteMany({ where: { groupId: extra.id } })
+      await prisma.modifierGroup.deleteMany({ where: { id: extra.id } })
+    }
   })
 })

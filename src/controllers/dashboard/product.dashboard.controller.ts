@@ -5,6 +5,13 @@ import logger from '../../config/logger'
 import { toLegacyProductPayload } from '../../utils/legacyProductPayload'
 import { resolveLegacyCatalogActor } from '../../services/master-catalog/catalogGovernance.service'
 import { estadoIvaPorProducto } from '../../services/fiscal/encendidoIva.service'
+import { Prisma } from '@prisma/client'
+import {
+  catalogoMovilCacheado,
+  guardarCatalogoMovil,
+  leerConSuVersion,
+  versionDelCatalogoMovil,
+} from '../../services/mobile/catalogoMovil.cache'
 
 /**
  * Cómo lee la query el listado de productos. La terminal arma con esto su llave de caché (D20): una opción nueva aquí entra
@@ -24,12 +31,15 @@ export const opcionesDelListadoDeProductos = (req: Request) => {
   }
 }
 
+/** El `message` del listado: lo escriben igual el panel, la TPV y su copia. */
+export const mensajeDelListado = (venueId: string) => `Products for venue ${venueId}`
+
 /**
  * Cuerpo común del listado de productos: lo usan el panel (`getProductsHandler`) y la terminal
  * (`menu.tpv.controller.getProducts`, que le suma `catalogAt`). Devuelve el sobre
  * `{ message, data, correlationId }` tal cual lo responde el panel.
  */
-export const buildProductsListResponse = async (req: Request) => {
+export const buildProductsListResponse = async (req: Request, db?: Prisma.TransactionClient) => {
   const { venueId } = req.params
   const { categoryId, orderBy } = req.query
   const correlationId = (req as any).correlationId
@@ -44,13 +54,38 @@ export const buildProductsListResponse = async (req: Request) => {
     orderBy: orderBy || 'displayOrder',
   })
 
-  const products = await productService.getProducts(venueId, opciones)
+  const products = await productService.getProducts(venueId, opciones, db)
 
   return {
-    message: `Products for venue ${venueId}`,
+    message: mensajeDelListado(venueId),
     data: products.map(toLegacyProductPayload),
     correlationId,
   }
+}
+
+/**
+ * El listado con su copia: la TPV (D20, 10-nov) y el panel (D2, 30-nov) arman el MISMO `data` con
+ * `buildProductsListResponse`, así que comparten copia por combinación de la query. Si la huella del catálogo no cambió, se
+ * entrega el `data` ya en JSON (armar el de un negocio de ~1,000 productos retenía el hilo único ~0.7 s, 39 veces en 4 días sólo desde el
+ * panel). Si no hay huella, devuelve el `body` para responder como antes, sin guardar nada.
+ */
+export const listadoConCopia = async (
+  req: Request,
+): Promise<{ dataJson: string } | { body: Awaited<ReturnType<typeof buildProductsListResponse>> }> => {
+  const { venueId } = req.params
+  // Nunca choca con la llave del POS (el venueId suelto).
+  const llave = JSON.stringify(['lista', venueId, opcionesDelListadoDeProductos(req)])
+  const version = await versionDelCatalogoMovil(venueId)
+  const cacheado = version ? catalogoMovilCacheado(llave, version) : undefined
+  if (cacheado !== undefined) return { dataJson: cacheado }
+  // D2: la huella y los productos de una sola foto; la copia se guarda con la huella de ESA foto.
+  const { version: deLaFoto, valor: body } = version
+    ? await leerConSuVersion(venueId, db => buildProductsListResponse(req, db))
+    : { version: null, valor: await buildProductsListResponse(req) }
+  if (!deLaFoto) return { body }
+  const dataJson = JSON.stringify(body.data, req.app?.get('json replacer'))
+  guardarCatalogoMovil(llave, deLaFoto, dataJson)
+  return { dataJson }
 }
 
 /**
@@ -58,8 +93,20 @@ export const buildProductsListResponse = async (req: Request) => {
  */
 export const getProductsHandler = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
-    const body = await buildProductsListResponse(req)
-    res.status(200).json(body)
+    const listado = await listadoConCopia(req)
+    if ('body' in listado) {
+      res.status(200).json(listado.body)
+      return
+    }
+    // Lo mismo que escribiría `res.status(200).json({ message, data, correlationId })`, sin volver a convertir `data`.
+    // Sin correlationId la llave no sale, como con `res.json`.
+    const cola = JSON.stringify({ correlationId: (req as any).correlationId }, req.app?.get('json replacer'))
+    res
+      .status(200)
+      .type('json')
+      .send(
+        `{"message":${JSON.stringify(mensajeDelListado(req.params.venueId))},"data":${listado.dataJson}${cola === '{}' ? '}' : `,${cola.slice(1)}`}`,
+      )
   } catch (error) {
     next(error)
   }

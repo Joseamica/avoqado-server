@@ -9,7 +9,7 @@
 import { NextFunction, Request, Response } from 'express'
 import prisma from '../../utils/prismaClient'
 import { archivarProductos, computeInventoryAvailability } from '../../services/dashboard/product.dashboard.service'
-import { Unit } from '@prisma/client'
+import { Prisma, Unit } from '@prisma/client'
 import logger from '../../config/logger'
 import { toLegacyProductPayload } from '../../utils/legacyProductPayload'
 import { productGroupInclude, withVariantFields } from '../../services/product-variants/variantPayload'
@@ -35,7 +35,12 @@ import { bloquearParaCambiarIva } from '../../services/fiscal/exclusionContable'
 import { registrarCambioDeIva } from '../../services/fiscal/encendidoIva.service'
 import { ajustarParejaAlProducto } from '../../services/commerce-channels/shopify/shopify.store.service'
 import { categoriaParaProductoSinCategoria } from '../../services/mobile/categoriaGeneral.service'
-import { catalogoMovilCacheado, guardarCatalogoMovil, versionDelCatalogoMovil } from '../../services/mobile/catalogoMovil.cache'
+import {
+  catalogoMovilCacheado,
+  guardarCatalogoMovil,
+  leerConSuVersion,
+  versionDelCatalogoMovil,
+} from '../../services/mobile/catalogoMovil.cache'
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -111,21 +116,26 @@ export async function listProducts(req: Request, res: Response, next: NextFuncti
     const version = await versionDelCatalogoMovil(venueId)
     let dataJson = version ? catalogoMovilCacheado(venueId, version) : undefined
     if (dataJson === undefined) {
-      const products = await prisma.product.findMany({
-        where: {
-          venueId,
-          active: true,
-          deletedAt: null,
-        },
-        include: productInclude,
-        orderBy: [{ category: { displayOrder: 'asc' } }, { displayOrder: 'asc' }, { name: 'asc' }],
-      })
+      const leer = (db: Prisma.TransactionClient) =>
+        db.product.findMany({
+          where: {
+            venueId,
+            active: true,
+            deletedAt: null,
+          },
+          include: productInclude,
+          orderBy: [{ category: { displayOrder: 'asc' } }, { displayOrder: 'asc' }, { name: 'asc' }],
+        })
+      // D2 (30-nov): la huella y los productos de una sola foto; la copia se guarda con la huella de ESA foto.
+      const { version: deLaFoto, valor: products } = version
+        ? await leerConSuVersion(venueId, leer)
+        : { version: null, valor: await leer(prisma) }
       const data = products.map(withAvailableQuantity)
       // `catalogAt` es aditivo y sólo vive en la raíz: `data` no cambia para las apps viejas.
-      if (!version) return res.json({ success: true, data, catalogAt })
+      if (!deLaFoto) return res.json({ success: true, data, catalogAt })
       // Con el mismo replacer de la app que usa `res.json` (app.ts): el cuerpo sale idéntico byte por byte.
       dataJson = JSON.stringify(data, req.app?.get('json replacer'))
-      guardarCatalogoMovil(venueId, version, dataJson)
+      guardarCatalogoMovil(venueId, deLaFoto, dataJson)
     }
 
     // Lo mismo que escribiría `res.json({ success: true, data, catalogAt })`, sin volver a convertir `data`.
