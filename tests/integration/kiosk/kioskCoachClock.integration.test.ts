@@ -141,3 +141,15 @@ it('la llave es (actionId, persona): el mismo actionId con el PIN de OTRA coach 
   await expect(checarCoachEnKiosco({ venueId, pin: PIN, actionId: pendiente })).resolves.toEqual(deLucia)
   await expect(checarCoachEnKiosco({ venueId, pin: PIN_MARTA, actionId: pendiente })).resolves.toEqual(deMarta)
 })
+
+it('r2 #2: las huellas de PIN malo son un CONJUNTO por actionId (base real: varias filas sin persona con el mismo actionId)', async () => {
+  const toque = randomUUID()
+  await expect(checarCoachEnKiosco({ venueId, pin: '0000', actionId: toque })).rejects.toMatchObject({ statusCode: 422 })
+  await expect(checarCoachEnKiosco({ venueId, pin: '0001', actionId: toque })).rejects.toMatchObject({ statusCode: 422 })
+  // Llega tarde el reenvío del primero.
+  await expect(checarCoachEnKiosco({ venueId, pin: '0000', actionId: toque })).rejects.toMatchObject({ statusCode: 422 })
+
+  const contados = await prisma.kioskCheckInAttempt.aggregate({ where: { venueId, scope: 'coach-pin-fail' }, _sum: { count: true } })
+  expect(contados._sum.count).toBe(2)
+  expect(await prisma.kioskCoachAction.count({ where: { actionId: toque, staffId: null } })).toBe(2)
+})

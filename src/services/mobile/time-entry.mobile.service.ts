@@ -393,11 +393,12 @@ export interface EntradaPorCerrar {
 /**
  * Cierra ESA entrada (la que leyó quien llama), no «la abierta de la persona», que para cuando se escribe puede ser otra
  * (Codex r3 #35 del kiosco). La usan la salida del POS (`clockOut`) y el Coach del kiosco (`kioskCoachClock`).
- * 🔴 Va SIEMPRE dentro de una transacción (`db` es su `tx`): son dos escrituras, la checada y su descanso (código r1 #8).
+ * 🔴 Va SIEMPRE dentro de una transacción (`db` es su `tx`): son varias escrituras, la checada y su descanso (código r1 #8).
  *
- * - Condicional: sólo si sigue sin salida y con el MISMO estado que se leyó. Si el cierre automático ganó, o empezó un
- *   descanso entre la lectura y aquí, no se pisa nada y devuelve false (quien llama decide qué decir).
- * - Un descanso abierto termina con la salida y cuenta en los minutos de descanso.
+ * - Condicional, con la condición de siempre del POS: la misma entrada, todavía sin salida (código r2 #18). Que otro aparato
+ *   termine o empiece el descanso entre la lectura y aquí no la rechaza. Si el cierre automático ganó, devuelve false.
+ * - En la misma transacción termina el descanso que esté abierto AL ESCRIBIR, y las horas salen de los descansos como
+ *   quedaron ya cerrados (no de lo que se leyó antes de escribir).
  * - Primero la checada y luego el descanso, como `endBreak` y la salida automática (al revés se trababan: hz:4c64c58b:D2).
  */
 export async function cerrarEntrada(
@@ -406,6 +407,26 @@ export async function cerrarEntrada(
   datos: { clockOutTime: Date; checkOutPhotoUrl?: string; latitude?: number; longitude?: number; accuracy?: number; note?: string },
 ): Promise<boolean> {
   const { clockOutTime, checkOutPhotoUrl, latitude, longitude, accuracy, note } = datos
+  // La nota se agrega a las que ya tenía.
+  const updatedNotes = note ? (entrada.notes ? `${entrada.notes}\n[Clock-out] ${note}` : note) : undefined
+
+  // 1. La checada (toma el candado de su fila: un fin o inicio de descanso de otro aparato espera a que esto termine).
+  const { count } = await db.timeEntry.updateMany({
+    where: { id: entrada.id, clockOutTime: null },
+    data: {
+      clockOutTime,
+      status: TimeEntryStatus.CLOCKED_OUT,
+      checkOutPhotoUrl,
+      clockOutLatitude: latitude,
+      clockOutLongitude: longitude,
+      clockOutAccuracy: accuracy,
+      ...(updatedNotes !== undefined && { notes: updatedNotes }),
+    },
+  })
+  if (count !== 1) return false
+  // 2. El descanso abierto en este momento termina con la salida.
+  await db.timeEntryBreak.updateMany({ where: { timeEntryId: entrada.id, endTime: null }, data: { endTime: clockOutTime } })
+  // 3. Las horas, con los descansos como quedaron.
   // ponytail: un turno con más de 1,000 descansos no existe; si existiera, sus minutos de descanso saldrían cortos.
   const breaks = await db.timeEntryBreak.findMany({
     where: { timeEntryId: entrada.id },
@@ -418,26 +439,7 @@ export async function cerrarEntrada(
   )
   const totalMinutes = (clockOutTime.getTime() - entrada.clockInTime.getTime()) / 60_000
   const totalHours = Number(((totalMinutes - breakMinutes) / 60).toFixed(2))
-  // La nota se agrega a las que ya tenía.
-  const updatedNotes = note ? (entrada.notes ? `${entrada.notes}\n[Clock-out] ${note}` : note) : undefined
-
-  const { count } = await db.timeEntry.updateMany({
-    where: { id: entrada.id, clockOutTime: null, status: entrada.status },
-    data: {
-      clockOutTime,
-      status: TimeEntryStatus.CLOCKED_OUT,
-      totalHours,
-      breakMinutes: Math.round(breakMinutes),
-      checkOutPhotoUrl,
-      clockOutLatitude: latitude,
-      clockOutLongitude: longitude,
-      clockOutAccuracy: accuracy,
-      ...(updatedNotes !== undefined && { notes: updatedNotes }),
-    },
-  })
-  if (count !== 1) return false
-  // Todo descanso abierto termina con la salida (ya contó en los minutos de arriba), también uno suelto de datos viejos.
-  await db.timeEntryBreak.updateMany({ where: { timeEntryId: entrada.id, endTime: null }, data: { endTime: clockOutTime } })
+  await db.timeEntry.update({ where: { id: entrada.id }, data: { totalHours, breakMinutes: Math.round(breakMinutes) } })
   return true
 }
 

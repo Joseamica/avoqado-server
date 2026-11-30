@@ -4626,6 +4626,8 @@ Servicios Tecnologicos Avo S.A. de C.V.`
       purchaseRef: string
       /** Clave de Resend (`creditpack-receipt:<purchaseId>`): un solo recibo por compra aunque se intente dos veces. */
       idempotencyKey?: string
+      /** La zona de la sucursal para la vigencia (kiosco r2 #23); sin ella, Ciudad de México, nunca la del proceso. */
+      timeZone?: string
     },
   ): Promise<boolean> {
     const logoUrl = 'https://avoqado.io/isotipo.svg'
@@ -4638,7 +4640,12 @@ Servicios Tecnologicos Avo S.A. de C.V.`
     const validityText = data.validUntilIso
       ? (() => {
           const d = new Date(data.validUntilIso)
-          return `Válido hasta ${d.toLocaleDateString('es-MX', { day: 'numeric', month: 'long', year: 'numeric' })}`
+          return `Válido hasta ${d.toLocaleDateString('es-MX', {
+            day: 'numeric',
+            month: 'long',
+            year: 'numeric',
+            timeZone: data.timeZone || 'America/Mexico_City',
+          })}`
         })()
       : 'Sin fecha de vencimiento'
 

@@ -206,7 +206,8 @@ const INVENTARIO: Record<string, number> = {
   'src/services/dashboard/cost-management.service.ts': 2,
   'src/services/dashboard/costRecalculationTrigger.service.ts': 2,
   'src/services/dashboard/creditPack.dashboard.service.ts': 4,
-  'src/services/dashboard/creditPack.public.service.ts': 4,
+  // 4 → 3 (2026-11-30, kiosco r2 #16): los nombres de la foto del recibo se leen en la entrega con `take` = ids pedidos.
+  'src/services/dashboard/creditPack.public.service.ts': 3,
   'src/services/dashboard/customer.dashboard.service.ts': 1,
   'src/services/dashboard/customerGroup.dashboard.service.ts': 2,
   'src/services/dashboard/discount.dashboard.service.ts': 2,

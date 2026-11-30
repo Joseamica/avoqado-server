@@ -22,13 +22,12 @@ import { Prisma, TimeEntryStatus } from '@prisma/client'
 import AppError, { BadRequestError, ConflictError, ValidationError } from '../../errors/AppError'
 import logger from '../../config/logger'
 import prisma from '../../utils/prismaClient'
-import { logAction } from '../dashboard/activity-log.service'
 import { AttendanceDisabledError } from '../dashboard/attendanceGate'
 import {
   anotarCierres,
   anotarSalidaQueNoSeUsoEn,
   cerrarSalidasOlvidadasDe,
-  limiteDelTurno,
+  limiteYSalidaDeSuHorario,
   type SalidaOlvidadaCerrada,
 } from '../shared/salidaOlvidada'
 import { conCandadoDeEntrada } from '../tpv/candadoDeEntrada'
@@ -102,7 +101,9 @@ async function identificar(venueId: string, pin: string, actionId: string, ahora
     const previas = await tx.kioskCoachAction.findMany({
       where: { actionId, venueId },
       select: { id: true, staffId: true, result: true },
-      take: 20, // una huella de PIN malo y, a lo más, una checada por coach que tocó en esos 2 min
+      // ponytail: las huellas de PIN malo de un actionId (vive 2 min en la D3) más una checada por coach. Si hubiera más de 50,
+      // un reenvío de una huella vieja contaría otra vez: el error es hacia el lado seguro (cuenta de más, nunca de menos).
+      take: 50,
     })
     const checadas = previas.filter(p => p.staffId !== null)
     if (checadas.length > 0) {
@@ -114,8 +115,8 @@ async function identificar(venueId: string, pin: string, actionId: string, ahora
       const suya = misma && checadas.find(c => c.staffId === misma.staffId)
       if (suya) return { tipo: 'repetida', resultado: suya.result as ResultadoCoach } as const
     }
-    const fallo = previas.find(p => p.staffId === null)
-    if (fallo && esHuella(fallo.result, huella)) return { tipo: 'pinMalo' } as const // el reenvío del MISMO PIN malo no cuenta
+    // Las huellas de PIN malo son un CONJUNTO por actionId (r2 #2): el reenvío de cualquiera de esos PIN malos no vuelve a contar.
+    if (previas.some(p => p.staffId === null && esHuella(p.result, huella))) return { tipo: 'pinMalo' } as const
 
     // 2. El tope, antes de comparar.
     const ventanas = await tx.kioskCheckInAttempt.findMany({
@@ -141,9 +142,9 @@ async function identificar(venueId: string, pin: string, actionId: string, ahora
       create: { venueId, scope: SCOPE, windowStart, count: 1 },
       update: { count: { increment: 1 } },
     })
-    // La huella del fallo (sin persona), para su reenvío. Las checadas de ese actionId no se tocan.
-    if (fallo) await tx.kioskCoachAction.update({ where: { id: fallo.id }, data: { result: { pinMalo: huella } } })
-    else await tx.kioskCoachAction.create({ data: { actionId, venueId, staffId: null, result: { pinMalo: huella } } })
+    // Una huella MÁS en el conjunto de ese actionId (sin persona), para su reenvío. Las demás y las checadas no se tocan. El
+    // candado de la sucursal (arriba) evita dos filas con la misma huella.
+    await tx.kioskCoachAction.create({ data: { actionId, venueId, staffId: null, result: { pinMalo: huella } } })
     return { tipo: 'pinMalo' } as const
   })
   // Los errores van DESPUÉS de la transacción: lanzarlos adentro desharía el fallo que se acaba de contar.
@@ -180,7 +181,6 @@ export async function checarCoachEnKiosco(args: {
     resultado: ResultadoCoach
     cerradas: SalidaOlvidadaCerrada[]
     nuevo: boolean
-    bitacora: Parameters<typeof logAction>[0] | null
   }
   try {
     hecho = await conCandadoDeEntrada(venueId, staffId, async tx => {
@@ -189,14 +189,20 @@ export async function checarCoachEnKiosco(args: {
       const ahora = reloj()
       const at = ahora.toISOString()
       const previo = await checadaGuardada(tx, actionId, venueId, staffId)
-      if (previo) return { resultado: previo, cerradas: [], nuevo: false, bitacora: null }
+      if (previo) return { resultado: previo, cerradas: [], nuevo: false }
 
       const venue = await tx.venue.findUnique({
         where: { id: venueId },
         select: {
           timezone: true,
           settings: {
-            select: { requireClockInPhoto: true, attendanceEnabled: true, salidaOlvidadaEnabled: true, salidaOlvidadaCorte: true },
+            select: {
+              requireClockInPhoto: true,
+              attendanceEnabled: true,
+              salidaOlvidadaEnabled: true,
+              salidaOlvidadaCorte: true,
+              rotatingShiftsEnabled: true,
+            },
           },
         },
       })
@@ -207,29 +213,47 @@ export async function checarCoachEnKiosco(args: {
       }
 
       // Una entrada de un día ya terminado la cierra la regla de salida olvidada, sólo en ESTA sucursal (r1 #3).
-      const cerradas = await cerrarSalidasOlvidadasDe(tx, staffId, ahora, 'KIOSCO', venueId)
-      const abierta = await tx.timeEntry.findFirst({
-        where: { staffId, venueId, status: { in: [TimeEntryStatus.CLOCKED_IN, TimeEntryStatus.ON_BREAK] }, clockOutTime: null },
-        select: { id: true, status: true, clockInTime: true, notes: true },
-        orderBy: { clockInTime: 'desc' },
-      })
+      const leerAbierta = () =>
+        tx.timeEntry.findFirst({
+          where: { staffId, venueId, status: { in: [TimeEntryStatus.CLOCKED_IN, TimeEntryStatus.ON_BREAK] }, clockOutTime: null },
+          select: { id: true, status: true, clockInTime: true, notes: true },
+          orderBy: { clockInTime: 'desc' },
+        })
+      // ¿Ya pasó su límite real (el de la regla, con su horario)? Un nocturno con horario todavía es su turno.
+      const vencida = async (e: { clockInTime: Date }) => {
+        const { limite } = await limiteYSalidaDeSuHorario(tx, {
+          staffId,
+          venueId,
+          clockInTime: e.clockInTime,
+          timezone: venue?.timezone,
+          rotativos: ajustes?.rotatingShiftsEnabled === true,
+          corte: ajustes?.salidaOlvidadaCorte ?? null,
+        })
+        return ahora >= limite
+      }
+      const reglaPrendida = ajustes?.salidaOlvidadaEnabled !== false
+      let cerradas = await cerrarSalidasOlvidadasDe(tx, staffId, ahora, 'KIOSCO', venueId)
+      let abierta = await leerAbierta()
+      // r2 #19: el cierre por salida olvidada se descarta si otro aparato cambió el estado entre su lectura y su escritura (un
+      // descanso que termina en el POS). Bajo el candado de la persona se reintenta UNA vez con la entrada releída.
+      if (abierta && reglaPrendida && (await vencida(abierta))) {
+        cerradas = [...cerradas, ...(await cerrarSalidasOlvidadasDe(tx, staffId, ahora, 'KIOSCO', venueId))]
+        abierta = await leerAbierta()
+      }
 
       let resultado: ResultadoCoach
-      let bitacora: Parameters<typeof logAction>[0] | null = null
       if (abierta) {
-        // El negocio apagó el cierre de salidas olvidadas y la entrada es de otro día: el kiosco no la cierra a la hora de hoy
-        // (sumaría la noche como trabajada) ni abre otra. Se cierra en el mostrador (r1 #5).
-        const vencida = ahora >= limiteDelTurno(abierta.clockInTime, venue?.timezone, null, ajustes?.salidaOlvidadaCorte)
-        if (ajustes?.salidaOlvidadaEnabled === false && vencida) {
+        // Una entrada vencida NUNCA se convierte en salida normal (sumaría la noche como trabajada): con el cierre automático
+        // apagado (r1 #5) o si el reintento tampoco la cerró (r2 #19), no se escribe nada y se cierra en el mostrador.
+        if (await vencida(abierta)) {
           return {
             resultado: { result: 'STALE_OPEN', firstName, at, staleStartedAt: abierta.clockInTime.toISOString() },
             cerradas,
             nuevo: false,
-            bitacora: null,
           }
         }
         if (!(await cerrarEntrada(tx, abierta, { clockOutTime: ahora }))) {
-          // Otro escritor (cierre automático, un descanso desde el POS) cambió ESA entrada entre la lectura y aquí.
+          // Otro escritor (el cierre automático, una salida desde el POS) cerró ESA entrada entre la lectura y aquí.
           throw new BadRequestError('Tu checada cambió mientras se registraba. Vuelve a poner tu PIN.', 'CHECADA_CAMBIO')
         }
         resultado = {
@@ -241,8 +265,24 @@ export async function checarCoachEnKiosco(args: {
         const vieja = cerradas.find(c => c.venueId === venueId)
         if (vieja) {
           resultado = { result: 'STALE_CLOSED', firstName, at, staleStartedAt: vieja.clockInTime.toISOString() }
-          // La misma evidencia que deja la salida del POS (la hora real de este intento), en ESTA transacción (r1 #6).
-          bitacora = (await anotarSalidaQueNoSeUsoEn(tx, { staffId, venueId, origen: 'KIOSCO', ahora })).bitacora
+          // La misma evidencia que deja la salida del POS (la hora real de este intento): la nota Y el asiento que lee el
+          // reporte, en ESTA transacción (r1 #6, r2 #6). Un reenvío con el mismo actionId encuentra todo ya escrito.
+          const asiento = (await anotarSalidaQueNoSeUsoEn(tx, { staffId, venueId, origen: 'KIOSCO', ahora })).bitacora
+          if (asiento) {
+            await tx.activityLog.create({
+              data: {
+                staffId: asiento.staffId ?? null,
+                venueId: asiento.venueId ?? null,
+                organizationId: null,
+                action: asiento.action,
+                entity: asiento.entity ?? null,
+                entityId: asiento.entityId ?? null,
+                data: asiento.data as Prisma.InputJsonValue,
+                ipAddress: null,
+                userAgent: null,
+              },
+            })
+          }
         } else {
           if (ajustes?.attendanceEnabled === false) throw new AttendanceDisabledError()
           await tx.timeEntry.create({
@@ -253,7 +293,7 @@ export async function checarCoachEnKiosco(args: {
         }
       }
       await tx.kioskCoachAction.create({ data: { actionId, venueId, staffId, result: resultado } })
-      return { resultado, cerradas, nuevo: true, bitacora }
+      return { resultado, cerradas, nuevo: true }
     })
   } catch (error) {
     // Dos peticiones de la misma coach con el mismo actionId en el mismo instante: la segunda choca con la llave
@@ -267,7 +307,6 @@ export async function checarCoachEnKiosco(args: {
   if (hecho.nuevo) {
     // Bitácoras fuera de la transacción (nunca la tumban).
     anotarCierres(hecho.cerradas)
-    if (hecho.bitacora) void logAction(hecho.bitacora)
   }
   logger.info(`✅ [KIOSCO · COACH] ${hecho.resultado.result}`, { venueId, nuevo: hecho.nuevo })
   return hecho.resultado

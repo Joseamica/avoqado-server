@@ -16,14 +16,22 @@ jest.mock('@/services/shared/salidaOlvidada', () => ({
   cerrarSalidasOlvidadasDe: jest.fn(),
   anotarCierres: jest.fn(),
   anotarSalidaQueNoSeUsoEn: jest.fn(),
+  limiteYSalidaDeSuHorario: jest.fn(),
 }))
 
 import { logAction } from '@/services/dashboard/activity-log.service'
-import { anotarCierres, anotarSalidaQueNoSeUsoEn, cerrarSalidasOlvidadasDe } from '@/services/shared/salidaOlvidada'
+import {
+  anotarCierres,
+  anotarSalidaQueNoSeUsoEn,
+  cerrarSalidasOlvidadasDe,
+  limiteDelTurno,
+  limiteYSalidaDeSuHorario,
+} from '@/services/shared/salidaOlvidada'
 import { checarCoachEnKiosco, DemasiadosIntentosError, TOPE_PIN_MALOS } from '@/services/mobile/kioskCoachClock.service'
 
 const cerrarOlvidadas = cerrarSalidasOlvidadasDe as jest.Mock
 const anotarNoUsada = anotarSalidaQueNoSeUsoEn as jest.Mock
+const limiteReal = limiteYSalidaDeSuHorario as jest.Mock
 
 const VENUE = 'venue-1'
 const STAFF = 'staff-1'
@@ -52,8 +60,15 @@ beforeEach(() => {
   prismaMock.timeEntry.updateMany.mockResolvedValue({ count: 1 })
   prismaMock.timeEntryBreak.findMany.mockResolvedValue([])
   prismaMock.timeEntryBreak.updateMany.mockResolvedValue({ count: 1 })
+  prismaMock.timeEntry.update.mockResolvedValue({} as any)
+  prismaMock.activityLog.create.mockResolvedValue({} as any)
   cerrarOlvidadas.mockResolvedValue([])
   anotarNoUsada.mockResolvedValue({ texto: 'nota', bitacora: { action: 'TIME_ENTRY_LATE_CLOCKOUT_NOT_USED' } })
+  // El límite real de un turno (con su horario): sin horario, el de la regla de fábrica.
+  limiteReal.mockImplementation(async (_db: unknown, e: any) => ({
+    limite: limiteDelTurno(e.clockInTime, e.timezone, null, e.corte),
+    deSuHorario: null,
+  }))
 })
 
 describe('PIN y tope de la sucursal', () => {
@@ -152,7 +167,7 @@ describe('actionId PRIMERO (r1 #2: el reenvío no gasta intentos de la sucursal)
     expect(prismaMock.kioskCoachAction.findMany).toHaveBeenCalledWith({
       where: { actionId: ACTION, venueId: VENUE },
       select: { id: true, staffId: true, result: true },
-      take: 20,
+      take: 50,
     })
     // El PIN se compara contra las personas con checada en ESE actionId (no entre todas).
     expect(prismaMock.staffVenue.findFirst).toHaveBeenCalledWith({
@@ -231,11 +246,25 @@ describe('actionId PRIMERO (r1 #2: el reenvío no gasta intentos de la sucursal)
 
     await expect(checar('8888')).rejects.toMatchObject({ statusCode: 422 })
     expect(prismaMock.kioskCheckInAttempt.upsert).toHaveBeenCalledTimes(2)
-    // La huella se actualiza al último PIN malo.
-    expect(prismaMock.kioskCoachAction.update).toHaveBeenCalledWith({
-      where: { id: 'kca-f' },
-      data: { result: { pinMalo: expect.any(String) } },
-    })
+    // r2 #2: una huella MÁS (el conjunto crece); la del primer PIN malo no se pisa.
+    expect(prismaMock.kioskCoachAction.create).toHaveBeenCalledTimes(2)
+    expect(prismaMock.kioskCoachAction.update).not.toHaveBeenCalled()
+  })
+
+  it('🔴 r2 #2: las huellas son un CONJUNTO: PIN malo A, PIN malo B y el reenvío tardío de A → cuentan 2, no 3', async () => {
+    const filas: Array<Record<string, unknown>> = []
+    prismaMock.kioskCoachAction.findMany.mockImplementation((async () => filas.map(f => ({ ...f }))) as any)
+    prismaMock.kioskCoachAction.create.mockImplementation(
+      (async ({ data }: any) => (filas.push({ id: `kca-${filas.length}`, ...data }), {})) as any,
+    )
+    prismaMock.staffVenue.findFirst.mockResolvedValue(null)
+
+    await expect(checar('1111')).rejects.toMatchObject({ statusCode: 422 })
+    await expect(checar('2222')).rejects.toMatchObject({ statusCode: 422 })
+    await expect(checar('1111')).rejects.toMatchObject({ statusCode: 422, code: 'PIN_INCORRECTO' })
+
+    expect(prismaMock.kioskCheckInAttempt.upsert).toHaveBeenCalledTimes(2)
+    expect(filas.filter(f => f.staffId === null)).toHaveLength(2)
   })
 
   it('con el actionId de un fallo, el PIN BUENO registra la checada con su propia llave', async () => {
@@ -301,9 +330,10 @@ describe('qué registra', () => {
 
     expect(out).toEqual({ result: 'CLOCKED_OUT', firstName: 'Lucía', at: AHORA.toISOString() })
     expect(prismaMock.timeEntry.updateMany).toHaveBeenCalledWith({
-      where: { id: 'te-1', clockOutTime: null, status: 'CLOCKED_IN' },
-      data: expect.objectContaining({ clockOutTime: AHORA, status: 'CLOCKED_OUT', totalHours: 2, breakMinutes: 0 }),
+      where: { id: 'te-1', clockOutTime: null },
+      data: expect.objectContaining({ clockOutTime: AHORA, status: 'CLOCKED_OUT' }),
     })
+    expect(prismaMock.timeEntry.update).toHaveBeenCalledWith({ where: { id: 'te-1' }, data: { totalHours: 2, breakMinutes: 0 } })
     expect(prismaMock.timeEntry.create).not.toHaveBeenCalled()
   })
 
@@ -320,16 +350,17 @@ describe('qué registra', () => {
 
     expect(out.result).toBe('CLOCKED_OUT_FROM_BREAK')
     expect(prismaMock.timeEntry.updateMany).toHaveBeenCalledWith({
-      where: { id: 'te-1', clockOutTime: null, status: 'ON_BREAK' },
-      data: expect.objectContaining({ totalHours: 2.5, breakMinutes: 30 }),
+      where: { id: 'te-1', clockOutTime: null },
+      data: expect.objectContaining({ clockOutTime: AHORA, status: 'CLOCKED_OUT' }),
     })
+    expect(prismaMock.timeEntry.update).toHaveBeenCalledWith({ where: { id: 'te-1' }, data: { totalHours: 2.5, breakMinutes: 30 } })
     expect(prismaMock.timeEntryBreak.updateMany).toHaveBeenCalledWith({
       where: { timeEntryId: 'te-1', endTime: null },
       data: { endTime: AHORA },
     })
   })
 
-  it('si otro escritor cambió la entrada entre la lectura y la escritura → 400 CHECADA_CAMBIO y no se guarda el actionId', async () => {
+  it('si otro escritor CERRÓ la entrada entre la lectura y la escritura → 400 CHECADA_CAMBIO y no se guarda el actionId', async () => {
     prismaMock.timeEntry.findFirst.mockResolvedValue({ id: 'te-1', status: 'CLOCKED_IN', clockInTime: AHORA, notes: null } as any)
     prismaMock.timeEntry.updateMany.mockResolvedValue({ count: 0 })
 
@@ -364,7 +395,7 @@ describe('qué registra', () => {
     expect(anotarCierres).toHaveBeenCalledWith([expect.objectContaining({ timeEntryId: 'te-ayer' })])
   })
 
-  it('🔴 r1 #6: la evidencia del intento se anota DENTRO de la transacción de la checada (con su cliente), y la bitácora después', async () => {
+  it('🔴 r1 #6 + r2 #6: la nota Y el asiento que lee el reporte se escriben DENTRO de la transacción de la checada', async () => {
     const ayer = new Date('2026-11-29T14:02:00.000Z')
     cerrarOlvidadas.mockResolvedValue([
       {
@@ -377,17 +408,74 @@ describe('qué registra', () => {
         motivo: 'SIN_HORARIO',
       },
     ])
+    const asiento = {
+      staffId: STAFF,
+      venueId: VENUE,
+      action: 'TIME_ENTRY_LATE_CLOCKOUT_NOT_USED',
+      entity: 'TimeEntry',
+      entityId: 'te-ayer',
+      data: { origen: 'KIOSCO', salidaRecibida: AHORA.toISOString() },
+    }
     const orden: string[] = []
-    anotarNoUsada.mockImplementation(
-      async () => (orden.push('anotación'), { texto: 'x', bitacora: { action: 'TIME_ENTRY_LATE_CLOCKOUT_NOT_USED' } }),
-    )
+    anotarNoUsada.mockImplementation(async () => (orden.push('nota'), { texto: 'x', bitacora: asiento }))
+    prismaMock.activityLog.create.mockImplementation((async () => (orden.push('asiento'), {})) as any)
     prismaMock.kioskCoachAction.create.mockImplementation((async () => (orden.push('registro del actionId'), {})) as any)
-    ;(logAction as jest.Mock).mockImplementation(() => orden.push('bitácora'))
 
     await checar()
 
     expect(anotarNoUsada).toHaveBeenCalledWith(prismaMock, { staffId: STAFF, venueId: VENUE, origen: 'KIOSCO', ahora: AHORA })
-    expect(orden).toEqual(['anotación', 'registro del actionId', 'bitácora'])
+    // Con el cliente de la transacción (aquí, el mismo prismaMock que recibe la transacción), antes del registro del actionId.
+    expect(prismaMock.activityLog.create).toHaveBeenCalledWith({
+      data: { ...asiento, organizationId: null, ipAddress: null, userAgent: null },
+    })
+    expect(orden).toEqual(['nota', 'asiento', 'registro del actionId'])
+    // Nada de bitácora suelta después: un fallo ahí ya no deja el reporte sin la hora real.
+    expect(logAction).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'TIME_ENTRY_LATE_CLOCKOUT_NOT_USED' }))
+  })
+
+  it('🔴 r2 #19: la entrada vencida sigue abierta tras el primer cierre (carrera con el POS) → reintenta y queda STALE_CLOSED', async () => {
+    const ayer = new Date('2026-11-29T14:02:00.000Z')
+    const vencida = { id: 'te-ayer', status: 'CLOCKED_IN', clockInTime: ayer, notes: null }
+    cerrarOlvidadas.mockResolvedValueOnce([]).mockResolvedValueOnce([
+      {
+        timeEntryId: 'te-ayer',
+        staffId: STAFF,
+        venueId: VENUE,
+        clockInTime: ayer,
+        clockOutTime: ayer,
+        totalHours: 0,
+        motivo: 'SIN_HORARIO',
+      },
+    ])
+    prismaMock.timeEntry.findFirst.mockResolvedValueOnce(vencida as any).mockResolvedValueOnce(null)
+
+    const out = await checar()
+
+    expect(cerrarOlvidadas).toHaveBeenCalledTimes(2)
+    expect(out).toMatchObject({ result: 'STALE_CLOSED', staleStartedAt: ayer.toISOString() })
+    // Nunca una salida normal con la hora de hoy.
+    expect(prismaMock.timeEntry.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('🔴 r2 #19: si el reintento tampoco la cierra → STALE_OPEN, nunca «Salida registrada» con horas de un turno vencido', async () => {
+    const ayer = new Date('2026-11-29T14:02:00.000Z')
+    prismaMock.timeEntry.findFirst.mockResolvedValue({ id: 'te-ayer', status: 'ON_BREAK', clockInTime: ayer, notes: null } as any)
+
+    const out = await checar()
+
+    expect(cerrarOlvidadas).toHaveBeenCalledTimes(2)
+    expect(out).toEqual({ result: 'STALE_OPEN', firstName: 'Lucía', at: AHORA.toISOString(), staleStartedAt: ayer.toISOString() })
+    expect(prismaMock.timeEntry.updateMany).not.toHaveBeenCalled()
+    expect(prismaMock.kioskCoachAction.create).not.toHaveBeenCalled()
+  })
+
+  it('r2 #19: «vencida» usa el límite real con su horario (un nocturno con horario todavía es su turno → salida normal)', async () => {
+    const anoche = new Date(AHORA.getTime() - 14 * 60 * MIN)
+    prismaMock.timeEntry.findFirst.mockResolvedValue({ id: 'te-noche', status: 'CLOCKED_IN', clockInTime: anoche, notes: null } as any)
+    limiteReal.mockResolvedValue({ limite: new Date(AHORA.getTime() + 60 * MIN), deSuHorario: null })
+
+    await expect(checar()).resolves.toMatchObject({ result: 'CLOCKED_OUT' })
+    expect(cerrarOlvidadas).toHaveBeenCalledTimes(1)
   })
 
   it('🔴 r1 #5: cierre automático APAGADO y entrada abierta de otro día → STALE_OPEN, sin escribir nada', async () => {

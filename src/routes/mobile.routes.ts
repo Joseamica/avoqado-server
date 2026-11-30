@@ -4925,8 +4925,9 @@ router.post(
  *     summary: Botón «Coach» del kiosco (entrada o salida en UN paso)
  *     description: |
  *       La coach escribe su PIN y el servidor decide la única acción posible con su estado, y la aplica en el mismo toque.
- *       Una entrada de un día anterior se cierra como salida olvidada y NO se abre la de hoy (`STALE_CLOSED`). Si el negocio
- *       apagó ese cierre automático, no se escribe nada (`STALE_OPEN`: ciérrala en el mostrador).
+ *       Una entrada de un día anterior se cierra como salida olvidada y NO se abre la de hoy (`STALE_CLOSED`). Si no se puede
+ *       cerrar así (el negocio apagó ese cierre automático, o el reintento tampoco entró), no se escribe nada (`STALE_OPEN`:
+ *       ciérrala en el mostrador). Una entrada vencida nunca se vuelve salida normal.
  *       El mismo `actionId` repetido devuelve el MISMO cuerpo de la primera vez, sin escribir ni contar intentos.
  *       Con foto obligatoria, 409 `PHOTO_REQUIRED` tanto para la entrada como para la salida.
  *       Un PIN malo es 422 (nunca 401). Más de 10 PIN malos en 15 min en la sucursal ⇒ 429.

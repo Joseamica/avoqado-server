@@ -706,36 +706,34 @@ export async function fulfillPurchase(checkoutSessionId: string, connectAccountI
 
   const amountPaid = new Prisma.Decimal((session.amount_total || 0) / 100)
 
-  // Los nombres de lo que se vende, leídos ANTES de entregar: van en la foto del recibo (código r1 #16), así un folio nunca
-  // cambia de paquete si la dueña renombra algo después, y en el correo. Si la lectura falla, la compra se entrega igual y su
-  // recibo usa el catálogo (como las compras de antes).
-  let nombreDe: (productId: string | null) => string = () => 'Servicio'
-  let receiptSnapshot: FotoDelRecibo | null = null
-  try {
-    const itemProductIds = [...new Set(pack.items.map(i => i.productId).filter((v): v is string => !!v))]
-    const itemProducts =
-      itemProductIds.length > 0
-        ? await prisma.product.findMany({
-            where: { id: { in: itemProductIds }, venueId },
-            select: { id: true, name: true },
-          })
-        : []
-    const itemNameById = new Map(itemProducts.map(p => [p.id, p.name]))
-    nombreDe = productId => (productId ? (itemNameById.get(productId) ?? 'Servicio') : 'Servicio')
-    receiptSnapshot = {
-      packName: pack.name,
-      items: pack.items.map(it => ({ name: nombreDe(it.productId), qty: it.quantity, unlimited: !!it.unlimited })),
-    }
-  } catch (error) {
-    logger.warn(`[CREDIT PACK] Sin foto del recibo para la sesión ${checkoutSessionId}: ${(error as Error).message}`)
-  }
-
   // Create everything in a transaction
-  const purchase = await withDeadlockRetry(
+  const { purchase, receiptSnapshot } = await withDeadlockRetry(
     async tx => {
       // Calculate expiration. D679 (Codex código r1 #3): un renglón Ilimitado sin vigencia es una lectura partida; se relee aquí.
       const validityDays = await vigenciaAlEntregar(tx, pack)
       const expiresAt = validityDays ? new Date(Date.now() + validityDays * 24 * 60 * 60 * 1000) : null
+
+      // La foto del recibo (código r1 y r2 #16), con los MISMOS renglones del paquete con que se entregan las clases y en la
+      // misma transacción: un folio nunca cambia de paquete si la dueña renombra algo después. Si los nombres no se pueden
+      // leer, la compra no se entrega y Stripe reintenta, igual que cuando falla la lectura del paquete.
+      const itemProductIds = [...new Set(pack.items.map(i => i.productId).filter((v): v is string => !!v))]
+      const itemProducts =
+        itemProductIds.length > 0
+          ? await tx.product.findMany({
+              where: { id: { in: itemProductIds }, venueId },
+              select: { id: true, name: true },
+              take: itemProductIds.length,
+            })
+          : []
+      const itemNameById = new Map(itemProducts.map(p => [p.id, p.name]))
+      const foto: FotoDelRecibo = {
+        packName: pack.name,
+        items: pack.items.map(it => ({
+          name: it.productId ? (itemNameById.get(it.productId) ?? 'Servicio') : 'Servicio',
+          qty: it.quantity,
+          unlimited: !!it.unlimited,
+        })),
+      }
 
       // Create purchase
       const newPurchase = await tx.creditPackPurchase.create({
@@ -747,7 +745,7 @@ export async function fulfillPurchase(checkoutSessionId: string, connectAccountI
           stripePaymentIntentId: session.payment_intent as string,
           amountPaid,
           ...(currency ? { currency } : {}),
-          ...(receiptSnapshot ? { receiptSnapshot: receiptSnapshot as unknown as Prisma.InputJsonValue } : {}),
+          receiptSnapshot: foto as unknown as Prisma.InputJsonValue,
           expiresAt,
           status: CreditPurchaseStatus.ACTIVE,
         },
@@ -788,7 +786,7 @@ export async function fulfillPurchase(checkoutSessionId: string, connectAccountI
         },
       })
 
-      return newPurchase
+      return { purchase: newPurchase, receiptSnapshot: foto }
     },
     { etiqueta: 'fulfillPurchase' },
   )
@@ -828,9 +826,9 @@ export async function fulfillPurchase(checkoutSessionId: string, connectAccountI
   const mandarWhatsApp = metadata.source === 'kiosk' && !!metadata.customerId && !!customerPhone
   if (receiptEmail || mandarWhatsApp) {
     const moneda = currency || pack.currency || 'MXN'
-    let venue: { name: string; slug: string } | null = null
+    let venue: { name: string; slug: string; timezone: string | null } | null = null
     try {
-      venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { name: true, slug: true } })
+      venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { name: true, slug: true, timezone: true } })
     } catch (error) {
       logger.warn(`[CREDIT PACK] No se pudo leer el negocio para el recibo de la compra ${purchase.id}: ${(error as Error).message}`)
     }
@@ -838,23 +836,24 @@ export async function fulfillPurchase(checkoutSessionId: string, connectAccountI
     if (receiptEmail) {
       try {
         // Los nombres de la foto del recibo: el correo dice «5 sesiones de Yoga», no ids.
-        const itemLines = pack.items.map(it => {
-          const name = nombreDe(it.productId)
+        const itemLines = receiptSnapshot.items.map(it => {
           // D679 (N3): nunca «99999 sesiones».
-          if (it.unlimited) return `Ilimitado de ${name}`
-          return `${it.quantity} ${it.quantity === 1 ? 'sesión' : 'sesiones'} de ${name}`
+          if (it.unlimited) return `Ilimitado de ${it.name}`
+          return `${it.qty} ${it.qty === 1 ? 'sesión' : 'sesiones'} de ${it.name}`
         })
         const customerName = firstName || (customer as { name?: string | null }).name || 'Cliente'
         await emailService.sendCreditPackPurchaseEmail(receiptEmail, {
           customerName,
           venueName: venue?.name ?? 'tu negocio',
           venueSlug: venue?.slug ?? '',
-          packName: receiptSnapshot?.packName ?? pack.name,
+          packName: receiptSnapshot.packName,
           itemLines,
           amountPaid: Number(amountPaid),
           currency: moneda,
           validUntilIso: purchase.expiresAt ? purchase.expiresAt.toISOString() : null,
           purchaseRef: refDeCompra(purchase.id),
+          // La vigencia en la zona de la sucursal, como la D3 y el celular (r2 #23).
+          timeZone: venue?.timezone || DEFAULT_TIMEZONE,
           // Un solo recibo por compra aunque dos avisos de Stripe la entreguen a la vez.
           idempotencyKey: `creditpack-receipt:${purchase.id}`,
         })

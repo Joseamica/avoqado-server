@@ -76,7 +76,7 @@ function armarEntrega() {
   prismaMock.creditItemBalance.create.mockResolvedValue({ id: 'bal-1' } as any)
   prismaMock.creditTransaction.create.mockResolvedValue({} as any)
   prismaMock.customer.update.mockResolvedValue({} as any)
-  prismaMock.venue.findUnique.mockResolvedValue({ name: 'Un negocio', slug: 'un-negocio' } as any)
+  prismaMock.venue.findUnique.mockResolvedValue({ name: 'Un negocio', slug: 'un-negocio', timezone: 'America/Tijuana' } as any)
   prismaMock.product.findMany.mockResolvedValue([{ id: 'prod-1', name: 'Clase de yoga' }] as any)
 }
 
@@ -229,8 +229,41 @@ describe('createCheckoutSession · source', () => {
   })
 })
 
-describe('fulfillPurchase · foto del recibo (código r1 #16)', () => {
+describe('fulfillPurchase · foto del recibo (código r1 #16 y r2 #16)', () => {
   beforeEach(() => armarEntrega())
+
+  it('🔴 r2 #16: los nombres se leen DENTRO de la transacción de la entrega; si no se pueden leer, NO se entrega (Stripe reintenta)', async () => {
+    mockStripeCheckoutRetrieve.mockResolvedValue(sesionPagada({ source: 'kiosk', customerId: HIJA, customerPhone: '+525512345678' }))
+    prismaMock.customer.findFirst.mockResolvedValue({ id: HIJA, firstName: 'Ana' } as any)
+    prismaMock.product.findMany.mockRejectedValueOnce(new Error('se cayó la conexión'))
+
+    await expect(fulfillPurchase(SESSION, 'acct_1')).rejects.toThrow('se cayó la conexión')
+
+    expect(prismaMock.creditPackPurchase.create).not.toHaveBeenCalled()
+    expect(sendEmail).not.toHaveBeenCalled()
+  })
+
+  it('r2 #16: la lectura de nombres es de la sucursal y acotada', async () => {
+    mockStripeCheckoutRetrieve.mockResolvedValue(sesionPagada({ source: 'kiosk', customerId: HIJA, customerPhone: '+525512345678' }))
+    prismaMock.customer.findFirst.mockResolvedValue({ id: HIJA, firstName: 'Ana' } as any)
+
+    await fulfillPurchase(SESSION, 'acct_1')
+
+    expect(prismaMock.product.findMany).toHaveBeenCalledWith({
+      where: { id: { in: ['prod-1'] }, venueId: VENUE },
+      select: { id: true, name: true },
+      take: 1,
+    })
+  })
+
+  it('🔴 r2 #23: el correo recibe la zona de la sucursal para la vigencia', async () => {
+    mockStripeCheckoutRetrieve.mockResolvedValue(sesionPagada({ source: 'kiosk', customerId: HIJA, customerPhone: '+525512345678' }))
+    prismaMock.customer.findFirst.mockResolvedValue({ id: HIJA, firstName: 'Ana' } as any)
+
+    await fulfillPurchase(SESSION, 'acct_1')
+
+    expect(sendEmail).toHaveBeenCalledWith('mama@x.mx', expect.objectContaining({ timeZone: 'America/Tijuana' }))
+  })
 
   it('🔴 guarda al entregar el nombre del paquete y de cada clase tal como se vendieron', async () => {
     mockStripeCheckoutRetrieve.mockResolvedValue(sesionPagada({ source: 'kiosk', customerId: HIJA, customerPhone: '+525512345678' }))

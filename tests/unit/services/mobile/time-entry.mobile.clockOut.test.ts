@@ -29,22 +29,19 @@ describe('clockOut del POS (regresión del cierre compartido)', () => {
     prismaMock.timeEntry.updateMany.mockResolvedValue({ count: 1 })
     prismaMock.timeEntryBreak.updateMany.mockResolvedValue({ count: 1 })
     prismaMock.timeEntry.findUniqueOrThrow.mockResolvedValue({ id: 'te-1', totalHours: 3 } as any)
+    prismaMock.timeEntry.update.mockResolvedValue({} as any)
   })
   afterEach(() => jest.useRealTimers())
 
   it('cierra la entrada leída (id, sin salida y su estado), cuenta el descanso abierto y lo termina con la salida', async () => {
     await clockOut({ venueId: 'venue-1', pin: '1234', note: 'me fui' })
 
+    // r2 #18: la condición de antes (la misma entrada, todavía sin salida), sin exigir el estado leído.
     expect(prismaMock.timeEntry.updateMany).toHaveBeenCalledWith({
-      where: { id: 'te-1', clockOutTime: null, status: 'ON_BREAK' },
-      data: expect.objectContaining({
-        clockOutTime: TOQUE,
-        status: 'CLOCKED_OUT',
-        totalHours: 3,
-        breakMinutes: 60,
-        notes: 'nota vieja\n[Clock-out] me fui',
-      }),
+      where: { id: 'te-1', clockOutTime: null },
+      data: expect.objectContaining({ clockOutTime: TOQUE, status: 'CLOCKED_OUT', notes: 'nota vieja\n[Clock-out] me fui' }),
     })
+    expect(prismaMock.timeEntry.update).toHaveBeenCalledWith({ where: { id: 'te-1' }, data: { totalHours: 3, breakMinutes: 60 } })
     expect(prismaMock.timeEntryBreak.updateMany).toHaveBeenCalledWith({
       where: { timeEntryId: 'te-1', endTime: null },
       data: { endTime: TOQUE },
@@ -68,6 +65,35 @@ describe('clockOut del POS (regresión del cierre compartido)', () => {
     expect(tx.timeEntryBreak.updateMany).toHaveBeenCalledTimes(1)
     expect(prismaMock.timeEntry.updateMany).not.toHaveBeenCalled()
     expect(prismaMock.timeEntryBreak.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('🔴 r2 #18 (regresión del POS): otro aparato termina el descanso entre la lectura y la salida → la salida igual se registra', async () => {
+    // Lo que hay en la base cambia entre la lectura del POS y su escritura.
+    const base = { status: 'ON_BREAK', clockOutTime: null as Date | null }
+    prismaMock.timeEntry.findFirst.mockImplementation((async () => {
+      const leido = { id: 'te-1', status: base.status, clockInTime: new Date(TOQUE.getTime() - 4 * 3_600_000), notes: null }
+      // Justo después de que el POS lee, otro aparato termina el descanso: la checada vuelve a CLOCKED_IN.
+      base.status = 'CLOCKED_IN'
+      return leido
+    }) as any)
+    prismaMock.timeEntry.updateMany.mockImplementation((async ({ where }: any) => {
+      const casa = where.id === 'te-1' && base.clockOutTime === null && (where.status === undefined || where.status === base.status)
+      if (!casa) return { count: 0 }
+      base.clockOutTime = TOQUE
+      base.status = 'CLOCKED_OUT'
+      return { count: 1 }
+    }) as any)
+    // El descanso ya lo cerró el otro aparato (20 min); el cierre de descansos abiertos no encuentra ninguno.
+    prismaMock.timeEntryBreak.updateMany.mockResolvedValue({ count: 0 })
+    prismaMock.timeEntryBreak.findMany.mockResolvedValue([
+      { startTime: new Date(TOQUE.getTime() - 30 * 60_000), endTime: new Date(TOQUE.getTime() - 10 * 60_000) },
+    ] as any)
+
+    await expect(clockOut({ venueId: 'venue-1', pin: '1234' })).resolves.toBeTruthy()
+
+    expect(base.clockOutTime).toEqual(TOQUE)
+    // Las horas salen de los descansos como quedaron al escribir (20 min), no de lo que se leyó antes.
+    expect(prismaMock.timeEntry.update).toHaveBeenCalledWith({ where: { id: 'te-1' }, data: { totalHours: 3.67, breakMinutes: 20 } })
   })
 
   it('si el cierre automático ganó → 400 con la evidencia anotada, y el descanso no se toca', async () => {
