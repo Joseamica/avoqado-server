@@ -1,8 +1,8 @@
 {
   "version": 1,
-  "approvedBy": "Jose Antonio Amieva",
-  "approvedAt": "2026-11-30T01:45:52.170Z",
-  "approvedHash": "8e251d64664a0c439ee604a2123f55fb1b3fa0c3e7d4d2ec205067438899ba65",
+  "approvedBy": null,
+  "approvedAt": null,
+  "approvedHash": null,
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -234,7 +234,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/tiempos-cocina-y-liberar": {
-      "sha256": "16546535fd451c6e7565ae8e2a3c80e90ff8be47d943d2bf1f4a5d5673c3c48c",
+      "sha256": "ab125dd29b6b280d366b8d872f9c79da0a22fe147b6352322a4080b918dbabe0",
       "requiredPermissions": [
         "orders:read",
         "orders:update"
@@ -1556,7 +1556,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/tiempos-cocina-y-liberar": {
-      "sha256": "7d9e08d5e9a3816fcd98c30b034c625eabab206095654aed530320694c26e828",
+      "sha256": "33d00f35e4603548a0f280db11099f0409fcd4d8c6566dfac4202bb170297ca6",
       "requiredPermissions": [
         "orders:read",
         "orders:update"
