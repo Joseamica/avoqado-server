@@ -2,7 +2,8 @@ import { spotLabel, spotLabelDelKiosco } from '@/services/reservation/coachClass
 
 /**
  * El lugar de la reserva en el mapa de la clase (`ClassLayoutConfigSchema`): la casilla se busca por `id` (puede ser «7» o
- * «r0c1», nunca se supone igual a su label) y sólo cuenta si `enabled === true`. El kiosco le pone el sustantivo de ANDROID
+ * «r0c1», nunca se supone igual a su label) y sólo se omite la que dice `enabled: false` (un mapa viejo sin el campo sigue
+ * dando su lugar, como antes: Codex apps viejas r4 #2). El kiosco le pone el sustantivo de ANDROID
  * (`LayoutConfig.spotLabelFor`) cuando el label es sólo dígitos.
  */
 const layout = {
@@ -41,9 +42,10 @@ describe('spotLabelDelKiosco', () => {
 })
 
 describe('spotLabel (panel del coach y confirmación del teléfono)', () => {
-  it('ignora las casillas apagadas o sin `enabled`', () => {
+  it('ignora las casillas apagadas; una sin `enabled` (mapa viejo) sigue dando su lugar', () => {
     expect(spotLabel(['7'], layout)).toBeNull()
     expect(spotLabel(['r0c1', 'x'], layout)).toBe('4, Ventana')
-    expect(spotLabel(['a'], { spots: [{ id: 'a', label: '2' }] })).toBeNull()
+    expect(spotLabel(['a'], { spots: [{ id: 'a', label: '2' }] })).toBe('2')
+    expect(spotLabelDelKiosco(['a'], { iconType: 'bed', spots: [{ id: 'a', label: '2' }] })).toBe('Cama 2')
   })
 })

@@ -60,14 +60,15 @@ function displayNameFromFull(full?: string | null): string {
 type Casilla = { id?: string; label?: string; enabled?: boolean }
 
 /**
- * Los labels de las casillas de la reserva, buscadas por `id` (puede ser «7» o «r0c1»: nunca igual a su label) y sólo si
- * están encendidas (`enabled === true`, como `ClassLayoutConfigSchema`). Una casilla que ya no existe o está apagada no sale.
+ * Los labels de las casillas de la reserva, buscadas por `id` (puede ser «7» o «r0c1»: nunca igual a su label). Sólo se
+ * omite la casilla que dice `enabled: false`; un mapa viejo sin el campo sigue dando su lugar, como antes (Codex, apps viejas
+ * r4 #2). Una casilla que ya no existe no sale.
  */
 function labelsDe(spotIds: unknown, layoutConfig: unknown): { labels: string[]; iconType?: string } {
   const ids = Array.isArray(spotIds) ? spotIds : []
   const layout = (layoutConfig ?? {}) as { iconType?: string; spots?: Casilla[] }
   const spots = Array.isArray(layout.spots) ? layout.spots : []
-  const labels = ids.map(id => spots.find(sp => sp.id === id && sp.enabled === true)?.label ?? null).filter((x): x is string => Boolean(x))
+  const labels = ids.map(id => spots.find(sp => sp.id === id && sp.enabled !== false)?.label ?? null).filter((x): x is string => Boolean(x))
   return { labels, iconType: layout.iconType }
 }
 

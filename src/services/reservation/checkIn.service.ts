@@ -174,15 +174,20 @@ export async function bloquearClaseYReserva(
   const leida = await tx.reservation.findFirst({ where: { id: reservationId, venueId }, select: { classSessionId: true } })
   if (!leida) throw new NotFoundError('Reservacion no encontrada')
   const classSessionId = leida.classSessionId ?? null
+  let claseCancelada = false
   if (classSessionId) {
     const [clase] = await tx.$queryRaw<{ status: string }[]>`
       SELECT status FROM "ClassSession" WHERE id = ${classSessionId} FOR SHARE`
-    if (clase?.status === 'CANCELLED') throw new ClaseCanceladaError()
+    claseCancelada = clase?.status === 'CANCELLED'
   }
-  const [fila] = await tx.$queryRaw<{ classSessionId: string | null }[]>`
-    SELECT "classSessionId" FROM "Reservation" WHERE id = ${reservationId} AND "venueId" = ${venueId} FOR UPDATE`
+  const [fila] = await tx.$queryRaw<{ classSessionId: string | null; status: string }[]>`
+    SELECT "classSessionId", status FROM "Reservation" WHERE id = ${reservationId} AND "venueId" = ${venueId} FOR UPDATE`
   if (!fila) throw new NotFoundError('Reservacion no encontrada')
   if ((fila.classSessionId ?? null) !== classSessionId) throw new ReservaMovidaError()
+  // Sólo una llegada NUEVA a una clase cancelada es 409. Quien YA llegó (recepción la registró antes de cancelar) sigue
+  // recibiendo «ya registrada», como antes de D1: si no, la llegada sin red de un kiosco viejo caía en los rechazos del
+  // gerente aunque la asistencia estuviera (Codex, apps viejas r4 #1, antes de publicar #673).
+  if (claseCancelada && fila.status !== 'CHECKED_IN') throw new ClaseCanceladaError()
   return { classSessionId }
 }
 
