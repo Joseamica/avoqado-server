@@ -25,6 +25,7 @@ keywords:
   - no acepta letras
   - no me deja poner 8 números
   - quiero agregar a mi mesero sin correo
+  - pedirle PIN al aceptar
 ---
 
 ## Antes de empezar
@@ -40,7 +41,7 @@ Si tu negocio tiene varias sucursales, confirma si el usuario debe entrar a una 
 3. Abre el perfil para revisar rol, sucursales asignadas y estado.
 4. Para agregar a alguien, usa el botón **Agregar al equipo** (ya no hay tarjetas separadas «Con correo» y «Solo TPV»). Escribe Nombre y Apellido y elige el rol. Se agrega a la sucursal en la que estás; si el rol es administrador o dueño y tu negocio tiene varias sucursales, puedes marcar **Dar acceso a todos los establecimientos**. Luego elige cómo va a entrar:
    - **Con PIN:** escribe un PIN. La persona entra hoy con ese PIN a la terminal (TPV) y al POS (tableta o computadora), con **Cambiar usuario**. No necesita correo y no entra al panel web.
-   - **Con correo:** escribe sólo el correo. Le llega una invitación para entrar al panel.
+   - **Con correo:** escribe sólo el correo. Le llega una invitación para entrar al panel. Para la terminal y el POS: con **Pedirle PIN al aceptar**, crea su PIN al aceptar; sin esa opción el PIN no es obligatorio y, si no lo crea, se lo pones después con **Editar**. Ese PIN sirve sólo en la sucursal desde la que invitaste, aunque marques **Dar acceso a todos los establecimientos**.
 5. Si cambias permisos, explica al usuario que puede necesitar cerrar y volver a iniciar sesión.
 6. Verifica después que el usuario vea las secciones necesarias.
 

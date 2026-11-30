@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/equipo/invitar-persona",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "8e2d1540578a1141b320fb1e07da442f8410d891",
+  "sourceRef": "2adb63b519ece0a21841b75b11f92073c08fd26b",
   "version": "main",
   "pasos": [
     {
@@ -43,7 +43,7 @@
     {
       "paso": 2,
       "archivo": "src/pages/Team/components/InviteTeamMemberForm.tsx",
-      "linea": 635,
+      "linea": 639,
       "cita": "<Label htmlFor=\"firstName\">{t('invite.firstNameLabel')} *</Label>"
     },
     {
@@ -55,7 +55,7 @@
     {
       "paso": 2,
       "archivo": "src/pages/Team/components/InviteTeamMemberForm.tsx",
-      "linea": 641,
+      "linea": 645,
       "cita": "<Label htmlFor=\"lastName\">{t('invite.lastNameLabel')} *</Label>"
     },
     {
@@ -67,7 +67,7 @@
     {
       "paso": 2,
       "archivo": "src/pages/Team/components/InviteTeamMemberForm.tsx",
-      "linea": 649,
+      "linea": 653,
       "cita": "<Label>{t('invite.roleLabel')} *</Label>"
     },
     {
@@ -79,7 +79,7 @@
     {
       "paso": 3,
       "archivo": "src/pages/Team/components/InviteTeamMemberForm.tsx",
-      "linea": 737,
+      "linea": 741,
       "cita": "<Label htmlFor=\"pin\">{t('invite.una.pinLabel')}</Label>"
     },
     {
@@ -115,7 +115,7 @@
     {
       "paso": 4,
       "archivo": "src/pages/Team/components/InviteTeamMemberForm.tsx",
-      "linea": 754,
+      "linea": 758,
       "cita": "<Label htmlFor=\"email\">{t('invite.una.emailLabel')}</Label>"
     },
     {
@@ -133,7 +133,7 @@
     {
       "paso": 5,
       "archivo": "src/pages/Team/components/InviteTeamMemberForm.tsx",
-      "linea": 780,
+      "linea": 784,
       "cita": "<p className=\"text-sm\">{t('invite.una.ambos')}</p>"
     },
     {
@@ -232,7 +232,7 @@
     {
       "ruta": "Problema: el panel muestra éxito sin mirar emailSent",
       "archivo": "src/pages/Team/components/InviteTeamMemberForm.tsx",
-      "linea": 433
+      "linea": 437
     },
     {
       "ruta": "Problema: texto Invitación enviada",
@@ -242,7 +242,7 @@
     {
       "ruta": "Problema: invitación pendiente ofrece reenviar",
       "archivo": "src/pages/Team/components/InviteTeamMemberForm.tsx",
-      "linea": 483
+      "linea": 487
     },
     {
       "ruta": "Problema: el SERVIDOR dice pending invitation",
@@ -252,7 +252,7 @@
     {
       "ruta": "Problema: el error trae la razón del SERVIDOR",
       "archivo": "src/pages/Team/components/InviteTeamMemberForm.tsx",
-      "linea": 469
+      "linea": 473
     },
     {
       "ruta": "Problema: texto por omisión",
@@ -263,6 +263,51 @@
       "ruta": "Problema: sin correo, con PIN entra a la terminal y al POS",
       "archivo": "src/locales/es/team.json",
       "linea": 105
+    },
+    {
+      "ruta": "Problema: con correo, «Pedirle PIN al aceptar» pide crear el PIN al aceptar",
+      "archivo": "src/pages/Team/components/InviteTeamMemberForm.tsx",
+      "linea": 818
+    },
+    {
+      "ruta": "Problema: texto Pedirle PIN al aceptar",
+      "archivo": "src/locales/es/team.json",
+      "linea": 113
+    },
+    {
+      "ruta": "Problema: resumen con la opción: crea su PIN al aceptar y sirve sólo en esta sucursal",
+      "archivo": "src/locales/es/team.json",
+      "linea": 119
+    },
+    {
+      "ruta": "Problema: resumen sin la opción: no es obligatorio, se pone en Editar y sirve sólo en esta sucursal",
+      "archivo": "src/locales/es/team.json",
+      "linea": 120
+    },
+    {
+      "ruta": "Problema: la cuenta nueva ve el PIN como opcional al aceptar",
+      "archivo": "src/pages/InviteAccept.tsx",
+      "linea": 704
+    },
+    {
+      "ruta": "Problema: después se pone con Editar",
+      "archivo": "src/pages/Team/Teams.tsx",
+      "linea": 737
+    },
+    {
+      "ruta": "Problema: texto Editar",
+      "archivo": "src/locales/es/team.json",
+      "linea": 164
+    },
+    {
+      "ruta": "Problema: al aceptar, el PIN nuevo se escribe sólo en la sucursal de la invitación",
+      "archivo": "avoqado-server/src/services/invitation.service.ts",
+      "linea": 464
+    },
+    {
+      "ruta": "Problema: en las otras sucursales nace sin PIN",
+      "archivo": "avoqado-server/src/services/invitation.service.ts",
+      "linea": 499
     }
   ],
   "aparato": {
