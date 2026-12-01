@@ -544,6 +544,14 @@ export async function endBreak(venueId: string, pin: string) {
       },
     })
     if (!enDescanso) throw new BadRequestError('No estás en descanso')
+    // Código r6 #36: si mientras esperaba el candado otro POS inició un descanso NUEVO, ese no es el que esta persona quiso
+    // terminar: cerrarlo con la hora de antes dejaría un fin anterior al inicio. Se contesta como antes de esperar.
+    const abierto = await tx.timeEntryBreak.findFirst({
+      where: { timeEntryId: enDescanso.id, endTime: null },
+      orderBy: { startTime: 'desc' },
+      select: { startTime: true },
+    })
+    if (abierto && abierto.startTime > fin) throw new BadRequestError('No estás en descanso')
     const { count } = await tx.timeEntry.updateMany({
       where: { id: enDescanso.id, status: TimeEntryStatus.ON_BREAK, clockOutTime: null },
       data: { status: TimeEntryStatus.CLOCKED_IN },

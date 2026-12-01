@@ -53,6 +53,43 @@ describe('endBreak del POS', () => {
     expect(orden).toEqual(['candado de la persona', 'lee', 'escribe'])
   })
 
+  it('🔴 r6 #36: si mientras esperaba el candado otro POS inició un descanso NUEVO, no lo cierra con la hora de antes', async () => {
+    // Orden de Codex: la petición toma la hora → espera el candado → otro POS registra «Iniciar descanso» → la petición entra.
+    const toque = new Date('2026-11-30T18:00:00Z')
+    jest.useFakeTimers({ now: toque })
+    try {
+      prismaMock.$queryRaw.mockImplementation((async (_sql: unknown, valor: unknown) => {
+        if (String(valor ?? '') === 'time-entry-clock-in:staff-1') jest.setSystemTime(toque.getTime() + 3000)
+      }) as any)
+      prismaMock.timeEntryBreak.findFirst.mockResolvedValue({
+        id: 'br-nuevo',
+        timeEntryId: 'te-1',
+        startTime: new Date(toque.getTime() + 2000),
+        endTime: null,
+      } as any)
+
+      await expect(endBreak('venue-1', '1234')).rejects.toThrow(/no estás en descanso/i)
+      expect(prismaMock.timeEntry.updateMany).not.toHaveBeenCalled()
+      expect(prismaMock.timeEntryBreak.updateMany).not.toHaveBeenCalled()
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  it('r6 #36: el descanso que ya estaba abierto antes del toque sí se cierra', async () => {
+    prismaMock.timeEntryBreak.findFirst.mockResolvedValue({
+      id: 'br-1',
+      timeEntryId: 'te-1',
+      startTime: new Date(Date.now() - 60_000),
+      endTime: null,
+    } as any)
+    prismaMock.timeEntry.updateMany.mockResolvedValue({ count: 1 })
+    prismaMock.timeEntryBreak.updateMany.mockResolvedValue({ count: 1 })
+
+    await expect(endBreak('venue-1', '1234')).resolves.toMatchObject({ status: 'CLOCKED_IN' })
+    expect(prismaMock.timeEntryBreak.updateMany).toHaveBeenCalled()
+  })
+
   it('si otra salida la cerró entre la lectura y la escritura → 400 y no toca el descanso', async () => {
     prismaMock.timeEntry.updateMany.mockResolvedValue({ count: 0 })
 
