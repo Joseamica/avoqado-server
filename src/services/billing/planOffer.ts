@@ -326,7 +326,7 @@ function problemasDeLasFunciones(entrada: PlanOfferInput, vigente: PlanOfferDefi
     }
     for (const code of lista) {
       if (!CODIGOS_EDITABLES.includes(code)) continue
-      for (const dep of Object.hasOwn(HYBRID_DEPENDENCIES, code) ? HYBRID_DEPENDENCIES[code] : []) {
+      for (const dep of Object.prototype.hasOwnProperty.call(HYBRID_DEPENDENCIES, code) ? HYBRID_DEPENDENCIES[code] : []) {
         if (!lista.includes(dep)) problemas.push({ path, message: `${code} necesita ${dep} en el mismo plan.` })
       }
     }
