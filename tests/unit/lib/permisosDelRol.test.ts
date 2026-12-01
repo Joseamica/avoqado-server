@@ -5,6 +5,8 @@
 import { StaffRole } from '@prisma/client'
 import {
   SIN_PERMISOS,
+  selloDeLista,
+  esListaExacta,
   cierre,
   efectivosDeFila,
   fabricaAbierta,
@@ -20,7 +22,7 @@ const ROLES = Object.values(StaffRole).filter(r => r !== StaffRole.SUPERADMIN)
 const heredada = (permissions: string[], deniedPermissions: string[] = []): FilaDeRol => ({
   permissions,
   deniedPermissions,
-  exactList: false,
+  exactListSeal: null,
   decidedPermissions: [],
 })
 /** Lo que el editor enseña marcado: las casillas del catálogo que la fila concede. */
@@ -28,7 +30,12 @@ const marcadas = (rol: StaffRole, fila: FilaDeRol | null) => CATALOGO.filter(p =
 function guardar(rol: StaffRole, fila: FilaDeRol | null, cambios: CambiosDeCasillas): FilaDeRol {
   const r = listaExacta(rol, fila, cambios)
   if (!r.cambio) throw new Error(`sin cambio: ${JSON.stringify(r)}`)
-  return { permissions: r.permissions, deniedPermissions: r.deniedPermissions, exactList: true, decidedPermissions: r.decidedPermissions }
+  return {
+    permissions: r.permissions,
+    deniedPermissions: r.deniedPermissions,
+    exactListSeal: r.exactListSeal,
+    decidedPermissions: r.decidedPermissions,
+  }
 }
 
 describe('publicar no cambia a nadie: una fila heredada se evalúa como antes', () => {
@@ -46,7 +53,12 @@ describe('publicar no cambia a nadie: una fila heredada se evalúa como antes', 
 
   it('SUPERADMIN siempre todo, aunque su fila fuera exacta', () => {
     expect(
-      efectivosDeFila(StaffRole.SUPERADMIN, { permissions: [], deniedPermissions: [], exactList: true, decidedPermissions: [] }),
+      efectivosDeFila(StaffRole.SUPERADMIN, {
+        permissions: [],
+        deniedPermissions: [],
+        exactListSeal: selloDeLista([], []),
+        decidedPermissions: [],
+      }),
     ).toEqual(['*:*'])
   })
 })
@@ -130,12 +142,19 @@ describe('lista exacta: lo efectivo es lo marcado', () => {
       ...fila,
       permissions: fila.permissions.filter(p => p !== nuevo),
       decidedPermissions: fila.decidedPermissions.filter(p => p !== nuevo),
+      exactListSeal: selloDeLista(
+        fila.permissions.filter(p => p !== nuevo),
+        fila.deniedPermissions,
+      ),
     }
     expect(filaConcede(rol, conNuevo, nuevo)).toBe(true)
     expect(filaConcede(rol, conNuevo, quitado)).toBe(false)
     // …y no vuelve aunque otro permiso «lo necesite»: la lista exacta no resuelve dependencias.
     const quien = Object.keys(PERMISSION_DEPENDENCIES).find(x => x !== quitado && PERMISSION_DEPENDENCIES[x].includes(quitado))!
-    expect(filaConcede(rol, { ...fila, permissions: [...fila.permissions, quien] }, quitado)).toBe(false)
+    const conQuien = [...fila.permissions, quien]
+    expect(
+      filaConcede(rol, { ...fila, permissions: conQuien, exactListSeal: selloDeLista(conQuien, fila.deniedPermissions) }, quitado),
+    ).toBe(false)
   })
 })
 
@@ -155,11 +174,10 @@ describe('lista exacta: lo que Codex v4-r1 encontró en el diseño', () => {
     expect(filaConcede(StaffRole.VIEWER, despues, 'reports:export')).toBe(true)
   })
 
-  it('(#5) dos permisos que se necesitan entre sí: uno solo se rechaza, los dos juntos se quitan', () => {
+  it('(#5) dos permisos que se necesitan entre sí son una casilla: quitar uno quita los dos', () => {
     const fila = guardar(StaffRole.VIEWER, null, { marcar: ['shifts:close'], desmarcar: [] })
     expect(filaConcede(StaffRole.VIEWER, fila, 'tpv-shifts:close')).toBe(true)
-    expect(listaExacta(StaffRole.VIEWER, fila, { marcar: [], desmarcar: ['shifts:close'] })).toMatchObject({ cambio: false })
-    const sin = guardar(StaffRole.VIEWER, fila, { marcar: [], desmarcar: ['shifts:close', 'tpv-shifts:close'] })
+    const sin = guardar(StaffRole.VIEWER, fila, { marcar: [], desmarcar: ['shifts:close'] })
     expect(filaConcede(StaffRole.VIEWER, sin, 'shifts:close')).toBe(false)
     expect(filaConcede(StaffRole.VIEWER, sin, 'tpv-shifts:close')).toBe(false)
   })
@@ -176,7 +194,7 @@ describe('lista exacta: lo que Codex v4-r1 encontró en el diseño', () => {
     const vacia: FilaDeRol = {
       permissions: [],
       deniedPermissions: [],
-      exactList: true,
+      exactListSeal: selloDeLista([], []),
       decidedPermissions: fabricaAbierta(StaffRole.VIEWER),
     }
     expect(efectivosDeFila(StaffRole.VIEWER, vacia)).toEqual([SIN_PERMISOS])
@@ -206,15 +224,44 @@ describe('lista exacta: lo que Codex v4-r2 encontró en el código', () => {
     expect(filaConcede(StaffRole.VIEWER, despues, 'menu:algo-del-futuro')).toBe(true)
   })
 
-  it('🔴 (#8) una negación que escribió una versión anterior sobre una lista exacta se respeta tal cual', () => {
+  it('🔴 (#8, v4-r3 #1) si una versión anterior o un script reescribe una lista exacta, el sello no cuadra y se lee como la escribieron', () => {
     const exacta = guardar(StaffRole.MANAGER, null, { marcar: [], desmarcar: ['reviews:respond'] })
-    expect(filaConcede(StaffRole.MANAGER, exacta, 'sale-verifications:approve')).toBe(true)
+    expect(esListaExacta(exacta)).toBe(true)
+    // un script viejo agrega una negación
     const conNegacionVieja = { ...exacta, deniedPermissions: [...exacta.deniedPermissions, 'sale-verifications:approve'] }
+    expect(esListaExacta(conNegacionVieja)).toBe(false)
     expect(filaConcede(StaffRole.MANAGER, conNegacionVieja, 'sale-verifications:approve')).toBe(false)
-    // …y no se lleva nada más
-    expect(marcadas(StaffRole.MANAGER, conNegacionVieja)).toEqual(
-      marcadas(StaffRole.MANAGER, exacta).filter(p => p !== 'sale-verifications:approve'),
-    )
+    // un panel viejo reescribe las líneas: se lee con la regla heredada, igual que la versión anterior la leía
+    const reescrita = { ...exacta, permissions: ['orders:read'], deniedPermissions: [] }
+    expect(efectivosDeFila(StaffRole.MANAGER, reescrita)).toEqual(getEffectiveRolePermissions(StaffRole.MANAGER, ['orders:read'], []))
+  })
+
+  it('🔴 (v4-r3 #2) la sombra no bloquea un permiso que la fábrica agregue después', () => {
+    const exacta = guardar(StaffRole.MANAGER, null, { marcar: [], desmarcar: ['reviews:respond'] })
+    const sombra = exacta.deniedPermissions.find(p => !exacta.decidedPermissions.includes(p))
+    if (!sombra) return // nada en la sombra que pueda llegar de fábrica: no hay caso
+    expect(filaConcede(StaffRole.MANAGER, exacta, sombra)).toBe(false)
+  })
+})
+
+describe('lista exacta: lo que Codex v4-r3 encontró', () => {
+  it('🔴 (#3) la fábrica abierta no trae comodines: uno que la fábrica agregue mañana no revive una pieza quitada', () => {
+    for (const rol of ROLES) expect([rol, fabricaAbierta(rol).filter(p => p.includes('*'))]).toEqual([rol, []])
+  })
+
+  it('🔴 (#5) apagar «Todos los permisos» deja sólo lo que el editor dejó marcado', () => {
+    const despues = guardar(StaffRole.VIEWER, heredada(['*:*']), { marcar: ['orders:read'], desmarcar: ['*:*'] })
+    expect(filaConcede(StaffRole.VIEWER, despues, 'orders:read')).toBe(true)
+    expect(filaConcede(StaffRole.VIEWER, despues, 'system:manage')).toBe(false)
+    expect(filaConcede(StaffRole.VIEWER, despues, 'menu:read')).toBe(false)
+  })
+
+  it('🔴 (#4) quitar una casilla quita también su otro nombre (`features:update` ↔ `features:write`)', () => {
+    const rol = StaffRole.MANAGER
+    expect(filaConcede(rol, null, 'features:write')).toBe(true)
+    const despues = guardar(rol, null, { marcar: [], desmarcar: ['features:update'] })
+    expect(filaConcede(rol, despues, 'features:update')).toBe(false)
+    expect(filaConcede(rol, despues, 'features:write')).toBe(false)
   })
 })
 
@@ -241,8 +288,8 @@ describe('propiedad: cualquier secuencia de casillas deja lo efectivo == lo marc
         if (vistas.includes(p)) {
           const res = listaExacta(rol, fila, { marcar: [], desmarcar: [p] })
           if ('incluidos' in res) {
-            const { incluidoEn } = res.incluidos[0]
-            expect(PERMISSION_DEPENDENCIES[incluidoEn]).toContain(p)
+            const { permiso, incluidoEn } = res.incluidos[0]
+            expect(PERMISSION_DEPENDENCIES[incluidoEn]).toContain(permiso)
             expect(filaConcede(rol, fila, incluidoEn)).toBe(true)
             continue
           }
@@ -250,11 +297,12 @@ describe('propiedad: cualquier secuencia de casillas deja lo efectivo == lo marc
           fila = {
             permissions: res.permissions,
             deniedPermissions: res.deniedPermissions,
-            exactList: true,
             decidedPermissions: res.decidedPermissions,
+            exactListSeal: res.exactListSeal,
           }
-          // desmarcar UNA casilla sólo cambia ésa
-          expect([rol, p, marcadas(rol, fila)]).toEqual([rol, p, vistas.filter(q => q !== p)])
+          // desmarcar UNA casilla sólo cambia ésa (y su otro nombre, si se necesitan entre sí)
+          const juntos = [p, ...(PERMISSION_DEPENDENCIES[p] ?? []).filter(q => q !== p && (PERMISSION_DEPENDENCIES[q] ?? []).includes(p))]
+          expect([rol, p, marcadas(rol, fila)]).toEqual([rol, p, vistas.filter(q => !juntos.includes(q))])
         } else {
           fila = guardar(rol, fila, { marcar: [p], desmarcar: [] })
           const esperadas = new Set([...vistas, ...cierre(p).filter(q => CATALOGO.includes(q))])

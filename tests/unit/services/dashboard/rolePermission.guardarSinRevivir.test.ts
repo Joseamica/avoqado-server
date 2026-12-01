@@ -17,13 +17,13 @@ import { getAllRolePermissions, guardarCambiosDeCasillas, updateRolePermissions 
 import { prismaMock } from '@tests/__helpers__/setup'
 import { StaffRole } from '@prisma/client'
 import { DEFAULT_PERMISSIONS, expandWildcards, getEffectiveRolePermissions, permissionListGrants } from '@/lib/permissions'
-import { efectivosDeFila, filaConcede, type FilaDeRol } from '@/lib/permisosDelRol'
+import { efectivosDeFila, esListaExacta, filaConcede, selloDeLista, type FilaDeRol } from '@/lib/permisosDelRol'
 
 const VENUE_ID = 'venue-1'
 const heredada = (permissions: string[], deniedPermissions: string[] = []): FilaDeRol => ({
   permissions,
   deniedPermissions,
-  exactList: false,
+  exactListSeal: null,
   decidedPermissions: [],
 })
 /** La fila guardada de cada rol en la base simulada. */
@@ -52,7 +52,7 @@ describe('guardarCambiosDeCasillas — lista exacta', () => {
     filas.ADMIN = heredada([], ['payments:create'])
     await guardarCambiosDeCasillas(VENUE_ID, StaffRole.ADMIN, { marcar: [], desmarcar: ['orders:merge'] }, 'quien-edita', StaffRole.OWNER)
     const fila = escrito()!
-    expect(fila.exactList).toBe(true)
+    expect(esListaExacta(fila)).toBe(true)
     expect(filaConcede(StaffRole.ADMIN, fila, 'payments:create')).toBe(false)
     expect(filaConcede(StaffRole.ADMIN, fila, 'orders:merge')).toBe(false)
   })
@@ -104,7 +104,7 @@ describe('guardarCambiosDeCasillas — lista exacta', () => {
         role: StaffRole.VIEWER,
         permissions: ['*:export'],
         deniedPermissions: [],
-        exactList: false,
+        exactListSeal: null,
         decidedPermissions: [],
         modifier: null,
         updatedAt: new Date(),
@@ -115,13 +115,30 @@ describe('guardarCambiosDeCasillas — lista exacta', () => {
     expect(viewer.permissions).toContain('analytics:export')
   })
 
+  it('(v4-r3 #5) un rol con `*:*` lo dice: el editor prende «Todos los permisos»', async () => {
+    prismaMock.venueRolePermission.findMany.mockResolvedValue([
+      {
+        role: StaffRole.ADMIN,
+        permissions: ['*:*'],
+        deniedPermissions: [],
+        exactListSeal: null,
+        decidedPermissions: [],
+        modifier: null,
+        updatedAt: new Date(),
+      },
+    ] as any)
+    prismaMock.staffVenue.groupBy.mockResolvedValue([] as any)
+    const admin = (await getAllRolePermissions(VENUE_ID)).find(r => r.role === StaffRole.ADMIN)!
+    expect(admin.permissions).toContain('*:*')
+  })
+
   it('(v4-r2 #5) avisa qué casilla necesita un permiso que el editor no enseña', async () => {
     prismaMock.venueRolePermission.findMany.mockResolvedValue([
       {
         role: StaffRole.ADMIN,
         permissions: ['serialized-inventory:change-category'],
         deniedPermissions: [],
-        exactList: false,
+        exactListSeal: null,
         decidedPermissions: [],
         modifier: null,
         updatedAt: new Date(),
@@ -163,7 +180,12 @@ describe('guardarCambiosDeCasillas — lista exacta', () => {
 
 describe('updateRolePermissions — el panel viejo', () => {
   it('🔴 sobre una fila en lista exacta contesta 409 y no la reescribe en modo heredado', async () => {
-    filas.VIEWER = { permissions: ['orders:read'], deniedPermissions: [], exactList: true, decidedPermissions: [] }
+    filas.VIEWER = {
+      permissions: ['orders:read'],
+      deniedPermissions: [],
+      exactListSeal: selloDeLista(['orders:read'], []),
+      decidedPermissions: [],
+    }
     await expect(updateRolePermissions(VENUE_ID, StaffRole.VIEWER, ['orders:read'], 'quien-edita', StaffRole.OWNER, [])).rejects.toThrow(
       /Recarga la página/,
     )
@@ -201,7 +223,7 @@ describe('getAllRolePermissions — lo que el editor pinta', () => {
     const exacta: FilaDeRol = {
       permissions: ['orders:read', 'orders:update'],
       deniedPermissions: [],
-      exactList: true,
+      exactListSeal: selloDeLista(['orders:read', 'orders:update'], []),
       decidedPermissions: [],
     }
     prismaMock.venueRolePermission.findMany.mockResolvedValue([

@@ -94,7 +94,7 @@ describe('permisos efectivos: misma fuente que REST', () => {
     const permitted = resolveStaffVenuePermissions({ role: StaffRole.ADMIN })
     const restricted = resolveStaffVenuePermissions(
       { role: StaffRole.ADMIN },
-      { permissions: [], deniedPermissions: ['orders:print'], exactList: false, decidedPermissions: [] },
+      { permissions: [], deniedPermissions: ['orders:print'], exactListSeal: null, decidedPermissions: [] },
     )
     const guard = createGuard({
       staffId: 's1',
@@ -119,7 +119,7 @@ describe('permisos efectivos: misma fuente que REST', () => {
     })
     const custom = resolveStaffVenuePermissions(
       { role: StaffRole.WAITER },
-      { permissions: ['billing:subscriptions:read'], deniedPermissions: [], exactList: false, decidedPermissions: [] },
+      { permissions: ['billing:subscriptions:read'], deniedPermissions: [], exactListSeal: null, decidedPermissions: [] },
     )
     expect(limited).not.toContain('billing:subscriptions:read')
     expect(custom).toContain('billing:subscriptions:read')

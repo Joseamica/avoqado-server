@@ -1,7 +1,7 @@
 import { Prisma, type StaffRole } from '@prisma/client'
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../../errors/AppError'
 import { evaluatePermissionList } from '../../lib/permissions'
-import { SELECT_FILA_DE_ROL, filaConcede } from '../../lib/permisosDelRol'
+import { SELECT_FILA_DE_ROL, esListaExacta, filaConcede } from '../../lib/permisosDelRol'
 import type {
   CatalogManagedFieldV1,
   CatalogVenueChangesInput,
@@ -85,7 +85,7 @@ export async function assertCatalogVenueAccess(
     // the canonical resolver and can only narrow the stored-override result.
     // Una lista exacta YA es la lista completa (hz:e255fb63:D3): sólo se evalúa con el lector único.
     allowed = roleOverride
-      ? (roleOverride.exactList || evaluatePermissionList(roleOverride.permissions, permission)) &&
+      ? (esListaExacta(roleOverride) || evaluatePermissionList(roleOverride.permissions, permission)) && // lector-único: heredada
         filaConcede(staffVenue.role as StaffRole, roleOverride, permission)
       : staffVenue.role === 'SUPERADMIN'
         ? false

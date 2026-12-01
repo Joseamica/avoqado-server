@@ -51,6 +51,17 @@ describe('lector único de VenueRolePermission', () => {
     expect(malas).toEqual([])
   })
 
+  it('quien lee la fila no usa sus líneas a mano (salvo el permiso de un Conjunto, o una lectura heredada marcada)', () => {
+    const malas = FUENTES.filter(({ f, texto }) => !ESCRITORES.has(f) && texto.includes('SELECT_FILA_DE_ROL')).flatMap(({ f, texto }) =>
+      texto
+        .split('\n')
+        .filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l))
+        .filter(l => /\.permissions\b/.test(l) && !/[pP]ermissionSet/.test(l) && !l.includes('lector-único: heredada'))
+        .map(l => `${f}: ${l.trim()}`),
+    )
+    expect(malas).toEqual([])
+  })
+
   it('no hay SQL crudo sobre la tabla', () => {
     const malas = FUENTES.filter(({ texto }) => /\$(queryRaw|executeRaw)(Unsafe)?[\s\S]{0,400}VenueRolePermission/.test(texto)).map(
       ({ f }) => f,
@@ -60,7 +71,7 @@ describe('lector único de VenueRolePermission', () => {
 
   it('nadie llama al evaluador heredado con líneas propias (eso es leer la fila por fuera)', () => {
     const PERMITIDOS = new Set([
-      ...ESCRITORES,
+      ...[...ESCRITORES].filter(f => f !== 'scripts/negar-aprobar-a-supervisores.ts'),
       // contexto del asistente: listas de su sesión, no filas de la tabla
       'src/services/dashboard/chatbot-actions/action-engine.service.ts',
     ])
@@ -106,7 +117,7 @@ describe('lector único de VenueRolePermission', () => {
         } catch {
           return false
         }
-        return /deniedPermissions/.test(sql) && !/exactList/.test(sql)
+        return /VenueRolePermission/.test(sql) && /"?(deniedPermissions|permissions)"?/.test(sql) && !/exactListSeal/.test(sql)
       })
     expect(malas).toEqual([])
   })

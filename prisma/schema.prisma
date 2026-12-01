@@ -1857,12 +1857,13 @@ model VenueRolePermission {
   /// incluido no se quita por separado, pero se ve.
   deniedPermissions String[]  @default([])
   /// 🔴 LISTA EXACTA (tarjeta hz:e255fb63:D3, founder 1-dic: «lo que se ve es lo que se guarda»). La escribe SÓLO el editor
-  /// de «Roles y permisos». Con `true`, lo efectivo es `permissions` TAL CUAL (sin dependencias ni negaciones) más lo que la
-  /// fábrica del rol agregue y no esté en `decidedPermissions`; `deniedPermissions` queda como sombra para que una versión
-  /// anterior del servidor no le devuelva al rol lo quitado. Con `false` (todas las filas anteriores), la regla heredada.
-  /// NADIE evalúa esta fila a mano: se lee con `SELECT_FILA_DE_ROL` y se evalúa con `efectivosDeFila`
-  /// (`src/lib/permisosDelRol.ts`). Un script o migración que QUITE un permiso a una fila exacta usa `listaExacta`.
-  exactList          Boolean  @default(false)
+  /// de «Roles y permisos»: el SELLO de `permissions` + `deniedPermissions` del momento en que se guardó. Si el sello cuadra,
+  /// lo efectivo es `permissions` TAL CUAL (sin dependencias ni negaciones) más lo que la fábrica del rol agregue y no esté en
+  /// `decidedPermissions`; `deniedPermissions` queda como sombra para una versión anterior del servidor. Sin sello, o si una
+  /// versión anterior o un script reescribió la fila (el sello ya no cuadra), la regla heredada. NADIE evalúa esta fila a
+  /// mano: se lee con `SELECT_FILA_DE_ROL` y se evalúa con `efectivosDeFila` (`src/lib/permisosDelRol.ts`). Para quitar un
+  /// permiso de una fila exacta, `listaExacta` (vuelve a sellar).
+  exactListSeal      String?
   /// Lo que el dueño ya decidió en una lista exacta: la fábrica abierta de cada guardado y lo que quitó. Lo que la fábrica
   /// traiga después y no esté aquí llega solo; lo que el dueño vio o quitó no vuelve.
   decidedPermissions String[] @default([])

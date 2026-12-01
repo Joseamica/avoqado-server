@@ -14,7 +14,14 @@ import {
   permissionListGrants,
   PERMISSION_DEPENDENCIES,
 } from '../../lib/permissions'
-import { SELECT_FILA_DE_ROL, efectivosDeFila, listaExacta, type CambiosDeCasillas, type FilaDeRol } from '../../lib/permisosDelRol'
+import {
+  SELECT_FILA_DE_ROL,
+  efectivosDeFila,
+  esListaExacta,
+  listaExacta,
+  type CambiosDeCasillas,
+  type FilaDeRol,
+} from '../../lib/permisosDelRol'
 import logger from '@/config/logger'
 import { logAction } from './activity-log.service'
 import { getUserAccess, hasPermission as accesoConcede } from '../access/access.service'
@@ -108,8 +115,10 @@ export async function getAllRolePermissions(venueId: string) {
 
     // Expand wildcards to individual permissions for frontend display. Las casillas se pintan con la MISMA regla con la
     // que se autoriza (también `*:acción`, que `expandWildcards` no abre; Codex v4-r2 #3).
+    // `*:*` también viaja (el editor prende «Todos los permisos» con él y sabe si el rol ya lo tenía; Codex v4-r3 #5).
     const expandedPermissions = [
       ...new Set([
+        ...(rawPermissions.includes('*:*') ? ['*:*'] : []),
         ...expandWildcards(rawPermissions),
         ...getAllIndividualPermissions().filter(p => permissionListGrants(rawPermissions, p)),
       ]),
@@ -172,7 +181,7 @@ export async function updateRolePermissions(
     where: { venueId_role: { venueId, role } },
     select: SELECT_FILA_DE_ROL,
   })
-  if (actual?.exactList) {
+  if (esListaExacta(actual)) {
     throw new ConflictError('Este rol se editó con la versión nueva del panel. Recarga la página para guardar tus cambios.')
   }
 
@@ -434,7 +443,7 @@ export async function guardarCambiosDeCasillas(
   const nueva: FilaDeRol = {
     permissions: r.permissions,
     deniedPermissions: r.deniedPermissions,
-    exactList: true,
+    exactListSeal: r.exactListSeal,
     decidedPermissions: r.decidedPermissions,
   }
   const antes = efectivosDeFila(role, fila)

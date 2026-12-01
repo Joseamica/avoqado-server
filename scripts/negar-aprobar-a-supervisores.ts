@@ -34,10 +34,10 @@ const TOPE_CONJUNTOS = 5_000
  */
 export function planDenyApprove(
   venueIds: string[],
-  rows: { venueId: string; role: string; deniedPermissions: string[]; exactList?: boolean }[],
+  rows: { venueId: string; role: string; deniedPermissions: string[]; exacta?: boolean }[],
 ): { toCreate: string[]; toUpdate: { venueId: string; deniedPermissions: string[] }[]; alreadyDenied: string[]; exactas: string[] } {
   const managers = rows.filter(r => r.role === 'MANAGER')
-  const exactas = new Set(managers.filter(r => r.exactList).map(r => r.venueId))
+  const exactas = new Set(managers.filter(r => r.exacta).map(r => r.venueId))
   const negadosDeManager = new Map(managers.map(r => [r.venueId, r.deniedPermissions]))
   const plan: ReturnType<typeof planDenyApprove> = { toCreate: [], toUpdate: [], alreadyDenied: [], exactas: [] }
   for (const venueId of venueIds) {
@@ -66,18 +66,17 @@ export const MANUAL_SALES = 'manual-sales:create'
  * propio lo concede (`grants` = `evaluatePermissionList`). Sólo se reporta.
  */
 export function managersWithManualSales<
-  F extends { venueId: string; role: string; permissions: string[]; deniedPermissions: string[] },
+  F extends { venueId: string; role: string },
   C extends { role: string; permissionSet: { permissions: string[] } | null },
 >(
   roleRows: F[],
   setRows: C[],
-  hasRole: (role: 'MANAGER', permissions: string[], required: string, denied: string[]) => boolean,
+  /** `filaConcede` del lector único (lista exacta o heredada; hz:e255fb63:D3). */
+  hasRole: (row: F, required: string) => boolean,
   grants: (permissions: string[], required: string) => boolean,
 ): { venueIds: string[]; withSet: C[] } {
   return {
-    venueIds: roleRows
-      .filter(r => r.role === 'MANAGER' && hasRole('MANAGER', r.permissions, MANUAL_SALES, r.deniedPermissions))
-      .map(r => r.venueId),
+    venueIds: roleRows.filter(r => r.role === 'MANAGER' && hasRole(r, MANUAL_SALES)).map(r => r.venueId),
     withSet: setRows.filter(r => r.role === 'MANAGER' && !!r.permissionSet && grants(r.permissionSet.permissions, MANUAL_SALES)),
   }
 }
@@ -103,8 +102,8 @@ async function main(): Promise<void> {
 
   // Imports dinámicos: el cliente de Prisma lee DATABASE_URL al cargarse, y `elegirBase` ya la eligió.
   const { default: prisma } = await import('../src/utils/prismaClient')
-  const { evaluatePermissionList, hasPermission, permissionListGrants } = await import('../src/lib/permissions')
-  const { SELECT_FILA_DE_ROL, filaConcede, listaExacta } = await import('../src/lib/permisosDelRol')
+  const { evaluatePermissionList, permissionListGrants } = await import('../src/lib/permissions')
+  const { SELECT_FILA_DE_ROL, esListaExacta, filaConcede, listaExacta } = await import('../src/lib/permisosDelRol')
   const { StaffRole } = await import('@prisma/client')
   const { logAction } = await import('../src/services/dashboard/activity-log.service')
   try {
@@ -131,7 +130,10 @@ async function main(): Promise<void> {
         take: ids.length,
       })
     const filas = await leerFilas()
-    const plan = planDenyApprove(ids, filas)
+    const plan = planDenyApprove(
+      ids,
+      filas.map(f => ({ ...f, exacta: esListaExacta(f) })),
+    )
     console.log(
       `Organización: ${org.name} · tiendas ${ids.length} · fila nueva ${plan.toCreate.length} · se agrega a la fila ${plan.toUpdate.length} · ya negado ${plan.alreadyDenied.length} · lista exacta ${plan.exactas.length}`,
     )
@@ -144,7 +146,11 @@ async function main(): Promise<void> {
         .filter(id => !plan.exactas.includes(id))
         .filter(id => {
           const fila = porTienda.get(id)
-          return hasPermission('MANAGER', fila?.permissions ?? null, APPROVE, negadosPlaneados?.get(id) ?? fila?.deniedPermissions ?? null)
+          const planeadas = negadosPlaneados?.get(id)
+          const conLoPlaneado = fila
+            ? { ...fila, deniedPermissions: planeadas ?? fila.deniedPermissions }
+            : { permissions: [], deniedPermissions: planeadas ?? [], exactListSeal: null, decidedPermissions: [] }
+          return filaConcede(StaffRole.MANAGER, conLoPlaneado, APPROVE)
         })
     }
     const planeados = new Map(plan.toUpdate.map(u => [u.venueId, u.deniedPermissions]))
@@ -159,7 +165,7 @@ async function main(): Promise<void> {
       if ('incluidos' in r) console.log(`🔴 Lista exacta ${id}: no se puede quitar approve, viene incluido en ${r.incluidos[0].incluidoEn}`)
     }
     const noMuerde = sigueAprobando(
-      filas.filter(f => !f.exactList),
+      filas.filter(f => !esListaExacta(f)),
       planeados,
     ).concat(
       exactasPlan
@@ -189,7 +195,12 @@ async function main(): Promise<void> {
 
     // Ventas externas crea ventas ya aprobadas: un MANAGER que la usa sigue aprobando por ahí. Sólo se reporta.
     const nombreDe = new Map(tiendas.map(t => [t.id, t.name]))
-    const ventasExternas = managersWithManualSales(filas, conConjunto, hasPermission, evaluatePermissionList)
+    const ventasExternas = managersWithManualSales(
+      filas,
+      conConjunto,
+      (fila, permiso) => filaConcede(StaffRole.MANAGER, fila, permiso),
+      evaluatePermissionList,
+    )
     console.log(
       `MANAGER que puede crear Ventas externas (ya aprobadas; no se toca): ${ventasExternas.venueIds.length} tienda(s) por su rol · ${ventasExternas.withSet.length} con PermissionSet`,
     )
@@ -226,16 +237,20 @@ async function main(): Promise<void> {
         skipDuplicates: true,
       })
       const agregadas = await tx.venueRolePermission.updateMany({
-        where: { venueId: { in: ids }, role: 'MANAGER', exactList: false, NOT: { deniedPermissions: { has: APPROVE } } },
+        where: {
+          venueId: { in: ids.filter(id => !plan.exactas.includes(id)) },
+          role: 'MANAGER',
+          NOT: { deniedPermissions: { has: APPROVE } },
+        },
         data: { deniedPermissions: { push: APPROVE }, modifiedBy: firmante.id },
       })
       let exactasActualizadas = 0
       for (const { id, r: lista } of exactasPlan) {
         if (!lista.cambio) continue
-        const { permissions, decidedPermissions, deniedPermissions } = lista
+        const { permissions, decidedPermissions, deniedPermissions, exactListSeal } = lista
         await tx.venueRolePermission.update({
           where: { venueId_role: { venueId: id, role: 'MANAGER' } },
-          data: { permissions, decidedPermissions, deniedPermissions, modifiedBy: firmante.id },
+          data: { permissions, decidedPermissions, deniedPermissions, exactListSeal, modifiedBy: firmante.id },
         })
         exactasActualizadas++
       }

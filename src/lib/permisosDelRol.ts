@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { StaffRole } from '@prisma/client'
 import {
   DEFAULT_PERMISSIONS,
@@ -15,22 +16,41 @@ import {
  * 🔴 EL LECTOR ÚNICO de `VenueRolePermission` (tarjeta hz:e255fb63:D3).
  *
  * Una fila tiene dos modos y evaluarla con la regla equivocada concede de más:
- * - **heredado** (`exactList = false`, todas las filas anteriores): `getEffectiveRolePermissions(rol, líneas, negadas)`,
- *   idéntico a como se evaluaba antes;
- * - **lista exacta** (`exactList = true`, la escribe sólo el editor de «Roles y permisos»): `permissions` TAL CUAL, sin
- *   dependencias ni negaciones, más lo que la fábrica del rol agregue y no esté en `decidedPermissions`.
+ * - **heredado** (sin sello, o con un sello que ya no cuadra; todas las filas anteriores): `getEffectiveRolePermissions(rol,
+ *   líneas, negadas)`, idéntico a como se evaluaba antes;
+ * - **lista exacta** (`exactListSeal` cuadra con `permissions` + `deniedPermissions`; la escribe sólo el editor de «Roles y
+ *   permisos»): `permissions` TAL CUAL, sin dependencias ni negaciones, más lo que la fábrica del rol agregue y no esté en
+ *   `decidedPermissions`. Si una versión anterior del servidor o un script reescribe la fila, el sello deja de cuadrar y la
+ *   fila se lee como la escribió quien no conoce la lista exacta (Codex v4-r3 #1).
  *
  * Quien lea la tabla lo hace con `SELECT_FILA_DE_ROL` y evalúa con `efectivosDeFila`/`filaConcede`. `FilaDeRol` exige las
  * cuatro columnas, así TypeScript no deja pasar una fila leída a medias, y `tests/unit/architecture/lectorUnicoDeRoles.test.ts`
  * falla si alguien lee la tabla o sus arreglos por fuera.
  */
-export const SELECT_FILA_DE_ROL = { permissions: true, deniedPermissions: true, exactList: true, decidedPermissions: true } as const
+export const SELECT_FILA_DE_ROL = { permissions: true, deniedPermissions: true, exactListSeal: true, decidedPermissions: true } as const
 
 export interface FilaDeRol {
   permissions: string[]
   deniedPermissions: string[]
-  exactList: boolean
+  exactListSeal: string | null
   decidedPermissions: string[]
+}
+
+/** El sello de una lista exacta: lo que el editor escribió. Si alguien más reescribe las líneas o las negaciones, no cuadra. */
+export function selloDeLista(permissions: readonly string[], deniedPermissions: readonly string[]): string {
+  const texto = JSON.stringify([[...permissions].sort(), [...deniedPermissions].sort()])
+  return 'v1:' + createHash('sha256').update(texto).digest('hex').slice(0, 32)
+}
+
+const sellosRevisados = new WeakMap<FilaDeRol, boolean>()
+export function esListaExacta(fila: FilaDeRol | null | undefined): boolean {
+  if (!fila?.exactListSeal) return false
+  let cuadra = sellosRevisados.get(fila)
+  if (cuadra === undefined) {
+    cuadra = fila.exactListSeal === selloDeLista(fila.permissions, fila.deniedPermissions)
+    sellosRevisados.set(fila, cuadra)
+  }
+  return cuadra
 }
 
 /**
@@ -84,7 +104,10 @@ const fabricas = new Map<StaffRole, string[]>()
 export function fabricaAbierta(role: StaffRole): string[] {
   let f = fabricas.get(role)
   if (!f) {
-    f = expandWildcards(Array.from(resolvePermissions(DEFAULT_PERMISSIONS[role] ?? [])))
+    // Abierta del todo, también `*:acción` y comodines de recursos sin catálogo: así un comodín que la fábrica agregue
+    // mañana no revive una pieza que el dueño ya quitó (Codex v4-r3 #3).
+    const abierta = expandWildcards(Array.from(resolvePermissions(DEFAULT_PERMISSIONS[role] ?? [])))
+    f = [...new Set(abierta.flatMap(p => (esComodin(p) ? individualesConocidos().filter(q => permissionListGrants([p], q)) : [p])))]
     fabricas.set(role, f)
   }
   return f
@@ -92,15 +115,13 @@ export function fabricaAbierta(role: StaffRole): string[] {
 
 /** Lo que el rol puede hacer con esta fila (o sin fila). La ÚNICA manera de evaluar una fila de la tabla. */
 export function efectivosDeFila(role: StaffRole, fila: FilaDeRol | null | undefined): string[] {
-  if (role === StaffRole.SUPERADMIN || !fila?.exactList) {
+  if (role === StaffRole.SUPERADMIN || !fila || !esListaExacta(fila)) {
     return getEffectiveRolePermissions(role, fila?.permissions ?? null, fila?.deniedPermissions ?? null)
   }
+  // `deniedPermissions` es la sombra para una versión anterior: aquí no se lee (una negación nueva escrita por otro rompe
+  // el sello y la fila se lee como heredada).
   const decididos = new Set(fila.decidedPermissions)
   const lista = new Set([...fila.permissions, ...fabricaAbierta(role).filter(p => !decididos.has(p))])
-  // Una negación que escribió una versión ANTERIOR del servidor o un script viejo sobre esta fila se respeta tal cual, sin
-  // resolver nada (Codex v4-r2 #8). La sombra que deja `listaExacta` nunca está concedida, así que no toca nada.
-  const negadasConcedidas = fila.deniedPermissions.filter(p => permissionListGrants(lista, p))
-  if (negadasConcedidas.length > 0) quitarDeLista(lista, negadasConcedidas)
   return lista.size > 0 ? [...lista] : [SIN_PERMISOS]
 }
 
@@ -114,7 +135,7 @@ export function filaConcede(role: StaffRole, fila: FilaDeRol | null | undefined,
  * dos lecturas. Una lista exacta no tiene ese efecto: es lo que es.
  */
 export function filaConcedeSinQueQuitarConceda(role: StaffRole, fila: FilaDeRol | null | undefined, permiso: string): boolean {
-  if (!fila || fila.exactList) return filaConcede(role, fila, permiso)
+  if (!fila || esListaExacta(fila)) return filaConcede(role, fila, permiso)
   return hasPermission(role, fila.permissions, permiso) && hasPermission(role, fila.permissions, permiso, fila.deniedPermissions)
 }
 
@@ -124,7 +145,7 @@ export function filaConcedeSinQueQuitarConceda(role: StaffRole, fila: FilaDeRol 
  * sesión a nadie (Codex v4-r1 #1). Una lista exacta se lee como es.
  */
 export function efectivosDeFilaParaLaSesionDelPanel(role: StaffRole, fila: FilaDeRol | null | undefined): string[] {
-  if (fila?.exactList) return efectivosDeFila(role, fila)
+  if (esListaExacta(fila)) return efectivosDeFila(role, fila)
   return getEffectiveRolePermissions(role, fila?.permissions ?? null)
 }
 
@@ -197,7 +218,7 @@ export interface CambiosDeCasillas {
 
 export type ListaExacta =
   | { cambio: false }
-  | { cambio: true; permissions: string[]; decidedPermissions: string[]; deniedPermissions: string[] }
+  | { cambio: true; permissions: string[]; decidedPermissions: string[]; deniedPermissions: string[]; exactListSeal: string }
   | { cambio: false; incluidos: { permiso: string; incluidoEn: string }[] }
 
 /**
@@ -211,9 +232,22 @@ export type ListaExacta =
  * - `deniedPermissions` = SOMBRA para una versión anterior del servidor, que no conoce la lista exacta: lo que la regla
  *   heredada le daría de más al rol con estas líneas (Codex v4-r1 #10). La lista exacta no la lee.
  */
-export function listaExacta(role: StaffRole, fila: FilaDeRol | null | undefined, { marcar, desmarcar }: CambiosDeCasillas): ListaExacta {
+export function listaExacta(role: StaffRole, fila: FilaDeRol | null | undefined, cambios: CambiosDeCasillas): ListaExacta {
+  const { marcar } = cambios
   const antes = efectivosDeFila(role, fila).filter(p => p !== SIN_PERMISOS)
+  // Dos nombres que se necesitan entre sí son la misma casilla (`features:update` ↔ `features:write`): se quitan juntos,
+  // aunque el editor enseñe sólo uno (Codex v4-r3 #4).
+  const desmarcar = [
+    ...new Set(
+      cambios.desmarcar.flatMap(y => [
+        y,
+        ...(PERMISSION_DEPENDENCIES[y] ?? []).filter(q => q !== y && (PERMISSION_DEPENDENCIES[q] ?? []).includes(y)),
+      ]),
+    ),
+  ]
   const S = new Set(antes)
+  // Apagar «Todos los permisos» quita el comodín ANTES de marcar: lo que el editor deja marcado se escribe pieza por pieza.
+  if (desmarcar.includes('*:*')) S.delete('*:*')
   for (const x of marcar) {
     for (const p of x === '*:*' ? [x] : cierre(x)) if (!permissionListGrants(S, p)) S.add(p)
   }
@@ -231,11 +265,11 @@ export function listaExacta(role: StaffRole, fila: FilaDeRol | null | undefined,
   if (S.size === antes.length && antes.every(p => S.has(p))) return { cambio: false }
 
   const permissions = [...S]
-  const decididosAntes = fila?.exactList ? fila.decidedPermissions : (fila?.deniedPermissions ?? [])
+  const decididosAntes = esListaExacta(fila) ? fila!.decidedPermissions : (fila?.deniedPermissions ?? [])
   const decidedPermissions = [...new Set([...decididosAntes, ...fabricaAbierta(role), ...desmarcar])]
   const heredadaDaria = resolvePermissions([...(DEFAULT_PERMISSIONS[role] ?? []), ...permissions])
   const deniedPermissions = permisosConocidos().filter(
     p => !esComodin(p) && permissionListGrants(heredadaDaria, p) && !permissionListGrants(permissions, p),
   )
-  return { cambio: true, permissions, decidedPermissions, deniedPermissions }
+  return { cambio: true, permissions, decidedPermissions, deniedPermissions, exactListSeal: selloDeLista(permissions, deniedPermissions) }
 }
