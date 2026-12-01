@@ -1,5 +1,11 @@
 import { StaffRole } from '@prisma/client'
-import { DEFAULT_PERMISSIONS, INDIVIDUAL_PERMISSIONS_BY_RESOURCE, PERMISSION_DEPENDENCIES, hasPermission, resolvePermissions } from '@/lib/permissions'
+import {
+  DEFAULT_PERMISSIONS,
+  INDIVIDUAL_PERMISSIONS_BY_RESOURCE,
+  PERMISSION_DEPENDENCIES,
+  hasPermission,
+  resolvePermissions,
+} from '@/lib/permissions'
 
 // «Ver el historial de ventas de todo el equipo (POS y terminal)». Como Square: viene prendido para todo rol que hoy lee
 // cuentas, así que ningún negocio cambia al publicar; el dueño lo apaga por rol y esa persona ve sólo su historial.

@@ -21,11 +21,5 @@ it('«Pagos» de la TPV le pasa al servicio el alcance de quien pregunta, junto 
   await getPayments(req, res, jest.fn())
 
   expect(alcanceDeHistorialDeLaPeticion).toHaveBeenCalledWith(req, 'cvenueaaaaaaaaaaaaaaaaaaa')
-  expect(paymentTpvService.getPayments).toHaveBeenCalledWith(
-    'cvenueaaaaaaaaaaaaaaaaaaa',
-    10,
-    1,
-    expect.objectContaining({ alcance }),
-    'o',
-  )
+  expect(paymentTpvService.getPayments).toHaveBeenCalledWith('cvenueaaaaaaaaaaaaaaaaaaa', 10, 1, expect.objectContaining({ alcance }), 'o')
 })

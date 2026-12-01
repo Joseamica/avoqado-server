@@ -16,5 +16,8 @@ it('«Pedidos» del POS le pasa al servicio el alcance de quien pregunta, en esa
   await listOrders(req, res, jest.fn())
 
   expect(alcanceDeHistorialDeLaPeticion).toHaveBeenCalledWith(req, 'cvenueaaaaaaaaaaaaaaaaaaa')
-  expect(orderMobileService.listOrders).toHaveBeenCalledWith('cvenueaaaaaaaaaaaaaaaaaaa', expect.objectContaining({ search: '1042', alcance }))
+  expect(orderMobileService.listOrders).toHaveBeenCalledWith(
+    'cvenueaaaaaaaaaaaaaaaaaaa',
+    expect.objectContaining({ search: '1042', alcance }),
+  )
 })

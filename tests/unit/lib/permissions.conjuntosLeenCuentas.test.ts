@@ -20,9 +20,7 @@ function concedenHoy(): string[] {
     for (const p of lista) universo.add(p)
   }
   // Las dos puertas de las listas que recorta el permiso: `orders:read` (cuentas) y `payments:read` (cobros de la TPV).
-  return [...universo]
-    .filter(p => evaluatePermissionList([p], 'orders:read') || evaluatePermissionList([p], 'payments:read'))
-    .sort()
+  return [...universo].filter(p => evaluatePermissionList([p], 'orders:read') || evaluatePermissionList([p], 'payments:read')).sort()
 }
 
 describe('migración: los conjuntos de permisos que hoy leen cuentas conservan el historial de todo el equipo', () => {
