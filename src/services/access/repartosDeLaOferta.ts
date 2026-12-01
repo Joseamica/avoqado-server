@@ -11,7 +11,7 @@
  * - para VENDER (`estricto`), una vigente dañada es el mismo 503 `PLAN_NOT_CONFIGURED` que el lector comercial (`ofertaRota`),
  *   también si la caché guarda una lectura del acceso (Codex r5-6).
  */
-import { Prisma } from '@prisma/client'
+import type { Prisma } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 import { ofertaRota, planOfferDefinition, repartoDeDefinicion } from '../billing/planOffer'
@@ -90,13 +90,14 @@ interface FilaLeida {
  * `ordenDeCandadosParte2`). Sin `@@map` en el esquema: tablas y columnas con su nombre de Prisma.
  */
 async function leer(db: Prisma.TransactionClient = prisma): Promise<Lectura> {
-  const filas = await db.$queryRaw<FilaLeida[]>(Prisma.sql`
+  // Plantilla etiquetada, no `$queryRaw(Prisma.sql…)` (b23 #10): quien espía `$queryRaw` recibe las cadenas como en las demás lecturas.
+  const filas = await db.$queryRaw<FilaLeida[]>`
     SELECT v."id", v."number", v."status"::text AS "status", v."publishedAt", v."definition",
       (SELECT p."currentVersionId" FROM "PlanOfferPointer" p WHERE p."id" = 'vigente') AS "currentVersionId"
     FROM "PlanOfferVersion" v
     WHERE v."number" IS NOT NULL AND v."status" IN ('PUBLISHED', 'SUPERSEDED')
     ORDER BY v."number" ASC
-    LIMIT ${TOPE_DE_VERSIONES + 1}`)
+    LIMIT ${TOPE_DE_VERSIONES + 1}`
   if (!filas.length) return { valor: REPARTOS_V1, rota: null }
   if (filas.length > TOPE_DE_VERSIONES) throw new Error(`repartosPublicados: más de ${TOPE_DE_VERSIONES} versiones publicadas`)
   const puntero = filas[0].currentVersionId

@@ -64,12 +64,14 @@ describe('repartosPublicados', () => {
   it('lee sólo las publicadas con número, en orden, con el puntero, y con tope', async () => {
     base([v1('PUBLISHED')], 'v1')
     await repartosPublicados()
-    const sql = prismaMock.$queryRaw.mock.calls[0][0]
-    const texto = sql.text.replace(/\s+/g, ' ')
+    // Plantilla etiquetada (b23 #10): las cadenas y, aparte, los valores.
+    const [cadenas, ...valores] = prismaMock.$queryRaw.mock.calls[0] as [string[], ...unknown[]]
+    expect(Array.isArray(cadenas)).toBe(true)
+    const texto = cadenas.join('$1').replace(/\s+/g, ' ')
     expect(texto).toContain(`(SELECT p."currentVersionId" FROM "PlanOfferPointer" p WHERE p."id" = 'vigente') AS "currentVersionId"`)
     expect(texto).toContain(`FROM "PlanOfferVersion" v WHERE v."number" IS NOT NULL AND v."status" IN ('PUBLISHED', 'SUPERSEDED')`)
     expect(texto).toContain('ORDER BY v."number" ASC LIMIT $1')
-    expect(sql.values).toEqual([1001])
+    expect(valores).toEqual([1001])
   })
 
   // Task 10, fallo C de la guardia S5b: leer ya no abre otra transacción. La garantía de Task 8 («una publicación a media

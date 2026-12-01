@@ -211,7 +211,7 @@ const crudo = (candado: unknown, vigente?: { number: number; definition: unknown
     : []
   return prismaMock.$queryRaw
     .mockReset()
-    .mockImplementation(async (sql: any) => (String(sql?.text ?? '').includes('FROM "PlanOfferVersion" v') ? filas : candado))
+    .mockImplementation(async (sql: any) => (Array.isArray(sql) && sql.join('?').includes('FROM "PlanOfferVersion" v') ? filas : candado))
 }
 
 describe('POST /dashboard/venues/:venueId/plan/checkout — el precio de la sesión', () => {
