@@ -1,8 +1,8 @@
 {
   "version": 1,
-  "approvedBy": "Jose Antonio Amieva",
-  "approvedAt": "2026-12-01T16:45:23.760Z",
-  "approvedHash": "931b0745e71f63c0c8d438a3814d2c9ea7c8e170835b8248c0efbc80691eb44e",
+  "approvedBy": null,
+  "approvedAt": null,
+  "approvedHash": null,
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -262,7 +262,7 @@
       "requiredPermissions": []
     },
     "android/personal/bloqueo-de-pantalla": {
-      "sha256": "b903deb4ba14e986ada6d9b922f99cebc1271f6ca54ef750112289c13c2302d4",
+      "sha256": "3503683450485fb1aef9605e2d75236f427ff60da0d892a6a931e8217ba528ad",
       "requiredPermissions": []
     },
     "android/personal/cambiar-de-usuario": {
@@ -377,6 +377,12 @@
       "sha256": "45473203f4549310512bf02de2c0575537fbb4768ba75f145416a70aeec130ac",
       "requiredPermissions": [
         "giftCards:read"
+      ]
+    },
+    "dashboard/aparatos/bloqueo-de-pantalla": {
+      "sha256": "9a08f28636094a1bc47f4399e33b158592bf293ed179188550de6d456d2fd731",
+      "requiredPermissions": [
+        "tpv-settings:update"
       ]
     },
     "dashboard/caja/corregir-conteo-de-caja": {
@@ -1607,7 +1613,7 @@
       "requiredPermissions": []
     },
     "windows/personal/bloqueo-de-pantalla": {
-      "sha256": "d4daa862546c984adc171e2967c8f0cc27af74fab19ef6fcdd77623446c34863",
+      "sha256": "a5f0703c0ec4187e25cbf0a85e4fbe2e99d141bd97dfd6ada42d034ac4e86603",
       "requiredPermissions": []
     },
     "windows/personal/cambiar-de-usuario": {

@@ -116,7 +116,7 @@
       "linea": 91
     },
     {
-      "ruta": "Si aparece: necesita actualizar la app (2.25.65)",
+      "ruta": "Si aparece: necesita actualizar la app (versión mínima que compara el panel)",
       "archivo": "src/pages/Tpv/screenLock.ts",
       "linea": 26
     },
@@ -129,6 +129,16 @@
       "ruta": "Si aparece: sólo lectura",
       "archivo": "src/locales/es/tpv.json",
       "linea": 1277
+    },
+    {
+      "ruta": "Sin tpv:read la ficha entera dice «Acceso denegado»",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 522
+    },
+    {
+      "ruta": "Texto «Acceso denegado»",
+      "archivo": "src/locales/es/common.json",
+      "linea": 673
     },
     {
       "ruta": "Si aparece: no se guardó / cambió de sucursal (409)",
@@ -167,10 +177,23 @@
     "filasCreadas": []
   },
   "navegador": {
-    "estado": "NO PROBADO EN NAVEGADOR",
-    "fotos": [],
-    "filasCreadas": [],
-    "nota": "La pestaña «Seguridad» no se ha recorrido en el navegador; en la QA del 1-dic el bloqueo se prendió desde el POS. Por eso la página lleva money: true sin browserTested y queda fuera del soporte hasta su recorrido."
+    "estado": "PROBADO",
+    "herramienta": "playwright",
+    "servidor": "SERVIDOR de la rama feat/bloqueo-con-pin (486c8ba61) en http://localhost:3006 sobre una base de prueba; panel de la rama (65187d1d) con Vite en el 5180",
+    "fecha": "2026-12-01",
+    "fotos": [
+      "docs/audit/2026-11-30-kiosco-lo-que-falto/full-testing/qa-bloqueo-b-admin.png",
+      "docs/audit/2026-11-30-kiosco-lo-que-falto/full-testing/qa-bloqueo-b-llega-a-windows.png",
+      "docs/audit/2026-11-30-kiosco-lo-que-falto/full-testing/qa-bloqueo-b-gerente.png",
+      "docs/audit/2026-11-30-kiosco-lo-que-falto/full-testing/qa-bloqueo-b-cajero.png",
+      "docs/audit/2026-11-30-kiosco-lo-que-falto/full-testing/qa-bloqueo-b-tpv.png",
+      "docs/audit/2026-11-30-kiosco-lo-que-falto/full-testing/qa-bloqueo-b-version-2-25-65.png"
+    ],
+    "filasCreadas": [
+      "Terminal de prueba de WINDOWS y de la D3: screenLockEnabled prendido con 1 min desde el panel, apagado y vuelto a prender; ActivityLog del cambio «desde el panel»",
+      "Terminal.version puesta a 2.25.65-escritorio por SQL en la base de prueba para ver el aviso de versión, y regresada"
+    ],
+    "nota": "report.md, «B · Pestaña Seguridad del DASHBOARD»: ADMIN prende con 1 min y sale «Último cambio: … · desde el panel»; el cambio llega a WINDOWS (franja antes de 20 s) y a la D3; GERENTE en sólo lectura con «Sólo un administrador o propietario puede cambiarlo.»; CAJERO ve «Acceso denegado» en toda la ficha (no tiene tpv:read); una TPV no tiene pestaña Seguridad. El aviso de versión se probó contra 2.25.65 (la constante del panel en 65187d1d); la página dice 2.25.66 porque la 2.25.65 de ANDROID sale sin el bloqueo. NO PROBADO: un mesero en el panel y el inglés."
   },
   "codex": {
     "lote": 14,

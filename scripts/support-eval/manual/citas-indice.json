@@ -9127,6 +9127,10 @@
     ],
     "avoqado-web-dashboard:src/locales/es/common.json": [
       {
+        "pagina": "dashboard/aparatos/bloqueo-de-pantalla",
+        "sourceRef": "65187d1d02098b6bc38f5fb397e85573d91df5d7"
+      },
+      {
         "pagina": "dashboard/clientes/agregar-o-editar-cliente",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       },

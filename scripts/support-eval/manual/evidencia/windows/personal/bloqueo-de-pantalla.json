@@ -2,7 +2,7 @@
   "pagina": "windows/personal/bloqueo-de-pantalla",
   "sourceRepo": "avoqado-android",
   "sourceRef": "1b72812d8a290749a4ec75542fac480e9ef09c50",
-  "version": "2.25.65-escritorio",
+  "version": "2.25.66-escritorio",
   "pasos": [
     {
       "paso": 1,
@@ -266,7 +266,7 @@
     "estado": "NO PROBADO EN APARATO",
     "fotos": [],
     "filasCreadas": [],
-    "nota": "Probado el 1-dic en el POS de WINDOWS del escritorio del Alien (1920×1080) con ANDROID aaade510, 2.25.64-escritorio (:pos:empaquetarWindows), contra el SERVIDOR a88897b1f en el 3010: se tapa a los ~70 s, la titular destapa con clic, 3 PIN malos dan la espera, otro PIN entra, el teclado físico (también F3, F12 y Esc) no hace nada con la caja tapada y «Cerrar sesión» va a iniciar sesión (docs/audit/2026-11-30-kiosco-lo-que-falto/full-testing/report.md, fotos qa-bloqueo-w*.png). No se marca PROBADO: no hay huella del paquete y no se repitió tras los arreglos de Codex r1-r5; sin red, servidor colgado, cambio de PIN y la máquina de efectivo no se probaron en WINDOWS."
+    "nota": "Recorrido final del 1-dic en el POS de WINDOWS del Alien, compilado de 1b72812d (= sourceRef), contra el SERVIDOR 486c8ba61 en el 3006 (report.md, «A · Bloqueo con PIN, código final», fotos qa-bloqueo-aw-*.png): PASS en reposo (se tapa ~62 s), teclado físico ignorado (6900{ENTER}123{F3}{F12}{ESC}), la titular destapa, 3 PIN malos dan la espera, otro PIN entra, SERVIDOR sin respuesta (SIGSTOP: otra persona ve «Sin conexión · por ahora sólo entra …» y la titular abre), cambio de PIN (viejo 422 «PIN incorrecto», nuevo 200) y «Cerrar sesión» con la ventana restaurada (~1280×800). NO PROBADO en WINDOWS: sin red real (se usó el SERVIDOR congelado), una ventana más chica que la restaurada, la máquina de efectivo y la pistola (la página los afirma por el código). Queda «NO PROBADO EN APARATO» sólo porque el paquete de WINDOWS de esa prueba no dejó sha256 (las carpetas se borraron al terminar) y el esquema exige apkSha256 para PROBADO. Antes (tanda 1): Probado el 1-dic en el POS de WINDOWS del escritorio del Alien (1920×1080) con ANDROID aaade510, 2.25.64-escritorio (:pos:empaquetarWindows), contra el SERVIDOR a88897b1f en el 3010: se tapa a los ~70 s, la titular destapa con clic, 3 PIN malos dan la espera, otro PIN entra, el teclado físico (también F3, F12 y Esc) no hace nada con la caja tapada y «Cerrar sesión» va a iniciar sesión (docs/audit/2026-11-30-kiosco-lo-que-falto/full-testing/report.md, fotos qa-bloqueo-w*.png). No se marca PROBADO: no hay huella del paquete y no se repitió tras los arreglos de Codex r1-r5; sin red, servidor colgado, cambio de PIN y la máquina de efectivo no se probaron en WINDOWS."
   },
   "codex": {
     "lote": 14,
