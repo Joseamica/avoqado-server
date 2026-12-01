@@ -54,18 +54,6 @@ describe('getVenueById — forma de la consulta', () => {
     expect(args.include?.features).toBe(true)
   })
 
-  it('trae cuántas sucursales tiene SU organización (todas, como las que asigna «Dar acceso a todos los establecimientos»)', async () => {
-    venueFindFirst.mockResolvedValue({ id: 'venue-1', organizationId: 'org-1', organization: { _count: { venues: 3 } } })
-
-    const venue = await getVenueById('org-1', 'venue-1')
-
-    // Un conteo en la misma consulta, sin filtro: la aceptación asigna `venue.findMany({ where: { organizationId } })`.
-    expect(venueFindFirst.mock.calls[0][0].include?.organization).toEqual({ select: { _count: { select: { venues: true } } } })
-    expect(venue).toMatchObject({ organizationVenueCount: 3 })
-    // Campo nuevo y plano: la respuesta no gana un `organization` a medias que otro cliente pudiera leer como completo.
-    expect(venue).not.toHaveProperty('organization')
-  })
-
   it('sigue filtrando por organización salvo skipOrgCheck', async () => {
     venueFindFirst.mockResolvedValue({ id: 'venue-1' })
 

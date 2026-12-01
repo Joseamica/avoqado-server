@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { optionalClearablePinNuevoSchema } from '../common/pin.schema'
+import { optionalClearablePinSchema } from '../common/pin.schema'
 import { contrasenaNuevaSchema } from '../../utils/contrasenaNueva'
 
 export const loginSchema = z.object({
@@ -38,7 +38,9 @@ export const updateAccountSchema = z.object({
       lastName: z.string().min(1, { message: 'El apellido es requerido.' }).optional(),
       email: z.string().email({ message: 'Email inválido.' }).optional(),
       phone: z.string().optional(), // Phone is completely optional
-      pin: optionalClearablePinNuevoSchema, // PIN for TPV access (on StaffVenue)
+      // Sólo la forma (como los lectores): la regla del PIN nuevo (nunca 8) la aplica el controlador si el PIN CAMBIA, porque el
+      // DASHBOARD anterior reenvía el PIN guardado al cambiar sólo el teléfono y hay PINs de 8 ya guardados.
+      pin: optionalClearablePinSchema, // PIN for TPV access (on StaffVenue)
       old_password: z.string().optional(),
       password: strongPasswordSchema.optional(),
     })

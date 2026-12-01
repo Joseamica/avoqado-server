@@ -7,6 +7,7 @@ import prisma from '../../utils/prismaClient' // Corrected import path
 import { AuthenticationError, GoneError } from '../../errors/AppError'
 import { StaffRole, VenueStatus } from '@prisma/client'
 import { UpdateAccountDto, RequestPasswordResetDto, ResetPasswordDto } from '../../schemas/dashboard/auth.schema'
+import { motivoPinNuevoInvalido } from '../../schemas/common/pin.schema'
 import logger from '../../config/logger'
 import * as authService from '../../services/dashboard/auth.service'
 import bcrypt from 'bcrypt'
@@ -1105,6 +1106,21 @@ export async function updateAccountController(req: Request, res: Response, next:
       throw new AuthenticationError('Usuario no encontrado.')
     }
 
+    // PIN (vive en StaffVenue). La regla del PIN nuevo (nunca 8) sólo si CAMBIA: el DASHBOARD anterior reenvía el PIN guardado
+    // aunque sólo cambie el teléfono, y un PIN histórico de 8 debe seguir dejando guardar. Se revisa antes de guardar nada.
+    const venueId = req.authContext?.venueId
+    const pinValue = updateData.pin === '' || updateData.pin === null ? null : updateData.pin
+    let pinCambia = pinValue !== undefined
+    if (venueId && pinValue) {
+      const actual = await prisma.staffVenue.findFirst({ where: { staffId, venueId }, select: { pin: true } })
+      pinCambia = actual?.pin !== pinValue
+      const motivo = pinCambia ? motivoPinNuevoInvalido(pinValue) : null
+      if (motivo) {
+        res.status(400).json({ success: false, message: motivo })
+        return
+      }
+    }
+
     // Preparar datos de actualización
     const updateFields: any = {}
 
@@ -1199,11 +1215,8 @@ export async function updateAccountController(req: Request, res: Response, next:
       }
     }
 
-    // Handle PIN update (stored on StaffVenue, not Staff)
-    const venueId = req.authContext?.venueId
-    if (venueId && updateData.pin !== undefined) {
-      const pinValue = updateData.pin === '' || updateData.pin === null ? null : updateData.pin
-
+    // Handle PIN update (stored on StaffVenue, not Staff). Sin cambio no se toca.
+    if (venueId && pinValue !== undefined && pinCambia) {
       // Check PIN uniqueness in this venue (if setting a new PIN)
       if (pinValue) {
         const existingPinUser = await prisma.staffVenue.findFirst({
