@@ -55,23 +55,6 @@ export const canChangeScreenLock = (role: StaffRole | string | undefined | null)
 /** El permiso de las tres puertas; la escritura común lo vuelve a revisar con su propia lectura. */
 export const SCREEN_LOCK_PERMISSION = 'tpv-settings:update'
 
-/**
- * Lo que decide el permiso de esta persona en esta sucursal, FOR SHARE hasta que la transacción termine: su fila de StaffVenue
- * (rol, conjunto de permisos, activa) y, si existen, la personalización de su rol en la sucursal y su conjunto de permisos. Un
- * cambio de rol, de conjunto o de personalización que ya va en curso hace esperar a esta escritura (y ésta lee lo que quedó); uno
- * que llega después espera a que ésta guarde. Mismo molde que las filas de StaffVenue que toman las comisiones y la administración
- * de la sucursal.
- * ponytail: una personalización de rol que se CREA (no había fila) o un cambio de dueño de la organización no se frenan aquí;
- * si llega a importar, un candado consultivo por sucursal en sus escritores.
- */
-async function fijarElAccesoHastaGuardar(tx: Prisma.TransactionClient, staffId: string, venueId: string): Promise<void> {
-  const [fila] = await tx.$queryRaw<Array<{ role: string; permissionSetId: string | null }>>`
-    SELECT role::text AS role, "permissionSetId" FROM "StaffVenue" WHERE "staffId" = ${staffId} AND "venueId" = ${venueId} FOR SHARE`
-  if (!fila) return
-  await tx.$queryRaw`SELECT id FROM "VenueRolePermission" WHERE "venueId" = ${venueId} AND role::text = ${fila.role} FOR SHARE`
-  if (fila.permissionSetId) await tx.$queryRaw`SELECT id FROM "PermissionSet" WHERE id = ${fila.permissionSetId} FOR SHARE`
-}
-
 export async function setScreenLock(
   terminalId: string,
   cambio: ScreenLockChange,
@@ -93,11 +76,13 @@ export async function setScreenLock(
       throw new ConflictError('Este aparato ya no es de esta sucursal. Recarga la página.', 'TERMINAL_MOVED')
     }
 
-    // 🔴 El acceso se relee AQUÍ, en la transacción y para la sucursal del aparato: un permiso visto antes de esperar el candado
-    // no cuenta. Y queda quieto hasta guardar (Codex bloqueo r1 #6): si el DUEÑO le retira el permiso a media escritura, ésta
-    // espera ese cambio y lee lo que quedó. Con la MISMA lectura: el rol Y el permiso efectivo de la puerta. Sin acceso (el
-    // resolutor lanza) es lo mismo que no tener permiso.
-    await fijarElAccesoHastaGuardar(tx, actor.staffId, actor.venueId)
+    // 🔴 El acceso se relee AQUÍ, dentro de la transacción y para la sucursal del aparato: un permiso visto en la puerta no
+    // cuenta. Con la MISMA lectura, el rol Y el permiso efectivo de la puerta (Codex bloqueo r1 #6). Sin acceso (el resolutor
+    // lanza) es lo mismo que no tener permiso.
+    // ponytail: sin candado sobre lo que decide el permiso (Codex bloqueo r2): un cambio de rol o de permisos que confirma en
+    // los milisegundos entre esta lectura y el guardado no lo frena. Es un límite aceptado: los FOR SHARE invertían el orden de
+    // candados contra el borrado de una sucursal y no protegían una fila nueva. Si llegara a importar, un candado consultivo por
+    // sucursal tomado también por los escritores de roles y permisos.
     const acceso = await getUserAccess(actor.staffId, actor.venueId, undefined, undefined, tx).catch(() => null)
     if (!acceso || !canChangeScreenLock(acceso.role) || !hasPermission(acceso, SCREEN_LOCK_PERMISSION)) {
       throw new ForbiddenError(SCREEN_LOCK_ADMIN_ONLY_MESSAGE, 'SCREEN_LOCK_ADMIN_ONLY')

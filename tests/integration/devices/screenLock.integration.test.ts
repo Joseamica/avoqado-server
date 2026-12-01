@@ -157,11 +157,11 @@ describe.each([
 })
 
 /**
- * Codex bloqueo r1 #6: la puerta revisa el permiso al entrar; si el DUEÑO se lo retira a la ADMINISTRADORA mientras su guardado
- * espera para escribir, la escritura no puede pasar con el acceso viejo. Lo que decide su permiso (su fila de StaffVenue) queda
- * FOR SHARE hasta guardar: el guardado espera al cambio y lee lo que quedó.
+ * Codex bloqueo r1 #6 y r2: la puerta revisa el permiso al entrar; si el DUEÑO se lo retira a la ADMINISTRADORA antes de que su
+ * guardado llegue a escribir, la escritura relee rol y permiso dentro de su transacción y ya no guarda. (La carrera de
+ * milisegundos entre esa lectura y el guardado queda como límite aceptado: ver `ponytail:` en screenLock.service.ts.)
  */
-describe('🔴 retirarle el permiso mientras su guardado espera', () => {
+describe('🔴 retirarle el permiso antes de que su guardado escriba', () => {
   let svAdmin: string
   let terminal: string
 
@@ -181,32 +181,45 @@ describe('🔴 retirarle el permiso mientras su guardado espera', () => {
     ).id
   })
 
-  it('el DUEÑO la pasa a CAJERA a media escritura: el guardado lee el cambio, contesta 403 y no escribe', async () => {
-    let tomado!: () => void
-    let soltar!: () => void
-    const yaTomado = new Promise<void>(r => (tomado = r))
-    const espera = new Promise<void>(r => (soltar = r))
-    // El cambio de rol toma la fila y no confirma hasta que el guardado ya esté corriendo.
-    const cambio = prisma.$transaction(
-      async tx => {
-        await tx.staffVenue.update({ where: { id: svAdmin }, data: { role: 'CASHIER' } })
-        tomado()
-        await espera
-      },
-      { timeout: 20_000 },
-    )
-    await yaTomado
-    const guardado = setScreenLock(terminal, { enabled: true }, { staffId: adminId as string, venueId }, 'DASHBOARD').then(
+  const guardar = () =>
+    setScreenLock(terminal, { enabled: true }, { staffId: adminId as string, venueId }, 'DASHBOARD').then(
       () => 'guardó',
       (e: unknown) => e,
     )
-    await new Promise(r => setTimeout(r, 500)) // con el candado, el guardado sigue esperando; sin él, ya guardó con el rol viejo
-    soltar()
-    await cambio
+  const prendido = async () =>
+    (await prisma.terminal.findUniqueOrThrow({ where: { id: terminal }, select: { screenLockEnabled: true } })).screenLockEnabled
 
-    expect(await guardado).toMatchObject({ statusCode: 403 })
-    expect(
-      (await prisma.terminal.findUniqueOrThrow({ where: { id: terminal }, select: { screenLockEnabled: true } })).screenLockEnabled,
-    ).toBe(false)
-  }, 30_000)
+  it('el DUEÑO la pasó a CAJERA: la escritura lee el rol nuevo, contesta 403 y no escribe', async () => {
+    await prisma.staffVenue.update({ where: { id: svAdmin }, data: { role: 'CASHIER' } })
+    try {
+      expect(await guardar()).toMatchObject({ statusCode: 403 })
+      expect(await prendido()).toBe(false)
+    } finally {
+      await prisma.staffVenue.update({ where: { id: svAdmin }, data: { role: 'ADMIN' } })
+    }
+  })
+
+  it('🔴 el DUEÑO le quitó `tpv-settings:update` al rol ADMIN en la sucursal (sigue siendo ADMIN): 403 y no escribe', async () => {
+    await prisma.venueRolePermission.create({
+      // `scale:configure` lo incluye (permissions.ts): para quitarlo de verdad se quitan los dos, como lo enseña el DASHBOARD.
+      data: {
+        venueId,
+        role: 'ADMIN',
+        permissions: [],
+        deniedPermissions: ['tpv-settings:update', 'scale:configure'],
+        modifiedBy: staffId,
+      },
+    })
+    try {
+      expect(await guardar()).toMatchObject({ statusCode: 403 })
+      expect(await prendido()).toBe(false)
+    } finally {
+      await prisma.venueRolePermission.deleteMany({ where: { venueId, role: 'ADMIN' } })
+    }
+  })
+
+  it('con el permiso de vuelta, guarda', async () => {
+    expect(await guardar()).toBe('guardó')
+    expect(await prendido()).toBe(true)
+  })
 })

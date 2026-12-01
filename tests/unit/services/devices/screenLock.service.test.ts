@@ -89,23 +89,21 @@ describe('setScreenLock — quién', () => {
     expect(prismaMock.terminal.update).not.toHaveBeenCalled()
   })
 
-  it('🔴 lo que decide su permiso queda quieto hasta guardar: su fila de StaffVenue FOR SHARE, ANTES de leer el acceso', async () => {
+  // Codex bloqueo r2 (regresión de 96a204e15): los FOR SHARE sobre la persona invertían el orden de candados contra el borrado de
+  // una sucursal de prueba y no protegían una fila nueva. Se quitan: la escritura sólo toma el candado del aparato y relee el acceso.
+  it('🔴 sin candados nuevos: sólo la fila del aparato, y después la lectura del acceso', async () => {
     const orden: string[] = []
     prismaMock.$queryRaw.mockImplementation((async (q: any) => {
       const sql = sqlDe(q)
       if (sql.includes('"Terminal"')) return orden.push('terminal'), [filaDeLaTerminal]
-      if (sql.includes('"StaffVenue"'))
-        return orden.push(`staffVenue${/FOR SHARE/.test(sql) ? ' FOR SHARE' : ''}`), [{ role: 'ADMIN', permissionSetId: 'ps-1' }]
-      if (sql.includes('"VenueRolePermission"')) return orden.push(`venueRolePermission${/FOR SHARE/.test(sql) ? ' FOR SHARE' : ''}`), []
-      if (sql.includes('"PermissionSet"')) return orden.push(`permissionSet${/FOR SHARE/.test(sql) ? ' FOR SHARE' : ''}`), []
-      return []
+      return orden.push(`otra consulta cruda: ${sql.slice(0, 60)}`), []
     }) as any)
     mockedAccess.mockImplementation((async () => {
       orden.push('acceso')
       return { role: 'ADMIN', corePermissions: ['tpv-settings:update'] }
     }) as any)
     await setScreenLock(TERMINAL, { enabled: true }, actor, 'DASHBOARD')
-    expect(orden).toEqual(['terminal', 'staffVenue FOR SHARE', 'venueRolePermission FOR SHARE', 'permissionSet FOR SHARE', 'acceso'])
+    expect(orden).toEqual(['terminal', 'acceso'])
   })
 
   it('🔴 el rol se relee DENTRO de la transacción y para la sucursal del aparato', async () => {
