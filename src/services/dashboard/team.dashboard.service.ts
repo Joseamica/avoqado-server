@@ -13,6 +13,7 @@ import logger from '../../config/logger'
 import emailService from '../email.service'
 import { getRoleDisplayName } from './venueRoleConfig.dashboard.service'
 import { logAction } from './activity-log.service'
+import { writeLegacyActivityAuditTx } from '../activityAudit.service'
 import { ROLE_HIERARCHY, canAssignRole, ungrantablePermissions } from '../../lib/permissions'
 import { assertCanAddSeat, lockSeatCap } from '../access/seatCap.service'
 import { withSerializableRetry } from '@/utils/serializableRetry'
@@ -1296,6 +1297,19 @@ export async function hardDeleteTeamMember(
       })
       deletedRecords['staffVenue'] = 1
 
+      // Rastro DURABLE, en la MISMA transacción que el borrado: un borrado irreversible tiene que poder responderse con «quién y
+      // cuándo» meses después (auditoría Codex 2026-08-26, P2), y desde D7 (hz:3642d917:D7) es además lo que le deja al servidor
+      // reconocer a esta persona cuando una venta suya llega después por la cola (`vendedorDadoDeBaja.ts`). Antes se escribía
+      // después del commit y sin esperarlo: en ese hueco —o si sólo fallaba la bitácora— el borrado quedaba sin rastro.
+      await writeLegacyActivityAuditTx(tx, {
+        staffId: actorId,
+        venueId,
+        action: 'TEAM_MEMBER_HARD_DELETED',
+        entity: 'StaffVenue',
+        entityId: teamMemberId,
+        data: { staffId, deletedRecords },
+      })
+
       // Note: We intentionally do NOT delete the Staff record even if this is the last venue.
       // The Staff record has many foreign key references (Invitations, Orders, Shifts, etc.)
       // that would cause cascade failures. The user is effectively removed from this venue
@@ -1311,17 +1325,6 @@ export async function hardDeleteTeamMember(
     staffId,
     actorId,
     deletedRecords,
-  })
-
-  // Rastro DURABLE, no sólo en el log: un borrado irreversible tiene que poder responderse
-  // con "quién y cuándo" meses después (auditoría Codex 2026-08-26, P2).
-  logAction({
-    staffId: actorId,
-    venueId,
-    action: 'TEAM_MEMBER_HARD_DELETED',
-    entity: 'StaffVenue',
-    entityId: teamMemberId,
-    data: { staffId, deletedRecords },
   })
 
   return { deletedRecords }
