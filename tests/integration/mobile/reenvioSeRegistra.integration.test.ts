@@ -145,8 +145,6 @@ async function cobrosDe(orderId: string): Promise<number[]> {
   return pagos.map(p => Number(p.amount))
 }
 
-/** La memoria de rechazos (hz:52819893:D6) quedó sin uso: nadie escribe una fila de este negocio. */
-const rechazosGuardados = () => prisma.cobroRechazado.count({ where: { venueId } })
 /** La alerta de sobrepago sale después del commit (nunca frena el cobro): se espera a que asiente en la bitácora. */
 async function avisosDeSobrepago(orderId: string, esperados: number): Promise<number> {
   const contar = () => prisma.activityLog.count({ where: { venueId, entityId: orderId, action: 'SOBREPAGO_DETECTADO' } })
@@ -159,7 +157,7 @@ const bLiquida = (orderId: string, cents = 10000) =>
   payCashOrder(venueId, orderId, { amount: cents, tip: 0, staffId: staffB, idempotencyKey: `vivo-B-${randomUUID()}` })
 
 describe('como Toast · un rechazo en vivo no se recuerda y lo que la cola reenvía con esa llave se registra', () => {
-  it('🔴 I1 ya pagada: el efectivo en vivo recibe 400 y nada queda guardado; la cola reenvía la MISMA llave y se registra con su aviso de sobrepago; el PAY_CASH con esa llave no crea otro', async () => {
+  it('🔴 I1 ya pagada: el efectivo en vivo recibe 400 y no registra dinero; la cola reenvía la MISMA llave y se registra con su aviso de sobrepago; el PAY_CASH con esa llave no crea otro', async () => {
     const { orderId, localOrderId } = await mesaDe100()
     await bLiquida(orderId)
     const llave = randomUUID()
@@ -181,7 +179,6 @@ describe('como Toast · un rechazo en vivo no se recuerda y lo que la cola reenv
     expect(ack.status).toBe('ACKED')
     expect(await cobrosDe(orderId)).toEqual([100, 100])
     expect(await avisosDeSobrepago(orderId, 1)).toBe(1)
-    expect(await rechazosGuardados()).toBe(0)
   })
 
   // Codex r1 #1: el reenvío por el sync, SOLO (sin que la ruta HTTP lo haya registrado antes), también registra.
@@ -201,7 +198,6 @@ describe('como Toast · un rechazo en vivo no se recuerda y lo que la cola reenv
     expect(registrado).toMatchObject({ orderId, method: 'CASH', status: 'COMPLETED' })
     expect(await cobrosDe(orderId)).toEqual([100, 100])
     expect(await avisosDeSobrepago(orderId, 1)).toBe(1)
-    expect(await rechazosGuardados()).toBe(0)
   })
 
   it('🔴 I2 409 ORDER_BALANCE_CHANGED: otra caja abonó $60 y el efectivo de $60 de A ya no cabe en vivo; su reenvío se registra COMPLETO (S2) y avisa del sobrepago de $20', async () => {
@@ -226,7 +222,6 @@ describe('como Toast · un rechazo en vivo no se recuerda y lo que la cola reenv
     const orden = await prisma.order.findUniqueOrThrow({ where: { id: orderId }, select: { paymentStatus: true } })
     expect(orden.paymentStatus).toBe('PAID')
     expect(await avisosDeSobrepago(orderId, 1)).toBe(1)
-    expect(await rechazosGuardados()).toBe(0)
   })
 
   it('I3 el 400 de cuenta CANCELADA en vivo; su reenvío de la cola la reabre como hoy (S1)', async () => {
@@ -240,7 +235,6 @@ describe('como Toast · un rechazo en vivo no se recuerda y lo que la cola reenv
     const cola = await pagar(orderId, staffA, { amount: 10000, tip: 0, idempotencyKey: llave, isOfflineReplay: true })
     expect(cola.status).toBe(200)
     expect(await cobrosDe(orderId)).toEqual([100])
-    expect(await rechazosGuardados()).toBe(0)
   })
 
   // 🔴 Founder 1-dic «B: arréglalo». CAJERA A registra una transferencia en vivo → CAJERA B ya liquidó la mesa → 400 (hz:3642d917:D6)
@@ -267,7 +261,6 @@ describe('como Toast · un rechazo en vivo no se recuerda y lo que la cola reenv
     expect(otraVez.status).toBe(200)
     expect(await cobrosDe(orderId)).toEqual([100, 100])
     expect(await avisosDeSobrepago(orderId, 1)).toBe(1)
-    expect(await rechazosGuardados()).toBe(0)
   })
 
   it('I4 control S1: una llave que NUNCA se rechazó en vivo se registra sobre la cuenta pagada, como hoy', async () => {
@@ -281,7 +274,7 @@ describe('como Toast · un rechazo en vivo no se recuerda y lo que la cola reenv
     expect(await cobrosDe(orderId)).toEqual([100, 100])
   })
 
-  it('I5 dos envíos EN VIVO de la misma llave a la vez: los dos reciben el mismo 400, ningún cobro, ninguna fila y ningún 500', async () => {
+  it('I5 dos envíos EN VIVO de la misma llave a la vez: los dos reciben el mismo 400, ningún cobro y ningún 500', async () => {
     const { orderId } = await mesaDe100()
     await bLiquida(orderId)
     const llave = randomUUID()
@@ -294,6 +287,5 @@ describe('como Toast · un rechazo en vivo no se recuerda y lo que la cola reenv
     expect([uno.status, uno.body]).toEqual([400, { message: 'Order is already paid' }])
     expect([dos.status, dos.body]).toEqual([uno.status, uno.body])
     expect(await cobrosDe(orderId)).toEqual([100])
-    expect(await rechazosGuardados()).toBe(0)
   })
 })
