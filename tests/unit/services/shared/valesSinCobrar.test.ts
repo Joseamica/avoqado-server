@@ -120,6 +120,38 @@ describe('valesSinCobrar', () => {
     expect(r!.tickets).toHaveLength(1)
   })
 
+  it('🔴 la cuenta y la lista se leen en la MISMA transacción RepeatableRead: una sola foto, no dos lecturas sueltas', async () => {
+    // Si un vale se cobra entre las dos lecturas, dos consultas sueltas dirían «1 vale ($100)» con la lista vacía (o al revés).
+    const tx = {
+      areaTicket: {
+        aggregate: jest.fn().mockResolvedValue({ _count: { _all: 1 }, _sum: { total: new Decimal('100.00') } }),
+        findMany: jest.fn().mockResolvedValue([fila({ total: new Decimal('100.00') })]),
+      },
+    }
+    prismaMock.$transaction.mockImplementationOnce((leer: any) => leer(tx))
+
+    const r = await valesSinCobrar('venue-1', desde, hasta)
+
+    expect(prismaMock.$transaction).toHaveBeenCalledTimes(1)
+    expect(prismaMock.$transaction.mock.calls[0][1]).toEqual({ isolationLevel: 'RepeatableRead' })
+    // Las dos lecturas van por el cliente de la transacción, ninguna por el cliente suelto.
+    expect(tx.areaTicket.aggregate).toHaveBeenCalledTimes(1)
+    expect(tx.areaTicket.findMany).toHaveBeenCalledTimes(1)
+    expect(prismaMock.areaTicket.aggregate).not.toHaveBeenCalled()
+    expect(prismaMock.areaTicket.findMany).not.toHaveBeenCalled()
+    expect(tx.areaTicket.findMany.mock.calls[0][0].where).toEqual(tx.areaTicket.aggregate.mock.calls[0][0].where)
+    expect(r).toMatchObject({ count: 1, totalCents: 10000 })
+    expect(r!.tickets).toHaveLength(1)
+  })
+
+  it('un negocio sin vales por área no abre ninguna transacción', async () => {
+    prismaMock.venueAreaTicketSettings.findUnique.mockResolvedValueOnce({ enabled: false })
+
+    await valesSinCobrar('venue-1', desde, hasta)
+
+    expect(prismaMock.$transaction).not.toHaveBeenCalled()
+  })
+
   it('un tope pedido por el llamador se acota al máximo del servidor y nunca baja de 1', async () => {
     await valesSinCobrar('venue-1', desde, hasta, 5000)
     expect(prismaMock.areaTicket.findMany.mock.calls[0][0].take).toBe(VALES_SIN_COBRAR_MAX)

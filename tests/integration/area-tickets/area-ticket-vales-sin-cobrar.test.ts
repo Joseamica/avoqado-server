@@ -267,6 +267,27 @@ describe('Vales sin cobrar del día (lectura del cierre)', () => {
     expect(r!.totalCents).toBe(cuantos * 125)
   })
 
+  it('🔴 un vale que se cobra ENTRE la cuenta y la lista no las descuadra: las dos salen de la misma foto', async () => {
+    const vale = await sembrarVale({ total: '100.00' })
+    let cobrado = false
+
+    // Otra conexión cobra el vale justo después de que la lectura contó y antes de que liste.
+    const r = await valesSinCobrar(venueId, desde, hasta, VALES_SIN_COBRAR_MAX, async () => {
+      await prisma.areaTicket.update({ where: { id: vale.id }, data: { status: AreaTicketStatus.PAID, paidAt: new Date() } })
+      cobrado = true
+    })
+
+    expect(cobrado).toBe(true)
+    // La foto es de ANTES del cobro, entera: 1 vale, $100 y ese mismo vale en la lista. Nunca «1 vale» con la lista vacía.
+    expect(r).toEqual({
+      count: 1,
+      totalCents: 10000,
+      tickets: [expect.objectContaining({ code: vale.code, totalCents: 10000, status: 'ISSUED' })],
+    })
+    // Y la lectura siguiente ya lo ve cobrado: cero y lista vacía, también cuadradas.
+    expect(await valesSinCobrar(venueId, desde, hasta)).toEqual({ count: 0, totalCents: 0, tickets: [] })
+  })
+
   it('el «Cierre del día» del POS los trae para el día del negocio y no cambia readyToClose', async () => {
     const vale = await sembrarVale({ total: '185.50', issuedAt: hoy('15:04') })
     await sembrarVale({ total: '70.00', issuedAt: new Date('2026-11-30T20:00:00.000Z') }) // ayer

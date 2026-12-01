@@ -54,12 +54,20 @@ function centavos(valor: Prisma.Decimal | number | null | undefined): number {
 /**
  * Los vales de ruta AVOQADO emitidos entre `desde` y `hasta` (instantes reales, ya convertidos de la zona del negocio)
  * que nadie ha cobrado. `null` cuando el negocio no usa vales por área: el llamador no enseña nada.
+ *
+ * 🔴 La cuenta (con su suma) y la lista se leen en UNA transacción RepeatableRead: las dos salen de la misma foto. Con dos
+ * lecturas sueltas, un vale que se cobra entre una y otra deja «1 vale sin cobrar ($100)» con la lista vacía, o «sin vales»
+ * con un vale en la lista. La transacción sólo lee: no toma candados ni puede chocar con un cobro.
+ *
+ * `entreLecturas` es sólo para la prueba de integración: corre después de contar y antes de listar, para cobrar un vale
+ * justo ahí y comprobar que la foto aguanta. Nadie más la pasa.
  */
 export async function valesSinCobrar(
   venueId: string,
   desde: Date,
   hasta: Date,
   tope: number = VALES_SIN_COBRAR_MAX,
+  entreLecturas?: () => Promise<void>,
 ): Promise<ValesSinCobrar | null> {
   const ajustes = await prisma.venueAreaTicketSettings.findUnique({ where: { venueId }, select: { enabled: true } })
   if (!ajustes?.enabled) return null
@@ -72,24 +80,29 @@ export async function valesSinCobrar(
   }
   const cuantos = Math.min(Math.max(Math.trunc(tope) || 1, 1), VALES_SIN_COBRAR_MAX)
 
-  const [resumen, vales] = await Promise.all([
-    prisma.areaTicket.aggregate({ where, _count: { _all: true }, _sum: { total: true } }),
-    prisma.areaTicket.findMany({
-      where,
-      select: {
-        code: true,
-        status: true,
-        total: true,
-        issuedAt: true,
-        fulfillmentArea: { select: { name: true } },
-        issuedByStaff: { select: { firstName: true, lastName: true } },
-        sourceTerminal: { select: { name: true } },
-      },
-      // Por área primero: el gerente camina área por área. La hora y el id dejan el orden estable.
-      orderBy: [{ fulfillmentArea: { name: 'asc' } }, { issuedAt: 'asc' }, { id: 'asc' }],
-      take: cuantos,
-    }),
-  ])
+  const { resumen, vales } = await prisma.$transaction(
+    async tx => {
+      const resumen = await tx.areaTicket.aggregate({ where, _count: { _all: true }, _sum: { total: true } })
+      await entreLecturas?.()
+      const vales = await tx.areaTicket.findMany({
+        where,
+        select: {
+          code: true,
+          status: true,
+          total: true,
+          issuedAt: true,
+          fulfillmentArea: { select: { name: true } },
+          issuedByStaff: { select: { firstName: true, lastName: true } },
+          sourceTerminal: { select: { name: true } },
+        },
+        // Por área primero: el gerente camina área por área. La hora y el id dejan el orden estable.
+        orderBy: [{ fulfillmentArea: { name: 'asc' } }, { issuedAt: 'asc' }, { id: 'asc' }],
+        take: cuantos,
+      })
+      return { resumen, vales }
+    },
+    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+  )
 
   return {
     count: resumen._count._all,
