@@ -34,6 +34,9 @@ import {
   registrarConflictoDeObligacion,
 } from './access/conflictosDeObligacion.service'
 import { descuentoDelPlan, type DescuentoDelPlan } from './billing/descuentoDelPlan'
+import { repartosPublicados } from './access/repartosDeLaOferta'
+import { versionEn } from './access/repartoDePlanes'
+import { entradaDeLaFila, metadataDeFunciones, type Llegada } from './access/versionDeEntrada'
 import { diasDeLaPrueba } from './billing/nombresDeLosPlanes'
 import {
   clasificarEstado,
@@ -171,6 +174,33 @@ const funcionesPorSincronizar = () => ({ active: true, code: { notIn: [...CODIGO
 
 /** Las funciones que SON un plan: su nombre en Stripe lo escribe `escribirNombreDelPlan` (planes editables, B1). */
 const TIER_DEL_PLAN: Record<string, 'PRO' | 'PREMIUM' | undefined> = { PLAN_PRO: 'PRO', PLAN_PREMIUM: 'PREMIUM' }
+
+/** Planes editables F2 (Task 9): la versión de las funciones que se vende hoy, leída sin caché (compra sin cotización o cambio de plan). */
+export async function versionDeFuncionesVigente(): Promise<number> {
+  return (await repartosPublicados({ sinCache: true })).vigente
+}
+
+/**
+ * Task 9: lo que la fila de `tier` escribe de su versión de entrada al ligarse a una suscripción (vacío = no la toca) y, si el plan
+ * se cambió fuera de Avoqado, con qué versión entró: la que regía en la fecha del aviso de Stripe; sin aviso (conciliación), la
+ * vigente al detectarlo. En una suscripción NUEVA o TRASLADADA siempre se escribe: la de una suscripción anterior no se hereda.
+ */
+async function escrituraDeEntrada(
+  fila: { tier: 'PRO' | 'PREMIUM'; llegada: Llegada; guardada: number | null },
+  metadata: Stripe.Metadata | null | undefined,
+  fechaDelAviso?: Date,
+): Promise<{ data: { planOfferVersionNumber?: number | null }; fueraDeAvoqado: number | null }> {
+  const e = entradaDeLaFila(fila.tier, fila.llegada, metadata)
+  if (e.tipo === 'CONSERVAR') return { data: {}, fueraDeAvoqado: null }
+  let version = e.tipo === 'ESCRIBIR' ? e.version : null
+  if (e.tipo === 'FUERA_DE_AVOQADO') {
+    // ponytail: lectura de la oferta dentro de la transacción del ligado; sólo en el camino raro (plan cambiado a mano en Stripe).
+    const r = await repartosPublicados({ sinCache: true })
+    version = fechaDelAviso ? versionEn(r, fechaDelAviso) : r.vigente
+  }
+  const escribe = fila.llegada !== 'MISMA' || version !== fila.guardada
+  return { data: escribe ? { planOfferVersionNumber: version } : {}, fueraDeAvoqado: e.tipo === 'FUERA_DE_AVOQADO' ? version : null }
+}
 
 /**
  * Sync features to Stripe products and prices
@@ -378,9 +408,12 @@ export async function createTrialSubscriptions(
 
   const subscriptionIds: string[] = []
   const errors: { featureCode: string; error: Error }[] = []
+  // Planes editables F2 (Task 9): si por aquí llega un PLAN (compra sin cotización), entra con la vigente leída antes de crear.
+  const versionDeFunciones = features.some(f => TIER_DEL_PLAN[f.code]) ? await versionDeFuncionesVigente() : null
 
   // Create individual subscription for each feature
   for (const feature of features) {
+    const tierDelPlan = TIER_DEL_PLAN[feature.code]
     // 🔴 Lo que ESTA llamada crea en Stripe es suyo y de nadie más (Codex, 21-sep, ronda 4): si algo
     // falla antes de quedar ligado, se cancela aquí. La llave de idempotencia es de esta invocación
     // —nunca se deriva del vínculo leído— así que ninguna otra compra puede recibir esta misma
@@ -405,6 +438,7 @@ export async function createTrialSubscriptions(
                   featureCode: feature.code,
                   ...(venueNameToUse && { venueName: venueNameToUse }),
                   ...(venueSlugToUse && { venueSlug: venueSlugToUse }),
+                  ...(tierDelPlan && metadataDeFunciones(versionDeFunciones!, tierDelPlan)),
                 },
                 // Stripe debe REINTENTAR la misma invoice en lugar de crear nuevas.
                 collection_method: 'charge_automatically',
@@ -450,6 +484,7 @@ export async function createTrialSubscriptions(
             select: {
               id: true,
               stripeSubscriptionId: true,
+              planOfferVersionNumber: true,
             },
           })
           const previa = existingVenueFeature?.stripeSubscriptionId ?? null
@@ -573,6 +608,17 @@ export async function createTrialSubscriptions(
           // 🔴 El vínculo sólo se escribe si sigue apuntando a la suscripción que se LEYÓ (Codex,
           // 21-sep, #2). El candado serializa las compras; el CAS cubre a los escritores que no lo
           // toman (webhooks, superadmin, jobs).
+          // Task 9: la fila de un PLAN recuerda con qué versión entró (la reusada es la misma suscripción: no la toca).
+          const entrada = tierDelPlan
+            ? await escrituraDeEntrada(
+                {
+                  tier: tierDelPlan,
+                  llegada: subscription.id === creadaAqui ? 'NUEVA' : 'MISMA',
+                  guardada: existingVenueFeature?.planOfferVersionNumber ?? null,
+                },
+                subscription.metadata,
+              )
+            : null
           const datosDelVinculo = {
             active: isActive,
             monthlyPrice: feature.monthlyPrice,
@@ -581,6 +627,7 @@ export async function createTrialSubscriptions(
             stripeSubscriptionId: subscription.id,
             stripePriceId: feature.stripePriceId,
             ...(cobranzaAlDia && { suspendedAt: null, gracePeriodEndsAt: null, paymentFailureCount: 0 }),
+            ...entrada?.data,
           }
           if (existingVenueFeature) {
             const { count } = await tx.venueFeature.updateMany({
@@ -735,6 +782,12 @@ export interface CreatePlanSubscriptionInput {
    */
   planDisplayName?: string
   tierCode: PlanTierCode
+  /**
+   * Planes editables F2 (Task 9): la versión de las funciones con la que entra (metadata `planFeaturesVersion`). Con cotización o
+   * aceptación, la que el dueño cotizó; sin ella (campaña, alta sin versión del editor), la vigente leída directo al crear. Nunca la
+   * relee esta función.
+   */
+  planFeaturesVersion: number
   /** Precio de Stripe ya resuelto (`resolverPrecioDelPlan`): se cobra con éste, sin volver a listar la llave. */
   priceId: string
   interval: 'monthly' | 'annual'
@@ -927,6 +980,7 @@ export async function suscripcionVigente(subscriptionId: string, opciones?: Stri
   return {
     status: suscripcion.status,
     trialEnd: suscripcion.trial_end ? new Date(suscripcion.trial_end * 1000) : null,
+    metadata: suscripcion.metadata ?? {},
     ...itemsDeSuscripcion(suscripcion),
   }
 }
@@ -935,6 +989,8 @@ export async function suscripcionVigente(subscriptionId: string, opciones?: Stri
 export interface SuscripcionVigente {
   status: Stripe.Subscription.Status
   trialEnd: Date | null
+  /** Task 9: la de la MISMA foto (lleva la versión de entrada de un cambio de plan que todavía no se ligó). */
+  metadata?: Stripe.Metadata
   items: ItemDeSuscripcion[]
   /** `false` si Stripe dejó ítems fuera de la página: lo que vende no se conoce entero. */
   itemsCompletos: boolean
@@ -1063,6 +1119,8 @@ export async function createPlanSubscription(input: CreatePlanSubscriptionInput)
     ...(input.extraMetadata ?? {}),
     ...(input.cancelAtTrialEnd ? { basicPlanChosen: 'true' } : {}),
     ...(input.sinTarjeta ? { sinTarjeta: 'true' } : {}),
+    // Task 9: después de la extraMetadata, que no la pisa.
+    ...metadataDeFunciones(input.planFeaturesVersion, input.tierCode === 'PLAN_PREMIUM' ? 'PREMIUM' : 'PRO'),
   }
   const params: Stripe.SubscriptionCreateParams = {
     customer: input.customerId,
@@ -1257,6 +1315,11 @@ export interface CreatePlanCheckoutSessionInput {
    */
   trialEnd?: Date
   /**
+   * Planes editables F2 (Task 9): la versión de las funciones con la que entra la suscripción (metadata `planFeaturesVersion`, sólo
+   * en la suscripción): la que la compra cita o, sin cotización, la vigente leída al abrir la sesión.
+   */
+  planFeaturesVersion: number
+  /**
    * Planes editables (B2, Task 7): lo que la compra cita de su versión (`planOfferVersion`, `planOfferPrecioDe`). Va en la sesión y
    * en la suscripción, y nunca pisa lo nuestro (`kind`, `venueId`, `tierCode`, `interval`…). Sin ella, el cuerpo de siempre.
    */
@@ -1305,6 +1368,7 @@ export async function createPlanCheckoutSession(input: CreatePlanCheckoutSession
               interval: input.interval,
               ...(input.venueName ? { venueName: input.venueName } : {}),
               ...(input.venueSlug ? { venueSlug: input.venueSlug } : {}),
+              ...metadataDeFunciones(input.planFeaturesVersion, tierCode === 'PLAN_PREMIUM' ? 'PREMIUM' : 'PRO'),
             },
           },
           // `kind` la marca como NUESTRA para la regla común de compra, que expira las abiertas antes de abrir otra.
@@ -1355,7 +1419,10 @@ export interface FulfillPlanCheckoutResult {
  * Returns the resulting row identifiers so the webhook layer can broadcast `subscription.activated`,
  * or `null` when it can't be fulfilled (e.g. missing subscription id) — caller logs + skips.
  */
-export async function fulfillPlanCheckout(session: Stripe.Checkout.Session): Promise<FulfillPlanCheckoutResult | null> {
+export async function fulfillPlanCheckout(
+  session: Stripe.Checkout.Session,
+  fechaDelAviso?: Date,
+): Promise<FulfillPlanCheckoutResult | null> {
   const venueId = session.metadata?.venueId
   if (!venueId) {
     logger.warn('⚠️ fulfillPlanCheckout: session has no metadata.venueId — skipping', { sessionId: session.id })
@@ -1381,7 +1448,12 @@ export async function fulfillPlanCheckout(session: Stripe.Checkout.Session): Pro
     return null
   }
 
-  return entregarSuscripcionDePlan({ venueId, subscriptionId, detectedBy: 'checkout.session.completed' })
+  return entregarSuscripcionDePlan({
+    venueId,
+    subscriptionId,
+    detectedBy: 'checkout.session.completed',
+    ...(fechaDelAviso ? { fechaDelAviso } : {}),
+  })
 }
 
 const CODIGO_DEL_TIER: Record<Tier, PlanTierCode> = { PRO: 'PLAN_PRO', PREMIUM: 'PLAN_PREMIUM' }
@@ -1402,8 +1474,10 @@ export async function entregarSuscripcionDePlan(entrada: {
   venueId: string
   subscriptionId: string
   detectedBy: string
+  /** Task 9: `event.created` del aviso de Stripe que trae el cambio. Sin él (conciliación), manda la vigente al detectarlo. */
+  fechaDelAviso?: Date
 }): Promise<FulfillPlanCheckoutResult | null> {
-  const { venueId, subscriptionId, detectedBy } = entrada
+  const { venueId, subscriptionId, detectedBy, fechaDelAviso } = entrada
   const reintentar = (motivo: string) => new Error(`entregarSuscripcionDePlan: ${motivo} de ${venueId}; se reintentará`)
   const LECTURA_EN_CANDADO = STRIPE_DENTRO_DEL_CANDADO
 
@@ -1417,6 +1491,8 @@ export async function entregarSuscripcionDePlan(entrada: {
         decision: ReturnType<typeof decidirEntregaDePlan>
         concedido: FulfillPlanCheckoutResult | null
         conflictoCreado: boolean
+        /** Task 9: el plan se cambió fuera de Avoqado; la fila entró con esta versión. */
+        fueraDeAvoqado: { tier: Tier; entrada: number; metadata: Stripe.Metadata } | null
       }
 
   // 🔴 Todo bajo el candado del NEGOCIO (el mismo de la regla común), tomado ANTES de leer las filas y de consultar
@@ -1455,6 +1531,7 @@ export async function entregarSuscripcionDePlan(entrada: {
           gracePeriodEndsAt: true,
           paymentFailureCount: true,
           endDate: true,
+          planOfferVersionNumber: true,
           updatedAt: true,
         },
         take: 2,
@@ -1575,12 +1652,30 @@ export async function entregarSuscripcionDePlan(entrada: {
       // obligación nueva. Su cobranza viaja con ella, y una suspensión por impago sólo la levanta `active` (una prueba no
       // salda una deuda); limpiar sus marcas aquí le perdonaba el impago al cambiar de plan.
       const trasladada = filas.find(f => f.stripeSubscriptionId === subscriptionId && f.featureId !== plan.id)
+      // Task 9: con qué versión entra la fila de `tier`, en CADA aviso (también en «mismo vínculo», Codex r4 A).
+      const opDelTier = decision.filas[tier]?.op
+      const llegada: Llegada | null =
+        opDelTier === 'APLICAR_ESTADO'
+          ? 'MISMA'
+          : opDelTier === 'SUSTITUIR' || opDelTier === 'LIGAR'
+            ? trasladada
+              ? 'TRASLADO'
+              : 'NUEVA'
+            : null
+      const entradaDelTier = llegada
+        ? await escrituraDeEntrada(
+            { tier, llegada, guardada: filaDeTier(tier)?.planOfferVersionNumber ?? null },
+            subscription.metadata,
+            fechaDelAviso,
+          )
+        : { data: {}, fueraDeAvoqado: null }
       const datosDelDestino = (activar: boolean) => {
-        if (!trasladada) return { data: obligacionNueva(activar), concede: activar }
+        if (!trasladada) return { data: { ...obligacionNueva(activar), ...entradaDelTier.data }, concede: activar }
         const levanta = activar && !(trasladada.suspendedAt && subscription.status !== 'active')
-        if (levanta) return { data: { ...concesion, stripeSubscriptionItemId: null }, concede: true }
+        if (levanta) return { data: { ...concesion, stripeSubscriptionItemId: null, ...entradaDelTier.data }, concede: true }
         return {
           data: {
+            ...entradaDelTier.data,
             stripeSubscriptionId: subscriptionId,
             stripeSubscriptionItemId: null,
             stripePriceId,
@@ -1611,10 +1706,10 @@ export async function entregarSuscripcionDePlan(entrada: {
           // Mismo vínculo: si habilita, se concede como siempre; si es recuperable, la cobranza (gracia, suspensión) la
           // gobierna su propio manejador y aquí no se toca. Y una suspensión por impago sólo la levanta `active`: una
           // prueba no salda una deuda (la misma regla de `veredictoDeActivacion` en los webhooks).
-          if (estado === 'HABILITANTE' && !(fila!.suspendedAt && subscription.status !== 'active')) {
-            await cas(fila!, concesion)
-            concedido = true
-          }
+          const concede = estado === 'HABILITANTE' && !(fila!.suspendedAt && subscription.status !== 'active')
+          const data = { ...(concede ? concesion : {}), ...entradaDelTier.data }
+          if (Object.keys(data).length) await cas(fila!, data)
+          if (concede) concedido = true
         } else {
           const { data, concede } = datosDelDestino(op.activar)
           if (fila) await cas(fila, data)
@@ -1645,6 +1740,10 @@ export async function entregarSuscripcionDePlan(entrada: {
         decision,
         conflictoCreado,
         concedido: concedido ? { venueId, featureId: plan.id, featureCode: plan.code, subscriptionId, endDate: trialEnd } : null,
+        fueraDeAvoqado:
+          entradaDelTier.fueraDeAvoqado === null
+            ? null
+            : { tier, entrada: entradaDelTier.fueraDeAvoqado, metadata: subscription.metadata ?? {} },
       }
     },
     // Peor caso (Codex C3): la consulta con `retry` (3 × 15 s) + dos vínculos ajenos (2 × 15 s) + la base: 120 s bastan.
@@ -1679,6 +1778,28 @@ export async function entregarSuscripcionDePlan(entrada: {
     })
     if (salida.conflictoCreado)
       avisarConflictoCreado({ venueId, subscriptionId, kind: 'DUPLICATE_PLAN', conflictsWith: salida.decision.conflictoCon, detectedBy })
+  }
+  if (salida.fueraDeAvoqado) {
+    // Task 9 (límite aceptado, r5 A): un cambio de plan hecho a mano en Stripe cuenta su antigüedad desde la fecha del aviso.
+    logger.warn('⚠️ entregarSuscripcionDePlan: cambio de plan hecho fuera de Avoqado — entra con la versión de la fecha del aviso', {
+      venueId,
+      subscriptionId,
+      ...salida.fueraDeAvoqado,
+    })
+    void logAction({
+      action: 'PLAN_CHANGED_OUTSIDE_AVOQADO',
+      entity: 'VenueFeature',
+      venueId,
+      data: {
+        subscriptionId,
+        tier: salida.fueraDeAvoqado.tier,
+        entrada: salida.fueraDeAvoqado.entrada,
+        metadataTier: salida.fueraDeAvoqado.metadata.planFeaturesTier ?? null,
+        metadataVersion: salida.fueraDeAvoqado.metadata.planFeaturesVersion ?? null,
+        fechaDelAviso: fechaDelAviso?.toISOString() ?? null,
+        detectedBy,
+      },
+    })
   }
   if (salida.decision.reintentar) throw reintentar('no se pudo verificar en Stripe un vínculo existente')
   if (salida.concedido) logger.info(`✅ entregarSuscripcionDePlan: ${salida.concedido.featureCode} para ${venueId} (sub ${subscriptionId})`)
@@ -2335,6 +2456,20 @@ export async function updateSubscriptionPrice(
 
   const currentItem = subscription.items.data[0]
 
+  // 🔴 Planes editables F2 (Task 9, Codex r3 #2): cambiar a un PLAN es entrar de nuevo. La vigente se lee directo AHORA (cuando se
+  // pide el cambio) y va en la metadata de esta misma llamada: el aviso de Stripe, aunque llegue tarde o repetido, usa ésta.
+  const nuevo = await stripe.prices.retrieve(newPriceId, {}, STRIPE_DENTRO_DEL_CANDADO)
+  const planes = await prisma.feature.findMany({
+    where: { code: { in: ['PLAN_PRO', 'PLAN_PREMIUM'] } },
+    select: { code: true, stripeProductId: true },
+    take: 2,
+  })
+  const [destino] = clasificarSuscripcion(
+    [{ priceId: nuevo.id, productId: productoDe(nuevo.product) ?? '', lookupKey: nuevo.lookup_key ?? null }],
+    catalogoDePlanes(planes),
+  ).proyecciones
+  const metadata = destino?.tipo === 'PLAN' ? metadataDeFunciones(await versionDeFuncionesVigente(), destino.tier) : null
+
   logger.info(`🔄 Updating subscription ${subscriptionId} to new price ${newPriceId}`)
 
   await opciones?.antesDeEnviar?.()
@@ -2347,6 +2482,7 @@ export async function updateSubscriptionPrice(
           price: newPriceId,
         },
       ],
+      ...(metadata ? { metadata } : {}),
       proration_behavior: 'always_invoice',
       // 🔴 Codex R5: NO se manda `proration_date`. La llave de idempotencia exige que el cuerpo sea idéntico en un
       // reintento, y un `Date.now()` cambia entre intentos: Stripe rechazaría la repetición por «parámetros

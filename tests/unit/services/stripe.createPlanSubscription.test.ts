@@ -37,6 +37,7 @@ describe('createPlanSubscription', () => {
     await createPlanSubscription({
       venueId: 'v1',
       customerId: 'cus_1',
+      planFeaturesVersion: 1,
       paymentMethodId: 'pm_1',
       priceId: 'price_cotizado',
       tierCode: 'PLAN_PRO',
@@ -56,6 +57,7 @@ describe('createPlanSubscription', () => {
     await createPlanSubscription({
       venueId: 'v1',
       customerId: 'cus_1',
+      planFeaturesVersion: 1,
       paymentMethodId: 'pm_1',
       priceId: 'price_cotizado',
       tierCode: 'PLAN_PRO',
@@ -72,6 +74,7 @@ describe('createPlanSubscription', () => {
     await createPlanSubscription({
       venueId: 'v1',
       customerId: 'cus_1',
+      planFeaturesVersion: 1,
       paymentMethodId: 'pm_1',
       priceId: 'price_cotizado',
       tierCode: 'PLAN_PRO',
@@ -86,6 +89,7 @@ describe('createPlanSubscription', () => {
     await createPlanSubscription({
       venueId: 'v1',
       customerId: 'cus_1',
+      planFeaturesVersion: 1,
       paymentMethodId: 'pm_1',
       priceId: 'price_cotizado',
       tierCode: 'PLAN_PRO',
@@ -109,6 +113,7 @@ describe('cobra, pero NO escribe el acceso', () => {
     await createPlanSubscription({
       venueId: 'v1',
       customerId: 'cus_1',
+      planFeaturesVersion: 1,
       paymentMethodId: 'pm_1',
       priceId: 'price_cotizado',
       tierCode: 'PLAN_PRO',
@@ -130,6 +135,7 @@ describe('reusar sólo lo que todavía puede cobrar', () => {
     createPlanSubscription({
       venueId: 'v1',
       customerId: 'cus_1',
+      planFeaturesVersion: 1,
       paymentMethodId: 'pm_1',
       priceId: 'price_cotizado',
       tierCode: 'PLAN_PRO',
@@ -176,6 +182,7 @@ describe('alCrearEnStripe: el rastro del cargo, antes que cualquier otra escritu
     await createPlanSubscription({
       venueId: 'v1',
       customerId: 'cus_1',
+      planFeaturesVersion: 1,
       paymentMethodId: 'pm_1',
       priceId: 'price_cotizado',
       tierCode: 'PLAN_PRO',
@@ -193,6 +200,7 @@ describe('alCrearEnStripe: el rastro del cargo, antes que cualquier otra escritu
     const r = await createPlanSubscription({
       venueId: 'v1',
       customerId: 'cus_1',
+      planFeaturesVersion: 1,
       paymentMethodId: 'pm_1',
       priceId: 'price_cotizado',
       tierCode: 'PLAN_PRO',
@@ -218,6 +226,7 @@ describe('antesDeCobrar: la frontera entre «preparar» y «pudo cobrarse» (Cod
     await createPlanSubscription({
       venueId: 'v1',
       customerId: 'cus_1',
+      planFeaturesVersion: 1,
       paymentMethodId: 'pm_1',
       priceId: 'price_cotizado',
       tierCode: 'PLAN_PRO',
@@ -238,6 +247,7 @@ describe('antesDeCobrar: la frontera entre «preparar» y «pudo cobrarse» (Cod
       createPlanSubscription({
         venueId: 'v1',
         customerId: 'cus_1',
+        planFeaturesVersion: 1,
         paymentMethodId: 'pm_1',
         priceId: 'price_cotizado',
         tierCode: 'PLAN_PRO',
@@ -255,6 +265,7 @@ describe('🔴 Codex C3: cobra bajo el candado de la regla', () => {
     await createPlanSubscription({
       venueId: 'v1',
       customerId: 'cus_1',
+      planFeaturesVersion: 1,
       paymentMethodId: 'pm_1',
       priceId: 'price_cotizado',
       tierCode: 'PLAN_PRO',
@@ -297,6 +308,7 @@ describe('🔴 D2: el banco pide autenticar el primer cobro', () => {
     createPlanSubscription({
       venueId: 'v1',
       customerId: 'cus_1',
+      planFeaturesVersion: 1,
       paymentMethodId: 'pm_1',
       priceId: 'price_cotizado',
       tierCode: 'PLAN_PRO',
@@ -553,6 +565,7 @@ describe('B2: el fin de prueba del comprobante y los descuentos explícitos', ()
   const base = (extra: Partial<CreatePlanSubscriptionInput> = {}): CreatePlanSubscriptionInput => ({
     venueId: 'v1',
     customerId: 'cus_1',
+    planFeaturesVersion: 1,
     paymentMethodId: 'pm_1',
     priceId: 'price_v2_pro_m',
     tierCode: 'PLAN_PRO',
@@ -639,6 +652,7 @@ describe('B2 Task 6: la prueba sin tarjeta', () => {
   const base = (extra: Partial<CreatePlanSubscriptionInput> = {}): CreatePlanSubscriptionInput => ({
     venueId: 'v1',
     customerId: 'cus_1',
+    planFeaturesVersion: 1,
     paymentMethodId: 'pm_1',
     priceId: 'price_v2_pro_m',
     tierCode: 'PLAN_PRO',
@@ -688,5 +702,45 @@ describe('B2 Task 6: la prueba sin tarjeta', () => {
       'collection_method',
       'payment_settings',
     ])
+  })
+})
+
+/**
+ * Planes editables F2 (Task 9): toda suscripción de plan recuerda con qué versión de las funciones entró. La clave es NUEVA
+ * (`planFeaturesVersion`): `planOfferVersion` sigue marcando sólo la compra estándar del editor (la recuperación del alta la usa
+ * para distinguirla de una campaña).
+ */
+describe('Task 9: planFeaturesVersion y planFeaturesTier en la metadata', () => {
+  const crear = (extra: Partial<CreatePlanSubscriptionInput> = {}) =>
+    createPlanSubscription({
+      venueId: 'v1',
+      customerId: 'cus_1',
+      planFeaturesVersion: 3,
+      paymentMethodId: 'pm_1',
+      priceId: 'price_cotizado',
+      tierCode: 'PLAN_PREMIUM',
+      interval: 'monthly',
+      trialPeriodDays: 0,
+      ...extra,
+    })
+
+  it('la versión que recibe y el tier del plan; sin planOfferVersion si nadie la manda (campaña)', async () => {
+    await crear({ extraMetadata: { launchCampaignCode: 'POS22' } })
+
+    const [cuerpo] = mockSubCreate.mock.calls[0] as [Record<string, any>]
+    expect(cuerpo.metadata).toMatchObject({ planFeaturesVersion: '3', planFeaturesTier: 'PREMIUM', launchCampaignCode: 'POS22' })
+    expect(cuerpo.metadata).not.toHaveProperty('planOfferVersion')
+  })
+
+  it('la extraMetadata no las pisa', async () => {
+    await crear({ extraMetadata: { planOfferVersion: '3', planFeaturesVersion: '9', planFeaturesTier: 'PRO' } })
+
+    const [cuerpo] = mockSubCreate.mock.calls[0] as [Record<string, any>]
+    expect(cuerpo.metadata).toMatchObject({ planOfferVersion: '3', planFeaturesVersion: '3', planFeaturesTier: 'PREMIUM' })
+  })
+
+  it('una versión inválida es un error de programación: no se manda nada a Stripe', async () => {
+    await expect(crear({ planFeaturesVersion: 0 })).rejects.toThrow()
+    expect(mockSubCreate).not.toHaveBeenCalled()
   })
 })

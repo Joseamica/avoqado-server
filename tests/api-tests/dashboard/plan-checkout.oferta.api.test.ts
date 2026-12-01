@@ -172,6 +172,8 @@ beforeEach(() => {
   } as never)
   prismaMock.venueFeature.findMany.mockResolvedValue([])
   prismaMock.feature.findFirst.mockResolvedValue({ id: 'feat-pro', code: 'PLAN_PRO', active: true } as never)
+  // Task 9: sin versiones publicadas, la compra sin cotización entra con la v1 (`repartosPublicados` las lee de aquí).
+  prismaMock.planOfferVersion.findMany.mockResolvedValue([])
   prismaMock.planOfferPointer.findUnique.mockReset().mockResolvedValue(null)
   prismaMock.planAcceptance.findFirst.mockReset().mockResolvedValue(null)
 })
@@ -559,7 +561,14 @@ describe('GET /plan → POST /plan/checkout con la versión del editor (B2, Task
     expect(res.status).toBe(200)
     expect(lineItems()).toEqual([{ price: 'price_v2_pro_m', quantity: 1 }])
     expect(sesion().metadata).toMatchObject({ planOfferVersion: '2', planOfferPrecioDe: '2', kind: 'PLAN_CHECKOUT', venueId })
-    expect(sesion().subscription_data.metadata).toMatchObject({ planOfferVersion: '2', planOfferPrecioDe: '2', kind: 'PLAN_CHECKOUT' })
+    expect(sesion().subscription_data.metadata).toMatchObject({
+      planOfferVersion: '2',
+      planOfferPrecioDe: '2',
+      kind: 'PLAN_CHECKOUT',
+      // Task 9: la versión del comprobante de «Tu plan», con el tier que compra.
+      planFeaturesVersion: '2',
+      planFeaturesTier: 'PRO',
+    })
     expect(sesion().subscription_data.trial_end).toBeUndefined()
     // El precio es el de la versión (no las constantes de hoy), verificado en Stripe ANTES de la regla común.
     expect(mockPriceRetrieve).toHaveBeenCalledWith('price_v2_pro_m', { timeout: 15_000, maxNetworkRetries: 0 })

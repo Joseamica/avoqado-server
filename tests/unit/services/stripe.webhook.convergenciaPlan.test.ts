@@ -259,3 +259,81 @@ describe('invoice.payment_succeeded sobre una fila de PLAN', () => {
     expect(prisma.venueFeature.updateMany).not.toHaveBeenCalled()
   })
 })
+
+/**
+ * Planes editables F2 (Task 9): «mismo vínculo» también decide la versión de entrada en CADA aviso. Si la fila sigue ligada y la
+ * suscripción vende su mismo plan, la metadata de ese plan manda (una reentrada que llega fuera de orden); sin ella, o de otro
+ * plan, no se toca.
+ */
+describe('Task 9: la versión de entrada en el camino de siempre (mismo vínculo)', () => {
+  const filaPro = (entrada: number | null, over: Record<string, unknown> = {}) =>
+    fila({ feature: { id: 'feat_pro', code: 'PLAN_PRO', name: 'Pro' }, planOfferVersionNumber: entrada, ...over })
+  const conMetadata = (metadata: Record<string, string>, status = 'active') =>
+    (suscripcionVigente as jest.Mock).mockResolvedValue({ ...VIGENTE, status, metadata })
+  const datos = () => (prisma.venueFeature.updateMany as jest.Mock).mock.calls.map(c => c[0].data)
+
+  it('🔴 Pro v1 → Premium v3 → Pro v4 con los avisos fuera de orden: el aviso viejo llega con la fila Pro aún ligada → queda en 4', async () => {
+    ;(prisma.venueFeature.findFirst as jest.Mock).mockResolvedValue(filaPro(1))
+    conMetadata({ planFeaturesTier: 'PRO', planFeaturesVersion: '4' })
+
+    await handleSubscriptionUpdated(aviso)
+
+    expect(entregarSuscripcionDePlan).not.toHaveBeenCalled()
+    expect(datos()[0]).toMatchObject({ active: true, planOfferVersionNumber: 4 })
+  })
+
+  it.each([
+    ['renovación (misma versión)', { planFeaturesTier: 'PRO', planFeaturesVersion: '1' }, 'active'],
+    ['reactivación en prueba', { planFeaturesTier: 'PRO', planFeaturesVersion: '1' }, 'trialing'],
+    ['suscripción vieja sin las claves', {}, 'active'],
+    ['metadata de OTRO plan (cambio hecho a mano, ya trasladado)', { planFeaturesTier: 'PREMIUM', planFeaturesVersion: '3' }, 'active'],
+  ])('🔴 %s: no la toca', async (_caso, metadata, status) => {
+    ;(prisma.venueFeature.findFirst as jest.Mock).mockResolvedValue(filaPro(1))
+    conMetadata(metadata, status)
+
+    await handleSubscriptionUpdated({ ...aviso, status } as Stripe.Subscription)
+
+    expect(datos()[0]).not.toHaveProperty('planOfferVersionNumber')
+  })
+
+  it('en mora (past_due), una reentrada igual se escribe aunque el estado no cambie nada', async () => {
+    ;(prisma.venueFeature.findFirst as jest.Mock).mockResolvedValue(filaPro(1, { active: true }))
+    conMetadata({ planFeaturesTier: 'PRO', planFeaturesVersion: '4' }, 'past_due')
+
+    await handleSubscriptionUpdated({ ...aviso, status: 'past_due' } as Stripe.Subscription)
+
+    expect(datos()).toEqual([{ planOfferVersionNumber: 4 }])
+  })
+
+  it('una función SUELTA nunca escribe la versión de entrada', async () => {
+    ;(prisma.venueFeature.findFirst as jest.Mock).mockResolvedValue(
+      fila({ feature: { id: 'feat_inv', code: 'INVENTORY_TRACKING', name: 'Inventario' } }),
+    )
+    conMetadata({ planFeaturesTier: 'PRO', planFeaturesVersion: '4' })
+
+    await handleSubscriptionUpdated(aviso)
+
+    expect(datos()[0]).not.toHaveProperty('planOfferVersionNumber')
+  })
+
+  it('🔴 la fecha del aviso viaja hasta la entrega (decide la versión de un cambio hecho fuera de Avoqado)', async () => {
+    const fecha = new Date('2026-11-15T12:00:00Z')
+    ;(prisma.venueFeature.findFirst as jest.Mock).mockResolvedValue(fila())
+
+    await handleSubscriptionUpdated(aviso, fecha)
+    await handleInvoicePaymentSucceeded(factura, fecha)
+
+    expect(entregarSuscripcionDePlan).toHaveBeenNthCalledWith(1, {
+      venueId: 'v1',
+      subscriptionId: 'sub_s',
+      detectedBy: 'customer.subscription.updated',
+      fechaDelAviso: fecha,
+    })
+    expect(entregarSuscripcionDePlan).toHaveBeenNthCalledWith(2, {
+      venueId: 'v1',
+      subscriptionId: 'sub_s',
+      detectedBy: 'invoice.payment_succeeded',
+      fechaDelAviso: fecha,
+    })
+  })
+})

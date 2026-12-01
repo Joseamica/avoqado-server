@@ -136,6 +136,8 @@ beforeEach(() => {
   prismaMock.staffOrganization.findFirst.mockResolvedValue({ id: 'so-1' } as never)
   prismaMock.staffVenue.findFirst.mockResolvedValue(null)
   prismaMock.$transaction.mockImplementation(async (cb: unknown) => (cb as (tx: unknown) => unknown)(prismaMock))
+  // Task 9: sin versiones publicadas, la compra sin cotización entra con la v1 (`repartosPublicados` las lee de aquí).
+  prismaMock.planOfferVersion.findMany.mockResolvedValue([])
   prismaMock.planOfferPointer.findUnique.mockReset().mockResolvedValue(null)
   prismaMock.onboardingProgress.updateMany.mockResolvedValue({ count: 1 } as never)
   prismaMock.onboardingProgress.update.mockResolvedValue({} as never)

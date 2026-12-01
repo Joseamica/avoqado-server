@@ -269,6 +269,13 @@ export function repartoVigente(r: Repartos): RepartoDePlanes {
   return v.reparto
 }
 
+/** La versión que regía en `fecha`: la de mayor número publicada en o antes de esa fecha; si ninguna, 1. */
+export function versionEn(r: Repartos, fecha: Date): number {
+  let n = 1
+  for (const v of r.versiones) if (v.publicadaEn && v.publicadaEn <= fecha && v.numero > n) n = v.numero
+  return n
+}
+
 /** El número más alto cuyo reparto trae `code` para `tier`; 0 si ninguno. */
 export function ultimaQueLoTrae(r: Repartos, tier: PlanTier, code: string): number {
   let n = 0

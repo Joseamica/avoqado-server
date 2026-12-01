@@ -51,6 +51,12 @@ jest.mock('@/services/stripe.service', () => ({
   ...jest.requireActual('@/services/stripe.service'),
   entregarSuscripcionDePlan: (...a: unknown[]) => mockEntregar(...a),
 }))
+// Planes editables F2 (Task 9): la compra sin comprobante (campaña, alta sin versión del editor) lee la vigente directo al crear.
+const mockRepartos = jest.fn()
+jest.mock('@/services/access/repartosDeLaOferta', () => ({
+  ...jest.requireActual('@/services/access/repartosDeLaOferta'),
+  repartosPublicados: (...a: unknown[]) => mockRepartos(...a),
+}))
 jest.mock('@/services/onboarding/ensureVenue.service', () => ({
   __esModule: true,
   ensureVenueForOnboarding: jest.fn().mockResolvedValue({ id: 'venue-1', slug: 'bar-test', status: 'ONBOARDING' }),
@@ -250,6 +256,7 @@ beforeEach(() => {
   jest.clearAllMocks()
   mockTerminar.mockReset().mockResolvedValue(undefined)
   prepararTransaccion()
+  mockRepartos.mockReset().mockResolvedValue({ vigente: 1, versiones: [] })
   mockAutorizar.mockReset().mockImplementation(async (_v: string, _c: string, _i: unknown, crear: () => Promise<unknown>) => crear())
   mockEntregar
     .mockReset()
@@ -328,6 +335,18 @@ describe('camino feliz con campaña', () => {
     expect(r.launchOffer).toMatchObject({ code: 'POS22', months: 3, renewalMonthlyCents: ANUNCIADO })
     // D2: el cobro clásico que pasa a la primera no pide la evidencia nueva.
     expect(mockInvList).not.toHaveBeenCalled()
+  })
+
+  it('🔴 Task 9: la suscripción de campaña lleva planFeaturesVersion (la vigente leída directo al crear) y NUNCA planOfferVersion', async () => {
+    mockRepartos.mockResolvedValue({ vigente: 3, versiones: [] })
+
+    await activatePlan({ ...BASE, offer: OFERTA_LAUNCH })
+
+    expect(mockRepartos).toHaveBeenCalledWith({ sinCache: true })
+    const [cuerpo] = mockSubCreate.mock.calls[0]
+    expect(cuerpo.metadata).toMatchObject({ planFeaturesVersion: '3', planFeaturesTier: 'PRO', launchCampaignCode: 'POS22' })
+    expect(cuerpo.metadata).not.toHaveProperty('planOfferVersion')
+    expect(mockRepartos.mock.invocationCallOrder[0]).toBeLessThan(mockSubCreate.mock.invocationCallOrder[0])
   })
 
   it('🔴 aparta el lugar con UPDATE … WHERE conteo < cupo, nunca leyendo primero', async () => {
@@ -691,6 +710,34 @@ describe('recuperación de un intento desconocido', () => {
     expect(mockSubList).toHaveBeenCalledWith(expect.objectContaining({ customer: 'cus_1', status: 'all', limit: 100 }))
     // 🔴 Y SIN cota por fecha (Codex, 21-sep): cualquier ventana deja fuera un intento más viejo.
     expect(mockSubList.mock.calls[0][0]).not.toHaveProperty('created')
+  })
+
+  it('🔴 Task 9: la recuperada de CAMPAÑA trae planFeaturesVersion (no planOfferVersion) → el alta tras el reintento sigue siendo de campaña', async () => {
+    const metadata = {
+      planActivationKey: 'plan-activation:org-1:1',
+      launchCampaignCode: 'POS22',
+      planFeaturesVersion: '3',
+      planFeaturesTier: 'PRO',
+    }
+    const buena = { id: 'sub_buena', status: 'active', metadata }
+    mockSubList.mockReturnValue({
+      autoPagingEach: async (cb: (s: unknown) => boolean | Promise<boolean>) => {
+        await cb(buena)
+      },
+    })
+    mockSubRetrieve.mockResolvedValue({
+      ...buena,
+      current_period_end: Math.floor(new Date('2026-10-17T00:00:00Z').getTime() / 1000),
+      latest_invoice: { amount_paid: ANUNCIADO },
+      discounts: [{ coupon: { id: 'LC_POS22_V1' } }],
+    })
+
+    const r = await activatePlan({ ...BASE, offer: OFERTA_LAUNCH })
+
+    expect(mockSubCreate).not.toHaveBeenCalled()
+    expect(r).toMatchObject({ status: 'ACTIVE', alreadyActive: false })
+    expect(planDelCierre().offer).toEqual(OFERTA_LAUNCH)
+    expect(planDelCierre()).not.toHaveProperty('offerVersion')
   })
 
   it('🔴 una suscripción RECUPERADA sin el cupón de la oferta NO se cierra como campaña aplicada', async () => {
