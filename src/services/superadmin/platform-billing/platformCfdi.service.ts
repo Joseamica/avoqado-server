@@ -18,7 +18,6 @@ import { ConflictError } from '@/errors/AppError'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import prisma from '@/utils/prismaClient'
 import { resolveFiscalProvider } from '@/services/fiscal/fiscalProvider.factory'
-import type { FiscalProvider } from '@/services/fiscal/providers/fiscal-provider.interface'
 import { esRechazoConfirmado, ProviderHttpError } from '@/services/fiscal/providers/facturapi.provider'
 import type {
   CfdiItemInput,
