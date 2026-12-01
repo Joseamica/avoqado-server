@@ -272,7 +272,7 @@
       "nombre": "Pagar",
       "origen": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt:1711",
       "quienLaVe": "Quien abre la mesa, con todo enviado a cocina (app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt:1655) y con artículos (:1703); lleva a Cobrar (app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:577). Con propiedad de mesa activa, la cuenta de otro pide tables:manage-all o tables:pay-any (app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:261).",
-      "paginas": []
+      "paginas": ["windows/mesas/pagar-mesa-con-varias-formas"]
     },
     {
       "id": "accion:nav:\"table-order\"/guardar-y-salir",

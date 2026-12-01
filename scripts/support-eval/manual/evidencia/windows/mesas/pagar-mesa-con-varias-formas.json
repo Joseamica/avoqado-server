@@ -1,0 +1,461 @@
+{
+  "pagina": "windows/mesas/pagar-mesa-con-varias-formas",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "703766777aab037bdefbf310f3e9948c6c28bc0d",
+  "version": "2.25.65 · candidata (diseño v5 de Mesas); revisar contra la etiqueta de la app al publicar",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PagosDelCobro.kt",
+      "linea": 727,
+      "cita": "«Monto de este pago» con «Todo lo que falta» para usar el saldo completo."
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PagosDelCobro.kt",
+      "linea": 890,
+      "cita": "La casilla «Recibí en efectivo» se llena con un billete o con el teclado y dice cuánto devolver o cuánto falta."
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
+      "linea": 1955,
+      "cita": "«¿Cómo paga?» enseña Efectivo, Tarjeta, los métodos del negocio y «Otro método»."
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
+      "linea": 439,
+      "cita": "«Cobrar abono» cobra sólo el primer pago listo y deja la mesa abierta; «Entrega el cambio» sale al cobrar efectivo con cambio."
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PagosDelCobro.kt",
+      "linea": 313,
+      "cita": "«Finalizar cobro» queda debajo de «Por pagar» y cobra todos los pagos listos."
+    },
+    {
+      "paso": 6,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
+      "linea": 1408,
+      "cita": "Con varios efectivos, el aviso dice «Entrega el cambio de cada pago» y se quita con «Listo»."
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "tables:read",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 2984
+    },
+    {
+      "permiso": "payments:create",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 1092
+    }
+  ],
+  "plan": [
+    {
+      "featureCode": "TABLE_SERVICE",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt",
+      "linea": 151
+    }
+  ],
+  "sinInternet": [
+    {
+      "afirmacion": "Sin conexión sólo se cobra un efectivo que liquide toda la cuenta; varias partes o tarjeta esperan la red y la lista queda guardada.",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 2687
+    },
+    {
+      "afirmacion": "Si el POS guardó el pago sin conexión, muestra que falta confirmarlo.",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
+      "linea": 1353
+    },
+    {
+      "afirmacion": "Un pago anterior pendiente impide continuar hasta que se confirme.",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/SaldoSinRed.kt",
+      "linea": 17
+    },
+    {
+      "afirmacion": "Los pagos que agregaste se guardan en este aparato, por mesa.",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 2528
+    },
+    {
+      "afirmacion": "Sin red, en la columna «¿Cómo paga?» de pantallas anchas la Tarjeta dice «Necesita internet».",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
+      "linea": 576
+    },
+    {
+      "afirmacion": "Sin red, el botón Tarjeta se ve apagado.",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
+      "linea": 553
+    },
+    {
+      "afirmacion": "Con «Falta confirmar el saldo de la mesa», «Volver a consultar» revisa el saldo.",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
+      "linea": 424
+    },
+    {
+      "afirmacion": "Un cobro por revisar lo resuelve un gerente antes de volver a cobrar la mesa.",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/SaldoSinRed.kt",
+      "linea": 18
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "Con productos sin enviar, Pagar indica que primero se debe tocar Enviar.",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 1903
+    },
+    {
+      "ruta": "Agregar propina desde la cuenta.",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PagosDelCobro.kt",
+      "linea": 247
+    },
+    {
+      "ruta": "La propina se agrega antes de poner pagos en la lista.",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
+      "linea": 413
+    },
+    {
+      "ruta": "La base del porcentaje de propina del pago mixto es la cuenta completa.",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 4777
+    },
+    {
+      "ruta": "En pantalla ancha (1000 dp o más) hay tres columnas: cuenta, teclado y «¿Cómo paga?».",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PagosDelCobro.kt",
+      "linea": 145
+    },
+    {
+      "ruta": "En pantallas más angostas, Efectivo, Tarjeta y «Otro método» van debajo del teclado.",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
+      "linea": 539
+    },
+    {
+      "ruta": "Los métodos del negocio están dentro de «Otro método».",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
+      "linea": 898
+    },
+    {
+      "ruta": "«Monto de este pago» empieza en $0.00.",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
+      "linea": 203
+    },
+    {
+      "ruta": "«Todo lo que falta» pone lo que falta repartir.",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PagosDelCobro.kt",
+      "linea": 727
+    },
+    {
+      "ruta": "La tecla C limpia el monto y la de retroceso quita el último dígito.",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PagosDelCobro.kt",
+      "linea": 827
+    },
+    {
+      "ruta": "Limpiar el monto no toca los pagos de la lista.",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
+      "linea": 258
+    },
+    {
+      "ruta": "La cuarta columna del teclado trae billetes («Recibí $50») mayores que el efectivo de este pago.",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PagosDelCobro.kt",
+      "linea": 880
+    },
+    {
+      "ruta": "Tocar un billete llena la casilla «Recibí en efectivo».",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
+      "linea": 489
+    },
+    {
+      "ruta": "La casilla dice «Devuelve» en verde con el cambio.",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PagosDelCobro.kt",
+      "linea": 932
+    },
+    {
+      "ruta": "Con menos de lo que cuesta, la casilla dice «Falta» en rojo.",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PagosDelCobro.kt",
+      "linea": 938
+    },
+    {
+      "ruta": "Si lo recibido no alcanza, Efectivo no se puede tocar.",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
+      "linea": 352
+    },
+    {
+      "ruta": "Tocar la casilla «Recibí en efectivo» la abre para escribir en ella.",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
+      "linea": 503
+    },
+    {
+      "ruta": "Con la casilla abierta, C la borra y el efectivo vuelve a ser exacto.",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
+      "linea": 250
+    },
+    {
+      "ruta": "La casilla «Recibí» compara contra el efectivo ya redondeado.",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PagosDelCobro.kt",
+      "linea": 112
+    },
+    {
+      "ruta": "El botón Efectivo dice «Exacto $X» o «Devuelve $X».",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
+      "linea": 346
+    },
+    {
+      "ruta": "Un efectivo sin «Recibí» capturado se cobra exacto por el importe del pago.",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 2792
+    },
+    {
+      "ruta": "Selección de la terminal que procesa la tarjeta.",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/TerminalSelectionScreen.kt",
+      "linea": 103
+    },
+    {
+      "ruta": "Elegir la terminal agrega la tarjeta a la lista de pagos; todavía no se cobra.",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
+      "linea": 575
+    },
+    {
+      "ruta": "Tarjeta y Otro método admiten importes hasta el saldo pendiente de la cuenta.",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
+      "linea": 221
+    },
+    {
+      "ruta": "Un pago en la lista lleva lápiz: todavía no se cobra.",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PagosDelCobro.kt",
+      "linea": 559
+    },
+    {
+      "ruta": "Tocarlo abre «Modificar monto».",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PagosDelCobro.kt",
+      "linea": 652
+    },
+    {
+      "ruta": "«Quitar de este cobro» lo saca de la lista.",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PagosDelCobro.kt",
+      "linea": 675
+    },
+    {
+      "ruta": "Un pago cobrado lleva ✓ y «Pagado».",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PagosDelCobro.kt",
+      "linea": 533
+    },
+    {
+      "ruta": "Tocar un pago «Pagado» abre su detalle.",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PagosDelCobro.kt",
+      "linea": 520
+    },
+    {
+      "ruta": "Desde el detalle, quien puede reembolsar tramita la devolución.",
+      "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/TransactionDetailSheet.kt",
+      "linea": 356
+    },
+    {
+      "ruta": "«Volver a Mesas» sale del cobro; los pagos de la lista quedan guardados.",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
+      "linea": 393
+    },
+    {
+      "ruta": "El abono de una parte mantiene el saldo pendiente.",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 3780
+    },
+    {
+      "ruta": "«Finalizar cobro» vuelve a leer la cuenta y cobra los pagos de la lista uno por uno.",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 2718
+    },
+    {
+      "ruta": "Si otra caja cobró, «Finalizar cobro» se detiene: «La cuenta cambió».",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 2730
+    },
+    {
+      "ruta": "Mientras cobra, el POS dice «Cobrando…».",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PagosDelCobro.kt",
+      "linea": 386
+    },
+    {
+      "ruta": "Con una parte en tarjeta, el POS la manda a la terminal elegida.",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 2789
+    },
+    {
+      "ruta": "Al confirmarse todos los pagos se abre el recibo.",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 3763
+    },
+    {
+      "ruta": "Con un efectivo dice «Entrega el cambio»; con varios, «Entrega el cambio de cada pago».",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
+      "linea": 1408
+    },
+    {
+      "ruta": "Con varios efectivos, cada cambio dice «a quien pagó $X con $Y».",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
+      "linea": 1443
+    },
+    {
+      "ruta": "El cambio se anota al abrir el cajón y sólo «Listo» lo quita.",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 3603
+    },
+    {
+      "ruta": "El aviso «Entrega el cambio» se quita con «Listo».",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
+      "linea": 1436
+    },
+    {
+      "ruta": "Sin internet, el aviso del cambio sale arriba de «Cobro guardado sin conexión».",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
+      "linea": 1369
+    },
+    {
+      "ruta": "La propina va en el último pago que termina de cubrir el consumo.",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/domain/PreparacionDeMesa.kt",
+      "linea": 118
+    },
+    {
+      "ruta": "Mientras se cobra un pago, su pantalla enseña el efectivo recibido y su redondeo.",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PagosDelCobro.kt",
+      "linea": 411
+    },
+    {
+      "ruta": "El efectivo lleva redondeo sólo si liquida la cuenta.",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/domain/PreparacionDeMesa.kt",
+      "linea": 129
+    },
+    {
+      "ruta": "Al liquidar en efectivo se ve la línea de redondeo.",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
+      "linea": 534
+    },
+    {
+      "ruta": "Los datos de Recibió y Cambio se muestran cuando consta el efectivo de esta caja.",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 3116
+    },
+    {
+      "ruta": "La tarjeta de regalo está en «Otro método», para el saldo completo y sin pagos en la lista.",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
+      "linea": 922
+    },
+    {
+      "ruta": "Imprimir comprobante de la tarjeta durante este cobro.",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PagosDelCobro.kt",
+      "linea": 586
+    },
+    {
+      "ruta": "El recibo digital es de cada pago.",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 3623
+    },
+    {
+      "ruta": "El recibo final del POS lleva el desglose de los pagos de la mesa.",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 3764
+    },
+    {
+      "ruta": "El recibo conserva el total y distingue el redondeo de cada pago registrado.",
+      "archivo": "app/src/main/java/com/avoqado/pos/printing/receiptlayout/ReceiptLayoutInterpreter.kt",
+      "linea": 262
+    },
+    {
+      "ruta": "Si el pago quedó registrado, se distingue la falta de lectura del saldo de la mesa.",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PagosDelCobro.kt",
+      "linea": 385
+    },
+    {
+      "ruta": "La caja puede volver a Mesas después de una lectura fallida conservando el pago registrado.",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
+      "linea": 421
+    },
+    {
+      "ruta": "El rechazo del último pago se reconoce intencionalmente desde la cuenta.",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 3814
+    },
+    {
+      "ruta": "Si la terminal no cobra una tarjeta preparada, lo que contestó se queda en rojo hasta «Entendido»; sólo la cuenta que cambió relee la mesa.",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 3828
+    },
+    {
+      "ruta": "El aviso rojo del rechazo trae el botón «Entendido».",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PagosDelCobro.kt",
+      "linea": 469
+    },
+    {
+      "ruta": "GET mobile/venues/{venueId}/orders/{orderId}",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/data/network/ApiService.kt",
+      "linea": 358
+    },
+    {
+      "ruta": "POST mobile/venues/{venueId}/orders/{orderId}/pay",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/data/network/ApiService.kt",
+      "linea": 379
+    },
+    {
+      "ruta": "POST mobile/venues/{venueId}/terminal-payment",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/data/TerminalPaymentService.kt",
+      "linea": 752
+    },
+    {
+      "ruta": "GET mobile/venues/{venueId}/terminal-payment/{requestId}",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/data/TerminalPaymentService.kt",
+      "linea": 1001
+    },
+    {
+      "ruta": "En Windows se escribe con el teclado de la PC; C limpia y Retroceso borra un dígito.",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
+      "linea": 375
+    },
+    {
+      "ruta": "F5 elige Efectivo en Mesas (exacto o con lo de la casilla «Recibí»).",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
+      "linea": 280
+    },
+    {
+      "ruta": "F4 elige tarjeta en Mesas.",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
+      "linea": 305
+    },
+    {
+      "ruta": "F12 hace lo del botón bajo «Por pagar» («Finalizar cobro» o «Cobrar abono»); sólo responde con pagos en la lista.",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
+      "linea": 336
+    },
+    {
+      "ruta": "Mientras hay un cambio por entregar a la vista, «Dividir cuenta» no se ofrece; «Listo» lo regresa.",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
+      "linea": 755
+    }
+  ],
+  "aparato": {
+    "estado": "PROBADO",
+    "aparato": "PC con Windows (escritorio del laboratorio)",
+    "version": "2.25.64-escritorio de la rama codex/mesas-finalizar-cobro: recibo en 2910b3fc (apkSha256 = sha256 del ZIP de prueba) y cobro en f1aea85f/36f70b45. 70376677 sólo cambia código compartido con ANDROID, probado en la CPad; la PC no arrancó para repetirlo (hz:3642d917:D4)",
+    "apkSha256": "f3ede08ebc6c25be97d52c4923976a6079fea853bc58ba20919cf9247b86a98c",
+    "fecha": "2026-11-30",
+    "fotos": [
+      "docs/audit/2026-11-30-mesas-d1-d2/recibo-2910b3fc/rec-w20-recibo.png (workspace)",
+      "docs/audit/2026-11-30-mesas-d1-d2/recibo-2910b3fc/rec-w21-tras-listo.png (workspace)",
+      "docs/audit/2026-11-30-mesas-d1-d2/union-36f70b45/fin-w26-recibo-nuevo.png (workspace)",
+      "docs/audit/2026-11-29-mesas-finalizar-cobro/full-testing-d5/capturas/w20-w2-aviso.png (workspace)",
+      "docs/audit/2026-11-29-mesas-finalizar-cobro/full-testing-d5/capturas/w53-w5-sin-red-11s.png (workspace)",
+      "docs/audit/2026-11-29-mesas-finalizar-cobro/full-testing-d5/capturas/w95-w3-reabierta.png (workspace)"
+    ],
+    "filasCreadas": [
+      "Banco aislado de Mesas: W1–W8 (dos efectivos, efectivo + transferencia, F4/F5/F12, centavos, sin red, SERVIDOR colgado, respuesta perdida, dos cajas), ORD-0000000000028 (W3, respuesta perdida y un F12), ORD-0000000000030 (W4, $50 con $100 por la cola + $50 exacto: recibo y «Listo»)"
+    ],
+    "nota": "Banco aislado, mesas W1–W8: dos efectivos, efectivo + transferencia, F4/F5/F12 y Enter no cobra, centavos con redondeo, sin red, SERVIDOR colgado y respuesta perdida con un solo pago por fila, aviso que sigue al volver al plano y se borra con el relevo por PIN o al cerrar sesión, y dos cajas a la vez (409 y «ya está pagada»). Hallazgo aparte (hz:3642d917:D1): tras una respuesta perdida, el segundo efectivo preparado no se cobra hasta editarlo."
+  },
+  "codex": {
+    "lote": 4,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}
