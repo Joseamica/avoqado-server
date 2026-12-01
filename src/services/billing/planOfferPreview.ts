@@ -35,6 +35,8 @@ import {
   type Ranura,
 } from './planOffer'
 
+import type { RepartoDePlanes } from '../access/repartoDePlanes'
+
 export type Db = Prisma.TransactionClient | typeof prisma
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -113,10 +115,19 @@ export interface EstadoDeLaOferta {
     definition: PlanOfferDefinition
     /** Lo que llena el editor (`entradaDesdeDefinicion`). */
     entrada: PlanOfferInput
+    /** Las funciones que trae cada plan, ya resueltas; el editor siembra de aquí su borrador. */
+    reparto: RepartoDePlanes
     publishedAt: Date | null
     publishedById: string | null
   }
-  pendiente: { versionId: string; definition: PlanOfferDefinition; creadaAt: Date; preparacion: unknown } | null
+  pendiente: {
+    versionId: string
+    definition: PlanOfferDefinition
+    /** Las funciones que trae cada plan, ya resueltas; el editor siembra de aquí su borrador. */
+    reparto: RepartoDePlanes
+    creadaAt: Date
+    preparacion: unknown
+  } | null
   interruptor: Awaited<ReturnType<typeof estadoDelInterruptor>>
   nombresEnStripe: unknown
   /** Los destinatarios de los avisos internos (Task 9): `PlatformSettings.avisosDelAltaCorreos`, `[]` sin renglón. */
@@ -459,7 +470,16 @@ export async function estadoDeLaOferta(): Promise<EstadoDeLaOferta> {
     const p = puntero?.pendingVersion
     const pendiente =
       p && p.status === 'PREPARING'
-        ? { versionId: p.id, definition: definicionGuardada(p.id, p.definition), creadaAt: p.createdAt, preparacion: p.preparacion }
+        ? (() => {
+            const definition = definicionGuardada(p.id, p.definition)
+            return {
+              versionId: p.id,
+              definition,
+              reparto: repartoDeDefinicion(definition),
+              creadaAt: p.createdAt,
+              preparacion: p.preparacion,
+            }
+          })()
         : null
     return {
       revision: puntero?.revision ?? 0,
@@ -468,6 +488,7 @@ export async function estadoDeLaOferta(): Promise<EstadoDeLaOferta> {
         versionId: vigente.versionId,
         definition: vigente.definition,
         entrada: entradaDesdeDefinicion(vigente.definition),
+        reparto: repartoDeDefinicion(vigente.definition),
         publishedAt: puntero?.currentVersion?.publishedAt ?? null,
         publishedById: puntero?.currentVersion?.publishedById ?? null,
       },
