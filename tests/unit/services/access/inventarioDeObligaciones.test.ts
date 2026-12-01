@@ -421,3 +421,58 @@ describe('lo que da cada plan clásico, con su entrada', () => {
     expect((await inventarioDeObligaciones('cven1')).vivas[0].proyecciones).toEqual([{ tipo: 'PLAN', tier: 'PRO' }])
   })
 })
+
+// Planes editables F2, Task 12b (Codex r6 #1): un contrato híbrido de PLAN da su composición congelada y, por la regla 6, lo que su
+// plan le da con la versión que regía al crearse. Lo que el dueño pierde al cambiarlo sale de aquí: CFDI por la vigente cuenta aunque
+// su composición no la traiga. Sin versiones pedidas, la composición de siempre.
+describe('lo que da un contrato híbrido de plan, con la regla 6', () => {
+  const { REPARTO_V1 } = jest.requireActual('@/services/access/repartoDePlanes')
+  const V3 = {
+    vigente: 3,
+    versiones: [
+      { numero: 1, publicadaEn: null, reparto: REPARTO_V1 },
+      {
+        numero: 3,
+        publicadaEn: new Date('2026-11-01T00:00:00Z'),
+        reparto: { FREE: [], PRO: [...REPARTO_V1.PRO, 'CFDI'], PREMIUM: REPARTO_V1.PREMIUM },
+      },
+    ],
+  }
+  const compra = {
+    id: 'purchase',
+    stripeSubscriptionId: 'sub_plan',
+    stripeCustomerId: 'cus_1',
+    operations: [],
+    contracts: [
+      {
+        stripeItemId: 'si_plan',
+        featureCodes: ['LOYALTY_PROGRAM', 'PROMOTIONS'],
+        planTier: 'PRO',
+        pendingEffectiveAt: null,
+        createdAt: new Date('2026-10-01T00:00:00Z'),
+        publication: { stripePriceId: 'price_plan', stripeRenewalPriceId: null },
+      },
+    ],
+  }
+  const viva = {
+    ...sub('sub_plan', 'active', 'cus_1'),
+    items: { data: [{ id: 'si_plan', quantity: 1, price: { id: 'price_plan', product: 'prod_plan' } }] },
+  }
+  beforeEach(() => {
+    prismaMock.hybridPurchase.findMany.mockResolvedValue([compra] as never)
+    mockRetrieve.mockResolvedValue(viva)
+    mockList.mockReturnValue(paginado([viva]))
+  })
+
+  it('🔴 con las versiones: su composición y lo que su plan le da por la vigente (CFDI), sin quitar nada', async () => {
+    const [p] = (await inventarioDeObligaciones('cven1', { repartos: V3 as never })).vivas[0].proyecciones as any[]
+    expect(p).toMatchObject({ tipo: 'PLAN', tier: 'PRO' })
+    expect(p.featureCodes).toEqual(expect.arrayContaining(['CFDI', 'PROMOTIONS', 'LOYALTY_PROGRAM', 'RESERVATIONS']))
+  })
+
+  it('sin versiones pedidas, su composición congelada como siempre', async () => {
+    expect((await inventarioDeObligaciones('cven1')).vivas[0].proyecciones).toEqual([
+      { tipo: 'PLAN', tier: 'PRO', featureCodes: ['LOYALTY_PROGRAM', 'PROMOTIONS'] },
+    ])
+  })
+})

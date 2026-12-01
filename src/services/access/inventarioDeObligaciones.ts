@@ -17,7 +17,7 @@ import { stripe, stripeAfirmaQueNoExiste } from '@/services/stripe.service'
 import { subscriptionPeriod } from '@/utils/stripeSubscriptionPeriod'
 import { clasificarEstado, clasificarSuscripcion, type CatalogoDeCobro, type ObligacionViva, type Proyeccion } from './obligacionesDeCobro'
 import { hybridScheduleReceipt } from '../launchCampaigns/hybridSchedule'
-import { codigosDelPlan, type Repartos } from './repartoDePlanes'
+import { codigosDelPlan, loQueDaElContrato, type Repartos } from './repartoDePlanes'
 import { versionDeLaMetadata } from './versionDeEntrada'
 
 /** Topes de lectura. Topar NO es «no hay más»: es «no se pudo verificar», y responde 503. */
@@ -67,7 +67,8 @@ export async function inventarioDeObligaciones(
   /**
    * `limite` (ms desde epoch): pasado, no se hace ninguna llamada más a Stripe — la regla que lo llama tiene presupuesto.
    * `repartos` (Task 12, los caminos de compra): cada plan clásico de Stripe lleva en `featureCodes` lo que da con SU entrada (la fila
-   * `PLAN_*` ligada o, sin ella, la metadata de su plan; si no, la v1), nunca el tier reconstruido. Sin ellos, la proyección de siempre.
+   * `PLAN_*` ligada o, sin ella, la metadata de su plan; si no, la v1), nunca el tier reconstruido; un contrato híbrido de plan, su
+   * composición y la regla 6 (`loQueDaElContrato`, Task 12b). Sin ellos, la proyección de siempre.
    */
   opciones: { limite?: number; repartos?: Repartos } = {},
 ): Promise<InventarioDeObligaciones> {
@@ -119,6 +120,7 @@ export async function inventarioDeObligaciones(
             featureCodes: true,
             planTier: true,
             pendingEffectiveAt: true,
+            createdAt: true,
             publication: { select: { stripePriceId: true, stripeRenewalPriceId: true } },
           },
         },
@@ -258,8 +260,13 @@ export async function inventarioDeObligaciones(
             item.quantity !== 1
           )
             return { tipo: 'DESCONOCIDO', productId: idDe(item.price.product) }
+          // Task 12b: con las versiones, un contrato de plan da también lo de la regla 6 (lo que pierde quien lo cambia).
           return contract.planTier === 'PRO' || contract.planTier === 'PREMIUM'
-            ? { tipo: 'PLAN', tier: contract.planTier, featureCodes: contract.featureCodes }
+            ? {
+                tipo: 'PLAN',
+                tier: contract.planTier,
+                featureCodes: opciones.repartos ? loQueDaElContrato(contract, opciones.repartos) : contract.featureCodes,
+              }
             : { tipo: 'PAQUETE', featureCodes: contract.featureCodes }
         })
       : classification.proyecciones.map(p => conLoQueDaSuEntrada(s, p))

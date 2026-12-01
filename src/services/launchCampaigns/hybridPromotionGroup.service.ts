@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { FEATURE_CATALOG } from '@/config/featureCatalog'
 import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
 import prisma from '@/utils/prismaClient'
-import { changed, notifyCampaign, publishWithin, setCampaignStatusWithin } from './hybridCampaign.service'
+import { changed, exigirComposicionVigente, notifyCampaign, publishWithin, setCampaignStatusWithin } from './hybridCampaign.service'
 import { HYBRID_DEPENDENCIES } from './hybridDependencies'
 import { LISTABLE_FEATURE_CODES } from './hybridListPrice.service'
 import { compileHybridPublication } from './hybridOffer.service'
@@ -386,6 +386,12 @@ export async function setPromotionGroupStatus(
     for (const { publication } of members) await ensureHybridPublicationPrices(publication!.id)
   }
   const row = await priceTransaction(async tx => {
+    // Task 12b: going on sale, the same revision as one campaign (the offer lock, then the product locks; the publisher's order).
+    if (status === 'ACTIVE')
+      await exigirComposicionVigente(
+        tx,
+        members.map(member => member.publication!),
+      )
     await lockProducts(
       tx,
       members.map(member => member.key),

@@ -5,6 +5,10 @@ jest.mock('@/services/access/basePlan.service', () => ({
   FREE_TIER_CODES: [],
   elPlanConcede: () => false,
 }))
+// Task 12b: «ya está incluida» y lo que se pierde leen las versiones de la oferta; aquí, la v1 (sin listas).
+jest.mock('@/services/access/repartosDeLaOferta', () => ({
+  repartosPublicados: jest.fn(async () => jest.requireActual('@/services/access/repartoDePlanes').REPARTOS_V1),
+}))
 jest.mock('@/services/stripe.service', () => ({
   stripe: {
     subscriptions: { retrieve: jest.fn(), update: jest.fn() },

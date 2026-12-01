@@ -10,7 +10,9 @@ import { compileHybridPublication, previewHybridOffer } from './hybridOffer.serv
 import { hybridOfferDefinition, type HybridOfferDefinition } from './hybridOffer.schema'
 import { activePromotionOverlaps, assertPromotionBelowList } from './hybridPriceRule'
 import { BASIC_PLAN_KEY, lockProducts, priceTransaction, productKeyOf } from './hybridProduct'
-import { versionQueCobra } from '@/services/billing/planOffer'
+import { tomarCandadoDeLaOferta, versionQueCobra } from '@/services/billing/planOffer'
+import { codigosDelPlan } from '@/services/access/repartoDePlanes'
+import { repartosPublicados } from '@/services/access/repartosDeLaOferta'
 
 const errorMap: z.ZodErrorMap = () => ({ message: 'Valor requerido o formato no válido' })
 export const hybridCampaignBody = z
@@ -132,6 +134,36 @@ async function lockAndCheckListRule(tx: Prisma.TransactionClient, definition: Hy
   await assertPromotionBelowList(tx, definition)
 }
 
+const PLAN_NAMES = { PRO: 'Pro', PREMIUM: 'Premium' } as const
+
+/**
+ * 🔴 Task 12b (Codex r3 #9, r6 #4): una campaña de plan vuelve a la venta sólo si su composición congelada no trae nada que el plan
+ * vigente ya no trae. Va primero, dentro de la transacción: el candado con el que se publica la oferta (después, los de producto; el
+ * orden del publicador) y la vigente leída con esta conexión. Una publicación no se cuela entre revisar y activar: la que llega
+ * después espera y ve la campaña activa (`exigirSinCampanas` la frena); la que llegó antes ya movió el puntero y aquí se lee.
+ */
+export async function exigirComposicionVigente(
+  tx: Prisma.TransactionClient,
+  publications: Array<{ definition: unknown; includedFeatureCodes: string[] }>,
+) {
+  await tomarCandadoDeLaOferta(tx)
+  const planes = publications.flatMap(publication => {
+    const definition = hybridOfferDefinition.parse(publication.definition)
+    return definition.kind === 'PLAN' ? [{ tier: definition.planTier, codes: publication.includedFeatureCodes }] : []
+  })
+  if (!planes.length) return
+  const repartos = await repartosPublicados({ estricto: true, db: tx })
+  for (const { tier, codes } of planes) {
+    const trae = new Set(codigosDelPlan({ legacy: [tier], campana: [], pagadas: [] }, repartos))
+    const sobran = codes.filter(code => !trae.has(code))
+    if (sobran.length)
+      throw new ConflictError(
+        `Esta campaña trae ${sobran.map(code => FEATURE_CATALOG.find(e => e.featureCode === code)?.name ?? code).join(', ')}, que el plan ${PLAN_NAMES[tier]} vigente ya no trae. Vuelve a publicarla antes de activarla.`,
+        'HYBRID_PLAN_COMPOSITION_STALE',
+      )
+  }
+}
+
 export async function notifyCampaign(id: string) {
   try {
     const { socketManager } = await import('@/communication/sockets/managers/socketManager')
@@ -173,7 +205,11 @@ export async function updateHybridCampaign(id: string, input: unknown, staffId: 
     // and its list may have dropped while it was out of its window (the list rule skips promotions no longer in force).
     if (current.status === 'ACTIVE' && data.endsAt > new Date()) {
       const onSale = await loadCurrentPublication(tx, current)
-      if (onSale) await lockAndCheckListRule(tx, hybridOfferDefinition.parse(onSale.definition))
+      // Reopening a window puts a plan composition on sale again: same revision as reactivating (Task 12b), offer lock first.
+      if (onSale) {
+        await exigirComposicionVigente(tx, [onSale])
+        await lockAndCheckListRule(tx, hybridOfferDefinition.parse(onSale.definition))
+      }
     }
     const result = await tx.hybridCampaign.updateMany({
       where: { id, revision: expectedRevision, reservedCount: current.reservedCount, redeemedCount: current.redeemedCount },
@@ -438,7 +474,7 @@ export async function setHybridCampaignStatus(id: string, input: unknown, staffI
   assertNotGrouped(current)
   if (current.revision !== body.expectedRevision) changed()
   if (current.status === 'ENDED') throw new ConflictError('Esta campaña terminó. Duplica la ficha para crear otra.')
-  let goingOnSale: HybridOfferDefinition | null = null
+  let goingOnSale: { definition: HybridOfferDefinition; publication: { definition: unknown; includedFeatureCodes: string[] } } | null = null
   if (body.status === 'ACTIVE') {
     assertHybridSalesOpen()
     const publication = await loadCurrentPublication(prisma, current)
@@ -452,11 +488,15 @@ export async function setHybridCampaignStatus(id: string, input: unknown, staffI
     if (current.endsAt! <= new Date() || current.reservedCount + current.redeemedCount >= current.capacity!)
       throw new ConflictError('La campaña terminó o no tiene lugares disponibles.', 'HYBRID_OFFER_UNAVAILABLE')
     await ensureHybridPublicationPrices(publication.id)
-    goingOnSale = hybridOfferDefinition.parse(publication.definition)
+    goingOnSale = { definition: hybridOfferDefinition.parse(publication.definition), publication }
   }
   return priceTransaction(async tx => {
-    // (Re)activating puts the price on sale again: its list may have dropped since it was published.
-    if (goingOnSale) await lockAndCheckListRule(tx, goingOnSale)
+    // (Re)activating puts the price on sale again: its list may have dropped since it was published, and its plan's vigente may no
+    // longer bring all its frozen composition (Task 12b). The offer lock first, then the product lock.
+    if (goingOnSale) {
+      await exigirComposicionVigente(tx, [goingOnSale.publication])
+      await lockAndCheckListRule(tx, goingOnSale.definition)
+    }
     return setCampaignStatusWithin(tx, current, body.status, staffId, body.publicationId ?? null)
   }).then(async row => {
     await notifyCampaign(id)

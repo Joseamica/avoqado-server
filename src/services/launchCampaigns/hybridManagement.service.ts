@@ -2,7 +2,16 @@ import { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import prisma from '@/utils/prismaClient'
 import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
-import { getVenueBaseTier } from '@/services/access/basePlan.service'
+import { FREE_TIER_CODES } from '@/services/access/basePlan.service'
+import {
+  codigosDelPlan,
+  loQueDaElContrato,
+  versionEn,
+  type BaseTier,
+  type PlanDelNegocio,
+  type Repartos,
+} from '@/services/access/repartoDePlanes'
+import { repartosPublicados } from '@/services/access/repartosDeLaOferta'
 import { FEATURE_CATALOG } from '@/config/featureCatalog'
 import { hybridOfferDefinition } from './hybridOffer.schema'
 import { previewHybridOffer } from './hybridOffer.service'
@@ -59,7 +68,18 @@ export async function getHybridContract(venueId: string, contractId: string) {
     include: { publication: true, purchase: { select: { lastIssue: true } } },
   })
   if (!contract) throw new NotFoundError('Contrato no encontrado.')
-  return hybridContractView(contract)
+  // Task 12b: lo que el dueño perdería al terminarlo (el diálogo lo enseña y lo devuelve en `dropFeatureCodes` al confirmar). Sin
+  // caché, para que lo que ve sea lo que la confirmación recalcula; sólo de un contrato que todavía se puede terminar.
+  const featureCodesLostOnCancel =
+    contract.paidThrough && !contract.endedAt && !contract.cancelAt
+      ? await perdidasAlTerminar(
+          prisma,
+          venueId,
+          { ...contract, paidThrough: contract.paidThrough },
+          await repartosPublicados({ sinCache: true }),
+        )
+      : undefined
+  return { ...hybridContractView(contract), ...(featureCodesLostOnCancel ? { featureCodesLostOnCancel } : {}) }
 }
 
 export async function listHybridContracts(venueId: string, input: unknown) {
@@ -81,6 +101,87 @@ export async function listHybridContracts(venueId: string, input: unknown) {
     pageSize,
     items: rows.map(hybridContractView),
   }
+}
+
+const CATALOG_CODES = FEATURE_CATALOG.flatMap(row => (row.featureCode ? [row.featureCode] : []))
+const tierDeFila = (code: string): BaseTier | null => (code === 'PLAN_PREMIUM' ? 'PREMIUM' : code === 'PLAN_PRO' ? 'PRO' : null)
+
+/**
+ * 🔴 Task 12b: lo que el negocio tendrá en `fecha` sin el contrato `contractId` (Codex r6 #2, r7 #2). No cuenta lo que para entonces
+ * habrá terminado: las concesiones que siguen, las filas vigentes en esa fecha, los contratos que renuevan (con su selección
+ * programada) y lo que le da su plan por la regla (`elPlanIncluye`): Gratis vigente, las filas de plan que siguen (las pagadas, con
+ * su entrada) y los contratos de plan que siguen (regla 6, entrada `versionEn(createdAt)`). Sólo códigos del catálogo, sin repetir.
+ */
+async function accesoEnLaFecha(db: Prisma.TransactionClient, venueId: string, contractId: string, fecha: Date, r: Repartos) {
+  const [grants, legacy, continuing] = await Promise.all([
+    db.capabilityGrant.groupBy({
+      by: ['featureCode'],
+      where: {
+        venueId,
+        featureCode: { in: CATALOG_CODES },
+        revokedAt: null,
+        startsAt: { lte: fecha },
+        endsAt: { gt: fecha },
+        OR: [{ contractId: null }, { contractId: { not: contractId } }],
+      },
+      orderBy: { featureCode: 'asc' },
+      take: CATALOG_CODES.length,
+    }),
+    db.venueFeature.findMany({
+      where: { venueId, active: true, suspendedAt: null, OR: [{ endDate: null }, { endDate: { gt: fecha } }] },
+      select: { stripeSubscriptionId: true, planOfferVersionNumber: true, feature: { select: { code: true } } },
+      orderBy: { id: 'asc' },
+      take: 201,
+    }),
+    db.hybridContract.findMany({
+      where: {
+        venueId,
+        id: { not: contractId },
+        endedAt: null,
+        startsAt: { lte: fecha },
+        paidThrough: { not: null },
+        OR: [{ cancelAt: null }, { cancelAt: { gt: fecha } }],
+        purchase: { status: 'COMPLETED' },
+      },
+      select: { featureCodes: true, pendingFeatureCodes: true, pendingEffectiveAt: true, planTier: true, createdAt: true },
+      orderBy: { id: 'asc' },
+      take: 201,
+    }),
+  ])
+  if (legacy.length > 200 || continuing.length > 200)
+    throw new ConflictError('No pudimos revisar todos los accesos.', 'HYBRID_ACCESS_UNVERIFIED')
+  // Paid grants stop at the boundary; renewing commercial commitments continue beyond it.
+  const continuingCodes = continuing.flatMap(row => {
+    if (!row.pendingEffectiveAt || !Array.isArray(row.pendingFeatureCodes)) return row.featureCodes
+    const pending = row.pendingFeatureCodes.filter((code): code is string => typeof code === 'string')
+    return row.pendingEffectiveAt <= fecha ? pending : [...row.featureCodes, ...pending]
+  })
+  const filas = legacy.flatMap(row => {
+    const tier = tierDeFila(row.feature.code)
+    return tier ? [{ tier, pagada: !!row.stripeSubscriptionId, entrada: row.planOfferVersionNumber ?? 1 }] : []
+  })
+  const deCampana = continuing.flatMap(row =>
+    row.planTier === 'PRO' || row.planTier === 'PREMIUM' ? [{ tier: row.planTier as BaseTier, entrada: versionEn(r, row.createdAt) }] : [],
+  )
+  const plan: PlanDelNegocio = {
+    legacy: filas.map(f => f.tier),
+    campana: deCampana.map(c => c.tier),
+    pagadas: [...filas.filter(f => f.pagada).map(({ tier, entrada }) => ({ tier, entrada })), ...deCampana],
+  }
+  return [
+    ...new Set([...grants.map(g => g.featureCode), ...legacy.map(row => row.feature.code), ...continuingCodes, ...codigosDelPlan(plan, r)]),
+  ].filter(code => CATALOG_CODES.includes(code))
+}
+
+/** Lo que el negocio pierde cuando el contrato termina al cerrar su periodo pagado: lo que da (regla 6) menos lo que sigue teniendo. */
+async function perdidasAlTerminar(
+  db: Prisma.TransactionClient,
+  venueId: string,
+  contract: { id: string; planTier: string | null; featureCodes: string[]; createdAt: Date; paidThrough: Date },
+  r: Repartos,
+) {
+  const sigue = new Set([...(await accesoEnLaFecha(db, venueId, contract.id, contract.paidThrough, r)), ...FREE_TIER_CODES])
+  return loQueDaElContrato(contract, r).filter(code => !sigue.has(code))
 }
 
 /** Changes only the next paid period; invoice delivery freezes each period's selection separately. */
@@ -119,62 +220,14 @@ export async function scheduleHybridSelection(venueId: string, contractId: strin
     const definition = hybridOfferDefinition.parse(contract.publication.definition)
     if (definition.kind !== 'CHOICE_BUNDLE') throw new BadRequestError('Esta oferta tiene funciones fijas.', 'HYBRID_OFFER_FIXED_SELECTION')
     {
-      const codes = FEATURE_CATALOG.flatMap(row => (row.featureCode ? [row.featureCode] : []))
-      const [tier, grants, legacy, continuing] = await Promise.all([
-        getVenueBaseTier(venueId, { legacyOnly: true }),
-        tx.capabilityGrant.groupBy({
-          by: ['featureCode'],
-          where: {
-            venueId,
-            featureCode: { in: codes },
-            revokedAt: null,
-            startsAt: { lte: contract.paidThrough },
-            endsAt: { gt: contract.paidThrough },
-            OR: [{ contractId: null }, { contractId: { not: contractId } }],
-          },
-          orderBy: { featureCode: 'asc' },
-          take: codes.length,
-        }),
-        tx.venueFeature.findMany({
-          where: { venueId, active: true, suspendedAt: null, OR: [{ endDate: null }, { endDate: { gt: contract.paidThrough } }] },
-          select: { feature: { select: { code: true } } },
-          orderBy: { id: 'asc' },
-          take: 201,
-        }),
-        tx.hybridContract.findMany({
-          where: {
-            venueId,
-            id: { not: contractId },
-            endedAt: null,
-            startsAt: { lte: contract.paidThrough },
-            paidThrough: { not: null },
-            OR: [{ cancelAt: null }, { cancelAt: { gt: contract.paidThrough } }],
-            purchase: { status: 'COMPLETED' },
-          },
-          select: { featureCodes: true, pendingFeatureCodes: true, pendingEffectiveAt: true },
-          orderBy: { id: 'asc' },
-          take: 201,
-        }),
-      ])
-      if (legacy.length > 200 || continuing.length > 200)
-        throw new ConflictError('No pudimos revisar todos los accesos.', 'HYBRID_ACCESS_UNVERIFIED')
-      // Paid grants stop at the boundary; renewing commercial commitments continue beyond it.
-      const continuingCodes = continuing.flatMap(row => {
-        if (!row.pendingEffectiveAt || !Array.isArray(row.pendingFeatureCodes)) return row.featureCodes
-        const pending = row.pendingFeatureCodes.filter((code): code is string => typeof code === 'string')
-        return row.pendingEffectiveAt <= contract.paidThrough! ? pending : [...row.featureCodes, ...pending]
-      })
-      const included = [
-        ...new Set([
-          ...grants.map(g => g.featureCode),
-          ...legacy.map(row => row.feature.code).filter(code => codes.includes(code)),
-          ...continuingCodes,
-        ]),
-      ]
+      // Task 12b (Codex r6 #2, r7 #2): «ya está incluida y no consume un lugar» con el acceso real a la fecha en que EMPIEZA la
+      // selección (la regla del plan con la vigente y la entrada de cada quien), nunca la regla fija de Pro de hoy.
+      const repartos = await repartosPublicados({ estricto: true, db: tx })
+      const included = await accesoEnLaFecha(tx, venueId, contractId, contract.paidThrough, repartos)
       const preview = previewHybridOffer({
         offer: definition,
         selectedFeatureCodes: body.featureCodes ?? contract.featureCodes,
-        scenario: { planTier: tier ?? 'FREE', grantedFeatureCodes: included },
+        scenario: { planTier: 'FREE', grantedFeatureCodes: included },
       })
       if (!preview.selection.valid)
         throw new BadRequestError(preview.selection.issues.map(issue => issue.message).join(' '), 'HYBRID_OFFER_COMPOSITION')
@@ -219,7 +272,20 @@ import {
   toStripeCancellationDetails,
   type CancellationInput,
 } from '@/services/shared/cancellationReason'
-export const hybridCancellationBody = z.object({ expectedRevision: z.number().int().positive(), ...cancellationFields }).strict()
+export const hybridCancellationBody = z
+  .object({
+    expectedRevision: z.number().int().positive(),
+    ...cancellationFields,
+    // Task 12b (Codex r7 #1): lo que el dueño vio que pierde (`featureCodesLostOnCancel`). Con ella, el SERVIDOR lo recalcula al
+    // confirmar y rechaza si ahora pierde algo más. Opcional: sin ella, lo de siempre (el panel y el MCP de hoy no la mandan).
+    dropFeatureCodes: z
+      .array(z.string().regex(/^[A-Z][A-Z0-9_]{0,63}$/))
+      .max(100)
+      .optional()
+      .describe('Las funciones que el dueño vio que pierde (featureCodesLostOnCancel); si ahora pierde más, se rechaza'),
+  })
+  .strict()
+const perdidasCambiaron = () => new ConflictError('Cambió lo que pierdes; revísalo.', 'HYBRID_LOSSES_CHANGED')
 
 /**
  * The reason an attempt carries. Once an attempt is saved, its reason wins (even "none", for attempts saved before
@@ -292,6 +358,21 @@ export async function cancelHybridContract(venueId: string, contractId: string, 
         where: { purchaseId_step: { purchaseId: contract.purchaseId, step: createStep } },
       })
       const cancellation = cancellationForAttempt(body, [savedCreate?.request, savedOperation?.request])
+      // Task 12b: con la lista que el dueño vio, lo que pierde se recalcula aquí, ANTES de tocar Stripe, con la vigente leída en esta
+      // conexión; si ahora pierde algo más (alguien publicó con el diálogo abierto), se rechaza. Un intento ya empezado en Stripe se
+      // retoma sin revisar: el dueño ya confirmó esa cancelación.
+      // ponytail: sin el candado de la oferta (aquí se llama a Stripe); una publicación en los segundos entre esta revisión y el
+      // commit no se ve. Cerrarlo pediría revisar después de Stripe, y rechazar ahí dejaría la cancelación a medias.
+      if (body.dropFeatureCodes && !savedCreate && !savedOperation) {
+        const vio = new Set(body.dropFeatureCodes)
+        const pierde = await perdidasAlTerminar(
+          tx,
+          venueId,
+          { ...contract, paidThrough: contract.paidThrough },
+          await repartosPublicados({ estricto: true, db: tx }),
+        )
+        if (pierde.some(code => !vio.has(code))) throw perdidasCambiaron()
+      }
       const sub = await stripe.subscriptions.retrieve(contract.stripeSubscriptionId, {}, stripeOptions)
       const certify = (schedule: Stripe.SubscriptionSchedule) => {
         if (idOf(schedule.customer) !== contract.purchase.stripeCustomerId || idOf(schedule.subscription) !== sub.id) throw stale()

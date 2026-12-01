@@ -330,6 +330,20 @@ export function codigosDelPlan(plan: PlanDelNegocio, r: Repartos): string[] {
   return [...new Set(codigos)].sort()
 }
 
+/**
+ * Lo que da un contrato híbrido (Task 12b, Codex r6 #1): un paquete o función, su composición; uno de PLAN, su composición congelada
+ * y, por la regla 6, lo que su plan le da con la versión que regía al crearse (`versionEn(createdAt)`), igual que en los portones.
+ * Es el «antes» de lo que el dueño pierde al cambiarlo o terminarlo.
+ */
+export function loQueDaElContrato(c: { planTier: string | null; featureCodes: readonly string[]; createdAt: Date }, r: Repartos): string[] {
+  if (c.planTier !== 'PRO' && c.planTier !== 'PREMIUM') return [...c.featureCodes]
+  const regla = codigosDelPlan(
+    { legacy: [], campana: [c.planTier], pagadas: [{ tier: c.planTier, entrada: versionEn(r, c.createdAt) }] },
+    r,
+  )
+  return [...new Set([...c.featureCodes, ...regla])].sort()
+}
+
 /** El plan más bajo cuyo reparto trae `code`, o null. */
 export function planMinimoDe(reparto: RepartoDePlanes, code: string): PlanTier | null {
   for (const t of ['FREE', 'PRO', 'PREMIUM'] as const) if (reparto[t].includes(code)) return t
