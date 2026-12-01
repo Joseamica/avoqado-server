@@ -75,9 +75,10 @@ export const PERMISSION_DEPENDENCIES: Record<string, string[]> = {
     'products:read', // Need to see what products are in the order
     'payments:read', // Need to see payment status/method (basic info)
   ],
-  // Historial de ventas de todo el equipo. Sin él, las listas del POS y la TPV traen las pendientes de todos y, del
-  // historial, sólo lo propio. NADA lo implica a él: si no, el dueño no podría apagarlo.
-  'orders:read-all': ['orders:read-all', 'orders:read'],
+  // Historial de ventas de todo el equipo. Sólo decide el ALCANCE de las listas del POS y la TPV (sin él: pendientes de
+  // todos y, del historial, sólo lo propio); no abre ninguna ruta, así que no implica `orders:read` (si lo hiciera, le
+  // devolvería la lectura a un rol al que el dueño se la quitó). Y NADA lo implica a él: si no, no se podría apagar.
+  'orders:read-all': ['orders:read-all'],
   'orders:create': [
     'orders:read', // Inherit read capabilities
     'orders:create',

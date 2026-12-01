@@ -1,5 +1,5 @@
 import { StaffRole } from '@prisma/client'
-import { INDIVIDUAL_PERMISSIONS_BY_RESOURCE, PERMISSION_DEPENDENCIES, hasPermission, resolvePermissions } from '@/lib/permissions'
+import { DEFAULT_PERMISSIONS, INDIVIDUAL_PERMISSIONS_BY_RESOURCE, PERMISSION_DEPENDENCIES, hasPermission, resolvePermissions } from '@/lib/permissions'
 
 // «Ver el historial de ventas de todo el equipo (POS y terminal)». Como Square: viene prendido para todo rol que hoy lee
 // cuentas, así que ningún negocio cambia al publicar; el dueño lo apaga por rol y esa persona ve sólo su historial.
@@ -27,8 +27,11 @@ describe("permiso 'orders:read-all'", () => {
     expect(INDIVIDUAL_PERMISSIONS_BY_RESOURCE.orders).toContain(NUEVO)
   })
 
-  it('implica orders:read', () => {
-    expect([...resolvePermissions([NUEVO])]).toContain('orders:read')
+  it('🔴 sólo decide el alcance: no implica orders:read (no devuelve una lectura que el dueño quitó)', () => {
+    expect([...resolvePermissions([NUEVO])]).toEqual([NUEVO])
+    // Un VIEWER al que el dueño le quitó todo lo demás: conservar sólo el permiso nuevo no le devuelve la lectura.
+    const todoLoDemas = DEFAULT_PERMISSIONS[StaffRole.VIEWER].filter(p => p !== NUEVO)
+    expect(hasPermission(StaffRole.VIEWER, [], 'orders:read', todoLoDemas)).toBe(false)
   })
 
   it('🔴 ningún otro permiso lo implica (si no, no se podría apagar)', () => {
