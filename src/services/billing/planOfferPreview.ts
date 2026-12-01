@@ -88,7 +88,7 @@ export const RANURAS: readonly Ranura[] = ['PRO:monthly', 'PRO:annual', 'PREMIUM
 
 /** Las campañas que se enseñan al bloquear (el bloqueo vale aunque haya más). ponytail: hoy hay unas cuantas activas a la vez. */
 const TOPE_DE_CAMPANAS = 100
-const TOPE_DE_PROMOCIONES = 1000
+export const TOPE_DE_PROMOCIONES = 1000
 
 export const partes = (ranura: Ranura) => ranura.split(':') as [PlanPagado, Periodicidad]
 export const precioDe = (definition: PlanOfferDefinition, ranura: Ranura) => {
@@ -193,7 +193,7 @@ export async function campanasQueBloquean(
 /**
  * Promociones híbridas ACTIVE y vigentes (`endsAt` futuro) cuya publicación actual es de un plan con funciones quitadas y las trae.
  * Dos pasos acotados (como `staleCampaigns`): las promociones activas y, de sus publicaciones, la composición congelada.
- * ponytail: tope de TOPE_DE_PROMOCIONES activas a la vez; si hay más, se sube el tope o se pasa a SQL.
+ * Con más de TOPE_DE_PROMOCIONES activas no se adivina: se rechaza la publicación (falla cerrado, nunca se trunca en silencio).
  */
 async function promocionesConFuncionesQuitadas(
   db: Db,
@@ -204,8 +204,13 @@ async function promocionesConFuncionesQuitadas(
     where: { purpose: 'PROMOTION', status: 'ACTIVE' },
     select: { id: true, code: true, name: true, endsAt: true, currentPublicationId: true },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-    take: TOPE_DE_PROMOCIONES,
+    take: TOPE_DE_PROMOCIONES + 1,
   })
+  if (promos.length > TOPE_DE_PROMOCIONES)
+    throw new ConflictError(
+      'Hay demasiadas promociones activas para revisar si alguna trae lo que quitas. Escríbenos y lo resolvemos.',
+      'PLAN_OFFER_TOO_MANY_PROMOTIONS',
+    )
   const vivas = promos.filter(c => c.currentPublicationId && c.endsAt && c.endsAt.getTime() > ahora)
   if (!vivas.length) return []
   const pubs = await db.hybridOfferPublication.findMany({

@@ -68,6 +68,7 @@ import {
   reintentarPublicacion,
   vistaPreviaDeLaOferta,
 } from '@/services/billing/planOfferPublisher'
+import { TOPE_DE_PROMOCIONES } from '@/services/billing/planOfferPreview'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { crearBaseDePrueba, pausa, vueltas, type BaseDePrueba } from '@tests/__helpers__/planOfferFakeDb'
 import { definicionDeLaListaDelPlan, idsDeLaVersion, versionUno } from '@tests/__helpers__/planOfferFixtures'
@@ -402,6 +403,16 @@ describe('campañas y promociones', () => {
       promocionDePlan('PRO', ['PROMOTIONS'], 'promo_vencida', { endsAt: new Date(Date.now() - 1000) })
       promocionDePlan('PRO', ['PROMOTIONS'], 'promo_pausada', { status: 'PAUSED' })
       expect((await vistaPreviaDeLaOferta(await sinPromotions())).bloqueos.campanas).toEqual([])
+    })
+
+    it('con más promociones activas que el tope, quitar funciones se rechaza (no se trunca en silencio)', async () => {
+      for (let i = 0; i <= TOPE_DE_PROMOCIONES; i++) promocionDePlan('PREMIUM', [], `promo_n${i}`)
+      await expect(vistaPreviaDeLaOferta(await sinPromotions())).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'PLAN_OFFER_TOO_MANY_PROMOTIONS',
+      })
+      await expect(publicarVersion(await sinPromotions(), 1, STAFF)).rejects.toMatchObject({ code: 'PLAN_OFFER_TOO_MANY_PROMOTIONS' })
+      expect(llamadasAStripe()).toBe(0)
     })
 
     it('una LaunchCampaign de Pro no frena una publicación que sólo quita funciones', async () => {
