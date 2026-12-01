@@ -40,6 +40,8 @@ jest.mock('@/services/launchCampaigns/hybridPriceRule', () => ({
   promotionsBrokenByList: (...a: unknown[]) => mockRotas(...a),
   assertPriceRuleForList: (...a: unknown[]) => mockRegla(...a),
 }))
+// Task 7: las funciones editables, prendidas sólo en esta suite.
+jest.mock('@/services/billing/funcionesListas', () => ({ FUNCIONES_EDITABLES_LISTAS: true }))
 /** `cache`: lo que contesta la lectura con caché; `real`: la fila (lo que lee una transacción). */
 const interruptor = { cache: true, real: true }
 const lecturasDelInterruptor: Array<{ opciones: Record<string, unknown>; candados: string[] }> = []
@@ -57,7 +59,7 @@ const mockRunNow = jest.fn()
 jest.mock('@/jobs/plan-offer-rename.job', () => ({ planOfferRenameJob: { runNow: (...a: unknown[]) => mockRunNow(...a) } }))
 
 import logger from '@/config/logger'
-import { ofertaVigente, tomarCandadoDeLaOferta } from '@/services/billing/planOffer'
+import { ofertaVigente, repartoDeDefinicion, tomarCandadoDeLaOferta } from '@/services/billing/planOffer'
 import {
   descartarPublicacion,
   estadoDeLaOferta,
@@ -339,6 +341,51 @@ describe('campañas y promociones', () => {
     expect(base.tablas.planOfferVersion.size).toBe(1)
     expect(puntero().revision).toBe(1)
     expect((await vistaPreviaDeLaOferta(entrada({ PRO: PRO_MENSUAL_NUEVO }))).bloqueos.campanas).toEqual([campana])
+  })
+
+  describe('quitar funciones (Task 7)', () => {
+    const sinPromotions = async () => {
+      const v = await ofertaVigente()
+      const pro = repartoDeDefinicion(v.definition).PRO
+      expect(pro).toContain('PROMOTIONS')
+      return entrada({ PRO: { features: pro.filter(c => c !== 'PROMOTIONS') } as any })
+    }
+
+    it('quitar PROMOTIONS de Pro trae el cambio features y se publica (no es PLAN_OFFER_UNCHANGED)', async () => {
+      const e = await sinPromotions()
+      const cambios = (await vistaPreviaDeLaOferta(e)).cambios
+      expect(cambios).toEqual([
+        expect.objectContaining({ plan: 'PRO', campo: 'features', despues: expect.not.arrayContaining(['PROMOTIONS']) }),
+      ])
+      await expect(publicarVersion(e, 1, STAFF)).resolves.toMatchObject({ number: 2 })
+    })
+
+    it('con una campaña ACTIVE de Pro que la trae → bloquea con FUNCIONES_QUITADAS', async () => {
+      campanaActiva('PRO')
+      const e = await sinPromotions()
+      expect((await vistaPreviaDeLaOferta(e)).bloqueos.campanas).toEqual([
+        { id: 'lc_pos22', code: 'POS22', name: 'Campaña de prueba', planTier: 'PRO' },
+      ])
+      await expect(publicarVersion(e, 1, STAFF)).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'PLAN_PRICE_BLOCKED_BY_CAMPAIGNS',
+        details: { motivo: 'FUNCIONES_QUITADAS', campaigns: [expect.objectContaining({ id: 'lc_pos22', motivo: 'FUNCIONES_QUITADAS' })] },
+      })
+    })
+
+    it('una campaña de Premium no frena quitarle una función a Pro', async () => {
+      campanaActiva('PREMIUM', 'lc_premium')
+      expect((await vistaPreviaDeLaOferta(await sinPromotions())).bloqueos.campanas).toEqual([])
+    })
+
+    it('agregar una función no bloquea aunque haya campaña', async () => {
+      campanaActiva('PRO')
+      const v = await ofertaVigente()
+      const pro = repartoDeDefinicion(v.definition).PRO
+      const libre = repartoDeDefinicion(v.definition).PREMIUM.find(c => !pro.includes(c))!
+      const e = entrada({ PRO: { features: [...pro, libre] } as any })
+      expect((await vistaPreviaDeLaOferta(e)).bloqueos.campanas).toEqual([])
+    })
   })
 
   it('cambiar sólo el anual de Pro con una campaña ACTIVE de Pro sí se publica', async () => {

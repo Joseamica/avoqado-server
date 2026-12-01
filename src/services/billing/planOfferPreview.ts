@@ -21,6 +21,7 @@ import {
   planOfferInput,
   problemasDeLaOferta,
   ranurasQueCambian,
+  repartoDeDefinicion,
   type Periodicidad,
   type PlanOfferDefinition,
   type PlanOfferInput,
@@ -133,25 +134,39 @@ export function cambiosEntre(antes: PlanOfferDefinition, despues: PlanOfferDefin
       if (a[plan][campo] !== d[plan][campo]) cambios.push({ plan, campo, antes: a[plan][campo], despues: d[plan][campo] })
     }
   }
+  // Las funciones: «sin lista» y «la lista de la v1» son lo mismo (`repartoDeDefinicion`); se comparan ordenadas.
+  const ra = repartoDeDefinicion(antes)
+  const rd = repartoDeDefinicion(despues)
+  for (const plan of ['FREE', ...PLANES] as const) {
+    const x = [...ra[plan]].sort()
+    const y = [...rd[plan]].sort()
+    if (x.length !== y.length || x.some((c, i) => c !== y[i])) cambios.push({ plan, campo: 'features', antes: x, despues: y })
+  }
   return cambios
 }
+
+type MotivoDeCampana = 'PRECIO' | 'FUERA_DE_VENTA' | 'FUNCIONES_QUITADAS'
 
 /** La lista híbrida de un plan vende su MENSUAL, en pesos con IVA. */
 export const mensualEnPesos = (definition: PlanOfferDefinition, tier: PlanPagado) => definition[tier].monthly.grossCents / 100
 
 /**
  * Las campañas `ACTIVE` que impiden publicar: las del plan cuyo MENSUAL cambia (`PRECIO`) o que queda fuera de venta
- * (`FUERA_DE_VENTA`). El anual no las toca: las campañas son mensuales.
+ * (`FUERA_DE_VENTA`) o que pierde una función (`FUNCIONES_QUITADAS`). El anual no las toca: las campañas son mensuales.
  */
 export async function campanasQueBloquean(
   db: Db,
   vigente: PlanOfferDefinition,
   nueva: PlanOfferDefinition,
-): Promise<Array<CampanaQueBloquea & { motivo: 'PRECIO' | 'FUERA_DE_VENTA' }>> {
-  const motivos = new Map<PlanPagado, 'PRECIO' | 'FUERA_DE_VENTA'>()
+): Promise<Array<CampanaQueBloquea & { motivo: MotivoDeCampana }>> {
+  const motivos = new Map<PlanPagado, MotivoDeCampana>()
+  const antes = repartoDeDefinicion(vigente)
+  const despues = repartoDeDefinicion(nueva)
   for (const tier of PLANES) {
     if (nueva[tier].monthly.grossCents !== vigente[tier].monthly.grossCents) motivos.set(tier, 'PRECIO')
     else if (!nueva[tier].onSale) motivos.set(tier, 'FUERA_DE_VENTA')
+    // Una campaña vende el plan tal como está: si el plan pierde una función, su comprador nuevo ya no la recibiría.
+    else if (antes[tier].some(c => !despues[tier].includes(c))) motivos.set(tier, 'FUNCIONES_QUITADAS')
   }
   if (!motivos.size) return []
   const filas = await db.launchCampaign.findMany({
@@ -170,9 +185,9 @@ export async function exigirSinCampanas(db: Db, vigente: PlanOfferDefinition, nu
   const campaigns = await campanasQueBloquean(db, vigente, nueva)
   if (!campaigns.length) return
   throw new ConflictError(
-    'Hay campañas activas de este plan. Páusalas antes de cambiar su precio mensual o de sacarlo de venta.',
+    'Hay campañas activas de este plan. Páusalas antes de cambiar su precio mensual, quitarle funciones o sacarlo de venta.',
     'PLAN_PRICE_BLOCKED_BY_CAMPAIGNS',
-    { motivo: campaigns.some(c => c.motivo === 'PRECIO') ? 'PRECIO' : 'FUERA_DE_VENTA', campaigns },
+    { motivo: (['PRECIO', 'FUERA_DE_VENTA', 'FUNCIONES_QUITADAS'] as const).find(m => campaigns.some(c => c.motivo === m)), campaigns },
   )
 }
 
