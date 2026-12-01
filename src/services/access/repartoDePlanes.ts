@@ -306,6 +306,30 @@ export function elPlanIncluye(plan: PlanDelNegocio, code: string, r: Repartos): 
   )
 }
 
+/**
+ * ¿El plan `tier` trae `code` AL COMPRARLO hoy? Lo que se vende es la vigente (Task 12): un editable, si la vigente de `tier` lo
+ * trae; lo demás, la regla fija ({@link elPlanConcede}). Quien vende lee `r` con `repartosPublicados({ sinCache: true, estricto:
+ * true })`: con la vigente dañada, cotizar y aceptar son 503. Lo que el negocio YA tiene no sale de aquí: es {@link elPlanIncluye}.
+ */
+export function elPlanTraeAlComprar(tier: BaseTier, code: string, r: Repartos): boolean {
+  if (!CODIGOS_EDITABLES.includes(code)) return elPlanConcede(tier, code)
+  return repartoVigente(r)[tier].includes(code)
+}
+
+/**
+ * Los códigos del CATÁLOGO que da `plan` por la regla ({@link elPlanIncluye}), ordenados: lo que un negocio «ya tiene» por su plan
+ * (también la suscripción saliente de una compra, con SU entrada) y lo que cubre una dependencia. Lo que se cotiza (CONTACT) nunca
+ * viene con un plan; lo de la ficha base (`minimumTier` FREE), siempre. Con la v1 y `legacy: [tier]`, lo mismo que `planIncludes`.
+ */
+export function codigosDelPlan(plan: PlanDelNegocio, r: Repartos): string[] {
+  const codigos = FEATURE_CATALOG.flatMap(e =>
+    e.featureCode && (e.minimumTier === 'FREE' || (e.offering === 'CONFIGURABLE' && elPlanIncluye(plan, e.featureCode, r)))
+      ? [e.featureCode]
+      : [],
+  )
+  return [...new Set(codigos)].sort()
+}
+
 /** El plan más bajo cuyo reparto trae `code`, o null. */
 export function planMinimoDe(reparto: RepartoDePlanes, code: string): PlanTier | null {
   for (const t of ['FREE', 'PRO', 'PREMIUM'] as const) if (reparto[t].includes(code)) return t

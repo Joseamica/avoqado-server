@@ -17,6 +17,7 @@ import {
   REPARTOS_V1,
   elPlanConcede,
   elPlanIncluye,
+  elPlanTraeAlComprar,
   repartoVigente,
   planMinimoDeCadaEditable,
   ultimaQueLoTrae,
@@ -55,8 +56,9 @@ export type { BaseTier } from './repartoDePlanes'
  * Es pura para que la COTIZACIÓN y la EJECUCIÓN no puedan contestar distinto: el cliente ve
  * exactamente lo que se le va a cancelar. Lo que NO absorbe se conserva intacto, con su cobro.
  */
-export function sueltasAbsorbidasPorElPlan(tier: BaseTier, codigosSueltos: string[]): string[] {
-  return codigosSueltos.filter(code => elPlanConcede(tier, code))
+export function sueltasAbsorbidasPorElPlan(tier: BaseTier, codigosSueltos: string[], r: Repartos): string[] {
+  // El plan al que se sube es el que se vende HOY: lo que trae la vigente (Task 12), leída estricta y sin caché por quien llama.
+  return codigosSueltos.filter(code => elPlanTraeAlComprar(tier, code, r))
 }
 
 /**
@@ -158,7 +160,11 @@ async function filasDePlanEnVentana(venueId: string, now: Date) {
  *     plan: entrar antes nunca conserva menos (`ultimaQueLoTrae ≥ entrada` y `versionEn` no baja con la fecha).
  * Las tres lecturas terminan antes de propagar un error (como las ramas de {@link getVenuePlanInfo}).
  */
-export async function planDelNegocio(venueId: string): Promise<{ plan: PlanDelNegocio; repartos: Repartos }> {
+export async function planDelNegocio(
+  venueId: string,
+  /** `paraComprar`: un camino de compra (Task 12) lee la vigente estricta y sin caché; dañada, 503 `PLAN_NOT_CONFIGURED`. */
+  o: { paraComprar?: boolean } = {},
+): Promise<{ plan: PlanDelNegocio; repartos: Repartos }> {
   const now = new Date()
   const [filas, contratos, repartos] = await esperarTodas([
     filasDePlanEnVentana(venueId, now),
@@ -167,7 +173,7 @@ export async function planDelNegocio(venueId: string): Promise<{ plan: PlanDelNe
       where: { venueId, ...contratoDePlanConConcesion(now) },
       _min: { createdAt: true },
     }),
-    repartosPublicados(),
+    o.paraComprar ? repartosPublicados({ sinCache: true, estricto: true }) : repartosPublicados(),
   ] as const)
   const deCampana = contratos.flatMap(c =>
     (c.planTier === 'PRO' || c.planTier === 'PREMIUM') && c._min.createdAt

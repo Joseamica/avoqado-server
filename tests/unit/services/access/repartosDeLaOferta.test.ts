@@ -306,3 +306,33 @@ describe('repartosPublicados', () => {
     })
   })
 })
+
+// Task 12a: la aceptación híbrida lee la vigente con la conexión de SU transacción (ya tiene el candado de la oferta): la misma
+// sentencia, sin pedir otra conexión del pool y sin tocar la caché.
+describe('repartosPublicados con `db`', () => {
+  it('usa la conexión que recibe, es estricta y no llena la caché', async () => {
+    const tx = {
+      $queryRaw: jest
+        .fn()
+        .mockResolvedValue(comoLeidasCon('v2', [v1(), { id: 'v2', number: 2, status: 'PUBLISHED', definition: conListas() }])),
+    }
+    const r = await repartosPublicados({ estricto: true, db: tx as never })
+    expect(r.vigente).toBe(2)
+    expect(tx.$queryRaw).toHaveBeenCalledTimes(1)
+    expect(prismaMock.$queryRaw).not.toHaveBeenCalled()
+    // La caché no se llenó con esa lectura: la siguiente sin `db` va a la base global.
+    base([], null)
+    expect((await repartosPublicados()).vigente).toBe(1)
+    const rota = {
+      $queryRaw: jest.fn().mockResolvedValue(comoLeidasCon('v2', [v1(), { id: 'v2', number: 2, status: 'PUBLISHED', definition: DANADA }])),
+    }
+    await expect(repartosPublicados({ estricto: true, db: rota as never })).rejects.toMatchObject({
+      statusCode: 503,
+      code: 'PLAN_NOT_CONFIGURED',
+    })
+  })
+})
+
+function comoLeidasCon(punteroId: string, filas: Fila[]) {
+  return filas.map(f => ({ ...f, publishedAt: new Date('2026-11-30T12:00:00Z'), currentVersionId: punteroId }))
+}

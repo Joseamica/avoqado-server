@@ -351,3 +351,73 @@ describe('hybrid contracts in the shared obligation inventory', () => {
     expect((await inventarioDeObligaciones('cven1')).conCambiosProgramados).toEqual(['sub_bundle'])
   })
 })
+
+// Planes editables F2, Task 12a: lo que da un plan clásico de Stripe sale de SU entrada (la fila ligada o la metadata), no del
+// tier reconstruido con la regla de la v1. Sin versiones, la proyección es la de siempre.
+describe('lo que da cada plan clásico, con su entrada', () => {
+  const { REPARTO_V1 } = jest.requireActual('@/services/access/repartoDePlanes')
+  const V3 = {
+    vigente: 3,
+    versiones: [
+      { numero: 1, publicadaEn: null, reparto: REPARTO_V1 },
+      {
+        numero: 3,
+        publicadaEn: new Date('2026-11-01T00:00:00Z'),
+        reparto: {
+          FREE: [],
+          PRO: [...REPARTO_V1.PRO.filter((c: string) => c !== 'PROMOTIONS'), 'INVENTORY_TRACKING'],
+          PREMIUM: REPARTO_V1.PREMIUM,
+        },
+      },
+    ],
+  }
+  const conMetadata = (s: any, metadata: Record<string, string>) => ({ ...s, metadata })
+  const codigos = (r: Awaited<ReturnType<typeof inventarioDeObligaciones>>) => (r.vivas[0].proyecciones[0] as any).featureCodes
+
+  it('fila ligada que entró en la v1: conserva PROMOTIONS y recibe lo que la vigente agrega', async () => {
+    prismaMock.venueFeature.findMany.mockResolvedValue([
+      { stripeSubscriptionId: 's_pro', planOfferVersionNumber: null, feature: { code: 'PLAN_PRO' } },
+    ] as never)
+    mockRetrieve.mockResolvedValue(sub('s_pro', 'active', 'cus_1', ['prod_x', 'plan_pro_monthly']))
+    mockList.mockReturnValue(paginado([sub('s_pro', 'active', 'cus_1', ['prod_x', 'plan_pro_monthly'])]))
+    const r = await inventarioDeObligaciones('cven1', { repartos: V3 as never })
+    expect(r.vivas[0].proyecciones[0]).toMatchObject({ tipo: 'PLAN', tier: 'PRO' })
+    expect(codigos(r)).toEqual(expect.arrayContaining(['PROMOTIONS', 'INVENTORY_TRACKING', 'LOYALTY_PROGRAM']))
+  })
+
+  it('fila ligada que entró en la v3: sin PROMOTIONS', async () => {
+    prismaMock.venueFeature.findMany.mockResolvedValue([
+      { stripeSubscriptionId: 's_pro', planOfferVersionNumber: 3, feature: { code: 'PLAN_PRO' } },
+    ] as never)
+    mockRetrieve.mockResolvedValue(sub('s_pro', 'active', 'cus_1', ['prod_x', 'plan_pro_monthly']))
+    const r = await inventarioDeObligaciones('cven1', { repartos: V3 as never })
+    expect(codigos(r)).toContain('INVENTORY_TRACKING')
+    expect(codigos(r)).not.toContain('PROMOTIONS')
+  })
+
+  it('suscripción aún sin fila: la entrada sale de su metadata del mismo plan (de otro plan, la v1)', async () => {
+    mockList.mockReturnValue(
+      paginado([
+        conMetadata(sub('s_nueva', 'active', 'cus_1', ['prod_x', 'plan_pro_monthly']), {
+          planFeaturesVersion: '3',
+          planFeaturesTier: 'PRO',
+        }),
+      ]),
+    )
+    expect(codigos(await inventarioDeObligaciones('cven1', { repartos: V3 as never }))).not.toContain('PROMOTIONS')
+    mockList.mockReturnValue(
+      paginado([
+        conMetadata(sub('s_nueva', 'active', 'cus_1', ['prod_x', 'plan_pro_monthly']), {
+          planFeaturesVersion: '3',
+          planFeaturesTier: 'PREMIUM',
+        }),
+      ]),
+    )
+    expect(codigos(await inventarioDeObligaciones('cven1', { repartos: V3 as never }))).toContain('PROMOTIONS')
+  })
+
+  it('sin versiones pedidas, la proyección es la de siempre (sin featureCodes)', async () => {
+    mockList.mockReturnValue(paginado([sub('s_pro', 'active', 'cus_1', ['prod_x', 'plan_pro_monthly'])]))
+    expect((await inventarioDeObligaciones('cven1')).vivas[0].proyecciones).toEqual([{ tipo: 'PLAN', tier: 'PRO' }])
+  })
+})

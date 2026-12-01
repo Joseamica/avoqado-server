@@ -17,6 +17,8 @@ import { stripe, stripeAfirmaQueNoExiste } from '@/services/stripe.service'
 import { subscriptionPeriod } from '@/utils/stripeSubscriptionPeriod'
 import { clasificarEstado, clasificarSuscripcion, type CatalogoDeCobro, type ObligacionViva, type Proyeccion } from './obligacionesDeCobro'
 import { hybridScheduleReceipt } from '../launchCampaigns/hybridSchedule'
+import { codigosDelPlan, type Repartos } from './repartoDePlanes'
+import { versionDeLaMetadata } from './versionDeEntrada'
 
 /** Topes de lectura. Topar NO es «no hay más»: es «no se pudo verificar», y responde 503. */
 const TOPE_VINCULOS = 200
@@ -62,8 +64,12 @@ const idDe = (x: string | { id: string } | null | undefined): string | null => (
 
 export async function inventarioDeObligaciones(
   venueId: string,
-  /** `limite` (ms desde epoch): pasado, no se hace ninguna llamada más a Stripe — la regla que lo llama tiene presupuesto. */
-  opciones: { limite?: number } = {},
+  /**
+   * `limite` (ms desde epoch): pasado, no se hace ninguna llamada más a Stripe — la regla que lo llama tiene presupuesto.
+   * `repartos` (Task 12, los caminos de compra): cada plan clásico de Stripe lleva en `featureCodes` lo que da con SU entrada (la fila
+   * `PLAN_*` ligada o, sin ella, la metadata de su plan; si no, la v1), nunca el tier reconstruido. Sin ellos, la proyección de siempre.
+   */
+  opciones: { limite?: number; repartos?: Repartos } = {},
 ): Promise<InventarioDeObligaciones> {
   const sinTiempo = () => opciones.limite !== undefined && Date.now() > opciones.limite
   const aTiempo = () => {
@@ -73,7 +79,7 @@ export async function inventarioDeObligaciones(
     prisma.venue.findUnique({ where: { id: venueId }, select: { stripeCustomerId: true } }),
     prisma.venueFeature.findMany({
       where: { venueId, stripeSubscriptionId: { not: null } },
-      select: { stripeSubscriptionId: true },
+      select: { stripeSubscriptionId: true, planOfferVersionNumber: true, feature: { select: { code: true } } },
       orderBy: { id: 'asc' },
       take: TOPE_VINCULOS + 1,
     }),
@@ -187,6 +193,19 @@ export async function inventarioDeObligaciones(
     if (topado) throw incompleto('demasiadas suscripciones')
   }
 
+  /** Un plan clásico con las versiones pedidas: lo que da con su entrada (`elPlanIncluye` de esa fila pagada). */
+  const conLoQueDaSuEntrada = (s: Stripe.Subscription, p: Proyeccion): Proyeccion => {
+    const repartos = opciones.repartos
+    if (!repartos || p.tipo !== 'PLAN' || p.featureCodes) return p
+    const fila = vinculos.find(v => v.stripeSubscriptionId === s.id && v.feature?.code === `PLAN_${p.tier}`)
+    const entrada = fila
+      ? (fila.planOfferVersionNumber ?? 1)
+      : s.metadata?.planFeaturesTier === p.tier
+        ? (versionDeLaMetadata(s.metadata) ?? 1)
+        : 1
+    return { ...p, featureCodes: codigosDelPlan({ legacy: [p.tier], campana: [], pagadas: [{ tier: p.tier, entrada }] }, repartos) }
+  }
+
   // 3. Lo no terminal se clasifica: qué vende cada ítem (lo desconocido se conserva como tal, y bloquea después).
   const vivas: ObligacionViva[] = []
   const detalle: InventarioDeObligaciones['detalle'] = {}
@@ -243,7 +262,7 @@ export async function inventarioDeObligaciones(
             ? { tipo: 'PLAN', tier: contract.planTier, featureCodes: contract.featureCodes }
             : { tipo: 'PAQUETE', featureCodes: contract.featureCodes }
         })
-      : classification.proyecciones
+      : classification.proyecciones.map(p => conLoQueDaSuEntrada(s, p))
     if (hybrid && !proyecciones.length) proyecciones.push({ tipo: 'DESCONOCIDO', productId: null })
     vivas.push({ subscriptionId: s.id, proyecciones })
     detalle[s.id] = {

@@ -40,8 +40,14 @@ export function olvidarRepartos(): void {
 const congelar = (r: RepartoDePlanes): RepartoDePlanes =>
   Object.freeze({ FREE: Object.freeze([...r.FREE]), PRO: Object.freeze([...r.PRO]), PREMIUM: Object.freeze([...r.PREMIUM]) })
 
-export async function repartosPublicados(o: { sinCache?: boolean; estricto?: boolean } = {}): Promise<Repartos> {
-  const l = o.sinCache ? await leerYGuardar() : cache && cache.hasta > Date.now() ? cache : await compartida()
+export async function repartosPublicados(
+  /**
+   * `db` (Task 12): la MISMA sentencia con la conexión de una transacción que ya tiene el candado de la oferta (la aceptación de una
+   * compra híbrida): no pide otra conexión del pool mientras otras esperan ese candado. Va a la base siempre y no toca la caché.
+   */
+  o: { sinCache?: boolean; estricto?: boolean; db?: Prisma.TransactionClient } = {},
+): Promise<Repartos> {
+  const l = o.db ? await leer(o.db) : o.sinCache ? await leerYGuardar() : cache && cache.hasta > Date.now() ? cache : await compartida()
   if (o.estricto && l.rota) throw ofertaRota(l.rota.versionId, l.rota.motivo)
   return l.valor
 }
@@ -83,8 +89,8 @@ interface FilaLeida {
  * transacción: el acceso la lee en cada petición y se alcanza desde cuerpos de `withDeadlockRetry` (guardia S5b,
  * `ordenDeCandadosParte2`). Sin `@@map` en el esquema: tablas y columnas con su nombre de Prisma.
  */
-async function leer(): Promise<Lectura> {
-  const filas = await prisma.$queryRaw<FilaLeida[]>(Prisma.sql`
+async function leer(db: Prisma.TransactionClient = prisma): Promise<Lectura> {
+  const filas = await db.$queryRaw<FilaLeida[]>(Prisma.sql`
     SELECT v."id", v."number", v."status"::text AS "status", v."publishedAt", v."definition",
       (SELECT p."currentVersionId" FROM "PlanOfferPointer" p WHERE p."id" = 'vigente') AS "currentVersionId"
     FROM "PlanOfferVersion" v
