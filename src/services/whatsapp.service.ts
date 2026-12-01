@@ -312,14 +312,23 @@ export async function sendGiftCardDeliveryWhatsApp(
 
 /**
  * Send purchase confirmation via WhatsApp
- * Template: purchase_confirmation — params: {{1}}=name, {{2}}=venue, {{3}}=amount
+ * Template: purchase_confirmation (aprobada por Meta, UTILITY, es_MX) — params: {{1}}=nombre de pila, {{2}}=negocio,
+ * {{3}}=monto con su moneda («$1,250.00»). La usa la compra de paquetes del kiosco (`fulfillPurchase`).
  */
 export async function sendPurchaseConfirmationWhatsApp(phone: string, data: WhatsAppPurchaseConfirmationData): Promise<boolean> {
-  await sendTemplateMessage(phone, 'purchase_confirmation', [
-    { type: 'text', text: data.customerName },
-    { type: 'text', text: data.venueName },
-    { type: 'text', text: data.amount },
-  ])
+  await sendTemplateMessage(
+    phone,
+    'purchase_confirmation',
+    [
+      { type: 'text', text: sanitizeTemplateVar(data.customerName, 60) },
+      { type: 'text', text: sanitizeTemplateVar(data.venueName, 60) },
+      { type: 'text', text: data.amount },
+    ],
+    undefined,
+    'es_MX',
+    // Con tope propio: sin él undici espera hasta 300 s.
+    20_000,
+  )
   return true
 }
 

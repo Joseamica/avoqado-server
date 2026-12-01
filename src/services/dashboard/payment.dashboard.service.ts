@@ -24,6 +24,10 @@ export interface PaymentFilters {
   methods?: string[]
   sources?: string[]
   staffIds?: string[]
+  /** Aparatos (ids de `Terminal`) y/o `SIN_APARATO`. Se resuelve con `conAparatosResueltos` antes de armar el where. */
+  deviceIds?: string[]
+  /** Interno: `deviceIds` ya resuelto. Lo llena `conAparatosResueltos`; nadie lo manda en la petición. */
+  aparatos?: AparatosResueltos
   // Single-value filters kept for backward compatibility (TPV, scripts, etc.)
   merchantAccountId?: string
   method?: string
@@ -45,12 +49,142 @@ export function normalizeNativePaymentMethods(methods?: readonly string[]): stri
   return Array.from(new Set(normalized))
 }
 
+// ─── Filtro «Aparato» (30-nov-2026) ──────────────────────────────────────────
+// Un cobro de la TPV dice su aparato en `terminalId`; uno del POS, en `createdByDeviceUid` (el `X-Device-ID` de la
+// petición), que se liga a su `Terminal` por `(venueId, deviceUid)`. «Sin aparato» = ninguno de los dos lleva a un aparato
+// de este negocio (ligas de pago, el panel, POS de antes de existir el campo, un aparato borrado).
+
+/** El valor de `deviceIds` que pide «Sin aparato». */
+export const SIN_APARATO = 'none'
+// «Seleccionar todos» manda todos los del historial + «Sin aparato»; el largo de la URL lo acota antes que esto.
+const MAX_APARATOS_EN_FILTRO = 1000
+// ponytail: un negocio tiene decenas de aparatos; con más de esto «Sin aparato» truena (nunca recorta en silencio).
+const MAX_APARATOS_DEL_NEGOCIO = 5000
+
+export interface AparatosResueltos {
+  /** Ids de `Terminal` pedidos: casan `Payment.terminalId`. */
+  terminalIds: string[]
+  /** `deviceUid` de esos aparatos EN ESTE negocio: casan `Payment.createdByDeviceUid`. */
+  deviceUids: string[]
+  sinAparato: boolean
+  /** Todos los `deviceUid` del negocio (sólo con `sinAparato`): un uid que no está aquí no lleva a ningún aparato. */
+  uidsDelNegocio: string[]
+}
+
+/** Resuelve `deviceIds` a lo que leen los dos `where` (Prisma y SQL). Sin `deviceIds`, devuelve los filtros tal cual. */
+export async function conAparatosResueltos<F extends PaymentFilters | undefined>(venueId: string, filters: F): Promise<F> {
+  if (!filters?.deviceIds?.length || filters.aparatos) return filters
+  if (filters.deviceIds.length > MAX_APARATOS_EN_FILTRO) {
+    throw new BadRequestError(`Puedes filtrar hasta ${MAX_APARATOS_EN_FILTRO} aparatos a la vez`)
+  }
+  const sinAparato = filters.deviceIds.includes(SIN_APARATO)
+  const terminalIds = Array.from(new Set(filters.deviceIds.filter(id => id !== SIN_APARATO)))
+  const [elegidos, delNegocio] = await Promise.all([
+    terminalIds.length > 0
+      ? prisma.terminal.findMany({
+          where: { venueId, id: { in: terminalIds }, deviceUid: { not: null } },
+          select: { deviceUid: true },
+          take: terminalIds.length,
+        })
+      : Promise.resolve([]),
+    sinAparato
+      ? prisma.terminal.findMany({
+          where: { venueId, deviceUid: { not: null } },
+          select: { deviceUid: true },
+          take: MAX_APARATOS_DEL_NEGOCIO + 1,
+        })
+      : Promise.resolve([]),
+  ])
+  if (delNegocio.length > MAX_APARATOS_DEL_NEGOCIO) {
+    throw new BadRequestError('Este negocio tiene demasiados aparatos para filtrar por «Sin aparato»')
+  }
+  const uids = (rows: Array<{ deviceUid: string | null }>) => rows.map(r => r.deviceUid).filter((u): u is string => Boolean(u))
+  return { ...filters, aparatos: { terminalIds, deviceUids: uids(elegidos), sinAparato, uidsDelNegocio: uids(delNegocio) } }
+}
+
+/** El predicado del filtro «Aparato» (Prisma). Ninguna parte ⇒ no casa nada. Espejo SQL: `aparatosSql`. */
+function aparatosWhere(a: AparatosResueltos): Prisma.PaymentWhereInput {
+  const or: Prisma.PaymentWhereInput[] = []
+  if (a.terminalIds.length > 0) or.push({ terminalId: { in: a.terminalIds } })
+  // El uid del POS sólo cuenta cuando la fila no trae terminal de la TPV: la misma prioridad que la columna (`conAparato`).
+  if (a.deviceUids.length > 0) or.push({ terminalId: null, createdByDeviceUid: { in: a.deviceUids } })
+  if (a.sinAparato) {
+    or.push(
+      a.uidsDelNegocio.length > 0
+        ? { terminalId: null, OR: [{ createdByDeviceUid: null }, { createdByDeviceUid: { notIn: a.uidsDelNegocio } }] }
+        : { terminalId: null },
+    )
+  }
+  return or.length > 0 ? { OR: or } : { id: { in: [] } }
+}
+
+/** Un aparato como lo ve ESTE negocio: una terminal ya trasladada a otro negocio sale sin nombre (no se enseña el de allá). */
+export type AparatoDeLaFila = { id: string; name: string | null }
+export function aparatoVisto(venueId: string, t: { id: string; name: string; venueId: string }): AparatoDeLaFila {
+  return { id: t.id, name: t.venueId === venueId ? t.name : null }
+}
+
+/**
+ * Dos aparatos del negocio con el MISMO nombre se distinguen por la cola de su id («Caja · 7f3a»), en la tabla, el selector y el
+ * archivo. Una consulta agrupada por página (los nombres de esa página).
+ */
+export async function desambiguarNombres(venueId: string, aparatos: AparatoDeLaFila[]): Promise<AparatoDeLaFila[]> {
+  const nombres = Array.from(new Set(aparatos.map(a => a.name).filter((n): n is string => Boolean(n))))
+  if (nombres.length === 0) return aparatos
+  const grupos = await prisma.terminal.groupBy({ by: ['name'], where: { venueId, name: { in: nombres } }, _count: { _all: true } })
+  const repetidos = new Set(grupos.filter(g => g._count._all > 1).map(g => g.name))
+  const propuestas = aparatos.map(a => (a.name && repetidos.has(a.name) ? { ...a, name: `${a.name} · ${a.id.slice(-4)}` } : a))
+  const cambiadas = propuestas.filter((p, i) => p.name !== aparatos[i].name).map(p => p.name as string)
+  if (cambiadas.length === 0) return propuestas
+  // La etiqueta corta no puede chocar con otro nombre del negocio ni con otra etiqueta (Codex código r4 #1): si choca, va el id
+  // completo, que nunca se repite.
+  const ocupados = new Set(
+    (await prisma.terminal.groupBy({ by: ['name'], where: { venueId, name: { in: cambiadas } }, _count: { _all: true } })).map(g => g.name),
+  )
+  const veces = new Map<string, number>()
+  for (const p of propuestas) if (p.name) veces.set(p.name, (veces.get(p.name) ?? 0) + 1)
+  return propuestas.map((p, i) =>
+    p.name !== aparatos[i].name && (ocupados.has(p.name as string) || (veces.get(p.name as string) ?? 0) > 1)
+      ? { ...p, name: `${aparatos[i].name} · ${p.id}` }
+      : p,
+  )
+}
+
+/**
+ * El aparato de cada fila, para la columna «Aparato»: el de `terminal` si es de la TPV; si no, el `Terminal` del negocio
+ * con su `createdByDeviceUid` (UNA consulta por página). Quita `terminal` de la fila y deja `device` (campo nuevo).
+ */
+export async function conAparato<
+  // `id` para que no sea un tipo «débil»: las filas del QR legacy no traen ninguno de los otros dos.
+  T extends { id: string; terminal?: { id: string; name: string; venueId: string } | null; createdByDeviceUid?: string | null },
+>(venueId: string, rows: T[]): Promise<Array<Omit<T, 'terminal'> & { device: AparatoDeLaFila | null }>> {
+  const uids = Array.from(new Set(rows.filter(r => !r.terminal && r.createdByDeviceUid).map(r => r.createdByDeviceUid as string)))
+  const delPos =
+    uids.length > 0
+      ? await prisma.terminal.findMany({
+          where: { venueId, deviceUid: { in: uids } },
+          select: { id: true, name: true, deviceUid: true },
+          take: uids.length,
+        })
+      : []
+  const porUid = new Map(delPos.map(t => [t.deviceUid as string, { id: t.id, name: t.name }]))
+  const crudos = rows.map(({ terminal, ...resto }) => ({
+    resto,
+    device: terminal ? aparatoVisto(venueId, terminal) : resto.createdByDeviceUid ? (porUid.get(resto.createdByDeviceUid) ?? null) : null,
+  }))
+  const unicos = Array.from(new Map(crudos.filter(c => c.device).map(c => [c.device!.id, c.device!])).values())
+  const vistos = new Map((await desambiguarNombres(venueId, unicos)).map(d => [d.id, d]))
+  return crudos.map(({ resto, device }) => ({ ...resto, device: device ? (vistos.get(device.id) ?? device) : null }))
+}
+
 /**
  * D-3 (saldo a favor): el medio de sistema de la fila (`STORE_CREDIT`, `GIFT_CARD`, `EXCHANGE_CREDIT`) o null, como campo OPCIONAL
  * `tenderSystemKind` (el mismo nombre que el detalle del Cambio, `exchangeDetail.ts`). Sin él, el panel enseñaba una devolución a saldo
  * a favor como «Otro» (`method = OTHER`). Se lee en la MISMA consulta (este `select` en el `include`) y sólo viaja el campo plano.
  */
 const MEDIO_DE_SISTEMA = { select: { systemKind: true } } as const
+/** El aparato de la TPV de la fila (columna «Aparato»). El del POS lo pone `conAparato`. */
+const APARATO_DE_LA_FILA = { select: { id: true, name: true, venueId: true } } as const
 function conMedioDeSistema<T extends { tenderType?: { systemKind: string | null } | null }>(
   p: T,
 ): Omit<T, 'tenderType'> & { tenderSystemKind: string | null } {
@@ -72,6 +206,7 @@ export async function getPaymentsData(
   const skip = (page - 1) * pageSize
   const take = pageSize
 
+  filters = await conAparatosResueltos(venueId, filters)
   // La cláusula 'where' es la MISMA para la búsqueda, el conteo, el export y el
   // resumen (paymentSummary.dashboard.service.ts espeja sus predicados en SQL).
   const whereClause = buildPaymentsWhereClause(venueId, filters)
@@ -117,6 +252,7 @@ export async function getPaymentsData(
       },
       transactionCost: true,
       tenderType: MEDIO_DE_SISTEMA,
+      terminal: APARATO_DE_LA_FILA,
     }
 
     // Pre-flight: if the user's method/source filter cannot possibly match any
@@ -126,7 +262,7 @@ export async function getPaymentsData(
     // "filtrar Efectivo y aparecen los pagos QR".
     const methodFilterValues = filters?.methods ?? (filters?.method ? [filters.method] : undefined)
     const sourceFilterValues = filters?.sources ?? (filters?.source ? [filters.source] : undefined)
-    const legacyFilter = { methods: methodFilterValues, sources: sourceFilterValues }
+    const legacyFilter = { methods: methodFilterValues, sources: sourceFilterValues, devices: filters?.deviceIds }
     const requestedEnd = skip + take
 
     const [newPaymentsWindow, newPaymentsTotal, legacy] = await Promise.all([
@@ -166,7 +302,8 @@ export async function getPaymentsData(
       (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime() || b.id.localeCompare(a.id),
     )
     const combinedTotal = newPaymentsTotal + legacy.total
-    const paginated = merged.slice(skip, skip + take)
+    // El aparato sólo de la página (no de las `skip + take` filas de la ventana); las del QR legacy salen sin aparato.
+    const paginated = await conAparato(venueId, merged.slice(skip, skip + take))
 
     return {
       data: paginated as any,
@@ -214,6 +351,7 @@ export async function getPaymentsData(
         },
         transactionCost: true, // Include profit/cost information for SUPERADMIN
         tenderType: MEDIO_DE_SISTEMA, // D-3: sólo el medio de sistema (`tenderSystemKind`)
+        terminal: APARATO_DE_LA_FILA, // columna «Aparato» (sale como `device`, ver `conAparato`)
       },
       // Desempate por id: con el tope de 100 el cliente pagina de verdad, y dos pagos
       // con el mismo createdAt cambiaban de página entre peticiones (offset inestable).
@@ -228,7 +366,7 @@ export async function getPaymentsData(
 
   // Devolvemos el objeto con el formato esperado
   return {
-    data: payments.map(conMedioDeSistema),
+    data: await conAparato(venueId, payments.map(conMedioDeSistema)),
     meta: {
       total,
       page,
@@ -274,6 +412,12 @@ export function buildPaymentsWhereClause(venueId: string, filters?: PaymentFilte
   } else if (filters.staffId) {
     whereClause.processedById = filters.staffId
   }
+  if (filters.deviceIds && filters.deviceIds.length > 0) {
+    // Truena en vez de ignorar el filtro: olvidar `conAparatosResueltos` daría los totales de TODOS los aparatos.
+    if (!filters.aparatos) throw new Error('buildPaymentsWhereClause: deviceIds sin resolver (usa conAparatosResueltos)')
+    // En AND: la búsqueda ya ocupa el OR de primer nivel.
+    whereClause.AND = [aparatosWhere(filters.aparatos)]
+  }
   if (filters.startDate || filters.endDate) {
     whereClause.createdAt = {}
     if (filters.startDate) whereClause.createdAt.gte = new Date(filters.startDate)
@@ -304,7 +448,7 @@ export function buildPaymentsWhereClause(venueId: string, filters?: PaymentFilte
  * pulling everything into memory.
  */
 export async function countPaymentsForExport(venueId: string, filters?: PaymentFilters): Promise<number> {
-  return prisma.payment.count({ where: buildPaymentsWhereClause(venueId, filters) })
+  return prisma.payment.count({ where: buildPaymentsWhereClause(venueId, await conAparatosResueltos(venueId, filters)) })
 }
 
 /**
@@ -312,20 +456,22 @@ export async function countPaymentsForExport(venueId: string, filters?: PaymentF
  * Returns a flat shape with everything the export columns need.
  */
 export async function fetchPaymentsForExport(venueId: string, filters: PaymentFilters | undefined, limit: number) {
-  return prisma.payment.findMany({
-    where: buildPaymentsWhereClause(venueId, filters),
+  const rows = await prisma.payment.findMany({
+    where: buildPaymentsWhereClause(venueId, await conAparatosResueltos(venueId, filters)),
     include: {
       processedBy: { select: { firstName: true, lastName: true } },
       order: { include: { table: { select: { number: true } } } },
       merchantAccount: { select: { displayName: true, externalMerchantId: true } },
       ecommerceMerchant: { select: { channelName: true } },
+      terminal: APARATO_DE_LA_FILA,
     },
     orderBy: { createdAt: 'desc' },
     take: limit,
   })
+  return conAparato(venueId, rows)
 }
 
-/** Lo que leen las 13 columnas del exporte de cobros, y nada más (el GET viejo trae la fila entera + su orden con mesa). */
+/** Lo que leen las 14 columnas del exporte de cobros, y nada más (el GET viejo trae la fila entera + su orden con mesa). */
 export const PAYMENTS_EXPORT_SELECT = {
   id: true,
   createdAt: true,
@@ -340,11 +486,14 @@ export const PAYMENTS_EXPORT_SELECT = {
   processedBy: { select: { firstName: true, lastName: true } },
   merchantAccount: { select: { displayName: true, externalMerchantId: true } },
   ecommerceMerchant: { select: { channelName: true } },
+  terminal: APARATO_DE_LA_FILA,
+  createdByDeviceUid: true,
 } satisfies Prisma.PaymentSelect
 
 /** Conteo del exporte en segundo plano: el mismo where del listado, cortado en el instante del pedido. */
 export async function countPaymentsForExportHasta(venueId: string, filters: PaymentFilters | undefined, corte: Date): Promise<number> {
-  return prisma.payment.count({ where: { AND: [buildPaymentsWhereClause(venueId, filters), { createdAt: { lte: corte } }] } })
+  const where = buildPaymentsWhereClause(venueId, await conAparatosResueltos(venueId, filters))
+  return prisma.payment.count({ where: { AND: [where, { createdAt: { lte: corte } }] } })
 }
 
 /** Página por keyset (createdAt desc, id desc). `AND` y no spread: el where base ya trae su `createdAt` y su `OR` de búsqueda. */
@@ -355,12 +504,15 @@ export async function fetchPaymentsExportPage(
   keyset: Prisma.PaymentWhereInput,
   limit: number,
 ) {
-  return prisma.payment.findMany({
-    where: { AND: [buildPaymentsWhereClause(venueId, filters), { createdAt: { lte: corte } }, keyset] },
+  const rows = await prisma.payment.findMany({
+    where: {
+      AND: [buildPaymentsWhereClause(venueId, await conAparatosResueltos(venueId, filters)), { createdAt: { lte: corte } }, keyset],
+    },
     select: PAYMENTS_EXPORT_SELECT,
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     take: limit,
   })
+  return conAparato(venueId, rows)
 }
 
 /**

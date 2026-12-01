@@ -29,6 +29,7 @@ import { consumeKioskQr, issueKioskQrKey } from '@/services/reservation/kioskQr.
 import { codigoRequerido, confirmKioskCode, estadoDelCodigo, requestKioskCode } from '@/services/reservation/kioskCheckInCode.service'
 import { createKioskPackCheckout, getAvailablePacks, getKioskPackCheckoutStatus } from '@/services/dashboard/creditPack.public.service'
 import { canVenueChargeOnline } from '@/services/payments/ecommerceCapability'
+import { checarCoachEnKiosco, DemasiadosIntentosError } from '@/services/mobile/kioskCoachClock.service'
 
 /** Nada de esto se cachea, y el secreto no debe viajar en un `Referer`. */
 function harden(res: Response) {
@@ -418,8 +419,43 @@ export async function kioskPackCheckoutStatus(req: Request, res: Response, next:
     const sessionId = String(req.params.sessionId ?? '')
     if (!/^cs_[A-Za-z0-9_]+$/.test(sessionId)) throw new BadRequestError('Pago no encontrado')
 
-    res.json({ status: await getKioskPackCheckoutStatus({ venueId, sessionId }) })
+    // `{ status }` como siempre; con PAID también `purchase` (el recibo, sin nombre ni correo).
+    res.json(await getKioskPackCheckoutStatus({ venueId, sessionId }))
   } catch (error) {
+    next(error)
+  }
+}
+
+const coachClockBody = z.object({
+  pin: z
+    .string({ required_error: 'Escribe tu PIN', invalid_type_error: 'PIN inválido' })
+    .regex(/^\d{4,10}$/, 'El PIN es de 4 a 10 dígitos'),
+  actionId: z
+    .string({ required_error: 'Falta el identificador del registro', invalid_type_error: 'Registro inválido' })
+    .uuid('Registro inválido'),
+})
+
+/**
+ * POST /api/v1/mobile/venues/:venueId/kiosk/coach-clock · body `{ pin, actionId }`
+ *
+ * Botón «Coach» de UN paso (contrato §1): el servidor decide entrada o salida y la aplica en el mismo toque.
+ * 200 `{ result, firstName, at, staleStartedAt? }` · 422 PIN_INCORRECTO (nunca 401: tumbaría la sesión de la D3) ·
+ * 429 `{ code: 'DEMASIADOS_INTENTOS', retryAfterSeconds }` · 409 PHOTO_REQUIRED · 400 cuerpo mal formado.
+ */
+export async function kioskCoachClock(req: Request, res: Response, next: NextFunction) {
+  try {
+    harden(res)
+    const venueId = resolveVenueId(req)
+    const parsed = coachClockBody.safeParse(req.body ?? {})
+    if (!parsed.success) throw new BadRequestError(parsed.error.issues[0]?.message ?? 'Solicitud incorrecta')
+
+    res.json(await checarCoachEnKiosco({ venueId, pin: parsed.data.pin, actionId: parsed.data.actionId }))
+  } catch (error) {
+    // La espera va ARRIBA del cuerpo (contrato §1): el manejador global la dejaría dentro de `details`.
+    if (error instanceof DemasiadosIntentosError) {
+      res.setHeader('Retry-After', String(error.retryAfterSeconds))
+      return res.status(429).json({ code: error.code, message: error.message, retryAfterSeconds: error.retryAfterSeconds })
+    }
     next(error)
   }
 }

@@ -189,9 +189,16 @@ export async function getLegacyPaymentFacets(): Promise<LegacyPaymentFacets> {
  *   - An empty/undefined filter means "no constraint" → include legacy.
  *   - `methods` is satisfied if it intersects `LEGACY_METHOD_VALUES`.
  *   - `sources` is satisfied if it includes `LEGACY_SOURCE_VALUE`.
- *   - Both constraints must pass (logical AND).
+ *   - `devices` (filtro «Aparato») is satisfied only if it includes 'none' (legacy rows have no device).
+ *   - All constraints must pass (logical AND).
  */
-export function shouldIncludeLegacyPayments(filter?: { methods?: readonly string[]; sources?: readonly string[] }): boolean {
+export function shouldIncludeLegacyPayments(filter?: {
+  methods?: readonly string[]
+  sources?: readonly string[]
+  /** Filtro «Aparato»: un cobro QR legacy no tiene aparato, así que sólo entra si se pidió «Sin aparato» ('none'). */
+  devices?: readonly string[]
+}): boolean {
+  if (filter?.devices && filter.devices.length > 0 && !filter.devices.includes('none')) return false
   if (filter?.methods && filter.methods.length > 0) {
     const intersects = filter.methods.some(m => (LEGACY_METHOD_VALUES as readonly string[]).includes(m))
     if (!intersects) return false

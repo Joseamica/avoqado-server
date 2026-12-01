@@ -429,6 +429,20 @@ router.post(
   creditPackPublicController.createCheckout,
 )
 
+// ---- Kiosco: la página del celular que confirma la compra de un paquete (30-nov) ----
+//
+// Stripe regresa a la alumna a `/<slug>/compra?s=<id de la sesión>`. Sin sesión de cliente: la llave es el id de la sesión de
+// Stripe, y sólo contesta compras del KIOSCO de esa sucursal durante 48 h (el servicio). Tope propio por IP: toda la clase llega
+// por el WiFi del estudio y la página pregunta cada 2 s durante un minuto (~30 por alumna).
+const packPurchaseReadLimit = rateLimit({
+  windowMs: 60_000,
+  max: 120,
+  keyGenerator: porVisitante,
+  standardHeaders: true,
+  legacyHeaders: false,
+})
+router.get('/venues/:venueSlug/pack-purchase/:sessionId', packPurchaseReadLimit, creditPackPublicController.getKioskPurchase)
+
 // ---- Kiosco: consumir el reto de check-in desde el teléfono del cliente (Fase 5) ----
 //
 // 🔴 CORS ACOTADO, a diferencia del resto de /public (que es `origin: '*'` para poder

@@ -722,6 +722,7 @@ model Venue {
   kioskCheckInCodes      KioskCheckInCode[]
   kioskCheckInCodeAttempts KioskCheckInCodeAttempt[]
   kioskCheckInAttempts   KioskCheckInAttempt[]
+  kioskCoachActions      KioskCoachAction[]
   kioskOutreachOutbox    KioskOutreachOutbox[]
 
   // Fase 0 — versiones de aviso de privacidad
@@ -16751,6 +16752,13 @@ model CreditPackPurchase {
   stripeCheckoutSessionId String? @unique
   stripePaymentIntentId   String?
   amountPaid              Decimal @db.Decimal(10, 2)
+  /// Moneda del cobro (la de la sesión de Stripe, en mayúsculas). El recibo y el correo usan ésta: la del paquete se puede
+  /// editar después. null = compras de antes del 30-nov-2026 o cobradas en persona: el recibo usa la del paquete.
+  currency                String?
+  /// Foto del recibo al entregar (código r1 #16 del kiosco): `{ packName, items: [{ name, qty, unlimited }] }`, con los nombres
+  /// de ese momento. Los recibos (D3 y celular) la leen; un folio nunca cambia de paquete si la dueña renombra algo después.
+  /// null = compras de antes: el recibo usa el catálogo.
+  receiptSnapshot         Json?
 
   // Cobro en persona (POS / terminal PAX). Es la MISMA idea que
   // `stripeCheckoutSessionId` para el carril en linea: la unicidad es lo que hace
@@ -20558,6 +20566,26 @@ model KioskCheckInAttempt {
 
   @@unique([venueId, scope, windowStart])
   @@index([windowStart])
+}
+
+/// Botón «Coach» del kiosco (30-nov-2026): cada toque de «Registrar» con el `actionId` (UUID) que la D3 genera antes de
+/// mandarlo. Se inserta en la MISMA transacción que la checada: el mismo `actionId` de la MISMA persona devuelve su primer
+/// resultado sin escribir otra vez (respuesta perdida + reintento). La llave es (actionId, persona): la D3 reusa un actionId
+/// pendiente en el siguiente toque sin saber quién teclea, y otra coach con ese actionId registra la suya (código r1 #2).
+model KioskCoachAction {
+  id       String  @id @default(cuid())
+  actionId String
+  venueId  String
+  venue    Venue   @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  /// null = la huella de un PIN malo con ese actionId (`result` = `{ pinMalo }`): su reenvío no gasta otro intento.
+  staffId  String?
+  /// El cuerpo 200 que se contestó la primera vez, o `{ pinMalo: <huella> }`.
+  result   Json
+
+  createdAt DateTime @default(now())
+
+  @@unique([actionId, staffId])
+  @@index([venueId, createdAt])
 }
 
 /// Fase 9 del kiosco — la fila durable del aviso nocturno.

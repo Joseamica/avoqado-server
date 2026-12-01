@@ -38,6 +38,7 @@ const paymentListFilters = {
   methods: csv,
   sources: csv,
   staffIds: csv,
+  deviceIds: csv, // filtro «Aparato»: ids de Terminal y/o 'none'
   merchantAccountId: z.string().optional(),
   method: z.string().optional(),
   source: z.string().optional(),

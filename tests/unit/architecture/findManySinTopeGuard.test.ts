@@ -208,7 +208,8 @@ const INVENTARIO: Record<string, number> = {
   'src/services/dashboard/cost-management.service.ts': 2,
   'src/services/dashboard/costRecalculationTrigger.service.ts': 2,
   'src/services/dashboard/creditPack.dashboard.service.ts': 4,
-  'src/services/dashboard/creditPack.public.service.ts': 4,
+  // 4 → 3 (2026-11-30, kiosco r2 #16): los nombres de la foto del recibo se leen en la entrega con `take` = ids pedidos.
+  'src/services/dashboard/creditPack.public.service.ts': 3,
   'src/services/dashboard/customer.dashboard.service.ts': 1,
   'src/services/dashboard/customerGroup.dashboard.service.ts': 2,
   'src/services/dashboard/discount.dashboard.service.ts': 2,
@@ -239,7 +240,6 @@ const INVENTARIO: Record<string, number> = {
   // conserva el findMany paginado del listado nativo.
   'src/services/dashboard/payment.dashboard.service.ts': 1,
   'src/services/dashboard/paymentLink.service.ts': 4,
-  'src/services/dashboard/paymentSummary.dashboard.service.ts': 2,
   'src/services/dashboard/permissionSet.service.ts': 1,
   'src/services/dashboard/pricing.service.ts': 2,
   'src/services/dashboard/printStation.dashboard.service.ts': 4,
@@ -376,7 +376,6 @@ const INVENTARIO: Record<string, number> = {
   'src/services/mobile/push.mobile.service.ts': 2,
   'src/services/mobile/service-charge.mobile.service.ts': 4,
   'src/services/mobile/sync.mobile.service.ts': 1,
-  'src/services/mobile/time-entry.mobile.service.ts': 1,
   'src/services/mobile/transaction.mobile.service.ts': 1,
   'src/services/modules/module.service.ts': 9,
   'src/services/notifications/emailUnsubscribe.service.ts': 1,
