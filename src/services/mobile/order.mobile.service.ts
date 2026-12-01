@@ -1,4 +1,5 @@
 import { bloquearCuentaParaEditar, rechazarSiCuentaAnuladaEnTx } from '../shared/cuentaCancelada'
+import { AlcanceDeHistorial, whereOrdenesVisibles } from '@/services/shared/alcanceDeHistorial'
 import { etiquetaDeFicha } from '../../utils/etiquetaDeCuenta'
 import { filtroPorFolio } from '@/services/shared/filtroPorFolio'
 import { inventarioDelExtra, type InventarioDelExtra } from '@/services/inventory/inventarioDelExtra'
@@ -527,6 +528,8 @@ export interface ListOrdersInput {
   search?: string
   status?: string // comma-separated: "COMPLETED,CONFIRMED"
   paymentStatus?: string
+  /** «Ver el historial de ventas de todo el equipo»: sin él, lo que aún debe de todos y, del historial, sólo lo propio. */
+  alcance?: AlcanceDeHistorial
 }
 
 export interface OrderSummaryResponse {
@@ -767,6 +770,12 @@ export async function listOrders(venueId: string, input: ListOrdersInput) {
   // Search by order number
   if (input.search) {
     where.AND = [...(Array.isArray(where.AND) ? where.AND : where.AND ? [where.AND] : []), filtroPorFolio(input.search)]
+  }
+
+  // Historial de ventas de todo el equipo (`orders:read-all`): en el MISMO `AND` que el folio, así que buscar una cuenta pagada
+  // ajena no la saca.
+  if (input.alcance && !input.alcance.todo) {
+    where.AND = [...(Array.isArray(where.AND) ? where.AND : where.AND ? [where.AND] : []), whereOrdenesVisibles(input.alcance)]
   }
 
   const [orders, total] = await prisma.$transaction([
