@@ -18,15 +18,24 @@ export async function provisionHybridPurchase(venueId: string, purchaseId: strin
   if (!['ACCEPTED', 'PROVISIONING', 'PAYMENT_PENDING', 'PAID', 'DELIVERING'].includes(purchase.status) || !purchase.stripeCustomerId)
     throw new ConflictError('Este intento no está disponible para abrir un pago.', 'HYBRID_PURCHASE_NOT_ACCEPTED')
   const quote = purchase.quote as unknown as HybridQuoteSnapshot
-  // Codex b23 r2 #2: un carrito con PLAN aceptado en una versión de la oferta y que abre su pago en otra (la ventana es de 23 h) se
-  // vence igual que una ventana agotada, mientras no haya ningún intento en Stripe. Su contrato se fecha con la aceptación (regla 6)
-  // y ganaría lo que agregó una versión intermedia, que el mismo carrito pudo traer como función aparte: se cotiza de nuevo.
-  const vencida = !!purchase.paymentExpiresAt && purchase.paymentExpiresAt <= new Date()
-  const cambioLaOferta = async () =>
-    quote.lines.some(line => line.planTier !== null) && (quote.offerVersion ?? 1) !== (await repartosPublicados({ sinCache: true })).vigente
-  if (!purchase.stripeSubscriptionId && (vencida || (await cambioLaOferta()))) {
+  // Codex b23 r2 #2 y r3: un carrito con PLAN aceptado en una versión de la oferta no abre su PRIMER cobro si después se publicó otra
+  // que cambia las funciones de ese plan (la ventana es de 23 h). Su contrato se fecha con la aceptación (regla 6) y ganaría lo que
+  // agregó una versión intermedia, que el mismo carrito pudo traer como función aparte: se cotiza de nuevo. Una publicación que deja
+  // igual las funciones del plan (precio, días de prueba) no lo toca: con el interruptor apagado nunca pasa.
+  const tier = quote.lines.map(line => line.planTier).find((t): t is 'PRO' | 'PREMIUM' => t === 'PRO' || t === 'PREMIUM')
+  const cambioElPlan = async () => {
+    if (!tier) return false
+    const { versiones } = await repartosPublicados({ sinCache: true })
+    const aceptada = quote.offerVersion ?? 1
+    const base = versiones.find(v => v.numero === aceptada)?.reparto[tier]
+    const distinta = (lista: readonly string[]) => !base || lista.length !== base.length || lista.some(code => !base.includes(code))
+    return !base || versiones.some(v => v.numero > aceptada && distinta(v.reparto[tier]))
+  }
+  if (!purchase.stripeSubscriptionId) {
+    // Primero la operación anotada: con un intento en Stripe (quizá ya pagado) se recupera sin leer versiones (r3).
     const operation = await prisma.hybridBillingOperation.findUnique({ where: { purchaseId_step: { purchaseId, step: 'SUBSCRIPTION' } } })
-    if (!operation) {
+    const vencida = !!purchase.paymentExpiresAt && purchase.paymentExpiresAt <= new Date()
+    if (!operation && (vencida || (await cambioElPlan()))) {
       // Cancellation rechecks under the row lock shared by provider-operation insertion.
       const { cancelHybridPurchase } = await import('./hybridLifecycle.service')
       return { purchaseId, ...(await cancelHybridPurchase(venueId, purchaseId, purchase.quotedById, true)), paymentUrl: null }
@@ -120,6 +129,8 @@ export async function provisionHybridPurchase(venueId: string, purchaseId: strin
         if (hybridHash(current) !== hybridHash(source))
           throw new ConflictError('El pago de origen cambió. No abrimos otro cobro.', 'HYBRID_QUOTE_STALE')
       }
+      // r3: también con una operación anotada que nunca llegó a crear nada en Stripe (una consulta fallida).
+      if (await cambioElPlan()) throw new ConflictError('La oferta cambió. No abrimos otro cobro.', 'HYBRID_QUOTE_STALE')
       return certify(await stripe.subscriptions.create(saved, { ...STRIPE_DENTRO_DEL_CANDADO, idempotencyKey }))
     },
     async providerId => {
