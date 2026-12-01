@@ -2,6 +2,10 @@ import { Prisma } from '@prisma/client'
 import { getBasicMetricsData, getBasicMetricsDetailsPage, getChartData } from '@/services/dashboard/generalStats.dashboard.service'
 import { prismaMock } from '@tests/__helpers__/setup'
 
+// El Inicio también trae las ventas del Resumen (Asana 1221065540549451); aquí no se prueban.
+jest.mock('@/services/dashboard/sales-summary.dashboard.service', () => ({
+  getSalesSummary: jest.fn().mockResolvedValue({ summary: { grossSales: 0, discounts: 0, refunds: 0, netSales: 0 } }),
+}))
 jest.mock('@/services/legacy/qrPayments.legacy.service', () => ({
   MINDFORM_NEW_VENUE_ID: 'cmisvi38o001fhr2828ygmxi2',
   getLegacyPayments: jest.fn(),

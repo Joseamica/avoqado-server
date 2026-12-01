@@ -1,6 +1,6 @@
 ---
-title: Entender por qué Inicio y el Resumen de Ventas no dan lo mismo en el panel
-description: Inicio suma lo cobrado el día del cobro; Resumen de Ventas, las cuentas ya cobradas el día en que se abrieron. Qué cuenta cada número.
+title: Entender las ventas de Inicio y del Resumen de Ventas en el panel
+description: Las ventas netas, brutas, descuentos y devoluciones de Inicio son las del Resumen de Ventas; la gráfica y la venta media cuentan lo cobrado ese día.
 product: dashboard
 category: reportes
 task: comparar-inicio-y-resumen-de-ventas
@@ -9,12 +9,16 @@ requiredPermissions:
   - analytics:read
   - reports:read
 sourceRepo: avoqado-web-dashboard
-sourceRef: aa8a35a4edcec79df6fb8746d4b1e11d0be803e0
+sourceRef: c7c895062497f3bf8af6832a5454e532b9364ce5
 keywords:
   - no me cuadra
   - el panel y la app no cuadran
   - las ventas no coinciden
   - ventas netas
+  - ventas brutas
+  - ventas netas igual a ventas brutas
+  - descuentos en cero
+  - devoluciones
   - sin cobrar
   - ventas diferidas
   - cuenta abierta
@@ -30,14 +34,15 @@ Para *Inicio* necesitas permiso para ver el inicio y las analíticas; para *Repo
 
 ## Pasos
 
-1. En *Inicio*, *Ventas netas* suma lo que se cobró en el periodo, sin propinas, en el día del cobro. Los reembolsos no se restan ahí.
+1. En *Inicio*, *Ventas netas* es *Ventas brutas* menos *Artículos de cortesía y descuentos* y menos *Devoluciones*: los cuatro son los del *Resumen de Ventas* del mismo periodo, sin filtros.
 2. En *Reportes* › *Resumen de Ventas*, *Ventas brutas* suma las cuentas ya cobradas (artículos y *Cargos por servicio*) el día en que se abrieron. *Ventas netas* les resta *Descuentos* y *Devoluciones*.
 3. Las cuentas abiertas o pagadas a medias no son venta: salen en *Sin cobrar* (en *Resumen*, abajo, en *Aparte*), con cuántas son y lo que deben sin propina. Si no sale, toca *Métricas*, marca *Sin cobrar* y *Aplicar*.
 4. El número grande, *Neto cobrado*, es *Ventas netas* más propinas, menos *Comisiones de plataforma* y *Comisiones de terceros* (Rappi, Uber Eats, DiDi o un tipo de pago con comisión).
 
 ## Problemas frecuentes
 
-- Sin filtros, una cuenta abierta ayer y cobrada hoy sale ayer en *Resumen de Ventas* y hoy en *Inicio*.
-- Una cuenta abierta o pagada a medias (también una mesa) no cuenta como venta hasta que se termina de pagar: su abono no sale en *Propinas*, en *Neto cobrado* ni en los cobros que cuenta el *Resumen de Ventas*. En *Inicio* sí sale, el día del abono.
-- *Inicio* no resta las devoluciones y el *Resumen de Ventas* sí. El número de *cobros* del *Resumen de Ventas* no cuenta las devoluciones: van en su renglón, con su número. Una cuenta pagada en tres pagos cuenta tres cobros.
+- La gráfica de *Inicio*, *Transacciones* y *Venta media* cuentan lo cobrado sin propina el día del cobro y no restan devoluciones, así que sus barras pueden no sumar *Ventas netas*. Una cuenta abierta ayer y cobrada hoy sale ayer en *Ventas netas* y hoy en la gráfica.
+- Una cuenta abierta o pagada a medias (también una mesa) no cuenta como venta hasta que se termina de pagar: su abono no sale en *Propinas*, en *Neto cobrado* ni en los cobros que cuenta el *Resumen de Ventas*. En la gráfica de *Inicio* sí sale, el día del abono.
+- El número de *cobros* del *Resumen de Ventas* no cuenta las devoluciones: van en su renglón, con su número. Una cuenta pagada en tres pagos cuenta tres cobros.
+- Si en *Inicio* *Ventas brutas*, *Devoluciones* y *Artículos de cortesía y descuentos* dicen «—», no se pudo leer el *Resumen de Ventas* completo: *Ventas netas* muestra lo cobrado. Recarga la página.
 - *Liquidación de hoy*, en *Inicio*, no es lo que vendiste hoy: es lo que se estima que cae hoy en tu banco por cobros con tarjeta, sin el efectivo.

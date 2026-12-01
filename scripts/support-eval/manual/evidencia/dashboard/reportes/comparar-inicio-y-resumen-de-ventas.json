@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "aa8a35a4edcec79df6fb8746d4b1e11d0be803e0",
+  "sourceRef": "c7c895062497f3bf8af6832a5454e532b9364ce5",
   "version": "main",
   "pasos": [
     {
@@ -19,7 +19,7 @@
     {
       "paso": 1,
       "archivo": "src/pages/Home.tsx",
-      "linea": 505,
+      "linea": 513,
       "cita": "<p className=\"text-sm text-muted-foreground\">{t('newHome.performance.netSales')}</p>"
     },
     {
@@ -30,21 +30,51 @@
     },
     {
       "paso": 1,
+      "archivo": "src/pages/Home.tsx",
+      "linea": 515,
+      "cita": "{Currency(ventas?.netSales ?? dashboardData.totalAmount, false)}"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Home.tsx",
+      "linea": 294,
+      "cita": "label: t('newHome.performance.details.grossSales'),"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Home.tsx",
+      "linea": 306,
+      "cita": "label: t('newHome.performance.details.refunds'),"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Home.tsx",
+      "linea": 319,
+      "cita": "label: t('newHome.performance.details.discounts'),"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/home.json",
+      "linea": 396,
+      "cita": "\"refunds\": \"Devoluciones\","
+    },
+    {
+      "paso": 1,
       "archivo": "src/hooks/useDashboardData.ts",
-      "linea": 163,
-      "cita": "const totalAmount = summary ? summary.totalAmount : filteredPayments.length > 0 ? amount : 0"
+      "linea": 286,
+      "cita": "const ventas = basicData?.ventas ?? null"
     },
     {
       "paso": 1,
       "archivo": "avoqado-server/src/services/dashboard/generalStats.dashboard.service.ts",
-      "linea": 536,
-      "cita": "COALESCE(SUM(p.\"amount\"), 0) AS \"total\","
+      "linea": 567,
+      "cita": "getSalesSummary(venueId, {"
     },
     {
       "paso": 1,
       "archivo": "avoqado-server/src/services/dashboard/generalStats.dashboard.service.ts",
-      "linea": 544,
-      "cita": "AND p.\"type\" <> 'REFUND'"
+      "linea": 583,
+      "cita": "grossSales: resumen.summary.grossSales,"
     },
     {
       "paso": 2,
@@ -61,73 +91,73 @@
     {
       "paso": 2,
       "archivo": "src/pages/Reports/SalesSummary.tsx",
-      "linea": 2166,
+      "linea": 2338,
       "cita": "label={t('salesSummary.rows.grossSales')}"
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/reports.json",
-      "linea": 609,
+      "linea": 611,
       "cita": "\"serviceCosts\": \"Cargos por servicio\","
     },
     {
       "paso": 2,
       "archivo": "avoqado-server/src/services/dashboard/salesSummaryPoblacion.ts",
-      "linea": 31,
+      "linea": 34,
       "cita": "export function sqlCuentaCobrada(o: AliasDeOrden): string {"
     },
     {
       "paso": 2,
       "archivo": "avoqado-server/src/services/dashboard/sales-summary.dashboard.service.ts",
-      "linea": 1091,
+      "linea": 1112,
       "cita": "SELECT SUM(subtotal + ${sqlImpuestoQueSeCobraAparte()}) FILTER (WHERE cuenta.es_venta) AS subtotal,"
     },
     {
       "paso": 2,
       "archivo": "avoqado-server/src/services/dashboard/sales-summary.dashboard.service.ts",
-      "linea": 1308,
+      "linea": 1331,
       "cita": "grossSales: grossSalesResult ? grossSalesResult.subtotal + grossSalesResult.serviceCosts : null,"
     },
     {
       "paso": 2,
       "archivo": "avoqado-server/src/services/dashboard/sales-summary.dashboard.service.ts",
-      "linea": 1356,
+      "linea": 1389,
       "cita": "const netSales = grossSales !== null && discounts !== null ? grossSales - discounts - refunds : null"
     },
     {
       "paso": 3,
       "archivo": "src/pages/Reports/SalesSummary.tsx",
-      "linea": 1984,
-      "cita": "(selectedMetrics.includes('deferredSales') || (data.summary.unpaidOrders ?? 0) > 0)"
+      "linea": 2112,
+      "cita": "(selectedMetrics.includes('deferredSales') || (data.summary.unpaidOrders ?? 0) > 0 || enComparado('unpaidOrders'))"
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/reports.json",
-      "linea": 799,
+      "linea": 806,
       "cita": "\"deferredSales\": \"Sin cobrar\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/reports.json",
-      "linea": 671,
+      "linea": 678,
       "cita": "\"unpaidOrdersLabel_other\": \"cuentas\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/reports.json",
-      "linea": 613,
+      "linea": 615,
       "cita": "\"deferredSales\": \"Sin cobrar\","
     },
     {
       "paso": 3,
       "archivo": "src/pages/Reports/SalesSummary.tsx",
-      "linea": 1640,
+      "linea": 1721,
       "cita": "onClick={applyMetrics}"
     },
     {
       "paso": 3,
       "archivo": "avoqado-server/src/services/dashboard/sales-summary.dashboard.service.ts",
-      "linea": 1098,
+      "linea": 1119,
       "cita": "SUM(cuenta.falta) FILTER (WHERE cuenta.abierta AND NOT cuenta.es_venta) AS unpaid,"
     },
     {
@@ -139,7 +169,7 @@
     {
       "paso": 4,
       "archivo": "src/pages/Reports/SalesSummary.tsx",
-      "linea": 2075,
+      "linea": 2213,
       "cita": "<p className=\"text-sm text-muted-foreground mb-1\">{t('salesSummary.totalSales')}</p>"
     },
     {
@@ -151,31 +181,31 @@
     {
       "paso": 4,
       "archivo": "src/pages/Reports/SalesSummary.tsx",
-      "linea": 2253,
+      "linea": 2446,
       "cita": "label={t('salesSummary.rows.tenderCommissions')}"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/reports.json",
-      "linea": 617,
+      "linea": 619,
       "cita": "\"tenderCommissions\": \"Comisiones de terceros\","
     },
     {
       "paso": 4,
       "archivo": "avoqado-server/src/services/dashboard/sales-summary.dashboard.service.ts",
-      "linea": 1370,
+      "linea": 1403,
       "cita": "? netSales + tips - platformFees - tenderCommissions"
     },
     {
       "paso": 4,
       "archivo": "avoqado-server/src/services/dashboard/salesSummaryPoblacion.ts",
-      "linea": 49,
+      "linea": 95,
       "cita": "export function sqlComisionDeTerceros(p: string, vistaDeMovimientos: boolean): string {"
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/reports.json",
-      "linea": 982,
+      "linea": 991,
       "cita": "\"apart\": \"Aparte: no entra en «Neto cobrado»\","
     }
   ],
@@ -212,7 +242,7 @@
     {
       "ruta": "Antes: sin reportes avanzados, insignia Solo hoy",
       "archivo": "src/pages/Reports/SalesSummary.tsx",
-      "linea": 1175
+      "linea": 1188
     },
     {
       "ruta": "Antes: texto Solo hoy",
@@ -222,62 +252,62 @@
     {
       "ruta": "Antes: Métricas sólo con reportes avanzados",
       "archivo": "src/pages/Reports/SalesSummary.tsx",
-      "linea": 1889
+      "linea": 2004
     },
     {
       "ruta": "Antes: con un método de pago elegido el panel filtra",
       "archivo": "src/pages/Reports/SalesSummary.tsx",
-      "linea": 808
+      "linea": 825
     },
     {
       "ruta": "Antes: con filtro no salen brutas, netas ni diferidas",
       "archivo": "src/pages/Reports/SalesSummary.tsx",
-      "linea": 2078
+      "linea": 2216
     },
     {
       "ruta": "Antes: texto Filtrar por",
       "archivo": "src/locales/es/reports.json",
-      "linea": 732
+      "linea": 739
     },
     {
       "ruta": "Antes: con filtro, Neto cobrado sale de los pagos filtrados",
       "archivo": "avoqado-server/src/services/dashboard/sales-summary.dashboard.service.ts",
-      "linea": 1233
+      "linea": 1256
     },
     {
       "ruta": "Antes: con un comercio, sólo cuentas con un pago de ese comercio",
       "archivo": "avoqado-server/src/services/dashboard/sales-summary.dashboard.service.ts",
-      "linea": 1025
+      "linea": 1046
     },
     {
       "ruta": "Antes: el panel manda el comercio y el método",
       "archivo": "src/pages/Reports/SalesSummary.tsx",
-      "linea": 1021
+      "linea": 1048
     },
     {
       "ruta": "Antes: texto Comercio",
       "archivo": "src/locales/es/reports.json",
-      "linea": 699
+      "linea": 706
     },
     {
-      "ruta": "Paso 1: el pago de una orden cancelada no cuenta",
+      "ruta": "Paso 1: las ventas del Inicio salen del Resumen de ventas",
       "archivo": "avoqado-server/src/services/dashboard/generalStats.dashboard.service.ts",
-      "linea": 544
+      "linea": 567
     },
     {
-      "ruta": "Paso 1: la propina va aparte",
+      "ruta": "Paso 1: si el Resumen falla o le faltan cobros QR, el Inicio no enseña el desglose («—»)",
       "archivo": "avoqado-server/src/services/dashboard/generalStats.dashboard.service.ts",
-      "linea": 536
+      "linea": 581
     },
     {
-      "ruta": "Paso 1: el reembolso no entra a la suma (comentario del panel)",
-      "archivo": "src/hooks/useDashboardData.ts",
-      "linea": 129
+      "ruta": "Paso 1: servidor viejo sin desglose: netas como antes y «—» en los demás",
+      "archivo": "src/pages/Home.tsx",
+      "linea": 60
     },
     {
       "ruta": "Paso 2: no entran cuentas PENDING, canceladas ni borradas",
       "archivo": "avoqado-server/src/services/dashboard/sales-summary.dashboard.service.ts",
-      "linea": 1022
+      "linea": 1043
     },
     {
       "ruta": "Paso 2: las devoluciones son pagos de reembolso del periodo",
@@ -292,27 +322,27 @@
     {
       "ruta": "Paso 4: texto de la ayuda de Neto cobrado",
       "archivo": "src/locales/es/reports.json",
-      "linea": 623
+      "linea": 625
     },
     {
       "ruta": "Problema: la descripción de Ventas diferidas",
       "archivo": "src/locales/es/reports.json",
-      "linea": 791
+      "linea": 798
     },
     {
       "ruta": "Problema: Liquidación de hoy (comentario)",
       "archivo": "src/pages/Home.tsx",
-      "linea": 165
+      "linea": 166
     },
     {
       "ruta": "Problema: Liquidación de hoy usa el calendario de depósitos",
       "archivo": "src/pages/Home.tsx",
-      "linea": 187
+      "linea": 190
     },
     {
       "ruta": "Problema: Liquidación de hoy deja fuera el efectivo",
       "archivo": "src/pages/Home.tsx",
-      "linea": 236
+      "linea": 239
     },
     {
       "ruta": "Problema: texto Liquidación de hoy",
@@ -322,7 +352,7 @@
     {
       "ruta": "Problema: Liquidación de hoy sólo sale con el plan y el permiso",
       "archivo": "src/pages/Home.tsx",
-      "linea": 383
+      "linea": 391
     }
   ],
   "aparato": {

@@ -19,6 +19,9 @@ import { fetchPaymentsForAnalytics } from '../legacy/mergedPayments.service'
 import { MINDFORM_NEW_VENUE_ID, forEachLegacyPaymentPage, getLegacyPayments } from '../legacy/qrPayments.legacy.service'
 import { WHERE_ORDEN_SIN_TARJETAS, sqlOrdenSinTarjetas } from '../giftCards/giftCardMarks'
 import { dondeHoraRealEntre, sqlHoraReal, sqlRangoHoraRealSql } from '../shared/horaRealDelAparato'
+import { getSalesSummary } from './sales-summary.dashboard.service'
+import { zonaDelCalculo } from '../../utils/sanitizeTimezone'
+import logger from '../../config/logger'
 
 /**
  * ── Reescritura 2026-09-01 (incidente del event loop) ────────────────────────
@@ -524,7 +527,9 @@ export async function getBasicMetricsData(venueId: string, filters: BasicMetrics
   const compactResponse = filters.responseMode === 'aggregated-v1'
   const tz = venue.timezone || DEFAULT_TIMEZONE
 
-  const [paymentAggregateRows, reviewStatsRows, payments, reviews] = await Promise.all([
+  // «Ventas netas», «Ventas brutas» y «Artículos de cortesía y descuentos» del Inicio: las MISMAS del Resumen de ventas
+  // (Asana 1221065540549451: el Inicio pintaba lo cobrado en las dos y los descuentos en $0). Una sola definición, no dos.
+  const [paymentAggregateRows, reviewStatsRows, payments, reviews, resumen] = await Promise.all([
     prisma.$queryRaw<Array<{ method: string; weekday: number; total: unknown; count: unknown; tips: unknown; tipPercentageSum: unknown }>>`
       SELECT
         CASE
@@ -557,7 +562,30 @@ export async function getBasicMetricsData(venueId: string, filters: BasicMetrics
     `,
     compactResponse ? Promise.resolve([]) : fetchLegacyBasicMetricPayments(venueId, fromDate, toDate),
     compactResponse ? Promise.resolve([]) : fetchLegacyBasicMetricReviews(venueId, fromDate, toDate),
+    // ponytail: el Resumen completo (~9 consultas agregadas) por cada carga y cada cobro que refresca el Inicio; si el
+    // query-guard lo marca en «Este año», darle una caché en memoria con TTL por venue y rango.
+    getSalesSummary(venueId, {
+      startDate: fromDate.toISOString(),
+      endDate: toDate.toISOString(),
+      timezone: zonaDelCalculo(venue.timezone),
+      skipStaffCommissions: true,
+    }).catch((error: unknown) => {
+      // Codex r1 #4: una lectura más no tumba las tarjetas que sí llegaron; sólo el desglose sale vacío («—»).
+      logger.error('[Inicio] no se pudo leer el Resumen de ventas para el desglose', { error })
+      return null
+    }),
   ])
+  // Codex r1 #6: si al Resumen le faltó el puente del QR viejo, su desglose está a medias: no se enseña, y lo que el Inicio sí
+  // leyó completo (sus tarjetas y lo que se descarga) no se marca como incompleto por eso.
+  const ventas =
+    resumen && !resumen.legacyUnavailable
+      ? {
+          grossSales: resumen.summary.grossSales,
+          discounts: resumen.summary.discounts,
+          refunds: resumen.summary.refunds,
+          netSales: resumen.summary.netSales,
+        }
+      : null
 
   const summary = { totalAmount: 0, totalTransactions: 0, totalTips: 0, avgTipPercentage: 0 }
   const methodTotals: Record<string, number> = {}
@@ -633,6 +661,7 @@ export async function getBasicMetricsData(venueId: string, filters: BasicMetrics
     paymentMethodsData,
     summary,
     reviewStats,
+    ventas,
     performanceByWeekday,
     meta: {
       paymentsTruncated: summary.totalTransactions > transformedPayments.length,

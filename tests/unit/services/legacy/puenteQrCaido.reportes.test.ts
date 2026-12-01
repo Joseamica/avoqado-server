@@ -23,6 +23,7 @@ import { getPaymentsSummary } from '@/services/dashboard/paymentSummary.dashboar
 import { aggregatePaymentsByMethod, aggregateTipsByProcessor, fetchPaymentsForAnalytics } from '@/services/legacy/mergedPayments.service'
 import { getBasicMetricsData, getBasicMetricsDetailsPage, getChartData } from '@/services/dashboard/generalStats.dashboard.service'
 import { getSalesSummary, type SalesSummaryFilters } from '@/services/dashboard/sales-summary.dashboard.service'
+import * as resumenDeVentas from '@/services/dashboard/sales-summary.dashboard.service'
 
 const OTRO_NEGOCIO = 'venue-restaurante'
 const DESDE = '2026-10-01T06:00:00.000Z'
@@ -168,6 +169,27 @@ describe('Pagos fusionados (mergedPayments) — lo que usan las herramientas de 
 
 describe('Inicio (generalStats)', () => {
   const RANGO = { fromDate: DESDE, toDate: HASTA }
+  // Las tarjetas suman el puente por su cuenta; sus ventas netas/brutas las trae el Resumen, que también le pregunta al puente.
+  // El simulador contesta en UNA fila para todos, así que aquí el Resumen va fingido: lo que se prueba es el recorrido del Inicio.
+  const resumenSano = { summary: { grossSales: 0, discounts: 0, refunds: 0, netSales: 0 } } as unknown as Awaited<
+    ReturnType<typeof getSalesSummary>
+  >
+  let resumenFingido: jest.SpyInstance
+  beforeEach(() => {
+    resumenFingido = jest.spyOn(resumenDeVentas, 'getSalesSummary').mockResolvedValue(resumenSano)
+  })
+  afterEach(() => resumenFingido.mockRestore())
+
+  // Codex r1 #6: su desglose sale a medias ⇒ el Inicio no lo enseña («—»), y lo que el Inicio sí leyó completo (sus tarjetas y lo
+  // que se descarga) no se marca como incompleto por eso.
+  it('🔴 al Resumen le faltó el puente (las tarjetas sí lo leyeron): sin desglose y sin marcar lo completo', async () => {
+    puenteSano()
+    resumenFingido.mockResolvedValue({ ...resumenSano, legacyUnavailable: true })
+    const inicio = await getBasicMetricsData(MINDFORM, { ...RANGO, responseMode: 'aggregated-v1' })
+    expect(inicio.ventas).toBeNull()
+    expect(inicio).not.toHaveProperty('legacyUnavailable')
+    expect(inicio.summary.totalAmount).toBe(300)
+  })
 
   it('🔴 tarjetas (basic-metrics): suma parcial marcada', async () => {
     fallaLaSegundaPagina()

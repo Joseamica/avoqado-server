@@ -8,6 +8,10 @@ const MINDFORM_VENUE_ID = 'cmisvi38o001fhr2828ygmxi2'
 jest.mock('@/services/legacy/mergedPayments.service', () => ({
   fetchPaymentsForAnalytics: (...args: unknown[]) => mockFetchPaymentsForAnalytics(...args),
 }))
+const mockGetSalesSummary = jest.fn()
+jest.mock('@/services/dashboard/sales-summary.dashboard.service', () => ({
+  getSalesSummary: (...args: unknown[]) => mockGetSalesSummary(...args),
+}))
 jest.mock('@/services/legacy/qrPayments.legacy.service', () => ({
   MINDFORM_NEW_VENUE_ID: 'cmisvi38o001fhr2828ygmxi2',
   getLegacyPayments: (...args: unknown[]) => mockGetLegacyPayments(...args),
@@ -27,6 +31,8 @@ describe('getBasicMetricsData — aggregated-v1 is bounded and legacy-compatible
     ;(prismaMock.venue.findUnique as jest.Mock).mockResolvedValue({ id: VENUE_ID, timezone: 'UTC' })
     mockFetchPaymentsForAnalytics.mockReset()
     mockGetLegacyPayments.mockReset()
+    mockGetSalesSummary.mockReset()
+    mockGetSalesSummary.mockResolvedValue({ summary: { grossSales: 520, discounts: 20, refunds: 0, netSales: 500 } })
   })
 
   it('returns server aggregates without materializing payment or review rows', async () => {
@@ -55,6 +61,8 @@ describe('getBasicMetricsData — aggregated-v1 is bounded and legacy-compatible
         avgTipPercentage: 8,
       },
       reviewStats: { total: 7, fiveStar: 4 },
+      // «Ventas netas/brutas» del Inicio: las mismas del Resumen de ventas (Asana 1221065540549451).
+      ventas: { grossSales: 520, discounts: 20, refunds: 0, netSales: 500 },
       performanceByWeekday: [0, 200, 0, 0, 0, 300, 0],
       meta: {
         paymentsTruncated: true,
@@ -66,6 +74,25 @@ describe('getBasicMetricsData — aggregated-v1 is bounded and legacy-compatible
     expect(prismaMock.payment.findMany).not.toHaveBeenCalled()
     expect(prismaMock.review.findMany).not.toHaveBeenCalled()
     expect(mockFetchPaymentsForAnalytics).not.toHaveBeenCalled()
+    expect(mockGetSalesSummary).toHaveBeenCalledWith(VENUE_ID, {
+      startDate: RANGE.fromDate,
+      endDate: RANGE.toDate,
+      timezone: 'UTC',
+      skipStaffCommissions: true,
+    })
+  })
+
+  // Codex r1 #4: el cálculo del Resumen es una lectura más; si truena, el Inicio no pierde sus tarjetas, sólo el desglose («—»).
+  it('el Resumen de ventas truena: las tarjetas siguen y el desglose sale vacío', async () => {
+    ;(prismaMock.$queryRaw as jest.Mock)
+      .mockResolvedValueOnce([{ method: 'Efectivo', weekday: 1, total: 120, count: 2, tips: 10, tipPercentageSum: 15 }])
+      .mockResolvedValueOnce([{ total: 0, fiveStar: 0 }])
+    mockGetSalesSummary.mockRejectedValue(new Error('statement timeout'))
+
+    const data = await getBasicMetricsData(VENUE_ID, { ...RANGE, responseMode: 'aggregated-v1' })
+
+    expect(data.summary.totalAmount).toBe(120)
+    expect(data.ventas).toBeNull()
   })
 
   it('keeps the complete minimal compatibility rows when responseMode is absent', async () => {
