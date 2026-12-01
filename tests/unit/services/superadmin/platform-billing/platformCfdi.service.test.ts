@@ -1,3 +1,4 @@
+import AdmZip from 'adm-zip'
 import { prismaMock } from '@tests/__helpers__/setup'
 import logger from '@/config/logger'
 import { ConflictError } from '@/errors/AppError'
@@ -16,6 +17,8 @@ import {
   cancelPlatformCfdi,
   discardFailedPlatformCfdi,
   fetchPlatformCfdiArtifact,
+  fetchPlatformCfdiZip,
+  listPlatformCfdis,
   registerPlatformPayment,
   sendPlatformCfdiEmail,
 } from '@/services/superadmin/platform-billing/platformCfdi.service'
@@ -1229,5 +1232,44 @@ describe('issueInvoiceSchema — el formulario genérico no puede producir líne
 
     expect(parsed.body.lines[0]).not.toHaveProperty('taxIncluded')
     expect(parsed.body.lines[0]).toMatchObject({ description: 'Licencia', unitPriceCents: 49900 })
+  })
+})
+
+describe('fetchPlatformCfdiZip — el PDF y el XML en un solo .zip', () => {
+  it('trae los dos archivos con el nombre de la factura y se llama igual que ella', async () => {
+    prismaMock.platformCfdi.findUnique.mockResolvedValue({ id: 'c1', facturapiId: 'fa1', platformEmisorId: 'em1', serie: 'A', folio: '118' })
+    prismaMock.platformEmisor.findUnique.mockResolvedValue(ACTIVE_EMISOR)
+    mockResolve.mockReturnValue({
+      downloadPdf: jest.fn().mockResolvedValue(Buffer.from('%PDF-1')),
+      downloadXml: jest.fn().mockResolvedValue(Buffer.from('<cfdi/>')),
+    })
+
+    const res = await fetchPlatformCfdiZip('c1')
+
+    expect(res.filename).toBe('A118.zip')
+    expect(res.contentType).toBe('application/zip')
+    const dentro = new AdmZip(res.buffer).getEntries().map(e => [e.entryName, e.getData().toString()])
+    expect(dentro).toEqual([
+      ['A118.pdf', '%PDF-1'],
+      ['A118.xml', '<cfdi/>'],
+    ])
+  })
+
+  it('sin timbrar no arma nada', async () => {
+    prismaMock.platformCfdi.findUnique.mockResolvedValue({ id: 'c1', facturapiId: null, platformEmisorId: 'em1' })
+    await expect(fetchPlatformCfdiZip('c1')).rejects.toBeInstanceOf(PlatformBillingError)
+  })
+})
+
+describe('listPlatformCfdis — filtro por receptor (las sugerencias de «Nueva factura»)', () => {
+  it('billingTaxProfileId llega al where', async () => {
+    prismaMock.platformCfdi.findMany.mockResolvedValue([])
+    prismaMock.platformCfdi.count.mockResolvedValue(0)
+
+    await listPlatformCfdis({ billingTaxProfileId: 'p1', type: 'INGRESO', pageSize: 20 })
+
+    expect(prismaMock.platformCfdi.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { type: 'INGRESO', billingTaxProfileId: 'p1' }, take: 20 }),
+    )
   })
 })

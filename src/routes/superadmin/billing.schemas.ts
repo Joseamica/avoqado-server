@@ -127,8 +127,16 @@ export const listInvoicesSchema = z.object({
     type: z.enum(['INGRESO', 'PAGO']).optional(),
     organizationId: z.string().trim().optional(),
     venueId: z.string().trim().optional(),
+    billingTaxProfileId: z.string().trim().optional(),
     page: z.coerce.number().int().min(1).default(1),
     pageSize: z.coerce.number().int().min(1).max(100).default(20),
+  }),
+})
+
+export const satCatalogSchema = z.object({
+  query: z.object({
+    type: z.enum(['product', 'unit'], { errorMap: () => ({ message: 'type debe ser product o unit' }) }),
+    q: z.string().trim().max(100, 'Búsqueda demasiado larga').optional(),
   }),
 })
 

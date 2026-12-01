@@ -27,10 +27,12 @@ import {
   discardFailedPlatformCfdi,
   refreshPlatformCfdi,
   fetchPlatformCfdiArtifact,
+  fetchPlatformCfdiZip,
   registerPlatformPayment,
   listPlatformCfdiPayments,
   sendPlatformCfdiEmail,
 } from '@/services/superadmin/platform-billing/platformCfdi.service'
+import { searchPlatformSatCatalog } from '@/services/superadmin/platform-billing/platformSatCatalog.service'
 import type { BillingCustomerKind } from '@/services/superadmin/platform-billing/types'
 
 /**
@@ -248,12 +250,13 @@ export async function issueInvoice(req: Request, res: Response, next: NextFuncti
 /** GET /api/v1/superadmin/billing/invoices?status=&type=&organizationId=&venueId=&page=&pageSize= */
 export async function listInvoices(req: Request, res: Response, next: NextFunction) {
   try {
-    const { status, type, organizationId, venueId, page, pageSize } = req.query as Record<string, string | undefined>
+    const { status, type, organizationId, venueId, billingTaxProfileId, page, pageSize } = req.query as Record<string, string | undefined>
     const result = await listPlatformCfdis({
       status,
       type,
       organizationId,
       venueId,
+      billingTaxProfileId,
       page: Number(page) || 1,
       pageSize: Number(pageSize) || 20,
     })
@@ -384,11 +387,12 @@ export async function discardInvoice(req: Request, res: Response, next: NextFunc
   }
 }
 
-/** GET /api/v1/superadmin/billing/invoices/:id/pdf | /xml */
-function downloadArtifact(kind: 'pdf' | 'xml') {
+/** GET /api/v1/superadmin/billing/invoices/:id/pdf | /xml | /zip (el PDF y el XML juntos) */
+function downloadArtifact(kind: 'pdf' | 'xml' | 'zip') {
   return async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const { buffer, filename, contentType } = await fetchPlatformCfdiArtifact(req.params.id, kind)
+      const { buffer, filename, contentType } =
+        kind === 'zip' ? await fetchPlatformCfdiZip(req.params.id) : await fetchPlatformCfdiArtifact(req.params.id, kind)
       res.setHeader('Content-Type', contentType)
       res.setHeader('Content-Disposition', `attachment; filename="${filename}"`)
       res.send(buffer)
@@ -400,6 +404,17 @@ function downloadArtifact(kind: 'pdf' | 'xml') {
 
 export const downloadPdf = downloadArtifact('pdf')
 export const downloadXml = downloadArtifact('xml')
+export const downloadZip = downloadArtifact('zip')
+
+/** GET /api/v1/superadmin/billing/sat-catalog?type=product|unit&q= — buscar claves en el catálogo del SAT. */
+export async function searchSatCatalog(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { type, q } = req.query as { type: 'product' | 'unit'; q?: string }
+    res.json({ success: true, data: await searchPlatformSatCatalog(type, q) })
+  } catch (error) {
+    handleBillingError(error, res, next)
+  }
+}
 
 // Re-export for routes that read a profile by its own id.
 export async function getTaxProfile(req: Request, res: Response, next: NextFunction) {

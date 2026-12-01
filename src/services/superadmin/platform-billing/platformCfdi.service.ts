@@ -10,6 +10,7 @@
  * the Stripe subscriptions which are IVA-inclusive.
  */
 import { isDeepStrictEqual } from 'node:util'
+import AdmZip from 'adm-zip'
 import { Prisma, type PlatformCfdi, type PlatformEmisor } from '@prisma/client'
 import logger from '@/config/logger'
 import { ConflictError } from '@/errors/AppError'
@@ -450,6 +451,7 @@ export async function listPlatformCfdis(
   if (filters.type) where.type = filters.type as Prisma.PlatformCfdiWhereInput['type']
   if (filters.organizationId) where.organizationId = filters.organizationId
   if (filters.venueId) where.venueId = filters.venueId
+  if (filters.billingTaxProfileId) where.billingTaxProfileId = filters.billingTaxProfileId
 
   const page = Math.max(filters.page ?? 1, 1)
   const pageSize = Math.min(Math.max(filters.pageSize ?? 20, 1), MAX_PAGE_SIZE)
@@ -1018,4 +1020,13 @@ export async function fetchPlatformCfdiArtifact(
   const buffer = kind === 'pdf' ? await provider.downloadPdf(row.facturapiId) : await provider.downloadXml(row.facturapiId)
   const filename = `${row.serie ?? ''}${row.folio ?? row.id}.${kind}`
   return { buffer, filename, contentType: kind === 'pdf' ? 'application/pdf' : 'application/xml' }
+}
+
+/** El PDF y el XML de la factura en un solo .zip (lo que el cliente suele pedirle al contador). */
+export async function fetchPlatformCfdiZip(id: string): Promise<{ buffer: Buffer; filename: string; contentType: string }> {
+  const [pdf, xml] = await Promise.all([fetchPlatformCfdiArtifact(id, 'pdf'), fetchPlatformCfdiArtifact(id, 'xml')])
+  const zip = new AdmZip()
+  zip.addFile(pdf.filename, pdf.buffer)
+  zip.addFile(xml.filename, xml.buffer)
+  return { buffer: zip.toBuffer(), filename: pdf.filename.replace(/\.pdf$/, '.zip'), contentType: 'application/zip' }
 }

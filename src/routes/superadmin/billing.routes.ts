@@ -13,6 +13,7 @@ import {
   cancelInvoiceSchema,
   registerPaymentSchema,
   sendEmailSchema,
+  satCatalogSchema,
 } from './billing.schemas'
 
 /**
@@ -36,7 +37,8 @@ import {
  *   GET  /api/v1/superadmin/billing/invoices
  *   GET  /api/v1/superadmin/billing/invoices/:id
  *   DELETE /api/v1/superadmin/billing/invoices/:id  (descartar una factura STAMP_FAILED)
- *   GET  /api/v1/superadmin/billing/invoices/:id/pdf | /xml
+ *   GET  /api/v1/superadmin/billing/invoices/:id/pdf | /xml | /zip
+ *   GET  /api/v1/superadmin/billing/sat-catalog?type=product|unit&q=
  *   POST /api/v1/superadmin/billing/invoices/:id/cancel
  */
 const router = Router()
@@ -77,6 +79,8 @@ router.get('/invoices/:id', checkPermission('platform-billing:view'), controller
 router.delete('/invoices/:id', checkPermission('platform-billing:delete'), controller.discardInvoice)
 router.get('/invoices/:id/pdf', checkPermission('platform-billing:view'), controller.downloadPdf)
 router.get('/invoices/:id/xml', checkPermission('platform-billing:view'), controller.downloadXml)
+router.get('/invoices/:id/zip', checkPermission('platform-billing:view'), controller.downloadZip)
+router.get('/sat-catalog', validateRequest(satCatalogSchema), checkPermission('platform-billing:view'), controller.searchSatCatalog)
 router.post(
   '/invoices/:id/payments',
   validateRequest(registerPaymentSchema),
