@@ -1,5 +1,12 @@
 // src/services/shared/cobroRechazado.ts
 /**
+ * 🚫 SIN USO desde el 1-dic-2026 (founder: «Sí, como Toast», hz:52819893:D10). El cobro (`order.mobile.service.ts`) ya NO marca,
+ * guarda ni repite rechazos: lo que la cola reenvía como ya cobrado se registra por S1/S2 con su aviso de sobrepago. Recordar el
+ * rechazo dejaba el efectivo de una respuesta perdida en el cajón fuera de Avoqado, con la mesa trabada en esa caja; ni Toast ni
+ * Square rechazan dinero ya cobrado. Nunca se publicó con uso: la tabla `CobroRechazado` nace vacía y así se queda. Sólo la lee
+ * `get_cash_payment_by_key` del MCP (siempre vacía). Quitar la tabla, este módulo y esa lectura es una limpieza aparte
+ * (hz:52819893:D12). Lo de abajo describe cómo funcionaba.
+ *
  * 🔴 hz:52819893:D6 · El servidor recuerda el efectivo EN VIVO que rechazó porque la cuenta ya no lo admitía, y repite esa respuesta
  * cuando la MISMA llave vuelve como dinero ya capturado (la cola, `isOfflineReplay`): como la idempotencia de Stripe, una llave, una
  * respuesta. Un reintento EN VIVO con esa llave se juzga con las reglas de hoy (sobre una cuenta que sigue cerrada responde lo mismo:
