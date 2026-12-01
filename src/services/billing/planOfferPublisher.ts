@@ -59,9 +59,10 @@ import {
   type EstadoDeLaOferta,
   type VistaPrevia,
 } from './planOfferPreview'
+import { pagadasAparteTrasPublicar, type PagadaAparte } from './planOfferImpacto'
 
 // Lo público de la lectura vive en `planOfferPreview.ts`; se reexporta para que el publicador siga siendo la puerta de entrada.
-export { estadoDeLaOferta, vistaPreviaDeLaOferta }
+export { estadoDeLaOferta, vistaPreviaDeLaOferta, pagadasAparteTrasPublicar }
 export type { EstadoDeLaOferta, VistaPrevia }
 
 type Etapa = 'PRECIO' | 'LISTA'
@@ -90,6 +91,11 @@ export interface EstadoParcialDeLaOferta {
 export interface RespuestaDePublicacion {
   publicada: { number: number; versionId: string }
   estado: EstadoDeLaOferta | EstadoParcialDeLaOferta | null
+  /**
+   * Task 13: quiénes ya pagan aparte lo que esta versión metió a su plan, contado DESPUÉS de publicar (cuenta también a quien compró
+   * entre la vista previa y el «Publicar»). Ausente si no metió nada a ningún plan o si no se pudo contar.
+   */
+  pagadasAparte?: PagadaAparte[]
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

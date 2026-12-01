@@ -26,7 +26,9 @@ const mockPublicar = jest.fn()
 const mockReintentar = jest.fn()
 const mockDescartar = jest.fn()
 const mockEstadoDespues = jest.fn()
+const mockPagadasAparte = jest.fn()
 jest.mock('../../../src/services/billing/planOfferPublisher', () => ({
+  pagadasAparteTrasPublicar: (...a: unknown[]) => mockPagadasAparte(...a),
   estadoDeLaOferta: (...a: unknown[]) => mockEstado(...a),
   vistaPreviaDeLaOferta: (...a: unknown[]) => mockVistaPrevia(...a),
   publicarVersion: (...a: unknown[]) => mockPublicar(...a),
@@ -101,6 +103,8 @@ beforeEach(() => {
   mockReintentar.mockResolvedValue(PUBLICADA)
   mockDescartar.mockResolvedValue(ESTADO)
   mockEstadoDespues.mockResolvedValue(ESTADO)
+  // Por default la versión no metió nada a ningún plan: la respuesta no trae `pagadasAparte`.
+  mockPagadasAparte.mockResolvedValue(undefined)
   // La v1 sembrada (la lee el interruptor real para sus requisitos).
   prismaMock.planOfferPointer.findUnique.mockReset().mockResolvedValue(punteroA('cv1', 1, versionUno()))
   prismaMock.interruptorDePlataforma.findUnique.mockReset().mockResolvedValue(null)
@@ -260,6 +264,22 @@ describe('lo del cuerpo llega tal cual y la respuesta', () => {
     const res = await pedir()
     expect(res.status).toBe(200)
     expect(res.body).toEqual({ success: true, data: { publicada: PUBLICADA, estado: null } })
+  })
+
+  it('F2 Task 13: publicar y reintentar traen quién ya paga aparte lo que entró a su plan, contado con la versión que quedó vigente', async () => {
+    const pagadas = [
+      { code: 'RESERVATIONS', plan: 'FREE', total: 2, negocios: [{ venueId: 'cvenue000000000000000001', nombre: 'Un negocio' }] },
+    ]
+    mockPagadasAparte.mockResolvedValue(pagadas)
+    for (const pedir of [
+      () => api().post(`${BASE}/publish`).set(como()).send({ entrada: entrada(), expectedRevision: 3 }),
+      () => api().post(`${BASE}/pending/${VID}/retry`).set(como()),
+    ]) {
+      const res = await pedir()
+      expect(res.status).toBe(200)
+      expect(res.body).toEqual({ success: true, data: { publicada: PUBLICADA, estado: ESTADO, pagadasAparte: pagadas } })
+    }
+    expect(mockPagadasAparte.mock.calls).toEqual([[PUBLICADA.number], [PUBLICADA.number]])
   })
 
   it('POST /pending/:versionId/retry reintenta ESA versión y responde como publicar', async () => {

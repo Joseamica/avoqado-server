@@ -492,7 +492,12 @@ export async function organizationHasFeatureAccess(organizationId: string, featu
  *   - tier codes themselves are not blanket-granted (only an own grant entitles them).
  * Use to scope a multi-venue read to only the entitled venues.
  */
-export async function venuesWithFeatureAccess(venueIds: string[], featureCode: string): Promise<Set<string>> {
+export async function venuesWithFeatureAccess(
+  venueIds: string[],
+  featureCode: string,
+  /** `repartos` (Task 13): contesta con estas versiones en vez de las publicadas (la vista previa simula la nueva como vigente). */
+  o: { repartos?: Repartos } = {},
+): Promise<Set<string>> {
   if (venueIds.length === 0) return new Set()
   const now = new Date()
   const activeWindow = activeWindowWhere(now)
@@ -527,7 +532,7 @@ export async function venuesWithFeatureAccess(venueIds: string[], featureCode: s
   // 2-3. The plan rule (the same as one branch): what the Free plan brings entitles every venue, even with no plan; otherwise
   //      the PLAN_T rows in window and the plan contracts that grant the code, in ONE read: two reads leave a gap where a plan
   //      change (Premium → Pro, or a row → a contract) is seen by neither and drops a venue both cover (Codex b1 #1).
-  const { todos, filas, contratos } = condicionesDelPlan(featureCode, await repartosPara(featureCode))
+  const { todos, filas, contratos } = condicionesDelPlan(featureCode, o.repartos ?? (await repartosPara(featureCode)))
   if (todos) return new Set(venueIds)
   if (filas.length === 0) return entitled // contratos ⊆ filas por tier: sin filas tampoco hay contratos
   const withPlan = await prisma.venue.findMany({
@@ -563,18 +568,35 @@ export async function venueHasCommissionsAccess(venueId: string): Promise<boolea
 
 /**
  * Batch version of {@link venueHasCommissionsAccess}: of the given venues, which ones may use
- * commissions (module grant OR tier access). Tier side is the ≤3-query batch resolver; the
- * module side only checks the venues the tier didn't already entitle.
+ * commissions (module grant OR tier access). Tier side is the batch resolver; the module side only
+ * checks the venues the tier didn't already entitle, in bulk (`venuesWithModule`: the same precedence
+ * as `isModuleEnabled`, a constant number of queries instead of one per venue). `repartos`: as in
+ * {@link venuesWithFeatureAccess}.
  */
-export async function venuesWithCommissionsAccess(venueIds: string[]): Promise<Set<string>> {
+export async function venuesWithCommissionsAccess(venueIds: string[], o: { repartos?: Repartos } = {}): Promise<Set<string>> {
   if (venueIds.length === 0) return new Set()
-  const entitled = await venuesWithFeatureAccess(venueIds, 'COMMISSIONS')
+  const entitled = await venuesWithFeatureAccess(venueIds, 'COMMISSIONS', o)
   const rest = venueIds.filter(id => !entitled.has(id))
-  const moduleFlags = await Promise.all(rest.map(id => moduleService.isModuleEnabled(id, MODULE_CODES.COMMISSIONS)))
-  rest.forEach((id, i) => {
-    if (moduleFlags[i]) entitled.add(id)
-  })
+  for (const id of await moduleService.venuesWithModule(rest, MODULE_CODES.COMMISSIONS)) entitled.add(id)
   return entitled
+}
+
+/** «Tener hoy el plan `t`» (regla 2): una fila `PLAN_t` en ventana de acceso o un contrato híbrido de `t` con concesión vigente. */
+const tieneElPlan = (t: BaseTier, now: Date): Prisma.VenueWhereInput => ({
+  OR: [
+    { features: { some: { AND: [activeWindowWhere(now), { feature: { code: `PLAN_${t}` } }] } } },
+    { hybridContracts: { some: { ...contratoDePlanConConcesion(now), planTier: t } } },
+  ],
+})
+
+/**
+ * Los negocios cuyo plan MÁS ALTO hoy es `plan` (Gratis: ni Pro ni Premium), con las mismas vías que {@link planDelNegocio}: cada
+ * negocio cae en uno solo. La vista previa de la oferta (Task 13) cuenta así a cada negocio una vez por función.
+ */
+export function planMasAltoWhere(plan: PlanTier, now: Date): Prisma.VenueWhereInput {
+  if (plan === 'PREMIUM') return tieneElPlan('PREMIUM', now)
+  const sinPremium = { NOT: tieneElPlan('PREMIUM', now) }
+  return plan === 'PRO' ? { AND: [tieneElPlan('PRO', now), sinPremium] } : { AND: [{ NOT: tieneElPlan('PRO', now) }, sinPremium] }
 }
 
 /** IVA rate baked into the inclusive Stripe price. base = gross / (1 + IVA_RATE). */

@@ -1,7 +1,8 @@
 /**
  * La oferta de los planes (Pro y Premium) desde el MCP: leerla, publicar una versión nueva y resolver una pendiente
  * (planes editables B1, Task 10), cuántos se registraron con cada versión y dónde están hoy (B3, `plan_offer_versions`), y quiénes
- * se registraron un día y no terminaron el alta (B3, `signups_left_unfinished`, la misma lista del aviso de cada mañana).
+ * se registraron un día y no terminaron el alta (B3, `signups_left_unfinished`, la misma lista del aviso de cada mañana), y quiénes
+ * ya pagan aparte lo que una versión metió a su plan (F2 Task 13, `plan_offer_paid_apart`).
  *
  * 🔴 SOLO SUPERADMIN, con defensa doble: `registerLaunchCampaignTools` sólo se registra para superadmin y cada manejador lo vuelve a
  * comprobar. Es la oferta de PLATAFORMA (lo que se le cobra a todos los negocios), no datos de un local.
@@ -27,6 +28,7 @@ import {
 } from '@/services/billing/planOfferPublisher'
 import { brutoDeNeto, type PlanOfferDefinition, type PlanOfferInput, type PlanPagado } from '@/services/billing/planOffer'
 import { versionesConResultados, type PlanVisto, type VersionConResultados } from '@/services/billing/planOfferVersionsReport'
+import { pagadasAparteDeLaVersion } from '@/services/billing/planOfferImpacto'
 import { altasAMediasDelDia } from '@/services/superadmin/altasAMedias.service'
 import { addDays, todayInMexico } from '@/services/superadmin/platform-charges/schedule'
 
@@ -204,6 +206,26 @@ export function registerPlanOfferTools(server: McpServer, scope: McpScope): void
       if (!scope.isSuperAdmin) return forbidden()
       const r = await versionesConResultados({ page: page ?? 1 })
       return text({ ok: true, comoSeCuenta: COMO_SE_CUENTA, ...r, versiones: r.versiones.map(versionEnPesos) })
+    },
+  )
+
+  server.tool(
+    'plan_offer_paid_apart',
+    'Los negocios que ya pagan APARTE (una suscripción suelta en Stripe, aunque esté suspendida o vencida, o un contrato híbrido de una sola función) una función que una versión publicada de la oferta metió a su plan actual (Gratis incluido). Cada cobro se confirma en Stripe al momento: una suscripción cancelada o vencida sin pagar no cuenta; una con el pago atrasado sí; si Stripe no contesta, sale con sinConfirmar. Por default la versión vigente, comparada con la publicada antes de ella; con version, esa. Trae, por función y plan, cuántos son, y la lista de negocios, 50 por página. Nada se cancela ni se devuelve solo: soporte quita ese cobro a mano. Sólo lectura. Sólo para Avoqado.',
+    {
+      version: z.number().int().min(1).max(100_000).optional().describe('Número de la versión publicada; por default la vigente'),
+      page: z.number().int().min(1).max(100_000).optional().describe('Página de 50 negocios; la 1 por default'),
+    },
+    async ({ version, page }) => {
+      if (!scope.isSuperAdmin) return forbidden()
+      try {
+        return text({ ok: true, ...(await pagadasAparteDeLaVersion({ version, page: page ?? 1 })) })
+      } catch (error) {
+        const e = error as { isOperational?: boolean; code?: string; message?: string }
+        if (e?.isOperational === true && e.code === 'PLAN_OFFER_VERSION_NOT_FOUND')
+          return text({ ok: false, error: e.message, codigo: e.code })
+        throw error
+      }
     },
   )
 

@@ -63,6 +63,13 @@ jest.mock('@/services/access/repartosDeLaOferta', () => ({
   ...jest.requireActual('@/services/access/repartosDeLaOferta'),
   olvidarRepartos: (...a: unknown[]) => mockOlvidar(...a),
 }))
+// F2 Task 13: lo que lee negocios (acceso efectivo y Stripe) tiene su prueba contra Postgres
+// (plan-offer.vista-previa-funciones.integration); aquí se simula y se prueba el cableado de la vista previa.
+const mockImpacto = jest.fn()
+jest.mock('@/services/billing/planOfferImpacto', () => ({
+  ...jest.requireActual('@/services/billing/planOfferImpacto'),
+  impactoEnLosNegocios: (...a: unknown[]) => mockImpacto(...a),
+}))
 
 import logger from '@/config/logger'
 import { ofertaVigente, repartoDeDefinicion, tomarCandadoDeLaOferta } from '@/services/billing/planOffer'
@@ -74,7 +81,8 @@ import {
   reintentarPublicacion,
   vistaPreviaDeLaOferta,
 } from '@/services/billing/planOfferPublisher'
-import { TOPE_DE_PROMOCIONES } from '@/services/billing/planOfferPreview'
+import { CUESTAN_A_AVOQADO, TOPE_DE_PROMOCIONES } from '@/services/billing/planOfferPreview'
+import { CODIGOS_EDITABLES, REPARTO_V1 } from '@/services/access/repartoDePlanes'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { crearBaseDePrueba, pausa, vueltas, type BaseDePrueba } from '@tests/__helpers__/planOfferFakeDb'
 import { compileHybridPublication } from '@/services/launchCampaigns/hybridOffer.service'
@@ -231,6 +239,7 @@ beforeEach(() => {
   mockRotas.mockReset().mockResolvedValue([])
   mockRegla.mockReset().mockResolvedValue(undefined)
   mockRunNow.mockReset().mockResolvedValue(null)
+  mockImpacto.mockReset().mockResolvedValue({ conservan: [], pierden: [], pagadasAparte: [] })
 })
 
 afterEach(() => {
@@ -1111,7 +1120,36 @@ describe('estadoDeLaOferta', () => {
       interruptor: { prendido: true, desde: null, actualizadoPor: null, faltan: [] },
       nombresEnStripe: { PRO: 'pendiente' },
       destinatarios: [],
+      funcionesEditables: expect.any(Array),
     })
+  })
+
+  it('F2 Task 13: funcionesEditables trae cada editable con nombre, categoría, si le cuesta a Avoqado, precio suelto y dependencias', async () => {
+    base.sembrar('hybridCampaign', {
+      id: 'list_reservas',
+      purpose: 'LIST',
+      listProductKey: 'FEATURE:RESERVATIONS',
+      status: 'ACTIVE',
+      currentPublicationId: 'pub_reservas',
+    })
+    base.sembrar('hybridCampaign', {
+      id: 'list_lealtad',
+      purpose: 'LIST',
+      listProductKey: 'FEATURE:LOYALTY_PROGRAM',
+      status: 'PAUSED',
+      currentPublicationId: 'pub_lealtad',
+    })
+    const { funcionesEditables } = await estadoDeLaOferta()
+    expect(funcionesEditables.map(f => f.code)).toEqual([...CODIGOS_EDITABLES])
+    const de = (code: string) => funcionesEditables.find(f => f.code === code)!
+    expect(de('RESERVATIONS')).toMatchObject({ precioSuelto: true, leCuestaAAvoqado: false, dependeDe: [] })
+    // Pausada no está en venta.
+    expect(de('LOYALTY_PROGRAM').precioSuelto).toBe(false)
+    expect(de('AGGREGATOR_PASSES').dependeDe).toEqual(['RESERVATIONS'])
+    // La lista explícita y la categoría `ai`.
+    for (const code of CUESTAN_A_AVOQADO) expect(de(code).leCuestaAAvoqado).toBe(true)
+    for (const f of funcionesEditables.filter(x => x.category === 'ai')) expect(f.leCuestaAAvoqado).toBe(true)
+    expect(de('CFDI')).toMatchObject({ name: expect.any(String), category: expect.any(String) })
   })
 
   it('M7: la pendiente se lee en la misma consulta del puntero; una que ya no está PREPARING sale como null', async () => {
@@ -1207,3 +1245,101 @@ function sembrarHoyDeNuevo() {
   for (const tabla of Object.values(base.tablas)) tabla.clear()
   sembrarHoy()
 }
+
+describe('F2 Task 13: la vista previa de las funciones', () => {
+  /** INVENTORY_TRACKING entra a Pro y PROMOTIONS sale de Pro (sólo funciones). */
+  const soloFunciones = () =>
+    entrada({ PRO: { features: [...REPARTO_V1.PRO.filter(c => c !== 'PROMOTIONS'), 'INVENTORY_TRACKING'] } as any })
+  /** RESERVATIONS y GOOGLE_REVIEW_REDIRECT a Gratis (ya están en Pro y Premium). */
+  const aGratis = (...codes: string[]) => entrada({ FREE: { displayName: 'Gratis', features: codes } as any })
+
+  it('sin cambios o sólo de precio: ni `funciones` ni `listasQueSeRecompilan`, y no se leen negocios', async () => {
+    for (const e of [entrada(), entrada({ PRO: PRO_MENSUAL_NUEVO })]) {
+      const vista = await vistaPreviaDeLaOferta(e)
+      expect(vista).not.toHaveProperty('funciones')
+      expect(vista).not.toHaveProperty('listasQueSeRecompilan')
+    }
+    // El precio de Pro sí recompila su lista: se sigue anunciando en preciosNuevos, como antes.
+    expect((await vistaPreviaDeLaOferta(entrada({ PRO: PRO_MENSUAL_NUEVO }))).preciosNuevos).toEqual(['PRO:monthly'])
+    expect(mockImpacto).not.toHaveBeenCalled()
+  })
+
+  it('🔴 Ruling de 12c: sólo funciones → una lista que se recompila con lo que entra y sale; preciosNuevos igual que antes', async () => {
+    const vista = await vistaPreviaDeLaOferta(soloFunciones())
+    expect(vista.listasQueSeRecompilan).toEqual([{ plan: 'PRO', motivo: { entran: ['INVENTORY_TRACKING'], salen: ['PROMOTIONS'] } }])
+    expect(vista.preciosNuevos).toEqual(['PRO:monthly'])
+    // Precio y funciones a la vez: la lista sale con su motivo y el precio del plan sigue en preciosNuevos.
+    const ambos = await vistaPreviaDeLaOferta(
+      entrada({ PRO: { ...PRO_MENSUAL_NUEVO, features: [...REPARTO_V1.PRO, 'INVENTORY_TRACKING'] } as any }),
+    )
+    expect(ambos.listasQueSeRecompilan).toEqual([{ plan: 'PRO', motivo: { entran: ['INVENTORY_TRACKING'], salen: [] } }])
+    expect(ambos.preciosNuevos).toEqual(['PRO:monthly'])
+  })
+
+  it('con funciones que cambian: porPlan, sinPlan, destacadas que se mueven y lo que leyó de los negocios', async () => {
+    mockImpacto.mockResolvedValue({
+      conservan: [{ plan: 'PRO', code: 'PROMOTIONS', negocios: 12 }],
+      pierden: [{ plan: 'PRO', code: 'PROMOTIONS', negocios: 3 }],
+      pagadasAparte: [{ code: 'INVENTORY_TRACKING', plan: 'PRO', total: 1, negocios: [{ venueId: 'v1', nombre: 'Un negocio' }] }],
+    })
+    const vista = await vistaPreviaDeLaOferta(soloFunciones())
+    const porPlan = [{ plan: 'PRO', gana: ['INVENTORY_TRACKING'], pierde: ['PROMOTIONS'] }]
+    expect(vista.funciones).toMatchObject({
+      porPlan,
+      conservan: [{ plan: 'PRO', code: 'PROMOTIONS', negocios: 12 }],
+      pierden: [{ plan: 'PRO', code: 'PROMOTIONS', negocios: 3 }],
+      pagadasAparte: [{ code: 'INVENTORY_TRACKING', plan: 'PRO', total: 1 }],
+      sinPlan: [],
+    })
+    expect(vista.funciones?.destacadasQueSeMueven).toEqual(
+      expect.arrayContaining([
+        { giro: 'restaurants', code: 'PROMOTIONS', de: 'PRO', a: 'PREMIUM' },
+        { giro: 'restaurants', code: 'INVENTORY_TRACKING', de: 'PREMIUM', a: 'PRO' },
+      ]),
+    )
+    expect(vista.funciones).not.toHaveProperty('basicoDejaDeVenderse')
+    // Recibe sólo los planes que cambian y el reparto de la entrada.
+    expect(mockImpacto).toHaveBeenCalledWith(porPlan, expect.objectContaining({ PRO: expect.arrayContaining(['INVENTORY_TRACKING']) }))
+    // Nada se escribió.
+    expect(base.llamadas.filter(l => ['create', 'update', 'updateMany'].includes(l.metodo))).toEqual([])
+  })
+
+  it('🔴 Ruling de 12a: lo que entra a Gratis y trae el Básico en venta avisa que el Básico ya no se podrá vender a un Gratis', async () => {
+    // Sin Básico en venta: no hay aviso.
+    expect((await vistaPreviaDeLaOferta(aGratis('RESERVATIONS'))).funciones).not.toHaveProperty('basicoDejaDeVenderse')
+
+    base.sembrar('hybridCampaign', {
+      id: 'list_basico',
+      purpose: 'LIST',
+      listProductKey: 'PLAN:BASICO',
+      slug: 'plan-basico',
+      status: 'ACTIVE',
+      currentPublicationId: 'pub_basico',
+    })
+    base.sembrar('hybridOfferPublication', {
+      id: 'pub_basico',
+      campaignId: 'list_basico',
+      name: 'Plan Básico',
+      definition: {
+        schemaVersion: 1,
+        kind: 'FEATURES',
+        basicPlan: true,
+        featureCodes: ['LOYALTY_PROGRAM', 'RESERVATIONS'],
+        terms: {
+          currency: 'MXN',
+          interval: 'MONTHLY',
+          price: 499,
+          taxIncluded: true,
+          promotionCycles: null,
+          renewal: { kind: 'SAME_PRICE' },
+        },
+      },
+      includedFeatureCodes: ['LOYALTY_PROGRAM', 'RESERVATIONS'],
+    })
+    const vista = await vistaPreviaDeLaOferta(aGratis('GOOGLE_REVIEW_REDIRECT', 'RESERVATIONS'))
+    expect(vista.funciones?.porPlan).toEqual([{ plan: 'FREE', gana: ['GOOGLE_REVIEW_REDIRECT', 'RESERVATIONS'], pierde: [] }])
+    expect(vista.funciones?.basicoDejaDeVenderse).toEqual({ codes: ['RESERVATIONS'] })
+    // Lo que entra a Gratis y el Básico no trae: sin aviso.
+    expect((await vistaPreviaDeLaOferta(aGratis('GOOGLE_REVIEW_REDIRECT'))).funciones).not.toHaveProperty('basicoDejaDeVenderse')
+  })
+})

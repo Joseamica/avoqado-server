@@ -11,7 +11,12 @@ import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 import AppError, { BadRequestError, ConflictError } from '../../errors/AppError'
 import { promotionsBrokenByList, type RuleViolation } from '../launchCampaigns/hybridPriceRule'
-import { listaDelPlanSeRecompila, type DatosDeLaListaDelPlan } from '../launchCampaigns/hybridListPrice.service'
+import { diferenciaDeLaListaDelPlan, type DatosDeLaListaDelPlan } from '../launchCampaigns/hybridListPrice.service'
+import { HYBRID_DEPENDENCIES } from '../launchCampaigns/hybridDependencies'
+import { CODIGOS_EDITABLES, planMinimoDe, type PlanTier } from '../access/repartoDePlanes'
+import { FEATURE_CATALOG, type FeatureCategoryKey } from '../../config/featureCatalog'
+import { DESTACADAS_POR_GIRO, type GiroDestacado } from '../../config/destacadasPorGiro'
+import { diferenciaPorPlan, impactoEnLosNegocios, type Alcance, type CambioDelPlan, type PagadaAparte } from './planOfferImpacto'
 import { getDestinatariosDelAlta } from '../superadmin/platformSettings.service'
 import { estadoDelInterruptor } from './interruptorPlanesEditables'
 import {
@@ -62,6 +67,42 @@ export interface VistaPrevia {
   conservanSuPrecio: Record<Ranura, number>
   /** Vacío al responder: con problemas, la vista previa responde 400 `PLAN_OFFER_INVALID`, igual que publicar. */
   problemas: { path: string; message: string }[]
+  /** Task 13: a quién le tocan las funciones que cambian. Ausente cuando las listas no cambian. */
+  funciones?: FuncionesDeLaVistaPrevia
+  /**
+   * Task 13 (Ruling de 12c): las listas híbridas `PLAN:*` que publicar recompila porque su COMPOSICIÓN cambia (misma regla que
+   * `prepararListaDelPlan`), con lo que entra y sale frente a la publicación en venta. Su precio nuevo va en `preciosNuevos` (el
+   * mensual del plan); una recompilación sólo por precio o nombre no sale aquí (ya está en `cambios`). Ausente si ninguna.
+   */
+  listasQueSeRecompilan?: { plan: PlanPagado; motivo: { entran: string[]; salen: string[] } }[]
+}
+
+export interface FuncionesDeLaVistaPrevia {
+  /** Sólo los planes con cambios. */
+  porPlan: CambioDelPlan[]
+  /** Por cada (plan, función) que sale: los negocios cuyo plan más alto es ése, con su acceso efectivo antes y después. */
+  conservan: Alcance[]
+  pierden: Alcance[]
+  /** Quienes ya pagan aparte lo que entra a su plan actual (≤ 200 nombres en total; el resto, `plan_offer_paid_apart`). */
+  pagadasAparte: PagadaAparte[]
+  /** Lo que algún plan traía y ya ningún plan trae. */
+  sinPlan: string[]
+  /** Destacadas de la página de precios cuyo plan mínimo cambia (`null` = ningún plan). */
+  destacadasQueSeMueven: { giro: GiroDestacado; code: string; de: PlanTier | null; a: PlanTier | null }[]
+  /** Ruling de 12a: lo que entra a Gratis y ya trae el Plan Básico en venta (a un Gratis ya no se le podría vender el Básico). */
+  basicoDejaDeVenderse?: { codes: string[] }
+}
+
+/** Una función que el editor puede mover entre planes (Task 13). */
+export interface FuncionEditable {
+  code: string
+  name: string
+  category: FeatureCategoryKey
+  /** Tokens o timbres que paga Avoqado: {@link CUESTAN_A_AVOQADO} o la categoría `ai`. */
+  leCuestaAAvoqado: boolean
+  /** Tiene precio suelto en venta (su lista `FEATURE:<code>` activa con publicación). */
+  precioSuelto: boolean
+  dependeDe: string[]
 }
 
 export interface EstadoDeLaOferta {
@@ -80,6 +121,8 @@ export interface EstadoDeLaOferta {
   nombresEnStripe: unknown
   /** Los destinatarios de los avisos internos (Task 9): `PlatformSettings.avisosDelAltaCorreos`, `[]` sin renglón. */
   destinatarios: string[]
+  /** Task 13: las funciones que el editor puede mover, en el orden de `CODIGOS_EDITABLES`. */
+  funcionesEditables: FuncionEditable[]
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -162,11 +205,20 @@ export const datosDeLaListaDelPlan = (definition: PlanOfferDefinition, tier: Pla
   reparto: repartoDeDefinicion(definition),
 })
 
-/** Ruling 6: las ranuras con un precio nuevo en Stripe al publicar `nueva`: las que cambian y el mensual de cada lista que se recompila. */
-async function preciosNuevosAlPublicar(nueva: PlanOfferDefinition, vigente: PlanOfferDefinition): Promise<Ranura[]> {
+/**
+ * Ruling 6: las ranuras con un precio nuevo en Stripe al publicar `nueva` (las que cambian y el mensual de cada lista que se
+ * recompila) y, aparte (Task 13), las listas que se recompilan por su composición, con lo que entra y sale.
+ */
+async function preciosYListasAlPublicar(nueva: PlanOfferDefinition, vigente: PlanOfferDefinition) {
   const nuevas = new Set<Ranura>(ranurasQueCambian(nueva, vigente))
-  for (const tier of PLANES) if (await listaDelPlanSeRecompila(tier, datosDeLaListaDelPlan(nueva, tier))) nuevas.add(`${tier}:monthly`)
-  return RANURAS.filter(r => nuevas.has(r))
+  const listas: NonNullable<VistaPrevia['listasQueSeRecompilan']> = []
+  for (const tier of PLANES) {
+    const { seRecompila, entran, salen } = await diferenciaDeLaListaDelPlan(tier, datosDeLaListaDelPlan(nueva, tier))
+    if (!seRecompila) continue
+    nuevas.add(`${tier}:monthly`)
+    if (entran.length || salen.length) listas.push({ plan: tier, motivo: { entran, salen } })
+  }
+  return { preciosNuevos: RANURAS.filter(r => nuevas.has(r)), listasQueSeRecompilan: listas }
 }
 
 /**
@@ -268,6 +320,82 @@ export async function promocionesQueRompe(nueva: PlanOfferDefinition): Promise<R
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
+// Las funciones (Task 13)
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** Las que le cuestan a Avoqado por nombre (Codex r2 N7); además, toda la categoría `ai`. */
+export const CUESTAN_A_AVOQADO: readonly string[] = ['CFDI', 'UPSELL_AI', 'AI_ASSISTANT_BUBBLE']
+
+/** El catálogo de lo editable para la tabla del editor, con una consulta acotada para saber cuáles tienen precio suelto en venta. */
+async function funcionesEditables(): Promise<FuncionEditable[]> {
+  const listas = await prisma.hybridCampaign.findMany({
+    where: {
+      purpose: 'LIST',
+      status: 'ACTIVE',
+      currentPublicationId: { not: null },
+      listProductKey: { in: CODIGOS_EDITABLES.map(c => `FEATURE:${c}`) },
+    },
+    select: { listProductKey: true },
+    take: CODIGOS_EDITABLES.length,
+  })
+  const conPrecio = new Set(listas.map(l => l.listProductKey))
+  return CODIGOS_EDITABLES.map(code => {
+    const e = FEATURE_CATALOG.find(x => x.featureCode === code && x.offering === 'CONFIGURABLE')!
+    return {
+      code,
+      name: e.name,
+      category: e.category,
+      leCuestaAAvoqado: CUESTAN_A_AVOQADO.includes(code) || e.category === 'ai',
+      precioSuelto: conPrecio.has(`FEATURE:${code}`),
+      dependeDe: [...(HYBRID_DEPENDENCIES[code] ?? [])],
+    }
+  })
+}
+
+/** Lo que entra a Gratis y ya trae el Plan Básico en venta. Leerlo nunca tumba la vista previa: sin Básico o sin poder leerlo, nada. */
+async function basicoQueDejaDeVenderse(entranAGratis: string[]): Promise<{ codes: string[] } | undefined> {
+  if (!entranAGratis.length) return undefined
+  try {
+    // Import diferido (como `avisosDelBasico`): el catálogo híbrido sólo se carga si algo entra a Gratis.
+    const { getPublicBasicPlan } = await import('../launchCampaigns/hybridCampaign.service')
+    const basico = await getPublicBasicPlan()
+    const codes = basico ? entranAGratis.filter(c => basico.featureCodes.includes(c)) : []
+    return codes.length ? { codes } : undefined
+  } catch (error) {
+    logger.warn('planOfferPreview: no se pudo leer el Plan Básico para la vista previa; va sin su aviso', {
+      error: error instanceof Error ? error.message : String(error),
+    })
+    return undefined
+  }
+}
+
+/** `funciones` de la vista previa: ausente si ninguna lista cambia. */
+async function funcionesDeLaVistaPrevia(
+  vigente: PlanOfferDefinition,
+  nueva: PlanOfferDefinition,
+): Promise<FuncionesDeLaVistaPrevia | undefined> {
+  const antes = repartoDeDefinicion(vigente)
+  const despues = repartoDeDefinicion(nueva)
+  const porPlan = diferenciaPorPlan(antes, despues).filter(c => c.gana.length || c.pierde.length)
+  if (!porPlan.length) return undefined
+  const destacadasQueSeMueven = (Object.entries(DESTACADAS_POR_GIRO) as [GiroDestacado, readonly string[]][]).flatMap(([giro, codes]) =>
+    codes.flatMap(code =>
+      planMinimoDe(antes, code) === planMinimoDe(despues, code)
+        ? []
+        : [{ giro, code, de: planMinimoDe(antes, code), a: planMinimoDe(despues, code) }],
+    ),
+  )
+  const basico = await basicoQueDejaDeVenderse(porPlan.find(c => c.plan === 'FREE')?.gana ?? [])
+  return {
+    porPlan,
+    ...(await impactoEnLosNegocios(porPlan, despues)),
+    sinPlan: CODIGOS_EDITABLES.filter(code => planMinimoDe(antes, code) !== null && planMinimoDe(despues, code) === null),
+    destacadasQueSeMueven,
+    ...(basico ? { basicoDejaDeVenderse: basico } : {}),
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
 // Leer
 // ---------------------------------------------------------------------------------------------------------------------
 
@@ -347,6 +475,7 @@ export async function estadoDeLaOferta(): Promise<EstadoDeLaOferta> {
       interruptor: await estadoDelInterruptor(),
       nombresEnStripe: puntero?.nombresEnStripe ?? null,
       destinatarios: await getDestinatariosDelAlta(),
+      funcionesEditables: await funcionesEditables(),
     }
   }
   throw desfasada()
@@ -358,11 +487,15 @@ export async function vistaPreviaDeLaOferta(entrada: unknown): Promise<VistaPrev
   const datos = validarEntrada(entrada, vigente.definition)
   const nueva = definicionDesdeEntrada(datos, vigente.definition)
   const campanas = await campanasQueBloquean(prisma, vigente.definition, nueva)
+  const { preciosNuevos, listasQueSeRecompilan } = await preciosYListasAlPublicar(nueva, vigente.definition)
+  const funciones = await funcionesDeLaVistaPrevia(vigente.definition, nueva)
   return {
     cambios: cambiosEntre(vigente.definition, nueva),
-    preciosNuevos: await preciosNuevosAlPublicar(nueva, vigente.definition),
+    preciosNuevos,
     bloqueos: { campanas: campanas.map(({ motivo: _motivo, ...c }) => c), promociones: await promocionesQueRompe(nueva) },
     conservanSuPrecio: await conservanSuPrecio(vigente.definition),
     problemas: [],
+    ...(funciones ? { funciones } : {}),
+    ...(listasQueSeRecompilan.length ? { listasQueSeRecompilan } : {}),
   }
 }

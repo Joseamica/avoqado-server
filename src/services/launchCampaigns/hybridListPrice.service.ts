@@ -479,7 +479,7 @@ function compilarListaDelPlan(tier: PlanPagado, datos: DatosDeLaListaDelPlan) {
 /**
  * The publication on sale already sells what the version brings: same name, same price and (Task 12c) the same composition. If
  * not, publishing the version recompiles the list: a NEW publication (a published one is immutable by trigger) with its own Stripe
- * price. The ONE rule both for `prepararListaDelPlan` and for what the preview announces (`listaDelPlanSeRecompila`).
+ * price. The ONE rule both for `prepararListaDelPlan` and for what the preview announces (`diferenciaDeLaListaDelPlan`).
  */
 function sirveLaEnVenta(
   current: { name: string; definition: Prisma.JsonValue; includedFeatureCodes: string[] },
@@ -497,19 +497,31 @@ function sirveLaEnVenta(
 
 /**
  * The preview (Ruling 6): would publishing a version with these data create a new publication of the plan's list, and so a new
- * Stripe price? Read-only, outside any transaction; the same rule as `prepararListaDelPlan` with nothing linked yet.
+ * Stripe price (`seRecompila`)? Read-only, outside any transaction; the same rule as `prepararListaDelPlan` with nothing linked yet.
+ * Task 13: also WHY in composition, the codes the compiled list adds (`entran`) and drops (`salen`) against the publication on sale
+ * (with nothing on sale everything enters). Price and name are not here: the preview has them in `cambios`.
  */
-export async function listaDelPlanSeRecompila(tier: PlanPagado, datos: DatosDeLaListaDelPlan): Promise<boolean> {
+export async function diferenciaDeLaListaDelPlan(
+  tier: PlanPagado,
+  datos: DatosDeLaListaDelPlan,
+): Promise<{ seRecompila: boolean; entran: string[]; salen: string[] }> {
+  const compiled = compilarListaDelPlan(tier, datos)
   const list = await prisma.hybridCampaign.findFirst({
     where: { purpose: 'LIST', listProductKey: planListKey(tier) },
     select: { currentPublicationId: true },
   })
-  if (!list?.currentPublicationId) return true
-  const current = await prisma.hybridOfferPublication.findUnique({
-    where: { id: list.currentPublicationId },
-    select: { name: true, definition: true, includedFeatureCodes: true },
-  })
-  return !current || !sirveLaEnVenta(current, datos, compilarListaDelPlan(tier, datos))
+  const current = list?.currentPublicationId
+    ? await prisma.hybridOfferPublication.findUnique({
+        where: { id: list.currentPublicationId },
+        select: { name: true, definition: true, includedFeatureCodes: true },
+      })
+    : null
+  if (!current) return { seRecompila: true, entran: [...compiled.includedFeatureCodes], salen: [] }
+  return {
+    seRecompila: !sirveLaEnVenta(current, datos, compiled),
+    entran: compiled.includedFeatureCodes.filter(code => !current.includedFeatureCodes.includes(code)),
+    salen: current.includedFeatureCodes.filter(code => !compiled.includedFeatureCodes.includes(code)).sort(),
+  }
 }
 
 /**
