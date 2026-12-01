@@ -127,7 +127,9 @@ describe('una sola regla: la lista de getUserAccess ES la que usa checkPermissio
       const access = await acceso(rol, permissions, denied)
       const loQueAutorizaCheckPermission = resolveStaffVenuePermissions(
         { role: rol },
-        permissions || denied ? { permissions, deniedPermissions: denied } : null,
+        permissions || denied
+          ? { permissions: permissions ?? [], deniedPermissions: denied ?? [], exactListSeal: null, decidedPermissions: [] }
+          : null,
       )
       expect([...access.corePermissions].sort()).toEqual([...loQueAutorizaCheckPermission].sort())
     }

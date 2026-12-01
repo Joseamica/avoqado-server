@@ -10,7 +10,8 @@ import { UpdateAccountDto, RequestPasswordResetDto, ResetPasswordDto } from '../
 import logger from '../../config/logger'
 import * as authService from '../../services/dashboard/auth.service'
 import bcrypt from 'bcrypt'
-import { DEFAULT_PERMISSIONS, getEffectiveRolePermissions } from '../../lib/permissions'
+import { DEFAULT_PERMISSIONS } from '../../lib/permissions'
+import { SELECT_FILA_DE_ROL, efectivosDeFilaParaLaSesionDelPanel } from '../../lib/permisosDelRol'
 import { getRoleDisplayNames, DEFAULT_ROLE_DISPLAY_NAMES } from '../../services/dashboard/venueRoleConfig.dashboard.service'
 import { logAction } from '../../services/dashboard/activity-log.service'
 import { canjearBoletoDeAlta } from '../../services/onboarding/signup.service'
@@ -475,11 +476,7 @@ export const getAuthStatus = async (req: Request, res: Response) => {
       where: {
         venueId: { in: venueIds },
       },
-      select: {
-        venueId: true,
-        role: true,
-        permissions: true,
-      },
+      select: { venueId: true, role: true, ...SELECT_FILA_DE_ROL },
     })
 
     // If SUPERADMIN, fetch ALL venues in the system (including suspended/closed for management)
@@ -737,7 +734,8 @@ export const getAuthStatus = async (req: Request, res: Response) => {
     const enrichedVenues = directVenues.map(venue => {
       const customPerms = customRolePermissions.find(crp => crp.venueId === venue.id && crp.role === venue.role)
 
-      const permissions = getEffectiveRolePermissions(venue.role as StaffRole, customPerms?.permissions as string[] | undefined)
+      // Por el lector único: una lista exacta se lee como es; una fila heredada, como siempre (hz:e255fb63:D3).
+      const permissions = efectivosDeFilaParaLaSesionDelPanel(venue.role as StaffRole, customPerms)
 
       return {
         ...venue,

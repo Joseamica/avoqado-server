@@ -16,6 +16,7 @@ import { type DeviceReceiptPayload, getDeviceReceiptPayloadWithStatus } from '..
 import AppError, { BadRequestError, NotFoundError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
 import { resolveStaffVenuePermissions } from '../../lib/resolveEffectivePermissions'
+import { SELECT_FILA_DE_ROL } from '../../lib/permisosDelRol'
 import { VenuePlanInfo, getVenuePlanInfo } from '../../services/access/basePlan.service'
 import { TpvSettings, getTpvSettings, updateTpvSettings } from '../../services/dashboard/tpv.dashboard.service'
 import { assertSettingsConfigurable, resolveConfigurableSettings } from '../../services/device-capabilities.service'
@@ -72,7 +73,7 @@ async function permisosDeLaSesion(venueId: string, userId: string | undefined): 
     if (!sv.active || sv.staff?.active === false) return []
     const custom = await prisma.venueRolePermission.findUnique({
       where: { venueId_role: { venueId, role: sv.role } },
-      select: { permissions: true, deniedPermissions: true },
+      select: SELECT_FILA_DE_ROL,
     })
     return resolveStaffVenuePermissions(sv, custom)
   } catch (error) {

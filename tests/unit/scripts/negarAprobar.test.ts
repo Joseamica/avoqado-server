@@ -5,6 +5,7 @@
 import { StaffRole } from '@prisma/client'
 
 import { evaluatePermissionList, hasPermission } from '@/lib/permissions'
+import { filaConcede } from '@/lib/permisosDelRol'
 import {
   APPROVE,
   MANUAL_SALES,
@@ -33,10 +34,15 @@ describe('planDenyApprove', () => {
     expect(plan.toCreate).toEqual(['t-sin-fila', 't-solo-admin'])
   })
 
+  it('🔴 una fila en LISTA EXACTA no recibe negaciones: va aparte para quitarle approve como el editor (hz:e255fb63:D3)', () => {
+    const conExacta = planDenyApprove(['t-exacta'], [{ venueId: 't-exacta', role: 'MANAGER', deniedPermissions: [], exacta: true }])
+    expect(conExacta).toEqual({ toCreate: [], toUpdate: [], alreadyDenied: [], exactas: ['t-exacta'] })
+  })
+
   it('la tienda donde ya está negado no se toca (se puede repetir)', () => {
     expect(plan.alreadyDenied).toEqual(['t-ya-negado'])
     const otraVez = planDenyApprove(['t-ya-negado'], [{ venueId: 't-ya-negado', role: 'MANAGER', deniedPermissions: [APPROVE] }])
-    expect(otraVez).toEqual({ toCreate: [], toUpdate: [], alreadyDenied: ['t-ya-negado'] })
+    expect(otraVez).toEqual({ toCreate: [], toUpdate: [], alreadyDenied: ['t-ya-negado'], exactas: [] })
   })
 
   it('con el resolver real, el MANAGER ya no aprueba pero sigue viendo las ventas', () => {
@@ -76,7 +82,11 @@ describe('managersWithManualSales', () => {
     role,
     permissions,
     deniedPermissions,
+    exactListSeal: null,
+    decidedPermissions: [],
   })
+  // Lo que usa el script: el lector único (hz:e255fb63:D3).
+  const porLaFila = (f: ReturnType<typeof fila>, permiso: string) => filaConcede(StaffRole.MANAGER, f, permiso)
   const persona = (role: string, permissions: string[] | null) => ({ role, permissionSet: permissions ? { permissions } : null })
 
   it('reporta las tiendas cuya fila de MANAGER lo concede (también por comodín) y no la que lo niega', () => {
@@ -87,7 +97,7 @@ describe('managersWithManualSales', () => {
       fila('t-default', 'MANAGER', []), // MANAGER no lo trae por default
       fila('t-otro-rol', 'ADMIN', [MANUAL_SALES]),
     ]
-    expect(managersWithManualSales(filas, [], hasPermission, evaluatePermissionList).venueIds).toEqual(['t-agrega', 't-comodin'])
+    expect(managersWithManualSales(filas, [], porLaFila, evaluatePermissionList).venueIds).toEqual(['t-agrega', 't-comodin'])
   })
 
   it('reporta al MANAGER cuyo PermissionSet lo concede; sin conjunto u otro rol, no', () => {
@@ -98,6 +108,6 @@ describe('managersWithManualSales', () => {
       persona('MANAGER', null),
       persona('WAITER', [MANUAL_SALES]),
     ]
-    expect(managersWithManualSales([], personas, hasPermission, evaluatePermissionList).withSet).toEqual(personas.slice(0, 2))
+    expect(managersWithManualSales([], personas, porLaFila, evaluatePermissionList).withSet).toEqual(personas.slice(0, 2))
   })
 })

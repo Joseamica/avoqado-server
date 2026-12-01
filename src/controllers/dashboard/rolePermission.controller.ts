@@ -72,7 +72,7 @@ export async function getRolePermissions(req: Request, res: Response, next: Next
 export async function updateRolePermissions(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const { venueId, role } = req.params
-    const { permissions, deniedPermissions } = req.body
+    const { permissions, deniedPermissions, cambios } = req.body
     const modifiedById = req.authContext?.userId
     // Use the role RESOLVED for :venueId by checkPermission('settings:manage'),
     // NOT the raw JWT role — the JWT role may belong to a different venue, which
@@ -89,14 +89,33 @@ export async function updateRolePermissions(req: Request, res: Response, next: N
       return
     }
 
-    if (!permissions || !Array.isArray(permissions)) {
-      res.status(400).json({ error: 'permissions array is required' })
-      return
-    }
-
     // Validate role enum
     if (!Object.values(StaffRole).includes(role as StaffRole)) {
       res.status(400).json({ error: 'Invalid role' })
+      return
+    }
+
+    // El editor de casillas manda SÓLO lo que cambió (`cambios`) y el SERVIDOR lo aplica sobre lo guardado
+    // (tarjeta hz:e255fb63:D3). Campo nuevo y opcional: un panel viejo sigue mandando `permissions`.
+    if (permissions === undefined && cambios !== undefined) {
+      const sonTextos = (v: unknown): v is string[] => Array.isArray(v) && v.every(x => typeof x === 'string')
+      if (!sonTextos(cambios?.marcar) || !sonTextos(cambios?.desmarcar)) {
+        res.status(400).json({ error: 'cambios.marcar y cambios.desmarcar deben ser listas de permisos' })
+        return
+      }
+      const result = await rolePermissionService.guardarCambiosDeCasillas(
+        venueId,
+        role as StaffRole,
+        { marcar: cambios.marcar, desmarcar: cambios.desmarcar },
+        modifiedById,
+        modifierRole as StaffRole,
+      )
+      res.status(200).json({ success: true, message: 'Role permissions updated successfully', data: result })
+      return
+    }
+
+    if (!permissions || !Array.isArray(permissions)) {
+      res.status(400).json({ error: 'permissions array is required' })
       return
     }
 

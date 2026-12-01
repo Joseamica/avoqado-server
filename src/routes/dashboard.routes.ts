@@ -10070,14 +10070,19 @@ router.get(
  *         application/json:
  *           schema:
  *             type: object
- *             required:
- *               - permissions
+ *             description: Manda `permissions` (lista completa, paneles viejos) o `cambios` (sólo las casillas que se movieron).
  *             properties:
  *               permissions:
  *                 type: array
  *                 items:
  *                   type: string
  *                 example: ["menu:read", "menu:create", "orders:read"]
+ *               cambios:
+ *                 type: object
+ *                 description: El SERVIDOR los aplica sobre lo guardado del rol (tarjeta hz:e255fb63:D3).
+ *                 properties:
+ *                   marcar: { type: array, items: { type: string } }
+ *                   desmarcar: { type: array, items: { type: string } }
  *     responses:
  *       200:
  *         description: Permissions updated successfully

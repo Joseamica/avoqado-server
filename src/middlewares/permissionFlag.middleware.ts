@@ -18,7 +18,8 @@
 
 import { NextFunction, Request, Response } from 'express'
 import logger from '../config/logger'
-import { evaluatePermissionList, hasPermission } from '../lib/permissions'
+import { evaluatePermissionList } from '../lib/permissions'
+import { SELECT_FILA_DE_ROL, filaConcede } from '../lib/permisosDelRol'
 import prisma from '../utils/prismaClient'
 import { resolveRequestVenueId, resolveUserRoleForVenue } from './checkPermission.middleware'
 import { esSuperadminReal } from '@/services/access/rolVigente'
@@ -70,15 +71,11 @@ export async function tienePermisoEnElVenue(req: Request, venueId: string, permi
   // Un conjunto de permisos asignado se evalúa tal cual, sin mezclar con los defaults.
   if (permissionSet) return evaluatePermissionList(permissionSet.permissions, permiso)
 
-  const venueRolePermission = await prisma.venueRolePermission.findUnique({
+  const fila = await prisma.venueRolePermission.findUnique({
     where: { venueId_role: { venueId, role: userRole } },
-    select: { permissions: true, deniedPermissions: true },
+    select: SELECT_FILA_DE_ROL,
   })
-
-  const customPermissions = venueRolePermission ? (venueRolePermission.permissions as string[]) : null
-  const deniedPermissions = venueRolePermission ? ((venueRolePermission.deniedPermissions as string[]) ?? null) : null
-
-  return hasPermission(userRole, customPermissions, permiso, deniedPermissions)
+  return filaConcede(userRole, fila, permiso)
 }
 
 /**

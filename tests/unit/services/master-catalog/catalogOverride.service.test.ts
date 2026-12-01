@@ -174,7 +174,7 @@ describe('catalog venue override requests', () => {
     await expect(makePreview()).rejects.toMatchObject({ statusCode: 403, code: 'CATALOG_VENUE_PERMISSION_DENIED' })
     expect(prisma.venueRolePermission.findUnique).toHaveBeenCalledWith({
       where: { venueId_role: { venueId: 'venue-1', role: 'OWNER' } },
-      select: { permissions: true, deniedPermissions: true },
+      select: { permissions: true, deniedPermissions: true, exactListSeal: true, decidedPermissions: true },
     })
   })
 

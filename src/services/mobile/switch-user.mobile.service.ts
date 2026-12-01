@@ -40,6 +40,7 @@ import socketManager from '@/communication/sockets/managers/socketManager'
 import { issueGrant } from '@/services/auth/refreshGrant.service'
 import { refreshGrantExpiry } from './auth.mobile.service'
 import { resolveStaffVenuePermissions } from '../../lib/resolveEffectivePermissions'
+import { SELECT_FILA_DE_ROL } from '../../lib/permisosDelRol'
 import { getRoleDisplayNamesForVenues } from '../dashboard/venueRoleConfig.dashboard.service'
 import * as jwtService from '../../jwt.service'
 import { logAction } from '../dashboard/activity-log.service'
@@ -192,9 +193,9 @@ export async function switchUserByPin(params: SwitchUserParams) {
   // acabar con un conjunto distinto según por dónde entró.
   const customPerms = await prisma.venueRolePermission.findFirst({
     where: { venueId, role: staffVenue.role },
-    select: { permissions: true, deniedPermissions: true },
+    select: SELECT_FILA_DE_ROL,
   })
-  const permissions = resolveStaffVenuePermissions(staffVenue, customPerms as never)
+  const permissions = resolveStaffVenuePermissions(staffVenue, customPerms)
 
   // 🔴 [Auditoría 2026-08-30, P1] RECLAMAR el relevo antes de crear nada. El orden anterior era
   // crear-y-luego-revocar sin mirar el resultado: dos peticiones simultáneas pasaban ambas la
