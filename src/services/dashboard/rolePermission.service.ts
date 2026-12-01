@@ -115,10 +115,8 @@ export async function getAllRolePermissions(venueId: string) {
 
     // Expand wildcards to individual permissions for frontend display. Las casillas se pintan con la MISMA regla con la
     // que se autoriza (también `*:acción`, que `expandWildcards` no abre; Codex v4-r2 #3).
-    // `*:*` también viaja (el editor prende «Todos los permisos» con él y sabe si el rol ya lo tenía; Codex v4-r3 #5).
     const expandedPermissions = [
       ...new Set([
-        ...(rawPermissions.includes('*:*') ? ['*:*'] : []),
         ...expandWildcards(rawPermissions),
         ...getAllIndividualPermissions().filter(p => permissionListGrants(rawPermissions, p)),
       ]),
@@ -133,6 +131,9 @@ export async function getAllRolePermissions(venueId: string) {
       // Campo nuevo y opcional (hz:e255fb63:D3): para cada permiso que el rol tiene, uno que lo necesita. El editor lo usa
       // para bloquear casillas que necesita un permiso que no se edita ahí (p. ej. de PlayTelecom), que el SERVIDOR rechazaría.
       incluidoEn: incluidoEn(expandedPermissions),
+      // Campo nuevo y opcional: el rol tiene `*:*` (el editor prende «Todos los permisos»). No va dentro de `permissions`:
+      // un panel viejo que lo ve ahí rehace la lista con su catálogo y pierde lo que no tiene casilla (Codex v4-r4 #2).
+      accesoTotal: rawPermissions.includes('*:*'),
       isCustom: !!custom,
       modifiedBy: custom?.modifier || null,
       modifiedAt: custom?.updatedAt || null,

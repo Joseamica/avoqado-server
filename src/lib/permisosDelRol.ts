@@ -104,10 +104,16 @@ const fabricas = new Map<StaffRole, string[]>()
 export function fabricaAbierta(role: StaffRole): string[] {
   let f = fabricas.get(role)
   if (!f) {
-    // Abierta del todo, también `*:acción` y comodines de recursos sin catálogo: así un comodín que la fábrica agregue
-    // mañana no revive una pieza que el dueño ya quitó (Codex v4-r3 #3).
-    const abierta = expandWildcards(Array.from(resolvePermissions(DEFAULT_PERMISSIONS[role] ?? [])))
-    f = [...new Set(abierta.flatMap(p => (esComodin(p) ? individualesConocidos().filter(q => permissionListGrants([p], q)) : [p])))]
+    // Abierta del todo contra TODO lo conocido (no sólo el catálogo de casillas): así un comodín que la fábrica agregue
+    // mañana trae también lo que sólo él da (`orders:delete`) y no revive una pieza que el dueño ya quitó (Codex v4-r3 #3,
+    // v4-r4 #6).
+    f = [
+      ...new Set(
+        Array.from(resolvePermissions(DEFAULT_PERMISSIONS[role] ?? [])).flatMap(p =>
+          esComodin(p) ? individualesConocidos().filter(q => permissionListGrants([p], q)) : [p],
+        ),
+      ),
+    ]
     fabricas.set(role, f)
   }
   return f

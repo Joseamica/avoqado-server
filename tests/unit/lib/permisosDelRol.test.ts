@@ -249,6 +249,10 @@ describe('lista exacta: lo que Codex v4-r3 encontró', () => {
     for (const rol of ROLES) expect([rol, fabricaAbierta(rol).filter(p => p.includes('*'))]).toEqual([rol, []])
   })
 
+  it('🔴 (v4-r4 #6) la fábrica abierta trae lo que sólo da su comodín (`orders:delete` del ADMIN)', () => {
+    expect(fabricaAbierta(StaffRole.ADMIN)).toContain('orders:delete')
+  })
+
   it('🔴 (#5) apagar «Todos los permisos» deja sólo lo que el editor dejó marcado', () => {
     const despues = guardar(StaffRole.VIEWER, heredada(['*:*']), { marcar: ['orders:read'], desmarcar: ['*:*'] })
     expect(filaConcede(StaffRole.VIEWER, despues, 'orders:read')).toBe(true)

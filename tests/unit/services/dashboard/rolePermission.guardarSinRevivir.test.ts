@@ -129,7 +129,10 @@ describe('guardarCambiosDeCasillas — lista exacta', () => {
     ] as any)
     prismaMock.staffVenue.groupBy.mockResolvedValue([] as any)
     const admin = (await getAllRolePermissions(VENUE_ID)).find(r => r.role === StaffRole.ADMIN)!
-    expect(admin.permissions).toContain('*:*')
+    expect(admin.accesoTotal).toBe(true)
+    // …sin meter `*:*` en `permissions`: un panel viejo rehace la lista con su catálogo y perdería lo que no tiene casilla
+    expect(admin.permissions).not.toContain('*:*')
+    expect(admin.permissions).toContain('sim-custody:assign-to-promoter')
   })
 
   it('(v4-r2 #5) avisa qué casilla necesita un permiso que el editor no enseña', async () => {
