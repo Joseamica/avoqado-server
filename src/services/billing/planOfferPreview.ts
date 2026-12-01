@@ -216,6 +216,7 @@ async function promocionesConFuncionesQuitadas(
   const pubs = await db.hybridOfferPublication.findMany({
     where: { id: { in: vivas.map(c => c.currentPublicationId!) } },
     select: { id: true, definition: true, includedFeatureCodes: true },
+    take: vivas.length,
   })
   const porId = new Map(pubs.map(p => [p.id, p]))
   const bloquean: Array<CampanaQueBloquea & { motivo: 'FUNCIONES_QUITADAS' }> = []
