@@ -178,18 +178,29 @@ async function ultimaChecadaReciente(
   ahora: Date,
 ): Promise<{ result: 'CLOCKED_IN' | 'CLOCKED_OUT'; at: string } | null> {
   const desde = new Date(ahora.getTime() - CHECADA_REPETIDA_MS)
-  const filas = await db.timeEntry.findMany({
-    where: {
-      staffId,
-      venueId,
-      OR: [
-        { status: { in: [TimeEntryStatus.CLOCKED_IN, TimeEntryStatus.ON_BREAK] }, clockOutTime: null, clockInTime: { gte: desde } },
-        { status: TimeEntryStatus.CLOCKED_OUT, autoClockOut: false, clockOutTime: { gte: desde } },
-      ],
-    },
-    select: { status: true, clockInTime: true, clockOutTime: true },
-    take: 10, // lo de 5 min de una persona en una sucursal
-  })
+  const select = { status: true, clockInTime: true, clockOutTime: true } as const
+  // La entrada abierta más reciente y la salida más reciente, cada una con su orden (r7 #41: pedir N filas sin orden podía
+  // dejar fuera la última); la más nueva de las dos es la última checada.
+  const filas = [
+    ...(await db.timeEntry.findMany({
+      where: {
+        staffId,
+        venueId,
+        status: { in: [TimeEntryStatus.CLOCKED_IN, TimeEntryStatus.ON_BREAK] },
+        clockOutTime: null,
+        clockInTime: { gte: desde },
+      },
+      select,
+      orderBy: { clockInTime: 'desc' },
+      take: 1,
+    })),
+    ...(await db.timeEntry.findMany({
+      where: { staffId, venueId, status: TimeEntryStatus.CLOCKED_OUT, autoClockOut: false, clockOutTime: { gte: desde } },
+      select,
+      orderBy: { clockOutTime: 'desc' },
+      take: 1,
+    })),
+  ]
   let ultima: { result: 'CLOCKED_IN' | 'CLOCKED_OUT'; cuando: Date } | null = null
   for (const f of filas) {
     const evento =

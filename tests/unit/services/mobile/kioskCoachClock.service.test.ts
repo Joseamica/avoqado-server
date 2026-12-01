@@ -358,18 +358,54 @@ describe('checada repetida (r4, dirección del founder: «A», como los relojes 
   it('busca la última checada de ESTA persona en ESTA sucursal, de los últimos 5 min, sin las salidas automáticas u olvidadas', async () => {
     await checar()
 
+    const desde = new Date(AHORA.getTime() - 5 * MIN)
+    const select = { status: true, clockInTime: true, clockOutTime: true }
     expect(prismaMock.timeEntry.findMany).toHaveBeenCalledWith({
       where: {
         staffId: STAFF,
         venueId: VENUE,
-        OR: [
-          { status: { in: ['CLOCKED_IN', 'ON_BREAK'] }, clockOutTime: null, clockInTime: { gte: new Date(AHORA.getTime() - 5 * MIN) } },
-          { status: 'CLOCKED_OUT', autoClockOut: false, clockOutTime: { gte: new Date(AHORA.getTime() - 5 * MIN) } },
-        ],
+        status: { in: ['CLOCKED_IN', 'ON_BREAK'] },
+        clockOutTime: null,
+        clockInTime: { gte: desde },
       },
-      select: { status: true, clockInTime: true, clockOutTime: true },
-      take: 10,
+      select,
+      orderBy: { clockInTime: 'desc' },
+      take: 1,
     })
+    expect(prismaMock.timeEntry.findMany).toHaveBeenCalledWith({
+      where: { staffId: STAFF, venueId: VENUE, status: 'CLOCKED_OUT', autoClockOut: false, clockOutTime: { gte: desde } },
+      select,
+      orderBy: { clockOutTime: 'desc' },
+      take: 1,
+    })
+  })
+
+  it('🔴 r7 #41: con 10 salidas y luego una entrada en los 5 min, la más reciente es la ENTRADA (no una salida vieja)', async () => {
+    // La tabla de mentira contesta como Postgres sin ORDER BY: en el orden en que se guardaron las filas.
+    const salidas = Array.from({ length: 10 }, (_, i) => ({
+      status: 'CLOCKED_OUT',
+      clockInTime: new Date(AHORA.getTime() - (240 - i * 20) * SEG),
+      clockOutTime: new Date(AHORA.getTime() - (230 - i * 20) * SEG),
+    }))
+    const entrada = new Date(AHORA.getTime() - 20 * SEG)
+    const tabla = [...salidas, { status: 'CLOCKED_IN', clockInTime: entrada, clockOutTime: null }]
+    prismaMock.timeEntry.findMany.mockImplementation((async (args: any) => {
+      const w = args.where
+      const cumple = (f: any, r: any) =>
+        r.status.in
+          ? r.status.in.includes(f.status) && f.clockOutTime === null && f.clockInTime >= r.clockInTime.gte
+          : f.status === r.status && f.clockOutTime !== null && f.clockOutTime >= r.clockOutTime.gte
+      let filas = tabla.filter(f => (w.OR ?? [w]).some((r: any) => cumple(f, r)))
+      if (args.orderBy) {
+        const [[campo, dir]] = Object.entries(args.orderBy) as [[string, string]]
+        filas = [...filas].sort((a: any, b: any) => (dir === 'desc' ? -1 : 1) * (a[campo].getTime() - b[campo].getTime()))
+      }
+      return filas.slice(0, args.take).map(({ status, clockInTime, clockOutTime }) => ({ status, clockInTime, clockOutTime }))
+    }) as any)
+    prismaMock.timeEntry.findFirst.mockResolvedValue({ id: 'te-1', status: 'CLOCKED_IN', clockInTime: entrada, notes: null } as any)
+
+    await expect(checar()).resolves.toMatchObject({ result: 'CLOCKED_IN', at: entrada.toISOString(), replayed: true })
+    expect(prismaMock.timeEntry.updateMany).not.toHaveBeenCalled()
   })
 
   it('la regla va bajo el candado de la persona y con la hora tomada ya con el candado', async () => {
