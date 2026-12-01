@@ -8,6 +8,7 @@ import { BadRequestError, NotFoundError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
 import { revokeSessionsForDevice } from '@/services/auth/session.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
+import { screenLockChangeFrom, setScreenLock } from '@/services/devices/screenLock.service'
 
 const LEGACY_CLIENT_METADATA_MAX_LENGTH = 128
 
@@ -393,14 +394,27 @@ export async function getTpvSettings(req: Request<{ tpvId: string }>, res: Respo
 export async function updateTpvSettings(req: Request<{ tpvId: string }>, res: Response, next: NextFunction): Promise<void> {
   try {
     const target = boundTpvSettingsTarget(req)
-    const settingsUpdate = req.body
+    // Bloqueo de pantalla (30-nov): sus campos NO van al JSON de ajustes; los escribe `setScreenLock` (sólo dueño, administrador o
+    // superadmin) ANTES que lo demás, para que un 403 no deje guardada la mitad. Sin ellos, todo sigue como siempre.
+    const { screenLockEnabled, screenLockMinutes, ...settingsUpdate } = req.body ?? {}
+    const staffId = req.authContext?.userId
+    const cambioDelCandado = screenLockChangeFrom({ screenLockEnabled, screenLockMinutes })
+    const candado = cambioDelCandado
+      ? await setScreenLock(target.id, cambioDelCandado, { staffId: staffId as string, venueId: target.venueId }, 'DASHBOARD')
+      : null
 
-    const updatedSettings = await tpvDashboardService.updateTpvSettings(target.id, settingsUpdate, {
-      venueId: target.venueId,
-      staffId: req.authContext?.userId,
-    })
+    const updatedSettings =
+      !candado || Object.keys(settingsUpdate).length > 0
+        ? await tpvDashboardService.updateTpvSettings(target.id, settingsUpdate, { venueId: target.venueId, staffId })
+        : await tpvDashboardService.getTpvSettings(target.id, { venueId: target.venueId })
 
-    res.status(200).json(updatedSettings)
+    res
+      .status(200)
+      .json(
+        candado
+          ? { ...updatedSettings, screenLockEnabled: candado.screenLockEnabled, screenLockMinutes: candado.screenLockMinutes }
+          : updatedSettings,
+      )
   } catch (error) {
     next(error)
   }

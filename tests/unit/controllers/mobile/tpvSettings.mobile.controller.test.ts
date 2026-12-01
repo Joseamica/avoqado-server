@@ -527,12 +527,12 @@ describe('mobile display-mode delivery and compatible ACK', () => {
     })
   })
 
-  it('GET binds only by normalized X-Device-ID + venue + POS_ANDROID and returns the server terminal id', async () => {
+  it('GET binds only by normalized X-Device-ID + venue + POS (ANDROID or WINDOWS) and returns the server terminal id', async () => {
     const response = await request(makeRouteApp()).get(`/api/v1/mobile/venues/${venueId}/display-mode-request`).set(routeAuthHeaders())
 
     expect(response.status).toBe(200)
     expect(prismaMock.terminal.findFirst).toHaveBeenCalledWith({
-      where: { venueId, deviceUid, type: 'POS_ANDROID' },
+      where: { venueId, deviceUid, type: { in: ['POS_ANDROID', 'POS_DESKTOP'] } },
       select: POLL_TERMINAL_SELECT,
     })
     expect(response.body.data.terminalId).toBe(terminalId)
@@ -717,7 +717,7 @@ describe('getVenueTpvSettings (mobile) — qué ajustes puede cambiar ESTE apara
    * tipo de aparato gana o pierde un ajuste, no hace falta publicar un APK.
    */
   it.each([
-    ['POS_ANDROID', ['showReviewScreen', 'showTipScreen', 'tipSuggestions']],
+    ['POS_ANDROID', ['showReviewScreen', 'showTipScreen', 'tipSuggestions', 'screenLockEnabled', 'screenLockMinutes']],
     ['POS_IOS', ['showReviewScreen', 'showTipScreen', 'tipSuggestions']],
     ['KDS', []],
   ] as const)('una ficha %s recibe exactamente sus ajustes configurables', async (type, expected) => {

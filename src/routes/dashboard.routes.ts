@@ -5533,6 +5533,12 @@ router.get(
  *                   maximum: 100
  *               requirePinLogin:
  *                 type: boolean
+ *               screenLockEnabled:
+ *                 type: boolean
+ *                 description: Bloqueo de pantalla con PIN (sólo POS_ANDROID y POS_DESKTOP). Sólo dueño, administrador o superadmin (403 si no)
+ *               screenLockMinutes:
+ *                 type: integer
+ *                 enum: [1, 2, 5, 10]
  *     responses:
  *       200:
  *         description: Settings updated successfully

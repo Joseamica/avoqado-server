@@ -56,6 +56,8 @@ const binding = (over: Record<string, unknown> = {}) => ({
   canCheckoutAreaTickets: false,
   canDeliverAreaTickets: false,
   customerDisplayInverted: false,
+  screenLockEnabled: false,
+  screenLockMinutes: 2,
   ...over,
 })
 const terminalDeLaLista = {
@@ -163,12 +165,15 @@ describe('/settings — la huella', () => {
     expect(r.body.data).not.toHaveProperty('fingerprints')
   })
 
-  it('aparato sin versión reportada: sin firmas ni huella', async () => {
+  // Bloqueo de pantalla (30-nov): la huella de ajustes ya no exige versión de la pantalla del cliente (una PC de WINDOWS de un
+  // solo monitor no la reporta y tiene que enterarse del candado). El bloque de la pantalla del cliente sigue sin salir.
+  it('🔴 aparato sin versión reportada: CON huella de ajustes, sin bloque de la pantalla del cliente', async () => {
     prismaMock.terminal.findFirst.mockResolvedValue(binding({ customerDisplayDesignVersion: null }) as any)
     const r = res()
     await getVenueTpvSettings(req('dev-1'), r, jest.fn() as NextFunction)
-    expect(readVenueSignaturesMock).not.toHaveBeenCalled()
-    expect(r.body.data).not.toHaveProperty('fingerprints')
+    expect(r.body.data.fingerprints).toEqual({ settings: expect.stringMatching(/^[0-9a-f]{32}$/) })
+    expect(r.body.data.componentsStatus.customerDisplay).toBe('not_applicable')
+    expect(r.body.data).not.toHaveProperty('customerDisplay')
   })
 
   it('DD3: cada campo del aparato que entrega deviceTerminal está en la huella (salvo el id y lo que sale del tipo)', async () => {
@@ -189,7 +194,13 @@ describe('/settings — componentsStatus', () => {
   it('todo bien: ok en los cuatro, y el bloque de la pantalla del cliente', async () => {
     const r = res()
     await getVenueTpvSettings(req('dev-1'), r, jest.fn() as NextFunction)
-    expect(r.body.data.componentsStatus).toEqual({ receipt: 'ok', plan: 'ok', promotionsPanel: 'ok', customerDisplay: 'ok' })
+    expect(r.body.data.componentsStatus).toEqual({
+      receipt: 'ok',
+      plan: 'ok',
+      promotionsPanel: 'ok',
+      customerDisplay: 'ok',
+      screenLock: 'ok',
+    })
     expect(r.body.data.customerDisplay).toEqual({ terminalId: 't1', ficha: { fingerprint: 'f' }, imageOrigins: ['https://x'] })
   })
 
@@ -250,5 +261,115 @@ describe('/settings — componentsStatus', () => {
     expect(r.body.data.componentsStatus.customerDisplay).toBe('failed')
     expect(r.body.data).not.toHaveProperty('customerDisplay')
     expect(r.body.data.settings).toEqual({ showTipScreen: true })
+  })
+})
+
+/**
+ * Bloqueo de pantalla con PIN (30-nov): `/settings` entrega el candado SÓLO al aparato exacto (`X-Device-Id`, POS_ANDROID o
+ * POS_DESKTOP), con la versión del PIN de quien tiene la sesión. Nunca el de otra terminal (el respaldo de `settings`).
+ */
+describe('/settings — bloqueo de pantalla', () => {
+  const conSesion = (deviceUid?: string, userId = 'staff-1') =>
+    ({ ...req(deviceUid), authContext: { userId, venueId: VENUE } }) as unknown as Request
+  const filaDelPin = {
+    id: 'sv-1',
+    pinVersion: 3,
+    pin: '1234',
+    role: 'CASHIER',
+    active: true,
+    permissionSetId: null,
+    permissionSet: null,
+    staff: { active: true },
+  }
+
+  beforeEach(() => {
+    prismaMock.staffVenue.findUnique.mockResolvedValue(filaDelPin as any)
+    prismaMock.venueRolePermission.findUnique.mockResolvedValue(null as any)
+  })
+
+  it.each([
+    ['WINDOWS con ficha POS_DESKTOP (sin versión de pantalla del cliente)', 'POS_DESKTOP'],
+    ['WINDOWS registrado como POS_ANDROID (versión «-escritorio»)', 'POS_ANDROID'],
+  ])('🔑 %s: recibe los cuatro campos, la huella y screenLock ok', async (_caso, type) => {
+    prismaMock.terminal.findFirst.mockResolvedValue(
+      binding({ type, customerDisplayDesignVersion: null, screenLockEnabled: true, screenLockMinutes: 5 }) as any,
+    )
+    const r = res()
+    const next = jest.fn()
+    await getVenueTpvSettings(conSesion('dev-1'), r, next as NextFunction)
+    expect(next).not.toHaveBeenCalled()
+    expect(r.body.data).toMatchObject({
+      screenLockEnabled: true,
+      screenLockMinutes: 5,
+      sessionPinVersion: 'sv-1:3',
+      sessionHasPin: true,
+      fingerprints: { settings: expect.stringMatching(/^[0-9a-f]{32}$/) },
+    })
+    expect(r.body.data.componentsStatus.screenLock).toBe('ok')
+    expect(prismaMock.terminal.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { venueId: VENUE, deviceUid: 'dev-1', type: { in: ['POS_ANDROID', 'POS_DESKTOP'] } } }),
+    )
+  })
+
+  it('🔴 la lectura de la versión del PIN falla: se omiten esos dos campos, screenLock failed, sin huella — y el GET sale 200', async () => {
+    prismaMock.terminal.findFirst.mockResolvedValue(binding({ screenLockEnabled: true }) as any)
+    prismaMock.staffVenue.findUnique.mockImplementation((async (a: any) => {
+      if (a?.select?.pinVersion) throw new Error('base caída')
+      return filaDelPin
+    }) as any)
+    const r = res()
+    const next = jest.fn()
+    await getVenueTpvSettings(conSesion('dev-1'), r, next as NextFunction)
+    expect(next).not.toHaveBeenCalled()
+    expect(r.body.data).toMatchObject({ screenLockEnabled: true, screenLockMinutes: 2, settings: { showTipScreen: true } })
+    expect(r.body.data).not.toHaveProperty('sessionPinVersion')
+    expect(r.body.data).not.toHaveProperty('sessionHasPin')
+    expect(r.body.data.componentsStatus.screenLock).toBe('failed')
+    expect(r.body.data).not.toHaveProperty('fingerprints')
+  })
+
+  it('apagado: entrega igual la versión del PIN y la huella es la de siempre (sin el candado)', async () => {
+    const r = res()
+    await getVenueTpvSettings(conSesion('dev-1'), r, jest.fn() as NextFunction)
+    expect(r.body.data).toMatchObject({ screenLockEnabled: false, screenLockMinutes: 2, sessionPinVersion: 'sv-1:3', sessionHasPin: true })
+  })
+
+  it('quien no tiene fila en la sucursal: sessionHasPin false y sessionPinVersion null', async () => {
+    prismaMock.staffVenue.findUnique.mockResolvedValue(null as any)
+    const r = res()
+    await getVenueTpvSettings(conSesion('dev-1'), r, jest.fn() as NextFunction)
+    expect(r.body.data).toMatchObject({ sessionPinVersion: null, sessionHasPin: false })
+    expect(r.body.data.componentsStatus.screenLock).toBe('ok')
+  })
+
+  it.each([
+    ['sin cabecera', undefined, undefined],
+    ['un iPad (no hay binding POS_ANDROID/POS_DESKTOP)', 'ipad-1', null],
+  ])('🔴 %s: NADA del candado (ni el de la terminal del respaldo), screenLock not_applicable', async (_caso, deviceUid, fila) => {
+    if (fila !== undefined) prismaMock.terminal.findFirst.mockResolvedValue(fila as any)
+    const r = res()
+    await getVenueTpvSettings(conSesion(deviceUid), r, jest.fn() as NextFunction)
+    for (const campo of ['screenLockEnabled', 'screenLockMinutes', 'sessionPinVersion', 'sessionHasPin']) {
+      expect(r.body.data).not.toHaveProperty(campo)
+    }
+    expect(r.body.data.componentsStatus.screenLock).toBe('not_applicable')
+  })
+
+  it('la lectura del aparato falla: screenLock failed y sin campos del candado', async () => {
+    prismaMock.terminal.findFirst.mockRejectedValue(new Error('base caída'))
+    const r = res()
+    await getVenueTpvSettings(conSesion('dev-1'), r, jest.fn() as NextFunction)
+    expect(r.body.data.componentsStatus.screenLock).toBe('failed')
+    expect(r.body.data).not.toHaveProperty('screenLockEnabled')
+  })
+
+  it('🔴 la huella cambia cuando cambia la versión del PIN (con el candado prendido)', async () => {
+    prismaMock.terminal.findFirst.mockResolvedValue(binding({ screenLockEnabled: true }) as any)
+    const r1 = res()
+    await getVenueTpvSettings(conSesion('dev-1'), r1, jest.fn() as NextFunction)
+    prismaMock.staffVenue.findUnique.mockResolvedValue({ ...filaDelPin, pinVersion: 4 } as any)
+    const r2 = res()
+    await getVenueTpvSettings(conSesion('dev-1'), r2, jest.fn() as NextFunction)
+    expect(r2.body.data.fingerprints.settings).not.toBe(r1.body.data.fingerprints.settings)
   })
 })
