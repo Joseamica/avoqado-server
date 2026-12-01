@@ -11,6 +11,7 @@ import { text } from '../respond'
 import { auditMcpWrite } from '../audit'
 import { inviteTeamMember, updateTeamMember } from '@/services/dashboard/team.dashboard.service'
 import { ROLE_HIERARCHY } from '@/lib/permissions'
+import { motivoPinNuevoInvalido } from '@/schemas/common/pin.schema'
 import { StaffRole } from '@prisma/client'
 import { DateTime } from 'luxon'
 import { asignacionesVigentes } from '@/services/dashboard/rh/asignaciones.service'
@@ -430,7 +431,7 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'invite_staff',
-    '🔴 CRITICAL (grants access). Invite a NEW team member to a venue you can access — sends them an invitation (email when an email is given). By DEFAULT this only PREVIEWS the invite; to actually send it you must call again with confirm:true. Pass first/last name, their role, and optionally an email + message. SUPERADMIN cannot be granted here. This WRITES — requires teams:invite.',
+    '🔴 CRITICAL (grants access). Invite a NEW team member to a venue you can access — sends them an invitation (email when an email is given). By DEFAULT this only PREVIEWS the invite; to actually send it you must call again with confirm:true. Pass first/last name, their role, and EITHER an email (+ optional message) to invite them to the panel OR a PIN (4-10 digits, never 8) so they enter today at the terminal and POS without email — never both. SUPERADMIN cannot be granted here. This WRITES — requires teams:invite.',
     {
       venueId: z.string().describe('Venue to invite into (must be in your scope)'),
       firstName: z.string().min(1).describe('First name'),
@@ -438,11 +439,12 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
       role: z
         .enum(['owner', 'admin', 'manager', 'cashier', 'waiter', 'kitchen', 'host', 'viewer'])
         .describe('Role to grant (no superadmin)'),
-      email: z.string().optional().describe('Email to send the invitation to'),
+      email: z.string().optional().describe('Email to send the invitation to (not together with pin)'),
+      pin: z.string().optional().describe('PIN to enter at the terminal and POS today, no email (4-10 digits, not 8; not together with email)'),
       message: z.string().optional().describe('Optional personal message in the invite'),
       confirm: z.boolean().optional().describe('Must be true to actually send the invite; without it you get a preview'),
     },
-    async ({ venueId, firstName, lastName, role, email, message, confirm }) => {
+    async ({ venueId, firstName, lastName, role, email, pin, message, confirm }) => {
       guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
       guard.requirePermission('teams:invite', venueId) // write gate (per-venue role)
       const mappedRole = INVITE_ROLE_MAP[role]
@@ -459,12 +461,24 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
         })
       }
 
+      // Mismo texto que el formulario del dashboard.
+      if (pin && email) {
+        return text({
+          ok: false,
+          error: 'Escribe sólo uno. Con PIN entra hoy a la terminal y al POS, sin correo. Con correo le llega una invitación para entrar al panel.',
+        })
+      }
+      const motivoPin = pin ? motivoPinNuevoInvalido(pin) : null
+      if (motivoPin) return text({ ok: false, error: motivoPin })
+
       if (!confirm) {
         return text({
           ok: false,
           requiresConfirmation: true,
-          preview: { name: `${firstName} ${lastName}`.trim(), role: mappedRole, email: email ?? null },
-          message: `Esto INVITARÁ a ${firstName} ${lastName} como ${mappedRole}${email ? ` y le enviará un correo a ${email}` : ''}. Vuelve a llamar con confirm:true para enviar.`,
+          preview: { name: `${firstName} ${lastName}`.trim(), role: mappedRole, email: email ?? null, withPin: !!pin },
+          message: pin
+            ? `Esto DARÁ DE ALTA a ${firstName} ${lastName} como ${mappedRole}: entra con su PIN a la terminal y al POS, sin correo. Vuelve a llamar con confirm:true para darlo de alta.`
+            : `Esto INVITARÁ a ${firstName} ${lastName} como ${mappedRole}${email ? ` y le enviará un correo a ${email}` : ''}. Vuelve a llamar con confirm:true para enviar.`,
         })
       }
 
@@ -474,6 +488,7 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
           lastName,
           role: mappedRole,
           ...(email ? { email } : {}),
+          ...(pin ? { type: 'tpv-only' as const, pin } : {}),
           ...(message ? { message } : {}),
         })
         await auditMcpWrite(scope, {
@@ -489,6 +504,8 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
             name: `${firstName} ${lastName}`.trim(),
             role: mappedRole,
             emailSent: result.emailSent,
+            isTPVOnly: result.isTPVOnly,
+            ...(result.pinConflicts ? { pinConflicts: result.pinConflicts } : {}),
             // Sólo si el correo falló (para compartirlo a mano): ver `enlaceParaQuienInvita`.
             inviteLink: enlaceParaQuienInvita(result),
           },

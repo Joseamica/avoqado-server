@@ -8060,7 +8060,7 @@
       },
       {
         "pagina": "dashboard/equipo/invitar-persona",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "fb47002d5c1fbee6f0a722006d6931aaabdc1335"
       },
       {
         "pagina": "dashboard/facturas/facturar-una-venta",
@@ -8446,13 +8446,13 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/team.dashboard.service.ts": [
       {
         "pagina": "dashboard/equipo/invitar-persona",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "fb47002d5c1fbee6f0a722006d6931aaabdc1335"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/email.service.ts": [
       {
         "pagina": "dashboard/equipo/invitar-persona",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "fb47002d5c1fbee6f0a722006d6931aaabdc1335"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/financial-connections/financialConnection.service.ts": [
@@ -8483,6 +8483,12 @@
       {
         "pagina": "dashboard/inventario/por-que-una-receta-no-descuenta",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/invitation.service.ts": [
+      {
+        "pagina": "dashboard/equipo/invitar-persona",
+        "sourceRef": "fb47002d5c1fbee6f0a722006d6931aaabdc1335"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/loyalty/vencimientoDePuntos.ts": [
@@ -8730,7 +8736,7 @@
       },
       {
         "pagina": "dashboard/equipo/invitar-persona",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "fb47002d5c1fbee6f0a722006d6931aaabdc1335"
       },
       {
         "pagina": "dashboard/facturas/facturar-una-venta",
@@ -9294,7 +9300,7 @@
     "avoqado-web-dashboard:src/locales/es/rh.json": [
       {
         "pagina": "dashboard/equipo/invitar-persona",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "fb47002d5c1fbee6f0a722006d6931aaabdc1335"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/settings.json": [
@@ -9514,7 +9520,7 @@
       },
       {
         "pagina": "dashboard/equipo/invitar-persona",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "fb47002d5c1fbee6f0a722006d6931aaabdc1335"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/venue.json": [
@@ -9795,6 +9801,12 @@
       {
         "pagina": "dashboard/inventario/registrar-merma",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/InviteAccept.tsx": [
+      {
+        "pagina": "dashboard/equipo/invitar-persona",
+        "sourceRef": "fb47002d5c1fbee6f0a722006d6931aaabdc1335"
       }
     ],
     "avoqado-web-dashboard:src/pages/Loyalty/LoyaltySettings.tsx": [
@@ -10276,7 +10288,7 @@
       },
       {
         "pagina": "dashboard/equipo/invitar-persona",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "fb47002d5c1fbee6f0a722006d6931aaabdc1335"
       }
     ],
     "avoqado-web-dashboard:src/pages/Team/components/EditTeamMemberForm.tsx": [
@@ -10285,10 +10297,16 @@
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       }
     ],
+    "avoqado-web-dashboard:src/pages/Team/components/InviteTeamMemberDialog.tsx": [
+      {
+        "pagina": "dashboard/equipo/invitar-persona",
+        "sourceRef": "fb47002d5c1fbee6f0a722006d6931aaabdc1335"
+      }
+    ],
     "avoqado-web-dashboard:src/pages/Team/components/InviteTeamMemberForm.tsx": [
       {
         "pagina": "dashboard/equipo/invitar-persona",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "fb47002d5c1fbee6f0a722006d6931aaabdc1335"
       }
     ],
     "avoqado-web-dashboard:src/pages/Venue/Edit/BasicInfo.tsx": [
@@ -10362,7 +10380,7 @@
       },
       {
         "pagina": "dashboard/equipo/invitar-persona",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "fb47002d5c1fbee6f0a722006d6931aaabdc1335"
       },
       {
         "pagina": "dashboard/facturas/facturar-una-venta",
@@ -10539,6 +10557,12 @@
       {
         "pagina": "dashboard/reportes/ver-reembolsos",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+      }
+    ],
+    "avoqado-web-dashboard:src/utils/pin.ts": [
+      {
+        "pagina": "dashboard/equipo/invitar-persona",
+        "sourceRef": "fb47002d5c1fbee6f0a722006d6931aaabdc1335"
       }
     ]
   }

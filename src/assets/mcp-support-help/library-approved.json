@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Jose Antonio Amieva",
-  "approvedAt": "2026-12-01T16:45:23.760Z",
-  "approvedHash": "931b0745e71f63c0c8d438a3814d2c9ea7c8e170835b8248c0efbc80691eb44e",
+  "approvedAt": "2026-12-01T19:58:00.834Z",
+  "approvedHash": "8b77d76480bf5aa8ee827849e70db3935b0d8d245f28c824b5f0cc5867dece7d",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -627,7 +627,7 @@
       ]
     },
     "dashboard/equipo/gestionar-miembros": {
-      "sha256": "5b1fec626c48f4528c14ebbf00960aaffcb76fc23916dcd17e963353719a7f6c",
+      "sha256": "e3753d2ddf75b1a3a17ee96039e234ee1fdad1d0ca99ba376ba6eec6f3d47ea5",
       "requiredPermissions": [
         "teams:invite"
       ]
@@ -639,7 +639,7 @@
       ]
     },
     "dashboard/equipo/invitar-persona": {
-      "sha256": "d70d568722cdb510efb8411922a9bf5b4014fb1ac65fc426438a988f9914d27f",
+      "sha256": "d982120acb8f8c1d533a0724c7ad841a2c25b94df2e27dd5d7c2af3fd849e1d4",
       "requiredPermissions": [
         "teams:read",
         "teams:invite"

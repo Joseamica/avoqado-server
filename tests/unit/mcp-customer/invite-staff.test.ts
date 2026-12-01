@@ -1,3 +1,4 @@
+import { PIN_NUEVO_8_MESSAGE } from '../../../src/schemas/common/pin.schema'
 import { registerStaffTools } from '../../../src/mcp/tools/staff'
 import type { McpScope } from '../../../src/mcp/scope'
 
@@ -85,5 +86,42 @@ describe('invite_staff (critical write, confirm-gated)', () => {
     expect(out.ok).toBe(false)
     expect(out.error).toMatch(/superior a tu propio rol/)
     expect(mockInvite).not.toHaveBeenCalled()
+  })
+  describe('con PIN (entra hoy a la terminal y al POS, sin correo)', () => {
+    const conPin = { venueId: 'v1', firstName: 'Ana', lastName: 'López', role: 'cashier', pin: '482107' }
+    const SOLO_UNO =
+      'Escribe sólo uno. Con PIN entra hoy a la terminal y al POS, sin correo. Con correo le llega una invitación para entrar al panel.'
+
+    it('vista previa: dice que entra con su PIN a la terminal y al POS y no escribe', async () => {
+      const out = parse(await call(conPin))
+      expect(out.requiresConfirmation).toBe(true)
+      expect(out.message).toMatch(/entra con su PIN a la terminal y al POS/)
+      expect(out.message).not.toContain('482107')
+      expect(mockInvite).not.toHaveBeenCalled()
+    })
+
+    it('con confirm: llama al servicio como tpv-only con el PIN y devuelve isTPVOnly y pinConflicts', async () => {
+      const conflictos = [{ venueId: 'v2', venueName: 'Otro', staffVenueId: 'sv', conflictWith: 'X' }]
+      mockInvite.mockResolvedValueOnce({ invitation: { id: 'inv-2' }, emailSent: false, isTPVOnly: true, pinConflicts: conflictos })
+      const out = parse(await call({ ...conPin, confirm: true }))
+      expect(mockInvite).toHaveBeenCalledWith('v1', 's1', expect.objectContaining({ type: 'tpv-only', pin: '482107' }))
+      expect(mockInvite.mock.calls[0][2]).not.toHaveProperty('email')
+      expect(out.ok).toBe(true)
+      expect(out.invited).toMatchObject({ isTPVOnly: true, emailSent: false })
+      expect(out.invited.pinConflicts).toEqual(conflictos)
+      expect(JSON.stringify(mockAudit.mock.calls)).not.toContain('482107')
+    })
+
+    it('PIN y correo a la vez: rechaza con el aviso de elegir uno', async () => {
+      const out = parse(await call({ ...conPin, email: 'ana@x.com', confirm: true }))
+      expect(out).toMatchObject({ ok: false, error: SOLO_UNO })
+      expect(mockInvite).not.toHaveBeenCalled()
+    })
+
+    it('PIN de 8 números: falla con el texto del PIN reservado, también en la vista previa', async () => {
+      const out = parse(await call({ ...conPin, pin: '12345678' }))
+      expect(out).toMatchObject({ ok: false, error: PIN_NUEVO_8_MESSAGE })
+      expect(mockInvite).not.toHaveBeenCalled()
+    })
   })
 })

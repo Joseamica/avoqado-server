@@ -127,6 +127,13 @@ export async function getInvitationByToken(token: string) {
   }
 }
 
+// P2002 del único (venueId, pin): `meta.target` trae las columnas o el nombre del índice (ver turnoDeCaja.ts).
+function esChoqueDePin(error: unknown): boolean {
+  const e = error as { code?: string; meta?: { target?: unknown } } | null
+  const target = e?.code === 'P2002' ? e.meta?.target : undefined
+  return Array.isArray(target) ? target.includes('pin') : typeof target === 'string' && target.includes('_pin_')
+}
+
 export async function acceptInvitation(
   token: string,
   userData: AcceptInvitationData,
@@ -221,13 +228,15 @@ export async function acceptInvitation(
       // ⚠️ PIN is NOT hashed - auth.tpv.service.ts does plain text comparison
       let validatedPin: string | null = null
       if (userData.pin) {
-        // Check if PIN is already used in this venue (plain text comparison)
+        // Check if PIN is already used in this venue (plain text comparison).
+        // Cuenta filas activas E inactivas de OTRAS personas (el único @@unique([venueId, pin]) las bloquea
+        // a todas) y excluye la fila de la propia persona, para que pueda reescribir su mismo PIN.
         if (invitation.venueId) {
           const existingPinUser = await tx.staffVenue.findFirst({
             where: {
               venueId: invitation.venueId,
               pin: userData.pin, // Plain text comparison
-              active: true,
+              ...(existingStaff ? { staffId: { not: existingStaff.id } } : {}),
             },
           })
 
@@ -448,19 +457,41 @@ export async function acceptInvitation(
                 ? existingAssignment.role
                 : invitation.role
 
-            // Update existing assignment
-            await tx.staffVenue.update({
-              where: { id: existingAssignment.id },
+            // PIN: uno nuevo y validado gana en la principal. Si no, sólo la fila ACTIVA se queda con el suyo, SIN
+            // reescribirlo (reescribir el que se leyó deshacía un cambio de PIN del dueño hecho mientras tanto). Una fila
+            // inactiva, por baja o suspendida por tope de plazas, vuelve sin PIN: lo elige al aceptar o se lo pone el dueño
+            // (decisión A del founder, 30-nov). La restauración automática de cupos sí conserva el PIN; aceptar, no.
+            const conservaPin = existingAssignment.active
+            const pinNuevo = v.id === invitation.venueId && validatedPin ? validatedPin : conservaPin ? undefined : null
+
+            // Sólo si la fila sigue como se leyó: lo de arriba se decidió con ese estado. Si el dueño la apagó, la prendió o
+            // le cambió el PIN, el rol o el conjunto de permisos (al reactivar se borra) mientras tanto, no se pisa su cambio:
+            // 409 y se vuelve a intentar con el estado nuevo.
+            const escrita = await tx.staffVenue.updateMany({
+              where: {
+                id: existingAssignment.id,
+                active: existingAssignment.active,
+                deactivatedBySeatCap: existingAssignment.deactivatedBySeatCap,
+                pin: existingAssignment.pin,
+                role: existingAssignment.role,
+                permissionSetId: existingAssignment.permissionSetId,
+              },
               data: {
                 role: effectiveRole,
-                pin: v.id === invitation.venueId ? validatedPin : null, // PIN only for primary venue
+                ...(pinNuevo !== undefined ? { pin: pinNuevo } : {}),
                 active: true,
+                // Ya no está suspendida por cupo: con la marca vieja, una baja manual posterior pasaba por
+                // suspensión y la siguiente aceptación le revivía el PIN.
+                deactivatedBySeatCap: false,
                 startDate: new Date(),
                 // 🔴 S6 (Codex ronda 3): el juego de permisos SUSTITUYE los del rol. Una asignación dada de
                 // baja no conserva el suyo: reinvitar como mesero a un ex-admin no le devuelve `venues:manage`.
                 ...(existingAssignment.active ? {} : { permissionSetId: null }),
               },
             })
+            if (escrita.count === 0) {
+              throw new AppError('Tu acceso a esta sucursal cambió mientras aceptabas la invitación. Vuelve a intentarlo.', 409)
+            }
           } else {
             // Create new assignment
             await tx.staffVenue.create({
@@ -550,7 +581,12 @@ export async function acceptInvitation(
       maxWait: 10000, // wait up to 10s to acquire a pooled connection before giving up
       timeout: 30000, // allow the multi-venue (inviteToAllVenues) fan-out to finish; default was 5s
     },
-  )
+  ).catch((error: unknown) => {
+    // Dos personas eligen el mismo PIN casi al mismo tiempo: las dos pasan la consulta de arriba y la base frena a
+    // la segunda (@@unique([venueId, pin])). Se le contesta lo mismo que a la consulta, no un 500.
+    if (esChoqueDePin(error)) throw new AppError('PIN no disponible. Por favor, elige otro diferente.', 409)
+    throw error
+  })
 
   if (acceptedVenueId) {
     logAction({
