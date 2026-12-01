@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/equipo/invitar-persona",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "c52901f91f2908aa304131e60ffbccfbcbf9637d",
+  "sourceRef": "fb47002d5c1fbee6f0a722006d6931aaabdc1335",
   "version": "main",
   "pasos": [
     {
@@ -43,7 +43,7 @@
     {
       "paso": 2,
       "archivo": "src/pages/Team/components/InviteTeamMemberForm.tsx",
-      "linea": 646,
+      "linea": 635,
       "cita": "<Label htmlFor=\"firstName\">{t('invite.firstNameLabel')} *</Label>"
     },
     {
@@ -55,7 +55,7 @@
     {
       "paso": 2,
       "archivo": "src/pages/Team/components/InviteTeamMemberForm.tsx",
-      "linea": 652,
+      "linea": 641,
       "cita": "<Label htmlFor=\"lastName\">{t('invite.lastNameLabel')} *</Label>"
     },
     {
@@ -67,7 +67,7 @@
     {
       "paso": 2,
       "archivo": "src/pages/Team/components/InviteTeamMemberForm.tsx",
-      "linea": 660,
+      "linea": 649,
       "cita": "<Label>{t('invite.roleLabel')} *</Label>"
     },
     {
@@ -79,7 +79,7 @@
     {
       "paso": 3,
       "archivo": "src/pages/Team/components/InviteTeamMemberForm.tsx",
-      "linea": 748,
+      "linea": 737,
       "cita": "<Label htmlFor=\"pin\">{t('invite.una.pinLabel')}</Label>"
     },
     {
@@ -115,7 +115,7 @@
     {
       "paso": 4,
       "archivo": "src/pages/Team/components/InviteTeamMemberForm.tsx",
-      "linea": 764,
+      "linea": 753,
       "cita": "<Label htmlFor=\"email\">{t('invite.una.emailLabel')}</Label>"
     },
     {
@@ -133,7 +133,7 @@
     {
       "paso": 5,
       "archivo": "src/pages/Team/components/InviteTeamMemberForm.tsx",
-      "linea": 790,
+      "linea": 779,
       "cita": "<p className=\"text-sm\">{t('invite.una.ambos')}</p>"
     },
     {
@@ -232,7 +232,7 @@
     {
       "ruta": "Problema: el panel muestra éxito sin mirar emailSent",
       "archivo": "src/pages/Team/components/InviteTeamMemberForm.tsx",
-      "linea": 444
+      "linea": 433
     },
     {
       "ruta": "Problema: texto Invitación enviada",
@@ -242,7 +242,7 @@
     {
       "ruta": "Problema: invitación pendiente ofrece reenviar",
       "archivo": "src/pages/Team/components/InviteTeamMemberForm.tsx",
-      "linea": 494
+      "linea": 483
     },
     {
       "ruta": "Problema: el SERVIDOR dice pending invitation",
@@ -252,7 +252,7 @@
     {
       "ruta": "Problema: el error trae la razón del SERVIDOR",
       "archivo": "src/pages/Team/components/InviteTeamMemberForm.tsx",
-      "linea": 480
+      "linea": 469
     },
     {
       "ruta": "Problema: texto por omisión",
@@ -267,7 +267,7 @@
     {
       "ruta": "Problema: con correo, «Pedirle PIN al aceptar» pide crear el PIN al aceptar",
       "archivo": "src/pages/Team/components/InviteTeamMemberForm.tsx",
-      "linea": 824
+      "linea": 813
     },
     {
       "ruta": "Problema: texto Pedirle PIN al aceptar",
@@ -317,7 +317,7 @@
     {
       "ruta": "Problema: el resumen con correo dice qué pasa con los PINs que ya tenía",
       "archivo": "src/pages/Team/components/InviteTeamMemberForm.tsx",
-      "linea": 848
+      "linea": 837
     },
     {
       "ruta": "Problema: texto de los PINs que ya tenía",
