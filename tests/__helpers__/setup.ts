@@ -181,6 +181,8 @@ const prismaMock: any = {
   deliveryOrderEvent: createMockModel(),
   deliveryActivationRequest: createMockModel(),
   payment: createMockModel(),
+  // hz:52819893:D6: el rechazo en vivo que el servidor recuerda por llave (`cobroRechazado.ts`).
+  cobroRechazado: createMockModel(),
   terminalPaymentRequest: createMockModel(),
   // S1 (checkpoint 1 del webhook, 13-sep): vínculo intento → solicitud; lo consulta el webhook y el arbitraje.
   terminalPaymentAttemptLink: createMockModel(),

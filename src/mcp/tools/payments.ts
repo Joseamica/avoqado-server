@@ -32,6 +32,7 @@ import { assertCardRefundGoesThroughOnlineOrders } from '@/services/online-order
 // cobro, para que el MCP no pueda contradecir al saldo persistido.
 import { esVentaCerrada, summarizeRefunds } from '@/services/shared/orderBalance'
 import { getCashPaymentByKey } from '@/services/mobile/order.mobile.service'
+import { rechazoDeLaLlave } from '@/services/shared/cobroRechazado'
 
 // Maps the tool's friendly reasons to the service's RefundReason values.
 const REFUND_REASON_MAP: Record<string, RefundReason> = {
@@ -239,7 +240,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'get_cash_payment_by_key',
-    'Read the recorded cash payment for an exact payment reference in a venue you can access. Returns null when no completed eligible payment is found. Amounts and current remaining balance are in pesos. This lookup does not collect money or create a receipt.',
+    'Read the recorded cash payment for an exact payment reference in a venue you can access. Returns null when no completed eligible payment is found; then `rejected`, if present, says the server rejected that reference live (the account was already paid, cancelled or had changed) and recorded no money for it. Amounts and current remaining balance are in pesos. This lookup does not collect money or create a receipt.',
     {
       venueId: z.string().describe('Venue whose payment to read (must be in your scope)'),
       idempotencyKey: z
@@ -252,7 +253,24 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
       guard.venueFilter(venueId)
       guard.requirePermission('payments:read', venueId)
       const proof = await getCashPaymentByKey(venueId, idempotencyKey)
-      if (!proof) return text({ ok: true, payment: null })
+      if (!proof) {
+        // hz:52819893:D6: sin cobro, ¿el servidor rechazó esa llave en vivo? Explica por qué no hay dinero (y que no se registrará).
+        const rechazo = await rechazoDeLaLlave(venueId, idempotencyKey)
+        if (!rechazo) return text({ ok: true, payment: null })
+        return text({
+          ok: true,
+          payment: null,
+          rejected: {
+            orderId: rechazo.orderId,
+            statusCode: rechazo.statusCode,
+            code: rechazo.code,
+            message: rechazo.message,
+            amount: rechazo.amountCents == null ? null : rechazo.amountCents / 100,
+            tipAmount: rechazo.tipCents == null ? null : rechazo.tipCents / 100,
+            rejectedAt: rechazo.createdAt.toISOString(),
+          },
+        })
+      }
       const { amountCents, tipCents, cashRetainedCents, cashRoundingCents, remainingBalanceCents, deliveryCashAllocation, ...identity } =
         proof
       return text({

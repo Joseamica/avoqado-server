@@ -261,17 +261,20 @@ describe('S1: el reenvío del efectivo sobre una venta que otra caja YA cerró',
     expect(pagos).toHaveLength(1)
   })
 
-  it('🔴 U4: una tarjeta de una terminal ajena registrada EN VIVO sobre una venta PAID ya se cobró: se registra con 🚨 (hoy: 400 y el cobro fuera)', async () => {
+  // hz:3642d917:D6 (founder, 30-nov «A, rechazarlo»): U4 cambia. Lo que la caja REGISTRA en vivo (una tarjeta cobrada en otra
+  // terminal, un vale, una transferencia) es una declaración: sobre una venta cerrada recibe el 400 del efectivo y la caja lo
+  // retiene en «Cobros por revisar». La MISMA tarjeta que llega por la cola (ya capturada) sigue entrando con 🚨 (S1).
+  it('🔴 U4 → D6: una tarjeta de una terminal ajena registrada EN VIVO sobre una venta PAID ⇒ 400 y nada se escribe; por la cola sí entra con 🚨', async () => {
     const { row, pagos, cas } = instalarBase({ paymentStatus: 'PAID', total: 100 }, [{ amount: 100 }])
+    const tarjeta = { amount: 10000, tip: 0, method: 'CREDIT_CARD', externalSource: 'Terminal BBVA', staffId: 'staff-1' } as const
 
-    const r = await payCashOrder('venue-1', 'order-1', {
-      amount: 10000,
-      tip: 0,
-      method: 'CREDIT_CARD',
-      externalSource: 'Terminal BBVA',
-      staffId: 'staff-1',
-      idempotencyKey: 'vivo-tarjeta',
-    })
+    await expect(payCashOrder('venue-1', 'order-1', { ...tarjeta, idempotencyKey: 'vivo-tarjeta' })).rejects.toThrow(
+      'Order is already paid',
+    )
+    expect(pagos.map(p => [p.amount, p.method])).toEqual([[100, 'CASH']])
+    expect([row.paymentStatus, avisos().length, bitacoras().length]).toEqual(['PAID', 0, 0])
+
+    const r = await payCashOrder('venue-1', 'order-1', { ...tarjeta, idempotencyKey: 'cola-tarjeta', isOfflineReplay: true })
 
     expect(pagos.map(p => [p.amount, p.method])).toEqual([
       [100, 'CASH'],

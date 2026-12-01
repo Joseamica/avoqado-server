@@ -766,7 +766,7 @@
       "nombre": "Pagar",
       "origen": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt:1711",
       "quienLaVe": "quien abre la cuenta de una mesa desde Mesas (app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:569) con plan con featureCode TABLE_SERVICE (sin él sale «Servicio de mesas · PRO», app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt:143-144); con todo enviado; lleva a Cobrar (app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:577-580).",
-      "paginas": []
+      "paginas": ["android/mesas/pagar-mesa-con-varias-formas"]
     },
     {
       "id": "accion:nav:\"table-order\"/guardar-y-salir",
