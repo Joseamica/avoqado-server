@@ -133,7 +133,21 @@ export async function desambiguarNombres(venueId: string, aparatos: AparatoDeLaF
   if (nombres.length === 0) return aparatos
   const grupos = await prisma.terminal.groupBy({ by: ['name'], where: { venueId, name: { in: nombres } }, _count: { _all: true } })
   const repetidos = new Set(grupos.filter(g => g._count._all > 1).map(g => g.name))
-  return aparatos.map(a => (a.name && repetidos.has(a.name) ? { ...a, name: `${a.name} · ${a.id.slice(-4)}` } : a))
+  const propuestas = aparatos.map(a => (a.name && repetidos.has(a.name) ? { ...a, name: `${a.name} · ${a.id.slice(-4)}` } : a))
+  const cambiadas = propuestas.filter((p, i) => p.name !== aparatos[i].name).map(p => p.name as string)
+  if (cambiadas.length === 0) return propuestas
+  // La etiqueta corta no puede chocar con otro nombre del negocio ni con otra etiqueta (Codex código r4 #1): si choca, va el id
+  // completo, que nunca se repite.
+  const ocupados = new Set(
+    (await prisma.terminal.groupBy({ by: ['name'], where: { venueId, name: { in: cambiadas } }, _count: { _all: true } })).map(g => g.name),
+  )
+  const veces = new Map<string, number>()
+  for (const p of propuestas) if (p.name) veces.set(p.name, (veces.get(p.name) ?? 0) + 1)
+  return propuestas.map((p, i) =>
+    p.name !== aparatos[i].name && (ocupados.has(p.name as string) || (veces.get(p.name as string) ?? 0) > 1)
+      ? { ...p, name: `${aparatos[i].name} · ${p.id}` }
+      : p,
+  )
 }
 
 /**

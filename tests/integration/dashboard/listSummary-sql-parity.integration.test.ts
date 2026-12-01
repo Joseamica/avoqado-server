@@ -867,6 +867,19 @@ describe('filtro «Aparato»: a qué aparato cae cada cobro, y la lista, el resu
     }
   })
 
+  it('si la etiqueta corta choca con el nombre de otro aparato, va el id completo (nunca se repite)', async () => {
+    const gemela = (await prisma.terminal.create({ data: { venueId, name: 'TPV 1', type: 'TPV_ANDROID' }, select: { id: true } })).id
+    const tramposa = (
+      await prisma.terminal.create({ data: { venueId, name: `TPV 1 · ${tpv1.slice(-4)}`, type: 'TPV_ANDROID' }, select: { id: true } })
+    ).id
+    try {
+      const o = await getPaymentFilterOptions(venueId)
+      expect(o.devices.find(d => d.id === tpv1)?.name).toBe(`TPV 1 · ${tpv1}`)
+    } finally {
+      await prisma.terminal.deleteMany({ where: { id: { in: [gemela, tramposa] } } })
+    }
+  })
+
   it('payments_by_device (MCP): lo cobrado y lo devuelto por aparato, con la misma regla', async () => {
     const handlers = new Map<string, (a: Record<string, unknown>, e: unknown) => Promise<{ content: Array<{ text: string }> }>>()
     const scope: McpScope = {
