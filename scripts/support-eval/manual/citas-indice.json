@@ -1620,11 +1620,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/kiosk/domain/KioskCoach.kt": [
       {
         "pagina": "android/personal/checar-en-el-kiosco",
-        "sourceRef": "174446aab52e6af5b61a16a4350e46b453f06cba"
+        "sourceRef": "9a66879efd31c0cfd242019fe9e4d14488e702d7"
       },
       {
         "pagina": "windows/personal/checar-en-el-kiosco",
-        "sourceRef": "174446aab52e6af5b61a16a4350e46b453f06cba"
+        "sourceRef": "9a66879efd31c0cfd242019fe9e4d14488e702d7"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/kiosk/domain/KioskContent.kt": [
@@ -1634,31 +1634,31 @@
       },
       {
         "pagina": "android/personal/checar-en-el-kiosco",
-        "sourceRef": "174446aab52e6af5b61a16a4350e46b453f06cba"
+        "sourceRef": "9a66879efd31c0cfd242019fe9e4d14488e702d7"
       },
       {
         "pagina": "windows/personal/checar-en-el-kiosco",
-        "sourceRef": "174446aab52e6af5b61a16a4350e46b453f06cba"
+        "sourceRef": "9a66879efd31c0cfd242019fe9e4d14488e702d7"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/kiosk/domain/KioskDriver.kt": [
       {
         "pagina": "android/personal/checar-en-el-kiosco",
-        "sourceRef": "174446aab52e6af5b61a16a4350e46b453f06cba"
+        "sourceRef": "9a66879efd31c0cfd242019fe9e4d14488e702d7"
       },
       {
         "pagina": "windows/personal/checar-en-el-kiosco",
-        "sourceRef": "174446aab52e6af5b61a16a4350e46b453f06cba"
+        "sourceRef": "9a66879efd31c0cfd242019fe9e4d14488e702d7"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/kiosk/domain/KioskState.kt": [
       {
         "pagina": "android/personal/checar-en-el-kiosco",
-        "sourceRef": "174446aab52e6af5b61a16a4350e46b453f06cba"
+        "sourceRef": "9a66879efd31c0cfd242019fe9e4d14488e702d7"
       },
       {
         "pagina": "windows/personal/checar-en-el-kiosco",
-        "sourceRef": "174446aab52e6af5b61a16a4350e46b453f06cba"
+        "sourceRef": "9a66879efd31c0cfd242019fe9e4d14488e702d7"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/kiosk/presentation/KioskScreen.kt": [
@@ -1668,7 +1668,7 @@
       },
       {
         "pagina": "android/personal/checar-en-el-kiosco",
-        "sourceRef": "174446aab52e6af5b61a16a4350e46b453f06cba"
+        "sourceRef": "9a66879efd31c0cfd242019fe9e4d14488e702d7"
       },
       {
         "pagina": "windows/clientes/pantalla-del-cliente",
@@ -1676,7 +1676,7 @@
       },
       {
         "pagina": "windows/personal/checar-en-el-kiosco",
-        "sourceRef": "174446aab52e6af5b61a16a4350e46b453f06cba"
+        "sourceRef": "9a66879efd31c0cfd242019fe9e4d14488e702d7"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/kiosk/presentation/KioskSelfServiceScreens.kt": [
@@ -1686,7 +1686,7 @@
       },
       {
         "pagina": "android/personal/checar-en-el-kiosco",
-        "sourceRef": "174446aab52e6af5b61a16a4350e46b453f06cba"
+        "sourceRef": "9a66879efd31c0cfd242019fe9e4d14488e702d7"
       },
       {
         "pagina": "windows/clientes/pantalla-del-cliente",
@@ -1694,7 +1694,7 @@
       },
       {
         "pagina": "windows/personal/checar-en-el-kiosco",
-        "sourceRef": "174446aab52e6af5b61a16a4350e46b453f06cba"
+        "sourceRef": "9a66879efd31c0cfd242019fe9e4d14488e702d7"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/loyalty/data/WalletScanRepository.kt": [
@@ -5422,7 +5422,7 @@
       },
       {
         "pagina": "android/personal/checar-en-el-kiosco",
-        "sourceRef": "174446aab52e6af5b61a16a4350e46b453f06cba"
+        "sourceRef": "9a66879efd31c0cfd242019fe9e4d14488e702d7"
       },
       {
         "pagina": "android/personal/checar-entrada-y-salida",
@@ -5590,7 +5590,7 @@
       },
       {
         "pagina": "windows/personal/checar-en-el-kiosco",
-        "sourceRef": "174446aab52e6af5b61a16a4350e46b453f06cba"
+        "sourceRef": "9a66879efd31c0cfd242019fe9e4d14488e702d7"
       },
       {
         "pagina": "windows/personal/checar-entrada-y-salida",
@@ -5708,11 +5708,11 @@
     "avoqado-android:avoqado-server/src/services/mobile/kioskCoachClock.service.ts": [
       {
         "pagina": "android/personal/checar-en-el-kiosco",
-        "sourceRef": "174446aab52e6af5b61a16a4350e46b453f06cba"
+        "sourceRef": "9a66879efd31c0cfd242019fe9e4d14488e702d7"
       },
       {
         "pagina": "windows/personal/checar-en-el-kiosco",
-        "sourceRef": "174446aab52e6af5b61a16a4350e46b453f06cba"
+        "sourceRef": "9a66879efd31c0cfd242019fe9e4d14488e702d7"
       }
     ],
     "avoqado-android:avoqado-server/src/services/mobile/loyalty.mobile.service.ts": [
@@ -5892,7 +5892,7 @@
     "avoqado-android:avoqado-web-dashboard/src/components/Sidebar/app-sidebar.tsx": [
       {
         "pagina": "android/personal/checar-en-el-kiosco",
-        "sourceRef": "174446aab52e6af5b61a16a4350e46b453f06cba"
+        "sourceRef": "9a66879efd31c0cfd242019fe9e4d14488e702d7"
       },
       {
         "pagina": "windows/ayuda/pantalla-lenta-o-trabada",
@@ -5904,7 +5904,7 @@
       },
       {
         "pagina": "windows/personal/checar-en-el-kiosco",
-        "sourceRef": "174446aab52e6af5b61a16a4350e46b453f06cba"
+        "sourceRef": "9a66879efd31c0cfd242019fe9e4d14488e702d7"
       }
     ],
     "avoqado-android:avoqado-web-dashboard/src/locales/es/onlineOrdering.json": [
@@ -6212,7 +6212,7 @@
       },
       {
         "pagina": "windows/personal/checar-en-el-kiosco",
-        "sourceRef": "174446aab52e6af5b61a16a4350e46b453f06cba"
+        "sourceRef": "9a66879efd31c0cfd242019fe9e4d14488e702d7"
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
@@ -6280,7 +6280,7 @@
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/escritorio/VentanaDelCliente.kt": [
       {
         "pagina": "windows/personal/checar-en-el-kiosco",
-        "sourceRef": "174446aab52e6af5b61a16a4350e46b453f06cba"
+        "sourceRef": "9a66879efd31c0cfd242019fe9e4d14488e702d7"
       }
     ],
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/escritorio/diagnostico/Veredicto.kt": [

@@ -8,7 +8,7 @@ requiredPermissions: []
 versionMin: 2.25.65
 deviceTested: 2026-11-30
 sourceRepo: avoqado-android
-sourceRef: 174446aab52e6af5b61a16a4350e46b453f06cba
+sourceRef: 9a66879efd31c0cfd242019fe9e4d14488e702d7
 keywords:
   - coach checa en el kiosco
   - checar entrada en el kiosco
@@ -22,14 +22,14 @@ keywords:
 
 ## Antes de empezar
 
-Sirve cuando la segunda pantalla está en «Kiosco de check-in». Cualquier persona del equipo checa con el mismo PIN que usa en el Reloj checador del POS. El kiosco decide solo si es entrada o salida: si no tienes entrada abierta, registra tu entrada; si ya la tienes, registra tu salida.
+Sirve cuando la segunda pantalla está en «Kiosco de check-in». Cualquier persona del equipo checa con el mismo PIN que usa en el Reloj checador del POS. El kiosco decide solo si es entrada o salida: si no tienes entrada abierta, registra tu entrada; si ya la tienes, registra tu salida. La hora del aviso sale con a. m. o p. m., por ejemplo «✅ Entrada registrada · María · 11:44 p. m.».
 
 ## Pasos
 
 1. En el kiosco, toca *Coach*: está arriba a la derecha en «Bienvenida» y en la lista de la clase.
 2. Aparece «Escribe tu PIN para registrar tu entrada o tu salida». Escribe tu PIN (de 4 a 10 dígitos) y toca *Registrar*.
 3. Mientras sale dice «Registrando…».
-4. Lee el resultado: «✅ Entrada registrada · {nombre} · {hora}» o «✅ Salida registrada · {nombre} · {hora}». Si estabas en descanso: «✅ Salida registrada · terminó tu descanso».
+4. Lee el resultado: «✅ Entrada registrada · {nombre} · {hora}» o «✅ Salida registrada · {nombre} · {hora}». Si estabas en descanso: «✅ Salida registrada · terminó tu descanso · {hora}».
 5. A los 6 segundos el kiosco regresa solo a la pantalla de las alumnas. Si no tocas nada en 30 segundos, el panel se cierra solo; *Cancelar* también lo cierra.
 
 ## Problemas frecuentes
