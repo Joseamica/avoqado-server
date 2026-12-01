@@ -12,7 +12,7 @@ import prisma from '@/utils/prismaClient'
 
 jest.setTimeout(30000)
 const MIGRATIONS_DIR = path.join(__dirname, '../../../prisma/migrations')
-let organizationId: string, venueId: string
+let organizationId: string | undefined, venueId: string | undefined
 
 function updateAcotado(): string {
   const dir = fs.readdirSync(MIGRATIONS_DIR).find(name => name.endsWith('_orders_read_all_en_conjuntos'))
@@ -26,6 +26,7 @@ function updateAcotado(): string {
     .map(s => s.trim())
     .filter(s => s && s !== 'BEGIN' && s !== 'COMMIT')
   expect(sentencias).toHaveLength(1)
+  if (!venueId) throw new Error('sin sucursal de prueba')
   return `${sentencias[0]} AND "venueId" = '${venueId}'`
 }
 
@@ -35,21 +36,25 @@ beforeAll(() => {
   expect(url.pathname).toMatch(/^\/(codex_testarudo_test_|avoqado_(?:[a-z0-9]+|cambio_r5)_test_)/)
 })
 beforeEach(async () => {
-  organizationId = 'orders-read-all-' + randomUUID()
-  await prisma.organization.create({
-    data: { id: organizationId, name: organizationId, email: organizationId + '@example.test', phone: '5500000000' },
-  })
-  venueId = (await prisma.venue.create({ data: { organizationId, name: organizationId, slug: organizationId } })).id
+  organizationId = undefined
+  venueId = undefined
+  const org = 'orders-read-all-' + randomUUID()
+  await prisma.organization.create({ data: { id: org, name: org, email: org + '@example.test', phone: '5500000000' } })
+  organizationId = org
+  venueId = (await prisma.venue.create({ data: { organizationId: org, name: org, slug: org } })).id
 })
 afterEach(async () => {
-  await prisma.permissionSet.deleteMany({ where: { venueId } })
-  await prisma.venue.delete({ where: { id: venueId } })
-  await prisma.organization.delete({ where: { id: organizationId } })
+  // 🔴 Sólo lo que esta prueba creó: con un id vacío, Prisma quita el filtro y `deleteMany` borraría conjuntos ajenos.
+  if (venueId) {
+    await prisma.permissionSet.deleteMany({ where: { venueId } })
+    await prisma.venue.delete({ where: { id: venueId } })
+  }
+  if (organizationId) await prisma.organization.delete({ where: { id: organizationId } })
 })
 
-const conjunto = (name: string, permissions: string[]) => prisma.permissionSet.create({ data: { venueId, name, permissions } })
+const conjunto = (name: string, permissions: string[]) => prisma.permissionSet.create({ data: { venueId: venueId!, name, permissions } })
 const permisosDe = async (name: string) =>
-  (await prisma.permissionSet.findUniqueOrThrow({ where: { venueId_name: { venueId, name } } })).permissions
+  (await prisma.permissionSet.findUniqueOrThrow({ where: { venueId_name: { venueId: venueId!, name } } })).permissions
 
 it('agrega el permiso a quien hoy lee cuentas o cobros, y sólo una vez', async () => {
   await conjunto('cobra', ['payments:create'])
