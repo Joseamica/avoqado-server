@@ -33,7 +33,8 @@ Sirve cuando el segundo monitor está en «Kiosco de check-in». Cualquier perso
 
 ## Problemas frecuentes
 
-- «PIN incorrecto»: vuelve a escribirlo. Tras 3 errores seguidos dice «PIN incorrecto. Espera 30 s» con la cuenta regresiva. Si hubo muchos PIN incorrectos en la sucursal: «Demasiados intentos. Espera N s».
+- «PIN incorrecto»: vuelve a escribirlo. Tras 3 errores seguidos dice «PIN incorrecto. Espera 30 s» con la cuenta regresiva.
+- «Demasiados intentos. Revisa tu checada en el mostrador»: hubo muchos PIN incorrectos en la sucursal y por un rato el kiosco no deja checar a nadie. No vuelvas a poner tu PIN: pídele a tu gerente que revise tu checada en el POS, en *Más* › *Reloj checador*, o en el panel, en *RH* › *Asistencia y turnos*.
 - «Tu entrada de ayer quedó cerrada como salida olvidada. Para entrar hoy, vuelve a poner tu PIN»: tu turno de otro día se cerró como salida olvidada (lo revisa tu gerente en Asistencia). Escribe tu PIN otra vez para tu entrada de hoy.
 - «Tienes una entrada abierta de otro día: ciérrala en el mostrador»: el kiosco no registró nada y esa entrada sigue abierta. Tu gerente la cierra en el POS o en Asistencia; después checas normal.
 - «Tu negocio pide foto al checar: hazlo en el mostrador»: el kiosco no toma foto. Checa en el POS, en *Más* › *Reloj checador*.

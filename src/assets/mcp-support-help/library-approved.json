@@ -266,7 +266,7 @@
       "requiredPermissions": []
     },
     "android/personal/checar-en-el-kiosco": {
-      "sha256": "ee624bbbbe69ceffe8ece4099a39ec917099c10a65e76c1faef655eb0d8c780d",
+      "sha256": "060be57b2faec1e4e645d276af512eb4c6c76e294dd438efc5026bafeb12a86f",
       "requiredPermissions": []
     },
     "android/personal/checar-entrada-y-salida": {
@@ -1607,7 +1607,7 @@
       "requiredPermissions": []
     },
     "windows/personal/checar-en-el-kiosco": {
-      "sha256": "3df4dc2c40f7c5119d34d80d684d145a0ae2975f7d8ae8309ee24347efb50ab7",
+      "sha256": "8d19245304079208c5a0b77a5d1b9362b1473d9407d93f953fe0e81989f847c0",
       "requiredPermissions": []
     },
     "windows/personal/checar-entrada-y-salida": {

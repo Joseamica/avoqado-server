@@ -5891,12 +5891,20 @@
     ],
     "avoqado-android:avoqado-web-dashboard/src/components/Sidebar/app-sidebar.tsx": [
       {
+        "pagina": "android/personal/checar-en-el-kiosco",
+        "sourceRef": "174446aab52e6af5b61a16a4350e46b453f06cba"
+      },
+      {
         "pagina": "windows/ayuda/pantalla-lenta-o-trabada",
         "sourceRef": "8f540228321648fb2d945cd76e86d5efa4c53fee"
       },
       {
         "pagina": "windows/maquina-de-efectivo/esperando-a-la-maquina",
         "sourceRef": "e7d51ad0634df24ba3522a7364884567fd82009d"
+      },
+      {
+        "pagina": "windows/personal/checar-en-el-kiosco",
+        "sourceRef": "174446aab52e6af5b61a16a4350e46b453f06cba"
       }
     ],
     "avoqado-android:avoqado-web-dashboard/src/locales/es/onlineOrdering.json": [

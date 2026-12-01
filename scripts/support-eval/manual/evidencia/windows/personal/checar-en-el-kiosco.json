@@ -167,14 +167,24 @@
       "linea": 1118
     },
     {
-      "ruta": "Problema: «PIN incorrecto. Espera N s» o «Demasiados intentos. Espera N s»",
+      "ruta": "Problema: «PIN incorrecto. Espera N s» (3 PIN malos en este aparato)",
       "archivo": "app/src/main/java/com/avoqado/pos/kiosk/domain/KioskCoach.kt",
       "linea": 55
     },
     {
-      "ruta": "Problema: el tope de PIN malos de la sucursal (429)",
+      "ruta": "Problema: el tope de PIN malos de la sucursal (429). Texto «Demasiados intentos. Revisa tu checada en el mostrador», sin cuenta regresiva: decisión «A» del founder (30-nov, Codex r7 #30); llega con el cambio de ANDROID a ese aviso, después de 174446aa",
       "archivo": "app/src/main/java/com/avoqado/pos/kiosk/domain/KioskDriver.kt",
       "linea": 733
+    },
+    {
+      "ruta": "Problema: el tope dura hasta ~16 min (10 fallos en un minuto: ventana de 15 min + 1)",
+      "archivo": "avoqado-server/src/services/mobile/kioskCoachClock.service.ts",
+      "linea": 86
+    },
+    {
+      "ruta": "El panel: *RH* › *Asistencia y turnos*",
+      "archivo": "avoqado-web-dashboard/src/components/Sidebar/app-sidebar.tsx",
+      "linea": 712
     },
     {
       "ruta": "Problema: entrada de otro día cerrada como salida olvidada",
