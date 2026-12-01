@@ -19,6 +19,7 @@ import { DESTACADAS_POR_GIRO, type GiroDestacado } from '../../config/destacadas
 import { diferenciaPorPlan, impactoEnLosNegocios, type Alcance, type CambioDelPlan, type PagadaAparte } from './planOfferImpacto'
 import { getDestinatariosDelAlta } from '../superadmin/platformSettings.service'
 import { estadoDelInterruptor } from './interruptorPlanesEditables'
+import { FUNCIONES_EDITABLES_LISTAS } from './funcionesListas'
 import {
   definicionDesdeEntrada,
   entradaDesdeDefinicion,
@@ -134,6 +135,8 @@ export interface EstadoDeLaOferta {
   destinatarios: string[]
   /** Task 13: las funciones que el editor puede mover, en el orden de `CODIGOS_EDITABLES`. */
   funcionesEditables: FuncionEditable[]
+  /** ¿Ya se pueden cambiar las funciones de cada plan? Con `false` el publicador rechaza cualquier cambio de listas; el editor pinta la tabla en sólo lectura. */
+  funcionesEditablesListas: boolean
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -497,6 +500,7 @@ export async function estadoDeLaOferta(): Promise<EstadoDeLaOferta> {
       nombresEnStripe: puntero?.nombresEnStripe ?? null,
       destinatarios: await getDestinatariosDelAlta(),
       funcionesEditables: await funcionesEditables(),
+      funcionesEditablesListas: FUNCIONES_EDITABLES_LISTAS,
     }
   }
   throw desfasada()
