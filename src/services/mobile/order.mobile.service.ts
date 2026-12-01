@@ -5225,11 +5225,11 @@ export async function registrarAbonoEnTx(
     dineroCapturado: !cobroNuevo && !cobroConSaldo,
   })
   // Order ya está bloqueada (arriba, antes del punto de la llave): lo siguiente conserva Order → Payment (si aplica) → Shift.
-  // 🔴 hz:52819893:D6: el rechazo del cobro NUEVO por el estado de la cuenta (ya pagada, saldo cambiado) se marca para que
+  // 🔴 hz:52819893:D6: el rechazo EN VIVO por el estado de la cuenta (ya pagada, saldo cambiado), de cualquier medio, se marca para que
   // `payCashOrder` lo guarde por llave: la cola recibiría otra respuesta (S1/S2). Sin vales: con sesión, ésta pudo escribir y decide.
   // Sin el cierre en $0: su reenvío se rechaza solo (Codex r1 #4).
   const seRecuerdaSi = <E extends AppError>(rechazo: E): E =>
-    cobroNuevo && amount + tip > 0 && !ctx.conSesionDeVales && !lockedAreaCheckout ? queSeRecuerde(rechazo) : rechazo
+    !input.isOfflineReplay && amount + tip > 0 && !ctx.conSesionDeVales && !lockedAreaCheckout ? queSeRecuerde(rechazo) : rechazo
 
   // 1️⃣ RELECTURA DENTRO DE LA TRANSACCIÓN. Esta es la lectura que manda: la de
   //    arriba pudo quedar vieja mientras validábamos staff y turno.
