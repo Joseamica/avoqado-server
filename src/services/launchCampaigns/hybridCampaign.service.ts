@@ -12,7 +12,7 @@ import { activePromotionOverlaps, assertPromotionBelowList } from './hybridPrice
 import { BASIC_PLAN_KEY, lockProducts, priceTransaction, productKeyOf } from './hybridProduct'
 import { tomarCandadoDeLaOferta, versionQueCobra } from '@/services/billing/planOffer'
 import { codigosDelPlan, repartoVigente } from '@/services/access/repartoDePlanes'
-import { repartosPublicados } from '@/services/access/repartosDeLaOferta'
+import { repartoDeLaVigente, repartosPublicados } from '@/services/access/repartosDeLaOferta'
 
 const errorMap: z.ZodErrorMap = () => ({ message: 'Valor requerido o formato no válido' })
 export const hybridCampaignBody = z
@@ -102,7 +102,8 @@ function draftData(input: z.infer<typeof hybridCampaignBody>) {
  * screen warns of the overlap; it never blocks it).
  */
 export async function reviewHybridCampaignOffer(body: unknown, query: unknown) {
-  const preview = previewHybridOffer(body)
+  // Task 14: «Revisar oferta» enseña la composición con la que se va a publicar (la vigente), no la de la v1.
+  const preview = previewHybridOffer(body, await repartoDeLaVigente())
   const { campaignId, startsAt, endsAt } = parse(reviewWindowQuery, query ?? {})
   const key = startsAt && endsAt ? productKeyOf(hybridOfferDefinition.parse((body as { offer: unknown }).offer)) : null
   const overlaps = key ? ((await activePromotionOverlaps([key], new Date(startsAt!), new Date(endsAt!), campaignId)).get(key) ?? []) : []

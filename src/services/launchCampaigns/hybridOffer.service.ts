@@ -68,8 +68,11 @@ export function compileHybridPublication(input: unknown, reparto: RepartoDePlane
   return { definition, definitionHash: preview.definitionHash, includedFeatureCodes }
 }
 
-/** A reviewable draft contract, not a published offer, accepted quote, or authorization to charge/grant access. */
-export function previewHybridOffer(input: unknown) {
+/**
+ * A reviewable draft contract, not a published offer, accepted quote, or authorization to charge/grant access. `reparto` (Task 14):
+ * the lists the offer will be published with (the vigente's), for a PLAN offer's composition; without it, the v1 snapshot as before.
+ */
+export function previewHybridOffer(input: unknown, reparto?: RepartoDePlanes) {
   const parsed = hybridOfferPreviewBody.safeParse(input)
   if (!parsed.success) {
     throw new BadRequestError(
@@ -130,7 +133,9 @@ export function previewHybridOffer(input: unknown) {
   const alreadyIncluded = (code: string) =>
     (FREE_TIER_CODES as readonly string[]).includes(code) ||
     scenario.grantedFeatureCodes.includes(code) ||
-    (scenario.planTier !== 'FREE' && elPlanConcede(scenario.planTier, code))
+    (reparto && CODIGOS_EDITABLES.includes(code)
+      ? reparto[scenario.planTier].includes(code)
+      : scenario.planTier !== 'FREE' && elPlanConcede(scenario.planTier, code))
   const selected = (offer.kind === 'CHOICE_BUNDLE' ? selectedFeatureCodes : offeredCodes).slice().sort()
   const eligibleCount = offeredCodes.filter(code => !alreadyIncluded(code)).length
   const eligibleSelectedCount = selected.filter(code => !alreadyIncluded(code)).length
@@ -163,7 +168,9 @@ export function previewHybridOffer(input: unknown) {
     }
   }
   const catalogIds =
-    offer.kind === 'PLAN' ? FEATURE_CATALOG.filter(entry => planIncludes(offer.planTier, entry)).map(entry => entry.id) : offeredCodes
+    offer.kind === 'PLAN'
+      ? FEATURE_CATALOG.filter(entry => planIncludes(offer.planTier, entry, reparto)).map(entry => entry.id)
+      : offeredCodes
   const page = listFeatureCatalog(catalog, catalogIds)
   return {
     mode: 'PREVIEW_ONLY' as const,
