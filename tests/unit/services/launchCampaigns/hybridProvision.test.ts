@@ -12,6 +12,9 @@ jest.mock('@/services/stripe.service', () => ({
   },
   STRIPE_DENTRO_DEL_CANDADO: { timeout: 15000, maxNetworkRetries: 0 },
 }))
+// El interruptor de la Task 24: apagado como en el código; el bloque de la revisión de versiones lo prende.
+const mockInterruptor = { FUNCIONES_EDITABLES_LISTAS: false }
+jest.mock('@/services/billing/funcionesListas', () => mockInterruptor)
 const mockRepartos = jest.fn()
 jest.mock('@/services/access/repartosDeLaOferta', () => ({ repartosPublicados: (...a: unknown[]) => mockRepartos(...a) }))
 import { provisionHybridPurchase } from '@/services/launchCampaigns/hybridProvision.service'
@@ -105,6 +108,7 @@ describe('provisioning the accepted intent', () => {
     const metioYSaco: Repartos = { vigente: 4, versiones: [version(1), version(2), version(3, [...REPARTO_V1.PRO, 'X_NUEVA']), version(4)] }
     const soloPrecio: Repartos = { vigente: 3, versiones: [version(1), version(2), version(3)] }
     beforeEach(() => {
+      mockInterruptor.FUNCIONES_EDITABLES_LISTAS = true
       prismaMock.hybridPurchase.findUnique.mockResolvedValue(conPlan)
       prismaMock.hybridPurchase.findUniqueOrThrow.mockResolvedValue(conPlan)
       prismaMock.hybridBillingOperation.findUnique.mockResolvedValue(null)
@@ -112,6 +116,17 @@ describe('provisioning the accepted intent', () => {
       prismaMock.hybridContract.findMany.mockResolvedValue([
         { publicationId: 'pub', stripeItemId: 'si_test', featureCodes: ['CFDI', 'LOYALTY_PROGRAM'], planTier: 'PRO' },
       ])
+    })
+    afterEach(() => {
+      mockInterruptor.FUNCIONES_EDITABLES_LISTAS = false
+    })
+    it('r4: con el interruptor apagado la revisión duerme: no lee la operación ni las versiones y sigue como antes', async () => {
+      mockInterruptor.FUNCIONES_EDITABLES_LISTAS = false
+      mockRepartos.mockResolvedValue(metioYSaco)
+      prismaMock.hybridBillingOperation.findUnique.mockClear()
+      await expect(provisionHybridPurchase('venue', 'purchase')).resolves.toMatchObject({ status: 'PAYMENT_PENDING' })
+      expect(mockRepartos).not.toHaveBeenCalled()
+      expect(prismaMock.hybridBillingOperation.findUnique).not.toHaveBeenCalled()
     })
     it('una versión posterior cambió las funciones del plan y no hay intento en Stripe: se vence, sin abrir ningún cobro', async () => {
       mockRepartos.mockResolvedValue(metioYSaco)

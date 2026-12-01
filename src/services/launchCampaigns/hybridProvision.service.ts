@@ -7,6 +7,7 @@ import { toStripeAmount } from '@/services/payments/providers/money'
 import { hybridHash, recordedStripeWrite } from './hybridProvider'
 import { readHybridCreditSource } from './hybridSources'
 import { repartosPublicados } from '@/services/access/repartosDeLaOferta'
+import { FUNCIONES_EDITABLES_LISTAS } from '@/services/billing/funcionesListas'
 import type { HybridQuoteSnapshot } from './hybridPurchase.service'
 
 const idOf = (value: string | { id: string } | null) => (typeof value === 'string' ? value : value?.id)
@@ -21,8 +22,12 @@ export async function provisionHybridPurchase(venueId: string, purchaseId: strin
   // Codex b23 r2 #2 y r3: un carrito con PLAN aceptado en una versión de la oferta no abre su PRIMER cobro si después se publicó otra
   // que cambia las funciones de ese plan (la ventana es de 23 h). Su contrato se fecha con la aceptación (regla 6) y ganaría lo que
   // agregó una versión intermedia, que el mismo carrito pudo traer como función aparte: se cotiza de nuevo. Una publicación que deja
-  // igual las funciones del plan (precio, días de prueba) no lo toca: con el interruptor apagado nunca pasa.
-  const tier = quote.lines.map(line => line.planTier).find((t): t is 'PRO' | 'PREMIUM' => t === 'PRO' || t === 'PREMIUM')
+  // igual las funciones del plan (precio, días de prueba) no lo toca.
+  // 🔴 Dormida hasta la Task 24 (r4): con `FUNCIONES_EDITABLES_LISTAS` apagado ninguna versión puede cambiar funciones, así que no se
+  // lee nada de más y este camino queda exactamente como antes (también el Básico y los carritos sin plan, siempre).
+  const tier = FUNCIONES_EDITABLES_LISTAS
+    ? quote.lines.map(line => line.planTier).find((t): t is 'PRO' | 'PREMIUM' => t === 'PRO' || t === 'PREMIUM')
+    : undefined
   const cambioElPlan = async () => {
     if (!tier) return false
     const { versiones } = await repartosPublicados({ sinCache: true })
@@ -31,10 +36,10 @@ export async function provisionHybridPurchase(venueId: string, purchaseId: strin
     const distinta = (lista: readonly string[]) => !base || lista.length !== base.length || lista.some(code => !base.includes(code))
     return !base || versiones.some(v => v.numero > aceptada && distinta(v.reparto[tier]))
   }
-  if (!purchase.stripeSubscriptionId) {
+  const vencida = !!purchase.paymentExpiresAt && purchase.paymentExpiresAt <= new Date()
+  if (!purchase.stripeSubscriptionId && (vencida || tier)) {
     // Primero la operación anotada: con un intento en Stripe (quizá ya pagado) se recupera sin leer versiones (r3).
     const operation = await prisma.hybridBillingOperation.findUnique({ where: { purchaseId_step: { purchaseId, step: 'SUBSCRIPTION' } } })
-    const vencida = !!purchase.paymentExpiresAt && purchase.paymentExpiresAt <= new Date()
     if (!operation && (vencida || (await cambioElPlan()))) {
       // Cancellation rechecks under the row lock shared by provider-operation insertion.
       const { cancelHybridPurchase } = await import('./hybridLifecycle.service')
