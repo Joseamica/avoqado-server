@@ -9,7 +9,7 @@ requiredPermissions:
   - analytics:read
   - reports:read
 sourceRepo: avoqado-web-dashboard
-sourceRef: c7c895062497f3bf8af6832a5454e532b9364ce5
+sourceRef: ac2700896325ff2c0ea7ab58a06bba992a4fea4c
 keywords:
   - no me cuadra
   - el panel y la app no cuadran
@@ -41,8 +41,8 @@ Para *Inicio* necesitas permiso para ver el inicio y las analíticas; para *Repo
 
 ## Problemas frecuentes
 
-- La gráfica de *Inicio*, *Transacciones* y *Venta media* cuentan lo cobrado sin propina el día del cobro y no restan devoluciones, así que sus barras pueden no sumar *Ventas netas*. Una cuenta abierta ayer y cobrada hoy sale ayer en *Ventas netas* y hoy en la gráfica.
+- La gráfica de *Inicio*, *Transacciones*, *Venta media* y *Propinas* cuentan los cobros del periodo el día del cobro y no restan devoluciones, así que pueden no cuadrar con las *Ventas netas* ni con el *Resumen de Ventas*. Una cuenta abierta ayer y cobrada hoy sale ayer en *Ventas netas* y hoy en la gráfica.
 - Una cuenta abierta o pagada a medias (también una mesa) no cuenta como venta hasta que se termina de pagar: su abono no sale en *Propinas*, en *Neto cobrado* ni en los cobros que cuenta el *Resumen de Ventas*. En la gráfica de *Inicio* sí sale, el día del abono.
 - El número de *cobros* del *Resumen de Ventas* no cuenta las devoluciones: van en su renglón, con su número. Una cuenta pagada en tres pagos cuenta tres cobros.
-- Si en *Inicio* *Ventas brutas*, *Devoluciones* y *Artículos de cortesía y descuentos* dicen «—», no se pudo leer el *Resumen de Ventas* completo: *Ventas netas* muestra lo cobrado. Recarga la página.
+- Si en *Inicio* *Ventas netas* y sus renglones dicen «—», no se pudo leer el *Resumen de Ventas* a tiempo: la gráfica, *Transacciones* y *Venta media* siguen bien. Recarga la página.
 - *Liquidación de hoy*, en *Inicio*, no es lo que vendiste hoy: es lo que se estima que cae hoy en tu banco por cobros con tarjeta, sin el efectivo.

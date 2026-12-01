@@ -496,6 +496,24 @@ function mapPaymentMethod(method: PaymentMethod | string): string {
   }
 }
 
+/** Codex r2 #3: cuánto espera el Inicio al Resumen de ventas; pasado el tope, sus tarjetas contestan y el desglose sale vacío. */
+export const TOPE_DEL_DESGLOSE_MS = 8_000
+
+async function conTope<T>(trabajo: Promise<T>, ms: number, alVencer: () => void): Promise<T | null> {
+  let reloj: NodeJS.Timeout | undefined
+  const tope = new Promise<null>(resolve => {
+    reloj = setTimeout(() => {
+      alVencer()
+      resolve(null)
+    }, ms)
+  })
+  try {
+    return await Promise.race([trabajo, tope])
+  } finally {
+    clearTimeout(reloj)
+  }
+}
+
 /**
  * Get basic metrics data for initial dashboard load (priority data)
  */
@@ -564,16 +582,21 @@ export async function getBasicMetricsData(venueId: string, filters: BasicMetrics
     compactResponse ? Promise.resolve([]) : fetchLegacyBasicMetricReviews(venueId, fromDate, toDate),
     // ponytail: el Resumen completo (~9 consultas agregadas) por cada carga y cada cobro que refresca el Inicio; si el
     // query-guard lo marca en «Este año», darle una caché en memoria con TTL por venue y rango.
-    getSalesSummary(venueId, {
-      startDate: fromDate.toISOString(),
-      endDate: toDate.toISOString(),
-      timezone: zonaDelCalculo(venue.timezone),
-      skipStaffCommissions: true,
-    }).catch((error: unknown) => {
-      // Codex r1 #4: una lectura más no tumba las tarjetas que sí llegaron; sólo el desglose sale vacío («—»).
-      logger.error('[Inicio] no se pudo leer el Resumen de ventas para el desglose', { error })
-      return null
-    }),
+    conTope(
+      getSalesSummary(venueId, {
+        startDate: fromDate.toISOString(),
+        endDate: toDate.toISOString(),
+        timezone: zonaDelCalculo(venue.timezone),
+        skipStaffCommissions: true,
+      }).catch((error: unknown) => {
+        // Codex r1 #4: una lectura más no tumba las tarjetas que sí llegaron; sólo el desglose sale vacío («—»).
+        logger.error('[Inicio] no se pudo leer el Resumen de ventas para el desglose', { error })
+        return null
+      }),
+      TOPE_DEL_DESGLOSE_MS,
+      () =>
+        logger.warn('[Inicio] el Resumen de ventas tardó más que el tope; el desglose sale vacío', { venueId, ms: TOPE_DEL_DESGLOSE_MS }),
+    ),
   ])
   // Codex r1 #6: si al Resumen le faltó el puente del QR viejo, su desglose está a medias: no se enseña, y lo que el Inicio sí
   // leyó completo (sus tarjetas y lo que se descarga) no se marca como incompleto por eso.

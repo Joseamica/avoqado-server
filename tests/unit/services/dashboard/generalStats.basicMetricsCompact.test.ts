@@ -1,4 +1,4 @@
-import { getBasicMetricsData, getBasicMetricsDetailsPage } from '@/services/dashboard/generalStats.dashboard.service'
+import { TOPE_DEL_DESGLOSE_MS, getBasicMetricsData, getBasicMetricsDetailsPage } from '@/services/dashboard/generalStats.dashboard.service'
 import { prismaMock } from '@tests/__helpers__/setup'
 
 const mockFetchPaymentsForAnalytics = jest.fn()
@@ -93,6 +93,26 @@ describe('getBasicMetricsData — aggregated-v1 is bounded and legacy-compatible
 
     expect(data.summary.totalAmount).toBe(120)
     expect(data.ventas).toBeNull()
+  })
+
+  // Codex r2 #3: una consulta lenta del Resumen no retiene la tarjeta; pasado el tope, el desglose sale vacío.
+  it('el Resumen de ventas tarda más que el tope: las tarjetas contestan y el desglose sale vacío', async () => {
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] })
+    try {
+      ;(prismaMock.$queryRaw as jest.Mock)
+        .mockResolvedValueOnce([{ method: 'Efectivo', weekday: 1, total: 120, count: 2, tips: 10, tipPercentageSum: 15 }])
+        .mockResolvedValueOnce([{ total: 0, fiveStar: 0 }])
+      mockGetSalesSummary.mockReturnValue(new Promise(() => {}))
+
+      const pendiente = getBasicMetricsData(VENUE_ID, { ...RANGE, responseMode: 'aggregated-v1' })
+      await jest.advanceTimersByTimeAsync(TOPE_DEL_DESGLOSE_MS)
+      const data = await pendiente
+
+      expect(data.summary.totalAmount).toBe(120)
+      expect(data.ventas).toBeNull()
+    } finally {
+      jest.useRealTimers()
+    }
   })
 
   it('keeps the complete minimal compatibility rows when responseMode is absent', async () => {
