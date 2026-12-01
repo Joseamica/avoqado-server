@@ -7,10 +7,12 @@
  */
 const borrar = jest.fn()
 const actualizar = jest.fn()
+const guardarCambios = jest.fn()
 jest.mock('../../../../src/services/dashboard/rolePermission.service', () => ({
   ...jest.requireActual('../../../../src/services/dashboard/rolePermission.service'),
   deleteRolePermissions: (...a: unknown[]) => borrar(...a),
   updateRolePermissions: (...a: unknown[]) => actualizar(...a),
+  guardarCambiosDeCasillas: (...a: unknown[]) => guardarCambios(...a),
 }))
 
 import {
@@ -27,6 +29,7 @@ beforeEach(() => {
   jest.clearAllMocks()
   borrar.mockResolvedValue({ ok: true })
   actualizar.mockResolvedValue({ isCustom: true })
+  guardarCambios.mockResolvedValue({ isCustom: true })
 })
 
 it('🔴 borrar usa el rol resuelto en el venue (MANAGER), no el del token (OWNER)', async () => {
@@ -65,4 +68,37 @@ it('la jerarquía reporta los roles modificables según el rol resuelto', async 
   const req = { authContext: { userId: 'u1', role: 'OWNER' }, resolvedRole: 'MANAGER' } as any
   await getRoleHierarchyInfo(req, r, jest.fn())
   expect(r.json).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ userRole: 'MANAGER' }) }))
+})
+
+it('🔴 los `cambios` del editor de casillas van con el rol resuelto (hz:e255fb63:D3)', async () => {
+  const r = res()
+  const req = {
+    params: { venueId: 'venue-B', role: 'VIEWER' },
+    body: { cambios: { marcar: ['orders:merge'], desmarcar: ['reviews:read'] } },
+    authContext: { userId: 'u1', role: 'OWNER', venueId: 'venue-A' },
+    resolvedRole: 'MANAGER',
+  } as any
+  await updateRolePermissions(req, r, jest.fn())
+  expect(guardarCambios).toHaveBeenCalledWith(
+    'venue-B',
+    'VIEWER',
+    { marcar: ['orders:merge'], desmarcar: ['reviews:read'] },
+    'u1',
+    'MANAGER',
+  )
+  expect(actualizar).not.toHaveBeenCalled()
+  expect(r.status).toHaveBeenCalledWith(200)
+})
+
+it('`cambios` mal formados se rechazan sin escribir', async () => {
+  const r = res()
+  const req = {
+    params: { venueId: 'venue-B', role: 'VIEWER' },
+    body: { cambios: { marcar: 'orders:merge' } },
+    authContext: { userId: 'u1', role: 'OWNER' },
+    resolvedRole: 'OWNER',
+  } as any
+  await updateRolePermissions(req, r, jest.fn())
+  expect(r.status).toHaveBeenCalledWith(400)
+  expect(guardarCambios).not.toHaveBeenCalled()
 })
