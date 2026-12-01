@@ -549,7 +549,7 @@ export async function endBreak(venueId: string, pin: string) {
     const abierto = await tx.timeEntryBreak.findFirst({
       where: { timeEntryId: enDescanso.id, endTime: null },
       orderBy: { startTime: 'desc' },
-      select: { startTime: true },
+      select: { id: true, startTime: true },
     })
     if (abierto && abierto.startTime > fin) throw new BadRequestError('No estás en descanso')
     const { count } = await tx.timeEntry.updateMany({
@@ -557,10 +557,12 @@ export async function endBreak(venueId: string, pin: string) {
       data: { status: TimeEntryStatus.CLOCKED_IN },
     })
     if (count !== 1) throw new BadRequestError('No estás en descanso')
-    await tx.timeEntryBreak.updateMany({
-      where: { timeEntryId: enDescanso.id, endTime: null },
-      data: { endTime: fin },
-    })
+    // Código r7 #36: se cierra SÓLO el descanso que se leyó, y sólo si sigue abierto. La ruta vieja de la TPV no toma el candado
+    // de la persona y puede cerrarlo y abrir otro en medio; entonces no se toca el nuevo y el error deshace la checada de arriba.
+    if (abierto) {
+      const cerrado = await tx.timeEntryBreak.updateMany({ where: { id: abierto.id, endTime: null }, data: { endTime: fin } })
+      if (cerrado.count !== 1) throw new BadRequestError('No estás en descanso')
+    }
     return enDescanso
   })
 
