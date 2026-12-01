@@ -4,7 +4,7 @@ import { BadRequestError, ConflictError } from '@/errors/AppError'
 import { FREE_TIER_CODES } from '@/services/access/basePlan.service'
 import { CODIGOS_EDITABLES, type RepartoDePlanes } from '@/services/access/repartoDePlanes'
 import { repartoDeLaVigente } from '@/services/access/repartosDeLaOferta'
-import { versionQueCobra, type OfertaVigente } from '@/services/billing/planOffer'
+import { repartoDeDefinicion, versionQueCobra, type OfertaVigente } from '@/services/billing/planOffer'
 import { planPagadoPublico, type PrecioPublico } from '@/services/billing/planesPublicos'
 import prisma from '@/utils/prismaClient'
 import { HYBRID_DEPENDENCIES } from './hybridDependencies'
@@ -210,8 +210,10 @@ export async function getPublicPriceList(): Promise<PublicPriceList> {
   // Planes editables (B2, Task 10): con una versión del editor los planes salen de una sola foto de ella; las funciones sueltas, del
   // tablero. Sin ella (o si leer la oferta falla), todo del tablero, como hoy.
   const vigente = await versionDelEditorSinRomper()
+  // Precios e inclusión de UNA sola foto: con una versión del editor, el reparto sale de la MISMA definición que los precios (no de la
+  // caché de 30 s del acceso, que podía enseñar el precio nuevo de Pro con lo que incluía antes; ruling de la revisión de Task 11).
   const [reparto, board, composition, deLaVersion] = await Promise.all([
-    repartoDeLaVigente(),
+    vigente ? repartoDeDefinicion(vigente.definition) : repartoDeLaVigente(),
     listPriceBoard(),
     vigente ? null : publishedPlanCodes(),
     vigente ? planesDeLaVersion(vigente) : null,

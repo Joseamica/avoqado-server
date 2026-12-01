@@ -94,6 +94,26 @@ describe('Task 11 · salidas de la vigente', () => {
     expect(f('PROMOTIONS')).toMatchObject({ kind: 'SUELTA', includedIn: ['PREMIUM'] })
   })
 
+  // Task 12a (ruling de la revisión de Task 11): precios e inclusión salen de la MISMA definición, no de la caché de 30 s.
+  it('🔴 /price-list toma la inclusión de la misma versión que los precios aunque la caché del acceso traiga otra', async () => {
+    repartoActual = REPARTO_V1 // la caché todavía ve la v1; la definición vigente ya es la v3
+    ;(listPriceBoard as jest.Mock).mockResolvedValue([
+      ...CODIGOS_EDITABLES.map(c => ({ productKey: `FEATURE:${c}`, price: 100, status: 'ACTIVE' })),
+      { productKey: 'PLAN:PRO', price: 1158.84, status: 'ACTIVE' },
+      { productKey: 'PLAN:PREMIUM', price: 1970.84, status: 'ACTIVE' },
+    ])
+    prismaMock.hybridCampaign.findMany.mockResolvedValue([])
+    ;(prismaMock.planOfferVersion.findUnique as jest.Mock).mockResolvedValue({ hybridPublicationIds: { PRO: 'p1', PREMIUM: 'p2' } })
+    ;(prismaMock.hybridOfferPublication.findMany as jest.Mock).mockResolvedValue([
+      { id: 'p1', includedFeatureCodes: V3.PRO },
+      { id: 'p2', includedFeatureCodes: V3.PREMIUM },
+    ])
+    const list = await getPublicPriceList()
+    const f = (id: string) => list.features.find(x => x.id === id)
+    expect(f('RESERVATIONS')).toMatchObject({ kind: 'INCLUIDO', includedIn: ['PRO', 'PREMIUM'] })
+    expect(f('PROMOTIONS')).toMatchObject({ kind: 'SUELTA', includedIn: ['PREMIUM'] })
+  })
+
   it('planFeatureTiers: DEVICE_MENUS es NONE', () => {
     const t = planMinimoDeCadaEditable(V3 as any)
     expect(t.DEVICE_MENUS).toBe('NONE')
