@@ -5,7 +5,8 @@ import AppError, { BadRequestError, NotFoundError, ForbiddenError, ConflictError
 import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetry'
 import { resolveUserRoleForVenue } from '@/middlewares/checkPermission.middleware'
-import { evaluatePermissionList, hasPermission } from '@/lib/permissions'
+import { evaluatePermissionList } from '@/lib/permissions'
+import { SELECT_FILA_DE_ROL, filaConcede } from '@/lib/permisosDelRol'
 import { ORDER_LOCK_WAIT_BUDGET } from '@/services/shared/paymentShiftClaim'
 import { tryDrainCancelledOrderEffects, type CancellationEffects } from './cancelOrderEffects.service'
 import { esperadoDeAnularSchema, esperadoDeUnirSchema } from '@/services/shared/lugarEsperado'
@@ -403,12 +404,10 @@ async function readResolveAccess(i: OperationInput): Promise<{ delegated: boolea
     ? null
     : await prisma.venueRolePermission.findUnique({
         where: { venueId_role: { venueId: i.venueId, role: current.role } },
-        select: { permissions: true, deniedPermissions: true },
+        select: SELECT_FILA_DE_ROL,
       })
   const allowed = (name: string) =>
-    current.permissionSet
-      ? evaluatePermissionList(current.permissionSet.permissions, name)
-      : hasPermission(current.role!, custom?.permissions ?? null, name, custom?.deniedPermissions ?? null)
+    current.permissionSet ? evaluatePermissionList(current.permissionSet.permissions, name) : filaConcede(current.role!, custom, name)
   if (!allowed('orders:read') || (i.manifest.action === 'clearTable' && !allowed('tables:read'))) {
     throw new ForbiddenError('No tienes permiso para leer esta operación', 'HTTP_OPERATION_ACCESS_DENIED')
   }

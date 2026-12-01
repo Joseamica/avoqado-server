@@ -33,10 +33,15 @@ describe('planDenyApprove', () => {
     expect(plan.toCreate).toEqual(['t-sin-fila', 't-solo-admin'])
   })
 
+  it('🔴 una fila en LISTA EXACTA no recibe negaciones: va aparte para quitarle approve como el editor (hz:e255fb63:D3)', () => {
+    const conExacta = planDenyApprove(['t-exacta'], [{ venueId: 't-exacta', role: 'MANAGER', deniedPermissions: [], exactList: true }])
+    expect(conExacta).toEqual({ toCreate: [], toUpdate: [], alreadyDenied: [], exactas: ['t-exacta'] })
+  })
+
   it('la tienda donde ya está negado no se toca (se puede repetir)', () => {
     expect(plan.alreadyDenied).toEqual(['t-ya-negado'])
     const otraVez = planDenyApprove(['t-ya-negado'], [{ venueId: 't-ya-negado', role: 'MANAGER', deniedPermissions: [APPROVE] }])
-    expect(otraVez).toEqual({ toCreate: [], toUpdate: [], alreadyDenied: ['t-ya-negado'] })
+    expect(otraVez).toEqual({ toCreate: [], toUpdate: [], alreadyDenied: ['t-ya-negado'], exactas: [] })
   })
 
   it('con el resolver real, el MANAGER ya no aprueba pero sigue viendo las ventas', () => {

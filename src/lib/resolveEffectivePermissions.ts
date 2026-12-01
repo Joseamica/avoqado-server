@@ -1,5 +1,6 @@
 import type { PermissionSet, StaffRole } from '@prisma/client'
-import { getEffectiveRolePermissions, resolvePermissions } from './permissions'
+import { resolvePermissions } from './permissions'
+import { efectivosDeFila, type FilaDeRol } from './permisosDelRol'
 
 /**
  * Resolves effective permissions for a staff member.
@@ -33,15 +34,12 @@ export function getEffectivePermissions(
  */
 export function resolveStaffVenuePermissions(
   staffVenue: { role: StaffRole; permissionSetId?: string | null; permissionSet?: PermissionSet | null },
-  customRolePermission?: { permissions?: string[] | null; deniedPermissions?: string[] | null } | null,
+  /** La fila del rol leída con `SELECT_FILA_DE_ROL` (heredada o lista exacta), o nada si el venue no la tiene. */
+  filaDelRol?: FilaDeRol | null,
 ): string[] {
   if (staffVenue.permissionSetId && staffVenue.permissionSet) {
     return Array.from(resolvePermissions(staffVenue.permissionSet.permissions))
   }
 
-  return getEffectiveRolePermissions(
-    staffVenue.role,
-    customRolePermission?.permissions ?? null,
-    customRolePermission?.deniedPermissions ?? null,
-  )
+  return efectivosDeFila(staffVenue.role, filaDelRol)
 }

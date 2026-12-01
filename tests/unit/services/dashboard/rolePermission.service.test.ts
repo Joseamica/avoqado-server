@@ -9,6 +9,19 @@
  *
  * The guard: a modifier can only grant permissions they themselves already hold.
  */
+// Lo que la PERSONA que edita puede hacer: aquí, lo de su rol con la fila que devuelve la base simulada (desde
+// hz:e255fb63:D3 la guarda mide a la persona con `getUserAccess`, que lee esa fila por el lector único).
+jest.mock('@/services/access/access.service', () => ({
+  ...jest.requireActual('@/services/access/access.service'),
+  getUserAccess: async (_staffId: string, venueId: string) => {
+    const { prismaMock } = jest.requireActual('@tests/__helpers__/setup')
+    const { efectivosDeFila } = jest.requireActual('@/lib/permisosDelRol')
+    const role = (globalThis as any).__rolQueEdita
+    const fila = await prismaMock.venueRolePermission.findUnique({ where: { venueId_role: { venueId, role } } })
+    return { role, corePermissions: efectivosDeFila(role, fila) }
+  },
+}))
+
 import { updateRolePermissions } from '@/services/dashboard/rolePermission.service'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { StaffRole } from '@prisma/client'
@@ -18,6 +31,7 @@ const VENUE_ID = 'venue-1'
 
 describe('updateRolePermissions — grant-subset guard', () => {
   beforeEach(() => {
+    ;(globalThis as any).__rolQueEdita = StaffRole.ADMIN
     prismaMock.venue.findUnique.mockResolvedValue({ id: VENUE_ID } as any)
     prismaMock.staff.findUnique.mockResolvedValue({ id: 'modifier-staff' } as any)
     // No custom row for the modifier's own role → falls back to DEFAULT_PERMISSIONS.

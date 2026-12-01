@@ -1,5 +1,5 @@
 import prisma from '../../utils/prismaClient'
-import { BadRequestError, ForbiddenError, NotFoundError } from '../../errors/AppError'
+import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../errors/AppError'
 import { StaffRole } from '@prisma/client'
 import {
   DEFAULT_PERMISSIONS,
@@ -9,17 +9,17 @@ import {
   ROLE_HIERARCHY,
   validatePermissionFormat,
   expandWildcards,
-  hasPermission,
   getEffectiveRolePermissions,
   permissionListGrants,
-  getAllIndividualPermissions,
-  PERMISSION_DEPENDENCIES,
 } from '../../lib/permissions'
+import { SELECT_FILA_DE_ROL, efectivosDeFila, listaExacta, type CambiosDeCasillas, type FilaDeRol } from '../../lib/permisosDelRol'
 import logger from '@/config/logger'
+import { logAction } from './activity-log.service'
+import { getUserAccess, hasPermission as accesoConcede } from '../access/access.service'
 
 /** Lo que sólo puede dar quien ya lo tiene: el comodín global y el espacio `system:*` del superadmin. */
 const PERMISOS_SENSIBLES = ['*:*', 'system:manage', 'system:config', 'system:test']
-import { logAction } from './activity-log.service'
+const esSensible = (p: string) => p === '*:*' || p.startsWith('system:')
 
 /**
  * Get custom role permissions for a specific role in a venue
@@ -100,9 +100,9 @@ export async function getAllRolePermissions(venueId: string) {
     // tenía en realidad los ~50 de fábrica más ésa. El admin creía haber recortado el rol y
     // no había recortado nada.
     //
-    // `getEffectiveRolePermissions` es la MISMA función con la que el backend autoriza, así
-    // que lo que se pinta es exactamente lo que el rol puede hacer — exclusiones incluidas.
-    const rawPermissions = getEffectiveRolePermissions(role, custom?.permissions ?? null, custom?.deniedPermissions ?? null)
+    // `efectivosDeFila` es el lector único con el que el backend autoriza (heredada o lista exacta), así que lo que se
+    // pinta es exactamente lo que el rol puede hacer — exclusiones incluidas.
+    const rawPermissions = efectivosDeFila(role, custom)
 
     // Expand wildcards to individual permissions for frontend display
     const expandedPermissions = expandWildcards(rawPermissions)
@@ -138,36 +138,18 @@ export async function updateRolePermissions(
    * prometía reemplazo y el backend hacía suma. Ver `getEffectiveRolePermissions`.
    */
   deniedPermissions: string[] = [],
-  /**
-   * Lo que el rol tenía guardado antes (camino de `guardarCambiosDeCasillas`). Con esto el candado de escalamiento mira lo
-   * que el rol GANA de verdad, no las líneas que sólo se reenvían.
-   */
-  antes?: { lineas: string[]; negadas: string[] },
 ) {
-  // 1. Verify venue exists
-  const venue = await prisma.venue.findUnique({
-    where: { id: venueId },
+  // 1-3. Venue, quien edita y jerarquía.
+  await validarQuienEdita(venueId, role, modifiedById, modifierRole)
+
+  // 🔴 Una fila en LISTA EXACTA sólo la escribe el editor nuevo (`cambios`). Un panel viejo que manda la lista completa la
+  // reescribiría en modo heredado y revivirían dependencias que el dueño quitó (hz:e255fb63:D3).
+  const actual = await prisma.venueRolePermission.findUnique({
+    where: { venueId_role: { venueId, role } },
+    select: SELECT_FILA_DE_ROL,
   })
-
-  if (!venue) {
-    throw new NotFoundError('Venue not found')
-  }
-
-  // 2. Verify modifier exists
-  const modifier = await prisma.staff.findUnique({
-    where: { id: modifiedById },
-  })
-
-  if (!modifier) {
-    throw new NotFoundError('Modifier staff not found')
-  }
-
-  // 3. Check hierarchy: can modifier modify target role?
-  if (!canModifyRole(modifierRole, role)) {
-    throw new ForbiddenError(
-      `${modifierRole} cannot modify permissions for ${role}. ` +
-        `You can only modify: ${MODIFIABLE_ROLES_BY_LEVEL[modifierRole].join(', ')}`,
-    )
+  if (actual?.exactList) {
+    throw new ConflictError('Este rol se editó con la versión nueva del panel. Recarga la página para guardar tus cambios.')
   }
 
   // 3b. Privilege-escalation guard: a modifier may not GRANT an elevated permission
@@ -182,29 +164,7 @@ export async function updateRolePermissions(
   // for THIS venue (controller passes req.resolvedRole), not their raw JWT role.
   // 🔴 Con lo que el negocio le QUITÓ al rol del que edita (`deniedPermissions`), igual que `checkPermission`: un
   // permiso retirado ya no es suyo y no lo puede otorgar (hermano del P1 #2 de Codex en B3b, el PIN que lo ignoraba).
-  const modifierPermRow = await prisma.venueRolePermission.findUnique({
-    where: { venueId_role: { venueId, role: modifierRole } },
-    select: { permissions: true, deniedPermissions: true },
-  })
-  const modifierCustomPerms = (modifierPermRow?.permissions as string[] | undefined) ?? null
-  const modifierDeniedPerms = (modifierPermRow?.deniedPermissions as string[] | undefined) ?? null
-  const isEscalationSensitive = (p: string) => p === '*:*' || p.startsWith('system:')
-  const candidatos = antes
-    ? (() => {
-        const efectivosAntes = getEffectiveRolePermissions(role, antes.lineas, antes.negadas)
-        const efectivosDespues = getEffectiveRolePermissions(role, permissions, deniedPermissions)
-        const ganados = PERMISOS_SENSIBLES.filter(
-          p => permissionListGrants(efectivosDespues, p) && !permissionListGrants(efectivosAntes, p),
-        )
-        // Y toda línea sensible NUEVA, aunque una negación vieja deje el sistema apagado (Codex r3 #4).
-        const nuevas = permissions.filter(p => isEscalationSensitive(p) && !antes.lineas.includes(p))
-        return [...new Set([...nuevas, ...ganados])]
-      })()
-    : permissions.filter(isEscalationSensitive)
-  const escalatedPermissions = candidatos.filter(p => !hasPermission(modifierRole, modifierCustomPerms, p, modifierDeniedPerms))
-  if (escalatedPermissions.length > 0) {
-    throw new ForbiddenError(`No puedes otorgar permisos que tú no posees: ${escalatedPermissions.join(', ')}`)
-  }
+  await exigirQueLosTenga(venueId, modifiedById, permissions.filter(esSensible))
 
   // 4. Self-lockout protection: if modifying own role, ensure critical permissions remain.
   // 🔴 Sobre lo EFECTIVO (de fábrica + líneas − negaciones), no sobre la lista enviada: el editor ya no reenvía lo que el
@@ -383,89 +343,41 @@ export async function updateRolePermissions(
   }
 }
 
-export interface CambiosDeCasillas {
-  /** Casillas que el admin marcó (y `*:*` si prendió «Acceso total»). */
-  marcar: string[]
-  /** Casillas que desmarcó. */
-  desmarcar: string[]
+async function validarQuienEdita(venueId: string, role: StaffRole, modifiedById: string, modifierRole: StaffRole) {
+  const venue = await prisma.venue.findUnique({ where: { id: venueId } })
+  if (!venue) throw new NotFoundError('Venue not found')
+
+  const modifier = await prisma.staff.findUnique({ where: { id: modifiedById } })
+  if (!modifier) throw new NotFoundError('Modifier staff not found')
+
+  if (!canModifyRole(modifierRole, role)) {
+    throw new ForbiddenError(
+      `${modifierRole} cannot modify permissions for ${role}. ` +
+        `You can only modify: ${MODIFIABLE_ROLES_BY_LEVEL[modifierRole].join(', ')}`,
+    )
+  }
 }
 
 /**
- * Aplica SÓLO los cambios de casillas del editor sobre lo GUARDADO del rol (tarjeta hz:e255fb63:D3).
- *
- * 🔴 Antes el editor mandaba todo lo marcado como líneas sueltas. Cada línea arrastra sus dependencias y
- * `getEffectiveRolePermissions` resuelve OTRA VEZ después de restar las negaciones: una casilla que ya venía de fábrica o
- * de un comodín (`area-tickets:checkout`, `orders:update`) revivía lo que el dueño había quitado (`payments:create`,
- * `inventory:read`), y un `*:*` guardado se volvía una lista finita. Aquí se mide todo con el MISMO evaluador con el que
- * se autoriza:
- * - lo marcado deja de estar negado, y sólo se escribe como línea si así no basta (marcarlo trae lo que incluye: 18-ago);
- * - lo desmarcado pierde su línea y se niega si el rol lo seguiría teniendo;
- * - lo que sigue marcado y se perdería (venía incluido en una línea que se quitó, o en algo que se negó) se conserva como
- *   línea, salvo que conservarlo reviva algo que el dueño había quitado y no volvió a marcar.
- *
- * `revividos`: lo que estaba quitado (y no era efectivo) que el resultado vuelve a conceder sin que ninguna casilla recién
- * marcada lo traiga. Pasa cuando una negación nueva abre un comodín y sus piezas lo incluyen (regla del 18-ago); quien
- * guarda lo rechaza en vez de concederlo callado.
+ * Privilege-escalation guard: a modifier may not GRANT an elevated permission they do not themselves hold. Scoped to the
+ * escalation-sensitive tier — the global wildcard `*:*` and the `system:*` namespace that gates /dashboard/superadmin/* —
+ * because ordinary role defaults are NOT strict supersets of one another. 🔴 Se mide con los permisos de LA PERSONA que
+ * edita en este venue (`getUserAccess`: su Conjunto de Permisos manda sobre su rol, y su rol se lee por el lector único),
+ * no con la fila de su rol (Codex v4-r1 #6).
  */
-export function aplicarCambiosDeCasillas(
-  role: StaffRole,
-  lineas: string[],
-  negadas: string[],
-  { marcar, desmarcar }: CambiosDeCasillas,
-): { permissions: string[]; deniedPermissions: string[]; revividos: string[] } {
-  const L = new Set(lineas)
-  const N = new Set(negadas)
-  const efectivos = () => getEffectiveRolePermissions(role, [...L], [...N])
-  const antes = getEffectiveRolePermissions(role, lineas, negadas)
-  // Lo que traen las casillas marcadas, en cadena (`billing:subscriptions:manage` → `features:update` → `features:read`).
-  const traidasPorMarcadas = new Set<string>()
-  const porRecorrer = [...marcar]
-  while (porRecorrer.length > 0) {
-    for (const d of PERMISSION_DEPENDENCIES[porRecorrer.pop()!] ?? []) {
-      if (traidasPorMarcadas.has(d)) continue
-      traidasPorMarcadas.add(d)
-      porRecorrer.push(d)
-    }
+async function exigirQueLosTenga(venueId: string, modifiedById: string, sensibles: string[]) {
+  if (sensibles.length === 0) return
+  const acceso = await getUserAccess(modifiedById, venueId).catch(() => null)
+  const noLosTiene = sensibles.filter(p => !acceso || !accesoConcede(acceso, p))
+  if (noLosTiene.length > 0) {
+    throw new ForbiddenError(`No puedes otorgar permisos que tú no posees: ${noLosTiene.join(', ')}`)
   }
-  const quitadasSinTocar = negadas.filter(p => !marcar.includes(p) && !traidasPorMarcadas.has(p) && !permissionListGrants(antes, p))
-  const revividas = (e: string[]) => quitadasSinTocar.filter(p => permissionListGrants(e, p))
-  const quitadas = new Set(desmarcar)
-  const negarLasQueSiguen = () => {
-    const e = efectivos()
-    for (const p of desmarcar) if (permissionListGrants(e, p)) N.add(p)
-  }
-
-  for (const p of marcar) {
-    N.delete(p)
-    if (p === '*:*') L.add(p)
-  }
-  for (const p of desmarcar) L.delete(p)
-  const e = efectivos()
-  for (const p of marcar) if (!permissionListGrants(e, p)) L.add(p)
-  negarLasQueSiguen()
-
-  let actuales = efectivos()
-  for (const p of getAllIndividualPermissions()) {
-    if (quitadas.has(p) || !permissionListGrants(antes, p) || permissionListGrants(actuales, p)) continue
-    // Seguía marcada: se conserva aunque tuviera una negación vieja (la reponía otra casilla que se acaba de quitar).
-    const estabaNegada = N.delete(p)
-    const agregada = !permissionListGrants(efectivos(), p) && !L.has(p)
-    if (agregada) L.add(p)
-    const conEsa = efectivos()
-    if (revividas(conEsa).length > revividas(actuales).length) {
-      if (agregada) L.delete(p)
-      if (estabaNegada) N.add(p)
-    } else actuales = conEsa
-  }
-  negarLasQueSiguen()
-
-  return { permissions: [...L], deniedPermissions: [...N], revividos: revividas(efectivos()) }
 }
 
 /**
- * Guarda un rol desde el editor de casillas: aplica `cambios` sobre la fila guardada y pasa por las MISMAS validaciones
- * que `updateRolePermissions`. El candado de escalamiento mira lo que el rol GANA de verdad (un `*:*` que puso soporte y
- * que sólo se reenvía no cuenta; quitarle su última negación y recuperar el sistema, sí).
+ * Guarda un rol desde el editor de casillas como LISTA EXACTA (tarjeta hz:e255fb63:D3, founder 1-dic: «lo que se ve es lo
+ * que se guarda»). Ver `listaExacta`: parte de lo efectivo de hoy y aplica SÓLO las casillas movidas; marcar algo marca lo
+ * que necesita; quitar algo que otra casilla marcada necesita se rechaza diciendo cuál. Si nada cambió, no se escribe.
  */
 export async function guardarCambiosDeCasillas(
   venueId: string,
@@ -474,20 +386,76 @@ export async function guardarCambiosDeCasillas(
   modifiedById: string,
   modifierRole: StaffRole,
 ) {
+  await validarQuienEdita(venueId, role, modifiedById, modifierRole)
+
+  const partes = (p: string) => p.split(':')
+  const malEscritos = [...cambios.marcar, ...cambios.desmarcar].filter(
+    p => !((partes(p).length === 2 || partes(p).length === 3) && partes(p).every(x => x.length > 0)),
+  )
+  if (malEscritos.length > 0) throw new BadRequestError(`Invalid permission format: ${malEscritos.join(', ')}`)
+
   const fila = await prisma.venueRolePermission.findUnique({
     where: { venueId_role: { venueId, role } },
-    select: { permissions: true, deniedPermissions: true },
+    select: SELECT_FILA_DE_ROL,
   })
-  const lineas = (fila?.permissions as string[] | undefined) ?? []
-  const negadas = (fila?.deniedPermissions as string[] | undefined) ?? []
-  const { permissions, deniedPermissions, revividos } = aplicarCambiosDeCasillas(role, lineas, negadas, cambios)
-  if (revividos.length > 0) {
+  const r = listaExacta(role, fila, cambios)
+  if ('incluidos' in r) {
     throw new BadRequestError(
-      `No se guardó: este cambio le devolvería al rol permisos que quitaste (${revividos.join(', ')}), porque otro que ` +
-        `conserva los incluye. Quita también ese otro permiso, o vuelve a marcar los que quitaste.`,
+      `No se guardó: ${r.incluidos.map(i => `«${i.permiso}» viene incluido en «${i.incluidoEn}»`).join('; ')}. ` +
+        `Quita también ese permiso, o deja marcado el que viene incluido.`,
     )
   }
-  return updateRolePermissions(venueId, role, permissions, modifiedById, modifierRole, deniedPermissions, { lineas, negadas })
+  if (!r.cambio) return { role, isCustom: !!fila, sinCambios: true }
+
+  const nueva: FilaDeRol = {
+    permissions: r.permissions,
+    deniedPermissions: r.deniedPermissions,
+    exactList: true,
+    decidedPermissions: r.decidedPermissions,
+  }
+  const antes = efectivosDeFila(role, fila)
+  const despues = efectivosDeFila(role, nueva)
+
+  // `*:*` o `system:*` que el rol GANA: sólo los da quien ya los tiene.
+  await exigirQueLosTenga(
+    venueId,
+    modifiedById,
+    PERMISOS_SENSIBLES.filter(p => permissionListGrants(despues, p) && !permissionListGrants(antes, p)),
+  )
+
+  if (modifierRole === role) {
+    const missingCritical = CRITICAL_PERMISSIONS.filter(cp => !permissionListGrants(despues, cp))
+    if (missingCritical.length > 0) {
+      throw new BadRequestError(
+        `Cannot remove critical permissions from your own role: ${missingCritical.join(', ')}. ` +
+          `This would lock you out of the settings.`,
+      )
+    }
+  }
+
+  const datos = { ...nueva, modifiedBy: modifiedById }
+  const rolePermission = await prisma.venueRolePermission.upsert({
+    where: { venueId_role: { venueId, role } },
+    create: { venueId, role, ...datos },
+    update: datos,
+    include: { modifier: { select: { id: true, firstName: true, lastName: true, email: true } } },
+  })
+
+  logAction({
+    staffId: modifiedById,
+    venueId,
+    action: 'ROLE_PERMISSIONS_UPDATED',
+    entity: 'VenueRolePermission',
+    data: { role, listaExacta: true, marcar: cambios.marcar, desmarcar: cambios.desmarcar },
+  })
+
+  return {
+    role,
+    permissions: expandWildcards(despues),
+    isCustom: true,
+    modifiedBy: rolePermission.modifier,
+    modifiedAt: rolePermission.updatedAt,
+  }
 }
 
 /**

@@ -74,6 +74,18 @@ router.post(
 )
 ```
 
+## 🔴 Reading `VenueRolePermission`: one reader, two modes (hz:e255fb63:D3, 1-dic-2026)
+
+- A row is **heredada** (`exactList = false`: lines ADD to the defaults, `deniedPermissions` subtract, deps re-resolve) or a
+  **lista exacta** (`exactList = true`, written only by the role editor through `cambios`): `permissions` AS IS + defaults
+  added later and not in `decidedPermissions`. Evaluating an exact row with the inherited rule grants too much.
+- Read it ONLY with `SELECT_FILA_DE_ROL` and evaluate with `efectivosDeFila` / `filaConcede` (`src/lib/permisosDelRol.ts`).
+  `tests/unit/architecture/lectorUnicoDeRoles.test.ts` fails on any other reader, any `deniedPermissions` mention outside
+  the writers, raw SQL on the table, or a route permission that no catalog/default/dependency knows (add it to the catalog
+  or to `PERMISOS_FUERA_DEL_CATALOGO`).
+- A script or migration that REMOVES a permission from an exact row uses `listaExacta` (adding a denial does nothing there);
+  one that ADDS a permission appends it to `permissions` (works in both modes).
+
 ## Custom `VenueRolePermission` overrides
 
 The wildcard expansion in `evaluatePermissionList` differs from `hasPermission`:

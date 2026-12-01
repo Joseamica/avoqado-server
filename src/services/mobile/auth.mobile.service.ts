@@ -18,6 +18,7 @@ import * as jwtService from '../../jwt.service'
 import { createSession } from '@/services/auth/session.service'
 import { issueGrant, rotateGrant } from '@/services/auth/refreshGrant.service'
 import { resolveStaffVenuePermissions } from '../../lib/resolveEffectivePermissions'
+import { SELECT_FILA_DE_ROL } from '../../lib/permisosDelRol'
 import { OPERATIONAL_VENUE_STATUSES, venueStatusMessage } from '../../lib/venueStatus.constants'
 import { ALTA_DEL_ASISTENTE, ALTA_SIN_TERMINAR, altaSinTerminar, type VenueConAlta } from './altaSinTerminar'
 import { mensajeDeCorte, motivoDeSesionInvalidada } from '../../utils/passwordChangeGuard'
@@ -319,7 +320,7 @@ export async function verifyPasskeyAssertion(
   const venueIds = staff.venues.map(sv => sv.venueId)
   const customRolePermissions = await prisma.venueRolePermission.findMany({
     where: { venueId: { in: venueIds } },
-    select: { venueId: true, role: true, permissions: true, deniedPermissions: true },
+    select: { venueId: true, role: true, ...SELECT_FILA_DE_ROL },
   })
   const roleDisplayNames = await getRoleDisplayNamesForVenues(staff.venues.map(sv => ({ venueId: sv.venueId, role: sv.role })))
 
@@ -729,7 +730,7 @@ export async function emitirSesionDelPos(
   const venueIds = staff.venues.map(sv => sv.venueId)
   const customRolePermissions = await prisma.venueRolePermission.findMany({
     where: { venueId: { in: venueIds } },
-    select: { venueId: true, role: true, permissions: true, deniedPermissions: true },
+    select: { venueId: true, role: true, ...SELECT_FILA_DE_ROL },
   })
   const roleDisplayNames = await getRoleDisplayNamesForVenues(staff.venues.map(sv => ({ venueId: sv.venueId, role: sv.role })))
 

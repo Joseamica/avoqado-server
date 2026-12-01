@@ -28,16 +28,22 @@ const REVIEW = 'sale-verifications:review'
 const TOPE_TIENDAS = 1_000
 const TOPE_CONJUNTOS = 5_000
 
-/** Por tienda: crear la fila de MANAGER, agregarle `approve` a lo que ya niega, o nada (ya lo niega). */
+/**
+ * Por tienda: crear la fila de MANAGER, agregarle `approve` a lo que ya niega, o nada (ya lo niega). Una fila en LISTA
+ * EXACTA (la guardó el editor, hz:e255fb63:D3) no se toca con negaciones: va a `exactas` y se le quita con `listaExacta`.
+ */
 export function planDenyApprove(
   venueIds: string[],
-  rows: { venueId: string; role: string; deniedPermissions: string[] }[],
-): { toCreate: string[]; toUpdate: { venueId: string; deniedPermissions: string[] }[]; alreadyDenied: string[] } {
-  const negadosDeManager = new Map(rows.filter(r => r.role === 'MANAGER').map(r => [r.venueId, r.deniedPermissions]))
-  const plan: ReturnType<typeof planDenyApprove> = { toCreate: [], toUpdate: [], alreadyDenied: [] }
+  rows: { venueId: string; role: string; deniedPermissions: string[]; exactList?: boolean }[],
+): { toCreate: string[]; toUpdate: { venueId: string; deniedPermissions: string[] }[]; alreadyDenied: string[]; exactas: string[] } {
+  const managers = rows.filter(r => r.role === 'MANAGER')
+  const exactas = new Set(managers.filter(r => r.exactList).map(r => r.venueId))
+  const negadosDeManager = new Map(managers.map(r => [r.venueId, r.deniedPermissions]))
+  const plan: ReturnType<typeof planDenyApprove> = { toCreate: [], toUpdate: [], alreadyDenied: [], exactas: [] }
   for (const venueId of venueIds) {
     const negados = negadosDeManager.get(venueId)
-    if (!negados) plan.toCreate.push(venueId)
+    if (exactas.has(venueId)) plan.exactas.push(venueId)
+    else if (!negados) plan.toCreate.push(venueId)
     else if (negados.includes(APPROVE)) plan.alreadyDenied.push(venueId)
     else plan.toUpdate.push({ venueId, deniedPermissions: [...negados, APPROVE] })
   }
@@ -97,7 +103,9 @@ async function main(): Promise<void> {
 
   // Imports dinámicos: el cliente de Prisma lee DATABASE_URL al cargarse, y `elegirBase` ya la eligió.
   const { default: prisma } = await import('../src/utils/prismaClient')
-  const { evaluatePermissionList, hasPermission } = await import('../src/lib/permissions')
+  const { evaluatePermissionList, hasPermission, permissionListGrants } = await import('../src/lib/permissions')
+  const { SELECT_FILA_DE_ROL, filaConcede, listaExacta } = await import('../src/lib/permisosDelRol')
+  const { StaffRole } = await import('@prisma/client')
   const { logAction } = await import('../src/services/dashboard/activity-log.service')
   try {
     const org = await prisma.organization.findUnique({ where: { id: orgId }, select: { id: true, name: true } })
@@ -119,13 +127,13 @@ async function main(): Promise<void> {
     const leerFilas = () =>
       prisma.venueRolePermission.findMany({
         where: { venueId: { in: ids }, role: 'MANAGER' },
-        select: { venueId: true, role: true, permissions: true, deniedPermissions: true },
+        select: { venueId: true, role: true, ...SELECT_FILA_DE_ROL },
         take: ids.length,
       })
     const filas = await leerFilas()
     const plan = planDenyApprove(ids, filas)
     console.log(
-      `Organización: ${org.name} · tiendas ${ids.length} · fila nueva ${plan.toCreate.length} · se agrega a la fila ${plan.toUpdate.length} · ya negado ${plan.alreadyDenied.length}`,
+      `Organización: ${org.name} · tiendas ${ids.length} · fila nueva ${plan.toCreate.length} · se agrega a la fila ${plan.toUpdate.length} · ya negado ${plan.alreadyDenied.length} · lista exacta ${plan.exactas.length}`,
     )
 
     // ¿Con la negación, MANAGER sigue aprobando en alguna tienda? (resolver real, con lo que la tienda le agrega al rol)
@@ -138,7 +146,24 @@ async function main(): Promise<void> {
     }
     const planeados = new Map(plan.toUpdate.map(u => [u.venueId, u.deniedPermissions]))
     for (const id of plan.toCreate) planeados.set(id, [APPROVE])
-    const noMuerde = sigueAprobando(filas, planeados)
+    // Listas exactas: se quita `approve` con la MISMA operación que el editor y se comprueba con el lector único.
+    const porTienda = new Map(filas.map(f => [f.venueId, f]))
+    const exactasPlan = plan.exactas.map(id => ({
+      id,
+      r: listaExacta(StaffRole.MANAGER, porTienda.get(id), { marcar: [], desmarcar: [APPROVE] }),
+    }))
+    for (const { id, r } of exactasPlan) {
+      if ('incluidos' in r) console.log(`🔴 Lista exacta ${id}: no se puede quitar approve, viene incluido en ${r.incluidos[0].incluidoEn}`)
+    }
+    const noMuerde = sigueAprobando(
+      filas.filter(f => !f.exactList),
+      planeados,
+    ).concat(
+      exactasPlan
+        .filter(({ r }) => r.cambio)
+        .filter(({ r }) => r.cambio && permissionListGrants(r.permissions, APPROVE))
+        .map(({ id }) => id),
+    )
     if (noMuerde.length) console.log(`🔴 En ${noMuerde.length} tienda(s) MANAGER seguiría aprobando aun negado: ${noMuerde.join(', ')}`)
 
     const conConjunto = await prisma.staffVenue.findMany({
@@ -198,12 +223,27 @@ async function main(): Promise<void> {
         skipDuplicates: true,
       })
       const agregadas = await tx.venueRolePermission.updateMany({
-        where: { venueId: { in: ids }, role: 'MANAGER', NOT: { deniedPermissions: { has: APPROVE } } },
+        where: { venueId: { in: ids }, role: 'MANAGER', exactList: false, NOT: { deniedPermissions: { has: APPROVE } } },
         data: { deniedPermissions: { push: APPROVE }, modifiedBy: firmante.id },
       })
-      return { creadas: creadas.count, agregadas: agregadas.count }
+      let exactasActualizadas = 0
+      for (const { id, r: lista } of exactasPlan) {
+        if (!lista.cambio) continue
+        const { permissions, decidedPermissions, deniedPermissions } = lista
+        await tx.venueRolePermission.update({
+          where: { venueId_role: { venueId: id, role: 'MANAGER' } },
+          data: { permissions, decidedPermissions, deniedPermissions, modifiedBy: firmante.id },
+        })
+        exactasActualizadas++
+      }
+      return { creadas: creadas.count, agregadas: agregadas.count, exactasActualizadas }
     })
-    console.log(`✅ Filas nuevas ${r.creadas} · approve agregado a ${r.agregadas} fila(s).`)
+    console.log(
+      `✅ Filas nuevas ${r.creadas} · approve agregado a ${r.agregadas} fila(s) · quitado de ${r.exactasActualizadas} lista(s) exacta(s).`,
+    )
+    const filasDespues = await leerFilas()
+    const aunAprueban = filasDespues.filter(f => filaConcede(StaffRole.MANAGER, f, APPROVE)).map(f => f.venueId)
+    if (aunAprueban.length) console.log(`🔴 Con el lector único, MANAGER todavía aprueba en: ${aunAprueban.join(', ')}`)
 
     // Bitácora DESPUÉS del commit: `logAction` usa el cliente global y nunca lanza.
     for (const venueId of planeados.keys())

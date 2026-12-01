@@ -1,0 +1,113 @@
+/**
+ * 🔴 El LECTOR ÚNICO de `VenueRolePermission` (tarjeta hz:e255fb63:D3).
+ *
+ * Una fila en LISTA EXACTA evaluada con la regla heredada concede de más (le suma la fábrica que el dueño quitó). Por eso
+ * nadie lee la tabla ni sus arreglos por fuera de `src/lib/permisosDelRol.ts`: se lee con `SELECT_FILA_DE_ROL` y se evalúa
+ * con `efectivosDeFila`/`filaConcede`. Esta prueba falla si alguien se lo salta.
+ */
+import { readFileSync, readdirSync } from 'node:fs'
+import { join, relative } from 'node:path'
+import { esPermisoConocido } from '@/lib/permisosDelRol'
+
+const RAIZ = join(__dirname, '../../..')
+
+function archivos(dir: string): string[] {
+  return readdirSync(join(RAIZ, dir), { withFileTypes: true }).flatMap(e => {
+    const ruta = join(dir, e.name)
+    if (e.isDirectory()) return e.name === 'node_modules' || e.name === 'generated' ? [] : archivos(ruta)
+    return /\.ts$/.test(e.name) && !/\.(test|spec)\.ts$/.test(e.name) ? [ruta] : []
+  })
+}
+const FUENTES = [...archivos('src'), ...archivos('scripts')].map(f => ({ f, texto: readFileSync(join(RAIZ, f), 'utf8') }))
+/** El texto sin comentarios (los comentarios pueden nombrar las columnas para explicarlas). */
+const sinComentarios = (t: string) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')
+
+/** Quienes escriben la tabla o la copian entera: pueden ver sus columnas. */
+const ESCRITORES = new Set([
+  'src/lib/permisosDelRol.ts',
+  'src/lib/permissions.ts',
+  'src/services/dashboard/rolePermission.service.ts',
+  'src/controllers/dashboard/rolePermission.controller.ts',
+  'src/services/organization-dashboard/venueDuplication.service.ts',
+  'scripts/negar-aprobar-a-supervisores.ts',
+])
+
+describe('lector único de VenueRolePermission', () => {
+  it('toda lectura de la tabla pide SELECT_FILA_DE_ROL (las cuatro columnas)', () => {
+    const malas = FUENTES.filter(({ f }) => !ESCRITORES.has(f)).flatMap(({ f, texto }) => {
+      const limpio = sinComentarios(texto)
+      return [...limpio.matchAll(/venueRolePermission\.(findUnique|findFirst|findMany|findUniqueOrThrow|findFirstOrThrow)\(/g)]
+        .filter(m => !limpio.slice(m.index!, m.index! + 400).includes('SELECT_FILA_DE_ROL'))
+        .map(m => `${f}: ${m[0]}`)
+    })
+    expect(malas).toEqual([])
+  })
+
+  it('nadie fuera del lector y de quienes escriben menciona `deniedPermissions`', () => {
+    const malas = FUENTES.filter(({ f, texto }) => !ESCRITORES.has(f) && /\bdeniedPermissions\b/.test(sinComentarios(texto))).map(
+      ({ f }) => f,
+    )
+    expect(malas).toEqual([])
+  })
+
+  it('no hay SQL crudo sobre la tabla', () => {
+    const malas = FUENTES.filter(({ texto }) => /\$(queryRaw|executeRaw)(Unsafe)?[\s\S]{0,400}VenueRolePermission/.test(texto)).map(
+      ({ f }) => f,
+    )
+    expect(malas).toEqual([])
+  })
+
+  it('nadie llama al evaluador heredado con líneas propias (eso es leer la fila por fuera)', () => {
+    const PERMITIDOS = new Set([
+      ...ESCRITORES,
+      // contexto del asistente: listas de su sesión, no filas de la tabla
+      'src/services/dashboard/chatbot-actions/action-engine.service.ts',
+    ])
+    const malas = FUENTES.filter(({ f }) => !PERMITIDOS.has(f)).flatMap(({ f, texto }) =>
+      [...sinComentarios(texto).matchAll(/\b(getEffectiveRolePermissions|hasPermission)\(\s*([^,()]+),\s*([^,()]+)(,|\))/g)]
+        .filter(([, fn, , segundo, cierre]) => {
+          const nulo = /^(null|undefined)$/.test(segundo.trim())
+          return fn === 'getEffectiveRolePermissions' ? !nulo : cierre === ',' && !nulo
+        })
+        .map(m => `${f}: ${m[0]}`),
+    )
+    expect(malas).toEqual([])
+  })
+
+  it('todo permiso que exige una ruta es conocido (si no, abrir un comodín para quitar una pieza lo perdería)', () => {
+    const guardia =
+      /\b(?:checkPermission|checkAnyPermission|checkAllPermissions|requirePermission|hasPermission|filaConcede|permissionListGrants|evaluatePermissionList)\s*\(([^)]*)\)/g
+    const desconocidos = FUENTES.flatMap(({ f, texto }) =>
+      [...texto.matchAll(guardia)].flatMap(m =>
+        [...m[1].matchAll(/'([a-z][a-z0-9-]*:[a-z0-9:_-]+)'/g)]
+          .map(l => l[1])
+          .filter(p => !p.includes('*') && !esPermisoConocido(p))
+          .map(p => `${f}: ${p}`),
+      ),
+    )
+    expect(desconocidos).toEqual([])
+  })
+
+  it('una migración nueva que toca `deniedPermissions` también decide qué pasa con las listas exactas', () => {
+    const dir = join(RAIZ, 'prisma/migrations')
+    const malas = readdirSync(dir)
+      .filter(m => m > '20261201120000')
+      .filter(m => {
+        let sql = ''
+        try {
+          sql = readFileSync(join(dir, m, 'migration.sql'), 'utf8')
+        } catch {
+          return false
+        }
+        return /deniedPermissions/.test(sql) && !/exactList/.test(sql)
+      })
+    expect(malas).toEqual([])
+  })
+
+  it('control: la regla sí ve un lector por fuera', () => {
+    const texto = 'await prisma.venueRolePermission.findUnique({ where, select: { permissions: true } })'
+    expect([...sinComentarios(texto).matchAll(/venueRolePermission\.findUnique\(/g)].length).toBe(1)
+    expect(texto.includes('SELECT_FILA_DE_ROL')).toBe(false)
+    expect(relative(RAIZ, join(RAIZ, 'src/lib/permisosDelRol.ts'))).toBe('src/lib/permisosDelRol.ts')
+  })
+})
