@@ -13,9 +13,9 @@ import { randomUUID } from 'crypto'
 import prisma from '@/utils/prismaClient'
 import { BadRequestError } from '@/errors/AppError'
 import { AutoClockOutJob } from '@/jobs/auto-clockout.job'
-import { endBreak as terminarDescansoTpv } from '@/services/tpv/time-entry.tpv.service'
+import { endBreak as terminarDescansoTpv, startBreak as iniciarDescansoTpv } from '@/services/tpv/time-entry.tpv.service'
 import { endBreak as terminarDescansoPos } from '@/services/mobile/time-entry.mobile.service'
-import { aTiempo, esperarBloqueado } from '@tests/__helpers__/candadosDePostgres'
+import { aTiempo, aparcarLaSiguienteTransaccion, esperarBloqueado } from '@tests/__helpers__/candadosDePostgres'
 
 jest.setTimeout(120000)
 
@@ -168,5 +168,43 @@ describe.each<[string, (timeEntryId: string) => Promise<unknown>]>([
     const fila = await prisma.timeEntry.findUniqueOrThrow({ where: { id: entrada.id }, include: { breaks: true } })
     expect(fila).toMatchObject({ status: 'CLOCKED_OUT', autoClockOut: true })
     expect(fila.breaks[0].endTime).toEqual(fila.clockOutTime)
+  })
+})
+
+describe('Codex r8 #36: los que escriben el descanso van en fila (candado de la persona)', () => {
+  it('«DESCANSO» de la TPV espera a que el POS termine su descanso y ve el estado final: el nuevo empieza después', async () => {
+    const { entrada, descanso } = await checadaEnDescanso()
+    // El POS termina el descanso y se queda ANTES del commit, con el candado de la persona tomado.
+    const aparcada = aparcarLaSiguienteTransaccion(prisma)
+    const iniciadas: Promise<unknown>[] = []
+    try {
+      const pos = terminarDescansoPos(venueId, PIN)
+      iniciadas.push(pos.catch(() => undefined))
+      const pidPos = await aTiempo(aparcada.pid, 10_000, 'el POS termina su cuerpo')
+      const tpv = iniciarDescansoTpv({ timeEntryId: entrada.id, venueId })
+      iniciadas.push(tpv.catch(() => undefined))
+      const esperando = await esperarBloqueado(prisma, { bloqueadoPor: [pidPos], consulta: /pg_advisory_xact_lock/ })
+      expect(esperando).not.toBeNull()
+      aparcada.soltar()
+      const [rPos, rTpv] = await aTiempo(Promise.allSettled([pos, tpv]), 20_000, 'los dos terminan')
+      expect(rPos.status).toBe('fulfilled')
+      expect(rTpv.status).toBe('fulfilled')
+    } finally {
+      aparcada.soltar()
+      aparcada.restaurar()
+      await aTiempo(Promise.allSettled(iniciadas), 30_000, 'recoger lo iniciado').catch(() => undefined)
+    }
+
+    const fila = await prisma.timeEntry.findUniqueOrThrow({
+      where: { id: entrada.id },
+      include: { breaks: { orderBy: { startTime: 'asc' } } },
+    })
+    expect(fila.status).toBe('ON_BREAK')
+    expect(fila.breaks).toHaveLength(2)
+    const [viejo, nuevo] = fila.breaks
+    expect(viejo.id).toBe(descanso.id)
+    expect(viejo.endTime).not.toBeNull()
+    expect(nuevo.endTime).toBeNull()
+    expect(nuevo.startTime.getTime()).toBeGreaterThanOrEqual(viejo.endTime!.getTime())
   })
 })
