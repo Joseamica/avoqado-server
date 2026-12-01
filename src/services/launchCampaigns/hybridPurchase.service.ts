@@ -4,7 +4,16 @@ import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
 import { FEATURE_CATALOG } from '@/config/featureCatalog'
-import { elPlanConcede, PAID_PLAN_TIER_CODES, FREE_TIER_CODES } from '@/services/access/basePlan.service'
+import { PAID_PLAN_TIER_CODES, FREE_TIER_CODES } from '@/services/access/basePlan.service'
+import {
+  codigosDelPlan,
+  elPlanTraeAlComprar,
+  versionEn,
+  type BaseTier,
+  type PlanDelNegocio,
+  type Repartos,
+} from '@/services/access/repartoDePlanes'
+import { repartosPublicados } from '@/services/access/repartosDeLaOferta'
 import { inventarioDeObligaciones, type InventarioDeObligaciones } from '@/services/access/inventarioDeObligaciones'
 import { evaluarCompatibilidad, type Proyeccion } from '@/services/access/obligacionesDeCobro'
 import { getOrCreateStripeCustomer, stripe, STRIPE_DENTRO_DEL_CANDADO } from '@/services/stripe.service'
@@ -12,7 +21,7 @@ import { autorizarObligacionNueva } from '@/services/access/autorizarObligacionN
 import { fromStripeAmount } from '@/services/payments/providers/money'
 import { hybridOfferDefinition } from './hybridOffer.schema'
 import { assertCartDependencyTerms, projectionCodes, retainedCoverage } from './hybridCoverage'
-import { buildHybridQuote, type QuoteLine } from './hybridQuote'
+import { buildHybridQuote, loQueTraeLaLinea, sueltaYaIncluida, type QuoteLine } from './hybridQuote'
 import { hybridHash } from './hybridProvider'
 import { readHybridCreditSource } from './hybridSources'
 import { assertHybridBalanceUsable } from './hybridFundingGraph'
@@ -21,7 +30,7 @@ import { lockProducts, productKeyOf, promotionWindow } from './hybridProduct'
 import { assertKeepSelection } from '@/services/dashboard/seatReconciliation.service'
 import { BASIC_PLAN_DEFINITION_WHERE, isBasicPlanDefinition } from './basicPlanAccess'
 import { exigirCompraNuevaPermitida } from '@/services/billing/cotizacionDeLaOferta'
-import { numeroDeLaVigente } from '@/services/billing/planOffer'
+import { tomarCandadoDeLaOferta } from '@/services/billing/planOffer'
 
 const errorMap: z.ZodErrorMap = () => ({ message: 'Valor requerido o formato no válido' })
 const codes = z
@@ -67,10 +76,14 @@ export function assertHybridSalesOpen() {
     throw new ConflictError('Las nuevas ofertas aún no están disponibles para contratar.', 'HYBRID_SALES_CLOSED')
 }
 
-export function hybridProjections(lines: ReturnType<typeof buildHybridQuote>['lines']): Proyeccion[] {
+/**
+ * The purchase as obligations. A plan line sells its frozen composition AND what the vigente of its plan brings (rule 6, Task 12):
+ * a loose function that keeps charging and that the incoming plan brings by the vigente is a double charge (`evaluarCompatibilidad`).
+ */
+export function hybridProjections(lines: ReturnType<typeof buildHybridQuote>['lines'], r: Repartos): Proyeccion[] {
   return lines.map(line =>
     line.planTier
-      ? { tipo: 'PLAN', tier: line.planTier, featureCodes: line.featureCodes }
+      ? { tipo: 'PLAN', tier: line.planTier, featureCodes: loQueTraeLaLinea(line, r) }
       : { tipo: 'PAQUETE', featureCodes: line.featureCodes },
   )
 }
@@ -101,7 +114,7 @@ async function readRetained(
           { OR: [{ stripeSubscriptionId: null }, { stripeSubscriptionId: { notIn: replaceSubscriptionIds } }] },
         ],
       },
-      select: { stripeSubscriptionId: true, endDate: true, feature: { select: { code: true } } },
+      select: { stripeSubscriptionId: true, endDate: true, planOfferVersionNumber: true, feature: { select: { code: true } } },
       orderBy: { id: 'asc' },
       take: 201,
     }),
@@ -114,10 +127,13 @@ async function readRetained(
     db.hybridContract.findMany({
       where: { venueId, endedAt: null, stripeSubscriptionId: { in: keptIds } },
       select: {
+        id: true,
         stripeSubscriptionId: true,
         featureCodes: true,
         startsAt: true,
         cancelAt: true,
+        planTier: true,
+        createdAt: true,
         publication: { select: { definition: true } },
       },
       take: 65,
@@ -139,6 +155,48 @@ async function readRetained(
   })
   if (grants.length > 1000) throw accessUnverified()
   return { legacy, replacedContracts, contracts, grants }
+}
+
+/**
+ * 🔴 Lo que el negocio YA tiene sin lo que la compra reemplaza (Task 12; `HYBRID_REPLACE`, Codex r4 N1): las suscripciones que se
+ * quedan (un plan clásico, con lo que da con SU entrada), las filas sueltas, las concesiones y lo que le da su plan por la regla
+ * (`elPlanIncluye`): la vigente de Gratis, las filas de plan que se quedan (las pagadas, con su entrada) y los contratos de plan que
+ * se quedan con concesión vigente (regla 6). Sólo frena renglones SUELTOS (`sueltaYaIncluida`).
+ */
+function loQueYaTiene(
+  inventory: InventarioDeObligaciones,
+  replaceSubscriptionIds: readonly string[],
+  retained: Awaited<ReturnType<typeof readRetained>>,
+  r: Repartos,
+): string[] {
+  const tierDeFila = (code: string): BaseTier => (code === 'PLAN_PREMIUM' ? 'PREMIUM' : 'PRO')
+  const filasDePlan = retained.legacy.filter(isPlanRow)
+  const conConcesion = new Set(retained.grants.flatMap(grant => grant.contractId ?? []))
+  const contratos = retained.contracts.flatMap(contract =>
+    (contract.planTier === 'PRO' || contract.planTier === 'PREMIUM') && conConcesion.has(contract.id)
+      ? [{ tier: contract.planTier as BaseTier, entrada: versionEn(r, contract.createdAt) }]
+      : [],
+  )
+  const plan: PlanDelNegocio = {
+    legacy: filasDePlan.map(row => tierDeFila(row.feature.code)),
+    campana: contratos.map(c => c.tier),
+    pagadas: [
+      ...filasDePlan.flatMap(row =>
+        row.stripeSubscriptionId ? [{ tier: tierDeFila(row.feature.code), entrada: row.planOfferVersionNumber ?? 1 }] : [],
+      ),
+      ...contratos,
+    ],
+  }
+  return [
+    ...new Set([
+      ...inventory.vivas
+        .filter(source => !replaceSubscriptionIds.includes(source.subscriptionId))
+        .flatMap(source => source.proyecciones.flatMap(projectionCodes)),
+      ...retained.legacy.filter(row => !isPlanRow(row)).map(row => row.feature.code),
+      ...retained.grants.map(grant => grant.featureCode),
+      ...codigosDelPlan(plan, r),
+    ]),
+  ]
 }
 
 /**
@@ -267,6 +325,9 @@ async function assertBasicPurchasable(
 /** Re-read at acceptance with the same effective timestamp; changes require a new human-reviewed quote. */
 export async function observeHybridQuote(venueId: string, body: z.output<typeof hybridQuoteBody>, effectiveAt: number) {
   const now = new Date()
+  // Task 12: lo que se vende es la vigente, leída estricta y sin caché ANTES de leer Stripe (dañada → 503 `PLAN_NOT_CONFIGURED`,
+  // también para un carrito de una sola función suelta).
+  const repartos = await repartosPublicados({ sinCache: true, estricto: true })
   const venue = await prisma.venue.findUnique({ where: { id: venueId }, include: { organization: true } })
   if (!venue) throw new NotFoundError('Negocio no encontrado.')
   const publications = await prisma.hybridOfferPublication.findMany({
@@ -318,21 +379,19 @@ export async function observeHybridQuote(venueId: string, body: z.output<typeof 
   // Planes editables (B2, Task 10, §11 F, §11.2): con una versión del editor, un plan fuera de venta (sin una prueba vigente de ese
   // plan) y el Básico no se compran por aquí: 409 PLAN_NOT_ON_SALE, antes de leer Stripe. Sin ella no se lee más que el puntero, y
   // sólo para una línea de plan o el Básico.
-  let lineaDePlan = false
   for (const publication of publications) {
     const definition = hybridOfferDefinition.parse(publication.definition)
-    if (definition.kind === 'PLAN') lineaDePlan = true
     await exigirCompraNuevaPermitida(prisma, {
       venueId,
       tier: definition.kind === 'PLAN' ? definition.planTier : null,
       basico: isBasicPlanDefinition(publication.definition),
     })
   }
-  // La versión que cita una línea de plan (b2-r1 #11): entra al hash, y la aceptación la compara con la vigente bajo el candado. Sólo
-  // con una versión del editor (2 o más); sin ella, o sin línea de plan, el quote conserva la forma de hoy y su hash.
-  const numeroDeLaVersion = lineaDePlan ? await numeroDeLaVigente(prisma) : null
-  const offerVersion = numeroDeLaVersion !== null && numeroDeLaVersion >= 2 ? numeroDeLaVersion : null
-  const inventory = await inventarioDeObligaciones(venueId, { limite: Date.now() + 45000 })
+  // La versión con la que se cotizó, para TODO carrito (Task 12, Codex r5-1; antes sólo con una línea de plan, b2-r1 #11): entra al
+  // hash, y la aceptación la compara con la vigente bajo el candado de la oferta. Sólo con una versión del editor (2 o más); sin ella
+  // el quote conserva la forma de hoy y su hash.
+  const offerVersion = repartos.vigente >= 2 ? repartos.vigente : null
+  const inventory = await inventarioDeObligaciones(venueId, { limite: Date.now() + 45000, repartos })
   if (inventory.conCambiosProgramados.length)
     throw new ConflictError('Resuelve los cambios de suscripción pendientes antes de continuar.', 'CAMBIOS_PROGRAMADOS')
   const replaced = inventory.vivas.filter(source => body.replaceSubscriptionIds.includes(source.subscriptionId))
@@ -344,16 +403,6 @@ export async function observeHybridQuote(venueId: string, body: z.output<typeof 
   // «A purchase whose only line is the Básico»: only then a frozen card and one-click charge.
   const basic = publications.length === 1 && isBasicPlanDefinition(publications[0].definition)
   if (basic) await assertBasicPurchasable(prisma, venueId, venue.timezone, inventory, retained.legacy.filter(isPlanRow))
-  const retainedCodes = [
-    ...new Set([
-      ...inventory.vivas
-        .filter(source => !body.replaceSubscriptionIds.includes(source.subscriptionId))
-        .flatMap(source => source.proyecciones.flatMap(projectionCodes)),
-      // Plan rows only feed the dated coverage below; what counts as already paid stays as it was.
-      ...retained.legacy.filter(row => !isPlanRow(row)).map(row => row.feature.code),
-      ...retained.grants.map(grant => grant.featureCode),
-    ]),
-  ]
   const composition = buildHybridQuote({
     lines: body.lines.map(line => {
       const pub = publications.find(p => p.id === line.publicationId)!
@@ -362,22 +411,24 @@ export async function observeHybridQuote(venueId: string, body: z.output<typeof 
         selectedFeatureCodes: line.selectedFeatureCodes,
       }
     }),
-    retainedFeatureCodes: retainedCodes,
+    retainedFeatureCodes: loQueYaTiene(inventory, body.replaceSubscriptionIds, retained, repartos),
+    // What the replaced subscription gave BEFORE: its own entry (the inventory's `featureCodes`), never a «Pro» rebuilt by tier.
     existing: replaced.map(source => ({
       subscriptionId: source.subscriptionId,
       featureCodes: source.proyecciones.flatMap(projectionCodes),
     })),
     dropFeatureCodes: body.dropFeatureCodes,
+    repartos,
   })
   assertCartDependencyTerms(
-    retainedCoverage({ inventory, replaceSubscriptionIds: body.replaceSubscriptionIds, ...retained }),
+    retainedCoverage({ inventory, replaceSubscriptionIds: body.replaceSubscriptionIds, ...retained, repartos }),
     composition.lines,
     now,
   )
   const compatible = evaluarCompatibilidad(
     inventory.vivas,
-    { tipo: 'HYBRID', proyecciones: hybridProjections(composition.lines), reemplaza: composition.replaces },
-    elPlanConcede,
+    { tipo: 'HYBRID', proyecciones: hybridProjections(composition.lines, repartos), reemplaza: composition.replaces },
+    (tier, code) => elPlanTraeAlComprar(tier, code, repartos),
   )
   if (!compatible.ok)
     throw new ConflictError('La compra se superpone con una obligación vigente. Revisa qué suscripciones reemplazarás.', compatible.codigo)
@@ -422,7 +473,7 @@ export async function observeHybridQuote(venueId: string, body: z.output<typeof 
       detalle: inventory.detalle,
     }),
   }
-  return { quote, venue, publications, card }
+  return { quote, venue, publications, card, repartos }
 }
 
 export async function createHybridQuote(venueId: string, staffId: string, input: unknown) {
@@ -497,10 +548,17 @@ export async function acceptHybridQuote(venueId: string, staffId: string, quoteI
     customerId,
     {
       tipo: 'HYBRID',
-      proyecciones: hybridProjections(saved.lines),
+      proyecciones: hybridProjections(saved.lines, observed.repartos),
       reemplaza: saved.replaces,
     },
     async (tx, inventory) => {
+      // 🔴 Task 12 (Codex r3 #8, r4 B): ANTES de leer nada, el candado con el que se publica la oferta (después, los de producto:
+      // mismo orden que el publicador). Una publicación no se cuela entre estas lecturas y el ACCEPTED. Para TODO carrito: la vigente
+      // es la cotizada (la v1 o el respaldo cuentan como 1), leída DESPUÉS del candado con esta conexión, en una sola sentencia: lo que
+      // el publicador confirmó antes ya se ve, y lo que viene espera a este candado.
+      // ponytail: un solo candado para todas las aceptaciones y la publicación; el tramo es sólo base (ms). Por producto si estorba.
+      await tomarCandadoDeLaOferta(tx)
+      const repartos = await repartosPublicados({ estricto: true, db: tx })
       if (
         hybridHash({
           vivas: [...inventory.vivas].sort((a, b) => a.subscriptionId.localeCompare(b.subscriptionId)),
@@ -514,7 +572,14 @@ export async function acceptHybridQuote(venueId: string, staffId: string, quoteI
       const retained = await readRetained(tx, venueId, inventory, saved.replaces, now)
       const basico = observed.publications.length === 1 && isBasicPlanDefinition(observed.publications[0].definition)
       if (basico) await assertBasicPurchasable(tx, venueId, observed.venue.timezone, inventory, retained.legacy.filter(isPlanRow))
-      assertCartDependencyTerms(retainedCoverage({ inventory, replaceSubscriptionIds: saved.replaces, ...retained }), saved.lines, now)
+      // Ningún renglón suelto que el negocio ya tenga (leído bajo el candado, sin lo que se reemplaza) o que traiga el plan que entra.
+      if (sueltaYaIncluida(saved.lines, loQueYaTiene(inventory, saved.replaces, retained, repartos), repartos))
+        throw new ConflictError('Cambió tu acceso, saldo u oferta. Revisa una cotización nueva.', 'HYBRID_QUOTE_STALE')
+      assertCartDependencyTerms(
+        retainedCoverage({ inventory, replaceSubscriptionIds: saved.replaces, ...retained, repartos }),
+        saved.lines,
+        now,
+      )
       // Invariant: every transaction that writes product-keyed campaign rows takes the sorted precio:<key> locks first, so
       // mirror carts and catalog operations (list price, promotion group) never wait on each other in opposite orders.
       await lockProducts(
@@ -524,16 +589,13 @@ export async function acceptHybridQuote(venueId: string, staffId: string, quoteI
           return p.campaign.promotionGroupId ? (productKeyOf(hybridOfferDefinition.parse(p.definition)) ?? []) : []
         }),
       )
-      // Planes editables (B2, Task 10): con la tx y bajo los candados de producto, ANTES del claim: la misma revisión de venta y, con
-      // una línea de plan, que la cotización cite la vigente (sin `offerVersion`, la v1; el respaldo y la v1 cuentan como 1). Una
-      // cotización tomada con la v1 se niega desde la primera publicación del editor aunque la v2 haya reusado la misma publicación
-      // híbrida (b2-r2 #9). Lo ya aceptado no pasa por aquí. El publicador mueve el puntero con los candados de las listas de Pro y
-      // Premium (`LIST`): sólo esas líneas quedan en fila con él. El Básico (`PLAN:BASICO`) y una promoción fuera de grupo no toman
-      // ese candado: en el milisegundo de la publicación una compra puede pasar con el precio que la persona vio (residuo aceptado en
-      // Global Constraints; ni monto equivocado ni doble cobro).
+      // Planes editables (B2, Task 10): con la tx y bajo los candados, ANTES del claim, la misma revisión de venta. La versión ya se
+      // comparó arriba, bajo el candado de la oferta (Task 12), para todo carrito: una cotización tomada con la v1 se niega desde la
+      // primera publicación del editor aunque la v2 haya reusado la misma publicación híbrida (b2-r2 #9). Lo ya aceptado no pasa por aquí.
       const lineaDePlan = saved.lines.find(line => line.planTier !== null)
       await exigirCompraNuevaPermitida(tx, { venueId, tier: lineaDePlan?.planTier ?? null, basico })
-      if (lineaDePlan && (saved.offerVersion ?? 1) !== (await numeroDeLaVigente(tx))) throw offerChanged()
+      // Task 12: TODO carrito, con la vigente leída bajo el candado de la oferta (arriba); un plan que salió de venta ya lo dijo arriba.
+      if ((saved.offerVersion ?? 1) !== repartos.vigente) throw offerChanged()
       const claimed = await tx.hybridPurchase.updateMany({
         where: { id: quoteId, venueId, status: 'QUOTED', quoteExpiresAt: { gt: now } },
         data: {
@@ -678,7 +740,10 @@ export async function assertHybridOnboardingPurchase(organizationId: string, pur
 
 /** The inventory already enforces provider traversal ceilings; inability to observe is an explicit error. */
 export async function getHybridReplacementOptions(venueId: string) {
-  const inventory = await inventarioDeObligaciones(venueId, { limite: Date.now() + 45000 })
+  // Task 12: la lista de reemplazo es parte de comprar: la vigente, estricta y sin caché. Cada suscripción dice lo que da con SU
+  // entrada; lo que se queda pase lo que pase (`standaloneFeatureCodes`) incluye lo que la vigente da en Gratis.
+  const repartos = await repartosPublicados({ sinCache: true, estricto: true })
+  const inventory = await inventarioDeObligaciones(venueId, { limite: Date.now() + 45000, repartos })
   const now = new Date()
   const [manual, grants] = await Promise.all([
     prisma.venueFeature.findMany({
@@ -704,12 +769,14 @@ export async function getHybridReplacementOptions(venueId: string) {
   if (manual.length > 200) throw new ConflictError('No pudimos revisar todos los accesos del negocio.', 'HYBRID_ACCESS_UNVERIFIED')
   const manualCodes = manual.flatMap(row => {
     const code = row.feature.code
+    // Un plan sin Stripe (cortesía o prueba) da lo que la vigente de su plan trae.
     if (code === 'PLAN_PRO' || code === 'PLAN_PREMIUM')
-      return projectionCodes({ tipo: 'PLAN', tier: code === 'PLAN_PRO' ? 'PRO' : 'PREMIUM' })
+      return codigosDelPlan({ legacy: [code === 'PLAN_PRO' ? 'PRO' : 'PREMIUM'], campana: [], pagadas: [] }, repartos)
     return [code]
   })
+  const deGratis = codigosDelPlan({ legacy: [], campana: [], pagadas: [] }, repartos)
   return {
-    standaloneFeatureCodes: [...new Set([...FREE_TIER_CODES, ...manualCodes, ...grants.map(row => row.featureCode)])].sort(),
+    standaloneFeatureCodes: [...new Set([...FREE_TIER_CODES, ...deGratis, ...manualCodes, ...grants.map(row => row.featureCode)])].sort(),
     total: inventory.vivas.length,
     items: inventory.vivas.map(source => ({
       subscriptionId: source.subscriptionId,

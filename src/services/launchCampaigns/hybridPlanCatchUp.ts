@@ -1,6 +1,8 @@
 import prisma from '@/utils/prismaClient'
+import { ConflictError } from '@/errors/AppError'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { elPlanConcede } from '@/services/access/basePlan.service'
+import { hayVersionConFunciones, tomarCandadoDeLaOferta } from '@/services/billing/planOffer'
 import { isTransientDbConnectionError } from '@/utils/retry'
 
 /**
@@ -32,6 +34,27 @@ function assertCatchUpCode(code: string): asserts code is PlanCatchUpCode {
   if (!enLista || !elPlanConcede('PRO', code) || !elPlanConcede('PREMIUM', code))
     throw new Error(`${code} no es una función de plan que se pueda poner al día en los contratos vivos`)
 }
+
+const YA_LLEGA_POR_LA_VERSION =
+  'Desde que la oferta de los planes publica sus funciones, lo que se agrega a Pro o Premium les llega a los contratos de plan por ' +
+  'la versión vigente; esta puesta al día podría regalarles algo que ya se quitó.'
+
+/**
+ * 🔴 Task 12c (Codex r6 #3): la puesta al día se niega en cuanto existe una versión de la oferta CON funciones (`features`). Desde
+ * entonces lo que se agrega a un plan les llega a los contratos por la regla 6, y escribirlo en su composición congelada podría
+ * regalar algo que la versión ya quitó. Antes de escribir nada; los scripts que la llaman la revisan también antes de su primera
+ * escritura.
+ */
+export async function exigirPuestaAlDiaPermitida(): Promise<void> {
+  if (!(await hayVersionConFunciones())) return
+  throw new ConflictError(
+    `La puesta al día de los contratos de plan ya no se usa. ${YA_LLEGA_POR_LA_VERSION}`,
+    'PLAN_OFFER_OWNS_PLAN_FEATURES',
+  )
+}
+
+/** Se publicó una versión con funciones a media corrida (la vio un contrato con el candado de la oferta): la corrida se detiene. */
+class CorridaDetenida extends Error {}
 
 /** Un contrato que no se puede poner al día sin adivinar: se reporta con su motivo y la corrida sigue con los demás. */
 class SkipContract extends Error {
@@ -72,19 +95,25 @@ function reasonOf(error: unknown): string {
  */
 export async function addPlanFeatureToLivePlanContracts(featureCode: PlanCatchUpCode, now: Date = new Date()) {
   assertCatchUpCode(featureCode)
+  await exigirPuestaAlDiaPermitida()
   let contracts = 0
   let grants = 0
   const skippedContracts: Array<{ contractId: string; reason: string }> = []
+  // 🔴 Task 12c (Codex r7 #3): el corte se fija al arrancar, ANTES de cualquier otra lectura: el id y la fecha más altos de los
+  // contratos de plan que existen ahora. Un contrato comprado después de arrancar queda fuera aunque su id quedara antes en el orden.
+  const { _max: corte } = await prisma.hybridContract.aggregate({ where: { planTier: { in: TIERS } }, _max: { id: true, createdAt: true } })
   // Antes de recorrer: una compra que se completa a media corrida queda contada y no se pierde en silencio.
   const inFlightPurchases = await countInFlightPurchases()
   let after: string | undefined
   for (;;) {
+    if (!corte.id || !corte.createdAt) break
     const page = await prisma.hybridContract.findMany({
       where: {
         endedAt: null,
         planTier: { in: TIERS },
         purchase: { status: 'COMPLETED' },
-        ...(after ? { id: { gt: after } } : {}),
+        id: { lte: corte.id, ...(after ? { gt: after } : {}) },
+        createdAt: { lte: corte.createdAt },
       },
       select: { id: true, purchaseId: true },
       orderBy: { id: 'asc' },
@@ -97,6 +126,13 @@ export async function addPlanFeatureToLivePlanContracts(featureCode: PlanCatchUp
           async tx => {
             // El candado de `reconcileHybridInvoice`: ninguna entrega de esta compra corre a la mitad de esto.
             await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`hybrid-delivery:${purchaseId}`}))::text`
+            // 🔴 Task 12c (Codex r7 #3): el candado con el que se publica la oferta, y otra vez «¿ya hay una versión con funciones?»,
+            // en la MISMA transacción que escribe: una publicación no se cuela entre revisar y escribir (si llegó antes, aquí se lee y
+            // la corrida se detiene; si llega después, espera a que este contrato termine). Va DESPUÉS del de entrega, que puede
+            // esperar minutos: así nunca se sostiene el de la oferta mientras se espera. Ningún dueño del de la oferta toma el de
+            // entrega, así que este orden no se cruza. Sin Stripe en esta transacción.
+            await tomarCandadoDeLaOferta(tx)
+            if (await hayVersionConFunciones(tx)) throw new CorridaDetenida()
             const purchase = await tx.hybridPurchase.findUniqueOrThrow({ where: { id: purchaseId }, select: { status: true } })
             if (purchase.status !== 'COMPLETED') throw new SkipContract(`PURCHASE_NOT_COMPLETED:${purchase.status}`)
             const contract = await tx.hybridContract.findUniqueOrThrow({ where: { id } })
@@ -171,6 +207,13 @@ export async function addPlanFeatureToLivePlanContracts(featureCode: PlanCatchUp
           { timeout: 600000, maxWait: 5000 }, // espera lo que dure una entrega en curso (su candado vive hasta 10 min)
         )
       } catch (error) {
+        if (error instanceof CorridaDetenida)
+          throw new ConflictError(
+            `La puesta al día se detuvo: se publicó una versión de los planes con funciones. Los ${contracts} contratos que ya se ` +
+              `pusieron al día se quedan así; ${YA_LLEGA_POR_LA_VERSION}`,
+            'PLAN_OFFER_OWNS_PLAN_FEATURES',
+            { contracts, grants, skippedContracts },
+          )
         // Una base caída detiene todo; un contrato raro (o un choque de llave única suyo) se reporta y se salta.
         if (abortsTheRun(error)) throw error
         skippedContracts.push({ contractId: id, reason: reasonOf(error) })

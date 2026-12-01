@@ -5678,6 +5678,11 @@ model VenueFeature {
   stripePriceId            String?
   trialEndDate             DateTime? // When the trial period ends
 
+  /// Planes editables F2: versión de la oferta con la que ENTRÓ la suscripción de este plan; `null` = 1. Sólo cuenta si la fila
+  /// tiene `stripeSubscriptionId` (cortesías, pruebas sin Stripe y demos no la usan). La copia el ligado de la fila desde la
+  /// metadata `planFeaturesVersion` de la suscripción; cambiar de plan (Pro↔Premium) la vuelve a fijar, renovar no la toca.
+  planOfferVersionNumber Int?
+
   // Payment failure & grace period tracking
   suspendedAt         DateTime? // When the subscription was suspended due to payment failure
   gracePeriodEndsAt   DateTime? // When the grace period ends (7 days after first failure)
@@ -20269,30 +20274,6 @@ model PosSyncIntent {
   @@unique([venueId, deviceId, seq])
   @@index([venueId, localRef])
   @@index([venueId, deviceId, createdAt])
-}
-
-/// hz:52819893:D6 · El cobro en efectivo EN VIVO que el servidor rechazó porque la cuenta ya no lo admitía (ya pagada o con el
-/// saldo cambiado: `queSeRecuerde` en `registrarAbonoEnTx`). Si la app muere antes de borrar su apartado, su cola reenvía la
-/// MISMA llave como dinero ya capturado y S1 la registraba sobre la cuenta. Con esta fila, ese reenvío (la cola) recibe la misma
-/// respuesta (status y cuerpo) y no escribe nada. Se escribe en la MISMA transacción que leyó la cuenta bajo su candado.
-/// Sin FK, como `PosSyncIntent`: es memoria de una respuesta, no dinero. Sin vigencia: la cola de la app tampoco caduca.
-model CobroRechazado {
-  id             String   @id @default(cuid())
-  venueId        String
-  /// La llave del cobro (la misma columna que `Payment.idempotencyKey`).
-  idempotencyKey String   @db.VarChar(64)
-  orderId        String
-  /// La respuesta que se repite tal cual: status HTTP, `message`, `code` y `details` del error.
-  statusCode     Int
-  message        String
-  code           String?
-  details        Json?
-  /// Lo que pidió el cobro rechazado (centavos), sólo para rastro; null si no cabe en la columna.
-  amountCents    Int?
-  tipCents       Int?
-  createdAt      DateTime @default(now())
-
-  @@unique([venueId, idempotencyKey])
 }
 
 // ==========================================

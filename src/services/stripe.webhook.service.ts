@@ -34,6 +34,7 @@ import { modalidadDePrueba } from './billing/modalidadDePrueba'
 import { nombreDeLaFeatureParaAvisos, nombresDeLosPlanes } from './billing/nombresDeLosPlanes'
 import { avisarPlanTerminado, ofertaDelBasico } from './billing/avisosDelBasico'
 import { PAID_PLAN_TIER_CODES } from './access/basePlan.service'
+import { cambioDeEntradaSinTraslado } from './access/versionDeEntrada'
 import socketManager from '../communication/sockets'
 import { tokenBudgetService } from './dashboard/token-budget.service'
 import { OPERATIONAL_VENUE_STATUSES } from '@/lib/venueStatus.constants'
@@ -239,15 +240,24 @@ async function avisarPlanConcedido(result: FulfillPlanCheckoutResult | null): Pr
  * decidido — p. ej. retirar PREMIUM porque PRO ya lo ocupa otra obligación viva —. Ese caso lo decide la entrega, que ve
  * las dos filas bajo el candado del negocio.
  */
-async function entregaDecidePorElPlan(venueId: string, subscriptionId: string, detectedBy: string): Promise<boolean> {
+async function entregaDecidePorElPlan(venueId: string, subscriptionId: string, detectedBy: string, fechaDelAviso?: Date): Promise<boolean> {
   logger.warn('⚠️ Webhook: la suscripción ya no vende el plan de su fila — decide la entrega', { venueId, subscriptionId, detectedBy })
-  return avisarPlanConcedido(await entregarSuscripcionDePlan({ venueId, subscriptionId, detectedBy }))
+  return avisarPlanConcedido(
+    await entregarSuscripcionDePlan({ venueId, subscriptionId, detectedBy, ...(fechaDelAviso ? { fechaDelAviso } : {}) }),
+  )
 }
+
+/** Task 9: el `created` del aviso de Stripe (segundos), o nada si no lo trae. */
+const fechaDelEvento = (event: Stripe.Event): Date | undefined =>
+  typeof event.created === 'number' && Number.isFinite(event.created) ? new Date(event.created * 1000) : undefined
+
+/** Task 9: el tier de una fila de plan (`undefined` = función suelta). */
+const TIER_DE_LA_FILA: Record<string, 'PRO' | 'PREMIUM' | undefined> = { PLAN_PRO: 'PRO', PLAN_PREMIUM: 'PREMIUM' }
 
 /**
  * @returns `true` si dejó el plan/función CONCEDIDO (el barrido de acceso sólo cuenta —y audita— una recuperación real).
  */
-export async function handleSubscriptionUpdated(subscription: Stripe.Subscription): Promise<boolean> {
+export async function handleSubscriptionUpdated(subscription: Stripe.Subscription, fechaDelAviso?: Date): Promise<boolean> {
   const subscriptionId = subscription.id
   const status = subscription.status
   const trialEnd = subscription.trial_end ? new Date(subscription.trial_end * 1000) : null
@@ -277,7 +287,7 @@ export async function handleSubscriptionUpdated(subscription: Stripe.Subscriptio
       // El mismo candado que el camino de siempre (abajo): un negocio suspendido o cerrado no recibe activaciones.
       const venue = await prisma.venue.findUnique({ where: { id: conflicto.venueId }, select: { status: true } })
       if (venue && OPERATIONAL_VENUE_STATUSES.includes(venue.status))
-        return entregaDecidePorElPlan(conflicto.venueId, subscriptionId, 'customer.subscription.updated')
+        return entregaDecidePorElPlan(conflicto.venueId, subscriptionId, 'customer.subscription.updated', fechaDelAviso)
       logger.warn('⚠️ Webhook: conflicto pendiente de un negocio no operativo — no se entrega', {
         subscriptionId,
         venueStatus: venue?.status,
@@ -326,7 +336,19 @@ export async function handleSubscriptionUpdated(subscription: Stripe.Subscriptio
     esFilaDePlan(venueFeature) &&
     !(await suscripcionVendeElPlan(vigente, venueFeature.feature.code))
   ) {
-    return entregaDecidePorElPlan(venueFeature.venueId, subscriptionId, 'customer.subscription.updated')
+    return entregaDecidePorElPlan(venueFeature.venueId, subscriptionId, 'customer.subscription.updated', fechaDelAviso)
+  }
+
+  // 🔴 Planes editables F2 (Task 9, Codex r4 A): «mismo vínculo» también decide la versión de entrada en CADA aviso. La fila sigue
+  // ligada y la suscripción vende su mismo plan: si la metadata (misma foto) es de ese plan y trae otra versión, hubo una reentrada
+  // cuyos avisos llegaron fuera de orden. Renovar, recuperar un impago o reactivar no la tocan.
+  const tierDeLaFila = TIER_DE_LA_FILA[venueFeature.feature.code]
+  const cambioDeEntrada = tierDeLaFila
+    ? cambioDeEntradaSinTraslado(tierDeLaFila, venueFeature.planOfferVersionNumber ?? null, vigente.metadata)
+    : {}
+  const ctx = { subscriptionId, venueId: venueFeature.venueId }
+  const escribirSoloLaEntrada = async () => {
+    if ('planOfferVersionNumber' in cambioDeEntrada) await escribirPlanConCas(venueFeature, cambioDeEntrada, ctx)
   }
 
   // 🔴 El guard decide con la MISMA respuesta que usa el switch de abajo (`vigente`), nunca con una
@@ -337,6 +359,7 @@ export async function handleSubscriptionUpdated(subscription: Stripe.Subscriptio
       venueId: venueFeature.venueId,
       suspendedAt: venueFeature.suspendedAt,
     })
+    await escribirSoloLaEntrada()
     return false
   }
 
@@ -357,8 +380,9 @@ export async function handleSubscriptionUpdated(subscription: Stripe.Subscriptio
           suspendedAt: null,
           paymentFailureCount: 0,
           gracePeriodEndsAt: null,
+          ...cambioDeEntrada,
         },
-        { subscriptionId, venueId: venueFeature.venueId },
+        ctx,
       )
       logger.info('✅ Webhook: Feature activated (trial → paid)', {
         venueId: venueFeature.venueId,
@@ -397,8 +421,9 @@ export async function handleSubscriptionUpdated(subscription: Stripe.Subscriptio
         {
           active: true,
           endDate: vigente.trialEnd,
+          ...cambioDeEntrada,
         },
-        { subscriptionId, venueId: venueFeature.venueId },
+        ctx,
       )
       logger.info('✅ Webhook: Feature in trial', {
         venueId: venueFeature.venueId,
@@ -415,6 +440,7 @@ export async function handleSubscriptionUpdated(subscription: Stripe.Subscriptio
         subscriptionId,
       })
       // Don't deactivate yet - Stripe will retry payment
+      await escribirSoloLaEntrada()
       break
 
     case 'canceled':
@@ -476,6 +502,7 @@ export async function handleSubscriptionUpdated(subscription: Stripe.Subscriptio
 
     default:
       logger.info('ℹ️ Webhook: Unhandled subscription status', { status: statusVigente, statusDelEvento: status, subscriptionId })
+      await escribirSoloLaEntrada()
   }
   return false
 }
@@ -553,7 +580,7 @@ function invoiceSubscriptionMetadata(invoice: Stripe.Invoice): Record<string, st
  *
  * @param invoice - Stripe Invoice object
  */
-export async function handleInvoicePaymentSucceeded(invoice: Stripe.Invoice) {
+export async function handleInvoicePaymentSucceeded(invoice: Stripe.Invoice, fechaDelAviso?: Date) {
   const metadata = invoice.metadata
   const amountPaid = invoice.amount_paid / 100 // Convert cents to dollars
   const currency = invoice.currency.toUpperCase()
@@ -694,7 +721,7 @@ export async function handleInvoicePaymentSucceeded(invoice: Stripe.Invoice) {
     return
   }
   if (otroPlan) {
-    await entregaDecidePorElPlan(venueFeature.venueId, subscriptionIdStr, 'invoice.payment_succeeded')
+    await entregaDecidePorElPlan(venueFeature.venueId, subscriptionIdStr, 'invoice.payment_succeeded', fechaDelAviso)
     return
   }
 
@@ -1790,11 +1817,11 @@ export async function handleStripeWebhookEvent(event: Stripe.Event, opts?: { cla
       switch (event.type) {
         case 'customer.subscription.created':
           // Handle new subscription created (immediate payment, no trial)
-          await handleSubscriptionUpdated(event.data.object as Stripe.Subscription)
+          await handleSubscriptionUpdated(event.data.object as Stripe.Subscription, fechaDelEvento(event))
           break
 
         case 'customer.subscription.updated':
-          await handleSubscriptionUpdated(event.data.object as Stripe.Subscription)
+          await handleSubscriptionUpdated(event.data.object as Stripe.Subscription, fechaDelEvento(event))
           break
 
         case 'customer.subscription.deleted':
@@ -1802,7 +1829,7 @@ export async function handleStripeWebhookEvent(event: Stripe.Event, opts?: { cla
           break
 
         case 'invoice.payment_succeeded':
-          await handleInvoicePaymentSucceeded(event.data.object as Stripe.Invoice)
+          await handleInvoicePaymentSucceeded(event.data.object as Stripe.Invoice, fechaDelEvento(event))
           break
 
         case 'invoice.payment_failed':
@@ -1865,7 +1892,7 @@ export async function handleStripeWebhookEvent(event: Stripe.Event, opts?: { cla
               interval: session.metadata.interval,
             })
             // 🪑 + 🔔 Sólo si el plan se concedió de verdad (11ª auditoría): ver `avisarPlanConcedido`.
-            await avisarPlanConcedido(await fulfillPlanCheckout(session))
+            await avisarPlanConcedido(await fulfillPlanCheckout(session, fechaDelEvento(event)))
           }
           break
         }

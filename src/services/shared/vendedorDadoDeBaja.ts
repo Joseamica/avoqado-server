@@ -5,6 +5,12 @@
  *   · la venta viene de la cola sin red ⇒ queda a nombre de la SESIÓN que la sube (Q110, 20-oct: «a nombre de quien lo termina»).
  * Fingir «vengo de la cola» sólo pone la venta a nombre de la propia sesión. Una venta NUEVA en vivo sigue con el 400 de hoy.
  * No depende de `StaffVenue.endDate` (desde D19 la base la sella en toda baja, pero esta regla no la necesita). Promesa: docs/audit/2026-11-21-vendedor-dado-de-baja.
+ *
+ * D7 (hz:3642d917:D7, founder 1-dic-2026): lo mismo para quien quitaron con «Eliminar permanentemente». Ese borrado se lleva la
+ * membresía, pero deja su rastro durable en la bitácora (`TEAM_MEMBER_HARD_DELETED`): es lo que el servidor guardó de que esa persona
+ * SÍ fue de este negocio. Con él, su venta de la cola sale como la de una baja normal (a nombre de la sesión, con nota). Sin rastro
+ * —un id ajeno o inventado, o una membresía que desapareció por otro camino— sigue el 400. Promesa:
+ * docs/audit/2026-12-01-vendedor-eliminado-en-la-cola.
  */
 import { BadRequestError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
@@ -54,12 +60,26 @@ async function salidaDelVendedorDeBaja(vendedor: string, venueId: string, o: Opc
   if (o.laCuentaEsSuya) return { staffId: vendedor, caso: 'ORDEN_DEL_VENDEDOR', vendedor }
   if (!o.deLaCola || !o.sesion || o.sesion === vendedor) return null
   const deBaja = await prisma.staffVenue.findFirst({ where: { staffId: vendedor, venueId, active: false }, select: { id: true } })
-  if (!deBaja) return null
+  if (!deBaja && !(await loEliminaronDeEsteNegocio(vendedor, venueId))) return null
   const sesion = await validateStaffVenue(o.sesion, venueId).catch(error => {
     if (error instanceof BadRequestError) return undefined
     throw error
   })
   return sesion ? { staffId: sesion, caso: 'COLA_A_LA_SESION', vendedor } : null
+}
+
+/**
+ * D7: ¿a esta persona la quitaron de ESTE negocio con «Eliminar permanentemente»? Lo dice el rastro que escribe
+ * `hardDeleteTeamMember` (`data.staffId`), el único que lo escribe. Sólo se consulta en el camino raro de arriba (venta de la cola
+ * cuyo vendedor ya no tiene membresía), y `entity` usa el índice `(entity, entityId)`: las filas de `StaffVenue` son pocas.
+ * ponytail: el rastro se escribe después del commit del borrado; si faltara, queda el 400 de hoy (falla cerrado).
+ */
+async function loEliminaronDeEsteNegocio(vendedor: string, venueId: string): Promise<boolean> {
+  const rastro = await prisma.activityLog.findFirst({
+    where: { venueId, entity: 'StaffVenue', action: 'TEAM_MEMBER_HARD_DELETED', data: { path: ['staffId'], equals: vendedor } },
+    select: { id: true },
+  })
+  return rastro !== null
 }
 
 /** La nota de la bitácora, en la MISMA transacción que crea la cuenta o el cobro (un reintento sale antes y no la repite). */

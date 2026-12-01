@@ -2,9 +2,9 @@ import prisma from '@/utils/prismaClient'
 import { ConflictError, NotFoundError } from '@/errors/AppError'
 import { FEATURE_CATALOG, RETIRADAS_DE_LA_VENTA, type FeatureCatalogEntry } from '@/config/featureCatalog'
 import { FREE_TIER_CODES, getVenueGrantedFeatureCodes, planDelNegocio } from '@/services/access/basePlan.service'
-import { elPlanIncluye, type PlanDelNegocio, type Repartos } from '@/services/access/repartoDePlanes'
+import { elPlanIncluye, repartoVigente, type PlanDelNegocio, type Repartos } from '@/services/access/repartoDePlanes'
 import { resolveGrandfathered } from '@/services/access/grandfather'
-import { catalogVersion } from './featureCatalog.service'
+import { catalogVersion, conPlanMinimo } from './featureCatalog.service'
 import { bestOffersByProduct, type BestOffers } from './hybridBestOffer'
 
 export type FeatureAccessSource = 'GRANDFATHERED' | 'FREE' | 'PLAN' | 'CONTRACT' | 'STANDALONE' | 'NONE'
@@ -130,6 +130,7 @@ export async function getHybridFeatureGrid(venueId: string): Promise<FeatureGrid
   const purchasesEnabled = process.env.HYBRID_BILLING_ENABLED === 'true'
   const { best, list }: BestOffers = purchasesEnabled ? await bestOffersByProduct(organization, now) : { best: new Map(), list: new Map() }
 
+  const vigenteReparto = repartoVigente(repartos)
   return {
     catalogVersion,
     purchasesEnabled,
@@ -144,7 +145,7 @@ export async function getHybridFeatureGrid(venueId: string): Promise<FeatureGrid
         names: entry.names,
         description: entry.description,
         category: entry.category,
-        minimumTier: entry.minimumTier,
+        minimumTier: conPlanMinimo(entry, vigenteReparto).minimumTier,
         offering: entry.offering,
         access: resolveFeatureAccess(entry, context),
         offer,

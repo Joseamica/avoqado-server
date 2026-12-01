@@ -56,10 +56,6 @@ function seedOrder(overrides: Record<string, unknown> = {}) {
   })
   prismaMock.payment.findUnique.mockReset()
   prismaMock.payment.findUnique.mockResolvedValue(null)
-  prismaMock.cobroRechazado.findUnique.mockReset()
-  prismaMock.cobroRechazado.findUnique.mockResolvedValue(null)
-  prismaMock.cobroRechazado.createMany.mockReset()
-  prismaMock.cobroRechazado.createMany.mockResolvedValue({ count: 1 })
   prismaMock.payment.findMany.mockResolvedValue([])
   prismaMock.orderItem.findMany.mockResolvedValue([])
   prismaMock.staff.findUnique.mockResolvedValue({ id: 'staff-1' })
@@ -75,25 +71,11 @@ function seedOrder(overrides: Record<string, unknown> = {}) {
 const pagada = { status: 'COMPLETED', paymentStatus: 'PAID', remainingBalance: new Decimal(0) }
 const otraCajaAbono50 = () =>
   prismaMock.payment.findMany.mockResolvedValue([{ amount: new Decimal(50), tipAmount: new Decimal(0), type: 'REGULAR' }])
-/** Una fila que alguna base de pruebas pudo conservar de cuando el servidor recordaba: no debe cambiar nada. */
-const filaVieja = (extra: Record<string, unknown> = {}) => ({
-  orderId: 'order-1',
-  statusCode: 400,
-  message: 'Order is already paid',
-  code: null,
-  details: null,
-  createdAt: new Date('2026-11-30T18:00:00Z'),
-  ...extra,
-})
-const sinMemoria = () => {
-  expect(prismaMock.cobroRechazado.createMany).not.toHaveBeenCalled()
-  expect(prismaMock.cobroRechazado.findUnique).not.toHaveBeenCalled()
-}
 
 describe('como Toast · el servidor NO recuerda un rechazo en vivo y lo que la cola reenvía se registra (S1/S2)', () => {
   beforeEach(() => jest.clearAllMocks())
 
-  it('T1 en vivo sobre una cuenta PAGADA: 400 «Order is already paid», nada de dinero y NADA guardado por llave', async () => {
+  it('T1 en vivo sobre una cuenta PAGADA: 400 «Order is already paid» y nada de dinero', async () => {
     seedOrder(pagada)
 
     const error = await payCashOrder('venue-1', 'order-1', { amount: 9000, tip: 0, staffId: 'staff-1', idempotencyKey: 'k-a' }).catch(
@@ -102,10 +84,9 @@ describe('como Toast · el servidor NO recuerda un rechazo en vivo y lo que la c
 
     expect(error).toMatchObject({ statusCode: 400, message: 'Order is already paid' })
     expect(prismaMock.payment.create).not.toHaveBeenCalled()
-    sinMemoria()
   })
 
-  it('T2 en vivo con el saldo cambiado: 409 ORDER_BALANCE_CHANGED con sus details, nada de dinero y NADA guardado', async () => {
+  it('T2 en vivo con el saldo cambiado: 409 ORDER_BALANCE_CHANGED con sus details y nada de dinero', async () => {
     seedOrder()
     otraCajaAbono50()
 
@@ -123,10 +104,9 @@ describe('como Toast · el servidor NO recuerda un rechazo en vivo y lo que la c
       details: { remainingCents: 4000, expectedRemainingCents: 9000 },
     })
     expect(prismaMock.payment.create).not.toHaveBeenCalled()
-    sinMemoria()
   })
 
-  it('T3 una transferencia registrada EN VIVO sobre la cuenta pagada (hz:3642d917:D6): el mismo 400 y NADA guardado', async () => {
+  it('T3 una transferencia registrada EN VIVO sobre la cuenta pagada (hz:3642d917:D6): el mismo 400 y nada de dinero', async () => {
     seedOrder(pagada)
 
     const error = await payCashOrder('venue-1', 'order-1', {
@@ -140,27 +120,21 @@ describe('como Toast · el servidor NO recuerda un rechazo en vivo y lo que la c
 
     expect(error).toMatchObject({ statusCode: 400, message: 'Order is already paid' })
     expect(prismaMock.payment.create).not.toHaveBeenCalled()
-    sinMemoria()
   })
 
-  it('T4 🔴 la COLA reenvía la llave del efectivo que se rechazó en vivo sobre la cuenta pagada: se REGISTRA (S1), aunque quede una fila vieja', async () => {
+  it('T4 🔴 la COLA reenvía la llave del efectivo que se rechazó en vivo sobre la cuenta pagada: se REGISTRA (S1)', async () => {
     seedOrder(pagada)
     prismaMock.payment.findMany.mockResolvedValue([{ amount: new Decimal(90), tipAmount: new Decimal(0), type: 'REGULAR' }])
-    prismaMock.cobroRechazado.findUnique.mockResolvedValue(filaVieja())
     jest.spyOn(logger, 'error').mockImplementation(() => logger)
 
     await payCashOrder('venue-1', 'order-1', { amount: 9000, tip: 0, staffId: 'staff-1', idempotencyKey: 'k-a', isOfflineReplay: true })
 
     expect(prismaMock.payment.create).toHaveBeenCalledTimes(1)
-    sinMemoria()
   })
 
   it('T5 🔴 la COLA reenvía la llave del 409: el efectivo que la cajera ya recibió se registra COMPLETO (S2, sin recorte)', async () => {
     seedOrder()
     otraCajaAbono50()
-    prismaMock.cobroRechazado.findUnique.mockResolvedValue(
-      filaVieja({ statusCode: 409, code: 'ORDER_BALANCE_CHANGED', details: { remainingCents: 4000, expectedRemainingCents: 9000 } }),
-    )
     jest.spyOn(logger, 'error').mockImplementation(() => logger)
 
     const r = await payCashOrder('venue-1', 'order-1', {
@@ -174,7 +148,6 @@ describe('como Toast · el servidor NO recuerda un rechazo en vivo y lo que la c
 
     expect(r.amount).toBe(9000)
     expect(prismaMock.payment.create).toHaveBeenCalledTimes(1)
-    sinMemoria()
   })
 
   it('T6 si la llave ya tiene un COBRO, el reenvío devuelve ese cobro (idempotente) y no crea otro', async () => {
@@ -200,7 +173,6 @@ describe('como Toast · el servidor NO recuerda un rechazo en vivo y lo que la c
 
     expect(r.paymentId).toBe('payment-previo')
     expect(prismaMock.payment.create).not.toHaveBeenCalled()
-    sinMemoria()
   })
 
   it('T7 un reintento EN VIVO con una llave que antes se rechazó se juzga con la cuenta de hoy: si ya cabe, se cobra', async () => {
@@ -210,6 +182,5 @@ describe('como Toast · el servidor NO recuerda un rechazo en vivo y lo que la c
 
     expect(r.amount).toBe(9000)
     expect(prismaMock.payment.create).toHaveBeenCalledTimes(1)
-    sinMemoria()
   })
 })

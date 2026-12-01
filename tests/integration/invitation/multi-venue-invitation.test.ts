@@ -66,6 +66,8 @@ const mockPrismaClient = {
     findFirst: jest.fn(),
     create: jest.fn(),
     update: jest.fn(),
+    // Aceptar escribe una asignación existente SÓLO si sigue como se leyó (`updateMany` + count).
+    updateMany: jest.fn(),
     findMany: jest.fn(),
   },
   invitation: {
@@ -588,14 +590,8 @@ describe('Multi-Venue Invitation Flow', () => {
       mockPrismaClient.staffVenue.findUnique.mockResolvedValue(existingAssignment)
       mockPrismaClient.staffVenue.findMany.mockResolvedValue([existingAssignment])
 
-      // Mock StaffVenue update
-      mockPrismaClient.staffVenue.update.mockResolvedValue({
-        id: existingAssignmentId,
-        staffId: existingUserId,
-        venueId: venueAId,
-        role: StaffRole.MANAGER, // Updated role
-        active: true,
-      })
+      // La asignación sigue como se leyó: la escritura condicional actualiza una fila.
+      mockPrismaClient.staffVenue.updateMany.mockResolvedValue({ count: 1 })
 
       mockPrismaClient.invitation.update.mockResolvedValue({})
 
@@ -607,8 +603,8 @@ describe('Multi-Venue Invitation Flow', () => {
 
       // Verify StaffVenue was UPDATED (not created)
       expect(mockPrismaClient.staffVenue.create).not.toHaveBeenCalled()
-      expect(mockPrismaClient.staffVenue.update).toHaveBeenCalledWith({
-        where: { id: existingAssignmentId },
+      expect(mockPrismaClient.staffVenue.updateMany).toHaveBeenCalledWith({
+        where: expect.objectContaining({ id: existingAssignmentId, active: true, role: StaffRole.WAITER }),
         data: expect.objectContaining({
           role: StaffRole.MANAGER, // New role
           active: true,

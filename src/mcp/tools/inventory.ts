@@ -16,7 +16,7 @@ import { getReorderSuggestions, getAutoReorderConfig, setAutoReorderConfig } fro
 import { getBatchesForRawMaterial, quarantineBatch, releaseBatchFromQuarantine } from '@/services/dashboard/fifoBatch.service'
 import { resumirConteo, retencionShopify } from '@/services/shared/stockCountSummary'
 import { cancelStockCount } from '@/services/mobile/inventory.mobile.service'
-import { planGateMessage } from '../planGate'
+import { planGateMessage, textoDePlanRequerido } from '../planGate'
 import { canAccessFeature } from '@/services/access/access.service'
 import { venuesWithFeatureAccess } from '@/services/access/basePlan.service'
 import { venueStartOfDay, venueEndOfDay } from '@/utils/datetime'
@@ -113,7 +113,7 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
       guard.requirePermission('inventory:read', venueId) // WHY: mirror the dashboard's inventory:read gate — reorder suggestions expose purchase costs
       const entitled = [...(await venuesWithFeatureAccess([venueId], 'AUTO_REORDER'))]
       if (entitled.length === 0) {
-        return text({ ok: false, planRequired: true, error: 'El re-orden automático requiere el plan PREMIUM (AUTO_REORDER).' })
+        return text({ ok: false, planRequired: true, error: await textoDePlanRequerido('AUTO_REORDER', 'El re-orden automático') })
       }
       const config = await getAutoReorderConfig(venueId)
       const { suggestions, totalSuggestions, criticalCount } = await getReorderSuggestions(venueId)
@@ -156,7 +156,7 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
       guard.requirePermission('inventory:update', venueId) // write gate
       const entitled = [...(await venuesWithFeatureAccess([venueId], 'AUTO_REORDER'))]
       if (entitled.length === 0) {
-        return text({ ok: false, planRequired: true, error: 'El re-orden automático requiere el plan PREMIUM (AUTO_REORDER).' })
+        return text({ ok: false, planRequired: true, error: await textoDePlanRequerido('AUTO_REORDER', 'El re-orden automático') })
       }
       const current = await getAutoReorderConfig(venueId)
       if (!confirm) {

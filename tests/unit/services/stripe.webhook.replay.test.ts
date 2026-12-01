@@ -308,3 +308,52 @@ describe('hybrid webhook monitoring', () => {
     )
   })
 })
+
+/**
+ * Planes editables F2 (Task 9): un cambio de plan hecho fuera de Avoqado entra con la versión que regía en la FECHA del aviso de
+ * Stripe (`event.created`), también cuando el aviso se reprocesa días después desde lo guardado.
+ */
+describe('Task 9: la fecha del aviso viaja hasta la entrega', () => {
+  const CREADO = 1_763_208_000 // 2025-11-15T12:00:00Z
+  const avisoDeCambio = {
+    id: 'evt_cambio',
+    type: 'customer.subscription.updated',
+    created: CREADO,
+    data: { object: { id: 'sub_s', status: 'active', trial_end: null } },
+  }
+
+  beforeEach(() => {
+    ;(prisma.venueFeature.findFirst as jest.Mock).mockResolvedValue({
+      id: 'vf-pro',
+      venueId: 'v1',
+      featureId: 'feat_pro',
+      active: true,
+      suspendedAt: null,
+      updatedAt: new Date(),
+      feature: { code: 'PLAN_PRO' },
+      venue: { status: 'ACTIVE' },
+    })
+    const stripeService = jest.requireMock('@/services/stripe.service')
+    stripeService.suscripcionVendeElPlan.mockResolvedValue(false)
+  })
+  afterEach(() => {
+    jest.requireMock('@/services/stripe.service').suscripcionVendeElPlan.mockResolvedValue(true)
+  })
+
+  it('la entrega recibe la fecha del aviso (event.created), en la entrega y en el reproceso de lo guardado', async () => {
+    const { entregarSuscripcionDePlan } = jest.requireMock('@/services/stripe.service')
+
+    await handleStripeWebhookEvent(avisoDeCambio as any)
+    mockPrisma.webhookEvent.findUnique.mockResolvedValue(row({ eventType: avisoDeCambio.type, payload: avisoDeCambio }))
+    await replayStripeWebhookEvent('whe_1')
+
+    expect(entregarSuscripcionDePlan).toHaveBeenCalledTimes(2)
+    for (const [entrada] of entregarSuscripcionDePlan.mock.calls)
+      expect(entrada).toEqual({
+        venueId: 'v1',
+        subscriptionId: 'sub_s',
+        detectedBy: 'customer.subscription.updated',
+        fechaDelAviso: new Date(CREADO * 1000),
+      })
+  })
+})

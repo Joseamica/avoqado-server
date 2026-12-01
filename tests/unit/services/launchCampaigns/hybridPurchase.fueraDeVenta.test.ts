@@ -6,7 +6,8 @@
  *   Básico no se cotiza ni se acepta: 409 `PLAN_NOT_ON_SALE`.
  * - La cotización con una línea de plan cita la versión (`offerVersion`, dentro del `quoteHash`); la aceptación la compara, con la
  *   `tx` y DESPUÉS de `lockProducts` (el publicador toma esos mismos candados), con la vigente: otra → «vuelve a cotizar», sin claim.
- * - Lo ya aceptado se cobra y se entrega; una cotización sólo de funciones sueltas no se toca; sin versión del editor, todo como hoy
+ * - Lo ya aceptado se cobra y se entrega; una cotización sólo de funciones sueltas no se niega por un plan fuera de venta (desde Task 12
+ *   también cita la vigente); sin versión del editor, todo como hoy
  *   (también la forma del `quote` y su hash).
  *
  * Stripe, el inventario, la regla común (`autorizarObligacionNueva`, que aquí corre su callback con `prismaMock` como `tx`) y el
@@ -36,7 +37,15 @@ jest.mock('@/services/dashboard/seatReconciliation.service', () => ({ assertKeep
 const creditSource = jest.fn()
 jest.mock('@/services/launchCampaigns/hybridSources', () => ({ readHybridCreditSource: (...a: unknown[]) => creditSource(...a) }))
 
+// Planes editables F2, Task 12a: cotizar y aceptar leen la vigente con `repartosPublicados` (estricta). Aquí sale del MISMO puntero
+// simulado, sin contarlo como una lectura del puntero (las pruebas miran cuándo se lee), con el reparto de hoy en cada versión.
+const mockVigente = jest.fn()
+jest.mock('@/services/access/repartosDeLaOferta', () => ({
+  repartosPublicados: (...a: unknown[]) => mockVigente(...a),
+  olvidarRepartos: () => undefined,
+}))
 import { Prisma } from '@prisma/client'
+import { REPARTO_V1 } from '@/services/access/repartoDePlanes'
 import { acceptHybridQuote, createHybridQuote } from '@/services/launchCampaigns/hybridPurchase.service'
 import { compileHybridPublication } from '@/services/launchCampaigns/hybridOffer.service'
 import { hybridHash } from '@/services/launchCampaigns/hybridProvider'
@@ -176,6 +185,14 @@ const pruebaRegalada = (code = 'PLAN_PRO', endDate = new Date(now + 10 * DIA)) =
 })
 
 beforeEach(() => {
+  mockVigente.mockReset().mockImplementation(async () => {
+    const leer = pointer.getMockImplementation()
+    const numero: number = (leer ? await leer({ where: { id: 'vigente' } }) : null)?.currentVersion?.number ?? 1
+    return {
+      vigente: numero,
+      versiones: Array.from({ length: numero }, (_, i) => ({ numero: i + 1, publicadaEn: null, reparto: REPARTO_V1 })),
+    }
+  })
   process.env.HYBRID_BILLING_ENABLED = 'true'
   filasDelPlan = []
   pointer.mockReset().mockResolvedValue(null)
@@ -361,7 +378,7 @@ describe('B2 Task 10 · la compra híbrida respeta la versión del editor', () =
     expect(prismaMock.hybridCampaign.findUniqueOrThrow).not.toHaveBeenCalled()
   })
 
-  it('una cotización sólo de funciones sueltas no se niega por una publicación de los planes; sin versión del editor, el quote y su hash como hoy', async () => {
+  it('una cotización sólo de funciones sueltas no se niega por una publicación de los planes (cita la vigente); sin versión del editor, el quote y su hash como hoy', async () => {
     inventory.mockResolvedValue({ vivas: [], detalle: {}, conCambiosProgramados: [] })
     // Una v2 que saca de venta los dos planes: la función suelta se cotiza y se acepta igual, sin leer la oferta.
     pointer.mockResolvedValue(
@@ -373,7 +390,8 @@ describe('B2 Task 10 · la compra híbrida respeta la versión del editor', () =
     )
     const loose = await cotizado(looseInput)
     expect(loose).toMatchObject({ status: 'QUOTED', quote: { total: '229.00' } })
-    expect(loose.quote).not.toHaveProperty('offerVersion')
+    // Task 12 (Codex r5-1): TODO carrito cita la vigente, también el de una sola función suelta; sin publicar nada se acepta.
+    expect(loose.quote).toMatchObject({ offerVersion: 2 })
     prismaMock.hybridCampaign.findUniqueOrThrow.mockResolvedValue(loosePublication.campaign)
     autorizar.mockImplementation(async (_v: string, _c: string, _i: unknown, crear: any) =>
       crear(prismaMock, { vivas: [], detalle: {}, conCambiosProgramados: [] }),

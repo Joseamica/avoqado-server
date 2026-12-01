@@ -351,3 +351,128 @@ describe('hybrid contracts in the shared obligation inventory', () => {
     expect((await inventarioDeObligaciones('cven1')).conCambiosProgramados).toEqual(['sub_bundle'])
   })
 })
+
+// Planes editables F2, Task 12a: lo que da un plan clásico de Stripe sale de SU entrada (la fila ligada o la metadata), no del
+// tier reconstruido con la regla de la v1. Sin versiones, la proyección es la de siempre.
+describe('lo que da cada plan clásico, con su entrada', () => {
+  const { REPARTO_V1 } = jest.requireActual('@/services/access/repartoDePlanes')
+  const V3 = {
+    vigente: 3,
+    versiones: [
+      { numero: 1, publicadaEn: null, reparto: REPARTO_V1 },
+      {
+        numero: 3,
+        publicadaEn: new Date('2026-11-01T00:00:00Z'),
+        reparto: {
+          FREE: [],
+          PRO: [...REPARTO_V1.PRO.filter((c: string) => c !== 'PROMOTIONS'), 'INVENTORY_TRACKING'],
+          PREMIUM: REPARTO_V1.PREMIUM,
+        },
+      },
+    ],
+  }
+  const conMetadata = (s: any, metadata: Record<string, string>) => ({ ...s, metadata })
+  const codigos = (r: Awaited<ReturnType<typeof inventarioDeObligaciones>>) => (r.vivas[0].proyecciones[0] as any).featureCodes
+
+  it('fila ligada que entró en la v1: conserva PROMOTIONS y recibe lo que la vigente agrega', async () => {
+    prismaMock.venueFeature.findMany.mockResolvedValue([
+      { stripeSubscriptionId: 's_pro', planOfferVersionNumber: null, feature: { code: 'PLAN_PRO' } },
+    ] as never)
+    mockRetrieve.mockResolvedValue(sub('s_pro', 'active', 'cus_1', ['prod_x', 'plan_pro_monthly']))
+    mockList.mockReturnValue(paginado([sub('s_pro', 'active', 'cus_1', ['prod_x', 'plan_pro_monthly'])]))
+    const r = await inventarioDeObligaciones('cven1', { repartos: V3 as never })
+    expect(r.vivas[0].proyecciones[0]).toMatchObject({ tipo: 'PLAN', tier: 'PRO' })
+    expect(codigos(r)).toEqual(expect.arrayContaining(['PROMOTIONS', 'INVENTORY_TRACKING', 'LOYALTY_PROGRAM']))
+  })
+
+  it('fila ligada que entró en la v3: sin PROMOTIONS', async () => {
+    prismaMock.venueFeature.findMany.mockResolvedValue([
+      { stripeSubscriptionId: 's_pro', planOfferVersionNumber: 3, feature: { code: 'PLAN_PRO' } },
+    ] as never)
+    mockRetrieve.mockResolvedValue(sub('s_pro', 'active', 'cus_1', ['prod_x', 'plan_pro_monthly']))
+    const r = await inventarioDeObligaciones('cven1', { repartos: V3 as never })
+    expect(codigos(r)).toContain('INVENTORY_TRACKING')
+    expect(codigos(r)).not.toContain('PROMOTIONS')
+  })
+
+  it('suscripción aún sin fila: la entrada sale de su metadata del mismo plan (de otro plan, la v1)', async () => {
+    mockList.mockReturnValue(
+      paginado([
+        conMetadata(sub('s_nueva', 'active', 'cus_1', ['prod_x', 'plan_pro_monthly']), {
+          planFeaturesVersion: '3',
+          planFeaturesTier: 'PRO',
+        }),
+      ]),
+    )
+    expect(codigos(await inventarioDeObligaciones('cven1', { repartos: V3 as never }))).not.toContain('PROMOTIONS')
+    mockList.mockReturnValue(
+      paginado([
+        conMetadata(sub('s_nueva', 'active', 'cus_1', ['prod_x', 'plan_pro_monthly']), {
+          planFeaturesVersion: '3',
+          planFeaturesTier: 'PREMIUM',
+        }),
+      ]),
+    )
+    expect(codigos(await inventarioDeObligaciones('cven1', { repartos: V3 as never }))).toContain('PROMOTIONS')
+  })
+
+  it('sin versiones pedidas, la proyección es la de siempre (sin featureCodes)', async () => {
+    mockList.mockReturnValue(paginado([sub('s_pro', 'active', 'cus_1', ['prod_x', 'plan_pro_monthly'])]))
+    expect((await inventarioDeObligaciones('cven1')).vivas[0].proyecciones).toEqual([{ tipo: 'PLAN', tier: 'PRO' }])
+  })
+})
+
+// Planes editables F2, Task 12b (Codex r6 #1): un contrato híbrido de PLAN da su composición congelada y, por la regla 6, lo que su
+// plan le da con la versión que regía al crearse. Lo que el dueño pierde al cambiarlo sale de aquí: CFDI por la vigente cuenta aunque
+// su composición no la traiga. Sin versiones pedidas, la composición de siempre.
+describe('lo que da un contrato híbrido de plan, con la regla 6', () => {
+  const { REPARTO_V1 } = jest.requireActual('@/services/access/repartoDePlanes')
+  const V3 = {
+    vigente: 3,
+    versiones: [
+      { numero: 1, publicadaEn: null, reparto: REPARTO_V1 },
+      {
+        numero: 3,
+        publicadaEn: new Date('2026-11-01T00:00:00Z'),
+        reparto: { FREE: [], PRO: [...REPARTO_V1.PRO, 'CFDI'], PREMIUM: REPARTO_V1.PREMIUM },
+      },
+    ],
+  }
+  const compra = {
+    id: 'purchase',
+    stripeSubscriptionId: 'sub_plan',
+    stripeCustomerId: 'cus_1',
+    operations: [],
+    contracts: [
+      {
+        stripeItemId: 'si_plan',
+        featureCodes: ['LOYALTY_PROGRAM', 'PROMOTIONS'],
+        planTier: 'PRO',
+        pendingEffectiveAt: null,
+        createdAt: new Date('2026-10-01T00:00:00Z'),
+        publication: { stripePriceId: 'price_plan', stripeRenewalPriceId: null },
+      },
+    ],
+  }
+  const viva = {
+    ...sub('sub_plan', 'active', 'cus_1'),
+    items: { data: [{ id: 'si_plan', quantity: 1, price: { id: 'price_plan', product: 'prod_plan' } }] },
+  }
+  beforeEach(() => {
+    prismaMock.hybridPurchase.findMany.mockResolvedValue([compra] as never)
+    mockRetrieve.mockResolvedValue(viva)
+    mockList.mockReturnValue(paginado([viva]))
+  })
+
+  it('🔴 con las versiones: su composición y lo que su plan le da por la vigente (CFDI), sin quitar nada', async () => {
+    const [p] = (await inventarioDeObligaciones('cven1', { repartos: V3 as never })).vivas[0].proyecciones as any[]
+    expect(p).toMatchObject({ tipo: 'PLAN', tier: 'PRO' })
+    expect(p.featureCodes).toEqual(expect.arrayContaining(['CFDI', 'PROMOTIONS', 'LOYALTY_PROGRAM', 'RESERVATIONS']))
+  })
+
+  it('sin versiones pedidas, su composición congelada como siempre', async () => {
+    expect((await inventarioDeObligaciones('cven1')).vivas[0].proyecciones).toEqual([
+      { tipo: 'PLAN', tier: 'PRO', featureCodes: ['LOYALTY_PROGRAM', 'PROMOTIONS'] },
+    ])
+  })
+})

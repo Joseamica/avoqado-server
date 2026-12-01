@@ -13,7 +13,7 @@ import { registerAllTools } from '@/mcp/server'
 import { registerPlanOfferTools } from '@/mcp/tools/planOffer'
 import type { McpScope } from '@/mcp/scope'
 import { auditMcpWrite } from '@/mcp/audit'
-import { ConflictError } from '@/errors/AppError'
+import { ConflictError, NotFoundError } from '@/errors/AppError'
 import { planOfferInput } from '@/services/billing/planOffer'
 import {
   descartarPublicacion,
@@ -24,6 +24,7 @@ import {
 } from '@/services/billing/planOfferPublisher'
 import { versionesConResultados } from '@/services/billing/planOfferVersionsReport'
 import { altasAMediasDelDia } from '@/services/superadmin/altasAMedias.service'
+import { pagadasAparteDeLaVersion, pagadasAparteTrasPublicar } from '@/services/billing/planOfferImpacto'
 
 jest.mock('@/services/billing/planOfferPublisher', () => ({
   estadoDeLaOferta: jest.fn(),
@@ -35,8 +36,16 @@ jest.mock('@/services/billing/planOfferPublisher', () => ({
 jest.mock('@/mcp/audit', () => ({ auditMcpWrite: jest.fn() }))
 jest.mock('@/services/billing/planOfferVersionsReport', () => ({ PAGE_SIZE: 10, versionesConResultados: jest.fn() }))
 jest.mock('@/services/superadmin/altasAMedias.service', () => ({ altasAMediasDelDia: jest.fn() }))
+jest.mock('@/services/billing/planOfferImpacto', () => ({ pagadasAparteDeLaVersion: jest.fn(), pagadasAparteTrasPublicar: jest.fn() }))
 
-const TOOLS = ['get_plan_offer', 'publish_plan_offer', 'resolve_pending_plan_offer', 'plan_offer_versions', 'signups_left_unfinished']
+const TOOLS = [
+  'get_plan_offer',
+  'publish_plan_offer',
+  'resolve_pending_plan_offer',
+  'plan_offer_versions',
+  'signups_left_unfinished',
+  'plan_offer_paid_apart',
+]
 const superadmin = {
   staffId: 'staff-1',
   activeOrg: 'org-1',
@@ -82,6 +91,9 @@ const estado = (extra: Record<string, unknown> = {}) => ({
   interruptor: { prendido: false, desde: null, actualizadoPor: null, faltan: ['SERVIDOR_LISTO'] },
   nombresEnStripe: null,
   destinatarios: ['alguien@example.com'],
+  funcionesEditables: [
+    { code: 'PROMOTIONS', name: 'Promociones', category: 'sales', leCuestaAAvoqado: false, precioSuelto: true, dependeDe: [] },
+  ],
   ...extra,
 })
 const vistaPrevia = {
@@ -117,6 +129,7 @@ beforeEach(() => {
   ;(publicarVersion as jest.Mock).mockResolvedValue({ number: 3, versionId: 'v3' })
   ;(reintentarPublicacion as jest.Mock).mockResolvedValue({ number: 3, versionId: 'v3' })
   ;(descartarPublicacion as jest.Mock).mockResolvedValue({ revision: 5, pendiente: null, parcial: true })
+  ;(pagadasAparteTrasPublicar as jest.Mock).mockResolvedValue(undefined)
 })
 
 async function conectar(scope: McpScope, registrar: (server: McpServer) => void) {
@@ -142,7 +155,7 @@ describe('catálogo', () => {
     }
   }
 
-  it('tools/list de un SUPERADMIN incluye las cinco; la de un OWNER con mcp:write no', async () => {
+  it('tools/list de un SUPERADMIN incluye las seis; la de un OWNER con mcp:write no', async () => {
     const nombres = await listar(superadmin)
     for (const t of TOOLS) expect(nombres).toContain(t)
     const owner = {
@@ -162,6 +175,7 @@ describe('catálogo', () => {
     expect(TOOL_EFFECTS.resolve_pending_plan_offer).toBe('write')
     expect(TOOL_EFFECTS.plan_offer_versions).toBe('read')
     expect(TOOL_EFFECTS.signups_left_unfinished).toBe('read')
+    expect(TOOL_EFFECTS.plan_offer_paid_apart).toBe('read')
     for (const t of TOOLS) expect(DIRECTORY_TOOLS.has(t)).toBe(false)
   })
 
@@ -648,5 +662,125 @@ describe('signups_left_unfinished (B3)', () => {
     const d = toolsFor().descriptions.get('signups_left_unfinished')!
     expect(d).toMatch(/Sólo lectura/)
     expect(d).toMatch(/Sólo para Avoqado/)
+  })
+})
+
+describe('plan_offer_paid_apart (F2 Task 13)', () => {
+  const resultado = {
+    version: 3,
+    porFuncion: [{ code: 'RESERVATIONS', plan: 'FREE', total: 1 }],
+    total: 1,
+    page: 1,
+    pageSize: 50,
+    negocios: [{ code: 'RESERVATIONS', plan: 'FREE', venueId: 'cvenue000000000000000001', nombre: 'Un negocio' }],
+  }
+  beforeEach(() => (pagadasAparteDeLaVersion as jest.Mock).mockResolvedValue(resultado))
+
+  it('un negocio recibe la respuesta de forbidden() y no se consulta nada', async () => {
+    const r = read(await call('plan_offer_paid_apart', {}, { isSuperAdmin: false }))
+    expect(r).toEqual({ ok: false, error: 'Solo Avoqado puede ver o cambiar la oferta de los planes.' })
+    expect(pagadasAparteDeLaVersion).not.toHaveBeenCalled()
+  })
+
+  it('SUPERADMIN: la página 1 de la vigente por default; con version y page, ésas; no pide permiso de escritura', async () => {
+    const lectura = { ...superadmin, scopes: ['mcp:read'] } as unknown as McpScope
+    const r = read(await call('plan_offer_paid_apart', {}, lectura))
+    expect(r).toEqual({ ok: true, ...resultado })
+    expect(pagadasAparteDeLaVersion).toHaveBeenCalledWith({ version: undefined, page: 1 })
+    await call('plan_offer_paid_apart', { version: 3, page: 2 })
+    expect(pagadasAparteDeLaVersion).toHaveBeenLastCalledWith({ version: 3, page: 2 })
+    expect(auditMcpWrite).not.toHaveBeenCalled()
+  })
+
+  it('una versión que no existe regresa como dato; otro error se propaga', async () => {
+    ;(pagadasAparteDeLaVersion as jest.Mock).mockRejectedValueOnce(
+      new NotFoundError('No hay una versión publicada de la oferta con ese número.', 'PLAN_OFFER_VERSION_NOT_FOUND'),
+    )
+    expect(read(await call('plan_offer_paid_apart', { version: 99 }))).toEqual({
+      ok: false,
+      error: 'No hay una versión publicada de la oferta con ese número.',
+      codigo: 'PLAN_OFFER_VERSION_NOT_FOUND',
+    })
+    ;(pagadasAparteDeLaVersion as jest.Mock).mockRejectedValueOnce(new Error('base caída'))
+    await expect(call('plan_offer_paid_apart', {})).rejects.toThrow('base caída')
+  })
+
+  it('su descripción dice que sólo lee, que confirma en Stripe y que nada se cancela solo; version y page acotados', () => {
+    const { descriptions, shapes } = toolsFor()
+    const d = descriptions.get('plan_offer_paid_apart')!
+    expect(d).toMatch(/Sólo lectura/)
+    expect(d).toMatch(/Stripe/)
+    expect(d).toMatch(/Nada se cancela/)
+    const forma = z.object(shapes.get('plan_offer_paid_apart')!)
+    expect(forma.safeParse({}).success).toBe(true)
+    expect(forma.safeParse({ version: 0 }).success).toBe(false)
+    expect(forma.safeParse({ page: 100_001 }).success).toBe(false)
+  })
+})
+
+describe('las funciones de cada plan (F2 Task 14)', () => {
+  const conFunciones = (pro: string[]) => ({ ...entradaNueva, PRO: { ...entradaNueva.PRO, features: pro } })
+  const sinPromos = () => conFunciones(['ADVANCED_REPORTS'])
+
+  it('get_plan_offer trae las funciones de cada plan con su nombre y las editables', async () => {
+    const r = read(await call('get_plan_offer', {}))
+    expect(r.vigente.planes.FREE.funciones).toEqual([])
+    expect(r.vigente.planes.PRO.funciones).toEqual(expect.arrayContaining([{ code: 'PROMOTIONS', nombre: expect.any(String) }]))
+    expect(r.vigente.planes.PREMIUM.funciones.length).toBeGreaterThanOrEqual(r.vigente.planes.PRO.funciones.length)
+    expect(r.funcionesEditables).toEqual([expect.objectContaining({ code: 'PROMOTIONS', name: 'Promociones' })])
+  })
+
+  it('publish_plan_offer acepta features por plan y la entrada local coincide con la del servicio', () => {
+    const { shapes } = toolsFor()
+    const entradaZ = shapes.get('publish_plan_offer')!.entrada as unknown as { safeParse: (v: unknown) => { success: boolean } }
+    const valor = conFunciones(['PROMOTIONS'])
+    expect(entradaZ.safeParse(valor).success).toBe(true)
+    expect(planOfferInput.safeParse(valor).success).toBe(true)
+    const malo = conFunciones('PROMOTIONS' as never)
+    expect(entradaZ.safeParse(malo).success).toBe(planOfferInput.safeParse(malo).success)
+  })
+
+  it('sin confirm devuelve quiénes conservan y quiénes pierden, y lo demás de la vista previa', async () => {
+    const funciones = {
+      porPlan: [{ plan: 'PRO', gana: [], pierde: ['PROMOTIONS'] }],
+      conservan: [{ plan: 'PRO', code: 'PROMOTIONS', total: 2, negocios: [] }],
+      pierden: [{ plan: 'PRO', code: 'PROMOTIONS', total: 5, negocios: [] }],
+      pagadasAparte: [],
+      sinPlan: [],
+      destacadasQueSeMueven: [],
+      basicoDejaDeVenderse: { codes: ['X'] },
+    }
+    ;(vistaPreviaDeLaOferta as jest.Mock).mockResolvedValue({
+      ...vistaPrevia,
+      funciones,
+      listasQueSeRecompilan: [{ plan: 'PRO', motivo: { entran: [], salen: ['PROMOTIONS'] } }],
+    })
+    const r = read(await call('publish_plan_offer', { entrada: sinPromos(), expectedRevision: 4 }))
+    expect(r.preview.funciones.conservan).toEqual(funciones.conservan)
+    expect(r.preview.funciones.pierden).toEqual(funciones.pierden)
+    expect(r.preview.listasQueSeRecompilan).toHaveLength(1)
+    expect(r.preview.funciones.basicoDejaDeVenderse).toEqual({ codes: ['X'] })
+  })
+
+  it('sin funciones en la vista previa, no inventa el campo', async () => {
+    const r = read(await call('publish_plan_offer', { entrada: entradaNueva, expectedRevision: 4 }))
+    expect(r.preview.funciones).toBeUndefined()
+  })
+
+  it('al publicar con otras funciones suma lo que ya pagan aparte y avisa del PDF de la presentación', async () => {
+    const aparte = [{ code: 'PROMOTIONS', plan: 'PRO', total: 1, negocios: [] }]
+    ;(pagadasAparteTrasPublicar as jest.Mock).mockResolvedValue(aparte)
+    const r = read(await call('publish_plan_offer', { entrada: sinPromos(), expectedRevision: 4, confirm: true }))
+    expect(pagadasAparteTrasPublicar).toHaveBeenCalledWith(3)
+    expect(r).toMatchObject({ ok: true, publicada: { number: 3 }, pagadasAparte: aparte })
+    expect(r.avisos).toEqual([expect.stringMatching(/Falta regenerar el PDF de la presentación de ventas/)])
+  })
+
+  it('publicar sólo un precio no pide regenerar el PDF; contar lo pagado aparte nunca tumba la publicación', async () => {
+    ;(pagadasAparteTrasPublicar as jest.Mock).mockRejectedValue(new Error('stripe'))
+    const r = read(await call('publish_plan_offer', { entrada: entradaNueva, expectedRevision: 4, confirm: true }))
+    expect(r.ok).toBe(true)
+    expect(r.avisos).toBeUndefined()
+    expect(r.pagadasAparte).toBeUndefined()
   })
 })
