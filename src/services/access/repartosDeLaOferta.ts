@@ -20,24 +20,48 @@ const TTL_MS = 30_000
 /** Las versiones se publican una por una a mano: pasar de aquí es un error, no una página más. */
 const TOPE_DE_VERSIONES = 1000
 
+type Lectura = { valor: Repartos; rota: { versionId: string; motivo: string } | null }
+
 // ponytail: caché por proceso; con dos instancias, la otra tarda ≤30 s en ver una versión nueva.
-let cache: { valor: Repartos; rota: { versionId: string; motivo: string } | null; hasta: number } | null = null
+let cache: (Lectura & { hasta: number }) | null = null
+/** Sube con cada `olvidarRepartos`: una lectura que empezó antes ya no llena la caché ni se comparte. */
+let generacion = 0
+/** La lectura en camino que comparten quienes no piden `sinCache` (sin ella, cada petición abría su transacción). */
+let enCamino: Promise<Lectura> | null = null
 
 /** Tira la caché: la siguiente lectura va a la base. Se llama al publicar y al sembrar, después de su transacción. */
 export function olvidarRepartos(): void {
   cache = null
+  enCamino = null
+  generacion++
 }
 
 const congelar = (r: RepartoDePlanes): RepartoDePlanes =>
   Object.freeze({ FREE: Object.freeze([...r.FREE]), PRO: Object.freeze([...r.PRO]), PREMIUM: Object.freeze([...r.PREMIUM]) })
 
 export async function repartosPublicados(o: { sinCache?: boolean; estricto?: boolean } = {}): Promise<Repartos> {
-  if (o.sinCache || !cache || cache.hasta <= Date.now()) cache = { ...(await leer()), hasta: Date.now() + TTL_MS }
-  if (o.estricto && cache.rota) throw ofertaRota(cache.rota.versionId, cache.rota.motivo)
-  return cache.valor
+  const l = o.sinCache ? await leerYGuardar() : cache && cache.hasta > Date.now() ? cache : await compartida()
+  if (o.estricto && l.rota) throw ofertaRota(l.rota.versionId, l.rota.motivo)
+  return l.valor
 }
 
-async function leer(): Promise<{ valor: Repartos; rota: { versionId: string; motivo: string } | null }> {
+/** Lee y guarda en la caché SÓLO si nadie la tiró mientras tanto (una lectura vieja no pisa a una nueva). */
+async function leerYGuardar(): Promise<Lectura> {
+  const g = generacion
+  const l = await leer()
+  if (g === generacion) cache = { ...l, hasta: Date.now() + TTL_MS }
+  return l
+}
+
+function compartida(): Promise<Lectura> {
+  if (enCamino) return enCamino
+  const p: Promise<Lectura> = leerYGuardar().finally(() => {
+    if (enCamino === p) enCamino = null
+  })
+  return (enCamino = p)
+}
+
+async function leer(): Promise<Lectura> {
   // Una sola foto: una publicación a media lectura no deja el puntero en una versión que la lista no trae.
   const [puntero, filas] = await prisma.$transaction(
     async tx =>

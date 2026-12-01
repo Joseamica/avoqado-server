@@ -110,6 +110,94 @@ describe('repartosPublicados', () => {
     })
   })
 
+  // Task 10 pone `repartosPublicados` en cada petición (vía `planDelNegocio`): estas dos fallas de la caché ya importan.
+  describe('lecturas a la vez y lecturas viejas', () => {
+    /** La siguiente lectura de versiones se queda esperando hasta `soltar(filas)`. */
+    function lecturaDetenida() {
+      let soltar!: (filas: Fila[]) => void
+      const filas = new Promise<Fila[]>(r => (soltar = r))
+      prismaMock.planOfferVersion.findMany.mockImplementationOnce(async () =>
+        (await filas).map(f => ({ ...f, publishedAt: new Date('2026-11-30T12:00:00Z') })),
+      )
+      return soltar
+    }
+    const conV3 = () => base([v1(), { id: 'v3', number: 3, status: 'PUBLISHED', definition: conListas() }], 'v3')
+
+    it('una lectura que empezó ANTES de olvidarRepartos no pisa la caché nueva al terminar después', async () => {
+      conV3()
+      const soltarVieja = lecturaDetenida()
+      const vieja = repartosPublicados() // empieza con la foto de antes de publicar
+      olvidarRepartos() // se publicó la v3
+      expect((await repartosPublicados()).vigente).toBe(3) // la lectura nueva ya la ve
+      soltarVieja([v1('PUBLISHED')])
+      expect((await vieja).vigente).toBe(1) // quien la pidió recibe lo que leyó…
+      expect((await repartosPublicados()).vigente).toBe(3) // …pero la caché sigue con la nueva
+      expect(prismaMock.planOfferVersion.findMany).toHaveBeenCalledTimes(2)
+    })
+
+    it('con la caché vacía, tres lecturas a la vez van UNA sola vez a la base', async () => {
+      conV3()
+      const soltar = lecturaDetenida()
+      const tres = [repartosPublicados(), repartosPublicados(), repartosPublicados()]
+      soltar([v1(), { id: 'v3', number: 3, status: 'PUBLISHED', definition: conListas() }])
+      const [a, b, c] = await Promise.all(tres)
+      expect(a.vigente).toBe(3)
+      expect(b).toBe(a)
+      expect(c).toBe(a)
+      expect(prismaMock.planOfferVersion.findMany).toHaveBeenCalledTimes(1)
+    })
+
+    it('al vencer los 30 s, las lecturas a la vez también van UNA sola vez', async () => {
+      ahora = jest.spyOn(Date, 'now').mockReturnValue(1_000_000)
+      conV3()
+      await repartosPublicados()
+      ahora!.mockReturnValue(1_000_000 + 30_000)
+      const soltar = lecturaDetenida()
+      const dos = [repartosPublicados(), repartosPublicados()]
+      soltar([v1(), { id: 'v3', number: 3, status: 'PUBLISHED', definition: conListas() }])
+      await Promise.all(dos)
+      expect(prismaMock.planOfferVersion.findMany).toHaveBeenCalledTimes(2)
+    })
+
+    it('quien llega DESPUÉS de olvidarRepartos no se cuelga de la lectura que iba en camino', async () => {
+      conV3()
+      const soltarVieja = lecturaDetenida()
+      const vieja = repartosPublicados()
+      olvidarRepartos()
+      const nueva = repartosPublicados()
+      soltarVieja([v1('PUBLISHED')])
+      expect((await nueva).vigente).toBe(3)
+      expect((await vieja).vigente).toBe(1)
+      expect(prismaMock.planOfferVersion.findMany).toHaveBeenCalledTimes(2)
+    })
+
+    it('`sinCache` no se cuelga de la lectura compartida: va a la base por su cuenta', async () => {
+      conV3()
+      const soltar = lecturaDetenida()
+      const compartida = repartosPublicados()
+      expect((await repartosPublicados({ sinCache: true })).vigente).toBe(3)
+      soltar([v1('PUBLISHED')])
+      await compartida
+      expect(prismaMock.planOfferVersion.findMany).toHaveBeenCalledTimes(2)
+    })
+
+    it('una lectura que falla no se queda pegada: la siguiente vuelve a la base', async () => {
+      conV3()
+      prismaMock.planOfferVersion.findMany.mockRejectedValueOnce(new Error('se cayó la base'))
+      await expect(repartosPublicados()).rejects.toThrow('se cayó la base')
+      expect((await repartosPublicados()).vigente).toBe(3)
+    })
+
+    it('`estricto` decide con lo que leyó, aunque esa lectura ya no llene la caché (vieja tras olvidarRepartos)', async () => {
+      const soltar = lecturaDetenida()
+      prismaMock.planOfferPointer.findUnique.mockResolvedValue({ currentVersionId: 'v3' })
+      const estricta = repartosPublicados({ sinCache: true, estricto: true })
+      olvidarRepartos()
+      soltar([v1(), { id: 'v3', number: 3, status: 'PUBLISHED', definition: DANADA }])
+      await expect(estricta).rejects.toMatchObject({ statusCode: 503, code: 'PLAN_NOT_CONFIGURED' })
+    })
+  })
+
   describe('vigente dañada', () => {
     const conVigenteDanada = () =>
       base(
