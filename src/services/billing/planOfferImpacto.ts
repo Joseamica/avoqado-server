@@ -11,9 +11,15 @@
  *   `assertSinCobroDobleAlSubir` (`suscripcionPuedeCobrar`: `canceled`/`incomplete_expired` o «no existe» no cuentan; `past_due` sí).
  *   Si Stripe no contesta, cuenta (marcada `sinConfirmar`): nada se cancela solo y soporte lo revisa a mano (Decisión C).
  *
+ * 🔴 Stripe nunca se espera sin límite (fix round 1, I1): cada consulta lleva 5 s y sin reintentos, la vista previa deja de preguntar
+ * a los 10 s y lo que faltaba sale `sinConfirmar` (nunca se tira ni se da por «no paga»), y el aviso tras publicar se rinde a los 8 s:
+ * la pantalla del SUPERADMIN corta a los 20 s, y un publicar que ya quedó no puede verse como «error al publicar».
+ * Los negocios que cuentan en `conservan`/`pierden` son los reales (I2): ni cerrados ni de demo.
+ *
  * Cada negocio cuenta UNA vez por función: en su plan más alto (`planMasAltoWhere`). Los negocios se recorren de 500 en 500 por id;
  * por página, un número fijo de consultas (el resolvedor por lote) y Stripe de 10 en 10.
  */
+import { VenueStatus } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 import { NotFoundError } from '../../errors/AppError'
@@ -21,9 +27,22 @@ import { planMasAltoWhere, venuesWithCommissionsAccess, venuesWithFeatureAccess 
 import { repartosPublicados } from '../access/repartosDeLaOferta'
 import type { PlanTier, RepartoDePlanes, Repartos } from '../access/repartoDePlanes'
 import { suscripcionPuedeCobrar } from '../stripe.service'
+import { PRODUCTION_VENUE_STATUSES } from '../../lib/venueStatus.constants'
 
 const PAGINA = 500
 const STRIPE_A_LA_VEZ = 10
+/** Cada consulta a Stripe: 5 s y sin los reintentos del SDK (80 s × 3 por default). Si se acaba, la fila sale `sinConfirmar`. */
+export const STRIPE_SIN_ESPERA = { timeout: 5_000, maxNetworkRetries: 0 } as const
+/** La vista previa deja de preguntarle a Stripe a los 10 s de empezar a leer negocios (la pantalla corta a los 20 s). */
+export const PLAZO_DE_STRIPE_EN_LA_VISTA_PREVIA_MS = 10_000
+/** Tras publicar: Stripe hasta los 6 s y la respuesta, pase lo que pase, a los 8 s. */
+export const PLAZO_DE_STRIPE_TRAS_PUBLICAR_MS = 6_000
+export const PLAZO_TRAS_PUBLICAR_MS = 8_000
+/**
+ * Los negocios reales que cuentan en `conservan`/`pierden`: los de producción (`PRODUCTION_VENUE_STATUSES`, que ya deja fuera los
+ * de demo) menos los CERRADOS para siempre. Ojo: el filtro del SUPERADMIN (`superadmin.service.ts`) sí cuenta los cerrados.
+ */
+const ESTADOS_QUE_CUENTAN = PRODUCTION_VENUE_STATUSES.filter(s => s !== VenueStatus.CLOSED)
 /** Los nombres que viajan en la vista previa y en el aviso de publicar; la lista completa sale paginada del MCP. */
 export const TOPE_DE_NOMBRES = 200
 export const PAGINA_DE_PAGADAS = 50
@@ -94,7 +113,7 @@ async function conservanYPierden(perdidas: Par[], antes: Repartos, despues: Repa
     await recorrerPorId(
       despuesDe =>
         prisma.venue.findMany({
-          where: { AND: [planMasAltoWhere(plan, ahora), { id: { gt: despuesDe } }] },
+          where: { AND: [planMasAltoWhere(plan, ahora), { status: { in: ESTADOS_QUE_CUENTAN } }, { id: { gt: despuesDe } }] },
           select: { id: true },
           orderBy: { id: 'asc' },
           take: PAGINA,
@@ -116,8 +135,11 @@ async function conservanYPierden(perdidas: Par[], antes: Repartos, despues: Repa
   return { conservan, pierden }
 }
 
-/** Cada par con TODOS los negocios que lo pagan aparte (confirmados en Stripe), por nombre. */
-async function quienesPaganAparte(ganancias: Par[]): Promise<Array<Par & { negocios: NegocioQuePaga[] }>> {
+/**
+ * Cada par con TODOS los negocios que lo pagan aparte (confirmados en Stripe), por nombre. Desde `hasta` (epoch ms) ya no se le
+ * pregunta a Stripe: lo que falta sale `sinConfirmar`.
+ */
+async function quienesPaganAparte(ganancias: Par[], hasta = Infinity): Promise<Array<Par & { negocios: NegocioQuePaga[] }>> {
   const ahora = new Date()
   const out: Array<Par & { negocios: NegocioQuePaga[] }> = []
   for (const { plan, code } of ganancias) {
@@ -127,7 +149,7 @@ async function quienesPaganAparte(ganancias: Par[]): Promise<Array<Par & { negoc
         await Promise.all(
           filas.slice(i, i + STRIPE_A_LA_VEZ).map(async f => {
             if (pagan.has(f.venueId) && !pagan.get(f.venueId)!.sinConfirmar) return // ya confirmado: no se pregunta otra vez
-            const puede = await suscripcionPuedeCobrar(f.stripe)
+            const puede = Date.now() >= hasta ? 'INCIERTO' : await suscripcionPuedeCobrar(f.stripe, STRIPE_SIN_ESPERA)
             if (puede === 'SI') pagan.set(f.venueId, { venueId: f.venueId, nombre: f.nombre })
             else if (puede === 'INCIERTO' && !pagan.has(f.venueId))
               pagan.set(f.venueId, { venueId: f.venueId, nombre: f.nombre, sinConfirmar: true })
@@ -186,9 +208,10 @@ function conLaNuevaVigente(r: Repartos, reparto: RepartoDePlanes): Repartos {
  * que entra. Antes: las versiones publicadas (sin caché); después: `despues` como vigente.
  */
 export async function impactoEnLosNegocios(cambios: CambioDelPlan[], despues: RepartoDePlanes) {
+  const hasta = Date.now() + PLAZO_DE_STRIPE_EN_LA_VISTA_PREVIA_MS
   const publicadas = await repartosPublicados({ sinCache: true })
   const { conservan, pierden } = await conservanYPierden(pares(cambios, 'pierde'), publicadas, conLaNuevaVigente(publicadas, despues))
-  return { conservan, pierden, pagadasAparte: resumen(await quienesPaganAparte(pares(cambios, 'gana'))) }
+  return { conservan, pierden, pagadasAparte: resumen(await quienesPaganAparte(pares(cambios, 'gana'), hasta)) }
 }
 
 /** Lo que la versión `numero` metió a cada plan frente a la publicada antes de ella (la primera no mete nada). */
@@ -224,17 +247,28 @@ export async function pagadasAparteDeLaVersion(o: { version?: number; page?: num
 
 /**
  * El aviso de éxito al publicar (o reintentar): el mismo cálculo con la versión que quedó vigente. `undefined` si no metió nada a
- * ningún plan, o si no se pudo leer: nunca tumba la respuesta de una publicación que ya se hizo.
+ * ningún plan, si no se pudo leer o si no terminó en {@link PLAZO_TRAS_PUBLICAR_MS}: nunca tumba ni detiene la respuesta de una
+ * publicación que ya se hizo (el conteo completo sigue en `plan_offer_paid_apart`).
  */
 export async function pagadasAparteTrasPublicar(numero: number): Promise<PagadaAparte[] | undefined> {
-  try {
+  const avisar = (motivo: string) =>
+    logger.warn('[PlanOffer] se publicó, pero no se pudo contar quién ya paga aparte lo que entró a su plan', { numero, motivo })
+  let reloj: ReturnType<typeof setTimeout> | undefined
+  const plazo = new Promise<'PLAZO'>(resolver => (reloj = setTimeout(() => resolver('PLAZO'), PLAZO_TRAS_PUBLICAR_MS)))
+  const conteo = (async () => {
+    const hasta = Date.now() + PLAZO_DE_STRIPE_TRAS_PUBLICAR_MS
     const ganancias = gananciasDeLaVersion(await repartosPublicados({ sinCache: true }), numero)
-    return ganancias.length ? resumen(await quienesPaganAparte(ganancias)) : undefined
-  } catch (error) {
-    logger.warn('[PlanOffer] se publicó, pero no se pudo contar quién ya paga aparte lo que entró a su plan', {
-      numero,
-      error: error instanceof Error ? error.message : String(error),
-    })
+    return ganancias.length ? resumen(await quienesPaganAparte(ganancias, hasta)) : undefined
+  })()
+  try {
+    const r = await Promise.race([conteo, plazo])
+    if (r !== 'PLAZO') return r
+    avisar(`no terminó en ${PLAZO_TRAS_PUBLICAR_MS} ms`)
     return undefined
+  } catch (error) {
+    avisar(error instanceof Error ? error.message : String(error))
+    return undefined
+  } finally {
+    clearTimeout(reloj)
   }
 }

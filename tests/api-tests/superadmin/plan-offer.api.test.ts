@@ -282,6 +282,18 @@ describe('lo del cuerpo llega tal cual y la respuesta', () => {
     expect(mockPagadasAparte.mock.calls).toEqual([[PUBLICADA.number], [PUBLICADA.number]])
   })
 
+  it('F2 Task 13 (M2): si el conteo de quién paga aparte truena, publicar y reintentar responden igual, sin el campo', async () => {
+    mockPagadasAparte.mockRejectedValue(new Error('conteo caído'))
+    for (const pedir of [
+      () => api().post(`${BASE}/publish`).set(como()).send({ entrada: entrada(), expectedRevision: 3 }),
+      () => api().post(`${BASE}/pending/${VID}/retry`).set(como()),
+    ]) {
+      const res = await pedir()
+      expect(res.status).toBe(200)
+      expect(res.body).toEqual({ success: true, data: { publicada: PUBLICADA, estado: ESTADO } })
+    }
+  })
+
   it('POST /pending/:versionId/retry reintenta ESA versión y responde como publicar', async () => {
     const res = await api().post(`${BASE}/pending/${VID}/retry`).set(como())
     expect(res.status).toBe(200)

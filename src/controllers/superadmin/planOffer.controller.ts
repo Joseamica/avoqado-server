@@ -103,7 +103,8 @@ export const vistaPrevia = asyncHandler(async (req, res) => {
 async function respuestaDePublicacion(publicada: RespuestaDePublicacion['publicada'], accion: string): Promise<RespuestaDePublicacion> {
   const [estado, pagadasAparte] = await Promise.all([
     estadoDespuesDeConfirmar(accion, publicada.versionId),
-    pagadasAparteTrasPublicar(publicada.number),
+    // No lanza ni tarda más de 8 s (su propio plazo); el `catch` es para no depender de eso: ya se publicó.
+    pagadasAparteTrasPublicar(publicada.number).catch(() => undefined),
   ])
   return { publicada, estado, ...(pagadasAparte ? { pagadasAparte } : {}) }
 }

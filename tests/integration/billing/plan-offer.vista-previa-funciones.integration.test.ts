@@ -105,6 +105,8 @@ interface Caso {
   contratoDeUnaFuncion?: { code: string; stripe: string }
   /** El módulo de comisiones prendido en su organización. */
   moduloDeComisiones?: boolean
+  /** Por default el de la base (ONBOARDING, un negocio real). */
+  status?: 'CLOSED' | 'LIVE_DEMO'
 }
 
 const CASOS: Caso[] = [
@@ -204,7 +206,16 @@ async function sembrarNegocio(caso: Caso) {
   const organizationId = (
     await prisma.organization.create({ data: { name: unico('org'), email: `${unico('org')}@example.test`, phone: '5550000000' } })
   ).id
-  const venueId = (await prisma.venue.create({ data: { name: nombreDe(caso.nombre), slug: unico('v').toLowerCase(), organizationId } })).id
+  const venueId = (
+    await prisma.venue.create({
+      data: {
+        name: nombreDe(caso.nombre),
+        slug: unico('v').toLowerCase(),
+        organizationId,
+        ...(caso.status ? { status: caso.status } : {}),
+      },
+    })
+  ).id
   for (const fila of caso.filas ?? []) {
     await prisma.venueFeature.create({
       data: {
@@ -389,6 +400,25 @@ describe('después de publicar: el conteo se vuelve a calcular con la versión q
     // El aviso de éxito de publicar.
     const aviso = await pagadasAparteTrasPublicar(2)
     expect(aviso?.find(p => p.plan === 'FREE' && p.code === 'RESERVATIONS')?.total).toBe(reservas.total)
+  })
+
+  it('I2: Gratis deja de traer RESERVATIONS: un negocio CERRADO o de demo no cuenta en conservan ni en pierden', async () => {
+    // Con la v2 vigente (RESERVATIONS en Gratis, de la prueba anterior), la entrada C la regresa a Pro.
+    const ENTRADA_C = conFunciones([], sin(REPARTO_V1.PRO, 'PROMOTIONS', 'DEVICE_MENUS'), sin(REPARTO_V1.PREMIUM, 'DEVICE_MENUS'))
+    await sembrarNegocio({ nombre: 'Gratis cerrado', status: 'CLOSED' })
+    await sembrarNegocio({ nombre: 'Gratis de demo', status: 'LIVE_DEMO' })
+    const antes = await vistaPreviaDeLaOferta(ENTRADA_C)
+    expect(antes.funciones?.porPlan).toEqual([{ plan: 'FREE', gana: [], pierde: ['RESERVATIONS'] }])
+
+    // Los mismos dos negocios, ya reales: el cerrado (sin otra vía) la pierde y el de demo, sin su exención, también.
+    await prisma.venue.updateMany({
+      where: { id: { in: [sembrados.get('Gratis cerrado')!.venueId, sembrados.get('Gratis de demo')!.venueId] } },
+      data: { status: 'ONBOARDING' },
+    })
+    const reales = await vistaPreviaDeLaOferta(ENTRADA_C)
+    // Antes no estaban en «pierden» (+2 ahora) ni el de demo en «conservan» (no baja).
+    expect(cuantos(reales, 'pierden', 'FREE', 'RESERVATIONS') - cuantos(antes, 'pierden', 'FREE', 'RESERVATIONS')).toBe(2)
+    expect(cuantos(reales, 'conservan', 'FREE', 'RESERVATIONS')).toBe(cuantos(antes, 'conservan', 'FREE', 'RESERVATIONS'))
   })
 
   it('una versión que no existe → 404', async () => {
