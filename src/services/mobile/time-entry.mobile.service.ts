@@ -334,37 +334,39 @@ export async function clockOut(params: ClockOutParams) {
   // «Salida olvidada»: el turno de un día ya terminado se cierra con su regla, no con la hora de hoy.
   await cerrarOlvidadasAntesDeChecar(staffId, 'SALIDA')
 
-  // Find active time entry
-  const activeEntry = await prisma.timeEntry.findFirst({
-    where: {
-      staffId,
-      venueId,
-      status: {
-        in: [TimeEntryStatus.CLOCKED_IN, TimeEntryStatus.ON_BREAK],
+  // Bajo el candado de la persona, el MISMO del kiosco y de la entrada (código r5 #34): leer su entrada y cerrarla no se
+  // cruzan con un «Registrar» del Coach a la vez. Se cierra ESA entrada y su descanso abierto en UNA transacción (r1 #8): si
+  // la segunda escritura fallara, no queda un turno cerrado con el descanso abierto. La hora se toma ya con el candado.
+  const cierre = await conCandadoDeEntrada(venueId, staffId, async tx => {
+    const activeEntry = await tx.timeEntry.findFirst({
+      where: {
+        staffId,
+        venueId,
+        status: {
+          in: [TimeEntryStatus.CLOCKED_IN, TimeEntryStatus.ON_BREAK],
+        },
       },
-    },
+    })
+    if (!activeEntry) return { id: null, cerrada: false }
+    const cerrada = await cerrarEntrada(tx, activeEntry, {
+      clockOutTime: new Date(),
+      checkOutPhotoUrl,
+      latitude,
+      longitude,
+      accuracy,
+      note,
+    })
+    return { id: activeEntry.id, cerrada }
   })
 
-  if (!activeEntry) {
-    // La regla la acababa de cerrar: la evidencia de esta salida se anota en esa checada y se dice qué pasó (Codex r1 #8).
-    const yaOlvidada = await anotarSalidaQueNoSeUso({ staffId, venueId, origen: 'POS', checkOutPhotoUrl, latitude, longitude, accuracy })
-    if (yaOlvidada) throw new BadRequestError(yaOlvidada, 'SALIDA_OLVIDADA')
-    throw new BadRequestError('No tienes entrada registrada')
-  }
-
-  // Se cierra ESA entrada (la que se leyó) y su descanso abierto en UNA transacción (código r1 #8): si la segunda escritura
-  // fallara, no queda un turno cerrado con el descanso abierto y el reintento encuentra la entrada otra vez.
-  const clockOutTime = new Date()
-  const cerrada = await prisma.$transaction(tx =>
-    cerrarEntrada(tx, activeEntry, { clockOutTime, checkOutPhotoUrl, latitude, longitude, accuracy, note }),
-  )
-  // Condicional (Codex r2 #6): si el cierre automático la cerró mientras esta salida leía, no se pisa su cierre.
-  if (!cerrada) {
+  // Sin entrada (la regla la acababa de cerrar) o el cierre automático ganó mientras esta salida leía (Codex r2 #6): la
+  // evidencia de esta salida se anota en esa checada y se dice qué pasó (Codex r1 #8).
+  if (!cierre.id || !cierre.cerrada) {
     const yaOlvidada = await anotarSalidaQueNoSeUso({ staffId, venueId, origen: 'POS', checkOutPhotoUrl, latitude, longitude, accuracy })
     throw new BadRequestError(yaOlvidada ?? 'No tienes entrada registrada', yaOlvidada ? 'SALIDA_OLVIDADA' : undefined)
   }
   const updatedEntry = await prisma.timeEntry.findUniqueOrThrow({
-    where: { id: activeEntry.id },
+    where: { id: cierre.id },
     include: {
       staff: {
         select: {
@@ -528,33 +530,30 @@ export async function endBreak(venueId: string, pin: string) {
     throw new UnauthorizedError('PIN inválido')
   }
 
-  // Find entry on break
-  const activeEntry = await prisma.timeEntry.findFirst({
-    where: {
-      staffId: staffVenue.staffId,
-      venueId,
-      status: TimeEntryStatus.ON_BREAK,
-    },
-  })
-
-  if (!activeEntry) {
-    throw new BadRequestError('No estás en descanso')
-  }
-
-  // Primero la checada y luego el descanso, como la salida automática y la de campo (al revés se trababan: hz:4c64c58b:D2).
-  // Condicional: si otra salida la cerró entre la lectura y aquí, no se revive como CLOCKED_IN. La hora se toma ANTES:
-  // esperar un candado no es descanso.
+  // La hora se toma ANTES del candado: esperar un candado no es descanso.
   const fin = new Date()
-  await prisma.$transaction(async tx => {
+  // Bajo el candado de la persona, el MISMO del kiosco y de la salida (código r5 #34): leer y escribir no se cruzan con un
+  // «Registrar» del Coach a la vez. Primero la checada y luego el descanso, como la salida automática y la de campo (al revés
+  // se trababan: hz:4c64c58b:D2). Condicional: si otra salida la cerró, no se revive como CLOCKED_IN.
+  const activeEntry = await conCandadoDeEntrada(venueId, staffVenue.staffId, async tx => {
+    const enDescanso = await tx.timeEntry.findFirst({
+      where: {
+        staffId: staffVenue.staffId,
+        venueId,
+        status: TimeEntryStatus.ON_BREAK,
+      },
+    })
+    if (!enDescanso) throw new BadRequestError('No estás en descanso')
     const { count } = await tx.timeEntry.updateMany({
-      where: { id: activeEntry.id, status: TimeEntryStatus.ON_BREAK, clockOutTime: null },
+      where: { id: enDescanso.id, status: TimeEntryStatus.ON_BREAK, clockOutTime: null },
       data: { status: TimeEntryStatus.CLOCKED_IN },
     })
     if (count !== 1) throw new BadRequestError('No estás en descanso')
     await tx.timeEntryBreak.updateMany({
-      where: { timeEntryId: activeEntry.id, endTime: null },
+      where: { timeEntryId: enDescanso.id, endTime: null },
       data: { endTime: fin },
     })
+    return enDescanso
   })
 
   logger.info(`✅ [TIME-ENTRY.MOBILE] Break ended | entryId=${activeEntry.id}`)

@@ -15,8 +15,8 @@
  *   de un día ya terminado la cierra la regla de salida olvidada, con su evidencia en la misma transacción (r1 #6), y NO se
  *   abre la de hoy (`STALE_CLOSED`); si no se puede cerrar así, la checada no se toca (`STALE_OPEN`, r1 #5 y r2 #19) y sólo
  *   se guarda ese resultado (r3 #26). Lo que sale de lo guardado lleva `replayed: true` (r3 #25).
- * - Checada repetida (r4, como los relojes checadores): si su última checada en la sucursal fue hace menos de 2 min, se
- *   contesta esa misma, con `replayed: true`, sin escribir. El registro por (actionId, persona) sigue para reenvíos exactos.
+ * - Checada repetida (r4, como los relojes checadores): si su última checada en la sucursal fue hace menos de 5 min (r5 #30),
+ *   se contesta esa misma, con `replayed: true`, sin tocar la checada; la respuesta se guarda por (actionId, persona) (r5 #33).
  * - Con foto obligatoria, nada se registra aquí: entrada y salida van al mostrador (r1 #7).
  */
 import { createHash } from 'crypto'
@@ -44,9 +44,10 @@ const MINUTO_MS = 60_000
 const SCOPE = 'coach-pin-fail'
 /**
  * Checada repetida (r4, dirección del founder: «A», como los relojes checadores del mercado: «Duplicate Punch Period»). Una
- * checada de la misma persona en la misma sucursal dentro de este plazo contesta la anterior en vez de invertirla.
+ * checada de la misma persona en la misma sucursal dentro de este plazo contesta la anterior en vez de invertirla. 5 min (r5
+ * #30, lo que recomienda Sundial): con 2, la coach que lee «No supimos…» y tarda en volver a poner su PIN salía con la salida.
  */
-export const CHECADA_REPETIDA_MS = 2 * 60_000
+export const CHECADA_REPETIDA_MS = 5 * 60_000
 
 export type ResultadoCoach = {
   result: 'CLOCKED_IN' | 'CLOCKED_OUT' | 'CLOCKED_OUT_FROM_BREAK' | 'STALE_CLOSED' | 'STALE_OPEN'
@@ -105,8 +106,8 @@ type Identificada =
 /**
  * Identifica por PIN bajo el candado de la sucursal, sin efectos salvo contar el PIN malo (y dejar su huella).
  *
- * La llave de la idempotencia es (actionId, persona), no el actionId solo: tras «No supimos si quedó», la D3 reusa el actionId
- * pendiente en el SIGUIENTE «Registrar» durante 2 min sin saber quién teclea. Si es OTRA coach, se registra la suya, normal.
+ * La llave de la idempotencia es (actionId, persona), no el actionId solo: un actionId que llega con el PIN de OTRA coach
+ * registra la suya, normal.
  */
 async function identificar(venueId: string, pin: string, actionId: string, ahora: Date): Promise<Identificada> {
   const huella = huellaDelPinMalo(actionId, pin)
@@ -117,7 +118,7 @@ async function identificar(venueId: string, pin: string, actionId: string, ahora
     const previas = await tx.kioskCoachAction.findMany({
       where: { actionId, venueId },
       select: { id: true, staffId: true, result: true },
-      // ponytail: las huellas de PIN malo de un actionId (vive 2 min en la D3) más una checada por coach. Si hubiera más de 50,
+      // ponytail: las huellas de PIN malo de un actionId (el toque y su reintento) más una checada por coach. Si hubiera más de 50,
       // un reenvío de una huella vieja contaría otra vez: el error es hacia el lado seguro (cuenta de más, nunca de menos).
       take: 50,
     })
@@ -187,7 +188,7 @@ async function ultimaChecadaReciente(
       ],
     },
     select: { status: true, clockInTime: true, clockOutTime: true },
-    take: 10, // lo de 2 min de una persona en una sucursal
+    take: 10, // lo de 5 min de una persona en una sucursal
   })
   let ultima: { result: 'CLOCKED_IN' | 'CLOCKED_OUT'; cuando: Date } | null = null
   for (const f of filas) {
@@ -239,11 +240,16 @@ export async function checarCoachEnKiosco(args: {
       if (previo) return { resultado: reenviado(previo), cerradas: [], nuevo: false }
 
       // Checada repetida (r4): si su última checada en ESTA sucursal (la entrada de su turno abierto o la salida de su último
-      // turno cerrado, del kiosco o del POS) fue hace menos de 2 min, no se escribe nada y se contesta esa misma checada. Las
+      // turno cerrado, del kiosco o del POS) fue hace menos de 5 min, la checada no se toca y se contesta esa misma. Las
       // salidas que puso el sistema (olvidadas, cierre automático) no son suyas y no cuentan. Así un segundo «Registrar» (la
-      // respuesta se perdió, o la coach no vio la pantalla) nunca invierte lo que acaba de pasar.
+      // respuesta se perdió, o la coach no vio la pantalla) nunca invierte lo que acaba de pasar. Esa respuesta SÍ se guarda
+      // bajo (actionId, persona) (r5 #33): el reintento de la misma llave recibe siempre lo mismo, aunque ya pasó la ventana.
       const repetida = await ultimaChecadaReciente(tx, staffId, venueId, ahora)
-      if (repetida) return { resultado: reenviado({ ...repetida, firstName }), cerradas: [], nuevo: false }
+      if (repetida) {
+        const resultado: ResultadoCoach = { ...repetida, firstName }
+        await tx.kioskCoachAction.create({ data: { actionId, venueId, staffId, result: resultado } })
+        return { resultado: reenviado(resultado), cerradas: [], nuevo: false }
+      }
 
       const venue = await tx.venue.findUnique({
         where: { id: venueId },

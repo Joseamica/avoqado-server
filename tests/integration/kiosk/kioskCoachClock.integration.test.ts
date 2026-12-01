@@ -8,6 +8,8 @@
 import { randomUUID } from 'crypto'
 import prisma from '@/utils/prismaClient'
 import { checarCoachEnKiosco, TOPE_PIN_MALOS } from '@/services/mobile/kioskCoachClock.service'
+import { clockOut as salidaPos } from '@/services/mobile/time-entry.mobile.service'
+import { aparcarLaSiguienteTransaccion, aTiempo, esperarBloqueado } from '@tests/__helpers__/candadosDePostgres'
 
 jest.setTimeout(120000)
 
@@ -76,8 +78,8 @@ it('entrada, el reintento con el mismo actionId contesta lo mismo sin escribir, 
   await expect(checarCoachEnKiosco({ venueId, pin: PIN, actionId: primerToque })).resolves.toEqual({ ...entrada, replayed: true })
   expect(await prisma.timeEntry.count({ where: { staffId } })).toBe(1)
 
-  // Más de 2 min después (antes, la regla de checada repetida contestaría la misma entrada).
-  const despues = new Date(Date.now() + 3 * 60_000)
+  // Más de 5 min después (antes, la regla de checada repetida contestaría la misma entrada).
+  const despues = new Date(Date.now() + 6 * 60_000)
   const salida = await checarCoachEnKiosco({ venueId, pin: PIN, actionId: randomUUID(), reloj: () => despues })
   expect(salida.result).toBe('CLOCKED_OUT')
   const checadas = await prisma.timeEntry.findMany({ where: { staffId }, take: 5 })
@@ -159,11 +161,11 @@ it('r2 #2: las huellas de PIN malo son un CONJUNTO por actionId (base real: vari
   expect(await prisma.kioskCoachAction.count({ where: { actionId: toque, staffId: null } })).toBe(2)
 })
 
-describe('checada repetida (r4: como los relojes checadores, 2 min)', () => {
+describe('checada repetida (r4: como los relojes checadores; r5 #30: 5 min)', () => {
   const base = new Date()
   const a = (seg: number) => () => new Date(base.getTime() + seg * 1000)
 
-  it('entrada; a los 30 s, con otra llave (respuesta perdida) y con otra coach en medio → la MISMA entrada; a los 2 min 1 s → salida', async () => {
+  it('entrada; a los 30 s, con otra llave (respuesta perdida) y con otra coach en medio → la MISMA entrada; a los 5 min 1 s → salida', async () => {
     const entrada = await checarCoachEnKiosco({ venueId, pin: PIN, actionId: randomUUID(), reloj: a(0) })
     expect(entrada).toMatchObject({ result: 'CLOCKED_IN', at: base.toISOString() })
 
@@ -182,15 +184,49 @@ describe('checada repetida (r4: como los relojes checadores, 2 min)', () => {
     })
     expect(await prisma.timeEntry.count({ where: { staffId, status: 'CLOCKED_IN' } })).toBe(1)
 
-    // A los 2 min 1 s ya es su salida.
-    await expect(checarCoachEnKiosco({ venueId, pin: PIN, actionId: randomUUID(), reloj: a(121) })).resolves.toMatchObject({
+    // A los 4 min 59 s todavía es la misma entrada.
+    await expect(checarCoachEnKiosco({ venueId, pin: PIN, actionId: randomUUID(), reloj: a(299) })).resolves.toMatchObject({
+      result: 'CLOCKED_IN',
+      replayed: true,
+    })
+    // A los 5 min 1 s ya es su salida.
+    await expect(checarCoachEnKiosco({ venueId, pin: PIN, actionId: randomUUID(), reloj: a(301) })).resolves.toMatchObject({
       result: 'CLOCKED_OUT',
     })
     // Y otro toque a los 30 s de esa salida contesta la misma salida, sin abrir otra entrada.
-    await expect(checarCoachEnKiosco({ venueId, pin: PIN, actionId: randomUUID(), reloj: a(151) })).resolves.toMatchObject({
+    await expect(checarCoachEnKiosco({ venueId, pin: PIN, actionId: randomUUID(), reloj: a(331) })).resolves.toMatchObject({
       result: 'CLOCKED_OUT',
       replayed: true,
     })
     expect(await prisma.timeEntry.count({ where: { staffId } })).toBe(1)
   })
+})
+
+it('🔴 r5 #34: la salida del POS toma el candado de la persona: el kiosco la espera y contesta esa salida, sin abrir otro turno', async () => {
+  // La coach tiene su entrada de hace 1 h.
+  await prisma.timeEntry.create({
+    data: { staffId, venueId, clockInTime: new Date(Date.now() - 3_600_000), status: 'CLOCKED_IN' },
+  })
+  // El orden de Codex: el POS guarda la salida mientras el kiosco decide. Se aparca la transacción del POS con sus candados.
+  const aparcada = aparcarLaSiguienteTransaccion(prisma)
+  let pos: Promise<unknown> | undefined
+  let kiosco: Promise<unknown> | undefined
+  try {
+    pos = salidaPos({ venueId, pin: PIN })
+    const pidPos = await aTiempo(aparcada.pid, 10_000, 'la salida del POS no llegó a su candado')
+
+    kiosco = checarCoachEnKiosco({ venueId, pin: PIN, actionId: randomUUID() })
+    // El kiosco espera el candado de la persona que tiene el POS.
+    const espera = await esperarBloqueado(prisma, { bloqueadoPor: [pidPos], consulta: /pg_advisory_xact_lock/ })
+    expect(espera).not.toBeNull()
+  } finally {
+    aparcada.soltar()
+    aparcada.restaurar()
+  }
+
+  const [rPos, rKiosco] = await Promise.allSettled([pos!, kiosco!])
+  expect(rPos.status).toBe('fulfilled')
+  expect(rKiosco).toMatchObject({ status: 'fulfilled', value: { result: 'CLOCKED_OUT', replayed: true } })
+  expect(await prisma.timeEntry.count({ where: { staffId } })).toBe(1)
+  expect(await prisma.timeEntry.count({ where: { staffId, clockOutTime: null } })).toBe(0)
 })

@@ -48,7 +48,16 @@ describe('clockOut del POS (regresión del cierre compartido)', () => {
   it('🔴 r1 #8 (regresión del POS): la salida y el fin del descanso van en UNA transacción; si la segunda escritura falla, falla todo', async () => {
     // Un cliente de transacción aparte: si alguna escritura se fuera por el cliente global, quedaría fuera del rollback.
     const tx = {
-      timeEntry: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      $queryRaw: jest.fn(),
+      timeEntry: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: 'te-1',
+          status: 'ON_BREAK',
+          clockInTime: new Date(TOQUE.getTime() - 4 * 3_600_000),
+          notes: null,
+        }),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
       timeEntryBreak: {
         findMany: jest.fn().mockResolvedValue([{ startTime: new Date(TOQUE.getTime() - 30 * 60_000), endTime: null }]),
         updateMany: jest.fn().mockRejectedValue(new Error('se cayó la conexión')),
@@ -131,6 +140,24 @@ describe('clockOut del POS (regresión del cierre compartido)', () => {
 
     // Cuenta hasta la salida (29 s ⇒ 0 min), no hasta su fin (30 s ⇒ 1 min).
     expect(prismaMock.timeEntry.update).toHaveBeenCalledWith({ where: { id: 'te-1' }, data: { totalHours: 3.99, breakMinutes: 0 } })
+  })
+
+  it('🔴 r5 #34: la salida del POS toma el candado de la persona (el del kiosco) ANTES de leer su entrada y de escribir', async () => {
+    const orden: string[] = []
+    prismaMock.$queryRaw.mockImplementation((async (_sql: unknown, valor: unknown) => {
+      if (String(valor ?? '') === 'time-entry-clock-in:staff-1') orden.push('candado de la persona')
+    }) as any)
+    prismaMock.timeEntry.findFirst.mockImplementation(
+      (async () => (
+        orden.push('lee su entrada'),
+        { id: 'te-1', status: 'CLOCKED_IN', clockInTime: new Date(TOQUE.getTime() - 4 * 3_600_000), notes: null }
+      )) as any,
+    )
+    prismaMock.timeEntry.updateMany.mockImplementation((async () => (orden.push('escribe la salida'), { count: 1 })) as any)
+
+    await clockOut({ venueId: 'venue-1', pin: '1234' })
+
+    expect(orden).toEqual(['candado de la persona', 'lee su entrada', 'escribe la salida'])
   })
 
   it('si el cierre automático ganó → 400 con la evidencia anotada, y el descanso no se toca', async () => {

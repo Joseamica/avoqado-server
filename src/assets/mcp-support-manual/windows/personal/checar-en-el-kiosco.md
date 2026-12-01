@@ -37,7 +37,7 @@ Sirve cuando el segundo monitor está en «Kiosco de check-in». Cualquier perso
 - «Tu entrada de ayer quedó cerrada como salida olvidada. Para entrar hoy, vuelve a poner tu PIN»: tu turno de otro día se cerró como salida olvidada (lo revisa tu gerente en Asistencia). Escribe tu PIN otra vez para tu entrada de hoy.
 - «Tienes una entrada abierta de otro día: ciérrala en el mostrador»: el kiosco no registró nada y esa entrada sigue abierta. Tu gerente la cierra en el POS o en Asistencia; después checas normal.
 - «Tu negocio pide foto al checar: hazlo en el mostrador»: el kiosco no toma foto. Checa en el POS, en *Más* › *Reloj checador*.
-- «No supimos si quedó. Vuelve a poner tu PIN y te decimos cómo quedó»: se cortó la respuesta. Vuelve a escribir tu PIN en los siguientes 2 minutos: el kiosco te dice cómo quedó sin registrar dos veces.
+- «No supimos si quedó. Vuelve a poner tu PIN ahora y te decimos cómo quedó»: se cortó la respuesta. Vuelve a escribir tu PIN en los siguientes 5 minutos: el kiosco te dice cómo quedó sin registrar dos veces.
 
 ## Sin internet
 

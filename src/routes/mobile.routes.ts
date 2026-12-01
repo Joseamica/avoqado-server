@@ -4929,8 +4929,8 @@ router.post(
  *       cerrar así (el negocio apagó ese cierre automático, o el reintento tampoco entró), no se escribe nada (`STALE_OPEN`:
  *       ciérrala en el mostrador). Una entrada vencida nunca se vuelve salida normal.
  *       El mismo `actionId` repetido devuelve el MISMO cuerpo de la primera vez, sin escribir ni contar intentos.
- *       Checada repetida: si la última checada de la persona en la sucursal (su entrada o su salida) fue hace menos de 2 min,
- *       contesta esa misma (con su hora y `replayed: true`) sin escribir.
+ *       Checada repetida: si la última checada de la persona en la sucursal (su entrada o su salida) fue hace menos de 5 min,
+ *       contesta esa misma (con su hora y `replayed: true`) sin tocar la checada.
  *       Con foto obligatoria, 409 `PHOTO_REQUIRED` tanto para la entrada como para la salida.
  *       Un PIN malo es 422 (nunca 401). Más de 10 PIN malos en 15 min en la sucursal ⇒ 429.
  *     parameters:

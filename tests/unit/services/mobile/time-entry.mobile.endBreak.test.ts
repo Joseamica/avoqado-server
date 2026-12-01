@@ -39,6 +39,20 @@ describe('endBreak del POS', () => {
     }
   })
 
+  it('🔴 r5 #34: terminar descanso toma el candado de la persona (el del kiosco) ANTES de leer y de escribir', async () => {
+    const orden: string[] = []
+    prismaMock.$queryRaw.mockImplementation((async (_sql: unknown, valor: unknown) => {
+      if (String(valor ?? '') === 'time-entry-clock-in:staff-1') orden.push('candado de la persona')
+    }) as any)
+    prismaMock.timeEntry.findFirst.mockImplementation((async () => (orden.push('lee'), { id: 'te-1', status: 'ON_BREAK' })) as any)
+    prismaMock.timeEntry.updateMany.mockImplementation((async () => (orden.push('escribe'), { count: 1 })) as any)
+    prismaMock.timeEntryBreak.updateMany.mockResolvedValue({ count: 1 })
+
+    await endBreak('venue-1', '1234')
+
+    expect(orden).toEqual(['candado de la persona', 'lee', 'escribe'])
+  })
+
   it('si otra salida la cerró entre la lectura y la escritura → 400 y no toca el descanso', async () => {
     prismaMock.timeEntry.updateMany.mockResolvedValue({ count: 0 })
 

@@ -287,13 +287,17 @@ describe('actionId PRIMERO (r1 #2: el reenvío no gasta intentos de la sucursal)
   })
 })
 
-describe('checada repetida (r4, dirección del founder: «A», como los relojes checadores)', () => {
+describe('checada repetida (r4, dirección del founder: «A», como los relojes checadores; r5 #30: 5 min)', () => {
   const SEG = 1000
-  const sinEscribir = () => {
+  /** La checada no se toca: sólo se guarda la respuesta bajo (actionId, persona) (r5 #33). */
+  const sinEscribir = (resultado: Record<string, unknown>) => {
     expect(prismaMock.timeEntry.create).not.toHaveBeenCalled()
     expect(prismaMock.timeEntry.updateMany).not.toHaveBeenCalled()
-    expect(prismaMock.kioskCoachAction.create).not.toHaveBeenCalled()
     expect(cerrarOlvidadas).not.toHaveBeenCalled()
+    expect(prismaMock.kioskCoachAction.create).toHaveBeenCalledTimes(1)
+    expect(prismaMock.kioskCoachAction.create).toHaveBeenCalledWith({
+      data: { actionId: ACTION, venueId: VENUE, staffId: STAFF, result: resultado },
+    })
   }
 
   it('🔴 entrada hace 30 s → la MISMA entrada (con su hora y replayed), sin escribir nada ni registrar salida', async () => {
@@ -302,11 +306,20 @@ describe('checada repetida (r4, dirección del founder: «A», como los relojes 
     prismaMock.timeEntry.findFirst.mockResolvedValue({ id: 'te-1', status: 'CLOCKED_IN', clockInTime: entrada, notes: null } as any)
 
     await expect(checar()).resolves.toEqual({ result: 'CLOCKED_IN', firstName: 'Lucía', at: entrada.toISOString(), replayed: true })
-    sinEscribir()
+    sinEscribir({ result: 'CLOCKED_IN', firstName: 'Lucía', at: entrada.toISOString() })
   })
 
-  it('🔴 entrada hace 2 min 1 s → ya es la salida', async () => {
-    const entrada = new Date(AHORA.getTime() - 121 * SEG)
+  it('🔴 r5 #30: entrada hace 4 min 59 s → todavía la MISMA entrada (la ventana es de 5 min)', async () => {
+    const entrada = new Date(AHORA.getTime() - 299 * SEG)
+    prismaMock.timeEntry.findMany.mockResolvedValue([{ status: 'CLOCKED_IN', clockInTime: entrada, clockOutTime: null }] as any)
+    prismaMock.timeEntry.findFirst.mockResolvedValue({ id: 'te-1', status: 'CLOCKED_IN', clockInTime: entrada, notes: null } as any)
+
+    await expect(checar()).resolves.toMatchObject({ result: 'CLOCKED_IN', at: entrada.toISOString(), replayed: true })
+    expect(prismaMock.timeEntry.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('🔴 entrada hace 5 min 1 s → ya es la salida', async () => {
+    const entrada = new Date(AHORA.getTime() - 301 * SEG)
     prismaMock.timeEntry.findMany.mockResolvedValue([{ status: 'CLOCKED_IN', clockInTime: entrada, clockOutTime: null }] as any)
     prismaMock.timeEntry.findFirst.mockResolvedValue({ id: 'te-1', status: 'CLOCKED_IN', clockInTime: entrada, notes: null } as any)
 
@@ -321,10 +334,28 @@ describe('checada repetida (r4, dirección del founder: «A», como los relojes 
     ] as any)
 
     await expect(checar()).resolves.toEqual({ result: 'CLOCKED_OUT', firstName: 'Lucía', at: salida.toISOString(), replayed: true })
-    sinEscribir()
+    sinEscribir({ result: 'CLOCKED_OUT', firstName: 'Lucía', at: salida.toISOString() })
   })
 
-  it('busca la última checada de ESTA persona en ESTA sucursal, de los últimos 2 min, sin las salidas automáticas u olvidadas', async () => {
+  it('🔴 r5 #33: el reintento de la MISMA llave recibe siempre lo mismo, aunque ya haya pasado la ventana', async () => {
+    const entrada = new Date(AHORA.getTime() - 290 * SEG)
+    const filas: Array<Record<string, unknown>> = []
+    prismaMock.kioskCoachAction.findMany.mockImplementation((async () => filas.map(f => ({ ...f }))) as any)
+    prismaMock.kioskCoachAction.findFirst.mockImplementation((async () => filas[0] ?? null) as any)
+    prismaMock.kioskCoachAction.create.mockImplementation((async ({ data }: any) => (filas.push({ id: 'kca-1', ...data }), {})) as any)
+    prismaMock.timeEntry.findMany.mockResolvedValue([{ status: 'CLOCKED_IN', clockInTime: entrada, clockOutTime: null }] as any)
+    prismaMock.timeEntry.findFirst.mockResolvedValue({ id: 'te-1', status: 'CLOCKED_IN', clockInTime: entrada, notes: null } as any)
+
+    const primera = await checar()
+    // La respuesta se perdió; la D3 reenvía la MISMA llave 20 s después, ya fuera de los 5 min.
+    reloj.mockImplementation(() => new Date(AHORA.getTime() + 20 * SEG))
+    prismaMock.timeEntry.findMany.mockResolvedValue([])
+
+    await expect(checar()).resolves.toEqual(primera)
+    expect(prismaMock.timeEntry.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('busca la última checada de ESTA persona en ESTA sucursal, de los últimos 5 min, sin las salidas automáticas u olvidadas', async () => {
     await checar()
 
     expect(prismaMock.timeEntry.findMany).toHaveBeenCalledWith({
@@ -332,8 +363,8 @@ describe('checada repetida (r4, dirección del founder: «A», como los relojes 
         staffId: STAFF,
         venueId: VENUE,
         OR: [
-          { status: { in: ['CLOCKED_IN', 'ON_BREAK'] }, clockOutTime: null, clockInTime: { gte: new Date(AHORA.getTime() - 2 * MIN) } },
-          { status: 'CLOCKED_OUT', autoClockOut: false, clockOutTime: { gte: new Date(AHORA.getTime() - 2 * MIN) } },
+          { status: { in: ['CLOCKED_IN', 'ON_BREAK'] }, clockOutTime: null, clockInTime: { gte: new Date(AHORA.getTime() - 5 * MIN) } },
+          { status: 'CLOCKED_OUT', autoClockOut: false, clockOutTime: { gte: new Date(AHORA.getTime() - 5 * MIN) } },
         ],
       },
       select: { status: true, clockInTime: true, clockOutTime: true },
