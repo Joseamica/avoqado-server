@@ -6,7 +6,7 @@
  *   → ANTES: S1 lo registraba sobre la cuenta pagada (pagada dos veces) · AHORA: el MISMO 400 y ningún pago.
  *
  *   I1 · ya pagada (HTTP y el PAY_CASH del sync) · I2 · 409 ORDER_BALANCE_CHANGED · I3 · la cancelada NO se recuerda (Codex r2 #1)
- *   I4 · control S1: una llave que nunca se rechazó se registra como hoy
+ *   I4 · control S1: una llave que nunca se rechazó se registra como hoy · I7 · un registro NO efectivo (hz:3642d917:D6)
  *   I5 · dos envíos en vivo de la misma llave a la vez · I6 · el reenvío ya esperaba el candado de la cuenta cuando se rechazó en vivo
  */
 import { randomUUID } from 'crypto'
@@ -204,6 +204,21 @@ describe('D6 · la llave que el servidor rechazó en vivo recibe la MISMA respue
 
     const cola = await pagar(orderId, staffA, { amount: 10000, tip: 0, idempotencyKey: llave, isOfflineReplay: true })
     expect(cola.status).toBe(200)
+    expect(await cobrosDe(orderId)).toEqual([100])
+  })
+
+  it('🔴 I7 hz:3642d917:D6 un registro NO efectivo (transferencia) en vivo sobre la cuenta pagada: 400 guardado; su reenvío de la cola con la misma llave recibe el mismo 400 y 0 pagos (antes: S1 lo registraba)', async () => {
+    const { orderId } = await mesaDe100()
+    await bLiquida(orderId)
+    const llave = randomUUID()
+    const transferencia = { amount: 10000, tip: 0, method: 'BANK_TRANSFER', externalSource: 'Transferencia', idempotencyKey: llave }
+
+    const vivo = await pagar(orderId, staffA, transferencia)
+    expect([vivo.status, vivo.body]).toEqual([400, { message: 'Order is already paid' }])
+    expect(await rechazoDe(llave)).toMatchObject({ orderId, statusCode: 400, amountCents: 10000 })
+
+    const cola = await pagar(orderId, staffA, { ...transferencia, isOfflineReplay: true })
+    expect([cola.status, cola.body]).toEqual([vivo.status, vivo.body])
     expect(await cobrosDe(orderId)).toEqual([100])
   })
 
