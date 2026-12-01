@@ -77,6 +77,14 @@ describe('qrPayments.legacy.service — shouldIncludeLegacyPayments', () => {
     expect(shouldIncludeLegacyPayments({})).toBe(true)
   })
 
+  it('filtro «Aparato»: el QR legacy no tiene aparato, así que sólo entra con «Sin aparato» (none)', () => {
+    expect(shouldIncludeLegacyPayments({ devices: ['c-terminal-1'] })).toBe(false)
+    expect(shouldIncludeLegacyPayments({ devices: ['none'] })).toBe(true)
+    expect(shouldIncludeLegacyPayments({ devices: ['c-terminal-1', 'none'] })).toBe(true)
+    expect(shouldIncludeLegacyPayments({ devices: [] })).toBe(true)
+    expect(shouldIncludeLegacyPayments({ devices: ['none'], methods: ['CREDIT_CARD'] })).toBe(false)
+  })
+
   it('returns true when methods/sources arrays are empty', () => {
     expect(shouldIncludeLegacyPayments({ methods: [], sources: [] })).toBe(true)
   })

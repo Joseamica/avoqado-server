@@ -24,6 +24,8 @@ export interface Exportador<TFiltros, TFila> {
   /** El gating de hoy de ese exporte; null si puede. */
   autorizar(ctx: ContextoExporte, filtros: TFiltros): Promise<Bloqueo | null>
   columnas: ExportColumnDef<TFila>[]
+  /** Las que salen cuando el pedido no dice `columns` (si falta: todas). Una columna nueva entra aquí sólo si no cambia el archivo de siempre. */
+  columnasPorDefecto?: string[]
   contar(venueId: string, filtros: TFiltros, corte: Date): Promise<number>
   pagina(venueId: string, filtros: TFiltros, corte: Date, despuesDe: Cursor | null, limite: number): Promise<TFila[]>
   cursorDe(fila: TFila): Cursor

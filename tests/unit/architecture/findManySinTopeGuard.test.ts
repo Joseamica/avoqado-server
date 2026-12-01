@@ -240,7 +240,6 @@ const INVENTARIO: Record<string, number> = {
   // conserva el findMany paginado del listado nativo.
   'src/services/dashboard/payment.dashboard.service.ts': 1,
   'src/services/dashboard/paymentLink.service.ts': 4,
-  'src/services/dashboard/paymentSummary.dashboard.service.ts': 2,
   'src/services/dashboard/permissionSet.service.ts': 1,
   'src/services/dashboard/pricing.service.ts': 2,
   'src/services/dashboard/printStation.dashboard.service.ts': 4,
