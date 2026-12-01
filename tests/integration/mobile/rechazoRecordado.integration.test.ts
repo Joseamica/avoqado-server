@@ -6,7 +6,8 @@
  *   → ANTES: S1 lo registraba sobre la cuenta pagada (pagada dos veces) · AHORA: el MISMO 400 y ningún pago.
  *
  *   I1 · ya pagada (HTTP y el PAY_CASH del sync) · I2 · 409 ORDER_BALANCE_CHANGED · I3 · la cancelada NO se recuerda (Codex r2 #1)
- *   I4 · control S1: una llave que nunca se rechazó se registra como hoy · I7 · un registro NO efectivo (hz:3642d917:D6)
+ *   I4 · control S1: una llave que nunca se rechazó se registra como hoy
+ *   I7 · un registro NO efectivo (transferencia) rechazado en vivo NO se recuerda: «Sí, se cobró» lo registra por S1 (founder 1-dic «B») · I8 · control: el efectivo sí se recuerda
  *   I5 · dos envíos en vivo de la misma llave a la vez · I6 · el reenvío ya esperaba el candado de la cuenta cuando se rechazó en vivo
  */
 import { randomUUID } from 'crypto'
@@ -207,7 +208,10 @@ describe('D6 · la llave que el servidor rechazó en vivo recibe la MISMA respue
     expect(await cobrosDe(orderId)).toEqual([100])
   })
 
-  it('🔴 I7 hz:3642d917:D6 un registro NO efectivo (transferencia) en vivo sobre la cuenta pagada: 400 guardado; su reenvío de la cola con la misma llave recibe el mismo 400 y 0 pagos (antes: S1 lo registraba)', async () => {
+  // 🔴 Founder 1-dic «B: arréglalo». CAJERA A registra una transferencia en vivo → CAJERA B ya liquidó la mesa → 400 (hz:3642d917:D6)
+  // → GERENTE comprueba el dinero y toca «Sí, se cobró» → la app manda la MISMA llave con `isOfflineReplay`.
+  // ANTES (#697 sobre #699): se repetía el 400 y el dinero del banco quedaba fuera de Avoqado · AHORA: se registra por S1.
+  it('🔴 I7 hz:3642d917:D6 un registro NO efectivo (transferencia) en vivo sobre la cuenta pagada: 400 y NO se recuerda; «Sí, se cobró» (la misma llave, ya capturada) lo registra por S1', async () => {
     const { orderId } = await mesaDe100()
     await bLiquida(orderId)
     const llave = randomUUID()
@@ -215,10 +219,46 @@ describe('D6 · la llave que el servidor rechazó en vivo recibe la MISMA respue
 
     const vivo = await pagar(orderId, staffA, transferencia)
     expect([vivo.status, vivo.body]).toEqual([400, { message: 'Order is already paid' }])
-    expect(await rechazoDe(llave)).toMatchObject({ orderId, statusCode: 400, amountCents: 10000 })
+    expect(await rechazoDe(llave)).toBeNull()
+    expect(await cobrosDe(orderId)).toEqual([100])
 
-    const cola = await pagar(orderId, staffA, { ...transferencia, isOfflineReplay: true })
-    expect([cola.status, cola.body]).toEqual([vivo.status, vivo.body])
+    const siSeCobro = await pagar(orderId, staffA, { ...transferencia, isOfflineReplay: true })
+    expect(siSeCobro.status).toBe(200)
+    expect(await cobrosDe(orderId)).toEqual([100, 100])
+    const registrado = await prisma.payment.findUnique({ where: { venueId_idempotencyKey: { venueId, idempotencyKey: llave } } })
+    expect(registrado).toMatchObject({ method: 'BANK_TRANSFER', status: 'COMPLETED' })
+    // La alerta de sobrepago sale después del commit (nunca frena el cobro): se espera a que asiente en la bitácora.
+    const avisos = () => prisma.activityLog.count({ where: { venueId, entityId: orderId, action: 'SOBREPAGO_DETECTADO' } })
+    for (let i = 0; i < 50 && (await avisos()) === 0; i++) await new Promise(r => setTimeout(r, 100))
+    expect(await avisos()).toBe(1)
+
+    // Otro toque de «Sí, se cobró» (o el reintento de la cola): la llave ya tiene cobro ⇒ la misma respuesta y ni un pago más.
+    const otraVez = await pagar(orderId, staffA, { ...transferencia, isOfflineReplay: true })
+    expect(otraVez.status).toBe(200)
+    expect(await cobrosDe(orderId)).toEqual([100, 100])
+    expect(await avisos()).toBe(1)
+  })
+
+  it('I8 control: el efectivo de cajón rechazado en vivo SÍ se sigue recordando junto a una transferencia de la misma mesa', async () => {
+    const { orderId } = await mesaDe100()
+    await bLiquida(orderId)
+    const efectivo = randomUUID()
+    const transferencia = randomUUID()
+
+    await pagar(orderId, staffA, {
+      amount: 10000,
+      tip: 0,
+      method: 'BANK_TRANSFER',
+      externalSource: 'Transferencia',
+      idempotencyKey: transferencia,
+    })
+    const vivo = await pagar(orderId, staffA, { amount: 10000, tip: 0, idempotencyKey: efectivo })
+    expect(vivo.status).toBe(400)
+    expect(await rechazoDe(efectivo)).toMatchObject({ orderId, statusCode: 400 })
+    expect(await rechazoDe(transferencia)).toBeNull()
+
+    const cola = await pagar(orderId, staffA, { amount: 10000, tip: 0, idempotencyKey: efectivo, isOfflineReplay: true })
+    expect([cola.status, cola.body]).toEqual([400, { message: 'Order is already paid' }])
     expect(await cobrosDe(orderId)).toEqual([100])
   })
 

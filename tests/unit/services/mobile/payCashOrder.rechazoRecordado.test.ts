@@ -309,7 +309,10 @@ describe('D6 · el servidor recuerda el efectivo que rechazó en vivo y repite l
     expect(filaGuardada().data[0].idempotencyKey).toBe(llave)
   })
 
-  it('R16 hz:3642d917:D6 una transferencia registrada EN VIVO sobre la cuenta pagada: el mismo 400, y también queda guardado', async () => {
+  // 🔴 Founder 1-dic «B: arréglalo» (hz:3642d917:D6 × hz:52819893:D6): sólo se recuerda el cobro NUEVO (efectivo de cajón en vivo).
+  // Una transferencia o una tarjeta ajena rechazada en vivo NO se recuerda: si después llega como dinero ya capturado («Sí, se
+  // cobró», la cola), entra por S1 con su aviso de sobrepago. Recordarla dejaba dinero del banco fuera de Avoqado para siempre.
+  it('R16 hz:3642d917:D6 una transferencia registrada EN VIVO sobre la cuenta pagada: el mismo 400, y NO se recuerda', async () => {
     seedOrder(pagada)
 
     const error = await payCashOrder('venue-1', 'order-1', {
@@ -322,7 +325,7 @@ describe('D6 · el servidor recuerda el efectivo que rechazó en vivo y repite l
     }).catch(e => e)
 
     expect(error).toMatchObject({ statusCode: 400, message: 'Order is already paid' })
-    expect(filaGuardada().data[0]).toEqual(expect.objectContaining({ idempotencyKey: 'k-t', statusCode: 400, amountCents: 9000 }))
+    expect(prismaMock.cobroRechazado.createMany).not.toHaveBeenCalled()
     expect(prismaMock.payment.create).not.toHaveBeenCalled()
   })
 
