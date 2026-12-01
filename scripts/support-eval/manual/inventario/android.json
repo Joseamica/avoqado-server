@@ -2715,6 +2715,22 @@
       "paginas": []
     },
     {
+      "id": "accion:extra:kiosco-segunda-pantalla/coach",
+      "tipo": "accion",
+      "nombre": "Coach",
+      "origen": "app/src/main/java/com/avoqado/pos/kiosk/presentation/KioskScreen.kt:617",
+      "quienLaVe": "Cualquier persona del equipo de la sucursal con su PIN (la coach checa SU entrada o SU salida), en la segunda pantalla con «Kiosco de check-in» prendido: arriba a la derecha en «Bienvenida» y en la lista de la clase sin un panel abierto (app/src/main/java/com/avoqado/pos/kiosk/presentation/KioskScreen.kt:187-188). En el aparato no hay candado de rol: el SERVIDOR identifica por el PIN del equipo activo de la sucursal (avoqado-server/src/services/mobile/kioskCoachClock.service.ts:134). Código de 174446aa.",
+      "paginas": ["android/personal/checar-en-el-kiosco"]
+    },
+    {
+      "id": "accion:extra:kiosco-segunda-pantalla/coach-registrar",
+      "tipo": "accion",
+      "nombre": "Registrar",
+      "origen": "app/src/main/java/com/avoqado/pos/kiosk/presentation/KioskSelfServiceScreens.kt:615",
+      "quienLaVe": "Quien abrió «Coach» y escribió un PIN de 4 a 10 dígitos («Escribe tu PIN para registrar tu entrada o tu salida», app/src/main/java/com/avoqado/pos/kiosk/presentation/KioskSelfServiceScreens.kt:598; canRegister, app/src/main/java/com/avoqado/pos/kiosk/domain/KioskContent.kt:209). El SERVIDOR decide si es entrada o salida. Código de 174446aa.",
+      "paginas": ["android/personal/checar-en-el-kiosco"]
+    },
+    {
       "id": "extra:pantalla-del-cliente",
       "tipo": "pantalla",
       "nombre": "Tu compra",

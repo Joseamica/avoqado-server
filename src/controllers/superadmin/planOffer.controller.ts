@@ -17,6 +17,7 @@ import {
   descartarPublicacion,
   estadoDeLaOferta,
   estadoDespuesDeConfirmar,
+  pagadasAparteTrasPublicar,
   publicarVersion,
   reintentarPublicacion,
   vistaPreviaDeLaOferta,
@@ -96,10 +97,16 @@ export const vistaPrevia = asyncHandler(async (req, res) => {
 
 /**
  * La respuesta de publicar y reintentar, ya confirmados: nunca un error. `estado` es el completo, el parcial si no se pudo leer, o
- * `null` si ni la revisión del puntero se pudo leer (`RespuestaDePublicacion`).
+ * `null` si ni la revisión del puntero se pudo leer (`RespuestaDePublicacion`). `pagadasAparte` (Task 13), recalculado con la versión
+ * que quedó vigente; ninguno de los dos lanza.
  */
 async function respuestaDePublicacion(publicada: RespuestaDePublicacion['publicada'], accion: string): Promise<RespuestaDePublicacion> {
-  return { publicada, estado: await estadoDespuesDeConfirmar(accion, publicada.versionId) }
+  const [estado, pagadasAparte] = await Promise.all([
+    estadoDespuesDeConfirmar(accion, publicada.versionId),
+    // No lanza ni tarda más de 8 s (su propio plazo); el `catch` es para no depender de eso: ya se publicó.
+    pagadasAparteTrasPublicar(publicada.number).catch(() => undefined),
+  ])
+  return { publicada, estado, ...(pagadasAparte ? { pagadasAparte } : {}) }
 }
 
 /** `POST /publish` — publica exactamente esta `entrada` sobre `expectedRevision` (no hay borrador en el SERVIDOR). */

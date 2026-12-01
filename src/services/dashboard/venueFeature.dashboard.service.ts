@@ -19,6 +19,7 @@ import {
   CODIGOS_DE_PILOTO,
 } from '@/services/access/basePlan.service'
 import { elPlanIncluye } from '@/services/access/repartoDePlanes'
+import { repartosPublicados } from '@/services/access/repartosDeLaOferta'
 import { GRANDFATHER_SELECT, resolveGrandfathered } from '@/services/access/grandfather'
 import { grantedCapabilityCodes } from '@/services/access/capabilityGrants.service'
 import { cancelSubscription, createTrialSubscriptions, estadoDeLaSuscripcion, stripeAfirmaQueNoExiste } from '../stripe.service'
@@ -61,6 +62,8 @@ export interface SueltaAbsorbida {
  */
 export async function sueltasQueAbsorbeElPlan(venueId: string, tier: BaseTier): Promise<SueltaAbsorbida[]> {
   const ahora = new Date()
+  // El plan al que se sube es el que se vende HOY (Task 12): la vigente, estricta y sin caché (dañada → 503, antes de Stripe).
+  const repartos = await repartosPublicados({ sinCache: true, estricto: true })
   const vivas = await prisma.venueFeature.findMany({
     // 🔴 Son CANDIDATAS, no veredictos. Entra toda fila que pueda estar COBRANDO —ligada a una
     // suscripción de Stripe, aunque en local esté suspendida o vencida— más las que dan acceso hoy.
@@ -87,6 +90,7 @@ export async function sueltasQueAbsorbeElPlan(venueId: string, tier: BaseTier): 
     sueltasAbsorbidasPorElPlan(
       tier,
       vivas.map(v => v.feature.code),
+      repartos,
     ),
   )
 
@@ -108,7 +112,8 @@ export async function sueltasQueAbsorbeElPlan(venueId: string, tier: BaseTier): 
  * tocar Stripe. Lo usan la compra suelta y el cambio suelta→suelta (Codex, ronda 5, P1-3).
  */
 export async function assertNoIncluidaEnElPlan(venueId: string, featureCodes: string[]): Promise<void> {
-  const { plan, repartos } = await planDelNegocio(venueId)
+  // Es comprar: la vigente estricta y sin caché (Task 12). Lo que el negocio ya tiene, con la entrada de lo que paga.
+  const { plan, repartos } = await planDelNegocio(venueId, { paraComprar: true })
   const commercialCodes = new Set(await grantedCapabilityCodes(venueId))
   const yaIncluidas = featureCodes.filter(code => commercialCodes.has(code) || elPlanIncluye(plan, code, repartos))
   if (yaIncluidas.length > 0) {

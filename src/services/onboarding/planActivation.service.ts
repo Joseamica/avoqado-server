@@ -35,6 +35,7 @@ import { resolvePlanNotificationTarget } from '../access/planNotification.servic
 import {
   assertPaymentMethodBelongsToCustomer,
   createPlanSubscription,
+  versionDeFuncionesVigente,
   entregarSuscripcionDePlan,
   tierQueVendeLaSuscripcion,
   getOrCreateStripeCustomer,
@@ -1829,6 +1830,9 @@ export async function activatePlan(
             ...(nombreCitado ? { planDisplayName: nombreCitado } : {}),
             interval: input.interval,
             priceId: verificado.priceId,
+            // Planes editables F2 (Task 9): con comprobante, la versión que cotizó; sin él (campaña, alta sin versión del editor), la
+            // vigente leída directo al crear. Va en `planFeaturesVersion`, nunca en `planOfferVersion` (marca de la compra estándar).
+            planFeaturesVersion: conComprobante ? conComprobante.versionNumber : await versionDeFuncionesVigente(),
             // Con campaña SIEMPRE se paga el primer ciclo: la oferta no tiene prueba gratis.
             // 🔴 B2: con comprobante, la prueba termina cuando dice el comprobante (`trial_end`), nunca 30 días desde ahora.
             trialPeriodDays: conComprobante || campaign || input.payNow ? 0 : TRIAL_DAYS,
@@ -1878,7 +1882,8 @@ export async function activatePlan(
             venueSlug: venueRecord?.slug,
           })
         },
-        { desdeElAlta: true },
+        // Codex b23 #3: con comprobante, el solape se mide con lo que trae SU versión (la que va a `planFeaturesVersion`).
+        { desdeElAlta: true, ...(conComprobante ? { versionDelPlan: conComprobante.versionNumber } : {}) },
       )
       subscriptionId = r.subscriptionId
       reused = r.reused

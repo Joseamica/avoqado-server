@@ -52,6 +52,8 @@ jest.mock('../../../src/services/stripe.service', () => ({
   createOnboardingSetupIntent: jest.fn(),
   createPlanSetupIntent: jest.fn(),
   createPlanSubscription: jest.fn(),
+  // Planes editables F2 (Task 9): el alta sin versión del editor entra con la vigente leída al crear.
+  versionDeFuncionesVigente: jest.fn().mockResolvedValue(1),
   retrievePlanSubscription: jest.fn(),
   entregarSuscripcionDePlan: jest.fn(),
   getOrCreateStripeCustomer: jest.fn().mockResolvedValue('cus_1'),

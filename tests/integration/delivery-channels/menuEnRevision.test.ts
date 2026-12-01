@@ -72,14 +72,11 @@ describe('Menú en revisión — dos pasadas encimadas contra Postgres', () => {
   afterAll(async () => {
     // 🔴 Sin ids propios no se borra nada: con un filtro `undefined` Prisma borraría la tabla ENTERA.
     if (!orgId || !venueId) return
-    try {
-      await prisma.deliveryOrderEvent.deleteMany({ where: { venueId } })
-      await prisma.deliveryChannelLink.deleteMany({ where: { venueId } })
-      await prisma.venue.deleteMany({ where: { id: venueId } })
-      await prisma.organization.deleteMany({ where: { id: orgId } })
-    } catch (e) {
-      console.error(`menu-it ${sufijo}: la limpieza de fixtures falló (quedaron filas propias)`, e)
-    }
+    // Sin `try/catch` a propósito: si la limpieza falla, `afterAll` lanza y jest pone el archivo en rojo (hz:52819893:D11).
+    await prisma.deliveryOrderEvent.deleteMany({ where: { venueId } })
+    await prisma.deliveryChannelLink.deleteMany({ where: { venueId } })
+    await prisma.venue.deleteMany({ where: { id: venueId } })
+    await prisma.organization.deleteMany({ where: { id: orgId } })
   })
 
   beforeEach(() => {

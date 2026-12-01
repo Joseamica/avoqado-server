@@ -3,6 +3,7 @@ import type { McpScope } from '../scope'
 import { text } from '../respond'
 import { planesPublicos, type PlanPagadoPublico, type PrecioPublico } from '@/services/billing/planesPublicos'
 import AppError from '@/errors/AppError'
+import { conNombre } from '../funcionesDelPlan'
 
 // CAPABILITY NOTE (MCP sync, planes editables B4 Task 1): la lectura pública de los planes pagados vigentes
 // (GET /api/v1/public/plan-offer) también vive aquí, de sólo lectura. Es la única tool de los planes: no cotiza, no cobra ni
@@ -19,12 +20,13 @@ const plan = (tier: 'PRO' | 'PREMIUM', p: PlanPagadoPublico) => ({
   trialDays: p.trialDays,
   monthly: precio(p.monthly),
   annual: precio(p.annual),
+  funciones: conNombre(p.features ?? []),
 })
 
 export function registerPlanPricesTools(server: McpServer, _scope: McpScope) {
   server.tool(
     'plan_prices',
-    'Current Avoqado plans and prices: for the Free, Pro and Premium plans, the name, whether it is on sale, free-trial days, whether the trial asks for a card, and the monthly and annual price in pesos (MXN) without VAT and with VAT included. Read-only and the same for every account; use it to answer "how much does Pro cost" or "what does the trial need".',
+    'Current Avoqado plans and prices: for the Free, Pro and Premium plans, the name, whether it is on sale, free-trial days, whether the trial asks for a card, the monthly and annual price in pesos (MXN) without VAT and with VAT included, and the functions (code and name) each plan includes. Read-only and the same for every account; use it to answer "how much does Pro cost" or "what does the trial need".',
     {},
     async () => {
       try {
@@ -32,7 +34,7 @@ export function registerPlanPricesTools(server: McpServer, _scope: McpScope) {
         return text({
           currency: 'MXN',
           offerVersion: o.offerVersion,
-          plans: [{ tier: 'FREE', name: o.FREE.displayName }, plan('PRO', o.PRO), plan('PREMIUM', o.PREMIUM)],
+          plans: [{ tier: 'FREE', name: o.FREE.displayName, funciones: conNombre(o.FREE.features ?? []) }, plan('PRO', o.PRO), plan('PREMIUM', o.PREMIUM)],
         })
       } catch (error) {
         if (error instanceof AppError && error.code === 'PLAN_NOT_CONFIGURED') return text({ ok: false, error: error.message })

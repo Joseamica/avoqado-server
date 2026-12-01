@@ -46,6 +46,12 @@ describe('GET /api/v1/public/plan-offer', () => {
     expect(res.body.data.offerVersion).toBe(2)
     expect(res.body.data.PRO).toMatchObject({ displayName: 'Plus', monthly: { netCents: 79900, grossCents: 92684 } })
     expect(JSON.stringify(res.body)).not.toContain('stripePriceId')
+    // Task 11: listas por plan, nombres es/en/fr y destacadas por giro.
+    expect(res.body.data.FREE.features).toEqual([])
+    expect(res.body.data.PRO.features).toContain('RESERVATIONS')
+    expect(res.body.data.PREMIUM.features).toContain('CFDI')
+    expect(res.body.data.featureNames.RESERVATIONS).toEqual({ es: expect.any(String), en: expect.any(String), fr: expect.any(String) })
+    expect(Object.keys(res.body.data.destacadasPorGiro).sort()).toEqual(['beauty', 'restaurants', 'retail', 'services'])
   })
 
   it('sin versiones: el respaldo con offerVersion null', async () => {

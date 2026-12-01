@@ -20,6 +20,7 @@ import {
   createOnboardingSetupIntent,
   createPlanSetupIntent,
   createPlanSubscription,
+  versionDeFuncionesVigente,
   entregarSuscripcionDePlan,
   getOrCreateStripeCustomer,
   retrievePlanSubscription,
@@ -1661,6 +1662,8 @@ export async function completeV2Onboarding(req: Request, res: Response, next: Ne
               // estable por organización a propósito — el reintento del MISMO alta tiene que reusar el
               // cobro, no estrenar uno. (Auditoría de Codex, 18-sep.)
               idempotencyKey: `onboarding-complete:${organizationId}`,
+              // Planes editables F2 (Task 9): sin cotización, entra con la vigente leída directo al crear.
+              planFeaturesVersion: await versionDeFuncionesVigente(),
               // Plan Básico: la prueba termina sola sin cobrar, sólo en ESTE create (un reuso devuelve la suscripción tal cual).
               ...(planData.basicPlan ? { cancelAtTrialEnd: true } : {}),
               // 🔴 FUGA DE DINERO CERRADA (spec § 3.7). Sin esto, una tarjeta RECHAZADA crea la

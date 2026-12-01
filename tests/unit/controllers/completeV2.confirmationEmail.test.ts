@@ -51,6 +51,8 @@ jest.mock('../../../src/services/stripe.service', () => ({
   createOnboardingSetupIntent: jest.fn(),
   createPlanSetupIntent: jest.fn(),
   createPlanSubscription: jest.fn().mockResolvedValue({ subscriptionId: 'sub_123' }),
+  // Planes editables F2 (Task 9): el alta sin versión del editor entra con la vigente leída al crear.
+  versionDeFuncionesVigente: jest.fn().mockResolvedValue(1),
   // La fecha del siguiente cobro la da Stripe (`current_period_end`), nunca «hoy + 30 días».
   retrievePlanSubscription: jest.fn().mockResolvedValue({ currentPeriodEnd: new Date('2026-11-20T18:00:00Z') }),
   // Concede lo cobrado; con un código que no es de tier, el negocio conserva el tier pedido (lo que miden estas pruebas).

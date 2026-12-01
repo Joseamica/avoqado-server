@@ -33,7 +33,7 @@ export function registerPromotionTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'list_promotions',
-    'Lista las promociones de un venue (combos, bundles y 2x1) con su estado: DRAFT, PUBLISHED o ARCHIVED. Úsala para ver qué tiene armado el local y qué le falta publicar. Los precios vienen en pesos. Requiere plan PRO.',
+    'Lista las promociones de un venue (combos, bundles y 2x1) con su estado: DRAFT, PUBLISHED o ARCHIVED. Úsala para ver qué tiene armado el local y qué le falta publicar. Los precios vienen en pesos. Requiere la función PROMOTIONS (el plan que la trae sale de la oferta vigente).',
     {
       venueId: z.string().describe('Venue (debe estar en tu alcance)'),
       status: z.enum(['DRAFT', 'PUBLISHED', 'ARCHIVED']).optional().describe('Filtrar por estado; omite para todas'),
@@ -68,7 +68,7 @@ export function registerPromotionTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'promotion_status',
-    'Dice qué promociones están VIGENTES ahora mismo en un venue y cuáles abren en las próximas 4 horas, evaluado en la hora del negocio (no la del servidor). Úsala para contestar "¿qué promo tengo corriendo?" sin adivinar con el reloj. Requiere plan PRO.',
+    'Dice qué promociones están VIGENTES ahora mismo en un venue y cuáles abren en las próximas 4 horas, evaluado en la hora del negocio (no la del servidor). Úsala para contestar "¿qué promo tengo corriendo?" sin adivinar con el reloj. Requiere la función PROMOTIONS (el plan que la trae sale de la oferta vigente).',
     { venueId: z.string().describe('Venue (debe estar en tu alcance)') },
     async ({ venueId }) => {
       guard.venueFilter(venueId)
@@ -113,7 +113,7 @@ export function registerPromotionTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'promotion_sales',
-    'Cómo le fue a cada PROMOCIÓN (combo, bundle, 2x1) en un período: cuántas veces se vendió, cuánto valía a precio de lista (bruto), cuánto se regaló (descuento) y cuánto entró (neto), por NOMBRE de la promoción tal como se cobró. Contesta "¿me sirve el combo? ¿cuánto estoy regalando en promociones?". Complemento de product_sales / top_products, que cuentan los COMPONENTES sueltos: aquí el combo es el renglón. Montos en pesos, fechas en la hora del negocio. Requiere plan PRO.',
+    'Cómo le fue a cada PROMOCIÓN (combo, bundle, 2x1) en un período: cuántas veces se vendió, cuánto valía a precio de lista (bruto), cuánto se regaló (descuento) y cuánto entró (neto), por NOMBRE de la promoción tal como se cobró. Contesta "¿me sirve el combo? ¿cuánto estoy regalando en promociones?". Complemento de product_sales / top_products, que cuentan los COMPONENTES sueltos: aquí el combo es el renglón. Montos en pesos, fechas en la hora del negocio. Requiere la función PROMOTIONS (el plan que la trae sale de la oferta vigente).',
     {
       venueId: z.string().describe('Venue (debe estar en tu alcance)'),
       fromDate: z.string().optional().describe('Fecha inicial YYYY-MM-DD (default: hace 30 días)'),

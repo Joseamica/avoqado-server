@@ -27,6 +27,7 @@ import { lockProducts, priceTransaction } from '../launchCampaigns/hybridProduct
 import { finalizarListaDelPlanEn, prepararListaDelPlan, soltarListaPendienteDelPlanEn } from '../launchCampaigns/hybridListPrice.service'
 import { planesEditablesPrendidos } from './interruptorPlanesEditables'
 import { planOfferRenameJob } from '../../jobs/plan-offer-rename.job'
+import { olvidarRepartos, TOPE_DE_VERSIONES } from '../access/repartosDeLaOferta'
 import { asegurarPrecioDeLaRanura, ErrorDePreparacion, type MotivoDePreparacion } from './preciosDeLaVersion'
 import {
   definicionDesdeEntrada,
@@ -42,10 +43,10 @@ import {
 } from './planOffer'
 import {
   cambiosEntre,
+  datosDeLaListaDelPlan,
   desfasada,
   estadoDeLaOferta,
   exigirSinCampanas,
-  mensualEnPesos,
   partes,
   PLANES,
   precioDe,
@@ -58,9 +59,10 @@ import {
   type EstadoDeLaOferta,
   type VistaPrevia,
 } from './planOfferPreview'
+import { pagadasAparteTrasPublicar, type PagadaAparte } from './planOfferImpacto'
 
 // Lo público de la lectura vive en `planOfferPreview.ts`; se reexporta para que el publicador siga siendo la puerta de entrada.
-export { estadoDeLaOferta, vistaPreviaDeLaOferta }
+export { estadoDeLaOferta, vistaPreviaDeLaOferta, pagadasAparteTrasPublicar }
 export type { EstadoDeLaOferta, VistaPrevia }
 
 type Etapa = 'PRECIO' | 'LISTA'
@@ -89,6 +91,11 @@ export interface EstadoParcialDeLaOferta {
 export interface RespuestaDePublicacion {
   publicada: { number: number; versionId: string }
   estado: EstadoDeLaOferta | EstadoParcialDeLaOferta | null
+  /**
+   * Task 13: quiénes ya pagan aparte lo que esta versión metió a su plan, contado DESPUÉS de publicar (cuenta también a quien compró
+   * entre la vista previa y el «Publicar»). Ausente si no metió nada a ningún plan o si no se pudo contar.
+   */
+  pagadasAparte?: PagadaAparte[]
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -277,8 +284,8 @@ export async function publicarVersion(
   if (!(await planesEditablesPrendidos())) throw apagado()
 
   // 1. La entrada, que haya cambios, la revisión y que no haya otra pendiente.
-  const datos = validarEntrada(entrada)
   const vigente = await ofertaVigente()
+  const datos = validarEntrada(entrada, vigente.definition)
   const nueva = definicionDesdeEntrada(datos, vigente.definition)
   if (!cambiosEntre(vigente.definition, nueva).length)
     throw new BadRequestError('La oferta que mandaste es igual a la vigente: no hay nada que publicar.', 'PLAN_OFFER_UNCHANGED')
@@ -307,6 +314,7 @@ export async function publicarVersion(
     if ((enTx?.revision ?? 0) !== expectedRevision) throw desfasada()
     if (enTx?.pendingVersionId) throw hayPendiente(enTx.pendingVersionId)
     const base = await ofertaVigente(tx)
+    exigirLugarParaOtraVersion(base.number + 1)
     const definition = definicionDesdeEntrada(datos, base.definition)
     await exigirSinCampanas(tx, base.definition, definition)
     // 🔴 Los JSON nacen con todos sus objetos: cada `jsonb_set` posterior encuentra a su padre.
@@ -471,30 +479,26 @@ async function prepararRanura(versionId: string, ranura: Ranura, productos: Reco
 
 async function prepararLista(versionId: string, tier: PlanPagado, definition: PlanOfferDefinition, staffId: string): Promise<void> {
   try {
-    await prepararListaDelPlan(
-      tier,
-      { precio: mensualEnPesos(definition, tier), nombre: `Plan ${definition[tier].displayName}` },
-      staffId,
-      {
-        ligada: async tx => {
-          const puntero = await tx.planOfferPointer.findUnique({ where: { id: PUNTERO_ID }, select: { pendingVersionId: true } })
-          if (puntero?.pendingVersionId !== versionId) throw desfasada({ versionId })
-          const fila = await tx.planOfferVersion.findUnique({
-            where: { id: versionId },
-            select: { status: true, hybridPublicationIds: true },
-          })
-          if (fila?.status !== 'PREPARING') throw desfasada({ versionId })
-          return listaLigada(fila?.hybridPublicationIds ?? null, tier)
-        },
-        ligar: async (tx, r) => {
-          const filas = await tx.$executeRaw`
+    // Task 12c: con las funciones de ESTA versión; si cambian, la lista se recompila (otra publicación, nunca se edita la publicada).
+    await prepararListaDelPlan(tier, datosDeLaListaDelPlan(definition, tier), staffId, {
+      ligada: async tx => {
+        const puntero = await tx.planOfferPointer.findUnique({ where: { id: PUNTERO_ID }, select: { pendingVersionId: true } })
+        if (puntero?.pendingVersionId !== versionId) throw desfasada({ versionId })
+        const fila = await tx.planOfferVersion.findUnique({
+          where: { id: versionId },
+          select: { status: true, hybridPublicationIds: true },
+        })
+        if (fila?.status !== 'PREPARING') throw desfasada({ versionId })
+        return listaLigada(fila?.hybridPublicationIds ?? null, tier)
+      },
+      ligar: async (tx, r) => {
+        const filas = await tx.$executeRaw`
           UPDATE "PlanOfferVersion"
           SET "hybridPublicationIds" = jsonb_set("hybridPublicationIds", ${RUTA_DE_LA_LISTA[tier]}::text[], to_jsonb(${r.publicationId}::text))
           WHERE "id" = ${versionId} AND "status" = 'PREPARING'`
-          if (filas !== 1) throw desfasada({ versionId })
-        },
+        if (filas !== 1) throw desfasada({ versionId })
       },
-    )
+    })
   } catch (error) {
     if (!(error instanceof AppError && error.code === 'HYBRID_LIST_PREPARING')) throw error
     // La pendiente quedó ligada: el reintento vuelve a preparar esa misma publicación.
@@ -550,6 +554,18 @@ async function moverPunteros(versionId: string, staffId: string): Promise<{ numb
   }
 }
 
+/**
+ * Codex b23 #8: el acceso lee a lo más {@link TOPE_DE_VERSIONES} versiones publicadas y pasar de ahí lo deja en 500. Se revisa al crear
+ * la pendiente (antes de Stripe) y otra vez en la transacción que la numera, bajo el candado de la oferta.
+ */
+function exigirLugarParaOtraVersion(number: number): void {
+  if (number <= TOPE_DE_VERSIONES) return
+  throw new ConflictError(
+    `La oferta ya tiene ${TOPE_DE_VERSIONES} versiones publicadas, el máximo. Pide a ingeniería que amplíe el límite antes de publicar otra.`,
+    'PLAN_OFFER_VERSION_LIMIT',
+  )
+}
+
 /** La oferta y las dos listas, juntas, en una transacción. Nada de Stripe aquí. */
 async function moverPunterosEnUnaTransaccion(versionId: string, staffId: string): Promise<{ number: number; versionId: string }> {
   const hecho = await priceTransaction(async tx => {
@@ -573,6 +589,7 @@ async function moverPunterosEnUnaTransaccion(versionId: string, staffId: string)
     for (const tier of PLANES_EN_ORDEN_DE_CANDADO) await finalizarListaDelPlanEn(tx, tier, ligadas[tier] as string, staffId)
 
     const number = vigente.number + 1
+    exigirLugarParaOtraVersion(number)
     const publicada = await tx.planOfferVersion.updateMany({
       where: { id: versionId, status: 'PREPARING' },
       data: { status: 'PUBLISHED', number, publishedAt: new Date(), publishedById: staffId },
@@ -600,6 +617,8 @@ async function moverPunterosEnUnaTransaccion(versionId: string, staffId: string)
     })
     return { number, versionId }
   })
+  // Después del commit: el acceso de este proceso ve la versión nueva en la siguiente lectura (los demás, en ≤30 s).
+  olvidarRepartos()
   logger.info('[PlanOffer] versión publicada', { ...hecho, por: staffId })
   renombrarSinEsperar(versionId)
   return hecho

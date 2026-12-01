@@ -1,0 +1,246 @@
+/**
+ * Reinvitar a una persona que ya tiene asignaciones NO borra ni revive PINs:
+ * - activa: conserva su PIN (principal sin PIN nuevo, o secundaria)
+ * - dada de baja: se queda sin PIN (un PIN viejo no revive)
+ * - suspendida por tope de plazas (deactivatedBySeatCap): al ACEPTAR vuelve sin PIN, como una baja (decisión A del
+ *   founder, 30-nov); la restauración automática de cupos sí lo conserva. La marca se limpia al reactivarse
+ * - conservar = NO escribir el campo `pin` (reescribir el leído podía deshacer un cambio del dueño hecho mientras tanto)
+ * - el PIN repetido ignora la fila de la propia persona y cuenta activas e inactivas de OTRAS
+ * - si dos aceptan el mismo PIN a la vez y la base frena a la segunda (P2002), es el mismo 409 que la consulta
+ * - la escritura sólo aplica si la fila sigue como se leyó: si el dueño la cambió mientras tanto, 409 y no se pisa nada
+ */
+
+import { InvitationStatus, Prisma, StaffRole } from '@prisma/client'
+
+jest.mock('../../../src/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
+
+const mockStaffVenueUpdateMany = jest.fn().mockResolvedValue({ count: 1 })
+const mockStaffVenueFindFirst = jest.fn()
+const mockStaffVenueFindMany = jest.fn()
+const mockVenueFindMany = jest.fn()
+let mockInvitationPermissions: any = null
+
+jest.mock('../../../src/utils/prismaClient', () => ({
+  __esModule: true,
+  default: {
+    $transaction: jest.fn(async (cb: any) =>
+      cb({
+        $queryRaw: jest.fn().mockResolvedValue([]),
+        invitation: {
+          findFirst: jest.fn().mockImplementation(async () => ({
+            id: 'inv-1',
+            token: 'tok',
+            email: 'ana@test.com',
+            role: StaffRole.WAITER,
+            status: InvitationStatus.PENDING,
+            expiresAt: new Date(Date.now() + 86400000),
+            organizationId: 'org-1',
+            venueId: 'venue-1',
+            invitedById: 'inviter-1',
+            permissions: mockInvitationPermissions,
+            organization: { id: 'org-1', name: 'Org' },
+            venue: { id: 'venue-1', name: 'Sucursal' },
+          })),
+          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        },
+        staff: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: 'staff-1',
+            email: 'ana@test.com',
+            password: 'hash',
+            firstName: 'Ana',
+            lastName: 'López',
+            venues: [],
+            organizations: [{ organizationId: 'org-1' }],
+          }),
+          update: jest.fn().mockResolvedValue({ id: 'staff-1', email: 'ana@test.com', firstName: 'Ana', lastName: 'López' }),
+        },
+        venue: { findMany: mockVenueFindMany },
+        staffVenue: {
+          findFirst: mockStaffVenueFindFirst,
+          findMany: mockStaffVenueFindMany,
+          updateMany: mockStaffVenueUpdateMany,
+          create: jest.fn().mockResolvedValue({}),
+        },
+        staffOrganization: { create: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
+      }),
+    ),
+  },
+}))
+
+jest.mock('bcrypt', () => ({ hash: jest.fn().mockResolvedValue('h'), compare: jest.fn().mockResolvedValue(true) }))
+jest.mock('../../../src/jwt.service', () => ({
+  generateAccessToken: jest.fn().mockReturnValue('a'),
+  generateRefreshToken: jest.fn().mockReturnValue('r'),
+}))
+jest.mock('../../../src/config/logger', () => ({ __esModule: true, default: { info: jest.fn(), warn: jest.fn(), error: jest.fn() } }))
+jest.mock('../../../src/services/dashboard/venueRoleConfig.dashboard.service', () => ({
+  getRoleDisplayName: jest.fn().mockResolvedValue(null),
+}))
+jest.mock('../../../src/services/staffOrganization.service', () => ({
+  createStaffOrganizationMembership: jest.fn().mockResolvedValue(undefined),
+  getPrimaryOrganizationId: jest.fn().mockResolvedValue('org-1'),
+  getOrganizationIdFromVenue: jest.fn().mockResolvedValue('org-1'),
+}))
+jest.mock('../../../src/services/access/seatCap.service', () => ({
+  assertCanAddSeatsBulk: jest.fn().mockResolvedValue(undefined),
+  lockSeatCap: jest.fn().mockResolvedValue(undefined),
+}))
+
+import { acceptInvitation } from '../../../src/services/invitation.service'
+
+const fila = (venueId: string, extra: Record<string, any> = {}) => ({
+  id: `sv-${venueId}`,
+  staffId: 'staff-1',
+  venueId,
+  role: StaffRole.WAITER,
+  active: true,
+  pin: null,
+  deactivatedBySeatCap: false,
+  permissionSetId: null,
+  ...extra,
+})
+
+const aceptar = (pin?: string) => acceptInvitation('tok', { password: 'Zorro-verde-42', ...(pin ? { pin } : {}) })
+const datosEscritos = (venueId: string) => mockStaffVenueUpdateMany.mock.calls.find(c => c[0].where.id === `sv-${venueId}`)?.[0].data
+const pinEscrito = (venueId: string) => datosEscritos(venueId)?.pin
+
+describe('Invitación: PINs de asignaciones existentes', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+    mockInvitationPermissions = null
+    mockStaffVenueFindFirst.mockResolvedValue(null)
+    mockStaffVenueFindMany.mockResolvedValue([])
+    mockStaffVenueUpdateMany.mockResolvedValue({ count: 1 })
+  })
+
+  it('(a) principal activa con PIN y aceptación sin PIN: conserva el suyo sin reescribirlo', async () => {
+    mockStaffVenueFindMany.mockResolvedValue([fila('venue-1', { pin: '4821' })])
+    await aceptar()
+    expect(datosEscritos('venue-1')).not.toHaveProperty('pin')
+  })
+
+  it('(b) principal activa que reescribe su mismo PIN: sin conflicto, conserva 4821', async () => {
+    mockStaffVenueFindMany.mockResolvedValue([fila('venue-1', { pin: '4821' })])
+    await aceptar('4821')
+    expect(mockStaffVenueFindFirst.mock.calls[0][0].where).toMatchObject({ staffId: { not: 'staff-1' } })
+    expect(mockStaffVenueFindFirst.mock.calls[0][0].where).not.toHaveProperty('active')
+    expect(pinEscrito('venue-1')).toBe('4821')
+  })
+
+  it('principal activa SIN PIN y aceptación sin PIN: no escribe `pin` (no borra uno que el dueño acaba de poner)', async () => {
+    mockStaffVenueFindMany.mockResolvedValue([fila('venue-1')])
+    await aceptar()
+    expect(datosEscritos('venue-1')).not.toHaveProperty('pin')
+  })
+
+  it('(c) secundaria activa con PIN: lo conserva al reinvitar a todas', async () => {
+    mockInvitationPermissions = { inviteToAllVenues: true }
+    mockVenueFindMany.mockResolvedValue([{ id: 'venue-1' }, { id: 'venue-2' }])
+    mockStaffVenueFindMany.mockResolvedValue([fila('venue-1'), fila('venue-2', { pin: '5555' })])
+    await aceptar()
+    expect(datosEscritos('venue-2')).not.toHaveProperty('pin')
+  })
+
+  it('(d) secundaria dada de baja con PIN viejo que se reactiva: queda sin PIN', async () => {
+    mockInvitationPermissions = { inviteToAllVenues: true }
+    mockVenueFindMany.mockResolvedValue([{ id: 'venue-1' }, { id: 'venue-2' }])
+    mockStaffVenueFindMany.mockResolvedValue([fila('venue-1'), fila('venue-2', { active: false, pin: '7777' })])
+    await aceptar()
+    expect(pinEscrito('venue-2')).toBeNull()
+  })
+
+  it('(e) principal con PIN nuevo: se escribe', async () => {
+    mockStaffVenueFindMany.mockResolvedValue([fila('venue-1', { pin: '4821' })])
+    await aceptar('9090')
+    expect(pinEscrito('venue-1')).toBe('9090')
+  })
+
+  it('decisión A: suspendida por cupo vuelve SIN su PIN viejo al aceptar y se le quita la marca', async () => {
+    mockStaffVenueFindMany.mockResolvedValue([fila('venue-1', { active: false, deactivatedBySeatCap: true, pin: '4821' })])
+    await aceptar()
+    expect(datosEscritos('venue-1')).toMatchObject({ active: true, pin: null, deactivatedBySeatCap: false })
+  })
+
+  it('decisión A: con la marca de cupo vieja tras una baja manual («Desactivar» de Organización), el PIN tampoco revive', async () => {
+    const row: any = fila('venue-1', { active: false, deactivatedBySeatCap: true, pin: '4821' })
+    mockStaffVenueFindMany.mockImplementation(async () => [{ ...row }])
+    mockStaffVenueUpdateMany.mockImplementation(async ({ data }: any) => (Object.assign(row, data), { count: 1 }))
+    await aceptar()
+    expect(row).toMatchObject({ active: true, pin: null, deactivatedBySeatCap: false })
+  })
+
+  it('principal que fue baja real y no trae PIN nuevo: null', async () => {
+    mockStaffVenueFindMany.mockResolvedValue([fila('venue-1', { active: false, pin: '4821' })])
+    await aceptar()
+    expect(pinEscrito('venue-1')).toBeNull()
+  })
+
+  it('PIN de otra persona (activa o inactiva) en la sucursal: 409', async () => {
+    mockStaffVenueFindMany.mockResolvedValue([fila('venue-1')])
+    mockStaffVenueFindFirst.mockResolvedValue({ id: 'otra', staffId: 'staff-2', active: false })
+    await expect(aceptar('1234')).rejects.toMatchObject({ statusCode: 409 })
+  })
+
+  it('dos aceptan el mismo PIN a la vez y la base frena a la segunda (P2002 en venueId+pin): 409 «PIN no disponible»', async () => {
+    mockStaffVenueFindMany.mockResolvedValue([fila('venue-1')])
+    mockStaffVenueUpdateMany.mockRejectedValue(
+      new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
+        code: 'P2002',
+        clientVersion: 'test',
+        meta: { modelName: 'StaffVenue', target: ['venueId', 'pin'] },
+      }),
+    )
+    await expect(aceptar('1234')).rejects.toMatchObject({ statusCode: 409, message: 'PIN no disponible. Por favor, elige otro diferente.' })
+  })
+
+  it('un P2002 de OTRO único no se disfraza de PIN no disponible', async () => {
+    mockStaffVenueFindMany.mockResolvedValue([fila('venue-1')])
+    mockStaffVenueUpdateMany.mockRejectedValue(
+      new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
+        code: 'P2002',
+        clientVersion: 'test',
+        meta: { modelName: 'StaffVenue', target: ['staffId', 'venueId'] },
+      }),
+    )
+    await expect(aceptar('1234')).rejects.toMatchObject({ code: 'P2002' })
+  })
+
+  it('la escritura va condicionada a lo que se leyó (activa, marca de cupo, PIN, rol y conjunto de permisos)', async () => {
+    mockStaffVenueFindMany.mockResolvedValue([fila('venue-1', { pin: '4821' })])
+    await aceptar()
+    const where = mockStaffVenueUpdateMany.mock.calls[0][0].where
+    expect(where).toEqual({
+      id: 'sv-venue-1',
+      active: true,
+      deactivatedBySeatCap: false,
+      pin: '4821',
+      role: StaffRole.WAITER,
+      permissionSetId: null,
+    })
+  })
+
+  it('el dueño guardó un conjunto de permisos mientras se aceptaba una fila inactiva: 409 y no se borra su conjunto', async () => {
+    const leida = fila('venue-1', { active: false })
+    // En la base, el dueño ya guardó «Conjunto de Permisos» después de la lectura.
+    const enLaBase: any = { ...leida, permissionSetId: 'ps-nuevo' }
+    mockStaffVenueFindMany.mockResolvedValue([leida])
+    mockStaffVenueUpdateMany.mockImplementation(async ({ where, data }: any) => {
+      const coincide = Object.entries(where).every(([k, v]) => enLaBase[k] === v)
+      if (!coincide) return { count: 0 }
+      Object.assign(enLaBase, data)
+      return { count: 1 }
+    })
+    await expect(aceptar()).rejects.toMatchObject({ statusCode: 409 })
+    expect(enLaBase).toMatchObject({ permissionSetId: 'ps-nuevo', active: false })
+  })
+
+  it('el dueño la apagó mientras se aceptaba (la fila ya no es la que se leyó): 409, vuelve a intentar', async () => {
+    mockStaffVenueFindMany.mockResolvedValue([fila('venue-1', { pin: '4821' })])
+    mockStaffVenueUpdateMany.mockResolvedValue({ count: 0 })
+    await expect(aceptar()).rejects.toMatchObject({
+      statusCode: 409,
+      message: 'Tu acceso a esta sucursal cambió mientras aceptabas la invitación. Vuelve a intentarlo.',
+    })
+  })
+})

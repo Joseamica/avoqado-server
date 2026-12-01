@@ -1,13 +1,16 @@
 /**
- * 🔴 hz:52819893:D6 · el SERVIDOR recuerda el efectivo que rechazó EN VIVO, contra Postgres REAL y por la ruta HTTP de las apps.
+ * 🔴 Founder 1-dic «Sí, como Toast» (hz:52819893:D10) · contra Postgres REAL y por la ruta HTTP de las apps.
  *
- *   CAJERA B liquida la mesa → CAJERA A toca «Finalizar cobro» (llave K) → 400 «Order is already paid»
- *   → ⚠️ la app de A muere antes de borrar su apartado → al reabrir, su cola manda K con `isOfflineReplay`
- *   → ANTES: S1 lo registraba sobre la cuenta pagada (pagada dos veces) · AHORA: el MISMO 400 y ningún pago.
+ *   CAJERA B liquida la mesa → CAJERA A toca «Finalizar cobro» (llave K) → 400 «Order is already paid» (o el 409 del saldo cambiado)
+ *   → la respuesta se pierde, o la app de A muere: la cajera ya tiene el efectivo y la cola manda K con `isOfflineReplay`
+ *   → el SERVIDOR lo REGISTRA (S1/S2) y avisa del sobrepago. No recuerda el rechazo: ni Toast ni Square rechazan dinero ya cobrado.
  *
- *   I1 · ya pagada (HTTP y el PAY_CASH del sync) · I2 · 409 ORDER_BALANCE_CHANGED · I3 · la cancelada NO se recuerda (Codex r2 #1)
- *   I4 · control S1: una llave que nunca se rechazó se registra como hoy · I7 · un registro NO efectivo (hz:3642d917:D6)
- *   I5 · dos envíos en vivo de la misma llave a la vez · I6 · el reenvío ya esperaba el candado de la cuenta cuando se rechazó en vivo
+ *   (El 30-nov, hz:52819893:D6, el servidor guardaba ese rechazo por llave y se lo repetía a la cola; nunca se publicó. Dejaba el
+ *   efectivo en el cajón fuera de Avoqado y la mesa trabada en esa caja.)
+ *
+ *   I1 · ya pagada (HTTP, luego el PAY_CASH) · I1b · ya pagada, el PAY_CASH del sync solo · I2 · 409 ORDER_BALANCE_CHANGED · I3 · la cancelada se reabre, como hoy
+ *   I4 · control S1: una llave que nunca se rechazó · I5 · dos envíos en vivo de la misma llave a la vez
+ *   I7 · «Sí, se cobró» de una transferencia rechazada en vivo (founder 1-dic «B», hz:3642d917:D6)
  */
 import { randomUUID } from 'crypto'
 import type { NextFunction, Request, Response } from 'express'
@@ -105,7 +108,8 @@ beforeAll(async () => {
 
 afterAll(async () => {
   // En CI las suites comparten UNA base: los efectos de pago PENDING de este negocio los reclamaría el worker de otra suite.
-  await prisma.paymentEffect.deleteMany({ where: { venueId } })
+  // Sin sucursal (falló el `beforeAll`) no se borra nada: Prisma omite un filtro indefinido y borraría los de todas (Codex r1 #3).
+  if (venueId) await prisma.paymentEffect.deleteMany({ where: { venueId } })
   await prisma.$disconnect()
 })
 
@@ -141,45 +145,62 @@ async function cobrosDe(orderId: string): Promise<number[]> {
   return pagos.map(p => Number(p.amount))
 }
 
-const rechazoDe = (idempotencyKey: string) =>
-  prisma.cobroRechazado.findUnique({ where: { venueId_idempotencyKey: { venueId, idempotencyKey } } })
+/** La alerta de sobrepago sale después del commit (nunca frena el cobro): se espera a que asiente en la bitácora. */
+async function avisosDeSobrepago(orderId: string, esperados: number): Promise<number> {
+  const contar = () => prisma.activityLog.count({ where: { venueId, entityId: orderId, action: 'SOBREPAGO_DETECTADO' } })
+  for (let i = 0; i < 50 && (await contar()) < esperados; i++) await pausa(100)
+  return contar()
+}
 
 /** B liquida la mesa en vivo. */
 const bLiquida = (orderId: string, cents = 10000) =>
   payCashOrder(venueId, orderId, { amount: cents, tip: 0, staffId: staffB, idempotencyKey: `vivo-B-${randomUUID()}` })
 
-describe('D6 · la llave que el servidor rechazó en vivo recibe la MISMA respuesta y no se registra', () => {
-  it('🔴 I1 ya pagada: el 400 en vivo queda guardado; la cola HTTP y el PAY_CASH del sync con esa llave reciben el mismo 400 y la cuenta sigue con UN cobro (antes: dos)', async () => {
+describe('como Toast · un rechazo en vivo no se recuerda y lo que la cola reenvía con esa llave se registra', () => {
+  it('🔴 I1 ya pagada: el efectivo en vivo recibe 400 y no registra dinero; la cola reenvía la MISMA llave y se registra con su aviso de sobrepago; el PAY_CASH con esa llave no crea otro', async () => {
     const { orderId, localOrderId } = await mesaDe100()
     await bLiquida(orderId)
     const llave = randomUUID()
 
     const vivo = await pagar(orderId, staffA, { amount: 10000, tip: 0, idempotencyKey: llave })
     expect([vivo.status, vivo.body]).toEqual([400, { message: 'Order is already paid' }])
-    expect(await rechazoDe(llave)).toMatchObject({
-      orderId,
-      statusCode: 400,
-      message: 'Order is already paid',
-      code: null,
-      amountCents: 10000,
-    })
+    expect(await cobrosDe(orderId)).toEqual([100])
 
-    // La app murió antes de borrar su apartado: el barrido lo da por cobrado y la cola manda la MISMA llave.
+    // La respuesta se perdió (o la app murió): la cajera ya tiene el efectivo y la cola manda la MISMA llave como ya cobrado.
     const cola = await pagar(orderId, staffA, { amount: 10000, tip: 0, idempotencyKey: llave, isOfflineReplay: true })
-    expect([cola.status, cola.body]).toEqual([vivo.status, vivo.body])
+    expect(cola.status).toBe(200)
+    expect(await cobrosDe(orderId)).toEqual([100, 100])
+    expect(await avisosDeSobrepago(orderId, 1)).toBe(1)
 
-    // Por la cola de mesas sin red (PAY_CASH: la llave es el id del intent), tampoco.
+    // Por la cola de mesas sin red (PAY_CASH: la llave es el id del intent): la llave ya tiene su cobro, no se crea otro.
     const [ack] = await processIntents(
       params([{ id: llave, seq: ++seq, type: 'PAY_CASH', payload: { localOrderId, amountCents: 10000, tipCents: 0, method: 'CASH' } }]),
     )
-    expect(ack.status).toBe('REJECTED')
-
-    expect(await cobrosDe(orderId)).toEqual([100])
-    const orden = await prisma.order.findUniqueOrThrow({ where: { id: orderId }, select: { paymentStatus: true, paidAmount: true } })
-    expect([orden.paymentStatus, Number(orden.paidAmount)]).toEqual(['PAID', 100])
+    expect(ack.status).toBe('ACKED')
+    expect(await cobrosDe(orderId)).toEqual([100, 100])
+    expect(await avisosDeSobrepago(orderId, 1)).toBe(1)
   })
 
-  it('🔴 I2 409 ORDER_BALANCE_CHANGED: otra caja abonó $60 y el efectivo de $60 de A ya no cabe; su reenvío recibe el mismo 409 (status, message, code y details)', async () => {
+  // Codex r1 #1: el reenvío por el sync, SOLO (sin que la ruta HTTP lo haya registrado antes), también registra.
+  it('🔴 I1b ya pagada: tras el 400 en vivo, el PRIMER reenvío llega por el PAY_CASH del sync (mesas sin red) y se registra: ACKED, un cobro con esa llave y un aviso de sobrepago', async () => {
+    const { orderId, localOrderId } = await mesaDe100()
+    await bLiquida(orderId)
+    const llave = randomUUID()
+
+    const vivo = await pagar(orderId, staffA, { amount: 10000, tip: 0, idempotencyKey: llave })
+    expect([vivo.status, vivo.body]).toEqual([400, { message: 'Order is already paid' }])
+
+    const [ack] = await processIntents(
+      params([{ id: llave, seq: ++seq, type: 'PAY_CASH', payload: { localOrderId, amountCents: 10000, tipCents: 0, method: 'CASH' } }]),
+    )
+    expect(ack.status).toBe('ACKED')
+    const registrado = await prisma.payment.findUnique({ where: { venueId_idempotencyKey: { venueId, idempotencyKey: llave } } })
+    expect(registrado).toMatchObject({ orderId, method: 'CASH', status: 'COMPLETED' })
+    expect(await cobrosDe(orderId)).toEqual([100, 100])
+    expect(await avisosDeSobrepago(orderId, 1)).toBe(1)
+  })
+
+  it('🔴 I2 409 ORDER_BALANCE_CHANGED: otra caja abonó $60 y el efectivo de $60 de A ya no cabe en vivo; su reenvío se registra COMPLETO (S2) y avisa del sobrepago de $20', async () => {
     const { orderId } = await mesaDe100()
     await bLiquida(orderId, 6000) // faltan $40
     const llave = randomUUID()
@@ -187,27 +208,38 @@ describe('D6 · la llave que el servidor rechazó en vivo recibe la MISMA respue
     const vivo = await pagar(orderId, staffA, { amount: 6000, tip: 0, idempotencyKey: llave, expectedRemainingCents: 10000 })
     expect(vivo.status).toBe(409)
     expect(vivo.body).toMatchObject({ code: 'ORDER_BALANCE_CHANGED', details: { remainingCents: 4000, expectedRemainingCents: 10000 } })
-
-    const cola = await pagar(orderId, staffA, { amount: 6000, tip: 0, idempotencyKey: llave, isOfflineReplay: true })
-    expect([cola.status, cola.body]).toEqual([vivo.status, vivo.body])
     expect(await cobrosDe(orderId)).toEqual([60])
+
+    const cola = await pagar(orderId, staffA, {
+      amount: 6000,
+      tip: 0,
+      idempotencyKey: llave,
+      isOfflineReplay: true,
+      expectedRemainingCents: 10000,
+    })
+    expect(cola.status).toBe(200)
+    expect(await cobrosDe(orderId)).toEqual([60, 60])
+    const orden = await prisma.order.findUniqueOrThrow({ where: { id: orderId }, select: { paymentStatus: true } })
+    expect(orden.paymentStatus).toBe('PAID')
+    expect(await avisosDeSobrepago(orderId, 1)).toBe(1)
   })
 
-  it('I3 Codex r2 #1: el 400 de cuenta CANCELADA NO se recuerda; su reenvío de la cola la reabre como hoy (S1, AJENO pendiente de la dirección)', async () => {
+  it('I3 el 400 de cuenta CANCELADA en vivo; su reenvío de la cola la reabre como hoy (S1)', async () => {
     const { orderId } = await mesaDe100()
     await cancelOrder(venueId, orderId, 'la anuló el gerente', staffB)
     const llave = randomUUID()
 
     const vivo = await pagar(orderId, staffA, { amount: 10000, tip: 0, idempotencyKey: llave })
     expect([vivo.status, vivo.body.code]).toEqual([400, 'ORDER_CANCELLED_NO_NEW_CHARGE'])
-    expect(await rechazoDe(llave)).toBeNull()
 
     const cola = await pagar(orderId, staffA, { amount: 10000, tip: 0, idempotencyKey: llave, isOfflineReplay: true })
     expect(cola.status).toBe(200)
     expect(await cobrosDe(orderId)).toEqual([100])
   })
 
-  it('🔴 I7 hz:3642d917:D6 un registro NO efectivo (transferencia) en vivo sobre la cuenta pagada: 400 guardado; su reenvío de la cola con la misma llave recibe el mismo 400 y 0 pagos (antes: S1 lo registraba)', async () => {
+  // 🔴 Founder 1-dic «B: arréglalo». CAJERA A registra una transferencia en vivo → CAJERA B ya liquidó la mesa → 400 (hz:3642d917:D6)
+  // → GERENTE comprueba el dinero y toca «Sí, se cobró» → la app manda la MISMA llave con `isOfflineReplay` → se registra por S1.
+  it('🔴 I7 hz:3642d917:D6 una transferencia en vivo sobre la cuenta pagada: 400; «Sí, se cobró» (la misma llave, ya capturada) la registra por S1 con su aviso', async () => {
     const { orderId } = await mesaDe100()
     await bLiquida(orderId)
     const llave = randomUUID()
@@ -215,11 +247,20 @@ describe('D6 · la llave que el servidor rechazó en vivo recibe la MISMA respue
 
     const vivo = await pagar(orderId, staffA, transferencia)
     expect([vivo.status, vivo.body]).toEqual([400, { message: 'Order is already paid' }])
-    expect(await rechazoDe(llave)).toMatchObject({ orderId, statusCode: 400, amountCents: 10000 })
-
-    const cola = await pagar(orderId, staffA, { ...transferencia, isOfflineReplay: true })
-    expect([cola.status, cola.body]).toEqual([vivo.status, vivo.body])
     expect(await cobrosDe(orderId)).toEqual([100])
+
+    const siSeCobro = await pagar(orderId, staffA, { ...transferencia, isOfflineReplay: true })
+    expect(siSeCobro.status).toBe(200)
+    expect(await cobrosDe(orderId)).toEqual([100, 100])
+    const registrado = await prisma.payment.findUnique({ where: { venueId_idempotencyKey: { venueId, idempotencyKey: llave } } })
+    expect(registrado).toMatchObject({ method: 'BANK_TRANSFER', status: 'COMPLETED' })
+    expect(await avisosDeSobrepago(orderId, 1)).toBe(1)
+
+    // Otro toque de «Sí, se cobró» (o el reintento de la cola): la llave ya tiene cobro ⇒ la misma respuesta y ni un pago más.
+    const otraVez = await pagar(orderId, staffA, { ...transferencia, isOfflineReplay: true })
+    expect(otraVez.status).toBe(200)
+    expect(await cobrosDe(orderId)).toEqual([100, 100])
+    expect(await avisosDeSobrepago(orderId, 1)).toBe(1)
   })
 
   it('I4 control S1: una llave que NUNCA se rechazó en vivo se registra sobre la cuenta pagada, como hoy', async () => {
@@ -231,10 +272,9 @@ describe('D6 · la llave que el servidor rechazó en vivo recibe la MISMA respue
 
     expect(cola.status).toBe(200)
     expect(await cobrosDe(orderId)).toEqual([100, 100])
-    expect(await rechazoDe(llave)).toBeNull()
   })
 
-  it('I5 dos envíos EN VIVO de la misma llave a la vez: los dos reciben el mismo 400, una sola fila y ningún 500', async () => {
+  it('I5 dos envíos EN VIVO de la misma llave a la vez: los dos reciben el mismo 400, ningún cobro y ningún 500', async () => {
     const { orderId } = await mesaDe100()
     await bLiquida(orderId)
     const llave = randomUUID()
@@ -246,57 +286,6 @@ describe('D6 · la llave que el servidor rechazó en vivo recibe la MISMA respue
 
     expect([uno.status, uno.body]).toEqual([400, { message: 'Order is already paid' }])
     expect([dos.status, dos.body]).toEqual([uno.status, uno.body])
-    expect(await prisma.cobroRechazado.count({ where: { venueId, idempotencyKey: llave } })).toBe(1)
-    expect(await cobrosDe(orderId)).toEqual([100])
-  })
-
-  it('🔴 I6 el reenvío ya esperaba el candado de la cuenta cuando el cobro en vivo se rechazó: el rechazo se guarda ANTES de soltarlo y el reenvío recibe el 400', async () => {
-    const { orderId } = await mesaDe100()
-    await bLiquida(orderId)
-    const llave = randomUUID()
-    // Quién espera DETRÁS de la operación que tiene la cuenta (en CI otras suites comparten la base: no basta contar esperas).
-    let detener!: () => void
-    const tomada = new Promise<void>(r => (detener = r))
-    let avisarPuesto!: () => void
-    const puesto = new Promise<void>(r => (avisarPuesto = r))
-    let pidDelCandado = 0
-    const candado = prisma.$transaction(
-      async tx => {
-        await tx.$queryRaw`SELECT id FROM "Order" WHERE id = ${orderId} FOR UPDATE`
-        pidDelCandado = Number((await tx.$queryRaw<Array<{ pid: number }>>`SELECT pg_backend_pid() AS pid`)[0].pid)
-        avisarPuesto()
-        await tomada
-      },
-      { timeout: 30_000 },
-    )
-    const enFila = async () =>
-      Number(
-        (
-          await prisma.$queryRaw<Array<{ n: bigint }>>`
-            WITH RECURSIVE fila(pid) AS (
-              SELECT pid FROM pg_stat_activity WHERE ${pidDelCandado}::int = ANY(pg_blocking_pids(pid))
-              UNION
-              SELECT a.pid FROM pg_stat_activity a JOIN fila f ON f.pid = ANY(pg_blocking_pids(a.pid))
-            ) SELECT count(*) AS n FROM fila`
-        )[0].n,
-      )
-    const hasta = async (n: number) => {
-      for (let i = 0; i < 400 && (await enFila()) < n; i++) await pausa(25)
-      expect(await enFila()).toBeGreaterThanOrEqual(n)
-    }
-
-    // Otra operación tiene la cuenta tomada; llega el cobro en vivo y DETRÁS el reenvío de la misma llave.
-    await puesto
-    const vivo = pagar(orderId, staffA, { amount: 10000, tip: 0, idempotencyKey: llave }).then(r => r)
-    await hasta(1)
-    const cola = pagar(orderId, staffA, { amount: 10000, tip: 0, idempotencyKey: llave, isOfflineReplay: true }).then(r => r)
-    await hasta(2)
-    detener()
-    await candado
-
-    const [enVivo, deLaCola] = await Promise.all([vivo, cola])
-    expect([enVivo.status, enVivo.body]).toEqual([400, { message: 'Order is already paid' }])
-    expect([deLaCola.status, deLaCola.body]).toEqual([enVivo.status, enVivo.body])
     expect(await cobrosDe(orderId)).toEqual([100])
   })
 })

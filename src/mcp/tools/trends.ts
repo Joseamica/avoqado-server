@@ -1,3 +1,4 @@
+import { textoDePlanRequerido } from '../planGate'
 import { dondeHoraRealEntre } from '@/services/shared/horaRealDelAparato'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
@@ -43,14 +44,13 @@ export function registerTrendTools(server: McpServer, scope: McpScope) {
           ? { message: 'Total parcial: sólo incluye sucursales con permiso analytics:read y acceso a ADVANCED_REPORTS.' }
           : {}),
       },
+      // Codex b23 #9: el texto del plan se lee sólo cuando se va a negar (ninguna sucursal con acceso), no en cada consulta.
       error:
         readable.length === 0
           ? { ok: false, permissionDenied: true, error: 'No tienes permiso analytics:read en ninguna sucursal de esta conexión.' }
-          : {
-              ok: false,
-              planRequired: true,
-              error: 'Los reportes avanzados no están incluidos en el plan actual (requiere ADVANCED_REPORTS / plan PRO).',
-            },
+          : ids.length === 0
+            ? { ok: false, planRequired: true, error: await textoDePlanRequerido('ADVANCED_REPORTS', 'Los reportes avanzados') }
+            : null,
     }
   }
 

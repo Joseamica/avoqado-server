@@ -57,6 +57,7 @@ import {
   createTrialSubscriptions,
   createCustomerPortalSession,
   createPlanCheckoutSession,
+  versionDeFuncionesVigente,
   syncFeaturesToStripe,
   listPaymentMethods,
   detachPaymentMethod,
@@ -2159,6 +2160,8 @@ export async function createVenuePlanCheckoutSession(
       venueName: venue.name,
       venueSlug: venue.slug,
       trialEnd,
+      // Planes editables F2 (Task 9): sin cotización, entra con la vigente leída al abrir la sesión.
+      planFeaturesVersion: await versionDeFuncionesVigente(),
     })
   })
 
@@ -2214,26 +2217,34 @@ async function checkoutConLaOferta(args: {
     number: n,
   })
   await exigirNombreDelPlanAlDia(tier)
-  const checkoutUrl = await autorizarObligacionNueva(venueId, customerId, { tipo: 'PLAN', tier }, async tx => {
-    // Como en el paso 0 (ruling P8), la aceptación va antes que la versión.
-    await exigirSinAceptacionNueva(tx, venueId, aceptacionYaRevisada)
-    await exigirLaMismaCompra(tx, { venueId, tier, interval, versionNumber: n, trialEnd })
-    return createPlanCheckoutSession({
-      venueId,
-      customerId,
-      priceId: opcion.priceId,
-      interval,
-      tierCode,
-      successUrl: `${billingBase}?checkout=success${trialEnd ? '&sinCobroHoy=1' : ''}`,
-      cancelUrl: `${billingBase}?checkout=cancel`,
-      venueName: venue.name,
-      venueSlug: venue.slug,
-      trialEnd,
-      // B4 Task 2: la descripción de la suscripción en Stripe lleva el nombre de la versión citada.
-      planDisplayName: vigente.definition[tier].displayName,
-      extraMetadata: { planOfferVersion: String(n), planOfferPrecioDe: String(n) },
-    })
-  })
+  const checkoutUrl = await autorizarObligacionNueva(
+    venueId,
+    customerId,
+    { tipo: 'PLAN', tier },
+    async tx => {
+      // Como en el paso 0 (ruling P8), la aceptación va antes que la versión.
+      await exigirSinAceptacionNueva(tx, venueId, aceptacionYaRevisada)
+      await exigirLaMismaCompra(tx, { venueId, tier, interval, versionNumber: n, trialEnd })
+      return createPlanCheckoutSession({
+        venueId,
+        customerId,
+        priceId: opcion.priceId,
+        interval,
+        tierCode,
+        successUrl: `${billingBase}?checkout=success${trialEnd ? '&sinCobroHoy=1' : ''}`,
+        cancelUrl: `${billingBase}?checkout=cancel`,
+        venueName: venue.name,
+        venueSlug: venue.slug,
+        trialEnd,
+        // B4 Task 2: la descripción de la suscripción en Stripe lleva el nombre de la versión citada.
+        planDisplayName: vigente.definition[tier].displayName,
+        // Task 9: entra con la versión que cotizó (la del comprobante); nunca se relee la vigente (Codex r3 #1).
+        planFeaturesVersion: n,
+        extraMetadata: { planOfferVersion: String(n), planOfferPrecioDe: String(n) },
+      })
+    },
+    { versionDelPlan: n },
+  )
 
   logger.info('✅ Plan checkout session created', { venueId, venueName: venue.name, interval, tierCode, offerVersion: n })
   return checkoutUrl
@@ -2289,24 +2300,32 @@ async function checkoutDeLaAceptacion(args: {
     acceptanceId: aceptacion.id,
   })
   await exigirNombreDelPlanAlDia(tier)
-  const checkoutUrl = await autorizarObligacionNueva(venueId, customerId, { tipo: 'PLAN', tier }, async tx => {
-    await exigirLaMismaOpcion(tx, { version, venueId, tier, interval, trialEnd })
-    return createPlanCheckoutSession({
-      venueId,
-      customerId,
-      priceId: opcion.priceId,
-      interval,
-      tierCode,
-      successUrl: `${billingBase}?checkout=success${trialEnd ? '&sinCobroHoy=1' : ''}`,
-      cancelUrl: `${billingBase}?checkout=cancel`,
-      venueName: venue.name,
-      venueSlug: venue.slug,
-      trialEnd,
-      // B4 Task 2: la descripción de la suscripción en Stripe lleva el nombre de la versión aceptada.
-      planDisplayName: version.definition[tier].displayName,
-      extraMetadata: { planOfferVersion: String(n), planOfferPrecioDe: String(n), planAcceptanceId: aceptacion.id },
-    })
-  })
+  const checkoutUrl = await autorizarObligacionNueva(
+    venueId,
+    customerId,
+    { tipo: 'PLAN', tier },
+    async tx => {
+      await exigirLaMismaOpcion(tx, { version, venueId, tier, interval, trialEnd })
+      return createPlanCheckoutSession({
+        venueId,
+        customerId,
+        priceId: opcion.priceId,
+        interval,
+        tierCode,
+        successUrl: `${billingBase}?checkout=success${trialEnd ? '&sinCobroHoy=1' : ''}`,
+        cancelUrl: `${billingBase}?checkout=cancel`,
+        venueName: venue.name,
+        venueSlug: venue.slug,
+        trialEnd,
+        // B4 Task 2: la descripción de la suscripción en Stripe lleva el nombre de la versión aceptada.
+        planDisplayName: version.definition[tier].displayName,
+        // Task 9: entra con la versión ACEPTADA, aunque ya se haya publicado otra (Codex r3 #1).
+        planFeaturesVersion: n,
+        extraMetadata: { planOfferVersion: String(n), planOfferPrecioDe: String(n), planAcceptanceId: aceptacion.id },
+      })
+    },
+    { versionDelPlan: n },
+  )
 
   logger.info('✅ Plan checkout session created', {
     venueId,

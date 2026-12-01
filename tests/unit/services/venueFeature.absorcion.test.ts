@@ -13,6 +13,12 @@ jest.mock('../../../src/utils/prismaClient', () => ({
 }))
 jest.mock('../../../src/services/stripe.service', () => ({ cancelSubscription: jest.fn(), createTrialSubscriptions: jest.fn() }))
 jest.mock('../../../src/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
+// Planes editables F2, Task 12a: subir de plan lee la vigente (estricta y sin caché); esta suite prueba la regla con la v1.
+jest.mock('../../../src/services/access/repartosDeLaOferta', () => ({
+  __esModule: true,
+  repartosPublicados: async () => jest.requireActual('../../../src/services/access/repartoDePlanes').REPARTOS_V1,
+  olvidarRepartos: () => undefined,
+}))
 
 import { sueltasQueAbsorbeElPlan } from '../../../src/services/dashboard/venueFeature.dashboard.service'
 
