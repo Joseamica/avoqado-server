@@ -14,6 +14,7 @@
 
 import prisma from '../../utils/prismaClient'
 import { venueStartOfDay, venueEndOfDay, DEFAULT_TIMEZONE } from '../../utils/datetime'
+import { valesSinCobrar, type ValesSinCobrar } from '../shared/valesSinCobrar'
 
 export interface EndOfDaySummary {
   /** Venue-local day boundaries, as ISO instants. */
@@ -40,6 +41,12 @@ export interface EndOfDaySummary {
    * reconstruye el esperado del cajón (conteo ciego).
    */
   cashRounding?: number
+  /**
+   * Vales por área emitidos en el día (`from`..`to`, día del negocio) que nadie cobró (aditivo, hz:ddfcd1d0:D2). Sólo
+   * viaja si el negocio tiene los vales por área prendidos; con vales y ninguno pendiente viaja con `count: 0`.
+   * NO entra en `readyToClose`: avisa, no bloquea, y las apps viejas (que no lo leen) siguen igual.
+   */
+  unpaidAreaTickets?: ValesSinCobrar
 }
 
 function toCents(value: any): number {
@@ -55,7 +62,7 @@ export async function getEndOfDaySummary(venueId: string, referenceDate?: Date, 
   const from = venueStartOfDay(timezone, referenceDate)
   const to = venueEndOfDay(timezone, referenceDate)
 
-  const [payments, openOrders, openDrawers, clockedIn] = await Promise.all([
+  const [payments, openOrders, openDrawers, clockedIn, vales] = await Promise.all([
     prisma.payment.findMany({
       where: { venueId, status: 'COMPLETED', createdAt: { gte: from, lte: to } },
       select: { method: true, amount: true, tipAmount: true, cashRoundingAmount: true },
@@ -81,6 +88,8 @@ export async function getEndOfDaySummary(venueId: string, referenceDate?: Date, 
         staff: { select: { firstName: true, lastName: true } },
       },
     }),
+    // El MISMO día del negocio que las ventas de arriba. null = el negocio no usa vales por área.
+    valesSinCobrar(venueId, from, to),
   ])
 
   // Sales by tender (amount + tip; refunds ride as negative COMPLETED rows).
@@ -129,5 +138,6 @@ export async function getEndOfDaySummary(venueId: string, referenceDate?: Date, 
     })),
     readyToClose: openOrders.length === 0 && openDrawers.length === 0 && clockedIn.length === 0,
     ...(incluirRedondeo ? { cashRounding: roundingCents / 100 } : {}),
+    ...(vales ? { unpaidAreaTickets: vales } : {}),
   }
 }
