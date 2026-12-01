@@ -277,6 +277,7 @@ describe('hardDeleteTeamMember — future commitment safety', () => {
     prismaMock.milestoneAchievement.deleteMany.mockReset().mockResolvedValue({ count: 3 })
     prismaMock.commissionOverride.deleteMany.mockReset().mockResolvedValue({ count: 4 })
     prismaMock.staffVenue.delete.mockReset().mockResolvedValue({ id: TEAM_MEMBER_ID })
+    prismaMock.activityLog.create.mockReset().mockResolvedValue({ id: 'log-1' } as any)
     prismaMock.staff.delete.mockReset()
     prismaMock.productStaff.findMany.mockReset()
     prismaMock.staffSchedule.findFirst.mockReset()
@@ -538,6 +539,67 @@ describe('hardDeleteTeamMember — future commitment safety', () => {
  * dueño hacen falta las mismas dos guardas que ya protegían la baja suave, porque
  * ahora sí hay alguien con motivo para borrar a un par.
  */
+describe('hardDeleteTeamMember — el rastro del borrado (hz:3642d917:D7)', () => {
+  beforeEach(() => {
+    prismaMock.$transaction.mockReset().mockImplementation(async (callback: any) => callback(prismaMock))
+    prismaMock.$queryRaw.mockReset().mockResolvedValue([{ id: TEAM_MEMBER_ID, staffId: STAFF_ID }])
+    prismaMock.reservation.findFirst.mockReset().mockResolvedValue(null)
+    prismaMock.classSession.findFirst.mockReset().mockResolvedValue(null)
+    prismaMock.slotHold.findMany.mockReset().mockResolvedValue([])
+    prismaMock.commissionOverride.deleteMany.mockReset().mockResolvedValue({ count: 0 })
+    prismaMock.staffVenue.delete.mockReset().mockResolvedValue({ id: TEAM_MEMBER_ID })
+    prismaMock.activityLog.create.mockReset().mockResolvedValue({ id: 'log-1' } as any)
+    lockAppointmentVenueMock.mockReset().mockResolvedValue(undefined)
+  })
+
+  it('🔴 lo escribe DENTRO de la transacción, después de borrar la membresía, con la persona en `data.staffId`', async () => {
+    const orden: string[] = []
+    // Codex r2 #2: «dentro» se prueba viendo que el rastro se escribe ANTES de que la transacción termine (no justo después).
+    prismaMock.$transaction.mockImplementation(async (callback: any) => {
+      const resultado = await callback(prismaMock)
+      orden.push('la transacción se confirma')
+      return resultado
+    })
+    prismaMock.staffVenue.delete.mockImplementation((async () => {
+      orden.push('borra la membresía')
+      return { id: TEAM_MEMBER_ID }
+    }) as any)
+    prismaMock.activityLog.create.mockImplementation((async () => {
+      orden.push('escribe el rastro')
+      return { id: 'log-1' }
+    }) as any)
+
+    await hardDeleteTeamMember(VENUE_ID, TEAM_MEMBER_ID, true, 'actor-1')
+
+    expect(orden).toEqual(['borra la membresía', 'escribe el rastro', 'la transacción se confirma'])
+    expect(prismaMock.activityLog.create).toHaveBeenCalledTimes(1)
+    expect(prismaMock.activityLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        staffId: 'actor-1',
+        venueId: VENUE_ID,
+        action: 'TEAM_MEMBER_HARD_DELETED',
+        entity: 'StaffVenue',
+        entityId: TEAM_MEMBER_ID,
+        data: expect.objectContaining({ staffId: STAFF_ID }),
+      }),
+    })
+  })
+
+  it('🔴 si el rastro no se puede escribir, el borrado NO se confirma: el error sale de DENTRO de la transacción', async () => {
+    const sinBitacora = new Error('no se pudo escribir la bitácora')
+    prismaMock.activityLog.create.mockRejectedValue(sinBitacora)
+    let seConfirmo = false
+    prismaMock.$transaction.mockImplementation(async (callback: any) => {
+      const resultado = await callback(prismaMock) // si el rastro falla aquí dentro, la base deshace el borrado
+      seConfirmo = true
+      return resultado
+    })
+
+    await expect(hardDeleteTeamMember(VENUE_ID, TEAM_MEMBER_ID, true, 'actor-1')).rejects.toBe(sinBitacora)
+    expect(seConfirmo).toBe(false)
+  })
+})
+
 describe('hardDeleteTeamMember — guardas al abrirlo al OWNER', () => {
   beforeEach(() => {
     prismaMock.$transaction.mockReset().mockImplementation(async (callback: any) => callback(prismaMock))
@@ -551,6 +613,7 @@ describe('hardDeleteTeamMember — guardas al abrirlo al OWNER', () => {
     prismaMock.milestoneAchievement.deleteMany.mockReset().mockResolvedValue({ count: 0 })
     prismaMock.commissionOverride.deleteMany.mockReset().mockResolvedValue({ count: 0 })
     prismaMock.staffVenue.delete.mockReset().mockResolvedValue({ id: TEAM_MEMBER_ID })
+    prismaMock.activityLog.create.mockReset().mockResolvedValue({ id: 'log-1' } as any)
     prismaMock.staff.delete.mockReset()
     lockAppointmentVenueMock.mockReset().mockResolvedValue(undefined)
     loggerInfoMock.mockReset()
