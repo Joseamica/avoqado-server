@@ -4,9 +4,13 @@
  * versión entró el negocio y, después de prender la edición, conservaría lo que no compró (o perdería lo que sí).
  *
  * Busca en `src/` cada llamada que crea o cambia una suscripción (`subscriptions.create|update`, `subscriptionItems.*`,
- * `subscriptionSchedules.create|update`, `checkout.sessions.create`). Cada una está en una función que escribe la versión
- * (`metadataDeFunciones(` o `planFeaturesVersion`) o en la lista de abajo, con la razón de por qué no es de un plan. Una llamada
- * nueva falla aquí hasta que alguien decida de cuál de las dos es.
+ * `subscriptionSchedules.create|update`, `checkout.sessions.create`). Cada una está en una función que escribe la versión con
+ * `metadataDeFunciones(` o en la lista de abajo, con la razón de por qué no es de un plan. Una llamada nueva falla aquí hasta que
+ * alguien decida de cuál de las dos es.
+ *
+ * La marca es SÓLO la llamada: el texto de una función llega hasta la siguiente `function`, y en medio puede haber una interfaz
+ * con un campo `planFeaturesVersion` (pasaba con `createTrialSubscriptions` y `CreatePlanSubscriptionInput`) que haría pasar a un
+ * creador que ya no la escribe.
  */
 import * as fs from 'fs'
 import * as path from 'path'
@@ -14,7 +18,7 @@ import * as path from 'path'
 const RAIZ = path.resolve(__dirname, '../../..')
 const LLAMADA =
   /\b(?:subscriptions\.(?:create|update)|subscriptionItems\.(?:create|update)|subscriptionSchedules\.(?:create|update)|checkout\.sessions\.create)\s*\(/g
-const MARCA = /\bmetadataDeFunciones\s*\(|\bplanFeaturesVersion\b/
+const MARCA = /\bmetadataDeFunciones\s*\(/
 const FUNCION = /^(?:export\s+)?(?:async\s+)?function\s+(\w+)/gm
 const FUNCION_SIGUIENTE = /^(?:export\s+)?(?:async\s+)?function\s+\w+/m
 
@@ -75,18 +79,14 @@ describe('🔴 toda suscripción de plan lleva planFeaturesVersion', () => {
 
   const STRIPE = 'src/services/stripe.service.ts'
   it.each(['createPlanSubscription', 'createPlanCheckoutSession', 'updateSubscriptionPrice', 'createTrialSubscriptions'])(
-    'la guardia falla si se quita de %s',
+    'la guardia falla si se quita la llamada a metadataDeFunciones de %s',
     funcion => {
       const texto = TODAS.find(t => t.archivo === STRIPE)!.texto
       const inicio = texto.search(new RegExp(`^export async function ${funcion}\\b`, 'm'))
       const fin = texto.slice(inicio + 1).search(FUNCION_SIGUIENTE) + inicio + 1
+      // Sólo se quita la llamada; el resto (también un campo `planFeaturesVersion` que caiga en el tramo) queda igual.
       const sinVersion =
-        texto.slice(0, inicio) +
-        texto
-          .slice(inicio, fin)
-          .replace(/metadataDeFunciones\s*\(/g, 'otraMetadata(')
-          .replace(/planFeaturesVersion/g, 'otraClave') +
-        texto.slice(fin)
+        texto.slice(0, inicio) + texto.slice(inicio, fin).replace(/metadataDeFunciones\s*\(/g, 'otraMetadata(') + texto.slice(fin)
 
       expect(violaciones(STRIPE, texto)).toEqual([])
       expect(violaciones(STRIPE, sinVersion)).toEqual([`${STRIPE}#${funcion}`])
