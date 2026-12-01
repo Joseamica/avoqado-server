@@ -1240,7 +1240,13 @@ describe('issueInvoiceSchema — el formulario genérico no puede producir líne
 
 describe('fetchPlatformCfdiZip — el PDF y el XML en un solo .zip', () => {
   it('trae los dos archivos con el nombre de la factura y se llama igual que ella', async () => {
-    prismaMock.platformCfdi.findUnique.mockResolvedValue({ id: 'c1', facturapiId: 'fa1', platformEmisorId: 'em1', serie: 'A', folio: '118' })
+    prismaMock.platformCfdi.findUnique.mockResolvedValue({
+      id: 'c1',
+      facturapiId: 'fa1',
+      platformEmisorId: 'em1',
+      serie: 'A',
+      folio: '118',
+    })
     prismaMock.platformEmisor.findUnique.mockResolvedValue(ACTIVE_EMISOR)
     mockResolve.mockReturnValue({
       downloadPdf: jest.fn().mockResolvedValue(Buffer.from('%PDF-1')),

@@ -8,7 +8,12 @@
  */
 import Facturapi from 'facturapi'
 import { resolveFacturapiKey } from '@/services/fiscal/fiscalProvider.factory'
-import { searchSatCatalog, SatCatalogUnavailableError, type SatCatalogItem, type SatCatalogType } from '@/services/fiscal/satCatalogLookup.service'
+import {
+  searchSatCatalog,
+  SatCatalogUnavailableError,
+  type SatCatalogItem,
+  type SatCatalogType,
+} from '@/services/fiscal/satCatalogLookup.service'
 import { getActivePlatformEmisor, PlatformBillingError } from './platformEmisor.service'
 
 type CatalogClient = Pick<Facturapi, 'catalogs'>
