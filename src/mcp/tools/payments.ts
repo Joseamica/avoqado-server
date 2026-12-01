@@ -4,10 +4,12 @@ import { PaymentMethod, PaymentSource, PaymentType, Prisma, TransactionStatus } 
 import { fromZonedTime } from 'date-fns-tz'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
-import { venueStartOfDay, venueEndOfDay } from '@/utils/datetime'
+import { venueStartOfDay, venueEndOfDay, parseDbDateRange } from '@/utils/datetime'
 import { venueDayKey } from '@/utils/venueDateKeys'
 import { findPaymentsByAmount, invoiceStateOfOrders } from '@/services/dashboard/paymentByAmount.dashboard.service'
 import { sumsLegacyQrPayments } from '@/services/legacy/qrPayments.legacy.service'
+import { paymentsSqlScope } from '@/services/dashboard/paymentSummary.dashboard.service'
+import { aparatoVisto } from '@/services/dashboard/payment.dashboard.service'
 import { fmtTime } from '@/services/support/data/format'
 import { planGateMessage } from '../planGate'
 import type { McpScope } from '../scope'
@@ -293,6 +295,97 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
               }
             : {}),
         },
+      })
+    },
+  )
+
+  server.tool(
+    'payments_by_device',
+    'How much each device took in a venue you can access, over a date range (default last 7 days): one row per payment terminal (TPV) or POS tablet/PC, plus `noDevice` for payments that did not come through a device of this venue (payment links, the dashboard, POS sales recorded before the device field existed, a deleted device). A card charge sent from the POS to a terminal counts on the TERMINAL that read the card; a refund counts on the device where it was recorded (a dashboard refund in `noDevice`). Per device, `byTab` gives the SAME figures as the dashboard Payments page cards for that date range filtered ONLY by «Aparato» (no method, source, waiter, account, search or amount filters), one entry per tab: `all`, `completed`, `pending`, `refunded`, each with `count`, `totalCollected` (amount + tips; modern refunds are negative rows) and `netSales` (amount only). A device moved to another venue comes back with `name: null` and `movedToAnotherVenue: true`. The legacy QR bridge is not included. Answers "¿cuánto vendió la terminal 2?", "¿qué caja cobró más?". Pass venueId; optionally fromDate/toDate (YYYY-MM-DD, venue-local, toDate inclusive).',
+    {
+      venueId: z.string().describe('Venue whose payments to read (must be in your scope)'),
+      fromDate: z.string().optional().describe('Start date YYYY-MM-DD (default: 7 days ago)'),
+      toDate: z.string().optional().describe('End date YYYY-MM-DD, inclusive (default: today)'),
+    },
+    async ({ venueId, fromDate, toDate }) => {
+      guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
+      guard.requirePermission('payments:read', venueId) // la misma puerta que la página Pagos
+      const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
+      const tz = venue?.timezone || 'America/Mexico_City'
+      // Días del calendario del negocio (y 400 para una fecha irreal): el mismo ayudante que las demás herramientas.
+      const { from: start, to: end } = parseDbDateRange(fromDate, toDate, tz, 7)
+
+      // El aparato de un cobro: el de la TPV (`terminalId`) o el del POS por su uid EN ESTE negocio; si no, ninguno. Es la
+      // misma regla que el filtro «Aparato» de Pagos (`aparatosWhere`). Mismo alcance base que la página (`paymentsSqlScope`),
+      // y las pestañas con la misma regla que el DASHBOARD (`paymentTabOfRow`).
+      const rows = await prisma.$queryRaw<Array<{ deviceId: string | null; tab: string; count: number; amount: unknown; tips: unknown }>>`
+        SELECT COALESCE(p."terminalId", t."id") AS "deviceId",
+               CASE WHEN p."type"::text = 'REFUND' OR p."status"::text = 'REFUNDED' THEN 'refunded'
+                    WHEN p."status"::text = 'COMPLETED' THEN 'completed'
+                    WHEN p."status"::text IN ('PENDING', 'PROCESSING') THEN 'pending'
+                    ELSE 'other' END AS "tab",
+               COUNT(*)::int AS "count",
+               COALESCE(SUM(p."amount"), 0) AS "amount",
+               COALESCE(SUM(p."tipAmount"), 0) AS "tips"
+        FROM "Payment" p
+        LEFT JOIN "Terminal" t ON t."venueId" = p."venueId" AND t."deviceUid" = p."createdByDeviceUid"
+        WHERE ${paymentsSqlScope(venueId, { startDate: start.toISOString(), endDate: end.toISOString() })}
+        GROUP BY 1, 2
+      `
+      const ids = Array.from(new Set(rows.map(r => r.deviceId).filter((id): id is string => Boolean(id))))
+      const terminales =
+        ids.length > 0
+          ? await prisma.terminal.findMany({
+              where: { id: { in: ids } },
+              select: { id: true, name: true, type: true, venueId: true },
+              take: ids.length,
+            })
+          : []
+      const porId = new Map(terminales.map(t => [t.id, t]))
+
+      type Cifras = { count: number; totalCollected: number; netSales: number }
+      type PorPestana = Record<'all' | 'completed' | 'pending' | 'refunded', Cifras>
+      const vacia = (): PorPestana => ({
+        all: { count: 0, totalCollected: 0, netSales: 0 },
+        completed: { count: 0, totalCollected: 0, netSales: 0 },
+        pending: { count: 0, totalCollected: 0, netSales: 0 },
+        refunded: { count: 0, totalCollected: 0, netSales: 0 },
+      })
+      const sumar = (c: Cifras, count: number, amount: number, tips: number): Cifras => ({
+        count: c.count + count,
+        totalCollected: round2(c.totalCollected + amount + tips),
+        netSales: round2(c.netSales + amount),
+      })
+      const porAparato = new Map<string | null, PorPestana>()
+      for (const r of rows) {
+        const f = porAparato.get(r.deviceId) ?? vacia()
+        const amount = Number(r.amount) || 0
+        const tips = Number(r.tips) || 0
+        f.all = sumar(f.all, r.count, amount, tips) // «Todos» lo cuenta todo, como la pestaña (FAILED incluido)
+        if (r.tab !== 'other') f[r.tab as keyof PorPestana] = sumar(f[r.tab as keyof PorPestana], r.count, amount, tips)
+        porAparato.set(r.deviceId, f)
+      }
+      const devices = Array.from(porAparato.entries())
+        .filter(([id]) => id !== null)
+        .map(([id, byTab]) => {
+          const t = porId.get(id as string)
+          // Una terminal ya trasladada a otro negocio sale sin nombre (`movedToAnotherVenue`): no se enseña el de allá.
+          const visto = t ? aparatoVisto(venueId, t) : { id: id as string, name: null }
+          return {
+            deviceId: id,
+            name: visto.name,
+            type: t?.type ?? null,
+            ...(t && t.venueId !== venueId ? { movedToAnotherVenue: true } : {}),
+            byTab,
+          }
+        })
+        .sort((a, b) => b.byTab.completed.totalCollected - a.byTab.completed.totalCollected)
+
+      return text({
+        venueId,
+        window: { from: start.toISOString(), to: end.toISOString(), timezone: tz },
+        devices,
+        noDevice: porAparato.get(null) ?? vacia(),
       })
     },
   )
