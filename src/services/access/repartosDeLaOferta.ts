@@ -15,7 +15,14 @@ import { Prisma } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 import { ofertaRota, planOfferDefinition, repartoDeDefinicion } from '../billing/planOffer'
-import { REPARTO_V1, REPARTOS_V1, type RepartoDePlanes, type Repartos, type VersionPublicada } from './repartoDePlanes'
+import {
+  REPARTO_V1,
+  REPARTOS_V1,
+  repartoVigente,
+  type RepartoDePlanes,
+  type Repartos,
+  type VersionPublicada,
+} from './repartoDePlanes'
 
 const TTL_MS = 30_000
 /** Las versiones se publican una por una a mano: pasar de aquí es un error, no una página más. */
@@ -44,6 +51,11 @@ export async function repartosPublicados(o: { sinCache?: boolean; estricto?: boo
   const l = o.sinCache ? await leerYGuardar() : cache && cache.hasta > Date.now() ? cache : await compartida()
   if (o.estricto && l.rota) throw ofertaRota(l.rota.versionId, l.rota.motivo)
   return l.valor
+}
+
+/** El reparto de la vigente para MOSTRAR (catálogo, lista de precios): no estricto, nunca lanza por una versión dañada. */
+export async function repartoDeLaVigente(): Promise<RepartoDePlanes> {
+  return repartoVigente(await repartosPublicados())
 }
 
 /** Lee y guarda en la caché SÓLO si nadie la tiró mientras tanto (una lectura vieja no pisa a una nueva). */

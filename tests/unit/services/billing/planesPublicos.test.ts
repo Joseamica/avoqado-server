@@ -16,8 +16,9 @@ describe('planesPublicos', () => {
   it('sin puntero: el respaldo de hoy y offerVersion null', async () => {
     const r = await planesPublicos()
     expect(r.offerVersion).toBeNull()
-    expect(r.FREE).toEqual({ displayName: 'Gratis' })
+    expect(r.FREE).toEqual({ displayName: 'Gratis', features: [] })
     expect(r.PRO).toEqual({
+      features: expect.any(Array),
       displayName: 'Pro',
       onSale: true,
       requiresCard: true,

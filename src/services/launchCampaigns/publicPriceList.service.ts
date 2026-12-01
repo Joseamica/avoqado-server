@@ -2,6 +2,8 @@ import { FEATURE_CATALOG, FEATURE_CATEGORIES, RETIRADAS_DE_LA_VENTA, type Featur
 import logger from '@/config/logger'
 import { BadRequestError, ConflictError } from '@/errors/AppError'
 import { FREE_TIER_CODES } from '@/services/access/basePlan.service'
+import { CODIGOS_EDITABLES, type RepartoDePlanes } from '@/services/access/repartoDePlanes'
+import { repartoDeLaVigente } from '@/services/access/repartosDeLaOferta'
 import { versionQueCobra, type OfertaVigente } from '@/services/billing/planOffer'
 import { planPagadoPublico, type PrecioPublico } from '@/services/billing/planesPublicos'
 import prisma from '@/utils/prismaClient'
@@ -96,8 +98,10 @@ const TIERS: PlanTier[] = ['PRO', 'PREMIUM']
 const cents = (price: number) => Math.round(price * 100)
 
 /** From the catalog entry, not `notEditableReason`: there a code-less BASE_* entry reads SYSTEM before FREE. */
-function kindOf(entry: FeatureCatalogEntry): PublicKind {
+function kindOf(entry: FeatureCatalogEntry, reparto: RepartoDePlanes): PublicKind {
   if (entry.offering === 'CONTACT') return 'SE_COTIZA'
+  // Un editable es INCLUIDO sólo si la vigente lo da en Gratis (sea cual sea lo que diga su ficha).
+  if (entry.featureCode && CODIGOS_EDITABLES.includes(entry.featureCode)) return reparto.FREE.includes(entry.featureCode) ? 'INCLUIDO' : 'SUELTA'
   if (entry.minimumTier === 'FREE' || entry.offering === 'INCLUDED') return 'INCLUIDO'
   if (entry.featureCode && (FREE_TIER_CODES as readonly string[]).includes(entry.featureCode)) return 'INCLUIDO'
   return 'SUELTA'
@@ -205,7 +209,8 @@ export async function getPublicPriceList(): Promise<PublicPriceList> {
   // Planes editables (B2, Task 10): con una versión del editor los planes salen de una sola foto de ella; las funciones sueltas, del
   // tablero. Sin ella (o si leer la oferta falla), todo del tablero, como hoy.
   const vigente = await versionDelEditorSinRomper()
-  const [board, composition, deLaVersion] = await Promise.all([
+  const [reparto, board, composition, deLaVersion] = await Promise.all([
+    repartoDeLaVigente(),
     listPriceBoard(),
     vigente ? null : publishedPlanCodes(),
     vigente ? planesDeLaVersion(vigente) : null,
@@ -223,7 +228,7 @@ export async function getPublicPriceList(): Promise<PublicPriceList> {
   const features = FEATURE_CATALOG.filter(entry => !RETIRADAS_DE_LA_VENTA.includes(entry.id))
     .sort((a, b) => order(a.category) - order(b.category))
     .flatMap((entry): PublicFeature[] => {
-      const kind = kindOf(entry)
+      const kind = kindOf(entry, reparto)
       const price = kind === 'SUELTA' ? onSale.get(`FEATURE:${entry.featureCode ?? entry.id}`) : null
       if (price === undefined) return [] // paused or without a price: not for sale loose today
       return [
@@ -237,7 +242,13 @@ export async function getPublicPriceList(): Promise<PublicPriceList> {
           requires: entry.featureCode ? [...(HYBRID_DEPENDENCIES[entry.featureCode] ?? [])] : [],
           kind,
           price,
-          includedIn: plans.filter(p => entry.featureCode && foto.composition.get(p.tier)?.has(entry.featureCode)).map(p => p.tier),
+          includedIn: plans
+            .filter(p =>
+              entry.featureCode && CODIGOS_EDITABLES.includes(entry.featureCode)
+                ? reparto[p.tier].includes(entry.featureCode)
+                : entry.featureCode && foto.composition.get(p.tier)?.has(entry.featureCode),
+            )
+            .map(p => p.tier),
         },
       ]
     })

@@ -311,3 +311,8 @@ export function planMinimoDe(reparto: RepartoDePlanes, code: string): PlanTier |
   for (const t of ['FREE', 'PRO', 'PREMIUM'] as const) if (reparto[t].includes(code)) return t
   return null
 }
+
+/** El plan mínimo de CADA editable en `reparto`; 'NONE' = ningún plan lo trae (la app no cae a su mapa fijo). */
+export function planMinimoDeCadaEditable(reparto: RepartoDePlanes): Record<string, PlanTier | 'NONE'> {
+  return Object.fromEntries(CODIGOS_EDITABLES.map(c => [c, planMinimoDe(reparto, c) ?? 'NONE']))
+}

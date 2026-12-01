@@ -10,7 +10,10 @@
  * guardan los ids en `null` y siguen como hoy.
  */
 import type { Prisma, PrismaClient } from '@prisma/client'
-import { ofertaRota, ofertaVigente, type PlanPagadoDeLaVersion, type PrecioDeLaVersion } from './planOffer'
+import { FEATURE_CATALOG, type FeatureCatalogEntry } from '@/config/featureCatalog'
+import { DESTACADAS_POR_GIRO, type GiroDestacado } from '@/config/destacadasPorGiro'
+import { CODIGOS_EDITABLES } from '@/services/access/repartoDePlanes'
+import { ofertaRota, ofertaVigente, repartoDeDefinicion, type PlanPagadoDeLaVersion, type PrecioDeLaVersion } from './planOffer'
 
 type Db = Prisma.TransactionClient | PrismaClient
 
@@ -24,6 +27,8 @@ export interface PlanPagadoPublico {
   onSale: boolean
   requiresCard: boolean
   trialDays: number
+  /** Funciones que trae el plan en la vigente (códigos editables). */
+  features?: string[]
   monthly: PrecioPublico
   annual: PrecioPublico
 }
@@ -31,10 +36,18 @@ export interface PlanPagadoPublico {
 export interface PlanesPublicos {
   /** Número de la vigente SÓLO si la publicó el editor (≥ 2); `null` con la v1, el respaldo o sin versiones. */
   offerVersion: number | null
-  FREE: { displayName: string }
+  FREE: { displayName: string; features?: string[] }
   PRO: PlanPagadoPublico
   PREMIUM: PlanPagadoPublico
+  /** Nombre en es/en/fr de cada función editable. */
+  featureNames?: Record<string, FeatureCatalogEntry['names']>
+  /** Funciones destacadas por giro, en el orden de las viñetas de la página de precios. */
+  destacadasPorGiro?: Record<GiroDestacado, string[]>
 }
+
+const NOMBRES_EDITABLES: Record<string, FeatureCatalogEntry['names']> = Object.fromEntries(
+  FEATURE_CATALOG.flatMap(e => (e.featureCode && CODIGOS_EDITABLES.includes(e.featureCode) ? [[e.featureCode, { ...e.names }]] : [])),
+)
 
 const precio = (p: PrecioDeLaVersion): PrecioPublico => ({ netCents: p.netCents, grossCents: p.grossCents })
 
@@ -59,10 +72,14 @@ export async function planesPublicos(db?: Db): Promise<PlanesPublicos> {
         throw ofertaRota(vigente.versionId as string, `la vigente en venta no trae el precio de Stripe de ${tier}`)
     }
   }
+  // Las listas salen de la MISMA definición que los precios: nunca de dos versiones distintas.
+  const reparto = repartoDeDefinicion(definition)
   return {
     offerVersion: !vigente.respaldo && vigente.number >= 2 ? vigente.number : null,
-    FREE: { displayName: definition.FREE.displayName },
-    PRO: planPagadoPublico(definition.PRO),
-    PREMIUM: planPagadoPublico(definition.PREMIUM),
+    FREE: { displayName: definition.FREE.displayName, features: [...reparto.FREE] },
+    PRO: { ...planPagadoPublico(definition.PRO), features: [...reparto.PRO] },
+    PREMIUM: { ...planPagadoPublico(definition.PREMIUM), features: [...reparto.PREMIUM] },
+    featureNames: NOMBRES_EDITABLES,
+    destacadasPorGiro: Object.fromEntries(Object.entries(DESTACADAS_POR_GIRO).map(([g, c]) => [g, [...c]])) as Record<GiroDestacado, string[]>,
   }
 }

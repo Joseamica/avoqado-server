@@ -7,6 +7,7 @@ import { grantedCapabilityCodes, hasCapabilityGrant, venuesWithCapabilityGrant }
 import { esperarTodas } from '@/services/customer-display/pollWork' // PURO y sin imports: no arrastra nada
 import { daAcceso, ventanaDeAccesoWhere, type FilaConVentana } from './ventanaDeAcceso'
 import { repartosPublicados } from './repartosDeLaOferta'
+import { nombresDeLosPlanes } from '@/services/billing/nombresDeLosPlanes'
 import {
   PAID_PLAN_TIER_CODES,
   PREMIUM_ONLY_CODES,
@@ -18,9 +19,11 @@ import {
   elPlanConcede,
   elPlanIncluye,
   repartoVigente,
+  planMinimoDeCadaEditable,
   ultimaQueLoTrae,
   versionEn,
   type BaseTier,
+  type PlanTier,
   type PlanDelNegocio,
   type Repartos,
 } from './repartoDePlanes'
@@ -316,6 +319,10 @@ export interface VenuePlanInfo {
   accessSchemaVersion?: 1
   accessObservedAt?: string
   commercialPlanTier?: 'PRO' | 'PREMIUM' | null
+  /** Plan más bajo que trae cada función editable en la vigente; 'NONE' = ningún plan (la app no cae a su mapa fijo). */
+  planFeatureTiers?: Record<string, PlanTier | 'NONE'>
+  /** Nombre de cada plan en la vigente. */
+  planNames?: Record<PlanTier, string>
 }
 
 /**
@@ -372,8 +379,9 @@ export async function getVenuePlanInfo(venueId: string, o: { esperarTodasLasRama
       select: { planTier: true },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     }),
+    nombresDeLosPlanes(),
   ] as const
-  const [commercialTier, venue, individualCodes, { plan, repartos }, billingPlan] = await (o.esperarTodasLasRamas
+  const [commercialTier, venue, individualCodes, { plan, repartos }, billingPlan, planNames] = await (o.esperarTodasLasRamas
     ? esperarTodas(ramas)
     : Promise.all(ramas))
   const legacyTier = tierMasAlto(plan.legacy)
@@ -387,7 +395,9 @@ export async function getVenuePlanInfo(venueId: string, o: { esperarTodasLasRama
   ].sort()
   const tier = legacyTier === 'PREMIUM' || commercialTier === 'PREMIUM' ? 'PREMIUM' : (legacyTier ?? commercialTier ?? 'FREE')
   const commercialPlanTier = billingPlan?.planTier === 'PRO' || billingPlan?.planTier === 'PREMIUM' ? billingPlan.planTier : null
-  return { tier, grandfathered, exempt, grantedFeatureCodes, accessSchemaVersion: 1, accessObservedAt, commercialPlanTier }
+  const vigente = repartoVigente(repartos)
+  const planFeatureTiers = planMinimoDeCadaEditable(vigente)
+  return { tier, grandfathered, exempt, grantedFeatureCodes, accessSchemaVersion: 1, accessObservedAt, commercialPlanTier, planFeatureTiers, planNames }
 }
 
 /**

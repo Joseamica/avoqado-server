@@ -5,6 +5,7 @@ import type { FeatureGridOffer } from '@/services/launchCampaigns/hybridFeatureG
 const tier = jest.fn()
 const granted = jest.fn()
 const bestOffers = jest.fn()
+let repartosDePrueba: unknown = null
 jest.mock('@/services/access/basePlan.service', () => ({
   ...jest.requireActual('@/services/access/basePlan.service'),
   // `tier` simula el plan legacy del negocio (PRO, PREMIUM o null) como una fila PLAN_* activa.
@@ -12,7 +13,7 @@ jest.mock('@/services/access/basePlan.service', () => ({
     const t = await tier(...args)
     return {
       plan: { legacy: t ? [t] : [], campana: [], pagadas: [] },
-      repartos: jest.requireActual('@/services/access/repartoDePlanes').REPARTOS_V1,
+      repartos: repartosDePrueba ?? jest.requireActual('@/services/access/repartoDePlanes').REPARTOS_V1,
     }
   },
   getVenueGrantedFeatureCodes: (...args: unknown[]) => granted(...args),
@@ -54,6 +55,7 @@ beforeEach(() => {
     organization: { id: 'org', createdAt: orgCreatedAt, seatCapExempt: false },
   })
   prismaMock.capabilityGrant.findMany.mockResolvedValue([])
+  repartosDePrueba = null
   tier.mockReset().mockResolvedValue(null)
   granted.mockReset().mockResolvedValue([])
   bestOffers.mockReset().mockResolvedValue(offers([]))
@@ -63,6 +65,18 @@ afterEach(() => {
 })
 
 describe('feature grid', () => {
+  it('Task 11: el minimumTier de un editable sale de la vigente (null si ningún plan lo trae)', async () => {
+    const v1 = jest.requireActual('@/services/access/repartoDePlanes').REPARTO_V1
+    const sin = (l: readonly string[], ...c: string[]) => l.filter(x => !c.includes(x))
+    const v3 = { FREE: ['RESERVATIONS'], PRO: sin(v1.PRO, 'PROMOTIONS', 'DEVICE_MENUS'), PREMIUM: sin(v1.PREMIUM, 'DEVICE_MENUS') }
+    repartosDePrueba = { vigente: 3, versiones: [{ numero: 3, publicadaEn: null, reparto: v3 }] }
+    const grid = await getHybridFeatureGrid('venue')
+    expect(entry(grid, 'RESERVATIONS').minimumTier).toBe('FREE')
+    expect(entry(grid, 'PROMOTIONS').minimumTier).toBe('PREMIUM')
+    expect(entry(grid, 'DEVICE_MENUS').minimumTier).toBeNull()
+    expect(entry(grid, 'CFDI').minimumTier).toBe('PREMIUM')
+  })
+
   it('lists the 46 catalog entries still on sale, in catalog order', async () => {
     const grid = await getHybridFeatureGrid('venue')
     expect(grid.entries.map(e => e.id)).toEqual(FEATURE_CATALOG.map(e => e.id).filter(id => id !== 'BANKING_HUB'))
