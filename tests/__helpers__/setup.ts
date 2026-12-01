@@ -625,8 +625,11 @@ const prismaMock: any = {
 // Add $transaction after the object is created to avoid circular reference
 prismaMock.$transaction = jest.fn((callback: any) => callback(prismaMock))
 
-// Add $queryRaw for raw SQL queries
-prismaMock.$queryRaw = jest.fn()
+// Add $queryRaw for raw SQL queries. Planes editables F2: `repartosPublicados` lee las versiones publicadas y el puntero en UNA
+// sentencia (`$queryRaw`); por default no hay ninguna (= la v1 de siempre). Sólo reconoce ESA consulta: cualquier otra sigue
+// sin default, como antes.
+const esLecturaDeVersiones = (sql: any) => typeof sql?.text === 'string' && sql.text.includes('FROM "PlanOfferVersion" v')
+prismaMock.$queryRaw = jest.fn((sql: any) => (esLecturaDeVersiones(sql) ? Promise.resolve([]) : undefined))
 
 // Set safe default return values for mocks that are frequently queried
 prismaMock.productModifierGroup.findMany.mockResolvedValue([])

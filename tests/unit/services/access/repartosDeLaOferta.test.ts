@@ -34,18 +34,23 @@ interface Fila {
   definition: unknown
 }
 
+/** El puntero de la base (`PlanOfferPointer.currentVersionId`). */
+let puntero: string | null = null
+/** Lo que devuelve la lectura de UNA sentencia: cada versión publicada, con el puntero de la MISMA foto. */
+const comoLeidas = (filas: Fila[]) => filas.map(f => ({ ...f, publishedAt: new Date('2026-11-30T12:00:00Z'), currentVersionId: puntero }))
+
 /** La base: las versiones publicadas (en orden) y el puntero a la que rige. */
 function base(filas: Fila[], vigenteId: string | null) {
-  prismaMock.planOfferVersion.findMany.mockResolvedValue(filas.map(f => ({ ...f, publishedAt: new Date('2026-11-30T12:00:00Z') })))
-  prismaMock.planOfferPointer.findUnique.mockResolvedValue(vigenteId === null ? null : { currentVersionId: vigenteId })
+  puntero = vigenteId
+  prismaMock.$queryRaw.mockResolvedValue(comoLeidas(filas))
 }
 
 const v1 = (status: Fila['status'] = 'SUPERSEDED'): Fila => ({ id: 'v1', number: 1, status, definition: definicionDePrueba() })
 
 beforeEach(() => {
   olvidarRepartos()
-  prismaMock.planOfferVersion.findMany.mockReset()
-  prismaMock.planOfferPointer.findUnique.mockReset()
+  puntero = null
+  prismaMock.$queryRaw.mockReset()
 })
 let ahora: jest.SpyInstance | null = null
 afterEach(() => ahora?.mockRestore())
@@ -56,15 +61,40 @@ describe('repartosPublicados', () => {
     await expect(repartosPublicados()).resolves.toBe(REPARTOS_V1)
   })
 
-  it('lee sólo las publicadas con número, en orden, con el puntero', async () => {
+  it('lee sólo las publicadas con número, en orden, con el puntero, y con tope', async () => {
     base([v1('PUBLISHED')], 'v1')
     await repartosPublicados()
-    expect(prismaMock.planOfferVersion.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { number: { not: null }, status: { in: ['PUBLISHED', 'SUPERSEDED'] } },
-        orderBy: { number: 'asc' },
-      }),
+    const sql = prismaMock.$queryRaw.mock.calls[0][0]
+    const texto = sql.text.replace(/\s+/g, ' ')
+    expect(texto).toContain(`(SELECT p."currentVersionId" FROM "PlanOfferPointer" p WHERE p."id" = 'vigente') AS "currentVersionId"`)
+    expect(texto).toContain(`FROM "PlanOfferVersion" v WHERE v."number" IS NOT NULL AND v."status" IN ('PUBLISHED', 'SUPERSEDED')`)
+    expect(texto).toContain('ORDER BY v."number" ASC LIMIT $1')
+    expect(sql.values).toEqual([1001])
+  })
+
+  // Task 10, fallo C de la guardia S5b: leer ya no abre otra transacción. La garantía de Task 8 («una publicación a media
+  // lectura no deja el puntero en una versión que la lista no trae») sale de que es UNA sola sentencia: en Postgres, una
+  // sentencia y sus subconsultas ven una sola foto.
+  it('el puntero y las versiones salen de UNA sola sentencia: sin $transaction ni lecturas aparte', async () => {
+    base([v1('PUBLISHED')], 'v1')
+    await expect(repartosPublicados({ sinCache: true })).resolves.toMatchObject({ vigente: 1 })
+    expect(prismaMock.$queryRaw).toHaveBeenCalledTimes(1)
+    expect(prismaMock.$transaction).not.toHaveBeenCalled()
+    expect(prismaMock.planOfferVersion.findMany).not.toHaveBeenCalled()
+    expect(prismaMock.planOfferPointer.findUnique).not.toHaveBeenCalled()
+  })
+
+  it('más de 1000 versiones publicadas → falla cerrado (no se trunca en silencio)', async () => {
+    base(
+      Array.from({ length: 1001 }, (_, i) => ({
+        id: `v${i + 1}`,
+        number: i + 1,
+        status: 'SUPERSEDED' as const,
+        definition: definicionDePrueba(),
+      })),
+      'v1',
     )
+    await expect(repartosPublicados({ sinCache: true })).rejects.toThrow('más de 1000 versiones publicadas')
   })
 
   it('v1 sin listas y v3 con Pro sin PROMOTIONS → la última que trae PROMOTIONS en Pro es la 1', async () => {
@@ -86,10 +116,10 @@ describe('repartosPublicados', () => {
       const primera = await repartosPublicados()
       ahora!.mockReturnValue(1_000_000 + 29_999)
       await expect(repartosPublicados()).resolves.toBe(primera)
-      expect(prismaMock.planOfferVersion.findMany).toHaveBeenCalledTimes(1)
+      expect(prismaMock.$queryRaw).toHaveBeenCalledTimes(1)
       ahora!.mockReturnValue(1_000_000 + 30_000)
       await repartosPublicados()
-      expect(prismaMock.planOfferVersion.findMany).toHaveBeenCalledTimes(2)
+      expect(prismaMock.$queryRaw).toHaveBeenCalledTimes(2)
     })
 
     it('`sinCache` la salta y la refresca', async () => {
@@ -98,7 +128,7 @@ describe('repartosPublicados', () => {
       base([v1(), { id: 'v3', number: 3, status: 'PUBLISHED', definition: conListas() }], 'v3')
       expect((await repartosPublicados({ sinCache: true })).vigente).toBe(3)
       expect((await repartosPublicados()).vigente).toBe(3)
-      expect(prismaMock.planOfferVersion.findMany).toHaveBeenCalledTimes(2)
+      expect(prismaMock.$queryRaw).toHaveBeenCalledTimes(2)
     })
 
     it('`olvidarRepartos` obliga a releer', async () => {
@@ -116,9 +146,7 @@ describe('repartosPublicados', () => {
     function lecturaDetenida() {
       let soltar!: (filas: Fila[]) => void
       const filas = new Promise<Fila[]>(r => (soltar = r))
-      prismaMock.planOfferVersion.findMany.mockImplementationOnce(async () =>
-        (await filas).map(f => ({ ...f, publishedAt: new Date('2026-11-30T12:00:00Z') })),
-      )
+      prismaMock.$queryRaw.mockImplementationOnce(async () => comoLeidas(await filas))
       return soltar
     }
     const conV3 = () => base([v1(), { id: 'v3', number: 3, status: 'PUBLISHED', definition: conListas() }], 'v3')
@@ -132,7 +160,7 @@ describe('repartosPublicados', () => {
       soltarVieja([v1('PUBLISHED')])
       expect((await vieja).vigente).toBe(1) // quien la pidió recibe lo que leyó…
       expect((await repartosPublicados()).vigente).toBe(3) // …pero la caché sigue con la nueva
-      expect(prismaMock.planOfferVersion.findMany).toHaveBeenCalledTimes(2)
+      expect(prismaMock.$queryRaw).toHaveBeenCalledTimes(2)
     })
 
     it('con la caché vacía, tres lecturas a la vez van UNA sola vez a la base', async () => {
@@ -144,7 +172,7 @@ describe('repartosPublicados', () => {
       expect(a.vigente).toBe(3)
       expect(b).toBe(a)
       expect(c).toBe(a)
-      expect(prismaMock.planOfferVersion.findMany).toHaveBeenCalledTimes(1)
+      expect(prismaMock.$queryRaw).toHaveBeenCalledTimes(1)
     })
 
     it('al vencer los 30 s, las lecturas a la vez también van UNA sola vez', async () => {
@@ -156,7 +184,7 @@ describe('repartosPublicados', () => {
       const dos = [repartosPublicados(), repartosPublicados()]
       soltar([v1(), { id: 'v3', number: 3, status: 'PUBLISHED', definition: conListas() }])
       await Promise.all(dos)
-      expect(prismaMock.planOfferVersion.findMany).toHaveBeenCalledTimes(2)
+      expect(prismaMock.$queryRaw).toHaveBeenCalledTimes(2)
     })
 
     it('quien llega DESPUÉS de olvidarRepartos no se cuelga de la lectura que iba en camino', async () => {
@@ -168,7 +196,7 @@ describe('repartosPublicados', () => {
       soltarVieja([v1('PUBLISHED')])
       expect((await nueva).vigente).toBe(3)
       expect((await vieja).vigente).toBe(1)
-      expect(prismaMock.planOfferVersion.findMany).toHaveBeenCalledTimes(2)
+      expect(prismaMock.$queryRaw).toHaveBeenCalledTimes(2)
     })
 
     it('`sinCache` no se cuelga de la lectura compartida: va a la base por su cuenta', async () => {
@@ -178,19 +206,19 @@ describe('repartosPublicados', () => {
       expect((await repartosPublicados({ sinCache: true })).vigente).toBe(3)
       soltar([v1('PUBLISHED')])
       await compartida
-      expect(prismaMock.planOfferVersion.findMany).toHaveBeenCalledTimes(2)
+      expect(prismaMock.$queryRaw).toHaveBeenCalledTimes(2)
     })
 
     it('una lectura que falla no se queda pegada: la siguiente vuelve a la base', async () => {
       conV3()
-      prismaMock.planOfferVersion.findMany.mockRejectedValueOnce(new Error('se cayó la base'))
+      prismaMock.$queryRaw.mockRejectedValueOnce(new Error('se cayó la base'))
       await expect(repartosPublicados()).rejects.toThrow('se cayó la base')
       expect((await repartosPublicados()).vigente).toBe(3)
     })
 
     it('`estricto` decide con lo que leyó, aunque esa lectura ya no llene la caché (vieja tras olvidarRepartos)', async () => {
       const soltar = lecturaDetenida()
-      prismaMock.planOfferPointer.findUnique.mockResolvedValue({ currentVersionId: 'v3' })
+      puntero = 'v3'
       const estricta = repartosPublicados({ sinCache: true, estricto: true })
       olvidarRepartos()
       soltar([v1(), { id: 'v3', number: 3, status: 'PUBLISHED', definition: DANADA }])
@@ -237,6 +265,14 @@ describe('repartosPublicados', () => {
       const r = await repartosPublicados({ sinCache: true, estricto: true })
       expect(r.versiones[1].reparto).toEqual(REPARTO_V1)
       expect(logger.error).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ number: 2 }))
+    })
+
+    it('un puntero a una versión que NO está en la lista es una vigente dañada: 503 al vender, la última publicada al acceso', async () => {
+      base([v1(), { id: 'v2', number: 2, status: 'PUBLISHED', definition: conListas() }], 'v9')
+      await expect(repartosPublicados({ sinCache: true, estricto: true })).rejects.toMatchObject({ statusCode: 503 })
+      const r = await repartosPublicados()
+      expect(r.vigente).toBe(2)
+      expect(logger.error).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ versionId: 'v9' }))
     })
 
     it('un puntero a una versión que no rige (SUPERSEDED) con `estricto` → 503', async () => {

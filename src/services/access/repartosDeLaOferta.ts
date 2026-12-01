@@ -1,8 +1,9 @@
 /**
  * Planes editables F2 (Task 8): los repartos de las versiones PUBLICADAS de la oferta, para el acceso y para vender.
  *
- * Lee las versiones con número (`PUBLISHED` o `SUPERSEDED`, en orden) y el puntero `vigente`, en una sola foto. El reparto de
- * cada una sale de su definición (`repartoDeDefinicion`: sin listas, las de la v1).
+ * Lee las versiones con número (`PUBLISHED` o `SUPERSEDED`, en orden) y el puntero `vigente` en UNA sola sentencia SQL, que en
+ * Postgres ve una sola foto (Task 10: sin abrir otra transacción, ver `leer`). El reparto de cada una sale de su definición
+ * (`repartoDeDefinicion`: sin listas, las de la v1).
  *
  * 🔴 Una definición que no pasa el esquema:
  * - para el ACCESO hereda el reparto de la versión anterior (o el de la v1) y lo dice con `logger.error` y su número. Con el
@@ -61,23 +62,33 @@ function compartida(): Promise<Lectura> {
   return (enCamino = p)
 }
 
+/** Una fila de la lectura: la versión y el puntero `vigente` de la MISMA foto (repetido en cada fila). */
+interface FilaLeida {
+  id: string
+  number: number
+  status: string
+  publishedAt: Date | null
+  definition: unknown
+  currentVersionId: string | null
+}
+
+/**
+ * 🔴 Una sola foto en UNA sola sentencia: en Postgres una sentencia y sus subconsultas ven el mismo snapshot, así que una
+ * publicación a media lectura no deja el puntero en una versión que la lista no trae (la garantía de Task 8). NO abre una
+ * transacción: el acceso la lee en cada petición y se alcanza desde cuerpos de `withDeadlockRetry` (guardia S5b,
+ * `ordenDeCandadosParte2`). Sin `@@map` en el esquema: tablas y columnas con su nombre de Prisma.
+ */
 async function leer(): Promise<Lectura> {
-  // Una sola foto: una publicación a media lectura no deja el puntero en una versión que la lista no trae.
-  const [puntero, filas] = await prisma.$transaction(
-    async tx =>
-      [
-        await tx.planOfferPointer.findUnique({ where: { id: 'vigente' }, select: { currentVersionId: true } }),
-        await tx.planOfferVersion.findMany({
-          where: { number: { not: null }, status: { in: ['PUBLISHED', 'SUPERSEDED'] } },
-          orderBy: { number: 'asc' },
-          take: TOPE_DE_VERSIONES + 1,
-          select: { id: true, number: true, status: true, publishedAt: true, definition: true },
-        }),
-      ] as const,
-    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
-  )
+  const filas = await prisma.$queryRaw<FilaLeida[]>(Prisma.sql`
+    SELECT v."id", v."number", v."status"::text AS "status", v."publishedAt", v."definition",
+      (SELECT p."currentVersionId" FROM "PlanOfferPointer" p WHERE p."id" = 'vigente') AS "currentVersionId"
+    FROM "PlanOfferVersion" v
+    WHERE v."number" IS NOT NULL AND v."status" IN ('PUBLISHED', 'SUPERSEDED')
+    ORDER BY v."number" ASC
+    LIMIT ${TOPE_DE_VERSIONES + 1}`)
   if (!filas.length) return { valor: REPARTOS_V1, rota: null }
   if (filas.length > TOPE_DE_VERSIONES) throw new Error(`repartosPublicados: más de ${TOPE_DE_VERSIONES} versiones publicadas`)
+  const puntero = filas[0].currentVersionId
 
   let rota: { versionId: string; motivo: string } | null = null
   let anterior: RepartoDePlanes = REPARTO_V1
@@ -92,20 +103,20 @@ async function leer(): Promise<Lectura> {
         versionId: f.id,
         motivo,
       })
-      if (f.id === puntero?.currentVersionId) rota = { versionId: f.id, motivo }
+      if (f.id === puntero) rota = { versionId: f.id, motivo }
     }
-    versiones.push(Object.freeze({ numero: f.number as number, publicadaEn: f.publishedAt, reparto: anterior }))
+    versiones.push(Object.freeze({ numero: f.number, publicadaEn: f.publishedAt, reparto: anterior }))
   }
 
-  const actual = filas.find(f => f.id === puntero?.currentVersionId)
+  const actual = filas.find(f => f.id === puntero)
   if (actual?.status !== 'PUBLISHED') {
     const motivo = `el puntero no apunta a una versión publicada (${actual?.status ?? 'ninguna'})`
     logger.error('🚨 repartosPublicados: el acceso usa la última versión publicada', {
-      versionId: puntero?.currentVersionId ?? null,
+      versionId: puntero,
       motivo,
     })
-    rota = { versionId: puntero?.currentVersionId ?? 'sin-puntero', motivo }
+    rota = { versionId: puntero ?? 'sin-puntero', motivo }
   }
-  const vigente = actual?.status === 'PUBLISHED' ? (actual.number as number) : (filas[filas.length - 1].number as number)
+  const vigente = actual?.status === 'PUBLISHED' ? actual.number : filas[filas.length - 1].number
   return { valor: Object.freeze({ vigente, versiones: Object.freeze(versiones) }), rota }
 }
