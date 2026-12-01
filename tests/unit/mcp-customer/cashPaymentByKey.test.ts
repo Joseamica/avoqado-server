@@ -49,6 +49,7 @@ describe('get_cash_payment_by_key — free MCP, read only, pesos', () => {
     jest
       .mocked(prisma.order.findUnique)
       .mockResolvedValue({ paymentStatus: 'PARTIAL', total: 40, paidAmount: 20, remainingBalance: 20 } as never)
+    jest.mocked(prisma.cobroRechazado.findUnique).mockResolvedValue(null)
   })
 
   it('is registered as read and remains outside every certified tier', () => {
@@ -99,6 +100,43 @@ describe('get_cash_payment_by_key — free MCP, read only, pesos', () => {
     expect(prisma.order.update).not.toHaveBeenCalled()
     expect(prisma.digitalReceipt.create).not.toHaveBeenCalled()
     expect(prisma.$transaction).not.toHaveBeenCalled()
+  })
+
+  it('hz:52819893:D6 sin cobro pero con el rechazo en vivo de la llave: dice por qué no hay dinero (pesos), sin escribir nada', async () => {
+    jest.mocked(prisma.payment.findUnique).mockResolvedValue(null)
+    jest.mocked(prisma.cobroRechazado.findUnique).mockResolvedValue({
+      orderId,
+      statusCode: 400,
+      code: null,
+      message: 'Order is already paid',
+      amountCents: 10000,
+      tipCents: 50,
+      createdAt: new Date('2026-11-30T18:00:00.000Z'),
+    } as never)
+    expect(await call({ venueId, idempotencyKey: key })).toEqual({
+      ok: true,
+      payment: null,
+      rejected: {
+        orderId,
+        statusCode: 400,
+        code: null,
+        message: 'Order is already paid',
+        amount: 100,
+        tipAmount: 0.5,
+        rejectedAt: '2026-11-30T18:00:00.000Z',
+      },
+    })
+    expect(prisma.cobroRechazado.findUnique).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { venueId_idempotencyKey: { venueId, idempotencyKey: key } } }),
+    )
+    expect(prisma.payment.create).not.toHaveBeenCalled()
+  })
+
+  it('hz:52819893:D6 (Codex r2 #3) con un pago de esa llave que el lector de efectivo no muestra, no habla de rechazo', async () => {
+    jest.mocked(prisma.payment.findUnique).mockResolvedValue({ ...row('100'), method: 'OTHER', fundsFlow: 'CASH_DRAWER' } as never)
+    jest.mocked(prisma.cobroRechazado.findUnique).mockResolvedValue({ orderId, statusCode: 400, message: 'Order is already paid' } as never)
+    expect(await call({ venueId, idempotencyKey: key })).toEqual({ ok: true, payment: null })
+    expect(prisma.cobroRechazado.findUnique).not.toHaveBeenCalled()
   })
 
   it('denies a foreign venue before reading the key', async () => {
