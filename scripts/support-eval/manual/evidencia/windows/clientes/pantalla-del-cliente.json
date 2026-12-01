@@ -137,6 +137,46 @@
       "ruta": "Problema: «Compra confirmada» en el kiosco",
       "archivo": "app/src/main/java/com/avoqado/pos/kiosk/presentation/KioskSelfServiceScreens.kt",
       "linea": 523
+    },
+    {
+      "ruta": "Problema: «Compra confirmada»: el paquete",
+      "archivo": "app/src/main/java/com/avoqado/pos/kiosk/presentation/KioskSelfServiceScreens.kt",
+      "linea": 526
+    },
+    {
+      "ruta": "Problema: «Compra confirmada»: «Folio …»",
+      "archivo": "app/src/main/java/com/avoqado/pos/kiosk/presentation/KioskSelfServiceScreens.kt",
+      "linea": 535
+    },
+    {
+      "ruta": "Problema: «Compra confirmada»: las clases",
+      "archivo": "app/src/main/java/com/avoqado/pos/kiosk/presentation/KioskSelfServiceScreens.kt",
+      "linea": 537
+    },
+    {
+      "ruta": "Problema: «Compra confirmada»: la vigencia",
+      "archivo": "app/src/main/java/com/avoqado/pos/kiosk/presentation/KioskSelfServiceScreens.kt",
+      "linea": 539
+    },
+    {
+      "ruta": "Problema: «Compra confirmada»: el total",
+      "archivo": "app/src/main/java/com/avoqado/pos/kiosk/presentation/KioskSelfServiceScreens.kt",
+      "linea": 542
+    },
+    {
+      "ruta": "Problema: «Compra confirmada»: el botón «Listo»",
+      "archivo": "app/src/main/java/com/avoqado/pos/kiosk/presentation/KioskSelfServiceScreens.kt",
+      "linea": 566
+    },
+    {
+      "ruta": "Problema: «Listo» regresa al inicio del kiosco",
+      "archivo": "app/src/main/java/com/avoqado/pos/kiosk/presentation/KioskScreen.kt",
+      "linea": 170
+    },
+    {
+      "ruta": "Problema: «Compra confirmada» se va sola a los 20 s",
+      "archivo": "app/src/main/java/com/avoqado/pos/kiosk/domain/KioskState.kt",
+      "linea": 374
     }
   ],
   "aparato": {

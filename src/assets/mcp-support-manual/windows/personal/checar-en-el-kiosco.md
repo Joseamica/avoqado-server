@@ -29,7 +29,7 @@ Sirve cuando el segundo monitor está en «Kiosco de check-in». Cualquier perso
 2. Aparece «Escribe tu PIN para registrar tu entrada o tu salida». Escribe tu PIN (de 4 a 10 dígitos) y toca *Registrar*.
 3. Mientras sale dice «Registrando…».
 4. Lee el resultado: «✅ Entrada registrada · {nombre} · {hora}» o «✅ Salida registrada · {nombre} · {hora}». Si estabas en descanso: «✅ Salida registrada · terminó tu descanso · {hora}».
-5. A los 6 segundos el kiosco regresa solo a la pantalla de las alumnas. Si no tocas nada en 30 segundos, el panel se cierra solo; *Cancelar* también lo cierra.
+5. Toca *Listo* para regresar a la lista al instante; si nadie lo toca, el kiosco regresa solo a los 6 segundos. Si no tocas nada en 30 segundos, el panel se cierra solo; *Cancelar* también lo cierra.
 
 ## Problemas frecuentes
 

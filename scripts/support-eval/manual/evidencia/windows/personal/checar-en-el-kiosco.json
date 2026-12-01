@@ -135,6 +135,36 @@
       "archivo": "app/src/main/java/com/avoqado/pos/kiosk/presentation/KioskSelfServiceScreens.kt",
       "linea": 665,
       "cita": "GhostAction(\"Cancelar\", onClick = { if (!content.sending) onCancel() })"
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/kiosk/presentation/KioskSelfServiceScreens.kt",
+      "linea": 637,
+      "cita": "PrimaryAction(\"Listo\", modifier = Modifier.widthIn(max = 420.dp), onClick = onDone)"
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/kiosk/domain/KioskCoach.kt",
+      "linea": 71,
+      "cita": "r == CoachResultado.CLOCKED_IN || r == CoachResultado.CLOCKED_OUT || r == CoachResultado.CLOCKED_OUT_FROM_BREAK"
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/kiosk/presentation/KioskScreen.kt",
+      "linea": 179,
+      "cita": "onDone = { state.onCoachDone?.invoke() },"
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/kiosk/domain/KioskDriver.kt",
+      "linea": 173,
+      "cita": "kiosk.onCoachDone = { touched(); doneCoach() }"
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/kiosk/domain/KioskDriver.kt",
+      "linea": 664,
+      "cita": "kiosk.backToList()"
     }
   ],
   "permisos": [],
