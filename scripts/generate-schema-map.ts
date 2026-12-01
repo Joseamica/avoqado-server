@@ -382,6 +382,7 @@ const MODEL_TO_DOMAIN: Record<string, string> = {
   DeliveryConnectIntent: 'Orders, KDS & Cash',
   DeliveryStoreRevocation: 'Orders, KDS & Cash',
   PosSyncIntent: 'Orders, KDS & Cash',
+  CobroRechazado: 'Orders, KDS & Cash',
   // Vales por área (AREA_TICKETS): cuenta compartida entre áreas emisoras + entrega.
   // Cuelgan de Order/OrderItem/PrintStation, por eso van con sus hermanos de orden.
   FulfillmentArea: 'Orders, KDS & Cash',
@@ -571,6 +572,7 @@ const MODEL_TO_DOMAIN: Record<string, string> = {
   KioskCheckInCode: 'Reservations & Booking',
   KioskCheckInCodeAttempt: 'Reservations & Booking',
   KioskCheckInAttempt: 'Reservations & Booking',
+  KioskCoachAction: 'Reservations & Booking',
   KioskOutreachOutbox: 'Reservations & Booking',
   ReservationSettings: 'Reservations & Booking',
   ReservationModifier: 'Reservations & Booking',

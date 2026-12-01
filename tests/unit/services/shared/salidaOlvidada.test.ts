@@ -9,11 +9,13 @@ import { prismaMock } from '@tests/__helpers__/setup'
 import { Settings } from 'luxon'
 import {
   anotarSalidaQueNoSeUso,
+  anotarSalidaQueNoSeUsoEn,
   cerrarOlvidadasAntesDeChecar,
   cerrarSalidasOlvidadasPendientes,
   corregirSalidaOlvidada,
   leerCorte,
   limiteDelTurno,
+  notasDeSalidasNoUsadas,
   salidaDeSuHorario,
   textoSalidaYaOlvidada,
 } from '@/services/shared/salidaOlvidada'
@@ -465,6 +467,62 @@ describe('anotarSalidaQueNoSeUso (PAX y POS tras el cierre)', () => {
     expect(t).not.toContain('quedaron anotadas')
     expect(t).toContain('no se pudo anotar')
     expect(mockLogAction).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'TIME_ENTRY_LATE_CLOCKOUT_NOT_USED' })) // sin nota, sin asiento (D4)
+  })
+})
+
+describe('Coach del kiosco (código r1 #3 y #6)', () => {
+  const marcada = {
+    id: 'te-1',
+    clockInTime: mx('2026-11-09T09:00:00'),
+    clockOutTime: mx('2026-11-09T09:00:00'),
+    notes: null,
+    checkOutPhotoUrl: null,
+    depositPhotoUrl: null,
+    venue: { timezone: MX },
+  }
+
+  it('#6: anotarSalidaQueNoSeUsoEn escribe con el cliente que recibe (la transacción del kiosco) y DEVUELVE la bitácora', async () => {
+    const tx = { timeEntry: { findFirst: jest.fn().mockResolvedValue(marcada), updateMany: jest.fn().mockResolvedValue({ count: 1 }) } }
+
+    const r = await anotarSalidaQueNoSeUsoEn(tx as any, { staffId: 's', venueId: 'v', origen: 'KIOSCO', ahora: mx('2026-11-10T08:30:00') })
+
+    expect(tx.timeEntry.updateMany.mock.calls[0][0].data.notes).toContain('Salida del kiosco a las 08:30')
+    expect(prismaMock.timeEntry.updateMany).not.toHaveBeenCalled()
+    // La bitácora la escribe quien llama, DESPUÉS de su transacción.
+    expect(mockLogAction).not.toHaveBeenCalled()
+    expect(r.bitacora).toMatchObject({ action: 'TIME_ENTRY_LATE_CLOCKOUT_NOT_USED', entityId: 'te-1', data: { origen: 'KIOSCO' } })
+    expect(r.texto).toContain('quedaron anotadas')
+  })
+
+  it('#6: el reporte de Asistencia enseña la salida tardía del KIOSCO igual que la del POS', async () => {
+    prismaMock.$queryRaw.mockResolvedValue([
+      { entityId: 'te-1', data: { origen: 'KIOSCO', salidaRecibida: '2026-11-10T14:30:00.000Z' }, total: 1 },
+    ] as any)
+
+    const notas = await notasDeSalidasNoUsadas([{ id: 'te-1', venueId: 'v', timezone: MX }])
+
+    expect(notas.get('te-1')).toBe('Salida del kiosco a las 08:30 del 10-nov: llegó después del cierre y no se usó.')
+    // La consulta también acepta el origen KIOSCO (si no, el renglón ni siquiera llega).
+    const sql = (prismaMock.$queryRaw.mock.calls[0][0] as string[]).join('?')
+    expect(sql).toContain("'KIOSCO'")
+  })
+
+  it('#3: cerrarSalidasOlvidadasDe con sucursal sólo busca las entradas de ESA sucursal', async () => {
+    const { cerrarSalidasOlvidadasDe } = jest.requireActual('@/services/shared/salidaOlvidada')
+    prismaMock.timeEntry.findMany.mockResolvedValue([])
+
+    await cerrarSalidasOlvidadasDe(prismaMock, 'staff-1', mx('2026-11-04T10:00:00'), 'KIOSCO', 'venue-a')
+
+    expect(prismaMock.timeEntry.findMany.mock.calls[0][0].where).toMatchObject({ staffId: 'staff-1', venueId: 'venue-a' })
+  })
+
+  it('#3 regresión: sin sucursal (POS, TPV, job) sigue buscando en todas las de la persona', async () => {
+    const { cerrarSalidasOlvidadasDe } = jest.requireActual('@/services/shared/salidaOlvidada')
+    prismaMock.timeEntry.findMany.mockResolvedValue([])
+
+    await cerrarSalidasOlvidadasDe(prismaMock, 'staff-1', mx('2026-11-04T10:00:00'), 'ENTRADA')
+
+    expect(prismaMock.timeEntry.findMany.mock.calls[0][0].where).not.toHaveProperty('venueId')
   })
 })
 

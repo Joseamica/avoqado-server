@@ -11,7 +11,7 @@ roles:
   - ADMIN
   - MANAGER
   - CASHIER
-lastVerified: 2026-05-20
+lastVerified: 2026-11-30
 sourceRepo: avoqado-web-dashboard
 popular: true
 relatedArticles:
@@ -25,6 +25,10 @@ keywords:
   - no aparece un pago
   - el pago aparece pero el saldo no
   - el cliente pagó por liga
+  - cuánto vendió la terminal
+  - ventas por terminal
+  - cuánto cobró cada caja
+  - filtrar pagos por aparato
 ---
 
 ## Antes de empezar
@@ -39,8 +43,16 @@ Ten claro que pagos y pedidos no siempre son lo mismo: un pedido puede contener 
 2. Confirma que estás en la sucursal correcta.
 3. Ajusta el rango de fechas.
 4. Usa búsqueda o filtros para encontrar monto, cliente, referencia o método de pago.
-5. Abre el pago para revisar estado, total, método, fecha y detalle disponible.
-6. Si necesitas conciliar, compara contra **Reportes > Resumen de ventas** y **Saldo disponible**.
+5. Para ver cuánto cobró una terminal o una caja, toca el filtro **Aparato** y elige cuál. Las tarjetas de arriba (**Transacciones**, **Total cobrado** y **Ventas netas**) suman sólo lo de ese aparato, y la columna **Aparato** dice de dónde salió cada pago.
+6. Abre el pago para revisar estado, total, método, fecha y detalle disponible.
+7. Si necesitas conciliar, compara contra **Reportes > Resumen de ventas** y **Saldo disponible**.
+
+## Cuánto cobró cada terminal o caja
+
+- Un cobro con tarjeta que la tablet manda a la terminal cuenta en la **terminal** que leyó la tarjeta.
+- **Sin aparato (en línea o panel)** junta las ligas de pago, los pagos registrados desde el panel y las ventas de la tablet o la computadora hechas antes de que existiera este filtro.
+- Una devolución hecha en la terminal cuenta en la terminal del cobro original; la hecha desde la tablet o la computadora, en esa tablet o computadora; y la hecha desde el panel, en **Sin aparato**.
+- Si una terminal se pasó a otra sucursal, sus cobros de aquí siguen con ella y sale como **Aparato trasladado**.
 
 ## Problemas frecuentes
 

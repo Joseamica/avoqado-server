@@ -1,8 +1,8 @@
 {
   "version": 1,
-  "approvedBy": null,
-  "approvedAt": null,
-  "approvedHash": null,
+  "approvedBy": "Jose Antonio Amieva",
+  "approvedAt": "2026-12-01T16:45:23.760Z",
+  "approvedHash": "931b0745e71f63c0c8d438a3814d2c9ea7c8e170835b8248c0efbc80691eb44e",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -68,7 +68,7 @@
       ]
     },
     "android/clientes/pantalla-del-cliente": {
-      "sha256": "4724d49aa7522a97826b7cb83732a769be5b63e87d62101c08069d015dd2c542",
+      "sha256": "c9bc857efc913b1e47f15f720c626a1e6d73cfc968d52c41e503e9b02dd42787",
       "requiredPermissions": []
     },
     "android/cobro/agregar-propina": {
@@ -267,6 +267,10 @@
     },
     "android/personal/cambiar-de-usuario": {
       "sha256": "18f31fab17d3f205b28b5bd573f945a981149b10515fba7d7eb07210bbce272e",
+      "requiredPermissions": []
+    },
+    "android/personal/checar-en-el-kiosco": {
+      "sha256": "e4f9d77f48feb2e563c0faa5b591e404bd7fa882b6d038c7ef7ea9e7e7a659c6",
       "requiredPermissions": []
     },
     "android/personal/checar-entrada-y-salida": {
@@ -1107,7 +1111,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/ventas/ver-pagos": {
-      "sha256": "e379ee9a91dedf79c7c998c9cec582f1ce432d2c02e6cfa534d4263d1fc28846",
+      "sha256": "48ad78a2f788c8219357c6d57c5fcd4e43abae340f8bdc5e8145e6c3ace5140e",
       "requiredPermissions": [
         "payments:read"
       ]
@@ -1404,7 +1408,7 @@
       ]
     },
     "windows/clientes/pantalla-del-cliente": {
-      "sha256": "6869e1368b581ab8f78499ed1249b0900a06818451c42cd2346f40a41f83f4bc",
+      "sha256": "f9e008c29cffca676d6e4d6c1992451b47dbb3f4576ebc07a6fa37ab1c093052",
       "requiredPermissions": []
     },
     "windows/cobro/agregar-propina": {
@@ -1608,6 +1612,10 @@
     },
     "windows/personal/cambiar-de-usuario": {
       "sha256": "9c70bad55e5bc23ce8902625c09d6edf7222c870211d7b54c5385791e33c177e",
+      "requiredPermissions": []
+    },
+    "windows/personal/checar-en-el-kiosco": {
+      "sha256": "23121e3f55f931b9662a0787e65f4be78bac45d21c779d44e37170247bbf5ebc",
       "requiredPermissions": []
     },
     "windows/personal/checar-entrada-y-salida": {
