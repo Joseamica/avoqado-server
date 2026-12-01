@@ -161,7 +161,9 @@ export async function getVenueById(
   orgId: string,
   venueId: string,
   options?: { skipOrgCheck?: boolean },
-): Promise<Venue & { exchangesEnabledEffective: boolean; storeCreditOnly: boolean; storeCreditAvailable: boolean }> {
+): Promise<
+  Venue & { exchangesEnabledEffective: boolean; storeCreditOnly: boolean; storeCreditAvailable: boolean; organizationVenueCount?: number }
+> {
   // SUPERADMIN can access venues across organizations (skipOrgCheck = true)
   // Other roles (including OWNER) are restricted to their own organization
   const whereClause: any = { id: venueId }
@@ -187,13 +189,20 @@ export async function getVenueById(
       tables: true,
       features: true,
       settings: true, // VenueSettings with enableShifts, autoCloseShifts, etc.
+      // Cuántas sucursales tiene su organización (todas, sin filtro: las mismas que asigna «Dar acceso a todos los
+      // establecimientos» al aceptar). El panel lo usa para enseñar esa casilla; la sesión no sirve (puede traer otras
+      // organizaciones o no todas las de ésta). Un conteo en la misma consulta.
+      organization: { select: { _count: { select: { venues: true } } } },
     },
   })
   if (!venue) {
     throw new NotFoundError(`Venue with ID ${venueId} not found`)
   }
+  // Sale como campo plano y opcional: la respuesta no gana un `organization` a medias (antes no lo traía).
+  const { organization, ...resto } = venue
   return {
-    ...venue,
+    ...resto,
+    organizationVenueCount: organization?._count?.venues,
     exchangesEnabledEffective: effectiveExchangesEnabled(venue.settings?.exchangesEnabled, venue.type),
     // Saldo a favor (spec 2026-10-30 §5.1): el ajuste del negocio y si el SERVIDOR sabe darlo (las dos llaves de las tarjetas).
     storeCreditOnly: venue.settings?.storeCreditOnly ?? false,

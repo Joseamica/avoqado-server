@@ -626,7 +626,7 @@
       ]
     },
     "dashboard/equipo/invitar-persona": {
-      "sha256": "1fa4714a6c0d24f9961ed1ab7f54d15128abe98e9251326e1d2397c8d3fc17e0",
+      "sha256": "870bc45cd2f3f854993382435b8710dd77c6b2f6106408da05fd5c0c397aee19",
       "requiredPermissions": [
         "teams:read",
         "teams:invite"

@@ -8,7 +8,7 @@ requiredPermissions:
   - teams:read
   - teams:invite
 sourceRepo: avoqado-web-dashboard
-sourceRef: 05daf49a8aff58d344663aa5dfdd55554cb11fd2
+sourceRef: c52901f91f2908aa304131e60ffbccfbcbf9637d
 keywords:
   - invitar empleado
   - agregar mesero
