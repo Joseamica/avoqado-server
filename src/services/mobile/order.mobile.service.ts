@@ -5167,6 +5167,10 @@ export async function registrarAbonoEnTx(
   // CUALQUIER error, la ganadora por la llave (r1 A-2)—; aquí no se le aplica R5-2, como antes del núcleo compartido.
   if (!cobroConSaldo) {
     await salirSiLaLlaveYaTienePago(tx, { venueId, orderId, idempotencyKey: input.idempotencyKey, soloCobroCompletado: true })
+    // 🔴 Founder 1-dic «Sí, como Toast» (hz:52819893:D10): lo que llega como YA capturado (la cola, «Sí, se cobró») NO se compara con
+    // un rechazo anterior de esa llave: se registra por S1/S2 con su aviso de sobrepago, como siempre. El servidor llegó a recordar el
+    // rechazo en vivo y a repetírselo a la cola (hz:52819893:D6, nunca publicado): con la respuesta perdida, la cajera ya tenía el
+    // efectivo y quedaba en el cajón fuera de Avoqado, con la mesa trabada en esa caja. Ni Toast ni Square rechazan dinero ya cobrado.
   }
   if (ctx.rechazoDelPersonal) throw ctx.rechazoDelPersonal
   // Pedidos en línea fase 2: un pedido pagado con tarjeta en línea no se cobra en caja (efectivo, registro manual, saldo, ni la cola
@@ -5220,6 +5224,9 @@ export async function registrarAbonoEnTx(
     dineroCapturado: !cobroNuevo && !cobroConSaldo,
   })
   // Order ya está bloqueada (arriba, antes del punto de la llave): lo siguiente conserva Order → Payment (si aplica) → Shift.
+  // 🔴 Founder 1-dic «Sí, como Toast» (hz:52819893:D10; antes «B», hz:3642d917:D6): NINGÚN rechazo en vivo se recuerda por llave, ni
+  // el del efectivo ni el de lo que la caja registra (vale, transferencia, tarjeta ajena). Si esa llave llega después como dinero ya
+  // capturado (la cola tras una respuesta perdida, el barrido, «Sí, se cobró»), entra por S1/S2 con su aviso de sobrepago.
 
   // 1️⃣ RELECTURA DENTRO DE LA TRANSACCIÓN. Esta es la lectura que manda: la de
   //    arriba pudo quedar vieja mientras validábamos staff y turno.
@@ -5290,7 +5297,20 @@ export async function registrarAbonoEnTx(
   // (Un reintento con la llave ya cobrada no llega aquí: lo devolvió el punto de la llave, R8.)
   // Cierre de tarjetas (merge con S1): el cobro con saldo es un cobro NUEVO (su gancho y el punto 17): sobre una venta cerrada
   // se rechaza, como antes del núcleo compartido; nunca se descuenta saldo para una venta que ya no debe.
-  if (conH1 ? fresh.paymentStatus === 'PAID' : esVentaCerrada(fresh.paymentStatus) && (cobroNuevo || cobroConSaldo || amount + tip === 0)) {
+  // 🔴 hz:3642d917:D6 (founder, 30-nov «A, rechazarlo»): lo que la caja REGISTRA EN VIVO —un vale, una transferencia, una
+  // tarjeta cobrada en otra terminal— tampoco entra a una venta cerrada. Es una declaración de la caja, no dinero que un aparato
+  // de Avoqado capturó, y en dos cajas sobre la misma mesa lo común es registrar DOS veces la misma transferencia: con S1 la
+  // cuenta quedaba en $200 por $100 y la cajera veía «éxito». Recibe el mismo 400 que el efectivo y la caja lo retiene en
+  // «Cobros por revisar». Lo ya capturado sigue entrando (S1): todo llega con `isOfflineReplay` (la cola sin red, «Sí se cobró»,
+  // la máquina, Rappi 2b), y la máquina además trae su referencia. Como el pago manual del panel (R7-1: «para todos»).
+  // ESTE rechazo no se recuerda por llave (founder 1-dic): si el gerente comprueba el dinero y toca «Sí, se cobró», la misma llave
+  // llega como ya capturada y entra por S1 con su aviso de sobrepago.
+  const registroEnVivo = !input.isOfflineReplay && maquina == null
+  if (
+    conH1
+      ? fresh.paymentStatus === 'PAID'
+      : esVentaCerrada(fresh.paymentStatus) && (cobroNuevo || registroEnVivo || cobroConSaldo || amount + tip === 0)
+  ) {
     throw new BadRequestError('Order is already paid')
   }
 
@@ -5336,6 +5356,8 @@ export async function registrarAbonoEnTx(
   // respuesta como `changeCents`. El pago manual del dashboard rechaza el
   // exceso con 400; aquí no se bloquea porque el dinero sí entró al cajón.
   // (El medio y `cobroNuevo` se resuelven arriba, antes de la sesión de vales: R13-1.)
+  // hz:52819893:D6 (Codex r2 #1): este rechazo NO se recuerda: una cancelada se reabre con dinero ya capturado y ANDROID conserva la
+  // llave en «Reintentar»; su reenvío de la cola con dinero real recibiría el 400 viejo.
   if (cobroNuevo && claseDeEstado(fresh.status) === 'CANCELADA') {
     rechazarCobroNuevoSobreCancelada(fresh.status)
   }
@@ -6178,8 +6200,8 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
   for (let attempt = 1; attempt <= MAX_PAYMENT_CAS_ATTEMPTS; attempt++) {
     try {
       paymentResult = await withDeadlockRetry(
-        async tx =>
-          await registrarAbonoEnTx(
+        async tx => {
+          return await registrarAbonoEnTx(
             tx,
             {
               venueId,
@@ -6223,7 +6245,8 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
                   : undefined,
             },
             reconciliationEnabled,
-          ),
+          )
+        },
         { etiqueta: 'payCashOrder', ...ORDER_LOCK_WAIT_BUDGET },
       )
       break // ganamos la transición

@@ -1,6 +1,7 @@
 import {
   CODIGOS_DE_PLANTILLA_NO_DISPONIBLE,
   sendGiftCardDeliveryWhatsApp,
+  sendPurchaseConfirmationWhatsApp,
   sendReceiptWhatsApp,
   sendReservationConfirmationWhatsApp,
   sendReservationReminderWhatsApp,
@@ -38,6 +39,33 @@ describe('sendReceiptWhatsApp (backward-compat after refactor)', () => {
     await expect(
       sendReceiptWhatsApp('+525512345678', { venueName: 'T', totalAmount: '100', receiptUrl: 'https://x.io/r' }),
     ).rejects.toThrow(/Error al enviar WhatsApp/)
+  })
+})
+
+describe('sendPurchaseConfirmationWhatsApp (compra del kiosco, plantilla aprobada por Meta el 30-nov)', () => {
+  beforeEach(() => {
+    process.env.WHATSAPP_PHONE_NUMBER_ID = 'test-phone-id'
+    process.env.WHATSAPP_ACCESS_TOKEN = 'test-token'
+  })
+
+  it('manda purchase_confirmation en es_MX con nombre de pila, negocio y monto, en ese orden', async () => {
+    let body: any
+    global.fetch = jest.fn().mockImplementation(async (_url, opts: any) => {
+      body = JSON.parse(opts.body)
+      return { ok: true, json: async () => ({ messages: [{ id: 'wamid.COMPRA' }] }) }
+    }) as unknown as typeof global.fetch
+
+    await expect(
+      sendPurchaseConfirmationWhatsApp('+525512345678', { customerName: 'Ana', venueName: 'Un negocio', amount: '$1,250.00' }),
+    ).resolves.toBe(true)
+
+    expect(body.template.name).toBe('purchase_confirmation')
+    expect(body.template.language.code).toBe('es_MX')
+    expect(body.template.components[0].parameters).toEqual([
+      { type: 'text', text: 'Ana' },
+      { type: 'text', text: 'Un negocio' },
+      { type: 'text', text: '$1,250.00' },
+    ])
   })
 })
 

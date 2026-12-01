@@ -640,6 +640,9 @@ describe('CreditPack Public Service', () => {
   describe('fulfillPurchase', () => {
     const checkoutSessionId = 'cs_test_fulfill_123'
 
+    // Kiosco r2 #16: la foto del recibo lee los nombres de las clases dentro de la entrega (sin nombres, «Servicio»).
+    beforeEach(() => prismaMock.product.findMany.mockResolvedValue([]))
+
     const createMockStripeSession = (overrides: Record<string, any> = {}) => ({
       id: checkoutSessionId,
       metadata: {

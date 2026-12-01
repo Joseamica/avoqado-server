@@ -257,6 +257,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   list_payment_links: 'read',
   list_garment_payment_links: 'read',
   list_payments: 'read',
+  payments_by_device: 'read',
   find_payment_by_amount: 'read',
   list_platform_charges_due: 'read',
   get_pos_app_version_policies: 'read',

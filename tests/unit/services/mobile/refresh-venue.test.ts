@@ -150,6 +150,22 @@ describe('refresco: sólo una sesión PIN queda anclada a su sucursal', () => {
   })
 })
 
+// La Session se queda en la sucursal donde nació, a propósito: «sacar esta tablet» la busca ahí, y moverla en cada
+// renovación abría carreras con retransmisiones y relevos a medias (Codex r1, 30-nov). Quien cambia de sucursal con
+// contraseña sigue pudiendo «Cambiar usuario» allá: lo resuelve `switchUserByPin`, no la renovación.
+describe('refresco: cambiar de sucursal no mueve la sesión', () => {
+  it('una sesión PASSWORD cambia de sucursal sin tocar la fila de la sesión', async () => {
+    primeSesion({ authMethod: 'PASSWORD', venueId: 'venue_actual' })
+    prismaMock.session.updateMany.mockReset()
+
+    await refreshAccessToken('refresh-viejo', 'otro_venue')
+
+    expect(venueDelTokenEmitido()).toBe('otro_venue')
+    expect(prismaMock.session.updateMany).not.toHaveBeenCalled()
+    expect(prismaMock.session.update).not.toHaveBeenCalled()
+  })
+})
+
 describe('refresco: compatibilidad con tokens legacy (sin sid)', () => {
   it('un token LEGACY sin sid se comporta como hoy (puede cambiar de sucursal)', async () => {
     verificaComoTokenLegacy()

@@ -743,3 +743,105 @@ describe('D3: Mesas — el efectivo cuyo saldo bajó desde que la caja lo leyó 
     expect(pagoRegistrado()).toMatchObject({ amount: 90, method: 'CREDIT_CARD' })
   })
 })
+
+/**
+ * hz:3642d917:D6 (founder, 30-nov «A, rechazarlo»): dos cajas cobran la misma mesa. Si la cuenta ya quedó pagada, lo que la caja
+ * REGISTRA EN VIVO —un vale, una transferencia, una tarjeta cobrada en otra terminal— se rechaza igual que el efectivo
+ * («Order is already paid», sin escribir nada): es una declaración de la caja, no dinero que un aparato de Avoqado capturó, y lo
+ * más común es que dos cajeras registren la MISMA transferencia. La caja lo retiene en «Cobros por revisar» («Si el cliente sí
+ * pagó, devuélveselo»). Lo ya capturado —la cola sin red, «Sí se cobró», la máquina de efectivo— se sigue registrando (S1).
+ */
+describe('D6: un pago registrado en vivo sobre una cuenta ya pagada se rechaza como el efectivo', () => {
+  beforeEach(() => jest.clearAllMocks())
+  const gritosDeSobrepago = (spy: jest.SpyInstance) => spy.mock.calls.filter(c => String(c[0]).includes('🚨 [Sobrepago]'))
+  const valeDelNegocio = () => {
+    prismaMock.venueTenderType.findFirst.mockResolvedValue({
+      id: 'tender-vale',
+      baseMethod: 'OTHER',
+      active: true,
+      revision: 1,
+      name: 'Vale',
+      systemKind: null,
+    } as any)
+    prismaMock.venueTenderTypeRevision.findFirst.mockResolvedValue({
+      revision: 1,
+      name: 'Vale',
+      countsAsPhysicalCash: false,
+      captureTip: true,
+      satFormaPago: null,
+      commissionPercent: null,
+    } as any)
+  }
+
+  it('D6-1 🔴 una transferencia en vivo sobre una cuenta pagada ⇒ «Order is already paid» y no se escribe nada (hoy: se registra de más)', async () => {
+    seedOrder({ status: 'COMPLETED', paymentStatus: 'PAID' })
+    await expect(
+      payCashOrder('venue-1', 'order-1', { amount: 9000, tip: 0, method: 'BANK_TRANSFER', staffId: 'staff-1', idempotencyKey: 'k-tr' }),
+    ).rejects.toThrow('Order is already paid')
+    expect(prismaMock.payment.create).not.toHaveBeenCalled()
+  })
+
+  it('D6-2 🔴 una tarjeta cobrada en otra terminal y registrada en vivo ⇒ igual', async () => {
+    seedOrder({ status: 'COMPLETED', paymentStatus: 'PAID' })
+    await expect(
+      payCashOrder('venue-1', 'order-1', {
+        amount: 9000,
+        tip: 0,
+        method: 'CREDIT_CARD',
+        externalSource: 'Terminal BBVA',
+        staffId: 'staff-1',
+        idempotencyKey: 'k-tj',
+      }),
+    ).rejects.toThrow('Order is already paid')
+    expect(prismaMock.payment.create).not.toHaveBeenCalled()
+  })
+
+  it('D6-3 🔴 un vale del negocio (no cuenta como efectivo) en vivo ⇒ igual', async () => {
+    seedOrder({ status: 'COMPLETED', paymentStatus: 'PAID' })
+    valeDelNegocio()
+    await expect(
+      payCashOrder('venue-1', 'order-1', {
+        amount: 9000,
+        tip: 0,
+        tenderTypeId: 'tender-vale',
+        tenderRevision: 1,
+        staffId: 'staff-1',
+        idempotencyKey: 'k-vale',
+      }),
+    ).rejects.toThrow('Order is already paid')
+    expect(prismaMock.payment.create).not.toHaveBeenCalled()
+  })
+
+  it('D6-4 🔴 también sobre una venta ya cobrada y reembolsada (REFUNDED), como el panel', async () => {
+    seedOrder({ status: 'COMPLETED', paymentStatus: 'REFUNDED' })
+    await expect(
+      payCashOrder('venue-1', 'order-1', { amount: 9000, tip: 0, method: 'BANK_TRANSFER', staffId: 'staff-1', idempotencyKey: 'k-ref' }),
+    ).rejects.toThrow('Order is already paid')
+    expect(prismaMock.payment.create).not.toHaveBeenCalled()
+  })
+
+  it('D6-5 control (S1): la MISMA transferencia de la cola (ya capturada) sobre la cuenta pagada se registra y grita el sobrepago', async () => {
+    seedOrder({ status: 'COMPLETED', paymentStatus: 'PAID', remainingBalance: new Decimal(0) })
+    prismaMock.payment.findMany.mockResolvedValue([{ amount: new Decimal(90), tipAmount: new Decimal(0), type: 'REGULAR' }])
+    const error = jest.spyOn(logger, 'error').mockImplementation(() => logger)
+    prismaMock.activityLog.create.mockResolvedValue({} as any)
+
+    await payCashOrder('venue-1', 'order-1', {
+      amount: 9000,
+      tip: 0,
+      method: 'BANK_TRANSFER',
+      staffId: 'staff-1',
+      idempotencyKey: 'k-cola-tr',
+      isOfflineReplay: true,
+    })
+
+    expect(pagoRegistrado()).toMatchObject({ amount: 90, method: 'BANK_TRANSFER' })
+    expect(gritosDeSobrepago(error)).toHaveLength(1)
+  })
+
+  it('D6-6 control: sobre una cuenta que todavía debe, la transferencia en vivo se registra como hoy', async () => {
+    seedOrder()
+    await payCashOrder('venue-1', 'order-1', { amount: 9000, tip: 0, method: 'BANK_TRANSFER', staffId: 'staff-1', idempotencyKey: 'k-ok' })
+    expect(pagoRegistrado()).toMatchObject({ amount: 90, method: 'BANK_TRANSFER' })
+  })
+})
