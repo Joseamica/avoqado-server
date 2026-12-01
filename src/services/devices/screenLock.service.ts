@@ -98,7 +98,12 @@ export async function setScreenLock(
     const changed = despues.screenLockEnabled !== antes.screenLockEnabled || despues.screenLockMinutes !== antes.screenLockMinutes
     if (changed) {
       try {
-        await tx.terminal.update({ where: { id: terminalId, venueId: actor.venueId }, data: despues })
+        // `data` literal: la red de inventario de escritores de `Terminal` (terminalVenueWriters.test.ts) lo lee y ve que no muda
+        // la terminal de negocio.
+        await tx.terminal.update({
+          where: { id: terminalId, venueId: actor.venueId },
+          data: { screenLockEnabled: despues.screenLockEnabled, screenLockMinutes: despues.screenLockMinutes },
+        })
       } catch (error) {
         if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
           throw new ConflictError('Este aparato ya no es de esta sucursal. Recarga la página.', 'TERMINAL_MOVED')
