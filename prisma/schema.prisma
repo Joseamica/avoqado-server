@@ -20253,6 +20253,30 @@ model PosSyncIntent {
   @@index([venueId, deviceId, createdAt])
 }
 
+/// hz:52819893:D6 · El cobro en efectivo EN VIVO que el servidor rechazó porque la cuenta ya no lo admitía (ya pagada o con el
+/// saldo cambiado: `queSeRecuerde` en `registrarAbonoEnTx`). Si la app muere antes de borrar su apartado, su cola reenvía la
+/// MISMA llave como dinero ya capturado y S1 la registraba sobre la cuenta. Con esta fila, ese reenvío (la cola) recibe la misma
+/// respuesta (status y cuerpo) y no escribe nada. Se escribe en la MISMA transacción que leyó la cuenta bajo su candado.
+/// Sin FK, como `PosSyncIntent`: es memoria de una respuesta, no dinero. Sin vigencia: la cola de la app tampoco caduca.
+model CobroRechazado {
+  id             String   @id @default(cuid())
+  venueId        String
+  /// La llave del cobro (la misma columna que `Payment.idempotencyKey`).
+  idempotencyKey String   @db.VarChar(64)
+  orderId        String
+  /// La respuesta que se repite tal cual: status HTTP, `message`, `code` y `details` del error.
+  statusCode     Int
+  message        String
+  code           String?
+  details        Json?
+  /// Lo que pidió el cobro rechazado (centavos), sólo para rastro; null si no cabe en la columna.
+  amountCents    Int?
+  tipCents       Int?
+  createdAt      DateTime @default(now())
+
+  @@unique([venueId, idempotencyKey])
+}
+
 // ==========================================
 // PROMOCIONES DEL POS (tier PRO, código PROMOTIONS)
 // Spec: docs/superpowers/specs/2026-08-12-promociones-en-el-pos-design.md

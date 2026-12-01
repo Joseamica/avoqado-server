@@ -154,6 +154,7 @@ import {
 import { ajusteEfectivoCents, efectivoFisicoCents, esRedondeoValido, type CashRoundingModeTS } from '../shared/redondeoDeEfectivo'
 import { avisarEfectivoConTarjetaEnDuda } from '../shared/avisoDeEfectivoConTarjetaEnDuda'
 import { avisarSobrepago } from '../shared/avisoDeSobrepago'
+import { queSeRecuerde, recordarRechazoEnTx, repetirRechazoDeLaLlave, seRecuerda } from '../shared/cobroRechazado'
 import { rechazarSiEsImportada } from '../shared/ordenImportada'
 import { rechazarSiLaCuentaTieneVales, rechazarSiQuitaUnDescuentoDeVale } from '../shared/cuentaConVales'
 import { rechazarSiAlgunoTieneTope } from '../shared/descuentoConTopeEnVales'
@@ -5176,6 +5177,10 @@ export async function registrarAbonoEnTx(
   // CUALQUIER error, la ganadora por la llave (r1 A-2)—; aquí no se le aplica R5-2, como antes del núcleo compartido.
   if (!cobroConSaldo) {
     await salirSiLaLlaveYaTienePago(tx, { venueId, orderId, idempotencyKey: input.idempotencyKey, soloCobroCompletado: true })
+    // 🔴 hz:52819893:D6: lo que llega como YA capturado (la cola) con una llave sin cobro que se rechazó EN VIVO ⇒ la MISMA respuesta,
+    // antes del personal, de S1 y del recorte. Un reintento EN VIVO con esa llave se juzga con las reglas de hoy (la persona cobra ahora,
+    // y una cuenta cancelada pudo reabrirse: Codex r1 #3); sobre una cuenta que sigue cerrada responde lo mismo.
+    if (input.isOfflineReplay) await repetirRechazoDeLaLlave(tx, { venueId, orderId, idempotencyKey: input.idempotencyKey })
   }
   if (ctx.rechazoDelPersonal) throw ctx.rechazoDelPersonal
   // Pedidos en línea fase 2: un pedido pagado con tarjeta en línea no se cobra en caja (efectivo, registro manual, saldo, ni la cola
@@ -5229,6 +5234,11 @@ export async function registrarAbonoEnTx(
     dineroCapturado: !cobroNuevo && !cobroConSaldo,
   })
   // Order ya está bloqueada (arriba, antes del punto de la llave): lo siguiente conserva Order → Payment (si aplica) → Shift.
+  // 🔴 hz:52819893:D6: el rechazo EN VIVO por el estado de la cuenta (ya pagada, saldo cambiado), de cualquier medio, se marca para que
+  // `payCashOrder` lo guarde por llave: la cola recibiría otra respuesta (S1/S2). Sin vales: con sesión, ésta pudo escribir y decide.
+  // Sin el cierre en $0: su reenvío se rechaza solo (Codex r1 #4).
+  const seRecuerdaSi = <E extends AppError>(rechazo: E): E =>
+    !input.isOfflineReplay && amount + tip > 0 && !ctx.conSesionDeVales && !lockedAreaCheckout ? queSeRecuerde(rechazo) : rechazo
 
   // 1️⃣ RELECTURA DENTRO DE LA TRANSACCIÓN. Esta es la lectura que manda: la de
   //    arriba pudo quedar vieja mientras validábamos staff y turno.
@@ -5299,8 +5309,19 @@ export async function registrarAbonoEnTx(
   // (Un reintento con la llave ya cobrada no llega aquí: lo devolvió el punto de la llave, R8.)
   // Cierre de tarjetas (merge con S1): el cobro con saldo es un cobro NUEVO (su gancho y el punto 17): sobre una venta cerrada
   // se rechaza, como antes del núcleo compartido; nunca se descuenta saldo para una venta que ya no debe.
-  if (conH1 ? fresh.paymentStatus === 'PAID' : esVentaCerrada(fresh.paymentStatus) && (cobroNuevo || cobroConSaldo || amount + tip === 0)) {
-    throw new BadRequestError('Order is already paid')
+  // 🔴 hz:3642d917:D6 (founder, 30-nov «A, rechazarlo»): lo que la caja REGISTRA EN VIVO —un vale, una transferencia, una
+  // tarjeta cobrada en otra terminal— tampoco entra a una venta cerrada. Es una declaración de la caja, no dinero que un aparato
+  // de Avoqado capturó, y en dos cajas sobre la misma mesa lo común es registrar DOS veces la misma transferencia: con S1 la
+  // cuenta quedaba en $200 por $100 y la cajera veía «éxito». Recibe el mismo 400 que el efectivo y la caja lo retiene en
+  // «Cobros por revisar». Lo ya capturado sigue entrando (S1): todo llega con `isOfflineReplay` (la cola sin red, «Sí se cobró»,
+  // la máquina, Rappi 2b), y la máquina además trae su referencia. Como el pago manual del panel (R7-1: «para todos»).
+  const registroEnVivo = !input.isOfflineReplay && maquina == null
+  if (
+    conH1
+      ? fresh.paymentStatus === 'PAID'
+      : esVentaCerrada(fresh.paymentStatus) && (cobroNuevo || registroEnVivo || cobroConSaldo || amount + tip === 0)
+  ) {
+    throw seRecuerdaSi(new BadRequestError('Order is already paid'))
   }
 
   // 3️⃣ Suma acumulada de pagos previos — split-the-bill. Leída aquí dentro
@@ -5345,6 +5366,8 @@ export async function registrarAbonoEnTx(
   // respuesta como `changeCents`. El pago manual del dashboard rechaza el
   // exceso con 400; aquí no se bloquea porque el dinero sí entró al cajón.
   // (El medio y `cobroNuevo` se resuelven arriba, antes de la sesión de vales: R13-1.)
+  // hz:52819893:D6 (Codex r2 #1): este rechazo NO se recuerda: una cancelada se reabre con dinero ya capturado y ANDROID conserva la
+  // llave en «Reintentar»; su reenvío de la cola con dinero real recibiría el 400 viejo.
   if (cobroNuevo && claseDeEstado(fresh.status) === 'CANCELADA') {
     rechazarCobroNuevoSobreCancelada(fresh.status)
   }
@@ -5420,11 +5443,13 @@ export async function registrarAbonoEnTx(
   // se recorta y pasa como hoy. Sólo el efectivo de cajón EN VIVO (`cobroNuevo`): lo ya capturado nunca se rechaza (S1/S2, D5·B2b).
   const faltabaEnLaCaja = entrada.expectedRemainingCents
   if (cobroNuevo && faltabaEnLaCaja !== undefined && cambioCents > 0 && saldoAntesCents < faltabaEnLaCaja) {
-    throw new ConflictError(
-      `La cuenta ${fresh.orderNumber ?? orderId} cambió mientras se cobraba: otra caja abonó y ahora falta ` +
-        `$${(saldoAntesCents / 100).toFixed(2)}. No se registró este efectivo. Vuelve a revisar la cuenta.`,
-      'ORDER_BALANCE_CHANGED',
-      { remainingCents: saldoAntesCents, expectedRemainingCents: faltabaEnLaCaja },
+    throw seRecuerdaSi(
+      new ConflictError(
+        `La cuenta ${fresh.orderNumber ?? orderId} cambió mientras se cobraba: otra caja abonó y ahora falta ` +
+          `$${(saldoAntesCents / 100).toFixed(2)}. No se registró este efectivo. Vuelve a revisar la cuenta.`,
+        'ORDER_BALANCE_CHANGED',
+        { remainingCents: saldoAntesCents, expectedRemainingCents: faltabaEnLaCaja },
+      ),
     )
   }
   let aplicadoCents = amount - cambioCents
@@ -6186,55 +6211,89 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
 
   for (let attempt = 1; attempt <= MAX_PAYMENT_CAS_ATTEMPTS; attempt++) {
     try {
-      paymentResult = await withDeadlockRetry(
-        async tx =>
-          await registrarAbonoEnTx(
-            tx,
-            {
-              venueId,
-              orderId,
-              effectiveStaffId,
-              marcarCocina,
-              conSesionDeVales: !!order.areaTicketCheckoutSession,
-              rechazoDelPersonal,
-            },
-            {
-              amountCents: amount,
-              tipCents: tip,
-              cashRoundingCents: redondeoCents,
-              method: paymentMethod,
-              idempotencyKey: input.idempotencyKey,
-              isOfflineReplay: input.isOfflineReplay,
-              createdAtLocal: input.createdAtLocal,
-              ...(input.horaDelAparato !== undefined ? { horaDelAparato: input.horaDelAparato } : {}),
-              ...(input.llegada ? { llegada: input.llegada } : {}),
-              externalSource: input.externalSource,
-              tender: tenderRef,
-              dentroDeLaTx,
-              colaConDefectoH1: input.colaConDefectoH1,
-              propiedadDeMesa: input.propiedadDeMesa,
-              shiftIdDeLaVenta: input.shiftIdDeLaVenta,
-              cashDrawerSessionId: input.cashDrawerSessionId,
-              terminalSerial: input.terminalSerialNumber ?? null,
-              terminalId,
-              lineasDelTicket: input.lineasDelTicket,
-              expectedRemainingCents: input.expectedRemainingCents,
-              trasCandadoDeOrden:
-                amount === 0 && tip === 0
-                  ? txCandado =>
-                      assertNoLiveTerminalCharge(
-                        txCandado,
-                        { venueId, orderId },
-                        {
-                          mensaje: 'Hay un cobro en curso en la terminal. Espera su resultado antes de cerrar esta cuenta en $0.',
-                        },
-                      )
-                  : undefined,
-            },
-            reconciliationEnabled,
-          ),
+      // 🔴 hz:52819893:D6: el rechazo marcado (`seRecuerda`) se guarda por llave en ESTA transacción, que se CONFIRMA en vez de
+      // deshacerse (antes de él no se escribió nada); un reenvío que ya esperaba el candado de la cuenta lo ve al entrar. Luego se
+      // responde el mismo error.
+      // ponytail (Codex r2 #2): si falla el INSERT se responde el mismo rechazo (abajo); si falla el COMMIT mismo (corte de conexión o
+      // el plazo de la transacción justo entre el INSERT y el COMMIT) sale un 5xx y la app lo encola, como cualquier falla de la base.
+      // Pasar la decisión afuera del cuerpo lo prohíbe la red por traba (S5b, `ordenDeCandadosParte2`); cerrarlo es reintentar una vez
+      // el intento con llave ante una falla de la base (idempotente por el punto de la llave), decisión aparte.
+      const resultado = await withDeadlockRetry(
+        async tx => {
+          try {
+            return await registrarAbonoEnTx(
+              tx,
+              {
+                venueId,
+                orderId,
+                effectiveStaffId,
+                marcarCocina,
+                conSesionDeVales: !!order.areaTicketCheckoutSession,
+                rechazoDelPersonal,
+              },
+              {
+                amountCents: amount,
+                tipCents: tip,
+                cashRoundingCents: redondeoCents,
+                method: paymentMethod,
+                idempotencyKey: input.idempotencyKey,
+                isOfflineReplay: input.isOfflineReplay,
+                createdAtLocal: input.createdAtLocal,
+                ...(input.horaDelAparato !== undefined ? { horaDelAparato: input.horaDelAparato } : {}),
+                ...(input.llegada ? { llegada: input.llegada } : {}),
+                externalSource: input.externalSource,
+                tender: tenderRef,
+                dentroDeLaTx,
+                colaConDefectoH1: input.colaConDefectoH1,
+                propiedadDeMesa: input.propiedadDeMesa,
+                shiftIdDeLaVenta: input.shiftIdDeLaVenta,
+                cashDrawerSessionId: input.cashDrawerSessionId,
+                terminalSerial: input.terminalSerialNumber ?? null,
+                terminalId,
+                lineasDelTicket: input.lineasDelTicket,
+                expectedRemainingCents: input.expectedRemainingCents,
+                trasCandadoDeOrden:
+                  amount === 0 && tip === 0
+                    ? txCandado =>
+                        assertNoLiveTerminalCharge(
+                          txCandado,
+                          { venueId, orderId },
+                          {
+                            mensaje: 'Hay un cobro en curso en la terminal. Espera su resultado antes de cerrar esta cuenta en $0.',
+                          },
+                        )
+                    : undefined,
+              },
+              reconciliationEnabled,
+            )
+          } catch (rechazo) {
+            if (!input.idempotencyKey || !seRecuerda(rechazo)) throw rechazo
+            try {
+              await recordarRechazoEnTx(tx, {
+                venueId,
+                orderId,
+                idempotencyKey: input.idempotencyKey,
+                error: rechazo,
+                amountCents: amount,
+                tipCents: tip,
+              })
+            } catch (alGuardar) {
+              // La base falló al guardar: se responde el MISMO rechazo (la transacción se deshace), sin memoria, como antes.
+              logger.error('🚨 [ORDER.MOBILE] No se pudo guardar el rechazo de la llave; se responde igual', {
+                venueId,
+                orderId,
+                idempotencyKey: input.idempotencyKey,
+                error: alGuardar,
+              })
+              throw rechazo
+            }
+            return { rechazoRecordado: rechazo }
+          }
+        },
         { etiqueta: 'payCashOrder', ...ORDER_LOCK_WAIT_BUDGET },
       )
+      if ('rechazoRecordado' in resultado) throw resultado.rechazoRecordado
+      paymentResult = resultado
       break // ganamos la transición
     } catch (err: any) {
       // 🛡️ Carrera IDEMPOTENTE: si dos requests con la MISMA idempotencyKey pasan

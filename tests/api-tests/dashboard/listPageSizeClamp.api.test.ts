@@ -229,11 +229,13 @@ describe('GET /payments/summary y /orders/summary', () => {
   })
 
   it('filter-options: 200 con la forma esperada', async () => {
-    prismaMock.$queryRaw.mockResolvedValue([{ merchantIds: null, methods: null, sources: null, staffIds: null, brands: null }])
+    prismaMock.$queryRaw.mockResolvedValue([
+      { merchantIds: null, methods: null, sources: null, staffIds: null, brands: null, terminalIds: null, deviceUids: null },
+    ])
     const res = await request(app)
       .get(`${BASE}/payments/filter-options`)
       .set('Authorization', `Bearer ${makeToken('ADMIN')}`)
     expect(res.status).toBe(200)
-    expect(res.body.data).toEqual({ merchantAccounts: [], methods: [], sources: [], waiters: [], cardBrands: [] })
+    expect(res.body.data).toEqual({ merchantAccounts: [], methods: [], sources: [], waiters: [], cardBrands: [], devices: [] })
   })
 })

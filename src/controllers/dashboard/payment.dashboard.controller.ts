@@ -15,7 +15,7 @@ import {
   parseCsv,
 } from '../../services/dashboard/listSummary.shared'
 
-import { COBROS_COLUMNAS, type FilaCobro } from '../../services/exports/exportadores/cobros.exportador'
+import { COBROS_COLUMNAS, COBROS_POR_DEFECTO, type FilaCobro } from '../../services/exports/exportadores/cobros.exportador'
 import { decidirCarril, MENSAJE_GET_VIEJO_GRANDE } from '../../services/exports/exportPolicy'
 import prisma from '../../utils/prismaClient'
 import { loadExchangeLinksForOrders } from '../../services/exchanges/exchangeDetail'
@@ -34,6 +34,7 @@ function paymentFiltersFromQuery(q: Record<string, unknown>): paymentDashboardSe
     methods: list(q.methods) as any,
     sources: list(q.sources),
     staffIds: list(q.staffIds),
+    deviceIds: list(q.deviceIds),
     // Backward-compat single-value filters
     merchantAccountId: str(q.merchantAccountId),
     method: str(q.method) as any,
@@ -296,6 +297,7 @@ export async function exportPaymentsData(
       methods?: string
       sources?: string
       staffIds?: string
+      deviceIds?: string
       search?: string
       startDate?: string
       endDate?: string
@@ -324,6 +326,7 @@ export async function exportPaymentsData(
       methods: parseList(req.query.methods) as any,
       sources: parseList(req.query.sources),
       staffIds: parseList(req.query.staffIds),
+      deviceIds: list(req.query.deviceIds), // también como parámetro repetido, igual que la lista y el resumen
       search: req.query.search,
       startDate: req.query.startDate,
       endDate: req.query.endDate,
@@ -334,7 +337,7 @@ export async function exportPaymentsData(
     // Codex r1 #1: lo grande ya no se arma en esta petición (alertas del 3-nov: 4,224 filas, 1.24-1.59 s de hilo). El PDF no cambia.
     if (format !== 'pdf') {
       const columnas =
-        requestedColumnIds.length > 0 ? COBROS_COLUMNAS.filter(c => requestedColumnIds.includes(c.id)).length : COBROS_COLUMNAS.length
+        requestedColumnIds.length > 0 ? COBROS_COLUMNAS.filter(c => requestedColumnIds.includes(c.id)).length : COBROS_POR_DEFECTO.length
       if (decidirCarril({ filas: total, columnas: Math.max(columnas, 1), formato: format }).carril !== 'directo') {
         res.status(413).json({ success: false, message: MENSAJE_GET_VIEJO_GRANDE })
         return
@@ -355,7 +358,7 @@ export async function exportPaymentsData(
 
     const encoded = await encodeExport<FilaCobro>(format, {
       allColumns: COBROS_COLUMNAS,
-      requestedColumnIds: requestedColumnIds.length > 0 ? requestedColumnIds : COBROS_COLUMNAS.map(c => c.id),
+      requestedColumnIds: requestedColumnIds.length > 0 ? requestedColumnIds : COBROS_POR_DEFECTO.map(c => c.id),
       rows,
       title: 'Pagos',
     })
