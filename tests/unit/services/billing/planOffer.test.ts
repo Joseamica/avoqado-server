@@ -350,6 +350,47 @@ describe('planOfferInput (lo que escribe el founder, sin IVA)', () => {
   })
 })
 
+describe('funciones por plan (features) en la versión guardada', () => {
+  const con = (f: Record<string, unknown>) => {
+    const d = versionUno() as any
+    return {
+      ...d,
+      FREE: { ...d.FREE, ...(f.FREE as object) },
+      PRO: { ...d.PRO, ...(f.PRO as object) },
+      PREMIUM: { ...d.PREMIUM, ...(f.PREMIUM as object) },
+    }
+  }
+  it('acepta features válidas en FREE, PRO y PREMIUM y sigue aceptando sin ellas', () => {
+    expect(planOfferDefinition.safeParse(versionUno()).success).toBe(true)
+    const ok = con({ FREE: { features: ['A'] }, PRO: { features: ['RESERVATIONS', 'X_1'] }, PREMIUM: { features: [] } })
+    expect(planOfferDefinition.safeParse(ok).success).toBe(true)
+  })
+  it('rechaza códigos mal formados y repetidos', () => {
+    expect(planOfferDefinition.safeParse(con({ PRO: { features: ['minúscula'] } })).success).toBe(false)
+    expect(planOfferDefinition.safeParse(con({ FREE: { features: ['1A'] } })).success).toBe(false)
+    expect(planOfferDefinition.safeParse(con({ PRO: { features: ['A'.repeat(65)] } })).success).toBe(false)
+    const r = planOfferDefinition.safeParse(con({ PREMIUM: { features: ['A', 'A'] } }))
+    expect(r.success).toBe(false)
+    expect(JSON.stringify(r)).toContain('repetid')
+  })
+  it('definicionDesdeEntrada con sólo precio conserva las tres listas de la vigente', () => {
+    const vigente = con({ FREE: { features: ['F1'] }, PRO: { features: ['P1'] }, PREMIUM: { features: ['M1', 'M2'] } })
+    const entrada = entradaDesdeDefinicion(vigente)
+    entrada.PRO.monthlyNetCents = 79900
+    const nueva = definicionDesdeEntrada(entrada, vigente)
+    expect(nueva.FREE.features).toEqual(['F1'])
+    expect(nueva.PRO.features).toEqual(['P1'])
+    expect(nueva.PREMIUM.features).toEqual(['M1', 'M2'])
+    expect(planOfferDefinition.safeParse(nueva).success).toBe(true)
+  })
+  it('sin features en la vigente, la nueva tampoco las trae', () => {
+    const v = versionUno()
+    const nueva = definicionDesdeEntrada(entradaDesdeDefinicion(v), v)
+    expect('features' in nueva.FREE).toBe(false)
+    expect('features' in nueva.PRO).toBe(false)
+  })
+})
+
 describe('definicionDesdeEntrada', () => {
   it('definicionDesdeEntrada copia el priceId de lo que no cambió y deja null lo que cambió', () => {
     const vigente = versionUno()

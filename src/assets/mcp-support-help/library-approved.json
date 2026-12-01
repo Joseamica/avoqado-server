@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Jose Antonio Amieva",
-  "approvedAt": "2026-12-01T04:31:08.355Z",
-  "approvedHash": "e01b87079b939385e25a8d0519027dd3cee4bf717320ea937face91667e91d6b",
+  "approvedAt": "2026-12-01T04:31:58.003Z",
+  "approvedHash": "d3eb493b63cfb8164ba016b04777ea70430d0be9070659cd8051990e255d3510",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -72,7 +72,7 @@
       "requiredPermissions": []
     },
     "android/cobro/agregar-propina": {
-      "sha256": "efa768d7ffd2b218a9b331af758905d0e583f4df5b39ec9aedf7dc0171753a9b",
+      "sha256": "112414ecfc1d0110dd04d402e72fdd94ae88d82f51e24f6a259fffe885d229f1",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -115,7 +115,7 @@
       ]
     },
     "android/cobro/dividir-la-cuenta": {
-      "sha256": "b9f84d09c5c3582121b83affe34d568f13a4d9081e5f48b213fc8d2e2732d196",
+      "sha256": "c0e481f1a00ebc57d695f7bc4e537be99f62f785ff2b650a1af1aa0a96e4803d",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -229,6 +229,15 @@
       "sha256": "89889d14504557cb01b7f4865f1e1ea3bcfa97fb360b33b49beca6f8966c9485",
       "requiredPermissions": [
         "tables:read"
+      ],
+      "featureCode": "TABLE_SERVICE",
+      "gateKind": "FEATURE"
+    },
+    "android/mesas/pagar-mesa-con-varias-formas": {
+      "sha256": "a1e4d74d2e731179ca599442c04c324f94fde2ff779c6c6adcd35b1d9be5f5fe",
+      "requiredPermissions": [
+        "tables:read",
+        "payments:create"
       ],
       "featureCode": "TABLE_SERVICE",
       "gateKind": "FEATURE"
@@ -1395,7 +1404,7 @@
       "requiredPermissions": []
     },
     "windows/cobro/agregar-propina": {
-      "sha256": "6dada947d5dae35607fb16b22c4598ec5ab34620284e4448381f872d875aa880",
+      "sha256": "2ff2b7da7dbe383aa0862921052ccab2f3f1b78531e5a073b0f21419b59bd094",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -1438,7 +1447,7 @@
       ]
     },
     "windows/cobro/dividir-la-cuenta": {
-      "sha256": "fdf7c5be6b214894f23d933f04d996d2b79b2728f82c9ec7a840c0c5d6910dd1",
+      "sha256": "e2eba1871e078084d6cdc81fb76fe91c6bee9011d83635c79410975e00c15917",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -1557,6 +1566,15 @@
       "sha256": "5f67bcf89609fedc4643637712d13d8ffcae427214c1c7a6150ee5114c610d04",
       "requiredPermissions": [
         "tables:read"
+      ],
+      "featureCode": "TABLE_SERVICE",
+      "gateKind": "FEATURE"
+    },
+    "windows/mesas/pagar-mesa-con-varias-formas": {
+      "sha256": "93ce2c4f37da90cf1e988a925657a0d437ec5a7c24704a82b5c9bb04a10e5f43",
+      "requiredPermissions": [
+        "tables:read",
+        "payments:create"
       ],
       "featureCode": "TABLE_SERVICE",
       "gateKind": "FEATURE"

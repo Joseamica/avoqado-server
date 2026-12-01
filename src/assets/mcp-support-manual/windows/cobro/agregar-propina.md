@@ -22,6 +22,8 @@ keywords:
 
 La pantalla *Propina* sale al cobrar sólo si el negocio tiene prendido *Pedir propina*.
 
+Estos pasos son para el carrito de *Cobrar*. En *Mesas*, abre la cuenta y toca *Pagar*. Si ya estás en la pantalla de pago y ves *+ Agregar propina*, puedes ponerla ahí mientras quede saldo.
+
 ## Pasos
 
 1. En *Cobrar*, con los productos en la venta, toca *Cobrar* con el total; si la ventana está angosta, primero toca *Ver carrito*.

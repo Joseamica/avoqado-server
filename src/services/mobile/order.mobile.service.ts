@@ -4631,6 +4631,14 @@ export interface CashPaymentInput {
    */
   saldoEsperadoSinRed?: { antesCents: number; deviceId: string | null }
   /**
+   * 🔴 hz:52819893:D3 · lo que faltaba de la cuenta (centavos, sin propina) según la caja que armó ESTE cobro: el
+   * `preBillBalance.remainingBalanceCents` que leyó justo antes (ANDROID, pago mixto de Mesas; el mismo dato que su tarjeta manda a
+   * `terminal-payment`). Sólo pesa en el efectivo de cajón EN VIVO: si desde esa lectura lo que falta BAJÓ (otra caja abonó) y este
+   * importe ya no cabe, recortarlo cambiaría el cambio que la caja ya calculó ⇒ 409 `ORDER_BALANCE_CHANGED` y nada se escribe. Lo ya
+   * capturado (la cola, una tarjeta ajena) nunca se rechaza por esto (S1/S2, D5·B2b). Opcional: sin él, como hoy.
+   */
+  expectedRemainingCents?: number
+  /**
    * Redondeo de efectivo: el ajuste que el POS calculó (centavos con signo, |r| ≤ 49) y el modo con que lo calculó. El POS es el único
    * que decide `r`: aquí sólo se valida su forma (`esRedondeoValido` sobre `amount + tip`, efectivo de siempre, sin reparto de plataforma)
    * y se guarda en `Payment.cashRoundingAmount`. `amount`/`tip` siguen siendo la venta exacta. Sin ellos (app vieja), 0.
@@ -5033,6 +5041,8 @@ export interface AbonoEnTxEntrada {
   turnoPorConciliar?: boolean
   /** Máquina de efectivo (Codex r1 #11): `shiftIdDeLaVenta` lo validó el servidor; se respeta aunque desaparezca. */
   turnoDelServidor?: boolean
+  /** hz:52819893:D3: `CashPaymentInput.expectedRemainingCents`. */
+  expectedRemainingCents?: number
 }
 
 export interface AbonoEnTx {
@@ -5393,6 +5403,21 @@ export async function registrarAbonoEnTx(
   // caja movió después registraba $50 de $100 recibidos y le inventaba $50 de «cambio» que nadie entregó.
   // R2-1: la cola con H1 manda el TOTAL, no lo aplicado: se recorta como antes (efectivo de cajón).
   let cambioCents = (conH1 ? countsAsDrawerCash : cobroNuevo) ? Math.max(0, amount - saldoCents) : 0
+  const saldoAntesCents = pesosToCents(saldoAntes.remainingBalance.toNumber())
+  // 🔴 hz:52819893:D3 (Mesas → Pagar): la caja armó este efectivo cuando faltaban `expectedRemainingCents` y ya calculó el cambio con
+  // eso. Si desde entonces lo que falta BAJÓ (otra caja abonó en ese segundo) y el importe ya no cabe, el recorte de arriba cambiaría el
+  // cambio a espaldas del cajero: si la respuesta se pierde, entrega el que calculó y al cliente le falta. No se recorta: se rechaza
+  // sin escribir nada (409, como la tarjeta del mismo pago mixto) y la caja relee. Un abono que todavía cabe, o un saldo que subió, no
+  // se recorta y pasa como hoy. Sólo el efectivo de cajón EN VIVO (`cobroNuevo`): lo ya capturado nunca se rechaza (S1/S2, D5·B2b).
+  const faltabaEnLaCaja = entrada.expectedRemainingCents
+  if (cobroNuevo && faltabaEnLaCaja !== undefined && cambioCents > 0 && saldoAntesCents < faltabaEnLaCaja) {
+    throw new ConflictError(
+      `La cuenta ${fresh.orderNumber ?? orderId} cambió mientras se cobraba: otra caja abonó y ahora falta ` +
+        `$${(saldoAntesCents / 100).toFixed(2)}. No se registró este efectivo. Vuelve a revisar la cuenta.`,
+      'ORDER_BALANCE_CHANGED',
+      { remainingCents: saldoAntesCents, expectedRemainingCents: faltabaEnLaCaja },
+    )
+  }
   let aplicadoCents = amount - cambioCents
   let amountDecimal = aplicadoCents / 100
 
@@ -5815,7 +5840,7 @@ export async function registrarAbonoEnTx(
     aplicadoCents,
     cambioCents,
     redondeoCents,
-    saldoAntesCents: pesosToCents(saldoAntes.remainingBalance.toNumber()),
+    saldoAntesCents,
     propinaCents: pesosToCents(tipDecimal),
     tercerosCents: repartoAntes && countsAsDrawerCash ? tercerosCents : 0,
     areaTicketOrder: areaFinalization.areaTicketOrder,
@@ -6184,6 +6209,7 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
               terminalSerial: input.terminalSerialNumber ?? null,
               terminalId,
               lineasDelTicket: input.lineasDelTicket,
+              expectedRemainingCents: input.expectedRemainingCents,
               trasCandadoDeOrden:
                 amount === 0 && tip === 0
                   ? txCandado =>

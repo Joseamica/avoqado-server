@@ -7,7 +7,14 @@ const granted = jest.fn()
 const bestOffers = jest.fn()
 jest.mock('@/services/access/basePlan.service', () => ({
   ...jest.requireActual('@/services/access/basePlan.service'),
-  getVenueBaseTier: (...args: unknown[]) => tier(...args),
+  // `tier` simula el plan legacy del negocio (PRO, PREMIUM o null) como una fila PLAN_* activa.
+  planDelNegocio: async (...args: unknown[]) => {
+    const t = await tier(...args)
+    return {
+      plan: { legacy: t ? [t] : [], campana: [], pagadas: [] },
+      repartos: jest.requireActual('@/services/access/repartoDePlanes').REPARTOS_V1,
+    }
+  },
   getVenueGrantedFeatureCodes: (...args: unknown[]) => granted(...args),
 }))
 jest.mock('@/services/launchCampaigns/hybridBestOffer', () => ({
