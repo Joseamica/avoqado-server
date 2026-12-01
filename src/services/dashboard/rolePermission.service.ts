@@ -9,8 +9,10 @@ import {
   ROLE_HIERARCHY,
   validatePermissionFormat,
   expandWildcards,
+  getAllIndividualPermissions,
   getEffectiveRolePermissions,
   permissionListGrants,
+  PERMISSION_DEPENDENCIES,
 } from '../../lib/permissions'
 import { SELECT_FILA_DE_ROL, efectivosDeFila, listaExacta, type CambiosDeCasillas, type FilaDeRol } from '../../lib/permisosDelRol'
 import logger from '@/config/logger'
@@ -104,8 +106,14 @@ export async function getAllRolePermissions(venueId: string) {
     // pinta es exactamente lo que el rol puede hacer — exclusiones incluidas.
     const rawPermissions = efectivosDeFila(role, custom)
 
-    // Expand wildcards to individual permissions for frontend display
-    const expandedPermissions = expandWildcards(rawPermissions)
+    // Expand wildcards to individual permissions for frontend display. Las casillas se pintan con la MISMA regla con la
+    // que se autoriza (también `*:acción`, que `expandWildcards` no abre; Codex v4-r2 #3).
+    const expandedPermissions = [
+      ...new Set([
+        ...expandWildcards(rawPermissions),
+        ...getAllIndividualPermissions().filter(p => permissionListGrants(rawPermissions, p)),
+      ]),
+    ]
 
     return {
       role,
@@ -113,12 +121,28 @@ export async function getAllRolePermissions(venueId: string) {
       // Lo que este venue QUITÓ explícitamente. La pantalla lo necesita para distinguir
       // "nunca lo tuvo" de "se lo quitaron", y para no re-mandarlo como si fuera nuevo.
       deniedPermissions: (custom?.deniedPermissions as string[] | undefined) ?? [],
+      // Campo nuevo y opcional (hz:e255fb63:D3): para cada permiso que el rol tiene, uno que lo necesita. El editor lo usa
+      // para bloquear casillas que necesita un permiso que no se edita ahí (p. ej. de PlayTelecom), que el SERVIDOR rechazaría.
+      incluidoEn: incluidoEn(expandedPermissions),
       isCustom: !!custom,
       modifiedBy: custom?.modifier || null,
       modifiedAt: custom?.updatedAt || null,
       staffCount: staffCountMap.get(role) || 0,
     }
   })
+}
+
+function incluidoEn(lista: string[]): Record<string, string> {
+  const tiene = new Set(lista)
+  const necesita = (x: string, d: string) => x !== d && (PERMISSION_DEPENDENCIES[x] ?? []).includes(d)
+  const m: Record<string, string> = {}
+  for (const x of lista) {
+    for (const d of PERMISSION_DEPENDENCIES[x] ?? []) {
+      if (!tiene.has(d) || !necesita(x, d) || necesita(d, x) || d in m) continue
+      m[d] = x
+    }
+  }
+  return m
 }
 
 /**
@@ -416,12 +440,13 @@ export async function guardarCambiosDeCasillas(
   const antes = efectivosDeFila(role, fila)
   const despues = efectivosDeFila(role, nueva)
 
-  // `*:*` o `system:*` que el rol GANA: sólo los da quien ya los tiene.
-  await exigirQueLosTenga(
-    venueId,
-    modifiedById,
-    PERMISOS_SENSIBLES.filter(p => permissionListGrants(despues, p) && !permissionListGrants(antes, p)),
-  )
+  // `*:*` o `system:*` que el rol GANA, y todo comodín sensible nuevo (`system:*`), sólo los da quien ya los tiene.
+  await exigirQueLosTenga(venueId, modifiedById, [
+    ...new Set([
+      ...PERMISOS_SENSIBLES.filter(p => permissionListGrants(despues, p) && !permissionListGrants(antes, p)),
+      ...r.permissions.filter(p => esSensible(p) && !permissionListGrants(antes, p)),
+    ]),
+  ])
 
   if (modifierRole === role) {
     const missingCritical = CRITICAL_PERMISSIONS.filter(cp => !permissionListGrants(despues, cp))

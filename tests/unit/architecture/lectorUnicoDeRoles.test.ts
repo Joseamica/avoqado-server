@@ -8,6 +8,7 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { esPermisoConocido } from '@/lib/permisosDelRol'
+import { getAllIndividualPermissions, getAllValidPermissions } from '@/lib/permissions'
 
 const RAIZ = join(__dirname, '../../..')
 
@@ -74,18 +75,24 @@ describe('lector único de VenueRolePermission', () => {
     expect(malas).toEqual([])
   })
 
-  it('todo permiso que exige una ruta es conocido (si no, abrir un comodín para quitar una pieza lo perdería)', () => {
+  it('todo permiso que usa el código es conocido (si no, abrir un comodín para quitar una pieza lo perdería)', () => {
     const guardia =
       /\b(?:checkPermission|checkAnyPermission|checkAllPermissions|requirePermission|hasPermission|filaConcede|permissionListGrants|evaluatePermissionList)\s*\(([^)]*)\)/g
-    const desconocidos = FUENTES.flatMap(({ f, texto }) =>
-      [...texto.matchAll(guardia)].flatMap(m =>
-        [...m[1].matchAll(/'([a-z][a-z0-9-]*:[a-z0-9:_-]+)'/g)]
-          .map(l => l[1])
-          .filter(p => !p.includes('*') && !esPermisoConocido(p))
-          .map(p => `${f}: ${p}`),
-      ),
-    )
-    expect(desconocidos).toEqual([])
+    const forma = /'([a-z][a-zA-Z0-9-]*:[a-z][a-zA-Z0-9_-]*(?::[a-z][a-zA-Z0-9_-]*)?)'/g
+    const recursos = new Set([...getAllIndividualPermissions(), ...getAllValidPermissions()].map(p => p.split(':')[0]))
+    const desconocidos = new Set<string>()
+    for (const { f, texto } of FUENTES) {
+      // dentro de un candado, cualquier nombre (también `financialConnections:manage`)
+      for (const m of texto.matchAll(guardia))
+        for (const l of m[1].matchAll(forma)) if (!esPermisoConocido(l[1])) desconocidos.add(`${f}: ${l[1]}`)
+      // fuera de un candado (constantes, mapeos), en `src/`, los de un recurso de permisos conocido; los eventos de sockets no
+      // son permisos
+      if (!f.startsWith('src/') || f.startsWith('src/communication/sockets/')) continue
+      for (const l of texto.matchAll(forma)) {
+        if (recursos.has(l[1].split(':')[0]) && !esPermisoConocido(l[1])) desconocidos.add(`${f}: ${l[1]}`)
+      }
+    }
+    expect([...desconocidos]).toEqual([])
   })
 
   it('una migración nueva que toca `deniedPermissions` también decide qué pasa con las listas exactas', () => {

@@ -91,6 +91,47 @@ describe('guardarCambiosDeCasillas — lista exacta', () => {
     expect(filaConcede(StaffRole.ADMIN, escrito()!, 'system:manage')).toBe(true)
   })
 
+  it('🔴 (v4-r2 #1) un comodín sensible nuevo (`system:*`) pide tenerlo aunque ya tenga algún permiso de sistema', async () => {
+    persona([...getEffectiveRolePermissions(StaffRole.OWNER, null), 'system:manage', 'system:config', 'system:test'])
+    await expect(
+      guardarCambiosDeCasillas(VENUE_ID, StaffRole.MANAGER, { marcar: ['system:*'], desmarcar: [] }, 'quien-edita', StaffRole.OWNER),
+    ).rejects.toThrow(/No puedes otorgar permisos que tú no posees: system:\*/)
+  })
+
+  it('(v4-r2 #3) el editor pinta lo que da un comodín por acción', async () => {
+    prismaMock.venueRolePermission.findMany.mockResolvedValue([
+      {
+        role: StaffRole.VIEWER,
+        permissions: ['*:export'],
+        deniedPermissions: [],
+        exactList: false,
+        decidedPermissions: [],
+        modifier: null,
+        updatedAt: new Date(),
+      },
+    ] as any)
+    prismaMock.staffVenue.groupBy.mockResolvedValue([] as any)
+    const viewer = (await getAllRolePermissions(VENUE_ID)).find(r => r.role === StaffRole.VIEWER)!
+    expect(viewer.permissions).toContain('analytics:export')
+  })
+
+  it('(v4-r2 #5) avisa qué casilla necesita un permiso que el editor no enseña', async () => {
+    prismaMock.venueRolePermission.findMany.mockResolvedValue([
+      {
+        role: StaffRole.ADMIN,
+        permissions: ['serialized-inventory:change-category'],
+        deniedPermissions: [],
+        exactList: false,
+        decidedPermissions: [],
+        modifier: null,
+        updatedAt: new Date(),
+      },
+    ] as any)
+    prismaMock.staffVenue.groupBy.mockResolvedValue([] as any)
+    const admin = (await getAllRolePermissions(VENUE_ID)).find(r => r.role === StaffRole.ADMIN)!
+    expect(admin.incluidoEn['inventory:org-manage']).toBe('serialized-inventory:change-category')
+  })
+
   it('🔴 lo que el rol GANA en sistema lo mide con la persona: su Conjunto de Permisos manda sobre su rol', async () => {
     // Su rol ADMIN tiene `*:*` en este venue, pero la persona lleva un conjunto que sólo da ajustes.
     filas.ADMIN = heredada(['*:*'])

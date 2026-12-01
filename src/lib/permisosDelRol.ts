@@ -60,6 +60,23 @@ export const PERMISOS_FUERA_DEL_CATALOGO = [
   'tpv-commands:schedule',
   'tpv-commands:geofence',
   'delivery-channels:connect',
+  // Nombres que el código usa como permiso (constantes, mapeos viejos) aunque no estén en el catálogo (Codex v4-r2 #2).
+  'financialConnections:manage',
+  'analytics:write',
+  'commissions:write',
+  'coupons:write',
+  'customers:write',
+  'discounts:write',
+  'inventory:write',
+  'menu:write',
+  'orders:write',
+  'payments:write',
+  'reservations:write',
+  'reviews:write',
+  'shifts:manage',
+  'shifts:write',
+  'teams:write',
+  'tpv:write',
 ] as const
 
 const fabricas = new Map<StaffRole, string[]>()
@@ -79,8 +96,12 @@ export function efectivosDeFila(role: StaffRole, fila: FilaDeRol | null | undefi
     return getEffectiveRolePermissions(role, fila?.permissions ?? null, fila?.deniedPermissions ?? null)
   }
   const decididos = new Set(fila.decidedPermissions)
-  const lista = [...new Set([...fila.permissions, ...fabricaAbierta(role).filter(p => !decididos.has(p))])]
-  return lista.length > 0 ? lista : [SIN_PERMISOS]
+  const lista = new Set([...fila.permissions, ...fabricaAbierta(role).filter(p => !decididos.has(p))])
+  // Una negación que escribió una versión ANTERIOR del servidor o un script viejo sobre esta fila se respeta tal cual, sin
+  // resolver nada (Codex v4-r2 #8). La sombra que deja `listaExacta` nunca está concedida, así que no toca nada.
+  const negadasConcedidas = fila.deniedPermissions.filter(p => permissionListGrants(lista, p))
+  if (negadasConcedidas.length > 0) quitarDeLista(lista, negadasConcedidas)
+  return lista.size > 0 ? [...lista] : [SIN_PERMISOS]
 }
 
 export function filaConcede(role: StaffRole, fila: FilaDeRol | null | undefined, permiso: string): boolean {
@@ -109,11 +130,45 @@ export function efectivosDeFilaParaLaSesionDelPanel(role: StaffRole, fila: FilaD
 
 const esComodin = (p: string) => p.split(':').includes('*')
 
+/**
+ * Quita `quitar` de una lista que puede traer comodines. Un comodín que seguía dando una pieza se abre:
+ * - `*:*` → `recurso:*` de cada recurso conocido menos el de la pieza (lo futuro de esos recursos sigue llegando), y del
+ *   recurso de la pieza, lo conocido menos ella;
+ * - `recurso:*` o `*:acción` → lo conocido que cubría, menos la pieza.
+ */
+function quitarDeLista(lista: Set<string>, quitar: string[]): void {
+  const fuera = new Set(quitar)
+  for (const y of quitar) {
+    lista.delete(y)
+    for (const t of [...lista]) {
+      if (!esComodin(t) || !permissionListGrants([t], y)) continue
+      lista.delete(t)
+      const recursoDeY = y.split(':')[0]
+      const piezas =
+        t === '*:*'
+          ? [
+              ...recursosConocidos()
+                .filter(r => r !== recursoDeY)
+                .map(r => `${r}:*`),
+              ...individualesConocidos().filter(q => q.split(':')[0] === recursoDeY),
+            ]
+          : individualesConocidos().filter(q => permissionListGrants([t], q))
+      for (const q of piezas) if (!fuera.has(q)) lista.add(q)
+    }
+  }
+}
+
 let universo: string[] | null = null
 /** Todo permiso conocido: en esto se abre un comodín al quitarle una pieza. */
 function permisosConocidos(): string[] {
   universo ??= [...new Set([...getAllIndividualPermissions(), ...getAllValidPermissions(), ...PERMISOS_FUERA_DEL_CATALOGO])]
   return universo
+}
+const individualesConocidos = () => permisosConocidos().filter(p => !esComodin(p))
+let recursos: string[] | null = null
+function recursosConocidos(): string[] {
+  recursos ??= [...new Set(permisosConocidos().map(p => p.split(':')[0]))].filter(r => r !== '*')
+  return recursos
 }
 export function esPermisoConocido(p: string): boolean {
   return permisosConocidos().includes(p)
@@ -162,17 +217,7 @@ export function listaExacta(role: StaffRole, fila: FilaDeRol | null | undefined,
   for (const x of marcar) {
     for (const p of x === '*:*' ? [x] : cierre(x)) if (!permissionListGrants(S, p)) S.add(p)
   }
-  for (const y of desmarcar) {
-    S.delete(y)
-    for (const t of [...S]) {
-      if (!esComodin(t) || !permissionListGrants([t], y)) continue
-      S.delete(t)
-      for (const q of permisosConocidos()) {
-        if (q === t || !permissionListGrants([t], q) || permissionListGrants([q], y) || desmarcar.includes(q)) continue
-        S.add(q)
-      }
-    }
-  }
+  quitarDeLista(S, desmarcar)
 
   const incluidos = desmarcar.flatMap(y => {
     const en = Object.keys(PERMISSION_DEPENDENCIES).find(

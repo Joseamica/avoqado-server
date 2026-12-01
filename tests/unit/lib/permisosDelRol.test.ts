@@ -197,6 +197,27 @@ describe('lista exacta: lo que Codex v4-r1 encontró en el diseño', () => {
   })
 })
 
+describe('lista exacta: lo que Codex v4-r2 encontró en el código', () => {
+  it('🔴 (#2) quitar una casilla a `*:*` deja completos los demás recursos y, del suyo, lo conocido menos ella', () => {
+    const despues = guardar(StaffRole.VIEWER, heredada(['*:*']), { marcar: [], desmarcar: ['home:read'] })
+    expect(filaConcede(StaffRole.VIEWER, despues, 'home:read')).toBe(false)
+    expect(filaConcede(StaffRole.VIEWER, despues, 'financialConnections:manage')).toBe(true)
+    expect(filaConcede(StaffRole.VIEWER, despues, 'system:manage')).toBe(true)
+    expect(filaConcede(StaffRole.VIEWER, despues, 'menu:algo-del-futuro')).toBe(true)
+  })
+
+  it('🔴 (#8) una negación que escribió una versión anterior sobre una lista exacta se respeta tal cual', () => {
+    const exacta = guardar(StaffRole.MANAGER, null, { marcar: [], desmarcar: ['reviews:respond'] })
+    expect(filaConcede(StaffRole.MANAGER, exacta, 'sale-verifications:approve')).toBe(true)
+    const conNegacionVieja = { ...exacta, deniedPermissions: [...exacta.deniedPermissions, 'sale-verifications:approve'] }
+    expect(filaConcede(StaffRole.MANAGER, conNegacionVieja, 'sale-verifications:approve')).toBe(false)
+    // …y no se lleva nada más
+    expect(marcadas(StaffRole.MANAGER, conNegacionVieja)).toEqual(
+      marcadas(StaffRole.MANAGER, exacta).filter(p => p !== 'sale-verifications:approve'),
+    )
+  })
+})
+
 /** Generador determinista (mulberry32) para las secuencias de casillas. */
 function azar(semilla: number) {
   let a = semilla

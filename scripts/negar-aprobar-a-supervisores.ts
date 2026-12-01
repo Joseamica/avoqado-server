@@ -137,12 +137,15 @@ async function main(): Promise<void> {
     )
 
     // ¿Con la negación, MANAGER sigue aprobando en alguna tienda? (resolver real, con lo que la tienda le agrega al rol)
+    // Sólo las tiendas con fila heredada o sin fila: las listas exactas se revisan aparte, con el lector único.
     const sigueAprobando = (rows: typeof filas, negadosPlaneados?: Map<string, string[]>) => {
       const porTienda = new Map(rows.map(r => [r.venueId, r]))
-      return ids.filter(id => {
-        const fila = porTienda.get(id)
-        return hasPermission('MANAGER', fila?.permissions ?? null, APPROVE, negadosPlaneados?.get(id) ?? fila?.deniedPermissions ?? null)
-      })
+      return ids
+        .filter(id => !plan.exactas.includes(id))
+        .filter(id => {
+          const fila = porTienda.get(id)
+          return hasPermission('MANAGER', fila?.permissions ?? null, APPROVE, negadosPlaneados?.get(id) ?? fila?.deniedPermissions ?? null)
+        })
     }
     const planeados = new Map(plan.toUpdate.map(u => [u.venueId, u.deniedPermissions]))
     for (const id of plan.toCreate) planeados.set(id, [APPROVE])
@@ -246,7 +249,8 @@ async function main(): Promise<void> {
     if (aunAprueban.length) console.log(`🔴 Con el lector único, MANAGER todavía aprueba en: ${aunAprueban.join(', ')}`)
 
     // Bitácora DESPUÉS del commit: `logAction` usa el cliente global y nunca lanza.
-    for (const venueId of planeados.keys())
+    const exactasCambiadas = exactasPlan.filter(({ r: lista }) => lista.cambio).map(({ id }) => id)
+    for (const venueId of [...planeados.keys(), ...exactasCambiadas])
       await logAction({
         staffId: firmante.id,
         venueId,
