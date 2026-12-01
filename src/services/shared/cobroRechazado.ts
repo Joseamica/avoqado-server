@@ -12,6 +12,8 @@
  * - `queSeRecuerde`: el núcleo del cobro (`registrarAbonoEnTx`) marca SÓLO esos rechazos del cobro NUEVO (efectivo de cajón en vivo),
  *   los únicos que la cola recibiría distinto. Para una cuenta sin vales, ANTES de ellos la transacción no escribió nada. La cuenta
  *   CANCELADA no se recuerda (Codex r2 #1): se reabre con dinero ya capturado y ANDROID reusa la llave en «Reintentar».
+ *   Lo NO efectivo que se rechaza en vivo sobre una venta cerrada (hz:3642d917:D6) tampoco (founder 1-dic «B»): «Sí, se cobró» lo
+ *   registra por S1.
  * - `recordarRechazoEnTx`: quien llama (`payCashOrder`) guarda la fila en la MISMA transacción y la CONFIRMA (en vez de deshacerla):
  *   un reenvío que ya esperaba el candado de la cuenta la ve al entrar. Después responde el error.
  * - `repetirRechazoDeLaLlave`: bajo el candado, justo después del punto de la llave (R8), sólo para la cola: si la llave tiene COBRO,

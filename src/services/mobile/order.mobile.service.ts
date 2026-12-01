@@ -5225,11 +5225,15 @@ export async function registrarAbonoEnTx(
     dineroCapturado: !cobroNuevo && !cobroConSaldo,
   })
   // Order ya está bloqueada (arriba, antes del punto de la llave): lo siguiente conserva Order → Payment (si aplica) → Shift.
-  // 🔴 hz:52819893:D6: el rechazo EN VIVO por el estado de la cuenta (ya pagada, saldo cambiado), de cualquier medio, se marca para que
-  // `payCashOrder` lo guarde por llave: la cola recibiría otra respuesta (S1/S2). Sin vales: con sesión, ésta pudo escribir y decide.
-  // Sin el cierre en $0: su reenvío se rechaza solo (Codex r1 #4).
+  // 🔴 hz:52819893:D6: el rechazo EN VIVO del cobro NUEVO (efectivo de cajón) por el estado de la cuenta (ya pagada, saldo cambiado) se
+  // marca para que `payCashOrder` lo guarde por llave: la cola recibiría otra respuesta (S1/S2). Sin vales: con sesión, ésta pudo
+  // escribir y decide. Sin el cierre en $0: su reenvío se rechaza solo (Codex r1 #4).
+  // 🔴 Founder 1-dic «B: arréglalo» (hz:3642d917:D6): lo NO efectivo que la caja registra en vivo y se rechaza sobre una venta cerrada
+  // NO se recuerda. Ese dinero ya está en el banco: si después llega como ya capturado («Sí, se cobró» del gerente, o la cola tras
+  // una respuesta perdida) entra por S1 con su aviso de sobrepago. Recordarlo lo dejaba fuera de Avoqado para siempre, y las apps
+  // vivas mandan el mismo cuerpo en los dos casos: no hay cómo distinguir el toque del gerente.
   const seRecuerdaSi = <E extends AppError>(rechazo: E): E =>
-    !input.isOfflineReplay && amount + tip > 0 && !ctx.conSesionDeVales && !lockedAreaCheckout ? queSeRecuerde(rechazo) : rechazo
+    cobroNuevo && amount + tip > 0 && !ctx.conSesionDeVales && !lockedAreaCheckout ? queSeRecuerde(rechazo) : rechazo
 
   // 1️⃣ RELECTURA DENTRO DE LA TRANSACCIÓN. Esta es la lectura que manda: la de
   //    arriba pudo quedar vieja mientras validábamos staff y turno.
@@ -5306,6 +5310,8 @@ export async function registrarAbonoEnTx(
   // cuenta quedaba en $200 por $100 y la cajera veía «éxito». Recibe el mismo 400 que el efectivo y la caja lo retiene en
   // «Cobros por revisar». Lo ya capturado sigue entrando (S1): todo llega con `isOfflineReplay` (la cola sin red, «Sí se cobró»,
   // la máquina, Rappi 2b), y la máquina además trae su referencia. Como el pago manual del panel (R7-1: «para todos»).
+  // Por eso ESTE rechazo no se recuerda por llave cuando no es efectivo de cajón (`seRecuerdaSi`, founder 1-dic «B»): si el gerente
+  // comprueba el dinero y toca «Sí, se cobró», la misma llave llega como ya capturada y entra por S1 con su aviso de sobrepago.
   const registroEnVivo = !input.isOfflineReplay && maquina == null
   if (
     conH1
