@@ -1114,7 +1114,16 @@ export async function updateAccountController(req: Request, res: Response, next:
     if (venueId && pinValue) {
       const actual = await prisma.staffVenue.findFirst({ where: { staffId, venueId }, select: { pin: true } })
       pinCambia = actual?.pin !== pinValue
-      const motivo = pinCambia ? motivoPinNuevoInvalido(pinValue) : null
+      let motivo = pinCambia ? motivoPinNuevoInvalido(pinValue) : null
+      if (motivo) {
+        // Una pestaña vieja abierta en OTRA sucursal reenvía el PIN que la persona tiene allá (la sucursal de la sesión pudo
+        // cambiar en otra pestaña). No es un cambio: se guarda lo demás y ese PIN no se escribe aquí.
+        const esSuyoEnOtra = await prisma.staffVenue.findFirst({ where: { staffId, pin: pinValue }, select: { id: true } })
+        if (esSuyoEnOtra) {
+          pinCambia = false
+          motivo = null
+        }
+      }
       if (motivo) {
         res.status(400).json({ success: false, message: motivo })
         return

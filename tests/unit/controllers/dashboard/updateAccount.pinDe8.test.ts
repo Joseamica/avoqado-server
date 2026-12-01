@@ -19,11 +19,15 @@ function llamar(body: Record<string, unknown>) {
 }
 
 /** El PIN guardado de esta persona en esta sucursal; nadie más usa el PIN. */
-function conPinGuardado(pin: string | null) {
-  p.staffVenue.findFirst.mockReset().mockImplementation(({ where }: any) =>
-    // La búsqueda de choque excluye a la propia persona (`staffId: { not }`); la del PIN guardado es la suya.
-    typeof where.staffId === 'string' ? Promise.resolve({ pin }) : Promise.resolve(null),
-  )
+function conPinGuardado(pin: string | null, otrasSucursales: string[] = []) {
+  p.staffVenue.findFirst.mockReset().mockImplementation(({ where }: any) => {
+    // La búsqueda de choque excluye a la propia persona (`staffId: { not }`): nadie más usa el PIN.
+    if (typeof where.staffId !== 'string') return Promise.resolve(null)
+    // «¿Es un PIN suyo en alguna sucursal?»: el de esta o el de otra.
+    if (where.pin !== undefined) return Promise.resolve([pin, ...otrasSucursales].includes(where.pin) ? { id: 'sv-x' } : null)
+    // El PIN guardado en la sucursal de la sesión.
+    return Promise.resolve({ pin })
+  })
 }
 
 beforeEach(() => {
@@ -75,6 +79,15 @@ describe('el controlador aplica la regla del PIN nuevo sólo si el PIN cambia', 
     const { res } = await llamar({ pin: '123456' })
     expect(res.status).not.toHaveBeenCalledWith(400)
     expect(p.staffVenue.updateMany).toHaveBeenCalledWith({ where: { staffId: 'staff-1', venueId: 'v-1' }, data: { pin: '123456' } })
+  })
+
+  it('🔴 pestaña vieja de OTRA sucursal reenvía su PIN de 8: guarda el teléfono y no escribe ese PIN aquí (Codex r5 #1)', async () => {
+    conPinGuardado('4821', ['12345678'])
+    const { res, next } = await llamar({ phone: '5598765432', pin: '12345678' })
+    expect(next).not.toHaveBeenCalled()
+    expect(res.status).not.toHaveBeenCalledWith(400)
+    expect(p.staff.update.mock.calls[0][0].data.phone).toBe('5598765432')
+    expect(p.staffVenue.updateMany).not.toHaveBeenCalled()
   })
 
   it('borrar el PIN sigue funcionando (regresión)', async () => {
