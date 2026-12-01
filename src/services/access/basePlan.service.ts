@@ -5,6 +5,21 @@ import { GRANDFATHER_SELECT, resolveGrandfathered } from './grandfather'
 import { grantedCapabilityCodes, hasCapabilityGrant, venuesWithCapabilityGrant } from './capabilityGrants.service'
 import { esperarTodas } from '@/services/customer-display/pollWork' // PURO y sin imports: no arrastra nada
 import { daAcceso, ventanaDeAccesoWhere, type FilaConVentana } from './ventanaDeAcceso'
+import {
+  PAID_PLAN_TIER_CODES,
+  PREMIUM_ONLY_CODES,
+  FREE_TIER_CODES,
+  CODIGOS_DE_PILOTO,
+  LEGACY_PLAN_CODES,
+  CODIGOS_EDITABLES,
+  REPARTOS_V1,
+  elPlanConcede,
+  elPlanIncluye,
+  repartoVigente,
+  type BaseTier,
+  type PlanDelNegocio,
+  type Repartos,
+} from './repartoDePlanes'
 
 // Re-exported so the grandfather resolver is discoverable from the access service everyone
 // already imports. Callers OUTSIDE this module should prefer importing from './grandfather'
@@ -12,163 +27,16 @@ import { daAcceso, ventanaDeAccesoWhere, type FilaConVentana } from './ventanaDe
 export { GRANDFATHER_SELECT, resolveGrandfathered } from './grandfather'
 export type { GrandfatherSource } from './grandfather'
 
-/**
- * Paid base-plan tier codes (Feature.code), highest tier last in conceptual order.
- * Both grant a paid-plan blanket unlock, but they differ in WHICH features they
- * unlock — see {@link PREMIUM_ONLY_CODES} and {@link getVenueBaseTier}:
- *   - PLAN_PREMIUM (top tier) unlocks ALL non-tier features.
- *   - PLAN_PRO unlocks all non-tier features EXCEPT the Premium-only differentiators.
- */
-export const PAID_PLAN_TIER_CODES = ['PLAN_PRO', 'PLAN_PREMIUM'] as const
-
-/**
- * Premium-only differentiators (Feature.code): features that require an active
- * PLAN_PREMIUM base plan. The PLAN_PRO tier does NOT blanket-grant these — a Pro
- * venue only gets them via its OWN explicit, active VenueFeature row (grandfather),
- * never from the tier grant.
- *
- * MUST mirror the PREMIUM tier's `includes` in the dashboard catalog
- * (avoqado-web-dashboard/src/config/plan-catalog.ts) by exact name — a mismatch
- * means the server blanket-grants to Pro something the catalog sells as Premium.
- * Codes without a Feature row are still valid here: the gate works off the code
- * string (the explicit-grant lookup simply finds nothing).
- *
- * PROMOTIONS (combos, bundles, 2x1) es PRO a propósito y por eso NO aparece
- * aquí: el gating es allow-by-default. Ver promotionsFeature.test.ts, que ancla
- * la decisión — meterlo en esta lista dejaría fuera a los PRO, que son los que
- * más pelean por ticket promedio.
- */
-export const PREMIUM_ONLY_CODES = [
-  'CFDI',
-  'INVENTORY_TRACKING',
-  // 'ADVANCED_ANALYTICS' removed 2026-07-01: dead pay-per-feature code (deactivated as sellable
-  // in Jan 2025, never gated any route/tool). Do NOT re-add from old docs — the Premium "analítica
-  // predictiva" sales bullet is featureKeys copy, not a real code. See plan-catalog.ts PREMIUM.
-  'COMMISSIONS',
-  'ATTENDANCE_TRACKING',
-  'SERIALIZED_INVENTORY',
-  'AUTO_REORDER',
-  'TRANSACTION_EXPORT',
-  'MERCHANT_ROUTING_RULES', // Reglas condicionales de visibilidad/auto-selección de merchants en TPV (2026-07-10)
-  'DELIVERY_CHANNELS', // Delivery apps vía agregador (2026-07-18)
-  // Hub LAN offline (Fase 3, 2026-07-24): sin internet los POS se coordinan
-  // ENTRE SÍ por la red local (árbitro electo + leases de mesa con TTL y época)
-  // para PREVENIR el doble-abre en vez de detectarlo al reconectar. Solo tiene
-  // sentido con varios dispositivos — el perfil que ya paga Premium.
-  'OFFLINE_LAN_HUB',
-  // Báscula por USB-serial (vales por área, 2026-07-28): driver de trama real
-  // (estable/inestable, neto/bruto, sobrecarga), no el parser de captura manual.
-  // Premium porque va con kit certificado e INSTALACIÓN: una sola combinación
-  // probada (Rhino BAR-8RS + adaptador concreto + Sunmi D3) antes de prometer
-  // chipsets genéricos. El riesgo principal es el baud/trama, no el software.
-  //
-  // 🔴 AQUÍ VA SÓLO ESTE CÓDIGO DE LOS TRES DEL SPEC. `AREA_TICKETS` y
-  // `VARIABLE_WEIGHT_BARCODE` son **PRO**, y PRO es BLANKET: esta lista sólo
-  // enumera los diferenciadores PREMIUM, así que meter un código PRO aquí lo
-  // volvería Premium y le quitaría a los venues Pro algo que ya les vendimos.
-  // El test `tests/unit/services/access/areaTicketsTierMirror.test.ts` falla si
-  // alguien los agrega.
-  'SCALE_INTEGRATION',
-  // Generación de sugerencias de upsell por IA (2026-08-04). PREMIUM porque son
-  // tokens que paga Avoqado, no el cliente.
-  //
-  // 🔴 AQUÍ VA SÓLO `UPSELL_AI`. El motor de upsell (`UPSELL`) es **PRO**, y PRO
-  // es BLANKET: esta lista enumera únicamente los diferenciadores PREMIUM, así que
-  // meter `UPSELL` aquí lo volvería Premium y le quitaría a los venues Pro algo que
-  // ya les vendimos. Sin PREMIUM el motor funciona completo — sólo no autogenera
-  // propuestas ni textos.
-  'UPSELL_AI',
-] as const
-
-/**
- * Diferenciadores Premium por REGLA que todavía NO viven en el catálogo de presentación (`FEATURE_CATALOG`): no se
- * listan, no se venden y no entran en ninguna oferta comercial. Existe porque `featureCatalog.test.ts` exige que cada
- * código de `PREMIUM_ONLY_CODES` tenga su entrada Premium en el catálogo, y agregar una entrada cambia la huella
- * (`definitionHash`) de TODAS las publicaciones vigentes.
- *
- * SHOPIFY_INTEGRATION — conector Shopify, Fase 1 piloto (spec 2026-10-07 §12 bis.15). En la Fase 5 (App 2 pública) se
- * mueve a PREMIUM_ONLY_CODES junto con su entrada en FEATURE_CATALOG; `shopifyTierMirror.test.ts` falla si queda en los
- * dos. El dashboard NO la espeja en plan-catalog.ts ni en plan-comparison.ts (comprar Premium hoy no la ANUNCIA; el
- * acceso lo concede la regla y el piloto lo cierra SHOPIFY_PILOTO_SHOPS): su pantalla decide con `grantedFeatureCodes`
- * de /plan-tier y, sin acceso, enseña «Shopify está en piloto».
- */
-export const PREMIUM_ONLY_SIN_CATALOGO = ['SHOPIFY_INTEGRATION'] as const
-
-/**
- * Funciones de PILOTO: las concede SÓLO el superadmin, negocio por negocio (diálogo «Activar función»). $0, fuera de
- * `FEATURE_CATALOG` y de toda lista de plan. 🔴 No van en ninguna lista de arriba: cualquiera de ellas las concedería por plan.
- * Se excluyen de todo lo que concede «todas las funciones» (demo en vivo, semilla, alta), de la concesión ficticia por exención
- * del estado de funciones del panel y de la sincronización con Stripe. Las apps las leen de `grantedFeatureCodes`, que sólo trae
- * concesiones reales.
- *
- * MESAS_SIN_RED — D5 (11-nov-2026): la tablet que tomó una mesa la cobra en efectivo sin internet; piloto en 3–5 restaurantes
- * (docs/audit/2026-11-11-mesas-cobro-sin-red/rulings-r5.md, R5-2 y R5-3). Al terminar el piloto se quitan el código y su fila.
- */
-export const CODIGOS_DE_PILOTO = ['MESAS_SIN_RED'] as const
-
-/**
- * Free-tier codes (Feature.code): capabilities the FREE plan PROMISES (dashboard
- * catalog FREE `includes`), granted to EVERY venue regardless of plan — even with
- * no base plan at all. Without this, a brand-new Free venue gets 403 on routes the
- * pricing page says are included (e.g. the chatbot). Mirror plan-catalog.ts FREE.
- */
-export const FREE_TIER_CODES = ['CHATBOT'] as const // AVAILABLE_BALANCE moved to PRO (founder: available balance = PRO)
-
-export type BaseTier = 'PREMIUM' | 'PRO'
-
-// The legacy plan contract as of 2026-09-27. Adding presentation catalog entries must not
-// silently expand it. New commercial plan publications freeze their own inclusion snapshot.
-const LEGACY_PLAN_CODES = new Set([
-  'CHATBOT',
-  'ADVANCED_REPORTS',
-  'LOYALTY_PROGRAM',
-  'RESERVATIONS',
-  'TABLE_SERVICE',
-  'ONLINE_ORDERING',
-  'UPSELL',
-  'REFERRAL_PROGRAM',
-  'PROMOTIONS',
-  'CUSTOMER_CAMPAIGNS',
-  'GOOGLE_REVIEW_REDIRECT',
-  'CASH_RECONCILIATION',
-  'BANK_RECONCILIATION',
-  'AVAILABLE_BALANCE',
-  'BANKING_HUB',
-  'VENUE_AUDIT_LOG',
-  'AI_ASSISTANT_BUBBLE',
-  'AREA_TICKETS',
-  'VARIABLE_WEIGHT_BARCODE',
-  'PRICE_LABELS', // Already PRO on Android/iOS since 2026-09-23; preserve it in exact snapshots.
-  'WHITE_LABEL_DASHBOARD',
-  'MASTER_CATALOG',
-  'KITCHEN_DISPLAY', // Pro (founder D-A, 27-sep): kitchen display by station, offline included.
-  'AGGREGATOR_PASSES', // Pro (founder D4, 2-oct): pases de TotalPass y Wellhub; suelta $199/mes.
-  'SERVICE_PAY', // Pro (founder D3, 5-oct): pago al personal (clases, comisiones y propinas); suelta $199/mes por sucursal.
-  'CUSTOMER_DISPLAY_PROMOS', // Pro (founder, spec §5.8, 21-sep): promos en reposo de la pantalla del cliente; sin venta suelta ni fila Feature hasta F3.
-  'GIFT_CARDS', // Pro (founder D1, 14-oct): tarjetas de regalo; suelta $249/mes con IVA. El candado sólo cubre VENDER y PRENDER.
-  'PRODUCT_VARIANTS', // Pro (founder, 12-oct): variantes de producto (talla, color, presentación). Square y Clip las dan gratis; aquí se cobran en el plan.
-  'DEVICE_MENUS', // Pro (founder 30-oct): menú de cada aparato, sin precio suelto
-  ...PREMIUM_ONLY_CODES,
-  ...PREMIUM_ONLY_SIN_CATALOGO,
-])
-
-/**
- * ¿El plan `tier` concede por sí solo el código `code`? Predicado PURO, sin base de datos.
- *
- * ⚠️ Hoy esta regla vive escrita tres veces (aquí, en `venueHasFeatureAccess` y en el `tierGrants`
- * del payload del dashboard). No se unifican en este cambio a propósito: el camino del acceso es
- * el que la fase 1 del plan de coexistencia va a reescribir para leer la política desde una tabla
- * (`PlanFeatureGrant`), y tocarlo dos veces multiplica el riesgo. Cuando eso entre, los tres pasan
- * a llamar aquí. Ver `docs/superpowers/plans/2026-09-21-coexistencia-planes-y-funciones-sueltas.md`.
- */
-export function elPlanConcede(tier: BaseTier, code: string): boolean {
-  if ((PAID_PLAN_TIER_CODES as readonly string[]).includes(code)) return false // un plan no concede otro plan
-  if ((FREE_TIER_CODES as readonly string[]).includes(code)) return true // ya es gratis para todos
-  // Explicit current catalog; a new unknown code cannot inherit a paid tier by omission.
-  if (!LEGACY_PLAN_CODES.has(code)) return false
-  if (tier === 'PREMIUM') return true
-  return !(PREMIUM_ONLY_CODES as readonly string[]).includes(code) && !(PREMIUM_ONLY_SIN_CATALOGO as readonly string[]).includes(code)
-}
+export {
+  PAID_PLAN_TIER_CODES,
+  PREMIUM_ONLY_CODES,
+  PREMIUM_ONLY_SIN_CATALOGO,
+  CODIGOS_DE_PILOTO,
+  FREE_TIER_CODES,
+  LEGACY_PLAN_CODES,
+  elPlanConcede,
+} from './repartoDePlanes'
+export type { BaseTier } from './repartoDePlanes'
 
 /**
  * De las funciones SUELTAS que el negocio ya paga, cuáles quedan absorbidas al mudarse a `tier`.
@@ -232,19 +100,67 @@ async function getContractBaseTier(venueId: string): Promise<BaseTier | null> {
 }
 
 export async function getVenueBaseTier(venueId: string, options: { legacyOnly?: boolean } = {}): Promise<BaseTier | null> {
+  // Las filas PLAN_* salen de la misma fuente que los portones (planDelNegocio): una sola lectura del plan legacy.
+  const legacy = tierMasAlto((await planDelNegocio(venueId)).plan.legacy)
+  if (legacy === 'PREMIUM' || options.legacyOnly) return legacy // top tier short-circuits
+  const commercial = await getContractBaseTier(venueId)
+  return commercial === 'PREMIUM' ? 'PREMIUM' : legacy === 'PRO' || commercial === 'PRO' ? 'PRO' : null
+}
+
+/**
+ * El plan del negocio para {@link elPlanIncluye}, la única regla del plan en los portones de una sucursal.
+ * Bloque 1: `legacy` = TODAS las filas PLAN_* en ventana de acceso ({@link getVenueBaseTier} lee lo legacy de aquí; a lo
+ * más dos filas por el único `venueId + featureId`), sin campaña ni versiones pagadas, con la v1. Sumar las filas contesta
+ * lo mismo que el tier más alto porque PREMIUM ⊇ PRO.
+ */
+export async function planDelNegocio(venueId: string): Promise<{ plan: PlanDelNegocio; repartos: Repartos }> {
   const rows = await prisma.venueFeature.findMany({
     where: { venueId, feature: { code: { in: [...PAID_PLAN_TIER_CODES] } } },
     select: { active: true, suspendedAt: true, endDate: true, gracePeriodEndsAt: true, feature: { select: { code: true } } },
   })
   const now = new Date()
-  let hasPro = false
-  for (const r of rows) {
-    if (!isActiveWindow(r, now)) continue
-    if (r.feature.code === 'PLAN_PREMIUM') return 'PREMIUM' // top tier short-circuits
-    if (r.feature.code === 'PLAN_PRO') hasPro = true
+  const legacy = rows.flatMap((r): BaseTier[] =>
+    !isActiveWindow(r, now) ? [] : r.feature.code === 'PLAN_PREMIUM' ? ['PREMIUM'] : r.feature.code === 'PLAN_PRO' ? ['PRO'] : [],
+  )
+  return { plan: { legacy, campana: [], pagadas: [] }, repartos: REPARTOS_V1 }
+}
+
+/**
+ * {@link elPlanIncluye} dicha como consultas, para los portones de lote y de organización (no tienen UN negocio que leer):
+ *   - `todos`: el plan Gratis lo trae; cualquier negocio lo tiene, aun sin plan.
+ *   - `filas`: una fila `PLAN_T` lo concede. Los portones las piden SIEMPRE con `activeWindowWhere(now)`.
+ *   - `contratos`: los planes cuyo contrato híbrido lo concede (en este bloque nadie lo lee: Task 10).
+ * No editable: la regla fija de siempre ({@link elPlanConcede}). Editable: el reparto vigente. Con la v1 contesta, código por
+ * código, lo mismo que hoy. La fila pagada de una versión anterior (`stripeSubscriptionId` y `planOfferVersionNumber <= M`)
+ * entra en Task 10, cuando exista la columna; entonces `filas` se ensancha a `Prisma.VenueFeatureWhereInput` y las listas
+ * aplanadas de {@link organizationHasFeatureAccess} y {@link venuesWithFeatureAccess} dejan de compilar a propósito: esa fila
+ * va aparte (en la MISMA lectura, con un OR), nunca dentro del `in`.
+ */
+export function condicionesDelPlan(
+  code: string,
+  r: Repartos,
+): { todos: boolean; filas: { feature: { code: `PLAN_${BaseTier}` } }[]; contratos: BaseTier[] } {
+  const fila = (t: BaseTier) => ({ feature: { code: `PLAN_${t}` as const } })
+  const planes = ['PRO', 'PREMIUM'] as const
+  // Como elPlanIncluye: un plan no concede otro plan ni un piloto (los pilotos los concede sólo el superadmin).
+  if ((PAID_PLAN_TIER_CODES as readonly string[]).includes(code) || (CODIGOS_DE_PILOTO as readonly string[]).includes(code)) {
+    return { todos: false, filas: [], contratos: [] }
   }
-  const commercial = options.legacyOnly ? null : await getContractBaseTier(venueId)
-  return commercial === 'PREMIUM' ? 'PREMIUM' : hasPro || commercial === 'PRO' ? 'PRO' : null
+  if (!CODIGOS_EDITABLES.includes(code)) {
+    return {
+      todos: (FREE_TIER_CODES as readonly string[]).includes(code),
+      filas: planes.filter(t => elPlanConcede(t, code)).map(fila),
+      contratos: [],
+    }
+  }
+  const v = repartoVigente(r)
+  const contratos = planes.filter(t => v[t].includes(code))
+  return { todos: v.FREE.includes(code), filas: contratos.map(fila), contratos }
+}
+
+/** El tier de las etiquetas (`tier`, errores) a partir de las filas: PREMIUM gana a PRO, como {@link getVenueBaseTier}. */
+export function tierMasAlto(legacy: readonly BaseTier[]): BaseTier | null {
+  return legacy.includes('PREMIUM') ? 'PREMIUM' : legacy.includes('PRO') ? 'PRO' : null
 }
 
 /**
@@ -360,7 +276,7 @@ export async function getVenuePlanInfo(venueId: string, o: { esperarTodasLasRama
     getContractBaseTier(venueId),
     prisma.venue.findUnique({ where: { id: venueId }, select: { ...GRANDFATHER_SELECT, status: true } }),
     getVenueGrantedFeatureCodes(venueId),
-    getVenueBaseTier(venueId, { legacyOnly: true }),
+    planDelNegocio(venueId),
     prisma.hybridContract.findFirst({
       where: {
         venueId,
@@ -373,16 +289,16 @@ export async function getVenuePlanInfo(venueId: string, o: { esperarTodasLasRama
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     }),
   ] as const
-  const [commercialTier, venue, individualCodes, legacyTier, billingPlan] = await (o.esperarTodasLasRamas
+  const [commercialTier, venue, individualCodes, { plan, repartos }, billingPlan] = await (o.esperarTodasLasRamas
     ? esperarTodas(ramas)
     : Promise.all(ramas))
+  const legacyTier = tierMasAlto(plan.legacy)
   const grandfathered = resolveGrandfathered(venue)
   const exempt = grandfathered || (venue != null && (DEMO_VENUE_STATUSES as readonly string[]).includes(venue.status as string))
   const grantedFeatureCodes = [
     ...new Set([
       ...individualCodes,
-      ...FREE_TIER_CODES,
-      ...[...LEGACY_PLAN_CODES].filter(code => legacyTier && elPlanConcede(legacyTier, code)),
+      ...[...LEGACY_PLAN_CODES, ...CODIGOS_EDITABLES, ...FREE_TIER_CODES].filter(code => elPlanIncluye(plan, code, repartos)),
     ]),
   ].sort()
   const tier = legacyTier === 'PREMIUM' || commercialTier === 'PREMIUM' ? 'PREMIUM' : (legacyTier ?? commercialTier ?? 'FREE')
@@ -420,12 +336,13 @@ export async function venueHasFeatureAccess(venueId: string, featureCode: string
   // 2. Tier codes are not self-granting via the blanket logic.
   if ((PAID_PLAN_TIER_CODES as readonly string[]).includes(featureCode)) return false
 
-  // 2.5. Free-tier promises are granted to everyone (even venues with no plan).
+  // 2.5. Lo gratis fijo (no editable) es de todos: se contesta ANTES de leer el plan, como siempre. Sin esto CHATBOT hacía
+  //      una consulta de más y, si fallaba, el portero devolvía 500 donde antes dejaba pasar (Codex b1 #2).
   if ((FREE_TIER_CODES as readonly string[]).includes(featureCode)) return true
 
-  // 3-5. Otherwise the tier decides.
-  const tier = await getVenueBaseTier(venueId, { legacyOnly: true })
-  return tier != null && elPlanConcede(tier, featureCode)
+  // 3-5. The plan's own grant (and what the vigente reparto makes free): one rule, elPlanIncluye.
+  const { plan, repartos } = await planDelNegocio(venueId)
+  return elPlanIncluye(plan, featureCode, repartos)
 }
 
 /** Whether any branch can use the capability. One scoped EXISTS-style lookup,
@@ -434,13 +351,13 @@ export async function venueHasFeatureAccess(venueId: string, featureCode: string
  */
 export async function organizationHasFeatureAccess(organizationId: string, featureCode: string): Promise<boolean> {
   const now = new Date()
-  const codes = [featureCode]
-  if (elPlanConcede('PRO', featureCode)) codes.push('PLAN_PRO')
-  if (elPlanConcede('PREMIUM', featureCode)) codes.push('PLAN_PREMIUM')
+  const { todos, filas } = condicionesDelPlan(featureCode, REPARTOS_V1)
+  // La función y los planes que la conceden, en una sola lista: cada fila es sólo «el plan T» (ver condicionesDelPlan).
+  const codes = [featureCode, ...filas.map(f => f.feature.code)]
   const venue = await prisma.venue.findFirst({
     where: {
       organizationId,
-      ...((FREE_TIER_CODES as readonly string[]).includes(featureCode)
+      ...(todos
         ? {}
         : {
             OR: [
@@ -459,11 +376,10 @@ export async function organizationHasFeatureAccess(organizationId: string, featu
 
 /**
  * Batch version of {@link venueHasFeatureAccess}: of the given venues, which ones may use
- * `featureCode`. Same tier-aware semantics, in a small constant number of queries (≤3
- * regardless of N):
+ * `featureCode`. Same tier-aware semantics, in a small constant number of queries (regardless of N):
  *   - venues with their OWN active VenueFeature for the code → entitled (grandfather).
- *   - venues with active PLAN_PREMIUM → entitled for any non-tier code.
- *   - venues with active PLAN_PRO → entitled ONLY IF the code is not a PREMIUM_ONLY_CODES differentiator.
+ *   - the plan rule from {@link condicionesDelPlan} (the same as one branch's {@link elPlanIncluye}): with the v1, active
+ *     PLAN_PREMIUM entitles any non-tier code and PLAN_PRO all but the PREMIUM_ONLY_CODES differentiators.
  *   - tier codes themselves are not blanket-granted (only an own grant entitles them).
  * Use to scope a multi-venue read to only the entitled venues.
  */
@@ -499,26 +415,17 @@ export async function venuesWithFeatureAccess(venueIds: string[], featureCode: s
   // Tier codes are not blanket-granted: only an own grant (or exemption above) entitles them.
   if ((PAID_PLAN_TIER_CODES as readonly string[]).includes(featureCode)) return entitled
 
-  // Free-tier promises entitle every venue (even with no plan).
-  if ((FREE_TIER_CODES as readonly string[]).includes(featureCode)) return new Set(venueIds)
-
-  if (!elPlanConcede('PREMIUM', featureCode)) return entitled
-
-  // 2. Active PLAN_PREMIUM entitles any non-tier code.
-  const withPremium = await prisma.venueFeature.findMany({
-    where: { venueId: { in: venueIds }, feature: { code: 'PLAN_PREMIUM' }, ...activeWindow },
+  // 2-3. The plan rule (the same as one branch): what the Free plan brings entitles every venue, even with no plan; otherwise
+  //      the active PLAN_T rows that grant the code, in ONE read: two reads leave a gap where a plan change (Premium → Pro)
+  //      is seen by neither and drops a venue both plans cover (Codex b1 #1). Same flattening as organizationHasFeatureAccess.
+  const { todos, filas } = condicionesDelPlan(featureCode, REPARTOS_V1)
+  if (todos) return new Set(venueIds)
+  if (filas.length === 0) return entitled
+  const withPlan = await prisma.venueFeature.findMany({
+    where: { venueId: { in: venueIds }, feature: { code: { in: filas.map(f => f.feature.code) } }, ...activeWindow },
     select: { venueId: true },
   })
-  for (const v of withPremium) entitled.add(v.venueId)
-
-  // 3. Active PLAN_PRO entitles only non-Premium-only codes.
-  if (elPlanConcede('PRO', featureCode)) {
-    const withPro = await prisma.venueFeature.findMany({
-      where: { venueId: { in: venueIds }, feature: { code: 'PLAN_PRO' }, ...activeWindow },
-      select: { venueId: true },
-    })
-    for (const v of withPro) entitled.add(v.venueId)
-  }
+  for (const v of withPlan) entitled.add(v.venueId)
 
   return entitled
 }
