@@ -693,6 +693,9 @@ prismaMock.capabilityGrant.findFirst.mockResolvedValue(null)
 // Tope de usuarios (Task 3 del Plan Básico): getVenueSeatCap / assertCanAddSeatsBulk preguntan por un Básico vigente con
 // hybridContract.findMany. Por default ninguno (= tope de Gratis), igual que venueFeature.findMany arriba.
 prismaMock.hybridContract.findMany.mockResolvedValue([])
+// Planes editables F2 (Task 10): `planDelNegocio` lee en cada portón los contratos de plan con concesión vigente
+// (`hybridContract.groupBy`). Por default ninguno, igual que venueFeature.findMany arriba.
+prismaMock.hybridContract.groupBy.mockResolvedValue([])
 prismaMock.hybridPurchase.findFirst.mockResolvedValue(null)
 prismaMock.hybridPurchase.findMany.mockResolvedValue([])
 // Mobile venue-settings promotions block (getVenueTpvSettings, src/controllers/mobile/

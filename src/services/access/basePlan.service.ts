@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client'
 import { ConflictError } from '@/errors/AppError'
 import prisma from '@/utils/prismaClient'
 import { moduleService, MODULE_CODES } from '@/services/modules/module.service'
@@ -5,6 +6,7 @@ import { GRANDFATHER_SELECT, resolveGrandfathered } from './grandfather'
 import { grantedCapabilityCodes, hasCapabilityGrant, venuesWithCapabilityGrant } from './capabilityGrants.service'
 import { esperarTodas } from '@/services/customer-display/pollWork' // PURO y sin imports: no arrastra nada
 import { daAcceso, ventanaDeAccesoWhere, type FilaConVentana } from './ventanaDeAcceso'
+import { repartosPublicados } from './repartosDeLaOferta'
 import {
   PAID_PLAN_TIER_CODES,
   PREMIUM_ONLY_CODES,
@@ -16,6 +18,8 @@ import {
   elPlanConcede,
   elPlanIncluye,
   repartoVigente,
+  ultimaQueLoTrae,
+  versionEn,
   type BaseTier,
   type PlanDelNegocio,
   type Repartos,
@@ -100,48 +104,107 @@ async function getContractBaseTier(venueId: string): Promise<BaseTier | null> {
 }
 
 export async function getVenueBaseTier(venueId: string, options: { legacyOnly?: boolean } = {}): Promise<BaseTier | null> {
-  // Las filas PLAN_* salen de la misma fuente que los portones (planDelNegocio): una sola lectura del plan legacy.
-  const legacy = tierMasAlto((await planDelNegocio(venueId)).plan.legacy)
+  // Las filas PLAN_* salen de la misma lectura que los portones (planDelNegocio): una sola lectura del plan legacy.
+  const legacy = tierMasAlto((await filasDePlanEnVentana(venueId, new Date())).map(f => f.tier))
   if (legacy === 'PREMIUM' || options.legacyOnly) return legacy // top tier short-circuits
   const commercial = await getContractBaseTier(venueId)
   return commercial === 'PREMIUM' ? 'PREMIUM' : legacy === 'PRO' || commercial === 'PRO' ? 'PRO' : null
 }
 
+const PLANES = ['PRO', 'PREMIUM'] as const
+
 /**
- * El plan del negocio para {@link elPlanIncluye}, la única regla del plan en los portones de una sucursal.
- * Bloque 1: `legacy` = TODAS las filas PLAN_* en ventana de acceso ({@link getVenueBaseTier} lee lo legacy de aquí; a lo
- * más dos filas por el único `venueId + featureId`), sin campaña ni versiones pagadas, con la v1. Sumar las filas contesta
- * lo mismo que el tier más alto porque PREMIUM ⊇ PRO.
+ * Contrato híbrido de plan con concesión vigente: la condición de {@link getContractBaseTier} (concesión sin revocar y en
+ * periodo, contrato sin terminar, de Pro o Premium), dicha desde el contrato. Nunca la mera existencia del contrato: con la
+ * factura pendiente no hay concesión y no cuenta (Codex r2 N1). Es la misma porque un trigger obliga a que la concesión sea del
+ * mismo negocio que su contrato (migración `20260927170000_hybrid_paid_period_origins`).
  */
-export async function planDelNegocio(venueId: string): Promise<{ plan: PlanDelNegocio; repartos: Repartos }> {
+const contratoDePlanConConcesion = (now: Date) => ({
+  endedAt: null,
+  planTier: { in: [...PLANES] },
+  grants: { some: { revokedAt: null, startsAt: { lte: now }, endsAt: { gt: now } } },
+})
+
+/** Las filas PLAN_* del negocio en ventana de acceso (a lo más dos: el único `venueId + featureId`). */
+async function filasDePlanEnVentana(venueId: string, now: Date) {
   const rows = await prisma.venueFeature.findMany({
     where: { venueId, feature: { code: { in: [...PAID_PLAN_TIER_CODES] } } },
-    select: { active: true, suspendedAt: true, endDate: true, gracePeriodEndsAt: true, feature: { select: { code: true } } },
+    select: {
+      active: true,
+      suspendedAt: true,
+      endDate: true,
+      gracePeriodEndsAt: true,
+      stripeSubscriptionId: true,
+      planOfferVersionNumber: true,
+      feature: { select: { code: true } },
+    },
   })
-  const now = new Date()
-  const legacy = rows.flatMap((r): BaseTier[] =>
-    !isActiveWindow(r, now) ? [] : r.feature.code === 'PLAN_PREMIUM' ? ['PREMIUM'] : r.feature.code === 'PLAN_PRO' ? ['PRO'] : [],
-  )
-  return { plan: { legacy, campana: [], pagadas: [] }, repartos: REPARTOS_V1 }
+  return rows.flatMap(r => {
+    const tier: BaseTier | null = r.feature.code === 'PLAN_PREMIUM' ? 'PREMIUM' : r.feature.code === 'PLAN_PRO' ? 'PRO' : null
+    return tier && isActiveWindow(r, now) ? [{ tier, pagada: !!r.stripeSubscriptionId, entrada: r.planOfferVersionNumber ?? 1 }] : []
+  })
 }
 
 /**
+ * El plan del negocio para {@link elPlanIncluye}, la única regla del plan en los portones de una sucursal, con las versiones
+ * PUBLICADAS (`repartosPublicados`, nunca `estricto`: una versión dañada no tumba el acceso). Regla del founder: conservan los
+ * que pagan; Gratis, cortesías, pruebas sin Stripe y demos siguen la vigente.
+ *   - `legacy`: TODAS las filas PLAN_* en ventana de acceso (sumarlas contesta lo mismo que el tier más alto: PREMIUM ⊇ PRO).
+ *   - `campana`: los planes de los contratos híbridos con concesión vigente ({@link contratoDePlanConConcesion}).
+ *   - `pagadas`: las filas en ventana con suscripción de Stripe (entrada = `planOfferVersionNumber ?? 1`) y los contratos de
+ *     `campana` (entrada = la versión que regía al crearse: regla 6, Codex r7 #7). De los contratos basta el más viejo de cada
+ *     plan: entrar antes nunca conserva menos (`ultimaQueLoTrae ≥ entrada` y `versionEn` no baja con la fecha).
+ * Las tres lecturas terminan antes de propagar un error (como las ramas de {@link getVenuePlanInfo}).
+ */
+export async function planDelNegocio(venueId: string): Promise<{ plan: PlanDelNegocio; repartos: Repartos }> {
+  const now = new Date()
+  const [filas, contratos, repartos] = await esperarTodas([
+    filasDePlanEnVentana(venueId, now),
+    prisma.hybridContract.groupBy({
+      by: ['planTier'],
+      where: { venueId, ...contratoDePlanConConcesion(now) },
+      _min: { createdAt: true },
+    }),
+    repartosPublicados(),
+  ] as const)
+  const deCampana = contratos.flatMap(c =>
+    (c.planTier === 'PRO' || c.planTier === 'PREMIUM') && c._min.createdAt
+      ? [{ tier: c.planTier as BaseTier, creado: c._min.createdAt }]
+      : [],
+  )
+  return {
+    plan: {
+      legacy: filas.map(f => f.tier),
+      campana: deCampana.map(c => c.tier),
+      pagadas: [
+        ...filas.filter(f => f.pagada).map(f => ({ tier: f.tier, entrada: f.entrada })),
+        ...deCampana.map(c => ({ tier: c.tier, entrada: versionEn(repartos, c.creado) })),
+      ],
+    },
+    repartos,
+  }
+}
+
+/** Sólo un código editable depende de las versiones; lo demás no las lee (una lectura de más es un 500 de más, Codex b1 #2). */
+const repartosPara = (code: string): Promise<Repartos> =>
+  CODIGOS_EDITABLES.includes(code) ? repartosPublicados() : Promise.resolve(REPARTOS_V1)
+
+/**
  * {@link elPlanIncluye} dicha como consultas, para los portones de lote y de organización (no tienen UN negocio que leer):
- *   - `todos`: el plan Gratis lo trae; cualquier negocio lo tiene, aun sin plan.
- *   - `filas`: una fila `PLAN_T` lo concede. Los portones las piden SIEMPRE con `activeWindowWhere(now)`.
- *   - `contratos`: los planes cuyo contrato híbrido lo concede (en este bloque nadie lo lee: Task 10).
- * No editable: la regla fija de siempre ({@link elPlanConcede}). Editable: el reparto vigente. Con la v1 contesta, código por
- * código, lo mismo que hoy. La fila pagada de una versión anterior (`stripeSubscriptionId` y `planOfferVersionNumber <= M`)
- * entra en Task 10, cuando exista la columna; entonces `filas` se ensancha a `Prisma.VenueFeatureWhereInput` y las listas
- * aplanadas de {@link organizationHasFeatureAccess} y {@link venuesWithFeatureAccess} dejan de compilar a propósito: esa fila
- * va aparte (en la MISMA lectura, con un OR), nunca dentro del `in`.
+ *   - `todos`: el plan Gratis vigente lo trae; cualquier negocio lo tiene, aun sin plan.
+ *   - `filas`: una fila `PLAN_T` en ventana lo concede: cualquiera si la vigente de T lo trae; si no, sólo la PAGADA (con
+ *     Stripe) que entró en una versión ≤ M, la última que lo trajo en T (`planOfferVersionNumber` null = 1).
+ *   - `contratos`: un contrato híbrido de plan con concesión vigente lo concede: cualquiera de T si la vigente lo trae; si no,
+ *     sólo el creado antes de la primera publicación después de M (`versionEn(creado) ≤ M`).
+ * 🔴 La fila pagada trae su propio `OR` y la ventana de acceso el suyo: los portones las juntan en `AND: [ventana, { OR: filas }]`,
+ * NUNCA esparcidas en un mismo objeto (uno pisa al otro y concede de más; medido en Task 4).
+ * No editable: la regla fija de siempre ({@link elPlanConcede}); un contrato no lo concede. Con la v1 contesta lo de hoy.
  */
 export function condicionesDelPlan(
   code: string,
   r: Repartos,
-): { todos: boolean; filas: { feature: { code: `PLAN_${BaseTier}` } }[]; contratos: BaseTier[] } {
+): { todos: boolean; filas: Prisma.VenueFeatureWhereInput[]; contratos: Prisma.HybridContractWhereInput[] } {
   const fila = (t: BaseTier) => ({ feature: { code: `PLAN_${t}` as const } })
-  const planes = ['PRO', 'PREMIUM'] as const
   // Como elPlanIncluye: un plan no concede otro plan ni un piloto (los pilotos los concede sólo el superadmin).
   if ((PAID_PLAN_TIER_CODES as readonly string[]).includes(code) || (CODIGOS_DE_PILOTO as readonly string[]).includes(code)) {
     return { todos: false, filas: [], contratos: [] }
@@ -149,13 +212,34 @@ export function condicionesDelPlan(
   if (!CODIGOS_EDITABLES.includes(code)) {
     return {
       todos: (FREE_TIER_CODES as readonly string[]).includes(code),
-      filas: planes.filter(t => elPlanConcede(t, code)).map(fila),
+      filas: PLANES.filter(t => elPlanConcede(t, code)).map(fila),
       contratos: [],
     }
   }
   const v = repartoVigente(r)
-  const contratos = planes.filter(t => v[t].includes(code))
-  return { todos: v.FREE.includes(code), filas: contratos.map(fila), contratos }
+  const filas: Prisma.VenueFeatureWhereInput[] = []
+  const contratos: Prisma.HybridContractWhereInput[] = []
+  for (const t of PLANES) {
+    if (v[t].includes(code)) {
+      filas.push(fila(t))
+      contratos.push({ planTier: t })
+      continue
+    }
+    const m = ultimaQueLoTrae(r, t, code)
+    if (m === 0) continue
+    filas.push({
+      ...fila(t),
+      stripeSubscriptionId: { not: null },
+      OR: [{ planOfferVersionNumber: null }, { planOfferVersionNumber: { lte: m } }],
+    })
+    // versionEn(creado) ≤ m ⟺ el contrato es anterior a la primera versión > m que se publicó.
+    const corte = r.versiones.reduce<Date | null>(
+      (min, x) => (x.numero > m && x.publicadaEn && (!min || x.publicadaEn < min) ? x.publicadaEn : min),
+      null,
+    )
+    contratos.push(corte ? { planTier: t, createdAt: { lt: corte } } : { planTier: t })
+  }
+  return { todos: v.FREE.includes(code), filas, contratos }
 }
 
 /** El tier de las etiquetas (`tier`, errores) a partir de las filas: PREMIUM gana a PRO, como {@link getVenueBaseTier}. */
@@ -351,9 +435,7 @@ export async function venueHasFeatureAccess(venueId: string, featureCode: string
  */
 export async function organizationHasFeatureAccess(organizationId: string, featureCode: string): Promise<boolean> {
   const now = new Date()
-  const { todos, filas } = condicionesDelPlan(featureCode, REPARTOS_V1)
-  // La función y los planes que la conceden, en una sola lista: cada fila es sólo «el plan T» (ver condicionesDelPlan).
-  const codes = [featureCode, ...filas.map(f => f.feature.code)]
+  const { todos, filas, contratos } = condicionesDelPlan(featureCode, await repartosPara(featureCode))
   const venue = await prisma.venue.findFirst({
     where: {
       organizationId,
@@ -364,8 +446,10 @@ export async function organizationHasFeatureAccess(organizationId: string, featu
               { seatCapExempt: true },
               { organization: { seatCapExempt: true } },
               { status: { in: [...DEMO_VENUE_STATUSES] } },
-              { features: { some: { feature: { code: { in: codes } }, ...activeWindowWhere(now) } } },
+              // La propia o una fila de plan que la concede, siempre en ventana (en AND: ver condicionesDelPlan).
+              { features: { some: { AND: [activeWindowWhere(now), { OR: [{ feature: { code: featureCode } }, ...filas] }] } } },
               { capabilityGrants: { some: { featureCode, revokedAt: null, startsAt: { lte: now }, endsAt: { gt: now } } } },
+              ...(contratos.length ? [{ hybridContracts: { some: { AND: [contratoDePlanConConcesion(now), { OR: contratos }] } } }] : []),
             ],
           }),
     },
@@ -416,16 +500,22 @@ export async function venuesWithFeatureAccess(venueIds: string[], featureCode: s
   if ((PAID_PLAN_TIER_CODES as readonly string[]).includes(featureCode)) return entitled
 
   // 2-3. The plan rule (the same as one branch): what the Free plan brings entitles every venue, even with no plan; otherwise
-  //      the active PLAN_T rows that grant the code, in ONE read: two reads leave a gap where a plan change (Premium → Pro)
-  //      is seen by neither and drops a venue both plans cover (Codex b1 #1). Same flattening as organizationHasFeatureAccess.
-  const { todos, filas } = condicionesDelPlan(featureCode, REPARTOS_V1)
+  //      the PLAN_T rows in window and the plan contracts that grant the code, in ONE read: two reads leave a gap where a plan
+  //      change (Premium → Pro, or a row → a contract) is seen by neither and drops a venue both cover (Codex b1 #1).
+  const { todos, filas, contratos } = condicionesDelPlan(featureCode, await repartosPara(featureCode))
   if (todos) return new Set(venueIds)
-  if (filas.length === 0) return entitled
-  const withPlan = await prisma.venueFeature.findMany({
-    where: { venueId: { in: venueIds }, feature: { code: { in: filas.map(f => f.feature.code) } }, ...activeWindow },
-    select: { venueId: true },
+  if (filas.length === 0) return entitled // contratos ⊆ filas por tier: sin filas tampoco hay contratos
+  const withPlan = await prisma.venue.findMany({
+    where: {
+      id: { in: venueIds },
+      OR: [
+        { features: { some: { AND: [activeWindow, { OR: filas }] } } },
+        ...(contratos.length ? [{ hybridContracts: { some: { AND: [contratoDePlanConConcesion(now), { OR: contratos }] } } }] : []),
+      ],
+    },
+    select: { id: true },
   })
-  for (const v of withPlan) entitled.add(v.venueId)
+  for (const v of withPlan) entitled.add(v.id)
 
   return entitled
 }
