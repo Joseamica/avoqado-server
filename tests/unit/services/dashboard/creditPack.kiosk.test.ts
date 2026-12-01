@@ -84,7 +84,7 @@ const compraGuardada = (extra: Record<string, unknown> = {}) => ({
 
 function mocksDeVenta() {
   resolveChargeableStripeMerchant.mockResolvedValue(MERCHANT)
-  prismaMock.venue.findUnique.mockResolvedValue({ slug: 'mindform' } as any)
+  prismaMock.venue.findUnique.mockResolvedValue({ slug: 'estudio-demo' } as any)
   prismaMock.creditPack.findFirst.mockResolvedValue(createMockPack() as any)
   mockStripeCheckoutCreate.mockResolvedValue(STRIPE_SESSION)
 }
@@ -115,8 +115,8 @@ describe('createKioskPackCheckout', () => {
     })
     expect(options).toEqual(expect.objectContaining({ stripeAccount: 'acct_1' }))
     // 30-nov: la alumna regresa a la página que confirma SU compra; Stripe pone el id literal. La cancelación, como antes.
-    expect(params.success_url).toMatch(/\/mindform\/compra\?s=\{CHECKOUT_SESSION_ID\}$/)
-    expect(params.cancel_url).toMatch(/\/mindform\?packs=1$/)
+    expect(params.success_url).toMatch(/\/estudio-demo\/compra\?s=\{CHECKOUT_SESSION_ID\}$/)
+    expect(params.cancel_url).toMatch(/\/estudio-demo\?packs=1$/)
     expect(params.metadata.source).toBe('kiosk')
   })
 
