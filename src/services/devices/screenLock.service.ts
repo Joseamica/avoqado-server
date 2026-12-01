@@ -25,7 +25,8 @@ export interface ScreenLockChange {
   enabled?: boolean
   minutes?: number
 }
-export interface ScreenLockState {
+/** `type` y no `interface`: va dentro del JSON de la bitácora, y una interfaz no cabe en el tipo JSON de Prisma. */
+export type ScreenLockState = {
   screenLockEnabled: boolean
   screenLockMinutes: number
 }
