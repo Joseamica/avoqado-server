@@ -63,10 +63,12 @@ beforeEach(() => {
     screenLockEnabled: false,
     screenLockMinutes: 2,
   } as any)
-  prismaMock.$queryRaw.mockResolvedValue([{ id: T1, venueId: V1 }])
+  // Sólo el candado de la fila de la terminal contesta; las filas del acceso de la persona no existen en este arnés.
+  prismaMock.$queryRaw.mockImplementation((async (q: any) =>
+    String(q?.join?.('?') ?? q).includes('"Terminal"') ? [{ id: T1, venueId: V1 }] : []) as any)
   prismaMock.terminal.findUnique.mockResolvedValue({ type: 'POS_ANDROID', screenLockEnabled: false, screenLockMinutes: 2 } as any)
   prismaMock.terminal.update.mockResolvedValue({} as any)
-  ;(getUserAccess as jest.Mock).mockImplementation(async () => ({ role: rol }))
+  ;(getUserAccess as jest.Mock).mockImplementation(async () => ({ role: rol, corePermissions: ['tpv-settings:update'] }))
 })
 
 afterEach(async () => {

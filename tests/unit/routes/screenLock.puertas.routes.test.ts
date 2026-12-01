@@ -144,7 +144,8 @@ beforeEach(() => {
   ;(getUserAccess as jest.Mock).mockImplementation(async (userId: string, venueId: string) => {
     const role = venueId === VENUE_A ? MEMBERSHIPS[userId] : undefined
     if (!role) throw new Error('sin acceso')
-    return { role }
+    // Los permisos efectivos: con los de fábrica, MANAGER también tiene `tpv-settings:update` (lo que lo frena es el rol).
+    return { role, corePermissions: ['tpv:read', 'tpv-settings:read', 'tpv-settings:update'] }
   })
 })
 

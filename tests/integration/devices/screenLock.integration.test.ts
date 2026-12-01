@@ -4,6 +4,7 @@ import { POLL_DEPS_REALES, POLL_TERMINAL_SELECT, collectPollFingerprints } from 
 import { readSettingsFingerprint } from '@/services/customer-display/settingsEnvelope.service'
 import { resetVenuePlanSnapshotsForTests } from '@/services/customer-display/venuePlanSnapshot'
 import { getVenueTpvSettings } from '@/controllers/mobile/tpvSettings.mobile.controller'
+import { setScreenLock } from '@/services/devices/screenLock.service'
 
 /**
  * Bloqueo de pantalla con PIN, contra la base real:
@@ -16,6 +17,7 @@ let orgId: string
 let venueId: string
 let staffId: string
 let staffVenueId: string
+let adminId: string | undefined
 
 beforeAll(async () => {
   orgId = (
@@ -43,6 +45,7 @@ afterAll(async () => {
   await prisma.terminal.deleteMany({ where: { venueId } })
   await prisma.staffVenue.deleteMany({ where: { venueId } })
   if (staffId) await prisma.staff.deleteMany({ where: { id: staffId } })
+  if (adminId) await prisma.staff.deleteMany({ where: { id: adminId } })
   await prisma.venue.deleteMany({ where: { id: venueId } })
   await prisma.organization.deleteMany({ where: { id: orgId } })
 })
@@ -151,4 +154,59 @@ describe.each([
       await prisma.terminal.update({ where: { id: terminalId }, data: { screenLockEnabled: true } })
     }
   })
+})
+
+/**
+ * Codex bloqueo r1 #6: la puerta revisa el permiso al entrar; si el DUEÑO se lo retira a la ADMINISTRADORA mientras su guardado
+ * espera para escribir, la escritura no puede pasar con el acceso viejo. Lo que decide su permiso (su fila de StaffVenue) queda
+ * FOR SHARE hasta guardar: el guardado espera al cambio y lee lo que quedó.
+ */
+describe('🔴 retirarle el permiso mientras su guardado espera', () => {
+  let svAdmin: string
+  let terminal: string
+
+  beforeAll(async () => {
+    adminId = (
+      await prisma.staff.create({
+        data: { email: `a-${suffix}@example.test`, firstName: 'Admin', lastName: 'Prueba' },
+        select: { id: true },
+      })
+    ).id
+    svAdmin = (await prisma.staffVenue.create({ data: { staffId: adminId, venueId, role: 'ADMIN' }, select: { id: true } })).id
+    terminal = (
+      await prisma.terminal.create({
+        data: { venueId, name: 'Caja carrera', type: 'POS_ANDROID', deviceUid: `dev-carrera-${suffix}` },
+        select: { id: true },
+      })
+    ).id
+  })
+
+  it('el DUEÑO la pasa a CAJERA a media escritura: el guardado lee el cambio, contesta 403 y no escribe', async () => {
+    let tomado!: () => void
+    let soltar!: () => void
+    const yaTomado = new Promise<void>(r => (tomado = r))
+    const espera = new Promise<void>(r => (soltar = r))
+    // El cambio de rol toma la fila y no confirma hasta que el guardado ya esté corriendo.
+    const cambio = prisma.$transaction(
+      async tx => {
+        await tx.staffVenue.update({ where: { id: svAdmin }, data: { role: 'CASHIER' } })
+        tomado()
+        await espera
+      },
+      { timeout: 20_000 },
+    )
+    await yaTomado
+    const guardado = setScreenLock(terminal, { enabled: true }, { staffId: adminId as string, venueId }, 'DASHBOARD').then(
+      () => 'guardó',
+      (e: unknown) => e,
+    )
+    await new Promise(r => setTimeout(r, 500)) // con el candado, el guardado sigue esperando; sin él, ya guardó con el rol viejo
+    soltar()
+    await cambio
+
+    expect(await guardado).toMatchObject({ statusCode: 403 })
+    expect(
+      (await prisma.terminal.findUniqueOrThrow({ where: { id: terminal }, select: { screenLockEnabled: true } })).screenLockEnabled,
+    ).toBe(false)
+  }, 30_000)
 })

@@ -10,7 +10,7 @@
 import { Prisma, StaffRole } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../../errors/AppError'
-import { getUserAccess } from '../access/access.service'
+import { getUserAccess, hasPermission } from '../access/access.service'
 import { logAction } from '../dashboard/activity-log.service'
 import { lockTerminalRow } from '../shared/terminalScopedWrites'
 import { SCREEN_LOCK_TERMINAL_TYPES } from '../device-capabilities.service'
@@ -52,6 +52,26 @@ export function screenLockChangeFrom(body: { screenLockEnabled?: unknown; screen
 export const canChangeScreenLock = (role: StaffRole | string | undefined | null): boolean =>
   !!role && (SCREEN_LOCK_ROLES as readonly string[]).includes(role)
 
+/** El permiso de las tres puertas; la escritura común lo vuelve a revisar con su propia lectura. */
+export const SCREEN_LOCK_PERMISSION = 'tpv-settings:update'
+
+/**
+ * Lo que decide el permiso de esta persona en esta sucursal, FOR SHARE hasta que la transacción termine: su fila de StaffVenue
+ * (rol, conjunto de permisos, activa) y, si existen, la personalización de su rol en la sucursal y su conjunto de permisos. Un
+ * cambio de rol, de conjunto o de personalización que ya va en curso hace esperar a esta escritura (y ésta lee lo que quedó); uno
+ * que llega después espera a que ésta guarde. Mismo molde que las filas de StaffVenue que toman las comisiones y la administración
+ * de la sucursal.
+ * ponytail: una personalización de rol que se CREA (no había fila) o un cambio de dueño de la organización no se frenan aquí;
+ * si llega a importar, un candado consultivo por sucursal en sus escritores.
+ */
+async function fijarElAccesoHastaGuardar(tx: Prisma.TransactionClient, staffId: string, venueId: string): Promise<void> {
+  const [fila] = await tx.$queryRaw<Array<{ role: string; permissionSetId: string | null }>>`
+    SELECT role::text AS role, "permissionSetId" FROM "StaffVenue" WHERE "staffId" = ${staffId} AND "venueId" = ${venueId} FOR SHARE`
+  if (!fila) return
+  await tx.$queryRaw`SELECT id FROM "VenueRolePermission" WHERE "venueId" = ${venueId} AND role::text = ${fila.role} FOR SHARE`
+  if (fila.permissionSetId) await tx.$queryRaw`SELECT id FROM "PermissionSet" WHERE id = ${fila.permissionSetId} FOR SHARE`
+}
+
 export async function setScreenLock(
   terminalId: string,
   cambio: ScreenLockChange,
@@ -73,10 +93,15 @@ export async function setScreenLock(
       throw new ConflictError('Este aparato ya no es de esta sucursal. Recarga la página.', 'TERMINAL_MOVED')
     }
 
-    // 🔴 El rol se relee AQUÍ, en la transacción y para la sucursal del aparato: un permiso visto antes de esperar el candado
-    // no cuenta. Sin acceso (el resolutor lanza) es lo mismo que un rol sin permiso.
+    // 🔴 El acceso se relee AQUÍ, en la transacción y para la sucursal del aparato: un permiso visto antes de esperar el candado
+    // no cuenta. Y queda quieto hasta guardar (Codex bloqueo r1 #6): si el DUEÑO le retira el permiso a media escritura, ésta
+    // espera ese cambio y lee lo que quedó. Con la MISMA lectura: el rol Y el permiso efectivo de la puerta. Sin acceso (el
+    // resolutor lanza) es lo mismo que no tener permiso.
+    await fijarElAccesoHastaGuardar(tx, actor.staffId, actor.venueId)
     const acceso = await getUserAccess(actor.staffId, actor.venueId, undefined, undefined, tx).catch(() => null)
-    if (!canChangeScreenLock(acceso?.role)) throw new ForbiddenError(SCREEN_LOCK_ADMIN_ONLY_MESSAGE, 'SCREEN_LOCK_ADMIN_ONLY')
+    if (!acceso || !canChangeScreenLock(acceso.role) || !hasPermission(acceso, SCREEN_LOCK_PERMISSION)) {
+      throw new ForbiddenError(SCREEN_LOCK_ADMIN_ONLY_MESSAGE, 'SCREEN_LOCK_ADMIN_ONLY')
+    }
 
     const aparato = await tx.terminal.findUnique({
       where: { id: terminalId },

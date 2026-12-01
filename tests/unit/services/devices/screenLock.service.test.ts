@@ -24,15 +24,26 @@ function aparato(over: Record<string, unknown> = {}) {
   return { id: TERMINAL, venueId: VENUE, type: 'POS_ANDROID', screenLockEnabled: false, screenLockMinutes: 2, ...over }
 }
 
-function conRol(role: string | null) {
+/** El acceso que devuelve el resolutor: el rol y los permisos EFECTIVOS (por defecto, con `tpv-settings:update`). */
+function conRol(role: string | null, corePermissions: string[] = ['tpv:read', 'tpv-settings:read', 'tpv-settings:update']) {
   mockedAccess.mockImplementation((async () => {
     if (!role) throw new Error('sin acceso')
-    return { role } as any
+    return { role, corePermissions } as any
   }) as any)
 }
 
+/** El candado de la fila de la terminal y, aparte, el de lo que decide el permiso de la persona (sus filas, FOR SHARE). */
+let filaDeLaTerminal: { id: string; venueId: string }
+const sqlDe = (a: any) => (Array.isArray(a) ? a.join('?') : String(a?.strings?.join('?') ?? a?.sql ?? a))
+
 beforeEach(() => {
-  prismaMock.$queryRaw.mockResolvedValue([{ id: TERMINAL, venueId: VENUE }])
+  filaDeLaTerminal = { id: TERMINAL, venueId: VENUE }
+  prismaMock.$queryRaw.mockImplementation((async (q: any) => {
+    const sql = sqlDe(q)
+    if (sql.includes('"Terminal"')) return [filaDeLaTerminal]
+    if (sql.includes('"StaffVenue"')) return [{ role: 'ADMIN', permissionSetId: null }]
+    return []
+  }) as any)
   prismaMock.terminal.findUnique.mockResolvedValue(aparato() as any)
   prismaMock.terminal.update.mockResolvedValue({} as any)
   conRol('ADMIN')
@@ -67,6 +78,36 @@ describe('setScreenLock — quién', () => {
     await expect(setScreenLock(TERMINAL, { enabled: true }, actor, 'MCP')).rejects.toMatchObject({ statusCode: 403 })
   })
 
+  // Codex bloqueo r1 #6: la puerta revisó el permiso al entrar; si el DUEÑO se lo retira mientras la petición espera, la escritura
+  // común lo vuelve a revisar con la MISMA lectura del rol, y ya no guarda.
+  it('🔴 ADMIN a quien le retiraron `tpv-settings:update`: 403 y no se escribe', async () => {
+    conRol('ADMIN', ['tpv:read', 'tpv-settings:read'])
+    await expect(setScreenLock(TERMINAL, { enabled: true }, actor, 'DASHBOARD')).rejects.toMatchObject({
+      statusCode: 403,
+      message: SCREEN_LOCK_ADMIN_ONLY_MESSAGE,
+    })
+    expect(prismaMock.terminal.update).not.toHaveBeenCalled()
+  })
+
+  it('🔴 lo que decide su permiso queda quieto hasta guardar: su fila de StaffVenue FOR SHARE, ANTES de leer el acceso', async () => {
+    const orden: string[] = []
+    prismaMock.$queryRaw.mockImplementation((async (q: any) => {
+      const sql = sqlDe(q)
+      if (sql.includes('"Terminal"')) return orden.push('terminal'), [filaDeLaTerminal]
+      if (sql.includes('"StaffVenue"'))
+        return orden.push(`staffVenue${/FOR SHARE/.test(sql) ? ' FOR SHARE' : ''}`), [{ role: 'ADMIN', permissionSetId: 'ps-1' }]
+      if (sql.includes('"VenueRolePermission"')) return orden.push(`venueRolePermission${/FOR SHARE/.test(sql) ? ' FOR SHARE' : ''}`), []
+      if (sql.includes('"PermissionSet"')) return orden.push(`permissionSet${/FOR SHARE/.test(sql) ? ' FOR SHARE' : ''}`), []
+      return []
+    }) as any)
+    mockedAccess.mockImplementation((async () => {
+      orden.push('acceso')
+      return { role: 'ADMIN', corePermissions: ['tpv-settings:update'] }
+    }) as any)
+    await setScreenLock(TERMINAL, { enabled: true }, actor, 'DASHBOARD')
+    expect(orden).toEqual(['terminal', 'staffVenue FOR SHARE', 'venueRolePermission FOR SHARE', 'permissionSet FOR SHARE', 'acceso'])
+  })
+
   it('🔴 el rol se relee DENTRO de la transacción y para la sucursal del aparato', async () => {
     await setScreenLock(TERMINAL, { minutes: 5 }, actor, 'DASHBOARD')
     expect(prismaMock.$transaction).toHaveBeenCalled()
@@ -77,7 +118,7 @@ describe('setScreenLock — quién', () => {
 
 describe('setScreenLock — sobre qué', () => {
   it('🔴 el aparato ya es de otra sucursal: 409 y no se escribe', async () => {
-    prismaMock.$queryRaw.mockResolvedValue([{ id: TERMINAL, venueId: OTRA }])
+    filaDeLaTerminal = { id: TERMINAL, venueId: OTRA }
     await expect(setScreenLock(TERMINAL, { enabled: true }, actor, 'DASHBOARD')).rejects.toMatchObject({ statusCode: 409 })
     expect(prismaMock.terminal.update).not.toHaveBeenCalled()
   })
