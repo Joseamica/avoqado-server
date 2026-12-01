@@ -148,6 +148,40 @@ beforeEach(() => {
   })
 })
 
+/**
+ * La pestaña «Seguridad» de la ficha del POS lee el candado de `GET /dashboard/tpv/:tpvId/settings`: sin los campos, no enseña el
+ * interruptor. Van SÓLO para POS_ANDROID y POS_DESKTOP, y salen de la MISMA búsqueda del aparato que ya hace la ruta.
+ */
+describe('DASHBOARD — GET /dashboard/tpv/:tpvId/settings', () => {
+  const leer = (userId: string, tpvId: string) => request(makeApp()).get(`/api/v1/dashboard/tpv/${tpvId}/settings`).set(as(userId))
+
+  it.each(['pos-a', 'win-a'])('🔑 un POS de ANDROID o WINDOWS (%s): trae screenLockEnabled y screenLockMinutes', async tpvId => {
+    TERMINALS.find(t => t.id === tpvId)!.screenLockEnabled = true
+    TERMINALS.find(t => t.id === tpvId)!.screenLockMinutes = 5
+    const r = await leer('manager-a', tpvId)
+
+    expect(r.status).toBe(200)
+    expect(r.body).toMatchObject({ showTipScreen: true, screenLockEnabled: true, screenLockMinutes: 5 })
+  })
+
+  it.each(['pax-a', 'ios-a'])('una TPV o un iPad (%s): NO los trae', async tpvId => {
+    const r = await leer('manager-a', tpvId)
+
+    expect(r.status).toBe(200)
+    expect(r.body).toMatchObject({ showTipScreen: true })
+    expect(r.body).not.toHaveProperty('screenLockEnabled')
+    expect(r.body).not.toHaveProperty('screenLockMinutes')
+  })
+
+  it('🔴 sin otra consulta: las columnas salen de la búsqueda del aparato que amarra la ruta a su sucursal', async () => {
+    await leer('manager-a', 'pos-a')
+
+    const delAparato = prismaMock.terminal.findUnique.mock.calls.filter((c: any[]) => c[0]?.select?.screenLockEnabled)
+    expect(delAparato).toHaveLength(1)
+    expect(delAparato[0][0].select).toEqual({ id: true, venueId: true, type: true, screenLockEnabled: true, screenLockMinutes: true })
+  })
+})
+
 describe('DASHBOARD — PUT /dashboard/tpv/:tpvId/settings', () => {
   it('🔑 ADMIN prende el candado: 200 con el valor y bitácora con antes, después y origen', async () => {
     const r = await tablero('admin-a', 'pos-a', { screenLockEnabled: true, screenLockMinutes: 5 })

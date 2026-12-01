@@ -363,7 +363,7 @@ export async function deactivateTpv(req: Request<{ venueId: string; tpvId: strin
  * 🔴 Si la ruta no pasó por el amarrador, NO se opera: sin él, el permiso se evaluó en el venue del
  * header y la terminal podría ser de otro negocio (IDOR cerrado el 2026-09-16). Falla cerrado.
  */
-function boundTpvSettingsTarget(req: Request): { id: string; venueId: string } {
+function boundTpvSettingsTarget(req: Request): NonNullable<Request['tpvSettingsTarget']> {
   const target = req.tpvSettingsTarget
   if (!target || target.id !== req.params.tpvId) {
     throw new NotFoundError('Terminal no encontrada')
@@ -381,7 +381,9 @@ export async function getTpvSettings(req: Request<{ tpvId: string }>, res: Respo
 
     const settings = await tpvDashboardService.getTpvSettings(target.id, { venueId: target.venueId })
 
-    res.status(200).json(settings)
+    // Bloqueo de pantalla (pestaña «Seguridad» del DASHBOARD): sólo en un POS de ANDROID o WINDOWS, leído en la misma búsqueda que
+    // amarró la ruta a su sucursal. Aquí y no en `getTpvSettings`: ese lector lo comparten el SUPERADMIN y el POS.
+    res.status(200).json({ ...settings, ...(target.screenLock ?? {}) })
   } catch (error) {
     next(error)
   }
