@@ -16,8 +16,8 @@
  *   un reenvío que ya esperaba el candado de la cuenta la ve al entrar. Después responde el error.
  * - `repetirRechazoDeLaLlave`: bajo el candado, justo después del punto de la llave (R8), sólo para la cola: si la llave tiene COBRO,
  *   manda el cobro.
- * - Si la base falla al guardar la fila o al confirmar, se responde el mismo rechazo sin memoria (como antes): un 5xx haría que la app
- *   lo encolara.
+ * - Si la base falla al guardar la fila, se responde el mismo rechazo sin memoria (como antes): un 5xx haría que la app lo encolara.
+ *   Si falla el COMMIT mismo, sale el 5xx de cualquier falla de la base (residual: ver el comentario en `payCashOrder`).
  *
  * ponytail: sin vigencia ni purga (la cola de la app no caduca y es una fila por rechazo en vivo, raro); purga acotada por `createdAt`
  * si algún día crece.

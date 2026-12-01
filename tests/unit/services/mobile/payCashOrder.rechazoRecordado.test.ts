@@ -300,22 +300,6 @@ describe('D6 · el servidor recuerda el efectivo que rechazó en vivo y repite l
     expect(prismaMock.cobroRechazado.createMany).not.toHaveBeenCalled()
   })
 
-  it('R14 Codex r2 #2: si la transacción del rechazo no se confirma (COMMIT o tiempo), se responde el MISMO 400, nunca un 5xx', async () => {
-    seedOrder(pagada)
-    prismaMock.$transaction.mockImplementation(async (cb: any) => {
-      await cb(prismaMock)
-      throw new Error('Transaction already closed: could not commit')
-    })
-    jest.spyOn(logger, 'error').mockImplementation(() => logger)
-
-    const error = await payCashOrder('venue-1', 'order-1', { amount: 9000, tip: 0, staffId: 'staff-1', idempotencyKey: 'k-a' }).catch(
-      e => e,
-    )
-
-    expect(error).toMatchObject({ statusCode: 400, message: 'Order is already paid' })
-    expect(prismaMock.payment.create).not.toHaveBeenCalled()
-  })
-
   it('R15 Codex r2 #4: una llave de 64 CARACTERES con letras de dos unidades UTF-16 se guarda (VARCHAR cuenta caracteres)', async () => {
     seedOrder(pagada)
     const llave = '😀'.repeat(33) // 33 caracteres, 66 unidades UTF-16

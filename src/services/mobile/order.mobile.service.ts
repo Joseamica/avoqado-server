@@ -6205,12 +6205,12 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
       // 🔴 hz:52819893:D6: el rechazo marcado (`seRecuerda`) se guarda por llave en ESTA transacción, que se CONFIRMA en vez de
       // deshacerse (antes de él no se escribió nada); un reenvío que ya esperaba el candado de la cuenta lo ve al entrar. Luego se
       // responde el mismo error.
-      // Codex r2 #2: si la transacción falla DESPUÉS de decidir el rechazo (al guardarlo o al confirmar), se responde ESE rechazo: un 5xx
-      // haría que la app encolara el efectivo y S1 lo registrara.
-      let rechazoDecidido: AppError | null = null
+      // ponytail (Codex r2 #2): si falla el INSERT se responde el mismo rechazo (abajo); si falla el COMMIT mismo (corte de conexión o
+      // el plazo de la transacción justo entre el INSERT y el COMMIT) sale un 5xx y la app lo encola, como cualquier falla de la base.
+      // Pasar la decisión afuera del cuerpo lo prohíbe la red por traba (S5b, `ordenDeCandadosParte2`); cerrarlo es reintentar una vez
+      // el intento con llave ante una falla de la base (idempotente por el punto de la llave), decisión aparte.
       const resultado = await withDeadlockRetry(
         async tx => {
-          rechazoDecidido = null
           try {
             return await registrarAbonoEnTx(
               tx,
@@ -6259,7 +6259,6 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
             )
           } catch (rechazo) {
             if (!input.idempotencyKey || !seRecuerda(rechazo)) throw rechazo
-            rechazoDecidido = rechazo
             try {
               await recordarRechazoEnTx(tx, {
                 venueId,
@@ -6283,17 +6282,7 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
           }
         },
         { etiqueta: 'payCashOrder', ...ORDER_LOCK_WAIT_BUDGET },
-      ).catch(fallo => {
-        const decidido: AppError | null = rechazoDecidido
-        if (!decidido || fallo === decidido) throw fallo
-        logger.error('🚨 [ORDER.MOBILE] La transacción del rechazo no se confirmó; se responde el rechazo, sin memoria', {
-          venueId,
-          orderId,
-          idempotencyKey: input.idempotencyKey,
-          error: fallo,
-        })
-        throw decidido
-      })
+      )
       if ('rechazoRecordado' in resultado) throw resultado.rechazoRecordado
       paymentResult = resultado
       break // ganamos la transición
