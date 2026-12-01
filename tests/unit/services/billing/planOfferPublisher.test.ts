@@ -57,6 +57,12 @@ let mockCandadosDe: (tx: object) => string[] = () => []
 // Task 8: el intento inmediato del renombre en Stripe (el job propio se prueba en su suite).
 const mockRunNow = jest.fn()
 jest.mock('@/jobs/plan-offer-rename.job', () => ({ planOfferRenameJob: { runNow: (...a: unknown[]) => mockRunNow(...a) } }))
+// F2 Task 8: la caché de los repartos del acceso se tira al publicar (después del commit).
+const mockOlvidar = jest.fn()
+jest.mock('@/services/access/repartosDeLaOferta', () => ({
+  ...jest.requireActual('@/services/access/repartosDeLaOferta'),
+  olvidarRepartos: (...a: unknown[]) => mockOlvidar(...a),
+}))
 
 import logger from '@/config/logger'
 import { ofertaVigente, repartoDeDefinicion, tomarCandadoDeLaOferta } from '@/services/billing/planOffer'
@@ -731,6 +737,13 @@ describe('las listas híbridas y el movimiento', () => {
     expect(movimiento).toEqual(['plan-offer-publish', 'precio:PLAN:PREMIUM', 'precio:PLAN:PRO'])
     const ultima = lecturasDelInterruptor[lecturasDelInterruptor.length - 1]
     expect(ultima).toEqual({ opciones: { sinCache: true, db: 'tx' }, candados: movimiento })
+  })
+
+  it('F2 Task 8: al publicar se olvidan los repartos del acceso, con el puntero ya en la versión nueva', async () => {
+    const vistos: string[] = []
+    mockOlvidar.mockImplementation(() => vistos.push(puntero().currentVersionId))
+    const r = await publicarVersion(entrada({ PRO: PRO_MENSUAL_NUEVO }), 1, STAFF)
+    expect(vistos).toEqual([r.versionId])
   })
 
   it('🔴 el movimiento lee el interruptor con la transacción que tomó plan-offer-publish (no con la caché)', async () => {

@@ -27,6 +27,7 @@ import { lockProducts, priceTransaction } from '../launchCampaigns/hybridProduct
 import { finalizarListaDelPlanEn, prepararListaDelPlan, soltarListaPendienteDelPlanEn } from '../launchCampaigns/hybridListPrice.service'
 import { planesEditablesPrendidos } from './interruptorPlanesEditables'
 import { planOfferRenameJob } from '../../jobs/plan-offer-rename.job'
+import { olvidarRepartos } from '../access/repartosDeLaOferta'
 import { asegurarPrecioDeLaRanura, ErrorDePreparacion, type MotivoDePreparacion } from './preciosDeLaVersion'
 import {
   definicionDesdeEntrada,
@@ -600,6 +601,8 @@ async function moverPunterosEnUnaTransaccion(versionId: string, staffId: string)
     })
     return { number, versionId }
   })
+  // Después del commit: el acceso de este proceso ve la versión nueva en la siguiente lectura (los demás, en ≤30 s).
+  olvidarRepartos()
   logger.info('[PlanOffer] versión publicada', { ...hecho, por: staffId })
   renombrarSinEsperar(versionId)
   return hecho

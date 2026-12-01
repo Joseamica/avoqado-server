@@ -1,0 +1,87 @@
+/**
+ * Planes editables F2 (Task 8): los repartos de las versiones PUBLICADAS de la oferta, para el acceso y para vender.
+ *
+ * Lee las versiones con número (`PUBLISHED` o `SUPERSEDED`, en orden) y el puntero `vigente`, en una sola foto. El reparto de
+ * cada una sale de su definición (`repartoDeDefinicion`: sin listas, las de la v1).
+ *
+ * 🔴 Una definición que no pasa el esquema:
+ * - para el ACCESO hereda el reparto de la versión anterior (o el de la v1) y lo dice con `logger.error` y su número. Con el
+ *   trigger de la migración `planes_f2_versiones_inmutables` sólo pasa si alguien lo quita a mano (Codex r2 #10);
+ * - para VENDER (`estricto`), una vigente dañada es el mismo 503 `PLAN_NOT_CONFIGURED` que el lector comercial (`ofertaRota`),
+ *   también si la caché guarda una lectura del acceso (Codex r5-6).
+ */
+import { Prisma } from '@prisma/client'
+import prisma from '../../utils/prismaClient'
+import logger from '../../config/logger'
+import { ofertaRota, planOfferDefinition, repartoDeDefinicion } from '../billing/planOffer'
+import { REPARTO_V1, REPARTOS_V1, type RepartoDePlanes, type Repartos, type VersionPublicada } from './repartoDePlanes'
+
+const TTL_MS = 30_000
+/** Las versiones se publican una por una a mano: pasar de aquí es un error, no una página más. */
+const TOPE_DE_VERSIONES = 1000
+
+// ponytail: caché por proceso; con dos instancias, la otra tarda ≤30 s en ver una versión nueva.
+let cache: { valor: Repartos; rota: { versionId: string; motivo: string } | null; hasta: number } | null = null
+
+/** Tira la caché: la siguiente lectura va a la base. Se llama al publicar y al sembrar, después de su transacción. */
+export function olvidarRepartos(): void {
+  cache = null
+}
+
+const congelar = (r: RepartoDePlanes): RepartoDePlanes =>
+  Object.freeze({ FREE: Object.freeze([...r.FREE]), PRO: Object.freeze([...r.PRO]), PREMIUM: Object.freeze([...r.PREMIUM]) })
+
+export async function repartosPublicados(o: { sinCache?: boolean; estricto?: boolean } = {}): Promise<Repartos> {
+  if (o.sinCache || !cache || cache.hasta <= Date.now()) cache = { ...(await leer()), hasta: Date.now() + TTL_MS }
+  if (o.estricto && cache.rota) throw ofertaRota(cache.rota.versionId, cache.rota.motivo)
+  return cache.valor
+}
+
+async function leer(): Promise<{ valor: Repartos; rota: { versionId: string; motivo: string } | null }> {
+  // Una sola foto: una publicación a media lectura no deja el puntero en una versión que la lista no trae.
+  const [puntero, filas] = await prisma.$transaction(
+    async tx =>
+      [
+        await tx.planOfferPointer.findUnique({ where: { id: 'vigente' }, select: { currentVersionId: true } }),
+        await tx.planOfferVersion.findMany({
+          where: { number: { not: null }, status: { in: ['PUBLISHED', 'SUPERSEDED'] } },
+          orderBy: { number: 'asc' },
+          take: TOPE_DE_VERSIONES + 1,
+          select: { id: true, number: true, status: true, publishedAt: true, definition: true },
+        }),
+      ] as const,
+    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+  )
+  if (!filas.length) return { valor: REPARTOS_V1, rota: null }
+  if (filas.length > TOPE_DE_VERSIONES) throw new Error(`repartosPublicados: más de ${TOPE_DE_VERSIONES} versiones publicadas`)
+
+  let rota: { versionId: string; motivo: string } | null = null
+  let anterior: RepartoDePlanes = REPARTO_V1
+  const versiones: VersionPublicada[] = []
+  for (const f of filas) {
+    const r = planOfferDefinition.safeParse(f.definition)
+    if (r.success) anterior = congelar(repartoDeDefinicion(r.data))
+    else {
+      const motivo = r.error.issues.map(i => `${i.path.join('.')}: ${i.message}`).join('; ')
+      logger.error('🚨 repartosPublicados: una versión publicada no pasa el esquema; el acceso usa el reparto de la anterior', {
+        number: f.number,
+        versionId: f.id,
+        motivo,
+      })
+      if (f.id === puntero?.currentVersionId) rota = { versionId: f.id, motivo }
+    }
+    versiones.push(Object.freeze({ numero: f.number as number, publicadaEn: f.publishedAt, reparto: anterior }))
+  }
+
+  const actual = filas.find(f => f.id === puntero?.currentVersionId)
+  if (actual?.status !== 'PUBLISHED') {
+    const motivo = `el puntero no apunta a una versión publicada (${actual?.status ?? 'ninguna'})`
+    logger.error('🚨 repartosPublicados: el acceso usa la última versión publicada', {
+      versionId: puntero?.currentVersionId ?? null,
+      motivo,
+    })
+    rota = { versionId: puntero?.currentVersionId ?? 'sin-puntero', motivo }
+  }
+  const vigente = actual?.status === 'PUBLISHED' ? (actual.number as number) : (filas[filas.length - 1].number as number)
+  return { valor: Object.freeze({ vigente, versiones: Object.freeze(versiones) }), rota }
+}
