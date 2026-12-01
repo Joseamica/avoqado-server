@@ -33,6 +33,7 @@ import {
   AparatosResueltos,
   aparatoVisto,
   conAparatosResueltos,
+  desambiguarNombres,
   normalizeNativePaymentMethods,
   PaymentFilters,
 } from './payment.dashboard.service'
@@ -456,6 +457,9 @@ export async function getPaymentFilterOptions(venueId: string): Promise<PaymentF
     sources: uniqSorted([...(facets?.sources ?? []), ...legacy.sources]),
     waiters,
     cardBrands: uniqSorted([...(facets?.brands ?? []), ...legacy.cardBrands]),
-    devices: devices.map(t => aparatoVisto(venueId, t)),
+    devices: await desambiguarNombres(
+      venueId,
+      devices.map(t => aparatoVisto(venueId, t)),
+    ),
   }
 }

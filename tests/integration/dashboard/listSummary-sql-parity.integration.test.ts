@@ -852,6 +852,21 @@ describe('filtro «Aparato»: a qué aparato cae cada cobro, y la lista, el resu
     )
   })
 
+  it('dos aparatos con el MISMO nombre se distinguen por la cola de su id (columna, opciones y archivo)', async () => {
+    const gemela = (await prisma.terminal.create({ data: { venueId, name: 'TPV 1', type: 'TPV_ANDROID' }, select: { id: true } })).id
+    try {
+      const lista = await getPaymentsData(venueId, 1, 100, RANGE)
+      const visa = (lista.data as unknown as Array<{ id: string; device: unknown }>).find(r => r.id === pagoDe['visa-intl-bool'])
+      expect(visa?.device).toEqual({ id: tpv1, name: `TPV 1 · ${tpv1.slice(-4)}` })
+      const o = await getPaymentFilterOptions(venueId)
+      expect(o.devices.find(d => d.id === tpv1)?.name).toBe(`TPV 1 · ${tpv1.slice(-4)}`)
+      const filas = await cobros.pagina(venueId, cobros.parsearFiltros({ ...RANGE, deviceIds: [tpv1] }), new Date(), null, 100)
+      expect(COBROS_COLUMNAS.find(c => c.id === 'device')!.value(filas[0] as never)).toBe(`TPV 1 · ${tpv1.slice(-4)}`)
+    } finally {
+      await prisma.terminal.delete({ where: { id: gemela } })
+    }
+  })
+
   it('payments_by_device (MCP): lo cobrado y lo devuelto por aparato, con la misma regla', async () => {
     const handlers = new Map<string, (a: Record<string, unknown>, e: unknown) => Promise<{ content: Array<{ text: string }> }>>()
     const scope: McpScope = {

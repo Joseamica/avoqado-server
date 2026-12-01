@@ -125,6 +125,18 @@ export function aparatoVisto(venueId: string, t: { id: string; name: string; ven
 }
 
 /**
+ * Dos aparatos del negocio con el MISMO nombre se distinguen por la cola de su id («Caja · 7f3a»), en la tabla, el selector y el
+ * archivo. Una consulta agrupada por página (los nombres de esa página).
+ */
+export async function desambiguarNombres(venueId: string, aparatos: AparatoDeLaFila[]): Promise<AparatoDeLaFila[]> {
+  const nombres = Array.from(new Set(aparatos.map(a => a.name).filter((n): n is string => Boolean(n))))
+  if (nombres.length === 0) return aparatos
+  const grupos = await prisma.terminal.groupBy({ by: ['name'], where: { venueId, name: { in: nombres } }, _count: { _all: true } })
+  const repetidos = new Set(grupos.filter(g => g._count._all > 1).map(g => g.name))
+  return aparatos.map(a => (a.name && repetidos.has(a.name) ? { ...a, name: `${a.name} · ${a.id.slice(-4)}` } : a))
+}
+
+/**
  * El aparato de cada fila, para la columna «Aparato»: el de `terminal` si es de la TPV; si no, el `Terminal` del negocio
  * con su `createdByDeviceUid` (UNA consulta por página). Quita `terminal` de la fila y deja `device` (campo nuevo).
  */
@@ -142,10 +154,13 @@ export async function conAparato<
         })
       : []
   const porUid = new Map(delPos.map(t => [t.deviceUid as string, { id: t.id, name: t.name }]))
-  return rows.map(({ terminal, ...resto }) => ({
-    ...resto,
+  const crudos = rows.map(({ terminal, ...resto }) => ({
+    resto,
     device: terminal ? aparatoVisto(venueId, terminal) : resto.createdByDeviceUid ? (porUid.get(resto.createdByDeviceUid) ?? null) : null,
   }))
+  const unicos = Array.from(new Map(crudos.filter(c => c.device).map(c => [c.device!.id, c.device!])).values())
+  const vistos = new Map((await desambiguarNombres(venueId, unicos)).map(d => [d.id, d]))
+  return crudos.map(({ resto, device }) => ({ ...resto, device: device ? (vistos.get(device.id) ?? device) : null }))
 }
 
 /**
