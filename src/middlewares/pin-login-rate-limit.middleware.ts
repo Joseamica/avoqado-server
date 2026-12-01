@@ -414,4 +414,34 @@ const switchUserVenueRateLimiter: RateLimitRequestHandler = rateLimit({
 })
 
 export const pinSwitchUserRateLimiter = [switchUserDeviceRateLimiter, switchUserVenueRateLimiter]
+
+/**
+ * Bloqueo de pantalla — «aprender el PIN» (`POST …/auth/screen-lock/learn`): cubeta PROPIA y SÓLO por sesión, 5 cada 15 min
+ * en producción.
+ *
+ * No gasta el cupo de la sucursal de «Cambiar usuario»: el POS la llama una vez por sesión, al teclear su PIN por primera vez
+ * con el candado prendido, y diez cajas aprendiendo a la vez no pueden dejar al local sin relevos. Sólo contesta si el PIN es
+ * de quien YA tiene la sesión, así que 5 por sesión (estrenar una cuesta un login con contraseña) no sirve para adivinar PINes.
+ * Llave: la misma de `llaveDeRelevo` (el `sid` firmado), con su prefijo.
+ */
+export const pinScreenLockLearnRateLimiter: RateLimitRequestHandler = rateLimit({
+  // Como las demás cubetas de este archivo: el tope de verdad en producción; en desarrollo, holgado para la QA en aparato.
+  windowMs: RATE_LIMIT_CONFIG.IP.windowMs,
+  max: isProd ? 5 : 100,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req: Request) => `pin-learn:${llaveDeRelevo(req)}`,
+  handler: (req: Request, res: Response) => {
+    logger.warn('🚨 Rate limit de aprender el PIN del bloqueo de pantalla excedido (por sesión)', {
+      venueId: req.params.venueId || 'unknown',
+      endpoint: req.path,
+    })
+    res.status(429).json({
+      error: 'RATE_LIMIT_EXCEEDED',
+      code: 'RATE_LIMIT_EXCEEDED',
+      message: 'Demasiados intentos. Espera 15 minutos.',
+      retryAfter: 15 * 60,
+    })
+  },
+})
 export { llaveDeRelevo as __llaveDeRelevoParaPruebas }

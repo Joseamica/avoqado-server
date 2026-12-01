@@ -1,0 +1,72 @@
+/**
+ * Bloqueo de pantalla con PIN del POS: destapar con red (`screen-unlock`) y aprender el PIN (`screen-lock/learn`).
+ * Diseño: docs/audit/2026-11-30-kiosco-lo-que-falto/bloqueo-final.md del workspace.
+ *
+ * El POS destapa primero SIN red con su verificador local. Sólo llega aquí si ese verificador no coincide (viejo, ausente) o si
+ * el PIN es de otra persona. Las respuestas:
+ *  - PIN de quien tiene la sesión ⇒ UNLOCKED, sin tocar la sesión. Se decide ANTES de cualquier relevo y con UNA lectura;
+ *  - PIN de otra persona y `puedeRelevo` ⇒ el «Cambiar usuario» de hoy (`switchUserByPin`) con la titular EXCLUIDA;
+ *  - cualquier otro caso ⇒ 422 PIN_INCORRECTO. Nunca 401: el POS lo leería como «tu sesión murió».
+ */
+import prisma from '../../utils/prismaClient'
+import { ValidationError } from '../../errors/AppError'
+import { PinIncorrectoError, switchUserByPin, validarSesionDelAparato } from './switch-user.mobile.service'
+
+const pinIncorrecto = () => new ValidationError('PIN incorrecto', 'PIN_INCORRECTO')
+
+/** La versión del PIN tal como la ve el POS: «<id de StaffVenue>:<versión>» (la misma forma que `sessionPinVersion`). */
+const versionDelPin = (fila: { id: string; pinVersion: number }) => `${fila.id}:${fila.pinVersion}`
+
+/** La fila de quien tiene la sesión en esta sucursal si `pin` es SU PIN (activa, persona activa, con PIN); si no, null. */
+async function titularConEstePin(venueId: string, staffId: string, pin: string) {
+  const fila = await prisma.staffVenue.findUnique({
+    where: { staffId_venueId: { staffId, venueId } },
+    select: { id: true, pin: true, pinVersion: true, active: true, staff: { select: { active: true } } },
+  })
+  return fila && fila.active && fila.staff?.active !== false && !!fila.pin && fila.pin === pin ? fila : null
+}
+
+export interface ScreenUnlockParams {
+  venueId: string
+  pin: string
+  /** El POS dice si puede entrar otra persona: su contador de «Cambiar usuario» en cero y sin cobros sin desenlace. */
+  puedeRelevo: boolean
+  /** `sid` de la sesión abierta en el aparato. */
+  sesionActualId?: string | null
+  /** Quien tiene la sesión (la titular). */
+  staffId: string
+  /** `X-Device-Id`. */
+  deviceId?: string | null
+}
+
+export async function screenUnlock(p: ScreenUnlockParams) {
+  // La MISMA sesión viva y el MISMO aparato que pide `switch-user` (mismos textos y códigos).
+  await validarSesionDelAparato(p)
+
+  const titular = await titularConEstePin(p.venueId, p.staffId, p.pin)
+  if (titular) return { result: 'UNLOCKED' as const, pinVersion: versionDelPin(titular) }
+  if (!p.puedeRelevo) throw pinIncorrecto()
+
+  try {
+    const relevo = await switchUserByPin({
+      venueId: p.venueId,
+      pin: p.pin,
+      sesionActualId: p.sesionActualId,
+      staffSalienteId: p.staffId,
+      deviceId: p.deviceId,
+      // 🔴 Si el PIN de la titular cambió entre su lectura y esta búsqueda, sin esto se «relevaría» a sí misma.
+      excluirStaffId: p.staffId,
+    })
+    return { ...relevo, result: 'SWITCHED' as const }
+  } catch (error) {
+    if (error instanceof PinIncorrectoError) throw pinIncorrecto()
+    throw error
+  }
+}
+
+/** El POS aprende el PIN de quien tiene la sesión (para su verificador local): 200 con su versión, o 422. */
+export async function learnScreenLockPin(p: { venueId: string; staffId: string; pin: string }) {
+  const titular = await titularConEstePin(p.venueId, p.staffId, p.pin)
+  if (!titular) throw pinIncorrecto()
+  return { pinVersion: versionDelPin(titular) }
+}

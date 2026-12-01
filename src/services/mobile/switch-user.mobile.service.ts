@@ -53,6 +53,16 @@ import crypto from 'crypto'
  */
 const ERROR_GENERICO = 'PIN incorrecto'
 
+/**
+ * El «PIN rechazado» de la búsqueda (no la sesión): mismo 401 y mismo texto de siempre para `switch-user`. Existe sólo para que
+ * el destape del bloqueo de pantalla (`screenUnlock.mobile.service.ts`) lo distinga de una sesión muerta y lo conteste 422.
+ */
+export class PinIncorrectoError extends AuthenticationError {
+  constructor() {
+    super(ERROR_GENERICO)
+  }
+}
+
 export interface SwitchUserParams {
   venueId: string
   pin: string
@@ -64,10 +74,21 @@ export interface SwitchUserParams {
    *  tablet, así que sacar ese aparato desde el dashboard tiene que alcanzar también a quien
    *  entró por PIN. */
   deviceId?: string | null
+  /** Bloqueo de pantalla: la persona que NO puede entrar por esta búsqueda (la titular de la sesión). Si su PIN cambió a la
+   *  mitad, sin esto la búsqueda la encontraría a ella misma y la «relevaría». */
+  excluirStaffId?: string | null
 }
 
-export async function switchUserByPin(params: SwitchUserParams) {
-  const { venueId, pin, sesionActualId, staffSalienteId, deviceId } = params
+/**
+ * La sesión que pide un relevo (o destapar el bloqueo de pantalla): viva, de ESTE venue, CON aparato y el MISMO del header.
+ * Devuelve la sesión y el aparato ya comprobados. Los textos y los códigos son los de `switch-user` desde la auditoría del 30-ago.
+ */
+export async function validarSesionDelAparato(p: {
+  venueId: string
+  sesionActualId?: string | null
+  deviceId?: string | null
+}): Promise<{ sesionId: string; aparato: string }> {
+  const { venueId, sesionActualId, deviceId } = p
 
   // 🔴 Sin sesión viva no hay cambio de usuario. Esta línea ES el modelo de seguridad de esta
   // feature: el PIN nunca abre una tablet fría, sólo releva a quien ya estaba dentro.
@@ -116,12 +137,18 @@ export async function switchUserByPin(params: SwitchUserParams) {
     logger.warn(`🔐 [SWITCH-USER] Relevo rechazado: el aparato no coincide con el de la sesión | venue=${venueId}`)
     throw new AuthenticationError(ERROR_GENERICO)
   }
+  return { sesionId: sesionActualId, aparato: saliente.deviceId }
+}
+
+export async function switchUserByPin(params: SwitchUserParams) {
+  const { venueId, pin, staffSalienteId, excluirStaffId } = params
+  const { sesionId: sesionActualId, aparato } = await validarSesionDelAparato(params)
 
   // Mismo patrón que el checador (`identifyByPin`): acotado a ESTE venue, con el acceso y la
   // persona activos. Comprobar `staff.active` aquí no es adorno — `validateStaffVenue()` no lo
   // hace, y sin él alguien dado de baja sigue entrando mientras su StaffVenue siga activo.
   const staffVenue = await prisma.staffVenue.findFirst({
-    where: { venueId, pin, active: true, staff: { active: true } },
+    where: { venueId, pin, active: true, staff: { active: true }, ...(excluirStaffId ? { staffId: { not: excluirStaffId } } : {}) },
     include: {
       permissionSet: true,
       staff: { select: { id: true, firstName: true, lastName: true, email: true, photoUrl: true, phone: true, createdAt: true } },
@@ -144,7 +171,7 @@ export async function switchUserByPin(params: SwitchUserParams) {
 
   if (!staffVenue) {
     logger.warn(`🔐 [SWITCH-USER] PIN rechazado | venue=${venueId}`)
-    throw new AuthenticationError(ERROR_GENERICO)
+    throw new PinIncorrectoError()
   }
 
   // 🔴 [Auditoría 2026-08-30, P1] `venue.status` se leía en el `select` y no se comparaba con
@@ -268,6 +295,9 @@ export async function switchUserByPin(params: SwitchUserParams) {
     message: 'Usuario cambiado',
     accessToken,
     refreshToken,
+    // Bloqueo de pantalla (aditivo y opcional): la versión del PIN de quien entra, «<id de StaffVenue>:<versión>», la misma forma que
+    // `sessionPinVersion` de `/settings`. El POS escribe con ella su verificador local en el mismo paso que instala la sesión.
+    pinVersion: `${staffVenue.id}:${staffVenue.pinVersion}`,
     user: {
       id: staffVenue.staff.id,
       email: staffVenue.staff.email,
