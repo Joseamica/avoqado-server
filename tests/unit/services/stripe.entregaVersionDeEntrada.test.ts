@@ -2,8 +2,8 @@
  * Planes editables F2 (Task 9): el ligado de la fila de plan (`entregarSuscripcionDePlan`) decide con qué versión ENTRÓ la
  * suscripción, en cada aviso (también en «mismo vínculo»):
  *  - la metadata `planFeaturesTier` es el tier de la fila → entrada = `planFeaturesVersion` (si cambió, hubo una reentrada);
- *  - no coincide, o falta en un traslado → la versión que regía en la fecha del aviso (sin aviso, la vigente) y un rastro en
- *    ActivityLog: el cambio de plan se hizo fuera de Avoqado;
+ *  - no coincide, o falta en un traslado → la vigente al DETECTARLO (nunca la de la fecha del aviso: un aviso viejo que llega primero
+ *    daría funciones que nunca se compraron, Codex b23 #5) y un rastro en ActivityLog: el cambio de plan se hizo fuera de Avoqado;
  *  - suscripción nueva sin ninguna de las dos claves → null (= 1). Renovar, recuperar un impago o reactivar no la toca.
  */
 const suscripciones = new Map<string, any>()
@@ -145,7 +145,8 @@ describe('cambio de plan (traslado de la misma suscripción a la fila del otro t
     expect(logAction).not.toHaveBeenCalled()
   })
 
-  it('🔴 Pro→Premium hecho a MANO en Stripe (metadata de Pro v1) con la v3 vigente en la fecha del aviso → la fila Premium queda en 3, con su rastro', async () => {
+  it('🔴 Pro→Premium hecho a MANO en Stripe (metadata de Pro v1) con la v3 vigente al detectarlo → la fila Premium queda en 3, con su rastro', async () => {
+    mockRepartos.mockResolvedValue({ ...REPARTOS, vigente: 3, versiones: REPARTOS.versiones.slice(0, 3) })
     conFilas({ PRO: { vinculo: 'sub_s', active: true, entrada: 1 } })
     conSuscripcion(sub('premium', de('PRO', 1)))
 
@@ -160,6 +161,16 @@ describe('cambio de plan (traslado de la misma suscripción a la fila del otro t
         data: expect.objectContaining({ subscriptionId: 'sub_s', tier: 'PREMIUM', entrada: 3 }),
       }),
     )
+  })
+
+  it('🔴 Codex b23 #5: un aviso VIEJO (fecha de la v2) que llega primero y ve el Premium hecho a mano entra con la vigente al detectarlo (4), nunca con la de su fecha', async () => {
+    conFilas({ PRO: { vinculo: 'sub_s', active: true, entrada: 1 } })
+    conSuscripcion(sub('premium', de('PRO', 1)))
+
+    await entregar(new Date('2026-10-15T00:00:00Z'))
+
+    expect(creada()).toMatchObject({ featureId: 'feat-premium', planOfferVersionNumber: 4 })
+    expect(logAction).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ tier: 'PREMIUM', entrada: 4 }) }))
   })
 
   it('sin aviso de Stripe (conciliación), el traslado sin las claves entra con la vigente al detectarlo', async () => {

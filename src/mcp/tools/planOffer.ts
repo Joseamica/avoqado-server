@@ -26,7 +26,13 @@ import {
   vistaPreviaDeLaOferta,
   type EstadoDeLaOferta,
 } from '@/services/billing/planOfferPublisher'
-import { brutoDeNeto, repartoDeDefinicion, type PlanOfferDefinition, type PlanOfferInput, type PlanPagado } from '@/services/billing/planOffer'
+import {
+  brutoDeNeto,
+  repartoDeDefinicion,
+  type PlanOfferDefinition,
+  type PlanOfferInput,
+  type PlanPagado,
+} from '@/services/billing/planOffer'
 import { versionesConResultados, type PlanVisto, type VersionConResultados } from '@/services/billing/planOfferVersionsReport'
 import { pagadasAparteDeLaVersion, pagadasAparteTrasPublicar } from '@/services/billing/planOfferImpacto'
 import { conNombre } from '../funcionesDelPlan'
@@ -237,7 +243,7 @@ export function registerPlanOfferTools(server: McpServer, scope: McpScope): void
 
   server.tool(
     'plan_offer_paid_apart',
-    'Los negocios que ya pagan APARTE (una suscripción suelta en Stripe, aunque esté suspendida o vencida, o un contrato híbrido de una sola función) una función que una versión publicada de la oferta metió a su plan actual (Gratis incluido). Cada cobro se confirma en Stripe al momento: una suscripción cancelada o vencida sin pagar no cuenta; una con el pago atrasado sí; si Stripe no contesta, sale con sinConfirmar. Por default la versión vigente, comparada con la publicada antes de ella; con version, esa. Trae, por función y plan, cuántos son, y la lista de negocios, 50 por página. Nada se cancela ni se devuelve solo: soporte quita ese cobro a mano. Sólo lectura. Sólo para Avoqado.',
+    'Los negocios que ya pagan APARTE (una suscripción suelta en Stripe, aunque esté suspendida o vencida, o un contrato híbrido sin plan, de una función o un paquete «elige N» que la trae en su selección, marcado enPaquete) una función que una versión publicada de la oferta metió a su plan actual (Gratis incluido). Cada cobro se confirma en Stripe al momento: una suscripción cancelada o vencida sin pagar no cuenta; una con el pago atrasado sí; si Stripe no contesta, sale con sinConfirmar. Por default la versión vigente, comparada con la publicada antes de ella; con version, esa. Trae, por función y plan, cuántos son, y la lista de negocios, 50 por página. Nada se cancela ni se devuelve solo: soporte quita ese cobro a mano. Sólo lectura. Sólo para Avoqado.',
     {
       version: z.number().int().min(1).max(100_000).optional().describe('Número de la versión publicada; por default la vigente'),
       page: z.number().int().min(1).max(100_000).optional().describe('Página de 50 negocios; la 1 por default'),

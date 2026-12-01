@@ -7,8 +7,9 @@
  *   que también entra por el módulo de la organización): concesiones propias, exención, módulos, dos planes y las reglas 3 y 6.
  * - {@link pagadasAparteDeLaVersion} / {@link pagadasAparteTrasPublicar} y la vista previa: por cada función que entra al plan
  *   ACTUAL de un negocio (Gratis incluido), quiénes ya la pagan aparte: una fila suelta con vínculo de Stripe (activa, suspendida o
- *   vencida) o un contrato híbrido de una sola función sin terminar. Cada una se confirma en Stripe con la regla de
- *   `assertSinCobroDobleAlSubir` (`suscripcionPuedeCobrar`: `canceled`/`incomplete_expired` o «no existe» no cuentan; `past_due` sí).
+ *   vencida) o un contrato híbrido sin plan y sin terminar cuya selección la trae (de una función, o un paquete marcado `enPaquete`).
+ *   Cada una se confirma en Stripe con la regla de `assertSinCobroDobleAlSubir` (`suscripcionPuedeCobrar`: `canceled`/
+ *   `incomplete_expired` o «no existe» no cuentan; `past_due` sí).
  *   Si Stripe no contesta, cuenta (marcada `sinConfirmar`): nada se cancela solo y soporte lo revisa a mano (Decisión C).
  *
  * 🔴 Stripe nunca se espera sin límite (fix round 1, I1): cada consulta lleva 5 s y sin reintentos, la vista previa deja de preguntar
@@ -63,6 +64,8 @@ export interface NegocioQuePaga {
   nombre: string
   /** Stripe no contestó: se cuenta, sin confirmar. */
   sinConfirmar?: true
+  /** La paga dentro de un paquete híbrido («elige N»), no como función suelta (Codex b23 #6): soporte lo resuelve a mano. */
+  enPaquete?: true
 }
 export interface PagadaAparte {
   code: string
@@ -144,15 +147,16 @@ async function quienesPaganAparte(ganancias: Par[], hasta = Infinity): Promise<A
   const out: Array<Par & { negocios: NegocioQuePaga[] }> = []
   for (const { plan, code } of ganancias) {
     const pagan = new Map<string, NegocioQuePaga>()
-    const revisar = async (filas: Array<{ venueId: string; nombre: string; stripe: string }>) => {
+    const revisar = async (filas: Array<{ venueId: string; nombre: string; stripe: string; enPaquete?: true }>) => {
       for (let i = 0; i < filas.length; i += STRIPE_A_LA_VEZ) {
         await Promise.all(
           filas.slice(i, i + STRIPE_A_LA_VEZ).map(async f => {
             if (pagan.has(f.venueId) && !pagan.get(f.venueId)!.sinConfirmar) return // ya confirmado: no se pregunta otra vez
             const puede = Date.now() >= hasta ? 'INCIERTO' : await suscripcionPuedeCobrar(f.stripe, STRIPE_SIN_ESPERA)
-            if (puede === 'SI') pagan.set(f.venueId, { venueId: f.venueId, nombre: f.nombre })
+            const paquete = f.enPaquete ? { enPaquete: f.enPaquete } : {}
+            if (puede === 'SI') pagan.set(f.venueId, { venueId: f.venueId, nombre: f.nombre, ...paquete })
             else if (puede === 'INCIERTO' && !pagan.has(f.venueId))
-              pagan.set(f.venueId, { venueId: f.venueId, nombre: f.nombre, sinConfirmar: true })
+              pagan.set(f.venueId, { venueId: f.venueId, nombre: f.nombre, sinConfirmar: true, ...paquete })
           }),
         )
       }
@@ -168,17 +172,26 @@ async function quienesPaganAparte(ganancias: Par[], hasta = Infinity): Promise<A
         }),
       filas => revisar(filas.map(f => ({ venueId: f.venueId, nombre: f.venue.name, stripe: f.stripeSubscriptionId! }))),
     )
+    // Contratos híbridos sin plan, de una función o un paquete («elige N», Codex b23 #6) cuya selección actual la trae.
     await recorrerPorId(
       despuesDe =>
         prisma.hybridContract.findMany({
           where: {
-            AND: [{ endedAt: null, planTier: null, featureCodes: { equals: [code] } }, { venue: delPlan }, { id: { gt: despuesDe } }],
+            AND: [{ endedAt: null, planTier: null, featureCodes: { has: code } }, { venue: delPlan }, { id: { gt: despuesDe } }],
           },
-          select: { id: true, venueId: true, stripeSubscriptionId: true, venue: { select: { name: true } } },
+          select: { id: true, venueId: true, stripeSubscriptionId: true, featureCodes: true, venue: { select: { name: true } } },
           orderBy: { id: 'asc' },
           take: PAGINA,
         }),
-      filas => revisar(filas.map(f => ({ venueId: f.venueId, nombre: f.venue.name, stripe: f.stripeSubscriptionId }))),
+      filas =>
+        revisar(
+          filas.map(f => ({
+            venueId: f.venueId,
+            nombre: f.venue.name,
+            stripe: f.stripeSubscriptionId,
+            ...(f.featureCodes.length > 1 ? { enPaquete: true as const } : {}),
+          })),
+        ),
     )
     const negocios = [...pagan.values()].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es') || a.venueId.localeCompare(b.venueId))
     out.push({ plan, code, negocios })

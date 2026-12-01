@@ -18,8 +18,8 @@ import { ofertaRota, planOfferDefinition, repartoDeDefinicion } from '../billing
 import { REPARTO_V1, REPARTOS_V1, repartoVigente, type RepartoDePlanes, type Repartos, type VersionPublicada } from './repartoDePlanes'
 
 const TTL_MS = 30_000
-/** Las versiones se publican una por una a mano: pasar de aquí es un error, no una página más. */
-const TOPE_DE_VERSIONES = 1000
+/** Las versiones se publican una por una a mano: pasar de aquí es un error, no una página más. El publicador no deja pasarlo (b23 #8). */
+export const TOPE_DE_VERSIONES = 1000
 
 type Lectura = { valor: Repartos; rota: { versionId: string; motivo: string } | null }
 

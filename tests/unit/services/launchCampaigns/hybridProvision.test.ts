@@ -108,6 +108,19 @@ describe('provisioning the accepted intent', () => {
     expect(prismaMock.hybridBillingOperation.upsert.mock.invocationCallOrder[0]).toBeLessThan(create.mock.invocationCallOrder[0])
     expect(prismaMock.capabilityGrant.createMany).not.toHaveBeenCalled()
   })
+  it('🔴 Codex b23 #4: the contract is dated at the acceptance (checked under the offer lock), not at its insertion', async () => {
+    const acceptedAt = new Date('2026-11-20T10:00:00.000Z')
+    prismaMock.hybridPurchase.findUnique.mockResolvedValue({ ...purchase, acceptedAt })
+    await provisionHybridPurchase('venue', 'purchase')
+    const rows = (prismaMock.hybridContract.createMany.mock.calls[0][0] as { data: Array<{ createdAt?: Date }> }).data
+    expect(rows.map(row => row.createdAt)).toEqual([acceptedAt])
+  })
+  it('without an acceptance date the contract keeps the insertion date', async () => {
+    prismaMock.hybridPurchase.findUnique.mockResolvedValue({ ...purchase, acceptedAt: null })
+    await provisionHybridPurchase('venue', 'purchase')
+    const rows = (prismaMock.hybridContract.createMany.mock.calls[0][0] as { data: Array<{ createdAt?: Date }> }).data
+    expect(rows[0]).not.toHaveProperty('createdAt')
+  })
   it('recovers the same subscription after a lost create response', async () => {
     list.mockResolvedValue({ data: [sub], has_more: false })
     await provisionHybridPurchase('venue', 'purchase')

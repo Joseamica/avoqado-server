@@ -103,6 +103,8 @@ interface Caso {
   filas?: Fila[]
   /** Contrato híbrido de UNA función con su suscripción. */
   contratoDeUnaFuncion?: { code: string; stripe: string }
+  /** Contrato híbrido de un paquete («elige N») con su selección actual (Codex b23 #6). */
+  contratoDePaquete?: { codes: string[]; stripe: string }
   /** El módulo de comisiones prendido en su organización. */
   moduloDeComisiones?: boolean
   /** Por default el de la base (ONBOARDING, un negocio real). */
@@ -114,6 +116,10 @@ const CASOS: Caso[] = [
   { nombre: 'Gratis con suelta suspendida', filas: [{ code: 'RESERVATIONS', stripe: 'sub_atrasada', suspendida: true }] },
   { nombre: 'Gratis con contrato de una función', contratoDeUnaFuncion: { code: 'RESERVATIONS', stripe: 'sub_contrato' } },
   { nombre: 'Gratis con suelta cancelada', filas: [{ code: 'RESERVATIONS', stripe: 'sub_cancelada', apagada: true }] },
+  {
+    nombre: 'Gratis con paquete que trae RESERVATIONS',
+    contratoDePaquete: { codes: ['PROMOTIONS', 'RESERVATIONS'], stripe: 'sub_paquete' },
+  },
   // Pro
   { nombre: 'Pro de cortesía con PROMOTIONS propia', filas: [{ code: 'PLAN_PRO' }, { code: 'PROMOTIONS' }] },
   { nombre: 'Pro con Stripe (a)', filas: [{ code: 'PLAN_PRO', stripe: 'sub_pro_a' }] },
@@ -143,12 +149,13 @@ let base: { a: VistaPrevia; b: VistaPrevia }
 /** El nombre de cada negocio lleva el sello: se encuentra entre los de otras suites. */
 const nombreDe = (caso: string) => `${caso} ${stamp}`
 
-async function contratoDeUnaFuncion(venueId: string, code: string, subscriptionId: string) {
+async function contratoDeUnaFuncion(venueId: string, code: string | string[], subscriptionId: string) {
+  const codes = typeof code === 'string' ? [code] : code
   const key = unico('hc')
   const definition = {
     schemaVersion: 1,
     kind: 'FEATURES',
-    featureCodes: [code],
+    featureCodes: codes,
     terms: { currency: 'MXN', interval: 'MONTHLY', price: 199, taxIncluded: true, promotionCycles: null, renewal: { kind: 'SAME_PRICE' } },
   }
   const campaign = await prisma.hybridCampaign.create({
@@ -171,7 +178,7 @@ async function contratoDeUnaFuncion(venueId: string, code: string, subscriptionI
       name: key,
       definition,
       definitionHash: 'd'.repeat(64),
-      includedFeatureCodes: [code],
+      includedFeatureCodes: codes,
       createdById: 'qa',
     },
   })
@@ -179,7 +186,7 @@ async function contratoDeUnaFuncion(venueId: string, code: string, subscriptionI
     data: {
       venueId,
       quotedById: 'qa',
-      quote: { schemaVersion: 1, featureCodes: [code] },
+      quote: { schemaVersion: 1, featureCodes: codes },
       quoteHash: key,
       quoteExpiresAt: en(1),
       status: 'COMPLETED',
@@ -193,7 +200,7 @@ async function contratoDeUnaFuncion(venueId: string, code: string, subscriptionI
       publicationId: publication.id,
       stripeSubscriptionId: subscriptionId,
       stripeItemId: `si_${key}`,
-      featureCodes: [code],
+      featureCodes: codes,
       planTier: null,
       startsAt: en(-10),
       paidThrough: en(20),
@@ -231,6 +238,7 @@ async function sembrarNegocio(caso: Caso) {
     })
   }
   if (caso.contratoDeUnaFuncion) await contratoDeUnaFuncion(venueId, caso.contratoDeUnaFuncion.code, caso.contratoDeUnaFuncion.stripe)
+  if (caso.contratoDePaquete) await contratoDeUnaFuncion(venueId, caso.contratoDePaquete.codes, caso.contratoDePaquete.stripe)
   if (caso.moduloDeComisiones) {
     await prisma.organizationModule.create({
       data: { organizationId, moduleId: moduloCreado ?? (await moduloDeComisiones()), enabledBy: 'qa' },
@@ -256,6 +264,7 @@ beforeAll(async () => {
   }) as never)
   estadosEnStripe.set('sub_atrasada', 'past_due')
   estadosEnStripe.set('sub_contrato', 'active')
+  estadosEnStripe.set('sub_paquete', 'active')
   estadosEnStripe.set('sub_cancelada', 'canceled')
 
   v1Id = await sembrarV1()
@@ -341,14 +350,21 @@ describe('vista previa: RESERVATIONS a Gratis, PROMOTIONS sale de Pro, DEVICE_ME
     expect(delta(vista, base.a, 'pierden', 'PREMIUM', 'DEVICE_MENUS')).toBe(2)
   })
 
-  it('pagadas aparte: RESERVATIONS con el Gratis atrasado (past_due) y el del contrato; el cancelado no sale', () => {
+  it('pagadas aparte: RESERVATIONS con el Gratis atrasado (past_due), el del contrato y el del paquete (marcado); el cancelado no sale', () => {
     const r = pagadas(vista, 'FREE', 'RESERVATIONS')!
-    expect(r.total - (pagadas(base.a, 'FREE', 'RESERVATIONS')?.total ?? 0)).toBe(2)
+    expect(r.total - (pagadas(base.a, 'FREE', 'RESERVATIONS')?.total ?? 0)).toBe(3)
     const nombres = r.negocios.map(x => x.nombre)
     expect(nombres).toEqual(
-      expect.arrayContaining([nombreDe('Gratis con suelta suspendida'), nombreDe('Gratis con contrato de una función')]),
+      expect.arrayContaining([
+        nombreDe('Gratis con suelta suspendida'),
+        nombreDe('Gratis con contrato de una función'),
+        nombreDe('Gratis con paquete que trae RESERVATIONS'),
+      ]),
     )
     expect(nombres).not.toContain(nombreDe('Gratis con suelta cancelada'))
+    // Codex b23 #6: el SUPERADMIN distingue el paquete del contrato de una función.
+    expect(r.negocios.find(x => x.nombre === nombreDe('Gratis con paquete que trae RESERVATIONS'))).toMatchObject({ enPaquete: true })
+    expect(r.negocios.find(x => x.nombre === nombreDe('Gratis con contrato de una función'))).not.toHaveProperty('enPaquete')
     // Ningún Pro ni Premium sale por RESERVATIONS: su plan ya la traía.
     expect(vista.funciones?.pagadasAparte.every(p => p.plan === 'FREE' && p.code === 'RESERVATIONS')).toBe(true)
   })
@@ -384,11 +400,12 @@ describe('después de publicar: el conteo se vuelve a calcular con la versión q
     expect(pagina.version).toBe(2)
     expect(pagina.page).toBe(1)
     const reservas = pagina.porFuncion.find(p => p.plan === 'FREE' && p.code === 'RESERVATIONS')!
-    expect(reservas.total - (pagadas(base.a, 'FREE', 'RESERVATIONS')?.total ?? 0)).toBe(3)
+    expect(reservas.total - (pagadas(base.a, 'FREE', 'RESERVATIONS')?.total ?? 0)).toBe(4)
     const mios = pagina.negocios.filter(x => x.nombre.endsWith(stamp)).map(x => x.nombre)
     expect(mios.sort()).toEqual(
       [
         nombreDe('Gratis con contrato de una función'),
+        nombreDe('Gratis con paquete que trae RESERVATIONS'),
         nombreDe('Gratis con suelta suspendida'),
         nombreDe('Gratis que compró después'),
       ].sort(),

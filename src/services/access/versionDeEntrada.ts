@@ -32,7 +32,7 @@ export type Entrada =
   | { tipo: 'ESCRIBIR'; version: number | null }
   /** Renovar, recuperar un impago, reactivar o un aviso repetido: no se toca. */
   | { tipo: 'CONSERVAR' }
-  /** Cambio de plan hecho fuera de Avoqado: entra con la versión que regía en la fecha del aviso (sin aviso, la vigente). */
+  /** Cambio de plan hecho fuera de Avoqado: entra con la vigente al detectarlo, nunca con la de la fecha del aviso (Codex b23 #5). */
   | { tipo: 'FUERA_DE_AVOQADO' }
 
 /**

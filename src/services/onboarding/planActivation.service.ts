@@ -1882,7 +1882,8 @@ export async function activatePlan(
             venueSlug: venueRecord?.slug,
           })
         },
-        { desdeElAlta: true },
+        // Codex b23 #3: con comprobante, el solape se mide con lo que trae SU versión (la que va a `planFeaturesVersion`).
+        { desdeElAlta: true, ...(conComprobante ? { versionDelPlan: conComprobante.versionNumber } : {}) },
       )
       subscriptionId = r.subscriptionId
       reused = r.reused

@@ -153,6 +153,9 @@ export async function provisionHybridPurchase(venueId: string, purchaseId: strin
           featureCodes: line.featureCodes,
           planTier: line.planTier,
           startsAt: new Date(item.current_period_start * 1000),
+          // Codex b23 #4: la regla 6 (`versionEn(createdAt)`) toma la versión que se revisó al ACEPTAR bajo el candado de la oferta, no
+          // la de este insert (una publicación entre aceptar y pagar no cambia lo que el contrato da). Sin fecha, la del insert.
+          ...(purchase.acceptedAt ? { createdAt: purchase.acceptedAt } : {}),
         }
       }),
       skipDuplicates: true,

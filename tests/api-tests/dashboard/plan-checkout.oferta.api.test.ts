@@ -184,11 +184,35 @@ afterEach(() => {
   jest.useRealTimers()
 })
 
-/** `$queryRaw` contesta el candado con `candado`, y la lectura de versiones (Task 10: una sentencia) sin versiones (= la v1). */
-const crudo = (candado: unknown) =>
-  prismaMock.$queryRaw
+/**
+ * `$queryRaw` contesta el candado con `candado`, y la lectura de versiones (Task 10: una sentencia) sin versiones (= la v1), o con
+ * `vigente` publicada encima de la v1 (Codex b23 #3: la regla común real exige que la versión cotizada esté entre las publicadas).
+ */
+const crudo = (candado: unknown, vigente?: { number: number; definition: unknown }) => {
+  const filas = vigente
+    ? [
+        {
+          id: 'cv1',
+          number: 1,
+          status: 'SUPERSEDED',
+          publishedAt: null,
+          definition: versionUno(),
+          currentVersionId: `cv${vigente.number}`,
+        },
+        {
+          id: `cv${vigente.number}`,
+          number: vigente.number,
+          status: 'PUBLISHED',
+          publishedAt: new Date('2026-11-01T00:00:00Z'),
+          definition: vigente.definition,
+          currentVersionId: `cv${vigente.number}`,
+        },
+      ]
+    : []
+  return prismaMock.$queryRaw
     .mockReset()
-    .mockImplementation(async (sql: any) => (String(sql?.text ?? '').includes('FROM "PlanOfferVersion" v') ? [] : candado))
+    .mockImplementation(async (sql: any) => (String(sql?.text ?? '').includes('FROM "PlanOfferVersion" v') ? filas : candado))
+}
 
 describe('POST /dashboard/venues/:venueId/plan/checkout — el precio de la sesión', () => {
   it('sin versiones, la sesión lleva el precio de la llave como hoy', async () => {
@@ -627,7 +651,7 @@ describe('GET /plan → POST /plan/checkout con la versión del editor (B2, Task
   it('🔴 con una prueba de Pro sin tarjeta viva, POST /plan/checkout de Pro con un comprobante de compra firmado para ese negocio → el 409 PLAN_YA_CONTRATADO de la regla común', async () => {
     conVigente(2, v2())
     precioV2()
-    crudo([{ tomado: true }])
+    crudo([{ tomado: true }], { number: 2, definition: v2() })
     prismaMock.venueFeature.findMany.mockResolvedValue([{ ...pruebaRegalada(14 * 24), id: 'vf_pro', stripeSubscriptionId: 'sub_prueba' }])
     // La regla común REAL: Stripe tiene viva la prueba sin tarjeta de Pro.
     mockAutorizar.mockImplementation(reglaComunReal)
@@ -648,7 +672,7 @@ describe('GET /plan → POST /plan/checkout con la versión del editor (B2, Task
   it('🔴 b2-r6 #4: con esa prueba ya canceled en Stripe y la fila activa, GET /plan TERMINADA → POST /plan/checkout con su quoteToken abre la compra normal', async () => {
     conVigente(2, v2())
     precioV2()
-    crudo([{ tomado: true }])
+    crudo([{ tomado: true }], { number: 2, definition: v2() })
     const fin = Math.floor((Date.now() - DIA) / 1000)
     prismaMock.venueFeature.findMany.mockResolvedValue([
       { ...pruebaRegalada(14 * 24), id: 'vf_pro', stripeSubscriptionId: 'sub_prueba', endDate: new Date(Date.now() + 14 * DIA) },

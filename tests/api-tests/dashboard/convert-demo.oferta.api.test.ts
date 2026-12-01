@@ -293,6 +293,10 @@ describe('POST convert-from-demo → POST plan/checkout con la aceptación (B2, 
     expect(mockPriceRetrieve).not.toHaveBeenCalledWith('price_v3_pro_m', expect.anything())
     // Task 9: la suscripción recuerda la versión ACEPTADA (la v2), nunca la vigente al abrir el checkout.
     expect(sesion().subscription_data.metadata).toMatchObject({ planFeaturesVersion: '2', planFeaturesTier: 'PRO' })
+    // Codex b23 #3: la regla común mide el solape con lo que trae la v2 aceptada, no con la v3 vigente.
+    expect(mockAutorizar).toHaveBeenCalledWith(venueId, expect.any(String), { tipo: 'PLAN', tier: 'PRO' }, expect.any(Function), {
+      versionDelPlan: 2,
+    })
   })
 
   it('🔴 b2-r2 #8: el comprobante tenía 23 h 59 min 50 s al convertir y la limpieza tarda 20 s → la aceptación nace viva y el checkout la acepta (se verifica con validadoAt)', async () => {

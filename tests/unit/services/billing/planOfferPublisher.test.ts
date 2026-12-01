@@ -83,6 +83,7 @@ import {
 } from '@/services/billing/planOfferPublisher'
 import { CUESTAN_A_AVOQADO, TOPE_DE_PROMOCIONES } from '@/services/billing/planOfferPreview'
 import { CODIGOS_EDITABLES, REPARTO_V1 } from '@/services/access/repartoDePlanes'
+import { TOPE_DE_VERSIONES } from '@/services/access/repartosDeLaOferta'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { crearBaseDePrueba, pausa, vueltas, type BaseDePrueba } from '@tests/__helpers__/planOfferFakeDb'
 import { compileHybridPublication } from '@/services/launchCampaigns/hybridOffer.service'
@@ -792,6 +793,31 @@ describe('las listas híbridas y el movimiento', () => {
     expect(movimiento).toEqual(['plan-offer-publish', 'precio:PLAN:PREMIUM', 'precio:PLAN:PRO'])
     const ultima = lecturasDelInterruptor[lecturasDelInterruptor.length - 1]
     expect(ultima).toEqual({ opciones: { sinCache: true, db: 'tx' }, candados: movimiento })
+  })
+
+  describe('Codex b23 #8: el tope de versiones que el acceso puede leer', () => {
+    const numerar = (number: number) => base.tablas.planOfferVersion.set('cv1', { ...base.tablas.planOfferVersion.get('cv1')!, number })
+
+    it('🔴 con la 1,000 vigente, publicar la 1,001 → 409 PLAN_OFFER_VERSION_LIMIT sin crear la versión ni tocar Stripe', async () => {
+      numerar(TOPE_DE_VERSIONES)
+      await expect(publicarVersion(entrada({ PRO: PRO_MENSUAL_NUEVO }), 1, STAFF)).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'PLAN_OFFER_VERSION_LIMIT',
+      })
+      expect(base.tablas.planOfferVersion.size).toBe(1)
+      expect(puntero()).toMatchObject({ currentVersionId: 'cv1', pendingVersionId: null })
+      expect(stripeCreate).not.toHaveBeenCalled()
+      expect(mockEnsure).not.toHaveBeenCalled()
+    })
+
+    it('🔴 el movimiento también lo niega (en la transacción que numera): la pendiente sigue PREPARING y la vigente no cambia', async () => {
+      numerar(TOPE_DE_VERSIONES - 1)
+      const pendiente = await publicacionAtorada()
+      numerar(TOPE_DE_VERSIONES)
+      await expect(reintentarPublicacion(pendiente, STAFF)).rejects.toMatchObject({ statusCode: 409, code: 'PLAN_OFFER_VERSION_LIMIT' })
+      expect(version(pendiente)).toMatchObject({ status: 'PREPARING', number: null })
+      expect(puntero()).toMatchObject({ currentVersionId: 'cv1', pendingVersionId: pendiente })
+    })
   })
 
   it('F2 Task 8: al publicar se olvidan los repartos del acceso, con el puntero ya en la versión nueva', async () => {

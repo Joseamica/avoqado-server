@@ -27,7 +27,7 @@ import { lockProducts, priceTransaction } from '../launchCampaigns/hybridProduct
 import { finalizarListaDelPlanEn, prepararListaDelPlan, soltarListaPendienteDelPlanEn } from '../launchCampaigns/hybridListPrice.service'
 import { planesEditablesPrendidos } from './interruptorPlanesEditables'
 import { planOfferRenameJob } from '../../jobs/plan-offer-rename.job'
-import { olvidarRepartos } from '../access/repartosDeLaOferta'
+import { olvidarRepartos, TOPE_DE_VERSIONES } from '../access/repartosDeLaOferta'
 import { asegurarPrecioDeLaRanura, ErrorDePreparacion, type MotivoDePreparacion } from './preciosDeLaVersion'
 import {
   definicionDesdeEntrada,
@@ -314,6 +314,7 @@ export async function publicarVersion(
     if ((enTx?.revision ?? 0) !== expectedRevision) throw desfasada()
     if (enTx?.pendingVersionId) throw hayPendiente(enTx.pendingVersionId)
     const base = await ofertaVigente(tx)
+    exigirLugarParaOtraVersion(base.number + 1)
     const definition = definicionDesdeEntrada(datos, base.definition)
     await exigirSinCampanas(tx, base.definition, definition)
     // 🔴 Los JSON nacen con todos sus objetos: cada `jsonb_set` posterior encuentra a su padre.
@@ -553,6 +554,18 @@ async function moverPunteros(versionId: string, staffId: string): Promise<{ numb
   }
 }
 
+/**
+ * Codex b23 #8: el acceso lee a lo más {@link TOPE_DE_VERSIONES} versiones publicadas y pasar de ahí lo deja en 500. Se revisa al crear
+ * la pendiente (antes de Stripe) y otra vez en la transacción que la numera, bajo el candado de la oferta.
+ */
+function exigirLugarParaOtraVersion(number: number): void {
+  if (number <= TOPE_DE_VERSIONES) return
+  throw new ConflictError(
+    `La oferta ya tiene ${TOPE_DE_VERSIONES} versiones publicadas, el máximo. Pide a ingeniería que amplíe el límite antes de publicar otra.`,
+    'PLAN_OFFER_VERSION_LIMIT',
+  )
+}
+
 /** La oferta y las dos listas, juntas, en una transacción. Nada de Stripe aquí. */
 async function moverPunterosEnUnaTransaccion(versionId: string, staffId: string): Promise<{ number: number; versionId: string }> {
   const hecho = await priceTransaction(async tx => {
@@ -576,6 +589,7 @@ async function moverPunterosEnUnaTransaccion(versionId: string, staffId: string)
     for (const tier of PLANES_EN_ORDEN_DE_CANDADO) await finalizarListaDelPlanEn(tx, tier, ligadas[tier] as string, staffId)
 
     const number = vigente.number + 1
+    exigirLugarParaOtraVersion(number)
     const publicada = await tx.planOfferVersion.updateMany({
       where: { id: versionId, status: 'PREPARING' },
       data: { status: 'PUBLISHED', number, publishedAt: new Date(), publishedById: staffId },

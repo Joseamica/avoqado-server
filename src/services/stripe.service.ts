@@ -35,7 +35,6 @@ import {
 } from './access/conflictosDeObligacion.service'
 import { descuentoDelPlan, type DescuentoDelPlan } from './billing/descuentoDelPlan'
 import { repartosPublicados } from './access/repartosDeLaOferta'
-import { versionEn } from './access/repartoDePlanes'
 import { entradaDeLaFila, metadataDeFunciones, type Llegada } from './access/versionDeEntrada'
 import { diasDeLaPrueba } from './billing/nombresDeLosPlanes'
 import {
@@ -182,21 +181,21 @@ export async function versionDeFuncionesVigente(): Promise<number> {
 
 /**
  * Task 9: lo que la fila de `tier` escribe de su versión de entrada al ligarse a una suscripción (vacío = no la toca) y, si el plan
- * se cambió fuera de Avoqado, con qué versión entró: la que regía en la fecha del aviso de Stripe; sin aviso (conciliación), la
- * vigente al detectarlo. En una suscripción NUEVA o TRASLADADA siempre se escribe: la de una suscripción anterior no se hereda.
+ * se cambió fuera de Avoqado, con qué versión entró: la vigente al DETECTARLO. Nunca la de la fecha del aviso (Codex b23 #5): un aviso
+ * viejo de la misma suscripción que llega primero lee de Stripe el plan nuevo y fijaría una entrada anterior al cambio (funciones
+ * que nunca se compraron). Detectarlo tarde sólo puede dar de menos. En una suscripción NUEVA o TRASLADADA siempre se escribe: la de
+ * una suscripción anterior no se hereda.
  */
 async function escrituraDeEntrada(
   fila: { tier: 'PRO' | 'PREMIUM'; llegada: Llegada; guardada: number | null },
   metadata: Stripe.Metadata | null | undefined,
-  fechaDelAviso?: Date,
 ): Promise<{ data: { planOfferVersionNumber?: number | null }; fueraDeAvoqado: number | null }> {
   const e = entradaDeLaFila(fila.tier, fila.llegada, metadata)
   if (e.tipo === 'CONSERVAR') return { data: {}, fueraDeAvoqado: null }
   let version = e.tipo === 'ESCRIBIR' ? e.version : null
   if (e.tipo === 'FUERA_DE_AVOQADO') {
     // ponytail: lectura de la oferta dentro de la transacción del ligado; sólo en el camino raro (plan cambiado a mano en Stripe).
-    const r = await repartosPublicados({ sinCache: true })
-    version = fechaDelAviso ? versionEn(r, fechaDelAviso) : r.vigente
+    version = (await repartosPublicados({ sinCache: true })).vigente
   }
   const escribe = fila.llegada !== 'MISMA' || version !== fila.guardada
   return { data: escribe ? { planOfferVersionNumber: version } : {}, fueraDeAvoqado: e.tipo === 'FUERA_DE_AVOQADO' ? version : null }
@@ -1474,7 +1473,7 @@ export async function entregarSuscripcionDePlan(entrada: {
   venueId: string
   subscriptionId: string
   detectedBy: string
-  /** Task 9: `event.created` del aviso de Stripe que trae el cambio. Sin él (conciliación), manda la vigente al detectarlo. */
+  /** `event.created` del aviso de Stripe, sólo para el rastro: la entrada de un cambio hecho fuera de Avoqado es la vigente al detectarlo. */
   fechaDelAviso?: Date
 }): Promise<FulfillPlanCheckoutResult | null> {
   const { venueId, subscriptionId, detectedBy, fechaDelAviso } = entrada
@@ -1663,11 +1662,7 @@ export async function entregarSuscripcionDePlan(entrada: {
               : 'NUEVA'
             : null
       const entradaDelTier = llegada
-        ? await escrituraDeEntrada(
-            { tier, llegada, guardada: filaDeTier(tier)?.planOfferVersionNumber ?? null },
-            subscription.metadata,
-            fechaDelAviso,
-          )
+        ? await escrituraDeEntrada({ tier, llegada, guardada: filaDeTier(tier)?.planOfferVersionNumber ?? null }, subscription.metadata)
         : { data: {}, fueraDeAvoqado: null }
       const datosDelDestino = (activar: boolean) => {
         if (!trasladada) return { data: { ...obligacionNueva(activar), ...entradaDelTier.data }, concede: activar }

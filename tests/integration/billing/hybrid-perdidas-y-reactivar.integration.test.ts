@@ -53,6 +53,7 @@ import { acceptHybridQuote, createHybridQuote, getHybridReplacementOptions } fro
 import { cancelHybridContract, getHybridContract, scheduleHybridSelection } from '@/services/launchCampaigns/hybridManagement.service'
 import { setHybridCampaignStatus, updateHybridCampaign } from '@/services/launchCampaigns/hybridCampaign.service'
 import { setPromotionGroupStatus } from '@/services/launchCampaigns/hybridPromotionGroup.service'
+import { ensureHybridPublicationPrices } from '@/services/launchCampaigns/hybridPrices'
 import { olvidarRepartos, repartosPublicados } from '@/services/access/repartosDeLaOferta'
 import { FREE_TIER_CODES } from '@/services/access/basePlan.service'
 import { REPARTO_V1, codigosDelPlan } from '@/services/access/repartoDePlanes'
@@ -554,12 +555,15 @@ describe('reactivar una campaña de plan se revisa contra la vigente, bajo el ca
   it('🔴 reactivar una campaña Pro con PROMOTIONS después de quitarla de Pro → rechazada; con la vigente que la trae, se activa', async () => {
     await conVersiones(3)
     const pro = await campanaPro()
+    jest.mocked(ensureHybridPublicationPrices).mockClear()
     await expect(activar(pro, pro.revision)).rejects.toMatchObject({
       statusCode: 409,
       code: 'HYBRID_PLAN_COMPOSITION_STALE',
       message: expect.stringMatching(/Promociones/),
     })
     expect(await estado(pro.campaignId)).toBe('PAUSED')
+    // Codex b23 #7: el rechazo sale antes de preparar precios: nada llega a Stripe.
+    expect(ensureHybridPublicationPrices).not.toHaveBeenCalled()
 
     await conVersiones(2)
     expect(await activar(pro, pro.revision)).toMatchObject({ status: 'ACTIVE' })

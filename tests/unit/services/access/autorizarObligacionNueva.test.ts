@@ -397,6 +397,28 @@ describe('hybrid durable admission alongside legacy checkout', () => {
       await expect(correr({ tipo: 'PLAN', tier: 'PRO' })).resolves.toBe('https://checkout.stripe.com/c/pay/cs_nueva')
     })
 
+    it('🔴 Codex b23 #3: una aceptación de Pro v1 con la v3 vigente mide el solape con la v1 — Promociones suelta la absorbe Pro v1', async () => {
+      mockRepartos.mockResolvedValue(V3)
+      mockInventario.mockResolvedValue({
+        vivas: [{ subscriptionId: 'sub_promo', proyecciones: [{ tipo: 'FUNCION', featureCode: 'PROMOTIONS' }] }],
+        detalle: {},
+        conCambiosProgramados: [],
+      })
+      await expect(
+        autorizarObligacionNueva('cven1', 'cus_1', { tipo: 'PLAN', tier: 'PRO' }, crear, { versionDelPlan: 1 }),
+      ).rejects.toMatchObject({ statusCode: 409, code: 'PLAN_ABSORBE_SUELTA' })
+      expect(crear).not.toHaveBeenCalled()
+    })
+
+    it('🔴 Codex b23 #3: la versión cotizada no está publicada → 503 PLAN_NOT_CONFIGURED antes de tocar Stripe', async () => {
+      mockRepartos.mockResolvedValue(V3)
+      await expect(
+        autorizarObligacionNueva('cven1', 'cus_1', { tipo: 'PLAN', tier: 'PRO' }, crear, { versionDelPlan: 2 }),
+      ).rejects.toMatchObject({ statusCode: 503, code: 'PLAN_NOT_CONFIGURED' })
+      expect(mockListSessions).not.toHaveBeenCalled()
+      expect(crear).not.toHaveBeenCalled()
+    })
+
     it('🔴 con la vigente dañada → 503 PLAN_NOT_CONFIGURED antes de tocar Stripe', async () => {
       mockRepartos.mockRejectedValue(ofertaRota('ver_rota', 'prueba'))
       await expect(correr()).rejects.toMatchObject({ statusCode: 503, code: 'PLAN_NOT_CONFIGURED' })

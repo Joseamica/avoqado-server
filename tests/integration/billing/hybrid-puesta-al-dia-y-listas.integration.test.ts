@@ -137,7 +137,7 @@ const candadoDeEntrega = (purchaseId: string) => (tx: Prisma.TransactionClient) 
 // Contratos de plan vivos, con la composición de antes (sin DEVICE_MENUS)
 // ---------------------------------------------------------------------------------------------------------------------------
 
-async function contratoDePlan(prisma: Prisma.TransactionClient = cliente) {
+async function contratoDePlan(prisma: Prisma.TransactionClient = cliente, createdAt?: Date) {
   const key = unico('pd')
   const venueId = (await prisma.venue.create({ data: { name: key, slug: key, organizationId } })).id
   const terms = {
@@ -199,6 +199,7 @@ async function contratoDePlan(prisma: Prisma.TransactionClient = cliente) {
       planTier: 'PRO',
       startsAt: new Date(Date.now() - 10 * DIA),
       paidThrough: new Date(Date.now() + 20 * DIA),
+      ...(createdAt ? { createdAt } : {}),
     },
   })
   contratos.push(contract.id)
@@ -336,8 +337,13 @@ describe('la puesta al día de los contratos de plan, una vez que la oferta publ
     expect(await codigosDe(otro)).toEqual(ANTES)
   })
 
-  it('🔴 un contrato comprado después de que la corrida arrancó queda intacto', async () => {
+  it.each([
+    ['con la fecha de su insert', false],
+    // Codex b23 #4: la entrega fecha el contrato con la ACEPTACIÓN (antes de la corrida); lo deja fuera el tope por id.
+    ['fechado con su aceptación, anterior a la corrida', true],
+  ])('🔴 un contrato comprado después de que la corrida arrancó queda intacto (%s)', async (_caso, aceptadoAntes) => {
     await conVersiones(2)
+    const aceptadoEn = new Date(Date.now() - 60_000)
     const a = await contratoDePlan()
     // La corrida arranca y se queda esperando en su lectura de compras (la tabla está tomada); mientras, se compra C, que se
     // confirma al soltar la tabla: la corrida lo encuentra vivo, completado y sin DEVICE_MENUS, pero llegó después de arrancar.
@@ -352,7 +358,7 @@ describe('la puesta al día de los contratos de plan, una vez que la oferta publ
           await tx.$executeRawUnsafe('LOCK TABLE "HybridPurchase" IN ACCESS EXCLUSIVE MODE')
           entro()
           await pausa
-          c = await contratoDePlan(tx)
+          c = await contratoDePlan(tx, aceptadoAntes ? aceptadoEn : undefined)
         },
         { maxWait: 20_000, timeout: 30_000 },
       ),

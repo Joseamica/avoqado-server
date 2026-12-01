@@ -16,6 +16,7 @@ import prisma from '@/utils/prismaClient'
 import { stripe, STRIPE_DENTRO_DEL_CANDADO } from '@/services/stripe.service'
 import { elPlanTraeAlComprar } from './repartoDePlanes'
 import { repartosPublicados } from './repartosDeLaOferta'
+import { ofertaRota } from '@/services/billing/planOffer'
 import { avisarConflictoCreado, registrarConflictoDeObligacion } from './conflictosDeObligacion.service'
 import { inventarioDeObligaciones, type InventarioDeObligaciones } from './inventarioDeObligaciones'
 import { evaluarCompatibilidad, type CodigoDeIncompatibilidad, type Intencion } from './obligacionesDeCobro'
@@ -66,7 +67,15 @@ export async function autorizarObligacionNueva<T>(
    * `desdeElAlta`: la llama el propio carril del alta, que marca «cobro en curso» ANTES de cobrar; sin esto se bloquearía
    * a sí mismo en el paso 0. Todo lo demás (candado, confirmaciones abiertas, lo vivo en Stripe) aplica igual.
    */
-  opciones: { desdeElAlta?: boolean } = {},
+  opciones: {
+    desdeElAlta?: boolean
+    /**
+     * La versión con la que ENTRA el plan que se compra (la cotizada o aceptada, la misma que va a `planFeaturesVersion`). Con ella
+     * el solape «el plan ya trae esa suelta» se mide con SU reparto, no con la vigente (Codex b23 #3: una aceptación de Pro v2 con la
+     * v3 vigente). Si no está entre las publicadas, 503 como la lectura estricta. Sin ella, la vigente.
+     */
+    versionDelPlan?: number
+  } = {},
 ): Promise<T> {
   const limite = Date.now() + PRESUPUESTO_LECTURAS_MS
   const aTiempo = () => {
@@ -82,6 +91,10 @@ export async function autorizarObligacionNueva<T>(
   // Task 12: lo que trae el plan que se compra es la VIGENTE, leída estricta y sin caché ANTES de tocar Stripe (dañada → 503
   // `PLAN_NOT_CONFIGURED`; ninguna confirmación abierta se vence). Una sola sentencia, sin transacción (guardia S5b).
   const repartos = await repartosPublicados({ sinCache: true, estricto: true })
+  const v = opciones.versionDelPlan
+  if (v !== undefined && !repartos.versiones.some(x => x.numero === v))
+    throw ofertaRota(`numero:${v}`, 'la versión cotizada no está publicada')
+  const repartosDelPlan = v === undefined ? repartos : { ...repartos, vigente: v }
   const resultado = await prisma.$transaction(
     async (tx): Promise<Resultado<T>> => {
       const [candado] = await tx.$queryRaw<{ tomado: boolean }[]>`
@@ -223,7 +236,7 @@ export async function autorizarObligacionNueva<T>(
         })
         if (r === 'CREADO') auditar.push(v.subscriptionId)
       }
-      const compat = evaluarCompatibilidad(vivas, intencion, (tier, code) => elPlanTraeAlComprar(tier, code, repartos))
+      const compat = evaluarCompatibilidad(vivas, intencion, (tier, code) => elPlanTraeAlComprar(tier, code, repartosDelPlan))
       if (!compat.ok) {
         return {
           rechazo: Object.assign(new AppError(MENSAJES[compat.codigo], 409, true, compat.codigo), { suscripciones: compat.suscripciones }),

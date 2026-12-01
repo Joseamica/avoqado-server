@@ -11,7 +11,7 @@ import { hybridOfferDefinition, type HybridOfferDefinition } from './hybridOffer
 import { activePromotionOverlaps, assertPromotionBelowList } from './hybridPriceRule'
 import { BASIC_PLAN_KEY, lockProducts, priceTransaction, productKeyOf } from './hybridProduct'
 import { tomarCandadoDeLaOferta, versionQueCobra } from '@/services/billing/planOffer'
-import { codigosDelPlan, repartoVigente } from '@/services/access/repartoDePlanes'
+import { codigosDelPlan, repartoVigente, type Repartos } from '@/services/access/repartoDePlanes'
 import { repartoDeLaVigente, repartosPublicados } from '@/services/access/repartosDeLaOferta'
 
 const errorMap: z.ZodErrorMap = () => ({ message: 'Valor requerido o formato no válido' })
@@ -148,12 +148,27 @@ export async function exigirComposicionVigente(
   publications: Array<{ definition: unknown; includedFeatureCodes: string[] }>,
 ) {
   await tomarCandadoDeLaOferta(tx)
-  const planes = publications.flatMap(publication => {
+  const planes = planesDe(publications)
+  if (planes.length) exigirComposicion(planes, await repartosPublicados({ estricto: true, db: tx }))
+}
+
+/**
+ * Codex b23 #7: la misma revisión SIN candado, antes de preparar precios en Stripe: una campaña que se va a rechazar no crea un precio.
+ * La que manda sigue siendo {@link exigirComposicionVigente}, bajo el candado, dentro de la transacción.
+ */
+export async function revisarComposicionAntesDeStripe(publications: Array<{ definition: unknown; includedFeatureCodes: string[] }>) {
+  const planes = planesDe(publications)
+  if (planes.length) exigirComposicion(planes, await repartosPublicados({ sinCache: true, estricto: true }))
+}
+
+function planesDe(publications: Array<{ definition: unknown; includedFeatureCodes: string[] }>) {
+  return publications.flatMap(publication => {
     const definition = hybridOfferDefinition.parse(publication.definition)
     return definition.kind === 'PLAN' ? [{ tier: definition.planTier, codes: publication.includedFeatureCodes }] : []
   })
-  if (!planes.length) return
-  const repartos = await repartosPublicados({ estricto: true, db: tx })
+}
+
+function exigirComposicion(planes: ReturnType<typeof planesDe>, repartos: Repartos) {
   for (const { tier, codes } of planes) {
     const trae = new Set(codigosDelPlan({ legacy: [tier], campana: [], pagadas: [] }, repartos))
     const sobran = codes.filter(code => !trae.has(code))
@@ -492,6 +507,7 @@ export async function setHybridCampaignStatus(id: string, input: unknown, staffI
     // PROMOTION: CHECK guarantees non-null
     if (current.endsAt! <= new Date() || current.reservedCount + current.redeemedCount >= current.capacity!)
       throw new ConflictError('La campaña terminó o no tiene lugares disponibles.', 'HYBRID_OFFER_UNAVAILABLE')
+    await revisarComposicionAntesDeStripe([publication])
     await ensureHybridPublicationPrices(publication.id)
     goingOnSale = { definition: hybridOfferDefinition.parse(publication.definition), publication }
   }
