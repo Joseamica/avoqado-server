@@ -8,6 +8,7 @@
 import { Decimal } from '@prisma/client/runtime/library'
 import prisma from '@/utils/prismaClient'
 import { getEndOfDaySummary } from '@/services/mobile/end-of-day.mobile.service'
+import logger from '@/config/logger'
 
 const prismaMock = prisma as any
 
@@ -93,6 +94,42 @@ describe('getEndOfDaySummary · vales sin cobrar', () => {
     const ventana = prismaMock.areaTicket.findMany.mock.calls[0][0].where.issuedAt
     expect(ventana.gte.toISOString()).toBe('2026-12-01T08:00:00.000Z')
     expect(ventana.lte.toISOString()).toBe('2026-12-02T07:59:59.999Z')
+  })
+
+  it('🔴 si la lectura de vales falla, el cierre del día NO se cae: llega el resumen de siempre, sin el campo, y el error queda en el log', async () => {
+    prismaMock.payment.findMany.mockResolvedValue([
+      { method: 'CASH', amount: new Decimal('50.00'), tipAmount: new Decimal('0'), cashRoundingAmount: null },
+    ])
+    prismaMock.areaTicket.aggregate.mockRejectedValue(new Error('se cayó la lectura de vales'))
+
+    const r: any = await getEndOfDaySummary('venue-1')
+
+    // Lo que ya funcionaba sigue funcionando.
+    expect(r.sales.totalCents).toBe(5000)
+    expect(r.readyToClose).toBe(true)
+    // Sin el campo: ni «el negocio no usa vales» ni «cero pendientes» se afirman con un fallo.
+    expect(r).not.toHaveProperty('unpaidAreaTickets')
+    expect(logger.error).toHaveBeenCalledTimes(1)
+    const [mensaje, datos] = (logger.error as jest.Mock).mock.calls[0]
+    expect(mensaje).toContain('vales sin cobrar')
+    expect(datos).toMatchObject({ venueId: 'venue-1' })
+    expect(String(datos.error)).toContain('se cayó la lectura de vales')
+  })
+
+  it('si falla hasta la lectura de los ajustes de vales, el cierre tampoco se cae', async () => {
+    prismaMock.venueAreaTicketSettings.findUnique.mockRejectedValue(new Error('sin conexión a la base'))
+
+    const r: any = await getEndOfDaySummary('venue-1')
+
+    expect(r).not.toHaveProperty('unpaidAreaTickets')
+    expect(r.openChecks).toEqual({ count: 0, totalCents: 0 })
+    expect(logger.error).toHaveBeenCalledTimes(1)
+  })
+
+  it('un fallo de las lecturas de SIEMPRE (ventas) sí se propaga, como antes: sólo los vales están aislados', async () => {
+    prismaMock.payment.findMany.mockRejectedValue(new Error('se cayó la lectura de ventas'))
+
+    await expect(getEndOfDaySummary('venue-1')).rejects.toThrow('se cayó la lectura de ventas')
   })
 
   it('🔴 avisa, no bloquea: con vales sin cobrar y nada más pendiente, readyToClose sigue en true', async () => {

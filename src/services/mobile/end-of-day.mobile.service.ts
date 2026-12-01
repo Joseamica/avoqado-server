@@ -12,6 +12,7 @@
  * Prisma stores real UTC, so boundaries must be converted with venueStartOfDay).
  */
 
+import logger from '../../config/logger'
 import prisma from '../../utils/prismaClient'
 import { venueStartOfDay, venueEndOfDay, DEFAULT_TIMEZONE } from '../../utils/datetime'
 import { valesSinCobrar, type ValesSinCobrar } from '../shared/valesSinCobrar'
@@ -44,6 +45,7 @@ export interface EndOfDaySummary {
   /**
    * Vales por área emitidos en el día (`from`..`to`, día del negocio) que nadie cobró (aditivo, hz:ddfcd1d0:D2). Sólo
    * viaja si el negocio tiene los vales por área prendidos; con vales y ninguno pendiente viaja con `count: 0`.
+   * También falta si su lectura falló (queda en el log): ausente quiere decir «sin dato», nunca «cero pendientes».
    * NO entra en `readyToClose`: avisa, no bloquea, y las apps viejas (que no lo leen) siguen igual.
    */
   unpaidAreaTickets?: ValesSinCobrar
@@ -89,7 +91,12 @@ export async function getEndOfDaySummary(venueId: string, referenceDate?: Date, 
       },
     }),
     // El MISMO día del negocio que las ventas de arriba. null = el negocio no usa vales por área.
-    valesSinCobrar(venueId, from, to),
+    // 🔴 Es una lectura opcional: si falla, NO puede tumbar el cierre del día, que ya funcionaba sin ella. Se registra y el
+    // resumen viaja sin el campo (`undefined`, no `null`): un fallo no afirma «no usa vales» ni «cero pendientes».
+    valesSinCobrar(venueId, from, to).catch((error: unknown) => {
+      logger.error('❌ [CIERRE DEL DÍA] no se pudieron leer los vales sin cobrar; el resumen viaja sin ellos', { venueId, error })
+      return undefined
+    }),
   ])
 
   // Sales by tender (amount + tip; refunds ride as negative COMPLETED rows).
