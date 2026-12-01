@@ -455,8 +455,11 @@ describe('D10.1 · las devoluciones no son transacciones', () => {
 
 describe('Inicio · «Ventas netas» y «Ventas brutas» salen del Resumen (Asana 1221065540549451)', () => {
   // Antes el Inicio pintaba el mismo número (lo cobrado sin propina) en las dos y los descuentos siempre en $0.
-  const delInicio = async (venueId: string) =>
-    (await getBasicMetricsData(venueId, { fromDate: FROM, toDate: TO, responseMode: 'aggregated-v1' })).ventas
+  const delInicio = async (venueId: string) => {
+    const { ventas } = await getBasicMetricsData(venueId, { fromDate: FROM, toDate: TO, responseMode: 'aggregated-v1' })
+    if (!ventas) throw new Error('el Inicio no trajo el desglose del Resumen')
+    return ventas
+  }
 
   it('trae brutas, descuentos, devoluciones y netas iguales al Resumen: con descuento, brutas ≠ netas', async () => {
     const r = await resumen(testarudo)
@@ -475,6 +478,6 @@ describe('Inicio · «Ventas netas» y «Ventas brutas» salen del Resumen (Asan
   it('una devolución resta de las netas, no de las brutas', async () => {
     const v = await delInicio(devolucion)
     expect(cents(v.refunds)).toBe(3000)
-    expect(cents(v.netSales)).toBe(cents(v.grossSales) - cents(v.discounts) - 3000)
+    expect(cents(v.netSales)).toBe(Math.round(((v.grossSales ?? 0) - (v.discounts ?? 0)) * 100) - 3000)
   })
 })
