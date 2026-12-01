@@ -2836,10 +2836,10 @@ export async function getPayments(
   // Calculate pagination values
   const skip = (pageNumber - 1) * pageSize
 
-  // Check total payments for venue for diagnostics
-  const totalVenuePayments = await prisma.payment.count({
-    where: { venueId },
-  })
+  // Diagnóstico de toda la sucursal: sólo para quien ve el historial de todos (`orders:read-all`); a quien ve sólo lo suyo no se
+  // le cuentan ni fechan los cobros ajenos.
+  const conDiagnostico = !alcance || alcance.todo
+  const totalVenuePayments = conDiagnostico ? await prisma.payment.count({ where: { venueId } }) : 0
 
   // Execute the query with pagination
   const [payments, totalCount] = await prisma.$transaction([
@@ -2931,7 +2931,7 @@ export async function getPayments(
   }
 
   // Add diagnostic information if no results
-  if (totalCount === 0) {
+  if (totalCount === 0 && conDiagnostico) {
     const diagnosticInfo: any = {
       venueExists: (await prisma.venue.findUnique({ where: { id: venueId } })) !== null,
       totalVenuePayments,

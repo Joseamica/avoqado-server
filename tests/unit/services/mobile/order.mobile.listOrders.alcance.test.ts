@@ -6,6 +6,7 @@
 import { prismaMock } from '../../../__helpers__/setup'
 import { listOrders } from '@/services/mobile/order.mobile.service'
 import { whereOrdenesVisibles } from '@/services/shared/alcanceDeHistorial'
+import { filtroPorFolio } from '@/services/shared/filtroPorFolio'
 
 const PROPIO = { todo: false as const, staffId: 'cstaffaaaaaaaaaaaaaaaaaaa' }
 
@@ -27,6 +28,7 @@ describe('«Pedidos» del POS con el historial recortado', () => {
     await listOrders('venue-1', { page: 1, pageSize: 20, alcance: PROPIO, ...extra })
     const where = whereDeLaLista()
     expect(where.AND).toEqual(expect.arrayContaining([whereOrdenesVisibles(PROPIO)]))
+    if ('search' in extra) expect(where.AND).toEqual(expect.arrayContaining([filtroPorFolio(extra.search as string)]))
     expect((prismaMock.order.count as jest.Mock).mock.calls[0][0].where).toBe(where)
   })
 

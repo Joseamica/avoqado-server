@@ -37,3 +37,10 @@ it('con el permiso, la lista es la de hoy', async () => {
   await getPayments('venue-1', 10, 1, { alcance: { todo: true } })
   expect(whereDeLaLista()).toEqual({ venueId: 'venue-1' })
 })
+
+it('🔴 sin el permiso y sin cobros propios, la respuesta no trae el total ni la fecha de los cobros de la sucursal', async () => {
+  const r = await getPayments('venue-1', 10, 1, { alcance: PROPIO })
+  expect(r.meta.diagnostics).toBeUndefined()
+  expect(prismaMock.payment.findFirst).not.toHaveBeenCalled()
+  expect((prismaMock.payment.count as jest.Mock).mock.calls.every(c => c[0]?.where?.AND)).toBe(true)
+})
