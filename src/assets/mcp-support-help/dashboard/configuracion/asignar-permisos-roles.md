@@ -10,7 +10,7 @@ dashboardRoutes:
 roles:
   - OWNER
   - ADMIN
-lastVerified: 2026-11-30
+lastVerified: 2026-11-26
 sourceRepo: avoqado-web-dashboard
 popular: true
 relatedArticles:
@@ -23,10 +23,6 @@ keywords:
   - no ve una sección
   - ve información de más
   - cerrar y volver a iniciar sesión
-  - la mesera ve las ventas de otros
-  - que cada quien vea sólo lo suyo
-  - ocultar el historial de ventas al mesero
-  - ver solo mis ventas en el POS
 ---
 
 ## Antes de empezar
@@ -43,18 +39,6 @@ Los cambios afectan al local activo. Si una persona trabaja en varias sucursales
 4. Guarda cambios y pide al usuario cerrar y volver a iniciar sesión si no ve el cambio.
 5. Abre **RH > Personas** para confirmar que la persona tenga el rol correcto.
 6. Haz una prueba con el usuario o con una cuenta equivalente antes de asumir que el permiso quedó aplicado.
-
-## Que cada quien vea sólo su historial de ventas
-
-De fábrica, todo el equipo ve en el POS y en la terminal el historial de ventas del negocio. Si no quieres que un rol (por ejemplo, Mesero) vea las ventas de los demás:
-
-1. Abre **Configuración > Roles y permisos** y elige el rol.
-2. En **Órdenes**, apaga **Ver el historial de ventas de todo el equipo (POS y terminal)** y guarda.
-3. Pide a la persona cerrar sesión o cambiar de usuario para que tome el cambio.
-
-Con el permiso apagado, en **Más > Pedidos** del POS y en **Pagos** de la terminal la persona sigue viendo las cuentas pendientes de todos, para poder cobrarlas, pero de las ya pagadas sólo las que tiene a su nombre o las que ella cobró. Los reportes, la caja y el panel web tienen sus propios permisos.
-
-Quien hace reembolsos o reimprime tickets de cuentas de otros necesita conservar este permiso.
 
 ## Problemas frecuentes
 
