@@ -1,3 +1,4 @@
+import { textoDePlanRequerido } from '../planGate'
 import { dondeHoraRealEntre } from '@/services/shared/horaRealDelAparato'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
@@ -49,7 +50,7 @@ export function registerTrendTools(server: McpServer, scope: McpScope) {
           : {
               ok: false,
               planRequired: true,
-              error: 'Los reportes avanzados no están incluidos en el plan actual (requiere ADVANCED_REPORTS / plan PRO).',
+              error: await textoDePlanRequerido('ADVANCED_REPORTS', 'Los reportes avanzados'),
             },
     }
   }
