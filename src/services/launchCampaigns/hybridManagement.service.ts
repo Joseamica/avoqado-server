@@ -70,15 +70,25 @@ export async function getHybridContract(venueId: string, contractId: string) {
   if (!contract) throw new NotFoundError('Contrato no encontrado.')
   // Task 12b: lo que el dueño perdería al terminarlo (el diálogo lo enseña y lo devuelve en `dropFeatureCodes` al confirmar). Sin
   // caché, para que lo que ve sea lo que la confirmación recalcula; sólo de un contrato que todavía se puede terminar.
-  const featureCodesLostOnCancel =
-    contract.paidThrough && !contract.endedAt && !contract.cancelAt
-      ? await perdidasAlTerminar(
-          prisma,
-          venueId,
-          { ...contract, paidThrough: contract.paidThrough },
-          await repartosPublicados({ sinCache: true }),
-        )
-      : undefined
+  // Task 12c: es un campo OPCIONAL. Si no se puede calcular (vigente dañada, más accesos de los que se revisan), el contrato se lee
+  // como antes, sin él: la confirmación de «Terminar» lo recalcula de todos modos.
+  let featureCodesLostOnCancel: string[] | undefined
+  if (contract.paidThrough && !contract.endedAt && !contract.cancelAt) {
+    try {
+      featureCodesLostOnCancel = await perdidasAlTerminar(
+        prisma,
+        venueId,
+        { ...contract, paidThrough: contract.paidThrough },
+        await repartosPublicados({ sinCache: true }),
+      )
+    } catch (error) {
+      logger.warn('[HybridContract] no se pudo calcular lo que se pierde al terminar; se responde sin el campo', {
+        venueId,
+        contractId,
+        error: error instanceof Error ? error.message : String(error),
+      })
+    }
+  }
   return { ...hybridContractView(contract), ...(featureCodesLostOnCancel ? { featureCodesLostOnCancel } : {}) }
 }
 
