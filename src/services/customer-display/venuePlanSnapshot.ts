@@ -94,7 +94,9 @@ export function planFingerprintPart(s: VenuePlanSnapshot): {
     accessSchemaVersion: p.accessSchemaVersion ?? null,
     commercialPlanTier: p.commercialPlanTier ?? null,
     // Cambiar un nombre o el plan mínimo de una función cambia la huella: la tablet vuelve a pedir sus ajustes.
-    planFeatureTiers: p.planFeatureTiers ? Object.fromEntries(Object.entries(p.planFeatureTiers).sort(([a], [b]) => (a < b ? -1 : 1))) : null,
+    planFeatureTiers: p.planFeatureTiers
+      ? Object.fromEntries(Object.entries(p.planFeatureTiers).sort(([a], [b]) => (a < b ? -1 : 1)))
+      : null,
     planNames: p.planNames ? { FREE: p.planNames.FREE, PRO: p.planNames.PRO, PREMIUM: p.planNames.PREMIUM } : null,
   } satisfies Record<Exclude<keyof VenuePlanInfo, 'accessObservedAt'>, unknown>
   return { ...estable, grants: s.grants }

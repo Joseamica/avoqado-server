@@ -4,6 +4,7 @@
  */
 import { prismaMock } from '@tests/__helpers__/setup'
 import { definicionDePrueba, idsDeLaVersion, punteroA, versionUno } from '@tests/__helpers__/planOfferFixtures'
+import { REPARTO_V1 } from '@/services/access/repartoDePlanes'
 import { planesPublicos } from '@/services/billing/planesPublicos'
 
 const pointer = prismaMock.planOfferPointer.findUnique as jest.Mock
@@ -18,7 +19,7 @@ describe('planesPublicos', () => {
     expect(r.offerVersion).toBeNull()
     expect(r.FREE).toEqual({ displayName: 'Gratis', features: [] })
     expect(r.PRO).toEqual({
-      features: expect.any(Array),
+      features: [...REPARTO_V1.PRO],
       displayName: 'Pro',
       onSale: true,
       requiresCard: true,

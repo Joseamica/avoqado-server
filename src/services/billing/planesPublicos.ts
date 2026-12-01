@@ -80,6 +80,9 @@ export async function planesPublicos(db?: Db): Promise<PlanesPublicos> {
     PRO: { ...planPagadoPublico(definition.PRO), features: [...reparto.PRO] },
     PREMIUM: { ...planPagadoPublico(definition.PREMIUM), features: [...reparto.PREMIUM] },
     featureNames: NOMBRES_EDITABLES,
-    destacadasPorGiro: Object.fromEntries(Object.entries(DESTACADAS_POR_GIRO).map(([g, c]) => [g, [...c]])) as Record<GiroDestacado, string[]>,
+    destacadasPorGiro: Object.fromEntries(Object.entries(DESTACADAS_POR_GIRO).map(([g, c]) => [g, [...c]])) as Record<
+      GiroDestacado,
+      string[]
+    >,
   }
 }

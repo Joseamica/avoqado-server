@@ -15,14 +15,7 @@ import { Prisma } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 import { ofertaRota, planOfferDefinition, repartoDeDefinicion } from '../billing/planOffer'
-import {
-  REPARTO_V1,
-  REPARTOS_V1,
-  repartoVigente,
-  type RepartoDePlanes,
-  type Repartos,
-  type VersionPublicada,
-} from './repartoDePlanes'
+import { REPARTO_V1, REPARTOS_V1, repartoVigente, type RepartoDePlanes, type Repartos, type VersionPublicada } from './repartoDePlanes'
 
 const TTL_MS = 30_000
 /** Las versiones se publican una por una a mano: pasar de aquí es un error, no una página más. */

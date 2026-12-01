@@ -31,7 +31,12 @@ const V3 = {
 beforeEach(() => {
   repartoActual = V3
   ;(prismaMock.planOfferPointer.findUnique as jest.Mock).mockReset().mockResolvedValue(
-    punteroA('ver_v3', 3, { ...definicionDePrueba({ ids: idsDeLaVersion('v3') }), FREE: { displayName: 'Gratis', features: V3.FREE }, PRO: { ...definicionDePrueba({ ids: idsDeLaVersion('v3') }).PRO, features: V3.PRO }, PREMIUM: { ...definicionDePrueba({ ids: idsDeLaVersion('v3') }).PREMIUM, features: V3.PREMIUM } }),
+    punteroA('ver_v3', 3, {
+      ...definicionDePrueba({ ids: idsDeLaVersion('v3') }),
+      FREE: { displayName: 'Gratis', features: V3.FREE },
+      PRO: { ...definicionDePrueba({ ids: idsDeLaVersion('v3') }).PRO, features: V3.PRO },
+      PREMIUM: { ...definicionDePrueba({ ids: idsDeLaVersion('v3') }).PREMIUM, features: V3.PREMIUM },
+    }),
   )
 })
 
@@ -41,17 +46,20 @@ describe('Task 11 · salidas de la vigente', () => {
     expect(r.FREE.features).toEqual(['RESERVATIONS'])
     expect(r.PRO.features).not.toContain('PROMOTIONS')
     expect(r.PREMIUM.features).toContain('PROMOTIONS')
-    expect(r.featureNames!.RESERVATIONS).toEqual(expect.objectContaining({ es: expect.any(String), en: expect.any(String), fr: expect.any(String) }))
+    expect(r.featureNames!.RESERVATIONS).toEqual(
+      expect.objectContaining({ es: expect.any(String), en: expect.any(String), fr: expect.any(String) }),
+    )
     expect(Object.keys(r.destacadasPorGiro!).sort()).toEqual(['beauty', 'restaurants', 'retail', 'services'])
     expect(JSON.stringify(r)).not.toMatch(/stripe/i)
   })
 
   it('las destacadas son todas códigos editables con nombre', async () => {
     const r = await planesPublicos()
-    for (const codigos of Object.values(DESTACADAS_POR_GIRO)) for (const c of codigos) {
-      expect(CODIGOS_EDITABLES).toContain(c)
-      expect(r.featureNames![c]).toBeDefined()
-    }
+    for (const codigos of Object.values(DESTACADAS_POR_GIRO))
+      for (const c of codigos) {
+        expect(CODIGOS_EDITABLES).toContain(c)
+        expect(r.featureNames![c]).toBeDefined()
+      }
   })
 
   it('el catálogo da FREE a RESERVATIONS, PREMIUM a PROMOTIONS y null a DEVICE_MENUS; catalogVersion no cambia', () => {
@@ -96,7 +104,12 @@ describe('Task 11 · salidas de la vigente', () => {
 
   it('la huella cambia si cambia planNames.PRO o un plan mínimo', () => {
     const snap = (planNames: any, tiers: any) =>
-      ({ planInfo: { tier: 'PRO', grandfathered: false, exempt: false, planNames, planFeatureTiers: tiers }, grants: {}, entitlements: {}, calculadoEn: 0 }) as any
+      ({
+        planInfo: { tier: 'PRO', grandfathered: false, exempt: false, planNames, planFeatureTiers: tiers },
+        grants: {},
+        entitlements: {},
+        calculadoEn: 0,
+      }) as any
     const nombres = { FREE: 'Gratis', PRO: 'Pro', PREMIUM: 'Premium' }
     const base = JSON.stringify(planFingerprintPart(snap(nombres, { A: 'PRO' })))
     expect(JSON.stringify(planFingerprintPart(snap({ ...nombres, PRO: 'Plus' }, { A: 'PRO' })))).not.toBe(base)

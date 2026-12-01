@@ -10,7 +10,6 @@ import { repartosPublicados } from './repartosDeLaOferta'
 import { nombresDeLosPlanes } from '@/services/billing/nombresDeLosPlanes'
 import {
   PAID_PLAN_TIER_CODES,
-  PREMIUM_ONLY_CODES,
   FREE_TIER_CODES,
   CODIGOS_DE_PILOTO,
   LEGACY_PLAN_CODES,
@@ -397,7 +396,17 @@ export async function getVenuePlanInfo(venueId: string, o: { esperarTodasLasRama
   const commercialPlanTier = billingPlan?.planTier === 'PRO' || billingPlan?.planTier === 'PREMIUM' ? billingPlan.planTier : null
   const vigente = repartoVigente(repartos)
   const planFeatureTiers = planMinimoDeCadaEditable(vigente)
-  return { tier, grandfathered, exempt, grantedFeatureCodes, accessSchemaVersion: 1, accessObservedAt, commercialPlanTier, planFeatureTiers, planNames }
+  return {
+    tier,
+    grandfathered,
+    exempt,
+    grantedFeatureCodes,
+    accessSchemaVersion: 1,
+    accessObservedAt,
+    commercialPlanTier,
+    planFeatureTiers,
+    planNames,
+  }
 }
 
 /**

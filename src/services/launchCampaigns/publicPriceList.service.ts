@@ -101,7 +101,8 @@ const cents = (price: number) => Math.round(price * 100)
 function kindOf(entry: FeatureCatalogEntry, reparto: RepartoDePlanes): PublicKind {
   if (entry.offering === 'CONTACT') return 'SE_COTIZA'
   // Un editable es INCLUIDO sólo si la vigente lo da en Gratis (sea cual sea lo que diga su ficha).
-  if (entry.featureCode && CODIGOS_EDITABLES.includes(entry.featureCode)) return reparto.FREE.includes(entry.featureCode) ? 'INCLUIDO' : 'SUELTA'
+  if (entry.featureCode && CODIGOS_EDITABLES.includes(entry.featureCode))
+    return reparto.FREE.includes(entry.featureCode) ? 'INCLUIDO' : 'SUELTA'
   if (entry.minimumTier === 'FREE' || entry.offering === 'INCLUDED') return 'INCLUIDO'
   if (entry.featureCode && (FREE_TIER_CODES as readonly string[]).includes(entry.featureCode)) return 'INCLUIDO'
   return 'SUELTA'
