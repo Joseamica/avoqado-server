@@ -31,11 +31,13 @@ jest.mock('@/services/launchCampaigns/hybridPlanCatchUp', () => ({
   },
   addPlanFeatureToLivePlanContracts: jest.fn(),
   staleCampaigns: jest.fn(),
+  exigirPuestaAlDiaPermitida: jest.fn(),
 }))
 
 import prisma from '@/utils/prismaClient'
 import { elPlanConcede } from '@/services/access/basePlan.service'
-import { addPlanFeatureToLivePlanContracts, staleCampaigns } from '@/services/launchCampaigns/hybridPlanCatchUp'
+import { addPlanFeatureToLivePlanContracts, exigirPuestaAlDiaPermitida, staleCampaigns } from '@/services/launchCampaigns/hybridPlanCatchUp'
+import { ConflictError } from '@/errors/AppError'
 import {
   CODIGO,
   CODIGOS_SIN_FILA,
@@ -81,6 +83,7 @@ beforeEach(() => {
   jest.mocked(elPlanConcede).mockReturnValue(true)
   jest.mocked(addPlanFeatureToLivePlanContracts).mockResolvedValue({ ...SIN_CONTRATOS } as never)
   jest.mocked(staleCampaigns).mockResolvedValue([])
+  jest.mocked(exigirPuestaAlDiaPermitida).mockResolvedValue(undefined)
 })
 
 describe('las negativas salen ANTES de escribir («no se escribió NADA»)', () => {
@@ -110,6 +113,21 @@ describe('las negativas salen ANTES de escribir («no se escribió NADA»)', () 
     expect(error).toBeInstanceOf(NegativaDeSiembra)
     expect(error.message).toContain(`--confirm-host localhost --confirm-db ${BASE}`)
     expect(db.feature.findUnique).not.toHaveBeenCalled()
+    nadaSeEscribio()
+  })
+
+  it.each([
+    ['con --apply confirmado', CONFIRMADO],
+    ['en simulación', { apply: false }],
+  ])('🔴 Task 12c: con una versión de la oferta CON funciones se niega %s, antes de crear la fila', async (_caso, opciones) => {
+    jest
+      .mocked(exigirPuestaAlDiaPermitida)
+      .mockRejectedValue(new ConflictError('La puesta al día de los contratos de plan ya no se usa.', 'PLAN_OFFER_OWNS_PLAN_FEATURES'))
+    const error = await sembrarFuncionMenuDelAparato(opciones, log).catch(e => e)
+    expect(error).toBeInstanceOf(NegativaDeSiembra)
+    expect(error.message).toMatch(/No se escribió NADA.*ya no se usa/)
+    expect(db.feature.findUnique).not.toHaveBeenCalled()
+    expect(staleCampaigns).not.toHaveBeenCalled()
     nadaSeEscribio()
   })
 

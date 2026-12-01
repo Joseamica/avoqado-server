@@ -11,7 +11,7 @@ import { hybridOfferDefinition, type HybridOfferDefinition } from './hybridOffer
 import { activePromotionOverlaps, assertPromotionBelowList } from './hybridPriceRule'
 import { BASIC_PLAN_KEY, lockProducts, priceTransaction, productKeyOf } from './hybridProduct'
 import { tomarCandadoDeLaOferta, versionQueCobra } from '@/services/billing/planOffer'
-import { codigosDelPlan } from '@/services/access/repartoDePlanes'
+import { codigosDelPlan, repartoVigente } from '@/services/access/repartoDePlanes'
 import { repartosPublicados } from '@/services/access/repartosDeLaOferta'
 
 const errorMap: z.ZodErrorMap = () => ({ message: 'Valor requerido o formato no válido' })
@@ -242,7 +242,11 @@ export async function publishWithin(
   // PROMOTION: CHECK guarantees non-null
   if (campaign.status === 'ENDED' || campaign.endsAt! <= new Date())
     throw new ConflictError('La oferta terminó; duplica la ficha para publicar otra.')
-  const publication = compileHybridPublication(campaign.draftDefinition)
+  // Task 12c: una promoción de plan NUEVA congela lo que la vigente le da a su plan, no la regla fija. Una sola sentencia con esta
+  // conexión; una vigente dañada es 503 (vender). Activarla vuelve a revisar con el candado de la oferta (`exigirComposicionVigente`).
+  const esDePlan = (campaign.draftDefinition as { kind?: unknown } | null)?.kind === 'PLAN'
+  const reparto = esDePlan ? repartoVigente(await repartosPublicados({ estricto: true, db: tx })) : undefined
+  const publication = compileHybridPublication(campaign.draftDefinition, reparto)
   await lockAndCheckListRule(tx, publication.definition)
   // Claim the revision first: a concurrent publish of the same revision then fails as stale, not on the version index.
   const claimed = await tx.hybridCampaign.updateMany({

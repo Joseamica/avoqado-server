@@ -77,6 +77,7 @@ import {
 import { TOPE_DE_PROMOCIONES } from '@/services/billing/planOfferPreview'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { crearBaseDePrueba, pausa, vueltas, type BaseDePrueba } from '@tests/__helpers__/planOfferFakeDb'
+import { compileHybridPublication } from '@/services/launchCampaigns/hybridOffer.service'
 import { definicionDeLaListaDelPlan, idsDeLaVersion, versionUno } from '@tests/__helpers__/planOfferFixtures'
 
 let base: BaseDePrueba
@@ -152,6 +153,8 @@ function sembrarHoy() {
       version: 2,
       name: `Plan ${tier === 'PRO' ? 'Pro' : 'Premium'}`,
       definition: definicionDeLaListaDelPlan(tier, precio),
+      // La composición que congeló la siembra (la regla de la v1), como la de una lista real.
+      includedFeatureCodes: compileHybridPublication(definicionDeLaListaDelPlan(tier, precio)).includedFeatureCodes,
       stripePriceId: `price_h_${sufijo}`,
       stripeProductId: `prod_h_${sufijo}`,
     })
@@ -435,6 +438,49 @@ describe('campañas y promociones', () => {
       const libre = repartoDeDefinicion(v.definition).PREMIUM.find(c => !pro.includes(c))!
       const e = entrada({ PRO: { features: [...pro, libre] } as any })
       expect((await vistaPreviaDeLaOferta(e)).bloqueos.campanas).toEqual([])
+    })
+  })
+
+  describe('Task 12c: la lista PLAN:* se compila con el reparto de la versión y sus precios se anuncian (Ruling 6)', () => {
+    /** La v3 de la prueba: INVENTORY_TRACKING entra a Pro y PROMOTIONS sale de Pro; Premium igual. */
+    const v3 = async () => {
+      const pro = repartoDeDefinicion((await ofertaVigente()).definition).PRO
+      return entrada({ PRO: { features: [...pro.filter(c => c !== 'PROMOTIONS'), 'INVENTORY_TRACKING'] } as any })
+    }
+
+    it('🔴 PLAN:PRO de la v3 trae INVENTORY_TRACKING y no PROMOTIONS; la publicada no se edita y Premium se reusa', async () => {
+      const antes = { ...base.fila('hybridOfferPublication', 'pub_pro')! }
+      const r = await publicarVersion(await v3(), 1, STAFF)
+
+      const ligadas = version(r.versionId).hybridPublicationIds
+      expect(ligadas.PREMIUM).toBe('pub_premium')
+      expect(ligadas.PRO).not.toBe('pub_pro')
+      const nueva = base.fila('hybridOfferPublication', ligadas.PRO)!
+      expect(nueva.includedFeatureCodes).toContain('INVENTORY_TRACKING')
+      expect(nueva.includedFeatureCodes).not.toContain('PROMOTIONS')
+      expect(nueva.includedFeatureCodes).toEqual([...nueva.includedFeatureCodes].sort())
+      // Recompilar es crear otra publicación y apuntar a ella: la que estaba en venta queda idéntica.
+      expect(base.fila('hybridOfferPublication', 'pub_pro')).toEqual(antes)
+      expect(lista('PRO')).toMatchObject({ currentPublicationId: ligadas.PRO, pendingPublicationId: null })
+      expect(lista('PREMIUM')).toMatchObject({ currentPublicationId: 'pub_premium', pendingPublicationId: null })
+      // Ninguna ranura del plan cambió de precio; sólo la lista recompilada pidió su precio a Stripe (fuera del candado).
+      expect(stripeCreate).not.toHaveBeenCalled()
+      expect(mockEnsure.mock.calls.map(([id]) => id)).toEqual([ligadas.PRO])
+    })
+
+    it('🔴 Ruling 6: preciosNuevos anuncia el precio de la lista que se recompila y coincide con lo que publicar crea', async () => {
+      expect((await vistaPreviaDeLaOferta(await v3())).preciosNuevos).toEqual(['PRO:monthly'])
+      // Sin cambios que toquen las listas (sólo días de prueba): nada que anunciar.
+      expect((await vistaPreviaDeLaOferta(entrada({ PRO: { trialDays: 14 } }))).preciosNuevos).toEqual([])
+      // El nombre del plan también recompila su lista (`Plan <nombre>`): se anuncia.
+      expect((await vistaPreviaDeLaOferta(entrada({ PREMIUM: { displayName: 'Premium Plus' } }))).preciosNuevos).toEqual([
+        'PREMIUM:monthly',
+      ])
+
+      const r = await publicarVersion(await v3(), 1, STAFF)
+      // Lo que se creó en Stripe: el precio de UNA lista, la de Pro; ninguna ranura del plan.
+      expect(stripeCreate).not.toHaveBeenCalled()
+      expect(mockEnsure.mock.calls.map(([id]) => id)).toEqual([version(r.versionId).hybridPublicationIds.PRO])
     })
   })
 

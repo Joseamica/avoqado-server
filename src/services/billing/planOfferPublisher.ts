@@ -43,10 +43,10 @@ import {
 } from './planOffer'
 import {
   cambiosEntre,
+  datosDeLaListaDelPlan,
   desfasada,
   estadoDeLaOferta,
   exigirSinCampanas,
-  mensualEnPesos,
   partes,
   PLANES,
   precioDe,
@@ -472,30 +472,26 @@ async function prepararRanura(versionId: string, ranura: Ranura, productos: Reco
 
 async function prepararLista(versionId: string, tier: PlanPagado, definition: PlanOfferDefinition, staffId: string): Promise<void> {
   try {
-    await prepararListaDelPlan(
-      tier,
-      { precio: mensualEnPesos(definition, tier), nombre: `Plan ${definition[tier].displayName}` },
-      staffId,
-      {
-        ligada: async tx => {
-          const puntero = await tx.planOfferPointer.findUnique({ where: { id: PUNTERO_ID }, select: { pendingVersionId: true } })
-          if (puntero?.pendingVersionId !== versionId) throw desfasada({ versionId })
-          const fila = await tx.planOfferVersion.findUnique({
-            where: { id: versionId },
-            select: { status: true, hybridPublicationIds: true },
-          })
-          if (fila?.status !== 'PREPARING') throw desfasada({ versionId })
-          return listaLigada(fila?.hybridPublicationIds ?? null, tier)
-        },
-        ligar: async (tx, r) => {
-          const filas = await tx.$executeRaw`
+    // Task 12c: con las funciones de ESTA versión; si cambian, la lista se recompila (otra publicación, nunca se edita la publicada).
+    await prepararListaDelPlan(tier, datosDeLaListaDelPlan(definition, tier), staffId, {
+      ligada: async tx => {
+        const puntero = await tx.planOfferPointer.findUnique({ where: { id: PUNTERO_ID }, select: { pendingVersionId: true } })
+        if (puntero?.pendingVersionId !== versionId) throw desfasada({ versionId })
+        const fila = await tx.planOfferVersion.findUnique({
+          where: { id: versionId },
+          select: { status: true, hybridPublicationIds: true },
+        })
+        if (fila?.status !== 'PREPARING') throw desfasada({ versionId })
+        return listaLigada(fila?.hybridPublicationIds ?? null, tier)
+      },
+      ligar: async (tx, r) => {
+        const filas = await tx.$executeRaw`
           UPDATE "PlanOfferVersion"
           SET "hybridPublicationIds" = jsonb_set("hybridPublicationIds", ${RUTA_DE_LA_LISTA[tier]}::text[], to_jsonb(${r.publicationId}::text))
           WHERE "id" = ${versionId} AND "status" = 'PREPARING'`
-          if (filas !== 1) throw desfasada({ versionId })
-        },
+        if (filas !== 1) throw desfasada({ versionId })
       },
-    )
+    })
   } catch (error) {
     if (!(error instanceof AppError && error.code === 'HYBRID_LIST_PREPARING')) throw error
     // La pendiente quedó ligada: el reintento vuelve a preparar esa misma publicación.

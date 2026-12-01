@@ -596,6 +596,22 @@ export async function existeVersionDeLaOferta(db: Db = prisma): Promise<boolean>
 }
 
 /**
+ * ¿Hay alguna versión publicada (vigente o anterior) CON listas de funciones? Las v1 y v2 de hoy no traen `features`. Una sola
+ * sentencia; con `db`, la de esa transacción (después de sus candados).
+ */
+export async function hayVersionConFunciones(db: Db = prisma): Promise<boolean> {
+  const [fila] = await db.$queryRaw<{ hay: boolean }[]>`
+    SELECT EXISTS (
+      SELECT 1 FROM "PlanOfferVersion" v
+      WHERE v."number" IS NOT NULL AND v."status" IN ('PUBLISHED', 'SUPERSEDED')
+        AND (v."definition"->'FREE'->'features' IS NOT NULL
+          OR v."definition"->'PRO'->'features' IS NOT NULL
+          OR v."definition"->'PREMIUM'->'features' IS NOT NULL)
+    ) AS "hay"`
+  return fila?.hay === true
+}
+
+/**
  * Los escritores viejos de los planes (scripts de sembrado, listas `PLAN:*`) se niegan en cuanto existe una versión: desde
  * entonces el precio de un plan sólo cambia publicando. Con `db`, lee dentro de esa transacción (después de sus candados).
  */

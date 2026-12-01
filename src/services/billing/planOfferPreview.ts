@@ -11,6 +11,7 @@ import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 import AppError, { BadRequestError, ConflictError } from '../../errors/AppError'
 import { promotionsBrokenByList, type RuleViolation } from '../launchCampaigns/hybridPriceRule'
+import { listaDelPlanSeRecompila, type DatosDeLaListaDelPlan } from '../launchCampaigns/hybridListPrice.service'
 import { getDestinatariosDelAlta } from '../superadmin/platformSettings.service'
 import { estadoDelInterruptor } from './interruptorPlanesEditables'
 import {
@@ -51,7 +52,10 @@ export interface CampanaQueBloquea {
 
 export interface VistaPrevia {
   cambios: Cambio[]
-  /** Las ranuras que necesitan un precio nuevo en Stripe. */
+  /**
+   * Las ranuras que necesitan un precio nuevo en Stripe: la del plan cuyo precio cambia y (Ruling 6) el MENSUAL del plan cuya lista
+   * híbrida `PLAN:*` se recompila (precio, nombre o funciones): lo mismo que publicar crea.
+   */
   preciosNuevos: Ranura[]
   bloqueos: { campanas: CampanaQueBloquea[]; promociones: RuleViolation[] }
   /** Cuántos negocios con suscripción pagan hoy el precio vigente de cada ranura (lo conservan al publicar). */
@@ -150,6 +154,20 @@ type MotivoDeCampana = 'PRECIO' | 'FUERA_DE_VENTA' | 'FUNCIONES_QUITADAS'
 
 /** La lista híbrida de un plan vende su MENSUAL, en pesos con IVA. */
 export const mensualEnPesos = (definition: PlanOfferDefinition, tier: PlanPagado) => definition[tier].monthly.grossCents / 100
+
+/** Lo que una versión pone en la lista híbrida de un plan: su mensual, «Plan <nombre>» y sus funciones (Task 12c). */
+export const datosDeLaListaDelPlan = (definition: PlanOfferDefinition, tier: PlanPagado): DatosDeLaListaDelPlan => ({
+  precio: mensualEnPesos(definition, tier),
+  nombre: `Plan ${definition[tier].displayName}`,
+  reparto: repartoDeDefinicion(definition),
+})
+
+/** Ruling 6: las ranuras con un precio nuevo en Stripe al publicar `nueva`: las que cambian y el mensual de cada lista que se recompila. */
+async function preciosNuevosAlPublicar(nueva: PlanOfferDefinition, vigente: PlanOfferDefinition): Promise<Ranura[]> {
+  const nuevas = new Set<Ranura>(ranurasQueCambian(nueva, vigente))
+  for (const tier of PLANES) if (await listaDelPlanSeRecompila(tier, datosDeLaListaDelPlan(nueva, tier))) nuevas.add(`${tier}:monthly`)
+  return RANURAS.filter(r => nuevas.has(r))
+}
 
 /**
  * Las campañas `ACTIVE` que impiden publicar:
@@ -342,7 +360,7 @@ export async function vistaPreviaDeLaOferta(entrada: unknown): Promise<VistaPrev
   const campanas = await campanasQueBloquean(prisma, vigente.definition, nueva)
   return {
     cambios: cambiosEntre(vigente.definition, nueva),
-    preciosNuevos: ranurasQueCambian(nueva, vigente.definition),
+    preciosNuevos: await preciosNuevosAlPublicar(nueva, vigente.definition),
     bloqueos: { campanas: campanas.map(({ motivo: _motivo, ...c }) => c), promociones: await promocionesQueRompe(nueva) },
     conservanSuPrecio: await conservanSuPrecio(vigente.definition),
     problemas: [],

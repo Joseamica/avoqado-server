@@ -2,6 +2,7 @@ import { createHash } from 'crypto'
 import { FEATURE_CATALOG, type FeatureCatalogEntry } from '@/config/featureCatalog'
 import { BadRequestError, ConflictError } from '@/errors/AppError'
 import { elPlanConcede, FREE_TIER_CODES, type BaseTier } from '@/services/access/basePlan.service'
+import { CODIGOS_EDITABLES, REPARTO_V1, type RepartoDePlanes } from '@/services/access/repartoDePlanes'
 import { listFeatureCatalog } from './featureCatalog.service'
 import { HYBRID_DEPENDENCIES as dependencies } from './hybridDependencies'
 import { hybridOfferDefinition, hybridOfferPreviewBody } from './hybridOffer.schema'
@@ -13,11 +14,14 @@ const catalogByCode = new Map(FEATURE_CATALOG.filter(entry => entry.featureCode)
  * (CONTACT: white label, master catalog) never comes with a plan — a module or an organization entitlement grants it, even
  * where the legacy tier rule would concede it. ONE rule for a published plan and for the classic plan a venue pays today:
  * with two, a Pro → Premium quote listed «Funciones que dejarás» the venue never had.
+ *
+ * Task 12c: an editable function comes with the plan when `reparto` (an offer version's lists) puts it in `tier`; the rest keep
+ * the fixed rule. The default, the v1 snapshot, answers exactly like the fixed rule (`REPARTO_V1` mirrors it, by test).
  */
-export function planIncludes(tier: BaseTier, entry: FeatureCatalogEntry): boolean {
-  return (
-    entry.minimumTier === 'FREE' || (entry.offering === 'CONFIGURABLE' && !!entry.featureCode && elPlanConcede(tier, entry.featureCode))
-  )
+export function planIncludes(tier: BaseTier, entry: FeatureCatalogEntry, reparto: RepartoDePlanes = REPARTO_V1): boolean {
+  if (entry.minimumTier === 'FREE') return true
+  if (entry.offering !== 'CONFIGURABLE' || !entry.featureCode) return false
+  return CODIGOS_EDITABLES.includes(entry.featureCode) ? reparto[tier].includes(entry.featureCode) : elPlanConcede(tier, entry.featureCode)
 }
 type SelectionIssue = { code: string; message: string; featureCode?: string; requiredFeatureCode?: string }
 
@@ -26,8 +30,12 @@ function assertDistinct(codes: string[]) {
     throw new BadRequestError('No repitas funciones en la oferta o selección.', 'HYBRID_OFFER_DUPLICATE')
 }
 
-/** Freeze the sale's composition. Presentation catalog updates cannot change an accepted publication. */
-export function compileHybridPublication(input: unknown) {
+/**
+ * Freeze the sale's composition. Presentation catalog updates cannot change an accepted publication. A PLAN publication freezes
+ * what `reparto` gives its tier (Task 12c): the plan lists pass their version's, a new plan promotion the vigente's. Without it, the
+ * v1 snapshot (= the fixed rule): only for validating a draft, comparing hashes, or the plan lists before the offer had a version.
+ */
+export function compileHybridPublication(input: unknown, reparto: RepartoDePlanes = REPARTO_V1) {
   const parsed = hybridOfferDefinition.safeParse(input)
   if (!parsed.success) throw new BadRequestError('La definición de la oferta no es válida.', 'HYBRID_OFFER_INVALID')
   const definition = parsed.data
@@ -35,7 +43,7 @@ export function compileHybridPublication(input: unknown) {
   const includedFeatureCodes =
     definition.kind === 'PLAN'
       ? [...catalogByCode.values()]
-          .filter(entry => planIncludes(definition.planTier, entry))
+          .filter(entry => planIncludes(definition.planTier, entry, reparto))
           .map(entry => entry.featureCode!)
           .sort()
       : definition.kind === 'FEATURES'
