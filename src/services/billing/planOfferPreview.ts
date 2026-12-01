@@ -88,6 +88,7 @@ export const RANURAS: readonly Ranura[] = ['PRO:monthly', 'PRO:annual', 'PREMIUM
 
 /** Las campañas que se enseñan al bloquear (el bloqueo vale aunque haya más). ponytail: hoy hay unas cuantas activas a la vez. */
 const TOPE_DE_CAMPANAS = 100
+const TOPE_DE_PROMOCIONES = 1000
 
 export const partes = (ranura: Ranura) => ranura.split(':') as [PlanPagado, Periodicidad]
 export const precioDe = (definition: PlanOfferDefinition, ranura: Ranura) => {
@@ -151,34 +152,78 @@ type MotivoDeCampana = 'PRECIO' | 'FUERA_DE_VENTA' | 'FUNCIONES_QUITADAS'
 export const mensualEnPesos = (definition: PlanOfferDefinition, tier: PlanPagado) => definition[tier].monthly.grossCents / 100
 
 /**
- * Las campañas `ACTIVE` que impiden publicar: las del plan cuyo MENSUAL cambia (`PRECIO`) o que queda fuera de venta
- * (`FUERA_DE_VENTA`) o que pierde una función (`FUNCIONES_QUITADAS`). El anual no las toca: las campañas son mensuales.
+ * Las campañas `ACTIVE` que impiden publicar:
+ *  - las `LaunchCampaign` del plan cuyo MENSUAL cambia (`PRECIO`) o que queda fuera de venta (`FUERA_DE_VENTA`); el anual no las toca;
+ *  - las promociones híbridas vigentes de un plan (`kind = 'PLAN'`) cuya publicación TRAE una función que el plan pierde
+ *    (`FUNCIONES_QUITADAS`): su lista de funciones queda congelada en la publicación y es la que se cotiza y entrega.
+ *    Una `LaunchCampaign` vende el plan vivo, así que ya recibe la lista nueva: por funciones no se frena.
  */
 export async function campanasQueBloquean(
   db: Db,
   vigente: PlanOfferDefinition,
   nueva: PlanOfferDefinition,
 ): Promise<Array<CampanaQueBloquea & { motivo: MotivoDeCampana }>> {
-  const motivos = new Map<PlanPagado, MotivoDeCampana>()
+  const motivos = new Map<PlanPagado, 'PRECIO' | 'FUERA_DE_VENTA'>()
+  const quitadas = new Map<PlanPagado, string[]>()
   const antes = repartoDeDefinicion(vigente)
   const despues = repartoDeDefinicion(nueva)
   for (const tier of PLANES) {
     if (nueva[tier].monthly.grossCents !== vigente[tier].monthly.grossCents) motivos.set(tier, 'PRECIO')
     else if (!nueva[tier].onSale) motivos.set(tier, 'FUERA_DE_VENTA')
-    // Una campaña vende el plan tal como está: si el plan pierde una función, su comprador nuevo ya no la recibiría.
-    else if (antes[tier].some(c => !despues[tier].includes(c))) motivos.set(tier, 'FUNCIONES_QUITADAS')
+    const fuera = antes[tier].filter(c => !despues[tier].includes(c))
+    if (fuera.length) quitadas.set(tier, fuera)
   }
-  if (!motivos.size) return []
-  const filas = await db.launchCampaign.findMany({
-    where: { status: 'ACTIVE', planTier: { in: [...motivos.keys()] } },
-    select: { id: true, code: true, name: true, planTier: true },
+  const resultado: Array<CampanaQueBloquea & { motivo: MotivoDeCampana }> = []
+  if (motivos.size) {
+    const filas = await db.launchCampaign.findMany({
+      where: { status: 'ACTIVE', planTier: { in: [...motivos.keys()] } },
+      select: { id: true, code: true, name: true, planTier: true },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      take: TOPE_DE_CAMPANAS,
+    })
+    for (const f of filas) {
+      const planTier = f.planTier as PlanPagado
+      resultado.push({ id: f.id, code: f.code, name: f.name, planTier, motivo: motivos.get(planTier)! })
+    }
+  }
+  if (quitadas.size) resultado.push(...(await promocionesConFuncionesQuitadas(db, quitadas)))
+  return resultado
+}
+
+/**
+ * Promociones híbridas ACTIVE y vigentes (`endsAt` futuro) cuya publicación actual es de un plan con funciones quitadas y las trae.
+ * Dos pasos acotados (como `staleCampaigns`): las promociones activas y, de sus publicaciones, la composición congelada.
+ * ponytail: tope de TOPE_DE_PROMOCIONES activas a la vez; si hay más, se sube el tope o se pasa a SQL.
+ */
+async function promocionesConFuncionesQuitadas(
+  db: Db,
+  quitadas: Map<PlanPagado, string[]>,
+): Promise<Array<CampanaQueBloquea & { motivo: 'FUNCIONES_QUITADAS' }>> {
+  const ahora = Date.now()
+  const promos = await db.hybridCampaign.findMany({
+    where: { purpose: 'PROMOTION', status: 'ACTIVE' },
+    select: { id: true, code: true, name: true, endsAt: true, currentPublicationId: true },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-    take: TOPE_DE_CAMPANAS,
+    take: TOPE_DE_PROMOCIONES,
   })
-  return filas.map(f => {
-    const planTier = f.planTier as PlanPagado
-    return { id: f.id, code: f.code, name: f.name, planTier, motivo: motivos.get(planTier)! }
+  const vivas = promos.filter(c => c.currentPublicationId && c.endsAt && c.endsAt.getTime() > ahora)
+  if (!vivas.length) return []
+  const pubs = await db.hybridOfferPublication.findMany({
+    where: { id: { in: vivas.map(c => c.currentPublicationId!) } },
+    select: { id: true, definition: true, includedFeatureCodes: true },
   })
+  const porId = new Map(pubs.map(p => [p.id, p]))
+  const bloquean: Array<CampanaQueBloquea & { motivo: 'FUNCIONES_QUITADAS' }> = []
+  for (const c of vivas) {
+    const pub = porId.get(c.currentPublicationId!)
+    const def = pub?.definition as { kind?: string; planTier?: string } | null | undefined
+    if (!pub || def?.kind !== 'PLAN') continue
+    const planTier = def.planTier as PlanPagado
+    const fuera = quitadas.get(planTier)
+    if (fuera && pub.includedFeatureCodes.some(code => fuera.includes(code)))
+      bloquean.push({ id: c.id, code: c.code, name: c.name, planTier, motivo: 'FUNCIONES_QUITADAS' })
+  }
+  return bloquean
 }
 
 export async function exigirSinCampanas(db: Db, vigente: PlanOfferDefinition, nueva: PlanOfferDefinition): Promise<void> {
@@ -187,7 +232,7 @@ export async function exigirSinCampanas(db: Db, vigente: PlanOfferDefinition, nu
   throw new ConflictError(
     'Hay campañas activas de este plan. Páusalas antes de cambiar su precio mensual, quitarle funciones o sacarlo de venta.',
     'PLAN_PRICE_BLOCKED_BY_CAMPAIGNS',
-    { motivo: (['PRECIO', 'FUERA_DE_VENTA', 'FUNCIONES_QUITADAS'] as const).find(m => campaigns.some(c => c.motivo === m)), campaigns },
+    { motivo: (['PRECIO', 'FUERA_DE_VENTA', 'FUNCIONES_QUITADAS'] as const).find(m => campaigns.some(c => c.motivo === m))!, campaigns },
   )
 }
 

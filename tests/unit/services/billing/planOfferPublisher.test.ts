@@ -360,26 +360,59 @@ describe('campañas y promociones', () => {
       await expect(publicarVersion(e, 1, STAFF)).resolves.toMatchObject({ number: 2 })
     })
 
-    it('con una campaña ACTIVE de Pro que la trae → bloquea con FUNCIONES_QUITADAS', async () => {
-      campanaActiva('PRO')
+    const promocionDePlan = (tier: 'PRO' | 'PREMIUM', incluye: string[], id = 'promo_pro', extra: Record<string, unknown> = {}) => {
+      base.sembrar('hybridCampaign', {
+        id,
+        purpose: 'PROMOTION',
+        code: `C_${id}`,
+        slug: id,
+        name: `Promo ${id}`,
+        status: 'ACTIVE',
+        endsAt: new Date(Date.now() + 86400000),
+        currentPublicationId: `pub_${id}`,
+        ...extra,
+      })
+      base.sembrar('hybridOfferPublication', {
+        id: `pub_${id}`,
+        campaignId: id,
+        version: 1,
+        name: `Promo ${id}`,
+        definition: { kind: 'PLAN', planTier: tier },
+        includedFeatureCodes: incluye,
+      })
+    }
+
+    it('una promoción híbrida ACTIVE de Pro cuya composición trae PROMOTIONS → bloquea con FUNCIONES_QUITADAS', async () => {
+      promocionDePlan('PRO', ['PROMOTIONS', 'RESERVATIONS'])
       const e = await sinPromotions()
       expect((await vistaPreviaDeLaOferta(e)).bloqueos.campanas).toEqual([
-        { id: 'lc_pos22', code: 'POS22', name: 'Campaña de prueba', planTier: 'PRO' },
+        { id: 'promo_pro', code: 'C_promo_pro', name: 'Promo promo_pro', planTier: 'PRO' },
       ])
       await expect(publicarVersion(e, 1, STAFF)).rejects.toMatchObject({
         statusCode: 409,
         code: 'PLAN_PRICE_BLOCKED_BY_CAMPAIGNS',
-        details: { motivo: 'FUNCIONES_QUITADAS', campaigns: [expect.objectContaining({ id: 'lc_pos22', motivo: 'FUNCIONES_QUITADAS' })] },
+        details: { motivo: 'FUNCIONES_QUITADAS', campaigns: [expect.objectContaining({ id: 'promo_pro', motivo: 'FUNCIONES_QUITADAS' })] },
       })
+      expect(llamadasAStripe()).toBe(0)
     })
 
-    it('una campaña de Premium no frena quitarle una función a Pro', async () => {
-      campanaActiva('PREMIUM', 'lc_premium')
+    it('una promoción de Pro cuya composición no trae lo quitado, una de Premium, una vencida o pausada → no bloquean', async () => {
+      promocionDePlan('PRO', ['RESERVATIONS'], 'promo_otra')
+      promocionDePlan('PREMIUM', ['PROMOTIONS'], 'promo_premium')
+      promocionDePlan('PRO', ['PROMOTIONS'], 'promo_vencida', { endsAt: new Date(Date.now() - 1000) })
+      promocionDePlan('PRO', ['PROMOTIONS'], 'promo_pausada', { status: 'PAUSED' })
       expect((await vistaPreviaDeLaOferta(await sinPromotions())).bloqueos.campanas).toEqual([])
     })
 
-    it('agregar una función no bloquea aunque haya campaña', async () => {
+    it('una LaunchCampaign de Pro no frena una publicación que sólo quita funciones', async () => {
       campanaActiva('PRO')
+      const e = await sinPromotions()
+      expect((await vistaPreviaDeLaOferta(e)).bloqueos.campanas).toEqual([])
+      await expect(publicarVersion(e, 1, STAFF)).resolves.toMatchObject({ number: 2 })
+    })
+
+    it('agregar una función no bloquea aunque haya promoción', async () => {
+      promocionDePlan('PRO', ['PROMOTIONS'])
       const v = await ofertaVigente()
       const pro = repartoDeDefinicion(v.definition).PRO
       const libre = repartoDeDefinicion(v.definition).PREMIUM.find(c => !pro.includes(c))!
