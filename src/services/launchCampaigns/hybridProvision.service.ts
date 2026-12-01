@@ -6,6 +6,7 @@ import { stripe, STRIPE_DENTRO_DEL_CANDADO } from '@/services/stripe.service'
 import { toStripeAmount } from '@/services/payments/providers/money'
 import { hybridHash, recordedStripeWrite } from './hybridProvider'
 import { readHybridCreditSource } from './hybridSources'
+import { repartosPublicados } from '@/services/access/repartosDeLaOferta'
 import type { HybridQuoteSnapshot } from './hybridPurchase.service'
 
 const idOf = (value: string | { id: string } | null) => (typeof value === 'string' ? value : value?.id)
@@ -16,7 +17,14 @@ export async function provisionHybridPurchase(venueId: string, purchaseId: strin
   if (!purchase) throw new NotFoundError('Intento no encontrado.')
   if (!['ACCEPTED', 'PROVISIONING', 'PAYMENT_PENDING', 'PAID', 'DELIVERING'].includes(purchase.status) || !purchase.stripeCustomerId)
     throw new ConflictError('Este intento no está disponible para abrir un pago.', 'HYBRID_PURCHASE_NOT_ACCEPTED')
-  if (purchase.paymentExpiresAt && purchase.paymentExpiresAt <= new Date() && !purchase.stripeSubscriptionId) {
+  const quote = purchase.quote as unknown as HybridQuoteSnapshot
+  // Codex b23 r2 #2: un carrito con PLAN aceptado en una versión de la oferta y que abre su pago en otra (la ventana es de 23 h) se
+  // vence igual que una ventana agotada, mientras no haya ningún intento en Stripe. Su contrato se fecha con la aceptación (regla 6)
+  // y ganaría lo que agregó una versión intermedia, que el mismo carrito pudo traer como función aparte: se cotiza de nuevo.
+  const vencida = !!purchase.paymentExpiresAt && purchase.paymentExpiresAt <= new Date()
+  const cambioLaOferta = async () =>
+    quote.lines.some(line => line.planTier !== null) && (quote.offerVersion ?? 1) !== (await repartosPublicados({ sinCache: true })).vigente
+  if (!purchase.stripeSubscriptionId && (vencida || (await cambioLaOferta()))) {
     const operation = await prisma.hybridBillingOperation.findUnique({ where: { purchaseId_step: { purchaseId, step: 'SUBSCRIPTION' } } })
     if (!operation) {
       // Cancellation rechecks under the row lock shared by provider-operation insertion.
@@ -24,7 +32,6 @@ export async function provisionHybridPurchase(venueId: string, purchaseId: strin
       return { purchaseId, ...(await cancelHybridPurchase(venueId, purchaseId, purchase.quotedById, true)), paymentUrl: null }
     }
   }
-  const quote = purchase.quote as unknown as HybridQuoteSnapshot
   const publications = await prisma.hybridOfferPublication.findMany({
     where: { id: { in: quote.lines.map(line => line.publicationId) } },
     orderBy: { id: 'asc' },

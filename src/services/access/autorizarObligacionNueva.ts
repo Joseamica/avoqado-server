@@ -14,7 +14,7 @@ import AppError from '@/errors/AppError'
 import type { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { stripe, STRIPE_DENTRO_DEL_CANDADO } from '@/services/stripe.service'
-import { elPlanTraeAlComprar } from './repartoDePlanes'
+import { elPlanTraeAlComprar, elPlanTraeConEntrada } from './repartoDePlanes'
 import { repartosPublicados } from './repartosDeLaOferta'
 import { ofertaRota } from '@/services/billing/planOffer'
 import { avisarConflictoCreado, registrarConflictoDeObligacion } from './conflictosDeObligacion.service'
@@ -71,8 +71,9 @@ export async function autorizarObligacionNueva<T>(
     desdeElAlta?: boolean
     /**
      * La versión con la que ENTRA el plan que se compra (la cotizada o aceptada, la misma que va a `planFeaturesVersion`). Con ella
-     * el solape «el plan ya trae esa suelta» se mide con SU reparto, no con la vigente (Codex b23 #3: una aceptación de Pro v2 con la
-     * v3 vigente). Si no está entre las publicadas, 503 como la lectura estricta. Sin ella, la vigente.
+     * el solape «el plan ya trae esa suelta» se mide con la regla del ACCESO de quien paga desde esa versión: lo que trae ella o una
+     * posterior (Codex b23 #3 y r2 #1: una aceptación de Pro v2 con la v3 vigente). Si no está entre las publicadas, 503 como la
+     * lectura estricta. Sin ella, la vigente.
      */
     versionDelPlan?: number
   } = {},
@@ -94,7 +95,6 @@ export async function autorizarObligacionNueva<T>(
   const v = opciones.versionDelPlan
   if (v !== undefined && !repartos.versiones.some(x => x.numero === v))
     throw ofertaRota(`numero:${v}`, 'la versión cotizada no está publicada')
-  const repartosDelPlan = v === undefined ? repartos : { ...repartos, vigente: v }
   const resultado = await prisma.$transaction(
     async (tx): Promise<Resultado<T>> => {
       const [candado] = await tx.$queryRaw<{ tomado: boolean }[]>`
@@ -236,7 +236,9 @@ export async function autorizarObligacionNueva<T>(
         })
         if (r === 'CREADO') auditar.push(v.subscriptionId)
       }
-      const compat = evaluarCompatibilidad(vivas, intencion, (tier, code) => elPlanTraeAlComprar(tier, code, repartosDelPlan))
+      const compat = evaluarCompatibilidad(vivas, intencion, (tier, code) =>
+        v === undefined ? elPlanTraeAlComprar(tier, code, repartos) : elPlanTraeConEntrada(tier, code, v, repartos),
+      )
       if (!compat.ok) {
         return {
           rechazo: Object.assign(new AppError(MENSAJES[compat.codigo], 409, true, compat.codigo), { suscripciones: compat.suscripciones }),

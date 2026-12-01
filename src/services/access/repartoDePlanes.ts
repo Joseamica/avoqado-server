@@ -317,6 +317,17 @@ export function elPlanTraeAlComprar(tier: BaseTier, code: string, r: Repartos): 
 }
 
 /**
+ * ¿Lo tendrá quien paga `tier` entrando con la versión `entrada`? La regla de `pagadas` en {@link elPlanIncluye}: lo trae esa versión
+ * o una posterior (quien paga conserva lo de su entrada y gana lo que se agregue). Es lo que mide el solape de una compra con versión
+ * cotizada o aceptada (Codex b23 #3 y r2 #1): con sólo la versión de entrada, una función agregada después se cobraba aparte y además
+ * la daba el plan.
+ */
+export function elPlanTraeConEntrada(tier: BaseTier, code: string, entrada: number, r: Repartos): boolean {
+  if (!CODIGOS_EDITABLES.includes(code)) return elPlanConcede(tier, code)
+  return ultimaQueLoTrae(r, tier, code) >= entrada
+}
+
+/**
  * Los códigos del CATÁLOGO que da `plan` por la regla ({@link elPlanIncluye}), ordenados: lo que un negocio «ya tiene» por su plan
  * (también la suscripción saliente de una compra, con SU entrada) y lo que cubre una dependencia. Lo que se cotiza (CONTACT) nunca
  * viene con un plan; lo de la ficha base (`minimumTier` FREE), siempre. Con la v1 y `legacy: [tier]`, lo mismo que `planIncludes`.

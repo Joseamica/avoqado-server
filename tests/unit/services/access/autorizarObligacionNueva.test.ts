@@ -410,6 +410,20 @@ describe('hybrid durable admission alongside legacy checkout', () => {
       expect(crear).not.toHaveBeenCalled()
     })
 
+    it('🔴 Codex b23 r2 #1: una aceptación de Pro v1 con la v3 vigente también cuenta lo que la v3 agregó — Inventario suelto lo absorbe', async () => {
+      // El acceso de una fila pagada da lo de su entrada Y lo que traiga cualquier versión posterior: la compra mide lo mismo.
+      mockRepartos.mockResolvedValue(V3)
+      mockInventario.mockResolvedValue({
+        vivas: [{ subscriptionId: 'sub_inv', proyecciones: [{ tipo: 'FUNCION', featureCode: 'INVENTORY_TRACKING' }] }],
+        detalle: {},
+        conCambiosProgramados: [],
+      })
+      await expect(
+        autorizarObligacionNueva('cven1', 'cus_1', { tipo: 'PLAN', tier: 'PRO' }, crear, { versionDelPlan: 1 }),
+      ).rejects.toMatchObject({ statusCode: 409, code: 'PLAN_ABSORBE_SUELTA' })
+      expect(crear).not.toHaveBeenCalled()
+    })
+
     it('🔴 Codex b23 #3: la versión cotizada no está publicada → 503 PLAN_NOT_CONFIGURED antes de tocar Stripe', async () => {
       mockRepartos.mockResolvedValue(V3)
       await expect(

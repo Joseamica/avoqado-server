@@ -7,7 +7,7 @@
  *   que también entra por el módulo de la organización): concesiones propias, exención, módulos, dos planes y las reglas 3 y 6.
  * - {@link pagadasAparteDeLaVersion} / {@link pagadasAparteTrasPublicar} y la vista previa: por cada función que entra al plan
  *   ACTUAL de un negocio (Gratis incluido), quiénes ya la pagan aparte: una fila suelta con vínculo de Stripe (activa, suspendida o
- *   vencida) o un contrato híbrido sin plan y sin terminar cuya selección la trae (de una función, o un paquete marcado `enPaquete`).
+ *   vencida) o un contrato híbrido sin plan y sin terminar cuya lista la trae (de una función, o de varias, marcado `enPaquete`).
  *   Cada una se confirma en Stripe con la regla de `assertSinCobroDobleAlSubir` (`suscripcionPuedeCobrar`: `canceled`/
  *   `incomplete_expired` o «no existe» no cuentan; `past_due` sí).
  *   Si Stripe no contesta, cuenta (marcada `sinConfirmar`): nada se cancela solo y soporte lo revisa a mano (Decisión C).
@@ -64,7 +64,11 @@ export interface NegocioQuePaga {
   nombre: string
   /** Stripe no contestó: se cuenta, sin confirmar. */
   sinConfirmar?: true
-  /** La paga dentro de un paquete híbrido («elige N»), no como función suelta (Codex b23 #6): soporte lo resuelve a mano. */
+  /**
+   * La paga dentro de un contrato híbrido de VARIAS funciones (un paquete fijo o un «elige N» de más de una), no como función sola
+   * (Codex b23 #6): soporte lo resuelve a mano. Se lee la lista guardada del contrato: tras una renovación con cambio de selección
+   * puede traer la anterior hasta que se procesa el aviso de Stripe (r2 #3, límite aceptado: sólo lectura y se corrige solo).
+   */
   enPaquete?: true
 }
 export interface PagadaAparte {
@@ -172,7 +176,7 @@ async function quienesPaganAparte(ganancias: Par[], hasta = Infinity): Promise<A
         }),
       filas => revisar(filas.map(f => ({ venueId: f.venueId, nombre: f.venue.name, stripe: f.stripeSubscriptionId! }))),
     )
-    // Contratos híbridos sin plan, de una función o un paquete («elige N», Codex b23 #6) cuya selección actual la trae.
+    // Contratos híbridos sin plan, de una función o de varias (Codex b23 #6), cuya lista guardada la trae.
     await recorrerPorId(
       despuesDe =>
         prisma.hybridContract.findMany({
