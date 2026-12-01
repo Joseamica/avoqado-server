@@ -11,12 +11,14 @@
  */
 import { isDeepStrictEqual } from 'node:util'
 import AdmZip from 'adm-zip'
+import { fromZonedTime } from 'date-fns-tz'
 import { Prisma, type PlatformCfdi, type PlatformEmisor } from '@prisma/client'
 import logger from '@/config/logger'
 import { ConflictError } from '@/errors/AppError'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import prisma from '@/utils/prismaClient'
 import { resolveFiscalProvider } from '@/services/fiscal/fiscalProvider.factory'
+import type { FiscalProvider } from '@/services/fiscal/providers/fiscal-provider.interface'
 import { esRechazoConfirmado, ProviderHttpError } from '@/services/fiscal/providers/facturapi.provider'
 import type {
   CfdiItemInput,
@@ -1020,6 +1022,88 @@ export async function fetchPlatformCfdiArtifact(
   const buffer = kind === 'pdf' ? await provider.downloadPdf(row.facturapiId) : await provider.downloadXml(row.facturapiId)
   const filename = `${row.serie ?? ''}${row.folio ?? row.id}.${kind}`
   return { buffer, filename, contentType: kind === 'pdf' ? 'application/pdf' : 'application/xml' }
+}
+
+/** Tope de facturas por «ZIP del mes»: cada una son dos descargas a Facturapi y la respuesta tiene que caber en una petición. */
+export const MONTH_ZIP_MAX = 200
+const ZONA_DEL_MES = 'America/Mexico_City'
+
+/** «2026-11» → el mes completo en hora de México, como instantes UTC [desde, hasta). */
+export function monthRangeUtc(month: string): { from: Date; to: Date } {
+  const [y, m] = month.split('-').map(Number)
+  const siguiente = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`
+  return {
+    from: fromZonedTime(`${month}-01T00:00:00`, ZONA_DEL_MES),
+    to: fromZonedTime(`${siguiente}-01T00:00:00`, ZONA_DEL_MES),
+  }
+}
+
+/**
+ * «ZIP del mes» (para el contador): las facturas timbradas ese mes —ingresos y complementos de pago— con su PDF y su XML,
+ * en `vigentes/` y `canceladas/`. Una que Facturapi no entregue NO se omite en silencio: va en NO-SE-PUDIERON-BAJAR.txt y
+ * se cuenta en `faltantes`. Si no llega ninguna, es un error (502), no un .zip vacío.
+ * ponytail: en una sola petición, hasta MONTH_ZIP_MAX; con más, que pase a los exportes en segundo plano.
+ */
+export async function fetchPlatformCfdiMonthZip(
+  month: string,
+  concurrency = 4,
+): Promise<{ buffer: Buffer; filename: string; contentType: string; faltantes: number }> {
+  const { from, to } = monthRangeUtc(month)
+  const rows = await prisma.platformCfdi.findMany({
+    where: { stampedAt: { gte: from, lt: to }, uuid: { not: null }, facturapiId: { not: null } },
+    orderBy: [{ stampedAt: 'asc' }, { id: 'asc' }],
+    take: MONTH_ZIP_MAX + 1,
+  })
+  if (!rows.length) throw new PlatformBillingError('No hay facturas timbradas en ese mes', 'VALIDATION')
+  if (rows.length > MONTH_ZIP_MAX) {
+    throw new PlatformBillingError(`Ese mes tiene más de ${MONTH_ZIP_MAX} facturas: es más de lo que cabe en una descarga`, 'VALIDATION')
+  }
+
+  const proveedores = new Map<string, Promise<FiscalProvider>>()
+  const proveedorDe = (emisorId: string) => {
+    let p = proveedores.get(emisorId)
+    if (!p) {
+      p = prisma.platformEmisor.findUnique({ where: { id: emisorId } }).then(emisor => {
+        if (!emisor) throw new PlatformBillingError('Emisor no encontrado', 'NO_EMISOR')
+        return resolveFiscalProvider(
+          { provider: emisor.provider, providerKeyEnc: emisor.providerKeyEnc },
+          { sandbox: sandboxFor(emisor, false) },
+        )
+      })
+      proveedores.set(emisorId, p)
+    }
+    return p
+  }
+
+  const zip = new AdmZip()
+  const faltantes: string[] = []
+  for (let i = 0; i < rows.length; i += concurrency) {
+    await Promise.all(
+      rows.slice(i, i + concurrency).map(async row => {
+        const nombre = `${row.serie ?? ''}${row.folio ?? row.id}`
+        const carpeta = row.status === 'CANCELLED' ? 'canceladas' : 'vigentes'
+        try {
+          const provider = await proveedorDe(row.platformEmisorId)
+          const [pdf, xml] = await Promise.all([provider.downloadPdf(row.facturapiId!), provider.downloadXml(row.facturapiId!)])
+          zip.addFile(`${carpeta}/${nombre}.pdf`, pdf)
+          zip.addFile(`${carpeta}/${nombre}.xml`, xml)
+        } catch (err) {
+          faltantes.push(`${nombre} · ${row.receptorNombre} · ${err instanceof Error ? err.message : String(err)}`)
+        }
+      }),
+    )
+  }
+  if (faltantes.length === rows.length) {
+    throw new PlatformBillingError(`Facturapi no entregó ninguna factura de ${month}; intenta de nuevo en un rato`, 'PROVIDER')
+  }
+  if (faltantes.length) {
+    zip.addFile(
+      'NO-SE-PUDIERON-BAJAR.txt',
+      Buffer.from(`Facturapi no entregó estas facturas de ${month}. Vuelve a descargar el mes en un rato.\n\n${faltantes.join('\n')}\n`),
+    )
+    logger.warn(`[platformCfdi] ZIP de ${month}: faltaron ${faltantes.length} de ${rows.length}`)
+  }
+  return { buffer: zip.toBuffer(), filename: `facturas-${month}.zip`, contentType: 'application/zip', faltantes: faltantes.length }
 }
 
 /** El PDF y el XML de la factura en un solo .zip (lo que el cliente suele pedirle al contador). */

@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ### Added
 
 - Facturas de Avoqado (SUPERADMIN): `GET /superadmin/billing/invoices/:id/zip` baja el PDF y el XML en un solo .zip (`<serie><folio>.zip`); `GET /superadmin/billing/sat-catalog?type=product|unit&q=` busca en el catálogo del SAT con la llave de organización del emisor de Avoqado (sin llave guardada, la de pruebas; un fallo de Facturapi sale como 502); `GET /superadmin/billing/invoices` acepta `billingTaxProfileId` opcional (las facturas de un receptor suelto). Todo con `platform-billing:view`.
+- «ZIP del mes» (SUPERADMIN): `GET /superadmin/billing/invoices/month-zip?month=AAAA-MM` baja las facturas timbradas ese mes en hora de México (ingresos y complementos de pago) con su PDF y su XML, en `vigentes/` y `canceladas/`. Hasta 200 por descarga (más: 422 con el motivo). Una que Facturapi no entregue va listada en `NO-SE-PUDIERON-BAJAR.txt` y se cuenta en el encabezado `X-Cfdi-Faltantes` (expuesto en CORS); si no llega ninguna, 502.
 
 ### Fixed
 

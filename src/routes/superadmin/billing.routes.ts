@@ -14,6 +14,7 @@ import {
   registerPaymentSchema,
   sendEmailSchema,
   satCatalogSchema,
+  monthZipSchema,
 } from './billing.schemas'
 
 /**
@@ -35,6 +36,7 @@ import {
  *   POST /api/v1/superadmin/billing/tax-profiles/:id/validate
  *   POST /api/v1/superadmin/billing/invoices
  *   GET  /api/v1/superadmin/billing/invoices
+ *   GET  /api/v1/superadmin/billing/invoices/month-zip?month=AAAA-MM  (antes de :id)
  *   GET  /api/v1/superadmin/billing/invoices/:id
  *   DELETE /api/v1/superadmin/billing/invoices/:id  (descartar una factura STAMP_FAILED)
  *   GET  /api/v1/superadmin/billing/invoices/:id/pdf | /xml | /zip
@@ -75,6 +77,7 @@ router.post('/tax-profiles/:id/validate', checkPermission('platform-billing:conf
 // Facturas (CFDIs) — list route registered before the :id route
 router.post('/invoices', validateRequest(issueInvoiceSchema), checkPermission('platform-billing:issue'), controller.issueInvoice)
 router.get('/invoices', validateRequest(listInvoicesSchema), checkPermission('platform-billing:view'), controller.listInvoices)
+router.get('/invoices/month-zip', validateRequest(monthZipSchema), checkPermission('platform-billing:view'), controller.downloadMonthZip)
 router.get('/invoices/:id', checkPermission('platform-billing:view'), controller.getInvoice)
 router.delete('/invoices/:id', checkPermission('platform-billing:delete'), controller.discardInvoice)
 router.get('/invoices/:id/pdf', checkPermission('platform-billing:view'), controller.downloadPdf)

@@ -166,7 +166,8 @@ export const getCorsConfig = (env: Environment): CorsOptions => {
       'Access-Control-Request-Method',
       'Access-Control-Request-Headers',
     ],
-    exposedHeaders: ['X-Client-Id', 'X-Total-Labels', 'x-customer-session'],
+    // X-Cfdi-Faltantes: el «ZIP del mes» del SUPERADMIN dice cuántas facturas no entregó Facturapi.
+    exposedHeaders: ['X-Client-Id', 'X-Total-Labels', 'x-customer-session', 'X-Cfdi-Faltantes'],
     credentials: true,
     optionsSuccessStatus: 200,
     maxAge: 86400, // Cache preflight results for 24 hours

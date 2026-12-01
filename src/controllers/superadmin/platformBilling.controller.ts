@@ -28,6 +28,7 @@ import {
   refreshPlatformCfdi,
   fetchPlatformCfdiArtifact,
   fetchPlatformCfdiZip,
+  fetchPlatformCfdiMonthZip,
   registerPlatformPayment,
   listPlatformCfdiPayments,
   sendPlatformCfdiEmail,
@@ -405,6 +406,19 @@ function downloadArtifact(kind: 'pdf' | 'xml' | 'zip') {
 export const downloadPdf = downloadArtifact('pdf')
 export const downloadXml = downloadArtifact('xml')
 export const downloadZip = downloadArtifact('zip')
+
+/** GET /api/v1/superadmin/billing/invoices/month-zip?month=AAAA-MM — las facturas timbradas del mes, PDF y XML. */
+export async function downloadMonthZip(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { buffer, filename, contentType, faltantes } = await fetchPlatformCfdiMonthZip(String(req.query.month))
+    res.setHeader('Content-Type', contentType)
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`)
+    res.setHeader('X-Cfdi-Faltantes', String(faltantes))
+    res.send(buffer)
+  } catch (error) {
+    handleBillingError(error, res, next)
+  }
+}
 
 /** GET /api/v1/superadmin/billing/sat-catalog?type=product|unit&q= — buscar claves en el catálogo del SAT. */
 export async function searchSatCatalog(req: Request, res: Response, next: NextFunction) {

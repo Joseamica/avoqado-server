@@ -133,6 +133,12 @@ export const listInvoicesSchema = z.object({
   }),
 })
 
+export const monthZipSchema = z.object({
+  query: z.object({
+    month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'El mes va como AAAA-MM'),
+  }),
+})
+
 export const satCatalogSchema = z.object({
   query: z.object({
     type: z.enum(['product', 'unit'], { errorMap: () => ({ message: 'type debe ser product o unit' }) }),
