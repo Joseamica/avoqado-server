@@ -43,6 +43,8 @@ jest.mock('@/services/email.service', () => ({
   __esModule: true,
   default: new Proxy({}, { get: () => jest.fn(async () => true) }),
 }))
+// 🔴 El servidor local manda WhatsApp DE VERDAD: el aviso de compra del kiosco se simula siempre.
+jest.mock('@/services/whatsapp.service', () => ({ sendPurchaseConfirmationWhatsApp: jest.fn(async () => true) }))
 
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
@@ -121,7 +123,7 @@ describe('Kiosco · compra de paquete por QR (integración, base real)', () => {
 
     const out = await createKioskPackCheckout({ venueId: venueId!, packId, phone: '+525512345678' })
     expect(out.url).toMatch(/^https:\/\/checkout\.stripe\.com\//)
-    await expect(getKioskPackCheckoutStatus({ venueId: venueId!, sessionId: out.sessionId })).resolves.toBe('OPEN')
+    await expect(getKioskPackCheckoutStatus({ venueId: venueId!, sessionId: out.sessionId })).resolves.toEqual({ status: 'OPEN' })
 
     await processStripeConnectWebhookEvent(evento(`evt_kqr_${RUN}_1`, out.sessionId) as any)
     // Stripe reintenta la entrega con OTRO evento de la misma sesión.
@@ -134,7 +136,11 @@ describe('Kiosco · compra de paquete por QR (integración, base real)', () => {
     expect(compras[0].itemBalances).toHaveLength(1)
     expect(compras[0].itemBalances[0].remainingQuantity).toBe(10)
     expect(await prisma.customer.count({ where: { venueId } })).toBe(1)
-    await expect(getKioskPackCheckoutStatus({ venueId: venueId!, sessionId: out.sessionId })).resolves.toBe('PAID')
+    // Con PAID viaja el recibo (contrato §2), sin nombre de la alumna.
+    await expect(getKioskPackCheckoutStatus({ venueId: venueId!, sessionId: out.sessionId })).resolves.toMatchObject({
+      status: 'PAID',
+      purchase: { packName: '10 clases', amountPaidCents: 150000, items: [{ name: 'Pilates', qty: 10, unlimited: false }] },
+    })
   })
 
   it('teléfono nuevo: el webhook crea UNA ficha con ese teléfono y le entrega', async () => {

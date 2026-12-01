@@ -1,7 +1,8 @@
 /**
  * La oferta de los planes (Pro y Premium) desde el MCP: leerla, publicar una versión nueva y resolver una pendiente
  * (planes editables B1, Task 10), cuántos se registraron con cada versión y dónde están hoy (B3, `plan_offer_versions`), y quiénes
- * se registraron un día y no terminaron el alta (B3, `signups_left_unfinished`, la misma lista del aviso de cada mañana).
+ * se registraron un día y no terminaron el alta (B3, `signups_left_unfinished`, la misma lista del aviso de cada mañana), y quiénes
+ * ya pagan aparte lo que una versión metió a su plan (F2 Task 13, `plan_offer_paid_apart`).
  *
  * 🔴 SOLO SUPERADMIN, con defensa doble: `registerLaunchCampaignTools` sólo se registra para superadmin y cada manejador lo vuelve a
  * comprobar. Es la oferta de PLATAFORMA (lo que se le cobra a todos los negocios), no datos de un local.
@@ -25,8 +26,16 @@ import {
   vistaPreviaDeLaOferta,
   type EstadoDeLaOferta,
 } from '@/services/billing/planOfferPublisher'
-import { brutoDeNeto, type PlanOfferDefinition, type PlanOfferInput, type PlanPagado } from '@/services/billing/planOffer'
+import {
+  brutoDeNeto,
+  repartoDeDefinicion,
+  type PlanOfferDefinition,
+  type PlanOfferInput,
+  type PlanPagado,
+} from '@/services/billing/planOffer'
 import { versionesConResultados, type PlanVisto, type VersionConResultados } from '@/services/billing/planOfferVersionsReport'
+import { pagadasAparteDeLaVersion, pagadasAparteTrasPublicar } from '@/services/billing/planOfferImpacto'
+import { conNombre } from '../funcionesDelPlan'
 import { altasAMediasDelDia } from '@/services/superadmin/altasAMedias.service'
 import { addDays, todayInMexico } from '@/services/superadmin/platform-charges/schedule'
 
@@ -34,6 +43,8 @@ const SOLO_AVOQADO = 'Solo Avoqado puede ver o cambiar la oferta de los planes.'
 const confirm = z.boolean().optional().describe('true sólo después de revisar y aceptar la vista previa')
 
 const CENTAVOS = 'en centavos SIN IVA (p. ej. 79900 = $799.00)'
+const FUNCIONES =
+  'Códigos de las funciones que trae el plan (get_plan_offer dice cuáles se pueden mover). Si falta, el plan conserva las de la vigente.'
 const entradaDelPlan = z
   .object({
     displayName: z.string().describe('Nombre del plan que verá el cliente'),
@@ -42,11 +53,14 @@ const entradaDelPlan = z
     trialDays: z.number().int().describe('Días de prueba'),
     monthlyNetCents: z.number().int().describe(`Precio mensual ${CENTAVOS}`),
     annualNetCents: z.number().int().describe(`Precio anual ${CENTAVOS}`),
+    features: z.array(z.string()).optional().describe(FUNCIONES),
   })
   .strict()
 const entrada = z
   .object({
-    FREE: z.object({ displayName: z.string().describe('Nombre del plan gratis') }).strict(),
+    FREE: z
+      .object({ displayName: z.string().describe('Nombre del plan gratis'), features: z.array(z.string()).optional().describe(FUNCIONES) })
+      .strict(),
     PRO: entradaDelPlan,
     PREMIUM: entradaDelPlan,
   })
@@ -96,8 +110,26 @@ function cambiosEnPesos(cambios: Array<{ plan: string; campo: string; antes: unk
 
 const PLANES: readonly PlanPagado[] = ['PRO', 'PREMIUM']
 
+const PDF_DE_LA_PRESENTACION = 'Falta regenerar el PDF de la presentación de ventas: las funciones de algún plan cambiaron.'
+
+/** ¿La entrada trae, en algún plan, otras funciones que la vigente? Sin lista en la entrada, el plan conserva la suya. */
+async function funcionesCambian(oferta: PlanOfferInput): Promise<boolean> {
+  try {
+    const reparto = repartoDeDefinicion((await estadoDeLaOferta()).vigente.definition)
+    return (['FREE', 'PRO', 'PREMIUM'] as const).some(tier => {
+      const nueva = oferta[tier].features
+      if (!nueva) return false
+      const actual = new Set(reparto[tier])
+      return nueva.length !== actual.size || new Set(nueva).size !== actual.size || nueva.some(c => !actual.has(c))
+    })
+  } catch {
+    return true
+  }
+}
+
 function planesEnPesos(definition: PlanOfferDefinition) {
-  const planes: Record<string, unknown> = { FREE: { nombre: definition.FREE.displayName } }
+  const reparto = repartoDeDefinicion(definition)
+  const planes: Record<string, unknown> = { FREE: { nombre: definition.FREE.displayName, funciones: conNombre(reparto.FREE) } }
   for (const tier of PLANES) {
     const p = definition[tier]
     planes[tier] = {
@@ -107,6 +139,7 @@ function planesEnPesos(definition: PlanOfferDefinition) {
       diasDePrueba: p.trialDays,
       mensual: dinero(p.monthly.netCents, p.monthly.grossCents),
       anual: dinero(p.annual.netCents, p.annual.grossCents),
+      funciones: conNombre(reparto[tier]),
     }
   }
   return planes
@@ -168,11 +201,14 @@ function estadoEnPesos(estado: EstadoDeLaOferta) {
       planes: planesEnPesos(estado.vigente.definition),
     },
     entrada: estado.vigente.entrada,
+    reparto: estado.vigente.reparto,
+    funcionesEditables: estado.funcionesEditables,
     pendiente: estado.pendiente
       ? {
           versionId: estado.pendiente.versionId,
           creadaEn: estado.pendiente.creadaAt,
           planes: planesEnPesos(estado.pendiente.definition),
+          reparto: estado.pendiente.reparto,
           preparacion: enPesos(estado.pendiente.preparacion),
         }
       : null,
@@ -188,7 +224,7 @@ export function registerPlanOfferTools(server: McpServer, scope: McpScope): void
 
   server.tool(
     'get_plan_offer',
-    'Lee la oferta de los planes: por plan, nombre, si está en venta, si la prueba pide tarjeta, días de prueba y precio mensual y anual sin y con IVA, en pesos MXN. Trae la revisión vigente (hay que pasarla al publicar), la entrada con la forma que acepta publish_plan_offer (esa sí en centavos sin IVA), la versión pendiente con su motivo si una publicación quedó a medias, el estado del interruptor con lo que le falta para prenderse y el renombre pendiente en Stripe. Sólo lectura. Sólo para Avoqado.',
+    'Lee la oferta de los planes: por plan, nombre, si está en venta, si la prueba pide tarjeta, días de prueba y precio mensual y anual sin y con IVA, en pesos MXN, y las funciones que trae (código y nombre). Trae la revisión vigente (hay que pasarla al publicar), la entrada con la forma que acepta publish_plan_offer (esa sí en centavos sin IVA), la versión pendiente con su motivo si una publicación quedó a medias, el estado del interruptor con lo que le falta para prenderse y el renombre pendiente en Stripe y las funciones que el editor puede mover (funcionesEditables). Sólo lectura. Sólo para Avoqado.',
     {},
     async () => {
       if (!scope.isSuperAdmin) return forbidden()
@@ -204,6 +240,26 @@ export function registerPlanOfferTools(server: McpServer, scope: McpScope): void
       if (!scope.isSuperAdmin) return forbidden()
       const r = await versionesConResultados({ page: page ?? 1 })
       return text({ ok: true, comoSeCuenta: COMO_SE_CUENTA, ...r, versiones: r.versiones.map(versionEnPesos) })
+    },
+  )
+
+  server.tool(
+    'plan_offer_paid_apart',
+    'Los negocios que ya pagan APARTE (una suscripción suelta en Stripe, aunque esté suspendida o vencida, o un contrato híbrido sin plan que la trae en su lista; si es de varias funciones, paquete fijo o «elige N», sale marcado enPaquete) una función que una versión publicada de la oferta metió a su plan actual (Gratis incluido). Cada cobro se confirma en Stripe al momento: una suscripción cancelada o vencida sin pagar no cuenta; una con el pago atrasado sí; si Stripe no contesta, sale con sinConfirmar. Por default la versión vigente, comparada con la publicada antes de ella; con version, esa. Trae, por función y plan, cuántos son, y la lista de negocios, 50 por página. Nada se cancela ni se devuelve solo: soporte quita ese cobro a mano. Sólo lectura. Sólo para Avoqado.',
+    {
+      version: z.number().int().min(1).max(100_000).optional().describe('Número de la versión publicada; por default la vigente'),
+      page: z.number().int().min(1).max(100_000).optional().describe('Página de 50 negocios; la 1 por default'),
+    },
+    async ({ version, page }) => {
+      if (!scope.isSuperAdmin) return forbidden()
+      try {
+        return text({ ok: true, ...(await pagadasAparteDeLaVersion({ version, page: page ?? 1 })) })
+      } catch (error) {
+        const e = error as { isOperational?: boolean; code?: string; message?: string }
+        if (e?.isOperational === true && e.code === 'PLAN_OFFER_VERSION_NOT_FOUND')
+          return text({ ok: false, error: e.message, codigo: e.code })
+        throw error
+      }
     },
   )
 
@@ -231,7 +287,7 @@ export function registerPlanOfferTools(server: McpServer, scope: McpScope): void
 
   server.tool(
     'publish_plan_offer',
-    'Publica una versión nueva de la oferta de los planes (nombres, en venta, tarjeta, prueba y precios de Pro y Premium). Quien ya paga conserva su precio; el nuevo se crea en Stripe y sólo se vende cuando está listo. Sin confirm devuelve, por plan, el precio actual y el nuevo en pesos (sin y con IVA) y lo que se bloquea, sin escribir; con confirm:true publica exactamente esa entrada sobre la revisión que dio get_plan_offer. Si la oferta cambió, hay otra versión pendiente, el interruptor está apagado o una campaña o promoción lo impide, regresa el motivo como dato. En la entrada todo precio va en centavos SIN IVA (79900 = $799.00). Sólo para Avoqado.',
+    'Publica una versión nueva de la oferta de los planes (nombres, en venta, tarjeta, prueba y precios de Pro y Premium). Quien ya paga conserva su precio; el nuevo se crea en Stripe y sólo se vende cuando está listo. Sin confirm devuelve, por plan, el precio actual y el nuevo en pesos (sin y con IVA) y lo que se bloquea, sin escribir; con confirm:true publica exactamente esa entrada sobre la revisión que dio get_plan_offer. Si la oferta cambió, hay otra versión pendiente, el interruptor está apagado o una campaña o promoción lo impide, regresa el motivo como dato. En la entrada todo precio va en centavos SIN IVA (79900 = $799.00); cada plan puede traer features (códigos de funciones; si falta, conserva las de la vigente). La vista previa dice qué negocios conservan y cuáles pierden cada función; al publicar, trae quiénes ya pagan aparte lo que entró a su plan. Sólo para Avoqado.',
     {
       entrada,
       expectedRevision: z.number().int().min(0).describe('La revisión vigente según get_plan_offer'),
@@ -270,11 +326,15 @@ export function registerPlanOfferTools(server: McpServer, scope: McpScope): void
               preciosNuevosEnStripe: vista.preciosNuevos,
               bloqueos: enPesos(vista.bloqueos),
               negociosQueConservanSuPrecio: vista.conservanSuPrecio,
+              ...(vista.funciones ? { funciones: vista.funciones } : {}),
+              ...(vista.listasQueSeRecompilan ? { listasQueSeRecompilan: vista.listasQueSeRecompilan } : {}),
               ...(avisoDeRevision ? { aviso: avisoDeRevision, revisionVigente: estado.revision } : {}),
             },
             mensaje: `Precio actual → nuevo (pesos MXN): ${lineas.length ? lineas.join('; ') : 'sin cambios de precio'}. Quien ya paga conserva el suyo.${avisoDeRevision ? ` ${avisoDeRevision}` : ''} Vuelve a llamar con confirm: true.`,
           })
         }
+        // Antes de publicar: ¿las funciones de alguna lista cambian frente a la vigente? Si no se puede leer, se avisa por si acaso.
+        const cambianFunciones = await funcionesCambian(oferta)
         const publicada = await publicarVersion(oferta, expectedRevision, scope.staffId)
         await auditMcpWrite(scope, {
           venueId: null,
@@ -283,7 +343,14 @@ export function registerPlanOfferTools(server: McpServer, scope: McpScope): void
           entityId: publicada.versionId,
           data: { number: publicada.number, expectedRevision },
         })
-        return text({ ok: true, publicada })
+        // Ya se publicó: contar lo que ya pagan aparte (el mismo dato que la respuesta del SUPERADMIN) nunca la tumba.
+        const pagadasAparte = await pagadasAparteTrasPublicar(publicada.number).catch(() => undefined)
+        return text({
+          ok: true,
+          publicada,
+          ...(pagadasAparte ? { pagadasAparte } : {}),
+          ...(cambianFunciones ? { avisos: [PDF_DE_LA_PRESENTACION] } : {}),
+        })
       } catch (error) {
         return refusal(error)
       }

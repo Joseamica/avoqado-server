@@ -1,5 +1,6 @@
 import { buildHybridQuote, unusedPaidCredit } from '@/services/launchCampaigns/hybridQuote'
 import { compileHybridPublication } from '@/services/launchCampaigns/hybridOffer.service'
+import { REPARTOS_V1, REPARTO_V1, type Repartos } from '@/services/access/repartoDePlanes'
 
 const terms = {
   currency: 'MXN',
@@ -16,11 +17,12 @@ const bundle = publication('bundle', {
   eligibleFeatureCodes: ['CFDI', 'LOYALTY_PROGRAM', 'PROMOTIONS', 'TABLE_SERVICE'],
 })
 const pro = publication('pro', { kind: 'PLAN', planTier: 'PRO' })
-const input = (lines: any[], existing: any[] = []) => ({
+const input = (lines: any[], existing: any[] = [], repartos: Repartos = REPARTOS_V1) => ({
   lines,
   existing,
   retainedFeatureCodes: [] as string[],
   dropFeatureCodes: [] as string[],
+  repartos,
 })
 
 describe('immutable hybrid quote composition', () => {
@@ -92,6 +94,49 @@ describe('immutable hybrid quote composition', () => {
     expect(buildHybridQuote(input([{ publication: { ...pro, includedFeatureCodes: ['LOYALTY_PROGRAM'] } }])).featureCodes).toEqual([
       'LOYALTY_PROGRAM',
     ])
+  })
+})
+
+// Planes editables F2, Task 12a: «ya tiene» sólo frena renglones SUELTOS; y un suelto nunca se cobra si el plan entrante ya lo
+// trae, por su composición o por la vigente de su plan.
+describe('Task 12a · lo que se compra con la vigente', () => {
+  // v3: CFDI entra a Pro (la composición congelada de la campaña Pro no la trae).
+  const V3: Repartos = {
+    vigente: 3,
+    versiones: [
+      { numero: 1, publicadaEn: null, reparto: REPARTO_V1 },
+      {
+        numero: 3,
+        publicadaEn: new Date(),
+        reparto: { FREE: ['RESERVATIONS'], PRO: [...REPARTO_V1.PRO, 'CFDI'], PREMIUM: REPARTO_V1.PREMIUM },
+      },
+    ],
+  }
+  const cfdi = publication('cfdi', { kind: 'FEATURES', featureCodes: ['CFDI'] })
+
+  it('🔴 una línea de plan nunca se frena por lo que el negocio ya tiene (Gratis con RESERVATIONS por la vigente compra Pro)', () => {
+    expect(pro.includedFeatureCodes).toContain('RESERVATIONS')
+    const quote = buildHybridQuote({ ...input([{ publication: pro }], [], V3), retainedFeatureCodes: ['RESERVATIONS'] })
+    expect(quote.lines[0]).toMatchObject({ planTier: 'PRO' })
+    expect(quote.lines[0].featureCodes).toEqual(pro.includedFeatureCodes)
+  })
+
+  it('🔴 Pro (sin CFDI en su composición, con CFDI en la vigente) y CFDI suelta, en los dos órdenes → nunca se cobra CFDI suelta', () => {
+    expect(pro.includedFeatureCodes).not.toContain('CFDI')
+    for (const lines of [
+      [{ publication: pro }, { publication: cfdi }],
+      [{ publication: cfdi }, { publication: pro }],
+    ])
+      expect(() => buildHybridQuote(input(lines, [], V3))).toThrow(/incluida/i)
+    // Con la v1 (Pro sin CFDI) es un extra legítimo.
+    expect(buildHybridQuote(input([{ publication: pro }, { publication: cfdi }])).total).toBe('759.00')
+  })
+
+  it('un renglón suelto sigue frenado por lo que el negocio ya tiene', () => {
+    const reservations = publication('res', { kind: 'FEATURES', featureCodes: ['RESERVATIONS'] })
+    expect(() => buildHybridQuote({ ...input([{ publication: reservations }], [], V3), retainedFeatureCodes: ['RESERVATIONS'] })).toThrow(
+      /incluida/i,
+    )
   })
 })
 

@@ -17,11 +17,17 @@
 jest.mock('../../../../src/utils/prismaClient', () => ({
   __esModule: true,
   default: {
-    hybridContract: { findFirst: jest.fn().mockResolvedValue(null) },
+    hybridContract: { findFirst: jest.fn().mockResolvedValue(null), groupBy: jest.fn().mockResolvedValue([]) },
     capabilityGrant: { findFirst: jest.fn().mockResolvedValue(null), groupBy: jest.fn().mockResolvedValue([]) },
     venue: { findUnique: jest.fn(), findMany: jest.fn() },
     venueFeature: { findFirst: jest.fn(), findMany: jest.fn() },
   },
+}))
+// Planes editables F2 (Task 10): los portones leen las versiones publicadas; esta suite prueba la regla con la v1.
+jest.mock('../../../../src/services/access/repartosDeLaOferta', () => ({
+  __esModule: true,
+  repartosPublicados: async () => jest.requireActual('../../../../src/services/access/repartoDePlanes').REPARTOS_V1,
+  olvidarRepartos: () => undefined,
 }))
 
 import prisma from '../../../../src/utils/prismaClient'
@@ -89,11 +95,16 @@ describe('Grandfathering inherited from the organization', () => {
   })
 
   it('venuesWithFeatureAccess: entitles the venues whose ORGANIZATION is exempt, and only those', async () => {
-    venueFindMany.mockResolvedValue([
-      { id: 'orgExempt', seatCapExempt: false, status: 'ACTIVE', organization: { seatCapExempt: true } },
-      { id: 'ownExempt', seatCapExempt: true, status: 'ACTIVE', organization: { seatCapExempt: false } },
-      { id: 'plain', seatCapExempt: false, status: 'ACTIVE', organization: { seatCapExempt: false } },
-    ])
+    // La primera lectura es la de exenciones; la del plan (con `OR`, Task 10) no encuentra a nadie con plan.
+    venueFindMany.mockImplementation(async ({ where }: any) =>
+      where.OR
+        ? []
+        : [
+            { id: 'orgExempt', seatCapExempt: false, status: 'ACTIVE', organization: { seatCapExempt: true } },
+            { id: 'ownExempt', seatCapExempt: true, status: 'ACTIVE', organization: { seatCapExempt: false } },
+            { id: 'plain', seatCapExempt: false, status: 'ACTIVE', organization: { seatCapExempt: false } },
+          ],
+    )
 
     const entitled = await venuesWithFeatureAccess(['orgExempt', 'ownExempt', 'plain'], PREMIUM_FEATURE)
 

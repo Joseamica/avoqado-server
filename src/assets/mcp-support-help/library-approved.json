@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-01T21:59:30.865Z",
-  "approvedHash": "32f994ac02a72481eef516b37fb866888f80a007d96d827f7a07719bd7fb367a",
+  "approvedAt": "2026-12-01T23:00:04.639Z",
+  "approvedHash": "ce8c8e10fdcf812f4ebe1f6c4778be6450e958ce6fe6a1e10d5673db4c9ba54a",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -68,7 +68,7 @@
       ]
     },
     "android/clientes/pantalla-del-cliente": {
-      "sha256": "4724d49aa7522a97826b7cb83732a769be5b63e87d62101c08069d015dd2c542",
+      "sha256": "c9bc857efc913b1e47f15f720c626a1e6d73cfc968d52c41e503e9b02dd42787",
       "requiredPermissions": []
     },
     "android/cobro/agregar-propina": {
@@ -263,6 +263,10 @@
     },
     "android/personal/cambiar-de-usuario": {
       "sha256": "18f31fab17d3f205b28b5bd573f945a981149b10515fba7d7eb07210bbce272e",
+      "requiredPermissions": []
+    },
+    "android/personal/checar-en-el-kiosco": {
+      "sha256": "e4f9d77f48feb2e563c0faa5b591e404bd7fa882b6d038c7ef7ea9e7e7a659c6",
       "requiredPermissions": []
     },
     "android/personal/checar-entrada-y-salida": {
@@ -623,7 +627,7 @@
       ]
     },
     "dashboard/equipo/gestionar-miembros": {
-      "sha256": "5b1fec626c48f4528c14ebbf00960aaffcb76fc23916dcd17e963353719a7f6c",
+      "sha256": "e3753d2ddf75b1a3a17ee96039e234ee1fdad1d0ca99ba376ba6eec6f3d47ea5",
       "requiredPermissions": [
         "teams:invite"
       ]
@@ -635,7 +639,7 @@
       ]
     },
     "dashboard/equipo/invitar-persona": {
-      "sha256": "d70d568722cdb510efb8411922a9bf5b4014fb1ac65fc426438a988f9914d27f",
+      "sha256": "d982120acb8f8c1d533a0724c7ad841a2c25b94df2e27dd5d7c2af3fd849e1d4",
       "requiredPermissions": [
         "teams:read",
         "teams:invite"
@@ -1400,7 +1404,7 @@
       ]
     },
     "windows/clientes/pantalla-del-cliente": {
-      "sha256": "6869e1368b581ab8f78499ed1249b0900a06818451c42cd2346f40a41f83f4bc",
+      "sha256": "f9e008c29cffca676d6e4d6c1992451b47dbb3f4576ebc07a6fa37ab1c093052",
       "requiredPermissions": []
     },
     "windows/cobro/agregar-propina": {
@@ -1600,6 +1604,10 @@
     },
     "windows/personal/cambiar-de-usuario": {
       "sha256": "9c70bad55e5bc23ce8902625c09d6edf7222c870211d7b54c5385791e33c177e",
+      "requiredPermissions": []
+    },
+    "windows/personal/checar-en-el-kiosco": {
+      "sha256": "23121e3f55f931b9662a0787e65f4be78bac45d21c779d44e37170247bbf5ebc",
       "requiredPermissions": []
     },
     "windows/personal/checar-entrada-y-salida": {

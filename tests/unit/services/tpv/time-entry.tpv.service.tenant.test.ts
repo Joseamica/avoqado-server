@@ -19,6 +19,7 @@ jest.mock('@/utils/prismaClient', () => {
     },
     timeEntryBreak: { create: jest.fn(), update: jest.fn() },
   }
+  db.$queryRaw = jest.fn() // el candado de la persona (pg_advisory_xact_lock), Codex r8 #36
   db.$transaction = jest.fn(async (ops: unknown) => (typeof ops === 'function' ? ops(db) : Promise.all(ops as Promise<unknown>[])))
   return { __esModule: true, default: db }
 })
@@ -121,6 +122,32 @@ describe('startBreak / endBreak', () => {
 
     await expect(endBreak({ timeEntryId: 'te-1', venueId: 'venue-A' })).rejects.toThrow(/no en descanso/i)
     expect(db.timeEntryBreak.update).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['startBreak', () => startBreak({ timeEntryId: 'te-1', venueId: 'venue-A' }), { id: 'te-1', staffId: 'staff-1', breaks: [] }],
+    [
+      'endBreak',
+      () => endBreak({ timeEntryId: 'te-1', venueId: 'venue-A' }),
+      { id: 'te-1', staffId: 'staff-1', breaks: [{ id: 'br-1', endTime: null }] },
+    ],
+  ])('🔴 Codex r8 #36: %s lee y escribe bajo el candado de la persona (el del POS y el kiosco)', async (_ruta, correr, fila) => {
+    const orden: string[] = []
+    db.$queryRaw.mockImplementation(async (_sql: unknown, valor: unknown) => {
+      if (String(valor ?? '') === 'time-entry-clock-in:staff-1') orden.push('candado de la persona')
+    })
+    db.timeEntry.findFirst.mockImplementation(async () => (orden.push('lee'), fila))
+    db.timeEntry.updateMany.mockImplementation(async () => (orden.push('escribe'), { count: 1 }))
+    db.timeEntryBreak.create.mockResolvedValue({ id: 'br-2' })
+    db.timeEntryBreak.update.mockResolvedValue({ id: 'br-1' })
+    db.timeEntry.findUniqueOrThrow.mockResolvedValue({ id: 'te-1' })
+
+    await correr()
+
+    // La lectura con la que decide (la última) y la escritura van después del candado.
+    expect(orden).toContain('candado de la persona')
+    expect(orden.lastIndexOf('lee')).toBeGreaterThan(orden.indexOf('candado de la persona'))
+    expect(orden.indexOf('escribe')).toBeGreaterThan(orden.lastIndexOf('lee'))
   })
 
   it('regresión: si el cliente SÍ manda staffId, se sigue respetando', async () => {

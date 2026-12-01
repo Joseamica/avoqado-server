@@ -18,11 +18,13 @@ jest.mock('@/services/launchCampaigns/hybridListPrice.service', () => ({
 jest.mock('@/services/launchCampaigns/hybridPlanCatchUp', () => ({
   addPlanFeatureToLivePlanContracts: jest.fn(),
   staleCampaigns: jest.fn().mockResolvedValue([]),
+  exigirPuestaAlDiaPermitida: jest.fn().mockResolvedValue(undefined),
 }))
 
 import prisma from '@/utils/prismaClient'
 import { listPriceBoard } from '@/services/launchCampaigns/hybridListPrice.service'
-import { addPlanFeatureToLivePlanContracts } from '@/services/launchCampaigns/hybridPlanCatchUp'
+import { addPlanFeatureToLivePlanContracts, exigirPuestaAlDiaPermitida } from '@/services/launchCampaigns/hybridPlanCatchUp'
+import { ConflictError } from '@/errors/AppError'
 import { NegativaDeSiembra, PRODUCTO, sembrarFuncionTarjetasDeRegalo } from '../../../scripts/sembrar-funcion-tarjetas-de-regalo'
 
 const db = prisma as any
@@ -53,4 +55,16 @@ describe('las negativas del tablero salen antes de escribir', () => {
     expect(db.feature.upsert).not.toHaveBeenCalled()
     expect(addPlanFeatureToLivePlanContracts).not.toHaveBeenCalled()
   })
+})
+
+it('🔴 Task 12c: con una versión de la oferta CON funciones se niega antes de escribir nada (ni la fila ni el precio)', async () => {
+  jest.mocked(listPriceBoard).mockResolvedValue([{ productKey: PRODUCTO, editable: true, notEditableReason: null }] as never)
+  jest
+    .mocked(exigirPuestaAlDiaPermitida)
+    .mockRejectedValueOnce(new ConflictError('La puesta al día de los contratos de plan ya no se usa.', 'PLAN_OFFER_OWNS_PLAN_FEATURES'))
+  const error = await sembrarFuncionTarjetasDeRegalo(APLICAR, () => undefined).catch(e => e)
+  expect(error).toBeInstanceOf(NegativaDeSiembra)
+  expect(error.message).toMatch(/No se escribió NADA.*ya no se usa/)
+  expect(db.feature.upsert).not.toHaveBeenCalled()
+  expect(addPlanFeatureToLivePlanContracts).not.toHaveBeenCalled()
 })

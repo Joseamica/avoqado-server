@@ -167,6 +167,8 @@ beforeEach(() => {
     latest_invoice: { amount_paid: 1158840 },
     discounts: [],
   })
+  // Task 9: sin versiones publicadas, la compra sin cotización entra con la v1 (`repartosPublicados` las lee de aquí).
+  prismaMock.planOfferVersion.findMany.mockResolvedValue([])
   prismaMock.planOfferPointer.findUnique.mockReset().mockResolvedValue(null)
   prismaMock.onboardingProgress.findUnique.mockResolvedValue({
     id: 'op-1',

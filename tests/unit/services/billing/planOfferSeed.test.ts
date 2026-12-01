@@ -23,6 +23,12 @@ jest.mock('@/services/launchCampaigns/hybridListPrice.service', () => ({
   ...jest.requireActual('@/services/launchCampaigns/hybridListPrice.service'),
   planListCompositionGap: (...args: unknown[]) => mockGap(...args),
 }))
+// F2 Task 8: la caché de los repartos del acceso se tira al sembrar (después de la transacción).
+const mockOlvidar = jest.fn()
+jest.mock('@/services/access/repartosDeLaOferta', () => ({
+  ...jest.requireActual('@/services/access/repartosDeLaOferta'),
+  olvidarRepartos: (...args: unknown[]) => mockOlvidar(...args),
+}))
 
 import {
   resultadoDelSembrado,
@@ -389,6 +395,13 @@ describe('sembrarVersionUno', () => {
     expect(prismaMock.hybridCampaign.findMany.mock.invocationCallOrder[1]).toBeGreaterThan(ultimoCandado)
     expect(prismaMock.planOfferVersion.create.mock.invocationCallOrder[0]).toBeGreaterThan(ultimoCandado)
     expect(Math.max(...mockPricesList.mock.invocationCallOrder)).toBeLessThan(prismaMock.$executeRaw.mock.invocationCallOrder[0])
+  })
+
+  it('F2 Task 8: al sembrar se olvidan los repartos del acceso, después de escribir', async () => {
+    montar()
+    await sembrarVersionUno('staff_super')
+    expect(mockOlvidar).toHaveBeenCalledTimes(1)
+    expect(mockOlvidar.mock.invocationCallOrder[0]).toBeGreaterThan(prismaMock.activityLog.create.mock.invocationCallOrder[0])
   })
 
   it('🔴 la v1 que se escribe pasa planOfferDefinition, publicada con número 1: ofertaVigente la lee y no cambia el camino del cobro', async () => {

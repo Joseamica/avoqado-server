@@ -36,14 +36,23 @@ jest.mock('@/services/access/conflictosDeObligacion.service', () => ({
   avisarConflictoCreado: (...a: unknown[]) => mockAvisar(...a),
 }))
 jest.mock('stripe')
+// Planes editables F2, Task 12a: la regla común lee la vigente (estricta y sin caché) antes de tocar Stripe.
+const mockRepartos = jest.fn()
+jest.mock('@/services/access/repartosDeLaOferta', () => ({
+  repartosPublicados: (...a: unknown[]) => mockRepartos(...a),
+  olvidarRepartos: () => undefined,
+}))
 
 import { autorizarObligacionNueva } from '@/services/access/autorizarObligacionNueva'
+import { REPARTOS_V1, REPARTO_V1, type Repartos } from '@/services/access/repartoDePlanes'
+import { ofertaRota } from '@/services/billing/planOffer'
 
 const crear = jest.fn()
 const correr = (intencion: Parameters<typeof autorizarObligacionNueva>[2] = { tipo: 'PLAN', tier: 'PRO' }) =>
   autorizarObligacionNueva('cven1', 'cus_1', intencion, crear)
 
 beforeEach(() => {
+  mockRepartos.mockReset().mockResolvedValue(REPARTOS_V1)
   mockCustomer.mockReset().mockResolvedValue({ id: 'cus_1', balance: -1000 })
   mockBalanceGuard.mockReset().mockResolvedValue(undefined)
   crear.mockReset().mockResolvedValue('https://checkout.stripe.com/c/pay/cs_nueva')
@@ -344,5 +353,92 @@ describe('hybrid durable admission alongside legacy checkout', () => {
     prismaMock.hybridPurchase.findFirst.mockResolvedValue(null)
     await correr()
     expect(crear).toHaveBeenCalledWith(prismaMock, expect.objectContaining({ vivas: [] }))
+  })
+
+  describe('Task 12a · lo que trae el plan que se compra es la VIGENTE', () => {
+    // v3: INVENTORY_TRACKING entra a Pro y PROMOTIONS sale de Pro.
+    const V3: Repartos = {
+      vigente: 3,
+      versiones: [
+        { numero: 1, publicadaEn: null, reparto: REPARTO_V1 },
+        {
+          numero: 3,
+          publicadaEn: new Date('2026-11-01T00:00:00Z'),
+          reparto: {
+            FREE: [],
+            PRO: [...REPARTO_V1.PRO.filter(c => c !== 'PROMOTIONS'), 'INVENTORY_TRACKING'],
+            PREMIUM: REPARTO_V1.PREMIUM,
+          },
+        },
+      ],
+    }
+
+    it('🔴 un Gratis que paga Inventario aparte y pide Pro (v3) queda frenado: PLAN_ABSORBE_SUELTA, sin crear nada', async () => {
+      mockRepartos.mockResolvedValue(V3)
+      mockInventario.mockResolvedValue({
+        vivas: [{ subscriptionId: 'sub_inv', proyecciones: [{ tipo: 'FUNCION', featureCode: 'INVENTORY_TRACKING' }] }],
+        detalle: {},
+        conCambiosProgramados: [],
+      })
+      await expect(correr({ tipo: 'PLAN', tier: 'PRO' })).rejects.toMatchObject({ statusCode: 409, code: 'PLAN_ABSORBE_SUELTA' })
+      expect(mockRepartos).toHaveBeenCalledWith({ sinCache: true, estricto: true })
+      // El inventario recibe las versiones: lo que da cada plan vivo sale de SU entrada.
+      expect(mockInventario).toHaveBeenCalledWith('cven1', expect.objectContaining({ repartos: V3 }))
+      expect(crear).not.toHaveBeenCalled()
+    })
+
+    it('con la v3 la promoción suelta ya no la absorbe Pro: la compra de Pro sigue', async () => {
+      mockRepartos.mockResolvedValue(V3)
+      mockInventario.mockResolvedValue({
+        vivas: [{ subscriptionId: 'sub_promo', proyecciones: [{ tipo: 'FUNCION', featureCode: 'PROMOTIONS' }] }],
+        detalle: {},
+        conCambiosProgramados: [],
+      })
+      await expect(correr({ tipo: 'PLAN', tier: 'PRO' })).resolves.toBe('https://checkout.stripe.com/c/pay/cs_nueva')
+    })
+
+    it('🔴 Codex b23 #3: una aceptación de Pro v1 con la v3 vigente mide el solape con la v1 — Promociones suelta la absorbe Pro v1', async () => {
+      mockRepartos.mockResolvedValue(V3)
+      mockInventario.mockResolvedValue({
+        vivas: [{ subscriptionId: 'sub_promo', proyecciones: [{ tipo: 'FUNCION', featureCode: 'PROMOTIONS' }] }],
+        detalle: {},
+        conCambiosProgramados: [],
+      })
+      await expect(
+        autorizarObligacionNueva('cven1', 'cus_1', { tipo: 'PLAN', tier: 'PRO' }, crear, { versionDelPlan: 1 }),
+      ).rejects.toMatchObject({ statusCode: 409, code: 'PLAN_ABSORBE_SUELTA' })
+      expect(crear).not.toHaveBeenCalled()
+    })
+
+    it('🔴 Codex b23 r2 #1: una aceptación de Pro v1 con la v3 vigente también cuenta lo que la v3 agregó — Inventario suelto lo absorbe', async () => {
+      // El acceso de una fila pagada da lo de su entrada Y lo que traiga cualquier versión posterior: la compra mide lo mismo.
+      mockRepartos.mockResolvedValue(V3)
+      mockInventario.mockResolvedValue({
+        vivas: [{ subscriptionId: 'sub_inv', proyecciones: [{ tipo: 'FUNCION', featureCode: 'INVENTORY_TRACKING' }] }],
+        detalle: {},
+        conCambiosProgramados: [],
+      })
+      await expect(
+        autorizarObligacionNueva('cven1', 'cus_1', { tipo: 'PLAN', tier: 'PRO' }, crear, { versionDelPlan: 1 }),
+      ).rejects.toMatchObject({ statusCode: 409, code: 'PLAN_ABSORBE_SUELTA' })
+      expect(crear).not.toHaveBeenCalled()
+    })
+
+    it('🔴 Codex b23 #3: la versión cotizada no está publicada → 503 PLAN_NOT_CONFIGURED antes de tocar Stripe', async () => {
+      mockRepartos.mockResolvedValue(V3)
+      await expect(
+        autorizarObligacionNueva('cven1', 'cus_1', { tipo: 'PLAN', tier: 'PRO' }, crear, { versionDelPlan: 2 }),
+      ).rejects.toMatchObject({ statusCode: 503, code: 'PLAN_NOT_CONFIGURED' })
+      expect(mockListSessions).not.toHaveBeenCalled()
+      expect(crear).not.toHaveBeenCalled()
+    })
+
+    it('🔴 con la vigente dañada → 503 PLAN_NOT_CONFIGURED antes de tocar Stripe', async () => {
+      mockRepartos.mockRejectedValue(ofertaRota('ver_rota', 'prueba'))
+      await expect(correr()).rejects.toMatchObject({ statusCode: 503, code: 'PLAN_NOT_CONFIGURED' })
+      expect(mockListSessions).not.toHaveBeenCalled()
+      expect(mockExpire).not.toHaveBeenCalled()
+      expect(crear).not.toHaveBeenCalled()
+    })
   })
 })

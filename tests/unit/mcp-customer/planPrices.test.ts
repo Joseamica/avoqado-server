@@ -99,4 +99,20 @@ describe('plan_prices', () => {
       await server.close()
     }
   })
+
+  it('trae las funciones de cada plan con su nombre en español (la v1: Gratis sin ninguna)', async () => {
+    const { client, server } = await conectar()
+    try {
+      const out = JSON.parse(((await client.callTool({ name: 'plan_prices', arguments: {} })).content as Array<{ text: string }>)[0].text)
+      const funciones = (tier: string) =>
+        out.plans.find((p: { tier: string }) => p.tier === tier).funciones as Array<{ code: string; nombre: string }>
+      expect(funciones('FREE')).toEqual([])
+      expect(funciones('PRO').length).toBeGreaterThan(0)
+      expect(funciones('PRO')[0]).toEqual({ code: expect.any(String), nombre: expect.any(String) })
+      expect(funciones('PREMIUM').length).toBeGreaterThanOrEqual(funciones('PRO').length)
+    } finally {
+      await client.close()
+      await server.close()
+    }
+  })
 })

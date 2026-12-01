@@ -40,6 +40,8 @@ jest.mock('@/services/launchCampaigns/hybridPriceRule', () => ({
   promotionsBrokenByList: (...a: unknown[]) => mockRotas(...a),
   assertPriceRuleForList: (...a: unknown[]) => mockRegla(...a),
 }))
+// Task 7: las funciones editables, prendidas sólo en esta suite.
+jest.mock('@/services/billing/funcionesListas', () => ({ FUNCIONES_EDITABLES_LISTAS: true }))
 /** `cache`: lo que contesta la lectura con caché; `real`: la fila (lo que lee una transacción). */
 const interruptor = { cache: true, real: true }
 const lecturasDelInterruptor: Array<{ opciones: Record<string, unknown>; candados: string[] }> = []
@@ -55,9 +57,22 @@ let mockCandadosDe: (tx: object) => string[] = () => []
 // Task 8: el intento inmediato del renombre en Stripe (el job propio se prueba en su suite).
 const mockRunNow = jest.fn()
 jest.mock('@/jobs/plan-offer-rename.job', () => ({ planOfferRenameJob: { runNow: (...a: unknown[]) => mockRunNow(...a) } }))
+// F2 Task 8: la caché de los repartos del acceso se tira al publicar (después del commit).
+const mockOlvidar = jest.fn()
+jest.mock('@/services/access/repartosDeLaOferta', () => ({
+  ...jest.requireActual('@/services/access/repartosDeLaOferta'),
+  olvidarRepartos: (...a: unknown[]) => mockOlvidar(...a),
+}))
+// F2 Task 13: lo que lee negocios (acceso efectivo y Stripe) tiene su prueba contra Postgres
+// (plan-offer.vista-previa-funciones.integration); aquí se simula y se prueba el cableado de la vista previa.
+const mockImpacto = jest.fn()
+jest.mock('@/services/billing/planOfferImpacto', () => ({
+  ...jest.requireActual('@/services/billing/planOfferImpacto'),
+  impactoEnLosNegocios: (...a: unknown[]) => mockImpacto(...a),
+}))
 
 import logger from '@/config/logger'
-import { ofertaVigente, tomarCandadoDeLaOferta } from '@/services/billing/planOffer'
+import { ofertaVigente, repartoDeDefinicion, tomarCandadoDeLaOferta } from '@/services/billing/planOffer'
 import {
   descartarPublicacion,
   estadoDeLaOferta,
@@ -66,8 +81,12 @@ import {
   reintentarPublicacion,
   vistaPreviaDeLaOferta,
 } from '@/services/billing/planOfferPublisher'
+import { CUESTAN_A_AVOQADO, TOPE_DE_PROMOCIONES } from '@/services/billing/planOfferPreview'
+import { CODIGOS_EDITABLES, REPARTO_V1 } from '@/services/access/repartoDePlanes'
+import { TOPE_DE_VERSIONES } from '@/services/access/repartosDeLaOferta'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { crearBaseDePrueba, pausa, vueltas, type BaseDePrueba } from '@tests/__helpers__/planOfferFakeDb'
+import { compileHybridPublication } from '@/services/launchCampaigns/hybridOffer.service'
 import { definicionDeLaListaDelPlan, idsDeLaVersion, versionUno } from '@tests/__helpers__/planOfferFixtures'
 
 let base: BaseDePrueba
@@ -143,6 +162,8 @@ function sembrarHoy() {
       version: 2,
       name: `Plan ${tier === 'PRO' ? 'Pro' : 'Premium'}`,
       definition: definicionDeLaListaDelPlan(tier, precio),
+      // La composición que congeló la siembra (la regla de la v1), como la de una lista real.
+      includedFeatureCodes: compileHybridPublication(definicionDeLaListaDelPlan(tier, precio)).includedFeatureCodes,
       stripePriceId: `price_h_${sufijo}`,
       stripeProductId: `prod_h_${sufijo}`,
     })
@@ -219,6 +240,7 @@ beforeEach(() => {
   mockRotas.mockReset().mockResolvedValue([])
   mockRegla.mockReset().mockResolvedValue(undefined)
   mockRunNow.mockReset().mockResolvedValue(null)
+  mockImpacto.mockReset().mockResolvedValue({ conservan: [], pierden: [], pagadasAparte: [] })
 })
 
 afterEach(() => {
@@ -339,6 +361,137 @@ describe('campañas y promociones', () => {
     expect(base.tablas.planOfferVersion.size).toBe(1)
     expect(puntero().revision).toBe(1)
     expect((await vistaPreviaDeLaOferta(entrada({ PRO: PRO_MENSUAL_NUEVO }))).bloqueos.campanas).toEqual([campana])
+  })
+
+  describe('quitar funciones (Task 7)', () => {
+    const sinPromotions = async () => {
+      const v = await ofertaVigente()
+      const pro = repartoDeDefinicion(v.definition).PRO
+      expect(pro).toContain('PROMOTIONS')
+      return entrada({ PRO: { features: pro.filter(c => c !== 'PROMOTIONS') } as any })
+    }
+
+    it('quitar PROMOTIONS de Pro trae el cambio features y se publica (no es PLAN_OFFER_UNCHANGED)', async () => {
+      const e = await sinPromotions()
+      const cambios = (await vistaPreviaDeLaOferta(e)).cambios
+      expect(cambios).toEqual([
+        expect.objectContaining({ plan: 'PRO', campo: 'features', despues: expect.not.arrayContaining(['PROMOTIONS']) }),
+      ])
+      await expect(publicarVersion(e, 1, STAFF)).resolves.toMatchObject({ number: 2 })
+    })
+
+    const promocionDePlan = (tier: 'PRO' | 'PREMIUM', incluye: string[], id = 'promo_pro', extra: Record<string, unknown> = {}) => {
+      base.sembrar('hybridCampaign', {
+        id,
+        purpose: 'PROMOTION',
+        code: `C_${id}`,
+        slug: id,
+        name: `Promo ${id}`,
+        status: 'ACTIVE',
+        endsAt: new Date(Date.now() + 86400000),
+        currentPublicationId: `pub_${id}`,
+        ...extra,
+      })
+      base.sembrar('hybridOfferPublication', {
+        id: `pub_${id}`,
+        campaignId: id,
+        version: 1,
+        name: `Promo ${id}`,
+        definition: { kind: 'PLAN', planTier: tier },
+        includedFeatureCodes: incluye,
+      })
+    }
+
+    it('una promoción híbrida ACTIVE de Pro cuya composición trae PROMOTIONS → bloquea con FUNCIONES_QUITADAS', async () => {
+      promocionDePlan('PRO', ['PROMOTIONS', 'RESERVATIONS'])
+      const e = await sinPromotions()
+      expect((await vistaPreviaDeLaOferta(e)).bloqueos.campanas).toEqual([
+        { id: 'promo_pro', code: 'C_promo_pro', name: 'Promo promo_pro', planTier: 'PRO' },
+      ])
+      await expect(publicarVersion(e, 1, STAFF)).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'PLAN_PRICE_BLOCKED_BY_CAMPAIGNS',
+        details: { motivo: 'FUNCIONES_QUITADAS', campaigns: [expect.objectContaining({ id: 'promo_pro', motivo: 'FUNCIONES_QUITADAS' })] },
+      })
+      expect(llamadasAStripe()).toBe(0)
+    })
+
+    it('una promoción de Pro cuya composición no trae lo quitado, una de Premium, una vencida o pausada → no bloquean', async () => {
+      promocionDePlan('PRO', ['RESERVATIONS'], 'promo_otra')
+      promocionDePlan('PREMIUM', ['PROMOTIONS'], 'promo_premium')
+      promocionDePlan('PRO', ['PROMOTIONS'], 'promo_vencida', { endsAt: new Date(Date.now() - 1000) })
+      promocionDePlan('PRO', ['PROMOTIONS'], 'promo_pausada', { status: 'PAUSED' })
+      expect((await vistaPreviaDeLaOferta(await sinPromotions())).bloqueos.campanas).toEqual([])
+    })
+
+    it('con más promociones activas que el tope, quitar funciones se rechaza (no se trunca en silencio)', async () => {
+      for (let i = 0; i <= TOPE_DE_PROMOCIONES; i++) promocionDePlan('PREMIUM', [], `promo_n${i}`)
+      await expect(vistaPreviaDeLaOferta(await sinPromotions())).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'PLAN_OFFER_TOO_MANY_PROMOTIONS',
+      })
+      await expect(publicarVersion(await sinPromotions(), 1, STAFF)).rejects.toMatchObject({ code: 'PLAN_OFFER_TOO_MANY_PROMOTIONS' })
+      expect(llamadasAStripe()).toBe(0)
+    })
+
+    it('una LaunchCampaign de Pro no frena una publicación que sólo quita funciones', async () => {
+      campanaActiva('PRO')
+      const e = await sinPromotions()
+      expect((await vistaPreviaDeLaOferta(e)).bloqueos.campanas).toEqual([])
+      await expect(publicarVersion(e, 1, STAFF)).resolves.toMatchObject({ number: 2 })
+    })
+
+    it('agregar una función no bloquea aunque haya promoción', async () => {
+      promocionDePlan('PRO', ['PROMOTIONS'])
+      const v = await ofertaVigente()
+      const pro = repartoDeDefinicion(v.definition).PRO
+      const libre = repartoDeDefinicion(v.definition).PREMIUM.find(c => !pro.includes(c))!
+      const e = entrada({ PRO: { features: [...pro, libre] } as any })
+      expect((await vistaPreviaDeLaOferta(e)).bloqueos.campanas).toEqual([])
+    })
+  })
+
+  describe('Task 12c: la lista PLAN:* se compila con el reparto de la versión y sus precios se anuncian (Ruling 6)', () => {
+    /** La v3 de la prueba: INVENTORY_TRACKING entra a Pro y PROMOTIONS sale de Pro; Premium igual. */
+    const v3 = async () => {
+      const pro = repartoDeDefinicion((await ofertaVigente()).definition).PRO
+      return entrada({ PRO: { features: [...pro.filter(c => c !== 'PROMOTIONS'), 'INVENTORY_TRACKING'] } as any })
+    }
+
+    it('🔴 PLAN:PRO de la v3 trae INVENTORY_TRACKING y no PROMOTIONS; la publicada no se edita y Premium se reusa', async () => {
+      const antes = { ...base.fila('hybridOfferPublication', 'pub_pro')! }
+      const r = await publicarVersion(await v3(), 1, STAFF)
+
+      const ligadas = version(r.versionId).hybridPublicationIds
+      expect(ligadas.PREMIUM).toBe('pub_premium')
+      expect(ligadas.PRO).not.toBe('pub_pro')
+      const nueva = base.fila('hybridOfferPublication', ligadas.PRO)!
+      expect(nueva.includedFeatureCodes).toContain('INVENTORY_TRACKING')
+      expect(nueva.includedFeatureCodes).not.toContain('PROMOTIONS')
+      expect(nueva.includedFeatureCodes).toEqual([...nueva.includedFeatureCodes].sort())
+      // Recompilar es crear otra publicación y apuntar a ella: la que estaba en venta queda idéntica.
+      expect(base.fila('hybridOfferPublication', 'pub_pro')).toEqual(antes)
+      expect(lista('PRO')).toMatchObject({ currentPublicationId: ligadas.PRO, pendingPublicationId: null })
+      expect(lista('PREMIUM')).toMatchObject({ currentPublicationId: 'pub_premium', pendingPublicationId: null })
+      // Ninguna ranura del plan cambió de precio; sólo la lista recompilada pidió su precio a Stripe (fuera del candado).
+      expect(stripeCreate).not.toHaveBeenCalled()
+      expect(mockEnsure.mock.calls.map(([id]) => id)).toEqual([ligadas.PRO])
+    })
+
+    it('🔴 Ruling 6: preciosNuevos anuncia el precio de la lista que se recompila y coincide con lo que publicar crea', async () => {
+      expect((await vistaPreviaDeLaOferta(await v3())).preciosNuevos).toEqual(['PRO:monthly'])
+      // Sin cambios que toquen las listas (sólo días de prueba): nada que anunciar.
+      expect((await vistaPreviaDeLaOferta(entrada({ PRO: { trialDays: 14 } }))).preciosNuevos).toEqual([])
+      // El nombre del plan también recompila su lista (`Plan <nombre>`): se anuncia.
+      expect((await vistaPreviaDeLaOferta(entrada({ PREMIUM: { displayName: 'Premium Plus' } }))).preciosNuevos).toEqual([
+        'PREMIUM:monthly',
+      ])
+
+      const r = await publicarVersion(await v3(), 1, STAFF)
+      // Lo que se creó en Stripe: el precio de UNA lista, la de Pro; ninguna ranura del plan.
+      expect(stripeCreate).not.toHaveBeenCalled()
+      expect(mockEnsure.mock.calls.map(([id]) => id)).toEqual([version(r.versionId).hybridPublicationIds.PRO])
+    })
   })
 
   it('cambiar sólo el anual de Pro con una campaña ACTIVE de Pro sí se publica', async () => {
@@ -640,6 +793,38 @@ describe('las listas híbridas y el movimiento', () => {
     expect(movimiento).toEqual(['plan-offer-publish', 'precio:PLAN:PREMIUM', 'precio:PLAN:PRO'])
     const ultima = lecturasDelInterruptor[lecturasDelInterruptor.length - 1]
     expect(ultima).toEqual({ opciones: { sinCache: true, db: 'tx' }, candados: movimiento })
+  })
+
+  describe('Codex b23 #8: el tope de versiones que el acceso puede leer', () => {
+    const numerar = (number: number) => base.tablas.planOfferVersion.set('cv1', { ...base.tablas.planOfferVersion.get('cv1')!, number })
+
+    it('🔴 con la 1,000 vigente, publicar la 1,001 → 409 PLAN_OFFER_VERSION_LIMIT sin crear la versión ni tocar Stripe', async () => {
+      numerar(TOPE_DE_VERSIONES)
+      await expect(publicarVersion(entrada({ PRO: PRO_MENSUAL_NUEVO }), 1, STAFF)).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'PLAN_OFFER_VERSION_LIMIT',
+      })
+      expect(base.tablas.planOfferVersion.size).toBe(1)
+      expect(puntero()).toMatchObject({ currentVersionId: 'cv1', pendingVersionId: null })
+      expect(stripeCreate).not.toHaveBeenCalled()
+      expect(mockEnsure).not.toHaveBeenCalled()
+    })
+
+    it('🔴 el movimiento también lo niega (en la transacción que numera): la pendiente sigue PREPARING y la vigente no cambia', async () => {
+      numerar(TOPE_DE_VERSIONES - 1)
+      const pendiente = await publicacionAtorada()
+      numerar(TOPE_DE_VERSIONES)
+      await expect(reintentarPublicacion(pendiente, STAFF)).rejects.toMatchObject({ statusCode: 409, code: 'PLAN_OFFER_VERSION_LIMIT' })
+      expect(version(pendiente)).toMatchObject({ status: 'PREPARING', number: null })
+      expect(puntero()).toMatchObject({ currentVersionId: 'cv1', pendingVersionId: pendiente })
+    })
+  })
+
+  it('F2 Task 8: al publicar se olvidan los repartos del acceso, con el puntero ya en la versión nueva', async () => {
+    const vistos: string[] = []
+    mockOlvidar.mockImplementation(() => vistos.push(puntero().currentVersionId))
+    const r = await publicarVersion(entrada({ PRO: PRO_MENSUAL_NUEVO }), 1, STAFF)
+    expect(vistos).toEqual([r.versionId])
   })
 
   it('🔴 el movimiento lee el interruptor con la transacción que tomó plan-offer-publish (no con la caché)', async () => {
@@ -947,6 +1132,7 @@ describe('estadoDeLaOferta', () => {
         versionId: 'cv1',
         definition: versionUno(),
         entrada: entrada(),
+        reparto: repartoDeDefinicion(versionUno()),
         publishedAt: new Date('2026-11-25T12:00:00Z'),
         publishedById: 'staff_semilla',
       },
@@ -955,13 +1141,43 @@ describe('estadoDeLaOferta', () => {
         definition: expect.objectContaining({
           PRO: expect.objectContaining({ monthly: { netCents: 79900, grossCents: 92684, stripePriceId: null } }),
         }),
+        reparto: expect.objectContaining({ FREE: expect.any(Array), PRO: expect.any(Array), PREMIUM: expect.any(Array) }),
         creadaAt: expect.any(Date),
         preparacion: expect.objectContaining({ ultimoError: expect.objectContaining({ etapa: 'PRECIO' }) }),
       },
       interruptor: { prendido: true, desde: null, actualizadoPor: null, faltan: [] },
       nombresEnStripe: { PRO: 'pendiente' },
       destinatarios: [],
+      funcionesEditables: expect.any(Array),
     })
+  })
+
+  it('F2 Task 13: funcionesEditables trae cada editable con nombre, categoría, si le cuesta a Avoqado, precio suelto y dependencias', async () => {
+    base.sembrar('hybridCampaign', {
+      id: 'list_reservas',
+      purpose: 'LIST',
+      listProductKey: 'FEATURE:RESERVATIONS',
+      status: 'ACTIVE',
+      currentPublicationId: 'pub_reservas',
+    })
+    base.sembrar('hybridCampaign', {
+      id: 'list_lealtad',
+      purpose: 'LIST',
+      listProductKey: 'FEATURE:LOYALTY_PROGRAM',
+      status: 'PAUSED',
+      currentPublicationId: 'pub_lealtad',
+    })
+    const { funcionesEditables } = await estadoDeLaOferta()
+    expect(funcionesEditables.map(f => f.code)).toEqual([...CODIGOS_EDITABLES])
+    const de = (code: string) => funcionesEditables.find(f => f.code === code)!
+    expect(de('RESERVATIONS')).toMatchObject({ precioSuelto: true, leCuestaAAvoqado: false, dependeDe: [] })
+    // Pausada no está en venta.
+    expect(de('LOYALTY_PROGRAM').precioSuelto).toBe(false)
+    expect(de('AGGREGATOR_PASSES').dependeDe).toEqual(['RESERVATIONS'])
+    // La lista explícita y la categoría `ai`.
+    for (const code of CUESTAN_A_AVOQADO) expect(de(code).leCuestaAAvoqado).toBe(true)
+    for (const f of funcionesEditables.filter(x => x.category === 'ai')) expect(f.leCuestaAAvoqado).toBe(true)
+    expect(de('CFDI')).toMatchObject({ name: expect.any(String), category: expect.any(String) })
   })
 
   it('M7: la pendiente se lee en la misma consulta del puntero; una que ya no está PREPARING sale como null', async () => {
@@ -983,6 +1199,23 @@ describe('estadoDeLaOferta', () => {
       where: { id: 'default' },
       select: { avisosDelAltaCorreos: true },
     })
+  })
+
+  it('reparto: sin listas guardadas es la lista de fábrica y la entrada no lleva features; con listas guardadas son esas listas', async () => {
+    const sin = await estadoDeLaOferta()
+    expect(sin.vigente.reparto).toEqual(REPARTO_V1)
+    expect((sin.vigente.entrada.PRO as { features?: unknown }).features).toBeUndefined()
+
+    const propias = { FREE: ['CHATBOT'], PRO: ['CHATBOT', 'INVENTORY_TRACKING'], PREMIUM: ['CHATBOT', 'INVENTORY_TRACKING', 'CFDI'] }
+    const v1 = versionUno()
+    const guardada = {
+      ...v1,
+      FREE: { ...v1.FREE, features: propias.FREE },
+      PRO: { ...v1.PRO, features: propias.PRO },
+      PREMIUM: { ...v1.PREMIUM, features: propias.PREMIUM },
+    } as any
+    base.tablas.planOfferVersion.set('cv1', { ...base.tablas.planOfferVersion.get('cv1'), definition: guardada })
+    expect((await estadoDeLaOferta()).vigente.reparto).toEqual(propias)
   })
 
   it('sin versiones: el respaldo con número 1 y revisión 0', async () => {
@@ -1057,3 +1290,101 @@ function sembrarHoyDeNuevo() {
   for (const tabla of Object.values(base.tablas)) tabla.clear()
   sembrarHoy()
 }
+
+describe('F2 Task 13: la vista previa de las funciones', () => {
+  /** INVENTORY_TRACKING entra a Pro y PROMOTIONS sale de Pro (sólo funciones). */
+  const soloFunciones = () =>
+    entrada({ PRO: { features: [...REPARTO_V1.PRO.filter(c => c !== 'PROMOTIONS'), 'INVENTORY_TRACKING'] } as any })
+  /** RESERVATIONS y GOOGLE_REVIEW_REDIRECT a Gratis (ya están en Pro y Premium). */
+  const aGratis = (...codes: string[]) => entrada({ FREE: { displayName: 'Gratis', features: codes } as any })
+
+  it('sin cambios o sólo de precio: ni `funciones` ni `listasQueSeRecompilan`, y no se leen negocios', async () => {
+    for (const e of [entrada(), entrada({ PRO: PRO_MENSUAL_NUEVO })]) {
+      const vista = await vistaPreviaDeLaOferta(e)
+      expect(vista).not.toHaveProperty('funciones')
+      expect(vista).not.toHaveProperty('listasQueSeRecompilan')
+    }
+    // El precio de Pro sí recompila su lista: se sigue anunciando en preciosNuevos, como antes.
+    expect((await vistaPreviaDeLaOferta(entrada({ PRO: PRO_MENSUAL_NUEVO }))).preciosNuevos).toEqual(['PRO:monthly'])
+    expect(mockImpacto).not.toHaveBeenCalled()
+  })
+
+  it('🔴 Ruling de 12c: sólo funciones → una lista que se recompila con lo que entra y sale; preciosNuevos igual que antes', async () => {
+    const vista = await vistaPreviaDeLaOferta(soloFunciones())
+    expect(vista.listasQueSeRecompilan).toEqual([{ plan: 'PRO', motivo: { entran: ['INVENTORY_TRACKING'], salen: ['PROMOTIONS'] } }])
+    expect(vista.preciosNuevos).toEqual(['PRO:monthly'])
+    // Precio y funciones a la vez: la lista sale con su motivo y el precio del plan sigue en preciosNuevos.
+    const ambos = await vistaPreviaDeLaOferta(
+      entrada({ PRO: { ...PRO_MENSUAL_NUEVO, features: [...REPARTO_V1.PRO, 'INVENTORY_TRACKING'] } as any }),
+    )
+    expect(ambos.listasQueSeRecompilan).toEqual([{ plan: 'PRO', motivo: { entran: ['INVENTORY_TRACKING'], salen: [] } }])
+    expect(ambos.preciosNuevos).toEqual(['PRO:monthly'])
+  })
+
+  it('con funciones que cambian: porPlan, sinPlan, destacadas que se mueven y lo que leyó de los negocios', async () => {
+    mockImpacto.mockResolvedValue({
+      conservan: [{ plan: 'PRO', code: 'PROMOTIONS', negocios: 12 }],
+      pierden: [{ plan: 'PRO', code: 'PROMOTIONS', negocios: 3 }],
+      pagadasAparte: [{ code: 'INVENTORY_TRACKING', plan: 'PRO', total: 1, negocios: [{ venueId: 'v1', nombre: 'Un negocio' }] }],
+    })
+    const vista = await vistaPreviaDeLaOferta(soloFunciones())
+    const porPlan = [{ plan: 'PRO', gana: ['INVENTORY_TRACKING'], pierde: ['PROMOTIONS'] }]
+    expect(vista.funciones).toMatchObject({
+      porPlan,
+      conservan: [{ plan: 'PRO', code: 'PROMOTIONS', negocios: 12 }],
+      pierden: [{ plan: 'PRO', code: 'PROMOTIONS', negocios: 3 }],
+      pagadasAparte: [{ code: 'INVENTORY_TRACKING', plan: 'PRO', total: 1 }],
+      sinPlan: [],
+    })
+    expect(vista.funciones?.destacadasQueSeMueven).toEqual(
+      expect.arrayContaining([
+        { giro: 'restaurants', code: 'PROMOTIONS', de: 'PRO', a: 'PREMIUM' },
+        { giro: 'restaurants', code: 'INVENTORY_TRACKING', de: 'PREMIUM', a: 'PRO' },
+      ]),
+    )
+    expect(vista.funciones).not.toHaveProperty('basicoDejaDeVenderse')
+    // Recibe sólo los planes que cambian y el reparto de la entrada.
+    expect(mockImpacto).toHaveBeenCalledWith(porPlan, expect.objectContaining({ PRO: expect.arrayContaining(['INVENTORY_TRACKING']) }))
+    // Nada se escribió.
+    expect(base.llamadas.filter(l => ['create', 'update', 'updateMany'].includes(l.metodo))).toEqual([])
+  })
+
+  it('🔴 Ruling de 12a: lo que entra a Gratis y trae el Básico en venta avisa que el Básico ya no se podrá vender a un Gratis', async () => {
+    // Sin Básico en venta: no hay aviso.
+    expect((await vistaPreviaDeLaOferta(aGratis('RESERVATIONS'))).funciones).not.toHaveProperty('basicoDejaDeVenderse')
+
+    base.sembrar('hybridCampaign', {
+      id: 'list_basico',
+      purpose: 'LIST',
+      listProductKey: 'PLAN:BASICO',
+      slug: 'plan-basico',
+      status: 'ACTIVE',
+      currentPublicationId: 'pub_basico',
+    })
+    base.sembrar('hybridOfferPublication', {
+      id: 'pub_basico',
+      campaignId: 'list_basico',
+      name: 'Plan Básico',
+      definition: {
+        schemaVersion: 1,
+        kind: 'FEATURES',
+        basicPlan: true,
+        featureCodes: ['LOYALTY_PROGRAM', 'RESERVATIONS'],
+        terms: {
+          currency: 'MXN',
+          interval: 'MONTHLY',
+          price: 499,
+          taxIncluded: true,
+          promotionCycles: null,
+          renewal: { kind: 'SAME_PRICE' },
+        },
+      },
+      includedFeatureCodes: ['LOYALTY_PROGRAM', 'RESERVATIONS'],
+    })
+    const vista = await vistaPreviaDeLaOferta(aGratis('GOOGLE_REVIEW_REDIRECT', 'RESERVATIONS'))
+    expect(vista.funciones?.porPlan).toEqual([{ plan: 'FREE', gana: ['GOOGLE_REVIEW_REDIRECT', 'RESERVATIONS'], pierde: [] }])
+    expect(vista.funciones?.basicoDejaDeVenderse).toEqual({ codes: ['RESERVATIONS'] })
+    // Lo que entra a Gratis y el Básico no trae: sin aviso.
+    expect((await vistaPreviaDeLaOferta(aGratis('GOOGLE_REVIEW_REDIRECT'))).funciones).not.toHaveProperty('basicoDejaDeVenderse')
+  })
+})

@@ -28,6 +28,7 @@ import logger from '../../config/logger'
 import { STANDARD_PLAN_GROSS_CENTS } from '../access/planPricing.constants'
 import { stripe, planLookupKey, type PlanTierCode } from '../stripe.service'
 import { planListCompositionGap } from '../launchCampaigns/hybridListPrice.service'
+import { olvidarRepartos } from '../access/repartosDeLaOferta'
 import { hybridOfferDefinition } from '../launchCampaigns/hybridOffer.schema'
 import { lockProducts, priceTransaction } from '../launchCampaigns/hybridProduct'
 import {
@@ -438,6 +439,8 @@ export async function sembrarVersionUno(
     })
     return { resultado: 'CREATE', versionId: version.id }
   })
+  // Después de la transacción: el acceso de este proceso lee la v1 sembrada en la siguiente lectura.
+  olvidarRepartos()
 
   if (hecho.resultado === 'EXISTS') return { resultado: 'EXISTS', versionId: null, reporte: { ...reporte, resultado: 'EXISTS' } }
   if (hecho.resultado === 'MISMATCH') {

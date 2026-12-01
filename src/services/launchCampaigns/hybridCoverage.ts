@@ -1,12 +1,16 @@
 import { FEATURE_CATALOG } from '@/config/featureCatalog'
 import { PAID_PLAN_TIER_CODES } from '@/services/access/basePlan.service'
 import type { InventarioDeObligaciones } from '@/services/access/inventarioDeObligaciones'
+import { codigosDelPlan, versionEn, type BaseTier, type Repartos } from '@/services/access/repartoDePlanes'
 import type { Proyeccion } from '@/services/access/obligacionesDeCobro'
 import { assertDependencyTerms, type CoverageItem } from './hybridDependencies'
 import { hybridOfferDefinition, type HybridOfferDefinition } from './hybridOffer.schema'
 import { planIncludes } from './hybridOffer.service'
 
-/** The functions a live obligation sells. A classic plan brings what a published plan of its tier brings. */
+/**
+ * The functions a live obligation sells. A classic plan carries what it gives with ITS entry when the inventory was read with the
+ * offer versions (`featureCodes`, Task 12, every purchase path); without them, what a published plan of its tier brings (the v1 rule).
+ */
 export const projectionCodes = (projection: Proyeccion): string[] => {
   if (projection.tipo === 'FUNCION') return [projection.featureCode]
   if (projection.tipo === 'PAQUETE') return projection.featureCodes
@@ -86,11 +90,22 @@ export interface RetainedSources {
     featureCodes: string[]
     startsAt: Date
     cancelAt: Date | null
+    /** A plan contract also gets what the vigente of its plan brings (rule 6), from the version it was created under. */
+    planTier?: string | null
+    createdAt?: Date
     publication: { definition: unknown }
   }>
   /** Active, not suspended VenueFeature rows outside the replaced subscriptions (plan rows included). */
-  legacy: Array<{ stripeSubscriptionId: string | null; endDate: Date | null; feature: { code: string } }>
+  legacy: Array<{
+    stripeSubscriptionId: string | null
+    endDate: Date | null
+    /** A paid plan row's entry version (null = 1). */
+    planOfferVersionNumber?: number | null
+    feature: { code: string }
+  }>
   grants: Array<{ featureCode: string; endsAt: Date; contractId: string | null }>
+  /** The offer versions (Task 12): what each plan gives is `elPlanIncluye`, and the vigente's free plan covers on its own. */
+  repartos: Repartos
 }
 
 /**
@@ -107,7 +122,23 @@ export function retainedCoverage(sources: RetainedSources): CoverageItem[] {
     earliest(contract.cancelAt, endOfPromotion(hybridOfferDefinition.parse(contract.publication.definition).terms, contract.startsAt))
   const retained = (source: string) => ({ kind: 'RETAINED' as const, source })
   const kept = sources.inventory.vivas.filter(source => !sources.replaceSubscriptionIds.includes(source.subscriptionId))
+  const r = sources.repartos
+  const tierOf = (planTier: string | null | undefined): BaseTier | null => (planTier === 'PRO' || planTier === 'PREMIUM' ? planTier : null)
   return [
+    // What the vigente gives every venue (its free plan) is a source on its own, with no end (Codex r4 N2).
+    ...codigosDelPlan({ legacy: [], campana: [], pagadas: [] }, r).map(featureCode => ({
+      featureCode,
+      endsAt: null,
+      unit: retained('plan'),
+    })),
+    // A kept plan contract: what the vigente of its plan brings beyond its frozen composition (rule 6), within the contract's limits.
+    ...sources.contracts.flatMap(contract => {
+      const tier = tierOf(contract.planTier)
+      if (!tier || !contract.createdAt) return []
+      const plan = { legacy: [], campana: [tier], pagadas: [{ tier, entrada: versionEn(r, contract.createdAt) }] }
+      const endsAt = earliest(subscriptionEnd(contract.stripeSubscriptionId), contractEnd(contract))
+      return codigosDelPlan(plan, r).map(featureCode => ({ featureCode, endsAt, unit: retained(contract.stripeSubscriptionId) }))
+    }),
     ...kept.flatMap(source => {
       const contracts = sources.contracts.filter(contract => contract.stripeSubscriptionId === source.subscriptionId)
       return [...new Set(source.proyecciones.flatMap(projectionCodes))].map(featureCode => {
@@ -121,8 +152,17 @@ export function retainedCoverage(sources: RetainedSources): CoverageItem[] {
     }),
     ...sources.legacy.flatMap(row => {
       const code = row.feature.code
+      const tier: BaseTier = code === 'PLAN_PREMIUM' ? 'PREMIUM' : 'PRO'
+      // A plan row gives what `elPlanIncluye` says for it: the vigente of its plan and, if paid, what it keeps from its entry.
       const codes = (PAID_PLAN_TIER_CODES as readonly string[]).includes(code)
-        ? projectionCodes({ tipo: 'PLAN', tier: code === 'PLAN_PREMIUM' ? 'PREMIUM' : 'PRO' })
+        ? codigosDelPlan(
+            {
+              legacy: [tier],
+              campana: [],
+              pagadas: row.stripeSubscriptionId ? [{ tier, entrada: row.planOfferVersionNumber ?? 1 }] : [],
+            },
+            r,
+          )
         : [code]
       const endsAt = earliest(row.endDate, subscriptionEnd(row.stripeSubscriptionId))
       return codes.map(featureCode => ({ featureCode, endsAt, unit: retained(row.stripeSubscriptionId ?? 'manual') }))

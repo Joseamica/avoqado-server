@@ -215,6 +215,8 @@ beforeEach(() => {
     code: a.where.code,
     active: true,
   })) as never)
+  // Task 9: sin versiones publicadas, la compra sin cotización entra con la v1 (`repartosPublicados` las lee de aquí).
+  prismaMock.planOfferVersion.findMany.mockResolvedValue([])
   prismaMock.planOfferPointer.findUnique.mockReset().mockResolvedValue(null)
   prismaMock.planOfferVersion.findFirst.mockReset().mockImplementation((async (a: { where: { number: number } }) => {
     const v = versiones.get(a.where.number)
@@ -289,6 +291,12 @@ describe('POST convert-from-demo → POST plan/checkout con la aceptación (B2, 
     expect(sesion().metadata).toMatchObject({ planOfferVersion: '2', planOfferPrecioDe: '2', planAcceptanceId: aceptaciones[0].id })
     expect(mockPriceRetrieve).toHaveBeenCalledWith('price_v2_pro_m', expect.anything())
     expect(mockPriceRetrieve).not.toHaveBeenCalledWith('price_v3_pro_m', expect.anything())
+    // Task 9: la suscripción recuerda la versión ACEPTADA (la v2), nunca la vigente al abrir el checkout.
+    expect(sesion().subscription_data.metadata).toMatchObject({ planFeaturesVersion: '2', planFeaturesTier: 'PRO' })
+    // Codex b23 #3: la regla común mide el solape con lo que trae la v2 aceptada, no con la v3 vigente.
+    expect(mockAutorizar).toHaveBeenCalledWith(venueId, expect.any(String), { tipo: 'PLAN', tier: 'PRO' }, expect.any(Function), {
+      versionDelPlan: 2,
+    })
   })
 
   it('🔴 b2-r2 #8: el comprobante tenía 23 h 59 min 50 s al convertir y la limpieza tarda 20 s → la aceptación nace viva y el checkout la acepta (se verifica con validadoAt)', async () => {

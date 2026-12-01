@@ -193,7 +193,8 @@ const ENTRADA_SELECT = {
 
 type EntradaAbierta = Prisma.TimeEntryGetPayload<{ select: typeof ENTRADA_SELECT }>
 
-export type Disparador = 'JOB' | 'ENTRADA' | 'SALIDA' | 'IDENTIFICAR'
+/** KIOSCO = el botón «Coach» del kiosco, que decide entrada o salida con lo que encuentra. */
+export type Disparador = 'JOB' | 'ENTRADA' | 'SALIDA' | 'IDENTIFICAR' | 'KIOSCO'
 
 export interface SalidaOlvidadaCerrada {
   timeEntryId: string
@@ -286,7 +287,7 @@ export function limiteDeUnCierre(
 /** Checadas por consulta, y asientos que se enseñan por checada: una tiene una salida del celular y, a lo más, unos reintentos de la PAX. */
 const CHECADAS_POR_CONSULTA = 200
 const ASIENTOS_POR_CHECADA = 10
-const QUIEN_MANDO: Record<string, string> = { PAX: 'de la PAX', POS: 'del POS' }
+const QUIEN_MANDO: Record<string, string> = { PAX: 'de la PAX', POS: 'del POS', KIOSCO: 'del kiosco' }
 
 /** Un asiento `TIME_ENTRY_LATE_CLOCKOUT_NOT_USED` en una línea, con la hora en la zona de la sucursal; null si no se puede leer. */
 function lineaDeSalidaNoUsada(
@@ -340,7 +341,7 @@ export async function notasDeSalidasNoUsadas(
         FROM (
           SELECT "entityId", "id", "data",
                  CASE WHEN jsonb_typeof("data" -> 'salidaDelCelular') = 'string' THEN "data" ->> 'salidaDelCelular'
-                      WHEN "data" ->> 'origen' IN ('PAX', 'POS') THEN "data" ->> 'salidaRecibida' END AS "hora"
+                      WHEN "data" ->> 'origen' IN ('PAX', 'POS', 'KIOSCO') THEN "data" ->> 'salidaRecibida' END AS "hora"
           FROM "ActivityLog"
           WHERE "action" = 'TIME_ENTRY_LATE_CLOCKOUT_NOT_USED' AND "entity" = 'TimeEntry'
             AND ("entityId", "venueId") IN (${Prisma.join(pares)})
@@ -446,9 +447,17 @@ export async function cerrarSalidasOlvidadasDe(
   staffId: string,
   ahora: Date,
   disparador: Disparador,
+  /** Sólo las de esta sucursal (el Coach del kiosco: un toque en B no cierra una entrada de A; código r1 #3). */
+  soloSucursal?: string,
 ): Promise<SalidaOlvidadaCerrada[]> {
   const abiertas = await db.timeEntry.findMany({
-    where: { staffId, status: ABIERTA, clockOutTime: null, ...puedenHaberVencido(ahora) },
+    where: {
+      staffId,
+      ...(soloSucursal ? { venueId: soloSucursal } : {}),
+      status: ABIERTA,
+      clockOutTime: null,
+      ...puedenHaberVencido(ahora),
+    },
     select: ENTRADA_SELECT,
     orderBy: { clockInTime: 'asc' },
     take: 20,
@@ -706,10 +715,17 @@ export async function corregirSalidaOlvidada(params: {
  * foto y el voucher se pegan a esa checada si no tiene los suyos, y queda la nota con la hora real para el gerente. Sólo
  * una checada «Salida olvidada» de esta persona y sucursal cerrada en las últimas 2 h. null = no había ninguna.
  */
-export async function anotarSalidaQueNoSeUso(params: {
+export async function anotarSalidaQueNoSeUso(params: ParametrosDeSalidaNoUsada): Promise<string | null> {
+  const { texto, bitacora } = await anotarSalidaQueNoSeUsoEn(defaultPrisma, params)
+  // Sin esperarlo, como en D3: un asiento lento no debe darle a la PAX un error con la evidencia ya guardada (Codex D4 r3 #3).
+  if (bitacora) void logAction(bitacora)
+  return texto
+}
+
+type ParametrosDeSalidaNoUsada = {
   staffId: string
   venueId: string
-  origen: 'PAX' | 'POS'
+  origen: 'PAX' | 'POS' | 'KIOSCO'
   checkOutPhotoUrl?: string | null
   depositPhotoUrl?: string | null
   skipReason?: string | null
@@ -718,9 +734,19 @@ export async function anotarSalidaQueNoSeUso(params: {
   longitude?: number | null
   accuracy?: number | null
   ahora?: Date
-}): Promise<string | null> {
+}
+
+/**
+ * Lo mismo que `anotarSalidaQueNoSeUso`, con el cliente que se le pasa (la transacción de la checada del kiosco: la nota queda
+ * con la checada o no queda ninguna, código r1 #6) y SIN escribir la bitácora: la devuelve para que quien llama la escriba
+ * después de su transacción.
+ */
+export async function anotarSalidaQueNoSeUsoEn(
+  db: Db,
+  params: ParametrosDeSalidaNoUsada,
+): Promise<{ texto: string | null; bitacora: Parameters<typeof logAction>[0] | null }> {
   const ahora = params.ahora ?? new Date()
-  const e = await defaultPrisma.timeEntry.findFirst({
+  const e = await db.timeEntry.findFirst({
     where: {
       staffId: params.staffId,
       venueId: params.venueId,
@@ -739,13 +765,14 @@ export async function anotarSalidaQueNoSeUso(params: {
     },
     orderBy: { clockInTime: 'desc' },
   })
-  if (!e) return null
+  if (!e) return { texto: null, bitacora: null }
   const hora = DateTime.fromJSDate(ahora, { zone: zonaDe(e.venue.timezone) }).toFormat('HH:mm dd/MM')
-  const anotacion = `Salida de la ${params.origen} a las ${hora}: llegó después del cierre de salida olvidada y no se usó. Revisa la hora real.`
+  const deDonde = params.origen === 'KIOSCO' ? 'del kiosco' : `de la ${params.origen}`
+  const anotacion = `Salida ${deDonde} a las ${hora}: llegó después del cierre de salida olvidada y no se usó. Revisa la hora real.`
   // Primero la nota con su evidencia y después el asiento con la hora real, que es lo que lee la bitácora de marca blanca
   // (hz:0433f0cb:D4). Si el asiento fallara, la evidencia ya quedó: sólo falta esa línea y la marca «revisar» sigue (Codex D4
   // r2 #1; founder delegó: «A»). La PAX y el POS no reenvían la misma salida, así que no se juntan en una transacción.
-  const { count } = await defaultPrisma.timeEntry.updateMany({
+  const { count } = await db.timeEntry.updateMany({
     where: { id: e.id, salidaOlvidada: true, notes: e.notes },
     data: {
       notes: e.notes ? `${e.notes}\n${anotacion}` : anotacion,
@@ -757,26 +784,32 @@ export async function anotarSalidaQueNoSeUso(params: {
         : {}),
     },
   })
-  if (count === 1) {
-    // Sin esperarlo, como en D3: un asiento lento no debe darle a la PAX un error con la evidencia ya guardada (Codex D4 r3 #3).
-    void logAction({
-      staffId: params.staffId,
-      venueId: params.venueId,
-      action: 'TIME_ENTRY_LATE_CLOCKOUT_NOT_USED',
-      entity: 'TimeEntry',
-      entityId: e.id,
-      data: {
-        origen: params.origen,
-        salidaRecibida: ahora.toISOString(),
-        cierreAutomatico: e.clockOutTime?.toISOString() ?? null,
-        gps: params.latitude != null && params.longitude != null ? { latitude: params.latitude, longitude: params.longitude } : null,
-      },
-    })
-  }
+  const bitacora: Parameters<typeof logAction>[0] | null =
+    count !== 1
+      ? null
+      : {
+          staffId: params.staffId,
+          venueId: params.venueId,
+          action: 'TIME_ENTRY_LATE_CLOCKOUT_NOT_USED',
+          entity: 'TimeEntry',
+          entityId: e.id,
+          data: {
+            origen: params.origen,
+            salidaRecibida: ahora.toISOString(),
+            cierreAutomatico: e.clockOutTime?.toISOString() ?? null,
+            gps: params.latitude != null && params.longitude != null ? { latitude: params.latitude, longitude: params.longitude } : null,
+          },
+        }
   const dia = diaDeLaEntrada(e.clockInTime, e.venue.timezone)
   // Codex r2 #5: sólo se dice «quedaron anotadas» si de verdad se escribió (otro escritor pudo cambiarla entre leer y escribir).
   if (count !== 1) {
-    return `Tu entrada del ${dia} se cerró como salida olvidada y la revisa tu gerente. Tu salida no se pudo anotar: avísale. Si vas a trabajar, marca tu entrada.`
+    return {
+      texto: `Tu entrada del ${dia} se cerró como salida olvidada y la revisa tu gerente. Tu salida no se pudo anotar: avísale. Si vas a trabajar, marca tu entrada.`,
+      bitacora,
+    }
   }
-  return `Tu entrada del ${dia} se cerró como salida olvidada y la revisa tu gerente (tu salida y tus fotos quedaron anotadas). Si vas a trabajar, marca tu entrada.`
+  return {
+    texto: `Tu entrada del ${dia} se cerró como salida olvidada y la revisa tu gerente (tu salida y tus fotos quedaron anotadas). Si vas a trabajar, marca tu entrada.`,
+    bitacora,
+  }
 }

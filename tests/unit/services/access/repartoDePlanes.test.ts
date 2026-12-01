@@ -8,8 +8,10 @@ import {
   PREMIUM_ONLY_SIN_CATALOGO,
   REPARTOS_V1,
   REPARTO_V1,
+  codigosDelPlan,
   elPlanConcede,
   elPlanIncluye,
+  elPlanTraeAlComprar,
   planMinimoDe,
   repartoVigente,
   ultimaQueLoTrae,
@@ -122,5 +124,51 @@ describe('repartoDePlanes', () => {
     expect(planMinimoDe(REPARTO_V1, 'CFDI')).toBe('PREMIUM')
     expect(planMinimoDe({ ...REPARTO_V1, FREE: ['RESERVATIONS'] }, 'RESERVATIONS')).toBe('FREE')
     expect(planMinimoDe(REPARTO_V1, 'CHATBOT')).toBeNull()
+  })
+})
+
+// Planes editables F2, Task 12a: lo que se VENDE hoy es la vigente; lo que el negocio ya tiene, su propia entrada.
+describe('comprar con la vigente', () => {
+  const sin = (l: readonly string[], ...fuera: string[]) => l.filter(c => !fuera.includes(c))
+  // v3: INVENTORY_TRACKING entra a Pro y PROMOTIONS sale de Pro.
+  const V3: Repartos = {
+    vigente: 3,
+    versiones: [
+      { numero: 1, publicadaEn: null, reparto: REPARTO_V1 },
+      { numero: 2, publicadaEn: new Date('2026-10-01T00:00:00Z'), reparto: REPARTO_V1 },
+      {
+        numero: 3,
+        publicadaEn: new Date('2026-11-01T00:00:00Z'),
+        reparto: { FREE: [], PRO: [...sin(REPARTO_V1.PRO, 'PROMOTIONS'), 'INVENTORY_TRACKING'], PREMIUM: REPARTO_V1.PREMIUM },
+      },
+    ],
+  }
+
+  it('elPlanTraeAlComprar: un editable, lo que trae la vigente de ese plan; lo demás, la regla fija', () => {
+    expect(elPlanTraeAlComprar('PRO', 'INVENTORY_TRACKING', V3)).toBe(true)
+    expect(elPlanTraeAlComprar('PRO', 'PROMOTIONS', V3)).toBe(false)
+    expect(elPlanTraeAlComprar('PREMIUM', 'PROMOTIONS', V3)).toBe(true)
+    // No editables: la regla de siempre, también con otra vigente.
+    for (const code of ['MASTER_CATALOG', 'SHOPIFY_INTEGRATION', 'CHATBOT', 'PLAN_PRO', 'MESAS_SIN_RED'])
+      for (const t of ['PRO', 'PREMIUM'] as const) expect(elPlanTraeAlComprar(t, code, V3)).toBe(elPlanConcede(t, code))
+    // Con la v1, igual que la regla fija para todo código.
+    for (const code of TODOS)
+      for (const t of ['PRO', 'PREMIUM'] as const) expect(elPlanTraeAlComprar(t, code, REPARTOS_V1)).toBe(elPlanConcede(t, code))
+  })
+
+  it('codigosDelPlan: lo del catálogo que da el plan con su entrada; nunca lo que se cotiza', () => {
+    const pro = (entrada: number) => codigosDelPlan({ legacy: ['PRO'], campana: [], pagadas: [{ tier: 'PRO', entrada }] }, V3)
+    expect(pro(1)).toEqual(expect.arrayContaining(['PROMOTIONS', 'INVENTORY_TRACKING', 'CHATBOT']))
+    expect(pro(3)).toContain('INVENTORY_TRACKING')
+    expect(pro(3)).not.toContain('PROMOTIONS')
+    expect(pro(1)).not.toContain('MASTER_CATALOG')
+    expect(pro(1)).toEqual([...pro(1)].sort())
+    // Sin plan: lo que la vigente da en Gratis (y lo gratis de siempre).
+    expect(codigosDelPlan({ legacy: [], campana: [], pagadas: [] }, V3)).toEqual(['CHATBOT'])
+    const V4: Repartos = {
+      vigente: 4,
+      versiones: [...V3.versiones, { numero: 4, publicadaEn: new Date(), reparto: { ...repartoVigente(V3), FREE: ['RESERVATIONS'] } }],
+    }
+    expect(codigosDelPlan({ legacy: [], campana: [], pagadas: [] }, V4)).toEqual(['CHATBOT', 'RESERVATIONS'])
   })
 })
