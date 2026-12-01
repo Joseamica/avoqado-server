@@ -28,6 +28,11 @@ jest.mock('../../../src/utils/prismaClient', () => {
   db.$executeRaw = (...a: unknown[]) => mockExecuteRaw(...a)
   return { __esModule: true, default: db }
 })
+// Planes editables F2 (Task 9): la compra sin comprobante lee la vigente directo al crear (aquí, la v1).
+jest.mock('../../../src/services/access/repartosDeLaOferta', () => ({
+  ...jest.requireActual('../../../src/services/access/repartosDeLaOferta'),
+  repartosPublicados: jest.fn(async () => ({ vigente: 1, versiones: [] })),
+}))
 const mockRegistrar = jest.fn()
 const mockAvisar = jest.fn()
 const mockCerrar = jest.fn()

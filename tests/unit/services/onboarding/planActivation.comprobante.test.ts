@@ -41,6 +41,11 @@ jest.mock('@/services/stripe.service', () => ({
   ...jest.requireActual('@/services/stripe.service'),
   entregarSuscripcionDePlan: (...a: unknown[]) => mockEntregar(...a),
 }))
+// Planes editables F2 (Task 9): la compra sin comprobante lee la vigente directo al crear (aquí, la v1).
+jest.mock('@/services/access/repartosDeLaOferta', () => ({
+  ...jest.requireActual('@/services/access/repartosDeLaOferta'),
+  repartosPublicados: jest.fn(async () => ({ vigente: 1, versiones: [] })),
+}))
 jest.mock('@/services/onboarding/ensureVenue.service', () => ({
   __esModule: true,
   ensureVenueForOnboarding: jest.fn().mockResolvedValue({ id: 'venue-1', slug: 'negocio-test', status: 'ONBOARDING' }),

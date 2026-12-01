@@ -6,6 +6,7 @@ import { FREE_TIER_CODES } from '@/services/access/basePlan.service'
 import prisma from '@/utils/prismaClient'
 import { utcTs } from '@/utils/sqlDates'
 import { exigirSinVersionDeLaOferta, type PlanPagado } from '@/services/billing/planOffer'
+import type { RepartoDePlanes } from '@/services/access/repartoDePlanes'
 import { audit, changed } from './hybridCampaign.service'
 import { compileHybridPublication } from './hybridOffer.service'
 import { hybridOfferDefinition } from './hybridOffer.schema'
@@ -448,12 +449,88 @@ function planListStale(tier: PlanPagado): never {
 /** Same price to the cent: both sides are pesos with at most two decimals. */
 const sameCents = (a: number, b: number) => Math.round(a * 100) === Math.round(b * 100)
 
+/** What a version puts on a plan list: its monthly price (pesos WITH IVA), its name and its lists (`reparto`, Task 12c). */
+export interface DatosDeLaListaDelPlan {
+  precio: number
+  nombre: string
+  reparto: RepartoDePlanes
+}
+
+/** The plan list's publication for these data: kind PLAN, monthly, same price forever, composition from the version's lists. */
+function compilarListaDelPlan(tier: PlanPagado, datos: DatosDeLaListaDelPlan) {
+  return compileHybridPublication(
+    {
+      schemaVersion: 1,
+      kind: 'PLAN',
+      planTier: tier,
+      terms: {
+        currency: 'MXN',
+        interval: 'MONTHLY',
+        price: datos.precio,
+        taxIncluded: true,
+        promotionCycles: null,
+        renewal: { kind: 'SAME_PRICE' },
+      },
+    },
+    datos.reparto,
+  )
+}
+
+/**
+ * The publication on sale already sells what the version brings: same name, same price and (Task 12c) the same composition. If
+ * not, publishing the version recompiles the list: a NEW publication (a published one is immutable by trigger) with its own Stripe
+ * price. The ONE rule both for `prepararListaDelPlan` and for what the preview announces (`diferenciaDeLaListaDelPlan`).
+ */
+function sirveLaEnVenta(
+  current: { name: string; definition: Prisma.JsonValue; includedFeatureCodes: string[] },
+  datos: DatosDeLaListaDelPlan,
+  compiled: CompiledPublication,
+): boolean {
+  const codes = new Set(current.includedFeatureCodes)
+  return (
+    current.name === datos.nombre &&
+    sameCents(priceOf(current.definition), datos.precio) &&
+    codes.size === compiled.includedFeatureCodes.length &&
+    compiled.includedFeatureCodes.every(code => codes.has(code))
+  )
+}
+
+/**
+ * The preview (Ruling 6): would publishing a version with these data create a new publication of the plan's list, and so a new
+ * Stripe price (`seRecompila`)? Read-only, outside any transaction; the same rule as `prepararListaDelPlan` with nothing linked yet.
+ * Task 13: also WHY in composition, the codes the compiled list adds (`entran`) and drops (`salen`) against the publication on sale
+ * (with nothing on sale everything enters). Price and name are not here: the preview has them in `cambios`.
+ */
+export async function diferenciaDeLaListaDelPlan(
+  tier: PlanPagado,
+  datos: DatosDeLaListaDelPlan,
+): Promise<{ seRecompila: boolean; entran: string[]; salen: string[] }> {
+  const compiled = compilarListaDelPlan(tier, datos)
+  const list = await prisma.hybridCampaign.findFirst({
+    where: { purpose: 'LIST', listProductKey: planListKey(tier) },
+    select: { currentPublicationId: true },
+  })
+  const current = list?.currentPublicationId
+    ? await prisma.hybridOfferPublication.findUnique({
+        where: { id: list.currentPublicationId },
+        select: { name: true, definition: true, includedFeatureCodes: true },
+      })
+    : null
+  if (!current) return { seRecompila: true, entran: [...compiled.includedFeatureCodes], salen: [] }
+  return {
+    seRecompila: !sirveLaEnVenta(current, datos, compiled),
+    entran: compiled.includedFeatureCodes.filter(code => !current.includedFeatureCodes.includes(code)),
+    salen: current.includedFeatureCodes.filter(code => !compiled.includedFeatureCodes.includes(code)).sort(),
+  }
+}
+
 /**
  * Steps 1–3 of spec §4.2 for a plan list, on behalf of a pending version of the plan offer. Under the product lock it FIRST
  * asks the version which publication it already linked (`version.ligada`, which also refuses a version that is no longer the
  * pending one), so two overlapping retries end on the same publication:
  * - linked and on sale → `reusada: true`; linked and pending → `reusada: false` (its Stripe prices are prepared again);
- * - nothing linked: the publication on sale at the same price and name → `reusada: true` (an old pending is released, and a
+ * - nothing linked: the publication on sale at the same price, name and composition (`sirveLaEnVenta`; the composition comes from
+ *   the version's lists, Task 12c) → `reusada: true` (an old pending is released, and a
  *   name a discarded version left on the list goes back to the publication's);
  *   otherwise a new pending publication `kind: 'PLAN'` with that price and name (the list takes the name too).
  * Then `version.ligar` records it in the same transaction: if anything throws, nothing stays. Outside the transaction, when
@@ -462,7 +539,7 @@ const sameCents = (a: number, b: number) => Math.round(a * 100) === Math.round(b
  */
 export async function prepararListaDelPlan(
   tier: PlanPagado,
-  datos: { precio: number; nombre: string },
+  datos: DatosDeLaListaDelPlan,
   staffId: string,
   version: {
     ligada: (tx: Prisma.TransactionClient) => Promise<string | null>
@@ -471,19 +548,7 @@ export async function prepararListaDelPlan(
 ): Promise<{ publicationId: string; reusada: boolean }> {
   const key = planListKey(tier)
   const product = PRODUCTS.find(p => p.planTier === tier)!
-  const compiled = compileHybridPublication({
-    schemaVersion: 1,
-    kind: 'PLAN',
-    planTier: tier,
-    terms: {
-      currency: 'MXN',
-      interval: 'MONTHLY',
-      price: datos.precio,
-      taxIncluded: true,
-      promotionCycles: null,
-      renewal: { kind: 'SAME_PRICE' },
-    },
-  })
+  const compiled = compilarListaDelPlan(tier, datos)
   const result = await priceTransaction(async tx => {
     await lockProducts(tx, [key])
     const ligada = await version.ligada(tx)
@@ -495,9 +560,12 @@ export async function prepararListaDelPlan(
       else planListStale(tier)
     } else {
       const current = list?.currentPublicationId
-        ? await tx.hybridOfferPublication.findUnique({ where: { id: list.currentPublicationId }, select: { name: true, definition: true } })
+        ? await tx.hybridOfferPublication.findUnique({
+            where: { id: list.currentPublicationId },
+            select: { name: true, definition: true, includedFeatureCodes: true },
+          })
         : null
-      if (list?.currentPublicationId && current && current.name === datos.nombre && sameCents(priceOf(current.definition), datos.precio)) {
+      if (list?.currentPublicationId && current && sirveLaEnVenta(current, datos, compiled)) {
         // Una pendiente vieja se suelta, y el nombre que dejó una versión descartada (la reclamación renombra la lista) vuelve al de
         // la publicación en venta.
         const releasePending = list.pendingPublicationId !== null

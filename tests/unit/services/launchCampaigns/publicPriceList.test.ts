@@ -102,11 +102,11 @@ describe('getPublicPriceList', () => {
     expect(byId(list, 'CFDI')!.includedIn).toEqual([])
   })
 
-  it('«incluido en el plan» sigue lo que el plan publicado vende, no la regla del código', async () => {
+  it('«incluido en el plan» de un editable sigue el reparto de la vigente, no la publicación (Task 11)', async () => {
     setup({ proComposition: ['LOYALTY_PROGRAM'] })
     const list = await getPublicPriceList()
     expect(byId(list, 'LOYALTY_PROGRAM')!.includedIn).toEqual(['PRO', 'PREMIUM'])
-    expect(byId(list, 'RESERVATIONS')!.includedIn).toEqual(['PREMIUM'])
+    expect(byId(list, 'RESERVATIONS')!.includedIn).toEqual(['PRO', 'PREMIUM'])
   })
 
   it('trae los requisitos pagados y ordena por categoría como el SUPERADMIN', async () => {

@@ -5675,6 +5675,11 @@ model VenueFeature {
   stripePriceId            String?
   trialEndDate             DateTime? // When the trial period ends
 
+  /// Planes editables F2: versión de la oferta con la que ENTRÓ la suscripción de este plan; `null` = 1. Sólo cuenta si la fila
+  /// tiene `stripeSubscriptionId` (cortesías, pruebas sin Stripe y demos no la usan). La copia el ligado de la fila desde la
+  /// metadata `planFeaturesVersion` de la suscripción; cambiar de plan (Pro↔Premium) la vuelve a fijar, renovar no la toca.
+  planOfferVersionNumber Int?
+
   // Payment failure & grace period tracking
   suspendedAt         DateTime? // When the subscription was suspended due to payment failure
   gracePeriodEndsAt   DateTime? // When the grace period ends (7 days after first failure)

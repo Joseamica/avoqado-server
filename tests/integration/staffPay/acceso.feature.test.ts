@@ -224,7 +224,10 @@ describe('C1b — contratos comerciales vivos (spec fase 3 §10, Review Focus 5)
     'un contrato %s vivo gana SERVICE_PAY hoy, ligado a su periodo pagado, y lo conserva al renovar',
     async planTier => {
       const f = await contratoDePlan(planTier)
-      await expect(venueHasFeatureAccess(f.venueId, 'SERVICE_PAY')).resolves.toBe(false)
+      // Planes editables F2 (Task 10): el plan de un contrato con concesión vigente ya cuenta como plan, y SERVICE_PAY es de Pro.
+      // Antes de la puesta al día ya tiene el acceso por su plan, pero todavía sin concesión propia ligada a su periodo pagado.
+      await expect(venueHasFeatureAccess(f.venueId, 'SERVICE_PAY')).resolves.toBe(true)
+      expect(await prisma.capabilityGrant.count({ where: { venueId: f.venueId, featureCode: 'SERVICE_PAY' } })).toBe(0)
 
       await addServicePayToLivePlanContracts()
 

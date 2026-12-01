@@ -10,11 +10,14 @@
 //     --runTestsByPath tests/integration/access/reglaUnica.mismaRespuesta.integration.test.ts
 import prisma from '@/utils/prismaClient'
 import { organizationHasFeatureAccess, venueHasFeatureAccess } from '@/services/access/basePlan.service'
+import { repartosPublicados } from '@/services/access/repartosDeLaOferta'
+import { CODIGOS_EDITABLES, repartoVigente } from '@/services/access/repartoDePlanes'
 import {
   CODIGOS_A_COMPARAR,
   diferenciasDeLaOrganizacion,
   diferenciasDelLote,
   diferenciasDelNegocio,
+  type Diferencia,
 } from '@tests/__helpers__/compararReglaDeAcceso'
 
 const stamp = `${Date.now()}${process.pid}`
@@ -268,6 +271,40 @@ afterAll(async () => {
   await prisma.feature.deleteMany({ where: { code: { in: featuresCreadas } } })
 })
 
+/**
+ * Task 10 (conservan los que pagan): la ÚNICA diferencia permitida contra la regla de antes es que un contrato híbrido de plan
+ * con concesión vigente GANE una función editable que su plan trae en la versión vigente y que su composición no traía (antes
+ * sólo contaba su concesión; ahora su plan cuenta como plan). Se calcula de la regla, sin listas guardadas. Dos consecuencias de
+ * esa misma ganancia también se permiten, y sólo para ese negocio: la lista `grantedFeatureCodes` crece (`.lista` distinta) y,
+ * en el panel, la fila de un código de su composición sigue concedida pero ahora dice que la da el plan (`baseplan:`,
+ * `grantedByBasePlan`), como ya lo decía la cuadrícula. Cualquier pérdida, o una ganancia de otro negocio o código, falla.
+ */
+async function separarPermitidas(diferencias: Diferencia[]): Promise<{ ganadas: Diferencia[]; otras: Diferencia[] }> {
+  const pro = repartoVigente(await repartosPublicados()).PRO
+  const ganadas: Diferencia[] = []
+  const otras: Diferencia[] = []
+  for (const d of diferencias) {
+    const caso = CASOS.find(c => {
+      const s = sembrados.get(c.nombre)
+      return s && (d.negocio === s.venueId || d.negocio === `org:${s.organizationId}`)
+    })
+    const composicion = caso?.contratoPro?.concesion ?? null
+    const codigo = d.codigo.split(' [')[0] // la cuadrícula va por entrada: «CÓDIGO [id]»
+    const gana =
+      composicion !== null &&
+      d.tipo === 'gana' &&
+      CODIGOS_EDITABLES.includes(codigo) &&
+      pro.includes(codigo) &&
+      !composicion.includes(codigo)
+    const consecuencia =
+      composicion !== null &&
+      d.tipo === 'distinto' &&
+      ((d.salida === 'grantedFeatureCodes.lista' && d.codigo === '—') || (d.salida === 'panel' && composicion.includes(codigo)))
+    ;(gana || consecuencia ? ganadas : otras).push(d)
+  }
+  return { ganadas, otras }
+}
+
 describe('la regla única contesta igual que la de hoy, negocio por negocio', () => {
   it('cada código a comparar tiene su fila Feature activa (la comparación no es ciega)', async () => {
     const activas = await prisma.feature.findMany({
@@ -288,12 +325,34 @@ describe('la regla única contesta igual que la de hoy, negocio por negocio', ()
     const { venueId, organizationId } = sembrados.get(nombre)!
     const { diferencias, panelOmitido } = await diferenciasDelNegocio(venueId)
     expect(panelOmitido).toBe(false)
-    expect([...diferencias, ...(await diferenciasDeLaOrganizacion(organizationId))]).toEqual([])
+    const { ganadas, otras } = await separarPermitidas([...diferencias, ...(await diferenciasDeLaOrganizacion(organizationId))])
+    expect(otras).toEqual([])
+    // La prueba LISTA lo que se gana: en el acceso, exactamente lo editable del plan vigente que la composición no traía.
+    const caso = CASOS.find(c => c.nombre === nombre)!
+    const composicion = caso.contratoPro?.concesion ?? null
+    const pro = repartoVigente(await repartosPublicados()).PRO
+    const esperadas =
+      composicion === null
+        ? []
+        : CODIGOS_A_COMPARAR.filter(c => CODIGOS_EDITABLES.includes(c) && pro.includes(c) && !composicion.includes(c))
+    const enAcceso = ganadas.filter(d => d.salida === 'acceso').map(d => d.codigo)
+    expect(enAcceso).toEqual(esperadas)
+    if (ganadas.length) {
+      const porSalida = new Map<string, string[]>()
+      for (const d of ganadas) porSalida.set(`${d.salida}·${d.tipo}`, [...(porSalida.get(`${d.salida}·${d.tipo}`) ?? []), d.codigo])
+      console.log(
+        `[Task 10] ${nombre}: diferencias permitidas (gana el plan del contrato)\n${[...porSalida].map(([k, v]) => `  ${k} (${v.length}): ${v.join(', ')}`).join('\n')}`,
+      )
+    }
   })
 
   it('el lote con todos los negocios a la vez contesta igual', async () => {
     const todos = [...[...sembrados.values()].map(s => s.venueId), ...[...deVarias.values()].flatMap(o => o.venueIds)]
-    expect(await diferenciasDelLote(todos)).toEqual([])
+    const { ganadas, otras } = await separarPermitidas(await diferenciasDelLote(todos))
+    expect(otras).toEqual([])
+    expect(
+      ganadas.every(d => d.tipo === 'gana' && d.negocio === sembrados.get('contrato híbrido PRO con concesión vigente')!.venueId),
+    ).toBe(true)
   })
 })
 

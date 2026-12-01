@@ -9,6 +9,8 @@ const mockAutorizar = jest.fn()
 jest.mock('@/services/stripe.service', () => ({
   createPlanCheckoutSession: (...a: unknown[]) => mockCheckout(...a),
   getOrCreateStripeCustomer: jest.fn(),
+  // Planes editables F2 (Task 9): sin versión del editor, la suscripción entra con la vigente leída al abrir la sesión.
+  versionDeFuncionesVigente: jest.fn().mockResolvedValue(1),
 }))
 const mockResolverPrecio = jest.fn()
 jest.mock('@/services/billing/precioDelPlan', () => ({
@@ -53,7 +55,7 @@ describe('createVenuePlanCheckoutSession — pasa por la regla común de compra'
 
     expect(mockAutorizar).toHaveBeenCalledWith('venue-1', 'cus_1', { tipo: 'PLAN', tier: 'PREMIUM' }, expect.any(Function))
     expect(mockCheckout).toHaveBeenCalledWith(
-      expect.objectContaining({ venueId: 'venue-1', customerId: 'cus_1', tierCode: 'PLAN_PREMIUM' }),
+      expect.objectContaining({ venueId: 'venue-1', customerId: 'cus_1', tierCode: 'PLAN_PREMIUM', planFeaturesVersion: 1 }),
     )
   })
 

@@ -18,6 +18,9 @@ jest.mock('@/services/dashboard/sales-summary.dashboard.service', () => ({
 jest.mock('@/services/dashboard/salesSummaryPlanRange', () => ({
   comparacionBloqueadaPorPlan: (...a: unknown[]) => mockBloqueada(...a),
 }))
+jest.mock('@/mcp/planGate', () => ({
+  textoDePlanRequerido: jest.fn(async (code: string, capability: string) => `${capability} requiere ${code} (texto de la vigente)`),
+}))
 jest.mock('@/mcp/guard', () => ({
   createGuard: () => ({
     venueFilter: (v?: string) => ({ venueId: { in: [v] } }),
@@ -71,10 +74,10 @@ it('🔒 pide `reports:read`, como el Resumen de ventas', async () => {
   expect(mockRequirePermission).toHaveBeenCalledWith('reports:read', 'v1')
 })
 
-it('🔴 sin Pro: aviso de plan y no lee nada', async () => {
+it('🔴 sin el plan: aviso con el plan de la vigente y no lee nada', async () => {
   mockBloqueada.mockResolvedValue(true)
   const out = parse(await call({ venueId: 'v1' }))
-  expect(out).toEqual({ ok: false, planRequired: true, error: 'Comparar con otro periodo requiere el plan Pro.' })
+  expect(out).toEqual({ ok: false, planRequired: true, error: 'Comparar con otro periodo requiere ADVANCED_REPORTS (texto de la vigente)' })
   expect(mockGetSalesSummary).not.toHaveBeenCalled()
 })
 

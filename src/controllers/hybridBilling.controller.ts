@@ -4,7 +4,7 @@ import { planesPublicos } from '@/services/billing/planesPublicos'
 import { asyncHandler } from '@/utils/asyncHandler'
 import { BadRequestError } from '@/errors/AppError'
 import { z } from 'zod'
-import { featureCatalogQuery, listFeatureCatalog } from '@/services/launchCampaigns/featureCatalog.service'
+import { featureCatalogQuery, listFeatureCatalogVigente } from '@/services/launchCampaigns/featureCatalog.service'
 import {
   getCurrentHybridPurchase,
   getHybridReplacementOptions,
@@ -87,7 +87,7 @@ export const publicOffers = asyncHandler(async (req, res) => res.json({ success:
 export const campaignCatalog = asyncHandler(async (req, res) => {
   const query = featureCatalogQuery.safeParse(req.query)
   if (!query.success) throw new BadRequestError('Revisa los filtros del catálogo.')
-  res.json({ success: true, data: listFeatureCatalog(query.data) })
+  res.json({ success: true, data: await listFeatureCatalogVigente(query.data) })
 })
 /** Planes editables (B4): los planes pagados vigentes, sólo campos públicos. Con la vigente dañada, el 503 de `ofertaVigente`. */
 export const publicPlanOffer = asyncHandler(async (_req, res) => {

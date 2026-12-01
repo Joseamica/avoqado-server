@@ -5,6 +5,8 @@
 jest.mock('@/utils/prismaClient', () => {
   const tx = {
     $queryRaw: jest.fn().mockResolvedValue([]),
+    // Task 12c: el candado de la oferta y «¿ya hay una versión con funciones?» (no: `[]`) en la transacción de cada contrato.
+    $executeRaw: jest.fn().mockResolvedValue(0),
     hybridPurchase: { findUniqueOrThrow: jest.fn() },
     hybridContract: { findUniqueOrThrow: jest.fn(), update: jest.fn() },
     hybridContractSelection: { findUnique: jest.fn(), findFirst: jest.fn(), create: jest.fn() },
@@ -16,7 +18,12 @@ jest.mock('@/utils/prismaClient', () => {
     __esModule: true,
     default: {
       tx,
-      hybridContract: { findMany: jest.fn() },
+      // Task 12c: sin versión con funciones, y el corte al arrancar (id y fecha más altos de los contratos de plan).
+      $queryRaw: jest.fn().mockResolvedValue([{ hay: false }]),
+      hybridContract: {
+        findMany: jest.fn(),
+        aggregate: jest.fn().mockResolvedValue({ _max: { id: 'zzzz', createdAt: new Date('2099-01-01T00:00:00.000Z') } }),
+      },
       hybridPurchase: { groupBy: jest.fn() },
       hybridCampaign: { findMany: jest.fn() },
       hybridOfferPublication: { findMany: jest.fn() },

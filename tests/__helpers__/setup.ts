@@ -626,8 +626,12 @@ const prismaMock: any = {
 // Add $transaction after the object is created to avoid circular reference
 prismaMock.$transaction = jest.fn((callback: any) => callback(prismaMock))
 
-// Add $queryRaw for raw SQL queries
-prismaMock.$queryRaw = jest.fn()
+// Add $queryRaw for raw SQL queries. Planes editables F2: `repartosPublicados` lee las versiones publicadas y el puntero en UNA
+// sentencia (`$queryRaw`); por default no hay ninguna (= la v1 de siempre). Sólo reconoce ESA consulta: cualquier otra sigue
+// sin default, como antes.
+// Se llama como plantilla etiquetada (b23 #10): el primer argumento son las cadenas.
+const esLecturaDeVersiones = (sql: any) => Array.isArray(sql) && sql.join('?').includes('FROM "PlanOfferVersion" v')
+prismaMock.$queryRaw = jest.fn((sql: any) => (esLecturaDeVersiones(sql) ? Promise.resolve([]) : undefined))
 
 // Set safe default return values for mocks that are frequently queried
 prismaMock.productModifierGroup.findMany.mockResolvedValue([])
@@ -691,6 +695,9 @@ prismaMock.capabilityGrant.findFirst.mockResolvedValue(null)
 // Tope de usuarios (Task 3 del Plan Básico): getVenueSeatCap / assertCanAddSeatsBulk preguntan por un Básico vigente con
 // hybridContract.findMany. Por default ninguno (= tope de Gratis), igual que venueFeature.findMany arriba.
 prismaMock.hybridContract.findMany.mockResolvedValue([])
+// Planes editables F2 (Task 10): `planDelNegocio` lee en cada portón los contratos de plan con concesión vigente
+// (`hybridContract.groupBy`). Por default ninguno, igual que venueFeature.findMany arriba.
+prismaMock.hybridContract.groupBy.mockResolvedValue([])
 prismaMock.hybridPurchase.findFirst.mockResolvedValue(null)
 prismaMock.hybridPurchase.findMany.mockResolvedValue([])
 // Mobile venue-settings promotions block (getVenueTpvSettings, src/controllers/mobile/

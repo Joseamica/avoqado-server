@@ -25,6 +25,8 @@ import {
 import { prismaMock } from '@tests/__helpers__/setup'
 import { crearBaseDePrueba, pausa, vueltas, type BaseDePrueba } from '@tests/__helpers__/planOfferFakeDb'
 import { definicionDeLaListaDelPlan, versionUno } from '@tests/__helpers__/planOfferFixtures'
+import { compileHybridPublication } from '@/services/launchCampaigns/hybridOffer.service'
+import { REPARTO_V1 } from '@/services/access/repartoDePlanes'
 
 let base: BaseDePrueba
 
@@ -80,6 +82,8 @@ beforeEach(() => {
     version: 2,
     name: 'Plan Pro',
     definition: definicionDeLaListaDelPlan('PRO', 1158.84),
+    // La composición que congeló la siembra (la regla de la v1), como la de una lista real.
+    includedFeatureCodes: compileHybridPublication(definicionDeLaListaDelPlan('PRO', 1158.84)).includedFeatureCodes,
     stripePriceId: 'price_h_pro',
     stripeProductId: 'prod_h_pro',
   })
@@ -96,7 +100,7 @@ beforeEach(() => {
 describe('prepararListaDelPlan', () => {
   it('con el mismo precio y nombre reusa la vigente y no llama a Stripe', async () => {
     const version = versionPendiente()
-    const r = await prepararListaDelPlan('PRO', { precio: 1158.84, nombre: 'Plan Pro' }, 'staff1', version)
+    const r = await prepararListaDelPlan('PRO', { precio: 1158.84, nombre: 'Plan Pro', reparto: REPARTO_V1 }, 'staff1', version)
 
     expect(r).toEqual({ publicationId: 'pub_pro', reusada: true })
     expect(mockEnsure).not.toHaveBeenCalled()
@@ -106,9 +110,24 @@ describe('prepararListaDelPlan', () => {
     expect(base.fila('planOfferVersion', 'cv2')!.hybridPublicationIds).toEqual({ PRO: 'pub_pro', PREMIUM: null })
   })
 
+  it('🔴 Task 12c: mismo precio y nombre pero la versión trae otras funciones → otra publicación con ESAS funciones; la publicada no se edita', async () => {
+    const antes = { ...base.fila('hybridOfferPublication', 'pub_pro')! }
+    const reparto = { ...REPARTO_V1, PRO: [...REPARTO_V1.PRO.filter(c => c !== 'PROMOTIONS'), 'INVENTORY_TRACKING'] }
+    const r = await prepararListaDelPlan('PRO', { precio: 1158.84, nombre: 'Plan Pro', reparto }, 'staff1', versionPendiente())
+
+    expect(r.reusada).toBe(false)
+    const nueva = base.fila('hybridOfferPublication', r.publicationId)!
+    expect(nueva.includedFeatureCodes).toContain('INVENTORY_TRACKING')
+    expect(nueva.includedFeatureCodes).not.toContain('PROMOTIONS')
+    expect(nueva.definition).toEqual(definicionDeLaListaDelPlan('PRO', 1158.84))
+    expect(base.fila('hybridOfferPublication', 'pub_pro')).toEqual(antes)
+    expect(listaPro()).toMatchObject({ currentPublicationId: 'pub_pro', pendingPublicationId: r.publicationId })
+    expect(mockEnsure).toHaveBeenCalledWith(r.publicationId)
+  })
+
   it('al reusar la vigente suelta una pendiente vieja de la lista', async () => {
     base.tablas.hybridCampaign.set('list_pro', { ...listaPro(), pendingPublicationId: 'pub_vieja' })
-    const r = await prepararListaDelPlan('PRO', { precio: 1158.84, nombre: 'Plan Pro' }, 'staff1', versionPendiente())
+    const r = await prepararListaDelPlan('PRO', { precio: 1158.84, nombre: 'Plan Pro', reparto: REPARTO_V1 }, 'staff1', versionPendiente())
 
     expect(r).toEqual({ publicationId: 'pub_pro', reusada: true })
     expect(listaPro()).toMatchObject({ currentPublicationId: 'pub_pro', pendingPublicationId: null, revision: 4 })
@@ -116,7 +135,7 @@ describe('prepararListaDelPlan', () => {
 
   it('al reusar la vigente, el nombre que dejó una versión descartada vuelve al de la publicación en venta', async () => {
     base.tablas.hybridCampaign.set('list_pro', { ...listaPro(), name: 'Plan Pro Plus' })
-    const r = await prepararListaDelPlan('PRO', { precio: 1158.84, nombre: 'Plan Pro' }, 'staff1', versionPendiente())
+    const r = await prepararListaDelPlan('PRO', { precio: 1158.84, nombre: 'Plan Pro', reparto: REPARTO_V1 }, 'staff1', versionPendiente())
 
     expect(r).toEqual({ publicationId: 'pub_pro', reusada: true })
     expect(listaPro()).toMatchObject({ name: 'Plan Pro', currentPublicationId: 'pub_pro', pendingPublicationId: null, revision: 4 })
@@ -124,7 +143,12 @@ describe('prepararListaDelPlan', () => {
   })
 
   it('con otro nombre crea una publicación pendiente «Plan Pro Plus» y renombra la lista', async () => {
-    const r = await prepararListaDelPlan('PRO', { precio: 1158.84, nombre: 'Plan Pro Plus' }, 'staff1', versionPendiente())
+    const r = await prepararListaDelPlan(
+      'PRO',
+      { precio: 1158.84, nombre: 'Plan Pro Plus', reparto: REPARTO_V1 },
+      'staff1',
+      versionPendiente(),
+    )
 
     expect(r.reusada).toBe(false)
     const nueva = base.fila('hybridOfferPublication', r.publicationId)!
@@ -149,7 +173,7 @@ describe('prepararListaDelPlan', () => {
   })
 
   it('con otro precio crea la pendiente con ese precio (y revisa la regla de precio bajo el candado)', async () => {
-    const r = await prepararListaDelPlan('PRO', { precio: 926.84, nombre: 'Plan Pro' }, 'staff1', versionPendiente())
+    const r = await prepararListaDelPlan('PRO', { precio: 926.84, nombre: 'Plan Pro', reparto: REPARTO_V1 }, 'staff1', versionPendiente())
 
     expect(base.fila('hybridOfferPublication', r.publicationId)!.definition).toEqual(definicionDeLaListaDelPlan('PRO', 926.84))
     expect(mockRegla).toHaveBeenCalledWith(expect.anything(), 'PLAN:PRO', 926.84)
@@ -168,7 +192,7 @@ describe('prepararListaDelPlan', () => {
     })
 
     // Otro precio y otro nombre: con una ligada, la ligada manda.
-    const r = await prepararListaDelPlan('PRO', { precio: 999.99, nombre: 'Plan Otro' }, 'staff1', version)
+    const r = await prepararListaDelPlan('PRO', { precio: 999.99, nombre: 'Plan Otro', reparto: REPARTO_V1 }, 'staff1', version)
 
     expect(r).toEqual({ publicationId: 'pub_pro', reusada: true })
     expect(candadosAlLeer).toEqual([['precio:PLAN:PRO']])
@@ -192,7 +216,7 @@ describe('prepararListaDelPlan', () => {
       hybridPublicationIds: { PRO: 'pub_nueva', PREMIUM: null },
     })
 
-    const r = await prepararListaDelPlan('PRO', { precio: 926.84, nombre: 'Plan Pro' }, 'staff1', versionPendiente())
+    const r = await prepararListaDelPlan('PRO', { precio: 926.84, nombre: 'Plan Pro', reparto: REPARTO_V1 }, 'staff1', versionPendiente())
 
     expect(r).toEqual({ publicationId: 'pub_nueva', reusada: false })
     expect(publicaciones()).toHaveLength(2)
@@ -206,10 +230,10 @@ describe('prepararListaDelPlan', () => {
     const a = versionPendiente({ antesDeLigar: () => detenido.promesa })
     const b = versionPendiente()
 
-    const primero = prepararListaDelPlan('PRO', { precio: 926.84, nombre: 'Plan Pro' }, 'staff1', a)
+    const primero = prepararListaDelPlan('PRO', { precio: 926.84, nombre: 'Plan Pro', reparto: REPARTO_V1 }, 'staff1', a)
     await vueltas()
     expect(a.ligar).toHaveBeenCalled()
-    const segundo = prepararListaDelPlan('PRO', { precio: 926.84, nombre: 'Plan Pro' }, 'staff1', b)
+    const segundo = prepararListaDelPlan('PRO', { precio: 926.84, nombre: 'Plan Pro', reparto: REPARTO_V1 }, 'staff1', b)
     await vueltas()
     // A tiene el candado del producto: B no ha leído nada.
     expect(b.ligada).not.toHaveBeenCalled()
@@ -229,16 +253,18 @@ describe('prepararListaDelPlan', () => {
   it('si ligada o ligar lanzan, no queda publicación ni pendiente', async () => {
     const stale = versionPendiente()
     stale.ligada.mockRejectedValueOnce(new ConflictError('La versión ya no es la pendiente.', 'PLAN_OFFER_STALE'))
-    await expect(prepararListaDelPlan('PRO', { precio: 926.84, nombre: 'Plan Pro' }, 'staff1', stale)).rejects.toMatchObject({
+    await expect(
+      prepararListaDelPlan('PRO', { precio: 926.84, nombre: 'Plan Pro', reparto: REPARTO_V1 }, 'staff1', stale),
+    ).rejects.toMatchObject({
       code: 'PLAN_OFFER_STALE',
     })
     expect(base.llamadasA('hybridOfferPublication', 'create')).toHaveLength(0)
 
     const falla = versionPendiente()
     falla.ligar.mockRejectedValueOnce(new Error('la base se cayó'))
-    await expect(prepararListaDelPlan('PRO', { precio: 926.84, nombre: 'Plan Pro Plus' }, 'staff1', falla)).rejects.toThrow(
-      'la base se cayó',
-    )
+    await expect(
+      prepararListaDelPlan('PRO', { precio: 926.84, nombre: 'Plan Pro Plus', reparto: REPARTO_V1 }, 'staff1', falla),
+    ).rejects.toThrow('la base se cayó')
     // Se alcanzó a crear y a reclamar dentro de la transacción, y se deshizo todo.
     expect(base.llamadasA('hybridOfferPublication', 'create')).toHaveLength(1)
     expect(publicaciones()).toHaveLength(1)
@@ -249,7 +275,12 @@ describe('prepararListaDelPlan', () => {
 
   it('si Stripe falla, lanza el HYBRID_LIST_PREPARING de hoy y la pendiente queda ligada para el reintento', async () => {
     mockEnsure.mockRejectedValueOnce(new Error('Stripe no contestó'))
-    const err = await prepararListaDelPlan('PRO', { precio: 926.84, nombre: 'Plan Pro' }, 'staff1', versionPendiente()).catch(e => e)
+    const err = await prepararListaDelPlan(
+      'PRO',
+      { precio: 926.84, nombre: 'Plan Pro', reparto: REPARTO_V1 },
+      'staff1',
+      versionPendiente(),
+    ).catch(e => e)
 
     expect(err).toMatchObject({ statusCode: 409, code: 'HYBRID_LIST_PREPARING' })
     const ligada = (base.fila('planOfferVersion', 'cv2')!.hybridPublicationIds as Record<string, string>).PRO
@@ -257,7 +288,9 @@ describe('prepararListaDelPlan', () => {
   })
 
   it('🔴 con la versión de la oferta existente, prepararListaDelPlan escribe; los escritores viejos de PLAN:* siguen negados', async () => {
-    await expect(prepararListaDelPlan('PRO', { precio: 926.84, nombre: 'Plan Pro' }, 'staff1', versionPendiente())).resolves.toMatchObject({
+    await expect(
+      prepararListaDelPlan('PRO', { precio: 926.84, nombre: 'Plan Pro', reparto: REPARTO_V1 }, 'staff1', versionPendiente()),
+    ).resolves.toMatchObject({
       reusada: false,
     })
     // Ninguna lectura de la negativa en el camino nuevo.

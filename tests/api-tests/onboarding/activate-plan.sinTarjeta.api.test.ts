@@ -307,6 +307,8 @@ beforeEach(() => {
   // Dueño de la organización (el guardia del alta lo pregunta así).
   prismaMock.staffOrganization.findFirst.mockResolvedValue({ id: 'so-1', staffId: 'staff_dueno' } as never)
   prismaMock.staffVenue.findFirst.mockResolvedValue(null)
+  // Task 9: sin versiones publicadas, la compra sin cotización entra con la v1 (`repartosPublicados` las lee de aquí).
+  prismaMock.planOfferVersion.findMany.mockResolvedValue([])
   prismaMock.planOfferPointer.findUnique.mockReset().mockResolvedValue(null)
   prismaMock.venue.findUnique.mockResolvedValue({
     id: 'venue-1',
