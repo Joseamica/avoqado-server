@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "ac2700896325ff2c0ea7ab58a06bba992a4fea4c",
+  "sourceRef": "7bdb48f2464d0b5514619ea64ea37c376f3f41fb",
   "version": "main",
   "pasos": [
     {
@@ -19,7 +19,7 @@
     {
       "paso": 1,
       "archivo": "src/pages/Home.tsx",
-      "linea": 518,
+      "linea": 521,
       "cita": "<p className=\"text-sm text-muted-foreground\">{t('newHome.performance.netSales')}</p>"
     },
     {
@@ -31,8 +31,8 @@
     {
       "paso": 1,
       "archivo": "src/pages/Home.tsx",
-      "linea": 522,
-      "cita": "{ventas === undefined ? Currency(dashboardData.totalAmount, false) : dinero(ventas?.netSales)}"
+      "linea": 525,
+      "cita": "{dinero(ventas?.netSales)}"
     },
     {
       "paso": 1,
@@ -43,13 +43,13 @@
     {
       "paso": 1,
       "archivo": "src/pages/Home.tsx",
-      "linea": 311,
+      "linea": 312,
       "cita": "label: t('newHome.performance.details.refunds'),"
     },
     {
       "paso": 1,
       "archivo": "src/pages/Home.tsx",
-      "linea": 324,
+      "linea": 326,
       "cita": "label: t('newHome.performance.details.discounts'),"
     },
     {
@@ -300,14 +300,14 @@
       "linea": 604
     },
     {
-      "ruta": "Paso 1: servidor viejo sin el campo: netas como antes; si el campo viene vacío, «—» en netas y en los renglones",
+      "ruta": "Paso 1: sin el desglose del Resumen (servidor viejo, falla o tope), «—» en netas y renglones, sin insignia",
       "archivo": "src/pages/Home.tsx",
-      "linea": 522
+      "linea": 525
     },
     {
-      "ruta": "Paso 2: no entran cuentas PENDING, canceladas ni borradas",
-      "archivo": "avoqado-server/src/services/dashboard/sales-summary.dashboard.service.ts",
-      "linea": 1445
+      "ruta": "Paso 2: no entran cuentas canceladas ni borradas; una abierta, sólo si sus cobros ya la cubren",
+      "archivo": "avoqado-server/src/services/dashboard/salesSummaryPoblacion.ts",
+      "linea": 34
     },
     {
       "ruta": "Paso 2: las devoluciones son pagos de reembolso del periodo",
@@ -352,7 +352,7 @@
     {
       "ruta": "Problema: Liquidación de hoy sólo sale con el plan y el permiso",
       "archivo": "src/pages/Home.tsx",
-      "linea": 396
+      "linea": 399
     }
   ],
   "aparato": {
