@@ -5225,7 +5225,7 @@ export async function registrarAbonoEnTx(
     dineroCapturado: !cobroNuevo && !cobroConSaldo,
   })
   // Order ya está bloqueada (arriba, antes del punto de la llave): lo siguiente conserva Order → Payment (si aplica) → Shift.
-  // 🔴 hz:52819893:D6: el rechazo del cobro NUEVO por el estado de la cuenta (ya pagada, cancelada, saldo cambiado) se marca para que
+  // 🔴 hz:52819893:D6: el rechazo del cobro NUEVO por el estado de la cuenta (ya pagada, saldo cambiado) se marca para que
   // `payCashOrder` lo guarde por llave: la cola recibiría otra respuesta (S1/S2). Sin vales: con sesión, ésta pudo escribir y decide.
   // Sin el cierre en $0: su reenvío se rechaza solo (Codex r1 #4).
   const seRecuerdaSi = <E extends AppError>(rechazo: E): E =>
@@ -5357,12 +5357,10 @@ export async function registrarAbonoEnTx(
   // respuesta como `changeCents`. El pago manual del dashboard rechaza el
   // exceso con 400; aquí no se bloquea porque el dinero sí entró al cajón.
   // (El medio y `cobroNuevo` se resuelven arriba, antes de la sesión de vales: R13-1.)
+  // hz:52819893:D6 (Codex r2 #1): este rechazo NO se recuerda: una cancelada se reabre con dinero ya capturado y ANDROID conserva la
+  // llave en «Reintentar»; su reenvío de la cola con dinero real recibiría el 400 viejo.
   if (cobroNuevo && claseDeEstado(fresh.status) === 'CANCELADA') {
-    try {
-      rechazarCobroNuevoSobreCancelada(fresh.status)
-    } catch (rechazo) {
-      throw rechazo instanceof AppError ? seRecuerdaSi(rechazo) : rechazo
-    }
+    rechazarCobroNuevoSobreCancelada(fresh.status)
   }
   // Codex r13 #1: ¿lo cobrado cubre lo que la cuenta debe TAL COMO ESTÁ? Es lo que hoy decide el cierre. Con el importe bruto:
   // el recorte al saldo (abajo) da el mismo `isFullyPaid`.
@@ -6207,8 +6205,12 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
       // 🔴 hz:52819893:D6: el rechazo marcado (`seRecuerda`) se guarda por llave en ESTA transacción, que se CONFIRMA en vez de
       // deshacerse (antes de él no se escribió nada); un reenvío que ya esperaba el candado de la cuenta lo ve al entrar. Luego se
       // responde el mismo error.
+      // Codex r2 #2: si la transacción falla DESPUÉS de decidir el rechazo (al guardarlo o al confirmar), se responde ESE rechazo: un 5xx
+      // haría que la app encolara el efectivo y S1 lo registrara.
+      let rechazoDecidido: AppError | null = null
       const resultado = await withDeadlockRetry(
         async tx => {
+          rechazoDecidido = null
           try {
             return await registrarAbonoEnTx(
               tx,
@@ -6257,6 +6259,7 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
             )
           } catch (rechazo) {
             if (!input.idempotencyKey || !seRecuerda(rechazo)) throw rechazo
+            rechazoDecidido = rechazo
             try {
               await recordarRechazoEnTx(tx, {
                 venueId,
@@ -6280,7 +6283,17 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
           }
         },
         { etiqueta: 'payCashOrder', ...ORDER_LOCK_WAIT_BUDGET },
-      )
+      ).catch(fallo => {
+        const decidido: AppError | null = rechazoDecidido
+        if (!decidido || fallo === decidido) throw fallo
+        logger.error('🚨 [ORDER.MOBILE] La transacción del rechazo no se confirmó; se responde el rechazo, sin memoria', {
+          venueId,
+          orderId,
+          idempotencyKey: input.idempotencyKey,
+          error: fallo,
+        })
+        throw decidido
+      })
       if ('rechazoRecordado' in resultado) throw resultado.rechazoRecordado
       paymentResult = resultado
       break // ganamos la transición

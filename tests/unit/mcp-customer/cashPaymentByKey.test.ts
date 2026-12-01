@@ -132,6 +132,13 @@ describe('get_cash_payment_by_key — free MCP, read only, pesos', () => {
     expect(prisma.payment.create).not.toHaveBeenCalled()
   })
 
+  it('hz:52819893:D6 (Codex r2 #3) con un pago de esa llave que el lector de efectivo no muestra, no habla de rechazo', async () => {
+    jest.mocked(prisma.payment.findUnique).mockResolvedValue({ ...row('100'), method: 'OTHER', fundsFlow: 'CASH_DRAWER' } as never)
+    jest.mocked(prisma.cobroRechazado.findUnique).mockResolvedValue({ orderId, statusCode: 400, message: 'Order is already paid' } as never)
+    expect(await call({ venueId, idempotencyKey: key })).toEqual({ ok: true, payment: null })
+    expect(prisma.cobroRechazado.findUnique).not.toHaveBeenCalled()
+  })
+
   it('denies a foreign venue before reading the key', async () => {
     await expect(call({ venueId: 'foreign', idempotencyKey: key })).rejects.toThrow(/scope|alcance/i)
     expect(prisma.payment.findUnique).not.toHaveBeenCalled()

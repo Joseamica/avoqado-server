@@ -129,7 +129,7 @@ describe('D6 · el servidor recuerda el efectivo que rechazó en vivo y repite l
     )
   })
 
-  it('R3 🔴 en vivo sobre una cuenta CANCELADA: 400 ORDER_CANCELLED_NO_NEW_CHARGE guardado (la cola la reabría con dinero que nadie recibió)', async () => {
+  it('R3 Codex r2 #1: el 400 de cuenta CANCELADA NO se recuerda (se reabre con dinero ya capturado y la app reusa la llave en «Reintentar»)', async () => {
     seedOrder({ status: 'CANCELLED' })
 
     const error = await payCashOrder('venue-1', 'order-1', { amount: 9000, tip: 0, staffId: 'staff-1', idempotencyKey: 'k-c' }).catch(
@@ -137,7 +137,7 @@ describe('D6 · el servidor recuerda el efectivo que rechazó en vivo y repite l
     )
 
     expect(error).toMatchObject({ statusCode: 400, code: 'ORDER_CANCELLED_NO_NEW_CHARGE' })
-    expect(filaGuardada().data[0]).toEqual(expect.objectContaining({ statusCode: 400, code: 'ORDER_CANCELLED_NO_NEW_CHARGE' }))
+    expect(prismaMock.cobroRechazado.createMany).not.toHaveBeenCalled()
   })
 
   it('R4 🔴 la COLA reenvía la llave rechazada (isOfflineReplay): el MISMO 400 y ningún pago (antes: S1 lo registraba)', async () => {
@@ -273,14 +273,14 @@ describe('D6 · el servidor recuerda el efectivo que rechazó en vivo y repite l
     expect(prismaMock.payment.create).not.toHaveBeenCalled()
   })
 
-  it('R12 Codex r1 #3: un reintento EN VIVO con la llave rechazada se juzga con las reglas de hoy (la cancelada que otro dinero reabrió ya se cobra)', async () => {
+  it('R12 Codex r1 #3: un reintento EN VIVO con la llave rechazada se juzga con las reglas de hoy (si ya cabe, se cobra)', async () => {
     seedOrder() // la cuenta está abierta y debe $90
     prismaMock.cobroRechazado.findUnique.mockResolvedValue({
       orderId: 'order-1',
-      statusCode: 400,
-      message: 'Esta cuenta está cancelada, abre una nueva.',
-      code: 'ORDER_CANCELLED_NO_NEW_CHARGE',
-      details: null,
+      statusCode: 409,
+      message: 'La cuenta ORD-1 cambió mientras se cobraba…',
+      code: 'ORDER_BALANCE_CHANGED',
+      details: { remainingCents: 4000, expectedRemainingCents: 9000 },
       createdAt: new Date(),
     })
 
@@ -298,6 +298,31 @@ describe('D6 · el servidor recuerda el efectivo que rechazó en vivo y repite l
       'Order is already paid',
     )
     expect(prismaMock.cobroRechazado.createMany).not.toHaveBeenCalled()
+  })
+
+  it('R14 Codex r2 #2: si la transacción del rechazo no se confirma (COMMIT o tiempo), se responde el MISMO 400, nunca un 5xx', async () => {
+    seedOrder(pagada)
+    prismaMock.$transaction.mockImplementation(async (cb: any) => {
+      await cb(prismaMock)
+      throw new Error('Transaction already closed: could not commit')
+    })
+    jest.spyOn(logger, 'error').mockImplementation(() => logger)
+
+    const error = await payCashOrder('venue-1', 'order-1', { amount: 9000, tip: 0, staffId: 'staff-1', idempotencyKey: 'k-a' }).catch(
+      e => e,
+    )
+
+    expect(error).toMatchObject({ statusCode: 400, message: 'Order is already paid' })
+    expect(prismaMock.payment.create).not.toHaveBeenCalled()
+  })
+
+  it('R15 Codex r2 #4: una llave de 64 CARACTERES con letras de dos unidades UTF-16 se guarda (VARCHAR cuenta caracteres)', async () => {
+    seedOrder(pagada)
+    const llave = '😀'.repeat(33) // 33 caracteres, 66 unidades UTF-16
+
+    await payCashOrder('venue-1', 'order-1', { amount: 9000, tip: 0, staffId: 'staff-1', idempotencyKey: llave }).catch(() => null)
+
+    expect(filaGuardada().data[0].idempotencyKey).toBe(llave)
   })
 
   it('R10 control S1: la cola con una llave que NUNCA fue rechazada se registra sobre la cuenta pagada, como hoy', async () => {

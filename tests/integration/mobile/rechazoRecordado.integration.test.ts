@@ -5,7 +5,7 @@
  *   → ⚠️ la app de A muere antes de borrar su apartado → al reabrir, su cola manda K con `isOfflineReplay`
  *   → ANTES: S1 lo registraba sobre la cuenta pagada (pagada dos veces) · AHORA: el MISMO 400 y ningún pago.
  *
- *   I1 · ya pagada (HTTP y el PAY_CASH del sync) · I2 · 409 ORDER_BALANCE_CHANGED · I3 · cancelada (la cola la reabría)
+ *   I1 · ya pagada (HTTP y el PAY_CASH del sync) · I2 · 409 ORDER_BALANCE_CHANGED · I3 · la cancelada NO se recuerda (Codex r2 #1)
  *   I4 · control S1: una llave que nunca se rechazó se registra como hoy
  *   I5 · dos envíos en vivo de la misma llave a la vez · I6 · el reenvío ya esperaba el candado de la cuenta cuando se rechazó en vivo
  */
@@ -22,7 +22,9 @@ jest.mock('@/services/access/basePlan.service', () => ({
   venueHasFeatureAccess: jest.fn().mockResolvedValue(true),
 }))
 // La ruta real; sólo la identidad viene de una cabecera de prueba (permiso, propiedad de mesa y servicio, reales).
+// `@/app` (el manejador de errores de producción) carga TODAS las rutas: lo demás del módulo se conserva.
 jest.mock('@/middlewares/authenticateToken.middleware', () => ({
+  ...jest.requireActual('@/middlewares/authenticateToken.middleware'),
   authenticateTokenMiddleware: (req: Request, res: Response, next: NextFunction) => {
     const actorId = req.get('x-test-actor')
     if (!actorId) return res.status(401).json({ success: false, message: 'Autenticación requerida' })
@@ -31,6 +33,7 @@ jest.mock('@/middlewares/authenticateToken.middleware', () => ({
   },
 }))
 jest.mock('@/middlewares/registerDevice.middleware', () => ({
+  ...jest.requireActual('@/middlewares/registerDevice.middleware'),
   registerDeviceMiddleware: (_req: Request, _res: Response, next: NextFunction) => next(),
   capturarVenueDeLaRuta: (_req: Request, _res: Response, next: NextFunction) => next(),
 }))
@@ -190,37 +193,18 @@ describe('D6 · la llave que el servidor rechazó en vivo recibe la MISMA respue
     expect(await cobrosDe(orderId)).toEqual([60])
   })
 
-  it('🔴 I3 cancelada: el 400 en vivo queda guardado y la cola ya no la reabre con dinero que nadie recibió', async () => {
+  it('I3 Codex r2 #1: el 400 de cuenta CANCELADA NO se recuerda; su reenvío de la cola la reabre como hoy (S1, AJENO pendiente de la dirección)', async () => {
     const { orderId } = await mesaDe100()
     await cancelOrder(venueId, orderId, 'la anuló el gerente', staffB)
     const llave = randomUUID()
 
     const vivo = await pagar(orderId, staffA, { amount: 10000, tip: 0, idempotencyKey: llave })
     expect([vivo.status, vivo.body.code]).toEqual([400, 'ORDER_CANCELLED_NO_NEW_CHARGE'])
+    expect(await rechazoDe(llave)).toBeNull()
 
     const cola = await pagar(orderId, staffA, { amount: 10000, tip: 0, idempotencyKey: llave, isOfflineReplay: true })
-    expect([cola.status, cola.body]).toEqual([vivo.status, vivo.body])
-    expect(await cobrosDe(orderId)).toEqual([])
-    const orden = await prisma.order.findUniqueOrThrow({ where: { id: orderId }, select: { status: true } })
-    expect(orden.status).toBe('CANCELLED')
-  })
-
-  it('I3b Codex r1 #3: tras el 400 de cancelada, otro dinero ya capturado la reabre; el «Reintentar» EN VIVO de A con la misma llave cobra lo que falta', async () => {
-    const { orderId } = await mesaDe100()
-    await cancelOrder(venueId, orderId, 'la anuló el gerente', staffB)
-    const llave = randomUUID()
-    const vivo = await pagar(orderId, staffA, { amount: 6000, tip: 0, idempotencyKey: llave })
-    expect([vivo.status, vivo.body.code]).toEqual([400, 'ORDER_CANCELLED_NO_NEW_CHARGE'])
-
-    // La cola de B sube $40 que sí cobró (otra llave): la cuenta se reabre y debe $60.
-    const deB = await pagar(orderId, staffB, { amount: 4000, tip: 0, idempotencyKey: randomUUID(), isOfflineReplay: true })
-    expect(deB.status).toBe(200)
-
-    const reintento = await pagar(orderId, staffA, { amount: 6000, tip: 0, idempotencyKey: llave })
-
-    expect(reintento.status).toBe(200)
-    expect(reintento.body.payment).toMatchObject({ amount: 6000, changeCents: 0, orderPaymentStatus: 'PAID' })
-    expect(await cobrosDe(orderId)).toEqual([40, 60])
+    expect(cola.status).toBe(200)
+    expect(await cobrosDe(orderId)).toEqual([100])
   })
 
   it('I4 control S1: una llave que NUNCA se rechazó en vivo se registra sobre la cuenta pagada, como hoy', async () => {
