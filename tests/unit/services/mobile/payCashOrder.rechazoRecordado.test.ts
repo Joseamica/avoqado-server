@@ -309,6 +309,23 @@ describe('D6 · el servidor recuerda el efectivo que rechazó en vivo y repite l
     expect(filaGuardada().data[0].idempotencyKey).toBe(llave)
   })
 
+  it('R16 hz:3642d917:D6 una transferencia registrada EN VIVO sobre la cuenta pagada: el mismo 400, y también queda guardado', async () => {
+    seedOrder(pagada)
+
+    const error = await payCashOrder('venue-1', 'order-1', {
+      amount: 9000,
+      tip: 0,
+      method: 'BANK_TRANSFER',
+      externalSource: 'Transferencia',
+      staffId: 'staff-1',
+      idempotencyKey: 'k-t',
+    }).catch(e => e)
+
+    expect(error).toMatchObject({ statusCode: 400, message: 'Order is already paid' })
+    expect(filaGuardada().data[0]).toEqual(expect.objectContaining({ idempotencyKey: 'k-t', statusCode: 400, amountCents: 9000 }))
+    expect(prismaMock.payment.create).not.toHaveBeenCalled()
+  })
+
   it('R10 control S1: la cola con una llave que NUNCA fue rechazada se registra sobre la cuenta pagada, como hoy', async () => {
     seedOrder(pagada)
     prismaMock.payment.findMany.mockResolvedValue([{ amount: new Decimal(90), tipAmount: new Decimal(0), type: 'REGULAR' }])
