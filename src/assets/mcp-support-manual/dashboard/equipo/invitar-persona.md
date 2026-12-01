@@ -8,7 +8,7 @@ requiredPermissions:
   - teams:read
   - teams:invite
 sourceRepo: avoqado-web-dashboard
-sourceRef: 2adb63b519ece0a21841b75b11f92073c08fd26b
+sourceRef: 05daf49a8aff58d344663aa5dfdd55554cb11fd2
 keywords:
   - invitar empleado
   - agregar mesero
@@ -19,6 +19,7 @@ keywords:
   - no tiene correo
   - no me deja poner 8 números
   - pedirle PIN al aceptar
+  - se quedó sin PIN al volver a invitarlo
 ---
 
 ## Antes de empezar
@@ -38,7 +39,8 @@ El menú ahora se llama *RH* (antes *Equipo*). Necesitas permiso para ver el equ
 
 - Si al tocar *Agregar al equipo* sale «Llegaste al límite de tu plan Gratis», el plan Gratis permite 2 usuarios: para agregar a más hay que mejorar el plan.
 - Si la persona no tiene correo o no sabe usarlo, agrégala con PIN.
-- Con correo, el PIN de la terminal y el POS lo crea la persona al aceptar si activaste *Pedirle PIN al aceptar*; si no, no es obligatorio y se lo pones después con *Editar*. Sirve sólo en la sucursal desde la que invitaste.
+- Con correo, el PIN de la terminal y el POS lo crea la persona al aceptar si activaste *Pedirle PIN al aceptar*; si no, no es obligatorio y, si se queda sin PIN, se lo pones después con *Editar*. Sirve sólo en la sucursal desde la que invitaste.
+- Si reinvitas a alguien que ya estaba en el equipo: donde su acceso sigue activo conserva su PIN; donde estaba inactivo (dado de baja o suspendido por el límite del plan), vuelve sin PIN.
 - Con correo, «Invitación enviada» quiere decir que la invitación quedó creada: el panel no confirma que el correo haya llegado.
 - Si ya hay una invitación pendiente para ese correo, el panel ofrece volver a enviarla.
 - Si sale «Error», el aviso trae la razón; si no la trae, dice «Error al enviar la invitación».

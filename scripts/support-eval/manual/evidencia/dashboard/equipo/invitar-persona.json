@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/equipo/invitar-persona",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "2adb63b519ece0a21841b75b11f92073c08fd26b",
+  "sourceRef": "05daf49a8aff58d344663aa5dfdd55554cb11fd2",
   "version": "main",
   "pasos": [
     {
@@ -37,13 +37,13 @@
     {
       "paso": 1,
       "archivo": "src/locales/es/team.json",
-      "linea": 126,
+      "linea": 127,
       "cita": "\"inviteButton\": \"Agregar al equipo\","
     },
     {
       "paso": 2,
       "archivo": "src/pages/Team/components/InviteTeamMemberForm.tsx",
-      "linea": 639,
+      "linea": 635,
       "cita": "<Label htmlFor=\"firstName\">{t('invite.firstNameLabel')} *</Label>"
     },
     {
@@ -55,7 +55,7 @@
     {
       "paso": 2,
       "archivo": "src/pages/Team/components/InviteTeamMemberForm.tsx",
-      "linea": 645,
+      "linea": 641,
       "cita": "<Label htmlFor=\"lastName\">{t('invite.lastNameLabel')} *</Label>"
     },
     {
@@ -67,7 +67,7 @@
     {
       "paso": 2,
       "archivo": "src/pages/Team/components/InviteTeamMemberForm.tsx",
-      "linea": 653,
+      "linea": 649,
       "cita": "<Label>{t('invite.roleLabel')} *</Label>"
     },
     {
@@ -79,7 +79,7 @@
     {
       "paso": 3,
       "archivo": "src/pages/Team/components/InviteTeamMemberForm.tsx",
-      "linea": 741,
+      "linea": 737,
       "cita": "<Label htmlFor=\"pin\">{t('invite.una.pinLabel')}</Label>"
     },
     {
@@ -91,13 +91,13 @@
     {
       "paso": 3,
       "archivo": "src/utils/pin.ts",
-      "linea": 11,
+      "linea": 14,
       "cita": "if (!/^\\d{4,10}$/.test(pin)) return textos?.formato ?? PIN_FORMATO_MOTIVO"
     },
     {
       "paso": 3,
       "archivo": "src/utils/pin.ts",
-      "linea": 12,
+      "linea": 15,
       "cita": "if (pin.length === 8) return textos?.ocho ?? PIN_DE_8_MOTIVO"
     },
     {
@@ -115,7 +115,7 @@
     {
       "paso": 4,
       "archivo": "src/pages/Team/components/InviteTeamMemberForm.tsx",
-      "linea": 758,
+      "linea": 753,
       "cita": "<Label htmlFor=\"email\">{t('invite.una.emailLabel')}</Label>"
     },
     {
@@ -133,7 +133,7 @@
     {
       "paso": 5,
       "archivo": "src/pages/Team/components/InviteTeamMemberForm.tsx",
-      "linea": 784,
+      "linea": 779,
       "cita": "<p className=\"text-sm\">{t('invite.una.ambos')}</p>"
     },
     {
@@ -212,12 +212,12 @@
     {
       "ruta": "Problema: título del aviso",
       "archivo": "src/locales/es/team.json",
-      "linea": 133
+      "linea": 134
     },
     {
       "ruta": "Problema: texto del aviso",
       "archivo": "src/locales/es/team.json",
-      "linea": 134
+      "linea": 135
     },
     {
       "ruta": "Problema: el SERVIDOR contesta éxito aunque el correo no salga (emailSent)",
@@ -232,7 +232,7 @@
     {
       "ruta": "Problema: el panel muestra éxito sin mirar emailSent",
       "archivo": "src/pages/Team/components/InviteTeamMemberForm.tsx",
-      "linea": 437
+      "linea": 433
     },
     {
       "ruta": "Problema: texto Invitación enviada",
@@ -242,7 +242,7 @@
     {
       "ruta": "Problema: invitación pendiente ofrece reenviar",
       "archivo": "src/pages/Team/components/InviteTeamMemberForm.tsx",
-      "linea": 487
+      "linea": 483
     },
     {
       "ruta": "Problema: el SERVIDOR dice pending invitation",
@@ -252,7 +252,7 @@
     {
       "ruta": "Problema: el error trae la razón del SERVIDOR",
       "archivo": "src/pages/Team/components/InviteTeamMemberForm.tsx",
-      "linea": 473
+      "linea": 469
     },
     {
       "ruta": "Problema: texto por omisión",
@@ -267,7 +267,7 @@
     {
       "ruta": "Problema: con correo, «Pedirle PIN al aceptar» pide crear el PIN al aceptar",
       "archivo": "src/pages/Team/components/InviteTeamMemberForm.tsx",
-      "linea": 818
+      "linea": 813
     },
     {
       "ruta": "Problema: texto Pedirle PIN al aceptar",
@@ -280,7 +280,7 @@
       "linea": 119
     },
     {
-      "ruta": "Problema: resumen sin la opción: no es obligatorio, se pone en Editar y sirve sólo en esta sucursal",
+      "ruta": "Problema: resumen sin la opción: no es obligatorio, si se queda sin PIN aquí se pone en Editar y sirve sólo en esta sucursal",
       "archivo": "src/locales/es/team.json",
       "linea": 120
     },
@@ -297,17 +297,32 @@
     {
       "ruta": "Problema: texto Editar",
       "archivo": "src/locales/es/team.json",
-      "linea": 164
+      "linea": 165
     },
     {
       "ruta": "Problema: al aceptar, el PIN nuevo se escribe sólo en la sucursal de la invitación",
       "archivo": "avoqado-server/src/services/invitation.service.ts",
-      "linea": 464
+      "linea": 465
     },
     {
       "ruta": "Problema: en las otras sucursales nace sin PIN",
       "archivo": "avoqado-server/src/services/invitation.service.ts",
-      "linea": 499
+      "linea": 502
+    },
+    {
+      "ruta": "Problema: al reinvitar, sólo la asignación activa conserva su PIN; la inactiva (baja o suspendida por el plan) vuelve sin PIN",
+      "archivo": "avoqado-server/src/services/invitation.service.ts",
+      "linea": 464
+    },
+    {
+      "ruta": "Problema: el resumen con correo dice qué pasa con los PINs que ya tenía",
+      "archivo": "src/pages/Team/components/InviteTeamMemberForm.tsx",
+      "linea": 837
+    },
+    {
+      "ruta": "Problema: texto de los PINs que ya tenía",
+      "archivo": "src/locales/es/team.json",
+      "linea": 121
     }
   ],
   "aparato": {

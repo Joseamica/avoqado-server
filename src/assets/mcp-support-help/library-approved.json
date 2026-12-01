@@ -614,7 +614,7 @@
       ]
     },
     "dashboard/equipo/gestionar-miembros": {
-      "sha256": "0368b7cb82e4bdeb0da05372c99d06eb38b18736c7b0416c897dfb5362e9b05d",
+      "sha256": "34853c773a5d7f4b5a383c2c3fac2792df451a515d0a593bfa17e55a6ac4b8f8",
       "requiredPermissions": [
         "teams:invite"
       ]
@@ -626,7 +626,7 @@
       ]
     },
     "dashboard/equipo/invitar-persona": {
-      "sha256": "3fddeff8fcad40f700d79fdebf3f81c4a822472abefdee5374dfb837849c0e2d",
+      "sha256": "1fa4714a6c0d24f9961ed1ab7f54d15128abe98e9251326e1d2397c8d3fc17e0",
       "requiredPermissions": [
         "teams:read",
         "teams:invite"
