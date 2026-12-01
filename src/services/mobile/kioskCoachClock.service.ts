@@ -15,6 +15,8 @@
  *   de un día ya terminado la cierra la regla de salida olvidada, con su evidencia en la misma transacción (r1 #6), y NO se
  *   abre la de hoy (`STALE_CLOSED`); si no se puede cerrar así, la checada no se toca (`STALE_OPEN`, r1 #5 y r2 #19) y sólo
  *   se guarda ese resultado (r3 #26). Lo que sale de lo guardado lleva `replayed: true` (r3 #25).
+ * - Checada repetida (r4, como los relojes checadores): si su última checada en la sucursal fue hace menos de 2 min, se
+ *   contesta esa misma, con `replayed: true`, sin escribir. El registro por (actionId, persona) sigue para reenvíos exactos.
  * - Con foto obligatoria, nada se registra aquí: entrada y salida van al mostrador (r1 #7).
  */
 import { createHash } from 'crypto'
@@ -40,6 +42,11 @@ const VENTANA_MS = 15 * 60_000
 const MINUTO_MS = 60_000
 /** El contador vive en `KioskCheckInAttempt` (el de los retos del kiosco), con su propio scope. */
 const SCOPE = 'coach-pin-fail'
+/**
+ * Checada repetida (r4, dirección del founder: «A», como los relojes checadores del mercado: «Duplicate Punch Period»). Una
+ * checada de la misma persona en la misma sucursal dentro de este plazo contesta la anterior en vez de invertirla.
+ */
+export const CHECADA_REPETIDA_MS = 2 * 60_000
 
 export type ResultadoCoach = {
   result: 'CLOCKED_IN' | 'CLOCKED_OUT' | 'CLOCKED_OUT_FROM_BREAK' | 'STALE_CLOSED' | 'STALE_OPEN'
@@ -162,6 +169,37 @@ async function identificar(venueId: string, pin: string, actionId: string, ahora
   return r
 }
 
+/** La última checada de la persona en la sucursal, si fue hace menos de `CHECADA_REPETIDA_MS`; si no, null. */
+async function ultimaChecadaReciente(
+  db: Pick<Prisma.TransactionClient, 'timeEntry'>,
+  staffId: string,
+  venueId: string,
+  ahora: Date,
+): Promise<{ result: 'CLOCKED_IN' | 'CLOCKED_OUT'; at: string } | null> {
+  const desde = new Date(ahora.getTime() - CHECADA_REPETIDA_MS)
+  const filas = await db.timeEntry.findMany({
+    where: {
+      staffId,
+      venueId,
+      OR: [
+        { status: { in: [TimeEntryStatus.CLOCKED_IN, TimeEntryStatus.ON_BREAK] }, clockOutTime: null, clockInTime: { gte: desde } },
+        { status: TimeEntryStatus.CLOCKED_OUT, autoClockOut: false, clockOutTime: { gte: desde } },
+      ],
+    },
+    select: { status: true, clockInTime: true, clockOutTime: true },
+    take: 10, // lo de 2 min de una persona en una sucursal
+  })
+  let ultima: { result: 'CLOCKED_IN' | 'CLOCKED_OUT'; cuando: Date } | null = null
+  for (const f of filas) {
+    const evento =
+      f.status === TimeEntryStatus.CLOCKED_OUT
+        ? f.clockOutTime && { result: 'CLOCKED_OUT' as const, cuando: f.clockOutTime }
+        : { result: 'CLOCKED_IN' as const, cuando: f.clockInTime }
+    if (evento && evento.cuando >= desde && (!ultima || evento.cuando > ultima.cuando)) ultima = evento
+  }
+  return ultima && { result: ultima.result, at: ultima.cuando.toISOString() }
+}
+
 /** La checada que ya registró ese actionId para ESTA persona en esta sucursal, si existe. */
 async function checadaGuardada(
   db: Pick<Prisma.TransactionClient, 'kioskCoachAction'>,
@@ -199,6 +237,13 @@ export async function checarCoachEnKiosco(args: {
       const at = ahora.toISOString()
       const previo = await checadaGuardada(tx, actionId, venueId, staffId)
       if (previo) return { resultado: reenviado(previo), cerradas: [], nuevo: false }
+
+      // Checada repetida (r4): si su última checada en ESTA sucursal (la entrada de su turno abierto o la salida de su último
+      // turno cerrado, del kiosco o del POS) fue hace menos de 2 min, no se escribe nada y se contesta esa misma checada. Las
+      // salidas que puso el sistema (olvidadas, cierre automático) no son suyas y no cuentan. Así un segundo «Registrar» (la
+      // respuesta se perdió, o la coach no vio la pantalla) nunca invierte lo que acaba de pasar.
+      const repetida = await ultimaChecadaReciente(tx, staffId, venueId, ahora)
+      if (repetida) return { resultado: reenviado({ ...repetida, firstName }), cerradas: [], nuevo: false }
 
       const venue = await tx.venue.findUnique({
         where: { id: venueId },

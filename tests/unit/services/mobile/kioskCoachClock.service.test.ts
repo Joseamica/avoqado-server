@@ -56,6 +56,7 @@ beforeEach(() => {
   prismaMock.kioskCoachAction.create.mockResolvedValue({} as any)
   prismaMock.kioskCoachAction.update.mockResolvedValue({} as any)
   prismaMock.timeEntry.findFirst.mockResolvedValue(null)
+  prismaMock.timeEntry.findMany.mockResolvedValue([])
   prismaMock.timeEntry.create.mockResolvedValue({ id: 'te-nueva' } as any)
   prismaMock.timeEntry.updateMany.mockResolvedValue({ count: 1 })
   prismaMock.timeEntryBreak.findMany.mockResolvedValue([])
@@ -283,6 +284,88 @@ describe('actionId PRIMERO (r1 #2: el reenvío no gasta intentos de la sucursal)
     prismaMock.kioskCoachAction.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ result: primeraVez } as any)
 
     await expect(checar()).resolves.toEqual({ ...primeraVez, replayed: true })
+  })
+})
+
+describe('checada repetida (r4, dirección del founder: «A», como los relojes checadores)', () => {
+  const SEG = 1000
+  const sinEscribir = () => {
+    expect(prismaMock.timeEntry.create).not.toHaveBeenCalled()
+    expect(prismaMock.timeEntry.updateMany).not.toHaveBeenCalled()
+    expect(prismaMock.kioskCoachAction.create).not.toHaveBeenCalled()
+    expect(cerrarOlvidadas).not.toHaveBeenCalled()
+  }
+
+  it('🔴 entrada hace 30 s → la MISMA entrada (con su hora y replayed), sin escribir nada ni registrar salida', async () => {
+    const entrada = new Date(AHORA.getTime() - 30 * SEG)
+    prismaMock.timeEntry.findMany.mockResolvedValue([{ status: 'CLOCKED_IN', clockInTime: entrada, clockOutTime: null }] as any)
+    prismaMock.timeEntry.findFirst.mockResolvedValue({ id: 'te-1', status: 'CLOCKED_IN', clockInTime: entrada, notes: null } as any)
+
+    await expect(checar()).resolves.toEqual({ result: 'CLOCKED_IN', firstName: 'Lucía', at: entrada.toISOString(), replayed: true })
+    sinEscribir()
+  })
+
+  it('🔴 entrada hace 2 min 1 s → ya es la salida', async () => {
+    const entrada = new Date(AHORA.getTime() - 121 * SEG)
+    prismaMock.timeEntry.findMany.mockResolvedValue([{ status: 'CLOCKED_IN', clockInTime: entrada, clockOutTime: null }] as any)
+    prismaMock.timeEntry.findFirst.mockResolvedValue({ id: 'te-1', status: 'CLOCKED_IN', clockInTime: entrada, notes: null } as any)
+
+    await expect(checar()).resolves.toMatchObject({ result: 'CLOCKED_OUT' })
+    expect(prismaMock.timeEntry.updateMany).toHaveBeenCalledTimes(1)
+  })
+
+  it('🔴 salida hace 30 s → la MISMA salida (con su hora), sin abrir otra entrada', async () => {
+    const salida = new Date(AHORA.getTime() - 30 * SEG)
+    prismaMock.timeEntry.findMany.mockResolvedValue([
+      { status: 'CLOCKED_OUT', clockInTime: new Date(AHORA.getTime() - 3 * 60 * MIN), clockOutTime: salida },
+    ] as any)
+
+    await expect(checar()).resolves.toEqual({ result: 'CLOCKED_OUT', firstName: 'Lucía', at: salida.toISOString(), replayed: true })
+    sinEscribir()
+  })
+
+  it('busca la última checada de ESTA persona en ESTA sucursal, de los últimos 2 min, sin las salidas automáticas u olvidadas', async () => {
+    await checar()
+
+    expect(prismaMock.timeEntry.findMany).toHaveBeenCalledWith({
+      where: {
+        staffId: STAFF,
+        venueId: VENUE,
+        OR: [
+          { status: { in: ['CLOCKED_IN', 'ON_BREAK'] }, clockOutTime: null, clockInTime: { gte: new Date(AHORA.getTime() - 2 * MIN) } },
+          { status: 'CLOCKED_OUT', autoClockOut: false, clockOutTime: { gte: new Date(AHORA.getTime() - 2 * MIN) } },
+        ],
+      },
+      select: { status: true, clockInTime: true, clockOutTime: true },
+      take: 10,
+    })
+  })
+
+  it('la regla va bajo el candado de la persona y con la hora tomada ya con el candado', async () => {
+    const orden: string[] = []
+    prismaMock.$queryRaw.mockImplementation((async (_sql: unknown, valor: unknown) => {
+      if (String(valor ?? '') === `time-entry-clock-in:${STAFF}`) orden.push('candado de la persona')
+    }) as any)
+    prismaMock.timeEntry.findMany.mockImplementation((async () => (orden.push('última checada'), [])) as any)
+
+    await checar()
+
+    expect(orden.indexOf('última checada')).toBeGreaterThan(orden.indexOf('candado de la persona'))
+  })
+
+  it('el registro exacto de (actionId, persona) manda sobre la regla (STALE_OPEN guardado sigue siendo STALE_OPEN)', async () => {
+    const guardado = {
+      result: 'STALE_OPEN',
+      firstName: 'Lucía',
+      at: '2026-11-30T14:59:00.000Z',
+      staleStartedAt: '2026-11-28T14:00:00.000Z',
+    }
+    prismaMock.kioskCoachAction.findMany.mockResolvedValue([{ id: 'kca-1', staffId: STAFF, result: guardado }] as any)
+    prismaMock.timeEntry.findMany.mockResolvedValue([
+      { status: 'CLOCKED_IN', clockInTime: new Date(AHORA.getTime() - 10 * SEG), clockOutTime: null },
+    ] as any)
+
+    await expect(checar()).resolves.toEqual({ ...guardado, replayed: true })
   })
 })
 

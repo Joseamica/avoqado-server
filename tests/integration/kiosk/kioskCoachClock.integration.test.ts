@@ -76,7 +76,9 @@ it('entrada, el reintento con el mismo actionId contesta lo mismo sin escribir, 
   await expect(checarCoachEnKiosco({ venueId, pin: PIN, actionId: primerToque })).resolves.toEqual({ ...entrada, replayed: true })
   expect(await prisma.timeEntry.count({ where: { staffId } })).toBe(1)
 
-  const salida = await checarCoachEnKiosco({ venueId, pin: PIN, actionId: randomUUID() })
+  // Más de 2 min después (antes, la regla de checada repetida contestaría la misma entrada).
+  const despues = new Date(Date.now() + 3 * 60_000)
+  const salida = await checarCoachEnKiosco({ venueId, pin: PIN, actionId: randomUUID(), reloj: () => despues })
   expect(salida.result).toBe('CLOCKED_OUT')
   const checadas = await prisma.timeEntry.findMany({ where: { staffId }, take: 5 })
   expect(checadas).toHaveLength(1)
@@ -155,4 +157,40 @@ it('r2 #2: las huellas de PIN malo son un CONJUNTO por actionId (base real: vari
   const contados = await prisma.kioskCheckInAttempt.aggregate({ where: { venueId, scope: 'coach-pin-fail' }, _sum: { count: true } })
   expect(contados._sum.count).toBe(2)
   expect(await prisma.kioskCoachAction.count({ where: { actionId: toque, staffId: null } })).toBe(2)
+})
+
+describe('checada repetida (r4: como los relojes checadores, 2 min)', () => {
+  const base = new Date()
+  const a = (seg: number) => () => new Date(base.getTime() + seg * 1000)
+
+  it('entrada; a los 30 s, con otra llave (respuesta perdida) y con otra coach en medio → la MISMA entrada; a los 2 min 1 s → salida', async () => {
+    const entrada = await checarCoachEnKiosco({ venueId, pin: PIN, actionId: randomUUID(), reloj: a(0) })
+    expect(entrada).toMatchObject({ result: 'CLOCKED_IN', at: base.toISOString() })
+
+    // Otra coach checa en medio.
+    await expect(checarCoachEnKiosco({ venueId, pin: PIN_MARTA, actionId: randomUUID(), reloj: a(10) })).resolves.toMatchObject({
+      result: 'CLOCKED_IN',
+      firstName: 'Marta',
+    })
+
+    // La respuesta de la primera se perdió: la coach vuelve a poner su PIN (llave nueva) a los 30 s.
+    await expect(checarCoachEnKiosco({ venueId, pin: PIN, actionId: randomUUID(), reloj: a(30) })).resolves.toEqual({
+      result: 'CLOCKED_IN',
+      firstName: 'Lucía',
+      at: base.toISOString(),
+      replayed: true,
+    })
+    expect(await prisma.timeEntry.count({ where: { staffId, status: 'CLOCKED_IN' } })).toBe(1)
+
+    // A los 2 min 1 s ya es su salida.
+    await expect(checarCoachEnKiosco({ venueId, pin: PIN, actionId: randomUUID(), reloj: a(121) })).resolves.toMatchObject({
+      result: 'CLOCKED_OUT',
+    })
+    // Y otro toque a los 30 s de esa salida contesta la misma salida, sin abrir otra entrada.
+    await expect(checarCoachEnKiosco({ venueId, pin: PIN, actionId: randomUUID(), reloj: a(151) })).resolves.toMatchObject({
+      result: 'CLOCKED_OUT',
+      replayed: true,
+    })
+    expect(await prisma.timeEntry.count({ where: { staffId } })).toBe(1)
+  })
 })

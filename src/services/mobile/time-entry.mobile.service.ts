@@ -442,10 +442,12 @@ export async function cerrarEntrada(
     select: { startTime: true, endTime: true },
     take: 1000,
   })
-  const breakMinutes = breaks.reduce(
-    (total, brk) => total + Math.max(0, (brk.endTime ?? clockOutTime).getTime() - brk.startTime.getTime()) / 60_000,
-    0,
-  )
+  // Cada descanso cuenta hasta min(su fin, la salida): un fin que otro POS escribió después de la hora de salida no suma minutos
+  // (código r4 #31).
+  const breakMinutes = breaks.reduce((total, brk) => {
+    const fin = Math.min((brk.endTime ?? clockOutTime).getTime(), clockOutTime.getTime())
+    return total + Math.max(0, fin - brk.startTime.getTime()) / 60_000
+  }, 0)
   const totalMinutes = (clockOutTime.getTime() - entrada.clockInTime.getTime()) / 60_000
   const totalHours = Number(((totalMinutes - breakMinutes) / 60).toFixed(2))
   await db.timeEntry.update({ where: { id: entrada.id }, data: { totalHours, breakMinutes: Math.round(breakMinutes) } })

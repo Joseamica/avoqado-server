@@ -114,6 +114,25 @@ describe('clockOut del POS (regresión del cierre compartido)', () => {
     expect(prismaMock.timeEntry.update).toHaveBeenCalledWith({ where: { id: 'te-1' }, data: { totalHours: 4, breakMinutes: 0 } })
   })
 
+  it('🔴 r4 #31: un fin de descanso que otro POS escribió DESPUÉS de la hora de salida no suma minutos', async () => {
+    // Salida a las TOQUE; el descanso empezó 29 s antes y otro POS lo terminó 1 s DESPUÉS de la salida.
+    prismaMock.timeEntry.findFirst.mockResolvedValue({
+      id: 'te-1',
+      status: 'ON_BREAK',
+      clockInTime: new Date(TOQUE.getTime() - 4 * 3_600_000),
+      notes: null,
+    } as any)
+    prismaMock.timeEntryBreak.updateMany.mockResolvedValue({ count: 0 })
+    prismaMock.timeEntryBreak.findMany.mockResolvedValue([
+      { id: 'b-1', startTime: new Date(TOQUE.getTime() - 29_000), endTime: new Date(TOQUE.getTime() + 1000) },
+    ] as any)
+
+    await clockOut({ venueId: 'venue-1', pin: '1234' })
+
+    // Cuenta hasta la salida (29 s ⇒ 0 min), no hasta su fin (30 s ⇒ 1 min).
+    expect(prismaMock.timeEntry.update).toHaveBeenCalledWith({ where: { id: 'te-1' }, data: { totalHours: 3.99, breakMinutes: 0 } })
+  })
+
   it('si el cierre automático ganó → 400 con la evidencia anotada, y el descanso no se toca', async () => {
     prismaMock.timeEntry.updateMany.mockResolvedValue({ count: 0 })
     anotar.mockResolvedValueOnce('Tu entrada del 29-nov se cerró como salida olvidada')
