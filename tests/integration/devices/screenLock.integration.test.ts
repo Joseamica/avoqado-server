@@ -218,8 +218,16 @@ describe('🔴 retirarle el permiso antes de que su guardado escriba', () => {
     }
   })
 
-  it('con el permiso de vuelta, guarda', async () => {
+  it('con el permiso de vuelta, guarda, y el renglón de la bitácora YA existe al contestar (Codex bloqueo r2 #9)', async () => {
     expect(await guardar()).toBe('guardó')
     expect(await prendido()).toBe(true)
+    const renglon = await prisma.activityLog.findFirst({
+      where: { entity: 'Terminal', entityId: terminal, venueId, action: 'TERMINAL_SCREEN_LOCK_UPDATED' },
+      select: { staffId: true, data: true },
+    })
+    expect(renglon).toMatchObject({
+      staffId: adminId,
+      data: { antes: { screenLockEnabled: false }, despues: { screenLockEnabled: true }, source: 'DASHBOARD' },
+    })
   })
 })

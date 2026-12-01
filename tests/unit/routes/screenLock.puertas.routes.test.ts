@@ -12,7 +12,6 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import request from 'supertest'
 
 import { prismaMock } from '@tests/__helpers__/setup'
-import { logAction } from '@/services/dashboard/activity-log.service'
 import { getUserAccess } from '@/services/access/access.service'
 
 jest.mock('@/middlewares/authenticateToken.middleware', () => ({
@@ -84,8 +83,9 @@ const pos = (userId: string, terminalId: string, body: unknown, deviceUid = TABL
     .set('x-device-id', deviceUid)
     .send(body as any)
 
+// La bitácora del candado se escribe DENTRO de su transacción (Codex bloqueo r2 #9), no con `logAction`.
 const bitacoraDelCandado = () =>
-  (logAction as jest.Mock).mock.calls.map(c => c[0]).filter(p => p?.action === 'TERMINAL_SCREEN_LOCK_UPDATED')
+  prismaMock.activityLog.create.mock.calls.map((c: any[]) => c[0]?.data).filter((p: any) => p?.action === 'TERMINAL_SCREEN_LOCK_UPDATED')
 const escriturasDelCandado = () =>
   prismaMock.terminal.update.mock.calls.filter((c: any[]) => c[0]?.data && 'screenLockEnabled' in c[0].data)
 

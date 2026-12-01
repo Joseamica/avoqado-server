@@ -6,7 +6,6 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { prismaMock } from '@tests/__helpers__/setup'
-import { logAction } from '@/services/dashboard/activity-log.service'
 import { getUserAccess } from '@/services/access/access.service'
 import { configureToolCatalog } from '@/mcp/catalog'
 import { DIRECTORY_TOOLS } from '@/mcp/directory/catalog'
@@ -96,14 +95,15 @@ it('🔑 ADMIN: vista previa con antes → después, y al confirmar guarda con b
     where: { id: T1, venueId: V1 },
     data: { screenLockEnabled: true, screenLockMinutes: 5 },
   })
-  expect(logAction).toHaveBeenCalledWith(
-    expect.objectContaining({
+  // La bitácora va dentro de la transacción del guardado (Codex bloqueo r2 #9).
+  expect(prismaMock.activityLog.create).toHaveBeenCalledWith({
+    data: expect.objectContaining({
       action: 'TERMINAL_SCREEN_LOCK_UPDATED',
       entityId: T1,
       staffId: 'staff-1',
       data: expect.objectContaining({ source: 'MCP', mcpClientId: 'app-1' }),
     }),
-  )
+  })
 })
 
 it('🔴 MANAGER: lo rechaza con el mensaje, ni vista previa ni escritura', async () => {

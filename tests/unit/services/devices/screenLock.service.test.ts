@@ -46,6 +46,8 @@ beforeEach(() => {
   }) as any)
   prismaMock.terminal.findUnique.mockResolvedValue(aparato() as any)
   prismaMock.terminal.update.mockResolvedValue({} as any)
+  prismaMock.activityLog.create.mockResolvedValue({} as any)
+  prismaMock.$transaction.mockImplementation(((cb: any) => cb(prismaMock)) as any)
   conRol('ADMIN')
 })
 
@@ -150,27 +152,50 @@ describe('setScreenLock — sobre qué', () => {
 })
 
 describe('setScreenLock — bitácora', () => {
-  it('deja antes, después y de dónde vino', async () => {
+  // Codex bloqueo r2 #9: la bitácora va DENTRO de la transacción de la escritura, antes de contestar. Si no, el SERVIDOR
+  // confirmaba el guardado antes de que existiera el renglón y «Último cambio» del DASHBOARD podía quedarse en el anterior.
+  it('🔴 deja antes, después y de dónde vino, en la MISMA transacción y después de escribir (no la bitácora suelta)', async () => {
+    const orden: string[] = []
+    prismaMock.terminal.update.mockImplementation((async () => (orden.push('escritura'), {})) as any)
+    prismaMock.activityLog.create.mockImplementation((async () => (orden.push('bitácora'), {})) as any)
+    prismaMock.$transaction.mockImplementation((async (cb: any) => {
+      orden.push('abre')
+      const r = await cb(prismaMock)
+      orden.push('confirma')
+      return r
+    }) as any)
+
     await setScreenLock(TERMINAL, { enabled: true, minutes: 5 }, { ...actor, deviceUid: 'tablet-1' }, 'POS')
-    expect(logAction).toHaveBeenCalledWith({
-      staffId: 'staff-1',
-      venueId: VENUE,
-      action: 'TERMINAL_SCREEN_LOCK_UPDATED',
-      entity: 'Terminal',
-      entityId: TERMINAL,
+
+    expect(orden).toEqual(['abre', 'escritura', 'bitácora', 'confirma'])
+    expect(prismaMock.activityLog.create).toHaveBeenCalledWith({
       data: {
-        antes: { screenLockEnabled: false, screenLockMinutes: 2 },
-        despues: { screenLockEnabled: true, screenLockMinutes: 5 },
-        source: 'POS',
-        deviceUid: 'tablet-1',
+        staffId: 'staff-1',
+        venueId: VENUE,
+        action: 'TERMINAL_SCREEN_LOCK_UPDATED',
+        entity: 'Terminal',
+        entityId: TERMINAL,
+        data: {
+          antes: { screenLockEnabled: false, screenLockMinutes: 2 },
+          despues: { screenLockEnabled: true, screenLockMinutes: 5 },
+          source: 'POS',
+          deviceUid: 'tablet-1',
+        },
       },
     })
+    expect(logAction).not.toHaveBeenCalled()
+  })
+
+  it('🔴 si la bitácora no se puede escribir, el guardado no se confirma (lanza y la transacción se deshace)', async () => {
+    prismaMock.activityLog.create.mockRejectedValue(new Error('base caída'))
+    await expect(setScreenLock(TERMINAL, { enabled: true }, actor, 'DASHBOARD')).rejects.toThrow('base caída')
   })
 
   it('lo mismo que ya tenía: no escribe ni deja bitácora', async () => {
     const r = await setScreenLock(TERMINAL, { enabled: false, minutes: 2 }, actor, 'DASHBOARD')
     expect(r).toMatchObject({ changed: false, screenLockEnabled: false, screenLockMinutes: 2 })
     expect(prismaMock.terminal.update).not.toHaveBeenCalled()
+    expect(prismaMock.activityLog.create).not.toHaveBeenCalled()
     expect(logAction).not.toHaveBeenCalled()
   })
 

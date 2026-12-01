@@ -11,7 +11,7 @@ import { Prisma, StaffRole } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../../errors/AppError'
 import { getUserAccess, hasPermission } from '../access/access.service'
-import { logAction } from '../dashboard/activity-log.service'
+import { normalizeLegacyActivityActor } from '../../lib/activityAuditActor'
 import { lockTerminalRow } from '../shared/terminalScopedWrites'
 import { SCREEN_LOCK_TERMINAL_TYPES } from '../device-capabilities.service'
 
@@ -120,27 +120,28 @@ export async function setScreenLock(
         }
         throw error
       }
-    }
-    return { antes, despues, changed }
-  })
-
-  // Fuera de la transacción: la bitácora nunca tumba un guardado confirmado. Un guardado sin cambio no deja renglón.
-  if (resultado.changed) {
-    void logAction({
-      staffId: actor.staffId,
-      venueId: actor.venueId,
-      action: SCREEN_LOCK_UPDATED_ACTION,
-      entity: 'Terminal',
-      entityId: terminalId,
-      data: {
-        antes: resultado.antes,
-        despues: resultado.despues,
+      // 🔴 La bitácora va en la MISMA transacción, antes de contestar (Codex bloqueo r2 #9): si se escribiera después, el
+      // DASHBOARD podía releer la ficha y ver «Último cambio» con el anterior. Si no se puede escribir, no se guarda el cambio.
+      const actorDeLaBitacora = normalizeLegacyActivityActor(actor.staffId, {
+        antes,
+        despues,
         ...(actor.extra ?? {}),
         source,
         ...(actor.deviceUid ? { deviceUid: actor.deviceUid } : {}),
-      },
-    })
-  }
+      } as Prisma.InputJsonObject)
+      await tx.activityLog.create({
+        data: {
+          staffId: actorDeLaBitacora.staffId,
+          venueId: actor.venueId,
+          action: SCREEN_LOCK_UPDATED_ACTION,
+          entity: 'Terminal',
+          entityId: terminalId,
+          data: actorDeLaBitacora.data,
+        },
+      })
+    }
+    return { antes, despues, changed }
+  })
 
   return { ...resultado.despues, changed: resultado.changed, antes: resultado.antes }
 }
