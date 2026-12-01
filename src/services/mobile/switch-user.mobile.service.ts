@@ -80,14 +80,14 @@ export interface SwitchUserParams {
 }
 
 /**
- * La sesión que pide un relevo (o destapar el bloqueo de pantalla): viva, de ESTE venue, CON aparato y el MISMO del header.
- * Devuelve la sesión y el aparato ya comprobados. Los textos y los códigos son los de `switch-user` desde la auditoría del 30-ago.
+ * La sesión que pide un relevo (o destapar el bloqueo de pantalla): viva, de ESTE venue (si entró por PIN), CON aparato y el MISMO
+ * del header. Devuelve la sesión, el aparato y de quién y de qué sucursal es la sesión saliente, ya comprobados. Los textos y los códigos son los de `switch-user` desde la auditoría del 30-ago.
  */
 export async function validarSesionDelAparato(p: {
   venueId: string
   sesionActualId?: string | null
   deviceId?: string | null
-}): Promise<{ sesionId: string; aparato: string }> {
+}): Promise<{ sesionId: string; aparato: string; saliente: { staffId: string; venueId: string } }> {
   const { venueId, sesionActualId, deviceId } = p
 
   // 🔴 Sin sesión viva no hay cambio de usuario. Esta línea ES el modelo de seguridad de esta
@@ -144,12 +144,12 @@ export async function validarSesionDelAparato(p: {
     logger.warn(`🔐 [SWITCH-USER] Relevo rechazado: el aparato no coincide con el de la sesión | venue=${venueId}`)
     throw new AuthenticationError(ERROR_GENERICO)
   }
-  return { sesionId: sesionActualId, aparato: saliente.deviceId }
+  return { sesionId: sesionActualId, aparato: saliente.deviceId, saliente: { staffId: saliente.staffId, venueId: saliente.venueId } }
 }
 
 export async function switchUserByPin(params: SwitchUserParams) {
   const { venueId, pin, staffSalienteId, excluirStaffId } = params
-  const { sesionId: sesionActualId, aparato } = await validarSesionDelAparato(params)
+  const { sesionId: sesionActualId, aparato, saliente } = await validarSesionDelAparato(params)
 
   // Si el relevo cruza de sucursal (sesión de contraseña que nació en otra), quien entrega la tablet tiene que estar
   // dado de alta y activo AQUÍ: lo mismo que exige la renovación para cambiarse de sucursal. `requireVenueMembership`
