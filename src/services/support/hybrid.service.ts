@@ -877,8 +877,10 @@ export function savedGuidesNeed(
  * D36 (25-nov): las 18 guías de dinero ya probadas entran a la biblioteca y llevan WINDOWS a 160 (192 con el 20 %), así que sube
  * a 200 (166 entre 1.2). Ninguna app pasa de 160, así que con 190 y con 200 la petición de hoy es la misma; las 6 guías de
  * WINDOWS que entran agregan ~420 tokens (~US$0.00005 por mensaje sin caché), lejos del tope de la barra 7.
+ * Bloqueo de pantalla (1-dic): su guía de WINDOWS lleva la app más grande a 167 (201 con el 20 %), así que sube a 210 (175 entre
+ * 1.2). Ninguna app pasa de 200, así que con 200 y con 210 la petición de hoy es la misma; la guía de más agrega ~70 tokens.
  */
-export const UNDERSTAND_INDEX_CAP = 200
+export const UNDERSTAND_INDEX_CAP = 210
 /** Los ids de las guías que cita una respuesta guardada (`id@hash8`); una aclaración aporta sus opciones. */
 export const guideIdsOf = (sourceIds: string[]): string[] =>
   sourceIds.flatMap(ref => (ref === '#clarify' ? [] : (parseSourceRef(ref)?.id ?? [])))

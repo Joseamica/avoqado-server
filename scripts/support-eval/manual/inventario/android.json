@@ -1554,6 +1554,16 @@
       "paginas": ["android/personal/cambiar-de-usuario"]
     },
     {
+      "id": "accion:nav:MainTab.MORE.route/bloqueo-de-pantalla",
+      "tipo": "accion",
+      "nombre": "Bloqueo de pantalla",
+      "origen": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:2060",
+      "quienLaVe": "Todos los que entran a Más › Ajustes, en «Este aparato», si el SERVIDOR ya lo manda (app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:2057); sólo ADMIN para arriba lo cambia (app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:296), los demás lo ven en gris. Tapada, cualquiera entra con su PIN (app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt:95). Rama feat/bloqueo-con-pin (1b72812d).",
+      "paginas": [
+        "android/personal/bloqueo-de-pantalla"
+      ]
+    },
+    {
       "id": "accion:nav:MainTab.MORE.route/reimprimir-comanda",
       "tipo": "accion",
       "nombre": "Reimprimir comanda",

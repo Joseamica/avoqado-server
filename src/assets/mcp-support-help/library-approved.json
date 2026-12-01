@@ -261,6 +261,10 @@
       "sha256": "5dba6a0b538a3b85460ed69712f0f1bc439e688dbcd5edf0130ae28c8cf83f46",
       "requiredPermissions": []
     },
+    "android/personal/bloqueo-de-pantalla": {
+      "sha256": "b903deb4ba14e986ada6d9b922f99cebc1271f6ca54ef750112289c13c2302d4",
+      "requiredPermissions": []
+    },
     "android/personal/cambiar-de-usuario": {
       "sha256": "18f31fab17d3f205b28b5bd573f945a981149b10515fba7d7eb07210bbce272e",
       "requiredPermissions": []
@@ -1596,6 +1600,10 @@
     },
     "windows/ordenes/cambiar-o-quitar-articulos-del-carrito": {
       "sha256": "cef73e929ad73a98a2ac9d364ad27be9468cbee08b8f7ad70e1dcf6f404b77a6",
+      "requiredPermissions": []
+    },
+    "windows/personal/bloqueo-de-pantalla": {
+      "sha256": "d4daa862546c984adc171e2967c8f0cc27af74fab19ef6fcdd77623446c34863",
       "requiredPermissions": []
     },
     "windows/personal/cambiar-de-usuario": {
