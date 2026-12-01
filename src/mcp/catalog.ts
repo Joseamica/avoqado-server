@@ -308,6 +308,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   payroll_run: 'write',
   peak_hours: 'read',
   pending_area_ticket_deliveries: 'read',
+  unpaid_area_tickets: 'read',
   pending_external_confirmations: 'read',
   plan_offer_versions: 'read',
   pos_sync_status: 'read',

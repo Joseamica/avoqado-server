@@ -1,10 +1,14 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { fromZonedTime } from 'date-fns-tz'
 import { z } from 'zod'
 import prisma from '@/utils/prismaClient'
 import AppError from '@/errors/AppError'
 import { existingId } from '@/schemas/common/existingId.schema'
 import { sesionesPorConciliar, updateArea } from '@/services/dashboard/areaTicket.dashboard.service'
+import { valesSinCobrar } from '@/services/shared/valesSinCobrar'
+import { DEFAULT_TIMEZONE, venueEndOfDay, venueStartOfDay } from '@/utils/datetime'
 import { operationHash } from '@/utils/operationHash'
+import { DIA } from '../dia'
 import { ScopeError, createGuard } from '../guard'
 import { text } from '../respond'
 import type { McpScope } from '../scope'
@@ -243,6 +247,47 @@ export function registerAreaTicketTools(server: McpServer, scope: McpScope): voi
                 externalAmount: decimal(ticket.externalSettlement.externalAmount),
               }
             : null,
+        })),
+      })
+    },
+  )
+
+  server.tool(
+    'unpaid_area_tickets',
+    'End-of-day control list: area tickets issued at a counter on one business day (venue-local; today by default) that nobody has paid at the register. Each row has the ticket code, emitting area, amount, issue time, who issued it and from which device, ordered by area. A ticket still unpaid whose product is no longer at the counter means the goods left without the money reaching the register. Status ISSUED = waiting for payment, CLAIMED = a register has it mid-payment, EXPIRED = it was scanned at the register after expiring and was not charged. Paid, delivered and cancelled tickets are never listed. Covers only tickets charged at an Avoqado register; tickets charged at the register of another system have their own queue (pending_external_confirmations). count and total cover every unpaid ticket of the day even when the list is capped by limit. Returns enabled:false when the venue does not use area tickets. Read-only: it never expires, cancels or charges a ticket.',
+    {
+      venueId: z.string().describe('Venue to inspect (must be in your scope)'),
+      date: DIA.optional().describe('Business day YYYY-MM-DD, venue-local; no time. Defaults to today'),
+      limit: z.number().int().min(1).max(100).default(50),
+    },
+    async ({ venueId, date, limit }) => {
+      guard.venueFilter(venueId)
+      guard.requirePermission('orders:read', venueId)
+      const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
+      const timezone = venue?.timezone || DEFAULT_TIMEZONE
+      // El día es del NEGOCIO: un `AAAA-MM-DD` se lee como texto en su zona, nunca con `new Date()` (el servidor corre en UTC).
+      const from = date ? fromZonedTime(`${date}T00:00:00.000`, timezone) : venueStartOfDay(timezone)
+      const to = date ? fromZonedTime(`${date}T23:59:59.999`, timezone) : venueEndOfDay(timezone)
+      const vales = await valesSinCobrar(venueId, from, to, limit)
+      if (!vales) return text({ enabled: false, message: 'This venue does not use area tickets.' })
+      // Pesos 1:1 como texto, igual que las demás tools de vales — NUNCA centavos.
+      const pesos = (cents: number) => (cents / 100).toFixed(2)
+      return text({
+        enabled: true,
+        timezone,
+        from: from.toISOString(),
+        to: to.toISOString(),
+        count: vales.count,
+        total: pesos(vales.totalCents),
+        shown: vales.tickets.length,
+        tickets: vales.tickets.map(vale => ({
+          code: vale.code,
+          area: vale.areaName,
+          total: pesos(vale.totalCents),
+          issuedAt: vale.issuedAt,
+          issuedBy: vale.issuedByName,
+          terminal: vale.terminalName,
+          status: vale.status,
         })),
       })
     },
