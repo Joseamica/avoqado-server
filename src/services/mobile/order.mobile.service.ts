@@ -5290,7 +5290,18 @@ export async function registrarAbonoEnTx(
   // (Un reintento con la llave ya cobrada no llega aquí: lo devolvió el punto de la llave, R8.)
   // Cierre de tarjetas (merge con S1): el cobro con saldo es un cobro NUEVO (su gancho y el punto 17): sobre una venta cerrada
   // se rechaza, como antes del núcleo compartido; nunca se descuenta saldo para una venta que ya no debe.
-  if (conH1 ? fresh.paymentStatus === 'PAID' : esVentaCerrada(fresh.paymentStatus) && (cobroNuevo || cobroConSaldo || amount + tip === 0)) {
+  // 🔴 hz:3642d917:D6 (founder, 30-nov «A, rechazarlo»): lo que la caja REGISTRA EN VIVO —un vale, una transferencia, una
+  // tarjeta cobrada en otra terminal— tampoco entra a una venta cerrada. Es una declaración de la caja, no dinero que un aparato
+  // de Avoqado capturó, y en dos cajas sobre la misma mesa lo común es registrar DOS veces la misma transferencia: con S1 la
+  // cuenta quedaba en $200 por $100 y la cajera veía «éxito». Recibe el mismo 400 que el efectivo y la caja lo retiene en
+  // «Cobros por revisar». Lo ya capturado sigue entrando (S1): todo llega con `isOfflineReplay` (la cola sin red, «Sí se cobró»,
+  // la máquina, Rappi 2b), y la máquina además trae su referencia. Como el pago manual del panel (R7-1: «para todos»).
+  const registroEnVivo = !input.isOfflineReplay && maquina == null
+  if (
+    conH1
+      ? fresh.paymentStatus === 'PAID'
+      : esVentaCerrada(fresh.paymentStatus) && (cobroNuevo || registroEnVivo || cobroConSaldo || amount + tip === 0)
+  ) {
     throw new BadRequestError('Order is already paid')
   }
 
