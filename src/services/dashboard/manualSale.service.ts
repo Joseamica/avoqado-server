@@ -17,7 +17,7 @@ import type { ManualSaleOutcome } from './manualSale.resolvers'
 import { manualSaleRowSchema, type ManualSaleRowInput } from '../../schemas/dashboard/manualSale.schema'
 import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
 import { normalizeLinkingNumber, isValidTerminalNumber } from '../playtelecom/linkingNumber.rules'
-import { findDuplicatesForSales } from '../playtelecom/linkingNumber.duplicates'
+import { findDuplicatesForSales, type NumberMatchSummary } from '../playtelecom/linkingNumber.duplicates'
 
 /**
  * Creates ONE complete, already-approved external SIM sale in a single atomic
@@ -127,7 +127,10 @@ function resolveRowNumbers(row: ManualSaleRowInput, requireLinkingNumber: boolea
   const ported = isPortabilidadSale(row.saleType)
     ? readNumber(row.portedNumber, 'Falta el número portado', 'Número portado inválido')
     : normalizeLinkingNumber(row.portedNumber ?? '') // un «-» o «( )» de relleno no tiene dígitos: cuenta como vacío
-      ? { error: 'La venta no es de portabilidad: quita el número portado' }
+      ? {
+          // Dice qué columna corregir y qué se leyó, para que se arregle en el Excel sin adivinar (hz:0b19f986:D2).
+          error: `«Número portado»: la venta no es de portabilidad («Tipo de Venta»: ${row.saleType.trim()}). Déjalo vacío, o escribe Portabilidad en «Tipo de Venta»`,
+        }
       : null
   if (typeof linking !== 'string' || (ported !== null && typeof ported !== 'string')) {
     return { error: [linking, ported].flatMap(r => (r !== null && typeof r !== 'string' ? [r.error] : [])).join('; ') }
@@ -495,6 +498,10 @@ export interface RowResult {
    * repetido no frena la fila: sólo avisa antes de confirmar.
    */
   linkingDuplicate?: boolean
+  /** Con qué ventas de la organización choca (las 3 más recientes y el total): lo mismo que «Razón» en Ventas. */
+  linkingDuplicateOf?: NumberMatchSummary
+  /** Con qué otras filas del mismo archivo choca (su `index`, en orden). */
+  linkingDuplicateRows?: number[]
   /** Ya no se manda: el portado puede repetirse (back-office, 26-nov). Queda en el tipo por los clientes que lo leen. */
   portedDuplicate?: boolean
 }
@@ -648,13 +655,15 @@ async function markDuplicateNumbers(orgId: string, rows: NumberedRow[]): Promise
       portedNumber: r.portedNumber,
     })),
   )
-  const rowsWith = new Map<string, number>()
+  const rowsWith = new Map<string, number[]>()
   for (const r of rows) {
-    for (const n of new Set([r.linkingNumber, r.portedNumber])) if (n) rowsWith.set(n, (rowsWith.get(n) ?? 0) + 1)
+    for (const n of new Set([r.linkingNumber, r.portedNumber])) if (n) rowsWith.set(n, [...(rowsWith.get(n) ?? []), r.result.index])
   }
-  const inFile = (n: string | null) => !!n && (rowsWith.get(n) ?? 0) > 1
   for (const r of rows) {
-    const found = inOrg.get(String(r.result.index))
-    if (found?.linking || inFile(r.linkingNumber)) r.result.linkingDuplicate = true
+    const found = inOrg.get(String(r.result.index))?.linking
+    const others = r.linkingNumber ? (rowsWith.get(r.linkingNumber) ?? []).filter(i => i !== r.result.index) : []
+    if (found || others.length) r.result.linkingDuplicate = true
+    if (found) r.result.linkingDuplicateOf = found
+    if (others.length) r.result.linkingDuplicateRows = others
   }
 }
