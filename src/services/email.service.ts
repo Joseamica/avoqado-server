@@ -299,6 +299,8 @@ export interface PlanTrialEndsFreeEmailData {
   basicPlanPriceWithoutTaxCents?: number
   unsubscribe?: PlanNoticeUnsubscribe
   idempotencyKey?: string
+  /** Oferta de un anuncio (p. ej. «pro-599»): bloque con pregunta y botón de WhatsApp. Sin él, el correo de siempre. */
+  ofertaAnuncio?: { pregunta: string; botonLabel: string; url: string }
 }
 
 /** Plan Básico: «Tu prueba terminó» (`TRIAL`) / «Tu Pro terminó» (`PRO`), sin cobro, con «Contratar Básico» y «Contratar Pro». */
@@ -402,6 +404,8 @@ export interface PlanFreeTrialEndingEmailData {
    * `ENDS_FREE`. Con `true`, el correo lo dice y no menciona la tarjeta, el monto ni la nota del saldo. Sin él, como hoy.
    */
   noHabraCobro?: boolean
+  /** Oferta de un anuncio (p. ej. «pro-599») en la prueba sin tarjeta: bloque con pregunta y botón de WhatsApp. Sin él, como hoy. */
+  ofertaAnuncio?: { pregunta: string; botonLabel: string; url: string }
 }
 
 export interface PlanWinbackEmailData {
@@ -5502,11 +5506,17 @@ ${boton}: ${data.billingPortalUrl}`
     const quedarmeHtml = en ? `Stay on ${escapeHtml(planName)}` : `Quedarme en ${escapeHtml(planName)}`
     const bodyHtml = `
       <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">${greeting}</p>
-      <p style="font-size: 16px; margin: 0 0 24px 0; color: #000;">${fraseHtml}</p>`
+      <p style="font-size: 16px; margin: 0 0 24px 0; color: #000;">${fraseHtml}</p>${
+        data.ofertaAnuncio
+          ? `
+      <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;"><strong>${escapeHtml(data.ofertaAnuncio.pregunta)}</strong></p>
+      <p style="margin: 0 0 24px 0;"><a href="${escapeHtml(data.ofertaAnuncio.url)}" style="background-color: #000; color: #fff; padding: 13px 31px; text-decoration: none; border-radius: 6px; font-weight: 600; font-size: 14px; display: inline-block;">${escapeHtml(data.ofertaAnuncio.botonLabel)}</a></p>`
+          : ''
+      }`
     const text = `${greeting}
 
 ${frase.replace(/<\/?strong>/g, '')}
-
+${data.ofertaAnuncio ? `\n${data.ofertaAnuncio.pregunta}\n${data.ofertaAnuncio.botonLabel}: ${data.ofertaAnuncio.url}\n` : ''}
 ${ctaLabel}: ${data.billingUrl}
 ${quedarme}: ${data.billingUrl}
 ${data.unsubscribe ? `\n${en ? 'Stop receiving these notices' : 'Dejar de recibir estos avisos'}: ${data.unsubscribe.url}\n` : ''}
@@ -5728,18 +5738,24 @@ ${en ? 'Avoqado Team' : 'Equipo de Avoqado'}`
           : 'Si tu cuenta tiene saldo a favor o pendiente en Stripe, se aplica en tu recibo.'
         : null
     const dudas = en ? `Questions? Write to ${correo}.` : `¿Dudas? Escríbenos a ${correo}.`
-    const parrafos = [inicio, cobro, ...(nota ? [nota] : []), dudas]
+    const oferta = data.ofertaAnuncio
+    const parrafos = [inicio, cobro, ...(nota ? [nota] : []), ...(oferta ? [`<strong>${escapeHtml(oferta.pregunta)}</strong>`] : []), dudas]
     const ctaLabel = en ? 'See my plan' : 'Ver mi plan'
     const ctaUrl = data.billingUrl ?? `mailto:hola@avoqado.io?subject=${encodeURIComponent(`${ctaLabel} · ${data.venueName}`)}`
     const greeting = en ? 'Hi,' : 'Hola,'
     const bodyHtml = `
       <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">${greeting}</p>
-      ${parrafos.map(p => `<p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">${p}</p>`).join('\n      ')}`
+      ${parrafos.map(p => `<p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">${p}</p>`).join('\n      ')}${
+        oferta
+          ? `
+      <p style="margin: 0 0 24px 0;"><a href="${escapeHtml(oferta.url)}" style="background-color: #000; color: #fff; padding: 13px 31px; text-decoration: none; border-radius: 6px; font-weight: 600; font-size: 14px; display: inline-block;">${escapeHtml(oferta.botonLabel)}</a></p>`
+          : ''
+      }`
     const text = `${greeting}
 
 ${parrafos.map(p => p.replace(/<[^>]+>/g, '')).join('\n\n')}
 
-${ctaLabel}: ${data.billingUrl ?? 'hola@avoqado.io'}
+${oferta ? `${oferta.botonLabel}: ${oferta.url}\n\n` : ''}${ctaLabel}: ${data.billingUrl ?? 'hola@avoqado.io'}
 
 ${en ? 'Avoqado Team' : 'Equipo de Avoqado'}`
 
