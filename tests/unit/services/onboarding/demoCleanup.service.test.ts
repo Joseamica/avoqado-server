@@ -546,10 +546,13 @@ describe('cleanDemoData (trial→real conversion)', () => {
     it('🔴 no convierte: 400 que nombra el grupo, las opciones de ejemplo que se borran y dónde se corrige', async () => {
       conLasOpciones(false)
 
-      const intento = cleanDemoData(VENUE_ID)
+      const error = await cleanDemoData(VENUE_ID).then(
+        () => null,
+        (e: Error) => e,
+      )
 
-      await expect(intento).rejects.toMatchObject({ statusCode: 400 })
-      const { message } = await intento.catch((e: Error) => e)
+      expect(error).toMatchObject({ statusCode: 400 })
+      const message = error?.message
       expect(message).toContain('«Salsas»')
       expect(message).toContain('pide elegir 2')
       expect(message).toContain('«Roja»')
