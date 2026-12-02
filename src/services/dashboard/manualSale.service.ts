@@ -16,6 +16,7 @@ import {
 import type { ManualSaleOutcome } from './manualSale.resolvers'
 import { manualSaleRowSchema, type ManualSaleRowInput } from '../../schemas/dashboard/manualSale.schema'
 import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
+import AppError from '@/errors/AppError'
 import { normalizeLinkingNumber, isValidTerminalNumber } from '../playtelecom/linkingNumber.rules'
 import { findDuplicatesForSales, type NumberMatchSummary } from '../playtelecom/linkingNumber.duplicates'
 
@@ -140,11 +141,20 @@ function resolveRowNumbers(row: ManualSaleRowInput, requireLinkingNumber: boolea
 
 const sleep = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms))
 
+/** P2028: la base tardó y no se sabe si la venta quedó guardada (el COMMIT pudo pasar). Ver `isTransientDbError`. */
+const SIN_CONFIRMAR_ERROR = 'La base tardó y no se pudo confirmar si se guardó'
+
 /**
  * A transient DB error is one where a retry can succeed unchanged — a dropped
  * connection or a database that is briefly restarting/in-recovery (Render's small
  * Postgres instances OOM-restart and take a few seconds to come back). NOT retried:
  * resolver failures (bad ICCID, unknown seller) which are returned, never thrown.
+ *
+ *
+ * 🔴 P2028 (la transacción pasó de su tiempo) NO se reintenta: el reloj de Prisma también corre durante el COMMIT, así que
+ * la venta puede haber quedado guardada aunque llegue el P2028. Reintentar la duplicaría o la contaría como «omitida»
+ * (Codex, hz:0b19f986:D6 r1). La fila sólo lo dice: no manda a reenviarla ni a buscarla (r2 y r3), porque
+ * mientras no exista el candado «una SIM, una venta» (hz:0b19f986:D5) reenviar puede duplicarla.
  */
 function isTransientDbError(err: unknown): boolean {
   const message = (err as Error)?.message ?? ''
@@ -416,6 +426,10 @@ export async function createOneManualSale(
     }
   } catch (err) {
     logger.error(`[MANUAL SALE] createOneManualSale failed for iccid=${row.iccid}: ${(err as Error).message}`)
+    // Un error operativo ya viene escrito para el operador (p. ej. la tienda con las ventas apagadas): la fila dice POR QUÉ
+    // no se creó. Lo inesperado se queda con el texto genérico, sin detalles internos (hz:0b19f986:D6).
+    if (err instanceof AppError && err.isOperational && err.statusCode < 500) return { ok: false, error: err.message }
+    if ((err as { code?: string })?.code === 'P2028') return { ok: false, error: SIN_CONFIRMAR_ERROR }
     return { ok: false, error: 'No se pudo registrar la venta' }
   }
 }
