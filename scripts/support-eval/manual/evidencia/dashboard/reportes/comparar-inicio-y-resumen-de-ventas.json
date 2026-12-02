@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "9e4bdf458bea3dfd667f92fafaaf80140e004492",
+  "sourceRef": "ff661fd8eab7f0f7f1802ea014dbfa308dcb38c2",
   "version": "main",
   "pasos": [
     {
@@ -366,9 +366,19 @@
     "filasCreadas": []
   },
   "navegador": {
-    "estado": "NO PROBADO EN NAVEGADOR",
-    "fotos": [],
-    "filasCreadas": []
+    "estado": "PROBADO",
+    "herramienta": "browse",
+    "servidor": "http://localhost:3021 (rama fix/inicio-ventas-netas, copia de la base)",
+    "fecha": "2026-12-01",
+    "fotos": [
+      "docs/audit/2026-12-01-inicio-ventas-netas/full-testing/screenshots/12-B-noviembre-final.png",
+      "docs/audit/2026-12-01-inicio-ventas-netas/full-testing/screenshots/13-B-falla-real.png",
+      "docs/audit/2026-12-01-inicio-ventas-netas/full-testing/screenshots/14-B-falla-real-reintentar.png",
+      "docs/audit/2026-12-01-inicio-ventas-netas/full-testing/screenshots/10-B-falla-comparacion.png",
+      "docs/audit/2026-12-01-inicio-ventas-netas/full-testing/screenshots/11-B-reintentar-comparacion.png"
+    ],
+    "filasCreadas": [],
+    "nota": "Inicio = Resumen al centavo en noviembre; falla real (columna quitada sólo en la copia) y falla sólo del periodo anterior, cada una con su «Reintentar»."
   },
   "codex": {
     "lote": 3,
