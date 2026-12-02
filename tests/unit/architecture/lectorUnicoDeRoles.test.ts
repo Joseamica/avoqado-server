@@ -8,7 +8,7 @@
  */
 import { readFileSync, readdirSync } from 'node:fs'
 import { join, relative } from 'node:path'
-import { esPermisoConocido } from '@/lib/permisosDelRol'
+import { PERMISOS_FUERA_DEL_CATALOGO, esPermisoConocido } from '@/lib/permisosDelRol'
 import { getAllIndividualPermissions, getAllValidPermissions } from '@/lib/permissions'
 
 const RAIZ = join(__dirname, '../../..')
@@ -53,6 +53,10 @@ function migracionesQueOlvidanLaListaExacta(): string[] {
       }
     })
 }
+
+/** Regla 2 de permissions-policy.md: lo que pide un candado tiene casilla en el editor o está declarado «fuera del catálogo». */
+const CASILLAS = new Set(getAllIndividualPermissions())
+const enCasillaOFuera = (p: string) => CASILLAS.has(p) || (PERMISOS_FUERA_DEL_CATALOGO as readonly string[]).includes(p)
 
 describe('lector único de VenueRolePermission', () => {
   it('toda lectura de la tabla pide SELECT_FILA_DE_ROL (las cuatro columnas), también por desestructuración', () => {
@@ -116,7 +120,7 @@ describe('lector único de VenueRolePermission', () => {
     for (const { f, texto } of FUENTES) {
       // dentro de un candado, cualquier nombre (también `financialConnections:manage`)
       for (const m of texto.matchAll(guardia))
-        for (const l of m[1].matchAll(forma)) if (!esPermisoConocido(l[1])) desconocidos.add(`${f}: ${l[1]}`)
+        for (const l of m[1].matchAll(forma)) if (!enCasillaOFuera(l[1])) desconocidos.add(`${f}: ${l[1]}`)
       // fuera de un candado (constantes, mapeos), en `src/`, los de un recurso de permisos conocido; los eventos de sockets no
       // son permisos
       if (!f.startsWith('src/') || f.startsWith('src/communication/sockets/')) continue
@@ -125,6 +129,23 @@ describe('lector único de VenueRolePermission', () => {
       }
     }
     expect([...desconocidos]).toEqual([])
+  })
+
+  it('todo escritor de la tabla toma el candado del puesto (salvo duplicar una sucursal nueva y borrar una sucursal)', () => {
+    const SIN_CANDADO = new Set([
+      'src/lib/permisosDelRol.ts',
+      'src/lib/permissions.ts',
+      'src/controllers/dashboard/rolePermission.controller.ts',
+      'src/services/organization-dashboard/venueDuplication.service.ts',
+      'src/services/dashboard/venue.dashboard.service.ts',
+    ])
+    const malas = FUENTES.filter(({ f }) => ESCRITORES.has(f) && !SIN_CANDADO.has(f))
+      .filter(({ texto }) =>
+        /venueRolePermission\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(/.test(sinComentarios(texto)),
+      )
+      .filter(({ texto }) => !/candadoDelPuesto|candadosDePuestos/.test(texto))
+      .map(({ f }) => f)
+    expect(malas).toEqual([])
   })
 
   it('nadie fuera de los escritores escribe la tabla', () => {

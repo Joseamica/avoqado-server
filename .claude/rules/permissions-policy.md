@@ -55,30 +55,30 @@ Run through this checklist in order. Don't ship without it.
    endpoint dead-on-arrival.
 3. **Dependencies** — only if the action really fails without the other permission (rule 4 above): add to
    `PERMISSION_DEPENDENCIES`. It is shown in the role editor and toggled together with what needs it; never silent.
+   (Until phase 6 of «Permisos como Square», `PERMISSION_DEPENDENCIES` still feeds the OLD calculation of legacy rows and factory
+   roles: changing an existing entry changes what those roles can do today. Measure it with a production snapshot first.)
 4. **Backend gate** — use the _exact_ same string in `checkPermission('resource:action')`.
 5. **Frontend gate** — same string in `<PermissionGate permission="resource:action">` and `hasPermission('resource:action')` calls.
 6. **TPV gate** — same string in `permissionsRepository.hasPermission("resource:action")`.
 7. **Android** — for a new gate, use `RoleManager.hasVenuePermission("resource:action", fallbackRoles = …)`: it reads the EFFECTIVE
-   permission list the server sends for the venue (custom roles and Permission Sets included) and falls back to the role set only when
-   that list is empty. iOS mirrors it in `RoleManager.swift` (`hasVenuePermission(_:fallbackRoles:)`) in its turn: note it in its ficha (iOS va después, `../AGENTS.md`). Make
-   the fallback role set match `DEFAULT_PERMISSIONS` for the new perm.
+   permission list the server sends for the venue (custom roles and Permission Sets included); the role set is ONLY a fallback for an
+   app that received no list at all (an exact list never arrives empty: an empty one travels as `sin-permisos:ninguno`). Never add a
+   new gate that decides by `role in setOf(...)` alone (rule 7). iOS mirrors it in `RoleManager.swift`
+   (`hasVenuePermission(_:fallbackRoles:)`) in its turn: note it in its ficha (iOS va después, `../AGENTS.md`).
 8. **Audit** — run `npm run audit:permissions` from `avoqado-server`. Must exit 0.
 
 ## Renaming a permission
 
-NEVER rename directly. Existing `VenueRolePermission` overrides in production hold the old name; a rename strands those customers with
-toggles that no longer work.
+NEVER rename directly (rule 5 above). If only the text shown in the editor changes, keep the identifier and change the label. If the
+action really changes name or splits in two:
 
-Migration pattern:
+1. Add the new name (catalog or `PERMISOS_FUERA_DEL_CATALOGO`) and move routes/UI to it in the same commit.
+2. In the same change, an IDEMPOTENT data migration gives the new name to every stored role that had the old one — legacy rows
+   (`permissions`/`deniedPermissions`) AND exact lists (`exactPermissions`) — and decides what each old operation needs.
+3. The old name stays forever (installed terminals compare exact names); test that turning each part off in the editor really
+   hides the old button too.
 
-1. Add a **bidirectional alias** in `PERMISSION_DEPENDENCIES`:
-   ```typescript
-   'new:name': ['new:name', 'old:name', /* other deps */],
-   'old:name': ['old:name', 'new:name', /* other deps */],
-   ```
-2. Update routes/UI to the new name in the same commit (so new clients use the new name).
-3. Plan a separate migration PR for `VenueRolePermission` rows. Until then, both names coexist and the alias makes them equivalent.
-4. Deprecate the old name (comment, not removal) after 30 days. Remove only after a verified migration of all stored overrides.
+The old trick of a bidirectional alias in `PERMISSION_DEPENDENCIES` does NOT reach an exact list: never rely on it.
 
 ## Endpoints with sub-actions (commandType-style)
 

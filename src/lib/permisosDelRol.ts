@@ -70,6 +70,10 @@ export const PERMISOS_FUERA_DEL_CATALOGO = [
   'tpv-commands:schedule',
   'tpv-commands:geofence',
   'delivery-channels:connect',
+  // Los pide una ruta y sólo llegan por fábrica, dependencia o comodín (Codex v6-r2 #12).
+  'venues:manage',
+  'attendance:org-manage',
+  'features:write',
   // Nombres que el código usa como permiso (constantes, mapeos viejos) aunque no estén en el catálogo.
   'financialConnections:manage',
   'analytics:write',

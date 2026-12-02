@@ -200,38 +200,47 @@ async function main(): Promise<void> {
       throw new Rechazo(2)
     }
 
-    // Sin carreras: la fila nueva salta si alguien la creó a la vez, y el `push` agrega a lo que la fila tenga EN ESE momento.
-    const r = await prisma.$transaction(async tx => {
-      // El candado de cada puesto del plan, como todo escritor de la tabla (hz:e255fb63:D3): en UNA consulta y en orden (Codex
-      // v6-r1 C3), y la escritura toca SÓLO esas tiendas (C2): una tienda fuera del plan no se toca sin su candado.
-      const delPlan = [...new Set([...plan.toCreate, ...plan.toUpdate.map(u => u.venueId)])]
-      await candadosDePuestos(tx, delPlan, 'MANAGER')
-      const creadas = await tx.venueRolePermission.createMany({
-        data: plan.toCreate.map(venueId => ({
-          venueId,
-          role: 'MANAGER' as const,
-          permissions: [],
-          deniedPermissions: [APPROVE],
-          modifiedBy: firmante.id,
-        })),
-        skipDuplicates: true,
-      })
-      const agregadas = await tx.venueRolePermission.updateMany({
-        // `exactSince: null`: una fila que se volvió lista exacta entre la lectura y aquí tampoco se toca.
-        where: {
-          venueId: { in: plan.toUpdate.map(u => u.venueId) },
-          role: 'MANAGER',
-          exactSince: null,
-          NOT: { deniedPermissions: { has: APPROVE } },
-        },
-        data: { deniedPermissions: { push: APPROVE }, modifiedBy: firmante.id },
-      })
-      return { creadas: creadas.count, agregadas: agregadas.count }
-    })
-    console.log(`✅ Filas nuevas ${r.creadas} · approve agregado a ${r.agregadas} fila(s).`)
+    // Sin carreras (hz:e255fb63:D3, Codex v6-r2 #11): bajo los candados de las tiendas del plan se RELEE su fila y se vuelve a
+    // decidir ahí (crear, agregar, lista exacta o ya negado): lo que alguien guardó entre la simulación y aquí cuenta. Se
+    // escribe y se registra SÓLO lo que de verdad se escribió.
+    const escritas = await prisma.$transaction(
+      async tx => {
+        const delPlan = [...new Set([...plan.toCreate, ...plan.toUpdate.map(u => u.venueId)])]
+        await candadosDePuestos(tx, delPlan, 'MANAGER')
+        const bajoCandado = planDenyApprove(
+          delPlan,
+          await tx.venueRolePermission.findMany({
+            where: { venueId: { in: delPlan }, role: 'MANAGER' },
+            select: { venueId: true, role: true, ...SELECT_FILA_DE_ROL },
+            take: delPlan.length,
+          }),
+        )
+        if (bajoCandado.toCreate.length)
+          await tx.venueRolePermission.createMany({
+            data: bajoCandado.toCreate.map(venueId => ({
+              venueId,
+              role: 'MANAGER' as const,
+              permissions: [],
+              deniedPermissions: [APPROVE],
+              modifiedBy: firmante.id,
+            })),
+          })
+        if (bajoCandado.toUpdate.length)
+          await tx.venueRolePermission.updateMany({
+            // Una sola escritura (no una por tienda): con hasta mil tiendas, la transacción no debe vencer (Codex v6-r1 C3).
+            where: { venueId: { in: bajoCandado.toUpdate.map(u => u.venueId) }, role: 'MANAGER', exactSince: null },
+            data: { deniedPermissions: { push: APPROVE }, modifiedBy: firmante.id },
+          })
+        if (bajoCandado.exactas.length)
+          console.log(`🔴 ${bajoCandado.exactas.length} tienda(s) pasaron a lista exacta mientras tanto: no se tocan.`)
+        return { creadas: bajoCandado.toCreate, agregadas: bajoCandado.toUpdate.map(u => u.venueId) }
+      },
+      { timeout: 30_000 },
+    )
+    console.log(`✅ Filas nuevas ${escritas.creadas.length} · approve agregado a ${escritas.agregadas.length} fila(s).`)
 
-    // Bitácora DESPUÉS del commit: `logAction` usa el cliente global y nunca lanza.
-    for (const venueId of planeados.keys())
+    // Bitácora DESPUÉS del commit, sólo de lo escrito: `logAction` usa el cliente global y nunca lanza.
+    for (const venueId of [...escritas.creadas, ...escritas.agregadas])
       await logAction({
         staffId: firmante.id,
         venueId,
