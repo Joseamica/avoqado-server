@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-02T18:31:36.349Z",
-  "approvedHash": "69c6bf95ddeecf76248b5072fda8cbc0f1f2620141441605f7936500bc786462",
+  "approvedAt": "2026-12-02T18:38:35.544Z",
+  "approvedHash": "5197e951b21db87393429779eb87d224c2713769c23eadba37e281033a05e0ee",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -919,7 +919,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reportes/revisar-reportes-avanzados": {
-      "sha256": "a45131ad4bf21a073831ca040894d7f083118218f2c1f4d09369df0541656c87",
+      "sha256": "d6c3be3c43e09a1dda7dd9b1019039ff0892622613a71dc7add690d185a28d65",
       "requiredPermissions": [
         "reports:read"
       ]
