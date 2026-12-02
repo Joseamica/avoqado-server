@@ -77,62 +77,36 @@ export interface RenglonParaRevisar {
   modifierIds: readonly string[]
 }
 
-/** Página de la lectura de ligas producto ↔ grupo (se recorren TODAS, por páginas: un recorte dejaría grupos sin revisar). */
-const PAGINA_DE_LIGAS = 1000
-
 /**
- * Lee los grupos de los productos de la venta (por páginas, en orden fijo y sin recortar) y devuelve las faltas de todos los renglones,
- * cada una con el nombre del producto. `extras` son las filas de `Modifier` que quien llama ya leyó y validó (id, groupId, maxQuantity).
- * Lo acota la propia venta: sólo los productos que trae.
+ * Lee las ligas producto ↔ grupo de los productos de la venta JUNTO con la regla de cada grupo, en UNA sola consulta (una sola foto de
+ * la base): ligas y reglas salen de la misma versión del menú aunque el dueño importe uno a la mitad (Codex r2 #3 y r3 #2). La acota la
+ * propia venta (sólo sus productos, sin recortar nada) y el negocio. Devuelve las faltas de todos los renglones, cada una con el nombre
+ * del producto. `extras` son las filas de `Modifier` que quien llama ya leyó y validó (id, groupId, maxQuantity).
  */
 export async function faltasDeLosExtrasDeLaVenta(
-  db: Prisma.TransactionClient,
+  db: Pick<Prisma.TransactionClient, '$queryRaw'>,
+  venueId: string,
   renglones: readonly RenglonParaRevisar[],
   extras: ReadonlyArray<{ id: string; groupId: string; maxQuantity: number | null }>,
 ): Promise<string[]> {
   const conProducto = renglones.filter(r => r.productId)
   if (conProducto.length === 0) return []
   const productIds = [...new Set(conProducto.map(r => r.productId))]
-  // Las ligas producto ↔ grupo, por páginas y en orden fijo (sin recortar); las REGLAS de los grupos, en UNA sola consulta después: dos
-  // páginas no pueden mezclar dos versiones de la regla de un grupo que el dueño cambia a la mitad (Codex r2 #3).
-  const ligas: Array<{ id: string; productId: string; groupId: string }> = []
-  let cursor: string | undefined
-  for (;;) {
-    const pagina = await db.productModifierGroup.findMany({
-      where: { productId: { in: productIds }, ...(cursor ? { id: { gt: cursor } } : {}) },
-      select: { id: true, productId: true, groupId: true },
-      orderBy: { id: 'asc' },
-      take: PAGINA_DE_LIGAS,
-    })
-    ligas.push(...pagina)
-    if (pagina.length < PAGINA_DE_LIGAS) break
-    cursor = pagina[pagina.length - 1].id
-  }
-  const groupIds = [...new Set(ligas.map(l => l.groupId))]
-  const grupos = groupIds.length
-    ? await db.modifierGroup.findMany({
-        where: { id: { in: groupIds } },
-        select: {
-          id: true,
-          name: true,
-          active: true,
-          required: true,
-          allowMultiple: true,
-          allowRepeat: true,
-          minSelections: true,
-          maxSelections: true,
-        },
-        take: groupIds.length,
-      })
-    : []
-  const grupoPorId = new Map(grupos.map(g => [g.id, g]))
+  const filas = await db.$queryRaw<Array<GrupoDelProducto & { productId: string }>>`
+    SELECT pmg."productId", g.id, g.name, g.active, g.required, g."allowMultiple", g."allowRepeat", g."minSelections", g."maxSelections"
+    FROM "ProductModifierGroup" pmg
+    JOIN "ModifierGroup" g ON g.id = pmg."groupId"
+    WHERE pmg."productId" = ANY(${productIds}::text[]) AND g."venueId" = ${venueId}
+    ORDER BY pmg."productId", pmg."displayOrder", g.id`
   const gruposPorProducto = new Map<string, GrupoDelProducto[]>()
-  for (const l of ligas) {
-    const grupo = grupoPorId.get(l.groupId)
-    if (!grupo) continue
-    const lista = gruposPorProducto.get(l.productId) ?? []
-    lista.push(grupo)
-    gruposPorProducto.set(l.productId, lista)
+  for (const { productId, ...grupo } of Array.isArray(filas) ? filas : []) {
+    const lista = gruposPorProducto.get(productId) ?? []
+    lista.push({
+      ...grupo,
+      minSelections: Number(grupo.minSelections),
+      maxSelections: grupo.maxSelections == null ? null : Number(grupo.maxSelections),
+    })
+    gruposPorProducto.set(productId, lista)
   }
   const extraPorId = new Map(extras.map(e => [e.id, e]))
   const faltas: string[] = []

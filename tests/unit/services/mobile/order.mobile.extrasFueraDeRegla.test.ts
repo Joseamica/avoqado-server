@@ -76,13 +76,15 @@ beforeEach(() => {
   prismaMock.modifier.findMany.mockResolvedValue(
     ['verde', 'roja'].map(id => ({ id, name: id, groupId: 'g-salsas', price: new Decimal(5), maxQuantity: null, group: salsas })),
   )
-  prismaMock.productModifierGroup.findMany.mockResolvedValue([{ id: 'l1', productId: 'prod-1', groupId: 'g-salsas' }])
-  prismaMock.modifierGroup.findMany.mockResolvedValue([salsas])
+
   prismaMock.discount.findMany.mockResolvedValue([])
   prismaMock.order.findUnique.mockResolvedValue(null)
   prismaMock.order.create.mockImplementation(async (args: any) => ordenDesdeLosDatos(args))
   prismaMock.activityLog.create.mockResolvedValue({ id: 'log-1' })
-  prismaMock.$queryRaw.mockResolvedValue([])
+  prismaMock.$queryRaw.mockImplementation(((q: any) => {
+    const texto = Array.isArray(q) ? q.join('?') : (q?.strings?.join('?') ?? '')
+    return Promise.resolve(texto.includes('"ProductModifierGroup"') ? [{ productId: 'prod-1', ...salsas }] : [])
+  }) as any)
 })
 
 const marcas = () =>
@@ -123,5 +125,5 @@ it('regresión: dentro de los límites se crea sin marca', async () => {
 it('regresión: sin la opción (vales) `buildOrderItemsData` no revisa los extras', async () => {
   const r = await buildOrderItemsData('venue-1', [dosSalsas] as any)
   expect(r.faltasDeExtras).toEqual([])
-  expect(prismaMock.productModifierGroup.findMany).not.toHaveBeenCalled()
+  expect((prismaMock.$queryRaw as jest.Mock).mock.calls.some(c => String(c[0]).includes('ProductModifierGroup'))).toBe(false)
 })

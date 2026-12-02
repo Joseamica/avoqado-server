@@ -1281,6 +1281,7 @@ export async function buildOrderItemsData(
   const faltasDeExtras = opciones?.revisarExtras
     ? await faltasDeLosExtrasDeLaVenta(
         cliente,
+        venueId,
         productInputs.map(item => ({
           productId: item.productId,
           productName: products.find(p => p.id === item.productId)?.name ?? 'Producto',

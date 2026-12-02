@@ -54,15 +54,22 @@ beforeEach(() => {
         .filter(id => args.where.id.in.includes(id))
         .map(id => ({ id, groupId: id === 'maiz' ? 'g-tortilla' : 'g-salsas', price: 5, maxQuantity: null, name: id })),
     )) as any)
-  prismaMock.productModifierGroup.findMany.mockResolvedValue([
-    { id: 'l1', productId: 'p1', groupId: 'g-salsas' },
-    { id: 'l2', productId: 'p1', groupId: 'g-tortilla' },
-  ] as any)
-  prismaMock.modifierGroup.findMany.mockImplementation(((args: any) =>
-    Promise.resolve([salsas, tortilla].filter(g => args.where.id.in.includes(g.id)))) as any)
+  gruposDeLaBase = [
+    { productId: 'p1', ...salsas },
+    { productId: 'p1', ...tortilla },
+  ]
   prismaMock.$transaction.mockImplementation(async (cb: any) => (typeof cb === 'function' ? cb(prismaMock) : Promise.all(cb)))
-  prismaMock.$queryRaw.mockResolvedValue([])
+  prismaMock.$queryRaw.mockImplementation(((q: any, ...valores: any[]) =>
+    Promise.resolve(
+      textoDe(q).includes('"ProductModifierGroup"') ? (lecturas.push({ texto: textoDe(q), valores }), gruposDeLaBase) : [],
+    )) as any)
+  lecturas.length = 0
 })
+
+/** El texto de un `$queryRaw` (plantilla o `Prisma.sql`). */
+const textoDe = (q: any): string => (Array.isArray(q) ? q.join('?') : (q?.strings?.join('?') ?? String(q?.sql ?? '')))
+let gruposDeLaBase: any[] = []
+const lecturas: Array<{ texto: string; valores: any[] }> = []
 
 it('el caso de la tarjeta: dos salsas con máximo 1 ⇒ 400 EXTRAS_FUERA_DE_REGLA y no crea la orden', async () => {
   const error = await createOrderWithItems('v1', venta(['verde', 'roja', 'maiz'])).catch(e => e)
@@ -100,24 +107,14 @@ it('TPV sin versión: tampoco se rechaza', async () => {
   expect(prismaMock.order.create).toHaveBeenCalledTimes(1)
 })
 
-it('las reglas de los grupos salen de UNA consulta (Codex r2 #3), y las ligas por páginas y sólo de los productos de la venta', async () => {
+it('ligas y reglas salen de UNA sola consulta (una foto del menú: Codex r2 #3 y r3 #2), sólo de los productos de la venta y del negocio', async () => {
   await createOrderWithItems('v1', venta(['verde', 'roja', 'maiz'])).catch(() => null)
-  const ligas = prismaMock.productModifierGroup.findMany.mock.calls[0][0] as any
-  expect(ligas.where.productId.in).toEqual(['p1'])
-  expect(ligas.orderBy).toEqual({ id: 'asc' })
-  expect(ligas.take).toBeGreaterThan(0)
-  expect(prismaMock.modifierGroup.findMany).toHaveBeenCalledTimes(1)
-  expect((prismaMock.modifierGroup.findMany.mock.calls[0][0] as any).where.id.in.sort()).toEqual(['g-salsas', 'g-tortilla'])
-})
-
-it('una falta en un grupo de la SEGUNDA página de ligas también se rechaza (nada se recorta)', async () => {
-  const relleno = Array.from({ length: 1000 }, (_, k) => ({ id: `l${String(k).padStart(4, '0')}`, productId: 'p1', groupId: 'g-tortilla' }))
-  prismaMock.productModifierGroup.findMany
-    .mockResolvedValueOnce(relleno as any)
-    .mockResolvedValueOnce([{ id: 'l9999', productId: 'p1', groupId: 'g-salsas' }] as any)
-  const error = await createOrderWithItems('v1', venta(['verde', 'roja', 'maiz'])).catch(e => e)
-  expect(error).toMatchObject({ statusCode: 400, code: 'EXTRAS_FUERA_DE_REGLA' })
-  expect((prismaMock.productModifierGroup.findMany.mock.calls[1][0] as any).where.id).toEqual({ gt: 'l0999' })
+  expect(lecturas).toHaveLength(1)
+  expect(lecturas[0].texto).toContain('JOIN "ModifierGroup"')
+  expect(lecturas[0].texto).not.toMatch(/LIMIT/i)
+  expect(lecturas[0].valores).toEqual([['p1'], 'v1'])
+  expect(prismaMock.productModifierGroup.findMany).not.toHaveBeenCalled()
+  expect(prismaMock.modifierGroup.findMany).not.toHaveBeenCalled()
 })
 
 it('reintento con la misma llave cuya orden ya existe (Codex r1 #7, r2 #4): espera el candado de la llave y devuelve la orden', async () => {
@@ -129,6 +126,9 @@ it('reintento con la misma llave cuya orden ya existe (Codex r1 #7, r2 #4): espe
   expect(r).not.toBeInstanceOf(Error)
   expect(r).toMatchObject({ id: 'o-ganadora' })
   expect(prismaMock.$queryRaw).toHaveBeenCalled()
+  // Codex r3 #1: la espera del candado tiene más tiempo que el alta (15 s).
+  const opciones = prismaMock.$transaction.mock.calls.map(c => c[1]).find(Boolean) as any
+  expect(opciones.timeout).toBeGreaterThan(15_000)
   expect(prismaMock.order.create).not.toHaveBeenCalled()
 })
 
@@ -150,5 +150,5 @@ it('regresión: un renglón sin producto del catálogo (importe libre) no se rev
     appVersionCode: NUEVA,
   } as any).catch(e => e)
   expect(error?.code).not.toBe('EXTRAS_FUERA_DE_REGLA')
-  expect(prismaMock.productModifierGroup.findMany).not.toHaveBeenCalled()
+  expect(lecturas).toHaveLength(0)
 })

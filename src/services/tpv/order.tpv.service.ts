@@ -1386,6 +1386,7 @@ export async function createOrderWithItems(
   // venta se registra y se marca en la bitácora, como la del POS.
   const faltasDeExtras = await faltasDeLosExtrasDeLaVenta(
     prisma,
+    venueId,
     input.items.flatMap(item => {
       const product = item.productId ? products.find(p => p.id === item.productId) : null
       return product ? [{ productId: product.id, productName: product.name, modifierIds: item.modifierIds || [] }] : []
@@ -1398,10 +1399,14 @@ export async function createOrderWithItems(
     // los dos). Espera el candado de la llave, que el alta toma al empezar su transacción: si el primer intento sigue en vuelo, éste
     // espera a que confirme y devuelve esa orden, como el reintento de arriba.
     if (externalId) {
-      const yaCreada = await prisma.$transaction(async tx => {
-        await tx.$queryRaw(candadoDeLaLlave(venueId, externalId))
-        return tx.order.findUnique({ where: { venueId_externalId: { venueId, externalId } }, select: { id: true } })
-      })
+      // Codex r3 #1: con más tiempo que el alta (que tiene 15 s, `ORDER_LOCK_WAIT_BUDGET`): si no, este reintento moría con P2028.
+      const yaCreada = await prisma.$transaction(
+        async tx => {
+          await tx.$queryRaw(candadoDeLaLlave(venueId, externalId))
+          return tx.order.findUnique({ where: { venueId_externalId: { venueId, externalId } }, select: { id: true } })
+        },
+        { timeout: 20_000, maxWait: 5_000 },
+      )
       if (yaCreada) {
         if (input.payLater === true) await marcarComoPagarDespuesSiSigueAbierta(venueId, yaCreada.id)
         return buildCreateOrderResponse(yaCreada.id)
