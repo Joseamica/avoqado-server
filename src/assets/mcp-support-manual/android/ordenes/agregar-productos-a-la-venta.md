@@ -8,7 +8,7 @@ requiredPermissions:
   - menu:read
 versionMin: 2.25.4
 sourceRepo: avoqado-android
-sourceRef: 9b6b04105532c39e5e721772090ec66092242c3e
+sourceRef: 213a69c21bac6cddb6fd64338567ddc203442939
 keywords:
   - agregar producto
   - tomar la orden
@@ -48,6 +48,8 @@ Se hace en *Cobrar*. Los productos se cargan con el permiso de ver el menú; sin
 
 - Si una opción no deja repetirse (casilla en vez de *−* y *+*), el grupo no tiene prendido «Se puede repetir la misma opción»: se prende en el panel, en el grupo de modificadores. En el iPad todavía se elige cada opción una vez.
 - Si faltan modificadores obligatorios, al tocar *Agregar al carrito* aparece arriba «Falta elegir: …». En variantes, debajo del botón aparece «Elige una opción de cada grupo para agregar.»
+- Si sale «Falta elegir: …» aunque ya elegiste todo lo que ese grupo ofrece, el grupo pide elegir más veces de las que sus opciones permiten: quien administra el menú le baja el mínimo o le agrega opciones en el panel (en el grupo de modificadores). El panel y la tablet ya no dejan guardar un grupo así: al intentarlo sale «La caja no podría vender los productos con este grupo: pide elegir 2 y con estas opciones sólo se pueden elegir 1. Agrega opciones o baja el mínimo.»
 - Si al escanear sale «Producto no encontrado», ese código no está en el catálogo cargado en este aparato: toca el botón *Actualizar productos* (junto a *Buscar*) y vuelve a escanear.
+- En ese aviso, *Crear nuevo* sólo sale si tu puesto puede dar de alta productos (desde la 2.25.67). Si no, el aviso dice «No existe un producto con el código … Pídele a quien administra el negocio que lo dé de alta.» y sólo tiene *Entendido*. En versiones anteriores *Crear nuevo* sale siempre y, sin ese permiso, al guardar el producto sale un aviso de permiso.
 - Si un producto que diste de alta o cambiaste en el panel no sale, o sale con su precio de antes, toca *Actualizar productos* antes de agregarlo.
 - Si aparece *Todo ▸*, tócalo para ver el catálogo sin el filtro del menú, o busca el producto con *Buscar*.

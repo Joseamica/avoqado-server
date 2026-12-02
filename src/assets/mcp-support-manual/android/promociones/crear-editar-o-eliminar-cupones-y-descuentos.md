@@ -9,7 +9,7 @@ featureCode: PROMOTIONS
 gateKind: FEATURE
 versionMin: 2.17.1
 sourceRepo: avoqado-android
-sourceRef: 78e5372f37ed7791d86fc1fe621d4a073e5a09ff
+sourceRef: 213a69c21bac6cddb6fd64338567ddc203442939
 keywords:
   - crear cupón en la tablet
   - crear descuento en la tablet
@@ -18,11 +18,13 @@ keywords:
   - eliminar cupón
   - eliminar descuento
   - código de cupón
+  - no me sale eliminar descuento
+  - no aparece el botón más en descuentos
 ---
 
 ## Antes de empezar
 
-*Artículos* sale en *Más* para gerente, administrador o dueño. *Descuentos* y *Cupones* son de las promociones del plan Pro: sin él salen con su etiqueta de plan. Crear, cambiar y eliminar piden cada uno su permiso (de descuentos o de cupones); de fábrica los tiene el gerente para arriba. Un cupón es un código ligado a un descuento que ya existe.
+*Artículos* sale en *Más* para gerente, administrador o dueño (desde la 2.25.66, sólo si su puesto puede cambiar algo del catálogo). *Descuentos* y *Cupones* son de las promociones del plan Pro: sin él salen con su etiqueta de plan. Crear, cambiar y eliminar piden cada uno su permiso (de descuentos o de cupones); de fábrica los tiene el gerente para arriba. Un cupón es un código ligado a un descuento que ya existe.
 
 ## Pasos
 
@@ -37,5 +39,6 @@ keywords:
 
 - El descuento de un cupón no se cambia: para usar otro, crea un cupón nuevo.
 - Si sale «No se pudo guardar», lee el aviso, toca *Entendido* y corrige el dato.
+- Si no ves *+*, *Editar* o *Eliminar*, o no ves la sección *Descuentos* o *Cupones*, tu puesto no tiene ese permiso: lo da quien administra el negocio en *Roles y permisos* del panel (desde la 2.25.67; en versiones anteriores los botones salen y al guardar aparece un aviso de permiso).
 - Si un cupón dice *Expirado*, ya pasó su vigencia; *Activo* o *Inactivo* dice si se puede usar.
 - Con «Requiere aprobacion» prendido en un descuento, al aplicarlo en la caja lo autoriza un encargado.
