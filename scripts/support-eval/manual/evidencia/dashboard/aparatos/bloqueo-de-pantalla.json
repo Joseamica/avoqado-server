@@ -193,7 +193,7 @@
       "Terminal de prueba de WINDOWS y de la D3: screenLockEnabled prendido con 1 min desde el panel, apagado y vuelto a prender; ActivityLog del cambio «desde el panel»",
       "Terminal.version puesta a 2.25.65-escritorio por SQL en la base de prueba para ver el aviso de versión, y regresada"
     ],
-    "nota": "report.md, «B · Pestaña Seguridad del DASHBOARD»: ADMIN prende con 1 min y sale «Último cambio: … · desde el panel»; el cambio llega a WINDOWS (franja antes de 20 s) y a la D3; GERENTE en sólo lectura con «Sólo un administrador o propietario puede cambiarlo.»; CAJERO ve «Acceso denegado» en toda la ficha (no tiene tpv:read); una TPV no tiene pestaña Seguridad. El aviso de versión se probó contra 2.25.65 (la constante del panel en 65187d1d); la página dice 2.25.66 porque la 2.25.65 de ANDROID sale sin el bloqueo. NO PROBADO: un mesero en el panel y el inglés."
+    "nota": "report.md, «B · Pestaña Seguridad del DASHBOARD»: ADMIN prende con 1 min y sale «Último cambio: … · desde el panel»; el cambio llega a WINDOWS (franja antes de 20 s) y a la D3; GERENTE en sólo lectura con «Sólo un administrador o propietario puede cambiarlo.»; CAJERO ve «Acceso denegado» en toda la ficha (no tiene tpv:read); una TPV no tiene pestaña Seguridad. El aviso de versión se probó contra 2.25.65 (la constante del panel en 65187d1d); la página dice 2.25.67 porque la 2.25.65 y la 2.25.66 de ANDROID salieron sin el bloqueo. NO PROBADO: un mesero en el panel y el inglés."
   },
   "codex": {
     "lote": 14,

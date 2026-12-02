@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Jose Antonio Amieva",
-  "approvedAt": "2026-12-02T02:02:46.897Z",
-  "approvedHash": "06c7c0145f7d9cabaae212dbe989628863e0b8a5c938c6d295ef3af2965ec623",
+  "approvedAt": "2026-12-02T03:59:48.422Z",
+  "approvedHash": "9c74b43b5764df1807e28c806e9529aea68bc036ad71caee60ebe774cb55598c",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -262,7 +262,7 @@
       "requiredPermissions": []
     },
     "android/personal/bloqueo-de-pantalla": {
-      "sha256": "3503683450485fb1aef9605e2d75236f427ff60da0d892a6a931e8217ba528ad",
+      "sha256": "fdc408e2650b4cca3533e33b002e740217a1131ef58fcc17802b7614674d9004",
       "requiredPermissions": []
     },
     "android/personal/cambiar-de-usuario": {
@@ -380,7 +380,7 @@
       ]
     },
     "dashboard/aparatos/bloqueo-de-pantalla": {
-      "sha256": "9a08f28636094a1bc47f4399e33b158592bf293ed179188550de6d456d2fd731",
+      "sha256": "3a583a1c4de5b0d333e445d3d1d6791419e6ea62ddcf5acbf5ecf72cee675d4a",
       "requiredPermissions": [
         "tpv-settings:update"
       ]
@@ -903,7 +903,7 @@
       ]
     },
     "dashboard/reportes/comparar-inicio-y-resumen-de-ventas": {
-      "sha256": "2d6dad4de046129503e9c3d1b250d939df884f4c361dccff21280246687cccd6",
+      "sha256": "9766a98c3a5632dabc059f71d8947d4a9e09c2f830ad7eabed3112cbd99cb7fe",
       "requiredPermissions": [
         "home:read",
         "analytics:read",
@@ -1613,7 +1613,7 @@
       "requiredPermissions": []
     },
     "windows/personal/bloqueo-de-pantalla": {
-      "sha256": "a5f0703c0ec4187e25cbf0a85e4fbe2e99d141bd97dfd6ada42d034ac4e86603",
+      "sha256": "6157697bb7663f37e51d9b74ca2e944f63a03f1f7273e670b11f0f3643dfab2c",
       "requiredPermissions": []
     },
     "windows/personal/cambiar-de-usuario": {

@@ -5,7 +5,7 @@ product: windows
 category: personal
 task: bloqueo-de-pantalla
 requiredPermissions: []
-versionMin: 2.25.66
+versionMin: 2.25.67
 sourceRepo: avoqado-android
 sourceRef: 1b72812d8a290749a4ec75542fac480e9ef09c50
 keywords:

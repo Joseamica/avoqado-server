@@ -39,7 +39,7 @@ Es para el POS de Android y de Windows (no para la terminal de cobro ni el iPad)
 ## Problemas frecuentes
 
 - Si junto al título dice «Muy pronto», ese aparato todavía no tiene el bloqueo y no se puede prender.
-- Si sale «Este aparato necesita actualizar la app para bloquearse.», el POS tiene una versión anterior a la 2.25.66: actualízalo.
+- Si sale «Este aparato necesita actualizar la app para bloquearse.», el POS tiene una versión anterior a la 2.25.67: actualízalo.
 - Si sale «Sólo un administrador o propietario puede cambiarlo.», tu rol sólo puede verlo.
 - Si al abrir el aparato sale «Acceso denegado», tu rol no tiene permiso para ver los dispositivos: pídeselo a un administrador.
 - Si sale «No se guardó el bloqueo de pantalla», vuelve a intentarlo; si además dice «Este aparato cambió de sucursal: recarga la página.», recarga la página.

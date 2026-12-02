@@ -5,6 +5,8 @@ export const CreatePermissionSetSchema = z.object({
     name: z.string().min(1, 'El nombre es requerido').max(50, 'El nombre no puede exceder 50 caracteres').trim(),
     description: z.string().max(200, 'La descripción no puede exceder 200 caracteres').trim().optional(),
     permissions: z.array(z.string().min(1)).min(1, 'Se requiere al menos un permiso'),
+    // «Ver el historial de ventas de todo el equipo» se quitó A PROPÓSITO (ver `conHistorialDelEquipo`). No se guarda.
+    withoutTeamSalesHistory: z.boolean().optional(),
     color: z
       .string()
       .regex(/^#[0-9A-Fa-f]{6}$/, 'El color debe ser un código hexadecimal válido (ej: #7C3AED)')
@@ -17,6 +19,8 @@ export const UpdatePermissionSetSchema = z.object({
     name: z.string().min(1, 'El nombre es requerido').max(50, 'El nombre no puede exceder 50 caracteres').trim().optional(),
     description: z.string().max(200, 'La descripción no puede exceder 200 caracteres').trim().nullable().optional(),
     permissions: z.array(z.string().min(1)).min(1, 'Se requiere al menos un permiso').optional(),
+    // «Ver el historial de ventas de todo el equipo» se quitó A PROPÓSITO (ver `conHistorialDelEquipo`). No se guarda.
+    withoutTeamSalesHistory: z.boolean().optional(),
     color: z
       .string()
       .regex(/^#[0-9A-Fa-f]{6}$/, 'El color debe ser un código hexadecimal válido (ej: #7C3AED)')
