@@ -1328,6 +1328,12 @@ export async function updateModifierGroup(
   if (data.allowMultiple !== undefined) updateData.allowMultiple = data.allowMultiple
   if (data.allowRepeat !== undefined) updateData.allowRepeat = data.allowRepeat
   if (data.minSelections !== undefined) updateData.minSelections = data.minSelections
+  // hz:5fad4f26:D8 (Codex r2): el POS oculta «Mín» al apagar «Permitir múltiples» y no lo manda; sin esto el grupo se quedaba con
+  // un mínimo de 2 en selección única, que la caja no puede cumplir. Con una sola opción posible, el mínimo es 1 si es obligatorio y
+  // 0 si no.
+  const minimoDeSeleccionUnica =
+    data.allowMultiple === false && data.minSelections === undefined ? ((data.required ?? existing.required) ? 1 : 0) : undefined
+  if (minimoDeSeleccionUnica !== undefined) updateData.minSelections = minimoDeSeleccionUnica
   if (data.maxSelections !== undefined) updateData.maxSelections = data.maxSelections
   if (data.displayOrder !== undefined) updateData.displayOrder = data.displayOrder
   if (data.active !== undefined) updateData.active = data.active
@@ -1348,7 +1354,7 @@ export async function updateModifierGroup(
             required: data.required ?? antes.grupo.required,
             allowMultiple: data.allowMultiple ?? antes.grupo.allowMultiple,
             allowRepeat: data.allowRepeat ?? antes.grupo.allowRepeat,
-            minSelections: data.minSelections ?? antes.grupo.minSelections,
+            minSelections: data.minSelections ?? minimoDeSeleccionUnica ?? antes.grupo.minSelections,
             maxSelections: data.maxSelections !== undefined ? data.maxSelections : antes.grupo.maxSelections,
           } satisfies ReglaDelGrupo,
           opciones: antes.opciones,
@@ -1365,6 +1371,44 @@ export async function updateModifierGroup(
   logAction({ venueId, action: 'MODIFIER_GROUP_UPDATED', entity: 'ModifierGroup', entityId: updated.id, data: { name: updated.name } })
 
   return updated
+}
+
+/**
+ * «Repetir la misma opción» y los topes de varias opciones del grupo, JUNTOS: una transacción bajo el candado del grupo que revisa
+ * el estado final contra el de antes (hz:5fad4f26:D8, Codex r2). Cambiarlos uno por uno podía rechazar un paso intermedio y dejar
+ * el grupo a medias. Lo usa la MCP `configure_modifier_repeat`.
+ */
+export async function ajustarRepeticionDelGrupo(
+  venueId: string,
+  modifierGroupId: string,
+  cambios: { allowRepeat?: boolean; topes: ReadonlyArray<{ id: string; maxQuantity: number | null }> },
+): Promise<void> {
+  const group = await prisma.modifierGroup.findFirst({ where: { id: modifierGroupId, venueId, active: true } })
+  if (!group) {
+    throw new NotFoundError(`Modifier group with ID ${modifierGroupId} not found in venue ${venueId}.`)
+  }
+  await prisma.$transaction(async tx => {
+    await revisarMinimoBajoCandado(tx, modifierGroupId, antes => ({
+      grupo: { ...antes.grupo, allowRepeat: cambios.allowRepeat ?? antes.grupo.allowRepeat },
+      opciones: antes.opciones.map(o => {
+        const tope = cambios.topes.find(t => t.id === o.id)
+        return tope ? { ...o, maxQuantity: tope.maxQuantity } : o
+      }),
+    }))
+    if (cambios.allowRepeat !== undefined) {
+      await tx.modifierGroup.update({ where: { id: modifierGroupId, active: true }, data: { allowRepeat: cambios.allowRepeat } })
+    }
+    for (const tope of cambios.topes) {
+      await tx.modifier.updateMany({ where: { id: tope.id, groupId: modifierGroupId }, data: { maxQuantity: tope.maxQuantity } })
+    }
+  })
+  logAction({
+    venueId,
+    action: 'MODIFIER_GROUP_UPDATED',
+    entity: 'ModifierGroup',
+    entityId: modifierGroupId,
+    data: { name: group.name, ...(cambios.allowRepeat !== undefined ? { allowRepeat: cambios.allowRepeat } : {}), topes: cambios.topes },
+  })
 }
 
 export async function deleteModifierGroup(venueId: string, modifierGroupId: string): Promise<void> {
@@ -2471,7 +2515,7 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
       // extra ya no lo destruye, así que un grupo puede tener dos con el mismo nombre (el quitado y el vigente), y buscarlos todavía
       // prendidos deja que gane el vigente. Crece con el archivo, no con el catálogo.
       const extrasDelArchivo = new Set<string>()
-      // hz:5fad4f26:D8: los grupos cuyas reglas puso el archivo (nuevos, o reusados en «reemplazar»); se revisan al final.
+      // hz:5fad4f26:D8: los grupos que el archivo crea, reusa o enlaza a un producto; se revisan al final (Codex r1 y r2).
       const gruposConReglasDelArchivo = new Set<string>()
       const grupoDeFamilia = new Map<string, boolean>() // sólo de los grupos que trae el archivo
       if (data.mode === 'replace') {
@@ -2785,7 +2829,9 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
                 })
               }
 
-              // Assign modifier group to product
+              // Assign modifier group to product. hz:5fad4f26:D8 (Codex r2): un grupo ya existente que no se puede cumplir, enlazado a
+              // un producto nuevo, lo dejaría sin vender: también se revisa.
+              gruposConReglasDelArchivo.add(modifierGroup.id)
               await tx.productModifierGroup.create({
                 data: {
                   productId: product.id,

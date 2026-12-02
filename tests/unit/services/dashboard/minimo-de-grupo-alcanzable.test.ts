@@ -4,6 +4,7 @@
  * obligatorio, varias, repetir, máximo), apagar o quitar una opción y bajarle el tope de veces a una opción.
  */
 import {
+  ajustarRepeticionDelGrupo,
   createModifierGroup,
   deleteModifier,
   updateModifier,
@@ -176,5 +177,56 @@ describe('D8 · el SERVIDOR lo rechaza en cada camino', () => {
       } as any),
     ).rejects.toMatchObject({ statusCode: 400 })
     expect(prismaMock.modifierGroup.create).not.toHaveBeenCalled()
+  })
+
+  it('pasar a selección única opcional sin mandar «Mín» lo baja a 0 y se guarda (el POS lo oculta, Codex r2)', async () => {
+    prismaMock.modifierGroup.findUnique.mockResolvedValue({
+      required: true,
+      allowMultiple: true,
+      allowRepeat: false,
+      minSelections: 2,
+      maxSelections: 3,
+    } as any)
+
+    await expect(updateModifierGroup(venueId, groupId, { required: false, allowMultiple: false } as any)).resolves.toBeDefined()
+    expect((prismaMock.modifierGroup.update.mock.calls[0][0] as any).data.minSelections).toBe(0)
+  })
+
+  it('repetición y topes van juntos: un grupo heredado que mejora se guarda aunque siga sin alcanzar', async () => {
+    prismaMock.modifierGroup.findUnique.mockResolvedValue({
+      required: true,
+      allowMultiple: true,
+      allowRepeat: true,
+      minSelections: 5,
+      maxSelections: null,
+    } as any)
+    prismaMock.modifier.findMany.mockResolvedValue([
+      { id: entera, active: true, maxQuantity: 2 },
+      { id: deslactosada, active: true, maxQuantity: 1 },
+    ] as any)
+
+    await expect(
+      ajustarRepeticionDelGrupo(venueId, groupId, {
+        topes: [
+          { id: entera, maxQuantity: 1 },
+          { id: deslactosada, maxQuantity: 3 },
+        ],
+      }),
+    ).resolves.toBeUndefined()
+    expect(prismaMock.modifier.updateMany).toHaveBeenCalledTimes(2)
+  })
+
+  it('repetición y topes: lo que deja elegir MENOS en un grupo obligatorio se rechaza sin escribir nada', async () => {
+    prismaMock.modifierGroup.findUnique.mockResolvedValue({
+      required: true,
+      allowMultiple: true,
+      allowRepeat: true,
+      minSelections: 3,
+      maxSelections: null,
+    } as any)
+
+    await expect(ajustarRepeticionDelGrupo(venueId, groupId, { allowRepeat: false, topes: [] })).rejects.toMatchObject({ statusCode: 400 })
+    expect(prismaMock.modifierGroup.update).not.toHaveBeenCalled()
+    expect(prismaMock.modifier.updateMany).not.toHaveBeenCalled()
   })
 })

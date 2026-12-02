@@ -12,7 +12,7 @@ import {
   LIGA_DE_EXTRA_PLAN,
   LIGA_QUE_DESCUENTA_PLAN,
   updateModifier,
-  updateModifierGroup,
+  ajustarRepeticionDelGrupo,
 } from '@/services/dashboard/menu.dashboard.service'
 import { MODIFIER_SKU_FORMAT_MESSAGE, MODIFIER_SKU_MAX, SKU_REGEX } from '@/schemas/dashboard/menu.schema'
 import { auditMcpWrite } from '../audit'
@@ -1006,6 +1006,13 @@ export function registerMenuTools(server: McpServer, scope: McpScope) {
             error: `"${limite.optionName}" coincide con varias opciones de «${group.name}»: dime el nombre exacto.`,
             matches: candidatas.map(m => m.name),
           })
+        // hz:5fad4f26:D8 (Codex r2): dos nombres que caen en la MISMA opción guardaban el último y decían «listo» con el primero.
+        if (topes.some(t => t.id === candidatas[0].id))
+          return text({
+            ok: false,
+            needsInput: true,
+            question: `«${candidatas[0].name}» viene dos veces con topes distintos: dime un solo tope para esa opción.`,
+          })
         topes.push({ id: candidatas[0].id, name: candidatas[0].name, from: candidatas[0].maxQuantity, to: limite.maxTimes })
       }
       const repetirFinal = allowRepeat ?? group.allowRepeat
@@ -1081,15 +1088,11 @@ export function registerMenuTools(server: McpServer, scope: McpScope) {
         })
       }
       try {
-        // hz:5fad4f26:D8 (Codex r1): el servicio revisa cada paso. Primero lo que deja elegir MÁS (prender «repetir», subir o quitar
-        // topes) y luego lo que deja elegir menos: como el estado final ya pasó la revisión de arriba, ningún paso intermedio la falla.
-        const mas = (t: { from: number | null; to: number | null }) => t.to == null || (t.from != null && t.to > t.from)
-        const cambiados = topes.filter(x => x.from !== x.to)
-        const cambiaRepetir = allowRepeat !== undefined && allowRepeat !== group.allowRepeat
-        if (cambiaRepetir && allowRepeat) await updateModifierGroup(venueId, group.id, { allowRepeat })
-        for (const t of cambiados.filter(mas)) await updateModifier(venueId, group.id, t.id, { maxQuantity: t.to })
-        if (cambiaRepetir && !allowRepeat) await updateModifierGroup(venueId, group.id, { allowRepeat })
-        for (const t of cambiados.filter(t => !mas(t))) await updateModifier(venueId, group.id, t.id, { maxQuantity: t.to })
+        // hz:5fad4f26:D8 (Codex r2): todo junto, en una transacción bajo el candado del grupo que revisa el estado final.
+        await ajustarRepeticionDelGrupo(venueId, group.id, {
+          ...(allowRepeat !== undefined && allowRepeat !== group.allowRepeat ? { allowRepeat } : {}),
+          topes: topes.filter(x => x.from !== x.to).map(t => ({ id: t.id, maxQuantity: t.to })),
+        })
         await auditMcpWrite(scope, {
           action: 'MODIFIER_GROUP_REPEAT_SET',
           entity: 'ModifierGroup',
