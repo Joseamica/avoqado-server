@@ -117,8 +117,9 @@ export async function update(venueId: string, id: string, data: UpdatePermission
     // Privilege-escalation guard: can't grant permissions above the caller's own role.
     assertCanGrant(callerRole, data.permissions)
   }
-  // Una pestaña vieja que guarda encima de un conjunto ya migrado no le borra el historial del equipo (ver la regla).
-  const permissions = data.permissions && conHistorialDelEquipo(data.permissions, data.withoutTeamSalesHistory === true)
+  // Quien guarda sin decir nada no cambia el historial del equipo: se queda como lo tenía el conjunto (ver la regla).
+  const permissions =
+    data.permissions && conHistorialDelEquipo(data.permissions, data.withoutTeamSalesHistory === true, existing.permissions)
 
   const permissionSet = await prisma.permissionSet.update({
     where: { id },

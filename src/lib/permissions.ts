@@ -1829,13 +1829,17 @@ export function evaluatePermissionList(effectivePermissions: string[], requiredP
  * sí, por dependencia o por comodín: la misma regla de la migración 20261130200000) y no lo trae, se le agrega; salvo que
  * quien guarda diga que lo quitó (`quitadoAProposito`, la casilla apagada en un panel que sí lo conoce).
  *
- * Lado que se acepta: una pestaña vieja que guarda encima de un conjunto restringido le devuelve el historial (queda como
- * antes de existir el permiso). Devuelve la MISMA lista cuando no hay nada que agregar.
+ * Al EDITAR manda lo que el conjunto ya tenía guardado (`guardadas`): si ya estaba restringido (abría cuentas o cobros sin el
+ * permiso), se queda restringido aunque lo guarde un panel que no lo conoce o sólo se le cambie el nombre; si lo tenía y la
+ * lista nueva no lo trae, se conserva. Así quien guarda sin decir nada nunca cambia el historial del equipo, en ningún sentido.
+ * Devuelve la MISMA lista cuando no hay nada que agregar.
  */
-export function conHistorialDelEquipo(permissions: string[], quitadoAProposito: boolean): string[] {
-  if (quitadoAProposito || evaluatePermissionList(permissions, 'orders:read-all')) return permissions
-  const abreCuentasOCobros = evaluatePermissionList(permissions, 'orders:read') || evaluatePermissionList(permissions, 'payments:read')
-  return abreCuentasOCobros ? [...permissions, 'orders:read-all'] : permissions
+export function conHistorialDelEquipo(permissions: string[], quitadoAProposito: boolean, guardadas?: string[]): string[] {
+  const abre = (lista: string[]) => evaluatePermissionList(lista, 'orders:read') || evaluatePermissionList(lista, 'payments:read')
+  const loTrae = (lista: string[]) => evaluatePermissionList(lista, 'orders:read-all')
+  if (quitadoAProposito || loTrae(permissions) || !abre(permissions)) return permissions
+  if (guardadas && abre(guardadas) && !loTrae(guardadas)) return permissions // ya estaba restringido: se queda así
+  return [...permissions, 'orders:read-all']
 }
 
 /**

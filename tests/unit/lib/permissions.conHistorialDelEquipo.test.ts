@@ -33,4 +33,26 @@ describe('conjuntos de permisos: el historial del equipo sólo se quita a propó
     const lista = ['orders:read', 'payments:create']
     expect(conHistorialDelEquipo(lista, true)).toBe(lista)
   })
+
+  // Al EDITAR manda lo que el conjunto ya tenía guardado: quien guarda sin decir nada no cambia el historial del equipo.
+  describe('al editar un conjunto que ya existe', () => {
+    const nueva = ['orders:read', 'products:read']
+
+    it('🔴 si ya estaba restringido, se queda restringido (una pestaña vieja o cambiar el nombre no se lo devuelve)', () => {
+      expect(conHistorialDelEquipo(nueva, false, ['orders:read'])).toBe(nueva)
+    })
+
+    it('si lo tenía (con su nombre o por comodín) y la lista nueva no lo trae, se conserva', () => {
+      expect(conHistorialDelEquipo(nueva, false, ['orders:read', 'orders:read-all'])).toEqual([...nueva, 'orders:read-all'])
+      expect(conHistorialDelEquipo(nueva, false, ['orders:*'])).toEqual([...nueva, 'orders:read-all'])
+    })
+
+    it('si antes no abría cuentas ni cobros y ahora sí, lo recibe (no estaba restringido: no leía nada)', () => {
+      expect(conHistorialDelEquipo(nueva, false, ['products:read'])).toEqual([...nueva, 'orders:read-all'])
+    })
+
+    it('quitarlo a propósito lo quita, lo tuviera o no', () => {
+      expect(conHistorialDelEquipo(nueva, true, ['orders:read', 'orders:read-all'])).toBe(nueva)
+    })
+  })
 })

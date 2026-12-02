@@ -200,6 +200,15 @@ describe('PermissionSet Service', () => {
       expect(prismaMock.permissionSet.update.mock.calls[0][0].data).toEqual({ permissions: ['orders:read'] })
     })
 
+    it('🔴 un conjunto ya restringido sigue restringido aunque lo guarde un panel que no conoce el permiso', async () => {
+      prismaMock.permissionSet.findFirst.mockResolvedValue(mockPermissionSet({ permissions: ['orders:read'] }))
+      prismaMock.permissionSet.update.mockResolvedValue(mockPermissionSet())
+
+      await update('venue-1', 'ps-1', { permissions: ['orders:read', 'products:read'] })
+
+      expect(prismaMock.permissionSet.update.mock.calls[0][0].data).toEqual({ permissions: ['orders:read', 'products:read'] })
+    })
+
     it('cambiar sólo el nombre no toca los permisos', async () => {
       prismaMock.permissionSet.findFirst.mockResolvedValue(mockPermissionSet({ permissions: ['orders:read'] }))
       prismaMock.permissionSet.update.mockResolvedValue(mockPermissionSet())
