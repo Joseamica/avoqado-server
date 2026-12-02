@@ -154,7 +154,8 @@ describe('presupuesto de event loop — ninguna agregación retiene el hilo', ()
     ;(prisma.$queryRaw as jest.Mock).mockResolvedValue(grupos)
     ;(prisma.staffVenue.findMany as jest.Mock).mockResolvedValue(plantilla)
 
-    for (const fn of [() => getSalesBySupervisor(ORG_ID, {}), () => getSalesByPromoterWeekly(ORG_ID, {})]) {
+    const reportes: Array<() => Promise<unknown>> = [() => getSalesBySupervisor(ORG_ID, {}), () => getSalesByPromoterWeekly(ORG_ID, {})]
+    for (const fn of reportes) {
       const { maxBlockMs } = await measureEventLoopBlock(fn)
       expect(maxBlockMs).toBeLessThan(EVENT_LOOP_BUDGET_MS)
     }
