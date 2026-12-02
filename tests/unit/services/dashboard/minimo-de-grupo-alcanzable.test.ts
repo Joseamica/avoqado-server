@@ -179,7 +179,7 @@ describe('D8 · el SERVIDOR lo rechaza en cada camino', () => {
     expect(prismaMock.modifierGroup.create).not.toHaveBeenCalled()
   })
 
-  it('pasar de varias a selección única sin mandar «Mín» baja un mínimo de 2 a 1 y se guarda (el POS lo oculta, Codex r2 y r3)', async () => {
+  it('pasar de varias a selección única opcional sin mandar «Mín» baja un mínimo de 2 a 0 (el POS lo oculta, Codex r2 a r4)', async () => {
     prismaMock.modifierGroup.findUnique.mockResolvedValue({
       required: true,
       allowMultiple: true,
@@ -189,6 +189,19 @@ describe('D8 · el SERVIDOR lo rechaza en cada camino', () => {
     } as any)
 
     await expect(updateModifierGroup(venueId, groupId, { required: false, allowMultiple: false } as any)).resolves.toBeDefined()
+    expect((prismaMock.modifierGroup.update.mock.calls[0][0] as any).data.minSelections).toBe(0)
+  })
+
+  it('pasar de varias a selección única OBLIGATORIA sin mandar «Mín» baja un mínimo de 2 a 1', async () => {
+    prismaMock.modifierGroup.findUnique.mockResolvedValue({
+      required: true,
+      allowMultiple: true,
+      allowRepeat: false,
+      minSelections: 2,
+      maxSelections: 3,
+    } as any)
+
+    await expect(updateModifierGroup(venueId, groupId, { allowMultiple: false } as any)).resolves.toBeDefined()
     expect((prismaMock.modifierGroup.update.mock.calls[0][0] as any).data.minSelections).toBe(1)
   })
 
@@ -218,6 +231,7 @@ describe('D8 · el SERVIDOR lo rechaza en cada camino', () => {
       { id: deslactosada, active: true, maxQuantity: 1 },
     ] as any)
     prismaMock.modifier.updateMany.mockResolvedValue({ count: 1 } as any)
+    prismaMock.modifier.count.mockResolvedValue(2 as any)
 
     await expect(
       ajustarRepeticionDelGrupo(venueId, groupId, {
@@ -244,11 +258,12 @@ describe('D8 · el SERVIDOR lo rechaza en cada camino', () => {
     expect(prismaMock.modifier.updateMany).not.toHaveBeenCalled()
   })
 
-  it('repetición y topes: si alguien archivó la opción en medio, 404 y no dice que guardó (Codex r3)', async () => {
-    prismaMock.modifier.updateMany.mockResolvedValue({ count: 0 } as any)
+  it('repetición y topes: si alguien archivó la opción en medio, 404 con ese motivo y no escribe (Codex r3 y r4)', async () => {
+    prismaMock.modifier.count.mockResolvedValue(0 as any)
 
     await expect(ajustarRepeticionDelGrupo(venueId, groupId, { topes: [{ id: entera, maxQuantity: 3 }] })).rejects.toMatchObject({
       statusCode: 404,
     })
+    expect(prismaMock.modifier.updateMany).not.toHaveBeenCalled()
   })
 })

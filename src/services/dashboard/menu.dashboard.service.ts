@@ -1344,16 +1344,17 @@ export async function updateModifierGroup(
     .$transaction(async tx => {
       if (tocaElMinimo) {
         await revisarMinimoBajoCandado(tx, modifierGroupId, antes => {
-          // hz:5fad4f26:D8 (Codex r2 y r3): el POS oculta «Mín» al apagar «Permitir múltiples» y no lo manda. Al PASAR de varias a
-          // una sola, un mínimo de 2 o más ya no se puede cumplir: baja a 1 (lo más que deja elegir una sola opción). Un mínimo de 0
-          // o 1 se respeta, y renombrar un grupo que ya era de una sola opción no lo toca. Se decide aquí, bajo el candado.
+          // hz:5fad4f26:D8 (Codex r2, r3 y r4): el POS oculta «Mín» al apagar «Permitir múltiples» y no lo manda. Al PASAR de varias
+          // a una sola, un mínimo de 2 o más ya no se puede cumplir: queda en 1 si el grupo sigue obligatorio y en 0 si quedó opcional
+          // (si no, la TPV lo seguiría pidiendo). Un mínimo de 0 o 1 se respeta, y renombrar un grupo que ya era de una sola opción no
+          // lo toca. Se decide aquí, bajo el candado.
           if (
             data.allowMultiple === false &&
             antes.grupo.allowMultiple &&
             data.minSelections === undefined &&
             antes.grupo.minSelections > 1
           ) {
-            updateData.minSelections = 1
+            updateData.minSelections = (data.required ?? antes.grupo.required) ? 1 : 0
           }
           return {
           grupo: {
@@ -1395,6 +1396,16 @@ export async function ajustarRepeticionDelGrupo(
     throw new NotFoundError(`Modifier group with ID ${modifierGroupId} not found in venue ${venueId}.`)
   }
   await prisma.$transaction(async tx => {
+    // Codex r3 y r4: primero, bajo el candado, que el grupo y las opciones pedidas sigan vivos (si alguien los archivó en medio, 404
+    // con ese motivo, no el del mínimo); luego la revisión del mínimo; luego las escrituras.
+    await tx.$queryRaw`SELECT id FROM "ModifierGroup" WHERE id = ${modifierGroupId} FOR UPDATE`
+    const vivo = await tx.modifierGroup.findFirst({ where: { id: modifierGroupId, venueId, active: true }, select: { id: true } })
+    if (!vivo) throw new NotFoundError(`Modifier group with ID ${modifierGroupId} not found in venue ${venueId}.`)
+    const ids = [...new Set(cambios.topes.map(t => t.id))]
+    if (ids.length > 0) {
+      const activas = await tx.modifier.count({ where: { id: { in: ids }, groupId: modifierGroupId, active: true } })
+      if (activas !== ids.length) throw new NotFoundError('Esa opción ya no está activa en el grupo: vuelve a consultar el grupo.')
+    }
     await revisarMinimoBajoCandado(tx, modifierGroupId, antes => ({
       grupo: { ...antes.grupo, allowRepeat: cambios.allowRepeat ?? antes.grupo.allowRepeat },
       opciones: antes.opciones.map(o => {
@@ -1402,9 +1413,6 @@ export async function ajustarRepeticionDelGrupo(
         return tope ? { ...o, maxQuantity: tope.maxQuantity } : o
       }),
     }))
-    // Codex r3: bajo el candado, el grupo y cada opción siguen vivos; si alguien los archivó en medio, 404 y no se escribe nada.
-    const vivo = await tx.modifierGroup.findFirst({ where: { id: modifierGroupId, venueId, active: true }, select: { id: true } })
-    if (!vivo) throw new NotFoundError(`Modifier group with ID ${modifierGroupId} not found in venue ${venueId}.`)
     if (cambios.allowRepeat !== undefined) {
       await tx.modifierGroup.update({ where: { id: modifierGroupId, active: true }, data: { allowRepeat: cambios.allowRepeat } })
     }
@@ -2790,12 +2798,15 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
 
           // Handle modifier groups — a variant's extras are its parent's: the file does not touch them (counted above)
           if (!deGrupo && productData.modifierGroups && productData.modifierGroups.length > 0) {
-            // hz:5fad4f26:D8 (Codex r3): los grupos que el producto YA tenía, antes de borrar sus vínculos: reenlazarlos no es nuevo y
-            // no se revisa (un grupo heredado que ya se vendía así no tumba el archivo); un vínculo nuevo, sí.
+            // hz:5fad4f26:D8 (Codex r3 y r4): los grupos que el producto YA tenía mientras se vendía, antes de borrar sus vínculos:
+            // reenlazarlos no es nuevo y no se revisa (un grupo heredado que ya se vendía así no tumba el archivo). Un producto nuevo o
+            // uno archivado que este archivo restaura no se estaba vendiendo: todos sus grupos se revisan.
             const yaEnlazados = new Set(
-              (await tx.productModifierGroup.findMany({ where: { productId: product.id }, select: { groupId: true }, take: 500 })).map(
-                v => v.groupId,
-              ),
+              existingProduct && !existingProduct.deletedAt
+                ? (
+                    await tx.productModifierGroup.findMany({ where: { productId: product.id }, select: { groupId: true }, take: 500 })
+                  ).map(v => v.groupId)
+                : [],
             )
             // Remove existing modifier group assignments for this product
             await tx.productModifierGroup.deleteMany({
