@@ -24,6 +24,7 @@
  */
 
 import { getChartData, getExtendedMetrics, getGeneralStatsData } from '@/services/dashboard/generalStats.dashboard.service'
+import { getReservationStats } from '@/services/dashboard/reservation.dashboard.service'
 import prisma from '@/utils/prismaClient'
 
 // Anclas horarias (venue en America/Mexico_City, UTC-6 en marzo):
@@ -616,6 +617,17 @@ describe('agregaciones restantes — mismos números que la versión Node', () =
     expect(data.summary).toEqual({ total: 5, confirmed: 2, cancelled: 1, noShow: 1 })
     // La fila por fecha conserva su forma exacta (sin noShow por día).
     expect(data.reservations).toEqual([{ date: '2025-03-11', total: 5, confirmed: 2, cancelled: 1 }])
+
+    // hz:117e7d39:D3 — lo que lee la gráfica del DASHBOARD sale del MISMO cálculo que la pantalla Reservaciones.
+    const pantalla = await getReservationStats(venueId, new Date(FROM_ISO), new Date(TO_ISO))
+    const conPantalla = data as unknown as typeof pantalla
+    expect(conPantalla.total).toBe(pantalla.total)
+    expect(conPantalla.byStatus).toEqual(pantalla.byStatus)
+    expect(conPantalla.byChannel).toEqual(pantalla.byChannel)
+    expect(conPantalla.noShowRate).toBe(pantalla.noShowRate)
+    expect(conPantalla.total).toBe(5)
+    expect(conPantalla.byStatus).toEqual({ CONFIRMED: 1, COMPLETED: 1, CANCELLED: 1, NO_SHOW: 1, PENDING: 1 })
+    expect(conPantalla.noShowRate).toBe(20)
   })
 
   // hz:117e7d39:D3 — la gráfica cuenta por la fecha de la CITA (startsAt), igual que la
@@ -648,6 +660,9 @@ describe('agregaciones restantes — mismos números que la versión Node', () =
     })) as Overview
     expect(diaCita.reservations).toEqual([{ date: '2025-03-06', total: 1, confirmed: 1, cancelled: 0 }])
     expect(diaCita.summary).toEqual({ total: 1, confirmed: 1, cancelled: 0, noShow: 0 })
+    const pantallaCita = await getReservationStats(venueId, new Date('2025-03-06T06:00:00.000Z'), new Date('2025-03-07T05:59:59.999Z'))
+    expect(diaCita).toMatchObject({ total: 1, byStatus: { CONFIRMED: 1 }, noShowRate: 0 })
+    expect(diaCita).toMatchObject({ total: pantallaCita.total, byStatus: pantallaCita.byStatus, noShowRate: pantallaCita.noShowRate })
 
     // Día en que se hizo la reserva (miércoles 5-mar local): no la cuenta.
     const diaCreacion = (await getChartData(venueId, 'reservation-overview', {
@@ -656,6 +671,7 @@ describe('agregaciones restantes — mismos números que la versión Node', () =
     })) as Overview
     expect(diaCreacion.reservations).toEqual([])
     expect(diaCreacion.summary).toEqual({ total: 0, confirmed: 0, cancelled: 0, noShow: 0 })
+    expect(diaCreacion).toMatchObject({ total: 0, byStatus: {}, byChannel: {}, noShowRate: 0 })
   })
 
   it('best-selling-products: cantidades agregadas por producto, catálogo actual', async () => {

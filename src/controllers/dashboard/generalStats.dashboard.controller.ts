@@ -1,6 +1,8 @@
 import { NextFunction, Request, Response } from 'express'
 import * as generalStatsService from '../../services/dashboard/generalStats.dashboard.service'
+import { tienePermisoEnVenue } from '../../middlewares/permissionFlag.middleware'
 import { BasicMetricsDetailsQuery, BasicMetricsQuery, GeneralStatsQuery } from '../../schemas/dashboard/generalStats.schema'
+import { ForbiddenError } from '../../errors/AppError'
 
 /**
  * Controller para obtener estadísticas generales del dashboard
@@ -88,6 +90,11 @@ export async function getChartData(
   try {
     const { venueId, chartType } = req.params
     const filters = req.query
+
+    // La gráfica de reservas trae los números de Reservaciones: sólo con el permiso de esa pantalla (hz:117e7d39:D3).
+    if (chartType === 'reservation-overview' && !(await tienePermisoEnVenue(req, 'reservations:read'))) {
+      throw new ForbiddenError('Necesitas permiso de Reservaciones para ver esta gráfica')
+    }
 
     const chartData = await generalStatsService.getChartData(venueId, chartType, filters)
 

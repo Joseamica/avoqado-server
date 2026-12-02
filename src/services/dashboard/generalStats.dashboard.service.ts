@@ -12,6 +12,7 @@ import { SharedQueryService } from './shared-query.service'
 import { isItemLevelDiscountSql, lineRevenueSql } from './lineRevenue'
 import { parseDateRange, DEFAULT_TIMEZONE } from '../../utils/datetime'
 import { utcTs } from '../../utils/sqlDates'
+import { getReservationStats } from './reservation.dashboard.service'
 import { DateTime } from 'luxon'
 // ⚠️ TECH DEBT — delete when MindForm migrates to native QR module.
 // See: src/services/legacy/mergedPayments.service.ts for full context.
@@ -1391,16 +1392,13 @@ async function getReservationOverviewData(venueId: string, fromDate: Date, toDat
   const tz = timezone || DEFAULT_TIMEZONE
 
   // Por la fecha de la CITA (startsAt), como la pantalla Reservaciones; no por el
-  // día en que se hizo la reserva (hz:117e7d39:D3).
-  // Check if venue has reservations table — return empty if not
-  const reservationCount = await prisma.reservation
-    .count({
-      where: { venueId, startsAt: { gte: fromDate, lte: toDate } },
-    })
-    .catch(() => 0)
+  // día en que se hizo la reserva (hz:117e7d39:D3). `total`, `byStatus`, `byChannel` y
+  // `noShowRate` salen del MISMO cálculo que esa pantalla (lo que lee la gráfica del
+  // DASHBOARD); `reservations` y `summary` se quedan para quien ya los lea.
+  const stats = await getReservationStats(venueId, fromDate, toDate)
 
-  if (reservationCount === 0) {
-    return { reservations: [], summary: { total: 0, confirmed: 0, cancelled: 0, noShow: 0 } }
+  if (stats.total === 0) {
+    return { reservations: [], summary: { total: 0, confirmed: 0, cancelled: 0, noShow: 0 }, ...stats }
   }
 
   const rows = await prisma.$queryRaw<Array<{ date: string; total: number; confirmed: number; cancelled: number; noShow: number }>>`
@@ -1429,6 +1427,7 @@ async function getReservationOverviewData(venueId: string, fromDate: Date, toDat
   return {
     reservations: rows.map(row => ({ date: row.date, total: row.total, confirmed: row.confirmed, cancelled: row.cancelled })),
     summary,
+    ...stats,
   }
 }
 
