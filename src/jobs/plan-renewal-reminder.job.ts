@@ -60,8 +60,6 @@ import {
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || '')
 const DIA_MS = 86400000
-/** Los sellos de «Tu prueba termina» anteriores a esta fecha son de antes del correo interno del anuncio (ajustar al desplegar). */
-const INTERNO_DESDE = new Date('2026-12-03T00:00:00Z')
 const PLAN_CODES = ['PLAN_PRO', 'PLAN_PREMIUM']
 /** Página de la lectura de pruebas regaladas; se recorren TODAS las páginas de la ventana (hoy hay 1 prueba). */
 export const TOPE_PRUEBAS = 200
@@ -280,9 +278,8 @@ export class PlanRenewalReminderJob {
       { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'plan-renewal-reminder.pruebaSinCobro.stamp' },
     )
     // Al equipo, DESPUÉS del sello: el sello es el candado (si el interno falla se pierde, no se repite). Sale en el primer aviso
-    // aunque el dueño haya apagado los suyos (es para el equipo) y, en el segundo, sólo si el primero es anterior a esta función
-    // (su sello es previo a `INTERNO_DESDE`: el interno nunca salió para esa fecha de fin). Nunca lanza.
-    if (anuncio && (cual === 'PRIMERO' || (vf.freeTrialNoticeFor && vf.freeTrialNoticeFor < INTERNO_DESDE))) {
+    // aunque el dueño haya apagado los suyos (es para el equipo); el segundo aviso no lo repite. Nunca lanza.
+    if (anuncio && cual === 'PRIMERO') {
       await avisarAlEquipoPruebaPorVencer({
         venueId: vf.venueId,
         venueName: target.venueName,
