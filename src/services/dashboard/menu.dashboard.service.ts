@@ -1328,12 +1328,6 @@ export async function updateModifierGroup(
   if (data.allowMultiple !== undefined) updateData.allowMultiple = data.allowMultiple
   if (data.allowRepeat !== undefined) updateData.allowRepeat = data.allowRepeat
   if (data.minSelections !== undefined) updateData.minSelections = data.minSelections
-  // hz:5fad4f26:D8 (Codex r2): el POS oculta «Mín» al apagar «Permitir múltiples» y no lo manda; sin esto el grupo se quedaba con
-  // un mínimo de 2 en selección única, que la caja no puede cumplir. Con una sola opción posible, el mínimo es 1 si es obligatorio y
-  // 0 si no.
-  const minimoDeSeleccionUnica =
-    data.allowMultiple === false && data.minSelections === undefined ? ((data.required ?? existing.required) ? 1 : 0) : undefined
-  if (minimoDeSeleccionUnica !== undefined) updateData.minSelections = minimoDeSeleccionUnica
   if (data.maxSelections !== undefined) updateData.maxSelections = data.maxSelections
   if (data.displayOrder !== undefined) updateData.displayOrder = data.displayOrder
   if (data.active !== undefined) updateData.active = data.active
@@ -1349,16 +1343,29 @@ export async function updateModifierGroup(
   const updated = await prisma
     .$transaction(async tx => {
       if (tocaElMinimo) {
-        await revisarMinimoBajoCandado(tx, modifierGroupId, antes => ({
+        await revisarMinimoBajoCandado(tx, modifierGroupId, antes => {
+          // hz:5fad4f26:D8 (Codex r2 y r3): el POS oculta «Mín» al apagar «Permitir múltiples» y no lo manda. Al PASAR de varias a
+          // una sola, un mínimo de 2 o más ya no se puede cumplir: baja a 1 (lo más que deja elegir una sola opción). Un mínimo de 0
+          // o 1 se respeta, y renombrar un grupo que ya era de una sola opción no lo toca. Se decide aquí, bajo el candado.
+          if (
+            data.allowMultiple === false &&
+            antes.grupo.allowMultiple &&
+            data.minSelections === undefined &&
+            antes.grupo.minSelections > 1
+          ) {
+            updateData.minSelections = 1
+          }
+          return {
           grupo: {
             required: data.required ?? antes.grupo.required,
             allowMultiple: data.allowMultiple ?? antes.grupo.allowMultiple,
             allowRepeat: data.allowRepeat ?? antes.grupo.allowRepeat,
-            minSelections: data.minSelections ?? minimoDeSeleccionUnica ?? antes.grupo.minSelections,
+            minSelections: (updateData.minSelections as number | undefined) ?? antes.grupo.minSelections,
             maxSelections: data.maxSelections !== undefined ? data.maxSelections : antes.grupo.maxSelections,
           } satisfies ReglaDelGrupo,
           opciones: antes.opciones,
-        }))
+          }
+        })
       }
       return tx.modifierGroup.update({ where: { id: modifierGroupId, active: true }, data: updateData, include: { modifiers: true } })
     })
@@ -1395,11 +1402,18 @@ export async function ajustarRepeticionDelGrupo(
         return tope ? { ...o, maxQuantity: tope.maxQuantity } : o
       }),
     }))
+    // Codex r3: bajo el candado, el grupo y cada opción siguen vivos; si alguien los archivó en medio, 404 y no se escribe nada.
+    const vivo = await tx.modifierGroup.findFirst({ where: { id: modifierGroupId, venueId, active: true }, select: { id: true } })
+    if (!vivo) throw new NotFoundError(`Modifier group with ID ${modifierGroupId} not found in venue ${venueId}.`)
     if (cambios.allowRepeat !== undefined) {
       await tx.modifierGroup.update({ where: { id: modifierGroupId, active: true }, data: { allowRepeat: cambios.allowRepeat } })
     }
     for (const tope of cambios.topes) {
-      await tx.modifier.updateMany({ where: { id: tope.id, groupId: modifierGroupId }, data: { maxQuantity: tope.maxQuantity } })
+      const { count } = await tx.modifier.updateMany({
+        where: { id: tope.id, groupId: modifierGroupId, active: true },
+        data: { maxQuantity: tope.maxQuantity },
+      })
+      if (count !== 1) throw new NotFoundError('Esa opción ya no está activa en el grupo: vuelve a consultar el grupo.')
     }
   })
   logAction({
@@ -2776,6 +2790,13 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
 
           // Handle modifier groups — a variant's extras are its parent's: the file does not touch them (counted above)
           if (!deGrupo && productData.modifierGroups && productData.modifierGroups.length > 0) {
+            // hz:5fad4f26:D8 (Codex r3): los grupos que el producto YA tenía, antes de borrar sus vínculos: reenlazarlos no es nuevo y
+            // no se revisa (un grupo heredado que ya se vendía así no tumba el archivo); un vínculo nuevo, sí.
+            const yaEnlazados = new Set(
+              (await tx.productModifierGroup.findMany({ where: { productId: product.id }, select: { groupId: true }, take: 500 })).map(
+                v => v.groupId,
+              ),
+            )
             // Remove existing modifier group assignments for this product
             await tx.productModifierGroup.deleteMany({
               where: { productId: product.id },
@@ -2830,8 +2851,8 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
               }
 
               // Assign modifier group to product. hz:5fad4f26:D8 (Codex r2): un grupo ya existente que no se puede cumplir, enlazado a
-              // un producto nuevo, lo dejaría sin vender: también se revisa.
-              gruposConReglasDelArchivo.add(modifierGroup.id)
+              // un producto que no lo tenía, lo dejaría sin vender: también se revisa.
+              if (!yaEnlazados.has(modifierGroup.id)) gruposConReglasDelArchivo.add(modifierGroup.id)
               await tx.productModifierGroup.create({
                 data: {
                   productId: product.id,

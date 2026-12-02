@@ -179,7 +179,7 @@ describe('D8 · el SERVIDOR lo rechaza en cada camino', () => {
     expect(prismaMock.modifierGroup.create).not.toHaveBeenCalled()
   })
 
-  it('pasar a selección única opcional sin mandar «Mín» lo baja a 0 y se guarda (el POS lo oculta, Codex r2)', async () => {
+  it('pasar de varias a selección única sin mandar «Mín» baja un mínimo de 2 a 1 y se guarda (el POS lo oculta, Codex r2 y r3)', async () => {
     prismaMock.modifierGroup.findUnique.mockResolvedValue({
       required: true,
       allowMultiple: true,
@@ -189,7 +189,20 @@ describe('D8 · el SERVIDOR lo rechaza en cada camino', () => {
     } as any)
 
     await expect(updateModifierGroup(venueId, groupId, { required: false, allowMultiple: false } as any)).resolves.toBeDefined()
-    expect((prismaMock.modifierGroup.update.mock.calls[0][0] as any).data.minSelections).toBe(0)
+    expect((prismaMock.modifierGroup.update.mock.calls[0][0] as any).data.minSelections).toBe(1)
+  })
+
+  it('renombrar un grupo que ya era de una sola opción no le toca el mínimo (la TPV lo sigue pidiendo, Codex r3)', async () => {
+    prismaMock.modifierGroup.findUnique.mockResolvedValue({
+      required: false,
+      allowMultiple: false,
+      allowRepeat: false,
+      minSelections: 1,
+      maxSelections: 1,
+    } as any)
+
+    await expect(updateModifierGroup(venueId, groupId, { name: 'Salsa', required: false, allowMultiple: false } as any)).resolves.toBeDefined()
+    expect('minSelections' in (prismaMock.modifierGroup.update.mock.calls[0][0] as any).data).toBe(false)
   })
 
   it('repetición y topes van juntos: un grupo heredado que mejora se guarda aunque siga sin alcanzar', async () => {
@@ -204,6 +217,7 @@ describe('D8 · el SERVIDOR lo rechaza en cada camino', () => {
       { id: entera, active: true, maxQuantity: 2 },
       { id: deslactosada, active: true, maxQuantity: 1 },
     ] as any)
+    prismaMock.modifier.updateMany.mockResolvedValue({ count: 1 } as any)
 
     await expect(
       ajustarRepeticionDelGrupo(venueId, groupId, {
@@ -228,5 +242,13 @@ describe('D8 · el SERVIDOR lo rechaza en cada camino', () => {
     await expect(ajustarRepeticionDelGrupo(venueId, groupId, { allowRepeat: false, topes: [] })).rejects.toMatchObject({ statusCode: 400 })
     expect(prismaMock.modifierGroup.update).not.toHaveBeenCalled()
     expect(prismaMock.modifier.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('repetición y topes: si alguien archivó la opción en medio, 404 y no dice que guardó (Codex r3)', async () => {
+    prismaMock.modifier.updateMany.mockResolvedValue({ count: 0 } as any)
+
+    await expect(ajustarRepeticionDelGrupo(venueId, groupId, { topes: [{ id: entera, maxQuantity: 3 }] })).rejects.toMatchObject({
+      statusCode: 404,
+    })
   })
 })
