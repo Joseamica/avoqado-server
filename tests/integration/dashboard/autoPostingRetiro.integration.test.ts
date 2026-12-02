@@ -60,7 +60,7 @@ describe('autoPosting — REFUND de reparto con fiscalByRateCents', () => {
     await prisma.accountMapping.deleteMany({ where: { organizationId, rfc } })
     await prisma.ledgerAccount.deleteMany({ where: { organizationId, rfc } })
     await limpiarVenue(venueId)
-    await teardownTestData().catch(() => undefined)
+    await teardownTestData()
   })
 
   /** Cobro de $200: $100 gravado al 16 % + $100 al 0 %, pagado por un tipo de pago con comisión. */

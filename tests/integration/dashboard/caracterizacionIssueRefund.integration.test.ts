@@ -37,7 +37,7 @@ describe('CARACTERIZACION issueRefund (dashboard) — la fila exacta de hoy', ()
 
   afterAll(async () => {
     await limpiarVenue(venueId)
-    await teardownTestData().catch(() => undefined)
+    await teardownTestData()
   })
 
   // Sin turno vivo: el reembolso queda FUERA de turno y deja la conciliación pendiente.
