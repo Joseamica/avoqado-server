@@ -1,6 +1,6 @@
 ---
 title: Ver pedidos
-description: Consulta pedidos, productos, estados y detalle operativo.
+description: Consulta pedidos, productos, estados, cancelaciones, productos anulados y detalle operativo.
 product: dashboard
 category: ventas
 featureCode: AVOQADO_ORDERS
@@ -17,18 +17,18 @@ sourceRepo: avoqado-web-dashboard
 popular: true
 keywords:
   - pedidos
+  - dónde veo las cancelaciones
+  - producto anulado
+  - quién anuló un producto
+  - cuentas canceladas
   - detalle de un pedido
   - buscar un pedido
   - falta un pedido
   - el total no coincide con el pago
   - pedido sin pago
-  - dónde veo las cancelaciones
   - cancelaciones
   - reporte de cancelaciones
   - pedidos cancelados
-  - cuentas canceladas
-  - producto anulado
-  - quién anuló un producto
 ---
 
 ## Antes de empezar
