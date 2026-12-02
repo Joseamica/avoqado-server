@@ -18,6 +18,7 @@
 import logger from '@/config/logger'
 import { BadRequestError } from '@/errors/AppError'
 import { sqlOrdenSinTarjetasTexto } from '@/services/giftCards/giftCardMarks'
+import { areaDeLaCategoria, areasDelNegocio } from '@/services/menus/areaDeReportes'
 import prisma from '@/utils/prismaClient'
 import { sanitizeTimezone } from '@/utils/sanitizeTimezone'
 import { localInstantRaw, localWallClockRaw, utcTsParam } from '@/utils/sqlDates'
@@ -51,6 +52,11 @@ export interface SalesByItemFilters {
    * exactamente lo de siempre, sin renglones ni campos nuevos y sin el candado de plan de los reportes avanzados (Codex r1 #5).
    */
   incluirDentroDePaquete?: boolean
+  /**
+   * Área de reportes de cada categoría (hz:5fad4f26:D1). Por omisión sí, y sólo con `groupBy = 'category'`. `/mobile` lo apaga,
+   * igual que «Dentro de paquete»: las apps de hoy reciben exactamente lo de siempre.
+   */
+  incluirAreaDeReportes?: boolean
 }
 
 export interface ItemSalesMetrics {
@@ -100,6 +106,13 @@ export interface ItemSalesMetrics {
   unitsInsidePackages?: number
   /** `unitsSold + unitsInsidePackages`. Sólo con `groupBy = 'none'`. */
   totalUnits?: number
+  /**
+   * Área de reportes de la categoría del renglón (hz:5fad4f26:D1; `MenuCategory.reportArea`), para que quien lo lee junte varias
+   * categorías en un total. Sólo con `groupBy = 'category'` y sólo si ALGUNA categoría del negocio tiene área: ahí viene en todos
+   * los renglones (`null` = sin área). Un negocio sin áreas no recibe el campo: su reporte es el de siempre. Se liga por el nombre
+   * con el que se vendió, que es por lo que agrupa este reporte; no cambia renglones ni totales.
+   */
+  reportArea?: string | null
 }
 
 export interface TimePeriodItemMetrics {
@@ -176,6 +189,7 @@ export async function getSalesByItem(venueId: string, filters: SalesByItemFilter
     startHour,
     endHour,
     incluirDentroDePaquete = true,
+    incluirAreaDeReportes = true,
   } = filters
 
   // SECURITY: Sanitize timezone to prevent SQL injection
@@ -362,6 +376,14 @@ export async function getSalesByItem(venueId: string, filters: SalesByItemFilter
         unitsInsidePackages: d.units,
         totalUnits: d.units,
       })
+    }
+  }
+
+  // Área de reportes (hz:5fad4f26:D1): sólo agrupando por categoría, y sólo si el negocio usa áreas. No toca renglones ni totales.
+  if (groupBy === 'category' && incluirAreaDeReportes) {
+    const areas = await areasDelNegocio(venueId)
+    if (areas.size > 0) {
+      for (const item of items) item.reportArea = areaDeLaCategoria(areas, item.productName)
     }
   }
 

@@ -28,6 +28,7 @@ import {
 import AppError, { NotFoundError, BadRequestError } from '../../errors/AppError'
 import { generateSlug } from '../../utils/slugify'
 import { MENSAJE_PADRE_FUERA_DEL_NEGOCIO, padreEsDelNegocio } from '../menus/padreDeCategoria'
+import { resolverAreaDeReportes } from '../menus/areaDeReportes'
 import { deleteFileFromStorage, estaEnLaCarpetaDelNegocio } from '../storage.service'
 import logger from '../../config/logger'
 import socketManager from '../../communication/sockets'
@@ -138,6 +139,8 @@ export async function createMenuCategory(venueId: string, data: CreateMenuCatego
     throw new BadRequestError(`Ya existe una categoría con el nombre '${data.name}' en este establecimiento.`)
   }
   const reusar = existingCategory?.deletedAt ? existingCategory : await eliminadaConEseNombre(venueId, data.name)
+  // Área para reportes (hz:5fad4f26:D1): el panel no la pide en el alta; llega por la API o el MCP. Se reusa la equivalente.
+  const reportArea = await resolverAreaDeReportes(venueId, data.reportArea, reusar?.id)
 
   const createData: Prisma.MenuCategoryCreateInput = {
     // Explicitly map fields from DTO to ensure type safety and avoid passing unwanted properties
@@ -156,6 +159,7 @@ export async function createMenuCategory(venueId: string, data: CreateMenuCatego
     // Campos fiscales SAT (CFDI 4.0) — defaults para productos de la categoría
     ...(data.defaultSatProductKey !== undefined && { defaultSatProductKey: data.defaultSatProductKey }),
     ...(data.defaultSatUnitKey !== undefined && { defaultSatUnitKey: data.defaultSatUnitKey }),
+    ...(reportArea !== null && { reportArea }),
   }
 
   if (data.parentId) {
@@ -238,6 +242,8 @@ export async function createMenuCategory(venueId: string, data: CreateMenuCatego
               ...(dias.length > 0 && { availableDays: { set: dias } }),
               ...(createData.parent ? { parent: createData.parent } : {}),
               ...(createData.printStation ? { printStation: createData.printStation } : {}),
+              // Sólo si el alta trae área: sin mandarla, la reusada conserva la que tenía (como su clave SAT o su horario).
+              ...(reportArea !== null && { reportArea }),
             },
           })
           // Sus menús son los que eligió el alta, como al editarla (una asignación que se coló tras el «Eliminar» no estorba).
@@ -411,6 +417,10 @@ export async function updateMenuCategory(venueId: string, categoryId: string, da
   if ('defaultSatProductKey' in data) updateData.defaultSatProductKey = data.defaultSatProductKey ?? null
   if ('defaultSatUnitKey' in data) updateData.defaultSatUnitKey = data.defaultSatUnitKey ?? null
 
+  // Área para reportes (hz:5fad4f26:D1): sólo si viene en el cuerpo. Vacía o null la quita; con texto, se reusa la equivalente
+  // que el negocio ya tenga («panaderia» guarda «Panadería»).
+  if (data.reportArea !== undefined) updateData.reportArea = await resolverAreaDeReportes(venueId, data.reportArea, categoryId)
+
   // Estación de impresión (ruteo de comandas) — relation field, not a raw scalar
   // (MenuCategoryUpdateInput is the "checked" Prisma input, so the FK must be set
   // via the relation object, same as `parent` below).
@@ -525,7 +535,13 @@ export async function updateMenuCategory(venueId: string, categoryId: string, da
     action: 'MENU_CATEGORY_UPDATED',
     entity: 'MenuCategory',
     entityId: updatedCategory.id,
-    data: { name: updatedCategory.name },
+    data: {
+      name: updatedCategory.name,
+      // Sólo cuando el área cambió: de cuál a cuál (null = sin área).
+      ...('reportArea' in updateData && updatedCategory.reportArea !== category.reportArea
+        ? { reportArea: { from: category.reportArea, to: updatedCategory.reportArea } }
+        : {}),
+    },
   })
 
   return updatedCategory

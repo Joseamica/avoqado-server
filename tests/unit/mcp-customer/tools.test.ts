@@ -3,6 +3,7 @@ import {
   rankTopProducts,
   rankTopStaff,
   rankCategories,
+  mixConAreas,
   summarizeByPaymentMethod,
   rankChannels,
   summarizePeakHours,
@@ -164,6 +165,49 @@ describe('rankCategories', () => {
     expect(bebidas.quantity).toBe(40)
   })
   it('handles empty', () => expect(rankCategories([])).toEqual([]))
+})
+
+// hz:5fad4f26:D1 — área de reportes en el mix por categoría.
+describe('mixConAreas', () => {
+  const rows = [
+    { category: 'Bebidas calientes', revenue: 500, quantity: 20, percentage: 50 },
+    { category: 'Bizcochero', revenue: 300, quantity: 30, percentage: 30 },
+    { category: 'Francesero', revenue: 100, quantity: 10, percentage: 10 },
+    { category: 'Souvenirs', revenue: 100, quantity: 2, percentage: 10 },
+  ]
+  const areas = new Map([
+    ['bizcochero', 'Panadería'],
+    ['francesero', 'Panadería'],
+    ['bebidas calientes', 'Cafetería'],
+  ])
+
+  it('regresión: un negocio sin áreas recibe lo de siempre, sin campos nuevos', () => {
+    const out = mixConAreas(rows, new Map(), 20)
+    expect(out).toEqual({ categories: rankCategories(rows, 20) })
+    expect(out).not.toHaveProperty('reportAreas')
+    for (const c of out.categories) expect(Object.keys(c)).toEqual(['category', 'revenue', 'quantity', 'percentage'])
+  })
+
+  it('con áreas, cada categoría trae la suya (null = sin área) sin mover sus números', () => {
+    const out = mixConAreas(rows, areas, 20)
+    expect(out.categories.map(c => [c.category, c.reportArea])).toEqual([
+      ['Bebidas calientes', 'Cafetería'],
+      ['Bizcochero', 'Panadería'],
+      ['Francesero', 'Panadería'],
+      ['Souvenirs', null],
+    ])
+    expect(out.categories.map(({ reportArea: _a, ...resto }) => resto)).toEqual(rankCategories(rows, 20))
+  })
+
+  it('el total por área sale de TODAS las categorías aunque `limit` liste menos, con «sin área» al final', () => {
+    const out = mixConAreas(rows, areas, 1)
+    expect(out.categories).toHaveLength(1)
+    expect(out.reportAreas).toEqual([
+      { reportArea: 'Cafetería', revenue: 500, quantity: 20, percentage: 50, categories: 1 },
+      { reportArea: 'Panadería', revenue: 400, quantity: 40, percentage: 40, categories: 2 },
+      { reportArea: null, revenue: 100, quantity: 2, percentage: 10, categories: 1 },
+    ])
+  })
 })
 
 describe('summarizeByPaymentMethod', () => {

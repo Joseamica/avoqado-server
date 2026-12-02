@@ -2137,6 +2137,11 @@ model MenuCategory {
   parent   MenuCategory?  @relation("CategoryHierarchy", fields: [parentId], references: [id])
   children MenuCategory[] @relation("CategoryHierarchy")
 
+  /// Área para REPORTES (hz:5fad4f26:D1, 1-dic-2026): etiqueta opcional que junta varias categorías en un total («Panadería»).
+  /// No es `parentId`: no cambia el menú, el POS ni los cobros. Las áreas de un negocio son las que traen sus categorías
+  /// (sin catálogo); al guardar se reusa la equivalente que ya exista (`services/menus/areaDeReportes.ts`). null = sin área.
+  reportArea String?
+
   // Scheduling
   active         Boolean   @default(true)
   /// Eliminada por el dueño (encargo bc1dcc, 19-nov-2026): la fila sigue porque guarda archivados o una familia (RESTRICT); queda

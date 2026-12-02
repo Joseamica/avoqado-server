@@ -61,6 +61,27 @@ describe('create_category', () => {
     expect(out).toMatchObject({ ok: true, category: { id: 'cat-1', name: 'Bebidas' } })
     expect(mockAudit.mock.calls[0][1]).toMatchObject({ action: 'MENU_CATEGORY_CREATED', entityId: 'cat-1' })
   })
+
+  // hz:5fad4f26:D1 — el área de reportes es opcional: sin ella, la llamada y la respuesta son las de siempre.
+  it('regresión: sin reportArea no lo manda al servicio ni lo devuelve', async () => {
+    mockCat.mockResolvedValueOnce({ id: 'cat-1', name: 'Bebidas', reportArea: null })
+    const out = parse(await call('create_category', { venueId: 'v1', name: 'Bebidas' }))
+    expect(mockCat.mock.calls[0][1]).toEqual({ name: 'Bebidas' })
+    expect(out).toEqual({ ok: true, category: { id: 'cat-1', name: 'Bebidas' } })
+    expect(mockAudit.mock.calls[0][1].data).toEqual({ name: 'Bebidas' })
+  })
+  it('con reportArea lo pasa al servicio y devuelve el área tal como quedó guardada (la equivalente que ya existía)', async () => {
+    mockCat.mockResolvedValueOnce({ id: 'cat-2', name: 'Bizcochero', reportArea: 'Panadería' })
+    const out = parse(await call('create_category', { venueId: 'v1', name: 'Bizcochero', reportArea: 'panaderia' }))
+    expect(mockCat).toHaveBeenCalledWith('v1', { name: 'Bizcochero', reportArea: 'panaderia' })
+    expect(out).toEqual({ ok: true, category: { id: 'cat-2', name: 'Bizcochero', reportArea: 'Panadería' } })
+    expect(mockAudit.mock.calls[0][1].data).toEqual({ name: 'Bizcochero', reportArea: 'Panadería' })
+  })
+  it('reportArea es opcional en el esquema y tiene tope de 40', () => {
+    const esquema = z.object(shapes.get('create_category')!)
+    expect(esquema.safeParse({ venueId: 'v1', name: 'X' }).success).toBe(true)
+    expect(esquema.safeParse({ venueId: 'v1', name: 'X', reportArea: 'x'.repeat(41) }).success).toBe(false)
+  })
 })
 
 describe('create_modifier_group', () => {

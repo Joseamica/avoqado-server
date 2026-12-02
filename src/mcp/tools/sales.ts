@@ -19,6 +19,7 @@ import {
 } from '@/services/legacy/mergedPayments.service'
 import { WHERE_CUENTA_DE_TARJETAS_PAGADA, WHERE_ORDEN_DE_TARJETAS, WHERE_ORDEN_SIN_TARJETAS } from '@/services/giftCards/giftCardMarks'
 import { planGateMessage } from '../planGate'
+import { areaDeLaCategoria, areasDelNegocio, totalesPorArea, type TotalDeArea } from '@/services/menus/areaDeReportes'
 import {
   computeSettlementProjection,
   getSalesSummary,
@@ -137,6 +138,8 @@ export interface CategoryMixRow {
   revenue: number
   quantity: number
   percentage: number
+  /** Área de reportes de la categoría (hz:5fad4f26:D1). Sólo viene si el negocio usa áreas; `null` = sin área. */
+  reportArea?: string | null
 }
 
 /** Top categories by revenue (desc), rounded. The service already sorts; we re-sort defensively. */
@@ -144,7 +147,32 @@ export function rankCategories(rows: CategoryMixRow[], limit = 20): CategoryMixR
   return [...rows]
     .sort((a, b) => b.revenue - a.revenue)
     .slice(0, limit)
-    .map(c => ({ category: c.category, revenue: round2(c.revenue), quantity: c.quantity, percentage: round2(c.percentage) }))
+    .map(c => ({
+      category: c.category,
+      revenue: round2(c.revenue),
+      quantity: c.quantity,
+      percentage: round2(c.percentage),
+      ...(c.reportArea !== undefined ? { reportArea: c.reportArea } : {}),
+    }))
+}
+
+/**
+ * El mix con el área de reportes de cada categoría y el total por área (hz:5fad4f26:D1). Un negocio sin áreas (mapa vacío)
+ * recibe lo de siempre, sin campos nuevos. Los totales por área salen de TODAS las categorías, no sólo de las `limit` listadas.
+ */
+export function mixConAreas(
+  rows: CategoryMixRow[],
+  areas: ReadonlyMap<string, string>,
+  limit = 20,
+): { categories: CategoryMixRow[]; reportAreas?: TotalDeArea[] } {
+  if (areas.size === 0) return { categories: rankCategories(rows, limit) }
+  return {
+    categories: rankCategories(
+      rows.map(r => ({ ...r, reportArea: areaDeLaCategoria(areas, r.category) })),
+      limit,
+    ),
+    reportAreas: totalesPorArea(rows, areas).map(a => ({ ...a, revenue: round2(a.revenue), percentage: round2(a.percentage) })),
+  }
 }
 
 export interface AnalyticsPaymentRow {
@@ -570,7 +598,7 @@ export function registerSalesTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'category_mix',
-    'Sales mix by menu category in a venue you can access, over a date range (default last 7 days): revenue, units, and % of revenue per category, ranked by revenue. Answers "¿qué categorías venden más?". Pass venueId; optionally fromDate/toDate (YYYY-MM-DD) and a limit.',
+    'Sales mix by menu category in a venue you can access, over a date range (default last 7 days): revenue, units, and % of revenue per category, ranked by revenue. Answers "¿qué categorías venden más?". When the venue uses reporting areas (an optional label on a category that groups several categories into one total, e.g. "Panadería"), each category also returns its `reportArea` (null = no area) and `reportAreas` returns the total per area over ALL categories of the period (revenue, units, % of revenue, number of categories; the last entry with reportArea null is the categories without an area) — it answers "¿cuánto vendió Panadería?". Pass venueId; optionally fromDate/toDate (YYYY-MM-DD) and a limit.',
     {
       venueId: z.string().describe('Venue to analyze (must be in your scope)'),
       fromDate: z.string().optional().describe('Start date YYYY-MM-DD (default: 7 days ago)'),
@@ -583,8 +611,8 @@ export function registerSalesTools(server: McpServer, scope: McpScope) {
       const gate = await planGateMessage(venueId, 'ADVANCED_REPORTS', 'Los reportes avanzados') // PRO tier
       if (gate) return text({ ok: false, planRequired: true, error: gate })
       const rows = (await getVenueChartData(venueId, 'category-mix', { fromDate, toDate })) as CategoryMixRow[]
-      const categories = rankCategories(rows, limit ?? 20)
-      return text({ venueId, count: categories.length, categories })
+      const { categories, reportAreas } = mixConAreas(rows, await areasDelNegocio(venueId), limit ?? 20)
+      return text({ venueId, count: categories.length, categories, ...(reportAreas ? { reportAreas } : {}) })
     },
   )
 
