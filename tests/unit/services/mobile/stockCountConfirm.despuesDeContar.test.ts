@@ -46,6 +46,7 @@ describe('confirmStockCount — lo de después de contar (D10)', () => {
     prismaMock.$queryRaw.mockImplementation((async (strings: unknown) => {
       const sql = textoDe(strings)
       if (sql.includes('FROM "StockCount"')) return [{ id: countId, status: 'IN_PROGRESS', revision: 0, applyingAt: null }]
+      if (sql.includes('unnest(')) return [{ id: 'inv-1' }] // la tanda: este inventario se movió después de contar
       if (sql.includes('"InventoryMovement"')) {
         consultasDelKardex++
         return [{ despues: '-3', movimientos: 1 }] // la cajera vendió 3 después de contar
@@ -68,8 +69,32 @@ describe('confirmStockCount — lo de después de contar (D10)', () => {
     })
   })
 
+  it('set_stock_by_code del MCP (loContadoManda): lo contado manda, sin consultar el kardex', async () => {
+    await confirmStockCount(countId, venueId, userId, undefined, {}, { loContadoManda: true })
+
+    expect(consultasDelKardex).toBe(0)
+    expect(prismaMock.inventory.update).toHaveBeenCalledWith({
+      where: { id: 'inv-1' },
+      data: expect.objectContaining({ currentStock: 10 }),
+    })
+  })
+
+  it('un inventario que la tanda no vio moverse no paga la consulta exacta', async () => {
+    const base = prismaMock.$queryRaw.getMockImplementation()!
+    prismaMock.$queryRaw.mockImplementation((async (strings: unknown, ...rest: unknown[]) =>
+      textoDe(strings).includes('unnest(') ? [] : (base as any)(strings, ...rest)) as any)
+
+    await confirmStockCount(countId, venueId, userId)
+
+    expect(consultasDelKardex).toBe(0)
+    expect(prismaMock.inventory.update).toHaveBeenCalledWith({
+      where: { id: 'inv-1' },
+      data: expect.objectContaining({ currentStock: 10 }),
+    })
+  })
+
   it('con pareja de Shopify (aunque esté desconectada) lo contado manda, como antes de D10', async () => {
-    prismaMock.shopifyVariantLink.findUnique.mockResolvedValue({ id: 'pareja-1' } as any)
+    prismaMock.shopifyVariantLink.findMany.mockResolvedValue([{ productId: 'prod-concha' }] as any)
 
     await confirmStockCount(countId, venueId, userId)
 

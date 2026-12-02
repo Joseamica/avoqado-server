@@ -493,7 +493,72 @@ describe('D10 · el conteo respeta lo que pasó después de contar', () => {
       expect(await stockInsumo(harina.id)).toBe('15')
     })
 
-    it('insumo: el ajuste pide más de lo que hay en lotes ⇒ vacía los lotes y sólo el resto va directo', async () => {
+    it('un ajuste manual de tipo COUNT SIN motivo también cuenta como «después»', async () => {
+      const harina = await insumo(10)
+      const { countId, lineaId } = await abrirConteo({ rawMaterialId: harina.id })
+      await contar(countId, lineaId, 10)
+      await pausa()
+      await deductStockFIFO(venueId, harina.id, 3, RawMaterialMovementType.COUNT, {})
+
+      await confirmStockCount(countId, venueId, staffId)
+
+      expect(await stockInsumo(harina.id)).toBe('7')
+    })
+
+    it('un reembolso por importe de una venta sin red de ANTES de contar no la vuelve «después»', async () => {
+      const p = await producto(12)
+      const { countId, lineaId } = await abrirConteo({ productId: p.id })
+      const linea = await contar(countId, lineaId, 10)
+      await pausa()
+      const order = await venta(p.id, 2, new Date(linea.countedAt!.getTime() - 120_000))
+      await prisma.payment.create({
+        data: {
+          venueId,
+          orderId: order.id,
+          amount: D(5),
+          tipAmount: D(0),
+          netAmount: D(5),
+          feePercentage: 0,
+          feeAmount: D(0),
+          method: 'CASH',
+          status: 'COMPLETED',
+          type: 'REGULAR',
+          splitType: 'FULLPAYMENT',
+          source: 'POS',
+          fundsFlow: 'CASH_DRAWER',
+        },
+      })
+
+      await confirmStockCount(countId, venueId, staffId)
+
+      expect(await stockDe(p.id)).toBe('10')
+    })
+
+    it('lo que escribió el espejo de Shopify no cuenta como «después» (apartadas que siguen en el anaquel)', async () => {
+      const p = await producto(10)
+      const { countId, lineaId } = await abrirConteo({ productId: p.id })
+      await contar(countId, lineaId, 10)
+      await pausa()
+      await prisma.$transaction(async tx => {
+        await tx.inventory.update({ where: { id: p.inventory!.id }, data: { currentStock: { decrement: 3 } } })
+        await tx.inventoryMovement.create({
+          data: {
+            inventoryId: p.inventory!.id,
+            type: 'ADJUSTMENT',
+            quantity: D(-3),
+            previousStock: D(10),
+            newStock: D(7),
+            reason: 'Shopify: pedido',
+          },
+        })
+      })
+
+      await confirmStockCount(countId, venueId, staffId)
+
+      expect(await stockDe(p.id)).toBe('10')
+    })
+
+    it('insumo: lo gastado después pasa lo contado ⇒ queda en cero y sin lotes fantasma', async () => {
       const harina = await insumo(1000)
       const { countId, lineaId } = await abrirConteo({ rawMaterialId: harina.id })
       await contar(countId, lineaId, 100)
@@ -502,8 +567,9 @@ describe('D10 · el conteo respeta lo que pasó después de contar', () => {
 
       await confirmStockCount(countId, venueId, staffId)
 
-      // 100 contados − 200 vendidos después: el kardex dice −100; los lotes no se quedan con 800 «fantasma».
-      expect(await stockInsumo(harina.id)).toBe('-100')
+      // 100 contados − 200 gastados después no cuadra (receta o conteo): queda en cero, no en deuda, y los lotes no se
+      // quedan con 800 «fantasma».
+      expect(await stockInsumo(harina.id)).toBe('0')
       const lotes = await prisma.stockBatch.aggregate({
         where: { rawMaterialId: harina.id, status: 'ACTIVE' },
         _sum: { remainingQuantity: true },

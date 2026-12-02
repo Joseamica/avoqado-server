@@ -27,6 +27,14 @@ describe('horaDeLaLinea — la hora desde la que cuenta una línea', () => {
     expect(horaDeLaLinea({ ...base, contadoHaceMs: 30 * 24 * 3600_000 })).toEqual(new Date(ahora.getTime() - EDAD_MAXIMA_DE_UNA_LINEA_MS))
   })
 
+  it('la MISMA cantidad conserva su hora aunque traiga duración: otra tablet que retoma re-manda la hora del servidor con su reloj', () => {
+    expect(horaDeLaLinea({ ...base, contadoHaceMs: 5 * 60_000, previa, cantidadPrevia: '10.000', cantidadNueva: 10 })).toEqual(previa)
+  })
+
+  it('compara a tres decimales, como la guarda la base (1.0004 re-mandado sigue siendo 1.000)', () => {
+    expect(horaDeLaLinea({ ...base, contadoHaceMs: undefined, previa, cantidadPrevia: '1.000', cantidadNueva: 1.0004 })).toEqual(previa)
+  })
+
   it('app vieja (sin duración) que re-manda la MISMA cantidad: conserva la hora que tenía', () => {
     expect(horaDeLaLinea({ ...base, contadoHaceMs: undefined, previa, cantidadPrevia: '10.000', cantidadNueva: 10 })).toEqual(previa)
   })
@@ -37,7 +45,7 @@ describe('horaDeLaLinea — la hora desde la que cuenta una línea', () => {
   })
 
   it('una duración que no es número se ignora y sigue la regla de siempre (nunca tumba el PUT)', () => {
-    expect(horaDeLaLinea({ ...base, contadoHaceMs: '600000', previa, cantidadPrevia: 10, cantidadNueva: 10 })).toEqual(previa)
+    expect(horaDeLaLinea({ ...base, contadoHaceMs: '600000', previa, cantidadPrevia: 10, cantidadNueva: 9 })).toEqual(ahora)
     expect(horaDeLaLinea({ ...base, contadoHaceMs: Number.NaN })).toEqual(ahora)
     expect(contadoHaceMsInvalido('600000')).toBe(true)
     expect(contadoHaceMsInvalido(undefined)).toBe(false)

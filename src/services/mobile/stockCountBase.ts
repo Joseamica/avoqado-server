@@ -29,10 +29,10 @@ export const EDAD_MAXIMA_DE_UNA_LINEA_MS = 48 * 60 * 60 * 1000
  *   no una hora: un reloj adelantado o atrasado no la mueve). La hora es `ahora − contadoHaceMs`, acotada a 48 h y, en un
  *   conteo COMPLETO (que nace en el servidor al empezar), a su apertura. El conteo cíclico de ANDROID nace en el servidor
  *   hasta que se confirma: por eso la apertura no acota al cíclico.
- * - Sin una duración válida (apps viejas): si la línea ya estaba contada con la MISMA cantidad, se conserva la hora que
- *   tenía. Las apps re-mandan todas las líneas al confirmar; sin esto, cada línea tomaba la hora del confirm y lo vendido
- *   entre contar y confirmar se volvía a perder.
- * - Si no, «ahora».
+ * - Antes que nada: si la línea ya estaba contada con la MISMA cantidad, se conserva la hora que tenía (las apps re-mandan
+ *   todas las líneas al confirmar; sin esto, cada línea tomaba la hora del confirm y lo vendido entre contar y confirmar se
+ *   volvía a perder). Recontar el mismo número después de una venta no mueve la hora: limitación declarada.
+ * - Sin una duración válida (apps viejas) y con otra cantidad: «ahora».
  */
 export function horaDeLaLinea(opts: {
   contadoHaceMs: unknown
@@ -44,13 +44,19 @@ export function horaDeLaLinea(opts: {
   ahora: Date
 }): Date {
   const { contadoHaceMs, previa, cantidadPrevia, cantidadNueva, aperturaDelCompleto, ahora } = opts
+  // Primero: la MISMA cantidad (a tres decimales, como la guarda la base) conserva su hora. Una app vieja re-manda todo al
+  // confirmar, y otra tablet que retoma el conteo re-manda la hora del SERVIDOR medida con SU reloj (Codex r2-R1).
+  if (
+    previa &&
+    cantidadPrevia !== null &&
+    new Prisma.Decimal(cantidadPrevia).toDecimalPlaces(3).equals(new Prisma.Decimal(cantidadNueva).toDecimalPlaces(3))
+  ) {
+    return previa
+  }
   if (typeof contadoHaceMs === 'number' && Number.isFinite(contadoHaceMs)) {
     const edad = Math.min(Math.max(contadoHaceMs, 0), EDAD_MAXIMA_DE_UNA_LINEA_MS)
     const piso = aperturaDelCompleto ? Math.min(aperturaDelCompleto.getTime(), ahora.getTime()) : -Infinity
     return new Date(Math.max(ahora.getTime() - edad, piso))
-  }
-  if (previa && cantidadPrevia !== null && new Prisma.Decimal(cantidadPrevia).equals(new Prisma.Decimal(cantidadNueva))) {
-    return previa
   }
   return ahora
 }
@@ -68,33 +74,41 @@ export function contadoHaceMsInvalido(valor: unknown): boolean {
  * - su llegada (`createdAt`);
  * - si salió de un vale de inventario (venta, devolución, cancelación), cuándo nació el vale: el trabajador de
  *   inventario puede escribir el movimiento minutos después del hecho;
- * - si es una VENTA de una cuenta, cuándo quedó pagada en el aparato (`Payment.clientCreatedAt` de un cobro sin red, ya
- *   acotado a 24 h; si no, la llegada del pago);
- * - si es una merma hecha sin red (su hora del aparato es más de 60 s anterior a la llegada), esa hora, acotada a 24 h.
- *   Con menos de 60 s se toma la llegada: un reloj atrasado unos segundos no debe sacar de la cuenta una merma en línea.
+ * - si es una VENTA de una cuenta: cuándo la abrió el aparato sin red (`Order.clientCreatedAt`) y su PRIMER pago
+ *   (`Payment.clientCreatedAt` de un cobro sin red, o su llegada). El primero y no el último: un reembolso parcial es otro
+ *   pago de la misma cuenta y no debe mover la venta (Codex r2-R2);
+ * - si es una merma, la hora del aparato (`clientOccurredAt`). Un reloj atrasado la saca de la cuenta: eso es lo de antes,
+ *   y es mejor que restarla dos veces (Codex r2-B2).
  * Así el filtro por `createdAt` (con índice) no pierde nada: todas son ≤ `createdAt`.
  */
 const HORA_EFECTIVA = Prisma.sql`LEAST(
     m."createdAt",
     COALESCE(p."createdAt", m."createdAt"),
+    COALESCE(o."clientCreatedAt", m."createdAt"),
     COALESCE(pago.t, m."createdAt"),
-    CASE WHEN w."clientOccurredAt" IS NOT NULL AND w."clientOccurredAt" < m."createdAt" - interval '60 seconds'
-         THEN GREATEST(w."clientOccurredAt", m."createdAt" - interval '24 hours')
-         ELSE m."createdAt" END
+    COALESCE(w."clientOccurredAt", m."createdAt")
   )`
 
 /** Lo que dice el kardex que cambió el saldo. `quantity` no sirve: hay renglones informativos (un traspaso interno, la merma de un
  *  vale cancelado) cuyo saldo no cambia, y un ajuste que el saldo redondea a cero. */
 const CAMBIO = Prisma.sql`(m."newStock" - m."previousStock")`
 
-/** Los ajustes de OTROS conteos no cuentan (no se sabe a qué hora contó el otro); un ajuste manual de tipo COUNT, sí. */
-const NO_ES_OTRO_CONTEO = Prisma.sql`NOT (m.type = 'COUNT' AND m.reason LIKE 'Conteo de inventario #%')`
+/**
+ * No cuentan: los ajustes de OTROS conteos (no se sabe a qué hora contó el otro; un ajuste manual de tipo COUNT, aun sin
+ * motivo, sí cuenta: Codex r2-B3) y lo que escribió el espejo de Shopify (sus ajustes mezclan apartadas que siguen en el
+ * anaquel; una pareja borrada al cambiar de ubicación los deja sin dueño: Codex r2-R3).
+ */
+const NO_CUENTA = Prisma.sql`NOT (
+      (m.type = 'COUNT' AND COALESCE(m.reason, '') LIKE 'Conteo de inventario #%')
+      OR COALESCE(m.reason, '') LIKE 'Shopify:%'
+    )`
 
-const PAGO_DE_LA_VENTA = Prisma.sql`LEFT JOIN LATERAL (
-        SELECT MAX(COALESCE(pay."clientCreatedAt", pay."createdAt")) AS t
+const PAGO_DE_LA_VENTA = Prisma.sql`LEFT JOIN "Order" o ON p."effectKind" = 'SALE' AND o.id = p."orderId"
+      LEFT JOIN LATERAL (
+        SELECT MIN(COALESCE(pay."clientCreatedAt", pay."createdAt")) AS t
           FROM "Payment" pay
-         WHERE p."effectKind" = 'SALE' AND p."orderId" IS NOT NULL
-           AND pay."orderId" = p."orderId" AND pay.status IN ('COMPLETED', 'REFUNDED')
+         WHERE o.id IS NOT NULL AND pay."orderId" = o.id
+           AND pay.status IN ('COMPLETED', 'REFUNDED') AND pay.amount > 0
       ) pago ON true`
 
 export interface LoDeDespues {
@@ -128,7 +142,7 @@ export async function loDeDespuesDelProducto(tx: Tx, inventoryId: string, contad
       ${PAGO_DE_LA_VENTA}
       LEFT JOIN "InventoryWasteReport" w ON w.id = m."wasteReportId"
      WHERE m."inventoryId" = ${inventoryId}
-       AND ${NO_ES_OTRO_CONTEO}
+       AND ${NO_CUENTA}
        AND m."createdAt" > ${utcTs(contadoEn)}
        AND ${HORA_EFECTIVA} > ${utcTs(contadoEn)}`
   return leer(rows)
@@ -145,8 +159,43 @@ export async function loDeDespuesDelInsumo(tx: Tx, venueId: string, rawMaterialI
       LEFT JOIN "InventoryWasteReport" w ON w.id = m."wasteReportId"
      WHERE m."rawMaterialId" = ${rawMaterialId}
        AND m."venueId" = ${venueId}
-       AND ${NO_ES_OTRO_CONTEO}
+       AND ${NO_CUENTA}
        AND m."createdAt" > ${utcTs(contadoEn)}
        AND ${HORA_EFECTIVA} > ${utcTs(contadoEn)}`
   return leer(rows)
+}
+
+/**
+ * Para un conteo COMPLETO de miles de líneas (Codex r2-B5): UNA consulta por tanda dice qué artículos tienen algún
+ * movimiento después de su hora de contar, y sólo esos pagan la consulta exacta bajo candado. Un movimiento que llega
+ * entre esta lectura y el candado de su línea queda fuera: lo contado manda (lo de antes de D10).
+ */
+export async function conMovimientoDespues(
+  tx: Pick<Tx, '$queryRaw'>,
+  tabla: 'InventoryMovement' | 'RawMaterialMovement',
+  venueId: string,
+  lineas: Array<{ id: string; desde: Date }>,
+): Promise<Set<string>> {
+  const con = new Set<string>()
+  const TANDA = 1000
+  for (let i = 0; i < lineas.length; i += TANDA) {
+    const tanda = lineas.slice(i, i + TANDA)
+    const ids = tanda.map(l => l.id)
+    const desde = tanda.map(l => l.desde.toISOString())
+    const rows =
+      tabla === 'InventoryMovement'
+        ? await tx.$queryRaw<Array<{ id: string }>>`
+            SELECT DISTINCT v.id
+              FROM unnest(${ids}::text[], ${desde}::text[]) AS v(id, desde)
+              JOIN "InventoryMovement" m
+                ON m."inventoryId" = v.id AND m."createdAt" > ((v.desde)::timestamptz AT TIME ZONE 'UTC')`
+        : await tx.$queryRaw<Array<{ id: string }>>`
+            SELECT DISTINCT v.id
+              FROM unnest(${ids}::text[], ${desde}::text[]) AS v(id, desde)
+              JOIN "RawMaterialMovement" m
+                ON m."rawMaterialId" = v.id AND m."venueId" = ${venueId}
+               AND m."createdAt" > ((v.desde)::timestamptz AT TIME ZONE 'UTC')`
+    for (const r of rows ?? []) if (r && typeof r.id === 'string') con.add(r.id)
+  }
+  return con
 }
