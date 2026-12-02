@@ -20,6 +20,8 @@ jest.mock('@/services/wallet/stampLedger.service', () => ({
   grantStamp: jest.fn(),
   getStampCardStatus: jest.fn(),
   reverseStampForOrder: jest.fn(),
+  // Sin regla de «qué da sello»: toda venta califica.
+  ventaCalificaParaSello: async () => true,
 }))
 jest.mock('@/services/access/basePlan.service', () => ({ venueHasFeatureAccess: jest.fn() }))
 jest.mock('@/services/dashboard/customer.dashboard.service', () => ({ updateCustomerMetrics: jest.fn() }))

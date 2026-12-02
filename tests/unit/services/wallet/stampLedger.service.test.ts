@@ -13,7 +13,14 @@
  *    ahí el empleado sella de más a su amiga y nadie se entera.
  */
 import { Prisma } from '@prisma/client'
-import { getStampCardStatus, grantStamp, reverseStampForOrder } from '../../../../src/services/wallet/stampLedger.service'
+import {
+  getStampCardStatus,
+  grantStamp,
+  partesDeLaConfigEnTx,
+  reverseStampForOrder,
+  ventaCalificaParaSello,
+} from '../../../../src/services/wallet/stampLedger.service'
+import logger from '@/config/logger'
 import * as activityLog from '../../../../src/services/dashboard/activity-log.service'
 import * as passUpdate from '../../../../src/services/wallet/notifyPassUpdated.service'
 import { prismaMock } from '../../../__helpers__/setup'
@@ -585,5 +592,174 @@ describe('reverseStampForOrder: sólo el único de la REVERSA es «ya revertida�
     const otro = p2002(meta)
     prismaMock.$transaction.mockImplementationOnce(((cb: any) => cb(prismaMock)) as never).mockRejectedValueOnce(otro)
     await expect(reverseStampForOrder('v1', 'o1')).rejects.toBe(otro)
+  })
+})
+
+// ── Tarjeta de sellos, fase 1 (spec 2026-12-02 §5.1-5.2): qué da sello y la parte que congela el premio ──────────────────────────
+describe('qué da sello y la parte del premio', () => {
+  const SIN_REGLA = { stampEarnProductIds: [], stampEarnCategoryIds: [], stampEarnCategoryProductIds: [] }
+  const REGLA_CAFE = { stampEarnProductIds: [], stampEarnCategoryIds: ['cat-cafe'], stampEarnCategoryProductIds: ['latte'] }
+  /** Un renglón como lo devuelve la lectura de la venta (neto ya calculado por la base). */
+  const renglon = (productId: string, categoryIdActual: string, categoryName: string, neto = '30') => ({
+    productId,
+    categoryIdActual,
+    categoryName,
+    neto,
+  })
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    prismaMock.$queryRaw.mockReset()
+    prismaMock.stampEvent.findFirst.mockResolvedValue(null)
+    prismaMock.loyaltyTransaction.findFirst.mockResolvedValue(null)
+    prismaMock.stampEvent.count.mockResolvedValue(0)
+    prismaMock.stampCard.findFirst.mockResolvedValue(null)
+    prismaMock.stampCard.create.mockResolvedValue({ id: 'sc1', cycle: 1, stampsRequired: 7, stampsEarned: 0 } as any)
+    prismaMock.stampEvent.create.mockResolvedValue({ id: 'se1' } as any)
+    prismaMock.stampCard.update.mockResolvedValue({ id: 'sc1', stampsEarned: 1, stampsRequired: 7 } as any)
+    prismaMock.stampReward.findUnique.mockResolvedValue(null)
+    prismaMock.stampReward.create.mockResolvedValue({ id: 'rw1' } as any)
+  })
+
+  it('sin regla, toda venta califica y ni se leen los renglones', async () => {
+    expect(await ventaCalificaParaSello(prismaMock, 'v1', 'o1', SIN_REGLA)).toBe(true)
+    expect(prismaMock.$queryRaw).not.toHaveBeenCalled()
+  })
+
+  it.each<[string, ReturnType<typeof renglon>[], boolean]>([
+    ['un renglón de la categoría', [renglon('pan', 'cat-pan', 'Pan'), renglon('americano', 'cat-cafe', 'Café')], true],
+    ['un producto de la foto aunque hoy esté en otra categoría', [renglon('latte', 'cat-postres', 'Postres')], true],
+    ['sólo pan', [renglon('pan', 'cat-pan', 'Pan')], false],
+    ['el NOMBRE de la categoría no cuenta (sin comparar nombres)', [renglon('pan', 'cat-pan', 'Café')], false],
+    ['un café regalado (neto 0) no cuenta', [renglon('americano', 'cat-cafe', 'Café', '0')], false],
+  ])('con regla: %s ⇒ %p', async (_n, lineas, califica) => {
+    prismaMock.$queryRaw.mockResolvedValueOnce(lineas as never)
+    expect(await ventaCalificaParaSello(prismaMock, 'v1', 'o1', REGLA_CAFE)).toBe(califica)
+  })
+
+  it('con regla de una categoría, una venta sólo de pan no sella', async () => {
+    mockConfig({ ...REGLA_CAFE, maxStampsPerDay: 0 })
+    prismaMock.$queryRaw.mockResolvedValueOnce([renglon('pan', 'cat-pan', 'Pan')] as never)
+
+    const r = await grantStamp('v1', 'c1', 'o1')
+
+    expect(r).toEqual({ granted: false, reason: 'NOT_QUALIFYING' })
+    expect(prismaMock.stampEvent.create).not.toHaveBeenCalled()
+    expect(prismaMock.stampCard.create).not.toHaveBeenCalled()
+  })
+
+  it('precedencia: «no califica» gana al tope del día (que ni se cuenta)', async () => {
+    mockConfig({ ...REGLA_CAFE, maxStampsPerDay: 1 })
+    prismaMock.stampEvent.count.mockResolvedValue(1)
+    prismaMock.$queryRaw.mockResolvedValueOnce([renglon('pan', 'cat-pan', 'Pan')] as never)
+
+    expect(await grantStamp('v1', 'c1', 'o1')).toEqual({ granted: false, reason: 'NOT_QUALIFYING' })
+    expect(prismaMock.stampEvent.count).not.toHaveBeenCalled()
+  })
+
+  it('con regla y un café en la venta: sella UNA vez', async () => {
+    mockConfig({ ...REGLA_CAFE, maxStampsPerDay: 0 })
+    prismaMock.$queryRaw.mockResolvedValueOnce([renglon('americano', 'cat-cafe', 'Café'), renglon('latte', 'cat-cafe', 'Café')] as never)
+
+    expect(await grantStamp('v1', 'c1', 'o1')).toMatchObject({ granted: true, stampsAdded: 1 })
+    expect(prismaMock.stampEvent.create).toHaveBeenCalledTimes(1)
+  })
+
+  it('partesDeLaConfigEnTx: producto con su nombre; categoría con su nombre y su foto; nada si no es producto gratis', async () => {
+    const base = { ...CONFIG_SELLOS, stampRewardCategoryId: null } as any
+    prismaMock.product.findFirst.mockResolvedValueOnce({ name: 'Americano' } as any)
+    expect(await partesDeLaConfigEnTx(prismaMock, 'v1', { ...base, stampRewardProductId: 'americano' })).toEqual([
+      { tipo: 'PRODUCTO', productId: 'americano', nombre: 'Americano' },
+    ])
+    expect(prismaMock.product.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ id: 'americano', venueId: 'v1', deletedAt: null }) }),
+    )
+
+    prismaMock.menuCategory.findFirst.mockResolvedValueOnce({ name: 'Café' } as any)
+    prismaMock.product.findMany.mockResolvedValueOnce([{ id: 'americano' }, { id: 'latte' }] as any)
+    expect(await partesDeLaConfigEnTx(prismaMock, 'v1', { ...base, stampRewardCategoryId: 'cat-cafe' })).toEqual([
+      { tipo: 'CATEGORIA', categoryId: 'cat-cafe', nombre: 'Café', productIds: ['americano', 'latte'] },
+    ])
+
+    expect(await partesDeLaConfigEnTx(prismaMock, 'v1', { ...base, stampRewardType: 'PERCENTAGE', stampRewardProductId: 'x' })).toBeNull()
+    expect(await partesDeLaConfigEnTx(prismaMock, 'v1', base)).toBeNull()
+  })
+
+  it('partesDeLaConfigEnTx: con producto Y categoría (una carrera) gana el producto', async () => {
+    prismaMock.product.findFirst.mockResolvedValueOnce({ name: 'Americano' } as any)
+    const config = { ...CONFIG_SELLOS, stampRewardProductId: 'americano', stampRewardCategoryId: 'cat-cafe' } as any
+    expect(await partesDeLaConfigEnTx(prismaMock, 'v1', config)).toEqual([
+      { tipo: 'PRODUCTO', productId: 'americano', nombre: 'Americano' },
+    ])
+    expect(prismaMock.menuCategory.findFirst).not.toHaveBeenCalled()
+  })
+
+  it('partesDeLaConfigEnTx: el producto o la categoría ya no existen ⇒ nada congelado (lo de siempre) y un aviso, sin lanzar', async () => {
+    prismaMock.product.findFirst.mockResolvedValueOnce(null)
+    expect(await partesDeLaConfigEnTx(prismaMock, 'v1', { ...CONFIG_SELLOS, stampRewardProductId: 'borrado' } as any)).toBeNull()
+    prismaMock.menuCategory.findFirst.mockResolvedValueOnce(null)
+    expect(
+      await partesDeLaConfigEnTx(prismaMock, 'v1', {
+        ...CONFIG_SELLOS,
+        stampRewardProductId: null,
+        stampRewardCategoryId: 'borrada',
+      } as any),
+    ).toBeNull()
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ venueId: 'v1', stampRewardProductId: 'borrado' }),
+    )
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ venueId: 'v1', stampRewardCategoryId: 'borrada' }),
+    )
+  })
+
+  it('el premio que nace congela su parte (producto con su nombre)', async () => {
+    mockConfig({ stampRewardType: 'FREE_PRODUCT', stampRewardProductId: 'americano' })
+    prismaMock.stampCard.findFirst.mockResolvedValueOnce({ id: 'sc7', cycle: 1, stampsRequired: 7, stampsEarned: 6 } as any)
+    prismaMock.stampCard.update.mockResolvedValue({ stampsEarned: 7, stampsRequired: 7 } as any)
+    prismaMock.product.findFirst.mockResolvedValueOnce({ name: 'Americano' } as any)
+
+    expect(await grantStamp('v1', 'c1', 'o1')).toMatchObject({ granted: true, completed: true, rewardId: 'rw1' })
+    expect(prismaMock.stampReward.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ parts: [{ tipo: 'PRODUCTO', productId: 'americano', nombre: 'Americano' }] }),
+      }),
+    )
+  })
+
+  it('sin producto ni categoría el premio nace sin parte (lo de siempre)', async () => {
+    mockConfig({ stampRewardType: 'FREE_PRODUCT' })
+    prismaMock.stampCard.findFirst.mockResolvedValueOnce({ id: 'sc7', cycle: 1, stampsRequired: 7, stampsEarned: 6 } as any)
+    prismaMock.stampCard.update.mockResolvedValue({ stampsEarned: 7, stampsRequired: 7 } as any)
+
+    await grantStamp('v1', 'c1', 'o1')
+
+    expect(prismaMock.stampReward.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ parts: Prisma.JsonNull }) }),
+    )
+    expect(prismaMock.product.findFirst).not.toHaveBeenCalled()
+  })
+
+  it('al reactivar un premio cancelado también reescribe su parte', async () => {
+    mockConfig({ stampRewardType: 'FREE_PRODUCT', stampRewardProductId: null, stampRewardCategoryId: 'cat-cafe' })
+    prismaMock.stampCard.findFirst.mockResolvedValueOnce({ id: 'sc7', cycle: 1, stampsRequired: 7, stampsEarned: 6 } as any)
+    prismaMock.stampCard.update.mockResolvedValue({ stampsEarned: 7, stampsRequired: 7 } as any)
+    prismaMock.stampReward.findUnique.mockResolvedValue({ id: 'rw-viejo', status: 'CANCELLED' } as any)
+    prismaMock.stampReward.update.mockResolvedValue({ id: 'rw-viejo' } as any)
+    prismaMock.menuCategory.findFirst.mockResolvedValueOnce({ name: 'Café' } as any)
+    prismaMock.product.findMany.mockResolvedValueOnce([{ id: 'americano' }] as any)
+
+    expect(await grantStamp('v1', 'c1', 'o1')).toMatchObject({ granted: true, rewardId: 'rw-viejo' })
+    expect(prismaMock.stampReward.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'rw-viejo' },
+        data: expect.objectContaining({
+          status: 'PENDING',
+          parts: [{ tipo: 'CATEGORIA', categoryId: 'cat-cafe', nombre: 'Café', productIds: ['americano'] }],
+        }),
+      }),
+    )
   })
 })

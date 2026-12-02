@@ -6,8 +6,10 @@ import logger from '../../config/logger'
 import { logAction } from '../dashboard/activity-log.service'
 import { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
 import { ventaTieneReembolso } from '../shared/ligaDeClienteEnVenta'
-import { decidirPromoDeLaVentaEnTx, registrarUsoEnTx } from '../loyalty/promotions/promoDeLaVenta'
-import { sellosConPromo } from '../loyalty/promotions/evaluarPromo'
+import { decidirPromoDeLaVentaEnTx, lineasDeLaVenta, registrarUsoEnTx } from '../loyalty/promotions/promoDeLaVenta'
+import { lineaCoincide, sellosConPromo } from '../loyalty/promotions/evaluarPromo'
+import { productosDeCategorias } from '../loyalty/promotions/loyaltyPromotion.service'
+import type { ParteDelPremio } from './partesDelPremio'
 
 /**
  * Cuarta ola (15-oct-2026): el MISMO presupuesto que la escritura de los puntos (`PRESUPUESTO_DE_LA_LEALTAD_DE_LA_VENTA` en
@@ -49,6 +51,8 @@ export type GrantStampReason =
   | 'PROGRAM_INACTIVE'
   | 'OTHER_CUSTOMER'
   | 'ORDER_REFUNDED'
+  /** Tarjeta de sellos, fase 1: el negocio dijo qué da sello y la venta no trae nada de eso. */
+  | 'NOT_QUALIFYING'
 
 // ── Avisos al pase y correos del primer sello, en SEGUNDO PLANO (H7) ───────────────────────────────────────────────────
 //
@@ -147,6 +151,11 @@ export type StampConfigView = Pick<
   | 'stampRewardValue'
   | 'stampRewardProductId'
   | 'stampRewardLabel'
+  // Tarjeta de sellos, fase 1: qué da sello y la categoría que se regala.
+  | 'stampEarnProductIds'
+  | 'stampEarnCategoryIds'
+  | 'stampEarnCategoryProductIds'
+  | 'stampRewardCategoryId'
 >
 
 export interface GrantStampOptions {
@@ -214,6 +223,7 @@ type DentroDelCandado =
   | { otorgado: false; reason: 'ORDER_REFUNDED' }
   | { otorgado: false; reason: 'ALREADY_STAMPED'; cardId: string }
   | { otorgado: false; reason: 'OTHER_CUSTOMER' }
+  | { otorgado: false; reason: 'NOT_QUALIFYING' }
   | {
       otorgado: true
       /** La cartilla de la parte 0, con su avance y meta tras el sello. */
@@ -244,13 +254,16 @@ async function completarCartilla(
 ): Promise<{ rewardId: string }> {
   await tx.stampCard.update({ where: { id: card.id }, data: { completedAt: new Date() } })
 
-  // 🔴 El premio CONGELA sus condiciones (quien ya lo ganó recibe lo que se le prometió).
+  // 🔴 El premio CONGELA sus condiciones (quien ya lo ganó recibe lo que se le prometió), también la PARTE que se regala (tarjeta de
+  // sellos fase 1): cambiar la configuración después sólo toca a los premios que nazcan después.
+  const partes = await partesDeLaConfigEnTx(tx, venueId, config)
   const condiciones = {
     status: StampRewardStatus.PENDING,
     rewardType: config.stampRewardType,
     rewardValue: config.stampRewardValue as Prisma.Decimal | null,
     rewardProductId: config.stampRewardProductId,
     rewardLabel: config.stampRewardLabel,
+    parts: partes ?? Prisma.JsonNull,
   }
   // 🔴 D1 (21-oct): una devolución reabre la cartilla llena y CANCELA su premio, pero la fila se queda (un premio por
   // cartilla: `stampCardId @unique`). Crear otro chocaba y la compra perdía su sello en cada reintento. Se REACTIVA el
@@ -294,6 +307,64 @@ async function completarCartilla(
   }
 
   return { rewardId: premio.id }
+}
+
+/**
+ * Tarjeta de sellos, fase 1 (spec 2026-12-02 §5.2): la parte que congela un premio al nacer. Con «Un producto gratis», el producto
+ * (con su nombre) o la categoría (con su nombre y la foto de sus productos, tope 5,000); con los dos (una carrera al guardar), gana el
+ * producto. `null` = el premio de siempre («lo más caro»): otro tipo de premio, nada elegido, o lo elegido ya no existe (borrado):
+ * en ese caso se avisa en el log y nunca se lanza, porque corre dentro de la transacción del sello. La reusa la migración de los
+ * premios pendientes.
+ */
+export async function partesDeLaConfigEnTx(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  config: StampConfigView,
+): Promise<ParteDelPremio[] | null> {
+  if (config.stampRewardType !== 'FREE_PRODUCT') return null
+  const productId = config.stampRewardProductId
+  if (productId) {
+    const producto = await tx.product.findFirst({ where: { id: productId, venueId, deletedAt: null }, select: { name: true } })
+    if (producto) return [{ tipo: 'PRODUCTO', productId, nombre: producto.name }]
+    logger.warn('Premio de sellos: el producto del premio ya no existe; el premio nace sin parte (lo más caro)', {
+      venueId,
+      stampRewardProductId: productId,
+    })
+    return null
+  }
+  const categoryId = config.stampRewardCategoryId
+  if (!categoryId) return null
+  const categoria = await tx.menuCategory.findFirst({ where: { id: categoryId, venueId, deletedAt: null }, select: { name: true } })
+  if (!categoria) {
+    logger.warn('Premio de sellos: la categoría del premio ya no existe; el premio nace sin parte (lo más caro)', {
+      venueId,
+      stampRewardCategoryId: categoryId,
+    })
+    return null
+  }
+  return [{ tipo: 'CATEGORIA', categoryId, nombre: categoria.name, productIds: await productosDeCategorias(tx, venueId, [categoryId]) }]
+}
+
+/**
+ * Tarjeta de sellos, fase 1 (spec 2026-12-02 §5.1): ¿esta venta da sello? Sin lista de «qué da sello», sí, como siempre, y ni se leen
+ * sus renglones. Con lista, si AL MENOS un renglón coincide —producto en la lista, categoría de hoy en la lista o producto en la foto;
+ * sin comparar nombres de categoría— con la misma comparación de las promos (`lineaCoincide`). Cuenta la regla vigente al procesar
+ * la venta. Una configuración sin estos campos (una lectura parcial o anterior a la fase 1) es «sin lista».
+ */
+export async function ventaCalificaParaSello(
+  db: Prisma.TransactionClient,
+  venueId: string,
+  orderId: string,
+  config: Pick<StampConfigView, 'stampEarnProductIds' | 'stampEarnCategoryIds' | 'stampEarnCategoryProductIds'>,
+): Promise<boolean> {
+  const listas = {
+    productIds: config.stampEarnProductIds ?? [],
+    categoryIds: config.stampEarnCategoryIds ?? [],
+    categoryProductIds: config.stampEarnCategoryProductIds ?? [],
+    categoryNames: [],
+  }
+  if (listas.productIds.length === 0 && listas.categoryIds.length === 0) return true
+  return (await lineasDeLaVenta(db, venueId, orderId)).some(l => lineaCoincide(listas, l))
 }
 
 /**
@@ -379,6 +450,11 @@ export async function grantStamp(
           select: { customerId: true },
         })
         if (puntosDeOtro) return { otorgado: false, reason: 'OTHER_CUSTOMER' }
+
+        // Tarjeta de sellos, fase 1 (spec 2026-12-02 §5.1): sólo sella la venta que trae algo de la lista de «qué da sello». Antes del
+        // tope del día: la precedencia es una sola en el otorgamiento, la vista previa y el resultado tardío (sellos apagados → no
+        // califica → tope). Sin lista no lee nada.
+        if (!(await ventaCalificaParaSello(tx, venueId, orderId, config))) return { otorgado: false, reason: 'NOT_QUALIFYING' }
 
         // 🔴 El tope se cuenta en el día del VENUE, y DENTRO del candado. Cuenta VISITAS (la parte 0 de cada venta), no sellos:
         // una venta ×2 que cruzó de cartilla es una visita (spec §4.3 regla 9, ruling 8). `topeDelDiaAlcanzado` cuenta igual.
