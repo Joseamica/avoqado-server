@@ -2539,6 +2539,8 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
       const extrasDelArchivo = new Set<string>()
       // hz:5fad4f26:D8: los grupos que el archivo crea, reusa o enlaza a un producto; se revisan al final (Codex r1 y r2).
       const gruposConReglasDelArchivo = new Set<string>()
+      // Codex r5: un SKU archivado que el archivo restaura vuelve a venderse con los grupos que conserve, los traiga el CSV o no.
+      const productosRestaurados: string[] = []
       const grupoDeFamilia = new Map<string, boolean>() // sólo de los grupos que trae el archivo
       if (data.mode === 'replace') {
         // Codex #8: the ARCHIVED families the file brings back (an archived variant of theirs is in it). Under the Venue fence
@@ -2765,6 +2767,7 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
             await inventarioDeLaFila(tx, product, productData, porCantidad, venueId)
             productsUpdated++
             if (restaurar) productsRestored++
+            if (restaurar) productosRestaurados.push(product.id)
             if (deGrupo) variantesConservadas++
           } else {
             // Create new product
@@ -2934,6 +2937,10 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
 
       // hz:5fad4f26:D8: un grupo cuyas reglas puso el archivo tiene que poderse vender con las opciones con que quedó (en
       // «reemplazar», ya sin las que el archivo no trae). Si no, se deshace TODA la importación (400) y el motivo nombra el grupo.
+      for (const productId of productosRestaurados) {
+        const vinculos = await tx.productModifierGroup.findMany({ where: { productId }, select: { groupId: true }, take: 500 })
+        for (const v of vinculos) gruposConReglasDelArchivo.add(v.groupId)
+      }
       for (const groupId of gruposConReglasDelArchivo) await exigirGrupoVendible(tx, groupId)
 
       // Variantes (V8), segunda pasada, por llave en el orden del archivo: se vuelve a revisar cada familia contra la base de ahora
