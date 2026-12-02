@@ -219,10 +219,10 @@ describe('attendance_heatmap', () => {
 
   it('service throws (>90 days) → surfaced as ok:false error, not thrown', async () => {
     allowTeamsRead = true
-    mockGetAttendanceHeatmap.mockRejectedValue(new Error('Date range cannot exceed 90 days'))
+    mockGetAttendanceHeatmap.mockRejectedValue(new Error('El rango no puede pasar de 90 días'))
     const out = parse(await call('attendance_heatmap', { fromDate: '2026-01-01', toDate: '2026-07-09' }))
     expect(out.ok).toBe(false)
-    expect(out.error).toMatch(/90 days/)
+    expect(out.error).toMatch(/90 días/)
   })
 })
 
