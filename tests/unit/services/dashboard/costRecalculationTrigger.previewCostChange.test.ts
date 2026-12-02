@@ -1,10 +1,11 @@
 /**
  * hz:ddfcd1d0:D17 — la vista previa «impacto de un cambio de costo» con rinde > 1.
  *
- * Recipe.totalCost ya se guarda POR PORCIÓN (calculateRecipeCostV1.costPerPortion), pero las
- * cantidades de RecipeLine son de la TANDA completa. La vista previa sumaba «cantidad de la tanda ×
- * cambio de costo» al costo por porción, así que con rinde N el impacto, el costo nuevo estimado y el
- * % de costo de alimentos salían inflados. El impacto también debe ser por porción.
+ * Antes sumaba «cantidad de la TANDA × cambio de costo» al Recipe.totalCost GUARDADO. Ese valor es por
+ * porción cuando lo escribe recipe.service, pero puede venir por tanda (semilla, recálculo viejo) o
+ * viejo (un traslado cambia el costo del insumo sin recalcular). Con rinde N el impacto, el costo nuevo
+ * y el % de costo de alimentos salían N veces más altos. Ahora los dos números (hoy y propuesto) salen del
+ * calculador canónico, por porción, sin depender del valor guardado (Codex r1: 3 casos).
  */
 
 import { Unit } from '@prisma/client'
@@ -20,75 +21,246 @@ jest.mock('@/utils/prismaClient', () => ({
   },
 }))
 
+const HARINA = 'rm-harina'
+const AZUCAR = 'rm-azucar'
+
 function mockRawMaterial(costPerUnit: string, unit: Unit = Unit.KILOGRAM): void {
   ;(prisma.rawMaterial.findUnique as jest.Mock).mockResolvedValue({
-    id: 'rm-1',
+    id: HARINA,
     name: 'Harina',
     unit,
     costPerUnit: new Decimal(costPerUnit),
   })
 }
 
-function recipe(params: { portionYield: number; totalCost: string; price: string; lines: Array<{ quantity: string; unit: Unit }> }) {
+type LineSpec = { rawMaterialId: string; quantity: string; unit: Unit; rmUnit?: Unit; rmCost: string }
+
+function recipe(params: { portionYield: number; totalCost: string; price: string; lines: LineSpec[] }) {
   return {
     id: 'rec-1',
     portionYield: params.portionYield,
     totalCost: new Decimal(params.totalCost),
     product: { id: 'prod-1', name: 'Galleta', price: new Decimal(params.price) },
-    lines: params.lines.map(line => ({ quantity: new Decimal(line.quantity), unit: line.unit })),
+    lines: params.lines.map((line, i) => ({
+      id: `line-${i}`,
+      rawMaterialId: line.rawMaterialId,
+      quantity: new Decimal(line.quantity),
+      unit: line.unit,
+      rawMaterial: { unit: line.rmUnit ?? Unit.KILOGRAM, costPerUnit: new Decimal(line.rmCost) },
+    })),
   }
 }
 
-describe('previewCostChange — impacto por porción (D17)', () => {
+async function previewOne(proposed: number) {
+  const result = await previewCostChange(HARINA, proposed)
+  expect(result.affectedRecipes).toHaveLength(1)
+  return result.affectedRecipes[0]
+}
+
+describe('previewCostChange — por porción y con el calculador canónico (D17)', () => {
   beforeEach(() => {
     jest.resetAllMocks()
   })
 
+  // ── Lo nuevo ──────────────────────────────────────────────────────────────
+
   it('con rinde 10 el impacto, el costo nuevo y el % salen por porción, no por tanda', async () => {
-    // Tanda: 2 kg de harina a $20/kg = $40 → 10 galletas → $4.00 por galleta (lo que guarda totalCost).
+    // Tanda: 2 kg de harina a $20/kg = $40 → 10 galletas → $4.00 por galleta.
     mockRawMaterial('20')
     ;(prisma.recipe.findMany as jest.Mock).mockResolvedValue([
-      recipe({ portionYield: 10, totalCost: '4', price: '20', lines: [{ quantity: '2', unit: Unit.KILOGRAM }] }),
+      recipe({
+        portionYield: 10,
+        totalCost: '4',
+        price: '20',
+        lines: [{ rawMaterialId: HARINA, quantity: '2', unit: Unit.KILOGRAM, rmCost: '20' }],
+      }),
     ])
 
     // La harina sube a $30/kg: la tanda cuesta $60 → $6.00 por galleta.
-    const result = await previewCostChange('rm-1', 30)
-    const [row] = result.affectedRecipes
+    const row = await previewOne(30)
 
     expect(row.currentRecipeCost).toBeCloseTo(4, 6)
-    expect(row.costImpact).toBeCloseTo(2, 6) // no $20 (2 kg × $10 de la tanda entera)
+    expect(row.costImpact).toBeCloseTo(2, 6) // no $20
     expect(row.estimatedNewRecipeCost).toBeCloseTo(6, 6) // no $24
     expect(row.currentFoodCostPercentage).toBeCloseTo(20, 6)
     expect(row.estimatedNewFoodCostPercentage).toBeCloseTo(30, 6) // no 120 %
     expect(row.recommendation).toBe('OK') // con el error decía INCREASE_PRICE
   })
 
-  it('con rinde 1 no cambia nada (la tanda es la porción)', async () => {
+  it('no se fía de un costo guardado por TANDA (semilla o recálculo viejo)', async () => {
+    // Codex r1 #1: totalCost guardado = $40 (la tanda), pero la porción cuesta $4.
     mockRawMaterial('20')
     ;(prisma.recipe.findMany as jest.Mock).mockResolvedValue([
-      recipe({ portionYield: 1, totalCost: '4', price: '20', lines: [{ quantity: '0.2', unit: Unit.KILOGRAM }] }),
+      recipe({
+        portionYield: 10,
+        totalCost: '40',
+        price: '20',
+        lines: [{ rawMaterialId: HARINA, quantity: '2', unit: Unit.KILOGRAM, rmCost: '20' }],
+      }),
     ])
 
-    const result = await previewCostChange('rm-1', 30)
-    const [row] = result.affectedRecipes
+    const row = await previewOne(30)
+
+    expect(row.currentRecipeCost).toBeCloseTo(4, 6)
+    expect(row.estimatedNewRecipeCost).toBeCloseTo(6, 6)
+    expect(row.estimatedNewFoodCostPercentage).toBeCloseTo(30, 6)
+  })
+
+  it('no se fía de un costo guardado VIEJO (un traslado cambió el insumo sin recalcular)', async () => {
+    // Codex r1 #2: el insumo ya vale $30/kg, la receta sigue guardada con $4; se previsualiza $40/kg.
+    mockRawMaterial('30')
+    ;(prisma.recipe.findMany as jest.Mock).mockResolvedValue([
+      recipe({
+        portionYield: 10,
+        totalCost: '4',
+        price: '20',
+        lines: [{ rawMaterialId: HARINA, quantity: '2', unit: Unit.KILOGRAM, rmCost: '30' }],
+      }),
+    ])
+
+    const row = await previewOne(40)
+
+    expect(row.currentRecipeCost).toBeCloseTo(6, 6)
+    expect(row.costImpact).toBeCloseTo(2, 6)
+    expect(row.estimatedNewRecipeCost).toBeCloseTo(8, 6) // no $6
+    expect(row.estimatedNewFoodCostPercentage).toBeCloseTo(40, 6) // no 30 %
+  })
+
+  it('usa la cantidad GUARDADA en los dos lados, igual que el recálculo al guardar', async () => {
+    // Codex r1 #3: guardado 0.002 kg, rinde 2, $4,000/kg → $4 por porción (el totalCost decía $3).
+    mockRawMaterial('4000')
+    ;(prisma.recipe.findMany as jest.Mock).mockResolvedValue([
+      recipe({
+        portionYield: 2,
+        totalCost: '3',
+        price: '20',
+        lines: [{ rawMaterialId: HARINA, quantity: '0.002', unit: Unit.KILOGRAM, rmCost: '4000' }],
+      }),
+    ])
+
+    const row = await previewOne(6000)
+
+    expect(row.currentRecipeCost).toBeCloseTo(4, 6)
+    expect(row.estimatedNewRecipeCost).toBeCloseTo(6, 6)
+  })
+
+  it('suma los demás ingredientes a su costo de hoy y sólo cambia el insumo previsualizado', async () => {
+    // Rinde 4: 2 kg harina a $20 ($40) + 1 kg azúcar a $8 ($8) = $48 → $12 por porción.
+    mockRawMaterial('20')
+    ;(prisma.recipe.findMany as jest.Mock).mockResolvedValue([
+      recipe({
+        portionYield: 4,
+        totalCost: '12',
+        price: '60',
+        lines: [
+          { rawMaterialId: HARINA, quantity: '2', unit: Unit.KILOGRAM, rmCost: '20' },
+          { rawMaterialId: AZUCAR, quantity: '1', unit: Unit.KILOGRAM, rmCost: '8' },
+        ],
+      }),
+    ])
+
+    const row = await previewOne(30) // harina $60 + azúcar $8 = $68 → $17
+
+    expect(row.currentRecipeCost).toBeCloseTo(12, 6)
+    expect(row.estimatedNewRecipeCost).toBeCloseTo(17, 6)
+    expect(row.costImpact).toBeCloseTo(5, 6)
+  })
+
+  it('convierte la unidad del renglón (2000 g de un insumo en kg, rinde 4)', async () => {
+    mockRawMaterial('20')
+    ;(prisma.recipe.findMany as jest.Mock).mockResolvedValue([
+      recipe({
+        portionYield: 4,
+        totalCost: '10',
+        price: '50',
+        lines: [{ rawMaterialId: HARINA, quantity: '2000', unit: Unit.GRAM, rmCost: '20' }],
+      }),
+    ])
+
+    const row = await previewOne(30)
+
+    expect(row.currentRecipeCost).toBeCloseTo(10, 6)
+    expect(row.costImpact).toBeCloseTo(5, 6)
+    expect(row.estimatedNewRecipeCost).toBeCloseTo(15, 6)
+    expect(row.estimatedNewFoodCostPercentage).toBeCloseTo(30, 6)
+  })
+
+  it('una receta que el calculador no puede costear no tumba la vista previa (usa lo guardado + su parte)', async () => {
+    mockRawMaterial('20')
+    ;(prisma.recipe.findMany as jest.Mock).mockResolvedValue([
+      recipe({
+        portionYield: 0,
+        totalCost: '4',
+        price: '20',
+        lines: [{ rawMaterialId: HARINA, quantity: '2', unit: Unit.KILOGRAM, rmCost: '20' }],
+      }),
+    ])
+
+    const row = await previewOne(30)
+
+    expect(row.currentRecipeCost).toBeCloseTo(4, 6)
+    expect(row.costImpact).toBeCloseTo(20, 6) // rinde inválido: se lee como 1, sin dividir entre 0
+  })
+
+  // ── Lo que no debe cambiar ────────────────────────────────────────────────
+
+  it('con rinde 1 da lo mismo que antes', async () => {
+    mockRawMaterial('20')
+    ;(prisma.recipe.findMany as jest.Mock).mockResolvedValue([
+      recipe({
+        portionYield: 1,
+        totalCost: '4',
+        price: '20',
+        lines: [{ rawMaterialId: HARINA, quantity: '0.2', unit: Unit.KILOGRAM, rmCost: '20' }],
+      }),
+    ])
+
+    const row = await previewOne(30)
 
     expect(row.costImpact).toBeCloseTo(2, 6)
     expect(row.estimatedNewRecipeCost).toBeCloseTo(6, 6)
     expect(row.estimatedNewFoodCostPercentage).toBeCloseTo(30, 6)
   })
 
-  it('convierte la unidad del renglón antes de repartir por porción', async () => {
-    // 2000 g en la receta de un insumo guardado en kg, rinde 4: impacto = 2 kg × $10 / 4 = $5.
+  it('conserva la forma de la respuesta y el resumen', async () => {
     mockRawMaterial('20')
     ;(prisma.recipe.findMany as jest.Mock).mockResolvedValue([
-      recipe({ portionYield: 4, totalCost: '10', price: '50', lines: [{ quantity: '2000', unit: Unit.GRAM }] }),
+      recipe({
+        portionYield: 10,
+        totalCost: '4',
+        price: '20',
+        lines: [{ rawMaterialId: HARINA, quantity: '2', unit: Unit.KILOGRAM, rmCost: '20' }],
+      }),
     ])
 
-    const result = await previewCostChange('rm-1', 30)
-    const [row] = result.affectedRecipes
+    const result = await previewCostChange(HARINA, 30)
 
-    expect(row.costImpact).toBeCloseTo(5, 6)
-    expect(row.estimatedNewRecipeCost).toBeCloseTo(15, 6)
-    expect(row.estimatedNewFoodCostPercentage).toBeCloseTo(30, 6)
+    expect(result.rawMaterial).toEqual({
+      id: HARINA,
+      name: 'Harina',
+      currentCost: 20,
+      proposedNewCost: 30,
+      costChange: 10,
+      percentageChange: 50,
+    })
+    expect(Object.keys(result.affectedRecipes[0]).sort()).toEqual(
+      [
+        'costImpact',
+        'currentFoodCostPercentage',
+        'currentPrice',
+        'currentRecipeCost',
+        'estimatedNewFoodCostPercentage',
+        'estimatedNewRecipeCost',
+        'productId',
+        'productName',
+        'recommendation',
+      ].sort(),
+    )
+    expect(result.summary).toEqual({ totalRecipes: 1, needPriceIncrease: 0, needPriceReview: 0, ok: 1 })
+  })
+
+  it('insumo inexistente sigue lanzando el mismo error', async () => {
+    ;(prisma.rawMaterial.findUnique as jest.Mock).mockResolvedValue(null)
+    await expect(previewCostChange('nope', 10)).rejects.toThrow('Raw material not found')
   })
 })

@@ -1,6 +1,8 @@
 import prisma from '../../utils/prismaClient'
 import { recalculateRecipeCost } from './recipe.service'
 import { areUnitsCompatible, convertUnit } from '../../utils/unitConversion'
+import { Decimal } from '@prisma/client/runtime/library'
+import { calculateRecipeCostV1, RecipeCostCalculationError } from './recipe-cost-calculator'
 import logger from '@/config/logger'
 
 /**
@@ -276,8 +278,8 @@ export async function previewCostChange(rawMaterialId: string, proposedNewCost: 
   const costChange = proposedNewCost - currentCost
   const percentageChange = currentCost > 0 ? (costChange / currentCost) * 100 : 0
 
-  // Find affected recipes — also fetch line.unit so we can normalize quantities
-  // before multiplying by costChange (was the same 1000× bug as deductStockForRecipe).
+  // Find affected recipes with ALL their lines and each line's raw material, so the
+  // preview can run the canonical calculator (hz:ddfcd1d0:D17).
   const affectedRecipes = await prisma.recipe.findMany({
     where: {
       lines: {
@@ -295,34 +297,71 @@ export async function previewCostChange(rawMaterialId: string, proposedNewCost: 
         },
       },
       lines: {
-        where: {
-          rawMaterialId,
-        },
         select: {
+          id: true,
+          rawMaterialId: true,
           quantity: true,
           unit: true,
+          rawMaterial: { select: { unit: true, costPerUnit: true } },
         },
       },
     },
   })
 
+  const proposedCostDecimal = new Decimal(proposedNewCost.toString())
+
   const preview = affectedRecipes.map(recipe => {
-    const currentRecipeCost = recipe.totalCost.toNumber()
-    // Convert each line.quantity to RM unit before summing — recipe quantities
-    // can be in different units than the RawMaterial they reference.
-    const ingredientQuantity = recipe.lines.reduce((sum, line) => {
-      if (line.unit === rawMaterial.unit) return sum + line.quantity.toNumber()
-      if (!areUnitsCompatible(line.unit, rawMaterial.unit)) return sum // skip incompatible (shouldn't happen post-validation)
-      return sum + convertUnit(line.quantity, line.unit, rawMaterial.unit).toNumber()
-    }, 0)
-    // WHY (hz:ddfcd1d0:D17): Recipe.totalCost is stored PER PORTION (calculateRecipeCostV1), but line
-    // quantities are for the whole batch. Without dividing by the yield, a recipe that makes N portions
-    // showed an impact, new cost and food-cost % N times too high. A non-positive yield cannot be
-    // saved by the cost calculator; a legacy row with one keeps the old batch reading instead of
-    // dividing by zero.
-    const portionYield = Number.isSafeInteger(recipe.portionYield) && recipe.portionYield > 0 ? recipe.portionYield : 1
-    const ingredientCostImpact = (ingredientQuantity * costChange) / portionYield
-    const estimatedNewRecipeCost = currentRecipeCost + ingredientCostImpact
+    // WHY (hz:ddfcd1d0:D17): the preview used to add «batch quantity × cost change» to the STORED
+    // Recipe.totalCost. That stored value is per portion when written by recipe.service, but it can be
+    // per batch (seed, the pre-8efa691da recalculation) or stale (an inter-venue transfer changes
+    // costPerUnit without recalculating). With a yield > 1 the impact, new cost and food-cost % came out
+    // N times too high. Both readings now come from calculateRecipeCostV1, the same per-portion truth
+    // recipe.service stores, so they are comparable and do not depend on the stored value.
+    const linesWithCurrentCost = recipe.lines.map(line => ({
+      id: line.id,
+      quantity: line.quantity,
+      unit: line.unit,
+      rawMaterial: { unit: line.rawMaterial.unit, costPerUnit: line.rawMaterial.costPerUnit },
+    }))
+    const linesWithProposedCost = recipe.lines.map(line => ({
+      id: line.id,
+      quantity: line.quantity,
+      unit: line.unit,
+      rawMaterial: {
+        unit: line.rawMaterial.unit,
+        costPerUnit: line.rawMaterialId === rawMaterialId ? proposedCostDecimal : line.rawMaterial.costPerUnit,
+      },
+    }))
+
+    let currentRecipeCost: number
+    let estimatedNewRecipeCost: number
+    try {
+      currentRecipeCost = calculateRecipeCostV1({
+        portionYield: recipe.portionYield,
+        lines: linesWithCurrentCost,
+      }).costPerPortion.toNumber()
+      estimatedNewRecipeCost = calculateRecipeCostV1({
+        portionYield: recipe.portionYield,
+        lines: linesWithProposedCost,
+      }).costPerPortion.toNumber()
+    } catch (error) {
+      if (!(error instanceof RecipeCostCalculationError)) throw error
+      // A recipe the calculator cannot cost (legacy yield 0, a line in 0, incompatible unit) keeps the
+      // stored cost and only adds this ingredient's per-portion change, so one broken recipe never
+      // hides the preview of the others.
+      logger.warn(`previewCostChange: recipe ${recipe.id} cannot be recalculated (${error.code}); using stored cost`)
+      const portionYield = Number.isSafeInteger(recipe.portionYield) && recipe.portionYield > 0 ? recipe.portionYield : 1
+      const ingredientQuantity = recipe.lines
+        .filter(line => line.rawMaterialId === rawMaterialId)
+        .reduce((sum, line) => {
+          if (line.unit === rawMaterial.unit) return sum + line.quantity.toNumber()
+          if (!areUnitsCompatible(line.unit, rawMaterial.unit)) return sum
+          return sum + convertUnit(line.quantity, line.unit, rawMaterial.unit).toNumber()
+        }, 0)
+      currentRecipeCost = recipe.totalCost.toNumber()
+      estimatedNewRecipeCost = currentRecipeCost + (ingredientQuantity * costChange) / portionYield
+    }
+    const ingredientCostImpact = estimatedNewRecipeCost - currentRecipeCost
 
     const currentPrice = recipe.product.price.toNumber()
     const currentFoodCostPercentage = currentPrice > 0 ? (currentRecipeCost / currentPrice) * 100 : 0
