@@ -41,6 +41,8 @@ jest.mock('@/utils/prismaClient', () => ({
     },
     activityLog: { create: jest.fn() },
     $transaction: jest.fn(),
+    // El saldo bajo candado al crear un lote (D14, `leerSaldoConCandado`): sin deuda.
+    $queryRaw: jest.fn().mockResolvedValue([{ currentStock: 0 }]),
   },
 }))
 

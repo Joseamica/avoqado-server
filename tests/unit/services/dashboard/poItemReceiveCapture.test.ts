@@ -23,6 +23,8 @@ jest.mock('@/utils/prismaClient', () => ({
     stockBatch: { findFirst: jest.fn(), create: jest.fn(), update: jest.fn() },
     rawMaterialMovement: { create: jest.fn() },
     $transaction: jest.fn(),
+    // El saldo bajo candado al recibir (D14, `leerSaldoConCandado`): sin deuda.
+    $queryRaw: jest.fn().mockResolvedValue([{ currentStock: 0 }]),
   },
 }))
 
@@ -98,6 +100,7 @@ function makeTxProxy() {
     rawMaterial: mockedPrisma.rawMaterial,
     stockBatch: mockedPrisma.stockBatch,
     rawMaterialMovement: mockedPrisma.rawMaterialMovement,
+    $queryRaw: mockedPrisma.$queryRaw,
   }
 }
 
