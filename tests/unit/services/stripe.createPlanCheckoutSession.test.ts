@@ -36,6 +36,7 @@ describe('createPlanCheckoutSession', () => {
     const url = await createPlanCheckoutSession({
       venueId: 'v1',
       customerId: 'cus_1',
+      planFeaturesVersion: 1,
       priceId: 'price_cotizado',
       interval: 'monthly',
       successUrl: 'https://dash/venues/acme/settings/billing/subscriptions?checkout=success',
@@ -64,6 +65,7 @@ describe('createPlanCheckoutSession', () => {
     await createPlanCheckoutSession({
       venueId: 'v1',
       customerId: 'cus_1',
+      planFeaturesVersion: 1,
       priceId: 'price_cotizado',
       interval: 'monthly',
       successUrl: 'https://ok',
@@ -82,6 +84,7 @@ describe('createPlanCheckoutSession', () => {
     const base = {
       venueId: 'v1',
       customerId: 'cus_1',
+      planFeaturesVersion: 1,
       priceId: 'price_cotizado',
       interval: 'monthly' as const,
       successUrl: 'https://dash/ok',
@@ -98,6 +101,7 @@ describe('createPlanCheckoutSession', () => {
     await createPlanCheckoutSession({
       venueId: 'v1',
       customerId: 'cus_1',
+      planFeaturesVersion: 1,
       priceId: 'price_cotizado',
       interval: 'annual',
       successUrl: 'https://dash/ok',
@@ -111,6 +115,7 @@ describe('createPlanCheckoutSession', () => {
     await createPlanCheckoutSession({
       venueId: 'v1',
       customerId: 'cus_1',
+      planFeaturesVersion: 1,
       priceId: 'price_cotizado',
       interval: 'monthly',
       successUrl: 'https://dash/ok',
@@ -126,6 +131,7 @@ describe('createPlanCheckoutSession', () => {
     const url = await createPlanCheckoutSession({
       venueId: 'v1',
       customerId: 'cus_1',
+      planFeaturesVersion: 1,
       priceId: 'price_cotizado',
       interval: 'monthly',
       tierCode: 'PLAN_PREMIUM',
@@ -154,6 +160,7 @@ describe('createPlanCheckoutSession', () => {
     await createPlanCheckoutSession({
       venueId: 'v1',
       customerId: 'cus_1',
+      planFeaturesVersion: 1,
       priceId: 'price_cotizado',
       interval: 'annual',
       tierCode: 'PLAN_PREMIUM',
@@ -168,6 +175,7 @@ describe('createPlanCheckoutSession', () => {
     await createPlanCheckoutSession({
       venueId: 'v1',
       customerId: 'cus_1',
+      planFeaturesVersion: 1,
       priceId: 'price_cotizado',
       interval: 'monthly',
       successUrl: 'https://dash/ok',
@@ -183,6 +191,7 @@ describe('createPlanCheckoutSession', () => {
       createPlanCheckoutSession({
         venueId: 'v1',
         customerId: 'cus_1',
+        planFeaturesVersion: 1,
         priceId: 'price_cotizado',
         interval: 'annual',
         tierCode: 'PLAN_PREMIUM',
@@ -199,6 +208,7 @@ describe('🔴 Codex C3: se abre bajo el candado de la regla', () => {
     await createPlanCheckoutSession({
       venueId: 'v1',
       customerId: 'cus_1',
+      planFeaturesVersion: 1,
       priceId: 'price_cotizado',
       interval: 'monthly',
       successUrl: 'https://dash/ok',
@@ -217,6 +227,7 @@ describe('🔴 Codex C3: se abre bajo el candado de la regla', () => {
     await createPlanCheckoutSession({
       venueId: 'v1',
       customerId: 'cus_1',
+      planFeaturesVersion: 1,
       priceId: 'price_cotizado',
       interval: 'monthly',
       successUrl: 's',
@@ -230,6 +241,7 @@ describe('🔴 Codex C3: se abre bajo el candado de la regla', () => {
     await createPlanCheckoutSession({
       venueId: 'v1',
       customerId: 'cus_1',
+      planFeaturesVersion: 1,
       priceId: 'price_cotizado',
       interval: 'monthly',
       successUrl: 's',
@@ -247,6 +259,7 @@ describe('extraMetadata (B2, Task 7)', () => {
     createPlanCheckoutSession({
       venueId: 'v1',
       customerId: 'cus_1',
+      planFeaturesVersion: 1,
       priceId: 'price_v2_pro_m',
       interval: 'monthly',
       tierCode: 'PLAN_PRO',
@@ -291,9 +304,11 @@ describe('extraMetadata (B2, Task 7)', () => {
       interval: 'monthly',
       venueName: 'Acme',
       venueSlug: 'acme',
+      planFeaturesVersion: '1',
+      planFeaturesTier: 'PRO',
     })
 
-    // Sin ella, exactamente el cuerpo de siempre: las mismas llaves, en el mismo orden, y las mismas opciones.
+    // Sin ella, el cuerpo de siempre (las mismas llaves, en el mismo orden) más las dos de Task 9 al final.
     expect(deSiempre[0].metadata).toEqual({ kind: 'PLAN_CHECKOUT', venueId: 'v1', tierCode: 'PLAN_PRO', interval: 'monthly' })
     expect(Object.keys(deSiempre[0].metadata)).toEqual(['kind', 'venueId', 'tierCode', 'interval'])
     expect(Object.keys(deSiempre[0].subscription_data.metadata)).toEqual([
@@ -305,7 +320,32 @@ describe('extraMetadata (B2, Task 7)', () => {
       'interval',
       'venueName',
       'venueSlug',
+      'planFeaturesVersion',
+      'planFeaturesTier',
     ])
     expect(deSiempre[1]).toEqual({ timeout: 15_000, maxNetworkRetries: 0 })
+  })
+})
+
+/**
+ * Planes editables F2 (Task 9): la suscripción que crea el checkout recuerda con qué versión de las funciones entró. Es la versión
+ * que la compra cita (la aceptada o cotizada); nunca se relee la vigente al abrir la sesión.
+ */
+describe('Task 9: planFeaturesVersion y planFeaturesTier en la suscripción del checkout', () => {
+  it('la versión que recibe y el tier del plan, sólo en la suscripción; la extraMetadata no las pisa', async () => {
+    await createPlanCheckoutSession({
+      venueId: 'v1',
+      customerId: 'cus_1',
+      planFeaturesVersion: 3,
+      priceId: 'price_v3_premium_m',
+      interval: 'monthly',
+      tierCode: 'PLAN_PREMIUM',
+      successUrl: 's',
+      cancelUrl: 'c',
+      extraMetadata: { planOfferVersion: '3', planFeaturesVersion: '9', planFeaturesTier: 'PRO' },
+    })
+
+    const arg = mockSessionCreate.mock.calls[0][0]
+    expect(arg.subscription_data.metadata).toMatchObject({ planOfferVersion: '3', planFeaturesVersion: '3', planFeaturesTier: 'PREMIUM' })
   })
 })

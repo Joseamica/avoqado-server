@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { PIN_REGEX, PIN_ERROR_MESSAGE } from './common/pin.schema'
+import { pinNuevoSchema } from './common/pin.schema'
 
 // Schema for validating invitation token in URL params
 export const InvitationTokenParamsSchema = z.object({
@@ -21,7 +21,7 @@ export const AcceptInvitationSchema = z.object({
     // Existing users send their current password for verification (bcrypt compare),
     // so we must not enforce format rules here — their legacy password may not comply.
     password: z.string().min(1, 'La contraseña es requerida').optional(),
-    pin: z.string().regex(PIN_REGEX, PIN_ERROR_MESSAGE).optional().nullable(),
+    pin: pinNuevoSchema.optional().nullable(),
   }),
 })
 

@@ -94,7 +94,9 @@ export type Compatibilidad = { ok: true } | { ok: false; codigo: CodigoDeIncompa
 /**
  * ¿Puede abrirse `intencion` con estas obligaciones vivas? Se cuenta por ÍTEM, no por suscripción, y se valida el
  * conjunto que RESULTARÍA: a lo sumo un plan, ninguna función dos veces, ninguna función que el plan incluya y nada
- * desconocido. `incluye(tier, code)` dice si un plan trae una función (en producción, `elPlanConcede`).
+ * desconocido. `incluye(tier, code)` dice qué trae el plan que se COMPRA hoy (en producción, `elPlanTraeAlComprar` con la vigente,
+ * Task 12). Lo que ya da un plan VIVO sale de sus `featureCodes` (el contrato híbrido, su composición; el clásico, lo que da con SU
+ * entrada, que pone el inventario); sólo una proyección sin ellos cae a `incluye`.
  */
 export function evaluarCompatibilidad(
   vivas: ObligacionViva[],
@@ -159,6 +161,7 @@ export function evaluarCompatibilidad(
   for (const x of funciones) porCodigo.set(x.code, [...(porCodigo.get(x.code) ?? []), x])
   for (const grupo of porCodigo.values()) if (grupo.length > 1) return no('OBLIGACIONES_INCOMPATIBLES', grupo)
   const planVivo = planes[0]?.tier
+  // Lo que da el plan vivo (o el que entra en una compra híbrida): sus `featureCodes`, nunca reconstruido por tier si los trae.
   const includesCurrent = (code: string) =>
     planes[0]?.featureCodes ? planes[0].featureCodes.includes(code) : !!planVivo && incluye(planVivo, code)
   // (En un cambio de plan lo que cuenta es el conjunto RESULTANTE, que se valida abajo con el tier destino.)
@@ -173,6 +176,7 @@ export function evaluarCompatibilidad(
     if (tierResultante && includesCurrent(intencion.featureCode)) return no('INCLUIDA_EN_EL_PLAN', planes)
     return { ok: true }
   }
+  // El plan que se compra (o al que se cambia) trae lo de la vigente: una suelta que ya trae se cobraría dos veces.
   const absorbidas = tierResultante ? funciones.filter(x => incluye(tierResultante as Tier, x.code)) : []
   if (absorbidas.length) return no('PLAN_ABSORBE_SUELTA', absorbidas)
   return { ok: true }

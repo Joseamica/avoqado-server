@@ -12,7 +12,13 @@ jest.mock('@/services/stripe.service', () => ({
   },
   STRIPE_DENTRO_DEL_CANDADO: { timeout: 15000, maxNetworkRetries: 0 },
 }))
+// El interruptor de la Task 24: apagado como en el código; el bloque de la revisión de versiones lo prende.
+const mockInterruptor = { FUNCIONES_EDITABLES_LISTAS: false }
+jest.mock('@/services/billing/funcionesListas', () => mockInterruptor)
+const mockRepartos = jest.fn()
+jest.mock('@/services/access/repartosDeLaOferta', () => ({ repartosPublicados: (...a: unknown[]) => mockRepartos(...a) }))
 import { provisionHybridPurchase } from '@/services/launchCampaigns/hybridProvision.service'
+import { REPARTOS_V1, REPARTO_V1, type Repartos } from '@/services/access/repartoDePlanes'
 const pub = { id: 'pub', definitionHash: 'pub-hash', stripePriceId: 'price_test', stripeProductId: 'prod_test' }
 const purchase = {
   id: 'purchase',
@@ -53,6 +59,7 @@ const sub = {
   },
 }
 beforeEach(() => {
+  mockRepartos.mockReset().mockResolvedValue(REPARTOS_V1)
   prismaMock.hybridPurchase.findUnique.mockResolvedValue(purchase)
   prismaMock.hybridPurchase.updateMany.mockResolvedValue({ count: 1 })
   prismaMock.hybridOfferPublication.findMany.mockResolvedValue([pub])
@@ -86,6 +93,74 @@ describe('provisioning the accepted intent', () => {
     expect(create).not.toHaveBeenCalled()
     expect(prismaMock.hybridRedemption.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: { status: 'RELEASED' } }))
   })
+  describe('🔴 Codex b23 r2 #2 y r3: la oferta cambió entre aceptar y abrir el pago', () => {
+    const conPlan = {
+      ...purchase,
+      quotedById: 'staff',
+      quote: { ...purchase.quote, offerVersion: 2, lines: [{ ...purchase.quote.lines[0], planTier: 'PRO' }] },
+    }
+    const version = (numero: number, pro: readonly string[] = REPARTO_V1.PRO) => ({
+      numero,
+      publicadaEn: new Date(2026, 10, numero),
+      reparto: { ...REPARTO_V1, PRO: pro },
+    })
+    /** v3 mete CFDI a Pro y v4 lo saca: la vigente vuelve a ser igual a la aceptada, pero una intermedia cambió el plan. */
+    const metioYSaco: Repartos = { vigente: 4, versiones: [version(1), version(2), version(3, [...REPARTO_V1.PRO, 'X_NUEVA']), version(4)] }
+    const soloPrecio: Repartos = { vigente: 3, versiones: [version(1), version(2), version(3)] }
+    beforeEach(() => {
+      mockInterruptor.FUNCIONES_EDITABLES_LISTAS = true
+      prismaMock.hybridPurchase.findUnique.mockResolvedValue(conPlan)
+      prismaMock.hybridPurchase.findUniqueOrThrow.mockResolvedValue(conPlan)
+      prismaMock.hybridBillingOperation.findUnique.mockResolvedValue(null)
+      prismaMock.hybridRedemption.findMany.mockResolvedValue([])
+      prismaMock.hybridContract.findMany.mockResolvedValue([
+        { publicationId: 'pub', stripeItemId: 'si_test', featureCodes: ['CFDI', 'LOYALTY_PROGRAM'], planTier: 'PRO' },
+      ])
+    })
+    afterEach(() => {
+      mockInterruptor.FUNCIONES_EDITABLES_LISTAS = false
+    })
+    it('r4: con el interruptor apagado la revisión duerme: no lee la operación ni las versiones y sigue como antes', async () => {
+      mockInterruptor.FUNCIONES_EDITABLES_LISTAS = false
+      mockRepartos.mockResolvedValue(metioYSaco)
+      prismaMock.hybridBillingOperation.findUnique.mockClear()
+      await expect(provisionHybridPurchase('venue', 'purchase')).resolves.toMatchObject({ status: 'PAYMENT_PENDING' })
+      expect(mockRepartos).not.toHaveBeenCalled()
+      expect(prismaMock.hybridBillingOperation.findUnique).not.toHaveBeenCalled()
+    })
+    it('una versión posterior cambió las funciones del plan y no hay intento en Stripe: se vence, sin abrir ningún cobro', async () => {
+      mockRepartos.mockResolvedValue(metioYSaco)
+      await expect(provisionHybridPurchase('venue', 'purchase')).resolves.toMatchObject({ purchaseId: 'purchase', status: 'EXPIRED' })
+      expect(prismaMock.hybridBillingOperation.upsert).not.toHaveBeenCalled()
+      expect(create).not.toHaveBeenCalled()
+    })
+    it('r3: una publicación que deja igual las funciones del plan (precio, prueba) NO vence la compra aceptada', async () => {
+      mockRepartos.mockResolvedValue(soloPrecio)
+      await expect(provisionHybridPurchase('venue', 'purchase')).resolves.toMatchObject({ status: 'PAYMENT_PENDING' })
+      expect(create).toHaveBeenCalledTimes(1)
+    })
+    it('r3: una operación anotada que nunca creó nada en Stripe tampoco abre el primer cobro', async () => {
+      mockRepartos.mockResolvedValue(metioYSaco)
+      prismaMock.hybridBillingOperation.findUnique.mockResolvedValue({ providerId: null, status: 'UNKNOWN' })
+      await expect(provisionHybridPurchase('venue', 'purchase')).rejects.toBeDefined()
+      expect(create).not.toHaveBeenCalled()
+    })
+    it('r3: con el intento ya en Stripe se recupera sin leer las versiones, aunque esa lectura falle', async () => {
+      mockRepartos.mockRejectedValue(new Error('sin base'))
+      prismaMock.hybridBillingOperation.findUnique.mockResolvedValue({ providerId: null, status: 'UNKNOWN' })
+      list.mockResolvedValue({ data: [sub], has_more: false })
+      await expect(provisionHybridPurchase('venue', 'purchase')).resolves.toMatchObject({ status: 'PAYMENT_PENDING' })
+      expect(create).not.toHaveBeenCalled()
+    })
+    it('un carrito sin plan sigue aunque el plan haya cambiado', async () => {
+      mockRepartos.mockResolvedValue(metioYSaco)
+      prismaMock.hybridPurchase.findUnique.mockResolvedValue({ ...purchase, quote: { ...purchase.quote, offerVersion: 2 } })
+      prismaMock.hybridContract.findMany.mockResolvedValue([
+        { publicationId: 'pub', stripeItemId: 'si_test', featureCodes: ['CFDI', 'LOYALTY_PROGRAM'], planTier: null },
+      ])
+      await expect(provisionHybridPurchase('venue', 'purchase')).resolves.toMatchObject({ status: 'PAYMENT_PENDING' })
+    })
+  })
   it('recovers a provider operation after the payment window instead of freeing uncertain payment', async () => {
     prismaMock.hybridPurchase.findUnique.mockResolvedValue({ ...purchase, paymentExpiresAt: new Date(Date.now() - 1) })
     prismaMock.hybridBillingOperation.findUnique.mockResolvedValue({ providerId: null, status: 'UNKNOWN' })
@@ -107,6 +182,19 @@ describe('provisioning the accepted intent', () => {
     )
     expect(prismaMock.hybridBillingOperation.upsert.mock.invocationCallOrder[0]).toBeLessThan(create.mock.invocationCallOrder[0])
     expect(prismaMock.capabilityGrant.createMany).not.toHaveBeenCalled()
+  })
+  it('🔴 Codex b23 #4: the contract is dated at the acceptance (checked under the offer lock), not at its insertion', async () => {
+    const acceptedAt = new Date('2026-11-20T10:00:00.000Z')
+    prismaMock.hybridPurchase.findUnique.mockResolvedValue({ ...purchase, acceptedAt })
+    await provisionHybridPurchase('venue', 'purchase')
+    const rows = (prismaMock.hybridContract.createMany.mock.calls[0][0] as { data: Array<{ createdAt?: Date }> }).data
+    expect(rows.map(row => row.createdAt)).toEqual([acceptedAt])
+  })
+  it('without an acceptance date the contract keeps the insertion date', async () => {
+    prismaMock.hybridPurchase.findUnique.mockResolvedValue({ ...purchase, acceptedAt: null })
+    await provisionHybridPurchase('venue', 'purchase')
+    const rows = (prismaMock.hybridContract.createMany.mock.calls[0][0] as { data: Array<{ createdAt?: Date }> }).data
+    expect(rows[0]).not.toHaveProperty('createdAt')
   })
   it('recovers the same subscription after a lost create response', async () => {
     list.mockResolvedValue({ data: [sub], has_more: false })

@@ -6,11 +6,16 @@
  * Las dos salidas dejan la nota `VENDEDOR_DADO_DE_BAJA` en la MISMA transacción; un reintento no duplica cobro ni nota.
  * La baja se hace como el switch de Equipo (sólo `active=false`, sin `endDate`): esta regla no depende de la hora de la baja.
  * Promesa: Avoqado/docs/audit/2026-11-21-vendedor-dado-de-baja/promesa.md
+ *
+ * D7 (hz:3642d917:D7, founder 1-dic-2026): lo mismo cuando a la vendedora la quitaron con «Eliminar permanentemente» (sin
+ * membresía). El servidor le cree al rastro durable que ese borrado ya deja en la bitácora (`TEAM_MEMBER_HARD_DELETED`).
+ * Promesa: Avoqado/docs/audit/2026-12-01-vendedor-eliminado-en-la-cola/promesa.md
  */
 import { randomUUID } from 'crypto'
 import prisma from '@/utils/prismaClient'
 import { createOrderWithItems, payCashOrder } from '@/services/mobile/order.mobile.service'
 import { recordFastPayment } from '@/services/tpv/payment.tpv.service'
+import { hardDeleteTeamMember } from '@/services/dashboard/team.dashboard.service'
 import {
   asegurarBaseDePrueba,
   borrarMundoComisiones,
@@ -19,6 +24,8 @@ import {
   MundoComisiones,
 } from '../commission/_mundoComisiones'
 
+// D7 lee el rastro que «Eliminar permanentemente» deja en la bitácora: aquí la bitácora es la REAL (el arnés la apaga por defecto).
+jest.mock('@/services/dashboard/activity-log.service', () => jest.requireActual('@/services/dashboard/activity-log.service'))
 jest.mock('@/communication/sockets', () => ({
   __esModule: true,
   default: { getBroadcastingService: jest.fn(() => null), broadcastToVenue: jest.fn() },
@@ -58,6 +65,17 @@ afterEach(async () => {
 
 /** Como el switch de Equipo del DASHBOARD: sólo apaga la membresía (sin `endDate`). */
 const darDeBaja = (staffId: string) => prisma.staffVenue.updateMany({ where: { staffId, venueId: m.venueId }, data: { active: false } })
+
+/**
+ * Como «Eliminar permanentemente» del DASHBOARD: la función real. Su rastro va en la MISMA transacción que el borrado (Codex r1 #2):
+ * en cuanto contesta, ya está; no se espera nada.
+ */
+async function eliminarParaSiempre(staffId: string): Promise<void> {
+  const ficha = await prisma.staffVenue.findFirstOrThrow({ where: { staffId, venueId: m.venueId }, select: { id: true } })
+  await hardDeleteTeamMember(m.venueId, ficha.id, true, m.owner)
+  expect(await prisma.activityLog.count({ where: { venueId: m.venueId, action: 'TEAM_MEMBER_HARD_DELETED' } })).toBe(1)
+  expect(await prisma.staffVenue.count({ where: { staffId, venueId: m.venueId } })).toBe(0)
+}
 
 const venta = (extra: Record<string, unknown>) =>
   createOrderWithItems(m.venueId, {
@@ -215,6 +233,116 @@ describe('D13 · caso 2: la cuenta ya estaba guardada a nombre de la vendedora',
     expect(await notasExactas()).toEqual([
       ['Payment', r.paymentId, cajera, 'ORDEN_DEL_VENDEDOR', vendedora, vendedora, orden.id, r.paymentId],
     ])
+  })
+})
+
+describe('D7 · a la vendedora la quitaron con «Eliminar permanentemente» y su venta llega después por la cola', () => {
+  it('🔴 la cuenta y su cobro de la cola quedan a nombre de la cajera, con su nota (antes: 400 y «por revisar»)', async () => {
+    await eliminarParaSiempre(vendedora)
+    const orden = await venta({ isOfflineReplay: true })
+    expect(await cuentaDe(orden.id)).toEqual({ servedById: cajera, createdById: cajera })
+
+    const r = await cobro(orden.id, { isOfflineReplay: true })
+    expect((await pagoDe(r.paymentId)).processedById).toBe(cajera)
+    expect(await notasExactas()).toEqual([
+      ['Order', orden.id, cajera, 'COLA_A_LA_SESION', vendedora, cajera, orden.id, null],
+      ['Payment', r.paymentId, cajera, 'COLA_A_LA_SESION', vendedora, cajera, orden.id, r.paymentId],
+    ])
+  })
+
+  it('🔴 el caso de la tarjeta: su cobro de la cola («Sí, se cobró») sobre la cuenta de OTRA persona entra a nombre de quien lo sube', async () => {
+    const orden = await venta({ staffId: cajera })
+    await eliminarParaSiempre(vendedora)
+
+    const idempotencyKey = randomUUID()
+    const r = await cobro(orden.id, { isOfflineReplay: true, idempotencyKey })
+    expect((await pagoDe(r.paymentId)).processedById).toBe(cajera)
+    expect(await notasExactas()).toEqual([['Payment', r.paymentId, cajera, 'COLA_A_LA_SESION', vendedora, cajera, orden.id, r.paymentId]])
+
+    // Otro toque (o el reintento de la cola): el mismo cobro y ni una nota más.
+    const otraVez = await cobro(orden.id, { isOfflineReplay: true, idempotencyKey })
+    expect(otraVez.paymentId).toBe(r.paymentId)
+    expect(await prisma.payment.count({ where: { venueId: m.venueId, orderId: orden.id } })).toBe(1)
+    expect(await notas()).toHaveLength(1)
+  })
+
+  it('🔴 «Sí, se cobró» de verdad: su TRANSFERENCIA, rechazada en vivo porque la cuenta ya estaba pagada, se confirma después de eliminarla y entra a nombre de quien la sube, con la nota y la alerta de sobrepago (Codex r1 #4)', async () => {
+    const orden = await venta({ staffId: cajera })
+    await cobro(orden.id, { staffId: cajera }) // la otra caja liquida la cuenta
+    const transferencia = { method: 'BANK_TRANSFER', externalSource: 'Transferencia', idempotencyKey: randomUUID() }
+    await expect(cobro(orden.id, transferencia)).rejects.toMatchObject({ statusCode: 400, message: 'Order is already paid' })
+    await eliminarParaSiempre(vendedora)
+
+    const r = await cobro(orden.id, { ...transferencia, isOfflineReplay: true })
+
+    expect((await pagoDe(r.paymentId)).processedById).toBe(cajera)
+    expect(await prisma.payment.count({ where: { venueId: m.venueId, orderId: orden.id, status: 'COMPLETED' } })).toBe(2)
+    expect(await notasExactas()).toEqual([['Payment', r.paymentId, cajera, 'COLA_A_LA_SESION', vendedora, cajera, orden.id, r.paymentId]])
+    // La alerta de sobrepago sale después del commit (nunca frena el cobro): se espera a que asiente.
+    const alertas = () => prisma.activityLog.count({ where: { venueId: m.venueId, entityId: orden.id, action: 'SOBREPAGO_DETECTADO' } })
+    for (let i = 0; i < 50 && (await alertas()) === 0; i++) await new Promise(res => setTimeout(res, 100))
+    expect(await alertas()).toBe(1)
+  })
+
+  it('🔴 la venta rápida sin productos (`/fast`) de la cola queda a nombre de la cajera, con su nota', async () => {
+    await eliminarParaSiempre(vendedora)
+    const r: any = await recordFastPayment(
+      m.venueId,
+      {
+        venueId: m.venueId,
+        amount: 5000,
+        tip: 0,
+        status: 'COMPLETED',
+        method: 'CASH',
+        splitType: 'FULLPAYMENT',
+        staffId: vendedora,
+        source: 'AVOQADO_ANDROID',
+        idempotencyKey: randomUUID(),
+        isOfflineReplay: true,
+      } as any,
+      cajera,
+    )
+    const pago = await pagoDe(r.id)
+    expect(pago.processedById).toBe(cajera)
+    expect(await notasExactas()).toEqual([['Payment', r.id, cajera, 'COLA_A_LA_SESION', vendedora, cajera, pago.orderId, r.id]])
+  })
+
+  it('🔴 contra Postgres real: si el rastro no se puede escribir (quien borra ya no existe), el borrado se DESHACE entero (Codex r2)', async () => {
+    const ficha = await prisma.staffVenue.findFirstOrThrow({ where: { staffId: vendedora, venueId: m.venueId }, select: { id: true } })
+
+    await expect(hardDeleteTeamMember(m.venueId, ficha.id, true, 'cnoexisteestapersona0000001')).rejects.toBeTruthy()
+
+    expect(await prisma.staffVenue.count({ where: { id: ficha.id, active: true } })).toBe(1)
+    expect(await prisma.activityLog.count({ where: { venueId: m.venueId, action: 'TEAM_MEMBER_HARD_DELETED' } })).toBe(0)
+  })
+
+  it('una venta NUEVA en vivo con la eliminada sigue con el 400 de hoy (todavía no hay dinero)', async () => {
+    await eliminarParaSiempre(vendedora)
+    await expect(venta({})).rejects.toMatchObject({ statusCode: 400 })
+    const orden = await venta({ staffId: cajera })
+    await expect(cobro(orden.id, {})).rejects.toMatchObject({ statusCode: 400 })
+    expect(await prisma.payment.count({ where: { venueId: m.venueId, orderId: orden.id } })).toBe(0)
+    expect(await notas()).toHaveLength(0)
+  })
+
+  it('sin el rastro del borrado (la membresía desapareció por otro camino) sigue el 400 de hoy: no hay nada guardado que creer', async () => {
+    await prisma.staffVenue.deleteMany({ where: { staffId: vendedora, venueId: m.venueId } })
+    await expect(venta({ isOfflineReplay: true })).rejects.toMatchObject({ statusCode: 400 })
+    expect(await notas()).toHaveLength(0)
+  })
+
+  it('el rastro de OTRO negocio no sirve aquí: sigue el 400 de hoy', async () => {
+    const otro = await crearMundoComisiones('vendedor-baja-otro')
+    try {
+      const ajena = await prisma.staffVenue.findFirstOrThrow({ where: { staffId: otro.bea, venueId: otro.venueId }, select: { id: true } })
+      await hardDeleteTeamMember(otro.venueId, ajena.id, true, otro.owner)
+      expect(await prisma.activityLog.count({ where: { venueId: otro.venueId, action: 'TEAM_MEMBER_HARD_DELETED' } })).toBe(1)
+
+      await expect(venta({ isOfflineReplay: true, staffId: otro.bea })).rejects.toMatchObject({ statusCode: 400 })
+      expect(await notas()).toHaveLength(0)
+    } finally {
+      await borrarMundoComisiones(otro)
+    }
   })
 })
 

@@ -262,6 +262,19 @@ describe('Equipo de la organización — la respuesta no puede mentir', () => {
       expect(res.body.data.warning).toEqual(expect.stringContaining('sucursal'))
     })
 
+    it('acepta un PIN de 7 dígitos (antes el tope era 6) y rechaza uno de 8', async () => {
+      prismaMock.staffVenue.updateMany.mockResolvedValue({ count: 2 } as any)
+      const url = `/dashboard/organizations/${ORG_ID}/team/${STAFF_ID}/pin`
+
+      const ok = await request(server).patch(url).set(...header).send({ pin: '1234567' })
+      expect(ok.status).toBe(200)
+
+      prismaMock.staffVenue.updateMany.mockClear()
+      const ocho = await request(server).patch(url).set(...header).send({ pin: '12345678' })
+      expect(ocho.status).toBe(400)
+      expect(prismaMock.staffVenue.updateMany).not.toHaveBeenCalled()
+    })
+
     it('sigue rechazando un PIN con formato inválido (regresión)', async () => {
       const res = await request(server)
         .patch(`/dashboard/organizations/${ORG_ID}/team/${STAFF_ID}/pin`)

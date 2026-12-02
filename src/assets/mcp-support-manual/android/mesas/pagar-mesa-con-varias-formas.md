@@ -33,6 +33,8 @@ keywords:
   - borrar monto
   - quitar pago
   - no me deja cobrar efectivo
+  - no me deja pagar la mesa sin internet
+  - no se pudo confirmar el saldo
 ---
 
 ## Antes de empezar
@@ -65,6 +67,8 @@ Desde *Mesas*, abre la cuenta y toca *Pagar*. Si aún hay productos sin enviar, 
 - Para una tarjeta aprobada, *Imprimir comprobante de la tarjeta* imprime su comprobante individual. El recibo final impreso desglosa los pagos de la cuenta. El recibo digital se comparte por pago.
 
 ## Sin internet
+
+Si al tocar *Pagar* o *Dividir la cuenta* en una mesa sale *No se pudo confirmar el saldo de esta cuenta con el servidor. Revisa que haya internet y vuelve a intentarlo.* (en versiones anteriores, *No se pudo confirmar el saldo actual de esta cuenta: intenta de nuevo en un momento.*), el POS no pudo leer la cuenta del servidor; lo más común es que no haya internet. Cuando vuelva, toca el botón otra vez: el POS vuelve a leer la cuenta y, en cuanto la lee, el siguiente toque entra al cobro.
 
 El POS conserva en este aparato los pagos que agregaste. Para cobrar varias partes o enviar una tarjeta a la terminal, espera a que vuelva la conexión: el botón *Tarjeta* se ve apagado (en pantallas anchas dice *Necesita internet*). Si esta mesa admite efectivo sin red, puedes cobrar todo el saldo en un solo pago en efectivo y tocar *Finalizar cobro*.
 

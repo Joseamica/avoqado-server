@@ -51,6 +51,8 @@ jest.mock('../../../src/services/stripe.service', () => ({
   createOnboardingSetupIntent: jest.fn(),
   createPlanSetupIntent: jest.fn(),
   createPlanSubscription: jest.fn().mockResolvedValue({ subscriptionId: 'sub_123' }),
+  // Planes editables F2 (Task 9): el alta sin versión del editor entra con la vigente leída al crear.
+  versionDeFuncionesVigente: jest.fn().mockResolvedValue(1),
   // La fecha del siguiente cobro la da Stripe (`current_period_end`), nunca «hoy + 30 días» (20-oct).
   retrievePlanSubscription: jest.fn().mockResolvedValue({ currentPeriodEnd: new Date('2026-11-20T18:00:00Z') }),
   getOrCreateStripeCustomer: jest.fn().mockResolvedValue('cus_123'),
@@ -359,6 +361,15 @@ describe('completeV2Onboarding — candados del lanzamiento (S7) y fugas del leg
     expect(stripeService.createPlanSubscription).toHaveBeenCalledWith(
       expect.objectContaining({ paymentBehavior: 'error_if_incomplete', trialPeriodDays: 0, coupon: 'INTRO_PRO_3M' }),
     )
+  })
+
+  it('Task 9: el alta sin versión del editor entra con la vigente, leída al crear la suscripción', async () => {
+    conProgreso({}, { payNow: true, interval: 'monthly' })
+    ;(stripeService.versionDeFuncionesVigente as jest.Mock).mockResolvedValueOnce(3)
+
+    await correr()
+
+    expect(stripeService.createPlanSubscription).toHaveBeenCalledWith(expect.objectContaining({ planFeaturesVersion: 3 }))
   })
 
   it('con prueba gratis NO se manda error_if_incomplete (no hay primer cobro que pueda fallar)', async () => {

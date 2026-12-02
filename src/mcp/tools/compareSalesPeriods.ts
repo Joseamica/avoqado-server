@@ -1,3 +1,4 @@
+import { textoDePlanRequerido } from '../planGate'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import { DateTime } from 'luxon'
@@ -61,7 +62,7 @@ export function registerCompareSalesPeriodsTools(server: McpServer, scope: McpSc
       guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
       guard.requirePermission('reports:read', venueId) // the same as the dashboard Sales Summary
       if (await comparacionBloqueadaPorPlan(venueId)) {
-        return text({ ok: false, planRequired: true, error: 'Comparar con otro periodo requiere el plan Pro.' })
+        return text({ ok: false, planRequired: true, error: await textoDePlanRequerido('ADVANCED_REPORTS', 'Comparar con otro periodo') })
       }
 
       const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })

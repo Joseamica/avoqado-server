@@ -81,6 +81,8 @@ export function planFingerprintPart(s: VenuePlanSnapshot): {
   grantedFeatureCodes: string[]
   accessSchemaVersion: number | null
   commercialPlanTier: string | null
+  planFeatureTiers: Record<string, string> | null
+  planNames: Record<string, string> | null
   grants: PlanGrants
 } {
   const p = s.planInfo
@@ -91,6 +93,11 @@ export function planFingerprintPart(s: VenuePlanSnapshot): {
     grantedFeatureCodes: [...(p.grantedFeatureCodes ?? [])].sort(),
     accessSchemaVersion: p.accessSchemaVersion ?? null,
     commercialPlanTier: p.commercialPlanTier ?? null,
+    // Cambiar un nombre o el plan mínimo de una función cambia la huella: la tablet vuelve a pedir sus ajustes.
+    planFeatureTiers: p.planFeatureTiers
+      ? Object.fromEntries(Object.entries(p.planFeatureTiers).sort(([a], [b]) => (a < b ? -1 : 1)))
+      : null,
+    planNames: p.planNames ? { FREE: p.planNames.FREE, PRO: p.planNames.PRO, PREMIUM: p.planNames.PREMIUM } : null,
   } satisfies Record<Exclude<keyof VenuePlanInfo, 'accessObservedAt'>, unknown>
   return { ...estable, grants: s.grants }
 }

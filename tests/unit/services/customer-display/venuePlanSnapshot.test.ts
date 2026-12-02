@@ -146,6 +146,8 @@ describe('planFingerprintPart — la parte ESTABLE del plan (R2)', () => {
       grantedFeatureCodes: ['CHATBOT', 'TABLE_SERVICE'],
       accessSchemaVersion: 1,
       commercialPlanTier: null,
+      planFeatureTiers: null,
+      planNames: null,
       grants: { CUSTOMER_DISPLAY_PROMOS: true, PROMOTIONS: true },
     })
   })

@@ -168,9 +168,9 @@ describe('B2 Task 10 · la lista de precios lee una sola foto de la versión', (
   })
 
   it('🔴 b2-r1 #12: con la v3 vigente y el tablero híbrido todavía con el precio de la v2, el GET da el precio de la v3 con offerVersion 3 y la composición de sus publicaciones', async () => {
-    // El tablero sigue en $1,158.84 (la v2); la v3 baja Pro a $899 + IVA = $1,042.84 y su lista de Pro ya trae CFDI.
+    // El tablero sigue en $1,158.84 (la v2); la v3 baja Pro a $899 + IVA = $1,042.84 y las funciones salen del reparto de la vigente (Task 11).
     vigente(3, definicionDePrueba({ ids: idsDeLaVersion('v3'), netos: { 'PRO:monthly': 89900 } }), {
-      PRO: [...PRO, 'CFDI'],
+      PRO,
       PREMIUM,
     })
     const list = await getPublicPriceList()
@@ -179,15 +179,16 @@ describe('B2 Task 10 · la lista de precios lee una sola foto de la versión', (
       { tier: 'PRO', name: 'Pro', price: 1042.84 },
       { tier: 'PREMIUM', name: 'Premium', price: 1970.84 },
     ])
-    expect(byId(list, 'CFDI')).toMatchObject({ price: 229, includedIn: ['PRO', 'PREMIUM'] })
+    // Task 11: un editable sigue el reparto de la vigente (CFDI es de Premium), no la publicación de la v3.
+    expect(byId(list, 'CFDI')).toMatchObject({ price: 229, includedIn: ['PREMIUM'] })
     // Los planes no se leen de las listas del tablero: sólo de las publicaciones que cita la v3.
     expect(prismaMock.hybridCampaign.findMany).not.toHaveBeenCalled()
     expect(prismaMock.hybridOfferPublication.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id: { in: ['pub_pro_v3', 'pub_premium_v3'] } } }),
     )
-    // La selección hace la cuenta con la misma foto: Pro a $1,042.84 ya trae CFDI.
+    // La selección hace la cuenta con la misma foto: Pro a $1,042.84 + CFDI suelto ($229).
     const selection = priceSelection(list, ['CFDI', 'LOYALTY_PROGRAM', 'RESERVATIONS'], 3)
-    expect(selection.options.find(o => o.kind === 'PRO')).toEqual({ kind: 'PRO', totalCents: 104284, extras: [] })
+    expect(selection.options.find(o => o.kind === 'PRO')).toEqual({ kind: 'PRO', totalCents: 127184, extras: ['CFDI'] })
   })
 
   it('🔴 b2-r1 #12: la v3 saca Pro de venta y reusa su lista híbrida ACTIVE → Pro no sale en plans y la selección nunca lo recomienda', async () => {
