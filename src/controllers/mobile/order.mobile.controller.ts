@@ -6,6 +6,7 @@
  * with items, then sends orderId to TPV for payment processing.
  */
 
+import { alcanceDeHistorialDeLaPeticion } from '@/services/shared/alcanceDeHistorial'
 import {
   esAjusteConForma,
   esModoDeRedondeo,
@@ -83,6 +84,7 @@ export const listOrders = async (req: Request, res: Response, next: NextFunction
       search: search as string | undefined,
       status: status as string | undefined,
       paymentStatus: paymentStatus as string | undefined,
+      alcance: await alcanceDeHistorialDeLaPeticion(req, venueId),
     })
 
     res.status(200).json({
