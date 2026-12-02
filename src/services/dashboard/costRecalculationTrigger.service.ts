@@ -274,8 +274,13 @@ export async function previewCostChange(rawMaterialId: string, proposedNewCost: 
     throw new Error('Raw material not found')
   }
 
+  // WHY (D17, Codex r2): RawMaterial.costPerUnit is Decimal(10,4). A proposal with more decimals would be
+  // rounded when saved, so the preview uses that same stored value (HALF_UP, like recipe costs) to never
+  // show an increase that saving would not produce.
+  const proposedCostDecimal = new Decimal(proposedNewCost.toString()).toDecimalPlaces(4, Decimal.ROUND_HALF_UP)
+  const proposedStoredCost = proposedCostDecimal.toNumber()
   const currentCost = rawMaterial.costPerUnit.toNumber()
-  const costChange = proposedNewCost - currentCost
+  const costChange = proposedStoredCost - currentCost
   const percentageChange = currentCost > 0 ? (costChange / currentCost) * 100 : 0
 
   // Find affected recipes with ALL their lines and each line's raw material, so the
@@ -308,8 +313,6 @@ export async function previewCostChange(rawMaterialId: string, proposedNewCost: 
     },
   })
 
-  const proposedCostDecimal = new Decimal(proposedNewCost.toString())
-
   const preview = affectedRecipes.map(recipe => {
     // WHY (hz:ddfcd1d0:D17): the preview used to add «batch quantity × cost change» to the STORED
     // Recipe.totalCost. That stored value is per portion when written by recipe.service, but it can be
@@ -317,13 +320,21 @@ export async function previewCostChange(rawMaterialId: string, proposedNewCost: 
     // costPerUnit without recalculating). With a yield > 1 the impact, new cost and food-cost % came out
     // N times too high. Both readings now come from calculateRecipeCostV1, the same per-portion truth
     // recipe.service stores, so they are comparable and do not depend on the stored value.
-    const linesWithCurrentCost = recipe.lines.map(line => ({
+    // WHY (D17, Codex r2): a legacy line stored in 0 costs $0 but makes the calculator refuse the whole
+    // recipe; dropping it is exact and keeps the preview off the (possibly stale) stored cost.
+    const costableLines = recipe.lines.filter(line => line.quantity.gt(0))
+    // WHY (D17, Codex r2): the previewed ingredient's current cost is the one read for the header, so a
+    // transfer landing between the two reads cannot make the header and the rows disagree in sign.
+    const linesWithCurrentCost = costableLines.map(line => ({
       id: line.id,
       quantity: line.quantity,
       unit: line.unit,
-      rawMaterial: { unit: line.rawMaterial.unit, costPerUnit: line.rawMaterial.costPerUnit },
+      rawMaterial: {
+        unit: line.rawMaterial.unit,
+        costPerUnit: line.rawMaterialId === rawMaterialId ? rawMaterial.costPerUnit : line.rawMaterial.costPerUnit,
+      },
     }))
-    const linesWithProposedCost = recipe.lines.map(line => ({
+    const linesWithProposedCost = costableLines.map(line => ({
       id: line.id,
       quantity: line.quantity,
       unit: line.unit,
@@ -346,7 +357,7 @@ export async function previewCostChange(rawMaterialId: string, proposedNewCost: 
       }).costPerPortion.toNumber()
     } catch (error) {
       if (!(error instanceof RecipeCostCalculationError)) throw error
-      // A recipe the calculator cannot cost (legacy yield 0, a line in 0, incompatible unit) keeps the
+      // A recipe the calculator cannot cost (legacy yield 0, negative cost, incompatible unit) keeps the
       // stored cost and only adds this ingredient's per-portion change, so one broken recipe never
       // hides the preview of the others.
       logger.warn(`previewCostChange: recipe ${recipe.id} cannot be recalculated (${error.code}); using stored cost`)
@@ -385,7 +396,7 @@ export async function previewCostChange(rawMaterialId: string, proposedNewCost: 
       id: rawMaterial.id,
       name: rawMaterial.name,
       currentCost,
-      proposedNewCost,
+      proposedNewCost: proposedStoredCost,
       costChange,
       percentageChange,
     },

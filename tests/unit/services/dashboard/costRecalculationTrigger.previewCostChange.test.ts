@@ -202,6 +202,71 @@ describe('previewCostChange — por porción y con el calculador canónico (D17)
     expect(row.costImpact).toBeCloseTo(20, 6) // rinde inválido: se lee como 1, sin dividir entre 0
   })
 
+  it('un renglón viejo en 0 no manda la receta al costo guardado (Codex r2 #1)', async () => {
+    // Guardado viejo $4; el insumo ya vale $30/kg; azúcar con cantidad 0 (cuesta $0). Se previsualiza $40/kg.
+    mockRawMaterial('30')
+    ;(prisma.recipe.findMany as jest.Mock).mockResolvedValue([
+      recipe({
+        portionYield: 10,
+        totalCost: '4',
+        price: '20',
+        lines: [
+          { rawMaterialId: HARINA, quantity: '2', unit: Unit.KILOGRAM, rmCost: '30' },
+          { rawMaterialId: AZUCAR, quantity: '0', unit: Unit.KILOGRAM, rmCost: '8' },
+        ],
+      }),
+    ])
+
+    const row = await previewOne(40)
+
+    expect(row.currentRecipeCost).toBeCloseTo(6, 6)
+    expect(row.estimatedNewRecipeCost).toBeCloseTo(8, 6)
+    expect(row.estimatedNewFoodCostPercentage).toBeCloseTo(40, 6)
+    expect(row.recommendation).toBe('REVIEW_PRICE')
+  })
+
+  it('el costo de hoy del insumo es el del encabezado aunque la receta lo lea distinto (Codex r2 #2)', async () => {
+    // Encabezado leyó $20/kg; entre las dos lecturas un traslado lo dejó en $30/kg. Propuesta $25/kg.
+    mockRawMaterial('20')
+    ;(prisma.recipe.findMany as jest.Mock).mockResolvedValue([
+      recipe({
+        portionYield: 10,
+        totalCost: '4',
+        price: '20',
+        lines: [{ rawMaterialId: HARINA, quantity: '2', unit: Unit.KILOGRAM, rmCost: '30' }],
+      }),
+    ])
+
+    const result = await previewCostChange(HARINA, 25)
+    const [row] = result.affectedRecipes
+
+    expect(result.rawMaterial.costChange).toBeCloseTo(5, 6)
+    expect(row.costImpact).toBeCloseTo(1, 6) // mismo signo que el encabezado, no −$1
+    expect(row.currentRecipeCost).toBeCloseTo(4, 6)
+  })
+
+  it('redondea la propuesta a los 4 decimales que se guardan (Codex r2 #3)', async () => {
+    // 50 g por porción, $0.0001/mg; proponer $0.000149/mg se guardaría como $0.0001: sin aumento.
+    mockRawMaterial('0.0001', Unit.MILLIGRAM)
+    ;(prisma.recipe.findMany as jest.Mock).mockResolvedValue([
+      recipe({
+        portionYield: 1,
+        totalCost: '5',
+        price: '20',
+        lines: [{ rawMaterialId: HARINA, quantity: '50', unit: Unit.GRAM, rmUnit: Unit.MILLIGRAM, rmCost: '0.0001' }],
+      }),
+    ])
+
+    const result = await previewCostChange(HARINA, 0.000149)
+    const [row] = result.affectedRecipes
+
+    expect(result.rawMaterial.proposedNewCost).toBe(0.0001)
+    expect(result.rawMaterial.costChange).toBe(0)
+    expect(row.costImpact).toBeCloseTo(0, 6)
+    expect(row.estimatedNewRecipeCost).toBeCloseTo(5, 6)
+    expect(row.recommendation).toBe('OK')
+  })
+
   // ── Lo que no debe cambiar ────────────────────────────────────────────────
 
   it('con rinde 1 da lo mismo que antes', async () => {
