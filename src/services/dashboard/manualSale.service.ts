@@ -142,7 +142,7 @@ function resolveRowNumbers(row: ManualSaleRowInput, requireLinkingNumber: boolea
 const sleep = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms))
 
 /** P2028: la base tardó y no se sabe si la venta quedó guardada (el COMMIT pudo pasar). Ver `isTransientDbError`. */
-const SIN_CONFIRMAR_ERROR = 'La base tardó y no se pudo confirmar si se guardó. Búscala en «Ventas» antes de volver a subirla'
+const SIN_CONFIRMAR_ERROR = 'La base tardó y no se pudo confirmar si se guardó'
 
 /**
  * A transient DB error is one where a retry can succeed unchanged — a dropped
@@ -153,7 +153,8 @@ const SIN_CONFIRMAR_ERROR = 'La base tardó y no se pudo confirmar si se guardó
  *
  * 🔴 P2028 (la transacción pasó de su tiempo) NO se reintenta: el reloj de Prisma también corre durante el COMMIT, así que
  * la venta puede haber quedado guardada aunque llegue el P2028. Reintentar la duplicaría o la contaría como «omitida»
- * (Codex, hz:0b19f986:D6 r1). La fila lo dice y manda a buscarla en «Ventas» antes de volver a subirla (r2).
+ * (Codex, hz:0b19f986:D6 r1). La fila sólo lo dice: no manda a reenviarla ni a buscarla (r2 y r3), porque
+ * mientras no exista el candado «una SIM, una venta» (hz:0b19f986:D5) reenviar puede duplicarla.
  */
 function isTransientDbError(err: unknown): boolean {
   const message = (err as Error)?.message ?? ''
