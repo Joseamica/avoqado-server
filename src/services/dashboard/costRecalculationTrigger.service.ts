@@ -401,6 +401,9 @@ export async function previewCostChange(rawMaterialId: string, proposedNewCost: 
     rawMaterial: {
       id: rawMaterial.id,
       name: rawMaterial.name,
+      // WHY (D17, Codex r4): the request carries only a number; saying which unit the preview read it in
+      // (the unit of the same snapshot as the rows) makes the answer unambiguous for any caller.
+      unit: rawMaterial.unit,
       currentCost,
       proposedNewCost: proposedStoredCost,
       costChange,
