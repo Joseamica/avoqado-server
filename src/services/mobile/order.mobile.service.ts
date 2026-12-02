@@ -2845,8 +2845,7 @@ export async function cotizarVentaDeMostrador(venueId: string, input: CreateOrde
     subtotal,
     itemDiscountTotal: catalogDiscountTotal,
     cambiosDePrecio,
-    // D13: la máquina no empieza a recibir efectivo por un carrito que la creación rechazaría por sus extras (la cotización es en línea).
-  } = await buildOrderItemsData(venueId, prep.itemsNormales, undefined, prep.precioMostrado, undefined, input, { extras: 'RECHAZAR' })
+  } = await buildOrderItemsData(venueId, prep.itemsNormales, undefined, prep.precioMostrado, undefined, input)
 
   // Las cortesías regalan el bruto de su renglón (mismo orden que el alta: productos y luego «Otro importe»).
   const inputsEnOrdenDeCreacion = [...prep.itemsNormales.filter(i => i.productId), ...prep.itemsNormales.filter(i => !i.productId)]

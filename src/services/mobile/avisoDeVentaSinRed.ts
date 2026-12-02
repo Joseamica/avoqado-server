@@ -19,8 +19,9 @@ import { logAction } from '@/services/dashboard/activity-log.service'
  *   permiso de cortesía, que llegó de la cola o de una app que no pide el PIN: se registró (rechazarla la perdería) y se avisa.
  * - `DESCUENTO_SIN_APROBACION` (D22): una venta de la cola (POS o terminal) con un % o fijo que «Requiere aprobación» entró sin ella
  *   (#428: lo cobrado ya ocurrió). La marca de la cola la manda el cliente, así que también avisa de quien la finge en línea.
- * - `EXTRAS_FUERA_DE_REGLA` (hz:5fad4f26:D13): una venta de la cola (POS o terminal) con extras que ya no cumplen los límites del grupo
- *   (máximo, obligatorio, tope por opción; el dueño cambió el menú mientras no había red). Se registró como se cobró y se avisa.
+ * - `EXTRAS_FUERA_DE_REGLA` (hz:5fad4f26:D13): una venta YA COBRADA (la cola del POS o de la terminal, o la máquina de efectivo) con
+ *   extras que no cumplen los límites del grupo (máximo, obligatorio, tope por opción; p. ej. el dueño cambió el menú mientras no había
+ *   red). Se registró como se cobró y se avisa.
  *
  * Sólo para la cola de una terminal: `isOfflineReplay` y un token con serial de terminal (la cola de Android no lo trae).
  */
@@ -106,8 +107,8 @@ const TEXTOS: Record<
     priority: NotificationPriority.HIGH,
   }),
   EXTRAS_FUERA_DE_REGLA: d => ({
-    title: 'Una venta sin conexión trae extras fuera de las reglas del menú',
-    message: `${deLaTerminal(d)} subió una venta${porMonto(d)} que hizo sin conexión con extras que ya no cumplen las reglas del menú${(d.faltas ?? []).length ? `: ${(d.faltas ?? []).slice(0, 3).join('; ')}` : ''}. Se registró tal como se cobró para no perder la venta. Revisa la orden y, si cambiaste el menú, que la caja ya tenga el menú nuevo.`,
+    title: 'Una venta ya cobrada trae extras fuera de las reglas del menú',
+    message: `${deLaTerminal(d)} subió una venta${porMonto(d)} que ya se había cobrado (sin conexión o en la máquina de efectivo) con extras que no cumplen las reglas del menú${(d.faltas ?? []).length ? `: ${(d.faltas ?? []).slice(0, 3).join('; ')}` : ''}. Se registró tal como se cobró para no perder la venta. Revisa la orden y, si cambiaste el menú, que la caja ya tenga el menú nuevo.`,
     priority: NotificationPriority.NORMAL,
   }),
   TURNO_CERRADO: d => ({
