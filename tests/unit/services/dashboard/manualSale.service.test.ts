@@ -287,22 +287,22 @@ describe('manualSale.service — createOneManualSale', () => {
     expect(prismaMock.$transaction as jest.Mock).toHaveBeenCalledTimes(2)
   })
 
-  // hz:0b19f986:D6 — una transacción que pasa de su tiempo (P2028) se deshace entera: reintentarla es seguro y la fila
-  // no debe quedar «con error» por una base lenta. Medido el 2-dic: 2 de 11 filas perdidas así en la primera carga.
+  // hz:0b19f986:D6 (Codex r1) — el reloj de Prisma también corre durante el COMMIT: con un P2028 la venta PUEDE haber
+  // quedado guardada. No se reintenta (duplicaría o la contaría como omitida); la fila dice que no se pudo confirmar.
   it.each([
-    'Transaction API error: Transaction already closed: A query cannot be executed on an expired transaction.',
+    'Transaction API error: Transaction already closed: A commit cannot be executed on an expired transaction.',
     'Transaction API error: Unable to start a transaction in the given time.',
-  ])('retries a transaction that expired or could not start (P2028): %s', async message => {
+  ])('does NOT retry a P2028 and says it could not confirm the sale: %s', async message => {
     stubResolversHappy()
-    const tx = makeTxClient()
-    ;(prismaMock.$transaction as jest.Mock)
-      .mockRejectedValueOnce(Object.assign(new Error(message), { code: 'P2028' }))
-      .mockImplementationOnce(async (cb: any) => cb(tx))
+    ;(prismaMock.$transaction as jest.Mock).mockRejectedValue(Object.assign(new Error(message), { code: 'P2028' }))
 
     const result = await createOneManualSale(ORG_ID, ACTOR_STAFF_ID, baseRow, { requireLinkingNumber: false })
 
-    expect(result.ok).toBe(true)
-    expect(prismaMock.$transaction as jest.Mock).toHaveBeenCalledTimes(2)
+    expect(result).toEqual({
+      ok: false,
+      error: 'La base tardó y no se pudo confirmar si se guardó. Vuelve a subir el archivo: si ya se creó, saldrá como «Omitir»',
+    })
+    expect(prismaMock.$transaction as jest.Mock).toHaveBeenCalledTimes(1)
   })
 
   // hz:0b19f986:D6 — la fila que no se crea dice POR QUÉ cuando el servidor lo sabe (un error operativo ya escrito para el
