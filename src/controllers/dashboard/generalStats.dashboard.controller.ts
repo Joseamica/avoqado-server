@@ -1,5 +1,6 @@
 import { NextFunction, Request, Response } from 'express'
 import * as generalStatsService from '../../services/dashboard/generalStats.dashboard.service'
+import { tienePermisoEnVenue } from '../../middlewares/permissionFlag.middleware'
 import { BasicMetricsDetailsQuery, BasicMetricsQuery, GeneralStatsQuery } from '../../schemas/dashboard/generalStats.schema'
 
 /**
@@ -110,7 +111,9 @@ export async function getExtendedMetrics(
     const { venueId, metricType } = req.params
     const filters = req.query
 
-    const metricsData = await generalStatsService.getExtendedMetrics(venueId, metricType, filters)
+    // Las horas de «Gráficas (Home)» son de Asistencia: sólo con su permiso (hz:117e7d39:D1, Codex r1 #1).
+    const conHoras = metricType === 'indicadores' && (await tienePermisoEnVenue(req, 'attendance:read'))
+    const metricsData = await generalStatsService.getExtendedMetrics(venueId, metricType, filters, { conHoras })
 
     res.status(200).json(metricsData)
   } catch (error) {
