@@ -345,4 +345,11 @@ describe('prueba sin tarjeta de un anuncio con oferta (pro-599)', () => {
     expect(internos()).toHaveLength(0)
     expect(correoSinTarjeta).toHaveBeenCalledTimes(1)
   })
+
+  it('🔴 si el sello falla, NO sale el interno', async () => {
+    delAnuncio('pro-599')
+    prismaMock.venueFeature.update.mockRejectedValue(new Error('db') as never)
+    await run()
+    expect(internos()).toHaveLength(0)
+  })
 })

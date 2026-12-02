@@ -60,6 +60,8 @@ import {
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || '')
 const DIA_MS = 86400000
+/** Los sellos de «Tu prueba termina» anteriores a esta fecha son de antes del correo interno del anuncio (ajustar al desplegar). */
+const INTERNO_DESDE = new Date('2026-12-03T00:00:00Z')
 const PLAN_CODES = ['PLAN_PRO', 'PLAN_PREMIUM']
 /** Página de la lectura de pruebas regaladas; se recorren TODAS las páginas de la ventana (hoy hay 1 prueba). */
 export const TOPE_PRUEBAS = 200
@@ -269,18 +271,6 @@ export class PlanRenewalReminderJob {
       })
       if (!sent) return false
     }
-    // Al equipo, el mismo día que el primer aviso al cliente; nunca lanza ni impide el sello.
-    if (anuncio && cual === 'PRIMERO') {
-      await avisarAlEquipoPruebaPorVencer({
-        venueId: vf.venueId,
-        venueName: target.venueName,
-        ownerName: target.ownerName,
-        email: target.email,
-        telefono: anuncio.telefono,
-        finDePrueba: new Date(periodEndMs),
-        oferta: anuncio.oferta,
-      })
-    }
     await retry(
       () =>
         prisma.venueFeature.updateMany({
@@ -289,6 +279,21 @@ export class PlanRenewalReminderJob {
         }),
       { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'plan-renewal-reminder.pruebaSinCobro.stamp' },
     )
+    // Al equipo, DESPUÉS del sello: el sello es el candado (si el interno falla se pierde, no se repite). Sale en el primer aviso
+    // aunque el dueño haya apagado los suyos (es para el equipo) y, en el segundo, sólo si el primero es anterior a esta función
+    // (su sello es previo a `INTERNO_DESDE`: el interno nunca salió para esa fecha de fin). Nunca lanza.
+    if (anuncio && (cual === 'PRIMERO' || (vf.freeTrialNoticeFor && vf.freeTrialNoticeFor < INTERNO_DESDE))) {
+      await avisarAlEquipoPruebaPorVencer({
+        venueId: vf.venueId,
+        venueName: target.venueName,
+        ownerName: target.ownerName,
+        email: target.email,
+        telefono: anuncio.telefono,
+        finDePrueba: new Date(periodEndMs),
+        timeZone,
+        oferta: anuncio.oferta,
+      })
+    }
     return true
   }
 
@@ -576,20 +581,6 @@ export class PlanRenewalReminderJob {
 
         avisadas.add(vf.stripeSubscriptionId!)
 
-        // Al equipo, sólo desde el job (el webhook `trial_will_end` no lo manda) y una vez por periodo (el sello de abajo);
-        // nunca lanza ni impide el sello del aviso al cliente.
-        if (anuncio) {
-          await avisarAlEquipoPruebaPorVencer({
-            venueId: vf.venueId,
-            venueName: target.venueName,
-            ownerName: target.ownerName,
-            email: target.email,
-            telefono: anuncio.telefono,
-            finDePrueba: new Date(periodEndMs),
-            oferta: anuncio.oferta,
-          })
-        }
-
         // Idempotent stamp, retried on a connection error so a P1001 at 09:00 doesn't re-send tomorrow. The email above
         // is NOT inside any retry.
         await retry(
@@ -600,6 +591,21 @@ export class PlanRenewalReminderJob {
             }),
           { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'plan-renewal-reminder.stamp' },
         )
+
+        // Al equipo, sólo desde el job (el webhook `trial_will_end` no lo manda) y DESPUÉS del sello, que es el candado: si el
+        // interno falla se pierde, no se repite. Nunca lanza.
+        if (anuncio) {
+          await avisarAlEquipoPruebaPorVencer({
+            venueId: vf.venueId,
+            venueName: target.venueName,
+            ownerName: target.ownerName,
+            email: target.email,
+            telefono: anuncio.telefono,
+            finDePrueba: new Date(periodEndMs),
+            timeZone: zonaValida(vf.venue?.timezone),
+            oferta: anuncio.oferta,
+          })
+        }
 
         sentCount++
       } catch (err) {

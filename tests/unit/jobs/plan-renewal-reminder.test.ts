@@ -1050,6 +1050,19 @@ describe('PlanRenewalReminderJob — avisos del Plan Básico', () => {
       expect(renewalSpy.mock.calls[0][1]).toMatchObject({ isTrialEnd: true, amountCents: 115884 })
     })
 
+    // Sólo se finge la fecha: las promesas y los mocks siguen reales.
+    const FAKE_SOLO_DATE = [
+      'nextTick',
+      'setImmediate',
+      'setTimeout',
+      'setInterval',
+      'clearTimeout',
+      'clearInterval',
+      'clearImmediate',
+      'queueMicrotask',
+      'performance',
+      'hrtime',
+    ] as never
     describe('anuncio con oferta (pro-599)', () => {
       const venueFindUnique = (prisma as unknown as { venue: { findUnique: jest.Mock } }).venue.findUnique
       let sendSpy: jest.SpyInstance
@@ -1114,13 +1127,57 @@ describe('PlanRenewalReminderJob — avisos del Plan Básico', () => {
         expect(mockPrisma.venueFeature.updateMany).toHaveBeenCalledTimes(1)
       })
 
-      it('el segundo aviso (día anterior) no repite el correo interno', async () => {
+      it('🔴 si el sello falla, NO sale el interno (el sello es el candado)', async () => {
         delAnuncio('pro-599')
-        porConsulta({ cobros: [row({ freeTrialNoticeFor: new Date(Date.now() - 7 * DAY) })] })
-        mockRetrieve.mockResolvedValue(pruebaSinCobro(0.5))
-        await new PlanRenewalReminderJob().runNow()
-        expect(trialFreeSpy).toHaveBeenCalledTimes(1)
+        mockPrisma.venueFeature.updateMany.mockRejectedValue(new Error('db'))
+        await correr()
         expect(sendSpy).not.toHaveBeenCalled()
+      })
+
+      it('la fecha del interno va en la zona del negocio', async () => {
+        delAnuncio('pro-599')
+        porConsulta({ cobros: [row()] })
+        // Termina a las 22:30 del 20-dic en Monterrey (04:30Z del 21): en CDMX/Monterrey sigue siendo el 20.
+        const finS = Math.floor(new Date('2026-12-21T04:30:00Z').getTime() / 1000)
+        mockRetrieve.mockResolvedValue({ ...pruebaSinCobro(8), current_period_end: finS, current_period_start: finS - 30 * 86400 })
+        jest.useFakeTimers({ now: new Date('2026-12-13T15:00:00Z'), doNotFake: FAKE_SOLO_DATE })
+        await new PlanRenewalReminderJob().runNow()
+        jest.useRealTimers()
+        expect(sendSpy.mock.calls[0][0].text).toContain('20 de diciembre de 2026')
+      })
+
+      it('el dueño apagó sus avisos: el interno sale igual en el primer aviso', async () => {
+        delAnuncio('pro-599')
+        porTipo({ SUBSCRIPTION_CANCELLED: { enabled: false, channels: ['IN_APP', 'EMAIL'] } })
+        await correr()
+        expect(trialFreeSpy).not.toHaveBeenCalled()
+        expect(sendSpy).toHaveBeenCalledTimes(1)
+      })
+
+      describe('segundo aviso (día anterior)', () => {
+        const FAKE_NOW = new Date('2026-12-04T15:00:00Z') // 09:00 CDMX; el fin cae en 12 h
+        const segundo = async (sello: Date) => {
+          jest.useFakeTimers({ now: FAKE_NOW, doNotFake: FAKE_SOLO_DATE })
+          try {
+            porConsulta({ cobros: [row({ freeTrialNoticeFor: sello })] })
+            mockRetrieve.mockResolvedValue(pruebaSinCobro(0.5))
+            await new PlanRenewalReminderJob().runNow()
+          } finally {
+            jest.useRealTimers()
+          }
+        }
+        it('el primero salió ya con el interno (sello posterior a INTERNO_DESDE) → no se repite', async () => {
+          delAnuncio('pro-599')
+          await segundo(new Date('2026-12-03T02:00:00Z'))
+          expect(trialFreeSpy).toHaveBeenCalledTimes(1)
+          expect(sendSpy).not.toHaveBeenCalled()
+        })
+        it('el primero salió antes de esta función (sello anterior) → el interno sale en el segundo', async () => {
+          delAnuncio('pro-599')
+          await segundo(new Date('2026-11-28T15:00:00Z'))
+          expect(trialFreeSpy).toHaveBeenCalledTimes(1)
+          expect(sendSpy).toHaveBeenCalledTimes(1)
+        })
       })
     })
 

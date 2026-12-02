@@ -6,6 +6,7 @@
 import emailService from '@/services/email.service'
 import logger from '@/config/logger'
 import { getDestinatariosDelAlta } from '@/services/superadmin/platformSettings.service'
+import { zonaValida } from '@/utils/datetime'
 import prisma from '@/utils/prismaClient'
 import { escapeHtml } from '@/controllers/public/publicHtml'
 
@@ -73,6 +74,8 @@ export async function avisarAlEquipoPruebaPorVencer(d: {
   email: string | null
   telefono: string | null
   finDePrueba: Date
+  /** Zona del negocio para la fecha; por defecto CDMX. */
+  timeZone?: string
   oferta: OfertaDeAnuncio
 }): Promise<void> {
   try {
@@ -85,7 +88,7 @@ export async function avisarAlEquipoPruebaPorVencer(d: {
       year: 'numeric',
       month: 'long',
       day: 'numeric',
-      timeZone: 'America/Mexico_City',
+      timeZone: zonaValida(d.timeZone),
     })
     const subject = `A ${d.venueName} casi se le vence la prueba: contáctalo`
     const filas: [string, string][] = [
@@ -102,7 +105,7 @@ export async function avisarAlEquipoPruebaPorVencer(d: {
       filas.map(([k, v]) => `<p style="margin:0 0 6px 0;">${escapeHtml(k)}: <strong>${escapeHtml(v)}</strong></p>`).join('') +
       `<p>${escapeHtml(linea)}</p>`
     const fecha = d.finDePrueba.toISOString().slice(0, 10)
-    // Una sola vez por negocio y fecha de fin (24 h de la llave en el proveedor + el sello del aviso al cliente).
+    // Resend recuerda la llave ~24 h; el candado real de «una sola vez» es el sello del aviso al cliente (el job manda esto después).
     const idempotencyKey = `aviso-anuncio:${d.venueId}:${fecha}`
     for (const to of destinatarios) {
       await emailService.sendEmail({ to, subject, html, text, idempotencyKey: `${idempotencyKey}:${to}` })
