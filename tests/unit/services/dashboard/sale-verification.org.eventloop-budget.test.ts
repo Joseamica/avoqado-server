@@ -121,6 +121,46 @@ describe('presupuesto de event loop — ninguna agregación retiene el hilo', ()
     expect(maxBlockMs).toBeLessThan(EVENT_LOOP_BUDGET_MS)
   })
 
+  it('ventas por supervisor con ~45× los grupos de hoy y una plantilla grande tampoco lo rompen', async () => {
+    // 1-dic-2026: la atribución por quien vendió agrupa por tienda × persona × semana (medido en prod: 1,085
+    // grupos). El supervisor de cada par persona–tienda se calcula una vez.
+    // 2,500 pares persona–tienda distintos × 20 semanas = 50,000 grupos SIN repetir llave (Codex r2 #2: antes eran 500 pares).
+    const grupos = Array.from({ length: 50_000 }, (_, i) => {
+      const par = i % 2_500
+      const semana = Math.floor(i / 2_500) + 1
+      return {
+        venue_id: `v${par % 100}`,
+        staff_id: `s${par}`,
+        first_name: 'Ana',
+        last_name: 'López',
+        venue_name: `BAE ${par % 100}`,
+        week: `W${String(semana).padStart(2, '0')}`,
+        month: `2026-${String(Math.ceil(semana / 4.4)).padStart(2, '0')}`,
+        count: BigInt(1),
+      }
+    })
+    const plantilla = [
+      ...Array.from({ length: 100 }, (_, v) => ({
+        venueId: `v${v}`,
+        role: 'MANAGER',
+        staff: { id: `m${v % 10}`, firstName: 'Sup', lastName: `${v % 10}` },
+      })),
+      ...Array.from({ length: 2_500 }, (_, s) => ({
+        venueId: `v${(s + 1) % 100}`,
+        role: 'WAITER',
+        staff: { id: `s${s}`, firstName: 'Ana', lastName: 'López' },
+      })),
+    ]
+    ;(prisma.$queryRaw as jest.Mock).mockResolvedValue(grupos)
+    ;(prisma.staffVenue.findMany as jest.Mock).mockResolvedValue(plantilla)
+
+    const reportes: Array<() => Promise<unknown>> = [() => getSalesBySupervisor(ORG_ID, {}), () => getSalesByPromoterWeekly(ORG_ID, {})]
+    for (const fn of reportes) {
+      const { maxBlockMs } = await measureEventLoopBlock(fn)
+      expect(maxBlockMs).toBeLessThan(EVENT_LOOP_BUDGET_MS)
+    }
+  })
+
   it('ninguna agregación lee filas crudas — todas agrupan en Postgres', async () => {
     for (const [, fn] of agregaciones) await fn()
     expect(prisma.saleVerification.findMany).not.toHaveBeenCalled()
