@@ -148,12 +148,13 @@ export async function sembrarCobro(input: CobroInput) {
 
 /** Borra lo que la siembra y los reembolsos dejan colgando del venue, antes del teardown compartido. */
 export async function limpiarVenue(venueId: string) {
-  await prisma.activityLog.deleteMany({ where: { venueId } }).catch(() => undefined)
-  await prisma.paymentEffect.deleteMany({ where: { payment: { venueId } } }).catch(() => undefined)
-  await prisma.payment.deleteMany({ where: { venueId } }).catch(() => undefined)
-  await prisma.shift.deleteMany({ where: { venueId } }).catch(() => undefined)
-  await prisma.orderItem.deleteMany({ where: { order: { venueId } } }).catch(() => undefined)
-  await prisma.order.deleteMany({ where: { venueId } }).catch(() => undefined)
-  await prisma.venueTenderTypeRevision.deleteMany({ where: { venueId } }).catch(() => undefined)
-  await prisma.venueTenderType.deleteMany({ where: { venueId } }).catch(() => undefined)
+  if (!venueId) return // sin sucursal no se borra nada: Prisma ignora un filtro undefined y vaciaría las tablas
+  await prisma.activityLog.deleteMany({ where: { venueId } })
+  await prisma.paymentEffect.deleteMany({ where: { payment: { venueId } } })
+  await prisma.payment.deleteMany({ where: { venueId } })
+  await prisma.shift.deleteMany({ where: { venueId } })
+  await prisma.orderItem.deleteMany({ where: { order: { venueId } } })
+  await prisma.order.deleteMany({ where: { venueId } })
+  await prisma.venueTenderTypeRevision.deleteMany({ where: { venueId } })
+  await prisma.venueTenderType.deleteMany({ where: { venueId } })
 }

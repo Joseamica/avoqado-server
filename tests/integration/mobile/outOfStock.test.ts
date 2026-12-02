@@ -182,32 +182,30 @@ describe('«No tengo este artículo» desde el KDS (Tarea 14)', () => {
   afterEach(() => jest.restoreAllMocks())
 
   afterAll(async () => {
-    try {
-      const venues = [venueId, venueIdOtro]
-      const ids = (await prisma.order.findMany({ where: { venueId: { in: venues } }, select: { id: true } })).map(o => o.id)
-      const pagos = (await prisma.payment.findMany({ where: { venueId: { in: venues } }, select: { id: true } })).map(p => p.id)
-      await prisma.deliveryLineAction.deleteMany({ where: { venueId: { in: venues } } })
-      await prisma.activityLog.deleteMany({ where: { venueId: { in: venues } } })
-      await prisma.venueTransaction.deleteMany({ where: { venueId: { in: venues } } })
-      await prisma.paymentEffect.deleteMany({ where: { paymentId: { in: pagos } } })
-      await prisma.paymentAllocation.deleteMany({ where: { paymentId: { in: pagos } } })
-      await prisma.payment.deleteMany({ where: { venueId: { in: venues } } })
-      await prisma.orderItemModifier.deleteMany({ where: { orderItem: { orderId: { in: ids } } } })
-      await prisma.kdsOrder.deleteMany({ where: { venueId: { in: venues } } })
-      await prisma.orderItem.deleteMany({ where: { orderId: { in: ids } } })
-      await prisma.order.deleteMany({ where: { venueId: { in: venues } } })
-      await prisma.deliveryChannelLink.deleteMany({ where: { venueId } })
-      await prisma.venueTenderTypeRevision.deleteMany({ where: { venueId: { in: venues } } })
-      await prisma.venueTenderType.deleteMany({ where: { venueId: { in: venues } } })
-      await prisma.product.deleteMany({ where: { venueId: { in: venues } } })
-      await prisma.menuCategory.deleteMany({ where: { venueId: { in: venues } } })
-      await prisma.staffVenue.deleteMany({ where: { staffId: { in: [staffId, viewerId] } } })
-      await prisma.venue.deleteMany({ where: { id: { in: venues } } })
-      await prisma.organization.deleteMany({ where: { id: orgId } })
-      await prisma.staff.deleteMany({ where: { id: { in: [staffId, viewerId] } } })
-    } catch {
-      /* fixtures */
-    }
+    // Si beforeAll no llegó a crear sus ids, no se borra nada: Prisma ignora un filtro undefined y vaciaría la tabla.
+    if (!orgId || !venueId) return
+    const venues = [venueId, venueIdOtro]
+    const ids = (await prisma.order.findMany({ where: { venueId: { in: venues } }, select: { id: true } })).map(o => o.id)
+    const pagos = (await prisma.payment.findMany({ where: { venueId: { in: venues } }, select: { id: true } })).map(p => p.id)
+    await prisma.deliveryLineAction.deleteMany({ where: { venueId: { in: venues } } })
+    await prisma.activityLog.deleteMany({ where: { venueId: { in: venues } } })
+    await prisma.venueTransaction.deleteMany({ where: { venueId: { in: venues } } })
+    await prisma.paymentEffect.deleteMany({ where: { paymentId: { in: pagos } } })
+    await prisma.paymentAllocation.deleteMany({ where: { paymentId: { in: pagos } } })
+    await prisma.payment.deleteMany({ where: { venueId: { in: venues } } })
+    await prisma.orderItemModifier.deleteMany({ where: { orderItem: { orderId: { in: ids } } } })
+    await prisma.kdsOrder.deleteMany({ where: { venueId: { in: venues } } })
+    await prisma.orderItem.deleteMany({ where: { orderId: { in: ids } } })
+    await prisma.order.deleteMany({ where: { venueId: { in: venues } } })
+    await prisma.deliveryChannelLink.deleteMany({ where: { venueId } })
+    await prisma.venueTenderTypeRevision.deleteMany({ where: { venueId: { in: venues } } })
+    await prisma.venueTenderType.deleteMany({ where: { venueId: { in: venues } } })
+    await prisma.product.deleteMany({ where: { venueId: { in: venues } } })
+    await prisma.menuCategory.deleteMany({ where: { venueId: { in: venues } } })
+    await prisma.staffVenue.deleteMany({ where: { staffId: { in: [staffId, viewerId] } } })
+    await prisma.venue.deleteMany({ where: { id: { in: venues } } })
+    await prisma.organization.deleteMany({ where: { id: orgId } })
+    await prisma.staff.deleteMany({ where: { id: { in: [staffId, viewerId] } } })
   })
 
   // ── Precondiciones, en el ORDEN exacto del spec §3.3 (pasos 1 y 3) ─────────────────────────

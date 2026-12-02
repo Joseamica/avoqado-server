@@ -54,9 +54,11 @@ describe('autoPosting — REFUND de reparto con fiscalByRateCents', () => {
   })
 
   afterAll(async () => {
-    await prisma.journalEntry.deleteMany({ where: { organizationId, rfc } }).catch(() => undefined)
-    await prisma.accountMapping.deleteMany({ where: { organizationId, rfc } }).catch(() => undefined)
-    await prisma.ledgerAccount.deleteMany({ where: { organizationId, rfc } }).catch(() => undefined)
+    // Si beforeAll no llegó a crear sus ids, no se borra nada: Prisma ignora un filtro undefined y vaciaría la tabla.
+    if (!organizationId || !rfc || !venueId) return
+    await prisma.journalEntry.deleteMany({ where: { organizationId, rfc } })
+    await prisma.accountMapping.deleteMany({ where: { organizationId, rfc } })
+    await prisma.ledgerAccount.deleteMany({ where: { organizationId, rfc } })
     await limpiarVenue(venueId)
     await teardownTestData().catch(() => undefined)
   })

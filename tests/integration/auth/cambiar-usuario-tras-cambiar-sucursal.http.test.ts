@@ -59,16 +59,12 @@ beforeAll(async () => {
 afterAll(async () => {
   // Sin venues no se creó nada de este archivo: ningún deleteMany corre con filtros vacíos.
   if (!venueA) return
-  try {
-    const personas = [duenoId, gerenteId].filter(Boolean)
-    await prisma.session.deleteMany({ where: { staffId: { in: personas } } }) // sus RefreshGrant caen en cascada
-    await prisma.staffVenue.deleteMany({ where: { staffId: { in: personas } } })
-    await prisma.staff.deleteMany({ where: { id: { in: personas } } })
-    await prisma.venue.deleteMany({ where: { id: { in: [venueA, venueB].filter(Boolean) } } })
-    if (orgId) await prisma.organization.deleteMany({ where: { id: orgId } })
-  } catch {
-    /* fixtures */
-  }
+  const personas = [duenoId, gerenteId].filter(Boolean)
+  await prisma.session.deleteMany({ where: { staffId: { in: personas } } }) // sus RefreshGrant caen en cascada
+  await prisma.staffVenue.deleteMany({ where: { staffId: { in: personas } } })
+  await prisma.staff.deleteMany({ where: { id: { in: personas } } })
+  await prisma.venue.deleteMany({ where: { id: { in: [venueA, venueB].filter(Boolean) } } })
+  if (orgId) await prisma.organization.deleteMany({ where: { id: orgId } })
   await new Promise<void>(listo => server.close(() => listo()))
 })
 

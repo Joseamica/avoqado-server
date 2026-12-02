@@ -46,15 +46,13 @@ describe('resolución item de Uber → Product (durable)', () => {
   })
 
   afterAll(async () => {
-    try {
-      await prisma.product.deleteMany({ where: { venueId: { in: [venueId, otroVenueId] } } })
-      await prisma.menuCategory.deleteMany({ where: { venueId: { in: [venueId, otroVenueId] } } })
-      await prisma.shift.deleteMany({ where: { venueId: { in: [venueId, otroVenueId] } } })
-      await prisma.venue.deleteMany({ where: { id: { in: [venueId, otroVenueId] } } })
-      await prisma.organization.deleteMany({ where: { id: orgId } })
-    } catch {
-      /* fixtures */
-    }
+    // Si beforeAll no llegó a crear sus ids, no se borra nada: Prisma ignora un filtro undefined y vaciaría la tabla.
+    if (!orgId) return
+    await prisma.product.deleteMany({ where: { venueId: { in: [venueId, otroVenueId] } } })
+    await prisma.menuCategory.deleteMany({ where: { venueId: { in: [venueId, otroVenueId] } } })
+    await prisma.shift.deleteMany({ where: { venueId: { in: [venueId, otroVenueId] } } })
+    await prisma.venue.deleteMany({ where: { id: { in: [venueId, otroVenueId] } } })
+    await prisma.organization.deleteMany({ where: { id: orgId } })
   })
 
   it('1º por externalId (UBER_EATS:{item_id}) — el camino cuando Avoqado publicó el menú', async () => {

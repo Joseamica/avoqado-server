@@ -132,9 +132,9 @@ afterAll(async () => {
     await s2.cleanup().catch(error => console.warn('lectoresDeSaldo: la limpieza del segundo negocio no terminó', String(error)))
   }
   if (s) {
-    await prisma.journalEntry.deleteMany({ where: { organizationId: s.organizationId, rfc } }).catch(() => undefined)
-    await prisma.accountMapping.deleteMany({ where: { organizationId: s.organizationId, rfc } }).catch(() => undefined)
-    await prisma.ledgerAccount.deleteMany({ where: { organizationId: s.organizationId, rfc } }).catch(() => undefined)
+    await prisma.journalEntry.deleteMany({ where: { organizationId: s.organizationId, rfc } })
+    await prisma.accountMapping.deleteMany({ where: { organizationId: s.organizationId, rfc } })
+    await prisma.ledgerAccount.deleteMany({ where: { organizationId: s.organizationId, rfc } })
     await prisma.transactionCost.deleteMany({ where: { payment: { venueId: s.venueId } } })
     await s.cleanup()
   }
