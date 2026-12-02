@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-02T16:25:44.482Z",
-  "approvedHash": "8c076f31af6379afc38c7d4dc46883425e032be722c34956d04f7a1557cc7fb3",
+  "approvedAt": "2026-12-02T18:08:52.700Z",
+  "approvedHash": "f283947ff92033f7f4f0848d60b96d68cb376b2c41085a9e00978c4df6fe769e",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -68,7 +68,7 @@
       ]
     },
     "android/clientes/pantalla-del-cliente": {
-      "sha256": "c9bc857efc913b1e47f15f720c626a1e6d73cfc968d52c41e503e9b02dd42787",
+      "sha256": "f7d934e1c79e42ea4d6bb61370a04db3e1fd96e1543664bc7aac9debbaecf910",
       "requiredPermissions": []
     },
     "android/cobro/agregar-propina": {
@@ -127,7 +127,7 @@
       ]
     },
     "android/impresoras/agregar-y-probar-impresora": {
-      "sha256": "32ffddb1d3dfd09b9674355b62c861eedbed8498d083f99176ac7873b99bb80c",
+      "sha256": "43ed55a4dc729f5703127e48149c38d0214847ac2d6ff3a515aed90cbed5caf6",
       "requiredPermissions": []
     },
     "android/impresoras/la-comanda-no-sale": {
@@ -1414,7 +1414,7 @@
       ]
     },
     "windows/clientes/pantalla-del-cliente": {
-      "sha256": "f9e008c29cffca676d6e4d6c1992451b47dbb3f4576ebc07a6fa37ab1c093052",
+      "sha256": "ceea6456f097eff1e01210abaef0a02ad5df98b0064b7f9bcbc3832e22605c4e",
       "requiredPermissions": []
     },
     "windows/cobro/agregar-propina": {
@@ -1473,7 +1473,7 @@
       ]
     },
     "windows/impresoras/agregar-y-probar-impresora": {
-      "sha256": "899913ff39052d8a88ca899843707c982efb86c16b03aca2aacc519dcbcdaf03",
+      "sha256": "7310d9b212203366ff22fa1d014e6531a384987e0b173bc2817ff118e0e415dc",
       "requiredPermissions": []
     },
     "windows/impresoras/la-comanda-no-sale": {

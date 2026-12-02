@@ -83,30 +83,28 @@ describe('applyLineRemoval (Tarea 12)', () => {
   })
 
   afterAll(async () => {
-    try {
-      const orders = await prisma.order.findMany({ where: { venueId }, select: { id: true } })
-      const ids = orders.map(o => o.id)
-      await prisma.deliveryLineAction.deleteMany({ where: { venueId } })
-      await prisma.activityLog.deleteMany({ where: { venueId } })
-      await prisma.paymentAllocation.deleteMany({
-        where: { paymentId: { in: (await prisma.payment.findMany({ where: { venueId }, select: { id: true } })).map(p => p.id) } },
-      })
-      await prisma.payment.deleteMany({ where: { venueId } })
-      await prisma.orderItemModifier.deleteMany({ where: { orderItem: { orderId: { in: ids } } } })
-      await prisma.orderItem.deleteMany({ where: { orderId: { in: ids } } })
-      await prisma.order.deleteMany({ where: { venueId } })
-      await prisma.kdsOrder.deleteMany({ where: { venueId } })
-      await prisma.deliveryChannelLink.deleteMany({ where: { venueId } })
-      await prisma.venueTenderTypeRevision.deleteMany({ where: { venueId } })
-      await prisma.venueTenderType.deleteMany({ where: { venueId } })
-      await prisma.product.deleteMany({ where: { venueId } })
-      await prisma.menuCategory.deleteMany({ where: { venueId } })
-      await prisma.shift.deleteMany({ where: { venueId } })
-      await prisma.venue.deleteMany({ where: { id: venueId } })
-      await prisma.organization.deleteMany({ where: { id: orgId } })
-    } catch {
-      /* fixtures */
-    }
+    // Si beforeAll no llegó a crear sus ids, no se borra nada: Prisma ignora un filtro undefined y vaciaría la tabla.
+    if (!orgId || !venueId) return
+    const orders = await prisma.order.findMany({ where: { venueId }, select: { id: true } })
+    const ids = orders.map(o => o.id)
+    await prisma.deliveryLineAction.deleteMany({ where: { venueId } })
+    await prisma.activityLog.deleteMany({ where: { venueId } })
+    await prisma.paymentAllocation.deleteMany({
+      where: { paymentId: { in: (await prisma.payment.findMany({ where: { venueId }, select: { id: true } })).map(p => p.id) } },
+    })
+    await prisma.payment.deleteMany({ where: { venueId } })
+    await prisma.orderItemModifier.deleteMany({ where: { orderItem: { orderId: { in: ids } } } })
+    await prisma.orderItem.deleteMany({ where: { orderId: { in: ids } } })
+    await prisma.order.deleteMany({ where: { venueId } })
+    await prisma.kdsOrder.deleteMany({ where: { venueId } })
+    await prisma.deliveryChannelLink.deleteMany({ where: { venueId } })
+    await prisma.venueTenderTypeRevision.deleteMany({ where: { venueId } })
+    await prisma.venueTenderType.deleteMany({ where: { venueId } })
+    await prisma.product.deleteMany({ where: { venueId } })
+    await prisma.menuCategory.deleteMany({ where: { venueId } })
+    await prisma.shift.deleteMany({ where: { venueId } })
+    await prisma.venue.deleteMany({ where: { id: venueId } })
+    await prisma.organization.deleteMany({ where: { id: orgId } })
   })
 
   it('marca el OrderItem y TODAS las comandas del pedido con prefijo RETIRADO, y confirma la acción', async () => {

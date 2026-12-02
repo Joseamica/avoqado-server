@@ -1,9 +1,45 @@
 {
   "pagina": "windows/clientes/pantalla-del-cliente",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "174446aab52e6af5b61a16a4350e46b453f06cba",
-  "version": "2.25.64-escritorio",
+  "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627",
+  "version": "rama feat/ajustes-en-dos-columnas en 40748df7 (árbol 2.25.65-escritorio, sin publicar; sale en 2.25.66 o después)",
   "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
+      "linea": 818,
+      "cita": "label = \"Ajustes\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
+      "linea": 820,
+      "cita": "onClick = { abrirAjustes(null) },"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt",
+      "linea": 118,
+      "cita": "seccion = SeccionDeAjustes.HARDWARE,"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt",
+      "linea": 119,
+      "cita": "titulo = \"Pantalla del cliente\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt",
+      "linea": 123,
+      "cita": "valor = if (ctx.pantallaDelClienteDetectada) \"Detectada\" else \"No detectada\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDeAjustes.kt",
+      "linea": 18,
+      "cita": "HARDWARE(GrupoDelPanel.OPERACION.titulo),"
+    },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/domain/EnElPanelWeb.kt",
@@ -12,26 +48,44 @@
     },
     {
       "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/AjustesScreen.kt",
+      "linea": 471,
+      "cita": "placeholder = \"Buscar ajustes\","
+    },
+    {
+      "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 2002,
+      "linea": 576,
+      "cita": "title = SeccionDeAjustes.HARDWARE.titulo,"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
+      "linea": 587,
       "cita": "label = \"Pantalla del cliente\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 2003,
+      "linea": 588,
       "cita": "subtitle = if (customerDisplayDetected) \"Detectada\" else \"No detectada\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
+      "linea": 589,
+      "cita": "onClick = { abrirAjustes(IdsDeAjustes.PANTALLA_DEL_CLIENTE) },"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/presentation/CustomerDisplaySheet.kt",
-      "linea": 118,
+      "linea": 116,
       "cita": "text = \"El cliente elige propina y calificación\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/presentation/CustomerDisplaySheet.kt",
-      "linea": 123,
+      "linea": 121,
       "cita": "\"El cajero verá una espera mientras el cliente decide.\","
     },
     {
@@ -43,19 +97,25 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/customerdisplay/CustomerDisplayScreen.kt",
-      "linea": 964,
-      "cita": "(1..5).forEach { star ->"
+      "linea": 966,
+      "cita": "EstrellasDeCalificacion("
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/EstrellasDeCalificacion.kt",
+      "linea": 81,
+      "cita": "(1..5).forEach { n ->"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/customerdisplay/CustomerDisplayScreen.kt",
-      "linea": 992,
+      "linea": 994,
       "cita": "text = \"¿Deseas dejar propina?\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/customerdisplay/CustomerDisplayScreen.kt",
-      "linea": 1050,
+      "linea": 1052,
       "cita": "text = \"Sin propina\","
     },
     {
@@ -79,13 +139,13 @@
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/presentation/CustomerDisplaySheet.kt",
-      "linea": 184,
+      "linea": 182,
       "cita": "text = \"Invertir pantallas\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/presentation/CustomerDisplaySheet.kt",
-      "linea": 235,
+      "linea": 233,
       "cita": "\"El cliente ve la pantalla grande y el cajero trabaja en la chica.\""
     }
   ],
@@ -106,67 +166,67 @@
     {
       "ruta": "Al final: Gracias por tu compra",
       "archivo": "app/src/main/java/com/avoqado/pos/customerdisplay/CustomerDisplayScreen.kt",
-      "linea": 1167
+      "linea": 1169
     },
     {
       "ruta": "Kiosco de check-in",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/presentation/CustomerDisplaySheet.kt",
-      "linea": 148
+      "linea": 146
     },
     {
       "ruta": "Problema: la coach checa con «Coach» del kiosco (guía de checar en el kiosco)",
       "archivo": "app/src/main/java/com/avoqado/pos/kiosk/presentation/KioskScreen.kt",
-      "linea": 617
+      "linea": 618
     },
     {
       "ruta": "Problema: «Comprar paquete» al pie del kiosco",
       "archivo": "app/src/main/java/com/avoqado/pos/kiosk/presentation/KioskScreen.kt",
-      "linea": 411
+      "linea": 412
     },
     {
       "ruta": "Problema: la compra pide el teléfono",
       "archivo": "app/src/main/java/com/avoqado/pos/kiosk/presentation/KioskSelfServiceScreens.kt",
-      "linea": 139
+      "linea": 145
     },
     {
       "ruta": "Problema: «Escanea para pagar»",
       "archivo": "app/src/main/java/com/avoqado/pos/kiosk/presentation/KioskSelfServiceScreens.kt",
-      "linea": 492
+      "linea": 535
     },
     {
       "ruta": "Problema: «Compra confirmada» en el kiosco",
       "archivo": "app/src/main/java/com/avoqado/pos/kiosk/presentation/KioskSelfServiceScreens.kt",
-      "linea": 523
+      "linea": 566
     },
     {
       "ruta": "Problema: «Compra confirmada»: el paquete",
       "archivo": "app/src/main/java/com/avoqado/pos/kiosk/presentation/KioskSelfServiceScreens.kt",
-      "linea": 526
+      "linea": 569
     },
     {
       "ruta": "Problema: «Compra confirmada»: «Folio …»",
       "archivo": "app/src/main/java/com/avoqado/pos/kiosk/presentation/KioskSelfServiceScreens.kt",
-      "linea": 535
+      "linea": 578
     },
     {
       "ruta": "Problema: «Compra confirmada»: las clases",
       "archivo": "app/src/main/java/com/avoqado/pos/kiosk/presentation/KioskSelfServiceScreens.kt",
-      "linea": 537
+      "linea": 580
     },
     {
       "ruta": "Problema: «Compra confirmada»: la vigencia",
       "archivo": "app/src/main/java/com/avoqado/pos/kiosk/presentation/KioskSelfServiceScreens.kt",
-      "linea": 539
+      "linea": 582
     },
     {
       "ruta": "Problema: «Compra confirmada»: el total",
       "archivo": "app/src/main/java/com/avoqado/pos/kiosk/presentation/KioskSelfServiceScreens.kt",
-      "linea": 542
+      "linea": 585
     },
     {
       "ruta": "Problema: «Compra confirmada»: el botón «Listo»",
       "archivo": "app/src/main/java/com/avoqado/pos/kiosk/presentation/KioskSelfServiceScreens.kt",
-      "linea": 566
+      "linea": 609
     },
     {
       "ruta": "Problema: «Listo» regresa al inicio del kiosco",
@@ -176,7 +236,7 @@
     {
       "ruta": "Problema: «Compra confirmada» se va sola a los 20 s",
       "archivo": "app/src/main/java/com/avoqado/pos/kiosk/domain/KioskState.kt",
-      "linea": 374
+      "linea": 384
     }
   ],
   "aparato": {

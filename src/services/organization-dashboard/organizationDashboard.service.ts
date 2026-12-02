@@ -3306,7 +3306,7 @@ class OrganizationDashboardService {
     const end = new Date(endDateStr)
     const diffDays = Math.ceil((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24))
     if (diffDays > 90) {
-      throw new Error('Date range cannot exceed 90 days')
+      throw new BadRequestError('El rango no puede pasar de 90 días')
     }
 
     const { staffVenues, venueSettingsMap, orgAttendanceConfig } = await this.getHeatmapScope(
@@ -3440,7 +3440,7 @@ class OrganizationDashboardService {
     const end = new Date(endDateStr)
     const diffDays = Math.ceil((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24))
     if (diffDays > 90) {
-      throw new Error('Date range cannot exceed 90 days')
+      throw new BadRequestError('El rango no puede pasar de 90 días')
     }
 
     const { staffVenues } = await this.getHeatmapScope(orgId, requestingRole, requestingStaffId, filterVenueId)

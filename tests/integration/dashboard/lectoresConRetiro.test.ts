@@ -138,12 +138,14 @@ describe('lectores con un renglón retirado por el proveedor', () => {
   })
 
   afterAll(async () => {
-    await prisma.journalEntry.deleteMany({ where: { organizationId, rfc } }).catch(() => undefined)
-    await prisma.accountMapping.deleteMany({ where: { organizationId, rfc } }).catch(() => undefined)
-    await prisma.ledgerAccount.deleteMany({ where: { organizationId, rfc } }).catch(() => undefined)
+    // Si beforeAll no llegó a crear sus ids, no se borra nada: Prisma ignora un filtro undefined y vaciaría la tabla.
+    if (!organizationId || !rfc || !venueId) return
+    await prisma.journalEntry.deleteMany({ where: { organizationId, rfc } })
+    await prisma.accountMapping.deleteMany({ where: { organizationId, rfc } })
+    await prisma.ledgerAccount.deleteMany({ where: { organizationId, rfc } })
     await limpiarVenue(venueId)
-    await prisma.promotion.deleteMany({ where: { venueId } }).catch(() => undefined)
-    await teardownTestData().catch(() => undefined)
+    await prisma.promotion.deleteMany({ where: { venueId } })
+    await teardownTestData()
   })
 
   it('el reporte de tender suma la compensacion del proveedor con signo; el conteo es de cobros', async () => {

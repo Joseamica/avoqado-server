@@ -98,9 +98,9 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (!venueId) return
-  await prisma.journalEntry.deleteMany({ where: { organizationId, rfc } }).catch(() => undefined)
-  await prisma.accountMapping.deleteMany({ where: { organizationId, rfc } }).catch(() => undefined)
-  await prisma.ledgerAccount.deleteMany({ where: { organizationId, rfc } }).catch(() => undefined)
+  await prisma.journalEntry.deleteMany({ where: { organizationId, rfc } })
+  await prisma.accountMapping.deleteMany({ where: { organizationId, rfc } })
+  await prisma.ledgerAccount.deleteMany({ where: { organizationId, rfc } })
   await limpiarNegocioDePrueba(venueId)
 })
 
@@ -305,9 +305,9 @@ describe('B4 r1 (fix 3) · WHERE_PAGO_CONTABILIZABLE = lo que el motor admite ·
 
   afterAll(async () => {
     if (!v2) return
-    await prisma.journalEntry.deleteMany({ where: { organizationId: org2, rfc: rfc2 } }).catch(() => undefined)
-    await prisma.accountMapping.deleteMany({ where: { organizationId: org2, rfc: rfc2 } }).catch(() => undefined)
-    await prisma.ledgerAccount.deleteMany({ where: { organizationId: org2, rfc: rfc2 } }).catch(() => undefined)
+    await prisma.journalEntry.deleteMany({ where: { organizationId: org2, rfc: rfc2 } })
+    await prisma.accountMapping.deleteMany({ where: { organizationId: org2, rfc: rfc2 } })
+    await prisma.ledgerAccount.deleteMany({ where: { organizationId: org2, rfc: rfc2 } })
     await limpiarNegocioDePrueba(v2)
   })
 

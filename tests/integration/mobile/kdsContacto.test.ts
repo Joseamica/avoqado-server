@@ -80,26 +80,32 @@ describe('el KDS entrega el contacto del cliente (Tarea 4)', () => {
   })
 
   afterAll(async () => {
-    try {
-      const orders = await prisma.order.findMany({ where: { venueId }, select: { id: true } })
-      const ids = orders.map(o => o.id)
-      await prisma.orderItem.deleteMany({ where: { orderId: { in: ids } } })
-      await prisma.order.deleteMany({ where: { venueId } })
-      // KdsOrder tiene FK a Venue: si no se borra, el deleteMany de venue de abajo truena.
-      await prisma.kdsOrder.deleteMany({ where: { venueId } })
-      await prisma.printStation.deleteMany({ where: { venueId } })
-      await prisma.deliveryChannelLink.deleteMany({ where: { venueId } })
-      await prisma.venueTenderTypeRevision.deleteMany({ where: { venueId } })
-      await prisma.venueTenderType.deleteMany({ where: { venueId } })
-      await prisma.product.deleteMany({ where: { venueId } })
-      await prisma.menuCategory.deleteMany({ where: { venueId } })
-      await prisma.staffVenue.deleteMany({ where: { venueId } })
-      await prisma.venue.deleteMany({ where: { id: venueId } })
-      await prisma.organization.deleteMany({ where: { id: orgId } })
-      await prisma.staff.deleteMany({ where: { id: staffId } })
-    } catch {
-      /* fixtures */
-    }
+    // Si beforeAll no llegó a crear sus ids, no se borra nada: Prisma ignora un filtro undefined y vaciaría la tabla.
+    if (!orgId || !staffId || !venueId) return
+    const orders = await prisma.order.findMany({ where: { venueId }, select: { id: true } })
+    const ids = orders.map(o => o.id)
+    // El pedido de la plataforma ya viene pagado: su pago amarra la orden (PaymentAllocation), así que sale antes.
+    const pagos = (await prisma.payment.findMany({ where: { venueId }, select: { id: true } })).map(p => p.id)
+    await prisma.activityLog.deleteMany({ where: { venueId } })
+    await prisma.venueTransaction.deleteMany({ where: { venueId } })
+    await prisma.paymentEffect.deleteMany({ where: { paymentId: { in: pagos } } })
+    await prisma.paymentAllocation.deleteMany({ where: { orderId: { in: ids } } })
+    await prisma.payment.deleteMany({ where: { venueId } })
+    await prisma.orderItemModifier.deleteMany({ where: { orderItem: { orderId: { in: ids } } } })
+    await prisma.orderItem.deleteMany({ where: { orderId: { in: ids } } })
+    await prisma.order.deleteMany({ where: { venueId } })
+    // KdsOrder tiene FK a Venue: si no se borra, el deleteMany de venue de abajo truena.
+    await prisma.kdsOrder.deleteMany({ where: { venueId } })
+    await prisma.printStation.deleteMany({ where: { venueId } })
+    await prisma.deliveryChannelLink.deleteMany({ where: { venueId } })
+    await prisma.venueTenderTypeRevision.deleteMany({ where: { venueId } })
+    await prisma.venueTenderType.deleteMany({ where: { venueId } })
+    await prisma.product.deleteMany({ where: { venueId } })
+    await prisma.menuCategory.deleteMany({ where: { venueId } })
+    await prisma.staffVenue.deleteMany({ where: { venueId } })
+    await prisma.venue.deleteMany({ where: { id: venueId } })
+    await prisma.organization.deleteMany({ where: { id: orgId } })
+    await prisma.staff.deleteMany({ where: { id: staffId } })
   })
 
   it('GET /kds/orders devuelve el contacto del cliente de un pedido de reparto', async () => {
