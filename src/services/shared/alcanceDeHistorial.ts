@@ -7,24 +7,20 @@
 // Quién decide es `tienePermisoEnElVenue`, la misma regla que `checkPermission`; el POS no decide nada.
 import { Prisma } from '@prisma/client'
 import { Request } from 'express'
-import logger from '@/config/logger'
 import { tienePermisoEnElVenue } from '@/middlewares/permissionFlag.middleware'
 
 export const PERMISO_HISTORIAL_DE_TODOS = 'orders:read-all'
 
 export type AlcanceDeHistorial = { todo: true } | { todo: false; staffId: string }
 
-/** Falla CERRADO: sin poder resolver el permiso, la persona ve sólo lo suyo. */
+/**
+ * Si el permiso no se puede resolver (falla la base), el error SUBE y la lista no se contesta: la app dice que no cargó.
+ * Antes devolvía «sólo lo suyo», y quien sí tiene el permiso veía una lista recortada o vacía que no se distingue de una buena.
+ * Sigue sin enseñar nada de más: sin respuesta no hay filas.
+ */
 export async function alcanceDeHistorialDeLaPeticion(req: Request, venueId: string): Promise<AlcanceDeHistorial> {
   const staffId: string = (req as any).authContext?.userId
-  try {
-    if (await tienePermisoEnElVenue(req, venueId, PERMISO_HISTORIAL_DE_TODOS)) return { todo: true }
-  } catch (error) {
-    logger.warn('alcanceDeHistorial: no se pudo resolver el permiso, se muestra sólo lo propio', {
-      venueId,
-      error: error instanceof Error ? error.message : String(error),
-    })
-  }
+  if (await tienePermisoEnElVenue(req, venueId, PERMISO_HISTORIAL_DE_TODOS)) return { todo: true }
   return { todo: false, staffId }
 }
 

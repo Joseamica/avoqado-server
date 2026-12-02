@@ -1,4 +1,4 @@
-import { getBasicMetricsData, getBasicMetricsDetailsPage } from '@/services/dashboard/generalStats.dashboard.service'
+import { getBasicMetricsData, getBasicMetricsDetailsPage, getVentasDelInicio } from '@/services/dashboard/generalStats.dashboard.service'
 import { prismaMock } from '@tests/__helpers__/setup'
 
 const mockFetchPaymentsForAnalytics = jest.fn()
@@ -7,6 +7,10 @@ const MINDFORM_VENUE_ID = 'cmisvi38o001fhr2828ygmxi2'
 
 jest.mock('@/services/legacy/mergedPayments.service', () => ({
   fetchPaymentsForAnalytics: (...args: unknown[]) => mockFetchPaymentsForAnalytics(...args),
+}))
+const mockGetSalesSummary = jest.fn()
+jest.mock('@/services/dashboard/sales-summary.dashboard.service', () => ({
+  getSalesSummary: (...args: unknown[]) => mockGetSalesSummary(...args),
 }))
 jest.mock('@/services/legacy/qrPayments.legacy.service', () => ({
   MINDFORM_NEW_VENUE_ID: 'cmisvi38o001fhr2828ygmxi2',
@@ -159,5 +163,52 @@ describe('getBasicMetricsDetailsPage — explicit exports page through all rows'
     expect(prismaMock.payment.findMany).toHaveBeenCalledWith(expect.objectContaining({ take: 2 }))
     expect(mockGetLegacyPayments).toHaveBeenCalledWith(expect.objectContaining({ limit: 2 }))
     expect(mockFetchPaymentsForAnalytics).not.toHaveBeenCalled()
+  })
+})
+
+// Asana 1221065540549451 (dirección B, 1-dic): el desglose del Inicio es su propia petición, con las MISMAS cifras del Resumen.
+describe('getVentasDelInicio — «Ventas netas», brutas, descuentos y devoluciones del Inicio', () => {
+  beforeEach(() => {
+    mockGetSalesSummary.mockReset()
+    ;(prismaMock.venue.findUnique as jest.Mock).mockResolvedValue({ timezone: 'UTC' })
+  })
+
+  it('trae el desglose del Resumen de ventas para el mismo rango y zona del negocio', async () => {
+    mockGetSalesSummary.mockResolvedValue({ summary: { grossSales: 520, discounts: 20, refunds: 0, netSales: 500, tips: 9 } })
+
+    expect(await getVentasDelInicio(VENUE_ID, RANGE)).toEqual({
+      ventas: { grossSales: 520, discounts: 20, refunds: 0, netSales: 500 },
+    })
+    expect(mockGetSalesSummary).toHaveBeenCalledWith(VENUE_ID, {
+      startDate: RANGE.fromDate,
+      endDate: RANGE.toDate,
+      timezone: 'UTC',
+      skipStaffCommissions: true,
+    })
+  })
+
+  it('si al Resumen le faltaron cobros del QR anterior, el desglose sale vacío (no se enseña a medias)', async () => {
+    mockGetSalesSummary.mockResolvedValue({
+      summary: { grossSales: 100, discounts: 0, refunds: 0, netSales: 100 },
+      legacyUnavailable: true,
+    })
+    expect(await getVentasDelInicio(VENUE_ID, RANGE)).toEqual({ ventas: null })
+  })
+
+  it('un negocio que no existe es 404, no un desglose en ceros', async () => {
+    ;(prismaMock.venue.findUnique as jest.Mock).mockResolvedValue(null)
+    await expect(getVentasDelInicio(VENUE_ID, RANGE)).rejects.toThrow(/not found|no existe/i)
+    expect(mockGetSalesSummary).not.toHaveBeenCalled()
+  })
+
+  it('basic-metrics ya no espera al Resumen (cada tarjeta llega por su lado)', async () => {
+    ;(prismaMock.$queryRaw as jest.Mock)
+      .mockReset()
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ total: 0, fiveStar: 0 }])
+    ;(prismaMock.venue.findUnique as jest.Mock).mockResolvedValue({ id: VENUE_ID, timezone: 'UTC' })
+    const data = await getBasicMetricsData(VENUE_ID, { ...RANGE, responseMode: 'aggregated-v1' })
+    expect(mockGetSalesSummary).not.toHaveBeenCalled()
+    expect(data).not.toHaveProperty('ventas')
   })
 })

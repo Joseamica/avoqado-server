@@ -6932,6 +6932,15 @@ router.get(
   generalStatsController.getBasicMetricsDetails,
 )
 
+// Asana 1221065540549451 (dirección B): el desglose de ventas del Inicio, aparte para que nada lo espere.
+router.get(
+  '/venues/:venueId/basic-metrics/ventas',
+  authenticateTokenMiddleware,
+  checkPermission('analytics:read'),
+  validateRequest(z.object({ query: BasicMetricsQuerySchema })),
+  generalStatsController.getVentasDelInicio,
+)
+
 router.get(
   '/venues/:venueId/basic-metrics',
   authenticateTokenMiddleware,
