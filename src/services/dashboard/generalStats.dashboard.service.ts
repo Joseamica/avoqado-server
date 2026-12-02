@@ -20,6 +20,7 @@ import { MINDFORM_NEW_VENUE_ID, forEachLegacyPaymentPage, getLegacyPayments } fr
 import { WHERE_ORDEN_SIN_TARJETAS, sqlOrdenSinTarjetas } from '../giftCards/giftCardMarks'
 import { dondeHoraRealEntre, sqlHoraReal, sqlRangoHoraRealSql } from '../shared/horaRealDelAparato'
 import { getSalesSummary } from './sales-summary.dashboard.service'
+import { getIndicadoresDelTablero } from './indicadoresDelTablero.service'
 import { zonaDelCalculo } from '../../utils/sanitizeTimezone'
 
 /**
@@ -1040,6 +1041,10 @@ export async function getExtendedMetrics(venueId: string, metricType: string, fi
 
     case 'product-analytics':
       return { productProfitability: await generateProductProfitability(venueId, fromDate, toDate) }
+
+    // Las tarjetas de «Gráficas (Home)» que nadie mandaba y salían en 0 (tablero hz:117e7d39:D1).
+    case 'indicadores':
+      return await getIndicadoresDelTablero(venueId, fromDate, toDate)
 
     default:
       throw new NotFoundError(`Metric type '${metricType}' not found`)
