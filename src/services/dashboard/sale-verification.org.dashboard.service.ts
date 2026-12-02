@@ -844,46 +844,70 @@ interface PlantillaDeLaOrg {
 
 /** La plantilla ACTIVA de la organización en UNA consulta: la acota el número de personas, no el de ventas. */
 async function cargarPlantillaDeLaOrg(orgId: string): Promise<PlantillaDeLaOrg> {
+  // Sólo cuentas activas (Codex r1 #1: desactivar a alguien no siempre apaga su asignación a la tienda).
   const filas = await prisma.staffVenue.findMany({
-    where: { active: true, role: { in: ['MANAGER', 'WAITER', 'CASHIER'] }, venue: { organizationId: orgId } },
+    where: {
+      active: true,
+      role: { in: ['MANAGER', 'WAITER', 'CASHIER'] },
+      staff: { active: true },
+      venue: { organizationId: orgId },
+    },
     orderBy: { staffId: 'asc' },
-    select: { venueId: true, role: true, staff: { select: { id: true, firstName: true, lastName: true } } },
+    select: {
+      venueId: true,
+      role: true,
+      staff: { select: { id: true, firstName: true, lastName: true } },
+      venue: { select: { status: true } },
+    },
   })
 
-  const supervisorByVenue = new Map<string, Supervisor>()
-  const supervisoresPorId = new Map<string, Supervisor>()
-  const tiendasDe = new Map<string, string[]>()
+  // Por tienda, TODOS sus MANAGER en orden de staffId (Codex r1 #3: con dos, descartar al segundo podía cambiar el
+  // resultado). El primero es «el supervisor de la tienda».
+  const managersByVenue = new Map<string, Supervisor[]>()
+  const supervisoresVigentes = new Map<string, Supervisor>()
+  const tiendasVigentesDe = new Map<string, string[]>()
   const promotersByVenue = new Map<string, Array<{ staffId: string; name: string }>>()
   for (const f of filas) {
     const persona = { id: f.staff.id, name: `${f.staff.firstName} ${f.staff.lastName}`.trim() }
+    // Una tienda CERRADA sigue siendo la de sus ventas viejas, pero no decide a quién supervisa nadie hoy (Codex r1 #2).
+    const vigente = f.venue?.status !== 'CLOSED'
     if (f.role === 'MANAGER') {
-      if (!supervisorByVenue.has(f.venueId)) supervisorByVenue.set(f.venueId, persona)
-      supervisoresPorId.set(persona.id, persona)
+      managersByVenue.set(f.venueId, [...(managersByVenue.get(f.venueId) ?? []), persona])
+      if (vigente) supervisoresVigentes.set(persona.id, persona)
     } else if (f.role === 'WAITER' || f.role === 'CASHIER') {
-      tiendasDe.set(persona.id, [...(tiendasDe.get(persona.id) ?? []), f.venueId])
       promotersByVenue.set(f.venueId, [...(promotersByVenue.get(f.venueId) ?? []), { staffId: persona.id, name: persona.name }])
+      if (vigente) tiendasVigentesDe.set(persona.id, [...(tiendasVigentesDe.get(persona.id) ?? []), f.venueId])
     }
   }
+  const supervisorByVenue = new Map(Array.from(managersByVenue, ([venueId, ms]) => [venueId, ms[0]] as const))
 
+  /** Los supervisores de una persona por sus tiendas vigentes, sin repetir y en orden de staffId. */
+  const supervisoresDe = (staffId: string): Supervisor[] => {
+    const suyos = new Map<string, Supervisor>()
+    for (const v of tiendasVigentesDe.get(staffId) ?? []) for (const m of managersByVenue.get(v) ?? []) suyos.set(m.id, m)
+    return [...suyos.values()].sort((a, b) => (a.id < b.id ? -1 : 1))
+  }
+
+  const resolver = (staffId: string | null, venueId: string | null): Supervisor | undefined => {
+    const deLaTienda = venueId ? managersByVenue.get(venueId) : undefined
+    if (staffId) {
+      const elMismo = supervisoresVigentes.get(staffId)
+      if (elMismo) return elMismo
+      const suyos = supervisoresDe(staffId)
+      if (suyos.length > 0) return suyos.find(s => deLaTienda?.some(m => m.id === s.id)) ?? suyos[0]
+    }
+    return deLaTienda?.[0]
+  }
+
+  // Una vez por par (persona, tienda): las filas agrupadas repiten el par por cada semana (Codex r1 #4).
+  const yaResuelto = new Map<string, Supervisor | undefined>()
   return {
     supervisorByVenue,
     promotersByVenue,
     supervisorDeLaVenta(staffId, venueId) {
-      const deLaTienda = venueId ? supervisorByVenue.get(venueId) : undefined
-      if (staffId) {
-        const elMismo = supervisoresPorId.get(staffId)
-        if (elMismo) return elMismo
-        const suyos = new Map<string, Supervisor>()
-        for (const v of tiendasDe.get(staffId) ?? []) {
-          const s = supervisorByVenue.get(v)
-          if (s) suyos.set(s.id, s)
-        }
-        if (suyos.size > 0) {
-          if (deLaTienda && suyos.has(deLaTienda.id)) return deLaTienda
-          return [...suyos.values()].sort((a, b) => (a.id < b.id ? -1 : 1))[0]
-        }
-      }
-      return deLaTienda
+      const llave = `${staffId ?? ''}|${venueId ?? ''}`
+      if (!yaResuelto.has(llave)) yaResuelto.set(llave, resolver(staffId, venueId))
+      return yaResuelto.get(llave)
     },
   }
 }

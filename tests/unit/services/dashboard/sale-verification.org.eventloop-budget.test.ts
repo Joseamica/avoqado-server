@@ -121,6 +121,41 @@ describe('presupuesto de event loop — ninguna agregación retiene el hilo', ()
     expect(maxBlockMs).toBeLessThan(EVENT_LOOP_BUDGET_MS)
   })
 
+  it('ventas por supervisor con ~45× los grupos de hoy y una plantilla grande tampoco lo rompen', async () => {
+    // 1-dic-2026: la atribución por quien vendió agrupa por tienda × persona × semana (medido en prod: 1,085
+    // grupos). 50,000 grupos repiten 2,500 pares persona-tienda; el supervisor de cada par se calcula una vez.
+    const grupos = Array.from({ length: 50_000 }, (_, i) => ({
+      venue_id: `v${i % 100}`,
+      staff_id: `s${i % 500}`,
+      staff_name: 'Ana López',
+      first_name: 'Ana',
+      last_name: 'López',
+      venue_name: `BAE ${i % 100}`,
+      week: `W${String((i % 52) + 1).padStart(2, '0')}`,
+      month: `2026-${String((i % 12) + 1).padStart(2, '0')}`,
+      count: BigInt(1),
+    }))
+    const plantilla = [
+      ...Array.from({ length: 100 }, (_, v) => ({
+        venueId: `v${v}`,
+        role: 'MANAGER',
+        staff: { id: `m${v % 10}`, firstName: 'Sup', lastName: `${v % 10}` },
+      })),
+      ...Array.from({ length: 500 }, (_, s) => ({
+        venueId: `v${s % 100}`,
+        role: 'WAITER',
+        staff: { id: `s${s}`, firstName: 'Ana', lastName: 'López' },
+      })),
+    ]
+    ;(prisma.$queryRaw as jest.Mock).mockResolvedValue(grupos)
+    ;(prisma.staffVenue.findMany as jest.Mock).mockResolvedValue(plantilla)
+
+    for (const fn of [() => getSalesBySupervisor(ORG_ID, {}), () => getSalesByPromoterWeekly(ORG_ID, {})]) {
+      const { maxBlockMs } = await measureEventLoopBlock(fn)
+      expect(maxBlockMs).toBeLessThan(EVENT_LOOP_BUDGET_MS)
+    }
+  })
+
   it('ninguna agregación lee filas crudas — todas agrupan en Postgres', async () => {
     for (const [, fn] of agregaciones) await fn()
     expect(prisma.saleVerification.findMany).not.toHaveBeenCalled()

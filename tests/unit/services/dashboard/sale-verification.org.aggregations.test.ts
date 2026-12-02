@@ -318,6 +318,39 @@ describe('getSalesBySupervisor — la venta sigue a quien la vendió', () => {
     expect(porSupervisor).toEqual({ 'sup-luis': 1, 'sup-hugo': 6 })
   })
 
+  it('una tienda CERRADA no decide el supervisor de la promotora (Codex r1 #2)', async () => {
+    // Ana sigue asignada a una tienda cerrada de Luis; vendió en la tienda de Hugo → cuenta para Hugo.
+    const conCerrada = [
+      { venueId: 'tienda-cerrada', role: 'MANAGER', staff: sup('sup-luis', 'Luis'), venue: { status: 'CLOSED' } },
+      { venueId: 'tienda-b', role: 'MANAGER', staff: sup('sup-hugo', 'Hugo') },
+      { venueId: 'tienda-cerrada', role: 'WAITER', staff: { id: 'ana', firstName: 'Ana', lastName: 'López' }, venue: { status: 'CLOSED' } },
+    ]
+    mockedQueryRaw.mockResolvedValue([venta('tienda-b', 'ana', 2), venta('tienda-cerrada', 'sup-luis', 1)])
+    mockedStaffVenueFindMany.mockResolvedValue(conCerrada)
+
+    const rows = await getSalesBySupervisor(ORG_ID, {})
+    const porSupervisor = Object.fromEntries(rows.map(r => [r.supervisorId, r.total]))
+
+    // La venta de Luis en su tienda cerrada sigue siendo suya por la tienda (paso 3), no por ser supervisor vigente.
+    expect(porSupervisor).toEqual({ 'sup-hugo': 2, 'sup-luis': 1 })
+  })
+
+  it('tienda con dos supervisores: el de la tienda donde vendió gana aunque no sea el primero (Codex r1 #3)', async () => {
+    // tienda-a tiene a Luis y a Zoe; Zoe también es la única de tienda-z. Ana (de tienda-a) vendió en tienda-z → Zoe.
+    const dosEnUna = [
+      { venueId: 'tienda-a', role: 'MANAGER', staff: sup('sup-luis', 'Luis') },
+      { venueId: 'tienda-a', role: 'MANAGER', staff: sup('sup-zoe', 'Zoe') },
+      { venueId: 'tienda-z', role: 'MANAGER', staff: sup('sup-zoe', 'Zoe') },
+      { venueId: 'tienda-a', role: 'WAITER', staff: { id: 'ana', firstName: 'Ana', lastName: 'López' } },
+    ]
+    mockedQueryRaw.mockResolvedValue([venta('tienda-z', 'ana', 3)])
+    mockedStaffVenueFindMany.mockResolvedValue(dosEnUna)
+
+    const rows = await getSalesBySupervisor(ORG_ID, {})
+
+    expect(rows).toEqual([expect.objectContaining({ supervisorId: 'sup-zoe', total: 3 })])
+  })
+
   it('lee la plantilla de la organización en UNA consulta: activos, MANAGER/WAITER/CASHIER, nunca ADMIN', async () => {
     mockedQueryRaw.mockResolvedValue([venta('tienda-a', 'ana', 1)])
     mockedStaffVenueFindMany.mockResolvedValue(plantilla)
@@ -326,7 +359,8 @@ describe('getSalesBySupervisor — la venta sigue a quien la vendió', () => {
 
     expect(mockedStaffVenueFindMany).toHaveBeenCalledTimes(1)
     const { where } = mockedStaffVenueFindMany.mock.calls[0][0]
-    expect(where).toMatchObject({ active: true, venue: { organizationId: ORG_ID } })
+    // Codex r1 #1: una cuenta desactivada no cuenta aunque su asignación a la tienda siga activa.
+    expect(where).toMatchObject({ active: true, staff: { active: true }, venue: { organizationId: ORG_ID } })
     expect([...where.role.in].sort()).toEqual(['CASHIER', 'MANAGER', 'WAITER'])
     // La consulta agrupa también por quien vendió.
     expect(sqlDeLlamada().replace(/\s+/g, ' ')).toContain('sv."staffId"')
