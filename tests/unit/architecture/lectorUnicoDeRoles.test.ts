@@ -38,7 +38,7 @@ const ESCRITORES = new Set([
 
 /** Una migración que cambia los permisos de un rol sin decir qué pasa con las listas exactas (sólo cuenta el SQL, no los comentarios). */
 function olvidaLaListaExacta(sql: string): boolean {
-  const limpio = sql.replace(/--.*$/gm, '')
+  const limpio = sql.replace(/\/\*[\s\S]*?\*\//g, '').replace(/--.*$/gm, '')
   return /VenueRolePermission/.test(limpio) && /"(deniedPermissions|permissions)"/.test(limpio) && !/"exactPermissions"/.test(limpio)
 }
 function migracionesQueOlvidanLaListaExacta(): string[] {
@@ -57,6 +57,19 @@ function migracionesQueOlvidanLaListaExacta(): string[] {
 /** Regla 2 de permissions-policy.md: lo que pide un candado tiene casilla en el editor o está declarado «fuera del catálogo». */
 const CASILLAS = new Set(getAllIndividualPermissions())
 const enCasillaOFuera = (p: string) => CASILLAS.has(p) || (PERMISOS_FUERA_DEL_CATALOGO as readonly string[]).includes(p)
+
+/** Constantes del archivo que recibe un candado (`checkPermission(PERMISO)`) y cuyo valor no tiene casilla ni está «fuera». */
+function constantesDeCandadosSinCasilla(texto: string): string[] {
+  const constantes = new Map(
+    [...texto.matchAll(/const\s+([A-Za-z_$][\w$]*)\s*(?::\s*[\w<>[\]|' ]+)?=\s*'([^']+)'/g)].map(m => [m[1], m[2]] as const),
+  )
+  return [
+    ...texto.matchAll(/\b(?:checkPermission|checkAnyPermission|checkAllPermissions|requirePermission)\s*\(\s*([A-Za-z_$][\w$]*)\s*[,)]/g),
+  ]
+    .map(m => [m[1], constantes.get(m[1])] as const)
+    .filter(([, valor]) => valor !== undefined && !enCasillaOFuera(valor))
+    .map(([nombre, valor]) => `${nombre} = '${valor}'`)
+}
 
 describe('lector único de VenueRolePermission', () => {
   it('toda lectura de la tabla pide SELECT_FILA_DE_ROL (las cuatro columnas), también por desestructuración', () => {
@@ -118,6 +131,8 @@ describe('lector único de VenueRolePermission', () => {
     const recursos = new Set([...getAllIndividualPermissions(), ...getAllValidPermissions()].map(p => p.split(':')[0]))
     const desconocidos = new Set<string>()
     for (const { f, texto } of FUENTES) {
+      // un candado que recibe una CONSTANTE del mismo archivo (`checkPermission(PERMISO_SHOPIFY)`): se revisa su valor
+      for (const c of constantesDeCandadosSinCasilla(texto)) desconocidos.add(`${f}: ${c}`)
       // dentro de un candado, cualquier nombre (también `financialConnections:manage`)
       for (const m of texto.matchAll(guardia))
         for (const l of m[1].matchAll(forma)) if (!enCasillaOFuera(l[1])) desconocidos.add(`${f}: ${l[1]}`)
@@ -161,10 +176,17 @@ describe('lector único de VenueRolePermission', () => {
     expect(migracionesQueOlvidanLaListaExacta()).toEqual([])
   })
 
-  it('control: la regla de migraciones ignora los comentarios SQL', () => {
-    const sql =
-      '-- exactPermissions se decide después\nUPDATE "VenueRolePermission" SET "deniedPermissions" = array_append("deniedPermissions", \'x:y\');'
-    expect(olvidaLaListaExacta(sql)).toBe(true)
+  it('control: la regla de migraciones ignora los comentarios SQL, de línea y de bloque', () => {
+    const sentencia = 'UPDATE "VenueRolePermission" SET "deniedPermissions" = array_append("deniedPermissions", \'x:y\');'
+    expect(olvidaLaListaExacta(`-- también "exactPermissions"\n${sentencia}`)).toBe(true)
+    expect(olvidaLaListaExacta(`/* también "exactPermissions" */\n${sentencia}`)).toBe(true)
+    expect(olvidaLaListaExacta(`${sentencia}\nUPDATE "VenueRolePermission" SET "exactPermissions" = "exactPermissions";`)).toBe(false)
+  })
+
+  it('control: un candado que recibe una constante sin casilla se detecta', () => {
+    const texto = "const PERMISO_RARO = 'shopify-nuevo:conectar'\nrouter.get('/x', checkPermission(PERMISO_RARO), h)"
+    expect(constantesDeCandadosSinCasilla(texto)).toEqual(["PERMISO_RARO = 'shopify-nuevo:conectar'"])
+    expect(constantesDeCandadosSinCasilla("const P = 'menu:read'\nrouter.get('/x', checkPermission(P), h)")).toEqual([])
   })
 
   it('control: la regla sí ve un lector por fuera', () => {

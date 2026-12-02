@@ -22,6 +22,10 @@ import {
 } from '../../lib/permisosDelRol'
 import { logAction } from './activity-log.service'
 
+/** El panel viejo (lista completa o «Restablecer» sin versión) no reescribe un puesto que ya es lista exacta. */
+const puestoConListaExacta = () =>
+  new ConflictError('Recarga la página: este puesto ya se guardó con la versión nueva de «Roles y permisos».', 'PUESTO_CON_LISTA_EXACTA')
+
 /**
  * Get custom role permissions for a specific role in a venue
  * Returns null if no custom permissions are set (uses defaults)
@@ -171,6 +175,15 @@ export async function updateRolePermissions(
     )
   }
 
+  // 3a. «Permisos como Square» (hz:e255fb63:D3): si el puesto ya es lista exacta, el panel viejo recibe «Recarga» ANTES de que
+  // se revise lo que manda (Codex f1-r3 #2: antes podía salirle un 403 por `*:*` y un mensaje que no ayuda). Se vuelve a
+  // revisar bajo el candado al escribir.
+  const destino = await prisma.venueRolePermission.findUnique({
+    where: { venueId_role: { venueId, role } },
+    select: SELECT_FILA_DE_ROL,
+  })
+  if (esListaExacta(destino)) throw puestoConListaExacta()
+
   // 3b. Privilege-escalation guard: a modifier may not GRANT an elevated permission
   // they do not themselves hold. Scoped to the escalation-sensitive tier — the
   // global wildcard `*:*` and the `system:*` namespace that gates
@@ -286,10 +299,7 @@ export async function updateRolePermissions(
       await candadoDelPuesto(tx, venueId, role)
       const actual = await tx.venueRolePermission.findUnique({ where: { venueId_role: { venueId, role } }, select: SELECT_FILA_DE_ROL })
       if (esListaExacta(actual)) {
-        throw new ConflictError(
-          'Recarga la página: este puesto ya se guardó con la versión nueva de «Roles y permisos».',
-          'PUESTO_CON_LISTA_EXACTA',
-        )
+        throw puestoConListaExacta()
       }
       return escribir(tx)
     })
@@ -399,10 +409,7 @@ export async function deleteRolePermissions(venueId: string, role: StaffRole, mo
     await candadoDelPuesto(tx, venueId, role)
     const actual = await tx.venueRolePermission.findUnique({ where: { venueId_role: { venueId, role } }, select: SELECT_FILA_DE_ROL })
     if (esListaExacta(actual)) {
-      throw new ConflictError(
-        'Recarga la página: este puesto ya se guardó con la versión nueva de «Roles y permisos».',
-        'PUESTO_CON_LISTA_EXACTA',
-      )
+      throw puestoConListaExacta()
     }
     await tx.venueRolePermission.deleteMany({
       where: {

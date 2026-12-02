@@ -119,4 +119,21 @@ describe('updateRolePermissions — panel viejo y lista exacta', () => {
     })
     expect(prismaMock.venueRolePermission.deleteMany).not.toHaveBeenCalled()
   })
+
+  it('con una lista exacta el panel viejo recibe 409 aunque mande `*:*` (no un 403 que no explica nada)', async () => {
+    await expect(updateRolePermissions(VENUE_ID, StaffRole.WAITER, ['*:*'], 'owner-staff', StaffRole.ADMIN)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'PUESTO_CON_LISTA_EXACTA',
+    })
+  })
+
+  it('el orden al escribir: candado → relee la fila → escribe, en la misma transacción', async () => {
+    prismaMock.venueRolePermission.findUnique.mockResolvedValue(null as any)
+    prismaMock.venueRolePermission.upsert.mockResolvedValue({ role: StaffRole.WAITER, permissions: ['menu:read'], modifier: null } as any)
+    await updateRolePermissions(VENUE_ID, StaffRole.WAITER, ['menu:read'], 'owner-staff', StaffRole.OWNER)
+    const candado = prismaMock.$executeRaw.mock.invocationCallOrder[0]
+    const lecturas = prismaMock.venueRolePermission.findUnique.mock.invocationCallOrder
+    const escritura = prismaMock.venueRolePermission.upsert.mock.invocationCallOrder[0]
+    expect(lecturas.some(l => l > candado && l < escritura)).toBe(true)
+  })
 })

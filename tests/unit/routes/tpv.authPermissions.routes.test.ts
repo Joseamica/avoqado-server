@@ -228,3 +228,37 @@ describe('GET /tpv/auth/permissions · identidades autorizadas sin membresía (C
     expect((await conTokenDe(StaffRole.OWNER)).status).toBe(403)
   })
 })
+
+// «Permisos como Square» (hz:e255fb63:D3, Codex f1-r3 #4): con una LISTA EXACTA, la terminal recibe esa lista y nunca las
+// columnas viejas de la fila (que aquí conceden otra cosa a propósito).
+describe('GET /tpv/auth/permissions · puesto guardado como lista exacta', () => {
+  it('recibe la lista exacta, no lo que dirían las columnas viejas', async () => {
+    staffVenueFindUnique.mockResolvedValue(miembro(StaffRole.CASHIER))
+    venueRolePermissionFindUnique.mockResolvedValue({
+      permissions: ['menu:read'],
+      deniedPermissions: [PERMISO],
+      exactPermissions: [PERMISO, 'orders:read'],
+      exactSince: new Date('2026-12-02'),
+    })
+
+    const r = await conTokenDe(StaffRole.CASHIER)
+
+    expect(r.status).toBe(200)
+    expect(r.body.data.permissions.sort()).toEqual([PERMISO, 'orders:read'].sort())
+  })
+
+  it('lista exacta vacía: viaja como sin-permisos:ninguno (una lista vacía la terminal la lee como «no llegó»)', async () => {
+    staffVenueFindUnique.mockResolvedValue(miembro(StaffRole.CASHIER))
+    venueRolePermissionFindUnique.mockResolvedValue({
+      permissions: [PERMISO],
+      deniedPermissions: [],
+      exactPermissions: [],
+      exactSince: new Date('2026-12-02'),
+    })
+
+    const r = await conTokenDe(StaffRole.CASHIER)
+
+    expect(r.status).toBe(200)
+    expect(r.body.data.permissions).toEqual(['sin-permisos:ninguno'])
+  })
+})

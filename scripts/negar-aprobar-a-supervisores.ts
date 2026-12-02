@@ -22,6 +22,7 @@
 import 'dotenv/config'
 
 import { correr, elegirBase, exigirHostConfirmado, hostDeLaBase, leerValor, Rechazo } from './lib/linkingNumbers/baseCli'
+import type { Prisma } from '@prisma/client'
 import type { FilaDeRol } from '../src/lib/permisosDelRol'
 
 export const APPROVE = 'sale-verifications:approve'
@@ -48,6 +49,50 @@ export function planDenyApprove(
     else plan.toUpdate.push({ venueId, deniedPermissions: [...fila.deniedPermissions, APPROVE] })
   }
   return plan
+}
+
+/**
+ * La escritura, dentro de UNA transacción (hz:e255fb63:D3, Codex v6-r2 #11 y f1-r3 #1): toma los candados de las tiendas del plan,
+ * RELEE sus filas y vuelve a decidir ahí (lo que alguien guardó entre la simulación y aquí cuenta), y devuelve sólo las tiendas que
+ * la base de verdad escribió (una tienda borrada a la mitad no se cuenta ni se registra).
+ */
+export async function negarBajoCandado(
+  tx: Prisma.TransactionClient,
+  plan: { toCreate: string[]; toUpdate: { venueId: string }[] },
+  firmanteId: string,
+): Promise<{ creadas: string[]; agregadas: string[]; exactas: string[] }> {
+  const { SELECT_FILA_DE_ROL, candadosDePuestos } = await import('../src/lib/permisosDelRol')
+  const delPlan = [...new Set([...plan.toCreate, ...plan.toUpdate.map(u => u.venueId)])]
+  await candadosDePuestos(tx, delPlan, 'MANAGER')
+  const bajoCandado = planDenyApprove(
+    delPlan,
+    await tx.venueRolePermission.findMany({
+      where: { venueId: { in: delPlan }, role: 'MANAGER' },
+      select: { venueId: true, role: true, ...SELECT_FILA_DE_ROL },
+      take: delPlan.length,
+    }),
+  )
+  const creadas = bajoCandado.toCreate.length
+    ? await tx.venueRolePermission.createManyAndReturn({
+        data: bajoCandado.toCreate.map(venueId => ({
+          venueId,
+          role: 'MANAGER' as const,
+          permissions: [],
+          deniedPermissions: [APPROVE],
+          modifiedBy: firmanteId,
+        })),
+        select: { venueId: true },
+      })
+    : []
+  // Una sola escritura (no una por tienda): con hasta mil tiendas, la transacción no debe vencer (Codex v6-r1 C3).
+  const agregadas = bajoCandado.toUpdate.length
+    ? await tx.venueRolePermission.updateManyAndReturn({
+        where: { venueId: { in: bajoCandado.toUpdate.map(u => u.venueId) }, role: 'MANAGER', exactSince: null },
+        data: { deniedPermissions: { push: APPROVE }, modifiedBy: firmanteId },
+        select: { venueId: true },
+      })
+    : []
+  return { creadas: creadas.map(f => f.venueId), agregadas: agregadas.map(f => f.venueId), exactas: bajoCandado.exactas }
 }
 
 /** Los MANAGER cuyo `PermissionSet` concede `approve` o `review`. `grants` = `evaluatePermissionList` (la regla de comodines). */
@@ -102,7 +147,7 @@ async function main(): Promise<void> {
   // Imports dinámicos: el cliente de Prisma lee DATABASE_URL al cargarse, y `elegirBase` ya la eligió.
   const { default: prisma } = await import('../src/utils/prismaClient')
   const { evaluatePermissionList } = await import('../src/lib/permissions')
-  const { SELECT_FILA_DE_ROL, candadosDePuestos, esListaExacta, filaConcede } = await import('../src/lib/permisosDelRol')
+  const { SELECT_FILA_DE_ROL, esListaExacta, filaConcede } = await import('../src/lib/permisosDelRol')
   const { logAction } = await import('../src/services/dashboard/activity-log.service')
   try {
     const org = await prisma.organization.findUnique({ where: { id: orgId }, select: { id: true, name: true } })
@@ -203,41 +248,9 @@ async function main(): Promise<void> {
     // Sin carreras (hz:e255fb63:D3, Codex v6-r2 #11): bajo los candados de las tiendas del plan se RELEE su fila y se vuelve a
     // decidir ahí (crear, agregar, lista exacta o ya negado): lo que alguien guardó entre la simulación y aquí cuenta. Se
     // escribe y se registra SÓLO lo que de verdad se escribió.
-    const escritas = await prisma.$transaction(
-      async tx => {
-        const delPlan = [...new Set([...plan.toCreate, ...plan.toUpdate.map(u => u.venueId)])]
-        await candadosDePuestos(tx, delPlan, 'MANAGER')
-        const bajoCandado = planDenyApprove(
-          delPlan,
-          await tx.venueRolePermission.findMany({
-            where: { venueId: { in: delPlan }, role: 'MANAGER' },
-            select: { venueId: true, role: true, ...SELECT_FILA_DE_ROL },
-            take: delPlan.length,
-          }),
-        )
-        if (bajoCandado.toCreate.length)
-          await tx.venueRolePermission.createMany({
-            data: bajoCandado.toCreate.map(venueId => ({
-              venueId,
-              role: 'MANAGER' as const,
-              permissions: [],
-              deniedPermissions: [APPROVE],
-              modifiedBy: firmante.id,
-            })),
-          })
-        if (bajoCandado.toUpdate.length)
-          await tx.venueRolePermission.updateMany({
-            // Una sola escritura (no una por tienda): con hasta mil tiendas, la transacción no debe vencer (Codex v6-r1 C3).
-            where: { venueId: { in: bajoCandado.toUpdate.map(u => u.venueId) }, role: 'MANAGER', exactSince: null },
-            data: { deniedPermissions: { push: APPROVE }, modifiedBy: firmante.id },
-          })
-        if (bajoCandado.exactas.length)
-          console.log(`🔴 ${bajoCandado.exactas.length} tienda(s) pasaron a lista exacta mientras tanto: no se tocan.`)
-        return { creadas: bajoCandado.toCreate, agregadas: bajoCandado.toUpdate.map(u => u.venueId) }
-      },
-      { timeout: 30_000 },
-    )
+    const escritas = await prisma.$transaction(tx => negarBajoCandado(tx, plan, firmante.id), { timeout: 30_000 })
     console.log(`✅ Filas nuevas ${escritas.creadas.length} · approve agregado a ${escritas.agregadas.length} fila(s).`)
+    if (escritas.exactas.length) console.log(`🔴 ${escritas.exactas.length} tienda(s) pasaron a lista exacta mientras tanto: no se tocan.`)
 
     // Bitácora DESPUÉS del commit, sólo de lo escrito: `logAction` usa el cliente global y nunca lanza.
     for (const venueId of [...escritas.creadas, ...escritas.agregadas])

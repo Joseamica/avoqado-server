@@ -127,8 +127,8 @@ For the remaining role-set getters:
 
 - Document the role set in code comments (which `DEFAULT_PERMISSIONS` it mirrors).
 - The audit script does not cross-check Android string gates against the catalog; it only flags it as informational.
-- If you add a new feature to Android, mirror the role set with the backend defaults exactly. If the backend lists `tpv-x:y` for MANAGER+,
-  the Android `canDoX` should check `role in setOf("MANAGER", "ADMIN", "OWNER", "SUPERADMIN")`.
+- If you add a new feature to Android, do NOT add a role-set getter: use `hasVenuePermission` (rule 7 above and recipe step 7). The
+  existing role-set getters are debt that phase 4 of «Permisos como Square» converts to permissions.
 
 ## Automated checks
 
@@ -162,8 +162,8 @@ run locally — in CI only `avoqado-server` is checked out, so the weekly cron a
 - `DASHBOARD_DEAD_GATE` — either remove the UI gate (the action it protects doesn't exist server-side) or add the missing backend route.
 - `TPV_CLIENT_ONLY` — verify there's a `PERMISSION_DEPENDENCIES` bridge between the TPV-side name and the data-level backend name. We use
   this for `tpv-orders:comp` → `orders:comp`. If no bridge exists, add one.
-- `NAME_DRIFT` — confirm both names are intentional. If not, fix the typo and add an alias in `PERMISSION_DEPENDENCIES` to bridge any
-  existing customer overrides.
+- `NAME_DRIFT` — confirm both names are intentional. If not, fix it as a rename (section «Renaming a permission» and rule 5): new name
+  + idempotent data migration for legacy AND exact rows + the old name stays. Never rely on an alias in `PERMISSION_DEPENDENCIES`.
 
 ## History — what motivated this policy
 

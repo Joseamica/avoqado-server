@@ -11,6 +11,7 @@ import {
   MANUAL_SALES,
   managersWithApproveSet,
   managersWithManualSales,
+  negarBajoCandado,
   planDenyApprove,
 } from '../../../scripts/negar-aprobar-a-supervisores'
 
@@ -51,7 +52,7 @@ describe('planDenyApprove', () => {
   it('la fila de MANAGER guardada como lista exacta no se toca: se reporta', () => {
     const conExacta = planDenyApprove(
       ['t-exacta'],
-      [{ venueId: 't-exacta', role: 'MANAGER', deniedPermissions: [], exactSince: new Date("2026-12-02") }],
+      [{ venueId: 't-exacta', role: 'MANAGER', deniedPermissions: [], exactSince: new Date('2026-12-02') }],
     )
     expect(conExacta).toEqual({ toCreate: [], toUpdate: [], alreadyDenied: [], exactas: ['t-exacta'] })
   })
@@ -98,8 +99,8 @@ describe('managersWithManualSales', () => {
       fila('t-niega', 'MANAGER', [MANUAL_SALES], [MANUAL_SALES]),
       fila('t-default', 'MANAGER', []), // MANAGER no lo trae por default
       fila('t-otro-rol', 'ADMIN', [MANUAL_SALES]),
-      { ...fila('t-exacta', 'MANAGER', []), exactPermissions: [MANUAL_SALES], exactSince: new Date("2026-12-02") },
-      { ...fila('t-exacta-sin', 'MANAGER', [MANUAL_SALES]), exactPermissions: ['orders:read'], exactSince: new Date("2026-12-02") },
+      { ...fila('t-exacta', 'MANAGER', []), exactPermissions: [MANUAL_SALES], exactSince: new Date('2026-12-02') },
+      { ...fila('t-exacta-sin', 'MANAGER', [MANUAL_SALES]), exactPermissions: ['orders:read'], exactSince: new Date('2026-12-02') },
     ]
     expect(managersWithManualSales(filas, [], filaConcede, evaluatePermissionList).venueIds).toEqual(['t-agrega', 't-comodin', 't-exacta'])
   })
@@ -113,5 +114,54 @@ describe('managersWithManualSales', () => {
       persona('WAITER', [MANUAL_SALES]),
     ]
     expect(managersWithManualSales([], personas, filaConcede, evaluatePermissionList).withSet).toEqual(personas.slice(0, 2))
+  })
+})
+
+// hz:e255fb63:D3 (Codex v6-r2 #11, f1-r3 #1 y #3): la escritura toma los candados, RELEE y decide bajo ellos, y devuelve sólo lo
+// que la base de verdad escribió.
+describe('negarBajoCandado', () => {
+  const tx = () => {
+    const orden: string[] = []
+    const t = {
+      $executeRaw: jest.fn(async () => (orden.push('candado'), 1)),
+      venueRolePermission: {
+        findMany: jest.fn(async () => (orden.push('relee'), [] as unknown[])),
+        createManyAndReturn: jest.fn(
+          async (a: { data: { venueId: string }[] }) => (orden.push('crea'), a.data.map(d => ({ venueId: d.venueId }))),
+        ),
+        updateManyAndReturn: jest.fn(async () => (orden.push('agrega'), [] as { venueId: string }[])),
+      },
+    }
+    return { t, orden }
+  }
+
+  it('candado → relee → escribe, en ese orden', async () => {
+    const { t, orden } = tx()
+    t.venueRolePermission.findMany.mockImplementation(
+      async () => (orden.push('relee'), [{ venueId: 't-2', role: 'MANAGER', deniedPermissions: [], exactSince: null }]),
+    )
+    t.venueRolePermission.updateManyAndReturn.mockImplementation(async () => (orden.push('agrega'), [{ venueId: 't-2' }]))
+    const r = await negarBajoCandado(t as never, { toCreate: ['t-1'], toUpdate: [{ venueId: 't-2' }] }, 'firma')
+    expect(orden).toEqual(['candado', 'relee', 'crea', 'agrega'])
+    expect(r).toEqual({ creadas: ['t-1'], agregadas: ['t-2'], exactas: [] })
+  })
+
+  it('lo que alguien guardó entre la simulación y el candado cuenta: una tienda que ya es lista exacta no se crea ni se toca', async () => {
+    const { t } = tx()
+    t.venueRolePermission.findMany.mockResolvedValue([
+      { venueId: 't-1', role: 'MANAGER', deniedPermissions: [], exactSince: new Date() },
+    ] as never)
+    const r = await negarBajoCandado(t as never, { toCreate: ['t-1'], toUpdate: [] }, 'firma')
+    expect(t.venueRolePermission.createManyAndReturn).not.toHaveBeenCalled()
+    expect(r).toEqual({ creadas: [], agregadas: [], exactas: ['t-1'] })
+  })
+
+  it('si la base no escribió una fila (la tienda se borró a la mitad), no se cuenta', async () => {
+    const { t } = tx()
+    t.venueRolePermission.findMany.mockResolvedValue([
+      { venueId: 't-2', role: 'MANAGER', deniedPermissions: [], exactSince: null },
+    ] as never)
+    const r = await negarBajoCandado(t as never, { toCreate: [], toUpdate: [{ venueId: 't-2' }] }, 'firma')
+    expect(r.agregadas).toEqual([])
   })
 })
