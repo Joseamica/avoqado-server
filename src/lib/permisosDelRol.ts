@@ -13,23 +13,24 @@ import {
  * 🔴 EL LECTOR ÚNICO de `VenueRolePermission` («Permisos como Square», tarjeta hz:e255fb63:D3).
  *
  * Una fila tiene dos modos y evaluarla con la regla equivocada concede de más:
- * - **heredada** (`exactCatalogVersion` nulo; todas las filas anteriores): `getEffectiveRolePermissions(rol, líneas, negadas)`, idéntico
+ * - **heredada** (`exactSince` nulo; todas las filas anteriores): `getEffectiveRolePermissions(rol, líneas, negadas)`, idéntico
  *   a como se evaluaba antes, lector por lector;
- * - **lista exacta** (`exactCatalogVersion` con número; la escribe sólo el editor de «Roles y permisos»): `exactPermissions` TAL CUAL. Se
+ * - **lista exacta** (`exactSince` con fecha; la escribe sólo el editor de «Roles y permisos»): `exactPermissions` TAL CUAL. Se
  *   concede lo que la lista concede con la regla de comodines (`permissionListGrants`), SIN dependencias, SIN negaciones y SIN
- *   lo que la fábrica agregue después: un permiso nuevo le llega a una lista exacta sólo por una migración que lo decide.
+ *   lo que la fábrica agregue después: un permiso nuevo empieza apagado (salvo «Todos» y los comodines que lo cubran); si a
+ *   algunos puestos se les debe dar, lo decide una migración de datos.
  *
  * Quien lea la tabla lo hace con `SELECT_FILA_DE_ROL` y evalúa con `efectivosDeFila`/`filaConcede`. `FilaDeRol` exige las cuatro
  * columnas: TypeScript no deja pasar una fila leída a medias. `tests/unit/architecture/lectorUnicoDeRoles.test.ts` falla si
  * alguien lee la tabla o sus columnas por fuera.
  */
-export const SELECT_FILA_DE_ROL = { permissions: true, deniedPermissions: true, exactPermissions: true, exactCatalogVersion: true } as const
+export const SELECT_FILA_DE_ROL = { permissions: true, deniedPermissions: true, exactPermissions: true, exactSince: true } as const
 
 export interface FilaDeRol {
   permissions: string[]
   deniedPermissions: string[]
   exactPermissions: string[]
-  exactCatalogVersion: number | null
+  exactSince: Date | null
 }
 
 /**
@@ -39,7 +40,7 @@ export interface FilaDeRol {
 export const ESCRITURA_DE_LISTA_EXACTA = false
 
 export function esListaExacta(fila: FilaDeRol | null | undefined): boolean {
-  return fila?.exactCatalogVersion != null
+  return fila?.exactSince != null
 }
 
 /**
@@ -109,50 +110,13 @@ export function esPermisoConocido(p: string): boolean {
   return permisosConocidos().includes(p)
 }
 
-/**
- * La versión del catálogo de permisos. Cada lista exacta guarda la versión que el editor ENSEÑÓ al guardarla
- * (`exactCatalogVersion`): lo que cambió después en el catálogo le llega sólo por `CAMBIOS_DEL_CATALOGO`.
- *
- * 🔴 Agregar (o renombrar) un permiso = subir esta versión, poner su entrada en `CAMBIOS_DEL_CATALOGO` (aunque sea `'nadie'`) y
- * actualizar `tests/unit/architecture/permisosConocidos.json`. Lo exige `tests/unit/architecture/catalogoDePermisos.test.ts`.
- */
-export const VERSION_DEL_CATALOGO = 1
-
-export interface CambioDelCatalogo {
-  /** La versión del catálogo en la que nació (o se renombró) el permiso. */
-  version: number
-  permiso: string
-  /**
-   * A qué listas exactas guardadas ANTES de esta versión se les da: `'nadie'`, o una regla sobre la lista guardada (p. ej. un
-   * renombre: «a quien tenía el nombre viejo»; un permiso que se parte: «a quien tenía el permiso del que salió»).
-   */
-  seDaA: 'nadie' | ((lista: ReadonlySet<string>) => boolean)
-  porque: string
-}
-
-/** Los permisos que nacieron después de la versión 1 y a quién le llegan (por orden de versión). */
-export const CAMBIOS_DEL_CATALOGO: readonly CambioDelCatalogo[] = []
-
 /** Lo que el rol puede hacer con esta fila (o sin fila). La ÚNICA manera de evaluar una fila de la tabla. */
 export function efectivosDeFila(role: StaffRole, fila: FilaDeRol | null | undefined): string[] {
   if (role === StaffRole.SUPERADMIN || !fila || !esListaExacta(fila)) {
     return getEffectiveRolePermissions(role, fila?.permissions ?? null, fila?.deniedPermissions ?? null)
   }
   if (fila.exactPermissions.includes('*:*')) return ['*:*'] // «Todos los permisos»: también lo que nazca después, a propósito
-  const lista = conLosCambiosDelCatalogo(fila.exactPermissions, fila.exactCatalogVersion ?? 0)
-  return lista.length > 0 ? lista : [SIN_PERMISOS]
-}
-
-/** La lista guardada en la versión `version`, más lo que `cambios` le da de las versiones posteriores. */
-export function conLosCambiosDelCatalogo(
-  guardada: readonly string[],
-  version: number,
-  cambios: readonly CambioDelCatalogo[] = CAMBIOS_DEL_CATALOGO,
-): string[] {
-  const vista = new Set(guardada)
-  const lista = new Set(guardada)
-  for (const c of cambios) if (c.version > version && c.seDaA !== 'nadie' && c.seDaA(vista)) lista.add(c.permiso)
-  return [...lista]
+  return fila.exactPermissions.length > 0 ? [...fila.exactPermissions] : [SIN_PERMISOS]
 }
 
 /**
@@ -161,8 +125,14 @@ export function conLosCambiosDelCatalogo(
  * son los que se escriben. `pg_advisory_xact_lock` (no usamos Redis); se suelta solo al terminar la transacción.
  */
 export async function candadoDelPuesto(tx: Prisma.TransactionClient, venueId: string, role: StaffRole): Promise<void> {
-  const llave = `puesto:${venueId}:${role}`
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${llave}))`
+  await candadosDePuestos(tx, [venueId], role)
+}
+
+/** Los candados de varios puestos en UNA consulta y en orden estable (para no trabarse con otro escritor ni con el reloj). */
+export async function candadosDePuestos(tx: Prisma.TransactionClient, venueIds: readonly string[], role: StaffRole): Promise<void> {
+  const llaves = [...new Set(venueIds)].sort().map(v => `puesto:${v}:${role}`)
+  if (llaves.length === 0) return
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(llave)) FROM unnest(${llaves}::text[]) AS llave ORDER BY llave`
 }
 
 export function filaConcede(role: StaffRole, fila: FilaDeRol | null | undefined, permiso: string): boolean {

@@ -16,6 +16,35 @@ it.
 
 A permission is only "real" if it appears in at least one of these.
 
+## 🔴 «Lo que se ve es lo que se guarda» — reglas para todo permiso nuevo (hz:e255fb63:D3, 2-dic-2026)
+
+Un rol guardaba «fábrica + agregados − quitados» y el SERVIDOR volvía a sumar dependencias al evaluar: un permiso que el dueño
+quitaba REVIVÍA al guardar otra casilla, y 52 dependencias regalaban permisos de CAMBIAR sin que el dueño los viera marcados. Se
+corrige con la LISTA EXACTA (proyecto «Permisos como Square», `docs/proyectos/permisos-como-square.md` del workspace). Para no tener
+que arreglarlo otra vez, todo permiso nuevo (o cambio a uno) cumple esto:
+
+1. **Un nombre concreto por acción, y la ruta pide ESE nombre.** Nunca proteger una escritura con un permiso de lectura (exportar,
+   reintentar un cobro, liquidar) ni varias acciones con un permiso general (`tpv:command` para bloquear Y borrar): un permiso por
+   acción, y el botón del panel, del POS y de la TPV pide el MISMO nombre que su ruta (si el botón pide otro, el dueño ve prendido
+   algo que no funciona, o al revés).
+2. **Casilla o lista de «fuera del catálogo».** Si el dueño debe poder darlo o quitarlo: `INDIVIDUAL_PERMISSIONS_BY_RESOURCE`. Si
+   no (sólo llega por comodín o es de plataforma): `PERMISOS_FUERA_DEL_CATALOGO` en `src/lib/permisosDelRol.ts`. La prueba
+   `tests/unit/architecture/lectorUnicoDeRoles.test.ts` falla si una ruta pide un nombre que no esté en ninguno.
+3. **Decidir a quién le llega.** En un rol ya guardado como lista exacta, un permiso nuevo empieza APAGADO (salvo «Todos los
+   permisos» y los comodines que lo cubran). Si a algunos puestos ya guardados se les debe dar (p. ej. un permiso que se parte de
+   otro), una migración de datos IDEMPOTENTE lo decide, para las filas heredadas Y las exactas. Al terminar, actualiza
+   `tests/unit/architecture/permisosConocidos.json` (la prueba `catalogoDePermisos.test.ts` falla hasta que lo hagas).
+4. **Una dependencia sólo si la acción de verdad no funciona sin la otra**, probado con la ruta o la pantalla que la usa (no «suele
+   ir junto»). La dependencia se VE en el editor y se prende o apaga JUNTO con lo que la necesita, con aviso; nunca se suma en
+   silencio al evaluar. Si dos permisos «se necesitan entre sí», son uno solo o están mal partidos: arréglalo, no los ates.
+5. **Nunca quitar un nombre conocido** (las terminales comparan nombres exactos) ni renombrar a secas: un renombre es nombre nuevo
+   + migración de datos que se lo da a quien tenía el viejo (filas heredadas y exactas) + el viejo se queda. El alias en
+   `PERMISSION_DEPENDENCIES` (abajo) ya NO alcanza para una lista exacta.
+6. **Toda lectura de `VenueRolePermission` pasa por el lector único** (`SELECT_FILA_DE_ROL` + `efectivosDeFila`/`filaConcede`) y
+   toda escritura toma `candadoDelPuesto` dentro de su transacción. Lo vigila la misma prueba de arquitectura.
+7. **Las apps deciden por PERMISO, no por puesto.** Un candado nuevo del POS o de la TPV usa la lista del servidor; si además exige
+   un puesto (un piso a propósito), el editor debe decir qué puestos pueden usar esa casilla.
+
 ## Adding a new permission (`resource:action`)
 
 Run through this checklist in order. Don't ship without it.
@@ -24,8 +53,8 @@ Run through this checklist in order. Don't ship without it.
    permission can only be granted via a role default or a wildcard, never per-role custom.
 2. **Defaults** — add to `DEFAULT_PERMISSIONS` for at least one role. Without this, nobody (except SUPERADMIN via `*:*`) can satisfy it →
    endpoint dead-on-arrival.
-3. **Dependencies** — if the permission needs implicit deps (e.g. `menu:update` needs `menu:read` to actually use the resource), add to
-   `PERMISSION_DEPENDENCIES`.
+3. **Dependencies** — only if the action really fails without the other permission (rule 4 above): add to
+   `PERMISSION_DEPENDENCIES`. It is shown in the role editor and toggled together with what needs it; never silent.
 4. **Backend gate** — use the _exact_ same string in `checkPermission('resource:action')`.
 5. **Frontend gate** — same string in `<PermissionGate permission="resource:action">` and `hasPermission('resource:action')` calls.
 6. **TPV gate** — same string in `permissionsRepository.hasPermission("resource:action")`.

@@ -32,6 +32,8 @@ const ESCRITORES = new Set([
   'src/controllers/dashboard/rolePermission.controller.ts',
   'src/services/organization-dashboard/venueDuplication.service.ts',
   'scripts/negar-aprobar-a-supervisores.ts',
+  // borra las filas al borrar la sucursal (nadie más escribe una sucursal que se está borrando)
+  'src/services/dashboard/venue.dashboard.service.ts',
 ])
 
 /** Una migración que cambia los permisos de un rol sin decir qué pasa con las listas exactas (sólo cuenta el SQL, no los comentarios). */
@@ -63,9 +65,9 @@ describe('lector único de VenueRolePermission', () => {
     expect(malas).toEqual([])
   })
 
-  it('nadie fuera del lector y de quienes escriben menciona `deniedPermissions`, `exactPermissions` ni `exactCatalogVersion`', () => {
+  it('nadie fuera del lector y de quienes escriben menciona `deniedPermissions`, `exactPermissions` ni `exactSince`', () => {
     const malas = FUENTES.filter(
-      ({ f, texto }) => !ESCRITORES.has(f) && /\b(deniedPermissions|exactPermissions|exactCatalogVersion)\b/.test(sinComentarios(texto)),
+      ({ f, texto }) => !ESCRITORES.has(f) && /\b(deniedPermissions|exactPermissions|exactSince)\b/.test(sinComentarios(texto)),
     ).map(({ f }) => f)
     expect(malas).toEqual([])
   })
@@ -127,7 +129,9 @@ describe('lector único de VenueRolePermission', () => {
 
   it('nadie fuera de los escritores escribe la tabla', () => {
     const malas = FUENTES.filter(({ f }) => !ESCRITORES.has(f)).flatMap(({ f, texto }) =>
-      [...sinComentarios(texto).matchAll(/venueRolePermission\.(create|createMany|update|updateMany|upsert)\(/g)].map(m => `${f}: ${m[0]}`),
+      [...sinComentarios(texto).matchAll(/venueRolePermission\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(/g)].map(
+        m => `${f}: ${m[0]}`,
+      ),
     )
     expect(malas).toEqual([])
   })

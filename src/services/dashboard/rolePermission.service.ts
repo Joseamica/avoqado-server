@@ -393,9 +393,17 @@ export async function deleteRolePermissions(venueId: string, role: StaffRole, mo
     throw new ForbiddenError(`${modifierRole} cannot modify permissions for ${role}`)
   }
 
-  // Delete custom permissions — bajo el candado del puesto, como todo escritor (hz:e255fb63:D3).
+  // Delete custom permissions — bajo el candado del puesto, como todo escritor (hz:e255fb63:D3). Este «Restablecer» no sabe
+  // qué versión vio el dueño: nunca borra una lista exacta (otra persona la guardó con el editor nuevo; Codex v6-r1 C1).
   await prisma.$transaction(async tx => {
     await candadoDelPuesto(tx, venueId, role)
+    const actual = await tx.venueRolePermission.findUnique({ where: { venueId_role: { venueId, role } }, select: SELECT_FILA_DE_ROL })
+    if (esListaExacta(actual)) {
+      throw new ConflictError(
+        'Recarga la página: este puesto ya se guardó con la versión nueva de «Roles y permisos».',
+        'PUESTO_CON_LISTA_EXACTA',
+      )
+    }
     await tx.venueRolePermission.deleteMany({
       where: {
         venueId,

@@ -1,5 +1,4 @@
-{
- "1": [
+[
   "accounting:manage",
   "accounting:read",
   "accounting:reconcile",
@@ -306,5 +305,4 @@
   "venues:manage",
   "venues:read",
   "venues:update"
- ]
-}
+]

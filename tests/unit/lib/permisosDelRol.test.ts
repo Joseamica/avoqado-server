@@ -10,8 +10,8 @@ import { getEffectiveRolePermissions, hasPermission } from '@/lib/permissions'
 import {
   ESCRITURA_DE_LISTA_EXACTA,
   SIN_PERMISOS,
-  VERSION_DEL_CATALOGO,
   candadoDelPuesto,
+  candadosDePuestos,
   efectivosDeFila,
   efectivosDeFilaParaLaSesionDelPanel,
   esListaExacta,
@@ -24,13 +24,13 @@ const heredada = (permissions: string[], deniedPermissions: string[] = []): Fila
   permissions,
   deniedPermissions,
   exactPermissions: [],
-  exactCatalogVersion: null,
+  exactSince: null,
 })
 const exacta = (lista: string[], restos: Partial<FilaDeRol> = {}): FilaDeRol => ({
   permissions: [],
   deniedPermissions: [],
   exactPermissions: lista,
-  exactCatalogVersion: VERSION_DEL_CATALOGO,
+  exactSince: new Date('2026-12-02'),
   ...restos,
 })
 
@@ -57,7 +57,8 @@ describe('lector único: fila heredada = como antes', () => {
     const fila = heredada(['scale:*'], ['scale:use'])
     for (const p of ['scale:use', 'scale:configure', 'tpv-settings:update']) {
       expect(filaConcedeSinQueQuitarConceda(StaffRole.VIEWER, fila, p)).toBe(
-        hasPermission(StaffRole.VIEWER, fila.permissions, p) && hasPermission(StaffRole.VIEWER, fila.permissions, p, fila.deniedPermissions),
+        hasPermission(StaffRole.VIEWER, fila.permissions, p) &&
+          hasPermission(StaffRole.VIEWER, fila.permissions, p, fila.deniedPermissions),
       )
     }
   })
@@ -109,8 +110,15 @@ describe('fase 1 = sólo lectura', () => {
   it('el candado del puesto es un pg_advisory_xact_lock por negocio y puesto', async () => {
     const executeRaw = jest.fn().mockResolvedValue(1)
     await candadoDelPuesto({ $executeRaw: executeRaw } as never, 'venue-1', StaffRole.WAITER)
-    const [partes, llave] = executeRaw.mock.calls[0]
-    expect(partes.join('?')).toContain('pg_advisory_xact_lock(hashtext(?))')
-    expect(llave).toBe('puesto:venue-1:WAITER')
+    const [partes, llaves] = executeRaw.mock.calls[0]
+    expect(partes.join('?')).toContain('pg_advisory_xact_lock(hashtext(llave))')
+    expect(llaves).toEqual(['puesto:venue-1:WAITER'])
+  })
+
+  it('varios candados van en UNA consulta, sin repetidos y en orden estable', async () => {
+    const executeRaw = jest.fn().mockResolvedValue(1)
+    await candadosDePuestos({ $executeRaw: executeRaw } as never, ['v-b', 'v-a', 'v-b'], StaffRole.MANAGER)
+    expect(executeRaw).toHaveBeenCalledTimes(1)
+    expect(executeRaw.mock.calls[0][1]).toEqual(['puesto:v-a:MANAGER', 'puesto:v-b:MANAGER'])
   })
 })

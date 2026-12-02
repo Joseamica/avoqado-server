@@ -36,14 +36,14 @@ const TOPE_CONJUNTOS = 5_000
  */
 export function planDenyApprove(
   venueIds: string[],
-  rows: { venueId: string; role: string; deniedPermissions: string[]; exactCatalogVersion?: number | null }[],
+  rows: { venueId: string; role: string; deniedPermissions: string[]; exactSince?: Date | null }[],
 ): { toCreate: string[]; toUpdate: { venueId: string; deniedPermissions: string[] }[]; alreadyDenied: string[]; exactas: string[] } {
   const filaDeManager = new Map(rows.filter(r => r.role === 'MANAGER').map(r => [r.venueId, r]))
   const plan: ReturnType<typeof planDenyApprove> = { toCreate: [], toUpdate: [], alreadyDenied: [], exactas: [] }
   for (const venueId of venueIds) {
     const fila = filaDeManager.get(venueId)
     if (!fila) plan.toCreate.push(venueId)
-    else if (fila.exactCatalogVersion != null) plan.exactas.push(venueId)
+    else if (fila.exactSince != null) plan.exactas.push(venueId)
     else if (fila.deniedPermissions.includes(APPROVE)) plan.alreadyDenied.push(venueId)
     else plan.toUpdate.push({ venueId, deniedPermissions: [...fila.deniedPermissions, APPROVE] })
   }
@@ -102,7 +102,7 @@ async function main(): Promise<void> {
   // Imports dinámicos: el cliente de Prisma lee DATABASE_URL al cargarse, y `elegirBase` ya la eligió.
   const { default: prisma } = await import('../src/utils/prismaClient')
   const { evaluatePermissionList } = await import('../src/lib/permissions')
-  const { SELECT_FILA_DE_ROL, candadoDelPuesto, esListaExacta, filaConcede } = await import('../src/lib/permisosDelRol')
+  const { SELECT_FILA_DE_ROL, candadosDePuestos, esListaExacta, filaConcede } = await import('../src/lib/permisosDelRol')
   const { logAction } = await import('../src/services/dashboard/activity-log.service')
   try {
     const org = await prisma.organization.findUnique({ where: { id: orgId }, select: { id: true, name: true } })
@@ -146,7 +146,7 @@ async function main(): Promise<void> {
         const planeado = negadosPlaneados?.get(id)
         const conElPlan: FilaDeRol | undefined =
           planeado && !esListaExacta(fila)
-            ? { permissions: fila?.permissions ?? [], deniedPermissions: planeado, exactPermissions: [], exactCatalogVersion: null }
+            ? { permissions: fila?.permissions ?? [], deniedPermissions: planeado, exactPermissions: [], exactSince: null }
             : fila
         return filaConcede('MANAGER', conElPlan, APPROVE)
       })
@@ -202,9 +202,10 @@ async function main(): Promise<void> {
 
     // Sin carreras: la fila nueva salta si alguien la creó a la vez, y el `push` agrega a lo que la fila tenga EN ESE momento.
     const r = await prisma.$transaction(async tx => {
-      // El candado de cada puesto, como todo escritor de la tabla (hz:e255fb63:D3), en orden para no trabarse con otro escritor.
-      for (const venueId of [...new Set([...plan.toCreate, ...plan.toUpdate.map(u => u.venueId)])].sort())
-        await candadoDelPuesto(tx, venueId, 'MANAGER')
+      // El candado de cada puesto del plan, como todo escritor de la tabla (hz:e255fb63:D3): en UNA consulta y en orden (Codex
+      // v6-r1 C3), y la escritura toca SÓLO esas tiendas (C2): una tienda fuera del plan no se toca sin su candado.
+      const delPlan = [...new Set([...plan.toCreate, ...plan.toUpdate.map(u => u.venueId)])]
+      await candadosDePuestos(tx, delPlan, 'MANAGER')
       const creadas = await tx.venueRolePermission.createMany({
         data: plan.toCreate.map(venueId => ({
           venueId,
@@ -216,8 +217,13 @@ async function main(): Promise<void> {
         skipDuplicates: true,
       })
       const agregadas = await tx.venueRolePermission.updateMany({
-        // `exactCatalogVersion: null`: una fila que se volvió lista exacta entre la lectura y aquí tampoco se toca.
-        where: { venueId: { in: ids }, role: 'MANAGER', exactCatalogVersion: null, NOT: { deniedPermissions: { has: APPROVE } } },
+        // `exactSince: null`: una fila que se volvió lista exacta entre la lectura y aquí tampoco se toca.
+        where: {
+          venueId: { in: plan.toUpdate.map(u => u.venueId) },
+          role: 'MANAGER',
+          exactSince: null,
+          NOT: { deniedPermissions: { has: APPROVE } },
+        },
         data: { deniedPermissions: { push: APPROVE }, modifiedBy: firmante.id },
       })
       return { creadas: creadas.count, agregadas: agregadas.count }

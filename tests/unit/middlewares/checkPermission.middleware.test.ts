@@ -57,7 +57,7 @@ jest.mock('@/lib/permissions', () => ({
 
 // Desde hz:e255fb63:D3 la fila del rol se evalúa por el lector único; aquí se enruta al `hasPermission` simulado.
 jest.mock('@/lib/permisosDelRol', () => ({
-  SELECT_FILA_DE_ROL: { permissions: true, deniedPermissions: true, exactPermissions: true, exactCatalogVersion: true },
+  SELECT_FILA_DE_ROL: { permissions: true, deniedPermissions: true, exactPermissions: true, exactSince: true },
   filaConcede: (rol: string, fila: any, permiso: string) =>
     jest.requireMock('@/lib/permissions').hasPermission(rol, fila?.permissions ?? null, permiso, fila?.deniedPermissions ?? null),
 }))

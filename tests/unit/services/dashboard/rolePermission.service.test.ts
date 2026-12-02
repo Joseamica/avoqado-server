@@ -9,7 +9,7 @@
  *
  * The guard: a modifier can only grant permissions they themselves already hold.
  */
-import { updateRolePermissions } from '@/services/dashboard/rolePermission.service'
+import { deleteRolePermissions, updateRolePermissions } from '@/services/dashboard/rolePermission.service'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { StaffRole } from '@prisma/client'
 import { DEFAULT_PERMISSIONS } from '@/lib/permissions'
@@ -87,7 +87,7 @@ describe('updateRolePermissions — grant-subset guard', () => {
  * sobre un puesto que el editor nuevo ya guardó como lista exacta: lo reescribiría con la regla vieja.
  */
 describe('updateRolePermissions — panel viejo y lista exacta', () => {
-  const filaExacta = { permissions: [], deniedPermissions: [], exactPermissions: ['orders:read'], exactCatalogVersion: 1 }
+  const filaExacta = { permissions: [], deniedPermissions: [], exactPermissions: ['orders:read'], exactSince: new Date('2026-12-02') }
   beforeEach(() => {
     prismaMock.venue.findUnique.mockResolvedValue({ id: VENUE_ID } as any)
     prismaMock.staff.findUnique.mockResolvedValue({ id: 'owner-staff' } as any)
@@ -109,6 +109,14 @@ describe('updateRolePermissions — panel viejo y lista exacta', () => {
     prismaMock.venueRolePermission.upsert.mockResolvedValue({ role: StaffRole.WAITER, permissions: ['menu:read'], modifier: null } as any)
     await updateRolePermissions(VENUE_ID, StaffRole.WAITER, ['menu:read'], 'owner-staff', StaffRole.OWNER)
     expect(prismaMock.$executeRaw).toHaveBeenCalled()
-    expect(prismaMock.$executeRaw.mock.calls[0][1]).toBe(`puesto:${VENUE_ID}:WAITER`)
+    expect(prismaMock.$executeRaw.mock.calls[0][1]).toEqual([`puesto:${VENUE_ID}:WAITER`])
+  })
+
+  it('«Restablecer» (panel viejo, sin versión) tampoco borra una lista exacta: 409', async () => {
+    await expect(deleteRolePermissions(VENUE_ID, StaffRole.WAITER, StaffRole.OWNER, 'owner-staff')).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'PUESTO_CON_LISTA_EXACTA',
+    })
+    expect(prismaMock.venueRolePermission.deleteMany).not.toHaveBeenCalled()
   })
 })

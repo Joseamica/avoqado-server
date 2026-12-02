@@ -51,7 +51,7 @@ describe('planDenyApprove', () => {
   it('la fila de MANAGER guardada como lista exacta no se toca: se reporta', () => {
     const conExacta = planDenyApprove(
       ['t-exacta'],
-      [{ venueId: 't-exacta', role: 'MANAGER', deniedPermissions: [], exactCatalogVersion: 1 }],
+      [{ venueId: 't-exacta', role: 'MANAGER', deniedPermissions: [], exactSince: new Date("2026-12-02") }],
     )
     expect(conExacta).toEqual({ toCreate: [], toUpdate: [], alreadyDenied: [], exactas: ['t-exacta'] })
   })
@@ -87,7 +87,7 @@ describe('managersWithManualSales', () => {
     permissions,
     deniedPermissions,
     exactPermissions: [] as string[],
-    exactCatalogVersion: null as number | null,
+    exactSince: null as Date | null,
   })
   const persona = (role: string, permissions: string[] | null) => ({ role, permissionSet: permissions ? { permissions } : null })
 
@@ -98,8 +98,8 @@ describe('managersWithManualSales', () => {
       fila('t-niega', 'MANAGER', [MANUAL_SALES], [MANUAL_SALES]),
       fila('t-default', 'MANAGER', []), // MANAGER no lo trae por default
       fila('t-otro-rol', 'ADMIN', [MANUAL_SALES]),
-      { ...fila('t-exacta', 'MANAGER', []), exactPermissions: [MANUAL_SALES], exactCatalogVersion: 1 },
-      { ...fila('t-exacta-sin', 'MANAGER', [MANUAL_SALES]), exactPermissions: ['orders:read'], exactCatalogVersion: 1 },
+      { ...fila('t-exacta', 'MANAGER', []), exactPermissions: [MANUAL_SALES], exactSince: new Date("2026-12-02") },
+      { ...fila('t-exacta-sin', 'MANAGER', [MANUAL_SALES]), exactPermissions: ['orders:read'], exactSince: new Date("2026-12-02") },
     ]
     expect(managersWithManualSales(filas, [], filaConcede, evaluatePermissionList).venueIds).toEqual(['t-agrega', 't-comodin', 't-exacta'])
   })
