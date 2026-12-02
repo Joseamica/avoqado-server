@@ -1,4 +1,5 @@
 import { NextFunction, Request, Response } from 'express'
+import { alcanceDeHistorialDeLaPeticion } from '../../services/shared/alcanceDeHistorial'
 import { customerAttributionActorForRecordedPayment } from '../../middlewares/customerAttribution.middleware'
 import { BadRequestError, NotFoundError } from '../../errors/AppError'
 
@@ -32,6 +33,7 @@ export async function getPayments(req: Request, res: Response, next: NextFunctio
       fromDate: req.body?.fromDate,
       toDate: req.body?.toDate,
       staffId: req.body?.staffId,
+      alcance: await alcanceDeHistorialDeLaPeticion(req, venueId),
     }
 
     // 7. Call service with clean data (Controller delegates)
