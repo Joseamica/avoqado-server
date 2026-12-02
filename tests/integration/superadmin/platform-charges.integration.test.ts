@@ -178,55 +178,53 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
-  try {
-    // Toda limpieza va con ids que ESTE archivo creó: un `where` con un valor undefined vaciaría la tabla.
-    // Un cobro que el código creó cuando la prueba esperaba un rechazo (un defecto) no llegó a anotarse: es de ESTA corrida porque lo creó el
-    // superadmin de esta corrida (su id es único), así que también se borra.
-    if (superId) {
-      const sinAnotar = await prisma.platformCharge.findMany({
-        where: { createdById: superId, id: { notIn: creado.charges } },
-        select: { id: true },
-        take: 10_000,
-      })
-      creado.charges.push(...sinAnotar.map(c => c.id))
-    }
-    if (ajusteOriginal) {
-      const db = await nombreDeLaBase()
-      await prisma.$executeRawUnsafe(
-        ajusteOriginal.valor === null
-          ? `ALTER DATABASE "${db}" RESET timezone`
-          : `ALTER DATABASE "${db}" SET timezone TO '${ajusteOriginal.valor.replace(/'/g, "''")}'`,
-      )
-      await prisma.$disconnect()
-    }
-    const ocurrencias = creado.charges.length
-      ? (
-          await prisma.platformChargeOccurrence.findMany({
-            where: { chargeId: { in: creado.charges } },
-            select: { id: true },
-            take: 100_000,
-          })
-        ).map(o => o.id)
-      : []
-    if (ocurrencias.length) await prisma.platformCfdi.deleteMany({ where: { platformChargeOccurrenceId: { in: ocurrencias } } })
-    if (creado.cfdis.length) await prisma.platformCfdi.deleteMany({ where: { id: { in: creado.cfdis } } })
-    if (creado.charges.length) {
-      await prisma.platformChargeOccurrence.deleteMany({ where: { chargeId: { in: creado.charges } } })
-      await prisma.activityLog.deleteMany({ where: { entity: 'PlatformCharge', entityId: { in: creado.charges } } })
-      await prisma.platformCharge.deleteMany({ where: { id: { in: creado.charges } } })
-    }
-    if (creado.staff.length) await prisma.activityLog.deleteMany({ where: { staffId: { in: creado.staff } } })
-    if (creado.profiles.length) await prisma.billingTaxProfile.deleteMany({ where: { id: { in: creado.profiles } } })
-    if (creado.emisores.length) await prisma.platformEmisor.deleteMany({ where: { id: { in: creado.emisores } } })
-    if (creado.staff.length) {
-      await prisma.staffVenue.deleteMany({ where: { staffId: { in: creado.staff } } })
-      await prisma.staff.deleteMany({ where: { id: { in: creado.staff } } })
-    }
-    if (creado.venues.length) await prisma.venue.deleteMany({ where: { id: { in: creado.venues } } })
-    if (creado.orgs.length) await prisma.organization.deleteMany({ where: { id: { in: creado.orgs } } })
-  } catch (error) {
-    console.error('La limpieza de platform-charges.integration falló:', error)
+  // Sin `try/catch` a propósito: si la limpieza falla, `afterAll` lanza y jest pone el archivo en rojo. Antes el error se
+  // tragaba y las filas propias se quedaban en la base de pruebas sin que nadie lo viera (hz:52819893:D13).
+  // Toda limpieza va con ids que ESTE archivo creó: un `where` con un valor undefined vaciaría la tabla.
+  // Un cobro que el código creó cuando la prueba esperaba un rechazo (un defecto) no llegó a anotarse: es de ESTA corrida porque lo creó el
+  // superadmin de esta corrida (su id es único), así que también se borra.
+  if (superId) {
+    const sinAnotar = await prisma.platformCharge.findMany({
+      where: { createdById: superId, id: { notIn: creado.charges } },
+      select: { id: true },
+      take: 10_000,
+    })
+    creado.charges.push(...sinAnotar.map(c => c.id))
   }
+  if (ajusteOriginal) {
+    const db = await nombreDeLaBase()
+    await prisma.$executeRawUnsafe(
+      ajusteOriginal.valor === null
+        ? `ALTER DATABASE "${db}" RESET timezone`
+        : `ALTER DATABASE "${db}" SET timezone TO '${ajusteOriginal.valor.replace(/'/g, "''")}'`,
+    )
+    await prisma.$disconnect()
+  }
+  const ocurrencias = creado.charges.length
+    ? (
+        await prisma.platformChargeOccurrence.findMany({
+          where: { chargeId: { in: creado.charges } },
+          select: { id: true },
+          take: 100_000,
+        })
+      ).map(o => o.id)
+    : []
+  if (ocurrencias.length) await prisma.platformCfdi.deleteMany({ where: { platformChargeOccurrenceId: { in: ocurrencias } } })
+  if (creado.cfdis.length) await prisma.platformCfdi.deleteMany({ where: { id: { in: creado.cfdis } } })
+  if (creado.charges.length) {
+    await prisma.platformChargeOccurrence.deleteMany({ where: { chargeId: { in: creado.charges } } })
+    await prisma.activityLog.deleteMany({ where: { entity: 'PlatformCharge', entityId: { in: creado.charges } } })
+    await prisma.platformCharge.deleteMany({ where: { id: { in: creado.charges } } })
+  }
+  if (creado.staff.length) await prisma.activityLog.deleteMany({ where: { staffId: { in: creado.staff } } })
+  if (creado.profiles.length) await prisma.billingTaxProfile.deleteMany({ where: { id: { in: creado.profiles } } })
+  if (creado.emisores.length) await prisma.platformEmisor.deleteMany({ where: { id: { in: creado.emisores } } })
+  if (creado.staff.length) {
+    await prisma.staffVenue.deleteMany({ where: { staffId: { in: creado.staff } } })
+    await prisma.staff.deleteMany({ where: { id: { in: creado.staff } } })
+  }
+  if (creado.venues.length) await prisma.venue.deleteMany({ where: { id: { in: creado.venues } } })
+  if (creado.orgs.length) await prisma.organization.deleteMany({ where: { id: { in: creado.orgs } } })
 })
 
 startApiServer(() => app)
