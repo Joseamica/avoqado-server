@@ -61,27 +61,25 @@ describe('Rappi 2b: otras puertas de cobro no cobran un pedido de Rappi en efect
 
   afterAll(async () => {
     if (!venueId || !orgId) return
-    try {
-      const ids = (await prisma.order.findMany({ where: { venueId }, select: { id: true } })).map(o => o.id)
-      await prisma.orderCustomer.deleteMany({ where: { orderId: { in: ids } } })
-      await prisma.activityLog.deleteMany({ where: { venueId } })
-      await prisma.payment.deleteMany({ where: { venueId } })
-      await prisma.kdsOrder.deleteMany({ where: { venueId } })
-      await prisma.orderItem.deleteMany({ where: { orderId: { in: ids } } })
-      await prisma.order.deleteMany({ where: { venueId } })
-      await prisma.customer.deleteMany({ where: { venueId } })
-      await prisma.deliveryChannelLink.deleteMany({ where: { venueId } })
-      await prisma.venueTenderTypeRevision.deleteMany({ where: { venueId } })
-      await prisma.venueTenderType.deleteMany({ where: { venueId } })
-      await prisma.product.deleteMany({ where: { venueId } })
-      await prisma.menuCategory.deleteMany({ where: { venueId } })
-      await prisma.staffVenue.deleteMany({ where: { venueId } })
-      if (staffId) await prisma.staff.deleteMany({ where: { id: staffId } })
-      await prisma.venue.deleteMany({ where: { id: venueId } })
-      await prisma.organization.deleteMany({ where: { id: orgId } })
-    } catch (e) {
-      console.error(`guardas-it ${sufijo}: la limpieza falló (quedaron filas propias)`, e)
-    }
+    // Sin `try/catch` a propósito: si la limpieza falla, `afterAll` lanza y jest pone el archivo en rojo. Antes el error se
+    // tragaba y las filas propias se quedaban en la base de pruebas sin que nadie lo viera (hz:52819893:D13).
+    const ids = (await prisma.order.findMany({ where: { venueId }, select: { id: true } })).map(o => o.id)
+    await prisma.orderCustomer.deleteMany({ where: { orderId: { in: ids } } })
+    await prisma.activityLog.deleteMany({ where: { venueId } })
+    await prisma.payment.deleteMany({ where: { venueId } })
+    await prisma.kdsOrder.deleteMany({ where: { venueId } })
+    await prisma.orderItem.deleteMany({ where: { orderId: { in: ids } } })
+    await prisma.order.deleteMany({ where: { venueId } })
+    await prisma.customer.deleteMany({ where: { venueId } })
+    await prisma.deliveryChannelLink.deleteMany({ where: { venueId } })
+    await prisma.venueTenderTypeRevision.deleteMany({ where: { venueId } })
+    await prisma.venueTenderType.deleteMany({ where: { venueId } })
+    await prisma.product.deleteMany({ where: { venueId } })
+    await prisma.menuCategory.deleteMany({ where: { venueId } })
+    await prisma.staffVenue.deleteMany({ where: { venueId } })
+    if (staffId) await prisma.staff.deleteMany({ where: { id: staffId } })
+    await prisma.venue.deleteMany({ where: { id: venueId } })
+    await prisma.organization.deleteMany({ where: { id: orgId } })
   })
 
   async function pedido(): Promise<string> {
