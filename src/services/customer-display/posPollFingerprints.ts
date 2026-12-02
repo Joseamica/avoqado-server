@@ -40,6 +40,13 @@ export const SETTINGS_DEVICE_SELECT = {
 } satisfies Prisma.TerminalSelect
 export type SettingsDeviceRow = Prisma.TerminalGetPayload<{ select: typeof SETTINGS_DEVICE_SELECT }>
 
+/**
+ * Bloqueo de pantalla con PIN (30-nov): el ajuste del APARATO EXACTO. Va aparte de `SETTINGS_DEVICE_SELECT` a propósito: esas
+ * columnas entran a la huella de toda fuente; éstas sólo con el candado prendido (`bloqueoDeLaHuella`), para que apagado la huella
+ * sea idéntica a la de antes y ningún aparato refresque de más por el despliegue.
+ */
+export const SCREEN_LOCK_SELECT = { screenLockEnabled: true, screenLockMinutes: true } satisfies Prisma.TerminalSelect
+
 /** La consulta que el poll ya hacía, ampliada (spec §5.7.4, 1): sigue siendo UNA consulta por poll. */
 export const POLL_TERMINAL_SELECT = {
   id: true,
@@ -49,6 +56,7 @@ export const POLL_TERMINAL_SELECT = {
   customerDisplayDesignVersion: true,
   customerDisplayInstallationId: true,
   ...SETTINGS_DEVICE_SELECT,
+  ...SCREEN_LOCK_SELECT,
 } satisfies Prisma.TerminalSelect
 export type PollTerminal = Prisma.TerminalGetPayload<{ select: typeof POLL_TERMINAL_SELECT }>
 
@@ -92,11 +100,61 @@ export async function leerFuenteDeAjustes(
   return { propia: false, respaldo: await respaldo }
 }
 
+/** La versión del PIN de la persona de la sesión, como la ve el POS. */
+export interface PinDeSesion {
+  /** «<id de StaffVenue>:<pinVersion>»; null si la persona no tiene fila en esta sucursal (p. ej. la dueña de la organización). */
+  sessionPinVersion: string | null
+  sessionHasPin: boolean
+}
+
+/**
+ * Bloqueo de pantalla: la versión del PIN de quien tiene la sesión en esta sucursal. Una consulta por llave única. Con `limiter`
+ * (el poll) ocupa SU lugar del tope y, sin lugar, no corre (`PollWorkSaturated`); `/settings` la hace sin tope.
+ */
+export async function leerPinDeSesion(
+  venueId: string,
+  staffId: string | null | undefined,
+  o: { limiter?: PollWorkLimiter } = {},
+): Promise<PinDeSesion> {
+  if (!staffId) return { sessionPinVersion: null, sessionHasPin: false }
+  const leer = () =>
+    prisma.staffVenue.findUnique({
+      where: { staffId_venueId: { staffId, venueId } },
+      select: { id: true, pinVersion: true, pin: true },
+    })
+  const lectura = o.limiter ? o.limiter.intentar(leer) : leer()
+  if (lectura === null) throw new PollWorkSaturated()
+  const fila = await lectura
+  return fila
+    ? { sessionPinVersion: `${fila.id}:${fila.pinVersion}`, sessionHasPin: !!fila.pin }
+    : { sessionPinVersion: null, sessionHasPin: false }
+}
+
+/** Lo que el candado aporta a la huella: nada si está apagado (la huella de siempre); prendido, minutos y PIN de la sesión. */
+export function bloqueoDeLaHuella(
+  aparato: { screenLockEnabled: boolean; screenLockMinutes: number },
+  pin: PinDeSesion | undefined,
+): BloqueoDeLaHuella | undefined {
+  if (!aparato.screenLockEnabled || !pin) return undefined
+  return { minutes: aparato.screenLockMinutes, sessionPinVersion: pin.sessionPinVersion, sessionHasPin: pin.sessionHasPin }
+}
+export interface BloqueoDeLaHuella {
+  minutes: number
+  sessionPinVersion: string | null
+  sessionHasPin: boolean
+}
+
 /**
  * LA huella de ajustes: el poll y `/settings` la calculan con esta misma función y la misma fuente (Task 10). Cubre la
- * fuente EFECTIVA con su identidad (Codex r1 #9): cuando el aparato no es su propia fuente, la del respaldo.
+ * fuente EFECTIVA con su identidad (Codex r1 #9): cuando el aparato no es su propia fuente, la del respaldo. Con el bloqueo de
+ * pantalla prendido, también su ajuste y la versión del PIN de la sesión (`bloqueo`); sin `bloqueo`, la de siempre.
  */
-export function settingsFingerprint(i: { fuente: FuenteDeAjustes; venue: VenueSignatures; plan: VenuePlanSnapshot }): string {
+export function settingsFingerprint(i: {
+  fuente: FuenteDeAjustes
+  venue: VenueSignatures
+  plan: VenuePlanSnapshot
+  bloqueo?: BloqueoDeLaHuella
+}): string {
   const f = i.fuente
   let fuente: Record<string, unknown>
   if (f.propia) {
@@ -106,7 +164,7 @@ export function settingsFingerprint(i: { fuente: FuenteDeAjustes; venue: VenueSi
     const r = f.respaldo
     fuente = { propia: false, respaldo: r ? { id: r.id, config: r.config ?? null, configOverrides: r.configOverrides ?? null } : null }
   }
-  return fingerprintOf({ fuente, venue: i.venue, plan: planFingerprintPart(i.plan) })
+  return fingerprintOf({ fuente, venue: i.venue, plan: planFingerprintPart(i.plan), ...(i.bloqueo ? { bloqueo: i.bloqueo } : {}) })
 }
 
 /**
@@ -138,6 +196,7 @@ export interface PollDeps {
   leerFirmas: (venueId: string) => Promise<VenueSignatures | null>
   peekCarrusel: (venueId: string) => string | undefined
   leerCarrusel: (venueId: string, limiter: PollWorkLimiter) => Promise<string>
+  leerPinDeSesion: (venueId: string, staffId: string | null | undefined, limiter: PollWorkLimiter) => Promise<PinDeSesion>
 }
 
 /** Exportadas para las integraciones: `{ ...POLL_DEPS_REALES, plazoMs: 30_000 }` evita que la carga de la máquina omita una huella. */
@@ -153,6 +212,7 @@ export const POLL_DEPS_REALES: PollDeps = {
   leerFirmas: readVenueSignatures,
   peekCarrusel: peekCarouselFingerprint,
   leerCarrusel: (venueId, limiter) => readCarouselCached(venueId, { limiter }).then(r => r.fingerprint),
+  leerPinDeSesion: (venueId, staffId, limiter) => leerPinDeSesion(venueId, staffId, { limiter }),
 }
 
 type Fuente = keyof PollFingerprints
@@ -180,17 +240,19 @@ function llamar<T>(trabajo: () => Promise<T>): Promise<T> {
 }
 
 export async function collectPollFingerprints(
-  input: { venueId: string; terminal: PollTerminal; hasRequest: boolean },
+  input: { venueId: string; terminal: PollTerminal; hasRequest: boolean; staffId?: string | null },
   deps: PollDeps = POLL_DEPS_REALES,
 ): Promise<PollFingerprints> {
-  const { venueId, terminal, hasRequest } = input
+  const { venueId, terminal, hasRequest, staffId } = input
   const version = terminal.customerDisplayDesignVersion
-  if (version == null) return {} // decisión 1: nadie las leería
-  const conPromos = version >= 2
+  // Decisión 1: sin versión reportada nadie leería la ficha ni las promociones. La de AJUSTES sí sale (bloqueo de pantalla,
+  // 30-nov): una PC de WINDOWS de un solo monitor no reporta versión y tiene que enterarse de que le prendieron el candado.
+  const conDiseno = version != null
+  const conPromos = conDiseno && version >= 2
 
   // 1. Lo que ya está en caché: sin esperar nada.
   const huellas: PollFingerprints = {}
-  const fichaGuardada = deps.peekFicha(venueId, terminal.id)
+  const fichaGuardada = conDiseno ? deps.peekFicha(venueId, terminal.id) : undefined
   if (fichaGuardada) huellas.customerDisplay = fichaGuardada
   const planGuardado = deps.peekPlan(venueId)
   if (conPromos && planGuardado) {
@@ -204,7 +266,7 @@ export async function collectPollFingerprints(
   // 2. Lo que falta, arrancado a la vez. Cada lectura aplica el tope por dentro y sólo si de verdad consulta: la ficha y
   //    el carrusel con su plan, y las tres de `settings` (abajo). Nunca un lugar dentro de otro (Codex r1 #2).
   const tareas: Partial<Record<Fuente, Promise<string>>> = {}
-  if (!huellas.customerDisplay) tareas.customerDisplay = llamar(() => deps.calcularFicha(venueId, terminal.id, deps.limiter))
+  if (conDiseno && !huellas.customerDisplay) tareas.customerDisplay = llamar(() => deps.calcularFicha(venueId, terminal.id, deps.limiter))
   if (conPromos && !huellas.promotions) {
     tareas.promotions = llamar(async () => {
       const plan = await deps.leerPlan(venueId, deps.limiter)
@@ -218,9 +280,16 @@ export async function collectPollFingerprints(
     const fuente = llamar(() => deps.leerFuente(venueId, terminal, deps.limiter))
     const firmas = firmasEnVuelo.get(venueId, () => deps.leerFirmas(venueId), { limiter: deps.limiter })
     const plan = llamar(() => deps.leerPlan(venueId, deps.limiter))
-    tareas.settings = esperarTodas([fuente, firmas, plan]).then(([fuenteLeida, firmasLeidas, planLeido]) => {
+    // Bloqueo de pantalla: el PIN de la sesión se lee SÓLO con el candado prendido (apagado no entra a la huella).
+    const pin = terminal.screenLockEnabled ? llamar(() => deps.leerPinDeSesion(venueId, staffId, deps.limiter)) : Promise.resolve(undefined)
+    tareas.settings = esperarTodas([fuente, firmas, plan, pin]).then(([fuenteLeida, firmasLeidas, planLeido, pinLeido]) => {
       if (!firmasLeidas) throw new Error('El negocio ya no existe')
-      return settingsFingerprint({ fuente: fuenteLeida, venue: firmasLeidas, plan: planLeido })
+      return settingsFingerprint({
+        fuente: fuenteLeida,
+        venue: firmasLeidas,
+        plan: planLeido,
+        bloqueo: bloqueoDeLaHuella(terminal, pinLeido),
+      })
     })
   }
 

@@ -4,6 +4,7 @@
 const mockPrisma: any = {
   venueAreaTicketSettings: { findUnique: jest.fn() },
   terminalMenu: { findMany: jest.fn() },
+  activityLog: { findFirst: jest.fn() },
 }
 const mockFeature = jest.fn()
 jest.mock('../../../../src/utils/prismaClient', () => ({ __esModule: true, default: mockPrisma }))
@@ -20,6 +21,7 @@ beforeEach(() => {
   mockFeature.mockResolvedValue(true)
   mockPrisma.venueAreaTicketSettings.findUnique.mockResolvedValue({ enabled: true })
   mockPrisma.terminalMenu.findMany.mockResolvedValue([{ menu: MENU }])
+  mockPrisma.activityLog.findFirst.mockResolvedValue(null)
 })
 
 describe('extrasDeLaFicha', () => {
@@ -27,6 +29,7 @@ describe('extrasDeLaFicha', () => {
     expect(await extrasDeLaFicha(VENUE, PC)).toEqual({
       areaTicketsEnabled: true,
       deviceMenus: { menus: [MENU], needsAppUpdate: false },
+      screenLock: { lastChange: null },
     })
     expect(mockPrisma.terminalMenu.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { terminalId: 't1', menu: { venueId: VENUE, active: true, appliesToDevices: true } } }),
@@ -67,5 +70,30 @@ describe('extrasDeLaFicha', () => {
   it('si algo falla, la ficha sigue: sin campos extra', async () => {
     mockPrisma.venueAreaTicketSettings.findUnique.mockRejectedValue(new Error('se cayó'))
     expect(await extrasDeLaFicha(VENUE, PC)).toEqual({})
+  })
+
+  // Bloqueo de pantalla (30-nov): el último cambio de la bitácora, para la pestaña «Seguridad» del DASHBOARD.
+  it('POS de ANDROID o WINDOWS: el último cambio del bloqueo de pantalla (quién, cuándo y desde dónde)', async () => {
+    const at = new Date('2026-11-30T18:00:00Z')
+    mockPrisma.activityLog.findFirst.mockResolvedValue({ createdAt: at, data: { source: 'POS' }, staff: { firstName: 'Persona', lastName: 'Prueba' } })
+    expect((await extrasDeLaFicha(VENUE, { ...PC, type: 'POS_DESKTOP' as any })).screenLock).toEqual({
+      lastChange: { at, by: 'Persona Prueba', source: 'POS' },
+    })
+    expect(mockPrisma.activityLog.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { entity: 'Terminal', entityId: 't1', venueId: VENUE, action: 'TERMINAL_SCREEN_LOCK_UPDATED' } }),
+    )
+  })
+
+  it('un iPad no tiene bloqueo de pantalla: no lee la bitácora', async () => {
+    const r = await extrasDeLaFicha(VENUE, { ...PC, type: 'POS_IOS' as any })
+    expect(r).not.toHaveProperty('screenLock')
+    expect(mockPrisma.activityLog.findFirst).not.toHaveBeenCalled()
+  })
+
+  it('si la bitácora falla, la ficha sale con lo demás', async () => {
+    mockPrisma.activityLog.findFirst.mockRejectedValue(new Error('se cayó'))
+    const r = await extrasDeLaFicha(VENUE, PC)
+    expect(r).toMatchObject({ areaTicketsEnabled: true, deviceMenus: { menus: [MENU], needsAppUpdate: false } })
+    expect(r).not.toHaveProperty('screenLock')
   })
 })

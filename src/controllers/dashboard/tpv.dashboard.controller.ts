@@ -8,6 +8,7 @@ import { BadRequestError, NotFoundError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
 import { revokeSessionsForDevice } from '@/services/auth/session.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
+import { screenLockChangeFrom, setScreenLock } from '@/services/devices/screenLock.service'
 
 const LEGACY_CLIENT_METADATA_MAX_LENGTH = 128
 
@@ -362,7 +363,7 @@ export async function deactivateTpv(req: Request<{ venueId: string; tpvId: strin
  * 🔴 Si la ruta no pasó por el amarrador, NO se opera: sin él, el permiso se evaluó en el venue del
  * header y la terminal podría ser de otro negocio (IDOR cerrado el 2026-09-16). Falla cerrado.
  */
-function boundTpvSettingsTarget(req: Request): { id: string; venueId: string } {
+function boundTpvSettingsTarget(req: Request): NonNullable<Request['tpvSettingsTarget']> {
   const target = req.tpvSettingsTarget
   if (!target || target.id !== req.params.tpvId) {
     throw new NotFoundError('Terminal no encontrada')
@@ -380,7 +381,9 @@ export async function getTpvSettings(req: Request<{ tpvId: string }>, res: Respo
 
     const settings = await tpvDashboardService.getTpvSettings(target.id, { venueId: target.venueId })
 
-    res.status(200).json(settings)
+    // Bloqueo de pantalla (pestaña «Seguridad» del DASHBOARD): sólo en un POS de ANDROID o WINDOWS, leído en la misma búsqueda que
+    // amarró la ruta a su sucursal. Aquí y no en `getTpvSettings`: ese lector lo comparten el SUPERADMIN y el POS.
+    res.status(200).json({ ...settings, ...(target.screenLock ?? {}) })
   } catch (error) {
     next(error)
   }
@@ -393,14 +396,27 @@ export async function getTpvSettings(req: Request<{ tpvId: string }>, res: Respo
 export async function updateTpvSettings(req: Request<{ tpvId: string }>, res: Response, next: NextFunction): Promise<void> {
   try {
     const target = boundTpvSettingsTarget(req)
-    const settingsUpdate = req.body
+    // Bloqueo de pantalla (30-nov): sus campos NO van al JSON de ajustes; los escribe `setScreenLock` (sólo dueño, administrador o
+    // superadmin) ANTES que lo demás, para que un 403 no deje guardada la mitad. Sin ellos, todo sigue como siempre.
+    const { screenLockEnabled, screenLockMinutes, ...settingsUpdate } = req.body ?? {}
+    const staffId = req.authContext?.userId
+    const cambioDelCandado = screenLockChangeFrom({ screenLockEnabled, screenLockMinutes })
+    const candado = cambioDelCandado
+      ? await setScreenLock(target.id, cambioDelCandado, { staffId: staffId as string, venueId: target.venueId }, 'DASHBOARD')
+      : null
 
-    const updatedSettings = await tpvDashboardService.updateTpvSettings(target.id, settingsUpdate, {
-      venueId: target.venueId,
-      staffId: req.authContext?.userId,
-    })
+    const updatedSettings =
+      !candado || Object.keys(settingsUpdate).length > 0
+        ? await tpvDashboardService.updateTpvSettings(target.id, settingsUpdate, { venueId: target.venueId, staffId })
+        : await tpvDashboardService.getTpvSettings(target.id, { venueId: target.venueId })
 
-    res.status(200).json(updatedSettings)
+    res
+      .status(200)
+      .json(
+        candado
+          ? { ...updatedSettings, screenLockEnabled: candado.screenLockEnabled, screenLockMinutes: candado.screenLockMinutes }
+          : updatedSettings,
+      )
   } catch (error) {
     next(error)
   }

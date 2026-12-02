@@ -6,6 +6,7 @@ import {
   capabilityReportRequested,
   collectPollFingerprints,
   leerFuenteDeAjustes,
+  leerPinDeSesion,
   resetPollSignaturesForTests,
   settingsFingerprint,
   type FuenteDeAjustes,
@@ -40,6 +41,8 @@ const terminal = (over: Partial<PollTerminal> = {}): PollTerminal =>
     canCheckoutAreaTickets: false,
     canDeliverAreaTickets: false,
     customerDisplayInverted: false,
+    screenLockEnabled: false,
+    screenLockMinutes: 2,
     ...over,
   }) as PollTerminal
 const firmas = { venueAt: '2026-09-01T00:00:00.000Z', settingsAt: null, receiptLayout: null, emisores: 'e', asociaciones: 'a' }
@@ -63,6 +66,7 @@ function deps(over: Partial<PollDeps> = {}): PollDeps {
     leerFirmas: jest.fn(async () => firmas),
     peekCarrusel: jest.fn(() => undefined),
     leerCarrusel: jest.fn(async () => 'promo-fp'),
+    leerPinDeSesion: jest.fn(async () => ({ sessionPinVersion: 'sv-1:3', sessionHasPin: true })),
     ...over,
   }
 }
@@ -172,13 +176,16 @@ describe('leerFuenteDeAjustes — LA regla de /settings (`tpvSettings.mobile.con
 describe('collectPollFingerprints', () => {
   afterEach(resetPollSignaturesForTests) // las firmas en vuelo viven en el módulo: una prueba caída no contagia a la siguiente
 
-  it('🔴 sin versión reportada: nada, y nada se consulta (decisión 1)', async () => {
+  // Bloqueo de pantalla (30-nov): la huella de AJUSTES ya no exige versión de la pantalla del cliente —una PC de WINDOWS de un
+  // solo monitor no la reporta y nunca se enteraría de que le prendieron el candado—. La ficha y las promociones siguen sin calcularse.
+  it('🔴 sin versión reportada: SÓLO la huella de ajustes; ni ficha ni promociones (decisión 1)', async () => {
     const d = deps()
     expect(
       await collectPollFingerprints({ venueId: VENUE, terminal: terminal({ customerDisplayDesignVersion: null }), hasRequest: false }, d),
-    ).toEqual({})
+    ).toEqual({ settings: expect.stringMatching(/^[0-9a-f]{32}$/) })
     expect(d.peekFicha).not.toHaveBeenCalled()
-    expect(d.leerFirmas).not.toHaveBeenCalled()
+    expect(d.calcularFicha).not.toHaveBeenCalled()
+    expect(d.leerCarrusel).not.toHaveBeenCalled()
   })
 
   it('versión 1: ficha y settings, NUNCA promociones', async () => {
@@ -345,5 +352,102 @@ describe('collectPollFingerprints', () => {
     const d = deps({ leerFirmas: jest.fn(async () => null) })
     const r = await collectPollFingerprints({ venueId: VENUE, terminal: terminal(), hasRequest: false }, d)
     expect(r).not.toHaveProperty('settings')
+  })
+})
+
+/**
+ * Bloqueo de pantalla con PIN (30-nov): la huella de ajustes lleva el ajuste del candado y la versión del PIN de quien tiene la
+ * sesión, SÓLO cuando el candado está prendido. Apagado, la huella es idéntica a la de antes (ningún aparato refresca de más por
+ * el despliegue) y no se lee el PIN de nadie.
+ */
+describe('huella de ajustes y bloqueo de pantalla', () => {
+  afterEach(resetPollSignaturesForTests)
+  const huella = async (t: Partial<PollTerminal>, d: PollDeps = deps()) =>
+    (await collectPollFingerprints({ venueId: VENUE, terminal: terminal(t), hasRequest: false, staffId: 'staff-1' }, d)).settings
+
+  it('apagado: la MISMA huella de siempre y sin leer el PIN', async () => {
+    const d = deps()
+    const conBloqueoApagado = await huella({ screenLockEnabled: false, screenLockMinutes: 10 }, d)
+    const deSiempre = settingsFingerprint({ fuente: { propia: true, id: 't1', aparato: terminal() }, venue: firmas, plan: plan() })
+    expect(conBloqueoApagado).toBe(deSiempre)
+    expect(d.leerPinDeSesion).not.toHaveBeenCalled()
+  })
+
+  it('prendido: lee la versión del PIN de la persona de la sesión, con el tope del poll', async () => {
+    const d = deps()
+    await huella({ screenLockEnabled: true }, d)
+    expect(d.leerPinDeSesion).toHaveBeenCalledWith(VENUE, 'staff-1', d.limiter)
+  })
+
+  it('🔴 prender, cambiar los minutos, cambiar el PIN o quedarse sin PIN: cada uno cambia la huella', async () => {
+    const apagado = await huella({})
+    const prendido = await huella({ screenLockEnabled: true })
+    const otrosMinutos = await huella({ screenLockEnabled: true, screenLockMinutes: 5 })
+    const pinNuevo = await huella(
+      { screenLockEnabled: true },
+      deps({ leerPinDeSesion: jest.fn(async () => ({ sessionPinVersion: 'sv-1:4', sessionHasPin: true })) }),
+    )
+    const sinPin = await huella(
+      { screenLockEnabled: true },
+      deps({ leerPinDeSesion: jest.fn(async () => ({ sessionPinVersion: 'sv-1:4', sessionHasPin: false })) }),
+    )
+    expect(new Set([apagado, prendido, otrosMinutos, pinNuevo, sinPin]).size).toBe(5)
+  })
+
+  it('🔴 sin versión de la pantalla del cliente (WINDOWS de un monitor) también lleva el candado', async () => {
+    expect(await huella({ customerDisplayDesignVersion: null, screenLockEnabled: true })).not.toBe(
+      await huella({ customerDisplayDesignVersion: null }),
+    )
+  })
+
+  it('prendido y la lectura del PIN falla: se omite la huella de ajustes (el POS no la da por aplicada)', async () => {
+    const d = deps({ leerPinDeSesion: jest.fn(async () => Promise.reject(new Error('base caída'))) })
+    const r = await collectPollFingerprints(
+      { venueId: VENUE, terminal: terminal({ screenLockEnabled: true }), hasRequest: false, staffId: 'staff-1' },
+      d,
+    )
+    expect(r).not.toHaveProperty('settings')
+    expect(r.customerDisplay).toBe('ficha-fp') // lo demás sale
+  })
+
+  it('settingsFingerprint: sin `bloqueo` es idéntica a la de antes del candado', () => {
+    const base = { fuente: { propia: true as const, id: 't1', aparato: terminal() }, venue: firmas, plan: plan() }
+    expect(settingsFingerprint({ ...base, bloqueo: undefined })).toBe(settingsFingerprint(base))
+    expect(settingsFingerprint({ ...base, bloqueo: { minutes: 2, sessionPinVersion: null, sessionHasPin: false } })).not.toBe(
+      settingsFingerprint(base),
+    )
+  })
+})
+
+describe('leerPinDeSesion', () => {
+  beforeEach(() => prismaMock.staffVenue.findUnique.mockReset())
+
+  it('la versión como «<id de StaffVenue>:<versión>» y si tiene PIN', async () => {
+    prismaMock.staffVenue.findUnique.mockResolvedValue({ id: 'sv-1', pinVersion: 3, pin: '1234' } as any)
+    await expect(leerPinDeSesion(VENUE, 'staff-1')).resolves.toEqual({ sessionPinVersion: 'sv-1:3', sessionHasPin: true })
+    expect(prismaMock.staffVenue.findUnique).toHaveBeenCalledWith({
+      where: { staffId_venueId: { staffId: 'staff-1', venueId: VENUE } },
+      select: { id: true, pinVersion: true, pin: true },
+    })
+  })
+
+  it.each([null, ''])('PIN %j: sin PIN, con su versión', async pin => {
+    prismaMock.staffVenue.findUnique.mockResolvedValue({ id: 'sv-1', pinVersion: 5, pin } as any)
+    await expect(leerPinDeSesion(VENUE, 'staff-1')).resolves.toEqual({ sessionPinVersion: 'sv-1:5', sessionHasPin: false })
+  })
+
+  it('sin fila en esta sucursal (p. ej. dueña de la organización): sin PIN y sin versión', async () => {
+    prismaMock.staffVenue.findUnique.mockResolvedValue(null)
+    await expect(leerPinDeSesion(VENUE, 'staff-1')).resolves.toEqual({ sessionPinVersion: null, sessionHasPin: false })
+  })
+
+  it('sin persona: no consulta', async () => {
+    await expect(leerPinDeSesion(VENUE, undefined)).resolves.toEqual({ sessionPinVersion: null, sessionHasPin: false })
+    expect(prismaMock.staffVenue.findUnique).not.toHaveBeenCalled()
+  })
+
+  it('con el tope lleno: no consulta y avisa saturación', async () => {
+    await expect(leerPinDeSesion(VENUE, 'staff-1', { limiter: new PollWorkLimiter(0) })).rejects.toBeInstanceOf(PollWorkSaturated)
+    expect(prismaMock.staffVenue.findUnique).not.toHaveBeenCalled()
   })
 })
