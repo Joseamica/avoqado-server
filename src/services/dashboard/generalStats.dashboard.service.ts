@@ -1390,10 +1390,12 @@ async function getDiscountAnalysisData(venueId: string, fromDate: Date, toDate: 
 async function getReservationOverviewData(venueId: string, fromDate: Date, toDate: Date, timezone?: string | null) {
   const tz = timezone || DEFAULT_TIMEZONE
 
+  // Por la fecha de la CITA (startsAt), como la pantalla Reservaciones; no por el
+  // día en que se hizo la reserva (hz:117e7d39:D3).
   // Check if venue has reservations table — return empty if not
   const reservationCount = await prisma.reservation
     .count({
-      where: { venueId, createdAt: { gte: fromDate, lte: toDate } },
+      where: { venueId, startsAt: { gte: fromDate, lte: toDate } },
     })
     .catch(() => 0)
 
@@ -1402,14 +1404,14 @@ async function getReservationOverviewData(venueId: string, fromDate: Date, toDat
   }
 
   const rows = await prisma.$queryRaw<Array<{ date: string; total: number; confirmed: number; cancelled: number; noShow: number }>>`
-    SELECT ${localDay(tz, Prisma.raw('r."createdAt"'))} AS "date",
+    SELECT ${localDay(tz, Prisma.raw('r."startsAt"'))} AS "date",
            COUNT(*)::int AS "total",
            (COUNT(*) FILTER (WHERE r."status" IN ('CONFIRMED', 'COMPLETED')))::int AS "confirmed",
            (COUNT(*) FILTER (WHERE r."status" = 'CANCELLED'))::int AS "cancelled",
            (COUNT(*) FILTER (WHERE r."status" = 'NO_SHOW'))::int AS "noShow"
     FROM "Reservation" r
     WHERE r."venueId" = ${venueId}
-      AND r."createdAt" >= ${utcTs(fromDate)} AND r."createdAt" <= ${utcTs(toDate)}
+      AND r."startsAt" >= ${utcTs(fromDate)} AND r."startsAt" <= ${utcTs(toDate)}
     GROUP BY 1
     ORDER BY 1
   `

@@ -372,6 +372,8 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
+  // Sin venue, `where: { venueId: undefined }` borraría las tablas enteras.
+  if (!venueId) return
   await prisma.orderItemModifier.deleteMany({ where: { orderItem: { order: { venueId } } } })
   await prisma.payment.deleteMany({ where: { venueId } })
   await prisma.orderItem.deleteMany({ where: { order: { venueId } } })
@@ -614,6 +616,46 @@ describe('agregaciones restantes — mismos números que la versión Node', () =
     expect(data.summary).toEqual({ total: 5, confirmed: 2, cancelled: 1, noShow: 1 })
     // La fila por fecha conserva su forma exacta (sin noShow por día).
     expect(data.reservations).toEqual([{ date: '2025-03-11', total: 5, confirmed: 2, cancelled: 1 }])
+  })
+
+  // hz:117e7d39:D3 — la gráfica cuenta por la fecha de la CITA (startsAt), igual que la
+  // pantalla Reservaciones, no por el día en que se hizo la reserva (createdAt).
+  it('reservation-overview: cuenta por la fecha de la cita, en el día local del negocio', async () => {
+    await prisma.reservation.create({
+      data: {
+        venueId,
+        status: 'CONFIRMED',
+        partySize: 2,
+        confirmationCode: `RCITA-${suffix}`,
+        // Se hizo el miércoles 5-mar a las 12:00 local…
+        createdAt: new Date('2025-03-05T18:00:00.000Z'),
+        // …para el jueves 6-mar a las 22:30 local (07-mar 04:30Z: la trampa de la zona).
+        startsAt: new Date('2025-03-07T04:30:00.000Z'),
+        endsAt: new Date('2025-03-07T05:30:00.000Z'),
+        blockedEndsAt: new Date('2025-03-07T05:30:00.000Z'),
+        duration: 60,
+      },
+    })
+    type Overview = {
+      reservations: Array<{ date: string; total: number; confirmed: number; cancelled: number }>
+      summary: { total: number; confirmed: number; cancelled: number; noShow: number }
+    }
+
+    // Día de la cita (jueves 6-mar local): la cuenta, en SU día local.
+    const diaCita = (await getChartData(venueId, 'reservation-overview', {
+      fromDate: '2025-03-06T06:00:00.000Z',
+      toDate: '2025-03-07T05:59:59.999Z',
+    })) as Overview
+    expect(diaCita.reservations).toEqual([{ date: '2025-03-06', total: 1, confirmed: 1, cancelled: 0 }])
+    expect(diaCita.summary).toEqual({ total: 1, confirmed: 1, cancelled: 0, noShow: 0 })
+
+    // Día en que se hizo la reserva (miércoles 5-mar local): no la cuenta.
+    const diaCreacion = (await getChartData(venueId, 'reservation-overview', {
+      fromDate: '2025-03-05T06:00:00.000Z',
+      toDate: '2025-03-06T05:59:59.999Z',
+    })) as Overview
+    expect(diaCreacion.reservations).toEqual([])
+    expect(diaCreacion.summary).toEqual({ total: 0, confirmed: 0, cancelled: 0, noShow: 0 })
   })
 
   it('best-selling-products: cantidades agregadas por producto, catálogo actual', async () => {
