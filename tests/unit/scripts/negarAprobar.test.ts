@@ -124,6 +124,8 @@ describe('negarBajoCandado', () => {
     const orden: string[] = []
     const t = {
       $executeRaw: jest.fn(async () => (orden.push('candado'), 1)),
+      // las tiendas que siguen existiendo (bloqueadas contra un borrado): por defecto, todas las pedidas
+      $queryRaw: jest.fn(async (_sql: unknown, ids: string[]) => (orden.push('vivas'), ids.map(id => ({ id })))),
       venueRolePermission: {
         findMany: jest.fn(async () => (orden.push('relee'), [] as unknown[])),
         createManyAndReturn: jest.fn(
@@ -142,7 +144,7 @@ describe('negarBajoCandado', () => {
     )
     t.venueRolePermission.updateManyAndReturn.mockImplementation(async () => (orden.push('agrega'), [{ venueId: 't-2' }]))
     const r = await negarBajoCandado(t as never, { toCreate: ['t-1'], toUpdate: [{ venueId: 't-2' }] }, 'firma')
-    expect(orden).toEqual(['candado', 'relee', 'crea', 'agrega'])
+    expect(orden).toEqual(['candado', 'vivas', 'relee', 'crea', 'agrega'])
     expect(r).toEqual({ creadas: ['t-1'], agregadas: ['t-2'], exactas: [] })
   })
 
@@ -163,5 +165,14 @@ describe('negarBajoCandado', () => {
     ] as never)
     const r = await negarBajoCandado(t as never, { toCreate: [], toUpdate: [{ venueId: 't-2' }] }, 'firma')
     expect(r.agregadas).toEqual([])
+  })
+
+  it('una tienda borrada antes del candado no se crea ni tumba a las demás (Codex f1-r4 #1)', async () => {
+    const { t } = tx()
+    t.$queryRaw.mockResolvedValue([{ id: 't-viva' }] as never)
+    t.venueRolePermission.findMany.mockResolvedValue([] as never)
+    const r = await negarBajoCandado(t as never, { toCreate: ['t-borrada', 't-viva'], toUpdate: [] }, 'firma')
+    expect(t.venueRolePermission.createManyAndReturn.mock.calls[0][0].data.map((d: { venueId: string }) => d.venueId)).toEqual(['t-viva'])
+    expect(r.creadas).toEqual(['t-viva'])
   })
 })

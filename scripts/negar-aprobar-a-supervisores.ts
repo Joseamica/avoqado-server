@@ -62,8 +62,13 @@ export async function negarBajoCandado(
   firmanteId: string,
 ): Promise<{ creadas: string[]; agregadas: string[]; exactas: string[] }> {
   const { SELECT_FILA_DE_ROL, candadosDePuestos } = await import('../src/lib/permisosDelRol')
-  const delPlan = [...new Set([...plan.toCreate, ...plan.toUpdate.map(u => u.venueId)])]
-  await candadosDePuestos(tx, delPlan, 'MANAGER')
+  await candadosDePuestos(tx, [...new Set([...plan.toCreate, ...plan.toUpdate.map(u => u.venueId)])], 'MANAGER')
+  // Sólo las tiendas que SIGUEN existiendo, y bloqueadas contra un borrado hasta que termine (Codex f1-r4 #1): una tienda borrada a
+  // la mitad no tumba el lote de las demás ni se cuenta.
+  const vivas: { id: string }[] = await tx.$queryRaw`SELECT id FROM "Venue" WHERE id = ANY(${[
+    ...new Set([...plan.toCreate, ...plan.toUpdate.map(u => u.venueId)]),
+  ]}::text[]) FOR SHARE`
+  const delPlan = vivas.map(v => v.id)
   const bajoCandado = planDenyApprove(
     delPlan,
     await tx.venueRolePermission.findMany({

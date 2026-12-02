@@ -136,4 +136,45 @@ describe('updateRolePermissions — panel viejo y lista exacta', () => {
     const escritura = prismaMock.venueRolePermission.upsert.mock.invocationCallOrder[0]
     expect(lecturas.some(l => l > candado && l < escritura)).toBe(true)
   })
+
+  // Codex f1-r4 #3: la revisión BAJO candado es la que manda. Fuera de la transacción la fila parece heredada; dentro (otro
+  // cliente) ya es lista exacta: 409 y cero escrituras, en el guardado y en «Restablecer».
+  describe('la fila cambió a lista exacta entre la primera lectura y el candado', () => {
+    const conTransaccionQueVeExacta = () => {
+      const tx = {
+        $executeRaw: jest.fn().mockResolvedValue(1),
+        venueRolePermission: {
+          findUnique: jest.fn().mockResolvedValue(filaExacta),
+          upsert: jest.fn(),
+          deleteMany: jest.fn(),
+        },
+      }
+      prismaMock.venueRolePermission.findUnique.mockResolvedValue(null as any) // fuera: heredada (sin fila)
+      ;(prismaMock.$transaction as jest.Mock).mockImplementationOnce((cb: any) => cb(tx))
+      return tx
+    }
+
+    it('guardar: 409, candado tomado y nada escrito', async () => {
+      const tx = conTransaccionQueVeExacta()
+      await expect(updateRolePermissions(VENUE_ID, StaffRole.WAITER, ['menu:read'], 'owner-staff', StaffRole.OWNER)).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'PUESTO_CON_LISTA_EXACTA',
+      })
+      expect(tx.$executeRaw).toHaveBeenCalled()
+      expect(tx.venueRolePermission.upsert).not.toHaveBeenCalled()
+      expect(tx.venueRolePermission.deleteMany).not.toHaveBeenCalled()
+      expect(prismaMock.venueRolePermission.upsert).not.toHaveBeenCalled()
+    })
+
+    it('restablecer: 409, candado tomado y nada borrado', async () => {
+      const tx = conTransaccionQueVeExacta()
+      await expect(deleteRolePermissions(VENUE_ID, StaffRole.WAITER, StaffRole.OWNER, 'owner-staff')).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'PUESTO_CON_LISTA_EXACTA',
+      })
+      expect(tx.$executeRaw).toHaveBeenCalled()
+      expect(tx.venueRolePermission.deleteMany).not.toHaveBeenCalled()
+      expect(prismaMock.venueRolePermission.deleteMany).not.toHaveBeenCalled()
+    })
+  })
 })

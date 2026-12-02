@@ -157,11 +157,12 @@ run locally — in CI only `avoqado-server` is checked out, so the weekly cron a
 
 ## When you find an audit warning
 
-- `CATALOG_GAP` — usually means the perm was added to a route but the catalog wasn't updated. Add to `INDIVIDUAL_PERMISSIONS_BY_RESOURCE`.
-  If it should remain SUPERADMIN-only, add to `CATALOG_GAP_ALLOWLIST` in the audit script with a comment.
+- `CATALOG_GAP` — the route asks for a name the owner cannot assign: give it a checkbox (`INDIVIDUAL_PERMISSIONS_BY_RESOURCE`) or,
+  if it must only arrive by a wildcard or is platform-only, declare it in `PERMISOS_FUERA_DEL_CATALOGO` (rule 2).
 - `DASHBOARD_DEAD_GATE` — either remove the UI gate (the action it protects doesn't exist server-side) or add the missing backend route.
-- `TPV_CLIENT_ONLY` — verify there's a `PERMISSION_DEPENDENCIES` bridge between the TPV-side name and the data-level backend name. We use
-  this for `tpv-orders:comp` → `orders:comp`. If no bridge exists, add one.
+- `TPV_CLIENT_ONLY` — the server must enforce the same name the TPV button asks for (rule 1). Do NOT add a bridge alias in
+  `PERMISSION_DEPENDENCIES`: it only works for legacy rows and factory roles; an exact list does not apply it (a CASHIER could
+  see the courtesy button and get a 403).
 - `NAME_DRIFT` — confirm both names are intentional. If not, fix it as a rename (section «Renaming a permission» and rule 5): new name
   + idempotent data migration for legacy AND exact rows + the old name stays. Never rely on an alias in `PERMISSION_DEPENDENCIES`.
 

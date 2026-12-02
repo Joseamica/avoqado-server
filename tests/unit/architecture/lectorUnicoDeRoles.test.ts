@@ -39,7 +39,9 @@ const ESCRITORES = new Set([
 /** Una migración que cambia los permisos de un rol sin decir qué pasa con las listas exactas (sólo cuenta el SQL, no los comentarios). */
 function olvidaLaListaExacta(sql: string): boolean {
   const limpio = sql.replace(/\/\*[\s\S]*?\*\//g, '').replace(/--.*$/gm, '')
-  return /VenueRolePermission/.test(limpio) && /"(deniedPermissions|permissions)"/.test(limpio) && !/"exactPermissions"/.test(limpio)
+  return (
+    /VenueRolePermission/.test(limpio) && /\b"?(deniedPermissions|permissions)"?\s*=/.test(limpio) && !/"?exactPermissions"?/.test(limpio)
+  )
 }
 function migracionesQueOlvidanLaListaExacta(): string[] {
   const dir = join(RAIZ, 'prisma/migrations')
@@ -64,7 +66,9 @@ function constantesDeCandadosSinCasilla(texto: string): string[] {
     [...texto.matchAll(/const\s+([A-Za-z_$][\w$]*)\s*(?::\s*[\w<>[\]|' ]+)?=\s*'([^']+)'/g)].map(m => [m[1], m[2]] as const),
   )
   return [
-    ...texto.matchAll(/\b(?:checkPermission|checkAnyPermission|checkAllPermissions|requirePermission)\s*\(\s*([A-Za-z_$][\w$]*)\s*[,)]/g),
+    ...texto.matchAll(
+      /\b(?:checkPermission|checkAnyPermission|checkAllPermissions|requirePermission|gate)\s*\(\s*([A-Za-z_$][\w$]*)\s*[,)]/g,
+    ),
   ]
     .map(m => [m[1], constantes.get(m[1])] as const)
     .filter(([, valor]) => valor !== undefined && !enCasillaOFuera(valor))
@@ -156,7 +160,9 @@ describe('lector único de VenueRolePermission', () => {
     ])
     const malas = FUENTES.filter(({ f }) => ESCRITORES.has(f) && !SIN_CANDADO.has(f))
       .filter(({ texto }) =>
-        /venueRolePermission\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(/.test(sinComentarios(texto)),
+        /venueRolePermission\.(create|createMany|createManyAndReturn|update|updateMany|updateManyAndReturn|upsert|delete|deleteMany)\(/.test(
+          sinComentarios(texto),
+        ),
       )
       .filter(({ texto }) => !/candadoDelPuesto|candadosDePuestos/.test(texto))
       .map(({ f }) => f)
@@ -165,9 +171,11 @@ describe('lector único de VenueRolePermission', () => {
 
   it('nadie fuera de los escritores escribe la tabla', () => {
     const malas = FUENTES.filter(({ f }) => !ESCRITORES.has(f)).flatMap(({ f, texto }) =>
-      [...sinComentarios(texto).matchAll(/venueRolePermission\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(/g)].map(
-        m => `${f}: ${m[0]}`,
-      ),
+      [
+        ...sinComentarios(texto).matchAll(
+          /venueRolePermission\.(create|createMany|createManyAndReturn|update|updateMany|updateManyAndReturn|upsert|delete|deleteMany)\(/g,
+        ),
+      ].map(m => `${f}: ${m[0]}`),
     )
     expect(malas).toEqual([])
   })
@@ -181,12 +189,17 @@ describe('lector único de VenueRolePermission', () => {
     expect(olvidaLaListaExacta(`-- también "exactPermissions"\n${sentencia}`)).toBe(true)
     expect(olvidaLaListaExacta(`/* también "exactPermissions" */\n${sentencia}`)).toBe(true)
     expect(olvidaLaListaExacta(`${sentencia}\nUPDATE "VenueRolePermission" SET "exactPermissions" = "exactPermissions";`)).toBe(false)
+    // sin comillas, como la migración 20260816001826
+    expect(olvidaLaListaExacta('UPDATE "VenueRolePermission" SET permissions = array_append(permissions, \'x:y\');')).toBe(true)
   })
 
   it('control: un candado que recibe una constante sin casilla se detecta', () => {
     const texto = "const PERMISO_RARO = 'shopify-nuevo:conectar'\nrouter.get('/x', checkPermission(PERMISO_RARO), h)"
     expect(constantesDeCandadosSinCasilla(texto)).toEqual(["PERMISO_RARO = 'shopify-nuevo:conectar'"])
     expect(constantesDeCandadosSinCasilla("const P = 'menu:read'\nrouter.get('/x', checkPermission(P), h)")).toEqual([])
+    expect(constantesDeCandadosSinCasilla("const ADJUST = 'shopify-nuevo:ajustar'\nrouter.post('/x', gate(ADJUST), h)")).toEqual([
+      "ADJUST = 'shopify-nuevo:ajustar'",
+    ])
   })
 
   it('control: la regla sí ve un lector por fuera', () => {

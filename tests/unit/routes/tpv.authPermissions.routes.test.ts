@@ -261,4 +261,23 @@ describe('GET /tpv/auth/permissions · puesto guardado como lista exacta', () =>
     expect(r.status).toBe(200)
     expect(r.body.data.permissions).toEqual(['sin-permisos:ninguno'])
   })
+
+  // Codex f1-r4 #4: el DUEÑO de la organización sin asignación personal también recibe la lista exacta del puesto OWNER (no la
+  // de fábrica ni las columnas viejas), sin la declaración «no se presentó tarjeta».
+  it('el OWNER de la organización sin asignación recibe la lista exacta de OWNER', async () => {
+    staffVenueFindUnique.mockResolvedValue(null)
+    staffOrganizationFindUnique.mockResolvedValue({ role: 'OWNER', isActive: true })
+    venueRolePermissionFindUnique.mockResolvedValue({
+      permissions: ['*:*'],
+      deniedPermissions: [],
+      exactPermissions: ['orders:read', PERMISO],
+      exactSince: new Date('2026-12-02'),
+    })
+
+    const r = await conTokenDe(StaffRole.OWNER)
+
+    expect(r.status).toBe(200)
+    expect(r.body.data.role).toBe(StaffRole.OWNER)
+    expect(r.body.data.permissions).toEqual(['orders:read'])
+  })
 })
