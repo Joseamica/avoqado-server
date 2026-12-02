@@ -48,9 +48,9 @@ Antes de revisar pedidos, confirma sucursal y periodo. Si el local usa varias fu
 
 - **Cuentas canceladas:** en **Ventas > Pedidos**, elige el rango de fechas y toca la pestaña **Cancelados**, arriba de la lista (junto a **Todos**, **Activos** y **Completados**).
 - **Un producto anulado de una cuenta** (por ejemplo, uno que se quitó después de mandarlo a cocina): se ve dentro de su cuenta, no como cuenta aparte. Abre la cuenta en la pestaña donde esté y baja a **Actividad**: ahí aparece cada anulación con su motivo y quién la hizo.
-- **Devoluciones de dinero:** abre la cuenta y revisa **Pagos** y **Actividad**: ahí sale cada reembolso. Para verlas todas juntas por periodo está **Reportes > Reembolsos**, si tu plan y tu permiso incluyen reportes.
+- **Devoluciones de dinero:** abre la cuenta y revisa **Pagos** y **Actividad**: ahí sale cada reembolso. Para verlas todas juntas por periodo está **Reportes > Reembolsos**, si tu sucursal tiene **Reportes avanzados** y tienes permiso para ver reportes.
 
-Todavía no hay un reporte que junte todas las anulaciones de un periodo: en **Reportes**, **Anulaciones** aparece como «Pronto».
+Todavía no hay un reporte que junte todas las anulaciones de un periodo: se revisan cuenta por cuenta.
 
 ## Problemas frecuentes
 
