@@ -203,6 +203,7 @@ function estadoEnPesos(estado: EstadoDeLaOferta) {
     entrada: estado.vigente.entrada,
     reparto: estado.vigente.reparto,
     funcionesEditables: estado.funcionesEditables,
+    funcionesEditablesListas: estado.funcionesEditablesListas,
     pendiente: estado.pendiente
       ? {
           versionId: estado.pendiente.versionId,

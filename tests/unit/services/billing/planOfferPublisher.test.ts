@@ -41,7 +41,8 @@ jest.mock('@/services/launchCampaigns/hybridPriceRule', () => ({
   assertPriceRuleForList: (...a: unknown[]) => mockRegla(...a),
 }))
 // Task 7: las funciones editables, prendidas sólo en esta suite.
-jest.mock('@/services/billing/funcionesListas', () => ({ FUNCIONES_EDITABLES_LISTAS: true }))
+const mockFuncionesListas = { FUNCIONES_EDITABLES_LISTAS: true }
+jest.mock('@/services/billing/funcionesListas', () => mockFuncionesListas)
 /** `cache`: lo que contesta la lectura con caché; `real`: la fila (lo que lee una transacción). */
 const interruptor = { cache: true, real: true }
 const lecturasDelInterruptor: Array<{ opciones: Record<string, unknown>; candados: string[] }> = []
@@ -1149,7 +1150,19 @@ describe('estadoDeLaOferta', () => {
       nombresEnStripe: { PRO: 'pendiente' },
       destinatarios: [],
       funcionesEditables: expect.any(Array),
+      funcionesEditablesListas: true,
     })
+  })
+
+  it('funcionesEditablesListas copia la constante: false mientras no se prende, true cuando se prende', async () => {
+    try {
+      mockFuncionesListas.FUNCIONES_EDITABLES_LISTAS = false
+      expect((await estadoDeLaOferta()).funcionesEditablesListas).toBe(false)
+      mockFuncionesListas.FUNCIONES_EDITABLES_LISTAS = true
+      expect((await estadoDeLaOferta()).funcionesEditablesListas).toBe(true)
+    } finally {
+      mockFuncionesListas.FUNCIONES_EDITABLES_LISTAS = true
+    }
   })
 
   it('F2 Task 13: funcionesEditables trae cada editable con nombre, categoría, si le cuesta a Avoqado, precio suelto y dependencias', async () => {
