@@ -335,6 +335,23 @@ describe('getSalesBySupervisor — la venta sigue a quien la vendió', () => {
     expect(porSupervisor).toEqual({ 'sup-hugo': 2, 'sup-luis': 1 })
   })
 
+  it('la tienda CERRADA donde se hizo la venta sí desempata entre los supervisores vigentes (Codex r2 #1, a propósito)', async () => {
+    // Ana trabaja hoy con Luis (tienda-a) y con Zoe (tienda-z). Vendió en tienda-c, ya cerrada, que era de Zoe → Zoe.
+    const conVentaEnCerrada = [
+      { venueId: 'tienda-a', role: 'MANAGER', staff: sup('sup-luis', 'Luis') },
+      { venueId: 'tienda-z', role: 'MANAGER', staff: sup('sup-zoe', 'Zoe') },
+      { venueId: 'tienda-c', role: 'MANAGER', staff: sup('sup-zoe', 'Zoe'), venue: { status: 'CLOSED' } },
+      { venueId: 'tienda-a', role: 'WAITER', staff: { id: 'ana', firstName: 'Ana', lastName: 'López' } },
+      { venueId: 'tienda-z', role: 'WAITER', staff: { id: 'ana', firstName: 'Ana', lastName: 'López' } },
+    ]
+    mockedQueryRaw.mockResolvedValue([venta('tienda-c', 'ana', 4)])
+    mockedStaffVenueFindMany.mockResolvedValue(conVentaEnCerrada)
+
+    const rows = await getSalesBySupervisor(ORG_ID, {})
+
+    expect(rows).toEqual([expect.objectContaining({ supervisorId: 'sup-zoe', total: 4 })])
+  })
+
   it('tienda con dos supervisores: el de la tienda donde vendió gana aunque no sea el primero (Codex r1 #3)', async () => {
     // tienda-a tiene a Luis y a Zoe; Zoe también es la única de tienda-z. Ana (de tienda-a) vendió en tienda-z → Zoe.
     const dosEnUna = [

@@ -869,7 +869,8 @@ async function cargarPlantillaDeLaOrg(orgId: string): Promise<PlantillaDeLaOrg> 
   const promotersByVenue = new Map<string, Array<{ staffId: string; name: string }>>()
   for (const f of filas) {
     const persona = { id: f.staff.id, name: `${f.staff.firstName} ${f.staff.lastName}`.trim() }
-    // Una tienda CERRADA sigue siendo la de sus ventas viejas, pero no decide a quién supervisa nadie hoy (Codex r1 #2).
+    // Una tienda CERRADA no decide de quién es una PERSONA hoy (Codex r1 #2), pero sigue siendo la tienda donde se hizo
+    // la VENTA: desempata entre sus supervisores vigentes y es el respaldo del paso 3 (Codex r2 #1, a propósito).
     const vigente = f.venue?.status !== 'CLOSED'
     if (f.role === 'MANAGER') {
       managersByVenue.set(f.venueId, [...(managersByVenue.get(f.venueId) ?? []), persona])
