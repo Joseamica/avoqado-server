@@ -92,7 +92,10 @@ it('analytics no otorga datos de reservas, caja, órdenes ni inventario en el re
 describe('permisos efectivos: misma fuente que REST', () => {
   it('respeta una exclusión de un comodín en un venue y el permiso en el otro', () => {
     const permitted = resolveStaffVenuePermissions({ role: StaffRole.ADMIN })
-    const restricted = resolveStaffVenuePermissions({ role: StaffRole.ADMIN }, { deniedPermissions: ['orders:print'] })
+    const restricted = resolveStaffVenuePermissions(
+      { role: StaffRole.ADMIN },
+      { permissions: [], deniedPermissions: ['orders:print'], exactPermissions: [], exactCatalogVersion: null },
+    )
     const guard = createGuard({
       staffId: 's1',
       activeOrg: 'o1',
@@ -114,7 +117,10 @@ describe('permisos efectivos: misma fuente que REST', () => {
       permissionSetId: 'set',
       permissionSet: { permissions: ['venue:read'] } as never,
     })
-    const custom = resolveStaffVenuePermissions({ role: StaffRole.WAITER }, { permissions: ['billing:subscriptions:read'] })
+    const custom = resolveStaffVenuePermissions(
+      { role: StaffRole.WAITER },
+      { permissions: ['billing:subscriptions:read'], deniedPermissions: [], exactPermissions: [], exactCatalogVersion: null },
+    )
     expect(limited).not.toContain('billing:subscriptions:read')
     expect(custom).toContain('billing:subscriptions:read')
     expect(roleHasPermission(StaffRole.WAITER, ['billing:subscriptions:read'], 'billing:subscriptions:read')).toBe(true)

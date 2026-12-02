@@ -81,3 +81,34 @@ describe('updateRolePermissions — grant-subset guard', () => {
     expect(prismaMock.venueRolePermission.upsert).toHaveBeenCalledTimes(1)
   })
 })
+
+/**
+ * «Permisos como Square» (hz:e255fb63:D3): el panel VIEJO (manda la lista completa) escribe bajo el candado del puesto, y nunca
+ * sobre un puesto que el editor nuevo ya guardó como lista exacta: lo reescribiría con la regla vieja.
+ */
+describe('updateRolePermissions — panel viejo y lista exacta', () => {
+  const filaExacta = { permissions: [], deniedPermissions: [], exactPermissions: ['orders:read'], exactCatalogVersion: 1 }
+  beforeEach(() => {
+    prismaMock.venue.findUnique.mockResolvedValue({ id: VENUE_ID } as any)
+    prismaMock.staff.findUnique.mockResolvedValue({ id: 'owner-staff' } as any)
+    prismaMock.$executeRaw.mockResolvedValue(1 as any)
+    prismaMock.venueRolePermission.findUnique.mockImplementation(((args: any) =>
+      Promise.resolve(args.where.venueId_role.role === StaffRole.WAITER ? filaExacta : null)) as any)
+  })
+
+  it('409 y no escribe si el puesto ya es lista exacta', async () => {
+    await expect(
+      updateRolePermissions(VENUE_ID, StaffRole.WAITER, ['orders:read', 'menu:read'], 'owner-staff', StaffRole.OWNER),
+    ).rejects.toMatchObject({ statusCode: 409, code: 'PUESTO_CON_LISTA_EXACTA' })
+    expect(prismaMock.venueRolePermission.upsert).not.toHaveBeenCalled()
+    expect(prismaMock.venueRolePermission.deleteMany).not.toHaveBeenCalled()
+  })
+
+  it('toma el candado del puesto antes de leer y escribir', async () => {
+    prismaMock.venueRolePermission.findUnique.mockResolvedValue(null as any)
+    prismaMock.venueRolePermission.upsert.mockResolvedValue({ role: StaffRole.WAITER, permissions: ['menu:read'], modifier: null } as any)
+    await updateRolePermissions(VENUE_ID, StaffRole.WAITER, ['menu:read'], 'owner-staff', StaffRole.OWNER)
+    expect(prismaMock.$executeRaw).toHaveBeenCalled()
+    expect(prismaMock.$executeRaw.mock.calls[0][1]).toBe(`puesto:${VENUE_ID}:WAITER`)
+  })
+})

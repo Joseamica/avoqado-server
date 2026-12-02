@@ -2,6 +2,7 @@ import { NextFunction, Request, Response } from 'express'
 import * as rolePermissionService from '../../services/dashboard/rolePermission.service'
 import { StaffRole } from '@prisma/client'
 import { AuthenticationError } from '../../errors/AppError'
+import { ESCRITURA_DE_LISTA_EXACTA } from '../../lib/permisosDelRol'
 import logger from '@/config/logger'
 
 /**
@@ -73,6 +74,14 @@ export async function updateRolePermissions(req: Request, res: Response, next: N
   try {
     const { venueId, role } = req.params
     const { permissions, deniedPermissions } = req.body
+
+    // «Permisos como Square» (hz:e255fb63:D3), fase 1 = SÓLO LECTURA: este servidor ya LEE listas exactas, pero todavía no las
+    // escribe. La escritura (`cambios`) se prende en la fase 1b, cuando esta versión ya es el punto de reversión. El panel nuevo
+    // sólo manda `cambios` si el GET dice `admiteCambios: true`.
+    if (req.body?.cambios !== undefined && !ESCRITURA_DE_LISTA_EXACTA) {
+      res.status(409).json({ error: 'Esta versión del servidor todavía no guarda listas exactas', code: 'LISTA_EXACTA_TODAVIA_NO' })
+      return
+    }
     const modifiedById = req.authContext?.userId
     // Use the role RESOLVED for :venueId by checkPermission('settings:manage'),
     // NOT the raw JWT role — the JWT role may belong to a different venue, which
