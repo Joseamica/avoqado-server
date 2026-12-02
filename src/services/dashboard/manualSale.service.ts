@@ -198,11 +198,31 @@ export async function createOneManualSale(
   const { outcome } = saleStatusResult
   // El motivo solo tiene sentido en una venta rechazada; en una aprobada se ignora.
   const rejectionNote = outcome === 'REJECTED' ? row.rejectionNote?.trim() || null : null
+  // El mismo folio en cada intento: si un intento se guardó y sólo se perdió la respuesta, el siguiente reconoce su venta.
+  const orderNumber = `ORD-EXT-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`
+  let intento = 0
   try {
     const result: TxResult = await runTxWithRetry<TxResult>(
       () =>
         prisma.$transaction(async (tx): Promise<TxResult> => {
-          // 1. Resolve the SIM (org-level; markAsSold sets sellingVenueId later).
+          intento += 1
+          // 1. Una SIM, una venta (hz:0b19f986:D5). Antes de leer nada se apartan TODAS las fichas de este ICCID en la
+          //    organización: la de organización y la de sucursal, si las dos existen (la carga de stock por sucursal crea la
+          //    segunda). Sin esto, dos subidas a la vez leían las dos AVAILABLE y vendían dos veces, y una SIM vendida por
+          //    su ficha de sucursal se volvía a vender por la de organización. La otra transacción espera aquí; al seguir
+          //    lee lo ya guardado. Va antes de la primera escritura: perder la carrera regresa sin nada creado («omitir»).
+          const fichas = await apartarFichasDeLaSim(tx, orgId, row.iccid)
+          const vendida = fichas.find(f => f.status === 'SOLD')
+          if (vendida) {
+            // Un reintento tras una conexión perdida: si la vendió el intento anterior (su folio), es esta venta.
+            const propia =
+              intento > 1 && vendida.orderItemId
+                ? await ventaDelIntentoAnterior(tx, vendida.id, vendida.orderItemId, orderNumber, row)
+                : null
+            return propia ?? { ok: false as const, error: ICCID_ALREADY_SOLD_ERROR }
+          }
+
+          // 1b. Resolve the SIM (org-level; markAsSold sets sellingVenueId later) — ya con sus fichas apartadas.
           const iccidResult = await resolveIccid(orgId, row.iccid, tx)
           if (isError(iccidResult)) return { ok: false as const, error: iccidResult.error }
           const { item } = iccidResult
@@ -235,7 +255,6 @@ export async function createOneManualSale(
           const soldAt = fromZonedTime(`${row.saleDate}T12:00:00`, venueTz)
 
           const zero = new Prisma.Decimal(0)
-          const orderNumber = `ORD-EXT-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`
 
           // 4. Order (shadow MANUAL_ENTRY). taxAmount is required on the model.
           //
@@ -298,8 +317,8 @@ export async function createOneManualSale(
           //    `skipCustodyCheck`: a manual back-office sale bypasses the TPV custody precheck.
           //    These SIMs were sold outside the TPV (promoter without a terminal), so they're
           //    still SUPERVISOR_HELD/ADMIN_HELD and never PROMOTER_HELD — under ENFORCE mode the
-          //    precheck would throw SIM_NOT_ACCEPTED and roll back the whole row. resolveIccid's
-          //    AVAILABLE gate above still blocks re-selling an already-sold SIM.
+          //    precheck would throw SIM_NOT_ACCEPTED and roll back the whole row. Step 1 (every
+          //    record of the ICCID locked, none SOLD) still blocks re-selling an already-sold SIM.
           await serializedInventoryService.markAsSold(venue.id, item.serialNumber, orderItem.id, tx, {
             staffId: sellerStaffId,
             skipCustodyCheck: true,
@@ -442,6 +461,74 @@ async function writeCustodyEvent(audit: ManualSaleAuditPayload, actorStaffId: st
     })
   } catch (err) {
     logger.error(`[MANUAL SALE] custody event write failed for serial=${audit.serialNumber}: ${(err as Error).message}`)
+  }
+}
+
+type FichaApartada = { id: string; status: string; orderItemId: string | null }
+
+/**
+ * Aparta (`FOR UPDATE`, en orden de id para no cruzarse con otra carga) TODAS las fichas de un ICCID dentro de la
+ * organización: la de organización y las de sus sucursales. Busca el ICCID tal cual, en mayúsculas y en minúsculas (hay
+ * fichas viejas en minúsculas) por el índice de `serialNumber`, no con una comparación que recorra toda la organización.
+ */
+async function apartarFichasDeLaSim(tx: Prisma.TransactionClient, orgId: string, iccid: string): Promise<FichaApartada[]> {
+  const tecleado = iccid.trim()
+  const variantes = [...new Set([tecleado, tecleado.toUpperCase(), tecleado.toLowerCase()])]
+  return tx.$queryRaw<FichaApartada[]>`
+    SELECT si."id", si."status"::text AS "status", si."orderItemId"
+    FROM "SerializedItem" si
+    WHERE si."serialNumber" IN (${Prisma.join(variantes)})
+      AND (si."organizationId" = ${orgId} OR si."venueId" IN (SELECT v."id" FROM "Venue" v WHERE v."organizationId" = ${orgId}))
+    ORDER BY si."id"
+    FOR UPDATE OF si`
+}
+
+/**
+ * Tras una conexión perdida, `runTxWithRetry` repite la transacción entera. Si el intento anterior SÍ se guardó (sólo se
+ * perdió la respuesta), la SIM ya está vendida por la orden con NUESTRO folio: es esta misma venta, no la de otra carga.
+ * Devuelve su resultado, con la bitácora que el intento anterior no alcanzó a escribir; null si la vendió alguien más.
+ */
+async function ventaDelIntentoAnterior(
+  tx: Prisma.TransactionClient,
+  fichaId: string,
+  orderItemId: string,
+  orderNumber: string,
+  row: ManualSaleRowInput,
+): Promise<TxResult | null> {
+  const renglon = await tx.orderItem.findUnique({
+    where: { id: orderItemId },
+    select: {
+      productSku: true,
+      order: {
+        select: {
+          id: true,
+          venueId: true,
+          orderNumber: true,
+          total: true,
+          servedById: true,
+          payments: { take: 1, select: { saleVerification: { select: { id: true, status: true } } } },
+        },
+      },
+    },
+  })
+  const orden = renglon?.order
+  const verificacion = orden?.payments[0]?.saleVerification
+  if (!renglon || !orden || orden.orderNumber !== orderNumber || !verificacion || !orden.servedById) return null
+  return {
+    ok: true,
+    orderId: orden.id,
+    verificationId: verificacion.id,
+    venueId: orden.venueId,
+    saleStatus: verificacion.status === 'REJECTED' ? 'REJECTED' : 'COMPLETED',
+    audit: {
+      serializedItemId: fichaId,
+      serialNumber: renglon.productSku ?? row.iccid.trim(),
+      fromCustodyState: null, // ya no se sabe: la ficha quedó SOLD en el intento anterior
+      fromStaffId: null,
+      sellerStaffId: orden.servedById,
+      storeName: row.storeName,
+      amount: orden.total.toString(),
+    },
   }
 }
 
