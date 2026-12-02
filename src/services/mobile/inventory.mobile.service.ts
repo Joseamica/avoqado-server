@@ -21,6 +21,7 @@ import {
   type MotivoRetenido,
 } from '../commerce-channels/shopify/shopify.count.service'
 import { notifyShopify } from '../commerce-channels/shopify/shopify.notify.service'
+import { contadoHaceMsInvalido, horaDeLaLinea, loDeDespuesDelInsumo, loDeDespuesDelProducto } from './stockCountBase'
 
 // NOTE: When full inventory management is implemented in mobile (iOS/Android),
 // all CRUD operations (products, raw materials, recipes, suppliers, POs) must
@@ -452,7 +453,9 @@ export async function createStockCount(
 export async function updateStockCount(
   countId: string,
   venueId: string,
-  items: { id: string; counted: number }[],
+  // `contadoHaceMs` (D10): hace cuánto contó el aparato la línea, con su propio reloj. Opcional y aditivo: las apps viejas
+  // no lo mandan.
+  items: { id: string; counted: number; contadoHaceMs?: unknown }[],
   note?: string,
   expectedRevision?: number,
 ) {
@@ -485,20 +488,37 @@ export async function updateStockCount(
         ? []
         : await tx.stockCountItem.findMany({
             where: { stockCountId: countId, id: { in: requestedIds } },
-            select: { id: true },
+            select: { id: true, counted: true, countedAt: true },
           })
-    const ownedIds = new Set(ownedLines.map(item => item.id))
-    if (requestedIds.some(id => !ownedIds.has(id))) {
+    const ownedById = new Map(ownedLines.map(item => [item.id, item]))
+    if (requestedIds.some(id => !ownedById.has(id))) {
       throw new BadRequestError('Una de las líneas no pertenece a este conteo')
     }
 
+    // D10: la hora de cada línea es la base del ajuste al confirmar. El aparato dice hace cuánto la contó; una app vieja
+    // que re-manda la misma cantidad conserva la hora que ya tenía (ver `horaDeLaLinea`).
+    const conteo =
+      items.length > 0 ? await tx.stockCount.findFirst({ where: { id: countId, venueId }, select: { createdAt: true, type: true } }) : null
+    const ahora = new Date()
     await Promise.all(
-      items.map(item =>
-        tx.stockCountItem.update({
+      items.map(item => {
+        const previa = ownedById.get(item.id)
+        if (contadoHaceMsInvalido(item.contadoHaceMs)) {
+          logger.warn('[StockCount] contadoHaceMs inválido: se ignora y se usa la regla del servidor', { countId, itemId: item.id })
+        }
+        const countedAt = horaDeLaLinea({
+          contadoHaceMs: item.contadoHaceMs,
+          previa: previa?.countedAt ?? null,
+          cantidadPrevia: previa?.countedAt ? (previa.counted as Prisma.Decimal.Value) : null,
+          cantidadNueva: item.counted,
+          aperturaDelCompleto: conteo?.type === 'FULL' ? conteo.createdAt : null,
+          ahora,
+        })
+        return tx.stockCountItem.update({
           where: { id: item.id },
-          data: { counted: item.counted, countedAt: new Date() },
-        }),
-      ),
+          data: { counted: item.counted, countedAt },
+        })
+      }),
     )
 
     const updated = await tx.stockCount.update({
@@ -579,6 +599,19 @@ export async function cancelStockCount(countId: string, venueId: string, userId:
  *   línea mide su delta contra el stock fresco (las ya aplicadas dan delta 0).
  */
 
+/** D10: lo que el ajuste de una línea dice de su base, para la bitácora del confirm (aditivo). */
+function detalleDeLaBase(
+  countedAt: Date | null,
+  base: { despues: number; movimientos: number } | null,
+  loContadoManda = false,
+): { contadoEn?: string; despuesDeContar?: number; movimientosDespues?: number; loContadoManda?: boolean } {
+  return {
+    ...(countedAt ? { contadoEn: countedAt.toISOString() } : {}),
+    ...(base ? { despuesDeContar: base.despues, movimientosDespues: base.movimientos } : {}),
+    ...(loContadoManda ? { loContadoManda: true } : {}),
+  }
+}
+
 /** Un APPLYING más viejo que esto es un worker muerto: el conteo se re-reclama. */
 const STOCK_COUNT_APPLYING_LEASE_MS = 2 * 60 * 1000
 
@@ -656,6 +689,11 @@ export async function confirmStockCount(
     previous: number
     counted: number
     difference: number
+    // D10 (aditivo): desde cuándo cuenta la línea y cuánto se movió después.
+    contadoEn?: string
+    despuesDeContar?: number
+    movimientosDespues?: number
+    loContadoManda?: boolean
   }> = []
   // §12.1: líneas que NO se aplicaron por Shopify (un envío en camino o una duda por revisar); aditivo en la respuesta.
   const noAplicados: Array<{ productId: string; motivo: MotivoRetenido }> = []
@@ -673,6 +711,8 @@ export async function confirmStockCount(
       const rawMaterialId = item.rawMaterialId
       const counted = Number(item.counted)
       const reason = `Conteo de inventario #${countId}`
+      // D10: lo que se movió después de contar (para la bitácora del confirm). Lo escribe la tx de la línea.
+      let base: { despues: number; movimientos: number } | null = null
 
       try {
         const applied = await withSerializableRetry(
@@ -706,7 +746,15 @@ export async function confirmStockCount(
               }
               const fresh = rows[0]
               const current = Number(fresh.currentStock)
-              const delta = counted - current
+              // D10: el ajuste corrige lo que había A LA HORA DE CONTAR; lo que se movió después (ventas, mermas,
+              // entradas) se queda encima. Sin movimientos después, es lo de siempre: contado − actual.
+              const despues = await loDeDespuesDelInsumo(tx, venueId, rawMaterialId, item.countedAt!)
+              const deltaExacto = new Prisma.Decimal(String(item.counted))
+                .minus(new Prisma.Decimal(String(fresh.currentStock)))
+                .plus(despues.despues)
+              const delta = deltaExacto.toNumber()
+              const objetivo = new Prisma.Decimal(String(fresh.currentStock)).plus(deltaExacto).toNumber()
+              base = { despues: despues.despues.toNumber(), movimientos: despues.movimientos }
 
               if (delta === 0) {
                 await tx.rawMaterial.update({ where: { id: rawMaterialId }, data: { lastCountAt: new Date() } })
@@ -730,23 +778,47 @@ export async function confirmStockCount(
                   const isBatchGap = message.includes('No active batches') || message.includes('Insufficient stock')
                   if (!isBatchGap) throw error
 
+                  // D10: con lo vendido después, el ajuste puede pedir más de lo que hay en lotes. Primero se vacían
+                  // los lotes (FIFO), y sólo lo que falta va directo al saldo: así el saldo y sus lotes no se separan.
+                  const enLotes = await tx.stockBatch.aggregate({
+                    where: { venueId, rawMaterialId, status: 'ACTIVE', remainingQuantity: { gt: 0 } },
+                    _sum: { remainingQuantity: true },
+                  })
+                  let porLotes = Prisma.Decimal.min(new Prisma.Decimal(String(enLotes?._sum?.remainingQuantity ?? 0)), deltaExacto.abs())
+                  if (porLotes.greaterThan(0)) {
+                    try {
+                      await deductStockFIFOInTx(tx, venueId, rawMaterialId, porLotes, RawMaterialMovementType.COUNT, {
+                        reason,
+                        createdBy: userId,
+                      })
+                    } catch (otro) {
+                      const m2 = otro instanceof Error ? otro.message : String(otro)
+                      if (!(m2.includes('No active batches') || m2.includes('Insufficient stock'))) throw otro
+                      porLotes = new Prisma.Decimal(0)
+                    }
+                  }
+                  const antesDelDirecto = new Prisma.Decimal(String(fresh.currentStock)).minus(porLotes)
+                  const directo = deltaExacto.abs().minus(porLotes)
+
                   await tx.rawMaterial.update({
                     where: { id: rawMaterialId },
-                    data: { currentStock: counted, lastCountAt: new Date() },
+                    data: { currentStock: objetivo, lastCountAt: new Date() },
                   })
-                  await tx.rawMaterialMovement.create({
-                    data: {
-                      rawMaterialId,
-                      venueId,
-                      type: RawMaterialMovementType.COUNT,
-                      quantity: delta,
-                      unit: (fresh.unit as any) ?? 'PIECE',
-                      previousStock: current,
-                      newStock: counted,
-                      reason: `${reason} (ajuste directo, sin lotes)`,
-                      createdBy: userId,
-                    },
-                  })
+                  if (directo.greaterThan(0)) {
+                    await tx.rawMaterialMovement.create({
+                      data: {
+                        rawMaterialId,
+                        venueId,
+                        type: RawMaterialMovementType.COUNT,
+                        quantity: directo.neg().toNumber(),
+                        unit: (fresh.unit as any) ?? 'PIECE',
+                        previousStock: antesDelDirecto.toNumber(),
+                        newStock: objetivo,
+                        reason: `${reason} (ajuste directo, sin lotes)`,
+                        createdBy: userId,
+                      },
+                    })
+                  }
                   return { delta, previous: current, batch: null as any }
                 }
               }
@@ -783,7 +855,7 @@ export async function confirmStockCount(
                   quantity: delta,
                   unit: fresh.unit as any,
                   previousStock: current,
-                  newStock: counted,
+                  newStock: objetivo,
                   costImpact: Number(fresh.costPerUnit ?? 0) * delta,
                   reason,
                   createdBy: userId,
@@ -824,6 +896,7 @@ export async function confirmStockCount(
             previous: applied.previous,
             counted,
             difference: applied.delta,
+            ...detalleDeLaBase(item.countedAt, base),
           })
         }
       } catch (error) {
@@ -882,13 +955,21 @@ export async function confirmStockCount(
           })
           return ajuste
         }
-        // N26: la resta y la comparación en Decimal. Sin pareja (o sin apartadas) el objetivo es el contado, como siempre.
-        const objetivo = new Prisma.Decimal(String(item.counted)).minus(ajuste?.apartadas ?? 0)
+        // D10: con pareja de Shopify, lo contado manda (como siempre): un pedido de Shopify después de contar baja el
+        // disponible Y sube las apartadas, y las apartadas a la hora de contar no se pueden reconstruir (la resta
+        // saldría doble). Sin Shopify, cada línea cuenta desde la hora en que se contó.
+        // Cualquier pareja (también desconectada): el espejo pudo dejar en el kardex un ajuste por apartadas.
+        const conShopify = !!(await tx.shopifyVariantLink.findUnique({ where: { productId: item.product!.id }, select: { id: true } }))
 
         const rows = await tx.$queryRaw<Array<{ currentStock: unknown }>>`
           SELECT "currentStock" FROM "Inventory" WHERE id = ${inventory.id} FOR UPDATE
         `
         const previousStock = new Prisma.Decimal(String(rows.length > 0 ? rows[0].currentStock : inventory.currentStock))
+        // N26: la resta y la comparación en Decimal. Sin pareja (o sin apartadas) el objetivo es el contado, como siempre.
+        const contado = new Prisma.Decimal(String(item.counted)).minus(ajuste?.apartadas ?? 0)
+        // D10: lo que se movió después de contar se queda encima (objetivo = contado + lo de después).
+        const despues = conShopify ? null : await loDeDespuesDelProducto(tx, inventory.id, item.countedAt!)
+        const objetivo = despues ? contado.plus(despues.despues) : contado
         const difference = objetivo.minus(previousStock)
         if (difference.isZero()) return null
 
@@ -913,7 +994,12 @@ export async function confirmStockCount(
           },
         })
         // El resumen de la bitácora sigue en Number y con la misma resta de siempre (idéntico sin Shopify).
-        return { previousStock: previousStock.toNumber(), difference: objetivo.toNumber() - previousStock.toNumber() }
+        return {
+          previousStock: previousStock.toNumber(),
+          difference: objetivo.toNumber() - previousStock.toNumber(),
+          base: despues ? { despues: despues.despues.toNumber(), movimientos: despues.movimientos } : null,
+          loContadoManda: conShopify,
+        }
       })
 
       if (typeof applied === 'string') {
@@ -929,6 +1015,7 @@ export async function confirmStockCount(
           previous: applied.previousStock,
           counted,
           difference: applied.difference,
+          ...detalleDeLaBase(item.countedAt, applied.base, applied.loContadoManda),
         })
       }
     }
