@@ -1,4 +1,5 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { rechazoPorMinimo } from '@/services/menus/minimoDelGrupo'
 import { z } from 'zod'
 import prisma from '@/utils/prismaClient'
 import type { McpScope } from '../scope'
@@ -11,7 +12,7 @@ import {
   LIGA_DE_EXTRA_PLAN,
   LIGA_QUE_DESCUENTA_PLAN,
   updateModifier,
-  updateModifierGroup,
+  ajustarRepeticionDelGrupo,
 } from '@/services/dashboard/menu.dashboard.service'
 import { MODIFIER_SKU_FORMAT_MESSAGE, MODIFIER_SKU_MAX, SKU_REGEX } from '@/schemas/dashboard/menu.schema'
 import { auditMcpWrite } from '../audit'
@@ -954,6 +955,7 @@ export function registerMenuTools(server: McpServer, scope: McpScope) {
         select: {
           id: true,
           name: true,
+          required: true,
           allowMultiple: true,
           allowRepeat: true,
           minSelections: true,
@@ -1004,6 +1006,13 @@ export function registerMenuTools(server: McpServer, scope: McpScope) {
             error: `"${limite.optionName}" coincide con varias opciones de «${group.name}»: dime el nombre exacto.`,
             matches: candidatas.map(m => m.name),
           })
+        // hz:5fad4f26:D8 (Codex r2): dos nombres que caen en la MISMA opción guardaban el último y decían «listo» con el primero.
+        if (topes.some(t => t.id === candidatas[0].id))
+          return text({
+            ok: false,
+            needsInput: true,
+            question: `«${candidatas[0].name}» viene dos veces con topes distintos: dime un solo tope para esa opción.`,
+          })
         topes.push({ id: candidatas[0].id, name: candidatas[0].name, from: candidatas[0].maxQuantity, to: limite.maxTimes })
       }
       const repetirFinal = allowRepeat ?? group.allowRepeat
@@ -1028,6 +1037,27 @@ export function registerMenuTools(server: McpServer, scope: McpScope) {
           question: 'El grupo cambió o falta la vista previa. Vuelve a consultar y confirma el cambio actualizado.',
         })
       }
+      // hz:5fad4f26:D8: el estado FINAL se revisa antes de escribir nada (aquí se escribe en varios pasos). El servicio lo vuelve a
+      // revisar bajo su candado en cada paso.
+      const reglaAntes = {
+        required: group.required,
+        allowMultiple: group.allowMultiple,
+        allowRepeat: group.allowRepeat,
+        minSelections: group.minSelections,
+        maxSelections: group.maxSelections,
+      }
+      const opcionesAntes = group.modifiers.map(m => ({ active: true, maxQuantity: m.maxQuantity }))
+      const motivoDelMinimo = rechazoPorMinimo(
+        { grupo: reglaAntes, opciones: opcionesAntes },
+        {
+          grupo: { ...reglaAntes, allowRepeat: repetirFinal },
+          opciones: group.modifiers.map(m => {
+            const tope = topes.find(t => t.id === m.id)
+            return { active: true, maxQuantity: tope ? tope.to : m.maxQuantity } // `null` = quitarle el tope, no «se queda igual»
+          }),
+        },
+      )
+      if (motivoDelMinimo) return text({ ok: false, error: motivoDelMinimo })
       const veces = (n: number | null) => (n == null ? 'hasta el máximo del grupo' : `hasta ${n} ${n === 1 ? 'vez' : 'veces'}`)
       const changes = [
         ...(allowRepeat !== undefined && allowRepeat !== group.allowRepeat
@@ -1058,8 +1088,11 @@ export function registerMenuTools(server: McpServer, scope: McpScope) {
         })
       }
       try {
-        if (allowRepeat !== undefined && allowRepeat !== group.allowRepeat) await updateModifierGroup(venueId, group.id, { allowRepeat })
-        for (const t of topes.filter(x => x.from !== x.to)) await updateModifier(venueId, group.id, t.id, { maxQuantity: t.to })
+        // hz:5fad4f26:D8 (Codex r2): todo junto, en una transacción bajo el candado del grupo que revisa el estado final.
+        await ajustarRepeticionDelGrupo(venueId, group.id, {
+          ...(allowRepeat !== undefined && allowRepeat !== group.allowRepeat ? { allowRepeat } : {}),
+          topes: topes.filter(x => x.from !== x.to).map(t => ({ id: t.id, maxQuantity: t.to })),
+        })
         await auditMcpWrite(scope, {
           action: 'MODIFIER_GROUP_REPEAT_SET',
           entity: 'ModifierGroup',
