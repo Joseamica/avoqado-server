@@ -94,6 +94,8 @@ describe('confirmStockCount — lo de después de contar (D10)', () => {
   })
 
   it('con pareja de Shopify (aunque esté desconectada) lo contado manda, como antes de D10', async () => {
+    // Sucursal desconectada: el negocio sí tuvo Shopify, así que se pregunta por parejas.
+    prismaMock.shopifyLocationLink.findUnique.mockResolvedValue({ id: 'suc-1', status: 'DISCONNECTED' } as any)
     prismaMock.shopifyVariantLink.findMany.mockResolvedValue([{ productId: 'prod-concha' }] as any)
 
     await confirmStockCount(countId, venueId, userId)

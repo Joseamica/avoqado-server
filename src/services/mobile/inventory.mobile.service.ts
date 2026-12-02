@@ -944,7 +944,9 @@ export async function confirmStockCount(
     // disponible Y sube las apartadas, que a la hora de contar no se pueden reconstruir. Una sola lectura para todas.
     const lineasDeProducto = countedItems.filter(i => i.product && !i.appliedAt && i.product.inventory)
     const productosConPareja = new Set(
-      opciones.loContadoManda || lineasDeProducto.length === 0
+      // Sin sucursal ligada (`sinShopify`) no se pregunta por parejas (Minor 5): una pareja vieja de una sucursal ya
+      // desconectada no hace falta aquí, porque lo que escribió su espejo («Shopify:…») nunca cuenta como «después».
+      opciones.loContadoManda || shopify.sinShopify || lineasDeProducto.length === 0
         ? []
         : (
             (await prisma.shopifyVariantLink.findMany({
