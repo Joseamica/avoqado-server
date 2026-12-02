@@ -268,12 +268,13 @@ async function main(): Promise<void> {
         data: { role: 'MANAGER', denied: APPROVE, script: 'scripts/negar-aprobar-a-supervisores.ts' },
       })
 
-    // Sólo las tiendas que siguen existiendo DESPUÉS de leer sus permisos: una borrada durante la corrida no «sigue aprobando»
-    // (Codex f1-r5 #1 y f1-r6). Se leen primero los permisos y después cuáles existen, así un borrado a la mitad la deja fuera.
-    const filasFinales = await leerFilas()
-    const existen = new Set(
-      (await prisma.venue.findMany({ where: { id: { in: ids } }, select: { id: true }, take: ids.length })).map(v => v.id),
+    // Una sola FOTO de la base para la comprobación final (Codex f1-r5, f1-r6 y f1-r7): las tiendas que existen y sus permisos se
+    // leen en la misma transacción REPEATABLE READ, así un borrado o un «Restablecer» a la mitad no mezcla dos momentos.
+    const [filasFinales, tiendasVivas] = await prisma.$transaction(
+      [leerFilas(), prisma.venue.findMany({ where: { id: { in: ids } }, select: { id: true }, take: ids.length })],
+      { isolationLevel: 'RepeatableRead' },
     )
+    const existen = new Set(tiendasVivas.map(v => v.id))
     const despues = sigueAprobando(filasFinales).filter(id => existen.has(id))
     console.log(
       despues.length
