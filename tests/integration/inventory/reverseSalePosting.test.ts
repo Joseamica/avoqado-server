@@ -148,22 +148,20 @@ describe('reverseSalePosting — devolver el stock de una venta cancelada', () =
   })
 
   afterAll(async () => {
-    try {
-      await prisma.rawMaterialMovement.deleteMany({ where: { venueId } })
-      await prisma.inventoryMovement.deleteMany({ where: { inventory: { venueId } } })
-      await prisma.inventoryPostingLine.deleteMany({ where: { posting: { venueId } } })
-      await prisma.inventoryPosting.deleteMany({ where: { venueId } })
-      await prisma.stockBatch.deleteMany({ where: { venueId } })
-      await prisma.rawMaterial.deleteMany({ where: { venueId } })
-      await prisma.inventory.deleteMany({ where: { venueId } })
-      await prisma.order.deleteMany({ where: { venueId } })
-      await prisma.product.deleteMany({ where: { venueId } })
-      await prisma.menuCategory.deleteMany({ where: { venueId } })
-      await prisma.venue.deleteMany({ where: { id: venueId } })
-      await prisma.organization.deleteMany({ where: { id: orgId } })
-    } catch {
-      /* fixtures */
-    }
+    // Si beforeAll no llegó a crear sus ids, no se borra nada: Prisma ignora un filtro undefined y vaciaría la tabla.
+    if (!orgId || !venueId) return
+    await prisma.rawMaterialMovement.deleteMany({ where: { venueId } })
+    await prisma.inventoryMovement.deleteMany({ where: { inventory: { venueId } } })
+    await prisma.inventoryPostingLine.deleteMany({ where: { posting: { venueId } } })
+    await prisma.inventoryPosting.deleteMany({ where: { venueId } })
+    await prisma.stockBatch.deleteMany({ where: { venueId } })
+    await prisma.rawMaterial.deleteMany({ where: { venueId } })
+    await prisma.inventory.deleteMany({ where: { venueId } })
+    await prisma.order.deleteMany({ where: { venueId } })
+    await prisma.product.deleteMany({ where: { venueId } })
+    await prisma.menuCategory.deleteMany({ where: { venueId } })
+    await prisma.venue.deleteMany({ where: { id: venueId } })
+    await prisma.organization.deleteMany({ where: { id: orgId } })
   })
 
   it('🔴 devuelve el stock del producto Y de la materia prima', async () => {

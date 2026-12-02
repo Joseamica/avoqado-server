@@ -35,13 +35,11 @@ describe('candado por pedido y reserva simetrica con token', () => {
   })
 
   afterAll(async () => {
-    try {
-      await prisma.order.deleteMany({ where: { venueId } })
-      await prisma.venue.deleteMany({ where: { id: venueId } })
-      await prisma.organization.deleteMany({ where: { id: orgId } })
-    } catch {
-      /* fixtures */
-    }
+    // Si beforeAll no llegó a crear sus ids, no se borra nada: Prisma ignora un filtro undefined y vaciaría la tabla.
+    if (!orgId || !venueId) return
+    await prisma.order.deleteMany({ where: { venueId } })
+    await prisma.venue.deleteMany({ where: { id: venueId } })
+    await prisma.organization.deleteMany({ where: { id: orgId } })
   })
 
   it('una segunda operacion no puede tomar la reserva viva', async () => {

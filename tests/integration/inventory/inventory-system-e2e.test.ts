@@ -69,9 +69,12 @@ async function setupVenue(suffix: string): Promise<TestVenue> {
   return { id: venue.id, organizationId: org.id, productCategoryId: category.id }
 }
 
-async function cleanupVenue(venue: TestVenue): Promise<void> {
-  await prisma.venue.delete({ where: { id: venue.id } }).catch(() => undefined)
-  await prisma.organization.delete({ where: { id: venue.organizationId } }).catch(() => undefined)
+async function cleanupVenue(venue: TestVenue | undefined): Promise<void> {
+  if (!venue) return // setupVenue no llegó a crearla
+  // RecipeLine → RawMaterial es Restrict: sin esto, borrar la sucursal truena y la sucursal y su organización se quedan.
+  await prisma.recipeLine.deleteMany({ where: { rawMaterial: { venueId: venue.id } } })
+  await prisma.venue.deleteMany({ where: { id: venue.id } })
+  await prisma.organization.deleteMany({ where: { id: venue.organizationId } })
 }
 
 describe('Inventory System — Destructive E2E', () => {

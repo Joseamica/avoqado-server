@@ -96,7 +96,7 @@ afterAll(async () => {
   transporte.mockRestore()
   plantilla.mockRestore()
   if (venueId) {
-    await prisma.venueTransaction.deleteMany({ where: { venueId } }).catch(() => undefined)
+    await prisma.venueTransaction.deleteMany({ where: { venueId } })
     await limpiarVenue(venueId)
     await prisma.notificationPreference.deleteMany({ where: { venueId } })
     await prisma.staffVenue.deleteMany({ where: { venueId } })
