@@ -83,8 +83,9 @@ export async function getIndicadoresDelTablero(
 
   const ordenes = num(cuentas?.ordenes)
   const conComensales = num(cuentas?.conComensales)
+  // El MISMO redondeo que Reservaciones (`getReservationStats`): con toFixed, 51 de 2,000 daba 2.5 % aquí y 2.6 % allá (Codex r5 #2).
   const porcentaje = (r: NonNullable<typeof reservas>, estado: string) =>
-    r.total > 0 ? redondear(((r.byStatus[estado] ?? 0) / r.total) * 100, 1) : null
+    r.total > 0 ? Math.round(((r.byStatus[estado] ?? 0) / r.total) * 100 * 10) / 10 : null
 
   return {
     orderStats: {
@@ -94,7 +95,11 @@ export async function getIndicadoresDelTablero(
       avgCovers: conComensales > 0 ? redondear(num(cuentas?.comensales) / conComensales, 1) : null,
     },
     reservationStats: reservas
-      ? { total: reservas.total, noShowRate: porcentaje(reservas, 'NO_SHOW'), cancellationRate: porcentaje(reservas, 'CANCELLED') }
+      ? {
+          total: reservas.total,
+          noShowRate: reservas.total > 0 ? reservas.noShowRate : null,
+          cancellationRate: porcentaje(reservas, 'CANCELLED'),
+        }
       : null,
   }
 }

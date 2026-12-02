@@ -10,6 +10,7 @@
 import prisma from '@/utils/prismaClient'
 import { getExtendedMetrics } from '@/services/dashboard/generalStats.dashboard.service'
 import { getIndicadoresDelTablero } from '@/services/dashboard/indicadoresDelTablero.service'
+import { getReservationStats } from '@/services/dashboard/reservation.dashboard.service'
 
 jest.setTimeout(60000)
 
@@ -197,6 +198,12 @@ describe('Gráficas (Home) · indicadores del periodo (hz:117e7d39:D1)', () => {
   it('reservas por la fecha de la cita, como la pantalla Reservaciones: 25 % no-show y 25 % canceladas', async () => {
     const { reservationStats } = await leer(venueId)
     expect(reservationStats).toEqual({ total: 4, noShowRate: 25, cancellationRate: 25 })
+  })
+
+  it('🔴 Codex r5 #2: el % de no-show es EL MISMO número que la pantalla Reservaciones (mismo cálculo y redondeo)', async () => {
+    const { reservationStats } = await leer(venueId)
+    const deReservaciones = await getReservationStats(venueId, FROM, TO)
+    expect(reservationStats?.noShowRate).toBe(deReservaciones.noShowRate)
   })
 
   it('sin datos: los conteos son 0 y lo que no se puede calcular es null («—»), nunca 0', async () => {
