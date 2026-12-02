@@ -7,7 +7,7 @@ task: pantalla-del-cliente
 requiredPermissions: []
 versionMin: 2.18.4
 sourceRepo: avoqado-android
-sourceRef: 174446aab52e6af5b61a16a4350e46b453f06cba
+sourceRef: 40748df76511783f354a8ec6aa34ef9ff7ea5627
 keywords:
   - pantalla del cliente
   - segunda pantalla
@@ -30,7 +30,7 @@ Sirve en aparatos con segunda pantalla para el cliente. En reposo dice «Bienven
 
 ## Pasos
 
-1. En *Más*, en *Hardware y aparatos*, toca *Pantalla del cliente*: dice «Detectada» o «No detectada».
+1. En *Más*, toca *Ajustes* y luego *Pantalla del cliente* (dice «Detectada» o «No detectada»). Si tu POS ya tiene la pantalla de Ajustes nueva (con buscador), está en *Hardware y aparatos* y también directo en *Más*.
 2. Prende «El cliente elige propina y calificación» sólo si el cliente alcanza a tocar la segunda pantalla: el cajero ve una espera mientras el cliente decide.
 3. Si ese cobro pide calificación o propina (según los ajustes del negocio), el cliente ve «¿Cómo estuvo tu experiencia?» (1 a 5 estrellas) y «¿Deseas dejar propina?», con porcentajes y *Sin propina*.
 4. Si el negocio tiene sugerencias al cobrar, el cliente ve «¿Algo más?»: toca *Agregar* para sumar el producto o *No, gracias*.
