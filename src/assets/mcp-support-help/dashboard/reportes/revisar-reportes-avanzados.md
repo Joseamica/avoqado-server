@@ -14,7 +14,6 @@ roles:
   - OWNER
   - ADMIN
   - MANAGER
-  - VIEWER
 lastVerified: 2026-12-02
 sourceRepo: avoqado-web-dashboard
 relatedArticles:
