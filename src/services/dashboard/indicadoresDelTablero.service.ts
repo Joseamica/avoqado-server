@@ -2,15 +2,14 @@
  * Las tarjetas de «Gráficas (Home)» que antes salían siempre en 0 (tablero hz:117e7d39:D1): el DASHBOARD las leía de
  * `basic-metrics`, que nunca las mandó. Aquí salen del periodo, sumadas en Postgres.
  *
- * - Órdenes = cuentas COBRADAS (la misma regla del Resumen de ventas, `sqlCuentaCobrada`) que recibieron en el periodo un cobro
- *   que la tarjeta «Transacciones» de la misma pantalla también cuenta (las reglas de `basic-metrics`: completado, no
- *   devolución, por su hora real, sin tarjetas de regalo ni crédito de cambio). Un abono a una mesa que todavía debe no es
- *   orden (es «Sin cobrar»). Precedente del 18-oct: «órdenes» = cuentas COBRADAS. Los cobros del QR anterior no traen cuenta:
- *   suman transacciones y no órdenes.
+ * - Órdenes = cuentas que son VENTA con la regla entera del Resumen de ventas (`sqlCuentaQueEsVenta`) y que recibieron en el
+ *   periodo un cobro que la tarjeta «Transacciones» de la misma pantalla también cuenta (las reglas de `basic-metrics`:
+ *   completado, no devolución, por su hora real, sin crédito de cambio). Un abono a una mesa que todavía debe no es orden (es
+ *   «Sin cobrar»); el reparto que el negocio no ha aceptado tampoco. Precedente del 18-oct: «órdenes» = cuentas COBRADAS. Los
+ *   cobros del QR anterior no traen cuenta: suman transacciones y no órdenes.
  * - Artículos: los renglones que siguen en la cuenta (un renglón retirado se conserva para auditoría y no cuenta).
  * - Comensales: sólo cuentas de MESA de verdad (sin las fichas de barra, «Sin mesa»). La venta de mostrador («Cobrar») guarda 1
  *   sin preguntar (Codex r1 #6, r2 #5).
- * - Una cuenta borrada en el sistema de origen (`DELETED`) no es orden, como en el Resumen (Codex r2 #4).
  * - Reservas: las de la pantalla Reservaciones, y sólo con su permiso `reservations:read` (Codex r2 #3): sin él, `null` y el
  *   panel lo dice.
  * - Sin horas trabajadas: «Ventas por hora laboral» salió del tablero (founder, 2-dic, «A») hasta hacerla con día de negocio y
@@ -20,10 +19,9 @@
 import { Prisma } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import { sqlPaymentIsNotExchangeCredit } from '../exchanges/exchangeMarks'
-import { sqlOrdenSinTarjetas } from '../giftCards/giftCardMarks'
 import { sqlRangoHoraRealSql } from '../shared/horaRealDelAparato'
 import { getReservationStats } from './reservation.dashboard.service'
-import { sqlCuentaCobrada } from './salesSummaryPoblacion'
+import { sqlCuentaQueEsVenta } from './salesSummaryPoblacion'
 
 export interface IndicadoresDelTablero {
   orderStats: {
@@ -47,19 +45,25 @@ export async function getIndicadoresDelTablero(
 ): Promise<IndicadoresDelTablero> {
   const [[cuentas], reservas] = await Promise.all([
     prisma.$queryRaw<Array<{ ordenes: unknown; piezas: unknown; clientes: unknown; conComensales: unknown; comensales: unknown }>>`
-      WITH cuentas AS (
+      WITH pagadas AS (
         SELECT DISTINCT p."orderId" AS id
         FROM "Payment" p
-        JOIN "Order" o ON o."id" = p."orderId"
         WHERE p."venueId" = ${venueId}
-          AND o."venueId" = ${venueId}
+          AND p."orderId" IS NOT NULL
           AND p."status" = 'COMPLETED'
           AND p."type" <> 'REFUND'
           AND ${sqlRangoHoraRealSql('p', fromDate, toDate)}
-          AND o."status" NOT IN ('CANCELLED', 'DELETED')
-          AND ${sqlOrdenSinTarjetas('p."orderId"')}
           AND ${sqlPaymentIsNotExchangeCredit('p')}
-          AND ${Prisma.raw(sqlCuentaCobrada('o'))}
+      ),
+      cuentas AS (
+        -- Las cuentas que son VENTA con la regla entera del Resumen (\`sqlCuentaQueEsVenta\`, la misma del correo nocturno y de los
+        -- canales): ni canceladas ni borradas, ni el reparto que el negocio no ha aceptado, ni las abiertas que todavía deben, ni las
+        -- de tarjetas de regalo (Codex r1 #4, r2 #4, r3 #5). El LATERAL con OFFSET 0 la calcula una vez por cuenta.
+        SELECT o."id" AS id
+        FROM "Order" o
+        JOIN pagadas pg ON pg.id = o."id"
+        CROSS JOIN LATERAL (SELECT ${Prisma.raw(sqlCuentaQueEsVenta('o'))} AS es OFFSET 0) venta
+        WHERE o."venueId" = ${venueId} AND venta.es
       )
       SELECT
         (SELECT COUNT(*) FROM cuentas) AS "ordenes",

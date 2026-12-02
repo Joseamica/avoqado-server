@@ -2,7 +2,7 @@
  * «Gráficas (Home)»: las tarjetas que salían siempre en 0 (tablero hz:117e7d39:D1), contra Postgres REAL.
  * Órdenes = cuentas cobradas con un cobro del periodo (reglas de las «Transacciones» de la misma pantalla); lo que no tiene dato
  * sale `null` («—»). Casos de Codex r1: #1 permiso de Asistencia, #4 abono y tipo vacío, #5 renglón retirado, #6 comensal de
- * mostrador; r2: #3 permiso de Reservaciones, #4 cuenta borrada, #5 ficha de barra. Las horas trabajadas salieron con «Ventas
+ * mostrador; r2: #3 permiso de Reservaciones, #4 cuenta borrada, #5 ficha de barra; r3: #5 reparto sin aceptar. Las horas trabajadas salieron con «Ventas
  * por hora laboral» (founder, 2-dic, «A»).
  *
  *   npx jest --selectProjects integration --testPathPattern indicadores-del-tablero   (por avq-verify: corre en la nube)
@@ -41,7 +41,9 @@ async function cuenta(c: {
   covers?: number | null
   cliente?: string
   agregados?: string[]
-  status?: 'COMPLETED' | 'CANCELLED' | 'DELETED'
+  status?: 'COMPLETED' | 'CANCELLED' | 'DELETED' | 'PENDING'
+  /** Un pedido de reparto (Uber, Rappi) que el negocio todavía no acepta. */
+  repartoSinAceptar?: boolean
   paymentStatus?: 'PAID' | 'PARTIAL'
   pagos: Pago[]
 }) {
@@ -68,6 +70,7 @@ async function cuenta(c: {
       customerId: c.cliente,
       status: c.status ?? 'COMPLETED',
       paymentStatus: c.paymentStatus ?? 'PAID',
+      ...(c.repartoSinAceptar ? { originSystem: 'DELIVERY_PLATFORM' as const, providerAcceptedAt: null } : {}),
     },
     select: { id: true },
   })
@@ -151,6 +154,8 @@ beforeAll(async () => {
   })
   await cuenta({ mesa: true, piezas: [9], covers: 9, cliente: carla, pagos: [{ amount: 100, type: null }] }) // «Transacciones» tampoco lo cuenta
   await cuenta({ mesa: true, piezas: [9], covers: 9, cliente: carla, paymentStatus: 'PARTIAL', pagos: [{ amount: 40 }] }) // abono: «Sin cobrar»
+  // r3 #5: pagado en la plataforma de reparto, pero el negocio todavía no lo acepta (el Resumen tampoco lo cuenta).
+  await cuenta({ status: 'PENDING', repartoSinAceptar: true, piezas: [9], covers: 9, cliente: carla, pagos: [{ amount: 120 }] })
   await cuenta({ venue: otroVenueId, mesa: true, piezas: [9], covers: 9, pagos: [{ amount: 70 }] })
 
   // Reservas del día por la fecha de la cita: 4, una de cada estado; más una de ayer y una de otro negocio.
