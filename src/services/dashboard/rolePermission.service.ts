@@ -163,8 +163,8 @@ export async function updateRolePermissions(
   // they do not themselves hold. Scoped to the escalation-sensitive tier — the
   // global wildcard `*:*` and the `system:*` namespace that gates
   // /dashboard/superadmin/* — because ordinary role defaults are NOT strict
-  // supersets of one another (e.g. MANAGER holds `tpv-payments:pay-later` that
-  // OWNER's defaults omit), so a blanket subset check would wrongly block
+  // supersets of one another (e.g. MANAGER holds `sim-custody:assign-to-promoter` that
+  // ADMIN's defaults omit), so a blanket subset check would wrongly block
   // legitimate edits. Without this an ADMIN could add `system:manage`/`*:*` to a
   // role and then reach the superadmin API. Only SUPERADMIN holds `*:*`, so only
   // they can grant these. NOTE: `modifierRole` MUST be the caller's role resolved
