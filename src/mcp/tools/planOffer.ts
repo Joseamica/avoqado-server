@@ -201,12 +201,15 @@ function estadoEnPesos(estado: EstadoDeLaOferta) {
       planes: planesEnPesos(estado.vigente.definition),
     },
     entrada: estado.vigente.entrada,
+    reparto: estado.vigente.reparto,
     funcionesEditables: estado.funcionesEditables,
+    funcionesEditablesListas: estado.funcionesEditablesListas,
     pendiente: estado.pendiente
       ? {
           versionId: estado.pendiente.versionId,
           creadaEn: estado.pendiente.creadaAt,
           planes: planesEnPesos(estado.pendiente.definition),
+          reparto: estado.pendiente.reparto,
           preparacion: enPesos(estado.pendiente.preparacion),
         }
       : null,

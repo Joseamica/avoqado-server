@@ -91,6 +91,7 @@ const estado = (extra: Record<string, unknown> = {}) => ({
   interruptor: { prendido: false, desde: null, actualizadoPor: null, faltan: ['SERVIDOR_LISTO'] },
   nombresEnStripe: null,
   destinatarios: ['alguien@example.com'],
+  funcionesEditablesListas: false,
   funcionesEditables: [
     { code: 'PROMOTIONS', name: 'Promociones', category: 'sales', leCuestaAAvoqado: false, precioSuelto: true, dependeDe: [] },
   ],
@@ -728,6 +729,7 @@ describe('las funciones de cada plan (F2 Task 14)', () => {
     expect(r.vigente.planes.PRO.funciones).toEqual(expect.arrayContaining([{ code: 'PROMOTIONS', nombre: expect.any(String) }]))
     expect(r.vigente.planes.PREMIUM.funciones.length).toBeGreaterThanOrEqual(r.vigente.planes.PRO.funciones.length)
     expect(r.funcionesEditables).toEqual([expect.objectContaining({ code: 'PROMOTIONS', name: 'Promociones' })])
+    expect(r.funcionesEditablesListas).toBe(false)
   })
 
   it('publish_plan_offer acepta features por plan y la entrada local coincide con la del servicio', () => {

@@ -19,6 +19,7 @@ import { DESTACADAS_POR_GIRO, type GiroDestacado } from '../../config/destacadas
 import { diferenciaPorPlan, impactoEnLosNegocios, type Alcance, type CambioDelPlan, type PagadaAparte } from './planOfferImpacto'
 import { getDestinatariosDelAlta } from '../superadmin/platformSettings.service'
 import { estadoDelInterruptor } from './interruptorPlanesEditables'
+import { FUNCIONES_EDITABLES_LISTAS } from './funcionesListas'
 import {
   definicionDesdeEntrada,
   entradaDesdeDefinicion,
@@ -34,6 +35,8 @@ import {
   type PlanPagado,
   type Ranura,
 } from './planOffer'
+
+import type { RepartoDePlanes } from '../access/repartoDePlanes'
 
 export type Db = Prisma.TransactionClient | typeof prisma
 
@@ -113,16 +116,27 @@ export interface EstadoDeLaOferta {
     definition: PlanOfferDefinition
     /** Lo que llena el editor (`entradaDesdeDefinicion`). */
     entrada: PlanOfferInput
+    /** Las funciones que trae cada plan, ya resueltas; el editor siembra de aquí su borrador. */
+    reparto: RepartoDePlanes
     publishedAt: Date | null
     publishedById: string | null
   }
-  pendiente: { versionId: string; definition: PlanOfferDefinition; creadaAt: Date; preparacion: unknown } | null
+  pendiente: {
+    versionId: string
+    definition: PlanOfferDefinition
+    /** Las funciones que trae cada plan, ya resueltas; el editor siembra de aquí su borrador. */
+    reparto: RepartoDePlanes
+    creadaAt: Date
+    preparacion: unknown
+  } | null
   interruptor: Awaited<ReturnType<typeof estadoDelInterruptor>>
   nombresEnStripe: unknown
   /** Los destinatarios de los avisos internos (Task 9): `PlatformSettings.avisosDelAltaCorreos`, `[]` sin renglón. */
   destinatarios: string[]
   /** Task 13: las funciones que el editor puede mover, en el orden de `CODIGOS_EDITABLES`. */
   funcionesEditables: FuncionEditable[]
+  /** ¿Ya se pueden cambiar las funciones de cada plan? Con `false` el publicador rechaza cualquier cambio de listas; el editor pinta la tabla en sólo lectura. */
+  funcionesEditablesListas: boolean
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -459,7 +473,16 @@ export async function estadoDeLaOferta(): Promise<EstadoDeLaOferta> {
     const p = puntero?.pendingVersion
     const pendiente =
       p && p.status === 'PREPARING'
-        ? { versionId: p.id, definition: definicionGuardada(p.id, p.definition), creadaAt: p.createdAt, preparacion: p.preparacion }
+        ? (() => {
+            const definition = definicionGuardada(p.id, p.definition)
+            return {
+              versionId: p.id,
+              definition,
+              reparto: repartoDeDefinicion(definition),
+              creadaAt: p.createdAt,
+              preparacion: p.preparacion,
+            }
+          })()
         : null
     return {
       revision: puntero?.revision ?? 0,
@@ -468,6 +491,7 @@ export async function estadoDeLaOferta(): Promise<EstadoDeLaOferta> {
         versionId: vigente.versionId,
         definition: vigente.definition,
         entrada: entradaDesdeDefinicion(vigente.definition),
+        reparto: repartoDeDefinicion(vigente.definition),
         publishedAt: puntero?.currentVersion?.publishedAt ?? null,
         publishedById: puntero?.currentVersion?.publishedById ?? null,
       },
@@ -476,6 +500,7 @@ export async function estadoDeLaOferta(): Promise<EstadoDeLaOferta> {
       nombresEnStripe: puntero?.nombresEnStripe ?? null,
       destinatarios: await getDestinatariosDelAlta(),
       funcionesEditables: await funcionesEditables(),
+      funcionesEditablesListas: FUNCIONES_EDITABLES_LISTAS,
     }
   }
   throw desfasada()

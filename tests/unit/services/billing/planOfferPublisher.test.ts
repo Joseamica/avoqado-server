@@ -41,7 +41,8 @@ jest.mock('@/services/launchCampaigns/hybridPriceRule', () => ({
   assertPriceRuleForList: (...a: unknown[]) => mockRegla(...a),
 }))
 // Task 7: las funciones editables, prendidas sólo en esta suite.
-jest.mock('@/services/billing/funcionesListas', () => ({ FUNCIONES_EDITABLES_LISTAS: true }))
+const mockFuncionesListas = { FUNCIONES_EDITABLES_LISTAS: true }
+jest.mock('@/services/billing/funcionesListas', () => mockFuncionesListas)
 /** `cache`: lo que contesta la lectura con caché; `real`: la fila (lo que lee una transacción). */
 const interruptor = { cache: true, real: true }
 const lecturasDelInterruptor: Array<{ opciones: Record<string, unknown>; candados: string[] }> = []
@@ -1132,6 +1133,7 @@ describe('estadoDeLaOferta', () => {
         versionId: 'cv1',
         definition: versionUno(),
         entrada: entrada(),
+        reparto: repartoDeDefinicion(versionUno()),
         publishedAt: new Date('2026-11-25T12:00:00Z'),
         publishedById: 'staff_semilla',
       },
@@ -1140,6 +1142,7 @@ describe('estadoDeLaOferta', () => {
         definition: expect.objectContaining({
           PRO: expect.objectContaining({ monthly: { netCents: 79900, grossCents: 92684, stripePriceId: null } }),
         }),
+        reparto: expect.objectContaining({ FREE: expect.any(Array), PRO: expect.any(Array), PREMIUM: expect.any(Array) }),
         creadaAt: expect.any(Date),
         preparacion: expect.objectContaining({ ultimoError: expect.objectContaining({ etapa: 'PRECIO' }) }),
       },
@@ -1147,7 +1150,19 @@ describe('estadoDeLaOferta', () => {
       nombresEnStripe: { PRO: 'pendiente' },
       destinatarios: [],
       funcionesEditables: expect.any(Array),
+      funcionesEditablesListas: true,
     })
+  })
+
+  it('funcionesEditablesListas copia la constante: false mientras no se prende, true cuando se prende', async () => {
+    try {
+      mockFuncionesListas.FUNCIONES_EDITABLES_LISTAS = false
+      expect((await estadoDeLaOferta()).funcionesEditablesListas).toBe(false)
+      mockFuncionesListas.FUNCIONES_EDITABLES_LISTAS = true
+      expect((await estadoDeLaOferta()).funcionesEditablesListas).toBe(true)
+    } finally {
+      mockFuncionesListas.FUNCIONES_EDITABLES_LISTAS = true
+    }
   })
 
   it('F2 Task 13: funcionesEditables trae cada editable con nombre, categoría, si le cuesta a Avoqado, precio suelto y dependencias', async () => {
@@ -1197,6 +1212,23 @@ describe('estadoDeLaOferta', () => {
       where: { id: 'default' },
       select: { avisosDelAltaCorreos: true },
     })
+  })
+
+  it('reparto: sin listas guardadas es la lista de fábrica y la entrada no lleva features; con listas guardadas son esas listas', async () => {
+    const sin = await estadoDeLaOferta()
+    expect(sin.vigente.reparto).toEqual(REPARTO_V1)
+    expect((sin.vigente.entrada.PRO as { features?: unknown }).features).toBeUndefined()
+
+    const propias = { FREE: ['CHATBOT'], PRO: ['CHATBOT', 'INVENTORY_TRACKING'], PREMIUM: ['CHATBOT', 'INVENTORY_TRACKING', 'CFDI'] }
+    const v1 = versionUno()
+    const guardada = {
+      ...v1,
+      FREE: { ...v1.FREE, features: propias.FREE },
+      PRO: { ...v1.PRO, features: propias.PRO },
+      PREMIUM: { ...v1.PREMIUM, features: propias.PREMIUM },
+    } as any
+    base.tablas.planOfferVersion.set('cv1', { ...base.tablas.planOfferVersion.get('cv1'), definition: guardada })
+    expect((await estadoDeLaOferta()).vigente.reparto).toEqual(propias)
   })
 
   it('sin versiones: el respaldo con número 1 y revisión 0', async () => {

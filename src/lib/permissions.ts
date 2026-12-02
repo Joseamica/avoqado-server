@@ -75,6 +75,10 @@ export const PERMISSION_DEPENDENCIES: Record<string, string[]> = {
     'products:read', // Need to see what products are in the order
     'payments:read', // Need to see payment status/method (basic info)
   ],
+  // Historial de ventas de todo el equipo. Sólo decide el ALCANCE de las listas del POS y la TPV (sin él: pendientes de
+  // todos y, del historial, sólo lo propio); no abre ninguna ruta, así que no implica `orders:read` (si lo hiciera, le
+  // devolvería la lectura a un rol al que el dueño se la quitó). Y NADA lo implica a él: si no, no se podría apagar.
+  'orders:read-all': ['orders:read-all'],
   'orders:create': [
     'orders:read', // Inherit read capabilities
     'orders:create',
@@ -807,6 +811,7 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
     'analytics:read',
     'menu:read',
     'orders:read',
+    'orders:read-all', // Ver el historial de ventas de todo el equipo (POS y terminal); de fábrica, como Square
     'payments:read',
     'shifts:read',
     'reviews:read',
@@ -828,6 +833,7 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
     'home:read',
     'menu:read',
     'orders:read',
+    'orders:read-all', // Ver el historial de ventas de todo el equipo (POS y terminal); de fábrica, como Square
     'tables:read',
     'tables:update',
     'reservations:read',
@@ -863,6 +869,7 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
   [StaffRole.KITCHEN]: [
     'home:read',
     'orders:read',
+    'orders:read-all', // Ver el historial de ventas de todo el equipo (POS y terminal); de fábrica, como Square
     'orders:update',
     'menu:read',
     'area-tickets:issue',
@@ -888,6 +895,7 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
     'home:read',
     'menu:read', // Read-only access to menus, categories, products, modifiers
     'orders:read',
+    'orders:read-all', // Ver el historial de ventas de todo el equipo (POS y terminal); de fábrica, como Square
     'orders:create',
     'orders:update',
     // Deshacer la venta recién arrancada, sin poder anular un cheque ya cobrado
@@ -958,6 +966,7 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
     'home:read',
     'menu:read',
     'orders:read',
+    'orders:read-all', // Ver el historial de ventas de todo el equipo (POS y terminal); de fábrica, como Square
     'orders:update',
     'delivery-channels:snooze', // "me saturé": freno temporal de reparto desde el POS
     'payments:read',
@@ -1065,6 +1074,7 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
     'menu:update',
     'menu:delete',
     'orders:read',
+    'orders:read-all', // Ver el historial de ventas de todo el equipo (POS y terminal); de fábrica, como Square
     'orders:create',
     'orders:update',
     'orders:cancel',
@@ -2014,6 +2024,7 @@ export const INDIVIDUAL_PERMISSIONS_BY_RESOURCE: Record<string, string[]> = {
   menu: ['menu:read', 'menu:create', 'menu:update', 'menu:delete', 'menu:import'],
   orders: [
     'orders:read',
+    'orders:read-all',
     'orders:create',
     'orders:update',
     'orders:attach-customer',

@@ -1,4 +1,5 @@
 import { performance } from 'node:perf_hooks'
+import { AlcanceDeHistorial, wherePagosVisibles } from '@/services/shared/alcanceDeHistorial'
 import { Payment, PaymentMethod, SplitType, OrderSource, PaymentSource, Prisma, type DigitalReceipt, type Order } from '@prisma/client'
 import logger from '../../config/logger'
 import { finalizeCouponsForOrder } from '../shared/cuponDeLaVenta'
@@ -2734,6 +2735,8 @@ interface PaymentFilters {
   fromDate?: string
   toDate?: string
   staffId?: string
+  /** «Ver el historial de ventas de todo el equipo»: sin él, sólo los cobros propios o de una cuenta propia. */
+  alcance?: AlcanceDeHistorial
 }
 
 interface PaginationResponse<T> {
@@ -2781,11 +2784,17 @@ export async function getPayments(
   filters: PaymentFilters = {},
   _orgId?: string,
 ): Promise<PaginationResponse<PaymentHistoryItem>> {
-  const { fromDate, toDate, staffId } = filters
+  const { fromDate, toDate, staffId, alcance } = filters
 
   // Build the query filters
   const whereClause: any = {
     venueId: venueId,
+  }
+
+  // Historial de ventas de todo el equipo (`orders:read-all`): en un AND aparte, así que el `staffId` que mande la terminal sólo
+  // puede acotar más, nunca ampliar.
+  if (alcance && !alcance.todo) {
+    whereClause.AND = [wherePagosVisibles(alcance)]
   }
 
   // Add date range filters if provided using standardized datetime utility
@@ -2827,10 +2836,10 @@ export async function getPayments(
   // Calculate pagination values
   const skip = (pageNumber - 1) * pageSize
 
-  // Check total payments for venue for diagnostics
-  const totalVenuePayments = await prisma.payment.count({
-    where: { venueId },
-  })
+  // Diagnóstico de toda la sucursal: sólo para quien ve el historial de todos (`orders:read-all`); a quien ve sólo lo suyo no se
+  // le cuentan ni fechan los cobros ajenos.
+  const conDiagnostico = !alcance || alcance.todo
+  const totalVenuePayments = conDiagnostico ? await prisma.payment.count({ where: { venueId } }) : 0
 
   // Execute the query with pagination
   const [payments, totalCount] = await prisma.$transaction([
@@ -2922,7 +2931,7 @@ export async function getPayments(
   }
 
   // Add diagnostic information if no results
-  if (totalCount === 0) {
+  if (totalCount === 0 && conDiagnostico) {
     const diagnosticInfo: any = {
       venueExists: (await prisma.venue.findUnique({ where: { id: venueId } })) !== null,
       totalVenuePayments,
