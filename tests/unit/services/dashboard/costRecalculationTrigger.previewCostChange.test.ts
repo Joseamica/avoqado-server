@@ -319,6 +319,7 @@ describe('previewCostChange — por porción y con el calculador canónico (D17)
     expect(result.rawMaterial).toEqual({
       id: HARINA,
       name: 'Harina',
+      unit: Unit.KILOGRAM,
       currentCost: 20,
       proposedNewCost: 30,
       costChange: 10,
