@@ -19,6 +19,8 @@ import { fetchPaymentsForAnalytics } from '../legacy/mergedPayments.service'
 import { MINDFORM_NEW_VENUE_ID, forEachLegacyPaymentPage, getLegacyPayments } from '../legacy/qrPayments.legacy.service'
 import { WHERE_ORDEN_SIN_TARJETAS, sqlOrdenSinTarjetas } from '../giftCards/giftCardMarks'
 import { dondeHoraRealEntre, sqlHoraReal, sqlRangoHoraRealSql } from '../shared/horaRealDelAparato'
+import { getSalesSummary } from './sales-summary.dashboard.service'
+import { zonaDelCalculo } from '../../utils/sanitizeTimezone'
 
 /**
  * ── Reescritura 2026-09-01 (incidente del event loop) ────────────────────────
@@ -491,6 +493,27 @@ function mapPaymentMethod(method: PaymentMethod | string): string {
     default:
       return 'OTHER'
   }
+}
+
+/**
+ * «Ventas netas», «Ventas brutas», «Artículos de cortesía y descuentos» y «Devoluciones» del Inicio (Asana 1221065540549451).
+ * Son las MISMAS del Resumen de ventas para el mismo rango: una sola definición. Va en su propia petición (dirección B del
+ * founder, 1-dic) para que el resto del Inicio nunca la espere. Si al Resumen le faltaron cobros del QR anterior, su desglose
+ * está a medias: sale `null` y el panel enseña «—» con «Reintentar».
+ */
+export async function getVentasDelInicio(venueId: string, filters: Pick<BasicMetricsQuery, 'fromDate' | 'toDate'> = {}) {
+  const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
+  if (!venue) throw new NotFoundError(`Venue with ID ${venueId} not found`)
+  const { from, to } = parseDateRange(filters.fromDate, filters.toDate, 7)
+  const resumen = await getSalesSummary(venueId, {
+    startDate: from.toISOString(),
+    endDate: to.toISOString(),
+    timezone: zonaDelCalculo(venue.timezone),
+    skipStaffCommissions: true,
+  })
+  if (resumen.legacyUnavailable) return { ventas: null }
+  const { grossSales, discounts, refunds, netSales } = resumen.summary
+  return { ventas: { grossSales, discounts, refunds, netSales } }
 }
 
 /**

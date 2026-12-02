@@ -75,6 +75,10 @@ export const PERMISSION_DEPENDENCIES: Record<string, string[]> = {
     'products:read', // Need to see what products are in the order
     'payments:read', // Need to see payment status/method (basic info)
   ],
+  // Historial de ventas de todo el equipo. Sólo decide el ALCANCE de las listas del POS y la TPV (sin él: pendientes de
+  // todos y, del historial, sólo lo propio); no abre ninguna ruta, así que no implica `orders:read` (si lo hiciera, le
+  // devolvería la lectura a un rol al que el dueño se la quitó). Y NADA lo implica a él: si no, no se podría apagar.
+  'orders:read-all': ['orders:read-all'],
   'orders:create': [
     'orders:read', // Inherit read capabilities
     'orders:create',
@@ -807,6 +811,7 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
     'analytics:read',
     'menu:read',
     'orders:read',
+    'orders:read-all', // Ver el historial de ventas de todo el equipo (POS y terminal); de fábrica, como Square
     'payments:read',
     'shifts:read',
     'reviews:read',
@@ -828,6 +833,7 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
     'home:read',
     'menu:read',
     'orders:read',
+    'orders:read-all', // Ver el historial de ventas de todo el equipo (POS y terminal); de fábrica, como Square
     'tables:read',
     'tables:update',
     'reservations:read',
@@ -863,6 +869,7 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
   [StaffRole.KITCHEN]: [
     'home:read',
     'orders:read',
+    'orders:read-all', // Ver el historial de ventas de todo el equipo (POS y terminal); de fábrica, como Square
     'orders:update',
     'menu:read',
     'area-tickets:issue',
@@ -888,6 +895,7 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
     'home:read',
     'menu:read', // Read-only access to menus, categories, products, modifiers
     'orders:read',
+    'orders:read-all', // Ver el historial de ventas de todo el equipo (POS y terminal); de fábrica, como Square
     'orders:create',
     'orders:update',
     // Deshacer la venta recién arrancada, sin poder anular un cheque ya cobrado
@@ -958,6 +966,7 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
     'home:read',
     'menu:read',
     'orders:read',
+    'orders:read-all', // Ver el historial de ventas de todo el equipo (POS y terminal); de fábrica, como Square
     'orders:update',
     'delivery-channels:snooze', // "me saturé": freno temporal de reparto desde el POS
     'payments:read',
@@ -1065,6 +1074,7 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
     'menu:update',
     'menu:delete',
     'orders:read',
+    'orders:read-all', // Ver el historial de ventas de todo el equipo (POS y terminal); de fábrica, como Square
     'orders:create',
     'orders:update',
     'orders:cancel',
@@ -1344,6 +1354,12 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
     'tpv-time-entries:read',
     'tpv-time-entries:write',
     'tpv-payments:send-receipt',
+    // «Pagar después» (`tpv-payments:pay-later`) lo traen mesero, cajero y gerente; ADMIN y OWNER no lo traían, y el candado
+    // de conjuntos de permisos (`ungrantablePermissions`) les rechazaba los niveles «Estándar» y «Mejorado» (hz:e255fb63:D8).
+    // 🔴 Va como COMODÍN y no con su nombre a propósito: un comodín no arrastra dependencias. Escrito con su nombre metía
+    // `orders:create` a la lista resuelta, y con él le revivía «Cotizar» (`estimates:create`) al rol al que su negocio se lo
+    // quitó. Medido contra 2,822 patrones de permisos quitados: con el comodín no cambia ninguno.
+    'tpv-payments:*',
     'tpv-reports:read', // Can view reports
     'tpv-reports:export', // Can export data
     'tpv-reports:pay-later-aging', // Can view pay-later aging report
@@ -1484,6 +1500,12 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
     'tpv-time-entries:read',
     'tpv-time-entries:write',
     'tpv-payments:send-receipt',
+    // «Pagar después» (`tpv-payments:pay-later`) lo traen mesero, cajero y gerente; ADMIN y OWNER no lo traían, y el candado
+    // de conjuntos de permisos (`ungrantablePermissions`) les rechazaba los niveles «Estándar» y «Mejorado» (hz:e255fb63:D8).
+    // 🔴 Va como COMODÍN y no con su nombre a propósito: un comodín no arrastra dependencias. Escrito con su nombre metía
+    // `orders:create` a la lista resuelta, y con él le revivía «Cotizar» (`estimates:create`) al rol al que su negocio se lo
+    // quitó. Medido contra 2,822 patrones de permisos quitados: con el comodín no cambia ninguno.
+    'tpv-payments:*',
     'tpv-reports:read',
     'tpv-reports:export',
     'tpv-reports:pay-later-aging', // Can view pay-later aging report
@@ -1493,6 +1515,9 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
     'tpv-messages:send', // Can send messages to terminals
     'tpv-factory-reset:execute', // ⚠️ CRITICAL: Can factory reset terminal (destructive)
     // Serialized Inventory (SIMs, jewelry, etc.)
+    // Con comodín, escrito igual que en ADMIN: el candado de conjuntos compara los comodines al pie de la letra y, con sólo
+    // las piezas sueltas, el dueño no podía guardar el nivel «Completo» (hz:e255fb63:D8). Las piezas se quedan.
+    'serialized-inventory:*',
     'serialized-inventory:sell', // Can sell serialized items
     'serialized-inventory:create', // Can register (Alta de Productos)
     'serialized-inventory:change-category', // Bulk-change category of non-sold SIMs
@@ -1810,6 +1835,29 @@ export function evaluatePermissionList(effectivePermissions: string[], requiredP
 }
 
 /**
+ * «Ver el historial de ventas de todo el equipo» (`orders:read-all`) en CONJUNTOS de permisos: sólo se quita A PROPÓSITO.
+ *
+ * Un conjunto REEMPLAZA al rol y el permiso nació de fábrica. Quien escribe un conjunto sin conocerlo (un panel de una versión
+ * anterior, o una pestaña abierta desde antes de publicar que guarda encima de uno ya migrado) lo dejaría sin él, y esa
+ * cajera o gerente pasaría a ver sólo su historial en «Pedidos» (POS) y en «Historial de Pagos» (TPV) sin que nadie lo
+ * decidiera. Por eso, si la lista abre alguna de las dos listas que el permiso recorta (`orders:read` o `payments:read`, por
+ * sí, por dependencia o por comodín: la misma regla de la migración 20261130200000) y no lo trae, se le agrega; salvo que
+ * quien guarda diga que lo quitó (`quitadoAProposito`, la casilla apagada en un panel que sí lo conoce).
+ *
+ * Al EDITAR manda lo que el conjunto ya tenía guardado (`guardadas`): si ya estaba restringido (abría cuentas o cobros sin el
+ * permiso), se queda restringido aunque lo guarde un panel que no lo conoce o sólo se le cambie el nombre; si lo tenía y la
+ * lista nueva no lo trae, se conserva. Así quien guarda sin decir nada nunca cambia el historial del equipo, en ningún sentido.
+ * Devuelve la MISMA lista cuando no hay nada que agregar.
+ */
+export function conHistorialDelEquipo(permissions: string[], quitadoAProposito: boolean, guardadas?: string[]): string[] {
+  const abre = (lista: string[]) => evaluatePermissionList(lista, 'orders:read') || evaluatePermissionList(lista, 'payments:read')
+  const loTrae = (lista: string[]) => evaluatePermissionList(lista, 'orders:read-all')
+  if (quitadoAProposito || loTrae(permissions) || !abre(permissions)) return permissions
+  if (guardadas && abre(guardadas) && !loTrae(guardadas)) return permissions // ya estaba restringido: se queda así
+  return [...permissions, 'orders:read-all']
+}
+
+/**
  * Check if a role can modify permissions for another role
  *
  * @param modifierRole The role attempting to modify permissions
@@ -2014,6 +2062,7 @@ export const INDIVIDUAL_PERMISSIONS_BY_RESOURCE: Record<string, string[]> = {
   menu: ['menu:read', 'menu:create', 'menu:update', 'menu:delete', 'menu:import'],
   orders: [
     'orders:read',
+    'orders:read-all',
     'orders:create',
     'orders:update',
     'orders:attach-customer',

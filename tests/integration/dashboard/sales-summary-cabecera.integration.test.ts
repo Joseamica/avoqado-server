@@ -16,7 +16,7 @@
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { getSalesSummary } from '@/services/dashboard/sales-summary.dashboard.service'
-import { getBasicMetricsData } from '@/services/dashboard/generalStats.dashboard.service'
+import { getBasicMetricsData, getVentasDelInicio } from '@/services/dashboard/generalStats.dashboard.service'
 import { getCategoryBreakdown, getOrderSourcesBreakdown, reconcileCategoryBreakdown } from '@/jobs/nightly-sales-summary.job'
 
 jest.setTimeout(60000)
@@ -450,5 +450,34 @@ describe('D10.1 · las devoluciones no son transacciones', () => {
     const tarjeta = await resumen(devolucion, { paymentMethod: 'CARD' })
     expect(tarjeta.summary.transactionCount).toBe(0)
     expect(cents(tarjeta.summary.refunds)).toBe(3000)
+  })
+})
+
+describe('Inicio · «Ventas netas» y «Ventas brutas» salen del Resumen (Asana 1221065540549451)', () => {
+  // Antes el Inicio pintaba el mismo número (lo cobrado sin propina) en las dos y los descuentos siempre en $0.
+  const delInicio = async (venueId: string) => {
+    const { ventas } = await getVentasDelInicio(venueId, { fromDate: FROM, toDate: TO })
+    if (!ventas) throw new Error('el Inicio no trajo el desglose del Resumen')
+    return ventas
+  }
+
+  it('trae brutas, descuentos, devoluciones y netas iguales al Resumen: con descuento, brutas ≠ netas', async () => {
+    const r = await resumen(testarudo)
+    expect(await delInicio(testarudo)).toEqual({
+      grossSales: r.summary.grossSales,
+      discounts: r.summary.discounts,
+      refunds: r.summary.refunds,
+      netSales: r.summary.netSales,
+    })
+    const v = await delInicio(testarudo)
+    expect(cents(v.grossSales)).toBe(180000)
+    expect(cents(v.discounts)).toBe(2000)
+    expect(cents(v.netSales)).toBe(178000)
+  })
+
+  it('una devolución resta de las netas, no de las brutas', async () => {
+    const v = await delInicio(devolucion)
+    expect(cents(v.refunds)).toBe(3000)
+    expect(cents(v.netSales)).toBe(Math.round(((v.grossSales ?? 0) - (v.discounts ?? 0)) * 100) - 3000)
   })
 })
