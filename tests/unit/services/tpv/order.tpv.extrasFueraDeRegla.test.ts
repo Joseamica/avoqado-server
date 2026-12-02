@@ -67,11 +67,38 @@ it('un grupo obligatorio vacío ⇒ 400', async () => {
   expect(error.message).toContain('«Tortilla» es obligatorio')
 })
 
-it('la lectura de los grupos va acotada y sólo por los productos de la venta', async () => {
+it('la lectura de los grupos va por páginas, en orden fijo y sólo por los productos de la venta (Codex r1 #6)', async () => {
   await createOrderWithItems('v1', venta(['verde', 'roja', 'maiz'])).catch(() => null)
   const args = prismaMock.productModifierGroup.findMany.mock.calls[0][0] as any
   expect(args.where.productId.in).toEqual(['p1'])
   expect(args.take).toBeGreaterThan(0)
+  expect(args.orderBy).toEqual({ id: 'asc' })
+})
+
+it('una falta en la SEGUNDA página de grupos también se rechaza (nada se recorta)', async () => {
+  const relleno = Array.from({ length: 1000 }, (_, k) => ({
+    id: `l${String(k).padStart(4, '0')}`,
+    productId: 'p1',
+    group: { ...salsas, id: `g-otro-${k}`, name: `Otro ${k}`, maxSelections: null },
+  }))
+  prismaMock.productModifierGroup.findMany
+    .mockResolvedValueOnce(relleno as any)
+    .mockResolvedValueOnce([{ id: 'l9999', productId: 'p1', group: salsas }] as any)
+  const error = await createOrderWithItems('v1', venta(['verde', 'roja'])).catch(e => e)
+  expect(error).toMatchObject({ statusCode: 400, code: 'EXTRAS_FUERA_DE_REGLA' })
+  const segunda = prismaMock.productModifierGroup.findMany.mock.calls[1][0] as any
+  expect(segunda.where.id).toEqual({ gt: 'l0999' })
+})
+
+it('reintento con la misma llave cuya orden ya existe (Codex r1 #7): devuelve la orden, no el 400', async () => {
+  prismaMock.order.findUnique
+    .mockResolvedValueOnce(null) // la búsqueda idempotente de arriba: el primer intento todavía no se confirmaba
+    .mockResolvedValueOnce({ id: 'o-ganadora' } as any) // al revisar los extras ya existe
+  ;(prismaMock.order as any).findUniqueOrThrow = jest.fn().mockResolvedValue({ id: 'o-ganadora', items: [], payments: [], table: null })
+  const r = await createOrderWithItems('v1', { ...venta(['verde', 'roja', 'maiz']), externalId: 'llave-1' }).catch(e => e)
+  expect(r).not.toBeInstanceOf(Error)
+  expect(r).toMatchObject({ id: 'o-ganadora' })
+  expect(prismaMock.order.create).not.toHaveBeenCalled()
 })
 
 it('regresión: dentro de los límites no se rechaza por los extras', async () => {

@@ -6,10 +6,11 @@ import type { ReglaDelGrupo } from './minimoDelGrupo'
  * rechaza la orden que no cumple `minSelections`/`maxSelections`). Caso: la CAJERA arma «Verde ×2», el DUEÑO baja el máximo de
  * «Salsas» a 1 y la venta llega con las dos.
  *
- * 🔴 Sólo se rechaza lo que NINGUNA caja de hoy deja armar con el catálogo vigente: la más permisiva manda, para no tumbar ventas que
- * la caja sí permite (medido el 2-dic contra `ProductDetailSheet.kt` de la TPV y `SeleccionDeExtras.kt`/`ProductDetailPanel.kt` de
+ * 🔴 Sólo cuenta como falta lo que la caja no deja armar con el catálogo vigente, para no tumbar ventas que la caja sí permite (medido
+ * el 2-dic contra `ProductDetailSheet.kt` de la TPV y `SeleccionDeExtras.kt`/`ProductDetailPanel.kt`/`ModifierGroupSection.kt` de
  * ANDROID):
- * - Máximo del grupo: lo respetan las dos. Cada vez que se repite una opción cuenta como una selección más.
+ * - Máximo del grupo: lo respeta la TPV. ANDROID sólo en el contador de «repetir»: sus casillas no (Codex r1 #2). Cada vez que se
+ *   repite una opción cuenta como una selección más.
  * - Mínimo: sólo si el grupo es obligatorio (ANDROID no pide el mínimo de un opcional). Un obligatorio con mínimo 0 (datos viejos) no
  *   se exige: la TPV usa `minSelections` tal cual y el panel de ANDROID también.
  * - Tope propio de una opción (`maxQuantity`): sólo con «repetir»; ANDROID lo respeta y la TPV nunca repite.
@@ -17,7 +18,10 @@ import type { ReglaDelGrupo } from './minimoDelGrupo'
  * - NO se rechaza una opción repetida sin «repetir»: sólo cuenta para el máximo (no se sabe si alguna versión vieja la mandaba).
  * - Un grupo apagado no se revisa; un extra de un grupo que el producto no tiene no cuenta para ningún grupo suyo.
  *
- * Lo que la caja ya cobró (la cola sin red) NUNCA se rechaza por esto: quien llama lo registra y avisa (ver los llamadores).
+ * Sólo RECHAZA la TPV (`/tpv/.../orders/with-items`), que crea la orden ANTES de cobrar y respeta en su pantalla el máximo y el mínimo.
+ * La venta de mostrador de `/mobile` (ANDROID, la cola sin red, la máquina de efectivo) nunca se rechaza por esto: ANDROID recibe el
+ * efectivo antes de crear la orden y sus casillas no respetan el máximo; ahí la venta se registra y se marca en la bitácora
+ * (`VENTA_EXTRAS_FUERA_DE_REGLA`).
  */
 
 export interface GrupoDelProducto extends ReglaDelGrupo {
@@ -72,12 +76,13 @@ export interface RenglonParaRevisar {
   modifierIds: readonly string[]
 }
 
-/** Tope de la lectura de ligas producto ↔ grupo: una venta trae decenas de productos con pocos grupos cada uno. */
-const TOPE_DE_LIGAS = 5000
+/** Página de la lectura de ligas producto ↔ grupo (se recorren TODAS, por páginas: un recorte dejaría grupos sin revisar). */
+const PAGINA_DE_LIGAS = 1000
 
 /**
- * Lee los grupos de los productos de la venta (una sola consulta, acotada) y devuelve las faltas de todos los renglones, cada una con
- * el nombre del producto. `extras` son las filas de `Modifier` que quien llama ya leyó y validó (id, groupId, maxQuantity).
+ * Lee los grupos de los productos de la venta (por páginas, en orden fijo y sin recortar) y devuelve las faltas de todos los renglones,
+ * cada una con el nombre del producto. `extras` son las filas de `Modifier` que quien llama ya leyó y validó (id, groupId, maxQuantity).
+ * Lo acota la propia venta: sólo los productos que trae.
  */
 export async function faltasDeLosExtrasDeLaVenta(
   db: Prisma.TransactionClient,
@@ -87,25 +92,34 @@ export async function faltasDeLosExtrasDeLaVenta(
   const conProducto = renglones.filter(r => r.productId)
   if (conProducto.length === 0) return []
   const productIds = [...new Set(conProducto.map(r => r.productId))]
-  const ligas = await db.productModifierGroup.findMany({
-    where: { productId: { in: productIds } },
-    select: {
-      productId: true,
-      group: {
-        select: {
-          id: true,
-          name: true,
-          active: true,
-          required: true,
-          allowMultiple: true,
-          allowRepeat: true,
-          minSelections: true,
-          maxSelections: true,
+  const ligas: Array<{ id: string; productId: string; group: GrupoDelProducto }> = []
+  let cursor: string | undefined
+  for (;;) {
+    const pagina = await db.productModifierGroup.findMany({
+      where: { productId: { in: productIds }, ...(cursor ? { id: { gt: cursor } } : {}) },
+      select: {
+        id: true,
+        productId: true,
+        group: {
+          select: {
+            id: true,
+            name: true,
+            active: true,
+            required: true,
+            allowMultiple: true,
+            allowRepeat: true,
+            minSelections: true,
+            maxSelections: true,
+          },
         },
       },
-    },
-    take: TOPE_DE_LIGAS,
-  })
+      orderBy: { id: 'asc' },
+      take: PAGINA_DE_LIGAS,
+    })
+    ligas.push(...pagina)
+    if (pagina.length < PAGINA_DE_LIGAS) break
+    cursor = pagina[pagina.length - 1].id
+  }
   const gruposPorProducto = new Map<string, GrupoDelProducto[]>()
   for (const l of ligas) {
     const lista = gruposPorProducto.get(l.productId) ?? []

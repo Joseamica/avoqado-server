@@ -1381,6 +1381,15 @@ export async function createOrderWithItems(
     modifiers,
   )
   if (faltasDeExtras.length > 0) {
+    // Codex r1 #7: un reintento con la MISMA llave que llega mientras el primer intento se confirma no recibe un 400 si la venta ya
+    // existe (el dueño pudo cambiar el menú entre los dos): se devuelve esa orden, como el reintento de arriba.
+    if (externalId) {
+      const yaCreada = await prisma.order.findUnique({ where: { venueId_externalId: { venueId, externalId } }, select: { id: true } })
+      if (yaCreada) {
+        if (input.payLater === true) await marcarComoPagarDespuesSiSigueAbierta(venueId, yaCreada.id)
+        return buildCreateOrderResponse(yaCreada.id)
+      }
+    }
     throw new BadRequestError(mensajeDeExtrasFueraDeRegla(faltasDeExtras), CODIGO_EXTRAS_FUERA_DE_REGLA, { faltas: faltasDeExtras })
   }
 

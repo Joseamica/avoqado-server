@@ -1,7 +1,8 @@
 /**
- * hz:5fad4f26:D13: la venta de mostrador de `/mobile/.../orders` (POS de ANDROID y la cola sin red de la TPV) revisa los límites de
- * cada grupo de extras. En línea (todavía no se cobró) ⇒ 400 sin escribir. De la cola (`isOfflineReplay`: el efectivo ya se cobró) ⇒
- * se registra tal como se cobró y se avisa al dueño (`EXTRAS_FUERA_DE_REGLA`). Misma base de pruebas que `order.mobile.centavos`.
+ * hz:5fad4f26:D13: la venta de mostrador de `/mobile/.../orders` (POS de ANDROID, la cola sin red de la TPV y la máquina de efectivo)
+ * NUNCA se rechaza por los límites de los grupos de extras: ANDROID recibe el efectivo antes de crear la orden y sus casillas no
+ * respetan el máximo (Codex r1 #1 y #2). Se registra como llegó y queda `VENTA_EXTRAS_FUERA_DE_REGLA` en la bitácora, en la MISMA
+ * transacción. Misma base de pruebas que `order.mobile.centavos`.
  */
 jest.mock('@/services/venueSalesGuard', () => ({
   __esModule: true,
@@ -11,14 +12,9 @@ jest.mock('@/communication/sockets', () => ({
   __esModule: true,
   default: { getBroadcastingService: jest.fn(() => null) },
 }))
-jest.mock('@/services/mobile/avisoDeVentaSinRed', () => ({
-  ...jest.requireActual('@/services/mobile/avisoDeVentaSinRed'),
-  avisarVentaSinRed: jest.fn().mockResolvedValue(undefined),
-}))
 
 import { Decimal } from '@prisma/client/runtime/library'
 import { buildOrderItemsData, createOrderWithItems, type CreateOrderInput } from '@/services/mobile/order.mobile.service'
-import { avisarVentaSinRed } from '@/services/mobile/avisoDeVentaSinRed'
 import { prismaMock } from '../../../__helpers__/setup'
 
 const salsas = {
@@ -88,35 +84,38 @@ beforeEach(() => {
   prismaMock.$queryRaw.mockResolvedValue([])
 })
 
-it('en línea: dos salsas con máximo 1 ⇒ 400 EXTRAS_FUERA_DE_REGLA y no crea la orden', async () => {
-  const error = await crear({}).catch(e => e)
-  expect(error).toMatchObject({ statusCode: 400, code: 'EXTRAS_FUERA_DE_REGLA' })
-  expect(error.message).toContain('«Flautas»: «Salsas» permite elegir máximo 1 y la venta trae 2')
-  expect(prismaMock.order.create).not.toHaveBeenCalled()
-  expect(avisarVentaSinRed).not.toHaveBeenCalled()
-})
+const marcas = () =>
+  (prismaMock.activityLog.create as jest.Mock).mock.calls.map(c => c[0].data).filter(d => d.action === 'VENTA_EXTRAS_FUERA_DE_REGLA')
 
-it('de la cola sin red (ya cobrada): se registra como se cobró y se avisa al dueño con las faltas', async () => {
-  await crear({ isOfflineReplay: true, externalId: 'venta-1', terminalSerialNumber: 'AVQD-1' } as any)
+it('en línea (ANDROID ya recibió el efectivo): dos salsas con máximo 1 ⇒ la venta se crea y queda marcada en la bitácora', async () => {
+  await crear({ externalId: 'venta-1' } as any)
   expect(prismaMock.order.create).toHaveBeenCalledTimes(1)
   const extrasGuardados = (prismaMock.order.create as jest.Mock).mock.calls[0][0].data.items.create[0].modifiers.create
   expect(extrasGuardados).toHaveLength(2)
-  expect(avisarVentaSinRed).toHaveBeenCalledWith(
-    'venue-1',
-    'EXTRAS_FUERA_DE_REGLA',
+  expect(marcas()).toEqual([
     expect.objectContaining({
-      externalId: 'venta-1',
-      orderId: 'order-1',
-      terminalSerial: 'AVQD-1',
-      faltas: ['«Flautas»: «Salsas» permite elegir máximo 1 y la venta trae 2'],
+      venueId: 'venue-1',
+      entity: 'Order',
+      entityId: 'order-1',
+      data: expect.objectContaining({
+        faltas: ['«Flautas»: «Salsas» permite elegir máximo 1 y la venta trae 2'],
+        externalId: 'venta-1',
+        deLaCola: false,
+      }),
     }),
-  )
+  ])
 })
 
-it('regresión: dentro de los límites se crea en línea sin aviso', async () => {
+it('de la cola sin red (ya cobrada): también se crea y se marca, con deLaCola', async () => {
+  await crear({ isOfflineReplay: true, externalId: 'venta-2' } as any)
+  expect(prismaMock.order.create).toHaveBeenCalledTimes(1)
+  expect(marcas()).toEqual([expect.objectContaining({ data: expect.objectContaining({ deLaCola: true }) })])
+})
+
+it('regresión: dentro de los límites se crea sin marca', async () => {
   await crear({ items: [{ ...dosSalsas, modifierIds: ['verde'] }] })
   expect(prismaMock.order.create).toHaveBeenCalledTimes(1)
-  expect(avisarVentaSinRed).not.toHaveBeenCalledWith('venue-1', 'EXTRAS_FUERA_DE_REGLA', expect.anything())
+  expect(marcas()).toEqual([])
 })
 
 it('regresión: sin la opción (vales) `buildOrderItemsData` no revisa los extras', async () => {
