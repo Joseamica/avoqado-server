@@ -1,37 +1,37 @@
 {
   "pagina": "android/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "78e5372f37ed7791d86fc1fe621d4a073e5a09ff",
+  "sourceRef": "213a69c21bac6cddb6fd64338567ddc203442939",
   "version": "2.25.58",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 632,
+      "linea": 636,
       "cita": "label = \"Artículos\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/articles/data/model/ArticlesModels.kt",
-      "linea": 16,
+      "linea": 19,
       "cita": "DISCOUNTS(\"Descuentos\", \"local_offer\"),"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/articles/data/model/ArticlesModels.kt",
-      "linea": 17,
+      "linea": 20,
       "cita": "COUPONS(\"Cupones\", \"confirmation_number\"),"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/discounts/DiscountListView.kt",
-      "linea": 119,
+      "linea": 125,
       "cita": "contentDescription = \"Nuevo descuento\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/coupons/CouponListView.kt",
-      "linea": 122,
+      "linea": 128,
       "cita": "contentDescription = \"Nuevo cupon\","
     },
     {
@@ -49,7 +49,7 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/articles/data/model/ArticlesModels.kt",
-      "linea": 71,
+      "linea": 74,
       "cita": "FIXED(\"Monto fijo\"),"
     },
     {
@@ -97,37 +97,37 @@
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/coupons/CouponListView.kt",
-      "linea": 174,
-      "cita": "onTap = { editingCoupon = coupon },"
+      "linea": 181,
+      "cita": "onTap = { if (puedeEditar) editingCoupon = coupon },"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/discounts/DiscountListView.kt",
-      "linea": 171,
-      "cita": "onTap = { editingDiscount = discount },"
+      "linea": 178,
+      "cita": "onTap = { if (puedeEditar) editingDiscount = discount },"
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/coupons/CouponListView.kt",
-      "linea": 235,
-      "cita": "onLongClick = { showMenu = true },"
+      "linea": 245,
+      "cita": "onLongClick = { showMenu = hayMenu },"
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/coupons/CouponListView.kt",
-      "linea": 188,
+      "linea": 195,
       "cita": "Text(text = \"Eliminar cupon\")"
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/discounts/DiscountListView.kt",
-      "linea": 185,
+      "linea": 192,
       "cita": "Text(text = \"Eliminar descuento\")"
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/discounts/DiscountListView.kt",
-      "linea": 188,
+      "linea": 195,
       "cita": "Text(text = \"Esta acción no se puede deshacer\")"
     }
   ],

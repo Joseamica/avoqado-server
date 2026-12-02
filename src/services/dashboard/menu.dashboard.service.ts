@@ -30,6 +30,7 @@ import { generateSlug } from '../../utils/slugify'
 import { MENSAJE_PADRE_FUERA_DEL_NEGOCIO, padreEsDelNegocio } from '../menus/padreDeCategoria'
 import { TX_DEL_AREA, areaBajoCandado } from '../menus/areaDeReportes'
 import { PresupuestoDeEspera } from '../../utils/esperaDeCandados'
+import { exigirGrupoVendible, motivoDeMinimoInalcanzable, revisarMinimoBajoCandado, type ReglaDelGrupo } from '../menus/minimoDelGrupo'
 import { deleteFileFromStorage, estaEnLaCarpetaDelNegocio } from '../storage.service'
 import logger from '../../config/logger'
 import socketManager from '../../communication/sockets'
@@ -1279,6 +1280,19 @@ export async function getModifierGroups(venueId: string, query: ModifierGroupQue
 }
 
 export async function createModifierGroup(venueId: string, data: CreateModifierGroupDto): Promise<ModifierGroup> {
+  // hz:5fad4f26:D8: un grupo obligatorio que la caja no puede cumplir no se crea (las opciones del alta aún no tienen tope).
+  const motivo = motivoDeMinimoInalcanzable(
+    {
+      required: data.required ?? false,
+      allowMultiple: data.allowMultiple ?? false,
+      allowRepeat: data.allowRepeat ?? false,
+      minSelections: data.minSelections ?? 0,
+      maxSelections: data.maxSelections ?? null,
+    },
+    (data.modifiers ?? []).map(m => ({ active: m.active ?? true, maxQuantity: null })),
+  )
+  if (motivo) throw new BadRequestError(motivo)
+
   const created = await prisma.modifierGroup.create({
     data: {
       venue: { connect: { id: venueId } },
@@ -1356,9 +1370,42 @@ export async function updateModifierGroup(
 
   // Note: Modifiers should be managed via dedicated endpoints (create/update/delete modifier)
 
+  // hz:5fad4f26:D8: si cambia lo que la caja exige o deja elegir, se revisa bajo el candado del grupo y en la misma transacción.
+  const tocaElMinimo = (['required', 'allowMultiple', 'allowRepeat', 'minSelections', 'maxSelections'] as const).some(
+    campo => data[campo] !== undefined,
+  )
+
   // D16: `active: true` también aquí, para que un PATCH que llegó justo tras un DELETE no resucite el grupo.
-  const updated = await prisma.modifierGroup
-    .update({ where: { id: modifierGroupId, active: true }, data: updateData, include: { modifiers: true } })
+  const updated = await prisma
+    .$transaction(async tx => {
+      if (tocaElMinimo) {
+        await revisarMinimoBajoCandado(tx, modifierGroupId, antes => {
+          // hz:5fad4f26:D8 (Codex r2, r3 y r4): el POS oculta «Mín» al apagar «Permitir múltiples» y no lo manda. Al PASAR de varias
+          // a una sola, un mínimo de 2 o más ya no se puede cumplir: queda en 1 si el grupo sigue obligatorio y en 0 si quedó opcional
+          // (si no, la TPV lo seguiría pidiendo). Un mínimo de 0 o 1 se respeta, y renombrar un grupo que ya era de una sola opción no
+          // lo toca. Se decide aquí, bajo el candado.
+          if (
+            data.allowMultiple === false &&
+            antes.grupo.allowMultiple &&
+            data.minSelections === undefined &&
+            antes.grupo.minSelections > 1
+          ) {
+            updateData.minSelections = (data.required ?? antes.grupo.required) ? 1 : 0
+          }
+          return {
+          grupo: {
+            required: data.required ?? antes.grupo.required,
+            allowMultiple: data.allowMultiple ?? antes.grupo.allowMultiple,
+            allowRepeat: data.allowRepeat ?? antes.grupo.allowRepeat,
+            minSelections: (updateData.minSelections as number | undefined) ?? antes.grupo.minSelections,
+            maxSelections: data.maxSelections !== undefined ? data.maxSelections : antes.grupo.maxSelections,
+          } satisfies ReglaDelGrupo,
+          opciones: antes.opciones,
+          }
+        })
+      }
+      return tx.modifierGroup.update({ where: { id: modifierGroupId, active: true }, data: updateData, include: { modifiers: true } })
+    })
     .catch((e: unknown) => {
       if ((e as { code?: string }).code === 'P2025')
         throw new NotFoundError(`Modifier group with ID ${modifierGroupId} not found in venue ${venueId}.`)
@@ -1368,6 +1415,58 @@ export async function updateModifierGroup(
   logAction({ venueId, action: 'MODIFIER_GROUP_UPDATED', entity: 'ModifierGroup', entityId: updated.id, data: { name: updated.name } })
 
   return updated
+}
+
+/**
+ * «Repetir la misma opción» y los topes de varias opciones del grupo, JUNTOS: una transacción bajo el candado del grupo que revisa
+ * el estado final contra el de antes (hz:5fad4f26:D8, Codex r2). Cambiarlos uno por uno podía rechazar un paso intermedio y dejar
+ * el grupo a medias. Lo usa la MCP `configure_modifier_repeat`.
+ */
+export async function ajustarRepeticionDelGrupo(
+  venueId: string,
+  modifierGroupId: string,
+  cambios: { allowRepeat?: boolean; topes: ReadonlyArray<{ id: string; maxQuantity: number | null }> },
+): Promise<void> {
+  const group = await prisma.modifierGroup.findFirst({ where: { id: modifierGroupId, venueId, active: true } })
+  if (!group) {
+    throw new NotFoundError(`Modifier group with ID ${modifierGroupId} not found in venue ${venueId}.`)
+  }
+  await prisma.$transaction(async tx => {
+    // Codex r3 y r4: primero, bajo el candado, que el grupo y las opciones pedidas sigan vivos (si alguien los archivó en medio, 404
+    // con ese motivo, no el del mínimo); luego la revisión del mínimo; luego las escrituras.
+    await tx.$queryRaw`SELECT id FROM "ModifierGroup" WHERE id = ${modifierGroupId} FOR UPDATE`
+    const vivo = await tx.modifierGroup.findFirst({ where: { id: modifierGroupId, venueId, active: true }, select: { id: true } })
+    if (!vivo) throw new NotFoundError(`Modifier group with ID ${modifierGroupId} not found in venue ${venueId}.`)
+    const ids = [...new Set(cambios.topes.map(t => t.id))]
+    if (ids.length > 0) {
+      const activas = await tx.modifier.count({ where: { id: { in: ids }, groupId: modifierGroupId, active: true } })
+      if (activas !== ids.length) throw new NotFoundError('Esa opción ya no está activa en el grupo: vuelve a consultar el grupo.')
+    }
+    await revisarMinimoBajoCandado(tx, modifierGroupId, antes => ({
+      grupo: { ...antes.grupo, allowRepeat: cambios.allowRepeat ?? antes.grupo.allowRepeat },
+      opciones: antes.opciones.map(o => {
+        const tope = cambios.topes.find(t => t.id === o.id)
+        return tope ? { ...o, maxQuantity: tope.maxQuantity } : o
+      }),
+    }))
+    if (cambios.allowRepeat !== undefined) {
+      await tx.modifierGroup.update({ where: { id: modifierGroupId, active: true }, data: { allowRepeat: cambios.allowRepeat } })
+    }
+    for (const tope of cambios.topes) {
+      const { count } = await tx.modifier.updateMany({
+        where: { id: tope.id, groupId: modifierGroupId, active: true },
+        data: { maxQuantity: tope.maxQuantity },
+      })
+      if (count !== 1) throw new NotFoundError('Esa opción ya no está activa en el grupo: vuelve a consultar el grupo.')
+    }
+  })
+  logAction({
+    venueId,
+    action: 'MODIFIER_GROUP_UPDATED',
+    entity: 'ModifierGroup',
+    entityId: modifierGroupId,
+    data: { name: group.name, ...(cambios.allowRepeat !== undefined ? { allowRepeat: cambios.allowRepeat } : {}), topes: cambios.topes },
+  })
 }
 
 export async function deleteModifierGroup(venueId: string, modifierGroupId: string): Promise<void> {
@@ -1384,6 +1483,9 @@ export async function deleteModifierGroup(venueId: string, modifierGroupId: stri
   // ventas (su FK sólo pide `KEY SHARE`). Si no, un enlace que una edición recrea a media operación se quedaría en un grupo archivado.
   await prisma.$transaction(async tx => {
     await tx.$queryRaw`SELECT id FROM "Venue" WHERE id = ${venueId} FOR NO KEY UPDATE`
+    // hz:5fad4f26:D8 (Codex r1): la fila del grupo ANTES que sus opciones, en el mismo orden que quien apaga una opción; si no, las
+    // dos transacciones pueden quedar esperándose.
+    await tx.$queryRaw`SELECT id FROM "ModifierGroup" WHERE id = ${modifierGroupId} FOR UPDATE`
     await tx.productGroupModifierGroup.deleteMany({ where: { modifierGroupId } })
     await tx.productModifierGroup.deleteMany({ where: { groupId: modifierGroupId } })
     await tx.modifier.updateMany({ where: { groupId: modifierGroupId }, data: { active: false } })
@@ -1716,15 +1818,29 @@ export async function updateModifier(
     else delete updateData.cost
   }
 
-  const updatedModifier = await prisma.modifier.update({
-    where: { id: modifierId },
-    data: updateData,
-    include: {
-      rawMaterial: {
-        select: { id: true, name: true, unit: true, currentStock: true },
+  // hz:5fad4f26:D8: apagar la opción o bajarle el tope de veces puede dejar el mínimo del grupo fuera del alcance de la caja.
+  const tocaElMinimo = data.active !== undefined || data.maxQuantity !== undefined
+  const updatedModifier = await prisma.$transaction(async tx => {
+    if (tocaElMinimo) {
+      await revisarMinimoBajoCandado(tx, modifierGroupId, antes => ({
+        grupo: antes.grupo,
+        opciones: antes.opciones.map(o =>
+          o.id === modifierId
+            ? { active: data.active ?? o.active, maxQuantity: data.maxQuantity !== undefined ? data.maxQuantity : o.maxQuantity }
+            : o,
+        ),
+      }))
+    }
+    return tx.modifier.update({
+      where: { id: modifierId },
+      data: updateData,
+      include: {
+        rawMaterial: {
+          select: { id: true, name: true, unit: true, currentStock: true },
+        },
+        linkedProduct: { select: LINKED_PRODUCT_SELECT },
       },
-      linkedProduct: { select: LINKED_PRODUCT_SELECT },
-    },
+    })
   })
 
   logAction({
@@ -1758,7 +1874,14 @@ export async function deleteModifier(venueId: string, modifierGroupId: string, m
   // D17 (founder, 9-nov, A): se ARCHIVA, como el grupo (D16). Borrarlo le quitaba el extra a una liga ya enviada (CASCADE), al reporte
   // (SET NULL) y a su historial de precios, y rechazaba la venta sin red que lo traía. Las lecturas de administración no cambian a
   // propósito: el apagado se ve y se vuelve a prender (el ANDROID viejo, con su interruptor «Activo» desde la lista).
-  await prisma.modifier.update({ where: { id: modifierId }, data: { active: false } })
+  // hz:5fad4f26:D8: quitar la opción no puede dejar el mínimo del grupo fuera del alcance de la caja.
+  await prisma.$transaction(async tx => {
+    await revisarMinimoBajoCandado(tx, modifierGroupId, antes => ({
+      grupo: antes.grupo,
+      opciones: antes.opciones.map(o => (o.id === modifierId ? { ...o, active: false } : o)),
+    }))
+    await tx.modifier.update({ where: { id: modifierId }, data: { active: false } })
+  })
 
   logAction({ venueId, action: 'MODIFIER_DELETED', entity: 'Modifier', entityId: existing.id, data: { name: existing.name } })
 }
@@ -2450,6 +2573,10 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
       // extra ya no lo destruye, así que un grupo puede tener dos con el mismo nombre (el quitado y el vigente), y buscarlos todavía
       // prendidos deja que gane el vigente. Crece con el archivo, no con el catálogo.
       const extrasDelArchivo = new Set<string>()
+      // hz:5fad4f26:D8: los grupos que el archivo crea, reusa o enlaza a un producto; se revisan al final (Codex r1 y r2).
+      const gruposConReglasDelArchivo = new Set<string>()
+      // Codex r5: un SKU archivado que el archivo restaura vuelve a venderse con los grupos que conserve, los traiga el CSV o no.
+      const productosRestaurados: string[] = []
       const grupoDeFamilia = new Map<string, boolean>() // sólo de los grupos que trae el archivo
       if (data.mode === 'replace') {
         // Codex #8: the ARCHIVED families the file brings back (an archived variant of theirs is in it). Under the Venue fence
@@ -2676,6 +2803,7 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
             await inventarioDeLaFila(tx, product, productData, porCantidad, venueId)
             productsUpdated++
             if (restaurar) productsRestored++
+            if (restaurar) productosRestaurados.push(product.id)
             if (deGrupo) variantesConservadas++
           } else {
             // Create new product
@@ -2709,6 +2837,16 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
 
           // Handle modifier groups — a variant's extras are its parent's: the file does not touch them (counted above)
           if (!deGrupo && productData.modifierGroups && productData.modifierGroups.length > 0) {
+            // hz:5fad4f26:D8 (Codex r3 y r4): los grupos que el producto YA tenía mientras se vendía, antes de borrar sus vínculos:
+            // reenlazarlos no es nuevo y no se revisa (un grupo heredado que ya se vendía así no tumba el archivo). Un producto nuevo o
+            // uno archivado que este archivo restaura no se estaba vendiendo: todos sus grupos se revisan.
+            const yaEnlazados = new Set(
+              existingProduct && !existingProduct.deletedAt
+                ? (
+                    await tx.productModifierGroup.findMany({ where: { productId: product.id }, select: { groupId: true }, take: 500 })
+                  ).map(v => v.groupId)
+                : [],
+            )
             // Remove existing modifier group assignments for this product
             await tx.productModifierGroup.deleteMany({
               where: { productId: product.id },
@@ -2736,6 +2874,7 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
                   },
                 })
                 modifierGroupsCreated++
+                gruposConReglasDelArchivo.add(modifierGroup.id)
               } else if (data.mode === 'replace') {
                 // Plan 5 (P5-R15): in replace the file is the truth. A reused group (replace archived it above) keeps its id and
                 // references, and takes the file's selection rules and comes back ON. It counts as created, as when it was deleted.
@@ -2751,6 +2890,7 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
                     ...(modifierGroup.isDemo ? { isDemo: false } : {}), // Codex C5-2: adopted by the file
                   },
                 })
+                gruposConReglasDelArchivo.add(modifierGroup.id)
               } else if (!modifierGroup.active || modifierGroup.isDemo) {
                 // Merge keeps today's behaviour (an existing group is not overwritten); it only turns back ON one that was off, and
                 // (Codex C5-2) a demo one the file adopts stops being demo, or converting the venue would delete it with its links.
@@ -2760,7 +2900,9 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
                 })
               }
 
-              // Assign modifier group to product
+              // Assign modifier group to product. hz:5fad4f26:D8 (Codex r2): un grupo ya existente que no se puede cumplir, enlazado a
+              // un producto que no lo tenía, lo dejaría sin vender: también se revisa.
+              if (!yaEnlazados.has(modifierGroup.id)) gruposConReglasDelArchivo.add(modifierGroup.id)
               await tx.productModifierGroup.create({
                 data: {
                   productId: product.id,
@@ -2828,6 +2970,14 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
           data: { active: false },
         })
       }
+
+      // hz:5fad4f26:D8: un grupo cuyas reglas puso el archivo tiene que poderse vender con las opciones con que quedó (en
+      // «reemplazar», ya sin las que el archivo no trae). Si no, se deshace TODA la importación (400) y el motivo nombra el grupo.
+      for (const productId of productosRestaurados) {
+        const vinculos = await tx.productModifierGroup.findMany({ where: { productId }, select: { groupId: true }, take: 500 })
+        for (const v of vinculos) gruposConReglasDelArchivo.add(v.groupId)
+      }
+      for (const groupId of gruposConReglasDelArchivo) await exigirGrupoVendible(tx, groupId)
 
       // Variantes (V8), segunda pasada, por llave en el orden del archivo: se vuelve a revisar cada familia contra la base de ahora
       // (las filas sueltas de este mismo archivo ya se escribieron) y se escribe lo que entra. En «reemplazar», cualquier rechazo

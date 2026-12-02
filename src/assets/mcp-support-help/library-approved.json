@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-02T07:18:51.233Z",
-  "approvedHash": "736734153c8289f78b1653f9aa153bfc8047c66406669431242d457745631b39",
+  "approvedAt": "2026-12-02T08:07:23.511Z",
+  "approvedHash": "eff01cbef6edb0b79f035293e925e0d43613561ce8de11024b59d4a109884bd4",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -252,7 +252,7 @@
       "gateKind": "FEATURE"
     },
     "android/ordenes/agregar-productos-a-la-venta": {
-      "sha256": "cc7c38f74a80b21cbf2ad0701cbbbc88761df560eabf2fb235cebb5fa6cca0c2",
+      "sha256": "07db732dd9ac2bd68f429166d6f691409dc3707c9cacbacb43e9be52cc600db3",
       "requiredPermissions": [
         "menu:read"
       ]
@@ -282,7 +282,7 @@
       "requiredPermissions": []
     },
     "android/promociones/crear-editar-o-eliminar-cupones-y-descuentos": {
-      "sha256": "70853cef1241b3086cc6726027ebaae83678de9fb5544b847cf931d82e8b72bc",
+      "sha256": "97126bb810528edeb3832225e6465ba9d52b53827960d2aed74c7c5c64c8a7f0",
       "requiredPermissions": [],
       "featureCode": "PROMOTIONS",
       "gateKind": "FEATURE"
@@ -1603,7 +1603,7 @@
       "gateKind": "FEATURE"
     },
     "windows/ordenes/agregar-productos-a-la-venta": {
-      "sha256": "9875c67a2655faa4e28f594d79cc8a2de2342a7dbf992620bd89044c00a6fc58",
+      "sha256": "5e6a69a7aa0626554d639e249c1f410465251450af9be621c7a51ce6c7341f8d",
       "requiredPermissions": [
         "menu:read"
       ]
@@ -1633,7 +1633,7 @@
       "requiredPermissions": []
     },
     "windows/promociones/crear-editar-o-eliminar-cupones-y-descuentos": {
-      "sha256": "6d29db730e562ae1de2ba6919db123c26799c27be61f628260c2378bc7c34337",
+      "sha256": "51b8c83dbe8c229a825aa0b28195d20f045337d0652cbafe4fa4d575aaf3c2ed",
       "requiredPermissions": [],
       "featureCode": "PROMOTIONS",
       "gateKind": "FEATURE"
