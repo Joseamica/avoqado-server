@@ -199,18 +199,16 @@ export async function createOneManualSale(
   const { outcome } = saleStatusResult
   // El motivo solo tiene sentido en una venta rechazada; en una aprobada se ignora.
   const rejectionNote = outcome === 'REJECTED' ? row.rejectionNote?.trim() || null : null
-  // El mismo folio en cada intento: si un intento se guardó y sólo se perdió la respuesta, el siguiente reconoce su venta.
-  // 10 caracteres al azar: con 4, dos cargas de la misma SIM en el mismo milisegundo podían compartirlo (Codex r1, #4).
+  // 10 caracteres al azar (el folio es único por sucursal): con 4, dos cargas en el mismo milisegundo podían chocar.
   const orderNumber = `ORD-EXT-${Date.now()}-${randomUUID().replace(/-/g, '').slice(0, 10).toUpperCase()}`
-  let intento = 0
-  // Lo que leyó el último intento que llegó a escribir (custodia de la SIM): si se guardó y sólo se perdió la respuesta, el
-  // reintento ya no lo puede leer (la SIM quedó vendida) y lo toma de aquí (Codex r1, #5).
-  let auditDelIntento: ManualSaleAuditPayload | null = null
+  // Lo que dejó escrito el último intento que llegó al final (su resultado, su bitácora y el id de su renglón). Si su COMMIT
+  // se guardó y sólo se perdió la respuesta, el reintento encuentra la SIM ligada a ESE renglón —un id único en la base, que
+  // otra carga no puede tener— y devuelve esta venta tal cual, con la custodia que ya no se puede leer (Codex r1 #4 y #5, r2).
+  let intentoQueEscribio: (Extract<TxResult, { ok: true }> & { orderItemId: string }) | null = null
   try {
     const result: TxResult = await runTxWithRetry<TxResult>(
       () =>
         prisma.$transaction(async (tx): Promise<TxResult> => {
-          intento += 1
           // 1. Una SIM, una venta (hz:0b19f986:D5). Antes de leer nada se toma el candado de ESTA SIM en la organización: la
           //    otra carga de la misma SIM espera aquí y, al seguir, cada lectura de abajo ya ve lo que esa guardó, también una
           //    ficha de sucursal creada mientras esperaba (un `FOR UPDATE` sobre las fichas no la veía: Codex r1, #2). Luego
@@ -223,12 +221,14 @@ export async function createOneManualSale(
           // sí), y sigue siendo esa venta (Codex r1, #3).
           const vendida = fichas.find(f => f.status === 'SOLD' || f.orderItemId !== null)
           if (vendida) {
-            // Un reintento tras una conexión perdida: si la vendió el intento anterior (su folio), es esta venta.
-            const propia =
-              intento > 1 && vendida.orderItemId
-                ? await ventaDelIntentoAnterior(tx, vendida.id, vendida.orderItemId, orderNumber, row, auditDelIntento)
-                : null
-            return propia ?? { ok: false as const, error: ICCID_ALREADY_SOLD_ERROR }
+            // Un reintento tras una conexión perdida: si una ficha quedó ligada al renglón que creó el intento anterior, su
+            // COMMIT sí se guardó y es esta venta. Si no, la vendió otra carga.
+            const previo = intentoQueEscribio
+            if (previo && fichas.some(f => f.orderItemId === previo.orderItemId)) {
+              const { orderItemId: _renglon, ...estaVenta } = previo
+              return estaVenta
+            }
+            return { ok: false as const, error: ICCID_ALREADY_SOLD_ERROR }
           }
 
           // 1b. Resolve the SIM (org-level; markAsSold sets sellingVenueId later) — ya con el candado de la SIM.
@@ -407,8 +407,16 @@ export async function createOneManualSale(
             amount: amount.toString(),
           }
 
-          auditDelIntento = audit
-          return { ok: true, orderId: order.id, verificationId: verification.id, venueId: venue.id, saleStatus: outcome, audit }
+          const estaVenta = {
+            ok: true as const,
+            orderId: order.id,
+            verificationId: verification.id,
+            venueId: venue.id,
+            saleStatus: outcome,
+            audit,
+          }
+          intentoQueEscribio = { ...estaVenta, orderItemId: orderItem.id }
+          return estaVenta
         }),
       row.iccid,
     )
@@ -506,57 +514,6 @@ async function fichasDeLaSim(tx: Prisma.TransactionClient, orgId: string, iccid:
     WHERE si."serialNumber" IN (${Prisma.join(variantes)})
       AND (si."organizationId" = ${orgId} OR si."venueId" IN (SELECT v."id" FROM "Venue" v WHERE v."organizationId" = ${orgId}))
     ORDER BY si."id"`
-}
-
-/**
- * Tras una conexión perdida, `runTxWithRetry` repite la transacción entera. Si el intento anterior SÍ se guardó (sólo se
- * perdió la respuesta), la SIM ya está vendida por la orden con NUESTRO folio: es esta misma venta, no la de otra carga.
- * Devuelve su resultado, con la bitácora que el intento anterior no alcanzó a escribir; null si la vendió alguien más.
- */
-async function ventaDelIntentoAnterior(
-  tx: Prisma.TransactionClient,
-  fichaId: string,
-  orderItemId: string,
-  orderNumber: string,
-  row: ManualSaleRowInput,
-  previo: ManualSaleAuditPayload | null,
-): Promise<TxResult | null> {
-  const renglon = await tx.orderItem.findUnique({
-    where: { id: orderItemId },
-    select: {
-      productSku: true,
-      order: {
-        select: {
-          id: true,
-          venueId: true,
-          orderNumber: true,
-          total: true,
-          servedById: true,
-          payments: { take: 1, select: { saleVerification: { select: { id: true, status: true } } } },
-        },
-      },
-    },
-  })
-  const orden = renglon?.order
-  const verificacion = orden?.payments[0]?.saleVerification
-  if (!renglon || !orden || orden.orderNumber !== orderNumber || !verificacion || !orden.servedById) return null
-  return {
-    ok: true,
-    orderId: orden.id,
-    verificationId: verificacion.id,
-    venueId: orden.venueId,
-    saleStatus: verificacion.status === 'REJECTED' ? 'REJECTED' : 'COMPLETED',
-    audit: {
-      serializedItemId: fichaId,
-      serialNumber: renglon.productSku ?? row.iccid.trim(),
-      // De quién salió la SIM: lo que leyó el intento que sí se guardó (la ficha ya está vendida y no lo dice).
-      fromCustodyState: previo?.serializedItemId === fichaId ? previo.fromCustodyState : null,
-      fromStaffId: previo?.serializedItemId === fichaId ? previo.fromStaffId : null,
-      sellerStaffId: orden.servedById,
-      storeName: row.storeName,
-      amount: orden.total.toString(),
-    },
-  }
 }
 
 /**

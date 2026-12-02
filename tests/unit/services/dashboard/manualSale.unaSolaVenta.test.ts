@@ -198,21 +198,13 @@ describe('createOneManualSale — una SIM, una venta (D5)', () => {
 })
 
 describe('createOneManualSale — reintento tras perder la conexión en el COMMIT (D5)', () => {
-  /** Primer intento: se guarda y se pierde la respuesta. Segundo: encuentra la SIM vendida por el renglón `deQuien`. */
-  function commitPerdido(deQuien: 'propia' | 'ajena') {
+  /**
+   * Primer intento: se guarda (su renglón es `orderitem-1`) y se pierde la respuesta. Segundo: encuentra las fichas `fichas`.
+   * La venta propia se reconoce por el id del renglón que creó el intento anterior, no por el folio (Codex r1 #4 y r2).
+   */
+  function commitPerdido(fichas: Ficha[]) {
     const primero = transaccion([disponible])
-    const segundo = transaccion([{ ...disponible, status: 'SOLD', orderItemId: 'orderitem-1' }])
-    segundo.orderItem.findUnique.mockImplementation(async () => ({
-      productSku: '8952140064323812041F',
-      order: {
-        id: 'order-1',
-        venueId: 'store-venue-1',
-        orderNumber: deQuien === 'propia' ? primero.order.create.mock.calls[0][0].data.orderNumber : 'ORD-EXT-de-otra-carga',
-        total: { toString: () => '150' },
-        servedById: 'seller-1',
-        payments: [{ saleVerification: { id: 'verification-1', status: 'COMPLETED' } }],
-      },
-    }))
+    const segundo = transaccion(fichas)
     ;(prismaMock.$transaction as jest.Mock)
       .mockImplementationOnce(async (cb: any) => {
         await cb(primero)
@@ -222,40 +214,51 @@ describe('createOneManualSale — reintento tras perder la conexión en el COMMI
     return { primero, segundo }
   }
 
-  it('si la vendió el intento anterior (su folio), la fila es esa venta, no «omitida», y escribe su bitácora una vez', async () => {
-    const { segundo } = commitPerdido('propia')
+  it.each<[string, Ficha[]]>([
+    ['la ficha de organización', [{ ...disponible, status: 'SOLD', orderItemId: 'orderitem-1' }]],
+    [
+      'la ficha de SUCURSAL (la que vende `markAsSold` si existe)',
+      [disponible, { id: 'sim-tienda', status: 'SOLD', orderItemId: 'orderitem-1' }],
+    ],
+  ])(
+    'si el intento anterior la vendió por %s, la fila es esa venta, no «omitida», con su bitácora y su custodia una vez',
+    async (_caso, fichas) => {
+      const { segundo } = commitPerdido(fichas)
 
-    const resultado = await createOneManualSale('org-1', 'actor-1', fila, OPCIONES)
+      const resultado = await createOneManualSale('org-1', 'actor-1', fila, OPCIONES)
 
-    expect(resultado).toEqual({
-      ok: true,
-      orderId: 'order-1',
-      verificationId: 'verification-1',
-      venueId: 'store-venue-1',
-      saleStatus: 'COMPLETED',
-    })
-    expect(segundo.orderItem.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'orderitem-1' } }))
-    expect(segundo.order.create).not.toHaveBeenCalled()
-    expect(logActionMock).toHaveBeenCalledTimes(1)
-    expect(logActionMock.mock.calls[0][0]).toMatchObject({ action: 'MANUAL_SALE_CREATED', entityId: 'order-1', venueId: 'store-venue-1' })
-    expect(prismaMock.serializedItemCustodyEvent.create as jest.Mock).toHaveBeenCalledTimes(1)
-    // De quién salió la SIM: lo que leyó el intento que sí se guardó, no vacío (Codex r1, #5).
-    expect((prismaMock.serializedItemCustodyEvent.create as jest.Mock).mock.calls[0][0].data).toMatchObject({
-      serializedItemId: 'sim-org',
-      fromState: 'SUPERVISOR_HELD',
-      fromStaffId: 'sup-1',
-      toState: 'SOLD',
-    })
-  })
+      expect(resultado).toEqual({
+        ok: true,
+        orderId: 'order-1',
+        verificationId: 'verification-1',
+        venueId: 'store-venue-1',
+        saleStatus: 'COMPLETED',
+      })
+      expect(segundo.order.create).not.toHaveBeenCalled()
+      expect(logActionMock).toHaveBeenCalledTimes(1)
+      expect(logActionMock.mock.calls[0][0]).toMatchObject({ action: 'MANUAL_SALE_CREATED', entityId: 'order-1', venueId: 'store-venue-1' })
+      expect(prismaMock.serializedItemCustodyEvent.create as jest.Mock).toHaveBeenCalledTimes(1)
+      // La misma bitácora que habría escrito el intento que se guardó: su ficha y de quién salió la SIM (Codex r1 #5 y r2).
+      expect((prismaMock.serializedItemCustodyEvent.create as jest.Mock).mock.calls[0][0].data).toMatchObject({
+        serializedItemId: 'sim-org',
+        fromState: 'SUPERVISOR_HELD',
+        fromStaffId: 'sup-1',
+        toState: 'SOLD',
+      })
+    },
+  )
 
-  it('si la vendió OTRA carga entre los dos intentos, es «ICCID ya vendido» y no se crea nada', async () => {
-    const { segundo } = commitPerdido('ajena')
+  it('si la vendió OTRA carga entre los dos intentos (otro renglón), es «ICCID ya vendido» aunque su folio fuera igual', async () => {
+    const { segundo } = commitPerdido([{ ...disponible, status: 'SOLD', orderItemId: 'renglon-de-otra-carga' }])
+    // Aunque la otra carga hubiera sacado el mismo folio, no es esta venta: su renglón es otro.
+    segundo.orderItem.findUnique.mockResolvedValue({ order: { orderNumber: 'cualquiera' } })
 
     const resultado = await createOneManualSale('org-1', 'actor-1', fila, OPCIONES)
 
     expect(resultado).toEqual({ ok: false, error: 'ICCID ya vendido' })
     expect(segundo.order.create).not.toHaveBeenCalled()
     expect(logActionMock).not.toHaveBeenCalled()
+    expect(prismaMock.serializedItemCustodyEvent.create as jest.Mock).not.toHaveBeenCalled()
   })
 })
 

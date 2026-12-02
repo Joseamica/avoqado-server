@@ -91,7 +91,8 @@ afterAll(async () => {
   await prisma.itemCategory.deleteMany({ where: { organizationId: orgId } })
   await prisma.staffVenue.deleteMany({ where: { venueId } })
   await prisma.staffOrganization.deleteMany({ where: { organizationId: orgId } })
-  await prisma.staff.deleteMany({ where: { id: vendedorId } })
+  // Sin vendedor creado, `id: undefined` sería un borrado sin filtro (Codex r2).
+  if (vendedorId) await prisma.staff.deleteMany({ where: { id: vendedorId } })
   await prisma.venue.deleteMany({ where: { id: venueId } })
   await prisma.organization.deleteMany({ where: { id: orgId } })
 })
