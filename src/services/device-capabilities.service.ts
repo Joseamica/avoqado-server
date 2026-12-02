@@ -27,8 +27,8 @@ export interface EffectiveDeviceCapabilities {
     stale: boolean
   }
   supportedRemoteCommands: TpvCommandType[]
-  /** Ajustes de TPV que ESTE tipo de aparato admite. Ver `assertSettingsConfigurable`. */
-  configurableSettings: TpvSettingsKey[]
+  /** Ajustes que ESTE tipo de aparato admite (los de TPV y el bloqueo de pantalla). Ver `assertSettingsConfigurable`. */
+  configurableSettings: DeviceSettingKey[]
 }
 
 export type DeviceAction = { kind: 'REMOTE_COMMAND'; commandType: TpvCommandType } | { kind: 'TERMINAL_PAYMENT_REQUEST' }
@@ -70,6 +70,16 @@ const TPV_ANDROID_COMMANDS: readonly TpvCommandType[] = [
 ]
 
 export type TpvSettingsKey = keyof TpvSettings
+
+/**
+ * Bloqueo de pantalla con PIN (30-nov-2026): columnas propias de la terminal, NO del JSON de ajustes de TPV. Una sola escritora:
+ * `setScreenLock` (services/devices/screenLock.service.ts). Lo admiten los POS de ANDROID y de WINDOWS; iOS va después.
+ */
+export const SCREEN_LOCK_SETTINGS = ['screenLockEnabled', 'screenLockMinutes'] as const
+/** Los aparatos con bloqueo de pantalla (y los que lo reciben por `/settings` y el sondeo): POS de ANDROID y de WINDOWS. */
+export const SCREEN_LOCK_TERMINAL_TYPES: TerminalType[] = [TerminalType.POS_ANDROID, TerminalType.POS_DESKTOP]
+export type ScreenLockSettingKey = (typeof SCREEN_LOCK_SETTINGS)[number]
+export type DeviceSettingKey = TpvSettingsKey | ScreenLockSettingKey
 
 /**
  * 🔴 El catálogo COMPLETO de ajustes de TPV, con garantía de exhaustividad.
@@ -138,9 +148,12 @@ const POS_CONFIGURABLE_SETTINGS: TpvSettingsKey[] = ['showReviewScreen', 'showTi
  * Los ajustes que este TIPO de aparato admite. Depende sólo del tipo, así que un consumidor que ya
  * tiene el `type` a mano no necesita cargar el snapshot entero de capacidades.
  */
-export function resolveConfigurableSettings(type: TerminalType): TpvSettingsKey[] {
+export function resolveConfigurableSettings(type: TerminalType): DeviceSettingKey[] {
   if (type === TerminalType.TPV_ANDROID || type === TerminalType.TPV_IOS) return [...TPV_CONFIGURABLE_SETTINGS]
-  if (type === TerminalType.POS_ANDROID || type === TerminalType.POS_IOS) return [...POS_CONFIGURABLE_SETTINGS]
+  if (type === TerminalType.POS_ANDROID) return [...POS_CONFIGURABLE_SETTINGS, ...SCREEN_LOCK_SETTINGS]
+  if (type === TerminalType.POS_IOS) return [...POS_CONFIGURABLE_SETTINGS]
+  // El POS de WINDOWS con ficha propia: sólo el bloqueo de pantalla (las pantallas del cobro no se midieron ahí).
+  if (type === TerminalType.POS_DESKTOP) return [...SCREEN_LOCK_SETTINGS]
   return []
 }
 
@@ -241,7 +254,7 @@ export function assertSettingsConfigurable(
   terminal: DeviceCapabilitySnapshot,
   keys: readonly string[],
   context: { now?: Date } = {},
-): TpvSettingsKey[] {
+): DeviceSettingKey[] {
   if (keys.length === 0) {
     throw new ValidationError('No se envió ningún ajuste que cambiar.', 'NO_SETTINGS_PROVIDED')
   }
@@ -256,7 +269,7 @@ export function assertSettingsConfigurable(
     )
   }
 
-  return keys as TpvSettingsKey[]
+  return keys as DeviceSettingKey[]
 }
 
 /**

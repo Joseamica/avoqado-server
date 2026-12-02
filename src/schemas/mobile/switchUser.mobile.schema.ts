@@ -17,3 +17,26 @@ export const switchUserSchema = z.object({
     pin: z.string().regex(PIN_REGEX, { message: 'El PIN debe tener entre 4 y 10 dígitos.' }),
   }),
 })
+
+const venueParams = z.object({
+  venueId: z.string().min(1, { message: 'El ID del establecimiento es requerido.' }),
+})
+const pinDelPos = z.string().regex(PIN_REGEX, { message: 'El PIN debe tener entre 4 y 10 dígitos.' })
+
+/** Bloqueo de pantalla: destapar con red. `puedeRelevo` lo decide el POS (su «Cambiar usuario» sin pendientes). */
+export const screenUnlockSchema = z.object({
+  params: venueParams,
+  body: z.object({
+    pin: pinDelPos,
+    puedeRelevo: z.boolean({
+      required_error: 'Falta indicar si puede entrar otra persona.',
+      invalid_type_error: 'puedeRelevo debe ser verdadero o falso.',
+    }),
+  }),
+})
+
+/** Bloqueo de pantalla: el POS aprende el PIN de quien tiene la sesión. */
+export const screenLockLearnSchema = z.object({
+  params: venueParams,
+  body: z.object({ pin: pinDelPos }),
+})

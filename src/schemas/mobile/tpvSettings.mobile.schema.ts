@@ -68,6 +68,12 @@ export const tipSuggestionsRule = z
   .max(6, 'No puedes ofrecer más de 6 porcentajes de propina')
   .refine(valores => new Set(valores).size === valores.length, 'No repitas el mismo porcentaje')
 
+/** Bloqueo de pantalla: LA forma de sus dos campos; la comparten el PATCH del POS y el PUT del dashboard. */
+export const screenLockEnabledRule = z.boolean({ invalid_type_error: 'El bloqueo de pantalla debe ser verdadero o falso' })
+export const screenLockMinutesRule = z.union([z.literal(1), z.literal(2), z.literal(5), z.literal(10)], {
+  errorMap: () => ({ message: 'El bloqueo de pantalla sólo puede ser de 1, 2, 5 o 10 minutos' }),
+})
+
 /**
  * PATCH /mobile/venues/:venueId/terminals/:terminalId/settings — el POS configura SU PROPIA ficha.
  *
@@ -85,6 +91,9 @@ const configurableTpvSettingsBody = z
     showTipScreen: z.boolean().optional(),
     // Espejo EXACTO de lo que ya valida el editor del dashboard: la regla es una sola (`tipSuggestionsRule`).
     tipSuggestions: tipSuggestionsRule.optional(),
+    // Bloqueo de pantalla con PIN (30-nov): columnas propias, las escribe `setScreenLock` (sólo dueño, administrador o superadmin).
+    screenLockEnabled: screenLockEnabledRule.optional(),
+    screenLockMinutes: screenLockMinutesRule.optional(),
   })
   .strict()
 

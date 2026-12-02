@@ -18,8 +18,13 @@ import prisma from '../../utils/prismaClient'
 import { resolveStaffVenuePermissions } from '../../lib/resolveEffectivePermissions'
 import { VenuePlanInfo, getVenuePlanInfo } from '../../services/access/basePlan.service'
 import { TpvSettings, getTpvSettings, updateTpvSettings } from '../../services/dashboard/tpv.dashboard.service'
-import { assertSettingsConfigurable, resolveConfigurableSettings } from '../../services/device-capabilities.service'
+import {
+  SCREEN_LOCK_TERMINAL_TYPES,
+  assertSettingsConfigurable,
+  resolveConfigurableSettings,
+} from '../../services/device-capabilities.service'
 import { logAction } from '../../services/dashboard/activity-log.service'
+import { screenLockChangeFrom, setScreenLock } from '../../services/devices/screenLock.service'
 import { POS_TERMINAL_TYPES, TODO, resolveDeviceMenuFilter } from '../../services/devices/deviceMenus.service'
 import { effectiveExchangesEnabled } from '../../services/exchanges/exchangeRules'
 import { storeCreditAvailable } from '../../services/storeCredit/storeCreditTender'
@@ -39,7 +44,11 @@ import {
   collectPollFingerprints,
   type PollFingerprints,
 } from '../../services/customer-display/posPollFingerprints'
-import { customerDisplayBlockFor, readSettingsFingerprint } from '../../services/customer-display/settingsEnvelope.service'
+import {
+  type LecturaDeAjustes,
+  customerDisplayBlockFor,
+  readSettingsFingerprint,
+} from '../../services/customer-display/settingsEnvelope.service'
 import { CUSTOMER_DISPLAY_DESIGN_CAPABILITY } from '../../services/customer-display/customerDisplayDesign.validation'
 import { requestDeviceUid } from '../../utils/requestDeviceUid'
 import { reportarDiagnosticoTrasElSondeo } from '../../services/mobile/deviceDiagnostics'
@@ -96,7 +105,7 @@ export const getVenueTpvSettings = async (req: Request, res: Response, next: Nex
     // 0. 🔴 ORDEN DE LECTURA (spec §5.7.4, hallazgo D5): la huella PRIMERO, el cuerpo DESPUÉS — por eso NO va en el
     //    `Promise.all` de abajo. Si alguien escribe en medio, el cuerpo sale más nuevo que la huella (un refresco de más,
     //    inofensivo); al revés se confirmaría una versión que nunca se entregó. Nunca lanza (Codex r1 #8).
-    const huella = await readSettingsFingerprint(venueId, deviceUid)
+    const huella = await readSettingsFingerprint(venueId, deviceUid, (req as any).authContext?.userId)
 
     // 1. Fetch all terminals (lightweight fields + config for merge), in parallel with the
     //    venue's plan-tier info (additive `plan` field — POS apps gate UI by plan).
@@ -296,13 +305,38 @@ export const getVenueTpvSettings = async (req: Request, res: Response, next: Nex
           plan: plan ? 'ok' : 'failed',
           promotionsPanel: venueSettingsLeido.ok ? 'ok' : 'failed', // cubre también managerPinOverrideEnabled y el motivo de descuentos (misma fila)
           customerDisplay: pantalla.status,
+          screenLock: estadoDelBloqueo(huella),
         },
         ...(pantalla.block ? { customerDisplay: pantalla.block } : {}),
+        // — Bloqueo de pantalla con PIN (30-nov): aditivo y opcional, SÓLO para el aparato exacto (`X-Device-Id`, POS de
+        // ANDROID o WINDOWS), nunca el de la terminal del respaldo de `settings`. Leído con la huella, antes del cuerpo. —
+        ...bloqueoDelAparato(huella),
       },
     })
   } catch (error) {
     next(error)
   }
+}
+
+/**
+ * Los campos del bloqueo de pantalla de `/settings` y su `componentsStatus.screenLock`. Sin binding exacto: nada y
+ * `not_applicable`. Si la versión del PIN no se pudo leer, se omiten esos dos campos y va `failed` (conserva lo que tenías);
+ * si no se pudo leer el aparato, `failed` y nada.
+ */
+function bloqueoDelAparato(huella: LecturaDeAjustes) {
+  if (huella.bindingStatus === 'failed') return {}
+  if (!huella.binding) return {}
+  return {
+    screenLockEnabled: huella.binding.screenLockEnabled,
+    screenLockMinutes: huella.binding.screenLockMinutes,
+    ...(huella.pin ? { sessionPinVersion: huella.pin.sessionPinVersion, sessionHasPin: huella.pin.sessionHasPin } : {}),
+  }
+}
+
+function estadoDelBloqueo(huella: LecturaDeAjustes): 'ok' | 'failed' | 'not_applicable' {
+  if (huella.bindingStatus === 'failed') return 'failed'
+  if (!huella.binding) return 'not_applicable'
+  return huella.pin ? 'ok' : 'failed'
 }
 
 /**
@@ -316,8 +350,9 @@ export const getDisplayModeRequest = async (req: Request, res: Response, next: N
     const deviceUid = requireRequestDeviceUid(req)
     // 🔴 La BASE primero (spec §5.7.1; pendiente de F0-A): el binding exacto decide qué aparato es y de qué negocio.
     // Ninguna caché se consulta antes, y después sólo con el id que devolvió esta lectura.
+    // Bloqueo de pantalla (30-nov): también el POS de WINDOWS con ficha POS_DESKTOP (antes recibía 404 y no se enteraba de nada).
     const terminal = await prisma.terminal.findFirst({
-      where: { venueId, deviceUid, type: TerminalType.POS_ANDROID },
+      where: { venueId, deviceUid, type: { in: SCREEN_LOCK_TERMINAL_TYPES } },
       select: POLL_TERMINAL_SELECT,
     })
     if (!terminal) throw new NotFoundError('Dispositivo POS Android no encontrado.', 'DEVICE_NOT_FOUND')
@@ -329,7 +364,12 @@ export const getDisplayModeRequest = async (req: Request, res: Response, next: N
     // Cada huella se aísla por dentro; esto es el cinturón: un fallo inesperado nunca retrasa ni tumba la entrega.
     let fingerprints: PollFingerprints = {}
     try {
-      fingerprints = await collectPollFingerprints({ venueId, terminal, hasRequest: deliverable !== null })
+      fingerprints = await collectPollFingerprints({
+        venueId,
+        terminal,
+        hasRequest: deliverable !== null,
+        staffId: (req as any).authContext?.userId,
+      })
     } catch (error) {
       logger.warn('[pantalla-del-cliente] las huellas del poll fallaron; se entrega el sobre sin ellas', {
         venueId,
@@ -460,17 +500,29 @@ export const updateTerminalSettings = async (req: Request, res: Response, next: 
 
     assertSettingsConfigurable(terminal, Object.keys(changes))
 
+    // Bloqueo de pantalla (30-nov): sus campos van a `setScreenLock` (sólo dueño, administrador o superadmin) y ANTES que lo
+    // demás, para que un 403 no deje guardada la mitad de la petición. Sin campos del candado, todo sigue como siempre.
+    const { screenLockEnabled, screenLockMinutes, ...tpvChanges } = changes
+    const staffId = (req as any).authContext?.userId
+    const cambioDelCandado = screenLockChangeFrom({ screenLockEnabled, screenLockMinutes })
+    const candado = cambioDelCandado ? await setScreenLock(terminalId, cambioDelCandado, { staffId, venueId, deviceUid }, 'POS') : null
+
     // 🔴 El `staffId` va en el scope, no en un `logAction` aparte: `updateTpvSettings` YA audita, y
     // escribir aquí otro renglón dejaba DOS filas por un toque —la suya anónima, la mía con el
     // detalle—. Medido en el QA del 18-sep sobre una Sunmi OrderPAD 3 real.
-    const settings = await updateTpvSettings(terminalId, changes, {
-      venueId,
-      staffId: (req as any).authContext?.userId,
-      source: 'pos',
-      deviceUid,
-    })
+    const settings =
+      Object.keys(tpvChanges).length > 0
+        ? await updateTpvSettings(terminalId, tpvChanges, { venueId, staffId, source: 'pos', deviceUid })
+        : await getTpvSettings(terminalId, { venueId })
 
-    return res.json({ success: true, data: { terminalId, settings } })
+    return res.json({
+      success: true,
+      data: {
+        terminalId,
+        settings,
+        ...(candado ? { screenLockEnabled: candado.screenLockEnabled, screenLockMinutes: candado.screenLockMinutes } : {}),
+      },
+    })
   } catch (error) {
     next(error)
   }

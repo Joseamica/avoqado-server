@@ -1,7 +1,7 @@
 import { Terminal, TerminalStatus, TerminalType } from '@prisma/client'
 import { z } from 'zod'
 
-import { tipSuggestionsRule } from '../mobile/tpvSettings.mobile.schema'
+import { screenLockEnabledRule, screenLockMinutesRule, tipSuggestionsRule } from '../mobile/tpvSettings.mobile.schema'
 
 // Define la estructura de la respuesta paginada para las terminales
 export type PaginatedTerminalsResponse = {
@@ -126,7 +126,14 @@ export type CreateTpvBody = {
  * el resto de llaves rompería clientes que hoy funcionan.
  */
 export const updateTerminalTpvSettingsSchema = z.object({
-  body: z.object({ tipSuggestions: tipSuggestionsRule.optional() }).passthrough(),
+  body: z
+    .object({
+      tipSuggestions: tipSuggestionsRule.optional(),
+      // Bloqueo de pantalla (columnas propias, `setScreenLock`): sólo dueño, administrador o superadmin, y sólo si vienen.
+      screenLockEnabled: screenLockEnabledRule.optional(),
+      screenLockMinutes: screenLockMinutesRule.optional(),
+    })
+    .passthrough(),
 })
 
 /**
