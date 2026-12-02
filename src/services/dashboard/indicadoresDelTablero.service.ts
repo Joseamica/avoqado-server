@@ -8,15 +8,17 @@
  *   orden (es «Sin cobrar»). Precedente del 18-oct: «órdenes» = cuentas COBRADAS. Los cobros del QR anterior no traen cuenta:
  *   suman transacciones y no órdenes.
  * - Artículos: los renglones que siguen en la cuenta (un renglón retirado se conserva para auditoría y no cuenta).
- * - Comensales: sólo cuentas de MESA. La venta de mostrador («Cobrar») guarda 1 sin preguntar (Codex r1 #6).
- * - Horas: checadas del periodo que no se rechazaron, como Asistencia; la abierta cuenta hasta ahora (o hasta el fin del
- *   periodo) y se le restan sus descansos, también el que sigue abierto. Sólo con `attendance:read` (Codex r1 #1): sin el
- *   permiso, `laborStats` sale `null` y el panel lo dice.
+ * - Comensales: sólo cuentas de MESA de verdad (sin las fichas de barra, «Sin mesa»). La venta de mostrador («Cobrar») guarda 1
+ *   sin preguntar (Codex r1 #6, r2 #5).
+ * - Una cuenta borrada en el sistema de origen (`DELETED`) no es orden, como en el Resumen (Codex r2 #4).
+ * - Reservas: las de la pantalla Reservaciones, y sólo con su permiso `reservations:read` (Codex r2 #3): sin él, `null` y el
+ *   panel lo dice.
+ * - Sin horas trabajadas: «Ventas por hora laboral» salió del tablero (founder, 2-dic, «A») hasta hacerla con día de negocio y
+ *   las horas de Asistencia, como Toast.
  * - Lo que no tiene dato sale `null` (el panel pinta «—»), nunca 0.
  */
 import { Prisma } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
-import { utcTs } from '../../utils/sqlDates'
 import { sqlPaymentIsNotExchangeCredit } from '../exchanges/exchangeMarks'
 import { sqlOrdenSinTarjetas } from '../giftCards/giftCardMarks'
 import { sqlRangoHoraRealSql } from '../shared/horaRealDelAparato'
@@ -30,9 +32,8 @@ export interface IndicadoresDelTablero {
     uniqueCustomers: number
     avgCovers: number | null
   }
-  /** `null` = quien pregunta no tiene `attendance:read`. */
-  laborStats: { totalLaborHours: number | null; timeEntries: number } | null
-  reservationStats: { total: number; noShowRate: number | null; cancellationRate: number | null }
+  /** `null` = quien pregunta no tiene `reservations:read`. */
+  reservationStats: { total: number; noShowRate: number | null; cancellationRate: number | null } | null
 }
 
 const redondear = (n: number, decimales: number) => Number(n.toFixed(decimales))
@@ -42,12 +43,9 @@ export async function getIndicadoresDelTablero(
   venueId: string,
   fromDate: Date,
   toDate: Date,
-  { conHoras, ahora = new Date() }: { conHoras: boolean; ahora?: Date },
+  { conReservas }: { conReservas: boolean },
 ): Promise<IndicadoresDelTablero> {
-  // Una checada abierta cuenta hasta ahora, o hasta el fin del periodo si el periodo ya pasó.
-  const corte = utcTs(ahora < toDate ? ahora : toDate)
-
-  const [[cuentas], checadas, reservas] = await Promise.all([
+  const [[cuentas], reservas] = await Promise.all([
     prisma.$queryRaw<Array<{ ordenes: unknown; piezas: unknown; clientes: unknown; conComensales: unknown; comensales: unknown }>>`
       WITH cuentas AS (
         SELECT DISTINCT p."orderId" AS id
@@ -58,7 +56,7 @@ export async function getIndicadoresDelTablero(
           AND p."status" = 'COMPLETED'
           AND p."type" <> 'REFUND'
           AND ${sqlRangoHoraRealSql('p', fromDate, toDate)}
-          AND o."status" <> 'CANCELLED'
+          AND o."status" NOT IN ('CANCELLED', 'DELETED')
           AND ${sqlOrdenSinTarjetas('p."orderId"')}
           AND ${sqlPaymentIsNotExchangeCredit('p')}
           AND ${Prisma.raw(sqlCuentaCobrada('o'))}
@@ -71,47 +69,18 @@ export async function getIndicadoresDelTablero(
            UNION ALL
            SELECT oc."customerId" FROM "OrderCustomer" oc JOIN cuentas c ON c.id = oc."orderId"
          ) x) AS "clientes",
-        (SELECT COUNT(*) FROM "Order" o JOIN cuentas c ON c.id = o."id" WHERE o."tableId" IS NOT NULL AND o."covers" > 0) AS "conComensales",
-        (SELECT COALESCE(SUM(o."covers"), 0) FROM "Order" o JOIN cuentas c ON c.id = o."id" WHERE o."tableId" IS NOT NULL AND o."covers" > 0) AS "comensales"
+        (SELECT COUNT(*) FROM "Order" o JOIN cuentas c ON c.id = o."id"
+           JOIN "Table" t ON t."id" = o."tableId" AND t."isTabSlot" = false WHERE o."covers" > 0) AS "conComensales",
+        (SELECT COALESCE(SUM(o."covers"), 0) FROM "Order" o JOIN cuentas c ON c.id = o."id"
+           JOIN "Table" t ON t."id" = o."tableId" AND t."isTabSlot" = false WHERE o."covers" > 0) AS "comensales"
     `,
-    conHoras
-      ? prisma.$queryRaw<Array<{ checadas: unknown; horas: unknown }>>`
-          SELECT
-            COUNT(*) AS "checadas",
-            COALESCE(SUM(
-              CASE
-                WHEN t."clockOutTime" IS NOT NULL AND t."totalHours" IS NOT NULL THEN t."totalHours"
-                ELSE GREATEST(0,
-                  EXTRACT(EPOCH FROM (COALESCE(t."clockOutTime", ${corte}) - t."clockInTime")) / 3600.0
-                  - COALESCE(
-                      (SELECT SUM(EXTRACT(EPOCH FROM (LEAST(COALESCE(b."endTime", ${corte}), COALESCE(t."clockOutTime", ${corte})) - b."startTime")))
-                       FROM "time_entry_breaks" b
-                       WHERE b."timeEntryId" = t."id" AND b."startTime" < COALESCE(t."clockOutTime", ${corte})),
-                      COALESCE(t."breakMinutes", 0) * 60.0
-                    ) / 3600.0
-                )
-              END
-            ), 0) AS "horas"
-          FROM "time_entries" t
-          WHERE t."venueId" = ${venueId}
-            AND t."clockInTime" >= ${utcTs(fromDate)} AND t."clockInTime" <= ${utcTs(toDate)}
-            AND t."validationStatus" IS DISTINCT FROM 'REJECTED'
-        `
-      : Promise.resolve(null),
-    getReservationStats(venueId, fromDate, toDate),
+    conReservas ? getReservationStats(venueId, fromDate, toDate) : Promise.resolve(null),
   ])
 
   const ordenes = num(cuentas?.ordenes)
   const conComensales = num(cuentas?.conComensales)
-  const totalReservas = reservas.total
-  const porcentaje = (estado: string) => (totalReservas > 0 ? redondear(((reservas.byStatus[estado] ?? 0) / totalReservas) * 100, 1) : null)
-
-  let laborStats: IndicadoresDelTablero['laborStats'] = null
-  if (checadas) {
-    const totalChecadas = num(checadas[0]?.checadas)
-    // Cuatro decimales: el panel divide entre las horas, y un redondeo a centésimas infla las ventas por hora de un rato corto.
-    laborStats = { totalLaborHours: totalChecadas > 0 ? redondear(num(checadas[0]?.horas), 4) : null, timeEntries: totalChecadas }
-  }
+  const porcentaje = (r: NonNullable<typeof reservas>, estado: string) =>
+    r.total > 0 ? redondear(((r.byStatus[estado] ?? 0) / r.total) * 100, 1) : null
 
   return {
     orderStats: {
@@ -120,7 +89,8 @@ export async function getIndicadoresDelTablero(
       uniqueCustomers: num(cuentas?.clientes),
       avgCovers: conComensales > 0 ? redondear(num(cuentas?.comensales) / conComensales, 1) : null,
     },
-    laborStats,
-    reservationStats: { total: totalReservas, noShowRate: porcentaje('NO_SHOW'), cancellationRate: porcentaje('CANCELLED') },
+    reservationStats: reservas
+      ? { total: reservas.total, noShowRate: porcentaje(reservas, 'NO_SHOW'), cancellationRate: porcentaje(reservas, 'CANCELLED') }
+      : null,
   }
 }

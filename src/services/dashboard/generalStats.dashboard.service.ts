@@ -1004,8 +1004,8 @@ export async function getExtendedMetrics(
   venueId: string,
   metricType: string,
   filters: GeneralStatsQuery = {},
-  /** `conHoras`: quien pregunta tiene `attendance:read` (lo decide el controlador; sin él, no hay horas). */
-  opciones: { conHoras?: boolean } = {},
+  /** Permisos de quien pregunta que deciden qué indicadores se le dan (los resuelve el controlador; sin decirlo, nada). */
+  opciones: { conReservas?: boolean } = {},
 ) {
   // Validate venue exists
   const venue = await prisma.venue.findUnique({
@@ -1051,7 +1051,7 @@ export async function getExtendedMetrics(
     // Las tarjetas de «Gráficas (Home)» que nadie mandaba y salían en 0 (tablero hz:117e7d39:D1).
     case 'indicadores':
       if (fromDate > toDate) throw new BadRequestError('La fecha inicial debe ser anterior a la final')
-      return await getIndicadoresDelTablero(venueId, fromDate, toDate, { conHoras: opciones.conHoras === true })
+      return await getIndicadoresDelTablero(venueId, fromDate, toDate, { conReservas: opciones.conReservas === true })
 
     default:
       throw new NotFoundError(`Metric type '${metricType}' not found`)

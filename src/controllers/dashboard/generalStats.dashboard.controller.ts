@@ -111,9 +111,9 @@ export async function getExtendedMetrics(
     const { venueId, metricType } = req.params
     const filters = req.query
 
-    // Las horas de «Gráficas (Home)» son de Asistencia: sólo con su permiso (hz:117e7d39:D1, Codex r1 #1).
-    const conHoras = metricType === 'indicadores' && (await tienePermisoEnVenue(req, 'attendance:read'))
-    const metricsData = await generalStatsService.getExtendedMetrics(venueId, metricType, filters, { conHoras })
+    // Las reservas de «Gráficas (Home)» son de Reservaciones: sólo con el permiso de esa pantalla (hz:117e7d39:D1, Codex r2 #3).
+    const conReservas = metricType === 'indicadores' && (await tienePermisoEnVenue(req, 'reservations:read'))
+    const metricsData = await generalStatsService.getExtendedMetrics(venueId, metricType, filters, { conReservas })
 
     res.status(200).json(metricsData)
   } catch (error) {
