@@ -9,7 +9,7 @@ featureCode: PROMOTIONS
 gateKind: FEATURE
 versionMin: 2.22.2
 sourceRepo: avoqado-android
-sourceRef: 213a69c21bac6cddb6fd64338567ddc203442939
+sourceRef: eb85a8fc54fe0699ee84a92780e18d95589ff6f2
 keywords:
   - crear cupón en la computadora
   - crear descuento en la computadora
@@ -20,6 +20,9 @@ keywords:
   - código de cupón
   - no me sale eliminar descuento
   - no aparece el botón más en descuentos
+  - no me deja elegir artículo en el descuento
+  - no puedo elegir el descuento del cupón
+  - no veo la lista de descuentos
 ---
 
 ## Antes de empezar
@@ -40,5 +43,8 @@ keywords:
 - El descuento de un cupón no se cambia: para usar otro, crea un cupón nuevo.
 - Si sale «No se pudo guardar», lee el aviso, toca *Entendido* y corrige el dato.
 - Si no ves *+*, *Editar* o *Eliminar*, o no ves la sección *Descuentos* o *Cupones*, tu puesto no tiene ese permiso: lo da quien administra el negocio en *Roles y permisos* del panel (desde la 2.25.67; en versiones anteriores los botones salen y al guardar aparece un aviso de permiso).
+- Desde la 2.25.68, si tu puesto no puede ver el menú, en un descuento *Artículo* y *Categoría* salen apagados con «Tu puesto no puede ver el menú: este descuento sólo puede ser para toda la cuenta.». Elige *Orden* (si *Crear* sigue apagado, falta elegirla) o pide el permiso de ver el menú en *Roles y permisos*. Al editar uno de artículos o categorías se quedan los que tiene aunque no los puedas cambiar; si sólo cambias el nombre, se queda el alcance que le puso el dueño.
+- Desde la 2.25.68, si tu puesto no puede ver los descuentos, en un cupón nuevo *Descuento* sale apagado con «Tu puesto no puede ver los descuentos: no puedes elegir a cuál aplica el cupón.» y *Crear* no se deja tocar: pide ese permiso en *Roles y permisos*.
+- Si *Descuentos* o *Cupones* dice «Tu puesto puede crear descuentos pero no ver la lista.» (o lo mismo de cupones), tu puesto puede crear pero no ver la lista: el permiso de verla también se da en *Roles y permisos* (desde la 2.25.68; en versiones anteriores, al abrir la lista sale un aviso de permiso que pide PIN).
 - Si un cupón dice *Expirado*, ya pasó su vigencia; *Activo* o *Inactivo* dice si se puede usar.
 - Con «Requiere aprobacion» prendido en un descuento, al aplicarlo en la caja lo autoriza un encargado.
