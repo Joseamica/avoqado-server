@@ -1,0 +1,174 @@
+/**
+ * hz:5fad4f26:D8 (founder «Aquí», 1-dic-2026). Un grupo obligatorio cuyo mínimo la caja no puede cumplir deja sin vender los
+ * productos que lo llevan. El SERVIDOR lo rechaza en todos los caminos que lo pueden provocar: crear el grupo, editarlo (mínimo,
+ * obligatorio, varias, repetir, máximo), apagar o quitar una opción y bajarle el tope de veces a una opción.
+ */
+import {
+  createModifierGroup,
+  deleteModifier,
+  updateModifier,
+  updateModifierGroup,
+} from '@/services/dashboard/menu.dashboard.service'
+import { motivoDeMinimoInalcanzable, rechazoPorMinimo, seleccionesPosibles } from '@/services/menus/minimoDelGrupo'
+import { prismaMock } from '../../../__helpers__/setup'
+
+const venueId = 'cjld2cjxh0000qzrmn831i7rn'
+const groupId = 'cjld2cjxh0001qzrmn831i7ro'
+const entera = 'cjld2cjxh0002qzrmn831i7rp'
+const deslactosada = 'cjld2cjxh0003qzrmn831i7rq'
+
+const regla = (r: Partial<{ required: boolean; allowMultiple: boolean; allowRepeat: boolean; minSelections: number; maxSelections: number | null }>) => ({
+  required: true,
+  allowMultiple: true,
+  allowRepeat: false,
+  minSelections: 1,
+  maxSelections: null as number | null,
+  ...r,
+})
+const op = (active = true, maxQuantity: number | null = null) => ({ active, maxQuantity })
+
+describe('D8 · cuántas veces se puede elegir en la caja', () => {
+  it('cuenta como la caja: una sola si no es de varias, cada opción una vez, o hasta su tope si se repite', () => {
+    expect(seleccionesPosibles(regla({ allowMultiple: false }), [op(), op()])).toBe(1)
+    expect(seleccionesPosibles(regla({}), [op(), op(), op(false)])).toBe(2)
+    expect(seleccionesPosibles(regla({ allowRepeat: true }), [op(true, 2), op(true, 3)])).toBe(5)
+    expect(seleccionesPosibles(regla({ allowRepeat: true }), [op(true, 2), op(true, null)])).toBe(Infinity)
+    expect(seleccionesPosibles(regla({ allowRepeat: true, maxSelections: 3 }), [op(true, null)])).toBe(3)
+    expect(seleccionesPosibles(regla({}), [op(false)])).toBe(0)
+  })
+
+  it('el caso de la tarjeta: «Leches» obligatorio con una opción y mínimo 2 no se puede vender', () => {
+    expect(motivoDeMinimoInalcanzable(regla({ minSelections: 2 }), [op()])).toBe(
+      'La caja no podría vender los productos con este grupo: pide elegir 2 y con estas opciones sólo se pueden elegir 1. Agrega opciones o baja el mínimo.',
+    )
+  })
+
+  it('con repetición, mínimo 2 con una sola opción sí se puede (2 de Cochinita)', () => {
+    expect(motivoDeMinimoInalcanzable(regla({ minSelections: 2, allowRepeat: true }), [op()])).toBeNull()
+  })
+
+  it('un grupo opcional nunca traba la venta, tenga el mínimo que tenga', () => {
+    expect(motivoDeMinimoInalcanzable(regla({ required: false, minSelections: 5 }), [])).toBeNull()
+  })
+
+  it('obligatorio sin ninguna opción activa: lo dice así', () => {
+    expect(motivoDeMinimoInalcanzable(regla({}), [op(false)])).toBe(
+      'Un grupo obligatorio necesita al menos una opción activa: sin ella la caja no puede vender los productos que lo llevan.',
+    )
+  })
+
+  it('un grupo que YA estaba mal se puede seguir editando mientras no empeore', () => {
+    const mal = { grupo: regla({ minSelections: 3 }), opciones: [op()] }
+    expect(rechazoPorMinimo(mal, mal)).toBeNull()
+    expect(rechazoPorMinimo(mal, { grupo: regla({ minSelections: 3 }), opciones: [op(), op()] })).toBeNull()
+    expect(rechazoPorMinimo(mal, { grupo: regla({ minSelections: 4 }), opciones: [op()] })).not.toBeNull()
+    expect(rechazoPorMinimo(mal, { grupo: regla({ minSelections: 3 }), opciones: [op(false)] })).not.toBeNull()
+  })
+})
+
+describe('D8 · el SERVIDOR lo rechaza en cada camino', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+    prismaMock.modifierGroup.findFirst.mockResolvedValue({ id: groupId, venueId, active: true } as any)
+    prismaMock.modifierGroup.findUnique.mockResolvedValue({
+      required: true,
+      allowMultiple: true,
+      allowRepeat: false,
+      minSelections: 1,
+      maxSelections: null,
+    } as any)
+    prismaMock.modifier.findMany.mockResolvedValue([{ id: entera, active: true, maxQuantity: null }] as any)
+    prismaMock.modifier.findFirst.mockResolvedValue({ id: entera, groupId, name: 'Entera', active: true, maxQuantity: null } as any)
+    prismaMock.modifierGroup.update.mockResolvedValue({ id: groupId, name: 'Leches', modifiers: [] } as any)
+    prismaMock.modifier.update.mockResolvedValue({ id: entera, name: 'Entera' } as any)
+  })
+
+  it('subir el mínimo de «Leches» a 2 con una sola opción: 400 y no se guarda', async () => {
+    await expect(updateModifierGroup(venueId, groupId, { minSelections: 2 } as any)).rejects.toMatchObject({
+      statusCode: 400,
+      message: expect.stringContaining('pide elegir 2'),
+    })
+    expect(prismaMock.modifierGroup.update).not.toHaveBeenCalled()
+  })
+
+  it('con dos opciones, mínimo 2 sí se guarda', async () => {
+    prismaMock.modifier.findMany.mockResolvedValue([
+      { id: entera, active: true, maxQuantity: null },
+      { id: deslactosada, active: true, maxQuantity: null },
+    ] as any)
+
+    await expect(updateModifierGroup(venueId, groupId, { minSelections: 2 } as any)).resolves.toBeDefined()
+    expect(prismaMock.modifierGroup.update).toHaveBeenCalled()
+  })
+
+  it('quitar «repetir» cuando el mínimo dependía de repetir: 400', async () => {
+    prismaMock.modifierGroup.findUnique.mockResolvedValue({
+      required: true,
+      allowMultiple: true,
+      allowRepeat: true,
+      minSelections: 3,
+      maxSelections: 3,
+    } as any)
+
+    await expect(updateModifierGroup(venueId, groupId, { allowRepeat: false } as any)).rejects.toMatchObject({ statusCode: 400 })
+    expect(prismaMock.modifierGroup.update).not.toHaveBeenCalled()
+  })
+
+  it('cambiar sólo el nombre no revisa nada (un grupo viejo mal armado se puede renombrar)', async () => {
+    prismaMock.modifierGroup.findUnique.mockResolvedValue({
+      required: true,
+      allowMultiple: true,
+      allowRepeat: false,
+      minSelections: 3,
+      maxSelections: null,
+    } as any)
+
+    await expect(updateModifierGroup(venueId, groupId, { name: 'Leches y bebidas' } as any)).resolves.toBeDefined()
+  })
+
+  it('apagar la única opción de un grupo obligatorio: 400 y no se apaga', async () => {
+    await expect(updateModifier(venueId, groupId, entera, { active: false } as any)).rejects.toMatchObject({ statusCode: 400 })
+    expect(prismaMock.modifier.update).not.toHaveBeenCalled()
+  })
+
+  it('quitar (archivar) la única opción de un grupo obligatorio: 400 y no se archiva', async () => {
+    await expect(deleteModifier(venueId, groupId, entera)).rejects.toMatchObject({ statusCode: 400 })
+    expect(prismaMock.modifier.update).not.toHaveBeenCalled()
+  })
+
+  it('bajarle el tope de veces a la opción que sostenía el mínimo: 400', async () => {
+    prismaMock.modifierGroup.findUnique.mockResolvedValue({
+      required: true,
+      allowMultiple: true,
+      allowRepeat: true,
+      minSelections: 3,
+      maxSelections: null,
+    } as any)
+
+    await expect(updateModifier(venueId, groupId, entera, { maxQuantity: 2 } as any)).rejects.toMatchObject({ statusCode: 400 })
+    expect(prismaMock.modifier.update).not.toHaveBeenCalled()
+  })
+
+  it('cambiar el precio de una opción no revisa nada', async () => {
+    await expect(updateModifier(venueId, groupId, entera, { price: 12 } as any)).resolves.toBeDefined()
+    expect(prismaMock.modifier.update).toHaveBeenCalled()
+  })
+
+  it('crear un grupo obligatorio con mínimo 3 y dos opciones que no se repiten: 400 y no se crea', async () => {
+    await expect(
+      createModifierGroup(venueId, {
+        name: 'Salsas',
+        required: true,
+        allowMultiple: true,
+        allowRepeat: false,
+        minSelections: 3,
+        maxSelections: 3,
+        modifiers: [
+          { name: 'Verde', price: 0 },
+          { name: 'Roja', price: 0 },
+        ],
+      } as any),
+    ).rejects.toMatchObject({ statusCode: 400 })
+    expect(prismaMock.modifierGroup.create).not.toHaveBeenCalled()
+  })
+})
