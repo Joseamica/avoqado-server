@@ -370,7 +370,7 @@ export async function updateMenuCategory(venueId: string, categoryId: string, da
       where: { venueId_slug: { venueId, slug: newSlugFromName } }, // Use the string variable here
     })
     if (existingCategoryWithNewSlug && existingCategoryWithNewSlug.id !== categoryId) {
-      throw new BadRequestError(`A category with the name '${data.name}' already exists in this venue.`)
+      throw new BadRequestError(`Ya existe una categoría con el nombre '${data.name}' en este establecimiento.`) // mismo aviso que el alta (hz:5fad4f26:D2)
     }
   } else if (data.name) {
     updateData.name = data.name // Name provided but same as before, no slug change needed
