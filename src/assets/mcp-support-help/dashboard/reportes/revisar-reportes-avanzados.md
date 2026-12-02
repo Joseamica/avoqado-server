@@ -1,6 +1,6 @@
 ---
 title: Revisar reportes avanzados
-description: Consulta reportes por método de pago, impuestos, cancelaciones, categorías y cuentas por cobrar.
+description: Consulta reportes por método de pago, impuestos, categorías y cuentas por cobrar.
 product: dashboard
 category: reportes
 featureCode: AVOQADO_REPORTS
@@ -23,7 +23,6 @@ relatedArticles:
 keywords:
   - reporte por método de pago
   - reporte de impuestos
-  - reporte de cancelaciones
   - ventas por categoría
   - los impuestos no coinciden
   - las categorías salen vacías
@@ -31,7 +30,7 @@ keywords:
 
 ## Antes de empezar
 
-Los reportes avanzados responden preguntas más específicas que el resumen de ventas. Sirven para separar ventas por método de pago, impuestos, cancelaciones, categorías y cuentas por cobrar. Algunas entradas avanzadas pueden aparecer como próximamente en el Dashboard; cuando una pantalla aún no está disponible, usa el reporte general y filtros existentes como respaldo.
+Los reportes avanzados responden preguntas más específicas que el resumen de ventas. Sirven para separar ventas por método de pago, impuestos, categorías y cuentas por cobrar. Algunas entradas avanzadas pueden aparecer como próximamente en el Dashboard; cuando una pantalla aún no está disponible, usa el reporte general y filtros existentes como respaldo.
 
 Antes de compartir datos, confirma sucursal, rango de fechas, zona horaria, moneda y si estás revisando ventas cobradas, ventas netas o cuentas pendientes.
 
@@ -40,7 +39,7 @@ Antes de compartir datos, confirma sucursal, rango de fechas, zona horaria, mone
 1. Abre **Reportes > Resumen de ventas** para establecer el total base.
 2. Usa **Métodos de pago** cuando necesites separar tarjeta, efectivo, links u otros medios disponibles.
 3. Usa **Impuestos** para revisar cargos fiscales cuando el reporte esté habilitado.
-4. Para cancelaciones no hace falta Reportes (y si no ves **Reportes** en tu menú, ve directo aquí): las cuentas canceladas están en **Ventas > Pedidos**, pestaña **Cancelados**, y un producto anulado sale en la **Actividad** de su cuenta. El reporte **Anulaciones** todavía aparece como «Pronto».
+4. El reporte **Anulaciones** todavía aparece como «Pronto». Las cancelaciones se revisan en **Ventas > Pedidos** (guía «Ver pedidos»).
 5. Consulta **Ventas por categoría** para comparar grupos del menú.
 6. Entra a **Cuentas por cobrar** para revisar saldos pay later, antigüedad y seguimiento.
 7. Exporta solo después de validar que el periodo y filtros coinciden con la pregunta del negocio.

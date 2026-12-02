@@ -23,6 +23,8 @@ keywords:
   - el total no coincide con el pago
   - pedido sin pago
   - dónde veo las cancelaciones
+  - cancelaciones
+  - reporte de cancelaciones
   - pedidos cancelados
   - cuentas canceladas
   - producto anulado
