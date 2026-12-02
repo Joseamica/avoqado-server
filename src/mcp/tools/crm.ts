@@ -1064,7 +1064,7 @@ export function registerCrmTools(server: McpServer, scope: McpScope): void {
       }),
   )
 
-  // ── WhatsApp de ventas (fase 3, «leer chats»): sólo lectura, sólo el superadmin real (lo revisa el servicio) ────────────
+  // ── WhatsApp de ventas: sólo lectura, con la llave «WhatsApp» (el servicio la revisa otra vez) ────────────────────────
 
   const chatTexto = (tipo: string | null, texto: string | null) => texto ?? (tipo && tipo !== 'text' ? `(${tipo})` : null)
 
@@ -1076,7 +1076,7 @@ export function registerCrmTools(server: McpServer, scope: McpScope): void {
       'dice cuántos negocios más lo tienen; telefonoValido=false es un número que el CRM no acepta para una persona). ' +
       'sinProspecto=true trae sólo los que no son prospecto. q busca por dígitos del teléfono o por el nombre de perfil. De 50 ' +
       'en 50 (hasta 100) con el total. Sólo hay chats desde el 20-nov-2026 (Meta no dio el historial). Sólo lectura: no manda ' +
-      'mensajes. Sólo el superadmin. ' +
+      'mensajes. Pide la llave «WhatsApp». ' +
       SOLO,
     {
       sinProspecto: z.boolean().optional().describe('true = sólo los chats que todavía no son prospecto en el CRM'),
@@ -1085,7 +1085,7 @@ export function registerCrmTools(server: McpServer, scope: McpScope): void {
       limit: pageLimit.optional().describe('Cuántos traer, de 1 a 100 (50 si no lo dices)'),
     },
     async ({ sinProspecto, q, cursor, limit }) =>
-      conLlave(scope, 'crm:ver', async access => {
+      conLlave(scope, 'crm:whatsapp', async access => {
         const { rows, total, nextCursor } = await listChats(access, { sinProspecto, q, cursor, limit })
         return {
           ok: true,
@@ -1115,7 +1115,7 @@ export function registerCrmTools(server: McpServer, scope: McpScope): void {
       '(accountId). Los mensajes van del más viejo al más nuevo, 50 por página (hasta 200), empezando por los más recientes; ' +
       'con siguiente trae los anteriores. Cada mensaje dice quien (ENTRA = el prospecto, SALE = el founder desde su celular), ' +
       'origen (MENSAJE, ECO = lo mandó el founder desde la app, HISTORIAL), tipo y texto (una foto o un audio sale sólo como su ' +
-      'tipo, sin el archivo). Sólo hay mensajes desde el 20-nov-2026. Sólo lectura: no manda mensajes. Sólo el superadmin. ' +
+      'tipo, sin el archivo). Sólo hay mensajes desde el 20-nov-2026. Sólo lectura: no manda mensajes. Pide la llave «WhatsApp». ' +
       SOLO,
     {
       phone: z.string().trim().max(30).optional().describe('Teléfono del chat, en cualquier formato; sin lada se toma de México'),
@@ -1128,7 +1128,7 @@ export function registerCrmTools(server: McpServer, scope: McpScope): void {
       limit: z.number().int().min(1, 'El límite es de 1 a 200').max(200, 'El límite es de 1 a 200').optional(),
     },
     async ({ phone, accountId, cursor, limit }) =>
-      conLlave(scope, 'crm:ver', async access => {
+      conLlave(scope, 'crm:whatsapp', async access => {
         const { rows, total, nextCursor } = await getThread(access, { phone, accountId, cursor, limit })
         return {
           ok: true,

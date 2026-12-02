@@ -36,9 +36,10 @@ describe('alcance del historial de ventas', () => {
     expect(await alcanceDeHistorialDeLaPeticion(req, 'v')).toEqual({ todo: false, staffId: 'cstaffaaaaaaaaaaaaaaaaaaa' })
   })
 
-  it('🔴 si el resolvedor truena, falla cerrado: sólo lo suyo', async () => {
+  it('🔴 si el resolvedor truena, la lista NO se contesta a medias: el error sube (la app dice que no cargó)', async () => {
+    // Antes devolvía «sólo lo suyo»: quien sí tiene el permiso veía una lista recortada o vacía sin ningún aviso.
     tiene.mockRejectedValue(new Error('base caída'))
-    expect(await alcanceDeHistorialDeLaPeticion(req, 'v')).toEqual({ todo: false, staffId: 'cstaffaaaaaaaaaaaaaaaaaaa' })
+    await expect(alcanceDeHistorialDeLaPeticion(req, 'v')).rejects.toThrow('base caída')
   })
 
   it('cuenta propia: a su nombre (creada o atendida) o con un cobro de venta suyo; un reembolso no la vuelve propia', () => {

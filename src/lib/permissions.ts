@@ -1820,6 +1820,29 @@ export function evaluatePermissionList(effectivePermissions: string[], requiredP
 }
 
 /**
+ * «Ver el historial de ventas de todo el equipo» (`orders:read-all`) en CONJUNTOS de permisos: sólo se quita A PROPÓSITO.
+ *
+ * Un conjunto REEMPLAZA al rol y el permiso nació de fábrica. Quien escribe un conjunto sin conocerlo (un panel de una versión
+ * anterior, o una pestaña abierta desde antes de publicar que guarda encima de uno ya migrado) lo dejaría sin él, y esa
+ * cajera o gerente pasaría a ver sólo su historial en «Pedidos» (POS) y en «Historial de Pagos» (TPV) sin que nadie lo
+ * decidiera. Por eso, si la lista abre alguna de las dos listas que el permiso recorta (`orders:read` o `payments:read`, por
+ * sí, por dependencia o por comodín: la misma regla de la migración 20261130200000) y no lo trae, se le agrega; salvo que
+ * quien guarda diga que lo quitó (`quitadoAProposito`, la casilla apagada en un panel que sí lo conoce).
+ *
+ * Al EDITAR manda lo que el conjunto ya tenía guardado (`guardadas`): si ya estaba restringido (abría cuentas o cobros sin el
+ * permiso), se queda restringido aunque lo guarde un panel que no lo conoce o sólo se le cambie el nombre; si lo tenía y la
+ * lista nueva no lo trae, se conserva. Así quien guarda sin decir nada nunca cambia el historial del equipo, en ningún sentido.
+ * Devuelve la MISMA lista cuando no hay nada que agregar.
+ */
+export function conHistorialDelEquipo(permissions: string[], quitadoAProposito: boolean, guardadas?: string[]): string[] {
+  const abre = (lista: string[]) => evaluatePermissionList(lista, 'orders:read') || evaluatePermissionList(lista, 'payments:read')
+  const loTrae = (lista: string[]) => evaluatePermissionList(lista, 'orders:read-all')
+  if (quitadoAProposito || loTrae(permissions) || !abre(permissions)) return permissions
+  if (guardadas && abre(guardadas) && !loTrae(guardadas)) return permissions // ya estaba restringido: se queda así
+  return [...permissions, 'orders:read-all']
+}
+
+/**
  * Check if a role can modify permissions for another role
  *
  * @param modifierRole The role attempting to modify permissions
@@ -2324,6 +2347,7 @@ export async function resolveCustomPermissionsForRole(venueId: string, role: Sta
  *
  * `crm:ver` and `crm:editar` carry a scope (`propios` = mine + unowned, or `todos`). `crm:editar`, `crm:contactar`,
  * `crm:exportar` and `crm:ventas` only work on top of `crm:ver`; `crm:cerrar` on top of `crm:editar`, in its scope.
+ * `crm:whatsapp` (1-dic) reads the sales WhatsApp, all or nothing, and only works on top of `crm:ver` in `todos`.
  * Las de correo masivo (`crm:plantillas`, `crm:preparar`, `crm:mandar`, `crm:ver-campanas`) y las de administración
  * (`crm:equipo`, `crm:configurar`, `crm:bajas`) van solas; `crm:preparar` y `crm:mandar` incluyen `crm:ver-campanas`.
  *
@@ -2346,6 +2370,7 @@ export const CRM_KEYS = [
   'crm:configurar',
   'crm:bajas',
   'crm:cerrar',
+  'crm:whatsapp',
 ] as const
 
 export type CrmKey = (typeof CRM_KEYS)[number]
@@ -2367,4 +2392,5 @@ export const CRM_KEY_LABELS: Record<CrmKey, string> = {
   'crm:configurar': 'Configurar el CRM',
   'crm:bajas': 'Bajas de correo',
   'crm:cerrar': 'Cerrar negocios',
+  'crm:whatsapp': 'WhatsApp',
 }

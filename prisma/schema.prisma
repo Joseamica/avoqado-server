@@ -22310,6 +22310,10 @@ model PlatformAccess {
   configurar    Boolean  @default(false)
   bajas         Boolean  @default(false)
   cerrar        Boolean  @default(false) // sólo cuenta con `editarScope`, y en su alcance
+  // «WhatsApp» (1-dic): 'todos' | null (leer los chats del número de ventas). Sólo cuenta con `verScope` en 'todos'.
+  // 🔴 Un disparador de la base (migración 20261201160000) la pone en NULL si `verScope` no es 'todos' o la fila no está
+  // activa: una versión anterior del SERVIDOR, que no la conoce, no puede dejarla prendida.
+  whatsappScope String?
   // L11: el código nuevo la sube en CADA escritura de la fila. Un disparador de la base apaga las 8 finas en todo UPDATE
   // que no la sube (= lo que escribe la versión vieja, que no la conoce). Ver la migración 20261104200000.
   llavesVersion Int      @default(0)
