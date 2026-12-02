@@ -8,7 +8,7 @@
  * calculador canónico, por porción, sin depender del valor guardado (Codex r1: 3 casos).
  */
 
-import { Unit } from '@prisma/client'
+import { Prisma, Unit } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
 import { previewCostChange } from '@/services/dashboard/costRecalculationTrigger.service'
 import prisma from '@/utils/prismaClient'
@@ -18,6 +18,7 @@ jest.mock('@/utils/prismaClient', () => ({
   default: {
     rawMaterial: { findUnique: jest.fn() },
     recipe: { findMany: jest.fn() },
+    $transaction: jest.fn(),
   },
 }))
 
@@ -60,6 +61,7 @@ async function previewOne(proposed: number) {
 describe('previewCostChange — por porción y con el calculador canónico (D17)', () => {
   beforeEach(() => {
     jest.resetAllMocks()
+    ;(prisma.$transaction as jest.Mock).mockImplementation(async (cb: (tx: typeof prisma) => unknown) => cb(prisma))
   })
 
   // ── Lo nuevo ──────────────────────────────────────────────────────────────
@@ -225,24 +227,38 @@ describe('previewCostChange — por porción y con el calculador canónico (D17)
     expect(row.recommendation).toBe('REVIEW_PRICE')
   })
 
-  it('el costo de hoy del insumo es el del encabezado aunque la receta lo lea distinto (Codex r2 #2)', async () => {
-    // Encabezado leyó $20/kg; entre las dos lecturas un traslado lo dejó en $30/kg. Propuesta $25/kg.
+  it('lee el insumo y las recetas en UNA sola foto de la base (Codex r2 #2 y r3)', async () => {
+    // Dos lecturas sueltas dejaban colarse un traslado o un cambio de unidad entre ellas: signo invertido
+    // o precio viejo con unidad nueva (−$3,995). Las dos van dentro de la misma transacción REPEATABLE READ.
     mockRawMaterial('20')
     ;(prisma.recipe.findMany as jest.Mock).mockResolvedValue([
       recipe({
         portionYield: 10,
         totalCost: '4',
         price: '20',
-        lines: [{ rawMaterialId: HARINA, quantity: '2', unit: Unit.KILOGRAM, rmCost: '30' }],
+        lines: [{ rawMaterialId: HARINA, quantity: '2', unit: Unit.KILOGRAM, rmCost: '20' }],
       }),
     ])
+    const seen: string[] = []
+    ;(prisma.$transaction as jest.Mock).mockImplementation(async (cb: (tx: unknown) => unknown, options: unknown) => {
+      seen.push(JSON.stringify(options))
+      const tx = {
+        rawMaterial: {
+          findUnique: (...args: unknown[]) => (seen.push('tx.rawMaterial'), (prisma.rawMaterial.findUnique as jest.Mock)(...args)),
+        },
+        recipe: { findMany: (...args: unknown[]) => (seen.push('tx.recipe'), (prisma.recipe.findMany as jest.Mock)(...args)) },
+      }
+      return cb(tx)
+    })
 
-    const result = await previewCostChange(HARINA, 25)
-    const [row] = result.affectedRecipes
+    const row = await previewOne(25)
 
-    expect(result.rawMaterial.costChange).toBeCloseTo(5, 6)
-    expect(row.costImpact).toBeCloseTo(1, 6) // mismo signo que el encabezado, no −$1
-    expect(row.currentRecipeCost).toBeCloseTo(4, 6)
+    expect(seen).toEqual([
+      JSON.stringify({ isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead }),
+      'tx.rawMaterial',
+      'tx.recipe',
+    ])
+    expect(row.costImpact).toBeCloseTo(1, 6)
   })
 
   it('redondea la propuesta a los 4 decimales que se guardan (Codex r2 #3)', async () => {

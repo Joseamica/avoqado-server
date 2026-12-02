@@ -1,6 +1,7 @@
 import prisma from '../../utils/prismaClient'
 import { recalculateRecipeCost } from './recipe.service'
 import { areUnitsCompatible, convertUnit } from '../../utils/unitConversion'
+import { Prisma } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
 import { calculateRecipeCostV1, RecipeCostCalculationError } from './recipe-cost-calculator'
 import logger from '@/config/logger'
@@ -260,19 +261,59 @@ export async function onBulkRawMaterialCostChange(
  * Useful for "what-if" analysis before updating costs
  */
 export async function previewCostChange(rawMaterialId: string, proposedNewCost: number) {
-  const rawMaterial = await prisma.rawMaterial.findUnique({
-    where: { id: rawMaterialId },
-    select: {
-      id: true,
-      name: true,
-      unit: true,
-      costPerUnit: true,
-    },
-  })
+  // WHY (D17, Codex r2/r3): the header and the recipe rows must come from ONE snapshot. Two separate
+  // reads let a cost or unit edit (transfer, inventory edit) land in between and mix an old price with a
+  // new unit (−$3,995) or flip the impact's sign. REPEATABLE READ is read-only here and short.
+  const { rawMaterial, affectedRecipes } = await prisma.$transaction(
+    async tx => {
+      const rawMaterial = await tx.rawMaterial.findUnique({
+        where: { id: rawMaterialId },
+        select: {
+          id: true,
+          name: true,
+          unit: true,
+          costPerUnit: true,
+        },
+      })
 
-  if (!rawMaterial) {
-    throw new Error('Raw material not found')
-  }
+      if (!rawMaterial) {
+        throw new Error('Raw material not found')
+      }
+
+      // Find affected recipes with ALL their lines and each line's raw material, so the
+      // preview can run the canonical calculator (hz:ddfcd1d0:D17).
+      const affectedRecipes = await tx.recipe.findMany({
+        where: {
+          lines: {
+            some: {
+              rawMaterialId,
+            },
+          },
+        },
+        include: {
+          product: {
+            select: {
+              id: true,
+              name: true,
+              price: true,
+            },
+          },
+          lines: {
+            select: {
+              id: true,
+              rawMaterialId: true,
+              quantity: true,
+              unit: true,
+              rawMaterial: { select: { unit: true, costPerUnit: true } },
+            },
+          },
+        },
+      })
+
+      return { rawMaterial, affectedRecipes }
+    },
+    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+  )
 
   // WHY (D17, Codex r2): RawMaterial.costPerUnit is Decimal(10,4). A proposal with more decimals would be
   // rounded when saved, so the preview uses that same stored value (HALF_UP, like recipe costs) to never
@@ -282,36 +323,6 @@ export async function previewCostChange(rawMaterialId: string, proposedNewCost: 
   const currentCost = rawMaterial.costPerUnit.toNumber()
   const costChange = proposedStoredCost - currentCost
   const percentageChange = currentCost > 0 ? (costChange / currentCost) * 100 : 0
-
-  // Find affected recipes with ALL their lines and each line's raw material, so the
-  // preview can run the canonical calculator (hz:ddfcd1d0:D17).
-  const affectedRecipes = await prisma.recipe.findMany({
-    where: {
-      lines: {
-        some: {
-          rawMaterialId,
-        },
-      },
-    },
-    include: {
-      product: {
-        select: {
-          id: true,
-          name: true,
-          price: true,
-        },
-      },
-      lines: {
-        select: {
-          id: true,
-          rawMaterialId: true,
-          quantity: true,
-          unit: true,
-          rawMaterial: { select: { unit: true, costPerUnit: true } },
-        },
-      },
-    },
-  })
 
   const preview = affectedRecipes.map(recipe => {
     // WHY (hz:ddfcd1d0:D17): the preview used to add «batch quantity × cost change» to the STORED
@@ -323,16 +334,11 @@ export async function previewCostChange(rawMaterialId: string, proposedNewCost: 
     // WHY (D17, Codex r2): a legacy line stored in 0 costs $0 but makes the calculator refuse the whole
     // recipe; dropping it is exact and keeps the preview off the (possibly stale) stored cost.
     const costableLines = recipe.lines.filter(line => line.quantity.gt(0))
-    // WHY (D17, Codex r2): the previewed ingredient's current cost is the one read for the header, so a
-    // transfer landing between the two reads cannot make the header and the rows disagree in sign.
     const linesWithCurrentCost = costableLines.map(line => ({
       id: line.id,
       quantity: line.quantity,
       unit: line.unit,
-      rawMaterial: {
-        unit: line.rawMaterial.unit,
-        costPerUnit: line.rawMaterialId === rawMaterialId ? rawMaterial.costPerUnit : line.rawMaterial.costPerUnit,
-      },
+      rawMaterial: { unit: line.rawMaterial.unit, costPerUnit: line.rawMaterial.costPerUnit },
     }))
     const linesWithProposedCost = costableLines.map(line => ({
       id: line.id,
