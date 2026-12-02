@@ -814,34 +814,78 @@ export async function getSalesByCity(
 }
 
 /**
- * Sales grouped by supervisor × ISO week and × month.
+ * Supervisor de una venta: la venta sigue a QUIEN la vendió, no a la tienda (decisión del founder, 1-dic-2026).
  *
- * Supervisor attribution: in the PlayTelecom hierarchy the "Supervisor
- * responsable" of a store is its MANAGER (Admin=OWNER/ADMIN → Supervisor=MANAGER
- * → Promoter=WAITER), so a venue's active MANAGER takes precedence. ADMIN is
- * only a fallback for venues with no MANAGER assigned — org admins must NOT
- * displace the real supervisor (Asana 1215613218390496: org admins were being
- * reported as supervisors because attribution took the first ADMIN/MANAGER by
- * staffId). Staff has no direct supervisor FK.
+ * Staff no tiene FK a su supervisor. El supervisor de una tienda es su MANAGER activo (Admin → Supervisor=MANAGER →
+ * Promotor=WAITER/CASHIER), y el de una persona es el MANAGER de las tiendas donde trabaja. Antes la venta se le daba
+ * al MANAGER de la tienda donde quedó registrada: una promotora que vendió en la tienda de otro le sumaba a él, y
+ * quitar una tienda de la estructura movía su histórico.
+ *
+ * 🔴 El ADMIN ya NO es respaldo. Lo era desde Asana 1215613218390496 (MANAGER primero, ADMIN si no hay), y el admin
+ * de la organización seguía saliendo como «supervisor» de las tiendas viejas sin MANAGER. No supervisa a nadie.
+ *
+ * Regla, en orden:
+ *   1. Quien vendió es MANAGER activo en la organización → la venta es suya.
+ *   2. Sus supervisores (los MANAGER de sus tiendas): uno → ése; varios → el de la tienda donde vendió si está entre
+ *      ellos, si no el primero por staffId (determinista).
+ *   3. Sin ninguno (ya no está activo, o sus tiendas no tienen MANAGER) → el MANAGER de la tienda donde vendió.
+ *   4. Si tampoco hay → «Sin supervisor».
  */
-/** One MANAGER (ADMIN fallback) per venue, deterministic by staffId asc. Shared by supervisor aggregations. */
-export async function resolveSupervisorByVenue(venueIds: string[]): Promise<Map<string, { id: string; name: string }>> {
-  const supervisorByVenue = new Map<string, { id: string; name: string }>()
-  if (venueIds.length === 0) return supervisorByVenue
-  const venueManagers = await prisma.staffVenue.findMany({
-    where: { venueId: { in: venueIds }, role: { in: ['ADMIN', 'MANAGER'] }, active: true },
+interface Supervisor {
+  id: string
+  name: string
+}
+
+interface PlantillaDeLaOrg {
+  supervisorByVenue: Map<string, Supervisor>
+  promotersByVenue: Map<string, Array<{ staffId: string; name: string }>>
+  supervisorDeLaVenta(staffId: string | null, venueId: string | null): Supervisor | undefined
+}
+
+/** La plantilla ACTIVA de la organización en UNA consulta: la acota el número de personas, no el de ventas. */
+async function cargarPlantillaDeLaOrg(orgId: string): Promise<PlantillaDeLaOrg> {
+  const filas = await prisma.staffVenue.findMany({
+    where: { active: true, role: { in: ['MANAGER', 'WAITER', 'CASHIER'] }, venue: { organizationId: orgId } },
     orderBy: { staffId: 'asc' },
-    include: { staff: { select: { id: true, firstName: true, lastName: true } } },
+    select: { venueId: true, role: true, staff: { select: { id: true, firstName: true, lastName: true } } },
   })
-  for (const role of ['MANAGER', 'ADMIN'] as const) {
-    for (const sv of venueManagers) {
-      if (sv.role !== role) continue
-      if (!supervisorByVenue.has(sv.venueId)) {
-        supervisorByVenue.set(sv.venueId, { id: sv.staff.id, name: `${sv.staff.firstName} ${sv.staff.lastName}`.trim() })
-      }
+
+  const supervisorByVenue = new Map<string, Supervisor>()
+  const supervisoresPorId = new Map<string, Supervisor>()
+  const tiendasDe = new Map<string, string[]>()
+  const promotersByVenue = new Map<string, Array<{ staffId: string; name: string }>>()
+  for (const f of filas) {
+    const persona = { id: f.staff.id, name: `${f.staff.firstName} ${f.staff.lastName}`.trim() }
+    if (f.role === 'MANAGER') {
+      if (!supervisorByVenue.has(f.venueId)) supervisorByVenue.set(f.venueId, persona)
+      supervisoresPorId.set(persona.id, persona)
+    } else if (f.role === 'WAITER' || f.role === 'CASHIER') {
+      tiendasDe.set(persona.id, [...(tiendasDe.get(persona.id) ?? []), f.venueId])
+      promotersByVenue.set(f.venueId, [...(promotersByVenue.get(f.venueId) ?? []), { staffId: persona.id, name: persona.name }])
     }
   }
-  return supervisorByVenue
+
+  return {
+    supervisorByVenue,
+    promotersByVenue,
+    supervisorDeLaVenta(staffId, venueId) {
+      const deLaTienda = venueId ? supervisorByVenue.get(venueId) : undefined
+      if (staffId) {
+        const elMismo = supervisoresPorId.get(staffId)
+        if (elMismo) return elMismo
+        const suyos = new Map<string, Supervisor>()
+        for (const v of tiendasDe.get(staffId) ?? []) {
+          const s = supervisorByVenue.get(v)
+          if (s) suyos.set(s.id, s)
+        }
+        if (suyos.size > 0) {
+          if (deLaTienda && suyos.has(deLaTienda.id)) return deLaTienda
+          return [...suyos.values()].sort((a, b) => (a.id < b.id ? -1 : 1))[0]
+        }
+      }
+      return deLaTienda
+    },
+  }
 }
 
 export interface OrgStructureStore {
@@ -855,27 +899,14 @@ export interface OrgStructure {
 }
 
 /**
- * Org roster: supervisor (venue MANAGER, ADMIN fallback) → their stores → promoters
- * (StaffVenue role CASHIER/WAITER). Includes stores with zero sales. Venues with no
- * MANAGER/ADMIN land in `unassignedStores`.
+ * Org roster: supervisor (venue MANAGER) → their stores → promoters (StaffVenue role CASHIER/WAITER). Includes stores
+ * with zero sales. Venues with no MANAGER land in `unassignedStores` (an org ADMIN is not a supervisor).
  */
 export async function getOrgStructure(orgId: string): Promise<OrgStructure> {
-  const venues = await prisma.venue.findMany({ where: { organizationId: orgId }, select: { id: true, name: true } })
-  const venueIds = venues.map(v => v.id)
-  const supervisorByVenue = await resolveSupervisorByVenue(venueIds)
-  const promoterRows =
-    venueIds.length === 0
-      ? []
-      : await prisma.staffVenue.findMany({
-          where: { venueId: { in: venueIds }, active: true, role: { in: ['CASHIER', 'WAITER'] } },
-          select: { venueId: true, staff: { select: { id: true, firstName: true, lastName: true } } },
-        })
-  const promotersByVenue = new Map<string, Array<{ staffId: string; name: string }>>()
-  for (const r of promoterRows) {
-    const list = promotersByVenue.get(r.venueId) ?? []
-    list.push({ staffId: r.staff.id, name: `${r.staff.firstName} ${r.staff.lastName}`.trim() })
-    promotersByVenue.set(r.venueId, list)
-  }
+  const [venues, { supervisorByVenue, promotersByVenue }] = await Promise.all([
+    prisma.venue.findMany({ where: { organizationId: orgId }, select: { id: true, name: true } }),
+    cargarPlantillaDeLaOrg(orgId),
+  ])
   const storeOf = (v: { id: string; name: string }): OrgStructureStore => ({
     venueId: v.id,
     venueName: v.name,
@@ -919,28 +950,28 @@ export async function getSalesBySupervisor(
   const week = weekLabelSql('sv."createdAt"', VENUE_TIMEZONE_DEFAULT)
   const month = monthBucketSql('sv."createdAt"', VENUE_TIMEZONE_DEFAULT)
 
-  const grouped = await prisma.$queryRaw<Array<{ venue_id: string; week: string; month: string; count: bigint }>>(
-    Prisma.sql`
-      SELECT sv."venueId"         AS venue_id,
-             ${Prisma.raw(week)}  AS week,
-             ${Prisma.raw(month)} AS month,
-             COUNT(*)             AS count
-      ${completedSalesFromWhere(orgId, range)}
-      GROUP BY sv."venueId", ${Prisma.raw(week)}, ${Prisma.raw(month)}
-      ORDER BY sv."venueId", month, week
-    `,
-  )
-
-  // La atribución de supervisor se queda en JS a propósito: es una regla de NEGOCIO
-  // (MANAGER primero, ADMIN de respaldo, desempate determinista por staffId) sobre ~39
-  // sucursales, no sobre miles de filas. Bajarla a SQL la volvería un JOIN con subconsulta
-  // difícil de leer, para ahorrar un costo que no existe.
-  const venueIds = Array.from(new Set(grouped.map(r => r.venue_id).filter(Boolean)))
-  const supervisorByVenue = await resolveSupervisorByVenue(venueIds)
+  // La atribución de supervisor se queda en JS a propósito: es una regla de NEGOCIO (ver
+  // `cargarPlantillaDeLaOrg`) sobre la plantilla de la organización, no sobre miles de filas. Postgres ya
+  // devuelve las ventas agrupadas por tienda × quien vendió × semana.
+  const [grouped, plantilla] = await Promise.all([
+    prisma.$queryRaw<Array<{ venue_id: string; staff_id: string | null; week: string; month: string; count: bigint }>>(
+      Prisma.sql`
+        SELECT sv."venueId"         AS venue_id,
+               sv."staffId"         AS staff_id,
+               ${Prisma.raw(week)}  AS week,
+               ${Prisma.raw(month)} AS month,
+               COUNT(*)             AS count
+        ${completedSalesFromWhere(orgId, range)}
+        GROUP BY sv."venueId", sv."staffId", ${Prisma.raw(week)}, ${Prisma.raw(month)}
+        ORDER BY sv."venueId", sv."staffId", month, week
+      `,
+    ),
+    cargarPlantillaDeLaOrg(orgId),
+  ])
 
   const map = new Map<string, { name: string; byWeek: Record<string, number>; byMonth: Record<string, number> }>()
   for (const r of grouped) {
-    const supervisor = supervisorByVenue.get(r.venue_id)
+    const supervisor = plantilla.supervisorDeLaVenta(r.staff_id ?? null, r.venue_id)
     const key = supervisor?.id ?? 'unassigned'
     const name = supervisor?.name ?? 'Sin supervisor'
     const n = Number(r.count)
@@ -964,8 +995,8 @@ export async function getSalesBySupervisor(
 }
 
 /**
- * Confirmed (COMPLETED) sales per promoter × ISO week, attributed to the store and its
- * supervisor. One row per (promoter, store). Weeks with zero sales are absent keys.
+ * Confirmed (COMPLETED) sales per promoter × ISO week, attributed to the store where they were made and to the
+ * promoter's supervisor (`cargarPlantillaDeLaOrg`). One row per (promoter, store). Weeks with zero sales are absent keys.
  */
 export async function getSalesByPromoterWeekly(
   orgId: string,
@@ -1007,8 +1038,7 @@ export async function getSalesByPromoterWeekly(
     ORDER BY s."id", v."id", week
   `)
 
-  const venueIds = Array.from(new Set(grouped.map(r => r.venue_id).filter((x): x is string => !!x)))
-  const supervisorByVenue = await resolveSupervisorByVenue(venueIds)
+  const plantilla = await cargarPlantillaDeLaOrg(orgId)
 
   const map = new Map<
     string,
@@ -1030,7 +1060,7 @@ export async function getSalesByPromoterWeekly(
   }
   return Array.from(map.values())
     .map(r => {
-      const sup = supervisorByVenue.get(r.venueId)
+      const sup = plantilla.supervisorDeLaVenta(r.staffId, r.venueId)
       const total = Object.values(r.byWeek).reduce((a, b) => a + b, 0)
       return { ...r, supervisorId: sup?.id ?? null, supervisorName: sup?.name ?? 'Sin supervisor', total }
     })
