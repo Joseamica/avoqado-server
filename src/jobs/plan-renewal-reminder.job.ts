@@ -47,6 +47,7 @@ import { MARGEN_OFERTA_MS } from '@/services/billing/cobroDiferido'
 import { modalidadDePrueba } from '@/services/billing/modalidadDePrueba'
 import { avisoDeLaPruebaSinTarjeta, LECTURA_ACOTADA } from '@/services/billing/tarjetaQueCobraria'
 import { nombresDeLosPlanes } from '@/services/billing/nombresDeLosPlanes'
+import { avisarAlEquipoPruebaPorVencer, ligaDeWhatsApp, ofertaDelAnuncio } from '@/services/billing/anunciosConOferta'
 import {
   avisarPlanTerminado,
   avisoDelPlanApagado,
@@ -240,6 +241,8 @@ export class PlanRenewalReminderJob {
       logger.warn(`trial-ends-free notice: no recipient for venue ${vf.venueId}; skipping`)
       return false
     }
+    // Anuncio con oferta (p. ej. «pro-599»): bloque extra para el cliente y aviso al equipo; sin marca, nada cambia.
+    const anuncio = await ofertaDelAnuncio(vf.venueId)
     if (!(await avisoDelPlanApagado(target.staffId, vf.venueId))) {
       const basico = await basicoPublicado()
       const nombres = await nombresDeLosPlanes()
@@ -254,8 +257,29 @@ export class PlanRenewalReminderJob {
         ...(basico ? { basicPlanPriceWithoutTaxCents: precioSinIvaCents(basico) } : {}),
         unsubscribe: bajaDelAviso(target.staffId, vf.venueId, vf.venue?.slug),
         idempotencyKey: `prueba-termina:${subId}:${cual}`,
+        ...(anuncio
+          ? {
+              ofertaAnuncio: {
+                pregunta: anuncio.oferta.pregunta,
+                botonLabel: anuncio.oferta.botonLabel,
+                url: ligaDeWhatsApp(anuncio.oferta),
+              },
+            }
+          : {}),
       })
       if (!sent) return false
+    }
+    // Al equipo, el mismo día que el primer aviso al cliente; nunca lanza ni impide el sello.
+    if (anuncio && cual === 'PRIMERO') {
+      await avisarAlEquipoPruebaPorVencer({
+        venueId: vf.venueId,
+        venueName: target.venueName,
+        ownerName: target.ownerName,
+        email: target.email,
+        telefono: anuncio.telefono,
+        finDePrueba: new Date(periodEndMs),
+        oferta: anuncio.oferta,
+      })
     }
     await retry(
       () =>

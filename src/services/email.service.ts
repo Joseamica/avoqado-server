@@ -299,6 +299,8 @@ export interface PlanTrialEndsFreeEmailData {
   basicPlanPriceWithoutTaxCents?: number
   unsubscribe?: PlanNoticeUnsubscribe
   idempotencyKey?: string
+  /** Oferta de un anuncio (p. ej. «pro-599»): bloque con pregunta y botón de WhatsApp. Sin él, el correo de siempre. */
+  ofertaAnuncio?: { pregunta: string; botonLabel: string; url: string }
 }
 
 /** Plan Básico: «Tu prueba terminó» (`TRIAL`) / «Tu Pro terminó» (`PRO`), sin cobro, con «Contratar Básico» y «Contratar Pro». */
@@ -5502,11 +5504,17 @@ ${boton}: ${data.billingPortalUrl}`
     const quedarmeHtml = en ? `Stay on ${escapeHtml(planName)}` : `Quedarme en ${escapeHtml(planName)}`
     const bodyHtml = `
       <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">${greeting}</p>
-      <p style="font-size: 16px; margin: 0 0 24px 0; color: #000;">${fraseHtml}</p>`
+      <p style="font-size: 16px; margin: 0 0 24px 0; color: #000;">${fraseHtml}</p>${
+        data.ofertaAnuncio
+          ? `
+      <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;"><strong>${escapeHtml(data.ofertaAnuncio.pregunta)}</strong></p>
+      <p style="margin: 0 0 24px 0;"><a href="${escapeHtml(data.ofertaAnuncio.url)}" style="background-color: #000; color: #fff; padding: 13px 31px; text-decoration: none; border-radius: 6px; font-weight: 600; font-size: 14px; display: inline-block;">${escapeHtml(data.ofertaAnuncio.botonLabel)}</a></p>`
+          : ''
+      }`
     const text = `${greeting}
 
 ${frase.replace(/<\/?strong>/g, '')}
-
+${data.ofertaAnuncio ? `\n${data.ofertaAnuncio.pregunta}\n${data.ofertaAnuncio.botonLabel}: ${data.ofertaAnuncio.url}\n` : ''}
 ${ctaLabel}: ${data.billingUrl}
 ${quedarme}: ${data.billingUrl}
 ${data.unsubscribe ? `\n${en ? 'Stop receiving these notices' : 'Dejar de recibir estos avisos'}: ${data.unsubscribe.url}\n` : ''}
