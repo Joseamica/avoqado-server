@@ -315,7 +315,13 @@ export async function previewCostChange(rawMaterialId: string, proposedNewCost: 
       if (!areUnitsCompatible(line.unit, rawMaterial.unit)) return sum // skip incompatible (shouldn't happen post-validation)
       return sum + convertUnit(line.quantity, line.unit, rawMaterial.unit).toNumber()
     }, 0)
-    const ingredientCostImpact = ingredientQuantity * costChange
+    // WHY (hz:ddfcd1d0:D17): Recipe.totalCost is stored PER PORTION (calculateRecipeCostV1), but line
+    // quantities are for the whole batch. Without dividing by the yield, a recipe that makes N portions
+    // showed an impact, new cost and food-cost % N times too high. A non-positive yield cannot be
+    // saved by the cost calculator; a legacy row with one keeps the old batch reading instead of
+    // dividing by zero.
+    const portionYield = Number.isSafeInteger(recipe.portionYield) && recipe.portionYield > 0 ? recipe.portionYield : 1
+    const ingredientCostImpact = (ingredientQuantity * costChange) / portionYield
     const estimatedNewRecipeCost = currentRecipeCost + ingredientCostImpact
 
     const currentPrice = recipe.product.price.toNumber()
