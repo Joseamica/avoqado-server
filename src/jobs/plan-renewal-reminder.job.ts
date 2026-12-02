@@ -507,6 +507,7 @@ export class PlanRenewalReminderJob {
           : await montoDelSiguienteCobro(stripe, vf.stripeSubscriptionId!)
 
         let sent: boolean
+        let anuncio: Awaited<ReturnType<typeof ofertaDelAnuncio>> = null
         if (sinTarjeta) {
           // `undefined` = no se pudo leer la tarjeta: nunca se dice «sin tarjeta». Sin correo ni sello; la corrida siguiente
           // (todavía en la ventana) lo vuelve a intentar, como un monto desconocido de hoy.
@@ -519,6 +520,8 @@ export class PlanRenewalReminderJob {
             })
             continue
           }
+          // Anuncio con oferta (p. ej. «pro-599»): bloque para el cliente y, tras enviarlo, aviso al equipo.
+          anuncio = await ofertaDelAnuncio(vf.venueId)
           // El correo de Task 6. Sin monto también sale (no promete un cobro), sin la frase del monto. Sin llave, como el de hoy.
           const nombres = await nombresDeLosPlanes()
           sent = await emailService.sendPlanFreeTrialEndingEmail(target.email, {
@@ -531,6 +534,15 @@ export class PlanRenewalReminderJob {
             billingUrl: billingPageUrl(vf.venue?.slug),
             ...(amountCents !== null ? { montoAlTerminarCents: amountCents } : {}),
             tarjeta,
+            ...(anuncio
+              ? {
+                  ofertaAnuncio: {
+                    pregunta: anuncio.oferta.pregunta,
+                    botonLabel: anuncio.oferta.botonLabel,
+                    url: ligaDeWhatsApp(anuncio.oferta),
+                  },
+                }
+              : {}),
           })
         } else {
           if (amountCents === null) {
@@ -563,6 +575,20 @@ export class PlanRenewalReminderJob {
         }
 
         avisadas.add(vf.stripeSubscriptionId!)
+
+        // Al equipo, sólo desde el job (el webhook `trial_will_end` no lo manda) y una vez por periodo (el sello de abajo);
+        // nunca lanza ni impide el sello del aviso al cliente.
+        if (anuncio) {
+          await avisarAlEquipoPruebaPorVencer({
+            venueId: vf.venueId,
+            venueName: target.venueName,
+            ownerName: target.ownerName,
+            email: target.email,
+            telefono: anuncio.telefono,
+            finDePrueba: new Date(periodEndMs),
+            oferta: anuncio.oferta,
+          })
+        }
 
         // Idempotent stamp, retried on a connection error so a P1001 at 09:00 doesn't re-send tomorrow. The email above
         // is NOT inside any retry.

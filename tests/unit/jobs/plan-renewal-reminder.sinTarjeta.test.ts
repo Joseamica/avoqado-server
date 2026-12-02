@@ -15,6 +15,7 @@ import logger from '@/config/logger'
 import emailService from '@/services/email.service'
 import * as planNotification from '@/services/access/planNotification.service'
 import { PlanRenewalReminderJob } from '@/jobs/plan-renewal-reminder.job'
+import { getDestinatariosDelAlta } from '@/services/superadmin/platformSettings.service'
 
 // Un solo Stripe en memoria para el job y para `tarjetaQueCobraria` (los dos hacen `new Stripe(...)`).
 jest.mock('stripe', () => {
@@ -37,6 +38,7 @@ jest.mock('stripe', () => {
 const stripe = (require('stripe') as jest.Mock & { __fns: Record<string, jest.Mock> }).__fns
 
 jest.mock('@/services/access/planNotification.service', () => ({ __esModule: true, resolvePlanNotificationTarget: jest.fn() }))
+jest.mock('@/services/superadmin/platformSettings.service', () => ({ __esModule: true, getDestinatariosDelAlta: jest.fn() }))
 jest.mock('@/services/dashboard/planState.service', () => ({ __esModule: true, getPlanState: jest.fn() }))
 jest.mock('@/services/launchCampaigns/hybridCampaign.service', () => ({
   __esModule: true,
@@ -284,5 +286,63 @@ describe('sin sinTarjeta, el recordatorio de hoy', () => {
     expect(stripe.createPreview).toHaveBeenCalledWith({ subscription: 'sub_1' })
     expect(correoDeHoy).toHaveBeenCalledTimes(1)
     expect(correoDeHoy.mock.calls[0][1]).toMatchObject({ amountCents: 92684, isTrialEnd: false })
+  })
+})
+
+describe('prueba sin tarjeta de un anuncio con oferta (pro-599)', () => {
+  const delAnuncio = (campana: string | null) =>
+    prismaMock.venue.findUnique.mockResolvedValue({
+      phone: '5512345678',
+      organization: { phone: null, onboardingProgress: { acquisitionUtm: campana ? { utm_campaign: campana } : null } },
+    } as never)
+  const internos = () =>
+    enviar.mock.calls
+      .filter(c => (c[0] as { to: string }).to === 'equipo@example.com')
+      .map(c => c[0] as { subject: string; text: string; idempotencyKey: string })
+  beforeEach(() => {
+    ;(getDestinatariosDelAlta as jest.Mock).mockResolvedValue(['equipo@example.com'])
+    prismaMock.venue.findUnique.mockReset()
+  })
+
+  it('con la marca: el cliente ve el bloque de WhatsApp y el equipo recibe UN correo aunque corra dos veces', async () => {
+    delAnuncio('pro-599')
+    await run()
+    await run()
+    const data = correoSinTarjeta.mock.calls[0][1]
+    expect(data.ofertaAnuncio.pregunta).toContain('Pro a $599 + IVA al mes, para siempre')
+    expect(new URL(data.ofertaAnuncio.url).searchParams.get('src')).toBe('correo_fin_prueba_pro599')
+    const clienteTxt = String((enviar.mock.calls[0][0] as { text: string }).text)
+    expect(clienteTxt).toContain('Escribir por WhatsApp: https://avoqado.io/wa?')
+    expect(correoSinTarjeta).toHaveBeenCalledTimes(1)
+    expect(internos()).toHaveLength(1)
+    expect(internos()[0].subject).toBe('A Negocio de prueba casi se le vence la prueba: contáctalo')
+    expect(internos()[0].text).toContain('5512345678')
+    expect(internos()[0].idempotencyKey).toMatch(/^aviso-anuncio:venue-1:\d{4}-\d{2}-\d{2}/)
+  })
+
+  it('sin la marca: el correo queda como hoy y no hay correo interno', async () => {
+    delAnuncio(null)
+    await run()
+    expect(correoSinTarjeta.mock.calls[0][1]).not.toHaveProperty('ofertaAnuncio')
+    expect(textoEnviado()).not.toContain('WhatsApp')
+    expect(internos()).toHaveLength(0)
+  })
+
+  it('si el correo interno falla, el aviso al cliente sale y se sella', async () => {
+    delAnuncio('pro-599')
+    enviar.mockImplementation(async (o: { to: string }) => {
+      if (o.to === 'equipo@example.com') throw new Error('boom')
+      return true
+    })
+    await run()
+    expect(prismaMock.venueFeature.update).toHaveBeenCalledTimes(1)
+  })
+
+  it('sin destinatarios: no se manda el interno y el cliente sí recibe el suyo', async () => {
+    delAnuncio('pro-599')
+    ;(getDestinatariosDelAlta as jest.Mock).mockResolvedValue([])
+    await run()
+    expect(internos()).toHaveLength(0)
+    expect(correoSinTarjeta).toHaveBeenCalledTimes(1)
   })
 })
