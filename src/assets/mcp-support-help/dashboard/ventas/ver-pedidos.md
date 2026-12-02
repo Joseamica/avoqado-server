@@ -12,7 +12,7 @@ roles:
   - MANAGER
   - CASHIER
   - WAITER
-lastVerified: 2026-05-20
+lastVerified: 2026-12-02
 sourceRepo: avoqado-web-dashboard
 popular: true
 keywords:
@@ -22,6 +22,11 @@ keywords:
   - falta un pedido
   - el total no coincide con el pago
   - pedido sin pago
+  - dónde veo las cancelaciones
+  - pedidos cancelados
+  - cuentas canceladas
+  - producto anulado
+  - quién anuló un producto
 ---
 
 ## Antes de empezar
@@ -38,6 +43,14 @@ Antes de revisar pedidos, confirma sucursal y periodo. Si el local usa varias fu
 4. Abre un pedido para revisar productos, modificadores, descuentos, propina y total.
 5. Si el pedido tiene pago asociado, compara monto y estado con **Ventas > Transacciones**.
 6. Usa el detalle para resolver dudas de operación antes de revisar reportes.
+
+## Ver lo cancelado y lo anulado
+
+- **Cuentas canceladas:** en **Ventas > Pedidos**, elige el rango de fechas y toca la pestaña **Cancelados**, arriba de la lista (junto a **Todos**, **Activos** y **Completados**).
+- **Un producto anulado de una cuenta** (por ejemplo, uno que se quitó después de mandarlo a cocina): no sale en **Cancelados**. Abre la cuenta y baja a **Actividad**: ahí aparece cada anulación con su motivo y quién la hizo.
+- **Devoluciones de dinero:** están en **Reportes > Reembolsos**, no en Pedidos.
+
+Todavía no hay un reporte que junte todas las anulaciones de un periodo: en **Reportes**, **Anulaciones** aparece como «Pronto».
 
 ## Problemas frecuentes
 

@@ -15,11 +15,12 @@ roles:
   - ADMIN
   - MANAGER
   - VIEWER
-lastVerified: 2026-05-21
+lastVerified: 2026-12-02
 sourceRepo: avoqado-web-dashboard
 relatedArticles:
   - revisar-reportes-ventas
   - ver-pagos
+  - ver-pedidos
 keywords:
   - reporte por método de pago
   - reporte de impuestos
@@ -40,7 +41,7 @@ Antes de compartir datos, confirma sucursal, rango de fechas, zona horaria, mone
 1. Abre **Reportes > Resumen de ventas** para establecer el total base.
 2. Usa **Métodos de pago** cuando necesites separar tarjeta, efectivo, links u otros medios disponibles.
 3. Usa **Impuestos** para revisar cargos fiscales cuando el reporte esté habilitado.
-4. Revisa **Cancelaciones** para investigar voids, anulaciones o ventas eliminadas.
+4. Para cancelaciones, el reporte **Anulaciones** todavía aparece como «Pronto». Mientras tanto, las cuentas canceladas están en **Ventas > Pedidos**, pestaña **Cancelados**, y un producto anulado sale en la **Actividad** de su cuenta.
 5. Consulta **Ventas por categoría** para comparar grupos del menú.
 6. Entra a **Cuentas por cobrar** para revisar saldos pay later, antigüedad y seguimiento.
 7. Exporta solo después de validar que el periodo y filtros coinciden con la pregunta del negocio.
@@ -51,7 +52,7 @@ Si un reporte avanzado aparece como próximamente, no tendrá botón directo act
 
 ## Cómo comparar reportes
 
-No todos los reportes suman igual. Métodos de pago explican cómo se cobró; impuestos explican componentes fiscales; cancelaciones explican ajustes; categorías explican qué se vendió; cuentas por cobrar explica lo pendiente. Para conciliación, cruza reportes con **Ventas > Transacciones** y **Saldo disponible**.
+No todos los reportes suman igual. Métodos de pago explican cómo se cobró; impuestos explican componentes fiscales; categorías explican qué se vendió; cuentas por cobrar explica lo pendiente. Para conciliación, cruza reportes con **Ventas > Transacciones** y **Saldo disponible**.
 
 Cuando prepares un cierre, documenta el rango exacto y quién generó el reporte. Esto ayuda a resolver diferencias después, especialmente cuando hay ventas de varios turnos o sucursales.
 
