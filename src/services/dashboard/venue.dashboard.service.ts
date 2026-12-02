@@ -1123,6 +1123,9 @@ export async function convertDemoVenue(
       .filter(c => c.venueId === venueId)
       .map(({ id, channelName, perdio }) => ({ id, channelName, perdio }))
   } catch (cleanupError) {
+    // hz:5fad4f26:D10: un 400 es la limpieza NEGÁNDOSE (dejaría un grupo de extras sin vender) y ya deshizo todo: el dueño recibe el
+    // motivo y no se convierte. Tragarlo convertía el negocio con todo lo demo adentro.
+    if (cleanupError instanceof BadRequestError) throw cleanupError
     logger.error(`⚠️ Demo cleanup failed for venue ${venueId}:`, cleanupError)
     // Don't block conversion if cleanup fails - venue can still operate
     // The demo data will just remain but venue will be marked as real

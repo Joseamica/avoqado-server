@@ -523,4 +523,57 @@ describe('cleanDemoData (trial→real conversion)', () => {
       expect(prismaMock.payment.deleteMany).toHaveBeenCalled()
     })
   })
+
+  // hz:5fad4f26:D10: «Combinar» (importar menú) adopta un grupo demo: el grupo deja de ser demo, pero sus opciones de ejemplo que el
+  // archivo no traía siguen siéndolo y la conversión las borra. Si sin ellas la caja ya no puede cumplir el mínimo, no se convierte:
+  // no se le cambia la configuración al dueño sin avisarle; el motivo nombra el grupo, lo que se borra y dónde se corrige.
+  describe('D10: un grupo adoptado que se queda sin las opciones que pide', () => {
+    const salsas = { name: 'Salsas', required: true, allowMultiple: true, allowRepeat: false, minSelections: 2, maxSelections: null }
+    /** Tras borrar lo demo, a «Salsas» sólo le queda «Verde» (una vez, o las que quiera si `verdeSeRepite`). */
+    const conLasOpciones = (verdeSeRepite: boolean) => {
+      ;(prismaMock.modifierGroup.findUnique as jest.Mock).mockResolvedValue({ ...salsas, allowRepeat: verdeSeRepite })
+      ;(prismaMock.modifier.findMany as jest.Mock).mockImplementation(async ({ where }: { where: Record<string, unknown> }) => {
+        if (where.isDemo) {
+          return [
+            { groupId: 'g-salsas', name: 'Roja' },
+            { groupId: 'g-salsas', name: 'Habanero' },
+          ]
+        }
+        return where.groupId === 'g-salsas' ? [{ id: 'm-verde', active: true, maxQuantity: null }] : []
+      })
+    }
+
+    it('🔴 no convierte: 400 que nombra el grupo, las opciones de ejemplo que se borran y dónde se corrige', async () => {
+      conLasOpciones(false)
+
+      const intento = cleanDemoData(VENUE_ID)
+
+      await expect(intento).rejects.toMatchObject({ statusCode: 400 })
+      const { message } = await intento.catch((e: Error) => e)
+      expect(message).toContain('«Salsas»')
+      expect(message).toContain('pide elegir 2')
+      expect(message).toContain('«Roja»')
+      expect(message).toContain('«Habanero»')
+      expect(message).toContain('Grupos Modificadores')
+    })
+
+    it('las opciones demo que se revisan son sólo las de grupos que se quedan (no demo y vivos) de ESTE negocio', async () => {
+      conLasOpciones(true)
+
+      await cleanDemoData(VENUE_ID)
+
+      expect(prismaMock.modifier.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { isDemo: true, active: true, group: { venueId: VENUE_ID, isDemo: false, active: true } } }),
+      )
+    })
+
+    it('si «Verde» se puede elegir dos veces, el grupo sigue vendible y se limpia como hoy', async () => {
+      conLasOpciones(true)
+
+      const r = await cleanDemoData(VENUE_ID)
+
+      expect(r.skippedReason).toBeUndefined()
+      expect(prismaMock.modifier.deleteMany).toHaveBeenCalledWith({ where: { isDemo: true, group: { venueId: VENUE_ID } } })
+    })
+  })
 })

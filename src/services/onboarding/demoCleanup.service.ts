@@ -63,6 +63,8 @@ import { withDeadlockRetry } from '@/utils/serializableRetry'
 import logger from '@/config/logger'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { tomarCandado as tomarCandadoDePosiciones } from '@/services/shared/candadoDePosiciones'
+import { exigirGrupoVendible } from '@/services/menus/minimoDelGrupo'
+import { BadRequestError } from '@/errors/AppError'
 
 /** Cómo se reconoce una cuenta de cobro demo (las que siembra `demoSeed`). */
 const CUENTA_DEMO_WHERE: Prisma.MerchantAccountWhereInput[] = [
@@ -139,6 +141,34 @@ async function canalesQuePierden(tx: Prisma.TransactionClient, que: 'tarifa' | '
   if (ids.length === 0) return []
   return tx.$queryRaw<Array<{ id: string; venueId: string; channelName: string; estructura: string }>>`
     SELECT id, "venueId", "channelName", ${columna} AS estructura FROM "EcommerceMerchant" WHERE ${columna} = ANY(${ids}) FOR UPDATE`
+}
+
+/** Las opciones de ejemplo de un negocio son decenas; el tope sólo acota la lectura. */
+const TOPE_DE_OPCIONES_DEMO = 1000
+
+/**
+ * hz:5fad4f26:D10 (founder: no cambiarle la configuración al cliente sin avisarle). Ya borradas las opciones de ejemplo, cada grupo que
+ * se queda tiene que poderse vender con lo que le quedó (`exigirGrupoVendible`, la regla de la caja). Si alguno no, 400 con todos los
+ * grupos, lo que se borra de cada uno y dónde se corrige; la transacción se deshace y no se borra nada.
+ */
+async function exigirGruposVendiblesSinLoDemo(tx: Prisma.TransactionClient, opcionesDemo: Array<{ groupId: string; name: string }>) {
+  const porGrupo = new Map<string, string[]>()
+  for (const o of opcionesDemo) porGrupo.set(o.groupId, [...(porGrupo.get(o.groupId) ?? []), `«${o.name}»`])
+  const motivos: string[] = []
+  for (const [groupId, nombres] of porGrupo) {
+    try {
+      await exigirGrupoVendible(tx, groupId)
+    } catch (e) {
+      if (!(e instanceof BadRequestError)) throw e
+      motivos.push(`${e.message} Opciones de ejemplo que se borran: ${nombres.join(', ')}.`)
+    }
+  }
+  if (motivos.length === 0) return
+  throw new BadRequestError(
+    `Todavía no se puede activar la cuenta: al activarla se borran las opciones de ejemplo y ` +
+      `${motivos.length === 1 ? 'un grupo de extras se quedaría' : `${motivos.length} grupos de extras se quedarían`} sin poder venderse. ` +
+      `${motivos.join(' ')} Corrígelo en Menú → Grupos Modificadores y vuelve a activar la cuenta.`,
+  )
 }
 
 /**
@@ -484,11 +514,18 @@ export async function cleanDemoData(venueId: string, staffId?: string | null): P
       await tx.productGroup.deleteMany({ where: { venueId, products: { none: {} } } })
 
       // 15. Delete demo Modifiers (FK to ModifierGroup)
+      // hz:5fad4f26:D10: un grupo que se queda (lo adoptó «Combinar» al importar el menú) pierde aquí sus opciones de ejemplo.
+      const demoDeGruposQueSeQuedan = await tx.modifier.findMany({
+        where: { isDemo: true, active: true, group: { venueId, isDemo: false, active: true } },
+        select: { groupId: true, name: true },
+        take: TOPE_DE_OPCIONES_DEMO,
+      })
       const deletedModifiers = await tx.modifier.deleteMany({
         where: { isDemo: true, group: { venueId } },
       })
       result.deletedModifiers = deletedModifiers.count
       logger.info(`  ✓ Deleted ${deletedModifiers.count} demo modifiers`)
+      await exigirGruposVendiblesSinLoDemo(tx, demoDeGruposQueSeQuedan)
 
       // 16. Delete demo ModifierGroups
       const deletedModifierGroups = await tx.modifierGroup.deleteMany({
