@@ -350,3 +350,87 @@ describe('pending_external_confirmations', () => {
     expect(prismaMock.areaTicket.findMany).not.toHaveBeenCalled()
   })
 })
+
+// hz:ddfcd1d0:D2 — la lista de control del cierre: vales emitidos en el día que nadie cobró.
+describe('unpaid_area_tickets (vales sin cobrar del día)', () => {
+  const decimal = (valor: string) => ({ toString: () => valor, valueOf: () => Number(valor) })
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    prismaMock.venue.findUnique.mockResolvedValue({ timezone: 'America/Mexico_City' })
+    prismaMock.venueAreaTicketSettings.findUnique.mockResolvedValue({ enabled: true })
+    prismaMock.areaTicket.aggregate.mockResolvedValue({ _count: { _all: 2 }, _sum: { total: decimal('225.60') } })
+    prismaMock.areaTicket.findMany.mockResolvedValue([
+      {
+        code: '9000000001',
+        status: 'ISSUED',
+        total: decimal('185.50'),
+        issuedAt: new Date('2026-12-01T15:04:00.000Z'),
+        fulfillmentArea: { name: 'Cremería' },
+        issuedByStaff: { firstName: 'Rosa', lastName: 'Pérez' },
+        sourceTerminal: { name: 'PC Cremería' },
+      },
+    ])
+  })
+
+  it('🔴 rechaza un negocio fuera del alcance antes de consultar nada', async () => {
+    await expect(call('unpaid_area_tickets', { venueId: 'foreign', limit: 50 })).rejects.toThrow('out of scope')
+    expect(prismaMock.venueAreaTicketSettings.findUnique).not.toHaveBeenCalled()
+    expect(prismaMock.areaTicket.findMany).not.toHaveBeenCalled()
+  })
+
+  it('pide orders:read y devuelve el dinero en pesos como texto, la cuenta total y cuántos enseña', async () => {
+    const result = parse(await call('unpaid_area_tickets', { venueId: 'venue-1', date: '2026-12-01', limit: 50 }))
+
+    expect(requirePermission).toHaveBeenCalledWith('orders:read', 'venue-1')
+    expect(result).toEqual({
+      enabled: true,
+      timezone: 'America/Mexico_City',
+      from: '2026-12-01T06:00:00.000Z',
+      to: '2026-12-02T05:59:59.999Z',
+      count: 2,
+      total: '225.60',
+      shown: 1,
+      tickets: [
+        {
+          code: '9000000001',
+          area: 'Cremería',
+          total: '185.50',
+          issuedAt: '2026-12-01T15:04:00.000Z',
+          issuedBy: 'Rosa Pérez',
+          terminal: 'PC Cremería',
+          status: 'ISSUED',
+        },
+      ],
+    })
+  })
+
+  it('🔴 el día pedido se lee en la zona del negocio y sólo se consulta ESE negocio, ruta AVOQADO, sin cobrar', async () => {
+    await call('unpaid_area_tickets', { venueId: 'venue-1', date: '2026-11-30', limit: 20 })
+
+    const consulta = prismaMock.areaTicket.findMany.mock.calls[0][0]
+    expect(consulta.where).toEqual({
+      venueId: 'venue-1',
+      settlementRoute: 'AVOQADO',
+      status: { in: ['ISSUED', 'CLAIMED', 'EXPIRED'] },
+      issuedAt: { gte: new Date('2026-11-30T06:00:00.000Z'), lte: new Date('2026-12-01T05:59:59.999Z') },
+    })
+    expect(consulta.take).toBe(20)
+  })
+
+  it('un negocio sin vales por área contesta enabled:false y no consulta vales', async () => {
+    prismaMock.venueAreaTicketSettings.findUnique.mockResolvedValue({ enabled: false })
+
+    const result = parse(await call('unpaid_area_tickets', { venueId: 'venue-1', limit: 50 }))
+
+    expect(result).toEqual({ enabled: false, message: 'This venue does not use area tickets.' })
+    expect(prismaMock.areaTicket.findMany).not.toHaveBeenCalled()
+  })
+
+  it('sólo lee: no vence, no cancela ni cobra ningún vale', async () => {
+    await call('unpaid_area_tickets', { venueId: 'venue-1', limit: 50 })
+
+    expect(prismaMock.areaTicket.update).not.toHaveBeenCalled()
+    expect(prismaMock.areaTicket.updateMany).not.toHaveBeenCalled()
+  })
+})

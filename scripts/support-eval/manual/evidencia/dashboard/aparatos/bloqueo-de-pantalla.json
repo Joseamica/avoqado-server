@@ -1,0 +1,203 @@
+{
+  "pagina": "dashboard/aparatos/bloqueo-de-pantalla",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "65187d1d02098b6bc38f5fb397e85573d91df5d7",
+  "version": "feat/bloqueo-con-pin",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 1232,
+      "cita": "title: t('sidebar:routes.tpv'),"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/sidebar.json",
+      "linea": 162,
+      "cita": "\"tpv\": \"Dispositivos\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 531,
+      "cita": "{ path: 'devices/:tpvId', element: <TpvId /> },"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Tpv/TpvId.tsx",
+      "linea": 1091,
+      "cita": "<button onClick={() => handleTabChange('security')} className={tabClass('security')} data-tour=\"device-tab-security\">"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/tpv.json",
+      "linea": 1057,
+      "cita": "\"security\": \"Seguridad\""
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Tpv/TpvId.tsx",
+      "linea": 362,
+      "cita": "const showScreenLock = muestraBloqueoDePantalla(tpv?.type)"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/tpv.json",
+      "linea": 1268,
+      "cita": "\"title\": \"Bloqueo de pantalla con PIN\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Tpv/components/ScreenLockSection.tsx",
+      "linea": 133,
+      "cita": "<Switch"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/tpv.json",
+      "linea": 1282,
+      "cita": "\"savedOn\": \"Bloqueo de pantalla prendido\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/tpv.json",
+      "linea": 1283,
+      "cita": "\"savedOff\": \"Bloqueo de pantalla apagado\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/tpv.json",
+      "linea": 1271,
+      "cita": "\"minutesLabel\": \"Se bloquea después de\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Tpv/components/ScreenLockSection.tsx",
+      "linea": 146,
+      "cita": "<Select"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Tpv/screenLock.ts",
+      "linea": 19,
+      "cita": "export const SCREEN_LOCK_MINUTES = [1, 2, 5, 10] as const"
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/tpv.json",
+      "linea": 1275,
+      "cita": "\"activation\": \"Se activa cuando quien usa el aparato escribe su PIN una vez.\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/tpv.json",
+      "linea": 1281,
+      "cita": "\"howBody\": \"Cada quien con su propio PIN: el sistema reconoce quién es y entra con su nombre y sus permisos. Sin internet, sólo quien tiene la sesión en ese aparato.\","
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "tpv-settings:update",
+      "archivo": "avoqado-server/src/lib/permissions.ts",
+      "linea": 137
+    }
+  ],
+  "plan": [],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "Sólo ADMIN para arriba puede cambiarlo en el panel",
+      "archivo": "src/pages/Tpv/components/ScreenLockSection.tsx",
+      "linea": 45
+    },
+    {
+      "ruta": "Sin el campo del servidor: «Muy pronto» y el interruptor apagado",
+      "archivo": "src/pages/Tpv/components/ScreenLockSection.tsx",
+      "linea": 91
+    },
+    {
+      "ruta": "Si aparece: necesita actualizar la app (versión mínima que compara el panel)",
+      "archivo": "src/pages/Tpv/screenLock.ts",
+      "linea": 26
+    },
+    {
+      "ruta": "Si aparece: necesita actualizar la app (texto)",
+      "archivo": "src/locales/es/tpv.json",
+      "linea": 1276
+    },
+    {
+      "ruta": "Si aparece: sólo lectura",
+      "archivo": "src/locales/es/tpv.json",
+      "linea": 1277
+    },
+    {
+      "ruta": "Sin tpv:read la ficha entera dice «Acceso denegado»",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 522
+    },
+    {
+      "ruta": "Texto «Acceso denegado»",
+      "archivo": "src/locales/es/common.json",
+      "linea": 673
+    },
+    {
+      "ruta": "Si aparece: no se guardó / cambió de sucursal (409)",
+      "archivo": "src/pages/Tpv/components/ScreenLockSection.tsx",
+      "linea": 81
+    },
+    {
+      "ruta": "Si aparece: revisando si se guardó",
+      "archivo": "src/pages/Tpv/components/ScreenLockSection.tsx",
+      "linea": 69
+    },
+    {
+      "ruta": "Último cambio: fecha · quién · desde dónde",
+      "archivo": "src/pages/Tpv/components/ScreenLockSection.tsx",
+      "linea": 94
+    },
+    {
+      "ruta": "Cobertura: sólo la pantalla del POS",
+      "archivo": "src/locales/es/tpv.json",
+      "linea": 1274
+    },
+    {
+      "ruta": "Pestaña Seguridad sólo para POS Android y Windows",
+      "archivo": "src/pages/Tpv/TpvId.tsx",
+      "linea": 362
+    },
+    {
+      "ruta": "El servidor: rol y permiso releídos al guardar",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 3009
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "PROBADO",
+    "herramienta": "playwright",
+    "servidor": "SERVIDOR de la rama feat/bloqueo-con-pin (486c8ba61) en http://localhost:3006 sobre una base de prueba; panel de la rama (65187d1d) con Vite en el 5180",
+    "fecha": "2026-12-01",
+    "fotos": [
+      "docs/audit/2026-11-30-kiosco-lo-que-falto/full-testing/qa-bloqueo-b-admin.png",
+      "docs/audit/2026-11-30-kiosco-lo-que-falto/full-testing/qa-bloqueo-b-llega-a-windows.png",
+      "docs/audit/2026-11-30-kiosco-lo-que-falto/full-testing/qa-bloqueo-b-gerente.png",
+      "docs/audit/2026-11-30-kiosco-lo-que-falto/full-testing/qa-bloqueo-b-cajero.png",
+      "docs/audit/2026-11-30-kiosco-lo-que-falto/full-testing/qa-bloqueo-b-tpv.png",
+      "docs/audit/2026-11-30-kiosco-lo-que-falto/full-testing/qa-bloqueo-b-version-2-25-65.png"
+    ],
+    "filasCreadas": [
+      "Terminal de prueba de WINDOWS y de la D3: screenLockEnabled prendido con 1 min desde el panel, apagado y vuelto a prender; ActivityLog del cambio «desde el panel»",
+      "Terminal.version puesta a 2.25.65-escritorio por SQL en la base de prueba para ver el aviso de versión, y regresada"
+    ],
+    "nota": "report.md, «B · Pestaña Seguridad del DASHBOARD»: ADMIN prende con 1 min y sale «Último cambio: … · desde el panel»; el cambio llega a WINDOWS (franja antes de 20 s) y a la D3; GERENTE en sólo lectura con «Sólo un administrador o propietario puede cambiarlo.»; CAJERO ve «Acceso denegado» en toda la ficha (no tiene tpv:read); una TPV no tiene pestaña Seguridad. El aviso de versión se probó contra 2.25.65 (la constante del panel en 65187d1d); la página dice 2.25.67 porque la 2.25.65 y la 2.25.66 de ANDROID salieron sin el bloqueo. NO PROBADO: un mesero en el panel y el inglés."
+  },
+  "codex": {
+    "lote": 14,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

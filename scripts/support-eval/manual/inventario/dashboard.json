@@ -4286,6 +4286,16 @@
       "paginas": []
     },
     {
+      "id": "accion:ruta:venue/devices/:tpvId/bloqueo-de-pantalla",
+      "tipo": "accion",
+      "nombre": "Seguridad › Bloqueo de pantalla con PIN",
+      "origen": "src/pages/Tpv/components/ScreenLockSection.tsx:133",
+      "quienLaVe": "Pestaña «Seguridad» sólo para POS de ANDROID y de WINDOWS (src/pages/Tpv/TpvId.tsx:362); la ve quien entra a Dispositivos (tpv:read) y la cambia ADMIN para arriba (src/pages/Tpv/components/ScreenLockSection.tsx:45). Rama feat/bloqueo-con-pin (65187d1d).",
+      "paginas": [
+        "dashboard/aparatos/bloqueo-de-pantalla"
+      ]
+    },
+    {
       "id": "accion:ruta:venue/devices/:tpvId/cuentas-de-cobro-superadmin",
       "tipo": "accion",
       "nombre": "Ligar / desligar cuenta de cobro y estado (Solo Superadmin)",

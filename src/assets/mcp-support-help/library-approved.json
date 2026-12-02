@@ -1,8 +1,8 @@
 {
   "version": 1,
-  "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-02T02:06:28.500Z",
-  "approvedHash": "b5ef055cfda3acd1309a415986ae07940028d97e2f54c2e8227528726a223204",
+  "approvedBy": "Jose Antonio Amieva",
+  "approvedAt": "2026-12-02T03:59:48.422Z",
+  "approvedHash": "9c74b43b5764df1807e28c806e9529aea68bc036ad71caee60ebe774cb55598c",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -261,6 +261,10 @@
       "sha256": "5dba6a0b538a3b85460ed69712f0f1bc439e688dbcd5edf0130ae28c8cf83f46",
       "requiredPermissions": []
     },
+    "android/personal/bloqueo-de-pantalla": {
+      "sha256": "fdc408e2650b4cca3533e33b002e740217a1131ef58fcc17802b7614674d9004",
+      "requiredPermissions": []
+    },
     "android/personal/cambiar-de-usuario": {
       "sha256": "18f31fab17d3f205b28b5bd573f945a981149b10515fba7d7eb07210bbce272e",
       "requiredPermissions": []
@@ -373,6 +377,12 @@
       "sha256": "45473203f4549310512bf02de2c0575537fbb4768ba75f145416a70aeec130ac",
       "requiredPermissions": [
         "giftCards:read"
+      ]
+    },
+    "dashboard/aparatos/bloqueo-de-pantalla": {
+      "sha256": "3a583a1c4de5b0d333e445d3d1d6791419e6ea62ddcf5acbf5ecf72cee675d4a",
+      "requiredPermissions": [
+        "tpv-settings:update"
       ]
     },
     "dashboard/caja/corregir-conteo-de-caja": {
@@ -1600,6 +1610,10 @@
     },
     "windows/ordenes/cambiar-o-quitar-articulos-del-carrito": {
       "sha256": "cef73e929ad73a98a2ac9d364ad27be9468cbee08b8f7ad70e1dcf6f404b77a6",
+      "requiredPermissions": []
+    },
+    "windows/personal/bloqueo-de-pantalla": {
+      "sha256": "6157697bb7663f37e51d9b74ca2e944f63a03f1f7273e670b11f0f3643dfab2c",
       "requiredPermissions": []
     },
     "windows/personal/cambiar-de-usuario": {

@@ -1,9 +1,18 @@
 // src/services/customer-display/settingsEnvelope.service.ts
-import { Prisma, TerminalType } from '@prisma/client'
+import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { armarBloqueDelAparato, type BloqueDelAparato } from './customerDisplayMobile.service'
-import { SETTINGS_DEVICE_SELECT, leerFuenteDeAjustes, settingsFingerprint } from './posPollFingerprints'
+import { SCREEN_LOCK_TERMINAL_TYPES } from '../device-capabilities.service'
+import {
+  SCREEN_LOCK_SELECT,
+  SETTINGS_DEVICE_SELECT,
+  bloqueoDeLaHuella,
+  leerFuenteDeAjustes,
+  leerPinDeSesion,
+  settingsFingerprint,
+  type PinDeSesion,
+} from './posPollFingerprints'
 import { readVenuePlanSnapshot } from './venuePlanSnapshot'
 import { readVenueSignatures } from './venueSignatures'
 
@@ -21,6 +30,7 @@ export const SETTINGS_BINDING_SELECT = {
   status: true, // la regla de la fuente efectiva (Task 7, Codex r1 #9)
   customerDisplayDesignVersion: true,
   ...SETTINGS_DEVICE_SELECT,
+  ...SCREEN_LOCK_SELECT,
 } satisfies Prisma.TerminalSelect
 export type SettingsBinding = Prisma.TerminalGetPayload<{ select: typeof SETTINGS_BINDING_SELECT }>
 
@@ -29,17 +39,24 @@ export interface LecturaDeAjustes {
   fingerprint: string | null
   /** 'failed' = no se pudo LEER el binding: «no pude saberlo», que no es «no aplica» (Codex r1 #8). */
   bindingStatus: 'ok' | 'failed'
+  /** Bloqueo de pantalla: la versión del PIN de la sesión (con binding). `null` = la lectura falló: se omite y es `failed`. */
+  pin?: PinDeSesion | null
 }
 
 const mensaje = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
-export async function readSettingsFingerprint(venueId: string, deviceUid: string | null): Promise<LecturaDeAjustes> {
+export async function readSettingsFingerprint(
+  venueId: string,
+  deviceUid: string | null,
+  staffId?: string | null,
+): Promise<LecturaDeAjustes> {
   if (!deviceUid) return { binding: null, fingerprint: null, bindingStatus: 'ok' }
   let binding: SettingsBinding | null
   try {
-    // Binding EXACTO (spec §5.7.1): el bloque y la huella son de un POS_ANDROID con esta identidad en este negocio.
+    // Binding EXACTO (spec §5.7.1): el bloque y la huella son de un POS de ANDROID (o WINDOWS con ficha POS_DESKTOP) con esta
+    // identidad en este negocio.
     binding = await prisma.terminal.findFirst({
-      where: { venueId, deviceUid, type: TerminalType.POS_ANDROID },
+      where: { venueId, deviceUid, type: { in: SCREEN_LOCK_TERMINAL_TYPES } },
       select: SETTINGS_BINDING_SELECT,
     })
   } catch (error) {
@@ -47,15 +64,23 @@ export async function readSettingsFingerprint(venueId: string, deviceUid: string
     return { binding: null, fingerprint: null, bindingStatus: 'failed' }
   }
   if (!binding) return { binding: null, fingerprint: null, bindingStatus: 'ok' }
-  if (binding.customerDisplayDesignVersion == null) return { binding, fingerprint: null, bindingStatus: 'ok' } // decisión 1
+  // Bloqueo de pantalla: la versión del PIN de la sesión. Si su lectura falla, se omite (`null`) sin tumbar nada; con el candado
+  // prendido tampoco hay huella, para que el POS no la dé por aplicada.
+  const pin = await leerPinDeSesion(venueId, staffId).catch(error => {
+    logger.warn('[bloqueo-de-pantalla] /settings no pudo leer la versión del PIN: sale sin ella', { venueId, error: mensaje(error) })
+    return null
+  })
+  if (pin === null && binding.screenLockEnabled) return { binding, fingerprint: null, bindingStatus: 'ok', pin }
   try {
-    // La MISMA función, la MISMA fuente y las MISMAS lecturas que el poll (Task 7): para el mismo estado, la misma huella.
+    // La MISMA función, la MISMA fuente y las MISMAS lecturas que el poll (Task 7): para el mismo estado, la misma huella. Ya no
+    // exige versión de la pantalla del cliente (decisión 1 sólo para su bloque): el candado tiene que llegar también ahí.
     const fuente = await leerFuenteDeAjustes(venueId, binding)
     const [firmas, plan] = await Promise.all([readVenueSignatures(venueId), readVenuePlanSnapshot(venueId)])
-    return { binding, fingerprint: firmas ? settingsFingerprint({ fuente, venue: firmas, plan }) : null, bindingStatus: 'ok' }
+    const bloqueo = bloqueoDeLaHuella(binding, pin ?? undefined)
+    return { binding, fingerprint: firmas ? settingsFingerprint({ fuente, venue: firmas, plan, bloqueo }) : null, bindingStatus: 'ok', pin }
   } catch (error) {
     logger.warn('[pantalla-del-cliente] /settings sale sin huella', { venueId, error: mensaje(error) })
-    return { binding, fingerprint: null, bindingStatus: 'ok' }
+    return { binding, fingerprint: null, bindingStatus: 'ok', pin }
   }
 }
 
