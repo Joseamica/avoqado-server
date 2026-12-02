@@ -391,8 +391,91 @@ export async function listMenuCategoriesForVenue(venueId: string): Promise<MenuC
   })
 }
 
+/** A dónde pasan los productos que el dueño quita de una categoría (hz:5fad4f26:D11). El panel compara con este mismo texto. */
+export const SIN_CATEGORIA = 'Sin categoría'
+
+/**
+ * La «Sin categoría» del negocio, dentro de la transacción del guardado. Se reusa la que ya ve el dueño (mismo nombre, como
+ * «Crear categoría»: sin distinguir mayúsculas, que no deja tener dos); una que eliminó se vuelve a mostrar, prendida, como al
+ * crearla a mano; si no hay, se crea sin menú (los menús los pone quien la usa).
+ */
+async function sinCategoriaDelNegocio(tx: Prisma.TransactionClient, venueId: string) {
+  const datos = { id: true, name: true, displayOrder: true, active: true, parentId: true } as const
+  const conEseNombre = { venueId, name: { equals: SIN_CATEGORIA, mode: 'insensitive' as const } }
+  const visible = () => tx.menuCategory.findFirst({ where: { ...conEseNombre, deletedAt: null }, orderBy: { id: 'asc' }, select: datos })
+
+  const ya = await visible()
+  if (ya) return { ...ya, creada: false }
+  // Dos guardados a la vez (en dos categorías) crearían dos.
+  await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`sin-categoria:${venueId}`}))::text`
+  const trasEsperar = await visible()
+  if (trasEsperar) return { ...trasEsperar, creada: false }
+
+  const eliminada = await tx.menuCategory.findFirst({
+    where: { ...conEseNombre, deletedAt: { not: null } },
+    orderBy: [{ deletedAt: 'desc' }, { id: 'asc' }],
+    select: { id: true },
+  })
+  if (eliminada) {
+    const otraVez = await tx.menuCategory.update({ where: { id: eliminada.id }, data: { active: true, deletedAt: null }, select: datos })
+    return { ...otraVez, creada: true }
+  }
+  // ponytail: si otra categoría ya usa el slug (otro nombre que da el mismo), lleva sufijo. Una «Sin categoría» creada a mano en
+  // el mismo instante no toma este candado y haría fallar el guardado (se reintenta y la reusa).
+  const slug = generateSlug(SIN_CATEGORIA)
+  const ocupado = await tx.menuCategory.findUnique({ where: { venueId_slug: { venueId, slug } }, select: { id: true } })
+  const nueva = await tx.menuCategory.create({
+    data: { venueId, name: SIN_CATEGORIA, slug: ocupado ? `${slug}-${Date.now().toString(36)}` : slug },
+    select: datos,
+  })
+  return { ...nueva, creada: true }
+}
+
+/**
+ * Quitar productos de una categoría (hz:5fad4f26:D11, founder 2-dic): como en Square y Toast no se borran ni se esconden, pasan a
+ * «Sin categoría» y se siguen vendiendo (`Product.categoryId` es obligatorio). Sólo los de la lista que SIGUEN vivos en esta
+ * categoría: una ficha abierta desde antes no toca lo que otro movió. Para que la caja la vea donde veía la de origen, «Sin
+ * categoría» se suma a los menús de la de origen y de sus padres: Mesas, «Menú del aparato» y la TPV muestran las categorías de
+ * cada menú (y Mesas, las hijas de ésas). Va en la transacción del guardado. `null` = no se movió nada.
+ */
+async function moverASinCategoria(tx: Prisma.TransactionClient, venueId: string, categoryId: string, ids: string[]) {
+  const productos = await tx.product.findMany({
+    where: { id: { in: ids }, venueId, categoryId, deletedAt: null },
+    select: { id: true, name: true },
+    orderBy: { id: 'asc' },
+    take: ids.length,
+  })
+  if (productos.length === 0) return null
+  const destino = await sinCategoriaDelNegocio(tx, venueId)
+  if (destino.id === categoryId) return null // la ficha de la propia «Sin categoría»: no hay a dónde mandarlos
+
+  const menus = await tx.$queryRaw<Array<{ menuId: string }>>`
+    WITH RECURSIVE cadena(id, "parentId", nivel) AS (
+      SELECT id, "parentId", 1 FROM "MenuCategory" WHERE id = ${categoryId} AND "venueId" = ${venueId}
+      UNION ALL
+      SELECT c.id, c."parentId", cadena.nivel + 1 FROM "MenuCategory" c JOIN cadena ON c.id = cadena."parentId"
+       WHERE c."venueId" = ${venueId} AND cadena.nivel < 50
+    )
+    SELECT DISTINCT a."menuId" FROM "MenuCategoryAssignment" a JOIN "Menu" m ON m.id = a."menuId"
+     WHERE a."categoryId" IN (SELECT id FROM cadena) AND m."venueId" = ${venueId}`
+  if (menus.length > 0) {
+    await tx.menuCategoryAssignment.createMany({
+      data: menus.map(({ menuId }) => ({ menuId, categoryId: destino.id })),
+      skipDuplicates: true,
+    })
+  }
+  await tx.product
+    .updateMany({ where: { id: { in: productos.map(p => p.id) }, venueId, categoryId }, data: { categoryId: destino.id } })
+    .catch(rechazoDelEscritorUnico)
+  return { destino, productos }
+}
+
 export async function updateMenuCategory(venueId: string, categoryId: string, data: UpdateMenuCategoryDto): Promise<MenuCategory> {
-  // Variantes (A9): igual que al crear — antes de tocar nada. Sólo cuentan los que CAMBIARÍAN de categoría (Codex #7).
+  // Productos quitados con la ✕ (hz:5fad4f26:D11). Uno que también viene entre los elegidos se queda.
+  const elegidos = new Set((data.avoqadoProducts ?? []).map(p => p.value))
+  const quitados = [...new Set(data.removedProductIds ?? [])].filter(id => !elegidos.has(id))
+  // Variantes (A9): igual que al crear — antes de tocar nada. Sólo cuentan los que CAMBIARÍAN de categoría (Codex #7): de los
+  // elegidos, los que no están aquí; de los quitados, los que sí.
   await assertNoGroupedProducts(
     prisma,
     venueId,
@@ -400,6 +483,7 @@ export async function updateMenuCategory(venueId: string, categoryId: string, da
     'la categoría',
     { categoryId },
   )
+  await assertNoGroupedProducts(prisma, venueId, quitados, 'la categoría', { categoryId: { not: categoryId } })
   const category = await prisma.menuCategory.findUnique({
     where: { id: categoryId, venueId, deletedAt: null }, // una eliminada no se edita (ni se vuelve a prender por aquí)
   })
@@ -486,7 +570,10 @@ export async function updateMenuCategory(venueId: string, categoryId: string, da
     // Prisma treats undefined as 'do not update'.
   }
 
-  // Las escrituras de la edición, sobre `db`: el cliente de siempre o, si el guardado trae área, la transacción del área.
+  // Lo que pasó a «Sin categoría» en este guardado (para la bitácora y el aviso a los aparatos).
+  let movidos = null as Awaited<ReturnType<typeof moverASinCategoria>>
+
+  // Las escrituras de la edición, sobre `db`: el cliente de siempre o, si el guardado trae área o quitados, una transacción.
   const escribir = async (db: Prisma.TransactionClient) => {
     // Menús de la categoría: por DIFERENCIA (hz:5fad4f26:D1, auditoría). Antes se borraban TODAS sus asignaciones y se recreaban
     // con orden 0, así que cualquier guardado de la ficha (renombrarla, ponerle área) la movía dentro de sus menús. Ahora sólo se
@@ -504,6 +591,9 @@ export async function updateMenuCategory(venueId: string, categoryId: string, da
       await db.product.updateMany({ where: { id: { in: productIds }, venueId }, data: { categoryId } }).catch(rechazoDelEscritorUnico)
     }
 
+    // Productos quitados: pasan a «Sin categoría» (siempre dentro de una transacción, ver abajo).
+    if (quitados.length > 0) movidos = await moverASinCategoria(db, venueId, categoryId, quitados)
+
     // `deletedAt: null` también en la ESCRITURA (Codex r1 #12): si la eliminaron entre la lectura y aquí, 404 y no se prende. Si
     // este mismo guardado movió un producto vivo a ella, la base ya la volvió a mostrar: es lo que el dueño pidió.
     return db.menuCategory.update({ where: { id: categoryId, venueId, deletedAt: null }, data: updateData }).catch(e => {
@@ -516,18 +606,25 @@ export async function updateMenuCategory(venueId: string, categoryId: string, da
   // toca y escribe como siempre). Con texto se reusa la equivalente que el negocio ya tenga («panaderia» guarda «Panadería»). Se
   // resuelve bajo el candado del negocio y va en la MISMA transacción que el resto del guardado (menús, productos y la ficha): si
   // algo falla (la espera del candado, un dato que la base rechaza) no queda el nombre cambiado ni el menú movido.
+  // Con productos quitados (hz:5fad4f26:D11), igual: «Sin categoría», sus menús y los productos movidos van con el resto.
+  const conArea = data.reportArea !== undefined
   const updatedCategory =
-    data.reportArea !== undefined
-      ? await prisma.$transaction(async tx => {
-          updateData.reportArea = await areaBajoCandado(
-            tx,
-            PresupuestoDeEspera.para(TX_DEL_AREA.timeout),
-            venueId,
-            data.reportArea,
-            categoryId,
-          )
-          return escribir(tx)
-        }, TX_DEL_AREA)
+    conArea || quitados.length > 0
+      ? await prisma.$transaction(
+          async tx => {
+            if (conArea) {
+              updateData.reportArea = await areaBajoCandado(
+                tx,
+                PresupuestoDeEspera.para(TX_DEL_AREA.timeout),
+                venueId,
+                data.reportArea,
+                categoryId,
+              )
+            }
+            return escribir(tx)
+          },
+          conArea ? TX_DEL_AREA : undefined,
+        )
       : await escribir(prisma)
 
   // 🔌 REAL-TIME: Broadcast category update via Socket.IO
@@ -558,8 +655,31 @@ export async function updateMenuCategory(venueId: string, categoryId: string, da
       action,
       affectedItemCount: productCount,
     })
+
+    // Los quitados llegaron a «Sin categoría»: también se avisa de ella, como de una categoría a la que se agregan productos.
+    if (movidos) {
+      const { destino } = movidos
+      broadcastingService.broadcastMenuCategoryUpdated(venueId, {
+        categoryId: destino.id,
+        categoryName: destino.name,
+        action: destino.creada ? 'CREATED' : 'UPDATED',
+        displayOrder: destino.displayOrder,
+        active: destino.active,
+        parentId: destino.parentId,
+        affectedItemCount: await prisma.product.count({ where: { categoryId: destino.id, deletedAt: null } }),
+      })
+    }
   }
 
+  if (movidos?.destino.creada) {
+    logAction({
+      venueId,
+      action: 'MENU_CATEGORY_CREATED',
+      entity: 'MenuCategory',
+      entityId: movidos.destino.id,
+      data: { name: movidos.destino.name, automatica: true, motivo: 'productos quitados de otra categoría', desde: categoryId },
+    })
+  }
   logAction({
     venueId,
     action: 'MENU_CATEGORY_UPDATED',
@@ -570,6 +690,10 @@ export async function updateMenuCategory(venueId: string, categoryId: string, da
       // Sólo cuando el área cambió: de cuál a cuál (null = sin área).
       ...(data.reportArea !== undefined && updatedCategory.reportArea !== category.reportArea
         ? { reportArea: { from: category.reportArea, to: updatedCategory.reportArea } }
+        : {}),
+      // Los que se quitaron y a dónde pasaron (hz:5fad4f26:D11).
+      ...(movidos
+        ? { productosQuitados: { a: { id: movidos.destino.id, name: movidos.destino.name }, productos: movidos.productos } }
         : {}),
     },
   })

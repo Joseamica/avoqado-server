@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/menu/crear-o-editar-categoria",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "9c63cbea7268fc238cca8edc4eee5ac2db512f3c",
+  "sourceRef": "219ce9a439e2f5a80ff3e5328ff646c758263f2e",
   "version": "main",
   "pasos": [
     {
@@ -121,7 +121,7 @@
     {
       "paso": 4,
       "archivo": "src/locales/es/menu.json",
-      "linea": 819,
+      "linea": 823,
       "cita": "\"finish\": \"Finalizar\","
     },
     {
@@ -133,7 +133,7 @@
     {
       "paso": 5,
       "archivo": "src/pages/Menu/Categories/categoryId.tsx",
-      "linea": 394,
+      "linea": 408,
       "cita": "{saveCategory.isPending ? t('categoryDetail.buttons.saving') : t('categoryDetail.buttons.save')}"
     },
     {
@@ -157,13 +157,13 @@
     {
       "paso": 6,
       "archivo": "src/pages/Menu/Categories/categoryId.tsx",
-      "linea": 365,
+      "linea": 379,
       "cita": "toggleActive.mutate(newActiveState)"
     },
     {
       "paso": 6,
       "archivo": "src/pages/Menu/Categories/categoryId.tsx",
-      "linea": 368,
+      "linea": 382,
       "cita": "{toggleActive.isPending ? '...' : form.watch('active') ? t('forms.labels.active') : t('forms.labels.inactive')}"
     },
     {
@@ -228,7 +228,7 @@
     {
       "ruta": "Antes: texto Usar formulario manual",
       "archivo": "src/locales/es/menu.json",
-      "linea": 602
+      "linea": 606
     },
     {
       "ruta": "Antes: el formulario manual guarda con Guardar",
@@ -273,12 +273,12 @@
     {
       "ruta": "Problema: Guardar apagado sin cambios",
       "archivo": "src/pages/Menu/Categories/categoryId.tsx",
-      "linea": 389
+      "linea": 403
     },
     {
       "ruta": "Problema: Eliminar abre una confirmación",
       "archivo": "src/pages/Menu/Categories/categoryId.tsx",
-      "linea": 371
+      "linea": 385
     },
     {
       "ruta": "Problema: texto Eliminar",
@@ -313,17 +313,17 @@
     {
       "ruta": "Área: el apartado Reportes va al final de la ficha",
       "archivo": "src/pages/Menu/Categories/categoryId.tsx",
-      "linea": 662
+      "linea": 682
     },
     {
       "ruta": "Área: título Reportes",
       "archivo": "src/locales/es/menu.json",
-      "linea": 186
+      "linea": 190
     },
     {
       "ruta": "Área: texto Área",
       "archivo": "src/locales/es/menu.json",
-      "linea": 187
+      "linea": 191
     },
     {
       "ruta": "Área: lista de las áreas que ya usa el negocio",
@@ -333,7 +333,7 @@
     {
       "ruta": "Área: texto Áreas de este negocio",
       "archivo": "src/locales/es/menu.json",
-      "linea": 191
+      "linea": 195
     },
     {
       "ruta": "Área: + Nueva área sale al escribir un nombre que no existe",
@@ -343,7 +343,7 @@
     {
       "ruta": "Área: texto + Nueva área",
       "archivo": "src/locales/es/menu.json",
-      "linea": 192
+      "linea": 196
     },
     {
       "ruta": "Área: Sin área la quita",
@@ -353,12 +353,12 @@
     {
       "ruta": "Área: texto Sin área",
       "archivo": "src/locales/es/menu.json",
-      "linea": 189
+      "linea": 193
     },
     {
       "ruta": "Área: Guardar manda el área sólo si cambió",
       "archivo": "src/pages/Menu/Categories/categoryId.tsx",
-      "linea": 269
+      "linea": 280
     },
     {
       "ruta": "Área: Ventas por categoría agrupa por área cuando alguna categoría tiene",
@@ -408,7 +408,7 @@
     {
       "ruta": "Problema: Área sólo está en la ficha, no en el alta",
       "archivo": "src/pages/Menu/Categories/categoryId.tsx",
-      "linea": 661
+      "linea": 681
     },
     {
       "ruta": "Problema: lo escrito que ya existe con otras mayúsculas o acentos no ofrece Nueva área",
@@ -488,17 +488,17 @@
     {
       "ruta": "Problema: texto del aviso de plan",
       "archivo": "src/locales/es/menu.json",
-      "linea": 196
+      "linea": 200
     },
     {
       "ruta": "Problema: Eliminar rechazado enseña un aviso con el porqué",
       "archivo": "src/pages/Menu/Categories/categoryId.tsx",
-      "linea": 166
+      "linea": 172
     },
     {
       "ruta": "Problema: texto No se pudo eliminar la categoría",
       "archivo": "src/locales/es/menu.json",
-      "linea": 200
+      "linea": 204
     },
     {
       "ruta": "Problema: el aviso dice cuántos productos quedan",
@@ -508,12 +508,32 @@
     {
       "ruta": "Problema: los pausados también cuentan",
       "archivo": "src/locales/es/menu.json",
-      "linea": 210
+      "linea": 214
     },
     {
       "ruta": "Problema: el aviso dice sus subcategorías",
       "archivo": "src/pages/Menu/Categories/rechazoAlBorrar.ts",
       "linea": 43
+    },
+    {
+      "ruta": "Problema: quitar un producto (su ✕) manda la lista de quitados al guardar",
+      "archivo": "src/pages/Menu/Categories/categoryId.tsx",
+      "linea": 269
+    },
+    {
+      "ruta": "Problema: texto bajo el campo, los quitados pasan a Sin categoría",
+      "archivo": "src/pages/Menu/Categories/categoryId.tsx",
+      "linea": 551
+    },
+    {
+      "ruta": "Problema: texto «Los productos que quites pasan a «Sin categoría».»",
+      "archivo": "src/locales/es/menu.json",
+      "linea": 186
+    },
+    {
+      "ruta": "Problema: el servidor los pasa a Sin categoría, en los mismos menús, y se siguen vendiendo",
+      "archivo": "avoqado-server/src/services/dashboard/menu.dashboard.service.ts",
+      "linea": 441
     }
   ],
   "aparato": {
