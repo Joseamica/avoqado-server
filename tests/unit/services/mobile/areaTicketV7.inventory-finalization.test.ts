@@ -303,7 +303,10 @@ describe('AreaTicket v7 inventory finalization', () => {
     })
   })
 
-  it('valida el modificador antes de mutar el inventario del producto base', async () => {
+  // D14 (founder, 2-dic: «Sí, que reste»): la liquidación es de una venta YA cobrada. Antes, un extra de insumo sin existencia
+  // tumbaba la transacción (409) con la tarjeta cobrada; ahora se resta igual y el insumo queda en negativo, como en la venta
+  // ordinaria. Lo de por piezas no cambia aquí (la prueba de arriba sigue rechazando una línea NONE sin stock).
+  it('D14: un extra de insumo sin existencia ni lotes ya no tumba la venta cobrada: el producto baja y el insumo queda en negativo', async () => {
     prismaMock.orderItem.findMany.mockResolvedValue([
       {
         id: 'item-with-modifier',
@@ -334,21 +337,84 @@ describe('AreaTicket v7 inventory finalization', () => {
         ],
       },
     ])
+    prismaMock.inventoryMovement.create.mockResolvedValue({ id: 'mov-base' })
+    prismaMock.rawMaterialMovement.create.mockImplementation(async ({ data }: any) => ({ id: 'mov-queso', ...data }))
+    prismaMock.rawMaterial.update.mockResolvedValue({})
     prismaMock.$queryRaw.mockImplementation(async (query: unknown) => {
       const sql = sqlText(query)
+      if (sql.includes('UPDATE "Inventory"')) {
+        return [{ id: 'inventory-base', currentStock: new Prisma.Decimal('9.000'), previousStock: new Prisma.Decimal('10.000') }]
+      }
       if (sql.includes('FROM "Inventory"')) {
         return [{ id: 'inventory-base', currentStock: new Prisma.Decimal('10.000') }]
       }
       if (sql.includes('FROM "RawMaterial"')) {
-        return [{ id: 'raw-cheese', currentStock: new Prisma.Decimal('0.100'), unit: 'KILOGRAM' }]
+        return [{ id: 'raw-cheese', currentStock: new Prisma.Decimal('0.100'), unit: 'KILOGRAM', costPerUnit: new Prisma.Decimal('50') }]
+      }
+      return [] // sin lotes activos
+    })
+
+    await expect(finalize()).resolves.toEqual({ areaTicketOrder: true, sessionId })
+
+    expect(prismaMock.inventoryMovement.create).toHaveBeenCalledTimes(1)
+    const queso = (prismaMock.rawMaterialMovement.create as jest.Mock).mock.calls.map(([{ data }]: any) => data)
+    expect(queso).toHaveLength(1)
+    expect(queso[0]).toMatchObject({ rawMaterialId: 'raw-cheese', batchId: null, type: 'USAGE', reference: orderId })
+    expect(new Prisma.Decimal(queso[0].quantity).toNumber()).toBe(-0.2)
+    expect(new Prisma.Decimal(queso[0].newStock).toNumber()).toBe(-0.1)
+    expect(new Prisma.Decimal(queso[0].costImpact).toNumber()).toBe(-10) // 0.2 kg × $50
+    expect(prismaMock.rawMaterial.update).toHaveBeenCalledWith({
+      where: { id: 'raw-cheese' },
+      data: { currentStock: new Prisma.Decimal('-0.1') },
+    })
+  })
+
+  it('D14: el apartado de insumo de un vale cuyos lotes ya no alcanzan se consume igual al liquidar (parte por lote, resto sin lote)', async () => {
+    const rawReservation = {
+      id: 'reservation-queso',
+      areaTicketLineId: 'line-queso',
+      inventoryKind: AreaTicketInventoryTarget.RAW_MATERIAL,
+      inventoryId: 'raw-queso',
+      quantityBaseUnits: new Prisma.Decimal('0.300'),
+    }
+    prismaMock.areaTicketInventoryReservation.findMany.mockImplementation(async ({ where }: any) => {
+      if (where.areaTicket?.checkoutSessionId) return [rawReservation]
+      return []
+    })
+    prismaMock.areaTicketInventoryReservation.update.mockResolvedValue({})
+    prismaMock.orderItem.findMany.mockResolvedValue([])
+    prismaMock.stockBatch.update.mockResolvedValue({})
+    prismaMock.rawMaterial.update.mockResolvedValue({})
+    let n = 0
+    prismaMock.rawMaterialMovement.create.mockImplementation(async ({ data }: any) => ({ id: `mov-${++n}`, ...data }))
+    prismaMock.$queryRaw.mockImplementation(async (query: unknown) => {
+      const sql = sqlText(query)
+      if (sql.includes('FROM "RawMaterial"')) {
+        return [{ id: 'raw-queso', currentStock: new Prisma.Decimal('0.100'), unit: 'KILOGRAM', costPerUnit: new Prisma.Decimal('50') }]
+      }
+      if (sql.includes('FROM "StockBatch"')) {
+        return [{ id: 'lote-queso', remainingQuantity: new Prisma.Decimal('0.100'), costPerUnit: new Prisma.Decimal('40') }]
       }
       return []
     })
 
-    await expect(finalize()).rejects.toMatchObject({ code: 'AREA_TICKET_INSUFFICIENT_STOCK' })
+    await expect(finalize()).resolves.toEqual({ areaTicketOrder: true, sessionId })
 
-    expect(prismaMock.inventoryMovement.create).not.toHaveBeenCalled()
-    expect(prismaMock.rawMaterialMovement.create).not.toHaveBeenCalled()
+    const movs = (prismaMock.rawMaterialMovement.create as jest.Mock).mock.calls.map(([{ data }]: any) => data)
+    expect(movs.map(m => [m.batchId, new Prisma.Decimal(m.quantity).toNumber(), new Prisma.Decimal(m.newStock).toNumber()])).toEqual([
+      ['lote-queso', -0.1, 0],
+      [null, -0.2, -0.2],
+    ])
+    expect(prismaMock.rawMaterial.update).toHaveBeenCalledWith({
+      where: { id: 'raw-queso' },
+      data: { currentStock: new Prisma.Decimal('-0.2') },
+    })
+    expect(prismaMock.areaTicketInventoryReservation.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'reservation-queso' },
+        data: expect.objectContaining({ status: 'CONSUMED', inventoryMovementId: 'mov-1' }),
+      }),
+    )
   })
 
   it('no vuelve a consumir inventario cuando el mismo pago ya finalizó la sesión', async () => {
@@ -1884,7 +1950,7 @@ describe('Vale con dos sustituciones de la receta (encargo a508f4, Codex r2 #1)'
     primePaidCheckout()
   })
 
-  it('al cobrar, «2 de Cochinita + 1 de Papa» pide los dos rellenos: sin Papa en existencia, lo dice', async () => {
+  it('al cobrar, «2 de Cochinita + 1 de Papa» pide los dos rellenos: sin Papa en existencia, la Papa queda en negativo (D14)', async () => {
     const sustitucion = (id: string, raw: string, nombre: string) => ({
       quantity: 1,
       modifier: {
@@ -1947,12 +2013,17 @@ describe('Vale con dos sustituciones de la receta (encargo a508f4, Codex r2 #1)'
       return []
     }) as any)
 
-    // La Cochinita tiene 1000 g: sólo la Papa (0 g) puede faltar. Sin el arreglo la Papa ni se pedía.
-    const error = await finalize().then(
-      () => null,
-      (e: any) => e,
-    )
-    expect(error).toMatchObject({ code: 'AREA_TICKET_INSUFFICIENT_STOCK' })
-    expect(String(error.message)).toContain('Papa')
+    prismaMock.rawMaterial.update.mockResolvedValue({})
+    prismaMock.stockBatch.update.mockResolvedValue({})
+    prismaMock.rawMaterialMovement.create.mockImplementation(async ({ data }: any) => ({ id: `mov-${data.rawMaterialId}`, ...data }))
+
+    // La Cochinita tiene 1000 g: sólo la Papa (0 g) puede faltar. Sin el arreglo la Papa ni se pedía. Desde D14 (la venta ya se
+    // cobró) la Papa no tumba la liquidación: se resta igual, sin lote, y queda en negativo.
+    await expect(finalize()).resolves.toEqual({ areaTicketOrder: true, sessionId })
+    const movs = (prismaMock.rawMaterialMovement.create as jest.Mock).mock.calls.map(([{ data }]: any) => data)
+    expect(movs.map(m => [m.rawMaterialId, m.batchId, new Prisma.Decimal(m.quantity).toNumber()]).sort()).toEqual([
+      ['raw-cochinita', 'lote-raw-cochinita', -80],
+      ['raw-papa', null, -40],
+    ])
   })
 })

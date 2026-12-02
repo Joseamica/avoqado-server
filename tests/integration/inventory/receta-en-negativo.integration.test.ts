@@ -389,6 +389,39 @@ describe('D14 · receta en negativo: venta → negativo → entrada → cuadre',
     lotes = await lotesDe(destino)
     expect(lotes.map(l => [num(l.initialQuantity), num(l.remainingQuantity), l.status])).toEqual([[5, 3, BatchStatus.ACTIVE]])
     expect(await cuadre(destino)).toEqual({ saldo: 3, sumaLotes: 3, cuadra: true })
+    // Codex r1 #9: el costo promedio sale de lo que QUEDÓ disponible (3 kg a $4), no de la deuda valuada a $10 (daba $5.33, o
+    // un promedio negativo si la deuda era mayor que lo recibido).
+    const destinoFinal = await prisma.rawMaterial.findUniqueOrThrow({ where: { id: destino } })
+    expect(num(destinoFinal.avgCostPerUnit)).toBe(4)
+  })
+
+  it('Codex r1 #9: saldo −2 a $10 y entran 3 a $4 por traslado → promedio $4, nunca negativo', async () => {
+    const origen = await insumo({ stock: 3, lotes: [3], venue: otroVenueId })
+    const destino = await insumo({ stock: 0 })
+    await deductStockFIFO(venueId, destino, 2, RawMaterialMovementType.USAGE, { reason: 'venta', faltanteEnNegativo: true })
+    const t = await createInterVenueTransfer(
+      venueId,
+      {
+        mode: InterVenueTransferMode.PULL,
+        sourceVenueId: otroVenueId,
+        destinationVenueId: venueId,
+        items: [{ sourceRawMaterialId: origen, destinationRawMaterialId: destino, quantity: 3 }],
+      },
+      'staff-d14',
+    )
+    await approveInterVenueTransfer(otroVenueId, t.id, 'staff-d14')
+    const itemId = t.items[0].id
+    await dispatchInterVenueTransfer(
+      otroVenueId,
+      t.id,
+      { idempotencyKey: `d14-s2-${tag()}`, items: [{ itemId, quantity: 3 }] },
+      'staff-d14',
+    )
+
+    await receiveInterVenueTransfer(venueId, t.id, { idempotencyKey: `d14-r3-${tag()}`, items: [{ itemId, quantity: 3 }] }, 'staff-d14')
+
+    expect(await cuadre(destino)).toEqual({ saldo: 1, sumaLotes: 1, cuadra: true })
+    expect(num((await prisma.rawMaterial.findUniqueOrThrow({ where: { id: destino } })).avgCostPerUnit)).toBe(4)
   })
 
   it('un lote liberado de cuarentena con el saldo en negativo paga primero la deuda', async () => {
@@ -406,6 +439,24 @@ describe('D14 · receta en negativo: venta → negativo → entrada → cuadre',
     expect(await cuadre(rm)).toEqual({ saldo: 3, sumaLotes: 3, cuadra: true })
   })
 
+  // ── venta y entrada al mismo tiempo ──────────────────────────────────────
+
+  it('una venta corta y una entrada del mismo insumo al mismo tiempo: las dos pasan, sin trabarse, y lotes y saldo cuadran', async () => {
+    const rm = await insumo({ stock: 1, lotes: [1] })
+    const prod = await platillo(rm, 0.5)
+
+    const [venta, entrada] = await Promise.allSettled([
+      vender(prod, 6), // 3 kg con 1 en el lote
+      adjustStock(venueId, rm, { quantity: 10, type: RawMaterialMovementType.PURCHASE, reason: 'Llegó la compra' } as any),
+    ])
+
+    expect(venta.status).toBe('fulfilled')
+    expect(entrada.status).toBe('fulfilled')
+    expect((venta as PromiseFulfilledResult<any>).value.lineStatus).toBe('APPLIED')
+    // Pase lo que pase primero, 1 + 10 − 3 = 8 y los lotes dicen lo mismo.
+    expect(await cuadre(rm)).toEqual({ saldo: 8, sumaLotes: 8, cuadra: true })
+  })
+
   // ── cancelar la venta que dejó el negativo ───────────────────────────────
 
   it('cancelar la venta ANTES de que entre insumo deja todo en 0, sin lotes fantasma', async () => {
@@ -417,6 +468,10 @@ describe('D14 · receta en negativo: venta → negativo → entrada → cuadre',
     await reverseSalePosting({ venueId, orderId: venta.orderId, reason: 'Pedido cancelado' })
 
     expect(await cuadre(rm)).toEqual({ saldo: 1, sumaLotes: 1, cuadra: true })
+    // Codex r1 #6: primero se cancela la parte SIN lote (la que creó la deuda) y el kilo que salió del lote vuelve a ESE lote,
+    // con su costo y su caducidad; no nace un lote nuevo al costo de hoy.
+    const lotes = await lotesDe(rm)
+    expect(lotes.map(l => [num(l.remainingQuantity), l.status, num(l.costPerUnit)])).toEqual([[1, BatchStatus.ACTIVE, 4]])
   })
 
   it('cancelar la venta DESPUÉS de que entró insumo: lo que regresa vuelve a un lote y el saldo cuadra', async () => {

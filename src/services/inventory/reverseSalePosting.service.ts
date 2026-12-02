@@ -150,7 +150,10 @@ export async function reverseSalePosting(params: {
         })
       }
 
-      for (const d of porLote.values()) {
+      // D14 (Codex r1 #6): primero lo que salió SIN lote. Eso creó la deuda y la paga; así lo que salió de un lote regresa a
+      // ESE lote, con su costo y su caducidad, en vez de irse a la deuda y obligar a abrir un lote nuevo al costo de hoy.
+      const ordenDeDevolucion = [...porLote.values()].sort((a, b) => Number(a.batchId !== null) - Number(b.batchId !== null))
+      for (const d of ordenDeDevolucion) {
         const mp = await tx.rawMaterial.update({
           where: { id: d.rawMaterialId },
           data: { currentStock: { increment: d.cantidad } },

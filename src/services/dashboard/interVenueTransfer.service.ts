@@ -606,19 +606,20 @@ export async function receiveInterVenueTransfer(
       const destinationRawMaterial = await lockRawMaterial(tx, item.destinationRawMaterialId, destinationVenueId)
       const previousMaterialStock = new Decimal(destinationRawMaterial.currentStock)
       let stock = previousMaterialStock
-      let receiptValue = new Decimal(0)
+      // D14: el valor de lo recibido que QUEDÓ disponible (lo que pagó la deuda de un saldo negativo ya salió en una venta).
+      let valorQueQueda = new Decimal(0)
       let latestCostPerUnit = new Decimal(destinationRawMaterial.costPerUnit)
 
       for (const receiptLine of receiptLines) {
         const allocation = item.allocations.find(candidate => candidate.id === receiptLine.allocationId)!
         const previousStock = stock
         stock = stock.add(receiptLine.quantity)
-        receiptValue = receiptValue.add(receiptLine.quantity.mul(allocation.costPerUnit))
         latestCostPerUnit = allocation.costPerUnit
         let destinationBatchId = allocation.destinationBatchId
         // D14: con el destino en negativo (ventas que restaron sin lote), lo recibido paga primero esa deuda. `previousStock`
         // es el saldo bajo el candado de `lockRawMaterial`, antes de esta línea; el saldo se sube al final como siempre.
         const { quedaEnLote, agotado } = pagarDeudaAlEntrar(previousStock, receiptLine.quantity)
+        valorQueQueda = valorQueQueda.add(quedaEnLote.mul(allocation.costPerUnit))
 
         if (destinationBatchId) {
           await tx.stockBatch.update({
@@ -675,8 +676,14 @@ export async function receiveInterVenueTransfer(
         })
       }
 
-      const previousInventoryValue = previousMaterialStock.mul(destinationRawMaterial.avgCostPerUnit)
-      const avgCostPerUnit = stock.greaterThan(0) ? previousInventoryValue.add(receiptValue).div(stock) : new Decimal(0)
+      // D14: el promedio es el de lo que hay en los lotes. Un saldo negativo antes de recibir no tiene valor (lo recibido que lo
+      // cubrió ya salió en una venta): sin esto, −2 a $10 + 3 a $4 daba un promedio de −$8. Sin saldo positivo, el de antes.
+      const previousInventoryValue = Decimal.max(previousMaterialStock, 0).mul(destinationRawMaterial.avgCostPerUnit)
+      const avgCostPerUnit = stock.greaterThan(0)
+        ? previousInventoryValue.add(valorQueQueda).div(stock)
+        : previousMaterialStock.lessThan(0)
+          ? new Decimal(destinationRawMaterial.avgCostPerUnit)
+          : new Decimal(0)
       await tx.rawMaterial.update({
         where: { id: item.destinationRawMaterialId },
         data: { currentStock: stock, costPerUnit: latestCostPerUnit, avgCostPerUnit },

@@ -16,6 +16,7 @@
 import { Decimal } from '@prisma/client/runtime/library'
 import { BatchStatus, RawMaterialMovementType } from '@prisma/client'
 
+import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
 import { createStockBatch, deductStockFIFO, deductStockFIFOInTx, pagarDeudaAlEntrar } from '@/services/dashboard/fifoBatch.service'
 
@@ -24,6 +25,7 @@ jest.mock('@/utils/prismaClient', () => ({
   default: { $transaction: jest.fn() },
 }))
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
+jest.mock('@/config/logger', () => ({ __esModule: true, default: { info: jest.fn(), warn: jest.fn(), error: jest.fn() } }))
 
 const VENUE = 'venue-1'
 const RM = 'rm-1'
@@ -142,6 +144,8 @@ describe('deductStockFIFOInTx — faltante en negativo (sólo venta)', () => {
     await deductStockFIFOInTx(tx as any, VENUE, RM, 5, RawMaterialMovementType.USAGE, { faltanteEnNegativo: true })
 
     expect(movimientos(tx)[0].costImpact).toBeNull()
+    // Queda a la vista: ese costo no llega al costo de ventas (Codex r1 #10).
+    expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('fuera de rango'), expect.objectContaining({ costo: '2500000' }))
     expect(saldoFinal(tx)).toBe(-5)
   })
 

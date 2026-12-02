@@ -43,7 +43,7 @@ import AppError, { BadRequestError, ConflictError, ForbiddenError, NotFoundError
 import { areaTicketCheckDigit } from '../../lib/areaTicketCode'
 import { venueHasFeatureAccess } from '../access/basePlan.service'
 import { logAction } from '../dashboard/activity-log.service'
-import { createStockBatch } from '../dashboard/fifoBatch.service'
+import { createStockBatch, escribirFaltanteSinLote } from '../dashboard/fifoBatch.service'
 import { esInventarioDelExtra, type InventarioDelExtra } from '../inventory/inventarioDelExtra'
 import { convertUnit } from '../../utils/unitConversion'
 import { paraElAlmacen, porPorcion } from '../dashboard/recipe-cost-calculator'
@@ -3298,10 +3298,18 @@ async function consumeQuantityReservation(
   return { movementId: movement.id, orderId }
 }
 
-async function consumeRawMaterialReservation(tx: Prisma.TransactionClient, venueId: string, reservation: any, staffId?: string) {
+async function consumeRawMaterialReservation(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  reservation: any,
+  staffId?: string,
+  // D14 (founder, 2-dic: «Sí, que reste»): sólo la LIQUIDACIÓN de una venta ya cobrada. Lo que los lotes no cubren se resta igual,
+  // sin lote, y el insumo queda en negativo. La emisión externa (consumo al emitir) sigue estricta.
+  faltanteEnNegativo = false,
+) {
   const materials = await tx.$queryRaw<
-    Array<{ id: string; currentStock: Prisma.Decimal; unit: any }>
-  >`SELECT id, "currentStock", unit FROM "RawMaterial" WHERE id = ${reservation.inventoryId} AND "venueId" = ${venueId} FOR UPDATE`
+    Array<{ id: string; currentStock: Prisma.Decimal; unit: any; costPerUnit: Prisma.Decimal }>
+  >`SELECT id, "currentStock", unit, "costPerUnit" FROM "RawMaterial" WHERE id = ${reservation.inventoryId} AND "venueId" = ${venueId} FOR UPDATE`
   if (materials.length !== 1) {
     throw domainError(409, 'AREA_TICKET_INVENTORY_FINALIZATION_FAILED', 'No encontramos el insumo reservado.')
   }
@@ -3359,6 +3367,24 @@ async function consumeRawMaterialReservation(tx: Prisma.TransactionClient, venue
     firstMovementId ??= movement.id
     remaining = remaining.sub(used)
   }
+  if (faltanteEnNegativo && remaining.greaterThan(0)) {
+    const faltante = await escribirFaltanteSinLote(tx, {
+      venueId,
+      rawMaterialId: reservation.inventoryId,
+      unit: materials[0].unit,
+      costPerUnit: materials[0].costPerUnit,
+      faltante: remaining,
+      previousStock: currentStock,
+      type: 'USAGE',
+      reason: 'Venta de vale por área',
+      reference: reservation.id,
+      createdBy: staffId,
+    })
+    currentStock = currentStock.sub(remaining)
+    firstMovementId ??= faltante.id
+    remaining = new Prisma.Decimal(0)
+  }
+  // Un apartado en 0.000 (redondeo al emitir) no deja movimiento: sigue sin poder liquidarse, igual que antes.
   if (remaining.greaterThan(0) || !firstMovementId) {
     throw domainError(409, 'AREA_TICKET_INVENTORY_FINALIZATION_FAILED', 'Los lotes FIFO no cubren la reserva del vale.')
   }
@@ -3612,7 +3638,7 @@ async function consumeAreaTicketReservations(
     if (reservation.inventoryKind === AreaTicketInventoryTarget.QUANTITY_INVENTORY) {
       await consumeQuantityReservation(tx, venueId, reservation, orderId, staffId)
     } else {
-      await consumeRawMaterialReservation(tx, venueId, reservation, staffId)
+      await consumeRawMaterialReservation(tx, venueId, reservation, staffId, true) // D14: la venta ya se cobró
     }
   }
 }
@@ -3750,6 +3776,8 @@ interface AggregatedAreaOrderInventoryDemand {
 interface LockedAreaOrderInventoryTarget extends AggregatedAreaOrderInventoryDemand {
   currentStock: Prisma.Decimal
   unit?: any
+  /** Costo vigente del insumo: el faltante sin lote de la liquidación (D14) se costea con él. */
+  costPerUnit?: Prisma.Decimal
   batches?: Array<{
     id: string
     remainingQuantity: Prisma.Decimal
@@ -4188,8 +4216,8 @@ async function consumeUnreservedAreaOrderInventory(
             WHERE id = ${demand.inventoryId} AND "venueId" = ${venueId}
             FOR UPDATE
           `
-        : await tx.$queryRaw<Array<{ id: string; currentStock: Prisma.Decimal; unit: any }>>`
-            SELECT id, "currentStock", unit
+        : await tx.$queryRaw<Array<{ id: string; currentStock: Prisma.Decimal; unit: any; costPerUnit: Prisma.Decimal }>>`
+            SELECT id, "currentStock", unit, "costPerUnit"
             FROM "RawMaterial"
             WHERE id = ${demand.inventoryId} AND "venueId" = ${venueId}
             FOR UPDATE
@@ -4209,7 +4237,9 @@ async function consumeUnreservedAreaOrderInventory(
     })
     const currentStock = new Prisma.Decimal(rows[0].currentStock)
     const available = currentStock.sub(reserved._sum.quantityBaseUnits ?? 0)
-    if (available.lessThan(demand.quantityBaseUnits)) {
+    // D14: un insumo de una venta YA cobrada se resta aunque no alcance (queda en negativo); lo de por piezas sigue igual.
+    const esInsumo = demand.inventoryKind === AreaTicketInventoryTarget.RAW_MATERIAL
+    if (!esInsumo && available.lessThan(demand.quantityBaseUnits)) {
       throw domainError(
         409,
         'AREA_TICKET_INSUFFICIENT_STOCK',
@@ -4234,17 +4264,7 @@ async function consumeUnreservedAreaOrderInventory(
       ORDER BY "receivedDate" ASC, id ASC
       FOR UPDATE
     `
-    const batchStock = batches.reduce((sum, batch) => sum.add(batch.remainingQuantity), new Prisma.Decimal(0))
-    if (batchStock.lessThan(demand.quantityBaseUnits)) {
-      throw domainError(
-        409,
-        'AREA_TICKET_INSUFFICIENT_STOCK',
-        `Los lotes FIFO de "${demand.label}" no cubren la venta. Disponible: ${quantity(batchStock)}; requerida: ${quantity(
-          demand.quantityBaseUnits,
-        )}.`,
-      )
-    }
-    lockedTargets.push({ ...demand, currentStock, unit: (rows[0] as any).unit, batches })
+    lockedTargets.push({ ...demand, currentStock, unit: (rows[0] as any).unit, costPerUnit: (rows[0] as any).costPerUnit, batches })
   }
 
   for (const target of lockedTargets) {
@@ -4311,8 +4331,21 @@ async function consumeUnreservedAreaOrderInventory(
       })
       remaining = remaining.sub(used)
     }
+    // D14: lo que los lotes no cubren sale sin lote y el insumo queda en negativo (la venta ya se cobró).
     if (remaining.greaterThan(0)) {
-      throw domainError(409, 'AREA_TICKET_INVENTORY_FINALIZATION_FAILED', 'Los lotes FIFO cambiaron durante la venta.')
+      await escribirFaltanteSinLote(tx, {
+        venueId,
+        rawMaterialId: target.inventoryId,
+        unit: target.unit,
+        costPerUnit: target.costPerUnit,
+        faltante: remaining,
+        previousStock: currentStock,
+        type: 'USAGE',
+        reason: 'Venta de orden con vales por área',
+        reference: orderId,
+        createdBy: staffId,
+      })
+      currentStock = currentStock.sub(remaining)
     }
     await tx.rawMaterial.update({
       where: { id: target.inventoryId },

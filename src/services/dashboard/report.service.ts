@@ -563,8 +563,11 @@ export async function getInventoryValuation(
   })
 
   const materialValues = rawMaterials.map(rm => {
-    const currentValue = rm.currentStock.mul(rm.costPerUnit)
-    const avgValue = rm.currentStock.mul(rm.avgCostPerUnit)
+    // D14: un insumo en negativo (una venta por receta restó sin existencia) no tiene nada en los lotes: vale $0, no le resta
+    // valor a los demás. La existencia se sigue reportando tal cual.
+    const enExistencia = Decimal.max(rm.currentStock, 0)
+    const currentValue = enExistencia.mul(rm.costPerUnit)
+    const avgValue = enExistencia.mul(rm.avgCostPerUnit)
 
     return {
       rawMaterialId: rm.id,

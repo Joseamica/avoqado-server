@@ -993,7 +993,14 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
       // another venue must not even show up in the preview.
       const batch = await prisma.stockBatch.findFirst({
         where: { ...where, id: batchId },
-        select: { id: true, batchNumber: true, status: true, remainingQuantity: true, unit: true, rawMaterial: { select: { name: true } } },
+        select: {
+          id: true,
+          batchNumber: true,
+          status: true,
+          remainingQuantity: true,
+          unit: true,
+          rawMaterial: { select: { name: true, currentStock: true } },
+        },
       })
       if (!batch) return text({ ok: false, error: 'No encontré ese lote en esa sucursal.' })
 
@@ -1004,6 +1011,9 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
         return text({ ok: false, error: `El lote ${batch.batchNumber} no está retenido.` })
 
       const remaining = Number(batch.remainingQuantity)
+      // D14: con el insumo en negativo (una venta por receta restó sin existencia), lo liberado paga primero esa deuda.
+      const deuda = Math.max(0, -Number(batch.rawMaterial.currentStock ?? 0))
+      const paraDeuda = Math.min(deuda, remaining)
       if (!confirm) {
         return text({
           ok: false,
@@ -1017,7 +1027,9 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
           },
           message: isQuarantine
             ? `Esto RETIENE el lote ${batch.batchNumber} de "${batch.rawMaterial.name}" y descuenta ${remaining} ${batch.unit} del disponible. Confirma con el operador; luego vuelve a llamar con confirm:true.`
-            : `Esto LIBERA el lote ${batch.batchNumber} de "${batch.rawMaterial.name}" y regresa ${remaining} ${batch.unit} al disponible (salvo que ya haya caducado, en cuyo caso queda como caducado y no regresa). Confirma con el operador; luego vuelve a llamar con confirm:true.`,
+            : paraDeuda > 0
+              ? `Esto LIBERA el lote ${batch.batchNumber} de "${batch.rawMaterial.name}" y regresa ${remaining} ${batch.unit}: ${paraDeuda} ${batch.unit} cubren lo que se vendió sin existencia (el insumo está en ${Number(batch.rawMaterial.currentStock)} ${batch.unit}) y ${remaining - paraDeuda} ${batch.unit} quedan disponibles (salvo que ya haya caducado, en cuyo caso queda como caducado y no regresa). Confirma con el operador; luego vuelve a llamar con confirm:true.`
+              : `Esto LIBERA el lote ${batch.batchNumber} de "${batch.rawMaterial.name}" y regresa ${remaining} ${batch.unit} al disponible (salvo que ya haya caducado, en cuyo caso queda como caducado y no regresa). Confirma con el operador; luego vuelve a llamar con confirm:true.`,
         })
       }
 
@@ -1032,11 +1044,15 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
           venueId,
           data: { lote: batch.batchNumber, insumo: batch.rawMaterial.name, motivo, remanente: remaining },
         })
+        // Al liberar, lo que de verdad quedó en el lote (D14: ya con la deuda pagada) y cuánto cubrió lo vendido sin existencia.
+        const regreso = !isQuarantine && (result.status === 'ACTIVE' || result.status === 'DEPLETED')
+        const disponible = regreso ? Number(result.remainingQuantity) : undefined
         return text({
           ok: true,
           lote: batch.batchNumber,
           insumo: batch.rawMaterial.name,
           estado: BATCH_STATUS_LABEL[result.status as keyof typeof BATCH_STATUS_LABEL] ?? result.status,
+          ...(regreso ? { disponible, cubrioDeuda: Math.max(0, remaining - (disponible ?? 0)) } : {}),
         })
       } catch (err) {
         return text({ ok: false, error: (err as Error).message })

@@ -7,6 +7,7 @@ import { areUnitsCompatible, convertUnit } from '../../utils/unitConversion'
 import { withSerializableRetry } from '../../utils/serializableRetry'
 import { retry, shouldRetryDbConnectionError } from '../../utils/retry'
 import { assertPostingFence, PostingFence } from '../inventory/postingFence'
+import logger from '../../config/logger'
 
 /** Un insumo que ya no está en el negocio (borrado, archivado o de otra sucursal). Se lee en el panel y en el POS. */
 export const INSUMO_NO_ENCONTRADO = 'No se encontró este insumo: pudo borrarse o archivarse. Actualiza la pantalla.'
@@ -71,8 +72,62 @@ function costoDelFaltante(faltante: Decimal, costPerUnit: Prisma.Decimal | null 
   const costo = new Decimal(costPerUnit ?? 0)
   if (!costo.isFinite() || costo.lessThanOrEqualTo(0)) return null
   const impacto = faltante.mul(costo).toDecimalPlaces(4)
-  if (impacto.greaterThan(COSTO_MAXIMO_DE_UN_MOVIMIENTO)) return null
+  if (impacto.greaterThan(COSTO_MAXIMO_DE_UN_MOVIMIENTO)) {
+    // No cabe en la columna y no puede tumbar la venta (con lote, el mismo monto ya truena hoy). Queda a la vista aquí: ese
+    // costo no llega al costo de ventas (`cogs.service`) hasta que alguien lo concilie.
+    logger.error('🚨 [Inventario] Costo del faltante fuera de rango: el movimiento sin lote se guarda sin costo', {
+      faltante: faltante.toString(),
+      costoUnitario: costo.toString(),
+      costo: impacto.toString(),
+    })
+    return null
+  }
   return impacto.neg()
+}
+
+/**
+ * D14: el movimiento SIN lote de lo que una venta restó sin existencia (el faltante), encadenado a `previousStock`
+ * (`newStock = previousStock − faltante`). Lo escriben el FIFO de la venta y la liquidación de los vales por área, para que
+ * el faltante salga igual por cualquier camino. Quien llama sube/baja `currentStock`.
+ */
+export async function escribirFaltanteSinLote(
+  tx: Prisma.TransactionClient,
+  args: {
+    venueId: string
+    rawMaterialId: string
+    unit: Unit
+    costPerUnit: Prisma.Decimal | null | undefined
+    faltante: Decimal
+    previousStock: Prisma.Decimal
+    type: RawMaterialMovementType
+    reason?: string
+    reference?: string
+    createdBy?: string
+    postingLineId?: string
+    wasteReportId?: string
+    createdAt?: Date
+  },
+) {
+  return tx.rawMaterialMovement.create({
+    data: {
+      rawMaterialId: args.rawMaterialId,
+      venueId: args.venueId,
+      batchId: null,
+      type: args.type,
+      quantity: args.faltante.neg(),
+      unit: args.unit,
+      previousStock: args.previousStock,
+      newStock: new Decimal(args.previousStock).sub(args.faltante),
+      costImpact: costoDelFaltante(args.faltante, args.costPerUnit),
+      reason: args.reason,
+      reference: args.reference,
+      createdBy: args.createdBy,
+      postingLineId: args.postingLineId ?? null,
+      wasteReportId: args.wasteReportId,
+      createdAt: args.createdAt,
+    },
+    include: { batch: { select: { batchNumber: true } } },
+  })
 }
 
 /**
@@ -651,37 +706,22 @@ export async function deductStockFIFOInTx(
   // último de los lotes, y el saldo cruza a negativo. Las entradas siguientes pagan esta deuda (`pagarDeudaAlEntrar`).
   if (result.remainingToAllocate.greaterThan(0)) {
     const faltante = result.remainingToAllocate
-    const previousStock = cumulativeStock
-    const newStock = previousStock.sub(faltante)
-    cumulativeStock = newStock
-
-    const movement = await tx.rawMaterialMovement.create({
-      data: {
-        rawMaterialId,
-        venueId,
-        batchId: null,
-        type: movementType,
-        quantity: faltante.neg(),
-        unit: rawMaterial.unit,
-        previousStock,
-        newStock,
-        costImpact: costoDelFaltante(faltante, rawMaterial.costPerUnit),
-        reason: metadata.reason,
-        reference: metadata.reference,
-        createdBy: metadata.createdBy,
-        postingLineId: metadata.postingLineId ?? null,
-        wasteReportId: metadata.wasteReportId,
-        createdAt: metadata.createdAt,
-      },
-      include: {
-        batch: {
-          select: {
-            batchNumber: true,
-          },
-        },
-      },
+    const movement = await escribirFaltanteSinLote(tx, {
+      venueId,
+      rawMaterialId,
+      unit: rawMaterial.unit,
+      costPerUnit: rawMaterial.costPerUnit,
+      faltante,
+      previousStock: cumulativeStock,
+      type: movementType,
+      reason: metadata.reason,
+      reference: metadata.reference,
+      createdBy: metadata.createdBy,
+      postingLineId: metadata.postingLineId,
+      wasteReportId: metadata.wasteReportId,
+      createdAt: metadata.createdAt,
     })
-
+    cumulativeStock = cumulativeStock.sub(faltante)
     movements.push(movement)
   }
 
