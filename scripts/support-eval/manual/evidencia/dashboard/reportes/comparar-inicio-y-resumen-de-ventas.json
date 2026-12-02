@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "ff661fd8eab7f0f7f1802ea014dbfa308dcb38c2",
+  "sourceRef": "3893bbad715343fb3df493a96b9b59b944abf052",
   "version": "main",
   "pasos": [
     {
@@ -61,8 +61,8 @@
     {
       "paso": 1,
       "archivo": "src/hooks/useDashboardData.ts",
-      "linea": 311,
-      "cita": "const ventas = ventasQuery.isError ? null : (ventasQuery.data?.ventas ?? null)"
+      "linea": 28,
+      "cita": "const ventas = q.isError ? null : (q.data?.ventas ?? null)"
     },
     {
       "paso": 1,

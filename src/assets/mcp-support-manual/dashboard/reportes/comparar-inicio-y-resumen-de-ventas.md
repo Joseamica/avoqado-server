@@ -9,7 +9,7 @@ requiredPermissions:
   - analytics:read
   - reports:read
 sourceRepo: avoqado-web-dashboard
-sourceRef: ff661fd8eab7f0f7f1802ea014dbfa308dcb38c2
+sourceRef: 3893bbad715343fb3df493a96b9b59b944abf052
 keywords:
   - no me cuadra
   - el panel y la app no cuadran
