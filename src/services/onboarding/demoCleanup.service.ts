@@ -515,11 +515,27 @@ export async function cleanDemoData(venueId: string, staffId?: string | null): P
 
       // 15. Delete demo Modifiers (FK to ModifierGroup)
       // hz:5fad4f26:D10: un grupo que se queda (lo adoptó «Combinar» al importar el menú) pierde aquí sus opciones de ejemplo.
-      const demoDeGruposQueSeQuedan = await tx.modifier.findMany({
-        where: { isDemo: true, active: true, group: { venueId, isDemo: false, active: true } },
-        select: { groupId: true, name: true },
-        take: TOPE_DE_OPCIONES_DEMO,
-      })
+      // Codex r1 #7: primero el candado de esos grupos (los que tienen opciones demo, también apagadas), en orden y el mismo que toma
+      // quien prende o apaga una opción (D8); luego se relee cuáles están prendidas. Así nadie las cambia entre la lectura y el borrado.
+      const gruposConDemo = [
+        ...new Set(
+          (
+            await tx.modifier.findMany({
+              where: { isDemo: true, group: { venueId, isDemo: false, active: true } },
+              select: { groupId: true },
+              take: TOPE_DE_OPCIONES_DEMO,
+            })
+          ).map(o => o.groupId),
+        ),
+      ].sort()
+      if (gruposConDemo.length) await tx.$queryRaw`SELECT id FROM "ModifierGroup" WHERE id = ANY(${gruposConDemo}) ORDER BY id FOR UPDATE`
+      const demoDeGruposQueSeQuedan = gruposConDemo.length
+        ? await tx.modifier.findMany({
+            where: { isDemo: true, active: true, groupId: { in: gruposConDemo } },
+            select: { groupId: true, name: true },
+            take: TOPE_DE_OPCIONES_DEMO,
+          })
+        : []
       const deletedModifiers = await tx.modifier.deleteMany({
         where: { isDemo: true, group: { venueId } },
       })
