@@ -83,6 +83,7 @@ import {
 import { assertVenueSalesEnabled } from '../venueSalesGuard'
 import { debeMarcarCocina, assertPreparationAuthoringAccess } from '../kds/kitchenDisplayStations'
 import { notasDeLasPartes } from '../kds/kdsModifierLabels'
+import { CODIGO_EXTRAS_FUERA_DE_REGLA, faltasDeLosExtrasDeLaVenta, mensajeDeExtrasFueraDeRegla } from '../menus/extrasDeLaVenta'
 import {
   armarComandasTrasCommit,
   cuentasDeComandasDeRenglones,
@@ -1366,6 +1367,21 @@ export async function createOrderWithItems(
     const foundIds = modifiers.map(modifier => modifier.id)
     const missingIds = allModifierIds.filter(id => !foundIds.includes(id))
     throw new BadRequestError(`Modifiers not found or do not belong to this venue: ${missingIds.join(', ')}`)
+  }
+
+  // hz:5fad4f26:D13: los límites de cada grupo de extras (máximo, obligatorio, tope por opción). La TPV crea la orden ANTES de cobrar
+  // (`CheckoutViewModel.cobrarEnLinea`): un 400 aquí no deja dinero cobrado y el carrito se queda en la terminal. Su venta sin red entra
+  // por /mobile, donde lo ya cobrado no se rechaza.
+  const faltasDeExtras = await faltasDeLosExtrasDeLaVenta(
+    prisma,
+    input.items.flatMap(item => {
+      const product = item.productId ? products.find(p => p.id === item.productId) : null
+      return product ? [{ productId: product.id, productName: product.name, modifierIds: item.modifierIds || [] }] : []
+    }),
+    modifiers,
+  )
+  if (faltasDeExtras.length > 0) {
+    throw new BadRequestError(mensajeDeExtrasFueraDeRegla(faltasDeExtras), CODIGO_EXTRAS_FUERA_DE_REGLA, { faltas: faltasDeExtras })
   }
 
   const discountIds = [

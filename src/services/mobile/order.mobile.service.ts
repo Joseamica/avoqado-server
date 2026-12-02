@@ -135,6 +135,7 @@ import {
   type CapturedPaymentChannel,
 } from '../shared/paymentShiftClaim'
 import { avisarVentaSinRed, type AvisoVentaSinRed, type DatosDelAviso } from './avisoDeVentaSinRed'
+import { CODIGO_EXTRAS_FUERA_DE_REGLA, faltasDeLosExtrasDeLaVenta, mensajeDeExtrasFueraDeRegla } from '../menus/extrasDeLaVenta'
 // La aritmética canónica del saldo: UNA sola definición de "cuánto se lleva
 // pagado y cuánto falta" para los cuatro caminos de cobro. Se extrajo de este
 // mismo archivo; volver a llamarla es lo que impide que se separen otra vez.
@@ -1188,8 +1189,18 @@ export async function buildOrderItemsData(
   db?: Prisma.TransactionClient,
   compAuthority?: Pick<CreateOrderInput, 'canCompItems' | 'performedBy' | 'aprobacionDelDescuento' | 'isOfflineReplay'>,
   /** D11: en una venta con vales no entra un descuento con tope de usos (`descuentoConTopeEnVales.ts`); `VALE` = área, `CAJA` = suelto. */
-  opciones?: { sinDescuentosConTope?: 'VALE' | 'CAJA' },
+  opciones?: {
+    sinDescuentosConTope?: 'VALE' | 'CAJA'
+    /**
+     * hz:5fad4f26:D13: los límites de cada grupo de extras del producto (`extrasDeLaVenta.ts`). `RECHAZAR` = 400 si no se cumplen (la
+     * venta en línea, que todavía no cobró); `REPORTAR` = la venta se arma igual y las faltas salen en `faltasDeExtras` (la cola sin red,
+     * que ya cobró). Sin la opción no se revisa (vales: otro trabajo).
+     */
+    extras?: 'RECHAZAR' | 'REPORTAR'
+  },
 ): Promise<{
+  /** D13: lo que no cumple los límites de los grupos de extras, en español; vacío si cumple o si no se pidió revisar. */
+  faltasDeExtras: string[]
   itemsData: any[]
   subtotal: number
   itemDiscountTotal: number
@@ -1264,6 +1275,22 @@ export async function buildOrderItemsData(
   const extrasQueNoEstan = [...new Set(allModifierIds)].filter(id => !modifiers.some(m => m.id === id))
   if (extrasQueNoEstan.length > 0) {
     throw new BadRequestError('Un extra de esta venta ya no existe en el catálogo', 'MODIFIER_NOT_FOUND', { modifierIds: extrasQueNoEstan })
+  }
+
+  // hz:5fad4f26:D13: los límites de cada grupo de extras del producto, con la misma lectura de extras de arriba.
+  const faltasDeExtras = opciones?.extras
+    ? await faltasDeLosExtrasDeLaVenta(
+        cliente,
+        productInputs.map(item => ({
+          productId: item.productId,
+          productName: products.find(p => p.id === item.productId)?.name ?? 'Producto',
+          modifierIds: item.modifierIds || [],
+        })),
+        modifiers,
+      )
+    : []
+  if (faltasDeExtras.length > 0 && opciones?.extras === 'RECHAZAR') {
+    throw new BadRequestError(mensajeDeExtrasFueraDeRegla(faltasDeExtras), CODIGO_EXTRAS_FUERA_DE_REGLA, { faltas: faltasDeExtras })
   }
 
   logger.info(`📱 [ORDER.MOBILE] Validated ${products.length} products, ${modifiers.length} modifiers, ${customInputs.length} custom items`)
@@ -1603,6 +1630,7 @@ export async function buildOrderItemsData(
     modifiers.map(modifier => [modifier.id, inventarioDelExtra(modifier)]),
   )
   return {
+    faltasDeExtras,
     itemsData,
     subtotal,
     itemDiscountTotal,
@@ -1695,6 +1723,8 @@ export interface VentaCalculada {
   total: number
   discounts: Array<{ id: string; [key: string]: any }>
   cambiosDePrecio: CambioDePrecio[]
+  /** hz:5fad4f26:D13: venta de la cola con extras fuera de las reglas del menú: se registró y pide aviso después del commit. */
+  avisoDeExtras?: DatosDelAviso
 }
 export interface TotalesDePromocion {
   subtotal: number
@@ -1982,6 +2012,7 @@ export async function crearVentaDeMostradorEnTx(
   // así que se salta cuando no hay líneas normales. Con `tx`, nunca `prisma`: una transacción no puede pedir una
   // segunda conexión (con el pool lleno esperaría hasta P2024). Su 409 revierte sin escribir nada.
   const {
+    faltasDeExtras,
     itemsData,
     subtotal,
     itemDiscountTotal: catalogDiscountTotal,
@@ -1991,8 +2022,11 @@ export async function crearVentaDeMostradorEnTx(
     ajustesDePrecio,
     motivosPorRenglon,
   } = itemsNormales.length > 0
-    ? await buildOrderItemsData(venueId, itemsNormales, undefined, precioMostrado, tx, input)
+    ? await buildOrderItemsData(venueId, itemsNormales, undefined, precioMostrado, tx, input, {
+        extras: enLaCola ? 'REPORTAR' : 'RECHAZAR',
+      })
     : {
+        faltasDeExtras: [] as string[],
         itemsData: [] as any[],
         subtotal: 0,
         itemDiscountTotal: 0,
@@ -2146,6 +2180,18 @@ export async function crearVentaDeMostradorEnTx(
     // El cupón sube sus contadores al canjearse (`finalizeCouponsForOrder`): aquí contaría dos veces.
     discounts: orderDiscount && !cupon ? [...discounts, orderDiscount] : discounts,
     cambiosDePrecio,
+    // D13: lo ya cobrado (la cola) no se rechaza por los extras: se registra y se avisa al dueño después del commit.
+    ...(faltasDeExtras.length > 0
+      ? {
+          avisoDeExtras: {
+            // Sin llave, la de la orden (la pone `terminarVentaDeMostrador`, que ya la conoce).
+            externalId: externalId ?? '',
+            terminalSerial: input.terminalSerialNumber ?? undefined,
+            staffId: input.performedBy ?? input.staffId ?? undefined,
+            faltas: faltasDeExtras,
+          },
+        }
+      : {}),
   }
   // 🔴 D19 (hz:e82938e1:D19, encargos 01765a y 5b78aa; Codex r3 #1): el uso de cada descuento de catálogo de la venta — por renglón, el
   // de la cuenta, el del cliente y la ETIQUETA del importe libre que manda ANDROID (`descuentoDeCatalogoId`), que antes nunca contaba —
@@ -2542,6 +2588,17 @@ export async function terminarVentaDeMostrador(venueId: string, creada: VentaDeM
   const { subtotal, discountDecimal, total } = creada.venta
   const { tipDecimal, promocionesUnicas } = prep
 
+  // hz:5fad4f26:D13: una venta de la cola con extras fuera de las reglas del menú se registró como se cobró; se avisa al dueño, sin
+  // esperar (`avisarVentaSinRed` nunca lanza). Una venta repetida (misma llave) no llega aquí.
+  const avisoDeExtras = creada.venta.avisoDeExtras
+  if (avisoDeExtras) {
+    void avisarVentaSinRed(venueId, 'EXTRAS_FUERA_DE_REGLA', {
+      ...avisoDeExtras,
+      externalId: avisoDeExtras.externalId || order.id,
+      orderId: order.id,
+    })
+  }
+
   logger.info(
     `✅ [ORDER.MOBILE] Order created | id=${order.id} | number=${order.orderNumber} | subtotal=${subtotal} | discount=${discountDecimal} | tip=${tipDecimal} | total=${total}`,
   )
@@ -2788,7 +2845,8 @@ export async function cotizarVentaDeMostrador(venueId: string, input: CreateOrde
     subtotal,
     itemDiscountTotal: catalogDiscountTotal,
     cambiosDePrecio,
-  } = await buildOrderItemsData(venueId, prep.itemsNormales, undefined, prep.precioMostrado, undefined, input)
+    // D13: la máquina no empieza a recibir efectivo por un carrito que la creación rechazaría por sus extras (la cotización es en línea).
+  } = await buildOrderItemsData(venueId, prep.itemsNormales, undefined, prep.precioMostrado, undefined, input, { extras: 'RECHAZAR' })
 
   // Las cortesías regalan el bruto de su renglón (mismo orden que el alta: productos y luego «Otro importe»).
   const inputsEnOrdenDeCreacion = [...prep.itemsNormales.filter(i => i.productId), ...prep.itemsNormales.filter(i => !i.productId)]

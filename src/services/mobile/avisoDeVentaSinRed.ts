@@ -19,6 +19,8 @@ import { logAction } from '@/services/dashboard/activity-log.service'
  *   permiso de cortesía, que llegó de la cola o de una app que no pide el PIN: se registró (rechazarla la perdería) y se avisa.
  * - `DESCUENTO_SIN_APROBACION` (D22): una venta de la cola (POS o terminal) con un % o fijo que «Requiere aprobación» entró sin ella
  *   (#428: lo cobrado ya ocurrió). La marca de la cola la manda el cliente, así que también avisa de quien la finge en línea.
+ * - `EXTRAS_FUERA_DE_REGLA` (hz:5fad4f26:D13): una venta de la cola (POS o terminal) con extras que ya no cumplen los límites del grupo
+ *   (máximo, obligatorio, tope por opción; el dueño cambió el menú mientras no había red). Se registró como se cobró y se avisa.
  *
  * Sólo para la cola de una terminal: `isOfflineReplay` y un token con serial de terminal (la cola de Android no lo trae).
  */
@@ -29,6 +31,7 @@ export type AvisoVentaSinRed =
   | 'TURNO_CERRADO'
   | 'DESCUENTO_SIN_PERMISO'
   | 'DESCUENTO_SIN_APROBACION'
+  | 'EXTRAS_FUERA_DE_REGLA'
 
 export interface DatosDelAviso {
   /** La llave de la venta (`externalId` de la orden = `idempotencyKey` del pago): con ella se deduplica. */
@@ -44,6 +47,8 @@ export interface DatosDelAviso {
   quien?: string
   horaDelAparato?: string
   llegada?: string
+  /** D13: las faltas de los extras, en español («Flautas»: «Salsas» permite elegir máximo 1 y la venta trae 2). */
+  faltas?: string[]
   /** Redondeo de efectivo: el ajuste y el efectivo que se quedó en el cajón por la venta (centavos). Sólo cuenta si el ajuste no es 0. */
   cashRoundingCents?: number
   cashRetainedCents?: number
@@ -99,6 +104,11 @@ const TEXTOS: Record<
     title: 'Un descuento que pide aprobación entró sin aprobación',
     message: `${deLaTerminal(d)} subió como venta hecha sin conexión una venta con ${(d.descuentos ?? []).map(x => `«${x.nombre}» (${MXN.format(x.importeCents / 100)})`).join(', ') || 'un descuento'}, que necesita la aprobación de un gerente, y entró sin la aprobación para no perder lo cobrado.${d.quien ? ` La subió ${d.quien}.` : ''} ${d.horaDelAparato ? `Según el aparato, se hizo el ${aLas(d.horaDelAparato, zona)}` : 'El aparato no mandó la hora en que se hizo'}${d.llegada ? `; llegó el ${aLas(d.llegada, zona)}` : ''}. Revísala con quien la subió: si no se hizo sin conexión, el descuento se puso sin permiso.`,
     priority: NotificationPriority.HIGH,
+  }),
+  EXTRAS_FUERA_DE_REGLA: d => ({
+    title: 'Una venta sin conexión trae extras fuera de las reglas del menú',
+    message: `${deLaTerminal(d)} subió una venta${porMonto(d)} que hizo sin conexión con extras que ya no cumplen las reglas del menú${(d.faltas ?? []).length ? `: ${(d.faltas ?? []).slice(0, 3).join('; ')}` : ''}. Se registró tal como se cobró para no perder la venta. Revisa la orden y, si cambiaste el menú, que la caja ya tenga el menú nuevo.`,
+    priority: NotificationPriority.NORMAL,
   }),
   TURNO_CERRADO: d => ({
     title: 'Llegó una venta de un turno ya cerrado',
@@ -168,6 +178,7 @@ async function avisarContandoFallas(venueId: string, aviso: AvisoVentaSinRed, da
         montoCents: data.montoCents ?? null,
         motivo: data.motivo ?? null,
         orderId: data.orderId ?? null,
+        ...(data.faltas?.length ? { faltas: data.faltas } : {}),
       },
     })
   }
