@@ -36,9 +36,13 @@ export function seleccionesPosibles(grupo: ReglaDelGrupo, opciones: readonly Opc
   return grupo.maxSelections != null ? Math.min(posibles, grupo.maxSelections) : posibles
 }
 
-/** Lo que la caja exige elegir: el mínimo, sólo si el grupo es obligatorio. PURA. */
+/**
+ * Lo que alguna caja exige elegir, la más estricta (Codex r1 de D8): un grupo obligatorio pide al menos 1 aunque su mínimo diga 0
+ * (el combo de ANDROID y WINDOWS, `ExtrasDelCombo.kt`), y la TPV aplica el mínimo aunque el grupo sea opcional
+ * (`ProductDetailSheet.kt`). PURA.
+ */
 export function minimoExigido(grupo: ReglaDelGrupo): number {
-  return grupo.required ? grupo.minSelections : 0
+  return grupo.required ? Math.max(1, grupo.minSelections) : grupo.minSelections
 }
 
 /** `null` si la caja puede cumplir el mínimo; si no, por qué, en español y con qué hacer. PURA. */
@@ -79,6 +83,37 @@ export function rechazoPorMinimo(
  * dos cambios a la vez (subir el mínimo y apagar una opción) no pueden pasar cada uno por su lado y dejar el grupo imposible.
  * `cambiar` describe el estado después, a partir del de antes. Lanza 400 con el motivo si lo empeora.
  */
+/** Más opciones que esto en un grupo no hay (la más grande medida es de decenas); el tope sólo acota la lectura. */
+const TOPE_DE_OPCIONES = 1000
+
+/** El grupo y sus opciones, bajo el candado de su fila (`FOR UPDATE`). `null` si no existe. */
+async function leerBajoCandado(tx: Prisma.TransactionClient, groupId: string) {
+  await tx.$queryRaw`SELECT id FROM "ModifierGroup" WHERE id = ${groupId} FOR UPDATE`
+  const grupo = await tx.modifierGroup.findUnique({
+    where: { id: groupId },
+    select: { name: true, required: true, allowMultiple: true, allowRepeat: true, minSelections: true, maxSelections: true },
+  })
+  if (!grupo) return null
+  const opciones =
+    (await tx.modifier.findMany({
+      where: { groupId },
+      select: { id: true, active: true, maxQuantity: true },
+      take: TOPE_DE_OPCIONES,
+    })) ?? []
+  return { grupo, opciones }
+}
+
+/**
+ * Para lo que escribe muchos grupos de un jalón (la importación de menú): el grupo, como QUEDÓ, tiene que poderse vender. Lanza
+ * 400 con su nombre si no.
+ */
+export async function exigirGrupoVendible(tx: Prisma.TransactionClient, groupId: string): Promise<void> {
+  const estado = await leerBajoCandado(tx, groupId)
+  if (!estado) return
+  const motivo = motivoDeMinimoInalcanzable(estado.grupo, estado.opciones)
+  if (motivo) throw new BadRequestError(`«${estado.grupo.name}»: ${motivo}`)
+}
+
 export async function revisarMinimoBajoCandado(
   tx: Prisma.TransactionClient,
   groupId: string,
@@ -87,14 +122,8 @@ export async function revisarMinimoBajoCandado(
     opciones: readonly OpcionDelGrupo[]
   },
 ): Promise<void> {
-  await tx.$queryRaw`SELECT id FROM "ModifierGroup" WHERE id = ${groupId} FOR UPDATE`
-  const grupo = await tx.modifierGroup.findUnique({
-    where: { id: groupId },
-    select: { required: true, allowMultiple: true, allowRepeat: true, minSelections: true, maxSelections: true },
-  })
-  if (!grupo) return
-  const opciones = (await tx.modifier.findMany({ where: { groupId }, select: { id: true, active: true, maxQuantity: true } })) ?? []
-  const antes = { grupo, opciones }
+  const antes = await leerBajoCandado(tx, groupId)
+  if (!antes) return
   const motivo = rechazoPorMinimo(antes, cambiar(antes))
   if (motivo) throw new BadRequestError(motivo)
 }

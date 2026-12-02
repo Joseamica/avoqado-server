@@ -47,8 +47,14 @@ describe('D8 · cuántas veces se puede elegir en la caja', () => {
     expect(motivoDeMinimoInalcanzable(regla({ minSelections: 2, allowRepeat: true }), [op()])).toBeNull()
   })
 
-  it('un grupo opcional nunca traba la venta, tenga el mínimo que tenga', () => {
-    expect(motivoDeMinimoInalcanzable(regla({ required: false, minSelections: 5 }), [])).toBeNull()
+  it('un grupo opcional sin mínimo nunca traba la venta', () => {
+    expect(motivoDeMinimoInalcanzable(regla({ required: false, minSelections: 0 }), [])).toBeNull()
+  })
+
+  it('la TPV aplica el mínimo aunque el grupo sea opcional, y el combo pide 1 a un obligatorio con mínimo 0 (Codex r1)', () => {
+    expect(motivoDeMinimoInalcanzable(regla({ required: false, minSelections: 2 }), [op()])).not.toBeNull()
+    expect(motivoDeMinimoInalcanzable(regla({ required: true, minSelections: 0 }), [op(false)])).not.toBeNull()
+    expect(motivoDeMinimoInalcanzable(regla({ required: true, minSelections: 0 }), [op()])).toBeNull()
   })
 
   it('obligatorio sin ninguna opción activa: lo dice así', () => {

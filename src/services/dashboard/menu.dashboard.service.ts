@@ -28,7 +28,7 @@ import {
 import AppError, { NotFoundError, BadRequestError } from '../../errors/AppError'
 import { generateSlug } from '../../utils/slugify'
 import { MENSAJE_PADRE_FUERA_DEL_NEGOCIO, padreEsDelNegocio } from '../menus/padreDeCategoria'
-import { motivoDeMinimoInalcanzable, revisarMinimoBajoCandado, type ReglaDelGrupo } from '../menus/minimoDelGrupo'
+import { exigirGrupoVendible, motivoDeMinimoInalcanzable, revisarMinimoBajoCandado, type ReglaDelGrupo } from '../menus/minimoDelGrupo'
 import { deleteFileFromStorage, estaEnLaCarpetaDelNegocio } from '../storage.service'
 import logger from '../../config/logger'
 import socketManager from '../../communication/sockets'
@@ -1381,6 +1381,9 @@ export async function deleteModifierGroup(venueId: string, modifierGroupId: stri
   // ventas (su FK sólo pide `KEY SHARE`). Si no, un enlace que una edición recrea a media operación se quedaría en un grupo archivado.
   await prisma.$transaction(async tx => {
     await tx.$queryRaw`SELECT id FROM "Venue" WHERE id = ${venueId} FOR NO KEY UPDATE`
+    // hz:5fad4f26:D8 (Codex r1): la fila del grupo ANTES que sus opciones, en el mismo orden que quien apaga una opción; si no, las
+    // dos transacciones pueden quedar esperándose.
+    await tx.$queryRaw`SELECT id FROM "ModifierGroup" WHERE id = ${modifierGroupId} FOR UPDATE`
     await tx.productGroupModifierGroup.deleteMany({ where: { modifierGroupId } })
     await tx.productModifierGroup.deleteMany({ where: { groupId: modifierGroupId } })
     await tx.modifier.updateMany({ where: { groupId: modifierGroupId }, data: { active: false } })
@@ -2468,6 +2471,8 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
       // extra ya no lo destruye, así que un grupo puede tener dos con el mismo nombre (el quitado y el vigente), y buscarlos todavía
       // prendidos deja que gane el vigente. Crece con el archivo, no con el catálogo.
       const extrasDelArchivo = new Set<string>()
+      // hz:5fad4f26:D8: los grupos cuyas reglas puso el archivo (nuevos, o reusados en «reemplazar»); se revisan al final.
+      const gruposConReglasDelArchivo = new Set<string>()
       const grupoDeFamilia = new Map<string, boolean>() // sólo de los grupos que trae el archivo
       if (data.mode === 'replace') {
         // Codex #8: the ARCHIVED families the file brings back (an archived variant of theirs is in it). Under the Venue fence
@@ -2754,6 +2759,7 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
                   },
                 })
                 modifierGroupsCreated++
+                gruposConReglasDelArchivo.add(modifierGroup.id)
               } else if (data.mode === 'replace') {
                 // Plan 5 (P5-R15): in replace the file is the truth. A reused group (replace archived it above) keeps its id and
                 // references, and takes the file's selection rules and comes back ON. It counts as created, as when it was deleted.
@@ -2769,6 +2775,7 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
                     ...(modifierGroup.isDemo ? { isDemo: false } : {}), // Codex C5-2: adopted by the file
                   },
                 })
+                gruposConReglasDelArchivo.add(modifierGroup.id)
               } else if (!modifierGroup.active || modifierGroup.isDemo) {
                 // Merge keeps today's behaviour (an existing group is not overwritten); it only turns back ON one that was off, and
                 // (Codex C5-2) a demo one the file adopts stops being demo, or converting the venue would delete it with its links.
@@ -2846,6 +2853,10 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
           data: { active: false },
         })
       }
+
+      // hz:5fad4f26:D8: un grupo cuyas reglas puso el archivo tiene que poderse vender con las opciones con que quedó (en
+      // «reemplazar», ya sin las que el archivo no trae). Si no, se deshace TODA la importación (400) y el motivo nombra el grupo.
+      for (const groupId of gruposConReglasDelArchivo) await exigirGrupoVendible(tx, groupId)
 
       // Variantes (V8), segunda pasada, por llave en el orden del archivo: se vuelve a revisar cada familia contra la base de ahora
       // (las filas sueltas de este mismo archivo ya se escribieron) y se escribe lo que entra. En «reemplazar», cualquier rechazo

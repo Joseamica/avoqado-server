@@ -1044,7 +1044,10 @@ export function registerMenuTools(server: McpServer, scope: McpScope) {
         { grupo: reglaAntes, opciones: opcionesAntes },
         {
           grupo: { ...reglaAntes, allowRepeat: repetirFinal },
-          opciones: group.modifiers.map(m => ({ active: true, maxQuantity: topes.find(t => t.id === m.id)?.to ?? m.maxQuantity })),
+          opciones: group.modifiers.map(m => {
+            const tope = topes.find(t => t.id === m.id)
+            return { active: true, maxQuantity: tope ? tope.to : m.maxQuantity } // `null` = quitarle el tope, no «se queda igual»
+          }),
         },
       )
       if (motivoDelMinimo) return text({ ok: false, error: motivoDelMinimo })
@@ -1078,8 +1081,15 @@ export function registerMenuTools(server: McpServer, scope: McpScope) {
         })
       }
       try {
-        if (allowRepeat !== undefined && allowRepeat !== group.allowRepeat) await updateModifierGroup(venueId, group.id, { allowRepeat })
-        for (const t of topes.filter(x => x.from !== x.to)) await updateModifier(venueId, group.id, t.id, { maxQuantity: t.to })
+        // hz:5fad4f26:D8 (Codex r1): el servicio revisa cada paso. Primero lo que deja elegir MÁS (prender «repetir», subir o quitar
+        // topes) y luego lo que deja elegir menos: como el estado final ya pasó la revisión de arriba, ningún paso intermedio la falla.
+        const mas = (t: { from: number | null; to: number | null }) => t.to == null || (t.from != null && t.to > t.from)
+        const cambiados = topes.filter(x => x.from !== x.to)
+        const cambiaRepetir = allowRepeat !== undefined && allowRepeat !== group.allowRepeat
+        if (cambiaRepetir && allowRepeat) await updateModifierGroup(venueId, group.id, { allowRepeat })
+        for (const t of cambiados.filter(mas)) await updateModifier(venueId, group.id, t.id, { maxQuantity: t.to })
+        if (cambiaRepetir && !allowRepeat) await updateModifierGroup(venueId, group.id, { allowRepeat })
+        for (const t of cambiados.filter(t => !mas(t))) await updateModifier(venueId, group.id, t.id, { maxQuantity: t.to })
         await auditMcpWrite(scope, {
           action: 'MODIFIER_GROUP_REPEAT_SET',
           entity: 'ModifierGroup',
