@@ -28,7 +28,7 @@ import {
 import AppError, { NotFoundError, BadRequestError } from '../../errors/AppError'
 import { generateSlug } from '../../utils/slugify'
 import { MENSAJE_PADRE_FUERA_DEL_NEGOCIO, padreEsDelNegocio } from '../menus/padreDeCategoria'
-import { resolverAreaDeReportes } from '../menus/areaDeReportes'
+import { guardarAreaDeReportes } from '../menus/areaDeReportes'
 import { deleteFileFromStorage, estaEnLaCarpetaDelNegocio } from '../storage.service'
 import logger from '../../config/logger'
 import socketManager from '../../communication/sockets'
@@ -113,6 +113,21 @@ function rechazoDelEscritorUnico(e: unknown): never {
   throw e
 }
 
+export const MENSAJE_MENU_FUERA_DEL_NEGOCIO = 'No encontramos alguno de los menús en este negocio. Vuelve a elegirlos.'
+
+/**
+ * Los menús a los que se asigna una categoría tienen que ser de ESTE negocio (hz:5fad4f26:D1, auditoría): antes se escribían
+ * sólo por id, y una categoría podía quedar colgada del menú de otro negocio. El aviso es el mismo exista o no el menú en otro
+ * lado: no se confirma que un id ajeno existe. Se revisa ANTES de escribir nada.
+ */
+async function exigirMenusDelNegocio(venueId: string, menus: ReadonlyArray<{ value: string }> | undefined): Promise<string[]> {
+  const menuIds = [...new Set((menus ?? []).map(m => m.value))]
+  if (menuIds.length === 0) return menuIds
+  const propios = await prisma.menu.count({ where: { id: { in: menuIds }, venueId } })
+  if (propios !== menuIds.length) throw new BadRequestError(MENSAJE_MENU_FUERA_DEL_NEGOCIO)
+  return menuIds
+}
+
 export async function createMenuCategory(venueId: string, data: CreateMenuCategoryDto): Promise<MenuCategory> {
   // Variantes (A9): mover una talla a otra categoría se hace desde su padre; se rechaza ANTES de crear la categoría.
   await assertNoGroupedProducts(
@@ -121,6 +136,7 @@ export async function createMenuCategory(venueId: string, data: CreateMenuCatego
     (data.avoqadoProducts ?? []).map((p: { value: string }) => p.value),
     'la categoría',
   )
+  const menuIds = await exigirMenusDelNegocio(venueId, data.avoqadoMenus)
   const slug = generateSlug(data.name)
 
   const existingCategory = await prisma.menuCategory.findUnique({
@@ -139,8 +155,6 @@ export async function createMenuCategory(venueId: string, data: CreateMenuCatego
     throw new BadRequestError(`Ya existe una categoría con el nombre '${data.name}' en este establecimiento.`)
   }
   const reusar = existingCategory?.deletedAt ? existingCategory : await eliminadaConEseNombre(venueId, data.name)
-  // Área para reportes (hz:5fad4f26:D1): el panel no la pide en el alta; llega por la API o el MCP. Se reusa la equivalente.
-  const reportArea = await resolverAreaDeReportes(venueId, data.reportArea, reusar?.id)
 
   const createData: Prisma.MenuCategoryCreateInput = {
     // Explicitly map fields from DTO to ensure type safety and avoid passing unwanted properties
@@ -159,7 +173,6 @@ export async function createMenuCategory(venueId: string, data: CreateMenuCatego
     // Campos fiscales SAT (CFDI 4.0) — defaults para productos de la categoría
     ...(data.defaultSatProductKey !== undefined && { defaultSatProductKey: data.defaultSatProductKey }),
     ...(data.defaultSatUnitKey !== undefined && { defaultSatUnitKey: data.defaultSatUnitKey }),
-    ...(reportArea !== null && { reportArea }),
   }
 
   if (data.parentId) {
@@ -200,7 +213,7 @@ export async function createMenuCategory(venueId: string, data: CreateMenuCatego
   const conValor = (v: unknown) => v !== undefined && v !== null && v !== ''
   const dias = Array.isArray(createData.availableDays) ? (createData.availableDays as string[]) : []
   const horarioCompleto = conValor(createData.availableFrom) && conValor(createData.availableUntil)
-  const menuAssignments = (data.avoqadoMenus ?? []).map(menu => ({ menuId: menu.value }))
+  const menuAssignments = menuIds.map(menuId => ({ menuId }))
   const productIds = (data.avoqadoProducts ?? []).map(product => product.value)
   // Menús y productos de la categoría (alta nueva, o dentro de la transacción del reuso).
   const asignar = async (db: Prisma.TransactionClient, categoryId: string) => {
@@ -242,8 +255,6 @@ export async function createMenuCategory(venueId: string, data: CreateMenuCatego
               ...(dias.length > 0 && { availableDays: { set: dias } }),
               ...(createData.parent ? { parent: createData.parent } : {}),
               ...(createData.printStation ? { printStation: createData.printStation } : {}),
-              // Sólo si el alta trae área: sin mandarla, la reusada conserva la que tenía (como su clave SAT o su horario).
-              ...(reportArea !== null && { reportArea }),
             },
           })
           // Sus menús son los que eligió el alta, como al editarla (una asignación que se coló tras el «Eliminar» no estorba).
@@ -261,6 +272,11 @@ export async function createMenuCategory(venueId: string, data: CreateMenuCatego
     : await prisma.menuCategory.create({ data: createData })
 
   if (!reusar) await asignar(prisma, category.id)
+
+  // Área para reportes (hz:5fad4f26:D1): el panel no la pide en el alta; llega por la API o el MCP. Paso propio, con su candado
+  // por negocio, y sólo si viene en el cuerpo: `null` o vacío la QUITAN (también a una categoría restaurada, que sin mandarla
+  // conserva la que tenía, como su clave SAT o su horario).
+  if (data.reportArea !== undefined) category.reportArea = await guardarAreaDeReportes(venueId, category.id, data.reportArea)
 
   // 🔌 REAL-TIME: Broadcast category creation via Socket.IO
   const broadcastingService = socketManager.getBroadcastingService()
@@ -365,6 +381,7 @@ export async function updateMenuCategory(venueId: string, categoryId: string, da
   if (!category) {
     throw new NotFoundError(`Menu category with ID ${categoryId} not found in venue ${venueId}.`)
   }
+  const menuIds = await exigirMenusDelNegocio(venueId, data.avoqadoMenus)
 
   const updateData: Prisma.MenuCategoryUpdateInput = {}
 
@@ -417,10 +434,6 @@ export async function updateMenuCategory(venueId: string, categoryId: string, da
   if ('defaultSatProductKey' in data) updateData.defaultSatProductKey = data.defaultSatProductKey ?? null
   if ('defaultSatUnitKey' in data) updateData.defaultSatUnitKey = data.defaultSatUnitKey ?? null
 
-  // Área para reportes (hz:5fad4f26:D1): sólo si viene en el cuerpo. Vacía o null la quita; con texto, se reusa la equivalente
-  // que el negocio ya tenga («panaderia» guarda «Panadería»).
-  if (data.reportArea !== undefined) updateData.reportArea = await resolverAreaDeReportes(venueId, data.reportArea, categoryId)
-
   // Estación de impresión (ruteo de comandas) — relation field, not a raw scalar
   // (MenuCategoryUpdateInput is the "checked" Prisma input, so the FK must be set
   // via the relation object, same as `parent` below).
@@ -447,26 +460,13 @@ export async function updateMenuCategory(venueId: string, categoryId: string, da
     // Prisma treats undefined as 'do not update'.
   }
 
-  // Handle avoqadoMenus (Menu Assignments)
+  // Menús de la categoría: por DIFERENCIA (hz:5fad4f26:D1, auditoría). Antes se borraban TODAS sus asignaciones y se recreaban
+  // con orden 0, así que cualquier guardado de la ficha (renombrarla, ponerle área) la movía dentro de sus menús. Ahora sólo se
+  // quitan las de menús que ya no vienen y sólo se crean las nuevas: las que siguen conservan su lugar.
   if (data.avoqadoMenus) {
-    // 1. Delete existing assignments for this category
-    // Note: We don't delete assignments by ID, but by categoryId relationship
-    // However, menuCategoryAssignment is Many-to-Many.
-    // We want to set which menus this category belongs to.
-    await prisma.menuCategoryAssignment.deleteMany({
-      where: { categoryId },
-    })
-
-    // 2. Create new assignments
-    if (data.avoqadoMenus.length > 0) {
-      const menuAssignments = data.avoqadoMenus.map(menu => ({
-        menuId: menu.value,
-        categoryId: categoryId,
-      }))
-
-      await prisma.menuCategoryAssignment.createMany({
-        data: menuAssignments,
-      })
+    await prisma.menuCategoryAssignment.deleteMany({ where: { categoryId, menuId: { notIn: menuIds } } })
+    if (menuIds.length > 0) {
+      await prisma.menuCategoryAssignment.createMany({ data: menuIds.map(menuId => ({ menuId, categoryId })), skipDuplicates: true })
     }
   }
 
@@ -499,6 +499,11 @@ export async function updateMenuCategory(venueId: string, categoryId: string, da
       if ((e as any)?.code === 'P2025') throw new NotFoundError(`Menu category with ID ${categoryId} not found in venue ${venueId}.`)
       throw e
     })
+
+  // Área para reportes (hz:5fad4f26:D1): paso propio DESPUÉS de la escritura principal, con su candado por negocio, y sólo si
+  // viene en el cuerpo. Vacía o null la quita; con texto se reusa la equivalente que el negocio ya tenga («panaderia» guarda
+  // «Panadería»). Un guardado que no la manda no la toca.
+  if (data.reportArea !== undefined) updatedCategory.reportArea = await guardarAreaDeReportes(venueId, categoryId, data.reportArea)
 
   // 🔌 REAL-TIME: Broadcast category update via Socket.IO
   const broadcastingService = socketManager.getBroadcastingService()
@@ -538,7 +543,7 @@ export async function updateMenuCategory(venueId: string, categoryId: string, da
     data: {
       name: updatedCategory.name,
       // Sólo cuando el área cambió: de cuál a cuál (null = sin área).
-      ...('reportArea' in updateData && updatedCategory.reportArea !== category.reportArea
+      ...(data.reportArea !== undefined && updatedCategory.reportArea !== category.reportArea
         ? { reportArea: { from: category.reportArea, to: updatedCategory.reportArea } }
         : {}),
     },

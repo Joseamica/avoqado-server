@@ -2632,11 +2632,16 @@ describe('T-F13: no appended line and no partial section: the draft, the whole g
 
   // Codex P1 (codex-tf12, finding 1): «Importante» appended line 16 of the categories guide («Si sigue ahí, revisa que no tenga
   // productos…»), which belongs to DELETING a category and whose condition is line 15, to an answer about EDITING one.
-  it('Codex repro 1: line 16 of the categories guide on an «editar» question sends the whole guide, with line 15 before it', async () => {
+  // hz:5fad4f26:D1 (1-dic): the guide grew (the reporting area) and its «Eliminar» bullet now says what the panel shows today, so
+  // the two lines are found by their text instead of by a fixed number. Same repro: the line that depends on «Eliminar» (what to do),
+  // right after its condition (the delete was rejected), on a question about EDITING.
+  it('Codex repro 1: the line that depends on «Eliminar» in the categories guide, on an «editar» question, sends the whole guide with its condition before it', async () => {
     const cat = real('dashboard/menu/crear-o-editar-categoria')
     const lines = numberedGuide(cat.body).lines
-    expect(lines[15]).toBe('Si sigue ahí, revisa que no tenga productos (muévelos o bórralos antes) y que tengas permiso para borrar.')
-    expect(lines[14]).toMatch(/^Si tocas \*Eliminar\*, confirmas y la categoría sigue en pantalla/)
+    const condition = lines.findIndex(l => l.startsWith('Si tocas *Eliminar* y no se borra, sale el aviso'))
+    expect(condition).toBeGreaterThan(0)
+    const dependent = condition + 1
+    expect(lines[dependent]).toBe('Muévelos o elimínalos antes y vuelve a intentarlo.')
     const edit: SupportDraft = {
       covered: true,
       intro: null,
@@ -2650,18 +2655,19 @@ describe('T-F13: no appended line and no partial section: the draft, the whole g
       ],
     }
     expect(reason(edit, [cat])).toBe('ok')
-    // the judge's line as Codex gave it (in T-F12 with its first words, «Si sigue ahí, revisa»: they matched, and it was appended)
-    const m16 = missingAt(cat, 16)
-    expect(hybridDraftOutcome(edit, [cat], true, [m16])).toEqual({ reply: 'literal', fallback: 'judge-rejected' })
-    expect(judgeMissingSignal(edit, [cat], [m16])).toBe(true)
-    const { client } = fakeClient({ supported: true, missing: [{ guideId: cat.id, line: 16 }] })
+    // the judge's line as Codex gave it (in T-F12 with its first words, «Si sigue ahí, revisa»: they matched, and it was appended).
+    // The judge numbers the lines from 1.
+    const missing = missingAt(cat, dependent + 1)
+    expect(hybridDraftOutcome(edit, [cat], true, [missing])).toEqual({ reply: 'literal', fallback: 'judge-rejected' })
+    expect(judgeMissingSignal(edit, [cat], [missing])).toBe(true)
+    const { client } = fakeClient({ supported: true, missing: [{ guideId: cat.id, line: dependent + 1 }] })
     const verdict = await judgeSupportDraft(client, { question: '¿Cómo edito una categoría?', draft: edit, guides: [cat] }, pricing)
     expect(hybridDraftOutcome(edit, [cat], verdict.supported, verdict.missing)).toEqual({ reply: 'literal', fallback: 'judge-rejected' })
     const text = hybridFallback({ reply: 'literal' }, [cat]).compose(null)
     expect(text).toBe(literalSupportAnswer([cat], null))
     expect(text).toContain(wholeGuide(cat.body))
-    // line 16 goes right after its own condition, line 15 (deleting a category), as the guide has it
-    expect(text).toContain(`${lines[14]} ${lines[15]}`)
+    // the dependent line goes right after its own condition (deleting a category), as the guide has it
+    expect(text).toContain(`${lines[condition]} ${lines[dependent]}`)
     expect(text).not.toContain('Importante:')
   })
 

@@ -105,10 +105,12 @@ const RESPUESTA_DE_SIEMPRE = {
   totals: { itemsSold: 36, unitsSold: 68, grossSales: 1775, discounts: 50, netSales: 1725 },
 }
 
-const CATEGORIAS_CON_AREA = [
-  { name: 'Bizcochero', reportArea: 'Panadería', deletedAt: null },
-  { name: 'Francesero', reportArea: 'Panadería', deletedAt: null },
-  { name: 'Bebidas calientes', reportArea: 'Cafetería', deletedAt: null },
+/** Las categorías del negocio, con y sin área. El nombre es el EXACTO con que salen en el reporte. */
+const CATEGORIAS_DEL_NEGOCIO = [
+  { name: 'BIZCOCHERO', reportArea: 'Panadería', deletedAt: null },
+  { name: 'FRANCESERO', reportArea: 'Panadería', deletedAt: null },
+  { name: 'BEBIDAS CALIENTES', reportArea: 'Cafetería', deletedAt: null },
+  { name: 'SOUVENIRS', reportArea: null, deletedAt: null },
 ]
 
 beforeEach(() => {
@@ -131,14 +133,20 @@ describe('sin ninguna área en el negocio', () => {
 
     expect(prismaMock.$queryRawUnsafe).toHaveBeenCalledTimes(1)
     expect(prismaMock.menuCategory.findMany).toHaveBeenCalledTimes(1)
-    expect(prismaMock.menuCategory.findMany.mock.calls[0][0].where).toEqual({ venueId: VENUE, reportArea: { not: null } })
+    expect(prismaMock.menuCategory.findMany.mock.calls[0][0].where).toEqual({ venueId: VENUE })
+  })
+
+  it('con categorías pero ninguna con área (todas en null) también es la respuesta de siempre', async () => {
+    prismaMock.menuCategory.findMany.mockResolvedValue(CATEGORIAS_DEL_NEGOCIO.map(c => ({ ...c, reportArea: null })))
+
+    expect(await getSalesByItem(VENUE, { ...RANGE, groupBy: 'category' })).toStrictEqual(RESPUESTA_DE_SIEMPRE)
   })
 })
 
 describe('con áreas', () => {
-  beforeEach(() => prismaMock.menuCategory.findMany.mockResolvedValue(CATEGORIAS_CON_AREA))
+  beforeEach(() => prismaMock.menuCategory.findMany.mockResolvedValue(CATEGORIAS_DEL_NEGOCIO))
 
-  it('cada renglón trae el área de su categoría (null = sin área), ligada por nombre', async () => {
+  it('cada renglón trae el área de su categoría (null = sin área), ligada por su nombre exacto', async () => {
     const report = await getSalesByItem(VENUE, { ...RANGE, groupBy: 'category' })
 
     expect(report.items.map(i => [i.productName, i.reportArea])).toEqual([
@@ -147,6 +155,36 @@ describe('con áreas', () => {
       ['FRANCESERO', 'Panadería'],
       ['Sin categorizar', null],
     ])
+  })
+
+  it('🔴 el nombre se liga EXACTO: con otras mayúsculas o acentos es otro renglón y no hereda el área', async () => {
+    prismaMock.menuCategory.findMany.mockResolvedValue([
+      { name: 'Bizcochero', reportArea: 'Panadería', deletedAt: null },
+      { name: 'Francesero', reportArea: 'Panadería', deletedAt: null },
+      { name: 'BEBIDAS CALIENTES', reportArea: 'Cafetería', deletedAt: null },
+    ])
+    const report = await getSalesByItem(VENUE, { ...RANGE, groupBy: 'category' })
+
+    expect(report.items.map(i => [i.productName, i.reportArea])).toEqual([
+      ['BEBIDAS CALIENTES', 'Cafetería'],
+      ['BIZCOCHERO', null],
+      ['FRANCESERO', null],
+      ['Sin categorizar', null],
+    ])
+  })
+
+  it('🔴 una categoría vigente SIN área le gana a una eliminada del mismo nombre que sí tenía', async () => {
+    prismaMock.menuCategory.findMany.mockResolvedValue([
+      { name: 'BIZCOCHERO', reportArea: 'Panadería', deletedAt: new Date('2026-11-19') },
+      { name: 'BIZCOCHERO', reportArea: null, deletedAt: null },
+      { name: 'FRANCESERO', reportArea: 'Panadería', deletedAt: null },
+    ])
+    const report = await getSalesByItem(VENUE, { ...RANGE, groupBy: 'category' })
+
+    expect(Object.fromEntries(report.items.map(i => [i.productName, i.reportArea]))).toMatchObject({
+      BIZCOCHERO: null,
+      FRANCESERO: 'Panadería',
+    })
   })
 
   it('NINGÚN número se mueve: quitando el área, la respuesta es la de siempre', async () => {

@@ -77,9 +77,20 @@ describe('create_category', () => {
     expect(out).toEqual({ ok: true, category: { id: 'cat-2', name: 'Bizcochero', reportArea: 'Panadería' } })
     expect(mockAudit.mock.calls[0][1].data).toEqual({ name: 'Bizcochero', reportArea: 'Panadería' })
   })
-  it('reportArea es opcional en el esquema y tiene tope de 40', () => {
+  it.each([[null], ['']])(
+    'con reportArea %p explícito lo pasa TAL CUAL: es la forma de dejarla sin área (también al restaurar)',
+    async valor => {
+      mockCat.mockResolvedValueOnce({ id: 'cat-3', name: 'Roscas', reportArea: null })
+      const args = z.object(shapes.get('create_category')!).parse({ venueId: 'v1', name: 'Roscas', reportArea: valor })
+      const out = parse(await call('create_category', args))
+      expect(mockCat).toHaveBeenCalledWith('v1', { name: 'Roscas', reportArea: valor })
+      expect(out).toEqual({ ok: true, category: { id: 'cat-3', name: 'Roscas' } })
+    },
+  )
+  it('reportArea es opcional en el esquema, acepta null y tiene tope de 40', () => {
     const esquema = z.object(shapes.get('create_category')!)
     expect(esquema.safeParse({ venueId: 'v1', name: 'X' }).success).toBe(true)
+    expect(esquema.safeParse({ venueId: 'v1', name: 'X', reportArea: null }).success).toBe(true)
     expect(esquema.safeParse({ venueId: 'v1', name: 'X', reportArea: 'x'.repeat(41) }).success).toBe(false)
   })
 })

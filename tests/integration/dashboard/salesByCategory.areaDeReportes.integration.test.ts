@@ -1,13 +1,18 @@
 /**
  * Área de reportes en «Ventas por categoría» (hz:5fad4f26:D1, founder 1-dic-2026) contra Postgres REAL: un mock devolvería lo que
- * se le diga y no probaría que la columna existe (la migración), que el reuso de áreas lee de la base ni que el reporte no mueve
- * un centavo.
+ * se le diga y no probaría que la columna existe (la migración), que el reuso de áreas lee de la base, que el reporte no mueve
+ * un centavo ni que dos guardados simultáneos esperan su turno (el candado por negocio) y terminan en UNA sola área.
  *
  * npx jest --selectProjects=integration --runInBand --runTestsByPath tests/integration/dashboard/salesByCategory.areaDeReportes.integration.test.ts
  */
 import prisma from '@/utils/prismaClient'
 import { getSalesByItem } from '@/services/dashboard/sales-by-item.dashboard.service'
-import { createMenuCategory, updateMenuCategory } from '@/services/dashboard/menu.dashboard.service'
+import {
+  MENSAJE_MENU_FUERA_DEL_NEGOCIO,
+  createMenuCategory,
+  deleteMenuCategory,
+  updateMenuCategory,
+} from '@/services/dashboard/menu.dashboard.service'
 import { areasDelNegocio } from '@/services/menus/areaDeReportes'
 import { crearNegocio, NegocioDePrueba } from '../product-variants/fixtures'
 
@@ -154,5 +159,138 @@ describe('área de reportes: guardar en la categoría y leer en «Ventas por cat
     const nueva = await createMenuCategory(n.venueId, { name: `Pastelería ${Date.now()}`, reportArea: 'PANADERÍA' })
 
     expect(nueva.reportArea).toBe('Panadería')
+  })
+
+  it('🔴 el renglón se liga por el nombre EXACTO: una categoría vigente sin área le gana a una eliminada del mismo nombre', async () => {
+    // La categoría «Bebidas …» (con ventas) se elimina con su área puesta y se crea otra con el MISMO nombre, sin área:
+    // la eliminada se reusa (misma fila), y pedirla sin área (`null`) se la quita.
+    await updateMenuCategory(n.venueId, bebidas, { reportArea: 'Cafetería' })
+    expect(Object.fromEntries((await getSalesByItem(n.venueId, RANGO)).items.map(i => [i.productName, i.reportArea]))).toMatchObject({
+      [nombre[bebidas]]: 'Cafetería',
+    })
+    await prisma.product.updateMany({ where: { venueId: n.venueId, categoryId: bebidas }, data: { deletedAt: new Date() } })
+    await deleteMenuCategory(n.venueId, bebidas)
+    // Eliminada, conserva su área: sus ventas de antes siguen saliendo bajo «Cafetería».
+    expect(Object.fromEntries((await getSalesByItem(n.venueId, RANGO)).items.map(i => [i.productName, i.reportArea]))).toMatchObject({
+      [nombre[bebidas]]: 'Cafetería',
+    })
+
+    // Restaurarla SIN mandar el área la conserva; con `null` explícito se la quita (antes volvía con el área vieja).
+    const conservada = await createMenuCategory(n.venueId, { name: nombre[bebidas] })
+    expect(conservada.id).toBe(bebidas)
+    expect(conservada.reportArea).toBe('Cafetería')
+    await deleteMenuCategory(n.venueId, bebidas)
+    const limpia = await createMenuCategory(n.venueId, { name: nombre[bebidas], reportArea: null })
+    expect(limpia.id).toBe(bebidas)
+    expect(limpia.reportArea).toBeNull()
+    expect((await prisma.menuCategory.findUnique({ where: { id: bebidas }, select: { reportArea: true } }))?.reportArea).toBeNull()
+
+    const reporte = await getSalesByItem(n.venueId, RANGO)
+    expect(Object.fromEntries(reporte.items.map(i => [i.productName, i.reportArea]))).toMatchObject({ [nombre[bebidas]]: null })
+  })
+
+  it('🔴 dos guardados simultáneos de la misma área escrita distinto terminan en UNA sola área (candado por negocio)', async () => {
+    for (let ronda = 0; ronda < 8; ronda++) {
+      await prisma.menuCategory.updateMany({ where: { venueId: n.venueId }, data: { reportArea: null } })
+
+      const [a, b] = await Promise.all([
+        updateMenuCategory(n.venueId, bizcochero, { reportArea: 'Panaderia' }),
+        updateMenuCategory(n.venueId, francesero, { reportArea: 'Panadería' }),
+      ])
+
+      // Gana la que llegó primero, la que sea; lo que no puede pasar es que queden las dos.
+      expect(['Panaderia', 'Panadería']).toContain(a.reportArea)
+      expect(b.reportArea).toBe(a.reportArea)
+      const areas = await prisma.menuCategory.findMany({
+        where: { venueId: n.venueId, reportArea: { not: null } },
+        select: { reportArea: true },
+        distinct: ['reportArea'],
+        take: 10,
+      })
+      expect(areas).toEqual([{ reportArea: a.reportArea }])
+    }
+  })
+
+  it('🔴 un alta con área y una edición simultáneas también comparten el candado', async () => {
+    for (let ronda = 0; ronda < 4; ronda++) {
+      await prisma.menuCategory.updateMany({ where: { venueId: n.venueId }, data: { reportArea: null } })
+
+      const [nueva, editada] = await Promise.all([
+        createMenuCategory(n.venueId, { name: `Tés ${ronda} ${Date.now()}`, reportArea: 'CAFETERIA' }),
+        updateMenuCategory(n.venueId, francesero, { reportArea: 'Cafetería' }),
+      ])
+
+      expect(['CAFETERIA', 'Cafetería']).toContain(nueva.reportArea)
+      expect(editada.reportArea).toBe(nueva.reportArea)
+    }
+  })
+})
+
+describe('menús de la categoría al guardar la ficha (hz:5fad4f26:D1, auditoría)', () => {
+  let n: NegocioDePrueba
+  let otro: NegocioDePrueba
+  const menu = (venueId: string, name: string) => prisma.menu.create({ data: { venueId, name: `${name} ${Date.now()}` } })
+  const asignaciones = async (categoryId: string) =>
+    prisma.menuCategoryAssignment.findMany({
+      where: { categoryId },
+      select: { id: true, menuId: true, displayOrder: true },
+      orderBy: { menuId: 'asc' },
+      take: 20,
+    })
+
+  beforeAll(async () => {
+    n = await crearNegocio('rpt-area-menus')
+    otro = await crearNegocio('rpt-area-menus-otro')
+  })
+
+  afterAll(async () => {
+    for (const negocio of [n, otro]) if (negocio?.venueId) await negocio.limpiar()
+  })
+
+  it('🔴 guardar la ficha no mueve la categoría dentro de sus menús: sólo quita los que ya no vienen y agrega los nuevos', async () => {
+    const [comida, cena, desayuno] = [await menu(n.venueId, 'Comida'), await menu(n.venueId, 'Cena'), await menu(n.venueId, 'Desayuno')]
+    await prisma.menuCategoryAssignment.createMany({
+      data: [
+        { menuId: comida.id, categoryId: n.categoryId, displayOrder: 3 },
+        { menuId: cena.id, categoryId: n.categoryId, displayOrder: 5 },
+      ],
+    })
+    const antes = await asignaciones(n.categoryId)
+    const deComida = antes.find(a => a.menuId === comida.id)!
+
+    // La ficha reenvía TODOS sus menús en cada guardado, también al cambiar sólo el área.
+    await updateMenuCategory(n.venueId, n.categoryId, {
+      reportArea: 'Panadería',
+      avoqadoMenus: [comida, cena].map(m => ({ value: m.id, label: m.name })),
+    })
+    expect(await asignaciones(n.categoryId)).toEqual(antes)
+
+    // Quitar «Cena» y agregar «Desayuno»: «Comida» conserva su fila y su orden.
+    await updateMenuCategory(n.venueId, n.categoryId, { avoqadoMenus: [comida, desayuno].map(m => ({ value: m.id, label: m.name })) })
+    const despues = await asignaciones(n.categoryId)
+    expect(despues).toHaveLength(2)
+    expect(despues.find(a => a.menuId === comida.id)).toEqual(deComida)
+    expect(despues.find(a => a.menuId === cena.id)).toBeUndefined()
+    expect(despues.find(a => a.menuId === desayuno.id)).toMatchObject({ displayOrder: 0 })
+  })
+
+  it('🔴 un menú de OTRO negocio se rechaza en español y no se escribe nada (alta y edición)', async () => {
+    const ajeno = await menu(otro.venueId, 'Ajeno')
+    const antes = await asignaciones(n.categoryId)
+
+    await expect(
+      updateMenuCategory(n.venueId, n.categoryId, { name: 'No debe guardarse', avoqadoMenus: [{ value: ajeno.id, label: 'Ajeno' }] }),
+    ).rejects.toMatchObject({ statusCode: 400, message: MENSAJE_MENU_FUERA_DEL_NEGOCIO })
+    expect(await asignaciones(n.categoryId)).toEqual(antes)
+    expect((await prisma.menuCategory.findUnique({ where: { id: n.categoryId }, select: { name: true } }))?.name).not.toBe(
+      'No debe guardarse',
+    )
+
+    const nombreNuevo = `Con menú ajeno ${Date.now()}`
+    await expect(
+      createMenuCategory(n.venueId, { name: nombreNuevo, avoqadoMenus: [{ value: ajeno.id, label: 'Ajeno' }] }),
+    ).rejects.toMatchObject({ statusCode: 400, message: MENSAJE_MENU_FUERA_DEL_NEGOCIO })
+    expect(await prisma.menuCategory.count({ where: { venueId: n.venueId, name: nombreNuevo } })).toBe(0)
+    expect(await prisma.menuCategoryAssignment.count({ where: { menuId: ajeno.id } })).toBe(0)
   })
 })

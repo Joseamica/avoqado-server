@@ -175,10 +175,11 @@ describe('mixConAreas', () => {
     { category: 'Francesero', revenue: 100, quantity: 10, percentage: 10 },
     { category: 'Souvenirs', revenue: 100, quantity: 2, percentage: 10 },
   ]
+  // Nombre EXACTO de la categoría → su área (como lo arma `areasDelNegocio`).
   const areas = new Map([
-    ['bizcochero', 'Panadería'],
-    ['francesero', 'Panadería'],
-    ['bebidas calientes', 'Cafetería'],
+    ['Bizcochero', 'Panadería'],
+    ['Francesero', 'Panadería'],
+    ['Bebidas calientes', 'Cafetería'],
   ])
 
   it('regresión: un negocio sin áreas recibe lo de siempre, sin campos nuevos', () => {
@@ -207,6 +208,16 @@ describe('mixConAreas', () => {
       { reportArea: 'Panadería', revenue: 400, quantity: 40, percentage: 40, categories: 2 },
       { reportArea: null, revenue: 100, quantity: 2, percentage: 10, categories: 1 },
     ])
+  })
+
+  it('el total por área suma lo que se ve en cada categoría (centavos enteros): dos de $1.004 dan $2.00', () => {
+    const porPeso = [
+      { category: 'Bizcochero', revenue: 1.004, quantity: 1, percentage: 50 },
+      { category: 'Francesero', revenue: 1.004, quantity: 1, percentage: 50 },
+    ]
+    const out = mixConAreas(porPeso, areas, 20)
+    expect(out.categories.map(c => c.revenue)).toEqual([1, 1])
+    expect(out.reportAreas).toEqual([{ reportArea: 'Panadería', revenue: 2, quantity: 2, percentage: 100, categories: 2 }])
   })
 })
 

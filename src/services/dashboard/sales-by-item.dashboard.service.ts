@@ -110,7 +110,8 @@ export interface ItemSalesMetrics {
    * Área de reportes de la categoría del renglón (hz:5fad4f26:D1; `MenuCategory.reportArea`), para que quien lo lee junte varias
    * categorías en un total. Sólo con `groupBy = 'category'` y sólo si ALGUNA categoría del negocio tiene área: ahí viene en todos
    * los renglones (`null` = sin área). Un negocio sin áreas no recibe el campo: su reporte es el de siempre. Se liga por el nombre
-   * con el que se vendió, que es por lo que agrupa este reporte; no cambia renglones ni totales.
+   * EXACTO con el que se vendió, que es por lo que agrupa este reporte (una categoría renombrada conserva su nombre viejo en sus
+   * ventas de antes, y ese renglón queda sin área); no cambia renglones ni totales.
    */
   reportArea?: string | null
 }

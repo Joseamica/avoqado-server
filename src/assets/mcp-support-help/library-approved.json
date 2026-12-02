@@ -1,8 +1,8 @@
 {
   "version": 1,
-  "approvedBy": "Jose Antonio Amieva",
-  "approvedAt": "2026-12-02T03:59:48.422Z",
-  "approvedHash": "9c74b43b5764df1807e28c806e9529aea68bc036ad71caee60ebe774cb55598c",
+  "approvedBy": "Claude (regla del founder, 30-nov)",
+  "approvedAt": "2026-12-02T05:30:59.646Z",
+  "approvedHash": "6c0b97bdae4cf3bf995ccec1c0fa60505deb24d7c344e385ea363c6d79f147d2",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -794,7 +794,7 @@
       ]
     },
     "dashboard/menu/crear-o-editar-categoria": {
-      "sha256": "dcbaf90e2eafcec650e13dde1a5f5d0ec19071d4726a97c94a5dc67d65f73732",
+      "sha256": "6ac33840c9808eae67c011d63afd6cfee5d049b63b0c165cd8f58fc3c00cde4d",
       "requiredPermissions": [
         "menu:read"
       ]

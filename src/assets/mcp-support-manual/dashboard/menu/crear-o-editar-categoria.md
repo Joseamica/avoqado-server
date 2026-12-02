@@ -1,18 +1,22 @@
 ---
 title: Crear o editar una categoría en el panel
-description: Crea una categoría con su horario, sus menús y sus productos, o cámbiala, pausala o bórrala desde Categorías en el panel.
+description: Crea, cambia, pausa o borra una categoría, o ponle un área para sumar varias categorías en un total del reporte, desde Categorías en el panel.
 product: dashboard
 category: menu
 task: crear-o-editar-categoria
 requiredPermissions:
   - menu:read
 sourceRepo: avoqado-web-dashboard
-sourceRef: 1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a
+sourceRef: f5b4e6cde3c0271ec34c152db5c6b85794bfa922
 keywords:
   - nueva categoría
   - crear categoría
   - pausar categoría
   - borrar categoría
+  - área de la categoría
+  - ventas por área
+  - agrupar categorías en el reporte
+  - subtotal por área
 ---
 
 ## Antes de empezar
@@ -28,9 +32,22 @@ Necesitas permiso para ver el menú. Para crear una categoría necesitas permiso
 5. Para cambiar una, ábrela en la lista, haz el cambio y toca *Guardar*.
 6. Para pausarla o volver a activarla, usa el interruptor de la columna *Activa* en la lista, o el botón de arriba de la categoría que dice *✓ Activa* o *✗ Inactiva*.
 
+## Área para sumar categorías en el reporte
+
+- Para sumar varias categorías en un solo total del reporte (por ejemplo, juntar tres categorías en *Panadería*), abre cada categoría, baja al apartado *Reportes* y abre *Área*.
+- Elige una de *Áreas de este negocio*, o escribe el nombre y toca *+ Nueva área*. Toca *Guardar*. Para quitarla, elige *Sin área* y guarda.
+- Para ver el total por área, entra a *Reportes* → *Ventas por categoría*: cada área sale con su subtotal y sus categorías debajo, y las que no tienen área quedan al final en *Sin área*.
+- El archivo que exportas trae la columna *Área* y un renglón *Subtotal* por área.
+
 ## Problemas frecuentes
 
 - Sin nombre, *Siguiente* no avanza y sale «El nombre es requerido.»
 - Con la hora de inicio igual o después de la de cierre, *Siguiente* se apaga y sale «La hora de inicio debe ser anterior a la hora de cierre.»
 - *Guardar* se prende hasta que cambias algo.
-- Si tocas *Eliminar*, confirmas y la categoría sigue en pantalla sin ningún aviso, regresa a la lista para ver si se borró: el panel no lo dice. Si sigue ahí, revisa que no tenga productos (muévelos o bórralos antes) y que tengas permiso para borrar.
+- *Área* no sale al crear la categoría: aparece cuando abres una que ya existe.
+- Si escribes un área que ya tienes con otras mayúsculas o sin acento (por ejemplo «panaderia»), el panel te ofrece la que ya existe y no crea otra.
+- Si en *Ventas por categoría* no ves áreas, revisa que alguna de las categorías que vendieron en esas fechas tenga *Área*. Si nadie ha puesto áreas, el reporte se ve como siempre.
+- El área es sólo para reportes: no cambia el menú, el punto de venta ni los cobros.
+- Si cambias el nombre de una categoría, sus ventas de antes salen en el reporte con el nombre viejo y en *Sin área*; las nuevas salen con el nombre nuevo y su área.
+- *Ventas por categoría* necesita un plan con reportes avanzados. Sin él puedes dejar listas tus áreas, y debajo de *Área* el panel te dice qué plan hace falta para ver los totales.
+- Si tocas *Eliminar* y no se borra, sale el aviso «No se pudo eliminar la categoría» con el porqué: todavía tiene productos (los pausados también cuentan) o subcategorías. Muévelos o elimínalos antes y vuelve a intentarlo.

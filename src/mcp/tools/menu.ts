@@ -681,8 +681,11 @@ export function registerMenuTools(server: McpServer, scope: McpScope) {
         .string()
         .trim()
         .max(AREA_MAX)
+        .nullable()
         .optional()
-        .describe('Optional reporting area that groups this category with others in the sales-by-category report, e.g. "Panadería"'),
+        .describe(
+          'Optional reporting area that groups this category with others in the sales-by-category report, e.g. "Panadería". Send null or an empty text to leave the category without an area (it also clears the area of a category that is being restored); omit it to leave the area untouched',
+        ),
     },
     async ({ venueId, name, description, displayOrder, reportArea }) => {
       guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
@@ -692,7 +695,8 @@ export function registerMenuTools(server: McpServer, scope: McpScope) {
           name,
           ...(description ? { description } : {}),
           ...(displayOrder !== undefined ? { displayOrder } : {}),
-          ...(reportArea ? { reportArea } : {}),
+          // Tal cual venga: `null` o vacío QUITAN el área (también al restaurar una eliminada); sin mandarla no se toca.
+          ...(reportArea !== undefined ? { reportArea } : {}),
         })
         await auditMcpWrite(scope, {
           action: 'MENU_CATEGORY_CREATED',

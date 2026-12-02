@@ -19,6 +19,7 @@ import {
 } from '@/services/legacy/mergedPayments.service'
 import { WHERE_CUENTA_DE_TARJETAS_PAGADA, WHERE_ORDEN_DE_TARJETAS, WHERE_ORDEN_SIN_TARJETAS } from '@/services/giftCards/giftCardMarks'
 import { planGateMessage } from '../planGate'
+import logger from '@/config/logger'
 import { areaDeLaCategoria, areasDelNegocio, totalesPorArea, type TotalDeArea } from '@/services/menus/areaDeReportes'
 import {
   computeSettlementProjection,
@@ -611,7 +612,12 @@ export function registerSalesTools(server: McpServer, scope: McpScope) {
       const gate = await planGateMessage(venueId, 'ADVANCED_REPORTS', 'Los reportes avanzados') // PRO tier
       if (gate) return text({ ok: false, planRequired: true, error: gate })
       const rows = (await getVenueChartData(venueId, 'category-mix', { fromDate, toDate })) as CategoryMixRow[]
-      const { categories, reportAreas } = mixConAreas(rows, await areasDelNegocio(venueId), limit ?? 20)
+      // Las áreas son un añadido: si su lectura falla, el mix sale como siempre (sin áreas) en vez de perder la respuesta.
+      const areas = await areasDelNegocio(venueId).catch(error => {
+        logger.warn('category_mix: no se pudieron leer las áreas de reportes; el mix sale sin áreas', { venueId, error })
+        return new Map<string, string>()
+      })
+      const { categories, reportAreas } = mixConAreas(rows, areas, limit ?? 20)
       return text({ venueId, count: categories.length, categories, ...(reportAreas ? { reportAreas } : {}) })
     },
   )
