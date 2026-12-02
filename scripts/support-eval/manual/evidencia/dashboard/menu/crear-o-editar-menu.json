@@ -366,7 +366,7 @@
     {
       "ruta": "T11-12: borrar otra vez un menú que ya se borró lo rechaza el servidor (ya no existe), así que repetirlo no hace nada de más",
       "archivo": "avoqado-server/src/services/dashboard/menu.dashboard.service.ts",
-      "linea": 839
+      "linea": 848
     }
   ],
   "aparato": {

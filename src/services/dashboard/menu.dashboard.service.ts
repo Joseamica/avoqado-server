@@ -28,7 +28,7 @@ import {
 import AppError, { NotFoundError, BadRequestError } from '../../errors/AppError'
 import { generateSlug } from '../../utils/slugify'
 import { MENSAJE_PADRE_FUERA_DEL_NEGOCIO, padreEsDelNegocio } from '../menus/padreDeCategoria'
-import { TX_DEL_AREA, areaBajoCandado } from '../menus/areaDeReportes'
+import { TX_DEL_AREA, areaBajoCandado, areasGuardadas } from '../menus/areaDeReportes'
 import { PresupuestoDeEspera } from '../../utils/esperaDeCandados'
 import { exigirGrupoVendible, motivoDeMinimoInalcanzable, revisarMinimoBajoCandado, type ReglaDelGrupo } from '../menus/minimoDelGrupo'
 import { deleteFileFromStorage, estaEnLaCarpetaDelNegocio } from '../storage.service'
@@ -345,7 +345,12 @@ async function hayVisibleConEseNombre(venueId: string, name: string, excepto?: s
   return otra != null
 }
 
-export async function getMenuCategoryById(venueId: string, categoryId: string): Promise<MenuCategory> {
+/**
+ * La ficha de una categoría. `reportAreas` (hz:5fad4f26:D1) = las áreas de reportes que ya tiene el negocio, para el selector de
+ * la ficha: las MISMAS que reconoce el guardado, también las que sólo viven en una categoría eliminada (siguen en el reporte). Si
+ * esa lectura falla la ficha se entrega igual, sin el campo.
+ */
+export async function getMenuCategoryById(venueId: string, categoryId: string): Promise<MenuCategory & { reportAreas?: string[] }> {
   const category = await prisma.menuCategory.findUnique({
     where: { id: categoryId, venueId, deletedAt: null }, // una eliminada ya no existe para el dueño
     include: {
@@ -361,7 +366,11 @@ export async function getMenuCategoryById(venueId: string, categoryId: string): 
   if (!category) {
     throw new NotFoundError(`Menu category with ID ${categoryId} not found in venue ${venueId}.`)
   }
-  return category
+  const reportAreas = await areasGuardadas(prisma, venueId).catch(error => {
+    logger.warn('Área de reportes: no se pudieron leer las áreas del negocio para la ficha', { venueId, categoryId, error })
+    return undefined
+  })
+  return reportAreas ? { ...category, reportAreas } : category
 }
 
 export async function listMenuCategoriesForVenue(venueId: string): Promise<MenuCategory[]> {

@@ -3,11 +3,10 @@
  *
  * Lo que protege: dos NOMBRES DE ÁREA que sólo difieren en mayúsculas, acentos o espacios son la misma (nunca conviven «Panaderia»
  * y «Panadería»); el área de un renglón del reporte se liga por el nombre EXACTO de su categoría («Té» y «Te» son dos), manda la
- * categoría vigente sobre una eliminada, las ventas sin categoría nunca reciben área, y el área que se guarda se resuelve bajo un
- * candado por negocio, dentro de la transacción que escribe la categoría.
+ * categoría vigente sobre una eliminada, las ventas sin categoría nunca reciben área (y una categoría real que se llame como su
+ * etiqueta conserva la suya), y el área que se guarda se resuelve bajo un candado por negocio, dentro de la transacción que
+ * escribe la categoría.
  */
-import { readFileSync } from 'fs'
-import { join } from 'path'
 import { prismaMock } from '@tests/__helpers__/setup'
 import logger from '@/config/logger'
 import { PresupuestoDeEspera } from '@/utils/esperaDeCandados'
@@ -19,7 +18,8 @@ import {
   areasDelNegocio,
   areasPorNombreDeCategoria,
   areaBajoCandado,
-  areasDelNegocioOSinAreas,
+  areasGuardadas,
+  areasParaReporte,
   claveDeNombre,
   limpiarArea,
   resolverAreaDeReportes,
@@ -258,74 +258,93 @@ describe('resolverAreaDeReportes', () => {
   })
 })
 
-describe('las ventas SIN categoría nunca reciben área', () => {
-  // El reporte junta bajo un mismo texto («Sin categorizar») lo que no es de ninguna categoría, p. ej. un «Otro importe» del POS.
+describe('las ventas SIN categoría nunca reciben área; una categoría real que se llame igual, sí', () => {
+  // El reporte ENSEÑA «Sin categorizar» (y el mix, «Sin categoría») en lo que no es de ninguna categoría, p. ej. un «Otro importe»
+  // del POS. El área se liga por el DATO de la categoría: esas ventas llegan en `null`.
   const CATEGORIAS = [
     { name: 'Sin categorizar', reportArea: 'Panadería', deletedAt: null },
+    { name: 'Sin categoría', reportArea: 'Cafetería', deletedAt: null },
     { name: 'Bizcochero', reportArea: 'Panadería', deletedAt: null },
   ]
 
-  it('🔴 aunque exista una categoría con ese nombre exacto y con área, su renglón queda sin área', async () => {
+  it('🔴 una categoría real llamada «Sin categorizar» o «Sin categoría» conserva su área (auditoría r3)', async () => {
     prismaMock.menuCategory.findMany.mockResolvedValueOnce(CATEGORIAS)
-    const areas = await areasDelNegocio('venue-1', 'Sin categorizar')
+    const areas = await areasDelNegocio('venue-1')
 
-    expect(areaDeLaCategoria(areas, 'Sin categorizar')).toBeNull()
-    expect(areaDeLaCategoria(areas, 'Bizcochero')).toBe('Panadería')
-    // …y tampoco suma a su área en el total por área.
+    expect(areaDeLaCategoria(areas, 'Sin categorizar')).toBe('Panadería')
+    expect(areaDeLaCategoria(areas, 'Sin categoría')).toBe('Cafetería')
+  })
+
+  it('las ventas sin categoría (el dato en `null`, sin mandar o vacío) nunca reciben área', async () => {
+    prismaMock.menuCategory.findMany.mockResolvedValueOnce(CATEGORIAS)
+    const areas = await areasDelNegocio('venue-1')
+
+    expect(areaDeLaCategoria(areas, null)).toBeNull()
+    expect(areaDeLaCategoria(areas, undefined)).toBeNull()
+    expect(areaDeLaCategoria(areas, '')).toBeNull()
+  })
+
+  it('🔴 en el total por área, la categoría real suma a su área y las ventas sin categoría quedan «sin área»', async () => {
+    prismaMock.menuCategory.findMany.mockResolvedValueOnce(CATEGORIAS)
+    const areas = await areasDelNegocio('venue-1')
+
     expect(
       totalesPorArea(
         [
-          { category: 'Sin categorizar', revenue: 500, quantity: 5 },
+          { category: 'Sin categoría', revenue: 500, quantity: 5 }, // la categoría real
+          { category: null, revenue: 80, quantity: 2 }, // un «Otro importe»
           { category: 'Bizcochero', revenue: 100, quantity: 1 },
         ],
         areas,
-      ).map(a => [a.reportArea, a.revenue]),
+      ).map(a => [a.reportArea, a.revenue, a.categories]),
     ).toEqual([
-      ['Panadería', 100],
-      [null, 500],
+      ['Cafetería', 500, 1],
+      ['Panadería', 100, 1],
+      [null, 80, 1],
     ])
-  })
-
-  it('cada reporte excluye SU texto: el otro sigue siendo un nombre de categoría cualquiera', async () => {
-    prismaMock.menuCategory.findMany.mockResolvedValueOnce(CATEGORIAS)
-    const delMix = await areasDelNegocio('venue-1', 'Sin categoría')
-
-    expect(areaDeLaCategoria(delMix, 'Sin categorizar')).toBe('Panadería')
-  })
-
-  it('el texto que cada reporte excluye es el que su propia consulta pone', () => {
-    const fuente = (ruta: string) => readFileSync(join(__dirname, '../../../../src', ruta), 'utf8')
-    const reporte = fuente('services/dashboard/sales-by-item.dashboard.service.ts')
-    expect(reporte).toContain("export const SIN_CATEGORIZAR = 'Sin categorizar'")
-    expect(reporte).toContain('COALESCE(oi."categoryName", mc.name, \'Sin categorizar\')')
-    expect(reporte).toContain('areasDelNegocioOSinAreas(venueId, SIN_CATEGORIZAR,')
-    expect(fuente('mcp/tools/sales.ts')).toContain("export const SIN_CATEGORIA_DEL_MIX = 'Sin categoría'")
-    expect(fuente('mcp/tools/sales.ts')).toContain('areasDelNegocioOSinAreas(venueId, SIN_CATEGORIA_DEL_MIX,')
-    expect(fuente('services/dashboard/generalStats.dashboard.service.ts')).toContain(`NULLIF(oi."categoryName", ''), 'Sin categoría')`)
   })
 })
 
-describe('areasDelNegocioOSinAreas', () => {
-  it('lee las áreas como siempre, sin el renglón de las ventas sin categoría', async () => {
+describe('areasParaReporte', () => {
+  it('lee las áreas del negocio, completas', async () => {
     prismaMock.menuCategory.findMany.mockResolvedValueOnce([
       { name: 'Bizcochero', reportArea: 'Panadería', deletedAt: null },
       { name: 'Sin categorizar', reportArea: 'Panadería', deletedAt: null },
     ])
 
-    expect([...(await areasDelNegocioOSinAreas('venue-1', 'Sin categorizar', 'prueba'))]).toEqual([['Bizcochero', 'Panadería']])
+    expect([...(await areasParaReporte('venue-1', 'prueba'))!]).toEqual([
+      ['Bizcochero', 'Panadería'],
+      ['Sin categorizar', 'Panadería'],
+    ])
     expect(logger.warn).not.toHaveBeenCalled()
   })
 
-  it('🔴 si la lectura falla NO truena: el reporte sale sin áreas y queda el aviso en el log', async () => {
+  it('un negocio sin áreas da un mapa vacío, que NO es lo mismo que una lectura que falló', async () => {
+    prismaMock.menuCategory.findMany.mockResolvedValueOnce([{ name: 'Bizcochero', reportArea: null, deletedAt: null }])
+
+    expect(await areasParaReporte('venue-1', 'prueba')).toEqual(new Map())
+  })
+
+  it('🔴 si la lectura falla NO truena: devuelve `null` (para que el reporte lo avise) y queda el aviso en el log', async () => {
     prismaMock.menuCategory.findMany.mockRejectedValueOnce(new Error('la base no contestó'))
 
-    const areas = await areasDelNegocioOSinAreas('venue-1', 'Sin categorizar', 'ventas por categoría')
-
-    expect(areas.size).toBe(0)
+    expect(await areasParaReporte('venue-1', 'ventas por categoría')).toBeNull()
     expect(logger.warn).toHaveBeenCalledWith(
       expect.stringContaining('el reporte sale sin áreas'),
       expect.objectContaining({ venueId: 'venue-1', donde: 'ventas por categoría' }),
     )
+  })
+})
+
+describe('areasGuardadas', () => {
+  it('las áreas del negocio como están escritas y sin repetir; cuentan las de categorías eliminadas (no filtra por `deletedAt`)', async () => {
+    prismaMock.menuCategory.findMany.mockResolvedValueOnce([{ reportArea: 'Cafetería' }, { reportArea: 'Panadería' }])
+
+    expect(await areasGuardadas(prismaMock, 'venue-1')).toEqual(['Cafetería', 'Panadería'])
+    const consulta = prismaMock.menuCategory.findMany.mock.calls[0][0]
+    expect(consulta.where).toEqual({ venueId: 'venue-1', reportArea: { not: null } })
+    expect(consulta.distinct).toEqual(['reportArea'])
+    expect(consulta.take).toBe(TOPE_CATEGORIAS)
   })
 })
 

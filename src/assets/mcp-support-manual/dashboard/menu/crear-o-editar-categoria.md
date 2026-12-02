@@ -7,7 +7,7 @@ task: crear-o-editar-categoria
 requiredPermissions:
   - menu:read
 sourceRepo: avoqado-web-dashboard
-sourceRef: 9dff7a59a2b4783e687c017baeaf4bfb63d11b71
+sourceRef: 9c63cbea7268fc238cca8edc4eee5ac2db512f3c
 keywords:
   - nueva categoría
   - crear categoría
@@ -49,6 +49,6 @@ Necesitas permiso para ver el menú. Para crear una categoría necesitas permiso
 - Si en *Ventas por categoría* no ves áreas, revisa que alguna de las categorías que vendieron en esas fechas tenga *Área*. Si nadie ha puesto áreas, el reporte se ve como siempre.
 - El área es sólo para reportes: no cambia el menú, el punto de venta ni los cobros.
 - Si cambias el nombre de una categoría, sus ventas de antes salen en el reporte con el nombre viejo; las nuevas, con el nombre nuevo y su área. Las de antes quedan en *Sin área*, salvo que otra categoría con área lleve hoy ese nombre viejo: entonces salen en esa área.
-- Por centavos, los subtotales de las áreas pueden no sumar exactamente el *Total*.
+- Si por centavos los subtotales no suman el *Total*, sale el renglón *Ajuste por redondeo*.
 - *Ventas por categoría* necesita un plan con reportes avanzados. Sin él puedes dejar listas tus áreas, y debajo de *Área* el panel te dice qué plan hace falta para ver los totales.
 - Si tocas *Eliminar* y no se borra, sale el aviso «No se pudo eliminar la categoría» con el porqué: todavía tiene productos (los pausados también cuentan) o subcategorías. Muévelos o elimínalos antes y vuelve a intentarlo.

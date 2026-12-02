@@ -83,7 +83,11 @@ export function areasPorNombreDeCategoria(categorias: readonly CategoriaConArea[
   return areas
 }
 
-/** El área de un renglón del reporte, por el nombre exacto de su categoría. `null` = sin área. */
+/**
+ * El área de un renglón del reporte, por el nombre exacto de su categoría. `null` = sin área. Recibe el DATO de la categoría, no
+ * su etiqueta: las ventas sin categoría llegan en `null` y nunca reciben área, aunque el negocio tenga una categoría llamada igual
+ * que la etiqueta con que el reporte las enseña («Sin categorizar», «Sin categoría»).
+ */
 export function areaDeLaCategoria(areas: ReadonlyMap<string, string>, nombreDeCategoria: string | null | undefined): string | null {
   if (!nombreDeCategoria) return null
   return areas.get(nombreDeCategoria) ?? null
@@ -104,7 +108,7 @@ export interface TotalDeArea {
  * (enteros en centavos): el total de un área es la suma de lo que se ve en sus categorías, sin centavos de flotante.
  */
 export function totalesPorArea(
-  renglones: ReadonlyArray<{ category: string; revenue: number; quantity: number }>,
+  renglones: ReadonlyArray<{ category: string | null; revenue: number; quantity: number }>,
   areas: ReadonlyMap<string, string>,
 ): TotalDeArea[] {
   const porArea = new Map<string | null, { centavos: number; quantity: number; categories: number }>()
@@ -137,12 +141,8 @@ export function totalesPorArea(
  * Nombre exacto de categoría → área, de un negocio. Lee TODAS sus categorías (vigentes y eliminadas) en una consulta acotada: hace
  * falta saber también cuáles NO tienen área, para que una eliminada con área no le gane a la vigente del mismo nombre.
  * Sin áreas devuelve un mapa vacío.
- *
- * `sinCategoria` = el texto con que ESE reporte nombra las ventas sin categoría («Sin categorizar», «Sin categoría»). Ese renglón
- * NUNCA recibe área, aunque el negocio tenga una categoría con ese nombre exacto: junta ventas que no son de ninguna categoría
- * (un «Otro importe» del POS) y no se pueden separar de las que sí lo serían.
  */
-export async function areasDelNegocio(venueId: string, sinCategoria?: string): Promise<Map<string, string>> {
+export async function areasDelNegocio(venueId: string): Promise<Map<string, string>> {
   const categorias = await prisma.menuCategory.findMany({
     where: { venueId },
     select: { name: true, reportArea: true, deletedAt: true },
@@ -150,20 +150,36 @@ export async function areasDelNegocio(venueId: string, sinCategoria?: string): P
     take: TOPE_CATEGORIAS,
   })
   avisarSiLlegoAlTope(categorias.length, venueId, 'reporte')
-  const areas = areasPorNombreDeCategoria(categorias)
-  if (sinCategoria !== undefined) areas.delete(sinCategoria)
-  return areas
+  return areasPorNombreDeCategoria(categorias)
 }
 
 /**
- * Lo mismo, para un REPORTE: las áreas son un añadido a ventas que ya se calcularon, así que si su lectura falla el reporte sale
- * sin áreas (mapa vacío y aviso en el log) en vez de perder la respuesta. `donde` = qué reporte, para el log.
+ * Lo mismo, para un REPORTE: las áreas son un añadido a ventas que ya se calcularon, así que si su lectura falla el reporte no
+ * pierde la respuesta: esto devuelve `null` (y deja el aviso en el log) y quien lo llama sale sin áreas y lo DICE, para que la
+ * pantalla no enseñe una tabla sin agrupar como si el negocio no tuviera áreas. `donde` = qué reporte, para el log.
  */
-export async function areasDelNegocioOSinAreas(venueId: string, sinCategoria: string, donde: string): Promise<Map<string, string>> {
-  return areasDelNegocio(venueId, sinCategoria).catch(error => {
+export async function areasParaReporte(venueId: string, donde: string): Promise<Map<string, string> | null> {
+  return areasDelNegocio(venueId).catch(error => {
     logger.warn('Área de reportes: no se pudieron leer las áreas; el reporte sale sin áreas', { venueId, donde, error })
-    return new Map<string, string>()
+    return null
   })
+}
+
+/**
+ * Las áreas que ya tiene guardadas el negocio, como están escritas y sin repetir. Cuentan también las de categorías eliminadas:
+ * siguen saliendo en el reporte. Es la lista contra la que se resuelve un guardado y la que ofrece el selector de la ficha.
+ * `exceptoCategoriaId` = una categoría cuya área no cuenta.
+ */
+export async function areasGuardadas(db: Prisma.TransactionClient, venueId: string, exceptoCategoriaId?: string): Promise<string[]> {
+  const filas = await db.menuCategory.findMany({
+    where: { venueId, reportArea: { not: null }, ...(exceptoCategoriaId ? { id: { not: exceptoCategoriaId } } : {}) },
+    select: { reportArea: true },
+    distinct: ['reportArea'],
+    orderBy: { reportArea: 'asc' },
+    take: TOPE_CATEGORIAS,
+  })
+  avisarSiLlegoAlTope(filas.length, venueId, 'guardar')
+  return filas.map(f => f.reportArea).filter((a): a is string => typeof a === 'string')
 }
 
 /**
@@ -181,18 +197,7 @@ export async function resolverAreaDeReportes(
 ): Promise<string | null> {
   const limpia = limpiarArea(pedida)
   if (limpia === null) return null
-  const filas = await db.menuCategory.findMany({
-    where: { venueId, reportArea: { not: null }, ...(exceptoCategoriaId ? { id: { not: exceptoCategoriaId } } : {}) },
-    select: { reportArea: true },
-    distinct: ['reportArea'],
-    orderBy: { reportArea: 'asc' },
-    take: TOPE_CATEGORIAS,
-  })
-  avisarSiLlegoAlTope(filas.length, venueId, 'guardar')
-  return areaCanonica(
-    limpia,
-    filas.map(f => f.reportArea).filter((a): a is string => typeof a === 'string'),
-  )
+  return areaCanonica(limpia, await areasGuardadas(db, venueId, exceptoCategoriaId))
 }
 
 /** Transacción corta: lo que dura, a lo más, la escritura de una categoría que también guarda su área. */

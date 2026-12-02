@@ -8,6 +8,7 @@
  *  - al restaurar una eliminada, null o vacío explícitos la quitan y omitirla la conserva
  *  - los menús de la categoría: sólo los de ESTE negocio (400 antes de escribir) y, al editar, por diferencia (sin reordenar)
  *  - el esquema acepta el campo opcional, lo recorta y rechaza más de 40 caracteres, en español
+ *  - la ficha de la categoría trae las áreas que ya tiene el negocio (también las de categorías eliminadas), para su selector
  */
 import { prismaMock } from '../../../__helpers__/setup'
 import * as menuService from '../../../../src/services/dashboard/menu.dashboard.service'
@@ -353,6 +354,31 @@ describe('menús de la categoría — sólo los de ESTE negocio y sin reordenar 
 
     expect(prismaMock.menu.count).toHaveBeenCalledWith({ where: { id: { in: ['m-comida'] }, venueId: 'venue-xyz' } })
     expect(prismaMock.menuCategoryAssignment.createMany).toHaveBeenCalledWith({ data: [{ menuId: 'm-comida', categoryId: 'cat-001' }] })
+  })
+})
+
+describe('getMenuCategoryById — las áreas del negocio para el selector de la ficha', () => {
+  it('🔴 trae `reportAreas`: las que reconoce el guardado, también las que sólo viven en una categoría eliminada (auditoría r3)', async () => {
+    prismaMock.menuCategory.findUnique.mockResolvedValue({ ...categoria(), products: [], menus: [] } as any)
+    prismaMock.menuCategory.findMany.mockResolvedValue([{ reportArea: 'Cafetería' }, { reportArea: 'Panadería' }] as any)
+
+    const ficha = await menuService.getMenuCategoryById('venue-xyz', 'cat-001')
+
+    expect(ficha.reportAreas).toEqual(['Cafetería', 'Panadería'])
+    // La misma lectura que usa el guardado para reusar una equivalente: todas las del negocio, sin filtrar las eliminadas.
+    expect(prismaMock.menuCategory.findMany.mock.calls[0][0]).toMatchObject({
+      where: { venueId: 'venue-xyz', reportArea: { not: null } },
+      distinct: ['reportArea'],
+    })
+    expect(ficha.name).toBe('Bizcochero')
+  })
+
+  it('si esa lectura falla, la ficha se entrega igual, sin el campo', async () => {
+    const guardada = { ...categoria(), products: [], menus: [] }
+    prismaMock.menuCategory.findUnique.mockResolvedValue(guardada as any)
+    prismaMock.menuCategory.findMany.mockRejectedValue(new Error('la base no contestó'))
+
+    expect(await menuService.getMenuCategoryById('venue-xyz', 'cat-001')).toEqual(guardada)
   })
 })
 

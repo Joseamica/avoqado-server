@@ -69,3 +69,30 @@ describe('reports venue resolution — follows x-venue-id over the stale JWT ven
     expect(getSalesByItem).toHaveBeenCalledWith('url-venue', expect.any(Object))
   })
 })
+
+// hz:5fad4f26:D1 (auditoría r3): el área de reportes de cada categoría sólo la pide «Ventas por categoría». «Ventas por artículo →
+// Categoría» usa el mismo endpoint y no la usa: no debe pagar esa lectura ni depender de que salga bien.
+describe('sales-by-item — las áreas de reportes sólo si la petición las pide', () => {
+  beforeEach(() => {
+    ;(getSalesByItem as jest.Mock).mockClear()
+    ;(prismaMock.venue.findUnique as jest.Mock).mockResolvedValue({ timezone: 'America/Mexico_City' })
+  })
+  const pedir = async (query: Record<string, string>) => {
+    const req = makeReq({})
+    Object.assign(req.query, { groupBy: 'category', ...query })
+    await salesByItemReport(req, makeRes(), jest.fn())
+    return (getSalesByItem as jest.Mock).mock.calls[0][1]
+  }
+
+  it('🔴 sin `includeReportAreas` (lo que manda «Ventas por artículo») no se piden', async () => {
+    expect(await pedir({})).toMatchObject({ groupBy: 'category', incluirAreaDeReportes: false })
+  })
+
+  it('con `includeReportAreas=true` (lo que manda «Ventas por categoría») sí', async () => {
+    expect(await pedir({ includeReportAreas: 'true' })).toMatchObject({ groupBy: 'category', incluirAreaDeReportes: true })
+  })
+
+  it('cualquier otro valor no las pide', async () => {
+    expect(await pedir({ includeReportAreas: '1' })).toMatchObject({ incluirAreaDeReportes: false })
+  })
+})

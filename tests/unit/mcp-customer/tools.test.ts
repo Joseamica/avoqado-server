@@ -219,6 +219,32 @@ describe('mixConAreas', () => {
     expect(out.categories.map(c => c.revenue)).toEqual([1, 1])
     expect(out.reportAreas).toEqual([{ reportArea: 'Panadería', revenue: 2, quantity: 2, percentage: 100, categories: 2 }])
   })
+  it('🔴 las ventas SIN categoría (el dato en null) se enseñan «Sin categoría» y sin área; una categoría real con ese nombre conserva la suya', () => {
+    const filas = [
+      { category: 'Sin categoría', revenue: 500, quantity: 5, percentage: 50 }, // una categoría del negocio que se llama así
+      { category: null, revenue: 400, quantity: 4, percentage: 40 }, // un «Otro importe»
+      { category: 'Bizcochero', revenue: 100, quantity: 1, percentage: 10 },
+    ]
+    const out = mixConAreas(
+      filas,
+      new Map([
+        ['Sin categoría', 'Cafetería'],
+        ['Bizcochero', 'Panadería'],
+      ]),
+      20,
+    )
+
+    expect(out.categories.map(c => [c.category, c.revenue, c.reportArea])).toEqual([
+      ['Sin categoría', 500, 'Cafetería'],
+      ['Sin categoría', 400, null],
+      ['Bizcochero', 100, 'Panadería'],
+    ])
+    expect(out.reportAreas!.map(a => [a.reportArea, a.revenue])).toEqual([
+      ['Cafetería', 500],
+      ['Panadería', 100],
+      [null, 400],
+    ])
+  })
 })
 
 describe('summarizeByPaymentMethod', () => {

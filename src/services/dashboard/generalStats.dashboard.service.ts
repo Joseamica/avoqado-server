@@ -1243,6 +1243,9 @@ async function getSalesByWeekdayData(venueId: string, fromDate: Date, toDate: Da
   })
 }
 
+/** Cómo ENSEÑA el mix por categoría las ventas sin categoría (el texto que pone el SQL de `getCategoryMixData`). */
+export const SIN_CATEGORIA_DEL_MIX = 'Sin categoría'
+
 async function getCategoryMixData(venueId: string, fromDate: Date, toDate: Date) {
   // `categoryName` es texto denormalizado en la línea: NULLIF replica el `|| 'Sin
   // categoría'` de siempre también para la cadena vacía.
@@ -1265,6 +1268,32 @@ async function getCategoryMixData(venueId: string, fromDate: Date, toDate: Date)
     quantity: c.quantity,
     percentage: totalRevenue > 0 ? (c.revenue / totalRevenue) * 100 : 0,
   }))
+}
+
+/**
+ * El mix de `getCategoryMixData` con el DATO de la categoría en `category`: `null` = ventas sin categoría (hz:5fad4f26:D1). Es
+ * para quien liga cada renglón con el área de reportes de su categoría (el MCP `category_mix`, sólo en negocios con áreas): así
+ * una categoría real llamada «Sin categoría» es un renglón, con su área, y las ventas que no tienen ninguna son otro. Mismas
+ * órdenes, mismo periodo por omisión (7 días) y mismo orden (por venta y, al empate, por el nombre con que se enseña).
+ */
+export async function getCategoryMixConDato(venueId: string, filters: GeneralStatsQuery = {}) {
+  const { from: fromDate, to: toDate } = parseDateRange(filters.fromDate, filters.toDate, 7)
+  const rows = await prisma.$queryRaw<Array<{ category: string | null; revenue: Prisma.Decimal; quantity: number }>>`
+    SELECT m."category", m."revenue", m."quantity"
+    FROM (
+      SELECT NULLIF(oi."categoryName", '') AS "category",
+             SUM(COALESCE(oi."total", 0)) AS "revenue", SUM(oi."quantity")::int AS "quantity"
+      FROM "OrderItem" oi
+      JOIN "Order" o ON o."id" = oi."orderId"
+      WHERE ${orderScope(venueId, fromDate, toDate)}
+      GROUP BY 1
+    ) m
+    ORDER BY m."revenue" DESC, COALESCE(m."category", ${SIN_CATEGORIA_DEL_MIX})
+  `
+
+  const categories = rows.map(row => ({ category: row.category, revenue: Number(row.revenue), quantity: row.quantity }))
+  const totalRevenue = categories.reduce((sum, c) => sum + c.revenue, 0)
+  return categories.map(c => ({ ...c, percentage: totalRevenue > 0 ? (c.revenue / totalRevenue) * 100 : 0 }))
 }
 
 async function getChannelMixData(venueId: string, fromDate: Date, toDate: Date) {

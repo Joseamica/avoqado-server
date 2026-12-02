@@ -2,16 +2,20 @@
  * Área de reportes en «Ventas por categoría» (hz:5fad4f26:D1, founder 1-dic-2026) contra Postgres REAL: un mock devolvería lo que
  * se le diga y no probaría que la columna existe (la migración), que el reuso de áreas lee de la base, que el reporte no mueve
  * un centavo, que dos guardados simultáneos esperan su turno (el candado por negocio) y terminan en UNA sola área, ni que un
- * guardado que falla se deshace entero (la categoría, sus menús y su área van en una transacción).
+ * guardado que falla se deshace entero (la categoría, sus menús y su área van en una transacción), ni que el SQL que agrupa por el
+ * dato de la categoría (con su null) corre y separa las ventas sin categoría de una categoría real que se llame como su etiqueta.
  *
  * npx jest --selectProjects=integration --runInBand --runTestsByPath tests/integration/dashboard/salesByCategory.areaDeReportes.integration.test.ts
  */
 import prisma from '@/utils/prismaClient'
 import { getSalesByItem } from '@/services/dashboard/sales-by-item.dashboard.service'
+import { getCategoryMixConDato, getChartData } from '@/services/dashboard/generalStats.dashboard.service'
 import {
   MENSAJE_MENU_FUERA_DEL_NEGOCIO,
   createMenuCategory,
   deleteMenuCategory,
+  getMenuCategoryById,
+  listMenuCategoriesForVenue,
   updateMenuCategory,
 } from '@/services/dashboard/menu.dashboard.service'
 import { areasDelNegocio } from '@/services/menus/areaDeReportes'
@@ -23,7 +27,11 @@ jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.
 
 // 18:00 UTC = 12:00 en Ciudad de México: el mismo día local con TZ=UTC (producción) o TZ=America/Mexico_City.
 const DAY = new Date('2025-03-11T18:00:00.000Z')
-const RANGO = { startDate: '2025-03-09T00:00:00.000Z', endDate: '2025-03-12T23:59:59.999Z', groupBy: 'category' as const }
+const FECHAS = { startDate: '2025-03-09T00:00:00.000Z', endDate: '2025-03-12T23:59:59.999Z' }
+/** Lo que pide «Ventas por categoría» del DASHBOARD: agrupado por categoría y con las áreas. */
+const RANGO = { ...FECHAS, groupBy: 'category' as const, incluirAreaDeReportes: true }
+/** Lo que piden «Ventas por artículo → Categoría» y las apps: el mismo reporte, sin áreas. */
+const SIN_PEDIR_AREAS = { ...FECHAS, groupBy: 'category' as const }
 
 describe('área de reportes: guardar en la categoría y leer en «Ventas por categoría»', () => {
   let n: NegocioDePrueba
@@ -137,7 +145,8 @@ describe('área de reportes: guardar en la categoría y leer en «Ventas por cat
     expect(Math.round(despues.totals.discounts * 100)).toBe(161)
   })
 
-  it('las apps (lo que pide /mobile) reciben lo de antes aunque el negocio use áreas', async () => {
+  it('🔴 quien no pide las áreas («Ventas por artículo → Categoría», las apps) recibe lo de antes aunque el negocio las use', async () => {
+    expect(await getSalesByItem(n.venueId, SIN_PEDIR_AREAS)).toStrictEqual(antes)
     expect(await getSalesByItem(n.venueId, { ...RANGO, incluirAreaDeReportes: false })).toStrictEqual(antes)
   })
 
@@ -280,11 +289,45 @@ describe('área de reportes: guardar en la categoría y leer en «Ventas por cat
   }, 40_000)
 })
 
-describe('las ventas sin categoría nunca reciben área (hz:5fad4f26:D1, auditoría r2)', () => {
+describe('las ventas sin categoría y una categoría real que se llama como su etiqueta (hz:5fad4f26:D1, auditorías r2 y r3)', () => {
   let n: NegocioDePrueba
+  let nombreDeLaCategoria: string
+  const centavos = (x: number) => Math.round(x * 100)
 
   beforeAll(async () => {
     n = await crearNegocio('rpt-area-sin-cat')
+    nombreDeLaCategoria = (await prisma.menuCategory.findUnique({ where: { id: n.categoryId }, select: { name: true } }))!.name
+    // El dueño tiene dos categorías que se llaman igual que la etiqueta de «sin categoría» (la del reporte y la del mix), con área.
+    const sinCategorizar = await createMenuCategory(n.venueId, { name: 'Sin categorizar', reportArea: 'Panadería' })
+    const sinCategoria = await createMenuCategory(n.venueId, { name: 'Sin categoría', reportArea: 'Cafetería' })
+    await updateMenuCategory(n.venueId, n.categoryId, { reportArea: 'Panadería' })
+    const producto = async (categoryId: string, name: string, price: number) =>
+      (await prisma.product.create({ data: { venueId: n.venueId, categoryId, sku: `${name}-${Date.now()}`, name, price } as any })).id
+    const concha = await producto(n.categoryId, 'Concha', 20)
+    const dona = await producto(sinCategorizar.id, 'Dona', 30)
+    const galleta = await producto(sinCategoria.id, 'Galleta', 15)
+    const renglon = (over: Record<string, unknown>) => ({ quantity: 1, discountAmount: 0, taxAmount: 0, ...over })
+    await prisma.order.create({
+      data: {
+        venueId: n.venueId,
+        orderNumber: `SINCAT-${Date.now()}`,
+        createdAt: DAY,
+        subtotal: 115,
+        taxAmount: 0,
+        total: 115,
+        status: 'COMPLETED',
+        paymentStatus: 'PAID',
+        items: {
+          create: [
+            renglon({ productId: concha, productName: 'Concha', categoryName: nombreDeLaCategoria, unitPrice: 20, total: 20 }),
+            renglon({ productId: dona, productName: 'Dona', categoryName: 'Sin categorizar', unitPrice: 30, total: 30 }),
+            renglon({ productId: galleta, productName: 'Galleta', categoryName: 'Sin categoría', unitPrice: 15, total: 15 }),
+            // Lo que cobra «Otro importe» en el POS: un renglón sin producto y sin categoría.
+            renglon({ productName: 'Otro importe', unitPrice: 50, total: 50 }),
+          ] as any,
+        },
+      },
+    })
   })
 
   afterAll(async () => {
@@ -294,42 +337,91 @@ describe('las ventas sin categoría nunca reciben área (hz:5fad4f26:D1, auditor
     await n.limpiar()
   })
 
-  it('🔴 un «Otro importe» (sin producto ni categoría) no cae en el área de una categoría llamada «Sin categorizar»', async () => {
-    // El dueño tiene una categoría que se llama igual que el renglón de «sin categoría» del reporte, y le puso área.
-    const homonima = await createMenuCategory(n.venueId, { name: 'Sin categorizar', reportArea: 'Panadería' })
-    await updateMenuCategory(n.venueId, n.categoryId, { reportArea: 'Panadería' })
-    const concha = await prisma.product.create({
-      data: { venueId: n.venueId, categoryId: n.categoryId, sku: `CONCHA-${Date.now()}`, name: 'Concha', price: 20 } as any,
-    })
-    const renglon = (over: Record<string, unknown>) => ({ quantity: 1, discountAmount: 0, taxAmount: 0, ...over })
-    await prisma.order.create({
-      data: {
-        venueId: n.venueId,
-        orderNumber: `SINCAT-${Date.now()}`,
-        createdAt: DAY,
-        subtotal: 70,
-        taxAmount: 0,
-        total: 70,
-        status: 'COMPLETED',
-        paymentStatus: 'PAID',
-        items: {
-          create: [
-            renglon({ productId: concha.id, productName: 'Concha', unitPrice: 20, total: 20 }),
-            // Lo que cobra «Otro importe» en el POS: un renglón sin producto y sin categoría.
-            renglon({ productName: 'Otro importe', unitPrice: 50, total: 50 }),
-          ] as any,
-        },
-      },
-    })
-    const nombreDeLaCategoria = (await prisma.menuCategory.findUnique({ where: { id: n.categoryId }, select: { name: true } }))!.name
-
+  it('🔴 «Ventas por categoría»: la categoría «Sin categorizar» conserva su área y el «Otro importe» queda sin área, en renglones aparte', async () => {
     const reporte = await getSalesByItem(n.venueId, RANGO)
 
-    expect(homonima.reportArea).toBe('Panadería')
-    expect(Object.fromEntries(reporte.items.map(i => [i.productName, [i.reportArea, Math.round(i.grossSales * 100)]]))).toEqual({
-      [nombreDeLaCategoria]: ['Panadería', 2000],
-      'Sin categorizar': [null, 5000],
+    expect(reporte.items.map(i => [i.productName, i.reportArea, centavos(i.grossSales)])).toEqual([
+      ['Sin categorizar', null, 5000], // el «Otro importe»: de ninguna categoría, de ningún área
+      ['Sin categorizar', 'Panadería', 3000], // la categoría real del dueño, con SU área
+      [nombreDeLaCategoria, 'Panadería', 2000],
+      ['Sin categoría', 'Cafetería', 1500],
+    ])
+    expect(centavos(reporte.totals.grossSales)).toBe(11500)
+    expect(reporte).not.toHaveProperty('reportAreasUnavailable')
+  })
+
+  it('quien no pide las áreas recibe el reporte de siempre: un solo renglón «Sin categorizar», sin campos nuevos', async () => {
+    const reporte = await getSalesByItem(n.venueId, SIN_PEDIR_AREAS)
+
+    expect(reporte.items.map(i => [i.productName, centavos(i.grossSales)])).toEqual([
+      ['Sin categorizar', 8000],
+      [nombreDeLaCategoria, 2000],
+      ['Sin categoría', 1500],
+    ])
+    for (const item of reporte.items) expect(Object.keys(item)).not.toContain('reportArea')
+  })
+
+  it('🔴 MCP `category_mix`: el mix por el dato separa la categoría real «Sin categoría» de las ventas sin categoría', async () => {
+    const filtros = { fromDate: FECHAS.startDate, toDate: FECHAS.endDate }
+
+    const porDato = await getCategoryMixConDato(n.venueId, filtros)
+    expect(porDato.map(c => [c.category, centavos(c.revenue), c.quantity])).toEqual([
+      [null, 5000, 1], // el «Otro importe»
+      ['Sin categorizar', 3000, 1],
+      [nombreDeLaCategoria, 2000, 1],
+      ['Sin categoría', 1500, 1], // la categoría real: su área es la suya, no la de las ventas sin categoría
+    ])
+    expect(centavos(porDato.reduce((s, c) => s + c.percentage, 0))).toBe(10000)
+
+    // La gráfica `category-mix` no cambió: junta bajo «Sin categoría» lo que no tiene categoría y lo que se llama así.
+    const grafica = (await getChartData(n.venueId, 'category-mix', filtros)) as Array<{ category: string; revenue: number }>
+    expect(grafica.map(c => [c.category, centavos(c.revenue)])).toEqual([
+      ['Sin categoría', 6500],
+      ['Sin categorizar', 3000],
+      [nombreDeLaCategoria, 2000],
+    ])
+  })
+})
+
+describe('las áreas que ofrece la ficha de una categoría (hz:5fad4f26:D1, auditoría r3)', () => {
+  let n: NegocioDePrueba
+
+  beforeAll(async () => {
+    n = await crearNegocio('rpt-area-selector')
+  })
+
+  afterAll(async () => {
+    await n?.limpiar()
+  })
+
+  it('🔴 trae también el área que sólo vive en una categoría eliminada: es la misma que reusa el guardado', async () => {
+    await updateMenuCategory(n.venueId, n.categoryId, { reportArea: 'Cafetería' })
+    // La única categoría de «Panadería» se elimina; se conserva (con su área) porque tiene un producto archivado.
+    const roscas = await createMenuCategory(n.venueId, { name: `Roscas ${Date.now()}`, reportArea: 'Panadería' })
+    await prisma.product.create({
+      data: {
+        venueId: n.venueId,
+        categoryId: roscas.id,
+        sku: `ROSCA-${Date.now()}`,
+        name: 'Rosca',
+        price: 90,
+        deletedAt: new Date(),
+      } as any,
     })
+    await deleteMenuCategory(n.venueId, roscas.id)
+    expect(
+      (await prisma.menuCategory.findUnique({ where: { id: roscas.id }, select: { reportArea: true, deletedAt: true } }))!,
+    ).toMatchObject({
+      reportArea: 'Panadería',
+      deletedAt: expect.any(Date),
+    })
+
+    // La lista de categorías (de donde antes salían las áreas del selector) ya no la trae…
+    expect((await listMenuCategoriesForVenue(n.venueId)).map(c => c.reportArea)).not.toContain('Panadería')
+    // …la ficha sí.
+    expect((await getMenuCategoryById(n.venueId, n.categoryId)).reportAreas).toEqual(['Cafetería', 'Panadería'])
+    // Y es la que el guardado reusa: escribirla distinto no crea otra.
+    expect((await updateMenuCategory(n.venueId, n.otraCategoriaId, { reportArea: 'panaderia' })).reportArea).toBe('Panadería')
   })
 })
 
