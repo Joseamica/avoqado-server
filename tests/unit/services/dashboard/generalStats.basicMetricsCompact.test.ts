@@ -1,4 +1,4 @@
-import { TOPE_DEL_DESGLOSE_MS, getBasicMetricsData, getBasicMetricsDetailsPage } from '@/services/dashboard/generalStats.dashboard.service'
+import { getBasicMetricsData, getBasicMetricsDetailsPage, getVentasDelInicio } from '@/services/dashboard/generalStats.dashboard.service'
 import { prismaMock } from '@tests/__helpers__/setup'
 
 const mockFetchPaymentsForAnalytics = jest.fn()
@@ -31,8 +31,6 @@ describe('getBasicMetricsData — aggregated-v1 is bounded and legacy-compatible
     ;(prismaMock.venue.findUnique as jest.Mock).mockResolvedValue({ id: VENUE_ID, timezone: 'UTC' })
     mockFetchPaymentsForAnalytics.mockReset()
     mockGetLegacyPayments.mockReset()
-    mockGetSalesSummary.mockReset()
-    mockGetSalesSummary.mockResolvedValue({ summary: { grossSales: 520, discounts: 20, refunds: 0, netSales: 500 } })
   })
 
   it('returns server aggregates without materializing payment or review rows', async () => {
@@ -61,8 +59,6 @@ describe('getBasicMetricsData — aggregated-v1 is bounded and legacy-compatible
         avgTipPercentage: 8,
       },
       reviewStats: { total: 7, fiveStar: 4 },
-      // «Ventas netas/brutas» del Inicio: las mismas del Resumen de ventas (Asana 1221065540549451).
-      ventas: { grossSales: 520, discounts: 20, refunds: 0, netSales: 500 },
       performanceByWeekday: [0, 200, 0, 0, 0, 300, 0],
       meta: {
         paymentsTruncated: true,
@@ -74,45 +70,6 @@ describe('getBasicMetricsData — aggregated-v1 is bounded and legacy-compatible
     expect(prismaMock.payment.findMany).not.toHaveBeenCalled()
     expect(prismaMock.review.findMany).not.toHaveBeenCalled()
     expect(mockFetchPaymentsForAnalytics).not.toHaveBeenCalled()
-    expect(mockGetSalesSummary).toHaveBeenCalledWith(VENUE_ID, {
-      startDate: RANGE.fromDate,
-      endDate: RANGE.toDate,
-      timezone: 'UTC',
-      skipStaffCommissions: true,
-    })
-  })
-
-  // Codex r1 #4: el cálculo del Resumen es una lectura más; si truena, el Inicio no pierde sus tarjetas, sólo el desglose («—»).
-  it('el Resumen de ventas truena: las tarjetas siguen y el desglose sale vacío', async () => {
-    ;(prismaMock.$queryRaw as jest.Mock)
-      .mockResolvedValueOnce([{ method: 'Efectivo', weekday: 1, total: 120, count: 2, tips: 10, tipPercentageSum: 15 }])
-      .mockResolvedValueOnce([{ total: 0, fiveStar: 0 }])
-    mockGetSalesSummary.mockRejectedValue(new Error('statement timeout'))
-
-    const data = await getBasicMetricsData(VENUE_ID, { ...RANGE, responseMode: 'aggregated-v1' })
-
-    expect(data.summary.totalAmount).toBe(120)
-    expect(data.ventas).toBeNull()
-  })
-
-  // Codex r2 #3: una consulta lenta del Resumen no retiene la tarjeta; pasado el tope, el desglose sale vacío.
-  it('el Resumen de ventas tarda más que el tope: las tarjetas contestan y el desglose sale vacío', async () => {
-    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] })
-    try {
-      ;(prismaMock.$queryRaw as jest.Mock)
-        .mockResolvedValueOnce([{ method: 'Efectivo', weekday: 1, total: 120, count: 2, tips: 10, tipPercentageSum: 15 }])
-        .mockResolvedValueOnce([{ total: 0, fiveStar: 0 }])
-      mockGetSalesSummary.mockReturnValue(new Promise(() => {}))
-
-      const pendiente = getBasicMetricsData(VENUE_ID, { ...RANGE, responseMode: 'aggregated-v1' })
-      await jest.advanceTimersByTimeAsync(TOPE_DEL_DESGLOSE_MS)
-      const data = await pendiente
-
-      expect(data.summary.totalAmount).toBe(120)
-      expect(data.ventas).toBeNull()
-    } finally {
-      jest.useRealTimers()
-    }
   })
 
   it('keeps the complete minimal compatibility rows when responseMode is absent', async () => {
@@ -206,5 +163,52 @@ describe('getBasicMetricsDetailsPage — explicit exports page through all rows'
     expect(prismaMock.payment.findMany).toHaveBeenCalledWith(expect.objectContaining({ take: 2 }))
     expect(mockGetLegacyPayments).toHaveBeenCalledWith(expect.objectContaining({ limit: 2 }))
     expect(mockFetchPaymentsForAnalytics).not.toHaveBeenCalled()
+  })
+})
+
+// Asana 1221065540549451 (dirección B, 1-dic): el desglose del Inicio es su propia petición, con las MISMAS cifras del Resumen.
+describe('getVentasDelInicio — «Ventas netas», brutas, descuentos y devoluciones del Inicio', () => {
+  beforeEach(() => {
+    mockGetSalesSummary.mockReset()
+    ;(prismaMock.venue.findUnique as jest.Mock).mockResolvedValue({ timezone: 'UTC' })
+  })
+
+  it('trae el desglose del Resumen de ventas para el mismo rango y zona del negocio', async () => {
+    mockGetSalesSummary.mockResolvedValue({ summary: { grossSales: 520, discounts: 20, refunds: 0, netSales: 500, tips: 9 } })
+
+    expect(await getVentasDelInicio(VENUE_ID, RANGE)).toEqual({
+      ventas: { grossSales: 520, discounts: 20, refunds: 0, netSales: 500 },
+    })
+    expect(mockGetSalesSummary).toHaveBeenCalledWith(VENUE_ID, {
+      startDate: RANGE.fromDate,
+      endDate: RANGE.toDate,
+      timezone: 'UTC',
+      skipStaffCommissions: true,
+    })
+  })
+
+  it('si al Resumen le faltaron cobros del QR anterior, el desglose sale vacío (no se enseña a medias)', async () => {
+    mockGetSalesSummary.mockResolvedValue({
+      summary: { grossSales: 100, discounts: 0, refunds: 0, netSales: 100 },
+      legacyUnavailable: true,
+    })
+    expect(await getVentasDelInicio(VENUE_ID, RANGE)).toEqual({ ventas: null })
+  })
+
+  it('un negocio que no existe es 404, no un desglose en ceros', async () => {
+    ;(prismaMock.venue.findUnique as jest.Mock).mockResolvedValue(null)
+    await expect(getVentasDelInicio(VENUE_ID, RANGE)).rejects.toThrow(/not found|no existe/i)
+    expect(mockGetSalesSummary).not.toHaveBeenCalled()
+  })
+
+  it('basic-metrics ya no espera al Resumen (cada tarjeta llega por su lado)', async () => {
+    ;(prismaMock.$queryRaw as jest.Mock)
+      .mockReset()
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ total: 0, fiveStar: 0 }])
+    ;(prismaMock.venue.findUnique as jest.Mock).mockResolvedValue({ id: VENUE_ID, timezone: 'UTC' })
+    const data = await getBasicMetricsData(VENUE_ID, { ...RANGE, responseMode: 'aggregated-v1' })
+    expect(mockGetSalesSummary).not.toHaveBeenCalled()
+    expect(data).not.toHaveProperty('ventas')
   })
 })

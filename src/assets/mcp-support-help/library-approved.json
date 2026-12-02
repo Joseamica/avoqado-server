@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-01T23:00:04.639Z",
-  "approvedHash": "ce8c8e10fdcf812f4ebe1f6c4778be6450e958ce6fe6a1e10d5673db4c9ba54a",
+  "approvedAt": "2026-12-02T00:55:33.059Z",
+  "approvedHash": "570afd1c24eb6f3e4d5cf2f8441ad5327a82d99af48d4f8d1c47effd1dd64943",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -893,7 +893,7 @@
       ]
     },
     "dashboard/reportes/comparar-inicio-y-resumen-de-ventas": {
-      "sha256": "9865003954e000e34dc69d18c839be037eb2be2c341ca36a43876cf2dbac5177",
+      "sha256": "bbfb251c30ec27f2a03555e7fc4c4feabf166726e62e44702192aa4863c607de",
       "requiredPermissions": [
         "home:read",
         "analytics:read",

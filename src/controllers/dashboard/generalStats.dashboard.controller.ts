@@ -45,6 +45,22 @@ export async function getBasicMetrics(
 }
 
 /**
+ * «Ventas netas», brutas, descuentos y devoluciones del Inicio, iguales al Resumen de ventas (Asana 1221065540549451).
+ * Ruta: GET /api/v1/dashboard/venues/:venueId/basic-metrics/ventas
+ */
+export async function getVentasDelInicio(
+  req: Request<{ venueId: string }, {}, {}, BasicMetricsQuery>,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    res.status(200).json(await generalStatsService.getVentasDelInicio(req.params.venueId, req.query))
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
  * Página acotada de filas para una exportación explícita del dashboard.
  * Ruta: GET /api/v1/dashboard/venues/:venueId/basic-metrics/details
  */

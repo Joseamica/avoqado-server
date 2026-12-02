@@ -21,7 +21,6 @@ import { WHERE_ORDEN_SIN_TARJETAS, sqlOrdenSinTarjetas } from '../giftCards/gift
 import { dondeHoraRealEntre, sqlHoraReal, sqlRangoHoraRealSql } from '../shared/horaRealDelAparato'
 import { getSalesSummary } from './sales-summary.dashboard.service'
 import { zonaDelCalculo } from '../../utils/sanitizeTimezone'
-import logger from '../../config/logger'
 
 /**
  * ── Reescritura 2026-09-01 (incidente del event loop) ────────────────────────
@@ -496,22 +495,25 @@ function mapPaymentMethod(method: PaymentMethod | string): string {
   }
 }
 
-/** Codex r2 #3: cuánto espera el Inicio al Resumen de ventas; pasado el tope, sus tarjetas contestan y el desglose sale vacío. */
-export const TOPE_DEL_DESGLOSE_MS = 8_000
-
-async function conTope<T>(trabajo: Promise<T>, ms: number, alVencer: () => void): Promise<T | null> {
-  let reloj: NodeJS.Timeout | undefined
-  const tope = new Promise<null>(resolve => {
-    reloj = setTimeout(() => {
-      alVencer()
-      resolve(null)
-    }, ms)
+/**
+ * «Ventas netas», «Ventas brutas», «Artículos de cortesía y descuentos» y «Devoluciones» del Inicio (Asana 1221065540549451).
+ * Son las MISMAS del Resumen de ventas para el mismo rango: una sola definición. Va en su propia petición (dirección B del
+ * founder, 1-dic) para que el resto del Inicio nunca la espere. Si al Resumen le faltaron cobros del QR anterior, su desglose
+ * está a medias: sale `null` y el panel enseña «—» con «Reintentar».
+ */
+export async function getVentasDelInicio(venueId: string, filters: Pick<BasicMetricsQuery, 'fromDate' | 'toDate'> = {}) {
+  const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
+  if (!venue) throw new NotFoundError(`Venue with ID ${venueId} not found`)
+  const { from, to } = parseDateRange(filters.fromDate, filters.toDate, 7)
+  const resumen = await getSalesSummary(venueId, {
+    startDate: from.toISOString(),
+    endDate: to.toISOString(),
+    timezone: zonaDelCalculo(venue.timezone),
+    skipStaffCommissions: true,
   })
-  try {
-    return await Promise.race([trabajo, tope])
-  } finally {
-    clearTimeout(reloj)
-  }
+  if (resumen.legacyUnavailable) return { ventas: null }
+  const { grossSales, discounts, refunds, netSales } = resumen.summary
+  return { ventas: { grossSales, discounts, refunds, netSales } }
 }
 
 /**
@@ -545,9 +547,7 @@ export async function getBasicMetricsData(venueId: string, filters: BasicMetrics
   const compactResponse = filters.responseMode === 'aggregated-v1'
   const tz = venue.timezone || DEFAULT_TIMEZONE
 
-  // «Ventas netas», «Ventas brutas» y «Artículos de cortesía y descuentos» del Inicio: las MISMAS del Resumen de ventas
-  // (Asana 1221065540549451: el Inicio pintaba lo cobrado en las dos y los descuentos en $0). Una sola definición, no dos.
-  const [paymentAggregateRows, reviewStatsRows, payments, reviews, resumen] = await Promise.all([
+  const [paymentAggregateRows, reviewStatsRows, payments, reviews] = await Promise.all([
     prisma.$queryRaw<Array<{ method: string; weekday: number; total: unknown; count: unknown; tips: unknown; tipPercentageSum: unknown }>>`
       SELECT
         CASE
@@ -580,35 +580,7 @@ export async function getBasicMetricsData(venueId: string, filters: BasicMetrics
     `,
     compactResponse ? Promise.resolve([]) : fetchLegacyBasicMetricPayments(venueId, fromDate, toDate),
     compactResponse ? Promise.resolve([]) : fetchLegacyBasicMetricReviews(venueId, fromDate, toDate),
-    // ponytail: el Resumen completo (~9 consultas agregadas) por cada carga y cada cobro que refresca el Inicio; si el
-    // query-guard lo marca en «Este año», darle una caché en memoria con TTL por venue y rango.
-    conTope(
-      getSalesSummary(venueId, {
-        startDate: fromDate.toISOString(),
-        endDate: toDate.toISOString(),
-        timezone: zonaDelCalculo(venue.timezone),
-        skipStaffCommissions: true,
-      }).catch((error: unknown) => {
-        // Codex r1 #4: una lectura más no tumba las tarjetas que sí llegaron; sólo el desglose sale vacío («—»).
-        logger.error('[Inicio] no se pudo leer el Resumen de ventas para el desglose', { error })
-        return null
-      }),
-      TOPE_DEL_DESGLOSE_MS,
-      () =>
-        logger.warn('[Inicio] el Resumen de ventas tardó más que el tope; el desglose sale vacío', { venueId, ms: TOPE_DEL_DESGLOSE_MS }),
-    ),
   ])
-  // Codex r1 #6: si al Resumen le faltó el puente del QR viejo, su desglose está a medias: no se enseña, y lo que el Inicio sí
-  // leyó completo (sus tarjetas y lo que se descarga) no se marca como incompleto por eso.
-  const ventas =
-    resumen && !resumen.legacyUnavailable
-      ? {
-          grossSales: resumen.summary.grossSales,
-          discounts: resumen.summary.discounts,
-          refunds: resumen.summary.refunds,
-          netSales: resumen.summary.netSales,
-        }
-      : null
 
   const summary = { totalAmount: 0, totalTransactions: 0, totalTips: 0, avgTipPercentage: 0 }
   const methodTotals: Record<string, number> = {}
@@ -684,7 +656,6 @@ export async function getBasicMetricsData(venueId: string, filters: BasicMetrics
     paymentMethodsData,
     summary,
     reviewStats,
-    ventas,
     performanceByWeekday,
     meta: {
       paymentsTruncated: summary.totalTransactions > transformedPayments.length,

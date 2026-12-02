@@ -16,7 +16,7 @@
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { getSalesSummary } from '@/services/dashboard/sales-summary.dashboard.service'
-import { getBasicMetricsData } from '@/services/dashboard/generalStats.dashboard.service'
+import { getBasicMetricsData, getVentasDelInicio } from '@/services/dashboard/generalStats.dashboard.service'
 import { getCategoryBreakdown, getOrderSourcesBreakdown, reconcileCategoryBreakdown } from '@/jobs/nightly-sales-summary.job'
 
 jest.setTimeout(60000)
@@ -456,7 +456,7 @@ describe('D10.1 · las devoluciones no son transacciones', () => {
 describe('Inicio · «Ventas netas» y «Ventas brutas» salen del Resumen (Asana 1221065540549451)', () => {
   // Antes el Inicio pintaba el mismo número (lo cobrado sin propina) en las dos y los descuentos siempre en $0.
   const delInicio = async (venueId: string) => {
-    const { ventas } = await getBasicMetricsData(venueId, { fromDate: FROM, toDate: TO, responseMode: 'aggregated-v1' })
+    const { ventas } = await getVentasDelInicio(venueId, { fromDate: FROM, toDate: TO })
     if (!ventas) throw new Error('el Inicio no trajo el desglose del Resumen')
     return ventas
   }

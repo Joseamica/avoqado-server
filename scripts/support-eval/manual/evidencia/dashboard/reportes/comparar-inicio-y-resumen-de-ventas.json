@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "7bdb48f2464d0b5514619ea64ea37c376f3f41fb",
+  "sourceRef": "42d7b2f3946cd7ffc22f25064f592b94314b5440",
   "version": "main",
   "pasos": [
     {
@@ -19,7 +19,7 @@
     {
       "paso": 1,
       "archivo": "src/pages/Home.tsx",
-      "linea": 521,
+      "linea": 537,
       "cita": "<p className=\"text-sm text-muted-foreground\">{t('newHome.performance.netSales')}</p>"
     },
     {
@@ -31,50 +31,50 @@
     {
       "paso": 1,
       "archivo": "src/pages/Home.tsx",
-      "linea": 525,
-      "cita": "{dinero(ventas?.netSales)}"
+      "linea": 542,
+      "cita": "<p className=\"mt-1 text-4xl font-bold tracking-tight\">{dinero(ventas?.netSales)}</p>"
     },
     {
       "paso": 1,
       "archivo": "src/pages/Home.tsx",
-      "linea": 299,
+      "linea": 300,
       "cita": "label: t('newHome.performance.details.grossSales'),"
     },
     {
       "paso": 1,
       "archivo": "src/pages/Home.tsx",
-      "linea": 312,
+      "linea": 314,
       "cita": "label: t('newHome.performance.details.refunds'),"
     },
     {
       "paso": 1,
       "archivo": "src/pages/Home.tsx",
-      "linea": 326,
+      "linea": 329,
       "cita": "label: t('newHome.performance.details.discounts'),"
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/home.json",
-      "linea": 396,
+      "linea": 398,
       "cita": "\"refunds\": \"Devoluciones\","
     },
     {
       "paso": 1,
       "archivo": "src/hooks/useDashboardData.ts",
-      "linea": 286,
-      "cita": "const ventas = basicData?.ventas"
+      "linea": 304,
+      "cita": "const ventas = ventasQuery.data?.ventas ?? null"
     },
     {
       "paso": 1,
       "archivo": "avoqado-server/src/services/dashboard/generalStats.dashboard.service.ts",
-      "linea": 586,
-      "cita": "getSalesSummary(venueId, {"
+      "linea": 508,
+      "cita": "const resumen = await getSalesSummary(venueId, {"
     },
     {
       "paso": 1,
       "archivo": "avoqado-server/src/services/dashboard/generalStats.dashboard.service.ts",
-      "linea": 606,
-      "cita": "grossSales: resumen.summary.grossSales,"
+      "linea": 515,
+      "cita": "const { grossSales, discounts, refunds, netSales } = resumen.summary"
     },
     {
       "paso": 2,
@@ -223,7 +223,7 @@
     {
       "permiso": "reports:read",
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 890
+      "linea": 917
     },
     {
       "permiso": "reports:read",
@@ -292,17 +292,17 @@
     {
       "ruta": "Paso 1: las ventas del Inicio salen del Resumen de ventas",
       "archivo": "avoqado-server/src/services/dashboard/generalStats.dashboard.service.ts",
-      "linea": 586
+      "linea": 508
     },
     {
-      "ruta": "Paso 1: si el Resumen falla, tarda más del tope o le faltan cobros QR, el Inicio no enseña el desglose («—»)",
+      "ruta": "Paso 1: si al Resumen le faltan cobros del QR anterior, el desglose sale vacío y el Inicio dice «—»",
       "archivo": "avoqado-server/src/services/dashboard/generalStats.dashboard.service.ts",
-      "linea": 604
+      "linea": 514
     },
     {
-      "ruta": "Paso 1: sin el desglose del Resumen (servidor viejo, falla o tope), «—» en netas y renglones, sin insignia",
+      "ruta": "Paso 1: si el desglose no llega (falla, servidor viejo o vacío), «—» con el aviso y «Reintentar» sólo para él",
       "archivo": "src/pages/Home.tsx",
-      "linea": 525
+      "linea": 521
     },
     {
       "ruta": "Paso 2: no entran cuentas canceladas ni borradas; una abierta, sólo si sus cobros ya la cubren",
@@ -332,27 +332,32 @@
     {
       "ruta": "Problema: Liquidación de hoy (comentario)",
       "archivo": "src/pages/Home.tsx",
-      "linea": 166
+      "linea": 167
     },
     {
       "ruta": "Problema: Liquidación de hoy usa el calendario de depósitos",
       "archivo": "src/pages/Home.tsx",
-      "linea": 195
+      "linea": 196
     },
     {
       "ruta": "Problema: Liquidación de hoy deja fuera el efectivo",
       "archivo": "src/pages/Home.tsx",
-      "linea": 244
+      "linea": 245
     },
     {
       "ruta": "Problema: texto Liquidación de hoy",
       "archivo": "src/locales/es/home.json",
-      "linea": 437
+      "linea": 439
     },
     {
       "ruta": "Problema: Liquidación de hoy sólo sale con el plan y el permiso",
       "archivo": "src/pages/Home.tsx",
-      "linea": 399
+      "linea": 403
+    },
+    {
+      "ruta": "Paso 1: el desglose va en su propia petición; lo demás del Inicio no lo espera",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 6937
     }
   ],
   "aparato": {
