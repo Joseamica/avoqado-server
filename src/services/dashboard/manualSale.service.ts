@@ -16,6 +16,7 @@ import {
 import type { ManualSaleOutcome } from './manualSale.resolvers'
 import { manualSaleRowSchema, type ManualSaleRowInput } from '../../schemas/dashboard/manualSale.schema'
 import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
+import AppError from '@/errors/AppError'
 import { normalizeLinkingNumber, isValidTerminalNumber } from '../playtelecom/linkingNumber.rules'
 import { findDuplicatesForSales, type NumberMatchSummary } from '../playtelecom/linkingNumber.duplicates'
 
@@ -145,6 +146,9 @@ const sleep = (ms: number): Promise<void> => new Promise(resolve => setTimeout(r
  * connection or a database that is briefly restarting/in-recovery (Render's small
  * Postgres instances OOM-restart and take a few seconds to come back). NOT retried:
  * resolver failures (bad ICCID, unknown seller) which are returned, never thrown.
+ *
+ * P2028 (la transacción pasó de su tiempo o no pudo empezar) también: Prisma la deshace entera, así que nada quedó
+ * escrito y la fila no debe darse por perdida por una base lenta (hz:0b19f986:D6, 2-dic: 2 de 11 filas).
  */
 function isTransientDbError(err: unknown): boolean {
   const message = (err as Error)?.message ?? ''
@@ -152,7 +156,7 @@ function isTransientDbError(err: unknown): boolean {
   return (
     /closed the connection|recovery mode|not yet accepting connections|Connection terminated|Can't reach database server|the database system is starting up|ECONNREFUSED|ECONNRESET/i.test(
       message,
-    ) || ['P1001', 'P1002', 'P1008', 'P1017'].includes(code ?? '')
+    ) || ['P1001', 'P1002', 'P1008', 'P1017', 'P2028'].includes(code ?? '')
   )
 }
 
@@ -416,6 +420,9 @@ export async function createOneManualSale(
     }
   } catch (err) {
     logger.error(`[MANUAL SALE] createOneManualSale failed for iccid=${row.iccid}: ${(err as Error).message}`)
+    // Un error operativo ya viene escrito para el operador (p. ej. la tienda con las ventas apagadas): la fila dice POR QUÉ
+    // no se creó. Lo inesperado se queda con el texto genérico, sin detalles internos (hz:0b19f986:D6).
+    if (err instanceof AppError && err.isOperational && err.statusCode < 500) return { ok: false, error: err.message }
     return { ok: false, error: 'No se pudo registrar la venta' }
   }
 }
