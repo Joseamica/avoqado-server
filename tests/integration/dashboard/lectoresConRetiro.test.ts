@@ -145,7 +145,7 @@ describe('lectores con un renglón retirado por el proveedor', () => {
     await prisma.ledgerAccount.deleteMany({ where: { organizationId, rfc } })
     await limpiarVenue(venueId)
     await prisma.promotion.deleteMany({ where: { venueId } })
-    await teardownTestData().catch(() => undefined)
+    await teardownTestData()
   })
 
   it('el reporte de tender suma la compensacion del proveedor con signo; el conteo es de cobros', async () => {

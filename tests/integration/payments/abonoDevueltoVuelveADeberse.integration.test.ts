@@ -99,7 +99,7 @@ describe('D19 · el abono devuelto vuelve a deberse (Postgres)', () => {
 
   afterAll(async () => {
     await limpiarVenue(venueId)
-    await teardownTestData().catch(() => undefined)
+    await teardownTestData()
   })
 
   it('🔴 el panel devuelve el abono de $50: la cuenta vuelve a deber $100, guardado y calculado', async () => {

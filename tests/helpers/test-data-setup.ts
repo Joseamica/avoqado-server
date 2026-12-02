@@ -44,6 +44,14 @@ export interface TestData {
  * - 50 payments
  * - 20 reviews
  */
+/**
+ * Lo que `setupTestData()` creó en ESTE archivo de pruebas: jest le da a cada archivo su propia copia del módulo, así que
+ * `teardownTestData()` sólo borra lo suyo. Antes borraba por nombre («Test Restaurant») y por correo en toda la base, y le
+ * quitaba los datos a otro archivo que corría a la vez (hz:52819893:D15). Se anota en cuanto existe, por si `setupTestData()`
+ * truena a la mitad.
+ */
+const creados: Array<{ organizationId: string; venueId?: string }> = []
+
 export async function setupTestData(): Promise<TestData> {
   // Create organization
   const org = await prisma.organization.create({
@@ -54,6 +62,8 @@ export async function setupTestData(): Promise<TestData> {
       type: 'RESTAURANT',
     },
   })
+  const registro: (typeof creados)[number] = { organizationId: org.id }
+  creados.push(registro)
 
   // Create venue
   const venue = await prisma.venue.create({
@@ -68,6 +78,7 @@ export async function setupTestData(): Promise<TestData> {
       country: 'Mexico',
     },
   })
+  registro.venueId = venue.id
 
   // Create test user
   const user = await prisma.staff.create({
@@ -275,94 +286,26 @@ export async function setupTestData(): Promise<TestData> {
 }
 
 /**
- * Cleanup test data
- *
- * Deletes all test data created by setupTestData().
+ * Borra lo que `setupTestData()` creó en este archivo de pruebas, y nada más.
  */
 export async function teardownTestData(): Promise<void> {
-  // Delete in reverse order of dependencies
-  await prisma.payment.deleteMany({
-    where: {
-      venue: {
-        name: 'Test Restaurant',
-      },
-    },
-  })
+  // Sin nada creado no se borra nada (`setupTestData()` tronó antes de la organización, o no se llamó).
+  if (creados.length === 0) return
+  const organizationIds = creados.map(c => c.organizationId)
+  const venueIds = creados.flatMap(c => (c.venueId ? [c.venueId] : []))
+  const deSusSucursales = { venueId: { in: venueIds } }
 
-  await prisma.orderItem.deleteMany({
-    where: {
-      order: {
-        venue: {
-          name: 'Test Restaurant',
-        },
-      },
-    },
-  })
-
-  await prisma.order.deleteMany({
-    where: {
-      venue: {
-        name: 'Test Restaurant',
-      },
-    },
-  })
-
-  await prisma.review.deleteMany({
-    where: {
-      venue: {
-        name: 'Test Restaurant',
-      },
-    },
-  })
-
-  await prisma.product.deleteMany({
-    where: {
-      venue: {
-        name: 'Test Restaurant',
-      },
-    },
-  })
-
-  await prisma.menuCategory.deleteMany({
-    where: {
-      venue: {
-        name: 'Test Restaurant',
-      },
-    },
-  })
-
-  await prisma.staffVenue.deleteMany({
-    where: {
-      venue: {
-        name: 'Test Restaurant',
-      },
-    },
-  })
-
-  await prisma.staff.deleteMany({
-    where: {
-      email: {
-        contains: '@test.com',
-      },
-    },
-  })
-
-  // Delete staff first (foreign key dependency)
-  await prisma.staff.deleteMany({
-    where: {
-      email: { contains: '@avoqado.com' },
-    },
-  })
-
-  await prisma.venue.deleteMany({
-    where: {
-      name: 'Test Restaurant',
-    },
-  })
-
-  await prisma.organization.deleteMany({
-    where: {
-      name: 'Test Restaurant Group',
-    },
-  })
+  // En orden inverso a sus llaves
+  await prisma.payment.deleteMany({ where: deSusSucursales })
+  await prisma.orderItem.deleteMany({ where: { order: deSusSucursales } })
+  await prisma.order.deleteMany({ where: deSusSucursales })
+  await prisma.review.deleteMany({ where: deSusSucursales })
+  await prisma.product.deleteMany({ where: deSusSucursales })
+  await prisma.menuCategory.deleteMany({ where: deSusSucursales })
+  await prisma.staffVenue.deleteMany({ where: deSusSucursales })
+  // El personal se reconoce por su organización: todo el que crea `setupTestData()` va ligado a ella.
+  await prisma.staff.deleteMany({ where: { organizations: { some: { organizationId: { in: organizationIds } } } } })
+  await prisma.venue.deleteMany({ where: { id: { in: venueIds } } })
+  await prisma.organization.deleteMany({ where: { id: { in: organizationIds } } })
+  creados.length = 0
 }

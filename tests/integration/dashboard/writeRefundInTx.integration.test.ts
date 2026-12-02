@@ -31,7 +31,7 @@ describe('writeRefundInTx — núcleo del reembolso', () => {
 
   afterAll(async () => {
     await limpiarVenue(venueId)
-    await teardownTestData().catch(() => undefined)
+    await teardownTestData()
   })
 
   // `as`: estas pruebas arman a propósito ajustes incompletos (sin generación/reparto) para el camino defensivo.
