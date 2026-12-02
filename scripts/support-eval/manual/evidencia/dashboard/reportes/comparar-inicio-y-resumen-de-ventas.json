@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "42d7b2f3946cd7ffc22f25064f592b94314b5440",
+  "sourceRef": "9e4bdf458bea3dfd667f92fafaaf80140e004492",
   "version": "main",
   "pasos": [
     {
@@ -19,7 +19,7 @@
     {
       "paso": 1,
       "archivo": "src/pages/Home.tsx",
-      "linea": 537,
+      "linea": 551,
       "cita": "<p className=\"text-sm text-muted-foreground\">{t('newHome.performance.netSales')}</p>"
     },
     {
@@ -31,7 +31,7 @@
     {
       "paso": 1,
       "archivo": "src/pages/Home.tsx",
-      "linea": 542,
+      "linea": 556,
       "cita": "<p className=\"mt-1 text-4xl font-bold tracking-tight\">{dinero(ventas?.netSales)}</p>"
     },
     {
@@ -55,14 +55,14 @@
     {
       "paso": 1,
       "archivo": "src/locales/es/home.json",
-      "linea": 398,
+      "linea": 399,
       "cita": "\"refunds\": \"Devoluciones\","
     },
     {
       "paso": 1,
       "archivo": "src/hooks/useDashboardData.ts",
-      "linea": 304,
-      "cita": "const ventas = ventasQuery.data?.ventas ?? null"
+      "linea": 311,
+      "cita": "const ventas = ventasQuery.isError ? null : (ventasQuery.data?.ventas ?? null)"
     },
     {
       "paso": 1,
@@ -347,7 +347,7 @@
     {
       "ruta": "Problema: texto Liquidación de hoy",
       "archivo": "src/locales/es/home.json",
-      "linea": 439
+      "linea": 440
     },
     {
       "ruta": "Problema: Liquidación de hoy sólo sale con el plan y el permiso",
