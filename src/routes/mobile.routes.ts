@@ -98,7 +98,7 @@ import * as areaTicketExternalMobileController from '../controllers/mobile/areaT
 import * as permissionOverrideMobileController from '../controllers/mobile/permission-override.mobile.controller'
 import * as switchUserMobileController from '../controllers/mobile/switch-user.mobile.controller'
 import { createPermissionOverrideSchema } from '../schemas/mobile/permissionOverride.mobile.schema'
-import { switchUserSchema } from '../schemas/mobile/switchUser.mobile.schema'
+import { screenLockLearnSchema, screenUnlockSchema, switchUserSchema } from '../schemas/mobile/switchUser.mobile.schema'
 import { attachCustomerToLatestPaymentSchema, attachCustomerToPaymentSchema } from '../schemas/mobile/paymentCustomer.mobile.schema'
 import { cashPaymentByKeyParamsSchema } from '../schemas/mobile/paymentByKey.mobile.schema'
 import { transactionCustomerSchema } from '../schemas/mobile/transactionCustomer.mobile.schema'
@@ -123,6 +123,7 @@ import {
   pinLoginRateLimiter,
   pinOverrideRateLimiter,
   pinSwitchUserRateLimiter,
+  pinScreenLockLearnRateLimiter,
 } from '../middlewares/pin-login-rate-limit.middleware'
 import { capturarVenueDeLaRuta, registerDeviceMiddleware } from '../middlewares/registerDevice.middleware'
 import { validateRequest } from '../middlewares/validation'
@@ -1365,6 +1366,78 @@ router.post(
   switchUserMobileController.switchUser,
 )
 
+/**
+ * @openapi
+ * /api/v1/mobile/venues/{venueId}/auth/screen-unlock:
+ *   post:
+ *     tags: [Mobile Auth]
+ *     summary: Bloqueo de pantalla — destapar con el PIN (con red)
+ *     description: |
+ *       El POS destapa primero sin red con su verificador local; llama aquí si no coincide o si el PIN es de otra persona.
+ *       Pide la MISMA sesión viva y el MISMO aparato (`X-Device-Id`) que `switch-user`, y gasta su mismo limitador.
+ *       - PIN de quien tiene la sesión ⇒ `{ result: 'UNLOCKED', pinVersion }`, sin tocar la sesión.
+ *       - PIN de otra persona y `puedeRelevo: true` ⇒ el «Cambiar usuario» de hoy, con la forma de `switch-user` más
+ *         `result: 'SWITCHED'` y `pinVersion` de quien entra.
+ *       - Otro caso ⇒ 422 `PIN_INCORRECTO`.
+ *       `pinVersion` = «<id de StaffVenue>:<versión>», la misma forma que `sessionPinVersion` de `/settings`.
+ *     security: [{ bearerAuth: [] }]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [pin, puedeRelevo]
+ *             properties:
+ *               pin: { type: string, description: "4 a 10 dígitos" }
+ *               puedeRelevo: { type: boolean }
+ *     responses:
+ *       200: { description: UNLOCKED o SWITCHED }
+ *       401: { description: Sin sesión viva en el aparato, o el aparato no coincide }
+ *       403: { description: Su mensaje (sesión sin aparato, negocio no operativo, alta sin terminar) }
+ *       422: { description: PIN_INCORRECTO }
+ *       429: { description: Demasiados intentos (cupo de «Cambiar usuario») }
+ */
+router.post(
+  '/venues/:venueId/auth/screen-unlock',
+  authenticateTokenMiddleware,
+  requireVenueMembership,
+  pinSwitchUserRateLimiter,
+  validateRequest(screenUnlockSchema),
+  switchUserMobileController.screenUnlock,
+)
+
+/**
+ * @openapi
+ * /api/v1/mobile/venues/{venueId}/auth/screen-lock/learn:
+ *   post:
+ *     tags: [Mobile Auth]
+ *     summary: Bloqueo de pantalla — el POS aprende el PIN de quien tiene la sesión
+ *     description: 200 `{ pinVersion }` si es el PIN de quien tiene la sesión; si no, 422 `PIN_INCORRECTO`. Limitador propio por sesión (5 cada 15 min).
+ *     security: [{ bearerAuth: [] }]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [pin]
+ *             properties:
+ *               pin: { type: string, description: "4 a 10 dígitos" }
+ *     responses:
+ *       200: { description: "{ pinVersion }" }
+ *       422: { description: PIN_INCORRECTO }
+ *       429: { description: Demasiados intentos }
+ */
+router.post(
+  '/venues/:venueId/auth/screen-lock/learn',
+  authenticateTokenMiddleware,
+  requireVenueMembership,
+  pinScreenLockLearnRateLimiter,
+  validateRequest(screenLockLearnSchema),
+  switchUserMobileController.learnScreenLockPin,
+)
+
 // ============================================================================
 // TIME CLOCK (Reloj Checador)
 // PIN-based identification - no JWT required
@@ -2586,9 +2659,13 @@ router.patch(
  *                     receiptLayout: { type: object, description: Omitido si no se pudo leer }
  *                     fingerprints:
  *                       type: object
- *                       description: Sólo POS_ANDROID con binding exacto y versión ≥ 1
+ *                       description: Sólo POS_ANDROID o POS_DESKTOP con binding exacto (desde el bloqueo de pantalla ya no exige versión de la pantalla del cliente)
  *                       properties:
  *                         settings: { type: string, pattern: '^[0-9a-f]{32}$', description: La misma huella que anuncia el poll para este estado }
+ *                     screenLockEnabled: { type: boolean, description: 'Bloqueo de pantalla con PIN. Sólo para el aparato exacto (X-Device-Id, POS_ANDROID o POS_DESKTOP)' }
+ *                     screenLockMinutes: { type: integer, enum: [1, 2, 5, 10], description: Sólo para el aparato exacto }
+ *                     sessionPinVersion: { type: string, nullable: true, description: '«<id de StaffVenue>:<versión>» de la persona de la sesión; null si no tiene fila en la sucursal. Se omite si su lectura falló (screenLock failed)' }
+ *                     sessionHasPin: { type: boolean, description: Si la persona de la sesión tiene PIN. Se omite si su lectura falló }
  *                     componentsStatus:
  *                       type: object
  *                       required: [receipt, plan, promotionsPanel, customerDisplay]
@@ -2597,6 +2674,7 @@ router.patch(
  *                         plan: { type: string, enum: [ok, failed] }
  *                         promotionsPanel: { type: string, enum: [ok, failed], description: Cubre promotions y managerPinOverrideEnabled }
  *                         customerDisplay: { type: string, enum: [ok, failed, not_applicable] }
+ *                         screenLock: { type: string, enum: [ok, failed, not_applicable], description: 'failed = conserva lo que tenías (no des la huella por aplicada)' }
  *                     customerDisplay:
  *                       type: object
  *                       description: Sólo con componentsStatus.customerDisplay = ok

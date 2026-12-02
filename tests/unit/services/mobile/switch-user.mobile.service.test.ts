@@ -166,6 +166,28 @@ describe('switchUserByPin', () => {
     expect(createSessionMock).not.toHaveBeenCalled()
   })
 
+  it('bloqueo de pantalla: agrega `pinVersion` («<id de StaffVenue>:<versión>») de quien entra, sin tocar lo demás', async () => {
+    mockPrisma.staffVenue.findFirst.mockResolvedValue(staffVenueEncontrado({ id: 'sv_ana', pinVersion: 4 }))
+    const r: any = await llamar()
+
+    expect(r.pinVersion).toBe('sv_ana:4')
+    expect(r.user.id).toBe('staff_ana') // la forma del login sigue igual
+  })
+
+  it('bloqueo de pantalla: con `excluirStaffId`, la búsqueda deja fuera a esa persona', async () => {
+    await llamar({ excluirStaffId: 'staff_titular' })
+
+    expect(mockPrisma.staffVenue.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ staffId: { not: 'staff_titular' } }) }),
+    )
+  })
+
+  it('sin `excluirStaffId` la búsqueda es la de siempre (sin filtro de persona)', async () => {
+    await llamar()
+
+    expect(mockPrisma.staffVenue.findFirst.mock.calls[0][0].where).not.toHaveProperty('staffId')
+  })
+
   it('🔴 aunque la forma sea la del login, trae SÓLO este negocio — no las otras sucursales', async () => {
     const r: any = await llamar()
 

@@ -1712,6 +1712,9 @@ model StaffVenue {
 
   // ✅ PIN específico por venue
   pin String? // 4-10 digits for TPV access per venue. Plain text on purpose (founder decision 2026-08-15).
+  /// Bloqueo de pantalla del POS: sube en 1 cada vez que `pin` cambia de valor (también a null), en la MISMA escritura.
+  /// La lleva un disparador de la base (migración …_bloqueo_de_pantalla), así que vale para todo escritor del PIN y nadie la escribe.
+  pinVersion Int @default(0)
 
   role        StaffRole
   permissions Json? // Custom permissions override
@@ -6346,6 +6349,13 @@ model Terminal {
   /// venue. El POS aplica su valor local y sincroniza con este; el dashboard lo
   /// puede cambiar en remoto.
   customerDisplayInverted         Boolean   @default(false)
+
+  /// Bloqueo de pantalla con PIN del POS (POS_ANDROID y POS_DESKTOP). Una sola escritora: `setScreenLock`
+  /// (src/services/devices/screenLock.service.ts). Restablecer ajustes y la cascada de la organización no la tocan.
+  screenLockEnabled Boolean @default(false)
+  /// Minutos sin tocar la caja en reposo: sólo 1, 2, 5 o 10 (CHECK en la base).
+  screenLockMinutes Int     @default(2)
+
   customerDisplayRequest          Json?
   customerDisplayRequestVersion   Int       @default(0)
   customerDisplayRequestExpiresAt DateTime?
@@ -22305,6 +22315,10 @@ model PlatformAccess {
   configurar    Boolean  @default(false)
   bajas         Boolean  @default(false)
   cerrar        Boolean  @default(false) // sólo cuenta con `editarScope`, y en su alcance
+  // «WhatsApp» (1-dic): 'todos' | null (leer los chats del número de ventas). Sólo cuenta con `verScope` en 'todos'.
+  // 🔴 Un disparador de la base (migración 20261201160000) la pone en NULL si `verScope` no es 'todos' o la fila no está
+  // activa: una versión anterior del SERVIDOR, que no la conoce, no puede dejarla prendida.
+  whatsappScope String?
   // L11: el código nuevo la sube en CADA escritura de la fila. Un disparador de la base apaga las 8 finas en todo UPDATE
   // que no la sube (= lo que escribe la versión vieja, que no la conoce). Ver la migración 20261104200000.
   llavesVersion Int      @default(0)

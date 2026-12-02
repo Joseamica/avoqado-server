@@ -155,6 +155,36 @@
         "sourceRef": "7673f66275afd9bdbb0c0a1acf50b59bf1d6bac5"
       }
     ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/bloqueo/CandadoDePantalla.kt": [
+      {
+        "pagina": "android/personal/bloqueo-de-pantalla",
+        "sourceRef": "1b72812d8a290749a4ec75542fac480e9ef09c50"
+      },
+      {
+        "pagina": "windows/personal/bloqueo-de-pantalla",
+        "sourceRef": "1b72812d8a290749a4ec75542fac480e9ef09c50"
+      }
+    ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt": [
+      {
+        "pagina": "android/personal/bloqueo-de-pantalla",
+        "sourceRef": "1b72812d8a290749a4ec75542fac480e9ef09c50"
+      },
+      {
+        "pagina": "windows/personal/bloqueo-de-pantalla",
+        "sourceRef": "1b72812d8a290749a4ec75542fac480e9ef09c50"
+      }
+    ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/bloqueo/ReglasDelCandado.kt": [
+      {
+        "pagina": "android/personal/bloqueo-de-pantalla",
+        "sourceRef": "1b72812d8a290749a4ec75542fac480e9ef09c50"
+      },
+      {
+        "pagina": "windows/personal/bloqueo-de-pantalla",
+        "sourceRef": "1b72812d8a290749a4ec75542fac480e9ef09c50"
+      }
+    ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/data/CashDrawerRepository.kt": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
@@ -589,6 +619,10 @@
         "sourceRef": "a4e7d854341cdef73bf94ff109a9b54e0f029bf9"
       },
       {
+        "pagina": "android/personal/bloqueo-de-pantalla",
+        "sourceRef": "1b72812d8a290749a4ec75542fac480e9ef09c50"
+      },
+      {
         "pagina": "android/recibos/imprimir-y-reimprimir-recibo",
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
       },
@@ -675,6 +709,10 @@
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
         "sourceRef": "a4e7d854341cdef73bf94ff109a9b54e0f029bf9"
+      },
+      {
+        "pagina": "windows/personal/bloqueo-de-pantalla",
+        "sourceRef": "1b72812d8a290749a4ec75542fac480e9ef09c50"
       },
       {
         "pagina": "windows/recibos/imprimir-y-reimprimir-recibo",
@@ -1841,6 +1879,10 @@
         "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
       },
       {
+        "pagina": "android/personal/bloqueo-de-pantalla",
+        "sourceRef": "1b72812d8a290749a4ec75542fac480e9ef09c50"
+      },
+      {
         "pagina": "android/reservas/lista-de-espera",
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
       },
@@ -1879,6 +1921,10 @@
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
         "sourceRef": "58cc8cbabe4456cf7f493b7c2d1f05eaf100b3b2"
+      },
+      {
+        "pagina": "windows/personal/bloqueo-de-pantalla",
+        "sourceRef": "1b72812d8a290749a4ec75542fac480e9ef09c50"
       },
       {
         "pagina": "windows/reservas/lista-de-espera",
@@ -1949,6 +1995,10 @@
       {
         "pagina": "android/ordenes/agregar-productos-a-la-venta",
         "sourceRef": "9b6b04105532c39e5e721772090ec66092242c3e"
+      },
+      {
+        "pagina": "android/personal/bloqueo-de-pantalla",
+        "sourceRef": "1b72812d8a290749a4ec75542fac480e9ef09c50"
       },
       {
         "pagina": "android/personal/cambiar-de-usuario",
@@ -2057,6 +2107,10 @@
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
         "sourceRef": "9b6b04105532c39e5e721772090ec66092242c3e"
+      },
+      {
+        "pagina": "windows/personal/bloqueo-de-pantalla",
+        "sourceRef": "1b72812d8a290749a4ec75542fac480e9ef09c50"
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
@@ -3291,6 +3345,10 @@
         "sourceRef": "58cc8cbabe4456cf7f493b7c2d1f05eaf100b3b2"
       },
       {
+        "pagina": "android/personal/bloqueo-de-pantalla",
+        "sourceRef": "1b72812d8a290749a4ec75542fac480e9ef09c50"
+      },
+      {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
         "sourceRef": "212f9cf4f150b7770cf6e753e5e2dbd78451948f"
       },
@@ -3309,6 +3367,10 @@
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
         "sourceRef": "58cc8cbabe4456cf7f493b7c2d1f05eaf100b3b2"
+      },
+      {
+        "pagina": "windows/personal/bloqueo-de-pantalla",
+        "sourceRef": "1b72812d8a290749a4ec75542fac480e9ef09c50"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/cart/OrderDiscountSheet.kt": [
@@ -4299,6 +4361,10 @@
         "sourceRef": "a4e7d854341cdef73bf94ff109a9b54e0f029bf9"
       },
       {
+        "pagina": "android/personal/bloqueo-de-pantalla",
+        "sourceRef": "1b72812d8a290749a4ec75542fac480e9ef09c50"
+      },
+      {
         "pagina": "android/personal/cambiar-de-usuario",
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
       },
@@ -4397,6 +4463,10 @@
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
         "sourceRef": "a4e7d854341cdef73bf94ff109a9b54e0f029bf9"
+      },
+      {
+        "pagina": "windows/personal/bloqueo-de-pantalla",
+        "sourceRef": "1b72812d8a290749a4ec75542fac480e9ef09c50"
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
@@ -4969,8 +5039,16 @@
         "sourceRef": "5799db48ffea56d1972a3f0ea33e4c87bdad70e9"
       },
       {
+        "pagina": "android/personal/bloqueo-de-pantalla",
+        "sourceRef": "1b72812d8a290749a4ec75542fac480e9ef09c50"
+      },
+      {
         "pagina": "windows/cobro/redondeo-de-efectivo",
         "sourceRef": "5799db48ffea56d1972a3f0ea33e4c87bdad70e9"
+      },
+      {
+        "pagina": "windows/personal/bloqueo-de-pantalla",
+        "sourceRef": "1b72812d8a290749a4ec75542fac480e9ef09c50"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/transactions/data/model/RefundSubmitRules.kt": [
@@ -5497,6 +5575,10 @@
         "sourceRef": "9b6b04105532c39e5e721772090ec66092242c3e"
       },
       {
+        "pagina": "android/personal/bloqueo-de-pantalla",
+        "sourceRef": "1b72812d8a290749a4ec75542fac480e9ef09c50"
+      },
+      {
         "pagina": "android/personal/cambiar-de-usuario",
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
       },
@@ -5663,6 +5745,10 @@
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
         "sourceRef": "9b6b04105532c39e5e721772090ec66092242c3e"
+      },
+      {
+        "pagina": "windows/personal/bloqueo-de-pantalla",
+        "sourceRef": "1b72812d8a290749a4ec75542fac480e9ef09c50"
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
@@ -6169,6 +6255,12 @@
       {
         "pagina": "windows/personal/iniciar-sesion",
         "sourceRef": "7673f66275afd9bdbb0c0a1acf50b59bf1d6bac5"
+      }
+    ],
+    "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/bloqueo/VentanaDelCandado.kt": [
+      {
+        "pagina": "windows/personal/bloqueo-de-pantalla",
+        "sourceRef": "1b72812d8a290749a4ec75542fac480e9ef09c50"
       }
     ],
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/core/di/DatabaseModule.kt": [
@@ -8059,6 +8151,10 @@
     ],
     "avoqado-web-dashboard:avoqado-server/src/lib/permissions.ts": [
       {
+        "pagina": "dashboard/aparatos/bloqueo-de-pantalla",
+        "sourceRef": "65187d1d02098b6bc38f5fb397e85573d91df5d7"
+      },
+      {
         "pagina": "dashboard/bancos/enviar-spei",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       },
@@ -8331,6 +8427,12 @@
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/routes/mobile.routes.ts": [
+      {
+        "pagina": "dashboard/aparatos/bloqueo-de-pantalla",
+        "sourceRef": "65187d1d02098b6bc38f5fb397e85573d91df5d7"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/schemas/dashboard/inventory.schema.ts": [
@@ -8771,6 +8873,10 @@
     ],
     "avoqado-web-dashboard:src/components/Sidebar/app-sidebar.tsx": [
       {
+        "pagina": "dashboard/aparatos/bloqueo-de-pantalla",
+        "sourceRef": "65187d1d02098b6bc38f5fb397e85573d91df5d7"
+      },
+      {
         "pagina": "dashboard/bancos/enviar-spei",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       },
@@ -9099,6 +9205,10 @@
     ],
     "avoqado-web-dashboard:src/locales/es/common.json": [
       {
+        "pagina": "dashboard/aparatos/bloqueo-de-pantalla",
+        "sourceRef": "65187d1d02098b6bc38f5fb397e85573d91df5d7"
+      },
+      {
         "pagina": "dashboard/clientes/agregar-o-editar-cliente",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       },
@@ -9413,6 +9523,10 @@
     ],
     "avoqado-web-dashboard:src/locales/es/sidebar.json": [
       {
+        "pagina": "dashboard/aparatos/bloqueo-de-pantalla",
+        "sourceRef": "65187d1d02098b6bc38f5fb397e85573d91df5d7"
+      },
+      {
         "pagina": "dashboard/bancos/enviar-spei",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       },
@@ -9593,6 +9707,12 @@
       {
         "pagina": "dashboard/equipo/invitar-persona",
         "sourceRef": "fb47002d5c1fbee6f0a722006d6931aaabdc1335"
+      }
+    ],
+    "avoqado-web-dashboard:src/locales/es/tpv.json": [
+      {
+        "pagina": "dashboard/aparatos/bloqueo-de-pantalla",
+        "sourceRef": "65187d1d02098b6bc38f5fb397e85573d91df5d7"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/venue.json": [
@@ -10381,6 +10501,24 @@
         "sourceRef": "fb47002d5c1fbee6f0a722006d6931aaabdc1335"
       }
     ],
+    "avoqado-web-dashboard:src/pages/Tpv/TpvId.tsx": [
+      {
+        "pagina": "dashboard/aparatos/bloqueo-de-pantalla",
+        "sourceRef": "65187d1d02098b6bc38f5fb397e85573d91df5d7"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Tpv/components/ScreenLockSection.tsx": [
+      {
+        "pagina": "dashboard/aparatos/bloqueo-de-pantalla",
+        "sourceRef": "65187d1d02098b6bc38f5fb397e85573d91df5d7"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Tpv/screenLock.ts": [
+      {
+        "pagina": "dashboard/aparatos/bloqueo-de-pantalla",
+        "sourceRef": "65187d1d02098b6bc38f5fb397e85573d91df5d7"
+      }
+    ],
     "avoqado-web-dashboard:src/pages/Venue/Edit/BasicInfo.tsx": [
       {
         "pagina": "dashboard/caja/redondeo-de-efectivo",
@@ -10406,6 +10544,10 @@
       }
     ],
     "avoqado-web-dashboard:src/routes/venueRoutes.tsx": [
+      {
+        "pagina": "dashboard/aparatos/bloqueo-de-pantalla",
+        "sourceRef": "65187d1d02098b6bc38f5fb397e85573d91df5d7"
+      },
       {
         "pagina": "dashboard/bancos/enviar-spei",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
