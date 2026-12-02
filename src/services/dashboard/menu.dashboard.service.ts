@@ -1348,23 +1348,26 @@ export async function updateModifierGroup(
           // a una sola, un mínimo de 2 o más ya no se puede cumplir: queda en 1 si el grupo sigue obligatorio y en 0 si quedó opcional
           // (si no, la TPV lo seguiría pidiendo). Un mínimo de 0 o 1 se respeta, y renombrar un grupo que ya era de una sola opción no
           // lo toca. Se decide aquí, bajo el candado.
+          // hz:5fad4f26:D10 (Codex r1 #4): sólo si la petición OMITE el máximo (el POS lo oculta). Quien manda el máximo (el DASHBOARD)
+          // ve los dos números: bajarlo a 1 con un mínimo de 2 se rechaza abajo, no se corrige en silencio.
           if (
             data.allowMultiple === false &&
             antes.grupo.allowMultiple &&
             data.minSelections === undefined &&
+            data.maxSelections === undefined &&
             antes.grupo.minSelections > 1
           ) {
             updateData.minSelections = (data.required ?? antes.grupo.required) ? 1 : 0
           }
           return {
-          grupo: {
-            required: data.required ?? antes.grupo.required,
-            allowMultiple: data.allowMultiple ?? antes.grupo.allowMultiple,
-            allowRepeat: data.allowRepeat ?? antes.grupo.allowRepeat,
-            minSelections: (updateData.minSelections as number | undefined) ?? antes.grupo.minSelections,
-            maxSelections: data.maxSelections !== undefined ? data.maxSelections : antes.grupo.maxSelections,
-          } satisfies ReglaDelGrupo,
-          opciones: antes.opciones,
+            grupo: {
+              required: data.required ?? antes.grupo.required,
+              allowMultiple: data.allowMultiple ?? antes.grupo.allowMultiple,
+              allowRepeat: data.allowRepeat ?? antes.grupo.allowRepeat,
+              minSelections: (updateData.minSelections as number | undefined) ?? antes.grupo.minSelections,
+              maxSelections: data.maxSelections !== undefined ? data.maxSelections : antes.grupo.maxSelections,
+            } satisfies ReglaDelGrupo,
+            opciones: antes.opciones,
           }
         })
       }
@@ -1872,6 +1875,9 @@ export async function assignModifierGroupToProduct(
     if (existing) {
       throw new BadRequestError(`Modifier group ${data.modifierGroupId} is already assigned to product ${productId}.`)
     }
+    // hz:5fad4f26:D10 (Codex r1 #2): un grupo heredado que la caja ya no puede cumplir se puede renombrar, pero no ligarlo a OTRO
+    // producto: quedaría sin vender. Bajo el candado del grupo, en esta transacción.
+    await exigirGrupoVendible(tx, data.modifierGroupId)
 
     // hz:960ee149:D1: sin orden, el grupo va al final (antes quedaba en 0 y empataba con el primero).
     // ponytail: dos asignaciones simultáneas al mismo producto pueden empatar; candado del producto si llega a importar.
@@ -2806,9 +2812,9 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
             // uno archivado que este archivo restaura no se estaba vendiendo: todos sus grupos se revisan.
             const yaEnlazados = new Set(
               existingProduct && !existingProduct.deletedAt
-                ? (
-                    await tx.productModifierGroup.findMany({ where: { productId: product.id }, select: { groupId: true }, take: 500 })
-                  ).map(v => v.groupId)
+                ? (await tx.productModifierGroup.findMany({ where: { productId: product.id }, select: { groupId: true }, take: 500 })).map(
+                    v => v.groupId,
+                  )
                 : [],
             )
             // Remove existing modifier group assignments for this product
