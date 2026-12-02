@@ -8,8 +8,10 @@
  *      organización, que es la que lee la carga, seguía AVAILABLE: se podía volver a vender en otra carga.
  *   3. El reintento tras una conexión perdida en el COMMIT: si el intento anterior sí se guardó, la fila salía «omitida»
  *      aunque la venta sí se creó.
- * Ahora cada transacción aparta TODAS las fichas del ICCID (`FOR UPDATE`) antes de leer nada: si alguna está vendida es
- * «ICCID ya vendido» (o, en un reintento, la venta del intento anterior si es la suya).
+ * Ahora cada transacción toma el candado de ESA SIM en la organización (`pg_advisory_xact_lock`) y, ya con él, lee TODAS sus
+ * fichas: si alguna está vendida (o ligada a una venta) es «ICCID ya vendido» (o, en un reintento, la venta del intento anterior
+ * si es la suya). Codex r1: un `FOR UPDATE` no veía una ficha de sucursal creada mientras esperaba (#2), ni una vendida y luego
+ * marcada dañada (#3); el folio tenía 4 caracteres al azar (#4) y el reintento perdía de quién salió la SIM (#5).
  *
  * Aquí se prueba el contrato con la transacción simulada; la carrera de verdad, contra Postgres, vive en
  * `tests/integration/dashboard/manualSale.unaSolaVenta.integration.test.ts`.
@@ -55,7 +57,7 @@ jest.mock('@/services/dashboard/activity-log.service', () => ({
   logAction: (...a: any[]) => logActionMock(...a),
 }))
 
-import { createOneManualSale, bulkManualSales } from '@/services/dashboard/manualSale.service'
+import { createOneManualSale, bulkManualSales, llaveDeLaSim } from '@/services/dashboard/manualSale.service'
 import prisma from '@/utils/prismaClient'
 import type { ManualSaleRowInput } from '@/schemas/dashboard/manualSale.schema'
 
@@ -81,7 +83,12 @@ const disponible: Ficha = { id: 'sim-org', status: 'AVAILABLE', orderItemId: nul
 /** La transacción simulada; `fichas` es lo que encuentra la lectura con las fichas apartadas. */
 function transaccion(fichas: Ficha[]) {
   return {
-    $queryRaw: jest.fn().mockResolvedValue(fichas),
+    // El candado no devuelve nada que se use; la lectura de las fichas, lo que haya.
+    $queryRaw: jest
+      .fn()
+      .mockImplementation(async (sql: TemplateStringsArray) =>
+        sql.join('?').includes('pg_advisory_xact_lock') ? [{ pg_advisory_xact_lock: '' }] : fichas,
+      ),
     order: { create: jest.fn().mockResolvedValue({ id: 'order-1' }) },
     orderItem: { create: jest.fn().mockResolvedValue({ id: 'orderitem-1' }), findUnique: jest.fn() },
     payment: { create: jest.fn().mockResolvedValue({ id: 'payment-1' }) },
@@ -114,26 +121,41 @@ beforeEach(() => {
 })
 
 describe('createOneManualSale — una SIM, una venta (D5)', () => {
-  it('aparta TODAS las fichas del ICCID en la organización (FOR UPDATE, por id) antes de leer la SIM y de escribir', async () => {
+  it('primero el candado de ESA SIM en la organización; con él lee todas sus fichas; todo antes de leer la SIM y de escribir', async () => {
     usar([disponible])
 
     const resultado = await createOneManualSale('org-1', 'actor-1', fila, OPCIONES)
 
     expect(resultado.ok).toBe(true)
-    expect(tx.$queryRaw).toHaveBeenCalledTimes(1)
-    const llamada = tx.$queryRaw.mock.calls[0]
-    const sql = sqlDe(llamada)
+    expect(tx.$queryRaw).toHaveBeenCalledTimes(2)
+    const [candado, lectura] = tx.$queryRaw.mock.calls
+    expect(sqlDe(candado)).toMatch(/SELECT pg_advisory_xact_lock\(hashtextextended\(\?, 0\)\)/)
+    expect(valoresDe(candado)).toEqual([llaveDeLaSim('org-1', '8952140064323812041F')])
+    const sql = sqlDe(lectura)
     expect(sql).toMatch(/FROM "SerializedItem"/)
     // La de organización y las de sus sucursales.
     expect(sql).toMatch(/"organizationId" = \?/)
     expect(sql).toMatch(/"venueId" IN \(SELECT/)
-    expect(sql).toMatch(/ORDER BY si\."id"/)
-    expect(sql).toMatch(/FOR UPDATE/)
     // El ICCID tal cual (sin espacios), en mayúsculas y en minúsculas; y la organización.
-    expect(valoresDe(llamada)).toEqual(expect.arrayContaining(['8952140064323812041f', '8952140064323812041F', 'org-1']))
-    // Antes de leer la SIM (así la lee ya con lo guardado por la otra carga) y antes de crear la orden.
-    expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(resolveIccidMock.mock.invocationCallOrder[0])
-    expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(tx.order.create.mock.invocationCallOrder[0])
+    expect(valoresDe(lectura)).toEqual(expect.arrayContaining(['8952140064323812041f', '8952140064323812041F', 'org-1']))
+    // Candado → fichas → la SIM → la orden: así cada lectura ya ve lo que guardó la otra carga de la misma SIM.
+    const orden = tx.$queryRaw.mock.invocationCallOrder
+    expect(orden[0]).toBeLessThan(orden[1])
+    expect(orden[1]).toBeLessThan(resolveIccidMock.mock.invocationCallOrder[0])
+    expect(orden[1]).toBeLessThan(tx.order.create.mock.invocationCallOrder[0])
+  })
+
+  it('la misma SIM tecleada con espacios o en minúsculas toma el MISMO candado; otra organización, otro', () => {
+    expect(llaveDeLaSim('org-1', ' 8952140064323812041f ')).toBe(llaveDeLaSim('org-1', '8952140064323812041F'))
+    expect(llaveDeLaSim('org-1', '8952140064323812041F')).not.toBe(llaveDeLaSim('org-2', '8952140064323812041F'))
+  })
+
+  it('el folio lleva 10 caracteres al azar: dos cargas en el mismo milisegundo no comparten folio (Codex r1, #4)', async () => {
+    usar([disponible])
+
+    await createOneManualSale('org-1', 'actor-1', fila, OPCIONES)
+
+    expect(tx.order.create.mock.calls[0][0].data.orderNumber).toMatch(/^ORD-EXT-\d+-[0-9A-F]{10}$/)
   })
 
   it.each<[string, Ficha[]]>([
@@ -141,6 +163,10 @@ describe('createOneManualSale — una SIM, una venta (D5)', () => {
     [
       'su ficha de SUCURSAL ya está vendida aunque la de organización siga AVAILABLE',
       [disponible, { id: 'sim-tienda', status: 'SOLD', orderItemId: 'otro-renglon' }],
+    ],
+    [
+      'su ficha se vendió y después la marcaron dañada (sigue ligada a su venta; Codex r1, #3)',
+      [disponible, { id: 'sim-tienda', status: 'DAMAGED', orderItemId: 'otro-renglon' }],
     ],
   ])('si %s, regresa «ICCID ya vendido» y no escribe NADA', async (_caso, fichas) => {
     usar(fichas)
@@ -213,6 +239,13 @@ describe('createOneManualSale — reintento tras perder la conexión en el COMMI
     expect(logActionMock).toHaveBeenCalledTimes(1)
     expect(logActionMock.mock.calls[0][0]).toMatchObject({ action: 'MANUAL_SALE_CREATED', entityId: 'order-1', venueId: 'store-venue-1' })
     expect(prismaMock.serializedItemCustodyEvent.create as jest.Mock).toHaveBeenCalledTimes(1)
+    // De quién salió la SIM: lo que leyó el intento que sí se guardó, no vacío (Codex r1, #5).
+    expect((prismaMock.serializedItemCustodyEvent.create as jest.Mock).mock.calls[0][0].data).toMatchObject({
+      serializedItemId: 'sim-org',
+      fromState: 'SUPERVISOR_HELD',
+      fromStaffId: 'sup-1',
+      toState: 'SOLD',
+    })
   })
 
   it('si la vendió OTRA carga entre los dos intentos, es «ICCID ya vendido» y no se crea nada', async () => {

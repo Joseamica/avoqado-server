@@ -14,7 +14,7 @@
  */
 import { randomUUID } from 'crypto'
 import prisma from '@/utils/prismaClient'
-import { bulkManualSales, createOneManualSale } from '@/services/dashboard/manualSale.service'
+import { bulkManualSales, createOneManualSale, llaveDeLaSim } from '@/services/dashboard/manualSale.service'
 import type { ManualSaleRowInput } from '@/schemas/dashboard/manualSale.schema'
 
 jest.setTimeout(120000)
@@ -79,6 +79,8 @@ beforeAll(async () => {
 afterEach(() => jest.restoreAllMocks())
 
 afterAll(async () => {
+  // Si el arranque falló antes de crear el negocio, un `venueId` vacío borraría filas ajenas (Prisma ignora el filtro undefined).
+  if (!venueId || !orgId) return
   await prisma.activityLog.deleteMany({ where: { venueId } })
   await prisma.saleVerification.deleteMany({ where: { venueId } })
   await prisma.payment.deleteMany({ where: { venueId } })
@@ -160,6 +162,32 @@ describe('Subir ventas fuera de TPV — dos peticiones iguales a la vez (D5)', (
       take: 5,
     })
     expect(fichas.filter(f => f.status === 'SOLD')).toEqual([{ status: 'SOLD', orderItemId: ordenes[0].items[0].id }])
+  })
+
+  it('una ficha de sucursal que se vende MIENTRAS esta carga espera el candado ya no deja vender la SIM (Codex r1, #2)', async () => {
+    const serial = await nuevaSim()
+    // Otra carga de la misma SIM tiene el candado; mientras esta espera, aparece y se vende una ficha de sucursal.
+    let soltar!: () => void
+    const puedeSeguir = new Promise<void>(r => (soltar = r))
+    let avisar!: () => void
+    const yaLoTiene = new Promise<void>(r => (avisar = r))
+    const laOtra = prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${llaveDeLaSim(orgId, serial)}, 0))::text`
+      avisar()
+      await puedeSeguir
+      await tx.serializedItem.create({
+        data: { venueId, categoryId: categoriaId, serialNumber: serial, createdBy: vendedorId, status: 'SOLD', custodyState: 'SOLD' },
+      })
+    })
+    await yaLoTiene
+    const estaCarga = createOneManualSale(orgId, vendedorId, filaDe(serial), OPCIONES)
+    await new Promise(r => setTimeout(r, 400)) // esta carga ya está esperando el candado
+    soltar()
+    await laOtra
+
+    expect(await estaCarga).toEqual({ ok: false, error: 'ICCID ya vendido' })
+    const { ordenes, cobros, verificaciones } = await ventasDe(serial)
+    expect([ordenes.length, cobros.length, verificaciones.length]).toEqual([0, 0, 0])
   })
 
   it('si el COMMIT se guardó pero se perdió la respuesta, el reintento devuelve ESA venta (no «omitida») y no crea otra', async () => {

@@ -33,6 +33,9 @@ export async function resolveIccid(
   iccid: string,
   tx: Prisma.TransactionClient,
 ): Promise<Resolved<{ item: SerializedItem }>> {
+  // Prisma compara «sin mayúsculas» con ILIKE: un `%`, `_` o `\` tecleado sería un comodín y encontraría OTRA SIM, que el
+  // candado de la venta (por el ICCID tecleado) no cubre (D5, Codex r1 #1). Un ICCID real nunca los trae.
+  if (/[%_\\]/.test(iccid)) return { error: 'ICCID no existe' }
   const item = await tx.serializedItem.findFirst({
     where: {
       organizationId: orgId,

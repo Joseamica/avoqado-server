@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client'
+import { randomUUID } from 'crypto'
 import { fromZonedTime } from 'date-fns-tz'
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
@@ -199,30 +200,38 @@ export async function createOneManualSale(
   // El motivo solo tiene sentido en una venta rechazada; en una aprobada se ignora.
   const rejectionNote = outcome === 'REJECTED' ? row.rejectionNote?.trim() || null : null
   // El mismo folio en cada intento: si un intento se guardó y sólo se perdió la respuesta, el siguiente reconoce su venta.
-  const orderNumber = `ORD-EXT-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`
+  // 10 caracteres al azar: con 4, dos cargas de la misma SIM en el mismo milisegundo podían compartirlo (Codex r1, #4).
+  const orderNumber = `ORD-EXT-${Date.now()}-${randomUUID().replace(/-/g, '').slice(0, 10).toUpperCase()}`
   let intento = 0
+  // Lo que leyó el último intento que llegó a escribir (custodia de la SIM): si se guardó y sólo se perdió la respuesta, el
+  // reintento ya no lo puede leer (la SIM quedó vendida) y lo toma de aquí (Codex r1, #5).
+  let auditDelIntento: ManualSaleAuditPayload | null = null
   try {
     const result: TxResult = await runTxWithRetry<TxResult>(
       () =>
         prisma.$transaction(async (tx): Promise<TxResult> => {
           intento += 1
-          // 1. Una SIM, una venta (hz:0b19f986:D5). Antes de leer nada se apartan TODAS las fichas de este ICCID en la
-          //    organización: la de organización y la de sucursal, si las dos existen (la carga de stock por sucursal crea la
-          //    segunda). Sin esto, dos subidas a la vez leían las dos AVAILABLE y vendían dos veces, y una SIM vendida por
-          //    su ficha de sucursal se volvía a vender por la de organización. La otra transacción espera aquí; al seguir
-          //    lee lo ya guardado. Va antes de la primera escritura: perder la carrera regresa sin nada creado («omitir»).
-          const fichas = await apartarFichasDeLaSim(tx, orgId, row.iccid)
-          const vendida = fichas.find(f => f.status === 'SOLD')
+          // 1. Una SIM, una venta (hz:0b19f986:D5). Antes de leer nada se toma el candado de ESTA SIM en la organización: la
+          //    otra carga de la misma SIM espera aquí y, al seguir, cada lectura de abajo ya ve lo que esa guardó, también una
+          //    ficha de sucursal creada mientras esperaba (un `FOR UPDATE` sobre las fichas no la veía: Codex r1, #2). Luego
+          //    se leen TODAS sus fichas: la de organización y las de sus sucursales (la carga de stock por sucursal crea la
+          //    segunda). Sin esto, dos subidas a la vez vendían dos veces, y una SIM vendida por su ficha de sucursal se volvía
+          //    a vender por la de organización. Va antes de la primera escritura: perder la carrera no deja nada («omitir»).
+          await apartarLaSim(tx, orgId, row.iccid)
+          const fichas = await fichasDeLaSim(tx, orgId, row.iccid)
+          // Vendida = SOLD o todavía ligada a su venta: marcar dañada una ficha vendida no le quita su renglón (la devolución
+          // sí), y sigue siendo esa venta (Codex r1, #3).
+          const vendida = fichas.find(f => f.status === 'SOLD' || f.orderItemId !== null)
           if (vendida) {
             // Un reintento tras una conexión perdida: si la vendió el intento anterior (su folio), es esta venta.
             const propia =
               intento > 1 && vendida.orderItemId
-                ? await ventaDelIntentoAnterior(tx, vendida.id, vendida.orderItemId, orderNumber, row)
+                ? await ventaDelIntentoAnterior(tx, vendida.id, vendida.orderItemId, orderNumber, row, auditDelIntento)
                 : null
             return propia ?? { ok: false as const, error: ICCID_ALREADY_SOLD_ERROR }
           }
 
-          // 1b. Resolve the SIM (org-level; markAsSold sets sellingVenueId later) — ya con sus fichas apartadas.
+          // 1b. Resolve the SIM (org-level; markAsSold sets sellingVenueId later) — ya con el candado de la SIM.
           const iccidResult = await resolveIccid(orgId, row.iccid, tx)
           if (isError(iccidResult)) return { ok: false as const, error: iccidResult.error }
           const { item } = iccidResult
@@ -317,8 +326,8 @@ export async function createOneManualSale(
           //    `skipCustodyCheck`: a manual back-office sale bypasses the TPV custody precheck.
           //    These SIMs were sold outside the TPV (promoter without a terminal), so they're
           //    still SUPERVISOR_HELD/ADMIN_HELD and never PROMOTER_HELD — under ENFORCE mode the
-          //    precheck would throw SIM_NOT_ACCEPTED and roll back the whole row. Step 1 (every
-          //    record of the ICCID locked, none SOLD) still blocks re-selling an already-sold SIM.
+          //    precheck would throw SIM_NOT_ACCEPTED and roll back the whole row. Step 1 (the SIM's
+          //    lock, then no record of the ICCID sold) still blocks re-selling an already-sold SIM.
           await serializedInventoryService.markAsSold(venue.id, item.serialNumber, orderItem.id, tx, {
             staffId: sellerStaffId,
             skipCustodyCheck: true,
@@ -398,6 +407,7 @@ export async function createOneManualSale(
             amount: amount.toString(),
           }
 
+          auditDelIntento = audit
           return { ok: true, orderId: order.id, verificationId: verification.id, venueId: venue.id, saleStatus: outcome, audit }
         }),
       row.iccid,
@@ -464,23 +474,38 @@ async function writeCustodyEvent(audit: ManualSaleAuditPayload, actorStaffId: st
   }
 }
 
-type FichaApartada = { id: string; status: string; orderItemId: string | null }
+type FichaDeLaSim = { id: string; status: string; orderItemId: string | null }
 
 /**
- * Aparta (`FOR UPDATE`, en orden de id para no cruzarse con otra carga) TODAS las fichas de un ICCID dentro de la
- * organización: la de organización y las de sus sucursales. Busca el ICCID tal cual, en mayúsculas y en minúsculas (hay
- * fichas viejas en minúsculas) por el índice de `serialNumber`, no con una comparación que recorra toda la organización.
+ * La llave del candado de una SIM en una organización: el ICCID sin espacios y en mayúsculas, así la misma SIM tecleada en
+ * minúsculas toma el mismo candado (`resolveIccid` la encuentra igual, sin distinguir mayúsculas).
  */
-async function apartarFichasDeLaSim(tx: Prisma.TransactionClient, orgId: string, iccid: string): Promise<FichaApartada[]> {
+export function llaveDeLaSim(orgId: string, iccid: string): string {
+  return `venta-externa-sim:${orgId}:${iccid.trim().toUpperCase()}`
+}
+
+/**
+ * El candado de una SIM (`pg_advisory_xact_lock`, se suelta solo al terminar la transacción). No aparta filas: así lo que la
+ * otra carga cree o venda mientras ésta espera (una ficha de sucursal nueva) lo ve la siguiente lectura (Codex r1, #2).
+ */
+async function apartarLaSim(tx: Prisma.TransactionClient, orgId: string, iccid: string): Promise<void> {
+  await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${llaveDeLaSim(orgId, iccid)}, 0))::text`
+}
+
+/**
+ * TODAS las fichas de un ICCID dentro de la organización: la de organización y las de sus sucursales. Busca el ICCID tal
+ * cual, en mayúsculas y en minúsculas (hay fichas viejas en minúsculas) por el índice de `serialNumber`, no con una
+ * comparación que recorra toda la organización. Se lee con el candado de la SIM ya tomado.
+ */
+async function fichasDeLaSim(tx: Prisma.TransactionClient, orgId: string, iccid: string): Promise<FichaDeLaSim[]> {
   const tecleado = iccid.trim()
   const variantes = [...new Set([tecleado, tecleado.toUpperCase(), tecleado.toLowerCase()])]
-  return tx.$queryRaw<FichaApartada[]>`
+  return tx.$queryRaw<FichaDeLaSim[]>`
     SELECT si."id", si."status"::text AS "status", si."orderItemId"
     FROM "SerializedItem" si
     WHERE si."serialNumber" IN (${Prisma.join(variantes)})
       AND (si."organizationId" = ${orgId} OR si."venueId" IN (SELECT v."id" FROM "Venue" v WHERE v."organizationId" = ${orgId}))
-    ORDER BY si."id"
-    FOR UPDATE OF si`
+    ORDER BY si."id"`
 }
 
 /**
@@ -494,6 +519,7 @@ async function ventaDelIntentoAnterior(
   orderItemId: string,
   orderNumber: string,
   row: ManualSaleRowInput,
+  previo: ManualSaleAuditPayload | null,
 ): Promise<TxResult | null> {
   const renglon = await tx.orderItem.findUnique({
     where: { id: orderItemId },
@@ -523,8 +549,9 @@ async function ventaDelIntentoAnterior(
     audit: {
       serializedItemId: fichaId,
       serialNumber: renglon.productSku ?? row.iccid.trim(),
-      fromCustodyState: null, // ya no se sabe: la ficha quedó SOLD en el intento anterior
-      fromStaffId: null,
+      // De quién salió la SIM: lo que leyó el intento que sí se guardó (la ficha ya está vendida y no lo dice).
+      fromCustodyState: previo?.serializedItemId === fichaId ? previo.fromCustodyState : null,
+      fromStaffId: previo?.serializedItemId === fichaId ? previo.fromStaffId : null,
       sellerStaffId: orden.servedById,
       storeName: row.storeName,
       amount: orden.total.toString(),
