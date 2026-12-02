@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client'
 import type { ReglaDelGrupo } from './minimoDelGrupo'
+import { writeLegacyActivityAuditTx } from '../activityAudit.service'
 
 /**
  * hz:5fad4f26:D13: al CREAR una venta, el SERVIDOR revisa los límites de cada grupo de extras del producto (como Toast, cuyo Orders API
@@ -92,27 +93,14 @@ export async function faltasDeLosExtrasDeLaVenta(
   const conProducto = renglones.filter(r => r.productId)
   if (conProducto.length === 0) return []
   const productIds = [...new Set(conProducto.map(r => r.productId))]
-  const ligas: Array<{ id: string; productId: string; group: GrupoDelProducto }> = []
+  // Las ligas producto ↔ grupo, por páginas y en orden fijo (sin recortar); las REGLAS de los grupos, en UNA sola consulta después: dos
+  // páginas no pueden mezclar dos versiones de la regla de un grupo que el dueño cambia a la mitad (Codex r2 #3).
+  const ligas: Array<{ id: string; productId: string; groupId: string }> = []
   let cursor: string | undefined
   for (;;) {
     const pagina = await db.productModifierGroup.findMany({
       where: { productId: { in: productIds }, ...(cursor ? { id: { gt: cursor } } : {}) },
-      select: {
-        id: true,
-        productId: true,
-        group: {
-          select: {
-            id: true,
-            name: true,
-            active: true,
-            required: true,
-            allowMultiple: true,
-            allowRepeat: true,
-            minSelections: true,
-            maxSelections: true,
-          },
-        },
-      },
+      select: { id: true, productId: true, groupId: true },
       orderBy: { id: 'asc' },
       take: PAGINA_DE_LIGAS,
     })
@@ -120,10 +108,30 @@ export async function faltasDeLosExtrasDeLaVenta(
     if (pagina.length < PAGINA_DE_LIGAS) break
     cursor = pagina[pagina.length - 1].id
   }
+  const groupIds = [...new Set(ligas.map(l => l.groupId))]
+  const grupos = groupIds.length
+    ? await db.modifierGroup.findMany({
+        where: { id: { in: groupIds } },
+        select: {
+          id: true,
+          name: true,
+          active: true,
+          required: true,
+          allowMultiple: true,
+          allowRepeat: true,
+          minSelections: true,
+          maxSelections: true,
+        },
+        take: groupIds.length,
+      })
+    : []
+  const grupoPorId = new Map(grupos.map(g => [g.id, g]))
   const gruposPorProducto = new Map<string, GrupoDelProducto[]>()
   for (const l of ligas) {
+    const grupo = grupoPorId.get(l.groupId)
+    if (!grupo) continue
     const lista = gruposPorProducto.get(l.productId) ?? []
-    lista.push(l.group)
+    lista.push(grupo)
     gruposPorProducto.set(l.productId, lista)
   }
   const extraPorId = new Map(extras.map(e => [e.id, e]))
@@ -138,6 +146,30 @@ export async function faltasDeLosExtrasDeLaVenta(
 }
 
 export const CODIGO_EXTRAS_FUERA_DE_REGLA = 'EXTRAS_FUERA_DE_REGLA'
+
+/** `versionCode` de la TPV 2.14.0: desde ella, el atajo del mosaico también abre la hoja de extras (avoqado-tpv 73a72480). */
+export const TPV_QUE_PIDE_LOS_EXTRAS_EN_EL_MOSAICO = 123
+
+/**
+ * Deja la venta MARCADA en la bitácora (`VENTA_EXTRAS_FUERA_DE_REGLA`), dentro de la transacción que la crea: no se puede perder ni
+ * tumbar la venta. Sin `staffId` a propósito (Codex r2 #2: una llave a una persona borrada revertiría la venta); quién va en `data`.
+ */
+export async function marcarExtrasFueraDeReglaEnTx(
+  tx: Pick<Prisma.TransactionClient, 'activityLog'>,
+  venueId: string,
+  orderId: string,
+  faltas: readonly string[],
+  datos: Record<string, unknown>,
+): Promise<void> {
+  await writeLegacyActivityAuditTx(tx, {
+    staffId: null,
+    venueId,
+    action: 'VENTA_EXTRAS_FUERA_DE_REGLA',
+    entity: 'Order',
+    entityId: orderId,
+    data: { faltas: [...faltas], ...datos },
+  })
+}
 
 /** El texto del 400 para la caja: qué falla y qué hacer. */
 export function mensajeDeExtrasFueraDeRegla(faltas: readonly string[]): string {

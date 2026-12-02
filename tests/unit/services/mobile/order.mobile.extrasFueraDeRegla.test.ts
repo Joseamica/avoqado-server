@@ -76,7 +76,8 @@ beforeEach(() => {
   prismaMock.modifier.findMany.mockResolvedValue(
     ['verde', 'roja'].map(id => ({ id, name: id, groupId: 'g-salsas', price: new Decimal(5), maxQuantity: null, group: salsas })),
   )
-  prismaMock.productModifierGroup.findMany.mockResolvedValue([{ productId: 'prod-1', group: salsas }])
+  prismaMock.productModifierGroup.findMany.mockResolvedValue([{ id: 'l1', productId: 'prod-1', groupId: 'g-salsas' }])
+  prismaMock.modifierGroup.findMany.mockResolvedValue([salsas])
   prismaMock.discount.findMany.mockResolvedValue([])
   prismaMock.order.findUnique.mockResolvedValue(null)
   prismaMock.order.create.mockImplementation(async (args: any) => ordenDesdeLosDatos(args))
@@ -97,19 +98,20 @@ it('en línea (ANDROID ya recibió el efectivo): dos salsas con máximo 1 ⇒ la
       venueId: 'venue-1',
       entity: 'Order',
       entityId: 'order-1',
+      staffId: null,
       data: expect.objectContaining({
         faltas: ['«Flautas»: «Salsas» permite elegir máximo 1 y la venta trae 2'],
         externalId: 'venta-1',
-        deLaCola: false,
+        isOfflineReplay: false,
       }),
     }),
   ])
 })
 
-it('de la cola sin red (ya cobrada): también se crea y se marca, con deLaCola', async () => {
+it('de la cola sin red (ya cobrada): también se crea y se marca, con isOfflineReplay', async () => {
   await crear({ isOfflineReplay: true, externalId: 'venta-2' } as any)
   expect(prismaMock.order.create).toHaveBeenCalledTimes(1)
-  expect(marcas()).toEqual([expect.objectContaining({ data: expect.objectContaining({ deLaCola: true }) })])
+  expect(marcas()).toEqual([expect.objectContaining({ data: expect.objectContaining({ isOfflineReplay: true }) })])
 })
 
 it('regresión: dentro de los límites se crea sin marca', async () => {

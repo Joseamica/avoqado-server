@@ -135,7 +135,7 @@ import {
   type CapturedPaymentChannel,
 } from '../shared/paymentShiftClaim'
 import { avisarVentaSinRed, type AvisoVentaSinRed, type DatosDelAviso } from './avisoDeVentaSinRed'
-import { faltasDeLosExtrasDeLaVenta } from '../menus/extrasDeLaVenta'
+import { faltasDeLosExtrasDeLaVenta, marcarExtrasFueraDeReglaEnTx } from '../menus/extrasDeLaVenta'
 // La aritmética canónica del saldo: UNA sola definición de "cuánto se lleva
 // pagado y cuánto falta" para los cuatro caminos de cobro. Se extrajo de este
 // mismo archivo; volver a llamarla es lo que impide que se separen otra vez.
@@ -2273,13 +2273,11 @@ export async function crearVentaDeMostradorEnTx(
   // hz:5fad4f26:D13: la venta se registra como llegó de la caja (ANDROID ya recibió el efectivo; la cola y la máquina ya cobraron) y,
   // si sus extras no cumplen los límites del grupo, queda marcada en la bitácora en la MISMA transacción: no se puede perder.
   if (faltasDeExtras.length > 0) {
-    await writeLegacyActivityAuditTx(tx, {
-      staffId: input.sesionStaffId ?? validatedStaffId ?? null,
-      venueId,
-      action: 'VENTA_EXTRAS_FUERA_DE_REGLA',
-      entity: 'Order',
-      entityId: createdOrder.id,
-      data: { faltas: faltasDeExtras, externalId: externalId ?? null, deLaCola: enLaCola },
+    await marcarExtrasFueraDeReglaEnTx(tx, venueId, createdOrder.id, faltasDeExtras, {
+      externalId: externalId ?? null,
+      quien: input.sesionStaffId ?? validatedStaffId ?? null,
+      // La marca de la cola que mandó el aparato (también la pone la máquina de efectivo, que cobra en línea; Codex r2 #6).
+      isOfflineReplay: enLaCola,
     })
   }
 
