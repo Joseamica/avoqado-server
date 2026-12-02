@@ -244,12 +244,14 @@ async function avisarAcceso(actorStaffId: string, email: string): Promise<boolea
  */
 export async function addTeamMember(actor: CrmAccess, input: { email: string; firstName: string; lastName: string; keys: CrmKeysInput }) {
   const email = input.email.trim().toLowerCase()
+  input = { ...input, keys: sinWhatsappEsNo(input.keys) }
   assertKeysGoTogether(input.keys)
   const existing = await prisma.platformAccess.findUnique({ where: { email } })
   // Adding again cuts the tie (`staffId: null` below), so the keys of a row someone already claimed go to whoever holds
   // the email NOW: the whole grant is checked. Same for a row that was taken away: giving keys back is giving them. Only
   // an active row nobody claimed yet stays promised to the same email, so there only what changes counts.
-  assertCanGive(actor, existing?.active && !existing.staffId ? existing : null, input.keys)
+  // «WhatsApp» nunca se «conserva» en un alta: quien agrega sólo escribe la que él mismo tiene (Codex 1a r2 #3 y #4).
+  assertCanGive(actor, existing?.active && !existing.staffId ? { ...existing, whatsappScope: null } : null, input.keys)
   const { venueId } = await ensureCrmTeamVenue()
 
   const row = await prisma.platformAccess.upsert({
@@ -327,9 +329,10 @@ export async function updateTeamMember(actor: CrmAccess, id: string, keys: CrmKe
   const row = await prisma.platformAccess.findFirst({ where: { id, active: true } })
   if (!row) throw new NotFoundError('Esa persona no está en el equipo de ventas', 'CRM_TEAM_MEMBER_NOT_FOUND')
   const current = effectiveKeys(row)
-  // Las 13 que se dan (L10): el espejo `campanas`/`admin` no se compara, la pantalla nueva no lo manda.
-  if (expectedKeys && (Object.keys(KEY_OF) as Array<keyof CrmKeysInput>).some(field => current[field] !== expectedKeys[field]))
-    throw keysChanged()
+  // Las 14 que se dan (L10): el espejo `campanas`/`admin` no se compara, la pantalla nueva no lo manda.
+  keys = sinWhatsappEsNo(keys)
+  const vistas = expectedKeys && sinWhatsappEsNo(expectedKeys)
+  if (vistas && (Object.keys(KEY_OF) as Array<keyof CrmKeysInput>).some(field => current[field] !== vistas[field])) throw keysChanged()
   assertKeysGoTogether(keys)
   assertCanGive(actor, row, keys)
 
@@ -342,7 +345,14 @@ export async function updateTeamMember(actor: CrmAccess, id: string, keys: CrmKe
           data: { ...keyColumns(keys), ...SUBE_VERSION },
         })
       )[0]
-    : await prisma.platformAccess.update({ where: { id }, data: { ...keyColumns(keys), ...SUBE_VERSION } })
+    : // Sin `expectedKeys` (la pantalla siempre los manda): al menos «WhatsApp» tal como se leyó, para que un cambio de
+      // otra llave nunca devuelva la que alguien acaba de quitar (Codex 1a r2 #3).
+      await prisma.platformAccess
+        .update({ where: { id, whatsappScope: row.whatsappScope }, data: { ...keyColumns(keys), ...SUBE_VERSION } })
+        .catch(error => {
+          if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') return null
+          throw error
+        })
   if (!updated) throw keysChanged()
   void logAction({
     staffId: actor.staffId,
@@ -427,6 +437,7 @@ const KEY_OF: Record<keyof CrmKeysInput, CrmKey> = {
   verCampanas: 'crm:ver-campanas',
   equipo: 'crm:equipo',
   configurar: 'crm:configurar',
+  whatsapp: 'crm:whatsapp',
 }
 const label = (field: keyof CrmKeysInput) => `«${CRM_KEY_LABELS[KEY_OF[field]]}»`
 
@@ -438,7 +449,10 @@ const label = (field: keyof CrmKeysInput) => `«${CRM_KEY_LABELS[KEY_OF[field]]}
 export function assertFormaNuevaDeLlaves(body: unknown): void {
   const partes =
     body && typeof body === 'object' ? [(body as Record<string, unknown>).keys, (body as Record<string, unknown>).expectedKeys] : []
-  const vieja = partes.some(parte => !!parte && typeof parte === 'object' && ('campanas' in parte || 'admin' in parte))
+  // Y desde el 1-dic, la que no manda «WhatsApp»: sin ella no se sabe si la quiere quitar o no la conoce.
+  const vieja = partes.some(
+    parte => !!parte && typeof parte === 'object' && ('campanas' in parte || 'admin' in parte || !('whatsapp' in parte)),
+  )
   if (vieja) throw new ConflictError('El editor de llaves cambió. Recarga la página y vuelve a intentarlo.', 'CRM_LLAVES_PANTALLA_VIEJA')
 }
 
@@ -449,7 +463,7 @@ export function assertFormaNuevaDeLlaves(body: unknown): void {
  */
 function assertKeysGoTogether(keys: CrmKeysInput) {
   if (!keys.ver) {
-    const orphans = (['editar', 'contactar', 'exportar', 'ventas'] as const).filter(field => keys[field])
+    const orphans = (['editar', 'contactar', 'exportar', 'ventas', 'whatsapp'] as const).filter(field => keys[field])
     if (orphans.length) {
       throw new ValidationError(`Sin «Ver negocios» no se puede dar: ${orphans.map(label).join(', ')}`, 'CRM_KEY_NEEDS_VER')
     }
@@ -460,14 +474,22 @@ function assertKeysGoTogether(keys: CrmKeysInput) {
   if (keys.cerrar && !keys.editar) {
     throw new ValidationError(`Sin «Editar» no se puede dar: ${label('cerrar')}`, 'CRM_KEY_NEEDS_EDITAR')
   }
+  // «WhatsApp» enseña chats de negocios de cualquier dueño: sólo a quien ve todos los negocios.
+  if (keys.whatsapp && keys.ver === 'propios') {
+    throw new ValidationError('«WhatsApp» necesita «Ver negocios» en todos', 'CRM_WHATSAPP_NEEDS_VER_TODOS')
+  }
 }
+
+/** Por HTTP «WhatsApp» siempre llega (`assertFormaNuevaDeLlaves`); desde dentro, sin ella = sin la llave: nunca «conservar». */
+const sinWhatsappEsNo = (keys: CrmKeysInput): CrmKeysInput => ({ ...keys, whatsapp: keys.whatsapp ?? null })
 
 const rank = (scope: CrmScope | null) => (scope === 'todos' ? 2 : scope === 'propios' ? 1 : 0)
 
 /** Lo que cuenta como alcance de cada llave con alcance. «Cerrar negocios» trabaja en el de «Editar» (L12). */
-type ConAlcance = { ver: CrmScope | null; editar: CrmScope | null; cerrar: boolean }
+type ConAlcance = { ver: CrmScope | null; editar: CrmScope | null; cerrar: boolean; whatsapp?: 'todos' | null }
 const ALCANCE = {
   ver: (keys: ConAlcance) => keys.ver,
+  whatsapp: (keys: ConAlcance) => keys.whatsapp ?? null,
   editar: (keys: ConAlcance) => keys.editar,
   cerrar: (keys: ConAlcance) => (keys.cerrar ? keys.editar : null),
 } as const
@@ -533,6 +555,7 @@ const keyColumns = (keys: CrmKeysInput): CrmKeyColumns => {
     verCampanas: keys.verCampanas,
     equipo: keys.equipo,
     configurar: keys.configurar,
+    whatsappScope: keys.whatsapp ?? null,
   }
   return { ...columns, ...legacyFlags(effectiveKeys({ ...columns, campanas: false, admin: false })) }
 }

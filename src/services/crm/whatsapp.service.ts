@@ -5,9 +5,11 @@
  * 🔴 READ ONLY. Nothing here writes `CrmWhatsappMessage` (its only writer is `storeSalesMessages` in the webhook) nor sends
  * anything to Meta: the SERVIDOR does not know how to send from the sales number, and it stays that way.
  *
- * 🔴 The founder only (20-nov, «Sólo yo»): the real superadmin (`access.isSuperadmin`, from `esSuperadminReal`). A seller with
- * every CRM key gets 403. The routes check it before reading any key (`soloSuperadminReal`); this check is the MCP's and the
- * backstop of both.
+ * 🔴 Who reads: whoever holds the key «WhatsApp» (1-dic, founder: «darle acceso a todo el WhatsApp a Yonatan pero que sea
+ * configurable»). It is all or nothing («No» / «Todos»): the real superadmin always has it, anyone else when «Equipo de ventas»
+ * gives it. «Sólo sus prospectos» is NOT here (founder, 1-dic, «A»): deciding it by the phones of a ficha lets a seller type
+ * any phone into his own ficha and read that chat; it comes with answering (1b), with chats assigned to a person. The routes
+ * ask for the key (`requireCrm`); this check is the MCP's and the backstop of both.
  *
  * A chat is linked to a prospect when some person of some CRM business carries its phone (`CrmContact.phoneE164`). Both sides
  * are stored canonical (`canonicalPhoneE164`), so a chat that arrived as `5215512345678` meets the `+525512345678` of the ficha.
@@ -31,8 +33,8 @@ const CHATS_MAX = 100
 const MENSAJES_DEFAULT = 50
 const MENSAJES_MAX = 200
 
-export function soloElFounder(access: CrmAccess): void {
-  if (!access.isSuperadmin) throw new ForbiddenError('Los chats del WhatsApp de ventas sólo los ve el superadmin.', 'CRM_FORBIDDEN')
+export function conLlaveWhatsapp(access: CrmAccess): void {
+  if (access.whatsapp !== 'todos') throw new ForbiddenError('No tienes la llave «WhatsApp»', 'CRM_FORBIDDEN')
 }
 
 const clamp = (value: number | undefined, fallback: number, max: number) => Math.min(Math.max(value ?? fallback, 1), max)
@@ -131,7 +133,7 @@ export interface Chat {
  * is the upgrade if it ever gets slow.
  */
 export async function listChats(access: CrmAccess, filters: ChatFilters = {}) {
-  soloElFounder(access)
+  conLlaveWhatsapp(access)
   const limit = clamp(filters.limit, CHATS_DEFAULT, CHATS_MAX)
   const after = decode(filters.cursor)
   const hasta = after?.[0] ?? fotoDeAhora()
@@ -240,7 +242,7 @@ export interface Mensaje {
  * `sentAt, id`: two messages of the same second are never lost nor repeated between pages.
  */
 export async function getThread(access: CrmAccess, query: ThreadQuery) {
-  soloElFounder(access)
+  conLlaveWhatsapp(access)
   if (!query.phone === !query.accountId) throw new BadRequestError('Di el teléfono o el negocio, uno de los dos', 'CRM_HILO_SIN_QUIEN')
   const limit = clamp(query.limit, MENSAJES_DEFAULT, MENSAJES_MAX)
   const before = decode(query.cursor)
