@@ -560,14 +560,31 @@ describe('cleanDemoData (trial→real conversion)', () => {
       expect(message).toContain('Grupos Modificadores')
     })
 
-    it('las opciones demo que se revisan son sólo las de grupos que se quedan (no demo y vivos) de ESTE negocio', async () => {
+    it('los grupos que se revisan son los que se quedan (no demo y vivos) de ESTE negocio con opciones demo, también apagadas', async () => {
       conLasOpciones(true)
 
       await cleanDemoData(VENUE_ID)
 
       expect(prismaMock.modifier.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { isDemo: true, active: true, group: { venueId: VENUE_ID, isDemo: false, active: true } } }),
+        expect.objectContaining({ where: { isDemo: true, group: { venueId: VENUE_ID, isDemo: false, active: true } } }),
       )
+    })
+
+    // Codex r1 #7: si la limpieza lee qué opciones demo están prendidas ANTES del candado, un GERENTE puede prender «Roja» (demo) y
+    // apagar «Verde» en medio: la limpieza borra «Roja», no revisa el grupo y lo deja sin vender. El candado va primero, en orden.
+    it('🔴 toma el candado de esos grupos, en orden, ANTES de releer las opciones prendidas y de borrar', async () => {
+      conLasOpciones(true)
+
+      await cleanDemoData(VENUE_ID)
+
+      const llamadas = (prismaMock.$queryRaw as jest.Mock).mock
+      const i = llamadas.calls.findIndex(([sql]: [TemplateStringsArray]) => /"ModifierGroup".*ORDER BY id FOR UPDATE/s.test(sql.join('?')))
+      expect(i).toBeGreaterThanOrEqual(0)
+      expect(llamadas.calls[i].slice(1)).toEqual([['g-salsas']])
+      const candado = llamadas.invocationCallOrder[i]
+      const prendidas = (prismaMock.modifier.findMany as jest.Mock).mock.calls.findIndex(([a]: any[]) => a.where.active === true)
+      expect(candado).toBeLessThan((prismaMock.modifier.findMany as jest.Mock).mock.invocationCallOrder[prendidas])
+      expect(candado).toBeLessThan((prismaMock.modifier.deleteMany as jest.Mock).mock.invocationCallOrder[0])
     })
 
     it('si «Verde» se puede elegir dos veces, el grupo sigue vendible y se limpia como hoy', async () => {

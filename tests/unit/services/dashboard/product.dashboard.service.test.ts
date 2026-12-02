@@ -725,3 +725,49 @@ describe('updateProduct — orden de los grupos de modificadores', () => {
     expect(prismaMock.product.update.mock.calls[0][0].data).not.toHaveProperty('modifierGroups')
   })
 })
+
+// hz:5fad4f26:D10 (Codex r1 #2): un grupo heredado que la caja ya no puede cumplir («Salsas» pide 4 y sólo deja elegir 1) no se liga a
+// otro producto al crearlo o editarlo: quedaría sin vender. Lo que el producto ya tenía no se revisa (se puede seguir editando).
+describe('D10 · crear o editar un producto con un grupo que no se puede vender', () => {
+  const salsasRoto = { name: 'Salsas', required: true, allowMultiple: true, allowRepeat: false, minSelections: 4, maxSelections: 2 }
+  beforeEach(() => {
+    jest.clearAllMocks()
+    prismaMock.$transaction.mockImplementation(async (cb: any) => cb(prismaMock))
+    prismaMock.$queryRaw.mockResolvedValue([])
+    prismaMock.modifierGroup.findMany.mockResolvedValue([{ id: 'g-salsas' }] as any)
+    prismaMock.modifierGroup.count.mockResolvedValue(1)
+    prismaMock.modifierGroup.findUnique.mockResolvedValue(salsasRoto as any)
+    prismaMock.modifier.findMany.mockResolvedValue([{ id: 'm-verde', active: true, maxQuantity: null }] as any)
+    prismaMock.product.findFirst.mockResolvedValue(makeMockProduct())
+    prismaMock.product.create.mockResolvedValue(makeMockProduct())
+    prismaMock.product.update.mockResolvedValue(makeMockProduct())
+  })
+
+  it('🔴 crear «Tacos» con «Salsas» → 400 con el motivo y no se crea', async () => {
+    await expect(
+      productService.createProduct(
+        'venue-xyz',
+        { name: 'Tacos', sku: 'TACOS', price: 100, type: 'REGULAR' as any, categoryId: 'cat-001', modifierGroupIds: ['g-salsas'] },
+        humanActor,
+      ),
+    ).rejects.toMatchObject({ statusCode: 400, message: expect.stringContaining('«Salsas»') })
+    expect(prismaMock.product.create).not.toHaveBeenCalled()
+  })
+
+  it('🔴 editar «Tacos» agregándole «Salsas» → 400 y no se guarda', async () => {
+    prismaMock.productModifierGroup.findMany.mockResolvedValue([])
+
+    await expect(
+      productService.updateProduct('venue-xyz', 'product-abc', { modifierGroupIds: ['g-salsas'] } as any, humanActor),
+    ).rejects.toMatchObject({ statusCode: 400, message: expect.stringContaining('«Salsas»') })
+    expect(prismaMock.product.update).not.toHaveBeenCalled()
+  })
+
+  it('editar «Tacos» que YA tenía «Salsas» (cambiarle el nombre) sí se guarda', async () => {
+    prismaMock.productModifierGroup.findMany.mockResolvedValue([{ groupId: 'g-salsas' }] as any)
+
+    await productService.updateProduct('venue-xyz', 'product-abc', { name: 'Tacos', modifierGroupIds: ['g-salsas'] } as any, humanActor)
+
+    expect(prismaMock.product.update).toHaveBeenCalled()
+  })
+})
