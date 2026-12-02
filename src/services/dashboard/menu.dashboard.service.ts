@@ -28,7 +28,8 @@ import {
 import AppError, { NotFoundError, BadRequestError } from '../../errors/AppError'
 import { generateSlug } from '../../utils/slugify'
 import { MENSAJE_PADRE_FUERA_DEL_NEGOCIO, padreEsDelNegocio } from '../menus/padreDeCategoria'
-import { guardarAreaDeReportes } from '../menus/areaDeReportes'
+import { TX_DEL_AREA, areaBajoCandado } from '../menus/areaDeReportes'
+import { PresupuestoDeEspera } from '../../utils/esperaDeCandados'
 import { deleteFileFromStorage, estaEnLaCarpetaDelNegocio } from '../storage.service'
 import logger from '../../config/logger'
 import socketManager from '../../communication/sockets'
@@ -237,31 +238,42 @@ export async function createMenuCategory(venueId: string, data: CreateMenuCatego
       'CATEGORY_REUSE_SAT_CHANGE',
     )
   }
+  // Área para reportes (hz:5fad4f26:D1): el panel no la pide en el alta; llega por la API o el MCP, y sólo cuenta si viene en el
+  // cuerpo (`null` o vacío la QUITAN, también a una categoría restaurada, que sin mandarla conserva la que tenía). Se resuelve bajo
+  // el candado del negocio y se escribe en la MISMA transacción que la categoría: si algo falla, no queda nada a medias.
+  const conArea = data.reportArea !== undefined
   const category = reusar
     ? await prisma
-        .$transaction(async tx => {
-          const reusada = await tx.menuCategory.update({
-            where: { id: reusar.id, venueId, deletedAt: { not: null } },
-            data: {
-              ...(conValor(createData.description) && { description: createData.description }),
-              ...(conValor(createData.imageUrl) && { imageUrl: createData.imageUrl }),
-              ...(conValor(createData.color) && { color: createData.color }),
-              ...(conValor(createData.icon) && { icon: createData.icon }),
-              ...(conValor(createData.displayOrder) && { displayOrder: createData.displayOrder }),
-              active: createData.active ?? true,
-              deletedAt: null,
-              isDemo: false,
-              ...(horarioCompleto && { availableFrom: createData.availableFrom, availableUntil: createData.availableUntil }),
-              ...(dias.length > 0 && { availableDays: { set: dias } }),
-              ...(createData.parent ? { parent: createData.parent } : {}),
-              ...(createData.printStation ? { printStation: createData.printStation } : {}),
-            },
-          })
-          // Sus menús son los que eligió el alta, como al editarla (una asignación que se coló tras el «Eliminar» no estorba).
-          await tx.menuCategoryAssignment.deleteMany({ where: { categoryId: reusada.id } })
-          await asignar(tx, reusada.id)
-          return reusada
-        })
+        .$transaction(
+          async tx => {
+            const reportArea = conArea
+              ? await areaBajoCandado(tx, PresupuestoDeEspera.para(TX_DEL_AREA.timeout), venueId, data.reportArea, reusar.id)
+              : undefined
+            const reusada = await tx.menuCategory.update({
+              where: { id: reusar.id, venueId, deletedAt: { not: null } },
+              data: {
+                ...(conArea && { reportArea }),
+                ...(conValor(createData.description) && { description: createData.description }),
+                ...(conValor(createData.imageUrl) && { imageUrl: createData.imageUrl }),
+                ...(conValor(createData.color) && { color: createData.color }),
+                ...(conValor(createData.icon) && { icon: createData.icon }),
+                ...(conValor(createData.displayOrder) && { displayOrder: createData.displayOrder }),
+                active: createData.active ?? true,
+                deletedAt: null,
+                isDemo: false,
+                ...(horarioCompleto && { availableFrom: createData.availableFrom, availableUntil: createData.availableUntil }),
+                ...(dias.length > 0 && { availableDays: { set: dias } }),
+                ...(createData.parent ? { parent: createData.parent } : {}),
+                ...(createData.printStation ? { printStation: createData.printStation } : {}),
+              },
+            })
+            // Sus menús son los que eligió el alta, como al editarla (una asignación que se coló tras el «Eliminar» no estorba).
+            await tx.menuCategoryAssignment.deleteMany({ where: { categoryId: reusada.id } })
+            await asignar(tx, reusada.id)
+            return reusada
+          },
+          conArea ? TX_DEL_AREA : undefined,
+        )
         .catch(e => {
           // Una importación o un producto que regresó la volvió a mostrar en medio: ya existe, como cualquier otra con ese nombre.
           if ((e as any)?.code === 'P2025') {
@@ -269,14 +281,18 @@ export async function createMenuCategory(venueId: string, data: CreateMenuCatego
           }
           throw e
         })
-    : await prisma.menuCategory.create({ data: createData })
+    : conArea
+      ? // Alta con área: la categoría, sus menús y productos y su área, en una transacción.
+        await prisma.$transaction(async tx => {
+          const reportArea = await areaBajoCandado(tx, PresupuestoDeEspera.para(TX_DEL_AREA.timeout), venueId, data.reportArea)
+          const creada = await tx.menuCategory.create({ data: { ...createData, reportArea } })
+          await asignar(tx, creada.id)
+          return creada
+        }, TX_DEL_AREA)
+      : await prisma.menuCategory.create({ data: createData })
 
-  if (!reusar) await asignar(prisma, category.id)
-
-  // Área para reportes (hz:5fad4f26:D1): el panel no la pide en el alta; llega por la API o el MCP. Paso propio, con su candado
-  // por negocio, y sólo si viene en el cuerpo: `null` o vacío la QUITAN (también a una categoría restaurada, que sin mandarla
-  // conserva la que tenía, como su clave SAT o su horario).
-  if (data.reportArea !== undefined) category.reportArea = await guardarAreaDeReportes(venueId, category.id, data.reportArea)
+  // El alta de siempre (sin área) sigue igual: crea y después asigna, como hasta hoy.
+  if (!reusar && !conArea) await asignar(prisma, category.id)
 
   // 🔌 REAL-TIME: Broadcast category creation via Socket.IO
   const broadcastingService = socketManager.getBroadcastingService()
@@ -460,50 +476,49 @@ export async function updateMenuCategory(venueId: string, categoryId: string, da
     // Prisma treats undefined as 'do not update'.
   }
 
-  // Menús de la categoría: por DIFERENCIA (hz:5fad4f26:D1, auditoría). Antes se borraban TODAS sus asignaciones y se recreaban
-  // con orden 0, así que cualquier guardado de la ficha (renombrarla, ponerle área) la movía dentro de sus menús. Ahora sólo se
-  // quitan las de menús que ya no vienen y sólo se crean las nuevas: las que siguen conservan su lugar.
-  if (data.avoqadoMenus) {
-    await prisma.menuCategoryAssignment.deleteMany({ where: { categoryId, menuId: { notIn: menuIds } } })
-    if (menuIds.length > 0) {
-      await prisma.menuCategoryAssignment.createMany({ data: menuIds.map(menuId => ({ menuId, categoryId })), skipDuplicates: true })
+  // Las escrituras de la edición, sobre `db`: el cliente de siempre o, si el guardado trae área, la transacción del área.
+  const escribir = async (db: Prisma.TransactionClient) => {
+    // Menús de la categoría: por DIFERENCIA (hz:5fad4f26:D1, auditoría). Antes se borraban TODAS sus asignaciones y se recreaban
+    // con orden 0, así que cualquier guardado de la ficha (renombrarla, ponerle área) la movía dentro de sus menús. Ahora sólo se
+    // quitan las de menús que ya no vienen y sólo se crean las nuevas: las que siguen conservan su lugar.
+    if (data.avoqadoMenus) {
+      await db.menuCategoryAssignment.deleteMany({ where: { categoryId, menuId: { notIn: menuIds } } })
+      if (menuIds.length > 0) {
+        await db.menuCategoryAssignment.createMany({ data: menuIds.map(menuId => ({ menuId, categoryId })), skipDuplicates: true })
+      }
     }
-  }
 
-  // Handle avoqadoProducts (Product Assignments)
-  if (data.avoqadoProducts && data.avoqadoProducts.length > 0) {
-    const productIds = data.avoqadoProducts.map(product => product.value)
+    // Productos elegidos: pasan a esta categoría.
+    if (data.avoqadoProducts && data.avoqadoProducts.length > 0) {
+      const productIds = data.avoqadoProducts.map(product => product.value)
+      await db.product.updateMany({ where: { id: { in: productIds }, venueId }, data: { categoryId } }).catch(rechazoDelEscritorUnico)
+    }
 
-    // Move selected products to this category
-    await prisma.product
-      .updateMany({
-        where: {
-          id: { in: productIds },
-          venueId: venueId,
-        },
-        data: {
-          categoryId: categoryId,
-        },
-      })
-      .catch(rechazoDelEscritorUnico)
-  }
-
-  // `deletedAt: null` también en la ESCRITURA (Codex r1 #12): si la eliminaron entre la lectura y aquí, 404 y no se prende. Si este
-  // mismo guardado movió un producto vivo a ella, la base ya la volvió a mostrar: es lo que el dueño pidió.
-  const updatedCategory = await prisma.menuCategory
-    .update({
-      where: { id: categoryId, venueId, deletedAt: null },
-      data: updateData,
-    })
-    .catch(e => {
+    // `deletedAt: null` también en la ESCRITURA (Codex r1 #12): si la eliminaron entre la lectura y aquí, 404 y no se prende. Si
+    // este mismo guardado movió un producto vivo a ella, la base ya la volvió a mostrar: es lo que el dueño pidió.
+    return db.menuCategory.update({ where: { id: categoryId, venueId, deletedAt: null }, data: updateData }).catch(e => {
       if ((e as any)?.code === 'P2025') throw new NotFoundError(`Menu category with ID ${categoryId} not found in venue ${venueId}.`)
       throw e
     })
+  }
 
-  // Área para reportes (hz:5fad4f26:D1): paso propio DESPUÉS de la escritura principal, con su candado por negocio, y sólo si
-  // viene en el cuerpo. Vacía o null la quita; con texto se reusa la equivalente que el negocio ya tenga («panaderia» guarda
-  // «Panadería»). Un guardado que no la manda no la toca.
-  if (data.reportArea !== undefined) updatedCategory.reportArea = await guardarAreaDeReportes(venueId, categoryId, data.reportArea)
+  // Área para reportes (hz:5fad4f26:D1): sólo si viene en el cuerpo (vacía o null la quita; un guardado que no la manda no la
+  // toca y escribe como siempre). Con texto se reusa la equivalente que el negocio ya tenga («panaderia» guarda «Panadería»). Se
+  // resuelve bajo el candado del negocio y va en la MISMA transacción que el resto del guardado (menús, productos y la ficha): si
+  // algo falla (la espera del candado, un dato que la base rechaza) no queda el nombre cambiado ni el menú movido.
+  const updatedCategory =
+    data.reportArea !== undefined
+      ? await prisma.$transaction(async tx => {
+          updateData.reportArea = await areaBajoCandado(
+            tx,
+            PresupuestoDeEspera.para(TX_DEL_AREA.timeout),
+            venueId,
+            data.reportArea,
+            categoryId,
+          )
+          return escribir(tx)
+        }, TX_DEL_AREA)
+      : await escribir(prisma)
 
   // 🔌 REAL-TIME: Broadcast category update via Socket.IO
   const broadcastingService = socketManager.getBroadcastingService()

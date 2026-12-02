@@ -1,6 +1,7 @@
 import type { Prisma } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
+import { PresupuestoDeEspera, TIMEOUT_TX_CORTA_MS, tomarCandado } from '../../utils/esperaDeCandados'
 
 /**
  * «Área» de una categoría, sólo para reportes (hz:5fad4f26:D1, founder 1-dic-2026).
@@ -65,8 +66,8 @@ export interface CategoriaConArea {
  * saliendo en el reporte con su nombre):
  *  - si hay una vigente con ese nombre, manda ella, tenga área o no (una eliminada con área no le gana a la que el dueño ve);
  *  - si sólo hay eliminadas, cuentan si todas dicen lo mismo; si no coinciden, el renglón queda sin área.
- * Una categoría renombrada conserva en el reporte el nombre viejo de sus ventas de antes: ese renglón no tiene categoría con
- * ese nombre y queda sin área (documentado en la guía).
+ * Una categoría renombrada conserva en el reporte el nombre viejo de sus ventas de antes: ese renglón queda sin área, a menos
+ * que OTRA categoría se llame hoy exactamente así y tenga área; entonces toma la de esa otra (documentado en la guía).
  */
 export function areasPorNombreDeCategoria(categorias: readonly CategoriaConArea[]): Map<string, string> {
   const porNombre = new Map<string, { area: string | null; vigente: boolean }>()
@@ -136,8 +137,12 @@ export function totalesPorArea(
  * Nombre exacto de categoría → área, de un negocio. Lee TODAS sus categorías (vigentes y eliminadas) en una consulta acotada: hace
  * falta saber también cuáles NO tienen área, para que una eliminada con área no le gane a la vigente del mismo nombre.
  * Sin áreas devuelve un mapa vacío.
+ *
+ * `sinCategoria` = el texto con que ESE reporte nombra las ventas sin categoría («Sin categorizar», «Sin categoría»). Ese renglón
+ * NUNCA recibe área, aunque el negocio tenga una categoría con ese nombre exacto: junta ventas que no son de ninguna categoría
+ * (un «Otro importe» del POS) y no se pueden separar de las que sí lo serían.
  */
-export async function areasDelNegocio(venueId: string): Promise<Map<string, string>> {
+export async function areasDelNegocio(venueId: string, sinCategoria?: string): Promise<Map<string, string>> {
   const categorias = await prisma.menuCategory.findMany({
     where: { venueId },
     select: { name: true, reportArea: true, deletedAt: true },
@@ -145,7 +150,20 @@ export async function areasDelNegocio(venueId: string): Promise<Map<string, stri
     take: TOPE_CATEGORIAS,
   })
   avisarSiLlegoAlTope(categorias.length, venueId, 'reporte')
-  return areasPorNombreDeCategoria(categorias)
+  const areas = areasPorNombreDeCategoria(categorias)
+  if (sinCategoria !== undefined) areas.delete(sinCategoria)
+  return areas
+}
+
+/**
+ * Lo mismo, para un REPORTE: las áreas son un añadido a ventas que ya se calcularon, así que si su lectura falla el reporte sale
+ * sin áreas (mapa vacío y aviso en el log) en vez de perder la respuesta. `donde` = qué reporte, para el log.
+ */
+export async function areasDelNegocioOSinAreas(venueId: string, sinCategoria: string, donde: string): Promise<Map<string, string>> {
+  return areasDelNegocio(venueId, sinCategoria).catch(error => {
+    logger.warn('Área de reportes: no se pudieron leer las áreas; el reporte sale sin áreas', { venueId, donde, error })
+    return new Map<string, string>()
+  })
 }
 
 /**
@@ -153,7 +171,7 @@ export async function areasDelNegocio(venueId: string): Promise<Map<string, stri
  * eliminada: sigue saliendo en el reporte). `null` = sin área.
  *
  * `exceptoCategoriaId` = la categoría que se está guardando: su propia área no cuenta, para que la única categoría de un área
- * pueda corregirle la ortografía («Panaderia» → «Panadería»). Se llama dentro de la transacción de `guardarAreaDeReportes`.
+ * pueda corregirle la ortografía («Panaderia» → «Panadería»). Se llama dentro de la transacción, ya con el candado (`areaBajoCandado`).
  */
 export async function resolverAreaDeReportes(
   db: Prisma.TransactionClient,
@@ -177,18 +195,35 @@ export async function resolverAreaDeReportes(
   )
 }
 
+/** Transacción corta: lo que dura, a lo más, la escritura de una categoría que también guarda su área. */
+export const TX_DEL_AREA = { timeout: TIMEOUT_TX_CORTA_MS } as const
+/** El 409 cuando otro guardado de área del MISMO negocio no suelta el candado a tiempo: nada se escribió. */
+export const AREA_DE_REPORTES_OCUPADA = {
+  codigo: 'AREA_DE_REPORTES_OCUPADA',
+  mensaje: 'Alguien más está guardando un área de este negocio. Intenta de nuevo en un momento.',
+} as const
+
 /**
- * Guarda el área de UNA categoría (o la quita con `null` o vacío) y devuelve la que quedó.
+ * El área que se va a guardar, resuelta bajo el candado del negocio. Se llama DENTRO de la transacción que escribe la categoría
+ * (alta, restauración o edición), ANTES de sus escrituras, y esa misma transacción escribe lo que esto devuelve.
  *
- * Resolver «¿ya existe una equivalente?» y escribir van en la MISMA transacción, bajo un candado por negocio: sin él, dos guardados
- * simultáneos («Panaderia» en una categoría y «Panadería» en otra) leían antes de que el otro escribiera y dejaban dos áreas. El
- * alta, la restauración y la edición de una categoría pasan todas por aquí, así que comparten el candado.
+ * Por qué el candado: sin él, dos guardados simultáneos («Panaderia» en una categoría y «Panadería» en otra) leían antes de que
+ * el otro escribiera y dejaban dos áreas. Por qué en la MISMA transacción que la categoría: como paso aparte, un fallo aquí (la
+ * espera del candado) dejaba el nombre ya guardado o la categoría ya creada y aun así contestaba error.
+ *
+ * La espera está acotada (`tomarCandado`): si el candado no se suelta a tiempo contesta 409 `AREA_DE_REPORTES_OCUPADA` y la
+ * transacción entera se deshace. `presupuesto` se crea en la primera línea de esa transacción.
  */
-export async function guardarAreaDeReportes(venueId: string, categoriaId: string, pedida: string | null): Promise<string | null> {
-  return prisma.$transaction(async tx => {
-    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`area-de-reportes:${venueId}`}, 0))::text`
-    const reportArea = await resolverAreaDeReportes(tx, venueId, pedida, categoriaId)
-    await tx.menuCategory.update({ where: { id: categoriaId, venueId }, data: { reportArea } })
-    return reportArea
+export async function areaBajoCandado(
+  tx: Prisma.TransactionClient,
+  presupuesto: PresupuestoDeEspera,
+  venueId: string,
+  pedida: string | null | undefined,
+  exceptoCategoriaId?: string,
+): Promise<string | null> {
+  await tomarCandado(tx, () => tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`area-de-reportes:${venueId}`}, 0))::text`, {
+    presupuesto,
+    ...AREA_DE_REPORTES_OCUPADA,
   })
+  return resolverAreaDeReportes(tx, venueId, pedida, exceptoCategoriaId)
 }

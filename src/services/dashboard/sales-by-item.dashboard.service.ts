@@ -18,7 +18,7 @@
 import logger from '@/config/logger'
 import { BadRequestError } from '@/errors/AppError'
 import { sqlOrdenSinTarjetasTexto } from '@/services/giftCards/giftCardMarks'
-import { areaDeLaCategoria, areasDelNegocio } from '@/services/menus/areaDeReportes'
+import { areaDeLaCategoria, areasDelNegocioOSinAreas } from '@/services/menus/areaDeReportes'
 import prisma from '@/utils/prismaClient'
 import { sanitizeTimezone } from '@/utils/sanitizeTimezone'
 import { localInstantRaw, localWallClockRaw, utcTsParam } from '@/utils/sqlDates'
@@ -158,6 +158,9 @@ export interface SalesByItemResponse {
     totalUnits?: number
   }
 }
+
+/** Cómo nombra este reporte las ventas sin categoría (el mismo texto que pone su SQL, en `buildGroupByClause`). */
+export const SIN_CATEGORIZAR = 'Sin categorizar'
 
 /**
  * Las órdenes y renglones que cuentan en este reporte: UNA definición para artículos, promociones, «Dentro de paquete» y barras,
@@ -306,7 +309,7 @@ export async function getSalesByItem(venueId: string, filters: SalesByItemFilter
     // Determine display name based on groupBy
     let displayName = row.product_name
     if (groupBy === 'category') {
-      displayName = row.category_name || 'Sin categorizar'
+      displayName = row.category_name || SIN_CATEGORIZAR
     } else if (groupBy === 'channel') {
       displayName = formatChannelName(row.channel)
     } else if (groupBy === 'paymentMethod') {
@@ -381,8 +384,10 @@ export async function getSalesByItem(venueId: string, filters: SalesByItemFilter
   }
 
   // Área de reportes (hz:5fad4f26:D1): sólo agrupando por categoría, y sólo si el negocio usa áreas. No toca renglones ni totales.
+  // El renglón de las ventas SIN categoría nunca recibe área (aunque exista una categoría con ese nombre), y si la lectura de áreas
+  // falla el reporte sale sin áreas: las ventas ya están calculadas y «Ventas por artículo → Categoría» ni siquiera las usa.
   if (groupBy === 'category' && incluirAreaDeReportes) {
-    const areas = await areasDelNegocio(venueId)
+    const areas = await areasDelNegocioOSinAreas(venueId, SIN_CATEGORIZAR, 'ventas por categoría')
     if (areas.size > 0) {
       for (const item of items) item.reportArea = areaDeLaCategoria(areas, item.productName)
     }

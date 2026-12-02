@@ -1,7 +1,8 @@
 /**
  * Área de reportes en «Ventas por categoría» (hz:5fad4f26:D1, founder 1-dic-2026) contra Postgres REAL: un mock devolvería lo que
  * se le diga y no probaría que la columna existe (la migración), que el reuso de áreas lee de la base, que el reporte no mueve
- * un centavo ni que dos guardados simultáneos esperan su turno (el candado por negocio) y terminan en UNA sola área.
+ * un centavo, que dos guardados simultáneos esperan su turno (el candado por negocio) y terminan en UNA sola área, ni que un
+ * guardado que falla se deshace entero (la categoría, sus menús y su área van en una transacción).
  *
  * npx jest --selectProjects=integration --runInBand --runTestsByPath tests/integration/dashboard/salesByCategory.areaDeReportes.integration.test.ts
  */
@@ -14,6 +15,7 @@ import {
   updateMenuCategory,
 } from '@/services/dashboard/menu.dashboard.service'
 import { areasDelNegocio } from '@/services/menus/areaDeReportes'
+import { PresupuestoDeEspera } from '@/utils/esperaDeCandados'
 import { crearNegocio, NegocioDePrueba } from '../product-variants/fixtures'
 
 jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: () => null } }))
@@ -224,6 +226,111 @@ describe('área de reportes: guardar en la categoría y leer en «Ventas por cat
       expect(editada.reportArea).toBe(nueva.reportArea)
     }
   })
+
+  it('🔴 si el candado del negocio no se suelta a tiempo: 409 y NADA queda a medias (ni la categoría creada ni el nombre cambiado)', async () => {
+    // La espera de candados de la transacción, corta para la prueba (en la vida real son 6 s de una transacción de 10 s).
+    const espera = jest.spyOn(PresupuestoDeEspera, 'para').mockImplementation(() => new PresupuestoDeEspera(300, { timeoutMs: 10_000 }))
+    // Otro guardado de área de ESTE negocio que no termina: tiene el candado hasta que la prueba lo suelte.
+    let soltar!: () => void
+    const hastaSoltar = new Promise<void>(resolve => (soltar = resolve))
+    let avisar!: () => void
+    const yaLoTiene = new Promise<void>(resolve => (avisar = resolve))
+    const otroGuardado = prisma.$transaction(
+      async tx => {
+        await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`area-de-reportes:${n.venueId}`}, 0))::text`
+        avisar()
+        await hastaSoltar
+      },
+      { timeout: 25_000 },
+    )
+    await yaLoTiene
+    // Por si el código no acota la espera: a los 8 s se suelta de todos modos (la prueba falla en sus afirmaciones, no colgada).
+    const seguro = setTimeout(soltar, 8_000)
+    const nombreNuevo = `Con candado ${Date.now()}`
+    const nombreDeAntes = nombre[francesero]
+
+    try {
+      const alta = await createMenuCategory(n.venueId, { name: nombreNuevo, reportArea: 'Panadería' }).then(
+        () => 'se creó',
+        (error: unknown) => error,
+      )
+      const edicion = await updateMenuCategory(n.venueId, francesero, {
+        name: 'Nombre que no debe guardarse',
+        reportArea: 'Panadería',
+      }).then(
+        () => 'se guardó',
+        (error: unknown) => error,
+      )
+
+      expect(alta).toMatchObject({ statusCode: 409, code: 'AREA_DE_REPORTES_OCUPADA' })
+      expect(edicion).toMatchObject({ statusCode: 409, code: 'AREA_DE_REPORTES_OCUPADA' })
+      // Antes el alta creaba la categoría y el área iba aparte: el error llegaba con la categoría ya creada (y repetir daba «Ya existe»).
+      expect(await prisma.menuCategory.count({ where: { venueId: n.venueId, name: nombreNuevo } })).toBe(0)
+      expect((await prisma.menuCategory.findUnique({ where: { id: francesero }, select: { name: true } }))?.name).toBe(nombreDeAntes)
+    } finally {
+      clearTimeout(seguro)
+      soltar()
+      await otroGuardado
+      espera.mockRestore()
+    }
+
+    // Ya libre, el mismo alta pasa completa.
+    const creada = await createMenuCategory(n.venueId, { name: nombreNuevo, reportArea: 'Panadería' })
+    expect(creada.reportArea).toBe('Panadería')
+  }, 40_000)
+})
+
+describe('las ventas sin categoría nunca reciben área (hz:5fad4f26:D1, auditoría r2)', () => {
+  let n: NegocioDePrueba
+
+  beforeAll(async () => {
+    n = await crearNegocio('rpt-area-sin-cat')
+  })
+
+  afterAll(async () => {
+    if (!n?.venueId) return
+    await prisma.orderItem.deleteMany({ where: { order: { venueId: n.venueId } } })
+    await prisma.order.deleteMany({ where: { venueId: n.venueId } })
+    await n.limpiar()
+  })
+
+  it('🔴 un «Otro importe» (sin producto ni categoría) no cae en el área de una categoría llamada «Sin categorizar»', async () => {
+    // El dueño tiene una categoría que se llama igual que el renglón de «sin categoría» del reporte, y le puso área.
+    const homonima = await createMenuCategory(n.venueId, { name: 'Sin categorizar', reportArea: 'Panadería' })
+    await updateMenuCategory(n.venueId, n.categoryId, { reportArea: 'Panadería' })
+    const concha = await prisma.product.create({
+      data: { venueId: n.venueId, categoryId: n.categoryId, sku: `CONCHA-${Date.now()}`, name: 'Concha', price: 20 } as any,
+    })
+    const renglon = (over: Record<string, unknown>) => ({ quantity: 1, discountAmount: 0, taxAmount: 0, ...over })
+    await prisma.order.create({
+      data: {
+        venueId: n.venueId,
+        orderNumber: `SINCAT-${Date.now()}`,
+        createdAt: DAY,
+        subtotal: 70,
+        taxAmount: 0,
+        total: 70,
+        status: 'COMPLETED',
+        paymentStatus: 'PAID',
+        items: {
+          create: [
+            renglon({ productId: concha.id, productName: 'Concha', unitPrice: 20, total: 20 }),
+            // Lo que cobra «Otro importe» en el POS: un renglón sin producto y sin categoría.
+            renglon({ productName: 'Otro importe', unitPrice: 50, total: 50 }),
+          ] as any,
+        },
+      },
+    })
+    const nombreDeLaCategoria = (await prisma.menuCategory.findUnique({ where: { id: n.categoryId }, select: { name: true } }))!.name
+
+    const reporte = await getSalesByItem(n.venueId, RANGO)
+
+    expect(homonima.reportArea).toBe('Panadería')
+    expect(Object.fromEntries(reporte.items.map(i => [i.productName, [i.reportArea, Math.round(i.grossSales * 100)]]))).toEqual({
+      [nombreDeLaCategoria]: ['Panadería', 2000],
+      'Sin categorizar': [null, 5000],
+    })
+  })
 })
 
 describe('menús de la categoría al guardar la ficha (hz:5fad4f26:D1, auditoría)', () => {
@@ -292,5 +399,31 @@ describe('menús de la categoría al guardar la ficha (hz:5fad4f26:D1, auditorí
     ).rejects.toMatchObject({ statusCode: 400, message: MENSAJE_MENU_FUERA_DEL_NEGOCIO })
     expect(await prisma.menuCategory.count({ where: { venueId: n.venueId, name: nombreNuevo } })).toBe(0)
     expect(await prisma.menuCategoryAssignment.count({ where: { menuId: ajeno.id } })).toBe(0)
+  })
+
+  it('🔴 si un guardado CON área falla, se deshace entero: ni los menús, ni el nombre, ni el área quedan a medias', async () => {
+    const postres = await menu(n.venueId, 'Postres')
+    const foto = async () => ({
+      ficha: await prisma.menuCategory.findUnique({
+        where: { id: n.categoryId },
+        select: { name: true, reportArea: true, printStationId: true },
+      }),
+      menus: await asignaciones(n.categoryId),
+    })
+    const antes = await foto()
+    expect(antes.menus.length).toBeGreaterThan(0)
+
+    // Cambia el nombre, el área y los menús, y trae una estación de impresión que no existe: la base rechaza la ficha.
+    await expect(
+      updateMenuCategory(n.venueId, n.categoryId, {
+        name: 'Nombre que no debe guardarse',
+        reportArea: 'Repostería',
+        avoqadoMenus: [{ value: postres.id, label: postres.name }],
+        printStationId: 'cmf0000000000000000000000',
+      }),
+    ).rejects.toBeDefined()
+
+    // Antes los menús se escribían por fuera, antes que la ficha: el guardado fallaba y la categoría ya había cambiado de menú.
+    expect(await foto()).toEqual(antes)
   })
 })

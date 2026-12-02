@@ -3,9 +3,14 @@
  *
  * Lo que protege: dos NOMBRES DE ÁREA que sólo difieren en mayúsculas, acentos o espacios son la misma (nunca conviven «Panaderia»
  * y «Panadería»); el área de un renglón del reporte se liga por el nombre EXACTO de su categoría («Té» y «Te» son dos), manda la
- * categoría vigente sobre una eliminada, y guardar un área resuelve y escribe bajo un candado por negocio.
+ * categoría vigente sobre una eliminada, las ventas sin categoría nunca reciben área, y el área que se guarda se resuelve bajo un
+ * candado por negocio, dentro de la transacción que escribe la categoría.
  */
+import { readFileSync } from 'fs'
+import { join } from 'path'
 import { prismaMock } from '@tests/__helpers__/setup'
+import logger from '@/config/logger'
+import { PresupuestoDeEspera } from '@/utils/esperaDeCandados'
 import {
   AREA_MAX,
   TOPE_CATEGORIAS,
@@ -13,8 +18,9 @@ import {
   areaDeLaCategoria,
   areasDelNegocio,
   areasPorNombreDeCategoria,
+  areaBajoCandado,
+  areasDelNegocioOSinAreas,
   claveDeNombre,
-  guardarAreaDeReportes,
   limpiarArea,
   resolverAreaDeReportes,
   totalesPorArea,
@@ -252,40 +258,141 @@ describe('resolverAreaDeReportes', () => {
   })
 })
 
-describe('guardarAreaDeReportes', () => {
-  /** El SQL de una llamada a `$queryRaw` como plantilla etiquetada, con sus valores intercalados. */
-  const sqlDe = (llamada: unknown[]) => (llamada[0] as string[]).reduce((sql, trozo, i) => sql + (i ? String(llamada[i]) : '') + trozo, '')
+describe('las ventas SIN categoría nunca reciben área', () => {
+  // El reporte junta bajo un mismo texto («Sin categorizar») lo que no es de ninguna categoría, p. ej. un «Otro importe» del POS.
+  const CATEGORIAS = [
+    { name: 'Sin categorizar', reportArea: 'Panadería', deletedAt: null },
+    { name: 'Bizcochero', reportArea: 'Panadería', deletedAt: null },
+  ]
 
-  it('🔴 toma el candado del negocio, DESPUÉS resuelve la equivalente y al final escribe, todo en una transacción', async () => {
-    const orden: string[] = []
-    prismaMock.$queryRaw.mockImplementationOnce(async () => void orden.push('candado'))
-    prismaMock.menuCategory.findMany.mockImplementationOnce(async () => {
-      orden.push('leer')
-      return [{ reportArea: 'Panadería' }]
-    })
-    prismaMock.menuCategory.update.mockImplementationOnce(async () => void orden.push('escribir'))
+  it('🔴 aunque exista una categoría con ese nombre exacto y con área, su renglón queda sin área', async () => {
+    prismaMock.menuCategory.findMany.mockResolvedValueOnce(CATEGORIAS)
+    const areas = await areasDelNegocio('venue-1', 'Sin categorizar')
 
-    expect(await guardarAreaDeReportes('venue-1', 'cat-1', 'panaderia')).toBe('Panadería')
-
-    expect(prismaMock.$transaction).toHaveBeenCalledTimes(1)
-    expect(orden).toEqual(['candado', 'leer', 'escribir'])
-    const sql = sqlDe(prismaMock.$queryRaw.mock.calls[0])
-    // El candado es del NEGOCIO (no de la categoría) y lleva `::text`: Prisma no sabe leer el `void` que devuelve.
-    expect(sql).toBe('SELECT pg_advisory_xact_lock(hashtextextended(area-de-reportes:venue-1, 0))::text')
-    expect(prismaMock.menuCategory.update).toHaveBeenCalledWith({
-      where: { id: 'cat-1', venueId: 'venue-1' },
-      data: { reportArea: 'Panadería' },
-    })
+    expect(areaDeLaCategoria(areas, 'Sin categorizar')).toBeNull()
+    expect(areaDeLaCategoria(areas, 'Bizcochero')).toBe('Panadería')
+    // …y tampoco suma a su área en el total por área.
+    expect(
+      totalesPorArea(
+        [
+          { category: 'Sin categorizar', revenue: 500, quantity: 5 },
+          { category: 'Bizcochero', revenue: 100, quantity: 1 },
+        ],
+        areas,
+      ).map(a => [a.reportArea, a.revenue]),
+    ).toEqual([
+      ['Panadería', 100],
+      [null, 500],
+    ])
   })
 
-  it.each([[null], [''], ['   ']])('con %p la deja sin área (bajo el mismo candado) y no busca equivalentes', async valor => {
-    prismaMock.menuCategory.update.mockResolvedValueOnce({})
+  it('cada reporte excluye SU texto: el otro sigue siendo un nombre de categoría cualquiera', async () => {
+    prismaMock.menuCategory.findMany.mockResolvedValueOnce(CATEGORIAS)
+    const delMix = await areasDelNegocio('venue-1', 'Sin categoría')
 
-    expect(await guardarAreaDeReportes('venue-1', 'cat-1', valor)).toBeNull()
+    expect(areaDeLaCategoria(delMix, 'Sin categorizar')).toBe('Panadería')
+  })
 
-    expect(prismaMock.$queryRaw).toHaveBeenCalledTimes(1)
+  it('el texto que cada reporte excluye es el que su propia consulta pone', () => {
+    const fuente = (ruta: string) => readFileSync(join(__dirname, '../../../../src', ruta), 'utf8')
+    const reporte = fuente('services/dashboard/sales-by-item.dashboard.service.ts')
+    expect(reporte).toContain("export const SIN_CATEGORIZAR = 'Sin categorizar'")
+    expect(reporte).toContain('COALESCE(oi."categoryName", mc.name, \'Sin categorizar\')')
+    expect(reporte).toContain('areasDelNegocioOSinAreas(venueId, SIN_CATEGORIZAR,')
+    expect(fuente('mcp/tools/sales.ts')).toContain("export const SIN_CATEGORIA_DEL_MIX = 'Sin categoría'")
+    expect(fuente('mcp/tools/sales.ts')).toContain('areasDelNegocioOSinAreas(venueId, SIN_CATEGORIA_DEL_MIX,')
+    expect(fuente('services/dashboard/generalStats.dashboard.service.ts')).toContain(`NULLIF(oi."categoryName", ''), 'Sin categoría')`)
+  })
+})
+
+describe('areasDelNegocioOSinAreas', () => {
+  it('lee las áreas como siempre, sin el renglón de las ventas sin categoría', async () => {
+    prismaMock.menuCategory.findMany.mockResolvedValueOnce([
+      { name: 'Bizcochero', reportArea: 'Panadería', deletedAt: null },
+      { name: 'Sin categorizar', reportArea: 'Panadería', deletedAt: null },
+    ])
+
+    expect([...(await areasDelNegocioOSinAreas('venue-1', 'Sin categorizar', 'prueba'))]).toEqual([['Bizcochero', 'Panadería']])
+    expect(logger.warn).not.toHaveBeenCalled()
+  })
+
+  it('🔴 si la lectura falla NO truena: el reporte sale sin áreas y queda el aviso en el log', async () => {
+    prismaMock.menuCategory.findMany.mockRejectedValueOnce(new Error('la base no contestó'))
+
+    const areas = await areasDelNegocioOSinAreas('venue-1', 'Sin categorizar', 'ventas por categoría')
+
+    expect(areas.size).toBe(0)
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.stringContaining('el reporte sale sin áreas'),
+      expect.objectContaining({ venueId: 'venue-1', donde: 'ventas por categoría' }),
+    )
+  })
+})
+
+describe('areaBajoCandado', () => {
+  /** El SQL de una llamada a `$queryRaw` como plantilla etiquetada, con sus valores intercalados. */
+  const sqlDe = (llamada: unknown[]) => (llamada[0] as string[]).reduce((sql, trozo, i) => sql + (i ? String(llamada[i]) : '') + trozo, '')
+  const esElCandado = (llamada: unknown[]) => sqlDe(llamada).includes('pg_advisory_xact_lock')
+  /** Una transacción de mentira: anota en `orden` cuándo toma el candado y cuándo lee las áreas. */
+  const transaccion = (orden: string[], alTomar: () => Promise<unknown> = async () => []) => {
+    const tx = {
+      $queryRaw: jest.fn(async (...llamada: unknown[]) => {
+        if (!esElCandado(llamada)) return [{ previo: '0' }] // la espera de candados lee y restaura `lock_timeout`
+        orden.push('candado')
+        return alTomar()
+      }),
+      $executeRawUnsafe: jest.fn(async () => 0),
+      menuCategory: {
+        findMany: jest.fn(async () => {
+          orden.push('leer')
+          return [{ reportArea: 'Panadería' }]
+        }),
+      },
+    }
+    return tx
+  }
+
+  it('🔴 toma el candado del NEGOCIO y sólo DESPUÉS lee las áreas que ya existen, en la transacción que le pasan', async () => {
+    const orden: string[] = []
+    const tx = transaccion(orden)
+
+    expect(await areaBajoCandado(tx as never, new PresupuestoDeEspera(6000), 'venue-1', 'panaderia', 'cat-1')).toBe('Panadería')
+
+    expect(orden).toEqual(['candado', 'leer'])
+    const candado = tx.$queryRaw.mock.calls.find(esElCandado)!
+    // Del negocio (no de la categoría) y con `::text`: Prisma no sabe leer el `void` que devuelve.
+    expect(sqlDe(candado)).toBe('SELECT pg_advisory_xact_lock(hashtextextended(area-de-reportes:venue-1, 0))::text')
+    // La espera está acotada: antes de tomarlo fija `lock_timeout` con lo que le queda a la transacción.
+    expect(tx.$executeRawUnsafe).toHaveBeenCalledWith("SET LOCAL lock_timeout = '6000ms'")
+    expect(tx.menuCategory.findMany.mock.calls[0]).toEqual([
+      expect.objectContaining({ where: { venueId: 'venue-1', reportArea: { not: null }, id: { not: 'cat-1' } } }),
+    ])
+    // Nada sale por fuera de esa transacción.
+    expect(prismaMock.$queryRaw).not.toHaveBeenCalled()
     expect(prismaMock.menuCategory.findMany).not.toHaveBeenCalled()
-    expect(prismaMock.menuCategory.update).toHaveBeenCalledWith({ where: { id: 'cat-1', venueId: 'venue-1' }, data: { reportArea: null } })
+  })
+
+  it.each([[null], [''], ['   ']])('con %p (quitar el área) también toma el candado, y no busca equivalentes', async valor => {
+    const orden: string[] = []
+    const tx = transaccion(orden)
+
+    expect(await areaBajoCandado(tx as never, new PresupuestoDeEspera(6000), 'venue-1', valor)).toBeNull()
+
+    expect(orden).toEqual(['candado'])
+  })
+
+  it('🔴 si el candado no se suelta a tiempo: 409 en español y no se lee ni se escribe nada', async () => {
+    const orden: string[] = []
+    const tx = transaccion(orden, async () => {
+      throw Object.assign(new Error('canceling statement due to lock timeout'), { code: 'P2010', meta: { code: '55P03' } })
+    })
+
+    await expect(areaBajoCandado(tx as never, new PresupuestoDeEspera(6000), 'venue-1', 'Panadería')).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'AREA_DE_REPORTES_OCUPADA',
+      message: 'Alguien más está guardando un área de este negocio. Intenta de nuevo en un momento.',
+    })
+    expect(orden).toEqual(['candado'])
   })
 })
 

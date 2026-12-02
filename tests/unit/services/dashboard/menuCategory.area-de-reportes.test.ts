@@ -2,10 +2,10 @@
  * El área de reportes al crear y editar una categoría (hz:5fad4f26:D1, founder 1-dic-2026).
  *
  * Verifica:
- *  - editar guarda el área en un paso propio (después de la escritura principal), la quita con vacío o null, y reusa la
- *    equivalente que ya existe en OTRA categoría; SIN mandarla no la toca (regresión: los guardados de hoy no la borran)
- *  - crear sin área no la escribe ni consulta nada (regresión: el alta del panel no la manda); al restaurar una eliminada,
- *    null o vacío explícitos la quitan y omitirla la conserva
+ *  - con área, alta, restauración y edición escriben TODO en una transacción, bajo el candado del negocio (si falla, no queda
+ *    nada a medias); el área se quita con vacío o null y reusa la equivalente que ya existe en OTRA categoría
+ *  - SIN mandarla no se toca y se escribe como siempre, sin transacción ni candado (regresión)
+ *  - al restaurar una eliminada, null o vacío explícitos la quitan y omitirla la conserva
  *  - los menús de la categoría: sólo los de ESTE negocio (400 antes de escribir) y, al editar, por diferencia (sin reordenar)
  *  - el esquema acepta el campo opcional, lo recorta y rechaza más de 40 caracteres, en español
  */
@@ -46,13 +46,46 @@ const categoria = (over: Record<string, unknown> = {}) => ({
   ...over,
 })
 
-/** Lo que escribió el paso del área (el `update` de `guardarAreaDeReportes`): el último de la prueba. */
-const areaEscrita = () => {
-  const llamadas = prismaMock.menuCategory.update.mock.calls
-  return llamadas[llamadas.length - 1][0]
+/**
+ * La transacción del guardado CON área: un cliente aparte del de siempre, para poder afirmar que todo lo que se escribe sale por
+ * ella. `orden` anota cada cosa cuando pasa (el candado, la lectura de áreas y cada escritura).
+ */
+function transaccion(guardada: Record<string, unknown>, areasQueYaExisten: string[] = []) {
+  const orden: string[] = []
+  const anota = <T>(que: string, valor: T) =>
+    jest.fn(async (..._args: any[]) => {
+      orden.push(que)
+      return valor
+    })
+  const tx = {
+    $queryRaw: jest.fn(async (strings: TemplateStringsArray) => {
+      if (!strings.join('?').includes('pg_advisory_xact_lock')) return [{ previo: '0' }] // la espera acotada lee y restaura `lock_timeout`
+      orden.push('candado')
+      return []
+    }),
+    $executeRawUnsafe: jest.fn(async () => 0),
+    menuCategory: {
+      findMany: anota(
+        'leer áreas',
+        areasQueYaExisten.map(reportArea => ({ reportArea })),
+      ),
+      update: jest.fn(async ({ data }: any) => {
+        orden.push('categoría')
+        return { ...guardada, ...('reportArea' in data ? { reportArea: data.reportArea } : {}) }
+      }),
+      create: jest.fn(async ({ data }: any) => {
+        orden.push('categoría')
+        return { ...guardada, reportArea: data.reportArea ?? null }
+      }),
+    },
+    menuCategoryAssignment: { deleteMany: anota('quitar menús', { count: 0 }), createMany: anota('agregar menús', { count: 0 }) },
+    product: { updateMany: anota('productos', { count: 0 }) },
+  }
+  prismaMock.$transaction.mockImplementationOnce((callback: any) => callback(tx))
+  return { tx, orden }
 }
-/** Los datos de la escritura PRINCIPAL de la edición (la primera). */
-const datosDelUpdate = () => prismaMock.menuCategory.update.mock.calls[0][0].data
+const menu = (value: string) => ({ value, label: value })
+const producto = (value: string) => ({ value, label: value })
 
 beforeEach(() => {
   jest.clearAllMocks()
@@ -63,55 +96,82 @@ beforeEach(() => {
   prismaMock.menuCategory.create.mockReset()
   prismaMock.menuCategoryAssignment.deleteMany.mockReset()
   prismaMock.menuCategoryAssignment.createMany.mockReset()
+  prismaMock.product.updateMany.mockReset().mockResolvedValue({ count: 0 })
   prismaMock.menu.count.mockReset()
   prismaMock.product.count.mockResolvedValue(0)
 })
 
 describe('updateMenuCategory — área de reportes', () => {
-  it('guarda un área nueva, sin espacios de sobra, en su paso propio DESPUÉS de la escritura principal', async () => {
+  it('🔴 con área, TODO el guardado va en una transacción: candado, áreas que ya existen, menús, productos y la ficha con su área', async () => {
     prismaMock.menuCategory.findUnique.mockResolvedValue(categoria() as any)
-    prismaMock.menuCategory.update.mockResolvedValue(categoria() as any)
+    prismaMock.menu.count.mockResolvedValue(1)
+    const { tx, orden } = transaccion(categoria({ name: 'Bizcochera' }), ['Cafetería', 'Panadería'])
 
-    const r = await menuService.updateMenuCategory('venue-xyz', 'cat-001', { reportArea: '  Panadería ' })
+    const r = await menuService.updateMenuCategory('venue-xyz', 'cat-001', {
+      name: 'Bizcochera',
+      reportArea: ' panaderia ',
+      avoqadoMenus: [menu('m-comida')],
+      avoqadoProducts: [producto('p-concha')],
+    })
 
-    expect(prismaMock.menuCategory.update).toHaveBeenCalledTimes(2)
-    expect(datosDelUpdate()).not.toHaveProperty('reportArea')
-    expect(areaEscrita()).toEqual({ where: { id: 'cat-001', venueId: 'venue-xyz' }, data: { reportArea: 'Panadería' } })
-    // La respuesta trae el área como quedó guardada (la ficha la toma de aquí).
-    expect(r.reportArea).toBe('Panadería')
-  })
-
-  it('reusa la equivalente de otra categoría del negocio: «panaderia» guarda «Panadería»', async () => {
-    prismaMock.menuCategory.findUnique.mockResolvedValue(categoria() as any)
-    prismaMock.menuCategory.findMany.mockResolvedValue([{ reportArea: 'Cafetería' }, { reportArea: 'Panadería' }] as any)
-    prismaMock.menuCategory.update.mockResolvedValue(categoria() as any)
-
-    const r = await menuService.updateMenuCategory('venue-xyz', 'cat-001', { reportArea: 'panaderia' })
-
-    expect(areaEscrita().data).toEqual({ reportArea: 'Panadería' })
-    expect(r.reportArea).toBe('Panadería')
+    expect(orden).toEqual(['candado', 'leer áreas', 'quitar menús', 'agregar menús', 'productos', 'categoría'])
+    // Una sola escritura de la ficha, con el nombre y el área juntos (la equivalente que ya existía, como está escrita).
+    expect(tx.menuCategory.update).toHaveBeenCalledTimes(1)
+    expect(tx.menuCategory.update.mock.calls[0][0]).toMatchObject({
+      where: { id: 'cat-001', venueId: 'venue-xyz', deletedAt: null },
+      data: { name: 'Bizcochera', reportArea: 'Panadería' },
+    })
     // Las áreas se buscan en ESTE negocio y sin contar la categoría que se edita.
-    expect(prismaMock.menuCategory.findMany.mock.calls[0][0].where).toEqual({
+    expect(tx.menuCategory.findMany.mock.calls[0][0].where).toEqual({
       venueId: 'venue-xyz',
       reportArea: { not: null },
       id: { not: 'cat-001' },
     })
+    // Nada se escribe por fuera de la transacción: si algo falla, no queda el nombre cambiado ni el menú movido.
+    expect(prismaMock.menuCategory.update).not.toHaveBeenCalled()
+    expect(prismaMock.menuCategoryAssignment.deleteMany).not.toHaveBeenCalled()
+    expect(prismaMock.menuCategoryAssignment.createMany).not.toHaveBeenCalled()
+    expect(prismaMock.product.updateMany).not.toHaveBeenCalled()
+    expect(prismaMock.$transaction.mock.calls[0][1]).toEqual({ timeout: 10_000 })
+    // La respuesta trae el área como quedó guardada (la ficha la toma de aquí).
+    expect(r.reportArea).toBe('Panadería')
   })
 
-  it.each([[null], [''], ['   ']])('con %p la deja sin área', async valor => {
+  it('🔴 si el guardado falla dentro de la transacción, el error sale tal cual y no se avisa ni se anota nada', async () => {
+    prismaMock.menuCategory.findUnique.mockResolvedValue(categoria() as any)
+    const { tx } = transaccion(categoria())
+    tx.menuCategory.update.mockRejectedValueOnce(new Error('la base rechazó la escritura'))
+
+    await expect(menuService.updateMenuCategory('venue-xyz', 'cat-001', { name: 'Bizcochera', reportArea: 'Panadería' })).rejects.toThrow(
+      'la base rechazó la escritura',
+    )
+    expect(logAction).not.toHaveBeenCalled()
+  })
+
+  it('guarda un área nueva, sin espacios de sobra', async () => {
+    prismaMock.menuCategory.findUnique.mockResolvedValue(categoria() as any)
+    const { tx } = transaccion(categoria())
+
+    const r = await menuService.updateMenuCategory('venue-xyz', 'cat-001', { reportArea: '  Panadería ' })
+
+    expect(tx.menuCategory.update.mock.calls[0][0].data).toEqual({ reportArea: 'Panadería' })
+    expect(r.reportArea).toBe('Panadería')
+  })
+
+  it.each([[null], [''], ['   ']])('con %p la deja sin área, bajo el mismo candado y sin buscar equivalentes', async valor => {
     prismaMock.menuCategory.findUnique.mockResolvedValue(categoria({ reportArea: 'Panadería' }) as any)
-    prismaMock.menuCategory.update.mockResolvedValue(categoria({ reportArea: 'Panadería' }) as any)
+    const { tx, orden } = transaccion(categoria({ reportArea: 'Panadería' }))
 
     const r = await menuService.updateMenuCategory('venue-xyz', 'cat-001', { reportArea: valor })
 
-    expect(areaEscrita().data).toEqual({ reportArea: null })
+    expect(orden).toEqual(['candado', 'categoría'])
+    expect(tx.menuCategory.update.mock.calls[0][0].data).toEqual({ reportArea: null })
     expect(r.reportArea).toBeNull()
-    expect(prismaMock.menuCategory.findMany).not.toHaveBeenCalled()
   })
 
   it('la bitácora dice de cuál área a cuál cambió', async () => {
     prismaMock.menuCategory.findUnique.mockResolvedValue(categoria({ reportArea: 'Cafetería' }) as any)
-    prismaMock.menuCategory.update.mockResolvedValue(categoria({ reportArea: 'Cafetería' }) as any)
+    transaccion(categoria({ reportArea: 'Cafetería' }))
 
     await menuService.updateMenuCategory('venue-xyz', 'cat-001', { reportArea: 'Panadería' })
 
@@ -123,23 +183,24 @@ describe('updateMenuCategory — área de reportes', () => {
     )
   })
 
-  it('regresión: un guardado que NO manda el área no la toca, no la consulta y no toma el candado', async () => {
+  it('regresión: un guardado que NO manda el área escribe como siempre: sin transacción, sin candado y sin tocarla', async () => {
     prismaMock.menuCategory.findUnique.mockResolvedValue(categoria({ reportArea: 'Panadería' }) as any)
     prismaMock.menuCategory.update.mockResolvedValue(categoria({ reportArea: 'Panadería', description: 'Pan dulce' }) as any)
 
     const r = await menuService.updateMenuCategory('venue-xyz', 'cat-001', { description: 'Pan dulce' })
 
-    expect(prismaMock.menuCategory.update).toHaveBeenCalledTimes(1)
-    expect(datosDelUpdate()).not.toHaveProperty('reportArea')
-    expect(prismaMock.menuCategory.findMany).not.toHaveBeenCalled()
     expect(prismaMock.$transaction).not.toHaveBeenCalled()
+    expect(prismaMock.$queryRaw).not.toHaveBeenCalled()
+    expect(prismaMock.menuCategory.update).toHaveBeenCalledTimes(1)
+    expect(prismaMock.menuCategory.update.mock.calls[0][0].data).toEqual({ description: 'Pan dulce' })
+    expect(prismaMock.menuCategory.findMany).not.toHaveBeenCalled()
     expect(r.reportArea).toBe('Panadería')
     expect(logAction).toHaveBeenCalledWith(expect.objectContaining({ data: { name: 'Bizcochero' } }))
   })
 })
 
 describe('createMenuCategory — área de reportes', () => {
-  it('regresión: el alta de siempre (sin área) no la escribe, no consulta áreas y no toma el candado', async () => {
+  it('regresión: el alta de siempre (sin área) crea como siempre: sin transacción, sin candado y sin escribir área', async () => {
     prismaMock.menuCategory.findUnique.mockResolvedValue(null)
     prismaMock.menuCategory.create.mockResolvedValue(categoria() as any)
 
@@ -149,17 +210,28 @@ describe('createMenuCategory — área de reportes', () => {
     expect(prismaMock.menuCategory.findMany).not.toHaveBeenCalled()
     expect(prismaMock.menuCategory.update).not.toHaveBeenCalled()
     expect(prismaMock.$transaction).not.toHaveBeenCalled()
+    expect(prismaMock.$queryRaw).not.toHaveBeenCalled()
   })
 
-  it('con área (API o MCP) la guarda después de crear, reusando la equivalente que ya existe', async () => {
+  it('🔴 con área (API o MCP): la categoría, sus menús, sus productos y su área se crean en UNA transacción, bajo el candado', async () => {
     prismaMock.menuCategory.findUnique.mockResolvedValue(null)
-    prismaMock.menuCategory.findMany.mockResolvedValue([{ reportArea: 'Panadería' }] as any)
-    prismaMock.menuCategory.create.mockResolvedValue(categoria() as any)
+    prismaMock.menu.count.mockResolvedValue(1)
+    const { tx, orden } = transaccion(categoria(), ['Panadería'])
 
-    const r = await menuService.createMenuCategory('venue-xyz', { name: 'Bizcochero', reportArea: 'PANADERIA' })
+    const r = await menuService.createMenuCategory('venue-xyz', {
+      name: 'Bizcochero',
+      reportArea: 'PANADERIA',
+      avoqadoMenus: [menu('m-comida')],
+      avoqadoProducts: [producto('p-concha')],
+    })
 
-    expect(prismaMock.menuCategory.create.mock.calls[0][0].data).not.toHaveProperty('reportArea')
-    expect(areaEscrita()).toEqual({ where: { id: 'cat-001', venueId: 'venue-xyz' }, data: { reportArea: 'Panadería' } })
+    expect(orden).toEqual(['candado', 'leer áreas', 'categoría', 'agregar menús', 'productos'])
+    expect(tx.menuCategory.create.mock.calls[0][0].data).toMatchObject({ name: 'Bizcochero', reportArea: 'Panadería' })
+    // Antes se creaba primero y el área iba en otro paso: si ese paso fallaba, la categoría ya existía y el alta contestaba error.
+    expect(prismaMock.menuCategory.create).not.toHaveBeenCalled()
+    expect(prismaMock.menuCategoryAssignment.createMany).not.toHaveBeenCalled()
+    expect(prismaMock.product.updateMany).not.toHaveBeenCalled()
+    expect(prismaMock.$transaction.mock.calls[0][1]).toEqual({ timeout: 10_000 })
     expect(r.reportArea).toBe('Panadería')
   })
 
@@ -167,31 +239,41 @@ describe('createMenuCategory — área de reportes', () => {
     const eliminada = () => categoria({ deletedAt: new Date('2026-11-19'), active: false, reportArea: 'Panadería' })
     beforeEach(() => {
       prismaMock.menuCategory.findUnique.mockResolvedValue(eliminada() as any)
-      // La restauración (primera escritura) devuelve la fila como estaba, con su área.
-      prismaMock.menuCategory.update.mockResolvedValue(categoria({ reportArea: 'Panadería' }) as any)
     })
 
-    it('sin mandar el área conserva la que tenía (como su clave SAT o su horario)', async () => {
+    it('sin mandar el área conserva la que tenía (como su clave SAT o su horario) y no toma el candado', async () => {
+      const { tx, orden } = transaccion(categoria({ reportArea: 'Panadería' }))
+
       const r = await menuService.createMenuCategory('venue-xyz', { name: 'Bizcochero' })
 
-      expect(prismaMock.menuCategory.update).toHaveBeenCalledTimes(1)
-      expect(datosDelUpdate()).not.toHaveProperty('reportArea')
+      expect(orden).toEqual(['categoría', 'quitar menús'])
+      expect(tx.menuCategory.update.mock.calls[0][0].data).not.toHaveProperty('reportArea')
       expect(r.reportArea).toBe('Panadería')
     })
 
-    it.each([[null], ['']])('🔴 con %p explícito la QUITA (antes se restauraba con su área vieja)', async valor => {
+    it.each([[null], ['']])('🔴 con %p explícito la QUITA, en la misma transacción que la restaura', async valor => {
+      const { tx, orden } = transaccion(categoria({ reportArea: 'Panadería' }))
+
       const r = await menuService.createMenuCategory('venue-xyz', { name: 'Bizcochero', reportArea: valor })
 
-      expect(prismaMock.menuCategory.update).toHaveBeenCalledTimes(2)
-      expect(areaEscrita()).toEqual({ where: { id: 'cat-001', venueId: 'venue-xyz' }, data: { reportArea: null } })
+      expect(orden).toEqual(['candado', 'categoría', 'quitar menús'])
+      expect(tx.menuCategory.update).toHaveBeenCalledTimes(1)
+      expect(tx.menuCategory.update.mock.calls[0][0].data).toMatchObject({ deletedAt: null, reportArea: null })
       expect(r.reportArea).toBeNull()
+    })
+
+    it('con texto reusa la equivalente de OTRA categoría (la propia no cuenta)', async () => {
+      const { tx } = transaccion(categoria({ reportArea: 'Panadería' }), ['Cafetería'])
+
+      const r = await menuService.createMenuCategory('venue-xyz', { name: 'Bizcochero', reportArea: 'cafeteria' })
+
+      expect(tx.menuCategory.findMany.mock.calls[0][0].where).toMatchObject({ id: { not: 'cat-001' } })
+      expect(r.reportArea).toBe('Cafetería')
     })
   })
 })
 
 describe('menús de la categoría — sólo los de ESTE negocio y sin reordenar los que siguen', () => {
-  const menu = (value: string) => ({ value, label: value })
-
   it('🔴 editar: quita sólo los menús que ya no vienen y crea sólo los nuevos; los que siguen conservan su orden', async () => {
     prismaMock.menuCategory.findUnique.mockResolvedValue(categoria() as any)
     prismaMock.menuCategory.update.mockResolvedValue(categoria() as any)
@@ -228,7 +310,7 @@ describe('menús de la categoría — sólo los de ESTE negocio y sin reordenar 
     prismaMock.menuCategory.findUnique.mockResolvedValue(categoria() as any)
     prismaMock.menuCategory.update.mockResolvedValue(categoria() as any)
 
-    await menuService.updateMenuCategory('venue-xyz', 'cat-001', { reportArea: 'Panadería' })
+    await menuService.updateMenuCategory('venue-xyz', 'cat-001', { description: 'Pan dulce' })
 
     expect(prismaMock.menuCategoryAssignment.deleteMany).not.toHaveBeenCalled()
     expect(prismaMock.menuCategoryAssignment.createMany).not.toHaveBeenCalled()

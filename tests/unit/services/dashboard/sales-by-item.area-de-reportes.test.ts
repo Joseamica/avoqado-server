@@ -9,6 +9,7 @@
  */
 import { getSalesByItem } from '@/services/dashboard/sales-by-item.dashboard.service'
 import { prismaMock } from '@tests/__helpers__/setup'
+import logger from '@/config/logger'
 
 const VENUE = 'venue-1'
 const RANGE = { startDate: '2026-11-01T06:00:00.000Z', endDate: '2026-12-01T05:59:59.999Z' }
@@ -187,6 +188,22 @@ describe('con áreas', () => {
     })
   })
 
+  it('🔴 «Sin categorizar» nunca recibe área, aunque exista una categoría con ese nombre exacto y con área', async () => {
+    // Ese renglón junta lo que no es de ninguna categoría (un «Otro importe» del POS): no se le puede atribuir un área.
+    prismaMock.menuCategory.findMany.mockResolvedValue([
+      ...CATEGORIAS_DEL_NEGOCIO,
+      { name: 'Sin categorizar', reportArea: 'Panadería', deletedAt: null },
+    ])
+    const report = await getSalesByItem(VENUE, { ...RANGE, groupBy: 'category' })
+
+    expect(report.items.map(i => [i.productName, i.reportArea])).toEqual([
+      ['BEBIDAS CALIENTES', 'Cafetería'],
+      ['BIZCOCHERO', 'Panadería'],
+      ['FRANCESERO', 'Panadería'],
+      ['Sin categorizar', null],
+    ])
+  })
+
   it('NINGÚN número se mueve: quitando el área, la respuesta es la de siempre', async () => {
     const report = await getSalesByItem(VENUE, { ...RANGE, groupBy: 'category' })
 
@@ -212,6 +229,18 @@ describe('con áreas', () => {
       for (const item of report.items) expect(Object.keys(item)).not.toContain('reportArea')
     },
   )
+
+  it('🔴 si la lectura de áreas falla, el reporte NO truena: sale como siempre, sin áreas, y queda el aviso en el log', async () => {
+    prismaMock.menuCategory.findMany.mockRejectedValue(new Error('la base no contestó'))
+
+    const report = await getSalesByItem(VENUE, { ...RANGE, groupBy: 'category' })
+
+    expect(report).toStrictEqual(RESPUESTA_DE_SIEMPRE)
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.stringContaining('el reporte sale sin áreas'),
+      expect.objectContaining({ venueId: VENUE, donde: 'ventas por categoría' }),
+    )
+  })
 
   it('con `incluirAreaDeReportes: false` (lo que pide /mobile) la respuesta es la de siempre y no se leen áreas', async () => {
     const report = await getSalesByItem(VENUE, { ...RANGE, groupBy: 'category', incluirAreaDeReportes: false })
