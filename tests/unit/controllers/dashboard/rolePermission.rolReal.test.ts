@@ -66,3 +66,18 @@ it('la jerarquía reporta los roles modificables según el rol resuelto', async 
   await getRoleHierarchyInfo(req, r, jest.fn())
   expect(r.json).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ userRole: 'MANAGER' }) }))
 })
+
+// «Permisos como Square» (hz:e255fb63:D3), fase 1 = sólo lectura: el editor nuevo (`cambios`) recibe 409 y no se escribe nada.
+it('fase 1: `cambios` se rechaza con 409 y no llega al servicio', async () => {
+  const r = res()
+  const req = {
+    params: { venueId: 'venue-B', role: 'WAITER' },
+    body: { cambios: { marcar: ['menu:read'], desmarcar: [] } },
+    authContext: { userId: 'u1', role: 'OWNER', venueId: 'venue-B' },
+    resolvedRole: 'OWNER',
+  } as any
+  await updateRolePermissions(req, r, jest.fn())
+  expect(r.status).toHaveBeenCalledWith(409)
+  expect(r.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'LISTA_EXACTA_TODAVIA_NO' }))
+  expect(actualizar).not.toHaveBeenCalled()
+})

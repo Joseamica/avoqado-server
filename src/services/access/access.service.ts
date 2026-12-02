@@ -14,6 +14,7 @@
 import { StaffRole, OrgRole, type Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { resolveStaffVenuePermissions } from '@/lib/resolveEffectivePermissions'
+import { SELECT_FILA_DE_ROL } from '@/lib/permisosDelRol'
 import logger from '@/config/logger'
 import { getFeatureMetadataForVenue, FeatureMetadata } from '@/services/access/feature-metadata.service'
 
@@ -345,11 +346,7 @@ export async function getUserAccess(
       where: {
         venueId: venueId,
       },
-      select: {
-        role: true,
-        permissions: true,
-        deniedPermissions: true,
-      },
+      select: { role: true, ...SELECT_FILA_DE_ROL },
     }),
 
     // 5. Get organizations where user is OWNER (for org-level OWNER override)
