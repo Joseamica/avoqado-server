@@ -1,6 +1,6 @@
 import prisma from '../../utils/prismaClient'
 import { BadRequestError, ForbiddenError, NotFoundError } from '../../errors/AppError'
-import { validatePermissionFormat, ungrantablePermissions } from '../../lib/permissions'
+import { validatePermissionFormat, ungrantablePermissions, conHistorialDelEquipo } from '../../lib/permissions'
 import type { StaffRole } from '@prisma/client'
 import logger from '@/config/logger'
 import type { CreatePermissionSetInput, UpdatePermissionSetInput } from '../../schemas/dashboard/permissionSet.schema'
@@ -58,13 +58,15 @@ export async function create(venueId: string, data: CreatePermissionSetInput, cr
   validatePermissions(data.permissions)
   // Privilege-escalation guard: can't grant permissions above the caller's own role.
   assertCanGrant(callerRole, data.permissions)
+  // Después del candado: lo que agrega el servidor no es algo que el llamador se esté otorgando, es lo que ya se veía.
+  const permissions = conHistorialDelEquipo(data.permissions, data.withoutTeamSalesHistory === true)
 
   const permissionSet = await prisma.permissionSet.create({
     data: {
       venueId,
       name: data.name,
       description: data.description,
-      permissions: data.permissions,
+      permissions,
       color: data.color,
       createdBy,
     },
@@ -77,7 +79,7 @@ export async function create(venueId: string, data: CreatePermissionSetInput, cr
     venueId,
     permissionSetId: permissionSet.id,
     name: data.name,
-    permissionsCount: data.permissions.length,
+    permissionsCount: permissions.length,
     createdBy,
   })
 
@@ -90,8 +92,8 @@ export async function create(venueId: string, data: CreatePermissionSetInput, cr
     data: {
       name: data.name,
       description: data.description,
-      permissionsCount: data.permissions.length,
-      permissions: data.permissions,
+      permissionsCount: permissions.length,
+      permissions,
       color: data.color,
     },
   })
@@ -115,13 +117,15 @@ export async function update(venueId: string, id: string, data: UpdatePermission
     // Privilege-escalation guard: can't grant permissions above the caller's own role.
     assertCanGrant(callerRole, data.permissions)
   }
+  // Una pestaña vieja que guarda encima de un conjunto ya migrado no le borra el historial del equipo (ver la regla).
+  const permissions = data.permissions && conHistorialDelEquipo(data.permissions, data.withoutTeamSalesHistory === true)
 
   const permissionSet = await prisma.permissionSet.update({
     where: { id },
     data: {
       ...(data.name !== undefined && { name: data.name }),
       ...(data.description !== undefined && { description: data.description }),
-      ...(data.permissions !== undefined && { permissions: data.permissions }),
+      ...(permissions !== undefined && { permissions }),
       ...(data.color !== undefined && { color: data.color }),
     },
     include: {

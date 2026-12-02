@@ -153,6 +153,63 @@ describe('PermissionSet Service', () => {
     })
   })
 
+  // «Ver el historial de ventas de todo el equipo» (orders:read-all): un conjunto reemplaza al rol, así que un panel que no
+  // conoce el permiso lo guardaría sin él. El servidor lo conserva salvo que quien guarda lo quite a propósito.
+  describe('historial del equipo en conjuntos', () => {
+    const cuerpo = (extra: Record<string, any> = {}) => ({ name: 'Caja', permissions: ['orders:read', 'payments:create'], ...extra })
+
+    it('🔴 crear desde un panel que no conoce el permiso: se guarda CON el historial del equipo', async () => {
+      prismaMock.permissionSet.count.mockResolvedValue(0)
+      prismaMock.permissionSet.create.mockResolvedValue(mockPermissionSet())
+
+      await create('venue-1', cuerpo(), 'staff-1')
+
+      expect(prismaMock.permissionSet.create.mock.calls[0][0].data.permissions).toEqual([
+        'orders:read',
+        'payments:create',
+        'orders:read-all',
+      ])
+    })
+
+    it('crear quitándolo a propósito: se guarda la lista tal cual, y la marca no se guarda', async () => {
+      prismaMock.permissionSet.count.mockResolvedValue(0)
+      prismaMock.permissionSet.create.mockResolvedValue(mockPermissionSet())
+
+      await create('venue-1', cuerpo({ withoutTeamSalesHistory: true }), 'staff-1')
+
+      const data = prismaMock.permissionSet.create.mock.calls[0][0].data as Record<string, any>
+      expect(data.permissions).toEqual(['orders:read', 'payments:create'])
+      expect(data).not.toHaveProperty('withoutTeamSalesHistory')
+    })
+
+    it('🔴 editar con la lista vieja abierta (sin el permiso): no lo borra', async () => {
+      prismaMock.permissionSet.findFirst.mockResolvedValue(mockPermissionSet({ permissions: ['orders:read', 'orders:read-all'] }))
+      prismaMock.permissionSet.update.mockResolvedValue(mockPermissionSet())
+
+      await update('venue-1', 'ps-1', { permissions: ['orders:read'] })
+
+      expect(prismaMock.permissionSet.update.mock.calls[0][0].data).toEqual({ permissions: ['orders:read', 'orders:read-all'] })
+    })
+
+    it('editar quitándolo a propósito: se quita', async () => {
+      prismaMock.permissionSet.findFirst.mockResolvedValue(mockPermissionSet({ permissions: ['orders:read', 'orders:read-all'] }))
+      prismaMock.permissionSet.update.mockResolvedValue(mockPermissionSet())
+
+      await update('venue-1', 'ps-1', { permissions: ['orders:read'], withoutTeamSalesHistory: true })
+
+      expect(prismaMock.permissionSet.update.mock.calls[0][0].data).toEqual({ permissions: ['orders:read'] })
+    })
+
+    it('cambiar sólo el nombre no toca los permisos', async () => {
+      prismaMock.permissionSet.findFirst.mockResolvedValue(mockPermissionSet({ permissions: ['orders:read'] }))
+      prismaMock.permissionSet.update.mockResolvedValue(mockPermissionSet())
+
+      await update('venue-1', 'ps-1', { name: 'Caja de noche' })
+
+      expect(prismaMock.permissionSet.update.mock.calls[0][0].data).toEqual({ name: 'Caja de noche' })
+    })
+  })
+
   describe('remove', () => {
     it('should delete a permission set and return affected staff count', async () => {
       prismaMock.permissionSet.findFirst.mockResolvedValue(mockPermissionSet())

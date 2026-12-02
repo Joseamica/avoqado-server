@@ -1820,6 +1820,25 @@ export function evaluatePermissionList(effectivePermissions: string[], requiredP
 }
 
 /**
+ * «Ver el historial de ventas de todo el equipo» (`orders:read-all`) en CONJUNTOS de permisos: sólo se quita A PROPÓSITO.
+ *
+ * Un conjunto REEMPLAZA al rol y el permiso nació de fábrica. Quien escribe un conjunto sin conocerlo (un panel de una versión
+ * anterior, o una pestaña abierta desde antes de publicar que guarda encima de uno ya migrado) lo dejaría sin él, y esa
+ * cajera o gerente pasaría a ver sólo su historial en «Pedidos» (POS) y en «Historial de Pagos» (TPV) sin que nadie lo
+ * decidiera. Por eso, si la lista abre alguna de las dos listas que el permiso recorta (`orders:read` o `payments:read`, por
+ * sí, por dependencia o por comodín: la misma regla de la migración 20261130200000) y no lo trae, se le agrega; salvo que
+ * quien guarda diga que lo quitó (`quitadoAProposito`, la casilla apagada en un panel que sí lo conoce).
+ *
+ * Lado que se acepta: una pestaña vieja que guarda encima de un conjunto restringido le devuelve el historial (queda como
+ * antes de existir el permiso). Devuelve la MISMA lista cuando no hay nada que agregar.
+ */
+export function conHistorialDelEquipo(permissions: string[], quitadoAProposito: boolean): string[] {
+  if (quitadoAProposito || evaluatePermissionList(permissions, 'orders:read-all')) return permissions
+  const abreCuentasOCobros = evaluatePermissionList(permissions, 'orders:read') || evaluatePermissionList(permissions, 'payments:read')
+  return abreCuentasOCobros ? [...permissions, 'orders:read-all'] : permissions
+}
+
+/**
  * Check if a role can modify permissions for another role
  *
  * @param modifierRole The role attempting to modify permissions
