@@ -53,7 +53,14 @@ describe('inventoryRestock.service', () => {
       prismaMock.recipe.findUnique.mockResolvedValue({
         id: 'rec1',
         lines: [
-          { rawMaterialId: 'rm1', quantity: new Decimal(10), isOptional: false, isVariable: false },
+          {
+            rawMaterialId: 'rm1',
+            quantity: new Decimal(10),
+            unit: 'MILLILITER',
+            isOptional: false,
+            isVariable: false,
+            rawMaterial: { id: 'rm1', name: 'Leche', unit: 'MILLILITER' }, // la consulta real siempre trae el insumo
+          },
           { rawMaterialId: 'rm2', quantity: new Decimal(5), isOptional: true, isVariable: false }, // skipped (optional)
           { rawMaterialId: 'rm3', quantity: new Decimal(2), isOptional: false, isVariable: true }, // skipped (variable)
         ],
