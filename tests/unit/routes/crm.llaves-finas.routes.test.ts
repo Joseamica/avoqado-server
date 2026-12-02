@@ -323,6 +323,7 @@ describe('«Equipo y llaves» no da lo que no tiene (Review Focus 2, por HTTP)',
       verCampanas: false,
       equipo: false,
       configurar: false,
+      whatsapp: null,
     }
 
     const res = await request(app).post('/crm/team').send({ email: 'nueva@avoqado.io', firstName: 'Nueva', lastName: 'Persona', keys })

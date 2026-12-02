@@ -35,6 +35,13 @@ export const crmKeysSchema = z.object(
     verCampanas: flag,
     equipo: flag,
     configurar: flag,
+    // «WhatsApp» (1-dic). Por HTTP siempre llega: a un editor anterior, que no la manda, lo rechaza
+    // `assertFormaNuevaDeLlaves` (409, «recarga») antes de este esquema. Opcional sólo para quien llama al servicio desde
+    // dentro (pruebas, scripts): ahí, sin ella = sin la llave (`sinWhatsappEsNo`).
+    whatsapp: z
+      .enum(['todos'], { errorMap: () => ({ message: '«WhatsApp» es «todos» o nada' }) })
+      .nullable()
+      .optional(),
   },
   { required_error: 'Faltan las llaves', invalid_type_error: 'Faltan las llaves' },
 )

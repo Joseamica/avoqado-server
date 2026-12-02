@@ -35,6 +35,7 @@ const row = (over: Record<string, unknown> = {}) => ({
   ventas: false,
   admin: false,
   ...SIN_FINAS,
+  whatsappScope: null,
   ...over,
 })
 
@@ -49,6 +50,7 @@ const access = (over: Partial<CrmAccess> = {}): CrmAccess => ({
   ventas: false,
   admin: false,
   ...SIN_FINAS,
+  whatsapp: null,
   ...over,
 })
 
@@ -83,6 +85,8 @@ describe('getCrmAccess', () => {
       verCampanas: true,
       equipo: true,
       configurar: true,
+      // «WhatsApp» (1-dic): todos los chats.
+      whatsapp: 'todos',
     })
     // Superadmin for real: an ACTIVE SUPERADMIN row of an ACTIVE person — never the role written in the token.
     expect(prismaMock.staffVenue.findFirst).toHaveBeenCalledWith(
@@ -262,6 +266,27 @@ describe('effectiveKeys: las llaves finas (L1)', () => {
     expect(effectiveKeys(row({ campanas: true, admin: true }))).toEqual(
       expect.objectContaining({ ...SIN_FINAS, campanas: false, admin: false }),
     )
+  })
+})
+
+describe('effectiveKeys: «WhatsApp» (1-dic), todo o nada', () => {
+  it('sólo_cuenta_con_ver_en_todos', () => {
+    expect(effectiveKeys(row({ verScope: 'todos', whatsappScope: 'todos' })).whatsapp).toBe('todos')
+    expect(effectiveKeys(row({ verScope: null, whatsappScope: 'todos' })).whatsapp).toBeNull()
+    // Una reversión del SERVIDOR que bajó «Ver» sin conocer la columna (Codex 1a r1 #5): no lee ningún chat.
+    expect(effectiveKeys(row({ verScope: 'propios', whatsappScope: 'todos' })).whatsapp).toBeNull()
+  })
+
+  it('cualquier_otro_valor_guardado_es_ninguno', () => {
+    for (const whatsappScope of ['propios', 'todo', '', null])
+      expect(effectiveKeys(row({ verScope: 'todos', whatsappScope })).whatsapp).toBeNull()
+  })
+
+  it('crm_whatsapp_lee_su_campo', () => {
+    expect(hasCrmKey(access(), 'crm:whatsapp')).toBe(false)
+    expect(hasCrmKey(access({ whatsapp: 'todos' }), 'crm:whatsapp')).toBe(true)
+    // Un acceso armado a mano sin el campo: sin la llave.
+    expect(hasCrmKey(access({ whatsapp: undefined }), 'crm:whatsapp')).toBe(false)
   })
 })
 

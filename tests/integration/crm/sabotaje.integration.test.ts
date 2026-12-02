@@ -155,6 +155,8 @@ describe('CRM: a seller with every crm:* key is still a VIEWER outside the CRM',
         verCampanas: true,
         equipo: true,
         configurar: true,
+        // «WhatsApp» (1-dic) no viene con las demás: se da aparte.
+        whatsapp: null,
       },
     })
   })

@@ -87,6 +87,7 @@ const actor = (over: Partial<CrmAccess> = {}): CrmAccess => ({
   ventas: true,
   admin: true,
   ...TODAS_FINAS,
+  whatsapp: 'todos',
   ...over,
 })
 
@@ -95,7 +96,17 @@ const actor = (over: Partial<CrmAccess> = {}): CrmAccess => ({
  * new seller (see and edit their own, close their own, email one to one; L3).
  */
 const keys = (over: Record<string, unknown> = {}) =>
-  ({ ver: 'propios', editar: 'propios', contactar: true, exportar: false, ventas: false, ...SIN_FINAS, cerrar: true, ...over }) as any
+  ({
+    ver: 'propios',
+    editar: 'propios',
+    contactar: true,
+    exportar: false,
+    ventas: false,
+    ...SIN_FINAS,
+    cerrar: true,
+    whatsapp: null,
+    ...over,
+  }) as any
 
 const newMember = (over: Record<string, unknown> = {}) =>
   ({ email: 'ana@avoqado.io', firstName: 'Ana', lastName: 'López', keys: keys(), ...over }) as any
@@ -114,6 +125,7 @@ const storedRow = (over: Record<string, unknown> = {}) => ({
   admin: false,
   ...SIN_FINAS,
   cerrar: true,
+  whatsappScope: null,
   llavesVersion: 3,
   active: true,
   createdById: ADMIN_ID,
@@ -637,7 +649,7 @@ describe('who may give which key', () => {
 
     expect(updated).toEqual(expect.objectContaining({ id: ROW_ID, keys: expect.objectContaining({ ventas: true, contactar: false }) }))
     expect(prismaMock.platformAccess.update).toHaveBeenCalledWith({
-      where: { id: ROW_ID },
+      where: { id: ROW_ID, whatsappScope: null },
       data: expect.objectContaining({ ventas: true, contactar: false, verScope: 'propios' }),
     })
     expect(logAction).toHaveBeenCalledWith(
@@ -724,6 +736,7 @@ describe('expectedKeys: lo viejo no pisa lo nuevo (ruling 60)', () => {
         admin: false,
         ...SIN_FINAS,
         cerrar: true,
+        whatsappScope: null,
       },
       data: expect.objectContaining({ verScope: 'propios', editarScope: 'propios', contactar: true, llavesVersion: { increment: 1 } }),
     })
@@ -993,6 +1006,7 @@ describe('listTeamMembers', () => {
           ventas: false,
           ...SIN_FINAS,
           cerrar: true,
+          whatsapp: null,
           campanas: false,
           admin: false,
         },
@@ -1293,7 +1307,7 @@ describe('las llaves finas: reglas al darlas (L1, L12)', () => {
     prismaMock.platformAccess.update.mockImplementation(async ({ data }: any) => storedRow({ ...data }))
     const cambiado = await updateTeamMember(actor(), ROW_ID, keys({ ...correo }))
     expect(prismaMock.platformAccess.update).toHaveBeenCalledWith({
-      where: { id: ROW_ID },
+      where: { id: ROW_ID, whatsappScope: null },
       data: expect.objectContaining({ ...correo, campanas: true, admin: false, llavesVersion: { increment: 1 } }),
     })
     expect(cambiado.keys).toEqual(expect.objectContaining({ ...correo, campanas: true, admin: false }))
@@ -1312,5 +1326,102 @@ describe('las llaves finas: reglas al darlas (L1, L12)', () => {
     // Con lo que de verdad vio, pasa.
     prismaMock.platformAccess.updateManyAndReturn.mockImplementation(async ({ data }: any) => [storedRow({ ...data })])
     await expect(updateTeamMember(actor(), ROW_ID, keys({ bajas: true, ventas: true }), keys({ bajas: true }))).resolves.toBeDefined()
+  })
+})
+
+describe('«WhatsApp» (1-dic): reglas al darla', () => {
+  const verTodos = { ver: 'todos', whatsapp: 'todos' }
+
+  beforeEach(() => {
+    prismaMock.platformAccess.update.mockImplementation(async ({ data }: any) => storedRow({ ...data }))
+  })
+
+  it('pide_ver_en_todos_y_sólo_existe_todos', async () => {
+    await expect(
+      addTeamMember(actor(), newMember({ keys: keys({ ver: null, editar: null, contactar: false, cerrar: false, whatsapp: 'todos' }) })),
+    ).rejects.toMatchObject({ statusCode: 422, code: 'CRM_KEY_NEEDS_VER', message: expect.stringContaining('«WhatsApp»') })
+    await expect(addTeamMember(actor(), newMember({ keys: keys({ whatsapp: 'todos' }) }))).rejects.toMatchObject({
+      statusCode: 422,
+      code: 'CRM_WHATSAPP_NEEDS_VER_TODOS',
+    })
+    expect(prismaMock.platformAccess.upsert).not.toHaveBeenCalled()
+    // «Sólo sus prospectos» no existe (founder, 1-dic, «A»): el esquema no lo acepta.
+    const body = (whatsapp: unknown) => ({ params: { id: ROW_ID }, body: { keys: keys({ ...verTodos, whatsapp }) } })
+    expect(updateTeamMemberSchema.safeParse(body('propios')).success).toBe(false)
+    expect(updateTeamMemberSchema.safeParse(body('todos')).success).toBe(true)
+    expect(updateTeamMemberSchema.safeParse(body(null)).success).toBe(true)
+  })
+
+  it('nadie_da_whatsapp_que_no_tiene', async () => {
+    await expect(addTeamMember(actor({ whatsapp: null }), newMember({ keys: keys(verTodos) }))).rejects.toMatchObject({
+      statusCode: 403,
+      code: 'CRM_KEY_ESCALATION',
+      message: expect.stringContaining('«WhatsApp»'),
+    })
+    prismaMock.platformAccess.findFirst.mockResolvedValue(storedRow({ verScope: 'todos' }))
+    await expect(updateTeamMember(actor({ whatsapp: null }), ROW_ID, keys(verTodos))).rejects.toMatchObject({
+      statusCode: 403,
+      code: 'CRM_KEY_ESCALATION',
+    })
+    expect(prismaMock.platformAccess.update).not.toHaveBeenCalled()
+    // Pero conservarle a alguien la que ya tenía mientras le cambia otra cosa, sí; y quitársela, también.
+    prismaMock.platformAccess.findFirst.mockResolvedValue(storedRow({ verScope: 'todos', whatsappScope: 'todos' }))
+    await expect(updateTeamMember(actor({ whatsapp: null }), ROW_ID, keys({ ...verTodos, exportar: true }))).resolves.toBeDefined()
+    await expect(updateTeamMember(actor({ whatsapp: null }), ROW_ID, keys({ ver: 'todos', whatsapp: null }))).resolves.toBeDefined()
+  })
+
+  it('en_un_alta_no_se_conserva: volver a agregar a alguien con «WhatsApp» pide tenerla (Codex 1a r2 #4)', async () => {
+    // Una fila activa y sin reclamar conserva sus otras llaves al agregarla otra vez; «WhatsApp» no.
+    prismaMock.platformAccess.findUnique.mockResolvedValue(storedRow({ staffId: null, verScope: 'todos', whatsappScope: 'todos' }))
+    await expect(
+      addTeamMember(actor({ whatsapp: null }), newMember({ email: 'carla@avoqado.io', keys: keys(verTodos) })),
+    ).rejects.toMatchObject({ statusCode: 403, code: 'CRM_KEY_ESCALATION' })
+    expect(prismaMock.platformAccess.upsert).not.toHaveBeenCalled()
+    // Sin pedirla, la fila se guarda sin ella.
+    prismaMock.platformAccess.upsert.mockImplementation(async ({ update }: any) => storedRow({ ...update }))
+    await addTeamMember(actor({ whatsapp: null }), newMember({ email: 'carla@avoqado.io', keys: keys({ ver: 'todos' }) }))
+    expect(prismaMock.platformAccess.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({ whatsappScope: null }),
+        update: expect.objectContaining({ whatsappScope: null }),
+      }),
+    )
+  })
+
+  it('se_guarda_sólo_si_sigue_como_se_leyó_y_se_devuelve (Codex 1a r2 #3)', async () => {
+    prismaMock.platformAccess.findFirst.mockResolvedValue(storedRow({ verScope: 'todos' }))
+    const cambiado = await updateTeamMember(actor(), ROW_ID, keys(verTodos))
+
+    expect(prismaMock.platformAccess.update).toHaveBeenCalledWith({
+      where: { id: ROW_ID, whatsappScope: null },
+      data: expect.objectContaining({ whatsappScope: 'todos', llavesVersion: { increment: 1 } }),
+    })
+    expect(cambiado.keys.whatsapp).toBe('todos')
+
+    // Alguien se la quitó entre la lectura y la escritura: no se escribe nada (P2025 → 409).
+    prismaMock.platformAccess.findFirst.mockResolvedValue(storedRow({ verScope: 'todos', whatsappScope: 'todos' }))
+    prismaMock.platformAccess.update.mockRejectedValue(
+      new Prisma.PrismaClientKnownRequestError('No record', { code: 'P2025', clientVersion: 'test' }),
+    )
+    await expect(updateTeamMember(actor({ whatsapp: null }), ROW_ID, keys({ ...verTodos, exportar: true }))).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'CRM_LLAVES_CAMBIARON',
+    })
+  })
+
+  it('bajarle_ver_sin_quitarle_whatsapp_es_422', async () => {
+    prismaMock.platformAccess.findFirst.mockResolvedValue(storedRow({ verScope: 'todos', whatsappScope: 'todos' }))
+    await expect(updateTeamMember(actor(), ROW_ID, keys({ ver: 'propios', whatsapp: 'todos' }))).rejects.toMatchObject({
+      statusCode: 422,
+      code: 'CRM_WHATSAPP_NEEDS_VER_TODOS',
+    })
+  })
+
+  it('el_editor_sin_whatsapp_se_rechaza_con_409 (Codex 1a r2 #4 y #6)', () => {
+    const sin = { ...keys() }
+    delete sin.whatsapp
+    for (const body of [{ keys: sin }, { keys: keys(), expectedKeys: sin }]) {
+      expect(() => assertFormaNuevaDeLlaves(body)).toThrow(expect.objectContaining({ statusCode: 409, code: 'CRM_LLAVES_PANTALLA_VIEJA' }))
+    }
   })
 })

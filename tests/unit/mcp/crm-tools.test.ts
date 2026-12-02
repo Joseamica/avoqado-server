@@ -154,6 +154,7 @@ const ADMIN: CrmAccess = {
   verCampanas: true,
   equipo: true,
   configurar: true,
+  whatsapp: 'todos',
 }
 
 /** A plausible call of every tool. */
@@ -1655,13 +1656,13 @@ describe('crm_update_account y crm_set_contact (C2, Tarea 6)', () => {
   })
 })
 
-describe('CRM MCP — WhatsApp de ventas (sólo lectura, sólo el superadmin)', () => {
+describe('CRM MCP — WhatsApp de ventas (sólo lectura, con la llave «WhatsApp»)', () => {
   const real = jest.requireActual('@/services/crm/whatsapp.service') as typeof import('@/services/crm/whatsapp.service')
 
   beforeEach(() => {
-    // The real «sólo el superadmin» runs first, as in the service.
+    // The real key check runs first, as in the service.
     ;(listChats as jest.Mock).mockImplementation(async (access: CrmAccess) => {
-      real.soloElFounder(access)
+      real.conLlaveWhatsapp(access)
       return {
         total: 1,
         nextCursor: 'sig',
@@ -1678,7 +1679,7 @@ describe('CRM MCP — WhatsApp de ventas (sólo lectura, sólo el superadmin)', 
       }
     })
     ;(getThread as jest.Mock).mockImplementation(async (access: CrmAccess) => {
-      real.soloElFounder(access)
+      real.conLlaveWhatsapp(access)
       return {
         total: 2,
         nextCursor: null,
@@ -1733,16 +1734,17 @@ describe('CRM MCP — WhatsApp de ventas (sólo lectura, sólo el superadmin)', 
     expect(answer.hayMasViejos).toBe(false)
   })
 
-  it('alguien con todas las llaves del CRM que no es el superadmin real: ok:false, sin chats', async () => {
-    ;(getCrmAccess as jest.Mock).mockResolvedValue({ ...ADMIN, isSuperadmin: false })
+  it('alguien con todas las llaves del CRM menos «WhatsApp»: ok:false, sin chats', async () => {
+    ;(getCrmAccess as jest.Mock).mockResolvedValue({ ...ADMIN, isSuperadmin: false, whatsapp: null })
     const { call } = setup()
 
     for (const name of ['crm_whatsapp_chats', 'crm_whatsapp_thread']) {
       const answer = await call(name)
-      expect({ name, ok: answer.ok, code: answer.code, chats: answer.chats, mensajes: answer.mensajes }).toEqual({
+      // La llave se revisa antes de llegar al servicio (`conLlave`).
+      expect({ name, ok: answer.ok, error: answer.error, chats: answer.chats, mensajes: answer.mensajes }).toEqual({
         name,
         ok: false,
-        code: 'CRM_FORBIDDEN',
+        error: 'Te falta la llave «crm:whatsapp» del CRM.',
         chats: undefined,
         mensajes: undefined,
       })

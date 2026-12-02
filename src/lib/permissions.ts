@@ -2324,6 +2324,7 @@ export async function resolveCustomPermissionsForRole(venueId: string, role: Sta
  *
  * `crm:ver` and `crm:editar` carry a scope (`propios` = mine + unowned, or `todos`). `crm:editar`, `crm:contactar`,
  * `crm:exportar` and `crm:ventas` only work on top of `crm:ver`; `crm:cerrar` on top of `crm:editar`, in its scope.
+ * `crm:whatsapp` (1-dic) reads the sales WhatsApp, all or nothing, and only works on top of `crm:ver` in `todos`.
  * Las de correo masivo (`crm:plantillas`, `crm:preparar`, `crm:mandar`, `crm:ver-campanas`) y las de administración
  * (`crm:equipo`, `crm:configurar`, `crm:bajas`) van solas; `crm:preparar` y `crm:mandar` incluyen `crm:ver-campanas`.
  *
@@ -2346,6 +2347,7 @@ export const CRM_KEYS = [
   'crm:configurar',
   'crm:bajas',
   'crm:cerrar',
+  'crm:whatsapp',
 ] as const
 
 export type CrmKey = (typeof CRM_KEYS)[number]
@@ -2367,4 +2369,5 @@ export const CRM_KEY_LABELS: Record<CrmKey, string> = {
   'crm:configurar': 'Configurar el CRM',
   'crm:bajas': 'Bajas de correo',
   'crm:cerrar': 'Cerrar negocios',
+  'crm:whatsapp': 'WhatsApp',
 }
