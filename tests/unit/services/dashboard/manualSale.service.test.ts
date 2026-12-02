@@ -300,7 +300,7 @@ describe('manualSale.service — createOneManualSale', () => {
 
     expect(result).toEqual({
       ok: false,
-      error: 'La base tardó y no se pudo confirmar si se guardó. Vuelve a subir el archivo: si ya se creó, saldrá como «Omitir»',
+      error: 'La base tardó y no se pudo confirmar si se guardó. Búscala en «Ventas» antes de volver a subirla',
     })
     expect(prismaMock.$transaction as jest.Mock).toHaveBeenCalledTimes(1)
   })
