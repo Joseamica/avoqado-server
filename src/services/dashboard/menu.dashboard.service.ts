@@ -28,6 +28,7 @@ import {
 import AppError, { NotFoundError, BadRequestError } from '../../errors/AppError'
 import { generateSlug } from '../../utils/slugify'
 import { MENSAJE_PADRE_FUERA_DEL_NEGOCIO, padreEsDelNegocio } from '../menus/padreDeCategoria'
+import { motivoDeMinimoInalcanzable, revisarMinimoBajoCandado, type ReglaDelGrupo } from '../menus/minimoDelGrupo'
 import { deleteFileFromStorage, estaEnLaCarpetaDelNegocio } from '../storage.service'
 import logger from '../../config/logger'
 import socketManager from '../../communication/sockets'
@@ -1243,6 +1244,19 @@ export async function getModifierGroups(venueId: string, query: ModifierGroupQue
 }
 
 export async function createModifierGroup(venueId: string, data: CreateModifierGroupDto): Promise<ModifierGroup> {
+  // hz:5fad4f26:D8: un grupo obligatorio que la caja no puede cumplir no se crea (las opciones del alta aún no tienen tope).
+  const motivo = motivoDeMinimoInalcanzable(
+    {
+      required: data.required ?? false,
+      allowMultiple: data.allowMultiple ?? false,
+      allowRepeat: data.allowRepeat ?? false,
+      minSelections: data.minSelections ?? 0,
+      maxSelections: data.maxSelections ?? null,
+    },
+    (data.modifiers ?? []).map(m => ({ active: m.active ?? true, maxQuantity: null })),
+  )
+  if (motivo) throw new BadRequestError(motivo)
+
   const created = await prisma.modifierGroup.create({
     data: {
       venue: { connect: { id: venueId } },
@@ -1320,9 +1334,28 @@ export async function updateModifierGroup(
 
   // Note: Modifiers should be managed via dedicated endpoints (create/update/delete modifier)
 
+  // hz:5fad4f26:D8: si cambia lo que la caja exige o deja elegir, se revisa bajo el candado del grupo y en la misma transacción.
+  const tocaElMinimo = (['required', 'allowMultiple', 'allowRepeat', 'minSelections', 'maxSelections'] as const).some(
+    campo => data[campo] !== undefined,
+  )
+
   // D16: `active: true` también aquí, para que un PATCH que llegó justo tras un DELETE no resucite el grupo.
-  const updated = await prisma.modifierGroup
-    .update({ where: { id: modifierGroupId, active: true }, data: updateData, include: { modifiers: true } })
+  const updated = await prisma
+    .$transaction(async tx => {
+      if (tocaElMinimo) {
+        await revisarMinimoBajoCandado(tx, modifierGroupId, antes => ({
+          grupo: {
+            required: data.required ?? antes.grupo.required,
+            allowMultiple: data.allowMultiple ?? antes.grupo.allowMultiple,
+            allowRepeat: data.allowRepeat ?? antes.grupo.allowRepeat,
+            minSelections: data.minSelections ?? antes.grupo.minSelections,
+            maxSelections: data.maxSelections !== undefined ? data.maxSelections : antes.grupo.maxSelections,
+          } satisfies ReglaDelGrupo,
+          opciones: antes.opciones,
+        }))
+      }
+      return tx.modifierGroup.update({ where: { id: modifierGroupId, active: true }, data: updateData, include: { modifiers: true } })
+    })
     .catch((e: unknown) => {
       if ((e as { code?: string }).code === 'P2025')
         throw new NotFoundError(`Modifier group with ID ${modifierGroupId} not found in venue ${venueId}.`)
@@ -1680,15 +1713,29 @@ export async function updateModifier(
     else delete updateData.cost
   }
 
-  const updatedModifier = await prisma.modifier.update({
-    where: { id: modifierId },
-    data: updateData,
-    include: {
-      rawMaterial: {
-        select: { id: true, name: true, unit: true, currentStock: true },
+  // hz:5fad4f26:D8: apagar la opción o bajarle el tope de veces puede dejar el mínimo del grupo fuera del alcance de la caja.
+  const tocaElMinimo = data.active !== undefined || data.maxQuantity !== undefined
+  const updatedModifier = await prisma.$transaction(async tx => {
+    if (tocaElMinimo) {
+      await revisarMinimoBajoCandado(tx, modifierGroupId, antes => ({
+        grupo: antes.grupo,
+        opciones: antes.opciones.map(o =>
+          o.id === modifierId
+            ? { active: data.active ?? o.active, maxQuantity: data.maxQuantity !== undefined ? data.maxQuantity : o.maxQuantity }
+            : o,
+        ),
+      }))
+    }
+    return tx.modifier.update({
+      where: { id: modifierId },
+      data: updateData,
+      include: {
+        rawMaterial: {
+          select: { id: true, name: true, unit: true, currentStock: true },
+        },
+        linkedProduct: { select: LINKED_PRODUCT_SELECT },
       },
-      linkedProduct: { select: LINKED_PRODUCT_SELECT },
-    },
+    })
   })
 
   logAction({
@@ -1722,7 +1769,14 @@ export async function deleteModifier(venueId: string, modifierGroupId: string, m
   // D17 (founder, 9-nov, A): se ARCHIVA, como el grupo (D16). Borrarlo le quitaba el extra a una liga ya enviada (CASCADE), al reporte
   // (SET NULL) y a su historial de precios, y rechazaba la venta sin red que lo traía. Las lecturas de administración no cambian a
   // propósito: el apagado se ve y se vuelve a prender (el ANDROID viejo, con su interruptor «Activo» desde la lista).
-  await prisma.modifier.update({ where: { id: modifierId }, data: { active: false } })
+  // hz:5fad4f26:D8: quitar la opción no puede dejar el mínimo del grupo fuera del alcance de la caja.
+  await prisma.$transaction(async tx => {
+    await revisarMinimoBajoCandado(tx, modifierGroupId, antes => ({
+      grupo: antes.grupo,
+      opciones: antes.opciones.map(o => (o.id === modifierId ? { ...o, active: false } : o)),
+    }))
+    await tx.modifier.update({ where: { id: modifierId }, data: { active: false } })
+  })
 
   logAction({ venueId, action: 'MODIFIER_DELETED', entity: 'Modifier', entityId: existing.id, data: { name: existing.name } })
 }

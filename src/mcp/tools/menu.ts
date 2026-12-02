@@ -1,4 +1,5 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { rechazoPorMinimo } from '@/services/menus/minimoDelGrupo'
 import { z } from 'zod'
 import prisma from '@/utils/prismaClient'
 import type { McpScope } from '../scope'
@@ -954,6 +955,7 @@ export function registerMenuTools(server: McpServer, scope: McpScope) {
         select: {
           id: true,
           name: true,
+          required: true,
           allowMultiple: true,
           allowRepeat: true,
           minSelections: true,
@@ -1028,6 +1030,24 @@ export function registerMenuTools(server: McpServer, scope: McpScope) {
           question: 'El grupo cambió o falta la vista previa. Vuelve a consultar y confirma el cambio actualizado.',
         })
       }
+      // hz:5fad4f26:D8: el estado FINAL se revisa antes de escribir nada (aquí se escribe en varios pasos). El servicio lo vuelve a
+      // revisar bajo su candado en cada paso.
+      const reglaAntes = {
+        required: group.required,
+        allowMultiple: group.allowMultiple,
+        allowRepeat: group.allowRepeat,
+        minSelections: group.minSelections,
+        maxSelections: group.maxSelections,
+      }
+      const opcionesAntes = group.modifiers.map(m => ({ active: true, maxQuantity: m.maxQuantity }))
+      const motivoDelMinimo = rechazoPorMinimo(
+        { grupo: reglaAntes, opciones: opcionesAntes },
+        {
+          grupo: { ...reglaAntes, allowRepeat: repetirFinal },
+          opciones: group.modifiers.map(m => ({ active: true, maxQuantity: topes.find(t => t.id === m.id)?.to ?? m.maxQuantity })),
+        },
+      )
+      if (motivoDelMinimo) return text({ ok: false, error: motivoDelMinimo })
       const veces = (n: number | null) => (n == null ? 'hasta el máximo del grupo' : `hasta ${n} ${n === 1 ? 'vez' : 'veces'}`)
       const changes = [
         ...(allowRepeat !== undefined && allowRepeat !== group.allowRepeat
