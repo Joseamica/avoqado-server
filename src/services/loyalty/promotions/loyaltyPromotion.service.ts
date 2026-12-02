@@ -223,7 +223,7 @@ const columnas = (v: Valores) => ({
 })
 
 /** Cada id debe ser de este negocio: una consulta acotada por lista. */
-async function delNegocio(db: Prisma.TransactionClient, venueId: string, productIds: string[], categoryIds: string[]) {
+export async function delNegocio(db: Prisma.TransactionClient, venueId: string, productIds: string[], categoryIds: string[]) {
   if (productIds.length && (await db.product.count({ where: { venueId, id: { in: productIds } } })) !== productIds.length)
     throw mal('Algún producto no existe o no es de este negocio')
   if (categoryIds.length && (await db.menuCategory.count({ where: { venueId, id: { in: categoryIds } } })) !== categoryIds.length)
@@ -235,7 +235,7 @@ async function delNegocio(db: Prisma.TransactionClient, venueId: string, product
  * categoría antes de sincronizar nace con la categoría nueva; con la foto sigue calificando. Si alguien lo saca a propósito, sigue
  * calificando: bono de más, nunca de menos. Acotada: los primeros 5,000 por id.
  */
-async function productosDeCategorias(db: Prisma.TransactionClient, venueId: string, categoryIds: string[]): Promise<string[]> {
+export async function productosDeCategorias(db: Prisma.TransactionClient, venueId: string, categoryIds: string[]): Promise<string[]> {
   if (categoryIds.length === 0) return []
   const filas = await db.product.findMany({
     where: { venueId, categoryId: { in: categoryIds } },

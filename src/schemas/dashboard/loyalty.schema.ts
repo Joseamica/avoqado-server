@@ -61,6 +61,11 @@ export const UpdateLoyaltyConfigSchema = z.object({
       .optional(),
     stampRewardValue: z.number().min(0, 'El valor del premio no puede ser negativo').nullable().optional(),
     stampRewardProductId: z.string().nullable().optional(),
+    // Tarjeta de sellos fase 1: qué da sello y qué se regala. Que los ids sean del negocio, que las categorías no estén borradas
+    // y que el premio sea producto O categoría se decide en `updateLoyaltyConfig` (por donde también entra el MCP).
+    stampEarnProductIds: z.array(z.string()).max(200, 'Pueden darse sello hasta 200 productos').optional(),
+    stampEarnCategoryIds: z.array(z.string()).max(200, 'Pueden darse sello hasta 200 categorías').optional(),
+    stampRewardCategoryId: z.string().nullable().optional(),
     stampRewardLabel: z.string().min(1).max(60, 'La etiqueta del premio no cabe en la tarjeta').optional(),
   }),
 })

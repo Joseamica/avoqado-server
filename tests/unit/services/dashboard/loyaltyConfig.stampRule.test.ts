@@ -1,0 +1,179 @@
+/**
+ * Tarjeta de sellos, fase 1: el dueño elige qué da sello (productos y categorías) y qué producto o categoría se regala.
+ * Las reglas viven en `updateLoyaltyConfig` porque por ahí entran el panel, el MCP y cualquier cliente futuro.
+ */
+import { Decimal } from '@prisma/client/runtime/library'
+import { prismaMock } from '../../../__helpers__/setup'
+
+jest.mock('../../../../src/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
+jest.mock('../../../../src/services/access/basePlan.service', () => ({ venueHasFeatureAccess: jest.fn().mockResolvedValue(true) }))
+
+import { updateLoyaltyConfig } from '../../../../src/services/dashboard/loyalty.dashboard.service'
+import { UpdateLoyaltyConfigSchema } from '../../../../src/schemas/dashboard/loyalty.schema'
+import { logAction } from '../../../../src/services/dashboard/activity-log.service'
+import { BadRequestError } from '../../../../src/errors/AppError'
+
+const cfg = (o: Record<string, unknown> = {}) =>
+  ({
+    id: 'c',
+    venueId: 'v1',
+    active: true,
+    pointsPerDollar: new Decimal(1),
+    redemptionRate: new Decimal(0.01),
+    stampsEnabled: false,
+    stampRewardType: 'FREE_PRODUCT',
+    stampRewardValue: null,
+    stampRewardProductId: null,
+    stampRewardCategoryId: null,
+    ...o,
+  }) as any
+
+/** Todos los ids existen en el negocio y ninguna categoría está borrada, salvo que la prueba diga otra cosa. */
+const catalogoSano = () => {
+  prismaMock.product.count.mockImplementation((async ({ where }: any) => where.id.in.length) as never)
+  prismaMock.menuCategory.count.mockImplementation((async ({ where }: any) => (where.deletedAt ? 0 : where.id.in.length)) as never)
+}
+
+describe('qué da sello y qué se regala (configuración)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+    prismaMock.loyaltyConfig.findUnique.mockResolvedValue(cfg())
+    prismaMock.loyaltyConfig.update.mockImplementation((async ({ data }: any) => cfg(data)) as never)
+    prismaMock.product.findFirst.mockResolvedValue({ id: 'p-premio' } as never)
+    prismaMock.product.findMany.mockResolvedValue([] as never)
+    catalogoSano()
+  })
+
+  it('guarda qué da sello con la foto de la categoría', async () => {
+    prismaMock.product.findMany.mockResolvedValue([{ id: 'p-a' }, { id: 'p-b' }] as never)
+
+    await updateLoyaltyConfig('v1', { stampEarnProductIds: ['p1', 'p2'], stampEarnCategoryIds: ['c1'] }, 'staff-1')
+
+    expect(prismaMock.loyaltyConfig.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { venueId: 'v1' },
+        data: { stampEarnProductIds: ['p1', 'p2'], stampEarnCategoryIds: ['c1'], stampEarnCategoryProductIds: ['p-a', 'p-b'] },
+      }),
+    )
+    // La foto se toma de los productos de ESTE negocio en esas categorías.
+    expect(prismaMock.product.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { venueId: 'v1', categoryId: { in: ['c1'] } } }),
+    )
+  })
+
+  it('quitar todas las categorías vacía también la foto', async () => {
+    await updateLoyaltyConfig('v1', { stampEarnCategoryIds: [] })
+    expect(prismaMock.loyaltyConfig.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { stampEarnCategoryIds: [], stampEarnCategoryProductIds: [] } }),
+    )
+  })
+
+  it('no recalcula la foto si no se tocan las categorías, y quita repetidos', async () => {
+    await updateLoyaltyConfig('v1', { stampEarnProductIds: ['p1', 'p1', 'p2'] })
+    expect(prismaMock.product.findMany).not.toHaveBeenCalled()
+    expect(prismaMock.loyaltyConfig.update).toHaveBeenCalledWith(expect.objectContaining({ data: { stampEarnProductIds: ['p1', 'p2'] } }))
+  })
+
+  it('rechaza un producto de otro negocio', async () => {
+    prismaMock.product.count.mockResolvedValue(1 as never) // pide 2, sólo uno es de este negocio
+    await expect(updateLoyaltyConfig('v1', { stampEarnProductIds: ['p1', 'ajeno'] })).rejects.toThrow(BadRequestError)
+    expect(prismaMock.loyaltyConfig.update).not.toHaveBeenCalled()
+  })
+
+  it('rechaza una categoría de otro negocio', async () => {
+    prismaMock.menuCategory.count.mockResolvedValue(0 as never)
+    await expect(updateLoyaltyConfig('v1', { stampEarnCategoryIds: ['ajena'] })).rejects.toThrow(BadRequestError)
+    expect(prismaMock.loyaltyConfig.update).not.toHaveBeenCalled()
+  })
+
+  it('rechaza una categoría borrada', async () => {
+    prismaMock.menuCategory.count.mockImplementation((async ({ where }: any) => (where.deletedAt ? 1 : where.id.in.length)) as never)
+    await expect(updateLoyaltyConfig('v1', { stampEarnCategoryIds: ['c-borrada'] })).rejects.toThrow('ya fue borrada')
+    await expect(updateLoyaltyConfig('v1', { stampRewardCategoryId: 'c-borrada' })).rejects.toThrow('ya fue borrada')
+    expect(prismaMock.loyaltyConfig.update).not.toHaveBeenCalled()
+  })
+
+  it('guarda la categoría del premio', async () => {
+    await updateLoyaltyConfig('v1', { stampRewardCategoryId: 'c-cafes' })
+    expect(prismaMock.loyaltyConfig.update).toHaveBeenCalledWith(expect.objectContaining({ data: { stampRewardCategoryId: 'c-cafes' } }))
+  })
+
+  it('rechaza producto y categoría a la vez', async () => {
+    await expect(updateLoyaltyConfig('v1', { stampRewardProductId: 'p1', stampRewardCategoryId: 'c1' })).rejects.toThrow(
+      'Elige un producto o una categoría, no los dos',
+    )
+
+    // Tampoco se queda con los dos si el negocio ya tenía producto y ahora sólo manda la categoría.
+    prismaMock.loyaltyConfig.findUnique.mockResolvedValue(cfg({ stampRewardProductId: 'p-viejo' }))
+    await expect(updateLoyaltyConfig('v1', { stampRewardCategoryId: 'c1' })).rejects.toThrow(
+      'Elige un producto o una categoría, no los dos',
+    )
+
+    // Cambiar de uno al otro limpiando el anterior sí pasa.
+    await updateLoyaltyConfig('v1', { stampRewardCategoryId: 'c1', stampRewardProductId: null })
+    expect(prismaMock.loyaltyConfig.update).toHaveBeenCalledTimes(1)
+  })
+
+  it('exige qué se regala al tocar un premio de producto gratis', async () => {
+    prismaMock.loyaltyConfig.findUnique.mockResolvedValue(cfg({ stampsEnabled: true }))
+
+    await expect(updateLoyaltyConfig('v1', { stampRewardLabel: 'Un café gratis' })).rejects.toThrow('Elige qué se regala')
+    await expect(updateLoyaltyConfig('v1', { stampRewardType: 'FREE_PRODUCT' as any })).rejects.toThrow('Elige qué se regala')
+    // Quitar el producto sin poner categoría deja el premio vacío.
+    prismaMock.loyaltyConfig.findUnique.mockResolvedValue(cfg({ stampsEnabled: true, stampRewardProductId: 'p-viejo' }))
+    await expect(updateLoyaltyConfig('v1', { stampRewardProductId: null })).rejects.toThrow('Elige qué se regala')
+
+    // Con producto o con categoría, pasa.
+    await updateLoyaltyConfig('v1', { stampRewardLabel: 'Un café gratis', stampRewardProductId: 'p-premio' })
+    await updateLoyaltyConfig('v1', { stampRewardLabel: 'Un café gratis', stampRewardCategoryId: 'c-cafes', stampRewardProductId: null })
+    expect(prismaMock.loyaltyConfig.update).toHaveBeenCalledTimes(2)
+  })
+
+  it('con los sellos apagados o con otro tipo de premio no exige qué se regala', async () => {
+    await updateLoyaltyConfig('v1', { stampRewardLabel: 'Un café gratis' }) // sellos apagados
+    prismaMock.loyaltyConfig.findUnique.mockResolvedValue(
+      cfg({ stampsEnabled: true, stampRewardType: 'PERCENTAGE', stampRewardValue: new Decimal(10) }),
+    )
+    await updateLoyaltyConfig('v1', { stampRewardLabel: '10 % de descuento' })
+    expect(prismaMock.loyaltyConfig.update).toHaveBeenCalledTimes(2)
+  })
+
+  it('un guardado que no toca el premio sigue pasando', async () => {
+    // Un negocio de hoy: sellos prendidos, producto gratis, sin producto ni categoría ("lo más caro").
+    prismaMock.loyaltyConfig.findUnique.mockResolvedValue(cfg({ stampsEnabled: true }))
+    await updateLoyaltyConfig('v1', { stampsRequired: 8 })
+    await updateLoyaltyConfig('v1', { maxStampsPerDay: 2, stampEarnProductIds: ['p1'] })
+    expect(prismaMock.loyaltyConfig.update).toHaveBeenCalledTimes(2)
+  })
+
+  it('escribe ActivityLog con staffId', async () => {
+    await updateLoyaltyConfig(
+      'v1',
+      { stampEarnProductIds: ['p1'], stampEarnCategoryIds: ['c1'], stampRewardCategoryId: 'c-cafes' },
+      'staff-1',
+    )
+
+    expect(logAction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        venueId: 'v1',
+        action: 'LOYALTY_CONFIG_UPDATED',
+        staffId: 'staff-1',
+        data: expect.objectContaining({
+          stampEarnProductIds: ['p1'],
+          stampEarnCategoryIds: ['c1'],
+          stampRewardCategoryId: 'c-cafes',
+        }),
+      }),
+    )
+  })
+
+  it('el zod del panel deja pasar las listas nuevas y acota a 200', () => {
+    const body = (b: unknown) => UpdateLoyaltyConfigSchema.safeParse({ body: b })
+    expect(body({ stampEarnProductIds: ['p1'], stampEarnCategoryIds: ['c1'], stampRewardCategoryId: null }).success).toBe(true)
+    expect(body({ stampRewardCategoryId: 'c1' }).success).toBe(true)
+    const demasiados = Array.from({ length: 201 }, (_, i) => `p${i}`)
+    const r = body({ stampEarnProductIds: demasiados })
+    expect(r.success).toBe(false)
+    expect(JSON.stringify((r as any).error.issues)).toContain('200')
+  })
+})
