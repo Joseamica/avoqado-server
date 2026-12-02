@@ -21,6 +21,7 @@ import {
   areasGuardadas,
   areasParaReporte,
   claveDeNombre,
+  etiquetaDeSinCategoria,
   limpiarArea,
   resolverAreaDeReportes,
   totalesPorArea,
@@ -302,6 +303,20 @@ describe('las ventas SIN categoría nunca reciben área; una categoría real que
       ['Panadería', 100, 1],
       [null, 80, 1],
     ])
+  })
+})
+
+describe('etiquetaDeSinCategoria', () => {
+  it('la de siempre, mientras ninguna categoría real del reporte se llame así', () => {
+    expect(etiquetaDeSinCategoria('Sin categorizar', ['Bizcochero', null, 'Francesero'])).toBe('Sin categorizar')
+    expect(etiquetaDeSinCategoria('Sin categorizar', [])).toBe('Sin categorizar')
+    // Con otras mayúsculas es otra categoría: no choca.
+    expect(etiquetaDeSinCategoria('Sin categorizar', ['SIN CATEGORIZAR', null])).toBe('Sin categorizar')
+  })
+
+  it('🔴 si una categoría real se llama igual, las ventas sin categoría se enseñan «Ventas sin categoría» (auditoría r4)', () => {
+    expect(etiquetaDeSinCategoria('Sin categorizar', ['Sin categorizar', null])).toBe('Ventas sin categoría')
+    expect(etiquetaDeSinCategoria('Sin categoría', ['Bizcochero', 'Sin categoría', null])).toBe('Ventas sin categoría')
   })
 })
 

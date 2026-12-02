@@ -10,7 +10,11 @@
  *  4. Con áreas se agrupa por el DATO de la categoría: las ventas sin categoría no reciben área y una categoría real llamada
  *     «Sin categorizar» conserva la suya. Sin áreas el SQL es el de siempre.
  *  5. Si la lectura de áreas falla, las ventas salen igual y la respuesta lo dice (`reportAreasUnavailable`).
+ *  6. Con áreas el total se suma con precisión decimal (partir un renglón en dos no mueve el total) y, si salen juntas una
+ *     categoría real «Sin categorizar» y las ventas sin categoría, éstas se enseñan «Ventas sin categoría». Sin áreas, ni el
+ *     total ni el texto cambian.
  */
+import { Prisma } from '@prisma/client'
 import { getSalesByItem } from '@/services/dashboard/sales-by-item.dashboard.service'
 import { prismaMock } from '@tests/__helpers__/setup'
 import logger from '@/config/logger'
@@ -206,7 +210,8 @@ describe('con áreas', () => {
 
   it('🔴 las ventas SIN categoría no reciben área, y una categoría real llamada «Sin categorizar» conserva la suya (auditoría r3)', async () => {
     // Con áreas el SQL agrupa por el DATO: la categoría real llega con su nombre y lo que no es de ninguna (un «Otro importe» del
-    // POS), en `null`. Los dos renglones se ENSEÑAN «Sin categorizar», pero sólo el de la categoría lleva su área.
+    // POS), en `null`. Sólo el renglón de la categoría lleva su área, y el otro se enseña «Ventas sin categoría» (auditoría r4:
+    // antes salían dos renglones «Sin categorizar»).
     prismaMock.menuCategory.findMany.mockResolvedValue([
       ...CATEGORIAS_DEL_NEGOCIO,
       { name: 'Sin categorizar', reportArea: 'Panadería', deletedAt: null },
@@ -223,9 +228,77 @@ describe('con áreas', () => {
     expect(report.items.map(i => [i.productName, i.grossSales, i.reportArea])).toEqual([
       ['BIZCOCHERO', 600, 'Panadería'],
       ['Sin categorizar', 90, 'Panadería'],
-      ['Sin categorizar', 35, null],
+      ['Ventas sin categoría', 35, null],
     ])
     expect(report.totals.grossSales).toBe(725)
+  })
+
+  it('sin esa colisión el texto es el de siempre: las ventas sin categoría se enseñan «Sin categorizar»', async () => {
+    prismaMock.$queryRawUnsafe = jest
+      .fn()
+      .mockResolvedValue([
+        categoriaRow('BIZCOCHERO', { gross_sales: 600 }),
+        { ...categoriaRow('x', { gross_sales: 35 }), product_name: null, category_name: null },
+      ])
+    const report = await getSalesByItem(VENUE, POR_CATEGORIA)
+
+    expect(report.items.map(i => [i.productName, i.reportArea])).toEqual([
+      ['BIZCOCHERO', 'Panadería'],
+      ['Sin categorizar', null],
+    ])
+  })
+
+  describe('🔴 el total con áreas se suma con precisión decimal (auditoría r4)', () => {
+    // 100 g a $10.05/kg en la categoría real «Sin categorizar» (con área) y $63.05 de «Otro importe». Sin áreas el SQL los suma en
+    // UN renglón: 64.055, que se ve $64.06. Con áreas son dos renglones, y sumarlos como flotantes daba 64.05499999999999 ($64.05).
+    const partidos = [
+      {
+        ...categoriaRow('x', { items_sold: 1, units_sold: 1, discounts: new Prisma.Decimal('0.1') }),
+        product_name: null,
+        category_name: null,
+      },
+      categoriaRow('Sin categorizar', { items_sold: 1, units_sold: 1, discounts: new Prisma.Decimal('0.2') }),
+    ]
+    const conImportes = (otroImporte: unknown, porPeso: unknown) => [
+      { ...partidos[0], gross_sales: otroImporte },
+      { ...partidos[1], gross_sales: porPeso },
+    ]
+    beforeEach(() => {
+      prismaMock.menuCategory.findMany.mockResolvedValue([{ name: 'Sin categorizar', reportArea: 'Panadería', deletedAt: null }])
+    })
+
+    it.each([
+      ['como los devuelve la base (Decimal)', conImportes(new Prisma.Decimal('63.05'), new Prisma.Decimal('1.005'))],
+      ['como números', conImportes(63.05, 1.005)],
+    ])('el caso exacto, %s: el Total es 64.055 ($64.06), el mismo que cuando era un solo renglón', async (_como, filas) => {
+      expect(63.05 + 1.005).not.toBe(64.055) // lo que daba la suma de antes
+      prismaMock.$queryRawUnsafe = jest.fn().mockResolvedValue(filas)
+
+      const report = await getSalesByItem(VENUE, POR_CATEGORIA)
+
+      // Los dos renglones, cada uno con lo suyo…
+      expect(report.items.map(i => [i.grossSales, i.reportArea])).toEqual([
+        [63.05, null],
+        [1.005, 'Panadería'],
+      ])
+      // …y el Total, exacto.
+      expect(report.totals.grossSales).toBe(64.055)
+      // Descuentos (0.1 + 0.2) y neto, igual: sin el centésimo de más del flotante.
+      expect(report.totals.discounts).toBe(0.3)
+      expect(report.totals.netSales).toBe(63.755)
+      expect(report.totals).toMatchObject({ itemsSold: 2, unitsSold: 2 })
+    })
+
+    it('un negocio SIN áreas no cambia: su total es la suma de siempre, bit por bit', async () => {
+      prismaMock.menuCategory.findMany.mockResolvedValue([])
+      prismaMock.$queryRawUnsafe = jest.fn().mockResolvedValue(conImportes(0.1, 0.2))
+
+      for (const filtros of [POR_CATEGORIA, { ...RANGE, groupBy: 'category' as const }]) {
+        const report = await getSalesByItem(VENUE, filtros)
+        expect(report.totals.grossSales).toBe(0.1 + 0.2) // 0.30000000000000004: no se «arregla» lo de un negocio sin áreas
+        expect(report.totals.discounts).toBe(0.1 + 0.2)
+      }
+    })
   })
 
   it('🔴 con áreas el SQL agrupa por el DATO de la categoría (con su null), sin la etiqueta; el área no entra al SQL', async () => {

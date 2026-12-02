@@ -341,7 +341,9 @@ describe('las ventas sin categoría y una categoría real que se llama como su e
     const reporte = await getSalesByItem(n.venueId, RANGO)
 
     expect(reporte.items.map(i => [i.productName, i.reportArea, centavos(i.grossSales)])).toEqual([
-      ['Sin categorizar', null, 5000], // el «Otro importe»: de ninguna categoría, de ningún área
+      // El «Otro importe»: de ninguna categoría, de ningún área. Como el dueño tiene una categoría que se llama «Sin categorizar»,
+      // se enseña con otro nombre para que no salgan dos renglones iguales (auditoría r4).
+      ['Ventas sin categoría', null, 5000],
       ['Sin categorizar', 'Panadería', 3000], // la categoría real del dueño, con SU área
       [nombreDeLaCategoria, 'Panadería', 2000],
       ['Sin categoría', 'Cafetería', 1500],
@@ -380,6 +382,74 @@ describe('las ventas sin categoría y una categoría real que se llama como su e
       ['Sin categorizar', 3000],
       [nombreDeLaCategoria, 2000],
     ])
+  })
+})
+
+describe('el Total no depende de cómo se parten los renglones (hz:5fad4f26:D1, auditoría r4)', () => {
+  let n: NegocioDePrueba
+
+  beforeAll(async () => {
+    n = await crearNegocio('rpt-area-total')
+    // 100 g a $10.05/kg en la categoría «Sin categorizar» del dueño (con área) y $63.05 de «Otro importe» (sin categoría).
+    const sinCategorizar = await createMenuCategory(n.venueId, { name: 'Sin categorizar', reportArea: 'Panadería' })
+    const granel = await prisma.product.create({
+      data: { venueId: n.venueId, categoryId: sinCategorizar.id, sku: `GRANEL-${Date.now()}`, name: 'Pan a granel', price: 10.05 } as any,
+    })
+    await prisma.order.create({
+      data: {
+        venueId: n.venueId,
+        orderNumber: `TOTAL-${Date.now()}`,
+        createdAt: DAY,
+        subtotal: 64.06,
+        taxAmount: 0,
+        total: 64.06,
+        status: 'COMPLETED',
+        paymentStatus: 'PAID',
+        items: {
+          create: [
+            {
+              productId: granel.id,
+              productName: 'Pan a granel',
+              categoryName: 'Sin categorizar',
+              quantity: 1,
+              weightQuantity: 0.1,
+              unitPrice: 10.05,
+              discountAmount: 0,
+              taxAmount: 0,
+              total: 1.01,
+            },
+            { productName: 'Otro importe', quantity: 1, unitPrice: 63.05, discountAmount: 0, taxAmount: 0, total: 63.05 },
+          ] as any,
+        },
+      },
+    })
+  })
+
+  afterAll(async () => {
+    if (!n?.venueId) return
+    await prisma.orderItem.deleteMany({ where: { order: { venueId: n.venueId } } })
+    await prisma.order.deleteMany({ where: { venueId: n.venueId } })
+    await n.limpiar()
+  })
+
+  it('🔴 con áreas son dos renglones (1.005 y 63.05) y el Total sigue siendo 64.055 ($64.06), no 64.05499999999999', async () => {
+    const reporte = await getSalesByItem(n.venueId, RANGO)
+
+    expect(reporte.items.map(i => [i.reportArea, i.grossSales])).toEqual([
+      [null, 63.05],
+      ['Panadería', 1.005],
+    ])
+    expect(reporte.totals.grossSales).toBe(64.055)
+    expect(reporte.totals.netSales).toBe(64.055)
+    // Y no hay dos renglones con el mismo nombre: las ventas sin categoría se enseñan aparte.
+    expect(reporte.items.map(i => i.productName)).toEqual(['Ventas sin categoría', 'Sin categorizar'])
+  })
+
+  it('quien no pide las áreas ve lo de siempre: un renglón «Sin categorizar» de 64.055 y el mismo Total', async () => {
+    const reporte = await getSalesByItem(n.venueId, SIN_PEDIR_AREAS)
+
+    expect(reporte.items.map(i => [i.productName, i.grossSales])).toEqual([['Sin categorizar', 64.055]])
+    expect(reporte.totals.grossSales).toBe(64.055)
   })
 })
 

@@ -15,10 +15,11 @@
  * - unitsInsidePackages / totalUnits: unidades vendidas como extra ligado al platillo (founder «B», 20-nov; sólo por producto)
  */
 
+import { Prisma } from '@prisma/client'
 import logger from '@/config/logger'
 import { BadRequestError } from '@/errors/AppError'
 import { sqlOrdenSinTarjetasTexto } from '@/services/giftCards/giftCardMarks'
-import { areaDeLaCategoria, areasParaReporte } from '@/services/menus/areaDeReportes'
+import { areaDeLaCategoria, areasParaReporte, etiquetaDeSinCategoria } from '@/services/menus/areaDeReportes'
 import prisma from '@/utils/prismaClient'
 import { sanitizeTimezone } from '@/utils/sanitizeTimezone'
 import { localInstantRaw, localWallClockRaw, utcTsParam } from '@/utils/sqlDates'
@@ -316,6 +317,15 @@ export async function getSalesByItem(venueId: string, filters: SalesByItemFilter
         ])
       : [new Map<string, Array<{ name: string; unitsSold: number; netSales: number }>>(), null]
 
+  // Con áreas se agrupa por el dato de la categoría, así que una categoría real llamada «Sin categorizar» y las ventas sin
+  // categoría son dos renglones: sólo en ese caso el segundo se enseña con otro nombre, para que no salgan dos iguales.
+  const sinCategoria = areas?.size
+    ? etiquetaDeSinCategoria(
+        SIN_CATEGORIZAR,
+        itemSalesResults.map(row => row.category_name),
+      )
+    : SIN_CATEGORIZAR
+
   // Transform results based on groupBy
   const items: ItemSalesMetrics[] = itemSalesResults.map(row => {
     const grossSales = Number(row.gross_sales)
@@ -324,7 +334,7 @@ export async function getSalesByItem(venueId: string, filters: SalesByItemFilter
     // Determine display name based on groupBy
     let displayName = row.product_name ?? ''
     if (groupBy === 'category') {
-      displayName = row.category_name || SIN_CATEGORIZAR
+      displayName = row.category_name || sinCategoria
     } else if (groupBy === 'channel') {
       displayName = formatChannelName(row.channel)
     } else if (groupBy === 'paymentMethod') {
@@ -421,6 +431,19 @@ export async function getSalesByItem(venueId: string, filters: SalesByItemFilter
     }),
     { itemsSold: 0, unitsSold: 0, grossSales: 0, discounts: 0, netSales: 0 },
   )
+  // Con áreas el SQL agrupa por el dato de la categoría y puede partir en dos lo que antes sumaba él mismo en un renglón (la
+  // categoría real «Sin categorizar» y las ventas sin categoría). Sumar esos renglones como flotantes mueve el total: 1.005 +
+  // 63.05 da 64.05499999999999 ($64.05) donde el SQL daba 64.055 ($64.06). Así que el dinero de los totales se suma con precisión
+  // decimal sobre lo que devolvió el SQL y se convierte a número una sola vez. Sin áreas no se toca: es la suma de siempre.
+  if (areas?.size) {
+    const suma = (campo: 'gross_sales' | 'discounts') =>
+      itemSalesResults.reduce((acc, row) => acc.plus(row[campo] ?? 0), new Prisma.Decimal(0))
+    const brutas = suma('gross_sales')
+    const descuentos = suma('discounts')
+    totals.grossSales = brutas.toNumber()
+    totals.discounts = descuentos.toNumber()
+    totals.netSales = brutas.minus(descuentos).toNumber()
+  }
   if (insidePackages) {
     totals.unitsInsidePackages = items.reduce((acc, item) => acc + (item.unitsInsidePackages ?? 0), 0)
     totals.totalUnits = totals.unitsSold + totals.unitsInsidePackages

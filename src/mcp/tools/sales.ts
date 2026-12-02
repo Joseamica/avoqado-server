@@ -19,7 +19,13 @@ import {
 } from '@/services/legacy/mergedPayments.service'
 import { WHERE_CUENTA_DE_TARJETAS_PAGADA, WHERE_ORDEN_DE_TARJETAS, WHERE_ORDEN_SIN_TARJETAS } from '@/services/giftCards/giftCardMarks'
 import { planGateMessage } from '../planGate'
-import { areaDeLaCategoria, areasParaReporte, totalesPorArea, type TotalDeArea } from '@/services/menus/areaDeReportes'
+import {
+  areaDeLaCategoria,
+  areasParaReporte,
+  etiquetaDeSinCategoria,
+  totalesPorArea,
+  type TotalDeArea,
+} from '@/services/menus/areaDeReportes'
 import { SIN_CATEGORIA_DEL_MIX } from '@/services/dashboard/generalStats.dashboard.service'
 import {
   computeSettlementProjection,
@@ -165,14 +171,19 @@ export type FilaDelMix = Omit<CategoryMixRow, 'category' | 'reportArea'> & { cat
  * las categorías, no sólo de las `limit` listadas.
  *
  * El área se liga por el DATO de la categoría y la etiqueta «Sin categoría» se pone al final: las ventas sin categoría nunca
- * reciben área, y una categoría real que se llame así conserva la suya. Sin áreas (mapa vacío) no agrega ningún campo.
+ * reciben área, y una categoría real que se llame así conserva la suya. Si las dos salen en el mix, las ventas sin categoría se
+ * enseñan como «Ventas sin categoría», para que no haya dos renglones iguales. Sin áreas (mapa vacío) no agrega ningún campo.
  */
 export function mixConAreas(
   rows: FilaDelMix[],
   areas: ReadonlyMap<string, string>,
   limit = 20,
 ): { categories: CategoryMixRow[]; reportAreas?: TotalDeArea[] } {
-  const conEtiqueta = (r: FilaDelMix): CategoryMixRow => ({ ...r, category: r.category ?? SIN_CATEGORIA_DEL_MIX })
+  const sinCategoria = etiquetaDeSinCategoria(
+    SIN_CATEGORIA_DEL_MIX,
+    rows.map(r => r.category),
+  )
+  const conEtiqueta = (r: FilaDelMix): CategoryMixRow => ({ ...r, category: r.category ?? sinCategoria })
   if (areas.size === 0) return { categories: rankCategories(rows.map(conEtiqueta), limit) }
   return {
     categories: rankCategories(
