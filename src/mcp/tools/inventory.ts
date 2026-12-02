@@ -317,7 +317,9 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
         return text({ ok: false, error: 'El cambio debe tener como máximo 3 decimales para guardarse sin perder cantidad.' })
       const current = new Decimal(ingredient.currentStock)
       const next = current.add(quantity)
-      if (next.lessThan(0) || next.greaterThanOrEqualTo(1_000_000_000))
+      // Sólo un cambio que QUITA puede dejar existencias negativas; uno que agrega sobre un saldo ya negativo (una venta por
+      // receta restó sin insumo, D14) se acepta, igual que en el panel.
+      if ((quantity.lessThan(0) && next.lessThan(0)) || next.greaterThanOrEqualTo(1_000_000_000))
         return text({ ok: false, error: 'El ajuste dejaría existencias negativas o excedería el máximo permitido. Revisa la cantidad.' })
       if (!confirm)
         return text({

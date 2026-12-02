@@ -72,6 +72,8 @@ describe('FIFO Batch Service - Row-Level Locking', () => {
         id: 'batch-new',
         batchNumber: `${prefix}-002`,
       })
+      // El saldo bajo candado (D14, `leerSaldoConCandado`): sin deuda.
+      ;(prisma.$queryRaw as jest.Mock).mockResolvedValue([{ currentStock: new Decimal(0) }])
 
       await createStockBatch(mockVenueId, mockRawMaterialId, {
         quantity: 3,

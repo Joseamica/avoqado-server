@@ -22,6 +22,7 @@ jest.mock('@/utils/prismaClient', () => ({
     stockBatch: { findFirst: jest.fn(), create: jest.fn(), update: jest.fn() },
     rawMaterialMovement: { create: jest.fn() },
     $transaction: jest.fn(),
+    $queryRaw: jest.fn(),
   },
 }))
 
@@ -82,6 +83,7 @@ function wireTransaction() {
       rawMaterial: mockedPrisma.rawMaterial,
       stockBatch: mockedPrisma.stockBatch,
       rawMaterialMovement: mockedPrisma.rawMaterialMovement,
+      $queryRaw: mockedPrisma.$queryRaw,
     }
     return cb(tx)
   })
@@ -90,6 +92,8 @@ function wireTransaction() {
 beforeEach(() => {
   jest.clearAllMocks()
   wireTransaction()
+  // El candado del insumo al recibir (D14, `leerSaldoConCandado`): saldo no negativo, así que el lote nuevo queda completo.
+  mockedPrisma.$queryRaw.mockResolvedValue([{ currentStock: new Decimal(0) }])
   // updatePurchaseOrderStatusBasedOnItems → uses prisma.purchaseOrder.findUnique
   mockedPrisma.purchaseOrder.findUnique.mockResolvedValue({
     id: PO_ID,

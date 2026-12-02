@@ -15,6 +15,7 @@ import prisma from '@/utils/prismaClient'
 import { withSerializableRetry } from '@/utils/serializableRetry'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
+import { pagarDeudaAlEntrar } from '@/services/dashboard/fifoBatch.service'
 import {
   allocateDispatchFIFO,
   allocateReceiptFIFO,
@@ -615,15 +616,18 @@ export async function receiveInterVenueTransfer(
         receiptValue = receiptValue.add(receiptLine.quantity.mul(allocation.costPerUnit))
         latestCostPerUnit = allocation.costPerUnit
         let destinationBatchId = allocation.destinationBatchId
+        // D14: con el destino en negativo (ventas que restaron sin lote), lo recibido paga primero esa deuda. `previousStock`
+        // es el saldo bajo el candado de `lockRawMaterial`, antes de esta línea; el saldo se sube al final como siempre.
+        const { quedaEnLote, agotado } = pagarDeudaAlEntrar(previousStock, receiptLine.quantity)
 
         if (destinationBatchId) {
           await tx.stockBatch.update({
             where: { id: destinationBatchId },
             data: {
               initialQuantity: { increment: receiptLine.quantity },
-              remainingQuantity: { increment: receiptLine.quantity },
-              status: BatchStatus.ACTIVE,
-              depletedAt: null,
+              remainingQuantity: { increment: quedaEnLote },
+              // Si todo se fue a la deuda, el lote se queda como estaba (agotado sigue agotado).
+              ...(agotado ? {} : { status: BatchStatus.ACTIVE, depletedAt: null }),
             },
           })
         } else {
@@ -633,12 +637,13 @@ export async function receiveInterVenueTransfer(
               venueId: destinationVenueId,
               batchNumber: destinationBatchNumber(transfer.number, item.id, allocation.allocationOrder),
               initialQuantity: receiptLine.quantity,
-              remainingQuantity: receiptLine.quantity,
+              remainingQuantity: quedaEnLote,
               unit: item.unit,
               costPerUnit: allocation.costPerUnit,
               receivedDate: new Date(),
               expirationDate: allocation.expirationDate,
-              status: BatchStatus.ACTIVE,
+              status: agotado ? BatchStatus.DEPLETED : BatchStatus.ACTIVE,
+              depletedAt: agotado ? new Date() : undefined,
             },
           })
           destinationBatchId = batch.id

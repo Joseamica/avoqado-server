@@ -20,7 +20,7 @@ import {
   ReceiveNoItemsDto,
 } from '../../schemas/dashboard/inventory.schema'
 import { Decimal } from '@prisma/client/runtime/library'
-import { createStockBatch } from './fifoBatch.service'
+import { createStockBatch, leerSaldoConCandado, pagarDeudaAlEntrar } from './fifoBatch.service'
 import { areUnitsCompatible, convertUnit } from '../../utils/unitConversion'
 import { sendPurchaseOrderEmail } from '../resend.service'
 import { isDeliverableRecipient } from '../../utils/undeliverableEmail'
@@ -1137,6 +1137,18 @@ export async function receivePurchaseOrder(
       // movimiento) sigue viendo la unidad base como siempre.
       const purchased = purchasedQuantityInBaseUnit(orderItem, receivedItem.quantityReceived, orderItemRawMaterial)
 
+      // Update order item quantity received and set receiveStatus. Va ANTES del lote: `createStockBatch` toma el candado del
+      // insumo (D14, para pagar la deuda de un saldo negativo con el saldo de verdad), y la re-recepción por renglón
+      // (`applyItemReceiveStatusInTx`) bloquea renglón → insumo. Mismo orden aquí, o dos recepciones del mismo renglón
+      // podrían trabarse una a la otra.
+      await tx.purchaseOrderItem.update({
+        where: { id: orderItem.id },
+        data: {
+          quantityReceived: totalReceived,
+          receiveStatus: PurchaseOrderItemStatus.RECEIVED,
+        },
+      })
+
       // Create FIFO batch for this received quantity. createStockBatch
       // normalizes (quantity, unit, costPerUnit) to the raw material's storage
       // unit internally. skipAudit: el caller audita DESPUÉS del commit para no
@@ -1158,15 +1170,6 @@ export async function receivePurchaseOrder(
       )
 
       const receivedInRmUnit = purchased.baseQuantity
-
-      // Update order item quantity received and set receiveStatus
-      await tx.purchaseOrderItem.update({
-        where: { id: orderItem.id },
-        data: {
-          quantityReceived: totalReceived,
-          receiveStatus: PurchaseOrderItemStatus.RECEIVED,
-        },
-      })
 
       // Update raw material stock — must add the RM-unit-converted quantity, not
       // the raw PO quantity, otherwise receiving "1 KG" of a GRAM raw material
@@ -1864,11 +1867,18 @@ export async function applyItemReceiveStatusInTx(
     return
   }
 
-  const previousStock = rawMaterial.currentStock
-  const newStock = previousStock.add(deltaInRmUnit)
+  let previousStock = rawMaterial.currentStock
+  let newStock = previousStock.add(deltaInRmUnit)
   const receivedDate = data.receivedDate ? new Date(data.receivedDate) : new Date()
 
   if (deltaInRmUnit.greaterThan(0)) {
+    // D14: el saldo bajo candado, ANTES de subirlo (paso 3), para que el lote nuevo pague primero la deuda de un saldo
+    // negativo (ventas por receta que restaron sin lote). Sólo en esta rama: aquí no se toca ningún lote existente después
+    // del candado, así que no arma un ciclo con la venta (lote → insumo). El kardex usa ese mismo saldo.
+    previousStock = (await leerSaldoConCandado(tx, venueId, rawMaterial.id)) ?? previousStock
+    newStock = previousStock.add(deltaInRmUnit)
+    const { quedaEnLote, agotado } = pagarDeudaAlEntrar(previousStock, deltaInRmUnit)
+
     // Forward: create new batch for the increment
     const deltaInPoUnit = presentationFactor
       ? deltaInRmUnit.div(presentationFactor)
@@ -1901,12 +1911,13 @@ export async function applyItemReceiveStatusInTx(
         purchaseOrderItemId: item.id,
         batchNumber,
         initialQuantity: deltaInRmUnit,
-        remainingQuantity: deltaInRmUnit,
+        remainingQuantity: quedaEnLote,
         unit: rawMaterial.unit,
         costPerUnit: costPerUnitInRmUnit,
         receivedDate,
         expirationDate,
-        status: BatchStatus.ACTIVE,
+        status: agotado ? BatchStatus.DEPLETED : BatchStatus.ACTIVE,
+        depletedAt: agotado ? receivedDate : undefined,
       },
     })
 

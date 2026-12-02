@@ -22,6 +22,12 @@ paths:
 5. Optional ingredients skipped if unavailable (`isOptional: true`)
 6. Low stock alerts auto-generated when `currentStock <= reorderPoint`
 7. Partial payments do NOT trigger deduction
+8. 🔴 A paid sale ALWAYS deducts, even without enough stock (Square-parity): products by piece since 12-ago
+   (`deductSimpleStock`), recipes / substitutions / ADDITION extras since 2-dic (D14, `faltanteEnNegativo` in
+   `deductStockFIFOInTx`: what batches don't cover goes out as ONE movement without batch). Stock goes NEGATIVE on purpose —
+   it is the mismatch signal, not corruption. Only sales do this; waste, manual adjust and counts still refuse. Every entry
+   (purchase, adjust, count, transfer, re-receive, quarantine release, sale reversal) pays the debt first
+   (`pagarDeudaAlEntrar`), so `max(currentStock, 0) === Σ remainingQuantity` of ACTIVE batches. Don't "fix" it back.
 
 ## Key Files
 

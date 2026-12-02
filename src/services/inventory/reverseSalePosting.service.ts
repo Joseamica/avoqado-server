@@ -20,6 +20,7 @@
 import { BatchStatus, MovementType, Prisma, RawMaterialMovementType } from '@prisma/client'
 
 import logger from '@/config/logger'
+import { createStockBatch, pagarDeudaAlEntrar } from '@/services/dashboard/fifoBatch.service'
 import prisma from '@/utils/prismaClient'
 
 /**
@@ -155,25 +156,44 @@ export async function reverseSalePosting(params: {
           data: { currentStock: { increment: d.cantidad } },
         })
 
-        if (d.batchId) {
+        // D14: una venta por receta pudo dejar el insumo en negativo (lo que restó SIN lote). Lo que regresa es una entrada
+        // más y paga primero esa deuda: si el saldo ANTES de regresar era negativo, sólo lo que sobra vuelve a un lote.
+        // Sin esto el saldo y los lotes dejan de cuadrar (p. ej. el lote volvía a 2 con el saldo en −1).
+        const { quedaEnLote } = pagarDeudaAlEntrar(mp.currentStock.sub(d.cantidad), d.cantidad)
+        let batchId = d.batchId
+
+        if (d.batchId && quedaEnLote.greaterThan(0)) {
           // Al lote EXACTO del que salió. Y si estaba agotado vuelve a ACTIVE con su
           // `depletedAt` limpio: dejarlo DEPLETED con cantidad > 0 lo esconde del motor
           // PEPS, o sea que ese stock existiría en el total pero nadie podría venderlo.
           await tx.stockBatch.update({
             where: { id: d.batchId },
             data: {
-              remainingQuantity: { increment: d.cantidad },
+              remainingQuantity: { increment: quedaEnLote },
               status: BatchStatus.ACTIVE,
               depletedAt: null,
             },
           })
+        } else if (!d.batchId && quedaEnLote.greaterThan(0)) {
+          // Salió SIN lote (el faltante de la venta, D14) y la deuda ya la pagó una entrada posterior: lo que regresa necesita
+          // un lote para seguir cuadrando, al costo vigente (igual que la reversa de un vale por área). Con el saldo ya
+          // subido arriba, `createStockBatch` no ve deuda y no vuelve a descontar.
+          const lote = await createStockBatch(
+            venueId,
+            d.rawMaterialId,
+            { quantity: quedaEnLote.toNumber(), unit: d.unit, costPerUnit: mp.costPerUnit.toNumber(), receivedDate: new Date() },
+            staffId ?? undefined,
+            tx,
+            { skipAudit: true },
+          )
+          batchId = lote.id
         }
 
         await tx.rawMaterialMovement.create({
           data: {
             rawMaterialId: d.rawMaterialId,
             venueId,
-            batchId: d.batchId,
+            batchId,
             type: RawMaterialMovementType.ADJUSTMENT,
             quantity: d.cantidad,
             unit: d.unit,

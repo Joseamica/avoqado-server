@@ -12,6 +12,70 @@ import { assertPostingFence, PostingFence } from '../inventory/postingFence'
 export const INSUMO_NO_ENCONTRADO = 'No se encontró este insumo: pudo borrarse o archivarse. Actualiza la pantalla.'
 
 /**
+ * 🔴 INSUMO EN NEGATIVO (D14, hz:ddfcd1d0:D14; founder, 2-dic: «Sí, que reste»).
+ *
+ * Una venta por receta (línea de receta, sustitución o extra ADDITION) resta sus gramos SIEMPRE, aunque el sistema no tenga
+ * lotes que alcancen: lo que los lotes cubren sale de ellos y lo que falta sale con UN movimiento sin lote, y el saldo
+ * (`currentStock`) queda en negativo. Mismo criterio que el 12-ago para productos por pieza (`deductSimpleStock`, Square-parity):
+ * una venta cobrada es un hecho y el negativo es la señal de descuadre. Sólo la venta lo prende (`faltanteEnNegativo`); merma,
+ * ajuste manual y conteo siguen sin poder crear negativos.
+ *
+ * El negativo es una DEUDA de insumo: lo que entra después (compra, ajuste, conteo, traslado, re-recepción, lote liberado de
+ * cuarentena, reversa de una venta) la paga primero, y sólo lo que sobra queda disponible en el lote. Así el invariante es:
+ *
+ *     max(currentStock, 0) === Σ remainingQuantity de los lotes ACTIVE
+ *
+ * (con saldo negativo no hay ningún lote con existencia, y la siguiente venta toma del lote correcto). La salida ya quedó
+ * registrada en la venta, así que pagar la deuda NO escribe otro movimiento: el lote nace (o crece) con menos `remainingQuantity`
+ * que lo que entró, con `initialQuantity` intacto, y el saldo lo sube quien llama, como siempre.
+ */
+export function pagarDeudaAlEntrar(
+  saldoAntes: Prisma.Decimal | number,
+  entrante: Prisma.Decimal | number,
+): { pagado: Decimal; quedaEnLote: Decimal; agotado: boolean } {
+  const saldo = new Decimal(saldoAntes)
+  const entra = Decimal.max(new Decimal(entrante), 0)
+  const deuda = saldo.lessThan(0) ? saldo.neg() : new Decimal(0)
+  const pagado = Decimal.min(deuda, entra)
+  const quedaEnLote = entra.sub(pagado)
+  return { pagado, quedaEnLote, agotado: quedaEnLote.lessThanOrEqualTo(0) }
+}
+
+/**
+ * El saldo del insumo bajo candado de fila (`SELECT … FOR UPDATE`) dentro de la transacción de quien llama, para decidir
+ * cuánto paga una entrada (`pagarDeudaAlEntrar`) con el saldo de verdad y ANTES de que quien llama lo suba. Sólo toma el
+ * candado del insumo: quien entra no bloquea lotes existentes, así que no arma un ciclo con la venta (que bloquea lotes
+ * con NOWAIT y luego actualiza el insumo). Además serializa dos entradas del mismo insumo, que antes podían calcular el
+ * mismo número de lote y chocar en el UNIQUE.
+ */
+export async function leerSaldoConCandado(tx: Prisma.TransactionClient, venueId: string, rawMaterialId: string): Promise<Decimal | null> {
+  const filas = await tx.$queryRaw<Array<{ currentStock: Prisma.Decimal | string | number }>>`
+    SELECT "currentStock"
+    FROM "RawMaterial"
+    WHERE id = ${rawMaterialId} AND "venueId" = ${venueId}
+    FOR UPDATE
+  `
+  return filas.length > 0 ? new Decimal(filas[0].currentStock) : null
+}
+
+/** `RawMaterialMovement.costImpact` es numeric(10,4): un costo que no cabe ahí tumbaría la venta entera al escribirlo. */
+const COSTO_MAXIMO_DE_UN_MOVIMIENTO = new Decimal('999999.9999')
+
+/**
+ * Costo del faltante de una venta (lo que se restó sin lote): al costo vigente del insumo, redondeado a 4 decimales como la
+ * columna. `null` (costo desconocido) cuando el insumo no tiene costo válido: un 0 diría «se consumió gratis» y bajaría el
+ * costo de la venta en el reporte de margen; `null` es lo mismo que ya escribe la merma «sin lotes». También `null` si no
+ * cabe en la columna: el costo nunca puede impedir que la venta reste.
+ */
+function costoDelFaltante(faltante: Decimal, costPerUnit: Prisma.Decimal | null | undefined): Decimal | null {
+  const costo = new Decimal(costPerUnit ?? 0)
+  if (!costo.isFinite() || costo.lessThanOrEqualTo(0)) return null
+  const impacto = faltante.mul(costo).toDecimalPlaces(4)
+  if (impacto.greaterThan(COSTO_MAXIMO_DE_UN_MOVIMIENTO)) return null
+  return impacto.neg()
+}
+
+/**
  * Generate unique batch number for a raw material
  * Format: BATCH-YYYYMMDD-XXX
  */
@@ -100,6 +164,11 @@ export async function createStockBatch(
       ? new Decimal(data.costPerUnit)
       : new Decimal(data.costPerUnit).mul(new Decimal(data.quantity)).div(normalizedQuantity)
 
+  // D14: con el saldo en negativo (ventas que restaron sin lote), lo que entra paga primero esa deuda. El saldo se lee bajo
+  // candado y ANTES de que quien llama lo suba (todos suben `currentStock` después de crear el lote); ver `pagarDeudaAlEntrar`.
+  const saldoAntes = (await leerSaldoConCandado(client, venueId, rawMaterialId)) ?? rawMaterial.currentStock
+  const { quedaEnLote, agotado } = pagarDeudaAlEntrar(saldoAntes, normalizedQuantity)
+
   // Generate unique batch number
   const batchNumber = await generateBatchNumber(venueId, rawMaterialId, client)
 
@@ -111,12 +180,14 @@ export async function createStockBatch(
       purchaseOrderItemId: data.purchaseOrderItemId,
       batchNumber,
       initialQuantity: normalizedQuantity,
-      remainingQuantity: normalizedQuantity,
+      remainingQuantity: quedaEnLote,
       unit: rawMaterial.unit,
       costPerUnit: normalizedCostPerUnit,
       receivedDate: data.receivedDate,
       expirationDate: data.expirationDate,
-      status: BatchStatus.ACTIVE,
+      // Si todo lo que entró se fue a pagar la deuda, el lote nace agotado (sigue siendo el registro de lo que entró).
+      status: agotado ? BatchStatus.DEPLETED : BatchStatus.ACTIVE,
+      depletedAt: agotado ? new Date() : undefined,
     },
     include: {
       rawMaterial: {
@@ -434,6 +505,8 @@ export async function deductStockFIFO(
     createdBy?: string
     postingLineId?: string
     fence?: PostingFence
+    /** Sólo la venta (extras ADDITION): lo que los lotes no cubren se resta igual y el saldo queda en negativo (D14). */
+    faltanteEnNegativo?: boolean
   },
 ): Promise<any[]> {
   return await withSerializableRetry(
@@ -466,8 +539,13 @@ export async function deductStockFIFO(
  *     y el poseedor de la tx debe reintentarla completa.
  *   - No escribas nada ANTES en la misma tx que no pueda reintentarse junto.
  *
+ * `metadata.faltanteEnNegativo` (D14, sólo la VENTA: línea de receta, sustitución y extra ADDITION): sin lotes no lanza; lo
+ * que los lotes cubren se reparte como siempre y lo que falta se resta con UN movimiento del mismo tipo SIN lote, con
+ * `previousStock`/`newStock` encadenados, y el saldo queda en negativo. Ver `pagarDeudaAlEntrar` arriba. Sin la opción
+ * (merma, ajuste manual, conteo) todo igual que siempre.
+ *
  * @throws AppError(404) raw material not found in this venue
- * @throws AppError(400) no active batches / insufficient stock
+ * @throws AppError(400) no active batches / insufficient stock (sólo sin `faltanteEnNegativo`)
  */
 export async function deductStockFIFOInTx(
   tx: Prisma.TransactionClient,
@@ -484,6 +562,8 @@ export async function deductStockFIFOInTx(
     createdAt?: Date
     /** La cerca del vale (`postingFence.ts`): se revisa aquí, dentro de la tx y en cada reintento de quien la posee. */
     fence?: PostingFence
+    /** Sólo la venta: lo que los lotes no cubren se resta igual, sin lote, y el saldo queda en negativo (D14). */
+    faltanteEnNegativo?: boolean
   },
   // Con el default, todo llamador que no lo pase conserva el orden FIFO de siempre.
   allocationOrder: BatchAllocationOrder = 'FIFO',
@@ -504,15 +584,16 @@ export async function deductStockFIFOInTx(
 
   // 1. Lock batches FIRST (inside transaction) - prevents race conditions
   const lockedBatches = await lockWasteBatchesInTx(tx, venueId, rawMaterialId, allocationOrder)
+  const faltanteEnNegativo = metadata.faltanteEnNegativo === true
 
-  if (lockedBatches.length === 0) {
+  if (lockedBatches.length === 0 && !faltanteEnNegativo) {
     throw new AppError(`No active batches available for raw material ${rawMaterialId}`, 400)
   }
 
   // 2. Calculate FIFO allocations from locked batches
   const result = calculateFIFOAllocations(lockedBatches, quantityToDeduct)
 
-  if (result.remainingToAllocate.greaterThan(0)) {
+  if (result.remainingToAllocate.greaterThan(0) && !faltanteEnNegativo) {
     throw new AppError(`Insufficient stock. Needed: ${quantityToDeduct}, Available: ${result.totalAvailable.toNumber()}`, 400)
   }
 
@@ -547,6 +628,44 @@ export async function deductStockFIFOInTx(
         previousStock,
         newStock,
         costImpact: allocation.costImpact.neg(), // Negative cost impact for deductions
+        reason: metadata.reason,
+        reference: metadata.reference,
+        createdBy: metadata.createdBy,
+        postingLineId: metadata.postingLineId ?? null,
+        wasteReportId: metadata.wasteReportId,
+        createdAt: metadata.createdAt,
+      },
+      include: {
+        batch: {
+          select: {
+            batchNumber: true,
+          },
+        },
+      },
+    })
+
+    movements.push(movement)
+  }
+
+  // 4b. D14 — lo que los lotes no cubrieron (sólo la venta llega aquí con faltante): UN movimiento sin lote, encadenado al
+  // último de los lotes, y el saldo cruza a negativo. Las entradas siguientes pagan esta deuda (`pagarDeudaAlEntrar`).
+  if (result.remainingToAllocate.greaterThan(0)) {
+    const faltante = result.remainingToAllocate
+    const previousStock = cumulativeStock
+    const newStock = previousStock.sub(faltante)
+    cumulativeStock = newStock
+
+    const movement = await tx.rawMaterialMovement.create({
+      data: {
+        rawMaterialId,
+        venueId,
+        batchId: null,
+        type: movementType,
+        quantity: faltante.neg(),
+        unit: rawMaterial.unit,
+        previousStock,
+        newStock,
+        costImpact: costoDelFaltante(faltante, rawMaterial.costPerUnit),
         reason: metadata.reason,
         reference: metadata.reference,
         createdBy: metadata.createdBy,
@@ -924,16 +1043,29 @@ export async function releaseBatchFromQuarantine(venueId: string, batchId: strin
     const hasExpired = Boolean(fresh.expirationDate && fresh.expirationDate <= new Date())
     const newStatus = hasExpired ? BatchStatus.EXPIRED : remaining.lessThanOrEqualTo(0) ? BatchStatus.DEPLETED : BatchStatus.ACTIVE
 
-    const updated = await tx.stockBatch.update({
+    let updated = await tx.stockBatch.update({
       where: { id: batchId },
       data: { status: newStatus },
       include: { rawMaterial: true },
     })
+    let estadoResultante: BatchStatus = newStatus
 
     // Only a batch coming back as ACTIVE with a remainder rejoins the aggregate.
     if (newStatus === BatchStatus.ACTIVE && remaining.greaterThan(0)) {
       const previousStock = updated.rawMaterial.currentStock
       const newStock = previousStock.add(remaining)
+
+      // D14: si el saldo estaba en negativo (ventas que restaron sin lote), lo liberado paga primero esa deuda y sólo lo que
+      // sobra vuelve a estar disponible en el lote. Mismo orden de candados (lote → insumo) que la venta.
+      const { pagado, quedaEnLote, agotado } = pagarDeudaAlEntrar(previousStock, remaining)
+      if (pagado.greaterThan(0)) {
+        estadoResultante = agotado ? BatchStatus.DEPLETED : BatchStatus.ACTIVE
+        updated = await tx.stockBatch.update({
+          where: { id: batchId },
+          data: { remainingQuantity: quedaEnLote, status: estadoResultante, depletedAt: agotado ? new Date() : null },
+          include: { rawMaterial: true },
+        })
+      }
 
       await tx.rawMaterial.update({
         where: { id: batch.rawMaterialId },
@@ -968,7 +1100,7 @@ export async function releaseBatchFromQuarantine(venueId: string, batchId: strin
         batchNumber: batch.batchNumber,
         // These two keys stay in Spanish on purpose: they are the payload an operator reads
         // in the audit screen, and a test outside this file already asserts on them.
-        estadoResultante: newStatus,
+        estadoResultante,
         regresoAlInventario: newStatus === BatchStatus.ACTIVE && remaining.greaterThan(0),
       },
     })
