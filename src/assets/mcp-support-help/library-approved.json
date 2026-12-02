@@ -1,8 +1,8 @@
 {
   "version": 1,
-  "approvedBy": null,
-  "approvedAt": null,
-  "approvedHash": null,
+  "approvedBy": "Jose Antonio Amieva",
+  "approvedAt": "2026-12-02T02:02:46.897Z",
+  "approvedHash": "06c7c0145f7d9cabaae212dbe989628863e0b8a5c938c6d295ef3af2965ec623",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
