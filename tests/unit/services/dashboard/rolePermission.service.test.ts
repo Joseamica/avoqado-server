@@ -134,7 +134,7 @@ describe('updateRolePermissions — panel viejo y lista exacta', () => {
     const candado = prismaMock.$executeRaw.mock.invocationCallOrder[0]
     const lecturas = prismaMock.venueRolePermission.findUnique.mock.invocationCallOrder
     const escritura = prismaMock.venueRolePermission.upsert.mock.invocationCallOrder[0]
-    expect(lecturas.some(l => l > candado && l < escritura)).toBe(true)
+    expect(lecturas.some((l: number) => l > candado && l < escritura)).toBe(true)
   })
 
   // Codex f1-r4 #3: la revisión BAJO candado es la que manda. Fuera de la transacción la fila parece heredada; dentro (otro
