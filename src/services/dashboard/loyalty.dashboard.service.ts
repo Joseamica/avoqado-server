@@ -183,15 +183,12 @@ export async function updateLoyaltyConfig(
   if ((data.stampRewardProductId !== undefined || data.stampRewardCategoryId !== undefined) && productoFinal && categoriaFinal) {
     throw new BadRequestError('Elige un producto o una categoría, no los dos')
   }
-  // «Un producto gratis» con los sellos prendidos exige elegir qué se regala, pero sólo cuando el guardado toca el premio: un negocio de
-  // antes (sin producto ni categoría, «lo más caro») sigue guardando otros ajustes sin que se le pida nada.
-  const tocaElPremio =
-    data.stampRewardType !== undefined ||
-    data.stampRewardValue !== undefined ||
-    data.stampRewardProductId !== undefined ||
-    data.stampRewardCategoryId !== undefined ||
-    data.stampRewardLabel !== undefined
-  if (quedaEncendido && tocaElPremio && tipoFinal === StampRewardType.FREE_PRODUCT && !productoFinal && !categoriaFinal) {
+  // «Un producto gratis» con los sellos prendidos exige elegir qué se regala, pero SÓLO cuando quien guarda conoce el premio nuevo: es decir,
+  // cuando el cuerpo trae la llave del producto o la de la categoría (con cualquier valor, null incluido). El panel y el MCP de antes no
+  // conocen ninguna de las dos: mandan `stampsEnabled` + `stampRewardType: FREE_PRODUCT` + etiqueta, y exigirles lo nuevo les quitaría la
+  // única forma de guardar el programa. Sin ninguna de las dos llaves todo sigue como siempre («lo más caro»).
+  const mandaElPremioNuevo = data.stampRewardProductId !== undefined || data.stampRewardCategoryId !== undefined
+  if (quedaEncendido && mandaElPremioNuevo && tipoFinal === StampRewardType.FREE_PRODUCT && !productoFinal && !categoriaFinal) {
     throw new BadRequestError('Elige qué se regala')
   }
 

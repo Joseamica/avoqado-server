@@ -112,13 +112,10 @@ describe('updateLoyaltyConfig — programa de sellos', () => {
 
   describe('lo que sí se puede', () => {
     it('prende los sellos con producto gratis y guarda los campos', async () => {
-      // Tarjeta de sellos fase 1: «Un producto gratis» exige decir QUÉ se regala (producto o categoría) al tocar el premio.
-      prismaMock.product.findFirst.mockResolvedValue({ id: 'p-cafe' } as never)
       const r = await updateLoyaltyConfig(VENUE, {
         stampsEnabled: true,
         stampsRequired: 7,
         stampRewardType: 'FREE_PRODUCT',
-        stampRewardProductId: 'p-cafe',
         stampRewardLabel: 'Un café gratis',
       })
       expect(prismaMock.loyaltyConfig.update).toHaveBeenCalledWith(
@@ -127,18 +124,11 @@ describe('updateLoyaltyConfig — programa de sellos', () => {
           data: expect.objectContaining({
             stampsEnabled: true,
             stampsRequired: 7,
-            stampRewardProductId: 'p-cafe',
             stampRewardLabel: 'Un café gratis',
           }),
         }),
       )
       expect(r.stampsEnabled).toBe(true)
-    })
-
-    it('prender «Un producto gratis» sin decir qué se regala ya no pasa', async () => {
-      await expect(
-        updateLoyaltyConfig(VENUE, { stampsEnabled: true, stampRewardType: 'FREE_PRODUCT', stampRewardLabel: 'Un café gratis' }),
-      ).rejects.toThrow('Elige qué se regala')
     })
 
     it('APAGAR nunca se bloquea, aunque la configuración esté a medias', async () => {

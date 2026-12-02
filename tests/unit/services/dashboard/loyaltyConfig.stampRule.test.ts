@@ -115,10 +115,11 @@ describe('qué da sello y qué se regala (configuración)', () => {
   })
 
   it('exige qué se regala al tocar un premio de producto gratis', async () => {
+    // «Tocar el premio» = mandar la llave del producto o de la categoría (aunque sea null): quien la manda conoce el premio nuevo.
     prismaMock.loyaltyConfig.findUnique.mockResolvedValue(cfg({ stampsEnabled: true }))
+    await expect(updateLoyaltyConfig('v1', { stampRewardProductId: null })).rejects.toThrow('Elige qué se regala')
+    await expect(updateLoyaltyConfig('v1', { stampRewardCategoryId: null })).rejects.toThrow('Elige qué se regala')
 
-    await expect(updateLoyaltyConfig('v1', { stampRewardLabel: 'Un café gratis' })).rejects.toThrow('Elige qué se regala')
-    await expect(updateLoyaltyConfig('v1', { stampRewardType: 'FREE_PRODUCT' as any })).rejects.toThrow('Elige qué se regala')
     // Quitar el producto sin poner categoría deja el premio vacío.
     prismaMock.loyaltyConfig.findUnique.mockResolvedValue(cfg({ stampsEnabled: true, stampRewardProductId: 'p-viejo' }))
     await expect(updateLoyaltyConfig('v1', { stampRewardProductId: null })).rejects.toThrow('Elige qué se regala')
@@ -127,6 +128,38 @@ describe('qué da sello y qué se regala (configuración)', () => {
     await updateLoyaltyConfig('v1', { stampRewardLabel: 'Un café gratis', stampRewardProductId: 'p-premio' })
     await updateLoyaltyConfig('v1', { stampRewardLabel: 'Un café gratis', stampRewardCategoryId: 'c-cafes', stampRewardProductId: null })
     expect(prismaMock.loyaltyConfig.update).toHaveBeenCalledTimes(2)
+  })
+
+  it('un panel nuevo que manda el premio vacío recibe «Elige qué se regala»', async () => {
+    // El panel nuevo manda todo el premio en cada guardado: tipo, etiqueta y las dos llaves (aquí, ambas vacías).
+    prismaMock.loyaltyConfig.findUnique.mockResolvedValue(cfg({ stampsEnabled: false }))
+    await expect(
+      updateLoyaltyConfig('v1', {
+        stampsEnabled: true,
+        stampRewardType: 'FREE_PRODUCT' as any,
+        stampRewardLabel: 'Un café gratis',
+        stampRewardProductId: null,
+        stampRewardCategoryId: null,
+      }),
+    ).rejects.toThrow('Elige qué se regala')
+    expect(prismaMock.loyaltyConfig.update).not.toHaveBeenCalled()
+  })
+
+  it('un panel viejo que no manda el premio sigue guardando', async () => {
+    // El panel y el MCP de antes mandan `stampsEnabled` + `stampRewardType: FREE_PRODUCT` + etiqueta y no conocen producto ni categoría:
+    // sin ninguna de las dos llaves se comporta como siempre («lo más caro»), prendido o apagado, con o sin premio guardado.
+    for (const stampsEnabled of [false, true]) {
+      prismaMock.loyaltyConfig.findUnique.mockResolvedValue(cfg({ stampsEnabled }))
+      await updateLoyaltyConfig('v1', {
+        stampsEnabled: true,
+        stampsRequired: 7,
+        stampRewardType: 'FREE_PRODUCT' as any,
+        stampRewardLabel: 'Un café gratis',
+      })
+      await updateLoyaltyConfig('v1', { stampRewardLabel: 'Un café gratis' })
+      await updateLoyaltyConfig('v1', { stampRewardType: 'FREE_PRODUCT' as any })
+    }
+    expect(prismaMock.loyaltyConfig.update).toHaveBeenCalledTimes(6)
   })
 
   it('con los sellos apagados o con otro tipo de premio no exige qué se regala', async () => {
