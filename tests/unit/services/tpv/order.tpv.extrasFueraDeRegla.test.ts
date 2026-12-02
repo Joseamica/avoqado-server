@@ -39,7 +39,9 @@ const venta = (modifierIds: string[], extra: Record<string, unknown> = {}) =>
   }) as any
 
 const marcas = () =>
-  (prismaMock.activityLog.create as jest.Mock).mock.calls.map(c => c[0].data).filter(d => d.action === 'VENTA_EXTRAS_FUERA_DE_REGLA')
+  (prismaMock.activityLog.create as jest.Mock).mock.calls
+    .map((c: any[]) => c[0].data)
+    .filter((d: any) => d.action === 'VENTA_EXTRAS_FUERA_DE_REGLA')
 
 beforeEach(() => {
   jest.clearAllMocks()
@@ -127,7 +129,7 @@ it('reintento con la misma llave cuya orden ya existe (Codex r1 #7, r2 #4): espe
   expect(r).toMatchObject({ id: 'o-ganadora' })
   expect(prismaMock.$queryRaw).toHaveBeenCalled()
   // Codex r3 #1: la espera del candado tiene más tiempo que el alta (15 s).
-  const opciones = prismaMock.$transaction.mock.calls.map(c => c[1]).find(Boolean) as any
+  const opciones = (prismaMock.$transaction as jest.Mock).mock.calls.map((c: unknown[]) => c[1]).find(Boolean) as any
   expect(opciones.timeout).toBeGreaterThan(15_000)
   expect(prismaMock.order.create).not.toHaveBeenCalled()
 })

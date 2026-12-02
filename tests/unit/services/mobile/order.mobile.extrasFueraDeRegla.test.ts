@@ -88,7 +88,9 @@ beforeEach(() => {
 })
 
 const marcas = () =>
-  (prismaMock.activityLog.create as jest.Mock).mock.calls.map(c => c[0].data).filter(d => d.action === 'VENTA_EXTRAS_FUERA_DE_REGLA')
+  (prismaMock.activityLog.create as jest.Mock).mock.calls
+    .map((c: any[]) => c[0].data)
+    .filter((d: any) => d.action === 'VENTA_EXTRAS_FUERA_DE_REGLA')
 
 it('en línea (ANDROID ya recibió el efectivo): dos salsas con máximo 1 ⇒ la venta se crea y queda marcada en la bitácora', async () => {
   await crear({ externalId: 'venta-1' } as any)
@@ -125,5 +127,5 @@ it('regresión: dentro de los límites se crea sin marca', async () => {
 it('regresión: sin la opción (vales) `buildOrderItemsData` no revisa los extras', async () => {
   const r = await buildOrderItemsData('venue-1', [dosSalsas] as any)
   expect(r.faltasDeExtras).toEqual([])
-  expect((prismaMock.$queryRaw as jest.Mock).mock.calls.some(c => String(c[0]).includes('ProductModifierGroup'))).toBe(false)
+  expect((prismaMock.$queryRaw as jest.Mock).mock.calls.some((c: any[]) => String(c[0]).includes('ProductModifierGroup'))).toBe(false)
 })
