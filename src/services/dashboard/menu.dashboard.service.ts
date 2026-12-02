@@ -1393,14 +1393,14 @@ export async function updateModifierGroup(
             updateData.minSelections = (data.required ?? antes.grupo.required) ? 1 : 0
           }
           return {
-          grupo: {
-            required: data.required ?? antes.grupo.required,
-            allowMultiple: data.allowMultiple ?? antes.grupo.allowMultiple,
-            allowRepeat: data.allowRepeat ?? antes.grupo.allowRepeat,
-            minSelections: (updateData.minSelections as number | undefined) ?? antes.grupo.minSelections,
-            maxSelections: data.maxSelections !== undefined ? data.maxSelections : antes.grupo.maxSelections,
-          } satisfies ReglaDelGrupo,
-          opciones: antes.opciones,
+            grupo: {
+              required: data.required ?? antes.grupo.required,
+              allowMultiple: data.allowMultiple ?? antes.grupo.allowMultiple,
+              allowRepeat: data.allowRepeat ?? antes.grupo.allowRepeat,
+              minSelections: (updateData.minSelections as number | undefined) ?? antes.grupo.minSelections,
+              maxSelections: data.maxSelections !== undefined ? data.maxSelections : antes.grupo.maxSelections,
+            } satisfies ReglaDelGrupo,
+            opciones: antes.opciones,
           }
         })
       }
@@ -2842,9 +2842,9 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
             // uno archivado que este archivo restaura no se estaba vendiendo: todos sus grupos se revisan.
             const yaEnlazados = new Set(
               existingProduct && !existingProduct.deletedAt
-                ? (
-                    await tx.productModifierGroup.findMany({ where: { productId: product.id }, select: { groupId: true }, take: 500 })
-                  ).map(v => v.groupId)
+                ? (await tx.productModifierGroup.findMany({ where: { productId: product.id }, select: { groupId: true }, take: 500 })).map(
+                    v => v.groupId,
+                  )
                 : [],
             )
             // Remove existing modifier group assignments for this product
