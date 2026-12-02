@@ -49,8 +49,8 @@ que arreglarlo otra vez, todo permiso nuevo (o cambio a uno) cumple esto:
 
 Run through this checklist in order. Don't ship without it.
 
-1. **Catalog** — add to `INDIVIDUAL_PERMISSIONS_BY_RESOURCE` so admins can assign it individually from the role editor. Skipping this = the
-   permission can only be granted via a role default or a wildcard, never per-role custom.
+1. **Catalog** — rule 2 above: add to `INDIVIDUAL_PERMISSIONS_BY_RESOURCE` if the owner must be able to give or take it from the role
+   editor; if it only arrives by a wildcard or is platform-only, declare it in `PERMISOS_FUERA_DEL_CATALOGO` instead.
 2. **Defaults** — add to `DEFAULT_PERMISSIONS` for at least one role. Without this, nobody (except SUPERADMIN via `*:*`) can satisfy it →
    endpoint dead-on-arrival.
 3. **Dependencies** — only if the action really fails without the other permission (rule 4 above): add to

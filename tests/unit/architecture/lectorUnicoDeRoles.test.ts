@@ -40,7 +40,9 @@ const ESCRITORES = new Set([
 function olvidaLaListaExacta(sql: string): boolean {
   const limpio = sql.replace(/\/\*[\s\S]*?\*\//g, '').replace(/--.*$/gm, '')
   return (
-    /VenueRolePermission/.test(limpio) && /\b"?(deniedPermissions|permissions)"?\s*=/.test(limpio) && !/"?exactPermissions"?/.test(limpio)
+    /VenueRolePermission/.test(limpio) &&
+    (/"(deniedPermissions|permissions)"/.test(limpio) || /\b(deniedPermissions|permissions)\s*=/.test(limpio)) &&
+    !/"?exactPermissions"?/.test(limpio)
   )
 }
 function migracionesQueOlvidanLaListaExacta(): string[] {
@@ -189,6 +191,10 @@ describe('lector único de VenueRolePermission', () => {
     expect(olvidaLaListaExacta(`-- también "exactPermissions"\n${sentencia}`)).toBe(true)
     expect(olvidaLaListaExacta(`/* también "exactPermissions" */\n${sentencia}`)).toBe(true)
     expect(olvidaLaListaExacta(`${sentencia}\nUPDATE "VenueRolePermission" SET "exactPermissions" = "exactPermissions";`)).toBe(false)
+    // las dos columnas a la vez
+    expect(
+      olvidaLaListaExacta('UPDATE "VenueRolePermission" SET ("permissions", "deniedPermissions") = (ARRAY[]::text[], ARRAY[]::text[]);'),
+    ).toBe(true)
     // sin comillas, como la migración 20260816001826
     expect(olvidaLaListaExacta('UPDATE "VenueRolePermission" SET permissions = array_append(permissions, \'x:y\');')).toBe(true)
   })

@@ -141,10 +141,16 @@ describe('updateRolePermissions — panel viejo y lista exacta', () => {
   // cliente) ya es lista exacta: 409 y cero escrituras, en el guardado y en «Restablecer».
   describe('la fila cambió a lista exacta entre la primera lectura y el candado', () => {
     const conTransaccionQueVeExacta = () => {
+      // La fila «se vuelve» exacta justo cuando se toma el candado: si el servicio leyera ANTES del candado vería una heredada y
+      // escribiría; así la prueba fija el orden candado → relee → decide (Codex f1-r5 #2).
+      let candadoTomado = false
       const tx = {
-        $executeRaw: jest.fn().mockResolvedValue(1),
+        $executeRaw: jest.fn(async () => {
+          candadoTomado = true
+          return 1
+        }),
         venueRolePermission: {
-          findUnique: jest.fn().mockResolvedValue(filaExacta),
+          findUnique: jest.fn(async () => (candadoTomado ? filaExacta : null)),
           upsert: jest.fn(),
           deleteMany: jest.fn(),
         },

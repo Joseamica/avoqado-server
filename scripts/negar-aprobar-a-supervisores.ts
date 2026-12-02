@@ -268,7 +268,11 @@ async function main(): Promise<void> {
         data: { role: 'MANAGER', denied: APPROVE, script: 'scripts/negar-aprobar-a-supervisores.ts' },
       })
 
-    const despues = sigueAprobando(await leerFilas())
+    // Sólo las tiendas que siguen existiendo: una borrada durante la corrida no «sigue aprobando» (Codex f1-r5 #1).
+    const existen = new Set(
+      (await prisma.venue.findMany({ where: { id: { in: ids } }, select: { id: true }, take: ids.length })).map(v => v.id),
+    )
+    const despues = sigueAprobando(await leerFilas()).filter(id => existen.has(id))
     console.log(
       despues.length
         ? `🔴 MANAGER sigue aprobando en ${despues.length} tienda(s): ${despues.join(', ')}`
