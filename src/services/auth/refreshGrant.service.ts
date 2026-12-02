@@ -158,7 +158,11 @@ interface Decision {
   resultado: ResultadoRotacion
   /** Se revocaron familia y sesión en ESTA transacción: hay que invalidar la caché y cerrar sockets tras el commit. */
   revocadaLaSesion?: string
+  /** hz:5e806e4b:D7: el UPDATE de la sesión se llevó la fila (1). Si ya estaba cerrada (0), no se publica lápida. */
+  laCerroEsta?: boolean
 }
+
+const MOTIVO_REUSO = 'refresh_reuse_detected'
 
 /** Renovación normal, ya con el candado: consume el grant (condicional) y crea su sucesor, en ESE orden. */
 async function rotarConCandado(tx: Prisma.TransactionClient, grant: RefreshGrant, nuevoToken: string, nuevoExpiresAt: Date) {
@@ -288,8 +292,8 @@ function decidirConCandado(p: {
 
     const revocar = async (): Promise<Decision> => {
       await revocarFamilia(grant.familyId, tx)
-      await revokeSession(grant.sessionId, 'refresh_reuse_detected', tx)
-      return { resultado: REUTILIZADO, revocadaLaSesion: grant.sessionId }
+      const cerradas = await revokeSession(grant.sessionId, MOTIVO_REUSO, tx)
+      return { resultado: REUTILIZADO, revocadaLaSesion: grant.sessionId, laCerroEsta: cerradas === 1 }
     }
 
     // 🔴 D19 · «consumido sin sucesor» = ANULADO por un eco tardío. Una rotación normal nunca deja ese estado a la vista
@@ -395,7 +399,9 @@ export async function rotateGrant(token: string, nuevoToken: string, nuevoExpire
   }
 
   if (decision.revocadaLaSesion) {
-    await invalidateSession(decision.revocadaLaSesion) // después del commit, best-effort
+    // Después del commit, best-effort. hz:5e806e4b:D7: la lápida sólo si ESTA transacción cerró la sesión; si ya la había
+    // cerrado otro (un relevo con `switch_user`), conserva su motivo.
+    if (decision.laCerroEsta) await invalidateSession(decision.revocadaLaSesion, MOTIVO_REUSO)
     // Sesiones revocables (Task 11): cierra, best-effort, cualquier socket que ya estuviera abierto con esta Session —
     // el access token robado que disparó la reutilización puede tener uno abierto ahora mismo. Nunca truena.
     socketManager.disconnectBySession(decision.revocadaLaSesion)

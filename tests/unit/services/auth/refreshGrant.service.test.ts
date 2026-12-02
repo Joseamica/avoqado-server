@@ -33,6 +33,8 @@ beforeEach(() => {
   jest.clearAllMocks()
   prismaMock.$transaction.mockImplementation(async (fn: any) => fn(tx))
   tx.refreshGrant.updateMany.mockResolvedValue({ count: 1 })
+  // Por default ESTA renovación es la que cierra la sesión (el CAS de `revokeSession` se lleva la fila).
+  ;(sessionService.revokeSession as jest.Mock).mockResolvedValue(1)
 })
 
 /** Un grant vigente, sin consumir: el caso de cada renovación normal. */
@@ -175,7 +177,7 @@ function esperaRevocacion() {
     expect.objectContaining({ where: expect.objectContaining({ familyId: 'f1', revokedAt: null }) }),
   )
   expect(sessionService.revokeSession).toHaveBeenCalledWith('s1', 'refresh_reuse_detected', tx)
-  expect(sessionCache.invalidateSession).toHaveBeenCalledWith('s1')
+  expect(sessionCache.invalidateSession).toHaveBeenCalledWith('s1', 'refresh_reuse_detected')
 }
 
 describe('D19 · candado por familia antes de cualquier escritura', () => {
@@ -274,6 +276,19 @@ describe('D19 · eco tardío: R0 fuera de los 60 s con S sin usar', () => {
 
     expect(tx.refreshGrant.create).not.toHaveBeenCalled()
     esperaRevocacion()
+  })
+
+  it('🔴 hz:5e806e4b:D7 · si la sesión YA la había cerrado otro (un relevo), no publica su lápida: el motivo no cambia', async () => {
+    // La CAJERA B releva a la CAJERA A (motivo `switch_user`) y después llega un refresco viejo de A que cuenta como
+    // reúso. El UPDATE de la sesión ya no la alcanza (0 filas): si esta llamada escribiera la lápida, la caché diría
+    // «refresh_reuse_detected» y el SERVIDOR dejaría de decir «fue un relevo».
+    cadena(24 * 60 + 1)
+    ;(sessionService.revokeSession as jest.Mock).mockResolvedValue(0)
+
+    await expect(rotateGrant('tok-viejo', 'tok-N', new Date())).resolves.toEqual({ reutilizado: true })
+
+    expect(sessionService.revokeSession).toHaveBeenCalledWith('s1', 'refresh_reuse_detected', tx)
+    expect(sessionCache.invalidateSession).not.toHaveBeenCalled()
   })
 
   it.each([

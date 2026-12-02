@@ -40,8 +40,34 @@ describe('revokeSessionsForDevice', () => {
     // cobrando un minuto es exactamente lo que no puede pasar.
     await revokeSessionsForDevice({ venueId: 'v1', deviceId: 'tablet-caja', reason: 'device_removed' })
 
-    expect(invalidateSession).toHaveBeenCalledWith('sess_a')
-    expect(invalidateSession).toHaveBeenCalledWith('sess_b')
+    expect(invalidateSession).toHaveBeenCalledWith('sess_a', 'device_removed')
+    expect(invalidateSession).toHaveBeenCalledWith('sess_b', 'device_removed')
+  })
+
+  it('🔴 hz:5e806e4b:D7 · publica SÓLO lo que cerró ESTA llamada: una sesión que cerró un relevo no cambia de motivo', async () => {
+    // El caso: el DUEÑO toca «Sacar aparato» justo cuando la CAJERA B releva a la CAJERA A. El relevo
+    // cierra A con «switch_user»; el UPDATE de «Sacar aparato» ya no la alcanza (revokedAt no es null).
+    // Si aun así se publicara A con «device_removed», la caché dejaría de decir «fue un relevo» y la
+    // tablet sacaría a B a «Iniciar sesión». Lo que se publica son las filas que quedaron con ESTE motivo.
+    mockPrisma.session.updateMany.mockResolvedValue({ count: 1 })
+    mockPrisma.session.findMany.mockResolvedValue([{ id: 'sess_b' }])
+
+    await revokeSessionsForDevice({ venueId: 'v1', deviceId: 'tablet-caja', reason: 'device_removed' })
+
+    // Se leen DESPUÉS de cerrar, por su motivo y desde que empezó esta llamada.
+    expect(mockPrisma.session.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          venueId: 'v1',
+          deviceId: 'tablet-caja',
+          revokedReason: 'device_removed',
+          revokedAt: { gte: expect.any(Date) },
+        }),
+      }),
+    )
+    expect(mockPrisma.session.updateMany.mock.invocationCallOrder[0]).toBeLessThan(mockPrisma.session.findMany.mock.invocationCallOrder[0])
+    expect(invalidateSession).toHaveBeenCalledTimes(1)
+    expect(invalidateSession).toHaveBeenCalledWith('sess_b', 'device_removed')
   })
 
   it('🔴 un aparato sin id NO revoca nada — nunca alcanza a las sesiones sin aparato', async () => {

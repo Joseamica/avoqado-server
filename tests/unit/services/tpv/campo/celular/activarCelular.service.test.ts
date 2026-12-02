@@ -353,8 +353,16 @@ describe('crearSesionDeCelular', () => {
     expect(celulares[0].sesionId).toBe('ses1')
     expect(revokeSession).toHaveBeenCalledWith('vieja', expect.any(String))
     expect(revokeSession).not.toHaveBeenCalledWith('ses1', expect.anything())
-    expect(invalidateSession).toHaveBeenCalledWith('vieja')
+    expect(invalidateSession).toHaveBeenCalledWith('vieja', 'campo_entrada_nueva')
     expect(socketManager.disconnectBySession).toHaveBeenCalledWith('vieja')
+  })
+
+  it('hz:5e806e4b:D7 · si la anterior ya estaba cerrada por otro, no le publica lápida (no le cambia el motivo)', async () => {
+    sesiones.push({ id: 'vieja', deviceId: 'celular:cel1', revokedAt: new Date(), revokedReason: 'campo_desvinculado' })
+    const c = celular({ sesionId: 'vieja' })
+    await crearSesionDeCelular(c, { venueId: 'v1', role: 'WAITER' as any })
+    expect(revokeSession).toHaveBeenCalledWith('vieja', expect.any(String))
+    expect((invalidateSession as jest.Mock).mock.calls.map(c => c[0])).not.toContain('vieja')
   })
 
   it('nuevaCredencialHash va en el MISMO CAS que la sesión', async () => {
@@ -373,7 +381,7 @@ describe('crearSesionDeCelular', () => {
     expect(celulares[0]).toMatchObject({ sesionId: 'otra', credencialHash: 'h0' })
     expect(revokeSession).toHaveBeenCalledWith('ses1', expect.any(String))
     expect(revokeSession).not.toHaveBeenCalledWith('otra', expect.anything())
-    expect(invalidateSession).toHaveBeenCalledWith('ses1')
+    expect(invalidateSession).toHaveBeenCalledWith('ses1', 'campo_entrada_perdida')
   })
 
   it('pierde porque lo desvincularon → revoca la suya y 401 CELULAR_DESVINCULADO', async () => {
@@ -396,9 +404,26 @@ describe('revocarSesionesDelCelular', () => {
     expect(await revocarSesionesDelCelular('cel1', 'campo_prueba', 'b')).toBe(1)
     expect(sesiones.find(s => s.id === 'a')).toMatchObject({ revokedReason: 'campo_prueba' })
     expect(sesiones.filter(s => s.revokedAt).map(s => s.id)).toEqual(['a'])
-    expect(invalidateSession).toHaveBeenCalledWith('a')
+    expect(invalidateSession).toHaveBeenCalledWith('a', 'campo_prueba')
     expect(socketManager.disconnectBySession).toHaveBeenCalledWith('a')
     expect(invalidateSession).toHaveBeenCalledTimes(1)
+  })
+
+  it('hz:5e806e4b:D7 · publica SÓLO lo que cerró ESTA llamada: la que otro cerró a la mitad conserva su motivo', async () => {
+    sesiones.push({ id: 'a', deviceId: 'celular:cel1', revokedAt: null }, { id: 'b', deviceId: 'celular:cel1', revokedAt: null })
+    // Justo antes del UPDATE, otra entrada del mismo celular cierra «a» con su propio motivo.
+    const actualizar = db.session.updateMany.getMockImplementation()!
+    db.session.updateMany.mockImplementationOnce((args: any) => {
+      Object.assign(
+        sesiones.find(s => s.id === 'a'),
+        { revokedAt: new Date(), revokedReason: 'campo_entrada_nueva' },
+      )
+      return actualizar(args)
+    })
+
+    expect(await revocarSesionesDelCelular('cel1', 'campo_prueba')).toBe(1)
+    expect(invalidateSession).toHaveBeenCalledTimes(1)
+    expect(invalidateSession).toHaveBeenCalledWith('b', 'campo_prueba')
   })
 })
 

@@ -50,7 +50,9 @@ function primeStaff(overrides: Partial<typeof STAFF> = {}) {
 }
 
 /** Sesión viva por default: PASSWORD, sin revocar, anclada a `venue_actual`. */
-function primeSesion(overrides: Partial<{ authMethod: string; venueId: string; revokedAt: Date | null }> = {}) {
+function primeSesion(
+  overrides: Partial<{ authMethod: string; venueId: string; revokedAt: Date | null; revokedReason: string | null }> = {},
+) {
   prismaMock.session.findUnique.mockResolvedValue({
     id: SESSION_ID,
     authMethod: 'PASSWORD',
@@ -230,5 +232,47 @@ describe('D19 · eco tardío: la respuesta de la renovación se perdió minutos 
     )
 
     expect(error).toMatchObject({ statusCode: 503, code: 'SESSION_REFRESH_RETRY' })
+  })
+})
+
+// hz:5e806e4b:D7 (B′): la renovación de una sesión cerrada dice si la cerró un relevo. Mismo 401 y mismo `message` que
+// hoy; sólo un `code` más, y sólo con `switch_user`. La fila ya está leída: cero consultas nuevas.
+describe('refresco: sesión cerrada por un relevo', () => {
+  const MENSAJE_DE_HOY = 'Tu sesión ya no es válida. Vuelve a iniciar sesión.'
+  const rechazo = () =>
+    refreshAccessToken('refresh-de-A').then(
+      () => null,
+      e => e,
+    )
+
+  it('🔴 cerrada por `switch_user`: 401, mismo mensaje y `code: SESSION_SWITCHED_USER`; no rota nada', async () => {
+    primeSesion({ authMethod: 'PIN', revokedAt: new Date(), revokedReason: 'switch_user' })
+
+    const error = await rechazo()
+
+    expect(error).toMatchObject({ statusCode: 401, message: MENSAJE_DE_HOY, code: 'SESSION_SWITCHED_USER' })
+    expect(grants.rotateGrant).not.toHaveBeenCalled()
+    expect(prismaMock.session.findUnique).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['device_removed_from_dashboard', 'logout', 'refresh_reuse_detected', 'password_changed', null])(
+    'cerrada por «%s»: el 401 de hoy, SIN `code`',
+    async motivo => {
+      primeSesion({ revokedAt: new Date(), revokedReason: motivo })
+
+      const error = await rechazo()
+
+      expect(error).toMatchObject({ statusCode: 401, message: MENSAJE_DE_HOY })
+      expect(error.code).toBeUndefined()
+    },
+  )
+
+  it('una sesión que ya no existe: el 401 de hoy, SIN `code`', async () => {
+    prismaMock.session.findUnique.mockResolvedValue(null)
+
+    const error = await rechazo()
+
+    expect(error).toMatchObject({ statusCode: 401, message: MENSAJE_DE_HOY })
+    expect(error.code).toBeUndefined()
   })
 })

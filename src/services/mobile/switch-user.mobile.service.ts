@@ -34,7 +34,7 @@ import logger from '../../config/logger'
 import { AuthenticationError, ForbiddenError } from '../../errors/AppError'
 import { OPERATIONAL_VENUE_STATUSES, venueStatusMessage } from '../../lib/venueStatus.constants'
 import { ALTA_DEL_ASISTENTE, ALTA_SIN_TERMINAR, altaSinTerminar } from './altaSinTerminar'
-import { createSession, revokeSession } from '@/services/auth/session.service'
+import { createSession, MOTIVO_RELEVO, revokeSession } from '@/services/auth/session.service'
 import { invalidateSession } from '@/services/auth/sessionCache'
 import socketManager from '@/communication/sockets/managers/socketManager'
 import { issueGrant } from '@/services/auth/refreshGrant.service'
@@ -239,7 +239,7 @@ export async function switchUserByPin(params: SwitchUserParams) {
   // saliente queda cerrada y no nace la entrante — hay que volver a entrar con contraseña. Es la
   // mitad correcta del dilema: una sesión huérfana se recupera con un login, dos sesiones válidas
   // a la vez no se recuperan de nada.
-  const reclamada = await revokeSession(sesionActualId, 'switch_user')
+  const reclamada = await revokeSession(sesionActualId, MOTIVO_RELEVO)
   if (reclamada === 0) {
     logger.warn(`🔐 [SWITCH-USER] Relevo perdido: otra petición ya tomó esta sesión | venue=${venueId}`)
     throw new AuthenticationError(ERROR_GENERICO)
@@ -259,7 +259,8 @@ export async function switchUserByPin(params: SwitchUserParams) {
   // pero el middleware pregunta a una caché de 60 s (`isSessionAliveCached`). Sin esta línea el
   // token del anterior seguía devolviendo 200 durante un minuto entero después del relevo — en un
   // mostrador, tiempo de sobra para justo lo que esta feature viene a cerrar.
-  await invalidateSession(sesionActualId)
+  // hz:5e806e4b:D7: con su motivo: las consultas tardías de quien salió oyen «fue un relevo» (`SESSION_SWITCHED_USER`).
+  await invalidateSession(sesionActualId, MOTIVO_RELEVO)
 
   // 🔴 Y el socket. Revocar corta el acceso HTTP, pero una conexión ya abierta vive aparte: sin
   // esto el aparato sigue recibiendo eventos en tiempo real bajo la identidad de quien acaba de
