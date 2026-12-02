@@ -9,6 +9,7 @@ import { adjustInventoryStockInTx } from '../dashboard/productInventory.service'
 import { checkAndCreateLowStockAlert } from '../dashboard/rawMaterial.service'
 import { getUserAccess, hasPermission, UserAccess } from '../access/access.service'
 import { resolveStaffVenuePermissions } from '../../lib/resolveEffectivePermissions'
+import { SELECT_FILA_DE_ROL } from '../../lib/permisosDelRol'
 import { resolveUserRoleForVenue } from '../../middlewares/checkPermission.middleware'
 import { isWasteReasonCode, WasteReasonCode, WASTE_REASONS } from './wasteReasons'
 import { WASTE_KEY_PATTERN } from './wasteKey'
@@ -284,7 +285,7 @@ export async function grantedPermissionsBeforeActivation(staffId: string, venueI
     }),
     prisma.venueRolePermission.findUnique({
       where: { venueId_role: { venueId, role } },
-      select: { permissions: true, deniedPermissions: true },
+      select: SELECT_FILA_DE_ROL,
     }),
   ])
 

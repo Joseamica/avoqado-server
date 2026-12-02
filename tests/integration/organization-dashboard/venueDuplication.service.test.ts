@@ -260,6 +260,18 @@ beforeAll(async () => {
   await prisma.venueRolePermission.create({
     data: { venueId: modeloId, role: 'WAITER', permissions: ['orders:read'], modifiedBy: s.owner },
   })
+  // Un puesto en LISTA EXACTA (hz:e255fb63:D3, Codex f1-r4 #7): la lista y su fecha son distintas de las columnas viejas, así se
+  // nota si la copia las pierde (perder la fecha devolvería el puesto al cálculo viejo).
+  await prisma.venueRolePermission.create({
+    data: {
+      venueId: modeloId,
+      role: 'MANAGER',
+      permissions: ['menu:read'],
+      exactPermissions: ['orders:read', 'menu:update'],
+      exactSince: new Date('2026-12-02T00:00:00Z'),
+      modifiedBy: s.owner,
+    },
+  })
   permisoAdminId = (
     await prisma.permissionSet.create({
       data: { venueId: modeloId, name: 'Back office', permissions: ['reports:read', 'staff:read'], createdBy: s.owner },
@@ -382,8 +394,10 @@ describe('duplicateVenue — qué copia', () => {
     const permisos = await Promise.all(
       [modeloId, nueva].map(venueId => prisma.venueRolePermission.findMany({ where: { venueId }, ...orden })),
     )
-    expect(permisos[1]).toHaveLength(1)
+    expect(permisos[1]).toHaveLength(2)
     expect(permisos[1].map(f => sinLlaves(f))).toEqual(permisos[0].map(f => sinLlaves(f)))
+    const exacta = permisos[1].find(f => f.role === 'MANAGER')
+    expect(exacta).toMatchObject({ exactPermissions: ['orders:read', 'menu:update'], exactSince: new Date('2026-12-02T00:00:00Z') })
   })
 
   it('no copia conexiones, suscripciones ni comisiones', async () => {

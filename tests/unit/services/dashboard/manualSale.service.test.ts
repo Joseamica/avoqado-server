@@ -58,6 +58,7 @@ jest.mock('@/services/dashboard/activity-log.service', () => ({
 
 import { createOneManualSale } from '@/services/dashboard/manualSale.service'
 import prisma from '@/utils/prismaClient'
+import AppError from '@/errors/AppError'
 import type { ManualSaleRowInput } from '@/schemas/dashboard/manualSale.schema'
 
 const prismaMock = prisma as jest.Mocked<typeof prisma>
@@ -286,6 +287,38 @@ describe('manualSale.service — createOneManualSale', () => {
 
     expect(result.ok).toBe(true)
     expect(prismaMock.$transaction as jest.Mock).toHaveBeenCalledTimes(2)
+  })
+
+  // hz:0b19f986:D6 (Codex r1) — el reloj de Prisma también corre durante el COMMIT: con un P2028 la venta PUEDE haber
+  // quedado guardada. No se reintenta (duplicaría o la contaría como omitida); la fila dice que no se pudo confirmar.
+  it.each([
+    'Transaction API error: Transaction already closed: A commit cannot be executed on an expired transaction.',
+    'Transaction API error: Unable to start a transaction in the given time.',
+  ])('does NOT retry a P2028 and says it could not confirm the sale: %s', async message => {
+    stubResolversHappy()
+    ;(prismaMock.$transaction as jest.Mock).mockRejectedValue(Object.assign(new Error(message), { code: 'P2028' }))
+
+    const result = await createOneManualSale(ORG_ID, ACTOR_STAFF_ID, baseRow, { requireLinkingNumber: false })
+
+    expect(result).toEqual({
+      ok: false,
+      error: 'La base tardó y no se pudo confirmar si se guardó',
+    })
+    expect(prismaMock.$transaction as jest.Mock).toHaveBeenCalledTimes(1)
+  })
+
+  // hz:0b19f986:D6 — la fila que no se crea dice POR QUÉ cuando el servidor lo sabe (un error operativo ya escrito para el
+  // operador, p. ej. la tienda con las ventas apagadas); lo inesperado sigue con el texto genérico, sin detalles internos.
+  it('returns the operator-facing reason of an operational error (e.g. store with sales disabled)', async () => {
+    stubResolversHappy()
+    ;(prismaMock.$transaction as jest.Mock).mockRejectedValue(
+      new AppError('La sucursal "Tienda Sur" no está habilitada para registrar ventas', 403, true, 'VENUE_SALES_DISABLED'),
+    )
+
+    const result = await createOneManualSale(ORG_ID, ACTOR_STAFF_ID, baseRow, { requireLinkingNumber: false })
+
+    expect(result).toEqual({ ok: false, error: 'La sucursal "Tienda Sur" no está habilitada para registrar ventas' })
+    expect(prismaMock.$transaction as jest.Mock).toHaveBeenCalledTimes(1)
   })
 
   it('does NOT retry a non-transient error (fails after a single attempt)', async () => {

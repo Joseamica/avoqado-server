@@ -5,7 +5,7 @@ import { AuthenticationError, ForbiddenError, BadRequestError } from '../../erro
 import { LoginDto, RequestPasswordResetDto, ResetPasswordDto } from '../../schemas/dashboard/auth.schema'
 import { StaffRole, InvitationStatus, AuthMethod } from '@prisma/client'
 import * as jwtService from '../../jwt.service'
-import { getEffectiveRolePermissions } from '../../lib/permissions'
+import { SELECT_FILA_DE_ROL, efectivosDeFilaParaLaSesionDelPanel } from '../../lib/permisosDelRol'
 import logger from '@/config/logger'
 import { esDuenoDeLaOrganizacion, getPrimaryOrganizationId } from '../staffOrganization.service'
 import { OPERATIONAL_VENUE_STATUSES } from '@/lib/venueStatus.constants'
@@ -513,11 +513,7 @@ export async function loginStaff(loginData: LoginDto, origin?: AccessOrigin) {
     where: {
       venueId: { in: venueIds },
     },
-    select: {
-      venueId: true,
-      role: true,
-      permissions: true,
-    },
+    select: { venueId: true, role: true, ...SELECT_FILA_DE_ROL },
   })
 
   // 7. Fetch role display names for all venues (batch for efficiency)
@@ -550,8 +546,9 @@ export async function loginStaff(loginData: LoginDto, origin?: AccessOrigin) {
         permissions = sv.permissionSet.permissions
       } else {
         // No permission set: use role-based resolution
+        // Por el lector único: una lista exacta se lee como es; una fila heredada, como siempre (ver la función).
         const customPerms = customRolePermissions.find(crp => crp.venueId === sv.venueId && crp.role === sv.role)
-        permissions = getEffectiveRolePermissions(sv.role, customPerms?.permissions as string[] | undefined)
+        permissions = efectivosDeFilaParaLaSesionDelPanel(sv.role, customPerms)
       }
 
       const venueDisplayNames = roleDisplayNamesByVenue.get(sv.venueId)

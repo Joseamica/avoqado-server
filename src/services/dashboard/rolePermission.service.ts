@@ -1,6 +1,6 @@
 import prisma from '../../utils/prismaClient'
-import { BadRequestError, ForbiddenError, NotFoundError } from '../../errors/AppError'
-import { StaffRole } from '@prisma/client'
+import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../errors/AppError'
+import { type Prisma, StaffRole } from '@prisma/client'
 import {
   DEFAULT_PERMISSIONS,
   canModifyRole,
@@ -9,11 +9,22 @@ import {
   ROLE_HIERARCHY,
   validatePermissionFormat,
   expandWildcards,
-  hasPermission,
-  getEffectiveRolePermissions,
 } from '../../lib/permissions'
 import logger from '@/config/logger'
+import {
+  ESCRITURA_DE_LISTA_EXACTA,
+  SELECT_FILA_DE_ROL,
+  SIN_PERMISOS,
+  candadoDelPuesto,
+  efectivosDeFila,
+  esListaExacta,
+  filaConcede,
+} from '../../lib/permisosDelRol'
 import { logAction } from './activity-log.service'
+
+/** El panel viejo (lista completa o «Restablecer» sin versión) no reescribe un puesto que ya es lista exacta. */
+const puestoConListaExacta = () =>
+  new ConflictError('Recarga la página: este puesto ya se guardó con la versión nueva de «Roles y permisos».', 'PUESTO_CON_LISTA_EXACTA')
 
 /**
  * Get custom role permissions for a specific role in a venue
@@ -96,7 +107,7 @@ export async function getAllRolePermissions(venueId: string) {
     //
     // `getEffectiveRolePermissions` es la MISMA función con la que el backend autoriza, así
     // que lo que se pinta es exactamente lo que el rol puede hacer — exclusiones incluidas.
-    const rawPermissions = getEffectiveRolePermissions(role, custom?.permissions ?? null, custom?.deniedPermissions ?? null)
+    const rawPermissions = efectivosDeFila(role, custom).filter(p => p !== SIN_PERMISOS)
 
     // Expand wildcards to individual permissions for frontend display
     const expandedPermissions = expandWildcards(rawPermissions)
@@ -111,6 +122,11 @@ export async function getAllRolePermissions(venueId: string) {
       modifiedBy: custom?.modifier || null,
       modifiedAt: custom?.updatedAt || null,
       staffCount: staffCountMap.get(role) || 0,
+      // «Permisos como Square» (hz:e255fb63:D3), campos nuevos y opcionales: un panel viejo los ignora.
+      listaExacta: esListaExacta(custom),
+      /** Lo que el editor manda de regreso para saber si otra persona cambió el puesto mientras lo editaba. */
+      version: custom ? custom.updatedAt.toISOString() : 'fabrica',
+      admiteCambios: ESCRITURA_DE_LISTA_EXACTA,
     }
   })
 }
@@ -159,6 +175,15 @@ export async function updateRolePermissions(
     )
   }
 
+  // 3a. «Permisos como Square» (hz:e255fb63:D3): si el puesto ya es lista exacta, el panel viejo recibe «Recarga» ANTES de que
+  // se revise lo que manda (Codex f1-r3 #2: antes podía salirle un 403 por `*:*` y un mensaje que no ayuda). Se vuelve a
+  // revisar bajo el candado al escribir.
+  const destino = await prisma.venueRolePermission.findUnique({
+    where: { venueId_role: { venueId, role } },
+    select: SELECT_FILA_DE_ROL,
+  })
+  if (esListaExacta(destino)) throw puestoConListaExacta()
+
   // 3b. Privilege-escalation guard: a modifier may not GRANT an elevated permission
   // they do not themselves hold. Scoped to the escalation-sensitive tier — the
   // global wildcard `*:*` and the `system:*` namespace that gates
@@ -173,14 +198,10 @@ export async function updateRolePermissions(
   // permiso retirado ya no es suyo y no lo puede otorgar (hermano del P1 #2 de Codex en B3b, el PIN que lo ignoraba).
   const modifierPermRow = await prisma.venueRolePermission.findUnique({
     where: { venueId_role: { venueId, role: modifierRole } },
-    select: { permissions: true, deniedPermissions: true },
+    select: SELECT_FILA_DE_ROL,
   })
-  const modifierCustomPerms = (modifierPermRow?.permissions as string[] | undefined) ?? null
-  const modifierDeniedPerms = (modifierPermRow?.deniedPermissions as string[] | undefined) ?? null
   const isEscalationSensitive = (p: string) => p === '*:*' || p.startsWith('system:')
-  const escalatedPermissions = permissions.filter(
-    p => isEscalationSensitive(p) && !hasPermission(modifierRole, modifierCustomPerms, p, modifierDeniedPerms),
-  )
+  const escalatedPermissions = permissions.filter(p => isEscalationSensitive(p) && !filaConcede(modifierRole, modifierPermRow, p))
   if (escalatedPermissions.length > 0) {
     throw new ForbiddenError(`No puedes otorgar permisos que tú no posees: ${escalatedPermissions.join(', ')}`)
   }
@@ -271,14 +292,28 @@ export async function updateRolePermissions(
   const defaultPermissions = DEFAULT_PERMISSIONS[role] || []
   const isSameAsDefault = permissions.length === defaultPermissions.length && permissions.every(p => defaultPermissions.includes(p))
 
+  // 🔴 «Permisos como Square» (hz:e255fb63:D3): el panel VIEJO escribe por aquí. Bajo el candado del puesto, y nunca sobre una
+  // fila que ya es lista exacta (la guardó el editor nuevo): la reescribiría con la regla vieja y el dueño perdería lo que vio.
+  const escribirComoAntes = <T>(escribir: (tx: Prisma.TransactionClient) => Promise<T>) =>
+    prisma.$transaction(async tx => {
+      await candadoDelPuesto(tx, venueId, role)
+      const actual = await tx.venueRolePermission.findUnique({ where: { venueId_role: { venueId, role } }, select: SELECT_FILA_DE_ROL })
+      if (esListaExacta(actual)) {
+        throw puestoConListaExacta()
+      }
+      return escribir(tx)
+    })
+
   // If same as default, delete custom permissions (revert to defaults)
   if (isSameAsDefault) {
-    await prisma.venueRolePermission.deleteMany({
-      where: {
-        venueId,
-        role,
-      },
-    })
+    await escribirComoAntes(tx =>
+      tx.venueRolePermission.deleteMany({
+        where: {
+          venueId,
+          role,
+        },
+      }),
+    )
 
     logAction({
       staffId: modifiedById,
@@ -302,36 +337,38 @@ export async function updateRolePermissions(
   }
 
   // 8. Upsert custom permissions
-  const rolePermission = await prisma.venueRolePermission.upsert({
-    where: {
-      venueId_role: {
-        venueId,
-        role,
-      },
-    },
-    create: {
-      venueId,
-      role,
-      permissions,
-      deniedPermissions,
-      modifiedBy: modifiedById,
-    },
-    update: {
-      permissions,
-      deniedPermissions,
-      modifiedBy: modifiedById,
-    },
-    include: {
-      modifier: {
-        select: {
-          id: true,
-          firstName: true,
-          lastName: true,
-          email: true,
+  const rolePermission = await escribirComoAntes(tx =>
+    tx.venueRolePermission.upsert({
+      where: {
+        venueId_role: {
+          venueId,
+          role,
         },
       },
-    },
-  })
+      create: {
+        venueId,
+        role,
+        permissions,
+        deniedPermissions,
+        modifiedBy: modifiedById,
+      },
+      update: {
+        permissions,
+        deniedPermissions,
+        modifiedBy: modifiedById,
+      },
+      include: {
+        modifier: {
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            email: true,
+          },
+        },
+      },
+    }),
+  )
 
   logAction({
     staffId: modifiedById,
@@ -366,12 +403,20 @@ export async function deleteRolePermissions(venueId: string, role: StaffRole, mo
     throw new ForbiddenError(`${modifierRole} cannot modify permissions for ${role}`)
   }
 
-  // Delete custom permissions
-  await prisma.venueRolePermission.deleteMany({
-    where: {
-      venueId,
-      role,
-    },
+  // Delete custom permissions — bajo el candado del puesto, como todo escritor (hz:e255fb63:D3). Este «Restablecer» no sabe
+  // qué versión vio el dueño: nunca borra una lista exacta (otra persona la guardó con el editor nuevo; Codex v6-r1 C1).
+  await prisma.$transaction(async tx => {
+    await candadoDelPuesto(tx, venueId, role)
+    const actual = await tx.venueRolePermission.findUnique({ where: { venueId_role: { venueId, role } }, select: SELECT_FILA_DE_ROL })
+    if (esListaExacta(actual)) {
+      throw puestoConListaExacta()
+    }
+    await tx.venueRolePermission.deleteMany({
+      where: {
+        venueId,
+        role,
+      },
+    })
   })
 
   logAction({
