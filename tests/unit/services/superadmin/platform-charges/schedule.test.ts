@@ -483,3 +483,43 @@ describe('platform-charges/schedule — nextDueDate, la columna «Próximo cobro
     expect(nextDueDate(frecuencia, ancla, HOY, pendiente, marcado)).toBe(esperado)
   })
 })
+
+// ══════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+describe('platform-charges/schedule — YEARLY, anual (NEW)', () => {
+  it.each<[string, string, string, string, string[]]>([
+    // [caso, ancla, desde, hasta, esperado]
+    ['el mismo día y mes cada año', '2026-12-15', '2026-01-01', '2029-12-31', ['2026-12-15', '2027-12-15', '2028-12-15', '2029-12-15']],
+    ['nunca antes del ancla', '2026-12-15', '2025-01-01', '2026-12-14', []],
+    ['un rango de 8 días (el del generador) sólo trae la fecha si cae ahí', '2025-12-10', '2026-12-03', '2026-12-10', ['2026-12-10']],
+    ['fuera de su mes no hay nada', '2025-12-10', '2026-01-01', '2026-11-30', []],
+    [
+      '29 de febrero: en año no bisiesto cae el 28, y vuelve al 29 en el bisiesto',
+      '2028-02-29',
+      '2028-01-01',
+      '2032-12-31',
+      ['2028-02-29', '2029-02-28', '2030-02-28', '2031-02-28', '2032-02-29'],
+    ],
+    ['los dos extremos son inclusivos', '2026-06-30', '2027-06-30', '2027-06-30', ['2027-06-30']],
+  ])('%s', (_caso, ancla, desde, hasta, esperado) => {
+    expect(occurrenceDatesBetween('YEARLY', ancla, desde, hasta)).toEqual(esperado)
+  })
+
+  it('rechaza un ancla que no es un día de calendario', () => {
+    expect(() => occurrenceDatesBetween('YEARLY', '2027-02-29', '2027-01-01', '2028-01-01')).toThrow(/Día de calendario inválido/)
+  })
+
+  it.each<[string, string, boolean]>([
+    ['2026-12-15', '2027-01-15', true],
+    ['2026-12-15', '2027-08-15', true],
+    ['2026-12-15', '2027-12-15', false],
+    ['2028-02-29', '2029-02-28', false],
+  ])('marcado el %s, ¿el %s es del mismo periodo? %s', (marcado, dia, esperado) => {
+    expect(isSamePeriodAsMarked('YEARLY', marcado, dia)).toBe(esperado)
+  })
+
+  it('Próximo cobro: el del año que entra cuando el de este año ya se pagó', () => {
+    expect(nextDueDate('YEARLY', '2025-12-01', '2026-12-03', null, '2026-12-01')).toBe('2027-12-01')
+    expect(nextDueDate('YEARLY', '2026-03-15', '2026-12-03', null, '2026-03-15')).toBe('2027-03-15')
+    expect(nextDueDate('YEARLY', '2026-03-15', '2026-12-03', '2027-03-15', '2026-03-15')).toBe('2027-03-15')
+  })
+})

@@ -254,7 +254,7 @@ function normalizeFields(input: Partial<ChargeInput>, requireAll: boolean, conce
   }
   if (given('frequency')) {
     if (!FREQUENCIES.has(input.frequency as string)) {
-      throw invalid('Elige la periodicidad del cobro: semanal, quincenal, mensual o de una sola vez')
+      throw invalid('Elige la periodicidad del cobro: semanal, quincenal, mensual, anual o de una sola vez')
     }
     out.frequency = input.frequency
   }
