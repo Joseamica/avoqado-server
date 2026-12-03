@@ -1,7 +1,7 @@
 {
   "pagina": "windows/personal/cambiar-de-usuario",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb",
+  "sourceRef": "e6e784f02cb513a3863df00231eebefc214471c0",
   "version": "2.25.41-escritorio",
   "pasos": [
     {
@@ -13,79 +13,79 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 1504,
+      "linea": 1527,
       "cita": "text = \"Cambiar usuario\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 1496,
+      "linea": 1519,
       "cita": ".clickable(onClick = onSwitchUser)"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/SwitchUserSheet.kt",
-      "linea": 49,
+      "linea": 68,
       "cita": "title = \"Cambiar usuario\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/SwitchUserSheet.kt",
-      "linea": 50,
+      "linea": 69,
       "cita": "description = \"Teclea tu PIN para tomar el aparato con tus permisos.\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/SwitchUserSheet.kt",
-      "linea": 90,
+      "linea": 102,
       "cita": "maxLength = 10,"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/SwitchUserSheet.kt",
-      "linea": 91,
+      "linea": 103,
       "cita": "minLength = 4,"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/SwitchUserSheet.kt",
-      "linea": 57,
+      "linea": 76,
       "cita": "text = \"Cambiar\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/SwitchUserSheet.kt",
-      "linea": 73,
+      "linea": 78,
       "cita": "enabled = pin.length in 4..10 && !isLoading,"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/auth/data/AuthRepository.kt",
-      "linea": 188,
+      "linea": 290,
       "cita": "// Reemplaza la sesión ENTERA: rol y permisos incluidos. Es lo que hace que el menú, los"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/auth/data/AuthRepository.kt",
-      "linea": 203,
+      "linea": 309,
       "cita": "venuePermissions = venue.permissions,"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 1262,
+      "linea": 1332,
       "cita": "onTabsShouldRefresh()"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 1524,
+      "linea": 1547,
       "cita": "text = \"Cerrar sesión\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 1516,
+      "linea": 1539,
       "cita": ".clickable(onClick = onLogout)"
     }
   ],

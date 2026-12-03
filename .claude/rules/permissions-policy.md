@@ -57,6 +57,8 @@ Run through this checklist in order. Don't ship without it.
    `PERMISSION_DEPENDENCIES`. It is shown in the role editor and toggled together with what needs it; never silent.
    (Until phase 6 of «Permisos como Square», `PERMISSION_DEPENDENCIES` still feeds the OLD calculation of legacy rows and factory
    roles: changing an existing entry changes what those roles can do today. Measure it with a production snapshot first.)
+   The map the role EDITOR will use is `DEPENDENCIAS_DEL_EDITOR` (`src/lib/dependenciasDelEditor.ts`, phase 2): a real new
+   dependency goes THERE too (no cycles, no pair a chain already gives; `tests/unit/lib/dependenciasDelEditor.test.ts`).
 4. **Backend gate** — use the _exact_ same string in `checkPermission('resource:action')`.
 5. **Frontend gate** — same string in `<PermissionGate permission="resource:action">` and `hasPermission('resource:action')` calls.
 6. **TPV gate** — same string in `permissionsRepository.hasPermission("resource:action")`.

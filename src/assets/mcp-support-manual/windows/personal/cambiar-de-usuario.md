@@ -6,7 +6,7 @@ category: personal
 task: cambiar-de-usuario
 requiredPermissions: []
 sourceRepo: avoqado-android
-sourceRef: c07a2bbebf453598963bf96f3208f66193dd5efb
+sourceRef: e6e784f02cb513a3863df00231eebefc214471c0
 keywords:
   - cambiar usuario
   - cambiar de cajero
@@ -14,6 +14,7 @@ keywords:
   - otro mesero
   - cerrar sesión
   - le cambié el rol
+  - se cerró la sesión
 ---
 
 ## Antes de empezar
@@ -31,6 +32,7 @@ Lo que se ve y se puede hacer en la computadora depende de quién entró. Cambia
 
 - Si aparece «PIN incorrecto», vuelve a teclearlo.
 - Si aparece «Demasiados intentos. Espera unos minutos o inicia sesión con tu contraseña.», espera o entra con correo y contraseña.
+- Si aparece «Esta sesión ya se cerró (por ejemplo, desde el panel). Vuelve a iniciar sesión.», el aparato se cerró desde el panel o en otro lado: entra con tu correo y tu contraseña.
 - Si aparece «Hay 1 operación sin enviar…» o «… operaciones sin enviar…», todavía no se puede cambiar de usuario. Ese número también cuenta operaciones que el servidor rechazó: ésas no se mandan solas, salen en *Operaciones por revisar* y las resuelve un gerente; no las repitas.
 
 ## Sin internet

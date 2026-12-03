@@ -955,18 +955,27 @@ export const dashboardLogoutController = async (req: Request, res: Response) => 
           // socket abierto vive aparte. Best-effort con su propio try: salir NO puede fallar
           // porque Postgres tropiece — lo peor que pasa entonces es que el token muera por
           // vencimiento, que es exactamente donde estábamos antes de este arreglo.
+          // hz:4e87da3e:D11: «en todos lados» sólo con una llave cuya sesión seguía VIVA al salir. Una llave ya revocada (robada
+          // y cerrada, aún sin vencer) no puede sacar a su dueño de todos sus aparatos. Sin `sid` (llave vieja), como siempre.
+          let sesionVivaAlSalir = !payload.sid
           if (payload.sid) {
             try {
               // hz:5e806e4b:D7: la lápida sólo si ESTA salida cerró la fila; si ya la había cerrado otro (un relevo),
               // conserva su motivo.
-              if ((await revokeSession(payload.sid, 'logout')) === 1) await invalidateSession(payload.sid, 'logout')
+              if ((await revokeSession(payload.sid, 'logout')) === 1) {
+                sesionVivaAlSalir = true
+                await invalidateSession(payload.sid, 'logout')
+              }
               socketManager.disconnectBySession(payload.sid)
             } catch (revokeError) {
               logger.error('[AUTH] 🚪 No se pudo revocar la sesión de este token al cerrar sesión', revokeError)
             }
           }
 
-          if (wantsAllDevices) {
+          if (wantsAllDevices && !sesionVivaAlSalir) {
+            logger.warn('[AUTH] 🚪 «Cerrar sesión en todos lados» con una llave cuya sesión ya estaba cerrada: no se cierra nada más')
+          }
+          if (wantsAllDevices && sesionVivaAlSalir) {
             try {
               // 🔴 El ORDEN importa y lo destapó un test: el corte principal es este
               // `revokeAllSessions` (`Staff.sessionsRevokedAt`), que es lo que de verdad mata el
