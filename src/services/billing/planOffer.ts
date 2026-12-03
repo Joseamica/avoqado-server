@@ -350,7 +350,14 @@ function problemasDeLasFunciones(entrada: PlanOfferInput, vigente: PlanOfferDefi
     const path = `${tier}.features`
     const lista = listas[tier]
     for (const code of new Set(lista.filter(c => !CODIGOS_EDITABLES.includes(c)))) {
-      problemas.push({ path, message: `Esta función no se puede poner en un plan: ${code}.` })
+      // Con su nombre y qué hacer: «Revisar y reintentar» del SUPERADMIN llega aquí con una pendiente que la trae (Codex r4).
+      const nombre = FEATURE_CATALOG.find(e => e.featureCode === code)?.name
+      problemas.push({
+        path,
+        message: nombre
+          ? `«${nombre}» no se puede poner en un plan: quítala o, si esta versión quedó a medias, descártala.`
+          : `Esta función no se puede poner en un plan: ${code}.`,
+      })
     }
     for (const code of new Set(lista.filter((c, i) => lista.indexOf(c) !== i))) {
       problemas.push({ path, message: `${code} está dos veces.` })

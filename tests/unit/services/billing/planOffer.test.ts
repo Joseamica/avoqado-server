@@ -527,7 +527,8 @@ describe('features en la entrada (Task 6)', () => {
       e.PRO.features = [...pro, 'BANKING_HUB']
       e.PREMIUM.features = [...premium, 'BANKING_HUB']
       const msgs = problemasDeLaOferta(e, sinElla).map(x => x.message)
-      expect(msgs).toContain('Esta función no se puede poner en un plan: BANKING_HUB.')
+      // Con su nombre y qué hacer: «Revisar y reintentar» del SUPERADMIN llega aquí con una pendiente que la trae (Codex r4).
+      expect(msgs).toContain('«Centro bancario» no se puede poner en un plan: quítala o, si esta versión quedó a medias, descártala.')
       expect(msgs).not.toContain(aviso)
     })
   })
