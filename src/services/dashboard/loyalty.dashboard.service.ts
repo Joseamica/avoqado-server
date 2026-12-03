@@ -175,11 +175,13 @@ export const MAX_IDS_QUE_DAN_SELLO = 200
  * deben contestar igual. Sólo valida (lee, nunca escribe). `leerConfigActual` se llama DESPUÉS de las revisiones que no la necesitan:
  * así un valor imposible no deja crear una configuración por defecto, y la vista previa del MCP pasa su lectura sin crear nada.
  * Devuelve la configuración leída y las listas sin repetidos (`delNegocio` compara la cuenta de ids contra la de filas).
+ * `db`: el guardado pasa su transacción y lee la configuración BAJO el candado (R2), así que lo que valida es lo que va a escribir.
  */
 export async function validarProgramaDeSellos<C extends ConfigDeSellosActual>(
   venueId: string,
   data: LoyaltyConfigUpdate,
   leerConfigActual: () => Promise<C>,
+  db: Prisma.TransactionClient = prisma,
 ): Promise<{ configActual: C; productosQueDanSello?: string[]; categoriasQueDanSello?: string[] }> {
   // Estos campos deciden CUÁNTO SE REGALA, así que se validan aquí y no sólo en la
   // pantalla: el MCP y cualquier cliente futuro entran por este mismo camino.
@@ -245,7 +247,7 @@ export async function validarProgramaDeSellos<C extends ConfigDeSellosActual>(
   // Aislamiento: el producto del premio tiene que ser de ESTE negocio. Sin esto, un id
   // de otro venue se guardaría sin ruido y el premio apuntaría fuera del catálogo.
   if (productoDelPremioNuevo) {
-    const producto = await prisma.product.findFirst({
+    const producto = await db.product.findFirst({
       where: { id: productoDelPremioNuevo, venueId },
       select: { id: true, deletedAt: true, soldByWeight: true },
     })
@@ -289,22 +291,37 @@ export async function validarProgramaDeSellos<C extends ConfigDeSellosActual>(
     ]),
   ]
   if (productosAgregados.length || categoriasAComprobar.length) {
-    await delNegocio(prisma, venueId, productosAgregados, categoriasAComprobar)
+    await delNegocio(db, venueId, productosAgregados, categoriasAComprobar)
     if (
       categoriaDelPremioNueva &&
-      (await prisma.menuCategory.count({ where: { venueId, id: categoriaDelPremioNueva, deletedAt: { not: null } } })) > 0
+      (await db.menuCategory.count({ where: { venueId, id: categoriaDelPremioNueva, deletedAt: { not: null } } })) > 0
     ) {
       throw new BadRequestError('Esa categoría ya no existe: elige otra')
     }
     if (
       categoriasAComprobar.length &&
-      (await prisma.menuCategory.count({ where: { venueId, id: { in: categoriasAComprobar }, deletedAt: { not: null } } })) > 0
+      (await db.menuCategory.count({ where: { venueId, id: { in: categoriasAComprobar }, deletedAt: { not: null } } })) > 0
     ) {
       throw new BadRequestError('Una de las categorías elegidas ya fue borrada')
     }
   }
 
   return { configActual, productosQueDanSello, categoriasQueDanSello }
+}
+
+type FilaBloqueada = ConfigDeSellosActual & { active: boolean; pointsExpireDays: number | null }
+
+/**
+ * Ronda 3 · R2: la configuración bajo el candado. La crea si falta (con la transacción, después de las revisiones que no la necesitan) y
+ * la vuelve a leer con `FOR UPDATE`: es lo que el guardado valida y sobre lo que escribe.
+ */
+async function leerConfigBloqueada(tx: Prisma.TransactionClient, venueId: string): Promise<FilaBloqueada> {
+  const creada = await getOrCreateLoyaltyConfig(venueId, tx)
+  const filas = await tx.$queryRaw<FilaBloqueada[]>`
+    SELECT active, "pointsExpireDays", "stampsEnabled", "stampRewardType", "stampRewardValue", "stampRewardProductId",
+      "stampRewardCategoryId", "stampEarnProductIds", "stampEarnCategoryIds"
+    FROM "LoyaltyConfig" WHERE "venueId" = ${venueId} FOR UPDATE`
+  return filas?.[0] ?? creada
 }
 
 /**
@@ -341,45 +358,32 @@ export async function updateLoyaltyConfig(
   }
 
   // ── Programa de sellos ───────────────────────────────────────────────────
-  const { configActual, productosQueDanSello, categoriasQueDanSello } = await validarProgramaDeSellos(venueId, data, () =>
-    getOrCreateLoyaltyConfig(venueId),
-  )
-
-  // La foto de los productos que HOY están en esas categorías: una venta sin red de un producto que cambió de categoría antes de
-  // sincronizar sigue calificando (la misma idea y el mismo tope de 5,000 que las promociones de lealtad).
-  const fotoDeCategorias =
-    categoriasQueDanSello !== undefined ? await productosDeCategorias(prisma, venueId, categoriasQueDanSello) : undefined
-  const aGuardar = {
-    ...data,
-    ...(productosQueDanSello !== undefined ? { stampEarnProductIds: productosQueDanSello } : {}),
-    ...(categoriasQueDanSello !== undefined
-      ? { stampEarnCategoryIds: categoriasQueDanSello, stampEarnCategoryProductIds: fotoDeCategorias ?? [] }
-      : {}),
-  }
-
+  // Ronda 3 · R2 (Codex código r2): TODO se valida con la fila leída BAJO el candado (`FOR UPDATE`) y con el mismo validador que la vista
+  // previa del MCP: «¿cambió el id?», la exclusión, el premio completo y los ids nuevos. Validado con la fila de antes del candado, un
+  // guardado que reenviaba el premio viejo archivado lo restauraba sobre el que otro acababa de poner, o prendía los sellos sin pieza.
   // D27: el reloj del vencimiento (`pointsExpireSince`) arranca HOY cuando el vencimiento queda prendido y antes no lo estaba (prender la
   // expiración o reactivar el programa) o cuando se acortan los días: nadie pierde puntos de golpe por un cambio de configuración. Se decide
   // con la fila tomada (Codex r1 #3): dos guardados cruzados no se saltan el arranque leyendo un estado viejo.
   const config = await withDeadlockRetry(
     async tx => {
-      const filas = await tx.$queryRaw<
-        Array<{
-          active: boolean
-          pointsExpireDays: number | null
-          stampRewardProductId: string | null
-          stampRewardCategoryId: string | null
-        }>
-      >`
-        SELECT active, "pointsExpireDays", "stampRewardProductId", "stampRewardCategoryId"
-        FROM "LoyaltyConfig" WHERE "venueId" = ${venueId} FOR UPDATE`
-      const antes = filas?.[0] ?? configActual
-      // Codex código r1 · H3: la exclusión del premio se vuelve a validar con la fila BLOQUEADA. Validada sólo antes del candado, dos
-      // guardados a la vez (uno pone el producto, otro la categoría) pasaban los dos y el premio quedaba con ambos.
-      const productoFinal = data.stampRewardProductId !== undefined ? data.stampRewardProductId : antes.stampRewardProductId
-      const categoriaFinal = data.stampRewardCategoryId !== undefined ? data.stampRewardCategoryId : antes.stampRewardCategoryId
-      if ((data.stampRewardProductId !== undefined || data.stampRewardCategoryId !== undefined) && productoFinal && categoriaFinal) {
-        throw new BadRequestError('Elige un producto o una categoría, no los dos')
+      const {
+        configActual: antes,
+        productosQueDanSello,
+        categoriasQueDanSello,
+      } = await validarProgramaDeSellos(venueId, data, () => leerConfigBloqueada(tx, venueId), tx)
+
+      // La foto de los productos que HOY están en esas categorías: una venta sin red de un producto que cambió de categoría antes de
+      // sincronizar sigue calificando (la misma idea y el mismo tope de 5,000 que las promociones de lealtad).
+      const fotoDeCategorias =
+        categoriasQueDanSello !== undefined ? await productosDeCategorias(tx, venueId, categoriasQueDanSello) : undefined
+      const aGuardar = {
+        ...data,
+        ...(productosQueDanSello !== undefined ? { stampEarnProductIds: productosQueDanSello } : {}),
+        ...(categoriasQueDanSello !== undefined
+          ? { stampEarnCategoryIds: categoriasQueDanSello, stampEarnCategoryProductIds: fotoDeCategorias ?? [] }
+          : {}),
       }
+
       const venciaAntes = antes.active && (antes.pointsExpireDays ?? 0) > 0
       const dias = data.pointsExpireDays !== undefined ? data.pointsExpireDays : antes.pointsExpireDays
       const venceDespues = (data.active ?? antes.active) && (dias ?? 0) > 0

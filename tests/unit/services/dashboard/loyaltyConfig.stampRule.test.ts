@@ -333,6 +333,8 @@ describe('H3 · producto y categoría a la vez por dos guardados simultáneos', 
 describe('Ronda 2 · reenviar el premio ya guardado que después se archivó', () => {
   beforeEach(() => {
     jest.clearAllMocks()
+    // Desde R2 se valida con la fila bloqueada: sin una distinta, es la misma que la leída (no la que dejó la prueba de H3).
+    prismaMock.$queryRaw.mockResolvedValue(undefined as never)
     prismaMock.loyaltyConfig.update.mockImplementation((async ({ data }: any) => cfg(data)) as never)
     prismaMock.product.findMany.mockResolvedValue([] as never)
     prismaMock.product.findFirst.mockResolvedValue({ id: 'x', deletedAt: new Date('2026-11-01'), soldByWeight: false } as never)
@@ -424,5 +426,67 @@ describe('Ronda 3 · R1 · un id viejo de «qué da sello» no impide guardar ni
       'Algún producto no existe o no es de este negocio',
     )
     expect(prismaMock.loyaltyConfig.update).not.toHaveBeenCalled()
+  })
+})
+
+/**
+ * Ronda 3 · R2 de Codex código r2 (hz:ca384958:D2): «¿cambió el id?» y el estado final (premio completo, exclusión, ids nuevos) se
+ * deciden con la fila leída BAJO el candado (`FOR UPDATE`), con el mismo validador. Con la fila de antes, un guardado que reenvía el
+ * premio viejo archivado lo restauraba sobre el que otro acababa de poner, o prendía los sellos sin pieza.
+ */
+describe('Ronda 3 · R2 · guardados simultáneos: se valida con la fila bloqueada', () => {
+  const filaBloqueada = (o: Record<string, unknown>) =>
+    prismaMock.$queryRaw.mockResolvedValue([
+      {
+        active: true,
+        pointsExpireDays: null,
+        stampsEnabled: false,
+        stampRewardType: 'FREE_PRODUCT',
+        stampRewardValue: null,
+        stampRewardProductId: null,
+        stampRewardCategoryId: null,
+        stampEarnProductIds: [],
+        stampEarnCategoryIds: [],
+        ...o,
+      },
+    ] as never)
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    prismaMock.loyaltyConfig.update.mockImplementation((async ({ data }: any) => cfg(data)) as never)
+    prismaMock.product.findMany.mockResolvedValue([] as never)
+    catalogoSano()
+  })
+
+  it('🔴 la fila bloqueada ya trae otro premio y el cuerpo reenvía el viejo archivado ⇒ 400', async () => {
+    // Antes del candado, el premio guardado era el viejo (reenviarlo «sin cambios» pasaba); bajo el candado, otro guardado ya puso uno nuevo.
+    prismaMock.loyaltyConfig.findUnique.mockResolvedValue(cfg({ stampsEnabled: true, stampRewardProductId: 'p-viejo' }))
+    filaBloqueada({ stampsEnabled: true, stampRewardProductId: 'p-nuevo' })
+    prismaMock.product.findFirst.mockResolvedValue({ id: 'p-viejo', deletedAt: new Date('2026-11-01'), soldByWeight: false } as never)
+
+    await expect(updateLoyaltyConfig('v1', { stampRewardProductId: 'p-viejo', stampRewardCategoryId: null })).rejects.toThrow(
+      new BadRequestError('Ese producto ya no se vende: elige otro'),
+    )
+    expect(prismaMock.loyaltyConfig.update).not.toHaveBeenCalled()
+  })
+
+  it('🔴 la fila bloqueada quedó sin pieza y el cuerpo prende ⇒ 400 «Elige qué se regala»', async () => {
+    // Antes del candado tenía su producto; bajo el candado, otro guardado (con la tarjeta apagada) quitó la pieza.
+    prismaMock.loyaltyConfig.findUnique.mockResolvedValue(cfg({ stampsEnabled: false, stampRewardProductId: 'p1' }))
+    filaBloqueada({ stampsEnabled: false, stampRewardProductId: null })
+
+    await expect(updateLoyaltyConfig('v1', { stampsEnabled: true, stampRewardCategoryId: null })).rejects.toThrow(
+      new BadRequestError('Elige qué se regala'),
+    )
+    expect(prismaMock.loyaltyConfig.update).not.toHaveBeenCalled()
+  })
+
+  it('con la fila bloqueada igual a la leída, reenviar el mismo premio archivado sigue guardando', async () => {
+    prismaMock.loyaltyConfig.findUnique.mockResolvedValue(cfg({ stampsEnabled: true, stampRewardProductId: 'p-viejo' }))
+    filaBloqueada({ stampsEnabled: true, stampRewardProductId: 'p-viejo' })
+    prismaMock.product.findFirst.mockResolvedValue({ id: 'p-viejo', deletedAt: new Date('2026-11-01'), soldByWeight: false } as never)
+
+    await updateLoyaltyConfig('v1', { stampRewardProductId: 'p-viejo', stampRewardCategoryId: null })
+    expect(prismaMock.loyaltyConfig.update).toHaveBeenCalledTimes(1)
   })
 })
