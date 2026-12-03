@@ -89,7 +89,10 @@ describe('qué da sello y qué se regala (configuración)', () => {
   it('rechaza una categoría borrada', async () => {
     prismaMock.menuCategory.count.mockImplementation((async ({ where }: any) => (where.deletedAt ? 1 : where.id.in.length)) as never)
     await expect(updateLoyaltyConfig('v1', { stampEarnCategoryIds: ['c-borrada'] })).rejects.toThrow('ya fue borrada')
-    await expect(updateLoyaltyConfig('v1', { stampRewardCategoryId: 'c-borrada' })).rejects.toThrow('ya fue borrada')
+    // H1 (Codex código r1): la categoría del PREMIO dice qué hacer.
+    await expect(updateLoyaltyConfig('v1', { stampRewardCategoryId: 'c-borrada' })).rejects.toThrow(
+      'Esa categoría ya no existe: elige otra',
+    )
     expect(prismaMock.loyaltyConfig.update).not.toHaveBeenCalled()
   })
 
@@ -240,5 +243,49 @@ describe('qué da sello y qué se regala (configuración)', () => {
       expect.objectContaining({ data: { stampRewardCategoryId: null, stampRewardProductId: null } }),
     )
     expect(prismaMock.product.findFirst).not.toHaveBeenCalled() // no busca un producto «»
+  })
+})
+
+/**
+ * Codex código r1 · H1 (hz:ca384958:D2): un premio configurado nunca vuelve a «lo más caro». Al guardar, no se acepta como premio lo que
+ * nunca podría ser la pieza: un producto archivado, uno que se vende por peso o una categoría borrada.
+ */
+describe('H1 · el premio no acepta lo que ya no se vende', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+    prismaMock.loyaltyConfig.findUnique.mockResolvedValue(cfg({ stampsEnabled: true }))
+    prismaMock.loyaltyConfig.update.mockImplementation((async ({ data }: any) => cfg(data)) as never)
+    prismaMock.product.findMany.mockResolvedValue([] as never)
+    catalogoSano()
+  })
+
+  it('un producto archivado ⇒ 400 «Ese producto ya no se vende: elige otro», sin guardar', async () => {
+    prismaMock.product.findFirst.mockResolvedValue({ id: 'p-archivado', deletedAt: new Date(), soldByWeight: false } as never)
+    await expect(updateLoyaltyConfig('v1', { stampRewardProductId: 'p-archivado' })).rejects.toThrow(
+      new BadRequestError('Ese producto ya no se vende: elige otro'),
+    )
+    expect(prismaMock.loyaltyConfig.update).not.toHaveBeenCalled()
+  })
+
+  it('un producto que se vende por peso ⇒ 400, sin guardar (nunca sería la pieza)', async () => {
+    prismaMock.product.findFirst.mockResolvedValue({ id: 'p-jamon', deletedAt: null, soldByWeight: true } as never)
+    await expect(updateLoyaltyConfig('v1', { stampRewardProductId: 'p-jamon' })).rejects.toThrow(
+      new BadRequestError('Ese producto se vende por peso y no se puede regalar: elige otro'),
+    )
+    expect(prismaMock.loyaltyConfig.update).not.toHaveBeenCalled()
+  })
+
+  it('un producto vivo y por pieza se guarda', async () => {
+    prismaMock.product.findFirst.mockResolvedValue({ id: 'p-cafe', deletedAt: null, soldByWeight: false } as never)
+    await updateLoyaltyConfig('v1', { stampRewardProductId: 'p-cafe' })
+    expect(prismaMock.loyaltyConfig.update).toHaveBeenCalledTimes(1)
+  })
+
+  it('una categoría borrada como premio ⇒ 400 «Esa categoría ya no existe: elige otra»', async () => {
+    prismaMock.menuCategory.count.mockImplementation((async ({ where }: any) => (where.deletedAt ? 1 : 1)) as never)
+    await expect(updateLoyaltyConfig('v1', { stampRewardCategoryId: 'c-borrada' })).rejects.toThrow(
+      new BadRequestError('Esa categoría ya no existe: elige otra'),
+    )
+    expect(prismaMock.loyaltyConfig.update).not.toHaveBeenCalled()
   })
 })

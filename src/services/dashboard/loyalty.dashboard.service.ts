@@ -177,11 +177,15 @@ export async function validarProgramaDeSellos<C extends ConfigDeSellosActual>(
   if (data.stampRewardProductId) {
     const producto = await prisma.product.findFirst({
       where: { id: data.stampRewardProductId, venueId },
-      select: { id: true },
+      select: { id: true, deletedAt: true, soldByWeight: true },
     })
     if (!producto) {
       throw new BadRequestError('El producto del premio no pertenece a este negocio')
     }
+    // Codex código r1 · H1: lo que nunca podría ser la pieza del canje no se acepta como premio (archivado = `deletedAt`; por peso,
+    // el canje no regala líneas por peso). Sólo lo que se elige ahora: lo ya guardado lo congela el premio al nacer, aunque se archive.
+    if (producto.deletedAt) throw new BadRequestError('Ese producto ya no se vende: elige otro')
+    if (producto.soldByWeight) throw new BadRequestError('Ese producto se vende por peso y no se puede regalar: elige otro')
   }
 
   // ── Qué da sello y qué se regala (tarjeta de sellos, fase 1) ──────────────
@@ -208,6 +212,12 @@ export async function validarProgramaDeSellos<C extends ConfigDeSellosActual>(
   ]
   if (productosQueDanSello?.length || categoriasAComprobar.length) {
     await delNegocio(prisma, venueId, productosQueDanSello ?? [], categoriasAComprobar)
+    if (
+      data.stampRewardCategoryId &&
+      (await prisma.menuCategory.count({ where: { venueId, id: data.stampRewardCategoryId, deletedAt: { not: null } } })) > 0
+    ) {
+      throw new BadRequestError('Esa categoría ya no existe: elige otra')
+    }
     if (
       categoriasAComprobar.length &&
       (await prisma.menuCategory.count({ where: { venueId, id: { in: categoriasAComprobar }, deletedAt: { not: null } } })) > 0

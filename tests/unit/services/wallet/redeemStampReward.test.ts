@@ -596,3 +596,30 @@ describe('H2 · el canje exige el monto que la caja calculó (descuentoEsperado)
     expect(prismaMock.stampReward.updateMany).not.toHaveBeenCalled()
   })
 })
+
+/** Codex código r1 · H1: un premio que nació con un producto ya archivado espera su pieza; nunca regala «lo más caro». */
+describe('H1 · el premio de un producto archivado espera su pieza', () => {
+  const tx = prismaMock as any
+
+  it('sin la pieza: «Agrega {nombre}…», no se quema y queda pendiente', async () => {
+    jest.clearAllMocks()
+    prismaMock.$queryRaw.mockResolvedValue([{ id: 'o1' }])
+    prismaMock.order.findFirst.mockResolvedValue(ORDEN as any)
+    prismaMock.orderDiscount.findMany.mockResolvedValue([])
+    prismaMock.orderItem.findMany.mockResolvedValue([
+      { id: 'oi-pan', productId: 'p-pan', product: { categoryId: 'c' }, unitPrice: 90, quantity: 1, weightQuantity: null, total: 90 },
+    ] as any)
+    prismaMock.stampReward.findFirst.mockResolvedValue({
+      ...PREMIO_MONTO,
+      rewardType: 'FREE_PRODUCT',
+      rewardValue: null,
+      parts: [{ tipo: 'PRODUCTO', productId: 'p-archivado', nombre: 'Café de olla' }],
+    } as any)
+
+    await expect(canjearPremioEnTx(tx, 'v1', 'o1', 'rw1', { calculo: 'PARTES' })).rejects.toMatchObject({
+      code: 'STAMP_REWARD_MISSING_PARTS',
+      message: 'Agrega Café de olla para usar el premio',
+    })
+    expect(prismaMock.stampReward.updateMany).not.toHaveBeenCalled()
+  })
+})

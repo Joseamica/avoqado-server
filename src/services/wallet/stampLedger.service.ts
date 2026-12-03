@@ -312,9 +312,12 @@ async function completarCartilla(
 /**
  * Tarjeta de sellos, fase 1 (spec 2026-12-02 §5.2): la parte que congela un premio al nacer. Con «Un producto gratis», el producto
  * (con su nombre) o la categoría (con su nombre y la foto de sus productos, tope 5,000); con los dos (una carrera al guardar), gana el
- * producto. `null` = el premio de siempre («lo más caro»): otro tipo de premio, nada elegido, o lo elegido ya no existe (borrado):
- * en ese caso se avisa en el log y nunca se lanza, porque corre dentro de la transacción del sello. La reusa la migración de los
- * premios pendientes.
+ * producto. `null` = el premio genuinamente genérico («lo más caro»): otro tipo de premio o nada elegido.
+ *
+ * 🔴 Codex código r1 · H1: lo elegido se congela AUNQUE se haya archivado (o borrado su categoría) después de guardarlo: su id, su
+ * nombre y, de la categoría, lo que tenga al nacer (aunque quede vacío). Volver a «lo más caro» regalaría algo que el dueño no eligió;
+ * así el canje dice «Agrega {nombre}…» y el premio espera. Sin la fila (los productos sólo se archivan, nunca se borran) se congela con
+ * la etiqueta del programa. La reusa la migración de los premios pendientes.
  */
 export async function partesDeLaConfigEnTx(
   tx: Prisma.TransactionClient,
@@ -322,27 +325,24 @@ export async function partesDeLaConfigEnTx(
   config: StampConfigView,
 ): Promise<ParteDelPremio[] | null> {
   if (config.stampRewardType !== 'FREE_PRODUCT') return null
+  // `leerPartes` exige un nombre: sin él, el premio entero sería ilegible.
+  const nombreDeRespaldo = config.stampRewardLabel?.trim() || 'el producto del premio'
   const productId = config.stampRewardProductId
   if (productId) {
-    const producto = await tx.product.findFirst({ where: { id: productId, venueId, deletedAt: null }, select: { name: true } })
-    if (producto) return [{ tipo: 'PRODUCTO', productId, nombre: producto.name }]
-    logger.warn('Premio de sellos: el producto del premio ya no existe; el premio nace sin parte (lo más caro)', {
-      venueId,
-      stampRewardProductId: productId,
-    })
-    return null
+    const producto = await tx.product.findFirst({ where: { id: productId, venueId }, select: { name: true } })
+    return [{ tipo: 'PRODUCTO', productId, nombre: producto?.name || nombreDeRespaldo }]
   }
   const categoryId = config.stampRewardCategoryId
   if (!categoryId) return null
-  const categoria = await tx.menuCategory.findFirst({ where: { id: categoryId, venueId, deletedAt: null }, select: { name: true } })
-  if (!categoria) {
-    logger.warn('Premio de sellos: la categoría del premio ya no existe; el premio nace sin parte (lo más caro)', {
-      venueId,
-      stampRewardCategoryId: categoryId,
-    })
-    return null
-  }
-  return [{ tipo: 'CATEGORIA', categoryId, nombre: categoria.name, productIds: await productosDeCategorias(tx, venueId, [categoryId]) }]
+  const categoria = await tx.menuCategory.findFirst({ where: { id: categoryId, venueId }, select: { name: true } })
+  return [
+    {
+      tipo: 'CATEGORIA',
+      categoryId,
+      nombre: categoria?.name || nombreDeRespaldo,
+      productIds: await productosDeCategorias(tx, venueId, [categoryId]),
+    },
+  ]
 }
 
 /**
