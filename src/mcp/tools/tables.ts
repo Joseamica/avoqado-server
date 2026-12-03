@@ -5,7 +5,7 @@ import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
 import { personSearchWhere } from '../personSearch'
 import { text } from '../respond'
-import { auditMcpWrite } from '../audit'
+import { auditMcpWrite, mcpProvenance } from '../audit'
 import { TableStatus } from '@prisma/client'
 import AppError from '@/errors/AppError'
 import { ORDER_LOCK_WAIT_BUDGET } from '@/services/shared/paymentShiftClaim'
@@ -254,8 +254,13 @@ export function registerTableTools(server: McpServer, scope: McpScope) {
       guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
       guard.requirePermission('tables:configure', venueId) // write gate (same name as the dashboard route)
       try {
-        // El servicio es el único escritor y deja su fila en ActivityLog con el autor (la persona conectada).
-        const tableTimeColors = await setTableTimeColors(venueId, { enabled, orangeMinutes, redMinutes, revision }, scope.staffId)
+        // El servicio es el único escritor y deja UNA fila en ActivityLog con el autor y la procedencia MCP (sin auditMcpWrite).
+        const tableTimeColors = await setTableTimeColors(
+          venueId,
+          { enabled, orangeMinutes, redMinutes, revision },
+          scope.staffId,
+          await mcpProvenance(scope),
+        )
         return text({ ok: true, tableTimeColors })
       } catch (err) {
         if (err instanceof AppError && err.statusCode === 409) {

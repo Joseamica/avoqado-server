@@ -90,8 +90,16 @@ async function guardar(venueId: string, input: TableTimeColors): Promise<TableTi
   }
 }
 
-/** Guarda y deja rastro en ActivityLog (crear, actualizar y el reintento por carrera); un 400/409 no deja nada. */
-export async function setTableTimeColors(venueId: string, input: TableTimeColors, staffId?: string): Promise<TableTimeColors> {
+/**
+ * Guarda y deja rastro en ActivityLog (crear, actualizar y el reintento por carrera); un 400/409 no deja nada.
+ * `procedencia` (p. ej. la del MCP: `source` y la app) va al final de los datos de esa MISMA fila.
+ */
+export async function setTableTimeColors(
+  venueId: string,
+  input: TableTimeColors,
+  staffId?: string,
+  procedencia?: Record<string, string>,
+): Promise<TableTimeColors> {
   const saved = await guardar(venueId, input)
   void logAction({
     staffId: staffId ?? null,
@@ -99,7 +107,13 @@ export async function setTableTimeColors(venueId: string, input: TableTimeColors
     action: 'TABLE_TIME_COLORS_UPDATED',
     entity: 'VenueSettings',
     entityId: venueId,
-    data: { enabled: saved.enabled, orangeMinutes: saved.orangeMinutes, redMinutes: saved.redMinutes, revision: saved.revision },
+    data: {
+      enabled: saved.enabled,
+      orangeMinutes: saved.orangeMinutes,
+      redMinutes: saved.redMinutes,
+      revision: saved.revision,
+      ...procedencia,
+    },
   })
   return saved
 }

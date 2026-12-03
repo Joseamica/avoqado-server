@@ -103,7 +103,12 @@ describe('set_table_time_colors', () => {
     expect(out).toMatchObject({ ok: true, tableTimeColors: { enabled: false, orangeMinutes: 45, redMinutes: 90, revision: 2 } })
     expect(mockUpdateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { venueId: 'v1', tableTimeColorsRevision: 1 } }))
     expect(mockLogAction).toHaveBeenCalledWith(
-      expect.objectContaining({ staffId: 's1', action: 'TABLE_TIME_COLORS_UPDATED', venueId: 'v1' }),
+      expect.objectContaining({
+        staffId: 's1',
+        action: 'TABLE_TIME_COLORS_UPDATED',
+        venueId: 'v1',
+        data: expect.objectContaining({ source: 'customer-mcp' }),
+      }),
     )
   })
 
