@@ -116,15 +116,18 @@ export interface LoDeDespues {
   despues: Prisma.Decimal
   /** Cuántos movimientos fueron. */
   movimientos: number
+  /**
+   * Σ de TODO lo que cambió el saldo después de contar, también los ajustes de otros conteos y del espejo de Shopify. El
+   * ajuste usa `despues`; `todo` sólo dice lo que había A LA HORA DE CONTAR (`actual − todo`), para el esperado de la línea.
+   */
+  todo: Prisma.Decimal
 }
 
-function leer(rows: Array<{ despues: unknown; movimientos: unknown }> | undefined): LoDeDespues {
+function leer(rows: Array<{ despues: unknown; movimientos: unknown; todo?: unknown }> | undefined): LoDeDespues {
   const r = rows?.[0]
-  const despues = r?.despues
-  return {
-    despues: new Prisma.Decimal(despues === null || despues === undefined ? 0 : String(despues)),
-    movimientos: Number(r?.movimientos ?? 0) || 0,
-  }
+  const decimal = (v: unknown) => (v === null || v === undefined ? null : new Prisma.Decimal(String(v)))
+  const despues = decimal(r?.despues) ?? new Prisma.Decimal(0)
+  return { despues, movimientos: Number(r?.movimientos ?? 0) || 0, todo: decimal(r?.todo) ?? despues }
 }
 
 /**
@@ -134,15 +137,16 @@ function leer(rows: Array<{ despues: unknown; movimientos: unknown }> | undefine
  * producto se quedan como siempre (gana el último que confirma).
  */
 export async function loDeDespuesDelProducto(tx: Tx, inventoryId: string, contadoEn: Date): Promise<LoDeDespues> {
-  const rows = await tx.$queryRaw<Array<{ despues: unknown; movimientos: unknown }>>`
-    SELECT COALESCE(SUM(${CAMBIO}), 0)::text AS despues, COUNT(*)::int AS movimientos
+  const rows = await tx.$queryRaw<Array<{ despues: unknown; movimientos: unknown; todo: unknown }>>`
+    SELECT COALESCE(SUM(${CAMBIO}) FILTER (WHERE ${NO_CUENTA}), 0)::text AS despues,
+           (COUNT(*) FILTER (WHERE ${NO_CUENTA}))::int AS movimientos,
+           COALESCE(SUM(${CAMBIO}), 0)::text AS todo
       FROM "InventoryMovement" m
       LEFT JOIN "InventoryPostingLine" pl ON pl.id = m."postingLineId"
       LEFT JOIN "InventoryPosting" p ON p.id = pl."postingId"
       ${PAGO_DE_LA_VENTA}
       LEFT JOIN "InventoryWasteReport" w ON w.id = m."wasteReportId"
      WHERE m."inventoryId" = ${inventoryId}
-       AND ${NO_CUENTA}
        AND m."createdAt" > ${utcTs(contadoEn)}
        AND ${HORA_EFECTIVA} > ${utcTs(contadoEn)}`
   return leer(rows)
@@ -150,8 +154,10 @@ export async function loDeDespuesDelProducto(tx: Tx, inventoryId: string, contad
 
 /** Igual que {@link loDeDespuesDelProducto}, para un INSUMO (con el `RawMaterial` ya bloqueado). */
 export async function loDeDespuesDelInsumo(tx: Tx, venueId: string, rawMaterialId: string, contadoEn: Date): Promise<LoDeDespues> {
-  const rows = await tx.$queryRaw<Array<{ despues: unknown; movimientos: unknown }>>`
-    SELECT COALESCE(SUM(${CAMBIO}), 0)::text AS despues, COUNT(*)::int AS movimientos
+  const rows = await tx.$queryRaw<Array<{ despues: unknown; movimientos: unknown; todo: unknown }>>`
+    SELECT COALESCE(SUM(${CAMBIO}) FILTER (WHERE ${NO_CUENTA}), 0)::text AS despues,
+           (COUNT(*) FILTER (WHERE ${NO_CUENTA}))::int AS movimientos,
+           COALESCE(SUM(${CAMBIO}), 0)::text AS todo
       FROM "RawMaterialMovement" m
       LEFT JOIN "InventoryPostingLine" pl ON pl.id = m."postingLineId"
       LEFT JOIN "InventoryPosting" p ON p.id = pl."postingId"
@@ -159,7 +165,6 @@ export async function loDeDespuesDelInsumo(tx: Tx, venueId: string, rawMaterialI
       LEFT JOIN "InventoryWasteReport" w ON w.id = m."wasteReportId"
      WHERE m."rawMaterialId" = ${rawMaterialId}
        AND m."venueId" = ${venueId}
-       AND ${NO_CUENTA}
        AND m."createdAt" > ${utcTs(contadoEn)}
        AND ${HORA_EFECTIVA} > ${utcTs(contadoEn)}`
   return leer(rows)
@@ -168,7 +173,8 @@ export async function loDeDespuesDelInsumo(tx: Tx, venueId: string, rawMaterialI
 /**
  * Para un conteo COMPLETO de miles de líneas (Codex r2-B5): UNA consulta por tanda dice qué artículos tienen algún
  * movimiento después de su hora de contar, y sólo esos pagan la consulta exacta bajo candado. Un movimiento que llega
- * entre esta lectura y el candado de su línea queda fuera: lo contado manda (lo de antes de D10).
+ * entre esta lectura y el candado de su línea cambia el saldo que se leyó al cargar el conteo: la línea compara ese saldo
+ * con el de bajo candado y, si cambió, también paga la consulta exacta (Codex r-esperado #2).
  */
 export async function conMovimientoDespues(
   tx: Pick<Tx, '$queryRaw'>,

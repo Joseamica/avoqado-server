@@ -422,6 +422,23 @@ describe('D10 · el conteo respeta lo que pasó después de contar', () => {
     })
   })
 
+  it('otro conteo confirmado en medio: el ajuste no lo cuenta, pero el esperado de la línea sí (Codex esperado r1 #1)', async () => {
+    const p = await producto(12)
+    const a = await abrirConteo({ productId: p.id })
+    await contar(a.countId, a.lineaId, 10) // ENCARGADA cuenta 10 con 12 en sistema
+    await pausa()
+    const b = await abrirConteo({ productId: p.id })
+    await contar(b.countId, b.lineaId, 8)
+    await confirmStockCount(b.countId, venueId, staffId) // OTRO ENCARGADO deja 8
+    expect(await stockDe(p.id)).toBe('8')
+
+    await confirmStockCount(a.countId, venueId, staffId)
+
+    expect(await stockDe(p.id)).toBe('10') // gana el último que confirma, como antes de D10
+    const linea = await prisma.stockCountItem.findUniqueOrThrow({ where: { id: a.lineaId } })
+    expect(linea.expected.toString()).toBe('12') // a la hora de contar faltaban 2, no «sobraron 2»
+  })
+
   describe('lo que el kardex dice y no pasó, o pasó antes de lo que dice (Codex r1)', () => {
     it('un renglón informativo (saldo igual antes y después) no mueve nada: traspaso interno', async () => {
       const p = await producto(10)

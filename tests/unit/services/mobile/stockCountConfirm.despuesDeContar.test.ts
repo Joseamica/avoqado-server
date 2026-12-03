@@ -90,6 +90,56 @@ describe('confirmStockCount — lo de después de contar (D10)', () => {
     expect(prismaMock.stockCountItem.update).toHaveBeenCalledWith({ where: { id: 'item-1' }, data: { expected: 9 } })
   })
 
+  // Codex (esperado r1 #1): otro conteo confirmado entre contar y confirmar no cuenta para el ajuste («gana el último que
+  // confirma»), pero sí para lo que había a la hora de contar: el historial no debe invertir el signo.
+  it('el esperado cuenta también los ajustes de otros conteos; el ajuste no', async () => {
+    const base = prismaMock.$queryRaw.getMockImplementation()!
+    prismaMock.$queryRaw.mockImplementation((async (strings: unknown, ...rest: unknown[]) =>
+      textoDe(strings).includes('"InventoryMovement"') && !textoDe(strings).includes('unnest(')
+        ? (consultasDelKardex++, [{ despues: '0', movimientos: 0, todo: '-4' }]) // otro conteo bajó de 13 a 9
+        : (base as any)(strings, ...rest)) as any)
+
+    await confirmStockCount(countId, venueId, userId)
+
+    expect(prismaMock.inventory.update).toHaveBeenCalledWith({
+      where: { id: 'inv-1' },
+      data: expect.objectContaining({ currentStock: 10 }),
+    })
+    expect(prismaMock.stockCountItem.update).toHaveBeenCalledWith({ where: { id: 'item-1' }, data: { expected: 13 } })
+  })
+
+  // Codex (esperado r1 #2): una venta que entra entre la lectura de la tanda y el candado de la línea no se pierde.
+  it('si el saldo cambió desde que se cargó el conteo, consulta el kardex aunque la tanda no lo viera', async () => {
+    const base = prismaMock.$queryRaw.getMockImplementation()!
+    prismaMock.$queryRaw.mockImplementation((async (strings: unknown, ...rest: unknown[]) =>
+      textoDe(strings).includes('unnest(') ? [] : (base as any)(strings, ...rest)) as any)
+    const conteo = (await prismaMock.stockCount.findFirst.getMockImplementation()?.({} as any)) as any
+    const linea = conteo.items[0]
+    prismaMock.stockCount.findFirst.mockResolvedValue({
+      ...conteo,
+      items: [{ ...linea, product: { ...linea.product, inventory: { id: 'inv-1', currentStock: 12 } } }], // al cargar: 12
+    } as any)
+
+    await confirmStockCount(countId, venueId, userId)
+
+    expect(consultasDelKardex).toBe(1)
+    expect(prismaMock.inventory.update).toHaveBeenCalledWith({ where: { id: 'inv-1' }, data: expect.objectContaining({ currentStock: 7 }) })
+  })
+
+  // Codex (esperado r1 #3): un kardex que no cuadra no tumba el ajuste por un esperado fuera de la columna.
+  it('un esperado imposible (fuera de la columna) deja la foto y el ajuste sigue', async () => {
+    const base = prismaMock.$queryRaw.getMockImplementation()!
+    prismaMock.$queryRaw.mockImplementation((async (strings: unknown, ...rest: unknown[]) =>
+      textoDe(strings).includes('"InventoryMovement"') && !textoDe(strings).includes('unnest(')
+        ? [{ despues: '-3', movimientos: 1, todo: '-2000000000' }]
+        : (base as any)(strings, ...rest)) as any)
+
+    await confirmStockCount(countId, venueId, userId)
+
+    expect(prismaMock.stockCountItem.update).not.toHaveBeenCalled()
+    expect(prismaMock.inventory.update).toHaveBeenCalledWith({ where: { id: 'inv-1' }, data: expect.objectContaining({ currentStock: 7 }) })
+  })
+
   it('set_stock_by_code del MCP (loContadoManda): lo contado manda, sin consultar el kardex', async () => {
     await confirmStockCount(countId, venueId, userId, undefined, {}, { loContadoManda: true })
 

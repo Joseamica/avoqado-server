@@ -490,11 +490,28 @@ export async function updateStockCount(
         ? []
         : await tx.stockCountItem.findMany({
             where: { stockCountId: countId, id: { in: requestedIds } },
-            select: { id: true, counted: true, countedAt: true },
+            select: { id: true, counted: true, countedAt: true, appliedAt: true },
           })
     const ownedById = new Map(ownedLines.map(item => [item.id, item]))
     if (requestedIds.some(id => !ownedById.has(id))) {
       throw new BadRequestError('Una de las líneas no pertenece a este conteo')
+    }
+    // Una línea que ya se aplicó (una confirmación que falló a la mitad) no cambia: su ajuste ya está en el inventario y
+    // el reintento no la vuelve a aplicar. Las apps re-mandan todas las líneas al confirmar: la misma cantidad se ignora.
+    const cambiaUnaAplicada = items.some(item => {
+      const previa = ownedById.get(item.id)
+      return (
+        previa?.appliedAt &&
+        !new Prisma.Decimal(previa.counted as Prisma.Decimal.Value)
+          .toDecimalPlaces(3)
+          .equals(new Prisma.Decimal(item.counted).toDecimalPlaces(3))
+      )
+    })
+    if (cambiaUnaAplicada) {
+      throw new ConflictError(
+        'Una de las líneas ya se aplicó al inventario y no se puede cambiar. Para corregirla, haz otro conteo de ese artículo.',
+        'STOCK_COUNT_LINE_ALREADY_APPLIED',
+      )
     }
 
     // D10: la hora de cada línea es la base del ajuste al confirmar. El aparato dice hace cuánto la contó; una app vieja
@@ -505,6 +522,7 @@ export async function updateStockCount(
     await Promise.all(
       items.map(item => {
         const previa = ownedById.get(item.id)
+        if (previa?.appliedAt) return null
         if (contadoHaceMsInvalido(item.contadoHaceMs)) {
           logger.warn('[StockCount] contadoHaceMs inválido: se ignora y se usa la regla del servidor', { countId, itemId: item.id })
         }
@@ -612,6 +630,16 @@ function detalleDeLaBase(
     ...(base ? { despuesDeContar: base.despues, movimientosDespues: base.movimientos } : {}),
     ...(loContadoManda ? { loContadoManda: true } : {}),
   }
+}
+
+/**
+ * D10: la línea guarda como esperado lo que había A LA HORA DE CONTAR (`actual − todo lo movido después`), así el
+ * historial dice «faltaron 2» aunque la foto de la apertura se haya tomado antes o después de la venta. Fuera del rango de
+ * la columna (sólo con un kardex que no cuadra) se queda la foto: un número imposible no debe tumbar el ajuste.
+ */
+async function guardarEsperadoAlContar(tx: Prisma.TransactionClient, itemId: string, esperado: Prisma.Decimal): Promise<void> {
+  if (esperado.abs().greaterThanOrEqualTo(1e9)) return
+  await tx.stockCountItem.update({ where: { id: itemId }, data: { expected: esperado.toNumber() } })
 }
 
 /** Un APPLYING más viejo que esto es un worker muerto: el conteo se re-reclama. */
@@ -764,9 +792,14 @@ export async function confirmStockCount(
               const current = Number(fresh.currentStock)
               // D10: el ajuste corrige lo que había A LA HORA DE CONTAR; lo que se movió después (ventas, mermas,
               // entradas) se queda encima. Sin movimientos después, es lo de siempre: contado − actual.
-              const despues = insumosConMovimiento.has(rawMaterialId)
-                ? await loDeDespuesDelInsumo(tx, venueId, rawMaterialId, item.countedAt!)
-                : { despues: new Prisma.Decimal(0), movimientos: 0 }
+              // Si el saldo cambió desde que se cargó el conteo, algo se movió después de la tanda: también consulta (#2).
+              const seMovio =
+                insumosConMovimiento.has(rawMaterialId) ||
+                !new Prisma.Decimal(String(fresh.currentStock)).equals(new Prisma.Decimal(String(item.rawMaterial!.currentStock)))
+              const despues =
+                !opciones.loContadoManda && seMovio
+                  ? await loDeDespuesDelInsumo(tx, venueId, rawMaterialId, item.countedAt!)
+                  : { despues: new Prisma.Decimal(0), movimientos: 0, todo: new Prisma.Decimal(0) }
               // Si el kardex dice que se gastó DESPUÉS más de lo que se contó, algo no cuadra (receta o conteo): el insumo
               // queda en cero, no en deuda (una deuda separaba el saldo de sus lotes en la siguiente compra: Codex r2-R5).
               const objetivoExacto = Prisma.Decimal.max(new Prisma.Decimal(String(item.counted)).plus(despues.despues), 0)
@@ -774,11 +807,9 @@ export async function confirmStockCount(
               const delta = deltaExacto.toNumber()
               const objetivo = objetivoExacto.toNumber()
               base = { despues: despues.despues.toNumber(), movimientos: despues.movimientos }
-              // D10: la línea dice lo que había A LA HORA DE CONTAR (la foto de la apertura puede ser de antes o después).
-              await tx.stockCountItem.update({
-                where: { id: item.id },
-                data: { expected: new Prisma.Decimal(String(fresh.currentStock)).minus(despues.despues).toNumber() },
-              })
+              if (!opciones.loContadoManda) {
+                await guardarEsperadoAlContar(tx, item.id, new Prisma.Decimal(String(fresh.currentStock)).minus(despues.todo))
+              }
 
               if (delta === 0) {
                 await tx.rawMaterial.update({ where: { id: rawMaterialId }, data: { lastCountAt: new Date() } })
@@ -1016,24 +1047,16 @@ export async function confirmStockCount(
         // N26: la resta y la comparación en Decimal. Sin pareja (o sin apartadas) el objetivo es el contado, como siempre.
         const contado = new Prisma.Decimal(String(item.counted)).minus(ajuste?.apartadas ?? 0)
         // D10: lo que se movió después de contar se queda encima (objetivo = contado + lo de después).
-        const despues =
-          !loContadoManda && inventariosConMovimiento.has(inventory.id)
-            ? await loDeDespuesDelProducto(tx, inventory.id, item.countedAt!)
-            : null
+        // Si el saldo cambió desde que se cargó el conteo, algo se movió después de la tanda: también consulta (#2).
+        const seMovio =
+          inventariosConMovimiento.has(inventory.id) || !previousStock.equals(new Prisma.Decimal(String(inventory.currentStock)))
+        const despues = !loContadoManda && seMovio ? await loDeDespuesDelProducto(tx, inventory.id, item.countedAt!) : null
         const objetivo = despues ? contado.plus(despues.despues) : contado
         const difference = objetivo.minus(previousStock)
-        // D10: la línea dice lo que había A LA HORA DE CONTAR, así «contado − esperado» es lo que se aplicó. Si lo contado
-        // manda (Shopify), esa hora no se puede reconstruir y la foto se queda como estaba.
+        // D10: la línea dice lo que había A LA HORA DE CONTAR. Si lo contado manda (Shopify), esa hora no se puede
+        // reconstruir y la foto se queda como estaba.
         if (!loContadoManda) {
-          await tx.stockCountItem.update({
-            where: { id: item.id },
-            data: {
-              expected: previousStock
-                .plus(ajuste?.apartadas ?? 0)
-                .minus(despues?.despues ?? 0)
-                .toNumber(),
-            },
-          })
+          await guardarEsperadoAlContar(tx, item.id, previousStock.plus(ajuste?.apartadas ?? 0).minus(despues?.todo ?? 0))
         }
         if (difference.isZero()) return null
 

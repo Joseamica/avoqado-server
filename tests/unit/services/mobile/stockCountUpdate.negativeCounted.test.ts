@@ -75,6 +75,25 @@ describe('updateStockCount — lo contado nunca es negativo', () => {
 
     expect(prismaMock.stockCountItem.update).not.toHaveBeenCalled()
   })
+
+  // Codex (D10, esperado r1 #4): una confirmación que falló a la mitad deja líneas ya aplicadas y el conteo vuelve a «En
+  // progreso». Cambiarlas no movería el inventario (el reintento las salta) y el historial diría otra cosa que el kardex.
+  it('una línea ya aplicada no se puede cambiar; la misma cantidad re-mandada se ignora', async () => {
+    const aplicada = { id: 'item-1', counted: 10, countedAt: new Date(), appliedAt: new Date() }
+    prismaMock.stockCountItem.findMany.mockResolvedValue([aplicada, { id: 'item-2', counted: 0, countedAt: null, appliedAt: null }] as any)
+
+    await expect(updateStockCount(COUNT, VENUE, [{ id: 'item-1', counted: 11 }])).rejects.toThrow(/ya se aplicó/)
+    expect(prismaMock.stockCountItem.update).not.toHaveBeenCalled()
+
+    await expect(
+      updateStockCount(COUNT, VENUE, [
+        { id: 'item-1', counted: 10 },
+        { id: 'item-2', counted: 4 },
+      ]),
+    ).resolves.toEqual({ success: true, revision: 1 })
+    expect(prismaMock.stockCountItem.update).toHaveBeenCalledTimes(1)
+    expect(prismaMock.stockCountItem.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'item-2' } }))
+  })
 })
 
 // ── Confirm: la validación vive también en la frontera del EFECTO ──────────
