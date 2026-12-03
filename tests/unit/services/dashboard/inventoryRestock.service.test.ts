@@ -77,6 +77,55 @@ describe('inventoryRestock.service', () => {
       )
     })
 
+    // hz:e9a77248:D6: con la venta, cada insumo repone lo que ella descontó en proporción a lo devuelto; el que también vino de un
+    // extra del mismo renglón no se puede separar y repone con la regla de hoy.
+    it('RECIPE con la venta: repone lo descontado proporcional y el insumo compartido con un extra va con la regla de hoy', async () => {
+      prismaMock.product.findUnique.mockResolvedValue({ id: 'p2', name: 'Pan', inventoryMethod: 'RECIPE', trackInventory: true } as any)
+      prismaMock.recipe.findUnique.mockResolvedValue({
+        id: 'rec1',
+        portionYield: 10,
+        lines: [
+          {
+            rawMaterialId: 'rm1',
+            quantity: new Decimal(1),
+            unit: 'KILOGRAM',
+            isOptional: false,
+            isVariable: false,
+            rawMaterial: { id: 'rm1', name: 'Harina', unit: 'KILOGRAM' },
+          },
+          {
+            rawMaterialId: 'rm2',
+            quantity: new Decimal(0.5),
+            unit: 'KILOGRAM',
+            isOptional: false,
+            isVariable: false,
+            rawMaterial: { id: 'rm2', name: 'Queso', unit: 'KILOGRAM' },
+          },
+        ],
+      } as any)
+      prismaMock.inventoryPosting.findUnique.mockResolvedValue({
+        payloadSnapshot: { items: [{ id: 'oi1', quantity: 2, modifiers: [{ quantity: 1, modifier: { rawMaterialId: 'rm2' } }] }] },
+        lines: [{ id: 'pl1' }],
+      } as any)
+      prismaMock.rawMaterialMovement.findMany.mockResolvedValue([
+        { rawMaterialId: 'rm1', quantity: new Decimal(-2), unit: 'KILOGRAM', rawMaterial: { unit: 'KILOGRAM' } }, // regla vieja: 1 kg × 2
+        { rawMaterialId: 'rm2', quantity: new Decimal(-1.3), unit: 'KILOGRAM', rawMaterial: { unit: 'KILOGRAM' } },
+      ] as any)
+
+      await restockItem({
+        venueId: 'v1',
+        productId: 'p2',
+        quantity: 1,
+        refundPaymentId: 'r3',
+        venta: { orderId: 'o1', orderItemId: 'oi1' },
+      })
+
+      expect(adjustStockMock.mock.calls.map(([, rm, data]: any[]) => [rm, data.quantity])).toEqual([
+        ['rm1', 1],
+        ['rm2', 0.05],
+      ])
+    })
+
     it('no-ops for products that do not track inventory', async () => {
       prismaMock.product.findUnique.mockResolvedValue({
         id: 'p3',

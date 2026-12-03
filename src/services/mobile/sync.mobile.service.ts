@@ -1632,7 +1632,7 @@ async function applyAddItems(
   // una caída a la mitad dejaba combos sin aviso a cocina y lo que faltaba nunca llegaba (la ronda no se retomaba), y el barrido
   // podía cocinar un combo que la compensación borraba después. Si falla, la transacción revierte entera y no queda nada que
   // compensar: ni un combo ajeno que borrar (el de un ejecutor que ganó la retoma, Codex r1 #1) ni una comanda de algo borrado.
-  // La hora de venta acotada viaja sólo con combos: sin ellos, la llamada de siempre byte a byte.
+  // La hora de venta acotada viaja sólo con combos. `desdeLaColaSinRed` (hz:e9a77248:D6): lo servido sin red no se rechaza por agotado.
   const updated = await orderTpvService.addItemsToOrder(
     venueId,
     orderId,
@@ -1640,7 +1640,8 @@ async function applyAddItems(
     current.version,
     true,
     dejarHuella ? (tx, ronda) => dejarHuella(tx, ronda) : undefined,
-    ...(combos.length > 0 ? [soldAt] : []),
+    combos.length > 0 ? soldAt : undefined,
+    { desdeLaColaSinRed: true },
   )
   return {
     id: intent.id,
@@ -1797,7 +1798,8 @@ async function aplicarRondaTardia(p: {
     aparte.version,
     true,
     p.dejarHuella ? (tx, ronda) => p.dejarHuella!(tx, { ...ronda, cuentaOriginal: original.id }) : undefined,
-    ...(p.combos.length > 0 ? [p.soldAt] : []),
+    p.combos.length > 0 ? p.soldAt : undefined,
+    { desdeLaColaSinRed: true },
   )
   return {
     id: intent.id,
