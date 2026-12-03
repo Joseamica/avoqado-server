@@ -14,7 +14,7 @@ import { esVentaCerrada } from '@/services/shared/orderBalance'
 import { ORDER_LOCK_WAIT_BUDGET } from '@/services/shared/paymentShiftClaim'
 import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetry'
-import { BENEFIT_UNAVAILABLE, type EleccionDeBeneficios } from '../beneficios.service'
+import { BENEFIT_UNAVAILABLE, type BeneficioElegido, type EleccionDeBeneficios } from '../beneficios.service'
 import { FOLIO_TIMEOUT_MINUTES, PREFIJO_CUENTA_DE_GUARDADO } from '../constants'
 import { despertarPasesTrasCommit } from '../cortesiaDeFolio'
 import { prepararCierreEnCero, trasCerrarFolioEnCero, type CierreEnCero } from '../folios.service'
@@ -23,7 +23,6 @@ import type { QuoteResult } from '../quote.service'
 import type { PedidoGuardadoRequest } from './guardado.service'
 import { guardadoVivo } from './vivo'
 
-type Beneficio = 'PUNTOS' | 'PREMIO' | 'CUPON'
 type EstadoFolio = 'POR_PAGAR' | 'POR_ENTREGAR' | 'ENTREGADO' | 'CANCELADO'
 
 export interface YaLlegoResultado {
@@ -34,7 +33,7 @@ export interface YaLlegoResultado {
   estadoFolio?: EstadoFolio
   antes?: string
   ahora?: string
-  quitar?: Beneficio[]
+  quitar?: BeneficioElegido[]
   motivo?: 'FICHA_INACTIVA' | 'PLAN' | 'NEGOCIO_INACTIVO'
   productos?: string[]
 }
@@ -47,7 +46,7 @@ export async function yaLlego(p: {
   guardadoId: string
   staffId: string | null
   totalAceptado?: string
-  quitarBeneficios?: Beneficio[]
+  quitarBeneficios?: BeneficioElegido[]
   now?: Date
 }): Promise<YaLlegoResultado> {
   const { venueId, guardadoId } = p
@@ -237,7 +236,7 @@ async function desenlaceDeLaPreparacion(venueId: string, error: unknown): Promis
 }
 
 /** Los beneficios que eligió menos los que la caja confirmó quitar. */
-const sinLosQuitados = (e: EleccionDeBeneficios | null, quitar: Beneficio[] = []) =>
+const sinLosQuitados = (e: EleccionDeBeneficios | null, quitar: BeneficioElegido[] = []) =>
   eleccionNormalizada(
     e && {
       premioId: quitar.includes('PREMIO') ? undefined : e.premioId,

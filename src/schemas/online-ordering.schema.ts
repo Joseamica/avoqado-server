@@ -125,6 +125,27 @@ export const rejectSchema = z.object({
   }),
 })
 export const pauseSchema = z.object({ params: venueParams, body: z.object({ minutes: floorPauseMinutes }) })
+/**
+ * F12 4b: «Ya llegó». Sin cuerpo la primera vez; después de un `CAMBIO_DE_TOTAL`, el total que la caja confirmó (en PESOS; $0 vale) y
+ * los beneficios que confirmó quitar.
+ */
+export const yaLlegoSchema = z.object({
+  params: venueParams.extend({ guardadoId: safeId('Pedido guardado inválido') }),
+  body: z.object({
+    totalAceptado: z
+      .preprocess(
+        v => (typeof v === 'number' ? String(v) : v),
+        z
+          .string({ invalid_type_error: 'El total debe ser un número en pesos' })
+          .regex(/^\d{1,7}(\.\d{1,2})?$/, 'El total debe estar en pesos, con hasta dos decimales'),
+      )
+      .optional(),
+    quitarBeneficios: z
+      .array(z.enum(['CUPON', 'PREMIO', 'PUNTOS'], { errorMap: () => ({ message: 'Beneficio inválido: usa CUPON, PREMIO o PUNTOS' }) }))
+      .max(3, 'Máximo 3 beneficios por quitar')
+      .optional(),
+  }),
+})
 /** Fase 2 (T10): devolver a la tarjeta. El monto va en PESOS (como todo el panel), con hasta dos decimales. */
 /** La llave idempotente de «Devolver a la tarjeta»: en el encabezado `Idempotency-Key` (como la TPV) o, por compatibilidad, en el cuerpo. */
 export const cardRefundKey = z

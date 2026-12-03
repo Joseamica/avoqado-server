@@ -12,6 +12,7 @@ import {
   pauseSchema,
   rejectSchema,
   toPaySchema,
+  yaLlegoSchema,
 } from '@/schemas/online-ordering.schema'
 
 const router = Router({ mergeParams: true })
@@ -43,6 +44,16 @@ router.get(
 // R12 (founder, 16-oct): pausar desde el piso tiene su propio permiso, de gerente para arriba. En el POS, la cajera lo logra con
 // el PIN del gerente (`x-permission-override`, que `checkPermission` ya resuelve). Sólo admite 15, 30 o 60 minutos (o null).
 router.post('/pause', authenticateTokenMiddleware, validateRequest(pauseSchema), checkPermission('online-orders:pause'), ctrl.pause)
+// F12 4b: «Ya llegó» convierte un pedido guardado en su folio de pagar en caja. Abre la cuenta del folio, así que pide lo mismo que
+// cobrarlo (`payments:create` y `orders:update`); sin candado de plan en la ruta (el servicio decide «no se puede pasar a cuenta»).
+router.post(
+  '/guardados/:guardadoId/ya-llego',
+  authenticateTokenMiddleware,
+  validateRequest(yaLlegoSchema),
+  checkPermission('payments:create'),
+  checkPermission('orders:update'),
+  ctrl.yaLlego,
+)
 
 router.post('/:orderId/accept', authenticateTokenMiddleware, validateRequest(acceptSchema), checkPermission('orders:update'), ctrl.accept)
 router.post('/:orderId/reject', authenticateTokenMiddleware, validateRequest(rejectSchema), checkPermission('orders:update'), ctrl.reject)

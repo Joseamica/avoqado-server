@@ -32,6 +32,7 @@ jest.mock('@/services/online-ordering/printClaim.service', () => ({
   claimOnlineOrderPrint: jest.fn(),
   confirmOnlineOrderPrinted: jest.fn(),
 }))
+jest.mock('@/services/online-ordering/alLlegar/yaLlego.service', () => ({ __esModule: true, yaLlego: jest.fn() }))
 
 import { listInbox } from '@/services/online-ordering/inbox.service'
 import { listFolios } from '@/services/online-ordering/folios.service'
@@ -45,6 +46,7 @@ import {
   rejectOnlineOrder,
 } from '@/services/online-ordering/transitions.service'
 import { claimOnlineOrderPrint } from '@/services/online-ordering/printClaim.service'
+import { yaLlego as yaLlegoService } from '@/services/online-ordering/alLlegar/yaLlego.service'
 import { apagarMarcaRapida, touchCardAlertPoll } from '@/services/online-ordering/cardAlertPresence'
 import * as ctrl from '@/controllers/mobile/onlineOrders.mobile.controller'
 import mobileRouter from '@/routes/mobile/onlineOrders.mobile.routes'
@@ -463,6 +465,96 @@ describe('onlineOrders.mobile.controller', () => {
     await ctrl.pause(req, res, next)
     expect(pauseOnlineOrdering).toHaveBeenCalledWith('v1', 30, 'staff1')
     expect(res.json).toHaveBeenCalledWith({ success: true, data: { pausedUntil: '2026-10-14T19:00:00.000Z', manualPause: false } })
+  })
+
+  it('F12 4b: «Ya llegó» pasa el guardado de la ruta, quién lo tocó y lo que la caja aceptó; todo desenlace responde 200 tal cual', async () => {
+    const desenlaces = [
+      { outcome: 'OK', orderId: 'o1', folio: 'W4K7', pagado: false, estadoFolio: 'POR_PAGAR' },
+      { outcome: 'YA_LLEGO', orderId: 'o1', folio: 'W4K7', estadoFolio: 'POR_ENTREGAR' },
+      { outcome: 'CAMBIO_DE_TOTAL', folio: 'W4K7', antes: '84.00' },
+      { outcome: 'VENCIDO', folio: 'W4K7' },
+    ]
+    for (const d of desenlaces) {
+      ;(yaLlegoService as jest.Mock).mockResolvedValueOnce(d)
+      const { req, res, next } = mock({ body: { totalAceptado: '90', quitarBeneficios: ['PUNTOS'] } })
+      req.params = { venueId: 'v1', guardadoId: 'g1' }
+      await ctrl.yaLlego(req, res, next)
+      expect(yaLlegoService).toHaveBeenLastCalledWith({
+        venueId: 'v1',
+        guardadoId: 'g1',
+        staffId: 'staff1',
+        totalAceptado: '90',
+        quitarBeneficios: ['PUNTOS'],
+      })
+      expect(res.status).not.toHaveBeenCalled()
+      expect(res.json).toHaveBeenCalledWith({ success: true, data: d })
+      expect(next).not.toHaveBeenCalled()
+    }
+    // R1: el reloj lo lee el servicio adentro de sus candados, nunca el controlador.
+    expect((yaLlegoService as jest.Mock).mock.calls.every(([p]) => !('now' in p))).toBe(true)
+  })
+
+  it('F12 4b: «Ya llegó» sin cuerpo (la primera vez) no inventa total ni beneficios; un error del servicio (p. ej. el 404) va a next', async () => {
+    ;(yaLlegoService as jest.Mock).mockResolvedValueOnce({ outcome: 'CANCELADO', folio: 'W4K7' })
+    const primera = mock()
+    primera.req.params = { venueId: 'v1', guardadoId: 'g1' }
+    await ctrl.yaLlego(primera.req, primera.res, primera.next)
+    const [p] = (yaLlegoService as jest.Mock).mock.lastCall
+    expect(p).toMatchObject({ venueId: 'v1', guardadoId: 'g1', staffId: 'staff1' })
+    expect(p.totalAceptado).toBeUndefined()
+    expect(p.quitarBeneficios).toBeUndefined()
+
+    const falla = Object.assign(new Error('Pedido guardado no encontrado'), { statusCode: 404, code: 'GUARDADO_NOT_FOUND' })
+    ;(yaLlegoService as jest.Mock).mockRejectedValueOnce(falla)
+    const otra = mock()
+    otra.req.params = { venueId: 'v1', guardadoId: 'g1' }
+    await ctrl.yaLlego(otra.req, otra.res, otra.next)
+    expect(otra.next).toHaveBeenCalledWith(falla)
+    expect(otra.res.json).not.toHaveBeenCalled()
+  })
+})
+
+/**
+ * F12 4b: «Ya llegó» abre la cuenta del folio, así que pide lo mismo que cobrarlo: `payments:create` Y `orders:update`. La ruta
+ * REAL de la app, con el middleware y la resolución del rol reales.
+ */
+describe('POST /guardados/:guardadoId/ya-llego: los dos permisos de cobrar un folio', () => {
+  beforeEach(() => prismaMock.venueSettings.findUnique.mockResolvedValue(null))
+
+  /** Las capas de permiso de la ruta real, corridas en orden como Express: la segunda sólo si la primera dejó pasar. */
+  const pasar = async () => {
+    const capa = (mobileRouter as any).stack.find((l: any) => l.route?.path === '/guardados/:guardadoId/ya-llego' && l.route.methods.post)
+    const permisos = capa.route.stack.map((s: any) => s.handle).filter((h: any) => h.requiredPermission)
+    expect(permisos.map((h: any) => h.requiredPermission)).toEqual(['payments:create', 'orders:update'])
+    const res: any = {}
+    res.status = jest.fn(() => res)
+    res.json = jest.fn(() => res)
+    const req: any = {
+      params: { venueId: 'v1', guardadoId: 'g1' },
+      headers: {},
+      authContext: { userId: 'staff1' },
+      method: 'POST',
+      originalUrl: '/api/v1/mobile/venues/v1/online-orders/guardados/g1/ya-llego',
+      get: () => undefined,
+    }
+    for (const permiso of permisos) {
+      const next = jest.fn()
+      await permiso(req, res, next)
+      if (next.mock.calls.length === 0) return { paso: false, res }
+    }
+    return { paso: true, res }
+  }
+
+  it('una cajera pasa las dos', async () => {
+    expect((await pasar()).paso).toBe(true)
+  })
+
+  it('cocina (mueve pedidos pero no cobra: orders:update sin payments:create) ⇒ 403 pidiendo payments:create', async () => {
+    prismaMock.staffVenue.findUnique.mockResolvedValue(enElNegocio('KITCHEN') as any)
+    const { paso, res } = await pasar()
+    expect(paso).toBe(false)
+    expect(res.status).toHaveBeenCalledWith(403)
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ required: 'payments:create' }))
   })
 })
 

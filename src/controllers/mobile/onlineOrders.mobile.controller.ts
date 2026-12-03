@@ -32,6 +32,8 @@ import {
   type TransitionResult,
 } from '@/services/online-ordering/transitions.service'
 import { claimOnlineOrderPrint, confirmOnlineOrderPrinted } from '@/services/online-ordering/printClaim.service'
+import { yaLlego as convertirGuardado } from '@/services/online-ordering/alLlegar/yaLlego.service'
+import type { BeneficioElegido } from '@/services/online-ordering/beneficios.service'
 import type { FloorPauseMinutes } from '@/services/online-ordering/types'
 
 const staffOf = (req: Request): string | null => (req as any).authContext?.userId ?? null
@@ -289,6 +291,24 @@ export const pause = async (req: Request, res: Response, next: NextFunction) => 
     const { venueId } = req.params
     const minutes = (req.body?.minutes ?? null) as FloorPauseMinutes | null
     return res.json({ success: true, data: await pauseOnlineOrdering(venueId, minutes, staffOf(req)) })
+  } catch (e) {
+    return next(e)
+  }
+}
+
+/**
+ * F12 4b: «Ya llegó». Todo desenlace (también `VENCIDO`, `CAMBIO_DE_TOTAL`…) es un 200 que la caja pinta; un guardado que no existe
+ * en esta sucursal es 404, y una falla al verificar el plan o de la base sale como error. El cuerpo ya lo validó `yaLlegoSchema`; el
+ * reloj lo lee el servicio bajo sus candados (R1).
+ */
+export const yaLlego = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { venueId, guardadoId } = req.params
+    const { totalAceptado, quitarBeneficios } = (req.body ?? {}) as { totalAceptado?: string; quitarBeneficios?: BeneficioElegido[] }
+    return res.json({
+      success: true,
+      data: await convertirGuardado({ venueId, guardadoId, staffId: staffOf(req), totalAceptado, quitarBeneficios }),
+    })
   } catch (e) {
     return next(e)
   }
