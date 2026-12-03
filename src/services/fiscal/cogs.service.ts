@@ -9,15 +9,16 @@
 //   · Recetas       → `RawMaterialMovement type=USAGE`  (costImpact NEGATIVO al deducir → se niega).
 //   · Productos QTY → `InventoryMovement  type=SALE`     (|quantity| × unitCost).
 // Se excluyen SPOILAGE / ADJUSTMENT / mermas (no son costo de VENTA).
-// Un pedido que se CANCELA (`reverseSalePosting` devolvió su stock) no cuenta en el costo que se LEE (estado de resultados,
-// ISR), igual que no cuenta como ingreso. La PÓLIZA sigue saliendo de todo lo que salió (hz:7dc9092c:D5).
+// Un pedido que se CANCELA (`reverseSalePosting` devolvió su stock) no cuenta en el costo (estado de resultados, ISR y póliza),
+// igual que no cuenta como ingreso. La póliza sigue a esa misma lectura: si baja, un ajuste DEBE Inventario / HABER Costo de
+// ventas; y cada sucursal cuenta sólo sus pólizas aunque comparta RFC con otra (hz:7dc9092c:D5).
 //
 // Limitación conocida: es agregado por consumo físico, no ligado al alcance fiscal por pago (efectivo/
 // merchant excluido). El inventario salió de todas formas, así que la cuenta de inventario queda exacta.
-// Idempotente por periodo: conviene generarlo al cierre para que refleje todo el mes.
+// Idempotente: sin cambios no registra nada; conviene generarlo al cierre para que refleje todo el mes.
 
 import prisma from '../../utils/prismaClient'
-import { JournalEntrySource, JournalEntryType, Prisma } from '@prisma/client'
+import { JournalEntrySource, JournalEntryStatus, JournalEntryType, Prisma } from '@prisma/client'
 import { postJournalEntry } from './journalEntry.service'
 import { getMappings } from './accountMapping.service'
 import { resolveScopeOrNull } from './chartOfAccounts.service'
@@ -30,7 +31,7 @@ const PERIOD_RE = /^\d{4}-(0[1-9]|1[0-2])$/
 export interface CogsResult {
   posted: boolean
   cogsCents: number
-  /** Motivo si NO se posteó: needsFiscalSetup | missingMappings | noCogs | alreadyPosted. */
+  /** Motivo si NO se posteó: needsFiscalSetup | missingMappings | noCogs | upToDate | concurrentGeneration. */
   reason?: string
 }
 
@@ -45,26 +46,6 @@ function enCentavos(costImpact: Prisma.Decimal | null | undefined, piezas: Pieza
 }
 
 /**
- * Costo de TODO lo que salió por ventas en el periodo, también lo de un pedido que después se canceló: la cuenta de antes de
- * hz:a66e7173:D3, sin cambios. Es la base de la PÓLIZA, cuya llave va por total acumulado y cuyo delta supone que el total sólo
- * crece: con la lectura sin cancelados, un ajuste manual del contador más una venta nueva la dejaban corta (Codex r3 #3). Que
- * la póliza siga a las cancelaciones es hz:7dc9092c:D5.
- */
-async function computePeriodIssuedCostCents(venueId: string, from: Date, to: Date): Promise<number> {
-  const [rm, inv] = await Promise.all([
-    prisma.rawMaterialMovement.aggregate({
-      where: { venueId, type: 'USAGE', createdAt: { gte: from, lte: to } },
-      _sum: { costImpact: true },
-    }),
-    prisma.inventoryMovement.findMany({
-      where: { type: 'SALE', createdAt: { gte: from, lte: to }, inventory: { venueId } },
-      select: { quantity: true, unitCost: true },
-    }),
-  ])
-  return enCentavos(rm._sum.costImpact, inv)
-}
-
-/**
  * Costo de ventas del periodo, en centavos enteros, como lo LEEN el estado de resultados y el ISR estimado: recetas (USAGE,
  * costImpact negativo → negado) + productos QUANTITY (SALE, |qty| × unitCost), sin lo que salió por un pedido que después se
  * CANCELÓ (hz:a66e7173:D3).
@@ -76,7 +57,7 @@ async function computePeriodIssuedCostCents(venueId: string, from: Date, to: Dat
  *
  * Cada consulta suma SÓLO las salidas válidas, en una sola sentencia (una sola foto de la base). No hay «bruto − cancelado»
  * entre dos lecturas: nunca se resta algo que no se sumó ni se pierde un centavo en la resta (Codex r3 #1 y #2). Sin
- * cancelaciones da lo mismo que `computePeriodIssuedCostCents`.
+ * cancelaciones da lo mismo que «todo lo que salió».
  *
  * Sólo deja de contar lo que la cancelación DEVOLVIÓ: las salidas que ya existían cuando se canceló. Si el vale de venta se
  * seguía aplicando y descontó algo después (carrera entre cancelar y aplicar, hz:7dc9092c:D3), eso no regresó al almacén y
@@ -139,8 +120,9 @@ export async function computePeriodCogsCentsRange(venueId: string, fromStr: stri
 }
 
 /**
- * Genera (idempotente) la póliza de costo de ventas del periodo. Best-effort: si falta el mapeo de
- * `COST_OF_GOODS_SOLD` o `INVENTORY`, o si no hubo consumo, no postea y lo reporta (no bloquea al resto).
+ * Genera (idempotente) la póliza de costo de ventas del periodo de UNA sucursal: registra la diferencia, con signo, entre el
+ * costo que se lee y lo que sus pólizas de costo ya registraron. Best-effort: si falta el mapeo de `COST_OF_GOODS_SOLD` o
+ * `INVENTORY`, o si no hubo consumo, no postea y lo reporta (no bloquea al resto). Un mes cerrado lanza el error del registro.
  */
 export async function generateCogsPolicyForVenue(venueId: string, period: string, actorStaffId: string | null = null): Promise<CogsResult> {
   if (!PERIOD_RE.test(period)) throw new Error('Periodo inválido (AAAA-MM)')
@@ -161,49 +143,72 @@ export async function generateCogsPolicyForVenue(venueId: string, period: string
   const toStr = `${period}-${String(lastDay).padStart(2, '0')}`
   const { from, to } = parseDbDateRange(`${period}-01`, toStr, tz)
 
-  // La póliza sale de lo que SALIÓ, no de la lectura sin cancelados (ver `computePeriodIssuedCostCents`).
-  const totalCogsCents = await computePeriodIssuedCostCents(venueId, from, to)
-  if (totalCogsCents <= 0) return { posted: false, cogsCents: 0, reason: 'noCogs' }
+  // La llave siempre llevó la sucursal: sólo cuentan SUS pólizas, aunque otra sucursal comparta RFC y cuentas (hz:7dc9092c:D5).
+  const prefijo = `cogs:${venueId}:${period}:`
+  for (let vuelta = 1; ; vuelta++) {
+    // Lo registrado se lee ANTES que el costo (Codex plan r1 #1): si otra generación registra entre medio, ya usó la llave
+    // que vamos a usar y la nuestra no entra; la vuelta siguiente lee lo suyo.
+    const propias = await prisma.journalEntry.findMany({
+      where: {
+        organizationId: scope.organizationId,
+        rfc: scope.rfc,
+        source: JournalEntrySource.COGS,
+        period,
+        idempotencyKey: { startsWith: prefijo },
+      },
+      select: { status: true, totalDebitCents: true, lines: { select: { debitCents: true, creditCents: true, description: true } } },
+      take: TOPE_DE_POLIZAS + 1,
+    })
+    // ponytail: una generación por clic; si una sucursal llegara a TOPE en un mes, la suma estaría incompleta: se detiene.
+    if (propias.length > TOPE_DE_POLIZAS) throw new Error(`La sucursal tiene más de ${TOPE_DE_POLIZAS} pólizas de costo en ${period}.`)
+    // La llave cuenta todas (nunca se repite); lo registrado, sólo las vigentes, como lo lee el libro.
+    const priorCents = propias.filter(e => e.status !== JournalEntryStatus.CANCELLED).reduce((s, e) => s + costoRegistrado(e), 0)
+    const totalCogsCents = await computePeriodCogsCents(venueId, from, to)
+    const deltaCents = totalCogsCents - priorCents
+    if (deltaCents === 0) return { posted: false, cogsCents: totalCogsCents, reason: propias.length === 0 ? 'noCogs' : 'upToDate' }
 
-  // Clave por TARGET acumulado del periodo: si ya se posteó COGS hasta este total exacto, no re-postea
-  // (idempotente). Si el consumo del mes CRECIÓ desde la última generación, la clave es nueva y se postea
-  // solo el DELTA — así el COGS no se "congela" al generarlo a mitad de mes.
-  const idempotencyKey = `cogs:${venueId}:${period}:t${totalCogsCents}`
-  const already = await prisma.journalEntry.findUnique({
-    where: { organizationId_rfc_idempotencyKey: { organizationId: scope.organizationId, rfc: scope.rfc, idempotencyKey } },
-    select: { id: true },
-  })
-  if (already) return { posted: false, cogsCents: totalCogsCents, reason: 'upToDate' }
+    const sube = deltaCents > 0
+    const monto = Math.abs(deltaCents)
+    const costo = { ledgerAccountId: cogsAcct, debitCents: sube ? monto : 0, creditCents: sube ? 0 : monto, description: LINEA_COSTO }
+    const inventario = {
+      ledgerAccountId: invAcct,
+      debitCents: sube ? 0 : monto,
+      creditCents: sube ? monto : 0,
+      description: LINEA_INVENTARIO,
+    }
+    const entry = await postJournalEntry(
+      venueId,
+      {
+        date: toStr, // último día del periodo
+        type: JournalEntryType.DIARIO,
+        source: JournalEntrySource.COGS,
+        idempotencyKey: `${prefijo}n${propias.length}`,
+        concept: sube ? `Costo de ventas ${period}` : `Ajuste de costo de ventas ${period} (inventario devuelto por pedidos cancelados)`,
+        lines: sube ? [costo, inventario] : [inventario, costo],
+      },
+      { staffId: actorStaffId },
+    )
+    // Con una llave ya usada, el registro devuelve la póliza de OTRA generación: si no es nuestro importe, se vuelve a leer.
+    if (costoRegistrado(entry) === deltaCents) return { posted: true, cogsCents: totalCogsCents }
+    if (vuelta === MAX_VUELTAS) return { posted: false, cogsCents: totalCogsCents, reason: 'concurrentGeneration' }
+  }
+}
 
-  // COGS ya posteado del periodo (neto de reversas): cargos − abonos en la cuenta de costo de ventas
-  // de las pólizas COGS de este periodo. El delta es lo que falta por reconocer.
-  const prior = await prisma.journalLine.aggregate({
-    where: {
-      ledgerAccountId: cogsAcct,
-      journalEntry: { source: JournalEntrySource.COGS, period, organizationId: scope.organizationId, rfc: scope.rfc },
-    },
-    _sum: { debitCents: true, creditCents: true },
-  })
-  const priorCents = (prior._sum.debitCents ?? 0) - (prior._sum.creditCents ?? 0)
-  const deltaCents = totalCogsCents - priorCents
-  // deltaCents === 0 no debería ocurrir (el mismo total ya tendría su clave), pero es seguro; < 0 (el
-  // consumo bajó por una reversa rara) se deja al ajuste manual del contador — no revertimos automático.
-  if (deltaCents <= 0) return { posted: false, cogsCents: totalCogsCents, reason: deltaCents === 0 ? 'upToDate' : 'cogsDecreased' }
+const LINEA_COSTO = 'Costo de ventas'
+const LINEA_INVENTARIO = 'Inventario'
+const MAX_VUELTAS = 3
+const TOPE_DE_POLIZAS = 500
 
-  await postJournalEntry(
-    venueId,
-    {
-      date: toStr, // último día del periodo
-      type: JournalEntryType.DIARIO,
-      source: JournalEntrySource.COGS,
-      idempotencyKey,
-      concept: `Costo de ventas ${period}`,
-      lines: [
-        { ledgerAccountId: cogsAcct, debitCents: deltaCents, creditCents: 0 },
-        { ledgerAccountId: invAcct, debitCents: 0, creditCents: deltaCents },
-      ],
-    },
-    { staffId: actorStaffId },
-  )
-  return { posted: true, cogsCents: totalCogsCents }
+type PolizaDeCosto = {
+  totalDebitCents: number
+  lines: Array<{ debitCents: number; creditCents: number; description: string | null }>
+}
+
+/**
+ * Cuánto costo de ventas movió una póliza de costo, con signo, sin depender de la cuenta del mapeo de hoy (Codex plan r1 #2):
+ * en las de D5, su renglón «Costo de ventas»; las de antes no traían descripción y todas eran DEBE Costo / HABER Inventario.
+ */
+function costoRegistrado(e: PolizaDeCosto): number {
+  const renglon = e.lines.find(l => l.description === LINEA_COSTO)
+  return renglon ? renglon.debitCents - renglon.creditCents : e.totalDebitCents
 }
