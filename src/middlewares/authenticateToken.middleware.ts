@@ -11,7 +11,8 @@ import { revisarCandadoDemo } from '../services/demo/candadoDemo'
 import { enrichContext } from '../observability/executionContext'
 import { aparatoDelPosDe } from '../utils/aparatoDelPos'
 import { getVenueName } from '../observability/venueNames'
-import { isSessionAliveCached } from '../services/auth/sessionCache'
+import { estadoDeSesionCached } from '../services/auth/sessionCache'
+import { codigoDeSesionCerrada } from '../services/auth/session.service'
 import { ForbiddenError, UnauthorizedError } from '../errors/AppError'
 
 // ────────────────────────────────────────────────────────────────────────────────────────
@@ -175,9 +176,11 @@ export const authenticateTokenMiddleware = async (req: Request, res: Response, n
     // Eso es cierto MIENTRAS la fase efectiva del rollout no llegue a 4 — ver
     // `faseDelRolloutLegacy` arriba y `docs/auth-rollout-legacy.md`.
     if (decoded.sid) {
-      const viva = await isSessionAliveCached(decoded.sid)
+      const { viva, motivo } = await estadoDeSesionCached(decoded.sid)
       if (!viva) {
-        return next(new UnauthorizedError('Sesión cerrada. Inicia sesión de nuevo.'))
+        // hz:5e806e4b:D7: si la cerró un relevo por PIN, el mismo 401 lleva `code: SESSION_SWITCHED_USER` para que la
+        // app nueva no saque a nadie por las consultas tardías de quien salió. Otro motivo: sin `code`, como siempre.
+        return next(new UnauthorizedError('Sesión cerrada. Inicia sesión de nuevo.', codigoDeSesionCerrada(motivo)))
       }
     } else if (faseDelRolloutLegacy() >= 4) {
       // FASE 4: pasada la fecha de corte (o forzada a mano con AUTH_LEGACY_TOKEN_PHASE=4),

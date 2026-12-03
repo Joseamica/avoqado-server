@@ -957,8 +957,9 @@ export const dashboardLogoutController = async (req: Request, res: Response) => 
           // vencimiento, que es exactamente donde estábamos antes de este arreglo.
           if (payload.sid) {
             try {
-              await revokeSession(payload.sid, 'logout')
-              await invalidateSession(payload.sid)
+              // hz:5e806e4b:D7: la lápida sólo si ESTA salida cerró la fila; si ya la había cerrado otro (un relevo),
+              // conserva su motivo.
+              if ((await revokeSession(payload.sid, 'logout')) === 1) await invalidateSession(payload.sid, 'logout')
               socketManager.disconnectBySession(payload.sid)
             } catch (revokeError) {
               logger.error('[AUTH] 🚪 No se pudo revocar la sesión de este token al cerrar sesión', revokeError)
