@@ -29,7 +29,7 @@ import {
   cerrarSesionesNuevasPorCambioDeContrasena,
   olvidarCorteEnCache,
 } from '../../utils/passwordChangeGuard'
-import { revokeSession } from '@/services/auth/session.service'
+import { activarSiPendiente, revokeSession } from '@/services/auth/session.service'
 import { invalidateSession, isSessionAliveCached } from '@/services/auth/sessionCache'
 import { faseDelRolloutLegacy } from '@/middlewares/authenticateToken.middleware'
 import socketManager from '@/communication/sockets/managers/socketManager'
@@ -960,6 +960,14 @@ export const dashboardLogoutController = async (req: Request, res: Response) => 
           let sesionVivaAlSalir = !payload.sid
           if (payload.sid) {
             try {
+              // hz:4e87da3e:D2 (Codex código r1 #4): salir con la llave de un relevo que no se había usado es su primer uso:
+              // cierra antes a quien salía en esa tablet, como el «Cerrar sesión» del POS. En su propio try (Codex código r2 #5):
+              // si tropieza, esta sesión se revoca igual.
+              try {
+                await activarSiPendiente(payload.sid)
+              } catch (activarError) {
+                logger.error('[AUTH] 🚪 No se pudo activar el relevo de este token al cerrar sesión', activarError)
+              }
               // hz:5e806e4b:D7: la lápida sólo si ESTA salida cerró la fila; si ya la había cerrado otro (un relevo),
               // conserva su motivo.
               if ((await revokeSession(payload.sid, 'logout')) === 1) {
