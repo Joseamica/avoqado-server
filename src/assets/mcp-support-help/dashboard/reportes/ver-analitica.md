@@ -38,7 +38,7 @@ Antes de sacar conclusiones, revisa que el rango de fechas y la sucursal sean co
 2. Elige **Hoy**, **Últimos 7 días**, **Últimos 30 días** o un rango de fechas, en la sucursal correcta.
 3. Revisa métricas principales y variaciones contra el período anterior.
 4. Identifica picos, caídas o patrones que necesiten seguimiento.
-5. Para comparar por hora, día, semana o mes, abre **Reportes > Resumen de Ventas** (la comparación de periodos es del plan Pro).
+5. Para comparar por hora, día, semana o mes, abre **Reportes > Resumen de Ventas** (la comparación de periodos depende de tu plan: https://avoqado.io/pricing).
 6. Cruza hallazgos con **Ventas > Pedidos**.
 7. Usa las gráficas para decidir dónde investigar, no como única fuente de conciliación.
 

@@ -3,6 +3,9 @@ import { Prisma, type StaffRole } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { getUserAccess } from '@/services/access/access.service'
 import { venueHasFeatureAccess, venueHasCommissionsAccess } from '@/services/access/basePlan.service'
+import { repartosPublicados } from '@/services/access/repartosDeLaOferta'
+import { planMinimoDe, repartoVigente } from '@/services/access/repartoDePlanes'
+import { nombresDeLosPlanes } from '@/services/billing/nombresDeLosPlanes'
 import { moduleService, type ModuleCode } from '@/services/modules/module.service'
 import { isActiveSuperAdmin } from '@/mcp/scope'
 import { BadRequestError, ForbiddenError } from '@/errors/AppError'
@@ -25,6 +28,8 @@ export interface HelpAccess {
   fingerprint: string
   /** El puesto de la persona en ESA sucursal (UserAccess.role). No entra a `fingerprint`: la fase 1 compara esa huella tal cual. */
   role: StaffRole
+  /** Sólo de las funciones con candado de plan que el negocio NO tiene: el nombre del plan mínimo de la VIGENTE, o null si ya ningún plan la trae. Es para el texto de la negativa; no entra a `fingerprint`. */
+  planMinimoPorFuncion?: Record<string, string | null>
 }
 export async function resolveHelpAccess(
   context: HelpContext | null,
@@ -54,6 +59,7 @@ export async function resolveHelpAccess(
     'rotatingShiftsEnabled',
     'exchangesEnabled',
   ])
+  const planMinimoPorFuncion: Record<string, string | null> = {}
   const settings = gates.some(g => g.activationKey) ? await db.venueSettings.findUnique({ where: { venueId: context.venueId } }) : null
   for (const gate of gates) {
     if (gate.activationKey)
@@ -72,6 +78,11 @@ export async function resolveHelpAccess(
             : false
     const activated = gate.activationKey ? activations[gate.activationKey] : true
     features[gate.featureCode] = { included, enabled: included && activated }
+    if (!included && gate.gateKind === 'FEATURE') {
+      // La vigente (caché de 30 s de la oferta), no una lista escrita a mano: el founder cambia qué plan trae cada función.
+      const minimo = planMinimoDe(repartoVigente(await repartosPublicados()), gate.featureCode)
+      planMinimoPorFuncion[gate.featureCode] = minimo ? (await nombresDeLosPlanes())[minimo] : null
+    }
   }
   const permissions = [...access.corePermissions].sort()
   const fingerprint = crypto
@@ -87,7 +98,7 @@ export async function resolveHelpAccess(
       }),
     )
     .digest('hex')
-  return { permissions, features, activations, fingerprint, role: access.role }
+  return { permissions, features, activations, fingerprint, role: access.role, planMinimoPorFuncion }
 }
 
 export async function listSupportVenues(
