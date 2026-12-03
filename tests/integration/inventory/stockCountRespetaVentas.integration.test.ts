@@ -439,6 +439,46 @@ describe('D10 · el conteo respeta lo que pasó después de contar', () => {
     expect(linea.expected.toString()).toBe('12') // a la hora de contar faltaban 2, no «sobraron 2»
   })
 
+  // Codex (esperado r3 #4): una confirmación que falló a la mitad deja la línea aplicada y el conteo vuelve a «En progreso».
+  // La ENCARGADA corrige esa línea: la corrección vale y se aplica una vez, con su hora nueva.
+  it('corregir una línea ya aplicada de un conteo reabierto: vale la corrección, sin sumar dos veces', async () => {
+    const p = await producto(12)
+    const c = await abrirConteo({ productId: p.id })
+    await contar(c.countId, c.lineaId, 10)
+    await pausa()
+    await venta(p.id, 3)
+    await confirmStockCount(c.countId, venueId, staffId)
+    expect(await stockDe(p.id)).toBe('7')
+    // La confirmación «falló» después de aplicar la línea: el conteo vuelve a «En progreso» con la línea sellada.
+    await prisma.stockCount.update({ where: { id: c.countId }, data: { status: 'IN_PROGRESS', completedAt: null } })
+
+    await contar(c.countId, c.lineaId, 11) // la ENCARGADA encuentra 4 más en la bodega y corrige la línea
+    const reabierta = await prisma.stockCountItem.findUniqueOrThrow({ where: { id: c.lineaId } })
+    expect(reabierta.appliedAt).toBeNull()
+    await confirmStockCount(c.countId, venueId, staffId)
+
+    expect(await stockDe(p.id)).toBe('11') // la corrección, una vez: 7 + 4
+    const conteos = await prisma.inventoryMovement.findMany({
+      where: { inventory: { productId: p.id }, type: 'COUNT' },
+      orderBy: { createdAt: 'asc' },
+      select: { quantity: true },
+      take: 5,
+    })
+    expect(conteos.map(m => m.quantity.toString())).toEqual(['-2', '4'])
+  })
+
+  it('la misma cantidad re-mandada a una línea ya aplicada no la reabre', async () => {
+    const p = await producto(12)
+    const c = await abrirConteo({ productId: p.id })
+    await contar(c.countId, c.lineaId, 10)
+    await confirmStockCount(c.countId, venueId, staffId)
+    await prisma.stockCount.update({ where: { id: c.countId }, data: { status: 'IN_PROGRESS', completedAt: null } })
+
+    const linea = await contar(c.countId, c.lineaId, 10)
+
+    expect(linea.appliedAt).not.toBeNull()
+  })
+
   describe('lo que el kardex dice y no pasó, o pasó antes de lo que dice (Codex r1)', () => {
     it('un renglón informativo (saldo igual antes y después) no mueve nada: traspaso interno', async () => {
       const p = await producto(10)
