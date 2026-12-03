@@ -2722,6 +2722,7 @@ export async function createOrderWithItems(venueId: string, input: CreateOrderIn
     prep.vendedorDeBaja ? prep.validatedStaffId : input.staffId,
     input.stampRewardExpectedDiscount,
     calculoDelPremio(input),
+    input.isOfflineReplay === true,
   )
 
   // 🔴 Y si se aplicó, hay que RELEER. `order` es el objeto en memoria de antes del
@@ -2876,6 +2877,7 @@ async function responderConOrdenExistente(
       input.staffId,
       input.stampRewardExpectedDiscount,
       calculoDelPremio(input),
+      input.isOfflineReplay === true,
     )
     // Si el reintento lo canjeó AHORA, `orden` se leyó antes del descuento: se relee (la caja cobra esta respuesta).
     const ordenReleida = stampReward.applied
@@ -7497,7 +7499,7 @@ export async function payGiftCardOnNewOrder(
                 orderId,
                 venta.stampRewardId,
                 calculoDelPremio(venta),
-                descuentoEsperadoDelPremio(venta.stampRewardExpectedDiscount, calculoDelPremio(venta)),
+                descuentoEsperadoDelPremio(venta.stampRewardExpectedDiscount, calculoDelPremio(venta), venta.isOfflineReplay === true),
               )
             : null
           const conPreparacion = await tx.orderItem.findFirst({
@@ -8497,7 +8499,14 @@ export function calculoDelPremio(venta: Pick<CreateOrderInput, 'stampRewardParts
  * canje lo exija. `stampRewardExpectedDiscount` viaja en CENTAVOS desde siempre (la caja de hoy ya lo manda): su unidad no cambia, se
  * convierte aquí. Sin la marca, o sin un número positivo, `undefined`: el canje calcula como hoy.
  */
-function descuentoEsperadoDelPremio(expectedDiscountCents: number | null | undefined, calculo: CalculoDelPremio): number | undefined {
+function descuentoEsperadoDelPremio(
+  expectedDiscountCents: number | null | undefined,
+  calculo: CalculoDelPremio,
+  esReplaySinRed: boolean,
+): number | undefined {
+  // Ronda 2 de Codex r1: una venta sin red que se reproduce YA OCURRIÓ (la cajera cobró con el premio descontado): como el 409 de precio
+  // cambiado, nunca recibe este rechazo. Se canjea por el monto del SERVIDOR y la diferencia queda en `STAMP_REWARD_NOT_AS_CHARGED`.
+  if (esReplaySinRed) return undefined
   return calculo === 'PARTES' && typeof expectedDiscountCents === 'number' && expectedDiscountCents > 0
     ? expectedDiscountCents / 100
     : undefined
@@ -8549,12 +8558,14 @@ export async function applyStampRewardToNewOrder(
   staffId?: string,
   expectedDiscountCents?: number | null,
   calculo: CalculoDelPremio = 'COMO_HOY',
+  /** La venta llegó de la cola sin red (`isOfflineReplay`): ya ocurrió, no se le exige lo que cobró la caja. */
+  esReplaySinRed = false,
 ): Promise<StampRewardOnOrderResult> {
   // El caso normal: la inmensa mayoría de las ventas no trae premio, y no puede costar
   // ni una consulta de más.
   if (!stampRewardId) return { applied: false }
 
-  const esperado = descuentoEsperadoDelPremio(expectedDiscountCents, calculo)
+  const esperado = descuentoEsperadoDelPremio(expectedDiscountCents, calculo, esReplaySinRed)
   const result = await canjearEnVentaNueva(venueId, orderId, stampRewardId, staffId, calculo, esperado)
 
   await traceStampRewardMismatch(venueId, orderId, stampRewardId, staffId, expectedDiscountCents, result)
@@ -8598,12 +8609,14 @@ export async function ensureStampRewardOnExistingOrder(
   staffId?: string,
   expectedDiscountCents?: number | null,
   calculo: CalculoDelPremio = 'COMO_HOY',
+  /** El reintento de una venta de la cola sin red: ya ocurrió, no se le exige lo que cobró la caja. */
+  esReplaySinRed = false,
 ): Promise<StampRewardOnOrderResult> {
   const yaAplicado = await stampRewardOutcomeForExistingOrder(venueId, orderId)
   let result = yaAplicado
   if (!yaAplicado.applied) {
     // Sin rastro aquí: se decide con el resultado FINAL, abajo.
-    const esperado = descuentoEsperadoDelPremio(expectedDiscountCents, calculo)
+    const esperado = descuentoEsperadoDelPremio(expectedDiscountCents, calculo, esReplaySinRed)
     const intento = await canjearEnVentaNueva(venueId, orderId, stampRewardId, staffId, calculo, esperado)
     if (intento.applied) {
       result = intento

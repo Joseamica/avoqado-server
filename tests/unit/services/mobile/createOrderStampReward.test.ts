@@ -366,3 +366,68 @@ describe('H2 · el canje exige lo que la caja nueva cobró', () => {
     expect(redeemStampReward).toHaveBeenLastCalledWith('v1', 'o1', 'rw1', { staffId: 'staff9', calculo: 'PARTES', descuentoEsperado: 45 })
   })
 })
+
+/**
+ * Ronda 2 de Codex r1 (hz:ca384958:D2): la venta sin red que se reproduce (`isOfflineReplay: true`) YA OCURRIÓ: la cajera cobró con el
+ * premio descontado. No se le exige el esperado (como el 409 de precio cambiado, que la cola nunca recibe): se canjea por el monto del
+ * SERVIDOR y queda el rastro de siempre (`STAMP_REWARD_NOT_AS_CHARGED`). Si se exigiera, el premio no se aplicaría, la cuenta quedaría
+ * debiendo el premio completo y el premio seguiría por cobrar.
+ */
+describe('Ronda 2 · la venta sin red ya ocurrió: el canje no exige lo que cobró la caja', () => {
+  const { prismaMock } = require('../../../__helpers__/setup')
+  const activity = require('@/services/dashboard/activity-log.service')
+  const { ConflictError } = require('@/errors/AppError')
+  const fuente = require('fs').readFileSync(
+    require('path').join(__dirname, '../../../../src/services/mobile/order.mobile.service.ts'),
+    'utf8',
+  )
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    jest.spyOn(activity, 'logAction').mockResolvedValue(undefined)
+    ;(redeemStampReward as jest.Mock).mockResolvedValue({ discountAmount: 30, rewardLabel: 'Café gratis', order: {} })
+  })
+
+  it('🔴 réplica sin red + marca + esperado distinto ⇒ canjea por el monto del SERVIDOR, aplicado, con rastro', async () => {
+    const { applyStampRewardToNewOrder } = await import('@/services/mobile/order.mobile.service')
+    const r = await applyStampRewardToNewOrder('v1', 'o1', 'rw1', 'staff9', 4500, 'PARTES', true)
+
+    const opciones = (redeemStampReward as jest.Mock).mock.calls[0][3]
+    expect(opciones).toEqual({ staffId: 'staff9', calculo: 'PARTES' })
+    expect('descuentoEsperado' in opciones).toBe(false)
+    expect(r).toEqual({ applied: true, discountAmount: 30, rewardLabel: 'Café gratis' })
+    expect(activity.logAction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'STAMP_REWARD_NOT_AS_CHARGED',
+        data: expect.objectContaining({ expectedCents: 4500, confirmedCents: 3000 }),
+      }),
+    )
+  })
+
+  it('🔴 el reintento de una réplica sin red tampoco exige el esperado', async () => {
+    prismaMock.$queryRaw.mockResolvedValue([])
+    const { ensureStampRewardOnExistingOrder } = await import('@/services/mobile/order.mobile.service')
+    const r = await ensureStampRewardOnExistingOrder('v1', 'o1', 'rw1', 'staff9', 4500, 'PARTES', true)
+
+    expect('descuentoEsperado' in (redeemStampReward as jest.Mock).mock.calls[0][3]).toBe(false)
+    expect(r.applied).toBe(true)
+  })
+
+  it('venta en línea + marca + esperado distinto ⇒ sigue el rechazo de H2', async () => {
+    ;(redeemStampReward as jest.Mock).mockRejectedValue(
+      new ConflictError('El premio ahora descuenta $30.00: revisa el cobro', 'STAMP_REWARD_AMOUNT_CHANGED', { discount: 30 }),
+    )
+    const { applyStampRewardToNewOrder } = await import('@/services/mobile/order.mobile.service')
+    const r = await applyStampRewardToNewOrder('v1', 'o1', 'rw1', 'staff9', 4500, 'PARTES', false)
+
+    expect((redeemStampReward as jest.Mock).mock.calls[0][3]).toEqual({ staffId: 'staff9', calculo: 'PARTES', descuentoEsperado: 45 })
+    expect(r).toMatchObject({ applied: false, code: 'STAMP_REWARD_AMOUNT_CHANGED', discount: 30 })
+  })
+
+  it('la creación y su reintento le dicen al canje si la venta es una réplica sin red', () => {
+    const i = fuente.search(/applyStampRewardToNewOrder\(\s*venueId,\s*order\.id/)
+    expect(fuente.slice(i, i + 700)).toMatch(/input\.isOfflineReplay === true/)
+    const j = fuente.indexOf('ensureStampRewardOnExistingOrder(', fuente.indexOf('Duplicate createOrderWithItems detected'))
+    expect(fuente.slice(j, j + 500)).toMatch(/input\.isOfflineReplay === true/)
+  })
+})
