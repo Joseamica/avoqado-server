@@ -98,8 +98,6 @@ function partesParaLaCaja(valor: unknown): ParteParaLaCaja[] | undefined {
 /** El pronóstico no puede atrasar al cajero: si no contesta en este plazo, el escaneo sale con `UNCHECKED` (Codex D50 r1 #1). */
 const PLAZO_DEL_PRONOSTICO_MS = 1000
 const SIN_COMPROBAR = { willStamp: false, reason: 'UNCHECKED' } as const
-/** La regla no se pudo leer a tiempo: `earnRule` no viaja (distinto de `null`, que es «sin regla: toda venta suma»). */
-const REGLA_SIN_COMPROBAR = Symbol('regla sin comprobar')
 
 async function pronosticoDelSello(venueId: string, customerId: string): Promise<NonNullable<ScanWalletPassResult['stampThisSale']>> {
   const programa = await leerPrograma(venueId)
@@ -150,7 +148,7 @@ export async function scanWalletPass(venueId: string, qrToken: string): Promise<
         select: { stampEarnProductIds: true, stampEarnCategoryIds: true, stampEarnCategoryProductIds: true },
       }),
       PLAZO_DEL_PRONOSTICO_MS,
-    ).catch(() => REGLA_SIN_COMPROBAR),
+    ).catch(() => undefined), // `undefined` = no se pudo comprobar (distinto de `null`: «sin regla, toda venta suma»)
     // Si el pronóstico falla o tarda, el escaneo sale igual, con `UNCHECKED` (la app ni promete ni niega): nunca lo tumba ni lo atrasa.
     conPlazo(pronosticoDelSello(venueId, pass.customerId), PLAZO_DEL_PRONOSTICO_MS).catch(() => SIN_COMPROBAR),
   ])
@@ -182,7 +180,7 @@ export async function scanWalletPass(venueId: string, qrToken: string): Promise<
     }),
     // El conteo que ya lee el avance de la cartilla (`getStampCardStatus`): ninguna consulta de más.
     pendingRewardsTotal: estado.pendingRewards,
-    ...(regla === REGLA_SIN_COMPROBAR ? {} : { earnRule: reglaParaLaCaja(regla) }),
+    ...(regla === undefined ? {} : { earnRule: reglaParaLaCaja(regla) }),
     stampThisSale,
   }
 }
