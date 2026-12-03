@@ -11,6 +11,7 @@ import { processIntents } from '@/services/mobile/sync.mobile.service'
 import { assignTable } from '@/services/tpv/table.tpv.service'
 import { addItemsToOrder } from '@/services/tpv/order.tpv.service'
 import { setupLimitedStock } from '@tests/helpers/inventory-test-helpers'
+import { applySalePosting, createSalePostingInTx } from '@/services/inventory/inventoryPosting.service'
 
 jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: () => null } }))
 jest.setTimeout(60_000)
@@ -19,6 +20,7 @@ const fixture = `d6a-${randomUUID().slice(0, 8)}`
 let venueId: string
 let mesero: string
 let agotado: string
+let insumo: string
 let seq = 0
 
 async function cuentaAbierta(): Promise<string> {
@@ -37,14 +39,14 @@ beforeAll(async () => {
   await prisma.staffVenue.create({ data: { venueId, staffId: mesero, role: 'WAITER' } })
   const cat = await prisma.menuCategory.create({ data: { venueId, name: 'Pan', slug: `pan-${fixture}` } })
   // 1 kg en el almacén y la pieza pide 5 kg: no alcanza ni para una.
-  agotado = (
-    await setupLimitedStock(venueId, cat.id, mesero, {
-      productName: `Concha ${fixture}`,
-      stockQuantity: 1,
-      recipeQuantity: 5,
-      costPerUnit: 5,
-    })
-  ).product.id
+  const limitado = await setupLimitedStock(venueId, cat.id, mesero, {
+    productName: `Concha ${fixture}`,
+    stockQuantity: 1,
+    recipeQuantity: 5,
+    costPerUnit: 5,
+  })
+  agotado = limitado.product.id
+  insumo = limitado.rawMaterial.id
 })
 afterAll(async () => {
   await prisma.$disconnect()
@@ -71,6 +73,17 @@ describe('D6 · ronda sin red de un producto que se agotó', () => {
 
     expect(ack.status).toBe('ACKED')
     expect(await prisma.orderItem.count({ where: { orderId, productId: agotado } })).toBe(1)
+
+    // Lo encontró /full-testingv2 (H1): al cobrar esa cuenta el insumo también baja, aunque no alcance (D14): 1 kg − 5 kg = −4.
+    const item = await prisma.orderItem.findFirstOrThrow({ where: { orderId, productId: agotado } })
+    const posting = await prisma.$transaction(tx =>
+      createSalePostingInTx(tx, { venueId, orderId, items: [{ id: item.id, productId: agotado, quantity: 1, modifiers: [] as any }] }),
+    )
+    await applySalePosting(posting.id)
+    const linea = await prisma.inventoryPostingLine.findFirstOrThrow({ where: { postingId: posting.id } })
+    expect(linea.status).toBe('APPLIED')
+    const { currentStock } = await prisma.rawMaterial.findUniqueOrThrow({ where: { id: insumo }, select: { currentStock: true } })
+    expect(Number(currentStock)).toBe(-4)
   })
 
   it('la ronda con red del mismo producto sigue rechazándose por «agotado»', async () => {
