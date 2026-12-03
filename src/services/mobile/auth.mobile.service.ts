@@ -15,7 +15,7 @@ import crypto from 'crypto'
 import bcrypt from 'bcryptjs'
 import { AuthenticationError, ForbiddenError } from '../../errors/AppError'
 import * as jwtService from '../../jwt.service'
-import { codigoDeSesionCerrada, createSession, motivoDelCierre, revokeSession } from '@/services/auth/session.service'
+import { activarSiPendiente, codigoDeSesionCerrada, createSession, motivoDelCierre, revokeSession } from '@/services/auth/session.service'
 import { invalidateSession } from '@/services/auth/sessionCache'
 import socketManager from '@/communication/sockets/managers/socketManager'
 import { issueGrant, rotateGrant } from '@/services/auth/refreshGrant.service'
@@ -880,6 +880,15 @@ export async function refreshAccessToken(refreshToken: string, requestedVenueId?
       throw new AuthenticationError('Tu sesión ya no es válida. Vuelve a iniciar sesión.', codigoDeSesionCerrada(session?.revokedReason))
     }
 
+    // hz:4e87da3e:D2 (dirección F): renovar con la llave de una sesión de relevo pendiente es su primer uso: cierra a quien salió.
+    // Si perdió (quien salía ya estaba cerrada por otra cosa), el 401 de siempre con su código.
+    if (session.pendienteDeUso) {
+      const activada = await activarSiPendiente(session.id)
+      if (!activada.viva) {
+        throw new AuthenticationError('Tu sesión ya no es válida. Vuelve a iniciar sesión.', codigoDeSesionCerrada(activada.motivo))
+      }
+    }
+
     // 🔴 Ruling Task 10 (desviación deliberada del spec, que pedía rechazar `requestedVenueId`
     // SIEMPRE): sólo una sesión por PIN queda anclada a su sucursal — es el hueco real que
     // encontró Codex, una sesión PIN escapándose a otro local sin contraseña. PASSWORD/
@@ -954,7 +963,10 @@ export async function refreshAccessToken(refreshToken: string, requestedVenueId?
   // Alta sin terminar (D7): mismo texto que el login, para que la app diga qué hacer en vez de «no está operativo».
   // También para el negocio que ya traía la sesión: si se cambiara en silencio a otro operativo, la app seguiría
   // pintando y vendiendo el pendiente con un token de otro negocio (Codex r2). Mejor cortar y que vuelva a entrar.
-  const sesionEn = requested ?? (payload.venueId ? staff.venues.find(v => v.venueId === payload.venueId) : undefined)
+  // hz:4e87da3e:D14: una sesión por PIN vive en SU sucursal (la de la fila `Session`), no en la que diga la llave: el servidor
+  // anterior pudo dejarle una llave de otra sucursal (Codex D14 r1 #1 y #2). Con la suya operativa, regresa a ella.
+  const venueDeLaSesion = session?.authMethod === AuthMethod.PIN ? session.venueId : payload.venueId
+  const sesionEn = requested ?? (venueDeLaSesion ? staff.venues.find(v => v.venueId === venueDeLaSesion) : undefined)
   if (sesionEn && altaSinTerminar(sesionEn.venue)) throw new ForbiddenError(ALTA_SIN_TERMINAR, 'ALTA_SIN_TERMINAR')
   if (requested && !OPERATIONAL_VENUE_STATUSES.includes(requested.venue.status)) {
     throw new ForbiddenError('Este establecimiento no está operativo')
@@ -964,8 +976,14 @@ export async function refreshAccessToken(refreshToken: string, requestedVenueId?
     throw new ForbiddenError('Ninguno de tus establecimientos está operativo')
   }
 
-  const carried = payload.venueId ? operationalVenues.find(v => v.venueId === payload.venueId) : undefined
+  const carried = venueDeLaSesion ? operationalVenues.find(v => v.venueId === venueDeLaSesion) : undefined
   const selectedVenue = requested ?? carried ?? operationalVenues[0]
+
+  // hz:4e87da3e:D14: la guarda de arriba sólo mira la sucursal PEDIDA. Si la de una sesión por PIN deja de operar, la caída a
+  // `operationalVenues[0]` la llevaría a otra sin contraseña: mismo rechazo, antes de rotar o emitir nada.
+  if (session?.authMethod === AuthMethod.PIN && selectedVenue.venueId !== session.venueId) {
+    throw new ForbiddenError('Para cambiar de sucursal necesitas iniciar sesión con tu contraseña.')
+  }
 
   // 4. Generate new tokens (derive orgId from venue) — conserva `sid` cuando el token
   // viejo tenía sesión; un legacy sin `session` sigue emitiendo tokens sin `sid`, tal
@@ -1120,6 +1138,8 @@ export async function cerrarSesionDelPos(refreshToken: unknown): Promise<boolean
     return false
   }
   if (!sid) return false
+  // hz:4e87da3e:D2 N1: si «Cerrar sesión» es el primer uso de una sesión de relevo pendiente, primero cierra a quien salió.
+  await activarSiPendiente(sid)
   const cerro = (await revokeSession(sid, 'logout')) === 1
   if (cerro) await invalidateSession(sid, 'logout')
   socketManager.disconnectBySession(sid)

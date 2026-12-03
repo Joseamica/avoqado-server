@@ -20891,6 +20891,9 @@ model Session {
   lastSeenAt      DateTime       @default(now())
   revokedAt       DateTime?
   revokedReason   String?
+  /// hz:4e87da3e:D2 · sesión de un relevo por PIN que todavía no se usa: la de quien sale (`parentSessionId`) se cierra
+  /// cuando ésta se usa por primera vez (`activarSiPendiente`). Sólo la crea el relevo de ANDROID/WINDOWS ≥ 2.25.24.
+  pendienteDeUso  Boolean        @default(false)
   refreshGrants   RefreshGrant[]
 
   @@index([staffId, revokedAt])
