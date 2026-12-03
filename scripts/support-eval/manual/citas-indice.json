@@ -8306,7 +8306,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-categoria",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "44effaed286d7c055b1e0e8b6eb9387f39f2149e"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-menu",
@@ -8453,6 +8453,10 @@
     ],
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard/reports.routes.ts": [
       {
+        "pagina": "dashboard/menu/crear-o-editar-categoria",
+        "sourceRef": "44effaed286d7c055b1e0e8b6eb9387f39f2149e"
+      },
+      {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
         "sourceRef": "0b9ff4c1bbbfb4d2e132d984588cc12d464c235c"
       },
@@ -8566,7 +8570,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/menu.dashboard.service.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-categoria",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "44effaed286d7c055b1e0e8b6eb9387f39f2149e"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-menu",
@@ -8639,6 +8643,12 @@
       {
         "pagina": "dashboard/reservaciones/agregar-a-lista-de-espera",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/dashboard/sales-by-item.dashboard.service.ts": [
+      {
+        "pagina": "dashboard/menu/crear-o-editar-categoria",
+        "sourceRef": "44effaed286d7c055b1e0e8b6eb9387f39f2149e"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/sales-summary.dashboard.service.ts": [
@@ -8729,6 +8739,12 @@
       {
         "pagina": "dashboard/clientes/configurar-puntos-de-lealtad",
         "sourceRef": "5902b8c1f1583e3c9c9445ff0f1a78b6bd245517"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/menus/areaDeReportes.ts": [
+      {
+        "pagina": "dashboard/menu/crear-o-editar-categoria",
+        "sourceRef": "44effaed286d7c055b1e0e8b6eb9387f39f2149e"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/online-ordering/card/confirm.service.ts": [
@@ -8856,10 +8872,6 @@
       },
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
-      },
-      {
-        "pagina": "dashboard/menu/crear-o-editar-categoria",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       },
       {
@@ -9018,7 +9030,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-categoria",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "44effaed286d7c055b1e0e8b6eb9387f39f2149e"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-menu",
@@ -9108,7 +9120,7 @@
     "avoqado-web-dashboard:src/components/alert-dialog.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-categoria",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "44effaed286d7c055b1e0e8b6eb9387f39f2149e"
       }
     ],
     "avoqado-web-dashboard:src/components/billing/CancelPlanDialog.tsx": [
@@ -9158,7 +9170,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-categoria",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "44effaed286d7c055b1e0e8b6eb9387f39f2149e"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-menu",
@@ -9432,7 +9444,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-categoria",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "44effaed286d7c055b1e0e8b6eb9387f39f2149e"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-menu",
@@ -9513,6 +9525,10 @@
       {
         "pagina": "dashboard/cuentas-por-cobrar/liquidar-cuenta-por-cobrar",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+      },
+      {
+        "pagina": "dashboard/menu/crear-o-editar-categoria",
+        "sourceRef": "44effaed286d7c055b1e0e8b6eb9387f39f2149e"
       },
       {
         "pagina": "dashboard/reportes/comparar-con-otro-periodo",
@@ -10094,25 +10110,43 @@
     "avoqado-web-dashboard:src/pages/Menu/Categories/Categories.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-categoria",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "44effaed286d7c055b1e0e8b6eb9387f39f2149e"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Menu/Categories/areaDeReportes.ts": [
+      {
+        "pagina": "dashboard/menu/crear-o-editar-categoria",
+        "sourceRef": "44effaed286d7c055b1e0e8b6eb9387f39f2149e"
       }
     ],
     "avoqado-web-dashboard:src/pages/Menu/Categories/categoryId.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-categoria",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "44effaed286d7c055b1e0e8b6eb9387f39f2149e"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Menu/Categories/components/AreaDeReportesField.tsx": [
+      {
+        "pagina": "dashboard/menu/crear-o-editar-categoria",
+        "sourceRef": "44effaed286d7c055b1e0e8b6eb9387f39f2149e"
       }
     ],
     "avoqado-web-dashboard:src/pages/Menu/Categories/components/CategoryWizardDialog.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-categoria",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "44effaed286d7c055b1e0e8b6eb9387f39f2149e"
       }
     ],
     "avoqado-web-dashboard:src/pages/Menu/Categories/createCategory.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-categoria",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "44effaed286d7c055b1e0e8b6eb9387f39f2149e"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Menu/Categories/rechazoAlBorrar.ts": [
+      {
+        "pagina": "dashboard/menu/crear-o-editar-categoria",
+        "sourceRef": "44effaed286d7c055b1e0e8b6eb9387f39f2149e"
       }
     ],
     "avoqado-web-dashboard:src/pages/Menu/MenuOverview.tsx": [
@@ -10317,6 +10351,12 @@
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       }
     ],
+    "avoqado-web-dashboard:src/pages/Reports/SalesByCategory.tsx": [
+      {
+        "pagina": "dashboard/menu/crear-o-editar-categoria",
+        "sourceRef": "44effaed286d7c055b1e0e8b6eb9387f39f2149e"
+      }
+    ],
     "avoqado-web-dashboard:src/pages/Reports/SalesSummary.tsx": [
       {
         "pagina": "dashboard/reportes/comparar-con-otro-periodo",
@@ -10347,6 +10387,12 @@
       {
         "pagina": "dashboard/reportes/ver-ventas-por-canal",
         "sourceRef": "ee9adc0fd6af0d8c859b483d00404379ef91d4c7"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Reports/salesByCategoryAreas.ts": [
+      {
+        "pagina": "dashboard/menu/crear-o-editar-categoria",
+        "sourceRef": "44effaed286d7c055b1e0e8b6eb9387f39f2149e"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reservations/CreateReservation.tsx": [
@@ -10716,7 +10762,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-categoria",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "44effaed286d7c055b1e0e8b6eb9387f39f2149e"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-menu",
@@ -10865,6 +10911,12 @@
       {
         "pagina": "dashboard/reportes/ver-reembolsos",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+      }
+    ],
+    "avoqado-web-dashboard:src/utils/importeVisible.ts": [
+      {
+        "pagina": "dashboard/menu/crear-o-editar-categoria",
+        "sourceRef": "44effaed286d7c055b1e0e8b6eb9387f39f2149e"
       }
     ],
     "avoqado-web-dashboard:src/utils/pin.ts": [

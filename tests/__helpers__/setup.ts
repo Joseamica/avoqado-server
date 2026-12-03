@@ -635,6 +635,9 @@ prismaMock.$queryRaw = jest.fn((sql: any) => (esLecturaDeVersiones(sql) ? Promis
 
 // Set safe default return values for mocks that are frequently queried
 prismaMock.productModifierGroup.findMany.mockResolvedValue([])
+// Área de reportes (hz:5fad4f26:D1): «Ventas por categoría» lee las categorías con área del negocio. Casi ninguno tiene: ninguna,
+// y el reporte sale igual que siempre. La prueba que afirma áreas declara las suyas.
+prismaMock.menuCategory.findMany.mockResolvedValue([])
 // Variantes (tarea 11): `archivarProductos` (todo borrado de producto y «Reemplazar menú») busca los padres que se quedaron sin
 // variantes vivas, y «Reemplazar» las familias vivas cuya categoría vuelve al menú. Casi ningún negocio tiene familias: ninguna.
 prismaMock.productGroup.findMany.mockResolvedValue([])

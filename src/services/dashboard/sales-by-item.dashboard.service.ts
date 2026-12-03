@@ -15,9 +15,11 @@
  * - unitsInsidePackages / totalUnits: unidades vendidas como extra ligado al platillo (founder «B», 20-nov; sólo por producto)
  */
 
+import { Prisma } from '@prisma/client'
 import logger from '@/config/logger'
 import { BadRequestError } from '@/errors/AppError'
 import { sqlOrdenSinTarjetasTexto } from '@/services/giftCards/giftCardMarks'
+import { areaDeLaCategoria, areasParaReporte, etiquetaDeSinCategoria } from '@/services/menus/areaDeReportes'
 import prisma from '@/utils/prismaClient'
 import { sanitizeTimezone } from '@/utils/sanitizeTimezone'
 import { localInstantRaw, localWallClockRaw, utcTsParam } from '@/utils/sqlDates'
@@ -51,6 +53,12 @@ export interface SalesByItemFilters {
    * exactamente lo de siempre, sin renglones ni campos nuevos y sin el candado de plan de los reportes avanzados (Codex r1 #5).
    */
   incluirDentroDePaquete?: boolean
+  /**
+   * Área de reportes de cada categoría (hz:5fad4f26:D1). Por omisión NO: sólo la pide «Ventas por categoría» del DASHBOARD
+   * (`includeReportAreas=true`), y sólo cuenta con `groupBy = 'category'`. «Ventas por artículo → Categoría» y `/mobile` no la
+   * usan, así que no pagan su lectura ni reciben el campo.
+   */
+  incluirAreaDeReportes?: boolean
 }
 
 export interface ItemSalesMetrics {
@@ -100,6 +108,14 @@ export interface ItemSalesMetrics {
   unitsInsidePackages?: number
   /** `unitsSold + unitsInsidePackages`. Sólo con `groupBy = 'none'`. */
   totalUnits?: number
+  /**
+   * Área de reportes de la categoría del renglón (hz:5fad4f26:D1; `MenuCategory.reportArea`), para que quien lo lee junte varias
+   * categorías en un total. Sólo con `groupBy = 'category'` y sólo si ALGUNA categoría del negocio tiene área: ahí viene en todos
+   * los renglones (`null` = sin área). Un negocio sin áreas no recibe el campo: su reporte es el de siempre. Se liga por el nombre
+   * EXACTO con el que se vendió, que es por lo que agrupa este reporte (una categoría renombrada conserva su nombre viejo en sus
+   * ventas de antes, y ese renglón queda sin área); no cambia renglones ni totales.
+   */
+  reportArea?: string | null
 }
 
 export interface TimePeriodItemMetrics {
@@ -143,7 +159,18 @@ export interface SalesByItemResponse {
     unitsInsidePackages?: number
     totalUnits?: number
   }
+  /**
+   * Sólo viene (en `true`) si se pidieron las áreas de reportes y su lectura falló: las ventas son las de siempre, pero SIN
+   * áreas. Así la pantalla lo avisa en vez de enseñar una tabla sin agrupar como si el negocio no tuviera áreas.
+   */
+  reportAreasUnavailable?: true
 }
+
+/**
+ * Cómo ENSEÑA este reporte las ventas sin categoría. El SQL de siempre la pone él mismo; cuando el negocio usa áreas de reportes
+ * agrupa por el DATO de la categoría (con su `null`) y esta etiqueta se pone después: ver `buildGroupByClause`.
+ */
+export const SIN_CATEGORIZAR = 'Sin categorizar'
 
 /**
  * Las órdenes y renglones que cuentan en este reporte: UNA definición para artículos, promociones, «Dentro de paquete» y barras,
@@ -176,6 +203,7 @@ export async function getSalesByItem(venueId: string, filters: SalesByItemFilter
     startHour,
     endHour,
     incluirDentroDePaquete = true,
+    incluirAreaDeReportes = false,
   } = filters
 
   // SECURITY: Sanitize timezone to prevent SQL injection
@@ -198,8 +226,13 @@ export async function getSalesByItem(venueId: string, filters: SalesByItemFilter
   // Query Item Sales Aggregation
   // ============================================================
 
+  // Área de reportes (hz:5fad4f26:D1): sólo si se pide (lo hace «Ventas por categoría») y sólo agrupando por categoría. Se lee
+  // ANTES del query porque decide cómo se agrupa: con áreas, por el DATO de la categoría. Si la lectura falla (`null`) las ventas
+  // salen como siempre y la respuesta lo dice.
+  const areas = groupBy === 'category' && incluirAreaDeReportes ? await areasParaReporte(venueId, 'ventas por categoría') : undefined
+
   // Build query based on groupBy option
-  const { selectFields, groupByFields, orderByField } = buildGroupByClause(groupBy)
+  const { selectFields, groupByFields, orderByField } = buildGroupByClause(groupBy, !!areas?.size)
 
   // Add Payment JOIN only when grouping by paymentMethod. A REFUND row (e.g. the delivery provider's
   // compensation for a removed line, spec KDS Uber [N-14]) is not a way the order was paid: joining it
@@ -253,7 +286,8 @@ export async function getSalesByItem(venueId: string, filters: SalesByItemFilter
   const itemSalesResults = await prisma.$queryRawUnsafe<
     Array<{
       productId: string | null
-      product_name: string
+      /** Agrupando por categoría es el DATO de la categoría: `null` en las ventas sin categoría. */
+      product_name: string | null
       product_sku: string | null
       category_name: string | null
       channel: string | null
@@ -283,15 +317,24 @@ export async function getSalesByItem(venueId: string, filters: SalesByItemFilter
         ])
       : [new Map<string, Array<{ name: string; unitsSold: number; netSales: number }>>(), null]
 
+  // Con áreas se agrupa por el dato de la categoría, así que una categoría real llamada «Sin categorizar» y las ventas sin
+  // categoría son dos renglones: sólo en ese caso el segundo se enseña con otro nombre, para que no salgan dos iguales.
+  const sinCategoria = areas?.size
+    ? etiquetaDeSinCategoria(
+        SIN_CATEGORIZAR,
+        itemSalesResults.map(row => row.category_name),
+      )
+    : SIN_CATEGORIZAR
+
   // Transform results based on groupBy
   const items: ItemSalesMetrics[] = itemSalesResults.map(row => {
     const grossSales = Number(row.gross_sales)
     const discounts = Number(row.discounts)
 
     // Determine display name based on groupBy
-    let displayName = row.product_name
+    let displayName = row.product_name ?? ''
     if (groupBy === 'category') {
-      displayName = row.category_name || 'Sin categorizar'
+      displayName = row.category_name || sinCategoria
     } else if (groupBy === 'channel') {
       displayName = formatChannelName(row.channel)
     } else if (groupBy === 'paymentMethod') {
@@ -300,7 +343,7 @@ export async function getSalesByItem(venueId: string, filters: SalesByItemFilter
       displayName = formatSourceName(row.source)
     } else if (groupBy === 'device') {
       // Device uses Terminal name directly from the query result
-      displayName = row.product_name // Already set to t.name or 'Sin terminal asignado'
+      displayName = row.product_name ?? '' // Already set to t.name or 'Sin terminal asignado'
     }
 
     const fromPromotions: Array<{ name: string; unitsSold: number; netSales: number }> | undefined =
@@ -365,6 +408,15 @@ export async function getSalesByItem(venueId: string, filters: SalesByItemFilter
     }
   }
 
+  // El área de cada renglón, por el DATO de su categoría (agrupando por categoría, `items` va en el mismo orden que el SQL): las
+  // ventas SIN categoría llegan en `null` y no reciben área, y una categoría real que se llame «Sin categorizar» conserva la suya.
+  // No toca renglones ni totales.
+  if (areas?.size) {
+    items.forEach((item, i) => {
+      item.reportArea = areaDeLaCategoria(areas, itemSalesResults[i].category_name)
+    })
+  }
+
   // ============================================================
   // Calculate Totals
   // ============================================================
@@ -379,6 +431,19 @@ export async function getSalesByItem(venueId: string, filters: SalesByItemFilter
     }),
     { itemsSold: 0, unitsSold: 0, grossSales: 0, discounts: 0, netSales: 0 },
   )
+  // Con áreas el SQL agrupa por el dato de la categoría y puede partir en dos lo que antes sumaba él mismo en un renglón (la
+  // categoría real «Sin categorizar» y las ventas sin categoría). Sumar esos renglones como flotantes mueve el total: 1.005 +
+  // 63.05 da 64.05499999999999 ($64.05) donde el SQL daba 64.055 ($64.06). Así que el dinero de los totales se suma con precisión
+  // decimal sobre lo que devolvió el SQL y se convierte a número una sola vez. Sin áreas no se toca: es la suma de siempre.
+  if (areas?.size) {
+    const suma = (campo: 'gross_sales' | 'discounts') =>
+      itemSalesResults.reduce((acc, row) => acc.plus(row[campo] ?? 0), new Prisma.Decimal(0))
+    const brutas = suma('gross_sales')
+    const descuentos = suma('discounts')
+    totals.grossSales = brutas.toNumber()
+    totals.discounts = descuentos.toNumber()
+    totals.netSales = brutas.minus(descuentos).toNumber()
+  }
   if (insidePackages) {
     totals.unitsInsidePackages = items.reduce((acc, item) => acc + (item.unitsInsidePackages ?? 0), 0)
     totals.totalUnits = totals.unitsSold + totals.unitsInsidePackages
@@ -411,6 +476,7 @@ export async function getSalesByItem(venueId: string, filters: SalesByItemFilter
     items,
     byPeriod,
     totals,
+    ...(areas === null ? { reportAreasUnavailable: true as const } : {}),
   }
 }
 
@@ -833,16 +899,24 @@ interface GroupByClause {
 
 /**
  * Build SQL SELECT, GROUP BY, and ORDER BY clauses based on groupBy option
+ *
+ * `categoriaPorDato` (hz:5fad4f26:D1, sólo con `groupBy = 'category'`): el negocio usa áreas de reportes, así que se agrupa por el
+ * DATO de la categoría, con su `null`, y la etiqueta «Sin categorizar» se pone al armar el renglón. Así una categoría real con ese
+ * nombre es un renglón (con su área) y las ventas sin categoría son otro (sin área). Sin áreas el SQL es el de siempre, letra por
+ * letra: quien no las usa (un negocio sin áreas, «Ventas por artículo», las apps) recibe exactamente lo mismo que antes.
  */
-function buildGroupByClause(groupBy: GroupByOption): GroupByClause {
+function buildGroupByClause(groupBy: GroupByOption, categoriaPorDato = false): GroupByClause {
   switch (groupBy) {
-    case 'category':
+    case 'category': {
+      const categoria = categoriaPorDato
+        ? 'COALESCE(oi."categoryName", mc.name)'
+        : `COALESCE(oi."categoryName", mc.name, 'Sin categorizar')`
       return {
         selectFields: `
           NULL as "productId",
-          COALESCE(oi."categoryName", mc.name, 'Sin categorizar') as product_name,
+          ${categoria} as product_name,
           NULL as product_sku,
-          COALESCE(oi."categoryName", mc.name, 'Sin categorizar') as category_name,
+          ${categoria} as category_name,
           NULL as channel,
           NULL as payment_method,
           NULL as source,
@@ -850,9 +924,10 @@ function buildGroupByClause(groupBy: GroupByOption): GroupByClause {
           NULL as product_group_id,
           NULL as product_group_name,
         `,
-        groupByFields: 'COALESCE(oi."categoryName", mc.name, \'Sin categorizar\')',
+        groupByFields: categoria,
         orderByField: 'gross_sales',
       }
+    }
 
     case 'channel':
       return {
