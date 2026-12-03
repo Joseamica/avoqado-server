@@ -28,6 +28,7 @@ const VIEJA = { 'x-device-platform': 'ANDROID', 'x-app-version': '2.25.23' }
 let server: Server
 let orgId: string
 let venueId: string
+let venueY: string
 let anaId: string
 let betoId: string
 let n = 0
@@ -56,6 +57,10 @@ beforeAll(async () => {
     })
   ).id
   await prisma.staffVenue.create({ data: { staffId: betoId, venueId, role: StaffRole.CASHIER, pin: PIN_DE_BETO, active: true } })
+  // Una segunda sucursal, para cuando ANA se cambia de sucursal en el POS.
+  venueY = (await prisma.venue.create({ data: { organizationId: orgId, name: `Y ${SUF}`, slug: `y-${SUF}`, status: 'ACTIVE' } })).id
+  await prisma.staffVenue.create({ data: { staffId: anaId, venueId: venueY, role: StaffRole.MANAGER, pin: '1357', active: true } })
+  await prisma.staffVenue.create({ data: { staffId: betoId, venueId: venueY, role: StaffRole.CASHIER, pin: PIN_DE_BETO, active: true } })
 })
 
 afterAll(async () => {
@@ -65,7 +70,7 @@ afterAll(async () => {
   await prisma.session.deleteMany({ where: { staffId: { in: personas } } }) // sus RefreshGrant caen en cascada
   await prisma.staffVenue.deleteMany({ where: { staffId: { in: personas } } })
   await prisma.staff.deleteMany({ where: { id: { in: personas } } })
-  await prisma.venue.deleteMany({ where: { id: venueId } })
+  await prisma.venue.deleteMany({ where: { id: { in: [venueId, venueY].filter(Boolean) } } })
   if (orgId) await prisma.organization.deleteMany({ where: { id: orgId } })
   await new Promise<void>(listo => server.close(() => listo()))
 })
@@ -82,9 +87,9 @@ async function entraAna() {
   return { aparato, access: login.body.accessToken as string, refresh: login.body.refreshToken as string, sesion: sessionId }
 }
 
-const relevo = (aparato: string, access: string, app: Record<string, string>) =>
+const relevo = (aparato: string, access: string, app: Record<string, string>, sucursal = venueId) =>
   request(server)
-    .post(`/api/v1/mobile/venues/${venueId}/auth/switch-user`)
+    .post(`/api/v1/mobile/venues/${sucursal}/auth/switch-user`)
     .set('Authorization', `Bearer ${access}`)
     .set('X-Device-Id', aparato)
     .set(app)
@@ -204,4 +209,40 @@ it('app 2.25.23: el camino de hoy, A se cierra en el PIN y B nace activa', async
 
   expect(await fila(ana.sesion)).toMatchObject({ revokedReason: 'switch_user' })
   expect(await fila(beto)).toMatchObject({ revokedAt: null, pendienteDeUso: false })
+})
+
+it('🔴 Codex código r1 · dos sesiones del MISMO relevo (el PIN se mandó dos veces) usadas a la vez: gana una sola', async () => {
+  const ana = await entraAna()
+  const r1 = await relevo(ana.aparato, ana.access, NUEVA)
+  const r2 = await relevo(ana.aparato, ana.access, NUEVA)
+  const [b1, b2] = [await sesionDe(r1.body.refreshToken), await sesionDe(r2.body.refreshToken)]
+
+  const [u1, u2] = await Promise.all([usar(ana.aparato, r1.body.accessToken), usar(ana.aparato, r2.body.accessToken)])
+
+  const vivas = [await fila(b1), await fila(b2)].filter(f => f.revokedAt === null)
+  expect(vivas).toHaveLength(1)
+  expect(vivas[0].pendienteDeUso).toBe(false)
+  expect([u1.status, u2.status].sort()).toEqual([200, 401])
+  expect(await fila(ana.sesion)).toMatchObject({ revokedReason: 'switch_user' })
+})
+
+it('🔴 Codex código r1 #1 · ANA entró en una sucursal y se cambió a otra; «Sacar aparato» en la otra antes del primer uso de BETO la cierra también', async () => {
+  const ana = await entraAna() // su sesión queda anotada en la sucursal de entrada (la primera operativa)
+  const entrada = (await fila(ana.sesion)).venueId
+  const otra = entrada === venueId ? venueY : venueId
+  const cambio = await request(server)
+    .post('/api/v1/mobile/auth/refresh')
+    .set('X-Device-Id', ana.aparato)
+    .send({ refreshToken: ana.refresh, venueId: otra })
+  expect(cambio.status).toBe(200)
+  const r = await relevo(ana.aparato, cambio.body.accessToken, NUEVA, otra)
+  expect(r.status).toBe(200)
+  const beto = await sesionDe(r.body.refreshToken)
+
+  await revokeSessionsForDevice({ venueId: otra, deviceId: ana.aparato, reason: 'device_removed_from_dashboard' })
+
+  expect(await fila(beto)).toMatchObject({ revokedReason: 'device_removed_from_dashboard' })
+  // La de ANA sigue anotada en la sucursal de entrada: sin el arrastre, «Sacar aparato» en la otra no la alcanzaba.
+  expect(await fila(ana.sesion)).toMatchObject({ venueId: entrada, revokedReason: 'device_removed_from_dashboard' })
+  expect((await usar(ana.aparato, cambio.body.accessToken)).status).toBe(401)
 })

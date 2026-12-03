@@ -130,11 +130,24 @@ export async function revokeSessionsForDevice(input: { venueId: string; deviceId
   // la de quien entra; sin él, «Sacar aparato» justo en medio no encontraba nada vivo y la sesión nueva nacía viva.
   const cerradas = await prisma.$transaction(async tx => {
     await tomarCandadoDelAparato(tx, deviceId)
-    return tx.session.updateManyAndReturn({
+    const ahora = new Date()
+    const directas = await tx.session.updateManyAndReturn({
       where: { venueId: input.venueId, deviceId, revokedAt: null },
-      data: { revokedAt: new Date(), revokedReason: input.reason },
-      select: { id: true },
+      data: { revokedAt: ahora, revokedReason: input.reason },
+      select: { id: true, pendienteDeUso: true, parentSessionId: true },
     })
+    // hz:4e87da3e:D2 (Codex código r1 #1): una sesión de relevo PENDIENTE todavía no cerró a la de quien salía (que puede estar
+    // anotada en otra sucursal si cambió de sucursal en el POS). Antes de D2 el PIN ya la había cerrado; sacar el aparato la cierra
+    // también, sólo si vive en ESTE aparato.
+    const padres = directas.filter(s => s.pendienteDeUso && s.parentSessionId).map(s => s.parentSessionId as string)
+    const arrastradas = padres.length
+      ? await tx.session.updateManyAndReturn({
+          where: { id: { in: padres }, deviceId, revokedAt: null },
+          data: { revokedAt: ahora, revokedReason: input.reason },
+          select: { id: true },
+        })
+      : []
+    return [...directas, ...arrastradas]
   })
   if (cerradas.length === 0) return 0
 
@@ -171,7 +184,22 @@ export async function motivoDelCierre(sessionId: string, client: Prisma.Transact
  * «Sacar aparato», se esperan. No caduca (N2): una B que no se usó por falta de red no saca a nadie al volver. Nunca atrapa un
  * error (C3): un fallo de la base se propaga, jamás se contesta «viva» por defecto.
  */
-export async function activarSiPendiente(sessionId: string): Promise<{ viva: boolean; motivo: string | null }> {
+/**
+ * hz:4e87da3e:D2 (Codex código r1 #2) · las activaciones en curso en ESTE proceso, hasta que publicaron la lápida de quien salía.
+ * Una segunda petición de B que llega a media activación (la base ya cambió, la caché de A todavía no) la espera: B no opera
+ * mientras A todavía sirve. Una sola instancia (sin Redis): basta la memoria del proceso.
+ */
+const activacionesEnCurso = new Map<string, Promise<{ viva: boolean; motivo: string | null }>>()
+
+export function activarSiPendiente(sessionId: string): Promise<{ viva: boolean; motivo: string | null }> {
+  const enCurso = activacionesEnCurso.get(sessionId)
+  if (enCurso) return enCurso
+  const activacion = activar(sessionId).finally(() => activacionesEnCurso.delete(sessionId))
+  activacionesEnCurso.set(sessionId, activacion)
+  return activacion
+}
+
+async function activar(sessionId: string): Promise<{ viva: boolean; motivo: string | null }> {
   const fila = await prisma.session.findUnique({
     where: { id: sessionId },
     select: { deviceId: true, pendienteDeUso: true, revokedAt: true, revokedReason: true },
@@ -198,6 +226,17 @@ export async function activarSiPendiente(sessionId: string): Promise<{ viva: boo
     if (b.revokedAt) return { viva: false, motivo: b.revokedReason ?? null }
     if (!b.pendienteDeUso) return { viva: true, motivo: null } // otro primer uso ganó mientras se esperaba el candado
 
+    // Codex código r1 #3: B se TOMA con CAS antes de tocar a A. «Cerrar todas mis sesiones» no toma el candado del aparato: si la
+    // cerró entre la lectura de arriba y aquí, A no se toca y B queda muerta con su motivo.
+    const tomada = await tx.session.updateMany({
+      where: { id: sessionId, revokedAt: null, pendienteDeUso: true },
+      data: { pendienteDeUso: false },
+    })
+    if (tomada.count === 0) {
+      const ahoraB = await tx.session.findUnique({ where: { id: sessionId }, select: { revokedAt: true, revokedReason: true } })
+      return ahoraB?.revokedAt ? { viva: false, motivo: ahoraB.revokedReason ?? null } : { viva: true, motivo: null }
+    }
+
     const ahora = new Date()
     const saliente = b.parentSessionId
       ? await tx.session.updateManyAndReturn({
@@ -207,13 +246,13 @@ export async function activarSiPendiente(sessionId: string): Promise<{ viva: boo
         })
       : []
     if (saliente.length === 0) {
+      // Vuelve a «pendiente»: nunca se usó (la caja no la toma como prueba de que esa persona operó, Codex código r1 #6).
       await tx.session.updateMany({
         where: { id: sessionId, revokedAt: null },
-        data: { revokedAt: ahora, revokedReason: MOTIVO_RELEVO_NO_USADO },
+        data: { revokedAt: ahora, revokedReason: MOTIVO_RELEVO_NO_USADO, pendienteDeUso: true },
       })
       return { viva: false, motivo: MOTIVO_RELEVO_NO_USADO, cerradas: [sessionId] }
     }
-    await tx.session.update({ where: { id: sessionId }, data: { pendienteDeUso: false } })
     // N3: del MISMO aparato (índice [deviceId, revokedAt]) y del MISMO relevo. Unas cuantas: un PIN mandado varias veces.
     const hermanas = b.deviceId
       ? await tx.session.updateManyAndReturn({
@@ -267,5 +306,8 @@ export async function estadoDeSesion(sessionId: string): Promise<{ viva: boolean
   })
   if (!session) return { viva: false, motivo: null }
   if (session.revokedAt === null && session.pendienteDeUso) return activarSiPendiente(sessionId)
+  // Codex código r1 #2: la base ya dice «activa» pero quien la activó todavía no publica la lápida de quien salía: se espera.
+  const enCurso = activacionesEnCurso.get(sessionId)
+  if (enCurso) return enCurso
   return { viva: session.revokedAt === null, motivo: session.revokedAt === null ? null : (session.revokedReason ?? null) }
 }

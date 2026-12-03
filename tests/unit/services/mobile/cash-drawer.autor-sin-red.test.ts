@@ -232,3 +232,9 @@ it('🔴 Codex r4 #3: en una caja CERRADA y sin llave, la nota va al movimiento 
   expect(bitacoraEnLaTx('CASH_DRAWER_PAY_IN')).toMatchObject({ entityId: 'e-sin-llave' })
   expect(r.event.id).toBe('e-sin-llave')
 })
+
+it('🔴 hz:4e87da3e:D2 Codex código r1 #6 · una sesión de relevo que nunca se usó no prueba que Ana estuvo en el aparato', async () => {
+  // El PIN de Ana se aceptó pero la respuesta se perdió: su sesión quedó preparada y nunca operó. No cuenta.
+  await subir({ autorDelAparato: ANA })
+  expect(sesionDeAna.mock.calls[0][0].where).toMatchObject({ pendienteDeUso: false })
+})

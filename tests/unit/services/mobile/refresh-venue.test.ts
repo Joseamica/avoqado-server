@@ -345,6 +345,19 @@ describe('refresco: la primera renovación de una sesión de relevo pendiente la
     expect(grants.rotateGrant).not.toHaveBeenCalled()
   })
 
+  it('🔴 Codex código r1 #5 · si la activación tropieza (la base falla), la renovación NO contesta 401: el error sigue y no rota', async () => {
+    // La petición normal contesta 401 si no pudo comprobar la sesión (decisión de D10: un 503 mandaba Mesas a la cola sin red). La
+    // tablet renueva; aquí la activación vuelve a intentarse y, si la base sigue fallando, sale un 5xx: la tablet NO sale a «Iniciar
+    // sesión» y reintenta después.
+    primeSesion({ authMethod: 'PIN', pendienteDeUso: true } as any)
+    jest.spyOn(sessionService, 'activarSiPendiente').mockRejectedValue(new Error('Transaction already closed'))
+
+    const r = refreshAccessToken('refresh-viejo')
+    await expect(r).rejects.toThrow('Transaction already closed')
+    await expect(r).rejects.not.toMatchObject({ statusCode: 401 })
+    expect(grants.rotateGrant).not.toHaveBeenCalled()
+  })
+
   it('una sesión que no está pendiente (todas las de hoy) no pasa por la activación', async () => {
     const activar = jest.spyOn(sessionService, 'activarSiPendiente')
 

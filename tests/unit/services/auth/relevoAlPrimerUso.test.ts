@@ -14,7 +14,7 @@ import prisma from '@/utils/prismaClient'
 import socketManager from '@/communication/sockets/managers/socketManager'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { activarSiPendiente, estadoDeSesion, MOTIVO_RELEVO, MOTIVO_RELEVO_NO_USADO } from '@/services/auth/session.service'
-import { estadoDeSesionCached, _limpiarCacheDeSesiones } from '@/services/auth/sessionCache'
+import { estadoDeSesionCached, isSessionAliveCached, _limpiarCacheDeSesiones } from '@/services/auth/sessionCache'
 
 const db = prisma as any
 const A = 'ses_ana'
@@ -68,7 +68,13 @@ describe('activarSiPendiente', () => {
       data: { revokedAt: expect.any(Date), revokedReason: MOTIVO_RELEVO },
       select: { id: true, staffId: true },
     })
-    expect(db.session.update).toHaveBeenCalledWith({ where: { id: B }, data: { pendienteDeUso: false } })
+    // Codex código r1 #3: B se TOMA con CAS (viva y pendiente), y ANTES de cerrar a A: si «cerrar todas mis sesiones» la cerró
+    // primero, A no se toca.
+    expect(db.session.updateMany).toHaveBeenCalledWith({
+      where: { id: B, revokedAt: null, pendienteDeUso: true },
+      data: { pendienteDeUso: false },
+    })
+    expect(db.session.updateMany.mock.invocationCallOrder[0]).toBeLessThan(db.session.updateManyAndReturn.mock.invocationCallOrder[0])
     // Hermanas: del MISMO aparato y del MISMO relevo, vivas y pendientes, menos B (N3: usa el índice [deviceId, revokedAt]).
     expect(db.session.updateManyAndReturn).toHaveBeenNthCalledWith(2, {
       where: { deviceId: APARATO, revokedAt: null, pendienteDeUso: true, parentSessionId: A, id: { not: B } },
@@ -106,11 +112,11 @@ describe('activarSiPendiente', () => {
 
     await expect(activarSiPendiente(B)).resolves.toEqual({ viva: false, motivo: MOTIVO_RELEVO_NO_USADO })
 
-    expect(db.session.updateMany).toHaveBeenCalledWith({
+    // Vuelve a «pendiente» al cerrarse: nunca se usó (la caja no la toma como prueba de que BETO operó, Codex código r1 #6).
+    expect(db.session.updateMany).toHaveBeenLastCalledWith({
       where: { id: B, revokedAt: null },
-      data: { revokedAt: expect.any(Date), revokedReason: MOTIVO_RELEVO_NO_USADO },
+      data: { revokedAt: expect.any(Date), revokedReason: MOTIVO_RELEVO_NO_USADO, pendienteDeUso: true },
     })
-    expect(db.session.update).not.toHaveBeenCalled()
     expect(socketManager.disconnectBySession).not.toHaveBeenCalled()
     expect(logAction).not.toHaveBeenCalled()
   })
@@ -158,6 +164,65 @@ describe('activarSiPendiente', () => {
   })
 })
 
+describe('activarSiPendiente · Codex código r1', () => {
+  it('🔴 #3 · B cerrada por «cerrar todas mis sesiones» justo antes de tomarla: A NO se cierra y B queda muerta con su motivo', async () => {
+    db.session.findUnique
+      .mockResolvedValueOnce(filaB())
+      .mockResolvedValueOnce(filaBBajoCandado()) // la lectura bajo el candado aún la vio viva
+      .mockResolvedValueOnce({ revokedAt: new Date(), revokedReason: 'logout_all_devices' }) // la relectura tras perder el CAS
+    db.session.updateMany.mockResolvedValueOnce({ count: 0 }) // el CAS de B no alcanzó nada: otro la cerró
+
+    await expect(activarSiPendiente(B)).resolves.toEqual({ viva: false, motivo: 'logout_all_devices' })
+
+    expect(db.session.updateManyAndReturn).not.toHaveBeenCalled() // ni A ni hermanas
+    expect(socketManager.disconnectBySession).not.toHaveBeenCalled()
+    expect(logAction).not.toHaveBeenCalled()
+  })
+
+  it('🔴 #2 · una segunda petición de B que llega a media activación espera a que A quede cerrada también en la caché', async () => {
+    // BETO manda dos peticiones a la vez. La primera activa (commit) y todavía no publica la lápida de A. La segunda ya lee a B
+    // como no pendiente en la base: no puede pasar antes de que A deje de servir.
+    let soltarCommit!: () => void
+    const commit = new Promise<void>(r => (soltarCommit = r))
+    db.$transaction = jest.fn(async (fn: any) => {
+      const r = await fn(db)
+      await commit // la base ya cambió; quien activó todavía no regresa
+      return r
+    })
+    db.session.findUnique
+      .mockResolvedValueOnce(filaB())
+      .mockResolvedValueOnce(filaBBajoCandado())
+      .mockResolvedValueOnce({ revokedAt: null, revokedReason: null, pendienteDeUso: false }) // la segunda ya ve el cambio
+    db.session.updateManyAndReturn.mockResolvedValueOnce([{ id: A, staffId: 'staff_ana' }]).mockResolvedValueOnce([])
+
+    const primera = activarSiPendiente(B)
+    await new Promise(r => setImmediate(r))
+    let segundaLista = false
+    const segunda = estadoDeSesion(B).then(v => ((segundaLista = true), v))
+    await new Promise(r => setImmediate(r))
+    expect(segundaLista).toBe(false)
+
+    soltarCommit()
+    await expect(segunda).resolves.toEqual({ viva: true, motivo: null })
+    await primera
+    // Para cuando la segunda pasó, A ya no sirve (lápida publicada).
+    db.session.findUnique.mockClear()
+    await expect(estadoDeSesionCached(A)).resolves.toEqual({ viva: false, motivo: MOTIVO_RELEVO })
+    expect(db.$transaction).toHaveBeenCalledTimes(1)
+  })
+
+  it('el socket pregunta con la misma función: su primera conexión con la llave de B también la activa', async () => {
+    db.session.findUnique
+      .mockResolvedValueOnce({ revokedAt: null, revokedReason: null, pendienteDeUso: true })
+      .mockResolvedValueOnce(filaB())
+      .mockResolvedValueOnce(filaBBajoCandado())
+    db.session.updateManyAndReturn.mockResolvedValueOnce([{ id: A, staffId: 'staff_ana' }]).mockResolvedValueOnce([])
+
+    await expect(isSessionAliveCached(B)).resolves.toBe(true)
+    expect(db.$transaction).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('estadoDeSesion con sesiones pendientes', () => {
   it('🔴 una B pendiente se activa en la primera petición que la usa (HTTP, socket, panel o sesión de campo)', async () => {
     db.session.findUnique
@@ -167,7 +232,10 @@ describe('estadoDeSesion con sesiones pendientes', () => {
     db.session.updateManyAndReturn.mockResolvedValueOnce([{ id: A, staffId: 'staff_ana' }]).mockResolvedValueOnce([])
 
     await expect(estadoDeSesion(B)).resolves.toEqual({ viva: true, motivo: null })
-    expect(db.session.update).toHaveBeenCalledWith({ where: { id: B }, data: { pendienteDeUso: false } })
+    expect(db.session.updateMany).toHaveBeenCalledWith({
+      where: { id: B, revokedAt: null, pendienteDeUso: true },
+      data: { pendienteDeUso: false },
+    })
   })
 
   it('una sesión viva y no pendiente: una sola consulta, como hoy', async () => {
