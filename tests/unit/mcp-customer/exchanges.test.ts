@@ -146,14 +146,22 @@ describe('list_exchanges', () => {
     expect(mockFind.mock.calls[0][0].orderBy).toEqual([{ createdAt: 'desc' }, { id: 'desc' }])
   })
 
-  it('filters by status NEEDS_REVIEW and by venue-local dates', async () => {
+  it('filters by status NEEDS_REVIEW and by venue-local BUSINESS days (4:00 a. m. to 3:59:59.999 a. m., hz:117e7d39:D6)', async () => {
     await tool().call({ status: 'NEEDS_REVIEW', fromDate: '2026-10-01', toDate: '2026-10-02' })
     expect(mockFind.mock.calls[0][0].where).toEqual({
       venueId: { in: [venueId] },
       status: 'NEEDS_REVIEW',
-      createdAt: { gte: new Date('2026-10-01T06:00:00.000Z'), lte: new Date('2026-10-03T05:59:59.999Z') },
+      createdAt: { gte: new Date('2026-10-01T10:00:00.000Z'), lte: new Date('2026-10-03T09:59:59.999Z') },
     })
     expect(mockCount.mock.calls[0][0].where).toEqual(mockFind.mock.calls[0][0].where)
+  })
+
+  it('un cambio de la 1:30 a. m. del 6 cuenta en el día de negocio del 5 (y el MCP siempre usa el día de negocio)', async () => {
+    await tool().call({ fromDate: '2026-12-05', toDate: '2026-12-05' })
+    const { gte, lte } = mockFind.mock.calls[0][0].where.createdAt
+    const laUnaYMedia = new Date('2026-12-06T07:30:00.000Z') // 1:30 a. m. del 6 en CDMX
+    expect(gte.toISOString()).toBe('2026-12-05T10:00:00.000Z')
+    expect(laUnaYMedia >= gte && laUnaYMedia <= lte).toBe(true)
   })
 
   it('returns total, hayMas and siguienteOffset, with money in pesos', async () => {
@@ -177,8 +185,8 @@ describe('list_exchanges', () => {
     expect(output).toEqual({
       sucursal: 'Tienda de prueba',
       zonaHoraria: 'America/Mexico_City',
-      desde: '2026-10-01T00:00:00.000-06:00',
-      hasta: '2026-10-02T23:59:59.999-06:00',
+      desde: '2026-10-01T04:00:00.000-06:00', // el día de negocio del 1 empieza a las 4:00…
+      hasta: '2026-10-03T03:59:59.999-06:00', // …y el del 2 termina a las 3:59:59.999 del 3
       total: 4,
       cuantos: 1,
       hayMas: true,
@@ -216,7 +224,7 @@ describe('list_exchanges', () => {
           skip: 0,
           where: {
             venueId: { in: [venueId] },
-            createdAt: { gte: new Date('2026-10-16T06:00:00.000Z'), lte: new Date('2026-10-24T05:59:59.999Z') },
+            createdAt: { gte: new Date('2026-10-16T10:00:00.000Z'), lte: new Date('2026-10-24T09:59:59.999Z') },
           },
         }),
       )

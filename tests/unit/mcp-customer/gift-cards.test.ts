@@ -98,7 +98,7 @@ describe('gift_cards_summary', () => {
     mockSummary.mockResolvedValue(RESUMEN)
     mockAging.mockResolvedValue(ANTIGUEDAD)
     const r = await llamar('gift_cards_summary', { venueId: 'v1' })
-    expect(mockSummary).toHaveBeenCalledWith('v1', { from: '2026-10-01', to: '2026-10-14' })
+    expect(mockSummary).toHaveBeenCalledWith('v1', { from: '2026-10-01', to: '2026-10-14', diaDeNegocio: true })
     expect(mockAging).toHaveBeenCalledWith('v1', '2026-10-14')
     expect(mockPermiso).toHaveBeenCalledWith('giftCards:read', 'v1')
     expect(r).toMatchObject({
@@ -110,13 +110,23 @@ describe('gift_cards_summary', () => {
     })
   })
 
+  it('a la 1:30 a. m. «hoy» es el día de negocio de ayer: el resumen no queda vacío ni empieza un mes nuevo (hz:117e7d39:D6)', async () => {
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate', 'setTimeout', 'setInterval'] })
+    jest.setSystemTime(new Date('2027-01-01T07:30:00.000Z')) // 1:30 a. m. del 1-ene en CDMX: todavía es el 31-dic de negocio
+    mockSummary.mockResolvedValue(RESUMEN)
+    mockAging.mockResolvedValue(ANTIGUEDAD)
+    await llamar('gift_cards_summary', { venueId: 'v1' })
+    expect(mockSummary).toHaveBeenCalledWith('v1', { from: '2026-12-01', to: '2026-12-31', diaDeNegocio: true })
+    expect(mockAging).toHaveBeenCalledWith('v1', '2026-12-31')
+  })
+
   it('⭐ (C5 menor 4) con sólo toDate en un mes anterior, empieza el día 1 del mes de toDate (no del mes actual)', async () => {
     jest.useFakeTimers({ doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate', 'setTimeout', 'setInterval'] })
     jest.setSystemTime(new Date('2026-10-15T18:00:00.000Z'))
     mockSummary.mockResolvedValue(RESUMEN)
     mockAging.mockResolvedValue(ANTIGUEDAD)
     await llamar('gift_cards_summary', { venueId: 'v1', toDate: '2026-09-20' })
-    expect(mockSummary).toHaveBeenCalledWith('v1', { from: '2026-09-01', to: '2026-09-20' })
+    expect(mockSummary).toHaveBeenCalledWith('v1', { from: '2026-09-01', to: '2026-09-20', diaDeNegocio: true })
     expect(mockAging).toHaveBeenCalledWith('v1', '2026-09-20')
   })
 
@@ -124,7 +134,7 @@ describe('gift_cards_summary', () => {
     mockSummary.mockResolvedValue(RESUMEN)
     mockAging.mockResolvedValue(ANTIGUEDAD)
     await llamar('gift_cards_summary', { venueId: 'v1', fromDate: '2026-09-01', toDate: '2026-09-30' })
-    expect(mockSummary).toHaveBeenCalledWith('v1', { from: '2026-09-01', to: '2026-09-30' })
+    expect(mockSummary).toHaveBeenCalledWith('v1', { from: '2026-09-01', to: '2026-09-30', diaDeNegocio: true })
     expect(mockAging).toHaveBeenCalledWith('v1', '2026-09-30')
   })
 })

@@ -5,6 +5,7 @@ import { fromZonedTime } from 'date-fns-tz'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { venueStartOfDay, venueEndOfDay, parseDbDateRange } from '@/utils/datetime'
+import { HORA_DE_CORTE } from '@/utils/diaDeNegocio'
 import { venueDayKey } from '@/utils/venueDateKeys'
 import { findPaymentsByAmount, invoiceStateOfOrders } from '@/services/dashboard/paymentByAmount.dashboard.service'
 import { sumsLegacyQrPayments } from '@/services/legacy/qrPayments.legacy.service'
@@ -294,8 +295,9 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
       guard.requirePermission('payments:read', venueId) // la misma puerta que la página Pagos
       const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
       const tz = venue?.timezone || 'America/Mexico_City'
-      // Días del calendario del negocio (y 400 para una fecha irreal): el mismo ayudante que las demás herramientas.
-      const { from: start, to: end } = parseDbDateRange(fromDate, toDate, tz, 7)
+      // Días de NEGOCIO (4:00 a. m. a 3:59:59.999, hz:117e7d39:D6) en la zona del negocio (y 400 para una fecha irreal): el mismo
+      // ayudante que las demás herramientas.
+      const { from: start, to: end } = parseDbDateRange(fromDate, toDate, tz, 7, HORA_DE_CORTE)
 
       // El aparato de un cobro: el de la TPV (`terminalId`) o el del POS por su uid EN ESTE negocio; si no, ninguno. Es la
       // misma regla que el filtro «Aparato» de Pagos (`aparatosWhere`). Mismo alcance base que la página (`paymentsSqlScope`),

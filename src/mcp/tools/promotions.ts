@@ -11,6 +11,8 @@ import { listPromotionsForPos } from '@/services/promotions/promotionCatalog.ser
 import { validatePromotionForPublish } from '@/services/promotions/validatePromotion'
 import { getPromotionSales, type PromotionReportType } from '@/services/dashboard/promotion-sales.dashboard.service'
 import { venueStartOfDay, venueEndOfDay } from '@/utils/datetime'
+import { hoyDeNegocio } from '@/utils/diaDeNegocio'
+import { addCivilDays } from '@/utils/venueDateKeys'
 
 /**
  * Promociones del POS (combos, bundles, 2x1) — tier PRO, código PROMOTIONS.
@@ -132,18 +134,19 @@ export function registerPromotionTools(server: McpServer, scope: McpScope) {
       const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
       const tz = venue?.timezone || 'America/Mexico_City'
 
-      // 🔴 Fechas VENUE-LOCAL. El servicio recibe strings y las resuelve con
-      // parseDbDateRange (independiente del reloj del host); el default de 30 días
-      // se ancla al MEDIODÍA para que el día calendario no se corra bajo ninguna tz.
-      const defaultFrom = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)
-      const start = fromDate ?? venueStartOfDay(tz, new Date(`${defaultFrom.toISOString().slice(0, 10)}T12:00:00`)).toISOString()
-      const end = toDate ?? venueEndOfDay(tz).toISOString()
+      // 🔴 Fechas VENUE-LOCAL y de NEGOCIO (4:00 a. m. a 3:59:59.999, hz:117e7d39:D6). El servicio recibe días sueltos y los resuelve
+      // con parseDbDateRange (independiente del reloj del host); sin fechas, «hoy» es el día de negocio (a la 1:30 a. m. todavía es
+      // ayer) y el default de 30 días cuenta días de negocio. Nunca un instante de medianoche: el servicio lo llevaría al día anterior.
+      const hoy = hoyDeNegocio(tz)
+      const start = fromDate ?? addCivilDays(hoy, -30)
+      const end = toDate ?? hoy
 
       const report = await getPromotionSales(venueId, {
         startDate: start,
         endDate: end,
         reportType: (groupBy ?? 'summary') as PromotionReportType,
         timezone: tz,
+        diaDeNegocio: true,
       })
 
       return text({

@@ -160,7 +160,7 @@ export function parseDbDateRange(
   defaultDays: number = 1,
   horaDeCorte?: number,
 ): DateRange {
-  if (horaDeCorte !== undefined) return rangoDelDiaDeNegocio(fromDate, toDate, timezone, defaultDays, horaDeCorte)
+  if (horaDeCorte != null) return rangoDelDiaDeNegocio(fromDate, toDate, timezone, defaultDays, horaDeCorte)
 
   let from: Date
   let to: Date

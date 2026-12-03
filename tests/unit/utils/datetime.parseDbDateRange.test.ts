@@ -99,4 +99,10 @@ describe('parseDbDateRange — con hora de corte (día de negocio)', () => {
   it('una fecha irreal sigue siendo 400', () => {
     expect(() => parseDbDateRange('2026-02-30', '2026-03-01', 'America/Mexico_City', 1, 4)).toThrow(BadRequestError)
   })
+
+  it('una hora de corte `null` (un llamador sin tipos) toma la ruta de siempre en vez de reventar', () => {
+    const { from, to } = parseDbDateRange('2026-12-05', '2026-12-05', 'America/Mexico_City', 1, null as unknown as undefined)
+    expect(from.toISOString()).toBe('2026-12-05T06:00:00.000Z')
+    expect(to.toISOString()).toBe('2026-12-06T05:59:59.999Z')
+  })
 })

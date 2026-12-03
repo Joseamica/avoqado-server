@@ -36,6 +36,7 @@ import { MOTIVOS_DE_GERENTE, operationSchema, updateSettingsSchema } from '@/sch
 import { MENSAJE_CONFIRMAR_NO_DEVUELTO } from '@/schemas/common/giftCard.common.schema'
 import { getVenueTimezone } from '@/services/dashboard/commission/commission-utils'
 import { formatInVenueTimezone } from '@/utils/datetime'
+import { hoyDeNegocio } from '@/utils/diaDeNegocio'
 
 const DIA = /^\d{4}-\d{2}-\d{2}$/
 const ULTIMOS_4 = /^[0-9A-Za-z]{4}$/
@@ -166,13 +167,15 @@ export function registerGiftCardTools(server: McpServer, scope: McpScope) {
       guard.venueFilter(venueId) // lanza ScopeError fuera de alcance
       guard.requirePermission('giftCards:read', venueId) // espejo de las rutas del dashboard
       const timezone = await getVenueTimezone(venueId)
-      const hoy = formatInVenueTimezone(new Date(), timezone, 'yyyy-MM-dd')
+      // El MCP siempre usa el día de negocio (4:00 a. m. a 3:59:59.999, hz:117e7d39:D6): «hoy» a la 1:30 a. m. todavía es ayer, y la
+      // noche del 31 no deja el mes por defecto vacío. La antigüedad de saldos sigue en calendario (se mide al cierre de ese día).
+      const hoy = hoyDeNegocio(timezone)
       const hasta = toDate ?? hoy
       // ⭐ (C5 menor 4): el inicio por defecto es el día 1 del mes de `hasta`; con sólo un toDate de un mes anterior, el día 1 del
       // mes actual quedaba después del fin (GIFT_CARD_RANGE_INVALID).
       const desde = fromDate ?? `${hasta.slice(0, 8)}01`
       const [resumen, antiguedad] = await Promise.all([
-        getGiftCardSummary(venueId, { from: desde, to: hasta }),
+        getGiftCardSummary(venueId, { from: desde, to: hasta, diaDeNegocio: true }),
         getGiftCardLiabilityAging(venueId, hasta),
       ])
       return text({ venueId, currency: 'MXN', ...resumen, aging: antiguedad })

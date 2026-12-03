@@ -7,6 +7,7 @@ import { MINDFORM_NEW_VENUE_ID } from '../../../src/services/legacy/qrPayments.l
 import logger from '../../../src/config/logger'
 
 const mockVenueFind = jest.fn()
+const mockQueryRaw = jest.fn()
 const mockGroupBy = jest.fn()
 const mockFindMany = jest.fn()
 const mockCount = jest.fn()
@@ -44,6 +45,7 @@ jest.mock('@/utils/prismaClient', () => ({
       aggregate: (...a: unknown[]) => mockAggregate(...(a as [])),
     },
     cfdi: { findMany: (...a: unknown[]) => mockCfdiFind(...a) },
+    $queryRaw: (...a: unknown[]) => mockQueryRaw(...a),
   },
 }))
 
@@ -793,5 +795,18 @@ describe('find_payment_by_amount', () => {
       const out = parse(await find({ venueId, amount: 850, date: '2026-11-17' }))
       expect(out.note).toBe(note)
     }
+  })
+})
+
+describe('payments_by_device — día de negocio (hz:117e7d39:D6)', () => {
+  it('el «5 dic» va de las 4:00 del 5 a las 3:59:59.999 del 6: la venta de la 1:30 del 6 cuenta el 5', async () => {
+    mockVenueFind.mockResolvedValue({ timezone: 'America/Mexico_City' })
+    mockQueryRaw.mockResolvedValue([])
+    const out = parse(await handlers.get('payments_by_device')!({ venueId: 'v1', fromDate: '2026-12-05', toDate: '2026-12-05' }, {}))
+    expect(out.window).toEqual({ from: '2026-12-05T10:00:00.000Z', to: '2026-12-06T09:59:59.999Z', timezone: 'America/Mexico_City' })
+    // El SQL recibe ese mismo rango (la venta de las 07:30Z del 6 queda dentro).
+    const valores: unknown[] = (mockQueryRaw.mock.calls[0] as unknown[]).flatMap(arg => (arg as { values?: unknown[] })?.values ?? [])
+    const fechas = valores.filter((x): x is Date => x instanceof Date)
+    expect(fechas.map(d => d.toISOString())).toEqual(['2026-12-05T10:00:00.000Z', '2026-12-06T09:59:59.999Z'])
   })
 })

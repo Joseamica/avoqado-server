@@ -43,6 +43,7 @@ import { sqlHoraReal, sqlRangoHoraReal } from '@/services/shared/horaRealDelApar
 import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
 import { parseDbDateRange } from '@/utils/datetime'
+import { HORA_DE_CORTE } from '@/utils/diaDeNegocio'
 import { sanitizeTimezone } from '@/utils/sanitizeTimezone'
 import { localWallClockRaw, utcTsParam } from '@/utils/sqlDates'
 import { lineGrossSql, lineOrderDiscountSql, lineRevenueSql } from './lineRevenue'
@@ -59,6 +60,8 @@ export interface PromotionSalesFilters {
   reportType?: PromotionReportType
   /** Venue IANA timezone — decide en qué día/hora cae cada venta. */
   timezone?: string
+  /** Día de negocio (hz:117e7d39:D6): el rango va de las 4:00 a las 3:59:59.999. El panel lo pide con `diaDeNegocio=1`; el MCP siempre. */
+  diaDeNegocio?: boolean
 }
 
 export interface PromotionSalesRow {
@@ -142,7 +145,7 @@ function toNumber(value: unknown): number {
 // ============================================================
 
 export async function getPromotionSales(venueId: string, filters: PromotionSalesFilters): Promise<PromotionSalesResponse> {
-  const { startDate, endDate, reportType = 'summary', timezone: rawTimezone } = filters
+  const { startDate, endDate, reportType = 'summary', timezone: rawTimezone, diaDeNegocio } = filters
 
   // SEGURIDAD: la zona horaria se interpola en el SQL (no puede ir como parámetro
   // dentro de `AT TIME ZONE`), así que pasa por el saneador igual que sales-by-item.
@@ -151,7 +154,13 @@ export async function getPromotionSales(venueId: string, filters: PromotionSales
   // 🔴 Nunca `new Date('YYYY-MM-DD')` pelado: en prod Node corre en UTC y el rango
   // se recorrería un día entero (bug real de junio-2026). parseDbDateRange lee la
   // fecha en la zona del VENUE y es independiente del reloj del host.
-  const { from: parsedStartDate, to: parsedEndDate } = parseDbDateRange(startDate, endDate, timezone)
+  const { from: parsedStartDate, to: parsedEndDate } = parseDbDateRange(
+    startDate,
+    endDate,
+    timezone,
+    1,
+    diaDeNegocio ? HORA_DE_CORTE : undefined,
+  )
 
   logger.info('Calculando reporte de promociones', { venueId, startDate, endDate, reportType })
 

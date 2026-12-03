@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { ActionType } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { DEFAULT_TIMEZONE, formatInVenueTimezone, parseDbDateRange, zonaValida } from '@/utils/datetime'
+import { diaDeNegocioDe, HORA_DE_CORTE } from '@/utils/diaDeNegocio'
 import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
 import { text } from '../respond'
@@ -40,29 +41,45 @@ export function registerVoidedItemsTools(server: McpServer, scope: McpScope) {
     },
     async ({ venueId, fromDate, toDate, page = 1, numero }) => {
       const venueIds = orderReadableVenues(venueId) // scope + orders:read gate
-      // Zona del negocio: la de su sucursal si sólo se lee una; con varias, la de siempre (como search_orders).
-      // ponytail: varias sucursales de zonas distintas se leen con la zona por defecto; una por sucursal si algún día hace falta.
-      let tz = DEFAULT_TIMEZONE
+      // Día de NEGOCIO (4:00 a. m. a 3:59:59.999, hz:117e7d39:D6) en la zona de CADA sucursal (hallazgo #4): se lee la zona de las
+      // sucursales y se arma un rango por zona. Una sola sucursal o varias de la misma zona comparten un rango.
+      const zonas = new Map<string, string>() // sucursal → su zona
       if (venueIds.length === 1) {
         const venue = await prisma.venue.findUnique({ where: { id: venueIds[0] }, select: { timezone: true } })
-        tz = zonaValida(venue?.timezone)
+        zonas.set(venueIds[0], zonaValida(venue?.timezone))
+      } else if (venueIds.length > 1) {
+        const venues = await prisma.venue.findMany({
+          where: { id: { in: venueIds } },
+          select: { id: true, timezone: true },
+          take: venueIds.length,
+        })
+        for (const v of venues) zonas.set(v.id, zonaValida(v.timezone))
       }
-      const { from, to } = parseDbDateRange(fromDate, toDate, tz, 7)
+      const zonaDe = (id: string | undefined) => (id && zonas.get(id)) || DEFAULT_TIMEZONE
+      const porZona = new Map<string, string[]>() // zona → sus sucursales
+      for (const id of venueIds) porZona.set(zonaDe(id), [...(porZona.get(zonaDe(id)) ?? []), id])
+      if (porZona.size === 0) porZona.set(DEFAULT_TIMEZONE, []) // sin sucursales también se valida la fecha (400)
+      const rangos = [...porZona].map(([zona, ids]) => ({ zona, ids, ...parseDbDateRange(fromDate, toDate, zona, 7, HORA_DE_CORTE) }))
+      // La zona con la que se presenta el periodo y las horas: la de todas si es una sola; si no, la de siempre.
+      const tz = rangos.length === 1 ? rangos[0].zona : DEFAULT_TIMEZONE
+      const { from, to } = rangos[0]
       // Una cuenta pedida por su número no se recorta a «los últimos 7 días» si nadie pidió fechas (si no, una cuenta vieja «no existe»).
       const sinPeriodo = !!numero && !fromDate && !toDate
-      const periodo = sinPeriodo
-        ? null
-        : { desde: formatInVenueTimezone(from, tz, 'yyyy-MM-dd'), hasta: formatInVenueTimezone(to, tz, 'yyyy-MM-dd') }
+      const periodo = sinPeriodo ? null : { desde: diaDeNegocioDe(from, rangos[0].zona), hasta: diaDeNegocioDe(to, rangos[0].zona) }
       const vacio = { cuentas: 0, pagina: page, porPagina: POR_PAGINA, ordenes: [], periodo, zonaHoraria: tz }
       if (venueIds.length === 0) return text(vacio)
 
       // El MISMO where que el listado del DASHBOARD («Con productos anulados»); sólo cambia el alcance de sucursales.
       const { buildOrdersWhereClause } = await import('@/services/dashboard/order.dashboard.service')
+      // Un rango por zona: con una sola, el `createdAt` directo; con varias, un OR de (sucursales de la zona + su rango).
+      const delPeriodo = sinPeriodo
+        ? {}
+        : rangos.length === 1
+          ? { createdAt: { gte: from, lte: to } }
+          : { OR: rangos.map(r => ({ venueId: { in: r.ids }, createdAt: { gte: r.from, lte: r.to } })) }
       const where = {
-        ...buildOrdersWhereClause(venueIds[0], {
-          withVoids: true,
-          ...(sinPeriodo ? {} : { startDate: from.toISOString(), endDate: to.toISOString() }),
-        }),
+        ...buildOrdersWhereClause(venueIds[0], { withVoids: true }),
+        ...delPeriodo,
         venueId: { in: venueIds },
         // `Order.orderNumber` no tiene índice único (los folios de integraciones se guardan tal cual): puede dar más de una cuenta, acotada por `take`.
         ...(numero ? { orderNumber: numero } : {}),
@@ -74,6 +91,7 @@ export function registerVoidedItemsTools(server: McpServer, scope: McpScope) {
           where,
           select: {
             id: true,
+            venueId: true,
             orderNumber: true,
             status: true,
             createdAt: true,
@@ -102,7 +120,7 @@ export function registerVoidedItemsTools(server: McpServer, scope: McpScope) {
         })
         for (const g of grupos) totales.set(g.orderId, g._count)
       }
-      const hora = (fecha: Date) => formatInVenueTimezone(fecha, tz, 'yyyy-MM-dd HH:mm')
+      const hora = (fecha: Date, zona: string) => formatInVenueTimezone(fecha, zona, 'yyyy-MM-dd HH:mm')
 
       return text({
         ...vacio,
@@ -114,7 +132,7 @@ export function registerVoidedItemsTools(server: McpServer, scope: McpScope) {
             numero: o.orderNumber,
             estado: o.status,
             sucursal: o.venue?.name ?? null,
-            hora: hora(o.createdAt),
+            hora: hora(o.createdAt, zonaDe(o.venueId)), // la hora de la zona de SU sucursal
             anulaciones: o.actions.map(a => {
               // `itemNames` falta en las anulaciones viejas: ahí va [] (no se inventa el producto).
               const nombres = (a.metadata as { itemNames?: unknown } | null)?.itemNames
@@ -123,7 +141,7 @@ export function registerVoidedItemsTools(server: McpServer, scope: McpScope) {
                 productos: Array.isArray(nombres) ? nombres.filter((n): n is string => typeof n === 'string' && n.trim() !== '') : [],
                 motivo: a.reason ?? null,
                 quien: quien || null,
-                hora: hora(a.createdAt),
+                hora: hora(a.createdAt, zonaDe(o.venueId)),
               }
             }),
             ...(faltan > 0 ? { masAnulaciones: faltan } : {}),
