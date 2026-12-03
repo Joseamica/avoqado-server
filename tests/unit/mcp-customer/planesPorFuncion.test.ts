@@ -65,6 +65,28 @@ describe('planGateMessage con la vigente', () => {
     mockAcceso.mockResolvedValue(true)
     expect(await planGateMessage('v1', 'PROMOTIONS', 'Las promociones')).toBeNull()
   })
+
+  // hz:e81bf885:D5 — cada tool pasa su sujeto («Las promociones», «La DIOT», «Registrar merma»): la frase no puede concordar con él.
+  it('la negativa concuerda con un sujeto femenino o plural (plan que la trae)', async () => {
+    vigente.mockResolvedValue(reparto({ PRO: sin('PROMOTIONS', 'PRO') }))
+    expect(await planGateMessage('v1', 'PROMOTIONS', 'Las promociones')).toBe(
+      'Las promociones: el plan actual de este local no incluye esta función (requiere PROMOTIONS, que trae el plan Premium). El dueño puede subir de plan en el dashboard (Configuración → Plan).',
+    )
+  })
+
+  it('la negativa concuerda cuando la vigente la mete a Gratis', async () => {
+    vigente.mockResolvedValue(reparto({ FREE: [...REPARTO_V1.FREE, 'RESERVATIONS'] }))
+    expect(await planGateMessage('v1', 'RESERVATIONS', 'Las reservaciones')).toBe(
+      'Las reservaciones: esta función no está disponible en este local (requiere RESERVATIONS).',
+    )
+  })
+
+  it('la negativa concuerda con un código que el editor no mueve', async () => {
+    vigente.mockResolvedValue(reparto({}))
+    expect(await planGateMessage('v1', 'CODIGO_QUE_NO_EXISTE', 'Las cuentas por pagar')).toBe(
+      'Las cuentas por pagar: el plan actual de este local no incluye esta función (requiere CODIGO_QUE_NO_EXISTE). El dueño puede subir de plan en el dashboard (Configuración → Plan).',
+    )
+  })
 })
 
 type Handler = (a: Record<string, unknown>, e?: unknown) => Promise<{ content: Array<{ text: string }> }>
@@ -102,7 +124,8 @@ describe('las tools con la vigente', () => {
   it('ninguna descripción estática de reservaciones, ventas o promociones dice «PRO feature (CÓDIGO)» a mano', () => {
     for (const registrar of [registerReservationTools, registerSalesTools, registerPromotionTools]) {
       const { descripciones } = capturar(registrar as never)
-      for (const [nombre, d] of descripciones) expect({ nombre, d }).toEqual({ nombre, d: expect.not.stringMatching(/(PRO|PREMIUM) feature \(/) })
+      for (const [nombre, d] of descripciones)
+        expect({ nombre, d }).toEqual({ nombre, d: expect.not.stringMatching(/(PRO|PREMIUM) feature \(/) })
     }
   })
 

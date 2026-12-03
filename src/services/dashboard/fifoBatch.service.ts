@@ -4,7 +4,7 @@ import AppError from '../../errors/AppError'
 import { Decimal } from '@prisma/client/runtime/library'
 import { logAction } from './activity-log.service'
 import { areUnitsCompatible, convertUnit } from '../../utils/unitConversion'
-import { withSerializableRetry } from '../../utils/serializableRetry'
+import { withDeadlockRetry, withSerializableRetry } from '../../utils/serializableRetry'
 import { retry, shouldRetryDbConnectionError } from '../../utils/retry'
 import { assertPostingFence, PostingFence } from '../inventory/postingFence'
 import logger from '../../config/logger'
@@ -187,20 +187,22 @@ async function generateBatchNumber(venueId: string, rawMaterialId: string, clien
   return `${datePrefix}-${nextSequence}`
 }
 
+type DatosDeLote = {
+  purchaseOrderItemId?: string
+  quantity: number
+  unit: Unit
+  costPerUnit: number
+  receivedDate: Date
+  expirationDate?: Date
+}
+
 /**
  * Create a new stock batch (typically when receiving a purchase order)
  */
 export async function createStockBatch(
   venueId: string,
   rawMaterialId: string,
-  data: {
-    purchaseOrderItemId?: string
-    quantity: number
-    unit: Unit
-    costPerUnit: number
-    receivedDate: Date
-    expirationDate?: Date
-  },
+  data: DatosDeLote,
   staffId?: string,
   // Optional transaction client so callers can create the batch atomically with
   // the currentStock update + movement (see rawMaterial.service adjustStock).
@@ -212,6 +214,27 @@ export async function createStockBatch(
   // the caller logs it after commit instead.
   opts?: { skipAudit?: boolean },
 ): Promise<any> {
+  const batch = await crearLoteEnTx(venueId, rawMaterialId, data, client)
+
+  if (!opts?.skipAudit) {
+    void logAction({
+      staffId,
+      venueId,
+      action: 'STOCK_BATCH_CREATED',
+      entity: 'StockBatch',
+      entityId: batch.id,
+      data: { batchNumber: batch.batchNumber, rawMaterialId, quantity: data.quantity, costPerUnit: data.costPerUnit },
+    })
+  }
+
+  return batch
+}
+
+/**
+ * El lote, sin bitácora: para un cuerpo que repite el bloqueo mutuo (`withDeadlockRetry`), que no puede llamar a la bitácora
+ * (hz:a66e7173:D1). Quien llama escribe su registro tras confirmar, si lo necesita.
+ */
+export async function crearLoteEnTx(venueId: string, rawMaterialId: string, data: DatosDeLote, client: Prisma.TransactionClient) {
   // Verify raw material exists
   const rawMaterial = await client.rawMaterial.findFirst({
     where: {
@@ -291,17 +314,6 @@ export async function createStockBatch(
       },
     },
   })
-
-  if (!opts?.skipAudit) {
-    void logAction({
-      staffId,
-      venueId,
-      action: 'STOCK_BATCH_CREATED',
-      entity: 'StockBatch',
-      entityId: batch.id,
-      data: { batchNumber, rawMaterialId, quantity: data.quantity, costPerUnit: data.costPerUnit },
-    })
-  }
 
   return batch
 }
@@ -601,6 +613,9 @@ export async function deductStockFIFO(
       // es justo lo que genera la colisión que estamos resolviendo.
       maxRetries: 3,
       baseDelayMs: 40,
+      // Un cruce con otra transacción del mismo insumo (40P01) también se repite, con este mismo lazo (hz:a66e7173:D1).
+      reintentarInterbloqueo: true,
+      etiqueta: 'deductStockFIFO',
     },
   )
 }
@@ -896,53 +911,58 @@ export async function markExpiredBatches(venueId?: string): Promise<number> {
   let expiredCount = 0
 
   for (const batch of expiredBatches) {
-    const didExpire = await prisma.$transaction(async tx => {
-      // Claim condicional: si otro proceso ya lo expiró (o lo agotó una venta
-      // concurrente), no tocamos el stock dos veces.
-      const claimed = await tx.stockBatch.updateMany({
-        where: { id: batch.id, status: BatchStatus.ACTIVE },
-        data: { status: BatchStatus.EXPIRED },
-      })
-      if (claimed.count === 0) return false
+    // Un cruce con otra transacción del mismo insumo (40P01) la repite completa (hz:a66e7173:D1, «A»): sólo escribe en la base.
+    const didExpire = await withDeadlockRetry(
+      async tx => {
+        // Claim condicional: si otro proceso ya lo expiró (o lo agotó una venta
+        // concurrente), no tocamos el stock dos veces.
+        const claimed = await tx.stockBatch.updateMany({
+          where: { id: batch.id, status: BatchStatus.ACTIVE },
+          data: { status: BatchStatus.EXPIRED },
+        })
+        if (claimed.count === 0) return false
 
-      // Releer el remanente DENTRO de la tx: una deducción concurrente pudo
-      // consumir parte del lote después del findMany inicial.
-      const fresh = await tx.stockBatch.findUnique({
-        where: { id: batch.id },
-        select: { remainingQuantity: true },
-      })
-      const remaining = fresh?.remainingQuantity ?? new Decimal(0)
-      if (remaining.lessThanOrEqualTo(0)) return true
+        // Releer el remanente DENTRO de la tx: una deducción concurrente pudo
+        // consumir parte del lote después del findMany inicial.
+        const fresh = await tx.stockBatch.findUnique({
+          where: { id: batch.id },
+          select: { remainingQuantity: true },
+        })
+        const remaining = fresh?.remainingQuantity ?? new Decimal(0)
+        if (remaining.lessThanOrEqualTo(0)) return true
 
-      const rawMaterial = await tx.rawMaterial.findUnique({ where: { id: batch.rawMaterialId } })
-      if (!rawMaterial) return true
+        const rawMaterial = await tx.rawMaterial.findUnique({ where: { id: batch.rawMaterialId } })
+        if (!rawMaterial) return true
 
-      const previousStock = rawMaterial.currentStock
-      const newStock = previousStock.sub(remaining)
+        // Decremento en la base, con el insumo ya bloqueado por el `update` (lote → insumo, como la venta): escribir el saldo
+        // leído arriba sin candado borraba una venta del mismo insumo que entrara en medio (hz:a66e7173:D1).
+        const actualizado = await tx.rawMaterial.update({
+          where: { id: batch.rawMaterialId },
+          data: { currentStock: { decrement: remaining } },
+        })
+        const newStock = actualizado.currentStock
+        const previousStock = newStock.add(remaining)
 
-      await tx.rawMaterial.update({
-        where: { id: batch.rawMaterialId },
-        data: { currentStock: newStock },
-      })
+        await tx.rawMaterialMovement.create({
+          data: {
+            rawMaterialId: batch.rawMaterialId,
+            venueId: batch.venueId,
+            batchId: batch.id,
+            type: RawMaterialMovementType.SPOILAGE,
+            quantity: remaining.neg(),
+            unit: batch.unit,
+            previousStock,
+            newStock,
+            costImpact: batch.costPerUnit.mul(remaining).neg(),
+            reason: `Lote ${batch.batchNumber} caducado`,
+            reference: batch.id,
+          },
+        })
 
-      await tx.rawMaterialMovement.create({
-        data: {
-          rawMaterialId: batch.rawMaterialId,
-          venueId: batch.venueId,
-          batchId: batch.id,
-          type: RawMaterialMovementType.SPOILAGE,
-          quantity: remaining.neg(),
-          unit: batch.unit,
-          previousStock,
-          newStock,
-          costImpact: batch.costPerUnit.mul(remaining).neg(),
-          reason: `Lote ${batch.batchNumber} caducado`,
-          reference: batch.id,
-        },
-      })
-
-      return true
-    })
+        return true
+      },
+      { etiqueta: 'markExpiredBatches' },
+    )
 
     if (didExpire) {
       expiredCount++
@@ -994,66 +1014,70 @@ export async function quarantineBatch(venueId: string, batchId: string, reason: 
     throw new AppError('Ese lote ya está retenido.', 409)
   }
 
-  const updatedBatch = await prisma.$transaction(async tx => {
-    // Insumo primero y el lote después, sin esperar (`bloquearLotesSinEsperar`, Codex D14 r4 #1). Antes tomaba el lote y luego
-    // el insumo, al revés que liberar: con una lectura vieja («activo») retener y liberar el mismo lote se esperaban entre sí.
-    // El saldo bajo candado es el de verdad: una venta de otro lote en medio no se borra (Codex D14 r2 #1).
-    const previousStock = await leerSaldoConCandado(tx, venueId, batch.rawMaterialId)
-    if (previousStock === null) throw new AppError('No encontramos el insumo de ese lote.', 404)
-    await bloquearLotesSinEsperar(tx, venueId, [batchId])
+  // Un cruce residual (40P01) repite la transacción completa (hz:a66e7173:D1, «A»): sólo escribe en la base; el registro va después.
+  const updatedBatch = await withDeadlockRetry(
+    async tx => {
+      // Insumo primero y el lote después, sin esperar (`bloquearLotesSinEsperar`, Codex D14 r4 #1). Antes tomaba el lote y luego
+      // el insumo, al revés que liberar: con una lectura vieja («activo») retener y liberar el mismo lote se esperaban entre sí.
+      // El saldo bajo candado es el de verdad: una venta de otro lote en medio no se borra (Codex D14 r2 #1).
+      const previousStock = await leerSaldoConCandado(tx, venueId, batch.rawMaterialId)
+      if (previousStock === null) throw new AppError('No encontramos el insumo de ese lote.', 404)
+      await bloquearLotesSinEsperar(tx, venueId, [batchId])
 
-    // Releer bajo candado: otra retención, una liberación o una venta pudieron moverlo después de la lectura de arriba.
-    const fresh = await tx.stockBatch.findUnique({
-      where: { id: batchId },
-      select: { remainingQuantity: true, status: true },
-    })
-    if (!fresh || fresh.status === BatchStatus.QUARANTINED) {
-      throw new AppError('Ese lote ya está retenido.', 409)
-    }
-    const wasActive = fresh.status === BatchStatus.ACTIVE
-    const remaining = fresh.remainingQuantity ?? new Decimal(0)
+      // Releer bajo candado: otra retención, una liberación o una venta pudieron moverlo después de la lectura de arriba.
+      const fresh = await tx.stockBatch.findUnique({
+        where: { id: batchId },
+        select: { remainingQuantity: true, status: true },
+      })
+      if (!fresh || fresh.status === BatchStatus.QUARANTINED) {
+        throw new AppError('Ese lote ya está retenido.', 409)
+      }
+      const wasActive = fresh.status === BatchStatus.ACTIVE
+      const remaining = fresh.remainingQuantity ?? new Decimal(0)
 
-    const updated = await tx.stockBatch.update({
-      where: { id: batchId },
-      data: {
-        status: BatchStatus.QUARANTINED,
-      },
-      include: {
-        rawMaterial: true,
-      },
-    })
+      const updated = await tx.stockBatch.update({
+        where: { id: batchId },
+        data: {
+          status: BatchStatus.QUARANTINED,
+        },
+        include: {
+          rawMaterial: true,
+        },
+      })
 
-    // Solo los lotes que estaban ACTIVE con remanente afectan el stock: un
-    // lote DEPLETED/EXPIRED ya no contaba en currentStock.
-    if (!wasActive || remaining.lessThanOrEqualTo(0)) {
+      // Solo los lotes que estaban ACTIVE con remanente afectan el stock: un
+      // lote DEPLETED/EXPIRED ya no contaba en currentStock.
+      if (!wasActive || remaining.lessThanOrEqualTo(0)) {
+        return updated
+      }
+
+      const newStock = previousStock.sub(remaining)
+
+      await tx.rawMaterial.update({
+        where: { id: batch.rawMaterialId },
+        data: { currentStock: newStock },
+      })
+
+      await tx.rawMaterialMovement.create({
+        data: {
+          rawMaterialId: batch.rawMaterialId,
+          venueId,
+          batchId,
+          type: RawMaterialMovementType.SPOILAGE,
+          quantity: remaining.neg(),
+          unit: batch.unit,
+          previousStock,
+          newStock,
+          costImpact: batch.costPerUnit.mul(remaining).neg(),
+          reason: `Lote retenido: ${trimmedReason}`,
+          reference: batchId,
+        },
+      })
+
       return updated
-    }
-
-    const newStock = previousStock.sub(remaining)
-
-    await tx.rawMaterial.update({
-      where: { id: batch.rawMaterialId },
-      data: { currentStock: newStock },
-    })
-
-    await tx.rawMaterialMovement.create({
-      data: {
-        rawMaterialId: batch.rawMaterialId,
-        venueId,
-        batchId,
-        type: RawMaterialMovementType.SPOILAGE,
-        quantity: remaining.neg(),
-        unit: batch.unit,
-        previousStock,
-        newStock,
-        costImpact: batch.costPerUnit.mul(remaining).neg(),
-        reason: `Lote retenido: ${trimmedReason}`,
-        reference: batchId,
-      },
-    })
-
-    return updated
-  })
+    },
+    { etiqueta: 'quarantineBatch' },
+  )
 
   void logAction({
     staffId,
@@ -1102,93 +1126,99 @@ export async function releaseBatchFromQuarantine(venueId: string, batchId: strin
     throw new AppError('Ese lote no está retenido, así que no hay nada que liberar.', 400)
   }
 
-  return prisma.$transaction(async tx => {
-    // Candado del INSUMO primero (Codex D14 r2 #1 y r3 #1), en el mismo orden que la reversa de una venta, el traslado y los
-    // vales (insumo → lote). La venta normal no toca un lote retenido, así que no se cruza con ella. Con el candado:
-    //   - el saldo es el de verdad: una venta sin lote que entró antes ya está en él y ninguna entra hasta que esto termine;
-    //   - dos liberaciones del mismo lote esperan una a la otra y la segunda lo ve ya liberado (409), sin sumar dos veces.
-    // No se bloquea el lote con FOR UPDATE: chocaba con la llave foránea del movimiento de una reversa (40P01, Codex D14 r3 #1).
-    const saldoBajoCandado = await leerSaldoConCandado(tx, venueId, batch.rawMaterialId)
-    if (saldoBajoCandado === null) throw new AppError('No encontramos el insumo de ese lote.', 404)
-    // Re-read inside the tx: anything could have happened between the read above and here.
-    const fresh = await tx.stockBatch.findUnique({
-      where: { id: batchId },
-      select: { remainingQuantity: true, expirationDate: true, status: true },
-    })
+  // Un cruce residual (40P01) repite la transacción completa (hz:a66e7173:D1, «A»): sólo escribe en la base; el registro va después.
+  const { updated, estadoResultante, regresoAlInventario } = await withDeadlockRetry(
+    async tx => {
+      // Candado del INSUMO primero (Codex D14 r2 #1 y r3 #1), en el mismo orden que la reversa de una venta, el traslado y los
+      // vales (insumo → lote). La venta normal no toca un lote retenido, así que no se cruza con ella. Con el candado:
+      //   - el saldo es el de verdad: una venta sin lote que entró antes ya está en él y ninguna entra hasta que esto termine;
+      //   - dos liberaciones del mismo lote esperan una a la otra y la segunda lo ve ya liberado (409), sin sumar dos veces.
+      // No se bloquea el lote con FOR UPDATE: chocaba con la llave foránea del movimiento de una reversa (40P01, Codex D14 r3 #1).
+      const saldoBajoCandado = await leerSaldoConCandado(tx, venueId, batch.rawMaterialId)
+      if (saldoBajoCandado === null) throw new AppError('No encontramos el insumo de ese lote.', 404)
+      // Re-read inside the tx: anything could have happened between the read above and here.
+      const fresh = await tx.stockBatch.findUnique({
+        where: { id: batchId },
+        select: { remainingQuantity: true, expirationDate: true, status: true },
+      })
 
-    if (!fresh || fresh.status !== BatchStatus.QUARANTINED) {
-      throw new AppError('Ese lote ya no está retenido; alguien más lo movió.', 409)
-    }
+      if (!fresh || fresh.status !== BatchStatus.QUARANTINED) {
+        throw new AppError('Ese lote ya no está retenido; alguien más lo movió.', 409)
+      }
 
-    const remaining = fresh.remainingQuantity ?? new Decimal(0)
-    const hasExpired = Boolean(fresh.expirationDate && fresh.expirationDate <= new Date())
-    const newStatus = hasExpired ? BatchStatus.EXPIRED : remaining.lessThanOrEqualTo(0) ? BatchStatus.DEPLETED : BatchStatus.ACTIVE
+      const remaining = fresh.remainingQuantity ?? new Decimal(0)
+      const hasExpired = Boolean(fresh.expirationDate && fresh.expirationDate <= new Date())
+      const newStatus = hasExpired ? BatchStatus.EXPIRED : remaining.lessThanOrEqualTo(0) ? BatchStatus.DEPLETED : BatchStatus.ACTIVE
 
-    let updated = await tx.stockBatch.update({
-      where: { id: batchId },
-      data: { status: newStatus },
-      include: { rawMaterial: true },
-    })
-    let estadoResultante: BatchStatus = newStatus
+      let updated = await tx.stockBatch.update({
+        where: { id: batchId },
+        data: { status: newStatus },
+        include: { rawMaterial: true },
+      })
+      let estadoResultante: BatchStatus = newStatus
 
-    // Only a batch coming back as ACTIVE with a remainder rejoins the aggregate.
-    if (newStatus === BatchStatus.ACTIVE && remaining.greaterThan(0)) {
-      // El saldo leído bajo candado al empezar, no el del `include` (sin candado): una venta sin lote en medio quedaba borrada.
-      const previousStock = saldoBajoCandado
-      const newStock = previousStock.add(remaining)
+      // Only a batch coming back as ACTIVE with a remainder rejoins the aggregate.
+      if (newStatus === BatchStatus.ACTIVE && remaining.greaterThan(0)) {
+        // El saldo leído bajo candado al empezar, no el del `include` (sin candado): una venta sin lote en medio quedaba borrada.
+        const previousStock = saldoBajoCandado
+        const newStock = previousStock.add(remaining)
 
-      // D14: si el saldo estaba en negativo (ventas que restaron sin lote), lo liberado paga primero esa deuda y sólo lo que
-      // sobra vuelve a estar disponible en el lote.
-      const { pagado, quedaEnLote, agotado } = pagarDeudaAlEntrar(previousStock, remaining)
-      if (pagado.greaterThan(0)) {
-        estadoResultante = agotado ? BatchStatus.DEPLETED : BatchStatus.ACTIVE
-        updated = await tx.stockBatch.update({
-          where: { id: batchId },
-          data: { remainingQuantity: quedaEnLote, status: estadoResultante, depletedAt: agotado ? new Date() : null },
-          include: { rawMaterial: true },
+        // D14: si el saldo estaba en negativo (ventas que restaron sin lote), lo liberado paga primero esa deuda y sólo lo que
+        // sobra vuelve a estar disponible en el lote.
+        const { pagado, quedaEnLote, agotado } = pagarDeudaAlEntrar(previousStock, remaining)
+        if (pagado.greaterThan(0)) {
+          estadoResultante = agotado ? BatchStatus.DEPLETED : BatchStatus.ACTIVE
+          updated = await tx.stockBatch.update({
+            where: { id: batchId },
+            data: { remainingQuantity: quedaEnLote, status: estadoResultante, depletedAt: agotado ? new Date() : null },
+            include: { rawMaterial: true },
+          })
+        }
+
+        await tx.rawMaterial.update({
+          where: { id: batch.rawMaterialId },
+          data: { currentStock: newStock },
+        })
+
+        await tx.rawMaterialMovement.create({
+          data: {
+            rawMaterialId: batch.rawMaterialId,
+            venueId,
+            batchId,
+            type: RawMaterialMovementType.ADJUSTMENT,
+            quantity: remaining,
+            unit: batch.unit,
+            previousStock,
+            newStock,
+            costImpact: batch.costPerUnit.mul(remaining),
+            reason: `Lote liberado de cuarentena: ${trimmedReason}`,
+            reference: batchId,
+          },
         })
       }
 
-      await tx.rawMaterial.update({
-        where: { id: batch.rawMaterialId },
-        data: { currentStock: newStock },
-      })
+      return { updated, estadoResultante, regresoAlInventario: newStatus === BatchStatus.ACTIVE && remaining.greaterThan(0) }
+    },
+    { etiqueta: 'releaseBatchFromQuarantine' },
+  )
 
-      await tx.rawMaterialMovement.create({
-        data: {
-          rawMaterialId: batch.rawMaterialId,
-          venueId,
-          batchId,
-          type: RawMaterialMovementType.ADJUSTMENT,
-          quantity: remaining,
-          unit: batch.unit,
-          previousStock,
-          newStock,
-          costImpact: batch.costPerUnit.mul(remaining),
-          reason: `Lote liberado de cuarentena: ${trimmedReason}`,
-          reference: batchId,
-        },
-      })
-    }
-
-    void logAction({
-      staffId,
-      venueId,
-      action: 'STOCK_BATCH_RELEASED',
-      entity: 'StockBatch',
-      entityId: batchId,
-      data: {
-        reason: trimmedReason,
-        batchNumber: batch.batchNumber,
-        // These two keys stay in Spanish on purpose: they are the payload an operator reads
-        // in the audit screen, and a test outside this file already asserts on them.
-        estadoResultante,
-        regresoAlInventario: newStatus === BatchStatus.ACTIVE && remaining.greaterThan(0),
-      },
-    })
-
-    return updated
+  void logAction({
+    staffId,
+    venueId,
+    action: 'STOCK_BATCH_RELEASED',
+    entity: 'StockBatch',
+    entityId: batchId,
+    data: {
+      reason: trimmedReason,
+      batchNumber: batch.batchNumber,
+      // These two keys stay in Spanish on purpose: they are the payload an operator reads
+      // in the audit screen, and a test outside this file already asserts on them.
+      estadoResultante,
+      regresoAlInventario,
+    },
   })
+
+  return updated
 }
 
 /**

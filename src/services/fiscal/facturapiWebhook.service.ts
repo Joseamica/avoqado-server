@@ -302,7 +302,9 @@ export function defaultAsegurarFaltantesDeps(): AsegurarFaltantesDeps {
     findSinWebhook: async () =>
       (
         await prisma.fiscalEmisor.findMany({
-          where: { provider: 'FACTURAPI', providerKeyEnc: { not: null }, webhookId: null },
+          // Sin CSD, Facturapi no acepta la llave de la organización (hz:b0c28cec:D2): intentarlo sólo deja un aviso
+          // cada hora y, con 10 emisores así, los demás nunca llegarían a su turno. Al subir el CSD entra solo.
+          where: { provider: 'FACTURAPI', providerKeyEnc: { not: null }, webhookId: null, csdStatus: { not: 'NONE' } },
           orderBy: { createdAt: 'asc' },
           take: WEBHOOKS_FALTANTES_POR_PASADA,
           select: { id: true },

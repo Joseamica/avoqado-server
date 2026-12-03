@@ -124,7 +124,8 @@ export async function revokeSessionsForDevice(input: { venueId: string; deviceId
   const cerradas = await prisma.$transaction(async tx => {
     await tomarCandadoDelAparato(tx, deviceId)
     return tx.session.updateManyAndReturn({
-      where: { venueId: input.venueId, deviceId, revokedAt: null },
+      // hz:4e87da3e:D13: también la que nació en otra sucursal y ya recibió llave de ésta (el POS se cambió de sucursal).
+      where: { deviceId, revokedAt: null, OR: [{ venueId: input.venueId }, { venuesConLlave: { has: input.venueId } }] },
       data: { revokedAt: new Date(), revokedReason: input.reason },
       select: { id: true },
     })
