@@ -543,12 +543,9 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
         .optional()
         .describe('What a full card wins: FREE_PRODUCT (priciest item on the check), FIXED_AMOUNT or PERCENTAGE'),
       stampRewardValue: z.number().min(0).nullable().optional().describe('Amount ($) or percentage (0-100) of the reward'),
-      stampRewardProductId: z
-        .string()
-        .min(1)
-        .nullable()
-        .optional()
-        .describe('Product the reward gives away; must belong to the venue. null = none. Never together with stampRewardCategoryId'),
+      // Codex código r1 · H9: el esquema y la descripción de develop, tal cual (la tool está en el catálogo certificado). '' lo
+      // convierte en null el servicio; «nunca junto con la categoría» lo dice la descripción de `stampRewardCategoryId` (sólo libre).
+      stampRewardProductId: z.string().nullable().optional().describe('Product the reward refers to; must belong to the venue'),
       stampRewardCategoryId: z
         .string()
         .min(1)

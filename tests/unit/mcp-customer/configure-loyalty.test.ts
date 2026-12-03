@@ -194,7 +194,7 @@ describe('configure_loyalty · tarjeta de sellos (qué da sello y qué se regala
     expect(forma.stampRewardCategoryId.description).toMatch(/one item of it/)
   })
 
-  it('el MCP acepta las listas de qué da sello (hasta 200) y la categoría del premio; rechaza «» como id', () => {
+  it('el MCP acepta las listas de qué da sello (hasta 200) y la categoría del premio; rechaza «» como categoría', () => {
     const forma = z.object(schemas.get('configure_loyalty')!)
     expect(
       forma.safeParse({ venueId: 'v1', stampEarnProductIds: ['p1'], stampEarnCategoryIds: [], stampRewardCategoryId: 'c1' }).success,
@@ -204,7 +204,8 @@ describe('configure_loyalty · tarjeta de sellos (qué da sello y qué se regala
     expect(forma.safeParse({ venueId: 'v1', stampEarnProductIds: doscientosUno }).success).toBe(false)
     expect(forma.safeParse({ venueId: 'v1', stampEarnCategoryIds: doscientosUno }).success).toBe(false)
     expect(forma.safeParse({ venueId: 'v1', stampRewardCategoryId: '' }).success).toBe(false)
-    expect(forma.safeParse({ venueId: 'v1', stampRewardProductId: '' }).success).toBe(false)
+    // H9 (Codex código r1): el producto conserva el esquema certificado de develop: «» pasa y el servicio lo guarda como null.
+    expect(forma.safeParse({ venueId: 'v1', stampRewardProductId: '' }).success).toBe(true)
   })
 
   it('la vista previa del MCP muestra el antes de los sellos (ya no sale from: null) y lee esos campos', async () => {
