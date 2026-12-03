@@ -567,6 +567,7 @@ export interface MenuItemAvailabilityChangedPayload extends BaseEventPayload {
  */
 export interface ShiftEventPayload extends BaseEventPayload {
   shiftId: string
+  /** Quien hizo el gesto: quien abrió (`shift_opened`) o quien cerró (`shift_closed`). Puede venir sin nombre (`''`). */
   staffId: string
   staffName: string
   status: 'OPEN' | 'CLOSED'
