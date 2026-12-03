@@ -1,6 +1,6 @@
 ---
 title: Revisar reportes de ventas
-description: Consulta resumen de ventas, ventas por producto y gráficas del inicio.
+description: Consulta resumen de ventas, ventas por producto, cancelaciones y gráficas del inicio.
 product: dashboard
 category: reportes
 featureCode: AVOQADO_REPORTS
@@ -13,7 +13,7 @@ roles:
   - ADMIN
   - MANAGER
   - VIEWER
-lastVerified: 2026-05-20
+lastVerified: 2026-12-03
 sourceRepo: avoqado-web-dashboard
 popular: true
 relatedArticles:
@@ -22,6 +22,7 @@ relatedArticles:
   - ver-saldo-disponible
 keywords:
   - resumen de ventas
+  - cancelaciones en el resumen
   - ventas por producto
   - ver mis ventas
   - el reporte no coincide con los pagos
@@ -29,7 +30,6 @@ keywords:
   - exportar reporte de ventas
   - el archivo no trae mis filtros
   - la hora del archivo no coincide
-  - ventas por artículo
   - dentro de paquete
   - las flautas del paquete no salen como vendidas
   - las piezas de un combo no salen en el reporte
@@ -55,6 +55,20 @@ Ten presente que los reportes pueden tratar descuentos, propinas, impuestos y co
 Si el reporte no coincide con pagos, revisa filtros, cancelaciones, descuentos y reembolsos. Si ventas por producto no coincide con inventario, valida recetas y movimientos. Si una métrica parece vacía, puede depender de permisos o configuración del local. Para conciliación de depósitos usa también **Saldo disponible**.
 
 Antes de enviar un reporte a dirección o contabilidad, guarda el rango exacto de fechas y filtros usados.
+
+## El renglón «Cancelaciones» del Resumen de ventas
+
+En **Reportes > Resumen de ventas** aparece un renglón informativo: **Cancelaciones: N cuentas canceladas · K cuentas con productos anulados**. No suma a ninguna venta ni a ningún total: sólo te dice cuántas cuentas tuvieron una cancelación o un producto anulado. Su ayuda dice «De las cuentas abiertas en este periodo».
+
+- **N cuentas canceladas:** al tocarlo abre **Ventas > Pedidos** en la pestaña **Cancelados**, con las mismas fechas del Resumen.
+- **K cuentas con productos anulados:** al tocarlo abre **Ventas > Pedidos** con el filtro **Con productos anulados** y las mismas fechas. Dentro de cada cuenta, **Actividad** dice qué producto se anuló, el motivo y quién lo hizo.
+- Si no hubo ninguna, el renglón dice **Sin cancelaciones en este periodo**.
+- El periodo es el de las cuentas **abiertas** en esas fechas: una cuenta que se abrió ayer y se canceló hoy cuenta en ayer.
+- Sólo cuenta lo que se registró con **Anular producto**. Un producto que se quitó con **Quitar** en la terminal, que quitó un repartidor o que se quitó desde la pantalla de cocina no entra en K.
+- Sólo lo ven las personas que también pueden ver **Pedidos**. Si no lo ves y deberías, pídele a quien administra tu cuenta el permiso para ver **Pedidos**.
+- No aparece cuando el Resumen está filtrado por método de pago o por cuenta de comercio. Quita ese filtro para verlo.
+
+Los pasos para revisar cada lista están en la guía de **Ver pedidos**.
 
 ## «Dentro de paquete» y «Total» en Ventas por artículo
 
