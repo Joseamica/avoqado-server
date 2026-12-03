@@ -27,6 +27,7 @@ import { nombreQueElBotPuedeDecir } from '../support/data/planText'
 import { STANDARD_PLAN_GROSS_CENTS, STANDARD_PLAN_NET_CENTS, TRIAL_DAYS } from '../access/planPricing.constants'
 import { CODIGOS_EDITABLES, REPARTO_V1, type PlanTier, type RepartoDePlanes } from '../access/repartoDePlanes'
 import { HYBRID_DEPENDENCIES } from '../launchCampaigns/hybridDependencies'
+import { FEATURE_CATALOG } from '../../config/featureCatalog'
 import { FUNCIONES_EDITABLES_LISTAS } from './funcionesListas'
 
 export type PlanPagado = 'PRO' | 'PREMIUM'
@@ -311,17 +312,33 @@ function listasDeLaEntrada(entrada: PlanOfferInput, vigente: PlanOfferDefinition
   }
 }
 
+/** Lo que ve quien publica cuando la versión actual trae una función que ya se retiró de la venta. */
+function avisoDeFuncionRetirada(code: string, plan: string): string {
+  const nombre = FEATURE_CATALOG.find(e => e.featureCode === code)?.name ?? code
+  return (
+    `No se puede publicar: la versión actual de los planes trae «${nombre}» en ${plan}, y esa función ya se retiró de la venta. ` +
+    'Pídele a ingeniería que la saque de los planes; mientras tanto no se puede publicar ningún cambio, ni siquiera de precio.'
+  )
+}
+
 function problemasDeLasFunciones(entrada: PlanOfferInput, vigente: PlanOfferDefinition): { path: string; message: string }[] {
   const problemas: { path: string; message: string }[] = []
   const listas = listasDeLaEntrada(entrada, vigente)
   const base = repartoDeDefinicion(vigente)
+  const retiradas = new Set<string>()
   for (const tier of TIERS) {
     const path = `${tier}.features`
     const lista = listas[tier]
-    // Uno que la vigente ya trae en este plan y dejó de ser editable (retirado después de publicarse) se conserva tal cual: sin
-    // esto, toda publicación posterior, aun de sólo precio, se rechazaría, y quitarlo en silencio cambiaría lo que se vende.
-    for (const code of new Set(lista.filter(c => !CODIGOS_EDITABLES.includes(c) && !base[tier].includes(c)))) {
-      problemas.push({ path, message: `Esta función no se puede poner en un plan: ${code}.` })
+    for (const code of new Set(lista.filter(c => !CODIGOS_EDITABLES.includes(c)))) {
+      if (!base[tier].includes(code)) {
+        problemas.push({ path, message: `Esta función no se puede poner en un plan: ${code}.` })
+      } else if (!retiradas.has(code)) {
+        // La vigente ya la trae y se retiró de la venta después de publicarse: conservarla o quitarla en silencio cambiaría lo
+        // que se vende y lo que tiene cada negocio (Codex r1 y r2), así que se detiene con un aviso que diga qué hacer. Una vez
+        // por función, en el plan más bajo que la trae.
+        retiradas.add(code)
+        problemas.push({ path, message: avisoDeFuncionRetirada(code, vigente[tier].displayName) })
+      }
     }
     for (const code of new Set(lista.filter((c, i) => lista.indexOf(c) !== i))) {
       problemas.push({ path, message: `${code} está dos veces.` })

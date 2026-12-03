@@ -31,7 +31,6 @@ import {
   type PlanOfferInput,
 } from '@/services/billing/planOffer'
 import { REPARTO_V1 } from '@/services/access/repartoDePlanes'
-import { cambiosEntre } from '@/services/billing/planOfferPreview'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { definicionDePrueba, idsDeLaVersion, punteroA, versionUno } from '@tests/__helpers__/planOfferFixtures'
 
@@ -465,51 +464,45 @@ describe('features en la entrada (Task 6)', () => {
     distinta.PRO.features = [...pro]
     expect(problemasDeLaOferta(distinta, v).map(x => x.message)).toContain('Las funciones de cada plan todavía no se pueden cambiar.')
   })
-  describe('un código que la vigente ya trae y que dejó de ser editable (retirado después de publicarse)', () => {
-    // Pro y Premium lo traen (las listas publicadas van anidadas). Retirarlo no debe atorar la siguiente publicación ni cambiar
-    // en silencio lo que se vende: se conserva tal cual; sólo agregarlo donde no estaba es un problema.
-    const vigenteConRetirado = () => {
+  describe('una función que la vigente ya trae y que se retiró de la venta después de publicarse', () => {
+    // Pro y Premium la traen (las listas publicadas van anidadas). Publicar se detiene con un aviso que dice qué función, en
+    // qué plan y qué hacer: conservarla o quitarla en silencio cambiaría lo que se vende sin migración (Codex r1 y r2).
+    const vigenteConRetirada = () => {
       const v = versionUno() as any
       v.FREE.features = []
-      v.PRO.features = [...pro, 'ZZ_RETIRADO'].sort()
-      v.PREMIUM.features = [...premium, 'ZZ_RETIRADO'].sort()
+      v.PRO.features = [...pro, 'BANKING_HUB'].sort()
+      v.PREMIUM.features = [...premium, 'BANKING_HUB'].sort()
       return v
     }
-    it('el editor lo precarga y publicar sólo un precio pasa y lo conserva', () => {
-      const v = vigenteConRetirado()
+    const aviso =
+      'No se puede publicar: la versión actual de los planes trae «Centro bancario» en Pro, y esa función ya se retiró de la ' +
+      'venta. Pídele a ingeniería que la saque de los planes; mientras tanto no se puede publicar ningún cambio, ni siquiera de precio.'
+    it('con el editor (precarga y reenvía las listas), publicar sólo un precio se detiene con el aviso, una sola vez', () => {
+      const v = vigenteConRetirada()
       const e = entradaDesdeDefinicion(v)
       e.PRO.monthlyNetCents = 79900
-      expect(problemasDeLaOferta(e, v)).toEqual([])
-      const nueva = definicionDesdeEntrada(e, v)
-      expect(nueva.PRO.features).toContain('ZZ_RETIRADO')
-      expect(nueva.PREMIUM.features).toContain('ZZ_RETIRADO')
-      expect(cambiosEntre(v, nueva).filter(x => x.campo === 'features')).toEqual([])
+      expect(problemasDeLaOferta(e, v)).toEqual([{ path: 'PRO.features', message: aviso }])
     })
-    it('sin listas en la entrada, las hereda con él y pasa', () => {
-      const v = vigenteConRetirado()
+    it('sin listas en la entrada, igual: el mismo aviso', () => {
+      const v = vigenteConRetirada()
       const e = entradaDesdeDefinicion(v)
       delete e.FREE.features
       delete e.PRO.features
       delete e.PREMIUM.features
       e.PRO.monthlyNetCents = 79900
-      expect(problemasDeLaOferta(e, v)).toEqual([])
-      expect(definicionDesdeEntrada(e, v).PRO.features).toContain('ZZ_RETIRADO')
+      expect(problemasDeLaOferta(e, v)).toEqual([{ path: 'PRO.features', message: aviso }])
     })
-    it('agregarlo a un plan que no lo traía se rechaza', () => {
-      const v = vigenteConRetirado()
-      const e = entradaDesdeDefinicion(v)
-      e.FREE.features = ['ZZ_RETIRADO']
-      expect(problemasDeLaOferta(e, v).map(x => `${x.path}|${x.message}`)).toContain(
-        'FREE.features|Esta función no se puede poner en un plan: ZZ_RETIRADO.',
-      )
-      const sinEl = versionUno() as any
-      sinEl.FREE.features = []
-      sinEl.PRO.features = [...pro]
-      sinEl.PREMIUM.features = [...premium]
-      const otra = entradaDesdeDefinicion(sinEl)
-      otra.PRO.features = [...pro, 'ZZ_RETIRADO']
-      otra.PREMIUM.features = [...premium, 'ZZ_RETIRADO']
-      expect(problemasDeLaOferta(otra, sinEl).map(x => x.message)).toContain('Esta función no se puede poner en un plan: ZZ_RETIRADO.')
+    it('agregarla a una versión que no la traía es el problema de siempre', () => {
+      const sinElla = versionUno() as any
+      sinElla.FREE.features = []
+      sinElla.PRO.features = [...pro]
+      sinElla.PREMIUM.features = [...premium]
+      const e = entradaDesdeDefinicion(sinElla)
+      e.PRO.features = [...pro, 'BANKING_HUB']
+      e.PREMIUM.features = [...premium, 'BANKING_HUB']
+      const msgs = problemasDeLaOferta(e, sinElla).map(x => x.message)
+      expect(msgs).toContain('Esta función no se puede poner en un plan: BANKING_HUB.')
+      expect(msgs).not.toContain(aviso)
     })
   })
   it.each(['constructor', '__proto__', 'hasOwnProperty', 'toString'])('un código con nombre de prototipo (%s) es un problema, no un error', code => {
