@@ -168,7 +168,9 @@ const INVENTARIO: Record<string, number> = {
   'src/services/dashboard/attendanceLiveAlert.ts': 2,
   'src/services/dashboard/attendancePayroll.service.ts': 1,
   'src/services/dashboard/auth.service.ts': 1,
-  'src/services/dashboard/autoReorder.service.ts': 3,
+  // autoReorder.service.ts: 3 → 1 (hz:7dc9092c:D6): el consumo de un insumo se suma en Postgres (sin las ventas canceladas),
+  // ya no se trae una fila por movimiento.
+  'src/services/dashboard/autoReorder.service.ts': 1,
   'src/services/dashboard/availableBalance.dashboard.service.ts': 2,
   'src/services/dashboard/badReviewNotification.service.ts': 1,
   // 2026-09-01: availableBalance bajó de 8 → 0. Calendar, byCardType, projection y

@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { existingId } from '../common/existingId.schema'
 import { MenuType, ProductType } from '@prisma/client'
 import { isNonInventoriable, NON_INVENTORIABLE_MESSAGE } from '../../services/dashboard/quantityInventoryRow'
+import { MENSAJE_CANTIDAD_MINIMA_EXTRA, seGuardaComoCantidadMayorACero } from '../common/cantidadDeTresDecimales.schema'
 
 // Common patterns and constants
 const TIME_REGEX = /^([01]\d|2[0-3]):([0-5]\d)$/ // HH:mm format
@@ -458,6 +459,13 @@ export const ModifierSchema = z.object({
   active: z.boolean().default(true),
 })
 
+/** Cuánto descuenta del almacén cada vez que se elige el extra: `Modifier.quantityPerUnit` es Decimal(12,3). */
+const cantidadDelExtra = () =>
+  z
+    .number({ invalid_type_error: 'La cantidad debe ser un número' })
+    .positive('La cantidad debe ser mayor a cero')
+    .refine(seGuardaComoCantidadMayorACero, { message: MENSAJE_CANTIDAD_MINIMA_EXTRA })
+
 export const CreateModifierSchema = z.object({
   body: z.object({
     name: z.string().min(1, 'El nombre del extra es obligatorio').max(255),
@@ -474,7 +482,7 @@ export const CreateModifierSchema = z.object({
       .nullable()
       .optional(),
     rawMaterialId: existingId('El ID de la materia prima no es válido').nullable().optional(),
-    quantityPerUnit: z.number().positive('La cantidad debe ser mayor a cero').nullable().optional(),
+    quantityPerUnit: cantidadDelExtra().nullable().optional(),
     unit: z
       .enum(['UNIT', 'KILOGRAM', 'GRAM', 'LITER', 'MILLILITER', 'OUNCE', 'POUND', 'CUP', 'TABLESPOON', 'TEASPOON'])
       .nullable()
@@ -511,7 +519,7 @@ export type UpdateModifierDto = z.infer<typeof UpdateModifierSchema>['body']
 export const ConfigureModifierInventorySchema = z.object({
   body: z.object({
     rawMaterialId: existingId('El ID de la materia prima no es válido').nullable(),
-    quantityPerUnit: z.number().positive('La cantidad debe ser mayor a cero'),
+    quantityPerUnit: cantidadDelExtra(),
     unit: z.enum(['UNIT', 'KILOGRAM', 'GRAM', 'LITER', 'MILLILITER', 'OUNCE', 'POUND', 'CUP', 'TABLESPOON', 'TEASPOON']),
     inventoryMode: z.enum(['ADDITION', 'SUBSTITUTION']),
   }),

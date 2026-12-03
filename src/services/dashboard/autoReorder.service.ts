@@ -7,6 +7,7 @@ import { logAction } from './activity-log.service'
 import { venueHasFeatureAccess, getVenueBaseTier } from '../access/basePlan.service'
 import { hasCapabilityGrant } from '../access/capabilityGrants.service'
 import { crearConNumeroDeOrden, sendPurchaseOrderEmailAsync } from './purchaseOrder.service'
+import { consumoDeVentasDelInsumo } from '../inventory/consumoSinVentasCanceladas'
 
 /**
  * Auto-Reorder Suggestion System
@@ -108,28 +109,13 @@ async function calculateSuggestedQuantity(venueId: string, rawMaterialId: string
   const startDate = new Date(endDate)
   startDate.setDate(startDate.getDate() - 90) // Last 90 days of data
 
-  // Get usage movements
-  const movements = await prisma.rawMaterialMovement.findMany({
-    where: {
-      venueId,
-      rawMaterialId,
-      createdAt: {
-        gte: startDate,
-        lte: endDate,
-      },
-      type: 'USAGE',
-    },
-    orderBy: {
-      createdAt: 'asc',
-    },
-  })
-
-  if (movements.length === 0) {
+  // Lo que de verdad se consumió: las ventas canceladas (su insumo ya regresó) no son demanda (hz:7dc9092c:D6).
+  const totalUsage = await consumoDeVentasDelInsumo(venueId, rawMaterialId, startDate, endDate)
+  if (totalUsage.lessThanOrEqualTo(0)) {
     return 0 // No historical data, cannot forecast
   }
 
   // Calculate daily average usage
-  const totalUsage = movements.reduce((sum, m) => sum.add(m.quantity.abs()), new Decimal(0))
   const daysWithData = Math.ceil((endDate.getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24))
   const avgDailyUsage = totalUsage.div(daysWithData)
 
@@ -307,21 +293,10 @@ async function calculateAverageDailyUsage(venueId: string, rawMaterialId: string
   const startDate = new Date(endDate)
   startDate.setDate(startDate.getDate() - 30) // Last 30 days
 
-  const usageData = await prisma.rawMaterialMovement.findMany({
-    where: {
-      venueId,
-      rawMaterialId,
-      createdAt: {
-        gte: startDate,
-        lte: endDate,
-      },
-      type: 'USAGE',
-    },
-  })
+  // Sin las ventas canceladas: su insumo ya regresó y no es consumo (hz:7dc9092c:D6).
+  const totalUsage = await consumoDeVentasDelInsumo(venueId, rawMaterialId, startDate, endDate)
+  if (totalUsage.lessThanOrEqualTo(0)) return 0
 
-  if (usageData.length === 0) return 0
-
-  const totalUsage = usageData.reduce((sum, m) => sum.add(m.quantity.abs()), new Decimal(0))
   const days = Math.max(1, Math.ceil((endDate.getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24)))
 
   return totalUsage.div(days).toNumber()

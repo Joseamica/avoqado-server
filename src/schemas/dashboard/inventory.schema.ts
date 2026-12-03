@@ -11,9 +11,9 @@ import {
   AlertStatus,
   Unit,
 } from '@prisma/client'
-import { Decimal } from '@prisma/client/runtime/library'
 import { WASTE_REASON_CODES } from '../../services/shared/wasteReasons'
 import { WASTE_KEY_PATTERN } from '../../services/shared/wasteKey'
+import { MENSAJE_CANTIDAD_MINIMA_RECETA, seGuardaComoCantidadMayorACero } from '../common/cantidadDeTresDecimales.schema'
 import { ClassLayoutConfigSchema, ProductBodyBase } from './menu.schema'
 
 // Some legacy products and raw materials in production use non-cuid-v1 IDs
@@ -47,11 +47,9 @@ const dashboardWasteFields = {
 // permanently uneditable the moment it is created (Testarudo Cafe, 2026-09-04:
 // POST /recipe 201, then six POST /recipe/lines 422 in a row). Reject at the
 // boundary using the same rounding the database applies.
-const RECIPE_QUANTITY_SCALE = 3
-const storesAsNonzeroQuantity = (value: number) => new Decimal(value).toDecimalPlaces(RECIPE_QUANTITY_SCALE, Decimal.ROUND_HALF_UP).gt(0)
 const recipeLineQuantity = () =>
-  z.number().positive().refine(storesAsNonzeroQuantity, {
-    message: 'La cantidad se guarda con 3 decimales: usa al menos 0.001 (o cambia la unidad del renglón, por ejemplo de kg a g)',
+  z.number().positive().refine(seGuardaComoCantidadMayorACero, {
+    message: MENSAJE_CANTIDAD_MINIMA_RECETA,
   })
 
 // ==========================================

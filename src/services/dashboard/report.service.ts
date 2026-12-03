@@ -6,6 +6,7 @@ import { lineRevenueSql, lineUnitsSql } from './lineRevenue'
 import { utcTs } from '../../utils/sqlDates'
 import { getWasteBreakdown, getWasteTotals, wasteLedgerSql } from '../shared/inventoryWasteRead.service'
 import { sqlOrdenSinTarjetas } from '../giftCards/giftCardMarks'
+import { noEsDeVentaCancelada } from '../inventory/consumoSinVentasCanceladas'
 
 /**
  * 🔴 These queries were WRITTEN IN snake_case (`o.venue_id`, `rmm.raw_material_id`,
@@ -637,6 +638,8 @@ export async function getInventoryValuation(
  * - Consumption counts USAGE **and** SPOILAGE. Spoilage is not "good" consumption, but it
  *   DOES empty the warehouse: ignoring it yields optimistic coverage precisely on the goods
  *   that spoil the most, which are the ones that tolerate a stockout the worst.
+ * - A sale that was later CANCELLED (its ingredients came back with `reverseSalePosting`) is not
+ *   consumption: its USAGE rows are left out, on the day they went out (hz:7dc9092c:D6).
  * - Zero consumption returns `null`, not infinity nor a giant number. "It hasn't moved" and
  *   "it lasts forever" are different things, and an ∞ sorted in a table sends to the bottom
  *   exactly what needs to be reviewed.
@@ -680,6 +683,8 @@ export async function getStockCoverageReport(
       ON rmm."rawMaterialId" = rm.id
       AND rmm."venueId" = ${venueId}
       AND rmm."createdAt" >= ${utcTs(since)}
+      -- Una venta cancelada (su insumo ya regresó) no es consumo: no acorta la cobertura (hz:7dc9092c:D6).
+      AND ${noEsDeVentaCancelada('rmm')}
     WHERE rm."venueId" = ${venueId}
       AND rm.active = true
     GROUP BY rm.id, rm.name, rm.category, rm.unit, rm."currentStock", rm."reorderPoint"
