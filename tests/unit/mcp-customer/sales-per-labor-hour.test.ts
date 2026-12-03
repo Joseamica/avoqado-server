@@ -50,7 +50,9 @@ beforeEach(() => {
   jest.useFakeTimers({ now: new Date('2026-11-03T08:00:00.000Z'), doNotFake: ['nextTick', 'setImmediate'] })
   jest.clearAllMocks()
   mockRequirePermission.mockReset()
-  mockLeer.mockReset().mockResolvedValue({ checadorApagado: false, actual: periodo(), anterior: periodo({ cobrado: 0, segundos: 0, ventasPorHora: null }) })
+  mockLeer
+    .mockReset()
+    .mockResolvedValue({ checadorApagado: false, actual: periodo(), anterior: periodo({ cobrado: 0, segundos: 0, ventasPorHora: null }) })
 })
 afterEach(() => jest.useRealTimers())
 

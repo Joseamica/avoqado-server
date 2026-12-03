@@ -87,7 +87,7 @@ export function cifraPorHora(cobrado: number, segundos: number): number | null {
   const centavos = BigInt(Math.round(cobrado * 100))
   const signo = centavos < 0n ? -1n : 1n
   const num = signo * centavos * 3_600_000n
-  return Number((signo * ((2n * num + ms) / (2n * ms)))) / 100
+  return Number(signo * ((2n * num + ms) / (2n * ms))) / 100
 }
 
 /** Lo cobrado en `[inicio, fin)`: la suma de «Total ventas». Su filtro incluye el fin (`<=`), por eso se le pide `fin − 1 ms`. */
