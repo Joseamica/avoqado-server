@@ -163,6 +163,21 @@ describe('pedido de reparto cancelado después de contabilizarlo (hz:7dc9092c:D1
     expect(await polizasDe(orderId)).toEqual([])
   })
 
+  it('una orden cancelada cuyo dinero NO es de la plataforma (devolución sin venta, reembolsar y luego cancelar) no recibe espejo', async () => {
+    // Codex r1 #2: la papelera y «reembolsa y después cancela» dejan CANCELLED una orden con dinero de la caja o la terminal. Ese
+    // dinero sí salió (o la comisión sí se pagó): anular sus pólizas borraría del libro un movimiento real.
+    const { orderId } = await pedido()
+    await prisma.payment.updateMany({ where: { orderId }, data: { source: 'POS' } })
+    await generar()
+    await prisma.order.update({ where: { id: orderId }, data: { status: 'CANCELLED' } })
+    await generar()
+
+    const polizas = await polizasDe(orderId)
+    expect(polizas.map(e => e.source)).toEqual(['PAYMENT'])
+    expect(polizas.some(e => e.idempotencyKey?.startsWith('anula:'))).toBe(false)
+    expect((await netoPorCuenta(orderId)).some(v => v !== 0)).toBe(true)
+  })
+
   it('regresión: un pedido que NO se cancela conserva su venta en el libro', async () => {
     const { orderId } = await pedido()
     await generar()

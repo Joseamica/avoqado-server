@@ -425,11 +425,29 @@ export async function generatePoliciesForVenue(
     cursor = payments[payments.length - 1].id
   }
 
+  // Costo de ventas del periodo (best-effort): traspasa el costo del inventario consumido a la cuenta de
+  // costo de ventas. Solo con `period` (es agregado). No bloquea si falla ni si faltan los mapeos.
+  if (period) {
+    try {
+      const cogs = await generateCogsPolicyForVenue(venueId, period, opts.actorStaffId ?? null)
+      if (cogs.cogsCents > 0) base.cogsCents = cogs.cogsCents
+      if (cogs.posted) base.posted++
+    } catch (err) {
+      // La pausa por IVA mixto no es un tropiezo del COGS: se propaga para que la corrida lo diga.
+      if (esExclusionContable(err)) throw err
+      logger.warn(`[autoPosting] COGS falló para venue ${venueId} periodo ${period}: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
+
   // D15 (hz:7dc9092c:D15): un pedido que se CANCELA después de contabilizarlo (Uber o Rappi lo cancelan y el cobro se conserva)
   // sale de la lectura de arriba, pero su póliza ya escrita seguía como ingreso. Cada póliza de venta o devolución de un pedido
   // cancelado recibe su espejo: mismas líneas al revés, misma fecha (el mes de la venta, como el panel y el costo de D5) y llave
   // `anula:<original>`. Espejo de lo ESCRITO, no recálculo: el neto por cuenta queda en 0 aunque después cambien mapeos o IVA.
   // Un mes cerrado lo rechaza `postJournalEntry` («El periodo … está cerrado»), como a cualquier póliza nueva.
+  // Sólo cobros de la PLATAFORMA (`DELIVERY_PLATFORM`, y sus devoluciones, que heredan el origen): al cancelar, la plataforma no
+  // paga ese dinero. Una orden cancelada con dinero de la caja o la terminal (devolución sin venta en la papelera, «reembolsa y
+  // después cancela», efectivo de Rappi con repartidor propio que concilia una persona) sí movió dinero y no se anula (Codex r1 #2).
+  // Va DESPUÉS del costo de ventas: un espejo que no se puede escribir (cuenta ya inactiva) no le quita al mes su costo (Codex r1 #7).
   let corte = ''
   while (true) {
     const pendientes = await prisma.$queryRaw<Array<{ id: string; orderNumber: string | null }>>`
@@ -442,6 +460,7 @@ export async function generatePoliciesForVenue(
         AND je.source IN ('PAYMENT', 'REFUND')
         AND je.status = 'POSTED'
         AND p."venueId" = ${venueId}
+        AND p.source = 'DELIVERY_PLATFORM'
         AND o.status = 'CANCELLED'
         ${period ? Prisma.sql`AND je.period = ${period}` : Prisma.empty}
         AND je.id > ${corte}
@@ -486,20 +505,6 @@ export async function generatePoliciesForVenue(
     }
     if (pendientes.length < pageSize) break
     corte = pendientes[pendientes.length - 1].id
-  }
-
-  // Costo de ventas del periodo (best-effort): traspasa el costo del inventario consumido a la cuenta de
-  // costo de ventas. Solo con `period` (es agregado). No bloquea si falla ni si faltan los mapeos.
-  if (period) {
-    try {
-      const cogs = await generateCogsPolicyForVenue(venueId, period, opts.actorStaffId ?? null)
-      if (cogs.cogsCents > 0) base.cogsCents = cogs.cogsCents
-      if (cogs.posted) base.posted++
-    } catch (err) {
-      // La pausa por IVA mixto no es un tropiezo del COGS: se propaga para que la corrida lo diga.
-      if (esExclusionContable(err)) throw err
-      logger.warn(`[autoPosting] COGS falló para venue ${venueId} periodo ${period}: ${err instanceof Error ? err.message : String(err)}`)
-    }
   }
 
   return base

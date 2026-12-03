@@ -21,6 +21,7 @@ jest.mock('../../../src/utils/prismaClient', () => ({
 jest.mock('../../../src/services/fiscal/chartOfAccounts.service', () => ({ resolveScopeOrNull: jest.fn() }))
 jest.mock('../../../src/services/fiscal/accountMapping.service', () => ({ getMappings: jest.fn() }))
 jest.mock('../../../src/services/fiscal/journalEntry.service', () => ({ postJournalEntry: jest.fn() }))
+jest.mock('../../../src/services/fiscal/cogs.service', () => ({ generateCogsPolicyForVenue: jest.fn() }))
 jest.mock('date-fns-tz', () => ({ ...jest.requireActual('date-fns-tz'), formatInTimeZone: () => '2026-06-15' }))
 
 import prisma from '../../../src/utils/prismaClient'
@@ -28,6 +29,7 @@ import logger from '../../../src/config/logger'
 import { resolveScopeOrNull } from '../../../src/services/fiscal/chartOfAccounts.service'
 import { getMappings } from '../../../src/services/fiscal/accountMapping.service'
 import { postJournalEntry } from '../../../src/services/fiscal/journalEntry.service'
+import { generateCogsPolicyForVenue } from '../../../src/services/fiscal/cogs.service'
 import { BadRequestError } from '../../../src/errors/AppError'
 import {
   buildRefundLines,
@@ -47,6 +49,7 @@ const p = prisma as unknown as {
 const mockScope = resolveScopeOrNull as jest.Mock
 const mockMappings = getMappings as jest.Mock
 const mockPost = postJournalEntry as jest.Mock
+const mockCogs = generateCogsPolicyForVenue as jest.Mock
 
 const REQUIRED = ['SALES_REVENUE', 'SALES_RETURN', 'IVA_OUTPUT', 'CASH_RECEIPT', 'BANK_RECEIPT', 'TIPS_PAYABLE', 'PROCESSOR_FEE']
 // account.id = `acc:${movementType}` para poder afirmar qué cuenta tocó cada línea.
@@ -82,6 +85,7 @@ beforeEach(() => {
   p.organization.findUnique.mockResolvedValue({ ivaMixtoAlgunaVez: false })
   p.$queryRaw.mockReset().mockResolvedValue([]) // D15: ninguna póliza de pedido cancelado por anular
   mockPost.mockReset().mockResolvedValue({ id: 'je1' }) // reset: un `…Once` sin consumir no se cuela a la prueba siguiente
+  mockCogs.mockReset().mockResolvedValue({ cogsCents: 0, posted: false }) // costo de ventas: nada que traspasar
 })
 
 /** Última póliza enviada a postJournalEntry. */
@@ -631,6 +635,21 @@ describe('D15 · pedido cancelado después de contabilizarlo: su póliza espejo 
     )
 
     await expect(generatePoliciesForVenue('v1', { period: '2026-06' })).rejects.toThrow('está cerrado')
+  })
+
+  it('sólo anula pólizas de cobros de la plataforma de reparto (Codex r1 #2: lo de la caja o la terminal sí se movió)', async () => {
+    await generatePoliciesForVenue('v1', { period: '2026-06' })
+    const sql = (p.$queryRaw.mock.calls[0][0] as readonly string[]).join('?')
+    expect(sql).toContain(`p.source = 'DELIVERY_PLATFORM'`)
+  })
+
+  it('un espejo que no se puede escribir (cuenta inactiva) no le quita al mes su costo de ventas (Codex r1 #7)', async () => {
+    p.$queryRaw.mockResolvedValueOnce([{ id: 'je-venta', orderNumber: '123' }])
+    originales([venta])
+    mockPost.mockRejectedValueOnce(new BadRequestError('No puedes postear a una cuenta inactiva.'))
+
+    await expect(generatePoliciesForVenue('v1', { period: '2026-06' })).rejects.toThrow('cuenta inactiva')
+    expect(mockCogs).toHaveBeenCalledWith('v1', '2026-06', null)
   })
 
   it('pagina de 200 en 200 con cursor por id (nunca lee el libro entero)', async () => {
