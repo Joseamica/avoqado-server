@@ -1,7 +1,11 @@
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { setupSimpleStockStep3, switchInventoryMethod } from '@/services/dashboard/productWizard.service'
-import { setProductInventoryMethod } from '@/services/dashboard/productInventoryIntegration.service'
+import { deductInventoryForProduct, setProductInventoryMethod } from '@/services/dashboard/productInventoryIntegration.service'
+import { getProduct, getProducts } from '@/services/dashboard/product.dashboard.service'
+import { restockItem } from '@/services/dashboard/inventoryRestock.service'
+import { updatePurchaseOrderItemStatus } from '@/services/dashboard/purchaseOrder.service'
+import * as conteoShopify from '@/services/commerce-channels/shopify/shopify.count.service'
 import { adjustInventoryStock } from '@/services/dashboard/productInventory.service'
 import { computePeriodCogsCents } from '@/services/fiscal/cogs.service'
 import { confirmStockCount, createStockCount, getStockOverview, updateStockCount } from '@/services/mobile/inventory.mobile.service'
@@ -29,7 +33,12 @@ beforeAll(async () => {
   n = await crearNegocio('d13')
 })
 afterAll(async () => {
-  if (n) await prisma.productOption.deleteMany({ where: { venueId: n.venueId } })
+  if (n) {
+    await prisma.inventoryMovement.deleteMany({ where: { inventory: { venueId: n.venueId } } })
+    await prisma.purchaseOrder.deleteMany({ where: { venueId: n.venueId } })
+    await prisma.supplier.deleteMany({ where: { venueId: n.venueId } })
+    await prisma.productOption.deleteMany({ where: { venueId: n.venueId } })
+  }
   await n?.limpiar()
 })
 
@@ -120,6 +129,7 @@ describe('mientras es receta, nadie lee su fila como existencia (por los dos cam
   const call = async (name: string, args: Record<string, unknown> = {}) =>
     JSON.parse((await handlers.get(name)!({ venueId: n.venueId, ...args })).content[0].text)
   let control: { id: string; name: string }
+  let legado: { id: string; name: string }
   let porPut: { id: string; sku: string }
   let porSwitch: { id: string; sku: string }
 
@@ -138,19 +148,36 @@ describe('mientras es receta, nadie lee su fila como existencia (por los dos cam
     await prisma.product.updateMany({ where: { venueId: n.venueId }, data: { trackInventory: false, inventoryMethod: null } })
     await prisma.inventory.updateMany({ where: { venueId: n.venueId }, data: { currentStock: D(0), minimumStock: D(0) } })
     control = await porPieza({ stock: 1, minimo: 5 })
+    // Un producto viejo sin método guardado (NULL): los filtros nuevos no lo dejan fuera (Codex r1).
+    legado = await porPieza({ stock: 2, minimo: 5 })
+    await prisma.product.update({ where: { id: legado.id }, data: { inventoryMethod: null } })
     porPut = await porPieza({ stock: 7, minimo: 10 })
     await setProductInventoryMethod(n.venueId, porPut.id, 'RECIPE') // PUT inventory-method: ya conservaba la fila
     porSwitch = await porPieza({ stock: 7, minimo: 10 })
     await switchInventoryMethod(n.venueId, porSwitch.id, 'RECIPE')
   })
 
-  it('MCP low_stock y stock_value sólo cuentan el producto por pieza', async () => {
-    expect(await call('low_stock')).toMatchObject({ total: 1, lowStock: [{ product: control.name }] })
-    expect(await call('stock_value')).toMatchObject({ productsInStock: 1, totalCostValue: 20 })
+  it('MCP low_stock y stock_value sólo cuentan los productos por pieza (y el viejo sin método)', async () => {
+    const bajos = await call('low_stock')
+    expect(bajos.total).toBe(2)
+    expect(bajos.lowStock.map((r: { product: string }) => r.product).sort()).toEqual([control.name, legado.name].sort())
+    expect(await call('stock_value')).toMatchObject({ productsInStock: 2, totalCostValue: 60 })
   })
 
-  it('MCP today_overview: «productos con poca existencia» = 1', async () => {
-    expect((await call('today_overview')).lowStockItems).toBe(1)
+  it('MCP today_overview: «productos con poca existencia» = 2', async () => {
+    expect((await call('today_overview')).lowStockItems).toBe(2)
+  })
+
+  it('DASHBOARD («Resumen de existencias», la ficha, el CSV del menú) y la terminal: la receta llega sin su fila vieja', async () => {
+    // Antes del arreglo, por el POST la fila no existía: «Stock Bajo» comparaba las porciones contra 0 y el CSV salía vacío.
+    const lista = await getProducts(n.venueId)
+    const de = (id: string) => lista.find(p => p.id === id)
+    expect(de(control.id)?.inventory?.minimumStock?.toString()).toBe('5')
+    expect(de(legado.id)?.inventory?.currentStock?.toString()).toBe('2')
+    expect(de(porPut.id)?.inventory).toBeNull()
+    expect(de(porSwitch.id)?.inventory).toBeNull()
+    expect((await getProduct(n.venueId, porSwitch.id)).inventory).toBeNull()
+    expect((await getProduct(n.venueId, control.id)).inventory?.currentStock?.toString()).toBe('1')
   })
 
   it('«Inventario» del POS: una receta todavía sin receta sale en 0, no con el saldo viejo', async () => {
@@ -181,5 +208,79 @@ describe('mientras es receta, nadie lee su fila como existencia (por los dos cam
     await setProductInventoryMethod(n.venueId, r.productIds[1], 'RECIPE')
     await switchInventoryMethod(n.venueId, r.productIds[2], 'RECIPE')
     expect((await getProductGroup(n.venueId, r.groupId)).variants.map(v => v.stock)).toEqual([5, null, null])
+  })
+})
+
+describe('una escritura que leyó «por pieza» justo ANTES del cambio no toca la fila conservada (como cuando no existía)', () => {
+  afterEach(() => jest.restoreAllMocks())
+  // El método se leyó antes del cambio a receta; la escritura llega después.
+  const leyoPorPieza = (p: { id: string; name: string }) =>
+    jest.spyOn(prisma.product, 'findUnique').mockResolvedValueOnce({
+      id: p.id,
+      name: p.name,
+      trackInventory: true,
+      inventoryMethod: 'QUANTITY',
+      recipe: null,
+      venue: { features: [] },
+    } as never)
+
+  it('venta: el descuento por pieza no se aplica (falla como antes y la venta se reintenta ya como receta)', async () => {
+    const p = await porPieza({ stock: 9 })
+    await switchInventoryMethod(n.venueId, p.id, 'RECIPE')
+    leyoPorPieza(p)
+    await expect(deductInventoryForProduct(n.venueId, p.id, 2, 'orden-d13')).rejects.toThrow()
+    const f = await fila(p.id)
+    expect([f.currentStock.toString(), await movimientos(f.id)]).toEqual(['9', 0])
+  })
+
+  it('reembolso: no le suma piezas a la fila de una receta', async () => {
+    const p = await porPieza({ stock: 9 })
+    await switchInventoryMethod(n.venueId, p.id, 'RECIPE')
+    leyoPorPieza(p)
+    await restockItem({ venueId: n.venueId, productId: p.id, quantity: 2, refundPaymentId: 'reembolso-d13' })
+    const f = await fila(p.id)
+    expect([f.currentStock.toString(), await movimientos(f.id)]).toEqual(['9', 0])
+  })
+
+  it('conteo: el cambio a receta cae entre la foto del conteo y su escritura; la línea no se aplica ni se sella', async () => {
+    const p = await porPieza({ stock: 6 })
+    const conteo = await createStockCount(n.venueId, n.staffId, 'CYCLE', [p.id])
+    const { revision } = await prisma.stockCount.findUniqueOrThrow({ where: { id: conteo.id }, select: { revision: true } })
+    await updateStockCount(conteo.id, n.venueId, [{ id: conteo.items[0].id, counted: 2 }], undefined, revision)
+    const real = conteoShopify.apartadasBajoCandado
+    jest.spyOn(conteoShopify, 'apartadasBajoCandado').mockImplementationOnce(async (...a: Parameters<typeof real>) => {
+      await switchInventoryMethod(n.venueId, p.id, 'RECIPE') // otra conexión: el DUEÑO lo cambia en ese momento
+      return real(...a)
+    })
+    const { revision: r2 } = await prisma.stockCount.findUniqueOrThrow({ where: { id: conteo.id }, select: { revision: true } })
+    await confirmStockCount(conteo.id, n.venueId, n.staffId, r2)
+    const f = await fila(p.id)
+    expect(f.currentStock.toString()).toBe('6')
+    expect(await prisma.inventoryMovement.count({ where: { inventoryId: f.id, type: 'COUNT' } })).toBe(0)
+    expect((await prisma.stockCountItem.findUniqueOrThrow({ where: { id: conteo.items[0].id } })).appliedAt).toBeNull()
+  })
+
+  it('orden de compra: recibir mercancía de un producto que ya es receta se rechaza como antes, sin sumarle', async () => {
+    const p = await porPieza({ stock: 3 })
+    await switchInventoryMethod(n.venueId, p.id, 'RECIPE')
+    const supplier = await prisma.supplier.create({ data: { venueId: n.venueId, name: 'Proveedor D13' } })
+    const po = await prisma.purchaseOrder.create({
+      data: {
+        venueId: n.venueId,
+        supplierId: supplier.id,
+        orderNumber: `PO-D13-${Date.now()}`,
+        status: 'CONFIRMED',
+        orderDate: new Date(),
+        subtotal: D(50),
+        total: D(50),
+        items: { create: { productId: p.id, quantityOrdered: D(5), quantityReceived: D(0), unit: 'UNIT', unitPrice: D(10), total: D(50) } },
+      },
+      include: { items: true },
+    })
+    await expect(
+      updatePurchaseOrderItemStatus(n.venueId, po.id, po.items[0].id, { receiveStatus: 'RECEIVED', quantityReceived: 4 }, n.staffId),
+    ).rejects.toThrow(/inventario inicializado/)
+    const f = await fila(p.id)
+    expect([f.currentStock.toString(), await movimientos(f.id)]).toEqual(['3', 0])
   })
 })

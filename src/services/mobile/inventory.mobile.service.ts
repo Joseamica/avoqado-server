@@ -1051,9 +1051,16 @@ export async function confirmStockCount(
           })
           return ajuste
         }
-        const rows = await tx.$queryRaw<Array<{ currentStock: unknown }>>`
-          SELECT "currentStock" FROM "Inventory" WHERE id = ${inventory.id} FOR UPDATE
+        const rows = await tx.$queryRaw<Array<{ currentStock: unknown; inventoryMethod: string | null }>>`
+          SELECT i."currentStock", p."inventoryMethod" FROM "Inventory" i JOIN "Product" p ON p.id = i."productId"
+          WHERE i.id = ${inventory.id} FOR UPDATE OF i
         `
+        // hz:7dc9092c:D13: pasó a receta entre la foto del conteo y esta línea. Su fila se conserva (su historial) y no es su
+        // existencia: la línea se salta sin sellar, igual que si la foto ya la hubiera visto como receta.
+        if (rows[0]?.inventoryMethod === 'RECIPE') {
+          await tx.stockCountItem.update({ where: { id: item.id }, data: { appliedAt: null } })
+          return null
+        }
         // Con la existencia ya bloqueada, UNA lectura de la pareja decide (Codex esperado r5 #1 y #2). Si la de las apartadas la
         // vio, ya la tiene bloqueada y no se puede ir. Una pareja que la lista no vio trae apartadas que el conteo no refrescó:
         // no se aplica un número que podría estar mal, la línea se retiene y se vuelve a contar (§12.1; r2 #2 y r3 #2). Una que
