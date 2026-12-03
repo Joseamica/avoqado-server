@@ -152,7 +152,7 @@
     {
       "ruta": "Antes: Inventario sólo gerente, administrador y dueño (MANAGER_UP)",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 16
+      "linea": 87
     },
     {
       "ruta": "Antes: Conteos va con candado de plan (sección avanzada)",
@@ -212,7 +212,7 @@
     {
       "ruta": "Problema: el botón de la confirmación",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/StockCountingView.kt",
-      "linea": 497
+      "linea": 518
     },
     {
       "ruta": "Problema: sin líneas contadas descarta sin preguntar",
