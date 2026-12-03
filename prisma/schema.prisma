@@ -20873,6 +20873,9 @@ model Session {
   staffId         String
   staff           Staff          @relation(fields: [staffId], references: [id], onDelete: Cascade)
   venueId         String
+  /// hz:4e87da3e:D13 · sucursales DISTINTAS de `venueId` para las que esta sesión ya recibió llave (cambio de sucursal
+  /// del POS al renovar). Sólo crece: «Sacar aparato» en una de ellas también la cierra. `venueId` nunca se mueve.
+  venuesConLlave  String[]       @default([])
   deviceId        String?
   authMethod      AuthMethod
   parentSessionId String?
