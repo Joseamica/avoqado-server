@@ -67,6 +67,15 @@ it('the plan gate answers after the permission, with its own text', () => {
   })
   expect(checkCapabilityAccess(fakeCapability, { ...noPlan, permissions: [] })).toEqual(denied)
 })
+// Planes editables f2: el plan de la negativa sale de la vigente, no de un texto escrito a mano.
+it('the plan refusal names the plan of the CURRENT version: Reservas only in Premium → a Pro venue is told Premium, never Pro', () => {
+  const noPlan = access({ features: { RESERVATIONS: { included: false, enabled: false } }, planMinimoPorFuncion: { RESERVATIONS: 'Premium' } })
+  expect(checkCapabilityAccess(fakeCapability, noPlan)).toEqual({ result: 'PLAN_REQUIRED', text: 'Reservaciones es parte del plan Premium.' })
+})
+it('the plan refusal says «ya no se incluye en los planes» when no plan carries the feature any more', () => {
+  const noPlan = access({ features: { RESERVATIONS: { included: false, enabled: false } }, planMinimoPorFuncion: { RESERVATIONS: null } })
+  expect(checkCapabilityAccess(fakeCapability, noPlan)).toEqual({ result: 'PLAN_REQUIRED', text: 'Reservaciones ya no se incluye en los planes.' })
+})
 // T-B43: la negativa nunca lleva el nombre de la sucursal (ya no lo recibe), y un texto de plan que no es una llave del conjunto
 // (un `as`) da la genérica, nunca ese texto.
 it('a plan refusal that is not a key of the set gives the generic text, never the value', () => {

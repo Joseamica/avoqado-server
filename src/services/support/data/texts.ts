@@ -75,6 +75,21 @@ export const SUPPORT_DATA_REFUSALS = deepFreeze({
   CASH_DRAWER_TODAY_OR_YESTERDAY: 'Por aquí sólo veo la caja de hoy y de ayer; lo demás está en Turnos de caja.',
 } as const)
 export type DataRefusalKey = keyof typeof SUPPORT_DATA_REFUSALS
+/** Lo que se niega por plan: la llave y cómo se llama en el panel. El plan lo dice la vigente, no este archivo. */
+const PLAN_SUBJECTS: Partial<Record<DataRefusalKey, string>> = {
+  PLAN_RESERVATIONS: 'Reservaciones',
+  PLAN_DEPOSITS: 'Saldo Disponible',
+  PLAN_INVOICES: 'Facturación',
+}
+/**
+ * La negativa de plan con el plan mínimo de la versión VIGENTE de la oferta. `undefined` = no se leyó (el texto fijo de arriba);
+ * `null` = ningún plan la trae ya.
+ */
+export const supportPlanRefusal = (key: unknown, planMinimo: string | null | undefined): string => {
+  const subject = typeof key === 'string' ? PLAN_SUBJECTS[key as DataRefusalKey] : undefined
+  if (!subject || planMinimo === undefined) return supportDataRefusal(key)
+  return planMinimo === null ? `${subject} ya no se incluye en los planes.` : `${subject} es parte del plan ${planMinimo}.`
+}
 /** El texto de una llave. Lo que no es una llave del conjunto (un `as`, un `any`) da la genérica, nunca el valor recibido. */
 export const supportDataRefusal = (key: unknown): string =>
   typeof key === 'string' && Object.prototype.hasOwnProperty.call(SUPPORT_DATA_REFUSALS, key)

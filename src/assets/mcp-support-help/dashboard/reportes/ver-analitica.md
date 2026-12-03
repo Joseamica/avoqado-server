@@ -41,7 +41,7 @@ Antes de sacar conclusiones, revisa que el rango de fechas y la sucursal sean co
 3. En **en comparación con**, elige contra qué periodo comparar (por ejemplo, **día anterior**, **semana anterior** o **año anterior**).
 4. Revisa **Ventas netas**, **Ventas brutas**, **Transacciones**, **Venta media** y sus variaciones contra el período anterior.
 5. Identifica picos, caídas o patrones que necesiten seguimiento.
-6. Para comparar por hora, día, semana o mes, abre **Reportes > Resumen de Ventas** (la comparación de periodos es del plan Pro).
+6. Para comparar por hora, día, semana o mes, abre **Reportes > Resumen de Ventas** (la comparación de periodos depende de tu plan: https://avoqado.io/pricing).
 7. Cruza hallazgos con **Ventas > Pedidos**.
 8. Usa las gráficas para decidir dónde investigar, no como única fuente de conciliación.
 

@@ -26,6 +26,7 @@ import {
   AssignModifierGroupToProductDto,
 } from '../../schemas/dashboard/menu.schema'
 import AppError, { NotFoundError, BadRequestError } from '../../errors/AppError'
+import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { generateSlug } from '../../utils/slugify'
 import { MENSAJE_PADRE_FUERA_DEL_NEGOCIO, padreEsDelNegocio } from '../menus/padreDeCategoria'
 import { TX_DEL_AREA, areaBajoCandado, areasGuardadas } from '../menus/areaDeReportes'
@@ -1393,10 +1394,13 @@ export async function updateModifierGroup(
           // a una sola, un mínimo de 2 o más ya no se puede cumplir: queda en 1 si el grupo sigue obligatorio y en 0 si quedó opcional
           // (si no, la TPV lo seguiría pidiendo). Un mínimo de 0 o 1 se respeta, y renombrar un grupo que ya era de una sola opción no
           // lo toca. Se decide aquí, bajo el candado.
+          // hz:5fad4f26:D10 (Codex r1 #4): sólo si la petición OMITE el máximo (el POS lo oculta). Quien manda el máximo (el DASHBOARD)
+          // ve los dos números: bajarlo a 1 con un mínimo de 2 se rechaza abajo, no se corrige en silencio.
           if (
             data.allowMultiple === false &&
             antes.grupo.allowMultiple &&
             data.minSelections === undefined &&
+            data.maxSelections === undefined &&
             antes.grupo.minSelections > 1
           ) {
             updateData.minSelections = (data.required ?? antes.grupo.required) ? 1 : 0
@@ -1829,28 +1833,41 @@ export async function updateModifier(
 
   // hz:5fad4f26:D8: apagar la opción o bajarle el tope de veces puede dejar el mínimo del grupo fuera del alcance de la caja.
   const tocaElMinimo = data.active !== undefined || data.maxQuantity !== undefined
-  const updatedModifier = await prisma.$transaction(async tx => {
-    if (tocaElMinimo) {
-      await revisarMinimoBajoCandado(tx, modifierGroupId, antes => ({
-        grupo: antes.grupo,
-        opciones: antes.opciones.map(o =>
-          o.id === modifierId
-            ? { active: data.active ?? o.active, maxQuantity: data.maxQuantity !== undefined ? data.maxQuantity : o.maxQuantity }
-            : o,
-        ),
-      }))
-    }
-    return tx.modifier.update({
-      where: { id: modifierId },
-      data: updateData,
-      include: {
-        rawMaterial: {
-          select: { id: true, name: true, unit: true, currentStock: true },
+  // hz:5fad4f26:D10 (Codex r2 #2 y r3 #2): la conversión de una cuenta demo borra el platillo de ejemplo y luego toma el grupo; esta
+  // edición toma el grupo y luego liga el platillo. Si se cruzan, Postgres aborta una (40P01) y aquí se repite sola, sin esperar detrás
+  // de la conversión. Dentro de la transacción el platillo a ligar se vuelve a buscar: la conversión pudo borrarlo.
+  const updatedModifier = await withDeadlockRetry(
+    async tx => {
+      if (tocaElMinimo) {
+        await revisarMinimoBajoCandado(tx, modifierGroupId, antes => ({
+          grupo: antes.grupo,
+          opciones: antes.opciones.map(o =>
+            o.id === modifierId
+              ? { active: data.active ?? o.active, maxQuantity: data.maxQuantity !== undefined ? data.maxQuantity : o.maxQuantity }
+              : o,
+          ),
+        }))
+      }
+      // Ya con el grupo: en el reintento, la conversión que lo tenía ya terminó, y si borró el platillo esta lectura lo ve.
+      if (
+        linkedProduct &&
+        !(await tx.product.findFirst({ where: { id: linkedProduct.id, venueId, deletedAt: null }, select: { id: true } }))
+      ) {
+        throw new NotFoundError('Ese platillo no existe en este negocio.', 'MODIFIER_LINK_PRODUCT_NOT_FOUND')
+      }
+      return tx.modifier.update({
+        where: { id: modifierId },
+        data: updateData,
+        include: {
+          rawMaterial: {
+            select: { id: true, name: true, unit: true, currentStock: true },
+          },
+          linkedProduct: { select: LINKED_PRODUCT_SELECT },
         },
-        linkedProduct: { select: LINKED_PRODUCT_SELECT },
-      },
-    })
-  })
+      })
+    },
+    { etiqueta: 'updateModifier' },
+  )
 
   logAction({
     venueId,
@@ -1884,13 +1901,17 @@ export async function deleteModifier(venueId: string, modifierGroupId: string, m
   // (SET NULL) y a su historial de precios, y rechazaba la venta sin red que lo traía. Las lecturas de administración no cambian a
   // propósito: el apagado se ve y se vuelve a prender (el ANDROID viejo, con su interruptor «Activo» desde la lista).
   // hz:5fad4f26:D8: quitar la opción no puede dejar el mínimo del grupo fuera del alcance de la caja.
-  await prisma.$transaction(async tx => {
-    await revisarMinimoBajoCandado(tx, modifierGroupId, antes => ({
-      grupo: antes.grupo,
-      opciones: antes.opciones.map(o => (o.id === modifierId ? { ...o, active: false } : o)),
-    }))
-    await tx.modifier.update({ where: { id: modifierId }, data: { active: false } })
-  })
+  // hz:5fad4f26:D10 (Codex r3 #2): un cruce con la conversión de una cuenta demo (40P01) se repite solo (ver `updateModifier`).
+  await withDeadlockRetry(
+    async tx => {
+      await revisarMinimoBajoCandado(tx, modifierGroupId, antes => ({
+        grupo: antes.grupo,
+        opciones: antes.opciones.map(o => (o.id === modifierId ? { ...o, active: false } : o)),
+      }))
+      await tx.modifier.update({ where: { id: modifierId }, data: { active: false } })
+    },
+    { etiqueta: 'deleteModifier' },
+  )
 
   logAction({ venueId, action: 'MODIFIER_DELETED', entity: 'Modifier', entityId: existing.id, data: { name: existing.name } })
 }
@@ -1917,6 +1938,9 @@ export async function assignModifierGroupToProduct(
     if (existing) {
       throw new BadRequestError(`Modifier group ${data.modifierGroupId} is already assigned to product ${productId}.`)
     }
+    // hz:5fad4f26:D10 (Codex r1 #2): un grupo heredado que la caja ya no puede cumplir se puede renombrar, pero no ligarlo a OTRO
+    // producto: quedaría sin vender. Bajo el candado del grupo, en esta transacción.
+    await exigirGrupoVendible(tx, data.modifierGroupId)
 
     // hz:960ee149:D1: sin orden, el grupo va al final (antes quedaba en 0 y empataba con el primero).
     // ponytail: dos asignaciones simultáneas al mismo producto pueden empatar; candado del producto si llega a importar.

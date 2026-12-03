@@ -464,6 +464,75 @@ describe('features en la entrada (Task 6)', () => {
     distinta.PRO.features = [...pro]
     expect(problemasDeLaOferta(distinta, v).map(x => x.message)).toContain('Las funciones de cada plan todavía no se pueden cambiar.')
   })
+  describe('una función que la vigente ya trae y que se retiró de la venta después de publicarse', () => {
+    // Decisión del founder (A): mientras la vigente traiga una función retirada no se publica nada, sea cual sea la entrada, y
+    // el aviso es lo ÚNICO que sale (el SUPERADMIN pinta un mensaje por campo). Conservarla o quitarla cambiaría lo que se vende
+    // sin migración (Codex r1 a r3).
+    const vigenteConRetirada = (premiumExtra: string[] = []) => {
+      const v = versionUno() as any
+      v.FREE.features = []
+      v.PRO.features = [...pro, 'BANKING_HUB'].sort()
+      v.PREMIUM.features = [...premium, 'BANKING_HUB', ...premiumExtra].sort()
+      return v
+    }
+    const aviso =
+      'No se puede publicar: la versión actual de los planes trae «Centro bancario» en Pro, y esa función ya se retiró de la ' +
+      'venta. Pídele a ingeniería que la saque de los planes; mientras tanto no se puede publicar ningún cambio, ni siquiera de precio.'
+    it('con el editor (precarga y reenvía las listas), publicar sólo un precio se detiene con el aviso y nada más', () => {
+      const v = vigenteConRetirada()
+      const e = entradaDesdeDefinicion(v)
+      e.PRO.monthlyNetCents = 79900
+      e.FREE.displayName = 'x' // otro problema: no tapa el aviso
+      expect(problemasDeLaOferta(e, v)).toEqual([{ path: 'PRO.features', message: aviso }])
+    })
+    it('sin listas en la entrada, igual: el mismo aviso', () => {
+      const v = vigenteConRetirada()
+      const e = entradaDesdeDefinicion(v)
+      delete e.FREE.features
+      delete e.PRO.features
+      delete e.PREMIUM.features
+      e.PRO.monthlyNetCents = 79900
+      expect(problemasDeLaOferta(e, v)).toEqual([{ path: 'PRO.features', message: aviso }])
+    })
+    it('aunque la entrada la quite de uno o de todos los planes, el aviso sale igual y en el plan más bajo de la vigente', () => {
+      const v = vigenteConRetirada()
+      const sinEnPro = entradaDesdeDefinicion(v)
+      sinEnPro.PRO.features = [...pro]
+      expect(problemasDeLaOferta(sinEnPro, v)).toEqual([{ path: 'PRO.features', message: aviso }])
+      const sinEnNinguno = entradaDesdeDefinicion(v)
+      sinEnNinguno.PRO.features = [...pro]
+      sinEnNinguno.PREMIUM.features = [...premium]
+      expect(problemasDeLaOferta(sinEnNinguno, v)).toEqual([{ path: 'PRO.features', message: aviso }])
+    })
+    it('con dos retiradas, un solo aviso que nombra las dos', () => {
+      const v = vigenteConRetirada(['ZZ_RETIRADO'])
+      const e = entradaDesdeDefinicion(v)
+      e.PRO.monthlyNetCents = 79900
+      expect(problemasDeLaOferta(e, v)).toEqual([
+        {
+          path: 'PRO.features',
+          message:
+            'No se puede publicar: la versión actual de los planes trae «Centro bancario» en Pro y «ZZ_RETIRADO» en Premium, y ' +
+            'esas funciones ya se retiraron de la venta. Pídele a ingeniería que las saque de los planes; mientras tanto no se ' +
+            'puede publicar ningún cambio, ni siquiera de precio.',
+        },
+      ])
+    })
+    it('agregarla a una versión que no la traía es el problema de siempre', () => {
+      const sinElla = versionUno() as any
+      sinElla.FREE.features = []
+      sinElla.PRO.features = [...pro]
+      sinElla.PREMIUM.features = [...premium]
+      const e = entradaDesdeDefinicion(sinElla)
+      e.PRO.features = [...pro, 'BANKING_HUB']
+      e.PREMIUM.features = [...premium, 'BANKING_HUB']
+      const msgs = problemasDeLaOferta(e, sinElla).map(x => x.message)
+      // Con su nombre y qué hacer: «Revisar y reintentar» del SUPERADMIN llega aquí con una pendiente que la trae (Codex r4).
+      expect(msgs).toContain('«Centro bancario» no se puede poner en un plan: quítala o, si esta versión quedó a medias, descártala.')
+      expect(msgs).not.toContain(aviso)
+    })
+  })
+
   it.each(['constructor', '__proto__', 'hasOwnProperty', 'toString'])('un código con nombre de prototipo (%s) es un problema, no un error', code => {
     const e = conListas({ PRO: [...pro, code] })
     const msgs = problemasDeLaOferta(e).map(x => `${x.path}|${x.message}`)

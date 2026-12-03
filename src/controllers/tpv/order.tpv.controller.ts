@@ -131,7 +131,7 @@ export async function createOrderWithItems(req: Request<{ venueId: string }, any
           cortesia?.porPin ?? (canCompItems || cortesia ? await membresiaDeQuienLlama(venueId, req.authContext?.userId) : undefined),
         performedBy: req.authContext?.userId,
         deviceSerialNumber: req.authContext?.terminalSerialNumber,
-        // D13: la versión de la TPV decide si los extras fuera de regla se rechazan (2.14.0+) o sólo se marcan.
+        // D13: la versión de la TPV decide si los extras fuera de regla se rechazan (sólo la que entiende el código) o sólo se marcan.
         appVersionCode: versionDeLaTpv(req.headers?.['x-app-version-code']),
       }),
     )
