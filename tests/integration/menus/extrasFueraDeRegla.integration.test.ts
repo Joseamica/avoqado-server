@@ -1,8 +1,9 @@
 /**
  * hz:5fad4f26:D13 contra Postgres REAL: los límites de los grupos de extras al crear la venta. Caso de la tarjeta: «Flautas» con
  * «Salsas» (máximo 1) y «Tortilla» (obligatoria, mínimo 1); la CAJERA manda «Verde» y «Roja».
- * - TPV 2.14.0+ (`appVersionCode` 123): 400 EXTRAS_FUERA_DE_REGLA y no se crea la orden.
- * - TPV vieja (122) o el POS de ANDROID (`/mobile`, en línea o de la cola): la venta se crea como llegó y queda
+ * - Una TPV que ENTIENDA el rechazo (todavía no existe; aquí, `TPV_QUE_ENTIENDE_EL_RECHAZO_DE_EXTRAS`): 400 EXTRAS_FUERA_DE_REGLA y
+ *   no se crea la orden.
+ * - Las TPV de hoy (2.14.0 a 2.22.5: 123 a 138; founder, 2-dic, «A»), una TPV vieja (122) o el POS de ANDROID (`/mobile`, en línea o de la cola): la venta se crea como llegó y queda
  *   `VENTA_EXTRAS_FUERA_DE_REGLA` en la bitácora, en la misma transacción, sin `staffId`.
  * - Dentro de los límites: nada cambia. La consulta de ligas y reglas (SQL crudo) corre de verdad aquí.
  *
@@ -15,6 +16,7 @@ import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { createOrderWithItems as ventaDelPos } from '@/services/mobile/order.mobile.service'
 import { createOrderWithItems as ventaDeLaTpv } from '@/services/tpv/order.tpv.service'
+import { TPV_QUE_ENTIENDE_EL_RECHAZO_DE_EXTRAS } from '@/services/menus/extrasDeLaVenta'
 
 jest.mock('@/communication/sockets', () => ({
   __esModule: true,
@@ -95,18 +97,24 @@ const desdeLaTpv = (modifierIds: string[], appVersionCode: number | null) =>
   } as any)
 
 describe('D13 · límites de los grupos de extras al crear la venta (Postgres real)', () => {
-  it('TPV 2.14.0+: dos salsas con máximo 1 ⇒ 400 EXTRAS_FUERA_DE_REGLA y no se crea la orden', async () => {
+  it('TPV que entiende el rechazo: dos salsas con máximo 1 ⇒ 400 EXTRAS_FUERA_DE_REGLA y no se crea la orden', async () => {
     const antes = await prisma.order.count({ where: { venueId } })
-    const error = await desdeLaTpv([verde, roja, maiz], 123).catch(e => e)
+    const error = await desdeLaTpv([verde, roja, maiz], TPV_QUE_ENTIENDE_EL_RECHAZO_DE_EXTRAS).catch(e => e)
     expect(error).toMatchObject({ statusCode: 400, code: 'EXTRAS_FUERA_DE_REGLA' })
     expect(error.message).toContain('«Flautas»: «Salsas» permite elegir máximo 1 y la venta trae 2')
     expect(await prisma.order.count({ where: { venueId } })).toBe(antes)
   })
 
-  it('TPV 2.14.0+: sin la tortilla obligatoria ⇒ 400', async () => {
-    const error = await desdeLaTpv([verde], 123).catch(e => e)
+  it('TPV que entiende el rechazo: sin la tortilla obligatoria ⇒ 400', async () => {
+    const error = await desdeLaTpv([verde], TPV_QUE_ENTIENDE_EL_RECHAZO_DE_EXTRAS).catch(e => e)
     expect(error).toMatchObject({ statusCode: 400, code: 'EXTRAS_FUERA_DE_REGLA' })
     expect(error.message).toContain('«Tortilla» es obligatorio')
+  })
+
+  it('TPV de hoy (2.22.5): dos salsas con máximo 1 se crean y quedan marcadas (founder, 2-dic, «A»)', async () => {
+    const orden = await desdeLaTpv([verde, roja, maiz], 138)
+    expect(await prisma.orderItemModifier.count({ where: { orderItem: { orderId: orden.id } } })).toBe(3)
+    expect(await marcasDe(orden.id)).toHaveLength(1)
   })
 
   it('TPV anterior a la 2.14.0: se crea y queda marcada en la bitácora, sin staffId', async () => {
@@ -133,8 +141,8 @@ describe('D13 · límites de los grupos de extras al crear la venta (Postgres re
     })
   })
 
-  it('regresión: dentro de los límites, la TPV nueva crea la orden y nadie marca nada', async () => {
-    const orden = await desdeLaTpv([verde, maiz], 123)
+  it('regresión: dentro de los límites, la TPV que entiende el rechazo crea la orden y nadie marca nada', async () => {
+    const orden = await desdeLaTpv([verde, maiz], TPV_QUE_ENTIENDE_EL_RECHAZO_DE_EXTRAS)
     expect(orden.id).toBeTruthy()
     expect(await marcasDe(orden.id)).toEqual([])
   })
