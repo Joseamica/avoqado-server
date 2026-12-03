@@ -408,6 +408,7 @@ async function deductSimpleStock(
         createdBy: staffId,
         // Liga al posting durable (fase 2) — null en los callers legacy.
         postingLineId: postingLineId ?? null,
+        unitCost: product.cost, // costo vigente al vender, congelado: lo suma el costo de ventas (hz:7dc9092c:D1)
       },
     })
 
