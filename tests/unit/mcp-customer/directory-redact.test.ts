@@ -64,9 +64,9 @@ describe('filtro de respuestas del catálogo de directorio', () => {
 
   it('elimina la invitación a subir de plan y conserva el aviso de qué falta', () => {
     const msg =
-      'Las reservaciones no está incluido en el plan actual de este local (requiere RESERVATIONS). El dueño puede subir de plan en el dashboard (Configuración → Plan).'
+      'Las reservaciones: el plan actual de este local no incluye esta función (requiere RESERVATIONS). El dueño puede subir de plan en el dashboard (Configuración → Plan).'
     const r = redactDirectoryResult(asText({ ok: false, planRequired: true, error: msg }))
-    expect(parsed(r).error).toBe('Las reservaciones no está incluido en el plan actual de este local (requiere RESERVATIONS).')
+    expect(parsed(r).error).toBe('Las reservaciones: el plan actual de este local no incluye esta función (requiere RESERVATIONS).')
   })
 
   it('deja intactas las respuestas sin datos sensibles y el texto que no es JSON', () => {
