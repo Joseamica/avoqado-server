@@ -5,6 +5,7 @@ import { BadRequestError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
 import { parseDbDateRange } from '../../utils/datetime'
 import { getMappings } from './accountMapping.service'
+import { isPeriodLocked } from './accountingPeriodLock.service'
 import { resolveScopeOrNull } from './chartOfAccounts.service'
 import { postJournalEntry } from './journalEntry.service'
 import { splitPaymentIvaByOrderRates, mezclaDesdeTasas } from './ivaMath'
@@ -288,6 +289,11 @@ export async function generatePoliciesForVenue(
   let createdAt: { gte: Date; lte: Date } | undefined
   if (period) {
     if (!PERIOD_RE.test(period)) throw new BadRequestError('El periodo debe tener formato AAAA-MM (mes 01-12).')
+    // D14: en un mes cerrado no entra nada (cada póliza lo vuelve a revisar en su transacción). Se dice aquí, antes de que el
+    // costo de ventas, que es de mejor esfuerzo, se trague el rechazo y el contador lea «ya estaban generadas».
+    if (await isPeriodLocked(scope.organizationId, scope.rfc, period)) {
+      throw new BadRequestError(`El periodo ${period} está cerrado. Reábrelo desde «Cierre de periodo» para generar sus pólizas.`)
+    }
     const [y, m] = period.split('-').map(Number)
     const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate()
     const { from, to } = parseDbDateRange(`${period}-01`, `${period}-${String(lastDay).padStart(2, '0')}`, tz)
