@@ -135,14 +135,10 @@ This ensures zero prettier/eslint warnings in commits. 🔴 Not `npm run format`
 
 ## Git Policy
 
-**NEVER commit, push, or make git changes without explicit user permission.**
-
-- Before `git add` -> Ask user first
-- Before `git commit` -> Ask user first
-- Before `git push` -> Ask user first
-- Before `git merge` -> Ask user first
-
-Always ask: "Quieres que haga commit de estos cambios?"
+**Commits y unir: manda `AGENTS.md` de la raíz del workspace («Árbol, git y base»).** Lo tuyo terminado y sellado (verde en «Verificar», sin bloqueantes de Codex y
+sin una decisión pendiente) se commitea y se une a `develop` sin preguntar, con `gh pr merge <n> --match-head-commit <sha>`.
+Commitea sólo tus rutas (`git commit -m "<msg>" -- <rutas>`), nunca `git add -A`. Publicar a `main` (producción), sólo con el
+«publica» del founder.
 
 **Co-Authored-By policy:**
 
