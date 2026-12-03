@@ -25,7 +25,7 @@ import { buildDatasourceUrl } from '@/utils/datasourceUrl'
 import { isDeadlockError, isModelLockTimeoutError, withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetry'
 import { aplicarDescuentosDelMotorEnTx } from '@/services/dashboard/discountEngine.service'
 import { apartarCupon, bloquearDescuentoDelCupon, cuponDeLaVenta, ligarCupon, montoDelCupon } from '@/services/shared/cuponDeLaVenta'
-import { canjearPremioEnTx, piezaDelPremioEnTx } from '@/services/wallet/redeemStampReward.service'
+import { canjearPremioEnTx, premiosEnLaCuentaEnTx } from '@/services/wallet/redeemStampReward.service'
 import { puntosQueSeCanjean, redeemPointsToOrderInTransaction } from '@/services/mobile/loyalty.mobile.service'
 import { comoJson, nuevoRepartoDeCuenta } from '@/services/shared/repartoDescuento'
 import { conservarDescuentoHistorico, sincronizarRepartos } from '@/services/shared/repartoDescuentoTx'
@@ -467,10 +467,10 @@ export async function aplicarBeneficiosEnTx(
 
 /**
  * Tarjeta de sellos fase 1 (spec §5.4): de los premios por cobrar, del más viejo al más nuevo, el primero que SÍ aplica a esta cuenta:
- * trae su pieza (`renglonId`) o es de cuenta (% o monto fijo: no necesita pieza). Sólo leyendo (`piezaDelPremioEnTx`). Si ninguno aplica,
- * el más viejo con su `faltante`, para que la tienda diga qué agregar. Unas partes ilegibles (sin pieza ni texto) no cuentan como que aplica.
- * ponytail: hasta 20 revisiones de unas 4 lecturas cada una dentro de la simulación acotada (800 ms): una clienta con muchos premios por
- * cobrar y ninguno aplicable puede agotarla (P2028 ⇒ la cotización sale sin beneficios, nunca con un dato falso); medir antes de optimizar.
+ * trae su pieza (`renglonId`) o es de cuenta (% o monto fijo: no necesita pieza). Si ninguno aplica, el más viejo con su `faltante`, para
+ * que la tienda diga qué agregar. Unas partes ilegibles no cuentan como que aplica.
+ * Codex código r1 · H8: UNA lectura por lote para todos (`premiosEnLaCuentaEnTx`: los premios, la cuenta y sus renglones una vez) y la
+ * elección en memoria; antes eran unas 4 lecturas por premio dentro de la simulación acotada (800 ms).
  */
 async function elegirPremioQueAplica(
   tx: TxConReintento,
@@ -478,11 +478,21 @@ async function elegirPremioQueAplica(
   orderId: string,
   premios: PremioOfrecible[],
 ): Promise<{ id: string; renglonId: string | null; faltante: string | null }> {
+  const vistos = await premiosEnLaCuentaEnTx(
+    tx,
+    venueId,
+    orderId,
+    premios.map(p => p.id),
+  )
   let masViejo: { id: string; renglonId: string | null; faltante: string | null } | undefined
   for (const premio of premios) {
-    const pieza = await piezaDelPremioEnTx(tx, venueId, orderId, premio.id)
-    const lectura = { id: premio.id, renglonId: pieza.renglonId, faltante: pieza.faltante }
-    const aplica = pieza.faltante === null && (pieza.renglonId !== null || premio.rewardType !== StampRewardType.FREE_PRODUCT)
+    const visto = vistos.get(premio.id)
+    const lectura = { id: premio.id, renglonId: visto?.renglonId ?? null, faltante: visto?.faltante ?? null }
+    const aplica =
+      !!visto &&
+      !visto.ilegible &&
+      visto.faltante === null &&
+      (visto.renglonId !== null || premio.rewardType !== StampRewardType.FREE_PRODUCT)
     if (aplica) return lectura
     masViejo ??= lectura
   }
@@ -502,7 +512,7 @@ async function indiceEnElCarrito(tx: TxConReintento, orderId: string, renglonId:
 
 /**
  * Lo que la tienda le ofrece elegir, sólo leyendo (R4: nunca crea la configuración de lealtad) y sólo si su función está prendida:
- * los premios de sellos PENDING y vigentes (hasta 20, del más viejo al más nuevo: el primero que aplica a la cuenta lo decide la
+ * los premios de sellos PENDING y vigentes (hasta 100, del más viejo al más nuevo: el primero que aplica a la cuenta lo decide la
  * simulación, `elegirPremioQueAplica`); los puntos como `getCustomerLoyalty` (`loyalty.mobile.service.ts`) cuando ya alcanzan el mínimo;
  * el campo de cupón si el negocio tiene uno vigente que la tienda puede aplicar (R2: sin aprobación ni cortesía).
  */
@@ -515,8 +525,9 @@ async function leerOferta(venueId: string, customerId: string): Promise<{ oferta
         await prisma.stampReward.findMany({
           where: { venueId, customerId, status: StampRewardStatus.PENDING, OR: [{ expiresAt: null }, { expiresAt: { gt: ahora } }] },
           orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-          // ponytail: 20 por cotización (nadie junta más sin cobrar); pasado eso, los más nuevos no se ofrecen hasta cobrar los viejos.
-          take: 20,
+          // H8 (Codex código r1): hasta 100 candidatos, evaluados con una sola lectura por lote: con 20, el único que aplicaba podía
+          // quedar fuera. ponytail: pasado 100, los más nuevos no se ofrecen hasta cobrar los viejos (nadie junta tantos sin cobrar).
+          take: 100,
           select: { id: true, rewardLabel: true, rewardType: true },
         })
       ).map(p => ({ id: p.id, etiqueta: p.rewardLabel, rewardType: p.rewardType }))

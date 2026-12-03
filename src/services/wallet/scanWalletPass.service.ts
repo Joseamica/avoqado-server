@@ -54,6 +54,11 @@ export interface ScanWalletPassResult {
     partsUnreadable?: true
   }[]
   /**
+   * Codex código r1 · H8 (aditivo, opcional): cuántos premios por cobrar tiene en TOTAL. `rewardsToClaim` trae hasta 20 (del más viejo
+   * al más nuevo); si este número es mayor, la caja sabe que hay más.
+   */
+  pendingRewardsTotal?: number
+  /**
    * Tarjeta de sellos fase 1 (aditivo): qué da sello. `null` = sin regla (toda venta con cliente suma). Con regla, la venta suma si
    * trae al menos un renglón de `productIds`, de una categoría de `categoryIds` o de `categoryProductIds` (la foto de los productos de
    * esas categorías al guardar; `null` = pasó de 500 y no se manda: la caja no decide por su cuenta, lo decide el SERVIDOR).
@@ -132,8 +137,8 @@ export async function scanWalletPass(venueId: string, qrToken: string): Promise<
     prisma.stampReward.findMany({
       where: { venueId, customerId: pass.customerId, status: StampRewardStatus.PENDING },
       select: { id: true, rewardLabel: true, rewardType: true, rewardValue: true, parts: true },
-      // Del más viejo al más nuevo: la caja ofrece el primero que aplica a la cuenta. ponytail: tope de 20 por escaneo (nadie junta más
-      // sin cobrar); si algún día pasa, mandar el total y paginar.
+      // Del más viejo al más nuevo: la caja ofrece el primero que aplica a la cuenta. Tope de 20 por escaneo; el total viaja en
+      // `pendingRewardsTotal` (H8). ponytail: si algún día alguien junta más de 20 sin cobrar, paginar.
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       take: 20,
     }),
@@ -175,6 +180,8 @@ export async function scanWalletPass(venueId: string, qrToken: string): Promise<
         ...(!parts && p.parts != null ? { partsUnreadable: true as const } : {}),
       }
     }),
+    // El conteo que ya lee el avance de la cartilla (`getStampCardStatus`): ninguna consulta de más.
+    pendingRewardsTotal: estado.pendingRewards,
     ...(regla === REGLA_SIN_COMPROBAR ? {} : { earnRule: reglaParaLaCaja(regla) }),
     stampThisSale,
   }

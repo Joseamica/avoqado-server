@@ -385,3 +385,41 @@ describe('H5 · el escaneo no se cae por la regla y distingue partes ilegibles',
     })
   })
 })
+
+/** Codex código r1 · H8 (hz:ca384958:D2): el escaneo manda hasta 20 premios y dice cuántos hay en total, para que la caja sepa que hay más. */
+describe('H8 · el escaneo dice cuántos premios por cobrar hay en total', () => {
+  const premio = (i: number) => ({ id: `rw-${i}`, rewardLabel: 'Café gratis', rewardType: 'FIXED_AMOUNT', rewardValue: 10, parts: null })
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    prismaMock.walletPass.findFirst.mockResolvedValue(PASE as any)
+    prismaMock.customer.findFirst.mockResolvedValue(CLIENTE as any)
+    prismaMock.loyaltyConfig.findUnique.mockResolvedValue({ stampsRequired: 7, stampsEnabled: true, maxStampsPerDay: 1 } as any)
+    prismaMock.stampCard.findFirst.mockResolvedValue({ stampsEarned: 3, stampsRequired: 7 } as any)
+    prismaMock.venue.findUnique.mockResolvedValue({ timezone: 'America/Mexico_City' } as any)
+    prismaMock.stampEvent.count.mockResolvedValue(0)
+    conPlan.mockResolvedValue(true)
+  })
+
+  it('🔴 23 pendientes: viajan 20 (del más viejo) y `pendingRewardsTotal: 23`', async () => {
+    prismaMock.stampReward.findMany.mockResolvedValue(Array.from({ length: 20 }, (_, i) => premio(i + 1)) as any)
+    prismaMock.stampReward.count.mockResolvedValue(23)
+
+    const r = await scanWalletPass('v1', 'tok-qr')
+
+    expect(r.rewardsToClaim).toHaveLength(20)
+    expect(r.pendingRewardsTotal).toBe(23)
+    expect((prismaMock.stampReward.findMany.mock.calls[0][0] as any).take).toBe(20)
+    expect(prismaMock.stampReward.count).toHaveBeenCalledWith({ where: { venueId: 'v1', customerId: 'c1', status: 'PENDING' } })
+  })
+
+  it('el total sale del MISMO conteo que ya lee el avance de la cartilla: ninguna consulta de más', async () => {
+    prismaMock.stampReward.findMany.mockResolvedValue([premio(1), premio(2)] as any)
+    prismaMock.stampReward.count.mockResolvedValue(2)
+
+    const r = await scanWalletPass('v1', 'tok-qr')
+
+    expect(r.pendingRewardsTotal).toBe(2)
+    expect(prismaMock.stampReward.count).toHaveBeenCalledTimes(1)
+  })
+})

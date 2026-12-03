@@ -5,7 +5,7 @@
  */
 import {
   canjearPremioEnTx,
-  piezaDelPremioEnTx,
+  premiosEnLaCuentaEnTx,
   redeemStampReward,
   vistaPreviaDelCanjeEnTx,
 } from '../../../../src/services/wallet/redeemStampReward.service'
@@ -20,6 +20,17 @@ jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.
 
 import { recalculateOrderTotals } from '@/services/mobile/comp-item.mobile.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
+
+/**
+ * H8 (Codex código r1): la lectura por lote (`premiosEnLaCuentaEnTx`) de UN premio: el que la prueba puso en `stampReward.findFirst`
+ * (lo que lee el canje), para comparar los dos con el mismo premio.
+ */
+const premioDelFindFirstEnElLote = () =>
+  prismaMock.stampReward.findMany.mockImplementation((async () => {
+    const r = await prismaMock.stampReward.findFirst({} as any)
+    return r ? [r] : []
+  }) as never)
+const enLaCuenta = async () => (await premiosEnLaCuentaEnTx(prismaMock as any, 'v1', 'o1', ['rw1'])).get('rw1')
 
 const ORDEN = {
   id: 'o1',
@@ -301,6 +312,7 @@ describe('D8 · en qué renglón cae el premio de producto gratis', () => {
       { id: 'oi1', unitPrice: 45, quantity: 1, total: 45, discountAmount: 0 },
       { id: 'oi2', unitPrice: 90, quantity: 1, total: 90, discountAmount: 0 },
     ] as any)
+    premioDelFindFirstEnElLote()
   })
 
   it('el canje devuelve el renglón que P11 premió; un premio de monto no tiene renglón', async () => {
@@ -310,33 +322,33 @@ describe('D8 · en qué renglón cae el premio de producto gratis', () => {
     expect((await canjearPremioEnTx(tx, 'v1', 'o1', 'rw1')).renglonPremiadoId).toBeNull()
   })
 
-  it('piezaDelPremioEnTx: el MISMO renglón, sin canjear: no bloquea, no quema, no crea descuento ni recalcula', async () => {
-    expect((await piezaDelPremioEnTx(tx, 'v1', 'o1', 'rw1')).renglonId).toBe('oi2')
+  it('premiosEnLaCuentaEnTx: el MISMO renglón, sin canjear: no bloquea, no quema, no crea descuento ni recalcula', async () => {
+    expect((await enLaCuenta())?.renglonId ?? null).toBe('oi2')
 
     expect(prismaMock.$queryRaw).not.toHaveBeenCalled()
     expect(prismaMock.stampReward.updateMany).not.toHaveBeenCalled()
     expect(prismaMock.orderDiscount.create).not.toHaveBeenCalled()
     expect(recalculateOrderTotals).not.toHaveBeenCalled()
-    // El premio se busca en ESTE negocio.
-    expect(prismaMock.stampReward.findFirst.mock.calls[0][0]!.where).toMatchObject({ id: 'rw1', venueId: 'v1' })
+    // Los premios se buscan en ESTE negocio, con tope.
+    expect(prismaMock.stampReward.findMany.mock.calls[0][0]).toMatchObject({ where: { id: { in: ['rw1'] }, venueId: 'v1' }, take: 1 })
   })
 
-  it('piezaDelPremioEnTx: % o monto fijo (premio de cuenta), sin premio o sin renglón que todavía cobre ⇒ null', async () => {
+  it('premiosEnLaCuentaEnTx: % o monto fijo (premio de cuenta), sin premio o sin renglón que todavía cobre ⇒ null', async () => {
     prismaMock.stampReward.findFirst.mockResolvedValue({ ...PREMIO_MONTO, rewardType: 'PERCENTAGE', rewardValue: 20 } as any)
-    expect((await piezaDelPremioEnTx(tx, 'v1', 'o1', 'rw1')).renglonId).toBeNull()
+    expect((await enLaCuenta())?.renglonId ?? null).toBeNull()
     prismaMock.stampReward.findFirst.mockResolvedValue(PREMIO_MONTO as any)
-    expect((await piezaDelPremioEnTx(tx, 'v1', 'o1', 'rw1')).renglonId).toBeNull()
+    expect((await enLaCuenta())?.renglonId ?? null).toBeNull()
     prismaMock.stampReward.findFirst.mockResolvedValue(null)
-    expect((await piezaDelPremioEnTx(tx, 'v1', 'o1', 'rw1')).renglonId).toBeNull()
+    expect((await enLaCuenta())?.renglonId ?? null).toBeNull()
     prismaMock.stampReward.findFirst.mockResolvedValue(CAFE_GRATIS as any)
     prismaMock.orderItem.findMany.mockResolvedValue([{ id: 'oi1', unitPrice: 45, quantity: 1, total: 0, discountAmount: 0 }] as any)
-    expect((await piezaDelPremioEnTx(tx, 'v1', 'o1', 'rw1')).renglonId).toBeNull()
+    expect((await enLaCuenta())?.renglonId ?? null).toBeNull()
   })
 
   it('Codex r1: con la cuenta ya descontada entera (un cupón de cuenta del 100 %), no se ofrece renglón: el canje lo rechazaría', async () => {
     // P11 no resta las filas de CUENTA al elegir; el tope del canje sí (base = subtotal − descuentos = 0 ⇒ «nada sobre lo que aplicar»).
     prismaMock.order.findFirst.mockResolvedValue({ ...ORDEN, subtotal: 135, discountAmount: 135 } as any)
-    expect((await piezaDelPremioEnTx(tx, 'v1', 'o1', 'rw1')).renglonId).toBeNull()
+    expect((await enLaCuenta())?.renglonId ?? null).toBeNull()
     await expect(canjearPremioEnTx(tx, 'v1', 'o1', 'rw1')).rejects.toThrow(/nada sobre lo que aplicar/)
   })
 })
@@ -387,6 +399,7 @@ describe('tarjeta de sellos fase 1 · el canje regala la parte', () => {
     prismaMock.orderDiscount.create.mockResolvedValue({ id: 'od1' } as any)
     prismaMock.orderDiscount.findMany.mockResolvedValue([])
     prismaMock.orderItem.findMany.mockResolvedValue(RENGLONES as any)
+    premioDelFindFirstEnElLote()
   })
 
   it('un premio con producto regala ese producto y no el más caro', async () => {
@@ -495,12 +508,12 @@ describe('tarjeta de sellos fase 1 · el canje regala la parte', () => {
     )
   })
 
-  describe('piezaDelPremioEnTx: dónde caería, sólo leyendo', () => {
+  describe('premiosEnLaCuentaEnTx: dónde caería, sólo leyendo', () => {
     it('la pieza de la parte, sin candado, sin quemar, sin descuento ni recálculo', async () => {
       prismaMock.stampReward.findFirst.mockResolvedValue(premioCon([CAFE]) as any)
 
       // `monto` (pesos) es lo que el canje descontaría ahora mismo: la vista previa del MCP lo dice antes de confirmar.
-      await expect(piezaDelPremioEnTx(tx, 'v1', 'o1', 'rw1')).resolves.toEqual({ renglonId: 'oi-cafe', faltante: null, monto: 45 })
+      await expect(enLaCuenta()).resolves.toEqual({ renglonId: 'oi-cafe', faltante: null, monto: 45, ilegible: false })
 
       expect(prismaMock.$queryRaw).not.toHaveBeenCalled()
       expect(prismaMock.stampReward.updateMany).not.toHaveBeenCalled()
@@ -511,16 +524,13 @@ describe('tarjeta de sellos fase 1 · el canje regala la parte', () => {
     it('sin la pieza: ningún renglón y el texto de qué agregar', async () => {
       prismaMock.stampReward.findFirst.mockResolvedValue(premioCon([{ tipo: 'PRODUCTO', productId: 'p-te', nombre: 'Té' }]) as any)
 
-      await expect(piezaDelPremioEnTx(tx, 'v1', 'o1', 'rw1')).resolves.toEqual({
-        renglonId: null,
-        faltante: 'Agrega Té para usar el premio',
-      })
+      await expect(enLaCuenta()).resolves.toEqual({ monto: 0, ilegible: false, renglonId: null, faltante: 'Agrega Té para usar el premio' })
     })
 
     it('partes ilegibles: ni renglón ni texto (el canje lo rechazaría), y sólo avisa (warn): leer no es el momento de gritar', async () => {
       prismaMock.stampReward.findFirst.mockResolvedValue(premioCon('no es arreglo') as any)
 
-      await expect(piezaDelPremioEnTx(tx, 'v1', 'o1', 'rw1')).resolves.toEqual({ renglonId: null, faltante: null })
+      await expect(enLaCuenta()).resolves.toEqual({ renglonId: null, faltante: null, monto: 0, ilegible: true })
       expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('partes ilegibles'), { venueId: 'v1', rewardId: 'rw1' })
       // El `error` es del canje, que sí se rechaza (cada cotización de la tienda leería esto una y otra vez).
       expect(logger.error).not.toHaveBeenCalled()
@@ -529,14 +539,14 @@ describe('tarjeta de sellos fase 1 · el canje regala la parte', () => {
     it('un premio sin partes: lo más caro, como hoy', async () => {
       prismaMock.stampReward.findFirst.mockResolvedValue(premioCon(null) as any)
 
-      await expect(piezaDelPremioEnTx(tx, 'v1', 'o1', 'rw1')).resolves.toEqual({ renglonId: 'oi-pan', faltante: null, monto: 90 })
+      await expect(enLaCuenta()).resolves.toEqual({ renglonId: 'oi-pan', faltante: null, monto: 90, ilegible: false })
     })
 
     it('el monto es el MISMO del canje: topado a lo que queda de la cuenta', async () => {
       prismaMock.stampReward.findFirst.mockResolvedValue(premioCon(null) as any)
       prismaMock.order.findFirst.mockResolvedValue({ ...ORDEN, subtotal: 135, discountAmount: 100 } as any)
 
-      const pieza = await piezaDelPremioEnTx(tx, 'v1', 'o1', 'rw1')
+      const pieza = (await enLaCuenta())!
       const canje = await canjearPremioEnTx(tx, 'v1', 'o1', 'rw1')
 
       expect(pieza.monto).toBe(35)
@@ -692,5 +702,58 @@ describe('H6 · vistaPreviaDelCanjeEnTx: lo que hará el canje, sólo leyendo', 
       { id: 'oi-pan', productId: 'p-pan', product: { categoryId: 'c' }, unitPrice: 90, quantity: 1, weightQuantity: null, total: 90 },
     ] as any)
     await expect(vista()).resolves.toEqual({ ok: false, error: 'Agrega Té para usar el premio' })
+  })
+})
+
+/**
+ * Codex código r1 · H8 (hz:ca384958:D2): la tienda evalúa TODOS los premios por cobrar con UNA lectura de los premios, de la cuenta y de
+ * sus renglones (antes, unas 4 lecturas por premio dentro de la simulación de 800 ms).
+ */
+describe('H8 · premiosEnLaCuentaEnTx: 25 premios, una sola lectura', () => {
+  const ids = Array.from({ length: 25 }, (_, i) => `rw-${i + 1}`)
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    prismaMock.order.findFirst.mockResolvedValue({ ...ORDEN, subtotal: 100 } as any)
+    prismaMock.orderDiscount.findMany.mockResolvedValue([])
+    // Cada premio regala SU producto (p-1 … p-25); la cuenta sólo trae el p-21.
+    prismaMock.stampReward.findMany.mockResolvedValue(
+      ids.map((id, i) => ({
+        id,
+        rewardType: 'FREE_PRODUCT',
+        rewardValue: null,
+        parts: [{ tipo: 'PRODUCTO', productId: `p-${i + 1}`, nombre: `Producto ${i + 1}` }],
+      })) as any,
+    )
+    prismaMock.orderItem.findMany.mockResolvedValue([
+      { id: 'oi-21', productId: 'p-21', product: { categoryId: 'c' }, unitPrice: 30, quantity: 1, weightQuantity: null, total: 30 },
+    ] as any)
+  })
+
+  it('🔴 sólo aplica el 21, y se leen una vez los premios, la cuenta, sus renglones y sus descuentos', async () => {
+    const vistos = await premiosEnLaCuentaEnTx(prismaMock as any, 'v1', 'o1', ids)
+
+    const aplican = [...vistos].filter(([, v]) => v.monto > 0).map(([id]) => id)
+    expect(aplican).toEqual(['rw-21'])
+    expect(vistos.get('rw-21')).toEqual({ monto: 30, renglonId: 'oi-21', faltante: null, ilegible: false })
+    expect(vistos.get('rw-1')).toEqual({ monto: 0, renglonId: null, faltante: 'Agrega Producto 1 para usar el premio', ilegible: false })
+    expect(prismaMock.stampReward.findMany).toHaveBeenCalledTimes(1)
+    expect(prismaMock.order.findFirst).toHaveBeenCalledTimes(1)
+    expect(prismaMock.orderItem.findMany).toHaveBeenCalledTimes(1)
+    expect(prismaMock.orderDiscount.findMany).toHaveBeenCalledTimes(1)
+  })
+
+  it('% o monto fijo con base $0: monto 0 (no aplica), sin leer renglones', async () => {
+    prismaMock.order.findFirst.mockResolvedValue({ ...ORDEN, subtotal: 100, discountAmount: 100 } as any)
+    prismaMock.stampReward.findMany.mockResolvedValue([
+      { id: 'rw-pct', rewardType: 'PERCENTAGE', rewardValue: 20, parts: null },
+      { id: 'rw-fijo', rewardType: 'FIXED_AMOUNT', rewardValue: 50, parts: null },
+    ] as any)
+
+    const vistos = await premiosEnLaCuentaEnTx(prismaMock as any, 'v1', 'o1', ['rw-pct', 'rw-fijo'])
+
+    expect(vistos.get('rw-pct')).toEqual({ monto: 0, renglonId: null, faltante: null, ilegible: false })
+    expect(vistos.get('rw-fijo')).toEqual({ monto: 0, renglonId: null, faltante: null, ilegible: false })
+    expect(prismaMock.orderItem.findMany).not.toHaveBeenCalled()
   })
 })
