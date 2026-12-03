@@ -1132,3 +1132,29 @@ export const getCryptoOperationSchema = z.object({
     idempotencyKey: z.string().regex(/^c[a-z0-9]{24}$/, 'La operación debe ser un cuid v1 válido'),
   }),
 })
+
+/**
+ * S-motor-1: el reporte de la terminal de cómo terminó el reverso de una venta del motor. Sólo la FORMA: el folio del motor son 32
+ * hexadecimales en minúsculas (el del SDK es un UUID con guiones). Que traiga `descripcion` o `codigo`, y lo de la sucursal y la
+ * terminal, lo decide el servicio (`reversoDelMotor.service.ts`): lo ajeno contesta 404, nunca 400. `venueId` no se exige cuid
+ * por lo mismo. `reversadoEn` es la hora que la terminal observó (ISO 8601); se guarda tal cual.
+ */
+export const reportarResultadoDelReversoSchema = z.object({
+  params: z.object({
+    venueId: z.string().min(1, { message: 'La sucursal es requerida.' }),
+    folio: z.string().regex(/^[0-9a-f]{32}$/, { message: 'El folio debe ser de 32 hexadecimales en minúsculas.' }),
+  }),
+  body: z.object({
+    descripcion: z.string().max(200, { message: 'La descripción es demasiado larga.' }).nullish(),
+    codigo: z.string().max(64, { message: 'El código es demasiado largo.' }).nullish(),
+    operationNumber: z
+      .number({ invalid_type_error: 'El número de operación debe ser un número.' })
+      .int({ message: 'El número de operación debe ser entero.' })
+      .nonnegative({ message: 'El número de operación no puede ser negativo.' })
+      .nullish(),
+    reversadoEn: z
+      .string({ required_error: 'La hora del reverso es requerida.' })
+      .min(1, { message: 'La hora del reverso es requerida.' })
+      .max(64, { message: 'La hora del reverso es demasiado larga.' }),
+  }),
+})

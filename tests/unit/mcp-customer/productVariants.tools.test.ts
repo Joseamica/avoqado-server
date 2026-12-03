@@ -371,7 +371,7 @@ describe('create_product_with_variants', () => {
     expect(JSON.parse(r.content[0].text)).toMatchObject({ ok: false, error: expect.stringMatching(/not in your scope/) })
   })
 
-  it('🔴 I-7: el aviso de plan nombra la función en singular («… no está incluido» concuerda)', async () => {
+  it('🔴 I-7: el aviso de plan nombra la función (la frase concuerda con cualquier sujeto, hz:e81bf885:D5)', async () => {
     await call('create_product_with_variants', args)
     expect(mockGate).toHaveBeenCalledWith('v1', 'PRODUCT_VARIANTS', 'El uso de variantes de producto')
   })

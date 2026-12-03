@@ -162,6 +162,103 @@ describe('refresco: sólo una sesión PIN queda anclada a su sucursal', () => {
   })
 })
 
+// hz:4e87da3e:D14 (Codex r1 #4, 30-nov). El caso: la CAJERA entra por PIN en la sucursal X; tiene acceso también a Y →
+// suspenden X → la tablet renueva sola (sin pedir sucursal) → ⚠️ el SERVIDOR caía al primer local operativo y le daba
+// llaves de Y sin contraseña. La guarda de arriba sólo miraba la sucursal PEDIDA, no la ELEGIDA.
+describe('refresco: una sesión PIN no cae a otra sucursal cuando la suya deja de operar', () => {
+  const rechazo = (venueId?: string) =>
+    refreshAccessToken('refresh-viejo', venueId).then(
+      () => null,
+      e => e,
+    )
+
+  it('🔴 sesión PIN con su sucursal suspendida: el mismo 403 que pedir otra sucursal, sin rotar ni emitir nada', async () => {
+    primeSesion({ authMethod: 'PIN', venueId: 'venue_actual' })
+    primeStaff({ venues: [venue('venue_actual', 'SUSPENDED'), venue('otro_venue')] } as any)
+
+    const error = await rechazo()
+
+    expect(error).toMatchObject({ statusCode: 403, message: 'Para cambiar de sucursal necesitas iniciar sesión con tu contraseña.' })
+    expect(error.code).toBeUndefined()
+    expect(grants.rotateGrant).not.toHaveBeenCalled()
+    expect(jwtService.generateAccessToken).not.toHaveBeenCalled()
+    expect(jwtService.generateRefreshToken).not.toHaveBeenCalled()
+  })
+
+  it('es EXACTAMENTE el mismo rechazo que una sesión PIN pidiendo otra sucursal (mismo status, mensaje y code)', async () => {
+    primeSesion({ authMethod: 'PIN', venueId: 'venue_actual' })
+    const pedida = await rechazo('otro_venue')
+
+    primeStaff({ venues: [venue('venue_actual', 'SUSPENDED'), venue('otro_venue')] } as any)
+    const caida = await rechazo()
+
+    expect(caida.constructor).toBe(pedida.constructor)
+    expect({ status: caida.statusCode, message: caida.message, code: caida.code }).toEqual({
+      status: pedida.statusCode,
+      message: pedida.message,
+      code: pedida.code,
+    })
+  })
+
+  it('una sesión PASSWORD con su sucursal suspendida sigue cayendo al local operativo (comportamiento de hoy)', async () => {
+    primeSesion({ authMethod: 'PASSWORD', venueId: 'venue_actual' })
+    primeStaff({ venues: [venue('venue_actual', 'SUSPENDED'), venue('otro_venue')] } as any)
+
+    await expect(refreshAccessToken('refresh-viejo')).resolves.toMatchObject({ venueId: 'otro_venue' })
+    expect(venueDelTokenEmitido()).toBe('otro_venue')
+    expect(grants.rotateGrant).toHaveBeenCalledTimes(1)
+  })
+
+  it('una sesión PIN con su sucursal operativa renueva en ella, igual que hoy', async () => {
+    primeSesion({ authMethod: 'PIN', venueId: 'venue_actual' })
+
+    await expect(refreshAccessToken('refresh-viejo')).resolves.toMatchObject({ venueId: 'venue_actual' })
+    expect(venueDelTokenEmitido()).toBe('venue_actual')
+    expect(grants.rotateGrant).toHaveBeenCalledTimes(1)
+  })
+
+  it('una sesión PIN que pide SU propia sucursal (operativa) renueva en ella', async () => {
+    primeSesion({ authMethod: 'PIN', venueId: 'venue_actual' })
+
+    await expect(refreshAccessToken('refresh-viejo', 'venue_actual')).resolves.toMatchObject({ venueId: 'venue_actual' })
+  })
+
+  // Codex D14 r1 #1 y #2: el servidor anterior ya pudo dejarle a una sesión PIN de X una llave que dice Y (la caída de
+  // antes, o su retransmisión). Con X operativa de nuevo, esa llave no la saca ni la deja en Y: vuelve a SU sucursal.
+  it('🔴 sesión PIN con una llave cruzada (dice otra sucursal) y la suya operativa: renueva en SU sucursal, sin 403', async () => {
+    primeSesion({ authMethod: 'PIN', venueId: 'venue_actual' })
+    verificaComoTokenConSid('otro_venue')
+
+    await expect(refreshAccessToken('refresh-viejo')).resolves.toMatchObject({ venueId: 'venue_actual' })
+    expect(venueDelTokenEmitido()).toBe('venue_actual')
+    expect((jwtService.generateRefreshToken as jest.Mock).mock.calls.at(-1)![3]).toBe('venue_actual')
+  })
+
+  it('sesión PIN con una llave cruzada y la suya suspendida: el mismo 403, nunca la sucursal de la llave', async () => {
+    primeSesion({ authMethod: 'PIN', venueId: 'venue_actual' })
+    verificaComoTokenConSid('otro_venue')
+    primeStaff({ venues: [venue('venue_actual', 'SUSPENDED'), venue('otro_venue')] } as any)
+
+    await expect(refreshAccessToken('refresh-viejo')).rejects.toThrow(/contraseña/i)
+    expect(grants.rotateGrant).not.toHaveBeenCalled()
+  })
+
+  it('una sesión PASSWORD sigue en la sucursal que trae su llave (comportamiento de hoy)', async () => {
+    primeSesion({ authMethod: 'PASSWORD', venueId: 'venue_actual' })
+    verificaComoTokenConSid('otro_venue')
+
+    await expect(refreshAccessToken('refresh-viejo')).resolves.toMatchObject({ venueId: 'otro_venue' })
+  })
+
+  it('si NINGUNA sucursal opera, una sesión PIN recibe el rechazo de siempre («Ninguno… operativo»)', async () => {
+    primeSesion({ authMethod: 'PIN', venueId: 'venue_actual' })
+    primeStaff({ venues: [venue('venue_actual', 'SUSPENDED'), venue('otro_venue', 'CLOSED')] } as any)
+
+    await expect(refreshAccessToken('refresh-viejo')).rejects.toThrow('Ninguno de tus establecimientos está operativo')
+    expect(grants.rotateGrant).not.toHaveBeenCalled()
+  })
+})
+
 // La fila de la Session NO se mueve de sucursal (Codex r1, 30-nov: moverla abría carreras con retransmisiones y relevos a
 // medias, y la sucursal de entrada dejaba de poder sacarla). hz:4e87da3e:D13: pero «Sacar aparato» en la sucursal a la
 // que se cambió tiene que encontrarla, así que se ANOTA en la fila (lista que sólo crece) la sucursal que la tablet PIDIÓ
