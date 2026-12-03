@@ -270,3 +270,23 @@ it('🔴 Codex código r2 #1 · BETO cerró «todas sus sesiones» antes de usar
   expect(await fila(ana.sesion)).toMatchObject({ venueId: entrada, revokedReason: 'device_removed_from_dashboard' })
   expect((await usar(ana.aparato, cambio.body.accessToken)).status).toBe(401)
 })
+
+it('🔴 Codex código r3 #1 · ANA se cambió de sucursal ANTES de D13 (lista vacía): el PIN la anota y «Sacar aparato» ahí la cierra', async () => {
+  const ana = await entraAna()
+  const entrada = (await fila(ana.sesion)).venueId
+  const otra = entrada === venueId ? venueY : venueId
+  const cambio = await request(server)
+    .post('/api/v1/mobile/auth/refresh')
+    .set('X-Device-Id', ana.aparato)
+    .send({ refreshToken: ana.refresh, venueId: otra })
+  expect(cambio.status).toBe(200)
+  await prisma.session.update({ where: { id: ana.sesion }, data: { venuesConLlave: [] } }) // como la dejó la migración
+  const r = await relevo(ana.aparato, cambio.body.accessToken, NUEVA, otra)
+  expect(r.status).toBe(200)
+  await revokeAllSessionsForStaff(betoId, 'logout_all')
+
+  await revokeSessionsForDevice({ venueId: otra, deviceId: ana.aparato, reason: 'device_removed_from_dashboard' })
+
+  expect(await fila(ana.sesion)).toMatchObject({ venueId: entrada, revokedReason: 'device_removed_from_dashboard' })
+  expect((await usar(ana.aparato, cambio.body.accessToken)).status).toBe(401)
+})

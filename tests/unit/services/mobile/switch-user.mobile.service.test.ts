@@ -427,7 +427,8 @@ describe('switchUserByPin — relevo al primer uso (hz:4e87da3e:D2)', () => {
     revokeSessionMock.mockResolvedValue(1)
     mockPrisma.session = {
       findUnique: jest.fn().mockResolvedValue({ id: SESION_ACTUAL, venueId: VENUE, deviceId: APARATO, revokedAt: null }),
-      findFirst: jest.fn().mockResolvedValue({ id: SESION_ACTUAL }),
+      findFirst: jest.fn().mockResolvedValue({ id: SESION_ACTUAL, venueId: VENUE, venuesConLlave: [] }),
+      update: jest.fn().mockResolvedValue({}),
     }
     mockPrisma.staffVenue = { findFirst: jest.fn().mockResolvedValue(staffVenueEncontrado()) }
     mockPrisma.venueRolePermission = { findFirst: jest.fn().mockResolvedValue(null) }
@@ -448,7 +449,7 @@ describe('switchUserByPin — relevo al primer uso (hz:4e87da3e:D2)', () => {
       expect.anything(),
     )
     const tx = candado.mock.calls[0][0]
-    expect(mockPrisma.session.findFirst).toHaveBeenCalledWith({ where: { id: SESION_ACTUAL, revokedAt: null }, select: { id: true } })
+    expect(mockPrisma.session.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: SESION_ACTUAL, revokedAt: null } }))
     expect(candado.mock.invocationCallOrder[0]).toBeLessThan(mockPrisma.session.findFirst.mock.invocationCallOrder[0])
     expect(createSessionMock.mock.calls[0][1]).toBe(tx)
     // La respuesta es la misma de siempre (la app no cambia).
@@ -469,6 +470,33 @@ describe('switchUserByPin — relevo al primer uso (hz:4e87da3e:D2)', () => {
 
     await expect(llamar(NUEVA)).rejects.toThrow('PIN incorrecto')
     expect(createSessionMock).not.toHaveBeenCalled()
+  })
+
+  it('🔴 Codex código r3 #1 · A nació en otra sucursal y no la trae anotada: el PIN la anota aquí, bajo el candado', async () => {
+    // ANA se cambió a ESTA sucursal antes de D13 (su lista quedó vacía) → BETO teclea su PIN aquí y la respuesta se pierde →
+    // BETO cierra todas sus sesiones → el DUEÑO saca el aparato aquí: sin la anotación no encontraba a ANA.
+    const candado = (sessionService as any).tomarCandadoDelAparato as jest.Mock
+    mockPrisma.session.findFirst.mockResolvedValue({ id: SESION_ACTUAL, venueId: 'venue_de_entrada', venuesConLlave: [] })
+
+    await llamar(NUEVA)
+
+    expect(mockPrisma.session.update).toHaveBeenCalledWith({
+      where: { id: SESION_ACTUAL },
+      data: { venuesConLlave: { push: VENUE } },
+    })
+    expect(candado.mock.invocationCallOrder[0]).toBeLessThan(mockPrisma.session.update.mock.invocationCallOrder[0])
+    expect(mockPrisma.session.update.mock.invocationCallOrder[0]).toBeLessThan(createSessionMock.mock.invocationCallOrder[0])
+  })
+
+  it.each([
+    ['nació aquí', { venueId: VENUE, venuesConLlave: [] }],
+    ['ya la trae anotada', { venueId: 'venue_de_entrada', venuesConLlave: [VENUE] }],
+  ])('Codex código r3 #1 · A %s: no se escribe nada', async (_caso, fila) => {
+    mockPrisma.session.findFirst.mockResolvedValue({ id: SESION_ACTUAL, ...fila })
+
+    await llamar(NUEVA)
+
+    expect(mockPrisma.session.update).not.toHaveBeenCalled()
   })
 
   it('🔴 N5 · app 2.25.23 (guarda la renovación tardía de A sin revisar): el camino de hoy, A se cierra en el PIN', async () => {

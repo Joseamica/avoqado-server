@@ -266,10 +266,18 @@ export async function switchUserByPin(params: SwitchUserParams) {
   const session = await prisma.$transaction(async tx => {
     if (aparato) await tomarCandadoDelAparato(tx, aparato)
     if (alPrimerUso) {
-      const viva = await tx.session.findFirst({ where: { id: sesionActualId, revokedAt: null }, select: { id: true } })
+      const viva = await tx.session.findFirst({
+        where: { id: sesionActualId, revokedAt: null },
+        select: { id: true, venueId: true, venuesConLlave: true },
+      })
       if (!viva) {
         logger.warn(`🔐 [SWITCH-USER] Relevo rechazado: la sesión saliente se cerró antes del candado | venue=${venueId}`)
         throw new AuthenticationError(ERROR_GENERICO)
+      }
+      // Codex código r3 #1: quien sale queda anotada en ESTA sucursal (aquí opera la tablet). Si se cambió antes de D13 su lista
+      // quedó vacía, y con B ya cerrada sin usarse «Sacar aparato» aquí no la encontraba.
+      if (viva.venueId !== venueId && !viva.venuesConLlave.includes(venueId)) {
+        await tx.session.update({ where: { id: sesionActualId }, data: { venuesConLlave: { push: venueId } } })
       }
     } else {
       const reclamada = await revokeSession(sesionActualId, MOTIVO_RELEVO, tx)
