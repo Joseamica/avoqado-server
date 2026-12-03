@@ -967,6 +967,12 @@ export async function refreshAccessToken(refreshToken: string, requestedVenueId?
   const carried = payload.venueId ? operationalVenues.find(v => v.venueId === payload.venueId) : undefined
   const selectedVenue = requested ?? carried ?? operationalVenues[0]
 
+  // hz:4e87da3e:D14: la guarda de arriba sólo mira la sucursal PEDIDA. Si la de una sesión por PIN deja de operar, la caída a
+  // `operationalVenues[0]` la llevaría a otra sin contraseña: mismo rechazo, antes de rotar o emitir nada.
+  if (session?.authMethod === AuthMethod.PIN && selectedVenue.venueId !== session.venueId) {
+    throw new ForbiddenError('Para cambiar de sucursal necesitas iniciar sesión con tu contraseña.')
+  }
+
   // 4. Generate new tokens (derive orgId from venue) — conserva `sid` cuando el token
   // viejo tenía sesión; un legacy sin `session` sigue emitiendo tokens sin `sid`, tal
   // cual como hoy.
