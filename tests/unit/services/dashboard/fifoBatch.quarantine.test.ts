@@ -26,14 +26,7 @@ import AppError from '@/errors/AppError'
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {
-    stockBatch: {
-      findFirst: jest.fn(),
-      findUnique: jest.fn(),
-      findUniqueOrThrow: jest.fn(),
-      findMany: jest.fn(),
-      update: jest.fn(),
-      updateMany: jest.fn(),
-    },
+    stockBatch: { findFirst: jest.fn(), findUnique: jest.fn(), findMany: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
     rawMaterial: { findUnique: jest.fn(), findFirst: jest.fn(), update: jest.fn() },
     rawMaterialMovement: { create: jest.fn() },
     $transaction: jest.fn(),
@@ -45,6 +38,9 @@ jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.
 import { logAction } from '@/services/dashboard/activity-log.service'
 
 const mockedPrisma = prisma as unknown as Record<string, Record<string, jest.Mock>> & { $transaction: jest.Mock; $queryRaw: jest.Mock }
+
+/** Lo que devuelve la lectura del saldo del insumo BAJO CANDADO (`leerSaldoConCandado`), que es la que manda. */
+let saldoBajoCandado = 700
 
 const VENUE = 'venue-1'
 const RM = 'rm-1'
@@ -82,39 +78,24 @@ function wireTransaction() {
   )
 }
 
-// El estado lo escribe `update` al retener y `updateMany` (condicionado a QUARANTINED) al liberar.
-const writtenStatus = () =>
-  mockedPrisma.stockBatch.updateMany.mock.calls[0]?.[0]?.data?.status ?? mockedPrisma.stockBatch.update.mock.calls[0]?.[0]?.data?.status
-// El saldo ya no se escribe como valor absoluto: la base aplica el incremento o decremento y devuelve el saldo final.
-let stock = new Decimal(700)
-const writtenStock = () => stock.toNumber()
-/** Lo que devuelve el `SELECT … FOR UPDATE` del lote dentro de la transacción. */
-const lockedBatch = (row: Record<string, unknown>) => mockedPrisma.$queryRaw.mockResolvedValue([row])
+const writtenStatus = () => mockedPrisma.stockBatch.update.mock.calls[0]?.[0]?.data?.status
+const writtenStock = () => new Decimal(mockedPrisma.rawMaterial.update.mock.calls[0][0].data.currentStock).toNumber()
 const movement = () => mockedPrisma.rawMaterialMovement.create.mock.calls[0][0].data
 
 beforeEach(() => {
   jest.clearAllMocks()
   wireTransaction()
-  stock = new Decimal(700)
-  mockedPrisma.rawMaterial.update.mockImplementation(async ({ data }: any) => {
-    if (data.currentStock?.increment !== undefined) stock = stock.add(data.currentStock.increment)
-    else if (data.currentStock?.decrement !== undefined) stock = stock.sub(data.currentStock.decrement)
-    else throw new Error('currentStock debe escribirse con increment/decrement, nunca como valor absoluto')
-    return { currentStock: stock }
-  })
+  saldoBajoCandado = 700
+  mockedPrisma.$queryRaw.mockImplementation(async () => [{ currentStock: new Decimal(saldoBajoCandado) }])
+  mockedPrisma.rawMaterial.update.mockResolvedValue({})
   mockedPrisma.rawMaterialMovement.create.mockResolvedValue({})
   mockedPrisma.stockBatch.update.mockImplementation(async ({ data }: any) => ({ ...batch(), ...data, rawMaterial: batch().rawMaterial }))
-  mockedPrisma.stockBatch.updateMany.mockResolvedValue({ count: 1 })
-  mockedPrisma.stockBatch.findUniqueOrThrow.mockImplementation(async () => ({
-    ...batch(),
-    rawMaterial: { ...batch().rawMaterial, currentStock: stock },
-  }))
 })
 
 describe('releasing a held batch', () => {
   it('🔴 puts it back to ACTIVE and returns its remainder to available stock', async () => {
     mockedPrisma.stockBatch.findFirst.mockResolvedValue(batch())
-    lockedBatch({
+    mockedPrisma.stockBatch.findUnique.mockResolvedValue({
       remainingQuantity: new Decimal(300),
       expirationDate: NEXT_MONTH,
       status: BatchStatus.QUARANTINED,
@@ -128,7 +109,7 @@ describe('releasing a held batch', () => {
 
   it('leaves a positive movement carrying the reason, so the stock ledger balances', async () => {
     mockedPrisma.stockBatch.findFirst.mockResolvedValue(batch())
-    lockedBatch({
+    mockedPrisma.stockBatch.findUnique.mockResolvedValue({
       remainingQuantity: new Decimal(300),
       expirationDate: NEXT_MONTH,
       status: BatchStatus.QUARANTINED,
@@ -147,7 +128,7 @@ describe('releasing a held batch', () => {
     // into circulation because whoever released them did not look at the date. The status
     // is decided by the batch's reality, not by whoever releases it.
     mockedPrisma.stockBatch.findFirst.mockResolvedValue(batch({ expirationDate: YESTERDAY }))
-    lockedBatch({
+    mockedPrisma.stockBatch.findUnique.mockResolvedValue({
       remainingQuantity: new Decimal(300),
       expirationDate: YESTERDAY,
       status: BatchStatus.QUARANTINED,
@@ -162,7 +143,7 @@ describe('releasing a held batch', () => {
 
   it('a batch with no remainder comes back as DEPLETED and adds nothing', async () => {
     mockedPrisma.stockBatch.findFirst.mockResolvedValue(batch({ remainingQuantity: new Decimal(0) }))
-    lockedBatch({
+    mockedPrisma.stockBatch.findUnique.mockResolvedValue({
       remainingQuantity: new Decimal(0),
       expirationDate: NEXT_MONTH,
       status: BatchStatus.QUARANTINED,
@@ -174,12 +155,12 @@ describe('releasing a held batch', () => {
     expect(mockedPrisma.rawMaterial.update).not.toHaveBeenCalled()
   })
 
-  it('🔴 re-reads UNDER THE BATCH LOCK: if someone else released it first, it does not add twice', async () => {
+  it('🔴 re-reads inside the transaction: if someone else released it first, it does not add twice', async () => {
     // Without this re-read, two simultaneous releases would add the remainder TWICE to
     // available stock. It is exactly the same kind of leak that already cost us money in
     // purchase receiving.
     mockedPrisma.stockBatch.findFirst.mockResolvedValue(batch())
-    lockedBatch({
+    mockedPrisma.stockBatch.findUnique.mockResolvedValue({
       remainingQuantity: new Decimal(300),
       expirationDate: NEXT_MONTH,
       status: BatchStatus.ACTIVE, // somebody else already released it between the read and the tx
@@ -187,6 +168,26 @@ describe('releasing a held batch', () => {
 
     await expect(releaseBatchFromQuarantine(VENUE, BATCH, 'motivo', STAFF)).rejects.toMatchObject({ statusCode: 409 })
     expect(mockedPrisma.rawMaterial.update).not.toHaveBeenCalled()
+  })
+
+  it('🔴 Codex D14 r2 #1: el saldo sale de la lectura BAJO CANDADO, no del lote leído antes (una venta en medio no se borra)', async () => {
+    // La venta que restó 2 sin lote llegó entre la lectura sin candado (saldo 0) y la escritura: el saldo real ya es −2.
+    const sinCandado = { ...batch().rawMaterial, currentStock: new Decimal(0) }
+    mockedPrisma.stockBatch.update.mockImplementation(async ({ data }: any) => ({ ...batch(), ...data, rawMaterial: sinCandado }))
+    mockedPrisma.stockBatch.findFirst.mockResolvedValue(batch({ remainingQuantity: new Decimal(5), rawMaterial: sinCandado }))
+    mockedPrisma.stockBatch.findUnique.mockResolvedValue({
+      remainingQuantity: new Decimal(5),
+      expirationDate: NEXT_MONTH,
+      status: BatchStatus.QUARANTINED,
+    })
+    saldoBajoCandado = -2
+
+    await releaseBatchFromQuarantine(VENUE, BATCH, 'Pasó la revisión', STAFF)
+
+    expect(writtenStock()).toBe(3) // −2 + 5, no 0 + 5
+    expect(new Decimal(movement().previousStock).toNumber()).toBe(-2)
+    // El lote paga primero los 2 de deuda y queda con 3.
+    expect(new Decimal(mockedPrisma.stockBatch.update.mock.calls[1][0].data.remainingQuantity).toNumber()).toBe(3)
   })
 
   it('does not release a batch that is not on hold', async () => {
@@ -214,7 +215,7 @@ describe('releasing a held batch', () => {
 
   it("writes the owner's audit trail with the actor and the resulting status", async () => {
     mockedPrisma.stockBatch.findFirst.mockResolvedValue(batch())
-    lockedBatch({
+    mockedPrisma.stockBatch.findUnique.mockResolvedValue({
       remainingQuantity: new Decimal(300),
       expirationDate: NEXT_MONTH,
       status: BatchStatus.QUARANTINED,
@@ -255,7 +256,7 @@ describe('holding: what got hardened once it was exposed', () => {
 
   it('REGRESSION: holding an active batch still deducts its remainder', async () => {
     mockedPrisma.stockBatch.findFirst.mockResolvedValue(batch({ status: BatchStatus.ACTIVE }))
-    lockedBatch({ remainingQuantity: new Decimal(300), status: BatchStatus.ACTIVE })
+    mockedPrisma.stockBatch.findUnique.mockResolvedValue({ remainingQuantity: new Decimal(300), status: BatchStatus.ACTIVE })
 
     await quarantineBatch(VENUE, BATCH, 'Empaque dañado en la recepción', STAFF)
 
@@ -265,9 +266,19 @@ describe('holding: what got hardened once it was exposed', () => {
     expect(new Decimal(movement().quantity).toNumber()).toBe(-300)
   })
 
+  it('🔴 retener también lee el saldo bajo candado: una venta de otro lote en medio no se borra', async () => {
+    mockedPrisma.stockBatch.findFirst.mockResolvedValue(batch({ status: BatchStatus.ACTIVE }))
+    mockedPrisma.stockBatch.findUnique.mockResolvedValue({ remainingQuantity: new Decimal(300), status: BatchStatus.ACTIVE })
+    saldoBajoCandado = 650 // otra venta tomó 50 de OTRO lote después de la lectura sin candado (700)
+
+    await quarantineBatch(VENUE, BATCH, 'Empaque dañado', STAFF)
+
+    expect(writtenStock()).toBe(350) // 650 − 300, no 700 − 300
+  })
+
   it('the reason reaches the movement and the audit trail trimmed', async () => {
     mockedPrisma.stockBatch.findFirst.mockResolvedValue(batch({ status: BatchStatus.ACTIVE }))
-    lockedBatch({ remainingQuantity: new Decimal(300), status: BatchStatus.ACTIVE })
+    mockedPrisma.stockBatch.findUnique.mockResolvedValue({ remainingQuantity: new Decimal(300), status: BatchStatus.ACTIVE })
 
     await quarantineBatch(VENUE, BATCH, '   Empaque dañado   ', STAFF)
 
@@ -281,25 +292,27 @@ describe('holding and releasing are symmetric', () => {
     // This is the test that really matters: if holding deducts 300 and releasing gives back
     // 299 or 301, inventory silently degrades with every single hold.
     mockedPrisma.stockBatch.findFirst.mockResolvedValue(batch({ status: BatchStatus.ACTIVE, rawMaterial: { ...batch().rawMaterial } }))
-    lockedBatch({ remainingQuantity: new Decimal(300), status: BatchStatus.ACTIVE })
+    mockedPrisma.stockBatch.findUnique.mockResolvedValue({ remainingQuantity: new Decimal(300), status: BatchStatus.ACTIVE })
 
     await quarantineBatch(VENUE, BATCH, 'sospecha de plaga', STAFF)
     const afterHolding = writtenStock() // 700 − 300 = 400
 
     jest.clearAllMocks()
     wireTransaction()
+    mockedPrisma.rawMaterial.update.mockResolvedValue({})
     mockedPrisma.rawMaterialMovement.create.mockResolvedValue({})
-    mockedPrisma.stockBatch.updateMany.mockResolvedValue({ count: 1 })
     // The raw material already carries the available stock ALREADY deducted by the hold:
     // that is the real state the release starts from.
     const materialAfterHolding = { ...batch().rawMaterial, currentStock: new Decimal(afterHolding) }
+    saldoBajoCandado = afterHolding
+    mockedPrisma.$queryRaw.mockImplementation(async () => [{ currentStock: new Decimal(saldoBajoCandado) }])
     mockedPrisma.stockBatch.update.mockImplementation(async ({ data }: any) => ({
       ...batch(),
       ...data,
       rawMaterial: materialAfterHolding,
     }))
     mockedPrisma.stockBatch.findFirst.mockResolvedValue(batch({ status: BatchStatus.QUARANTINED, rawMaterial: materialAfterHolding }))
-    lockedBatch({
+    mockedPrisma.stockBatch.findUnique.mockResolvedValue({
       remainingQuantity: new Decimal(300),
       expirationDate: NEXT_MONTH,
       status: BatchStatus.QUARANTINED,
@@ -309,5 +322,51 @@ describe('holding and releasing are symmetric', () => {
 
     expect(afterHolding).toBe(400)
     expect(writtenStock()).toBe(700) // exactly the starting point
+  })
+})
+
+// Codex D14 r4 #1: retener tomaba el LOTE y luego el INSUMO; liberar, al revés. Con una lectura vieja («activo») de un lote que
+// otro ya retuvo, retener y liberar el mismo lote se esperaban entre sí (40P01). Ahora retener sigue la regla de candados del
+// inventario: insumo primero y el lote después, sin esperar.
+describe('Codex D14 r4 #1: retener toma el insumo primero y el lote sin esperar', () => {
+  const sqlDe = (args: any[]) => (Array.isArray(args[0]) ? (args[0] as string[]).join('?') : String(args[0]))
+
+  it('🔴 el candado del insumo va ANTES del candado del lote, y los dos antes de escribir el lote', async () => {
+    mockedPrisma.stockBatch.findFirst.mockResolvedValue(batch({ status: BatchStatus.ACTIVE }))
+    mockedPrisma.stockBatch.findUnique.mockResolvedValue({ remainingQuantity: new Decimal(300), status: BatchStatus.ACTIVE })
+
+    await quarantineBatch(VENUE, BATCH, 'Empaque dañado', STAFF)
+
+    const sqls = mockedPrisma.$queryRaw.mock.calls.map(sqlDe)
+    const insumo = sqls.findIndex(s => s.includes('"RawMaterial"') && s.includes('FOR UPDATE'))
+    const lote = sqls.findIndex(s => s.includes('"StockBatch"') && s.includes('NOWAIT'))
+    expect(insumo).toBeGreaterThanOrEqual(0)
+    expect(lote).toBeGreaterThan(insumo)
+    const ordenLote = mockedPrisma.$queryRaw.mock.invocationCallOrder[lote]
+    expect(mockedPrisma.stockBatch.update.mock.invocationCallOrder[0]).toBeGreaterThan(ordenLote)
+  })
+
+  it('🔴 lectura vieja «activo», pero bajo candado el lote ya está retenido ⇒ 409 y no escribe nada', async () => {
+    mockedPrisma.stockBatch.findFirst.mockResolvedValue(batch({ status: BatchStatus.ACTIVE }))
+    mockedPrisma.stockBatch.findUnique.mockResolvedValue({ remainingQuantity: new Decimal(300), status: BatchStatus.QUARANTINED })
+
+    await expect(quarantineBatch(VENUE, BATCH, 'Empaque dañado', STAFF)).rejects.toMatchObject({ statusCode: 409 })
+    expect(mockedPrisma.stockBatch.update).not.toHaveBeenCalled()
+    expect(mockedPrisma.rawMaterial.update).not.toHaveBeenCalled()
+    expect(mockedPrisma.rawMaterialMovement.create).not.toHaveBeenCalled()
+  })
+
+  it('🔴 el lote ocupado (una venta lo tiene) ⇒ 409 «intenta de nuevo» al instante, sin esperar', async () => {
+    mockedPrisma.stockBatch.findFirst.mockResolvedValue(batch({ status: BatchStatus.ACTIVE }))
+    mockedPrisma.$queryRaw.mockImplementation(async (...args: any[]) => {
+      if (sqlDe(args).includes('NOWAIT')) {
+        throw Object.assign(new Error('could not obtain lock on row in relation "StockBatch"'), { code: 'P2010', meta: { code: '55P03' } })
+      }
+      return [{ currentStock: new Decimal(saldoBajoCandado) }]
+    })
+
+    await expect(quarantineBatch(VENUE, BATCH, 'Empaque dañado', STAFF)).rejects.toMatchObject({ statusCode: 409 })
+    expect(mockedPrisma.stockBatch.update).not.toHaveBeenCalled()
+    expect(mockedPrisma.rawMaterial.update).not.toHaveBeenCalled()
   })
 })

@@ -11,6 +11,7 @@
 import { MovementType, Prisma, RawMaterialMovementType } from '@prisma/client'
 import logger from '../../config/logger'
 import prisma from '../../utils/prismaClient'
+import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { adjustStock } from './rawMaterial.service'
 import { paraElAlmacen, porPorcion } from './recipe-cost-calculator'
 import { areUnitsCompatible, convertUnit } from '../../utils/unitConversion'
@@ -55,26 +56,30 @@ export async function restockItem(args: {
   if (method === 'QUANTITY') {
     const inventory = await prisma.inventory.findUnique({ where: { productId } })
     if (!inventory) return
-    await prisma.$transaction(async tx => {
-      const updated = await tx.inventory.update({
-        where: { productId },
-        data: { currentStock: { increment: quantity } },
-      })
-      const newStock = updated.currentStock
-      const previousStock = newStock.sub(quantity)
-      await tx.inventoryMovement.create({
-        data: {
-          inventoryId: inventory.id,
-          type: MovementType.ADJUSTMENT,
-          quantity: new Prisma.Decimal(quantity),
-          previousStock,
-          newStock,
-          reason: args.reason ?? `Refund restock (paymentId=${refundPaymentId})`,
-          reference: refundPaymentId,
-          createdBy: staffId,
-        },
-      })
-    })
+    // Repite sola si Postgres la elige como víctima de un bloqueo mutuo (40P01, hz:a66e7173:D1): sólo escribe en la base.
+    await withDeadlockRetry(
+      async tx => {
+        const updated = await tx.inventory.update({
+          where: { productId },
+          data: { currentStock: { increment: quantity } },
+        })
+        const newStock = updated.currentStock
+        const previousStock = newStock.sub(quantity)
+        await tx.inventoryMovement.create({
+          data: {
+            inventoryId: inventory.id,
+            type: MovementType.ADJUSTMENT,
+            quantity: new Prisma.Decimal(quantity),
+            previousStock,
+            newStock,
+            reason: args.reason ?? `Refund restock (paymentId=${refundPaymentId})`,
+            reference: refundPaymentId,
+            createdBy: staffId,
+          },
+        })
+      },
+      { etiqueta: 'restockItem' },
+    )
     logger.info('[INVENTORY RESTOCK] Restocked (QUANTITY)', { venueId, productId, quantity, refundPaymentId })
     return
   }

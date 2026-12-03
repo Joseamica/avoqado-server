@@ -64,21 +64,13 @@ function demandaEnOrden(caso: Caso, orden: Orden): Prisma.Decimal {
 
 const apartadosPropios = (caso: Caso) => caso.renglones.flatMap((r, i) => (r.deVale ? [apartadoDe(caso, i)] : []))
 
-/** La liquidación de develop, paso a paso, leyendo en `orden`: ¿rechaza? */
-function liquidacionRechaza(caso: Caso, orden: Orden): boolean {
-  let existencia = caso.existencia
-  let lotes = caso.lotes
-  for (const q of apartadosPropios(caso)) {
-    // consumeRawMaterialReservation: nada que consumir (q ≤ 0) o lotes que no alcanzan ⇒ rechazo.
-    if (q.lessThanOrEqualTo(0) || lotes.lessThan(q)) return true
-    lotes = lotes.sub(q)
-    existencia = existencia.sub(q)
-  }
-  const demanda = demandaEnOrden(caso, orden)
-  if (demanda.isZero()) return false
-  // consumeUnreservedAreaOrderInventory: existencia libre (sólo quedan ACTIVE los apartados ajenos) y lotes FIFO.
-  if (existencia.sub(caso.ajeno).lessThan(demanda)) return true
-  return lotes.lessThan(demanda)
+/**
+ * La liquidación desde D14 (hz:ddfcd1d0:D14; founder, 2-dic: «Sí, que reste»), paso a paso: de un INSUMO sólo rechaza un apartado
+ * guardado en 0.000 (`consumeRawMaterialReservation` no deja movimiento); lo que los lotes o la existencia no cubren se resta en
+ * negativo, con apartado y sin él (`consumeUnreservedAreaOrderInventory`). Antes de D14 rechazaba por lotes y existencia libre.
+ */
+function liquidacionRechaza(caso: Caso, _orden: Orden): boolean {
+  return apartadosPropios(caso).some(q => q.lessThanOrEqualTo(0))
 }
 
 /** El freno al armar con la foto, leyendo en `orden`. */
@@ -89,7 +81,6 @@ function armarFrena(caso: Caso, orden: Orden): boolean {
     demands: demanda.isZero() ? [] : [{ ...INSUMO, quantityBaseUnits: demanda, label: 'Harina' }],
     apartados: propios.map(q => ({ ...INSUMO, quantityBaseUnits: q })),
     existencia: new Map([[CLAVE, caso.existencia]]),
-    lotes: new Map([[CLAVE, caso.lotes]]),
     activos: new Map([[CLAVE, propios.reduce((s, q) => s.add(q), D(0)).add(caso.ajeno)]]),
   }
   return frenoAlArmar(foto) !== null
@@ -144,25 +135,20 @@ function generar(azar: () => number): Caso {
   return caso
 }
 
-describe('Vales V7 — D5: propiedad «si armar frena, la liquidación también rechaza» (semilla fija)', () => {
+describe('Vales V7 — D5: propiedad «armar frena exactamente cuando la liquidación rechaza» (semilla fija)', () => {
   it('400 casos con conversiones no exactas, 1–5 renglones y órdenes de lectura distintos', () => {
     const azar = semilla(20261120)
-    let frenos = 0
     let pasan = 0
     for (let n = 0; n < 400; n++) {
       const caso = generar(azar)
       const ordenArmar = ordenAlAzar(azar, caso)
       const ordenLiquidar = ordenAlAzar(azar, caso)
-      if (armarFrena(caso, ordenArmar)) {
-        frenos++
-        expect({ caso: n, liquidacionRechaza: liquidacionRechaza(caso, ordenLiquidar) }).toEqual({ caso: n, liquidacionRechaza: true })
-      } else {
-        pasan++
-      }
+      const frena = armarFrena(caso, ordenArmar)
+      expect({ caso: n, frena }).toEqual({ caso: n, frena: liquidacionRechaza(caso, ordenLiquidar) })
+      if (!frena) pasan++
     }
-    // El generador produce de los dos: sin frenos la propiedad no probaría nada.
-    expect(frenos).toBeGreaterThan(30)
-    expect(pasan).toBeGreaterThan(30)
+    // Desde D14 un insumo que no alcanza ya no frena (los casos de −0.001 incluidos): casi todos pasan.
+    expect(pasan).toBeGreaterThan(300)
   })
 
   it('el caso de Codex r6: extras de 5, 11.125 y 40.574 g que apartan 2 oz, 1 oz ajena y 2 oz justas ⇒ no frena en ningún orden', () => {
@@ -187,7 +173,7 @@ describe('Vales V7 — D5: propiedad «si armar frena, la liquidación también 
     }
   })
 
-  it('falta de verdad por 0.001 ⇒ frena (y la liquidación también rechaza)', () => {
+  it('D14: falta de verdad por 0.001 de insumo ⇒ ya no frena (la liquidación lo resta en negativo)', () => {
     const caso: Caso = {
       unidadReceta: Unit.GRAM,
       unidadInsumo: Unit.GRAM,
@@ -196,7 +182,44 @@ describe('Vales V7 — D5: propiedad «si armar frena, la liquidación también 
       existencia: D('99.999'),
       lotes: D('100'),
     }
+    expect(armarFrena(caso, natural(caso))).toBe(false)
+    expect(liquidacionRechaza(caso, natural(caso))).toBe(false)
+  })
+
+  it('🔴 Codex D14 r4 #2: un vale viejo con 2 extras de 0.4 g que apartó 0.001 kg juntos, con 0.001 kg de existencia ⇒ se cobra', () => {
+    // El renglón pide 0.002 kg (0.001 por selección) y su apartado cubre 0.001: el 0.001 sin cubrir ya no frena antes de cobrar.
+    const foto: FotoParaFrenar = {
+      demands: [{ ...INSUMO, quantityBaseUnits: D('0.001'), label: 'Sal' }],
+      apartados: [{ ...INSUMO, quantityBaseUnits: D('0.001') }],
+      existencia: new Map([[CLAVE, D('0.001')]]),
+      activos: new Map([[CLAVE, D('0.001')]]),
+    }
+    expect(frenoAlArmar(foto)).toBeNull()
+  })
+
+  it('un apartado de insumo guardado en 0.000 ⇒ frena, igual que la liquidación (no deja movimiento)', () => {
+    const caso: Caso = {
+      unidadReceta: Unit.GRAM,
+      unidadInsumo: Unit.KILOGRAM,
+      renglones: [{ componentes: ['0.1'], piezas: 1, deVale: true }],
+      ajeno: D(0),
+      existencia: D('5'),
+      lotes: D('5'),
+    }
+    expect(apartadosPropios(caso).map(q => q.toFixed(3))).toEqual(['0.000'])
     expect(armarFrena(caso, natural(caso))).toBe(true)
     expect(liquidacionRechaza(caso, natural(caso))).toBe(true)
+  })
+
+  it('REGRESIÓN: lo de por piezas sigue frenando con la existencia libre (la liquidación lo sigue rechazando)', () => {
+    const PAPAS = { inventoryKind: AreaTicketInventoryTarget.QUANTITY_INVENTORY, inventoryId: 'papas' } as const
+    const clave = `${PAPAS.inventoryKind}:${PAPAS.inventoryId}`
+    const foto: FotoParaFrenar = {
+      demands: [{ ...PAPAS, quantityBaseUnits: D(2), label: 'Papas' }],
+      apartados: [],
+      existencia: new Map([[clave, D(1)]]),
+      activos: new Map([[clave, D(0)]]),
+    }
+    expect(frenoAlArmar(foto)).toMatchObject({ statusCode: 409, message: expect.stringContaining('Papas') })
   })
 })

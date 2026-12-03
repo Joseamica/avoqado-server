@@ -19,6 +19,7 @@
  */
 import { BatchStatus, MovementType, Prisma, RawMaterialMovementType } from '@prisma/client'
 
+import { crearLoteEnTx, pagarDeudaAlEntrar } from '@/services/dashboard/fifoBatch.service'
 import { destinoDeLoDevuelto } from '@/services/inventory/destinoDeLoDevuelto'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
 
@@ -185,7 +186,9 @@ export async function reverseSalePosting(params: {
 
         // 🔴 Lotes PRIMERO y después los insumos, cada grupo por id (hz:a66e7173:D1): es el orden de la venta (lotes →
         // insumo). Al revés (insumo → lote) una venta del mismo insumo con el lote tomado esperaba el insumo que teníamos
-        // nosotros, y nosotros su lote: bloqueo mutuo.
+        // nosotros, y nosotros su lote: bloqueo mutuo. Dentro de cada insumo, lo que salió SIN lote va primero (`''` ordena
+        // antes que cualquier id): D14 (Codex r1 #6) lo pide así para que eso pague la deuda y lo que salió de un lote
+        // regrese a ESE lote, con su costo y su caducidad.
         const devoluciones = [...porLote.values()].sort((a, b) =>
           a.rawMaterialId === b.rawMaterialId
             ? (a.batchId ?? '').localeCompare(b.batchId ?? '')
@@ -209,20 +212,9 @@ export async function reverseSalePosting(params: {
         for (const d of lotes) {
           const lote = estadoDelLote.get(d.batchId!)
           const destino = lote ? destinoDeLoDevuelto(lote) : 'A_LA_VENTA'
-          if (destino === 'A_LA_VENTA') {
-            // Al lote EXACTO del que salió. Y si estaba agotado vuelve a ACTIVE con su
-            // `depletedAt` limpio: dejarlo DEPLETED con cantidad > 0 lo esconde del motor
-            // PEPS, o sea que ese stock existiría en el total pero nadie podría venderlo.
-            await tx.stockBatch.update({
-              where: { id: d.batchId! },
-              data: {
-                remainingQuantity: { increment: d.cantidad },
-                status: BatchStatus.ACTIVE,
-                depletedAt: null,
-              },
-            })
-            continue
-          }
+          // A la venta: lo devuelve el ciclo de abajo (sube el insumo, paga su deuda primero —D14— y regresa lo que
+          // sobra a ESTE lote, ACTIVE). Aquí sólo los lotes que salieron de la venta a propósito.
+          if (destino === 'A_LA_VENTA') continue
           // 🔴 hz:a66e7173:D2 — un lote RETENIDO o CADUCADO salió del disponible a propósito: revivirlo
           // regresaba a la venta todo lo retenido (se vendían 2 de 10, se retenían las 8 restantes, se
           // cancelaba la venta y el lote volvía ACTIVE con 10). Lo devuelto se queda con SU lote, que
@@ -278,11 +270,42 @@ export async function reverseSalePosting(params: {
             data: { currentStock: { increment: d.cantidad } },
           })
 
+          // D14: una venta por receta pudo dejar el insumo en negativo (lo que restó SIN lote). Lo que regresa es una entrada
+          // más y paga primero esa deuda: si el saldo ANTES de regresar era negativo, sólo lo que sobra vuelve a un lote.
+          // Sin esto el saldo y los lotes dejan de cuadrar (p. ej. el lote volvía a 2 con el saldo en −1).
+          const { quedaEnLote } = pagarDeudaAlEntrar(mp.currentStock.sub(d.cantidad), d.cantidad)
+          let batchId = d.batchId
+
+          if (d.batchId && quedaEnLote.greaterThan(0)) {
+            // Al lote EXACTO del que salió (ya bloqueado arriba). Y si estaba agotado vuelve a ACTIVE con su
+            // `depletedAt` limpio: dejarlo DEPLETED con cantidad > 0 lo esconde del motor
+            // PEPS, o sea que ese stock existiría en el total pero nadie podría venderlo.
+            await tx.stockBatch.update({
+              where: { id: d.batchId },
+              data: {
+                remainingQuantity: { increment: quedaEnLote },
+                status: BatchStatus.ACTIVE,
+                depletedAt: null,
+              },
+            })
+          } else if (!d.batchId && quedaEnLote.greaterThan(0)) {
+            // Salió SIN lote (el faltante de la venta, D14) y la deuda ya la pagó una entrada posterior: lo que regresa
+            // necesita un lote para seguir cuadrando, al costo vigente (igual que la reversa de un vale por área). Con el
+            // saldo ya subido arriba, `crearLoteEnTx` no ve deuda y no vuelve a descontar. Lote NUEVO: no cruza candados.
+            const lote = await crearLoteEnTx(
+              venueId,
+              d.rawMaterialId,
+              { quantity: quedaEnLote.toNumber(), unit: d.unit, costPerUnit: mp.costPerUnit.toNumber(), receivedDate: new Date() },
+              tx,
+            )
+            batchId = lote.id
+          }
+
           await tx.rawMaterialMovement.create({
             data: {
               rawMaterialId: d.rawMaterialId,
               venueId,
-              batchId: d.batchId,
+              batchId,
               type: RawMaterialMovementType.ADJUSTMENT,
               quantity: d.cantidad,
               unit: d.unit,
@@ -309,7 +332,12 @@ export async function reverseSalePosting(params: {
 
         return { outcome: 'REVERSED' as const, movements: escritos }
       },
-      { etiqueta: 'reverseSalePosting' },
+      // 15 s: el primer paso ESPERA el candado del vale, que un descuento en curso tiene mientras escribe. Con los 5 s por omisión
+      // la devolución vencía esperando, se deshacía entera y quien cancela se tragaba el error: la venta cancelada quedaba
+      // descontada (hz:a66e7173:D1, nota de 7dc9092c). No lo cubre todo: una receta puede tener el vale hasta 15 s por intento, y
+      // más plazo aquí también retiene más los lotes que devuelve (Codex r4 #3 y #4, los dos extremadamente raros). La red que lo
+      // cierra es la marca «inventario devuelto» que completa el barrido (familia 2b de D1), no un plazo mayor.
+      { etiqueta: 'reverseSalePosting', timeout: 15_000 },
     )
   } catch (error) {
     // P2002 = el UNIQUE del posting de arriba: alguien ya revirtió esta orden. La

@@ -33,4 +33,5 @@ El inventario es para los negocios que tienen incluida la función de inventario
 
 - Si sale «Debes seleccionar un proveedor» o «Debes agregar al menos un artículo», revisa: un renglón sin material, o con cantidad o precio en cero, no cuenta.
 - Si sale «Orden de compra creada exitosamente» y después «Error al enviar la orden para aprobación», la orden sí se creó, aunque el panel no sabe si quedó como borrador o confirmada: no la crees otra vez. Pide que lo revise una persona del equipo de Avoqado.
+- Si un ingrediente estaba en negativo porque se vendió sin tenerlo registrado, lo que recibes cubre primero lo que faltaba: con −200 g y 1 kg recibido, quedan 800 g.
 - Si al tocar *Crear Orden* o *Guardar como Borrador* sale cualquier otro error, no la crees otra vez: pudo quedar creada en un primer intento. Pide que lo revise una persona del equipo de Avoqado.

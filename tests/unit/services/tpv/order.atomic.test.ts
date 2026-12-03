@@ -318,6 +318,24 @@ describe('validation and historical amounts', () => {
     ).rejects.toThrow('agotado')
     expect(tx.orderItem.create).not.toHaveBeenCalled()
   })
+  // hz:e9a77248:D6: lo que el mesero ya sirvió sin red no se le rechaza por «agotado» al volver la red (por receta ni por piezas).
+  it.each(['RECIPE', 'QUANTITY'])('a round from the offline queue is kept even if the %s product is out of stock', async method => {
+    ;(getProductInventoryStatus as jest.Mock).mockResolvedValue({ inventoryMethod: method, available: false })
+    tx.orderItem.findMany.mockResolvedValueOnce([])
+    await addItemsToOrder(
+      'venue',
+      'order',
+      [{ productId: 'product', quantity: 1, externalId: 'sync:sinred:0' }],
+      1,
+      true,
+      undefined,
+      undefined,
+      {
+        desdeLaColaSinRed: true,
+      },
+    )
+    expect(tx.orderItem.create).toHaveBeenCalled()
+  })
   it.each(['plain', 'external', 'custom'])('%s courtesy keeps its existing zero-total snapshot', async branch => {
     const item: any = { productId: 'product', quantity: 2, modifierIds: ['modifier'], isCortesia: true, cortesiaReason: 'Regalo' }
     if (branch === 'external') item.externalId = 'external'

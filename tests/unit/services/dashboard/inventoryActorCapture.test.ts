@@ -41,6 +41,8 @@ jest.mock('@/utils/prismaClient', () => ({
     },
     activityLog: { create: jest.fn() },
     $transaction: jest.fn(),
+    // El saldo bajo candado al crear un lote (D14, `leerSaldoConCandado`): sin deuda.
+    $queryRaw: jest.fn().mockResolvedValue([{ currentStock: 0 }]),
   },
 }))
 
@@ -177,13 +179,11 @@ describe('quarantineBatch — actor captured in STOCK_BATCH_QUARANTINED', () => 
               currentStock: new Decimal(500),
             },
           }),
-          findUnique: jest.fn().mockResolvedValue({ remainingQuantity: new Decimal(200) }),
-          findUniqueOrThrow: jest.fn().mockResolvedValue({ ...makeBatch(), status: BatchStatus.QUARANTINED }),
+          findUnique: jest.fn().mockResolvedValue({ remainingQuantity: new Decimal(200), status: BatchStatus.ACTIVE }),
         },
-        rawMaterial: { update: jest.fn().mockResolvedValue({ currentStock: new Decimal(300) }) },
+        rawMaterial: { update: jest.fn().mockResolvedValue({}) },
         rawMaterialMovement: { create: jest.fn().mockResolvedValue({}) },
-        // El lote se lee BLOQUEADO dentro de la transacción (hz:a66e7173:D1): `SELECT … FOR UPDATE`.
-        $queryRaw: jest.fn().mockResolvedValue([{ remainingQuantity: new Decimal(200), status: BatchStatus.ACTIVE }]),
+        $queryRaw: jest.fn().mockResolvedValue([{ currentStock: new Decimal(500) }]), // saldo bajo candado (D14)
       }
       return cb(tx)
     })

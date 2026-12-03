@@ -30,6 +30,7 @@ import { ajustarParejaAlProducto } from '../commerce-channels/shopify/shopify.st
 import { productGroupInclude, withVariantFields } from '../product-variants/variantPayload'
 import { assertLooseProductForModifiers, assertNoGroupOwnedChanges } from '../product-variants/groupOwnedFields'
 import { groupOwnedFieldError, isGroupWriterViolation } from '../product-variants/variantErrors'
+import { exigirGrupoVendible } from '../menus/minimoDelGrupo'
 
 export interface CreateProductDto {
   name: string
@@ -632,6 +633,8 @@ export async function createProduct(venueId: string, productData: CreateProductD
           // negocio `FOR NO KEY UPDATE`: un borrado en curso termina antes. No tomar aquí `FOR SHARE`: subir el candado es deadlock.
           const vivos = await tx.modifierGroup.count({ where: { id: { in: modifierGroupIds }, venueId, active: true } })
           if (vivos !== new Set(modifierGroupIds).size) throw new AppError('Grupo de modificadores no encontrado', 404)
+          // hz:5fad4f26:D10 (Codex r1 #2): un grupo que la caja ya no puede cumplir no se liga al producto nuevo (en orden: candados).
+          for (const id of [...new Set(modifierGroupIds)].sort()) await exigirGrupoVendible(tx, id)
         }
         const maxOrder = await tx.product.findFirst({
           where: { venueId },
@@ -996,6 +999,10 @@ export async function updateProduct(
     if (modifierGroupIds?.length) {
       const vivos = await tx.modifierGroup.count({ where: { id: { in: modifierGroupIds }, venueId, active: true } })
       if (vivos !== new Set(modifierGroupIds).size) throw new AppError(GRUPO_DE_MODIFICADORES_YA_NO_EXISTE, 400)
+      // hz:5fad4f26:D10 (Codex r1 #2): sólo los grupos NUEVOS en este producto tienen que poderse vender; lo que ya tenía se conserva.
+      const ya = await tx.productModifierGroup.findMany({ where: { productId }, select: { groupId: true }, take: 500 })
+      const tenia = new Set((ya ?? []).map(v => v.groupId))
+      for (const id of [...new Set(modifierGroupIds)].filter(id => !tenia.has(id)).sort()) await exigirGrupoVendible(tx, id)
     }
     await assertLegacyProductReferencesForVenue(tx, {
       venueId,

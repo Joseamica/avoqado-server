@@ -15,6 +15,7 @@ import prisma from '@/utils/prismaClient'
 import { withSerializableRetry } from '@/utils/serializableRetry'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
+import { pagarDeudaAlEntrar } from '@/services/dashboard/fifoBatch.service'
 import { destinoDeLoDevuelto } from '@/services/inventory/destinoDeLoDevuelto'
 import {
   allocateDispatchFIFO,
@@ -637,7 +638,8 @@ export async function receiveInterVenueTransfer(
         const destinationRawMaterial = await lockRawMaterial(tx, item.destinationRawMaterialId, destinationVenueId)
         const previousMaterialStock = new Decimal(destinationRawMaterial.currentStock)
         let stock = previousMaterialStock
-        let receiptValue = new Decimal(0)
+        // D14: el valor de lo recibido que QUEDÓ disponible (lo que pagó la deuda de un saldo negativo ya salió en una venta).
+        let valorQueQueda = new Decimal(0)
         let latestCostPerUnit = new Decimal(destinationRawMaterial.costPerUnit)
 
         for (const receiptLine of receiptLines) {
@@ -647,49 +649,62 @@ export async function receiveInterVenueTransfer(
           let destinationBatchId = allocation.destinationBatchId
           // Lote destino RETENIDO o CADUCADO (hz:a66e7173:D2): lo recibido se queda con él, fuera de la venta.
           let fueraDeLaVenta: { batchNumber: string; estado: 'retenido' | 'caducado' } | null = null
+          // 🔴 Sólo revive un lote ACTIVE o AGOTADO vigente. Uno RETENIDO o CADUCADO entre la 1.ª y la 2.ª recepción salió del
+          // disponible a propósito: ponerlo ACTIVE regresaba a la venta todo lo retenido. Lo que llega es del mismo lote de origen
+          // (misma caducidad): se suma a él y se queda fuera hasta que alguien lo libere. Un lote AGOTADO con la fecha vencida
+          // queda CADUCADO (el cron no lo vería). El estado se leyó con el lote ya bloqueado arriba.
+          const lote = destinationBatchId ? estadoDelLoteDestino.get(destinationBatchId) : undefined
+          const destino = lote ? destinoDeLoDevuelto(lote) : 'A_LA_VENTA'
 
-          if (destinationBatchId) {
-            // 🔴 Sólo revive un lote ACTIVE o AGOTADO vigente. Uno RETENIDO o CADUCADO entre la 1.ª y la 2.ª
-            // recepción salió del disponible a propósito: ponerlo ACTIVE regresaba a la venta todo lo retenido.
-            // Lo que llega es del mismo lote de origen (misma caducidad): se suma a él y se queda fuera hasta que
-            // alguien lo libere. Un lote AGOTADO con la fecha vencida queda CADUCADO (el cron no lo vería).
-            const lote = estadoDelLoteDestino.get(destinationBatchId)
-            const destino = lote ? destinoDeLoDevuelto(lote) : 'A_LA_VENTA'
+          if (destinationBatchId && destino !== 'A_LA_VENTA') {
+            // Fuera de la venta: no sube el disponible ni paga la deuda de un saldo negativo (lo retenido no se puede vender).
             await tx.stockBatch.update({
               where: { id: destinationBatchId },
               data: {
                 initialQuantity: { increment: receiptLine.quantity },
                 remainingQuantity: { increment: receiptLine.quantity },
-                ...(destino === 'A_LA_VENTA'
-                  ? { status: BatchStatus.ACTIVE, depletedAt: null }
-                  : destino === 'CADUCA_AHORA'
-                    ? { status: BatchStatus.EXPIRED, depletedAt: null }
-                    : {}),
+                ...(destino === 'CADUCA_AHORA' ? { status: BatchStatus.EXPIRED, depletedAt: null } : {}),
               },
             })
-            if (destino !== 'A_LA_VENTA') {
-              fueraDeLaVenta = {
-                batchNumber: lote!.batchNumber,
-                estado: destino === 'CADUCA_AHORA' || lote!.status === BatchStatus.EXPIRED ? 'caducado' : 'retenido',
-              }
+            fueraDeLaVenta = {
+              batchNumber: lote!.batchNumber,
+              estado: destino === 'CADUCA_AHORA' || lote!.status === BatchStatus.EXPIRED ? 'caducado' : 'retenido',
             }
           } else {
-            const batch = await tx.stockBatch.create({
-              data: {
-                rawMaterialId: item.destinationRawMaterialId,
-                venueId: destinationVenueId,
-                batchNumber: destinationBatchNumber(transfer.number, item.id, allocation.allocationOrder),
-                initialQuantity: receiptLine.quantity,
-                remainingQuantity: receiptLine.quantity,
-                unit: item.unit,
-                costPerUnit: allocation.costPerUnit,
-                receivedDate: new Date(),
-                expirationDate: allocation.expirationDate,
-                status: BatchStatus.ACTIVE,
-              },
-            })
-            destinationBatchId = batch.id
-            await tx.interVenueTransferAllocation.update({ where: { id: allocation.id }, data: { destinationBatchId } })
+            stock = stock.add(receiptLine.quantity)
+            // D14: con el destino en negativo (ventas que restaron sin lote), lo recibido paga primero esa deuda. `previousStock`
+            // es el saldo bajo el candado de `lockRawMaterial`, antes de esta línea; el saldo se sube al final como siempre.
+            const { quedaEnLote, agotado } = pagarDeudaAlEntrar(previousStock, receiptLine.quantity)
+            valorQueQueda = valorQueQueda.add(quedaEnLote.mul(allocation.costPerUnit))
+            if (destinationBatchId) {
+              await tx.stockBatch.update({
+                where: { id: destinationBatchId },
+                data: {
+                  initialQuantity: { increment: receiptLine.quantity },
+                  remainingQuantity: { increment: quedaEnLote },
+                  // Si todo se fue a la deuda, el lote se queda como estaba (agotado sigue agotado).
+                  ...(agotado ? {} : { status: BatchStatus.ACTIVE, depletedAt: null }),
+                },
+              })
+            } else {
+              const batch = await tx.stockBatch.create({
+                data: {
+                  rawMaterialId: item.destinationRawMaterialId,
+                  venueId: destinationVenueId,
+                  batchNumber: destinationBatchNumber(transfer.number, item.id, allocation.allocationOrder),
+                  initialQuantity: receiptLine.quantity,
+                  remainingQuantity: quedaEnLote,
+                  unit: item.unit,
+                  costPerUnit: allocation.costPerUnit,
+                  receivedDate: new Date(),
+                  expirationDate: allocation.expirationDate,
+                  status: agotado ? BatchStatus.DEPLETED : BatchStatus.ACTIVE,
+                  depletedAt: agotado ? new Date() : undefined,
+                },
+              })
+              destinationBatchId = batch.id
+              await tx.interVenueTransferAllocation.update({ where: { id: allocation.id }, data: { destinationBatchId } })
+            }
           }
 
           await tx.interVenueTransferReceiptLine.create({
@@ -719,8 +734,6 @@ export async function receiveInterVenueTransfer(
               },
             })
           } else {
-            stock = stock.add(receiptLine.quantity)
-            receiptValue = receiptValue.add(receiptLine.quantity.mul(allocation.costPerUnit))
             await tx.rawMaterialMovement.create({
               data: {
                 rawMaterialId: item.destinationRawMaterialId,
@@ -740,11 +753,16 @@ export async function receiveInterVenueTransfer(
           }
         }
 
-        const previousInventoryValue = previousMaterialStock.mul(destinationRawMaterial.avgCostPerUnit)
-        // Sin nada disponible (p. ej. todo lo recibido entró a un lote retenido) no hay con qué promediar: el
-        // promedio de un insumo en 0 no describe nada, así que toma el costo de lo que acaba de llegar. Antes
+        // D14: el promedio es el de lo que hay en los lotes. Un saldo negativo antes de recibir no tiene valor (lo recibido que lo
+        // cubrió ya salió en una venta): sin esto, −2 a $10 + 3 a $4 daba un promedio de −$8. Sin saldo positivo y con deuda, el de
+        // antes. Sin nada disponible y sin deuda (todo entró a un lote retenido, D2), el costo de lo que acaba de llegar: antes
         // quedaba en $0 y valuaba en $0 lo retenido al liberarlo (Codex r1 y r2 de D2).
-        const avgCostPerUnit = stock.greaterThan(0) ? previousInventoryValue.add(receiptValue).div(stock) : latestCostPerUnit
+        const previousInventoryValue = Decimal.max(previousMaterialStock, 0).mul(destinationRawMaterial.avgCostPerUnit)
+        const avgCostPerUnit = stock.greaterThan(0)
+          ? previousInventoryValue.add(valorQueQueda).div(stock)
+          : previousMaterialStock.lessThan(0)
+            ? new Decimal(destinationRawMaterial.avgCostPerUnit)
+            : latestCostPerUnit
         await tx.rawMaterial.update({
           where: { id: item.destinationRawMaterialId },
           data: { currentStock: stock, costPerUnit: latestCostPerUnit, avgCostPerUnit },

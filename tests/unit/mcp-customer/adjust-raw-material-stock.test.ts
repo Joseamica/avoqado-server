@@ -107,6 +107,20 @@ describe('adjust_raw_material_stock — stock and confirmation', () => {
     expect(data?.change).toMatchObject({ from: 0.3, delta: -0.1, to: 0.2 })
   })
 
+  it('D14: con el insumo en negativo (una venta por receta restó sin insumo), reponer de menos SÍ se previsualiza', async () => {
+    mockFind.mockResolvedValue({ ...ingredient, currentStock: new Decimal(-5) })
+    const { data } = await c.call({ ...args, delta: 2 })
+    expect(data?.requiresConfirmation).toBe(true)
+    expect(data?.change).toMatchObject({ from: -5, delta: 2, to: -3 })
+  })
+
+  it('D14: con el insumo en negativo, quitar sigue rechazado', async () => {
+    mockFind.mockResolvedValue({ ...ingredient, currentStock: new Decimal(-5) })
+    const { data } = await c.call({ ...args, delta: -1 })
+    expect(data?.ok).toBe(false)
+    expect(mockAdjust).not.toHaveBeenCalled()
+  })
+
   it.each([
     ['unidad incompatible', { unit: 'GRAM' }],
     ['unidad compatible pero diferente', { unit: 'MILLILITER' }],

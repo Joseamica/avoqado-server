@@ -3,21 +3,38 @@ import { AuthMethod, Prisma, Session } from '@prisma/client'
 import { invalidateSession } from './sessionCache'
 import socketManager from '@/communication/sockets/managers/socketManager'
 
+/** hz:5e806e4b:D7 · el motivo con que el relevo por PIN (`switchUserByPin`) cierra la sesión de quien sale. */
+export const MOTIVO_RELEVO = 'switch_user'
+
+/**
+ * hz:5e806e4b:D7 (B′) · el `code` del 401 de una sesión cerrada: `SESSION_SWITCHED_USER` sólo si la cerró un relevo, para
+ * que la app nueva no saque a nadie a «Iniciar sesión» por las consultas tardías de quien salió. Cualquier otro motivo
+ * (sacar el aparato, salir, contraseña, baja) ⇒ `SESSION_CLOSED` (hz:4e87da3e:D5). Lo usan el middleware y la renovación móvil.
+ */
+export function codigoDeSesionCerrada(motivo: string | null | undefined): string {
+  // hz:4e87da3e:D5: cualquier otro motivo (o ninguno) también lleva su marca, `SESSION_CLOSED`: la hoja de «Cambiar usuario» ya no
+  // confunde «sacaron la tablet desde el panel» con «PIN incorrecto». Las apps viejas ignoran el campo.
+  return motivo === MOTIVO_RELEVO ? 'SESSION_SWITCHED_USER' : 'SESSION_CLOSED'
+}
+
 /**
  * Crea una Session — el registro cuyo `id` viaja como claim `sid` dentro del JWT (ver
  * `src/jwt.service.ts`). Revocar esta fila es lo que hace que "cerrar sesión" signifique algo:
  * un token firmado y sin expirar deja de ser válido en cuanto su `sid` apunta a una Session
- * revocada (`isSessionAlive` abajo).
+ * revocada (`estadoDeSesion` abajo).
  */
-export async function createSession(input: {
-  staffId: string
-  venueId: string
-  deviceId?: string | null
-  authMethod: AuthMethod
-  parentSessionId?: string | null
-  strongAuthAt?: Date | null
-}): Promise<Session> {
-  return prisma.session.create({
+export async function createSession(
+  input: {
+    staffId: string
+    venueId: string
+    deviceId?: string | null
+    authMethod: AuthMethod
+    parentSessionId?: string | null
+    strongAuthAt?: Date | null
+  },
+  client: Prisma.TransactionClient = prisma,
+): Promise<Session> {
+  return client.session.create({
     data: {
       staffId: input.staffId,
       venueId: input.venueId,
@@ -59,6 +76,14 @@ export async function revokeSession(sessionId: string, reason: string, client: P
   return result.count
 }
 
+/**
+ * hz:4e87da3e:D6 · candado por aparato (`pg_advisory_xact_lock`, se suelta al terminar la transacción; no usamos Redis). Lo
+ * toman «Sacar aparato» y el relevo por PIN (cerrar a quien sale + crear a quien entra): uno espera al otro.
+ */
+export async function tomarCandadoDelAparato(tx: Prisma.TransactionClient, deviceId: string): Promise<void> {
+  await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`sesiones-del-aparato:${deviceId}`}))::text`
+}
+
 /** Revoca todas las sesiones vivas de una persona (ej. tras cambiar su contraseña). Devuelve cuántas cerró. */
 export async function revokeAllSessionsForStaff(staffId: string, reason: string): Promise<number> {
   const result = await prisma.session.updateMany({
@@ -83,35 +108,55 @@ export async function revokeAllSessionsForStaff(staffId: string, reason: string)
  * La caché se invalida DESPUÉS de escribir en la base y sesión por sesión: sin eso el token sigue
  * sirviendo hasta 60 s, que es justo lo que se midió en vivo con el cambio de usuario. Una tablet
  * robada que sigue cobrando un minuto no es una tablet sacada.
+ *
+ * 🔴 hz:5e806e4b:D7 · se publican SÓLO las que cerró ESTA llamada, las que devuelve su propio UPDATE. Leer las vivas
+ * ANTES publicaba también una que un relevo cerró en medio: su lápida diría «device_removed» y el SERVIDOR dejaría de
+ * decir «fue un relevo».
  */
 export async function revokeSessionsForDevice(input: { venueId: string; deviceId: string; reason: string }): Promise<number> {
   const deviceId = input.deviceId?.trim()
   if (!deviceId) return 0
 
-  const vivas = await prisma.session.findMany({
-    where: { venueId: input.venueId, deviceId, revokedAt: null },
-    select: { id: true },
+  // El mismo UPDATE devuelve qué filas cerró (Codex código r1 #1): una segunda lectura podía fallar después del commit
+  // y dejar la llave «viva» en la caché hasta 60 s. Son las vivas de UN aparato: unas cuantas (cada relevo cierra la anterior).
+  // hz:4e87da3e:D6: con el candado del aparato, el mismo que toma el relevo por PIN entre cerrar la sesión de quien sale y crear
+  // la de quien entra; sin él, «Sacar aparato» justo en medio no encontraba nada vivo y la sesión nueva nacía viva.
+  const cerradas = await prisma.$transaction(async tx => {
+    await tomarCandadoDelAparato(tx, deviceId)
+    return tx.session.updateManyAndReturn({
+      where: { venueId: input.venueId, deviceId, revokedAt: null },
+      data: { revokedAt: new Date(), revokedReason: input.reason },
+      select: { id: true },
+    })
   })
-  if (vivas.length === 0) return 0
-
-  const result = await prisma.session.updateMany({
-    where: { venueId: input.venueId, deviceId, revokedAt: null },
-    data: { revokedAt: new Date(), revokedReason: input.reason },
-  })
+  if (cerradas.length === 0) return 0
 
   // Best-effort y después del commit, como el resto de los revocadores de la casa. El socket
   // también: cortar el acceso HTTP y dejar la conexión abierta significaría que la tablet que
   // acabas de sacar sigue recibiendo los eventos del negocio en tiempo real.
-  for (const s of vivas) {
-    await invalidateSession(s.id)
+  for (const s of cerradas) {
+    await invalidateSession(s.id, input.reason)
     socketManager.disconnectBySession(s.id)
   }
 
-  return result.count
+  return cerradas.length
 }
 
-/** Una sesión inexistente nunca cuenta como viva — mismo resultado que una ya revocada. */
-export async function isSessionAlive(sessionId: string): Promise<boolean> {
-  const session = await prisma.session.findUnique({ where: { id: sessionId }, select: { revokedAt: true } })
-  return session !== null && session.revokedAt === null
+/**
+ * hz:5e806e4b:D7 · con qué motivo quedó cerrada una sesión (`null` si sigue viva o no existe). Para quien perdió el cierre contra
+ * otro (su `revokeSession` dio 0) y aun así debe publicar la lápida y decir el motivo verdadero, dentro de su transacción.
+ */
+export async function motivoDelCierre(sessionId: string, client: Prisma.TransactionClient = prisma): Promise<string | null> {
+  const s = await client.session.findUnique({ where: { id: sessionId }, select: { revokedReason: true } })
+  return s?.revokedReason ?? null
+}
+
+/**
+ * ¿Sigue viva, y si no, por qué se cerró? Una sola lectura (hz:5e806e4b:D7: el motivo viaja en la MISMA consulta).
+ * Una sesión inexistente nunca cuenta como viva — mismo resultado que una ya revocada, sin motivo.
+ */
+export async function estadoDeSesion(sessionId: string): Promise<{ viva: boolean; motivo: string | null }> {
+  const session = await prisma.session.findUnique({ where: { id: sessionId }, select: { revokedAt: true, revokedReason: true } })
+  if (!session) return { viva: false, motivo: null }
+  return { viva: session.revokedAt === null, motivo: session.revokedAt === null ? null : (session.revokedReason ?? null) }
 }

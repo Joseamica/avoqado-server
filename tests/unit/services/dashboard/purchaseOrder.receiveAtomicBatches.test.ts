@@ -18,13 +18,13 @@ import { Unit, RawMaterialMovementType } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
 import { prismaMock } from '../../../__helpers__/setup'
 import { receivePurchaseOrder } from '../../../../src/services/dashboard/purchaseOrder.service'
-import { createStockBatch } from '../../../../src/services/dashboard/fifoBatch.service'
+import { crearLoteEnTx } from '../../../../src/services/dashboard/fifoBatch.service'
 
 jest.mock('../../../../src/services/dashboard/fifoBatch.service', () => {
   const actual = jest.requireActual('../../../../src/services/dashboard/fifoBatch.service')
   return {
     ...actual,
-    createStockBatch: jest.fn(),
+    crearLoteEnTx: jest.fn(),
   }
 })
 
@@ -80,7 +80,7 @@ describe('receivePurchaseOrder — lotes dentro de la transacción', () => {
       { id: 'poi-1', receiveStatus: 'RECEIVED', quantityOrdered: new Decimal(500), quantityReceived: new Decimal(50) },
     ])
     prismaMock.rawMaterialMovement.create.mockResolvedValue({})
-    ;(createStockBatch as jest.Mock).mockResolvedValue({
+    ;(crearLoteEnTx as jest.Mock).mockResolvedValue({
       id: 'batch-1',
       batchNumber: 'BATCH-20260813-001',
       costPerUnit: new Decimal('0.02'),
@@ -103,7 +103,7 @@ describe('receivePurchaseOrder — lotes dentro de la transacción', () => {
     } as any)
 
     await expect(receive()).rejects.toMatchObject({ statusCode: 409 })
-    expect(createStockBatch).not.toHaveBeenCalled()
+    expect(crearLoteEnTx).not.toHaveBeenCalled()
     expect(prismaMock.rawMaterial.update).not.toHaveBeenCalled()
     // El candado de la orden va antes de la relectura.
     const candado = prismaMock.$queryRaw.mock.invocationCallOrder[0]
@@ -111,17 +111,45 @@ describe('receivePurchaseOrder — lotes dentro de la transacción', () => {
     expect(candado).toBeLessThan(relectura)
   })
 
-  it('createStockBatch corre con el cliente tx y skipAudit (nunca fuera de la transacción)', async () => {
+  it('🔴 calcula el estado de la orden DENTRO de la transacción, con la orden bloqueada (Codex r4 #2, hz:a66e7173:D1)', async () => {
+    // Después del commit, un «Dañado» guardado en medio quedaba pisado por un estado calculado con una lectura vieja.
+    let dentroDeLaTx = false
+    prismaMock.$transaction.mockImplementation(async (arg: any) => {
+      dentroDeLaTx = true
+      try {
+        return await arg(prismaMock)
+      } finally {
+        dentroDeLaTx = false
+      }
+    })
+    prismaMock.rawMaterial.update.mockResolvedValue({ ...mockRawMaterial(), currentStock: new Decimal(150) })
+    prismaMock.purchaseOrder.findUnique.mockResolvedValue({
+      ...mockOrder(),
+      receivedBy: STAFF_ID,
+      items: [{ ...mockOrder().items[0], receiveStatus: 'RECEIVED' }],
+    } as any)
+    const estadoEscritoDentro: boolean[] = []
+    prismaMock.purchaseOrder.update.mockImplementation((async ({ data }: any) => {
+      if (data.status) estadoEscritoDentro.push(dentroDeLaTx)
+      return {}
+    }) as any)
+
+    await receive()
+
+    expect(estadoEscritoDentro).toEqual([true])
+  })
+
+  it('el lote se crea con el cliente tx y sin bitácora adentro (nunca fuera de la transacción)', async () => {
     // Con el increment atómico el update devuelve el saldo YA resuelto.
     prismaMock.rawMaterial.update.mockResolvedValue({ ...mockRawMaterial(), currentStock: new Decimal(150) })
 
     await receive()
 
-    const call = (createStockBatch as jest.Mock).mock.calls[0]
-    // 5º argumento = cliente de transacción (en el mock, prismaMock hace de tx).
-    expect(call[4]).toBe(prismaMock)
-    // 6º argumento = skipAudit: el caller audita DESPUÉS del commit.
-    expect(call[5]).toEqual({ skipAudit: true })
+    const call = (crearLoteEnTx as jest.Mock).mock.calls[0]
+    // 4º argumento = cliente de transacción (en el mock, prismaMock hace de tx). `crearLoteEnTx` no escribe la bitácora: el
+    // caller la escribe DESPUÉS del commit, y un intento repetido por bloqueo mutuo no deja un asiento fantasma (D1).
+    expect(call[3]).toBe(prismaMock)
+    expect(call).toHaveLength(4)
   })
 
   it('el kardex deriva previousStock/newStock del increment atómico, no de la lectura inicial', async () => {
@@ -154,8 +182,21 @@ describe('receivePurchaseOrder — lotes dentro de la transacción', () => {
       STAFF_ID,
     )
 
-    const datos = (createStockBatch as jest.Mock).mock.calls[0][2]
+    const datos = (crearLoteEnTx as jest.Mock).mock.calls[0][2]
     expect(datos.expirationDate.toISOString()).toBe('2026-11-06T18:00:00.000Z')
+  })
+
+  // D14: el lote (`crearLoteEnTx`) toma el candado del insumo (para pagar la deuda de un saldo negativo con el saldo real). La
+  // re-recepción por renglón bloquea renglón → insumo; aquí tiene que ser el mismo orden, o dos recepciones del mismo
+  // renglón al mismo tiempo podrían trabarse una a la otra.
+  it('actualiza el renglón ANTES de crear el lote (mismo orden de candados renglón → insumo que la re-recepción)', async () => {
+    prismaMock.rawMaterial.update.mockResolvedValue({ ...mockRawMaterial(), currentStock: new Decimal(150) })
+
+    await receive()
+
+    const renglon = prismaMock.purchaseOrderItem.update.mock.invocationCallOrder[0]
+    const lote = (crearLoteEnTx as jest.Mock).mock.invocationCallOrder[0]
+    expect(renglon).toBeLessThan(lote)
   })
 
   it('el saldo se escribe con { increment }, nunca como valor absoluto', async () => {

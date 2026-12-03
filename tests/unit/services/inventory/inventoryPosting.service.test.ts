@@ -414,9 +414,14 @@ describe('applySalePosting', () => {
     expect(first?.issues).toHaveLength(1)
     expect(finalStateCall()?.data).toMatchObject({ status: 'PARTIAL_FAILED' })
     // El FAILED va cercado al reclamo (hz:a66e7173:D1): si la venta se canceló en medio (vale y renglón SKIPPED), un FAILED
-    // tardío no deja el renglón «por reintentar» bajo un vale que ya nadie toma.
+    // tardío no deja el renglón «por reintentar» bajo un vale que ya nadie toma. El renglón también debe seguir pendiente (Codex r3
+    // #5): Postgres relee el renglón ya SKIPPED al desbloquearse, pero el vale padre con la foto del inicio del UPDATE.
     expect(prismaMock.inventoryPostingLine.updateMany).toHaveBeenCalledWith({
-      where: { id: 'line-2', posting: expect.objectContaining({ id: 'post-1', status: 'APPLYING', updatedAt: expect.any(Date) }) },
+      where: {
+        id: 'line-2',
+        status: { in: ['PENDING', 'FAILED'] },
+        posting: expect.objectContaining({ id: 'post-1', status: 'APPLYING', updatedAt: expect.any(Date) }),
+      },
       data: { status: 'FAILED', reason: 'deadlock' },
     })
 
@@ -532,7 +537,7 @@ describe('applySalePosting', () => {
     // Cercado al reclamo (hz:a66e7173:D1): una venta cancelada en medio no lo pisa.
     expect(prismaMock.inventoryPostingLine.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: 'line-1', posting: expect.objectContaining({ status: 'APPLYING' }) },
+        where: { id: 'line-1', status: { in: ['PENDING', 'FAILED'] }, posting: expect.objectContaining({ status: 'APPLYING' }) },
         data: expect.objectContaining({ status: 'FAILED', reason: 'PARTIAL_EFFECTS_MANUAL_RECONCILE' }),
       }),
     )

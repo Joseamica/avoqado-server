@@ -17,12 +17,16 @@ jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {
     purchaseOrder: { findUnique: jest.fn(), findFirst: jest.fn(), update: jest.fn() },
+    $queryRaw: jest.fn(),
+    $transaction: jest.fn(),
   },
 }))
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
 
 const mockedPrisma = prisma as unknown as {
   purchaseOrder: { findUnique: jest.Mock; findFirst: jest.Mock; update: jest.Mock }
+  $queryRaw: jest.Mock
+  $transaction: jest.Mock
 }
 
 const VENUE = 'venue-1'
@@ -47,6 +51,27 @@ beforeEach(() => {
   jest.clearAllMocks()
   mockedPrisma.purchaseOrder.findFirst.mockResolvedValue({ id: PO, venueId: VENUE })
   mockedPrisma.purchaseOrder.update.mockResolvedValue({})
+  mockedPrisma.$queryRaw.mockResolvedValue([])
+  // La transacción usa los mismos dobles: estas pruebas miran QUÉ se escribe; la de abajo, que se escribe con la orden bloqueada.
+  mockedPrisma.$transaction.mockImplementation(async (cb: (tx: any) => Promise<any>) =>
+    cb({ purchaseOrder: mockedPrisma.purchaseOrder, $queryRaw: mockedPrisma.$queryRaw }),
+  )
+})
+
+describe('el recálculo manual corre con la orden bloqueada (Codex r4 #2, hz:a66e7173:D1)', () => {
+  it('🔴 bloquea la orden ANTES de leer sus renglones, y lee y escribe dentro de esa transacción', async () => {
+    mockedPrisma.purchaseOrder.findUnique.mockResolvedValue(orden())
+
+    await recalculatePurchaseOrderStatus(VENUE, PO, STAFF)
+
+    expect(mockedPrisma.$transaction).toHaveBeenCalledTimes(1)
+    expect(mockedPrisma.$queryRaw.mock.calls[0][0].strings.join('?')).toMatch(/FROM "PurchaseOrder"[\s\S]*FOR UPDATE/)
+    // La primera lectura (fuera) sólo comprueba que la orden es del negocio; la que decide el estado es la segunda, ya con el candado.
+    const lecturas = mockedPrisma.purchaseOrder.findUnique.mock.invocationCallOrder
+    expect(lecturas).toHaveLength(2)
+    expect(mockedPrisma.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(lecturas[1])
+    expect(mockedPrisma.$queryRaw.mock.invocationCallOrder[0]).toBeGreaterThan(lecturas[0])
+  })
 })
 
 describe('al cerrar la recepción se sella quién recibió', () => {

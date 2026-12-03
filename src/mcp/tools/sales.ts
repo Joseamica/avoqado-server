@@ -8,7 +8,7 @@ import { zonaDelCalculo } from '@/utils/sanitizeTimezone'
 import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
 import { text } from '../respond'
-import { getVenueChartData } from '../chartData'
+import { getVenueCategoryMix, getVenueChartData } from '../chartData'
 import { dondeHoraRealEntre } from '@/services/shared/horaRealDelAparato'
 import {
   aggregateGiftCardLoads,
@@ -19,6 +19,14 @@ import {
 } from '@/services/legacy/mergedPayments.service'
 import { WHERE_CUENTA_DE_TARJETAS_PAGADA, WHERE_ORDEN_DE_TARJETAS, WHERE_ORDEN_SIN_TARJETAS } from '@/services/giftCards/giftCardMarks'
 import { planGateMessage } from '../planGate'
+import {
+  areaDeLaCategoria,
+  areasParaReporte,
+  etiquetaDeSinCategoria,
+  totalesPorArea,
+  type TotalDeArea,
+} from '@/services/menus/areaDeReportes'
+import { SIN_CATEGORIA_DEL_MIX } from '@/services/dashboard/generalStats.dashboard.service'
 import {
   computeSettlementProjection,
   getSalesSummary,
@@ -137,6 +145,8 @@ export interface CategoryMixRow {
   revenue: number
   quantity: number
   percentage: number
+  /** Área de reportes de la categoría (hz:5fad4f26:D1). Sólo viene si el negocio usa áreas; `null` = sin área. */
+  reportArea?: string | null
 }
 
 /** Top categories by revenue (desc), rounded. The service already sorts; we re-sort defensively. */
@@ -144,7 +154,44 @@ export function rankCategories(rows: CategoryMixRow[], limit = 20): CategoryMixR
   return [...rows]
     .sort((a, b) => b.revenue - a.revenue)
     .slice(0, limit)
-    .map(c => ({ category: c.category, revenue: round2(c.revenue), quantity: c.quantity, percentage: round2(c.percentage) }))
+    .map(c => ({
+      category: c.category,
+      revenue: round2(c.revenue),
+      quantity: c.quantity,
+      percentage: round2(c.percentage),
+      ...(c.reportArea !== undefined ? { reportArea: c.reportArea } : {}),
+    }))
+}
+
+/** Un renglón del mix con el DATO de su categoría: `null` = ventas sin categoría. */
+export type FilaDelMix = Omit<CategoryMixRow, 'category' | 'reportArea'> & { category: string | null }
+
+/**
+ * El mix con el área de reportes de cada categoría y el total por área (hz:5fad4f26:D1). Los totales por área salen de TODAS
+ * las categorías, no sólo de las `limit` listadas.
+ *
+ * El área se liga por el DATO de la categoría y la etiqueta «Sin categoría» se pone al final: las ventas sin categoría nunca
+ * reciben área, y una categoría real que se llame así conserva la suya. Si las dos salen en el mix, las ventas sin categoría se
+ * enseñan como «Ventas sin categoría», para que no haya dos renglones iguales. Sin áreas (mapa vacío) no agrega ningún campo.
+ */
+export function mixConAreas(
+  rows: FilaDelMix[],
+  areas: ReadonlyMap<string, string>,
+  limit = 20,
+): { categories: CategoryMixRow[]; reportAreas?: TotalDeArea[] } {
+  const sinCategoria = etiquetaDeSinCategoria(
+    SIN_CATEGORIA_DEL_MIX,
+    rows.map(r => r.category),
+  )
+  const conEtiqueta = (r: FilaDelMix): CategoryMixRow => ({ ...r, category: r.category ?? sinCategoria })
+  if (areas.size === 0) return { categories: rankCategories(rows.map(conEtiqueta), limit) }
+  return {
+    categories: rankCategories(
+      rows.map(r => ({ ...conEtiqueta(r), reportArea: areaDeLaCategoria(areas, r.category) })),
+      limit,
+    ),
+    reportAreas: totalesPorArea(rows, areas).map(a => ({ ...a, revenue: round2(a.revenue), percentage: round2(a.percentage) })),
+  }
 }
 
 export interface AnalyticsPaymentRow {
@@ -570,7 +617,7 @@ export function registerSalesTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'category_mix',
-    'Sales mix by menu category in a venue you can access, over a date range (default last 7 days): revenue, units, and % of revenue per category, ranked by revenue. Answers "¿qué categorías venden más?". Pass venueId; optionally fromDate/toDate (YYYY-MM-DD) and a limit.',
+    'Sales mix by menu category in a venue you can access, over a date range (default last 7 days): revenue, units, and % of revenue per category, ranked by revenue. Answers "¿qué categorías venden más?". When the venue uses reporting areas (an optional label on a category that groups several categories into one total, e.g. "Panadería"), each category also returns its `reportArea` (null = no area) and `reportAreas` returns the total per area over ALL categories of the period (revenue, units, % of revenue, number of categories; the last entry with reportArea null is the categories without an area) — it answers "¿cuánto vendió Panadería?". Pass venueId; optionally fromDate/toDate (YYYY-MM-DD) and a limit.',
     {
       venueId: z.string().describe('Venue to analyze (must be in your scope)'),
       fromDate: z.string().optional().describe('Start date YYYY-MM-DD (default: 7 days ago)'),
@@ -582,9 +629,20 @@ export function registerSalesTools(server: McpServer, scope: McpScope) {
       guard.requirePermission('analytics:read', venueId) // read gate — mirror the dashboard's advanced-reports permission
       const gate = await planGateMessage(venueId, 'ADVANCED_REPORTS', 'Los reportes avanzados') // PRO tier
       if (gate) return text({ ok: false, planRequired: true, error: gate })
-      const rows = (await getVenueChartData(venueId, 'category-mix', { fromDate, toDate })) as CategoryMixRow[]
-      const categories = rankCategories(rows, limit ?? 20)
-      return text({ venueId, count: categories.length, categories })
+      // Las áreas son un añadido: si su lectura falla, el mix sale como siempre (sin áreas) en vez de perder la respuesta.
+      const areas = await areasParaReporte(venueId, 'category_mix')
+      // Un negocio sin áreas recibe lo de siempre, del mismo query de la gráfica. Con áreas el mix se pide con el DATO de la
+      // categoría, para ligar cada renglón con la suya (las ventas sin categoría, con ninguna).
+      if (!areas || areas.size === 0) {
+        const top = rankCategories(
+          (await getVenueChartData(venueId, 'category-mix', { fromDate, toDate })) as CategoryMixRow[],
+          limit ?? 20,
+        )
+        return text({ venueId, count: top.length, categories: top })
+      }
+      const rows = await getVenueCategoryMix(venueId, { fromDate, toDate })
+      const { categories, reportAreas } = mixConAreas(rows, areas, limit ?? 20)
+      return text({ venueId, count: categories.length, categories, ...(reportAreas ? { reportAreas } : {}) })
     },
   )
 

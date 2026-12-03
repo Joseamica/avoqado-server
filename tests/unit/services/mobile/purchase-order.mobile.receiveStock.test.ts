@@ -16,6 +16,7 @@ import { receiveStock } from '@/services/mobile/purchase-order.mobile.service'
 import { BadRequestError } from '@/errors/AppError'
 import { Decimal } from '@prisma/client/runtime/library'
 import { PurchaseOrderItemStatus, RawMaterialMovementType } from '@prisma/client'
+import { logAction } from '@/services/dashboard/activity-log.service'
 
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
@@ -91,16 +92,17 @@ function makePo(items: any[], status = 'CONFIRMED') {
   }
 }
 
-function wireTransaction() {
+function wireTransaction(overrides: Record<string, unknown> = {}) {
   mockedPrisma.$transaction.mockImplementation(async (cb: (tx: any) => Promise<any>) => {
     const tx = {
-      // Los candados de la recepción (orden, lotes del renglón, insumo) son `SELECT … FOR UPDATE`: aquí no devuelven nada.
-      $queryRaw: jest.fn().mockResolvedValue([]),
-      purchaseOrder: mockedPrisma.purchaseOrder,
+      ...overrides,
+      purchaseOrder: overrides.purchaseOrder ?? mockedPrisma.purchaseOrder,
       purchaseOrderItem: mockedPrisma.purchaseOrderItem,
       rawMaterial: mockedPrisma.rawMaterial,
       stockBatch: mockedPrisma.stockBatch,
       rawMaterialMovement: mockedPrisma.rawMaterialMovement,
+      // D14: la entrada lee el saldo del insumo bajo candado (FOR UPDATE) antes de subirlo.
+      $queryRaw: jest.fn().mockResolvedValue([{ currentStock: new Decimal(1000) }]),
     }
     return cb(tx)
   })
@@ -170,6 +172,53 @@ describe('receiveStock (mobile) — invariante FIFO y conversión de unidades', 
     expect(mockedPrisma.stockBatch.create).not.toHaveBeenCalled()
     expect(mockedPrisma.rawMaterial.update).not.toHaveBeenCalled()
     expect(mockedPrisma.rawMaterialMovement.create).not.toHaveBeenCalled()
+  })
+
+  // Codex D14 r6: la bitácora se escribe al CONFIRMAR toda la recepción. Si un renglón posterior la rechaza, se deshace
+  // completa y no puede quedar «Artículo de la orden recibido» del renglón anterior.
+  it('🔴 un renglón posterior rechazado no deja en la bitácora el renglón anterior', async () => {
+    const harina = makeItem()
+    const azucar = makeItem({ id: 'item-2', quantityReceived: new Decimal(4) }) // otra encargada ya recibió 4 de 5
+    mockedPrisma.purchaseOrder.findFirst.mockResolvedValue(makePo([harina, azucar]))
+
+    await expect(
+      receiveStock(
+        PO_ID,
+        VENUE_ID,
+        [
+          { itemId: ITEM_ID, receivedQuantity: 5 },
+          { itemId: 'item-2', receivedQuantity: 2 },
+        ],
+        'staff-1',
+      ),
+    ).rejects.toThrow(BadRequestError)
+
+    expect(mockedPrisma.rawMaterial.update).toHaveBeenCalledTimes(1) // la harina sí se aplicó dentro de la tx deshecha
+    expect(logAction).not.toHaveBeenCalled()
+  })
+
+  it('la recepción confirmada deja su asiento en la bitácora', async () => {
+    await receiveStock(PO_ID, VENUE_ID, [{ itemId: ITEM_ID, receivedQuantity: 5 }], 'staff-1')
+
+    expect(logAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'PURCHASE_ORDER_ITEM_RECEIVED' }))
+  })
+
+  it('🔴 calcula el estado de la orden DENTRO de la transacción, con la orden bloqueada (Codex r4 #2, hz:a66e7173:D1)', async () => {
+    // La orden de la transacción es otro doble: lo que se escribe ahí queda bajo el candado; lo que se escribe con `prisma` va
+    // después del commit, donde un «Dañado» guardado en medio quedaba pisado con «Recibida».
+    const ordenEnLaTx = {
+      findFirst: jest
+        .fn()
+        .mockResolvedValueOnce({ status: 'CONFIRMED' })
+        .mockResolvedValueOnce(makePo([makeItem({ quantityReceived: new Decimal(5) })])),
+      update: jest.fn().mockResolvedValue({}),
+    }
+    wireTransaction({ purchaseOrder: ordenEnLaTx })
+
+    await receiveStock(PO_ID, VENUE_ID, [{ itemId: ITEM_ID, receivedQuantity: 5 }], 'staff-1')
+
+    expect(ordenEnLaTx.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: 'RECEIVED' }) }))
+    expect(mockedPrisma.purchaseOrder.update).not.toHaveBeenCalled()
   })
 
   it('procesa la recepción dentro de una transacción (batch + stock + movimiento atómicos)', async () => {

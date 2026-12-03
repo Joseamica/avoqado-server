@@ -16,6 +16,7 @@ keywords:
   - movimientos de inventario
   - existencias
   - cuánto tengo
+  - inventario en negativo
 ---
 
 ## Antes de empezar
@@ -33,3 +34,4 @@ El inventario es para los negocios que tienen incluida la función de inventario
 
 - En *Historial*, el filtro *Fecha* filtra los movimientos de la página que tienes abierta, no todo el historial: para buscar un artículo, usa la lupa.
 - Los conteos se hacen en el POS: en el panel se revisan.
+- Un ingrediente en negativo quiere decir que se vendió más de lo registrado: la venta lo descuenta igual. Registra la compra o haz un conteo, y lo que entre cubre primero lo que faltaba.
