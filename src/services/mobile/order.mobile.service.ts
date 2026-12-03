@@ -8512,10 +8512,11 @@ function descuentoEsperadoDelPremio(
 ): number | undefined {
   // Ronda 2 de Codex r1: una venta sin red que se reproduce YA OCURRIÓ (la cajera cobró con el premio descontado): como el 409 de precio
   // cambiado, nunca recibe este rechazo. Se canjea por el monto del SERVIDOR y la diferencia queda en `STAMP_REWARD_NOT_AS_CHARGED`.
-  // ponytail: «réplica» = `isOfflineReplay` + `createdAtLocal` anterior a la llegada (Codex r2 · R3), lo que mandan todas las colas que
-  // crean venta (ANDROID desde la reserva del efectivo, TPV `PedidoParaMobile`, iOS «Pagar después»). No prueba la procedencia: no hay
-  // firma del aparato. Una caja AUTENTICADA del mismo negocio que finge la cola con una hora pasada sigue saltándose esta guarda (el
-  // servidor canjea SU monto y deja el rastro). Cerrarlo pide que la cola de las apps firme lo capturado.
+  // ponytail: «réplica» = `isOfflineReplay` + `createdAtLocal` anterior a la llegada, con 5 min de tolerancia para un reloj adelantado
+  // (Codex r2 · R3 y r3 · R3b), lo que mandan todas las colas que crean venta (ANDROID desde la reserva del efectivo, TPV
+  // `PedidoParaMobile`, iOS «Pagar después»). No prueba la procedencia: no hay firma del aparato. Una caja AUTENTICADA del mismo negocio
+  // que finge la cola con una hora pasada sigue saltándose esta guarda (el servidor canjea SU monto y deja el rastro). Un reloj adelantado
+  // más de 5 min respecto a su demora la pierde (el premio no se aplica si su esperado difiere). Cerrarlo pide que la cola firme lo capturado.
   if (esReplaySinRed) return undefined
   return calculo === 'PARTES' && typeof expectedDiscountCents === 'number' && expectedDiscountCents >= 0
     ? expectedDiscountCents / 100

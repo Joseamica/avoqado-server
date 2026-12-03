@@ -1,6 +1,7 @@
 import {
   MARGEN_DE_LECTURA_ANTES_MS,
   MARGEN_DE_LECTURA_MS,
+  TOLERANCIA_RELOJ_ADELANTADO_MS,
   VENTANA_HORA_DEL_APARATO_MS,
   capturadaAntesDeLlegar,
   conHoraRealDelAparato,
@@ -88,9 +89,21 @@ describe('capturadaAntesDeLlegar — la cola dice cuándo se capturó la venta, 
     }
   })
 
-  it('🔴 una hora igual o después de la llegada: no', () => {
-    expect(capturadaAntesDeLlegar({ isOfflineReplay: true, createdAtLocal: llegada.getTime() }, llegada)).toBe(false)
-    expect(capturadaAntesDeLlegar({ isOfflineReplay: true, createdAtLocal: llegada.getTime() + 60_000 }, llegada)).toBe(false)
+  it('🔴 R3b (Codex r3): un reloj adelantado hasta 5 min todavía es la cola (la reserva del efectivo sube al instante)', () => {
+    expect(TOLERANCIA_RELOJ_ADELANTADO_MS).toBe(5 * 60_000)
+    for (const adelanto of [0, 60_000, TOLERANCIA_RELOJ_ADELANTADO_MS - 1]) {
+      expect(capturadaAntesDeLlegar({ isOfflineReplay: true, createdAtLocal: llegada.getTime() + adelanto }, llegada)).toBe(true)
+    }
+  })
+
+  it('🔴 más adelantada que la tolerancia: no (no pudo venderse antes de llegar)', () => {
+    for (const adelanto of [TOLERANCIA_RELOJ_ADELANTADO_MS, TOLERANCIA_RELOJ_ADELANTADO_MS + 1, 60 * 60_000]) {
+      expect(capturadaAntesDeLlegar({ isOfflineReplay: true, createdAtLocal: llegada.getTime() + adelanto }, llegada)).toBe(false)
+    }
+  })
+
+  it('la tolerancia es sólo de esta decisión: la hora que se guarda para los reportes sigue descartando un reloj adelantado', () => {
+    expect(horaRealDelAparato({ isOfflineReplay: true, createdAtLocal: llegada.getTime() + 60_000 }, llegada)).toBeNull()
   })
 
   it('sin la marca, aunque mande la hora: no', () => {

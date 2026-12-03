@@ -264,7 +264,7 @@ describe('premio en una venta de la cola sin red (PostgreSQL real)', () => {
     })
   })
 
-  it('R3: con la hora de captura DESPUÉS de la llegada (no pudo venderse antes) tampoco', async () => {
+  it('R3: con la hora de captura una hora DESPUÉS de la llegada (no pudo venderse antes) tampoco', async () => {
     const premio = await cafeGratis()
 
     const r = await createOrderWithItems(
@@ -274,5 +274,17 @@ describe('premio en una venta de la cola sin red (PostgreSQL real)', () => {
 
     expect(r.stampReward).toMatchObject({ applied: false, code: 'STAMP_REWARD_AMOUNT_CHANGED', discount: 30 })
     expect(await prisma.stampReward.findUniqueOrThrow({ where: { id: premio } })).toMatchObject({ status: 'PENDING' })
+  })
+
+  it('🔴 R3b: la reserva del efectivo que sube al instante desde una tableta con el reloj 2 min adelantado sigue siendo la cola', async () => {
+    const premio = await cafeGratis()
+
+    const r = await createOrderWithItems(
+      venueId,
+      ventaDeLaCola(`offline-order:${randomUUID()}`, premio, { createdAtLocal: Date.now() + 2 * 60_000 }),
+    )
+
+    expect(r.stampReward).toEqual({ applied: true, discountAmount: 30, rewardLabel: 'Café gratis' })
+    expect(await prisma.stampReward.findUniqueOrThrow({ where: { id: premio } })).toMatchObject({ status: 'REDEEMED' })
   })
 })
