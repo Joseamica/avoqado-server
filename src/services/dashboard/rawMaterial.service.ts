@@ -9,7 +9,13 @@ import { withSerializableRetry } from '../../utils/serializableRetry'
 import { sendLowStockAlertNotification } from './notification.service'
 import { logAction } from './activity-log.service'
 import { areUnitsCompatible, convertUnit } from '../../utils/unitConversion'
-import { calculateRecipeCostV1, describeRecipeCostErrorV1, RecipeCostCalculationError } from './recipe-cost-calculator'
+import {
+  calculateRecipeCostV1,
+  describeRecipeCostErrorV1,
+  paraElAlmacen,
+  porPorcion,
+  RecipeCostCalculationError,
+} from './recipe-cost-calculator'
 import { acquireRecipeCostGraphVenueLockV1, lockRecipeCostGraphsForRawMaterialUpdateV1 } from './recipe-cost-graph-lock'
 import type { PostingFence } from '../inventory/postingFence'
 
@@ -1239,8 +1245,8 @@ export async function deductStockForRecipe(
         // Use default recipe ingredient (no substitution or not a variable ingredient).
         // Convert RecipeLine.unit → rawMaterial.unit so that "0.062 KILOGRAM"
         // becomes "62 GRAM" when the raw material is stored in grams.
-        const deductionInRecipeUnit = line.quantity.mul(quantity) // quantity per portion × portions sold
-        const deductionQuantity = toRawMaterialUnit(deductionInRecipeUnit, line.unit, line.rawMaterial)
+        const deductionInRecipeUnit = porPorcion(line.quantity, recipe.portionYield).mul(quantity) // la tanda ÷ lo que rinde × vendidas (D13)
+        const deductionQuantity = paraElAlmacen(toRawMaterialUnit(deductionInRecipeUnit, line.unit, line.rawMaterial)).toNumber()
 
         // Use FIFO to deduct from oldest batches — within the enveloping tx
         await deductStockFIFOInTx(tx, venueId, line.rawMaterialId, deductionQuantity, RawMaterialMovementType.USAGE, {

@@ -12,6 +12,8 @@ import { MovementType, Prisma, RawMaterialMovementType } from '@prisma/client'
 import logger from '../../config/logger'
 import prisma from '../../utils/prismaClient'
 import { adjustStock } from './rawMaterial.service'
+import { paraElAlmacen, porPorcion } from './recipe-cost-calculator'
+import { areUnitsCompatible, convertUnit } from '../../utils/unitConversion'
 import { renglonesQueSeReponen } from '../inventory/reponerLoQueFalta'
 
 /**
@@ -90,7 +92,10 @@ export async function restockItem(args: {
       // original OrderItemModifier set whether the default or substitute was used.
       if (line.isVariable) continue
 
-      const addQty = Number(line.quantity) * quantity
+      // Lo mismo que descontó la venta: la tanda ÷ lo que rinde, en la unidad del insumo y a 3 decimales (D13).
+      const enLaReceta = porPorcion(line.quantity, recipe.portionYield).mul(quantity)
+      if (line.unit !== line.rawMaterial.unit && !areUnitsCompatible(line.unit, line.rawMaterial.unit)) continue // la venta tampoco pudo
+      const addQty = paraElAlmacen(convertUnit(enLaReceta, line.unit, line.rawMaterial.unit)).toNumber()
       if (addQty <= 0) continue
 
       try {
