@@ -67,6 +67,7 @@ import {
   BadRequestError,
   NotFoundError,
   ProviderUnavailableError,
+  ServiceUnavailableError,
 } from '../../../../src/errors/AppError'
 import { MOTIVO_ANIO_FUERA, MOTIVO_BIMESTRAL_SOLO_621 } from '../../../../src/services/fiscal/globalPeriod'
 
@@ -1635,6 +1636,43 @@ describe('uploadEmisorCsdController', () => {
     expect(res.status).toHaveBeenCalledWith(500)
     expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ error: 'Error interno al subir el CSD del emisor fiscal' }))
     expect(mockLogAction).not.toHaveBeenCalled()
+  })
+
+  // hz:b0c28cec:D1 — el rechazo de Facturapi que el servicio ya explicó llega al dueño tal cual, con su código, y se anota
+  // como aviso (no como error): es un archivo equivocado, no una falla nuestra.
+  describe('hz:b0c28cec:D1 — el dueño ve qué está mal en su CSD', () => {
+    const log = () => jest.requireMock('../../../../src/config/logger') as { error: jest.Mock; warn: jest.Mock }
+
+    it('400 del servicio ⇒ 400 con el mensaje claro y el código, log warn y sin ActivityLog', async () => {
+      const mensaje = 'La contraseña no abre ese archivo .key. Usa la contraseña de tu CSD (sello digital), no la de tu e.firma.'
+      mockUploadEmisorCsd.mockRejectedValue(new BadRequestError(mensaje, 'private_key_password_incorrect'))
+      const res = mockRes()
+      await uploadEmisorCsdController(csdReq(), res)
+
+      expect(res.status).toHaveBeenCalledWith(400)
+      expect(res.json).toHaveBeenCalledWith({ error: mensaje, code: 'private_key_password_incorrect' })
+      expect(log().warn).toHaveBeenCalled()
+      expect(log().error).not.toHaveBeenCalled()
+      expect(mockLogAction).not.toHaveBeenCalled()
+    })
+
+    it('un 400 cuyo texto dice «not found» o «provision» sigue siendo 400, no 404 ni 409', async () => {
+      mockUploadEmisorCsd.mockRejectedValue(new BadRequestError('File not found in provision request', 'codigo_nuevo'))
+      const res = mockRes()
+      await uploadEmisorCsdController(csdReq(), res)
+      expect(res.status).toHaveBeenCalledWith(400)
+    })
+
+    it('503 del servicio (Facturapi caído) ⇒ 503 con «no pudimos conectar», nunca 500 «Error interno»', async () => {
+      const mensaje = 'No pudimos conectar con el servicio de facturación. Tus archivos no se guardaron; intenta de nuevo en unos minutos.'
+      mockUploadEmisorCsd.mockRejectedValue(new ServiceUnavailableError(mensaje, 'csd_servicio_no_disponible'))
+      const res = mockRes()
+      await uploadEmisorCsdController(csdReq(), res)
+
+      expect(res.status).toHaveBeenCalledWith(503)
+      expect(res.json).toHaveBeenCalledWith({ error: mensaje, code: 'csd_servicio_no_disponible' })
+      expect(log().warn).not.toHaveBeenCalled()
+    })
   })
 })
 

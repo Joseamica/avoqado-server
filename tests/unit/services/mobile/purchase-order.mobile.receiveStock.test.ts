@@ -92,10 +92,11 @@ function makePo(items: any[], status = 'CONFIRMED') {
   }
 }
 
-function wireTransaction() {
+function wireTransaction(overrides: Record<string, unknown> = {}) {
   mockedPrisma.$transaction.mockImplementation(async (cb: (tx: any) => Promise<any>) => {
     const tx = {
-      purchaseOrder: mockedPrisma.purchaseOrder,
+      ...overrides,
+      purchaseOrder: overrides.purchaseOrder ?? mockedPrisma.purchaseOrder,
       purchaseOrderItem: mockedPrisma.purchaseOrderItem,
       rawMaterial: mockedPrisma.rawMaterial,
       stockBatch: mockedPrisma.stockBatch,
@@ -123,6 +124,17 @@ beforeEach(() => {
 })
 
 describe('receiveStock (mobile) — invariante FIFO y conversión de unidades', () => {
+  it('🔴 revisa el estado de la orden con la orden BLOQUEADA: si «No recibido» la canceló en medio, no mete nada (hz:a66e7173:D1)', async () => {
+    // Antes de la transacción la orden estaba CONFIRMED; con el candado ya está CANCELLED.
+    mockedPrisma.purchaseOrder.findFirst.mockResolvedValueOnce(makePo([makeItem()])).mockResolvedValueOnce({ status: 'CANCELLED' })
+
+    await expect(receiveStock(PO_ID, VENUE_ID, [{ itemId: ITEM_ID, receivedQuantity: 2 }], 'staff-1')).rejects.toBeInstanceOf(
+      BadRequestError,
+    )
+    expect(mockedPrisma.stockBatch.create).not.toHaveBeenCalled()
+    expect(mockedPrisma.rawMaterial.update).not.toHaveBeenCalled()
+  })
+
   it('crea un StockBatch por la cantidad recibida (en unidad del insumo, costo normalizado)', async () => {
     await receiveStock(PO_ID, VENUE_ID, [{ itemId: ITEM_ID, receivedQuantity: 5 }], 'staff-1')
 
@@ -189,6 +201,24 @@ describe('receiveStock (mobile) — invariante FIFO y conversión de unidades', 
     await receiveStock(PO_ID, VENUE_ID, [{ itemId: ITEM_ID, receivedQuantity: 5 }], 'staff-1')
 
     expect(logAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'PURCHASE_ORDER_ITEM_RECEIVED' }))
+  })
+
+  it('🔴 calcula el estado de la orden DENTRO de la transacción, con la orden bloqueada (Codex r4 #2, hz:a66e7173:D1)', async () => {
+    // La orden de la transacción es otro doble: lo que se escribe ahí queda bajo el candado; lo que se escribe con `prisma` va
+    // después del commit, donde un «Dañado» guardado en medio quedaba pisado con «Recibida».
+    const ordenEnLaTx = {
+      findFirst: jest
+        .fn()
+        .mockResolvedValueOnce({ status: 'CONFIRMED' })
+        .mockResolvedValueOnce(makePo([makeItem({ quantityReceived: new Decimal(5) })])),
+      update: jest.fn().mockResolvedValue({}),
+    }
+    wireTransaction({ purchaseOrder: ordenEnLaTx })
+
+    await receiveStock(PO_ID, VENUE_ID, [{ itemId: ITEM_ID, receivedQuantity: 5 }], 'staff-1')
+
+    expect(ordenEnLaTx.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: 'RECEIVED' }) }))
+    expect(mockedPrisma.purchaseOrder.update).not.toHaveBeenCalled()
   })
 
   it('procesa la recepción dentro de una transacción (batch + stock + movimiento atómicos)', async () => {
