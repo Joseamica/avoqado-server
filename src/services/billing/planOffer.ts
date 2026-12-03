@@ -243,6 +243,11 @@ export function problemasDeLaOferta(
   entrada: PlanOfferInput,
   vigente: PlanOfferDefinition = ofertaDeRespaldo(), // los llamadores de producción pasan la vigente REAL
 ): { path: string; message: string }[] {
+  // Una vigente que trae una función retirada de la venta no deja publicar nada, sea cual sea la entrada (founder, «A»): el
+  // aviso va solo, porque el SUPERADMIN pinta un mensaje por campo y otro lo taparía.
+  const retirada = problemaDeRetiradas(vigente, 'vigente')
+  if (retirada) return [retirada]
+
   const problemas: { path: string; message: string }[] = []
 
   const vistos = new Set<string>()
@@ -312,33 +317,40 @@ function listasDeLaEntrada(entrada: PlanOfferInput, vigente: PlanOfferDefinition
   }
 }
 
-/** Lo que ve quien publica cuando la versión actual trae una función que ya se retiró de la venta. */
-function avisoDeFuncionRetirada(code: string, plan: string): string {
-  const nombre = FEATURE_CATALOG.find(e => e.featureCode === code)?.name ?? code
-  return (
-    `No se puede publicar: la versión actual de los planes trae «${nombre}» en ${plan}, y esa función ya se retiró de la venta. ` +
-    'Pídele a ingeniería que la saque de los planes; mientras tanto no se puede publicar ningún cambio, ni siquiera de precio.'
+/**
+ * Las funciones que una versión trae en sus listas y que ya se retiraron de la venta (dejaron de ser editables), cada una en el
+ * plan más bajo que la trae, como UN aviso en el campo de ese plan. `vigente`: lo que ve quien publica; `pendiente`: al reintentar.
+ */
+export function problemaDeRetiradas(def: PlanOfferDefinition, cual: 'vigente' | 'pendiente'): { path: string; message: string } | null {
+  const reparto = repartoDeDefinicion(def)
+  const planDe = new Map<string, PlanTier>()
+  for (const tier of TIERS)
+    for (const code of reparto[tier]) if (!CODIGOS_EDITABLES.includes(code) && !planDe.has(code)) planDe.set(code, tier)
+  if (planDe.size === 0) return null
+  const partes = [...planDe].map(
+    ([code, tier]) => `«${FEATURE_CATALOG.find(e => e.featureCode === code)?.name ?? code}» en ${def[tier].displayName}`,
   )
+  const trae = partes.length === 1 ? partes[0] : `${partes.slice(0, -1).join(', ')} y ${partes[partes.length - 1]}`
+  const una = partes.length === 1
+  const retirada = una ? 'esa función ya se retiró de la venta' : 'esas funciones ya se retiraron de la venta'
+  const message =
+    cual === 'vigente'
+      ? `No se puede publicar: la versión actual de los planes trae ${trae}, y ${retirada}. Pídele a ingeniería que ${una ? 'la' : 'las'} ` +
+        'saque de los planes; mientras tanto no se puede publicar ningún cambio, ni siquiera de precio.'
+      : `No se puede terminar de publicar: esta versión trae ${trae}, y ${retirada}. Descártala; si la versión actual también ` +
+        `${una ? 'la' : 'las'} trae, pídele a ingeniería que ${una ? 'la' : 'las'} saque de los planes.`
+  return { path: `${[...planDe.values()][0]}.features`, message }
 }
 
 function problemasDeLasFunciones(entrada: PlanOfferInput, vigente: PlanOfferDefinition): { path: string; message: string }[] {
   const problemas: { path: string; message: string }[] = []
   const listas = listasDeLaEntrada(entrada, vigente)
   const base = repartoDeDefinicion(vigente)
-  const retiradas = new Set<string>()
   for (const tier of TIERS) {
     const path = `${tier}.features`
     const lista = listas[tier]
     for (const code of new Set(lista.filter(c => !CODIGOS_EDITABLES.includes(c)))) {
-      if (!base[tier].includes(code)) {
-        problemas.push({ path, message: `Esta función no se puede poner en un plan: ${code}.` })
-      } else if (!retiradas.has(code)) {
-        // La vigente ya la trae y se retiró de la venta después de publicarse: conservarla o quitarla en silencio cambiaría lo
-        // que se vende y lo que tiene cada negocio (Codex r1 y r2), así que se detiene con un aviso que diga qué hacer. Una vez
-        // por función, en el plan más bajo que la trae.
-        retiradas.add(code)
-        problemas.push({ path, message: avisoDeFuncionRetirada(code, vigente[tier].displayName) })
-      }
+      problemas.push({ path, message: `Esta función no se puede poner en un plan: ${code}.` })
     }
     for (const code of new Set(lista.filter((c, i) => lista.indexOf(c) !== i))) {
       problemas.push({ path, message: `${code} está dos veces.` })
