@@ -26,6 +26,7 @@ jest.mock('@/services/wallet/googleWalletClient', () => ({
 }))
 
 import { notifyCustomerPassUpdated } from '@/services/wallet/notifyPassUpdated.service'
+import { getStampCardStatusParaElPase } from '@/services/wallet/stampLedger.service'
 import { sendSilentPush } from '@/services/wallet/apnsClient'
 import { googleWalletAvailable, walletBaseUrl } from '@/services/wallet/googleWalletClient'
 import { prismaMock } from '../../../__helpers__/setup'
@@ -167,5 +168,31 @@ describe('H10 · el pase muestra el premio ya ganado', () => {
     const body = patchObject.mock.calls[0][0].requestBody
     expect(body.textModulesData).toEqual([{ header: 'Tu premio', body: 'Postre gratis', id: 'reward' }])
     expect(prismaMock.stampReward.findFirst).not.toHaveBeenCalled()
+  })
+
+  // Ronda 3 · R9: el pase lleva las DOS etiquetas: el ganado para el frente y el de la configuración para el reverso de Apple.
+  it('🔴 el avance del pase trae también el premio SIGUIENTE (el de la configuración), con o sin pendientes', async () => {
+    prismaMock.stampReward.count.mockResolvedValue(1)
+    prismaMock.stampReward.findFirst.mockResolvedValue({ rewardLabel: 'Café gratis' } as any)
+    await expect(getStampCardStatusParaElPase('v1', 'c1')).resolves.toMatchObject({
+      rewardLabel: 'Café gratis',
+      nextRewardLabel: 'Postre gratis',
+    })
+
+    prismaMock.stampReward.count.mockResolvedValue(0)
+    await expect(getStampCardStatusParaElPase('v1', 'c1')).resolves.toMatchObject({
+      rewardLabel: 'Postre gratis',
+      nextRewardLabel: 'Postre gratis',
+    })
+  })
+
+  it('la huella de Google no cambia por el premio siguiente: el objeto sólo lleva el premio ganado', async () => {
+    prismaMock.stampReward.count.mockResolvedValue(1)
+    prismaMock.stampReward.findFirst.mockResolvedValue({ rewardLabel: 'Café gratis' } as any)
+
+    await notifyCustomerPassUpdated('v1', 'c1')
+
+    const body = patchObject.mock.calls[0][0].requestBody
+    expect(JSON.stringify(body)).not.toContain('Postre gratis')
   })
 })

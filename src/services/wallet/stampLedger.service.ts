@@ -631,16 +631,22 @@ export async function getStampCardStatus(venueId: string, customerId: string): P
  * Codex código r1 · H10: el avance como lo enseña el PASE de Wallet (Apple y Google). «Tu premio» es el premio YA GANADO (el pendiente más
  * viejo, con la etiqueta que congeló al nacer) si hay uno: si el dueño cambió el premio después, la clienta sigue viendo lo que ganó y lo
  * que el canje le da. Sin pendientes, el de la configuración (el siguiente), como siempre. Las demás lecturas usan `getStampCardStatus`.
+ * Ronda 3 · R9: `nextRewardLabel` es SIEMPRE el de la configuración (el siguiente premio), para el reverso de Apple. El objeto de Google
+ * no lo lleva, así que su huella (`notifyPassUpdated`) no cambia.
  */
-export async function getStampCardStatusParaElPase(venueId: string, customerId: string): Promise<StampCardStatus> {
+export async function getStampCardStatusParaElPase(
+  venueId: string,
+  customerId: string,
+): Promise<StampCardStatus & { nextRewardLabel: string }> {
   const estado = await getStampCardStatus(venueId, customerId)
-  if (estado.pendingRewards === 0) return estado
+  const conSiguiente = { ...estado, nextRewardLabel: estado.rewardLabel }
+  if (estado.pendingRewards === 0) return conSiguiente
   const ganado = await prisma.stampReward.findFirst({
     where: { venueId, customerId, status: StampRewardStatus.PENDING },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     select: { rewardLabel: true },
   })
-  return ganado ? { ...estado, rewardLabel: ganado.rewardLabel } : estado
+  return ganado ? { ...conSiguiente, rewardLabel: ganado.rewardLabel } : conSiguiente
 }
 
 export interface ReverseStampResult {

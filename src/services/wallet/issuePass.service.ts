@@ -68,7 +68,12 @@ export async function buildAndSignPassForCustomer(venueId: string, customerId: s
   const passJson = buildStoreCardPass({
     brand: { name: venue.name, logo: venue.logo, primaryColor: venue.primaryColor, secondaryColor: venue.secondaryColor },
     colors: { background: design.backgroundColor, text: design.textColor, label: design.labelColor },
-    content: { stampsEarned: stamps.stampsEarned, stampsRequired: stamps.stampsRequired, rewardLabel: stamps.rewardLabel },
+    content: {
+      stampsEarned: stamps.stampsEarned,
+      stampsRequired: stamps.stampsRequired,
+      rewardLabel: stamps.rewardLabel,
+      nextRewardLabel: stamps.nextRewardLabel,
+    },
     serialNumber: pass.serialNumber,
     authToken: pass.authToken,
     qrToken: pass.qrToken,
