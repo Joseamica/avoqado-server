@@ -17,12 +17,12 @@ import {
   deductStockForModifiers,
   deductStockForRecipe,
 } from '@/services/dashboard/rawMaterial.service'
-import { createStockBatch } from '@/services/dashboard/fifoBatch.service'
+import { crearLoteEnTx } from '@/services/dashboard/fifoBatch.service'
 
 jest.mock('@/services/dashboard/fifoBatch.service', () => {
   const actual = jest.requireActual('@/services/dashboard/fifoBatch.service')
   // Sólo se aísla la creación de lotes (la prueba de adjustStock); el descuento FIFO es el REAL.
-  return { ...actual, createStockBatch: jest.fn() }
+  return { ...actual, createStockBatch: jest.fn(), crearLoteEnTx: jest.fn() }
 })
 
 jest.mock('@/utils/prismaClient', () => ({
@@ -238,7 +238,7 @@ describe('extras y sustituciones diminutos: nunca restan cero', () => {
 
 describe('adjustStock — un ajuste POSITIVO sobre un saldo negativo ya no se rechaza', () => {
   beforeEach(() => {
-    ;(createStockBatch as jest.Mock).mockResolvedValue({ id: 'lote-1', batchNumber: 'B-1', costPerUnit: new Decimal('0.5') })
+    ;(crearLoteEnTx as jest.Mock).mockResolvedValue({ id: 'lote-1', batchNumber: 'B-1', costPerUnit: new Decimal('0.5') })
   })
 
   it('saldo −5 y entran 2 (reposición que no cubre toda la deuda): pasa y el saldo sube a −3', async () => {
@@ -247,7 +247,7 @@ describe('adjustStock — un ajuste POSITIVO sobre un saldo negativo ya no se re
 
     await adjustStock(VENUE, 'rm-cafe', { quantity: 2, type: RawMaterialMovementType.PURCHASE } as any, 'staff-1')
 
-    expect(createStockBatch).toHaveBeenCalled()
+    expect(crearLoteEnTx).toHaveBeenCalled()
     expect(mocked.rawMaterial.update).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ currentStock: { increment: 2 } }) }),
     )

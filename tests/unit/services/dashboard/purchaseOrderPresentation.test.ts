@@ -2,11 +2,11 @@ import { Decimal } from '@prisma/client/runtime/library'
 import { Unit } from '@prisma/client'
 import { prismaMock } from '../../../__helpers__/setup'
 import { receivePurchaseOrder } from '@/services/dashboard/purchaseOrder.service'
-import { createStockBatch } from '@/services/dashboard/fifoBatch.service'
+import { crearLoteEnTx } from '@/services/dashboard/fifoBatch.service'
 
 jest.mock('@/services/dashboard/fifoBatch.service', () => ({
   ...jest.requireActual('@/services/dashboard/fifoBatch.service'),
-  createStockBatch: jest.fn(),
+  crearLoteEnTx: jest.fn(),
 }))
 
 /**
@@ -52,6 +52,11 @@ describe('receivePurchaseOrder — presentación en el servicio real', () => {
     prismaMock.purchaseOrder.findUnique.mockResolvedValue(order())
     prismaMock.purchaseOrder.update.mockResolvedValue({})
     prismaMock.purchaseOrderItem.update.mockResolvedValue({})
+    // Lo ya recibido se relee con la orden bloqueada (hz:a66e7173:D1); aquí nada se había recibido antes.
+    prismaMock.purchaseOrderItem.findFirst.mockResolvedValue({
+      quantityReceived: new Decimal(0),
+      quantityOrdered: new Decimal(1_000_000),
+    } as any)
     prismaMock.purchaseOrderItem.findMany.mockResolvedValue([
       { id: 'poi-presentacion', receiveStatus: 'RECEIVED', quantityOrdered: new Decimal(50), quantityReceived: new Decimal(50) },
     ])
@@ -146,7 +151,7 @@ describe('receivePurchaseOrder — presentación en el servicio real', () => {
     po.items[0].rawMaterial.unit = fixture.base
     prismaMock.purchaseOrder.findFirst.mockResolvedValue(po)
     prismaMock.rawMaterial.update.mockResolvedValue({ ...po.items[0].rawMaterial, currentStock: new Decimal(fixture.stock) })
-    ;(createStockBatch as jest.Mock).mockResolvedValue({
+    ;(crearLoteEnTx as jest.Mock).mockResolvedValue({
       id: 'batch-presentacion',
       batchNumber: 'BATCH-PRESENTACION',
       costPerUnit: new Decimal(fixture.normalizedCost),
@@ -154,11 +159,10 @@ describe('receivePurchaseOrder — presentación en el servicio real', () => {
 
     await receive(fixture.quantity)
 
-    expect(createStockBatch).toHaveBeenCalledTimes(1)
-    const [venueId, rawMaterialId, batch, staffId, tx, options] = (createStockBatch as jest.Mock).mock.calls[0]
-    expect([venueId, rawMaterialId, staffId]).toEqual(['venue-presentacion', 'rm-presentacion', 'staff-presentacion'])
+    expect(crearLoteEnTx).toHaveBeenCalledTimes(1)
+    const [venueId, rawMaterialId, batch, tx] = (crearLoteEnTx as jest.Mock).mock.calls[0]
+    expect([venueId, rawMaterialId]).toEqual(['venue-presentacion', 'rm-presentacion'])
     expect(tx).toBe(transactionClient)
-    expect(options).toEqual({ skipAudit: true })
     expect(batch.quantity).toBe(fixture.batchQuantity)
     expect(batch.unit).toBe(fixture.batchUnit)
     expect(batch.costPerUnit).toBeCloseTo(fixture.batchCost, 10)
@@ -185,7 +189,7 @@ describe('receivePurchaseOrder — presentación en el servicio real', () => {
 
     await expect(receive(1)).rejects.toMatchObject({ statusCode: 400, message: expect.stringContaining('factor') })
 
-    expect(createStockBatch).not.toHaveBeenCalled()
+    expect(crearLoteEnTx).not.toHaveBeenCalled()
     expect(prismaMock.rawMaterial.update).not.toHaveBeenCalled()
     expect(prismaMock.rawMaterialMovement.create).not.toHaveBeenCalled()
   })
@@ -195,7 +199,7 @@ describe('receivePurchaseOrder — presentación en el servicio real', () => {
 
     await expect(receive(1)).rejects.toMatchObject({ statusCode: 400, message: expect.stringContaining('incompatible') })
 
-    expect(createStockBatch).not.toHaveBeenCalled()
+    expect(crearLoteEnTx).not.toHaveBeenCalled()
     expect(prismaMock.rawMaterial.update).not.toHaveBeenCalled()
     expect(prismaMock.rawMaterialMovement.create).not.toHaveBeenCalled()
   })

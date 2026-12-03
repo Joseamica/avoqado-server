@@ -59,11 +59,13 @@ describe('cancelDeliveryOrder', () => {
     // Bajo el candado de fila de la orden (el mismo de la ingesta y del cobro), y releída con él en la mano.
     expect((prisma.$queryRaw as jest.Mock).mock.calls.some(esCandadoDeFila)).toBe(true)
     expect(prisma.order.findUnique).toHaveBeenCalledWith({ where: { id: 'ord1' }, select: { status: true } })
-    // Nada se escribe dos veces: ni el estado, ni la cocina, ni la bitácora, ni el stock.
+    // Nada se escribe dos veces: ni el estado, ni la cocina, ni la bitácora.
     expect(prisma.order.update).not.toHaveBeenCalled()
     expect(prisma.kdsOrder.deleteMany).not.toHaveBeenCalled()
     expect(mockLog).not.toHaveBeenCalled()
-    expect(mockReverse).not.toHaveBeenCalled()
+    // La devolución del stock SÍ se vuelve a pedir (hz:a66e7173:D1): es idempotente (su UNIQUE y el vale ya cancelado no
+    // devuelven dos veces) y es lo que cancela el vale de la venta si la primera murió entre la orden y la devolución.
+    expect(mockReverse).toHaveBeenCalledTimes(1)
   })
 
   it('la primera cancelación: candado → relectura → CANCELLED → cocina vacía, stock devuelto y UNA línea de bitácora', async () => {
@@ -98,6 +100,18 @@ describe('cancelDeliveryOrder', () => {
     expect(r).toEqual({ outcome: 'ALREADY_CANCELLED', orderId: 'ord1' })
     expect(prisma.$transaction).not.toHaveBeenCalled()
     expect(mockLog).not.toHaveBeenCalled()
+    // El aviso repetido reintenta la devolución (idempotente): cubre el proceso que murió antes de devolver.
+    expect(mockReverse).toHaveBeenCalledWith(expect.objectContaining({ venueId: 'v1', orderId: 'ord1' }))
+  })
+
+  it('🔴 si la devolución truena, la cancelación sigue firme y se grita (no se propaga)', async () => {
+    ;(prisma.order.findFirst as jest.Mock).mockResolvedValue(ordenLeida('CANCELLED'))
+    mockReverse.mockRejectedValue(new Error('se cayó la base'))
+
+    await expect(cancelDeliveryOrder('77645', 'UBER_EATS' as never, 'cancelado por Uber')).resolves.toEqual({
+      outcome: 'ALREADY_CANCELLED',
+      orderId: 'ord1',
+    })
   })
 
   it('sin la orden: ORDER_NOT_FOUND, sin escribir nada (la cancelación que se adelanta al pedido)', async () => {

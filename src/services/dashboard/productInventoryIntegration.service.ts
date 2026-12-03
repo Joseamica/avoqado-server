@@ -3,6 +3,7 @@ import { Decimal } from '@prisma/client/runtime/library'
 import AppError from '../../errors/AppError'
 import logger from '../../config/logger'
 import prisma from '../../utils/prismaClient'
+import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { venueHasFeatureAccess } from '../access/basePlan.service'
 import { deductStockForModifiers, deductStockForRecipe, OrderModifierForInventory } from './rawMaterial.service'
 import { logAction } from './activity-log.service'
@@ -344,35 +345,38 @@ async function deductSimpleStock(
   postingLineId?: string,
   fence?: PostingFence,
 ) {
-  const result = await prisma.$transaction(async tx => {
-    // 0. La cerca del vale va PRIMERO y dentro de la tx: si otro trabajador ya re-reclamó, no se descuenta nada.
-    await assertPostingFence(tx, fence)
+  // Un cruce con otra transacción de los mismos productos (40P01) repite la transacción completa (hz:a66e7173:D1): sólo escribe en la
+  // base; la bitácora va después.
+  const result = await withDeadlockRetry(
+    async tx => {
+      // 0. La cerca del vale va PRIMERO y dentro de la tx: si otro trabajador ya re-reclamó, no se descuenta nada.
+      await assertPostingFence(tx, fence)
 
-    // 1. Get product for metadata
-    const product = await tx.product.findUnique({
-      where: { id: productId },
-    })
+      // 1. Get product for metadata
+      const product = await tx.product.findUnique({
+        where: { id: productId },
+      })
 
-    if (!product) {
-      throw new AppError('Product not found', 404)
-    }
+      if (!product) {
+        throw new AppError('Product not found', 404)
+      }
 
-    // 2. UNCONDITIONAL ATOMIC DECREMENT — single SQL statement, race-safe by
-    // itself. El stock PUEDE quedar negativo, y es a propósito (decisión
-    // founder+Claude 2026-08-12, espejo de Square): una venta COBRADA es un
-    // hecho — el producto ya salió por la puerta — y el registro tiene que
-    // anotarla aunque el número guardado estuviera desfasado. El negativo ES
-    // la señal de descuadre que el dueño necesita ver ("vendiste 3 y yo tenía
-    // 2 anotadas: algo no se está capturando").
-    //
-    // 🔴 Historia, para que nadie lo "arregle" de vuelta: este decremento fue
-    // condicional (`AND currentStock >= qty`) y con stock insuficiente lanzaba
-    // "Insufficient stock" — lo que arriba REVERTÍA una orden ya cobrada a
-    // PENDING: cliente pagado, cuenta abierta, y sin señal en inventario. La
-    // condición nació de un E2E destructivo (2026-04-27) que trataba el
-    // negativo como corrupción; hoy el negativo es dato. La atomicidad del
-    // UPDATE único se conserva: dos ventas concurrentes siguen sin pisarse.
-    const updateResult = await tx.$queryRaw<Array<{ id: string; currentStock: any; previousStock: any }>>`
+      // 2. UNCONDITIONAL ATOMIC DECREMENT — single SQL statement, race-safe by
+      // itself. El stock PUEDE quedar negativo, y es a propósito (decisión
+      // founder+Claude 2026-08-12, espejo de Square): una venta COBRADA es un
+      // hecho — el producto ya salió por la puerta — y el registro tiene que
+      // anotarla aunque el número guardado estuviera desfasado. El negativo ES
+      // la señal de descuadre que el dueño necesita ver ("vendiste 3 y yo tenía
+      // 2 anotadas: algo no se está capturando").
+      //
+      // 🔴 Historia, para que nadie lo "arregle" de vuelta: este decremento fue
+      // condicional (`AND currentStock >= qty`) y con stock insuficiente lanzaba
+      // "Insufficient stock" — lo que arriba REVERTÍA una orden ya cobrada a
+      // PENDING: cliente pagado, cuenta abierta, y sin señal en inventario. La
+      // condición nació de un E2E destructivo (2026-04-27) que trataba el
+      // negativo como corrupción; hoy el negativo es dato. La atomicidad del
+      // UPDATE único se conserva: dos ventas concurrentes siguen sin pisarse.
+      const updateResult = await tx.$queryRaw<Array<{ id: string; currentStock: any; previousStock: any }>>`
       UPDATE "Inventory"
       SET "currentStock" = "currentStock" - ${new Decimal(quantity)},
           "updatedAt" = NOW()
@@ -380,47 +384,49 @@ async function deductSimpleStock(
       RETURNING id, "currentStock", ("currentStock" + ${new Decimal(quantity)}) AS "previousStock"
     `
 
-    if (updateResult.length === 0) {
-      // Sin condición de stock, cero filas sólo significa una cosa: el
-      // producto no tiene fila de Inventory. Eso sigue siendo error de
-      // configuración, no de existencias.
-      throw new AppError(
-        `No inventory record for product "${product.name}". Create inventory via Product Wizard or manual stock adjustment.`,
-        404,
-      )
-    }
+      if (updateResult.length === 0) {
+        // Sin condición de stock, cero filas sólo significa una cosa: el
+        // producto no tiene fila de Inventory. Eso sigue siendo error de
+        // configuración, no de existencias.
+        throw new AppError(
+          `No inventory record for product "${product.name}". Create inventory via Product Wizard or manual stock adjustment.`,
+          404,
+        )
+      }
 
-    const inventoryId = updateResult[0].id
-    const newStock = new Decimal(updateResult[0].currentStock)
-    const previousStock = new Decimal(updateResult[0].previousStock)
-    // Synthetic shape to keep downstream code happy
-    const inventory = { id: inventoryId } as { id: string }
+      const inventoryId = updateResult[0].id
+      const newStock = new Decimal(updateResult[0].currentStock)
+      const previousStock = new Decimal(updateResult[0].previousStock)
+      // Synthetic shape to keep downstream code happy
+      const inventory = { id: inventoryId } as { id: string }
 
-    await tx.inventoryMovement.create({
-      data: {
+      await tx.inventoryMovement.create({
+        data: {
+          inventoryId: inventory.id,
+          type: MovementType.SALE,
+          quantity: new Decimal(-quantity),
+          previousStock,
+          newStock,
+          reason: `Sold ${quantity}x ${product.name}`,
+          reference: orderId,
+          createdBy: staffId,
+          // Liga al posting durable (fase 2) — null en los callers legacy.
+          postingLineId: postingLineId ?? null,
+        },
+      })
+
+      return {
+        inventoryMethod: 'QUANTITY',
         inventoryId: inventory.id,
-        type: MovementType.SALE,
-        quantity: new Decimal(-quantity),
-        previousStock,
-        newStock,
-        reason: `Sold ${quantity}x ${product.name}`,
-        reference: orderId,
-        createdBy: staffId,
-        // Liga al posting durable (fase 2) — null en los callers legacy.
-        postingLineId: postingLineId ?? null,
-      },
-    })
-
-    return {
-      inventoryMethod: 'QUANTITY',
-      inventoryId: inventory.id,
-      quantityDeducted: quantity,
-      remainingStock: newStock.toNumber(),
-      previousStock: previousStock.toNumber(),
-      productName: product.name,
-      message: `Deducted ${quantity} unit(s) from inventory tracking`,
-    }
-  })
+        quantityDeducted: quantity,
+        remainingStock: newStock.toNumber(),
+        previousStock: previousStock.toNumber(),
+        productName: product.name,
+        message: `Deducted ${quantity} unit(s) from inventory tracking`,
+      }
+    },
+    { etiqueta: 'deductSimpleStock' },
+  )
 
   // Cruzar a negativo es la ANOMALÍA que el dueño audita — se registra fuera
   // de la transacción (logAction es fire-and-forget y jamás puede tumbar ni

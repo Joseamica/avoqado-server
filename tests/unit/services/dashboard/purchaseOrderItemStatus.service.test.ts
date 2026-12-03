@@ -580,6 +580,127 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
     })
   })
 
+  describe('Codex r3 (hz:a66e7173:D1): candados de la recepción y estado de la orden', () => {
+    const recibido5 = (estadoDelLote: BatchStatus = BatchStatus.ACTIVE) =>
+      makeItem({
+        receiveStatus: PurchaseOrderItemStatus.RECEIVED,
+        quantityReceived: new Decimal(5),
+        rawMaterial: { id: RM_ID, name: 'Carne', unit: 'KILOGRAM', currentStock: new Decimal(5), perishable: false, shelfLifeDays: null },
+        batches: [
+          {
+            id: 'batch-existing',
+            initialQuantity: new Decimal(5),
+            remainingQuantity: new Decimal(5),
+            receivedDate: new Date('2026-05-10'),
+            status: estadoDelLote,
+            depletedAt: null,
+          },
+        ],
+      })
+    // El texto de cada consulta cruda (Prisma.sql o plantilla): para saber si se apartaron los lotes del renglón.
+    const consultas = () =>
+      mockedPrisma.$queryRaw.mock.calls.map(([q]: any[]) => (Array.isArray(q) ? q.join('?') : (q?.strings ?? []).join('?')))
+    const apartoLotesDelRenglon = () => consultas().some(t => t.includes('"purchaseOrderItemId"') && t.includes('FOR UPDATE'))
+
+    it('#2 · AMPLIAR de 5 a 8 no aparta los lotes viejos del renglón (una venta que los usa no se queda sin poder descontar)', async () => {
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(recibido5())
+
+      await updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, {
+        receiveStatus: PurchaseOrderItemStatus.RECEIVED,
+        quantityReceived: 8,
+      } as any)
+
+      expect(apartoLotesDelRenglon()).toBe(false)
+      // Sí entran las 3 de más: lote nuevo y saldo +3.
+      expect(mockedPrisma.stockBatch.create).toHaveBeenCalledTimes(1)
+      expect(mockedPrisma.rawMaterial.update.mock.calls[0][0].data.currentStock.increment.toString()).toBe('3')
+    })
+
+    // Codex r4 #1: la lectura de ANTES del candado veía el lote de 5 retenido (no cuenta); una liberación confirmada en medio lo
+    // volvió activo. Con el insumo ya bloqueado, la relectura lo ve y la recepción sólo mete lo que falta.
+    const conLoteRetenidoQueSeLibera = () => {
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValueOnce(recibido5(BatchStatus.QUARANTINED)).mockResolvedValue(recibido5())
+    }
+
+    it('r4 #1 · AMPLIAR a 8 mientras se libera el lote de 5 del renglón mete 3, no 8 (relee los lotes con el insumo bloqueado)', async () => {
+      conLoteRetenidoQueSeLibera()
+
+      await updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, {
+        receiveStatus: PurchaseOrderItemStatus.RECEIVED,
+        quantityReceived: 8,
+      } as any)
+
+      expect(mockedPrisma.rawMaterial.update.mock.calls[0][0].data.currentStock.increment.toString()).toBe('3')
+      expect(mockedPrisma.stockBatch.create).toHaveBeenCalledTimes(1)
+      // El insumo se bloquea antes de la relectura (orden de una entrada) y los lotes viejos no se apartan.
+      const candadoDelInsumo = mockedPrisma.$queryRaw.mock.invocationCallOrder[consultas().findIndex(t => t.includes('"RawMaterial"'))]
+      expect(candadoDelInsumo).toBeLessThan(mockedPrisma.purchaseOrderItem.findFirst.mock.invocationCallOrder[1])
+      expect(apartoLotesDelRenglon()).toBe(false)
+    })
+
+    it('r4 #1 · si con lo liberado ya no amplía (guardar 4 con 5 liberadas), contesta 409 y no mete nada', async () => {
+      conLoteRetenidoQueSeLibera()
+
+      await expect(
+        updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, {
+          receiveStatus: PurchaseOrderItemStatus.RECEIVED,
+          quantityReceived: 4,
+        } as any),
+      ).rejects.toMatchObject({ statusCode: 409 })
+      expect(mockedPrisma.stockBatch.create).not.toHaveBeenCalled()
+      expect(mockedPrisma.rawMaterial.update).not.toHaveBeenCalled()
+    })
+
+    it('#2 · BAJAR de 5 a 3 sí aparta los lotes del renglón antes de sacar (protección de D1 contra la venta en curso)', async () => {
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(recibido5())
+
+      await updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, {
+        receiveStatus: PurchaseOrderItemStatus.RECEIVED,
+        quantityReceived: 3,
+      } as any)
+
+      expect(apartoLotesDelRenglon()).toBe(true)
+    })
+
+    it('#3 · el estado de la orden se recalcula DENTRO de la transacción, con la orden todavía apartada', async () => {
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(makeItem())
+      let dentro = false
+      mockedPrisma.$transaction.mockImplementation(async (cb: (tx: any) => Promise<any>) => {
+        dentro = true
+        try {
+          return await cb({
+            purchaseOrderItem: mockedPrisma.purchaseOrderItem,
+            purchaseOrder: mockedPrisma.purchaseOrder,
+            rawMaterial: mockedPrisma.rawMaterial,
+            stockBatch: mockedPrisma.stockBatch,
+            rawMaterialMovement: mockedPrisma.rawMaterialMovement,
+            $queryRaw: mockedPrisma.$queryRaw,
+          })
+        } finally {
+          dentro = false
+        }
+      })
+      const lecturasDelEstado: boolean[] = []
+      mockedPrisma.purchaseOrder.findUnique.mockImplementation(async () => {
+        lecturasDelEstado.push(dentro)
+        return { id: PO_ID, status: 'CONFIRMED', receivedBy: null, receivedDate: null, items: [{ receiveStatus: 'RECEIVED' }] }
+      })
+      const escriturasDelEstado: boolean[] = []
+      mockedPrisma.purchaseOrder.update.mockImplementation(async () => {
+        escriturasDelEstado.push(dentro)
+        return {}
+      })
+
+      await updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, {
+        receiveStatus: PurchaseOrderItemStatus.RECEIVED,
+        quantityReceived: 5,
+      } as any)
+
+      expect(lecturasDelEstado).toEqual([true])
+      expect(escriturasDelEstado).toEqual([true])
+    })
+  })
+
   // ────────────────────────────────────────────────────────────────────────
   // REGRESSION: not-found errors still raise correctly
   // ────────────────────────────────────────────────────────────────────────
