@@ -524,6 +524,9 @@ export async function updateStockCount(
         const previa = ownedById.get(item.id)
         const reabre = !!previa?.appliedAt
         if (reabre && mismaCantidad(previa!.counted as Prisma.Decimal.Value, item.counted)) return null
+        // Sólo reabre quien manda la revisión que vio (Codex esperado r4, R2): una app vieja sin revisión (ANDROID 2.18.1)
+        // puede traer un número anterior a la corrección que otra encargada ya aplicó. Ahí lo aplicado se queda, como antes.
+        if (reabre && expectedRevision === undefined) return null
         if (contadoHaceMsInvalido(item.contadoHaceMs)) {
           logger.warn('[StockCount] contadoHaceMs inválido: se ignora y se usa la regla del servidor', { countId, itemId: item.id })
         }
@@ -1035,6 +1038,13 @@ export async function confirmStockCount(
         })
         if (lineClaim.count === 0) return null
 
+        // Codex (esperado r4, R1): una pareja que la lista no vio pero que ya existe aquí la lee `apartadasBajoCandado` justo
+        // abajo: sus apartadas son buenas y lo contado manda. Sólo la que nace DESPUÉS de esta lectura se retiene (más abajo).
+        const parejaNueva =
+          !productosConPareja.has(item.product!.id) &&
+          !shopify.sinShopify &&
+          !opciones.loContadoManda &&
+          !!(await tx.shopifyVariantLink.findUnique({ where: { productId: item.product!.id }, select: { id: true } }))
         // §11.1: sucursal → tienda → pareja ANTES de Inventory; las apartadas son las del espejo en este momento.
         const ajuste = await apartadasBajoCandado(tx, item.product!.id, shopify)
         if (typeof ajuste === 'string') {
@@ -1053,6 +1063,7 @@ export async function confirmStockCount(
         // esperado r2 #2 y r3 #2).
         if (
           !productosConPareja.has(item.product!.id) &&
+          !parejaNueva &&
           !shopify.sinShopify &&
           !opciones.loContadoManda &&
           (await tx.shopifyVariantLink.findUnique({ where: { productId: item.product!.id }, select: { id: true } }))
@@ -1063,7 +1074,7 @@ export async function confirmStockCount(
           })
           return ENVIO_EN_CAMINO
         }
-        const conShopify = productosConPareja.has(item.product!.id)
+        const conShopify = productosConPareja.has(item.product!.id) || parejaNueva
         const loContadoManda = conShopify || !!opciones.loContadoManda
         const previousStock = new Prisma.Decimal(String(rows.length > 0 ? rows[0].currentStock : inventory.currentStock))
         // N26: la resta y la comparación en Decimal. Sin pareja (o sin apartadas) el objetivo es el contado, como siempre.

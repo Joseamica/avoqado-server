@@ -157,10 +157,18 @@ describe('confirmStockCount — lo de después de contar (D10)', () => {
 
   // Codex (esperado r2 #2 y r3 #2): una pareja de Shopify que se ligó después de leer la lista llegó con apartadas que esta
   // línea no leyó: no se aplica un número que podría estar mal. La línea se retiene y se vuelve a contar (§12.1).
-  it('una pareja de Shopify que aparece después de la lista retiene la línea y no mueve el stock', async () => {
+  it('una pareja de Shopify que aparece después de leer las apartadas retiene la línea y no mueve el stock', async () => {
     prismaMock.shopifyLocationLink.findUnique.mockResolvedValue({ id: 'suc-1', status: 'ACTIVE' } as any)
     prismaMock.shopifyVariantLink.findMany.mockResolvedValue([] as any) // la lista no la vio
-    prismaMock.shopifyVariantLink.findUnique.mockResolvedValue({ id: 'par-1', locationLinkId: 'suc-1' } as any)
+    // La pareja nace cuando la existencia ya está bloqueada: ni la lista ni la lectura de apartadas la vieron.
+    let inventarioBloqueado = false
+    const base = prismaMock.$queryRaw.getMockImplementation()!
+    prismaMock.$queryRaw.mockImplementation((async (strings: unknown, ...rest: unknown[]) => {
+      if (textoDe(strings).includes('FROM "Inventory"')) inventarioBloqueado = true
+      return (base as any)(strings, ...rest)
+    }) as any)
+    prismaMock.shopifyVariantLink.findUnique.mockImplementation((async () =>
+      inventarioBloqueado ? { id: 'par-1', locationLinkId: 'suc-1' } : null) as any)
 
     await confirmStockCount(countId, venueId, userId)
 
@@ -169,6 +177,42 @@ describe('confirmStockCount — lo de después de contar (D10)', () => {
       where: { id: 'item-1' },
       data: { shopifyHeldAt: expect.any(Date), shopifyHeldReason: 'ENVIO_EN_CAMINO' },
     })
+  })
+
+  // Codex (esperado r4, regresión R1): la pareja apareció después de la lista pero a tiempo para que la línea leyera y
+  // bloqueara sus apartadas: ya tiene el dato. Se aplica contado − apartadas (10 − 2 = 8) y lo contado manda, sin retener.
+  it('una pareja que la lista no vio pero las apartadas sí: se aplica 10 − 2 = 8, sin retener', async () => {
+    prismaMock.shopifyLocationLink.findUnique.mockResolvedValue({ id: 'suc-1', status: 'ACTIVE' } as any)
+    prismaMock.shopifyVariantLink.findMany.mockResolvedValue([] as any) // la lista no la vio
+    prismaMock.shopifyVariantLink.findUnique.mockResolvedValue({ id: 'par-1', locationLinkId: 'suc-1' } as any)
+    const base = prismaMock.$queryRaw.getMockImplementation()!
+    prismaMock.$queryRaw.mockImplementation((async (strings: unknown, ...rest: unknown[]) => {
+      const sql = textoDe(strings)
+      if (sql.includes('FROM "ShopifyLocationLink" l'))
+        return [{ status: 'ACTIVE', fase: 'ACTIVE', storeId: 'tienda-1', generation: 1, timezone: 'America/Mexico_City' }]
+      if (sql.includes('FROM "ShopifyStore"')) return [{ id: 'tienda-1' }]
+      if (sql.includes('FROM "ShopifyVariantLink" WHERE id'))
+        return [
+          {
+            mirrorCommitted: 2,
+            committedAt: new Date(),
+            mirrorAt: new Date(),
+            initializedAt: new Date('2026-12-01T00:00:00.000Z'),
+            suspendedReason: null,
+            createdProduct: false,
+          },
+        ]
+      if (sql.includes('FROM "ShopifyStockOutbox"')) return [{ enVuelo: false, incierto: false }]
+      return (base as any)(strings, ...rest)
+    }) as any)
+
+    await confirmStockCount(countId, venueId, userId)
+
+    expect(prismaMock.stockCountItem.update).not.toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ shopifyHeldReason: expect.anything() }) }),
+    )
+    expect(consultasDelKardex).toBe(0)
+    expect(prismaMock.inventory.update).toHaveBeenCalledWith({ where: { id: 'inv-1' }, data: expect.objectContaining({ currentStock: 8 }) })
   })
 
   // Codex (esperado r1 #3): un kardex que no cuadra no tumba el ajuste por un esperado fuera de la columna.

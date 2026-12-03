@@ -147,8 +147,16 @@ async function abrirConteo(opts: { productId?: string; rawMaterialId?: string })
 }
 
 /** El PUT del conteo. `contadoHaceMs` es lo que manda una app nueva: hace cuánto contó, con su propio reloj. */
+// Como el ANDROID de hoy: manda la revisión que vio (sin ella, una línea ya aplicada no se reabre; Codex esperado r4, R2).
 async function contar(countId: string, lineaId: string, counted: number, contadoHaceMs?: number) {
-  await updateStockCount(countId, venueId, [{ id: lineaId, counted, ...(contadoHaceMs !== undefined ? { contadoHaceMs } : {}) }])
+  const { revision } = await prisma.stockCount.findUniqueOrThrow({ where: { id: countId }, select: { revision: true } })
+  await updateStockCount(
+    countId,
+    venueId,
+    [{ id: lineaId, counted, ...(contadoHaceMs !== undefined ? { contadoHaceMs } : {}) }],
+    undefined,
+    revision,
+  )
   return prisma.stockCountItem.findUniqueOrThrow({ where: { id: lineaId } })
 }
 
@@ -465,6 +473,22 @@ describe('D10 · el conteo respeta lo que pasó después de contar', () => {
       take: 5,
     })
     expect(conteos.map(m => m.quantity.toString())).toEqual(['-2', '4'])
+  })
+
+  it('🔴 una tablet vieja (sin revisión) no reabre una línea ya aplicada: lo aplicado se queda', async () => {
+    const p = await producto(12)
+    const c = await abrirConteo({ productId: p.id })
+    await contar(c.countId, c.lineaId, 11)
+    await confirmStockCount(c.countId, venueId, staffId)
+    await prisma.stockCount.update({ where: { id: c.countId }, data: { status: 'IN_PROGRESS', completedAt: null } })
+
+    await updateStockCount(c.countId, venueId, [{ id: c.lineaId, counted: 10 }]) // ANDROID 2.18.1: sin revisión
+    const linea = await prisma.stockCountItem.findUniqueOrThrow({ where: { id: c.lineaId } })
+    await confirmStockCount(c.countId, venueId, staffId)
+
+    expect(linea.appliedAt).not.toBeNull()
+    expect(linea.counted.toString()).toBe('11')
+    expect(await stockDe(p.id)).toBe('11')
   })
 
   it('la misma cantidad re-mandada a una línea ya aplicada no la reabre', async () => {

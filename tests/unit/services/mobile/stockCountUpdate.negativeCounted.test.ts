@@ -90,17 +90,41 @@ describe('updateStockCount — lo contado nunca es negativo', () => {
     ] as any)
 
     await expect(
-      updateStockCount(COUNT, VENUE, [
-        { id: 'item-1', counted: 11 },
-        { id: 'item-3', counted: 5 },
-        { id: 'item-2', counted: 4 },
-      ]),
+      updateStockCount(
+        COUNT,
+        VENUE,
+        [
+          { id: 'item-1', counted: 11 },
+          { id: 'item-3', counted: 5 },
+          { id: 'item-2', counted: 4 },
+        ],
+        undefined,
+        0, // la app sabe qué revisión vio: la corrección es de quien vio lo aplicado
+      ),
     ).resolves.toEqual({ success: true, revision: 1 })
     expect(prismaMock.stockCountItem.update).toHaveBeenCalledTimes(2)
     expect(prismaMock.stockCountItem.update).toHaveBeenCalledWith({
       where: { id: 'item-1' },
       data: { counted: 11, countedAt: expect.any(Date), appliedAt: null, shopifyHeldAt: null, shopifyHeldReason: null },
     })
+    expect(prismaMock.stockCountItem.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'item-2' } }))
+  })
+  // Codex (D10, esperado r4, regresión R2): una tablet vieja (ANDROID 2.18.1) manda cantidades SIN revisión. No sabe qué vio:
+  // su número puede ser anterior a la corrección que otra encargada ya aplicó. Una línea aplicada no se reabre desde ahí
+  // (como en develop, lo aplicado se queda); el resto del PUT sí se guarda.
+  it('🔴 sin revisión (app vieja), una línea ya aplicada no se reabre ni cambia; el resto sí se guarda', async () => {
+    prismaMock.stockCountItem.findMany.mockResolvedValue([
+      { id: 'item-1', counted: 11, countedAt: new Date(), appliedAt: new Date() },
+      { id: 'item-2', counted: 0, countedAt: null, appliedAt: null },
+    ] as any)
+
+    await expect(
+      updateStockCount(COUNT, VENUE, [
+        { id: 'item-1', counted: 10 },
+        { id: 'item-2', counted: 4 },
+      ]),
+    ).resolves.toEqual({ success: true, revision: 1 })
+    expect(prismaMock.stockCountItem.update).toHaveBeenCalledTimes(1)
     expect(prismaMock.stockCountItem.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'item-2' } }))
   })
 })
