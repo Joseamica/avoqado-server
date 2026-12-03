@@ -28,6 +28,9 @@ jest.mock('@/services/dashboard/loyalty.dashboard.service', () => ({
   updateLoyaltyConfig: (...a: unknown[]) => mockUpdate(...(a as [])),
   // La vista previa pasa por la MISMA validación que el guardado (no se duplica en el MCP).
   validarProgramaDeSellos: (...a: unknown[]) => mockValidar(...(a as [])),
+  // H11: los nombres los lee la MISMA función del GET de la configuración (sobre el prisma de esta prueba).
+  nombresDelPrograma: (...a: unknown[]) =>
+    jest.requireActual('@/services/dashboard/loyalty.dashboard.service').nombresDelPrograma(...(a as [])),
 }))
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,

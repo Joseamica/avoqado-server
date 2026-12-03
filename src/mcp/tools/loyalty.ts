@@ -10,9 +10,11 @@ import { BadRequestError } from '@/errors/AppError'
 import {
   adjustPoints,
   getLoyaltyTransactions,
+  nombresDelPrograma,
   updateLoyaltyConfig,
   validarProgramaDeSellos,
   type ConfigDeSellosActual,
+  type NombreDelPrograma,
 } from '@/services/dashboard/loyalty.dashboard.service'
 import { getCardDesign, saveCardDesign } from '@/services/wallet/cardDesign.service'
 import { adjustStamps, contarVersionDeCartilla, getStampCardStatus } from '@/services/wallet/stampLedger.service'
@@ -33,31 +35,15 @@ const NO_EXISTE = '(ya no existe)'
 
 /**
  * Los nombres de unos productos y categorías DE ESTE NEGOCIO (un id de otro no se resuelve): lo que el dueño lee en vez de ids sueltos.
- * Sin ids no consulta nada. Acotado: los tres lugares que lo usan guardan a lo más 200 de cada lista (+ el premio).
+ * La lectura es la del GET de la configuración (`nombresDelPrograma`, H11): dos lecturas por lote, con tope. Codex código r1 · menor: lo
+ * archivado sale con su nombre de siempre y lo dice; así el dueño no lo lee como un premio válido.
  */
 async function nombresDe(venueId: string, productIds: string[], categoryIds: string[]) {
-  const [productos, categorias] = await Promise.all([
-    productIds.length
-      ? prisma.product.findMany({
-          where: { venueId, id: { in: productIds } },
-          select: { id: true, name: true, deletedAt: true },
-          take: 500,
-        })
-      : [],
-    categoryIds.length
-      ? prisma.menuCategory.findMany({
-          where: { venueId, id: { in: categoryIds } },
-          select: { id: true, name: true, deletedAt: true },
-          take: 500,
-        })
-      : [],
-  ])
-  // Codex código r1 · menor: lo archivado sale con su nombre de siempre y lo dice; así el dueño no lo lee como un premio válido.
-  const producto = new Map(productos.map(p => [p.id, p.deletedAt ? `${p.name} (archivado)` : p.name]))
-  const categoria = new Map(categorias.map(c => [c.id, c.deletedAt ? `${c.name} (archivada)` : c.name]))
+  const { productos, categorias } = await nombresDelPrograma(venueId, productIds, categoryIds)
+  const texto = (n: NombreDelPrograma | undefined, archivado: string) => (!n ? NO_EXISTE : n.archived ? `${n.name} (${archivado})` : n.name)
   return {
-    producto: (id: string) => producto.get(id) ?? NO_EXISTE,
-    categoria: (id: string) => categoria.get(id) ?? NO_EXISTE,
+    producto: (id: string) => texto(productos.get(id), 'archivado'),
+    categoria: (id: string) => texto(categorias.get(id), 'archivada'),
   }
 }
 

@@ -70,7 +70,66 @@ export async function getOrCreateLoyaltyConfig(venueId: string, db: Pick<Prisma.
  * Get loyalty configuration for a venue
  */
 export async function getLoyaltyConfig(venueId: string) {
-  return getOrCreateLoyaltyConfig(venueId)
+  const config = await getOrCreateLoyaltyConfig(venueId)
+  // H11 (Codex código r1): los nombres de lo elegido en la MISMA respuesta (campos nuevos y opcionales). Antes la pantalla pedía
+  // `GET /products/:id` uno por uno, hasta 201 al abrir. Un id que ya no existe no se pierde de la lista: sale «Ya no existe».
+  const earnProductIds = config.stampEarnProductIds ?? []
+  const earnCategoryIds = config.stampEarnCategoryIds ?? []
+  const { productos, categorias } = await nombresDelPrograma(
+    venueId,
+    [...earnProductIds, ...(config.stampRewardProductId ? [config.stampRewardProductId] : [])],
+    [...earnCategoryIds, ...(config.stampRewardCategoryId ? [config.stampRewardCategoryId] : [])],
+  )
+  const ficha = (nombres: Map<string, NombreDelPrograma>, id: string) => ({
+    id,
+    ...(nombres.get(id) ?? { name: 'Ya no existe', archived: true }),
+  })
+  return {
+    ...config,
+    stampEarnProducts: earnProductIds.map(id => ficha(productos, id)),
+    stampEarnCategories: earnCategoryIds.map(id => ficha(categorias, id)),
+    stampRewardProduct: config.stampRewardProductId ? ficha(productos, config.stampRewardProductId) : null,
+    stampRewardCategory: config.stampRewardCategoryId ? ficha(categorias, config.stampRewardCategoryId) : null,
+  }
+}
+
+/** El nombre de un producto o una categoría del programa, y si está archivado (`deletedAt`, la misma marca que H1). */
+export interface NombreDelPrograma {
+  name: string
+  archived: boolean
+}
+
+/**
+ * Los nombres de unos productos y categorías DE ESTE NEGOCIO (un id de otro no se resuelve), en DOS lecturas por lote (una por tabla) con
+ * tope igual al número de ids: nunca una por id. Sin ids, no consulta. La usan el GET de la configuración y el MCP (`loyalty_status`,
+ * `configure_loyalty`). Un id que no está en el mapa ya no existe; cada quien lo dice a su manera.
+ */
+export async function nombresDelPrograma(
+  venueId: string,
+  productIds: string[],
+  categoryIds: string[],
+): Promise<{ productos: Map<string, NombreDelPrograma>; categorias: Map<string, NombreDelPrograma> }> {
+  const idsDeProductos = [...new Set(productIds)]
+  const idsDeCategorias = [...new Set(categoryIds)]
+  const [productos, categorias] = await Promise.all([
+    idsDeProductos.length
+      ? prisma.product.findMany({
+          where: { venueId, id: { in: idsDeProductos } },
+          select: { id: true, name: true, deletedAt: true },
+          take: idsDeProductos.length,
+        })
+      : [],
+    idsDeCategorias.length
+      ? prisma.menuCategory.findMany({
+          where: { venueId, id: { in: idsDeCategorias } },
+          select: { id: true, name: true, deletedAt: true },
+          take: idsDeCategorias.length,
+        })
+      : [],
+  ])
+  const aMapa = (filas: Array<{ id: string; name: string; deletedAt: Date | null }>) =>
+    new Map(filas.map(f => [f.id, { name: f.name, archived: f.deletedAt != null }]))
+  return { productos: aMapa(productos), categorias: aMapa(categorias) }
 }
 
 /** Lo que se puede cambiar de la configuración de lealtad. Todo es opcional: sólo se guarda lo que llega. */
