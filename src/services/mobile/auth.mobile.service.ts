@@ -15,7 +15,7 @@ import crypto from 'crypto'
 import bcrypt from 'bcryptjs'
 import { AuthenticationError, ForbiddenError } from '../../errors/AppError'
 import * as jwtService from '../../jwt.service'
-import { codigoDeSesionCerrada, createSession, revokeSession } from '@/services/auth/session.service'
+import { codigoDeSesionCerrada, createSession, motivoDelCierre, revokeSession } from '@/services/auth/session.service'
 import { invalidateSession } from '@/services/auth/sessionCache'
 import socketManager from '@/communication/sockets/managers/socketManager'
 import { issueGrant, rotateGrant } from '@/services/auth/refreshGrant.service'
@@ -984,6 +984,27 @@ export async function refreshAccessToken(refreshToken: string, requestedVenueId?
     pos: true,
   })
   let newRefreshToken = jwtService.generateRefreshToken(staff.id, refreshOrgId, undefined, selectedVenue.venueId, sidOpts)
+
+  // hz:4e87da3e:D13 · la fila de la sesión NO se mueve de sucursal (Codex r1, 30-nov: moverla abría carreras con respuestas
+  // perdidas y relevos, y la sucursal de entrada dejaba de poder sacarla). Pero «Sacar aparato» en la sucursal a la que se
+  // cambió tiene que encontrarla: se anota en la lista, que sólo crece, la sucursal que la tablet PIDIÓ o cuya llave PRESENTA
+  // (ya la tiene), ANTES de guardar la llave nueva: así una retransmisión sólo puede entregar la llave de esa sucursal con la
+  // sucursal ya anotada (D13 Codex r3 #1). La que el SERVIDOR elige solo (la de la llave ya no opera) NO se anota: la respuesta
+  // puede perderse y nunca llegar (Codex r2 y r3 #2); se anota en la siguiente renovación, cuando la tablet presente su llave.
+  // Si la fila ya no está viva (la sacaron entre la lectura y aquí), no se rota ni sale nada: el 401 de siempre.
+  const anotable = requested ?? carried
+  if (session && anotable && anotable.venueId !== session.venueId && !session.venuesConLlave.includes(anotable.venueId)) {
+    const anotada = await prisma.session.updateMany({
+      where: { id: session.id, revokedAt: null },
+      data: { venuesConLlave: { push: anotable.venueId } },
+    })
+    if (anotada.count === 0) {
+      throw new AuthenticationError(
+        'Tu sesión ya no es válida. Vuelve a iniciar sesión.',
+        codigoDeSesionCerrada(await motivoDelCierre(session.id)),
+      )
+    }
+  }
 
   // 4.1. Task 10: rotar el grant de verdad — `issueGrant`/`rotateGrant` (Tasks 8 y 9) no
   // tenían ningún llamador hasta aquí. Un refresh token reutilizado (robado y reproducido

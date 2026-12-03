@@ -9,7 +9,7 @@ requiredPermissions:
   - analytics:read
   - attendance:read
 sourceRepo: avoqado-web-dashboard
-sourceRef: 39ec7eaa8c293e72f1872b2dfe2dc56eb6fc9d59
+sourceRef: 76fa6f62fadd872c9e24d88fab6a5954448bbb16
 keywords:
   - ventas por hora laboral
   - ventas por hora trabajada

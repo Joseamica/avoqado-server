@@ -87,15 +87,19 @@ describe('markExpiredBatches — el stock caducado sale del inventario', () => {
     const batch = makeBatch()
     mockedPrisma.stockBatch.findMany.mockResolvedValue([batch])
     mockedPrisma.stockBatch.findUnique.mockResolvedValue({ remainingQuantity: batch.remainingQuantity, status: batch.status })
+    // Una venta de 50 entró entre la lectura (1000) y el decremento: la base devuelve 1000 − 50 − 300 = 650. El kardex debe salir
+    // del RESULTADO del update (950 → 650), no de la lectura vieja (Codex r3).
+    mockedPrisma.rawMaterial.update.mockResolvedValue({ currentStock: new Decimal(650) })
 
     const count = await markExpiredBatches(VENUE_ID)
 
     expect(count).toBe(1)
 
-    // currentStock: 1000 − 300 = 700
+    // currentStock baja 300 como DECREMENTO en la base: escribir el saldo leído sin candado borraba una venta en medio
+    // (hz:a66e7173:D1).
     expect(mockedPrisma.rawMaterial.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: RM_ID } }))
     const stockArg = mockedPrisma.rawMaterial.update.mock.calls[0][0].data.currentStock
-    expect(new Decimal(stockArg).toNumber()).toBe(700)
+    expect(new Decimal(stockArg.decrement).toNumber()).toBe(300)
 
     // Movimiento SPOILAGE con la cantidad real (negativa), no 0
     expect(mockedPrisma.rawMaterialMovement.create).toHaveBeenCalledTimes(1)
@@ -103,6 +107,8 @@ describe('markExpiredBatches — el stock caducado sale del inventario', () => {
     expect(movement.type).toBe(RawMaterialMovementType.SPOILAGE)
     expect(new Decimal(movement.quantity).toNumber()).toBe(-300)
     expect(movement.batchId).toBe(BATCH_ID)
+    expect(new Decimal(movement.previousStock).toNumber()).toBe(950)
+    expect(new Decimal(movement.newStock).toNumber()).toBe(650)
   })
 
   it('no descuenta nada si otro proceso ya expiró el lote (claim condicional)', async () => {

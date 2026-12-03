@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/reportes/ventas-por-hora-laboral",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "39ec7eaa8c293e72f1872b2dfe2dc56eb6fc9d59",
-  "version": "rama feat/ventas-por-hora-laboral (sin unir)",
+  "sourceRef": "76fa6f62fadd872c9e24d88fab6a5954448bbb16",
+  "version": "develop (PR #477 y #481, sin publicar)",
   "pasos": [
     {
       "paso": 1,
@@ -61,7 +61,7 @@
     {
       "paso": 4,
       "archivo": "src/hooks/useDashboardData.ts",
-      "linea": 627,
+      "linea": 717,
       "cita": "? cambioDeCifra(actualPorHora?.ventasPorHora, anteriorPorHora?.ventasPorHora)"
     }
   ],
