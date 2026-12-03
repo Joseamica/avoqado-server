@@ -84,6 +84,13 @@ import { assertVenueSalesEnabled } from '../venueSalesGuard'
 import { debeMarcarCocina, assertPreparationAuthoringAccess } from '../kds/kitchenDisplayStations'
 import { notasDeLasPartes } from '../kds/kdsModifierLabels'
 import {
+  CODIGO_EXTRAS_FUERA_DE_REGLA,
+  faltasDeLosExtrasDeLaVenta,
+  marcarExtrasFueraDeReglaEnTx,
+  mensajeDeExtrasFueraDeRegla,
+  TPV_QUE_PIDE_LOS_EXTRAS_EN_EL_MOSAICO,
+} from '../menus/extrasDeLaVenta'
+import {
   armarComandasTrasCommit,
   cuentasDeComandasDeRenglones,
   cuentasDeSusComandas,
@@ -104,7 +111,7 @@ import {
   assertNotCardOnlineOrderInTx,
   esCuentaDeFolioEnTx,
 } from '../online-ordering/card/guards'
-import { rechazarLlaveDePagarDespues } from '../mobile/pagarDespuesLlave'
+import { candadoDeLaLlave, rechazarLlaveDePagarDespues } from '../mobile/pagarDespuesLlave'
 import { FICHA_SOLO_SE_ABRE, rechazarSiEsFicha } from './fichas.service'
 import { etiquetaDeCuenta } from '../../utils/etiquetaDeCuenta'
 
@@ -889,6 +896,11 @@ export function normalizeAddItems(items: AddOrderItemInput[]): NormalizedAddOrde
 // E.g. $25.45 is 25.45, NOT 2545 cents. The service rounds intermediate math
 // to 2 decimal places and validates client-sent totals with ±$0.01 tolerance.
 type TpvCreateOrderWithItemsInput = {
+  /**
+   * hz:5fad4f26:D13: el `X-App-Version-Code` de la TPV (lo pone el controlador). Desde la 2.14.0 (123) la TPV pide los extras también
+   * en el atajo del mosaico; antes no (Codex r2 #1): con una versión vieja o sin versión, los extras fuera de regla no se rechazan.
+   */
+  appVersionCode?: number | null
   items: Array<{
     productId?: string | null
     name?: string | null
@@ -1368,6 +1380,41 @@ export async function createOrderWithItems(
     throw new BadRequestError(`Modifiers not found or do not belong to this venue: ${missingIds.join(', ')}`)
   }
 
+  // hz:5fad4f26:D13: los límites de cada grupo de extras (máximo, obligatorio, tope por opción). La TPV crea la orden ANTES de cobrar
+  // (`CheckoutViewModel.cobrarEnLinea`): un 400 aquí no deja dinero cobrado y el carrito se queda en la terminal. Su venta sin red entra
+  // por /mobile, donde nunca se rechaza. Una TPV anterior a la 2.14.0 (o sin versión) no pedía los extras en el atajo del mosaico: su
+  // venta se registra y se marca en la bitácora, como la del POS.
+  const faltasDeExtras = await faltasDeLosExtrasDeLaVenta(
+    prisma,
+    venueId,
+    input.items.flatMap(item => {
+      const product = item.productId ? products.find(p => p.id === item.productId) : null
+      return product ? [{ productId: product.id, productName: product.name, modifierIds: item.modifierIds || [] }] : []
+    }),
+    modifiers,
+  )
+  const rechazaExtras = (input.appVersionCode ?? 0) >= TPV_QUE_PIDE_LOS_EXTRAS_EN_EL_MOSAICO
+  if (faltasDeExtras.length > 0 && rechazaExtras) {
+    // Codex r1 #7 y r2 #4: un reintento con la MISMA llave no recibe un 400 si su venta ya existe (el dueño pudo cambiar el menú entre
+    // los dos). Espera el candado de la llave, que el alta toma al empezar su transacción: si el primer intento sigue en vuelo, éste
+    // espera a que confirme y devuelve esa orden, como el reintento de arriba.
+    if (externalId) {
+      // Codex r3 #1: con más tiempo que el alta (que tiene 15 s, `ORDER_LOCK_WAIT_BUDGET`): si no, este reintento moría con P2028.
+      const yaCreada = await prisma.$transaction(
+        async tx => {
+          await tx.$queryRaw(candadoDeLaLlave(venueId, externalId))
+          return tx.order.findUnique({ where: { venueId_externalId: { venueId, externalId } }, select: { id: true } })
+        },
+        { timeout: 20_000, maxWait: 5_000 },
+      )
+      if (yaCreada) {
+        if (input.payLater === true) await marcarComoPagarDespuesSiSigueAbierta(venueId, yaCreada.id)
+        return buildCreateOrderResponse(yaCreada.id)
+      }
+    }
+    throw new BadRequestError(mensajeDeExtrasFueraDeRegla(faltasDeExtras), CODIGO_EXTRAS_FUERA_DE_REGLA, { faltas: faltasDeExtras })
+  }
+
   const discountIds = [
     ...new Set([input.orderDiscountId || null, ...input.items.map(item => item.itemDiscountId || null)].filter((id): id is string => !!id)),
   ]
@@ -1566,6 +1613,8 @@ export async function createOrderWithItems(
   async function runCreateOrderTransaction() {
     return withDeadlockRetry(
       async tx => {
+        // D13 (Codex r2 #4): el candado de la llave, primero (como el mostrador de /mobile): un reintento que revisa sus extras lo espera.
+        if (externalId) await tx.$queryRaw(candadoDeLaLlave(venueId, externalId))
         if (input.tableId) await lockTableOrderScope(tx, { venueId, orderIds: [], tableIds: [input.tableId] })
         // D5 (Codex r1 #1): bajo el candado del cupón, contra los canjes y las ventas sin cobrar que ya lo traen.
         if (cupon) await apartarCupon(tx, venueId, cupon, input.customerId)
@@ -1629,6 +1678,13 @@ export async function createOrderWithItems(
             version: 1,
           },
         })
+        // D13: la TPV vieja (sin rechazo) deja su venta marcada en la bitácora, en esta misma transacción.
+        if (faltasDeExtras.length > 0)
+          await marcarExtrasFueraDeReglaEnTx(tx, venueId, order.id, faltasDeExtras, {
+            externalId,
+            quien: input.performedBy ?? input.staffId ?? null,
+            appVersionCode: input.appVersionCode ?? null,
+          })
 
         const createdItems: Array<{ id: string; line: PreparedCheckoutLine }> = []
 

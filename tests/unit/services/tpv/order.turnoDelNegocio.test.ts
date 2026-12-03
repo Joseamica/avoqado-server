@@ -175,6 +175,7 @@ describe('assignTable (abrir mesa) — cae en el turno del NEGOCIO', () => {
       if (sql.includes('pg_advisory_xact_lock') && values[0] === 7_310_115) return []
       if (sql.includes('FROM "Venue"') && sql.includes('FOR KEY SHARE')) return [{ id: VENUE }]
       if (sql.includes('FROM "Table"') && sql.includes('FOR NO KEY UPDATE')) return [{ id: table.id }]
+      if (sql.includes('FROM "ProductModifierGroup"')) return [] // D13: los grupos de extras de los productos de la venta
       throw new Error(`Unexpected raw statement: ${sql}`)
     })
     prismaMock.staffVenue.findFirst.mockResolvedValue({ id: 'sv-1', staff: { id: 'staff-1' } } as any)
