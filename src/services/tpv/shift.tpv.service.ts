@@ -1887,30 +1887,33 @@ async function publishShiftCloseToPos(venueId: string, shift: ClosableShift, req
   }
 }
 
-async function broadcastClosedShift(venueId: string, updatedShift: Shift): Promise<void> {
+/**
+ * Aviso en vivo de «turno cerrado». Dice quién CERRÓ (`closedById`), no quién abrió: el panel sólo pinta ese nombre, y con
+ * el gesto único pueden ser personas distintas. Si el cierre no trae persona, se cae a quien abrió, para que el aviso siga
+ * diciendo de qué turno es.
+ *
+ * 🔴 Si la lectura del nombre falla, el aviso sale igual y sin nombre: el cierre ya quedó guardado y el panel tiene que
+ * recargar su lista. Exportada sólo para su prueba.
+ */
+export async function broadcastClosedShift(venueId: string, updatedShift: Shift): Promise<void> {
   try {
     const broadcastingService = socketManager.getBroadcastingService()
     if (!broadcastingService) return
 
-    const staffInfo = await prisma.staffVenue.findFirst({
-      where: {
-        staffId: updatedShift.staffId,
+    const quienId = updatedShift.closedById ?? updatedShift.staffId
+    const persona = await prisma.staff.findUnique({ where: { id: quienId }, select: { firstName: true, lastName: true } }).catch(error => {
+      logger.warn('No se pudo leer el nombre para el aviso de turno cerrado; sale sin nombre', {
+        shiftId: updatedShift.id,
         venueId,
-      },
-      include: {
-        staff: {
-          select: {
-            firstName: true,
-            lastName: true,
-          },
-        },
-      },
+        error: error instanceof Error ? error.message : String(error),
+      })
+      return null
     })
 
     broadcastingService.broadcastShiftEvent(venueId, 'closed', {
       shiftId: updatedShift.id,
-      staffId: updatedShift.staffId,
-      staffName: staffInfo ? staffInfo.staff.firstName + ' ' + staffInfo.staff.lastName : 'Unknown',
+      staffId: quienId,
+      staffName: persona ? `${persona.firstName} ${persona.lastName}`.trim() : '',
       status: 'CLOSED',
       startTime: updatedShift.startTime.toISOString(),
       endTime: updatedShift.endTime?.toISOString(),
