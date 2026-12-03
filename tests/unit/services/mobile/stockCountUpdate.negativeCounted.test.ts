@@ -76,20 +76,31 @@ describe('updateStockCount — lo contado nunca es negativo', () => {
     expect(prismaMock.stockCountItem.update).not.toHaveBeenCalled()
   })
 
-  // Codex (D10, esperado r1 #4 y r2 #4): una confirmación que falló a la mitad deja líneas ya aplicadas y el conteo vuelve
-  // a «En progreso». Cambiarlas no movería el inventario (el reintento las salta): no se tocan. Tampoco se rechaza el PUT,
-  // porque las apps re-mandan todas las líneas al confirmar y el conteo se atoraría.
-  it('una línea ya aplicada no cambia y el resto del PUT sí se guarda', async () => {
+  // Codex (D10, esperado r1 #4, r2 #4 y r3 #4): una confirmación que falló a la mitad deja líneas ya aplicadas y el conteo
+  // vuelve a «En progreso». Si la ENCARGADA corrige una, la corrección vale: la línea se reabre con su cantidad y su hora
+  // nuevas y el siguiente «Confirmar» la aplica (un conteo es absoluto: no suma dos veces). Ni 409 (atoraba el conteo) ni
+  // silencio (perdía la corrección). La misma cantidad re-mandada no la toca.
+  it('una línea ya aplicada que cambia se reabre con la cantidad nueva; la misma cantidad no la toca', async () => {
     const aplicada = { id: 'item-1', counted: 10, countedAt: new Date(), appliedAt: new Date() }
-    prismaMock.stockCountItem.findMany.mockResolvedValue([aplicada, { id: 'item-2', counted: 0, countedAt: null, appliedAt: null }] as any)
+    const igual = { id: 'item-3', counted: 5, countedAt: new Date(), appliedAt: new Date() }
+    prismaMock.stockCountItem.findMany.mockResolvedValue([
+      aplicada,
+      igual,
+      { id: 'item-2', counted: 0, countedAt: null, appliedAt: null },
+    ] as any)
 
     await expect(
       updateStockCount(COUNT, VENUE, [
         { id: 'item-1', counted: 11 },
+        { id: 'item-3', counted: 5 },
         { id: 'item-2', counted: 4 },
       ]),
     ).resolves.toEqual({ success: true, revision: 1 })
-    expect(prismaMock.stockCountItem.update).toHaveBeenCalledTimes(1)
+    expect(prismaMock.stockCountItem.update).toHaveBeenCalledTimes(2)
+    expect(prismaMock.stockCountItem.update).toHaveBeenCalledWith({
+      where: { id: 'item-1' },
+      data: { counted: 11, countedAt: expect.any(Date), appliedAt: null, shopifyHeldAt: null, shopifyHeldReason: null },
+    })
     expect(prismaMock.stockCountItem.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'item-2' } }))
   })
 })

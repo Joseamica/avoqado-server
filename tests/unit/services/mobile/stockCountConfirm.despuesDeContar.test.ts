@@ -12,6 +12,7 @@ describe('confirmStockCount — lo de después de contar (D10)', () => {
   const userId = 'staff-1'
   let consultasDelKardex = 0
   let hayReciente = false // lo que la tanda no vio: un movimiento que llegó después de leerla
+  let saldoBajoCandado = 9 // lo que lee el FOR UPDATE de Inventory
 
   const textoDe = (strings: unknown): string => {
     if (Array.isArray(strings)) return strings.join('?')
@@ -23,6 +24,7 @@ describe('confirmStockCount — lo de después de contar (D10)', () => {
     jest.clearAllMocks()
     consultasDelKardex = 0
     hayReciente = false
+    saldoBajoCandado = 9
     // clearAllMocks no borra lo que una prueba le puso a Shopify: sin esto, la pareja de una prueba se queda en las demás.
     prismaMock.shopifyLocationLink.findUnique.mockReset()
     prismaMock.shopifyVariantLink.findUnique.mockReset()
@@ -58,7 +60,7 @@ describe('confirmStockCount — lo de después de contar (D10)', () => {
         consultasDelKardex++
         return [{ despues: '-3', movimientos: 1 }] // la cajera vendió 3 después de contar
       }
-      if (sql.includes('FROM "Inventory"')) return [{ currentStock: 9 }]
+      if (sql.includes('FROM "Inventory"')) return [{ currentStock: saldoBajoCandado }]
       return []
     }) as any)
   })
@@ -128,27 +130,44 @@ describe('confirmStockCount — lo de después de contar (D10)', () => {
     expect(prismaMock.inventory.update).toHaveBeenCalledWith({ where: { id: 'inv-1' }, data: expect.objectContaining({ currentStock: 7 }) })
   })
 
+  // Codex (esperado r3 #1): una transacción que empezó antes de la ventana y confirmó después no deja movimiento «reciente»,
+  // pero sí cambia el saldo que se leyó al cargar el conteo: también consulta el kardex.
+  it('si el saldo bajo candado no es el que se leyó al cargar, consulta el kardex aunque no haya movimiento reciente', async () => {
+    const base = prismaMock.$queryRaw.getMockImplementation()!
+    prismaMock.$queryRaw.mockImplementation((async (strings: unknown, ...rest: unknown[]) =>
+      textoDe(strings).includes('unnest(') ? [] : (base as any)(strings, ...rest)) as any)
+    saldoBajoCandado = 12
+
+    await confirmStockCount(countId, venueId, userId)
+
+    expect(consultasDelKardex).toBe(1)
+  })
+
   // Codex (esperado r2 #3): un intento vencido que revive sólo aplica la cantidad que leyó.
-  it('el reclamo de la línea exige la cantidad que este intento leyó', async () => {
+  // Codex (esperado r3 #3): también la HORA; un recuento con el mismo número y otra hora no lo toma un intento viejo.
+  it('el reclamo de la línea exige la cantidad y la hora que este intento leyó', async () => {
     await confirmStockCount(countId, venueId, userId)
 
     expect(prismaMock.stockCountItem.updateMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { id: 'item-1', appliedAt: null, counted: 10 } }),
+      expect.objectContaining({
+        where: { id: 'item-1', appliedAt: null, counted: 10, countedAt: new Date('2026-12-02T16:00:00.000Z') },
+      }),
     )
   })
 
-  // Codex (esperado r2 #2): una pareja de Shopify que se ligó después de leer la lista también hace que lo contado mande.
-  it('una pareja de Shopify que aparece bajo candado manda igual que la de la lista', async () => {
+  // Codex (esperado r2 #2 y r3 #2): una pareja de Shopify que se ligó después de leer la lista llegó con apartadas que esta
+  // línea no leyó: no se aplica un número que podría estar mal. La línea se retiene y se vuelve a contar (§12.1).
+  it('una pareja de Shopify que aparece después de la lista retiene la línea y no mueve el stock', async () => {
     prismaMock.shopifyLocationLink.findUnique.mockResolvedValue({ id: 'suc-1', status: 'ACTIVE' } as any)
     prismaMock.shopifyVariantLink.findMany.mockResolvedValue([] as any) // la lista no la vio
     prismaMock.shopifyVariantLink.findUnique.mockResolvedValue({ id: 'par-1', locationLinkId: 'suc-1' } as any)
 
     await confirmStockCount(countId, venueId, userId)
 
-    expect(consultasDelKardex).toBe(0)
-    expect(prismaMock.inventory.update).toHaveBeenCalledWith({
-      where: { id: 'inv-1' },
-      data: expect.objectContaining({ currentStock: 10 }),
+    expect(prismaMock.inventory.update).not.toHaveBeenCalled()
+    expect(prismaMock.stockCountItem.update).toHaveBeenCalledWith({
+      where: { id: 'item-1' },
+      data: { shopifyHeldAt: expect.any(Date), shopifyHeldReason: 'ENVIO_EN_CAMINO' },
     })
   })
 

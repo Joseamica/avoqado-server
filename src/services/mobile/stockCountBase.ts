@@ -171,9 +171,16 @@ export async function loDeDespuesDelInsumo(tx: Tx, venueId: string, rawMaterialI
 }
 
 /**
+ * Cuánto antes de leer la tanda mira cada línea bajo su candado. Un movimiento lleva la hora en que EMPEZÓ su transacción:
+ * uno que empezó antes de la tanda y confirmó después no lo vio la tanda. Mientras ninguna transacción del servidor dure más
+ * que esta ventana, bajo el candado se ve (lo fija `tests/unit/services/mobile/stockCountVentana.test.ts`; Codex esperado r3 #1).
+ */
+export const VENTANA_DE_LA_TANDA_MS = 20 * 60 * 1000
+
+/**
  * ¿Hubo algún movimiento de este artículo desde `desde`? Bajo el candado de la línea, para lo que la tanda pudo no ver: lo
- * que llegó (o seguía sin confirmarse) entre su lectura y el candado. `desde` es un minuto antes de la tanda, así que la
- * consulta mira sólo lo reciente (índice de `createdAt`). Mirar movimientos y no el saldo: una venta y otro conteo que se
+ * que llegó (o seguía sin confirmarse) entre su lectura y el candado. `desde` es {@link VENTANA_DE_LA_TANDA_MS} antes de la
+ * tanda, así que la consulta mira sólo lo reciente (índice de `createdAt`). Mirar movimientos y no el saldo: una venta y otro conteo que se
  * cancelan dejan el mismo saldo (Codex esperado r2 #1).
  */
 export async function hayMovimientoDesde(
