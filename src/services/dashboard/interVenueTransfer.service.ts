@@ -15,6 +15,7 @@ import prisma from '@/utils/prismaClient'
 import { withSerializableRetry } from '@/utils/serializableRetry'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
+import { destinoDeLoDevuelto } from '@/services/inventory/destinoDeLoDevuelto'
 import {
   allocateDispatchFIFO,
   allocateReceiptFIFO,
@@ -592,6 +593,8 @@ export async function receiveInterVenueTransfer(
       // esperan a nadie. Un cruce residual entre insumos se repite con `reintentarInterbloqueo`.
       // Sólo los de los renglones que llegan en esta recepción: bloquear los de otros insumos los retendría sin necesidad.
       const recibidos = new Set(input.items.map(receivedItem => receivedItem.itemId))
+      // hz:a66e7173:D2: el estado de cada lote destino, leído con el lote ya bloqueado.
+      const estadoDelLoteDestino = new Map<string, { status: BatchStatus; expirationDate: Date | null; batchNumber: string }>()
       const lotesDestino = [
         ...new Set(
           transfer.items
@@ -601,12 +604,13 @@ export async function receiveInterVenueTransfer(
       ].filter((id): id is string => Boolean(id))
       if (lotesDestino.length > 0) {
         // En el mismo orden que los toman la salida y la venta (fecha de recepción, luego id).
-        await tx.$queryRaw`
-        SELECT id FROM "StockBatch"
+        const bloqueados = await tx.$queryRaw<Array<{ id: string; status: BatchStatus; expirationDate: Date | null; batchNumber: string }>>`
+        SELECT id, status, "expirationDate", "batchNumber" FROM "StockBatch"
         WHERE id IN (${Prisma.join(lotesDestino)}) AND "venueId" = ${destinationVenueId}
         ORDER BY "receivedDate" ASC, id ASC
         FOR UPDATE
       `
+        for (const b of bloqueados) estadoDelLoteDestino.set(b.id, b)
       }
 
       const receipt = await tx.interVenueTransferReceipt.create({
@@ -639,21 +643,36 @@ export async function receiveInterVenueTransfer(
         for (const receiptLine of receiptLines) {
           const allocation = item.allocations.find(candidate => candidate.id === receiptLine.allocationId)!
           const previousStock = stock
-          stock = stock.add(receiptLine.quantity)
-          receiptValue = receiptValue.add(receiptLine.quantity.mul(allocation.costPerUnit))
           latestCostPerUnit = allocation.costPerUnit
           let destinationBatchId = allocation.destinationBatchId
+          // Lote destino RETENIDO o CADUCADO (hz:a66e7173:D2): lo recibido se queda con él, fuera de la venta.
+          let fueraDeLaVenta: { batchNumber: string; estado: 'retenido' | 'caducado' } | null = null
 
           if (destinationBatchId) {
+            // 🔴 Sólo revive un lote ACTIVE o AGOTADO vigente. Uno RETENIDO o CADUCADO entre la 1.ª y la 2.ª
+            // recepción salió del disponible a propósito: ponerlo ACTIVE regresaba a la venta todo lo retenido.
+            // Lo que llega es del mismo lote de origen (misma caducidad): se suma a él y se queda fuera hasta que
+            // alguien lo libere. Un lote AGOTADO con la fecha vencida queda CADUCADO (el cron no lo vería).
+            const lote = estadoDelLoteDestino.get(destinationBatchId)
+            const destino = lote ? destinoDeLoDevuelto(lote) : 'A_LA_VENTA'
             await tx.stockBatch.update({
               where: { id: destinationBatchId },
               data: {
                 initialQuantity: { increment: receiptLine.quantity },
                 remainingQuantity: { increment: receiptLine.quantity },
-                status: BatchStatus.ACTIVE,
-                depletedAt: null,
+                ...(destino === 'A_LA_VENTA'
+                  ? { status: BatchStatus.ACTIVE, depletedAt: null }
+                  : destino === 'CADUCA_AHORA'
+                    ? { status: BatchStatus.EXPIRED, depletedAt: null }
+                    : {}),
               },
             })
+            if (destino !== 'A_LA_VENTA') {
+              fueraDeLaVenta = {
+                batchNumber: lote!.batchNumber,
+                estado: destino === 'CADUCA_AHORA' || lote!.status === BatchStatus.EXPIRED ? 'caducado' : 'retenido',
+              }
+            }
           } else {
             const batch = await tx.stockBatch.create({
               data: {
@@ -680,26 +699,52 @@ export async function receiveInterVenueTransfer(
             where: { id: allocation.id },
             data: { quantityReceived: { increment: receiptLine.quantity } },
           })
-          await tx.rawMaterialMovement.create({
-            data: {
-              rawMaterialId: item.destinationRawMaterialId,
-              venueId: destinationVenueId,
-              batchId: destinationBatchId,
-              type: RawMaterialMovementType.TRANSFER_IN,
-              quantity: receiptLine.quantity,
-              unit: item.unit,
-              previousStock,
-              newStock: stock,
-              costImpact: receiptLine.quantity.mul(allocation.costPerUnit),
-              reason: `Recepción de traslado ${transfer.number}`,
-              reference: transfer.id,
-              createdBy: staffId,
-            },
-          })
+          if (fueraDeLaVenta) {
+            // El disponible cuenta sólo lotes ACTIVE (invariante de fifoBatch.service.ts): esta entrada no lo
+            // mueve, así que el kardex lleva cantidad 0 y el motivo dice qué entró y a qué lote. Liberar el lote
+            // la regresa entera. Un par «entrada + merma» inventaría merma en los reportes (Codex r2 de D2).
+            await tx.rawMaterialMovement.create({
+              data: {
+                rawMaterialId: item.destinationRawMaterialId,
+                venueId: destinationVenueId,
+                batchId: destinationBatchId,
+                type: RawMaterialMovementType.TRANSFER_IN,
+                quantity: new Decimal(0),
+                unit: item.unit,
+                previousStock,
+                newStock: previousStock,
+                reason: `Recepción de traslado ${transfer.number} · entran ${receiptLine.quantity.toString()} al lote ${fueraDeLaVenta.batchNumber}, que está ${fueraDeLaVenta.estado}: no se suman al disponible`,
+                reference: transfer.id,
+                createdBy: staffId,
+              },
+            })
+          } else {
+            stock = stock.add(receiptLine.quantity)
+            receiptValue = receiptValue.add(receiptLine.quantity.mul(allocation.costPerUnit))
+            await tx.rawMaterialMovement.create({
+              data: {
+                rawMaterialId: item.destinationRawMaterialId,
+                venueId: destinationVenueId,
+                batchId: destinationBatchId,
+                type: RawMaterialMovementType.TRANSFER_IN,
+                quantity: receiptLine.quantity,
+                unit: item.unit,
+                previousStock,
+                newStock: stock,
+                costImpact: receiptLine.quantity.mul(allocation.costPerUnit),
+                reason: `Recepción de traslado ${transfer.number}`,
+                reference: transfer.id,
+                createdBy: staffId,
+              },
+            })
+          }
         }
 
         const previousInventoryValue = previousMaterialStock.mul(destinationRawMaterial.avgCostPerUnit)
-        const avgCostPerUnit = stock.greaterThan(0) ? previousInventoryValue.add(receiptValue).div(stock) : new Decimal(0)
+        // Sin nada disponible (p. ej. todo lo recibido entró a un lote retenido) no hay con qué promediar: el
+        // promedio de un insumo en 0 no describe nada, así que toma el costo de lo que acaba de llegar. Antes
+        // quedaba en $0 y valuaba en $0 lo retenido al liberarlo (Codex r1 y r2 de D2).
+        const avgCostPerUnit = stock.greaterThan(0) ? previousInventoryValue.add(receiptValue).div(stock) : latestCostPerUnit
         await tx.rawMaterial.update({
           where: { id: item.destinationRawMaterialId },
           data: { currentStock: stock, costPerUnit: latestCostPerUnit, avgCostPerUnit },

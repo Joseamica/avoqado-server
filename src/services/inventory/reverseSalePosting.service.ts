@@ -19,6 +19,7 @@
  */
 import { BatchStatus, MovementType, Prisma, RawMaterialMovementType } from '@prisma/client'
 
+import { destinoDeLoDevuelto } from '@/services/inventory/destinoDeLoDevuelto'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
 
 /**
@@ -191,30 +192,86 @@ export async function reverseSalePosting(params: {
             : a.rawMaterialId.localeCompare(b.rawMaterialId),
         )
         const lotes = devoluciones.filter(d => d.batchId)
+        const estadoDelLote = new Map<string, { status: BatchStatus; expirationDate: Date | null; batchNumber: string }>()
+        const fueraDeLaVenta = new Map<string, { batchNumber: string; estado: 'retenido' | 'caducado' }>()
         if (lotes.length > 0) {
           // Se toman en el orden en que los toman la venta y la salida de traslados (fecha de recepción, luego id).
-          await tx.$queryRaw`
-            SELECT id FROM "StockBatch"
+          const bloqueados = await tx.$queryRaw<
+            Array<{ id: string; status: BatchStatus; expirationDate: Date | null; batchNumber: string }>
+          >`
+            SELECT id, status, "expirationDate", "batchNumber" FROM "StockBatch"
             WHERE id IN (${Prisma.join(lotes.map(d => d.batchId!))}) AND "venueId" = ${venueId}
             ORDER BY "receivedDate" ASC, id ASC
             FOR UPDATE
           `
+          for (const b of bloqueados) estadoDelLote.set(b.id, b)
         }
         for (const d of lotes) {
-          // Al lote EXACTO del que salió. Y si estaba agotado vuelve a ACTIVE con su
-          // `depletedAt` limpio: dejarlo DEPLETED con cantidad > 0 lo esconde del motor
-          // PEPS, o sea que ese stock existiría en el total pero nadie podría venderlo.
+          const lote = estadoDelLote.get(d.batchId!)
+          const destino = lote ? destinoDeLoDevuelto(lote) : 'A_LA_VENTA'
+          if (destino === 'A_LA_VENTA') {
+            // Al lote EXACTO del que salió. Y si estaba agotado vuelve a ACTIVE con su
+            // `depletedAt` limpio: dejarlo DEPLETED con cantidad > 0 lo esconde del motor
+            // PEPS, o sea que ese stock existiría en el total pero nadie podría venderlo.
+            await tx.stockBatch.update({
+              where: { id: d.batchId! },
+              data: {
+                remainingQuantity: { increment: d.cantidad },
+                status: BatchStatus.ACTIVE,
+                depletedAt: null,
+              },
+            })
+            continue
+          }
+          // 🔴 hz:a66e7173:D2 — un lote RETENIDO o CADUCADO salió del disponible a propósito: revivirlo
+          // regresaba a la venta todo lo retenido (se vendían 2 de 10, se retenían las 8 restantes, se
+          // cancelaba la venta y el lote volvía ACTIVE con 10). Lo devuelto se queda con SU lote, que
+          // conserva su estado; un lote AGOTADO con la fecha vencida queda CADUCADO (el cron no lo vería).
+          // El estado se decidió con el lote ya bloqueado arriba.
+          const caducaAhora = destino === 'CADUCA_AHORA'
           await tx.stockBatch.update({
             where: { id: d.batchId! },
             data: {
               remainingQuantity: { increment: d.cantidad },
-              status: BatchStatus.ACTIVE,
-              depletedAt: null,
+              ...(caducaAhora ? { status: BatchStatus.EXPIRED, depletedAt: null } : {}),
             },
+          })
+          fueraDeLaVenta.set(d.batchId!, {
+            batchNumber: lote!.batchNumber,
+            estado: caducaAhora || lote!.status === BatchStatus.EXPIRED ? 'caducado' : 'retenido',
           })
         }
 
         for (const d of devoluciones) {
+          const fuera = d.batchId ? fueraDeLaVenta.get(d.batchId) : undefined
+          if (fuera) {
+            // INVARIANTE (fifoBatch.service.ts): disponible = Σ remanente de lotes ACTIVE. Este lote no
+            // cuenta, así que el disponible NO sube. El kardex lleva UN renglón con cantidad 0 (el
+            // disponible no se movió) que dice qué regresó y a qué lote; un par «entrada + merma»
+            // inventaría merma y consumo en los reportes (Codex r2 de D2). Liberar el lote lo regresa.
+            const { currentStock } = await tx.rawMaterial.findUniqueOrThrow({
+              where: { id: d.rawMaterialId },
+              select: { currentStock: true },
+            })
+            await tx.rawMaterialMovement.create({
+              data: {
+                rawMaterialId: d.rawMaterialId,
+                venueId,
+                batchId: d.batchId,
+                type: RawMaterialMovementType.ADJUSTMENT,
+                quantity: new Prisma.Decimal(0),
+                unit: d.unit,
+                previousStock: currentStock,
+                newStock: currentStock,
+                reason: `Devolución por venta cancelada: ${reason} · regresan ${d.cantidad.toString()} al lote ${fuera.batchNumber}, que está ${fuera.estado}: no vuelven a la venta`,
+                reference: orderId,
+                createdBy: staffId ?? null,
+              },
+            })
+            escritos++
+            continue
+          }
+
           const mp = await tx.rawMaterial.update({
             where: { id: d.rawMaterialId },
             data: { currentStock: { increment: d.cantidad } },
