@@ -134,7 +134,12 @@ export async function getExtendedMetrics(
  * Ruta: GET /api/v1/dashboard/venues/:venueId/ventas-por-hora-laboral?desde=AAAA-MM-DD&hasta=AAAA-MM-DD
  */
 export async function getVentasPorHoraLaboral(
-  req: Request<{ venueId: string }, {}, {}, { desde: string; hasta: string; anteriorDesde?: string; anteriorHasta?: string }>,
+  req: Request<
+    { venueId: string },
+    {},
+    {},
+    { desde: string; hasta: string; anteriorDesde?: string; anteriorHasta?: string; anteriorCorte?: string }
+  >,
   res: Response,
   next: NextFunction,
 ): Promise<void> {
@@ -143,8 +148,11 @@ export async function getVentasPorHoraLaboral(
       res.status(200).json({ sinPermiso: 'attendance:read' })
       return
     }
-    const { desde, hasta, anteriorDesde, anteriorHasta } = req.query
-    const comparar = anteriorDesde && anteriorHasta ? { desde: anteriorDesde, hasta: anteriorHasta } : undefined
+    const { desde, hasta, anteriorDesde, anteriorHasta, anteriorCorte } = req.query
+    const comparar =
+      anteriorDesde && anteriorHasta
+        ? { desde: anteriorDesde, hasta: anteriorHasta, corte: anteriorCorte ? new Date(anteriorCorte) : undefined }
+        : undefined
     res.status(200).json(await ventasPorHoraLaboralService.getVentasPorHoraLaboral(req.params.venueId, desde, hasta, new Date(), comparar))
   } catch (error) {
     next(error)

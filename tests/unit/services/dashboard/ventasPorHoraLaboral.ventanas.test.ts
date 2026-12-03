@@ -90,12 +90,40 @@ describe('ventanasDeNegocio (hz:117e7d39:D5)', () => {
     expect(mar.anterior).toEqual({ inicio: z('2026-02-01T10:00:00.000Z'), fin: z('2026-03-01T10:00:00.000Z'), enCurso: false })
   })
 
+  it('Codex panel r1 #1: con el corte que manda el Inicio, el de comparación se corta ahí (mes contra mes: 30-sep a la misma hora)', () => {
+    // vie 31-oct-2026, 12:00: «Este mes» contra septiembre; el Inicio corta septiembre el 30 a las 12:00 (un mes antes).
+    const r = ventanasDeNegocio('2026-10-01', '2026-10-31', MX, z('2026-10-31T18:00:00.000Z'), {
+      desde: '2026-09-01',
+      hasta: '2026-09-30',
+      corte: z('2026-09-30T18:00:00.000Z'),
+    })
+    expect(r.anterior).toEqual({ inicio: z('2026-09-01T10:00:00.000Z'), fin: z('2026-09-30T18:00:00.000Z'), enCurso: false })
+    // Un corte fuera de la ventana de comparación se acota a ella; con el periodo ya terminado, la comparación va completa.
+    const fuera = ventanasDeNegocio('2026-10-01', '2026-10-31', MX, z('2026-10-31T18:00:00.000Z'), {
+      desde: '2026-09-01',
+      hasta: '2026-09-30',
+      corte: z('2026-12-01T00:00:00.000Z'),
+    })
+    expect(fuera.anterior?.fin).toEqual(z('2026-10-01T10:00:00.000Z'))
+    const terminado = ventanasDeNegocio('2026-10-01', '2026-10-31', MX, z('2026-11-15T18:00:00.000Z'), {
+      desde: '2026-09-01',
+      hasta: '2026-09-30',
+      corte: z('2026-09-15T18:00:00.000Z'),
+    })
+    expect(terminado.anterior?.fin).toEqual(z('2026-10-01T10:00:00.000Z'))
+  })
+
+  it('Codex panel r1 #7: el año anterior de un rango de 366 días puede traer el 29 de febrero (367 días) y se acepta', () => {
+    const r = ventanasDeNegocio('2024-03-01', '2025-03-01', MX, z('2026-01-01T00:00:00.000Z'), { desde: '2023-03-01', hasta: '2024-03-01' })
+    expect(r.anterior?.inicio).toEqual(z('2023-03-01T10:00:00.000Z'))
+  })
+
   it('un periodo de comparación que no es anterior, al revés o de más de 366 días es 400', () => {
     const t = z('2026-11-02T21:00:00.000Z')
     for (const c of [
       { desde: '2026-11-02', hasta: '2026-11-02' },
       { desde: '2026-10-27', hasta: '2026-10-26' },
-      { desde: '2024-01-01', hasta: '2025-01-02' },
+      { desde: '2024-01-01', hasta: '2025-01-03' },
       { desde: '26-oct', hasta: '2026-10-26' },
       { desde: '2026-10-26', hasta: '2026-10-32' },
     ]) {

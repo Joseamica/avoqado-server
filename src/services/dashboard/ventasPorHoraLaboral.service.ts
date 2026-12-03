@@ -38,7 +38,7 @@ export function ventanasDeNegocio(
   hasta: string,
   zonaGuardada: string | null | undefined,
   ahora: Date,
-  comparar?: { desde: string; hasta: string },
+  comparar?: { desde: string; hasta: string; corte?: Date },
 ): { actual: Ventana | { noEmpieza: true; inicio: Date }; anterior: Ventana | null } {
   const zona = zonaDelCalculo(zonaGuardada)
   const fecha = (f: string) => {
@@ -65,16 +65,22 @@ export function ventanasDeNegocio(
   const ah = comparar ? fecha(comparar.hasta) : d.minus({ days: 1 })
   const diasAnterior = Math.round(ah.diff(ad, 'days').days) + 1
   if (diasAnterior < 1) throw new BadRequestError('La fecha final del periodo de comparación es anterior a la inicial.')
-  if (diasAnterior > MAX_DIAS) throw new BadRequestError(`El periodo de comparación no puede pasar de ${MAX_DIAS} días.`)
+  // Un día más: el año anterior de 366 días puede traer el 29 de febrero (Codex panel r1 #7).
+  if (diasAnterior > MAX_DIAS + 1) throw new BadRequestError(`El periodo de comparación no puede pasar de ${MAX_DIAS + 1} días.`)
   if (ad >= d) throw new BadRequestError('El periodo de comparación tiene que empezar antes que el periodo.')
-  // Si el actual va a la mitad, el de comparación se corta a la misma hora del reloj, movida lo mismo que se movió el periodo.
+  // Si el actual va a la mitad, el de comparación se corta a la misma hora del reloj. El Inicio manda ese corte (lo calcula con la
+  // misma regla que sus demás filas: un mes antes, un año antes…; Codex panel r1 #1) y aquí sólo se acota a la ventana. Sin él
+  // (la tool del MCP), se mueve lo mismo que se movió el periodo, en días.
+  const inicioAnterior = corte(ad)
   const finAnteriorCompleto = corte(ah.plus({ days: 1 }))
-  const mover = Math.round(d.diff(ad, 'days').days)
   const enCurso = finCompleto > t
-  const finAnterior = enCurso ? DateTime.min(mismaHoraDelReloj(t, mover), finAnteriorCompleto) : finAnteriorCompleto
+  const mismaHora = comparar?.corte
+    ? DateTime.max(DateTime.fromJSDate(comparar.corte), inicioAnterior)
+    : mismaHoraDelReloj(t, Math.round(d.diff(ad, 'days').days))
+  const finAnterior = enCurso ? DateTime.min(mismaHora, finAnteriorCompleto) : finAnteriorCompleto
   return {
     actual: { inicio: inicio.toJSDate(), fin: (enCurso ? t : finCompleto).toJSDate(), enCurso },
-    anterior: { inicio: corte(ad).toJSDate(), fin: finAnterior.toJSDate(), enCurso: false },
+    anterior: { inicio: inicioAnterior.toJSDate(), fin: finAnterior.toJSDate(), enCurso: false },
   }
 }
 
@@ -168,7 +174,7 @@ export async function getVentasPorHoraLaboral(
   desde: string,
   hasta: string,
   ahora: Date = new Date(),
-  comparar?: { desde: string; hasta: string },
+  comparar?: { desde: string; hasta: string; corte?: Date },
 ) {
   const venue = await prisma.venue.findUnique({
     where: { id: venueId },

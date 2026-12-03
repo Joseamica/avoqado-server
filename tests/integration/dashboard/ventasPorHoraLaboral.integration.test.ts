@@ -329,11 +329,24 @@ describe('Ventas por hora laboral · la ruta (hz:117e7d39:D5)', () => {
   it('con el periodo de comparación que eligió el dueño en el Inicio (el lunes de la semana pasada)', async () => {
     const res = await request(server)
       .get(ruta())
-      .query({ desde: '2026-11-02', hasta: '2026-11-02', anteriorDesde: '2026-10-26', anteriorHasta: '2026-10-26' })
+      .query({
+        desde: '2026-11-02',
+        hasta: '2026-11-02',
+        anteriorDesde: '2026-10-26',
+        anteriorHasta: '2026-10-26',
+        // El día ya terminó: el corte no aplica y la comparación va completa.
+        anteriorCorte: '2026-10-26T18:00:00.000Z',
+      })
       .set('Authorization', `Bearer ${token(dueño, 'OWNER')}`)
     expect(res.status).toBe(200)
     expect(res.body.actual).toMatchObject({ cobrado: 250, segundos: 3600, ventasPorHora: 250 })
-    expect(res.body.anterior).toMatchObject({ inicio: '2026-10-26T10:00:00.000Z', cobrado: 0, segundos: 0, ventasPorHora: null })
+    expect(res.body.anterior).toMatchObject({
+      inicio: '2026-10-26T10:00:00.000Z',
+      fin: '2026-10-27T10:00:00.000Z',
+      cobrado: 0,
+      segundos: 0,
+      ventasPorHora: null,
+    })
   })
 
   it('9c · sin `attendance:read` (VIEWER) contesta { sinPermiso } y no consulta nada', async () => {
@@ -366,6 +379,8 @@ describe('Ventas por hora laboral · la ruta (hz:117e7d39:D5)', () => {
       { desde: '2025-01-01', hasta: '2026-01-02' },
       { desde: '2026-11-02', hasta: '2026-11-02', anteriorDesde: '2026-10-26' },
       { desde: '2026-11-02', hasta: '2026-11-02', anteriorDesde: '2026-11-02', anteriorHasta: '2026-11-02' },
+      { desde: '2026-11-02', hasta: '2026-11-02', anteriorCorte: '2026-11-01T18:00:00.000Z' },
+      { desde: '2026-11-02', hasta: '2026-11-02', anteriorDesde: '2026-10-26', anteriorHasta: '2026-10-26', anteriorCorte: 'ayer' },
     ]) {
       const res = await request(server).get(ruta()).query(q).set('Authorization', auth)
       expect([JSON.stringify(q), res.status]).toEqual([JSON.stringify(q), 400])
