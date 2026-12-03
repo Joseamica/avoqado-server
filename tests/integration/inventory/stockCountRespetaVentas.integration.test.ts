@@ -399,6 +399,26 @@ describe('D10 · el conteo respeta lo que pasó después de contar', () => {
       await confirmStockCount(countId, venueId, staffId)
 
       expect(await stockDe(p.id)).toBe('7')
+      // Prueba en la SAMSUNG (2-dic): la foto del cíclico se tomó DESPUÉS de la venta (9) y el conteo guardado decía
+      // «Esperado 9 · Contado 10 · +1». Debe decir lo que había a la hora de contar: 12, y −2 como el kardex.
+      const linea = await prisma.stockCountItem.findUniqueOrThrow({ where: { id: lineaId } })
+      expect(linea.expected.toString()).toBe('12')
+    })
+
+    it('🔴 ANDROID, insumo: contó 1000, la receta usó 200, se crea el cíclico y se confirma ⇒ esperado 1200 y queda 800', async () => {
+      const harina = await insumo(1200)
+      const contadoEn = Date.now()
+      await pausa()
+      await deductStockFIFO(venueId, harina.id, 200, RawMaterialMovementType.USAGE, { reason: 'Venta D10' })
+      await pausa()
+      const { countId, lineaId } = await abrirConteo({ rawMaterialId: harina.id })
+      await contar(countId, lineaId, 1000, Date.now() - contadoEn)
+
+      await confirmStockCount(countId, venueId, staffId)
+
+      expect(await stockInsumo(harina.id)).toBe('800')
+      const linea = await prisma.stockCountItem.findUniqueOrThrow({ where: { id: lineaId } })
+      expect(linea.expected.toString()).toBe('1200')
     })
   })
 

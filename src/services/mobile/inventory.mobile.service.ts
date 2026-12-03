@@ -774,6 +774,11 @@ export async function confirmStockCount(
               const delta = deltaExacto.toNumber()
               const objetivo = objetivoExacto.toNumber()
               base = { despues: despues.despues.toNumber(), movimientos: despues.movimientos }
+              // D10: la línea dice lo que había A LA HORA DE CONTAR (la foto de la apertura puede ser de antes o después).
+              await tx.stockCountItem.update({
+                where: { id: item.id },
+                data: { expected: new Prisma.Decimal(String(fresh.currentStock)).minus(despues.despues).toNumber() },
+              })
 
               if (delta === 0) {
                 await tx.rawMaterial.update({ where: { id: rawMaterialId }, data: { lastCountAt: new Date() } })
@@ -1017,6 +1022,19 @@ export async function confirmStockCount(
             : null
         const objetivo = despues ? contado.plus(despues.despues) : contado
         const difference = objetivo.minus(previousStock)
+        // D10: la línea dice lo que había A LA HORA DE CONTAR, así «contado − esperado» es lo que se aplicó. Si lo contado
+        // manda (Shopify), esa hora no se puede reconstruir y la foto se queda como estaba.
+        if (!loContadoManda) {
+          await tx.stockCountItem.update({
+            where: { id: item.id },
+            data: {
+              expected: previousStock
+                .plus(ajuste?.apartadas ?? 0)
+                .minus(despues?.despues ?? 0)
+                .toNumber(),
+            },
+          })
+        }
         if (difference.isZero()) return null
 
         // Prisma recibe los mismos tipos que antes (Number) y un conteo sin Shopify escribe idéntico a como escribía. Sin

@@ -69,6 +69,27 @@ describe('confirmStockCount — lo de después de contar (D10)', () => {
     })
   })
 
+  // Prueba en la SAMSUNG (2-dic): el cíclico de ANDROID se crea al confirmar, DESPUÉS de la venta, y su foto dice 9. El
+  // conteo guardado decía «Esperado 9 · Contado 10 · +1» mientras el kardex decía −2: el DUEÑO leía «sobró 1».
+  it('la línea guarda el esperado de la HORA DE CONTAR (12), no la foto tomada después de la venta (9)', async () => {
+    const conteo = (await prismaMock.stockCount.findFirst.getMockImplementation()?.({} as any)) as any
+    prismaMock.stockCount.findFirst.mockResolvedValue({ ...conteo, items: [{ ...conteo.items[0], expected: 9 }] } as any)
+
+    await confirmStockCount(countId, venueId, userId)
+
+    expect(prismaMock.stockCountItem.update).toHaveBeenCalledWith({ where: { id: 'item-1' }, data: { expected: 12 } })
+  })
+
+  it('sin nada después de contar, la línea guarda el stock de hoy aunque la foto sea vieja (lo que dice = lo aplicado)', async () => {
+    const base = prismaMock.$queryRaw.getMockImplementation()!
+    prismaMock.$queryRaw.mockImplementation((async (strings: unknown, ...rest: unknown[]) =>
+      textoDe(strings).includes('unnest(') ? [] : (base as any)(strings, ...rest)) as any)
+
+    await confirmStockCount(countId, venueId, userId)
+
+    expect(prismaMock.stockCountItem.update).toHaveBeenCalledWith({ where: { id: 'item-1' }, data: { expected: 9 } })
+  })
+
   it('set_stock_by_code del MCP (loContadoManda): lo contado manda, sin consultar el kardex', async () => {
     await confirmStockCount(countId, venueId, userId, undefined, {}, { loContadoManda: true })
 
