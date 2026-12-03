@@ -117,7 +117,8 @@ export async function getStockOverview(venueId: string, page: number, pageSize: 
   ])
 
   const items = products.map(p => {
-    const inv = p.inventory
+    // hz:7dc9092c:D13: un producto que pasó a receta conserva su fila de cuando era por pieza; ya no es su existencia.
+    const inv = p.inventoryMethod === 'RECIPE' ? null : p.inventory
     const reservedStock = inv ? Number(inv.reservedStock) : 0
     // 🔴 MISMA fuente de verdad que el POS y el dashboard. Antes esto hacía
     // `inventory?.currentStock ?? 0`, así que TODO producto por receta salía
@@ -1024,7 +1025,9 @@ export async function confirmStockCount(
         continue
       }
 
-      const inventory = item.product.inventory
+      // hz:7dc9092c:D13: si el producto pasó a receta con el conteo abierto, su fila se conserva (antes se borraba y la línea se
+      // saltaba aquí): sigue sin aplicarse, la fila guardada no es su existencia.
+      const inventory = item.product.inventoryMethod === 'RECIPE' ? null : item.product.inventory
       if (!inventory) continue
 
       const counted = Number(item.counted)

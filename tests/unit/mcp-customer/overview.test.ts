@@ -71,7 +71,15 @@ describe('today_overview', () => {
     expect(out.salesToday).toEqual({ gross: 12500.5, tips: 980, payments: 42 })
     expect(out.openTabs).toEqual({ count: 3, owed: 1340 })
     expect(mockInventoryCount).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { venueId: { in: ['v1'] }, minimumStock: { gt: 0 }, currentStock: { lte: 'minimumStock' } } }),
+      expect.objectContaining({
+        where: {
+          venueId: { in: ['v1'] },
+          minimumStock: { gt: 0 },
+          currentStock: { lte: 'minimumStock' },
+          // hz:7dc9092c:D13: la fila que conserva un producto que pasó a receta no cuenta (las filas sin método, como siempre).
+          product: { OR: [{ inventoryMethod: null }, { inventoryMethod: { not: 'RECIPE' } }] },
+        },
+      }),
     )
     expect(out.lowStockItems).toBe(2) // only the two at/below minimum
     expect(out.openShifts).toBe(1)

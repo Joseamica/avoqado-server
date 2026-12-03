@@ -72,7 +72,13 @@ export function registerOverviewTools(server: McpServer, scope: McpScope) {
           : null,
         canInventory
           ? prisma.inventory.count({
-              where: { ...base, minimumStock: { gt: 0 }, currentStock: { lte: prisma.inventory.fields.minimumStock } },
+              where: {
+                ...base,
+                minimumStock: { gt: 0 },
+                currentStock: { lte: prisma.inventory.fields.minimumStock },
+                // hz:7dc9092c:D13: un producto que pasó a receta conserva su fila de cuando era por pieza; no es su existencia.
+                product: { OR: [{ inventoryMethod: null }, { inventoryMethod: { not: 'RECIPE' } }] },
+              },
             })
           : null,
         canShifts ? prisma.shift.count({ where: { ...base, status: { in: [ShiftStatus.OPEN, ShiftStatus.CLOSING] } } }) : null,
