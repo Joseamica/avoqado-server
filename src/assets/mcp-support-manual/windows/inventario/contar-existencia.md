@@ -12,7 +12,7 @@ requiredPermissions:
 featureCode: INVENTORY_TRACKING
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: c07a2bbebf453598963bf96f3208f66193dd5efb
+sourceRef: 9df8c646492704325bc13f3b50c06d293776b69b
 keywords:
   - conteo de inventario
   - contar existencia
@@ -20,6 +20,7 @@ keywords:
   - conteo cíclico
   - conteo completo
   - ajustar inventario
+  - no deja agregar artículos al conteo
 ---
 
 ## Antes de empezar
@@ -43,6 +44,8 @@ keywords:
 - Si aparece que un artículo «no entró al conteo», ese artículo no se ajusta en el inventario.
 - Si aparece «No se aplicó» junto a un producto, ese producto no cambió en el inventario: debajo dice si hay que volver a contarlo o si lo resuelve el dueño en el panel.
 - Si aparece «No se pudo comprobar si todo se aplicó…», no repitas el conteo: con conexión, abre ese conteo en *Conteos* y revisa si algún producto dice «No se aplicó».
+- Si al seguir un conteo que ya estaba en *Conteos* aparece «A este conteo ya no se le pueden agregar artículos. Para contar otro artículo, crea un conteo nuevo.», cuenta los artículos que ya trae; para contar otro, termina este conteo y empieza uno nuevo con *Contar existencia*.
+- Si aparece «Este conteo ya se descartó y se cancelará en cuanto haya conexión. Para contar, crea un conteo nuevo.», ese conteo ya no se sigue: empieza otro con *Contar existencia*.
 
 ## Sin internet
 
