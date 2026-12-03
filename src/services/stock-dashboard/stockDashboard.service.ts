@@ -5,7 +5,8 @@
  */
 import { Prisma } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
-import { venueStartOfDay, venueStartOfDayOffset } from '../../utils/datetime'
+import { venueStartOfDay, venueStartOfDayOffset, zonaValida } from '../../utils/datetime'
+import { addCivilDays, firstInstantOfDay, venueDayKey } from '../../utils/venueDateKeys'
 import { utcTs } from '../../utils/sqlDates'
 import { normalizeSerial } from '../serialized-inventory/serializedInventory.service'
 
@@ -105,24 +106,26 @@ class StockDashboardService {
    * org-level items (uploaded with venueId: null, organizationId: set).
    * This ensures "Registrar a nivel organización" uploads are visible in
    * every venue of the organization.
+   *
+   * D6: también regresa la zona del negocio (`tz`): «hoy», «7 días» y la gráfica se cortan en SU zona, no en la de CDMX.
    */
   private async getItemScope(venueId: string) {
     const venue = await prisma.venue.findUnique({
       where: { id: venueId },
-      select: { organizationId: true },
+      select: { organizationId: true, timezone: true },
     })
     const orgId = venue?.organizationId ?? null
     const scopeFilter: Record<string, any> = orgId ? { OR: [{ venueId }, { organizationId: orgId, venueId: null }] } : { venueId }
-    return { orgId, itemWhere: scopeFilter, categoryWhere: scopeFilter }
+    return { orgId, tz: zonaValida(venue?.timezone), itemWhere: scopeFilter, categoryWhere: scopeFilter }
   }
 
   /**
    * Get stock metrics summary for a venue
    */
   async getStockMetrics(venueId: string): Promise<StockMetrics> {
-    const todayStart = venueStartOfDay()
-    const weekStart = venueStartOfDayOffset(undefined, -7)
-    const { itemWhere, categoryWhere } = await this.getItemScope(venueId)
+    const { tz, itemWhere, categoryWhere } = await this.getItemScope(venueId)
+    const todayStart = venueStartOfDay(tz)
+    const weekStart = venueStartOfDayOffset(tz, -7)
 
     // Count totals — includes org-level items (venueId: null) via itemWhere OR clause
     const [totalPieces, availablePieces, soldToday, soldThisWeek] = await Promise.all([
@@ -165,8 +168,8 @@ class StockDashboardService {
    * Get stock info by category with coverage estimation
    */
   async getCategoryStock(venueId: string): Promise<CategoryStockInfo[]> {
-    const weekStart = venueStartOfDayOffset(undefined, -7)
-    const { itemWhere, categoryWhere } = await this.getItemScope(venueId)
+    const { tz, itemWhere, categoryWhere } = await this.getItemScope(venueId)
+    const weekStart = venueStartOfDayOffset(tz, -7)
 
     // Get categories with their alert configs — includes org-level categories
     const categories = await prisma.itemCategory.findMany({
@@ -238,14 +241,15 @@ class StockDashboardService {
    */
   async getStockVsSales(venueId: string, days: number = 14): Promise<StockVsSalesPoint[]> {
     const data: StockVsSalesPoint[] = []
-    const today = venueStartOfDay()
-    const { itemWhere } = await this.getItemScope(venueId)
+    const { tz, itemWhere } = await this.getItemScope(venueId)
+    // Los días son fechas de calendario del negocio (sin `setDate`, que cuenta en la zona del proceso): cada uno va de su
+    // medianoche a la del siguiente, aunque dure 23 o 25 h, y los días se tocan sin hueco ni encime.
+    const today = venueDayKey(new Date(), tz)
 
     for (let i = days - 1; i >= 0; i--) {
-      const date = new Date(today)
-      date.setDate(date.getDate() - i)
-      const nextDate = new Date(date)
-      nextDate.setDate(nextDate.getDate() + 1)
+      const day = addCivilDays(today, -i)
+      const date = new Date(firstInstantOfDay(day, tz))
+      const nextDate = new Date(firstInstantOfDay(addCivilDays(day, 1), tz))
 
       // Count sales for this day — includes org-level items
       const salesCount = await prisma.serializedItem.count({
@@ -269,7 +273,7 @@ class StockDashboardService {
       })
 
       data.push({
-        date: date.toISOString().split('T')[0],
+        date: day,
         stockLevel,
         salesCount,
       })
