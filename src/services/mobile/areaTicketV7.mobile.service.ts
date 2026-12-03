@@ -46,6 +46,7 @@ import { logAction } from '../dashboard/activity-log.service'
 import { createStockBatch } from '../dashboard/fifoBatch.service'
 import { esInventarioDelExtra, type InventarioDelExtra } from '../inventory/inventarioDelExtra'
 import { convertUnit } from '../../utils/unitConversion'
+import { paraElAlmacen, porPorcion } from '../dashboard/recipe-cost-calculator'
 import prisma from '../../utils/prismaClient'
 import { withDeadlockRetry, withSerializableRetry } from '../../utils/serializableRetry'
 import { lockOrdersForUpdate } from '../shared/tableOrderLock'
@@ -727,6 +728,7 @@ const LINKED_PRODUCT_INVENTORY_SELECT = {
   inventory: { select: { id: true } },
   recipe: {
     select: {
+      portionYield: true,
       lines: {
         select: {
           quantity: true,
@@ -772,7 +774,9 @@ function linkedProductTargets(
       .map(line => ({
         inventoryKind: AreaTicketInventoryTarget.RAW_MATERIAL,
         inventoryId: line.rawMaterial.id,
-        quantityBaseUnits: convertUnit(line.quantity, line.unit, line.rawMaterial.unit).mul(portions),
+        quantityBaseUnits: paraElAlmacen(
+          porPorcion(convertUnit(line.quantity, line.unit, line.rawMaterial.unit), product.recipe!.portionYield).mul(portions),
+        ),
         label: line.rawMaterial.name,
       }))
   }
@@ -909,12 +913,15 @@ export async function buildReservationSpecs(
         if (recipeLine.isVariable && recipeLine.linkedModifierGroupId && selectedSubstitutionGroups.has(recipeLine.linkedModifierGroupId)) {
           continue
         }
-        const perSale = convertUnit(recipeLine.quantity, recipeLine.unit, recipeLine.rawMaterial.unit)
+        const perSale = porPorcion(
+          convertUnit(recipeLine.quantity, recipeLine.unit, recipeLine.rawMaterial.unit),
+          product.recipe.portionYield,
+        ) // D13
         specs.push({
           lineIndex,
           inventoryKind: AreaTicketInventoryTarget.RAW_MATERIAL,
           inventoryId: recipeLine.rawMaterial.id,
-          quantityBaseUnits: perSale.mul(effectiveQuantity),
+          quantityBaseUnits: paraElAlmacen(perSale.mul(effectiveQuantity)),
           label: recipeLine.rawMaterial.name,
         })
       }
@@ -3842,6 +3849,7 @@ async function buildUnreservedAreaOrderInventoryDemands(
           inventory: { select: { id: true } },
           recipe: {
             select: {
+              portionYield: true,
               lines: {
                 select: {
                   quantity: true,
@@ -3919,13 +3927,16 @@ async function buildUnreservedAreaOrderInventoryDemands(
           for (const substitution of substitutions) consumedSubstitutionModifierIds.add(substitution.modifier!.id)
           continue
         }
-        const perSale = convertUnit(recipeLine.quantity, recipeLine.unit, recipeLine.rawMaterial.unit)
+        const perSale = porPorcion(
+          convertUnit(recipeLine.quantity, recipeLine.unit, recipeLine.rawMaterial.unit),
+          item.product.recipe.portionYield,
+        ) // D13
         demands.push({
           areaTicketLineId: item.areaTicketLineId,
           orderItemId: item.id,
           inventoryKind: AreaTicketInventoryTarget.RAW_MATERIAL,
           inventoryId: recipeLine.rawMaterial.id,
-          quantityBaseUnits: perSale.mul(effectiveQuantity),
+          quantityBaseUnits: paraElAlmacen(perSale.mul(effectiveQuantity)),
           label: recipeLine.rawMaterial.name,
         })
       }

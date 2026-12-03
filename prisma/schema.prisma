@@ -1860,6 +1860,13 @@ model VenueRolePermission {
   /// "viene incluido en X" en vez de mentir. Decisión del founder (2026-08-18): lo
   /// incluido no se quita por separado, pero se ve.
   deniedPermissions String[]  @default([])
+  /// «Permisos como Square» (hz:e255fb63:D3): la LISTA EXACTA de lo que el rol puede, tal como la dejó el editor de «Roles y
+  /// permisos» (o la migración que convierte las filas de hoy). Vale sólo si `exactSince` tiene fecha; entonces `permissions` y
+  /// `deniedPermissions` no se leen. Sin dependencias ni negaciones al evaluar: un permiso nuevo empieza apagado (salvo `*:*` y
+  /// los comodines que lo cubran). Se lee SÓLO con el lector único `src/lib/permisosDelRol.ts`.
+  exactPermissions  String[]  @default([])
+  /// Desde cuándo la fila es lista exacta; nulo = fila heredada (fábrica + `permissions` − `deniedPermissions`).
+  exactSince        DateTime?
 
   // Audit trail
   modifiedBy String
