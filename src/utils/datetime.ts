@@ -46,6 +46,8 @@ import { startOfDay, endOfDay, subDays, startOfWeek, endOfWeek, startOfMonth, en
 import { formatInTimeZone, fromZonedTime, toZonedTime } from 'date-fns-tz'
 
 import { BadRequestError } from '../errors/AppError'
+import { diaDeNegocioDe, finDelDiaDeNegocio, hoyDeNegocio, inicioDelDiaDeNegocio } from './diaDeNegocio'
+import { addCivilDays } from './venueDateKeys'
 
 /**
  * Default timezone for Mexico (most common for Avoqado venues)
@@ -147,13 +149,19 @@ export function venueStartOfMonth(timezone: string = DEFAULT_TIMEZONE): Date {
  * @param toDate - ISO string or YYYY-MM-DD from frontend
  * @param timezone - Venue IANA timezone
  * @param defaultDays - Fallback days if dates not provided
+ * @param horaDeCorte - Día de negocio (hz:117e7d39:D6): con ella, cada día va de esa hora a 1 ms antes de esa hora del día
+ *   siguiente (`diaDeNegocio.ts`); un instante se lleva al día de negocio que lo contiene. Omitida: exactamente medianoche a
+ *   medianoche, como siempre (fiscal y organización no la pasan).
  */
 export function parseDbDateRange(
   fromDate?: string,
   toDate?: string,
   timezone: string = DEFAULT_TIMEZONE,
   defaultDays: number = 1,
+  horaDeCorte?: number,
 ): DateRange {
+  if (horaDeCorte !== undefined) return rangoDelDiaDeNegocio(fromDate, toDate, timezone, defaultDays, horaDeCorte)
+
   let from: Date
   let to: Date
 
@@ -182,6 +190,26 @@ export function parseDbDateRange(
   }
 
   return { from, to }
+}
+
+/** `parseDbDateRange` con día de negocio. Un día suelto nunca pasa por `parseISO`: sólo un instante completo («…Z»). */
+function rangoDelDiaDeNegocio(
+  fromDate: string | undefined,
+  toDate: string | undefined,
+  tz: string,
+  defaultDays: number,
+  hora: number,
+): DateRange {
+  const diaDe = (s: string, cual: string) => {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s // lo valida inicio/fin (400 si es irreal)
+    const instante = parseISO(s)
+    if (!isValid(instante)) throw new BadRequestError(`La fecha ${cual} '${s}' no es una fecha válida.`)
+    return diaDeNegocioDe(instante, tz, hora)
+  }
+  const hoy = hoyDeNegocio(tz, new Date(), hora)
+  const desde = fromDate ? diaDe(fromDate, 'inicial') : addCivilDays(hoy, -defaultDays)
+  const hasta = toDate ? diaDe(toDate, 'final') : hoy
+  return { from: inicioDelDiaDeNegocio(desde, tz, hora), to: finDelDiaDeNegocio(hasta, tz, hora) }
 }
 
 /**

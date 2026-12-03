@@ -63,3 +63,40 @@ describe('parseDbDateRange — fechas inválidas → BadRequestError (400, no 50
     expect(() => parseDbDateRange('2026-02-28', '2026-12-31', 'America/Mexico_City')).not.toThrow()
   })
 })
+
+/**
+ * Día de negocio (hz:117e7d39:D6): con `horaDeCorte`, el rango va de corte a corte (4:00 a 3:59:59.999 del día siguiente).
+ * Sin él, exactamente lo de siempre (fiscal y organización no lo pasan): lo fijan las pruebas de arriba, que no cambian.
+ */
+describe('parseDbDateRange — con hora de corte (día de negocio)', () => {
+  afterEach(() => jest.useRealTimers())
+
+  it('un día suelto va de las 4:00 a las 3:59:59.999 del día siguiente', () => {
+    const { from, to } = parseDbDateRange('2026-12-05', '2026-12-05', 'America/Mexico_City', 1, 4)
+    expect(from.toISOString()).toBe('2026-12-05T10:00:00.000Z')
+    expect(to.toISOString()).toBe('2026-12-06T09:59:59.999Z')
+  })
+
+  it('un instante se lleva al día de negocio que lo contiene (la 1:30 a. m. del 6 es del 5)', () => {
+    const { from, to } = parseDbDateRange('2026-12-06T07:30:00Z', '2026-12-06T07:30:00Z', 'America/Mexico_City', 1, 4)
+    expect(from.toISOString()).toBe('2026-12-05T10:00:00.000Z')
+    expect(to.toISOString()).toBe('2026-12-06T09:59:59.999Z')
+  })
+
+  it('sin hora de corte, el mismo día sigue siendo de medianoche a medianoche', () => {
+    const { from, to } = parseDbDateRange('2026-12-05', '2026-12-05', 'America/Mexico_City', 1)
+    expect(from.toISOString()).toBe('2026-12-05T06:00:00.000Z')
+    expect(to.toISOString()).toBe('2026-12-06T05:59:59.999Z')
+  })
+
+  it('sin fechas: desde hace `defaultDays` días de negocio hasta el fin de hoy de negocio', () => {
+    jest.useFakeTimers({ now: new Date('2026-12-06T07:30:00.000Z') }) // 1:30 a. m. del 6: hoy de negocio es el 5
+    const { from, to } = parseDbDateRange(undefined, undefined, 'America/Mexico_City', 1, 4)
+    expect(from.toISOString()).toBe('2026-12-04T10:00:00.000Z')
+    expect(to.toISOString()).toBe('2026-12-06T09:59:59.999Z')
+  })
+
+  it('una fecha irreal sigue siendo 400', () => {
+    expect(() => parseDbDateRange('2026-02-30', '2026-03-01', 'America/Mexico_City', 1, 4)).toThrow(BadRequestError)
+  })
+})

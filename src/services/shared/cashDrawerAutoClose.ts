@@ -63,6 +63,7 @@ import { fromZonedTime, toZonedTime } from 'date-fns-tz'
 
 import logger from '../../config/logger'
 import { DEFAULT_TIMEZONE, formatInVenueTimezone, isValidTimezone } from '../../utils/datetime'
+import { HORA_DE_CORTE } from '../../utils/diaDeNegocio'
 import defaultPrisma from '../../utils/prismaClient'
 import { retry, shouldRetryDbConnectionError } from '../../utils/retry'
 
@@ -70,8 +71,8 @@ import { retry, shouldRetryDbConnectionError } from '../../utils/retry'
 // CONSTANTES
 // ============================================================================
 
-/** Corte del día de negocio, hora local del venue. 04:00 = el default de Toast. */
-export const BUSINESS_DAY_START_HOUR = 4
+/** Corte del día de negocio, hora local del venue. 04:00 = el default de Toast. Vive en `utils/diaDeNegocio.ts` (hz:117e7d39:D6). */
+export const BUSINESS_DAY_START_HOUR = HORA_DE_CORTE
 
 /**
  * Horas sin un solo movimiento que exigimos antes de cerrar. Es la salvaguarda de
