@@ -135,6 +135,7 @@ import {
   type CapturedPaymentChannel,
 } from '../shared/paymentShiftClaim'
 import { avisarVentaSinRed, type AvisoVentaSinRed, type DatosDelAviso } from './avisoDeVentaSinRed'
+import { faltasDeLosExtrasDeLaVenta, marcarExtrasFueraDeReglaEnTx } from '../menus/extrasDeLaVenta'
 // La aritmética canónica del saldo: UNA sola definición de "cuánto se lleva
 // pagado y cuánto falta" para los cuatro caminos de cobro. Se extrajo de este
 // mismo archivo; volver a llamarla es lo que impide que se separen otra vez.
@@ -1188,8 +1189,18 @@ export async function buildOrderItemsData(
   db?: Prisma.TransactionClient,
   compAuthority?: Pick<CreateOrderInput, 'canCompItems' | 'performedBy' | 'aprobacionDelDescuento' | 'isOfflineReplay'>,
   /** D11: en una venta con vales no entra un descuento con tope de usos (`descuentoConTopeEnVales.ts`); `VALE` = área, `CAJA` = suelto. */
-  opciones?: { sinDescuentosConTope?: 'VALE' | 'CAJA' },
+  opciones?: {
+    sinDescuentosConTope?: 'VALE' | 'CAJA'
+    /**
+     * hz:5fad4f26:D13: revisa los límites de cada grupo de extras del producto (`extrasDeLaVenta.ts`) y devuelve las faltas en
+     * `faltasDeExtras`. NUNCA rechaza: el POS de ANDROID cobra el efectivo antes de crear la orden y sus casillas no respetan el máximo
+     * del grupo, así que un 400 aquí dejaría dinero sin venta. Quien llama las marca en la bitácora. Sin la opción no se revisa (vales).
+     */
+    revisarExtras?: boolean
+  },
 ): Promise<{
+  /** D13: lo que no cumple los límites de los grupos de extras, en español; vacío si cumple o si no se pidió revisar. Sólo informa. */
+  faltasDeExtras: string[]
   itemsData: any[]
   subtotal: number
   itemDiscountTotal: number
@@ -1265,6 +1276,20 @@ export async function buildOrderItemsData(
   if (extrasQueNoEstan.length > 0) {
     throw new BadRequestError('Un extra de esta venta ya no existe en el catálogo', 'MODIFIER_NOT_FOUND', { modifierIds: extrasQueNoEstan })
   }
+
+  // hz:5fad4f26:D13: los límites de cada grupo de extras del producto, con la misma lectura de extras de arriba. Sólo se informan.
+  const faltasDeExtras = opciones?.revisarExtras
+    ? await faltasDeLosExtrasDeLaVenta(
+        cliente,
+        venueId,
+        productInputs.map(item => ({
+          productId: item.productId,
+          productName: products.find(p => p.id === item.productId)?.name ?? 'Producto',
+          modifierIds: item.modifierIds || [],
+        })),
+        modifiers,
+      )
+    : []
 
   logger.info(`📱 [ORDER.MOBILE] Validated ${products.length} products, ${modifiers.length} modifiers, ${customInputs.length} custom items`)
 
@@ -1603,6 +1628,7 @@ export async function buildOrderItemsData(
     modifiers.map(modifier => [modifier.id, inventarioDelExtra(modifier)]),
   )
   return {
+    faltasDeExtras,
     itemsData,
     subtotal,
     itemDiscountTotal,
@@ -1982,6 +2008,7 @@ export async function crearVentaDeMostradorEnTx(
   // así que se salta cuando no hay líneas normales. Con `tx`, nunca `prisma`: una transacción no puede pedir una
   // segunda conexión (con el pool lleno esperaría hasta P2024). Su 409 revierte sin escribir nada.
   const {
+    faltasDeExtras,
     itemsData,
     subtotal,
     itemDiscountTotal: catalogDiscountTotal,
@@ -1991,8 +2018,9 @@ export async function crearVentaDeMostradorEnTx(
     ajustesDePrecio,
     motivosPorRenglon,
   } = itemsNormales.length > 0
-    ? await buildOrderItemsData(venueId, itemsNormales, undefined, precioMostrado, tx, input)
+    ? await buildOrderItemsData(venueId, itemsNormales, undefined, precioMostrado, tx, input, { revisarExtras: true })
     : {
+        faltasDeExtras: [] as string[],
         itemsData: [] as any[],
         subtotal: 0,
         itemDiscountTotal: 0,
@@ -2242,6 +2270,16 @@ export async function crearVentaDeMostradorEnTx(
   })
   if (prep.vendedorDeBaja) {
     await anotarVendedorDeBajaEnTx(tx, venueId, prep.vendedorDeBaja, { orderId: createdOrder.id, sesion: input.sesionStaffId })
+  }
+  // hz:5fad4f26:D13: la venta se registra como llegó de la caja (ANDROID ya recibió el efectivo; la cola y la máquina ya cobraron) y,
+  // si sus extras no cumplen los límites del grupo, queda marcada en la bitácora en la MISMA transacción: no se puede perder.
+  if (faltasDeExtras.length > 0) {
+    await marcarExtrasFueraDeReglaEnTx(tx, venueId, createdOrder.id, faltasDeExtras, {
+      externalId: externalId ?? null,
+      quien: input.sesionStaffId ?? validatedStaffId ?? null,
+      // La marca de la cola que mandó el aparato (también la pone la máquina de efectivo, que cobra en línea; Codex r2 #6).
+      isOfflineReplay: enLaCola,
+    })
   }
 
   // Write OrderDiscount audit rows for item discounts — mirrors TPV

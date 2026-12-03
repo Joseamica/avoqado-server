@@ -144,4 +144,8 @@ export const DATABASE_JOB_SCHEDULES = {
   // el segundo :12, el único libre en todo el archivo el 26-nov (el :03 lo tomó loyaltyPointsExpiry en develop). Sin versiones o
   // con sólo la v1 es una lectura del puntero por su llave y nada más.
   planOfferRename: '12 * * * * *',
+  // Planes editables F2 (Task 23b): la red diaria de «paga aparte lo que su plan ya da». Diario a las 05:41:09 (CDMX), antes de abrir:
+  // el segundo :09 sólo lo usan altasAMedias (minutos 4, 19, 34, 49) y kdsArchiveClosedDay (7, 22, 37, 52), y el minuto 41 no es
+  // ninguno de ellos. Tope de 500 negocios por corrida.
+  pagadaAparte: '9 41 5 * * *',
 } as const

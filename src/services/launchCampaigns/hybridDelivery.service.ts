@@ -13,6 +13,7 @@ import { executeSeatReconciliation } from '@/services/dashboard/seatReconciliati
 import { restoreBasicSeats, settleSeatsAfterHybridDelivery, unsettledCheckoutSeatChoice } from './hybridSeats'
 import { isBasicPlanDefinition } from './basicPlanAccess'
 import { finDelSegundoDeLaFrontera } from './hybridPlanCatchUp'
+import { detectarPagadaAparteDespues } from '@/services/billing/pagadaAparteQueElPlanDa'
 
 const idOf = (value: string | { id: string } | null | undefined) => (typeof value === 'string' ? value : value?.id)
 const mismatch = () =>
@@ -362,8 +363,11 @@ async function reconcileInvoice(venueId: string, purchaseId: string, invoiceId: 
     return { status: 'ACTIVE', paidThrough: period.endsAt.toISOString() }
   })
   // The team follows the FIRST paid invoice, after the commit: the new grants must be visible to the cap (spec §4.3).
-  if (delivered.status === 'ACTIVE' && invoiceId === purchase.initialInvoiceId)
+  if (delivered.status === 'ACTIVE' && invoiceId === purchase.initialInvoiceId) {
+    // Task 23b, la red al final: nació una obligación; ¿el negocio paga aparte algo que su plan ya da? En segundo plano.
+    detectarPagadaAparteDespues(venueId, 'reconcileHybridInvoice')
     await settleSeatsAfterHybridDelivery(venueId, purchaseId, quote)
+  }
   // A Básico follows every paid period, after the commit so the cap sees its grants: a delivered one brings the team
   // back up to its cap (restoreBasicSeats checks a grant covers now, so a replayed old invoice brings nobody back); a
   // reversed one (refund or dispute) revoked them, so Free's cap applies. Both idempotent; a failure propagates and the

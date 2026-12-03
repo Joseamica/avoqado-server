@@ -106,6 +106,11 @@ export async function createOrder(
   }
 }
 
+/** `X-App-Version-Code` como entero, o `null` si falta o no es un número (sólo dígitos, hasta 9). */
+function versionDeLaTpv(valor: unknown): number | null {
+  return typeof valor === 'string' && /^\d{1,9}$/.test(valor) ? Number(valor) : null
+}
+
 export async function createOrderWithItems(req: Request<{ venueId: string }, any, any>, res: Response, next: NextFunction): Promise<void> {
   try {
     const venueId = req.params.venueId
@@ -126,6 +131,8 @@ export async function createOrderWithItems(req: Request<{ venueId: string }, any
           cortesia?.porPin ?? (canCompItems || cortesia ? await membresiaDeQuienLlama(venueId, req.authContext?.userId) : undefined),
         performedBy: req.authContext?.userId,
         deviceSerialNumber: req.authContext?.terminalSerialNumber,
+        // D13: la versión de la TPV decide si los extras fuera de regla se rechazan (2.14.0+) o sólo se marcan.
+        appVersionCode: versionDeLaTpv(req.headers?.['x-app-version-code']),
       }),
     )
     if (!order) return

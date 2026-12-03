@@ -170,6 +170,7 @@ describe('separar cheque — el turno se HEREDA del origen, no se resuelve', () 
       if (sql.includes('FROM "Table"') && sql.includes('FOR NO KEY UPDATE')) return [{ id: 'mesa-1' }]
       if (sql.includes('pg_advisory_xact_lock')) return [] // D25: dividir toma el candado de comandas de la cuenta
       if (sql.includes('order_number_next()')) return [{ folio: 'ORD-0000000000077' }] // D30: el tronco lo da la base
+      if (sql.includes('FROM "ProductModifierGroup"')) return [] // D13: los grupos de extras de los productos de la venta
       throw new Error(`Unexpected raw statement: ${sql}`)
     })
   })
