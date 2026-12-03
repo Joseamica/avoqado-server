@@ -36,11 +36,16 @@ function rindeValido(portionYield: number | null | undefined): number {
  * Una sola división, `stock × rinde ÷ tanda`: dividir primero entre el rinde deja un periódico (0.100 ÷ 6) que pierde la última
  * pieza justa, y en `Number` 0.15 / 0.05 = 2.999… (Codex D13 r1 #7 y r2 #3). Tanda 0 = no limita; existencia negativa = 0.
  */
+/** El mismo techo que una existencia Decimal(12,3): 999,999,999. Cabe en el Int de Kotlin (2,147,483,647). */
+export const TOPE_DE_PIEZAS = 999_999_999
+
 export function piezasQueAlcanzan(stock: Decimal.Value, tanda: Decimal.Value, portionYield: number | null | undefined): number {
   const t = new Decimal(tanda)
   if (t.lte(0)) return Infinity
   const piezas = new Decimal(stock).mul(rindeValido(portionYield)).div(t).floor().toNumber()
-  return Math.max(0, piezas) // un insumo en negativo (venta que lo dejó en deuda, D14) alcanza para 0, nunca para −N
+  // Nunca −N (un insumo en negativo, D14) ni más que TOPE_DE_PIEZAS: ANDROID, WINDOWS y la TPV leen el número como Int de
+  // Kotlin y uno mayor tumba la lectura del catálogo entero (Codex, auditoría de apps viejas, 2-dic).
+  return Math.min(TOPE_DE_PIEZAS, Math.max(0, piezas))
 }
 
 /**

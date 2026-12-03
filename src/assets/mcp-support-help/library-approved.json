@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-02T19:10:44.063Z",
-  "approvedHash": "24495b6998ee874c6b51ae9dd9e73f8541848b4c33eb1d33a0e2e7d3796335fe",
+  "approvedAt": "2026-12-03T05:12:20.663Z",
+  "approvedHash": "7eb4d82cf443ba1d2267e88a3179ecc02ded55de862f7a7f4da94c1cf8697468",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -903,7 +903,7 @@
       ]
     },
     "dashboard/reportes/comparar-inicio-y-resumen-de-ventas": {
-      "sha256": "9766a98c3a5632dabc059f71d8947d4a9e09c2f830ad7eabed3112cbd99cb7fe",
+      "sha256": "5a88bcf678dbf6f29a80dd2f9f0afb4d66acc236b4d693d8ab4b5245e36f8e0f",
       "requiredPermissions": [
         "home:read",
         "analytics:read",
@@ -919,7 +919,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reportes/revisar-reportes-avanzados": {
-      "sha256": "acc6a3f582feb20c82f286bade4343e2a3a099373976fc1ea8ce782bad192f8a",
+      "sha256": "eac2484143bc000de1ee5949f2457298339dc847b9d4cfdc6185b2fc932657e1",
       "requiredPermissions": [
         "reports:read"
       ]
@@ -931,7 +931,7 @@
       ]
     },
     "dashboard/reportes/ver-analitica": {
-      "sha256": "321a348cf5c0232655897b34186ad71300e6dcbf7d6e7da16f3037e7a67391c3",
+      "sha256": "e832adfcb947fdbc85c0ce80224f0f48c55145510f4cdd48800ef74d0c89476e",
       "requiredPermissions": [
         "reports:read"
       ]
@@ -1123,7 +1123,7 @@
       ]
     },
     "dashboard/ventas/ver-pedidos": {
-      "sha256": "3676c14a43acb1ddc91fcba04cc133646bc0e1d8f8e3af4a901773ac33ac22d4",
+      "sha256": "24fb8e2cf24a4c514a7f7c95c75ebe3ca3e0ac5754fe3c50df096ec16ad37cae",
       "requiredPermissions": [
         "orders:read"
       ]

@@ -304,15 +304,19 @@ function tandaEnUnidadDelInsumo(line: any): Prisma.Decimal {
 /**
  * Los renglones que limitan: los opcionales no (hz:67ccb3a5:D2), igual que la venta (`deductStockForRecipe`), la caja de la
  * TPV (`getProductInventoryStatus`) y Uber/Rappi (`menuSync`). Un aguacate opcional agotado no deja el producto en 0.
+ * Si TODOS son opcionales, cuentan todos, como antes de D2: dejarlo en 0 hacía que la TPV dijera «No disponible» con insumos de
+ * sobra (Codex, auditoría de apps viejas, 2-dic).
  */
 function renglonesQueLimitan(recipe: any): any[] {
-  return (recipe?.lines ?? []).filter((line: any) => !line.isOptional)
+  const lines = recipe?.lines ?? []
+  const obligatorios = lines.filter((line: any) => !line.isOptional)
+  return obligatorios.length > 0 ? obligatorios : lines
 }
 
 function calculateAvailablePortions(recipe: any): number {
   const lines = renglonesQueLimitan(recipe)
   if (lines.length === 0) {
-    return 0 // Sin ingredientes obligatorios = 0, como getProductInventoryStatus
+    return 0 // Receta sin renglones
   }
 
   const portionsPerIngredient = lines.map((line: any) => {
