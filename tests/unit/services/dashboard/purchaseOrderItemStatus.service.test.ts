@@ -772,11 +772,35 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
       expect(mockedPrisma.stockBatch.update.mock.calls.map((c: any[]) => c[0].where.id)).toEqual(['b1'])
     })
 
-    it('🔴 #8 · el lote retenido en kg cuenta en gramos si el insumo cambió de unidad: «Recibido 5 kg» otra vez no mete nada', async () => {
-      const item = renglonCon({ ...lote('b1', BatchStatus.QUARANTINED, 5, 5), unit: 'KILOGRAM' })
+    // Codex bloque 0 r1 #1 y #4: el lote se cuenta por su número guardado, como el resto del inventario (liberar, la venta). Si el
+    // insumo cambió de unidad con existencias nada se convierte en ningún lado: eso es deuda aparte (docs/audit/deuda-encontrada.md).
+    it('el insumo pasó de «pieza» a «unidad» (1 a 1): bajar de 5 a 4 saca 1 del lote vivo, sin 409', async () => {
+      const item = renglonCon({ ...lote('b1', BatchStatus.ACTIVE, 5, 5), unit: 'PIECE' })
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(item)
+      await guardar(4)
+      expect(mockedPrisma.rawMaterial.update.mock.calls[0][0].data.currentStock.increment.toString()).toBe('-1')
+      expect(mockedPrisma.stockBatch.update.mock.calls[0][0].where.id).toBe('b1')
+    })
+
+    it('Codex r1 #5 · volver a guardar 1 oz (28.3495 g, guardado 28.350 g) con el lote caducado no se ve como baja ni mete nada', async () => {
+      const item = renglonCon({ ...lote('b1', BatchStatus.EXPIRED, 28.35, 28.35), unit: 'GRAM' })
+      item.unit = 'OUNCE' as any
+      item.quantityReceived = new Decimal(1)
       item.rawMaterial = { ...item.rawMaterial, unit: 'GRAM' } as any
       mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(item)
-      await guardar(5)
+      await guardar(1)
+      nadaSeMovio()
+    })
+
+    it('Codex r1 #8 · recibió 5, vendió 4 y retuvo 1: corregir a 3 dice «ya se consumieron 4», no «libéralo»', async () => {
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(renglonCon(lote('b1', BatchStatus.QUARANTINED, 5, 1)))
+      await expect(guardar(3)).rejects.toMatchObject({ statusCode: 400, message: expect.stringMatching(/consumieron o caducaron 4/) })
+      nadaSeMovio()
+    })
+
+    it('Codex r1 #8 · recibió 5, vendió 4 y retuvo 1: corregir a 4 sí pide liberarlo (liberado, la baja pasa)', async () => {
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(renglonCon(lote('b1', BatchStatus.QUARANTINED, 5, 1)))
+      await expect(guardar(4)).rejects.toMatchObject({ statusCode: 409, message: expect.stringMatching(/retenido.*libéralo/) })
       nadaSeMovio()
     })
 

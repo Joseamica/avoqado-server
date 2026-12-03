@@ -1860,7 +1860,9 @@ export async function applyItemReceiveStatusInTx(
     return item.unit === rawMaterial.unit ? qInPoUnit : new Decimal(convertUnit(qInPoUnit.toNumber(), item.unit, rawMaterial.unit))
   }
 
-  const newQtyInRmUnit = toRmUnit(newQtyReceivedInPoUnit)
+  // Con los decimales que guarda la base (3): 1 oz son 28.3495 g, el lote guardó 28.350 y volver a guardar la misma onza no
+  // debe verse como una baja (Codex bloque 0 r1 #5).
+  const newQtyInRmUnit = toRmUnit(newQtyReceivedInPoUnit).toDecimalPlaces(3)
 
   // ── Aggregate existing batches for this item ─────────────────────────────
   // «Ya recibido» = la cantidad inicial de TODOS los lotes del renglón (familia 2a, bloque 0; hz:nube0000:nab22d0c). Antes sólo
@@ -1868,24 +1870,16 @@ export async function applyItemReceiveStatusInTx(
   // liberar el primero, el insumo quedaba con 10 por 5 que llegaron. Los lotes que una corrección dejó en 0 suman 0.
   // Sólo lo que queda en los lotes ACTIVE se puede sacar: lo caducado ya salió como merma, igual que lo consumido, y lo retenido
   // está fuera hasta que se libere. Por eso una baja sólo pasa si lo vivo la cubre (abajo).
-  // Cada lote se cuenta en la unidad ACTUAL del insumo (Codex 2a r2 #8): el lote guarda la suya y cambiar la unidad del insumo no
-  // lo convierte; 5 kg retenidos sumados como «5» contra 5,000 g metían 4,995 g que no llegaron.
-  const enUnidadDelInsumo = (cantidad: Decimal, unidadDelLote: Unit) => {
-    if (unidadDelLote === rawMaterial.unit) return cantidad
-    if (!areUnitsCompatible(unidadDelLote, rawMaterial.unit)) {
-      throw new AppError(
-        `Un lote de "${rawMaterial.name}" está en ${unidadDelLote} y el insumo ahora en ${rawMaterial.unit}: corrige lo recibido con un ajuste de inventario.`,
-        409,
-      )
-    }
-    return convertUnit(cantidad, unidadDelLote, rawMaterial.unit)
-  }
+  // Los lotes se suman en su número guardado, como el resto del inventario (liberar, la presentación): convertir sólo aquí
+  // dejaba la recepción en otra escala que lo demás cuando el insumo cambió de unidad (Codex bloque 0 r1 #1 y #4).
   const huellaDe = (lotes: typeof item.batches) => {
     const vivos = lotes.filter(b => b.status === BatchStatus.ACTIVE || b.status === BatchStatus.DEPLETED)
-    const recibido = lotes.reduce((acc, b) => acc.add(enUnidadDelInsumo(b.initialQuantity, b.unit)), new Decimal(0))
-    const restante = vivos.reduce((acc, b) => acc.add(enUnidadDelInsumo(b.remainingQuantity, b.unit)), new Decimal(0))
-    const retenidos = lotes.filter(b => b.status === BatchStatus.QUARANTINED && b.remainingQuantity.greaterThan(0))
-    return { liveBatches: vivos, receivedTotal: recibido, liveRemainingTotal: restante, retenidos }
+    const recibido = lotes.reduce((acc, b) => acc.add(b.initialQuantity), new Decimal(0))
+    const restante = vivos.reduce((acc, b) => acc.add(b.remainingQuantity), new Decimal(0))
+    const retenido = lotes
+      .filter(b => b.status === BatchStatus.QUARANTINED)
+      .reduce((acc, b) => acc.add(b.remainingQuantity), new Decimal(0))
+    return { liveBatches: vivos, receivedTotal: recibido, liveRemainingTotal: restante, retainedRemainingTotal: retenido }
   }
   let huella = huellaDe(item.batches)
   let saldoDelInsumo = rawMaterial.currentStock
@@ -1918,21 +1912,23 @@ export async function applyItemReceiveStatusInTx(
       throw new AppError('Un lote de este artículo cambió mientras guardabas (se liberó o se retuvo). Vuelve a guardar la recepción.', 409)
     }
   }
-  const { liveBatches, receivedTotal, liveRemainingTotal, retenidos } = huella
-  // Lo que ya no se puede sacar de los lotes vivos: consumido, caducado o retenido.
-  const consumedTotal = receivedTotal.minus(liveRemainingTotal)
+  const { liveBatches, receivedTotal, liveRemainingTotal, retainedRemainingTotal } = huella
+  // Lo que ya salió para siempre: consumido o caducado. Lo retenido no cuenta aquí: liberarlo lo devuelve a lo vivo.
+  const consumedTotal = receivedTotal.minus(liveRemainingTotal).minus(retainedRemainingTotal)
 
   // Cannot end up with less effective stock than what's already been consumed
   // by recipes/sales — that history is locked in.
-  if (newQtyInRmUnit.lessThan(consumedTotal) && retenidos.length > 0) {
-    // Lo retenido no se vacía desde aquí: al liberarlo regresaría lo que se dijo que no llegó.
-    throw new AppError(`"${rawMaterial.name}" tiene un lote retenido: libéralo antes de bajar lo recibido a esa cantidad.`, 409)
-  }
   if (newQtyInRmUnit.lessThan(consumedTotal)) {
     throw new AppError(
       `No se puede ajustar a ${newQtyReceivedInPoUnit.toString()} ${item.unit}: ya se consumieron o caducaron ${consumedTotal.toString()} ${rawMaterial.unit} de este artículo en ventas u otros movimientos. Haz un ajuste manual de inventario si es necesario.`,
       400,
     )
+  }
+
+  // Lo vivo no alcanza para la baja y el resto está retenido: lo retenido no se vacía desde aquí (al liberarlo regresaría lo que se
+  // dijo que no llegó). Liberarlo sí deja hacer la baja, porque ya no es lo consumido de arriba (Codex bloque 0 r1 #8).
+  if (newQtyInRmUnit.lessThan(receivedTotal.minus(liveRemainingTotal))) {
+    throw new AppError(`"${rawMaterial.name}" tiene un lote retenido: libéralo antes de bajar lo recibido a esa cantidad.`, 409)
   }
 
   const deltaInRmUnit = newQtyInRmUnit.minus(receivedTotal)
@@ -2088,13 +2084,6 @@ export async function applyItemReceiveStatusInTx(
 
     for (const batch of sortedBatches) {
       if (remaining.lessThanOrEqualTo(0)) break
-      // El vaciado escribe en la unidad del lote: uno que quedó en otra unidad no se toca a ciegas (Codex 2a r2 #8).
-      if (batch.unit !== rawMaterial.unit) {
-        throw new AppError(
-          `Un lote de "${rawMaterial.name}" está en ${batch.unit} y el insumo ahora en ${rawMaterial.unit}: corrige lo recibido con un ajuste de inventario.`,
-          409,
-        )
-      }
       // We can only safely drain what's still remaining; consumed portion is locked
       const drainable = batch.remainingQuantity
       if (drainable.lessThanOrEqualTo(0)) continue
