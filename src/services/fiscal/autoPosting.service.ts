@@ -235,8 +235,8 @@ export function esPendienteDeRevisionContable(p: {
 }
 
 /**
- * Genera (o completa) las pólizas automáticas de los pagos COMPLETED de un local.
- * Idempotente: re-correr no duplica. Si falta algún mapeo, no postea y lo reporta.
+ * Genera (o completa) las pólizas automáticas de los pagos COMPLETED de un local, y anula con su espejo las ya escritas
+ * de un pedido que se canceló después (D15). Idempotente: re-correr no duplica. Si falta algún mapeo, no postea y lo reporta.
  */
 export async function generatePoliciesForVenue(
   venueId: string,
@@ -423,6 +423,69 @@ export async function generatePoliciesForVenue(
 
     if (payments.length < pageSize) break
     cursor = payments[payments.length - 1].id
+  }
+
+  // D15 (hz:7dc9092c:D15): un pedido que se CANCELA después de contabilizarlo (Uber o Rappi lo cancelan y el cobro se conserva)
+  // sale de la lectura de arriba, pero su póliza ya escrita seguía como ingreso. Cada póliza de venta o devolución de un pedido
+  // cancelado recibe su espejo: mismas líneas al revés, misma fecha (el mes de la venta, como el panel y el costo de D5) y llave
+  // `anula:<original>`. Espejo de lo ESCRITO, no recálculo: el neto por cuenta queda en 0 aunque después cambien mapeos o IVA.
+  // Un mes cerrado lo rechaza `postJournalEntry` («El periodo … está cerrado»), como a cualquier póliza nueva.
+  let corte = ''
+  while (true) {
+    const pendientes = await prisma.$queryRaw<Array<{ id: string; orderNumber: string | null }>>`
+      SELECT je.id, o."orderNumber"
+      FROM "JournalEntry" je
+      JOIN "Payment" p ON p.id = je."sourceId"
+      JOIN "Order" o ON o.id = p."orderId"
+      WHERE je."organizationId" = ${scope.organizationId}
+        AND je.rfc = ${scope.rfc}
+        AND je.source IN ('PAYMENT', 'REFUND')
+        AND je.status = 'POSTED'
+        AND p."venueId" = ${venueId}
+        AND o.status = 'CANCELLED'
+        ${period ? Prisma.sql`AND je.period = ${period}` : Prisma.empty}
+        AND je.id > ${corte}
+        AND NOT EXISTS (
+          SELECT 1 FROM "JournalEntry" r
+          WHERE r."organizationId" = je."organizationId" AND r.rfc = je.rfc AND r."idempotencyKey" = 'anula:' || je."idempotencyKey"
+        )
+      ORDER BY je.id
+      LIMIT ${pageSize}`
+    if (pendientes.length === 0) break
+    const originales = await prisma.journalEntry.findMany({
+      where: { id: { in: pendientes.map(e => e.id) } },
+      select: {
+        id: true,
+        idempotencyKey: true,
+        sourceId: true,
+        date: true,
+        folio: true,
+        lines: { select: { ledgerAccountId: true, debitCents: true, creditCents: true, description: true }, orderBy: { id: 'asc' } },
+      },
+      orderBy: { id: 'asc' },
+      take: pendientes.length,
+    })
+    const pedidoDe = new Map(pendientes.map(e => [e.id, e.orderNumber]))
+    for (const e of originales) {
+      const num = pedidoDe.get(e.id)
+      await postJournalEntry(
+        venueId,
+        {
+          date: e.date.toISOString().slice(0, 10), // la original se guardó a mediodía UTC: el día no se corre
+          type: JournalEntryType.DIARIO,
+          source: JournalEntrySource.ADJUSTMENT,
+          sourceId: e.sourceId,
+          idempotencyKey: `anula:${e.idempotencyKey}`,
+          concept: `Pedido cancelado ${num != null ? `#${num} ` : ''}· anula la póliza ${e.folio}`,
+          venueId,
+          lines: e.lines.map(l => ({ ...l, debitCents: l.creditCents, creditCents: l.debitCents })),
+        },
+        { staffId: opts.actorStaffId ?? null },
+      )
+      base.posted++
+    }
+    if (pendientes.length < pageSize) break
+    corte = pendientes[pendientes.length - 1].id
   }
 
   // Costo de ventas del periodo (best-effort): traspasa el costo del inventario consumido a la cuenta de
