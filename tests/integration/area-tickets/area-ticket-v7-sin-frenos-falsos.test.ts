@@ -21,16 +21,25 @@ import { encenderIvaPorProducto } from '@tests/__helpers__/iva-por-producto'
 type Resultado = { ok: true } | { code: string; message: string }
 type Linea = { productId: string; quantity: string; modifierIds?: string[] }
 type Suelto = { productId: string; quantity: number; modifierIds?: string[] }
-type Escena = { ajenos?: Linea[]; vales: Linea[]; sueltos: Suelto[]; malo: () => Promise<void>; armar: Resultado }
+/**
+ * Desde D14 (hz:ddfcd1d0:D14; founder, 2-dic: «Sí, que reste») la LIQUIDACIÓN de una venta ya cobrada resta el insumo aunque no
+ * alcance y lo deja en negativo, y el freno al armar dice lo mismo antes de cobrar (Codex D14 r4 #2): las filas de insumo corto se
+ * arman. Sólo frena un apartado de insumo guardado en 0.000 (no deja movimiento) y lo de por piezas. `liquidarDesdeD14` queda para
+ * una fila cuyo resultado al liquidar sea distinto al de armar.
+ */
+type Escena = {
+  ajenos?: Linea[]
+  vales: Linea[]
+  sueltos: Suelto[]
+  malo: () => Promise<void>
+  armar: Resultado
+  liquidarDesdeD14?: Resultado
+}
 type Caso = { nombre: string; sinApartado?: boolean; preparar: (tag: string) => Promise<Escena> }
 
 const libre = (label: string, disponible: string, requerida: string): Resultado => ({
   code: 'AREA_TICKET_INSUFFICIENT_STOCK',
   message: `No hay existencia libre suficiente de "${label}". Disponible: ${disponible}; requerida: ${requerida}.`,
-})
-const lotesDeLaVenta = (label: string, disponible: string, requerida: string): Resultado => ({
-  code: 'AREA_TICKET_INSUFFICIENT_STOCK',
-  message: `Los lotes FIFO de "${label}" no cubren la venta. Disponible: ${disponible}; requerida: ${requerida}.`,
 })
 const RESERVA_SIN_EXISTENCIA: Resultado = {
   code: 'AREA_TICKET_INVENTORY_FINALIZATION_FAILED',
@@ -240,7 +249,11 @@ describe('Vales V7 — D5: el freno al armar nunca es falso (si armar rechaza, l
     }
   }
 
-  async function correr(caso: Caso, numero: number, lado: 'armar' | 'liquidar'): Promise<{ obtenido: Resultado; armar: Resultado }> {
+  async function correr(
+    caso: Caso,
+    numero: number,
+    lado: 'armar' | 'liquidar',
+  ): Promise<{ obtenido: Resultado; armar: Resultado; liquidarDesdeD14?: Resultado }> {
     // Corto: las llaves de idempotencia llevan el tag y el sufijo, y el servidor acepta hasta 64 caracteres.
     const tag = `c${numero}${lado === 'armar' ? 'a' : 'l'}`
     if (caso.sinApartado) {
@@ -279,7 +292,7 @@ describe('Vales V7 — D5: el freno al armar nunca es falso (si armar rechaza, l
       await escena.malo()
       const centavos = Math.round(Number(armada.order!.total) * 100)
       const pago = payCashOrder(venueId, armada.order!.id, { amount: centavos, tip: 0, staffId, idempotencyKey: `${tag}-pago-${suffix}` })
-      return { obtenido: await resultado(pago), armar: escena.armar }
+      return { obtenido: await resultado(pago), armar: escena.armar, liquidarDesdeD14: escena.liquidarDesdeD14 }
     } finally {
       if (caso.sinApartado) {
         await prisma.venueAreaTicketSettings.update({
@@ -313,7 +326,7 @@ describe('Vales V7 — D5: el freno al armar nunca es falso (si armar rechaza, l
           vales: [{ productId: quesadilla, quantity: '1' }],
           sueltos: [{ productId: quesadilla, quantity: 1 }],
           malo: () => fijarLotes(queso, '190'),
-          armar: lotesDeLaVenta(`Queso ${tag}`, '90.000', '100.000'),
+          armar: { ok: true }, // D14: el insumo se resta en negativo; ni la liquidación ni el freno al armar lo frenan
         }
       },
     },
@@ -328,7 +341,7 @@ describe('Vales V7 — D5: el freno al armar nunca es falso (si armar rechaza, l
           sueltos: [{ productId: taco, quantity: 1, modifierIds: [extra] }],
           malo: async () =>
             void (await prisma.rawMaterial.update({ where: { id: queso }, data: { currentStock: new Prisma.Decimal('30') } })),
-          armar: libre(`Queso extra ${tag}`, '30.000', '50.000'),
+          armar: { ok: true }, // D14: el insumo se resta en negativo; ni la liquidación ni el freno al armar lo frenan
         }
       },
     },
@@ -356,7 +369,7 @@ describe('Vales V7 — D5: el freno al armar nunca es falso (si armar rechaza, l
           sueltos: [{ productId: quesadilla, quantity: 1 }],
           malo: async () =>
             void (await prisma.rawMaterial.update({ where: { id: queso }, data: { currentStock: new Prisma.Decimal('150') } })),
-          armar: libre(`Queso ajeno ${tag}`, '50.000', '100.000'),
+          armar: { ok: true }, // D14: el insumo se resta en negativo; ni la liquidación ni el freno al armar lo frenan
         }
       },
     },
@@ -381,7 +394,7 @@ describe('Vales V7 — D5: el freno al armar nunca es falso (si armar rechaza, l
           vales: [{ productId: quesadilla, quantity: '1' }],
           sueltos: [],
           malo: () => fijarLotes(queso, '50'),
-          armar: RESERVA_SIN_LOTES,
+          armar: { ok: true }, // D14: el insumo se resta en negativo; ni la liquidación ni el freno al armar lo frenan
         }
       },
     },
@@ -423,7 +436,7 @@ describe('Vales V7 — D5: el freno al armar nunca es falso (si armar rechaza, l
           vales: [{ productId: jamonId, quantity: '1' }],
           sueltos: [{ productId: quesadilla, quantity: 1 }],
           malo: () => fijarLotes(queso, '0'),
-          armar: lotesDeLaVenta(`Queso lote cero ${tag}`, '0.000', '100.000'),
+          armar: { ok: true }, // D14: el insumo se resta en negativo; ni la liquidación ni el freno al armar lo frenan
         }
       },
     },
@@ -437,7 +450,7 @@ describe('Vales V7 — D5: el freno al armar nunca es falso (si armar rechaza, l
           sueltos: [{ productId: quesadilla, quantity: 1 }],
           malo: async () =>
             void (await prisma.stockBatch.updateMany({ where: { venueId, rawMaterialId: queso }, data: { status: 'DEPLETED' } })),
-          armar: lotesDeLaVenta(`Queso sin lotes ${tag}`, '0.000', '100.000'),
+          armar: { ok: true }, // D14: el insumo se resta en negativo; ni la liquidación ni el freno al armar lo frenan
         }
       },
     },
@@ -456,7 +469,7 @@ describe('Vales V7 — D5: el freno al armar nunca es falso (si armar rechaza, l
             })
             await prisma.rawMaterial.update({ where: { id: queso }, data: { currentStock: new Prisma.Decimal('90') } })
           },
-          armar: libre(`Queso parcial ${tag}`, '50.000', '60.000'),
+          armar: { ok: true }, // D14: el insumo se resta en negativo; ni la liquidación ni el freno al armar lo frenan
         }
       },
     },
@@ -473,7 +486,8 @@ describe('Vales V7 — D5: el freno al armar nunca es falso (si armar rechaza, l
             await fijarExistencia(papas, '1')
             await fijarLotes(queso, '50')
           },
-          armar: RESERVA_SIN_LOTES,
+          // D14: el apartado del queso se resta aunque sus lotes no alcancen; lo que frena (armar y liquidar) son las papas.
+          armar: libre(`Papas dobles ${tag}`, '1.000', '2.000'),
         }
       },
     },
@@ -512,7 +526,7 @@ describe('Vales V7 — D5: el freno al armar nunca es falso (si armar rechaza, l
           sueltos: [{ productId: quesadilla, quantity: 1 }],
           malo: async () =>
             void (await prisma.rawMaterial.update({ where: { id: queso }, data: { currentStock: new Prisma.Decimal('99.999') } })),
-          armar: libre(`Queso casi ${tag}`, '99.999', '100.000'),
+          armar: { ok: true }, // D14: el insumo se resta en negativo; ni la liquidación ni el freno al armar lo frenan
         }
       },
     },
@@ -572,7 +586,8 @@ describe('Vales V7 — D5: el freno al armar nunca es falso (si armar rechaza, l
       const armar = await correr(caso, numero, 'armar')
       expect(armar.obtenido).toEqual(armar.armar)
       const liquidar = await correr(caso, numero, 'liquidar')
-      if (rechaza(armar.obtenido)) expect(rechaza(liquidar.obtenido)).toBe(true)
+      if (liquidar.liquidarDesdeD14) expect(liquidar.obtenido).toEqual(liquidar.liquidarDesdeD14)
+      else if (rechaza(armar.obtenido)) expect(rechaza(liquidar.obtenido)).toBe(true)
       // Las filas de esta tabla no tienen residual: lo que la liquidación acepta, armar también lo aceptó.
       else expect(liquidar.obtenido).toEqual({ ok: true })
     })
@@ -653,7 +668,8 @@ describe('Vales V7 — D5: el freno al armar nunca es falso (si armar rechaza, l
         orderBy: { quantityBaseUnits: 'desc' },
         take: 5,
       })
-      expect(apartados.map(a => a.quantityBaseUnits.toFixed(3))).toEqual(['2.000', '1.000'])
+      // D14 (Codex r3 #2): cada extra aparta lo que la venta normal descuenta, a 3 decimales cada uno: 0.392 + 0.176 + 1.431 oz.
+      expect(apartados.map(a => a.quantityBaseUnits.toFixed(3))).toEqual(['1.999', '1.000'])
       await prisma.rawMaterial.update({ where: { id: harina }, data: { currentStock: new Prisma.Decimal('2') } })
       await fijarLotes(harina, '2')
       const caja = await createAreaTicketCheckout(venueId, {

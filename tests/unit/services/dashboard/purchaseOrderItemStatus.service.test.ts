@@ -19,9 +19,10 @@ jest.mock('@/utils/prismaClient', () => ({
     purchaseOrderItem: { findFirst: jest.fn(), update: jest.fn() },
     purchaseOrder: { findUnique: jest.fn(), update: jest.fn() },
     rawMaterial: { update: jest.fn() },
-    stockBatch: { findFirst: jest.fn(), create: jest.fn(), update: jest.fn() },
+    stockBatch: { findFirst: jest.fn(), findMany: jest.fn(), create: jest.fn(), update: jest.fn() },
     rawMaterialMovement: { create: jest.fn() },
     $transaction: jest.fn(),
+    $queryRaw: jest.fn(),
   },
 }))
 
@@ -29,13 +30,16 @@ jest.mock('@/services/dashboard/activity-log.service', () => ({
   logAction: jest.fn(),
 }))
 
+import { logAction } from '@/services/dashboard/activity-log.service'
+
 const mockedPrisma = prisma as unknown as {
   purchaseOrderItem: { findFirst: jest.Mock; update: jest.Mock }
   purchaseOrder: { findUnique: jest.Mock; update: jest.Mock }
   rawMaterial: { update: jest.Mock }
-  stockBatch: { findFirst: jest.Mock; create: jest.Mock; update: jest.Mock }
+  stockBatch: { findFirst: jest.Mock; findMany: jest.Mock; create: jest.Mock; update: jest.Mock }
   rawMaterialMovement: { create: jest.Mock }
   $transaction: jest.Mock
+  $queryRaw: jest.Mock
 }
 
 const VENUE_ID = 'venue-1'
@@ -82,6 +86,7 @@ function wireTransaction() {
       rawMaterial: mockedPrisma.rawMaterial,
       stockBatch: mockedPrisma.stockBatch,
       rawMaterialMovement: mockedPrisma.rawMaterialMovement,
+      $queryRaw: mockedPrisma.$queryRaw,
     }
     return cb(tx)
   })
@@ -90,6 +95,8 @@ function wireTransaction() {
 beforeEach(() => {
   jest.clearAllMocks()
   wireTransaction()
+  // El candado del insumo al recibir (D14, `leerSaldoConCandado`): saldo no negativo, así que el lote nuevo queda completo.
+  mockedPrisma.$queryRaw.mockResolvedValue([{ currentStock: new Decimal(0) }])
   // updatePurchaseOrderStatusBasedOnItems → uses prisma.purchaseOrder.findUnique
   mockedPrisma.purchaseOrder.findUnique.mockResolvedValue({
     id: PO_ID,
@@ -102,6 +109,11 @@ beforeEach(() => {
   mockedPrisma.rawMaterial.update.mockResolvedValue({})
   mockedPrisma.rawMaterialMovement.create.mockResolvedValue({})
   mockedPrisma.stockBatch.update.mockResolvedValue({})
+  // La relectura de los lotes bajo candado (Codex D14 r4 #1): por defecto, los mismos que traía el renglón (nadie los movió).
+  mockedPrisma.stockBatch.findMany.mockImplementation(async ({ where }: any) => {
+    const item = await mockedPrisma.purchaseOrderItem.findFirst.mock.results.at(-1)?.value
+    return (item?.batches ?? []).filter((b: any) => where.id.in.includes(b.id))
+  })
 })
 
 describe('updatePurchaseOrderItemStatus — robust state machine', () => {
@@ -410,6 +422,82 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
 
       expect(mockedPrisma.stockBatch.update).not.toHaveBeenCalled()
       expect(mockedPrisma.rawMaterial.update).not.toHaveBeenCalled()
+    })
+  })
+
+  // Codex D14 r4 #1: la reversa vaciaba los lotes leídos al principio (sin candado) y tomaba el insumo al final. Con un lote que
+  // alguien retuvo en medio, se cruzaba con «liberar» (40P01) y le volvía a restar al saldo lo que la retención ya sacó.
+  describe('Codex D14 r4 #1: la reversa toma el insumo primero y los lotes sin esperar', () => {
+    const sqlDe = (args: any[]) => (Array.isArray(args[0]) ? (args[0] as string[]).join('?') : String(args[0]))
+    const recibido = (batchStatus: BatchStatus = BatchStatus.ACTIVE) =>
+      makeItem({
+        receiveStatus: PurchaseOrderItemStatus.RECEIVED,
+        quantityReceived: new Decimal(4),
+        rawMaterial: { id: RM_ID, name: 'Carne', unit: 'KILOGRAM', currentStock: new Decimal(4), perishable: false, shelfLifeDays: null },
+        batches: [
+          {
+            id: 'batch-existing',
+            initialQuantity: new Decimal(4),
+            remainingQuantity: new Decimal(4),
+            receivedDate: new Date('2026-05-10'),
+            status: batchStatus,
+            depletedAt: null,
+          },
+        ],
+      })
+
+    it('🔴 candado del insumo, luego los lotes sin esperar, y sólo después vacía el lote; el kardex usa el saldo bajo candado', async () => {
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(recibido())
+      mockedPrisma.$queryRaw.mockResolvedValue([{ currentStock: new Decimal(10) }]) // otra entrada subió el saldo después de leer el renglón
+
+      await updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, { receiveStatus: PurchaseOrderItemStatus.DAMAGED } as any)
+
+      const sqls = mockedPrisma.$queryRaw.mock.calls.map(sqlDe)
+      const insumo = sqls.findIndex(q => q.includes('"RawMaterial"') && q.includes('FOR UPDATE'))
+      const lotes = sqls.findIndex(q => q.includes('"StockBatch"') && q.includes('NOWAIT'))
+      expect(insumo).toBeGreaterThanOrEqual(0)
+      expect(lotes).toBeGreaterThan(insumo)
+      expect(mockedPrisma.stockBatch.update.mock.invocationCallOrder[0]).toBeGreaterThan(
+        mockedPrisma.$queryRaw.mock.invocationCallOrder[lotes],
+      )
+      const movement = mockedPrisma.rawMaterialMovement.create.mock.calls[0][0].data
+      expect(movement.previousStock.toString()).toBe('10')
+      expect(movement.newStock.toString()).toBe('6')
+    })
+
+    it('🔴 el lote se retuvo después de leer el renglón ⇒ 409 «intenta de nuevo» y no vacía nada', async () => {
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(recibido())
+      mockedPrisma.stockBatch.findMany.mockResolvedValue([
+        { id: 'batch-existing', status: BatchStatus.QUARANTINED, initialQuantity: new Decimal(4), remainingQuantity: new Decimal(4) },
+      ])
+
+      await expect(
+        updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, { receiveStatus: PurchaseOrderItemStatus.DAMAGED } as any),
+      ).rejects.toMatchObject({ statusCode: 409 })
+      expect(mockedPrisma.stockBatch.update).not.toHaveBeenCalled()
+      expect(mockedPrisma.rawMaterial.update).not.toHaveBeenCalled()
+      expect(mockedPrisma.rawMaterialMovement.create).not.toHaveBeenCalled()
+      // Codex D14 r5 #2: la bitácora no dice «recibido» de una corrección que no se hizo.
+      expect(logAction).not.toHaveBeenCalled()
+    })
+
+    it('🔴 un lote ocupado por una venta ⇒ 409 al instante, sin esperar con el insumo tomado', async () => {
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(recibido())
+      mockedPrisma.$queryRaw.mockImplementation(async (...args: any[]) => {
+        if (sqlDe(args).includes('NOWAIT')) {
+          throw Object.assign(new Error('could not obtain lock on row in relation "StockBatch"'), {
+            code: 'P2010',
+            meta: { code: '55P03' },
+          })
+        }
+        return [{ currentStock: new Decimal(4) }]
+      })
+
+      await expect(
+        updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, { receiveStatus: PurchaseOrderItemStatus.DAMAGED } as any),
+      ).rejects.toMatchObject({ statusCode: 409 })
+      expect(mockedPrisma.stockBatch.update).not.toHaveBeenCalled()
+      expect(logAction).not.toHaveBeenCalled()
     })
   })
 

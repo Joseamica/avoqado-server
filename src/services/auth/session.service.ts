@@ -9,10 +9,12 @@ export const MOTIVO_RELEVO = 'switch_user'
 /**
  * hz:5e806e4b:D7 (B′) · el `code` del 401 de una sesión cerrada: `SESSION_SWITCHED_USER` sólo si la cerró un relevo, para
  * que la app nueva no saque a nadie a «Iniciar sesión» por las consultas tardías de quien salió. Cualquier otro motivo
- * (sacar el aparato, salir, contraseña, baja) ⇒ sin `code`, como siempre. Lo usan el middleware y la renovación móvil.
+ * (sacar el aparato, salir, contraseña, baja) ⇒ `SESSION_CLOSED` (hz:4e87da3e:D5). Lo usan el middleware y la renovación móvil.
  */
-export function codigoDeSesionCerrada(motivo: string | null | undefined): string | undefined {
-  return motivo === MOTIVO_RELEVO ? 'SESSION_SWITCHED_USER' : undefined
+export function codigoDeSesionCerrada(motivo: string | null | undefined): string {
+  // hz:4e87da3e:D5: cualquier otro motivo (o ninguno) también lleva su marca, `SESSION_CLOSED`: la hoja de «Cambiar usuario» ya no
+  // confunde «sacaron la tablet desde el panel» con «PIN incorrecto». Las apps viejas ignoran el campo.
+  return motivo === MOTIVO_RELEVO ? 'SESSION_SWITCHED_USER' : 'SESSION_CLOSED'
 }
 
 /**
@@ -21,15 +23,18 @@ export function codigoDeSesionCerrada(motivo: string | null | undefined): string
  * un token firmado y sin expirar deja de ser válido en cuanto su `sid` apunta a una Session
  * revocada (`estadoDeSesion` abajo).
  */
-export async function createSession(input: {
-  staffId: string
-  venueId: string
-  deviceId?: string | null
-  authMethod: AuthMethod
-  parentSessionId?: string | null
-  strongAuthAt?: Date | null
-}): Promise<Session> {
-  return prisma.session.create({
+export async function createSession(
+  input: {
+    staffId: string
+    venueId: string
+    deviceId?: string | null
+    authMethod: AuthMethod
+    parentSessionId?: string | null
+    strongAuthAt?: Date | null
+  },
+  client: Prisma.TransactionClient = prisma,
+): Promise<Session> {
+  return client.session.create({
     data: {
       staffId: input.staffId,
       venueId: input.venueId,
@@ -71,6 +76,14 @@ export async function revokeSession(sessionId: string, reason: string, client: P
   return result.count
 }
 
+/**
+ * hz:4e87da3e:D6 · candado por aparato (`pg_advisory_xact_lock`, se suelta al terminar la transacción; no usamos Redis). Lo
+ * toman «Sacar aparato» y el relevo por PIN (cerrar a quien sale + crear a quien entra): uno espera al otro.
+ */
+export async function tomarCandadoDelAparato(tx: Prisma.TransactionClient, deviceId: string): Promise<void> {
+  await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`sesiones-del-aparato:${deviceId}`}))::text`
+}
+
 /** Revoca todas las sesiones vivas de una persona (ej. tras cambiar su contraseña). Devuelve cuántas cerró. */
 export async function revokeAllSessionsForStaff(staffId: string, reason: string): Promise<number> {
   const result = await prisma.session.updateMany({
@@ -106,10 +119,15 @@ export async function revokeSessionsForDevice(input: { venueId: string; deviceId
 
   // El mismo UPDATE devuelve qué filas cerró (Codex código r1 #1): una segunda lectura podía fallar después del commit
   // y dejar la llave «viva» en la caché hasta 60 s. Son las vivas de UN aparato: unas cuantas (cada relevo cierra la anterior).
-  const cerradas = await prisma.session.updateManyAndReturn({
-    where: { venueId: input.venueId, deviceId, revokedAt: null },
-    data: { revokedAt: new Date(), revokedReason: input.reason },
-    select: { id: true },
+  // hz:4e87da3e:D6: con el candado del aparato, el mismo que toma el relevo por PIN entre cerrar la sesión de quien sale y crear
+  // la de quien entra; sin él, «Sacar aparato» justo en medio no encontraba nada vivo y la sesión nueva nacía viva.
+  const cerradas = await prisma.$transaction(async tx => {
+    await tomarCandadoDelAparato(tx, deviceId)
+    return tx.session.updateManyAndReturn({
+      where: { venueId: input.venueId, deviceId, revokedAt: null },
+      data: { revokedAt: new Date(), revokedReason: input.reason },
+      select: { id: true },
+    })
   })
   if (cerradas.length === 0) return 0
 

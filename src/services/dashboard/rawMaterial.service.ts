@@ -639,7 +639,10 @@ export async function adjustStock(venueId: string, rawMaterialId: string, data: 
   const previousStock = rawMaterial.currentStock
   const newStock = previousStock.add(data.quantity)
 
-  if (newStock.lessThan(0)) {
+  // Sólo un ajuste que QUITA puede dejar el saldo debajo de cero. Uno que agrega sobre un saldo ya negativo (D14: ventas
+  // que restaron sin lote; p. ej. reponer 2 kg con −5 kg, o la devolución de un reembolso) se acepta: el lote nuevo paga
+  // primero esa deuda (`pagarDeudaAlEntrar`). Antes se rechazaba con «el ajuste quita -2».
+  if (data.quantity < 0 && newStock.lessThan(0)) {
     throw new AppError(
       `No alcanza el inventario de este insumo: hay ${previousStock} y el ajuste quita ${previousStock.sub(newStock)}. Si alguien lo usó o ajustó mientras tanto, actualiza la pantalla.`,
       400,
@@ -788,7 +791,8 @@ export async function adjustStock(venueId: string, rawMaterialId: string, data: 
     })
 
     if (!existingAlert) {
-      const alertType = finalStock.equals(0) ? 'OUT_OF_STOCK' : 'LOW_STOCK'
+      // En cero O EN NEGATIVO (D14: una venta por receta puede dejarlo debajo de cero) el insumo está agotado.
+      const alertType = finalStock.lessThanOrEqualTo(0) ? 'OUT_OF_STOCK' : 'LOW_STOCK'
 
       await prisma.lowStockAlert.create({
         data: {
@@ -1080,7 +1084,9 @@ export async function deductStockForModifiers(
     })
     const modifierUnit = modifier.unit ?? modRawMaterial.unit
     const totalInModifierUnit = modifier.quantityPerUnit.mul(orderItemQuantity).mul(modifierQty)
-    const totalQuantity = toRawMaterialUnit(totalInModifierUnit, modifierUnit, modRawMaterial)
+    // Mismo redondeo que la receta (`paraElAlmacen`): si no, el movimiento y la existencia se redondean cada uno por su lado.
+    // A los 3 decimales del almacén, mínimo 0.001 (Codex D14 r2 #2: 0.4 g en kg salía 0.000 y quedaba «aplicado»).
+    const totalQuantity = paraElAlmacen(toRawMaterialUnit(totalInModifierUnit, modifierUnit, modRawMaterial)).toNumber()
 
     await deductStockFIFO(venueId, modifier.rawMaterialId, totalQuantity, RawMaterialMovementType.USAGE, {
       reason: `Modifier: ${modifier.name}`,
@@ -1088,6 +1094,8 @@ export async function deductStockForModifiers(
       createdBy: staffId,
       postingLineId,
       fence,
+      // D14: la venta resta aunque falte insumo; el insumo queda en negativo (ver `pagarDeudaAlEntrar`).
+      faltanteEnNegativo: true,
     })
 
     // Check for low stock after deduction
@@ -1116,7 +1124,8 @@ export async function checkAndCreateLowStockAlert(venueId: string, rawMaterialId
     })
 
     if (!existingAlert) {
-      const alertType = rawMaterial.currentStock.equals(0) ? 'OUT_OF_STOCK' : 'LOW_STOCK'
+      // En cero O EN NEGATIVO (D14: una venta por receta puede dejarlo debajo de cero) el insumo está agotado.
+      const alertType = rawMaterial.currentStock.lessThanOrEqualTo(0) ? 'OUT_OF_STOCK' : 'LOW_STOCK'
 
       await prisma.lowStockAlert.create({
         data: {
@@ -1222,7 +1231,7 @@ export async function deductStockForRecipe(
             })
             const subModifierUnit = substitutionModifier.modifier.unit ?? subRawMaterial.unit
             const totalQtyInRecipeUnit = substitutionModifier.modifier.quantityPerUnit!.mul(quantity).mul(substitutionModifier.quantity)
-            const totalQty = toRawMaterialUnit(totalQtyInRecipeUnit, subModifierUnit, subRawMaterial)
+            const totalQty = paraElAlmacen(toRawMaterialUnit(totalQtyInRecipeUnit, subModifierUnit, subRawMaterial)).toNumber() // mínimo 0.001, como la receta base
 
             await deductStockFIFOInTx(tx, venueId, substitutionModifier.modifier.rawMaterialId!, totalQty, RawMaterialMovementType.USAGE, {
               reason: `Substitution: ${substitutionModifier.modifier.name} for ${recipe.product?.name}`,
@@ -1230,6 +1239,7 @@ export async function deductStockForRecipe(
               createdBy: staffId,
               postingLineId,
               fence,
+              faltanteEnNegativo: true, // D14: la venta resta aunque falte insumo
             })
 
             trace.push({
@@ -1255,6 +1265,9 @@ export async function deductStockForRecipe(
           createdBy: staffId,
           postingLineId,
           fence,
+          // D14 (founder, 2-dic: «Sí, que reste»): una venta cobrada es un hecho. Lo que los lotes no cubren se resta igual y el
+          // insumo queda en negativo; antes la receta entera se revertía, la línea del vale quedaba FAILED y no restaba nada.
+          faltanteEnNegativo: true,
         })
 
         trace.push({

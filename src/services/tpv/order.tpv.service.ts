@@ -1943,6 +1943,12 @@ export async function addItemsToOrder(
    * cocina se cuentan desde ahí, como cuando la cola los guardaba aparte. Sin él, la hora de esta ronda (la venta con red).
    */
   combosVendidosEn?: Date,
+  /**
+   * hz:e9a77248:D6: `desdeLaColaSinRed` = la ronda la reproduce la cola sin red (reducer de intents). Lo servido sin red ya está en
+   * la mesa: nunca se rechaza por «agotado» (receta ni piezas), sólo lo decide quien llama, nunca la forma de la llave (la ronda
+   * con red usa la misma `sync:<ronda>:<n>`). Las demás validaciones del catálogo no cambian.
+   */
+  opciones?: { desdeLaColaSinRed?: boolean },
 ): Promise<Order & { tableName: string | null }> {
   logger.info(`📝 [ORDER SERVICE] Adding ${items.length} items to order ${orderId} (expected version: ${expectedVersion})`)
   await assertPreparationAuthoringAccess(venueId, items)
@@ -1986,7 +1992,7 @@ export async function addItemsToOrder(
   // Only availability is cached; Order/version and product prices are read again under Order lock.
   const uniqueProductIds = [...new Set(items.map(item => item.productId).filter((id): id is string => !!id))]
   const unavailableProducts = new Set<string>()
-  if (asNewRound && uniqueProductIds.length > 0) {
+  if (asNewRound && !opciones?.desdeLaColaSinRed && uniqueProductIds.length > 0) {
     const stockProducts = await prisma.product
       .findMany({
         where: { venueId, id: { in: uniqueProductIds } },

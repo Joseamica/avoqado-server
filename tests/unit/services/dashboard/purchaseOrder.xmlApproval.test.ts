@@ -29,6 +29,8 @@ beforeEach(() => {
   prismaMock.purchaseOrder.findUnique.mockResolvedValue({ id: 'po', status: 'RECEIVED', items: [] })
   prismaMock.stockBatch.findFirst.mockResolvedValue(null)
   prismaMock.stockBatch.create.mockImplementation(async ({ data }: any) => ({ id: 'batch', ...data }))
+  // Candados crudos: el de la orden (sin uso del resultado) y el del insumo al recibir (D14, `leerSaldoConCandado`).
+  prismaMock.$queryRaw.mockResolvedValue([{ currentStock: new Decimal(0) }])
 })
 
 describe('XML approval at the shared inventory writer', () => {

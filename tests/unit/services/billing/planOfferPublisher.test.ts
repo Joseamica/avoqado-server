@@ -180,6 +180,7 @@ const campanaActiva = (planTier: 'PRO' | 'PREMIUM', id = 'lc_pos22') =>
     name: 'Campaña de prueba',
     status: 'ACTIVE',
     planTier,
+    bullets: [], // como la base real (default []): usa las viñetas de Avoqado
     createdAt: new Date('2026-11-01T00:00:00Z'),
   })
 
@@ -1357,6 +1358,32 @@ describe('F2 Task 13: la vista previa de las funciones', () => {
     // El precio de Pro sí recompila su lista: se sigue anunciando en preciosNuevos, como antes.
     expect((await vistaPreviaDeLaOferta(entrada({ PRO: PRO_MENSUAL_NUEVO }))).preciosNuevos).toEqual(['PRO:monthly'])
     expect(mockImpacto).not.toHaveBeenCalled()
+  })
+
+  it('🔴 Codex r1 de las viñetas del alta: una campaña ACTIVE con viñetas propias cuyo plan pierde funciones se avisa y no frena', async () => {
+    const campana = (id: string, extra: Record<string, unknown>) =>
+      base.sembrar('launchCampaign', {
+        id,
+        code: id.toUpperCase(),
+        name: `Campaña ${id}`,
+        status: 'ACTIVE',
+        planTier: 'PRO',
+        bullets: ['Lealtad, promociones y reservas'],
+        createdAt: new Date('2026-11-01T00:00:00Z'),
+        ...extra,
+      })
+    campana('lc_vinetas', {})
+    campana('lc_sin_vinetas', { bullets: [] }) // usa las viñetas de Avoqado: el alta ya las recorta
+    campana('lc_premium', { planTier: 'PREMIUM' }) // Premium no pierde nada
+    campana('lc_terminada', { status: 'ENDED' })
+
+    const vista = await vistaPreviaDeLaOferta(soloFunciones())
+    expect(vista.funciones?.campanasConVinetasPropias).toEqual([
+      { id: 'lc_vinetas', code: 'LC_VINETAS', name: 'Campaña lc_vinetas', planTier: 'PRO', pierde: ['PROMOTIONS'] },
+    ])
+    expect(vista.bloqueos.campanas).toEqual([])
+    // Lo que sólo ENTRA a un plan no deja viejas sus viñetas: no hay aviso.
+    expect((await vistaPreviaDeLaOferta(aGratis('RESERVATIONS'))).funciones).not.toHaveProperty('campanasConVinetasPropias')
   })
 
   it('🔴 Ruling de 12c: sólo funciones → una lista que se recompila con lo que entra y sale; preciosNuevos igual que antes', async () => {

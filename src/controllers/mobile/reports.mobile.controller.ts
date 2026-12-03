@@ -123,6 +123,8 @@ export async function salesByItem(req: Request, res: Response, next: NextFunctio
       // «Dentro de paquete» (founder «B», 20-nov) es del reporte del DASHBOARD, con su plan de reportes avanzados. Las apps de hoy
       // reciben exactamente lo de siempre: ni renglones de 0 sueltas ni campos nuevos (Codex r1 #5).
       incluirDentroDePaquete: false,
+      // El área de reportes (hz:5fad4f26:D1) tampoco: sólo la pide «Ventas por categoría» del DASHBOARD.
+      incluirAreaDeReportes: false,
     }
 
     const report = await getSalesByItem(venueId, filters)

@@ -137,6 +137,19 @@ describe('receivePurchaseOrder — lotes dentro de la transacción', () => {
     expect(datos.expirationDate.toISOString()).toBe('2026-11-06T18:00:00.000Z')
   })
 
+  // D14: `createStockBatch` toma el candado del insumo (para pagar la deuda de un saldo negativo con el saldo real). La
+  // re-recepción por renglón bloquea renglón → insumo; aquí tiene que ser el mismo orden, o dos recepciones del mismo
+  // renglón al mismo tiempo podrían trabarse una a la otra.
+  it('actualiza el renglón ANTES de crear el lote (mismo orden de candados renglón → insumo que la re-recepción)', async () => {
+    prismaMock.rawMaterial.update.mockResolvedValue({ ...mockRawMaterial(), currentStock: new Decimal(150) })
+
+    await receive()
+
+    const renglon = prismaMock.purchaseOrderItem.update.mock.invocationCallOrder[0]
+    const lote = (createStockBatch as jest.Mock).mock.invocationCallOrder[0]
+    expect(renglon).toBeLessThan(lote)
+  })
+
   it('el saldo se escribe con { increment }, nunca como valor absoluto', async () => {
     prismaMock.rawMaterial.update.mockResolvedValue({ ...mockRawMaterial(), currentStock: new Decimal(150) })
 

@@ -385,6 +385,9 @@ router.post('/auth/google', limiteDeGoogleLogin, validateRequest(googleLoginSche
  */
 router.post('/auth/refresh', authMobileController.refresh)
 
+// hz:4e87da3e:D7 · «Cerrar sesión» del POS: cierra la sesión también aquí (con la llave de renovación; sin red, la app sólo la borra).
+router.post('/auth/logout', authMobileController.logout)
+
 // ============================================================================
 // PASSKEY (WebAuthn) AUTHENTICATION
 // Public endpoints - no authentication required

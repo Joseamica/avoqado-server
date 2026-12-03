@@ -985,3 +985,120 @@ describe('filtro «Aparato»: a qué aparato cae cada cobro, y la lista, el resu
     expect(col.value(filas.find(f => f.id === pagoDe.from)! as never)).toBe('')
   })
 })
+
+// ─── «Con productos anulados» (`withVoids`, hz:e9a77248:A): el espejo SQL y el where de Prisma dicen lo mismo ───
+// Venue DESECHABLE propio (no el de arriba): sus conteos y sumas dependen de las ventas que ya siembra el archivo.
+describe('withVoids: cuentas con al menos un producto anulado (paridad Prisma ↔ SQL)', () => {
+  let vvVenueId: string | undefined
+  const vvOrders: Record<string, string> = {}
+
+  beforeAll(async () => {
+    vvVenueId = (
+      await prisma.venue.create({
+        data: { organizationId: orgId, name: `ls-voids-${suffix}`, slug: `ls-voids-${suffix}`, timezone: 'America/Mexico_City' },
+        select: { id: true },
+      })
+    ).id
+    // [clave, estado, acciones sembradas]: la que tiene dos VOID prueba que el EXISTS no duplica la cuenta (un JOIN la contaría dos veces).
+    const siembra: Array<[string, string, string[]]> = [
+      ['completada-con-void', 'COMPLETED', ['VOID', 'VOID', 'COMP']],
+      ['completada-con-cortesia', 'COMPLETED', ['COMP']],
+      ['completada-sin-acciones', 'COMPLETED', []],
+      ['abierta-con-void', 'PENDING', ['VOID']],
+      ['cancelada-con-void', 'CANCELLED', ['VOID']],
+    ]
+    for (const [key, status, acciones] of siembra) {
+      const order = await prisma.order.create({
+        data: {
+          venueId: vvVenueId,
+          orderNumber: `VV-${key}-${suffix}`,
+          type: 'DINE_IN',
+          status: status as any,
+          createdAt: INSIDE,
+          subtotal: 10,
+          taxAmount: 0,
+          tipAmount: 0,
+          total: 10,
+        },
+        select: { id: true },
+      })
+      vvOrders[key] = order.id
+      for (const actionType of acciones) {
+        await prisma.orderAction.create({ data: { orderId: order.id, actionType: actionType as any, performedById: ana } })
+      }
+    }
+  })
+
+  afterAll(async () => {
+    if (!vvVenueId) return
+    const ids = Object.values(vvOrders)
+    await prisma.orderAction.deleteMany({ where: { orderId: { in: ids } } })
+    await prisma.order.deleteMany({ where: { id: { in: ids } } })
+    await prisma.venue.deleteMany({ where: { id: vvVenueId } })
+  })
+
+  const ids = (...keys: string[]) => keys.map(k => vvOrders[k]).sort()
+
+  /** Las cuatro lecturas del MISMO filtro: el where de Prisma, el espejo SQL, el listado y el resumen. */
+  async function lecturas(filters: OrderFilters) {
+    const prismaIds = (await prisma.order.findMany({ where: buildOrdersWhereClause(vvVenueId!, filters), select: { id: true } }))
+      .map(r => r.id)
+      .sort()
+    const sqlIds = (
+      await prisma.$queryRaw<Array<{ id: string }>>`SELECT o."id" FROM "Order" o WHERE ${ordersSqlScope(vvVenueId!, filters)}`
+    )
+      .map(r => r.id)
+      .sort()
+    const listado = await getOrders(vvVenueId!, 1, 50, filters)
+    const resumen = await getOrdersSummary(vvVenueId!, filters)
+    return { prismaIds, sqlIds, listadoIds: listado.data.map((o: any) => o.id).sort(), listadoTotal: listado.meta.total, resumen }
+  }
+
+  it('withVoids: la completada con VOID y la ABIERTA con VOID (2 cuentas); la cortesía, la limpia y la cancelada no', async () => {
+    const r = await lecturas({ withVoids: true })
+    const esperadas = ids('completada-con-void', 'abierta-con-void')
+    expect(r.prismaIds).toEqual(esperadas)
+    expect(r.sqlIds).toEqual(esperadas)
+    expect(r.listadoIds).toEqual(esperadas)
+    expect(r.listadoTotal).toBe(2)
+    expect(r.resumen.total).toBe(2) // la de dos VOID cuenta UNA vez
+    // el orden de los grupos es el del enum de Postgres (no el alfabético): se compara sin depender de él
+    expect(r.resumen.groups.map(g => [g.status, g.count]).sort()).toEqual([
+      ['COMPLETED', 1],
+      ['PENDING', 1],
+    ])
+    expect(r.resumen.withVoids).toBe(true)
+  })
+
+  it('withVoids + statuses CANCELLED: manda lo elegido (1 cuenta, la cancelada con VOID)', async () => {
+    const r = await lecturas({ statuses: ['CANCELLED'], withVoids: true })
+    const esperadas = ids('cancelada-con-void')
+    expect([r.prismaIds, r.sqlIds, r.listadoIds]).toEqual([esperadas, esperadas, esperadas])
+    expect(r.resumen.total).toBe(1)
+    expect(r.resumen.withVoids).toBe(true)
+  })
+
+  it('withVoids + statuses COMPLETED: sólo la completada con VOID', async () => {
+    const r = await lecturas({ statuses: ['COMPLETED'], withVoids: true })
+    const esperadas = ids('completada-con-void')
+    expect([r.prismaIds, r.sqlIds, r.listadoIds]).toEqual([esperadas, esperadas, esperadas])
+    expect(r.resumen.total).toBe(1)
+  })
+
+  it('sin el filtro: como siempre (3 completadas; sin PENDING ni CANCELLED) y el resumen no trae `withVoids`', async () => {
+    for (const filters of [{}, { withVoids: false }] as OrderFilters[]) {
+      const r = await lecturas(filters)
+      const esperadas = ids('completada-con-void', 'completada-con-cortesia', 'completada-sin-acciones')
+      expect([r.prismaIds, r.sqlIds, r.listadoIds]).toEqual([esperadas, esperadas, esperadas])
+      expect(r.resumen.total).toBe(3)
+      expect('withVoids' in r.resumen).toBe(false)
+    }
+  })
+
+  it('withVoids + búsqueda por folio: el filtro se compone con el resto (no lo pisa el OR de la búsqueda)', async () => {
+    const r = await lecturas({ withVoids: true, search: 'VV-abierta' })
+    const esperadas = ids('abierta-con-void')
+    expect([r.prismaIds, r.sqlIds, r.listadoIds]).toEqual([esperadas, esperadas, esperadas])
+    expect(r.resumen.total).toBe(1)
+  })
+})

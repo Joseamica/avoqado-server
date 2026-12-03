@@ -41,6 +41,8 @@ jest.mock('@/utils/prismaClient', () => ({
     },
     activityLog: { create: jest.fn() },
     $transaction: jest.fn(),
+    // El saldo bajo candado al crear un lote (D14, `leerSaldoConCandado`): sin deuda.
+    $queryRaw: jest.fn().mockResolvedValue([{ currentStock: 0 }]),
   },
 }))
 
@@ -177,10 +179,11 @@ describe('quarantineBatch — actor captured in STOCK_BATCH_QUARANTINED', () => 
               currentStock: new Decimal(500),
             },
           }),
-          findUnique: jest.fn().mockResolvedValue({ remainingQuantity: new Decimal(200) }),
+          findUnique: jest.fn().mockResolvedValue({ remainingQuantity: new Decimal(200), status: BatchStatus.ACTIVE }),
         },
         rawMaterial: { update: jest.fn().mockResolvedValue({}) },
         rawMaterialMovement: { create: jest.fn().mockResolvedValue({}) },
+        $queryRaw: jest.fn().mockResolvedValue([{ currentStock: new Decimal(500) }]), // saldo bajo candado (D14)
       }
       return cb(tx)
     })

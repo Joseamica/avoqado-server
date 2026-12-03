@@ -347,7 +347,18 @@ describe('sync.mobile.service processIntents', () => {
 
     expect(acks.map(x => x.status)).toEqual(['ACKED', 'ACKED'])
     expect(tableService.assignTable).not.toHaveBeenCalled()
-    expect(orderTpvService.addItemsToOrder).toHaveBeenCalledWith(VENUE, 'order-9', expect.any(Array), 1, true, expect.any(Function))
+    expect(orderTpvService.addItemsToOrder).toHaveBeenCalledWith(
+      VENUE,
+      'order-9',
+      expect.any(Array),
+      1,
+      true,
+      expect.any(Function),
+      undefined,
+      {
+        desdeLaColaSinRed: true,
+      },
+    )
   })
 
   it('secuencia ya utilizada por el dispositivo → STALE_DEVICE_SEQUENCE sin ejecutar', async () => {
@@ -511,6 +522,8 @@ describe('sync.mobile.service processIntents', () => {
       7,
       true,
       expect.any(Function),
+      undefined,
+      { desdeLaColaSinRed: true },
     )
     expect(acks[1]).toMatchObject({ status: 'ACKED', result: { orderId: 'order-2', version: 8 } })
   })
@@ -839,6 +852,8 @@ describe('sync.mobile.service processIntents', () => {
       3,
       true,
       expect.any(Function),
+      undefined,
+      { desdeLaColaSinRed: true },
     )
   })
 
@@ -1905,6 +1920,7 @@ describe('ADD_ITEMS — la cortesía y las cantidades no se cuelan por el replay
       true,
       expect.any(Function),
       expect.any(Date),
+      { desdeLaColaSinRed: true },
     )
   })
 
