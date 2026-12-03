@@ -131,3 +131,15 @@ it('🔴 hz:4e87da3e:D2 Codex código r1 #4 · salir con la llave de un relevo p
     (revokeSession as jest.Mock).mock.invocationCallOrder[0],
   )
 })
+
+it('🔴 hz:4e87da3e:D2 Codex código r2 #5 · si activar el relevo truena, igual se cierra la sesión de este token', async () => {
+  // Una sesión normal del panel: la lectura nueva tropieza. Antes saltaba la revocación y contestaba «Logout exitoso» con la llave viva.
+  ;(activarSiPendiente as jest.Mock).mockRejectedValueOnce(new Error('Postgres tropezó'))
+  const token = generateAccessToken('staff-1', 'org-1', 'venue-1', StaffRole.ADMIN, undefined, { sid: 'sess_web' })
+  const res = fakeResponse()
+
+  await dashboardLogoutController(pedir(token), res as never)
+
+  expect(revokeSession).toHaveBeenCalledWith('sess_web', 'logout')
+  expect(res.status).toHaveBeenCalledWith(200)
+})

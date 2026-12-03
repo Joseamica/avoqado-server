@@ -185,21 +185,11 @@ export async function motivoDelCierre(sessionId: string, client: Prisma.Transact
  * error (C3): un fallo de la base se propaga, jamás se contesta «viva» por defecto.
  */
 /**
- * hz:4e87da3e:D2 (Codex código r1 #2) · las activaciones en curso en ESTE proceso, hasta que publicaron la lápida de quien salía.
- * Una segunda petición de B que llega a media activación (la base ya cambió, la caché de A todavía no) la espera: B no opera
- * mientras A todavía sirve. Una sola instancia (sin Redis): basta la memoria del proceso.
+ * hz:4e87da3e:D2 · sin espera en memoria (Codex código r2, dirección A del founder, 3-dic): entre el commit y la lápida de A
+ * (milisegundos) una petición de A que ya venía en camino todavía pasa, igual que en el relevo de siempre. Si se pierde la
+ * confirmación del commit, A deja de servir al vencer su caché (60 s) y su socket al revalidarse.
  */
-const activacionesEnCurso = new Map<string, Promise<{ viva: boolean; motivo: string | null }>>()
-
-export function activarSiPendiente(sessionId: string): Promise<{ viva: boolean; motivo: string | null }> {
-  const enCurso = activacionesEnCurso.get(sessionId)
-  if (enCurso) return enCurso
-  const activacion = activar(sessionId).finally(() => activacionesEnCurso.delete(sessionId))
-  activacionesEnCurso.set(sessionId, activacion)
-  return activacion
-}
-
-async function activar(sessionId: string): Promise<{ viva: boolean; motivo: string | null }> {
+export async function activarSiPendiente(sessionId: string): Promise<{ viva: boolean; motivo: string | null }> {
   const fila = await prisma.session.findUnique({
     where: { id: sessionId },
     select: { deviceId: true, pendienteDeUso: true, revokedAt: true, revokedReason: true },
@@ -246,10 +236,9 @@ async function activar(sessionId: string): Promise<{ viva: boolean; motivo: stri
         })
       : []
     if (saliente.length === 0) {
-      // Vuelve a «pendiente»: nunca se usó (la caja no la toma como prueba de que esa persona operó, Codex código r1 #6).
       await tx.session.updateMany({
         where: { id: sessionId, revokedAt: null },
-        data: { revokedAt: ahora, revokedReason: MOTIVO_RELEVO_NO_USADO, pendienteDeUso: true },
+        data: { revokedAt: ahora, revokedReason: MOTIVO_RELEVO_NO_USADO },
       })
       return { viva: false, motivo: MOTIVO_RELEVO_NO_USADO, cerradas: [sessionId] }
     }
@@ -306,8 +295,5 @@ export async function estadoDeSesion(sessionId: string): Promise<{ viva: boolean
   })
   if (!session) return { viva: false, motivo: null }
   if (session.revokedAt === null && session.pendienteDeUso) return activarSiPendiente(sessionId)
-  // Codex código r1 #2: la base ya dice «activa» pero quien la activó todavía no publica la lápida de quien salía: se espera.
-  const enCurso = activacionesEnCurso.get(sessionId)
-  if (enCurso) return enCurso
   return { viva: session.revokedAt === null, motivo: session.revokedAt === null ? null : (session.revokedReason ?? null) }
 }

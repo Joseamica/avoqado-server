@@ -355,9 +355,7 @@ async function autorDelMovimiento(p: {
       deviceId: actual.deviceId,
       createdAt: { lte: actual.createdAt < finDeLaCaja ? actual.createdAt : finDeLaCaja },
       OR: [{ revokedAt: null }, { revokedAt: { gte: p.caja.createdAt } }],
-      // hz:4e87da3e:D2 (Codex código r1 #6): una sesión de relevo que nunca se usó (su PIN se aceptó pero la respuesta se perdió)
-      // no prueba que esa persona operó en el aparato.
-      pendienteDeUso: false,
+      // hz:4e87da3e:D2 (Codex código r2 #6): también la de un relevo que aún no se usaba: esa persona tecleó su PIN en ESTE aparato.
     },
     select: { id: true },
   })
