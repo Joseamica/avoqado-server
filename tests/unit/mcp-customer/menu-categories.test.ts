@@ -70,4 +70,19 @@ describe('menu_categories', () => {
     })
     expect(out.categories[0]).toEqual({ name: 'Bebidas', description: null, active: true, products: 1 })
   })
+
+  // hz:5fad4f26:D1 — área de reportes: sólo sale en la categoría que la tiene.
+  it('la categoría con área de reportes la trae; la que no tiene sale como siempre', async () => {
+    mockCatFind.mockResolvedValueOnce([
+      { name: 'Bizcochero', description: null, active: true, reportArea: 'Panadería', _count: { products: 12 } },
+      { name: 'Souvenirs', description: null, active: true, reportArea: null, _count: { products: 3 } },
+    ])
+    const out = parse(await call({ venueId: 'v1' }))
+
+    expect((mockCatFind.mock.calls[0][0] as { select: Record<string, unknown> }).select.reportArea).toBe(true)
+    expect(out.categories).toEqual([
+      { name: 'Bizcochero', description: null, active: true, products: 12, reportArea: 'Panadería' },
+      { name: 'Souvenirs', description: null, active: true, products: 3 },
+    ])
+  })
 })
