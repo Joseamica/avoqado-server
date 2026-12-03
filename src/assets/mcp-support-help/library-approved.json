@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-03T16:38:02.777Z",
-  "approvedHash": "f0d958d5961729d88d8b1c295413eef1429ffcba50ff0fb078f210de2b7c8922",
+  "approvedAt": "2026-12-03T20:49:28.718Z",
+  "approvedHash": "b48b7b04ea521a04b870744026280e1ff4b6fd3752efbf1513f6bba960b31530",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -141,7 +141,7 @@
       "gateKind": "FEATURE"
     },
     "android/inventario/contar-existencia": {
-      "sha256": "eb8da01351686d1b0a858cdfcd5ae98542326dfa72f2f86166ff6e466e27abd5",
+      "sha256": "00a5bf146858ab7b540ac2fff4adf125b70a815014dd3c78e7a0cf57d590679f",
       "requiredPermissions": [
         "inventory:read",
         "inventory:create",
@@ -1495,7 +1495,7 @@
       "gateKind": "FEATURE"
     },
     "windows/inventario/contar-existencia": {
-      "sha256": "89a7ea85798f75aa28d6d4c42ed6391ea39f0ca088842a3b73139403f5359587",
+      "sha256": "f0304713f684c28be09a527b3bc6794717b77856fec0de4eabb9a6c9d62aac8b",
       "requiredPermissions": [
         "inventory:read",
         "inventory:create",
