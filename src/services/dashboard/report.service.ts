@@ -470,7 +470,12 @@ export async function getCostVarianceReport(venueId: string, startDate: Date, en
       AND ${sqlOrdenSinTarjetas('o.id')}
   `
 
-  // Calculate actual costs from ingredient movements
+  // Calculate actual costs from ingredient movements.
+  // Lo que salió por una venta que después se CANCELÓ no es consumo (`reverseSalePosting` lo devolvió al almacén), y el
+  // «esperado» de arriba sólo cuenta órdenes COMPLETED: sin el NOT EXISTS, cada pedido cancelado salía como costo de más
+  // (hz:a66e7173:D3). La valuación sigue a costo de HOY a propósito: el «esperado» usa `Recipe.totalCost`, que también se
+  // recalcula con el costo de hoy; valuar sólo este lado al costo de su lote mezclaría la variación de precio en un reporte
+  // que compara cantidades.
   const actualCostData = await prisma.$queryRaw<
     Array<{
       actual_cost: Decimal
@@ -484,6 +489,16 @@ export async function getCostVarianceReport(venueId: string, startDate: Date, en
       AND rmm."createdAt" >= ${utcTs(startDate)}
       AND rmm."createdAt" <= ${utcTs(endDate)}
       AND rmm.type = 'USAGE'
+      AND NOT EXISTS (
+        SELECT 1
+        FROM "InventoryPostingLine" l
+        JOIN "InventoryPosting" s ON s.id = l."postingId" AND s."effectKind" = 'SALE'
+        JOIN "InventoryPosting" c
+          ON c."venueId" = s."venueId" AND c."sourceKind" = s."sourceKind" AND c."sourceId" = s."sourceId" AND c."effectKind" = 'CANCELLATION'
+        WHERE l.id = rmm."postingLineId"
+          -- sólo lo que la cancelación devolvió: lo que salió después de cancelar no regresó y sigue siendo consumo
+          AND rmm."createdAt" <= c."createdAt"
+      )
   `
 
   // La merma ya no se valora a `cantidad × costo actual`: su costo REAL (por lote) sale del libro de
