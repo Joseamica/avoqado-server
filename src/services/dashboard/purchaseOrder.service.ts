@@ -20,14 +20,15 @@ import {
   ReceiveNoItemsDto,
 } from '../../schemas/dashboard/inventory.schema'
 import { Decimal } from '@prisma/client/runtime/library'
-import { createStockBatch } from './fifoBatch.service'
+import { bloquearLotesSinEsperar, crearLoteEnTx, leerSaldoConCandado, pagarDeudaAlEntrar } from './fifoBatch.service'
 import { areUnitsCompatible, convertUnit } from '../../utils/unitConversion'
 import { sendPurchaseOrderEmail } from '../resend.service'
 import { isDeliverableRecipient } from '../../utils/undeliverableEmail'
 import logger from '@/config/logger'
 import PDFDocument from 'pdfkit'
 import { renderLabelsPdf, getUnitAbbreviation, type LabelItem } from '../labels/labelPdfRenderer'
-import { logAction } from './activity-log.service'
+import { logAction, type LogActionParams } from './activity-log.service'
+import { withDeadlockRetry } from '../../utils/serializableRetry'
 
 /**
  * Un renglón de orden de compra apunta a UN insumo de cocina O a UN producto de
@@ -846,6 +847,18 @@ export async function updatePurchaseOrder(
   // renglones y con sus totales intactos — una orden fantasma que cuadra a nada.
   const purchaseOrder = await prisma.$transaction(async tx => {
     if (data.items) {
+      // 🔴 La orden se bloquea ANTES de borrar sus renglones (hz:a66e7173:D1): es el mismo candado con que entra toda
+      // recepción (orden → renglón). Al revés (renglones → orden) una recepción a la vez se trababa con esta edición (40P01).
+      // Y lo recibido se revisa otra vez ya bloqueada: la revisión de arriba no tenía candado y una recepción podía entrar en medio.
+      await tx.$queryRaw(Prisma.sql`SELECT id FROM "PurchaseOrder" WHERE id = ${purchaseOrderId} AND "venueId" = ${venueId} FOR UPDATE`)
+      const recibidosAhora = await tx.purchaseOrderItem.count({ where: { purchaseOrderId, quantityReceived: { gt: 0 } } })
+      if (recibidosAhora > 0) {
+        throw new AppError(
+          `Esta orden ya tiene ${recibidosAhora} renglón(es) con mercancía recibida y sus renglones no se pueden reemplazar. ` +
+            `Ajusta la cantidad recibida desde la recepción del renglón, o cancela la orden y crea una nueva.`,
+          400,
+        )
+      }
       await tx.purchaseOrderItem.deleteMany({ where: { purchaseOrderId } })
     }
 
@@ -1116,121 +1129,147 @@ export async function receivePurchaseOrder(
   // fantasma en FIFO sin saldo ni movimiento que los respalde (misma clase de
   // bug que la firma #27 de adjustStock). La forma de callback mete lote +
   // renglón + saldo + kardex + metadata en la MISMA transacción.
-  const createdBatches = await prisma.$transaction(async tx => {
-    if (order.invoices?.length) {
+  // Repite sola la transacción si choca en un bloqueo mutuo con una venta (40P01, hz:a66e7173:D1): sólo escribe en la base; la
+  // bitácora de los lotes va después del commit.
+  const createdBatches = await withDeadlockRetry(
+    async tx => {
+      // 🔴 La orden se bloquea SIEMPRE (hz:a66e7173:D1): es el mismo candado con que entran el renglón, «Recibir todo», «No
+      // recibido», la factura y el POS. Sin él, esta ruta validaba «no excede lo ordenado» con una lectura de ANTES de la
+      // transacción y, si «Recibir todo» entraba en medio, creaba otras 5 en lotes y kardex sobre una orden de 5.
       await tx.$queryRaw(Prisma.sql`SELECT id FROM "PurchaseOrder" WHERE id = ${purchaseOrderId} AND "venueId" = ${venueId} FOR UPDATE`)
+      // El estado se revisa otra vez con la orden bloqueada, con o sin factura: «No recibido» pudo cancelarla en medio.
       const current = await tx.purchaseOrder.findFirst({
         where: { id: purchaseOrderId, venueId },
         include: { invoices: preparedInvoiceSelection },
       })
       if (!current || !allowedStatuses.includes(current.status))
         throw new AppError('La orden cambió de estado. Revisa su autorización y recepción.', 409)
-      assertInvoicePurchaseApproved(current)
-    }
-    const batches: any[] = []
+      if (order.invoices?.length) assertInvoicePurchaseApproved(current)
+      const batches: any[] = []
 
-    for (const { receivedItem, orderItem, totalReceived, expirationDate } of validatedItems) {
-      const orderItemRawMaterial = orderItem.rawMaterial!
+      for (const { receivedItem, orderItem, expirationDate } of validatedItems) {
+        const orderItemRawMaterial = orderItem.rawMaterial!
 
-      // Presentación de compra (CEDIS): si la línea se compró en "caja", se
-      // convierte AQUÍ, en el borde, y todo lo de abajo (batch, stock,
-      // movimiento) sigue viendo la unidad base como siempre.
-      const purchased = purchasedQuantityInBaseUnit(orderItem, receivedItem.quantityReceived, orderItemRawMaterial)
+        // Lo ya recibido se relee con la orden bloqueada: la validación de arriba usó una lectura sin candado.
+        const vigente = await tx.purchaseOrderItem.findFirst({
+          where: { id: orderItem.id, purchaseOrderId },
+          select: { quantityReceived: true, quantityOrdered: true },
+        })
+        if (!vigente) throw new AppError('Item de orden de compra no encontrado', 404)
+        const totalReceived = vigente.quantityReceived.add(receivedItem.quantityReceived)
+        if (totalReceived.greaterThan(vigente.quantityOrdered)) {
+          throw new AppError(
+            `No se puede recibir ${receivedItem.quantityReceived} de ${orderItemRawMaterial.name}: alguien más ya registró una recepción y se pasaría de lo ordenado. Vuelve a abrir la orden.`,
+            409,
+          )
+        }
 
-      // Create FIFO batch for this received quantity. createStockBatch
-      // normalizes (quantity, unit, costPerUnit) to the raw material's storage
-      // unit internally. skipAudit: el caller audita DESPUÉS del commit para no
-      // dejar un STOCK_BATCH_CREATED fantasma si la tx se revierte.
-      const batch = await createStockBatch(
-        venueId,
-        orderItemRawMaterial.id,
-        {
-          purchaseOrderItemId: orderItem.id,
-          quantity: purchased.batch.quantity.toNumber(),
-          unit: purchased.batch.unit,
-          costPerUnit: purchased.batch.costPerUnit.toNumber(),
-          receivedDate: new Date(data.receivedDate),
-          expirationDate,
-        },
-        staffId,
-        tx,
-        { skipAudit: true },
-      )
+        // Presentación de compra (CEDIS): si la línea se compró en "caja", se
+        // convierte AQUÍ, en el borde, y todo lo de abajo (batch, stock,
+        // movimiento) sigue viendo la unidad base como siempre.
+        const purchased = purchasedQuantityInBaseUnit(orderItem, receivedItem.quantityReceived, orderItemRawMaterial)
 
-      const receivedInRmUnit = purchased.baseQuantity
+        // Update order item quantity received and set receiveStatus. Va ANTES del lote: `crearLoteEnTx` toma el candado del
+        // insumo (D14, para pagar la deuda de un saldo negativo con el saldo de verdad), y la re-recepción por renglón
+        // (`applyItemReceiveStatusInTx`) bloquea renglón → insumo. Mismo orden aquí, o dos recepciones del mismo renglón
+        // podrían trabarse una a la otra.
+        await tx.purchaseOrderItem.update({
+          where: { id: orderItem.id },
+          data: {
+            quantityReceived: totalReceived,
+            receiveStatus: PurchaseOrderItemStatus.RECEIVED,
+          },
+        })
 
-      // Update order item quantity received and set receiveStatus
-      await tx.purchaseOrderItem.update({
-        where: { id: orderItem.id },
-        data: {
-          quantityReceived: totalReceived,
-          receiveStatus: PurchaseOrderItemStatus.RECEIVED,
-        },
-      })
-
-      // Update raw material stock — must add the RM-unit-converted quantity, not
-      // the raw PO quantity, otherwise receiving "1 KG" of a GRAM raw material
-      // would only bump currentStock by 1 (interpreted as 1 GRAM) while the
-      // batch correctly stores 1000g.
-      //
-      // 🔴 INCREMENTO ATÓMICO, NO ASIGNACIÓN. Dos renglones del mismo insumo en
-      // la misma OC, o dos recepciones concurrentes de dos paradores distintos,
-      // y una asignación absoluta PISA a la primera escritura: se pierde una
-      // recepción completa y nadie se entera. `increment` se traduce a un
-      // `SET currentStock = currentStock + n` que la base resuelve atómicamente.
-      // No basta con estar en una transacción: con el aislamiento por defecto de
-      // PostgreSQL (READ COMMITTED) un leer-modificar-escribir sigue perdiendo
-      // actualizaciones.
-      const updatedRm = await tx.rawMaterial.update({
-        where: { id: orderItemRawMaterial.id },
-        data: {
-          currentStock: { increment: receivedInRmUnit },
-        },
-      })
-
-      // Movement records linked to batches. Movement.quantity, unit,
-      // previousStock, newStock and costImpact must all reference the RM unit so
-      // they reconcile cleanly with RawMaterial.currentStock and StockBatch
-      // (both also normalized). previousStock/newStock salen del RESULTADO del
-      // increment — la lectura del inicio de la función mentiría bajo
-      // concurrencia y rompería la cadena previousStock[i] == newStock[i-1].
-      const newStockAtomic = updatedRm.currentStock
-      const previousStockAtomic = newStockAtomic.sub(receivedInRmUnit)
-
-      await tx.rawMaterialMovement.create({
-        data: {
-          rawMaterialId: orderItemRawMaterial.id,
+        // Create FIFO batch for this received quantity. crearLoteEnTx
+        // normalizes (quantity, unit, costPerUnit) to the raw material's storage
+        // unit internally. Sin bitácora: el caller audita DESPUÉS del commit para no
+        // dejar un STOCK_BATCH_CREATED fantasma si la tx se revierte o se repite.
+        const batch = await crearLoteEnTx(
           venueId,
-          batchId: batch.id,
-          type: RawMaterialMovementType.PURCHASE,
-          quantity: receivedInRmUnit,
-          unit: orderItemRawMaterial.unit,
-          previousStock: previousStockAtomic,
-          newStock: newStockAtomic,
-          // batch.costPerUnit is already per-RM-unit (createStockBatch normalized it).
-          costImpact: batch.costPerUnit.mul(receivedInRmUnit),
-          reason: `Purchase order ${order.orderNumber} received (Batch: ${batch.batchNumber})`,
-          reference: order.id,
-          createdBy: staffId,
+          orderItemRawMaterial.id,
+          {
+            purchaseOrderItemId: orderItem.id,
+            quantity: purchased.batch.quantity.toNumber(),
+            unit: purchased.batch.unit,
+            costPerUnit: purchased.batch.costPerUnit.toNumber(),
+            receivedDate: new Date(data.receivedDate),
+            expirationDate,
+          },
+          tx,
+        )
+
+        const receivedInRmUnit = purchased.baseQuantity
+
+        // Update raw material stock — must add the RM-unit-converted quantity, not
+        // the raw PO quantity, otherwise receiving "1 KG" of a GRAM raw material
+        // would only bump currentStock by 1 (interpreted as 1 GRAM) while the
+        // batch correctly stores 1000g.
+        //
+        // 🔴 INCREMENTO ATÓMICO, NO ASIGNACIÓN. Dos renglones del mismo insumo en
+        // la misma OC, o dos recepciones concurrentes de dos paradores distintos,
+        // y una asignación absoluta PISA a la primera escritura: se pierde una
+        // recepción completa y nadie se entera. `increment` se traduce a un
+        // `SET currentStock = currentStock + n` que la base resuelve atómicamente.
+        // No basta con estar en una transacción: con el aislamiento por defecto de
+        // PostgreSQL (READ COMMITTED) un leer-modificar-escribir sigue perdiendo
+        // actualizaciones.
+        const updatedRm = await tx.rawMaterial.update({
+          where: { id: orderItemRawMaterial.id },
+          data: {
+            currentStock: { increment: receivedInRmUnit },
+          },
+        })
+
+        // Movement records linked to batches. Movement.quantity, unit,
+        // previousStock, newStock and costImpact must all reference the RM unit so
+        // they reconcile cleanly with RawMaterial.currentStock and StockBatch
+        // (both also normalized). previousStock/newStock salen del RESULTADO del
+        // increment — la lectura del inicio de la función mentiría bajo
+        // concurrencia y rompería la cadena previousStock[i] == newStock[i-1].
+        const newStockAtomic = updatedRm.currentStock
+        const previousStockAtomic = newStockAtomic.sub(receivedInRmUnit)
+
+        await tx.rawMaterialMovement.create({
+          data: {
+            rawMaterialId: orderItemRawMaterial.id,
+            venueId,
+            batchId: batch.id,
+            type: RawMaterialMovementType.PURCHASE,
+            quantity: receivedInRmUnit,
+            unit: orderItemRawMaterial.unit,
+            previousStock: previousStockAtomic,
+            newStock: newStockAtomic,
+            // batch.costPerUnit is already per-RM-unit (crearLoteEnTx normalized it).
+            costImpact: batch.costPerUnit.mul(receivedInRmUnit),
+            reason: `Purchase order ${order.orderNumber} received (Batch: ${batch.batchNumber})`,
+            reference: order.id,
+            createdBy: staffId,
+          },
+        })
+
+        batches.push({ batch, rawMaterialId: orderItemRawMaterial.id, quantity: purchased.batch.quantity.toNumber() })
+      }
+
+      // Update purchase order metadata
+      await tx.purchaseOrder.update({
+        where: { id: purchaseOrderId },
+        data: {
+          receivedDate: new Date(data.receivedDate),
+          receivedBy: staffId,
         },
       })
 
-      batches.push({ batch, rawMaterialId: orderItemRawMaterial.id, quantity: purchased.batch.quantity.toNumber() })
-    }
+      // El estado de la orden se calcula aquí, con la orden bloqueada desde el inicio (Codex r4 #2, hz:a66e7173:D1). Después del
+      // commit, un «Dañado» o «No recibido» guardado en medio quedaba pisado por un estado calculado con una lectura vieja.
+      await updatePurchaseOrderStatusBasedOnItems(purchaseOrderId, staffId, tx)
 
-    // Update purchase order metadata
-    await tx.purchaseOrder.update({
-      where: { id: purchaseOrderId },
-      data: {
-        receivedDate: new Date(data.receivedDate),
-        receivedBy: staffId,
-      },
-    })
+      return batches
+    },
+    { etiqueta: 'receivePurchaseOrder' },
+  )
 
-    return batches
-  })
-
-  // Audit AFTER commit (fire-and-forget): createStockBatch skipped its internal
+  // Audit AFTER commit (fire-and-forget): crearLoteEnTx has no internal
   // log inside the tx, so a rolled-back batch never leaves a phantom entry.
   for (const { batch, rawMaterialId, quantity } of createdBatches) {
     void logAction({
@@ -1242,9 +1281,6 @@ export async function receivePurchaseOrder(
       data: { batchNumber: batch.batchNumber, rawMaterialId, quantity, costPerUnit: batch.costPerUnit?.toNumber?.() ?? batch.costPerUnit },
     })
   }
-
-  // Update order status based on item statuses (considers RECEIVED, DAMAGED, NOT_PROCESSED)
-  await updatePurchaseOrderStatusBasedOnItems(purchaseOrderId, staffId)
 
   // Fetch updated order
   const updatedOrder = await prisma.purchaseOrder.findUnique({
@@ -1484,14 +1520,21 @@ export async function updatePurchaseOrderItemStatus(
   data: UpdatePurchaseOrderItemStatusDto,
   staffId?: string,
 ): Promise<void> {
-  await prisma.$transaction(async tx => {
-    await applyItemReceiveStatusInTx(tx, venueId, purchaseOrderId, itemId, data, staffId)
-  })
-
-  // After the transaction commits, recompute the parent PO status (uses its
-  // own connection — safe to run after). El actor viaja para que la orden quede
-  // sellada con quién recibió, no sólo con el estado nuevo.
-  await updatePurchaseOrderStatusBasedOnItems(purchaseOrderId, staffId)
+  // Repite sola la transacción si choca en un bloqueo mutuo con una venta (40P01, hz:a66e7173:D1); la bitácora, sólo la del
+  // intento que se confirmó.
+  const asientos = await withDeadlockRetry(
+    async tx => {
+      const asientos: LogActionParams[] = []
+      await applyItemReceiveStatusInTx(tx, venueId, purchaseOrderId, itemId, data, staffId, asientos)
+      // El estado de la orden se recalcula DENTRO, con la orden todavía bloqueada (Codex r3 #3): calculado después del commit,
+      // una «No recibido» que entraba en medio dejaba la orden «Recibida» con cero mercancía. El actor viaja para que la orden
+      // quede sellada con quién recibió, no sólo con el estado nuevo.
+      await updatePurchaseOrderStatusBasedOnItems(purchaseOrderId, staffId, tx)
+      return asientos
+    },
+    { etiqueta: 'updatePurchaseOrderItemStatus' },
+  )
+  asientos.forEach(asiento => void logAction(asiento))
 }
 
 /**
@@ -1545,7 +1588,8 @@ async function applyProductItemReceiveStatusInTx(
     purchaseOrder: { orderNumber: string; id: string }
   },
   data: UpdatePurchaseOrderItemStatusDto,
-  staffId?: string,
+  staffId: string | undefined,
+  alConfirmar: LogActionParams[],
 ): Promise<void> {
   const producto = item.product
   if (!producto) throw new AppError('El renglón apunta a un producto que ya no existe.', 404)
@@ -1605,23 +1649,29 @@ async function applyProductItemReceiveStatusInTx(
   // dañado o revertirlo a pendiente es exactamente el tipo de anomalía que un dueño
   // audita. `void` a propósito: fire-and-forget, para que un fallo de bitácora no
   // tumbe la transacción de inventario (mismo patrón que el camino de insumos).
-  void logAction({
-    staffId: staffId ?? null,
-    venueId,
-    action: 'PURCHASE_ORDER_ITEM_RECEIVED',
-    entity: 'PurchaseOrder',
-    entityId: item.purchaseOrder.id,
-    data: {
-      purchaseOrderItemId: item.id,
-      productId: producto.id,
-      productName: producto.name,
-      status: data.receiveStatus,
-      quantityReceived: Number(nuevaCantidad),
-      deltaAplicado: Number(delta),
-    },
-  })
+  // Y como en insumos (Codex D14 r7 #1): se escribe sólo si la operación entera se confirma; un 409 de abajo o un
+  // renglón posterior de la misma recepción la deshacen.
+  const auditar = () =>
+    alConfirmar.push({
+      staffId: staffId ?? null,
+      venueId,
+      action: 'PURCHASE_ORDER_ITEM_RECEIVED',
+      entity: 'PurchaseOrder',
+      entityId: item.purchaseOrder.id,
+      data: {
+        purchaseOrderItemId: item.id,
+        productId: producto.id,
+        productName: producto.name,
+        status: data.receiveStatus,
+        quantityReceived: Number(nuevaCantidad),
+        deltaAplicado: Number(delta),
+      },
+    })
 
-  if (delta.isZero()) return
+  if (delta.isZero()) {
+    auditar()
+    return
+  }
 
   // Filtrado por venue además de por producto: el `venueId` que recibe esta función
   // es el de la orden de compra, ya validado por el llamador. Un `findUnique` sólo
@@ -1697,6 +1747,7 @@ async function applyProductItemReceiveStatusInTx(
       createdBy: staffId,
     },
   })
+  auditar()
 }
 
 /**
@@ -1711,7 +1762,8 @@ export async function applyItemReceiveStatusInTx(
   purchaseOrderId: string,
   itemId: string,
   data: UpdatePurchaseOrderItemStatusDto,
-  staffId?: string,
+  staffId: string | undefined,
+  alConfirmar: LogActionParams[],
 ): Promise<void> {
   // Load item scoped to PO + venue, with raw material and batches
   const loadItem = () =>
@@ -1731,17 +1783,19 @@ export async function applyItemReceiveStatusInTx(
       },
     })
 
-  let item = await loadItem()
+  // 🔴 Candado de la ORDEN antes de leer el renglón, SIEMPRE (hz:a66e7173:D1). Antes sólo se tomaba con factura: dos
+  // «Recibido 5» casi a la vez leían los dos el renglón sin lotes y cada uno creaba su lote de 5 (10 en el saldo por 5
+  // entregadas). Con la orden bloqueada, el segundo espera y lee el lote del primero (delta 0). También serializa la
+  // recepción por factura con su aprobación o cancelación. «Recibir todo» y la factura ya la tenían por su `updateMany`.
+  await tx.$queryRaw(Prisma.sql`SELECT id FROM "PurchaseOrder" WHERE id = ${purchaseOrderId} AND "venueId" = ${venueId} FOR UPDATE`)
+
+  const item = await loadItem()
 
   if (!item) {
     throw new AppError('Item de orden de compra no encontrado', 404)
   }
 
   if (item.purchaseOrder.invoices?.length) {
-    // Serialize the XML receipt with approval/cancellation and refresh the item's real inventory footprint.
-    await tx.$queryRaw(Prisma.sql`SELECT id FROM "PurchaseOrder" WHERE id = ${purchaseOrderId} AND "venueId" = ${venueId} FOR UPDATE`)
-    item = await loadItem()
-    if (!item) throw new AppError('Item de orden de compra no encontrado', 404)
     assertInvoicePurchaseApproved(item.purchaseOrder)
   }
 
@@ -1755,7 +1809,7 @@ export async function applyItemReceiveStatusInTx(
   // quede BYTE-IDÉNTICO a como estaba: ningún venue que hoy compra insumos cambia
   // de comportamiento por este trabajo.
   if (item.productId) {
-    await applyProductItemReceiveStatusInTx(tx, venueId, item, data, staffId)
+    await applyProductItemReceiveStatusInTx(tx, venueId, item, data, staffId, alConfirmar)
     return
   }
 
@@ -1813,9 +1867,44 @@ export async function applyItemReceiveStatusInTx(
   // batches are out of circulation and should NOT count toward the
   // "currently received" total — otherwise reversing them would deduct
   // currentStock that isn't there anymore.
-  const liveBatches = item.batches.filter(b => b.status === BatchStatus.ACTIVE || b.status === BatchStatus.DEPLETED)
-  const liveInitialTotal = liveBatches.reduce((acc, b) => acc.add(b.initialQuantity), new Decimal(0))
-  const liveRemainingTotal = liveBatches.reduce((acc, b) => acc.add(b.remainingQuantity), new Decimal(0))
+  const huellaDe = (lotes: typeof item.batches) => {
+    const vivos = lotes.filter(b => b.status === BatchStatus.ACTIVE || b.status === BatchStatus.DEPLETED)
+    const inicial = vivos.reduce((acc, b) => acc.add(b.initialQuantity), new Decimal(0))
+    const restante = vivos.reduce((acc, b) => acc.add(b.remainingQuantity), new Decimal(0))
+    return { liveBatches: vivos, liveInitialTotal: inicial, liveRemainingTotal: restante }
+  }
+  let huella = huellaDe(item.batches)
+  let saldoDelInsumo = rawMaterial.currentStock
+
+  // 🔴 Si va a SACAR mercancía (delta negativo: «Dañado», «No recibido», recibir menos), los lotes del renglón se BLOQUEAN y se
+  // releen antes de decidir (hz:a66e7173:D1). Sin esto, «Dañado» mientras una venta consumía el mismo lote escribía
+  // `remainingQuantity` desde una lectura vieja y devolvía lo que la venta ya había tomado. Lotes primero, como la venta (lotes →
+  // insumo; el insumo lo bloquea después `leerSaldoConCandado`): si la venta tiene el lote, aquí se espera a que termine.
+  // Al AMPLIAR (delta positivo) no se toca ningún lote viejo: sólo se crea uno nuevo, y la orden ya está bloqueada (Codex r3 #2:
+  // tomarlos retenía los lotes de una compra larga mientras una venta con `NOWAIT` agotaba sus intentos). Sin movimiento (delta
+  // 0) tampoco: «Recibir todo» o «No recibido» pasan por renglones sin cambio.
+  if (newQtyInRmUnit.minus(huella.liveInitialTotal).isNegative()) {
+    await tx.$queryRaw(
+      Prisma.sql`SELECT id FROM "StockBatch" WHERE "purchaseOrderItemId" = ${item.id} AND "venueId" = ${venueId} ORDER BY "receivedDate" ASC, id ASC FOR UPDATE`,
+    )
+    const fresco = await loadItem()
+    if (!fresco?.rawMaterial) throw new AppError('Item de orden de compra no encontrado', 404)
+    huella = huellaDe(fresco.batches)
+    saldoDelInsumo = fresco.rawMaterial.currentStock
+  } else if (newQtyInRmUnit.greaterThan(huella.liveInitialTotal)) {
+    // Al AMPLIAR, el insumo se bloquea PRIMERO (orden de una entrada, D14) y los lotes del renglón se releen después (Codex r4
+    // #1): quien libera o retiene un lote del renglón tiene el insumo, así que la relectura ya ve su cambio. Con la lectura de
+    // antes del candado, una liberación confirmada en medio no contaba y la recepción metía otra vez lo que el lote ya traía.
+    saldoDelInsumo = (await leerSaldoConCandado(tx, venueId, rawMaterial.id)) ?? saldoDelInsumo
+    const fresco = await loadItem()
+    if (!fresco?.rawMaterial) throw new AppError('Item de orden de compra no encontrado', 404)
+    huella = huellaDe(fresco.batches)
+    // Si ya no amplía (lo liberado alcanza o rebasa lo nuevo), los lotes que habría que tocar no están bloqueados: se pide guardar otra vez.
+    if (newQtyInRmUnit.lessThan(huella.liveInitialTotal)) {
+      throw new AppError('Un lote de este artículo cambió mientras guardabas (se liberó o se retuvo). Vuelve a guardar la recepción.', 409)
+    }
+  }
+  const { liveBatches, liveInitialTotal, liveRemainingTotal } = huella
   const consumedTotal = liveInitialTotal.minus(liveRemainingTotal)
 
   // Cannot end up with less effective stock than what's already been consumed
@@ -1845,30 +1934,43 @@ export async function applyItemReceiveStatusInTx(
   })
 
   // ── Audit: capture how each item was received (condition per item) ────────
-  void logAction({
-    staffId: staffId ?? null,
-    venueId,
-    action: 'PURCHASE_ORDER_ITEM_RECEIVED',
-    entity: 'PurchaseOrder',
-    entityId: purchaseOrderId,
-    data: {
-      purchaseOrderItemId: itemId,
-      rawMaterialId: rawMaterial.id,
-      status: newReceiveStatus,
-      quantityReceived: Number(newQtyReceivedInPoUnit ?? 0),
-    },
-  })
+  // La bitácora no debe decir «recibido» de algo que no se hizo: un 409 de los lotes de abajo (Codex D14 r5 #2) o un renglón
+  // posterior de la misma recepción (r6) deshacen la transacción entera. El asiento va como DATO en `alConfirmar` y lo escribe
+  // quien llama cuando se confirma TODA la operación (así el cuerpo que repite el bloqueo mutuo no toca la bitácora, D1).
+  const auditar = () =>
+    alConfirmar.push({
+      staffId: staffId ?? null,
+      venueId,
+      action: 'PURCHASE_ORDER_ITEM_RECEIVED',
+      entity: 'PurchaseOrder',
+      entityId: purchaseOrderId,
+      data: {
+        purchaseOrderItemId: itemId,
+        rawMaterialId: rawMaterial.id,
+        status: newReceiveStatus,
+        quantityReceived: Number(newQtyReceivedInPoUnit ?? 0),
+      },
+    })
 
   // ── 2. Apply inventory side-effects only when there's an actual delta ────
   if (deltaInRmUnit.isZero()) {
+    auditar()
     return
   }
 
-  const previousStock = rawMaterial.currentStock
-  const newStock = previousStock.add(deltaInRmUnit)
+  // Las dos ramas lo vuelven a leer con el insumo bloqueado (D14); en la que saca, DESPUÉS de los lotes de arriba (D1): lotes → insumo.
+  let previousStock = saldoDelInsumo
+  let newStock = previousStock.add(deltaInRmUnit)
   const receivedDate = data.receivedDate ? new Date(data.receivedDate) : new Date()
 
   if (deltaInRmUnit.greaterThan(0)) {
+    // D14: el saldo bajo candado, ANTES de subirlo (paso 3), para que el lote nuevo pague primero la deuda de un saldo
+    // negativo (ventas por receta que restaron sin lote). Sólo en esta rama: aquí no se toca ningún lote existente después
+    // del candado, así que no arma un ciclo con la venta (lote → insumo). El kardex usa ese mismo saldo.
+    previousStock = (await leerSaldoConCandado(tx, venueId, rawMaterial.id)) ?? previousStock
+    newStock = previousStock.add(deltaInRmUnit)
+    const { quedaEnLote, agotado } = pagarDeudaAlEntrar(previousStock, deltaInRmUnit)
+
     // Forward: create new batch for the increment
     const deltaInPoUnit = presentationFactor
       ? deltaInRmUnit.div(presentationFactor)
@@ -1901,12 +2003,13 @@ export async function applyItemReceiveStatusInTx(
         purchaseOrderItemId: item.id,
         batchNumber,
         initialQuantity: deltaInRmUnit,
-        remainingQuantity: deltaInRmUnit,
+        remainingQuantity: quedaEnLote,
         unit: rawMaterial.unit,
         costPerUnit: costPerUnitInRmUnit,
         receivedDate,
         expirationDate,
-        status: BatchStatus.ACTIVE,
+        status: agotado ? BatchStatus.DEPLETED : BatchStatus.ACTIVE,
+        depletedAt: agotado ? receivedDate : undefined,
       },
     })
 
@@ -1927,6 +2030,37 @@ export async function applyItemReceiveStatusInTx(
       },
     })
   } else {
+    // Insumo primero y los lotes después, sin esperar (`bloquearLotesSinEsperar`, Codex D14 r4 #1). Antes vaciaba los lotes
+    // leídos al principio, sin candado, y tomaba el insumo al final: con un lote que alguien retuvo en medio, esta corrección y
+    // «liberar» se esperaban entre sí (40P01), y además le volvía a restar al saldo lo que la retención ya había sacado.
+    previousStock = (await leerSaldoConCandado(tx, venueId, rawMaterial.id)) ?? previousStock
+    newStock = previousStock.add(deltaInRmUnit)
+    await bloquearLotesSinEsperar(
+      tx,
+      venueId,
+      liveBatches.map(b => b.id),
+    )
+    const bajoCandado = await tx.stockBatch.findMany({
+      where: { id: { in: liveBatches.map(b => b.id) }, venueId },
+      select: { id: true, status: true, remainingQuantity: true, initialQuantity: true },
+      take: liveBatches.length,
+    })
+    const cambio = liveBatches.some(b => {
+      const ahora = bajoCandado.find(f => f.id === b.id)
+      return (
+        !ahora ||
+        ahora.status !== b.status ||
+        !new Decimal(ahora.remainingQuantity).equals(b.remainingQuantity) ||
+        !new Decimal(ahora.initialQuantity).equals(b.initialQuantity)
+      )
+    })
+    if (cambio) {
+      throw new AppError(
+        'Un lote de este renglón cambió mientras corregías la recepción (una venta o una retención). Intenta de nuevo.',
+        409,
+      )
+    }
+
     // Reverse: drain existing live batches newest-first by abs(delta)
     const absDelta = deltaInRmUnit.abs()
     let remaining = absDelta
@@ -2011,6 +2145,7 @@ export async function applyItemReceiveStatusInTx(
     where: { id: rawMaterial.id },
     data: { currentStock: { increment: deltaInRmUnit } },
   })
+  auditar()
 }
 
 /**
@@ -2053,41 +2188,50 @@ export async function receiveAllItems(
 
   const receivedDate = data.receivedDate ? new Date(data.receivedDate) : new Date()
 
-  await prisma.$transaction(async tx => {
-    // Conditional status claim — guards against two concurrent "receive all"
-    // calls both passing the pre-check above and double-creating batches. Only
-    // the transaction that flips the status proceeds; the loser sees count 0.
-    const claimed = await tx.purchaseOrder.updateMany({
-      where: { id: purchaseOrderId, venueId, status: { in: allowedReceiveStatuses } },
-      data: {
-        status: PurchaseOrderStatus.RECEIVED,
-        receivedDate,
-        receivedBy: staffId,
-      },
-    })
-    if (claimed.count === 0) {
-      throw new AppError('Can only receive orders that are SHIPPED, CONFIRMED, or CANCELLED', 400)
-    }
+  // Repite sola la transacción si choca en un bloqueo mutuo con una venta (40P01, hz:a66e7173:D1). La bitácora nace en cada
+  // intento y sale en su retorno: sólo la del intento que se confirmó entero (Codex D14 r6).
+  const asientos = await withDeadlockRetry(
+    async tx => {
+      const asientos: LogActionParams[] = []
+      // Conditional status claim — guards against two concurrent "receive all"
+      // calls both passing the pre-check above and double-creating batches. Only
+      // the transaction that flips the status proceeds; the loser sees count 0.
+      const claimed = await tx.purchaseOrder.updateMany({
+        where: { id: purchaseOrderId, venueId, status: { in: allowedReceiveStatuses } },
+        data: {
+          status: PurchaseOrderStatus.RECEIVED,
+          receivedDate,
+          receivedBy: staffId,
+        },
+      })
+      if (claimed.count === 0) {
+        throw new AppError('Can only receive orders that are SHIPPED, CONFIRMED, or CANCELLED', 400)
+      }
 
-    // Delegate each item to the same receive state-machine used by the
-    // per-item endpoint: creates the batch (in-tx), converts PO unit → RM unit,
-    // increments RawMaterial.currentStock, logs the PURCHASE movement, and is
-    // idempotent (already-received items produce no stock side-effects).
-    for (const item of purchaseOrder.items) {
-      await applyItemReceiveStatusInTx(
-        tx,
-        venueId,
-        purchaseOrderId,
-        item.id,
-        {
-          receiveStatus: PurchaseOrderItemStatus.RECEIVED,
-          quantityReceived: item.quantityOrdered.toNumber(),
-          receivedDate: receivedDate.toISOString(),
-        } as UpdatePurchaseOrderItemStatusDto,
-        staffId,
-      )
-    }
-  })
+      // Delegate each item to the same receive state-machine used by the
+      // per-item endpoint: creates the batch (in-tx), converts PO unit → RM unit,
+      // increments RawMaterial.currentStock, logs the PURCHASE movement, and is
+      // idempotent (already-received items produce no stock side-effects).
+      for (const item of purchaseOrder.items) {
+        await applyItemReceiveStatusInTx(
+          tx,
+          venueId,
+          purchaseOrderId,
+          item.id,
+          {
+            receiveStatus: PurchaseOrderItemStatus.RECEIVED,
+            quantityReceived: item.quantityOrdered.toNumber(),
+            receivedDate: receivedDate.toISOString(),
+          } as UpdatePurchaseOrderItemStatusDto,
+          staffId,
+          asientos,
+        )
+      }
+      return asientos
+    },
+    { etiqueta: 'receiveAllItems' },
+  )
+  asientos.forEach(asiento => void logAction(asiento))
 
   // Return updated purchase order
   return await prisma.purchaseOrder.findUniqueOrThrow({
@@ -2133,42 +2277,51 @@ export async function receiveNoItems(
     throw new AppError('Can only mark as not processed on orders that are SHIPPED, CONFIRMED, or RECEIVED', 400)
   }
 
-  await prisma.$transaction(async tx => {
-    // 🔴 This used to be a blind `updateMany` that set every line to NOT_PROCESSED with
-    // `quantityReceived: 0` and NEVER touched stock. If goods had already been received, the
-    // warehouse kept them while the system declared they never arrived — the two silently
-    // stopped agreeing, and nothing surfaced it.
-    //
-    // Routing each line through `applyItemReceiveStatusInTx` instead of reimplementing the
-    // reversal is the whole point: that function ALREADY derives the delta from real state
-    // (live batches for raw materials, inventory movements for resale merchandise) rather
-    // than from `quantityReceived` — a mutable metadata column this very function zeroes
-    // out. Computing against that column is what made "receive 5 → receive none → receive
-    // all" leave 10 in stock for 5 delivered. It also already refuses when the goods were
-    // consumed, which is the case that must never silently drive stock negative.
-    //
-    // Sequential, not Promise.all: they share the transaction client, and two lines of the
-    // same product would race on the same inventory row.
-    for (const item of purchaseOrder.items) {
-      await applyItemReceiveStatusInTx(
-        tx,
-        venueId,
-        purchaseOrderId,
-        item.id,
-        { receiveStatus: PurchaseOrderItemStatus.NOT_PROCESSED, notes: data.reason || 'Items not processed' },
-        staffId,
-      )
-    }
+  // Repite sola la transacción si choca en un bloqueo mutuo con una venta (40P01, hz:a66e7173:D1). La bitácora nace en cada
+  // intento y sale en su retorno: sólo la del intento que se confirmó entero (Codex D14 r6).
+  const asientos = await withDeadlockRetry(
+    async tx => {
+      const asientos: LogActionParams[] = []
+      // 🔴 This used to be a blind `updateMany` that set every line to NOT_PROCESSED with
+      // `quantityReceived: 0` and NEVER touched stock. If goods had already been received, the
+      // warehouse kept them while the system declared they never arrived — the two silently
+      // stopped agreeing, and nothing surfaced it.
+      //
+      // Routing each line through `applyItemReceiveStatusInTx` instead of reimplementing the
+      // reversal is the whole point: that function ALREADY derives the delta from real state
+      // (live batches for raw materials, inventory movements for resale merchandise) rather
+      // than from `quantityReceived` — a mutable metadata column this very function zeroes
+      // out. Computing against that column is what made "receive 5 → receive none → receive
+      // all" leave 10 in stock for 5 delivered. It also already refuses when the goods were
+      // consumed, which is the case that must never silently drive stock negative.
+      //
+      // Sequential, not Promise.all: they share the transaction client, and two lines of the
+      // same product would race on the same inventory row.
+      for (const item of purchaseOrder.items) {
+        await applyItemReceiveStatusInTx(
+          tx,
+          venueId,
+          purchaseOrderId,
+          item.id,
+          { receiveStatus: PurchaseOrderItemStatus.NOT_PROCESSED, notes: data.reason || 'Items not processed' },
+          staffId,
+          asientos,
+        )
+      }
 
-    // Update purchase order status to CANCELLED
-    await tx.purchaseOrder.update({
-      where: { id: purchaseOrderId },
-      data: {
-        status: PurchaseOrderStatus.CANCELLED,
-        notes: data.reason ? `${purchaseOrder.notes || ''}\n\nCancellation reason: ${data.reason}`.trim() : purchaseOrder.notes,
-      },
-    })
-  })
+      // Update purchase order status to CANCELLED
+      await tx.purchaseOrder.update({
+        where: { id: purchaseOrderId },
+        data: {
+          status: PurchaseOrderStatus.CANCELLED,
+          notes: data.reason ? `${purchaseOrder.notes || ''}\n\nCancellation reason: ${data.reason}`.trim() : purchaseOrder.notes,
+        },
+      })
+      return asientos
+    },
+    { etiqueta: 'receiveNoItems' },
+  )
+  asientos.forEach(asiento => void logAction(asiento))
 
   // Return updated purchase order
   return await prisma.purchaseOrder.findUniqueOrThrow({
@@ -2205,8 +2358,12 @@ export async function receiveNoItems(
  * cuenta, y el camino anterior (`receivePurchaseOrder`) ya lo estampa él mismo. Quien
  * cierra una recepción parcial días después no borra a quien recibió la primera parte.
  */
-async function updatePurchaseOrderStatusBasedOnItems(purchaseOrderId: string, staffId?: string): Promise<void> {
-  const purchaseOrder = await prisma.purchaseOrder.findUnique({
+async function updatePurchaseOrderStatusBasedOnItems(
+  purchaseOrderId: string,
+  staffId?: string,
+  client: Prisma.TransactionClient | typeof prisma = prisma,
+): Promise<void> {
+  const purchaseOrder = await client.purchaseOrder.findUnique({
     where: { id: purchaseOrderId },
     include: { items: true },
   })
@@ -2247,7 +2404,7 @@ async function updatePurchaseOrderStatusBasedOnItems(purchaseOrderId: string, st
 
   // Update status if changed
   if (newStatus !== purchaseOrder.status || Object.keys(selloDeRecepcion).length > 0) {
-    await prisma.purchaseOrder.update({
+    await client.purchaseOrder.update({
       where: { id: purchaseOrderId },
       data: { status: newStatus, ...selloDeRecepcion },
     })
@@ -2269,7 +2426,12 @@ export async function recalculatePurchaseOrderStatus(venueId: string, purchaseOr
     throw new AppError('Purchase order not found', 404)
   }
 
-  await updatePurchaseOrderStatusBasedOnItems(purchaseOrderId, staffId)
+  // Con la orden bloqueada, como todo escritor de sus renglones (Codex r4 #2, hz:a66e7173:D1): sin el candado, un renglón guardado
+  // entre la lectura y la escritura quedaba con un estado calculado de antes.
+  await prisma.$transaction(async tx => {
+    await tx.$queryRaw(Prisma.sql`SELECT id FROM "PurchaseOrder" WHERE id = ${purchaseOrderId} AND "venueId" = ${venueId} FOR UPDATE`)
+    await updatePurchaseOrderStatusBasedOnItems(purchaseOrderId, staffId, tx)
+  })
 }
 
 /**

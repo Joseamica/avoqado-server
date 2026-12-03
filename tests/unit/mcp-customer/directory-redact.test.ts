@@ -34,11 +34,39 @@ describe('filtro de respuestas del catálogo de directorio', () => {
     })
   })
 
+  // hz:5fad4f26:D1: el área de reportes es nueva en el MCP manual; las herramientas certificadas responden lo que se revisó.
+  it('el mix por categoría y las categorías salen sin el área de reportes, con todo lo demás intacto', () => {
+    const mix = redactDirectoryResult(
+      asText({
+        venueId: 'v1',
+        count: 2,
+        categories: [
+          { category: 'Bizcochero', revenue: 300, quantity: 30, percentage: 75, reportArea: 'Panadería' },
+          { category: 'Souvenirs', revenue: 100, quantity: 2, percentage: 25, reportArea: null },
+        ],
+        reportAreas: [{ reportArea: 'Panadería', revenue: 300, quantity: 30, percentage: 75, categories: 1 }],
+      }),
+    )
+    expect(parsed(mix)).toEqual({
+      venueId: 'v1',
+      count: 2,
+      categories: [
+        { category: 'Bizcochero', revenue: 300, quantity: 30, percentage: 75 },
+        { category: 'Souvenirs', revenue: 100, quantity: 2, percentage: 25 },
+      ],
+    })
+
+    const categorias = redactDirectoryResult(
+      asText({ categories: [{ name: 'Bizcochero', description: null, active: true, products: 12, reportArea: 'Panadería' }] }),
+    )
+    expect(parsed(categorias)).toEqual({ categories: [{ name: 'Bizcochero', description: null, active: true, products: 12 }] })
+  })
+
   it('elimina la invitación a subir de plan y conserva el aviso de qué falta', () => {
     const msg =
-      'Las reservaciones no está incluido en el plan actual de este local (requiere RESERVATIONS). El dueño puede subir de plan en el dashboard (Configuración → Plan).'
+      'Las reservaciones: el plan actual de este local no incluye esta función (requiere RESERVATIONS). El dueño puede subir de plan en el dashboard (Configuración → Plan).'
     const r = redactDirectoryResult(asText({ ok: false, planRequired: true, error: msg }))
-    expect(parsed(r).error).toBe('Las reservaciones no está incluido en el plan actual de este local (requiere RESERVATIONS).')
+    expect(parsed(r).error).toBe('Las reservaciones: el plan actual de este local no incluye esta función (requiere RESERVATIONS).')
   })
 
   // Tarjeta de sellos fase 1: `loyalty_status` ya estaba en la tanda revisada; su salida nueva (`stamps`) nace sólo en el MCP libre.

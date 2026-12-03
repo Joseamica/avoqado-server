@@ -15,6 +15,7 @@ import prisma from '@/utils/prismaClient'
 import { withSerializableRetry } from '@/utils/serializableRetry'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
+import { pagarDeudaAlEntrar } from '@/services/dashboard/fifoBatch.service'
 import {
   allocateDispatchFIFO,
   allocateReceiptFIFO,
@@ -421,43 +422,38 @@ export async function dispatchInterVenueTransfer(
 ) {
   await assertTransferContextFeatureAccess(sourceVenueId, transferId, 'source')
   const hash = requestHash(input.items)
-  let replayed = false
-  await withSerializableRetry(async tx => {
-    await lockTransfer(tx, transferId)
-    const transfer = await tx.interVenueTransfer.findFirst({
-      where: { id: transferId, sourceVenueId },
-      include: { items: true },
-    })
-    if (!transfer) throw new AppError('Traslado no encontrado en la sucursal de origen', 404)
-    if (transfer.dispatchIdempotencyKey === input.idempotencyKey) {
-      if (transfer.dispatchRequestHash !== hash) throw new AppError('La Idempotency-Key ya fue usada con otra salida', 409)
-      replayed = true
-      return
-    }
-    assertTransferTransition(transfer.status, 'DISPATCH')
-    if (input.items.length !== transfer.items.length) throw new AppError('La salida debe indicar una cantidad para cada insumo', 400)
-
-    const dispatchItems = new Map(input.items.map(item => [item.itemId, item]))
-    if (dispatchItems.size !== transfer.items.length) throw new AppError('No se puede repetir un insumo en la salida', 400)
-
-    for (const item of transfer.items) {
-      const dispatchItem = dispatchItems.get(item.id)
-      if (!dispatchItem) throw new AppError('La salida contiene un insumo ajeno al traslado', 400)
-      const quantity = new Decimal(dispatchItem.quantity)
-      assertTransferQuantities({ requested: item.quantityRequested, dispatched: quantity, received: 0, varianceResolved: 0 })
-      if (!quantity.greaterThan(0)) throw new AppError('Cada cantidad enviada debe ser mayor que cero', 400)
-      if (quantity.lessThan(item.quantityRequested) && !dispatchItem.shortfallReason?.trim()) {
-        throw new AppError('Indica el motivo de la cantidad no despachada', 400)
+  // El cuerpo se puede repetir (40001, 55P03, 40P01): lo que se usa afuera sale de su RETORNO, nunca de una variable de afuera.
+  const replayed = await withSerializableRetry(
+    async tx => {
+      await lockTransfer(tx, transferId)
+      const transfer = await tx.interVenueTransfer.findFirst({
+        where: { id: transferId, sourceVenueId },
+        include: { items: true },
+      })
+      if (!transfer) throw new AppError('Traslado no encontrado en la sucursal de origen', 404)
+      if (transfer.dispatchIdempotencyKey === input.idempotencyKey) {
+        if (transfer.dispatchRequestHash !== hash) throw new AppError('La Idempotency-Key ya fue usada con otra salida', 409)
+        return true
       }
+      assertTransferTransition(transfer.status, 'DISPATCH')
+      if (input.items.length !== transfer.items.length) throw new AppError('La salida debe indicar una cantidad para cada insumo', 400)
 
-      const rawMaterial = await lockRawMaterial(tx, item.sourceRawMaterialId, sourceVenueId)
-      if (new Decimal(rawMaterial.currentStock).lessThan(quantity)) {
-        throw new AppError(
-          `Existencia insuficiente para despachar el insumo ${item.sourceRawMaterialId}; revisa la conciliación entre existencias y lotes`,
-          409,
-        )
-      }
-      const batches = await tx.$queryRaw<LockedBatch[]>`
+      const dispatchItems = new Map(input.items.map(item => [item.itemId, item]))
+      if (dispatchItems.size !== transfer.items.length) throw new AppError('No se puede repetir un insumo en la salida', 400)
+
+      for (const item of transfer.items) {
+        const dispatchItem = dispatchItems.get(item.id)
+        if (!dispatchItem) throw new AppError('La salida contiene un insumo ajeno al traslado', 400)
+        const quantity = new Decimal(dispatchItem.quantity)
+        assertTransferQuantities({ requested: item.quantityRequested, dispatched: quantity, received: 0, varianceResolved: 0 })
+        if (!quantity.greaterThan(0)) throw new AppError('Cada cantidad enviada debe ser mayor que cero', 400)
+        if (quantity.lessThan(item.quantityRequested) && !dispatchItem.shortfallReason?.trim()) {
+          throw new AppError('Indica el motivo de la cantidad no despachada', 400)
+        }
+
+        // 🔴 Lotes primero y el insumo después (hz:a66e7173:D1), el orden de la venta y de la recepción: al revés, una venta del
+        // mismo insumo con un lote tomado esperaba el insumo que tenía esta salida, y la salida su lote (40P01).
+        const batches = await tx.$queryRaw<LockedBatch[]>`
         SELECT id, "remainingQuantity", "costPerUnit", "receivedDate", "expirationDate"
         FROM "StockBatch"
         WHERE "rawMaterialId" = ${item.sourceRawMaterialId}
@@ -467,67 +463,77 @@ export async function dispatchInterVenueTransfer(
         ORDER BY "receivedDate" ASC, id ASC
         FOR UPDATE
       `
-      const allocations = allocateDispatchFIFO(batches, quantity)
-      let stock = new Decimal(rawMaterial.currentStock)
+        const rawMaterial = await lockRawMaterial(tx, item.sourceRawMaterialId, sourceVenueId)
+        if (new Decimal(rawMaterial.currentStock).lessThan(quantity)) {
+          throw new AppError(
+            `Existencia insuficiente para despachar el insumo ${item.sourceRawMaterialId}; revisa la conciliación entre existencias y lotes`,
+            409,
+          )
+        }
+        const allocations = allocateDispatchFIFO(batches, quantity)
+        let stock = new Decimal(rawMaterial.currentStock)
 
-      for (const [index, allocation] of allocations.entries()) {
-        const previousStock = stock
-        stock = stock.sub(allocation.quantity)
-        await tx.stockBatch.update({
-          where: { id: allocation.batchId },
-          data: {
-            remainingQuantity: allocation.remainingAfter,
-            status: allocation.remainingAfter.equals(0) ? BatchStatus.DEPLETED : BatchStatus.ACTIVE,
-            depletedAt: allocation.remainingAfter.equals(0) ? new Date() : null,
-          },
-        })
-        await tx.interVenueTransferAllocation.create({
-          data: {
-            itemId: item.id,
-            sourceBatchId: allocation.batchId,
-            quantityDispatched: allocation.quantity,
-            costPerUnit: allocation.costPerUnit,
-            sourceReceivedDate: allocation.receivedDate,
-            expirationDate: allocation.expirationDate,
-            allocationOrder: index,
-          },
-        })
-        await tx.rawMaterialMovement.create({
-          data: {
-            rawMaterialId: item.sourceRawMaterialId,
-            venueId: sourceVenueId,
-            batchId: allocation.batchId,
-            type: RawMaterialMovementType.TRANSFER_OUT,
-            quantity: allocation.quantity.neg(),
-            unit: rawMaterial.unit,
-            previousStock,
-            newStock: stock,
-            costImpact: allocation.quantity.mul(allocation.costPerUnit).neg(),
-            reason: `Salida de traslado ${transfer.number}`,
-            reference: transfer.id,
-            createdBy: staffId,
-          },
+        for (const [index, allocation] of allocations.entries()) {
+          const previousStock = stock
+          stock = stock.sub(allocation.quantity)
+          await tx.stockBatch.update({
+            where: { id: allocation.batchId },
+            data: {
+              remainingQuantity: allocation.remainingAfter,
+              status: allocation.remainingAfter.equals(0) ? BatchStatus.DEPLETED : BatchStatus.ACTIVE,
+              depletedAt: allocation.remainingAfter.equals(0) ? new Date() : null,
+            },
+          })
+          await tx.interVenueTransferAllocation.create({
+            data: {
+              itemId: item.id,
+              sourceBatchId: allocation.batchId,
+              quantityDispatched: allocation.quantity,
+              costPerUnit: allocation.costPerUnit,
+              sourceReceivedDate: allocation.receivedDate,
+              expirationDate: allocation.expirationDate,
+              allocationOrder: index,
+            },
+          })
+          await tx.rawMaterialMovement.create({
+            data: {
+              rawMaterialId: item.sourceRawMaterialId,
+              venueId: sourceVenueId,
+              batchId: allocation.batchId,
+              type: RawMaterialMovementType.TRANSFER_OUT,
+              quantity: allocation.quantity.neg(),
+              unit: rawMaterial.unit,
+              previousStock,
+              newStock: stock,
+              costImpact: allocation.quantity.mul(allocation.costPerUnit).neg(),
+              reason: `Salida de traslado ${transfer.number}`,
+              reference: transfer.id,
+              createdBy: staffId,
+            },
+          })
+        }
+        await tx.rawMaterial.update({ where: { id: item.sourceRawMaterialId }, data: { currentStock: stock } })
+        await tx.interVenueTransferItem.update({
+          where: { id: item.id },
+          data: { quantityDispatched: quantity, dispatchShortfallReason: dispatchItem.shortfallReason?.trim() || null },
         })
       }
-      await tx.rawMaterial.update({ where: { id: item.sourceRawMaterialId }, data: { currentStock: stock } })
-      await tx.interVenueTransferItem.update({
-        where: { id: item.id },
-        data: { quantityDispatched: quantity, dispatchShortfallReason: dispatchItem.shortfallReason?.trim() || null },
-      })
-    }
 
-    await tx.interVenueTransfer.update({
-      where: { id: transferId },
-      data: {
-        status: InterVenueTransferStatus.IN_TRANSIT,
-        dispatchedByStaffId: staffId,
-        dispatchedAt: new Date(),
-        dispatchIdempotencyKey: input.idempotencyKey,
-        dispatchRequestHash: hash,
-        version: { increment: 1 },
-      },
-    })
-  })
+      await tx.interVenueTransfer.update({
+        where: { id: transferId },
+        data: {
+          status: InterVenueTransferStatus.IN_TRANSIT,
+          dispatchedByStaffId: staffId,
+          dispatchedAt: new Date(),
+          dispatchIdempotencyKey: input.idempotencyKey,
+          dispatchRequestHash: hash,
+          version: { increment: 1 },
+        },
+      })
+      return false
+    },
+    { reintentarInterbloqueo: true, etiqueta: 'dispatchInterVenueTransfer' },
+  )
 
   if (!replayed) {
     void logAction({
@@ -554,156 +560,195 @@ export async function receiveInterVenueTransfer(
 ) {
   await assertTransferContextFeatureAccess(destinationVenueId, transferId, 'destination')
   const hash = requestHash({ items: input.items, notes: input.notes ?? null })
-  let replayed = false
-  await withSerializableRetry(async tx => {
-    await lockTransfer(tx, transferId)
-    const prior = await tx.interVenueTransferReceipt.findUnique({
-      where: { transferId_idempotencyKey: { transferId, idempotencyKey: input.idempotencyKey } },
-    })
-    if (prior) {
-      if (prior.requestHash !== hash) throw new AppError('La Idempotency-Key ya fue usada con otra recepción', 409)
-      replayed = true
-      return
-    }
+  // El cuerpo se puede repetir (40001, 55P03, 40P01): lo que se usa afuera sale de su RETORNO, nunca de una variable de afuera.
+  const replayed = await withSerializableRetry(
+    async tx => {
+      await lockTransfer(tx, transferId)
+      const prior = await tx.interVenueTransferReceipt.findUnique({
+        where: { transferId_idempotencyKey: { transferId, idempotencyKey: input.idempotencyKey } },
+      })
+      if (prior) {
+        if (prior.requestHash !== hash) throw new AppError('La Idempotency-Key ya fue usada con otra recepción', 409)
+        return true
+      }
 
-    const transfer = await tx.interVenueTransfer.findFirst({
-      where: { id: transferId, destinationVenueId },
-      include: {
-        items: {
-          include: {
-            allocations: { orderBy: { allocationOrder: 'asc' } },
-            varianceLines: { select: { quantity: true, reason: true } },
+      const transfer = await tx.interVenueTransfer.findFirst({
+        where: { id: transferId, destinationVenueId },
+        include: {
+          items: {
+            include: {
+              allocations: { orderBy: { allocationOrder: 'asc' } },
+              varianceLines: { select: { quantity: true, reason: true } },
+            },
           },
         },
-      },
-    })
-    if (!transfer) throw new AppError('Traslado no encontrado en la sucursal de destino', 404)
-    assertTransferTransition(transfer.status, 'RECEIVE')
-    if (input.items.length === 0) throw new AppError('La recepción debe contener al menos un insumo', 400)
+      })
+      if (!transfer) throw new AppError('Traslado no encontrado en la sucursal de destino', 404)
+      assertTransferTransition(transfer.status, 'RECEIVE')
+      if (input.items.length === 0) throw new AppError('La recepción debe contener al menos un insumo', 400)
 
-    const receipt = await tx.interVenueTransferReceipt.create({
-      data: {
-        transferId,
-        idempotencyKey: input.idempotencyKey,
-        requestHash: hash,
-        receivedByStaffId: staffId,
-        notes: input.notes,
-      },
-    })
-    const inputIds = new Set<string>()
+      // 🔴 Los lotes destino que ya existen se bloquean TODOS, por id, ANTES del primer insumo (hz:a66e7173:D1). Antes cada
+      // renglón tomaba el insumo (`lockRawMaterial`) y después actualizaba su lote: al revés que la venta (lotes → insumo), y una
+      // venta del mismo insumo con ese lote tomado se trababa con esta recepción (40P01). Los lotes nuevos (`create`) no
+      // esperan a nadie. Un cruce residual entre insumos se repite con `reintentarInterbloqueo`.
+      // Sólo los de los renglones que llegan en esta recepción: bloquear los de otros insumos los retendría sin necesidad.
+      const recibidos = new Set(input.items.map(receivedItem => receivedItem.itemId))
+      const lotesDestino = [
+        ...new Set(
+          transfer.items
+            .filter(item => recibidos.has(item.id))
+            .flatMap(item => item.allocations.map(allocation => allocation.destinationBatchId)),
+        ),
+      ].filter((id): id is string => Boolean(id))
+      if (lotesDestino.length > 0) {
+        // En el mismo orden que los toman la salida y la venta (fecha de recepción, luego id).
+        await tx.$queryRaw`
+        SELECT id FROM "StockBatch"
+        WHERE id IN (${Prisma.join(lotesDestino)}) AND "venueId" = ${destinationVenueId}
+        ORDER BY "receivedDate" ASC, id ASC
+        FOR UPDATE
+      `
+      }
 
-    for (const receivedItem of input.items) {
-      if (inputIds.has(receivedItem.itemId)) throw new AppError('No se puede repetir un insumo en la recepción', 400)
-      inputIds.add(receivedItem.itemId)
-      const item = transfer.items.find(candidate => candidate.id === receivedItem.itemId)
-      if (!item) throw new AppError('La recepción contiene un insumo ajeno al traslado', 400)
-      const quantity = new Decimal(receivedItem.quantity)
-      const resolvedInTransit = item.varianceLines
-        .filter(line => line.reason !== InterVenueTransferVarianceReason.NOT_DISPATCHED)
-        .reduce((sum, line) => sum.add(line.quantity), new Decimal(0))
-      const receiptLines = allocateReceiptFIFO(item.allocations, quantity, resolvedInTransit)
-      const destinationRawMaterial = await lockRawMaterial(tx, item.destinationRawMaterialId, destinationVenueId)
-      const previousMaterialStock = new Decimal(destinationRawMaterial.currentStock)
-      let stock = previousMaterialStock
-      let receiptValue = new Decimal(0)
-      let latestCostPerUnit = new Decimal(destinationRawMaterial.costPerUnit)
+      const receipt = await tx.interVenueTransferReceipt.create({
+        data: {
+          transferId,
+          idempotencyKey: input.idempotencyKey,
+          requestHash: hash,
+          receivedByStaffId: staffId,
+          notes: input.notes,
+        },
+      })
+      const inputIds = new Set<string>()
 
-      for (const receiptLine of receiptLines) {
-        const allocation = item.allocations.find(candidate => candidate.id === receiptLine.allocationId)!
-        const previousStock = stock
-        stock = stock.add(receiptLine.quantity)
-        receiptValue = receiptValue.add(receiptLine.quantity.mul(allocation.costPerUnit))
-        latestCostPerUnit = allocation.costPerUnit
-        let destinationBatchId = allocation.destinationBatchId
+      for (const receivedItem of input.items) {
+        if (inputIds.has(receivedItem.itemId)) throw new AppError('No se puede repetir un insumo en la recepción', 400)
+        inputIds.add(receivedItem.itemId)
+        const item = transfer.items.find(candidate => candidate.id === receivedItem.itemId)
+        if (!item) throw new AppError('La recepción contiene un insumo ajeno al traslado', 400)
+        const quantity = new Decimal(receivedItem.quantity)
+        const resolvedInTransit = item.varianceLines
+          .filter(line => line.reason !== InterVenueTransferVarianceReason.NOT_DISPATCHED)
+          .reduce((sum, line) => sum.add(line.quantity), new Decimal(0))
+        const receiptLines = allocateReceiptFIFO(item.allocations, quantity, resolvedInTransit)
+        const destinationRawMaterial = await lockRawMaterial(tx, item.destinationRawMaterialId, destinationVenueId)
+        const previousMaterialStock = new Decimal(destinationRawMaterial.currentStock)
+        let stock = previousMaterialStock
+        // D14: el valor de lo recibido que QUEDÓ disponible (lo que pagó la deuda de un saldo negativo ya salió en una venta).
+        let valorQueQueda = new Decimal(0)
+        let latestCostPerUnit = new Decimal(destinationRawMaterial.costPerUnit)
 
-        if (destinationBatchId) {
-          await tx.stockBatch.update({
-            where: { id: destinationBatchId },
-            data: {
-              initialQuantity: { increment: receiptLine.quantity },
-              remainingQuantity: { increment: receiptLine.quantity },
-              status: BatchStatus.ACTIVE,
-              depletedAt: null,
-            },
+        for (const receiptLine of receiptLines) {
+          const allocation = item.allocations.find(candidate => candidate.id === receiptLine.allocationId)!
+          const previousStock = stock
+          stock = stock.add(receiptLine.quantity)
+          latestCostPerUnit = allocation.costPerUnit
+          let destinationBatchId = allocation.destinationBatchId
+          // D14: con el destino en negativo (ventas que restaron sin lote), lo recibido paga primero esa deuda. `previousStock`
+          // es el saldo bajo el candado de `lockRawMaterial`, antes de esta línea; el saldo se sube al final como siempre.
+          const { quedaEnLote, agotado } = pagarDeudaAlEntrar(previousStock, receiptLine.quantity)
+          valorQueQueda = valorQueQueda.add(quedaEnLote.mul(allocation.costPerUnit))
+
+          if (destinationBatchId) {
+            await tx.stockBatch.update({
+              where: { id: destinationBatchId },
+              data: {
+                initialQuantity: { increment: receiptLine.quantity },
+                remainingQuantity: { increment: quedaEnLote },
+                // Si todo se fue a la deuda, el lote se queda como estaba (agotado sigue agotado).
+                ...(agotado ? {} : { status: BatchStatus.ACTIVE, depletedAt: null }),
+              },
+            })
+          } else {
+            const batch = await tx.stockBatch.create({
+              data: {
+                rawMaterialId: item.destinationRawMaterialId,
+                venueId: destinationVenueId,
+                batchNumber: destinationBatchNumber(transfer.number, item.id, allocation.allocationOrder),
+                initialQuantity: receiptLine.quantity,
+                remainingQuantity: quedaEnLote,
+                unit: item.unit,
+                costPerUnit: allocation.costPerUnit,
+                receivedDate: new Date(),
+                expirationDate: allocation.expirationDate,
+                status: agotado ? BatchStatus.DEPLETED : BatchStatus.ACTIVE,
+                depletedAt: agotado ? new Date() : undefined,
+              },
+            })
+            destinationBatchId = batch.id
+            await tx.interVenueTransferAllocation.update({ where: { id: allocation.id }, data: { destinationBatchId } })
+          }
+
+          await tx.interVenueTransferReceiptLine.create({
+            data: { receiptId: receipt.id, allocationId: allocation.id, quantity: receiptLine.quantity },
           })
-        } else {
-          const batch = await tx.stockBatch.create({
+          await tx.interVenueTransferAllocation.update({
+            where: { id: allocation.id },
+            data: { quantityReceived: { increment: receiptLine.quantity } },
+          })
+          await tx.rawMaterialMovement.create({
             data: {
               rawMaterialId: item.destinationRawMaterialId,
               venueId: destinationVenueId,
-              batchNumber: destinationBatchNumber(transfer.number, item.id, allocation.allocationOrder),
-              initialQuantity: receiptLine.quantity,
-              remainingQuantity: receiptLine.quantity,
+              batchId: destinationBatchId,
+              type: RawMaterialMovementType.TRANSFER_IN,
+              quantity: receiptLine.quantity,
               unit: item.unit,
-              costPerUnit: allocation.costPerUnit,
-              receivedDate: new Date(),
-              expirationDate: allocation.expirationDate,
-              status: BatchStatus.ACTIVE,
+              previousStock,
+              newStock: stock,
+              costImpact: receiptLine.quantity.mul(allocation.costPerUnit),
+              reason: `Recepción de traslado ${transfer.number}`,
+              reference: transfer.id,
+              createdBy: staffId,
             },
           })
-          destinationBatchId = batch.id
-          await tx.interVenueTransferAllocation.update({ where: { id: allocation.id }, data: { destinationBatchId } })
         }
 
-        await tx.interVenueTransferReceiptLine.create({
-          data: { receiptId: receipt.id, allocationId: allocation.id, quantity: receiptLine.quantity },
+        // D14: el promedio es el de lo que hay en los lotes. Un saldo negativo antes de recibir no tiene valor (lo recibido que lo
+        // cubrió ya salió en una venta): sin esto, −2 a $10 + 3 a $4 daba un promedio de −$8. Sin saldo positivo, el de antes.
+        const previousInventoryValue = Decimal.max(previousMaterialStock, 0).mul(destinationRawMaterial.avgCostPerUnit)
+        const avgCostPerUnit = stock.greaterThan(0)
+          ? previousInventoryValue.add(valorQueQueda).div(stock)
+          : previousMaterialStock.lessThan(0)
+            ? new Decimal(destinationRawMaterial.avgCostPerUnit)
+            : new Decimal(0)
+        await tx.rawMaterial.update({
+          where: { id: item.destinationRawMaterialId },
+          data: { currentStock: stock, costPerUnit: latestCostPerUnit, avgCostPerUnit },
         })
-        await tx.interVenueTransferAllocation.update({
-          where: { id: allocation.id },
-          data: { quantityReceived: { increment: receiptLine.quantity } },
+        item.quantityReceived = new Decimal(item.quantityReceived).add(quantity)
+        assertTransferQuantities({
+          requested: item.quantityRequested,
+          dispatched: item.quantityDispatched,
+          received: item.quantityReceived,
+          varianceResolved: item.quantityVarianceResolved,
         })
-        await tx.rawMaterialMovement.create({
-          data: {
-            rawMaterialId: item.destinationRawMaterialId,
-            venueId: destinationVenueId,
-            batchId: destinationBatchId,
-            type: RawMaterialMovementType.TRANSFER_IN,
-            quantity: receiptLine.quantity,
-            unit: item.unit,
-            previousStock,
-            newStock: stock,
-            costImpact: receiptLine.quantity.mul(allocation.costPerUnit),
-            reason: `Recepción de traslado ${transfer.number}`,
-            reference: transfer.id,
-            createdBy: staffId,
-          },
-        })
+        await tx.interVenueTransferItem.update({ where: { id: item.id }, data: { quantityReceived: item.quantityReceived } })
       }
 
-      const previousInventoryValue = previousMaterialStock.mul(destinationRawMaterial.avgCostPerUnit)
-      const avgCostPerUnit = stock.greaterThan(0) ? previousInventoryValue.add(receiptValue).div(stock) : new Decimal(0)
-      await tx.rawMaterial.update({
-        where: { id: item.destinationRawMaterialId },
-        data: { currentStock: stock, costPerUnit: latestCostPerUnit, avgCostPerUnit },
+      const status = deriveTransferCompletionStatus(
+        transfer.items.map(item => ({
+          requested: item.quantityRequested,
+          dispatched: item.quantityDispatched,
+          received: item.quantityReceived,
+          varianceResolved: item.quantityVarianceResolved,
+        })),
+      ) as InterVenueTransferStatus
+      await tx.interVenueTransfer.update({
+        where: { id: transferId },
+        data: {
+          status,
+          completedAt:
+            status === InterVenueTransferStatus.COMPLETED || status === InterVenueTransferStatus.COMPLETED_WITH_VARIANCE
+              ? new Date()
+              : null,
+          version: { increment: 1 },
+        },
       })
-      item.quantityReceived = new Decimal(item.quantityReceived).add(quantity)
-      assertTransferQuantities({
-        requested: item.quantityRequested,
-        dispatched: item.quantityDispatched,
-        received: item.quantityReceived,
-        varianceResolved: item.quantityVarianceResolved,
-      })
-      await tx.interVenueTransferItem.update({ where: { id: item.id }, data: { quantityReceived: item.quantityReceived } })
-    }
-
-    const status = deriveTransferCompletionStatus(
-      transfer.items.map(item => ({
-        requested: item.quantityRequested,
-        dispatched: item.quantityDispatched,
-        received: item.quantityReceived,
-        varianceResolved: item.quantityVarianceResolved,
-      })),
-    ) as InterVenueTransferStatus
-    await tx.interVenueTransfer.update({
-      where: { id: transferId },
-      data: {
-        status,
-        completedAt:
-          status === InterVenueTransferStatus.COMPLETED || status === InterVenueTransferStatus.COMPLETED_WITH_VARIANCE ? new Date() : null,
-        version: { increment: 1 },
-      },
-    })
-  })
+      return false
+    },
+    { reintentarInterbloqueo: true, etiqueta: 'receiveInterVenueTransfer' },
+  )
 
   if (!replayed) {
     void logAction({

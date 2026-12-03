@@ -152,7 +152,6 @@ const INVENTARIO: Record<string, number> = {
   'src/services/announcements/announcementOutbox.service.ts': 1,
   'src/services/announcements/announcementRead.service.ts': 4,
   'src/services/announcements/audience.service.ts': 1,
-  'src/services/auth/session.service.ts': 1,
   'src/services/b4bit/b4bit.service.ts': 1,
   'src/services/cleanup/liveDemoCleanup.service.ts': 2,
   'src/services/command-center/commandCenter.service.ts': 6,

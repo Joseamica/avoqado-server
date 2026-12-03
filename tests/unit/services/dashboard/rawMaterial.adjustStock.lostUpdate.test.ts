@@ -16,7 +16,7 @@
 import { Unit, RawMaterialMovementType } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
 import { adjustStock } from '@/services/dashboard/rawMaterial.service'
-import { createStockBatch } from '@/services/dashboard/fifoBatch.service'
+import { crearLoteEnTx } from '@/services/dashboard/fifoBatch.service'
 import prisma from '@/utils/prismaClient'
 
 jest.mock('@/services/dashboard/fifoBatch.service', () => {
@@ -25,7 +25,7 @@ jest.mock('@/services/dashboard/fifoBatch.service', () => {
     ...actual,
     deductStockFIFO: jest.fn(),
     deductStockFIFOInTx: jest.fn(),
-    createStockBatch: jest.fn(),
+    crearLoteEnTx: jest.fn(),
   }
 })
 
@@ -68,7 +68,7 @@ describe('adjustStock — la adición usa incremento atómico, no asignación ab
     jest.clearAllMocks()
     ;(prisma.$transaction as jest.Mock).mockImplementation(async (cb: any) => cb(prisma))
     ;(prisma.lowStockAlert.findFirst as jest.Mock).mockResolvedValue(null)
-    ;(createStockBatch as jest.Mock).mockResolvedValue({
+    ;(crearLoteEnTx as jest.Mock).mockResolvedValue({
       id: 'batch-1',
       batchNumber: 'BATCH-X',
       costPerUnit: new Decimal('0.05'),

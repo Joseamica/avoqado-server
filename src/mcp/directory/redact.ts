@@ -25,6 +25,11 @@ const REDACTED_KEYS = new Set([
   'internationalityShadow',
   'providerReference',
   'webhookSecret',
+  // hz:5fad4f26:D1 (1-dic): el área de reportes es nueva en el MCP manual. No es un dato sensible: se retira para que las
+  // herramientas certificadas (category_mix, menu_categories, create_category) respondan EXACTAMENTE lo que se revisó. Entra
+  // al certificado cuando pase su revisión; ese día se quitan estas dos llaves.
+  'reportArea',
+  'reportAreas',
 ])
 
 /**

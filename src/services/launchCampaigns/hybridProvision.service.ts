@@ -4,7 +4,7 @@ import prisma from '@/utils/prismaClient'
 import { ConflictError, NotFoundError } from '@/errors/AppError'
 import { stripe, STRIPE_DENTRO_DEL_CANDADO } from '@/services/stripe.service'
 import { toStripeAmount } from '@/services/payments/providers/money'
-import { hybridHash, recordedStripeWrite } from './hybridProvider'
+import { hybridHash, operacionSinNadaEnStripe, recordedStripeWrite, suscripcionesDelIntento } from './hybridProvider'
 import { readHybridCreditSource } from './hybridSources'
 import { repartosPublicados } from '@/services/access/repartosDeLaOferta'
 import { FUNCIONES_EDITABLES_LISTAS } from '@/services/billing/funcionesListas'
@@ -40,7 +40,10 @@ export async function provisionHybridPurchase(venueId: string, purchaseId: strin
   if (!purchase.stripeSubscriptionId && (vencida || tier)) {
     // Primero la operación anotada: con un intento en Stripe (quizá ya pagado) se recupera sin leer versiones (r3).
     const operation = await prisma.hybridBillingOperation.findUnique({ where: { purchaseId_step: { purchaseId, step: 'SUBSCRIPTION' } } })
-    if (!operation && (vencida || (await cambioElPlan()))) {
+    if (
+      (!operation && (vencida || (await cambioElPlan()))) ||
+      (vencida && (await operacionSinNadaEnStripe(purchase.stripeCustomerId, purchaseId, operation)))
+    ) {
       // Cancellation rechecks under the row lock shared by provider-operation insertion.
       const { cancelHybridPurchase } = await import('./hybridLifecycle.service')
       return { purchaseId, ...(await cancelHybridPurchase(venueId, purchaseId, purchase.quotedById, true)), paymentUrl: null }
@@ -121,7 +124,7 @@ export async function provisionHybridPurchase(venueId: string, purchaseId: strin
     purchaseId,
     'SUBSCRIPTION',
     params,
-    async (saved, idempotencyKey) => {
+    async (saved, idempotencyKey, limite) => {
       // Once journaled, recovery may replay the SAME key within its 23h retention guard.
       for (const source of quote.sources) {
         const current = await readHybridCreditSource(
@@ -136,33 +139,20 @@ export async function provisionHybridPurchase(venueId: string, purchaseId: strin
       }
       // r3: también con una operación anotada que nunca llegó a crear nada en Stripe (una consulta fallida).
       if (await cambioElPlan()) throw new ConflictError('La oferta cambió. No abrimos otro cobro.', 'HYBRID_QUOTE_STALE')
+      // Codex r1 #1: lo de arriba pudo tardar; pasado el límite de la llave, el barrido ya pudo soltar el lugar.
+      if (Date.now() >= limite) throw new ConflictError('Se acabó el tiempo para abrir el cobro.', 'HYBRID_QUOTE_STALE')
       return certify(await stripe.subscriptions.create(saved, { ...STRIPE_DENTRO_DEL_CANDADO, idempotencyKey }))
     },
     async providerId => {
       if (providerId || purchase.stripeSubscriptionId) return read(providerId ?? purchase.stripeSubscriptionId!)
-      const matches: string[] = []
-      let after: string | undefined
-      let count = 0
-      const deadline = Date.now() + 45000
-      do {
-        if (Date.now() > deadline) throw new ConflictError('No pudimos revisar los intentos previos a tiempo.')
-        const page = await stripe.subscriptions.list(
-          { customer: purchase.stripeCustomerId!, status: 'all', limit: 100, ...(after ? { starting_after: after } : {}) },
-          STRIPE_DENTRO_DEL_CANDADO,
-        )
-        count += page.data.length
-        matches.push(...page.data.filter(sub => sub.metadata?.hybridPurchaseId === purchaseId).map(sub => sub.id))
-        if (count > 1000 || matches.length > 1) throw new ConflictError('El intento requiere revisión antes de continuar.')
-        after = page.has_more ? page.data.at(-1)?.id : undefined
-        if (page.has_more && !after) throw new ConflictError('No pudimos revisar todos los intentos anteriores.')
-      } while (after)
+      const matches = await suscripcionesDelIntento(purchase.stripeCustomerId!, purchaseId)
       return matches[0] ? read(matches[0]) : null
     },
   )
   let invoice = subscription.latest_invoice as Stripe.Invoice
   if (card && invoice.status === 'open') invoice = await payWithFrozenCard(purchaseId, invoice.id, card)
   const status = invoice.status === 'paid' ? 'PAID' : 'PAYMENT_PENDING'
-  await prisma.$transaction(async tx => {
+  const abierta = await prisma.$transaction(async tx => {
     await tx.hybridContract.createMany({
       data: quote.lines.map(line => {
         const publication = publications.find(pub => pub.id === line.publicationId)!
@@ -216,11 +206,13 @@ export async function provisionHybridPurchase(venueId: string, purchaseId: strin
           data: { subscriptionId: subscription.id, invoiceId: invoice.id },
         },
       })
+    return updated.count > 0
   })
   return {
     purchaseId,
     status: status === 'PAID' ? 'ACTIVATION_PENDING' : 'PAYMENT_PENDING',
-    paymentUrl: invoice.status === 'open' ? invoice.hosted_invoice_url : null,
+    // Codex r2 #1: un intento que se cerró mientras tanto (vencido o cancelado) no enseña una liga que cobraría sin dar acceso.
+    paymentUrl: abierta && invoice.status === 'open' ? invoice.hosted_invoice_url : null,
   }
 }
 

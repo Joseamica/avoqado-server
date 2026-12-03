@@ -9,17 +9,20 @@
 //   · Recetas       → `RawMaterialMovement type=USAGE`  (costImpact NEGATIVO al deducir → se niega).
 //   · Productos QTY → `InventoryMovement  type=SALE`     (|quantity| × unitCost).
 // Se excluyen SPOILAGE / ADJUSTMENT / mermas (no son costo de VENTA).
+// Un pedido que se CANCELA (`reverseSalePosting` devolvió su stock) no cuenta en el costo que se LEE (estado de resultados,
+// ISR), igual que no cuenta como ingreso. La PÓLIZA sigue saliendo de todo lo que salió (hz:7dc9092c:D5).
 //
 // Limitación conocida: es agregado por consumo físico, no ligado al alcance fiscal por pago (efectivo/
 // merchant excluido). El inventario salió de todas formas, así que la cuenta de inventario queda exacta.
 // Idempotente por periodo: conviene generarlo al cierre para que refleje todo el mes.
 
 import prisma from '../../utils/prismaClient'
-import { JournalEntrySource, JournalEntryType } from '@prisma/client'
+import { JournalEntrySource, JournalEntryType, Prisma } from '@prisma/client'
 import { postJournalEntry } from './journalEntry.service'
 import { getMappings } from './accountMapping.service'
 import { resolveScopeOrNull } from './chartOfAccounts.service'
 import { parseDbDateRange } from '../../utils/datetime'
+import { utcTs } from '../../utils/sqlDates'
 
 const DEFAULT_TZ = 'America/Mexico_City'
 const PERIOD_RE = /^\d{4}-(0[1-9]|1[0-2])$/
@@ -31,11 +34,23 @@ export interface CogsResult {
   reason?: string
 }
 
+type PiezaVendida = { quantity: Prisma.Decimal; unitCost: Prisma.Decimal | null }
+
+/** La cuenta de siempre, para las dos lecturas: insumos (costImpact negativo → costo, redondeado una vez) + piezas (|qty| × costo). */
+function enCentavos(costImpact: Prisma.Decimal | null | undefined, piezas: PiezaVendida[]): number {
+  // costImpact de USAGE es negativo (salida) → lo negamos para obtener el costo positivo.
+  const recipeCents = Math.round(-Number(costImpact ?? 0) * 100)
+  const quantityCents = piezas.reduce((s, m) => s + Math.round(Math.abs(Number(m.quantity)) * Number(m.unitCost ?? 0) * 100), 0)
+  return Math.max(0, recipeCents + quantityCents)
+}
+
 /**
- * Costo de ventas del periodo, en centavos enteros. Suma el costo del inventario consumido por ventas:
- * recetas (USAGE, costImpact negativo → negado) + productos QUANTITY (SALE, |qty| × unitCost).
+ * Costo de TODO lo que salió por ventas en el periodo, también lo de un pedido que después se canceló: la cuenta de antes de
+ * hz:a66e7173:D3, sin cambios. Es la base de la PÓLIZA, cuya llave va por total acumulado y cuyo delta supone que el total sólo
+ * crece: con la lectura sin cancelados, un ajuste manual del contador más una venta nueva la dejaban corta (Codex r3 #3). Que
+ * la póliza siga a las cancelaciones es hz:7dc9092c:D5.
  */
-export async function computePeriodCogsCents(venueId: string, from: Date, to: Date): Promise<number> {
+async function computePeriodIssuedCostCents(venueId: string, from: Date, to: Date): Promise<number> {
   const [rm, inv] = await Promise.all([
     prisma.rawMaterialMovement.aggregate({
       where: { venueId, type: 'USAGE', createdAt: { gte: from, lte: to } },
@@ -46,10 +61,67 @@ export async function computePeriodCogsCents(venueId: string, from: Date, to: Da
       select: { quantity: true, unitCost: true },
     }),
   ])
-  // costImpact de USAGE es negativo (salida) → lo negamos para obtener el costo positivo.
-  const recipeCents = Math.round(-Number(rm._sum.costImpact ?? 0) * 100)
-  const quantityCents = inv.reduce((s, m) => s + Math.round(Math.abs(Number(m.quantity)) * Number(m.unitCost ?? 0) * 100), 0)
-  return Math.max(0, recipeCents + quantityCents)
+  return enCentavos(rm._sum.costImpact, inv)
+}
+
+/**
+ * Costo de ventas del periodo, en centavos enteros, como lo LEEN el estado de resultados y el ISR estimado: recetas (USAGE,
+ * costImpact negativo → negado) + productos QUANTITY (SALE, |qty| × unitCost), sin lo que salió por un pedido que después se
+ * CANCELÓ (hz:a66e7173:D3).
+ *
+ * El pedido cancelado NUNCA cuenta, en el periodo en que salió: es la misma regla que ya usa el ingreso (orden cancelada →
+ * sin ingreso) y el reporte de variación. La fecha de la cancelación no importa, así que ningún periodo sale negativo. Si un
+ * pedido sale un mes y se cancela ya en el siguiente, el costo del mes anterior baja, igual que ya baja su ingreso; el ISR
+ * estimado recalcula con eso sus «pagos provisionales previos» (Codex r3 #4, límite declarado en la promesa).
+ *
+ * Cada consulta suma SÓLO las salidas válidas, en una sola sentencia (una sola foto de la base). No hay «bruto − cancelado»
+ * entre dos lecturas: nunca se resta algo que no se sumó ni se pierde un centavo en la resta (Codex r3 #1 y #2). Sin
+ * cancelaciones da lo mismo que `computePeriodIssuedCostCents`.
+ *
+ * Sólo deja de contar lo que la cancelación DEVOLVIÓ: las salidas que ya existían cuando se canceló. Si el vale de venta se
+ * seguía aplicando y descontó algo después (carrera entre cancelar y aplicar, hz:7dc9092c:D3), eso no regresó al almacén y
+ * sigue siendo costo. El vale CANCELLATION comparte (venueId, sourceKind, sourceId) con el vale SALE que revirtió (llave
+ * única: a lo más uno por venta).
+ * ponytail: «ya existía al cancelar» se decide por hora (misma instancia, mismo reloj); una salida a medio guardar en ese
+ * instante queda del lado equivocado. Se vuelve exacto cuando la devolución tome la cerca del vale de venta (hz:7dc9092c:D3).
+ * ponytail: las piezas vienen una fila por movimiento, como el `findMany` de antes (mismo redondeo por movimiento); si un
+ * periodo llega a pesar, se suman en SQL.
+ */
+export async function computePeriodCogsCents(venueId: string, from: Date, to: Date): Promise<number> {
+  const [rm, inv] = await Promise.all([
+    prisma.$queryRaw<Array<{ total: Prisma.Decimal | null }>>`
+      SELECT SUM(rmm."costImpact") AS total
+        FROM "RawMaterialMovement" rmm
+       WHERE rmm."venueId" = ${venueId}
+         AND rmm.type = 'USAGE'
+         AND rmm."createdAt" >= ${utcTs(from)}
+         AND rmm."createdAt" <= ${utcTs(to)}
+         AND NOT (rmm.quantity < 0 AND EXISTS (
+               SELECT 1
+                 FROM "InventoryPostingLine" l
+                 JOIN "InventoryPosting" s ON s.id = l."postingId" AND s."effectKind" = 'SALE'
+                 JOIN "InventoryPosting" c
+                   ON c."venueId" = s."venueId" AND c."sourceKind" = s."sourceKind" AND c."sourceId" = s."sourceId" AND c."effectKind" = 'CANCELLATION'
+                WHERE l.id = rmm."postingLineId" AND rmm."createdAt" <= c."createdAt"))
+    `,
+    prisma.$queryRaw<PiezaVendida[]>`
+      SELECT im.quantity, im."unitCost"
+        FROM "InventoryMovement" im
+        JOIN "Inventory" i ON i.id = im."inventoryId"
+       WHERE i."venueId" = ${venueId}
+         AND im.type = 'SALE'
+         AND im."createdAt" >= ${utcTs(from)}
+         AND im."createdAt" <= ${utcTs(to)}
+         AND NOT (im.quantity < 0 AND EXISTS (
+               SELECT 1
+                 FROM "InventoryPostingLine" l
+                 JOIN "InventoryPosting" s ON s.id = l."postingId" AND s."effectKind" = 'SALE'
+                 JOIN "InventoryPosting" c
+                   ON c."venueId" = s."venueId" AND c."sourceKind" = s."sourceKind" AND c."sourceId" = s."sourceId" AND c."effectKind" = 'CANCELLATION'
+                WHERE l.id = im."postingLineId" AND im."createdAt" <= c."createdAt"))
+    `,
+  ])
+  return enCentavos(rm[0]?.total, inv)
 }
 
 /**
@@ -89,7 +161,8 @@ export async function generateCogsPolicyForVenue(venueId: string, period: string
   const toStr = `${period}-${String(lastDay).padStart(2, '0')}`
   const { from, to } = parseDbDateRange(`${period}-01`, toStr, tz)
 
-  const totalCogsCents = await computePeriodCogsCents(venueId, from, to)
+  // La póliza sale de lo que SALIÓ, no de la lectura sin cancelados (ver `computePeriodIssuedCostCents`).
+  const totalCogsCents = await computePeriodIssuedCostCents(venueId, from, to)
   if (totalCogsCents <= 0) return { posted: false, cogsCents: 0, reason: 'noCogs' }
 
   // Clave por TARGET acumulado del periodo: si ya se posteó COGS hasta este total exacto, no re-postea

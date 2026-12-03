@@ -1,5 +1,5 @@
 import prisma from '@/utils/prismaClient'
-import { getChartData } from '@/services/dashboard/generalStats.dashboard.service'
+import { getCategoryMixConDato, getChartData } from '@/services/dashboard/generalStats.dashboard.service'
 import { venueStartOfDay, venueEndOfDay } from '@/utils/datetime'
 
 /**
@@ -23,8 +23,17 @@ export async function getVenueChartData(
   chartType: string,
   range: { fromDate?: string; toDate?: string },
 ): Promise<unknown> {
+  return getChartData(venueId, chartType, await ventanaDelNegocio(venueId, range))
+}
+
+/** El mix por categoría en esa misma ventana, con el DATO de la categoría (`null` = ventas sin categoría) en vez de su etiqueta. */
+export async function getVenueCategoryMix(venueId: string, range: { fromDate?: string; toDate?: string }) {
+  return getCategoryMixConDato(venueId, await ventanaDelNegocio(venueId, range))
+}
+
+async function ventanaDelNegocio(venueId: string, range: { fromDate?: string; toDate?: string }) {
   const tz = (await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } }))?.timezone || 'America/Mexico_City'
   const fromDate = range.fromDate ? venueStartOfDay(tz, new Date(`${range.fromDate}T12:00:00`)).toISOString() : undefined
   const toDate = range.toDate ? venueEndOfDay(tz, new Date(`${range.toDate}T12:00:00`)).toISOString() : undefined
-  return getChartData(venueId, chartType, { fromDate, toDate })
+  return { fromDate, toDate }
 }

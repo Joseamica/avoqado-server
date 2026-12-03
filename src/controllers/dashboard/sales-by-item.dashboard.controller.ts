@@ -25,6 +25,8 @@ import prisma from '@/utils/prismaClient'
  * - groupBy: 'none' | 'category' | 'channel' | ... (optional, default: 'none')
  * - startHour: 'HH:mm' format (optional, e.g. '09:00')
  * - endHour: 'HH:mm' format (optional, e.g. '17:00')
+ * - includeReportAreas: 'true' para recibir el área de reportes de cada categoría (sólo con groupBy=category). Sólo lo manda
+ *   «Ventas por categoría»; si esa lectura falla, la respuesta trae `reportAreasUnavailable: true` y las ventas de siempre.
  *
  * @permission reports:read
  */
@@ -37,7 +39,19 @@ export async function salesByItemReport(req: Request, res: Response, next: NextF
     if (!venueId) {
       throw new BadRequestError('No venue context for the request')
     }
-    const { startDate, endDate, reportType, groupBy, startHour, endHour, categoryId, productId, channel, paymentMethod } = req.query
+    const {
+      startDate,
+      endDate,
+      reportType,
+      groupBy,
+      startHour,
+      endHour,
+      categoryId,
+      productId,
+      channel,
+      paymentMethod,
+      includeReportAreas,
+    } = req.query
 
     // Validate required params
     if (!startDate || typeof startDate !== 'string') {
@@ -77,6 +91,7 @@ export async function salesByItemReport(req: Request, res: Response, next: NextF
       productId: productId as string | undefined,
       channel: channel as string | undefined,
       paymentMethod: paymentMethod as string | undefined,
+      incluirAreaDeReportes: includeReportAreas === 'true',
     }
 
     const report = await getSalesByItem(venueId, filters)

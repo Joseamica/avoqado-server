@@ -6,6 +6,11 @@
  * línea, `priceChanges` en la respuesta, 409 `ORDER_PRICE_CHANGED` en línea cuando no se reconoce (nunca desde la cola) y
  * una fila `ORDER_PREVIOUS_PRICE_HONORED` en la misma transacción de la venta.
  */
+// D13: la revisión de los extras hace su propia consulta SQL; esta prueba cuenta las del historial de precios, así que se aparta.
+jest.mock('@/services/menus/extrasDeLaVenta', () => ({
+  ...jest.requireActual('@/services/menus/extrasDeLaVenta'),
+  faltasDeLosExtrasDeLaVenta: jest.fn().mockResolvedValue([]),
+}))
 jest.mock('@/services/venueSalesGuard', () => ({
   __esModule: true,
   assertVenueSalesEnabled: jest.fn(),

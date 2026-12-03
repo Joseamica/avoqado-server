@@ -413,6 +413,17 @@ describe('applySalePosting', () => {
     const first = await applySalePosting('post-1', 'staff-1')
     expect(first?.issues).toHaveLength(1)
     expect(finalStateCall()?.data).toMatchObject({ status: 'PARTIAL_FAILED' })
+    // El FAILED va cercado al reclamo (hz:a66e7173:D1): si la venta se canceló en medio (vale y renglón SKIPPED), un FAILED
+    // tardío no deja el renglón «por reintentar» bajo un vale que ya nadie toma. El renglón también debe seguir pendiente (Codex r3
+    // #5): Postgres relee el renglón ya SKIPPED al desbloquearse, pero el vale padre con la foto del inicio del UPDATE.
+    expect(prismaMock.inventoryPostingLine.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: 'line-2',
+        status: { in: ['PENDING', 'FAILED'] },
+        posting: expect.objectContaining({ id: 'post-1', status: 'APPLYING', updatedAt: expect.any(Date) }),
+      },
+      data: { status: 'FAILED', reason: 'deadlock' },
+    })
 
     // Reintento: la línea 1 ya está APPLIED; solo la 2 se re-aplica.
     jest.clearAllMocks()
@@ -523,9 +534,10 @@ describe('applySalePosting', () => {
     const result = await applySalePosting('post-1', 'staff-1')
 
     expect(deductInventoryMock).not.toHaveBeenCalled()
-    expect(prismaMock.inventoryPostingLine.update).toHaveBeenCalledWith(
+    // Cercado al reclamo (hz:a66e7173:D1): una venta cancelada en medio no lo pisa.
+    expect(prismaMock.inventoryPostingLine.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: 'line-1' },
+        where: { id: 'line-1', status: { in: ['PENDING', 'FAILED'] }, posting: expect.objectContaining({ status: 'APPLYING' }) },
         data: expect.objectContaining({ status: 'FAILED', reason: 'PARTIAL_EFFECTS_MANUAL_RECONCILE' }),
       }),
     )
@@ -651,7 +663,7 @@ describe('🔴 R12-2: aplicar el vale de VENTA no toca reservas', () => {
     await applySalePosting('post-v7', 'staff-1')
 
     expect(deductInventoryMock).not.toHaveBeenCalled()
-    expect(prismaMock.inventoryPostingLine.update).toHaveBeenCalledWith(
+    expect(prismaMock.inventoryPostingLine.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({ data: { status: 'FAILED', reason: 'PARTIAL_EFFECTS_MANUAL_RECONCILE' } }),
     )
     expect(prismaMock.areaTicketInventoryReservation.updateMany).not.toHaveBeenCalled()
@@ -805,7 +817,7 @@ describe('🍟 Extra ligado a un platillo del menú (encargo 27771e): el vale lo
     await applySalePosting('post-1', 'staff-1')
 
     expect(deductInventoryMock).not.toHaveBeenCalled()
-    expect(prismaMock.inventoryPostingLine.update).toHaveBeenCalledWith(
+    expect(prismaMock.inventoryPostingLine.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ status: 'FAILED', reason: 'PARTIAL_EFFECTS_MANUAL_RECONCILE' }) }),
     )
   })

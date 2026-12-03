@@ -34,7 +34,7 @@ import logger from '../../config/logger'
 import { AuthenticationError, ForbiddenError } from '../../errors/AppError'
 import { OPERATIONAL_VENUE_STATUSES, venueStatusMessage } from '../../lib/venueStatus.constants'
 import { ALTA_DEL_ASISTENTE, ALTA_SIN_TERMINAR, altaSinTerminar } from './altaSinTerminar'
-import { createSession, revokeSession } from '@/services/auth/session.service'
+import { createSession, MOTIVO_RELEVO, revokeSession, tomarCandadoDelAparato } from '@/services/auth/session.service'
 import { invalidateSession } from '@/services/auth/sessionCache'
 import socketManager from '@/communication/sockets/managers/socketManager'
 import { issueGrant } from '@/services/auth/refreshGrant.service'
@@ -112,7 +112,8 @@ export async function validarSesionDelAparato(p: {
   //
   // ⚠️ «De ESTE venue» vale para una sesión que entró por PIN, que está anclada a su sucursal (la renovación
   // tampoco la deja cambiarse). Una sesión de contraseña (o passkey, o Google) SÍ puede cambiarse de sucursal al
-  // renovar, y su fila se queda anotada donde nació a propósito («sacar esta tablet» la busca ahí). Exigirle a ésa
+  // renovar; su fila se queda donde nació a propósito y anota en `venuesConLlave` a dónde se cambió (D13: «sacar esta
+  // tablet» la encuentra en las dos sucursales). Exigirle a ésa
   // la sucursal de entrada dejaba a un dueño con varias sucursales sin poder «Cambiar usuario» en la que se cambió
   // (decía «PIN incorrecto» con el PIN correcto, 30-nov). La ruta ya exige que quien llama pertenezca a ESTE venue
   // (`requireVenueMembership`), así que relevar aquí es lo mismo que ya podía hacer renovando.
@@ -235,31 +236,39 @@ export async function switchUserByPin(params: SwitchUserParams) {
   // 🔑 Y va DESPUÉS de validar el PIN, no antes: reclamar primero convertiría cada dedazo del
   // pinpad en un cierre de sesión, y el cajero acabaría buscando su contraseña a media fila.
   //
-  // ⚠️ Coste declarado de este orden: si `createSession` falla justo después del reclamo, la
-  // saliente queda cerrada y no nace la entrante — hay que volver a entrar con contraseña. Es la
-  // mitad correcta del dilema: una sesión huérfana se recupera con un login, dos sesiones válidas
-  // a la vez no se recuperan de nada.
-  const reclamada = await revokeSession(sesionActualId, 'switch_user')
-  if (reclamada === 0) {
-    logger.warn(`🔐 [SWITCH-USER] Relevo perdido: otra petición ya tomó esta sesión | venue=${venueId}`)
-    throw new AuthenticationError(ERROR_GENERICO)
-  }
+  //
+  // hz:4e87da3e:D6: reclamar y crear van en UNA transacción con el candado del aparato (el mismo de «Sacar aparato»). Antes, si
+  // el DUEÑO sacaba el aparato justo entre las dos, no encontraba nada vivo y la sesión de quien entraba nacía viva. Ahora uno
+  // espera al otro: o «Sacar aparato» cierra antes a quien sale (y el reclamo pierde) o cierra después a quien entró. De paso, si
+  // crear falla, el reclamo se deshace y quien estaba sigue adentro.
+  const session = await prisma.$transaction(async tx => {
+    if (aparato) await tomarCandadoDelAparato(tx, aparato)
+    const reclamada = await revokeSession(sesionActualId, MOTIVO_RELEVO, tx)
+    if (reclamada === 0) {
+      logger.warn(`🔐 [SWITCH-USER] Relevo perdido: otra petición ya tomó esta sesión | venue=${venueId}`)
+      throw new AuthenticationError(ERROR_GENERICO)
+    }
 
-  // La sesión entrante cuelga de la saliente (`parentSessionId`): así la bitácora puede
-  // reconstruir la cadena de relevos de un aparato durante un turno.
-  const session = await createSession({
-    staffId: staffVenue.staffId,
-    venueId,
-    authMethod: AuthMethod.PIN,
-    parentSessionId: sesionActualId,
-    deviceId: aparato,
+    // La sesión entrante cuelga de la saliente (`parentSessionId`): así la bitácora puede
+    // reconstruir la cadena de relevos de un aparato durante un turno.
+    return createSession(
+      {
+        staffId: staffVenue.staffId,
+        venueId,
+        authMethod: AuthMethod.PIN,
+        parentSessionId: sesionActualId,
+        deviceId: aparato,
+      },
+      tx,
+    )
   })
 
   // 🔴 Invalidar la caché NO es opcional, y esto se encontró EN VIVO: revocar escribe en la base,
   // pero el middleware pregunta a una caché de 60 s (`isSessionAliveCached`). Sin esta línea el
   // token del anterior seguía devolviendo 200 durante un minuto entero después del relevo — en un
   // mostrador, tiempo de sobra para justo lo que esta feature viene a cerrar.
-  await invalidateSession(sesionActualId)
+  // hz:5e806e4b:D7: con su motivo: las consultas tardías de quien salió oyen «fue un relevo» (`SESSION_SWITCHED_USER`).
+  await invalidateSession(sesionActualId, MOTIVO_RELEVO)
 
   // 🔴 Y el socket. Revocar corta el acceso HTTP, pero una conexión ya abierta vive aparte: sin
   // esto el aparato sigue recibiendo eventos en tiempo real bajo la identidad de quien acaba de

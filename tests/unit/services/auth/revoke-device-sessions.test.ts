@@ -19,17 +19,24 @@ describe('revokeSessionsForDevice', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     mockPrisma.session = {
-      findMany: jest.fn().mockResolvedValue([{ id: 'sess_a' }, { id: 'sess_b' }]),
-      updateMany: jest.fn().mockResolvedValue({ count: 2 }),
+      findMany: jest.fn(),
+      updateManyAndReturn: jest.fn().mockResolvedValue([{ id: 'sess_a' }, { id: 'sess_b' }]),
     }
+    mockPrisma.$queryRaw = jest.fn().mockResolvedValue([])
+    mockPrisma.$transaction = jest.fn((trabajo: any) => trabajo(mockPrisma))
   })
 
-  it('cierra sólo las sesiones VIVAS de ESE aparato en ESE negocio', async () => {
+  it('cierra sólo las sesiones VIVAS de ESE aparato que nacieron en ESE negocio o recibieron llave de él', async () => {
     await revokeSessionsForDevice({ venueId: 'v1', deviceId: 'tablet-caja', reason: 'device_removed' })
 
-    expect(mockPrisma.session.updateMany).toHaveBeenCalledWith(
+    expect(mockPrisma.session.updateManyAndReturn).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: expect.objectContaining({ venueId: 'v1', deviceId: 'tablet-caja', revokedAt: null }),
+        where: {
+          deviceId: 'tablet-caja',
+          revokedAt: null,
+          OR: [{ venueId: 'v1' }, { venuesConLlave: { has: 'v1' } }],
+        },
+        select: { id: true },
       }),
     )
   })
@@ -40,15 +47,55 @@ describe('revokeSessionsForDevice', () => {
     // cobrando un minuto es exactamente lo que no puede pasar.
     await revokeSessionsForDevice({ venueId: 'v1', deviceId: 'tablet-caja', reason: 'device_removed' })
 
-    expect(invalidateSession).toHaveBeenCalledWith('sess_a')
-    expect(invalidateSession).toHaveBeenCalledWith('sess_b')
+    expect(invalidateSession).toHaveBeenCalledWith('sess_a', 'device_removed')
+    expect(invalidateSession).toHaveBeenCalledWith('sess_b', 'device_removed')
+  })
+
+  it('🔴 hz:5e806e4b:D7 · publica SÓLO lo que cerró ESTA llamada: una sesión que cerró un relevo no cambia de motivo', async () => {
+    // El caso: el DUEÑO toca «Sacar aparato» justo cuando la CAJERA B releva a la CAJERA A. El relevo
+    // cierra A con «switch_user»; el UPDATE de «Sacar aparato» ya no la alcanza (revokedAt no es null).
+    // Si aun así se publicara A con «device_removed», la caché dejaría de decir «fue un relevo» y la
+    // tablet sacaría a B a «Iniciar sesión». Lo que se publica son las filas que devolvió ESTE UPDATE.
+    mockPrisma.session.updateManyAndReturn.mockResolvedValue([{ id: 'sess_b' }])
+
+    await revokeSessionsForDevice({ venueId: 'v1', deviceId: 'tablet-caja', reason: 'device_removed' })
+
+    expect(invalidateSession).toHaveBeenCalledTimes(1)
+    expect(invalidateSession).toHaveBeenCalledWith('sess_b', 'device_removed')
+  })
+
+  it('🔴 Codex código r1 #1 · no hay una segunda lectura que pueda fallar DESPUÉS del cierre y dejar la llave viva en la caché', async () => {
+    // Antes: UPDATE y luego un findMany de lo cerrado. Si esa lectura fallaba, el cierre ya estaba guardado, la caché
+    // seguía diciendo «viva» hasta 60 s y el reintento contestaba 0 sin arreglarla. Ahora los ids salen del MISMO UPDATE.
+    mockPrisma.session.findMany.mockRejectedValue(new Error('se cayó la base'))
+
+    const n = await revokeSessionsForDevice({ venueId: 'v1', deviceId: 'tablet-caja', reason: 'device_removed' })
+
+    expect(n).toBe(2)
+    expect(mockPrisma.session.findMany).not.toHaveBeenCalled()
+    expect(invalidateSession).toHaveBeenCalledWith('sess_a', 'device_removed')
+    expect(invalidateSession).toHaveBeenCalledWith('sess_b', 'device_removed')
+  })
+
+  it('🔴 hz:4e87da3e:D6 · cierra con el candado del aparato tomado ANTES, el mismo que toma el relevo por PIN', async () => {
+    // El caso: la CAJERA B teclea su PIN → el relevo cierra a A → ⚠️ justo ahí el DUEÑO toca «Sacar aparato» → sin candado no
+    // encontraba nada vivo y la sesión de B nacía viva. Con el candado, uno espera al otro.
+    await revokeSessionsForDevice({ venueId: 'v1', deviceId: 'tablet-caja', reason: 'device_removed' })
+
+    expect(mockPrisma.$transaction).toHaveBeenCalledTimes(1)
+    const candado = mockPrisma.$queryRaw.mock.calls[0]
+    expect(candado[0].join('?')).toContain('pg_advisory_xact_lock')
+    expect(candado).toContain('sesiones-del-aparato:tablet-caja')
+    expect(mockPrisma.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      mockPrisma.session.updateManyAndReturn.mock.invocationCallOrder[0],
+    )
   })
 
   it('🔴 un aparato sin id NO revoca nada — nunca alcanza a las sesiones sin aparato', async () => {
     const n = await revokeSessionsForDevice({ venueId: 'v1', deviceId: '', reason: 'device_removed' })
 
     expect(n).toBe(0)
-    expect(mockPrisma.session.updateMany).not.toHaveBeenCalled()
+    expect(mockPrisma.session.updateManyAndReturn).not.toHaveBeenCalled()
   })
 
   it('devuelve cuántas cerró, para poder decírselo al dueño', async () => {
@@ -58,8 +105,7 @@ describe('revokeSessionsForDevice', () => {
   })
 
   it('un aparato sin sesiones abiertas no es un error: cierra cero', async () => {
-    mockPrisma.session.findMany.mockResolvedValue([])
-    mockPrisma.session.updateMany.mockResolvedValue({ count: 0 })
+    mockPrisma.session.updateManyAndReturn.mockResolvedValue([])
 
     const n = await revokeSessionsForDevice({ venueId: 'v1', deviceId: 'tablet-fria', reason: 'device_removed' })
 

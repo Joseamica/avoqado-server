@@ -283,6 +283,7 @@ describe('terminar el alta reemite la sesión con la sucursal real', () => {
 
   it('si cerró sus sesiones después de emitirse el token del alta, se cierra la sesión nueva y no hay cookie (Codex r1)', async () => {
     corteEn(new Date(EMITIDO + 60_000)) // «cerrar todas mis sesiones» un minuto después
+    ;(revokeSession as jest.Mock).mockResolvedValue(1) // esta llamada es la que cierra la fila
 
     const res = buildRes()
     const next = jest.fn()
@@ -292,7 +293,19 @@ describe('terminar el alta reemite la sesión con la sucursal real', () => {
     expect(res.status).toHaveBeenCalledWith(201) // el alta termina igual
     expect(res.cookie).not.toHaveBeenCalled()
     expect(revokeSession).toHaveBeenCalledWith('ses_nueva', 'sessions_revoked_during_onboarding')
-    expect(invalidateSession).toHaveBeenCalledWith('ses_nueva')
+    expect(invalidateSession).toHaveBeenCalledWith('ses_nueva', 'sessions_revoked_during_onboarding')
+  })
+
+  it('hz:5e806e4b:D7 · si el corte ya la había cerrado (0 filas), no publica una lápida con otro motivo', async () => {
+    corteEn(new Date(EMITIDO + 60_000))
+    ;(revokeSession as jest.Mock).mockResolvedValue(0) // el corte («cerrar todas») ya la cerró y ya publicó la suya
+
+    const res = buildRes()
+    await completeV2Onboarding(buildReq() as Request, res as unknown as Response, jest.fn() as NextFunction)
+
+    expect(res.status).toHaveBeenCalledWith(201)
+    expect(res.cookie).not.toHaveBeenCalled()
+    expect(invalidateSession).not.toHaveBeenCalled()
   })
 
   it('el corte que cae MIENTRAS se crea la sesión nueva también la cierra: se revisa después, no antes (Codex r2)', async () => {
