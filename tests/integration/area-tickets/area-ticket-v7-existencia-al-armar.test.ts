@@ -311,10 +311,10 @@ describe('Vales V7 — D5: la existencia de lo suelto se revisa al armar la vent
     }
   })
 
-  it('🔴 Codex r2 #1/#4: el apartado del propio vale que perdió su respaldo (lote retenido) ⇒ el rechazo de la liquidación al armar', async () => {
-    // Tras la prueba de lotes: el queso tiene 100 g en existencia y 0 g en lotes. Llegan 50 g; el vale aparta 100 g (al emitir sólo se
-    // mira la existencia). La liquidación consumiría ese apartado de los lotes y no alcanza: «Los lotes FIFO no cubren la reserva del
-    // vale.». Antes eso salía DESPUÉS de cobrar; ahora sale al armar, sin sueltos de por medio.
+  it('🔴 D14 (antes Codex r2 #1/#4): el apartado del propio vale sin lotes que lo cubran ⇒ se arma, se cobra y lo que falta sale sin lote', async () => {
+    // Llegan 50 g en lotes y el vale aparta 100 g (al emitir sólo se mira la existencia). Antes de D14 la liquidación rechazaba («Los
+    // lotes FIFO no cubren la reserva del vale.») y el freno lo adelantaba al armar. Desde D14 una venta cobrada resta aunque los lotes
+    // no alcancen (Codex D14 r4 #2): se arma sin rechazo, los lotes quedan en cero y los 50 g que faltan salen sin lote.
     await createStockBatch(venueId, quesoId, { quantity: 50, unit: Unit.GRAM, costPerUnit: 0.05, receivedDate: new Date() })
     const vale = await issueAreaTicket(venueId, {
       idempotencyKey: `respaldo-vale-${suffix}`,
@@ -332,29 +332,25 @@ describe('Vales V7 — D5: la existencia de lo suelto se revisa al armar la vent
       deviceUid: checkoutDeviceUid,
       staffId,
     })
-    const armarSinSueltos = () =>
-      materializeAreaTicketCheckout(venueId, caja.id, {
-        idempotencyKey: `respaldo-armar-${suffix}`,
-        deviceUid: checkoutDeviceUid,
-        staffId,
-        source: 'AVOQADO_ANDROID',
-      })
-
-    await expect(armarSinSueltos()).rejects.toMatchObject({
-      statusCode: 409,
-      code: 'AREA_TICKET_INVENTORY_FINALIZATION_FAILED',
-      message: 'Los lotes FIFO no cubren la reserva del vale.',
+    const armada = await materializeAreaTicketCheckout(venueId, caja.id, {
+      idempotencyKey: `respaldo-armar-${suffix}`,
+      deviceUid: checkoutDeviceUid,
+      staffId,
+      source: 'AVOQADO_ANDROID',
     })
-    expect(await prisma.areaTicketCheckoutSession.findUniqueOrThrow({ where: { id: caja.id }, select: { orderId: true } })).toEqual({
-      orderId: null,
-    })
-
-    await createStockBatch(venueId, quesoId, { quantity: 50, unit: Unit.GRAM, costPerUnit: 0.05, receivedDate: new Date() })
-    const armada = await armarSinSueltos()
+    const antes = (await prisma.rawMaterial.findUniqueOrThrow({ where: { id: quesoId } })).currentStock
     const pago = await payCashOrder(venueId, armada.order!.id, { amount: 4000, tip: 0, staffId, idempotencyKey: `respaldo-pago-${suffix}` })
     expect(pago.status).toBe('COMPLETED')
     expect((await prisma.areaTicketInventoryReservation.findFirstOrThrow({ where: { areaTicketId: vale.id } })).status).toBe(
       AreaTicketInventoryReservationStatus.CONSUMED,
+    )
+    const lotes = await prisma.stockBatch.aggregate({
+      where: { venueId, rawMaterialId: quesoId },
+      _sum: { remainingQuantity: true },
+    })
+    expect(new Prisma.Decimal(lotes._sum.remainingQuantity ?? 0).toFixed(3)).toBe('0.000')
+    expect((await prisma.rawMaterial.findUniqueOrThrow({ where: { id: quesoId } })).currentStock.toFixed(3)).toBe(
+      new Prisma.Decimal(antes).sub(100).toFixed(3),
     )
   })
 
