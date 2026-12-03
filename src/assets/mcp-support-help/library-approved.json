@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-03T06:47:50.102Z",
-  "approvedHash": "2557455c6806be2692092acfe7ba1a2ae073d494e4326aedbdffad0ad01baebc",
+  "approvedAt": "2026-12-03T08:09:13.946Z",
+  "approvedHash": "7374f1cb7d810c2a2ea9c3bc908e614d4a59e1b6972aa0155d58a3d5b79e9fd3",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -266,7 +266,7 @@
       "requiredPermissions": []
     },
     "android/personal/cambiar-de-usuario": {
-      "sha256": "18f31fab17d3f205b28b5bd573f945a981149b10515fba7d7eb07210bbce272e",
+      "sha256": "0100732f1fea7288d302484ce5e30da1da04d4e3258454227060ce6aa712f2c7",
       "requiredPermissions": []
     },
     "android/personal/checar-en-el-kiosco": {
@@ -1617,7 +1617,7 @@
       "requiredPermissions": []
     },
     "windows/personal/cambiar-de-usuario": {
-      "sha256": "9c70bad55e5bc23ce8902625c09d6edf7222c870211d7b54c5385791e33c177e",
+      "sha256": "0b59adffc46e42843d957635a833d53287752525637849439ac5c807ef30a634",
       "requiredPermissions": []
     },
     "windows/personal/checar-en-el-kiosco": {
