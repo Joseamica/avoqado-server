@@ -8336,7 +8336,7 @@
       },
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "3893bbad715343fb3df493a96b9b59b944abf052"
+        "sourceRef": "0b9ff4c1bbbfb4d2e132d984588cc12d464c235c"
       },
       {
         "pagina": "dashboard/reportes/ver-cuando-cae-el-dinero",
@@ -8448,7 +8448,7 @@
       },
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "3893bbad715343fb3df493a96b9b59b944abf052"
+        "sourceRef": "0b9ff4c1bbbfb4d2e132d984588cc12d464c235c"
       },
       {
         "pagina": "dashboard/reportes/ver-reembolsos",
@@ -8538,7 +8538,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/generalStats.dashboard.service.ts": [
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "3893bbad715343fb3df493a96b9b59b944abf052"
+        "sourceRef": "0b9ff4c1bbbfb4d2e132d984588cc12d464c235c"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/loyalty.dashboard.service.ts": [
@@ -8644,7 +8644,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/sales-summary.dashboard.service.ts": [
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "3893bbad715343fb3df493a96b9b59b944abf052"
+        "sourceRef": "0b9ff4c1bbbfb4d2e132d984588cc12d464c235c"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/salesSummaryCanales.ts": [
@@ -8656,7 +8656,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/salesSummaryPoblacion.ts": [
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "3893bbad715343fb3df493a96b9b59b944abf052"
+        "sourceRef": "0b9ff4c1bbbfb4d2e132d984588cc12d464c235c"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/seatReconciliation.service.ts": [
@@ -9054,7 +9054,7 @@
       },
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "3893bbad715343fb3df493a96b9b59b944abf052"
+        "sourceRef": "0b9ff4c1bbbfb4d2e132d984588cc12d464c235c"
       },
       {
         "pagina": "dashboard/reportes/ver-cuando-cae-el-dinero",
@@ -9204,7 +9204,7 @@
     "avoqado-web-dashboard:src/hooks/useDashboardData.ts": [
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "3893bbad715343fb3df493a96b9b59b944abf052"
+        "sourceRef": "0b9ff4c1bbbfb4d2e132d984588cc12d464c235c"
       }
     ],
     "avoqado-web-dashboard:src/lib/inventoryWaste.ts": [
@@ -9368,7 +9368,7 @@
     "avoqado-web-dashboard:src/locales/es/home.json": [
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "3893bbad715343fb3df493a96b9b59b944abf052"
+        "sourceRef": "0b9ff4c1bbbfb4d2e132d984588cc12d464c235c"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/inventory.json": [
@@ -9506,7 +9506,7 @@
       },
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "3893bbad715343fb3df493a96b9b59b944abf052"
+        "sourceRef": "0b9ff4c1bbbfb4d2e132d984588cc12d464c235c"
       },
       {
         "pagina": "dashboard/reportes/ver-cuando-cae-el-dinero",
@@ -9708,7 +9708,7 @@
       },
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "3893bbad715343fb3df493a96b9b59b944abf052"
+        "sourceRef": "0b9ff4c1bbbfb4d2e132d984588cc12d464c235c"
       },
       {
         "pagina": "dashboard/reportes/ver-cuando-cae-el-dinero",
@@ -9966,7 +9966,7 @@
     "avoqado-web-dashboard:src/pages/Home.tsx": [
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "3893bbad715343fb3df493a96b9b59b944abf052"
+        "sourceRef": "0b9ff4c1bbbfb4d2e132d984588cc12d464c235c"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/InventoryHistory.tsx": [
@@ -10330,7 +10330,7 @@
       },
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "3893bbad715343fb3df493a96b9b59b944abf052"
+        "sourceRef": "0b9ff4c1bbbfb4d2e132d984588cc12d464c235c"
       },
       {
         "pagina": "dashboard/reportes/ver-ventas-por-canal",
@@ -10764,7 +10764,7 @@
       },
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "3893bbad715343fb3df493a96b9b59b944abf052"
+        "sourceRef": "0b9ff4c1bbbfb4d2e132d984588cc12d464c235c"
       },
       {
         "pagina": "dashboard/reportes/ver-cuando-cae-el-dinero",
@@ -10855,6 +10855,12 @@
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
         "sourceRef": "d883562edd583becbc3b9e0b4d800e6717d0a0d2"
+      }
+    ],
+    "avoqado-web-dashboard:src/utils/dashboard-comparison.ts": [
+      {
+        "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
+        "sourceRef": "0b9ff4c1bbbfb4d2e132d984588cc12d464c235c"
       }
     ],
     "avoqado-web-dashboard:src/utils/datetime.ts": [

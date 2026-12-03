@@ -12,7 +12,7 @@
  *    la Parte C): rechaza un token SIN `sid` SIEMPRE, desde el día 1 de la fase 1, sin
  *    importar la bandera ni la fecha.
  *  - El corte es sobre la AUSENCIA de `sid`, nunca sobre la fecha por sí sola: un token
- *    CON `sid` sigue su propio ciclo de vida (`isSessionAliveCached`), haya pasado o no
+ *    CON `sid` sigue su propio ciclo de vida (`estadoDeSesionCached`), haya pasado o no
  *    la fecha de corte.
  *
  * Mismo patrón de mocking que los archivos hermanos de este directorio
@@ -43,7 +43,7 @@ jest.mock('@/utils/tokenRevocation', () => ({
 }))
 
 jest.mock('@/services/auth/sessionCache', () => ({
-  isSessionAliveCached: jest.fn(),
+  estadoDeSesionCached: jest.fn(),
 }))
 
 jest.mock('@/services/liveDemo.service', () => ({
@@ -97,7 +97,7 @@ describe('corte de tokens legacy', () => {
 
     await authenticateTokenMiddleware(mockReq as Request, mockRes as Response, mockNext)
 
-    expect(sessionCache.isSessionAliveCached).not.toHaveBeenCalled()
+    expect(sessionCache.estadoDeSesionCached).not.toHaveBeenCalled()
     expect(mockNext).toHaveBeenCalledWith()
     expect((mockReq as any).authContext).toMatchObject({ userId: 'st1' })
   })
@@ -133,7 +133,7 @@ describe('corte de tokens legacy', () => {
     expect(mockNext).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 401, code: 'LEGACY_TOKEN_RETIRED' }))
     expect((mockReq as any).authContext).toBeUndefined()
     // Tampoco se coló por la rama de sesiones: nunca tuvo sid que consultar.
-    expect(sessionCache.isSessionAliveCached).not.toHaveBeenCalled()
+    expect(sessionCache.estadoDeSesionCached).not.toHaveBeenCalled()
   })
 
   it('la bandera manual en fase 4 rechaza igual, sin esperar la fecha de corte', async () => {
@@ -149,11 +149,11 @@ describe('corte de tokens legacy', () => {
     // El corte es sobre la AUSENCIA de sid, no sobre la fecha por si sola.
     process.env[ENV_CUTOFF] = '2020-01-01T00:00:00.000Z' // ya "pasó" para cualquier corrida real
     ;(jwt.verify as jest.Mock).mockReturnValue({ sub: 'st1', venueId: 'v1', role: 'CASHIER', sid: 's1', v: 1 })
-    ;(sessionCache.isSessionAliveCached as jest.Mock).mockResolvedValue(true)
+    ;(sessionCache.estadoDeSesionCached as jest.Mock).mockResolvedValue({ viva: true, motivo: null })
 
     await authenticateTokenMiddleware(mockReq as Request, mockRes as Response, mockNext)
 
-    expect(sessionCache.isSessionAliveCached).toHaveBeenCalledWith('s1')
+    expect(sessionCache.estadoDeSesionCached).toHaveBeenCalledWith('s1')
     expect(mockNext).toHaveBeenCalledWith()
     expect((mockReq as any).authContext).toMatchObject({ userId: 'st1' })
   })
