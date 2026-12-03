@@ -16,7 +16,7 @@ import {
 } from '@/services/dashboard/loyalty.dashboard.service'
 import { getCardDesign, saveCardDesign } from '@/services/wallet/cardDesign.service'
 import { adjustStamps, contarVersionDeCartilla, getStampCardStatus } from '@/services/wallet/stampLedger.service'
-import { piezaDelPremioEnTx, redeemStampReward } from '@/services/wallet/redeemStampReward.service'
+import { redeemStampReward, vistaPreviaDelCanjeEnTx } from '@/services/wallet/redeemStampReward.service'
 import { OFERTA_DE_CANJE_CAMBIO, previaDelCanjeEnCuenta, redeemPointsToOrder } from '@/services/mobile/loyalty.mobile.service'
 import { planGateMessage } from '../planGate'
 
@@ -894,9 +894,17 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
       orderId: z.string().describe('The open bill to apply the reward to'),
       rewardId: z.string().describe('The earned reward to claim (see stamp_card_status)'),
       confirm: z.boolean().optional().describe('Must be true to actually apply it; without it you get a preview'),
+      expectedDiscount: z
+        .number()
+        .finite()
+        .nonnegative()
+        .optional()
+        .describe(
+          "With confirm:true, the preview's expectedDiscount (pesos): the reward is applied only if it still takes off exactly that; if the bill changed, nothing is applied and it says the new amount",
+        ),
     },
-    async ({ venueId, orderId, rewardId, confirm }) => {
-      const where = guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
+    async ({ venueId, orderId, rewardId, confirm, expectedDiscount }) => {
+      guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
       guard.requirePermission('loyalty:redeem', venueId) // 🔴 dinero: permiso propio, no `loyalty:update`
       const planGate = await planGateMessage(venueId, 'LOYALTY_PROGRAM', 'El programa de lealtad')
       if (planGate) return text({ ok: false, planRequired: true, error: planGate })
@@ -904,44 +912,26 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
       if (!confirm) {
         // 🔴 Vista previa obligatoria: esto REGALA producto. Un id equivocado
         // interpretado de una petición vaga sale del inventario de alguien.
-        const premio = await prisma.stampReward.findFirst({
-          where: { id: rewardId, ...where },
-          select: { rewardLabel: true, status: true, expiresAt: true, rewardType: true, rewardValue: true },
-        })
-        if (!premio) return text({ ok: false, error: 'Ese premio no existe en este negocio.' })
-
-        const cuenta = await prisma.order.findFirst({
-          where: { id: orderId, ...where },
-          select: { orderNumber: true, total: true, paymentStatus: true },
-        })
-        if (!cuenta) return text({ ok: false, error: 'Esa cuenta no existe en este negocio.' })
-
-        const total = Number(cuenta.total)
+        // Codex código r1 · H6: lo que hará el canje, con su MISMO cálculo, tope y guardas (sólo leyendo). Si el canje lo rechazaría,
+        // `ok:false` con su texto: nunca se ofrece confirmar. Sólo el descuento: «la cuenta pasaría a $Y» mentía con cargos en %.
+        const vista = await vistaPreviaDelCanjeEnTx(prisma, venueId, orderId, rewardId)
+        if (!vista.ok) return text({ ok: false, error: vista.error })
+        const { reward: premio, discountAmount } = vista
         const pesos = (n: number) => `$${n.toFixed(2)}`
-        // 🔴 Dónde cae el premio, con la MISMA cuenta que hará el canje (sólo leyendo): un producto gratis va a su pieza; si la cuenta no la
-        // trae, no se ofrece confirmar (el canje la rechazaría) y se dice qué agregar. % y monto fijo son de la cuenta entera.
-        let lands: { item: string; discount: number } | { wholeBill: true; type: string; value: number | null }
+        let lands: { item: string; discount: number } | { wholeBill: true; type: string; value: number | null; discount: number }
         let queHara: string
-        if (premio.rewardType === 'FREE_PRODUCT') {
-          const pieza = await piezaDelPremioEnTx(prisma, venueId, orderId, rewardId)
-          if (pieza.faltante) return text({ ok: false, error: pieza.faltante })
-          if (!pieza.renglonId || pieza.monto === undefined) {
-            return text({
-              ok: false,
-              error: 'Esta cuenta no tiene nada sobre lo que aplicar el premio (o el premio no se puede leer; avisa a soporte).',
-            })
-          }
-          const renglon = await prisma.orderItem.findFirst({ where: { id: pieza.renglonId, orderId }, select: { productName: true } })
+        if (vista.renglonPremiadoId) {
+          const renglon = await prisma.orderItem.findFirst({
+            where: { id: vista.renglonPremiadoId, orderId },
+            select: { productName: true },
+          })
           const item = renglon?.productName ?? '(artículo de la cuenta)'
-          lands = { item, discount: pieza.monto }
-          queHara = `regalará "${item}" (-${pesos(pieza.monto)}): la cuenta pasaría de ${pesos(total)} a ${pesos(Math.max(0, total - pieza.monto))}`
+          lands = { item, discount: discountAmount }
+          queHara = `regalará "${item}": descontará ${pesos(discountAmount)}`
         } else {
           const valor = premio.rewardValue == null ? null : Number(premio.rewardValue)
-          lands = { wholeBill: true, type: premio.rewardType, value: valor }
-          queHara =
-            premio.rewardType === 'PERCENTAGE'
-              ? `descontará ${valor ?? 0}% de la cuenta (hoy va en ${pesos(total)})`
-              : `descontará ${pesos(valor ?? 0)} de la cuenta (hoy va en ${pesos(total)})`
+          lands = { wholeBill: true, type: premio.rewardType, value: valor, discount: discountAmount }
+          queHara = `descontará ${pesos(discountAmount)} de la cuenta`
         }
 
         return text({
@@ -949,16 +939,21 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
           requiresConfirmation: true,
           reward: premio.rewardLabel,
           rewardStatus: premio.status,
-          order: { number: cuenta.orderNumber, total, paymentStatus: cuenta.paymentStatus },
+          order: { number: vista.order.orderNumber, total: Number(vista.order.total), paymentStatus: vista.order.paymentStatus },
           lands,
+          // Se ata a la confirmación (`catalog.ts`): el canje exige este monto; si la cuenta cambió entre los dos pasos, no se aplica.
+          expectedDiscount: discountAmount,
           message:
-            `Vas a aplicar "${premio.rewardLabel}" a la cuenta ${cuenta.orderNumber}: ${queHara}.\n` +
+            `Vas a aplicar "${premio.rewardLabel}" a la cuenta ${vista.order.orderNumber}: ${queHara}.\n` +
             'El premio se quema y no se puede volver a usar. Confirma con el operador; luego vuelve a llamar con confirm:true.',
         })
       }
 
       try {
-        const r = await redeemStampReward(venueId, orderId, rewardId, { staffId: scope.staffId })
+        const r = await redeemStampReward(venueId, orderId, rewardId, {
+          staffId: scope.staffId,
+          ...(expectedDiscount !== undefined ? { descuentoEsperado: expectedDiscount } : {}),
+        })
         // El servicio ya escribe su propio ActivityLog; esto deja además el rastro
         // de que la acción vino del MCP y no del mostrador.
         await auditMcpWrite(scope, {
@@ -970,7 +965,9 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
         })
         return text({ ok: true, applied: r.rewardLabel, discountAmount: r.discountAmount })
       } catch (err) {
-        return text({ ok: false, error: (err as Error).message })
+        // H6: la cuenta cambió entre la vista previa y la confirmación: no se aplicó; el texto ya dice el monto nuevo.
+        const code = (err as { code?: string }).code
+        return text({ ok: false, ...(code === 'STAMP_REWARD_AMOUNT_CHANGED' ? { code } : {}), error: (err as Error).message })
       }
     },
   )

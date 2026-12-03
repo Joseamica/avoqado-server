@@ -1,7 +1,7 @@
 import { bloquearCuentaParaEditar } from '../shared/cuentaCancelada'
 import cuid from 'cuid'
 import { Prisma, StampRewardStatus, StampRewardType, type StampReward } from '@prisma/client'
-import { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
+import AppError, { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
 import { withDeadlockRetry, type TxConReintento } from '../../utils/serializableRetry'
 import { recalculateOrderTotals } from '../mobile/comp-item.mobile.service'
 import { logAction } from '../dashboard/activity-log.service'
@@ -175,59 +175,22 @@ export async function canjearPremioEnTx(
   })
 
   if (!order) throw new NotFoundError('Orden no encontrada')
-  // 🔴 LEALTAD (hz:a8104ac8:D1, Codex r1 #2): anular una venta le devuelve al cliente su premio; repetir la creación de esa venta
-  // (misma `externalId`) no puede volver a quemarlo. Una venta anulada es final (founder 3-oct, «como Square y Toast»).
-  if (order.status === 'CANCELLED' || order.status === 'DELETED') {
-    throw new BadRequestError('Esta venta está cancelada: el premio no se aplica.')
-  }
+  rechazarSiCuentaCancelada(order)
   // R11 (Codex r5): la cabecera de una importada manda y sus renglones traen el IVA dentro y por pieza; rearmarla aquí cobraría
   // el IVA dos veces (P12). Esos cambios se hacen en el POS externo.
   rechazarSiEsImportada(order)
   await rechazarSiEsCuentaDeTarjetas(tx, orderId, 'premios de sellos')
-  // 🔴 El dinero ya entró: meter un descuento después deja el cobro y la cuenta
-  // discrepando, y el corte no cuadra al cerrar el turno.
-  if (order.paymentStatus === 'PAID' || order.paymentStatus === 'PARTIAL') {
-    throw new BadRequestError('No se puede aplicar un premio a una cuenta ya pagada.')
-  }
-  if (!order.customerId) {
-    throw new BadRequestError('La cuenta debe estar vinculada al cliente dueño del premio.')
-  }
-  const customerId = order.customerId
+  const customerId = clienteDeLaCuentaParaPremio(order)
 
   // 🔴 Filtrado por venue: sin eso, el premio de una sucursal bajaría la cuenta de
   // otra. Un premio ajeno simplemente no existe para este negocio.
   const reward = await tx.stampReward.findFirst({ where: { id: rewardId, venueId, customerId } })
-  if (!reward) throw new NotFoundError('Premio no encontrado')
-
-  // Aviso claro para el caso normal; la garantía de verdad contra el doble canje es
-  // el UPDATE condicional de más abajo (el candado es de la ORDEN, no del premio).
-  if (reward.status !== StampRewardStatus.PENDING) {
-    throw new BadRequestError('Este premio ya fue canjeado.')
-  }
-  // Si caduca y aun así se canjea, la fecha de vencimiento es decorativa — y el
-  // negocio que puso un plazo descubre que nunca se respetó.
-  if (reward.expiresAt && reward.expiresAt.getTime() < Date.now()) {
-    throw new BadRequestError('Este premio ya venció.')
-  }
+  revisarPremio(reward)
 
   const base = Math.max(0, Number(order.subtotal) - Number(order.discountAmount ?? 0))
-  // 🔴 Tope contra la BASE. Sin él, un premio de $500 sobre una cuenta de $250 deja
-  // la orden en negativo: el negocio no sólo regala el consumo, queda debiendo.
   const calculo = await calcularDescuento(tx, venueId, order, reward, opciones.calculo ?? 'PARTES')
-  // Sin la pieza de la parte, o con partes ilegibles, no se quema nada: el premio sigue por cobrar.
-  if ('ilegible' in calculo) {
-    logger.error('Premio de sellos con partes ilegibles: no se canjea', { venueId, rewardId })
-    throw new BadRequestError('No se pudo leer el premio; avisa a soporte', 'STAMP_REWARD_PARTS_UNREADABLE')
-  }
-  if ('faltante' in calculo) throw new BadRequestError(calculo.faltante, 'STAMP_REWARD_MISSING_PARTS')
-  const discountAmount = Math.min(calculo.monto, base)
-
-  // 🔴 Y sobre una cuenta en cero NO se quema. Canjear ahí gastaría el premio sin
-  // darle nada al cliente: se pierde un café gratis ya ganado, y sin forma de
-  // devolverlo desde el mostrador.
-  if (discountAmount <= 0) {
-    throw new BadRequestError('Esta cuenta no tiene nada sobre lo que aplicar el premio.')
-  }
+  if ('ilegible' in calculo) logger.error('Premio de sellos con partes ilegibles: no se canjea', { venueId, rewardId })
+  const { discountAmount, renglonPremiadoId } = montoDelCanje(calculo, base)
   // 🔴 Codex código r1 · H2: quien canjea ya cobró (o enseñó) un monto. Si la cuenta cambió entre su cálculo y este canje, el premio
   // NO se quema por otro número: la caja confirmaría un saldo que ya no cuadra y la cuenta quedaría debiendo la diferencia. Va antes
   // de escribir nada; la caja relee `discount` y vuelve a pedir el cobro.
@@ -274,8 +237,8 @@ export async function canjearPremioEnTx(
       // B2: FREE_PRODUCT dirigido al renglón premiado (cabe por construcción: P11 ya lo topó a lo disponible); % y fijo,
       // de CUENTA. Los centavos finales los pone el recálculo de abajo.
       reparto: comoJson(
-        calculo.renglonPremiadoId
-          ? nuevoRepartoDirigido(discountAmount, { [calculo.renglonPremiadoId]: discountAmount }, { espejo: false })
+        renglonPremiadoId
+          ? nuevoRepartoDirigido(discountAmount, { [renglonPremiadoId]: discountAmount }, { espejo: false })
           : nuevoRepartoDeCuenta({ conPromociones: true }),
       ),
     },
@@ -287,7 +250,119 @@ export async function canjearPremioEnTx(
   // transacción: quemar sin recalcular (o al revés) nunca puede quedar escrito.
   const totals = await recalculateOrderTotals(orderId, 0, Number(order.paidAmount ?? 0), tx)
   // D8: el renglón que P11 premió (sólo FREE_PRODUCT), para que la tienda diga «Café gratis en tu Latte».
-  return { reward, discountAmount, totals, renglonPremiadoId: calculo.renglonPremiadoId }
+  return { reward, discountAmount, totals, renglonPremiadoId }
+}
+
+/** 🔴 LEALTAD (hz:a8104ac8:D1, Codex r1 #2): anular una venta le devuelve al cliente su premio; repetir la creación de esa venta (misma
+ * `externalId`) no puede volver a quemarlo. Una venta anulada es final (founder 3-oct, «como Square y Toast»). */
+function rechazarSiCuentaCancelada(order: { status: string }): void {
+  if (order.status === 'CANCELLED' || order.status === 'DELETED') {
+    throw new BadRequestError('Esta venta está cancelada: el premio no se aplica.')
+  }
+}
+
+/** El cliente dueño del premio, o por qué la cuenta no admite premio. Las guardas de la cuenta del canje y de su vista previa. */
+function clienteDeLaCuentaParaPremio(order: { paymentStatus: string; customerId: string | null }): string {
+  // 🔴 El dinero ya entró: meter un descuento después deja el cobro y la cuenta
+  // discrepando, y el corte no cuadra al cerrar el turno.
+  if (order.paymentStatus === 'PAID' || order.paymentStatus === 'PARTIAL') {
+    throw new BadRequestError('No se puede aplicar un premio a una cuenta ya pagada.')
+  }
+  if (!order.customerId) {
+    throw new BadRequestError('La cuenta debe estar vinculada al cliente dueño del premio.')
+  }
+  return order.customerId
+}
+
+/** Las guardas del premio (canje y vista previa), con sus textos. */
+function revisarPremio(reward: StampReward | null): asserts reward is StampReward {
+  if (!reward) throw new NotFoundError('Premio no encontrado')
+  // Aviso claro para el caso normal; la garantía de verdad contra el doble canje es
+  // el UPDATE condicional del canje (el candado es de la ORDEN, no del premio).
+  if (reward.status !== StampRewardStatus.PENDING) {
+    throw new BadRequestError('Este premio ya fue canjeado.')
+  }
+  // Si caduca y aun así se canjea, la fecha de vencimiento es decorativa — y el
+  // negocio que puso un plazo descubre que nunca se respetó.
+  if (reward.expiresAt && reward.expiresAt.getTime() < Date.now()) {
+    throw new BadRequestError('Este premio ya venció.')
+  }
+}
+
+/**
+ * Lo que de verdad baja la cuenta (canje y vista previa), o por qué no. Sin la pieza de la parte, o con partes ilegibles, no se quema
+ * nada: el premio sigue por cobrar.
+ */
+function montoDelCanje(calculo: Descuento, base: number): { discountAmount: number; renglonPremiadoId: string | null } {
+  if ('ilegible' in calculo) throw new BadRequestError('No se pudo leer el premio; avisa a soporte', 'STAMP_REWARD_PARTS_UNREADABLE')
+  if ('faltante' in calculo) throw new BadRequestError(calculo.faltante, 'STAMP_REWARD_MISSING_PARTS')
+  // 🔴 Tope contra la BASE. Sin él, un premio de $500 sobre una cuenta de $250 deja
+  // la orden en negativo: el negocio no sólo regala el consumo, queda debiendo.
+  const discountAmount = Math.min(calculo.monto, base)
+  // 🔴 Y sobre una cuenta en cero NO se quema. Canjear ahí gastaría el premio sin
+  // darle nada al cliente: se pierde un café gratis ya ganado, y sin forma de
+  // devolverlo desde el mostrador.
+  if (discountAmount <= 0) {
+    throw new BadRequestError('Esta cuenta no tiene nada sobre lo que aplicar el premio.')
+  }
+  return { discountAmount, renglonPremiadoId: calculo.renglonPremiadoId }
+}
+
+/**
+ * Codex código r1 · H6: la vista previa de un canje (la del MCP). EXACTAMENTE lo que haría `canjearPremioEnTx` ahora mismo, con su cálculo
+ * (`PARTES`), su tope y sus guardas, sólo leyendo: ni candado, ni quemar, ni descuento, ni recálculo. Con cualquier guarda, `ok:false`
+ * con el texto del canje: nunca se ofrece confirmar algo que el canje rechazaría.
+ */
+export async function vistaPreviaDelCanjeEnTx(
+  db: Prisma.TransactionClient,
+  venueId: string,
+  orderId: string,
+  rewardId: string,
+): Promise<
+  | {
+      ok: true
+      discountAmount: number
+      renglonPremiadoId: string | null
+      reward: StampReward
+      order: { orderNumber: string; total: Prisma.Decimal; paymentStatus: string }
+    }
+  | { ok: false; error: string }
+> {
+  try {
+    const order = await db.order.findFirst({
+      where: { id: orderId, venueId },
+      select: {
+        id: true,
+        orderNumber: true,
+        total: true,
+        customerId: true,
+        subtotal: true,
+        discountAmount: true,
+        paymentStatus: true,
+        originSystem: true,
+        status: true,
+      },
+    })
+    if (!order) throw new NotFoundError('Orden no encontrada')
+    rechazarSiCuentaCancelada(order)
+    rechazarSiEsImportada(order)
+    await rechazarSiEsCuentaDeTarjetas(db, orderId, 'premios de sellos')
+    const customerId = clienteDeLaCuentaParaPremio(order)
+    const reward = await db.stampReward.findFirst({ where: { id: rewardId, venueId, customerId } })
+    revisarPremio(reward)
+    const base = Math.max(0, Number(order.subtotal) - Number(order.discountAmount ?? 0))
+    const { discountAmount, renglonPremiadoId } = montoDelCanje(await calcularDescuento(db, venueId, order, reward, 'PARTES'), base)
+    return {
+      ok: true,
+      discountAmount,
+      renglonPremiadoId,
+      reward,
+      order: { orderNumber: order.orderNumber, total: order.total, paymentStatus: order.paymentStatus },
+    }
+  } catch (error) {
+    if (error instanceof AppError && error.statusCode < 500) return { ok: false, error: error.message }
+    throw error
+  }
 }
 
 /**

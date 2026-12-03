@@ -671,6 +671,9 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
             'expectedTerminalState',
             // Publicar una campaña (`set_launch_campaign_status`): con el precio de lista que se VIO, en pesos; si cambió, 409.
             'expectedListPrice',
+            // Canjear un premio de sellos (`redeem_stamp_reward`, Codex código r1 · H6): con el descuento que se VIO, en pesos; si la
+            // cuenta cambió, el canje no se aplica. `redeem_loyalty_on_check` no lo devuelve arriba en su vista previa: no la cambia.
+            'expectedDiscount',
           ]) {
             // `null` es un valor que se VIO (sin cartilla): esos campos se atan por presencia. Los demás siguen con `!= null`, para
             // no atar un `null` que el esquema de otra herramienta no acepta.

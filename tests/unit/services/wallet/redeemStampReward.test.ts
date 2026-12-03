@@ -8,6 +8,7 @@ import {
   piezaDelPremioEnTx,
   redeemStampReward,
   renglonDelPremioEnTx,
+  vistaPreviaDelCanjeEnTx,
 } from '../../../../src/services/wallet/redeemStampReward.service'
 import { prismaMock } from '../../../__helpers__/setup'
 
@@ -621,5 +622,78 @@ describe('H1 · el premio de un producto archivado espera su pieza', () => {
       message: 'Agrega Café de olla para usar el premio',
     })
     expect(prismaMock.stampReward.updateMany).not.toHaveBeenCalled()
+  })
+})
+
+/**
+ * Codex código r1 · H6 (hz:ca384958:D2): la vista previa del canje (la del MCP) dice EXACTAMENTE lo que hará el canje: el mismo cálculo
+ * con el mismo tope `min(valor, base)` y las mismas guardas, sólo leyendo. Con cualquier guarda: `ok:false` con el texto del canje.
+ */
+describe('H6 · vistaPreviaDelCanjeEnTx: lo que hará el canje, sólo leyendo', () => {
+  const tx = prismaMock as any
+  const vista = () => vistaPreviaDelCanjeEnTx(tx, 'v1', 'o1', 'rw1')
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    prismaMock.order.findFirst.mockResolvedValue({ ...ORDEN, orderNumber: 'A-1', status: 'CONFIRMED', originSystem: 'AVOQADO' } as any)
+    prismaMock.stampReward.findFirst.mockResolvedValue(PREMIO_MONTO as any)
+    prismaMock.orderDiscount.findMany.mockResolvedValue([])
+    prismaMock.orderItem.findFirst.mockResolvedValue(null) // no es cuenta de tarjetas
+  })
+
+  it('🔴 monto fijo de $100 sobre una base de $40 ⇒ dice $40 (el tope del canje)', async () => {
+    prismaMock.order.findFirst.mockResolvedValue({ ...ORDEN, subtotal: 40, total: 40, status: 'CONFIRMED', originSystem: 'AVOQADO' } as any)
+    prismaMock.stampReward.findFirst.mockResolvedValue({ ...PREMIO_MONTO, rewardValue: 100 } as any)
+
+    await expect(vista()).resolves.toMatchObject({ ok: true, discountAmount: 40, renglonPremiadoId: null })
+    // Sólo lee: ni candado, ni quemar, ni descuento, ni recálculo.
+    expect(prismaMock.$queryRaw).not.toHaveBeenCalled()
+    expect(prismaMock.stampReward.updateMany).not.toHaveBeenCalled()
+    expect(prismaMock.orderDiscount.create).not.toHaveBeenCalled()
+    expect(recalculateOrderTotals).not.toHaveBeenCalled()
+  })
+
+  it('🔴 premio ya canjeado ⇒ ok:false con el texto del canje', async () => {
+    prismaMock.stampReward.findFirst.mockResolvedValue({ ...PREMIO_MONTO, status: 'REDEEMED' } as any)
+    await expect(vista()).resolves.toEqual({ ok: false, error: 'Este premio ya fue canjeado.' })
+  })
+
+  it('🔴 base $0 con porcentaje ⇒ ok:false (el canje no quemaría el premio)', async () => {
+    prismaMock.order.findFirst.mockResolvedValue({
+      ...ORDEN,
+      subtotal: 100,
+      discountAmount: 100,
+      status: 'CONFIRMED',
+      originSystem: 'AVOQADO',
+    } as any)
+    prismaMock.stampReward.findFirst.mockResolvedValue({ ...PREMIO_MONTO, rewardType: 'PERCENTAGE', rewardValue: 20 } as any)
+    await expect(vista()).resolves.toEqual({ ok: false, error: 'Esta cuenta no tiene nada sobre lo que aplicar el premio.' })
+  })
+
+  it('vencido, de otro cliente o cuenta pagada ⇒ ok:false con el texto del canje', async () => {
+    prismaMock.stampReward.findFirst.mockResolvedValue({ ...PREMIO_MONTO, expiresAt: new Date('2020-01-01') } as any)
+    await expect(vista()).resolves.toEqual({ ok: false, error: 'Este premio ya venció.' })
+
+    // El premio se busca con el cliente de la cuenta: el de otro cliente no existe para ella.
+    prismaMock.stampReward.findFirst.mockResolvedValue(null)
+    await expect(vista()).resolves.toEqual({ ok: false, error: 'Premio no encontrado' })
+    expect(prismaMock.stampReward.findFirst.mock.calls.at(-1)![0]!.where).toMatchObject({ id: 'rw1', venueId: 'v1', customerId: 'c1' })
+
+    prismaMock.stampReward.findFirst.mockResolvedValue(PREMIO_MONTO as any)
+    prismaMock.order.findFirst.mockResolvedValue({ ...ORDEN, paymentStatus: 'PAID', status: 'CONFIRMED', originSystem: 'AVOQADO' } as any)
+    await expect(vista()).resolves.toEqual({ ok: false, error: 'No se puede aplicar un premio a una cuenta ya pagada.' })
+  })
+
+  it('producto gratis sin su pieza ⇒ ok:false con «Agrega …»', async () => {
+    prismaMock.stampReward.findFirst.mockResolvedValue({
+      ...PREMIO_MONTO,
+      rewardType: 'FREE_PRODUCT',
+      rewardValue: null,
+      parts: [{ tipo: 'PRODUCTO', productId: 'p-te', nombre: 'Té' }],
+    } as any)
+    prismaMock.orderItem.findMany.mockResolvedValue([
+      { id: 'oi-pan', productId: 'p-pan', product: { categoryId: 'c' }, unitPrice: 90, quantity: 1, weightQuantity: null, total: 90 },
+    ] as any)
+    await expect(vista()).resolves.toEqual({ ok: false, error: 'Agrega Té para usar el premio' })
   })
 })
