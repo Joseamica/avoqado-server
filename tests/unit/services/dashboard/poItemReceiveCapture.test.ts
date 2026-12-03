@@ -20,7 +20,7 @@ jest.mock('@/utils/prismaClient', () => ({
     purchaseOrderItem: { findFirst: jest.fn(), update: jest.fn() },
     purchaseOrder: { findUnique: jest.fn(), update: jest.fn() },
     rawMaterial: { update: jest.fn() },
-    stockBatch: { findFirst: jest.fn(), create: jest.fn(), update: jest.fn() },
+    stockBatch: { findFirst: jest.fn(), findMany: jest.fn(), create: jest.fn(), update: jest.fn() },
     rawMaterialMovement: { create: jest.fn() },
     $transaction: jest.fn(),
     // El saldo bajo candado al recibir (D14, `leerSaldoConCandado`): sin deuda.
@@ -46,7 +46,7 @@ const mockedPrisma = prisma as unknown as {
   purchaseOrderItem: { findFirst: jest.Mock; update: jest.Mock }
   purchaseOrder: { findUnique: jest.Mock; update: jest.Mock }
   rawMaterial: { update: jest.Mock }
-  stockBatch: { findFirst: jest.Mock; create: jest.Mock; update: jest.Mock }
+  stockBatch: { findFirst: jest.Mock; findMany: jest.Mock; create: jest.Mock; update: jest.Mock }
   rawMaterialMovement: { create: jest.Mock }
   $transaction: jest.Mock
   $queryRaw: jest.Mock
@@ -161,6 +161,10 @@ describe('applyItemReceiveStatusInTx — PURCHASE_ORDER_ITEM_RECEIVED audit capt
     })
 
     mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(item)
+    // D14 r4: la reversa relee los lotes ya bloqueados (insumo primero, lotes sin esperar).
+    mockedPrisma.stockBatch.findMany.mockResolvedValue([
+      { id: 'batch-existing', status: 'ACTIVE', initialQuantity: new Decimal(5), remainingQuantity: new Decimal(5) },
+    ])
 
     const tx = makeTxProxy()
     await applyItemReceiveStatusInTx(tx as any, VENUE_ID, PO_ID, ITEM_ID, { receiveStatus: PurchaseOrderItemStatus.DAMAGED }, STAFF_ID)

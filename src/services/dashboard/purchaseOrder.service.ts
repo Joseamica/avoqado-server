@@ -1487,9 +1487,12 @@ export async function updatePurchaseOrderItemStatus(
   data: UpdatePurchaseOrderItemStatusDto,
   staffId?: string,
 ): Promise<void> {
+  const alConfirmar: Array<() => void> = []
   await prisma.$transaction(async tx => {
-    await applyItemReceiveStatusInTx(tx, venueId, purchaseOrderId, itemId, data, staffId)
+    alConfirmar.length = 0
+    await applyItemReceiveStatusInTx(tx, venueId, purchaseOrderId, itemId, data, staffId, alConfirmar)
   })
+  alConfirmar.forEach(escribir => escribir())
 
   // After the transaction commits, recompute the parent PO status (uses its
   // own connection — safe to run after). El actor viaja para que la orden quede
@@ -1715,6 +1718,7 @@ export async function applyItemReceiveStatusInTx(
   itemId: string,
   data: UpdatePurchaseOrderItemStatusDto,
   staffId?: string,
+  alConfirmar?: Array<() => void>,
 ): Promise<void> {
   // Load item scoped to PO + venue, with raw material and batches
   const loadItem = () =>
@@ -1848,9 +1852,10 @@ export async function applyItemReceiveStatusInTx(
   })
 
   // ── Audit: capture how each item was received (condition per item) ────────
-  // Se escribe al FINAL (o al salir sin cambio de inventario): un 409 de los lotes de abajo deshace la corrección, y la
-  // bitácora no debe decir «recibido» de algo que no se hizo (Codex D14 r5 #2).
-  const auditar = () =>
+  // La bitácora no debe decir «recibido» de algo que no se hizo: un 409 de los lotes de abajo (Codex D14 r5 #2) o un renglón
+  // posterior de la misma recepción (r6) deshacen la transacción entera. Con `alConfirmar`, el asiento espera a que quien
+  // llama confirme TODA la operación; sin él, se escribe al terminar este renglón.
+  const escribir = () =>
     void logAction({
       staffId: staffId ?? null,
       venueId,
@@ -1864,6 +1869,7 @@ export async function applyItemReceiveStatusInTx(
         quantityReceived: Number(newQtyReceivedInPoUnit ?? 0),
       },
     })
+  const auditar = () => (alConfirmar ? alConfirmar.push(escribir) : escribir())
 
   // ── 2. Apply inventory side-effects only when there's an actual delta ────
   if (deltaInRmUnit.isZero()) {
@@ -2100,7 +2106,9 @@ export async function receiveAllItems(
 
   const receivedDate = data.receivedDate ? new Date(data.receivedDate) : new Date()
 
+  const alConfirmar: Array<() => void> = [] // la bitácora, sólo si se confirma toda la recepción (Codex D14 r6)
   await prisma.$transaction(async tx => {
+    alConfirmar.length = 0
     // Conditional status claim — guards against two concurrent "receive all"
     // calls both passing the pre-check above and double-creating batches. Only
     // the transaction that flips the status proceeds; the loser sees count 0.
@@ -2132,9 +2140,11 @@ export async function receiveAllItems(
           receivedDate: receivedDate.toISOString(),
         } as UpdatePurchaseOrderItemStatusDto,
         staffId,
+        alConfirmar,
       )
     }
   })
+  alConfirmar.forEach(escribir => escribir())
 
   // Return updated purchase order
   return await prisma.purchaseOrder.findUniqueOrThrow({
@@ -2180,7 +2190,9 @@ export async function receiveNoItems(
     throw new AppError('Can only mark as not processed on orders that are SHIPPED, CONFIRMED, or RECEIVED', 400)
   }
 
+  const alConfirmar: Array<() => void> = [] // la bitácora, sólo si se confirma toda la operación (Codex D14 r6)
   await prisma.$transaction(async tx => {
+    alConfirmar.length = 0
     // 🔴 This used to be a blind `updateMany` that set every line to NOT_PROCESSED with
     // `quantityReceived: 0` and NEVER touched stock. If goods had already been received, the
     // warehouse kept them while the system declared they never arrived — the two silently
@@ -2204,6 +2216,7 @@ export async function receiveNoItems(
         item.id,
         { receiveStatus: PurchaseOrderItemStatus.NOT_PROCESSED, notes: data.reason || 'Items not processed' },
         staffId,
+        alConfirmar,
       )
     }
 
@@ -2216,6 +2229,7 @@ export async function receiveNoItems(
       },
     })
   })
+  alConfirmar.forEach(escribir => escribir())
 
   // Return updated purchase order
   return await prisma.purchaseOrder.findUniqueOrThrow({
