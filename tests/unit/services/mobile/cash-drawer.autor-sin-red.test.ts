@@ -232,3 +232,10 @@ it('🔴 Codex r4 #3: en una caja CERRADA y sin llave, la nota va al movimiento 
   expect(bitacoraEnLaTx('CASH_DRAWER_PAY_IN')).toMatchObject({ entityId: 'e-sin-llave' })
   expect(r.event.id).toBe('e-sin-llave')
 })
+
+it('🔴 hz:4e87da3e:D2 Codex código r2 #6 · la sesión de un relevo que todavía no se usaba SÍ prueba que Ana estuvo en el aparato', async () => {
+  // Ana tecleó su PIN en ESE aparato, recibió su llave y se cayó la red antes de su primera petición: registró un ingreso sin red
+  // y su fila sigue «pendiente». Si no contara, el ingreso quedaría a nombre de quien entre después a sincronizarlo.
+  await subir({ autorDelAparato: ANA })
+  expect(sesionDeAna.mock.calls[0][0].where).not.toHaveProperty('pendienteDeUso')
+})

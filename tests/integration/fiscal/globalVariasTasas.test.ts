@@ -693,6 +693,37 @@ describe('C1 · ventana fiscal estable y pertenencia única', () => {
     ])
   })
 
+  it('🔴 D10 (hz:117e7d39:D10): un negocio en Tijuana — el cobro del 31-may a las 23:30 de Tijuana entra en la global de MAYO, cortada con su reloj, y se timbra una sola vez', async () => {
+    await prisma.venue.update({ where: { id: venueId }, data: { timezone: 'America/Tijuana' } })
+    try {
+      // 31-may 23:30 en Tijuana (PDT, UTC-7) = 1-jun 00:30 en CDMX: con el reloj de CDMX caía en la global de junio.
+      const ultimaNoche = await venta([['CREDIT_CARD', m1, new Date('2026-06-01T06:30:00Z')]])
+      // 1-jun 00:30 en Tijuana: ya es junio, no entra en mayo.
+      await venta([['CREDIT_CARD', m1, new Date('2026-06-01T07:30:00Z')]])
+      const r = await global()
+      expect(r).toMatchObject({ status: 'STAMPED', candidateCount: 1 })
+      expect([r.period?.periodStart.toISOString(), r.period?.periodEnd.toISOString()]).toEqual([
+        '2026-05-01T07:00:00.000Z',
+        '2026-06-01T07:00:00.000Z',
+      ])
+      expect(await prisma.cfdiGlobalOrden.findMany({ where: { cfdiId: r.cfdi.id }, select: { orderId: true }, take: 10 })).toEqual([
+        { orderId: ultimaNoche.id },
+      ])
+      // La entrada guarda su zona: el lector (envío, notas de crédito, extracción) recalcula el periodo con ella.
+      const fila = await prisma.cfdi.findUniqueOrThrow({ where: { id: r.cfdi.id }, select: { entrada: true, idempotencyKey: true } })
+      expect((fila.entrada as any).periodo).toEqual({
+        desde: '2026-05-01T07:00:00.000Z',
+        hasta: '2026-06-01T07:00:00.000Z',
+        zona: 'America/Tijuana',
+      })
+      expect(fila.idempotencyKey).toBe(`cfdi-global-${fiscalEmisorId}-2026-05-04`)
+      // El reintento (el botón otra vez o el job) encuentra la misma global: no nace otra.
+      expect(await global()).toMatchObject({ status: 'STAMPED', yaTimbrada: true })
+    } finally {
+      await prisma.venue.update({ where: { id: venueId }, data: { timezone: 'America/Mexico_City' } })
+    }
+  })
+
   // ── C1 · Tarea 7: la global se captura en v2 (cuadra con la 6b y congela el ajuste); el lector, la recuperación y la llave lo reproducen ──
   describe('C1 · Tarea 10 — lo que queda fuera por configuración se cuenta con la misma regla (y el ajuste del founder: SIN_TERMINAL)', () => {
     const emisorGlobal = async () =>
