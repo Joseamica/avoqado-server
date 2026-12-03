@@ -4771,6 +4771,13 @@ model Order {
   rondaTardiaDeId    String?
   rondaTardiaAparato String?
 
+  /// hz:e9a77248:D5 (3-dic-2026): cuenta UNIDA a otra («Fusionar cuentas»). `mergeOrdersInTransaction` cancela el origen en $0 y
+  /// aquí deja a qué cuenta pasaron sus productos (el texto «Fusionada en …» se queda para las apps). Una cancelada con esta marca
+  /// NO es una cancelación: el listado de pedidos del panel, su resumen, sus exportes y el MCP la dejan fuera. Sin llave foránea
+  /// ni índice a propósito: borrar la cuenta destino no debe quitar la marca (la unida volvería a contar como cancelada). Sólo
+  /// la escribe la unión; las uniones anteriores a la marca se corrigen una vez, a mano y revisadas, en los datos.
+  mergedIntoOrderId String?
+
   @@unique([venueId, externalId])
   @@unique([rondaTardiaDeId, rondaTardiaAparato])
   @@unique([venueId, areaTicketCode])

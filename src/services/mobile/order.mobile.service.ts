@@ -4460,6 +4460,9 @@ export async function mergeOrdersInTransaction(
     where: { id: source.id },
     data: {
       status: 'CANCELLED',
+      // hz:e9a77248:D5: la marca de que es una cuenta UNIDA, no una cancelación (el panel y el MCP la dejan fuera de «Cancelados»).
+      // El texto se queda: las apps lo enseñan.
+      mergedIntoOrderId: target.id,
       specialRequests: `Fusionada en ${target.orderNumber}`,
       subtotal: 0,
       discountAmount: 0,
