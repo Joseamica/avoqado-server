@@ -19,13 +19,13 @@
 import { Decimal } from '@prisma/client/runtime/library'
 import { prismaMock } from '../../../__helpers__/setup'
 import { confirmStockCount } from '@/services/mobile/inventory.mobile.service'
-import { createStockBatch, deductStockFIFOInTx } from '@/services/dashboard/fifoBatch.service'
+import { crearLoteEnTx, deductStockFIFOInTx } from '@/services/dashboard/fifoBatch.service'
 
 jest.mock('@/services/dashboard/fifoBatch.service', () => {
   const actual = jest.requireActual('@/services/dashboard/fifoBatch.service')
   return {
     ...actual,
-    createStockBatch: jest.fn(),
+    crearLoteEnTx: jest.fn(),
     deductStockFIFOInTx: jest.fn(),
   }
 })
@@ -147,7 +147,7 @@ describe('confirmStockCount — claim atómico y relectura en tx', () => {
     prismaMock.$queryRaw.mockResolvedValue([
       { currentStock: new Decimal(7), unit: 'GRAM', costPerUnit: new Decimal('0.05'), perishable: false, shelfLifeDays: null },
     ])
-    ;(createStockBatch as jest.Mock).mockResolvedValue({ id: 'batch-1', batchNumber: 'B-1', costPerUnit: new Decimal('0.05') })
+    ;(crearLoteEnTx as jest.Mock).mockResolvedValue({ id: 'batch-1', batchNumber: 'B-1', costPerUnit: new Decimal('0.05') })
 
     await confirmStockCount(COUNT_ID, VENUE_ID, USER_ID)
 
@@ -227,14 +227,13 @@ describe('confirmStockCount — claim atómico y relectura en tx', () => {
     prismaMock.$queryRaw.mockResolvedValue([
       { currentStock: new Decimal(7), unit: 'GRAM', costPerUnit: new Decimal('0.05'), perishable: false, shelfLifeDays: null },
     ])
-    ;(createStockBatch as jest.Mock).mockResolvedValue({ id: 'batch-1', batchNumber: 'B-1', costPerUnit: new Decimal('0.05') })
+    ;(crearLoteEnTx as jest.Mock).mockResolvedValue({ id: 'batch-1', batchNumber: 'B-1', costPerUnit: new Decimal('0.05') })
 
     await confirmStockCount(COUNT_ID, VENUE_ID, USER_ID)
 
-    // El lote del excedente se crea con el cliente tx y skipAudit.
-    const batchCall = (createStockBatch as jest.Mock).mock.calls[0]
-    expect(batchCall[4]).toBe(prismaMock)
-    expect(batchCall[5]).toEqual({ skipAudit: true })
+    // El lote del excedente se crea con el cliente tx y sin bitácora adentro (crearLoteEnTx; STOCK_BATCH_CREATED va tras el commit).
+    const batchCall = (crearLoteEnTx as jest.Mock).mock.calls[0]
+    expect(batchCall[3]).toBe(prismaMock)
     // El movimiento COUNT registra el delta REAL (7 → 9), no el del snapshot (10 → 9).
     const movement = prismaMock.rawMaterialMovement.create.mock.calls[0][0]
     expect(Number(movement.data.previousStock)).toBe(7)
