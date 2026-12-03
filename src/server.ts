@@ -113,6 +113,7 @@ import { planOfferRenameJob } from './jobs/plan-offer-rename.job'
 import { pagadaAparteJob } from './jobs/pagada-aparte.job'
 import { paidOrderReconcilerJob } from './jobs/paid-order-reconciler.job'
 import { kdsArchiveClosedDayJob } from './jobs/kds-archive-closed-day.job'
+import { programarConciliacionDeCuentasUnidas } from './jobs/cuentas-unidas-conciliacion.job'
 import { cashClosePairReconcilerJob } from './jobs/cash-close-pair-reconciler.job'
 // Import the new Socket.io system
 import { initializeSocketServer, shutdownSocketServer } from './communication/sockets'
@@ -630,6 +631,9 @@ const startApplication = async (retries = 3) => {
       paidOrderReconcilerJob.start()
       // D17: lo viejo de la pantalla de cocina se archiva al cerrar el día (cuenta ya cerrada).
       kdsArchiveClosedDayJob.start()
+      // hz:e9a77248:D5: una pasada, 15 min después de arrancar, marca las cuentas unidas que el servidor anterior aplicó durante el
+      // despliegue (el relleno de la migración ya había corrido).
+      programarConciliacionDeCuentasUnidas()
       // Completa el cierre unificado que murió entre sus dos commits: sin él, un turno sin su
       // gaveta acaba firmando dos arqueos, y una gaveta sin su turno sigue tragando efectivo.
       cashClosePairReconcilerJob.start()
