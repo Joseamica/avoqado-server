@@ -55,65 +55,61 @@ beforeEach(() => {
   p.journalLine.aggregate.mockResolvedValue({ _sum: { debitCents: 0, creditCents: 0 } }) // sin COGS previo
   p.rawMaterialMovement.aggregate.mockResolvedValue({ _sum: { costImpact: D(0) } })
   p.inventoryMovement.findMany.mockResolvedValue([])
-  p.$queryRaw.mockResolvedValue([{ insumos: D(0), piezas_centavos: D(0) }]) // nada cancelado en el periodo
+  p.$queryRaw.mockResolvedValue([]) // la lectura sin cancelados: sin filas
   mPost.mockResolvedValue({ id: 'je1' })
 })
 
-describe('computePeriodCogsCents', () => {
+// La lectura hace DOS consultas, cada una ya sin lo cancelado: la suma de insumos y las piezas (una fila por movimiento).
+const leido = (costImpact: number, piezas: Array<{ quantity: Prisma.Decimal; unitCost: Prisma.Decimal | null }> = []) =>
+  p.$queryRaw.mockResolvedValueOnce([{ total: D(costImpact) }]).mockResolvedValueOnce(piezas)
+
+describe('computePeriodCogsCents (lo que se LEE: sin los pedidos cancelados)', () => {
   it('recetas: costImpact NEGATIVO (salida) → costo POSITIVO', async () => {
-    p.rawMaterialMovement.aggregate.mockResolvedValue({ _sum: { costImpact: D(-125.5) } })
-    const c = await computePeriodCogsCents('v1', new Date(), new Date())
-    expect(c).toBe(12550) // 125.50 en centavos
+    leido(-125.5)
+    expect(await computePeriodCogsCents('v1', new Date(), new Date())).toBe(12550) // 125.50 en centavos
   })
 
   it('productos QUANTITY: |quantity| × unitCost', async () => {
-    p.inventoryMovement.findMany.mockResolvedValue([
+    leido(0, [
       { quantity: D(-3), unitCost: D(10) }, // 3 × 10 = 30
       { quantity: D(-2), unitCost: D(5.5) }, // 2 × 5.5 = 11
     ])
-    const c = await computePeriodCogsCents('v1', new Date(), new Date())
-    expect(c).toBe(4100) // 41.00
+    expect(await computePeriodCogsCents('v1', new Date(), new Date())).toBe(4100) // 41.00
   })
 
   it('suma recetas + QUANTITY', async () => {
-    p.rawMaterialMovement.aggregate.mockResolvedValue({ _sum: { costImpact: D(-100) } })
-    p.inventoryMovement.findMany.mockResolvedValue([{ quantity: D(-4), unitCost: D(25) }]) // 100
-    const c = await computePeriodCogsCents('v1', new Date(), new Date())
-    expect(c).toBe(20000) // 200.00
+    leido(-100, [{ quantity: D(-4), unitCost: D(25) }]) // 100 + 100
+    expect(await computePeriodCogsCents('v1', new Date(), new Date())).toBe(20000) // 200.00
   })
 
   it('sin consumo → 0', async () => {
     expect(await computePeriodCogsCents('v1', new Date(), new Date())).toBe(0)
   })
 
-  // hz:a66e7173:D3 — la consulta que encuentra las ventas canceladas se prueba contra Postgres en
-  // tests/integration/inventory/costoDeVentaCancelada.integration.test.ts; aquí, la aritmética.
-  it('🔴 no cuenta lo que salió en el periodo por un pedido cancelado (insumos en pesos, piezas ya en centavos)', async () => {
-    p.rawMaterialMovement.aggregate.mockResolvedValue({ _sum: { costImpact: D(-300) } }) // 30000
-    p.inventoryMovement.findMany.mockResolvedValue([{ quantity: D(-4), unitCost: D(25) }]) // 10000
-    p.$queryRaw.mockResolvedValue([{ insumos: D(160), piezas_centavos: D(6000) }]) // 16000 + 6000
-    expect(await computePeriodCogsCents('v1', new Date(), new Date())).toBe(18000)
-  })
-
-  // La consulta sólo trae salidas de ESTE periodo: lo cancelado es parte de lo sumado y el resultado nunca baja de 0.
-  it('🔴 si todo lo que salió en el periodo se canceló, el costo es 0 (nunca negativo)', async () => {
-    p.rawMaterialMovement.aggregate.mockResolvedValue({ _sum: { costImpact: D(-10) } })
-    p.inventoryMovement.findMany.mockResolvedValue([{ quantity: D(-1), unitCost: D(5) }]) // 500
-    p.$queryRaw.mockResolvedValue([{ insumos: D(10), piezas_centavos: D(500) }])
+  it('una pieza sin costo guardado cuenta en 0', async () => {
+    leido(0, [{ quantity: D(-2), unitCost: null }])
     expect(await computePeriodCogsCents('v1', new Date(), new Date())).toBe(0)
   })
 
-  // Codex r1 #4: redondear cada lado por separado daba 1001 − 500 = 501.
-  it('🔴 los insumos se redondean UNA vez, ya restado lo cancelado', async () => {
-    p.rawMaterialMovement.aggregate.mockResolvedValue({ _sum: { costImpact: D(-10.006) } })
-    p.$queryRaw.mockResolvedValue([{ insumos: D(5.004), piezas_centavos: D(0) }])
-    expect(await computePeriodCogsCents('v1', new Date(), new Date())).toBe(500) // 5.002 pesos
+  // hz:a66e7173:D3 — qué salidas son de un pedido cancelado lo decide la consulta, probada contra Postgres en
+  // tests/integration/inventory/costoDeVentaCancelada.integration.test.ts. Aquí se fija la forma: no hay «bruto − cancelado».
+  it('🔴 no resta entre dos lecturas: sólo usa las dos consultas que ya vienen sin lo cancelado', async () => {
+    leido(-300, [{ quantity: D(-4), unitCost: D(25) }])
+    expect(await computePeriodCogsCents('v1', new Date(), new Date())).toBe(40000)
+    expect(p.$queryRaw).toHaveBeenCalledTimes(2)
+    expect(p.rawMaterialMovement.aggregate).not.toHaveBeenCalled()
+    expect(p.inventoryMovement.findMany).not.toHaveBeenCalled()
   })
 
-  it('regresión: una consulta de canceladas sin filas no rompe el cálculo', async () => {
-    p.rawMaterialMovement.aggregate.mockResolvedValue({ _sum: { costImpact: D(-125.5) } })
-    p.$queryRaw.mockResolvedValue([])
-    expect(await computePeriodCogsCents('v1', new Date(), new Date())).toBe(12550)
+  // Restar en JavaScript (1.105 − 1) × 100 daba 10.4999… ⇒ 10. La base suma sólo lo válido (0.105) ⇒ 11, como antes del cambio.
+  it('🔴 el medio centavo de lo válido no se pierde por una cancelación: 0.105 ⇒ 11 centavos', async () => {
+    leido(-0.105)
+    expect(await computePeriodCogsCents('v1', new Date(), new Date())).toBe(11)
+  })
+
+  it('regresión: una consulta sin filas no rompe el cálculo', async () => {
+    p.$queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([])
+    expect(await computePeriodCogsCents('v1', new Date(), new Date())).toBe(0)
   })
 })
 
@@ -159,23 +155,14 @@ describe('generateCogsPolicyForVenue', () => {
     ) // cuadra
   })
 
-  it('🔴 una cancelación después de generar la póliza NO la revierte sola: cogsDecreased, lo ajusta el contador', async () => {
-    p.rawMaterialMovement.aggregate.mockResolvedValue({ _sum: { costImpact: D(-300) } }) // 30000
-    p.$queryRaw.mockResolvedValue([{ insumos: D(100), piezas_centavos: D(0) }]) // −10000 ⇒ total 20000
-    p.journalLine.aggregate.mockResolvedValue({ _sum: { debitCents: 30000, creditCents: 0 } }) // ya posteado 30000
+  // hz:a66e7173:D3 no toca la póliza: sale de lo que SALIÓ (también lo de un pedido cancelado), como antes. Con la lectura sin
+  // cancelados, su llave por total y su delta la dejaban corta tras un ajuste manual del contador (hz:7dc9092c:D5).
+  it('🔴 la póliza sigue saliendo de lo que SALIÓ: no usa la lectura sin cancelados', async () => {
+    p.rawMaterialMovement.aggregate.mockResolvedValue({ _sum: { costImpact: D(-300) } })
+    p.inventoryMovement.findMany.mockResolvedValue([{ quantity: D(-4), unitCost: D(25) }])
     const r = await generateCogsPolicyForVenue('v1', '2026-06')
-    expect(r.posted).toBe(false)
-    expect(r.reason).toBe('cogsDecreased')
-    expect(r.cogsCents).toBe(20000)
-    expect(mPost).not.toHaveBeenCalled()
-  })
-
-  it('un periodo en que todo se canceló no genera póliza (noCogs), como uno sin consumo', async () => {
-    p.rawMaterialMovement.aggregate.mockResolvedValue({ _sum: { costImpact: D(-50) } })
-    p.$queryRaw.mockResolvedValue([{ insumos: D(50), piezas_centavos: D(0) }])
-    const r = await generateCogsPolicyForVenue('v1', '2026-06')
-    expect(r).toEqual({ posted: false, cogsCents: 0, reason: 'noCogs' })
-    expect(mPost).not.toHaveBeenCalled()
+    expect(r).toEqual({ posted: true, cogsCents: 40000 })
+    expect(p.$queryRaw).not.toHaveBeenCalled()
   })
 
   it('DELTA incremental: ya había COGS parcial → postea SOLO lo nuevo (no se congela a media semana)', async () => {

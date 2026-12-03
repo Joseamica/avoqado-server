@@ -261,4 +261,14 @@ describe('costo de una venta cancelada (hz:a66e7173:D3)', () => {
     // Y el reporte de variación lo cuenta como consumo: B, D y este kilo, a $55 de hoy.
     expect((await getCostVarianceReport(venueId, estePeriodo.from, estePeriodo.to)).costs.actual).toBe(165)
   })
+
+  // Con «bruto − cancelado» en JavaScript, (1.105 − 1) × 100 = 10.4999… y la cancelación le quitaba un centavo a OTRA venta.
+  it('🔴 cancelar un pedido no le quita un centavo a otra venta: $0.105 válidos siguen siendo 11 centavos', async () => {
+    const hace25 = new Date(ahora - 25 * DIA)
+    const dia = { from: new Date(hace25.getTime() - HORA), to: new Date(hace25.getTime() + HORA) }
+    await venta({ cuando: hace25, insumo: [{ batchId: loteDe60, kg: 1, costo: 0.105 }] })
+    const cancelada = await venta({ cuando: hace25, insumo: [{ batchId: loteDe60, kg: 1, costo: 1 }] })
+    expect((await reverseSalePosting({ venueId, orderId: cancelada, reason: 'pedido cancelado' })).outcome).toBe('REVERSED')
+    expect(await computePeriodCogsCents(venueId, dia.from, dia.to)).toBe(11)
+  })
 })
