@@ -409,7 +409,7 @@ describe('H8 · el escaneo dice cuántos premios por cobrar hay en total', () =>
     const r = await scanWalletPass('v1', 'tok-qr')
 
     expect(r.rewardsToClaim).toHaveLength(25)
-    expect(r.rewardsToClaim[24].id).toBe('rw-25')
+    expect(r.rewardsToClaim?.[24]?.id).toBe('rw-25')
     expect(r.pendingRewardsTotal).toBe(25)
     expect(prismaMock.stampReward.findMany.mock.calls[0][0]).toMatchObject({ take: 100, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] })
   })
