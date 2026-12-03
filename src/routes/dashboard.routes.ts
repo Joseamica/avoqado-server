@@ -7055,12 +7055,15 @@ router.get(
  *     description: |
  *       Lo cobrado (la regla de «Total ventas»: cobros por su hora real, sin propina) y los segundos registrados en el checador,
  *       los dos en la MISMA ventana: los días de negocio `desde`…`hasta`, de 4:00 a. m. a 4:00 a. m. del día siguiente en la zona
- *       del negocio. Trae también el periodo anterior del mismo número de días (cortado a la misma hora si el actual va a la
- *       mitad). La división la hace el cliente. Sin `attendance:read` contesta `{ sinPermiso: 'attendance:read' }` sin consultar.
+ *       del negocio. Trae también el periodo de comparación (`anteriorDesde`…`anteriorHasta`, o los mismos días justo antes; cortado a la misma hora si el actual va a la
+ *       mitad, movido lo mismo que el periodo). `ventasPorHora` = lo cobrado ÷ las horas, al centavo. Sin `attendance:read` contesta
+ *       `{ sinPermiso: 'attendance:read' }` sin consultar.
  *     parameters:
  *       - { in: path, name: venueId, required: true, schema: { type: string } }
  *       - { in: query, name: desde, required: true, schema: { type: string, format: date }, description: Primer día de negocio }
  *       - { in: query, name: hasta, required: true, schema: { type: string, format: date }, description: Último día de negocio (máximo 366 días) }
+ *       - { in: query, name: anteriorDesde, required: false, schema: { type: string, format: date }, description: 'Primer día del periodo de comparación (con anteriorHasta; antes de desde). Sin él, los mismos días justo antes' }
+ *       - { in: query, name: anteriorHasta, required: false, schema: { type: string, format: date }, description: Último día del periodo de comparación }
  *     responses:
  *       200:
  *         description: 'Los dos periodos, o { sinPermiso }'

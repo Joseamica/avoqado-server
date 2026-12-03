@@ -64,6 +64,44 @@ describe('ventanasDeNegocio (hz:117e7d39:D5)', () => {
     expect(r.anterior).toEqual({ inicio: z('2026-10-02T17:30:00.000Z'), fin: z('2026-10-03T15:30:00.000Z'), enCurso: false })
   })
 
+  it('con el periodo de comparación que eligió el dueño (el mismo lunes de la semana pasada), en curso: hasta la misma hora de ESE día', () => {
+    // lun 2-nov-2026, 3:00 p. m., contra el lunes 26-oct.
+    const r = ventanasDeNegocio('2026-11-02', '2026-11-02', MX, z('2026-11-02T21:00:00.000Z'), { desde: '2026-10-26', hasta: '2026-10-26' })
+    expect(r.actual).toEqual({ inicio: z('2026-11-02T10:00:00.000Z'), fin: z('2026-11-02T21:00:00.000Z'), enCurso: true })
+    expect(r.anterior).toEqual({ inicio: z('2026-10-26T10:00:00.000Z'), fin: z('2026-10-26T21:00:00.000Z'), enCurso: false })
+    // Ya terminado, el de comparación va completo.
+    const lejos = ventanasDeNegocio('2026-11-02', '2026-11-02', MX, z('2026-12-01T00:00:00.000Z'), {
+      desde: '2026-10-26',
+      hasta: '2026-10-26',
+    })
+    expect(lejos.anterior).toEqual({ inicio: z('2026-10-26T10:00:00.000Z'), fin: z('2026-10-27T10:00:00.000Z'), enCurso: false })
+  })
+
+  it('mes contra el mes anterior en curso: octubre hasta el 15 a la misma hora; marzo 31 contra febrero: febrero completo', () => {
+    const nov = ventanasDeNegocio('2026-11-01', '2026-11-30', MX, z('2026-11-15T18:00:00.000Z'), {
+      desde: '2026-10-01',
+      hasta: '2026-10-31',
+    })
+    expect(nov.anterior).toEqual({ inicio: z('2026-10-01T10:00:00.000Z'), fin: z('2026-10-15T18:00:00.000Z'), enCurso: false })
+    const mar = ventanasDeNegocio('2026-03-01', '2026-03-31', MX, z('2026-03-31T18:00:00.000Z'), {
+      desde: '2026-02-01',
+      hasta: '2026-02-28',
+    })
+    expect(mar.anterior).toEqual({ inicio: z('2026-02-01T10:00:00.000Z'), fin: z('2026-03-01T10:00:00.000Z'), enCurso: false })
+  })
+
+  it('un periodo de comparación que no es anterior, al revés o de más de 366 días es 400', () => {
+    const t = z('2026-11-02T21:00:00.000Z')
+    for (const c of [
+      { desde: '2026-11-02', hasta: '2026-11-02' },
+      { desde: '2026-10-27', hasta: '2026-10-26' },
+      { desde: '2024-01-01', hasta: '2025-01-02' },
+      { desde: '26-oct', hasta: '2026-10-26' },
+    ]) {
+      expect(() => ventanasDeNegocio('2026-11-02', '2026-11-02', MX, t, c)).toThrow(BadRequestError)
+    }
+  })
+
   it('una zona guardada inválida («GMT-6») se calcula con la de fábrica, sin tumbar la tarjeta', () => {
     const ahora = z('2026-11-03T16:00:00.000Z')
     expect(ventanasDeNegocio('2026-11-02', '2026-11-02', 'GMT-6', ahora)).toEqual(ventanasDeNegocio('2026-11-02', '2026-11-02', MX, ahora))

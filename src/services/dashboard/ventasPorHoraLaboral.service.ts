@@ -38,6 +38,7 @@ export function ventanasDeNegocio(
   hasta: string,
   zonaGuardada: string | null | undefined,
   ahora: Date,
+  comparar?: { desde: string; hasta: string },
 ): { actual: Ventana | { noEmpieza: true; inicio: Date }; anterior: Ventana | null } {
   const zona = zonaDelCalculo(zonaGuardada)
   const fecha = (f: string) => {
@@ -57,11 +58,22 @@ export function ventanasDeNegocio(
   const t = DateTime.fromJSDate(ahora).setZone(zona)
   if (inicio > t) return { actual: { noEmpieza: true, inicio: inicio.toJSDate() }, anterior: null }
 
+  // El periodo de comparación: el que eligió el dueño en el Inicio (ayer, el mismo día de la semana pasada, el mes o el año
+  // anterior…) o, sin él, los mismos días justo antes. Va en días de negocio y siempre antes del actual.
+  const ad = comparar ? fecha(comparar.desde) : d.minus({ days: dias })
+  const ah = comparar ? fecha(comparar.hasta) : d.minus({ days: 1 })
+  const diasAnterior = Math.round(ah.diff(ad, 'days').days) + 1
+  if (diasAnterior < 1) throw new BadRequestError('La fecha final del periodo de comparación es anterior a la inicial.')
+  if (diasAnterior > MAX_DIAS) throw new BadRequestError(`El periodo de comparación no puede pasar de ${MAX_DIAS} días.`)
+  if (ad >= d) throw new BadRequestError('El periodo de comparación tiene que empezar antes que el periodo.')
+  // Si el actual va a la mitad, el de comparación se corta a la misma hora del reloj, movida lo mismo que se movió el periodo.
+  const finAnteriorCompleto = corte(ah.plus({ days: 1 }))
+  const mover = Math.round(d.diff(ad, 'days').days)
   const enCurso = finCompleto > t
-  const finAnterior = enCurso ? DateTime.min(mismaHoraDelReloj(t, dias), inicio) : inicio
+  const finAnterior = enCurso ? DateTime.min(mismaHoraDelReloj(t, mover), finAnteriorCompleto) : finAnteriorCompleto
   return {
     actual: { inicio: inicio.toJSDate(), fin: (enCurso ? t : finCompleto).toJSDate(), enCurso },
-    anterior: { inicio: inicio.minus({ days: dias }).toJSDate(), fin: finAnterior.toJSDate(), enCurso: false },
+    anterior: { inicio: corte(ad).toJSDate(), fin: finAnterior.toJSDate(), enCurso: false },
   }
 }
 
@@ -149,13 +161,19 @@ async function horasRegistradas(venueId: string, inicio: Date, hasta: Date, ahor
  * Lo que pinta la tarjeta: el periodo y su anterior, cada uno con lo cobrado, los segundos, las checadas y las «por revisar».
  * `checadorApagado` es el interruptor de HOY (no hay historia del interruptor). Sin permiso de Asistencia no se llama.
  */
-export async function getVentasPorHoraLaboral(venueId: string, desde: string, hasta: string, ahora: Date = new Date()) {
+export async function getVentasPorHoraLaboral(
+  venueId: string,
+  desde: string,
+  hasta: string,
+  ahora: Date = new Date(),
+  comparar?: { desde: string; hasta: string },
+) {
   const venue = await prisma.venue.findUnique({
     where: { id: venueId },
     select: { timezone: true, settings: { select: { attendanceEnabled: true } } },
   })
   if (!venue) throw new NotFoundError(`Venue with ID ${venueId} not found`)
-  const { actual, anterior } = ventanasDeNegocio(desde, hasta, venue.timezone, ahora)
+  const { actual, anterior } = ventanasDeNegocio(desde, hasta, venue.timezone, ahora, comparar)
 
   const checadorApagado = venue.settings?.attendanceEnabled === false
   const leer = async (v: Ventana) => {

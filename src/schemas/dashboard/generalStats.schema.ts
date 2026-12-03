@@ -15,7 +15,17 @@ export const BasicMetricsQuerySchema = GeneralStatsQuerySchema.extend({
 // «Ventas por hora laboral» (hz:117e7d39:D5): fechas de negocio del periodo (el día va de 4:00 a. m. a 4:00 a. m.).
 const fechaDeNegocio = (campo: string) =>
   z.string({ required_error: `Falta la fecha «${campo}»` }).regex(/^\d{4}-\d{2}-\d{2}$/, `La fecha «${campo}» debe ser AAAA-MM-DD`)
-export const VentasPorHoraLaboralQuerySchema = z.object({ desde: fechaDeNegocio('desde'), hasta: fechaDeNegocio('hasta') })
+export const VentasPorHoraLaboralQuerySchema = z
+  .object({
+    desde: fechaDeNegocio('desde'),
+    hasta: fechaDeNegocio('hasta'),
+    // El periodo con el que se compara (el que eligió el dueño en el Inicio); sin él, los mismos días justo antes.
+    anteriorDesde: fechaDeNegocio('anteriorDesde').optional(),
+    anteriorHasta: fechaDeNegocio('anteriorHasta').optional(),
+  })
+  .refine(q => !q.anteriorDesde === !q.anteriorHasta, {
+    message: 'El periodo de comparación necesita sus dos fechas («anteriorDesde» y «anteriorHasta»)',
+  })
 
 export const BasicMetricsDetailsQuerySchema = GeneralStatsQuerySchema.pick({ fromDate: true, toDate: true }).extend({
   kind: z.enum(['payments', 'reviews']),
