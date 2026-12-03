@@ -308,9 +308,9 @@ const mismoConjunto = (a: readonly string[], b: readonly string[]) => a.length =
  */
 function repartoEditableDeLaVigente(vigente: PlanOfferDefinition): RepartoDePlanes {
   const r = repartoDeDefinicion(vigente)
-  const editables = (l: readonly string[]) => l.filter(c => CODIGOS_EDITABLES.includes(c))
-  return { FREE: editables(r.FREE), PRO: editables(r.PRO), PREMIUM: editables(r.PREMIUM) }
+  return { FREE: soloEditables(r.FREE), PRO: soloEditables(r.PRO), PREMIUM: soloEditables(r.PREMIUM) }
 }
+const soloEditables = (l: readonly string[]) => l.filter(c => CODIGOS_EDITABLES.includes(c))
 
 /** Las funciones de cada plan de una entrada: la que trae, o la de la vigente. */
 function listasDeLaEntrada(entrada: PlanOfferInput, vigente: PlanOfferDefinition): RepartoDePlanes {
@@ -565,11 +565,14 @@ export function entradaDesdeDefinicion(definition: PlanOfferDefinition): PlanOff
       trialDays: p.trialDays,
       monthlyNetCents: p.monthly.netCents,
       annualNetCents: p.annual.netCents,
-      ...(p.features ? { features: [...p.features] } : {}),
+      ...(p.features ? { features: soloEditables(p.features) } : {}),
     }
   }
   return {
-    FREE: { displayName: definition.FREE.displayName, ...(definition.FREE.features ? { features: [...definition.FREE.features] } : {}) },
+    FREE: {
+      displayName: definition.FREE.displayName,
+      ...(definition.FREE.features ? { features: soloEditables(definition.FREE.features) } : {}),
+    },
     PRO: plan('PRO'),
     PREMIUM: plan('PREMIUM'),
   }

@@ -375,13 +375,17 @@ describe('funciones por plan (features) en la versión guardada', () => {
     expect(JSON.stringify(r)).toContain('repetid')
   })
   it('definicionDesdeEntrada con sólo precio conserva las tres listas de la vigente', () => {
-    const vigente = con({ FREE: { features: ['F1'] }, PRO: { features: ['P1'] }, PREMIUM: { features: ['M1', 'M2'] } })
+    const vigente = con({
+      FREE: { features: ['PROMOTIONS'] },
+      PRO: { features: ['PROMOTIONS', 'RESERVATIONS'] },
+      PREMIUM: { features: ['PROMOTIONS', 'RESERVATIONS', 'PRICE_LABELS'] },
+    })
     const entrada = entradaDesdeDefinicion(vigente)
     entrada.PRO.monthlyNetCents = 79900
     const nueva = definicionDesdeEntrada(entrada, vigente)
-    expect(nueva.FREE.features).toEqual(['F1'])
-    expect(nueva.PRO.features).toEqual(['P1'])
-    expect(nueva.PREMIUM.features).toEqual(['M1', 'M2'])
+    expect(nueva.FREE.features).toEqual(['PROMOTIONS'])
+    expect(nueva.PRO.features).toEqual(['PROMOTIONS', 'RESERVATIONS'])
+    expect(nueva.PREMIUM.features).toEqual(['PRICE_LABELS', 'PROMOTIONS', 'RESERVATIONS'])
     expect(planOfferDefinition.safeParse(nueva).success).toBe(true)
   })
   it('sin features en la vigente, la nueva tampoco las trae', () => {
@@ -478,6 +482,13 @@ describe('features en la entrada (Task 6)', () => {
       e.PRO.monthlyNetCents = 79900
       expect(problemasDeLaOferta(e, v)).toEqual([])
       expect(definicionDesdeEntrada(e, v).PRO.features).not.toContain('ZZ_RETIRADO')
+    })
+    it('la entrada precargada desde la vigente no lo trae y reenviarla con otro precio pasa', () => {
+      const v = vigenteConRetirado()
+      const e = entradaDesdeDefinicion(v)
+      expect(e.PRO.features).not.toContain('ZZ_RETIRADO')
+      e.PRO.monthlyNetCents = 79900
+      expect(problemasDeLaOferta(e, v)).toEqual([])
     })
     it('si la entrada lo manda explícito, se rechaza igual', () => {
       const v = vigenteConRetirado()
