@@ -154,7 +154,8 @@ export function occurrenceDatesBetween(
  * así que la lista de «Fechas de cobro» todavía no la tiene). Lo vencido sin pagar va primero: es lo que toca cobrar. Si no hay,
  * la primera fecha del calendario desde hoy que no esté ya pagada u omitida, con la MISMA regla de periodo que el generador
  * (`isSamePeriodAsMarked`): así esta columna dice la fecha que el generador va a crear. Una sola vez sin pendiente no tiene próximo.
- * El ancla vive a ±366 días de hoy: 400 días alcanzan para encontrar siempre la primera.
+ * El ancla vive a ±366 días de hoy: 400 días alcanzan para encontrar siempre la primera, salvo en un anual con lo último marcado
+ * cerca de hoy y el ancla movida meses después (esa fecha es del año pagado y la que sigue cae a ~15 meses): por eso se busca en 3 años.
  */
 export function nextDueDate(
   frequency: PlatformChargeFrequency,
@@ -165,6 +166,6 @@ export function nextDueDate(
 ): CalendarDay | null {
   if (firstPending) return firstPending
   if (frequency === 'ONE_TIME') return null
-  const dates = occurrenceDatesBetween(frequency, anchorDate, today, addDays(today, 400))
+  const dates = occurrenceDatesBetween(frequency, anchorDate, today, addDays(today, 3 * 366))
   return dates.find(day => !lastMarked || (day > lastMarked && !isSamePeriodAsMarked(frequency, lastMarked, day))) ?? null
 }

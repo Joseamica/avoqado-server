@@ -522,4 +522,8 @@ describe('platform-charges/schedule — YEARLY, anual (NEW)', () => {
     expect(nextDueDate('YEARLY', '2026-03-15', '2026-12-03', null, '2026-03-15')).toBe('2027-03-15')
     expect(nextDueDate('YEARLY', '2026-03-15', '2026-12-03', '2027-03-15', '2026-03-15')).toBe('2027-03-15')
   })
+
+  it('Próximo cobro: pagado el de hoy y movido a marzo, marzo es del mismo año pagado y sigue el del año siguiente (más allá de 400 días; Codex r1 #2)', () => {
+    expect(nextDueDate('YEARLY', '2027-03-03', '2026-12-03', null, '2026-12-03')).toBe('2028-03-03')
+  })
 })
