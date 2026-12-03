@@ -23,7 +23,7 @@ const peticion = (headers: Record<string, unknown>) =>
   }) as any
 const respuesta = () => ({ status: jest.fn().mockReturnThis(), json: jest.fn() }) as any
 
-it.each([
+it.each<[string, Record<string, string>]>([
   ['2.25.24', { 'x-device-platform': 'ANDROID', 'x-app-version': '2.25.24' }],
   ['2.25.23', { 'x-device-platform': 'ANDROID', 'x-app-version': '2.25.23' }],
   ['sin cabeceras', {}],
