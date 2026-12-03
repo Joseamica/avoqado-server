@@ -126,7 +126,7 @@ const reversoDeBlumon = (eventIdDeLaVenta: Prisma.Sql, ref: Prisma.Sql, op: Pris
 
 const REF_AVISO = Prisma.sql`(e."payload"->>'reference')`
 
-/** Los candidatos de UNA vuelta. Exportado para la prueba del plan (índices) en integración. */
+/** Los candidatos de UNA vuelta. Exportado para las pruebas: la unitaria de las ventanas y la del tope de 50 en integración. */
 export function candidatosDelAvisoSql(ahora: Date): Prisma.Sql {
   const hace = (ms: number) => new Date(ahora.getTime() - ms)
   return Prisma.sql`
