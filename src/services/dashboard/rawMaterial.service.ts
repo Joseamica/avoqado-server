@@ -1084,7 +1084,8 @@ export async function deductStockForModifiers(
     })
     const modifierUnit = modifier.unit ?? modRawMaterial.unit
     const totalInModifierUnit = modifier.quantityPerUnit.mul(orderItemQuantity).mul(modifierQty)
-    // A los 3 decimales del almacén, mínimo 0.001, como la receta base (Codex D14 r2 #2: 0.4 g en kg salía 0.000 y quedaba «aplicado»).
+    // Mismo redondeo que la receta (`paraElAlmacen`): si no, el movimiento y la existencia se redondean cada uno por su lado.
+    // A los 3 decimales del almacén, mínimo 0.001 (Codex D14 r2 #2: 0.4 g en kg salía 0.000 y quedaba «aplicado»).
     const totalQuantity = paraElAlmacen(toRawMaterialUnit(totalInModifierUnit, modifierUnit, modRawMaterial)).toNumber()
 
     await deductStockFIFO(venueId, modifier.rawMaterialId, totalQuantity, RawMaterialMovementType.USAGE, {
