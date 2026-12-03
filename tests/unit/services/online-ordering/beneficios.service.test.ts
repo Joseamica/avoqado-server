@@ -832,7 +832,7 @@ describe('D8 · en qué renglón del carrito cae el premio', () => {
     expect(premiosEnLaCuentaEnTx).toHaveBeenCalledWith(tx, 'v1', 'o-sim', ['premio-1'])
     expect(canjearPremioEnTx).not.toHaveBeenCalled()
     expect(r.premioOfrecidoEn).toBe(1)
-    expect(r.premioOfrecido).toEqual({ id: 'premio-1', faltante: null })
+    expect(r.premioOfrecido).toEqual({ id: 'premio-1' })
   })
 
   it('en estricto (crear el folio) nunca se calcula dónde caería un premio no elegido', async () => {
@@ -874,7 +874,7 @@ describe('D8 · en qué renglón del carrito cae el premio', () => {
 
     it('un premio de cuenta (% o monto): la oferta sale como hoy, sin lineIndex', async () => {
       prismaMock.stampReward.findMany.mockResolvedValue([{ ...PREMIO_UNICO, rewardType: 'PERCENTAGE' }] as any)
-      ;(premiosEnLaCuentaEnTx as jest.Mock).mockImplementation(loteDe({}))
+      ;(premiosEnLaCuentaEnTx as jest.Mock).mockImplementation(loteDe({ 'premio-1': { monto: 5 } }))
       const pub = toPublicQuote(await cotizarConBeneficios('v1', ITEMS, { customerId: 'c1', eleccion: null }))
       expect(pub.oferta?.premio).toEqual({ id: 'premio-1', etiqueta: 'Café gratis' })
     })
@@ -923,46 +923,81 @@ describe('Tarjeta de sellos · la tienda ofrece el premio que sí aplica a la cu
     expect(premiosEnLaCuentaEnTx).toHaveBeenCalledTimes(1)
   })
 
-  it('la tienda dice qué agregar en vez de ya no disponible: ninguno aplica ⇒ se ofrece el más viejo con su faltante', async () => {
-    piezas({ 'rw-viejo': FALTA_CAFE, 'rw-nuevo': { renglonId: null, faltante: 'Agrega Pan para usar el premio' } })
+  // Codex código r1 · H7: `oferta.premio` sólo invita a usar un premio que APLICA. El que no aplica (le falta su pieza) va en el campo
+  // nuevo y opcional `oferta.premioPorCompletar`, para un widget futuro; el publicado no lo lee y no cambia.
+  it('🔴 H7: ninguno aplica ⇒ no se invita a usar ninguno; el más viejo con su faltante va en premioPorCompletar', async () => {
+    piezas({ 'rw-viejo': FALTA_CAFE, 'rw-nuevo': { faltante: 'Agrega Pan para usar el premio' } })
 
     const q = await cotizar()
 
-    expect(q.oferta?.premio).toEqual({ id: 'rw-viejo', etiqueta: 'Café gratis', faltante: 'Agrega Café para usar el premio' })
+    expect(q.oferta?.premio).toBeNull()
+    expect(q.oferta?.premioPorCompletar).toEqual({
+      premioId: 'rw-viejo',
+      nombre: 'Café gratis',
+      faltante: 'Agrega Café para usar el premio',
+    })
     expect(q.descartados).toEqual([]) // sin elegir nada no hay nada «descartado»: el premio sigue ahí, sólo le falta su pieza
-    expect(toPublicQuote(q).oferta?.premio).toEqual({
-      id: 'rw-viejo',
-      etiqueta: 'Café gratis',
-      faltante: 'Agrega Café para usar el premio',
+    expect(toPublicQuote(q).oferta).toMatchObject({
+      premio: null,
+      premioPorCompletar: { premioId: 'rw-viejo', nombre: 'Café gratis', faltante: 'Agrega Café para usar el premio' },
     })
-
-    // Y si ya lo había ELEGIDO: la tienda dice qué agregar (`faltante`, campo nuevo) y, sin cambiar lo de siempre, lo apunta en
-    // `descartados` (el widget publicado deja de pintarlo «aplicado» con ese dato; uno nuevo lee `faltante`).
-    ;(canjearPremioEnTx as jest.Mock).mockRejectedValue(
-      new BadRequestError('Agrega Café para usar el premio', 'STAMP_REWARD_MISSING_PARTS'),
-    )
-    const elegido = await cotizar({ premioId: 'rw-viejo' })
-    expect(elegido.descartados).toEqual(['PREMIO'])
-    expect(toPublicQuote(elegido).oferta?.premio).toEqual({
-      id: 'rw-viejo',
-      etiqueta: 'Café gratis',
-      faltante: 'Agrega Café para usar el premio',
-    })
-    expect(toPublicQuote(elegido).descartados).toEqual(['PREMIO'])
   })
 
-  it('un premio ELEGIDO que pierde su pieza dice qué agregar Y sigue en descartados (el widget publicado lo trata como siempre)', async () => {
+  it('🔴 H7: el premio ELEGIDO sin pieza sigue en descartados y su faltante va en premioPorCompletar (no se le invita otra vez)', async () => {
     ;(canjearPremioEnTx as jest.Mock).mockRejectedValue(
       new BadRequestError('Agrega Café para usar el premio', 'STAMP_REWARD_MISSING_PARTS'),
     )
-    piezas({ 'rw-viejo': FALTA_CAFE, 'rw-nuevo': EN_EL_PAN })
+    piezas({ 'rw-nuevo': { faltante: 'Agrega Pan para usar el premio' } })
 
     const q = await cotizar({ premioId: 'rw-viejo' })
 
     // Compatible hacia atrás: el widget publicado calcula «premio aplicado» como `elegido && !descartados.includes('PREMIO')`; si el premio
     // dejara de salir en `descartados` pintaría «aplicado» con «Quitar» sin que el total traiga el descuento.
     expect(q.descartados).toEqual(['PREMIO'])
-    expect(q.oferta?.premio).toEqual({ id: 'rw-viejo', etiqueta: 'Café gratis', faltante: 'Agrega Café para usar el premio' })
+    expect(q.oferta?.premio).toBeNull()
+    expect(q.oferta?.premioPorCompletar).toEqual({
+      premioId: 'rw-viejo',
+      nombre: 'Café gratis',
+      faltante: 'Agrega Café para usar el premio',
+    })
+    // Los demás se evalúan sin el elegido.
+    expect((premiosEnLaCuentaEnTx as jest.Mock).mock.calls[0][3]).toEqual(['rw-nuevo'])
+  })
+
+  it('H7: el ELEGIDO sin pieza y otro que sí aplica ⇒ se invita al que aplica; el elegido va en premioPorCompletar', async () => {
+    ;(canjearPremioEnTx as jest.Mock).mockRejectedValue(
+      new BadRequestError('Agrega Café para usar el premio', 'STAMP_REWARD_MISSING_PARTS'),
+    )
+    piezas({ 'rw-nuevo': EN_EL_PAN })
+
+    const q = await cotizar({ premioId: 'rw-viejo' })
+
+    expect(q.oferta?.premio).toEqual({ id: 'rw-nuevo', etiqueta: 'Pan gratis', lineIndex: 2 })
+    expect(q.oferta?.premioPorCompletar).toEqual({
+      premioId: 'rw-viejo',
+      nombre: 'Café gratis',
+      faltante: 'Agrega Café para usar el premio',
+    })
+  })
+
+  it('🔴 H7: el respaldo nunca es un premio ilegible ni uno de monto o % con base $0', async () => {
+    prismaMock.stampReward.findMany.mockResolvedValue([VIEJO, { ...NUEVO, rewardType: 'PERCENTAGE' }] as any)
+    // El ilegible (más viejo) y el de % con base $0 (monto 0): ninguno aplica y ninguno tiene pieza que agregar.
+    piezas({ 'rw-viejo': { ilegible: true }, 'rw-nuevo': { monto: 0 } })
+
+    const q = await cotizar()
+
+    expect(q.oferta?.premio).toBeNull()
+    expect(q.oferta).not.toHaveProperty('premioPorCompletar')
+  })
+
+  it('H7: uno aplica ⇒ se invita a ése, sin premioPorCompletar aunque uno más viejo esté incompleto', async () => {
+    piezas({ 'rw-viejo': FALTA_CAFE, 'rw-nuevo': EN_EL_PAN })
+
+    const q = await cotizar()
+
+    expect(q.oferta?.premio).toEqual({ id: 'rw-nuevo', etiqueta: 'Pan gratis', lineIndex: 2 })
+    expect(q.oferta).not.toHaveProperty('premioPorCompletar')
   })
 
   it('un premio elegido que se canjeó ya no se reemplaza por otro aunque haya uno más viejo', async () => {

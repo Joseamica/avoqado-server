@@ -58,12 +58,16 @@ export interface PremioOfrecible {
 export interface OfertaDeBeneficios {
   /**
    * D8: `lineIndex` = el renglón del carrito donde caería si lo usa («Va en tu Latte»); sólo de producto gratis, y sólo al cotizar.
-   * Tarjeta de sellos fase 1: `faltante` («Agrega Café para usar el premio») = al premio le falta su pieza en esta cuenta: sigue por
-   * cobrar, sólo le falta algo. Si la clienta ya lo había ELEGIDO, además sale en `descartados` (como siempre: el widget publicado lo trata
-   * así); un widget nuevo lee `faltante` y dice qué agregar. Es el más viejo que SÍ aplica a la cuenta; si ninguno aplica, el más viejo
-   * con su faltante.
+   * Codex código r1 · H7: al cotizar, sólo un premio que APLICA a esta cuenta (el elegido ya aplicado, o el más viejo que aplica): la
+   * tienda publicada invita a usar lo que viene aquí. Sin cuenta con qué comparar (`ofertaDeBeneficios`), el más viejo.
    */
-  premio: { id: string; etiqueta: string; lineIndex?: number; faltante?: string } | null
+  premio: { id: string; etiqueta: string; lineIndex?: number } | null
+  /**
+   * Codex código r1 · H7 (aditivo, opcional, sólo al cotizar): el premio que se usaría si la clienta agrega su pieza («Agrega Café para
+   * usar el premio»): el ELEGIDO al que le falta (que sigue en `descartados`, como siempre) o, si ninguno aplica, el más viejo incompleto.
+   * Nunca uno con partes ilegibles ni uno de % o monto fijo (esos no tienen pieza que agregar). Para un widget futuro; el publicado no lo lee.
+   */
+  premioPorCompletar?: { premioId: string; nombre: string; faltante: string }
   /**
    * `maxPuntos` = lo que alcanza su saldo, sin mirar el pedido. `usables` (sólo al cotizar, opcional) = lo que el canje de verdad
    * usaría y descontaría si pide `maxPuntos`, en el punto de la cadena de los puntos (tras motor, cupón y premio elegidos), con la
@@ -287,15 +291,18 @@ export async function aplicarBeneficiosEnTx(
   aplicadosTotal?: number
   /** S11 (Codex r8): el premio elegido quedó canjeado en esta cuenta. Se sabe por su fila, no por el desglose (que puede ir recortado). */
   premio: boolean
-  /** D8: sólo al cotizar con `premiosOfrecidos` y sin premio elegido: el renglón del carrito donde caería el premio ofrecido. */
+  /** D8: sólo al cotizar con `premiosOfrecidos` y sin premio elegido aplicado: el renglón del carrito donde caería el premio ofrecido. */
   premioOfrecidoEn?: number
   /**
-   * Sólo al cotizar con `premiosOfrecidos` y sin premio elegido: cuál se ofrece (el más viejo que aplica; si ninguno, el más viejo) y,
-   * si le falta su pieza, qué agregar.
+   * Sólo al cotizar con `premiosOfrecidos` y sin premio elegido aplicado: el más viejo que APLICA a la cuenta (H7: nunca uno que no
+   * aplica; si ninguno aplica, no viene).
    */
-  premioOfrecido?: { id: string; faltante: string | null }
-  /** Sólo al cotizar con un premio ELEGIDO al que le falta su pieza: el «Agrega … para usar el premio» (además de salir en `descartados`). */
-  premioElegidoSinPieza?: string
+  premioOfrecido?: { id: string }
+  /**
+   * H7, sólo al cotizar: el premio que aplicaría con su pieza: el ELEGIDO al que le falta (además de salir en `descartados`) o, si ninguno
+   * aplica, el más viejo incompleto.
+   */
+  premioPorCompletar?: { id: string; faltante: string }
   /** Sólo al cotizar con `puntosOfrecidos`: lo que el canje usaría de esos puntos en este punto de la cadena (`puntosQueSeCanjean`). */
   puntosUsables?: { puntos: number; monto: number }
   /**
@@ -354,10 +361,10 @@ export async function aplicarBeneficiosEnTx(
   // cadena (tras motor y cupón, antes de los puntos), sólo leyendo.
   let renglonDelPremio: string | null = null
   let renglonOfrecido: string | null = null
-  let premioOfrecido: { id: string; faltante: string | null } | undefined
-  // Tarjeta de sellos fase 1: el premio ELEGIDO al que le falta su pieza dice qué agregar (`premioElegidoSinPieza` → `oferta.premio.faltante`)
-  // y, para no cambiarle nada al widget publicado, SIGUE apuntándose en `descartados` (objeto, no `let`: lo asigna un cierre y TypeScript
-  // no lo sigue).
+  let premioOfrecido: { id: string } | undefined
+  let premioPorCompletar: { id: string; faltante: string } | undefined
+  // Tarjeta de sellos fase 1: el premio ELEGIDO al que le falta su pieza dice qué agregar (H7: `premioPorCompletar`) y, para no cambiarle
+  // nada al widget publicado, SIGUE apuntándose en `descartados` (objeto, no `let`: lo asigna un cierre y TypeScript no lo sigue).
   const sinPieza: { texto?: string } = {}
   if (eleccion.premioId) {
     const premioId = eleccion.premioId
@@ -387,10 +394,19 @@ export async function aplicarBeneficiosEnTx(
       }
       auditorias.push(auditoria('STAMP_REWARD_REDEEMED', 'StampReward', premioId, data))
     }
-  } else if (simulacion && opciones.premiosOfrecidos?.length) {
-    const ofrecido = await elegirPremioQueAplica(tx, venueId, orderId, opciones.premiosOfrecidos)
-    premioOfrecido = { id: ofrecido.id, faltante: ofrecido.faltante }
-    renglonOfrecido = ofrecido.renglonId
+  }
+  // Codex código r1 · H7: al cotizar sin un premio elegido APLICADO (no eligió, o el elegido se descartó), cuál de los demás SÍ aplica a la
+  // cuenta, sólo leyendo; el elegido no se vuelve a ofrecer. El que aplicaría con su pieza: el elegido sin pieza o el más viejo incompleto.
+  if (simulacion && (!eleccion.premioId || descartados.includes('PREMIO'))) {
+    const candidatos = (opciones.premiosOfrecidos ?? []).filter(p => p.id !== eleccion.premioId)
+    const elegido =
+      candidatos.length > 0 ? await elegirPremioQueAplica(tx, venueId, orderId, candidatos) : { aplica: null, porCompletar: null }
+    if (elegido.aplica) {
+      premioOfrecido = { id: elegido.aplica.id }
+      renglonOfrecido = elegido.aplica.renglonId
+    }
+    const porCompletar = sinPieza.texto !== undefined && eleccion.premioId ? { id: eleccion.premioId, faltante: sinPieza.texto } : null
+    premioPorCompletar = porCompletar ?? (elegido.aplica ? undefined : (elegido.porCompletar ?? undefined))
   }
   // W7 (puntos usables): en ESTE punto de la cadena (tras motor, cupón y premio; antes de los puntos), sólo leyendo, cuántos de los
   // puntos ofrecidos usaría el canje y cuánto bajarían, con su misma regla y la misma base que él lee.
@@ -458,7 +474,7 @@ export async function aplicarBeneficiosEnTx(
     premio: filaDelPremio !== null,
     ...(premioOfrecidoEn !== undefined ? { premioOfrecidoEn } : {}),
     ...(premioOfrecido ? { premioOfrecido } : {}),
-    ...(sinPieza.texto !== undefined ? { premioElegidoSinPieza: sinPieza.texto } : {}),
+    ...(premioPorCompletar ? { premioPorCompletar } : {}),
     ...(puntosUsables ? { puntosUsables } : {}),
     ...incompleto,
     ...(simulacion ? {} : { auditorias }),
@@ -467,8 +483,10 @@ export async function aplicarBeneficiosEnTx(
 
 /**
  * Tarjeta de sellos fase 1 (spec §5.4): de los premios por cobrar, del más viejo al más nuevo, el primero que SÍ aplica a esta cuenta:
- * trae su pieza (`renglonId`) o es de cuenta (% o monto fijo: no necesita pieza). Si ninguno aplica, el más viejo con su `faltante`, para
- * que la tienda diga qué agregar. Unas partes ilegibles no cuentan como que aplica.
+ * lo que el canje descontaría es más de $0 (producto gratis con su pieza, o % y monto fijo con base). Y el más viejo al que sólo le falta
+ * su pieza (`porCompletar`), para que la tienda diga qué agregar.
+ * Codex código r1 · H7: nunca se ofrece uno que no aplica, ni de respaldo: ni partes ilegibles ni % o monto fijo con base $0 (ésos no
+ * tienen pieza que agregar, así que tampoco van en `porCompletar`).
  * Codex código r1 · H8: UNA lectura por lote para todos (`premiosEnLaCuentaEnTx`: los premios, la cuenta y sus renglones una vez) y la
  * elección en memoria; antes eran unas 4 lecturas por premio dentro de la simulación acotada (800 ms).
  */
@@ -477,26 +495,21 @@ async function elegirPremioQueAplica(
   venueId: string,
   orderId: string,
   premios: PremioOfrecible[],
-): Promise<{ id: string; renglonId: string | null; faltante: string | null }> {
+): Promise<{ aplica: { id: string; renglonId: string | null } | null; porCompletar: { id: string; faltante: string } | null }> {
   const vistos = await premiosEnLaCuentaEnTx(
     tx,
     venueId,
     orderId,
     premios.map(p => p.id),
   )
-  let masViejo: { id: string; renglonId: string | null; faltante: string | null } | undefined
+  let porCompletar: { id: string; faltante: string } | null = null
   for (const premio of premios) {
     const visto = vistos.get(premio.id)
-    const lectura = { id: premio.id, renglonId: visto?.renglonId ?? null, faltante: visto?.faltante ?? null }
-    const aplica =
-      !!visto &&
-      !visto.ilegible &&
-      visto.faltante === null &&
-      (visto.renglonId !== null || premio.rewardType !== StampRewardType.FREE_PRODUCT)
-    if (aplica) return lectura
-    masViejo ??= lectura
+    if (!visto || visto.ilegible) continue
+    if (visto.faltante === null && visto.monto > 0) return { aplica: { id: premio.id, renglonId: visto.renglonId }, porCompletar }
+    if (visto.faltante !== null) porCompletar ??= { id: premio.id, faltante: visto.faltante }
   }
-  return masViejo as NonNullable<typeof masViejo> // quien llama manda al menos uno
+  return { aplica: null, porCompletar }
 }
 
 /**
@@ -770,22 +783,21 @@ export async function cotizarConBeneficios(
       return { ...quote, beneficios: { calculados: false } }
     }
     calculados = true
-    // El premio que se ofrece: el que la clienta ELIGIÓ (si sigue por cobrar), si no, el más viejo que aplica a esta cuenta (la
-    // simulación lo eligió), y si no hay, el más viejo a secas (`oferta.premio`).
+    // Codex código r1 · H7: el premio que se ofrece es uno que APLICA a esta cuenta: el que la clienta ELIGIÓ si quedó aplicado; si no,
+    // el más viejo que aplica (lo eligió la simulación). Si ninguno aplica, ninguno: nunca el más viejo a secas.
+    const etiquetaDe = (id: string) => premios.find(p => p.id === id)?.etiqueta ?? ''
     const elegido = o.eleccion?.premioId ? premios.find(p => p.id === o.eleccion?.premioId) : undefined
-    const ofrecido = elegido
-      ? { id: elegido.id, etiqueta: elegido.etiqueta, faltante: r.premioElegidoSinPieza ?? null }
+    const elegidoAplicado = elegido && r.premio
+    const ofrecido = elegidoAplicado
+      ? { id: elegido.id, etiqueta: elegido.etiqueta }
       : r.premioOfrecido
-        ? {
-            id: r.premioOfrecido.id,
-            etiqueta: premios.find(p => p.id === r.premioOfrecido?.id)?.etiqueta ?? '',
-            faltante: r.premioOfrecido.faltante,
-          }
-        : oferta.premio
-          ? { ...oferta.premio, faltante: null }
-          : null
-    // D8: donde cae el premio ofrecido: el de lo aplicado si es el que eligió; si no lo eligió, donde caería.
-    const lineIndex = elegido ? r.aplicados.find(a => a.tipo === 'PREMIO')?.lineIndex : r.premioOfrecidoEn
+        ? { id: r.premioOfrecido.id, etiqueta: etiquetaDe(r.premioOfrecido.id) }
+        : null
+    const premioPorCompletar = r.premioPorCompletar
+      ? { premioId: r.premioPorCompletar.id, nombre: etiquetaDe(r.premioPorCompletar.id), faltante: r.premioPorCompletar.faltante }
+      : undefined
+    // D8: donde cae el premio ofrecido: el de lo aplicado si es el que eligió; si no, donde caería.
+    const lineIndex = elegidoAplicado ? r.aplicados.find(a => a.tipo === 'PREMIO')?.lineIndex : r.premioOfrecidoEn
     // W7: los puntos que de verdad se usarían (la regla del canje en su punto de la cadena), además del máximo de su saldo.
     const puntos = oferta.puntos && r.puntosUsables ? { ...oferta.puntos, usables: r.puntosUsables } : oferta.puntos
     return {
@@ -795,14 +807,8 @@ export async function cotizarConBeneficios(
       oferta: {
         ...oferta,
         puntos,
-        premio: ofrecido
-          ? {
-              id: ofrecido.id,
-              etiqueta: ofrecido.etiqueta,
-              ...(lineIndex !== undefined ? { lineIndex } : {}),
-              ...(ofrecido.faltante ? { faltante: ofrecido.faltante } : {}),
-            }
-          : null,
+        premio: ofrecido ? { id: ofrecido.id, etiqueta: ofrecido.etiqueta, ...(lineIndex !== undefined ? { lineIndex } : {}) } : null,
+        ...(premioPorCompletar ? { premioPorCompletar } : {}),
       },
       descartados: r.descartados,
       beneficios: { calculados: true },
