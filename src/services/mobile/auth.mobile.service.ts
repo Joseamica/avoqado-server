@@ -994,14 +994,9 @@ export async function refreshAccessToken(refreshToken: string, requestedVenueId?
     const resultado = await rotateGrant(refreshToken, newRefreshToken, refreshGrantExpiry())
     if ('reutilizado' in resultado) {
       logger.warn('🔐 [MOBILE AUTH] Refresh rejected: grant reuse detected', { sessionId: session.id })
-      // hz:5e806e4b:D7 (Codex código r1 #3): la sesión se leyó viva arriba, pero un relevo por PIN pudo cerrarla mientras
-      // tanto. Si fue así, este 401 también dice «fue un relevo»; sin eso la tablet cerraba y tiraba la entrada de quien
-      // entró. Sólo cambia el `code`: el rechazo es el mismo. Si la lectura falla, el 401 de siempre.
-      const motivo = await prisma.session
-        .findUnique({ where: { id: session.id }, select: { revokedReason: true } })
-        .then(s => s?.revokedReason)
-        .catch(() => undefined)
-      throw new AuthenticationError('Tu sesión ya no es válida. Vuelve a iniciar sesión.', codigoDeSesionCerrada(motivo))
+      // hz:5e806e4b:D7 (Codex código r1 #3 y r2 #3): la sesión se leyó viva arriba, pero un relevo por PIN pudo cerrarla mientras
+      // tanto. La rotación trae el motivo que leyó en SU transacción: si fue un relevo, este 401 lo dice (sin otra consulta).
+      throw new AuthenticationError('Tu sesión ya no es válida. Vuelve a iniciar sesión.', codigoDeSesionCerrada(resultado.motivoDelCierre))
     }
     if (resultado.retransmision) {
       // El cliente ya había rotado este grant: o reintentó porque se perdió la respuesta, o

@@ -125,6 +125,15 @@ export async function revokeSessionsForDevice(input: { venueId: string; deviceId
 }
 
 /**
+ * hz:5e806e4b:D7 · con qué motivo quedó cerrada una sesión (`null` si sigue viva o no existe). Para quien perdió el cierre contra
+ * otro (su `revokeSession` dio 0) y aun así debe publicar la lápida y decir el motivo verdadero, dentro de su transacción.
+ */
+export async function motivoDelCierre(sessionId: string, client: Prisma.TransactionClient = prisma): Promise<string | null> {
+  const s = await client.session.findUnique({ where: { id: sessionId }, select: { revokedReason: true } })
+  return s?.revokedReason ?? null
+}
+
+/**
  * ¿Sigue viva, y si no, por qué se cerró? Una sola lectura (hz:5e806e4b:D7: el motivo viaja en la MISMA consulta).
  * Una sesión inexistente nunca cuenta como viva — mismo resultado que una ya revocada, sin motivo.
  */

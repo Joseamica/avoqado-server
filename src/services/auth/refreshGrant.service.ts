@@ -3,7 +3,7 @@ import crypto from 'crypto'
 import prisma from '@/utils/prismaClient'
 import { ServiceUnavailableError } from '@/errors/AppError'
 import { cifrarSucesor, descifrarSucesor, sucesorCifradoDisponible } from './successorCrypto'
-import { revokeSession } from './session.service'
+import { motivoDelCierre, revokeSession } from './session.service'
 import { invalidateSession } from './sessionCache'
 import { retry, shouldRetryDbConnectionError } from '@/utils/retry'
 import socketManager from '@/communication/sockets/managers/socketManager'
@@ -28,7 +28,11 @@ export type ResultadoRotacion =
       /** D19: el sucesor se acuñó por un eco tardío (la respuesta de la rotación anterior se perdió). Sólo para medir. */
       ecoTardio?: { minutosDesdeElConsumo: number }
     }
-  | { reutilizado: true }
+  | {
+      reutilizado: true
+      /** hz:5e806e4b:D7: sólo si OTRO ya había cerrado la sesión (p. ej. un relevo, `switch_user`): con qué motivo. */
+      motivoDelCierre?: string
+    }
 
 const REUTILIZADO: ResultadoRotacion = { reutilizado: true }
 
@@ -158,8 +162,8 @@ interface Decision {
   resultado: ResultadoRotacion
   /** Se revocaron familia y sesión en ESTA transacción: hay que invalidar la caché y cerrar sockets tras el commit. */
   revocadaLaSesion?: string
-  /** hz:5e806e4b:D7: el UPDATE de la sesión se llevó la fila (1). Si ya estaba cerrada (0), no se publica lápida. */
-  laCerroEsta?: boolean
+  /** hz:5e806e4b:D7: el motivo con que quedó cerrada (el de esta transacción, o el de quien la cerró antes): va a la lápida. */
+  motivoDelCierre?: string
 }
 
 const MOTIVO_REUSO = 'refresh_reuse_detected'
@@ -293,7 +297,12 @@ function decidirConCandado(p: {
     const revocar = async (): Promise<Decision> => {
       await revocarFamilia(grant.familyId, tx)
       const cerradas = await revokeSession(grant.sessionId, MOTIVO_REUSO, tx)
-      return { resultado: REUTILIZADO, revocadaLaSesion: grant.sessionId, laCerroEsta: cerradas === 1 }
+      // hz:5e806e4b:D7: si ya la había cerrado otro (un relevo con `switch_user`), la lápida y el 401 llevan SU motivo, leído en
+      // esta misma transacción: el corte de la caché no se salta (Codex código r2 #2) y la renovación rechazada dice «fue un
+      // relevo» sin otra consulta fuera de aquí (r2 #3).
+      const motivo = cerradas === 1 ? MOTIVO_REUSO : ((await motivoDelCierre(grant.sessionId, tx)) ?? MOTIVO_REUSO)
+      const resultado: ResultadoRotacion = motivo === MOTIVO_REUSO ? REUTILIZADO : { reutilizado: true, motivoDelCierre: motivo }
+      return { resultado, revocadaLaSesion: grant.sessionId, motivoDelCierre: motivo }
     }
 
     // 🔴 D19 · «consumido sin sucesor» = ANULADO por un eco tardío. Una rotación normal nunca deja ese estado a la vista
@@ -399,9 +408,8 @@ export async function rotateGrant(token: string, nuevoToken: string, nuevoExpire
   }
 
   if (decision.revocadaLaSesion) {
-    // Después del commit, best-effort. hz:5e806e4b:D7: la lápida sólo si ESTA transacción cerró la sesión; si ya la había
-    // cerrado otro (un relevo con `switch_user`), conserva su motivo.
-    if (decision.laCerroEsta) await invalidateSession(decision.revocadaLaSesion, MOTIVO_REUSO)
+    // Después del commit, best-effort. hz:5e806e4b:D7: con el motivo que quedó en la fila (si un relevo la cerró antes, el suyo).
+    await invalidateSession(decision.revocadaLaSesion, decision.motivoDelCierre ?? MOTIVO_REUSO)
     // Sesiones revocables (Task 11): cierra, best-effort, cualquier socket que ya estuviera abierto con esta Session —
     // el access token robado que disparó la reutilización puede tener uno abierto ahora mismo. Nunca truena.
     socketManager.disconnectBySession(decision.revocadaLaSesion)

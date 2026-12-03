@@ -278,17 +278,29 @@ describe('D19 · eco tardío: R0 fuera de los 60 s con S sin usar', () => {
     esperaRevocacion()
   })
 
-  it('🔴 hz:5e806e4b:D7 · si la sesión YA la había cerrado otro (un relevo), no publica su lápida: el motivo no cambia', async () => {
+  it('🔴 hz:5e806e4b:D7 · si la sesión YA la había cerrado otro (un relevo), la lápida y el rechazo llevan SU motivo', async () => {
     // La CAJERA B releva a la CAJERA A (motivo `switch_user`) y después llega un refresco viejo de A que cuenta como
-    // reúso. El UPDATE de la sesión ya no la alcanza (0 filas): si esta llamada escribiera la lápida, la caché diría
-    // «refresh_reuse_detected» y el SERVIDOR dejaría de decir «fue un relevo».
+    // reúso. El UPDATE de la sesión ya no la alcanza (0 filas). La lápida se publica igual (Codex código r2 #2: si el
+    // relevo todavía no publicaba la suya, la caché seguía «viva»), pero con el motivo de la fila: el SERVIDOR sigue
+    // diciendo «fue un relevo», y el rechazo lo trae para el 401 sin otra consulta fuera de la transacción (r2 #3).
     cadena(24 * 60 + 1)
     ;(sessionService.revokeSession as jest.Mock).mockResolvedValue(0)
+    ;(sessionService.motivoDelCierre as jest.Mock).mockResolvedValue('switch_user')
+
+    await expect(rotateGrant('tok-viejo', 'tok-N', new Date())).resolves.toEqual({ reutilizado: true, motivoDelCierre: 'switch_user' })
+
+    expect(sessionService.revokeSession).toHaveBeenCalledWith('s1', 'refresh_reuse_detected', tx)
+    expect(sessionService.motivoDelCierre).toHaveBeenCalledWith('s1', tx)
+    expect(sessionCache.invalidateSession).toHaveBeenCalledWith('s1', 'switch_user')
+  })
+
+  it('si ESTA renovación la cerró, el rechazo es el de siempre y no relee el motivo', async () => {
+    cadena(24 * 60 + 1)
 
     await expect(rotateGrant('tok-viejo', 'tok-N', new Date())).resolves.toEqual({ reutilizado: true })
 
-    expect(sessionService.revokeSession).toHaveBeenCalledWith('s1', 'refresh_reuse_detected', tx)
-    expect(sessionCache.invalidateSession).not.toHaveBeenCalled()
+    expect(sessionService.motivoDelCierre).not.toHaveBeenCalled()
+    expect(sessionCache.invalidateSession).toHaveBeenCalledWith('s1', 'refresh_reuse_detected')
   })
 
   it.each([
