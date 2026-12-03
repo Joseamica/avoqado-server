@@ -3,6 +3,16 @@ import { prismaMock } from '@tests/__helpers__/setup'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { isWithinHours } from '@/services/online-ordering/hours'
 import { cardOnlineAvailable } from '@/services/online-ordering/card/merchant'
+import { settingsPatchBody } from '@/schemas/online-ordering.schema'
+import { guardadoVivoWhere } from '@/services/online-ordering/alLlegar/vivo'
+import {
+  AL_LLEGAR_CERRADOS_VISIBLES_MS,
+  AL_LLEGAR_SENAL_VENTANA_MS,
+  FOLIO_DEVICE_WINDOW_MS,
+  MAX_AL_LLEGAR_PER_PHONE,
+  MAX_AL_LLEGAR_PER_VENUE,
+  ONLINE_ORDERS_AL_LLEGAR_HEADER,
+} from '@/services/online-ordering/constants'
 import {
   buildVenueContact,
   DEFAULT_CONFIG,
@@ -814,5 +824,61 @@ describe('D662 parte 2 · autoPauseResumedAt: los ajustes nunca la mueven (sólo
     const tx = conTx(row(fila))
     await updateSettings('v1', patch as any, 's1')
     expect((tx.onlineOrderingSettings.upsert.mock.calls[0][0] as any).update).not.toHaveProperty('autoPauseResumedAt')
+  })
+})
+
+describe('pedir sin caja prendida: ajuste prepareOnArrival, constantes y «guardado vivo»', () => {
+  it('sin fila, el ajuste viene apagado (DEFAULT_CONFIG)', async () => {
+    prismaMock.onlineOrderingSettings.findUnique.mockResolvedValue(null)
+    expect(DEFAULT_CONFIG.prepareOnArrival).toBe(false)
+    await expect(getSettings('v1')).resolves.toMatchObject({ prepareOnArrival: false })
+  })
+
+  it('una fila anterior a la columna (sin prepareOnArrival) se lee como false', async () => {
+    prismaMock.onlineOrderingSettings.findUnique.mockResolvedValue(row() as any)
+    await expect(getSettings('v1')).resolves.toMatchObject({ prepareOnArrival: false })
+  })
+
+  it('una fila con la columna prendida se lee como true', async () => {
+    prismaMock.onlineOrderingSettings.findUnique.mockResolvedValue(row({ prepareOnArrival: true }) as any)
+    await expect(getSettings('v1')).resolves.toMatchObject({ prepareOnArrival: true })
+  })
+
+  it('updateSettings copia prepareOnArrival al guardar', async () => {
+    const tx: any = {
+      $executeRaw: jest.fn(),
+      onlineOrderingSettings: {
+        findUnique: jest.fn().mockResolvedValue(row({ prepareOnArrival: false })),
+        upsert: jest.fn().mockImplementation(async (a: any) => row({ ...a.update })),
+      },
+      reservationSettings: { findUnique: jest.fn().mockResolvedValue(null) },
+      venue: { findUnique: jest.fn().mockResolvedValue(VENUE_COMPLETO) },
+      privacyNoticeVersion: { findFirst: jest.fn().mockResolvedValue({ id: 'pnv1' }) },
+      activityLog: { create: jest.fn() },
+    }
+    ;(prismaMock.$transaction as jest.Mock).mockImplementationOnce(async (fn: any) => fn(tx))
+    const out = await updateSettings('v1', { prepareOnArrival: true }, 's1')
+    expect((tx.onlineOrderingSettings.upsert.mock.calls[0][0] as any).update).toEqual({ prepareOnArrival: true })
+    expect(out.prepareOnArrival).toBe(true)
+  })
+
+  it('el esquema compartido (panel y MCP) acepta prepareOnArrival booleano y rechaza otra cosa', () => {
+    expect(settingsPatchBody.safeParse({ prepareOnArrival: true }).success).toBe(true)
+    expect(settingsPatchBody.safeParse({ prepareOnArrival: false }).success).toBe(true)
+    expect(settingsPatchBody.safeParse({ prepareOnArrival: 'si' }).success).toBe(false)
+  })
+
+  it('constantes de «al llegar» con los valores del plan', () => {
+    expect(MAX_AL_LLEGAR_PER_VENUE).toBe(60)
+    expect(MAX_AL_LLEGAR_PER_PHONE).toBe(3)
+    expect(ONLINE_ORDERS_AL_LLEGAR_HEADER).toBe('x-online-orders-al-llegar')
+    expect(AL_LLEGAR_CERRADOS_VISIBLES_MS).toBe(2 * 3_600_000)
+    expect(AL_LLEGAR_SENAL_VENTANA_MS).toBe(FOLIO_DEVICE_WINDOW_MS)
+    expect(AL_LLEGAR_SENAL_VENTANA_MS).toBe(7 * 24 * 3_600_000)
+  })
+
+  it('guardadoVivoWhere exige el negocio, estado GUARDADO y vale todavía (valeHasta > ahora)', () => {
+    const now = new Date('2026-12-03T18:00:00.000Z')
+    expect(guardadoVivoWhere('v1', now)).toEqual({ venueId: 'v1', status: 'GUARDADO', valeHasta: { gt: now } })
   })
 })

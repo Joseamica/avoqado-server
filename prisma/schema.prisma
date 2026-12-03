@@ -197,6 +197,8 @@ model Venue {
   onlineOrderingSettings OnlineOrderingSettings?
   onlineOrders           OnlineOrder[]
   onlineOrderCharges     OnlineOrderCharge[]
+  onlineOrderGuardados   OnlineOrderGuardado[]
+  onlineOrderCajaSignals OnlineOrderingCajaSignal[]
   documentRequestLinks   DocumentRequestVenueLink[]
   capabilityGrants       CapabilityGrant[]
   hybridPurchases        HybridPurchase[]
@@ -21929,6 +21931,9 @@ model OnlineOrderingSettings {
   /// `OnlineOrderingSettings_sube_version`, bajo el candado de la fila): crece en el orden en que se confirman las escrituras. El panel
   /// ordena sus lecturas por ella (`storeVersion`). Nadie la escribe a mano.
   version             Int       @default(0)
+  /// Pedir sin caja prendida (fase 1, pagar en caja): en «Nadie», con la tienda cerrada o sin caja viva, el pedido se guarda («pedido
+  /// guardado», sin cuenta ni dinero) y se vuelve folio cuando la caja toca «Ya llegó». Apagado de fábrica: lo prende el negocio.
+  prepareOnArrival    Boolean   @default(false)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -22072,6 +22077,78 @@ model OnlineOrderCharge {
   @@unique([venueId, idempotencyKey])
   @@index([status, updatedAt])
   @@index([venueId, status, customerPhone])
+}
+
+/// Pedir sin caja prendida: ciclo de vida de un pedido guardado. Nace GUARDADO; la caja lo vuelve folio (LLEGO) o se cierra solo.
+enum OnlineOrderGuardadoStatus {
+  GUARDADO // guardado, sin cuenta ni dinero; espera «Ya llegó»
+  LLEGO // la caja lo abrió: ya es un folio normal (`orderId`)
+  CANCELADO // el negocio lo canceló o su vale venció
+  CANCELADO_POR_CLIENTA // la clienta lo canceló desde su liga de seguimiento
+}
+
+/// Pedir sin caja prendida (fase 1, pagar en caja): el pedido de la clienta cuando no hay caja viva. NO tiene `Order`, ni cuenta, ni
+/// dinero; al tocar «Ya llegó» la caja crea el folio y el guardado pasa a LLEGO con su `orderId`.
+model OnlineOrderGuardado {
+  id      String @id @default(cuid())
+  venueId String
+  venue   Venue  @relation(fields: [venueId], references: [id], onDelete: Cascade)
+
+  /// Folio que la clienta ve (el mismo que tendrá la cuenta al llegar).
+  folio          String
+  /// Capacidad de seguimiento (mismo patrón que `OnlineOrder.trackingToken`).
+  trackingToken  String  @unique
+  /// Idempotencia de «crear pedido»: única por negocio.
+  idempotencyKey String
+  /// Huella sha256 de la solicitud, para la repetición idempotente.
+  requestHash    String
+  /// El carrito/solicitud tal como se guardó.
+  request        Json
+  total          Decimal @db.Decimal(10, 2)
+  /// Teléfono probado de la clienta (tope por teléfono y búsqueda en la caja).
+  verifiedPhone  String
+  customerId     String?
+
+  /// Hasta cuándo vale el guardado (`ventanaAlLlegar`): pasada esa hora ya no se puede abrir.
+  valeHasta DateTime
+  /// Hora desde la que la tienda abre (si el pedido se hizo con la tienda cerrada); sólo informativa para la clienta.
+  abrimos   DateTime?
+
+  status    OnlineOrderGuardadoStatus @default(GUARDADO)
+  /// El folio en que se volvió al tocar «Ya llegó» (nulo mientras sigue guardado).
+  orderId   String?                   @unique
+  llegoAt   DateTime?
+  cerradoAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([venueId, idempotencyKey])
+  @@index([venueId, status, valeHasta])
+  @@index([venueId, verifiedPhone, status, valeHasta])
+  @@index([venueId, folio])
+}
+
+/// Pedir sin caja prendida: señal de que una caja capaz de abrir pedidos guardados (aparato Y persona) consultó. Sólo decide si se
+/// puede PRENDER `prepareOnArrival`; una fila por (negocio, aparato, persona).
+model OnlineOrderingCajaSignal {
+  id      String @id @default(cuid())
+  venueId String
+  venue   Venue  @relation(fields: [venueId], references: [id], onDelete: Cascade)
+
+  /// Identidad estable del aparato que consultó (la misma que usan los latidos de la caja).
+  deviceKey          String
+  /// Quién estaba con sesión en ese aparato: el mismo aparato con otra persona es otra señal (puede o no tener permiso).
+  staffId            String
+  ultimaCapazAt      DateTime?
+  ultimaSinPermisoAt DateTime?
+  ultimaViejaAt      DateTime?
+  lastSeenAt         DateTime
+  terminalId         String?
+  appVersion         String?
+
+  @@unique([venueId, deviceKey, staffId])
+  @@index([venueId, lastSeenAt])
 }
 
 /// Fase 2 (T10): estados de una devolución a la tarjeta de un pedido en línea. Sólo avanzan; cada escritura es CAS.

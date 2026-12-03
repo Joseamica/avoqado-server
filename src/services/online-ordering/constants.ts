@@ -228,3 +228,13 @@ export const FOLIO_DEVICE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000
 export const AL_LLEGAR_MIN_RESTANTE_MIN = 60
 /** Pedir sin caja prendida (§3.2): un guardado nunca vale más de estas horas desde ahora; si no cabe, no se ofrece. */
 export const AL_LLEGAR_MAX_HORAS = 48
+/** Pedir sin caja prendida: pedidos guardados vivos por negocio; el siguiente recibe 409 y la tienda sigue abierta. */
+export const MAX_AL_LLEGAR_PER_VENUE = 60
+/** Pedir sin caja prendida: pedidos guardados vivos por teléfono probado en un negocio. */
+export const MAX_AL_LLEGAR_PER_PHONE = 3
+/** Pedir sin caja prendida: la caja capaz de abrir pedidos guardados manda esta cabecera con `1` (la lee la lista de la caja). */
+export const ONLINE_ORDERS_AL_LLEGAR_HEADER = 'x-online-orders-al-llegar'
+/** Pedir sin caja prendida: los guardados ya cerrados (llegó, cancelado) siguen visibles en la caja y en el seguimiento este rato. */
+export const AL_LLEGAR_CERRADOS_VISIBLES_MS = 2 * 3_600_000
+/** Pedir sin caja prendida: «prender» el ajuste exige una señal de caja capaz en esta ventana (la misma que la de los folios). */
+export const AL_LLEGAR_SENAL_VENTANA_MS = FOLIO_DEVICE_WINDOW_MS

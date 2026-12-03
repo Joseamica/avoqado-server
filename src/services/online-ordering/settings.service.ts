@@ -25,6 +25,8 @@ export const DEFAULT_CONFIG: OnlineOrderingConfig = {
   requiresAcceptance: true,
   // D661 (r1 #7): la tarjeta de «Nadie» viene APAGADA y sólo la prende el negocio (cobrar sin caja que lo abra no se hereda de nadie).
   cardOnlineNadie: false,
+  // Pedir sin caja prendida: apagado de fábrica; lo prende el negocio.
+  prepareOnArrival: false,
 }
 
 export type OnlineOrderingSettingsRead = OnlineOrderingConfig & {
@@ -50,6 +52,8 @@ function rowToConfig(row: OnlineOrderingSettings): OnlineOrderingSettingsRead {
     hours: (row.hours as unknown as HorarioSemanal | null) ?? null,
     requiresAcceptance: row.requiresAcceptance,
     cardOnlineNadie: row.cardOnlineNadie,
+    // `?? false`: una fila leída de una réplica o mock anterior a la columna no es «prendido».
+    prepareOnArrival: row.prepareOnArrival ?? false,
     lastInboxPollAt: row.lastInboxPollAt ?? null,
     lastToPayPollAt: row.lastToPayPollAt ?? null,
     autoPauseResumedAt: row.autoPauseResumedAt ?? null,
@@ -237,6 +241,7 @@ export async function updateSettings(
     if (patch.acceptsCardOnline !== undefined) data.acceptsCardOnline = patch.acceptsCardOnline
     if (patch.requiresAcceptance !== undefined) data.requiresAcceptance = patch.requiresAcceptance
     if (patch.cardOnlineNadie !== undefined) data.cardOnlineNadie = patch.cardOnlineNadie
+    if (patch.prepareOnArrival !== undefined) data.prepareOnArrival = patch.prepareOnArrival
     if (patch.manualPause !== undefined) data.manualPause = patch.manualPause
     if (patch.pausedUntil !== undefined) data.pausedUntil = patch.pausedUntil ? new Date(patch.pausedUntil) : null
     if (patch.hours !== undefined) data.hours = patch.hours === null ? Prisma.DbNull : (patch.hours as unknown as Prisma.InputJsonValue)
