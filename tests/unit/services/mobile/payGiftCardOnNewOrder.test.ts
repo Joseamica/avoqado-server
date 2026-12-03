@@ -479,3 +479,120 @@ describe('payGiftCardOnNewOrder', () => {
     expect(avisarPremioMock.mock.invocationCallOrder[0]).toBeGreaterThan(prismaMock.payment.create.mock.invocationCallOrder[0])
   })
 })
+
+/**
+ * Codex código r1 · H2 (hz:ca384958:D2): una liquidación con saldo no se vuelve abono porque el premio cambió entre la estimación
+ * y el canje. Con la marca, el esperado de la caja (centavos, el campo de siempre) llega al canje; si no cuadra, 409 y la transacción
+ * se deshace: ni saldo debitado ni premio gastado. Sin la marca, ni el canje ni la huella cambian.
+ */
+describe('H2 · pay-new-order con el monto del premio que calculó la caja', () => {
+  const { operationHash } = require('@/utils/operationHash')
+
+  const premioDeCafe = () => {
+    canjearPremioMock.mockImplementation(jest.requireActual('@/services/wallet/redeemStampReward.service').canjearPremioEnTx)
+    prismaMock.order.findFirst.mockResolvedValue({
+      id: 'order-1',
+      customerId: 'cus-1',
+      subtotal: D(1000),
+      discountAmount: D(0),
+      paymentStatus: 'PENDING',
+      paidAmount: D(0),
+      originSystem: 'AVOQADO',
+      status: 'CONFIRMED',
+    })
+    prismaMock.stampReward.findFirst.mockResolvedValue({
+      id: 'rw-1',
+      venueId: 'venue-1',
+      customerId: 'cus-1',
+      status: 'PENDING',
+      rewardType: 'FREE_PRODUCT',
+      rewardValue: null,
+      rewardProductId: null,
+      rewardLabel: 'Café gratis',
+      parts: [{ tipo: 'PRODUCTO', productId: 'p-cafe', nombre: 'Café' }],
+      expiresAt: null,
+      updatedAt: new Date('2026-12-01T18:00:00Z'),
+    })
+    prismaMock.orderItem.findMany.mockResolvedValue([
+      {
+        id: 'oi-cafe',
+        productId: 'p-cafe',
+        product: { categoryId: 'c' },
+        unitPrice: D(45),
+        quantity: 1,
+        weightQuantity: null,
+        total: D(45),
+      },
+    ])
+    prismaMock.orderDiscount.findMany.mockResolvedValue([])
+  }
+
+  it('con la marca, el esperado llega al canje en pesos; si cuadra, se cobra', async () => {
+    await payGiftCardOnNewOrder(
+      'venue-1',
+      venta({ stampRewardId: 'rw-1', stampRewardPartsAware: true, stampRewardExpectedDiscount: 10000 }),
+    )
+    expect(canjearPremioMock).toHaveBeenCalledWith(prismaMock, 'venue-1', 'order-1', 'rw-1', { calculo: 'PARTES', descuentoEsperado: 100 })
+    expect(prismaMock.payment.create).toHaveBeenCalled()
+  })
+
+  it('🔴 esperado distinto ⇒ 409 STAMP_REWARD_AMOUNT_CHANGED con el monto nuevo; ni saldo debitado ni premio gastado', async () => {
+    premioDeCafe()
+    const error = await payGiftCardOnNewOrder(
+      'venue-1',
+      venta({ stampRewardId: 'rw-1', stampRewardPartsAware: true, stampRewardExpectedDiscount: 9000 }),
+    ).catch(e => e)
+
+    expect(error).toMatchObject({
+      statusCode: 409,
+      code: 'STAMP_REWARD_AMOUNT_CHANGED',
+      message: 'El premio ahora descuenta $45.00: revisa el cobro',
+      details: { discount: 45 },
+    })
+    expect(prismaMock.stampReward.updateMany).not.toHaveBeenCalled()
+    expect(canjearMock).not.toHaveBeenCalled()
+    expect(prismaMock.payment.create).not.toHaveBeenCalled()
+  })
+
+  it('sin la marca el esperado se ignora: el canje calcula como hoy', async () => {
+    await payGiftCardOnNewOrder('venue-1', venta({ stampRewardId: 'rw-1', stampRewardExpectedDiscount: 9000 }))
+    expect(canjearPremioMock.mock.calls[0][4]).toEqual({ calculo: 'COMO_HOY' })
+  })
+
+  it('🔴 sin la marca la huella es la de hoy, byte por byte (los reintentos viejos siguen empatando)', async () => {
+    await payGiftCardOnNewOrder('venue-1', venta({ stampRewardId: 'rw-1', stampRewardExpectedDiscount: 9000 }))
+    expect(canjearMock.mock.calls[0][1].operationHash).toBe(
+      operationHash({
+        items: [{ name: 'Blusa', quantity: 1, unitPrice: 100000 }],
+        orderType: 'TAKEOUT',
+        customerId: null,
+        customerName: null,
+        customerPhone: null,
+        stampRewardId: 'rw-1',
+        discount: 0,
+        orderDiscountId: null,
+        payLater: null,
+        giftCardId: 'gc-1',
+        amount: '400.00',
+        tip: '0.00',
+      }),
+    )
+  })
+
+  it('con la marca la huella lleva el cálculo y el esperado: otro esperado es otro cuerpo', async () => {
+    await payGiftCardOnNewOrder('venue-1', venta({ stampRewardId: 'rw-1' }))
+    const vieja = canjearMock.mock.calls[0][1].operationHash
+    jest.clearAllMocks()
+    reiniciarSellosParaPruebas()
+    await payGiftCardOnNewOrder(
+      'venue-1',
+      venta({ stampRewardId: 'rw-1', stampRewardPartsAware: true, stampRewardExpectedDiscount: 10000 }),
+    )
+    const conMarca = canjearMock.mock.calls[0][1].operationHash
+    jest.clearAllMocks()
+    reiniciarSellosParaPruebas()
+    await payGiftCardOnNewOrder('venue-1', venta({ stampRewardId: 'rw-1', stampRewardPartsAware: true, stampRewardExpectedDiscount: 9000 }))
+    const otroEsperado = canjearMock.mock.calls[0][1].operationHash
+    expect(new Set([vieja, conMarca, otroEsperado]).size).toBe(3)
+  })
+})

@@ -288,7 +288,8 @@ describe('tarjeta de sellos fase 1 · la caja decide el cálculo del premio', ()
 
     await applyStampRewardToNewOrder('v1', 'o1', 'rw1', 'staff9', 4500, 'PARTES')
 
-    expect(redeemStampReward).toHaveBeenCalledWith('v1', 'o1', 'rw1', { staffId: 'staff9', calculo: 'PARTES' })
+    // H2 (Codex código r1): con la marca, lo que la caja cobró (4500 centavos) viaja al canje como su monto esperado.
+    expect(redeemStampReward).toHaveBeenCalledWith('v1', 'o1', 'rw1', { staffId: 'staff9', calculo: 'PARTES', descuentoEsperado: 45 })
   })
 
   it('el reintento de la venta ya creada respeta la marca', async () => {
@@ -296,7 +297,7 @@ describe('tarjeta de sellos fase 1 · la caja decide el cálculo del premio', ()
     const { ensureStampRewardOnExistingOrder } = await import('@/services/mobile/order.mobile.service')
 
     await ensureStampRewardOnExistingOrder('v1', 'o1', 'rw1', 'staff9', 4500, 'PARTES')
-    expect(redeemStampReward).toHaveBeenLastCalledWith('v1', 'o1', 'rw1', { staffId: 'staff9', calculo: 'PARTES' })
+    expect(redeemStampReward).toHaveBeenLastCalledWith('v1', 'o1', 'rw1', { staffId: 'staff9', calculo: 'PARTES', descuentoEsperado: 45 })
 
     await ensureStampRewardOnExistingOrder('v1', 'o1', 'rw1', 'staff9', 4500)
     expect(redeemStampReward).toHaveBeenLastCalledWith('v1', 'o1', 'rw1', { staffId: 'staff9', calculo: 'COMO_HOY' })
@@ -304,5 +305,64 @@ describe('tarjeta de sellos fase 1 · la caja decide el cálculo del premio', ()
     // Las dos salidas de idempotencia comparten `responderConOrdenExistente`, que le pasa la marca de la venta.
     const i = fuente.indexOf('ensureStampRewardOnExistingOrder(', fuente.indexOf('Duplicate createOrderWithItems detected'))
     expect(fuente.slice(i, i + 300)).toMatch(/calculoDelPremio\(input\)/)
+  })
+})
+
+/**
+ * Codex código r1 · H2 (hz:ca384958:D2): con la marca `stampRewardPartsAware`, lo que la caja cobró por el premio
+ * (`stampRewardExpectedDiscount`, centavos: el mismo campo de siempre, sin cambiar su unidad) viaja al canje como su monto esperado.
+ * Sin la marca se ignora: la caja vieja canjea como hoy.
+ */
+describe('H2 · el canje exige lo que la caja nueva cobró', () => {
+  const { prismaMock } = require('../../../__helpers__/setup')
+  const activity = require('@/services/dashboard/activity-log.service')
+  const { ConflictError } = require('@/errors/AppError')
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    jest.spyOn(activity, 'logAction').mockResolvedValue(undefined)
+    ;(redeemStampReward as jest.Mock).mockResolvedValue({ discountAmount: 45, rewardLabel: 'Café gratis', order: {} })
+  })
+
+  it('con la marca, el esperado (en pesos) llega al canje', async () => {
+    const { applyStampRewardToNewOrder } = await import('@/services/mobile/order.mobile.service')
+    await applyStampRewardToNewOrder('v1', 'o1', 'rw1', 'staff9', 4500, 'PARTES')
+    expect(redeemStampReward).toHaveBeenCalledWith('v1', 'o1', 'rw1', { staffId: 'staff9', calculo: 'PARTES', descuentoEsperado: 45 })
+  })
+
+  it('sin la marca el esperado se ignora (la caja vieja no cambia)', async () => {
+    const { applyStampRewardToNewOrder } = await import('@/services/mobile/order.mobile.service')
+    await applyStampRewardToNewOrder('v1', 'o1', 'rw1', 'staff9', 4500)
+    expect((redeemStampReward as jest.Mock).mock.calls[0][3]).toEqual({ staffId: 'staff9', calculo: 'COMO_HOY' })
+  })
+
+  it('🔴 si el canje da otro monto, la venta dice cuál: código y monto nuevo, sin aplicar el premio', async () => {
+    ;(redeemStampReward as jest.Mock).mockRejectedValue(
+      new ConflictError('El premio ahora descuenta $30.00: revisa el cobro', 'STAMP_REWARD_AMOUNT_CHANGED', { discount: 30 }),
+    )
+    const { applyStampRewardToNewOrder } = await import('@/services/mobile/order.mobile.service')
+    const r = await applyStampRewardToNewOrder('v1', 'o1', 'rw1', 'staff9', 4500, 'PARTES')
+    expect(r).toEqual({
+      applied: false,
+      reason: 'El premio ahora descuenta $30.00: revisa el cobro',
+      code: 'STAMP_REWARD_AMOUNT_CHANGED',
+      discount: 30,
+    })
+  })
+
+  it('cualquier otro rechazo responde como hoy (sin campos nuevos)', async () => {
+    ;(redeemStampReward as jest.Mock).mockRejectedValue(new Error('Este premio ya fue canjeado.'))
+    const { applyStampRewardToNewOrder } = await import('@/services/mobile/order.mobile.service')
+    expect(await applyStampRewardToNewOrder('v1', 'o1', 'rw1', 'staff9', 4500, 'PARTES')).toEqual({
+      applied: false,
+      reason: 'Este premio ya fue canjeado.',
+    })
+  })
+
+  it('el reintento de la venta ya creada también pasa el esperado', async () => {
+    prismaMock.$queryRaw.mockResolvedValue([])
+    const { ensureStampRewardOnExistingOrder } = await import('@/services/mobile/order.mobile.service')
+    await ensureStampRewardOnExistingOrder('v1', 'o1', 'rw1', 'staff9', 4500, 'PARTES')
+    expect(redeemStampReward).toHaveBeenLastCalledWith('v1', 'o1', 'rw1', { staffId: 'staff9', calculo: 'PARTES', descuentoEsperado: 45 })
   })
 })

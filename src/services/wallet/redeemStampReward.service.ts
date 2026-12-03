@@ -1,7 +1,7 @@
 import { bloquearCuentaParaEditar } from '../shared/cuentaCancelada'
 import cuid from 'cuid'
 import { Prisma, StampRewardStatus, StampRewardType, type StampReward } from '@prisma/client'
-import { BadRequestError, NotFoundError } from '../../errors/AppError'
+import { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
 import { withDeadlockRetry, type TxConReintento } from '../../utils/serializableRetry'
 import { recalculateOrderTotals } from '../mobile/comp-item.mobile.service'
 import { logAction } from '../dashboard/activity-log.service'
@@ -136,6 +136,8 @@ export interface RedeemStampRewardOptions {
   staffId?: string
   /** Por defecto `PARTES`. Los caminos de la caja pasan `COMO_HOY` si la caja no declara `stampRewardPartsAware`. */
   calculo?: CalculoDelPremio
+  /** Pesos: lo que quien canjea ya calculó (la caja nueva, la vista previa del MCP). Si el canje da otro monto, 409 sin escribir nada. */
+  descuentoEsperado?: number
 }
 
 /** El premio tal como quedó quemado (la fila del canje). */
@@ -153,7 +155,7 @@ export async function canjearPremioEnTx(
   venueId: string,
   orderId: string,
   rewardId: string,
-  opciones: { calculo?: CalculoDelPremio } = {},
+  opciones: { calculo?: CalculoDelPremio; descuentoEsperado?: number } = {},
 ): Promise<{ reward: StampRewardCanjeado; discountAmount: number; totals: TotalesDeOrden; renglonPremiadoId: string | null }> {
   if (!(await bloquearCuentaParaEditar(tx, { venueId, orderId }))) throw new NotFoundError('Orden no encontrada')
   // Pedidos en línea fase 2: un pedido de tarjeta sin cobrar tiene un total fijo (el de la tarjeta apartada).
@@ -225,6 +227,14 @@ export async function canjearPremioEnTx(
   // devolverlo desde el mostrador.
   if (discountAmount <= 0) {
     throw new BadRequestError('Esta cuenta no tiene nada sobre lo que aplicar el premio.')
+  }
+  // 🔴 Codex código r1 · H2: quien canjea ya cobró (o enseñó) un monto. Si la cuenta cambió entre su cálculo y este canje, el premio
+  // NO se quema por otro número: la caja confirmaría un saldo que ya no cuadra y la cuenta quedaría debiendo la diferencia. Va antes
+  // de escribir nada; la caja relee `discount` y vuelve a pedir el cobro.
+  if (opciones.descuentoEsperado !== undefined && Math.abs(discountAmount - opciones.descuentoEsperado) > 0.005) {
+    throw new ConflictError(`El premio ahora descuenta $${discountAmount.toFixed(2)}: revisa el cobro`, 'STAMP_REWARD_AMOUNT_CHANGED', {
+      discount: discountAmount,
+    })
   }
 
   // 🔴 Quemar de forma CONDICIONAL. El mismo premio puede estar canjeándose sobre OTRA
@@ -370,7 +380,7 @@ export async function redeemStampReward(
   // transacción, y quemar + descontar + recalcular van juntos: si algo falla después de quemar, el rollback devuelve
   // el premio a PENDING y la cuenta queda como estaba.
   const { reward, discountAmount, totals } = await withDeadlockRetry(
-    tx => canjearPremioEnTx(tx, venueId, orderId, rewardId, { calculo: options.calculo }),
+    tx => canjearPremioEnTx(tx, venueId, orderId, rewardId, { calculo: options.calculo, descuentoEsperado: options.descuentoEsperado }),
     {
       etiqueta: 'redeemStampReward',
       ...ORDER_LOCK_WAIT_BUDGET,

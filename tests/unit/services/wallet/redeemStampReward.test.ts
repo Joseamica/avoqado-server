@@ -546,3 +546,53 @@ describe('tarjeta de sellos fase 1 · el canje regala la parte', () => {
     })
   })
 })
+
+/**
+ * Codex código r1 · H2 (hz:ca384958:D2): la caja nueva confirma el saldo con el premio que ELLA calculó. Si al canjear el SERVIDOR
+ * calcula otro monto (la cuenta cambió entre la estimación y el canje), el canje se rechaza ANTES de quemar el premio: nada gastado,
+ * nada descontado, y la caja relee el monto nuevo del 409.
+ */
+describe('H2 · el canje exige el monto que la caja calculó (descuentoEsperado)', () => {
+  const tx = prismaMock as any
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    prismaMock.$queryRaw.mockResolvedValue([{ id: 'o1' }])
+    prismaMock.order.findFirst.mockResolvedValue(ORDEN as any)
+    prismaMock.stampReward.findFirst.mockResolvedValue(PREMIO_MONTO as any)
+    prismaMock.stampReward.updateMany.mockResolvedValue({ count: 1 } as any)
+    prismaMock.orderDiscount.create.mockResolvedValue({ id: 'od1' } as any)
+    prismaMock.orderDiscount.findMany.mockResolvedValue([])
+  })
+
+  it('esperado igual (o a menos de medio centavo) ⇒ canjea', async () => {
+    expect((await canjearPremioEnTx(tx, 'v1', 'o1', 'rw1', { descuentoEsperado: 50 })).discountAmount).toBe(50)
+    expect((await canjearPremioEnTx(tx, 'v1', 'o1', 'rw1', { descuentoEsperado: 50.004 })).discountAmount).toBe(50)
+    expect(prismaMock.stampReward.updateMany).toHaveBeenCalledTimes(2)
+  })
+
+  it('🔴 esperado distinto ⇒ 409 con el monto nuevo; ni se quema el premio ni se crea el descuento', async () => {
+    const error = await canjearPremioEnTx(tx, 'v1', 'o1', 'rw1', { descuentoEsperado: 80 }).catch(e => e)
+
+    expect(error).toMatchObject({
+      statusCode: 409,
+      code: 'STAMP_REWARD_AMOUNT_CHANGED',
+      message: 'El premio ahora descuenta $50.00: revisa el cobro',
+      details: { discount: 50 },
+    })
+    expect(prismaMock.stampReward.updateMany).not.toHaveBeenCalled()
+    expect(prismaMock.orderDiscount.create).not.toHaveBeenCalled()
+    expect(recalculateOrderTotals).not.toHaveBeenCalled()
+  })
+
+  it('sin esperado, como siempre', async () => {
+    expect((await canjearPremioEnTx(tx, 'v1', 'o1', 'rw1')).discountAmount).toBe(50)
+  })
+
+  it('redeemStampReward pasa el esperado al canje', async () => {
+    await expect(redeemStampReward('v1', 'o1', 'rw1', { descuentoEsperado: 10 })).rejects.toMatchObject({
+      code: 'STAMP_REWARD_AMOUNT_CHANGED',
+    })
+    expect(prismaMock.stampReward.updateMany).not.toHaveBeenCalled()
+  })
+})
