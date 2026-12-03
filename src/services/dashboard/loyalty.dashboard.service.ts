@@ -284,9 +284,24 @@ export async function updateLoyaltyConfig(
   // con la fila tomada (Codex r1 #3): dos guardados cruzados no se saltan el arranque leyendo un estado viejo.
   const config = await withDeadlockRetry(
     async tx => {
-      const filas = await tx.$queryRaw<Array<{ active: boolean; pointsExpireDays: number | null }>>`
-        SELECT active, "pointsExpireDays" FROM "LoyaltyConfig" WHERE "venueId" = ${venueId} FOR UPDATE`
+      const filas = await tx.$queryRaw<
+        Array<{
+          active: boolean
+          pointsExpireDays: number | null
+          stampRewardProductId: string | null
+          stampRewardCategoryId: string | null
+        }>
+      >`
+        SELECT active, "pointsExpireDays", "stampRewardProductId", "stampRewardCategoryId"
+        FROM "LoyaltyConfig" WHERE "venueId" = ${venueId} FOR UPDATE`
       const antes = filas?.[0] ?? configActual
+      // Codex código r1 · H3: la exclusión del premio se vuelve a validar con la fila BLOQUEADA. Validada sólo antes del candado, dos
+      // guardados a la vez (uno pone el producto, otro la categoría) pasaban los dos y el premio quedaba con ambos.
+      const productoFinal = data.stampRewardProductId !== undefined ? data.stampRewardProductId : antes.stampRewardProductId
+      const categoriaFinal = data.stampRewardCategoryId !== undefined ? data.stampRewardCategoryId : antes.stampRewardCategoryId
+      if ((data.stampRewardProductId !== undefined || data.stampRewardCategoryId !== undefined) && productoFinal && categoriaFinal) {
+        throw new BadRequestError('Elige un producto o una categoría, no los dos')
+      }
       const venciaAntes = antes.active && (antes.pointsExpireDays ?? 0) > 0
       const dias = data.pointsExpireDays !== undefined ? data.pointsExpireDays : antes.pointsExpireDays
       const venceDespues = (data.active ?? antes.active) && (dias ?? 0) > 0

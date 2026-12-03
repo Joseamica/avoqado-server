@@ -289,3 +289,38 @@ describe('H1 · el premio no acepta lo que ya no se vende', () => {
     expect(prismaMock.loyaltyConfig.update).not.toHaveBeenCalled()
   })
 })
+
+/**
+ * Codex código r1 · H3 (hz:ca384958:D2): dos guardados a la vez (el panel pone el producto; el MCP, la categoría) validaban la exclusión
+ * contra la fila de ANTES y los dos guardaban. La exclusión se vuelve a validar con la fila leída bajo el candado (`FOR UPDATE`).
+ */
+describe('H3 · producto y categoría a la vez por dos guardados simultáneos', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+    prismaMock.loyaltyConfig.findUnique.mockResolvedValue(cfg({ stampsEnabled: true }))
+    prismaMock.loyaltyConfig.update.mockImplementation((async ({ data }: any) => cfg(data)) as never)
+    prismaMock.product.findFirst.mockResolvedValue({ id: 'p-cafe', deletedAt: null, soldByWeight: false } as never)
+    prismaMock.product.findMany.mockResolvedValue([] as never)
+    catalogoSano()
+  })
+
+  it('🔴 la fila bloqueada ya trae la categoría y el cuerpo manda el producto ⇒ 400 y no se escribe', async () => {
+    // Antes del candado la fila estaba vacía (pasa la validación previa); bajo el candado, otro guardado ya puso la categoría.
+    prismaMock.$queryRaw.mockResolvedValue([
+      { active: true, pointsExpireDays: null, stampRewardProductId: null, stampRewardCategoryId: 'c-postres' },
+    ] as never)
+
+    await expect(updateLoyaltyConfig('v1', { stampRewardProductId: 'p-cafe' })).rejects.toThrow(
+      new BadRequestError('Elige un producto o una categoría, no los dos'),
+    )
+    expect(prismaMock.loyaltyConfig.update).not.toHaveBeenCalled()
+  })
+
+  it('cambiar de uno al otro limpiando el anterior sigue pasando con la fila bloqueada', async () => {
+    prismaMock.$queryRaw.mockResolvedValue([
+      { active: true, pointsExpireDays: null, stampRewardProductId: null, stampRewardCategoryId: 'c-postres' },
+    ] as never)
+    await updateLoyaltyConfig('v1', { stampRewardProductId: 'p-cafe', stampRewardCategoryId: null })
+    expect(prismaMock.loyaltyConfig.update).toHaveBeenCalledTimes(1)
+  })
+})
