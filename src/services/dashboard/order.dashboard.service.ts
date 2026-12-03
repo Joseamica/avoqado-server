@@ -17,6 +17,7 @@ import { Order, OrderStatus, PaymentType, Prisma } from '@prisma/client'
 import type { ValesSoltados } from '@/services/mobile/areaTicketV7.mobile.service'
 import { logAction } from './activity-log.service'
 import { palabrasDeBusqueda } from './listSummary.shared'
+import { FUERA_LA_CUENTA_UNIDA } from '../shared/cuentaUnida'
 import { applySalePosting, createSalePostingInTx } from '../inventory/inventoryPosting.service'
 import { activarSobresDeCuentaPagadaEnTx } from '../giftCards/giftCardLedger'
 import { avisarEfectivoConTarjetaEnDuda } from '../shared/avisoDeEfectivoConTarjetaEnDuda'
@@ -208,6 +209,8 @@ export function buildOrdersWhereClause(venueId: string, filters?: OrderFilters):
   const whereClause: any = {
     venueId,
     status: { notIn: [OrderStatus.PENDING, OrderStatus.CANCELLED, OrderStatus.DELETED] },
+    // hz:e9a77248:D5: la cuenta unida a otra no es una cancelación — fuera siempre, también con «Cancelados» elegido.
+    ...FUERA_LA_CUENTA_UNIDA,
   }
   if (!filters) return whereClause
 

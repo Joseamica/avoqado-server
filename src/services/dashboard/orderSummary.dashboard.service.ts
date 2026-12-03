@@ -50,6 +50,9 @@ export function ordersSqlScope(venueId: string, filters?: OrderFilters): Prisma.
   } else {
     parts.push(Prisma.sql`${O}."status"::text NOT IN ('PENDING', 'CANCELLED', 'DELETED')`)
   }
+  // { NOT: { status: CANCELLED, mergedIntoOrderId: { not: null } } } — hz:e9a77248:D5: la cuenta unida a otra no es una cancelación
+  // (`FUERA_LA_CUENTA_UNIDA`, shared/cuentaUnida.ts). Siempre, también con «Cancelados» elegido.
+  parts.push(Prisma.sql`(${O}."status"::text <> 'CANCELLED' OR ${O}."mergedIntoOrderId" IS NULL)`)
   if (!filters) return andAll(parts)
 
   // { type: { in } }
