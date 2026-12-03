@@ -15,7 +15,7 @@ import crypto from 'crypto'
 import bcrypt from 'bcryptjs'
 import { AuthenticationError, ForbiddenError } from '../../errors/AppError'
 import * as jwtService from '../../jwt.service'
-import { codigoDeSesionCerrada, createSession, revokeSession } from '@/services/auth/session.service'
+import { activarSiPendiente, codigoDeSesionCerrada, createSession, revokeSession } from '@/services/auth/session.service'
 import { invalidateSession } from '@/services/auth/sessionCache'
 import socketManager from '@/communication/sockets/managers/socketManager'
 import { issueGrant, rotateGrant } from '@/services/auth/refreshGrant.service'
@@ -880,6 +880,15 @@ export async function refreshAccessToken(refreshToken: string, requestedVenueId?
       throw new AuthenticationError('Tu sesión ya no es válida. Vuelve a iniciar sesión.', codigoDeSesionCerrada(session?.revokedReason))
     }
 
+    // hz:4e87da3e:D2 (dirección F): renovar con la llave de una sesión de relevo pendiente es su primer uso: cierra a quien salió.
+    // Si perdió (quien salía ya estaba cerrada por otra cosa), el 401 de siempre con su código.
+    if (session.pendienteDeUso) {
+      const activada = await activarSiPendiente(session.id)
+      if (!activada.viva) {
+        throw new AuthenticationError('Tu sesión ya no es válida. Vuelve a iniciar sesión.', codigoDeSesionCerrada(activada.motivo))
+      }
+    }
+
     // 🔴 Ruling Task 10 (desviación deliberada del spec, que pedía rechazar `requestedVenueId`
     // SIEMPRE): sólo una sesión por PIN queda anclada a su sucursal — es el hueco real que
     // encontró Codex, una sesión PIN escapándose a otro local sin contraseña. PASSWORD/
@@ -1099,6 +1108,8 @@ export async function cerrarSesionDelPos(refreshToken: unknown): Promise<boolean
     return false
   }
   if (!sid) return false
+  // hz:4e87da3e:D2 N1: si «Cerrar sesión» es el primer uso de una sesión de relevo pendiente, primero cierra a quien salió.
+  await activarSiPendiente(sid)
   const cerro = (await revokeSession(sid, 'logout')) === 1
   if (cerro) await invalidateSession(sid, 'logout')
   socketManager.disconnectBySession(sid)

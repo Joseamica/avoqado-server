@@ -21,6 +21,7 @@ import { ServiceUnavailableError } from '@/errors/AppError'
 import prisma from '@/utils/prismaClient'
 import * as jwtService from '@/jwt.service'
 import * as grants from '@/services/auth/refreshGrant.service'
+import * as sessionService from '@/services/auth/session.service'
 import { refreshAccessToken } from '@/services/mobile/auth.mobile.service'
 
 jest.mock('@/services/auth/refreshGrant.service')
@@ -313,5 +314,42 @@ describe('refresco: el relevo cierra la sesión entre la lectura y la rotación'
     const error = await rechazo()
 
     expect(error).toMatchObject({ statusCode: 401, message: MENSAJE_DE_HOY, code: 'SESSION_CLOSED' })
+  })
+})
+
+// hz:4e87da3e:D2 (dirección F) · la renovación es uno de los «primeros usos» de la llave de B: si B está pendiente, se activa
+// (cierra a A) antes de rotar nada; si perdió (A ya estaba cerrada), el 401 de siempre con su código.
+describe('refresco: la primera renovación de una sesión de relevo pendiente la activa', () => {
+  afterEach(() => jest.restoreAllMocks())
+
+  it('🔴 B pendiente y A viva: se activa y la renovación sigue igual', async () => {
+    primeSesion({ authMethod: 'PIN', pendienteDeUso: true } as any)
+    const activar = jest.spyOn(sessionService, 'activarSiPendiente').mockResolvedValue({ viva: true, motivo: null })
+
+    await refreshAccessToken('refresh-viejo')
+
+    expect(activar).toHaveBeenCalledWith(SESSION_ID)
+    expect(activar.mock.invocationCallOrder[0]).toBeLessThan((grants.rotateGrant as jest.Mock).mock.invocationCallOrder[0])
+    expect(grants.rotateGrant).toHaveBeenCalled()
+  })
+
+  it('🔴 B pendiente y A ya cerrada: 401 «Tu sesión ya no es válida», sin rotar', async () => {
+    primeSesion({ authMethod: 'PIN', pendienteDeUso: true } as any)
+    jest.spyOn(sessionService, 'activarSiPendiente').mockResolvedValue({ viva: false, motivo: 'relevo_no_usado' })
+
+    await expect(refreshAccessToken('refresh-viejo')).rejects.toMatchObject({
+      statusCode: 401,
+      message: 'Tu sesión ya no es válida. Vuelve a iniciar sesión.',
+      code: 'SESSION_CLOSED',
+    })
+    expect(grants.rotateGrant).not.toHaveBeenCalled()
+  })
+
+  it('una sesión que no está pendiente (todas las de hoy) no pasa por la activación', async () => {
+    const activar = jest.spyOn(sessionService, 'activarSiPendiente')
+
+    await refreshAccessToken('refresh-viejo')
+
+    expect(activar).not.toHaveBeenCalled()
   })
 })
