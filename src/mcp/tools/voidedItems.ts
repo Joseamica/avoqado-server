@@ -22,7 +22,7 @@ export function registerVoidedItemsTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'voided_items',
-    'Voided items (products taken off an order after being added): orders OPENED in the date range (default last 7 days) that have at least one voided item. Cancelled orders are not included, and voids made today on an order opened earlier fall in that earlier day. For each order: number, status, opening time and every void with the item names, the reason, who did it and when (up to 20 voids per order; masAnulaciones says how many more there are). 25 orders per page (up to page 400), newest first: cuentas is the total, ask for page 2, 3… to see the rest. To see ALL the voids of one order that shows masAnulaciones, pass its number as numero (up to 100 voids; without fromDate/toDate it is not limited to the last 7 days; order numbers repeat across venues, so pass venueId too). Answers "¿qué productos se anularon ayer? ¿quién los anuló y por qué?". Pass venueId to focus one venue; optionally fromDate/toDate (YYYY-MM-DD), page and numero.',
+    'Voided items (products taken off an order after being added): orders OPENED in the date range (default last 7 days) that have at least one voided item. Cancelled orders are not included, and voids made today on an order opened earlier fall in that earlier day. For each order: number, status, opening time and every void with the item names, the reason, who did it and when (up to 20 voids per order; masAnulaciones says how many more there are). 25 orders per page (up to page 400), newest first: cuentas is the total, ask for page 2, 3… to see the rest. To see more voids of an order that shows masAnulaciones, pass its number as numero: it returns the orders with that number (there can be more than one, so each order carries its id), with up to 100 voids each; without fromDate/toDate it is not limited to the last 7 days; pass venueId too. Answers "¿qué productos se anularon ayer? ¿quién los anuló y por qué?". Pass venueId to focus one venue; optionally fromDate/toDate (YYYY-MM-DD), page and numero.',
     {
       venueId: z.string().optional().describe('Focus one venue (must be in your scope); omit for all your venues'),
       fromDate: z.string().regex(DIA, 'Usa el formato YYYY-MM-DD').optional().describe('Start date YYYY-MM-DD (default: 7 days ago)'),
@@ -35,7 +35,7 @@ export function registerVoidedItemsTools(server: McpServer, scope: McpScope) {
         .max(100)
         .optional()
         .describe(
-          'Order number (e.g. from a previous answer): returns just that order with up to 100 voids; not limited to the last 7 days unless fromDate/toDate are given',
+          'Order number (e.g. from a previous answer): returns the orders with that number (there can be more than one) with up to 100 voids each; not limited to the last 7 days unless fromDate/toDate are given',
         ),
     },
     async ({ venueId, fromDate, toDate, page = 1, numero }) => {
@@ -110,6 +110,7 @@ export function registerVoidedItemsTools(server: McpServer, scope: McpScope) {
         ordenes: ordenes.map(o => {
           const faltan = (totales.get(o.id) ?? 0) - o.actions.length
           return {
+            id: o.id,
             numero: o.orderNumber,
             estado: o.status,
             sucursal: o.venue?.name ?? null,

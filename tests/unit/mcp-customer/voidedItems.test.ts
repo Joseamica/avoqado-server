@@ -151,6 +151,7 @@ describe('voided_items', () => {
     })
     expect(out.ordenes).toEqual([
       {
+        id: 'o9',
         numero: 'ORD-9',
         estado: 'COMPLETED',
         sucursal: 'Centro',
@@ -299,7 +300,7 @@ describe('voided_items', () => {
     expect(out.periodo).toBeNull()
     expect(out.cuentas).toBe(1)
     expect(out.ordenes).toHaveLength(1)
-    expect(out.ordenes[0]).toMatchObject({ numero: 'ORD-9', estado: 'PENDING', masAnulaciones: 30 })
+    expect(out.ordenes[0]).toMatchObject({ id: 'o9', numero: 'ORD-9', estado: 'PENDING', masAnulaciones: 30 })
     expect(out.ordenes[0].anulaciones).toHaveLength(100)
   })
 
@@ -315,6 +316,53 @@ describe('voided_items', () => {
     })
     expect(mockFindMany.mock.calls[0][0].where.orderNumber).toBe('ORD-9')
     expect(out.periodo).toEqual({ desde: '2026-11-30', hasta: '2026-12-01' })
+  })
+
+  it('con `numero`, dos cuentas de la sucursal con ese mismo número salen las dos, cada una con su id', async () => {
+    // `Order.orderNumber` no es único (los folios de integraciones se guardan tal cual): el número puede dar más de una cuenta.
+    mockVenueFind.mockResolvedValueOnce({ timezone: 'America/Mexico_City' })
+    mockCount.mockResolvedValueOnce(2)
+    mockFindMany.mockResolvedValueOnce([
+      {
+        id: 'o2',
+        orderNumber: 'ORD-9',
+        status: 'COMPLETED',
+        createdAt: new Date('2026-12-01T17:30:00Z'),
+        venue: { name: 'Centro' },
+        actions: [anulacion(2)],
+      },
+      {
+        id: 'o1',
+        orderNumber: 'ORD-9',
+        status: 'PENDING',
+        createdAt: new Date('2026-11-20T17:30:00Z'),
+        venue: { name: 'Centro' },
+        actions: [anulacion(1), anulacion(3)],
+      },
+    ])
+    mockGroupBy.mockResolvedValueOnce([
+      { orderId: 'o2', _count: 1 },
+      { orderId: 'o1', _count: 2 },
+    ])
+
+    const out = parse(await call({ venueId: 'v1', numero: 'ORD-9' }))
+
+    expect(out.cuentas).toBe(2)
+    expect(out.ordenes.map((o: { id: string }) => o.id)).toEqual(['o2', 'o1'])
+    expect(out.ordenes.every((o: { numero: string }) => o.numero === 'ORD-9')).toBe(true)
+    expect(out.ordenes[0].anulaciones).toHaveLength(1)
+    expect(out.ordenes[1].anulaciones).toHaveLength(2)
+    expect(mockGroupBy).toHaveBeenCalledWith({
+      by: ['orderId'],
+      where: { orderId: { in: ['o2', 'o1'] }, actionType: 'VOID' },
+      _count: true,
+    })
+  })
+
+  it('la descripción de `numero` dice que devuelve las cuentas con ese número (puede haber más de una)', () => {
+    const descripcion = z.object(schemas.get('voided_items')!).shape.numero.description ?? ''
+    expect(descripcion).toMatch(/orders with that number/i)
+    expect(descripcion).toMatch(/more than one/i)
   })
 
   it('sin `numero` el tope por cuenta sigue siendo 20 y la lista nunca lleva el filtro de número', async () => {
