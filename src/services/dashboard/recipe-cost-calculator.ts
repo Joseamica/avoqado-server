@@ -18,6 +18,46 @@ export class RecipeCostCalculationError extends Error {
   }
 }
 
+/**
+ * Lo que UNA porción lleva de un renglón de la receta (D13). Las cantidades de la receta son de la TANDA, y la tanda rinde
+ * `portionYield` porciones («Porciones por receta»): todo lo que descuenta, repone, aparta o cuenta existencias por pieza
+ * vendida pasa por aquí. Un rinde vacío o inválido cuenta como 1: el costo lo rechaza, pero una venta nunca se frena por eso.
+ */
+export function porPorcion(quantity: Decimal.Value, portionYield: number | null | undefined): Decimal {
+  return new Decimal(quantity).div(rindeValido(portionYield))
+}
+
+function rindeValido(portionYield: number | null | undefined): number {
+  return typeof portionYield === 'number' && Number.isSafeInteger(portionYield) && portionYield > 0 ? portionYield : 1
+}
+
+/**
+ * Cuántas piezas completas alcanzan con `stock` si la tanda usa `tanda` (ya en la unidad del insumo) y rinde `portionYield`.
+ * Una sola división, `stock × rinde ÷ tanda`: dividir primero entre el rinde deja un periódico (0.100 ÷ 6) que pierde la última
+ * pieza justa, y en `Number` 0.15 / 0.05 = 2.999… (Codex D13 r1 #7 y r2 #3). Tanda 0 = no limita; existencia negativa = 0.
+ */
+export function piezasQueAlcanzan(stock: Decimal.Value, tanda: Decimal.Value, portionYield: number | null | undefined): number {
+  const t = new Decimal(tanda)
+  if (t.lte(0)) return Infinity
+  const piezas = new Decimal(stock).mul(rindeValido(portionYield)).div(t).floor().toNumber()
+  return Math.max(0, piezas) // un insumo en negativo (venta que lo dejó en deuda, D14) alcanza para 0, nunca para −N
+}
+
+/**
+ * Lo que sale (o vuelve) del almacén por una receta, a los 3 decimales de la existencia, los lotes, los movimientos y los
+ * apartados (Decimal(12,3)). Sin esto, 0.0015 kg se guardaba como −0.002 en el movimiento y la existencia bajaba 0.001, y un
+ * apartado de 0.0004 kg quedaba en 0 y el vale no salía (Codex D13 r1 #1 y #6). Si la receta pide algo, nunca sale 0: mínimo
+ * 0.001 (más vale que un insumo diminuto se acabe un poco antes a que nunca baje).
+ */
+// ponytail: 3 decimales como las columnas Decimal(12,3); residuo ≤ 0.001 de la unidad por operación (founder «A», 2-dic). Más
+// precisión = migrar unas 30 columnas de inventario, sólo si un cliente lo pide.
+export function paraElAlmacen(quantity: Decimal.Value): Decimal {
+  const q = new Decimal(quantity)
+  if (q.lte(0)) return q
+  const redondeado = q.toDecimalPlaces(3, Decimal.ROUND_HALF_UP)
+  return redondeado.isZero() ? new Decimal('0.001') : redondeado
+}
+
 /** Smallest quantity RecipeLine.quantity Decimal(12,3) can still store. */
 export const MIN_STORABLE_RECIPE_QUANTITY = '0.001'
 

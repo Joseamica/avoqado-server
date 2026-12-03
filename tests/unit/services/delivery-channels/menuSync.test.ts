@@ -908,6 +908,24 @@ describe('disponibilidad — agotar y revivir productos', () => {
     expect(a.setItemSoldOut).not.toHaveBeenCalled()
   })
 
+  it('D13 (Codex #5): receta en gramos e insumo en kilos se comparan en la misma unidad', async () => {
+    // 1,000 g por tanda que rinde 24 ⇒ 41.667 g por pieza; hay 0.100 kg (100 g): sí alcanza. Antes comparaba 0.1 contra 41.667.
+    const a = adaptadorDisp()
+    ;(adapterFor as jest.Mock).mockReturnValue(a)
+    mockedProducts.mockResolvedValueOnce([]).mockResolvedValueOnce([
+      {
+        sku: 'CONCHA',
+        recipe: {
+          portionYield: 24,
+          lines: [{ quantity: dec(1000), unit: 'GRAM', rawMaterial: { currentStock: dec(0.1), name: 'Harina', unit: 'KILOGRAM' } }],
+        },
+      },
+    ])
+
+    expect((await syncChannelAvailability(link({ config: {} }))).agotados).toBe(0)
+    expect(a.setItemSoldOut).not.toHaveBeenCalled()
+  })
+
   it('un ingrediente OPCIONAL que falte no agota el platillo', async () => {
     // Sale sin él. Contarlo agotaría platillos que sí se pueden preparar.
     const a = adaptadorDisp()
