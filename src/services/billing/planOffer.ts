@@ -301,9 +301,6 @@ export function problemasDeLaOferta(
 const TIERS: readonly PlanTier[] = ['FREE', 'PRO', 'PREMIUM']
 const mismoConjunto = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every(c => b.includes(c))
 
-/** Sólo lo que hoy se puede mover entre planes. */
-const soloEditables = (l: readonly string[]) => l.filter(c => CODIGOS_EDITABLES.includes(c))
-
 /** Las funciones de cada plan de una entrada: la que trae, o la de la vigente. */
 function listasDeLaEntrada(entrada: PlanOfferInput, vigente: PlanOfferDefinition): RepartoDePlanes {
   const base = repartoDeDefinicion(vigente)
@@ -321,7 +318,9 @@ function problemasDeLasFunciones(entrada: PlanOfferInput, vigente: PlanOfferDefi
   for (const tier of TIERS) {
     const path = `${tier}.features`
     const lista = listas[tier]
-    for (const code of new Set(lista.filter(c => !CODIGOS_EDITABLES.includes(c)))) {
+    // Uno que la vigente ya trae en este plan y dejó de ser editable (retirado después de publicarse) se conserva tal cual: sin
+    // esto, toda publicación posterior, aun de sólo precio, se rechazaría, y quitarlo en silencio cambiaría lo que se vende.
+    for (const code of new Set(lista.filter(c => !CODIGOS_EDITABLES.includes(c) && !base[tier].includes(c)))) {
       problemas.push({ path, message: `Esta función no se puede poner en un plan: ${code}.` })
     }
     for (const code of new Set(lista.filter((c, i) => lista.indexOf(c) !== i))) {
@@ -346,17 +345,12 @@ function problemasDeLasFunciones(entrada: PlanOfferInput, vigente: PlanOfferDefi
   return problemas
 }
 
-/**
- * La lista guardada de cada plan, o la de la v1 si la versión no la trae. Un código que se guardó y después dejó de ser editable
- * (retirado de la venta) se descarta aquí, para todos: heredarlo rechazaría toda publicación posterior, aun de sólo precio, y la
- * vista previa lo daría por «quitado». El acceso no cambia: para un código no editable manda la regla fija (`elPlanConcede`).
- */
+/** La lista guardada de cada plan, o la de la v1 si la versión no la trae. */
 export function repartoDeDefinicion(def: PlanOfferDefinition): RepartoDePlanes {
-  const lista = (l: readonly string[] | undefined, v1: readonly string[]) => (l ? soloEditables(l) : v1)
   return {
-    FREE: lista(def.FREE.features, REPARTO_V1.FREE),
-    PRO: lista(def.PRO.features, REPARTO_V1.PRO),
-    PREMIUM: lista(def.PREMIUM.features, REPARTO_V1.PREMIUM),
+    FREE: def.FREE.features ?? REPARTO_V1.FREE,
+    PRO: def.PRO.features ?? REPARTO_V1.PRO,
+    PREMIUM: def.PREMIUM.features ?? REPARTO_V1.PREMIUM,
   }
 }
 
@@ -562,14 +556,11 @@ export function entradaDesdeDefinicion(definition: PlanOfferDefinition): PlanOff
       trialDays: p.trialDays,
       monthlyNetCents: p.monthly.netCents,
       annualNetCents: p.annual.netCents,
-      ...(p.features ? { features: soloEditables(p.features) } : {}),
+      ...(p.features ? { features: [...p.features] } : {}),
     }
   }
   return {
-    FREE: {
-      displayName: definition.FREE.displayName,
-      ...(definition.FREE.features ? { features: soloEditables(definition.FREE.features) } : {}),
-    },
+    FREE: { displayName: definition.FREE.displayName, ...(definition.FREE.features ? { features: [...definition.FREE.features] } : {}) },
     PRO: plan('PRO'),
     PREMIUM: plan('PREMIUM'),
   }

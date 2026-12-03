@@ -1219,12 +1219,7 @@ describe('estadoDeLaOferta', () => {
     expect(sin.vigente.reparto).toEqual(REPARTO_V1)
     expect((sin.vigente.entrada.PRO as { features?: unknown }).features).toBeUndefined()
 
-    // Códigos editables: uno que no lo es (p. ej. CHATBOT, gratis para todos) se descarta al leer la versión.
-    const propias = {
-      FREE: ['PROMOTIONS'],
-      PRO: ['PROMOTIONS', 'INVENTORY_TRACKING'],
-      PREMIUM: ['PROMOTIONS', 'INVENTORY_TRACKING', 'CFDI'],
-    }
+    const propias = { FREE: ['CHATBOT'], PRO: ['CHATBOT', 'INVENTORY_TRACKING'], PREMIUM: ['CHATBOT', 'INVENTORY_TRACKING', 'CFDI'] }
     const v1 = versionUno()
     const guardada = {
       ...v1,

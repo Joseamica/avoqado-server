@@ -26,7 +26,6 @@ import {
   priceIdVigente,
   problemasDeLaOferta,
   ranurasQueCambian,
-  repartoDeDefinicion,
   tomarCandadoDeLaOferta,
   versionQueCobra,
   type PlanOfferInput,
@@ -377,17 +376,13 @@ describe('funciones por plan (features) en la versión guardada', () => {
     expect(JSON.stringify(r)).toContain('repetid')
   })
   it('definicionDesdeEntrada con sólo precio conserva las tres listas de la vigente', () => {
-    const vigente = con({
-      FREE: { features: ['PROMOTIONS'] },
-      PRO: { features: ['PROMOTIONS', 'RESERVATIONS'] },
-      PREMIUM: { features: ['PROMOTIONS', 'RESERVATIONS', 'PRICE_LABELS'] },
-    })
+    const vigente = con({ FREE: { features: ['F1'] }, PRO: { features: ['P1'] }, PREMIUM: { features: ['M1', 'M2'] } })
     const entrada = entradaDesdeDefinicion(vigente)
     entrada.PRO.monthlyNetCents = 79900
     const nueva = definicionDesdeEntrada(entrada, vigente)
-    expect(nueva.FREE.features).toEqual(['PROMOTIONS'])
-    expect(nueva.PRO.features).toEqual(['PROMOTIONS', 'RESERVATIONS'])
-    expect(nueva.PREMIUM.features).toEqual(['PRICE_LABELS', 'PROMOTIONS', 'RESERVATIONS'])
+    expect(nueva.FREE.features).toEqual(['F1'])
+    expect(nueva.PRO.features).toEqual(['P1'])
+    expect(nueva.PREMIUM.features).toEqual(['M1', 'M2'])
     expect(planOfferDefinition.safeParse(nueva).success).toBe(true)
   })
   it('sin features en la vigente, la nueva tampoco las trae', () => {
@@ -410,9 +405,9 @@ describe('features en la entrada (Task 6)', () => {
   }
   it('sin features copia las de la vigente', () => {
     const v = versionUno() as any
-    v.PRO.features = ['INVENTORY_TRACKING', 'AUTO_REORDER'].sort()
+    v.PRO.features = ['B', 'A'].sort()
     const nueva = definicionDesdeEntrada(entradaDeHoy(), v)
-    expect(nueva.PRO.features).toEqual(['AUTO_REORDER', 'INVENTORY_TRACKING'])
+    expect(nueva.PRO.features).toEqual(['A', 'B'])
   })
   it('una publicación de sólo precio sobre la v1 no escribe features', () => {
     const v = versionUno()
@@ -470,66 +465,61 @@ describe('features en la entrada (Task 6)', () => {
     distinta.PRO.features = [...pro]
     expect(problemasDeLaOferta(distinta, v).map(x => x.message)).toContain('Las funciones de cada plan todavía no se pueden cambiar.')
   })
-  describe('un código de la vigente que ya no es editable (código retirado)', () => {
+  describe('un código que la vigente ya trae y que dejó de ser editable (retirado después de publicarse)', () => {
+    // Pro y Premium lo traen (las listas publicadas van anidadas). Retirarlo no debe atorar la siguiente publicación ni cambiar
+    // en silencio lo que se vende: se conserva tal cual; sólo agregarlo donde no estaba es un problema.
     const vigenteConRetirado = () => {
       const v = versionUno() as any
-      v.PRO.features = [...pro.filter(c => c !== 'GIFT_CARDS'), 'ZZ_RETIRADO'].sort()
       v.FREE.features = []
-      v.PREMIUM.features = [...premium]
+      v.PRO.features = [...pro, 'ZZ_RETIRADO'].sort()
+      v.PREMIUM.features = [...premium, 'ZZ_RETIRADO'].sort()
       return v
     }
-    it('una publicación de sólo precio no se rechaza por él', () => {
-      const v = vigenteConRetirado()
-      const e = entradaDeHoy()
-      e.PRO.monthlyNetCents = 79900
-      expect(problemasDeLaOferta(e, v)).toEqual([])
-      expect(definicionDesdeEntrada(e, v).PRO.features).not.toContain('ZZ_RETIRADO')
-    })
-    it('la entrada precargada desde la vigente no lo trae y reenviarla con otro precio pasa', () => {
+    it('el editor lo precarga y publicar sólo un precio pasa y lo conserva', () => {
       const v = vigenteConRetirado()
       const e = entradaDesdeDefinicion(v)
-      expect(e.PRO.features).not.toContain('ZZ_RETIRADO')
       e.PRO.monthlyNetCents = 79900
       expect(problemasDeLaOferta(e, v)).toEqual([])
+      const nueva = definicionDesdeEntrada(e, v)
+      expect(nueva.PRO.features).toContain('ZZ_RETIRADO')
+      expect(nueva.PREMIUM.features).toContain('ZZ_RETIRADO')
+      expect(cambiosEntre(v, nueva).filter(x => x.campo === 'features')).toEqual([])
     })
-    it('lo que se lee de la versión (acceso, vista previa, campañas) no lo trae: publicar sólo precio no «quita» funciones', () => {
+    it('sin listas en la entrada, las hereda con él y pasa', () => {
       const v = vigenteConRetirado()
-      expect(repartoDeDefinicion(v).PRO).not.toContain('ZZ_RETIRADO')
-      const e = entradaDeHoy()
-      e.PRO.monthlyNetCents = 79900
-      expect(cambiosEntre(v, definicionDesdeEntrada(e, v)).filter(c => c.campo === 'features')).toEqual([])
-    })
-    it('si la entrada lo manda explícito, se rechaza igual', () => {
-      const v = vigenteConRetirado()
-      const e = entradaDeHoy()
-      e.PRO.features = [...pro, 'ZZ_RETIRADO']
-      expect(problemasDeLaOferta(e, v).map(x => x.message)).toContain('Esta función no se puede poner en un plan: ZZ_RETIRADO.')
-    })
-    it('con el interruptor apagado, quitarlo de lo heredado no dispara «todavía no se pueden cambiar»', () => {
-      const v = vigenteConRetirado()
-      const e = entradaDeHoy()
-      delete e.PRO.features
+      const e = entradaDesdeDefinicion(v)
       delete e.FREE.features
+      delete e.PRO.features
       delete e.PREMIUM.features
       e.PRO.monthlyNetCents = 79900
-      expect(problemasDeLaOferta(e, v).map(x => x.message)).not.toContain('Las funciones de cada plan todavía no se pueden cambiar.')
+      expect(problemasDeLaOferta(e, v)).toEqual([])
+      expect(definicionDesdeEntrada(e, v).PRO.features).toContain('ZZ_RETIRADO')
+    })
+    it('agregarlo a un plan que no lo traía se rechaza', () => {
+      const v = vigenteConRetirado()
+      const e = entradaDesdeDefinicion(v)
+      e.FREE.features = ['ZZ_RETIRADO']
+      expect(problemasDeLaOferta(e, v).map(x => `${x.path}|${x.message}`)).toContain(
+        'FREE.features|Esta función no se puede poner en un plan: ZZ_RETIRADO.',
+      )
+      const sinEl = versionUno() as any
+      sinEl.FREE.features = []
+      sinEl.PRO.features = [...pro]
+      sinEl.PREMIUM.features = [...premium]
+      const otra = entradaDesdeDefinicion(sinEl)
+      otra.PRO.features = [...pro, 'ZZ_RETIRADO']
+      otra.PREMIUM.features = [...premium, 'ZZ_RETIRADO']
+      expect(problemasDeLaOferta(otra, sinEl).map(x => x.message)).toContain('Esta función no se puede poner en un plan: ZZ_RETIRADO.')
     })
   })
-  it.each(['constructor', '__proto__', 'hasOwnProperty', 'toString'])(
-    'un código con nombre de prototipo (%s) es un problema, no un error',
-    code => {
-      const e = conListas({ PRO: [...pro, code] })
-      const msgs = problemasDeLaOferta(e).map(x => `${x.path}|${x.message}`)
-      expect(msgs).toContain(`PRO.features|Esta función no se puede poner en un plan: ${code}.`)
-    },
-  )
+  it.each(['constructor', '__proto__', 'hasOwnProperty', 'toString'])('un código con nombre de prototipo (%s) es un problema, no un error', code => {
+    const e = conListas({ PRO: [...pro, code] })
+    const msgs = problemasDeLaOferta(e).map(x => `${x.path}|${x.message}`)
+    expect(msgs).toContain(`PRO.features|Esta función no se puede poner en un plan: ${code}.`)
+  })
   it('cada mensaje sale con su path', () => {
     const p = problemasDeLaOferta(
-      conListas({
-        FREE: ['CHATBOT', 'CHATBOT'],
-        PRO: [...pro, 'NO_EXISTE', 'AUTO_REORDER'],
-        PREMIUM: premium.filter(c => c !== 'AUTO_REORDER' && c !== 'INVENTORY_TRACKING'),
-      }),
+      conListas({ FREE: ['CHATBOT', 'CHATBOT'], PRO: [...pro, 'NO_EXISTE', 'AUTO_REORDER'], PREMIUM: premium.filter(c => c !== 'AUTO_REORDER' && c !== 'INVENTORY_TRACKING') }),
     )
     const msgs = p.map(x => `${x.path}|${x.message}`)
     expect(msgs).toContain('FREE.features|CHATBOT está dos veces.')

@@ -710,5 +710,10 @@ export const FEATURE_CATALOG: readonly FeatureCatalogEntry[] = Object.freeze(
  * los planes y los contratos, y quien ya las tiene conserva el acceso por la liga directa.
  * - `BANKING_HUB` «Centro bancario» (banca en vivo, transferencias y SPEI): legacy (founder, 11-nov-2026); escondido para
  *   todos (D35 en el DASHBOARD y D37 aquí, 15-nov).
+ *
+ * 🔴 Agregar aquí un código que ya está en una lista publicada de la oferta (planes editables) no es sólo esconderlo: la
+ * lista lo conserva al publicar (`planOffer.ts`), pero deja de ser editable y el acceso pasa a la regla fija
+ * (`elPlanConcede`): quien lo tenía por la versión de su plan puede perderlo, y el detector de cobro doble deja de verlo.
+ * Hazlo con una migración pensada para esos negocios.
  */
 export const RETIRADAS_DE_LA_VENTA: readonly string[] = Object.freeze(['BANKING_HUB'])
