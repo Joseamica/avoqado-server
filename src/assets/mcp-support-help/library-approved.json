@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-03T09:30:50.990Z",
-  "approvedHash": "94846056f161167742eb7db755be8cb65beec75ad9495a34f16391782cf5b64e",
+  "approvedAt": "2026-12-03T10:48:42.502Z",
+  "approvedHash": "397ba61aa20f54372d5341ca5040ae243c78e9c785047e7ca2ad14130a0019e0",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -794,7 +794,7 @@
       ]
     },
     "dashboard/menu/crear-o-editar-categoria": {
-      "sha256": "dcbaf90e2eafcec650e13dde1a5f5d0ec19071d4726a97c94a5dc67d65f73732",
+      "sha256": "b676444bb61db5a051a7b389390cb2b0c54d9fbe9cc97e47a2ec2bb291107936",
       "requiredPermissions": [
         "menu:read"
       ]
@@ -928,6 +928,14 @@
       "sha256": "6b0a3aa710fa03a02eb64b8d51f019aa60dd8768daddaf7a56edcab6040aea5f",
       "requiredPermissions": [
         "reports:read"
+      ]
+    },
+    "dashboard/reportes/ventas-por-hora-laboral": {
+      "sha256": "0b6005991cce9b913860903200cbdfd1b290b979f69dcdbbf30332cb44b95c75",
+      "requiredPermissions": [
+        "home:read",
+        "analytics:read",
+        "attendance:read"
       ]
     },
     "dashboard/reportes/ver-analitica": {

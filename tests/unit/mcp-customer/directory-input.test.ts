@@ -22,6 +22,12 @@ describe('parámetros del catálogo de directorio', () => {
     expect(Object.keys(directoryInputSchema('export_sales_summary', esquema) ?? {}).sort()).toEqual(['sections', 'venueId'])
   })
 
+  // hz:5fad4f26:D1: el área de reportes es nueva en el MCP manual; el certificado conserva la entrada que se revisó.
+  it('create_category pierde «reportArea» en el directorio', () => {
+    const esquema = { venueId: z.string(), name: z.string(), description: z.string().optional(), reportArea: z.string().optional() }
+    expect(Object.keys(directoryInputSchema('create_category', esquema) ?? {}).sort()).toEqual(['description', 'name', 'venueId'])
+  })
+
   it('las demás herramientas conservan su esquema tal cual', () => {
     expect(directoryInputSchema('create_coupon', schema)).toBe(schema)
     expect(directoryInputSchema('daily_sales', undefined)).toBeUndefined()

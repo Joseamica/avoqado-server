@@ -380,6 +380,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   sales_by_channel: 'read',
   sales_by_payment_method: 'read',
   sales_comparison: 'read',
+  sales_per_labor_hour: 'read',
   sales_vs_target: 'read',
   save_hybrid_campaign: 'write',
   schedule_hybrid_selection: 'write',
