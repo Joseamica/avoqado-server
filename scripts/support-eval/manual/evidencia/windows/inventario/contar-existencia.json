@@ -2,7 +2,7 @@
   "pagina": "windows/inventario/contar-existencia",
   "sourceRepo": "avoqado-android",
   "sourceRef": "9df8c646492704325bc13f3b50c06d293776b69b",
-  "version": "2.25.67-escritorio",
+  "version": "develop en 9df8c646 (árbol 2.25.67-escritorio, sin publicar: la 2.25.67 ya salió sin este cambio; sale en 2.25.68 o después)",
   "pasos": [
     {
       "paso": 1,
