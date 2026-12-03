@@ -49,7 +49,7 @@ describe('colores de mesa por tiempo — rutas', () => {
     const res = await request(app()).put('/venues/v1/floor-plan/time-colors').send(body)
     expect(res.status).toBe(200)
     expect(res.body).toEqual({ success: true, data: { ...body, revision: 3 } })
-    expect(mockSet).toHaveBeenCalledWith('v1', body)
+    expect(mockSet.mock.calls[0].slice(0, 2)).toEqual(['v1', body])
   })
 
   it('PUT sin tables:configure ⇒ 403 y no guarda', async () => {
@@ -60,7 +60,8 @@ describe('colores de mesa por tiempo — rutas', () => {
   })
 
   it('PUT sin revision ⇒ 400 en español', async () => {
-    const { revision: _r, ...sinRevision } = body
+    const sinRevision: Record<string, unknown> = { ...body }
+    delete sinRevision.revision
     const res = await request(app()).put('/venues/v1/floor-plan/time-colors').send(sinRevision)
     expect(res.status).toBe(400)
     expect(res.body.message).toMatch(/revisión/)

@@ -3,12 +3,16 @@
  *   npx jest --selectProjects unit --testPathPattern "tableTimeColors.service" --ci
  */
 import { Prisma } from '@prisma/client'
+import { logAction } from '@/services/dashboard/activity-log.service'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { getTableTimeColors, setTableTimeColors, TABLE_TIME_COLORS_DEFAULT } from '@/services/dashboard/floorPlan/tableTimeColors.service'
 
 const p2002 = () => new Prisma.PrismaClientKnownRequestError('Unique constraint failed', { code: 'P2002', clientVersion: 'test' })
 
+jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
+
 beforeEach(() => {
+  ;(logAction as jest.Mock).mockClear()
   prismaMock.venueSettings.findUnique.mockReset()
   prismaMock.venueSettings.create.mockReset()
   prismaMock.venueSettings.updateMany.mockReset()
@@ -149,5 +153,41 @@ describe('setTableTimeColors — escritura', () => {
     prismaMock.venueSettings.findUnique.mockResolvedValue(null)
     prismaMock.venueSettings.create.mockRejectedValue(new Error('base caída'))
     await expect(setTableTimeColors('v1', { enabled: true, orangeMinutes: 30, redMinutes: 60, revision: 0 })).rejects.toThrow('base caída')
+  })
+})
+
+describe('setTableTimeColors — ActivityLog', () => {
+  it('registra TABLE_TIME_COLORS_UPDATED al crear, al actualizar y en el reintento P2002; no en 400 ni 409', async () => {
+    const entrada = { enabled: false, orangeMinutes: 30, redMinutes: 60, revision: 0 }
+    // crear
+    prismaMock.venueSettings.findUnique.mockResolvedValue(null)
+    prismaMock.venueSettings.create.mockResolvedValue({} as any)
+    await setTableTimeColors('v1', entrada, 'staff1')
+    expect(logAction).toHaveBeenCalledTimes(1)
+    expect(logAction).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        staffId: 'staff1',
+        venueId: 'v1',
+        action: 'TABLE_TIME_COLORS_UPDATED',
+        entity: 'VenueSettings',
+        data: { enabled: false, orangeMinutes: 30, redMinutes: 60, revision: 1 },
+      }),
+    )
+    // reintento por P2002
+    prismaMock.venueSettings.create.mockRejectedValue(p2002())
+    prismaMock.venueSettings.updateMany.mockResolvedValue({ count: 1 })
+    await setTableTimeColors('v1', entrada, 'staff1')
+    expect(logAction).toHaveBeenCalledTimes(2)
+    // actualizar
+    prismaMock.venueSettings.findUnique.mockResolvedValue({ id: 's' } as any)
+    await setTableTimeColors('v1', { ...entrada, revision: 3 })
+    expect(logAction).toHaveBeenCalledTimes(3)
+    expect(logAction).toHaveBeenLastCalledWith(expect.objectContaining({ staffId: null }))
+    // 409
+    prismaMock.venueSettings.updateMany.mockResolvedValue({ count: 0 })
+    await expect(setTableTimeColors('v1', { ...entrada, revision: 2 }, 'staff1')).rejects.toMatchObject({ statusCode: 409 })
+    // 400
+    await expect(setTableTimeColors('v1', { ...entrada, orangeMinutes: 90 }, 'staff1')).rejects.toMatchObject({ statusCode: 400 })
+    expect(logAction).toHaveBeenCalledTimes(3)
   })
 })

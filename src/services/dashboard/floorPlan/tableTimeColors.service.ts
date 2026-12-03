@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client'
 import prisma from '../../../utils/prismaClient'
 import { BadRequestError, ConflictError } from '../../../errors/AppError'
+import { logAction } from '../activity-log.service'
 
 export interface TableTimeColors {
   enabled: boolean
@@ -47,7 +48,7 @@ function validate(input: TableTimeColors): void {
   if (!Number.isInteger(revision) || revision < 0) throw new BadRequestError('La revisión no es válida')
 }
 
-export async function setTableTimeColors(venueId: string, input: TableTimeColors): Promise<TableTimeColors> {
+async function guardar(venueId: string, input: TableTimeColors): Promise<TableTimeColors> {
   validate(input)
   const { enabled, orangeMinutes, redMinutes, revision } = input
   const saved: TableTimeColors = { enabled, orangeMinutes, redMinutes, revision: revision + 1 }
@@ -87,4 +88,18 @@ export async function setTableTimeColors(venueId: string, input: TableTimeColors
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') return actualizar()
     throw error
   }
+}
+
+/** Guarda y deja rastro en ActivityLog (crear, actualizar y el reintento por carrera); un 400/409 no deja nada. */
+export async function setTableTimeColors(venueId: string, input: TableTimeColors, staffId?: string): Promise<TableTimeColors> {
+  const saved = await guardar(venueId, input)
+  void logAction({
+    staffId: staffId ?? null,
+    venueId,
+    action: 'TABLE_TIME_COLORS_UPDATED',
+    entity: 'VenueSettings',
+    entityId: venueId,
+    data: { enabled: saved.enabled, orangeMinutes: saved.orangeMinutes, redMinutes: saved.redMinutes, revision: saved.revision },
+  })
+  return saved
 }

@@ -40,7 +40,7 @@ export async function getTableTimeColors(req: Request, res: Response, next: Next
 export async function setTableTimeColors(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const { enabled, orangeMinutes, redMinutes, revision } = req.body
-    const data = await tableTimeColors.setTableTimeColors(req.params.venueId, { enabled, orangeMinutes, redMinutes, revision })
+    const data = await tableTimeColors.setTableTimeColors(req.params.venueId, { enabled, orangeMinutes, redMinutes, revision }, actor(req))
     res.status(200).json({ success: true, data })
   } catch (error) {
     next(error)
