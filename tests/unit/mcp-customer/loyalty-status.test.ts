@@ -170,6 +170,19 @@ describe('loyalty_status', () => {
       expect(out.stamps.earnProducts).toEqual(['(ya no existe)'])
     })
 
+    // Codex código r1 · menor: el dueño no puede ver un producto archivado como un premio válido.
+    it('un producto o una categoría archivados salen con su nombre y «(archivado)»', async () => {
+      mockFind.mockResolvedValueOnce({ ...CON_SELLOS, stampRewardProductId: 'p-viejo', stampEarnCategoryIds: ['c-vieja'] })
+      mockProductos.mockResolvedValueOnce([{ id: 'p-viejo', name: 'Café de olla', deletedAt: new Date('2026-11-01') }])
+      mockCategorias.mockResolvedValueOnce([{ id: 'c-vieja', name: 'Postres', deletedAt: new Date('2026-11-01') }])
+
+      const out = parse(await call({ venueId: 'v1' }))
+
+      expect(out.stamps.rewardProduct).toBe('Café de olla (archivado)')
+      expect(out.stamps.earnCategories).toEqual(['Postres (archivada)'])
+      expect(mockProductos.mock.calls[0][0].select).toMatchObject({ deletedAt: true })
+    })
+
     it('sin programa, tampoco hay tarjeta: stamps null, y no se busca nada', async () => {
       mockFind.mockResolvedValueOnce(null)
 

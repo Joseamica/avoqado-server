@@ -38,14 +38,23 @@ const NO_EXISTE = '(ya no existe)'
 async function nombresDe(venueId: string, productIds: string[], categoryIds: string[]) {
   const [productos, categorias] = await Promise.all([
     productIds.length
-      ? prisma.product.findMany({ where: { venueId, id: { in: productIds } }, select: { id: true, name: true }, take: 500 })
+      ? prisma.product.findMany({
+          where: { venueId, id: { in: productIds } },
+          select: { id: true, name: true, deletedAt: true },
+          take: 500,
+        })
       : [],
     categoryIds.length
-      ? prisma.menuCategory.findMany({ where: { venueId, id: { in: categoryIds } }, select: { id: true, name: true }, take: 500 })
+      ? prisma.menuCategory.findMany({
+          where: { venueId, id: { in: categoryIds } },
+          select: { id: true, name: true, deletedAt: true },
+          take: 500,
+        })
       : [],
   ])
-  const producto = new Map(productos.map(p => [p.id, p.name]))
-  const categoria = new Map(categorias.map(c => [c.id, c.name]))
+  // Codex código r1 · menor: lo archivado sale con su nombre de siempre y lo dice; así el dueño no lo lee como un premio válido.
+  const producto = new Map(productos.map(p => [p.id, p.deletedAt ? `${p.name} (archivado)` : p.name]))
+  const categoria = new Map(categorias.map(c => [c.id, c.deletedAt ? `${c.name} (archivada)` : c.name]))
   return {
     producto: (id: string) => producto.get(id) ?? NO_EXISTE,
     categoria: (id: string) => categoria.get(id) ?? NO_EXISTE,
