@@ -2537,7 +2537,6 @@ async function closeShiftUsingRequest(
 
     // External effects are attempted only after the Shift + ActivityLog transaction commits.
     await publishShiftCloseToPos(venueId, shift, request)
-    await broadcastClosedShift(venueId, updatedShift)
 
     // 🔴 UN GESTO, DOS REGISTROS (Task 5): cerrar el turno cierra también la gaveta ligada.
     //
@@ -2594,6 +2593,14 @@ async function closeShiftUsingRequest(
         })
       }
     }
+
+    // 🔴 El aviso «turno cerrado» sale DESPUÉS de cerrar la gaveta ligada (hz:1d10e3f9:D1).
+    // El DASHBOARD recarga el detalle del turno al recibirlo; si el aviso salía antes, esa recarga
+    // podía caer entre los dos guardados y pintar «Caja física · Sigue abierta» con el turno ya
+    // cerrado, y no llegaba un segundo aviso que lo corrigiera. Sale aunque la gaveta haya fallado
+    // (el bloque de arriba atrapa su error) y `broadcastClosedShift` nunca lanza.
+    // En el cierre que viene DESDE la gaveta, ésta ya está guardada antes de llegar aquí.
+    await broadcastClosedShift(venueId, updatedShift)
 
     if (operationResult) return refreshClosePair({ shift: updatedShift, reconciliation, operation: operationResult }, venueId)
     // Fase 5: la PAX LEE el cajón. Se adjunta el arqueo de la caja física que cubrió el
