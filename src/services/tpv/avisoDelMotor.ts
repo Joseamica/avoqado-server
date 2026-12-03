@@ -1,0 +1,446 @@
+/**
+ * S-motor-2 (SDK propio, hito 1): el banco aprobó un cobro del MOTOR y Avoqado no lo tiene ⇒ aviso al DUEÑO y a los gerentes.
+ *
+ * Lo llama cada vuelta del job de conciliación de Blumon (`blumon-webhook-reconciliation.job.ts`, cada 30 s). Un CANDIDATO es un
+ * aviso de VENTA de Blumon de las últimas 24 h, aprobado (`'00'`) o aprobado en parte (`'10'`, que hoy se guarda como
+ * `ERROR`/`NOT_APPROVED`), con folio del motor (32 hex: una venta del SDK lleva UUID con guiones y no entra), sin `Payment`
+ * registrado, sin reverso confirmado y sin marcador. TODO eso se filtra en UN SQL antes del `LIMIT 50`: lo que nunca va a avisar
+ * no tapa a lo que sí.
+ *
+ * Avisa con UNA de tres reglas (`reglaDelAviso`): (a) la terminal reportó un reverso fallido o sin confirmar y el aviso tiene
+ * ≥ 90 s; (b) ≥ 10 min y la terminal tuvo latido ≥ aviso + 3 min (estuvo viva y no registró nada); (c) ≥ 30 min, vuelva o no.
+ *
+ * La sucursal: la del reporte del motor, si no la del aviso, si no la única de la cuenta. Sin una sola, nadie recibe nada: error
+ * para BetterStack y marcador `SIN_SUCURSAL`. Con ella, sólo sigue si la cuenta del aviso es una de las que esa sucursal le
+ * entrega a la terminal (la del motor); si no, marcador `CUENTA_AJENA`. Sin dueño ni gerente activo, marcador `SIN_DESTINATARIOS`.
+ *
+ * El marcador (`aviso-motor-<folio>`) y las notificaciones van en UNA transacción; el socket y el push, después del commit. Si la
+ * transacción falla no queda nada y la vuelta siguiente lo repite; si falla el socket o el push, el aviso ya está en el buzón.
+ * Un pago o un reverso confirmado que llega DESPUÉS manda una sola corrección (`aviso-motor-correccion-<folio>`).
+ *
+ * Los marcadores no llevan `attemptId`: no son eventos del procesador y no deben entrar a los vetos por intento.
+ * Del folio, al log sólo sus 4 últimos. Sin tool del MCP: es un aviso al dueño, no una capacidad nueva que consultar.
+ */
+import { EventStatus, NotificationPriority, NotificationType, Prisma, ProviderType } from '@prisma/client'
+import prisma from '../../utils/prismaClient'
+import logger from '../../config/logger'
+import socketManager from '../../communication/sockets'
+import { sendPushToStaff } from '../mobile/push.mobile.service'
+import { utcTs } from '../../utils/sqlDates'
+import { PATRON_SQL_TRIM_COMO_JS } from '../../utils/terminalSerial'
+import { DEFAULT_TIMEZONE, formatInVenueTimezone } from '../../utils/datetime'
+import { isValidIANATimezone } from '../../utils/sanitizeTimezone'
+import { retry, shouldRetryDbConnectionError } from '../../utils/retry'
+import { comoDevolverlo, duenosYGerentes } from './avisoDeCobroTardio'
+import { REVERSAL_OPERATION_TYPES, resolveBlumonScope } from './blumon-webhook.service'
+import { afiliacionesQueEntregaConfig } from '../superadmin/sdkPropioDeTerminal.service'
+
+export type ReglaDelAviso = 'a' | 'b' | 'c'
+
+const MIN = 60_000
+const ESPERA_CON_REVERSO_FALLIDO_MS = 90_000
+const ESPERA_CON_LATIDO_MS = 10 * MIN
+/** Los 3 min se miden en el laboratorio (brief S-motor-2). */
+const LATIDO_DESPUES_DEL_AVISO_MS = 3 * MIN
+const ESPERA_SIN_TERMINAL_MS = 30 * MIN
+const VENTANA_DEL_AVISO_MS = 24 * 60 * MIN
+/** Un pago puede registrarse horas tarde (medido: 65 s – 3 h); una semana acota la lectura sin perder ninguno real. */
+const VENTANA_DE_LA_CORRECCION_MS = 7 * 24 * 60 * MIN
+
+const cola = (folio: string) => '…' + folio.slice(-4)
+const monto = (importe: string | null) => '$' + Number(importe).toFixed(2)
+
+/** Qué regla vence (o ninguna). La misma condición que filtra el SQL, con el mismo `ahora`. */
+export function reglaDelAviso(
+  e: { avisoEn: Date; estadoDelReporte: string | null; ultimoLatido: Date | null },
+  ahora: Date,
+): ReglaDelAviso | null {
+  if (e.estadoDelReporte === 'reversed') return null
+  const edad = ahora.getTime() - e.avisoEn.getTime()
+  const reversoSinConfirmar = e.estadoDelReporte === 'reverse_failed' || e.estadoDelReporte === 'reverse_unconfirmed'
+  if (reversoSinConfirmar && edad >= ESPERA_CON_REVERSO_FALLIDO_MS) return 'a'
+  const vivaDespues = e.ultimoLatido !== null && e.ultimoLatido.getTime() >= e.avisoEn.getTime() + LATIDO_DESPUES_DEL_AVISO_MS
+  if (edad >= ESPERA_CON_LATIDO_MS && vivaDespues) return 'b'
+  if (edad >= ESPERA_SIN_TERMINAL_MS) return 'c'
+  return null
+}
+
+/** La del reporte del motor (JWT de la terminal), si no la del aviso, si no la cuenta sólo si trae exactamente una. */
+export function sucursalDelAviso(e: {
+  reporteVenueId: string | null
+  avisoVenueId: string | null
+  venueIdsDeLaCuenta: string[]
+}): string | null {
+  return e.reporteVenueId ?? e.avisoVenueId ?? (e.venueIdsDeLaCuenta.length === 1 ? e.venueIdsDeLaCuenta[0] : null)
+}
+
+export function textoDelAviso(e: { regla: ReglaDelAviso; parcial: boolean; monto: string; terminal: string | null; hora: string }): {
+  title: string
+  message: string
+} {
+  const donde = e.terminal ? `en la terminal ${e.terminal}` : 'en una terminal'
+  const primera = e.parcial
+    ? `El banco aprobó una parte (${e.monto}) de un cobro ${donde} a las ${e.hora} y no está registrada en Avoqado.`
+    : `El banco aprobó ${e.monto} ${donde} a las ${e.hora} y no está registrado en Avoqado.`
+  const portal =
+    e.regla === 'a'
+      ? ' La terminal intentó devolverlo y no recibió confirmación: antes de devolverle al cliente, revisa en el portal de Blumon si ya aparece la devolución.'
+      : ''
+  return {
+    title: 'El banco aprobó un cobro que no está registrado',
+    message: `${primera}${portal} Si la terminal dijo «No se cobró» y el cliente pagó otra vez, devuélvele ${e.monto}. ${comoDevolverlo('BLUMON')}`,
+  }
+}
+
+export function textoDeLaCorreccion(e: { motivo: 'REVERSO' | 'PAGO'; monto: string; terminal: string | null; hora: string }): {
+  title: string
+  message: string
+} {
+  const cobro = `el cobro de ${e.monto} de las ${e.hora} ${e.terminal ? `en la terminal ${e.terminal}` : 'en una terminal'}`
+  return e.motivo === 'REVERSO'
+    ? {
+        title: 'Corrección: ese cobro ya se canceló',
+        message: `Corrección: ${cobro} se canceló y el dinero regresó a la tarjeta del cliente. No le devuelvas nada por ese cobro.`,
+      }
+    : {
+        title: 'Actualización: ese cobro ya quedó registrado',
+        message: `Actualización: ${cobro} ya quedó registrado en Avoqado. Si el cliente pagó otra vez, verás los dos cobros en tus ventas.`,
+      }
+}
+
+/** Sólo un cobro registrado calla al aviso: un pendiente o un reembolso, no. */
+const COBRO = Prisma.sql`p."status" = 'COMPLETED' AND p."type" IN ('REGULAR', 'FAST') AND p."amount" > 0`
+const pagoPorReferencia = (ref: Prisma.Sql) =>
+  Prisma.sql`EXISTS (SELECT 1 FROM "Payment" p WHERE p."referenceNumber" = ${ref} AND ${COBRO})`
+const pagoPorLlave = (ref: Prisma.Sql) =>
+  Prisma.sql`EXISTS (SELECT 1 FROM "Payment" p WHERE p."idempotencyKey" IS NOT NULL
+    AND regexp_replace(p."idempotencyKey", ${PATRON_SQL_TRIM_COMO_JS}, '', 'g') = ${ref} AND ${COBRO})`
+/** Un reverso de Blumon APROBADO de la misma operación (lleva su `(operationNumber, reference)`); uno rechazado no calla. */
+const reversoDeBlumon = (eventIdDeLaVenta: Prisma.Sql, ref: Prisma.Sql, op: Prisma.Sql) =>
+  Prisma.sql`EXISTS (SELECT 1 FROM "ProviderEventLog" v WHERE v."provider" = 'PAYMENT_PROCESSOR'
+    AND v."eventId" IN (${Prisma.join(
+      REVERSAL_OPERATION_TYPES.map(t => Prisma.sql`${`blumon-tpv-reversal-${t.toLowerCase()}-`}::text || substr(${eventIdDeLaVenta}, 12)`),
+    )})
+    AND v."payload"->>'codeResponse' = '00' AND v."payload"->>'reference' = ${ref}
+    AND v."payload"->>'operationNumber' IS NOT DISTINCT FROM ${op})`
+
+const REF_AVISO = Prisma.sql`(e."payload"->>'reference')`
+
+/** Los candidatos de UNA vuelta. Exportado para la prueba del plan (índices) en integración. */
+export function candidatosDelAvisoSql(ahora: Date): Prisma.Sql {
+  const hace = (ms: number) => new Date(ahora.getTime() - ms)
+  return Prisma.sql`
+    SELECT e."id", e."eventId", e."venueId" AS "avisoVenueId", e."terminalId" AS "avisoTerminalId", e."createdAt" AS "avisoEn",
+      ${REF_AVISO} AS "reference", e."payload"->>'amount' AS "amount", e."payload"->>'codeResponse' AS "codeResponse",
+      e."payload"->>'serialNumber' AS "serialNumber", e."payload"->>'operationNumber' AS "operationNumber",
+      r."venueId" AS "reporteVenueId", r."terminalId" AS "reporteTerminalId", r."payload"->>'estado' AS "estadoDelReporte",
+      COALESCE(tr."name", t."name") AS "terminalNombre", GREATEST(t."lastHeartbeat", tr."lastHeartbeat") AS "ultimoLatido"
+    FROM "ProviderEventLog" e
+    LEFT JOIN "ProviderEventLog" r ON r."provider" = e."provider" AND r."eventId" = 'motor-reverso-' || ${REF_AVISO}
+    LEFT JOIN "Terminal" t ON t."id" = e."terminalId"
+    LEFT JOIN "Terminal" tr ON tr."id" = r."terminalId"
+    WHERE e."provider" = 'PAYMENT_PROCESSOR'
+      AND e."type" IN ('VENTA', 'UNKNOWN')
+      AND e."createdAt" >= ${utcTs(hace(VENTANA_DEL_AVISO_MS))}
+      AND e."eventId" LIKE 'blumon-tpv-%' AND e."eventId" NOT LIKE 'blumon-tpv-reversal-%'
+      AND COALESCE(e."payload"->>'operationType', 'VENTA') = 'VENTA'
+      AND e."payload"->>'codeResponse' IN ('00', '10')
+      AND ${REF_AVISO} ~ '^[0-9a-f]{32}$'
+      AND NOT EXISTS (SELECT 1 FROM "ProviderEventLog" m WHERE m."provider" = e."provider" AND m."eventId" = 'aviso-motor-' || ${REF_AVISO})
+      AND NOT ${pagoPorReferencia(REF_AVISO)}
+      AND NOT ${pagoPorLlave(REF_AVISO)}
+      AND r."payload"->>'estado' IS DISTINCT FROM 'reversed'
+      AND NOT ${reversoDeBlumon(Prisma.sql`e."eventId"`, REF_AVISO, Prisma.sql`(e."payload"->>'operationNumber')`)}
+      AND ((r."payload"->>'estado' IN ('reverse_failed', 'reverse_unconfirmed') AND e."createdAt" <= ${utcTs(hace(ESPERA_CON_REVERSO_FALLIDO_MS))})
+        OR (e."createdAt" <= ${utcTs(hace(ESPERA_CON_LATIDO_MS))}
+          AND GREATEST(t."lastHeartbeat", tr."lastHeartbeat") >= e."createdAt" + interval '3 minutes')
+        OR e."createdAt" <= ${utcTs(hace(ESPERA_SIN_TERMINAL_MS))})
+    ORDER BY e."createdAt", e."id"
+    LIMIT 50`
+}
+
+const REF_MARCADOR = Prisma.sql`(m."payload"->>'reference')`
+
+/** Los avisos ya EMITIDOS (sin `errorReason`) cuyo folio ya tiene pago o reverso confirmado y todavía no se corrigieron. */
+function correccionesSql(ahora: Date): Prisma.Sql {
+  const hayReverso = Prisma.sql`(r."id" IS NOT NULL OR ${reversoDeBlumon(
+    Prisma.sql`(m."payload"->>'avisoEventId')`,
+    REF_MARCADOR,
+    Prisma.sql`(m."payload"->>'operationNumber')`,
+  )})`
+  return Prisma.sql`
+    SELECT m."id", m."venueId", m."terminalId", m."payload", ${hayReverso} AS "hayReverso"
+    FROM "ProviderEventLog" m
+    LEFT JOIN "ProviderEventLog" r ON r."provider" = m."provider" AND r."eventId" = 'motor-reverso-' || ${REF_MARCADOR}
+      AND r."payload"->>'estado' = 'reversed'
+    WHERE m."provider" = 'PAYMENT_PROCESSOR' AND m."type" = 'AVISO_AL_DUENO' AND m."errorReason" IS NULL
+      AND m."createdAt" >= ${utcTs(new Date(ahora.getTime() - VENTANA_DE_LA_CORRECCION_MS))}
+      AND NOT EXISTS (SELECT 1 FROM "ProviderEventLog" c WHERE c."provider" = m."provider"
+        AND c."eventId" = 'aviso-motor-correccion-' || ${REF_MARCADOR})
+      AND (${pagoPorReferencia(REF_MARCADOR)} OR ${pagoPorLlave(REF_MARCADOR)} OR ${hayReverso})
+    ORDER BY m."createdAt", m."id"
+    LIMIT 50`
+}
+
+type Candidato = {
+  id: string
+  eventId: string
+  avisoVenueId: string | null
+  avisoTerminalId: string | null
+  avisoEn: Date
+  reference: string
+  amount: string | null
+  codeResponse: string
+  serialNumber: string | null
+  operationNumber: string | null
+  reporteVenueId: string | null
+  reporteTerminalId: string | null
+  estadoDelReporte: string | null
+  terminalNombre: string | null
+  ultimoLatido: Date | null
+}
+
+type Correccion = { id: string; venueId: string; terminalId: string | null; payload: Prisma.JsonValue; hayReverso: boolean }
+
+type Marcador = {
+  eventId: string
+  type: 'AVISO_AL_DUENO' | 'CORRECCION_AL_DUENO'
+  venueId: string | null
+  terminalId: string | null
+  errorReason?: 'SIN_SUCURSAL' | 'CUENTA_AJENA' | 'SIN_DESTINATARIOS'
+  payload: Prisma.InputJsonObject
+}
+
+type Aviso = {
+  venueId: string
+  destinatarios: { staffId: string }[]
+  texto: { title: string; message: string }
+  metadata: Record<string, string | boolean>
+}
+
+/**
+ * El marcador y, si hay aviso, una notificación por destinatario en UNA transacción; socket y push DESPUÉS del commit. `false` si
+ * otra vuelta ya creó el marcador (P2002): entonces no se emite nada.
+ */
+async function guardarYAvisar(marcador: Marcador, aviso?: Aviso): Promise<boolean> {
+  let creado: { marcadorId: string; notificaciones: { id: string; recipientId: string }[] }
+  try {
+    creado = await prisma.$transaction(async tx => {
+      const fila = await tx.providerEventLog.create({
+        data: { provider: ProviderType.PAYMENT_PROCESSOR, status: EventStatus.PROCESSED, processedAt: new Date(), ...marcador },
+        select: { id: true },
+      })
+      const notificaciones: { id: string; recipientId: string }[] = []
+      for (const d of aviso?.destinatarios ?? []) {
+        notificaciones.push(
+          await tx.notification.create({
+            data: {
+              recipientId: d.staffId,
+              venueId: aviso!.venueId,
+              type: NotificationType.PAYMENT_RECEIVED,
+              priority: NotificationPriority.HIGH,
+              title: aviso!.texto.title,
+              message: aviso!.texto.message,
+              entityType: 'ProviderEventLog',
+              entityId: fila.id,
+              metadata: aviso!.metadata,
+            },
+            select: { id: true, recipientId: true },
+          }),
+        )
+      }
+      return { marcadorId: fila.id, notificaciones }
+    })
+  } catch (err) {
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') return false
+    throw err
+  }
+  for (const n of creado.notificaciones) {
+    try {
+      socketManager.getBroadcastingService()?.broadcastNewNotification({
+        notificationId: n.id,
+        recipientId: n.recipientId,
+        venueId: aviso!.venueId,
+        userId: n.recipientId,
+        type: NotificationType.PAYMENT_RECEIVED,
+        title: aviso!.texto.title,
+        message: aviso!.texto.message,
+        priority: 'HIGH',
+        isRead: false,
+        metadata: aviso!.metadata,
+      })
+    } catch (err) {
+      logger.warn('⚠️ [Motor] el socket del aviso falló — ya está en el buzón', { notificationId: n.id, error: String(err) })
+    }
+    void empujar(n, creado.marcadorId, aviso!.texto)
+  }
+  return true
+}
+
+/** El push nunca detiene la vuelta del job: corre suelto y una falla sólo se anota (el aviso ya está en el buzón). */
+async function empujar(n: { id: string; recipientId: string }, marcadorId: string, texto: { title: string; message: string }) {
+  try {
+    await sendPushToStaff(n.recipientId, {
+      title: texto.title,
+      body: texto.message,
+      data: { type: NotificationType.PAYMENT_RECEIVED, notificationId: n.id, entityType: 'ProviderEventLog', entityId: marcadorId },
+    })
+  } catch (err) {
+    logger.warn('⚠️ [Motor] el push del aviso falló — ya está en el buzón', { notificationId: n.id, error: String(err) })
+  }
+}
+
+async function horaEnLaSucursal(venueId: string, instante: Date): Promise<string> {
+  const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
+  const tz = venue?.timezone && isValidIANATimezone(venue.timezone) ? venue.timezone : DEFAULT_TIMEZONE
+  return formatInVenueTimezone(instante, tz, 'HH:mm')
+}
+
+async function avisarUno(c: Candidato, ahora: Date): Promise<'AVISADO' | 'SIN_SUCURSAL' | null> {
+  const regla = reglaDelAviso(c, ahora)
+  if (!regla) return null
+  const parcial = c.codeResponse === '10'
+  const terminalId = c.reporteTerminalId ?? c.avisoTerminalId
+  const base = {
+    avisoEventLogId: c.id,
+    avisoEventId: c.eventId,
+    reference: c.reference,
+    operationNumber: c.operationNumber,
+    amount: c.amount,
+    regla,
+    parcial,
+  }
+  const marcador = (venueId: string | null, extra: Partial<Marcador> = {}): Marcador => ({
+    eventId: `aviso-motor-${c.reference}`,
+    type: 'AVISO_AL_DUENO',
+    venueId,
+    terminalId,
+    payload: base,
+    ...extra,
+  })
+
+  const scope = await resolveBlumonScope(c.serialNumber)
+  const venueId = sucursalDelAviso({ reporteVenueId: c.reporteVenueId, avisoVenueId: c.avisoVenueId, venueIdsDeLaCuenta: scope.venueIds })
+  if (!venueId) {
+    logger.error('🚨 [Motor] aviso sin sucursal única', { eventLogId: c.id, reference: cola(c.reference), venueIds: scope.venueIds })
+    return (await guardarYAvisar(marcador(null, { errorReason: 'SIN_SUCURSAL' }))) ? 'SIN_SUCURSAL' : null
+  }
+
+  // ¿La cuenta del aviso es una de las que esta sucursal le entrega a la terminal (la del motor)? Sin cuenta resuelta, no.
+  const terminal = terminalId
+    ? await prisma.terminal.findUnique({ where: { id: terminalId }, select: { venueId: true, brand: true, assignedMerchantIds: true } })
+    : null
+  const delMotor = await afiliacionesQueEntregaConfig(prisma, {
+    venueId,
+    brand: terminal?.brand ?? null,
+    assignedMerchantIds: terminal?.venueId === venueId ? terminal.assignedMerchantIds : [],
+  })
+  if (!scope.merchantAccountId || !delMotor.some(a => a.id === scope.merchantAccountId)) {
+    logger.error('🚨 [Motor] aviso de una cuenta que no es la del motor de la sucursal', {
+      eventLogId: c.id,
+      reference: cola(c.reference),
+      venueId,
+    })
+    await guardarYAvisar(marcador(venueId, { errorReason: 'CUENTA_AJENA' }))
+    return null
+  }
+
+  const destinatarios = await duenosYGerentes(venueId)
+  if (destinatarios.length === 0) {
+    logger.error('🚨 [Motor] cobro sin registrar y nadie a quién avisar en la sucursal', {
+      eventLogId: c.id,
+      reference: cola(c.reference),
+      venueId,
+    })
+    await guardarYAvisar(marcador(venueId, { errorReason: 'SIN_DESTINATARIOS' }))
+    return null
+  }
+
+  const hora = await horaEnLaSucursal(venueId, c.avisoEn)
+  const texto = textoDelAviso({ regla, parcial, monto: monto(c.amount), terminal: c.terminalNombre, hora })
+  const avisado = await guardarYAvisar(marcador(venueId, { payload: { ...base, terminalNombre: c.terminalNombre, hora } }), {
+    venueId,
+    destinatarios,
+    texto,
+    metadata: { avisoEventLogId: c.id, motorSinPago: true },
+  })
+  if (avisado) {
+    logger.warn('🧾 [Motor] cobro aprobado sin registrar — avisado al dueño y a los gerentes', {
+      eventLogId: c.id,
+      reference: cola(c.reference),
+      venueId,
+      regla,
+      destinatarios: destinatarios.length,
+    })
+  }
+  return avisado ? 'AVISADO' : null
+}
+
+async function corregirUno(m: Correccion): Promise<boolean> {
+  const p = (m.payload ?? {}) as { reference?: string; amount?: string | null; terminalNombre?: string | null; hora?: string }
+  const folio = p.reference ?? ''
+  const destinatarios = await duenosYGerentes(m.venueId)
+  const texto = textoDeLaCorreccion({
+    motivo: m.hayReverso ? 'REVERSO' : 'PAGO',
+    monto: monto(p.amount ?? null),
+    terminal: p.terminalNombre ?? null,
+    hora: p.hora ?? '',
+  })
+  const corregido = await guardarYAvisar(
+    {
+      eventId: `aviso-motor-correccion-${folio}`,
+      type: 'CORRECCION_AL_DUENO',
+      venueId: m.venueId,
+      terminalId: m.terminalId,
+      payload: { avisoMarcadorId: m.id, reference: folio, motivo: m.hayReverso ? 'REVERSO' : 'PAGO' },
+    },
+    { venueId: m.venueId, destinatarios, texto, metadata: { avisoMarcadorId: m.id, motorSinPago: true, correccion: true } },
+  )
+  if (corregido) {
+    logger.warn('🧾 [Motor] corrección del aviso al dueño', {
+      marcadorId: m.id,
+      reference: cola(folio),
+      motivo: m.hayReverso ? 'REVERSO' : 'PAGO',
+    })
+  }
+  return corregido
+}
+
+/** Una vuelta: avisa lo que venció y corrige lo que ya se resolvió. Un candidato que truena no detiene a los demás. */
+export async function avisarAprobadosDelMotorSinPago(
+  ahora = new Date(),
+): Promise<{ avisados: number; corregidos: number; sinSucursal: number }> {
+  const resultado = { avisados: 0, corregidos: 0, sinSucursal: 0 }
+  const candidatos =
+    (await retry(() => prisma.$queryRaw<Candidato[]>(candidatosDelAvisoSql(ahora)), {
+      retries: 2,
+      initialDelay: 1500,
+      shouldRetry: shouldRetryDbConnectionError,
+      context: 'aviso-del-motor.candidatos',
+    })) ?? []
+  for (const c of candidatos) {
+    try {
+      const r = await avisarUno(c, ahora)
+      if (r === 'AVISADO') resultado.avisados++
+      if (r === 'SIN_SUCURSAL') resultado.sinSucursal++
+    } catch (err) {
+      logger.error('🚨 [Motor] no se pudo avisar al dueño de un cobro sin registrar — se reintenta en la siguiente vuelta', {
+        eventLogId: c.id,
+        reference: cola(c.reference),
+        error: err instanceof Error ? err.message : String(err),
+      })
+    }
+  }
+  const correcciones = (await prisma.$queryRaw<Correccion[]>(correccionesSql(ahora))) ?? []
+  for (const m of correcciones) {
+    try {
+      if (await corregirUno(m)) resultado.corregidos++
+    } catch (err) {
+      logger.error('🚨 [Motor] no se pudo mandar la corrección del aviso — se reintenta en la siguiente vuelta', {
+        marcadorId: m.id,
+        error: err instanceof Error ? err.message : String(err),
+      })
+    }
+  }
+  return resultado
+}
