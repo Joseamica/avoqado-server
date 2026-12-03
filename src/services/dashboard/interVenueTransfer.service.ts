@@ -590,14 +590,21 @@ export async function receiveInterVenueTransfer(
       // renglón tomaba el insumo (`lockRawMaterial`) y después actualizaba su lote: al revés que la venta (lotes → insumo), y una
       // venta del mismo insumo con ese lote tomado se trababa con esta recepción (40P01). Los lotes nuevos (`create`) no
       // esperan a nadie. Un cruce residual entre insumos se repite con `reintentarInterbloqueo`.
+      // Sólo los de los renglones que llegan en esta recepción: bloquear los de otros insumos los retendría sin necesidad.
+      const recibidos = new Set(input.items.map(receivedItem => receivedItem.itemId))
       const lotesDestino = [
-        ...new Set(transfer.items.flatMap(item => item.allocations.map(allocation => allocation.destinationBatchId))),
+        ...new Set(
+          transfer.items
+            .filter(item => recibidos.has(item.id))
+            .flatMap(item => item.allocations.map(allocation => allocation.destinationBatchId)),
+        ),
       ].filter((id): id is string => Boolean(id))
       if (lotesDestino.length > 0) {
+        // En el mismo orden que los toman la salida y la venta (fecha de recepción, luego id).
         await tx.$queryRaw`
         SELECT id FROM "StockBatch"
-        WHERE id IN (${Prisma.join(lotesDestino.sort())}) AND "venueId" = ${destinationVenueId}
-        ORDER BY id
+        WHERE id IN (${Prisma.join(lotesDestino)}) AND "venueId" = ${destinationVenueId}
+        ORDER BY "receivedDate" ASC, id ASC
         FOR UPDATE
       `
       }

@@ -190,7 +190,16 @@ export async function reverseSalePosting(params: {
             ? (a.batchId ?? '').localeCompare(b.batchId ?? '')
             : a.rawMaterialId.localeCompare(b.rawMaterialId),
         )
-        const lotes = devoluciones.filter(d => d.batchId).sort((a, b) => a.batchId!.localeCompare(b.batchId!))
+        const lotes = devoluciones.filter(d => d.batchId)
+        if (lotes.length > 0) {
+          // Se toman en el orden en que los toman la venta y la salida de traslados (fecha de recepción, luego id).
+          await tx.$queryRaw`
+            SELECT id FROM "StockBatch"
+            WHERE id IN (${Prisma.join(lotes.map(d => d.batchId!))}) AND "venueId" = ${venueId}
+            ORDER BY "receivedDate" ASC, id ASC
+            FOR UPDATE
+          `
+        }
         for (const d of lotes) {
           // Al lote EXACTO del que salió. Y si estaba agotado vuelve a ACTIVE con su
           // `depletedAt` limpio: dejarlo DEPLETED con cantidad > 0 lo esconde del motor

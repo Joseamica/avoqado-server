@@ -529,9 +529,10 @@ describe('applySalePosting', () => {
     const result = await applySalePosting('post-1', 'staff-1')
 
     expect(deductInventoryMock).not.toHaveBeenCalled()
-    expect(prismaMock.inventoryPostingLine.update).toHaveBeenCalledWith(
+    // Cercado al reclamo (hz:a66e7173:D1): una venta cancelada en medio no lo pisa.
+    expect(prismaMock.inventoryPostingLine.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: 'line-1' },
+        where: { id: 'line-1', posting: expect.objectContaining({ status: 'APPLYING' }) },
         data: expect.objectContaining({ status: 'FAILED', reason: 'PARTIAL_EFFECTS_MANUAL_RECONCILE' }),
       }),
     )
@@ -657,7 +658,7 @@ describe('🔴 R12-2: aplicar el vale de VENTA no toca reservas', () => {
     await applySalePosting('post-v7', 'staff-1')
 
     expect(deductInventoryMock).not.toHaveBeenCalled()
-    expect(prismaMock.inventoryPostingLine.update).toHaveBeenCalledWith(
+    expect(prismaMock.inventoryPostingLine.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({ data: { status: 'FAILED', reason: 'PARTIAL_EFFECTS_MANUAL_RECONCILE' } }),
     )
     expect(prismaMock.areaTicketInventoryReservation.updateMany).not.toHaveBeenCalled()
@@ -811,7 +812,7 @@ describe('🍟 Extra ligado a un platillo del menú (encargo 27771e): el vale lo
     await applySalePosting('post-1', 'staff-1')
 
     expect(deductInventoryMock).not.toHaveBeenCalled()
-    expect(prismaMock.inventoryPostingLine.update).toHaveBeenCalledWith(
+    expect(prismaMock.inventoryPostingLine.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ status: 'FAILED', reason: 'PARTIAL_EFFECTS_MANUAL_RECONCILE' }) }),
     )
   })

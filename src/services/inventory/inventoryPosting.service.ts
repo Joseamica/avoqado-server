@@ -454,8 +454,9 @@ export async function applySalePosting(
           available: null,
           reason: 'PARTIAL_EFFECTS_MANUAL_RECONCILE',
         })
-        await prisma.inventoryPostingLine.update({
-          where: { id: line.id },
+        // Cercado al reclamo, como el FAILED del catch (hz:a66e7173:D1): una venta cancelada en medio no lo pisa.
+        await prisma.inventoryPostingLine.updateMany({
+          where: { id: line.id, posting: { id: postingId, status: 'APPLYING', updatedAt: claimStamp } },
           data: { status: 'FAILED', reason: 'PARTIAL_EFFECTS_MANUAL_RECONCILE' },
         })
         logger.error('🚨 [InventoryPosting] Línea con efectos PARCIALES (producto+modificadores) — requiere conciliación manual', {

@@ -407,19 +407,22 @@ export async function receiveStock(poId: string, venueId: string, items: Receive
   // Mobile sends DELTAS (quantity received in this scan); the shared
   // state-machine takes the ABSOLUTE accumulated target, so convert first.
   await prisma.$transaction(async tx => {
-    // 🔴 La meta se calcula con la orden BLOQUEADA (hz:a66e7173:D1), el mismo candado de las demás recepciones. Antes salía de
-    // la lectura de arriba: si el DASHBOARD confirmaba 5 en medio, un escaneo de +2 llegaba como «meta 2» y drenaba 3.
+    // 🔴 La orden se bloquea y su estado se revisa otra vez (hz:a66e7173:D1): si «No recibido» la canceló mientras este escaneo
+    // esperaba, la mercancía no se mete sobre una orden cancelada. La meta (lo de antes + este escaneo) sigue saliendo de la
+    // lectura de arriba A PROPÓSITO: el escaneo viaja sin identificador, así que el servidor no puede distinguir un envío
+    // repetido de dos entregas reales; con la lectura de antes, un envío repetido no suma dos veces (pendiente de decidir,
+    // ver la tarjeta de dirección de D1).
     await tx.$queryRaw(Prisma.sql`SELECT id FROM "PurchaseOrder" WHERE id = ${poId} AND "venueId" = ${venueId} FOR UPDATE`)
+    const vigente = await tx.purchaseOrder.findFirst({ where: { id: poId, venueId }, select: { status: true } })
+    if (!vigente || !validStatuses.includes(vigente.status)) {
+      throw new BadRequestError(`No se puede recibir stock en estado ${vigente?.status ?? 'desconocido'}`)
+    }
     for (const receiveItem of items) {
       const poItem = po.items.find(i => i.id === receiveItem.itemId)
       if (!poItem) continue
       if (!(receiveItem.receivedQuantity > 0)) continue
 
-      const vigente = await tx.purchaseOrderItem.findFirst({
-        where: { id: poItem.id, purchaseOrderId: poId },
-        select: { quantityReceived: true },
-      })
-      const targetQty = Number(vigente?.quantityReceived ?? poItem.quantityReceived) + receiveItem.receivedQuantity
+      const targetQty = Number(poItem.quantityReceived) + receiveItem.receivedQuantity
       if (targetQty > Number(poItem.quantityOrdered)) {
         throw new BadRequestError(
           `No se puede recibir ${receiveItem.receivedQuantity} ${poItem.unit} de "${poItem.rawMaterial?.name ?? poItem.product?.name ?? 'el artículo'}": ` +

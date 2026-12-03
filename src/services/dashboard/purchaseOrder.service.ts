@@ -846,6 +846,18 @@ export async function updatePurchaseOrder(
   // renglones y con sus totales intactos — una orden fantasma que cuadra a nada.
   const purchaseOrder = await prisma.$transaction(async tx => {
     if (data.items) {
+      // 🔴 La orden se bloquea ANTES de borrar sus renglones (hz:a66e7173:D1): es el mismo candado con que entra toda
+      // recepción (orden → renglón). Al revés (renglones → orden) una recepción a la vez se trababa con esta edición (40P01).
+      // Y lo recibido se revisa otra vez ya bloqueada: la revisión de arriba no tenía candado y una recepción podía entrar en medio.
+      await tx.$queryRaw(Prisma.sql`SELECT id FROM "PurchaseOrder" WHERE id = ${purchaseOrderId} AND "venueId" = ${venueId} FOR UPDATE`)
+      const recibidosAhora = await tx.purchaseOrderItem.count({ where: { purchaseOrderId, quantityReceived: { gt: 0 } } })
+      if (recibidosAhora > 0) {
+        throw new AppError(
+          `Esta orden ya tiene ${recibidosAhora} renglón(es) con mercancía recibida y sus renglones no se pueden reemplazar. ` +
+            `Ajusta la cantidad recibida desde la recepción del renglón, o cancela la orden y crea una nueva.`,
+          400,
+        )
+      }
       await tx.purchaseOrderItem.deleteMany({ where: { purchaseOrderId } })
     }
 
@@ -1121,15 +1133,14 @@ export async function receivePurchaseOrder(
     // recibido», la factura y el POS. Sin él, esta ruta validaba «no excede lo ordenado» con una lectura de ANTES de la
     // transacción y, si «Recibir todo» entraba en medio, creaba otras 5 en lotes y kardex sobre una orden de 5.
     await tx.$queryRaw(Prisma.sql`SELECT id FROM "PurchaseOrder" WHERE id = ${purchaseOrderId} AND "venueId" = ${venueId} FOR UPDATE`)
-    if (order.invoices?.length) {
-      const current = await tx.purchaseOrder.findFirst({
-        where: { id: purchaseOrderId, venueId },
-        include: { invoices: preparedInvoiceSelection },
-      })
-      if (!current || !allowedStatuses.includes(current.status))
-        throw new AppError('La orden cambió de estado. Revisa su autorización y recepción.', 409)
-      assertInvoicePurchaseApproved(current)
-    }
+    // El estado se revisa otra vez con la orden bloqueada, con o sin factura: «No recibido» pudo cancelarla en medio.
+    const current = await tx.purchaseOrder.findFirst({
+      where: { id: purchaseOrderId, venueId },
+      include: { invoices: preparedInvoiceSelection },
+    })
+    if (!current || !allowedStatuses.includes(current.status))
+      throw new AppError('La orden cambió de estado. Revisa su autorización y recepción.', 409)
+    if (order.invoices?.length) assertInvoicePurchaseApproved(current)
     const batches: any[] = []
 
     for (const { receivedItem, orderItem, expirationDate } of validatedItems) {
@@ -1849,7 +1860,7 @@ export async function applyItemReceiveStatusInTx(
   // sin cambio y esperar sus lotes sólo abriría cruces nuevos con las ventas.
   if (!newQtyInRmUnit.minus(huella.liveInitialTotal).isZero()) {
     await tx.$queryRaw(
-      Prisma.sql`SELECT id FROM "StockBatch" WHERE "purchaseOrderItemId" = ${item.id} AND "venueId" = ${venueId} ORDER BY id FOR UPDATE`,
+      Prisma.sql`SELECT id FROM "StockBatch" WHERE "purchaseOrderItemId" = ${item.id} AND "venueId" = ${venueId} ORDER BY "receivedDate" ASC, id ASC FOR UPDATE`,
     )
     const fresco = await loadItem()
     if (!fresco?.rawMaterial) throw new AppError('Item de orden de compra no encontrado', 404)

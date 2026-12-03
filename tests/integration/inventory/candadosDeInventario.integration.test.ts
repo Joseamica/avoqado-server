@@ -21,7 +21,7 @@ import {
 
 import prisma from '@/utils/prismaClient'
 import { deductStockFIFOInTx, quarantineBatch, releaseBatchFromQuarantine } from '@/services/dashboard/fifoBatch.service'
-import { updatePurchaseOrderItemStatus } from '@/services/dashboard/purchaseOrder.service'
+import { applyItemReceiveStatusInTx, updatePurchaseOrder, updatePurchaseOrderItemStatus } from '@/services/dashboard/purchaseOrder.service'
 import { reverseSalePosting } from '@/services/inventory/reverseSalePosting.service'
 import { applySalePosting } from '@/services/inventory/inventoryPosting.service'
 import { PostingFenceLostError } from '@/services/inventory/postingFence'
@@ -60,20 +60,16 @@ function estorbo(cuerpo: (tx: Prisma.TransactionClient) => Promise<void>) {
   return { pid: aTiempo(pid, 10_000, 'el estorbo no tomó su candado'), soltar: () => soltar(), fin }
 }
 
-/** Espera a que haya al menos `n` conexiones de esta base esperando un candado. */
-async function esperarEsperando(n: number, ms = 10_000): Promise<number> {
-  const limite = Date.now() + ms
-  let cuantos = 0
-  while (Date.now() < limite) {
-    const [fila] = await prisma.$queryRawUnsafe<Array<{ n: number }>>(
-      `SELECT count(*)::int AS n FROM pg_stat_activity
-        WHERE datname = current_database() AND pid <> pg_backend_pid() AND wait_event_type = 'Lock'`,
-    )
-    cuantos = Number(fila.n)
-    if (cuantos >= n) return cuantos
-    await new Promise(r => setTimeout(r, 20))
-  }
-  return cuantos
+/**
+ * Espera a que los DOS toques estén formados detrás del estorbo: el primero esperando un candado que tiene el estorbo y el
+ * segundo esperando al estorbo o al primero. Se comprueba por pid en `pg_blocking_pids`: dos esperas ajenas de la misma base
+ * no cuentan (Codex r2 de D1).
+ */
+async function esperarDosFormados(pidEstorbo: number): Promise<boolean> {
+  const primero = await esperarBloqueado(prisma, { bloqueadoPor: [pidEstorbo], consulta: /./ })
+  if (!primero) return false
+  const segundo = await esperarBloqueado(prisma, { bloqueadoPor: [pidEstorbo, primero.pid], consulta: /./, excepto: [primero.pid] })
+  return segundo !== null
 }
 
 describe('candados de inventario: dos toques a la vez cuentan una sola vez (hz:a66e7173:D1)', () => {
@@ -173,18 +169,20 @@ describe('candados de inventario: dos toques a la vez cuentan una sola vez (hz:a
       const e = estorbo(async tx => {
         await tx.$queryRaw`SELECT id FROM "StockBatch" WHERE id = ${retenido.id} FOR UPDATE`
       })
-      await e.pid
+      const pidEstorbo = await e.pid
       const toques = [
         releaseBatchFromQuarantine(venueId, retenido.id, 'certificado recibido', 'staff-a'),
         releaseBatchFromQuarantine(venueId, retenido.id, 'certificado recibido', 'staff-b'),
       ]
+      // El resultado se escucha desde ya: un rechazo temprano no queda sin atender mientras se espera.
+      const resultados = Promise.allSettled(toques)
       try {
-        expect(await esperarEsperando(2)).toBeGreaterThanOrEqual(2)
+        expect(await esperarDosFormados(pidEstorbo)).toBe(true)
       } finally {
         e.soltar()
       }
       await e.fin
-      const r = await Promise.allSettled(toques)
+      const r = await resultados
 
       expect(r.filter(x => x.status === 'fulfilled')).toHaveLength(1)
       expect(r.filter(x => x.status === 'rejected').map(x => (x as PromiseRejectedResult).reason?.statusCode)).toEqual([409])
@@ -201,18 +199,20 @@ describe('candados de inventario: dos toques a la vez cuentan una sola vez (hz:a
       const e = estorbo(async tx => {
         await tx.$queryRaw`SELECT id FROM "StockBatch" WHERE id = ${activo.id} FOR UPDATE`
       })
-      await e.pid
+      const pidEstorbo = await e.pid
       const toques = [
         quarantineBatch(venueId, activo.id, 'empaque dañado', 'staff-a'),
         quarantineBatch(venueId, activo.id, 'empaque dañado', 'staff-b'),
       ]
+      // El resultado se escucha desde ya: un rechazo temprano no queda sin atender mientras se espera.
+      const resultados = Promise.allSettled(toques)
       try {
-        expect(await esperarEsperando(2)).toBeGreaterThanOrEqual(2)
+        expect(await esperarDosFormados(pidEstorbo)).toBe(true)
       } finally {
         e.soltar()
       }
       await e.fin
-      const r = await Promise.allSettled(toques)
+      const r = await resultados
 
       expect(r.filter(x => x.status === 'fulfilled')).toHaveLength(1)
       expect(r.filter(x => x.status === 'rejected').map(x => (x as PromiseRejectedResult).reason?.statusCode)).toEqual([409])
@@ -258,17 +258,19 @@ describe('candados de inventario: dos toques a la vez cuentan una sola vez (hz:a
       const e = estorbo(async tx => {
         await tx.$queryRaw`SELECT id FROM "RawMaterial" WHERE id = ${mp.id} FOR UPDATE`
       })
-      await e.pid
+      const pidEstorbo = await e.pid
       const recibir = () =>
         updatePurchaseOrderItemStatus(venueId, oc.id, renglon, { receiveStatus: PurchaseOrderItemStatus.RECEIVED, quantityReceived: 5 })
       const toques = [recibir(), recibir()]
+      // El resultado se escucha desde ya: un rechazo temprano no queda sin atender mientras se espera.
+      const resultados = Promise.allSettled(toques)
       try {
-        expect(await esperarEsperando(2)).toBeGreaterThanOrEqual(2)
+        expect(await esperarDosFormados(pidEstorbo)).toBe(true)
       } finally {
         e.soltar()
       }
       await e.fin
-      const r = await Promise.allSettled(toques)
+      const r = await resultados
 
       expect(r.map(x => x.status)).toEqual(['fulfilled', 'fulfilled']) // el segundo ve el lote del primero: delta 0
       expect(await saldo(mp.id)).toBe('5')
@@ -290,6 +292,10 @@ describe('candados de inventario: dos toques a la vez cuentan una sola vez (hz:a
       })
       await venta.pid
       const danado = updatePurchaseOrderItemStatus(venueId, oc.id, renglon, { receiveStatus: PurchaseOrderItemStatus.DAMAGED })
+      const errorDeDanado = danado.then(
+        () => null,
+        (error: unknown) => error,
+      )
       try {
         const pid = await venta.pid
         expect(await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: /StockBatch/ })).not.toBeNull()
@@ -299,10 +305,46 @@ describe('candados de inventario: dos toques a la vez cuentan una sola vez (hz:a
       await venta.fin
 
       // Con el lote bloqueado y releído, «Dañado» ve las 2 consumidas y lo dice (no puede quedar en 0 sin un ajuste manual).
-      await expect(danado).rejects.toMatchObject({ statusCode: 400 })
+      expect(await errorDeDanado).toMatchObject({ statusCode: 400 })
       expect(await saldo(mp.id)).toBe('3') // 5 − 2 de la venta; nada se devolvió ni se restó de más
       const [elLote] = await prisma.stockBatch.findMany({ where: { purchaseOrderItemId: renglon }, take: 1 })
       expect(elLote.remainingQuantity.toString()).toBe('3')
+    })
+
+    it('🔴 editar los renglones mientras una recepción está en curso: espera la orden y no borra lo recibido', async () => {
+      const { venueId } = await negocio('oc-editar')
+      const mp = await insumo(venueId, 0)
+      const oc = await ordenDeCompra(venueId, mp.id)
+      const renglon = oc.items[0].id
+
+      // Una recepción de 5 hecha y todavía sin commit (con la orden bloqueada, como toda recepción).
+      const recepcion = estorbo(async tx => {
+        await applyItemReceiveStatusInTx(tx, venueId, oc.id, renglon, {
+          receiveStatus: PurchaseOrderItemStatus.RECEIVED,
+          quantityReceived: 5,
+        })
+      })
+      const pid = await recepcion.pid
+      // La edición vio «nada recibido» antes de su transacción.
+      const editar = updatePurchaseOrder(venueId, oc.id, {
+        items: [{ rawMaterialId: mp.id, quantityOrdered: 20, unit: 'KILOGRAM', unitPrice: 10 }],
+      } as never)
+      const errorDeEditar = editar.then(
+        () => null,
+        (error: unknown) => error,
+      )
+      try {
+        expect(await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: /PurchaseOrder/ })).not.toBeNull()
+      } finally {
+        recepcion.soltar()
+      }
+      await recepcion.fin
+
+      // Con la orden bloqueada ve el renglón recibido y se niega: lo que llegó sigue ligado a su renglón.
+      expect(await errorDeEditar).toMatchObject({ statusCode: 400 })
+      expect(await prisma.purchaseOrderItem.count({ where: { id: renglon } })).toBe(1)
+      expect(await prisma.stockBatch.count({ where: { purchaseOrderItemId: renglon } })).toBe(1)
+      expect(await saldo(mp.id)).toBe('5')
     })
   })
 
