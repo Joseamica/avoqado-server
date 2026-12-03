@@ -22,6 +22,8 @@ describe('migrations on the hot Order table', () => {
     'Order_deliveryOpInFlightAt_pending_idx',
     // Revisión final (I-1): órdenes con la reconciliación bloqueada.
     'Order_deliveryReconcileBlocked_idx',
+    // hz:e9a77248:D5: la marca de cuenta unida.
+    'Order_mergedIntoOrderId_idx',
   ])('builds %s concurrently in a standalone migration', name => {
     const migrationsRoot = path.resolve(process.cwd(), 'prisma/migrations')
     const matches = fs

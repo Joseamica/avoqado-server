@@ -4766,6 +4766,14 @@ model Order {
   rondaTardiaDeId    String?
   rondaTardiaAparato String?
 
+  /// hz:e9a77248:D5 (3-dic-2026): cuenta UNIDA a otra («Fusionar cuentas»). `mergeOrdersInTransaction` cancela el origen en $0 y
+  /// aquí deja a qué cuenta pasaron sus productos (el texto «Fusionada en …» se queda para las apps). Una cancelada con esta marca
+  /// NO es una cancelación: el listado de pedidos del panel, su resumen, sus exportes y el MCP la dejan fuera. Las uniones de
+  /// antes se rellenaron desde ese texto (sólo con UNA cuenta de ese número en el negocio).
+  mergedIntoOrderId String?
+  mergedIntoOrder   Order?  @relation("OrderMergedInto", fields: [mergedIntoOrderId], references: [id], onDelete: SetNull)
+  mergedOrders      Order[] @relation("OrderMergedInto")
+
   @@unique([venueId, externalId])
   @@unique([rondaTardiaDeId, rondaTardiaAparato])
   @@unique([venueId, areaTicketCode])
@@ -4782,6 +4790,7 @@ model Order {
   @@index([venueId, createdAt])
   @@index([venueId, status, createdAt])
   @@index([venueId, source, createdAt]) // CRM «Usa»: órdenes por origen en 30 días (migración CONCURRENTLY aparte)
+  @@index([mergedIntoOrderId]) // hz:e9a77248:D5: el ON DELETE SET NULL del destino (migración CONCURRENTLY aparte)
 }
 
 // Junction table for many-to-many Order <-> Customer relationship
