@@ -17,12 +17,12 @@ sourceRepo: avoqado-web-dashboard
 popular: true
 keywords:
   - pedidos
-  - dónde veo lo que se canceló
+  - dónde veo las cancelaciones
+  - cancelaciones
   - cancelaciones del día
   - productos anulados
-  - anulaciones
-  - quién anuló un producto
   - cuentas canceladas
+  - anulaciones
   - detalle de un pedido
   - falta un pedido
   - el total no coincide con el pago
