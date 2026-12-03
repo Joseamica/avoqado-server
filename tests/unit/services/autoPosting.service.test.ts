@@ -113,9 +113,26 @@ describe('generatePoliciesForVenue: mes cerrado (hz:7dc9092c:D14)', () => {
     const attempt = generatePoliciesForVenue('v1', { period: '2026-11' })
     await expect(attempt).rejects.toBeInstanceOf(BadRequestError)
     await expect(attempt).rejects.toThrow('El periodo 2026-11 está cerrado. Reábrelo desde «Cierre de periodo» para generar sus pólizas.')
+    await expect(attempt).rejects.toMatchObject({ code: 'CONTABILIDAD_PERIODO_CERRADO' })
     expect(mockLocked).toHaveBeenCalledWith('o1', 'RFC', '2026-11')
     expect(p.payment.findMany).not.toHaveBeenCalled()
     expect(mockPost).not.toHaveBeenCalled()
+  })
+
+  it('🔴 cerrado Y con cuentas sin asignar: dice primero que está cerrado (Codex r1 #2)', async () => {
+    mockLocked.mockResolvedValue(true)
+    mockMappings.mockResolvedValue(fullMappings(['IVA_OUTPUT']))
+    await expect(generatePoliciesForVenue('v1', { period: '2026-11' })).rejects.toMatchObject({ code: 'CONTABILIDAD_PERIODO_CERRADO' })
+  })
+
+  it('🔴 zona guardada inválida («GMT-6»): genera el mes con el rango de Ciudad de México, sin fechas inválidas (Codex r1 #1)', async () => {
+    mockLocked.mockResolvedValue(false)
+    p.venue.findUnique.mockResolvedValue({ timezone: 'GMT-6' })
+    p.payment.findMany.mockResolvedValue([])
+    await generatePoliciesForVenue('v1', { period: '2026-11' })
+    const { gte, lte } = p.payment.findMany.mock.calls[0][0].where.createdAt
+    expect(gte.toISOString()).toBe('2026-11-01T06:00:00.000Z')
+    expect(lte.toISOString()).toBe('2026-12-01T05:59:59.999Z')
   })
 
   it('control · un mes abierto genera como siempre', async () => {
