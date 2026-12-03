@@ -424,10 +424,65 @@ describe('Ronda 2 · la venta sin red ya ocurrió: el canje no exige lo que cobr
     expect(r).toMatchObject({ applied: false, code: 'STAMP_REWARD_AMOUNT_CHANGED', discount: 30 })
   })
 
-  it('la creación y su reintento le dicen al canje si la venta es una réplica sin red', () => {
+  it('🔴 R3 (Codex r2): la creación, su reintento y el cobro con saldo deciden «réplica» con la hora de captura, no con la marca sola', () => {
+    // La marca `isOfflineReplay` la manda el cuerpo; sola, una venta EN VIVO podía saltarse la guarda H2. Ahora además la hora de
+    // captura legible y anterior a la llegada (`capturadaAntesDeLlegar`), la que mandan todas las colas.
+    const replica = /capturadaAntesDeLlegar\(input, llegadaDeLaPeticion\(\)\)/
     const i = fuente.search(/applyStampRewardToNewOrder\(\s*venueId,\s*order\.id/)
-    expect(fuente.slice(i, i + 700)).toMatch(/input\.isOfflineReplay === true/)
+    expect(fuente.slice(i, i + 700)).toMatch(replica)
     const j = fuente.indexOf('ensureStampRewardOnExistingOrder(', fuente.indexOf('Duplicate createOrderWithItems detected'))
-    expect(fuente.slice(j, j + 500)).toMatch(/input\.isOfflineReplay === true/)
+    expect(fuente.slice(j, j + 500)).toMatch(replica)
+    const k = fuente.search(/descuentoEsperadoDelPremio\(\s*venta\.stampRewardExpectedDiscount/)
+    expect(k).toBeGreaterThan(-1)
+    expect(fuente.slice(k, k + 250)).toMatch(/capturadaAntesDeLlegar\(venta, llegadaDeLaPeticion\(\)\)/)
+    // Y nadie decide la excepción con la marca sola.
+    expect(fuente).not.toMatch(/descuentoEsperadoDelPremio\([^)]*isOfflineReplay === true/)
+  })
+})
+
+/**
+ * Codex código r2 · R3 (hz:ca384958:D2): un esperado de `0` explícito es un VALOR (la caja nueva no descontó nada por el premio): se exige
+ * igual que cualquier otro. `null` u omitido conserva lo pactado: no se compara.
+ */
+describe('R3 · el esperado en cero se compara como valor', () => {
+  const activity = require('@/services/dashboard/activity-log.service')
+  const { ConflictError } = require('@/errors/AppError')
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    jest.spyOn(activity, 'logAction').mockResolvedValue(undefined)
+    ;(redeemStampReward as jest.Mock).mockResolvedValue({ discountAmount: 30, rewardLabel: 'Café gratis', order: {} })
+  })
+
+  it('🔴 en línea con la marca y esperado 0 ⇒ el canje lo exige (y si descuenta otra cosa, no se aplica)', async () => {
+    ;(redeemStampReward as jest.Mock).mockRejectedValue(
+      new ConflictError('El premio ahora descuenta $30.00: revisa el cobro', 'STAMP_REWARD_AMOUNT_CHANGED', { discount: 30 }),
+    )
+    const { applyStampRewardToNewOrder } = await import('@/services/mobile/order.mobile.service')
+    const r = await applyStampRewardToNewOrder('v1', 'o1', 'rw1', 'staff9', 0, 'PARTES')
+
+    expect((redeemStampReward as jest.Mock).mock.calls[0][3]).toEqual({ staffId: 'staff9', calculo: 'PARTES', descuentoEsperado: 0 })
+    expect(r).toMatchObject({ applied: false, code: 'STAMP_REWARD_AMOUNT_CHANGED', discount: 30 })
+  })
+
+  it('null u omitido: no se compara (lo pactado)', async () => {
+    const { applyStampRewardToNewOrder } = await import('@/services/mobile/order.mobile.service')
+    await applyStampRewardToNewOrder('v1', 'o1', 'rw1', 'staff9', null, 'PARTES')
+    await applyStampRewardToNewOrder('v1', 'o1', 'rw1', 'staff9', undefined, 'PARTES')
+    for (const llamada of (redeemStampReward as jest.Mock).mock.calls) expect('descuentoEsperado' in llamada[3]).toBe(false)
+  })
+
+  it('🔴 réplica sin red con esperado 0 y el servidor descuenta $30 ⇒ se aplica y queda el rastro, como cualquier diferencia', async () => {
+    const { applyStampRewardToNewOrder } = await import('@/services/mobile/order.mobile.service')
+    const r = await applyStampRewardToNewOrder('v1', 'o1', 'rw1', 'staff9', 0, 'PARTES', true)
+
+    expect('descuentoEsperado' in (redeemStampReward as jest.Mock).mock.calls[0][3]).toBe(false)
+    expect(r.applied).toBe(true)
+    expect(activity.logAction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'STAMP_REWARD_NOT_AS_CHARGED',
+        data: expect.objectContaining({ expectedCents: 0, confirmedCents: 3000 }),
+      }),
+    )
   })
 })

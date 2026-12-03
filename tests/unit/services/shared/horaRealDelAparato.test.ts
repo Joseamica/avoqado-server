@@ -2,6 +2,7 @@ import {
   MARGEN_DE_LECTURA_ANTES_MS,
   MARGEN_DE_LECTURA_MS,
   VENTANA_HORA_DEL_APARATO_MS,
+  capturadaAntesDeLlegar,
   conHoraRealDelAparato,
   dondeHoraRealEntre,
   horaRealDelAparato,
@@ -62,6 +63,39 @@ describe('horaRealDelAparato — la hora del aparato que se guarda para los repo
     expect(conHoraRealDelAparato({ isOfflineReplay: true, createdAtLocal: vendida.getTime() }, llegada)).toEqual({
       clientCreatedAt: vendida,
     })
+  })
+})
+
+/**
+ * Tarjeta de sellos, Codex código r2 · R3 (hz:ca384958:D2): la guarda del premio sólo se salta con una venta de la cola que dice
+ * CUÁNDO se capturó, y antes de llegar. Todas las colas que crean venta con `isOfflineReplay` mandan esa hora.
+ */
+describe('capturadaAntesDeLlegar — la cola dice cuándo se capturó la venta, antes de llegar', () => {
+  it('de la cola con su hora (número, dígitos o ISO) antes de la llegada: sí', () => {
+    for (const v of [vendida.getTime(), String(vendida.getTime()), vendida.toISOString()]) {
+      expect(capturadaAntesDeLlegar({ isOfflineReplay: true, createdAtLocal: v }, llegada)).toBe(true)
+    }
+  })
+
+  it('sin la ventana de 24 h: una cola que tardó un fin de semana también ya ocurrió', () => {
+    const haceTresDias = llegada.getTime() - 3 * VENTANA_HORA_DEL_APARATO_MS
+    expect(capturadaAntesDeLlegar({ isOfflineReplay: true, createdAtLocal: haceTresDias }, llegada)).toBe(true)
+  })
+
+  it('🔴 la marca sola no basta: sin hora o ilegible, no', () => {
+    for (const v of [undefined, null, '', 'ayer', '12abc', Number.NaN, {}]) {
+      expect(capturadaAntesDeLlegar({ isOfflineReplay: true, createdAtLocal: v }, llegada)).toBe(false)
+    }
+  })
+
+  it('🔴 una hora igual o después de la llegada: no', () => {
+    expect(capturadaAntesDeLlegar({ isOfflineReplay: true, createdAtLocal: llegada.getTime() }, llegada)).toBe(false)
+    expect(capturadaAntesDeLlegar({ isOfflineReplay: true, createdAtLocal: llegada.getTime() + 60_000 }, llegada)).toBe(false)
+  })
+
+  it('sin la marca, aunque mande la hora: no', () => {
+    expect(capturadaAntesDeLlegar({ createdAtLocal: vendida.getTime() }, llegada)).toBe(false)
+    expect(capturadaAntesDeLlegar({ isOfflineReplay: false, createdAtLocal: vendida.getTime() }, llegada)).toBe(false)
   })
 })
 

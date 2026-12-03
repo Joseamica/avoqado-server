@@ -214,7 +214,7 @@ import {
   ventanaDeLaLinea,
   type CambioDePrecio,
 } from './precioQueVioElCliente'
-import { conHoraRealDelAparato, horaRealDelAparato, llegadaDeLaPeticion } from '../shared/horaRealDelAparato'
+import { capturadaAntesDeLlegar, conHoraRealDelAparato, horaRealDelAparato, llegadaDeLaPeticion } from '../shared/horaRealDelAparato'
 
 /**
  * «Cobrar sin red» (S6): una venta de la cola de una TERMINAL que sube más de estos minutos después de cobrarse no manda comanda a
@@ -2722,7 +2722,7 @@ export async function createOrderWithItems(venueId: string, input: CreateOrderIn
     prep.vendedorDeBaja ? prep.validatedStaffId : input.staffId,
     input.stampRewardExpectedDiscount,
     calculoDelPremio(input),
-    input.isOfflineReplay === true,
+    capturadaAntesDeLlegar(input, llegadaDeLaPeticion()),
   )
 
   // 🔴 Y si se aplicó, hay que RELEER. `order` es el objeto en memoria de antes del
@@ -2877,7 +2877,7 @@ async function responderConOrdenExistente(
       input.staffId,
       input.stampRewardExpectedDiscount,
       calculoDelPremio(input),
-      input.isOfflineReplay === true,
+      capturadaAntesDeLlegar(input, llegadaDeLaPeticion()),
     )
     // Si el reintento lo canjeó AHORA, `orden` se leyó antes del descuento: se relee (la caja cobra esta respuesta).
     const ordenReleida = stampReward.applied
@@ -7499,7 +7499,11 @@ export async function payGiftCardOnNewOrder(
                 orderId,
                 venta.stampRewardId,
                 calculoDelPremio(venta),
-                descuentoEsperadoDelPremio(venta.stampRewardExpectedDiscount, calculoDelPremio(venta), venta.isOfflineReplay === true),
+                descuentoEsperadoDelPremio(
+                  venta.stampRewardExpectedDiscount,
+                  calculoDelPremio(venta),
+                  capturadaAntesDeLlegar(venta, llegadaDeLaPeticion()),
+                ),
               )
             : null
           const conPreparacion = await tx.orderItem.findFirst({
@@ -8497,17 +8501,23 @@ export function calculoDelPremio(venta: Pick<CreateOrderInput, 'stampRewardParts
 /**
  * Codex código r1 · H2: lo que la caja NUEVA (`PARTES` = mandó `stampRewardPartsAware: true`) cobró por el premio, en pesos, para que el
  * canje lo exija. `stampRewardExpectedDiscount` viaja en CENTAVOS desde siempre (la caja de hoy ya lo manda): su unidad no cambia, se
- * convierte aquí. Sin la marca, o sin un número positivo, `undefined`: el canje calcula como hoy.
+ * convierte aquí. Sin la marca, o sin número (`null`/omitido), `undefined`: el canje calcula como hoy. Un `0` explícito es un valor (la caja
+ * no descontó nada por el premio) y se exige como cualquier otro (Codex código r2 · R3).
  */
 function descuentoEsperadoDelPremio(
   expectedDiscountCents: number | null | undefined,
   calculo: CalculoDelPremio,
+  /** `capturadaAntesDeLlegar(...)`: la marca de la cola Y su hora de captura legible anterior a la llegada. */
   esReplaySinRed: boolean,
 ): number | undefined {
   // Ronda 2 de Codex r1: una venta sin red que se reproduce YA OCURRIÓ (la cajera cobró con el premio descontado): como el 409 de precio
   // cambiado, nunca recibe este rechazo. Se canjea por el monto del SERVIDOR y la diferencia queda en `STAMP_REWARD_NOT_AS_CHARGED`.
+  // ponytail: «réplica» = `isOfflineReplay` + `createdAtLocal` anterior a la llegada (Codex r2 · R3), lo que mandan todas las colas que
+  // crean venta (ANDROID desde la reserva del efectivo, TPV `PedidoParaMobile`, iOS «Pagar después»). No prueba la procedencia: no hay
+  // firma del aparato. Una caja AUTENTICADA del mismo negocio que finge la cola con una hora pasada sigue saltándose esta guarda (el
+  // servidor canjea SU monto y deja el rastro). Cerrarlo pide que la cola de las apps firme lo capturado.
   if (esReplaySinRed) return undefined
-  return calculo === 'PARTES' && typeof expectedDiscountCents === 'number' && expectedDiscountCents > 0
+  return calculo === 'PARTES' && typeof expectedDiscountCents === 'number' && expectedDiscountCents >= 0
     ? expectedDiscountCents / 100
     : undefined
 }
@@ -8558,7 +8568,7 @@ export async function applyStampRewardToNewOrder(
   staffId?: string,
   expectedDiscountCents?: number | null,
   calculo: CalculoDelPremio = 'COMO_HOY',
-  /** La venta llegó de la cola sin red (`isOfflineReplay`): ya ocurrió, no se le exige lo que cobró la caja. */
+  /** Réplica de la cola sin red (`capturadaAntesDeLlegar`): ya ocurrió, no se le exige lo que cobró la caja. */
   esReplaySinRed = false,
 ): Promise<StampRewardOnOrderResult> {
   // El caso normal: la inmensa mayoría de las ventas no trae premio, y no puede costar
@@ -8585,7 +8595,8 @@ async function traceStampRewardMismatch(
   result: StampRewardOnOrderResult,
 ): Promise<void> {
   const confirmedCents = result.applied ? Math.round((result.discountAmount ?? 0) * 100) : 0
-  if (typeof expectedDiscountCents !== 'number' || expectedDiscountCents <= 0 || confirmedCents === expectedDiscountCents) return
+  // Codex r2 · R3: un `0` explícito también es lo que la caja cobró; sólo `null`/omitido (o un negativo) no dice nada.
+  if (typeof expectedDiscountCents !== 'number' || expectedDiscountCents < 0 || confirmedCents === expectedDiscountCents) return
   void (await import('../dashboard/activity-log.service')).logAction({
     action: 'STAMP_REWARD_NOT_AS_CHARGED',
     entity: 'Order',
@@ -8609,7 +8620,7 @@ export async function ensureStampRewardOnExistingOrder(
   staffId?: string,
   expectedDiscountCents?: number | null,
   calculo: CalculoDelPremio = 'COMO_HOY',
-  /** El reintento de una venta de la cola sin red: ya ocurrió, no se le exige lo que cobró la caja. */
+  /** El reintento de una réplica de la cola sin red (`capturadaAntesDeLlegar`): no se le exige lo que cobró la caja. */
   esReplaySinRed = false,
 ): Promise<StampRewardOnOrderResult> {
   const yaAplicado = await stampRewardOutcomeForExistingOrder(venueId, orderId)

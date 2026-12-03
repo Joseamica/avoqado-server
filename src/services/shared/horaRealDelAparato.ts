@@ -60,6 +60,17 @@ export function horaRealDelAparato(input: { isOfflineReplay?: boolean | null; cr
 }
 
 /**
+ * ¿La venta de la cola (`isOfflineReplay === true`) dice cuándo se capturó, con una hora legible ESTRICTAMENTE antes de `llegada`? Como
+ * `horaRealDelAparato` pero sin el piso de 24 h: no fecha nada; sólo dice que la venta pudo ocurrir antes de llegar (una cola que tardó un
+ * fin de semana también ya ocurrió). Tarjeta de sellos, Codex código r2 · R3.
+ */
+export function capturadaAntesDeLlegar(input: { isOfflineReplay?: boolean | null; createdAtLocal?: unknown }, llegada: Date): boolean {
+  if (input.isOfflineReplay !== true) return false
+  const hora = leerHora(input.createdAtLocal)
+  return hora !== null && hora.getTime() < llegada.getTime()
+}
+
+/**
  * La LLEGADA de la petición: cuando entró al servidor (la estampa `requestLogger` en el contexto, antes de middlewares, candados o
  * colas). Todos los escritores la usan, para que la ventana de 24 h no dependa de cuánto tardó el procesamiento (Codex D93 r2 #2 y
  * r3: la pasada exhaustiva de esa familia). Fuera de una petición (un job, una prueba), la que dé quien llama, o ahora.
