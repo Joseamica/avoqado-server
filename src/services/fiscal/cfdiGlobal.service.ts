@@ -932,10 +932,12 @@ export async function vistaPreviaPrincipal(
   const deps = { ...defaultDeps, ...overrides }
   const emisor = await deps.loadEmisor(p.emisorId)
   if (!emisor || emisor.venueId !== p.venueId) throw new Error(`FiscalEmisor ${p.emisorId} not found`)
-  const period = periodoRecienteQueEmpiezaEn(emisor.globalPeriodicity, new Date(p.desde), p.now, emisor.zona)
-  if (!period) throw new BadRequestError(MOTIVO_PERIODO_VIEJO)
-  const encontrada = await deps.findGlobalDelPeriodo(emisor.id, period)
+  const calculado = periodoRecienteQueEmpiezaEn(emisor.globalPeriodicity, new Date(p.desde), p.now, emisor.zona)
+  if (!calculado) throw new BadRequestError(MOTIVO_PERIODO_VIEJO)
+  const encontrada = await deps.findGlobalDelPeriodo(emisor.id, calculado)
   const fila = encontrada && encontrada.fiscalEmisorId === emisor.id ? encontrada : null
+  // D10 (Codex r1 #1): lo mismo que hará el motor con esa fila.
+  const period = periodoDeLaPrincipal(fila, calculado)
   const unSoloEmisor = (await deps.contarEmisores(emisor.venueId)) === 1
   // N1 de la T11: con la principal reservada y nunca enviada, su recaptura toma también SUS ventas (`self`, como el motor).
   const self = fila && fila.enviadoAt === null ? fila.id : undefined
@@ -1040,6 +1042,17 @@ export function periodoDeLaFila(fila: { entrada: any; globalPeriod: any; idempot
   const e = fila.entrada
   if (esObjeto(e) && e.version === 2) return esObjeto(e.periodo) ? periodoGuardado(p, e.periodo, gp) : null
   return periodoDeGlobalPeriod(gp)
+}
+
+/**
+ * D10 (Codex r1 #1): el periodo con que se trabaja la global encontrada por su llave: el GUARDADO en ella si se puede demostrar y es otro que
+ * el calculado. Una global de antes de usar la zona del negocio (o de antes de que el negocio la cambiara) nació con su corte; la llave del
+ * mismo día con la zona nueva da con ella, y entonces manda la fila: el botón, el job, la vista previa, el listado y el panel no la
+ * recapturan ni la cuentan con otro rango.
+ */
+export function periodoDeLaPrincipal(fila: any | null, calculado: ClosedPeriod): ClosedPeriod {
+  const guardado = fila && typeof fila.idempotencyKey === 'string' ? periodoDeLaFila(fila) : null
+  return guardado && !mismoPeriodo(guardado, calculado) ? guardado : calculado
 }
 
 /**
@@ -1640,6 +1653,8 @@ export async function periodosDeLaGlobal(
     const estado = estadoDeLaPrincipal(fila)
     // T11: las complementarias de una principal timbrada o cancelada (también con su cancelación en trámite: ya las tiene) y «cuántas ventas
     // entrarían» en la siguiente —sólo donde se puede emitir (principal STAMPED o CANCELLED, como exige `emitirGlobalComplementaria`)—.
+    // D10 (Codex r1 #1): lo que se cuenta y se avisa de la principal, con SU periodo (el de su complementaria); el botón sigue con `q`.
+    const qf = periodoDeLaPrincipal(fila, q)
     const existentes = fila && (estado === 'TIMBRADA' || estado === 'CANCELADA') ? await deps.complementariasDe(fila) : []
     const complementarias = existentes.map(c => {
       const e = estadoDeLaComplementaria(c)
@@ -1659,7 +1674,7 @@ export async function periodosDeLaGlobal(
       // Ronda 1 (I4): con la abierta sin enviar como `self`, para que una reserva que tronó antes del envío se vea y se retome desde aquí.
       corregidasPendientes = await deps.contarCorregidasPendientes(
         emisor,
-        q,
+        qf,
         unSoloEmisor,
         abiertaSinEnviar(fila.idempotencyKey, existentes),
       )
@@ -1668,7 +1683,7 @@ export async function periodosDeLaGlobal(
     // T10, ronda 1 (I2): en uno SIN_TIMBRAR, el aviso DETENIDO sólo manda si es más nuevo que la última escritura de la fila (`motivoDeLaFila`).
     const aviso =
       estado === 'SIN_GLOBAL' || estado === 'SIN_TIMBRAR'
-        ? await deps.ultimoAvisoDelPeriodo(emisor, q, [AVISO_PERIODO_DETENIDO, AVISO_PERIODO_REANUDADO])
+        ? await deps.ultimoAvisoDelPeriodo(emisor, qf, [AVISO_PERIODO_DETENIDO, AVISO_PERIODO_REANUDADO])
         : null
     const detenido = aviso?.action === AVISO_PERIODO_DETENIDO ? (aviso.motivo ?? null) : null
     periodos.push({
@@ -1918,9 +1933,10 @@ export async function listarExcluidasDeLaGlobal(
       ? periodoRecienteQueEmpiezaEn(emisor.globalPeriodicity, new Date(p.desde), p.now, emisor.zona)
       : closedPeriodFor(emisor.globalPeriodicity, p.now, emisor.zona)
     if (!q) throw new BadRequestError(MOTIVO_PERIODO_VIEJO)
-    period = q
-    const fila = await deps.findGlobalDelPeriodo(emisor.id, period)
+    const fila = await deps.findGlobalDelPeriodo(emisor.id, q)
     principal = fila && fila.fiscalEmisorId === emisor.id ? fila : null
+    // D10 (Codex r1 #1): el de la principal, si nació con otro corte.
+    period = periodoDeLaPrincipal(principal, q)
   }
   // La regla de la heredada (T11, ronda 1, I1): timbrada, documenta ventas que su fila no nombra; el listado no puede decir cuáles.
   if (principal && principal.protocoloIva !== 1 && (principal.status === 'STAMPED' || principal.status === 'CANCEL_REQUESTED'))
@@ -2051,10 +2067,12 @@ async function emitirGlobalDelPeriodo(
   params: { sandbox: boolean; period: ClosedPeriod; key: string; now: Date; complementariaDe?: string },
 ): Promise<IssueGlobalResult> {
   if (emisor.csdStatus !== 'ACTIVE') return { status: 'SKIPPED', reason: 'CSD inactivo' }
-  const { period, key, complementariaDe } = params
+  const { key, complementariaDe } = params
   const shared = { ...deps, findExistingCfdi: deps.findExistingGlobal }
   let cfdi = await deps.findExistingGlobal(key)
   if (cfdi && (cfdi.venueId !== emisor.venueId || cfdi.fiscalEmisorId !== emisor.id)) throw new Error('Emisor fiscal not found')
+  // D10 (Codex r1 #1): la fila de esta llave conserva el periodo con que nació.
+  const period = periodoDeLaPrincipal(cfdi, params.period)
   // Ronda 1 de la T11 (m4): ya estaba timbrada: no se emitió nada ahora (quien llama no audita ni dice «emitida»).
   if (cfdi?.status === 'STAMPED') return { status: 'STAMPED', yaTimbrada: true, cfdi, period, ...cuentasSinLeer(cfdi) }
   if (cfdi && cfdi.protocoloIva === null) return emitirGlobalLegacy(cfdi, emisor, period, deps, params.sandbox)

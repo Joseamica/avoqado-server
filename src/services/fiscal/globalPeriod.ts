@@ -22,7 +22,7 @@
 //   '18'       = Nov+Dec
 
 import { GlobalPeriodicity } from '@prisma/client'
-import { fromZonedTime, toZonedTime } from 'date-fns-tz'
+import { formatInTimeZone, fromZonedTime, toZonedTime } from 'date-fns-tz'
 import { FacturapiPeriodicity, SatPeriodicidadCode } from './providers/fiscal-provider.interface'
 import { zonaValida } from '../../utils/datetime'
 
@@ -73,8 +73,10 @@ function pad2(n: number): string {
  */
 function mxToUtc(year: number, month1: number, day: number, tz: string = MX_TZ): Date {
   // ISO-string "YYYY-MM-DDT00:00:00" interpreted as local time in `tz` (a STRING: never the Node host zone)
-  const localIso = `${year}-${pad2(month1)}-${pad2(day)}T00:00:00`
-  return fromZonedTime(localIso, tz)
+  const dia = `${year}-${pad2(month1)}-${pad2(day)}`
+  const inicio = fromZonedTime(`${dia}T00:00:00`, tz)
+  // D10 (Codex r1 #3): una zona que adelanta el reloj A MEDIANOCHE (Cuba, Chile) no tiene 00:00 ese día; el día empieza a la 01:00.
+  return formatInTimeZone(inicio, tz, 'yyyy-MM-dd') === dia ? inicio : fromZonedTime(`${dia}T01:00:00`, tz)
 }
 
 /**

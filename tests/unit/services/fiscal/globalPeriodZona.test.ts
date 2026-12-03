@@ -216,3 +216,97 @@ describe('D10 · la pasada del job y el botón con un negocio de Tijuana', () =>
     expect(iso(r.period!.periodStart)).toBe('2026-10-05T07:00:00.000Z')
   })
 })
+
+// ── Codex r1 (docs/audit/2026-12-03-factura-global-zona/codex-r1.md) ──────────────────────────────────────────────────────────────────
+import { periodosDeLaGlobal } from '../../../../src/services/fiscal/cfdiGlobal.service'
+
+describe('D10 · Codex r1 #3: una zona que adelanta el reloj A MEDIANOCHE (Cuba, Chile) no pierde días', () => {
+  const HABANA = 'America/Havana' // 8-mar-2026: de 00:00 salta a 01:00
+  it('🔴 el 8-mar de La Habana empieza a la 01:00 (su primer instante) y los días quedan contiguos', () => {
+    const ps = periodosCerradosRecientes('DIARIO', new Date('2026-03-12T12:00:00Z'), 8, HABANA)
+    for (let i = 0; i + 1 < ps.length; i++) expect(iso(ps[i + 1].periodEnd)).toBe(iso(ps[i].periodStart))
+    const rangos = ps.map(q => [iso(q.periodStart), iso(q.periodEnd)])
+    expect(rangos).toContainEqual(['2026-03-07T05:00:00.000Z', '2026-03-08T05:00:00.000Z']) // 7-mar: 24 h
+    expect(rangos).toContainEqual(['2026-03-08T05:00:00.000Z', '2026-03-09T04:00:00.000Z']) // 8-mar: 23 h
+  })
+  it.each([MX, TIJUANA, CANCUN, HABANA, 'America/Santiago'])(
+    '🔴 %s: el periodo cerrado de cada medio día de 2026 lo acepta el lector (las cinco periodicidades)',
+    zona => {
+      for (let t = Date.parse('2026-01-01T00:00:00Z'); t < Date.parse('2027-01-01T00:00:00Z'); t += 12 * 3_600_000)
+        for (const p of PERIODICIDADES) {
+          const q = closedPeriodFor(p, new Date(t), zona)
+          const periodo = { desde: iso(q.periodStart), hasta: iso(q.periodEnd), ...(q.zona !== MX ? { zona: q.zona } : {}) }
+          const fila = { entrada: { version: 2, periodo }, globalPeriod: { periodicidad: q.satPeriodicidad, meses: q.meses, anio: q.anio } }
+          const leido = periodoDeLaFila({ ...fila, idempotencyKey: 'k' } as any)
+          if (!leido || !dentro(q, new Date(q.periodEnd.getTime() - 1)) || iso(leido.periodStart) !== periodo.desde)
+            expect([p, new Date(t).toISOString(), periodo, leido]).toEqual([p, new Date(t).toISOString(), periodo, q])
+        }
+    },
+  )
+})
+
+describe('D10 · Codex r1 #1: una global guardada antes del cambio (cortada en CDMX) conserva su periodo', () => {
+  const emisorTj: GlobalEmisor = {
+    id: 'e1',
+    venueId: 'v1',
+    globalPeriodicity: 'DIARIO',
+    regimenFiscal: '601',
+    serie: null,
+    lugarExpedicion: '22000',
+    csdStatus: 'ACTIVE',
+    providerKeyEnc: null,
+    provider: 'FACTURAPI',
+    invoiceCashSales: false,
+    includeOffTerminalSalesInGlobal: false,
+    zona: TIJUANA,
+  }
+  const ahora = new Date('2026-10-06T10:00:00Z')
+  const enMx = closedPeriodFor('DIARIO', ahora) // 5-oct cortado en CDMX: la fila que ya existía
+  const llave = llaveDeLaGlobal('e1', enMx)
+  const filaVieja = (over: Record<string, unknown>) => ({
+    id: 'g1',
+    venueId: 'v1',
+    fiscalEmisorId: 'e1',
+    idempotencyKey: llave,
+    protocoloIva: 1,
+    enviadoAt: null,
+    entrada: { version: 2, periodo: { desde: iso(enMx.periodStart), hasta: iso(enMx.periodEnd) } },
+    globalPeriod: { periodicidad: '01', meses: enMx.meses, anio: enMx.anio },
+    ...over,
+  })
+  const deps = (over: Partial<IssueGlobalDeps>): Partial<IssueGlobalDeps> => ({
+    loadEmisor: jest.fn().mockResolvedValue(emisorTj),
+    contarEmisores: jest.fn().mockResolvedValue(1),
+    persistCfdi: jest.fn().mockResolvedValue(null),
+    ultimoAvisoDelPeriodo: jest.fn().mockResolvedValue(null),
+    complementariasDe: jest.fn().mockResolvedValue([]),
+    contarCorregidasPendientes: jest.fn().mockResolvedValue({ n: 0, completo: true }),
+    globalesDeOtraPeriodicidad: jest.fn().mockResolvedValue([]),
+    comercioEnLaGlobal: jest.fn().mockResolvedValue(true),
+    ...over,
+  })
+  it('control — la llave de ese día es la misma con las dos zonas (por eso el botón y el job dan con la fila vieja)', () => {
+    expect(llaveDeLaGlobal('e1', closedPeriodFor('DIARIO', ahora, TIJUANA))).toBe(llave)
+  })
+  it('🔴 «Emitir» sobre la fila vieja sin enviar recaptura con SU periodo guardado, no con el de Tijuana', async () => {
+    const cubre = jest.fn().mockResolvedValue({ globalPeriod: { periodicidad: '04' } }) // se detiene antes de capturar: así se ve el periodo
+    const d = deps({ findExistingGlobal: jest.fn().mockResolvedValue(filaVieja({ status: 'STAMPING' })), globalApartadaQueCubre: cubre })
+    const r = await issueGlobalForEmisor({ emisorId: 'e1', now: ahora, sandbox: true }, d)
+    expect(cubre).toHaveBeenCalledWith('e1', enMx)
+    expect(r.period).toEqual(enMx)
+  })
+  it('🔴 «Emitir» sobre la fila vieja timbrada devuelve SU periodo guardado', async () => {
+    const d = deps({ findExistingGlobal: jest.fn().mockResolvedValue(filaVieja({ status: 'STAMPED' })) })
+    expect((await issueGlobalForEmisor({ emisorId: 'e1', now: ahora, sandbox: true }, d)).period).toEqual(enMx)
+  })
+  it('🔴 el panel cuenta las ventas de la complementaria con el periodo guardado de la principal (el que usará la complementaria)', async () => {
+    const d = deps({
+      findGlobalDelPeriodo: jest.fn(async (_e: string, q: ClosedPeriod) =>
+        iso(q.periodStart) === '2026-10-05T07:00:00.000Z' ? filaVieja({ status: 'STAMPED' }) : null,
+      ),
+    })
+    const { periodos } = await periodosDeLaGlobal({ venueId: 'v1', emisorId: 'e1', now: ahora }, d)
+    expect(periodos[0]).toMatchObject({ desde: '2026-10-05T07:00:00.000Z', estado: 'TIMBRADA', cfdiId: 'g1' }) // el botón sigue con el día de Tijuana
+    expect(d.contarCorregidasPendientes).toHaveBeenCalledWith(emisorTj, enMx, true, undefined)
+  })
+})
