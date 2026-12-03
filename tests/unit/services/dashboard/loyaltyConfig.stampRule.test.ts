@@ -490,3 +490,33 @@ describe('Ronda 3 · R2 · guardados simultáneos: se valida con la fila bloquea
     expect(prismaMock.loyaltyConfig.update).toHaveBeenCalledTimes(1)
   })
 })
+
+/**
+ * Ronda 3 · R4 de Codex código r2 (hz:ca384958:D2): un producto PAUSADO (`active=false`, sin archivar) no sale en el catálogo de la caja:
+ * elegirlo como premio NUEVO es 400, con el mismo texto que archivado. Reenviar el ya guardado que se pausó después sigue guardando, y
+ * los premios ya ganados no cambian.
+ */
+describe('Ronda 3 · R4 · producto pausado como premio', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+    prismaMock.$queryRaw.mockResolvedValue(undefined as never)
+    prismaMock.loyaltyConfig.findUnique.mockResolvedValue(cfg({ stampsEnabled: true, stampRewardProductId: 'p-pausado' }))
+    prismaMock.loyaltyConfig.update.mockImplementation((async ({ data }: any) => cfg(data)) as never)
+    prismaMock.product.findMany.mockResolvedValue([] as never)
+    prismaMock.product.findFirst.mockResolvedValue({ id: 'x', active: false, deletedAt: null, soldByWeight: false } as never)
+    catalogoSano()
+  })
+
+  it('🔴 elegir uno pausado NUEVO ⇒ 400 «Ese producto ya no se vende: elige otro»', async () => {
+    await expect(updateLoyaltyConfig('v1', { stampRewardProductId: 'p-otro-pausado', stampRewardCategoryId: null })).rejects.toThrow(
+      new BadRequestError('Ese producto ya no se vende: elige otro'),
+    )
+    expect(prismaMock.product.findFirst.mock.calls[0][0]).toMatchObject({ select: { active: true } })
+    expect(prismaMock.loyaltyConfig.update).not.toHaveBeenCalled()
+  })
+
+  it('reenviar el que se pausó después ⇒ guarda', async () => {
+    await updateLoyaltyConfig('v1', { stampRewardProductId: 'p-pausado', stampRewardCategoryId: null })
+    expect(prismaMock.loyaltyConfig.update).toHaveBeenCalledTimes(1)
+  })
+})

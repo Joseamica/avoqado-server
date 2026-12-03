@@ -249,11 +249,13 @@ export async function validarProgramaDeSellos<C extends ConfigDeSellosActual>(
   if (productoDelPremioNuevo) {
     const producto = await db.product.findFirst({
       where: { id: productoDelPremioNuevo, venueId },
-      select: { id: true, deletedAt: true, soldByWeight: true },
+      select: { id: true, active: true, deletedAt: true, soldByWeight: true },
     })
     if (!producto) {
       throw new BadRequestError('El producto del premio no pertenece a este negocio')
     }
+    // Ronda 3 · R4: pausado (`active=false`) tampoco sale en el catálogo de la caja. Sólo al elegirlo NUEVO, como lo archivado.
+    if (producto.active === false) throw new BadRequestError('Ese producto ya no se vende: elige otro')
     // Codex código r1 · H1: lo que nunca podría ser la pieza del canje no se acepta como premio (archivado = `deletedAt`; por peso,
     // el canje no regala líneas por peso). Sólo lo que se elige ahora: lo ya guardado lo congela el premio al nacer, aunque se archive.
     if (producto.deletedAt) throw new BadRequestError('Ese producto ya no se vende: elige otro')
