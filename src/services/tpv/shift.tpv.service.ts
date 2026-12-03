@@ -1610,15 +1610,6 @@ export async function openShiftForVenue(
           staffName: apertura.staffName,
           status: 'OPEN',
           startTime: shift.startTime.toISOString(),
-          startingCash: shift.startingCash.toNumber(),
-          totalSales: shift.totalSales.toNumber(),
-          totalTips: shift.totalTips.toNumber(),
-          totalOrders: shift.totalOrders,
-          totalCashPayments: shift.totalCashPayments?.toNumber() || 0,
-          totalCardPayments: shift.totalCardPayments?.toNumber() || 0,
-          totalVoucherPayments: shift.totalVoucherPayments?.toNumber() || 0,
-          totalOtherPayments: shift.totalOtherPayments?.toNumber() || 0,
-          totalProductsSold: shift.totalProductsSold || 0,
           venueId,
         })
         logger.info('✅ Broadcasted shift_opened event to dashboard', { shiftId: shift.id, venueId })
@@ -1896,45 +1887,71 @@ async function publishShiftCloseToPos(venueId: string, shift: ClosableShift, req
   }
 }
 
-async function broadcastClosedShift(venueId: string, updatedShift: Shift): Promise<void> {
+/**
+ * Quién CERRÓ el turno (hz:1d10e3f9:D2). La terminal guarda a la persona que tocó «Cerrar caja» y la reenvía tal cual; un cierre
+ * hecho sin red se entrega con la sesión de quien esté dentro al volver la conexión, y ésa sólo es quien lo ENTREGÓ (queda en
+ * `TpvShiftOperation.actorStaffId` y en la bitácora).
+ *
+ * Se le cree a la terminal sólo si esa persona es del equipo ACTIVO de este negocio, igual que al vendedor que manda el aparato
+ * en una venta. Si ya la dieron de baja o la eliminaron (o el id es ajeno o inventado), el cierre queda a nombre de quien lo
+ * entregó y la bitácora guarda lo que dijo la terminal: es la misma regla que el founder fijó para las ventas de la cola
+ * («C», 21-nov: «a nombre de quien lo termina, con nota»; `vendedorDadoDeBaja.ts`). Quien entrega pasa su propia revisión de
+ * sesión y permiso (`requireShiftOperationAccess`), así que nadie gana un permiso por lo que diga el cuerpo.
+ *
+ * `declaradoComprobado`: `null` si no hubo nada que comprobar (la terminal no declaró a nadie, o es la misma persona).
+ */
+async function resolverQuienCerro(
+  venueId: string,
+  context: ShiftCloseRequestContext,
+): Promise<{ quienCerro: string | null; declaradoComprobado: boolean | null }> {
+  const sesion = context.actorStaffId ?? null
+  const declarado = context.operation?.declaredStaffId
+  if (!declarado || declarado === sesion) return { quienCerro: sesion, declaradoComprobado: null }
+  const esDelEquipo = await prisma.staffVenue.findFirst({ where: { staffId: declarado, venueId, active: true }, select: { id: true } })
+  return esDelEquipo ? { quienCerro: declarado, declaradoComprobado: true } : { quienCerro: sesion, declaradoComprobado: false }
+}
+
+/**
+ * Aviso en vivo de «turno cerrado». Dice quién CERRÓ (`closedById`), no quién abrió: el panel sólo pinta ese nombre, y con
+ * el gesto único pueden ser personas distintas. Si el cierre no trae persona, se cae a quien abrió, para que el aviso siga
+ * diciendo de qué turno es.
+ *
+ * 🔴 Si la lectura del nombre falla, el aviso sale igual y sin nombre: el cierre ya quedó guardado y el panel tiene que
+ * recargar su lista. Exportada sólo para su prueba.
+ *
+ * 🔴 `quienTocoCerrar` es la persona que la terminal guardó al tocar «Cerrar caja». Si es de este negocio, ya es la que quedó
+ * en `closedById` (`resolverQuienCerro`) y sale su nombre. Si no se le pudo creer, en `closedById` quedó quien entregó el
+ * cierre: no coinciden, no se puede acreditar a ninguna de las dos y el aviso sale sin nombre.
+ */
+export async function broadcastClosedShift(venueId: string, updatedShift: Shift, quienTocoCerrar?: string): Promise<void> {
   try {
     const broadcastingService = socketManager.getBroadcastingService()
     if (!broadcastingService) return
 
-    const staffInfo = await prisma.staffVenue.findFirst({
-      where: {
-        staffId: updatedShift.staffId,
-        venueId,
-      },
-      include: {
-        staff: {
-          select: {
-            firstName: true,
-            lastName: true,
-          },
-        },
-      },
-    })
+    const quienId = updatedShift.closedById ?? updatedShift.staffId
+    const sinAcreditar = Boolean(quienTocoCerrar && updatedShift.closedById && quienTocoCerrar !== updatedShift.closedById)
+    const persona = sinAcreditar
+      ? null
+      : // `Promise.resolve().then(...)`: cualquier fallo de esta lectura, también uno que truene al momento, deja el aviso sin nombre
+        // en vez de dejar al panel sin aviso.
+        await Promise.resolve()
+          .then(() => prisma.staff.findUnique({ where: { id: quienId }, select: { firstName: true, lastName: true } }))
+          .catch(error => {
+            logger.warn('No se pudo leer el nombre para el aviso de turno cerrado; sale sin nombre', {
+              shiftId: updatedShift.id,
+              venueId,
+              error: error instanceof Error ? error.message : String(error),
+            })
+            return null
+          })
 
     broadcastingService.broadcastShiftEvent(venueId, 'closed', {
       shiftId: updatedShift.id,
-      staffId: updatedShift.staffId,
-      staffName: staffInfo ? staffInfo.staff.firstName + ' ' + staffInfo.staff.lastName : 'Unknown',
+      staffId: quienId,
+      staffName: persona ? `${persona.firstName} ${persona.lastName}`.trim() : '',
       status: 'CLOSED',
       startTime: updatedShift.startTime.toISOString(),
       endTime: updatedShift.endTime?.toISOString(),
-      startingCash: updatedShift.startingCash.toNumber(),
-      endingCash: updatedShift.endingCash?.toNumber(),
-      cashDeclared: updatedShift.cashDeclared?.toNumber(),
-      cashDifference: updatedShift.cashDifference?.toNumber(),
-      totalSales: updatedShift.totalSales.toNumber(),
-      totalTips: updatedShift.totalTips.toNumber(),
-      totalOrders: updatedShift.totalOrders,
-      totalCashPayments: updatedShift.totalCashPayments?.toNumber() || 0,
-      totalCardPayments: updatedShift.totalCardPayments?.toNumber() || 0,
-      totalVoucherPayments: updatedShift.totalVoucherPayments?.toNumber() || 0,
-      totalOtherPayments: updatedShift.totalOtherPayments?.toNumber() || 0,
-      totalProductsSold: updatedShift.totalProductsSold || 0,
       venueId,
     })
   } catch (error) {
@@ -2180,6 +2197,8 @@ async function closeShiftUsingRequest(
   context: ShiftCloseRequestContext,
   operation?: PreparedCloseOperation,
 ): Promise<ShiftCloseExecutionResult> {
+  // Antes de reclamar el turno: si esta lectura falla, no queda nada a medias y la terminal reintenta.
+  const { quienCerro, declaradoComprobado } = await resolverQuienCerro(venueId, context)
   const claim = await claimShiftForClose(venueId, shiftId, context.now ?? (() => new Date()), operation, context.actorStaffId)
   if ('result' in claim) return refreshClosePair(claim.result, venueId)
   const { shift, claimedAt, operationRow } = claim
@@ -2406,7 +2425,8 @@ async function closeShiftUsingRequest(
       // 🔴 QUIÉN cerró. `staffId` es quien ABRIÓ, y con el gesto único no tienen por qué ser la
       // misma persona. Nunca se cae a `shift.staffId`: copiarlo afirmaría que quien abrió también
       // cerró, que es exactamente el supuesto que esta columna existe para dejar de hacer.
-      closedById: context.actorStaffId ?? null,
+      // Tampoco es siempre la sesión: un cierre hecho sin red lo entrega quien esté dentro después (`resolverQuienCerro`).
+      closedById: quienCerro,
       endingCash,
       cashDeclared,
       cashDifference,
@@ -2427,7 +2447,7 @@ async function closeShiftUsingRequest(
       reportData: reportData as Prisma.InputJsonValue,
     }
 
-    const auditData: Record<string, string | number | undefined> = {
+    const auditData: Record<string, string | number | boolean | undefined> = {
       source: request.source,
       action: request.action,
       outcome,
@@ -2448,6 +2468,10 @@ async function closeShiftUsingRequest(
             declaredStaffId: context.operation?.declaredStaffId,
           }
         : {}),
+      // Quién cerró y, si lo entregó la sesión de otra persona, quién lo entregó (`resolverQuienCerro`).
+      closedById: quienCerro ?? undefined,
+      ...(declaradoComprobado === null ? {} : { declaredStaffIdVerified: declaradoComprobado }),
+      ...(quienCerro !== (context.actorStaffId ?? null) ? { deliveredByStaffId: context.actorStaffId } : {}),
     }
     if (request.countedCash) auditData.countedCash = moneyString(new Decimal(request.countedCash))
     if (cashDifference) auditData.cashDifference = moneyString(cashDifference)
@@ -2537,7 +2561,6 @@ async function closeShiftUsingRequest(
 
     // External effects are attempted only after the Shift + ActivityLog transaction commits.
     await publishShiftCloseToPos(venueId, shift, request)
-    await broadcastClosedShift(venueId, updatedShift)
 
     // 🔴 UN GESTO, DOS REGISTROS (Task 5): cerrar el turno cierra también la gaveta ligada.
     //
@@ -2570,7 +2593,7 @@ async function closeShiftUsingRequest(
       try {
         await cerrarTurnoDeCaja({
           venueId,
-          staffId: context.actorStaffId ?? null,
+          staffId: quienCerro,
           staffName: null,
           source: 'TURNO_TPV',
           yaCerrado: { shiftId },
@@ -2594,6 +2617,14 @@ async function closeShiftUsingRequest(
         })
       }
     }
+
+    // 🔴 El aviso «turno cerrado» sale DESPUÉS de cerrar la gaveta ligada (hz:1d10e3f9:D1).
+    // El DASHBOARD recarga el detalle del turno al recibirlo; si el aviso salía antes, esa recarga
+    // podía caer entre los dos guardados y pintar «Caja física · Sigue abierta» con el turno ya
+    // cerrado, y no llegaba un segundo aviso que lo corrigiera. Sale aunque la gaveta haya fallado
+    // (el bloque de arriba atrapa su error) y `broadcastClosedShift` nunca lanza.
+    // En el cierre que viene DESDE la gaveta, ésta ya está guardada antes de llegar aquí.
+    await broadcastClosedShift(venueId, updatedShift, context.operation?.declaredStaffId)
 
     if (operationResult) return refreshClosePair({ shift: updatedShift, reconciliation, operation: operationResult }, venueId)
     // Fase 5: la PAX LEE el cajón. Se adjunta el arqueo de la caja física que cubrió el

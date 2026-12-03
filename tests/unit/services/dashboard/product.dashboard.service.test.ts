@@ -18,6 +18,7 @@ import {
 } from '../../../../src/services/master-catalog/catalogGovernance.service'
 import AppError, { ConflictError } from '../../../../src/errors/AppError'
 import { logAction } from '@/services/dashboard/activity-log.service'
+import { createProductStep1 } from '@/services/dashboard/productWizard.service'
 
 const humanActor = { type: 'HUMAN' as const, staffId: 'staff-1', impersonating: false }
 const serviceActor = { type: 'SERVICE' as const, servicePrincipalId: 'DEMO_VENUE_SEED' }
@@ -723,5 +724,70 @@ describe('updateProduct — orden de los grupos de modificadores', () => {
     vivos()
     await productService.updateProduct('venue-xyz', 'product-abc', { name: 'Otro' }, humanActor)
     expect(prismaMock.product.update.mock.calls[0][0].data).not.toHaveProperty('modifierGroups')
+  })
+})
+
+// hz:5fad4f26:D10 (Codex r1 #2): un grupo heredado que la caja ya no puede cumplir («Salsas» pide 4 y sólo deja elegir 1) no se liga a
+// otro producto al crearlo o editarlo: quedaría sin vender. Lo que el producto ya tenía no se revisa (se puede seguir editando).
+describe('D10 · crear o editar un producto con un grupo que no se puede vender', () => {
+  const salsasRoto = { name: 'Salsas', required: true, allowMultiple: true, allowRepeat: false, minSelections: 4, maxSelections: 2 }
+  beforeEach(() => {
+    jest.clearAllMocks()
+    prismaMock.$transaction.mockImplementation(async (cb: any) => cb(prismaMock))
+    prismaMock.$queryRaw.mockResolvedValue([])
+    prismaMock.modifierGroup.findMany.mockResolvedValue([{ id: 'g-salsas' }] as any)
+    prismaMock.modifierGroup.count.mockResolvedValue(1)
+    prismaMock.modifierGroup.findUnique.mockResolvedValue(salsasRoto as any)
+    prismaMock.modifier.findMany.mockResolvedValue([{ id: 'm-verde', active: true, maxQuantity: null }] as any)
+    prismaMock.product.findFirst.mockResolvedValue(makeMockProduct())
+    prismaMock.product.create.mockResolvedValue(makeMockProduct())
+    prismaMock.product.update.mockResolvedValue(makeMockProduct())
+  })
+
+  it('🔴 crear «Tacos» con «Salsas» → 400 con el motivo y no se crea', async () => {
+    await expect(
+      productService.createProduct(
+        'venue-xyz',
+        { name: 'Tacos', sku: 'TACOS', price: 100, type: 'REGULAR' as any, categoryId: 'cat-001', modifierGroupIds: ['g-salsas'] },
+        humanActor,
+      ),
+    ).rejects.toMatchObject({ statusCode: 400, message: expect.stringContaining('«Salsas»') })
+    expect(prismaMock.product.create).not.toHaveBeenCalled()
+  })
+
+  it('🔴 editar «Tacos» agregándole «Salsas» → 400 y no se guarda', async () => {
+    prismaMock.productModifierGroup.findMany.mockResolvedValue([])
+
+    await expect(
+      productService.updateProduct('venue-xyz', 'product-abc', { modifierGroupIds: ['g-salsas'] } as any, humanActor),
+    ).rejects.toMatchObject({ statusCode: 400, message: expect.stringContaining('«Salsas»') })
+    expect(prismaMock.product.update).not.toHaveBeenCalled()
+  })
+
+  // Codex r2 #1: el asistente de productos (el alta del panel con «Siguiente») tiene su propia transacción.
+  it('🔴 el asistente de productos con «Salsas» → 400 con el motivo y no se crea', async () => {
+    prismaMock.menuCategory.findFirst.mockResolvedValue({ id: 'cat-001', venueId: 'venue-xyz' } as any)
+
+    await expect(
+      createProductStep1('venue-xyz', { name: 'Tacos', price: 100, categoryId: 'cat-001', modifierGroupIds: ['g-salsas'] }, humanActor),
+    ).rejects.toMatchObject({ statusCode: 400, message: expect.stringContaining('«Salsas»') })
+    expect(prismaMock.product.create).not.toHaveBeenCalled()
+  })
+
+  it('el asistente con un grupo que sí se puede vender crea el producto', async () => {
+    prismaMock.menuCategory.findFirst.mockResolvedValue({ id: 'cat-001', venueId: 'venue-xyz' } as any)
+    prismaMock.modifierGroup.findUnique.mockResolvedValue({ ...salsasRoto, minSelections: 1, maxSelections: null } as any)
+
+    await createProductStep1('venue-xyz', { name: 'Tacos', price: 100, categoryId: 'cat-001', modifierGroupIds: ['g-salsas'] }, humanActor)
+
+    expect(prismaMock.product.create).toHaveBeenCalled()
+  })
+
+  it('editar «Tacos» que YA tenía «Salsas» (cambiarle el nombre) sí se guarda', async () => {
+    prismaMock.productModifierGroup.findMany.mockResolvedValue([{ groupId: 'g-salsas' }] as any)
+
+    await productService.updateProduct('venue-xyz', 'product-abc', { name: 'Tacos', modifierGroupIds: ['g-salsas'] } as any, humanActor)
+
+    expect(prismaMock.product.update).toHaveBeenCalled()
   })
 })

@@ -19,6 +19,7 @@ import { bloquearParaCambiarIva } from '../fiscal/exclusionContable'
 import { registrarCambioDeIva } from '../fiscal/encendidoIva.service'
 import { pedirCuadreAlVolverACantidad, suspenderParejaPorReceta } from '../commerce-channels/shopify/shopify.store.service'
 import { productoCambioError } from './product.dashboard.service'
+import { exigirGrupoVendible } from '../menus/minimoDelGrupo'
 
 /**
  * Product Creation Wizard Service
@@ -109,6 +110,8 @@ async function crearProductoEnTx(tx: Prisma.TransactionClient, venueId: string, 
   if (modifierGroupIds.length > 0) {
     const propios = await tx.modifierGroup.count({ where: { id: { in: modifierGroupIds }, venueId, active: true } })
     if (propios !== modifierGroupIds.length) throw new AppError('Grupo de modificadores no encontrado', 404)
+    // hz:5fad4f26:D10 (Codex r2 #1): como el alta directa, un grupo que la caja ya no puede cumplir no se liga (en orden: candados).
+    for (const id of [...modifierGroupIds].sort()) await exigirGrupoVendible(tx, id)
   }
   const encendido = traeIva && (await tx.venueIvaPorProducto.count({ where: { venueId } })) > 0
   const created = await tx.product.create({

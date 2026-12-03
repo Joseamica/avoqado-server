@@ -752,6 +752,16 @@
       "cantidad": 1,
       "nota": "Lo de afuera al retorno (R65 b, repetirNoDuplica): sesionState, replayed, metricsState, loyaltyOrderId, loyaltyCustomerId, loyaltyOrderTotal, loyaltyShouldEarn, metricsCustomerIds, postingState."
     },
+    "src/services/dashboard/menu.dashboard.service.ts#deleteModifier": {
+      "etiqueta": "deleteModifier",
+      "cantidad": 1,
+      "nota": "hz:5fad4f26:D10 (Codex r3 #2): no escribe tablas de beneficios; se repite si se cruza con la conversión de un demo (cleanDemoData), sin esperar la fila del negocio."
+    },
+    "src/services/dashboard/menu.dashboard.service.ts#updateModifier": {
+      "etiqueta": "updateModifier",
+      "cantidad": 1,
+      "nota": "hz:5fad4f26:D10 (Codex r3 #2): no escribe tablas de beneficios; se repite si se cruza con la conversión de un demo (cleanDemoData), sin esperar la fila del negocio. El platillo a ligar se relee ya con el grupo."
+    },
     "src/services/dashboard/order.dashboard.service.ts#cancelarCuentaSinCobrar": {
       "etiqueta": "cancelarCuentaSinCobrar",
       "cantidad": 1

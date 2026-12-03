@@ -30,6 +30,7 @@ import { ajustarParejaAlProducto } from '../commerce-channels/shopify/shopify.st
 import { productGroupInclude, withVariantFields } from '../product-variants/variantPayload'
 import { assertLooseProductForModifiers, assertNoGroupOwnedChanges } from '../product-variants/groupOwnedFields'
 import { groupOwnedFieldError, isGroupWriterViolation } from '../product-variants/variantErrors'
+import { exigirGrupoVendible } from '../menus/minimoDelGrupo'
 
 export interface CreateProductDto {
   name: string
@@ -304,15 +305,19 @@ function tandaEnUnidadDelInsumo(line: any): Prisma.Decimal {
 /**
  * Los renglones que limitan: los opcionales no (hz:67ccb3a5:D2), igual que la venta (`deductStockForRecipe`), la caja de la
  * TPV (`getProductInventoryStatus`) y Uber/Rappi (`menuSync`). Un aguacate opcional agotado no deja el producto en 0.
+ * Si TODOS son opcionales, cuentan todos, como antes de D2: dejarlo en 0 hacía que la TPV dijera «No disponible» con insumos de
+ * sobra (Codex, auditoría de apps viejas, 2-dic).
  */
 function renglonesQueLimitan(recipe: any): any[] {
-  return (recipe?.lines ?? []).filter((line: any) => !line.isOptional)
+  const lines = recipe?.lines ?? []
+  const obligatorios = lines.filter((line: any) => !line.isOptional)
+  return obligatorios.length > 0 ? obligatorios : lines
 }
 
 function calculateAvailablePortions(recipe: any): number {
   const lines = renglonesQueLimitan(recipe)
   if (lines.length === 0) {
-    return 0 // Sin ingredientes obligatorios = 0, como getProductInventoryStatus
+    return 0 // Receta sin renglones
   }
 
   const portionsPerIngredient = lines.map((line: any) => {
@@ -628,6 +633,8 @@ export async function createProduct(venueId: string, productData: CreateProductD
           // negocio `FOR NO KEY UPDATE`: un borrado en curso termina antes. No tomar aquí `FOR SHARE`: subir el candado es deadlock.
           const vivos = await tx.modifierGroup.count({ where: { id: { in: modifierGroupIds }, venueId, active: true } })
           if (vivos !== new Set(modifierGroupIds).size) throw new AppError('Grupo de modificadores no encontrado', 404)
+          // hz:5fad4f26:D10 (Codex r1 #2): un grupo que la caja ya no puede cumplir no se liga al producto nuevo (en orden: candados).
+          for (const id of [...new Set(modifierGroupIds)].sort()) await exigirGrupoVendible(tx, id)
         }
         const maxOrder = await tx.product.findFirst({
           where: { venueId },
@@ -992,6 +999,10 @@ export async function updateProduct(
     if (modifierGroupIds?.length) {
       const vivos = await tx.modifierGroup.count({ where: { id: { in: modifierGroupIds }, venueId, active: true } })
       if (vivos !== new Set(modifierGroupIds).size) throw new AppError(GRUPO_DE_MODIFICADORES_YA_NO_EXISTE, 400)
+      // hz:5fad4f26:D10 (Codex r1 #2): sólo los grupos NUEVOS en este producto tienen que poderse vender; lo que ya tenía se conserva.
+      const ya = await tx.productModifierGroup.findMany({ where: { productId }, select: { groupId: true }, take: 500 })
+      const tenia = new Set((ya ?? []).map(v => v.groupId))
+      for (const id of [...new Set(modifierGroupIds)].filter(id => !tenia.has(id)).sort()) await exigirGrupoVendible(tx, id)
     }
     await assertLegacyProductReferencesForVenue(tx, {
       venueId,

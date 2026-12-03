@@ -339,6 +339,63 @@ describe('cerrar el turno desde la PAX cierra también la gaveta ligada', () => 
     expect(mockLigar.mock.invocationCallOrder[0]).toBeLessThan(m.$transaction.mock.invocationCallOrder[1])
   })
 
+  /**
+   * 🔴 El aviso «turno cerrado» al panel sale DESPUÉS de cerrar la gaveta (hz:1d10e3f9:D1).
+   *
+   * El DASHBOARD recarga el detalle del turno al recibirlo. Si el aviso salía antes, la recarga
+   * podía caer entre los dos guardados y pintar «Caja física · Sigue abierta» con el turno ya
+   * cerrado, y nada más lo corregía hasta recargar a mano.
+   */
+  function conAvisos() {
+    const broadcastShiftEvent = jest.fn()
+    const socketManager = require('@/communication/sockets').default
+    socketManager.getBroadcastingService.mockReturnValue({ broadcastShiftEvent })
+    return broadcastShiftEvent
+  }
+
+  it('🔴 el aviso de turno cerrado sale DESPUÉS de cerrar la gaveta ligada', async () => {
+    const aviso = conAvisos()
+    try {
+      await closeShiftForVenueWithResult(VENUE, TURNO, {}, { now: () => AHORA })
+
+      expect(aviso).toHaveBeenCalledWith(VENUE, 'closed', expect.objectContaining({ shiftId: TURNO, status: 'CLOSED' }))
+      expect(mockCerrar).toHaveBeenCalledTimes(1)
+      expect(mockCerrar.mock.invocationCallOrder[0]).toBeLessThan(aviso.mock.invocationCallOrder[0])
+    } finally {
+      require('@/communication/sockets').default.getBroadcastingService.mockReturnValue(null)
+    }
+  })
+
+  it('🔴 si cerrar la gaveta truena, el aviso de turno cerrado sale igual', async () => {
+    const aviso = conAvisos()
+    mockCerrar.mockRejectedValue(new Error('la base se cayó') as never)
+    try {
+      await closeShiftForVenueWithResult(VENUE, TURNO, {}, { now: () => AHORA })
+
+      expect(aviso).toHaveBeenCalledTimes(1)
+      expect(aviso).toHaveBeenCalledWith(VENUE, 'closed', expect.objectContaining({ shiftId: TURNO }))
+    } finally {
+      require('@/communication/sockets').default.getBroadcastingService.mockReturnValue(null)
+    }
+  })
+
+  it('el cierre que viene DESDE la gaveta también avisa (la gaveta ya estaba cerrada)', async () => {
+    const aviso = conAvisos()
+    try {
+      await cerrarTurnoPorCierreDeCaja(VENUE, TURNO, {
+        conteo: null,
+        esperadoDelCajon: null,
+        actorStaffId: 'staff-1',
+        cashDrawerSessionId: CAJA,
+      })
+
+      expect(aviso).toHaveBeenCalledTimes(1)
+      expect(mockCerrar).not.toHaveBeenCalled()
+    } finally {
+      require('@/communication/sockets').default.getBroadcastingService.mockReturnValue(null)
+    }
+  })
+
   it('sin gaveta no hay pareja que ligar', async () => {
     await closeShiftForVenueWithResult(VENUE, TURNO, {}, { now: () => AHORA })
 
