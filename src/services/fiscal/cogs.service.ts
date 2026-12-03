@@ -162,7 +162,7 @@ export async function generateCogsPolicyForVenue(venueId: string, period: string
   let totalCogsCents = 0
   // Después de cada póliza se vuelve a leer, hasta que el libro diga lo mismo que el costo (Codex código r1 #1): si otra
   // generación o una venta se cruzó entre la lectura y el registro, el libro se corrige en esta misma llamada.
-  for (let vuelta = 1; vuelta <= MAX_VUELTAS; vuelta++) {
+  for (let vuelta = 1; ; vuelta++) {
     // Lo registrado se lee ANTES que el costo (Codex plan r1 #1): si otra generación registra entre medio, ya usó la llave
     // que vamos a usar y la nuestra no entra; la vuelta siguiente lee lo suyo.
     const { llaves, priorCents } = await registradoEnElLibro(suyas)
@@ -174,6 +174,9 @@ export async function generateCogsPolicyForVenue(venueId: string, period: string
         : { posted: false, cogsCents: totalCogsCents, reason: llaves === 0 ? 'noCogs' : 'upToDate' }
     }
 
+    // Sólo se registra hasta MAX_VUELTAS veces, y cada póliza se vuelve a leer antes de salir (Codex código r2 #1).
+    if (vuelta > MAX_VUELTAS) break
+
     const sube = deltaCents > 0
     const monto = Math.abs(deltaCents)
     const costo = { ledgerAccountId: cogsAcct, debitCents: sube ? monto : 0, creditCents: sube ? 0 : monto, description: LINEA_COSTO }
@@ -183,21 +186,29 @@ export async function generateCogsPolicyForVenue(venueId: string, period: string
       creditCents: sube ? monto : 0,
       description: LINEA_INVENTARIO,
     }
-    const entry = await postJournalEntry(
-      venueId,
-      {
-        date: toStr, // último día del periodo
-        type: JournalEntryType.DIARIO,
-        source: JournalEntrySource.COGS,
-        idempotencyKey: `${prefijo}n${llaves}`,
-        concept: sube ? `Costo de ventas ${period}` : `Ajuste de costo de ventas ${period} (inventario devuelto por pedidos cancelados)`,
-        lines: sube ? [costo, inventario] : [inventario, costo],
-      },
-      { staffId: actorStaffId },
-      // Si el RFC de la sucursal cambia a media generación, no se escribe en el libro del RFC nuevo lo calculado con el
-      // anterior (Codex código r1 #6): la siguiente generación lo calcula con el nuevo.
-      { organizationId: scope.organizationId, rfc: scope.rfc },
-    )
+    let entry: PolizaDeCosto
+    try {
+      entry = await postJournalEntry(
+        venueId,
+        {
+          date: toStr, // último día del periodo
+          type: JournalEntryType.DIARIO,
+          source: JournalEntrySource.COGS,
+          idempotencyKey: `${prefijo}n${llaves}`,
+          concept: sube ? `Costo de ventas ${period}` : `Ajuste de costo de ventas ${period} (inventario devuelto por pedidos cancelados)`,
+          lines: sube ? [costo, inventario] : [inventario, costo],
+        },
+        { staffId: actorStaffId },
+        // Si el RFC de la sucursal cambia a media generación, no se escribe en el libro del RFC nuevo lo calculado con el
+        // anterior (Codex código r1 #6): la siguiente generación lo calcula con el nuevo.
+        { organizationId: scope.organizationId, rfc: scope.rfc },
+      )
+    } catch (err) {
+      // Ya se registró una en esta corrida (p. ej. otro contador cerró el mes entre medio): no se esconde (Codex código r2 #2).
+      if (!registro) throw err
+      logger.warn(`[cogs] La póliza de costo de ${period} quedó a medias: ${err instanceof Error ? err.message : String(err)}`)
+      return { posted: true, cogsCents: totalCogsCents, reason: 'concurrentGeneration' }
+    }
     // Con una llave ya usada, el registro devuelve la póliza de OTRA generación: la vuelta siguiente la lee y sigue.
     if (costoRegistrado(entry) === deltaCents) registro = true
   }

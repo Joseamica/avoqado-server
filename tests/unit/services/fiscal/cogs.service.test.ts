@@ -365,11 +365,38 @@ describe('generateCogsPolicyForVenue', () => {
     expect(mPost.mock.calls[0][3]).toEqual({ organizationId: 'o1', rfc: 'RFC' })
   })
 
+  // Codex código r2 #1: la última póliza también se vuelve a leer antes de salir.
+  it('🔴 tres ventas se cruzan con los tres primeros ajustes: la cuarta póliza se comprueba y el libro termina cuadrado', async () => {
+    costo(100)
+    let n = 0
+    mPost.mockImplementation(async (v: string, input: { lines: Linea[]; idempotencyKey: string }) => {
+      n++
+      if (n <= 3) costo(100 + 10 * n) // la CAJERA cobra otra venta mientras se registra
+      return registrar(v, input)
+    })
+    expect(await gen()).toEqual({ posted: true, cogsCents: 13000 })
+    expect(mPost).toHaveBeenCalledTimes(4)
+    expect(enLibro()).toBe(13000)
+  })
+
+  // Codex código r2 #2: si un ajuste posterior se rechaza (otro contador cerró el mes), no se esconde el que ya quedó.
+  it('🔴 un error después de registrar una póliza no la esconde: sale «generada»', async () => {
+    costo(100)
+    mPost
+      .mockImplementationOnce(async (v: string, input: { lines: Linea[]; idempotencyKey: string }) => {
+        costo(120)
+        return registrar(v, input)
+      })
+      .mockRejectedValueOnce(new Error('El periodo 2026-06 está cerrado.'))
+    expect(await gen()).toEqual({ posted: true, cogsCents: 12000, reason: 'concurrentGeneration' })
+    expect(enLibro()).toBe(10000)
+  })
+
   it('si cada vuelta se cruza con otra generación → no registra más y lo dice', async () => {
     costo(300)
     mPost.mockResolvedValue(nueva(1, 'ajena')) // siempre devuelve una póliza que no es la nuestra
     expect(await gen()).toEqual({ posted: false, cogsCents: 30000, reason: 'concurrentGeneration' })
-    expect(mPost).toHaveBeenCalledTimes(4)
+    expect(mPost).toHaveBeenCalledTimes(4) // registra a lo más 4 veces; la quinta lectura sólo confirma
   })
 
   it('mes cerrado: el error del registro sube tal cual (el generador de pólizas del mes lo anota y sigue)', async () => {
