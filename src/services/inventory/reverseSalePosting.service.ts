@@ -249,10 +249,11 @@ export async function reverseSalePosting(params: {
             // cuenta, así que el disponible NO sube. El kardex lleva UN renglón con cantidad 0 (el
             // disponible no se movió) que dice qué regresó y a qué lote; un par «entrada + merma»
             // inventaría merma y consumo en los reportes (Codex r2 de D2). Liberar el lote lo regresa.
-            const { currentStock } = await tx.rawMaterial.findUniqueOrThrow({
-              where: { id: d.rawMaterialId },
-              select: { currentStock: true },
-            })
+            // El insumo se bloquea aquí, en el mismo punto del orden que en la rama de abajo (lotes → insumo,
+            // por id): así el saldo del renglón no es uno viejo si otro escritor del insumo confirma en medio.
+            const [{ currentStock }] = await tx.$queryRaw<Array<{ currentStock: Prisma.Decimal }>>`
+              SELECT "currentStock" FROM "RawMaterial" WHERE id = ${d.rawMaterialId} FOR UPDATE
+            `
             await tx.rawMaterialMovement.create({
               data: {
                 rawMaterialId: d.rawMaterialId,
