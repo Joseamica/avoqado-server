@@ -30,9 +30,21 @@ describe('una cuenta unida no es una cancelación (listado y resumen de pedidos)
     expect(where.status).toEqual({ notIn: ['PENDING', 'CANCELLED', 'DELETED'] })
   })
 
+  it('con «Con productos anulados» (hz:e9a77248:A) se suman los dos filtros: abiertas con anulados sí, unidas no', () => {
+    const where = buildOrdersWhereClause(VENUE, { withVoids: true })
+    expect(where).toMatchObject(FUERA_LA_UNIDA)
+    expect(where.status).toEqual({ notIn: ['CANCELLED', 'DELETED'] })
+    expect(where.actions).toEqual({ some: { actionType: 'VOID' } })
+    const sql = sqlDe(ordersSqlScope(VENUE, { withVoids: true }))
+    expect(sql).toContain(`(o."status"::text <> 'CANCELLED' OR o."mergedIntoOrderId" IS NULL)`)
+    expect(sql).toContain(`NOT IN ('CANCELLED', 'DELETED')`)
+    expect(sql).toContain(`"actionType" = 'VOID'`)
+  })
+
   it.each([
     ['sin filtros', undefined],
     ['con «Cancelados» elegido', { statuses: ['CANCELLED'] }],
+    ['con «Con productos anulados»', { withVoids: true }],
   ])('el resumen (SQL) espeja el mismo predicado: %s', (_n, filters) => {
     expect(sqlDe(ordersSqlScope(VENUE, filters as any))).toContain(`(o."status"::text <> 'CANCELLED' OR o."mergedIntoOrderId" IS NULL)`)
   })
