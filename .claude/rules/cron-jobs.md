@@ -1,7 +1,7 @@
 ---
 paths:
-  - 'src/jobs/**/*.ts'
-  - 'src/server.ts'
+  - '**/src/jobs/**/*.ts'
+  - '**/src/server.ts'
 ---
 
 # Cron Jobs — MANDATORY: wrap the entry DB read with connection retry

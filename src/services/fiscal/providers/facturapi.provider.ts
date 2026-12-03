@@ -116,16 +116,31 @@ export class FacturapiProvider implements FiscalProvider {
     }
   }
 
+  /**
+   * PUT /v2/organizations/{id}/certificate, multipart `cer` · `key` · `password` (los mismos campos que manda el SDK).
+   * Va por `fetch` y no por el SDK (hz:b0c28cec:D1): el SDK tira un `Error(message)` sin status ni `code`, y sin el `code`
+   * no se puede decirle al dueño si se equivocó de contraseña, de pareja o subió su e.firma. Ni los archivos ni la
+   * contraseña se escriben en ningún log.
+   */
   async uploadCsd(params: UploadCsdParams): Promise<UploadCsdResult> {
-    // organizations.uploadCertificate(id, cerFile, keyFile, password) — 4 positional args.
-    // BinaryInput accepts Buffer (Uint8Array) directly.
-    const org = await this.client.organizations.uploadCertificate(
-      params.providerOrgId,
-      Buffer.from(params.cerBase64, 'base64'),
-      Buffer.from(params.keyBase64, 'base64'),
-      params.csdPassword,
-    )
-    const expiresAt = org.certificate?.expires_at ?? null
+    const form = new FormData()
+    form.append('cer', new Blob([Buffer.from(params.cerBase64, 'base64')], { type: 'application/octet-stream' }), 'cer.cer')
+    form.append('key', new Blob([Buffer.from(params.keyBase64, 'base64')], { type: 'application/octet-stream' }), 'key.key')
+    form.append('password', params.csdPassword)
+    const response = await fetch(`https://www.facturapi.io/v2/organizations/${encodeURIComponent(params.providerOrgId)}/certificate`, {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${this.apiKey}` },
+      body: form,
+      signal: AbortSignal.timeout(TIEMPO_LIMITE_ENVIO_MS),
+    })
+    const body: any = await response.json().catch(() => null)
+    if (!response.ok)
+      throw new ProviderHttpError(
+        response.status,
+        typeof body?.code === 'string' ? body.code : null,
+        typeof body?.message === 'string' && body.message ? body.message : `Facturapi HTTP ${response.status}`,
+      )
+    const expiresAt = body?.certificate?.expires_at ?? null
     return { csdExpiresAt: expiresAt ? new Date(expiresAt) : null }
   }
 
@@ -215,7 +230,11 @@ export class FacturapiProvider implements FiscalProvider {
       }
     }
     if (!response.ok) {
-      throw new ProviderHttpError(response.status, typeof body?.code === 'string' ? body.code : null, body?.message ?? `Facturapi HTTP ${response.status}`)
+      throw new ProviderHttpError(
+        response.status,
+        typeof body?.code === 'string' ? body.code : null,
+        body?.message ?? `Facturapi HTTP ${response.status}`,
+      )
     }
     if (typeof body?.id !== 'string') throw new Error('Respuesta ilegible de Facturapi')
     return body.id

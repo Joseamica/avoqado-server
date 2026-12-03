@@ -4922,6 +4922,8 @@ describe('Task8 native guard controls and observed rollback TDD', () => {
               expect(afterSource).toEqual({
                 ...beforeSource,
                 status: 'CANCELLED',
+                // hz:e9a77248:D5: la unión marca a qué cuenta se unió el origen (una unida no es una cancelación).
+                mergedIntoOrderId: target.id,
                 specialRequests: `Fusionada en ${target.orderNumber}`,
                 subtotal: new Prisma.Decimal(0),
                 discountAmount: new Prisma.Decimal(0),
@@ -6132,6 +6134,8 @@ test.each(task9UniqueCells)('Task9 I1 $action $ordering: real callback behind ob
         expect(newSource).toEqual({
           ...oldSource,
           status: 'CANCELLED',
+          // hz:e9a77248:D5: la unión marca a qué cuenta se unió el origen (una unida no es una cancelación).
+          mergedIntoOrderId: target.id,
           specialRequests: `Fusionada en ${target.orderNumber}`,
           subtotal: new Prisma.Decimal(0),
           discountAmount: new Prisma.Decimal(0),
