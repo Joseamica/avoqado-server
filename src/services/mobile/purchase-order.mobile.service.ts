@@ -448,40 +448,41 @@ export async function receiveStock(poId: string, venueId: string, items: Receive
           asientos,
         )
       }
+
+      // El estado de la orden se calcula aquí, con la orden bloqueada desde arriba (Codex r4 #2, hz:a66e7173:D1). Después del
+      // commit, un «Dañado» guardado en el DASHBOARD en medio quedaba pisado con «Recibida» calculada de una lectura vieja.
+      const updatedPO = await tx.purchaseOrder.findFirst({
+        where: { id: poId },
+        include: { items: true },
+      })
+
+      if (updatedPO) {
+        const allReceived = updatedPO.items.every(item => Number(item.quantityReceived) >= Number(item.quantityOrdered))
+        const someReceived = updatedPO.items.some(item => Number(item.quantityReceived) > 0)
+
+        let newStatus: PurchaseOrderStatus = updatedPO.status
+        if (allReceived) {
+          newStatus = 'RECEIVED'
+        } else if (someReceived) {
+          newStatus = 'PARTIAL'
+        }
+
+        if (newStatus !== updatedPO.status) {
+          await tx.purchaseOrder.update({
+            where: { id: poId },
+            data: {
+              status: newStatus,
+              receivedDate: allReceived ? new Date() : null,
+              receivedBy: allReceived ? staffId : null,
+            },
+          })
+        }
+      }
       return asientos
     },
     { etiqueta: 'receiveStock' },
   )
   asientos.forEach(asiento => void logAction(asiento))
-
-  // Determine overall PO status
-  const updatedPO = await prisma.purchaseOrder.findFirst({
-    where: { id: poId },
-    include: { items: true },
-  })
-
-  if (updatedPO) {
-    const allReceived = updatedPO.items.every(item => Number(item.quantityReceived) >= Number(item.quantityOrdered))
-    const someReceived = updatedPO.items.some(item => Number(item.quantityReceived) > 0)
-
-    let newStatus: PurchaseOrderStatus = po.status as PurchaseOrderStatus
-    if (allReceived) {
-      newStatus = 'RECEIVED'
-    } else if (someReceived) {
-      newStatus = 'PARTIAL'
-    }
-
-    if (newStatus !== po.status) {
-      await prisma.purchaseOrder.update({
-        where: { id: poId },
-        data: {
-          status: newStatus,
-          receivedDate: allReceived ? new Date() : null,
-          receivedBy: allReceived ? staffId : null,
-        },
-      })
-    }
-  }
 
   logAction({
     staffId,

@@ -111,6 +111,34 @@ describe('receivePurchaseOrder — lotes dentro de la transacción', () => {
     expect(candado).toBeLessThan(relectura)
   })
 
+  it('🔴 calcula el estado de la orden DENTRO de la transacción, con la orden bloqueada (Codex r4 #2, hz:a66e7173:D1)', async () => {
+    // Después del commit, un «Dañado» guardado en medio quedaba pisado por un estado calculado con una lectura vieja.
+    let dentroDeLaTx = false
+    prismaMock.$transaction.mockImplementation(async (arg: any) => {
+      dentroDeLaTx = true
+      try {
+        return await arg(prismaMock)
+      } finally {
+        dentroDeLaTx = false
+      }
+    })
+    prismaMock.rawMaterial.update.mockResolvedValue({ ...mockRawMaterial(), currentStock: new Decimal(150) })
+    prismaMock.purchaseOrder.findUnique.mockResolvedValue({
+      ...mockOrder(),
+      receivedBy: STAFF_ID,
+      items: [{ ...mockOrder().items[0], receiveStatus: 'RECEIVED' }],
+    } as any)
+    const estadoEscritoDentro: boolean[] = []
+    prismaMock.purchaseOrder.update.mockImplementation((async ({ data }: any) => {
+      if (data.status) estadoEscritoDentro.push(dentroDeLaTx)
+      return {}
+    }) as any)
+
+    await receive()
+
+    expect(estadoEscritoDentro).toEqual([true])
+  })
+
   it('el lote se crea con el cliente tx y sin bitácora adentro (nunca fuera de la transacción)', async () => {
     // Con el increment atómico el update devuelve el saldo YA resuelto.
     prismaMock.rawMaterial.update.mockResolvedValue({ ...mockRawMaterial(), currentStock: new Decimal(150) })

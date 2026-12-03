@@ -616,6 +616,43 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
       expect(mockedPrisma.rawMaterial.update.mock.calls[0][0].data.currentStock.increment.toString()).toBe('3')
     })
 
+    // Codex r4 #1: la lectura de ANTES del candado veía el lote de 5 retenido (no cuenta); una liberación confirmada en medio lo
+    // volvió activo. Con el insumo ya bloqueado, la relectura lo ve y la recepción sólo mete lo que falta.
+    const conLoteRetenidoQueSeLibera = () => {
+      const retenido = recibido5()
+      retenido.batches[0].status = BatchStatus.QUARANTINED
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValueOnce(retenido).mockResolvedValue(recibido5())
+    }
+
+    it('r4 #1 · AMPLIAR a 8 mientras se libera el lote de 5 del renglón mete 3, no 8 (relee los lotes con el insumo bloqueado)', async () => {
+      conLoteRetenidoQueSeLibera()
+
+      await updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, {
+        receiveStatus: PurchaseOrderItemStatus.RECEIVED,
+        quantityReceived: 8,
+      } as any)
+
+      expect(mockedPrisma.rawMaterial.update.mock.calls[0][0].data.currentStock.increment.toString()).toBe('3')
+      expect(mockedPrisma.stockBatch.create).toHaveBeenCalledTimes(1)
+      // El insumo se bloquea antes de la relectura (orden de una entrada) y los lotes viejos no se apartan.
+      const candadoDelInsumo = mockedPrisma.$queryRaw.mock.invocationCallOrder[consultas().findIndex(t => t.includes('"RawMaterial"'))]
+      expect(candadoDelInsumo).toBeLessThan(mockedPrisma.purchaseOrderItem.findFirst.mock.invocationCallOrder[1])
+      expect(apartoLotesDelRenglon()).toBe(false)
+    })
+
+    it('r4 #1 · si con lo liberado ya no amplía (guardar 4 con 5 liberadas), contesta 409 y no mete nada', async () => {
+      conLoteRetenidoQueSeLibera()
+
+      await expect(
+        updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, {
+          receiveStatus: PurchaseOrderItemStatus.RECEIVED,
+          quantityReceived: 4,
+        } as any),
+      ).rejects.toMatchObject({ statusCode: 409 })
+      expect(mockedPrisma.stockBatch.create).not.toHaveBeenCalled()
+      expect(mockedPrisma.rawMaterial.update).not.toHaveBeenCalled()
+    })
+
     it('#2 · BAJAR de 5 a 3 sí aparta los lotes del renglón antes de sacar (protección de D1 contra la venta en curso)', async () => {
       mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(recibido5())
 

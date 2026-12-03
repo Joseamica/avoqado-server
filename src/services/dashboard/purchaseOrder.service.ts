@@ -1260,6 +1260,10 @@ export async function receivePurchaseOrder(
         },
       })
 
+      // El estado de la orden se calcula aquí, con la orden bloqueada desde el inicio (Codex r4 #2, hz:a66e7173:D1). Después del
+      // commit, un «Dañado» o «No recibido» guardado en medio quedaba pisado por un estado calculado con una lectura vieja.
+      await updatePurchaseOrderStatusBasedOnItems(purchaseOrderId, staffId, tx)
+
       return batches
     },
     { etiqueta: 'receivePurchaseOrder' },
@@ -1277,9 +1281,6 @@ export async function receivePurchaseOrder(
       data: { batchNumber: batch.batchNumber, rawMaterialId, quantity, costPerUnit: batch.costPerUnit?.toNumber?.() ?? batch.costPerUnit },
     })
   }
-
-  // Update order status based on item statuses (considers RECEIVED, DAMAGED, NOT_PROCESSED)
-  await updatePurchaseOrderStatusBasedOnItems(purchaseOrderId, staffId)
 
   // Fetch updated order
   const updatedOrder = await prisma.purchaseOrder.findUnique({
@@ -1890,6 +1891,18 @@ export async function applyItemReceiveStatusInTx(
     if (!fresco?.rawMaterial) throw new AppError('Item de orden de compra no encontrado', 404)
     huella = huellaDe(fresco.batches)
     saldoDelInsumo = fresco.rawMaterial.currentStock
+  } else if (newQtyInRmUnit.greaterThan(huella.liveInitialTotal)) {
+    // Al AMPLIAR, el insumo se bloquea PRIMERO (orden de una entrada, D14) y los lotes del renglón se releen después (Codex r4
+    // #1): quien libera o retiene un lote del renglón tiene el insumo, así que la relectura ya ve su cambio. Con la lectura de
+    // antes del candado, una liberación confirmada en medio no contaba y la recepción metía otra vez lo que el lote ya traía.
+    saldoDelInsumo = (await leerSaldoConCandado(tx, venueId, rawMaterial.id)) ?? saldoDelInsumo
+    const fresco = await loadItem()
+    if (!fresco?.rawMaterial) throw new AppError('Item de orden de compra no encontrado', 404)
+    huella = huellaDe(fresco.batches)
+    // Si ya no amplía (lo liberado alcanza o rebasa lo nuevo), los lotes que habría que tocar no están bloqueados: se pide guardar otra vez.
+    if (newQtyInRmUnit.lessThan(huella.liveInitialTotal)) {
+      throw new AppError('Un lote de este artículo cambió mientras guardabas (se liberó o se retuvo). Vuelve a guardar la recepción.', 409)
+    }
   }
   const { liveBatches, liveInitialTotal, liveRemainingTotal } = huella
   const consumedTotal = liveInitialTotal.minus(liveRemainingTotal)
@@ -2413,7 +2426,12 @@ export async function recalculatePurchaseOrderStatus(venueId: string, purchaseOr
     throw new AppError('Purchase order not found', 404)
   }
 
-  await updatePurchaseOrderStatusBasedOnItems(purchaseOrderId, staffId)
+  // Con la orden bloqueada, como todo escritor de sus renglones (Codex r4 #2, hz:a66e7173:D1): sin el candado, un renglón guardado
+  // entre la lectura y la escritura quedaba con un estado calculado de antes.
+  await prisma.$transaction(async tx => {
+    await tx.$queryRaw(Prisma.sql`SELECT id FROM "PurchaseOrder" WHERE id = ${purchaseOrderId} AND "venueId" = ${venueId} FOR UPDATE`)
+    await updatePurchaseOrderStatusBasedOnItems(purchaseOrderId, staffId, tx)
+  })
 }
 
 /**

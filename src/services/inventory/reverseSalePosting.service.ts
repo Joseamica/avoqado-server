@@ -271,9 +271,11 @@ export async function reverseSalePosting(params: {
 
         return { outcome: 'REVERSED' as const, movements: escritos }
       },
-      // 15 s: el primer paso ESPERA el candado del vale, que un descuento en curso tiene mientras escribe (el de una receta
-      // corre Serializable con hasta 10 s). Con los 5 s por omisión la devolución vencía esperando, se deshacía entera y quien
-      // cancela se tragaba el error: la venta cancelada quedaba descontada (hz:a66e7173:D1, nota de 7dc9092c).
+      // 15 s: el primer paso ESPERA el candado del vale, que un descuento en curso tiene mientras escribe. Con los 5 s por omisión
+      // la devolución vencía esperando, se deshacía entera y quien cancela se tragaba el error: la venta cancelada quedaba
+      // descontada (hz:a66e7173:D1, nota de 7dc9092c). No lo cubre todo: una receta puede tener el vale hasta 15 s por intento, y
+      // más plazo aquí también retiene más los lotes que devuelve (Codex r4 #3 y #4, los dos extremadamente raros). La red que lo
+      // cierra es la marca «inventario devuelto» que completa el barrido (familia 2b de D1), no un plazo mayor.
       { etiqueta: 'reverseSalePosting', timeout: 15_000 },
     )
   } catch (error) {

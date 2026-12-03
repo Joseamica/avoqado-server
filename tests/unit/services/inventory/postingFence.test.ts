@@ -27,7 +27,8 @@ describe('assertPostingFence', () => {
   })
 
   it('con un sello distinto (otro trabajador re-reclamó) lanza PostingFenceLostError', async () => {
-    const tx = txQueDevuelve([{ updatedAt: new Date(SELLO.getTime() + 1) }])
+    // Con status APPLYING: sin él el rechazo saldría por el estado y la prueba no vigilaría la comparación del sello (Codex r4 #5).
+    const tx = txQueDevuelve([{ updatedAt: new Date(SELLO.getTime() + 1), status: 'APPLYING' }])
     await expect(assertPostingFence(tx, { postingId: 'p1', claimStamp: SELLO })).rejects.toBeInstanceOf(PostingFenceLostError)
   })
 
