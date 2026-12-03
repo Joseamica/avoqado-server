@@ -58,7 +58,10 @@ export function ventanasDeNegocio(
   if (inicio > t) return { actual: { noEmpieza: true, inicio: inicio.toJSDate() }, anterior: null }
 
   const enCurso = finCompleto > t
-  const finAnterior = enCurso ? DateTime.min(t.minus({ days: dias }), inicio) : inicio
+  // La misma hora del reloj en el periodo anterior. Si no existió (el salto de marzo en Tijuana), Luxon la recorre una hora
+  // adelante: se corta en el salto (Codex código r1 #2).
+  const mismaHora = t.minus({ days: dias })
+  const finAnterior = enCurso ? DateTime.min(mismaHora.hour === t.hour ? mismaHora : mismaHora.startOf('hour'), inicio) : inicio
   return {
     actual: { inicio: inicio.toJSDate(), fin: (enCurso ? t : finCompleto).toJSDate(), enCurso },
     anterior: { inicio: inicio.minus({ days: dias }).toJSDate(), fin: finAnterior.toJSDate(), enCurso: false },

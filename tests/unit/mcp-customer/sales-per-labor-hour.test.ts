@@ -83,3 +83,21 @@ it('trae la cuenta y la cifra por hora; sin horas, la cifra es null (no $0)', as
   expect(out.actual).toMatchObject({ cobrado: 1200, horas: 4, ventasPorHora: 300 })
   expect(out.anterior).toMatchObject({ cobrado: 0, horas: 0, ventasPorHora: null })
 })
+
+it('Codex código r1 #3: la cifra se redondea al centavo sin el error del punto flotante ($146.73 en 2 h = $73.37/h)', async () => {
+  mockLeer.mockResolvedValue({ checadorApagado: false, actual: periodo({ cobrado: 146.73, segundos: 7200 }), anterior: null })
+  const out = parse(await call({ venueId: 'v1', fromDate: '2026-11-02', toDate: '2026-11-02' }))
+  expect(out.actual).toMatchObject({ horas: 2, ventasPorHora: 73.37 })
+})
+
+it('Codex código r1 #1: con el checador apagado o con cobros del QR anterior sin leer no hay cifra (null), sólo los datos', async () => {
+  mockLeer.mockResolvedValue({ checadorApagado: true, actual: periodo(), anterior: periodo() })
+  const apagado = parse(await call({ venueId: 'v1', fromDate: '2026-11-02', toDate: '2026-11-02' }))
+  expect(apagado.actual).toMatchObject({ cobrado: 1200, segundos: 14400, ventasPorHora: null })
+  expect(apagado.anterior).toMatchObject({ ventasPorHora: null })
+
+  mockLeer.mockResolvedValue({ checadorApagado: false, actual: periodo({ legacyUnavailable: true }), anterior: periodo() })
+  const qr = parse(await call({ venueId: 'v1', fromDate: '2026-11-02', toDate: '2026-11-02' }))
+  expect(qr.actual).toMatchObject({ legacyUnavailable: true, ventasPorHora: null })
+  expect(qr.anterior).toMatchObject({ ventasPorHora: 300 })
+})

@@ -353,7 +353,8 @@ describe('Ventas por hora laboral · la ruta (hz:117e7d39:D5)', () => {
 })
 
 describe('Ventas por hora laboral · costo (hz:117e7d39:D5, Codex r1 #10)', () => {
-  // 20 personas × 366 días de negocio (1-ene-2025 al 1-ene-2026), 8 h con 30 min de descanso; 10 cobros de $100 por día.
+  // 20 personas × 732 días de negocio (1-ene-2024 al 1-ene-2026), 8 h con 30 min de descanso; 10 cobros de $100 por día. Así el
+  // periodo de 366 días Y su anterior (todo 2024) están llenos (Codex código r1 #5).
   const PERSONAS = 20
   let v: string
   let dueño: string
@@ -363,7 +364,7 @@ describe('Ventas por hora laboral · costo (hz:117e7d39:D5, Codex r1 #10)', () =
     v = await negocio()
     dueño = await persona(v, 'OWNER')
     const gente = await Promise.all(Array.from({ length: PERSONAS }, () => persona()))
-    const dias = Array.from({ length: 366 }, (_, i) => DateTime.fromISO('2025-01-01', { zone: TZ }).plus({ days: i }))
+    const dias = Array.from({ length: 732 }, (_, i) => DateTime.fromISO('2024-01-01', { zone: TZ }).plus({ days: i }))
     const entradas = await prisma.timeEntry.createManyAndReturn({
       data: dias.flatMap(d =>
         gente.map(staffId => ({
@@ -428,6 +429,7 @@ describe('Ventas por hora laboral · costo (hz:117e7d39:D5, Codex r1 #10)', () =
     const ms = Date.now() - t0
     expect(res.status).toBe(200)
     expect(res.body.actual).toMatchObject({ segundos, cobrado, checadas: (segundos / 27000) | 0, porRevisar: 0 })
+    expect(res.body.anterior).toMatchObject({ segundos, cobrado, checadas: (segundos / 27000) | 0, porRevisar: 0 })
 
     console.log(`[D5 costo] ruta ${_nombre}: ${ms} ms (${(segundos / 27000) | 0} checadas en la ventana, más su periodo anterior)`)
     expect(ms).toBeLessThan(15000)

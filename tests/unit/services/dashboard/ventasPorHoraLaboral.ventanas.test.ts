@@ -48,6 +48,15 @@ describe('ventanasDeNegocio (hz:117e7d39:D5)', () => {
     expect(horas(noviembre as { inicio: Date; fin: Date })).toBe(25)
   })
 
+  it('Tijuana, Codex código r1 #2: si la misma hora de ayer no existió (el salto de marzo), el anterior se corta en el salto', () => {
+    // lun 9-mar-2026, 2:30 a. m. en Tijuana (ya en horario de verano, UTC−7): todavía corre el día de negocio del domingo 8.
+    // El domingo el reloj saltó de 2:00 a 3:00: las «2:30 de ayer» no existieron. Cortar en 3:30 sumaría media hora de más.
+    const r = ventanasDeNegocio('2026-03-08', '2026-03-08', 'America/Tijuana', z('2026-03-09T09:30:00.000Z'))
+    expect(r.actual).toEqual({ inicio: z('2026-03-08T11:00:00.000Z'), fin: z('2026-03-09T09:30:00.000Z'), enCurso: true })
+    // sáb 7 4:00 a. m. (UTC−8) al salto del domingo 8 (2:00 UTC−8 = 3:00 UTC−7 = 10:00 UTC).
+    expect(r.anterior).toEqual({ inicio: z('2026-03-07T12:00:00.000Z'), fin: z('2026-03-08T10:00:00.000Z'), enCurso: false })
+  })
+
   it('una zona guardada inválida («GMT-6») se calcula con la de fábrica, sin tumbar la tarjeta', () => {
     const ahora = z('2026-11-03T16:00:00.000Z')
     expect(ventanasDeNegocio('2026-11-02', '2026-11-02', 'GMT-6', ahora)).toEqual(ventanasDeNegocio('2026-11-02', '2026-11-02', MX, ahora))
