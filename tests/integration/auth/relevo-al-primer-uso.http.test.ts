@@ -70,7 +70,10 @@ afterAll(async () => {
   await prisma.session.deleteMany({ where: { staffId: { in: personas } } }) // sus RefreshGrant caen en cascada
   await prisma.staffVenue.deleteMany({ where: { staffId: { in: personas } } })
   await prisma.staff.deleteMany({ where: { id: { in: personas } } })
-  await prisma.venue.deleteMany({ where: { id: { in: [venueId, venueY].filter(Boolean) } } })
+  const sucursales = [venueId, venueY].filter(Boolean)
+  // Entrar con las cabeceras del POS registra el aparato en la sucursal (`DEVICE_REGISTERED`): sin borrarlo, la sucursal no se va.
+  await prisma.terminal.deleteMany({ where: { venueId: { in: sucursales } } })
+  await prisma.venue.deleteMany({ where: { id: { in: sucursales } } })
   if (orgId) await prisma.organization.deleteMany({ where: { id: orgId } })
   await new Promise<void>(listo => server.close(() => listo()))
 })

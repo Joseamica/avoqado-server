@@ -192,7 +192,8 @@ describe('learnScreenLockPin', () => {
 
 describe('screenUnlock — relevo al primer uso (hz:4e87da3e:D2)', () => {
   it('🔴 SWITCHED con la app 2.25.24: la titular NO se cierra en el PIN; la sesión de quien entra nace pendiente', async () => {
-    mockPrisma.session.findFirst = jest.fn().mockResolvedValue({ id: SESION })
+    // La titular opera en ESTA sucursal; su lista de sucursales con llave es una columna que siempre trae lista (`[]` por omisión).
+    mockPrisma.session.findFirst = jest.fn().mockResolvedValue({ id: SESION, venueId: VENUE, venuesConLlave: [] })
     const r: any = await destapar('2222', true, { app: { plataforma: 'ANDROID', version: '2.25.24' } })
 
     expect(r.result).toBe('SWITCHED')
