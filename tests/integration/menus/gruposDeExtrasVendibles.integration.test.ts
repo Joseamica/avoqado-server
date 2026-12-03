@@ -18,6 +18,7 @@ import {
 import * as basePlan from '@/services/access/basePlan.service'
 import { createProductWithVariants, updateProductGroup } from '@/services/product-variants/productGroup.service'
 import { cleanDemoData } from '@/services/onboarding/demoCleanup.service'
+import { withDeadlockRetry } from '@/utils/serializableRetry'
 import { crearNegocio, NegocioDePrueba } from '../product-variants/fixtures'
 
 jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: () => null } }))
@@ -185,7 +186,7 @@ describe('D10 · activar la cuenta de un demo que dejaría un grupo sin vender',
   })
 })
 
-describe('D10 · activar la cuenta mientras un GERENTE guarda un extra ligado (Codex r2 #2)', () => {
+describe('D10 · activar la cuenta mientras un GERENTE guarda un extra (Codex r2 #2 y r3 #2)', () => {
   /** Hasta que alguna sesión esté esperando un candado (o 3 s): así sabemos que la edición ya se formó detrás de la conversión. */
   async function hastaQueAlguienEspere() {
     for (let i = 0; i < 30; i++) {
@@ -195,38 +196,70 @@ describe('D10 · activar la cuenta mientras un GERENTE guarda un extra ligado (C
     }
   }
 
-  it('la edición espera a la conversión entera (no se esperan uno al otro) y, si el platillo ya no existe, 404 sin escribir', async () => {
+  it('r3 #2 · cambiar el precio de un extra que se queda NO espera a la activación (que retiene la fila del negocio)', async () => {
+    const g = await grupo(n.venueId, 'Bebidas', { required: false, minSelections: 0 }, [{ name: 'Agua' }, { name: 'Refresco' }])
+    let soltar!: () => void
+    const suelta = new Promise<void>(r => (soltar = r))
+    let candadoTomado!: () => void
+    const tomado = new Promise<void>(r => (candadoTomado = r))
+    // La conversión, como `cleanDemoData`: toma la fila del negocio y tarda (aquí, hasta que la prueba la suelte).
+    const conversion = prisma.$transaction(
+      async tx => {
+        await tx.$queryRaw`SELECT id FROM "Venue" WHERE id = ${n.venueId} FOR UPDATE`
+        candadoTomado()
+        await suelta
+      },
+      { timeout: 20_000 },
+    )
+    try {
+      await tomado
+      const edicion = updateModifier(n.venueId, g.id, idDe(g, 'Agua'), { price: 30, active: true } as any).then(
+        () => 'guardó',
+        (e: any) => e,
+      )
+      const tarde = new Promise(r => setTimeout(() => r('esperó a la activación'), 3_000))
+      expect(await Promise.race([edicion, tarde])).toBe('guardó')
+      expect(Number((await prisma.modifier.findUnique({ where: { id: idDe(g, 'Agua') } }))?.price)).toBe(30)
+    } finally {
+      soltar()
+      await conversion
+    }
+  })
+
+  it('si se cruzan (la conversión borró el platillo y espera el grupo que la edición tiene), nadie se queda colgado ni truena', async () => {
     const plan = jest.spyOn(basePlan, 'venueHasFeatureAccess').mockResolvedValue(true)
     try {
       const g = await grupo(n.venueId, 'Guarniciones', { required: false, minSelections: 0 }, [{ name: 'Papas' }, { name: 'Aros' }])
       const ejemplo = await producto(n.venueId, n.categoryId, 'Papas de ejemplo', true)
 
-      // La conversión, como `cleanDemoData`: primero la fila del negocio; luego (ya borrado el platillo de ejemplo) el grupo.
-      let candadoTomado!: () => void
-      const tomado = new Promise<void>(r => (candadoTomado = r))
+      // La conversión, como `cleanDemoData` (con su mismo reintento): la fila del negocio, borra el platillo de ejemplo y luego,
+      // cuando la edición ya espera ese platillo teniendo el grupo, pide el grupo. Postgres aborta a uno (40P01) y se repite solo.
+      let borrado!: () => void
+      const yaBorro = new Promise<void>(r => (borrado = r))
       let seguir!: () => void
       const puedeSeguir = new Promise<void>(r => (seguir = r))
-      const conversion = prisma.$transaction(
+      const conversion = withDeadlockRetry(
         async tx => {
           await tx.$queryRaw`SELECT id FROM "Venue" WHERE id = ${n.venueId} FOR UPDATE`
-          candadoTomado()
+          await tx.product.deleteMany({ where: { id: ejemplo.id } })
+          borrado()
           await puedeSeguir
-          await tx.product.delete({ where: { id: ejemplo.id } })
-          // NOWAIT: si la edición ya tuviera el grupo, aquí se esperarían uno al otro (falla en vez de colgarse).
-          await tx.$queryRaw`SELECT id FROM "ModifierGroup" WHERE id = ${g.id} FOR UPDATE NOWAIT`
+          await tx.$queryRaw`SELECT id FROM "ModifierGroup" WHERE id = ${g.id} FOR UPDATE`
         },
-        { timeout: 20_000 },
+        { etiqueta: 'prueba-conversion', timeout: 20_000 },
       )
-      await tomado
+      await yaBorro
       const edicion = updateModifier(n.venueId, g.id, idDe(g, 'Papas'), { linkedProductId: ejemplo.id, active: true } as any).then(
         () => 'guardó',
-        (e: any) => e,
+        (e: any) => e?.code ?? String(e),
       )
       await hastaQueAlguienEspere()
       seguir()
 
       await expect(conversion).resolves.toBeUndefined()
-      expect(await edicion).toMatchObject({ statusCode: 404, code: 'MODIFIER_LINK_PRODUCT_NOT_FOUND' })
+      // Si Postgres aborta la edición, al repetirse ya ve el platillo borrado (404); si aborta la conversión, la edición guarda y la
+      // conversión, al repetirse, borra el platillo y suelta el extra. Nunca un 40P01 ni un error de llave foránea.
+      expect(['guardó', 'MODIFIER_LINK_PRODUCT_NOT_FOUND']).toContain(await edicion)
       expect((await prisma.modifier.findUnique({ where: { id: idDe(g, 'Papas') } }))?.linkedProductId).toBeNull()
     } finally {
       plan.mockRestore()

@@ -380,8 +380,9 @@ describe('Extra ligado a un platillo del menú', () => {
 })
 
 // hz:5fad4f26:D10 (Codex r2 #2): el DUEÑO activa la cuenta (la conversión borra el platillo de ejemplo y luego espera el grupo) mientras
-// un GERENTE guarda un extra ligado (tiene el grupo y espera el platillo): se esperaban uno al otro. La edición toma PRIMERO el mismo
-// candado que la conversión (la fila del negocio) y revisa el platillo ya dentro de su transacción.
+// un GERENTE guarda un extra ligado (tiene el grupo y espera el platillo): se esperaban uno al otro y Postgres abortaba uno (40P01).
+// Codex r3 #2: tomar antes la fila del negocio dejaba cualquier edición esperando detrás de la activación (y podía vencer sus 5 s).
+// Ahora no se espera a la activación: el 40P01 se repite solo y el platillo a ligar se vuelve a buscar dentro de la transacción.
 describe('D10 · editar un extra ligado mientras se activa la cuenta', () => {
   const sqlDe = (c: any[]) => (Array.isArray(c[0]) ? (c[0] as string[]).join('?') : String(c[0]))
   const candados = () =>
@@ -411,20 +412,24 @@ describe('D10 · editar un extra ligado mientras se activa la cuenta', () => {
     )
   })
 
-  it('🔴 el candado del negocio va ANTES que el del grupo (el orden de la conversión)', async () => {
-    prismaMock.product.findFirst.mockResolvedValue(papas as any)
+  const interbloqueo = () => Object.assign(new Error('deadlock detected'), { code: '40P01' })
 
-    await updateModifier(
+  it('🔴 r3 #2 · un bloqueo mutuo (40P01) al ligar el extra se repite solo y se guarda, sin esperar a la fila del negocio', async () => {
+    prismaMock.product.findFirst.mockResolvedValue(papas as any)
+    prismaMock.$transaction.mockImplementationOnce(() => Promise.reject(interbloqueo()))
+
+    const guardado = await updateModifier(
       params.venueId,
       params.modifierGroupId,
       params.modifierId,
       parseEdicion({ linkedProductId: PAPAS_ID, active: true }),
     )
 
-    const orden = candados()
-    expect(orden[0]).toMatch(/FROM "Venue" WHERE id = \? FOR KEY SHARE/)
-    expect(orden[1]).toMatch(/FROM "ModifierGroup"/)
-    expect(prismaMock.modifier.update).toHaveBeenCalled()
+    expect(guardado.id).toBe(params.modifierId)
+    expect(prismaMock.$transaction).toHaveBeenCalledTimes(2)
+    expect(prismaMock.modifier.update).toHaveBeenCalledTimes(1)
+    expect(candados().some((q: string) => q.includes('"Venue"'))).toBe(false)
+    expect(candados()[0]).toMatch(/FROM "ModifierGroup"/)
   })
 
   it('🔴 si el platillo ya no existe al tener el candado (la conversión lo borró): 404 en español y no se escribe', async () => {
@@ -436,17 +441,35 @@ describe('D10 · editar un extra ligado mientras se activa la cuenta', () => {
     expect(prismaMock.modifier.update).not.toHaveBeenCalled()
   })
 
-  it('🔴 quitar (archivar) un extra también toma primero el candado del negocio', async () => {
+  it('🔴 r3 #2 · el platillo se vuelve a buscar YA con el grupo tomado (en el reintento, la conversión ya terminó de borrarlo)', async () => {
+    prismaMock.product.findFirst.mockResolvedValue(papas as any)
+
+    await updateModifier(
+      params.venueId,
+      params.modifierGroupId,
+      params.modifierId,
+      parseEdicion({ linkedProductId: PAPAS_ID, active: true }),
+    )
+
+    const candadoDelGrupo = prismaMock.$queryRaw.mock.calls.findIndex((c: any[]) => /FROM "ModifierGroup"/.test(sqlDe(c)))
+    const ordenDelGrupo = prismaMock.$queryRaw.mock.invocationCallOrder[candadoDelGrupo]
+    const relectura = prismaMock.product.findFirst.mock.invocationCallOrder[1]
+    expect(ordenDelGrupo).toBeDefined()
+    expect(relectura).toBeGreaterThan(ordenDelGrupo)
+  })
+
+  it('🔴 r3 #2 · quitar (archivar) un extra también repite solo un bloqueo mutuo, sin esperar a la fila del negocio', async () => {
     prismaMock.modifier.findMany.mockResolvedValue([
       { id: params.modifierId, active: true, maxQuantity: null },
       { id: 'otra', active: true, maxQuantity: null },
     ] as any)
+    prismaMock.$transaction.mockImplementationOnce(() => Promise.reject(interbloqueo()))
 
     await deleteModifier(params.venueId, params.modifierGroupId, params.modifierId)
 
-    const orden = candados()
-    expect(orden[0]).toMatch(/FROM "Venue" WHERE id = \? FOR KEY SHARE/)
-    expect(orden[1]).toMatch(/FROM "ModifierGroup"/)
+    expect(prismaMock.$transaction).toHaveBeenCalledTimes(2)
+    expect(prismaMock.modifier.update).toHaveBeenCalledWith({ where: { id: params.modifierId }, data: { active: false } })
+    expect(candados().some((q: string) => q.includes('"Venue"'))).toBe(false)
   })
 
   it('cambiar sólo el precio de un extra sin platillo no busca ningún platillo', async () => {
