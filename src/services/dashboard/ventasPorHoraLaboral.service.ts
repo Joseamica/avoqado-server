@@ -43,7 +43,8 @@ export function ventanasDeNegocio(
   const zona = zonaDelCalculo(zonaGuardada)
   const fecha = (f: string) => {
     const d = /^\d{4}-\d{2}-\d{2}$/.test(f) ? DateTime.fromISO(f, { zone: zona }) : null
-    if (!d?.isValid) throw new BadRequestError(`Fecha inválida: ${f}. Usa AAAA-MM-DD.`)
+    // Una fecha que no existió en esa zona (Samoa se saltó el 30-dic-2011) Luxon la recorre al día siguiente: es inválida (Codex r3 #2).
+    if (!d?.isValid || d.toISODate() !== f) throw new BadRequestError(`Fecha inválida: ${f}. Usa AAAA-MM-DD.`)
     return d
   }
   const d = fecha(desde)
@@ -85,7 +86,7 @@ function mismaHoraDelReloj(t: DateTime, dias: number): DateTime {
   const m = t.minus({ days: dias })
   if (m.hour === t.hour && m.minute === t.minute) return m
   let x = m.minus({ minutes: m.offset - m.minus({ hours: 3 }).offset }).startOf('minute') // antes del salto
-  while (x.offset !== m.offset) x = x.plus({ minutes: 1 }) // a lo más lo que dura el salto (≤ 60 vueltas)
+  while (x.offset !== m.offset) x = x.plus({ minutes: 1 }) // a lo más los minutos que dura el salto
   return x
 }
 
@@ -93,6 +94,7 @@ function mismaHoraDelReloj(t: DateTime, dias: number): DateTime {
  * Lo cobrado ÷ las horas, al centavo y exacto: en enteros (centavos y milisegundos), con el medio centavo hacia arriba, sin el
  * error del punto flotante (Codex código r1 #3 y r2 #1). Sin horas no hay cifra.
  */
+// ponytail: el resultado vuelve a `number`; exacto hasta ~$90 billones por hora (2^53 centavos). Más allá pierde centavos (Codex r3 #1).
 export function cifraPorHora(cobrado: number, segundos: number): number | null {
   const ms = BigInt(Math.round(segundos * 1000))
   if (ms <= 0n) return null

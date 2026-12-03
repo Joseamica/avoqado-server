@@ -97,6 +97,7 @@ describe('ventanasDeNegocio (hz:117e7d39:D5)', () => {
       { desde: '2026-10-27', hasta: '2026-10-26' },
       { desde: '2024-01-01', hasta: '2025-01-02' },
       { desde: '26-oct', hasta: '2026-10-26' },
+      { desde: '2026-10-26', hasta: '2026-10-32' },
     ]) {
       expect(() => ventanasDeNegocio('2026-11-02', '2026-11-02', MX, t, c)).toThrow(BadRequestError)
     }
@@ -131,5 +132,11 @@ describe('cifraPorHora: lo cobrado ÷ las horas, al centavo exacto (hz:117e7d39:
   it('sin horas no hay cifra (null, no $0); con horas y sin cobros, $0', () => {
     expect(cifraPorHora(500, 0)).toBeNull()
     expect(cifraPorHora(0, 3600)).toBe(0)
+  })
+})
+
+describe('fechas que no existieron (Codex código r3 #2)', () => {
+  it('Samoa se saltó el 30-dic-2011: pedir ese día es 400, no el día siguiente', () => {
+    expect(() => ventanasDeNegocio('2011-12-30', '2011-12-30', 'Pacific/Apia', z('2012-06-01T00:00:00.000Z'))).toThrow(BadRequestError)
   })
 })
