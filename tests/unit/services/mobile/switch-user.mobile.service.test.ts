@@ -127,7 +127,7 @@ describe('switchUserByPin', () => {
     // dueño todavía sirviendo es exactamente el hueco que esta feature venía a cerrar.
     await llamar()
 
-    expect(invalidateSession).toHaveBeenCalledWith(SESION_ACTUAL)
+    expect(invalidateSession).toHaveBeenCalledWith(SESION_ACTUAL, 'switch_user')
   })
 
   it('🔴 CIERRA el socket del anterior — si no, sigue recibiendo avisos en tiempo real como él', async () => {

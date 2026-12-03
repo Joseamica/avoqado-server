@@ -219,10 +219,11 @@ describe('D2 · ingrediente opcional agotado (hz:67ccb3a5:D2)', () => {
     expect(r.limitingIngredient?.rawMaterialId).toBe('rm-pan')
     expect(r.insufficientIngredients?.map(i => i.rawMaterialId)).toEqual(['rm-pan'])
   })
-  it('sólo opcionales: 0, igual que la caja de la TPV (getProductInventoryStatus)', () => {
-    const r = computeInventoryAvailability(producto([aguacate]))
-    expect(r.availableQuantity).toBe(0)
-    expect(r.limitingIngredient).toBeNull()
+  it('sólo opcionales: cuentan todos, como antes de D2 (si no, la TPV decía «No disponible» con insumos de sobra; Codex compat #3)', () => {
+    const conAguacate = { ...aguacate, rawMaterial: { ...aguacate.rawMaterial, currentStock: 4 } }
+    const r = computeInventoryAvailability(producto([conAguacate]))
+    expect(r.availableQuantity).toBe(4)
+    expect(r.limitingIngredient?.rawMaterialId).toBe('rm-aguacate')
     expect(r.insufficientIngredients).toEqual([])
   })
 })
@@ -463,5 +464,26 @@ describe('vale cobrado sin reserva (finalizeAreaTicketPaymentInTransaction)', ()
     conRinde(1)
     await cobrar()
     expect(restado).toEqual(['2400.000'])
+  })
+})
+
+describe('tope de piezas (Codex compat #2)', () => {
+  it('nunca pasa de 999,999,999: ANDROID, WINDOWS y la TPV leen el número como Int y uno mayor tumba el catálogo', () => {
+    const r = computeInventoryAvailability({
+      trackInventory: true,
+      inventoryMethod: 'RECIPE',
+      recipe: {
+        portionYield: 2500,
+        lines: [
+          {
+            quantity: 0.001,
+            unit: 'KILOGRAM',
+            isOptional: false,
+            rawMaterial: { id: 'rm', name: 'Sal', unit: 'KILOGRAM', currentStock: 1000 },
+          },
+        ],
+      },
+    })
+    expect(r.availableQuantity).toBe(999_999_999)
   })
 })

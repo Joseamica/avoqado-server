@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-03T02:01:54.233Z",
-  "approvedHash": "678682a5dd109ed3c1c98d29f39a7cc6fd8f1ce6b2d0ed25848c1faa52d085ea",
+  "approvedAt": "2026-12-03T07:53:27.638Z",
+  "approvedHash": "1781fcdbfee31f36007bb808232652d4c5ce97c3cc68354151a2db9b59f83143",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -576,7 +576,7 @@
       ]
     },
     "dashboard/configuracion/conectar-avoqado-con-claude-o-chatgpt": {
-      "sha256": "b3227e52b793fd8c4e153f49096790ba5fd6e2090f8c301c4766dac7c573630b",
+      "sha256": "ceeaa56c80879b439be089e536ccdebbe4856a2836acd378556f67a8b5b79ef6",
       "requiredPermissions": []
     },
     "dashboard/configuracion/configurar-datos-local": {
@@ -788,7 +788,7 @@
       ]
     },
     "dashboard/menu/configurar-menu-avanzado": {
-      "sha256": "0b3da72f5359934c70f377eb1e8bf810602966cdd8f74571bae6d1ecaf026efd",
+      "sha256": "431c22b7af03fec5b212dd5257c015f05858b1ca4d93b1c06e5dd227ee20b101",
       "requiredPermissions": [
         "menu:update"
       ]
@@ -903,7 +903,7 @@
       ]
     },
     "dashboard/reportes/comparar-inicio-y-resumen-de-ventas": {
-      "sha256": "9766a98c3a5632dabc059f71d8947d4a9e09c2f830ad7eabed3112cbd99cb7fe",
+      "sha256": "5a88bcf678dbf6f29a80dd2f9f0afb4d66acc236b4d693d8ab4b5245e36f8e0f",
       "requiredPermissions": [
         "home:read",
         "analytics:read",
@@ -919,7 +919,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reportes/revisar-reportes-avanzados": {
-      "sha256": "acc6a3f582feb20c82f286bade4343e2a3a099373976fc1ea8ce782bad192f8a",
+      "sha256": "eac2484143bc000de1ee5949f2457298339dc847b9d4cfdc6185b2fc932657e1",
       "requiredPermissions": [
         "reports:read"
       ]
@@ -931,7 +931,7 @@
       ]
     },
     "dashboard/reportes/ver-analitica": {
-      "sha256": "321a348cf5c0232655897b34186ad71300e6dcbf7d6e7da16f3037e7a67391c3",
+      "sha256": "553e9ecedee6c81f4af88790590a1904edcc37db705cc24dd073f47ca3820a4d",
       "requiredPermissions": [
         "reports:read"
       ]
@@ -1073,7 +1073,7 @@
       ]
     },
     "dashboard/ventas/gestionar-cobros-avanzados": {
-      "sha256": "e48ef5866353a37f7da007541dee043af256d553c8713af38fc335cbf656da36",
+      "sha256": "518d088bbb83de7b4734524fea35b1354c963072571d9fde5ead0b5682e2e0a4",
       "requiredPermissions": [
         "payments:routing-read"
       ]
@@ -1123,7 +1123,7 @@
       ]
     },
     "dashboard/ventas/ver-pedidos": {
-      "sha256": "3676c14a43acb1ddc91fcba04cc133646bc0e1d8f8e3af4a901773ac33ac22d4",
+      "sha256": "24fb8e2cf24a4c514a7f7c95c75ebe3ca3e0ac5754fe3c50df096ec16ad37cae",
       "requiredPermissions": [
         "orders:read"
       ]

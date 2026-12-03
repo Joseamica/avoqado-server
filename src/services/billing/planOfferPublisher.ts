@@ -34,6 +34,7 @@ import {
   ofertaDeRespaldo,
   ofertaPorId,
   ofertaVigente,
+  problemaDeRetiradas,
   ranurasQueCambian,
   tomarCandadoDeLaOferta,
   type Periodicidad,
@@ -361,7 +362,12 @@ export async function reintentarPublicacion(versionId: string, staffId: string):
       if (!(await planesEditablesPrendidos({ sinCache: true, db: tx }))) throw apagado()
       const puntero = await tx.planOfferPointer.findUnique({ where: { id: PUNTERO_ID }, select: { pendingVersionId: true } })
       if (puntero?.pendingVersionId !== versionId) throw desfasada({ versionId })
-      await leerPendiente(tx, versionId)
+      const { definition } = await leerPendiente(tx, versionId)
+      // Se creó antes de que se retirara de la venta una función que trae ella o la vigente: publicarla cambiaría lo que se vende
+      // (founder, «A»: mientras la vigente traiga una retirada no sale nada).
+      const vigente = await ofertaVigente(tx)
+      const retirada = problemaDeRetiradas(vigente.definition, 'vigente') ?? problemaDeRetiradas(definition, 'pendiente')
+      if (retirada) throw new BadRequestError(retirada.message, 'PLAN_OFFER_INVALID', { issues: [retirada] })
     })
   } catch (error) {
     const hecho = await yaPublicada(versionId, error)
