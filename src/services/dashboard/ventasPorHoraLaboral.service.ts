@@ -1,0 +1,141 @@
+/**
+ * «Ventas por hora laboral» como Toast (hz:117e7d39:D5): lo cobrado ÷ las horas registradas en el checador, las dos en la MISMA
+ * ventana, el día de negocio de 4:00 a. m. a 4:00 a. m. del día siguiente (el corte fijo de la caja).
+ *
+ * - Lo cobrado es la regla de «Total ventas» de la misma pantalla (`getBasicMetricsData`): cobros por su hora real, sin propina.
+ *   Así un día cerrado no se mueve si una cuenta abierta antes del corte se cobra después (va al día del cobro).
+ * - Las horas salen al segundo de las checadas (nunca del total redondeado), recortadas a la ventana y a 24 h por checada, sin
+ *   rechazadas y sin descansos; lo encimado de una misma persona cuenta una vez. Una checada abierta cuenta hasta «ahora».
+ * - La división la hace quien pinta la tarjeta, con los segundos exactos.
+ *
+ * Diseño (workspace): docs/audit/2026-12-02-graficas-home-en-ceros/d5-ventas-por-hora/diseno.md.
+ */
+import { Prisma } from '@prisma/client'
+import { DateTime } from 'luxon'
+import { BadRequestError, NotFoundError } from '../../errors/AppError'
+import prisma from '../../utils/prismaClient'
+import { zonaDelCalculo } from '../../utils/sanitizeTimezone'
+import { utcTs } from '../../utils/sqlDates'
+import { BUSINESS_DAY_START_HOUR } from '../shared/cashDrawerAutoClose'
+import { getBasicMetricsData } from './generalStats.dashboard.service'
+
+const MAX_DIAS = 366
+
+/** Una ventana de negocio `[inicio, fin)`; `fin` nunca pasa de «ahora». */
+export interface Ventana {
+  inicio: Date
+  fin: Date
+  enCurso: boolean
+}
+
+/**
+ * Las ventanas de los días de negocio `desde`…`hasta` (AAAA-MM-DD, del negocio) y del periodo anterior del mismo número de días.
+ * Cada corte es a las 4:00 locales de SU fecha (en Tijuana hay días de 23 y 25 h). Si el actual va a la mitad, el anterior se
+ * corta a la misma hora del reloj (como «Comparar con» del Resumen de ventas). Un periodo que todavía no empieza no tiene anterior.
+ */
+export function ventanasDeNegocio(
+  desde: string,
+  hasta: string,
+  zonaGuardada: string | null | undefined,
+  ahora: Date,
+): { actual: Ventana | { noEmpieza: true; inicio: Date }; anterior: Ventana | null } {
+  const zona = zonaDelCalculo(zonaGuardada)
+  const fecha = (f: string) => {
+    const d = /^\d{4}-\d{2}-\d{2}$/.test(f) ? DateTime.fromISO(f, { zone: zona }) : null
+    if (!d?.isValid) throw new BadRequestError(`Fecha inválida: ${f}. Usa AAAA-MM-DD.`)
+    return d
+  }
+  const d = fecha(desde)
+  const h = fecha(hasta)
+  const dias = Math.round(h.diff(d, 'days').days) + 1
+  if (dias < 1) throw new BadRequestError('La fecha final es anterior a la inicial.')
+  if (dias > MAX_DIAS) throw new BadRequestError(`El periodo no puede pasar de ${MAX_DIAS} días.`)
+
+  const corte = (x: DateTime) => x.set({ hour: BUSINESS_DAY_START_HOUR, minute: 0, second: 0, millisecond: 0 })
+  const inicio = corte(d)
+  const finCompleto = corte(h.plus({ days: 1 }))
+  const t = DateTime.fromJSDate(ahora).setZone(zona)
+  if (inicio > t) return { actual: { noEmpieza: true, inicio: inicio.toJSDate() }, anterior: null }
+
+  const enCurso = finCompleto > t
+  const finAnterior = enCurso ? DateTime.min(t.minus({ days: dias }), inicio) : inicio
+  return {
+    actual: { inicio: inicio.toJSDate(), fin: (enCurso ? t : finCompleto).toJSDate(), enCurso },
+    anterior: { inicio: inicio.minus({ days: dias }).toJSDate(), fin: finAnterior.toJSDate(), enCurso: false },
+  }
+}
+
+/** Lo cobrado en `[inicio, fin)`: la suma de «Total ventas». Su filtro incluye el fin (`<=`), por eso se le pide `fin − 1 ms`. */
+async function cobrado(venueId: string, inicio: Date, fin: Date) {
+  const r = await getBasicMetricsData(venueId, {
+    fromDate: inicio.toISOString(),
+    toDate: new Date(fin.getTime() - 1).toISOString(),
+    responseMode: 'aggregated-v1',
+  })
+  return { cobrado: r.summary.totalAmount, ...(r.legacyUnavailable ? { legacyUnavailable: true as const } : {}) }
+}
+
+/**
+ * Segundos registrados en el checador dentro de `[inicio, hasta)` en UNA consulta agregada (nada de filas a Node), con los
+ * índices `time_entries(venueId, clockInTime)` y `time_entry_breaks(timeEntryId)`.
+ * Tramo de cada checada: `[max(entrada, inicio), min(salida ?? hasta, hasta, entrada + 24 h))`. Por persona: unión de tramos menos
+ * unión de descansos (cada descanso recortado a su tramo; uno abierto, hasta el fin del tramo). «Por revisar»: checadas que aportan
+ * horas o entraron en la ventana y son salida olvidada o de más de 24 h, más cada persona con checadas encimadas.
+ */
+export function sqlHorasRegistradas(venueId: string, inicio: Date, hasta: Date, ahora: Date): Prisma.Sql {
+  return Prisma.sql`
+    WITH e AS (
+      SELECT t."id", t."staffId", t."salidaOlvidada", t."clockInTime" >= ${utcTs(inicio)} AS entro,
+             GREATEST(t."clockInTime", ${utcTs(inicio)}) AS ini,
+             LEAST(COALESCE(t."clockOutTime", ${utcTs(hasta)}), ${utcTs(hasta)}, t."clockInTime" + INTERVAL '24 hours') AS fin,
+             (COALESCE(t."clockOutTime", ${utcTs(ahora)}) - t."clockInTime") > INTERVAL '24 hours' AS largo
+      FROM "time_entries" t
+      WHERE t."venueId" = ${venueId} AND t."validationStatus" <> 'REJECTED'
+        AND t."clockInTime" >= ${utcTs(inicio)} - INTERVAL '24 hours' AND t."clockInTime" < ${utcTs(hasta)}
+    ),
+    i AS (
+      SELECT x.*, MAX(x.f) OVER (PARTITION BY x."staffId", x.signo ORDER BY x.s, x.f
+                                 ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS hasta_antes
+      FROM (
+        SELECT "staffId", 1 AS signo, ini AS s, fin AS f FROM e WHERE fin > ini
+        UNION ALL
+        SELECT e."staffId", -1, GREATEST(b."startTime", e.ini), LEAST(COALESCE(b."endTime", e.fin), e.fin)
+        FROM e JOIN "time_entry_breaks" b ON b."timeEntryId" = e."id"
+        WHERE e.fin > e.ini AND LEAST(COALESCE(b."endTime", e.fin), e.fin) > GREATEST(b."startTime", e.ini)
+      ) x
+    )
+    SELECT
+      (SELECT COALESCE(SUM(signo * GREATEST(0, EXTRACT(EPOCH FROM (f - GREATEST(s, COALESCE(hasta_antes, s)))))), 0) FROM i)::float8 AS segundos,
+      (SELECT COUNT(*) FROM e WHERE fin > ini)::int AS checadas,
+      ((SELECT COUNT(*) FROM e WHERE ("salidaOlvidada" OR largo) AND (fin > ini OR entro))
+        + (SELECT COUNT(*) FROM (SELECT 1 FROM i WHERE signo = 1 GROUP BY "staffId"
+             HAVING SUM(EXTRACT(EPOCH FROM (f - s))) > SUM(GREATEST(0, EXTRACT(EPOCH FROM (f - GREATEST(s, COALESCE(hasta_antes, s)))))) + 1) y))::int AS "porRevisar"
+  `
+}
+
+async function horasRegistradas(venueId: string, inicio: Date, hasta: Date, ahora: Date) {
+  const [r] = await prisma.$queryRaw<Array<{ segundos: number; checadas: number; porRevisar: number }>>(
+    sqlHorasRegistradas(venueId, inicio, hasta, ahora),
+  )
+  return { segundos: Number(r.segundos), checadas: r.checadas, porRevisar: r.porRevisar }
+}
+
+/**
+ * Lo que pinta la tarjeta: el periodo y su anterior, cada uno con lo cobrado, los segundos, las checadas y las «por revisar».
+ * `checadorApagado` es el interruptor de HOY (no hay historia del interruptor). Sin permiso de Asistencia no se llama.
+ */
+export async function getVentasPorHoraLaboral(venueId: string, desde: string, hasta: string, ahora: Date = new Date()) {
+  const venue = await prisma.venue.findUnique({
+    where: { id: venueId },
+    select: { timezone: true, settings: { select: { attendanceEnabled: true } } },
+  })
+  if (!venue) throw new NotFoundError(`Venue with ID ${venueId} not found`)
+  const { actual, anterior } = ventanasDeNegocio(desde, hasta, venue.timezone, ahora)
+
+  const leer = async (v: Ventana) => {
+    const [c, h] = await Promise.all([cobrado(venueId, v.inicio, v.fin), horasRegistradas(venueId, v.inicio, v.fin, ahora)])
+    return { ...v, ...c, ...h }
+  }
+  const [a, b] = await Promise.all(['noEmpieza' in actual ? actual : leer(actual), anterior ? leer(anterior) : null])
+  return { checadorApagado: venue.settings?.attendanceEnabled === false, actual: a, anterior: b }
+}

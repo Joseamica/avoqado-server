@@ -12,6 +12,11 @@ export const BasicMetricsQuerySchema = GeneralStatsQuerySchema.extend({
   responseMode: z.enum(['aggregated-v1']).optional(),
 })
 
+// «Ventas por hora laboral» (hz:117e7d39:D5): fechas de negocio del periodo (el día va de 4:00 a. m. a 4:00 a. m.).
+const fechaDeNegocio = (campo: string) =>
+  z.string({ required_error: `Falta la fecha «${campo}»` }).regex(/^\d{4}-\d{2}-\d{2}$/, `La fecha «${campo}» debe ser AAAA-MM-DD`)
+export const VentasPorHoraLaboralQuerySchema = z.object({ desde: fechaDeNegocio('desde'), hasta: fechaDeNegocio('hasta') })
+
 export const BasicMetricsDetailsQuerySchema = GeneralStatsQuerySchema.pick({ fromDate: true, toDate: true }).extend({
   kind: z.enum(['payments', 'reviews']),
   cursor: z.string().min(1).optional(),

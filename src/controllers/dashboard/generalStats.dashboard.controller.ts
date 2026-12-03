@@ -1,5 +1,6 @@
 import { NextFunction, Request, Response } from 'express'
 import * as generalStatsService from '../../services/dashboard/generalStats.dashboard.service'
+import * as ventasPorHoraLaboralService from '../../services/dashboard/ventasPorHoraLaboral.service'
 import { tienePermisoEnVenue } from '../../middlewares/permissionFlag.middleware'
 import { BasicMetricsDetailsQuery, BasicMetricsQuery, GeneralStatsQuery } from '../../schemas/dashboard/generalStats.schema'
 import { ForbiddenError } from '../../errors/AppError'
@@ -122,6 +123,28 @@ export async function getExtendedMetrics(
     const metricsData = await generalStatsService.getExtendedMetrics(venueId, metricType, filters, { conReservas })
 
     res.status(200).json(metricsData)
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
+ * «Ventas por hora laboral» (hz:117e7d39:D5): lo cobrado y las horas del checador en el día de negocio.
+ * Las horas son de Asistencia: sin `attendance:read` se contesta `{ sinPermiso }` SIN consultar nada (la tarjeta pinta «—»).
+ * Ruta: GET /api/v1/dashboard/venues/:venueId/ventas-por-hora-laboral?desde=AAAA-MM-DD&hasta=AAAA-MM-DD
+ */
+export async function getVentasPorHoraLaboral(
+  req: Request<{ venueId: string }, {}, {}, { desde: string; hasta: string }>,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    if (!(await tienePermisoEnVenue(req, 'attendance:read'))) {
+      res.status(200).json({ sinPermiso: 'attendance:read' })
+      return
+    }
+    const { desde, hasta } = req.query
+    res.status(200).json(await ventasPorHoraLaboralService.getVentasPorHoraLaboral(req.params.venueId, desde, hasta))
   } catch (error) {
     next(error)
   }

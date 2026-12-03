@@ -1,0 +1,69 @@
+/**
+ * «Ventas por hora laboral» (hz:117e7d39:D5): la ventana del día de negocio (4:00 a. m. a 4:00 a. m. del día siguiente) y el
+ * periodo anterior. Función pura: no toca la base.
+ */
+import { BadRequestError } from '@/errors/AppError'
+import { ventanasDeNegocio } from '@/services/dashboard/ventasPorHoraLaboral.service'
+
+const MX = 'America/Mexico_City'
+const z = (iso: string) => new Date(iso)
+const horas = (v: { inicio: Date; fin: Date }) => (v.fin.getTime() - v.inicio.getTime()) / 3_600_000
+
+describe('ventanasDeNegocio (hz:117e7d39:D5)', () => {
+  it('un día que ya terminó: de las 4:00 a las 4:00 del día siguiente; el anterior, el día de antes', () => {
+    // mar 3-nov-2026, 10:00 a. m. en la Ciudad de México.
+    const r = ventanasDeNegocio('2026-11-02', '2026-11-02', MX, z('2026-11-03T16:00:00.000Z'))
+    expect(r.actual).toEqual({ inicio: z('2026-11-02T10:00:00.000Z'), fin: z('2026-11-03T10:00:00.000Z'), enCurso: false })
+    expect(r.anterior).toEqual({ inicio: z('2026-11-01T10:00:00.000Z'), fin: z('2026-11-02T10:00:00.000Z'), enCurso: false })
+  })
+
+  it('a las 2:00 a. m. todavía corre el día de negocio de ayer: termina «ahora» y el anterior se corta a la misma hora', () => {
+    // mar 3-nov-2026, 2:00 a. m.: el lunes 2 sigue en curso.
+    const r = ventanasDeNegocio('2026-11-02', '2026-11-02', MX, z('2026-11-03T08:00:00.000Z'))
+    expect(r.actual).toEqual({ inicio: z('2026-11-02T10:00:00.000Z'), fin: z('2026-11-03T08:00:00.000Z'), enCurso: true })
+    // dom 1-nov 4:00 a. m. a lun 2-nov 2:00 a. m.
+    expect(r.anterior).toEqual({ inicio: z('2026-11-01T10:00:00.000Z'), fin: z('2026-11-02T08:00:00.000Z'), enCurso: false })
+  })
+
+  it('un día que todavía no empieza (la fecha de hoy a las 2:00 a. m.) lo dice y no tiene anterior', () => {
+    const r = ventanasDeNegocio('2026-11-03', '2026-11-03', MX, z('2026-11-03T08:00:00.000Z'))
+    expect(r.actual).toEqual({ noEmpieza: true, inicio: z('2026-11-03T10:00:00.000Z') })
+    expect(r.anterior).toBeNull()
+  })
+
+  it('7 días en curso: el anterior son los 7 de antes, cortados a la misma hora del reloj', () => {
+    // lun 2-nov-2026, 3:00 p. m.
+    const r = ventanasDeNegocio('2026-10-27', '2026-11-02', MX, z('2026-11-02T21:00:00.000Z'))
+    expect(r.actual).toEqual({ inicio: z('2026-10-27T10:00:00.000Z'), fin: z('2026-11-02T21:00:00.000Z'), enCurso: true })
+    expect(r.anterior).toEqual({ inicio: z('2026-10-20T10:00:00.000Z'), fin: z('2026-10-26T21:00:00.000Z'), enCurso: false })
+  })
+
+  it('Tijuana: el día del cambio de horario dura 23 h en marzo y 25 h en noviembre (4:00 locales de cada fecha)', () => {
+    const lejos = z('2027-01-01T00:00:00.000Z')
+    const marzo = ventanasDeNegocio('2026-03-07', '2026-03-07', 'America/Tijuana', lejos).actual
+    const noviembre = ventanasDeNegocio('2026-10-31', '2026-10-31', 'America/Tijuana', lejos).actual
+    expect(marzo).toEqual({ inicio: z('2026-03-07T12:00:00.000Z'), fin: z('2026-03-08T11:00:00.000Z'), enCurso: false })
+    expect(horas(marzo as { inicio: Date; fin: Date })).toBe(23)
+    expect(noviembre).toEqual({ inicio: z('2026-10-31T11:00:00.000Z'), fin: z('2026-11-01T12:00:00.000Z'), enCurso: false })
+    expect(horas(noviembre as { inicio: Date; fin: Date })).toBe(25)
+  })
+
+  it('una zona guardada inválida («GMT-6») se calcula con la de fábrica, sin tumbar la tarjeta', () => {
+    const ahora = z('2026-11-03T16:00:00.000Z')
+    expect(ventanasDeNegocio('2026-11-02', '2026-11-02', 'GMT-6', ahora)).toEqual(ventanasDeNegocio('2026-11-02', '2026-11-02', MX, ahora))
+    expect(ventanasDeNegocio('2026-11-02', '2026-11-02', null, ahora)).toEqual(ventanasDeNegocio('2026-11-02', '2026-11-02', MX, ahora))
+  })
+
+  it('366 días se aceptan; fechas inválidas, al revés o de más de 366 días son 400', () => {
+    const ahora = z('2027-06-01T00:00:00.000Z')
+    expect(() => ventanasDeNegocio('2025-01-01', '2026-01-01', MX, ahora)).not.toThrow()
+    for (const [desde, hasta] of [
+      ['2026-02-30', '2026-03-01'],
+      ['2026-11-02', 'mañana'],
+      ['2026-11-05', '2026-11-02'],
+      ['2025-01-01', '2026-01-02'],
+    ]) {
+      expect(() => ventanasDeNegocio(desde, hasta, MX, ahora)).toThrow(BadRequestError)
+    }
+  })
+})

@@ -200,7 +200,12 @@ import {
   updateAccountSchema,
 } from '../schemas/dashboard/auth.schema'
 import { enhancedCreateVenueSchema } from '../schemas/dashboard/cost-management.schema'
-import { BasicMetricsDetailsQuerySchema, BasicMetricsQuerySchema, GeneralStatsQuerySchema } from '../schemas/dashboard/generalStats.schema'
+import {
+  BasicMetricsDetailsQuerySchema,
+  BasicMetricsQuerySchema,
+  GeneralStatsQuerySchema,
+  VentasPorHoraLaboralQuerySchema,
+} from '../schemas/dashboard/generalStats.schema'
 import {
   // Assignment schemas
   AssignCategoryToMenuSchema,
@@ -7039,6 +7044,58 @@ router.get(
   checkPermission('analytics:read'),
   validateRequest(z.object({ query: GeneralStatsQuerySchema })),
   generalStatsController.getExtendedMetrics,
+)
+
+/**
+ * @openapi
+ * /api/v1/dashboard/venues/{venueId}/ventas-por-hora-laboral:
+ *   get:
+ *     tags: [Dashboard Analytics]
+ *     summary: Ventas por hora laboral (lo cobrado ÷ horas del checador) en días de negocio
+ *     description: |
+ *       Lo cobrado (la regla de «Total ventas»: cobros por su hora real, sin propina) y los segundos registrados en el checador,
+ *       los dos en la MISMA ventana: los días de negocio `desde`…`hasta`, de 4:00 a. m. a 4:00 a. m. del día siguiente en la zona
+ *       del negocio. Trae también el periodo anterior del mismo número de días (cortado a la misma hora si el actual va a la
+ *       mitad). La división la hace el cliente. Sin `attendance:read` contesta `{ sinPermiso: 'attendance:read' }` sin consultar.
+ *     parameters:
+ *       - { in: path, name: venueId, required: true, schema: { type: string } }
+ *       - { in: query, name: desde, required: true, schema: { type: string, format: date }, description: Primer día de negocio }
+ *       - { in: query, name: hasta, required: true, schema: { type: string, format: date }, description: Último día de negocio (máximo 366 días) }
+ *     responses:
+ *       200:
+ *         description: 'Los dos periodos, o { sinPermiso }'
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 sinPermiso: { type: string, example: 'attendance:read' }
+ *                 checadorApagado: { type: boolean, description: El checador está apagado hoy }
+ *                 actual:
+ *                   type: object
+ *                   description: 'El periodo pedido, o { noEmpieza: true, inicio } si su primer día de negocio todavía no empieza'
+ *                   properties:
+ *                     inicio: { type: string, format: date-time }
+ *                     fin: { type: string, format: date-time, description: Exclusivo; nunca después de ahora }
+ *                     enCurso: { type: boolean }
+ *                     cobrado: { type: number, description: Pesos }
+ *                     segundos: { type: number, description: Segundos registrados en el checador dentro de la ventana }
+ *                     checadas: { type: integer }
+ *                     porRevisar: { type: integer, description: 'Salidas olvidadas, turnos de más de 24 h y personas con checadas encimadas' }
+ *                     noEmpieza: { type: boolean }
+ *                     legacyUnavailable: { type: boolean, description: Lo cobrado puede estar incompleto }
+ *                 anterior: { type: object, nullable: true, description: 'Misma forma que actual; null si el actual no empieza' }
+ *       400: { description: 'Fechas inválidas, al revés o de más de 366 días' }
+ *       401: { $ref: '#/components/responses/UnauthorizedError' }
+ *       403: { $ref: '#/components/responses/ForbiddenError' }
+ *       404: { description: Venue not found }
+ */
+router.get(
+  '/venues/:venueId/ventas-por-hora-laboral',
+  authenticateTokenMiddleware,
+  checkPermission('analytics:read'),
+  validateRequest(z.object({ query: VentasPorHoraLaboralQuerySchema })),
+  generalStatsController.getVentasPorHoraLaboral,
 )
 
 // ==========================================
