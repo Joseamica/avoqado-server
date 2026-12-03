@@ -1164,7 +1164,7 @@ describe('H8 · la tienda con muchos premios pendientes', () => {
 
     expect(premiosEnLaCuentaEnTx).toHaveBeenCalledTimes(1)
     expect((premiosEnLaCuentaEnTx as jest.Mock).mock.calls[0][3]).toEqual(premios.map(p => p.id))
-    const lectura = prismaMock.stampReward.findMany.mock.calls.find(c => (c[0] as any)?.select?.rewardLabel)![0] as any
+    const lectura = prismaMock.stampReward.findMany.mock.calls.find((c: any[]) => (c[0] as any)?.select?.rewardLabel)![0] as any
     expect(lectura).toMatchObject({ take: 100, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] })
   })
 })
