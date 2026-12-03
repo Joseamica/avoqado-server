@@ -20,6 +20,7 @@ import { MINDFORM_NEW_VENUE_ID, forEachLegacyPaymentPage, getLegacyPayments } fr
 import { WHERE_ORDEN_SIN_TARJETAS, sqlOrdenSinTarjetas } from '../giftCards/giftCardMarks'
 import { dondeHoraRealEntre, sqlHoraReal, sqlRangoHoraRealSql } from '../shared/horaRealDelAparato'
 import { getSalesSummary } from './sales-summary.dashboard.service'
+import { getIndicadoresDelTablero } from './indicadoresDelTablero.service'
 import { zonaDelCalculo } from '../../utils/sanitizeTimezone'
 
 /**
@@ -999,7 +1000,13 @@ export async function getChartData(venueId: string, chartType: string, filters: 
 /**
  * Get extended metrics data based on metric type
  */
-export async function getExtendedMetrics(venueId: string, metricType: string, filters: GeneralStatsQuery = {}) {
+export async function getExtendedMetrics(
+  venueId: string,
+  metricType: string,
+  filters: GeneralStatsQuery = {},
+  /** Permisos de quien pregunta que deciden qué indicadores se le dan (los resuelve el controlador; sin decirlo, nada). */
+  opciones: { conReservas?: boolean } = {},
+) {
   // Validate venue exists
   const venue = await prisma.venue.findUnique({
     where: { id: venueId },
@@ -1040,6 +1047,11 @@ export async function getExtendedMetrics(venueId: string, metricType: string, fi
 
     case 'product-analytics':
       return { productProfitability: await generateProductProfitability(venueId, fromDate, toDate) }
+
+    // Las tarjetas de «Gráficas (Home)» que nadie mandaba y salían en 0 (tablero hz:117e7d39:D1).
+    case 'indicadores':
+      if (fromDate > toDate) throw new BadRequestError('La fecha inicial debe ser anterior a la final')
+      return await getIndicadoresDelTablero(venueId, fromDate, toDate, { conReservas: opciones.conReservas === true })
 
     default:
       throw new NotFoundError(`Metric type '${metricType}' not found`)
