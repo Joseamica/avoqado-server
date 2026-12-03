@@ -57,13 +57,11 @@ export async function detectarPagadaAparte(venueId: string, detectedBy = 'detect
 
   const hallados = new Set<string>()
   const encimadas = new Set<string>()
-  const desconocidas = new Set<string>()
+  // Una suscripción que no sabemos representar ya es un conflicto UNKNOWN_PRODUCT: no se le encima otro ni se cierra el suyo (haya o
+  // no un plan cobrando ahora).
+  const desconocidas = new Set(vivas.filter(v => v.proyecciones.some(p => p.tipo === 'DESCONOCIDO')).map(v => v.subscriptionId))
   for (const v of planes.length ? vivas : []) {
-    // Una suscripción que no sabemos representar ya es un conflicto UNKNOWN_PRODUCT: no se le encima otro.
-    if (v.proyecciones.some(p => p.tipo === 'DESCONOCIDO')) {
-      desconocidas.add(v.subscriptionId)
-      continue
-    }
+    if (desconocidas.has(v.subscriptionId)) continue
     // La suelta que ya tiene fin programado, o que no cobra, deja de cobrar sola: no hay nada que quitar.
     if (!cobra(v.subscriptionId) || detalle[v.subscriptionId]?.terminaEn) continue
     const aparte = v.proyecciones.flatMap(p => (p.tipo === 'FUNCION' ? [p.featureCode] : p.tipo === 'PAQUETE' ? p.featureCodes : []))

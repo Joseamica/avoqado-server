@@ -331,6 +331,20 @@ describe('detectarPagadaAparte', () => {
       expect(conflictos.get('sub_cfdi')).toMatchObject({ status: 'RESOLVED', resolution: 'ENTREGADA' })
     })
 
+    it('re-revisión: con ningún plan cobrando, la suelta de un conflicto abierto que quedó DESCONOCIDO se queda para una persona', async () => {
+      pendiente()
+      negocio({
+        filas: [filaDePlan('PLAN_PRO', { stripe: 'sub_pro', entrada: 2 })],
+        vivas: [viva('sub_pro', plan('PRO')), viva('sub_cfdi', { tipo: 'DESCONOCIDO', productId: 'prod_x' })],
+        repartos: CON_V3,
+        estados: { sub_pro: { status: 'trialing' } },
+      })
+
+      await detectarPagadaAparte('v1')
+
+      expect(conflictos.get('sub_cfdi')).toMatchObject({ status: 'PENDING', resolution: null })
+    })
+
     it('no toca conflictos de otra clase ni de otro negocio', async () => {
       conflictos.set('sub_x', { venueId: 'v1', subscriptionId: 'sub_x', kind: 'UNKNOWN_PRODUCT', status: 'PENDING', resolution: null })
       conflictos.set('sub_y', { venueId: 'v2', subscriptionId: 'sub_y', kind: 'DUPLICATE_FEATURE', status: 'PENDING', resolution: null })
