@@ -235,8 +235,17 @@ describe('Ventas por hora laboral · horas del checador (hz:117e7d39:D5)', () =>
   it('9b · checador apagado: lo dice (la tarjeta pinta «—»)', async () => {
     const apagado = await negocio({ checadorApagado: true })
     const prendido = await negocio()
-    expect((await dia(apagado, '2026-11-02', L('2026-11-03T10:00'))).checadorApagado).toBe(true)
-    expect((await dia(prendido, '2026-11-02', L('2026-11-03T10:00'))).checadorApagado).toBe(false)
+    for (const v of [apagado, prendido]) {
+      await checada(v, await persona(), L('2026-11-02T09:00'), L('2026-11-02T10:00'))
+      await cobro(v, L('2026-11-02T09:30'), 100)
+    }
+    const a = await dia(apagado, '2026-11-02', L('2026-11-03T10:00'))
+    const p = await dia(prendido, '2026-11-02', L('2026-11-03T10:00'))
+    expect(a.checadorApagado).toBe(true)
+    expect(p.checadorApagado).toBe(false)
+    // Con el checador apagado no hay cifra aunque haya horas viejas (Codex código r1 #1); prendido, $100 ÷ 1 h.
+    expect(a.actual).toMatchObject({ cobrado: 100, segundos: 3600, ventasPorHora: null })
+    expect(p.actual).toMatchObject({ cobrado: 100, segundos: 3600, ventasPorHora: 100 })
   })
 
   it('un día que no empieza no consulta nada y lo dice', async () => {
@@ -313,7 +322,7 @@ describe('Ventas por hora laboral · la ruta (hz:117e7d39:D5)', () => {
       .query({ desde: '2026-11-02', hasta: '2026-11-02' })
       .set('Authorization', `Bearer ${token(dueño, 'OWNER')}`)
     expect(res.status).toBe(200)
-    expect(res.body).toMatchObject({ checadorApagado: false, actual: { cobrado: 250, segundos: 3600, enCurso: false } })
+    expect(res.body).toMatchObject({ checadorApagado: false, actual: { cobrado: 250, segundos: 3600, enCurso: false, ventasPorHora: 250 } })
     expect(res.body.actual.inicio).toBe('2026-11-02T10:00:00.000Z')
   })
 

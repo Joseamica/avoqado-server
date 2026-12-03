@@ -6,7 +6,7 @@
  *   Así un día cerrado no se mueve si una cuenta abierta antes del corte se cobra después (va al día del cobro).
  * - Las horas salen al segundo de las checadas (nunca del total redondeado), recortadas a la ventana y a 24 h por checada, sin
  *   rechazadas y sin descansos; lo encimado de una misma persona cuenta una vez. Una checada abierta cuenta hasta «ahora».
- * - La división la hace quien pinta la tarjeta, con los segundos exactos.
+ * - La cifra (cobrado ÷ horas) la calcula aquí `cifraPorHora`, al centavo exacto, para la web y el MCP por igual.
  *
  * Diseño (workspace): docs/audit/2026-12-02-graficas-home-en-ceros/d5-ventas-por-hora/diseno.md.
  */
@@ -58,14 +58,36 @@ export function ventanasDeNegocio(
   if (inicio > t) return { actual: { noEmpieza: true, inicio: inicio.toJSDate() }, anterior: null }
 
   const enCurso = finCompleto > t
-  // La misma hora del reloj en el periodo anterior. Si no existió (el salto de marzo en Tijuana), Luxon la recorre una hora
-  // adelante: se corta en el salto (Codex código r1 #2).
-  const mismaHora = t.minus({ days: dias })
-  const finAnterior = enCurso ? DateTime.min(mismaHora.hour === t.hour ? mismaHora : mismaHora.startOf('hour'), inicio) : inicio
+  const finAnterior = enCurso ? DateTime.min(mismaHoraDelReloj(t, dias), inicio) : inicio
   return {
     actual: { inicio: inicio.toJSDate(), fin: (enCurso ? t : finCompleto).toJSDate(), enCurso },
     anterior: { inicio: inicio.minus({ days: dias }).toJSDate(), fin: finAnterior.toJSDate(), enCurso: false },
   }
+}
+
+/**
+ * La misma hora del reloj `dias` antes. Si no existió (el salto de marzo en Tijuana, o de media hora en otras zonas), Luxon la
+ * recorre adelante lo que dura el salto: se corta en el salto, el primer minuto con el horario nuevo (Codex código r1 #2 y r2 #3).
+ */
+function mismaHoraDelReloj(t: DateTime, dias: number): DateTime {
+  const m = t.minus({ days: dias })
+  if (m.hour === t.hour && m.minute === t.minute) return m
+  let x = m.minus({ minutes: m.offset - m.minus({ hours: 3 }).offset }).startOf('minute') // antes del salto
+  while (x.offset !== m.offset) x = x.plus({ minutes: 1 }) // a lo más lo que dura el salto (≤ 60 vueltas)
+  return x
+}
+
+/**
+ * Lo cobrado ÷ las horas, al centavo y exacto: en enteros (centavos y milisegundos), con el medio centavo hacia arriba, sin el
+ * error del punto flotante (Codex código r1 #3 y r2 #1). Sin horas no hay cifra.
+ */
+export function cifraPorHora(cobrado: number, segundos: number): number | null {
+  const ms = BigInt(Math.round(segundos * 1000))
+  if (ms <= 0n) return null
+  const centavos = BigInt(Math.round(cobrado * 100))
+  const signo = centavos < 0n ? -1n : 1n
+  const num = signo * centavos * 3_600_000n
+  return Number((signo * ((2n * num + ms) / (2n * ms)))) / 100
 }
 
 /** Lo cobrado en `[inicio, fin)`: la suma de «Total ventas». Su filtro incluye el fin (`<=`), por eso se le pide `fin − 1 ms`. */
@@ -135,10 +157,14 @@ export async function getVentasPorHoraLaboral(venueId: string, desde: string, ha
   if (!venue) throw new NotFoundError(`Venue with ID ${venueId} not found`)
   const { actual, anterior } = ventanasDeNegocio(desde, hasta, venue.timezone, ahora)
 
+  const checadorApagado = venue.settings?.attendanceEnabled === false
   const leer = async (v: Ventana) => {
     const [c, h] = await Promise.all([cobrado(venueId, v.inicio, v.fin), horasRegistradas(venueId, v.inicio, v.fin, ahora)])
-    return { ...v, ...c, ...h }
+    // La cifra la pone el SERVIDOR (una sola regla para la web y el MCP). Sin checador o con cobros por leer, ese cociente
+    // mentiría: null (Codex código r1 #1).
+    const ventasPorHora = checadorApagado || c.legacyUnavailable ? null : cifraPorHora(c.cobrado, h.segundos)
+    return { ...v, ...c, ...h, ventasPorHora }
   }
   const [a, b] = await Promise.all(['noEmpieza' in actual ? actual : leer(actual), anterior ? leer(anterior) : null])
-  return { checadorApagado: venue.settings?.attendanceEnabled === false, actual: a, anterior: b }
+  return { checadorApagado, actual: a, anterior: b }
 }

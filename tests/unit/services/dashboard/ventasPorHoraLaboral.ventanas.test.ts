@@ -3,7 +3,7 @@
  * periodo anterior. Función pura: no toca la base.
  */
 import { BadRequestError } from '@/errors/AppError'
-import { ventanasDeNegocio } from '@/services/dashboard/ventasPorHoraLaboral.service'
+import { cifraPorHora, ventanasDeNegocio } from '@/services/dashboard/ventasPorHoraLaboral.service'
 
 const MX = 'America/Mexico_City'
 const z = (iso: string) => new Date(iso)
@@ -57,6 +57,13 @@ describe('ventanasDeNegocio (hz:117e7d39:D5)', () => {
     expect(r.anterior).toEqual({ inicio: z('2026-03-07T12:00:00.000Z'), fin: z('2026-03-08T10:00:00.000Z'), enCurso: false })
   })
 
+  it('Codex código r2 #3: un salto de media hora (Lord Howe) también se corta en el salto, no 15 min después', () => {
+    // lun 5-oct-2026, 2:15 a. m. (UTC+11): el domingo 4 el reloj saltó de 2:00 (UTC+10:30) a 2:30; las «2:15 de ayer» no existieron.
+    const r = ventanasDeNegocio('2026-10-04', '2026-10-04', 'Australia/Lord_Howe', z('2026-10-04T15:15:00.000Z'))
+    expect(r.actual).toEqual({ inicio: z('2026-10-03T17:00:00.000Z'), fin: z('2026-10-04T15:15:00.000Z'), enCurso: true })
+    expect(r.anterior).toEqual({ inicio: z('2026-10-02T17:30:00.000Z'), fin: z('2026-10-03T15:30:00.000Z'), enCurso: false })
+  })
+
   it('una zona guardada inválida («GMT-6») se calcula con la de fábrica, sin tumbar la tarjeta', () => {
     const ahora = z('2026-11-03T16:00:00.000Z')
     expect(ventanasDeNegocio('2026-11-02', '2026-11-02', 'GMT-6', ahora)).toEqual(ventanasDeNegocio('2026-11-02', '2026-11-02', MX, ahora))
@@ -74,5 +81,17 @@ describe('ventanasDeNegocio (hz:117e7d39:D5)', () => {
     ]) {
       expect(() => ventanasDeNegocio(desde, hasta, MX, ahora)).toThrow(BadRequestError)
     }
+  })
+})
+
+describe('cifraPorHora: lo cobrado ÷ las horas, al centavo exacto (hz:117e7d39:D5)', () => {
+  it('redondea el medio centavo hacia arriba sin el error del punto flotante (Codex código r1 #3 y r2 #1)', () => {
+    expect(cifraPorHora(1200, 14400)).toBe(300)
+    expect(cifraPorHora(146.73, 7200)).toBe(73.37) // 73.365
+    expect(cifraPorHora(1142.89, 25222.4)).toBe(163.13) // 7 h 22.4 s: 163.125
+  })
+  it('sin horas no hay cifra (null, no $0); con horas y sin cobros, $0', () => {
+    expect(cifraPorHora(500, 0)).toBeNull()
+    expect(cifraPorHora(0, 3600)).toBe(0)
   })
 })

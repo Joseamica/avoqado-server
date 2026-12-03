@@ -7084,6 +7084,7 @@ router.get(
  *                     porRevisar: { type: integer, description: 'Salidas olvidadas, turnos de más de 24 h y personas con checadas encimadas' }
  *                     noEmpieza: { type: boolean }
  *                     legacyUnavailable: { type: boolean, description: Lo cobrado puede estar incompleto }
+ *                     ventasPorHora: { type: number, nullable: true, description: 'Pesos por hora al centavo; null sin horas, con el checador apagado o con cobros por leer' }
  *                 anterior: { type: object, nullable: true, description: 'Misma forma que actual; null si el actual no empieza' }
  *       400: { description: 'Fechas inválidas, al revés o de más de 366 días' }
  *       401: { $ref: '#/components/responses/UnauthorizedError' }

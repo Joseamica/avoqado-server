@@ -9,18 +9,9 @@ import { getVentasPorHoraLaboral } from '@/services/dashboard/ventasPorHoraLabor
 import { businessDayStart } from '@/services/shared/cashDrawerAutoClose'
 import { zonaDelCalculo } from '@/utils/sanitizeTimezone'
 
-const conLaCifra = (p: Record<string, unknown> | null, checadorApagado: boolean) => {
-  if (!p || !('segundos' in p)) return p
-  const segundos = p.segundos as number
-  // Sin cifra si no hay horas, si el checador está apagado o si faltan cobros por leer: ese cociente mentiría (Codex código r1 #1).
-  const sinCifra = !(segundos > 0) || checadorApagado || p.legacyUnavailable === true
-  return {
-    ...p,
-    horas: Math.round((segundos / 3600) * 100) / 100,
-    // En centavos enteros: $146.73 en 2 h da $73.37, no el $73.36 del punto flotante (Codex código r1 #3).
-    ventasPorHora: sinCifra ? null : Math.round((Math.round((p.cobrado as number) * 100) * 3600) / segundos) / 100,
-  }
-}
+// La cifra (`ventasPorHora`, con su null sin checador o con cobros por leer) ya viene del SERVIDOR; aquí sólo se agregan las horas.
+const conLasHoras = (p: Record<string, unknown> | null) =>
+  !p || !('segundos' in p) ? p : { ...p, horas: Math.round(((p.segundos as number) / 3600) * 100) / 100 }
 
 /**
  * «Ventas por hora laboral» (hz:117e7d39:D5): la misma fila del Inicio (Rendimiento), con los MISMOS permisos que la web
@@ -50,8 +41,8 @@ export function registerSalesPerLaborHourTools(server: McpServer, scope: McpScop
         venueId,
         timezone: tz,
         checadorApagado: r.checadorApagado,
-        actual: conLaCifra(r.actual as Record<string, unknown>, r.checadorApagado),
-        anterior: conLaCifra(r.anterior as Record<string, unknown> | null, r.checadorApagado),
+        actual: conLasHoras(r.actual as Record<string, unknown>),
+        anterior: conLasHoras(r.anterior as Record<string, unknown> | null),
       })
     },
   )
