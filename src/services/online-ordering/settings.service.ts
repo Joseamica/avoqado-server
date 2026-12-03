@@ -62,9 +62,9 @@ function rowToConfig(row: OnlineOrderingSettings): OnlineOrderingSettingsRead {
   }
 }
 
-/** Ajustes del venue; sin fila devuelve los defaults (apagado). */
-export async function getSettings(venueId: string): Promise<OnlineOrderingSettingsRead> {
-  return (await getSettingsWithSaved(venueId)).settings
+/** Ajustes del venue; sin fila devuelve los defaults (apagado). `db`: la transacción de quien ya tomó sus candados (pedido guardado). */
+export async function getSettings(venueId: string, db: Prisma.TransactionClient = prisma): Promise<OnlineOrderingSettingsRead> {
+  return (await getSettingsWithSaved(venueId, db)).settings
 }
 
 /** D661 (D2): los latidos de la caja que avisa los pedidos pagados en línea (Ruling 7), de la misma fila. */
@@ -79,8 +79,9 @@ export interface CardAlertBeats {
  */
 export async function getSettingsWithSaved(
   venueId: string,
+  db: Prisma.TransactionClient = prisma,
 ): Promise<{ settings: OnlineOrderingSettingsRead; saved: boolean; cardAlerts: CardAlertBeats }> {
-  const row = await prisma.onlineOrderingSettings.findUnique({ where: { venueId } })
+  const row = await db.onlineOrderingSettings.findUnique({ where: { venueId } })
   return {
     settings: row ? rowToConfig(row) : { ...DEFAULT_CONFIG, lastInboxPollAt: null, lastToPayPollAt: null },
     saved: !!row,

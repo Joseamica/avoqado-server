@@ -49,6 +49,7 @@ import {
   type PublicTracking,
 } from '../order.service'
 import { cedeLaSimulacion, simularBeneficios, type EleccionDeBeneficios } from '../beneficios.service'
+import { decisionDeLaLlave as decisionComunDeLaLlave } from '../alLlegar/decisionDeLaLlave'
 import { getAcceptingStatus } from '../presence.service'
 import { quoteCart, toPublicQuote, type CartItemInput } from '../quote.service'
 import { generateTrackingToken } from '../trackingToken'
@@ -310,6 +311,9 @@ export async function createCardOnlineDraft(input: CreateCardDraftInput, opts: C
       return existing
     }
     if (await tx.order.findUnique({ where: { venueId_externalId: { venueId, externalId } }, select: { id: true } })) throw keyConflict()
+    // Pedir sin caja prendida (Codex r13 R13-03): al borrador sólo se le agrega «¿un guardado ya tiene esta llave?».
+    const otro = await decisionComunDeLaLlave(tx, { venueId, idempotencyKey, camino: 'BORRADOR', customerId: clientaDeLaSesion })
+    if (otro) throw otro.error
     await leerDecisionDePrecio(tx, venueId, idempotencyKey, await huellaDeLaDecisionDePrecio(tx))
     return null
   }

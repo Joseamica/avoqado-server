@@ -682,11 +682,14 @@ describe('createOnlineOrder', () => {
       },
       onlineOrder: {
         count: jest.fn().mockResolvedValue(0),
+        findFirst: jest.fn().mockResolvedValue(null), // el folio no choca con uno «Por entregar»
         create: jest.fn().mockImplementation(async (a: any) => ({ id: 'oo1', ...a.data })),
       },
       customer: { findFirst: jest.fn().mockResolvedValue(null), update: jest.fn() }, // S3: el nombre se completa en la misma transacción
       idempotencyRequest: { findUnique: jest.fn().mockResolvedValue(null), create: jest.fn() }, // Codex r3
       onlineOrderCharge: { findUnique: jest.fn().mockResolvedValue(null), count: jest.fn().mockResolvedValue(0) }, // Codex r2 #5 y topes
+      // Pedir sin caja prendida: ¿un guardado ya tiene la llave? ¿su folio vivo choca?
+      onlineOrderGuardado: { findUnique: jest.fn().mockResolvedValue(null), findFirst: jest.fn().mockResolvedValue(null) },
     }
     ;(prismaMock.$transaction as jest.Mock).mockImplementationOnce(async (fn: any) => fn(tx))
 
@@ -842,6 +845,7 @@ describe('Codex r2 (antes R2-2): ningún rechazo se adelanta a un envío vivo de
       order: { findUnique: jest.fn().mockResolvedValue(null) },
       idempotencyRequest: { findUnique: jest.fn().mockResolvedValue(null), create: jest.fn().mockResolvedValue({}) },
       onlineOrderCharge: { findUnique: jest.fn().mockResolvedValue(null) }, // Codex r2 #5
+      onlineOrderGuardado: { findUnique: jest.fn().mockResolvedValue(null) }, // pedir sin caja prendida: ¿un guardado tiene la llave?
     }
     ;(prismaMock.$transaction as jest.Mock).mockImplementationOnce(async (fn: any) => fn(tx))
     await expect(createOnlineOrder(input(), PUEDE_CREAR)).rejects.toMatchObject({ code: 'ORDERING_CLOSED' })
