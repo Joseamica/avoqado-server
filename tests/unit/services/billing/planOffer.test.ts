@@ -404,9 +404,9 @@ describe('features en la entrada (Task 6)', () => {
   }
   it('sin features copia las de la vigente', () => {
     const v = versionUno() as any
-    v.PRO.features = ['B', 'A'].sort()
+    v.PRO.features = ['INVENTORY_TRACKING', 'AUTO_REORDER'].sort()
     const nueva = definicionDesdeEntrada(entradaDeHoy(), v)
-    expect(nueva.PRO.features).toEqual(['A', 'B'])
+    expect(nueva.PRO.features).toEqual(['AUTO_REORDER', 'INVENTORY_TRACKING'])
   })
   it('una publicación de sólo precio sobre la v1 no escribe features', () => {
     const v = versionUno()
@@ -464,14 +464,52 @@ describe('features en la entrada (Task 6)', () => {
     distinta.PRO.features = [...pro]
     expect(problemasDeLaOferta(distinta, v).map(x => x.message)).toContain('Las funciones de cada plan todavía no se pueden cambiar.')
   })
-  it.each(['constructor', '__proto__', 'hasOwnProperty', 'toString'])('un código con nombre de prototipo (%s) es un problema, no un error', code => {
-    const e = conListas({ PRO: [...pro, code] })
-    const msgs = problemasDeLaOferta(e).map(x => `${x.path}|${x.message}`)
-    expect(msgs).toContain(`PRO.features|Esta función no se puede poner en un plan: ${code}.`)
+  describe('un código de la vigente que ya no es editable (código retirado)', () => {
+    const vigenteConRetirado = () => {
+      const v = versionUno() as any
+      v.PRO.features = [...pro.filter(c => c !== 'GIFT_CARDS'), 'ZZ_RETIRADO'].sort()
+      v.FREE.features = []
+      v.PREMIUM.features = [...premium]
+      return v
+    }
+    it('una publicación de sólo precio no se rechaza por él', () => {
+      const v = vigenteConRetirado()
+      const e = entradaDeHoy()
+      e.PRO.monthlyNetCents = 79900
+      expect(problemasDeLaOferta(e, v)).toEqual([])
+      expect(definicionDesdeEntrada(e, v).PRO.features).not.toContain('ZZ_RETIRADO')
+    })
+    it('si la entrada lo manda explícito, se rechaza igual', () => {
+      const v = vigenteConRetirado()
+      const e = entradaDeHoy()
+      e.PRO.features = [...pro, 'ZZ_RETIRADO']
+      expect(problemasDeLaOferta(e, v).map(x => x.message)).toContain('Esta función no se puede poner en un plan: ZZ_RETIRADO.')
+    })
+    it('con el interruptor apagado, quitarlo de lo heredado no dispara «todavía no se pueden cambiar»', () => {
+      const v = vigenteConRetirado()
+      const e = entradaDeHoy()
+      delete e.PRO.features
+      delete e.FREE.features
+      delete e.PREMIUM.features
+      e.PRO.monthlyNetCents = 79900
+      expect(problemasDeLaOferta(e, v).map(x => x.message)).not.toContain('Las funciones de cada plan todavía no se pueden cambiar.')
+    })
   })
+  it.each(['constructor', '__proto__', 'hasOwnProperty', 'toString'])(
+    'un código con nombre de prototipo (%s) es un problema, no un error',
+    code => {
+      const e = conListas({ PRO: [...pro, code] })
+      const msgs = problemasDeLaOferta(e).map(x => `${x.path}|${x.message}`)
+      expect(msgs).toContain(`PRO.features|Esta función no se puede poner en un plan: ${code}.`)
+    },
+  )
   it('cada mensaje sale con su path', () => {
     const p = problemasDeLaOferta(
-      conListas({ FREE: ['CHATBOT', 'CHATBOT'], PRO: [...pro, 'NO_EXISTE', 'AUTO_REORDER'], PREMIUM: premium.filter(c => c !== 'AUTO_REORDER' && c !== 'INVENTORY_TRACKING') }),
+      conListas({
+        FREE: ['CHATBOT', 'CHATBOT'],
+        PRO: [...pro, 'NO_EXISTE', 'AUTO_REORDER'],
+        PREMIUM: premium.filter(c => c !== 'AUTO_REORDER' && c !== 'INVENTORY_TRACKING'),
+      }),
     )
     const msgs = p.map(x => `${x.path}|${x.message}`)
     expect(msgs).toContain('FREE.features|CHATBOT está dos veces.')

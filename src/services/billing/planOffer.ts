@@ -301,9 +301,20 @@ export function problemasDeLaOferta(
 const TIERS: readonly PlanTier[] = ['FREE', 'PRO', 'PREMIUM']
 const mismoConjunto = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every(c => b.includes(c))
 
+/**
+ * Lo que la vigente guarda y todavía se puede mover: un código retirado después de publicarse se descarta en silencio (el
+ * acceso no cambia: para un código no editable manda la regla fija). Sin esto, toda publicación posterior, aun de sólo precio,
+ * se rechazaría por un código que el founder no escribió.
+ */
+function repartoEditableDeLaVigente(vigente: PlanOfferDefinition): RepartoDePlanes {
+  const r = repartoDeDefinicion(vigente)
+  const editables = (l: readonly string[]) => l.filter(c => CODIGOS_EDITABLES.includes(c))
+  return { FREE: editables(r.FREE), PRO: editables(r.PRO), PREMIUM: editables(r.PREMIUM) }
+}
+
 /** Las funciones de cada plan de una entrada: la que trae, o la de la vigente. */
 function listasDeLaEntrada(entrada: PlanOfferInput, vigente: PlanOfferDefinition): RepartoDePlanes {
-  const base = repartoDeDefinicion(vigente)
+  const base = repartoEditableDeLaVigente(vigente)
   return {
     FREE: entrada.FREE.features ?? base.FREE,
     PRO: entrada.PRO.features ?? base.PRO,
@@ -314,7 +325,7 @@ function listasDeLaEntrada(entrada: PlanOfferInput, vigente: PlanOfferDefinition
 function problemasDeLasFunciones(entrada: PlanOfferInput, vigente: PlanOfferDefinition): { path: string; message: string }[] {
   const problemas: { path: string; message: string }[] = []
   const listas = listasDeLaEntrada(entrada, vigente)
-  const base = repartoDeDefinicion(vigente)
+  const base = repartoEditableDeLaVigente(vigente)
   for (const tier of TIERS) {
     const path = `${tier}.features`
     const lista = listas[tier]
@@ -512,7 +523,7 @@ export async function priceIdVigente(tier: PlanPagado, interval: Periodicidad): 
 export function definicionDesdeEntrada(entrada: PlanOfferInput, vigente: PlanOfferDefinition): PlanOfferDefinition {
   // Las listas se escriben (en los tres planes, ordenadas) sólo si alguna cambia o la vigente ya las trae.
   const listas = listasDeLaEntrada(entrada, vigente)
-  const base = repartoDeDefinicion(vigente)
+  const base = repartoEditableDeLaVigente(vigente)
   const conFunciones = TIERS.some(t => !mismoConjunto(listas[t], base[t])) || TIERS.some(t => vigente[t].features !== undefined)
   const ordenada = (t: PlanTier) => [...listas[t]].sort()
   const plan = (tier: PlanPagado): PlanPagadoDeLaVersion => {
