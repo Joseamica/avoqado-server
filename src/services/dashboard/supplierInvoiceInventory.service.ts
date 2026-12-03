@@ -7,8 +7,9 @@ import { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppE
 import { areUnitsCompatible, convertUnit } from '../../utils/unitConversion'
 import { applyItemReceiveStatusInTx } from './purchaseOrder.service'
 import { invoicePurchaseUnit } from './invoicePurchaseUnit'
-import { logAction } from './activity-log.service'
+import { logAction, type LogActionParams } from './activity-log.service'
 import { createSupplierInTx } from './supplier.service'
+import { withDeadlockRetry } from '../../utils/serializableRetry'
 
 const MAX_LINES = 200
 const receiveStatuses: PurchaseOrderStatus[] = [PurchaseOrderStatus.APPROVED, PurchaseOrderStatus.CONFIRMED, PurchaseOrderStatus.SHIPPED]
@@ -243,10 +244,11 @@ export async function confirmSupplierInvoiceInventory(
   staffId: string,
   includeIeps = false,
 ) {
-  const alConfirmar: Array<() => void> = [] // la bitácora de cada renglón, sólo si se confirma la recepción (Codex D14 r6)
-  const { createdSupplier, ...result } = await prisma.$transaction(
+  // Repite sola la transacción si choca en un bloqueo mutuo con una venta (40P01, hz:a66e7173:D1). La bitácora de cada renglón
+  // nace en cada intento y sale en su retorno: sólo la del intento que se confirmó entero (Codex D14 r6).
+  const { createdSupplier, asientos, ...result } = await withDeadlockRetry(
     async tx => {
-      alConfirmar.length = 0
+      const asientos: LogActionParams[] = []
       await tx.$queryRaw(Prisma.sql`SELECT id FROM "PurchaseOrderInvoice" WHERE id = ${invoiceId} AND "venueId" = ${venueId} FOR UPDATE`)
       const review = await buildReview(tx, venueId, invoiceId, includeIeps)
       if (review.confirmationToken !== confirmationToken)
@@ -349,7 +351,7 @@ export async function confirmSupplierInvoiceInventory(
               },
             })
         }
-        return { purchaseOrderId: order.id, status: order.status, action: review.action, createdSupplier }
+        return { purchaseOrderId: order.id, status: order.status, action: review.action, createdSupplier, asientos }
       }
       const orderClaim = await tx.purchaseOrder.updateMany({
         where: {
@@ -376,7 +378,7 @@ export async function confirmSupplierInvoiceInventory(
             receivedDate: now.toISOString(),
           },
           staffId,
-          alConfirmar,
+          asientos,
         )
       }
       return {
@@ -384,11 +386,12 @@ export async function confirmSupplierInvoiceInventory(
         status: PurchaseOrderStatus.RECEIVED,
         action: review.action,
         createdSupplier: null,
+        asientos,
       }
     },
-    { timeout: 30000 },
+    { etiqueta: 'confirmSupplierInvoiceInventory', timeout: 30000 },
   )
-  alConfirmar.forEach(escribir => escribir())
+  asientos.forEach(asiento => void logAction(asiento))
   if (createdSupplier) {
     void logAction({
       staffId,

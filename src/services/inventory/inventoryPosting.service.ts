@@ -23,6 +23,7 @@
 import { Prisma } from '@prisma/client'
 import logger from '../../config/logger'
 import prisma from '../../utils/prismaClient'
+import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { esInventarioDelExtra } from './inventarioDelExtra'
 import { deductInventoryForProduct, getProductInventoryMethods } from '../dashboard/productInventoryIntegration.service'
 import { esValeRevendido } from '../shared/renglonDeVale'
@@ -725,67 +726,71 @@ export async function applyCustomerReturnPosting(
   for (const line of posting.lines) {
     if (line.status === 'APPLIED' || line.status === 'SKIPPED') continue
     try {
-      const result = await prisma.$transaction(async tx => {
-        // Orden compartido con la ficha: Product → posting → Inventory. La configuración no cambia a media devolución.
-        if (line.productId)
-          await tx.$queryRaw`SELECT id FROM "Product" WHERE id = ${line.productId} AND "venueId" = ${posting.venueId} FOR NO KEY UPDATE`
-        // El cerco se bloquea hasta el commit: ni un lease vencido permite dos incrementos de la misma línea.
-        const owned = await tx.inventoryPosting.updateMany({
-          where: { id: postingId, venueId: posting.venueId, status: 'APPLYING', updatedAt: claimStamp },
-          data: { updatedAt: claimStamp },
-        })
-        if (!owned.count) return 'LOST'
-        const current = await tx.inventoryPostingLine.findFirst({
-          where: { id: line.id, postingId, status: { in: ['PENDING', 'FAILED'] } },
-        })
-        if (!current) return 'DONE'
-        if (await tx.inventoryMovement.count({ where: { postingLineId: line.id, inventory: { venueId: posting.venueId } } })) {
+      // Un cruce (40P01) repite la transacción de ESTA línea completa (hz:a66e7173:D1): sólo escribe en la base.
+      const result = await withDeadlockRetry(
+        async tx => {
+          // Orden compartido con la ficha: Product → posting → Inventory. La configuración no cambia a media devolución.
+          if (line.productId)
+            await tx.$queryRaw`SELECT id FROM "Product" WHERE id = ${line.productId} AND "venueId" = ${posting.venueId} FOR NO KEY UPDATE`
+          // El cerco se bloquea hasta el commit: ni un lease vencido permite dos incrementos de la misma línea.
+          const owned = await tx.inventoryPosting.updateMany({
+            where: { id: postingId, venueId: posting.venueId, status: 'APPLYING', updatedAt: claimStamp },
+            data: { updatedAt: claimStamp },
+          })
+          if (!owned.count) return 'LOST'
+          const current = await tx.inventoryPostingLine.findFirst({
+            where: { id: line.id, postingId, status: { in: ['PENDING', 'FAILED'] } },
+          })
+          if (!current) return 'DONE'
+          if (await tx.inventoryMovement.count({ where: { postingLineId: line.id, inventory: { venueId: posting.venueId } } })) {
+            await tx.inventoryPostingLine.update({
+              where: { id: line.id },
+              data: { status: 'APPLIED', appliedQuantityBase: line.expectedQuantityBase, reason: 'RECOVERED_FROM_MOVEMENTS' },
+            })
+            return 'DONE'
+          }
+          const frozen = snapshot?.lines?.find(l => l.orderItemId === line.effectKey)
+          if (!frozen) throw new Error('RETURN_SNAPSHOT_MISSING')
+          if (!frozen.eligible) {
+            await tx.inventoryPostingLine.update({ where: { id: line.id }, data: { status: 'SKIPPED', reason: 'NOT_QUANTITY_METHOD' } })
+            return 'DONE'
+          }
+          const product = await tx.product.findFirst({
+            where: { id: line.productId!, venueId: posting.venueId },
+            select: { trackInventory: true, inventoryMethod: true, inventory: { select: { id: true } } },
+          })
+          if (!product?.trackInventory || product.inventoryMethod !== 'QUANTITY' || !product.inventory) {
+            await tx.inventoryPostingLine.update({
+              where: { id: line.id },
+              data: { status: 'PENDING', reason: INVENTORY_DISABLED_AFTER_EXCHANGE },
+            })
+            return 'WAITING'
+          }
+          const inventory = await tx.inventory.update({
+            where: { id: product.inventory.id, venueId: posting.venueId },
+            data: { currentStock: { increment: line.expectedQuantityBase } },
+          })
+          await tx.inventoryMovement.create({
+            data: {
+              inventoryId: inventory.id,
+              type: 'ADJUSTMENT',
+              quantity: line.expectedQuantityBase,
+              previousStock: inventory.currentStock.minus(line.expectedQuantityBase),
+              newStock: inventory.currentStock,
+              reason: snapshot?.motivo ?? 'Cambio de producto: regresa al inventario',
+              reference: posting.sourceId,
+              postingLineId: line.id,
+              createdBy: staffId ?? snapshot?.staffId ?? null,
+            },
+          })
           await tx.inventoryPostingLine.update({
             where: { id: line.id },
-            data: { status: 'APPLIED', appliedQuantityBase: line.expectedQuantityBase, reason: 'RECOVERED_FROM_MOVEMENTS' },
+            data: { status: 'APPLIED', appliedQuantityBase: line.expectedQuantityBase, reason: null },
           })
           return 'DONE'
-        }
-        const frozen = snapshot?.lines?.find(l => l.orderItemId === line.effectKey)
-        if (!frozen) throw new Error('RETURN_SNAPSHOT_MISSING')
-        if (!frozen.eligible) {
-          await tx.inventoryPostingLine.update({ where: { id: line.id }, data: { status: 'SKIPPED', reason: 'NOT_QUANTITY_METHOD' } })
-          return 'DONE'
-        }
-        const product = await tx.product.findFirst({
-          where: { id: line.productId!, venueId: posting.venueId },
-          select: { trackInventory: true, inventoryMethod: true, inventory: { select: { id: true } } },
-        })
-        if (!product?.trackInventory || product.inventoryMethod !== 'QUANTITY' || !product.inventory) {
-          await tx.inventoryPostingLine.update({
-            where: { id: line.id },
-            data: { status: 'PENDING', reason: INVENTORY_DISABLED_AFTER_EXCHANGE },
-          })
-          return 'WAITING'
-        }
-        const inventory = await tx.inventory.update({
-          where: { id: product.inventory.id, venueId: posting.venueId },
-          data: { currentStock: { increment: line.expectedQuantityBase } },
-        })
-        await tx.inventoryMovement.create({
-          data: {
-            inventoryId: inventory.id,
-            type: 'ADJUSTMENT',
-            quantity: line.expectedQuantityBase,
-            previousStock: inventory.currentStock.minus(line.expectedQuantityBase),
-            newStock: inventory.currentStock,
-            reason: snapshot?.motivo ?? 'Cambio de producto: regresa al inventario',
-            reference: posting.sourceId,
-            postingLineId: line.id,
-            createdBy: staffId ?? snapshot?.staffId ?? null,
-          },
-        })
-        await tx.inventoryPostingLine.update({
-          where: { id: line.id },
-          data: { status: 'APPLIED', appliedQuantityBase: line.expectedQuantityBase, reason: null },
-        })
-        return 'DONE'
-      })
+        },
+        { etiqueta: 'applyCustomerReturnPosting' },
+      )
       if (result === 'LOST') return null
       if (result === 'WAITING') waiting = true
     } catch (error) {

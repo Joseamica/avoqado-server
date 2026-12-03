@@ -87,15 +87,17 @@ describe('markExpiredBatches — el stock caducado sale del inventario', () => {
     const batch = makeBatch()
     mockedPrisma.stockBatch.findMany.mockResolvedValue([batch])
     mockedPrisma.stockBatch.findUnique.mockResolvedValue({ remainingQuantity: batch.remainingQuantity, status: batch.status })
+    mockedPrisma.rawMaterial.update.mockResolvedValue({ currentStock: new Decimal(700) })
 
     const count = await markExpiredBatches(VENUE_ID)
 
     expect(count).toBe(1)
 
-    // currentStock: 1000 − 300 = 700
+    // currentStock: 1000 − 300 = 700, como DECREMENTO en la base: escribir el saldo leído sin candado borraba una venta en medio
+    // (hz:a66e7173:D1).
     expect(mockedPrisma.rawMaterial.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: RM_ID } }))
     const stockArg = mockedPrisma.rawMaterial.update.mock.calls[0][0].data.currentStock
-    expect(new Decimal(stockArg).toNumber()).toBe(700)
+    expect(new Decimal(stockArg.decrement).toNumber()).toBe(300)
 
     // Movimiento SPOILAGE con la cantidad real (negativa), no 0
     expect(mockedPrisma.rawMaterialMovement.create).toHaveBeenCalledTimes(1)

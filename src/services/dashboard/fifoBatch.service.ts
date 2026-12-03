@@ -187,20 +187,22 @@ async function generateBatchNumber(venueId: string, rawMaterialId: string, clien
   return `${datePrefix}-${nextSequence}`
 }
 
+type DatosDeLote = {
+  purchaseOrderItemId?: string
+  quantity: number
+  unit: Unit
+  costPerUnit: number
+  receivedDate: Date
+  expirationDate?: Date
+}
+
 /**
  * Create a new stock batch (typically when receiving a purchase order)
  */
 export async function createStockBatch(
   venueId: string,
   rawMaterialId: string,
-  data: {
-    purchaseOrderItemId?: string
-    quantity: number
-    unit: Unit
-    costPerUnit: number
-    receivedDate: Date
-    expirationDate?: Date
-  },
+  data: DatosDeLote,
   staffId?: string,
   // Optional transaction client so callers can create the batch atomically with
   // the currentStock update + movement (see rawMaterial.service adjustStock).
@@ -212,6 +214,27 @@ export async function createStockBatch(
   // the caller logs it after commit instead.
   opts?: { skipAudit?: boolean },
 ): Promise<any> {
+  const batch = await crearLoteEnTx(venueId, rawMaterialId, data, client)
+
+  if (!opts?.skipAudit) {
+    void logAction({
+      staffId,
+      venueId,
+      action: 'STOCK_BATCH_CREATED',
+      entity: 'StockBatch',
+      entityId: batch.id,
+      data: { batchNumber: batch.batchNumber, rawMaterialId, quantity: data.quantity, costPerUnit: data.costPerUnit },
+    })
+  }
+
+  return batch
+}
+
+/**
+ * El lote, sin bitácora: para un cuerpo que repite el bloqueo mutuo (`withDeadlockRetry`), que no puede llamar a la bitácora
+ * (hz:a66e7173:D1). Quien llama escribe su registro tras confirmar, si lo necesita.
+ */
+export async function crearLoteEnTx(venueId: string, rawMaterialId: string, data: DatosDeLote, client: Prisma.TransactionClient) {
   // Verify raw material exists
   const rawMaterial = await client.rawMaterial.findFirst({
     where: {
@@ -291,17 +314,6 @@ export async function createStockBatch(
       },
     },
   })
-
-  if (!opts?.skipAudit) {
-    void logAction({
-      staffId,
-      venueId,
-      action: 'STOCK_BATCH_CREATED',
-      entity: 'StockBatch',
-      entityId: batch.id,
-      data: { batchNumber, rawMaterialId, quantity: data.quantity, costPerUnit: data.costPerUnit },
-    })
-  }
 
   return batch
 }
@@ -601,6 +613,9 @@ export async function deductStockFIFO(
       // es justo lo que genera la colisión que estamos resolviendo.
       maxRetries: 3,
       baseDelayMs: 40,
+      // Un cruce con otra transacción del mismo insumo (40P01) también se repite, con este mismo lazo (hz:a66e7173:D1).
+      reintentarInterbloqueo: true,
+      etiqueta: 'deductStockFIFO',
     },
   )
 }
@@ -919,13 +934,14 @@ export async function markExpiredBatches(venueId?: string): Promise<number> {
         const rawMaterial = await tx.rawMaterial.findUnique({ where: { id: batch.rawMaterialId } })
         if (!rawMaterial) return true
 
-        const previousStock = rawMaterial.currentStock
-        const newStock = previousStock.sub(remaining)
-
-        await tx.rawMaterial.update({
+        // Decremento en la base, con el insumo ya bloqueado por el `update` (lote → insumo, como la venta): escribir el saldo
+        // leído arriba sin candado borraba una venta del mismo insumo que entrara en medio (hz:a66e7173:D1).
+        const actualizado = await tx.rawMaterial.update({
           where: { id: batch.rawMaterialId },
-          data: { currentStock: newStock },
+          data: { currentStock: { decrement: remaining } },
         })
+        const newStock = actualizado.currentStock
+        const previousStock = newStock.add(remaining)
 
         await tx.rawMaterialMovement.create({
           data: {
@@ -945,7 +961,7 @@ export async function markExpiredBatches(venueId?: string): Promise<number> {
 
         return true
       },
-      { etiqueta: 'caducar-lote' },
+      { etiqueta: 'markExpiredBatches' },
     )
 
     if (didExpire) {
@@ -1060,7 +1076,7 @@ export async function quarantineBatch(venueId: string, batchId: string, reason: 
 
       return updated
     },
-    { etiqueta: 'retener-lote' },
+    { etiqueta: 'quarantineBatch' },
   )
 
   void logAction({
@@ -1110,9 +1126,8 @@ export async function releaseBatchFromQuarantine(venueId: string, batchId: strin
     throw new AppError('Ese lote no está retenido, así que no hay nada que liberar.', 400)
   }
 
-  // Un cruce residual (40P01) repite la transacción completa (hz:a66e7173:D1, «A»). Su `logAction` es lo último del cuerpo: un
-  // intento que el bloqueo mutuo tumba nunca llegó a él.
-  return withDeadlockRetry(
+  // Un cruce residual (40P01) repite la transacción completa (hz:a66e7173:D1, «A»): sólo escribe en la base; el registro va después.
+  const { updated, estadoResultante, regresoAlInventario } = await withDeadlockRetry(
     async tx => {
       // Candado del INSUMO primero (Codex D14 r2 #1 y r3 #1), en el mismo orden que la reversa de una venta, el traslado y los
       // vales (insumo → lote). La venta normal no toca un lote retenido, así que no se cruza con ella. Con el candado:
@@ -1182,26 +1197,28 @@ export async function releaseBatchFromQuarantine(venueId: string, batchId: strin
         })
       }
 
-      void logAction({
-        staffId,
-        venueId,
-        action: 'STOCK_BATCH_RELEASED',
-        entity: 'StockBatch',
-        entityId: batchId,
-        data: {
-          reason: trimmedReason,
-          batchNumber: batch.batchNumber,
-          // These two keys stay in Spanish on purpose: they are the payload an operator reads
-          // in the audit screen, and a test outside this file already asserts on them.
-          estadoResultante,
-          regresoAlInventario: newStatus === BatchStatus.ACTIVE && remaining.greaterThan(0),
-        },
-      })
-
-      return updated
+      return { updated, estadoResultante, regresoAlInventario: newStatus === BatchStatus.ACTIVE && remaining.greaterThan(0) }
     },
-    { etiqueta: 'liberar-lote' },
+    { etiqueta: 'releaseBatchFromQuarantine' },
   )
+
+  void logAction({
+    staffId,
+    venueId,
+    action: 'STOCK_BATCH_RELEASED',
+    entity: 'StockBatch',
+    entityId: batchId,
+    data: {
+      reason: trimmedReason,
+      batchNumber: batch.batchNumber,
+      // These two keys stay in Spanish on purpose: they are the payload an operator reads
+      // in the audit screen, and a test outside this file already asserts on them.
+      estadoResultante,
+      regresoAlInventario,
+    },
+  })
+
+  return updated
 }
 
 /**

@@ -7,7 +7,7 @@
 
 import prisma from '../../utils/prismaClient'
 import { BadRequestError, NotFoundError } from '../../errors/AppError'
-import { logAction } from '../dashboard/activity-log.service'
+import { logAction, type LogActionParams } from '../dashboard/activity-log.service'
 import { applyItemReceiveStatusInTx } from '../dashboard/purchaseOrder.service'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import type { UpdatePurchaseOrderItemStatusDto } from '../../schemas/dashboard/inventory.schema'
@@ -407,12 +407,11 @@ export async function receiveStock(poId: string, venueId: string, items: Receive
 
   // Mobile sends DELTAS (quantity received in this scan); the shared
   // state-machine takes the ABSOLUTE accumulated target, so convert first.
-  const alConfirmar: Array<() => void> = [] // la bitácora, sólo si se confirma toda la recepción (Codex D14 r6)
-  // Repite sola la transacción entera si choca en un bloqueo mutuo con una venta (40P01, hz:a66e7173:D1).
-  await withDeadlockRetry(
+  // Repite sola la transacción entera si choca en un bloqueo mutuo con una venta (40P01, hz:a66e7173:D1). La bitácora nace en
+  // cada intento y sale en su retorno: se escribe sólo la del intento que se confirmó entero (Codex D14 r6).
+  const asientos = await withDeadlockRetry(
     async tx => {
-      // Se vacía en cada intento: si el bloqueo mutuo (40P01) obliga a repetir, la bitácora del intento deshecho no se escribe.
-      alConfirmar.length = 0
+      const asientos: LogActionParams[] = []
       // 🔴 La orden se bloquea y su estado se revisa otra vez (hz:a66e7173:D1): si «No recibido» la canceló mientras este escaneo
       // esperaba, la mercancía no se mete sobre una orden cancelada. La meta (lo de antes + este escaneo) sigue saliendo de la
       // lectura de arriba A PROPÓSITO: el escaneo viaja sin identificador, así que el servidor no puede distinguir un envío
@@ -446,13 +445,14 @@ export async function receiveStock(poId: string, venueId: string, items: Receive
             quantityReceived: targetQty,
           } as UpdatePurchaseOrderItemStatusDto,
           staffId,
-          alConfirmar,
+          asientos,
         )
       }
+      return asientos
     },
-    { etiqueta: 'recibir-compra-pos' },
+    { etiqueta: 'receiveStock' },
   )
-  alConfirmar.forEach(escribir => escribir())
+  asientos.forEach(asiento => void logAction(asiento))
 
   // Determine overall PO status
   const updatedPO = await prisma.purchaseOrder.findFirst({

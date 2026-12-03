@@ -19,7 +19,7 @@
  */
 import { BatchStatus, MovementType, Prisma, RawMaterialMovementType } from '@prisma/client'
 
-import { createStockBatch, pagarDeudaAlEntrar } from '@/services/dashboard/fifoBatch.service'
+import { crearLoteEnTx, pagarDeudaAlEntrar } from '@/services/dashboard/fifoBatch.service'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
 
 /**
@@ -230,14 +230,12 @@ export async function reverseSalePosting(params: {
           } else if (!d.batchId && quedaEnLote.greaterThan(0)) {
             // Salió SIN lote (el faltante de la venta, D14) y la deuda ya la pagó una entrada posterior: lo que regresa
             // necesita un lote para seguir cuadrando, al costo vigente (igual que la reversa de un vale por área). Con el
-            // saldo ya subido arriba, `createStockBatch` no ve deuda y no vuelve a descontar. Lote NUEVO: no cruza candados.
-            const lote = await createStockBatch(
+            // saldo ya subido arriba, `crearLoteEnTx` no ve deuda y no vuelve a descontar. Lote NUEVO: no cruza candados.
+            const lote = await crearLoteEnTx(
               venueId,
               d.rawMaterialId,
               { quantity: quedaEnLote.toNumber(), unit: d.unit, costPerUnit: mp.costPerUnit.toNumber(), receivedDate: new Date() },
-              staffId ?? undefined,
               tx,
-              { skipAudit: true },
             )
             batchId = lote.id
           }

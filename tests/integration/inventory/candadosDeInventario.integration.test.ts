@@ -319,10 +319,15 @@ describe('candados de inventario: dos toques a la vez cuentan una sola vez (hz:a
 
       // Una recepción de 5 hecha y todavía sin commit (con la orden bloqueada, como toda recepción).
       const recepcion = estorbo(async tx => {
-        await applyItemReceiveStatusInTx(tx, venueId, oc.id, renglon, {
-          receiveStatus: PurchaseOrderItemStatus.RECEIVED,
-          quantityReceived: 5,
-        })
+        await applyItemReceiveStatusInTx(
+          tx,
+          venueId,
+          oc.id,
+          renglon,
+          { receiveStatus: PurchaseOrderItemStatus.RECEIVED, quantityReceived: 5 },
+          undefined,
+          [],
+        )
       })
       const pid = await recepcion.pid
       // La edición vio «nada recibido» antes de su transacción.
