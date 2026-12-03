@@ -294,6 +294,11 @@ function quantity(value: Prisma.Decimal.Value): string {
   return new Prisma.Decimal(value).toFixed(3)
 }
 
+/** hz:ddfcd1d0:D14: con D14 la existencia puede quedar en negativo; al personal se le dice «Disponible: 0.000», nunca «-450.000». */
+function disponibleEnTexto(value: Prisma.Decimal.Value): string {
+  return quantity(Prisma.Decimal.max(0, value))
+}
+
 function parsePositiveDecimal(value: string, field: string, scale: number): Prisma.Decimal {
   const raw = value?.trim()
   if (!raw || !/^\d+(?:\.\d+)?$/.test(raw)) {
@@ -979,7 +984,7 @@ async function lockAndValidateReservations(tx: Prisma.TransactionClient, venueId
       throw domainError(
         409,
         'AREA_TICKET_INSUFFICIENT_STOCK',
-        `No hay existencia suficiente de "${target.label}". Disponible: ${quantity(available)}; requerida: ${quantity(requested)}.`,
+        `No hay existencia suficiente de "${target.label}". Disponible: ${disponibleEnTexto(available)}; requerida: ${quantity(requested)}.`,
       )
     }
   }
@@ -4113,7 +4118,7 @@ export function frenoAlArmar(foto: FotoParaFrenar): AppError | null {
       return domainError(
         409,
         'AREA_TICKET_INSUFFICIENT_STOCK',
-        `No hay existencia libre suficiente de "${demand.label}". Disponible: ${quantity(libre)}; requerida: ${quantity(
+        `No hay existencia libre suficiente de "${demand.label}". Disponible: ${disponibleEnTexto(libre)}; requerida: ${quantity(
           demand.quantityBaseUnits,
         )}.`,
       )
@@ -4220,7 +4225,7 @@ async function consumeUnreservedAreaOrderInventory(
       throw domainError(
         409,
         'AREA_TICKET_INSUFFICIENT_STOCK',
-        `No hay existencia libre suficiente de "${demand.label}". Disponible: ${quantity(available)}; requerida: ${quantity(
+        `No hay existencia libre suficiente de "${demand.label}". Disponible: ${disponibleEnTexto(available)}; requerida: ${quantity(
           demand.quantityBaseUnits,
         )}.`,
       )

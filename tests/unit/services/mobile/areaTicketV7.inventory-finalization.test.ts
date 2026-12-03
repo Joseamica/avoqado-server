@@ -90,6 +90,37 @@ describe('AreaTicket v7 inventory finalization', () => {
     )
   })
 
+  it('hz:ddfcd1d0:D14: con la existencia en negativo el aviso dice «Disponible: 0.000», nunca un número negativo', async () => {
+    prismaMock.orderItem.findMany.mockResolvedValue([
+      {
+        id: 'item-none',
+        areaTicketLineId: 'line-none',
+        quantity: 2,
+        weightQuantity: null,
+        product: {
+          id: 'product-none',
+          name: 'Producto NONE',
+          trackInventory: true,
+          inventoryMethod: 'QUANTITY',
+          inventory: { id: 'inventory-none' },
+          recipe: null,
+        },
+        modifiers: [],
+      },
+    ])
+    prismaMock.$queryRaw.mockImplementation(async (query: unknown) => {
+      if (sqlText(query).includes('FROM "Inventory"')) {
+        return [{ id: 'inventory-none', currentStock: new Prisma.Decimal('-3.000') }]
+      }
+      return []
+    })
+
+    await expect(finalize()).rejects.toMatchObject({
+      code: 'AREA_TICKET_INSUFFICIENT_STOCK',
+      message: expect.stringContaining('Disponible: 0.000; requerida: 2.000.'),
+    })
+  })
+
   it('protege reservas ACTIVE de otros vales cuando una línea normal comparte inventario', async () => {
     const currentReservation = {
       id: 'reservation-current',
