@@ -121,8 +121,15 @@ export async function faltasDeLosExtrasDeLaVenta(
 
 export const CODIGO_EXTRAS_FUERA_DE_REGLA = 'EXTRAS_FUERA_DE_REGLA'
 
-/** `versionCode` de la TPV 2.14.0: desde ella, el atajo del mosaico también abre la hoja de extras (avoqado-tpv 73a72480). */
-export const TPV_QUE_PIDE_LOS_EXTRAS_EN_EL_MOSAICO = 123
+/**
+ * `versionCode` de la primera TPV que ENTIENDE `EXTRAS_FUERA_DE_REGLA` y le dice a la CAJERA qué extra quitar. Desde ella la TPV
+ * recibe el 400; las anteriores no se rechazan: su venta se crea y queda marcada en la bitácora, como la del POS.
+ *
+ * 🔴 Todavía no existe (founder, 2-dic, «A»): las TPV 2.14.0 a 2.22.5 (123 a 138) enseñaban el genérico «No se pudo crear la orden.
+ * Verifica descuentos, cortesías o totales» (~42 terminales). Cuando salga la TPV que lo entienda, pon aquí su `versionCode` (nunca
+ * menos de 123: antes de la 2.14.0 el atajo del mosaico no pedía los extras). 999_999_999 = ninguna: el encabezado acepta hasta 9 dígitos.
+ */
+export const TPV_QUE_ENTIENDE_EL_RECHAZO_DE_EXTRAS = 999_999_999
 
 /**
  * Deja la venta MARCADA en la bitácora (`VENTA_EXTRAS_FUERA_DE_REGLA`), dentro de la transacción que la crea: no se puede perder ni
