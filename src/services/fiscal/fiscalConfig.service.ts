@@ -41,6 +41,11 @@ export interface EmisorInput {
    * vales y tipos de pago propios). Default false.
    */
   includeOffTerminalSalesInGlobal?: boolean
+  /**
+   * Opt-in (hz:b0c28cec:D3): el cliente se factura solo con el QR del ticket cuando este es el único RFC y no tiene comercios.
+   * Con comercios ligados no cuenta (manda cada comercio). Default false.
+   */
+  autofacturaSinComercio?: boolean
   /** Opt-in: que el efectivo cuente en los libros fiscales (IVA/ISR/pólizas). Default false. */
   includeCashInAccounting?: boolean
   /** Tasa de ISN (impuesto sobre nómina, estatal), fracción 0-0.10. Default 0. */
@@ -124,6 +129,7 @@ export async function upsertEmisor(input: EmisorInput, deps: FiscalConfigDeps = 
   // resetea el valor si el cliente no lo mandó (a diferencia de los campos de arriba).
   if (input.invoiceCashSales !== undefined) data.invoiceCashSales = input.invoiceCashSales
   if (input.includeOffTerminalSalesInGlobal !== undefined) data.includeOffTerminalSalesInGlobal = input.includeOffTerminalSalesInGlobal
+  if (input.autofacturaSinComercio !== undefined) data.autofacturaSinComercio = input.autofacturaSinComercio
   if (input.includeCashInAccounting !== undefined) data.includeCashInAccounting = input.includeCashInAccounting
   if (input.isnRate !== undefined) data.isnRate = input.isnRate
 

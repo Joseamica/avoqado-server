@@ -209,6 +209,88 @@ describe('loadOrderForCfdiFromDb · por qué no se factura (D11)', () => {
       expect(motivo?.code).toBe('SIN_COMERCIO_ENCENDIDO')
     })
 
+    // hz:b0c28cec:D3 (3-dic): el interruptor del RFC «autofactura sin comercio» prende la autofactura del QR sólo cuando el RFC NO tiene
+    // ningún comercio ligado. Con comercios, la heredan de ellos como siempre. El efectivo sigue pidiendo «Facturar ventas en efectivo».
+    describe('D3 · autofactura de un RFC sin comercios', () => {
+      it.each([
+        ['transferencia', transferencia],
+        ['tarjeta de otra terminal', { ...transferencia, method: 'CREDIT_CARD' }],
+      ])('prendido y RFC sin comercios ⇒ el cliente se factura solo (%s)', async (_n, pago) => {
+        orderMock.mockResolvedValue(anOrder({ payments: [pago] }))
+        emisorMock.mockResolvedValue([unEmisor({ merchantConfigs: [], autofacturaSinComercio: true })])
+        const bundle = await loadOrderForCfdiFromDb('o1')
+        expect(bundle!.facturacionEnabled).toBe(true)
+        expect(bundle!.autofacturaEnabled).toBe(true)
+      })
+
+      it('apagado (de fábrica) ⇒ no', async () => {
+        orderMock.mockResolvedValue(anOrder({ payments: [transferencia] }))
+        emisorMock.mockResolvedValue([unEmisor({ merchantConfigs: [], autofacturaSinComercio: false })])
+        const bundle = await loadOrderForCfdiFromDb('o1')
+        expect(bundle!.autofacturaEnabled).toBe(false)
+      })
+
+      it.each([
+        ['comercio con autofactura apagada', [{ facturacionEnabled: true, autofacturaEnabled: false }], false],
+        ['comercio con autofactura prendida', [{ facturacionEnabled: true, autofacturaEnabled: true }], true],
+        ['comercio apagado', [{ facturacionEnabled: false, autofacturaEnabled: true }], false],
+      ])(
+        'con comercios ligados manda lo de los comercios, como hoy (%s), aunque el interruptor del RFC esté prendido',
+        async (_n, cfgs, esperado) => {
+          orderMock.mockResolvedValue(anOrder({ payments: [transferencia] }))
+          for (const autofacturaSinComercio of [true, false]) {
+            emisorMock.mockResolvedValue([unEmisor({ merchantConfigs: cfgs, autofacturaSinComercio })])
+            const bundle = await loadOrderForCfdiFromDb('o1')
+            expect(bundle!.autofacturaEnabled).toBe(esperado)
+          }
+        },
+      )
+
+      it('efectivo sin «Facturar ventas en efectivo» ⇒ no se ofrece (AUTOFACTURA_NO_DISPONIBLE), aunque esté prendido', async () => {
+        orderMock.mockResolvedValue(anOrder({ payments: [efectivo] }))
+        emisorMock.mockResolvedValue([unEmisor({ merchantConfigs: [], autofacturaSinComercio: true, invoiceCashSales: false })])
+        const { bundle, motivo } = await cargar({})
+        expect(bundle).toBeNull()
+        expect(motivo?.code).toBe('AUTOFACTURA_NO_DISPONIBLE')
+      })
+
+      it('efectivo con «Facturar ventas en efectivo» ⇒ sí', async () => {
+        orderMock.mockResolvedValue(anOrder({ payments: [efectivo] }))
+        emisorMock.mockResolvedValue([unEmisor({ merchantConfigs: [], autofacturaSinComercio: true, invoiceCashSales: true })])
+        const bundle = await loadOrderForCfdiFromDb('o1')
+        expect(bundle!.autofacturaEnabled).toBe(true)
+      })
+
+      it('dos RFC (uno prendido) ⇒ sigue VARIOS_RFC', async () => {
+        orderMock.mockResolvedValue(anOrder({ payments: [transferencia] }))
+        emisorMock.mockResolvedValue([
+          unEmisor({ merchantConfigs: [], autofacturaSinComercio: true }),
+          unEmisor({ id: 'e2', merchantConfigs: [], autofacturaSinComercio: true }),
+        ])
+        const { bundle, motivo } = await cargar({})
+        expect(bundle).toBeNull()
+        expect(motivo?.code).toBe('VARIOS_RFC')
+      })
+
+      it('la venta CON comercio no lee el interruptor del RFC', async () => {
+        orderMock.mockResolvedValue(anOrder())
+        cfgMock.mockResolvedValue({
+          facturacionEnabled: true,
+          autofacturaEnabled: false,
+          fiscalEmisor: { ...EMISOR, autofacturaSinComercio: true },
+        })
+        const bundle = await loadOrderForCfdiFromDb('o1')
+        expect(bundle!.autofacturaEnabled).toBe(false)
+      })
+
+      it('el cargador pide el interruptor en la consulta del RFC (no lo deja a la suerte del default)', async () => {
+        orderMock.mockResolvedValue(anOrder({ payments: [transferencia] }))
+        emisorMock.mockResolvedValue([unEmisor({ merchantConfigs: [], autofacturaSinComercio: true })])
+        await loadOrderForCfdiFromDb('o1')
+        expect(emisorMock.mock.calls[0][0].select).toMatchObject({ autofacturaSinComercio: true })
+      })
+    })
+
     it('A: dos RFC sin comercios ⇒ sigue VARIOS_RFC', async () => {
       orderMock.mockResolvedValue(anOrder({ payments: [efectivo] }))
       emisorMock.mockResolvedValue([unEmisor({ merchantConfigs: [] }), unEmisor({ id: 'e2', merchantConfigs: [] })])

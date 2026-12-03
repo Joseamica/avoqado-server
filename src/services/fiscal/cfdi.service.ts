@@ -2384,19 +2384,27 @@ export async function loadOrderForCfdiFromDb(
       return sin('PAGO_SIN_RFC')
     const emisores = await db.fiscalEmisor.findMany({
       where: { venueId: order.venueId },
-      select: { ...EMISOR_SELECT, merchantConfigs: { select: { facturacionEnabled: true, autofacturaEnabled: true }, take: 50 } },
+      select: {
+        ...EMISOR_SELECT,
+        autofacturaSinComercio: true,
+        merchantConfigs: { select: { facturacionEnabled: true, autofacturaEnabled: true }, take: 50 },
+      },
       take: 2,
     })
     if (emisores.length !== 1) return sin(emisores.length === 0 ? 'SIN_EMISOR' : 'VARIOS_RFC')
-    const { merchantConfigs, ...emisor } = emisores[0]
+    const { merchantConfigs, autofacturaSinComercio = false, ...emisor } = emisores[0]
     // Hereda los interruptores de SUS comercios: se factura si alguno la tiene encendida; la autofactura
     // sólo si TODOS los que facturan la tienen encendida (mismo criterio que una cuenta con varios comercios).
     // 🔴 D11 opción A (founder, 5-nov, «el RFC basta»): un RFC SIN ningún comercio ligado factura desde el panel; el comercio sólo existe
-    // para la TPV o el ecommerce, y quien usa sólo el POS igual tiene que facturar. La autofactura sigue apagada: no hay dónde prenderla.
+    // para la TPV o el ecommerce, y quien usa sólo el POS igual tiene que facturar. Su autofactura la decide el interruptor del RFC
+    // «Que el cliente se facture solo con el QR del ticket» (hz:b0c28cec:D3, apagado de fábrica); con comercios no cuenta.
     const encendidos = merchantConfigs.filter(c => c.facturacionEnabled)
     cfg = {
       facturacionEnabled: merchantConfigs.length === 0 || encendidos.length > 0,
-      autofacturaEnabled: encendidos.length > 0 && encendidos.every(c => c.autofacturaEnabled),
+      autofacturaEnabled:
+        merchantConfigs.length === 0
+          ? autofacturaSinComercio === true
+          : encendidos.length > 0 && encendidos.every(c => c.autofacturaEnabled),
       fiscalEmisor: emisor,
     }
   }

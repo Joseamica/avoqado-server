@@ -8281,6 +8281,10 @@
         "sourceRef": "fb47002d5c1fbee6f0a722006d6931aaabdc1335"
       },
       {
+        "pagina": "dashboard/facturas/autofactura-con-qr-sin-terminal",
+        "sourceRef": "9eb44764124c1cbacd8fb0c65cf4bf07b92b261d"
+      },
+      {
         "pagina": "dashboard/facturas/facturar-una-venta",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       },
@@ -8707,6 +8711,10 @@
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/fiscal/cfdi.service.ts": [
       {
+        "pagina": "dashboard/facturas/autofactura-con-qr-sin-terminal",
+        "sourceRef": "9eb44764124c1cbacd8fb0c65cf4bf07b92b261d"
+      },
+      {
         "pagina": "dashboard/facturas/facturar-una-venta",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       }
@@ -8987,6 +8995,10 @@
       {
         "pagina": "dashboard/equipo/invitar-persona",
         "sourceRef": "fb47002d5c1fbee6f0a722006d6931aaabdc1335"
+      },
+      {
+        "pagina": "dashboard/facturas/autofactura-con-qr-sin-terminal",
+        "sourceRef": "9eb44764124c1cbacd8fb0c65cf4bf07b92b261d"
       },
       {
         "pagina": "dashboard/facturas/facturar-una-venta",
@@ -9276,6 +9288,10 @@
       }
     ],
     "avoqado-web-dashboard:src/locales/es/cfdi.json": [
+      {
+        "pagina": "dashboard/facturas/autofactura-con-qr-sin-terminal",
+        "sourceRef": "9eb44764124c1cbacd8fb0c65cf4bf07b92b261d"
+      },
       {
         "pagina": "dashboard/facturas/facturar-una-venta",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
@@ -9653,6 +9669,10 @@
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       },
       {
+        "pagina": "dashboard/facturas/autofactura-con-qr-sin-terminal",
+        "sourceRef": "9eb44764124c1cbacd8fb0c65cf4bf07b92b261d"
+      },
+      {
         "pagina": "dashboard/facturas/facturar-una-venta",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       },
@@ -9847,6 +9867,12 @@
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       }
     ],
+    "avoqado-web-dashboard:src/pages/Cfdi/CfdiConfiguracion.tsx": [
+      {
+        "pagina": "dashboard/facturas/autofactura-con-qr-sin-terminal",
+        "sourceRef": "9eb44764124c1cbacd8fb0c65cf4bf07b92b261d"
+      }
+    ],
     "avoqado-web-dashboard:src/pages/Cfdi/CfdiList.tsx": [
       {
         "pagina": "dashboard/facturas/facturar-una-venta",
@@ -9867,6 +9893,12 @@
       {
         "pagina": "dashboard/facturas/reenviar-descargar-o-cancelar-factura",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Cfdi/components/EmisorFormModal.tsx": [
+      {
+        "pagina": "dashboard/facturas/autofactura-con-qr-sin-terminal",
+        "sourceRef": "9eb44764124c1cbacd8fb0c65cf4bf07b92b261d"
       }
     ],
     "avoqado-web-dashboard:src/pages/Cfdi/components/IssueCfdiDialog.tsx": [

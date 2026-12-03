@@ -335,7 +335,9 @@ describe('issueCfdiForOrderController', () => {
     })
 
     it('facturación apagada ⇒ 403 de siempre, con el texto del motivo', async () => {
-      mockIssue.mockRejectedValue(new NoFacturableError('Facturación no habilitada para este comercio', motivo('SIN_COMERCIO_ENCENDIDO', 'TEXTO-A')))
+      mockIssue.mockRejectedValue(
+        new NoFacturableError('Facturación no habilitada para este comercio', motivo('SIN_COMERCIO_ENCENDIDO', 'TEXTO-A')),
+      )
       const res = mockRes()
       await issueCfdiForOrderController(mockReq(), res)
       expect(res.status).toHaveBeenCalledWith(403)
@@ -1348,6 +1350,28 @@ describe('upsertEmisorController', () => {
     )
     expect(res.json).toHaveBeenCalledWith({ emisor: expect.objectContaining({ includeOffTerminalSalesInGlobal: true }) })
   })
+
+  // hz:b0c28cec:D3 (3-dic): «Que el cliente se facture solo con el QR del ticket» de un RFC sin comercios.
+  it('🔴 D3: pasa `autofacturaSinComercio` al servicio, lo deja en el ActivityLog y devuelve el emisor con el campo', async () => {
+    mockUpsertEmisor.mockResolvedValue({ id: 'e1', rfc: 'EKU9003173C9', autofacturaSinComercio: true })
+    const res = mockRes()
+    await upsertEmisorController(emisorReq({ body: { ...emisorReq().body, autofacturaSinComercio: true } }), res)
+
+    expect(mockUpsertEmisor).toHaveBeenCalledWith(expect.objectContaining({ autofacturaSinComercio: true }))
+    expect(mockLogAction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'FISCAL_EMISOR_UPSERTED',
+        data: expect.objectContaining({ autofacturaSinComercio: true }),
+      }),
+    )
+    expect(res.json).toHaveBeenCalledWith({ emisor: expect.objectContaining({ autofacturaSinComercio: true }) })
+  })
+
+  it('control — D3: si no viene, el servicio lo recibe indefinido (no lo apaga por omisión)', async () => {
+    mockUpsertEmisor.mockResolvedValue({ id: 'e1', rfc: 'EKU9003173C9' })
+    await upsertEmisorController(emisorReq(), mockRes())
+    expect(mockUpsertEmisor.mock.calls[0][0].autofacturaSinComercio).toBeUndefined()
+  })
 })
 
 // ──────────────────────────────────────────────────────────────────────────────
@@ -1642,6 +1666,7 @@ describe('I1 — la respuesta del emisor nunca lleva la llave del PAC ni el secr
     globalPeriodicity: 'MENSUAL',
     invoiceCashSales: true,
     includeOffTerminalSalesInGlobal: false,
+    autofacturaSinComercio: false,
     includeCashInAccounting: false,
     isnRate: '0.03',
     createdAt: new Date('2026-06-01T00:00:00Z'),
@@ -1665,6 +1690,7 @@ describe('I1 — la respuesta del emisor nunca lleva la llave del PAC ni el secr
     'globalPeriodicity',
     'invoiceCashSales',
     'includeOffTerminalSalesInGlobal',
+    'autofacturaSinComercio',
     'includeCashInAccounting',
     'isnRate',
     'createdAt',

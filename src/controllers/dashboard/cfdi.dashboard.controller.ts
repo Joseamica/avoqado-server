@@ -900,6 +900,7 @@ export async function upsertEmisorController(req: Request, res: Response): Promi
     globalPeriodicity,
     invoiceCashSales,
     includeOffTerminalSalesInGlobal,
+    autofacturaSinComercio,
     includeCashInAccounting,
     isnRate,
   } = req.body
@@ -924,6 +925,7 @@ export async function upsertEmisorController(req: Request, res: Response): Promi
       globalPeriodicity,
       invoiceCashSales,
       includeOffTerminalSalesInGlobal,
+      autofacturaSinComercio,
       includeCashInAccounting,
       isnRate,
     })
@@ -941,6 +943,7 @@ export async function upsertEmisorController(req: Request, res: Response): Promi
         lugarExpedicion,
         invoiceCashSales,
         includeOffTerminalSalesInGlobal,
+        autofacturaSinComercio,
         includeCashInAccounting,
         isnRate,
         isUpdate: !!emisorId,

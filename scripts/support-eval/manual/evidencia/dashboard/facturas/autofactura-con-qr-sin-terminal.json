@@ -1,0 +1,230 @@
+{
+  "pagina": "dashboard/facturas/autofactura-con-qr-sin-terminal",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "9eb44764124c1cbacd8fb0c65cf4bf07b92b261d",
+  "version": "main",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 1275,
+      "cita": "title: t('sidebar:facturacionMenu.title', { defaultValue: 'Facturación' }),"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/sidebar.json",
+      "linea": 40,
+      "cita": "\"title\": \"Facturación\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 999,
+      "cita": "title: t('sidebar:facturacionMenu.settings'),"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/sidebar.json",
+      "linea": 42,
+      "cita": "\"settings\": \"Configuración\""
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Cfdi/CfdiConfiguracion.tsx",
+      "linea": 536,
+      "cita": "<h2 className=\"text-lg font-semibold\">{t('emisores.title')}</h2>"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 263,
+      "cita": "\"title\": \"Emisores\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Cfdi/CfdiConfiguracion.tsx",
+      "linea": 587,
+      "cita": "{t('emisores.edit')}"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 267,
+      "cita": "\"edit\": \"Editar\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Cfdi/components/EmisorFormModal.tsx",
+      "linea": 371,
+      "cita": "<FormLabel>{t('emisorForm.autofacturaSinComercio')}</FormLabel>"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 313,
+      "cita": "\"autofacturaSinComercio\": \"Que el cliente se facture solo con el QR del ticket (ventas cobradas sin terminal)\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Cfdi/components/EmisorFormModal.tsx",
+      "linea": 336,
+      "cita": "<FormLabel>{t('emisorForm.invoiceCashSales')}</FormLabel>"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 302,
+      "cita": "\"invoiceCashSales\": \"Facturar ventas en efectivo\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Cfdi/components/EmisorFormModal.tsx",
+      "linea": 166,
+      "cita": "{t('emisorForm.save')}"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 300,
+      "cita": "\"save\": \"Guardar emisor\","
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "cfdi:configure",
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 1001
+    },
+    {
+      "permiso": "cfdi:configure",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 3886
+    },
+    {
+      "permiso": "cfdi:configure",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 3894
+    }
+  ],
+  "plan": [
+    {
+      "featureCode": "CFDI",
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 1003
+    },
+    {
+      "featureCode": "CFDI",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 3885
+    },
+    {
+      "featureCode": "CFDI",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 3893
+    }
+  ],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "Antes: un solo RFC; con dos o más no hay autofactura sin comercio",
+      "archivo": "avoqado-server/src/services/fiscal/cfdi.service.ts",
+      "linea": 2394
+    },
+    {
+      "ruta": "Antes y paso 4: sin comercios, la autofactura del ticket la decide el interruptor del RFC",
+      "archivo": "avoqado-server/src/services/fiscal/cfdi.service.ts",
+      "linea": 2406
+    },
+    {
+      "ruta": "Antes: viene apagado",
+      "archivo": "src/pages/Cfdi/components/EmisorFormModal.tsx",
+      "linea": 93
+    },
+    {
+      "ruta": "Antes: texto Apagado por defecto",
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 314
+    },
+    {
+      "ruta": "Paso 3: el efectivo además pide Facturar ventas en efectivo",
+      "archivo": "avoqado-server/src/services/fiscal/cfdi.service.ts",
+      "linea": 2448
+    },
+    {
+      "ruta": "Problema: gris con comercios o varios RFC",
+      "archivo": "src/pages/Cfdi/components/EmisorFormModal.tsx",
+      "linea": 121
+    },
+    {
+      "ruta": "Problema: el interruptor no se puede tocar",
+      "archivo": "src/pages/Cfdi/components/EmisorFormModal.tsx",
+      "linea": 384
+    },
+    {
+      "ruta": "Problema: texto comercios ligados",
+      "archivo": "src/pages/Cfdi/components/EmisorFormModal.tsx",
+      "linea": 376
+    },
+    {
+      "ruta": "Problema: texto comercios ligados (es)",
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 315
+    },
+    {
+      "ruta": "Problema: texto varios RFC",
+      "archivo": "src/pages/Cfdi/components/EmisorFormModal.tsx",
+      "linea": 374
+    },
+    {
+      "ruta": "Problema: texto varios RFC (es)",
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 316
+    },
+    {
+      "ruta": "Problema: sección Comercios de la misma página",
+      "archivo": "src/pages/Cfdi/CfdiConfiguracion.tsx",
+      "linea": 631
+    },
+    {
+      "ruta": "Problema: texto Comercios",
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 340
+    },
+    {
+      "ruta": "Problema: casilla Autofactura de cada comercio",
+      "archivo": "src/pages/Cfdi/CfdiConfiguracion.tsx",
+      "linea": 674
+    },
+    {
+      "ruta": "Problema: texto Autofactura",
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 344
+    },
+    {
+      "ruta": "Problema: gris, guardar manda apagado",
+      "archivo": "src/pages/Cfdi/components/EmisorFormModal.tsx",
+      "linea": 137
+    },
+    {
+      "ruta": "Problema: Configuración sólo con el permiso",
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 1006
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "NO PROBADO EN NAVEGADOR",
+    "fotos": [],
+    "filasCreadas": [],
+    "nota": "hz:b0c28cec:D3 (3-dic): escrita con el código de la rama; falta recorrerla en el navegador contra un servidor local con la migración aplicada. Hasta entonces queda fuera de la biblioteca (página de dinero sin browserTested)."
+  },
+  "codex": {
+    "lote": 3,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

@@ -137,6 +137,25 @@ describe('upsertEmisor', () => {
       for (const [data] of (d.upsertEmisorRow as jest.Mock).mock.calls) expect(data).not.toHaveProperty('includeOffTerminalSalesInGlobal')
     })
   })
+
+  // hz:b0c28cec:D3 (3-dic): «Que el cliente se facture solo con el QR del ticket», por RFC sin comercios, apagado de fábrica.
+  describe('D3 · autofacturaSinComercio (autofactura de un RFC sin comercios)', () => {
+    const base = { venueId: 'v1', rfc: 'EKU9003173C9', legalName: 'X', regimenFiscal: '601', lugarExpedicion: '64000' }
+    it('🔴 al prenderlo o apagarlo (alta o cambio) se escribe tal cual', async () => {
+      const d = deps()
+      await upsertEmisor({ ...base, autofacturaSinComercio: true }, d)
+      await upsertEmisor({ ...base, emisorId: 'e1', autofacturaSinComercio: false }, d)
+      const llamadas = (d.upsertEmisorRow as jest.Mock).mock.calls
+      expect(llamadas[0][0]).toMatchObject({ autofacturaSinComercio: true })
+      expect(llamadas[1][0]).toMatchObject({ autofacturaSinComercio: false })
+    })
+    it('control — si no viene, no se escribe: el alta toma el default false de la base y un cambio no lo resetea', async () => {
+      const d = deps()
+      await upsertEmisor(base, d)
+      await upsertEmisor({ ...base, emisorId: 'e1' }, d)
+      for (const [data] of (d.upsertEmisorRow as jest.Mock).mock.calls) expect(data).not.toHaveProperty('autofacturaSinComercio')
+    })
+  })
 })
 
 // ==========================================
