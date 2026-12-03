@@ -7,7 +7,6 @@ import {
   canjearPremioEnTx,
   piezaDelPremioEnTx,
   redeemStampReward,
-  renglonDelPremioEnTx,
   vistaPreviaDelCanjeEnTx,
 } from '../../../../src/services/wallet/redeemStampReward.service'
 import { prismaMock } from '../../../__helpers__/setup'
@@ -311,8 +310,8 @@ describe('D8 · en qué renglón cae el premio de producto gratis', () => {
     expect((await canjearPremioEnTx(tx, 'v1', 'o1', 'rw1')).renglonPremiadoId).toBeNull()
   })
 
-  it('renglonDelPremioEnTx: el MISMO renglón, sin canjear: no bloquea, no quema, no crea descuento ni recalcula', async () => {
-    await expect(renglonDelPremioEnTx(tx, 'v1', 'o1', 'rw1')).resolves.toBe('oi2')
+  it('piezaDelPremioEnTx: el MISMO renglón, sin canjear: no bloquea, no quema, no crea descuento ni recalcula', async () => {
+    expect((await piezaDelPremioEnTx(tx, 'v1', 'o1', 'rw1')).renglonId).toBe('oi2')
 
     expect(prismaMock.$queryRaw).not.toHaveBeenCalled()
     expect(prismaMock.stampReward.updateMany).not.toHaveBeenCalled()
@@ -322,22 +321,22 @@ describe('D8 · en qué renglón cae el premio de producto gratis', () => {
     expect(prismaMock.stampReward.findFirst.mock.calls[0][0]!.where).toMatchObject({ id: 'rw1', venueId: 'v1' })
   })
 
-  it('renglonDelPremioEnTx: % o monto fijo (premio de cuenta), sin premio o sin renglón que todavía cobre ⇒ null', async () => {
+  it('piezaDelPremioEnTx: % o monto fijo (premio de cuenta), sin premio o sin renglón que todavía cobre ⇒ null', async () => {
     prismaMock.stampReward.findFirst.mockResolvedValue({ ...PREMIO_MONTO, rewardType: 'PERCENTAGE', rewardValue: 20 } as any)
-    await expect(renglonDelPremioEnTx(tx, 'v1', 'o1', 'rw1')).resolves.toBeNull()
+    expect((await piezaDelPremioEnTx(tx, 'v1', 'o1', 'rw1')).renglonId).toBeNull()
     prismaMock.stampReward.findFirst.mockResolvedValue(PREMIO_MONTO as any)
-    await expect(renglonDelPremioEnTx(tx, 'v1', 'o1', 'rw1')).resolves.toBeNull()
+    expect((await piezaDelPremioEnTx(tx, 'v1', 'o1', 'rw1')).renglonId).toBeNull()
     prismaMock.stampReward.findFirst.mockResolvedValue(null)
-    await expect(renglonDelPremioEnTx(tx, 'v1', 'o1', 'rw1')).resolves.toBeNull()
+    expect((await piezaDelPremioEnTx(tx, 'v1', 'o1', 'rw1')).renglonId).toBeNull()
     prismaMock.stampReward.findFirst.mockResolvedValue(CAFE_GRATIS as any)
     prismaMock.orderItem.findMany.mockResolvedValue([{ id: 'oi1', unitPrice: 45, quantity: 1, total: 0, discountAmount: 0 }] as any)
-    await expect(renglonDelPremioEnTx(tx, 'v1', 'o1', 'rw1')).resolves.toBeNull()
+    expect((await piezaDelPremioEnTx(tx, 'v1', 'o1', 'rw1')).renglonId).toBeNull()
   })
 
   it('Codex r1: con la cuenta ya descontada entera (un cupón de cuenta del 100 %), no se ofrece renglón: el canje lo rechazaría', async () => {
     // P11 no resta las filas de CUENTA al elegir; el tope del canje sí (base = subtotal − descuentos = 0 ⇒ «nada sobre lo que aplicar»).
     prismaMock.order.findFirst.mockResolvedValue({ ...ORDEN, subtotal: 135, discountAmount: 135 } as any)
-    await expect(renglonDelPremioEnTx(tx, 'v1', 'o1', 'rw1')).resolves.toBeNull()
+    expect((await piezaDelPremioEnTx(tx, 'v1', 'o1', 'rw1')).renglonId).toBeNull()
     await expect(canjearPremioEnTx(tx, 'v1', 'o1', 'rw1')).rejects.toThrow(/nada sobre lo que aplicar/)
   })
 })
@@ -502,7 +501,6 @@ describe('tarjeta de sellos fase 1 · el canje regala la parte', () => {
 
       // `monto` (pesos) es lo que el canje descontaría ahora mismo: la vista previa del MCP lo dice antes de confirmar.
       await expect(piezaDelPremioEnTx(tx, 'v1', 'o1', 'rw1')).resolves.toEqual({ renglonId: 'oi-cafe', faltante: null, monto: 45 })
-      await expect(renglonDelPremioEnTx(tx, 'v1', 'o1', 'rw1')).resolves.toBe('oi-cafe')
 
       expect(prismaMock.$queryRaw).not.toHaveBeenCalled()
       expect(prismaMock.stampReward.updateMany).not.toHaveBeenCalled()
@@ -517,7 +515,6 @@ describe('tarjeta de sellos fase 1 · el canje regala la parte', () => {
         renglonId: null,
         faltante: 'Agrega Té para usar el premio',
       })
-      await expect(renglonDelPremioEnTx(tx, 'v1', 'o1', 'rw1')).resolves.toBeNull()
     })
 
     it('partes ilegibles: ni renglón ni texto (el canje lo rechazaría), y sólo avisa (warn): leer no es el momento de gritar', async () => {

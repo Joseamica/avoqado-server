@@ -400,16 +400,6 @@ export async function piezaDelPremioEnTx(
   return monto > 0 && calculo.renglonPremiadoId ? { renglonId: calculo.renglonPremiadoId, faltante: null, monto } : nada
 }
 
-/** D8: sólo el renglón de `piezaDelPremioEnTx` (la cotización lo usa para «Va en tu Latte»). */
-export async function renglonDelPremioEnTx(
-  tx: Prisma.TransactionClient,
-  venueId: string,
-  orderId: string,
-  rewardId: string,
-): Promise<string | null> {
-  return (await piezaDelPremioEnTx(tx, venueId, orderId, rewardId)).renglonId
-}
-
 /**
  * Lo de después del commit de un canje: su bitácora y el aviso a la tarjeta del cliente. Fire-and-forget: un fallo de auditoría
  * no puede deshacer un canje que ya ocurrió.
