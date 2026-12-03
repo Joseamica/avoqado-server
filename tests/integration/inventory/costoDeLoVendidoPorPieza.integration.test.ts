@@ -166,6 +166,16 @@ describe('costo de lo vendido por pieza (hz:7dc9092c:D1)', () => {
     expect(await cogs(venueId)).toBe(7000)
   })
 
+  // Codex r1 #4: en Number, 0.5 × 2.01 × 100 = 100.4999… y el medio centavo se iba hacia abajo.
+  it('🔴 medio centavo se redondea hacia arriba: 0.500 × $2.01 = $1.005 → $1.01', async () => {
+    const { venueId, categoryId } = await negocio()
+    const productId = await porPieza(venueId, categoryId, '2.01')
+
+    await deductInventoryForProduct(venueId, productId, 0.5, await orden(venueId))
+
+    expect(await cogs(venueId)).toBe(101)
+  })
+
   // ── Regresión: lo que ya funcionaba no cambia ─────────────────────────────
 
   it('un producto por RECETA sigue igual: no escribe movimiento de pieza y su costo sale del insumo', async () => {

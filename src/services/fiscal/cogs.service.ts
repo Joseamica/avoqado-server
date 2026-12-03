@@ -36,11 +36,15 @@ export interface CogsResult {
 
 type PiezaVendida = { quantity: Prisma.Decimal; unitCost: Prisma.Decimal | null }
 
-/** La cuenta de siempre, para las dos lecturas: insumos (costImpact negativo → costo, redondeado una vez) + piezas (|qty| × costo). */
+/**
+ * La cuenta de siempre, para las dos lecturas: insumos (costImpact negativo → costo, redondeado una vez) + piezas (|qty| × costo,
+ * redondeado por movimiento). En Decimal, a medio centavo hacia arriba: en Number, 0.5 × 2.01 × 100 = 100.4999… daba 100 (Codex D1 r1 #4).
+ */
 function enCentavos(costImpact: Prisma.Decimal | null | undefined, piezas: PiezaVendida[]): number {
+  const centavos = (d: Prisma.Decimal) => d.mul(100).toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP).toNumber()
   // costImpact de USAGE es negativo (salida) → lo negamos para obtener el costo positivo.
-  const recipeCents = Math.round(-Number(costImpact ?? 0) * 100)
-  const quantityCents = piezas.reduce((s, m) => s + Math.round(Math.abs(Number(m.quantity)) * Number(m.unitCost ?? 0) * 100), 0)
+  const recipeCents = centavos(new Prisma.Decimal(costImpact ?? 0).neg())
+  const quantityCents = piezas.reduce((s, m) => s + centavos(new Prisma.Decimal(m.quantity).abs().mul(m.unitCost ?? 0)), 0)
   return Math.max(0, recipeCents + quantityCents)
 }
 
