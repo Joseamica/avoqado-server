@@ -104,6 +104,7 @@ import {
   removeOrderCustomerSchema,
   removeOrderDiscountSchema,
   removeOrderItemSchema,
+  reportarResultadoDelReversoSchema,
   sendReceiptBodySchema,
   sendReceiptParamsSchema,
   sendWhatsAppReceiptBodySchema,
@@ -3658,6 +3659,63 @@ router.get(
   authenticateTokenMiddleware,
   validateVenueAccess,
   terminalPaymentTpvController.getAttemptStatus,
+)
+
+/**
+ * @openapi
+ * /tpv/venues/{venueId}/terminal-payment/attempts/{folio}/reverso/resultado:
+ *   post:
+ *     tags: [TPV]
+ *     summary: La terminal reporta cómo terminó el reverso de una venta del motor propio (S-motor-1)
+ *     description: |
+ *       Guarda UN reporte por folio (32 hexadecimales), bajo candado. «REVERSADA» ⇒ `reversed`; «SIN_RESPUESTA» ⇒
+ *       `reverse_unconfirmed`; otro código ⇒ `reverse_failed`. El mismo reporte otra vez contesta el mismo `eventLogId`; sólo un
+ *       `reverse_unconfirmed` puede subir a `reversed`; cualquier otro cambio contesta 409. Sólo el JWT de la terminal: sin
+ *       `validateVenueAccess`, porque lo ajeno (otra sucursal, otra terminal, un serial que no es de esta sucursal) contesta 404
+ *       y la terminal lo deja pendiente; un 403 lo tomaría como final.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: venueId
+ *         required: true
+ *         schema:
+ *           type: string
+ *       - in: path
+ *         name: folio
+ *         required: true
+ *         schema:
+ *           type: string
+ *           pattern: '^[0-9a-f]{32}$'
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [reversadoEn]
+ *             properties:
+ *               descripcion: { type: string, nullable: true, example: REVERSADA }
+ *               codigo: { type: string, nullable: true, example: SIN_RESPUESTA }
+ *               operationNumber: { type: integer, nullable: true }
+ *               reversadoEn: { type: string, description: 'Hora que observó la terminal, ISO 8601 con zona' }
+ *     responses:
+ *       200:
+ *         description: '{ estado, eventLogId, attemptId } en la raíz del JSON'
+ *       400:
+ *         description: Folio sin forma, o un reporte sin descripcion ni codigo
+ *       404:
+ *         description: '{ code: REVERSAL_NOT_FOUND } — el folio no es de esta terminal en esta sucursal'
+ *       409:
+ *         description: '{ code: REVERSAL_RESULT_CONFLICT, estado } — ya hay otro resultado guardado'
+ *       401:
+ *         description: Unauthorized
+ */
+router.post(
+  '/venues/:venueId/terminal-payment/attempts/:folio/reverso/resultado',
+  authenticateTokenMiddleware,
+  validateRequest(reportarResultadoDelReversoSchema),
+  terminalPaymentTpvController.reportarResultadoDelReverso,
 )
 
 /**

@@ -205,7 +205,7 @@ export async function avisarAprobadoTardio(ctx: {
 }
 
 /** Dueños, administradores y gerentes activos de la sucursal, más los dueños de la organización. Nunca el cajero. Con tope. */
-async function duenosYGerentes(venueId: string): Promise<{ staffId: string; email: string | null }[]> {
+export async function duenosYGerentes(venueId: string): Promise<{ staffId: string; email: string | null }[]> {
   const deLaSucursal = await prisma.staffVenue.findMany({
     where: { venueId, active: true, role: { in: [StaffRole.OWNER, StaffRole.ADMIN, StaffRole.MANAGER] }, staff: { active: true } },
     select: { staffId: true, staff: { select: { email: true } } },
