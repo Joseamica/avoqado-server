@@ -14,7 +14,7 @@ import request from 'supertest'
 import app from '@/app'
 import prisma from '@/utils/prismaClient'
 import { hashToken } from '@/services/auth/refreshGrant.service'
-import { revokeSessionsForDevice } from '@/services/auth/session.service'
+import { revokeAllSessionsForStaff, revokeSessionsForDevice } from '@/services/auth/session.service'
 
 jest.setTimeout(60_000)
 
@@ -243,6 +243,30 @@ it('🔴 Codex código r1 #1 · ANA entró en una sucursal y se cambió a otra; 
 
   expect(await fila(beto)).toMatchObject({ revokedReason: 'device_removed_from_dashboard' })
   // La de ANA sigue anotada en la sucursal de entrada: sin el arrastre, «Sacar aparato» en la otra no la alcanzaba.
+  expect(await fila(ana.sesion)).toMatchObject({ venueId: entrada, revokedReason: 'device_removed_from_dashboard' })
+  expect((await usar(ana.aparato, cambio.body.accessToken)).status).toBe(401)
+})
+
+it('🔴 Codex código r2 #1 · BETO cerró «todas sus sesiones» antes de usar la suya: «Sacar aparato» en la otra sucursal igual cierra a ANA', async () => {
+  // ANA se cambió de sucursal → BETO teclea su PIN y la respuesta se pierde → BETO cierra todas sus sesiones desde otro equipo
+  // → el DUEÑO saca el aparato en la sucursal a la que ANA se cambió: sin padre que arrastrar, la encuentra por D13.
+  const ana = await entraAna()
+  const entrada = (await fila(ana.sesion)).venueId
+  const otra = entrada === venueId ? venueY : venueId
+  const cambio = await request(server)
+    .post('/api/v1/mobile/auth/refresh')
+    .set('X-Device-Id', ana.aparato)
+    .send({ refreshToken: ana.refresh, venueId: otra })
+  expect(cambio.status).toBe(200)
+  const r = await relevo(ana.aparato, cambio.body.accessToken, NUEVA, otra)
+  expect(r.status).toBe(200)
+  const beto = await sesionDe(r.body.refreshToken)
+  await revokeAllSessionsForStaff(betoId, 'logout_all')
+  expect(await fila(beto)).toMatchObject({ revokedReason: 'logout_all' })
+  expect((await fila(ana.sesion)).revokedAt).toBeNull() // la tablet sigue con ANA
+
+  await revokeSessionsForDevice({ venueId: otra, deviceId: ana.aparato, reason: 'device_removed_from_dashboard' })
+
   expect(await fila(ana.sesion)).toMatchObject({ venueId: entrada, revokedReason: 'device_removed_from_dashboard' })
   expect((await usar(ana.aparato, cambio.body.accessToken)).status).toBe(401)
 })
