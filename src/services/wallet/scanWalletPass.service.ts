@@ -47,6 +47,11 @@ export interface ScanWalletPassResult {
      * cuenta no trae la pieza, dice «Agrega {nombre} para usar el premio». Un premio sin partes (o con unas ilegibles) no trae el campo.
      */
     parts?: ParteParaLaCaja[]
+    /**
+     * Codex código r1 · H5 (aditivo, opcional): el premio congeló una parte que no se puede leer. La caja nueva NO lo estima como «lo
+     * más caro» (el canje lo rechaza con `STAMP_REWARD_PARTS_UNREADABLE`). Un premio genérico (sin partes) no trae el campo.
+     */
+    partsUnreadable?: true
   }[]
   /**
    * Tarjeta de sellos fase 1 (aditivo): qué da sello. `null` = sin regla (toda venta con cliente suma). Con regla, la venta suma si
@@ -88,6 +93,8 @@ function partesParaLaCaja(valor: unknown): ParteParaLaCaja[] | undefined {
 /** El pronóstico no puede atrasar al cajero: si no contesta en este plazo, el escaneo sale con `UNCHECKED` (Codex D50 r1 #1). */
 const PLAZO_DEL_PRONOSTICO_MS = 1000
 const SIN_COMPROBAR = { willStamp: false, reason: 'UNCHECKED' } as const
+/** La regla no se pudo leer a tiempo: `earnRule` no viaja (distinto de `null`, que es «sin regla: toda venta suma»). */
+const REGLA_SIN_COMPROBAR = Symbol('regla sin comprobar')
 
 async function pronosticoDelSello(venueId: string, customerId: string): Promise<NonNullable<ScanWalletPassResult['stampThisSale']>> {
   const programa = await leerPrograma(venueId)
@@ -131,10 +138,14 @@ export async function scanWalletPass(venueId: string, qrToken: string): Promise<
       take: 20,
     }),
     // La regla de «qué da sello» no depende del pronóstico (que tiene plazo): la caja la necesita aunque salga `UNCHECKED`.
-    prisma.loyaltyConfig.findUnique({
-      where: { venueId },
-      select: { stampEarnProductIds: true, stampEarnCategoryIds: true, stampEarnCategoryProductIds: true },
-    }),
+    // Codex código r1 · H5: es una lectura secundaria: si falla o tarda, el escaneo identifica al cliente igual y `earnRule` no viaja.
+    conPlazo(
+      prisma.loyaltyConfig.findUnique({
+        where: { venueId },
+        select: { stampEarnProductIds: true, stampEarnCategoryIds: true, stampEarnCategoryProductIds: true },
+      }),
+      PLAZO_DEL_PRONOSTICO_MS,
+    ).catch(() => REGLA_SIN_COMPROBAR),
     // Si el pronóstico falla o tarda, el escaneo sale igual, con `UNCHECKED` (la app ni promete ni niega): nunca lo tumba ni lo atrasa.
     conPlazo(pronosticoDelSello(venueId, pass.customerId), PLAZO_DEL_PRONOSTICO_MS).catch(() => SIN_COMPROBAR),
   ])
@@ -161,9 +172,10 @@ export async function scanWalletPass(venueId: string, qrToken: string): Promise<
         rewardType: p.rewardType,
         rewardValue: p.rewardValue == null ? null : Number(p.rewardValue),
         ...(parts ? { parts } : {}),
+        ...(!parts && p.parts != null ? { partsUnreadable: true as const } : {}),
       }
     }),
-    earnRule: reglaParaLaCaja(regla),
+    ...(regla === REGLA_SIN_COMPROBAR ? {} : { earnRule: reglaParaLaCaja(regla) }),
     stampThisSale,
   }
 }

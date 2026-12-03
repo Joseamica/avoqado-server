@@ -327,3 +327,61 @@ describe('scanWalletPass', () => {
     expect(r.customer).toEqual({ id: 'c1', firstName: null, lastName: null })
   })
 })
+
+/**
+ * Codex código r1 · H5 (hz:ca384958:D2): la lectura de «qué da sello» es secundaria: si falla o tarda, el escaneo identifica al
+ * cliente igual (sin `earnRule`: la caja no promete ni niega). Y un premio con partes ilegibles se distingue del genérico para que la
+ * caja nueva no lo estime como «lo más caro».
+ */
+describe('H5 · el escaneo no se cae por la regla y distingue partes ilegibles', () => {
+  const CONFIG = { stampsRequired: 7, stampRewardLabel: 'Un café gratis', stampsEnabled: true, maxStampsPerDay: 1 }
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    prismaMock.walletPass.findFirst.mockResolvedValue(PASE as any)
+    prismaMock.customer.findFirst.mockResolvedValue(CLIENTE as any)
+    prismaMock.loyaltyConfig.findUnique.mockResolvedValue(CONFIG as any)
+    prismaMock.stampCard.findFirst.mockResolvedValue({ stampsEarned: 3, stampsRequired: 7 } as any)
+    prismaMock.stampReward.count.mockResolvedValue(0)
+    prismaMock.stampReward.findMany.mockResolvedValue([] as any)
+    prismaMock.venue.findUnique.mockResolvedValue({ timezone: 'America/Mexico_City' } as any)
+    prismaMock.stampEvent.count.mockResolvedValue(0)
+    conPlan.mockResolvedValue(true)
+  })
+
+  it('🔴 la lectura de la regla truena ⇒ el escaneo responde con el cliente, sin earnRule', async () => {
+    prismaMock.loyaltyConfig.findUnique.mockImplementation((async (a: any) => {
+      if (a?.select?.stampEarnProductIds) throw new Error('la base no contestó')
+      return CONFIG
+    }) as never)
+
+    const r = await scanWalletPass('v1', 'tok-qr')
+
+    expect(r.found).toBe(true)
+    expect(r.customer).toEqual({ id: 'c1', firstName: 'Ana', lastName: 'Ruiz' })
+    expect('earnRule' in r).toBe(false)
+  })
+
+  it('partes ilegibles ⇒ `partsUnreadable: true` (sin `parts`); el genérico sigue sin el campo', async () => {
+    prismaMock.stampReward.findMany.mockResolvedValue([
+      { id: 'rw-mal', rewardLabel: 'Café gratis', rewardType: 'FREE_PRODUCT', rewardValue: null, parts: [{ tipo: 'PRODUCTO' }] },
+      { id: 'rw-generico', rewardLabel: 'Café gratis', rewardType: 'FREE_PRODUCT', rewardValue: null, parts: null },
+    ] as any)
+
+    const r = await scanWalletPass('v1', 'tok-qr')
+
+    expect(r.rewardsToClaim![0]).toStrictEqual({
+      id: 'rw-mal',
+      rewardLabel: 'Café gratis',
+      rewardType: 'FREE_PRODUCT',
+      rewardValue: null,
+      partsUnreadable: true,
+    })
+    expect(r.rewardsToClaim![1]).toStrictEqual({
+      id: 'rw-generico',
+      rewardLabel: 'Café gratis',
+      rewardType: 'FREE_PRODUCT',
+      rewardValue: null,
+    })
+  })
+})
