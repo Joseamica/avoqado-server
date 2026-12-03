@@ -1,6 +1,7 @@
 import crypto from 'crypto'
 import { Prisma, type StaffRole } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
+import logger from '@/config/logger'
 import { getUserAccess } from '@/services/access/access.service'
 import { venueHasFeatureAccess, venueHasCommissionsAccess } from '@/services/access/basePlan.service'
 import { repartosPublicados } from '@/services/access/repartosDeLaOferta'
@@ -80,8 +81,16 @@ export async function resolveHelpAccess(
     features[gate.featureCode] = { included, enabled: included && activated }
     if (!included && gate.gateKind === 'FEATURE') {
       // La vigente (caché de 30 s de la oferta), no una lista escrita a mano: el founder cambia qué plan trae cada función.
-      const minimo = planMinimoDe(repartoVigente(await repartosPublicados()), gate.featureCode)
-      planMinimoPorFuncion[gate.featureCode] = minimo ? (await nombresDeLosPlanes())[minimo] : null
+      // Sólo adorna el texto de la negativa: si la oferta no se puede leer, queda sin llenar (texto fijo) y se registra.
+      try {
+        const minimo = planMinimoDe(repartoVigente(await repartosPublicados()), gate.featureCode)
+        planMinimoPorFuncion[gate.featureCode] = minimo ? (await nombresDeLosPlanes())[minimo] : null
+      } catch (error) {
+        logger.warn('resolveHelpAccess: no se pudo leer el plan mínimo de la vigente; la negativa lleva el texto fijo', {
+          featureCode: gate.featureCode,
+          error: error instanceof Error ? error.message : String(error),
+        })
+      }
     }
   }
   const permissions = [...access.corePermissions].sort()
