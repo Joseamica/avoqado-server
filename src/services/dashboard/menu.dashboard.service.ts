@@ -1788,6 +1788,16 @@ export async function updateModifier(
   // hz:5fad4f26:D8: apagar la opción o bajarle el tope de veces puede dejar el mínimo del grupo fuera del alcance de la caja.
   const tocaElMinimo = data.active !== undefined || data.maxQuantity !== undefined
   const updatedModifier = await prisma.$transaction(async tx => {
+    // hz:5fad4f26:D10 (Codex r2 #2): primero la fila del negocio, el candado con que empieza la conversión de una cuenta demo (que
+    // borra el platillo de ejemplo y luego toma el grupo). Si no, cada una tenía lo que la otra esperaba. Ya con el candado, el
+    // platillo a ligar se vuelve a buscar: la conversión pudo borrarlo mientras esperábamos.
+    await tx.$queryRaw`SELECT id FROM "Venue" WHERE id = ${venueId} FOR KEY SHARE`
+    if (
+      linkedProduct &&
+      !(await tx.product.findFirst({ where: { id: linkedProduct.id, venueId, deletedAt: null }, select: { id: true } }))
+    ) {
+      throw new NotFoundError('Ese platillo no existe en este negocio.', 'MODIFIER_LINK_PRODUCT_NOT_FOUND')
+    }
     if (tocaElMinimo) {
       await revisarMinimoBajoCandado(tx, modifierGroupId, antes => ({
         grupo: antes.grupo,
@@ -1843,6 +1853,8 @@ export async function deleteModifier(venueId: string, modifierGroupId: string, m
   // propósito: el apagado se ve y se vuelve a prender (el ANDROID viejo, con su interruptor «Activo» desde la lista).
   // hz:5fad4f26:D8: quitar la opción no puede dejar el mínimo del grupo fuera del alcance de la caja.
   await prisma.$transaction(async tx => {
+    // hz:5fad4f26:D10 (Codex r2 #2): el negocio antes que el grupo, como la conversión de una cuenta demo (ver `updateModifier`).
+    await tx.$queryRaw`SELECT id FROM "Venue" WHERE id = ${venueId} FOR KEY SHARE`
     await revisarMinimoBajoCandado(tx, modifierGroupId, antes => ({
       grupo: antes.grupo,
       opciones: antes.opciones.map(o => (o.id === modifierId ? { ...o, active: false } : o)),

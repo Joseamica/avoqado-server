@@ -12,7 +12,13 @@
  */
 import { Prisma } from '@prisma/client'
 import { CreateModifierSchema, UpdateModifierSchema } from '@/schemas/dashboard/menu.schema'
-import { createModifier, getModifierById, searchLinkableProducts, updateModifier } from '@/services/dashboard/menu.dashboard.service'
+import {
+  createModifier,
+  deleteModifier,
+  getModifierById,
+  searchLinkableProducts,
+  updateModifier,
+} from '@/services/dashboard/menu.dashboard.service'
 import { prismaMock } from '../../../__helpers__/setup'
 
 jest.mock('@/services/access/basePlan.service', () => ({
@@ -370,6 +376,83 @@ describe('Extra ligado a un platillo del menú', () => {
       inventoryMethod: true,
       soldByWeight: true,
     })
+  })
+})
+
+// hz:5fad4f26:D10 (Codex r2 #2): el DUEÑO activa la cuenta (la conversión borra el platillo de ejemplo y luego espera el grupo) mientras
+// un GERENTE guarda un extra ligado (tiene el grupo y espera el platillo): se esperaban uno al otro. La edición toma PRIMERO el mismo
+// candado que la conversión (la fila del negocio) y revisa el platillo ya dentro de su transacción.
+describe('D10 · editar un extra ligado mientras se activa la cuenta', () => {
+  const sqlDe = (c: any[]) => (Array.isArray(c[0]) ? (c[0] as string[]).join('?') : String(c[0]))
+  const candados = () => prismaMock.$queryRaw.mock.calls.map(sqlDe).filter(q => /FOR (KEY SHARE|UPDATE|SHARE|NO KEY UPDATE)/.test(q))
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    premium(true)
+    prismaMock.modifierGroup.findFirst.mockResolvedValue({ id: params.modifierGroupId } as any)
+    prismaMock.modifierGroup.findUnique.mockResolvedValue({
+      name: 'Guarniciones',
+      required: false,
+      allowMultiple: true,
+      allowRepeat: false,
+      minSelections: 0,
+      maxSelections: null,
+    } as any)
+    prismaMock.modifier.findMany.mockResolvedValue([{ id: params.modifierId, active: true, maxQuantity: null }] as any)
+    prismaMock.modifier.findFirst.mockResolvedValue({
+      id: params.modifierId,
+      name: 'Papas',
+      rawMaterialId: null,
+      linkedProductId: null,
+    } as any)
+    prismaMock.modifier.update.mockImplementation(
+      (args: any) => Promise.resolve({ id: params.modifierId, name: 'Papas', ...args.data }) as any,
+    )
+  })
+
+  it('🔴 el candado del negocio va ANTES que el del grupo (el orden de la conversión)', async () => {
+    prismaMock.product.findFirst.mockResolvedValue(papas as any)
+
+    await updateModifier(
+      params.venueId,
+      params.modifierGroupId,
+      params.modifierId,
+      parseEdicion({ linkedProductId: PAPAS_ID, active: true }),
+    )
+
+    const orden = candados()
+    expect(orden[0]).toMatch(/FROM "Venue" WHERE id = \? FOR KEY SHARE/)
+    expect(orden[1]).toMatch(/FROM "ModifierGroup"/)
+    expect(prismaMock.modifier.update).toHaveBeenCalled()
+  })
+
+  it('🔴 si el platillo ya no existe al tener el candado (la conversión lo borró): 404 en español y no se escribe', async () => {
+    prismaMock.product.findFirst.mockResolvedValueOnce(papas as any).mockResolvedValueOnce(null)
+
+    await expect(
+      updateModifier(params.venueId, params.modifierGroupId, params.modifierId, parseEdicion({ linkedProductId: PAPAS_ID, active: true })),
+    ).rejects.toMatchObject({ statusCode: 404, code: 'MODIFIER_LINK_PRODUCT_NOT_FOUND' })
+    expect(prismaMock.modifier.update).not.toHaveBeenCalled()
+  })
+
+  it('🔴 quitar (archivar) un extra también toma primero el candado del negocio', async () => {
+    prismaMock.modifier.findMany.mockResolvedValue([
+      { id: params.modifierId, active: true, maxQuantity: null },
+      { id: 'otra', active: true, maxQuantity: null },
+    ] as any)
+
+    await deleteModifier(params.venueId, params.modifierGroupId, params.modifierId)
+
+    const orden = candados()
+    expect(orden[0]).toMatch(/FROM "Venue" WHERE id = \? FOR KEY SHARE/)
+    expect(orden[1]).toMatch(/FROM "ModifierGroup"/)
+  })
+
+  it('cambiar sólo el precio de un extra sin platillo no busca ningún platillo', async () => {
+    await updateModifier(params.venueId, params.modifierGroupId, params.modifierId, parseEdicion({ price: 30 }))
+
+    expect(prismaMock.product.findFirst).not.toHaveBeenCalled()
+    expect(prismaMock.modifier.update).toHaveBeenCalled()
   })
 })
 

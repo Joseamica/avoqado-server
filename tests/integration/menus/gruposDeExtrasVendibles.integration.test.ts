@@ -9,7 +9,13 @@
  *   --runTestsByPath tests/integration/menus/gruposDeExtrasVendibles.integration.test.ts
  */
 import prisma from '@/utils/prismaClient'
-import { assignModifierGroupToProduct, deleteModifier, updateModifierGroup } from '@/services/dashboard/menu.dashboard.service'
+import {
+  assignModifierGroupToProduct,
+  deleteModifier,
+  updateModifier,
+  updateModifierGroup,
+} from '@/services/dashboard/menu.dashboard.service'
+import * as basePlan from '@/services/access/basePlan.service'
 import { createProductWithVariants, updateProductGroup } from '@/services/product-variants/productGroup.service'
 import { cleanDemoData } from '@/services/onboarding/demoCleanup.service'
 import { crearNegocio, NegocioDePrueba } from '../product-variants/fixtures'
@@ -176,5 +182,54 @@ describe('D10 · activar la cuenta de un demo que dejaría un grupo sin vender',
     await prisma.modifierGroup.update({ where: { id: g.id }, data: { allowRepeat: true } })
     await expect(cleanDemoData(demo.venueId)).resolves.toMatchObject({ deletedModifiers: 2 })
     expect(await prendidas(g.id)).toEqual(['Verde'])
+  })
+})
+
+describe('D10 · activar la cuenta mientras un GERENTE guarda un extra ligado (Codex r2 #2)', () => {
+  /** Hasta que alguna sesión esté esperando un candado (o 3 s): así sabemos que la edición ya se formó detrás de la conversión. */
+  async function hastaQueAlguienEspere() {
+    for (let i = 0; i < 30; i++) {
+      const [{ n: esperando }] = await prisma.$queryRaw<Array<{ n: number }>>`SELECT count(*)::int AS n FROM pg_locks WHERE NOT granted`
+      if (esperando > 0) return
+      await new Promise(r => setTimeout(r, 100))
+    }
+  }
+
+  it('la edición espera a la conversión entera (no se esperan uno al otro) y, si el platillo ya no existe, 404 sin escribir', async () => {
+    const plan = jest.spyOn(basePlan, 'venueHasFeatureAccess').mockResolvedValue(true)
+    try {
+      const g = await grupo(n.venueId, 'Guarniciones', { required: false, minSelections: 0 }, [{ name: 'Papas' }, { name: 'Aros' }])
+      const ejemplo = await producto(n.venueId, n.categoryId, 'Papas de ejemplo', true)
+
+      // La conversión, como `cleanDemoData`: primero la fila del negocio; luego (ya borrado el platillo de ejemplo) el grupo.
+      let candadoTomado!: () => void
+      const tomado = new Promise<void>(r => (candadoTomado = r))
+      let seguir!: () => void
+      const puedeSeguir = new Promise<void>(r => (seguir = r))
+      const conversion = prisma.$transaction(
+        async tx => {
+          await tx.$queryRaw`SELECT id FROM "Venue" WHERE id = ${n.venueId} FOR UPDATE`
+          candadoTomado()
+          await puedeSeguir
+          await tx.product.delete({ where: { id: ejemplo.id } })
+          // NOWAIT: si la edición ya tuviera el grupo, aquí se esperarían uno al otro (falla en vez de colgarse).
+          await tx.$queryRaw`SELECT id FROM "ModifierGroup" WHERE id = ${g.id} FOR UPDATE NOWAIT`
+        },
+        { timeout: 20_000 },
+      )
+      await tomado
+      const edicion = updateModifier(n.venueId, g.id, idDe(g, 'Papas'), { linkedProductId: ejemplo.id, active: true } as any).then(
+        () => 'guardó',
+        (e: any) => e,
+      )
+      await hastaQueAlguienEspere()
+      seguir()
+
+      await expect(conversion).resolves.toBeUndefined()
+      expect(await edicion).toMatchObject({ statusCode: 404, code: 'MODIFIER_LINK_PRODUCT_NOT_FOUND' })
+      expect((await prisma.modifier.findUnique({ where: { id: idDe(g, 'Papas') } }))?.linkedProductId).toBeNull()
+    } finally {
+      plan.mockRestore()
+    }
   })
 })
