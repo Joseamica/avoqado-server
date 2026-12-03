@@ -164,7 +164,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (venueId) {
-    await prisma.venueTransaction.deleteMany({ where: { venueId } }).catch(() => undefined)
+    await prisma.venueTransaction.deleteMany({ where: { venueId } })
     await limpiarVenue(venueId)
     await prisma.product.deleteMany({ where: { venueId } })
     await prisma.menuCategory.deleteMany({ where: { venueId } })

@@ -11,6 +11,8 @@ import { operationHash } from '@/utils/operationHash'
 import { acquireRecipeCostGraphVenueLockV1, lockRecipeCostProductForUpdateV1 } from './recipe-cost-graph-lock'
 import { pedirCuadreAlVolverACantidad, suspenderParejaPorReceta } from '../commerce-channels/shopify/shopify.store.service'
 import { assertPostingFence, PostingFence } from '../inventory/postingFence'
+import { piezasQueAlcanzan, porPorcion } from './recipe-cost-calculator'
+import { areUnitsCompatible, convertUnit } from '../../utils/unitConversion'
 
 /**
  * Product Inventory Integration Service
@@ -589,16 +591,18 @@ export async function getProductInventoryStatus(venueId: string, productId: stri
         .filter(line => !line.isOptional) // Skip optional ingredients for bottleneck calculation
         .map(line => {
           const available = line.rawMaterial.currentStock
-          const required = line.quantity
-          // Avoid division by zero
-          if (required.equals(0)) return { line, portions: Infinity, available, required }
-
-          const portions = available.div(required).toNumber()
+          // Por porción (la receta guarda la tanda, D13) y en la unidad del insumo, como la venta.
+          const lineUnit = line.unit
+          const rmUnit = line.rawMaterial.unit
+          const tanda =
+            lineUnit !== rmUnit && areUnitsCompatible(lineUnit, rmUnit)
+              ? convertUnit(line.quantity, lineUnit, rmUnit)
+              : new Decimal(line.quantity)
           return {
             line,
-            portions: Math.floor(portions),
+            portions: piezasQueAlcanzan(available, tanda, product.recipe!.portionYield),
             available: available.toNumber(),
-            required: required.toNumber(),
+            required: porPorcion(tanda, product.recipe!.portionYield).toNumber(),
           }
         })
         .sort((a, b) => a.portions - b.portions)
@@ -613,14 +617,15 @@ export async function getProductInventoryStatus(venueId: string, productId: stri
       if (product.recipe.lines.length === 0) maxPortions = 0
 
       // Map existing insufficientIngredients (legacy support + specific "completely missing" list)
-      const insufficientIngredients = product.recipe.lines
-        .filter(line => !line.isOptional && line.rawMaterial.currentStock.lessThan(line.quantity))
-        .map(line => ({
-          rawMaterialId: line.rawMaterial.id,
-          name: line.rawMaterial.name,
-          required: line.quantity.toNumber(),
-          available: line.rawMaterial.currentStock.toNumber(),
-          unit: line.rawMaterial.unit,
+      // Los que no alcanzan ni para una pieza, con la MISMA cuenta (y unidad) que el cuello de botella (Codex D13 r2 #5).
+      const insufficientIngredients = ingredientYields
+        .filter(y => y.portions <= 0)
+        .map(y => ({
+          rawMaterialId: y.line.rawMaterial.id,
+          name: y.line.rawMaterial.name,
+          required: y.required,
+          available: y.available,
+          unit: y.line.rawMaterial.unit,
         }))
 
       return {

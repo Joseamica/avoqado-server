@@ -25,64 +25,84 @@
         "sourceRef": "212f9cf4f150b7770cf6e753e5e2dbd78451948f"
       }
     ],
-    "avoqado-android:app/src/main/java/com/avoqado/pos/articles/data/model/ArticlesModels.kt": [
+    "avoqado-android:app/src/main/java/com/avoqado/pos/articles/data/ArticlesRepository.kt": [
       {
         "pagina": "android/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
-        "sourceRef": "213a69c21bac6cddb6fd64338567ddc203442939"
+        "sourceRef": "eb85a8fc54fe0699ee84a92780e18d95589ff6f2"
       },
       {
         "pagina": "windows/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
-        "sourceRef": "213a69c21bac6cddb6fd64338567ddc203442939"
+        "sourceRef": "eb85a8fc54fe0699ee84a92780e18d95589ff6f2"
+      }
+    ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/articles/data/model/ArticlesModels.kt": [
+      {
+        "pagina": "android/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
+        "sourceRef": "eb85a8fc54fe0699ee84a92780e18d95589ff6f2"
+      },
+      {
+        "pagina": "windows/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
+        "sourceRef": "eb85a8fc54fe0699ee84a92780e18d95589ff6f2"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/articles/presentation/ArticlesScreen.kt": [
       {
         "pagina": "android/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
-        "sourceRef": "213a69c21bac6cddb6fd64338567ddc203442939"
+        "sourceRef": "eb85a8fc54fe0699ee84a92780e18d95589ff6f2"
       },
       {
         "pagina": "windows/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
-        "sourceRef": "213a69c21bac6cddb6fd64338567ddc203442939"
+        "sourceRef": "eb85a8fc54fe0699ee84a92780e18d95589ff6f2"
+      }
+    ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/articles/presentation/ArticlesViewModel.kt": [
+      {
+        "pagina": "android/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
+        "sourceRef": "eb85a8fc54fe0699ee84a92780e18d95589ff6f2"
+      },
+      {
+        "pagina": "windows/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
+        "sourceRef": "eb85a8fc54fe0699ee84a92780e18d95589ff6f2"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/articles/presentation/coupons/CouponFormSheet.kt": [
       {
         "pagina": "android/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
-        "sourceRef": "213a69c21bac6cddb6fd64338567ddc203442939"
+        "sourceRef": "eb85a8fc54fe0699ee84a92780e18d95589ff6f2"
       },
       {
         "pagina": "windows/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
-        "sourceRef": "213a69c21bac6cddb6fd64338567ddc203442939"
+        "sourceRef": "eb85a8fc54fe0699ee84a92780e18d95589ff6f2"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/articles/presentation/coupons/CouponListView.kt": [
       {
         "pagina": "android/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
-        "sourceRef": "213a69c21bac6cddb6fd64338567ddc203442939"
+        "sourceRef": "eb85a8fc54fe0699ee84a92780e18d95589ff6f2"
       },
       {
         "pagina": "windows/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
-        "sourceRef": "213a69c21bac6cddb6fd64338567ddc203442939"
+        "sourceRef": "eb85a8fc54fe0699ee84a92780e18d95589ff6f2"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/articles/presentation/discounts/DiscountFormSheet.kt": [
       {
         "pagina": "android/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
-        "sourceRef": "213a69c21bac6cddb6fd64338567ddc203442939"
+        "sourceRef": "eb85a8fc54fe0699ee84a92780e18d95589ff6f2"
       },
       {
         "pagina": "windows/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
-        "sourceRef": "213a69c21bac6cddb6fd64338567ddc203442939"
+        "sourceRef": "eb85a8fc54fe0699ee84a92780e18d95589ff6f2"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/articles/presentation/discounts/DiscountListView.kt": [
       {
         "pagina": "android/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
-        "sourceRef": "213a69c21bac6cddb6fd64338567ddc203442939"
+        "sourceRef": "eb85a8fc54fe0699ee84a92780e18d95589ff6f2"
       },
       {
         "pagina": "windows/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
-        "sourceRef": "213a69c21bac6cddb6fd64338567ddc203442939"
+        "sourceRef": "eb85a8fc54fe0699ee84a92780e18d95589ff6f2"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/auth/data/AuthRepository.kt": [
@@ -509,12 +529,20 @@
         "sourceRef": "9ffba05b58cda839dd74906ede1cca3847653a42"
       },
       {
+        "pagina": "android/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
+        "sourceRef": "eb85a8fc54fe0699ee84a92780e18d95589ff6f2"
+      },
+      {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
         "sourceRef": "212f9cf4f150b7770cf6e753e5e2dbd78451948f"
       },
       {
         "pagina": "windows/mesas/anular-producto-enviado",
         "sourceRef": "9ffba05b58cda839dd74906ede1cca3847653a42"
+      },
+      {
+        "pagina": "windows/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
+        "sourceRef": "eb85a8fc54fe0699ee84a92780e18d95589ff6f2"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/core/data/network/ServerErrorText.kt": [
@@ -623,6 +651,10 @@
         "sourceRef": "1b72812d8a290749a4ec75542fac480e9ef09c50"
       },
       {
+        "pagina": "android/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
+        "sourceRef": "eb85a8fc54fe0699ee84a92780e18d95589ff6f2"
+      },
+      {
         "pagina": "android/recibos/imprimir-y-reimprimir-recibo",
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
       },
@@ -713,6 +745,10 @@
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
         "sourceRef": "1b72812d8a290749a4ec75542fac480e9ef09c50"
+      },
+      {
+        "pagina": "windows/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
+        "sourceRef": "eb85a8fc54fe0699ee84a92780e18d95589ff6f2"
       },
       {
         "pagina": "windows/recibos/imprimir-y-reimprimir-recibo",
@@ -820,11 +856,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/customerdisplay/CustomerDisplayScreen.kt": [
       {
         "pagina": "android/clientes/pantalla-del-cliente",
-        "sourceRef": "174446aab52e6af5b61a16a4350e46b453f06cba"
+        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
       },
       {
         "pagina": "windows/clientes/pantalla-del-cliente",
-        "sourceRef": "174446aab52e6af5b61a16a4350e46b453f06cba"
+        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/customerdisplay/CustomerDisplayState.kt": [
@@ -1053,6 +1089,16 @@
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
         "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+      }
+    ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/designsystem/components/EstrellasDeCalificacion.kt": [
+      {
+        "pagina": "android/clientes/pantalla-del-cliente",
+        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
+      },
+      {
+        "pagina": "windows/clientes/pantalla-del-cliente",
+        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/designsystem/components/PlanGate.kt": [
@@ -1668,7 +1714,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/kiosk/domain/KioskContent.kt": [
       {
         "pagina": "android/clientes/pantalla-del-cliente",
-        "sourceRef": "174446aab52e6af5b61a16a4350e46b453f06cba"
+        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
       },
       {
         "pagina": "android/personal/checar-en-el-kiosco",
@@ -1692,7 +1738,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/kiosk/domain/KioskState.kt": [
       {
         "pagina": "android/clientes/pantalla-del-cliente",
-        "sourceRef": "174446aab52e6af5b61a16a4350e46b453f06cba"
+        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
       },
       {
         "pagina": "android/personal/checar-en-el-kiosco",
@@ -1700,7 +1746,7 @@
       },
       {
         "pagina": "windows/clientes/pantalla-del-cliente",
-        "sourceRef": "174446aab52e6af5b61a16a4350e46b453f06cba"
+        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
       },
       {
         "pagina": "windows/personal/checar-en-el-kiosco",
@@ -1710,7 +1756,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/kiosk/presentation/KioskScreen.kt": [
       {
         "pagina": "android/clientes/pantalla-del-cliente",
-        "sourceRef": "174446aab52e6af5b61a16a4350e46b453f06cba"
+        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
       },
       {
         "pagina": "android/personal/checar-en-el-kiosco",
@@ -1718,7 +1764,7 @@
       },
       {
         "pagina": "windows/clientes/pantalla-del-cliente",
-        "sourceRef": "174446aab52e6af5b61a16a4350e46b453f06cba"
+        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
       },
       {
         "pagina": "windows/personal/checar-en-el-kiosco",
@@ -1728,7 +1774,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/kiosk/presentation/KioskSelfServiceScreens.kt": [
       {
         "pagina": "android/clientes/pantalla-del-cliente",
-        "sourceRef": "174446aab52e6af5b61a16a4350e46b453f06cba"
+        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
       },
       {
         "pagina": "android/personal/checar-en-el-kiosco",
@@ -1736,7 +1782,7 @@
       },
       {
         "pagina": "windows/clientes/pantalla-del-cliente",
-        "sourceRef": "174446aab52e6af5b61a16a4350e46b453f06cba"
+        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
       },
       {
         "pagina": "windows/personal/checar-en-el-kiosco",
@@ -3756,11 +3802,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/data/PrinterService.kt": [
       {
         "pagina": "android/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
       },
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/data/ReintentoDeComanda.kt": [
@@ -3802,37 +3848,37 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/data/model/PrinterModels.kt": [
       {
         "pagina": "android/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
       },
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/presentation/ImpresorasDeEstaCaja.kt": [
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/presentation/PrinterConfigSheet.kt": [
       {
         "pagina": "android/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
       },
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/presentation/PrinterSettingsSheet.kt": [
       {
         "pagina": "android/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
       },
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/receiptlayout/ReceiptLayoutInterpreter.kt": [
@@ -4320,11 +4366,11 @@
       },
       {
         "pagina": "android/clientes/pantalla-del-cliente",
-        "sourceRef": "174446aab52e6af5b61a16a4350e46b453f06cba"
+        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
       },
       {
         "pagina": "android/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
       },
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
@@ -4364,7 +4410,7 @@
       },
       {
         "pagina": "android/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
-        "sourceRef": "213a69c21bac6cddb6fd64338567ddc203442939"
+        "sourceRef": "eb85a8fc54fe0699ee84a92780e18d95589ff6f2"
       },
       {
         "pagina": "android/reservas/atender-una-cita",
@@ -4416,11 +4462,11 @@
       },
       {
         "pagina": "windows/clientes/pantalla-del-cliente",
-        "sourceRef": "174446aab52e6af5b61a16a4350e46b453f06cba"
+        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
       },
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
@@ -4468,7 +4514,7 @@
       },
       {
         "pagina": "windows/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
-        "sourceRef": "213a69c21bac6cddb6fd64338567ddc203442939"
+        "sourceRef": "eb85a8fc54fe0699ee84a92780e18d95589ff6f2"
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
@@ -4517,14 +4563,76 @@
         "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
       }
     ],
-    "avoqado-android:app/src/main/java/com/avoqado/pos/settings/domain/EnElPanelWeb.kt": [
+    "avoqado-android:app/src/main/java/com/avoqado/pos/settings/ajustes/AjustesScreen.kt": [
       {
         "pagina": "android/clientes/pantalla-del-cliente",
-        "sourceRef": "174446aab52e6af5b61a16a4350e46b453f06cba"
+        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
+      },
+      {
+        "pagina": "android/impresoras/agregar-y-probar-impresora",
+        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
       },
       {
         "pagina": "windows/clientes/pantalla-del-cliente",
-        "sourceRef": "174446aab52e6af5b61a16a4350e46b453f06cba"
+        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
+      },
+      {
+        "pagina": "windows/impresoras/agregar-y-probar-impresora",
+        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
+      }
+    ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDeAjustes.kt": [
+      {
+        "pagina": "android/clientes/pantalla-del-cliente",
+        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
+      },
+      {
+        "pagina": "android/impresoras/agregar-y-probar-impresora",
+        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
+      },
+      {
+        "pagina": "windows/clientes/pantalla-del-cliente",
+        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
+      },
+      {
+        "pagina": "windows/impresoras/agregar-y-probar-impresora",
+        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
+      }
+    ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt": [
+      {
+        "pagina": "android/clientes/pantalla-del-cliente",
+        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
+      },
+      {
+        "pagina": "android/impresoras/agregar-y-probar-impresora",
+        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
+      },
+      {
+        "pagina": "windows/clientes/pantalla-del-cliente",
+        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
+      },
+      {
+        "pagina": "windows/impresoras/agregar-y-probar-impresora",
+        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
+      }
+    ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/settings/domain/EnElPanelWeb.kt": [
+      {
+        "pagina": "android/clientes/pantalla-del-cliente",
+        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
+      },
+      {
+        "pagina": "android/impresoras/agregar-y-probar-impresora",
+        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
+      },
+      {
+        "pagina": "windows/clientes/pantalla-del-cliente",
+        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
+      },
+      {
+        "pagina": "windows/impresoras/agregar-y-probar-impresora",
+        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/settings/domain/PosMode.kt": [
@@ -4584,7 +4692,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/settings/presentation/CustomerDisplaySheet.kt": [
       {
         "pagina": "android/clientes/pantalla-del-cliente",
-        "sourceRef": "174446aab52e6af5b61a16a4350e46b453f06cba"
+        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
       },
       {
         "pagina": "android/cobro/agregar-propina",
@@ -4600,7 +4708,7 @@
       },
       {
         "pagina": "windows/clientes/pantalla-del-cliente",
-        "sourceRef": "174446aab52e6af5b61a16a4350e46b453f06cba"
+        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
       },
       {
         "pagina": "windows/cobro/agregar-propina",
@@ -5519,6 +5627,10 @@
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
       },
       {
+        "pagina": "android/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
+        "sourceRef": "eb85a8fc54fe0699ee84a92780e18d95589ff6f2"
+      },
+      {
         "pagina": "android/recibos/imprimir-y-reimprimir-recibo",
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
       },
@@ -5689,6 +5801,10 @@
       {
         "pagina": "windows/personal/checar-entrada-y-salida",
         "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+      },
+      {
+        "pagina": "windows/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
+        "sourceRef": "eb85a8fc54fe0699ee84a92780e18d95589ff6f2"
       },
       {
         "pagina": "windows/recibos/imprimir-y-reimprimir-recibo",
@@ -6052,7 +6168,7 @@
     "avoqado-android:desktop/plataforma/src/main/java/android/bluetooth/BluetoothAdapter.java": [
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
       }
     ],
     "avoqado-android:desktop/plataforma/src/main/java/android/content/pm/PackageInfo.java": [
@@ -6422,7 +6538,7 @@
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/escritorio/impresion/ImpresorasDeWindows.kt": [
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
       }
     ],
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/giftcards/presentation/CompartirLiga.kt": [
@@ -6444,13 +6560,13 @@
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/printing/data/SunmiInnerPrinter.kt": [
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
       }
     ],
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/printing/data/UsbPrinterManager.kt": [
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",

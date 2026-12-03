@@ -24,7 +24,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (!venueId) return // Sin negocio no se borra NADA: un filtro con `venueId` indefinido vaciaría tablas enteras.
-  await prisma.venueTransaction.deleteMany({ where: { venueId } }).catch(() => undefined)
+  await prisma.venueTransaction.deleteMany({ where: { venueId } })
   await limpiarVenue(venueId)
   await limpiarNegocioDePrueba(venueId)
   await prisma.$disconnect()

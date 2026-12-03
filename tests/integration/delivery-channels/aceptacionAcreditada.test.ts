@@ -101,32 +101,30 @@ describe('aceptación acreditada, «listo» irrevocable y reserva simétrica (Ta
   })
 
   afterAll(async () => {
-    try {
-      const orders = await prisma.order.findMany({ where: { venueId }, select: { id: true } })
-      const ids = orders.map(o => o.id)
-      await prisma.paymentAllocation.deleteMany({
-        where: { paymentId: { in: (await prisma.payment.findMany({ where: { venueId }, select: { id: true } })).map(p => p.id) } },
-      })
-      await prisma.payment.deleteMany({ where: { venueId } })
-      await prisma.orderItemModifier.deleteMany({ where: { orderItem: { orderId: { in: ids } } } })
-      await prisma.orderItem.deleteMany({ where: { orderId: { in: ids } } })
-      await prisma.deliveryLineAction.deleteMany({ where: { venueId } })
-      await prisma.deliveryOrderEvent.deleteMany({ where: { venueId } })
-      await prisma.activityLog.deleteMany({ where: { venueId } })
-      await prisma.kdsOrder.deleteMany({ where: { venueId } })
-      await prisma.order.deleteMany({ where: { venueId } })
-      await prisma.deliveryChannelLink.deleteMany({ where: { venueId } })
-      await prisma.venueTenderTypeRevision.deleteMany({ where: { venueId } })
-      await prisma.venueTenderType.deleteMany({ where: { venueId } })
-      await prisma.product.deleteMany({ where: { venueId } })
-      await prisma.menuCategory.deleteMany({ where: { venueId } })
-      await prisma.staffVenue.deleteMany({ where: { venueId } })
-      await prisma.venue.deleteMany({ where: { id: venueId } })
-      await prisma.organization.deleteMany({ where: { id: orgId } })
-      await prisma.staff.deleteMany({ where: { id: staffId } })
-    } catch {
-      /* fixtures */
-    }
+    // Si beforeAll no llegó a crear sus ids, no se borra nada: Prisma ignora un filtro undefined y vaciaría la tabla.
+    if (!orgId || !staffId || !venueId) return
+    const orders = await prisma.order.findMany({ where: { venueId }, select: { id: true } })
+    const ids = orders.map(o => o.id)
+    await prisma.paymentAllocation.deleteMany({
+      where: { paymentId: { in: (await prisma.payment.findMany({ where: { venueId }, select: { id: true } })).map(p => p.id) } },
+    })
+    await prisma.payment.deleteMany({ where: { venueId } })
+    await prisma.orderItemModifier.deleteMany({ where: { orderItem: { orderId: { in: ids } } } })
+    await prisma.orderItem.deleteMany({ where: { orderId: { in: ids } } })
+    await prisma.deliveryLineAction.deleteMany({ where: { venueId } })
+    await prisma.deliveryOrderEvent.deleteMany({ where: { venueId } })
+    await prisma.activityLog.deleteMany({ where: { venueId } })
+    await prisma.kdsOrder.deleteMany({ where: { venueId } })
+    await prisma.order.deleteMany({ where: { venueId } })
+    await prisma.deliveryChannelLink.deleteMany({ where: { venueId } })
+    await prisma.venueTenderTypeRevision.deleteMany({ where: { venueId } })
+    await prisma.venueTenderType.deleteMany({ where: { venueId } })
+    await prisma.product.deleteMany({ where: { venueId } })
+    await prisma.menuCategory.deleteMany({ where: { venueId } })
+    await prisma.staffVenue.deleteMany({ where: { venueId } })
+    await prisma.venue.deleteMany({ where: { id: venueId } })
+    await prisma.organization.deleteMany({ where: { id: orgId } })
+    await prisma.staff.deleteMany({ where: { id: staffId } })
   })
 
   afterEach(() => jest.restoreAllMocks())

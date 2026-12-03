@@ -21,15 +21,25 @@ it('groups promoters (CASHIER/WAITER) under the venue MANAGER; lists unassigned 
     { id: 'v1', name: 'BAE Uno' },
     { id: 'v2', name: 'BAE Vacante' },
   ])
-  mockStaffVenueFindMany.mockImplementation((args: any) => {
-    const roles = args.where.role.in
-    if (roles.includes('MANAGER'))
-      return Promise.resolve([{ venueId: 'v1', role: 'MANAGER', staff: { id: 'sup1', firstName: 'Hugo', lastName: 'G' } }])
-    return Promise.resolve([{ venueId: 'v1', staff: { id: 'p1', firstName: 'Ana', lastName: 'León' } }])
-  })
+  // Una sola consulta trae la plantilla: supervisores (MANAGER) y promotores (WAITER/CASHIER).
+  mockStaffVenueFindMany.mockResolvedValue([
+    { venueId: 'v1', staffId: 'sup1', role: 'MANAGER', staff: { id: 'sup1', firstName: 'Hugo', lastName: 'G' } },
+    { venueId: 'v1', staffId: 'p1', role: 'WAITER', staff: { id: 'p1', firstName: 'Ana', lastName: 'León' } },
+  ])
   const res = await getOrgStructure('o1')
   expect(res.supervisors).toHaveLength(1)
   expect(res.supervisors[0]).toMatchObject({ supervisorId: 'sup1', supervisorName: 'Hugo G' })
   expect(res.supervisors[0].stores[0]).toMatchObject({ venueId: 'v1', promoters: [{ staffId: 'p1', name: 'Ana León' }] })
   expect(res.unassignedStores.map((s: any) => s.venueId)).toEqual(['v2'])
+  expect(mockStaffVenueFindMany).toHaveBeenCalledTimes(1)
+})
+
+it('una tienda con sólo el admin de la organización queda sin supervisor', async () => {
+  mockVenueFindMany.mockResolvedValue([{ id: 'v1', name: 'BAE Vieja' }])
+  mockStaffVenueFindMany.mockResolvedValue([
+    { venueId: 'v1', staffId: 'adm', role: 'ADMIN', staff: { id: 'adm', firstName: 'Admin', lastName: 'Org' } },
+  ])
+  const res = await getOrgStructure('o1')
+  expect(res.supervisors).toEqual([])
+  expect(res.unassignedStores.map((s: any) => s.venueId)).toEqual(['v1'])
 })

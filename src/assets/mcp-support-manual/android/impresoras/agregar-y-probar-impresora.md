@@ -7,7 +7,7 @@ task: agregar-y-probar-impresora
 requiredPermissions: []
 versionMin: 2.24.0
 sourceRepo: avoqado-android
-sourceRef: 843c15ae06bf68dd0d9c755525a9971e701052b7
+sourceRef: 40748df76511783f354a8ec6aa34ef9ff7ea5627
 keywords:
   - agregar impresora
   - conectar impresora
@@ -16,6 +16,7 @@ keywords:
   - página de prueba
   - impresora no responde
   - cajón de dinero
+  - hardware y aparatos
 ---
 
 ## Antes de empezar
@@ -24,8 +25,8 @@ La impresora tiene que estar encendida y en la misma red del local, o conectada 
 
 ## Pasos
 
-1. En *Más*, toca *Ajustes* y luego *Impresoras y cajón*; la app busca impresoras sola.
-2. En «Disponibles para agregar», toca *Agregar* junto a tu impresora.
+1. En *Más*, toca *Ajustes* y luego *Impresoras y cajón*. Si tu POS ya tiene la pantalla de Ajustes nueva (con buscador), *Impresoras y cajón* está dentro de *Hardware y aparatos*, y también directo en *Más*.
+2. En «Disponibles para agregar» (la app las busca sola), toca *Agregar* junto a tu impresora.
 3. Si no aparece, en «¿No aparece tu impresora?» escribe su *Dirección IP* y toca *Agregar impresora*.
 4. En *Configurar impresora*, en *Funciones* deja prendido sólo para qué es: *Recibos* para tickets o *Cocina* para comandas.
 5. Si es para comandas, prende también *Imprimir comandas automáticamente*.

@@ -107,7 +107,7 @@ async function limpiar(venueId: string) {
 }
 
 afterAll(async () => {
-  for (const v of negocios) await limpiar(v).catch(() => undefined)
+  for (const v of negocios) await limpiar(v)
   if (emails.length) await prisma.staff.deleteMany({ where: { email: { in: emails } } })
   await prisma.$disconnect()
 })
@@ -607,16 +607,16 @@ describe('S11 · los cruces del folio de la tienda híbrida que canjea al crears
   const ventasDe = new Set<string>()
   afterAll(async () => {
     for (const venueId of ventasDe) {
-      await prisma.idempotencyRequest.deleteMany({ where: { organizationId: `venue:${venueId}` } }).catch(() => undefined)
-      await prisma.walletPassOutbox.deleteMany({ where: { venueId } }).catch(() => undefined)
-      await prisma.walletPass.deleteMany({ where: { venueId } }).catch(() => undefined)
-      await prisma.inventoryPosting.deleteMany({ where: { venueId } }).catch(() => undefined)
-      await prisma.stampReward.deleteMany({ where: { venueId } }).catch(() => undefined)
-      await prisma.stampCard.deleteMany({ where: { venueId } }).catch(() => undefined)
-      await prisma.loyaltyTransaction.deleteMany({ where: { customer: { venueId } } }).catch(() => undefined)
-      await prisma.referralRewardGrant.deleteMany({ where: { venueId } }).catch(() => undefined)
-      await prisma.referral.deleteMany({ where: { venueId } }).catch(() => undefined)
-      await prisma.customerDiscount.deleteMany({ where: { customer: { venueId } } }).catch(() => undefined)
+      await prisma.idempotencyRequest.deleteMany({ where: { organizationId: `venue:${venueId}` } })
+      await prisma.walletPassOutbox.deleteMany({ where: { venueId } })
+      await prisma.walletPass.deleteMany({ where: { venueId } })
+      await prisma.inventoryPosting.deleteMany({ where: { venueId } })
+      await prisma.stampReward.deleteMany({ where: { venueId } })
+      await prisma.stampCard.deleteMany({ where: { venueId } })
+      await prisma.loyaltyTransaction.deleteMany({ where: { customer: { venueId } } })
+      await prisma.referralRewardGrant.deleteMany({ where: { venueId } })
+      await prisma.referral.deleteMany({ where: { venueId } })
+      await prisma.customerDiscount.deleteMany({ where: { customer: { venueId } } })
     }
   })
 

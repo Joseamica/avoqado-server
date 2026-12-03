@@ -77,7 +77,7 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
-  await prisma.session.deleteMany({ where: { staffId: { in: ids.staff } } }).catch(() => undefined)
+  await prisma.session.deleteMany({ where: { staffId: { in: ids.staff } } })
   await prisma.invitation.deleteMany({ where: { organizationId: { in: ids.orgs } } })
   await prisma.staffVenue.deleteMany({ where: { staffId: { in: ids.staff } } })
   await prisma.staffOrganization.deleteMany({ where: { staffId: { in: ids.staff } } })

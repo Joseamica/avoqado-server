@@ -54,11 +54,13 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
+  // Si beforeAll no llegó a crear sus ids, no se borra nada: Prisma ignora un filtro undefined y vaciaría la tabla.
+  if (!orgId || !staffId || !venueId) return
   const sesiones = await prisma.cashDrawerSession.findMany({ where: { venueId }, select: { id: true } })
   await prisma.cashDrawerEvent.deleteMany({ where: { sessionId: { in: sesiones.map(s => s.id) } } })
   await prisma.cashDrawerSession.deleteMany({ where: { venueId } })
   await prisma.shift.deleteMany({ where: { venueId } })
-  await prisma.activityLog.deleteMany({ where: { venueId } }).catch(() => undefined)
+  await prisma.activityLog.deleteMany({ where: { venueId } })
   await prisma.staffVenue.deleteMany({ where: { venueId } })
   await prisma.staff.delete({ where: { id: staffId } })
   await prisma.venue.delete({ where: { id: venueId } })

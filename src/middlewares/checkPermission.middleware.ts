@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express'
 import { OrgRole, StaffRole, PermissionSet } from '@prisma/client'
-import { evaluatePermissionList, hasPermission } from '@/lib/permissions'
+import { evaluatePermissionList } from '@/lib/permissions'
+import { SELECT_FILA_DE_ROL, filaConcede } from '@/lib/permisosDelRol'
 import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
 import { enrichContext, getContext } from '@/observability/executionContext'
@@ -290,29 +291,12 @@ export async function evaluateRolePermission(p: {
   // If a permission set is assigned, evaluate that effective list directly.
   if (p.permissionSet) return evaluatePermissionList(p.permissionSet.permissions, p.permission)
 
-  // Load custom permissions from VenueRolePermission table
-  let customPermissions: string[] | null = null
-  const venueRolePermission = await prisma.venueRolePermission.findUnique({
-    where: {
-      venueId_role: {
-        venueId: p.venueId,
-        role: p.role,
-      },
-    },
-    select: {
-      permissions: true,
-      deniedPermissions: true,
-    },
+  // La fila del rol en el venue, por el lector único (heredada o lista exacta).
+  const fila = await prisma.venueRolePermission.findUnique({
+    where: { venueId_role: { venueId: p.venueId, role: p.role } },
+    select: SELECT_FILA_DE_ROL,
   })
-
-  let deniedPermissions: string[] | null = null
-  if (venueRolePermission) {
-    customPermissions = venueRolePermission.permissions as string[]
-    deniedPermissions = (venueRolePermission.deniedPermissions as string[]) ?? null
-  }
-
-  // Check if user has permission (uses override mode for wildcard roles)
-  return hasPermission(p.role, customPermissions, p.permission, deniedPermissions)
+  return filaConcede(p.role, fila, p.permission)
 }
 
 /**
@@ -652,28 +636,11 @@ export const checkAnyPermission = (requiredPermissions: string[]) => {
       if (permissionSet) {
         authorized = requiredPermissions.some(perm => evaluatePermissionList(permissionSet.permissions, perm))
       } else {
-        let customPermissions: string[] | null = null
-
-        const venueRolePermission = await prisma.venueRolePermission.findUnique({
-          where: {
-            venueId_role: {
-              venueId,
-              role: userRole,
-            },
-          },
-          select: {
-            permissions: true,
-            deniedPermissions: true,
-          },
+        const fila = await prisma.venueRolePermission.findUnique({
+          where: { venueId_role: { venueId, role: userRole } },
+          select: SELECT_FILA_DE_ROL,
         })
-
-        let deniedPermissions: string[] | null = null
-        if (venueRolePermission) {
-          customPermissions = venueRolePermission.permissions as string[]
-          deniedPermissions = (venueRolePermission.deniedPermissions as string[]) ?? null
-        }
-
-        authorized = requiredPermissions.some(perm => hasPermission(userRole, customPermissions, perm, deniedPermissions))
+        authorized = requiredPermissions.some(perm => filaConcede(userRole, fila, perm))
       }
 
       if (!authorized) {
@@ -749,28 +716,11 @@ export const checkAllPermissions = (requiredPermissions: string[]) => {
       if (permissionSet) {
         authorized = requiredPermissions.every(perm => evaluatePermissionList(permissionSet.permissions, perm))
       } else {
-        let customPermissions: string[] | null = null
-
-        const venueRolePermission = await prisma.venueRolePermission.findUnique({
-          where: {
-            venueId_role: {
-              venueId,
-              role: userRole,
-            },
-          },
-          select: {
-            permissions: true,
-            deniedPermissions: true,
-          },
+        const fila = await prisma.venueRolePermission.findUnique({
+          where: { venueId_role: { venueId, role: userRole } },
+          select: SELECT_FILA_DE_ROL,
         })
-
-        let deniedPermissions: string[] | null = null
-        if (venueRolePermission) {
-          customPermissions = venueRolePermission.permissions as string[]
-          deniedPermissions = (venueRolePermission.deniedPermissions as string[]) ?? null
-        }
-
-        authorized = requiredPermissions.every(perm => hasPermission(userRole, customPermissions, perm, deniedPermissions))
+        authorized = requiredPermissions.every(perm => filaConcede(userRole, fila, perm))
       }
 
       if (!authorized) {
