@@ -373,3 +373,56 @@ describe('Ronda 2 · reenviar el premio ya guardado que después se archivó', (
     expect(prismaMock.loyaltyConfig.update).toHaveBeenCalledTimes(1)
   })
 })
+
+/**
+ * Ronda 3 · R1 de Codex código r2 (hz:ca384958:D2): el panel reenvía las listas de «qué da sello» en cada guardado. Una categoría que se
+ * borró (o un producto cuya fila ya no existe) DESPUÉS de guardarla no puede impedir guardar ni apagar: sólo lo AGREGADO respecto a lo
+ * guardado pasa por la pertenencia y por «borrada». Agregar uno borrado NUEVO sigue en 400.
+ */
+describe('Ronda 3 · R1 · un id viejo de «qué da sello» no impide guardar ni apagar', () => {
+  const GUARDADO = { stampsEnabled: true, stampEarnCategoryIds: ['c-borrada', 'c1'], stampEarnProductIds: ['p-sin-fila', 'p1'] }
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    prismaMock.$queryRaw.mockResolvedValue(undefined as never) // sin fila bloqueada distinta: manda la leída
+    prismaMock.loyaltyConfig.findUnique.mockResolvedValue(cfg(GUARDADO))
+    prismaMock.loyaltyConfig.update.mockImplementation((async ({ data }: any) => cfg(data)) as never)
+    prismaMock.product.findMany.mockResolvedValue([] as never)
+    // «c-borrada» y «c-otra-borrada» están borradas; «p-sin-fila» y «p-otro-sin-fila» ya no tienen fila.
+    const borradas = ['c-borrada', 'c-otra-borrada']
+    const sinFila = ['p-sin-fila', 'p-otro-sin-fila']
+    prismaMock.menuCategory.count.mockImplementation((async ({ where }: any) =>
+      where.deletedAt ? where.id.in.filter((id: string) => borradas.includes(id)).length : where.id.in.length) as never)
+    prismaMock.product.count.mockImplementation(
+      (async ({ where }: any) => where.id.in.filter((id: string) => !sinFila.includes(id)).length) as never,
+    )
+  })
+
+  it('🔴 reenviar las listas con una categoría borrada y un producto sin fila ⇒ guarda', async () => {
+    await updateLoyaltyConfig('v1', { stampEarnCategoryIds: ['c-borrada', 'c1'], stampEarnProductIds: ['p-sin-fila', 'p1'] })
+    expect(prismaMock.loyaltyConfig.update).toHaveBeenCalledTimes(1)
+  })
+
+  it('🔴 apagar los sellos con ellas ⇒ guarda', async () => {
+    await updateLoyaltyConfig('v1', {
+      stampsEnabled: false,
+      stampEarnCategoryIds: ['c-borrada', 'c1'],
+      stampEarnProductIds: ['p-sin-fila', 'p1'],
+    })
+    expect(prismaMock.loyaltyConfig.update).toHaveBeenCalledTimes(1)
+  })
+
+  it('agregar una categoría borrada NUEVA ⇒ 400 como hoy', async () => {
+    await expect(updateLoyaltyConfig('v1', { stampEarnCategoryIds: ['c-borrada', 'c1', 'c-otra-borrada'] })).rejects.toThrow(
+      new BadRequestError('Una de las categorías elegidas ya fue borrada'),
+    )
+    expect(prismaMock.loyaltyConfig.update).not.toHaveBeenCalled()
+  })
+
+  it('agregar un producto sin fila NUEVO ⇒ 400 como hoy', async () => {
+    await expect(updateLoyaltyConfig('v1', { stampEarnProductIds: ['p-sin-fila', 'p1', 'p-otro-sin-fila'] })).rejects.toThrow(
+      'Algún producto no existe o no es de este negocio',
+    )
+    expect(prismaMock.loyaltyConfig.update).not.toHaveBeenCalled()
+  })
+})

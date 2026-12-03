@@ -162,6 +162,9 @@ export interface ConfigDeSellosActual {
   stampRewardValue: Prisma.Decimal | number | null
   stampRewardProductId: string | null
   stampRewardCategoryId: string | null
+  /** Lo que HOY da sello: sólo lo agregado respecto a esto se valida (R1). Sin ellas, todo lo que llega cuenta como agregado. */
+  stampEarnProductIds?: string[] | null
+  stampEarnCategoryIds?: string[] | null
 }
 
 /** Tarjeta de sellos, fase 1: cuántos productos y cuántas categorías puede nombrar «qué da sello» (la foto de categorías tiene su tope aparte). */
@@ -274,11 +277,19 @@ export async function validarProgramaDeSellos<C extends ConfigDeSellosActual>(
 
   // Aislamiento: cada id debe ser de ESTE negocio y ninguna categoría puede estar borrada. Sin repetidos, porque `delNegocio` compara
   // la cuenta de ids contra la de filas y un id repetido lo haría fallar sin razón.
+  // Ronda 3 · R1 (Codex código r2): sólo lo AGREGADO respecto a lo guardado. El panel reenvía las listas en cada guardado: una categoría
+  // borrada (o un producto sin fila) DESPUÉS de guardarla no puede impedir guardar ni apagar. Agregar una borrada nueva sigue en 400.
+  const productosGuardados = new Set(configActual.stampEarnProductIds ?? [])
+  const categoriasGuardadas = new Set(configActual.stampEarnCategoryIds ?? [])
+  const productosAgregados = (productosQueDanSello ?? []).filter(id => !productosGuardados.has(id))
   const categoriasAComprobar = [
-    ...new Set([...(categoriasQueDanSello ?? []), ...(categoriaDelPremioNueva ? [categoriaDelPremioNueva] : [])]),
+    ...new Set([
+      ...(categoriasQueDanSello ?? []).filter(id => !categoriasGuardadas.has(id)),
+      ...(categoriaDelPremioNueva ? [categoriaDelPremioNueva] : []),
+    ]),
   ]
-  if (productosQueDanSello?.length || categoriasAComprobar.length) {
-    await delNegocio(prisma, venueId, productosQueDanSello ?? [], categoriasAComprobar)
+  if (productosAgregados.length || categoriasAComprobar.length) {
+    await delNegocio(prisma, venueId, productosAgregados, categoriasAComprobar)
     if (
       categoriaDelPremioNueva &&
       (await prisma.menuCategory.count({ where: { venueId, id: categoriaDelPremioNueva, deletedAt: { not: null } } })) > 0
