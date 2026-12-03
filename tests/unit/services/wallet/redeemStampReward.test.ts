@@ -499,7 +499,8 @@ describe('tarjeta de sellos fase 1 · el canje regala la parte', () => {
     it('la pieza de la parte, sin candado, sin quemar, sin descuento ni recálculo', async () => {
       prismaMock.stampReward.findFirst.mockResolvedValue(premioCon([CAFE]) as any)
 
-      await expect(piezaDelPremioEnTx(tx, 'v1', 'o1', 'rw1')).resolves.toEqual({ renglonId: 'oi-cafe', faltante: null })
+      // `monto` (pesos) es lo que el canje descontaría ahora mismo: la vista previa del MCP lo dice antes de confirmar.
+      await expect(piezaDelPremioEnTx(tx, 'v1', 'o1', 'rw1')).resolves.toEqual({ renglonId: 'oi-cafe', faltante: null, monto: 45 })
       await expect(renglonDelPremioEnTx(tx, 'v1', 'o1', 'rw1')).resolves.toBe('oi-cafe')
 
       expect(prismaMock.$queryRaw).not.toHaveBeenCalled()
@@ -530,7 +531,18 @@ describe('tarjeta de sellos fase 1 · el canje regala la parte', () => {
     it('un premio sin partes: lo más caro, como hoy', async () => {
       prismaMock.stampReward.findFirst.mockResolvedValue(premioCon(null) as any)
 
-      await expect(piezaDelPremioEnTx(tx, 'v1', 'o1', 'rw1')).resolves.toEqual({ renglonId: 'oi-pan', faltante: null })
+      await expect(piezaDelPremioEnTx(tx, 'v1', 'o1', 'rw1')).resolves.toEqual({ renglonId: 'oi-pan', faltante: null, monto: 90 })
+    })
+
+    it('el monto es el MISMO del canje: topado a lo que queda de la cuenta', async () => {
+      prismaMock.stampReward.findFirst.mockResolvedValue(premioCon(null) as any)
+      prismaMock.order.findFirst.mockResolvedValue({ ...ORDEN, subtotal: 135, discountAmount: 100 } as any)
+
+      const pieza = await piezaDelPremioEnTx(tx, 'v1', 'o1', 'rw1')
+      const canje = await canjearPremioEnTx(tx, 'v1', 'o1', 'rw1')
+
+      expect(pieza.monto).toBe(35)
+      expect(canje.discountAmount).toBe(35)
     })
   })
 })

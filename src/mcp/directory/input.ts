@@ -7,6 +7,8 @@ const OMITTED: Record<string, readonly string[]> = {
   create_discount: ['automatic'],
   // D13.2 (22-nov): `reportType` es nuevo en el MCP manual; el certificado conserva lo que se revisó (su «byPeriod» va por día).
   export_sales_summary: ['reportType'],
+  // Tarjeta de sellos fase 1: qué da sello y la categoría del premio nacen sólo en el MCP manual (una tool ya certificada no cambia lo que revisaron).
+  configure_loyalty: ['stampEarnProductIds', 'stampEarnCategoryIds', 'stampRewardCategoryId'],
 }
 
 export function directoryInputSchema<T extends Record<string, unknown> | undefined>(name: string, inputSchema: T): T {

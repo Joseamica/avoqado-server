@@ -177,7 +177,10 @@ describe('scanWalletPass', () => {
       { id: 'rw2', rewardLabel: 'Un café gratis', rewardType: 'FREE_PRODUCT', rewardValue: null },
     ])
     const consulta = prismaMock.stampReward.findMany.mock.calls[0][0] as any
-    expect(consulta.select).toEqual({ id: true, rewardLabel: true, rewardType: true, rewardValue: true })
+    expect(consulta.select).toEqual({ id: true, rewardLabel: true, rewardType: true, rewardValue: true, parts: true })
+    // Del más viejo al más nuevo y con tope (la caja ofrece el primero que aplica; una cuenta con más de 20 sin cobrar no existe).
+    expect(consulta.orderBy).toEqual([{ createdAt: 'asc' }, { id: 'asc' }])
+    expect(consulta.take).toBe(20)
   })
 
   it('🔴 una tarjeta de OTRO negocio no se resuelve', async () => {
@@ -206,6 +209,110 @@ describe('scanWalletPass', () => {
 
     expect(r.found).toBe(true)
     expect(r.stampsEarned).toBe(0)
+  })
+
+  // ── Tarjeta de sellos, fase 1 (spec 2026-12-02 §5.4): la caja nueva estima con la parte del premio y sabe qué da sello.
+  describe('la parte del premio y qué da sello', () => {
+    const CAFES = { tipo: 'CATEGORIA', categoryId: 'c-cafes', nombre: 'Cafés', productIds: ['p-latte', 'p-moka'] }
+    const CAFE = { tipo: 'PRODUCTO', productId: 'p-cafe', nombre: 'Café' }
+    const premio = (id: string, parts: unknown) => ({
+      id,
+      rewardLabel: 'Café gratis',
+      rewardType: 'FREE_PRODUCT',
+      rewardValue: null,
+      parts,
+    })
+    const ids = (n: number) => Array.from({ length: n }, (_, i) => `p${i}`)
+
+    it('el escaneo manda la parte del premio y la regla', async () => {
+      prismaMock.stampReward.findMany.mockResolvedValue([premio('rw1', [CAFES]), premio('rw2', [CAFE])] as any)
+      prismaMock.loyaltyConfig.findUnique.mockResolvedValue({
+        stampsRequired: 7,
+        stampsEnabled: true,
+        maxStampsPerDay: 1,
+        stampEarnProductIds: ['p-pan'],
+        stampEarnCategoryIds: ['c-cafes'],
+        stampEarnCategoryProductIds: ['p-latte', 'p-moka'],
+      } as any)
+
+      const r = await scanWalletPass('v1', 'tok-qr')
+
+      expect(r.rewardsToClaim).toEqual([
+        { id: 'rw1', rewardLabel: 'Café gratis', rewardType: 'FREE_PRODUCT', rewardValue: null, parts: [CAFES] },
+        // Un producto no trae categoría ni foto: sólo lo suyo.
+        { id: 'rw2', rewardLabel: 'Café gratis', rewardType: 'FREE_PRODUCT', rewardValue: null, parts: [CAFE] },
+      ])
+      expect(r.earnRule).toEqual({ productIds: ['p-pan'], categoryIds: ['c-cafes'], categoryProductIds: ['p-latte', 'p-moka'] })
+    })
+
+    it('una foto de más de 500 se manda como null (omitida), distinta de la vacía', async () => {
+      prismaMock.stampReward.findMany.mockResolvedValue([
+        premio('rw-grande', [{ ...CAFES, productIds: ids(501) }]),
+        premio('rw-justa', [{ ...CAFES, productIds: ids(500) }]),
+        premio('rw-vacia', [{ ...CAFES, productIds: [] }]),
+      ] as any)
+      prismaMock.loyaltyConfig.findUnique.mockResolvedValue({
+        stampsEnabled: true,
+        stampEarnProductIds: [],
+        stampEarnCategoryIds: ['c-cafes'],
+        stampEarnCategoryProductIds: ids(501),
+      } as any)
+
+      const r = await scanWalletPass('v1', 'tok-qr')
+
+      const fotos = r.rewardsToClaim!.map(x => x.parts![0].productIds)
+      expect(fotos[0]).toBeNull() // >500: la caja no estima por su cuenta; deja que el SERVIDOR decida
+      expect(fotos[1]).toHaveLength(500)
+      expect(fotos[2]).toEqual([])
+      expect(r.earnRule).toEqual({ productIds: [], categoryIds: ['c-cafes'], categoryProductIds: null })
+    })
+
+    it('un premio sin partes no manda el campo (la caja vieja y la nueva leen la misma forma de siempre)', async () => {
+      prismaMock.stampReward.findMany.mockResolvedValue([premio('rw1', null)] as any)
+
+      const r = await scanWalletPass('v1', 'tok-qr')
+
+      expect(r.rewardsToClaim![0]).toStrictEqual({ id: 'rw1', rewardLabel: 'Café gratis', rewardType: 'FREE_PRODUCT', rewardValue: null })
+      expect('parts' in r.rewardsToClaim![0]).toBe(false)
+    })
+
+    it('unas partes que no se pueden leer tampoco viajan (el SERVIDOR las rechaza al canjear)', async () => {
+      prismaMock.stampReward.findMany.mockResolvedValue([premio('rw1', [{ tipo: 'PRODUCTO' }]), premio('rw2', 'basura')] as any)
+
+      const r = await scanWalletPass('v1', 'tok-qr')
+
+      expect(r.rewardsToClaim!.some(x => 'parts' in x)).toBe(false)
+    })
+
+    it('sin regla de «qué da sello» (las dos listas vacías) earnRule es null: toda venta con cliente suma', async () => {
+      const r = await scanWalletPass('v1', 'tok-qr') // la config del beforeEach no trae listas
+
+      expect(r.found).toBe(true)
+      expect(r.earnRule).toBeNull()
+    })
+
+    it('la regla viaja aunque el pronóstico del sello no se pueda comprobar', async () => {
+      prismaMock.loyaltyConfig.findUnique.mockResolvedValue({
+        stampsEnabled: true,
+        stampEarnProductIds: ['p-pan'],
+        stampEarnCategoryIds: [],
+        stampEarnCategoryProductIds: [],
+      } as any)
+      conPlan.mockRejectedValue(new Error('se cayó la lectura del plan'))
+
+      const r = await scanWalletPass('v1', 'tok-qr')
+
+      expect(r.stampThisSale).toEqual({ willStamp: false, reason: 'UNCHECKED' })
+      expect(r.earnRule).toEqual({ productIds: ['p-pan'], categoryIds: [], categoryProductIds: [] })
+    })
+
+    it('🔴 una tarjeta que no se encuentra no trae regla ni premios', async () => {
+      prismaMock.walletPass.findFirst.mockResolvedValue(null)
+
+      const r = await scanWalletPass('v1', 'tok-qr')
+
+      expect(r).toEqual({ found: false })
+    })
   })
 
   it('🔴 un cliente SIN nombre no rompe la pantalla del cajero', async () => {

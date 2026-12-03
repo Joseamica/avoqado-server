@@ -18,7 +18,7 @@ jest.mock('@/services/shared/cuponDeLaVenta', () => ({
   apartarCupon: jest.fn(),
   bloquearDescuentoDelCupon: jest.fn(),
 }))
-jest.mock('@/services/wallet/redeemStampReward.service', () => ({ canjearPremioEnTx: jest.fn(), renglonDelPremioEnTx: jest.fn() }))
+jest.mock('@/services/wallet/redeemStampReward.service', () => ({ canjearPremioEnTx: jest.fn(), piezaDelPremioEnTx: jest.fn() }))
 jest.mock('@/services/mobile/loyalty.mobile.service', () => ({
   redeemPointsToOrderInTransaction: jest.fn(),
   // La regla del canje es pura: la cotización usa la REAL (W7, puntos usables).
@@ -43,11 +43,12 @@ jest.mock('@/services/online-ordering/quote.service', () => ({
 
 import { aplicarDescuentosDelMotorEnTx } from '@/services/dashboard/discountEngine.service'
 import { apartarCupon, bloquearDescuentoDelCupon, cuponDeLaVenta } from '@/services/shared/cuponDeLaVenta'
-import { canjearPremioEnTx, renglonDelPremioEnTx } from '@/services/wallet/redeemStampReward.service'
+import { canjearPremioEnTx, piezaDelPremioEnTx } from '@/services/wallet/redeemStampReward.service'
 import { puntosQueSeCanjean, redeemPointsToOrderInTransaction } from '@/services/mobile/loyalty.mobile.service'
 import { crearCuentaDelPedidoEnTx } from '@/services/online-ordering/order.service'
 import { quoteCart, toPublicQuote } from '@/services/online-ordering/quote.service'
 import {
+  BENEFIT_UNAVAILABLE,
   MAX_APLICADOS,
   SIMULACION,
   aplicarBeneficiosEnTx,
@@ -56,6 +57,7 @@ import {
   simularBeneficios,
   ofertaDeBeneficios,
   topeGlobalDeSimulaciones,
+  type EleccionDeBeneficios,
 } from '@/services/online-ordering/beneficios.service'
 import type { TxConReintento } from '@/utils/serializableRetry'
 
@@ -94,6 +96,8 @@ const CONFIG = {
   pointsPerDollar: D(1),
   minPointsRedeem: 100,
 }
+/** Lo que lee la oferta de un premio por cobrar. */
+const PREMIO_UNICO = { id: 'premio-1', rewardLabel: 'Café gratis', rewardType: 'FREE_PRODUCT' }
 const FILAS = [
   { id: 'od-auto', name: 'Automático', amount: D(10), discountId: 'd-auto', couponCodeId: null, loyaltyTransactionId: null },
   { id: 'od-cupon', name: 'Diez (DIEZ)', amount: D(10), discountId: 'd-cupon', couponCodeId: 'cc-1', loyaltyTransactionId: null },
@@ -147,6 +151,8 @@ beforeEach(() => {
   prismaMock.orderDiscount.findMany.mockResolvedValue(FILAS as any)
   prismaMock.orderDiscount.create.mockImplementation(anota('filaCupon', { id: 'od-cupon' }) as any)
   prismaMock.stampReward.findFirst.mockResolvedValue({ orderDiscountId: 'od-premio' } as any)
+  prismaMock.stampReward.findMany.mockResolvedValue([PREMIO_UNICO] as any)
+  ;(piezaDelPremioEnTx as jest.Mock).mockResolvedValue({ renglonId: null, faltante: null })
   ;(aplicarDescuentosDelMotorEnTx as jest.Mock).mockImplementation(anota('motor', { applied: [], audits: [] }))
   ;(bloquearDescuentoDelCupon as jest.Mock).mockImplementation(anota('asesorDelCupon'))
   ;(cuponDeLaVenta as jest.Mock).mockImplementation(anota('cupon', CUPON))
@@ -489,21 +495,34 @@ describe('W7 · puntos usables: la regla del canje (`puntosQueSeCanjean`)', () =
 describe('ofertaDeBeneficios — lectura pura', () => {
   beforeEach(() => {
     prismaMock.customer.findFirst.mockResolvedValue({ loyaltyPoints: 250 } as any)
-    prismaMock.stampReward.findFirst.mockResolvedValue({ id: 'premio-1', rewardLabel: 'Café gratis' } as any)
+    prismaMock.stampReward.findMany.mockResolvedValue([PREMIO_UNICO] as any)
     prismaMock.couponCode.findFirst.mockResolvedValue({ id: 'cc-1' } as any)
   })
 
-  it('trae el premio sólo con los sellos prendidos, y sólo uno PENDING y vigente', async () => {
+  it('trae el premio sólo con los sellos prendidos, y sólo los PENDING y vigentes: el más viejo, de hasta 20', async () => {
     const o = await ofertaDeBeneficios('v1', 'c1')
     expect(o.premio).toEqual({ id: 'premio-1', etiqueta: 'Café gratis' })
-    const where = prismaMock.stampReward.findFirst.mock.calls[0][0]!.where as any
-    expect(where).toMatchObject({ venueId: 'v1', customerId: 'c1', status: 'PENDING' })
-    expect(JSON.stringify(where)).toMatch(/expiresAt/)
+    const consulta = prismaMock.stampReward.findMany.mock.calls[0][0]! as any
+    expect(consulta.where).toMatchObject({ venueId: 'v1', customerId: 'c1', status: 'PENDING' })
+    expect(JSON.stringify(consulta.where)).toMatch(/expiresAt/)
+    expect(consulta.orderBy).toEqual([{ createdAt: 'asc' }, { id: 'asc' }])
+    expect(consulta.take).toBe(20)
 
     prismaMock.loyaltyConfig.findUnique.mockResolvedValue({ ...CONFIG, stampsEnabled: false } as any)
-    prismaMock.stampReward.findFirst.mockClear()
+    prismaMock.stampReward.findMany.mockClear()
     expect((await ofertaDeBeneficios('v1', 'c1')).premio).toBeNull()
-    expect(prismaMock.stampReward.findFirst).not.toHaveBeenCalled()
+    expect(prismaMock.stampReward.findMany).not.toHaveBeenCalled()
+  })
+
+  it('con varios por cobrar, la oferta sola (sin cuenta con qué comparar) es el más viejo; sin premios, null', async () => {
+    prismaMock.stampReward.findMany.mockResolvedValue([
+      { id: 'rw-viejo', rewardLabel: 'Café gratis', rewardType: 'FREE_PRODUCT' },
+      { id: 'rw-nuevo', rewardLabel: 'Pan gratis', rewardType: 'FREE_PRODUCT' },
+    ] as any)
+    expect((await ofertaDeBeneficios('v1', 'c1')).premio).toEqual({ id: 'rw-viejo', etiqueta: 'Café gratis' })
+
+    prismaMock.stampReward.findMany.mockResolvedValue([] as any)
+    expect((await ofertaDeBeneficios('v1', 'c1')).premio).toBeNull()
   })
 
   it('D42: con los puntos apagados se ofrece el premio de sellos y no los puntos', async () => {
@@ -760,7 +779,7 @@ describe('toPublicQuote con beneficios', () => {
 describe('D8 · en qué renglón del carrito cae el premio', () => {
   beforeEach(() => {
     prismaMock.orderItem.findFirst.mockResolvedValue({ sequence: 1 } as any)
-    ;(renglonDelPremioEnTx as jest.Mock).mockImplementation(anota('destinoDelPremio', 'oi-latte'))
+    ;(piezaDelPremioEnTx as jest.Mock).mockImplementation(anota('destinoDelPremio', { renglonId: 'oi-latte', faltante: null }))
   })
 
   it('lo aplicado de tipo PREMIO trae el índice del renglón premiado; los demás no traen renglón', async () => {
@@ -776,7 +795,7 @@ describe('D8 · en qué renglón del carrito cae el premio', () => {
       ['PUNTOS', undefined],
     ])
     // Elegido, no se vuelve a calcular dónde caería.
-    expect(renglonDelPremioEnTx).not.toHaveBeenCalled()
+    expect(piezaDelPremioEnTx).not.toHaveBeenCalled()
   })
 
   it('un premio de cuenta (% o monto) no tiene renglón: PREMIO sin lineIndex y sin consulta', async () => {
@@ -787,7 +806,10 @@ describe('D8 · en qué renglón del carrito cae el premio', () => {
   })
 
   it('cotizar con el premio OFRECIDO y no elegido: dónde caería, en el MISMO punto de la cadena (tras el cupón, antes de los puntos), sin canjearlo', async () => {
-    const r = await aplicarBeneficiosEnTx(tx, entrada({ cupon: 'diez', puntos: 100 }), { tolerante: true, premioOfrecido: 'premio-1' })
+    const r = await aplicarBeneficiosEnTx(tx, entrada({ cupon: 'diez', puntos: 100 }), {
+      tolerante: true,
+      premiosOfrecidos: [{ id: 'premio-1', etiqueta: 'Café gratis', rewardType: 'FREE_PRODUCT' }],
+    })
 
     expect(trazo.filter(p => p !== 'sql')).toEqual([
       'motor',
@@ -798,29 +820,29 @@ describe('D8 · en qué renglón del carrito cae el premio', () => {
       'destinoDelPremio',
       'puntos',
     ])
-    expect(renglonDelPremioEnTx).toHaveBeenCalledWith(tx, 'v1', 'o-sim', 'premio-1')
+    expect(piezaDelPremioEnTx).toHaveBeenCalledWith(tx, 'v1', 'o-sim', 'premio-1')
     expect(canjearPremioEnTx).not.toHaveBeenCalled()
     expect(r.premioOfrecidoEn).toBe(1)
+    expect(r.premioOfrecido).toEqual({ id: 'premio-1', faltante: null })
   })
 
   it('en estricto (crear el folio) nunca se calcula dónde caería un premio no elegido', async () => {
-    const r = await aplicarBeneficiosEnTx(tx, entrada({}), { premioOfrecido: 'premio-1' } as any)
-    expect(renglonDelPremioEnTx).not.toHaveBeenCalled()
+    const r = await aplicarBeneficiosEnTx(tx, entrada({}), { premiosOfrecidos: [PREMIO_UNICO] } as any)
+    expect(piezaDelPremioEnTx).not.toHaveBeenCalled()
     expect(r).not.toHaveProperty('premioOfrecidoEn')
+    expect(r).not.toHaveProperty('premioOfrecido')
   })
 
   describe('cotizarConBeneficios y lo público', () => {
     beforeEach(() => {
-      // La oferta lee el premio con su etiqueta; la cadena, la fila de su descuento.
-      prismaMock.stampReward.findFirst.mockImplementation((async (a: any) =>
-        a?.select?.rewardLabel ? { id: 'premio-1', rewardLabel: 'Café gratis' } : { orderDiscountId: 'od-premio' }) as any)
+      // La oferta lee los premios con su etiqueta (`findMany`); la cadena, la fila de su descuento (`findFirst`): ya están en el beforeEach.
     })
 
     it('antes de elegirlo: la oferta dice en qué renglón caería («Va en tu Latte»)', async () => {
       const q = await cotizarConBeneficios('v1', ITEMS, { customerId: 'c1', eleccion: null })
 
       expect(q.oferta?.premio).toEqual({ id: 'premio-1', etiqueta: 'Café gratis', lineIndex: 1 })
-      expect(renglonDelPremioEnTx).toHaveBeenCalledWith(tx, 'v1', 'o-sim', 'premio-1')
+      expect(piezaDelPremioEnTx).toHaveBeenCalledWith(tx, 'v1', 'o-sim', 'premio-1')
       expect(toPublicQuote(q).oferta?.premio).toEqual({ id: 'premio-1', etiqueta: 'Café gratis', lineIndex: 1 })
     })
 
@@ -838,14 +860,125 @@ describe('D8 · en qué renglón del carrito cae el premio', () => {
         { tipo: 'PUNTOS', nombre: 'Recompensas — 100 puntos', monto: 1 },
       ])
       expect(pub.oferta?.premio).toEqual({ id: 'premio-1', etiqueta: 'Café gratis', lineIndex: 1 })
-      expect(renglonDelPremioEnTx).not.toHaveBeenCalled()
+      expect(piezaDelPremioEnTx).not.toHaveBeenCalled()
     })
 
     it('un premio de cuenta (% o monto): la oferta sale como hoy, sin lineIndex', async () => {
-      ;(renglonDelPremioEnTx as jest.Mock).mockResolvedValue(null)
+      prismaMock.stampReward.findMany.mockResolvedValue([{ ...PREMIO_UNICO, rewardType: 'PERCENTAGE' }] as any)
+      ;(piezaDelPremioEnTx as jest.Mock).mockResolvedValue({ renglonId: null, faltante: null })
       const pub = toPublicQuote(await cotizarConBeneficios('v1', ITEMS, { customerId: 'c1', eleccion: null }))
       expect(pub.oferta?.premio).toEqual({ id: 'premio-1', etiqueta: 'Café gratis' })
     })
+  })
+})
+
+/**
+ * Tarjeta de sellos, fase 1 (spec 2026-12-02 §5.4): la cotización ofrece el premio pendiente MÁS VIEJO QUE SÍ APLICA a la cuenta (no el
+ * más viejo a secas) y distingue «Agrega {nombre} para usar el premio» de «ya no disponible». Lo decide `piezaDelPremioEnTx` (sólo
+ * leyendo) en la cuenta provisional de la simulación.
+ */
+describe('Tarjeta de sellos · la tienda ofrece el premio que sí aplica a la cuenta', () => {
+  const VIEJO = { id: 'rw-viejo', rewardLabel: 'Café gratis', rewardType: 'FREE_PRODUCT' }
+  const NUEVO = { id: 'rw-nuevo', rewardLabel: 'Pan gratis', rewardType: 'FREE_PRODUCT' }
+  const FALTA_CAFE = { renglonId: null, faltante: 'Agrega Café para usar el premio' }
+  const EN_EL_PAN = { renglonId: 'oi-pan', faltante: null }
+  /** Qué dice `piezaDelPremioEnTx` de cada premio, por su id. */
+  const piezas = (porId: Record<string, { renglonId: string | null; faltante: string | null }>) =>
+    (piezaDelPremioEnTx as jest.Mock).mockImplementation(async (_tx: unknown, _v: string, _o: string, id: string) => porId[id])
+  const cotizar = (eleccion: EleccionDeBeneficios | null = null) => cotizarConBeneficios('v1', ITEMS, { customerId: 'c1', eleccion })
+
+  beforeEach(() => {
+    prismaMock.stampReward.findMany.mockResolvedValue([VIEJO, NUEVO] as any)
+    prismaMock.orderItem.findFirst.mockResolvedValue({ sequence: 2 } as any)
+  })
+
+  it('la tienda ofrece el premio que sí aplica aunque haya uno más viejo que no', async () => {
+    piezas({ 'rw-viejo': FALTA_CAFE, 'rw-nuevo': EN_EL_PAN })
+
+    const q = await cotizar()
+
+    // El más viejo no aplica (falta el café); el siguiente sí, en el renglón del pan. Ni «Agrega…» ni «ya no disponible».
+    expect(q.oferta?.premio).toEqual({ id: 'rw-nuevo', etiqueta: 'Pan gratis', lineIndex: 2 })
+    expect(q.descartados).toEqual([])
+    expect((piezaDelPremioEnTx as jest.Mock).mock.calls.map(c => c[3])).toEqual(['rw-viejo', 'rw-nuevo']) // del más viejo al más nuevo
+    expect(toPublicQuote(q).oferta?.premio).toEqual({ id: 'rw-nuevo', etiqueta: 'Pan gratis', lineIndex: 2 })
+  })
+
+  it('si el más viejo sí aplica, es el que se ofrece y no se revisan los demás', async () => {
+    piezas({ 'rw-viejo': { renglonId: 'oi-cafe', faltante: null }, 'rw-nuevo': EN_EL_PAN })
+
+    const q = await cotizar()
+
+    expect(q.oferta?.premio?.id).toBe('rw-viejo')
+    expect(piezaDelPremioEnTx).toHaveBeenCalledTimes(1)
+  })
+
+  it('la tienda dice qué agregar en vez de ya no disponible: ninguno aplica ⇒ se ofrece el más viejo con su faltante', async () => {
+    piezas({ 'rw-viejo': FALTA_CAFE, 'rw-nuevo': { renglonId: null, faltante: 'Agrega Pan para usar el premio' } })
+
+    const q = await cotizar()
+
+    expect(q.oferta?.premio).toEqual({ id: 'rw-viejo', etiqueta: 'Café gratis', faltante: 'Agrega Café para usar el premio' })
+    expect(q.descartados).toEqual([]) // no es «ya no disponible»: el premio sigue ahí, sólo le falta su pieza
+    expect(toPublicQuote(q).oferta?.premio).toEqual({
+      id: 'rw-viejo',
+      etiqueta: 'Café gratis',
+      faltante: 'Agrega Café para usar el premio',
+    })
+  })
+
+  it('un premio ELEGIDO que pierde su pieza dice qué agregar y no sale en descartados', async () => {
+    ;(canjearPremioEnTx as jest.Mock).mockRejectedValue(
+      new BadRequestError('Agrega Café para usar el premio', 'STAMP_REWARD_MISSING_PARTS'),
+    )
+    piezas({ 'rw-viejo': FALTA_CAFE, 'rw-nuevo': EN_EL_PAN })
+
+    const q = await cotizar({ premioId: 'rw-viejo' })
+
+    expect(q.descartados).toEqual([])
+    expect(q.oferta?.premio).toEqual({ id: 'rw-viejo', etiqueta: 'Café gratis', faltante: 'Agrega Café para usar el premio' })
+  })
+
+  it('un premio elegido que se canjeó ya no se reemplaza por otro aunque haya uno más viejo', async () => {
+    ;(canjearPremioEnTx as jest.Mock).mockImplementation(anota('premio', { renglonPremiadoId: 'oi-pan' }))
+
+    const q = await cotizar({ premioId: 'rw-nuevo' })
+
+    expect(q.oferta?.premio).toEqual({ id: 'rw-nuevo', etiqueta: 'Pan gratis', lineIndex: 2 })
+    expect(piezaDelPremioEnTx).not.toHaveBeenCalled()
+  })
+
+  it('un premio elegido que se rechaza por otra causa sigue siendo «ya no disponible»', async () => {
+    ;(canjearPremioEnTx as jest.Mock).mockRejectedValue(new BadRequestError('Este premio ya fue canjeado.', 'OTRO_CODIGO'))
+
+    const q = await cotizar({ premioId: 'rw-viejo' })
+
+    expect(q.descartados).toEqual(['PREMIO'])
+  })
+
+  it('un premio de cuenta (% o monto fijo) aplica a cualquier cuenta: no hay pieza que le falte', async () => {
+    prismaMock.stampReward.findMany.mockResolvedValue([VIEJO, { ...NUEVO, rewardType: 'PERCENTAGE' }] as any)
+    piezas({ 'rw-viejo': FALTA_CAFE, 'rw-nuevo': { renglonId: null, faltante: null } })
+
+    const q = await cotizar()
+
+    expect(q.oferta?.premio).toEqual({ id: 'rw-nuevo', etiqueta: 'Pan gratis' })
+  })
+
+  it('unas partes ilegibles (sin pieza ni texto) no cuentan como que aplica: se ofrece el siguiente', async () => {
+    piezas({ 'rw-viejo': { renglonId: null, faltante: null }, 'rw-nuevo': EN_EL_PAN })
+
+    expect((await cotizar()).oferta?.premio?.id).toBe('rw-nuevo')
+  })
+
+  it('en estricto (crear el folio) el rechazo por falta de pieza conserva su texto', async () => {
+    ;(canjearPremioEnTx as jest.Mock).mockRejectedValue(
+      new BadRequestError('Agrega Café para usar el premio', 'STAMP_REWARD_MISSING_PARTS'),
+    )
+
+    const error = await aplicarBeneficiosEnTx(tx, entrada({ premioId: 'rw-viejo' })).catch(e => e)
+
+    expect(error).toMatchObject({ code: BENEFIT_UNAVAILABLE, statusCode: 409, message: 'Agrega Café para usar el premio' })
   })
 })
 

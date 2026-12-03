@@ -285,13 +285,14 @@ export async function canjearPremioEnTx(
  * `PARTES` (`calcularDescuento`), sólo leyendo (ni candado, ni quemar, ni descuento, ni recálculo). `renglonId` null si no es de
  * producto gratis (% y monto fijo son de cuenta), si no existe en este negocio o si ningún renglón cobra todavía. `faltante`: el
  * «Agrega … para usar el premio» cuando falta la pieza de su parte. Unas partes ilegibles dan los dos null (el canje las rechaza).
+ * `monto` (pesos, sólo con pieza): lo que bajaría la cuenta, con el mismo tope a lo que le queda que el canje.
  */
 export async function piezaDelPremioEnTx(
   tx: Prisma.TransactionClient,
   venueId: string,
   orderId: string,
   rewardId: string,
-): Promise<{ renglonId: string | null; faltante: string | null }> {
+): Promise<{ renglonId: string | null; faltante: string | null; monto?: number }> {
   const nada = { renglonId: null, faltante: null }
   const reward = await tx.stampReward.findFirst({
     where: { id: rewardId, venueId },
@@ -309,7 +310,9 @@ export async function piezaDelPremioEnTx(
   if ('faltante' in calculo) return { renglonId: null, faltante: calculo.faltante }
   // El mismo tope del canje (`canjearPremioEnTx`): sobre lo que queda de la cuenta; en cero el canje lo rechaza (Codex D8 r1).
   const base = Math.max(0, Number(order.subtotal) - Number(order.discountAmount ?? 0))
-  return { renglonId: Math.min(calculo.monto, base) > 0 ? calculo.renglonPremiadoId : null, faltante: null }
+  const monto = Math.min(calculo.monto, base)
+  // `monto` (pesos) sólo cuando hay pieza: lo que el canje descontaría ahora (la vista previa del MCP lo dice antes de confirmar).
+  return monto > 0 && calculo.renglonPremiadoId ? { renglonId: calculo.renglonPremiadoId, faltante: null, monto } : nada
 }
 
 /** D8: sólo el renglón de `piezaDelPremioEnTx` (la cotización lo usa para «Va en tu Latte»). */
