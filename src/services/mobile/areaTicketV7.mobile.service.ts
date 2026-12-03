@@ -881,7 +881,7 @@ export async function buildReservationSpecs(
         lineIndex,
         inventoryKind: AreaTicketInventoryTarget.RAW_MATERIAL,
         inventoryId: modifier.rawMaterial.id,
-        quantityBaseUnits: normalized.mul(effectiveQuantity),
+        quantityBaseUnits: paraElAlmacen(normalized.mul(effectiveQuantity)), // mínimo 0.001, como la venta normal (Codex D14 r3 #2)
         label: modifier.rawMaterial.name,
       })
     }
@@ -3990,7 +3990,7 @@ async function buildUnreservedAreaOrderInventoryDemands(
         orderItemId: item.id,
         inventoryKind: AreaTicketInventoryTarget.RAW_MATERIAL,
         inventoryId: modifier.rawMaterial.id,
-        quantityBaseUnits: perSelection.mul(effectiveQuantity).mul(orderModifier.quantity),
+        quantityBaseUnits: paraElAlmacen(perSelection.mul(effectiveQuantity).mul(orderModifier.quantity)), // mínimo 0.001 (Codex D14 r3 #2)
         label: modifier.rawMaterial.name,
       })
     }

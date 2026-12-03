@@ -183,6 +183,7 @@ describe('quarantineBatch — actor captured in STOCK_BATCH_QUARANTINED', () => 
         },
         rawMaterial: { update: jest.fn().mockResolvedValue({}) },
         rawMaterialMovement: { create: jest.fn().mockResolvedValue({}) },
+        $queryRaw: jest.fn().mockResolvedValue([{ currentStock: new Decimal(500) }]), // saldo bajo candado (D14)
       }
       return cb(tx)
     })

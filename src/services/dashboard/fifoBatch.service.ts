@@ -1072,9 +1072,13 @@ export async function releaseBatchFromQuarantine(venueId: string, batchId: strin
   }
 
   return prisma.$transaction(async tx => {
-    // Candado del lote ANTES de releerlo: dos liberaciones a la vez esperan una a la otra y la segunda ve el lote ya liberado
-    // (sin esto, las dos leían «retenido» y sumaban dos veces lo que quedaba). Orden de candados: lote → insumo.
-    await tx.$queryRaw`SELECT id FROM "StockBatch" WHERE id = ${batchId} AND "venueId" = ${venueId} FOR UPDATE`
+    // Candado del INSUMO primero (Codex D14 r2 #1 y r3 #1), en el mismo orden que la reversa de una venta, el traslado y los
+    // vales (insumo → lote). La venta normal no toca un lote retenido, así que no se cruza con ella. Con el candado:
+    //   - el saldo es el de verdad: una venta sin lote que entró antes ya está en él y ninguna entra hasta que esto termine;
+    //   - dos liberaciones del mismo lote esperan una a la otra y la segunda lo ve ya liberado (409), sin sumar dos veces.
+    // No se bloquea el lote con FOR UPDATE: chocaba con la llave foránea del movimiento de una reversa (40P01, Codex D14 r3 #1).
+    const saldoBajoCandado = await leerSaldoConCandado(tx, venueId, batch.rawMaterialId)
+    if (saldoBajoCandado === null) throw new AppError('No encontramos el insumo de ese lote.', 404)
     // Re-read inside the tx: anything could have happened between the read above and here.
     const fresh = await tx.stockBatch.findUnique({
       where: { id: batchId },
@@ -1098,14 +1102,12 @@ export async function releaseBatchFromQuarantine(venueId: string, batchId: strin
 
     // Only a batch coming back as ACTIVE with a remainder rejoins the aggregate.
     if (newStatus === BatchStatus.ACTIVE && remaining.greaterThan(0)) {
-      // Codex D14 r2 #1: el saldo se lee bajo candado del insumo, no del `include` (sin candado): una venta que restó sin lote
-      // entre esa lectura y esta escritura quedaba borrada (saldo 5 en vez de 3).
-      const previousStock = await leerSaldoConCandado(tx, venueId, batch.rawMaterialId)
-      if (previousStock === null) throw new AppError('No encontramos el insumo de ese lote.', 404)
+      // El saldo leído bajo candado al empezar, no el del `include` (sin candado): una venta sin lote en medio quedaba borrada.
+      const previousStock = saldoBajoCandado
       const newStock = previousStock.add(remaining)
 
       // D14: si el saldo estaba en negativo (ventas que restaron sin lote), lo liberado paga primero esa deuda y sólo lo que
-      // sobra vuelve a estar disponible en el lote. Mismo orden de candados (lote → insumo) que la venta.
+      // sobra vuelve a estar disponible en el lote.
       const { pagado, quedaEnLote, agotado } = pagarDeudaAlEntrar(previousStock, remaining)
       if (pagado.greaterThan(0)) {
         estadoResultante = agotado ? BatchStatus.DEPLETED : BatchStatus.ACTIVE

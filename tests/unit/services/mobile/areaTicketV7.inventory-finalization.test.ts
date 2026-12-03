@@ -369,6 +369,47 @@ describe('AreaTicket v7 inventory finalization', () => {
     })
   })
 
+  it('Codex D14 r3 #2: un extra de 0.4 g sobre un insumo en kg resta 0.001 kg al liquidar, no 0.000', async () => {
+    prismaMock.orderItem.findMany.mockResolvedValue([
+      {
+        id: 'item-con-sal',
+        areaTicketLineId: null,
+        quantity: 1,
+        weightQuantity: null,
+        product: { id: 'product-sin-inv', name: 'Taco', trackInventory: false, inventoryMethod: null, inventory: null, recipe: null },
+        modifiers: [
+          {
+            quantity: 1,
+            modifier: {
+              id: 'modifier-sal',
+              groupId: 'group-extras',
+              rawMaterialId: 'raw-sal',
+              quantityPerUnit: new Prisma.Decimal('0.4'),
+              unit: 'GRAM',
+              inventoryMode: 'ADDITION',
+              rawMaterial: { id: 'raw-sal', name: 'Sal', unit: 'KILOGRAM' },
+            },
+          },
+        ],
+      },
+    ])
+    prismaMock.rawMaterialMovement.create.mockImplementation(async ({ data }: any) => ({ id: 'mov-sal', ...data }))
+    prismaMock.rawMaterial.update.mockResolvedValue({})
+    prismaMock.$queryRaw.mockImplementation(async (query: unknown) => {
+      const sql = sqlText(query)
+      if (sql.includes('FROM "RawMaterial"')) {
+        return [{ id: 'raw-sal', currentStock: new Prisma.Decimal('0'), unit: 'KILOGRAM', costPerUnit: new Prisma.Decimal('20') }]
+      }
+      return [] // sin lotes activos
+    })
+
+    await expect(finalize()).resolves.toEqual({ areaTicketOrder: true, sessionId })
+
+    const sal = (prismaMock.rawMaterialMovement.create as jest.Mock).mock.calls.map(([{ data }]: any) => data)
+    expect(sal).toHaveLength(1)
+    expect(new Prisma.Decimal(sal[0].quantity).toNumber()).toBe(-0.001)
+  })
+
   it('D14: el apartado de insumo de un vale cuyos lotes ya no alcanzan se consume igual al liquidar (parte por lote, resto sin lote)', async () => {
     const rawReservation = {
       id: 'reservation-queso',

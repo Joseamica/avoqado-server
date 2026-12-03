@@ -61,6 +61,8 @@ function wireTransaction() {
       stockBatch: mockedPrisma.stockBatch,
       rawMaterial: mockedPrisma.rawMaterial,
       rawMaterialMovement: mockedPrisma.rawMaterialMovement,
+      // Saldo del insumo bajo candado (`leerSaldoConCandado`, D14): el mismo 1000 del insumo de la prueba.
+      $queryRaw: jest.fn(async () => [{ currentStock: new Decimal(1000) }]),
     }
     return cb(tx)
   })
