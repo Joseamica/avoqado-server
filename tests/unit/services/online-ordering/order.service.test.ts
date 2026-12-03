@@ -35,12 +35,15 @@ import { aplicarBeneficiosEnTx, cotizarConBeneficios } from '@/services/online-o
 import { socketManager } from '@/communication/sockets/managers/socketManager'
 import { examinarRenglon } from '@/services/fiscal/cfdi.service'
 import { MOTIVO_BENEFICIO_REGRESADO } from '@/services/online-ordering/cortesiaDeFolio'
+import { cerrarFolioEnCeroEnTx, trasCerrarFolioEnCero } from '@/services/online-ordering/folios.service'
 import {
+  crearCuentaEnTx,
   createOnlineOrder,
   decisionDePrecio,
   fromQuoteSnapshot,
   getTrackingByToken,
   onlineOrderRequestHash,
+  prepararPedido,
   toQuoteSnapshot,
   writeOnlineOrderInTx,
   type CreateOnlineOrderOptions,
@@ -1314,7 +1317,8 @@ describe('Tienda híbrida T7: pedir en «Nadie» (nombre, folio, plazo y repetic
       status: 'PENDING_ACCEPTANCE',
       requiresAcceptance: false,
       paymentMode: { not: 'CARD_ONLINE' }, // D661 (r4): un apartado de tarjeta no es folio de caja
-      order: { paymentStatus: 'PENDING' },
+      // F12: la cuenta que abrió «Ya llegó» (externalId `guardado:<id>`) tampoco ocupa el cupo.
+      order: { paymentStatus: 'PENDING', OR: [{ externalId: null }, { NOT: { externalId: { startsWith: 'guardado:' } } }] },
     })
     // Ningún conteo por UN teléfono (el de la saturación sólo excluye los borradores de «Nadie», D661).
     expect(prismaMock.onlineOrderCharge.count).not.toHaveBeenCalledWith({
@@ -2404,5 +2408,95 @@ describe('el armado de la cuenta se comparte (fase 2: la tarjeta crea la cuenta 
     expect(snap.subtotal).toBe('206.005')
     expect(snap.lines[0].unitPrice).toBe('93.0000001')
     expect(fromQuoteSnapshot(snap)).toEqual({ subtotal: q.subtotal, total: q.total, lines: q.lines })
+  })
+})
+
+describe('F12 (pedir sin caja prendida): las dos piezas de crear que comparte el modo caja («Ya llegó»)', () => {
+  /** Una cuenta con la identidad que le da quien llama: la de un pedido guardado (externalId `guardado:<id>`, su folio y su token). */
+  const cuentaDeCaja = (o: Record<string, unknown> = {}) => ({
+    venueId: 'v1',
+    externalId: 'guardado:g1',
+    orderNumber: 'W7K2P',
+    quote: toQuoteSnapshot(QUOTE_OK as any),
+    customer: { name: 'La clienta', phone: PHONE, email: null },
+    customerId: null,
+    note: null,
+    paymentMode: 'PAY_AT_PICKUP' as const,
+    trackingToken: 'G'.repeat(32),
+    requestHash: 'h'.repeat(64),
+    acceptDeadlineAt: new Date(NOW.getTime() + 30 * 60_000),
+    whatsappConsent: false,
+    requiresAcceptance: false,
+    channel: 'QR' as const,
+    ...o,
+  })
+
+  it('prepararPedido cotiza como hoy, fuera de candados, y un carrito que ya no se puede cotizar es CART_INVALID con sus avisos', async () => {
+    const items = input().items
+    await expect(prepararPedido({ venueId: 'v1', items, now: NOW })).resolves.toBe(QUOTE_OK)
+    expect(quoteCart).toHaveBeenLastCalledWith('v1', items, { now: NOW })
+
+    const issues = [{ code: 'PRODUCT_UNAVAILABLE', message: 'x' }]
+    ;(quoteCart as jest.Mock).mockResolvedValue({ ...QUOTE_OK, ok: false, issues })
+    await expect(prepararPedido({ venueId: 'v1', items, now: NOW })).rejects.toMatchObject({
+      statusCode: 400,
+      code: 'CART_INVALID',
+      message: 'Tu pedido tiene productos que ya no están disponibles o datos incompletos.',
+      details: { issues },
+    })
+    expect(prismaMock.$transaction).not.toHaveBeenCalled()
+    expect(prismaMock.$executeRaw).not.toHaveBeenCalled()
+  })
+
+  it('prepararPedido en modo caja pide la cotización sin el pedido mínimo ni el horario del día (modoCaja)', async () => {
+    await prepararPedido({ venueId: 'v1', items: input().items, now: NOW }, { modoCaja: true })
+    expect(quoteCart).toHaveBeenLastCalledWith('v1', input().items, { now: NOW, modoCaja: true })
+  })
+
+  it('crearCuentaEnTx escribe la cuenta con la identidad que le dan (externalId, folio, token y hora límite) en la transacción que recibe', async () => {
+    const r = await crearCuentaEnTx(prismaMock as any, cuentaDeCaja(), { cierreEnCero: null, reloj: () => NOW })
+    expect(r).toEqual({ orderId: 'ord1', onlineOrderId: 'oo1', total: D('206'), premio: false, cerrado: null, porEntregar: false })
+    expect((prismaMock.order.create.mock.calls[0][0] as any).data).toMatchObject({ externalId: 'guardado:g1', orderNumber: 'W7K2P' })
+    expect((prismaMock.onlineOrder.create.mock.calls[0][0] as any).data).toMatchObject({
+      paymentMode: 'PAY_AT_PICKUP',
+      trackingToken: 'G'.repeat(32),
+      acceptDeadlineAt: new Date(NOW.getTime() + 30 * 60_000),
+      requiresAcceptance: false,
+      channel: 'QR',
+    })
+    expect(prismaMock.$transaction).not.toHaveBeenCalled() // nunca una transacción dentro de otra
+    expect(cerrarFolioEnCeroEnTx).not.toHaveBeenCalled()
+  })
+
+  it('crearCuentaEnTx: si el canje la deja en $0 y hay cierre, la cierra pagada en la MISMA transacción; lo de después del commit es de quien la abrió', async () => {
+    ;(aplicarBeneficiosEnTx as jest.Mock).mockResolvedValueOnce({ total: D('0'), aplicados: [], descartados: [], auditorias: [] })
+    const cierre = { cerrado: true, postingId: 'post1', cas: { r: 'OK' } }
+    ;(cerrarFolioEnCeroEnTx as jest.Mock).mockResolvedValueOnce(cierre)
+    const reloj = () => NOW
+    const r = await crearCuentaEnTx(
+      prismaMock as any,
+      cuentaDeCaja({ customerId: 'cust1', beneficios: { customerId: 'cust1', eleccion: { puntos: 206 } } }),
+      { cierreEnCero: { marcarCocina: true, minutes: 15 }, reloj },
+    )
+    expect(cerrarFolioEnCeroEnTx).toHaveBeenCalledWith(prismaMock, {
+      venueId: 'v1',
+      orderId: 'ord1',
+      marcarCocina: true,
+      minutes: 15,
+      reloj,
+    })
+    expect(r).toMatchObject({ orderId: 'ord1', total: D('0'), cerrado: cierre, porEntregar: true })
+    expect(trasCerrarFolioEnCero).not.toHaveBeenCalled()
+  })
+
+  it('crearCuentaEnTx: el validarTotal de quien llama decide antes del pedido en línea (su rechazo revierte la transacción entera)', async () => {
+    const rechazo = new Error('R2')
+    const validarTotal = () => {
+      throw rechazo
+    }
+    await expect(crearCuentaEnTx(prismaMock as any, cuentaDeCaja({ validarTotal }), { cierreEnCero: null, reloj: () => NOW })).rejects.toBe(
+      rechazo,
+    )
+    expect(prismaMock.onlineOrder.create).not.toHaveBeenCalled()
   })
 })

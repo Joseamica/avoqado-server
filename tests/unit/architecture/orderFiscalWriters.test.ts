@@ -808,11 +808,12 @@ const WRITERS: Record<string, Writer> = {
       'runs only inside devolverCanjesDeVentaAnuladaEnTx, under the Order lock of the cancelling writer (orderCancelWriters, PROTEGIDA)',
   },
   // Tienda híbrida S11 (P2-4): el folio que un beneficio dejó en $0 se cierra pagado sin cobro, en la transacción de quien YA tiene la
-  // cuenta: la que la acaba de crear (createOnlineOrder) o la aceptación de «Mi equipo» (casTransition, tras casTransitionInTx).
+  // cuenta: la que la acaba de crear (crearCuentaEnTx, el cuerpo de createOnlineOrder que F12 comparte con «Ya llegó») o la aceptación
+  // de «Mi equipo» (casTransition, tras casTransitionInTx).
   'src/services/online-ordering/folios.service.ts#cerrarFolioEnCeroEnTx': {
     class: 'CALLER_LOCKED',
     callers: [
-      'src/services/online-ordering/order.service.ts#createOnlineOrder',
+      'src/services/online-ordering/order.service.ts#crearCuentaEnTx',
       'src/services/online-ordering/transitions.service.ts#acceptWithoutCapture',
     ],
     proof: proof(
@@ -925,8 +926,9 @@ const LOCK_HOLDERS: Record<string, string[]> = {
   // la fija «S10 · quien hereda la cuenta» (abajo).
   'src/services/dashboard/discountEngine.service.ts#aplicarDescuentosDelMotorEnTx': [],
   'src/services/online-ordering/beneficios.service.ts#aplicarBeneficiosEnTx': [],
-  // S11: el folio nace y se cierra en $0 en la MISMA transacción (la cuenta es nueva: nadie más la ve).
-  'src/services/online-ordering/order.service.ts#createOnlineOrder': ['writeOnlineOrderInTx(', 'cerrarFolioEnCeroEnTx('],
+  // S11: el folio nace y se cierra en $0 en la MISMA transacción (la cuenta es nueva: nadie más la ve). F12: ese cuerpo es
+  // crearCuentaEnTx, en la transacción de quien llama (createOnlineOrder; después, «Ya llegó»).
+  'src/services/online-ordering/order.service.ts#crearCuentaEnTx': ['writeOnlineOrderInTx(', 'cerrarFolioEnCeroEnTx('],
   // S11 (R6): la aceptación de «Mi equipo» cierra el $0 en su afterCas, después de casTransitionInTx (candado de la orden).
   'src/services/online-ordering/transitions.service.ts#acceptWithoutCapture': ['casTransition(', 'cerrarFolioEnCeroEnTx('],
   'src/services/mobile/service-charge.mobile.service.ts#syncAutomaticServiceCharges': LOCK,

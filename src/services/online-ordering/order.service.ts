@@ -962,12 +962,7 @@ export async function createOnlineOrder(input: CreateOnlineOrderInput, opts: Cre
     }
 
     // 4. Cotizar en el servidor (única fuente de verdad) y exigir el total que vio el comensal (R5).
-    quote = await quoteCart(input.venueId, input.items, { now })
-    if (!quote.ok) {
-      throw new BadRequestError('Tu pedido tiene productos que ya no están disponibles o datos incompletos.', 'CART_INVALID', {
-        issues: quote.issues,
-      })
-    }
+    quote = await prepararPedido({ venueId: input.venueId, items: input.items, now })
     // S11 (P2-4): sin sesión el precio es el de lista, como hoy; una elección sin sesión es una sesión que se cerró entre cotizar y pedir.
     // Con sesión, el precio lo decide el canje estricto dentro de la transacción (R2).
     if (!customerId && eleccion) throw sinSesion(quote)
@@ -1069,47 +1064,45 @@ export async function createOnlineOrder(input: CreateOnlineOrderInput, opts: Cre
         const plazo = requiresAcceptance
           ? new Date(Math.max(acceptDeadlineAt.getTime(), reloj().getTime() + ACCEPT_TIMEOUT_MINUTES * 60_000))
           : acceptDeadlineAt
-        const created = await writeOnlineOrderInTx(tx, {
-          venueId: input.venueId,
-          externalId,
-          orderNumber,
-          quote: toQuoteSnapshot(quote),
-          customer: { name: input.customer.name, phone, email: input.customer.email ?? null },
-          customerId,
-          note,
-          paymentMode: OnlineOrderPaymentMode.PAY_AT_PICKUP,
-          trackingToken,
-          requestHash,
-          acceptDeadlineAt: plazo,
-          whatsappConsent: input.whatsappConsent === true,
-          requiresAcceptance,
-          channel: input.channel ?? null,
-          beneficios: customerId ? { customerId, eleccion } : null,
-          validarTotal: total => {
-            // R8: en una tienda de sólo tarjeta, pagar al recoger sólo entra si el canje deja el total en $0 exacto.
-            if (rechazoDeRecoger && total.gt(0)) throw new RechazoTrasElCanje(rechazoDeRecoger)
-            // R2: nunca un folio más caro que lo que vio; si queda más barato, nace con el total menor (y la cuenta lo dice).
-            if (customerId && total.gt(expectedTotal)) throw new RechazoTrasElCanje(null)
+        const created = await crearCuentaEnTx(
+          tx,
+          {
+            venueId: input.venueId,
+            externalId,
+            orderNumber,
+            quote: toQuoteSnapshot(quote),
+            customer: { name: input.customer.name, phone, email: input.customer.email ?? null },
+            customerId,
+            note,
+            paymentMode: OnlineOrderPaymentMode.PAY_AT_PICKUP,
+            trackingToken,
+            requestHash,
+            acceptDeadlineAt: plazo,
+            whatsappConsent: input.whatsappConsent === true,
+            requiresAcceptance,
+            channel: input.channel ?? null,
+            beneficios: customerId ? { customerId, eleccion } : null,
+            validarTotal: total => {
+              // R8: en una tienda de sólo tarjeta, pagar al recoger sólo entra si el canje deja el total en $0 exacto.
+              if (rechazoDeRecoger && total.gt(0)) throw new RechazoTrasElCanje(rechazoDeRecoger)
+              // R2: nunca un folio más caro que lo que vio; si queda más barato, nace con el total menor (y la cuenta lo dice).
+              if (customerId && total.gt(expectedTotal)) throw new RechazoTrasElCanje(null)
+            },
           },
-        })
-        // P2-4: un folio de «Nadie» que el canje deja en $0 se cierra pagado aquí mismo; el de «Mi equipo» espera a una persona.
-        const cerrado =
-          cierreEnCero && created.total.isZero()
-            ? await cerrarFolioEnCeroEnTx(tx, { venueId: input.venueId, orderId: created.orderId, ...cierreEnCero, reloj })
-            : null
-        const porEntregar = cerrado?.cerrado === true && cerrado.cas.r === 'OK'
+          { cierreEnCero, reloj },
+        )
         return {
           r: {
             orderId: created.orderId,
             onlineOrderId: created.onlineOrderId,
             trackingToken,
-            status: porEntregar ? OnlineOrderStatus.ACCEPTED : OnlineOrderStatus.PENDING_ACCEPTANCE,
+            status: created.porEntregar ? OnlineOrderStatus.ACCEPTED : OnlineOrderStatus.PENDING_ACCEPTANCE,
             orderNumber,
             total: created.total.toFixed(2),
             acceptDeadlineAt: plazo.toISOString(),
             replay: false,
           },
-          cerrado,
+          cerrado: created.cerrado,
           premio: created.premio,
         }
       },
@@ -1159,6 +1152,59 @@ export async function createOnlineOrder(input: CreateOnlineOrderInput, opts: Cre
     }
     throw error
   }
+}
+
+/**
+ * F12 (pedir sin caja prendida): cotizar el pedido FUERA de candados, la mitad que comparten la tienda en línea y la caja («Ya llegó»).
+ * Un carrito que ya no se puede cotizar es CART_INVALID con sus avisos. Con `modoCaja` la cotización no exige el pedido mínimo ni el
+ * horario del día (de la categoría y de sus menús); la vigencia por fecha de un menú, el producto a la venta y sus extras, sí. Lo
+ * demás que la tienda revisa antes de crear (caja viva, horario y R56, «sólo tarjeta», pausa y apagado, topes de «Mi equipo»,
+ * `admitFolio`) vive sólo en `createOnlineOrder`: quien llama en modo caja no lo salta, simplemente no lo pide.
+ */
+export async function prepararPedido(
+  i: { venueId: string; items: CartItemInput[]; now: Date },
+  opciones: { modoCaja?: boolean } = {},
+): Promise<QuoteResult> {
+  const quote = await quoteCart(i.venueId, i.items, opciones.modoCaja ? { now: i.now, modoCaja: true } : { now: i.now })
+  if (!quote.ok) {
+    throw new BadRequestError('Tu pedido tiene productos que ya no están disponibles o datos incompletos.', 'CART_INVALID', {
+      issues: quote.issues,
+    })
+  }
+  return quote
+}
+
+/**
+ * F12: el cuerpo que crea la cuenta del pedido DENTRO de la transacción de quien llama (nunca abre otra): cuenta, canje y
+ * `OnlineOrder` (`writeOnlineOrderInTx`, con el `validarTotal` de quien llama: R2 y R8) y, si el canje la deja en $0 y hay
+ * `cierreEnCero` («Nadie»), el cierre pagado en la misma transacción. La identidad (`externalId`, folio, token, hora límite) la da quien
+ * llama: la tienda, la de la llave; la caja, la del pedido guardado. Lo de después del commit (`trasCerrarFolioEnCero`, Wallet, avisos)
+ * es de quien abrió la transacción.
+ */
+export async function crearCuentaEnTx(
+  tx: TxConReintento,
+  cuenta: Parameters<typeof writeOnlineOrderInTx>[1],
+  opciones: { cierreEnCero: { marcarCocina: boolean; minutes: number } | null; reloj: Reloj },
+): Promise<{
+  orderId: string
+  onlineOrderId: string
+  total: Prisma.Decimal
+  premio: boolean
+  cerrado: CierreEnCero | null
+  porEntregar: boolean
+}> {
+  const created = await writeOnlineOrderInTx(tx, cuenta)
+  // P2-4: un folio de «Nadie» que el canje deja en $0 se cierra pagado aquí mismo; el de «Mi equipo» espera a una persona.
+  const cerrado =
+    opciones.cierreEnCero && created.total.isZero()
+      ? await cerrarFolioEnCeroEnTx(tx, {
+          venueId: cuenta.venueId,
+          orderId: created.orderId,
+          ...opciones.cierreEnCero,
+          reloj: opciones.reloj,
+        })
+      : null
+  return { ...created, cerrado, porEntregar: cerrado?.cerrado === true && cerrado.cas.r === 'OK' }
 }
 
 /** Lo que confirma la transacción de crear: el folio (o su repetición) y lo de después del commit. */

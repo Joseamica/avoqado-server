@@ -140,15 +140,26 @@ export const awaitingAcceptanceWhere = (venueId: string) => ({
   requiresAcceptance: true,
 })
 /**
+ * Pedir sin caja prendida (F12): el `externalId` de la cuenta que la caja abre con «Ya llegó» es `guardado:<id del guardado>`. Es su
+ * identidad (una sola cuenta por guardado) y el nombre del candado de esa conversión.
+ */
+export const PREFIJO_CUENTA_DE_GUARDADO = 'guardado:'
+
+/**
  * Tienda híbrida (R18): folios sin un peso pagado; los usará el tope de folios (T7) y T12. Un folio con abono no ocupa lugar.
  * D661 (r4): un apartado de tarjeta no es un folio por cobrar en caja: ocupa su propio cupo (`apartadosNadieWhere`), nunca éste.
+ * F12: la cuenta que abrió «Ya llegó» tampoco (la clienta ya está en el mostrador); sí sale en «Por pagar». Con `OR` y no un `NOT`
+ * suelto: en SQL `NOT (NULL LIKE …)` es NULL y dejaría fuera una cuenta sin `externalId`.
  */
 export const unpaidFoliosWhere = (venueId: string) => ({
   venueId,
   status: OnlineOrderStatus.PENDING_ACCEPTANCE,
   requiresAcceptance: false,
   paymentMode: { not: OnlineOrderPaymentMode.CARD_ONLINE },
-  order: { paymentStatus: PaymentStatus.PENDING },
+  order: {
+    paymentStatus: PaymentStatus.PENDING,
+    OR: [{ externalId: null }, { NOT: { externalId: { startsWith: PREFIJO_CUENTA_DE_GUARDADO } } }],
+  },
 })
 /**
  * Tienda híbrida (R42, T12): la lista «Por pagar» y `counts.toPay`. Un folio vivo sin saldar: con abono (PARTIAL) también (R41; se
