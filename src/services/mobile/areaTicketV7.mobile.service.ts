@@ -4064,9 +4064,8 @@ export interface FotoParaFrenar {
   demands: Array<{ inventoryKind: AreaTicketInventoryTarget; inventoryId: string; quantityBaseUnits: Prisma.Decimal; label: string }>
   /** Los apartados ACTIVE de los vales de la sesión, en el orden en que la liquidación los consume (tipo, inventario, id). */
   apartados: Array<{ inventoryKind: AreaTicketInventoryTarget; inventoryId: string; quantityBaseUnits: Prisma.Decimal.Value }>
-  /** Por `tipo:inventario`: la existencia guardada, la suma de lotes ACTIVE con saldo y la suma de TODOS los apartados ACTIVE. */
+  /** Por `tipo:inventario`: la existencia guardada y la suma de TODOS los apartados ACTIVE. */
   existencia: Map<string, Prisma.Decimal>
-  lotes: Map<string, Prisma.Decimal>
   activos: Map<string, Prisma.Decimal>
 }
 
@@ -4076,14 +4075,14 @@ const claveDeInventario = (t: { inventoryKind: AreaTicketInventoryTarget; invent
  * 🔴 D5 (pizarrón hz:0555ee15:D5): la decisión del freno al armar, pura (sin base). Garantía: con la misma foto, nunca frena una venta
  * que la liquidación (`finalizeAreaTicketPaymentInTransaction`, consumo al saldar) aceptaría. Simula su consumo en su orden:
  *   1. cada apartado de la sesión, uno por uno, como `consumeQuantityReservation` (existencia ≥ apartado) y
- *      `consumeRawMaterialReservation` (apartado > 0 y lotes ≥ apartado: el apartado en 0.000 frena siempre);
- *   2. lo no apartado, como `consumeUnreservedAreaOrderInventory`: existencia libre (allá las ACTIVE que quedan son las ajenas) y, de
- *      un insumo, lotes. Lo requerido se trunca a 3 decimales (`requeridoParaRevisar`); si queda en 0, no se compara con nada.
+ *      `consumeRawMaterialReservation` (sólo el apartado en 0.000 frena: desde D14 lo que los lotes no cubren se resta en negativo);
+ *   2. lo no apartado, como `consumeUnreservedAreaOrderInventory`: existencia libre de lo de por piezas (allá las ACTIVE que quedan
+ *      son las ajenas). Un insumo no frena: desde D14 la liquidación lo resta aunque no alcance (Codex D14 r4 #2: frenarlo aquí era
+ *      frenar de más, y por redondeo trababa vales viejos). Lo requerido se trunca a 3 decimales (`requeridoParaRevisar`).
  * Devuelve el mismo 409 que daría la liquidación, o `null`.
  */
 export function frenoAlArmar(foto: FotoParaFrenar): AppError | null {
   const existencia = new Map(foto.existencia)
-  const lotes = new Map(foto.lotes)
   const propio = new Map<string, Prisma.Decimal>()
 
   for (const apartado of foto.apartados) {
@@ -4094,17 +4093,17 @@ export function frenoAlArmar(foto: FotoParaFrenar): AppError | null {
       if (existencia.get(key)!.lessThan(pide)) {
         return domainError(409, 'AREA_TICKET_INVENTORY_FINALIZATION_FAILED', 'La existencia reservada ya no está disponible.')
       }
-    } else {
-      if (cantidad.lessThanOrEqualTo(0) || lotes.get(key)!.lessThan(pide)) {
-        return domainError(409, 'AREA_TICKET_INVENTORY_FINALIZATION_FAILED', 'Los lotes FIFO no cubren la reserva del vale.')
-      }
-      lotes.set(key, lotes.get(key)!.sub(cantidad))
+    } else if (cantidad.lessThanOrEqualTo(0)) {
+      // Un apartado de insumo en 0.000 no deja movimiento y la liquidación lo rechaza; con saldo, se resta aunque no haya lotes (D14).
+      return domainError(409, 'AREA_TICKET_INVENTORY_FINALIZATION_FAILED', 'Los lotes FIFO no cubren la reserva del vale.')
     }
     existencia.set(key, existencia.get(key)!.sub(cantidad))
     propio.set(key, (propio.get(key) ?? new Prisma.Decimal(0)).add(cantidad))
   }
 
   for (const demand of foto.demands) {
+    // D14: la liquidación de una venta cobrada resta el insumo aunque no alcance (queda en negativo), así que el freno no lo frena.
+    if (demand.inventoryKind === AreaTicketInventoryTarget.RAW_MATERIAL) continue
     const key = claveDeInventario(demand)
     const pide = requeridoParaRevisar(demand.quantityBaseUnits)
     if (pide.lessThanOrEqualTo(0)) continue
@@ -4115,17 +4114,6 @@ export function frenoAlArmar(foto: FotoParaFrenar): AppError | null {
         409,
         'AREA_TICKET_INSUFFICIENT_STOCK',
         `No hay existencia libre suficiente de "${demand.label}". Disponible: ${quantity(libre)}; requerida: ${quantity(
-          demand.quantityBaseUnits,
-        )}.`,
-      )
-    }
-    if (demand.inventoryKind === AreaTicketInventoryTarget.QUANTITY_INVENTORY) continue
-    const enLotes = lotes.get(key)!
-    if (enLotes.lessThan(pide)) {
-      return domainError(
-        409,
-        'AREA_TICKET_INSUFFICIENT_STOCK',
-        `Los lotes FIFO de "${demand.label}" no cubren la venta. Disponible: ${quantity(enLotes)}; requerida: ${quantity(
           demand.quantityBaseUnits,
         )}.`,
       )
@@ -4151,7 +4139,7 @@ async function revisarInventarioAlArmar(tx: Prisma.TransactionClient, venueId: s
   // ponytail: más de 500 apartados en una venta no se simulan (sin la lista completa, «lo ajeno» saldría de más y frenaría de más);
   // decide la liquidación, como antes de D5.
   if (apartados.length > TOPE_DE_APARTADOS_AL_ARMAR) return
-  const foto: FotoParaFrenar = { demands, apartados, existencia: new Map(), lotes: new Map(), activos: new Map() }
+  const foto: FotoParaFrenar = { demands, apartados, existencia: new Map(), activos: new Map() }
 
   // Las filas, en el orden de `lockAreaOrderInventoryFootprint` (todas deben existir; su mismo rechazo).
   for (const target of [...apartados, ...demands].sort((a, b) => claveDeInventario(a).localeCompare(claveDeInventario(b)))) {
@@ -4163,17 +4151,6 @@ async function revisarInventarioAlArmar(tx: Prisma.TransactionClient, venueId: s
         : await tx.rawMaterial.findFirst({ where: { id: target.inventoryId, venueId }, select: { currentStock: true } })
     if (!fila) throw domainError(409, 'AREA_TICKET_INVENTORY_MISSING', 'No se encontró uno de los inventarios de la orden.')
     foto.existencia.set(key, new Prisma.Decimal(fila.currentStock))
-    if (target.inventoryKind === AreaTicketInventoryTarget.RAW_MATERIAL) {
-      const [suma] = await tx.$queryRaw<Array<{ total: Prisma.Decimal | null }>>`
-        SELECT SUM("remainingQuantity") AS total
-        FROM "StockBatch"
-        WHERE "venueId" = ${venueId}
-          AND "rawMaterialId" = ${target.inventoryId}
-          AND status = 'ACTIVE'
-          AND "remainingQuantity" > 0
-      `
-      foto.lotes.set(key, new Prisma.Decimal(suma?.total ?? 0))
-    }
   }
   for (const demand of demands) {
     const activos = await tx.areaTicketInventoryReservation.aggregate({

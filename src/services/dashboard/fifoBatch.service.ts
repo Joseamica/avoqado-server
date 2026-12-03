@@ -59,6 +59,32 @@ export async function leerSaldoConCandado(tx: Prisma.TransactionClient, venueId:
   return filas.length > 0 ? new Decimal(filas[0].currentStock) : null
 }
 
+/**
+ * Regla de candados del inventario para quien toca lotes YA EXISTENTES fuera de la venta (Codex D14 r4 #1): primero el insumo
+ * (`leerSaldoConCandado`, que puede esperar porque todavía no tiene nada tomado) y DESPUÉS los lotes, sin esperar. La venta va
+ * al revés (lotes NOWAIT → insumo); quien espera un lote con el insumo ya tomado arma el ciclo (40P01). Con NOWAIT, un lote
+ * ocupado contesta 409 «intenta de nuevo» al instante y la transacción suelta el insumo. `FOR NO KEY UPDATE` y no `FOR UPDATE`:
+ * no choca con la llave foránea del movimiento de una reversa (el `FOR KEY SHARE` de Codex D14 r3 #1).
+ */
+export async function bloquearLotesSinEsperar(tx: Prisma.TransactionClient, venueId: string, batchIds: string[]): Promise<void> {
+  if (batchIds.length === 0) return
+  try {
+    await tx.$queryRaw`
+      SELECT id FROM "StockBatch"
+      WHERE id IN (${Prisma.join([...batchIds].sort())}) AND "venueId" = ${venueId}
+      ORDER BY id
+      FOR NO KEY UPDATE NOWAIT
+    `
+  } catch (error) {
+    const texto = error instanceof Error ? error.message : String(error)
+    const codigo = (error as { meta?: { code?: unknown } } | null)?.meta?.code
+    if (codigo === '55P03' || /55P03|could not obtain lock/i.test(texto)) {
+      throw new AppError('Ese lote se está usando en este momento (por ejemplo, en una venta). Intenta de nuevo.', 409)
+    }
+    throw error
+  }
+}
+
 /** `RawMaterialMovement.costImpact` es numeric(10,4): un costo que no cabe ahí tumbaría la venta entera al escribirlo. */
 const COSTO_MAXIMO_DE_UN_MOVIMIENTO = new Decimal('999999.9999')
 
@@ -968,9 +994,25 @@ export async function quarantineBatch(venueId: string, batchId: string, reason: 
     throw new AppError('Ese lote ya está retenido.', 409)
   }
 
-  const wasActive = batch.status === BatchStatus.ACTIVE
-
   const updatedBatch = await prisma.$transaction(async tx => {
+    // Insumo primero y el lote después, sin esperar (`bloquearLotesSinEsperar`, Codex D14 r4 #1). Antes tomaba el lote y luego
+    // el insumo, al revés que liberar: con una lectura vieja («activo») retener y liberar el mismo lote se esperaban entre sí.
+    // El saldo bajo candado es el de verdad: una venta de otro lote en medio no se borra (Codex D14 r2 #1).
+    const previousStock = await leerSaldoConCandado(tx, venueId, batch.rawMaterialId)
+    if (previousStock === null) throw new AppError('No encontramos el insumo de ese lote.', 404)
+    await bloquearLotesSinEsperar(tx, venueId, [batchId])
+
+    // Releer bajo candado: otra retención, una liberación o una venta pudieron moverlo después de la lectura de arriba.
+    const fresh = await tx.stockBatch.findUnique({
+      where: { id: batchId },
+      select: { remainingQuantity: true, status: true },
+    })
+    if (!fresh || fresh.status === BatchStatus.QUARANTINED) {
+      throw new AppError('Ese lote ya está retenido.', 409)
+    }
+    const wasActive = fresh.status === BatchStatus.ACTIVE
+    const remaining = fresh.remainingQuantity ?? new Decimal(0)
+
     const updated = await tx.stockBatch.update({
       where: { id: batchId },
       data: {
@@ -981,23 +1023,12 @@ export async function quarantineBatch(venueId: string, batchId: string, reason: 
       },
     })
 
-    // Releer el remanente dentro de la tx (una venta concurrente pudo consumirlo)
-    const fresh = await tx.stockBatch.findUnique({
-      where: { id: batchId },
-      select: { remainingQuantity: true },
-    })
-    const remaining = fresh?.remainingQuantity ?? new Decimal(0)
-
     // Solo los lotes que estaban ACTIVE con remanente afectan el stock: un
     // lote DEPLETED/EXPIRED ya no contaba en currentStock.
     if (!wasActive || remaining.lessThanOrEqualTo(0)) {
       return updated
     }
 
-    // Saldo bajo candado del insumo (lote → insumo, como la venta): el del `include` no tiene candado y una venta de otro lote
-    // entre esa lectura y esta escritura quedaba borrada (mismo cruce que Codex D14 r2 #1 encontró al liberar).
-    const previousStock = await leerSaldoConCandado(tx, venueId, batch.rawMaterialId)
-    if (previousStock === null) throw new AppError('No encontramos el insumo de ese lote.', 404)
     const newStock = previousStock.sub(remaining)
 
     await tx.rawMaterial.update({

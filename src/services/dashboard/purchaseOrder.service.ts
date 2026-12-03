@@ -20,7 +20,7 @@ import {
   ReceiveNoItemsDto,
 } from '../../schemas/dashboard/inventory.schema'
 import { Decimal } from '@prisma/client/runtime/library'
-import { createStockBatch, leerSaldoConCandado, pagarDeudaAlEntrar } from './fifoBatch.service'
+import { bloquearLotesSinEsperar, createStockBatch, leerSaldoConCandado, pagarDeudaAlEntrar } from './fifoBatch.service'
 import { areUnitsCompatible, convertUnit } from '../../utils/unitConversion'
 import { sendPurchaseOrderEmail } from '../resend.service'
 import { isDeliverableRecipient } from '../../utils/undeliverableEmail'
@@ -1938,6 +1938,37 @@ export async function applyItemReceiveStatusInTx(
       },
     })
   } else {
+    // Insumo primero y los lotes después, sin esperar (`bloquearLotesSinEsperar`, Codex D14 r4 #1). Antes vaciaba los lotes
+    // leídos al principio, sin candado, y tomaba el insumo al final: con un lote que alguien retuvo en medio, esta corrección y
+    // «liberar» se esperaban entre sí (40P01), y además le volvía a restar al saldo lo que la retención ya había sacado.
+    previousStock = (await leerSaldoConCandado(tx, venueId, rawMaterial.id)) ?? previousStock
+    newStock = previousStock.add(deltaInRmUnit)
+    await bloquearLotesSinEsperar(
+      tx,
+      venueId,
+      liveBatches.map(b => b.id),
+    )
+    const bajoCandado = await tx.stockBatch.findMany({
+      where: { id: { in: liveBatches.map(b => b.id) }, venueId },
+      select: { id: true, status: true, remainingQuantity: true, initialQuantity: true },
+      take: liveBatches.length,
+    })
+    const cambio = liveBatches.some(b => {
+      const ahora = bajoCandado.find(f => f.id === b.id)
+      return (
+        !ahora ||
+        ahora.status !== b.status ||
+        !new Decimal(ahora.remainingQuantity).equals(b.remainingQuantity) ||
+        !new Decimal(ahora.initialQuantity).equals(b.initialQuantity)
+      )
+    })
+    if (cambio) {
+      throw new AppError(
+        'Un lote de este renglón cambió mientras corregías la recepción (una venta o una retención). Intenta de nuevo.',
+        409,
+      )
+    }
+
     // Reverse: drain existing live batches newest-first by abs(delta)
     const absDelta = deltaInRmUnit.abs()
     let remaining = absDelta

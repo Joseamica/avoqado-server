@@ -86,7 +86,7 @@ describe('markExpiredBatches — el stock caducado sale del inventario', () => {
   it('marca EXPIRED, descuenta currentStock por el remanente y crea movimiento SPOILAGE negativo', async () => {
     const batch = makeBatch()
     mockedPrisma.stockBatch.findMany.mockResolvedValue([batch])
-    mockedPrisma.stockBatch.findUnique.mockResolvedValue({ remainingQuantity: batch.remainingQuantity })
+    mockedPrisma.stockBatch.findUnique.mockResolvedValue({ remainingQuantity: batch.remainingQuantity, status: batch.status })
 
     const count = await markExpiredBatches(VENUE_ID)
 
@@ -121,7 +121,7 @@ describe('quarantineBatch — cuarentenar saca el remanente del inventario', () 
   it('marca QUARANTINED, descuenta currentStock y crea movimiento SPOILAGE con la cantidad real', async () => {
     const batch = makeBatch({ remainingQuantity: new Decimal(200) })
     mockedPrisma.stockBatch.findFirst.mockResolvedValue(batch)
-    mockedPrisma.stockBatch.findUnique.mockResolvedValue({ remainingQuantity: batch.remainingQuantity })
+    mockedPrisma.stockBatch.findUnique.mockResolvedValue({ remainingQuantity: batch.remainingQuantity, status: batch.status })
 
     await quarantineBatch(VENUE_ID, BATCH_ID, 'Producto dañado')
 
@@ -138,7 +138,7 @@ describe('quarantineBatch — cuarentenar saca el remanente del inventario', () 
   it('cuarentenar un lote ya agotado (remaining 0) no genera movimiento ni cambia stock', async () => {
     const batch = makeBatch({ remainingQuantity: new Decimal(0), status: BatchStatus.DEPLETED })
     mockedPrisma.stockBatch.findFirst.mockResolvedValue(batch)
-    mockedPrisma.stockBatch.findUnique.mockResolvedValue({ remainingQuantity: new Decimal(0) })
+    mockedPrisma.stockBatch.findUnique.mockResolvedValue({ remainingQuantity: new Decimal(0), status: BatchStatus.DEPLETED })
 
     await quarantineBatch(VENUE_ID, BATCH_ID, 'Inspección')
 

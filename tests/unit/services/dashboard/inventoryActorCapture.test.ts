@@ -179,7 +179,7 @@ describe('quarantineBatch — actor captured in STOCK_BATCH_QUARANTINED', () => 
               currentStock: new Decimal(500),
             },
           }),
-          findUnique: jest.fn().mockResolvedValue({ remainingQuantity: new Decimal(200) }),
+          findUnique: jest.fn().mockResolvedValue({ remainingQuantity: new Decimal(200), status: BatchStatus.ACTIVE }),
         },
         rawMaterial: { update: jest.fn().mockResolvedValue({}) },
         rawMaterialMovement: { create: jest.fn().mockResolvedValue({}) },

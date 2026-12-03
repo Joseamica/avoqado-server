@@ -22,9 +22,10 @@ type Resultado = { ok: true } | { code: string; message: string }
 type Linea = { productId: string; quantity: string; modifierIds?: string[] }
 type Suelto = { productId: string; quantity: number; modifierIds?: string[] }
 /**
- * `liquidarDesdeD14`: desde D14 (hz:ddfcd1d0:D14; founder, 2-dic: «Sí, que reste») la LIQUIDACIÓN de una venta ya cobrada resta el
- * insumo aunque no alcance y lo deja en negativo; el freno al armar (antes de cobrar) sigue como estaba. En esas filas armar frena y
- * la liquidación acepta: es el residual que decide D16 (qué hacer antes de cobrar con un insumo corto), no un freno que proteja dinero.
+ * Desde D14 (hz:ddfcd1d0:D14; founder, 2-dic: «Sí, que reste») la LIQUIDACIÓN de una venta ya cobrada resta el insumo aunque no
+ * alcance y lo deja en negativo, y el freno al armar dice lo mismo antes de cobrar (Codex D14 r4 #2): las filas de insumo corto se
+ * arman. Sólo frena un apartado de insumo guardado en 0.000 (no deja movimiento) y lo de por piezas. `liquidarDesdeD14` queda para
+ * una fila cuyo resultado al liquidar sea distinto al de armar.
  */
 type Escena = {
   ajenos?: Linea[]
@@ -39,10 +40,6 @@ type Caso = { nombre: string; sinApartado?: boolean; preparar: (tag: string) => 
 const libre = (label: string, disponible: string, requerida: string): Resultado => ({
   code: 'AREA_TICKET_INSUFFICIENT_STOCK',
   message: `No hay existencia libre suficiente de "${label}". Disponible: ${disponible}; requerida: ${requerida}.`,
-})
-const lotesDeLaVenta = (label: string, disponible: string, requerida: string): Resultado => ({
-  code: 'AREA_TICKET_INSUFFICIENT_STOCK',
-  message: `Los lotes FIFO de "${label}" no cubren la venta. Disponible: ${disponible}; requerida: ${requerida}.`,
 })
 const RESERVA_SIN_EXISTENCIA: Resultado = {
   code: 'AREA_TICKET_INVENTORY_FINALIZATION_FAILED',
@@ -329,8 +326,7 @@ describe('Vales V7 — D5: el freno al armar nunca es falso (si armar rechaza, l
           vales: [{ productId: quesadilla, quantity: '1' }],
           sueltos: [{ productId: quesadilla, quantity: 1 }],
           malo: () => fijarLotes(queso, '190'),
-          armar: lotesDeLaVenta(`Queso ${tag}`, '90.000', '100.000'),
-          liquidarDesdeD14: { ok: true }, // D14: la venta cobrada resta el insumo en negativo
+          armar: { ok: true }, // D14: el insumo se resta en negativo; ni la liquidación ni el freno al armar lo frenan
         }
       },
     },
@@ -345,8 +341,7 @@ describe('Vales V7 — D5: el freno al armar nunca es falso (si armar rechaza, l
           sueltos: [{ productId: taco, quantity: 1, modifierIds: [extra] }],
           malo: async () =>
             void (await prisma.rawMaterial.update({ where: { id: queso }, data: { currentStock: new Prisma.Decimal('30') } })),
-          armar: libre(`Queso extra ${tag}`, '30.000', '50.000'),
-          liquidarDesdeD14: { ok: true }, // D14: la venta cobrada resta el insumo en negativo
+          armar: { ok: true }, // D14: el insumo se resta en negativo; ni la liquidación ni el freno al armar lo frenan
         }
       },
     },
@@ -374,8 +369,7 @@ describe('Vales V7 — D5: el freno al armar nunca es falso (si armar rechaza, l
           sueltos: [{ productId: quesadilla, quantity: 1 }],
           malo: async () =>
             void (await prisma.rawMaterial.update({ where: { id: queso }, data: { currentStock: new Prisma.Decimal('150') } })),
-          armar: libre(`Queso ajeno ${tag}`, '50.000', '100.000'),
-          liquidarDesdeD14: { ok: true }, // D14: la venta cobrada resta el insumo en negativo
+          armar: { ok: true }, // D14: el insumo se resta en negativo; ni la liquidación ni el freno al armar lo frenan
         }
       },
     },
@@ -400,8 +394,7 @@ describe('Vales V7 — D5: el freno al armar nunca es falso (si armar rechaza, l
           vales: [{ productId: quesadilla, quantity: '1' }],
           sueltos: [],
           malo: () => fijarLotes(queso, '50'),
-          armar: RESERVA_SIN_LOTES,
-          liquidarDesdeD14: { ok: true }, // D14: la venta cobrada resta el insumo en negativo
+          armar: { ok: true }, // D14: el insumo se resta en negativo; ni la liquidación ni el freno al armar lo frenan
         }
       },
     },
@@ -443,8 +436,7 @@ describe('Vales V7 — D5: el freno al armar nunca es falso (si armar rechaza, l
           vales: [{ productId: jamonId, quantity: '1' }],
           sueltos: [{ productId: quesadilla, quantity: 1 }],
           malo: () => fijarLotes(queso, '0'),
-          armar: lotesDeLaVenta(`Queso lote cero ${tag}`, '0.000', '100.000'),
-          liquidarDesdeD14: { ok: true }, // D14: la venta cobrada resta el insumo en negativo
+          armar: { ok: true }, // D14: el insumo se resta en negativo; ni la liquidación ni el freno al armar lo frenan
         }
       },
     },
@@ -458,8 +450,7 @@ describe('Vales V7 — D5: el freno al armar nunca es falso (si armar rechaza, l
           sueltos: [{ productId: quesadilla, quantity: 1 }],
           malo: async () =>
             void (await prisma.stockBatch.updateMany({ where: { venueId, rawMaterialId: queso }, data: { status: 'DEPLETED' } })),
-          armar: lotesDeLaVenta(`Queso sin lotes ${tag}`, '0.000', '100.000'),
-          liquidarDesdeD14: { ok: true }, // D14: la venta cobrada resta el insumo en negativo
+          armar: { ok: true }, // D14: el insumo se resta en negativo; ni la liquidación ni el freno al armar lo frenan
         }
       },
     },
@@ -478,8 +469,7 @@ describe('Vales V7 — D5: el freno al armar nunca es falso (si armar rechaza, l
             })
             await prisma.rawMaterial.update({ where: { id: queso }, data: { currentStock: new Prisma.Decimal('90') } })
           },
-          armar: libre(`Queso parcial ${tag}`, '50.000', '60.000'),
-          liquidarDesdeD14: { ok: true }, // D14: la venta cobrada resta el insumo en negativo
+          armar: { ok: true }, // D14: el insumo se resta en negativo; ni la liquidación ni el freno al armar lo frenan
         }
       },
     },
@@ -496,7 +486,8 @@ describe('Vales V7 — D5: el freno al armar nunca es falso (si armar rechaza, l
             await fijarExistencia(papas, '1')
             await fijarLotes(queso, '50')
           },
-          armar: RESERVA_SIN_LOTES,
+          // D14: el apartado del queso se resta aunque sus lotes no alcancen; lo que frena (armar y liquidar) son las papas.
+          armar: libre(`Papas dobles ${tag}`, '1.000', '2.000'),
         }
       },
     },
@@ -535,8 +526,7 @@ describe('Vales V7 — D5: el freno al armar nunca es falso (si armar rechaza, l
           sueltos: [{ productId: quesadilla, quantity: 1 }],
           malo: async () =>
             void (await prisma.rawMaterial.update({ where: { id: queso }, data: { currentStock: new Prisma.Decimal('99.999') } })),
-          armar: libre(`Queso casi ${tag}`, '99.999', '100.000'),
-          liquidarDesdeD14: { ok: true }, // D14: la venta cobrada resta el insumo en negativo
+          armar: { ok: true }, // D14: el insumo se resta en negativo; ni la liquidación ni el freno al armar lo frenan
         }
       },
     },
