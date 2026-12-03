@@ -174,6 +174,26 @@ describe('mergeOrders frees the source table even when the source order came fro
     expect(result.tableFreed).toBe(true)
   })
 
+  // hz:e9a77248:D5: el origen se cancela con la marca de a qué cuenta se unió (el DASHBOARD y el MCP ya no la cuentan como
+  // cancelación). El «Fusionada en …» se queda: las apps viejas lo enseñan.
+  it('cancels the source with mergedIntoOrderId = target, in the same update, keeping «Fusionada en …»', async () => {
+    await mergeOrders(VENUE_ID, TARGET_ID, SPLIT_CHILD_SOURCE_ID, 'staff-1')
+
+    const cancelaElOrigen = prismaMock.order.update.mock.calls
+      .map(([args]: any[]) => args)
+      .filter((args: any) => args.where?.id === SPLIT_CHILD_SOURCE_ID && args.data?.status === 'CANCELLED')
+    expect(cancelaElOrigen).toHaveLength(1)
+    expect(cancelaElOrigen[0].data).toMatchObject({
+      status: 'CANCELLED',
+      mergedIntoOrderId: TARGET_ID,
+      specialRequests: 'Fusionada en ORD-TARGET',
+      total: 0,
+    })
+    // El destino nunca se marca a sí mismo.
+    for (const [args] of prismaMock.order.update.mock.calls as any[])
+      if (args.where?.id === TARGET_ID) expect(args.data).not.toHaveProperty('mergedIntoOrderId')
+  })
+
   it('regression: when the table pointer DOES point at the source, repoints/frees through the pointer path as before', async () => {
     prismaMock.table.findMany.mockResolvedValue([
       { id: SOURCE_TABLE_ID, number: '7', status: 'OCCUPIED', currentOrderId: SPLIT_CHILD_SOURCE_ID },

@@ -93,4 +93,25 @@ describe('search_orders', () => {
     expect(where.type).toBeUndefined()
     expect(out.summary).toEqual({ count: 0, total: 0 })
   })
+
+  // hz:e9a77248:D5: la cuenta que se unió a otra (CANCELLED con marca de unión) no es una cancelación: ni el conteo ni la lista.
+  it.each([['cancelled'], ['all']])('deja fuera la cuenta unida a otra en el conteo y en la lista (status %s)', async status => {
+    mockAggregate.mockResolvedValueOnce({ _count: { _all: 0 }, _sum: { total: null } })
+    mockFindMany.mockResolvedValueOnce([])
+    await call({ venueId: 'v1', status })
+    const fuera = { NOT: { status: 'CANCELLED', mergedIntoOrderId: { not: null } } }
+    expect((mockAggregate.mock.calls[0][0] as { where: unknown }).where).toMatchObject(fuera)
+    expect((mockFindMany.mock.calls[0][0] as { where: unknown }).where).toMatchObject(fuera)
+  })
+})
+
+describe('recent_orders', () => {
+  it('deja fuera la cuenta unida a otra (hz:e9a77248:D5)', async () => {
+    mockFindMany.mockResolvedValueOnce([])
+    await handlers.get('recent_orders')!({ venueId: 'v1', limit: 5 }, {})
+    expect((mockFindMany.mock.calls[0][0] as { where: unknown }).where).toMatchObject({
+      venueId: { in: ['v1'] },
+      NOT: { status: 'CANCELLED', mergedIntoOrderId: { not: null } },
+    })
+  })
 })
