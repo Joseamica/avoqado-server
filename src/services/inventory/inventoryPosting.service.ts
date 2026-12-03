@@ -455,9 +455,14 @@ export async function applySalePosting(
           available: null,
           reason: 'PARTIAL_EFFECTS_MANUAL_RECONCILE',
         })
-        // Cercado al reclamo, como el FAILED del catch (hz:a66e7173:D1): una venta cancelada en medio no lo pisa.
+        // Cercado al reclamo, como el FAILED del catch (hz:a66e7173:D1): una venta cancelada en medio no lo pisa. La línea
+        // también debe seguir pendiente (Codex r3 #5): el padre se lee con la foto del inicio del UPDATE, la línea ya SKIPPED no.
         await prisma.inventoryPostingLine.updateMany({
-          where: { id: line.id, posting: { id: postingId, status: 'APPLYING', updatedAt: claimStamp } },
+          where: {
+            id: line.id,
+            status: { in: ['PENDING', 'FAILED'] },
+            posting: { id: postingId, status: 'APPLYING', updatedAt: claimStamp },
+          },
           data: { status: 'FAILED', reason: 'PARTIAL_EFFECTS_MANUAL_RECONCILE' },
         })
         logger.error('🚨 [InventoryPosting] Línea con efectos PARCIALES (producto+modificadores) — requiere conciliación manual', {
@@ -567,7 +572,11 @@ export async function applySalePosting(
       // Sólo si el vale sigue siendo de este reclamo (hz:a66e7173:D1): si mientras tanto se canceló la venta (vale SKIPPED,
       // renglón SKIPPED), un FAILED tardío dejaría un renglón «por reintentar» bajo un vale que ya nadie va a tomar.
       await prisma.inventoryPostingLine.updateMany({
-        where: { id: line.id, posting: { id: postingId, status: 'APPLYING', updatedAt: claimStamp } },
+        where: {
+          id: line.id,
+          status: { in: ['PENDING', 'FAILED'] },
+          posting: { id: postingId, status: 'APPLYING', updatedAt: claimStamp },
+        },
         data: { status: 'FAILED', reason: error.message },
       })
       logger.error('❌ [InventoryPosting] Línea de posting falló — queda para reintento', {

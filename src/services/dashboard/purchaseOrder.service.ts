@@ -1525,16 +1525,15 @@ export async function updatePurchaseOrderItemStatus(
     async tx => {
       const asientos: LogActionParams[] = []
       await applyItemReceiveStatusInTx(tx, venueId, purchaseOrderId, itemId, data, staffId, asientos)
+      // El estado de la orden se recalcula DENTRO, con la orden todavía bloqueada (Codex r3 #3): calculado después del commit,
+      // una «No recibido» que entraba en medio dejaba la orden «Recibida» con cero mercancía. El actor viaja para que la orden
+      // quede sellada con quién recibió, no sólo con el estado nuevo.
+      await updatePurchaseOrderStatusBasedOnItems(purchaseOrderId, staffId, tx)
       return asientos
     },
     { etiqueta: 'updatePurchaseOrderItemStatus' },
   )
   asientos.forEach(asiento => void logAction(asiento))
-
-  // After the transaction commits, recompute the parent PO status (uses its
-  // own connection — safe to run after). El actor viaja para que la orden quede
-  // sellada con quién recibió, no sólo con el estado nuevo.
-  await updatePurchaseOrderStatusBasedOnItems(purchaseOrderId, staffId)
 }
 
 /**
@@ -1876,13 +1875,14 @@ export async function applyItemReceiveStatusInTx(
   let huella = huellaDe(item.batches)
   let saldoDelInsumo = rawMaterial.currentStock
 
-  // 🔴 Si va a mover inventario, los lotes del renglón se BLOQUEAN y se releen antes de decidir (hz:a66e7173:D1). Sin esto,
-  // «Dañado» mientras una venta consumía el mismo lote escribía `remainingQuantity` desde una lectura vieja y devolvía lo que
-  // la venta ya había tomado. Lotes primero, como la venta (lotes → insumo; el insumo lo bloquea después `leerSaldoConCandado`): si
-  // la venta tiene el lote, aquí se espera a que termine; si lo tenemos nosotros, su `NOWAIT` falla rápido y su vale la
-  // reintenta. Sin movimiento (delta 0) no se toma ningún candado de más: «Recibir todo» o «No recibido» pasan por renglones
-  // sin cambio y esperar sus lotes sólo abriría cruces nuevos con las ventas.
-  if (!newQtyInRmUnit.minus(huella.liveInitialTotal).isZero()) {
+  // 🔴 Si va a SACAR mercancía (delta negativo: «Dañado», «No recibido», recibir menos), los lotes del renglón se BLOQUEAN y se
+  // releen antes de decidir (hz:a66e7173:D1). Sin esto, «Dañado» mientras una venta consumía el mismo lote escribía
+  // `remainingQuantity` desde una lectura vieja y devolvía lo que la venta ya había tomado. Lotes primero, como la venta (lotes →
+  // insumo; el insumo lo bloquea después `leerSaldoConCandado`): si la venta tiene el lote, aquí se espera a que termine.
+  // Al AMPLIAR (delta positivo) no se toca ningún lote viejo: sólo se crea uno nuevo, y la orden ya está bloqueada (Codex r3 #2:
+  // tomarlos retenía los lotes de una compra larga mientras una venta con `NOWAIT` agotaba sus intentos). Sin movimiento (delta
+  // 0) tampoco: «Recibir todo» o «No recibido» pasan por renglones sin cambio.
+  if (newQtyInRmUnit.minus(huella.liveInitialTotal).isNegative()) {
     await tx.$queryRaw(
       Prisma.sql`SELECT id FROM "StockBatch" WHERE "purchaseOrderItemId" = ${item.id} AND "venueId" = ${venueId} ORDER BY "receivedDate" ASC, id ASC FOR UPDATE`,
     )
@@ -1945,7 +1945,7 @@ export async function applyItemReceiveStatusInTx(
     return
   }
 
-  // Las dos ramas lo vuelven a leer con el insumo bloqueado (D14), DESPUÉS de los lotes de arriba (D1): lotes → insumo.
+  // Las dos ramas lo vuelven a leer con el insumo bloqueado (D14); en la que saca, DESPUÉS de los lotes de arriba (D1): lotes → insumo.
   let previousStock = saldoDelInsumo
   let newStock = previousStock.add(deltaInRmUnit)
   const receivedDate = data.receivedDate ? new Date(data.receivedDate) : new Date()
@@ -2345,8 +2345,12 @@ export async function receiveNoItems(
  * cuenta, y el camino anterior (`receivePurchaseOrder`) ya lo estampa él mismo. Quien
  * cierra una recepción parcial días después no borra a quien recibió la primera parte.
  */
-async function updatePurchaseOrderStatusBasedOnItems(purchaseOrderId: string, staffId?: string): Promise<void> {
-  const purchaseOrder = await prisma.purchaseOrder.findUnique({
+async function updatePurchaseOrderStatusBasedOnItems(
+  purchaseOrderId: string,
+  staffId?: string,
+  client: Prisma.TransactionClient | typeof prisma = prisma,
+): Promise<void> {
+  const purchaseOrder = await client.purchaseOrder.findUnique({
     where: { id: purchaseOrderId },
     include: { items: true },
   })
@@ -2387,7 +2391,7 @@ async function updatePurchaseOrderStatusBasedOnItems(purchaseOrderId: string, st
 
   // Update status if changed
   if (newStatus !== purchaseOrder.status || Object.keys(selloDeRecepcion).length > 0) {
-    await prisma.purchaseOrder.update({
+    await client.purchaseOrder.update({
       where: { id: purchaseOrderId },
       data: { status: newStatus, ...selloDeRecepcion },
     })

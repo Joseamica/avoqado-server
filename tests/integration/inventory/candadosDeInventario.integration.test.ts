@@ -196,8 +196,10 @@ describe('candados de inventario: dos toques a la vez cuentan una sola vez (hz:a
       const mp = await insumo(venueId, 700)
       const activo = await lote(venueId, mp.id, 300, BatchStatus.ACTIVE)
 
+      // El estorbo tiene el INSUMO (Codex r3 #6): desde D14, «Retener» toma el insumo esperando y el lote SIN esperar, así que con
+      // el lote ocupado contestaría 409 al instante y nadie se formaría (ese caso va en la prueba de abajo).
       const e = estorbo(async tx => {
-        await tx.$queryRaw`SELECT id FROM "StockBatch" WHERE id = ${activo.id} FOR UPDATE`
+        await tx.$queryRaw`SELECT id FROM "RawMaterial" WHERE id = ${mp.id} FOR UPDATE`
       })
       const pidEstorbo = await e.pid
       const toques = [
@@ -218,6 +220,26 @@ describe('candados de inventario: dos toques a la vez cuentan una sola vez (hz:a
       expect(r.filter(x => x.status === 'rejected').map(x => (x as PromiseRejectedResult).reason?.statusCode)).toEqual([409])
       expect(await saldo(mp.id)).toBe('400') // 700 − 300, no 100
       expect(await prisma.rawMaterialMovement.count({ where: { batchId: activo.id, type: RawMaterialMovementType.SPOILAGE } })).toBe(1)
+    })
+    it('«Retener» con el lote ocupado (una venta en curso) contesta 409 al instante y no toca nada (D14)', async () => {
+      const { venueId } = await negocio('retener-ocupado')
+      const mp = await insumo(venueId, 700)
+      const activo = await lote(venueId, mp.id, 300, BatchStatus.ACTIVE)
+
+      const e = estorbo(async tx => {
+        await tx.$queryRaw`SELECT id FROM "StockBatch" WHERE id = ${activo.id} FOR UPDATE`
+      })
+      await e.pid
+      try {
+        await expect(quarantineBatch(venueId, activo.id, 'empaque dañado', 'staff-a')).rejects.toMatchObject({ statusCode: 409 })
+      } finally {
+        e.soltar()
+      }
+      await e.fin
+
+      expect(await saldo(mp.id)).toBe('700')
+      expect((await prisma.stockBatch.findUniqueOrThrow({ where: { id: activo.id } })).status).toBe(BatchStatus.ACTIVE)
+      expect(await prisma.rawMaterialMovement.count({ where: { batchId: activo.id } })).toBe(0)
     })
   })
 

@@ -1297,6 +1297,16 @@
       "etiqueta": "receiveStock",
       "cantidad": 1,
       "nota": "hz:a66e7173:D1 «A» (candados de inventario, 3-dic): toda transacción que mueve inventario repite sola el 40P01. Recepción desde el POS: la orden bloqueada y revisada; la bitácora nace en el intento y sale en su retorno (asientos)."
+    },
+    "src/services/dashboard/inventoryRestock.service.ts#restockItem": {
+      "etiqueta": "restockItem",
+      "cantidad": 1,
+      "nota": "hz:a66e7173:D1 «A» (candados de inventario, 3-dic): toda transacción que mueve inventario repite sola el 40P01. Devolver al inventario lo reembolsado (producto por pieza); sólo escribe en la base."
+    },
+    "src/services/dashboard/productInventory.service.ts#adjustInventoryStock": {
+      "etiqueta": "adjustInventoryStock",
+      "cantidad": 1,
+      "nota": "hz:a66e7173:D1 «A» (candados de inventario, 3-dic): toda transacción que mueve inventario repite sola el 40P01. Entrada o ajuste de piezas del DASHBOARD (Codex r3 #1: se cruzaba con una devolución de cliente); la bitácora va después del commit."
     }
   },
   "efectosRevisados": {
