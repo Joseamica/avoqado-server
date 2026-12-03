@@ -4,7 +4,8 @@ import { logAction } from '@/services/dashboard/activity-log.service'
 import { isWithinHours } from '@/services/online-ordering/hours'
 import { cardOnlineAvailable } from '@/services/online-ordering/card/merchant'
 import { settingsPatchBody } from '@/schemas/online-ordering.schema'
-import { guardadoVivoWhere } from '@/services/online-ordering/alLlegar/vivo'
+import { guardadoVivo, guardadoVivoWhere } from '@/services/online-ordering/alLlegar/vivo'
+import { cumpleWhere } from '@tests/__helpers__/baseEnMemoria'
 import {
   AL_LLEGAR_CERRADOS_VISIBLES_MS,
   AL_LLEGAR_SENAL_VENTANA_MS,
@@ -880,5 +881,17 @@ describe('pedir sin caja prendida: ajuste prepareOnArrival, constantes y «guard
   it('guardadoVivoWhere exige el negocio, estado GUARDADO y vale todavía (valeHasta > ahora)', () => {
     const now = new Date('2026-12-03T18:00:00.000Z')
     expect(guardadoVivoWhere('v1', now)).toEqual({ venueId: 'v1', status: 'GUARDADO', valeHasta: { gt: now } })
+  })
+
+  it('guardadoVivo (en memoria, «Ya llegó») dice lo mismo que guardadoVivoWhere, también en el instante en que vence', () => {
+    const now = new Date('2026-12-03T18:00:00.000Z')
+    const fila = (status: 'GUARDADO' | 'LLEGO' | 'CANCELADO' | 'CANCELADO_POR_CLIENTA', ms: number) => ({
+      venueId: 'v1',
+      status,
+      valeHasta: new Date(now.getTime() + ms),
+    })
+    const filas = [fila('GUARDADO', 1), fila('GUARDADO', 0), fila('GUARDADO', -1), fila('LLEGO', 60_000), fila('CANCELADO', 60_000)]
+    expect(filas.map(f => guardadoVivo(f, now))).toEqual([true, false, false, false, false])
+    expect(filas.map(f => guardadoVivo(f, now))).toEqual(filas.map(f => cumpleWhere(f, guardadoVivoWhere('v1', now))))
   })
 })

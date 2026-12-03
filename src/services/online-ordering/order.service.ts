@@ -1179,20 +1179,14 @@ export async function prepararPedido(
  * `OnlineOrder` (`writeOnlineOrderInTx`, con el `validarTotal` de quien llama: R2 y R8) y, si el canje la deja en $0 y hay
  * `cierreEnCero` («Nadie»), el cierre pagado en la misma transacción. La identidad (`externalId`, folio, token, hora límite) la da quien
  * llama: la tienda, la de la llave; la caja, la del pedido guardado. Lo de después del commit (`trasCerrarFolioEnCero`, Wallet, avisos)
- * es de quien abrió la transacción.
+ * es de quien abrió la transacción. A diferencia de `crearCuentaDelPedidoEnTx` (sólo la `Order`, sin canje, sin `OnlineOrder` ni cierre en
+ * $0), ésta crea el pedido en línea completo. `validarTotal` es obligatorio: que olvidar R2 no compile.
  */
 export async function crearCuentaEnTx(
   tx: TxConReintento,
-  cuenta: Parameters<typeof writeOnlineOrderInTx>[1],
+  cuenta: Parameters<typeof writeOnlineOrderInTx>[1] & { validarTotal: (total: Prisma.Decimal) => void },
   opciones: { cierreEnCero: { marcarCocina: boolean; minutes: number } | null; reloj: Reloj },
-): Promise<{
-  orderId: string
-  onlineOrderId: string
-  total: Prisma.Decimal
-  premio: boolean
-  cerrado: CierreEnCero | null
-  porEntregar: boolean
-}> {
+): Promise<Awaited<ReturnType<typeof writeOnlineOrderInTx>> & { cerrado: CierreEnCero | null; porEntregar: boolean }> {
   const created = await writeOnlineOrderInTx(tx, cuenta)
   // P2-4: un folio de «Nadie» que el canje deja en $0 se cierra pagado aquí mismo; el de «Mi equipo» espera a una persona.
   const cerrado =

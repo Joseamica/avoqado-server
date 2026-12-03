@@ -927,7 +927,7 @@ const LOCK_HOLDERS: Record<string, string[]> = {
   'src/services/dashboard/discountEngine.service.ts#aplicarDescuentosDelMotorEnTx': [],
   'src/services/online-ordering/beneficios.service.ts#aplicarBeneficiosEnTx': [],
   // S11: el folio nace y se cierra en $0 en la MISMA transacción (la cuenta es nueva: nadie más la ve). F12: ese cuerpo es
-  // crearCuentaEnTx, en la transacción de quien llama (createOnlineOrder; después, «Ya llegó»).
+  // crearCuentaEnTx, en la transacción de quien llama (createOnlineOrder y «Ya llegó», yaLlego.service.ts).
   'src/services/online-ordering/order.service.ts#crearCuentaEnTx': ['writeOnlineOrderInTx(', 'cerrarFolioEnCeroEnTx('],
   // S11 (R6): la aceptación de «Mi equipo» cierra el $0 en su afterCas, después de casTransitionInTx (candado de la orden).
   'src/services/online-ordering/transitions.service.ts#acceptWithoutCapture': ['casTransition(', 'cerrarFolioEnCeroEnTx('],
@@ -1507,6 +1507,8 @@ const ORDER_LOCK_TRANSACTIONS: Record<string, number> = {
   // S11: crear el folio (y el pedido de tarjeta) canjea en la misma transacción: el premio bloquea la cuenta NUEVA
   // (bloquearCuentaParaEditar) y el $0 de «Nadie» pasa a «Por entregar» (casTransitionInTx), con el presupuesto único.
   'src/services/online-ordering/order.service.ts#createOnlineOrder': 1,
+  // F12 4b: «Ya llegó» crea el folio del pedido guardado con ese MISMO cuerpo (crearCuentaEnTx), en su propia transacción.
+  'src/services/online-ordering/alLlegar/yaLlego.service.ts#yaLlego': 1,
   'src/services/online-ordering/card/confirm.service.ts#confirmCardAuthorization': 1,
   // D661 (3C): decide con el reloj real, bajo el candado de la cuenta, si un cobro en duda de «Nadie» se vuelve a mandar.
   'src/services/online-ordering/card/reconcile.service.ts#captureRetryStep': 1,

@@ -2428,6 +2428,7 @@ describe('F12 (pedir sin caja prendida): las dos piezas de crear que comparte el
     whatsappConsent: false,
     requiresAcceptance: false,
     channel: 'QR' as const,
+    validarTotal: () => undefined,
     ...o,
   })
 
@@ -2489,7 +2490,7 @@ describe('F12 (pedir sin caja prendida): las dos piezas de crear que comparte el
     expect(trasCerrarFolioEnCero).not.toHaveBeenCalled()
   })
 
-  it('crearCuentaEnTx: el validarTotal de quien llama decide antes del pedido en línea (su rechazo revierte la transacción entera)', async () => {
+  it('crearCuentaEnTx: si el validarTotal de quien llama lanza, el error sale y no se crea el pedido en línea', async () => {
     const rechazo = new Error('R2')
     const validarTotal = () => {
       throw rechazo
@@ -2498,5 +2499,13 @@ describe('F12 (pedir sin caja prendida): las dos piezas de crear que comparte el
       rechazo,
     )
     expect(prismaMock.onlineOrder.create).not.toHaveBeenCalled()
+  })
+
+  it('crearCuentaEnTx: validarTotal es obligatorio (olvidar R2 no compila; lo vigila npm run typecheck)', () => {
+    // Si volviera a ser opcional, la directiva sobraría y el typecheck truena: la garantía de dinero de F12 no se apaga sin avisar.
+    const sinR2: Omit<Parameters<typeof crearCuentaEnTx>[1], 'validarTotal'> = cuentaDeCaja()
+    // @ts-expect-error — falta `validarTotal`
+    const cuenta: Parameters<typeof crearCuentaEnTx>[1] = sinR2
+    expect(cuenta.externalId).toBe('guardado:g1')
   })
 })

@@ -1,5 +1,5 @@
 import { OnlineOrderStatus } from '@prisma/client'
-import { awaitingAcceptanceWhere, PREFIJO_CUENTA_DE_GUARDADO, unpaidFoliosWhere } from '@/services/online-ordering/constants'
+import { awaitingAcceptanceWhere, unpaidFoliosWhere } from '@/services/online-ordering/constants'
 import { cumpleWhere } from '@tests/__helpers__/baseEnMemoria'
 
 describe('ayudantes de saturación', () => {
@@ -18,10 +18,6 @@ describe('ayudantes de saturación', () => {
         OR: [{ externalId: null }, { NOT: { externalId: { startsWith: 'guardado:' } } }],
       },
     })
-  })
-
-  it('F12: la cuenta nacida de un pedido guardado se reconoce por su externalId `guardado:<id>` (el mismo que toma su candado)', () => {
-    expect(PREFIJO_CUENTA_DE_GUARDADO).toBe('guardado:')
   })
 
   it('F12, con filas como en Postgres: la cuenta remota y la que no trae externalId ocupan el cupo; la que abrió «Ya llegó», no', () => {
