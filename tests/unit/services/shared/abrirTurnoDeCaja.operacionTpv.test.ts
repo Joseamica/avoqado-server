@@ -206,17 +206,26 @@ describe('TPV opening operation: durable correspondence', () => {
   // «Abrir caja» (lo manda la terminal), si es del equipo activo; la sesión sólo queda como quien la entregó. Gemela de D2.
   describe('who touched «Abrir caja» offline vs. who delivered it', () => {
     const ANA = 'cm00000000000000000000007'
-    const equipoActivo = (ids: string[]) =>
+    const nombre = (id: string) => (id === ANA ? 'Ana' : 'Luis')
+    const sqlDe = (q: any): string => (typeof q?.sql === 'string' ? q.sql : '')
+    const original = m.$queryRaw.getMockImplementation()
+    afterEach(() => m.$queryRaw.mockImplementation(original))
+    // La sesión se busca con `staffVenue.findFirst`; quien tocó, dentro de la transacción con `FOR SHARE` (`$queryRaw`).
+    const equipoActivo = (ids: string[]) => {
       m.staffVenue.findFirst.mockImplementation(({ where }: any) =>
         Promise.resolve(
           ids.includes(where.staffId)
-            ? {
-                posStaffId: `pos-${where.staffId}`,
-                staff: { id: where.staffId, firstName: where.staffId === ANA ? 'Ana' : 'Luis', lastName: 'Caja' },
-              }
+            ? { posStaffId: `pos-${where.staffId}`, staff: { id: where.staffId, firstName: nombre(where.staffId), lastName: 'Caja' } }
             : null,
         ),
       )
+      m.$queryRaw.mockImplementation((q: any) => {
+        if (!/FOR SHARE OF sv, s/.test(sqlDe(q))) return Promise.resolve([])
+        const id = q.values[0]
+        return Promise.resolve(ids.includes(id) ? [{ id, firstName: nombre(id), lastName: 'Caja', posStaffId: `pos-${id}` }] : [])
+      })
+    }
+    const lecturasBajoCandado = () => m.$queryRaw.mock.calls.map(([q]: any[]) => sqlDe(q)).filter((t: string) => t)
     const conAna = () => params({ tpvOperation: { ...params().tpvOperation, declaredStaffId: ANA } })
 
     it('creates shift, drawer and OPEN event in the name of who touched; the session stays as who delivered', async () => {
@@ -229,12 +238,20 @@ describe('TPV opening operation: durable correspondence', () => {
       expect(operation.actorStaffId).toBe(STAFF)
       expect(m.activityLog.create.mock.calls[0][0].data).toMatchObject({
         staffId: STAFF,
-        data: { declaredStaffId: ANA, declaredStaffIdVerified: true, openedById: ANA },
+        data: { declaredStaffId: ANA, declaredStaffIdVerified: true },
       })
       expect(logAction).toHaveBeenCalledWith(
         expect.objectContaining({ action: 'SHIFT_OPENED', staffId: ANA, data: expect.objectContaining({ deliveredByStaffId: STAFF }) }),
       )
       expect(logAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'CASH_DRAWER_OPENED', staffId: ANA }))
+      // Quien tocó se comprueba DENTRO de la transacción, después del candado del turno y con `FOR SHARE` (Codex r1: una baja
+      // a la vez ya no puede colarse entre la lectura y la escritura).
+      const lecturas = lecturasBajoCandado()
+      const candado = lecturas.findIndex((t: string) => t.includes('pg_advisory_xact_lock'))
+      const miembro = lecturas.findIndex((t: string) => /FOR SHARE OF sv, s/.test(t))
+      expect(candado).toBeGreaterThanOrEqual(0)
+      expect(miembro).toBeGreaterThan(candado)
+      expect(m.staffVenue.findFirst).toHaveBeenCalledTimes(1)
     })
 
     it('who touched is no longer in the active team: stays with who delivered, with a note of who the terminal named', async () => {
@@ -265,6 +282,9 @@ describe('TPV opening operation: durable correspondence', () => {
       expect(m.shift.create).not.toHaveBeenCalled()
       expect(m.cashDrawerSession.create).not.toHaveBeenCalled()
       for (const [arg] of m.shift.updateMany.mock.calls) expect(arg.data).not.toHaveProperty('staffId')
+      // Codex r1: la bitácora tampoco dice que la abrió quien tocó (adoptó lo de otra persona).
+      const resuelta = m.activityLog.create.mock.calls.find(([a]: any[]) => a.data.action === 'TPV_SHIFT_OPEN_RESOLVED')
+      expect(resuelta[0].data.data).not.toHaveProperty('openedById')
     })
 
     it('integrated POS receives the POS staff id of who touched', async () => {
