@@ -1932,14 +1932,18 @@ export async function broadcastClosedShift(venueId: string, updatedShift: Shift,
     const sinAcreditar = Boolean(quienTocoCerrar && updatedShift.closedById && quienTocoCerrar !== updatedShift.closedById)
     const persona = sinAcreditar
       ? null
-      : await prisma.staff.findUnique({ where: { id: quienId }, select: { firstName: true, lastName: true } }).catch(error => {
-          logger.warn('No se pudo leer el nombre para el aviso de turno cerrado; sale sin nombre', {
-            shiftId: updatedShift.id,
-            venueId,
-            error: error instanceof Error ? error.message : String(error),
+      : // `Promise.resolve().then(...)`: cualquier fallo de esta lectura, también uno que truene al momento, deja el aviso sin nombre
+        // en vez de dejar al panel sin aviso.
+        await Promise.resolve()
+          .then(() => prisma.staff.findUnique({ where: { id: quienId }, select: { firstName: true, lastName: true } }))
+          .catch(error => {
+            logger.warn('No se pudo leer el nombre para el aviso de turno cerrado; sale sin nombre', {
+              shiftId: updatedShift.id,
+              venueId,
+              error: error instanceof Error ? error.message : String(error),
+            })
+            return null
           })
-          return null
-        })
 
     broadcastingService.broadcastShiftEvent(venueId, 'closed', {
       shiftId: updatedShift.id,
@@ -2557,7 +2561,6 @@ async function closeShiftUsingRequest(
 
     // External effects are attempted only after the Shift + ActivityLog transaction commits.
     await publishShiftCloseToPos(venueId, shift, request)
-    await broadcastClosedShift(venueId, updatedShift, context.operation?.declaredStaffId)
 
     // 🔴 UN GESTO, DOS REGISTROS (Task 5): cerrar el turno cierra también la gaveta ligada.
     //
@@ -2614,6 +2617,14 @@ async function closeShiftUsingRequest(
         })
       }
     }
+
+    // 🔴 El aviso «turno cerrado» sale DESPUÉS de cerrar la gaveta ligada (hz:1d10e3f9:D1).
+    // El DASHBOARD recarga el detalle del turno al recibirlo; si el aviso salía antes, esa recarga
+    // podía caer entre los dos guardados y pintar «Caja física · Sigue abierta» con el turno ya
+    // cerrado, y no llegaba un segundo aviso que lo corrigiera. Sale aunque la gaveta haya fallado
+    // (el bloque de arriba atrapa su error) y `broadcastClosedShift` nunca lanza.
+    // En el cierre que viene DESDE la gaveta, ésta ya está guardada antes de llegar aquí.
+    await broadcastClosedShift(venueId, updatedShift, context.operation?.declaredStaffId)
 
     if (operationResult) return refreshClosePair({ shift: updatedShift, reconciliation, operation: operationResult }, venueId)
     // Fase 5: la PAX LEE el cajón. Se adjunta el arqueo de la caja física que cubrió el

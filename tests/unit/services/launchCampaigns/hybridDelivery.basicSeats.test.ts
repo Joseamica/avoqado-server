@@ -29,6 +29,10 @@ jest.mock('@/services/launchCampaigns/hybridSeats', () => ({
   unsettledCheckoutSeatChoice: jest.fn().mockResolvedValue(undefined),
   restoreBasicSeats: (...a: unknown[]) => restore(...a),
 }))
+const revisarPagadaAparte = jest.fn()
+jest.mock('@/services/billing/pagadaAparteQueElPlanDa', () => ({
+  detectarPagadaAparteDespues: (...a: unknown[]) => revisarPagadaAparte(...a),
+}))
 import { reconcileHybridInvoice } from '@/services/launchCampaigns/hybridDelivery.service'
 
 const basicDefinition = { kind: 'FEATURES', basicPlan: true, seatCap: 5 }
@@ -156,5 +160,30 @@ describe('la entrega mueve al equipo de un Plan Básico', () => {
     retrieveSub.mockResolvedValue(sub('canceled'))
     await reconcileHybridInvoice('venue', 'purchase', 'in_renewal')
     expect(execute).toHaveBeenCalledWith('venue')
+  })
+})
+
+describe('la red al final (Task 23b)', () => {
+  const pagada = () => funding.mockResolvedValue({ funded: '578.84', refunded: '0', disputed: false, impaired: false, creditLoss: '0' })
+
+  it('🔴 la primera factura pagada de un contrato de plan, ya entregada, revisa si el negocio paga aparte algo que su plan ya da', async () => {
+    arrange(featuresDefinition, 'PRO')
+    retrieveSub.mockResolvedValue(sub('active'))
+    pagada()
+
+    await expect(reconcileHybridInvoice('venue', 'purchase', 'in_first')).resolves.toMatchObject({ status: 'ACTIVE' })
+
+    expect(revisarPagadaAparte).toHaveBeenCalledWith('venue', 'reconcileHybridInvoice')
+  })
+
+  it('una renovación o un pago revertido no revisan (no nace ninguna obligación; lo demás lo ve el trabajo diario)', async () => {
+    arrange(featuresDefinition, 'PRO')
+    retrieveSub.mockResolvedValue(sub('active'))
+    pagada()
+    await reconcileHybridInvoice('venue', 'purchase', 'in_renewal')
+    funding.mockResolvedValue({ funded: '578.84', refunded: '578.84', disputed: false, impaired: false, creditLoss: '0' })
+    await reconcileHybridInvoice('venue', 'purchase', 'in_first')
+
+    expect(revisarPagadaAparte).not.toHaveBeenCalled()
   })
 })
