@@ -1,18 +1,18 @@
 ---
 title: Ver tendencias del negocio (antes Analítica)
-description: La pantalla Analítica ya no existe; las tendencias del local se ven en Reportes.
+description: La pantalla Analítica ya no existe; las tendencias del local se ven en Inicio y en Reportes.
 product: dashboard
 category: reportes
 featureCode: AVOQADO_ANALYTICS
 dashboardRoutes:
-  - reports/home-charts
+  - home
   - reports/sales-summary
 roles:
   - OWNER
   - ADMIN
   - MANAGER
   - VIEWER
-lastVerified: 2026-11-18
+lastVerified: 2026-12-02
 sourceRepo: avoqado-web-dashboard
 relatedArticles:
   - entender-inicio-dashboard
@@ -20,6 +20,8 @@ relatedArticles:
 keywords:
   - analítica del negocio
   - no encuentro Analítica
+  - no encuentro Gráficas (Home)
+  - ya no aparece Gráficas en Reportes
   - tendencias
   - comparar periodos
   - las gráficas no cargan
@@ -28,23 +30,24 @@ keywords:
 
 ## Antes de empezar
 
-La pantalla **Analítica** ya no está en el panel: se quitó porque mostraba números de ejemplo, no los de tu negocio. Las tendencias de tu local ahora se ven en **Reportes**: **Gráficas (Home)** te muestra cómo van tus ventas contra el período anterior, y **Resumen de Ventas** te deja comparar periodos por hora, día, semana y mes. Sirven para responder preguntas como qué periodos venden mejor, cómo cambia la actividad y dónde conviene investigar más. No son la primera fuente para resolver una transacción específica.
+La pantalla **Analítica** ya no está en el panel: se quitó porque mostraba números de ejemplo, no los de tu negocio. Las tendencias de tu local ahora se ven en dos lugares: **Inicio** te muestra, en **Rendimiento**, cómo van tus ventas contra el período anterior, y **Reportes > Resumen de Ventas** te deja comparar periodos por hora, día, semana y mes. Sirven para responder preguntas como qué periodos venden mejor, cómo cambia la actividad y dónde conviene investigar más. No son la primera fuente para resolver una transacción específica.
 
 Antes de sacar conclusiones, revisa que el rango de fechas y la sucursal sean correctos. Las tendencias pueden cambiar mucho si mezclas días incompletos con días cerrados.
 
 ## Pasos
 
-1. Abre **Reportes > Gráficas (Home)**.
-2. Elige **Hoy**, **Últimos 7 días**, **Últimos 30 días** o un rango de fechas, en la sucursal correcta.
-3. Revisa métricas principales y variaciones contra el período anterior.
-4. Identifica picos, caídas o patrones que necesiten seguimiento.
-5. Para comparar por hora, día, semana o mes, abre **Reportes > Resumen de Ventas** (la comparación de periodos depende de tu plan: https://avoqado.io/pricing).
-6. Cruza hallazgos con **Ventas > Pedidos**.
-7. Usa las gráficas para decidir dónde investigar, no como única fuente de conciliación.
+1. Abre **Inicio** y ubica la sección **Rendimiento**, en la sucursal correcta.
+2. En **Fecha**, elige **Hoy**, **Ayer**, **Esta semana**, **Este mes**, **Este año** u **Otra** para un rango de fechas.
+3. En **en comparación con**, elige contra qué periodo comparar (por ejemplo, **día anterior**, **semana anterior** o **año anterior**).
+4. Revisa **Ventas netas**, **Ventas brutas**, **Transacciones**, **Venta media** y sus variaciones contra el período anterior.
+5. Identifica picos, caídas o patrones que necesiten seguimiento.
+6. Para comparar por hora, día, semana o mes, abre **Reportes > Resumen de Ventas** (la comparación de periodos depende de tu plan: https://avoqado.io/pricing).
+7. Cruza hallazgos con **Ventas > Pedidos**.
+8. Usa las gráficas para decidir dónde investigar, no como única fuente de conciliación.
 
 ## Problemas frecuentes
 
-Si buscas **Analítica** en el menú y no aparece, es normal: ya no existe. Usa **Reportes > Gráficas (Home)**.
+Si buscas **Analítica** o **Gráficas (Home)** en el menú y no aparecen, es normal: ya no se usan. Abre **Inicio** para ver cómo vas contra el período anterior, o **Reportes > Resumen de Ventas**.
 
 Si las gráficas no cargan, revisa permisos y rango de fechas. Si un número no coincide con ventas del día, confirma si la métrica usa ventas netas, brutas o total cobrado. Si hay una caída inesperada, compara contra pedidos, pagos, horarios y cambios de menú antes de asumir un error.
 
@@ -58,4 +61,4 @@ Para reuniones de dirección, prepara el rango de fechas, sucursal, métrica pri
 
 ## Cuándo pedir ayuda
 
-Escala si las gráficas no cargan para ningún periodo, si una gráfica se queda vacía con ventas existentes o si hay diferencias entre **Gráficas (Home)** y **Resumen de Ventas** con los mismos filtros. Incluye rango, sucursal y captura de ambas vistas.
+Escala si las gráficas no cargan para ningún periodo, si una gráfica se queda vacía con ventas existentes o si hay diferencias entre **Inicio** y **Resumen de Ventas** con los mismos filtros. Incluye rango, sucursal y captura de ambas vistas.
