@@ -8160,7 +8160,7 @@
     "avoqado-web-dashboard:avoqado-server/src/controllers/dashboard/generalStats.dashboard.controller.ts": [
       {
         "pagina": "dashboard/reportes/ventas-por-hora-laboral",
-        "sourceRef": "39ec7eaa8c293e72f1872b2dfe2dc56eb6fc9d59"
+        "sourceRef": "76fa6f62fadd872c9e24d88fab6a5954448bbb16"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/controllers/dashboard/inventory/productWizard.controller.ts": [
@@ -8346,7 +8346,7 @@
       },
       {
         "pagina": "dashboard/reportes/ventas-por-hora-laboral",
-        "sourceRef": "39ec7eaa8c293e72f1872b2dfe2dc56eb6fc9d59"
+        "sourceRef": "76fa6f62fadd872c9e24d88fab6a5954448bbb16"
       },
       {
         "pagina": "dashboard/reportes/ver-cuando-cae-el-dinero",
@@ -8690,7 +8690,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/ventasPorHoraLaboral.service.ts": [
       {
         "pagina": "dashboard/reportes/ventas-por-hora-laboral",
-        "sourceRef": "39ec7eaa8c293e72f1872b2dfe2dc56eb6fc9d59"
+        "sourceRef": "76fa6f62fadd872c9e24d88fab6a5954448bbb16"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/email.service.ts": [
@@ -9224,13 +9224,13 @@
       },
       {
         "pagina": "dashboard/reportes/ventas-por-hora-laboral",
-        "sourceRef": "39ec7eaa8c293e72f1872b2dfe2dc56eb6fc9d59"
+        "sourceRef": "76fa6f62fadd872c9e24d88fab6a5954448bbb16"
       }
     ],
     "avoqado-web-dashboard:src/lib/diasDeNegocio.ts": [
       {
         "pagina": "dashboard/reportes/ventas-por-hora-laboral",
-        "sourceRef": "39ec7eaa8c293e72f1872b2dfe2dc56eb6fc9d59"
+        "sourceRef": "76fa6f62fadd872c9e24d88fab6a5954448bbb16"
       }
     ],
     "avoqado-web-dashboard:src/lib/inventoryWaste.ts": [
@@ -9398,7 +9398,7 @@
       },
       {
         "pagina": "dashboard/reportes/ventas-por-hora-laboral",
-        "sourceRef": "39ec7eaa8c293e72f1872b2dfe2dc56eb6fc9d59"
+        "sourceRef": "76fa6f62fadd872c9e24d88fab6a5954448bbb16"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/inventory.json": [
@@ -10000,7 +10000,7 @@
       },
       {
         "pagina": "dashboard/reportes/ventas-por-hora-laboral",
-        "sourceRef": "39ec7eaa8c293e72f1872b2dfe2dc56eb6fc9d59"
+        "sourceRef": "76fa6f62fadd872c9e24d88fab6a5954448bbb16"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/InventoryHistory.tsx": [
@@ -10802,7 +10802,7 @@
       },
       {
         "pagina": "dashboard/reportes/ventas-por-hora-laboral",
-        "sourceRef": "39ec7eaa8c293e72f1872b2dfe2dc56eb6fc9d59"
+        "sourceRef": "76fa6f62fadd872c9e24d88fab6a5954448bbb16"
       },
       {
         "pagina": "dashboard/reportes/ver-cuando-cae-el-dinero",
@@ -10850,7 +10850,7 @@
     "avoqado-web-dashboard:src/services/dashboard.progressive.service.ts": [
       {
         "pagina": "dashboard/reportes/ventas-por-hora-laboral",
-        "sourceRef": "39ec7eaa8c293e72f1872b2dfe2dc56eb6fc9d59"
+        "sourceRef": "76fa6f62fadd872c9e24d88fab6a5954448bbb16"
       }
     ],
     "avoqado-web-dashboard:src/services/inventory.service.ts": [

@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-03T16:06:05.825Z",
-  "approvedHash": "ea2925bffb5059ab5e13950b2996366f7309ce67f1d62da27b22d75eda5fac34",
+  "approvedAt": "2026-12-03T16:38:02.777Z",
+  "approvedHash": "f0d958d5961729d88d8b1c295413eef1429ffcba50ff0fb078f210de2b7c8922",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -931,7 +931,7 @@
       ]
     },
     "dashboard/reportes/ventas-por-hora-laboral": {
-      "sha256": "0b6005991cce9b913860903200cbdfd1b290b979f69dcdbbf30332cb44b95c75",
+      "sha256": "423522b9a243a1a349b8c62b9e6efb9b87371d70936c79306fbc5423a7f03897",
       "requiredPermissions": [
         "home:read",
         "analytics:read",
