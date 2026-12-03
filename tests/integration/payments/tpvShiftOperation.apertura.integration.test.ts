@@ -128,6 +128,54 @@ describe('TPV durable opening — real Postgres and HTTP boundary', () => {
     },
   )
 
+  // hz:1d10e3f9:D4 — una apertura hecha sin red la entrega la sesión de quien esté dentro después. Quien abrió es quien tocó
+  // «Abrir caja» (lo manda la terminal), si es del equipo activo de este negocio; la sesión sólo queda como quien la entregó.
+  it.each([
+    ['active team member: shift, drawer and OPEN event are credited to who touched', true],
+    ['deactivated before syncing: stays with who delivered, with a note (same rule as the close, D2)', false],
+  ])('offline opening touched by a cashier and delivered by another session — %s', async (_caso, activa) => {
+    const n = await fixture()
+    const cajera = await prisma.staff.create({
+      data: { firstName: 'Quien', lastName: 'Toco', email: `${cuid()}@staff.test`, active: true },
+    })
+    await prisma.staffVenue.create({ data: { venueId: n.venueId, staffId: cajera.id, role: StaffRole.CASHIER, active: activa } })
+
+    const input = body(n, { staffId: cajera.id })
+    const r = await open(n, input)
+
+    const quien = activa ? cajera.id : n.staffId
+    expect(r.status).toBe(201)
+    expect(r.body.data).toMatchObject({ staffId: quien, openingDisposition: 'OWN' })
+    expect(await prisma.shift.findFirstOrThrow({ where: { id: r.body.data.id, venueId: n.venueId } })).toMatchObject({ staffId: quien })
+    expect(
+      await prisma.cashDrawerSession.findFirstOrThrow({ where: { id: r.body.data.cashDrawerSessionId, venueId: n.venueId } }),
+    ).toMatchObject({ openedByStaffId: quien, openedByName: activa ? 'Quien Toco' : 'Actual Actor' })
+    expect(
+      await prisma.cashDrawerEvent.findFirstOrThrow({ where: { venueId: n.venueId, type: 'OPEN', localId: n.operationId } }),
+    ).toMatchObject({ staffId: quien })
+    // Quien la entregó no se pierde, y lo que dijo la terminal tampoco.
+    const durable = await prisma.tpvShiftOperation.findFirstOrThrow({ where: { id: n.operationId, venueId: n.venueId } })
+    expect(durable.actorStaffId).toBe(n.staffId)
+    expect(durable.requestJson).toMatchObject({ declaredStaffId: cajera.id })
+    const resuelta = await prisma.activityLog.findFirstOrThrow({ where: { venueId: n.venueId, action: 'TPV_SHIFT_OPEN_RESOLVED' } })
+    expect(resuelta).toMatchObject({
+      staffId: n.staffId,
+      data: { declaredStaffId: cajera.id, declaredStaffIdVerified: activa, openedById: quien },
+    })
+
+    // Un reintento con OTRA sesión no cambia a quien ya quedó (gana la primera).
+    const otra = await prisma.staff.create({ data: { firstName: 'Otra', lastName: 'Sesion', email: `${cuid()}@staff.test`, active: true } })
+    await prisma.staffVenue.create({ data: { venueId: n.venueId, staffId: otra.id, role: StaffRole.OWNER } })
+    const replay = await request(app)
+      .post(`/venues/${n.venueId}/shifts/open`)
+      .set('x-test-actor', otra.id)
+      .set('x-test-terminal', n.serial)
+      .send(input)
+    expect(replay.status).toBe(201)
+    expect(replay.body.data).toMatchObject({ id: r.body.data.id, staffId: quien, reintento: true })
+    expect(await counts(n.venueId)).toEqual({ shifts: 1, drawers: 1, events: 1, operations: 1 })
+  })
+
   it('changed money or another authenticated terminal cannot reuse an operation', async () => {
     const n = await fixture()
     const input = body(n)

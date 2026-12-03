@@ -251,6 +251,7 @@ export interface TpvOpeningOperation {
   operationId: string
   terminalSerial: string
   isOfflineReplay: boolean
+  /** Quien tocó «Abrir caja» según la terminal; `staffId` es la sesión que ENTREGA. Ver «QUIÉN ABRIÓ» en `abrirTurnoDeCaja`. */
   declaredStaffId?: string
 }
 
@@ -538,13 +539,29 @@ export async function abrirTurnoDeCaja(parametros: AbrirTurnoDeCajaParams): Prom
   })
   if (!venue) throw new NotFoundError('Venue not found')
 
-  const staffVenue = await prisma.staffVenue.findFirst({
-    where: { staffId, venueId, ...(tpvOperation ? { active: true, staff: { active: true } } : {}) },
-    select: { posStaffId: true, staff: { select: { id: true, firstName: true, lastName: true } } },
-  })
-  if (!staffVenue) throw new NotFoundError('Staff member not found or not associated with this venue')
+  const miembro = (id: string) =>
+    prisma.staffVenue.findFirst({
+      where: { staffId: id, venueId, ...(tpvOperation ? { active: true, staff: { active: true } } : {}) },
+      select: { posStaffId: true, staff: { select: { id: true, firstName: true, lastName: true } } },
+    })
+  const sesion = await miembro(staffId)
+  if (!sesion) throw new NotFoundError('Staff member not found or not associated with this venue')
 
-  const staffName = nombreDelCajero(parametros.staffName, staffVenue.staff ?? {})
+  // 🔴 hz:1d10e3f9:D4 — QUIÉN ABRIÓ. Una apertura hecha sin red la entrega la sesión de quien esté dentro al volver la red;
+  // la terminal manda aparte a quien tocó «Abrir caja». Lo que NACE aquí (turno, caja, evento OPEN) queda a nombre de quien
+  // tocó si es del equipo activo de este negocio; si no, de quien entrega, con nota. Misma regla que el cierre
+  // (`resolverQuienCerro`, D2) y que las ventas de la cola («C», 21-nov). Quien entrega ya pasó su propia sesión y permiso.
+  const declarado = tpvOperation?.declaredStaffId
+  const delDeclarado = declarado && declarado !== staffId ? await miembro(declarado) : null
+  const declaradoComprobado = !declarado || declarado === staffId ? null : delDeclarado !== null
+  const staffVenue = delDeclarado ?? sesion
+  const quienAbrio = delDeclarado && declarado ? declarado : staffId
+  const notaDeEntrega = {
+    ...(declaradoComprobado === null ? {} : { declaredStaffId: declarado, declaredStaffIdVerified: declaradoComprobado }),
+    ...(quienAbrio !== staffId ? { deliveredByStaffId: staffId } : {}),
+  }
+
+  const staffName = nombreDelCajero(delDeclarado ? null : parametros.staffName, staffVenue.staff ?? {})
   const fondo = new Prisma.Decimal(Number(startingCash).toFixed(2))
   const corteDelDiaDeNegocio = businessDayStart(ahora, venue.timezone)
 
@@ -619,7 +636,10 @@ export async function abrirTurnoDeCaja(parametros: AbrirTurnoDeCajaParams): Prom
             shiftId: result.shiftId,
             cashDrawerSessionId: result.cashDrawerSessionId,
             declaredStaffId: tpvOperation.declaredStaffId ?? null,
-            declaredStaffIdVerified: false,
+            // `true` sólo si se le creyó a la terminal sobre otra persona; `false` si no se pudo o no hubo a quién (como antes).
+            declaredStaffIdVerified: declaradoComprobado ?? false,
+            // A nombre de quién quedó lo que nació aquí (la sesión que entrega es `staffId` de este renglón).
+            openedById: quienAbrio,
             terminalSerial: tpvOperation.terminalSerial,
           },
         },
@@ -861,7 +881,7 @@ export async function abrirTurnoDeCaja(parametros: AbrirTurnoDeCajaParams): Prom
         .create({
           data: {
             venueId,
-            staffId,
+            staffId: quienAbrio,
             // La hora REAL del aparato si la mandó (acotada); si no, `ahora`, como siempre.
             startTime: momentoDeApertura,
             endTime: null,
@@ -901,7 +921,7 @@ export async function abrirTurnoDeCaja(parametros: AbrirTurnoDeCajaParams): Prom
         .create({
           data: {
             venueId,
-            openedByStaffId: staffId,
+            openedByStaffId: quienAbrio,
             openedByName: staffName,
             openedAt: momentoDeApertura,
             startingAmount: fondoEfectivo,
@@ -912,7 +932,7 @@ export async function abrirTurnoDeCaja(parametros: AbrirTurnoDeCajaParams): Prom
                 venueId,
                 type: 'OPEN',
                 amount: fondoEfectivo,
-                staffId,
+                staffId: quienAbrio,
                 staffName,
                 note: `Caja abierta con $${fondoEfectivo}`,
                 // Las dos llaves de arriba son ADITIVAS: sin ellas la fila nace byte a byte como antes.
@@ -1048,7 +1068,7 @@ export async function abrirTurnoDeCaja(parametros: AbrirTurnoDeCajaParams): Prom
           dedupeKey: `shift-open:${shiftId}`,
           payload: {
             tempShiftId: shiftExternalId,
-            posStaffId: staffVenue.posStaffId || staffId,
+            posStaffId: staffVenue.posStaffId || quienAbrio,
             startingCash: Number(fondoEfectivo.toFixed(2)),
             stationId: stationId || 'AVOQADO',
           },
@@ -1125,7 +1145,7 @@ export async function abrirTurnoDeCaja(parametros: AbrirTurnoDeCajaParams): Prom
   // pierde en un log rotado y nadie sabe cuántas veces pasó.
   for (const id of anomaliasSanadas ?? []) {
     void logAction({
-      staffId,
+      staffId: quienAbrio,
       venueId,
       action: 'SHIFT_ANOMALY_HEALED',
       entity: 'Shift',
@@ -1139,7 +1159,7 @@ export async function abrirTurnoDeCaja(parametros: AbrirTurnoDeCajaParams): Prom
   }
   for (const id of turnosAbiertosSanados ?? []) {
     void logAction({
-      staffId,
+      staffId: quienAbrio,
       venueId,
       action: 'SHIFT_ANOMALY_HEALED',
       entity: 'Shift',
@@ -1153,7 +1173,7 @@ export async function abrirTurnoDeCaja(parametros: AbrirTurnoDeCajaParams): Prom
   }
   if (resultado.relevo?.shiftCerradoId) {
     void logAction({
-      staffId,
+      staffId: quienAbrio,
       venueId,
       action: 'SHIFT_CLOSED_ON_NEXT_OPEN',
       entity: 'Shift',
@@ -1163,7 +1183,7 @@ export async function abrirTurnoDeCaja(parametros: AbrirTurnoDeCajaParams): Prom
   }
   if (resultado.relevo?.cajaCerradaId) {
     void logAction({
-      staffId,
+      staffId: quienAbrio,
       venueId,
       action: 'CASH_DRAWER_CLOSED_ON_NEXT_OPEN',
       entity: 'CashDrawerSession',
@@ -1175,7 +1195,7 @@ export async function abrirTurnoDeCaja(parametros: AbrirTurnoDeCajaParams): Prom
     // 🔴 Mover el fondo de un turno YA ABIERTO es tocar dinero: va con su renglón en la bitácora,
     // con el antes y el después, para que un dueño pueda ver quién y por qué.
     void logAction({
-      staffId,
+      staffId: quienAbrio,
       venueId,
       action: 'SHIFT_STARTING_CASH_ALIGNED',
       entity: 'Shift',
@@ -1191,7 +1211,7 @@ export async function abrirTurnoDeCaja(parametros: AbrirTurnoDeCajaParams): Prom
   }
   if (resultado.shiftCreado) {
     void logAction({
-      staffId,
+      staffId: quienAbrio,
       venueId,
       action: 'SHIFT_OPENED',
       entity: 'Shift',
@@ -1202,12 +1222,13 @@ export async function abrirTurnoDeCaja(parametros: AbrirTurnoDeCajaParams): Prom
         isIntegratedPOS: posIntegrado,
         source,
         startTime: momentoDeApertura.toISOString(),
+        ...notaDeEntrega,
       },
     })
   }
   if (resultado.cajaCreada) {
     void logAction({
-      staffId,
+      staffId: quienAbrio,
       venueId,
       action: 'CASH_DRAWER_OPENED',
       entity: 'CashDrawerSession',
@@ -1223,6 +1244,7 @@ export async function abrirTurnoDeCaja(parametros: AbrirTurnoDeCajaParams): Prom
         ...(parametros.openedAt ? { openedAtDelAparato: parametros.openedAt.toISOString() } : {}),
         ...(hora.ajuste ? { ajusteDeReloj: hora.ajuste, desfaseMs: hora.desfaseMs } : {}),
         ...(localId ? { localId } : {}),
+        ...notaDeEntrega,
       },
     })
   }
