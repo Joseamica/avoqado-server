@@ -1038,13 +1038,6 @@ export async function confirmStockCount(
         })
         if (lineClaim.count === 0) return null
 
-        // Codex (esperado r4, R1): una pareja que la lista no vio pero que ya existe aquí la lee `apartadasBajoCandado` justo
-        // abajo: sus apartadas son buenas y lo contado manda. Sólo la que nace DESPUÉS de esta lectura se retiene (más abajo).
-        const parejaNueva =
-          !productosConPareja.has(item.product!.id) &&
-          !shopify.sinShopify &&
-          !opciones.loContadoManda &&
-          !!(await tx.shopifyVariantLink.findUnique({ where: { productId: item.product!.id }, select: { id: true } }))
         // §11.1: sucursal → tienda → pareja ANTES de Inventory; las apartadas son las del espejo en este momento.
         const ajuste = await apartadasBajoCandado(tx, item.product!.id, shopify)
         if (typeof ajuste === 'string') {
@@ -1058,33 +1051,33 @@ export async function confirmStockCount(
         const rows = await tx.$queryRaw<Array<{ currentStock: unknown }>>`
           SELECT "currentStock" FROM "Inventory" WHERE id = ${inventory.id} FOR UPDATE
         `
-        // Con la existencia ya bloqueada: una pareja de Shopify que se ligó después de la lista trae apartadas que esta línea
-        // no leyó. No se aplica un número que podría estar mal: la línea se retiene y se vuelve a contar (§12.1; Codex
-        // esperado r2 #2 y r3 #2).
-        if (
-          !productosConPareja.has(item.product!.id) &&
-          !parejaNueva &&
+        // Con la existencia ya bloqueada, UNA lectura de la pareja decide (Codex esperado r5 #1 y #2). Si la de las apartadas la
+        // vio, ya la tiene bloqueada y no se puede ir. Una pareja que la lista no vio trae apartadas que el conteo no refrescó:
+        // no se aplica un número que podría estar mal, la línea se retiene y se vuelve a contar (§12.1; r2 #2 y r3 #2). Una que
+        // la lista vio y ya no existe deja de mandar: lo vendido después de contar se queda encima, como sin Shopify.
+        const parejaAhora =
           !shopify.sinShopify &&
           !opciones.loContadoManda &&
-          (await tx.shopifyVariantLink.findUnique({ where: { productId: item.product!.id }, select: { id: true } }))
-        ) {
+          !!(await tx.shopifyVariantLink.findUnique({ where: { productId: item.product!.id }, select: { id: true } }))
+        if (parejaAhora && !productosConPareja.has(item.product!.id)) {
           await tx.stockCountItem.update({
             where: { id: item.id },
             data: { shopifyHeldAt: new Date(), shopifyHeldReason: ENVIO_EN_CAMINO },
           })
           return ENVIO_EN_CAMINO
         }
-        const conShopify = productosConPareja.has(item.product!.id) || parejaNueva
-        const loContadoManda = conShopify || !!opciones.loContadoManda
+        const loContadoManda = parejaAhora || !!opciones.loContadoManda
         const previousStock = new Prisma.Decimal(String(rows.length > 0 ? rows[0].currentStock : inventory.currentStock))
         // N26: la resta y la comparación en Decimal. Sin pareja (o sin apartadas) el objetivo es el contado, como siempre.
         const contado = new Prisma.Decimal(String(item.counted)).minus(ajuste?.apartadas ?? 0)
         // D10: lo que se movió después de contar se queda encima (objetivo = contado + lo de después).
         // Lo que la tanda no vio (llegó después de leerla) también paga la consulta exacta (Codex esperado r1 #2, r2 #1).
         // Y si el saldo no es el que se leyó al cargar, algo se movió aunque su hora sea vieja (r3 #1).
+        // La tanda se saltó los productos que la lista creyó de Shopify: si su pareja ya no está, la consulta exacta (r5 #2).
         const seMovio =
           !loContadoManda &&
-          (inventariosConMovimiento.has(inventory.id) ||
+          (productosConPareja.has(item.product!.id) ||
+            inventariosConMovimiento.has(inventory.id) ||
             !previousStock.equals(new Prisma.Decimal(String(inventory.currentStock))) ||
             (await hayMovimientoDesde(tx, 'InventoryMovement', venueId, inventory.id, ventanaDeLaTanda)))
         const despues = seMovio ? await loDeDespuesDelProducto(tx, inventory.id, item.countedAt!) : null
