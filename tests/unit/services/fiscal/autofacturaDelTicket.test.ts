@@ -3,8 +3,10 @@
  * el «…y factura» del ticket y los recibos, y el MCP).
  */
 import {
+  csdExpiresAtSinComercio,
   fueraDelMesEnCurso,
   motivosQueCierranElQr,
+  motivosQueCierranElQrSinComercio,
   MOTIVO_QR_CSD_NO_ACTIVO,
   MOTIVO_QR_CSD_VENCIDO,
   MOTIVO_QR_FUERA_DEL_MES,
@@ -53,5 +55,28 @@ describe('autofacturaDelTicket', () => {
       MOTIVO_QR_FUERA_DEL_MES,
       MOTIVO_QR_CSD_NO_ACTIVO,
     ])
+  })
+})
+
+// hz:b0c28cec:D3 (founder: «arregla sin romper lo que ya tenemos»): la regla sólo cierra el QR de un RFC sin comercio.
+describe('sólo un RFC sin comercio', () => {
+  const ahora = new Date('2026-07-01T18:00:00Z')
+  const malo = {
+    emisor: { csdStatus: 'ACTIVE', csdExpiresAt: new Date('2026-06-01T00:00:00Z') },
+    orderCreatedAt: new Date('2026-06-15T18:00:00Z'),
+  }
+
+  it('RFC sin comercio ⇒ aplica (otro mes y CSD vencido por fecha)', () => {
+    expect(motivosQueCierranElQrSinComercio({ ...malo, rfcSinComercio: true }, ahora)).toEqual([
+      MOTIVO_QR_FUERA_DEL_MES,
+      MOTIVO_QR_CSD_VENCIDO,
+    ])
+    expect(csdExpiresAtSinComercio({ ...malo, rfcSinComercio: true })).toEqual(malo.emisor.csdExpiresAt)
+  })
+
+  it('control — venta con comercio ⇒ no aplica (como antes)', () => {
+    expect(motivosQueCierranElQrSinComercio(malo, ahora)).toEqual([])
+    expect(motivosQueCierranElQrSinComercio({ emisor: { csdStatus: 'EXPIRED' } }, ahora)).toEqual([])
+    expect(csdExpiresAtSinComercio(malo)).toBeUndefined()
   })
 })

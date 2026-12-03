@@ -121,13 +121,14 @@ describe('resolveAutofacturaAvailable', () => {
   })
 
   // hz:b0c28cec:D3 (Codex r2 #2): el «…y factura» del ticket usa la MISMA regla que el GET y el POST del QR.
-  describe('regla del mes y del CSD (la misma del QR)', () => {
+  describe('regla del mes y del CSD (la misma del QR) · RFC sin comercio', () => {
     afterEach(() => jest.useRealTimers())
 
     it('CSD del RFC sin activar ⇒ false (el motor no timbra)', async () => {
       mockLoadOrderForCfdiFromDb.mockResolvedValue({
         facturacionEnabled: true,
         autofacturaEnabled: true,
+        rfcSinComercio: true,
         emisor: { csdStatus: 'EXPIRED' },
       } as any)
       expect(await resolveAutofacturaAvailable('order-123')).toBe(false)
@@ -137,13 +138,14 @@ describe('resolveAutofacturaAvailable', () => {
       mockLoadOrderForCfdiFromDb.mockResolvedValue({
         facturacionEnabled: true,
         autofacturaEnabled: true,
+        rfcSinComercio: true,
         emisor: { csdStatus: 'ACTIVE', csdExpiresAt: new Date(Date.now() - 60_000) },
       } as any)
       expect(await resolveAutofacturaAvailable('order-123')).toBe(false)
     })
 
     it('sin emisor en el bundle ⇒ false', async () => {
-      mockLoadOrderForCfdiFromDb.mockResolvedValue({ facturacionEnabled: true, autofacturaEnabled: true } as any)
+      mockLoadOrderForCfdiFromDb.mockResolvedValue({ facturacionEnabled: true, autofacturaEnabled: true, rfcSinComercio: true } as any)
       expect(await resolveAutofacturaAvailable('order-123')).toBe(false)
     })
 
@@ -152,6 +154,7 @@ describe('resolveAutofacturaAvailable', () => {
       mockLoadOrderForCfdiFromDb.mockResolvedValue({
         facturacionEnabled: true,
         autofacturaEnabled: true,
+        rfcSinComercio: true,
         emisor: { csdStatus: 'ACTIVE' },
         orderCreatedAt: new Date('2026-07-01T04:00:00Z'), // 30-jun 22:00 en México
       } as any)
@@ -163,9 +166,32 @@ describe('resolveAutofacturaAvailable', () => {
       mockLoadOrderForCfdiFromDb.mockResolvedValue({
         facturacionEnabled: true,
         autofacturaEnabled: true,
+        rfcSinComercio: true,
         emisor: { csdStatus: 'ACTIVE' },
         orderCreatedAt: new Date('2026-07-01T07:00:00Z'), // 1-jul 01:00 en México
       } as any)
+      expect(await resolveAutofacturaAvailable('order-123')).toBe(true)
+    })
+  })
+
+  // hz:b0c28cec:D3 (founder: «arregla sin romper lo que ya tenemos»): con comercio, el «…y factura» sale en los mismos casos que en develop.
+  describe('control — venta con comercio: igual que antes (la regla del mes y del CSD no aplica)', () => {
+    afterEach(() => jest.useRealTimers())
+    const conComercio = (extra: Record<string, unknown>) =>
+      mockLoadOrderForCfdiFromDb.mockResolvedValue({ facturacionEnabled: true, autofacturaEnabled: true, ...extra } as any)
+
+    it.each([
+      ['CSD sin activar', { emisor: { csdStatus: 'EXPIRED' } }],
+      ['CSD «activo» ya vencido por fecha', { emisor: { csdStatus: 'ACTIVE', csdExpiresAt: new Date(Date.now() - 60_000) } }],
+      ['bundle sin emisor', {}],
+    ])('%s ⇒ true', async (_n, extra) => {
+      conComercio(extra)
+      expect(await resolveAutofacturaAvailable('order-123')).toBe(true)
+    })
+
+    it('cuenta abierta el mes pasado ⇒ true (el POST la rechaza, como siempre)', async () => {
+      jest.useFakeTimers({ now: new Date('2026-07-01T18:00:00Z'), doNotFake: ['nextTick', 'setImmediate'] })
+      conComercio({ emisor: { csdStatus: 'ACTIVE' }, orderCreatedAt: new Date('2026-07-01T04:00:00Z') })
       expect(await resolveAutofacturaAvailable('order-123')).toBe(true)
     })
   })

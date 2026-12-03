@@ -381,15 +381,18 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
 
       // ¿Facturapi nos avisa solo cuando el SAT resuelve una cancelación? Sin webhook, la factura cancelada se
       // entera por la revisión de cada hora. Pocos emisores por venue: consulta acotada.
-      // hz:b0c28cec:D3: la misma consulta acotada lee la autofactura del ticket de cada RFC (el MCP no escribe el RFC).
       const emisores = await prisma.fiscalEmisor.findMany({
+        where: { venueId: { in: cfdiVenueIds }, provider: 'FACTURAPI' },
+        select: { rfc: true, webhookId: true, webhookConfiguredAt: true, venue: { select: { name: true } } },
+        take: 50,
+      })
+      // hz:b0c28cec:D3 (aditivo): la autofactura del ticket de cada RFC, en su propia consulta acotada para que `avisosDeFacturapi`
+      // quede idéntica a antes (founder: «arregla sin romper lo que ya tenemos»). El MCP no escribe el RFC.
+      const emisoresDelTicket = await prisma.fiscalEmisor.findMany({
         where: { venueId: { in: cfdiVenueIds } },
         select: {
           venueId: true,
           rfc: true,
-          provider: true,
-          webhookId: true,
-          webhookConfiguredAt: true,
           autofacturaSinComercio: true,
           csdStatus: true,
           csdExpiresAt: true,
@@ -400,7 +403,7 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
       })
       // Codex r1 #4: «varios RFC» se cuenta en la base, por local, no sobre la lista recortada a 50 (un local con dos RFC podía salir
       // con uno solo y decir «se factura solo»). Uno por local de la lista: acotado por los locales del alcance.
-      const localesConRfc = Array.from(new Set(emisores.map(e => e.venueId)))
+      const localesConRfc = Array.from(new Set(emisoresDelTicket.map(e => e.venueId)))
       const conteos = localesConRfc.length
         ? await prisma.fiscalEmisor.groupBy({ by: ['venueId'], where: { venueId: { in: localesConRfc } }, _count: { _all: true } })
         : []
@@ -409,16 +412,14 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
       const ahora = new Date()
       return text({
         venuesInScope: cfdiVenueIds.length,
-        avisosDeFacturapi: emisores
-          .filter(e => e.provider === 'FACTURAPI')
-          .map(e => ({
-            venue: e.venue?.name,
-            rfc: e.rfc,
-            webhookActivo: Boolean(e.webhookId),
-            desde: e.webhookConfiguredAt,
-          })),
+        avisosDeFacturapi: emisores.map(e => ({
+          venue: e.venue?.name,
+          rfc: e.rfc,
+          webhookActivo: Boolean(e.webhookId),
+          desde: e.webhookConfiguredAt,
+        })),
         // hz:b0c28cec:D3 (aditivo): la misma regla que el cargador de la autofactura (`loadOrderForCfdiFromDb`, rama sin terminal).
-        autofacturaDelTicket: emisores.map(e => {
+        autofacturaDelTicket: emisoresDelTicket.map(e => {
           const conComercios = e._count.merchantConfigs > 0
           const variosRfc = (rfcsPorLocal.get(e.venueId) ?? 0) > 1
           // Codex r2 #4: prendida sin el sello (CSD) activo, el motor no timbra: el cliente NO se factura solo (la misma regla del QR).

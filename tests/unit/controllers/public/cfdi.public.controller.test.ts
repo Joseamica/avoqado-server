@@ -91,12 +91,19 @@ const mockLogAction = logAction as jest.Mock
  * rest are filled minimally so the controller's `!!bundle && ...` is truthy.
  */
 function makeBundle(
-  overrides: { facturacionEnabled?: boolean; autofacturaEnabled?: boolean; csdStatus?: string; csdExpiresAt?: Date | null } = {},
+  overrides: {
+    facturacionEnabled?: boolean
+    autofacturaEnabled?: boolean
+    csdStatus?: string
+    csdExpiresAt?: Date | null
+    rfcSinComercio?: boolean
+  } = {},
 ) {
   return {
     facturacionEnabled: overrides.facturacionEnabled ?? true,
     autofacturaEnabled: overrides.autofacturaEnabled ?? true,
     emisor: { csdStatus: overrides.csdStatus ?? 'ACTIVE', csdExpiresAt: overrides.csdExpiresAt ?? null },
+    ...(overrides.rfcSinComercio ? { rfcSinComercio: true } : {}),
   }
 }
 
@@ -668,7 +675,7 @@ describe('getAutofacturaStatusController (GET /receipt/:accessKey/cfdi)', () => 
     try {
       mockFindReceipt.mockResolvedValue(makeReceipt({ createdAt: new Date('2026-07-01T04:00:00.000Z') })) // 30-jun 22:00 en México
       mockFindCfdi.mockResolvedValue(null)
-      mockLoadOrder.mockResolvedValue(makeBundle())
+      mockLoadOrder.mockResolvedValue(makeBundle({ rfcSinComercio: true }))
       const res = makeRes()
       await getAutofacturaStatusController(makeReq({ accessKey: 'key-abc' }) as any, res as any)
       expect(res.json).toHaveBeenCalledWith({ cfdi: null, autofacturaAvailable: false, autofacturaUnavailable: { kind: 'FISCAL_BLOCK' } })
@@ -684,7 +691,7 @@ describe('getAutofacturaStatusController (GET /receipt/:accessKey/cfdi)', () => 
   it('🔴 D3 · el sello (CSD) del RFC no está activo ⇒ FISCAL_BLOCK, no el formulario', async () => {
     mockFindReceipt.mockResolvedValue(makeReceipt())
     mockFindCfdi.mockResolvedValue(null)
-    mockLoadOrder.mockResolvedValue(makeBundle({ csdStatus: 'EXPIRED' }))
+    mockLoadOrder.mockResolvedValue(makeBundle({ csdStatus: 'EXPIRED', rfcSinComercio: true }))
     const res = makeRes()
     await getAutofacturaStatusController(makeReq({ accessKey: 'key-abc' }) as any, res as any)
     expect(res.json).toHaveBeenCalledWith({ cfdi: null, autofacturaAvailable: false, autofacturaUnavailable: { kind: 'FISCAL_BLOCK' } })
@@ -694,11 +701,39 @@ describe('getAutofacturaStatusController (GET /receipt/:accessKey/cfdi)', () => 
   it('🔴 D3 (Codex r2 #3) · CSD «activo» con la fecha de vencimiento ya pasada ⇒ FISCAL_BLOCK', async () => {
     mockFindReceipt.mockResolvedValue(makeReceipt())
     mockFindCfdi.mockResolvedValue(null)
-    mockLoadOrder.mockResolvedValue(makeBundle({ csdExpiresAt: new Date(Date.now() - 60_000) }))
+    mockLoadOrder.mockResolvedValue(makeBundle({ csdExpiresAt: new Date(Date.now() - 60_000), rfcSinComercio: true }))
     const res = makeRes()
     await getAutofacturaStatusController(makeReq({ accessKey: 'key-abc' }) as any, res as any)
     expect(res.json).toHaveBeenCalledWith({ cfdi: null, autofacturaAvailable: false, autofacturaUnavailable: { kind: 'FISCAL_BLOCK' } })
     expect(logger.info).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ motivos: [MOTIVO_QR_CSD_VENCIDO] }))
+  })
+
+  // hz:b0c28cec:D3 (founder: «arregla sin romper lo que ya tenemos»): con comercio, el GET ofrece lo mismo que en develop.
+  it.each([
+    ['CSD sin activar', { csdStatus: 'EXPIRED' }],
+    ['CSD «activo» vencido por fecha', { csdExpiresAt: new Date(Date.now() - 60_000) }],
+  ])('control — D3 · venta con comercio y %s ⇒ se sigue ofreciendo, como antes', async (_n, extra) => {
+    mockFindReceipt.mockResolvedValue(makeReceipt())
+    mockFindCfdi.mockResolvedValue(null)
+    mockLoadOrder.mockResolvedValue(makeBundle(extra))
+    const res = makeRes()
+    await getAutofacturaStatusController(makeReq({ accessKey: 'key-abc' }) as any, res as any)
+    expect(res.json).toHaveBeenCalledWith({ cfdi: null, autofacturaAvailable: true })
+  })
+
+  it('control — D3 · venta con comercio de otro mes ⇒ se sigue ofreciendo, como antes (el POST la rechaza)', async () => {
+    jest.useFakeTimers()
+    jest.setSystemTime(new Date('2026-07-01T18:00:00.000Z'))
+    try {
+      mockFindReceipt.mockResolvedValue(makeReceipt({ createdAt: new Date('2026-07-01T04:00:00.000Z') }))
+      mockFindCfdi.mockResolvedValue(null)
+      mockLoadOrder.mockResolvedValue(makeBundle())
+      const res = makeRes()
+      await getAutofacturaStatusController(makeReq({ accessKey: 'key-abc' }) as any, res as any)
+      expect(res.json).toHaveBeenCalledWith({ cfdi: null, autofacturaAvailable: true })
+    } finally {
+      jest.useRealTimers()
+    }
   })
 
   it('control — D3 · con la autofactura apagada, otro mes o CSD inactivo siguen diciendo DISABLED (el recibo no la ofrece)', async () => {

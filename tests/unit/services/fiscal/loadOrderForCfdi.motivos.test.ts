@@ -221,6 +221,8 @@ describe('loadOrderForCfdiFromDb · por qué no se factura (D11)', () => {
         const bundle = await loadOrderForCfdiFromDb('o1')
         expect(bundle!.facturacionEnabled).toBe(true)
         expect(bundle!.autofacturaEnabled).toBe(true)
+        // Marca el camino donde aplican la regla del mes y del CSD vencido (`autofacturaDelTicket.ts`).
+        expect(bundle!.rfcSinComercio).toBe(true)
       })
 
       it('apagado (de fábrica) ⇒ no', async () => {
@@ -242,6 +244,8 @@ describe('loadOrderForCfdiFromDb · por qué no se factura (D11)', () => {
             emisorMock.mockResolvedValue([unEmisor({ merchantConfigs: cfgs, autofacturaSinComercio })])
             const bundle = await loadOrderForCfdiFromDb('o1')
             expect(bundle!.autofacturaEnabled).toBe(esperado)
+            // Con comercio no se marca: el QR, el «…y factura» y el timbrado quedan como antes.
+            expect(bundle?.rfcSinComercio).toBeUndefined()
           }
         },
       )

@@ -14,7 +14,7 @@ import { ConflictError } from '../../errors/AppError'
 import { Request, Response } from 'express'
 import {
   fueraDelMesEnCurso,
-  motivosQueCierranElQr,
+  motivosQueCierranElQrSinComercio,
   MOTIVO_QR_CSD_NO_ACTIVO,
   MOTIVO_QR_FUERA_DEL_MES,
 } from '@/services/fiscal/autofacturaDelTicket'
@@ -391,7 +391,8 @@ export async function getAutofacturaStatusController(req: Request<{ accessKey: s
     // si su extracción se canceló o quedó sin su global (C3-13/C3-19). Aquí sin candado: sólo avisa.
     const motivos = [...(bundle?.unsupportedReasons ?? [])]
     // hz:b0c28cec:D3 (Codex r1 #3): lo que el POST rechaza de entrada (otro mes, o el sello del RFC sin activar) tampoco se ofrece aquí.
-    if (habilitada) motivos.push(...motivosQueCierranElQr(bundle!.emisor, order.createdAt))
+    // Sólo para un RFC sin comercio (founder: «sin romper lo que ya tenemos»): con comercio, como antes.
+    if (habilitada) motivos.push(...motivosQueCierranElQrSinComercio({ ...bundle!, orderCreatedAt: order.createdAt }))
     if (habilitada && (await ventaConDevolucion(order.id))) motivos.push(MOTIVO_AUTOFACTURA_CON_DEVOLUCION)
     const enGlobal = habilitada ? await motivoAutofacturaEnGlobal(prisma, order.id) : null
     if (enGlobal) motivos.push(enGlobal)

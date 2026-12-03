@@ -272,6 +272,11 @@ describe('cfdi_status — D3: autofactura del ticket de un RFC sin comercios', (
     _count: { merchantConfigs: 0 },
     ...o,
   })
+  /** Las dos consultas de RFC: la de siempre (`avisosDeFacturapi`, sólo Facturapi) y la nueva del ticket (todos). */
+  const rfcs = (lista: Array<Record<string, any>>) =>
+    emisorMock().mockImplementation(async (args: any) =>
+      args.where.provider ? lista.filter(e => e.provider === args.where.provider) : lista,
+    )
   const leer = async () => {
     mockCfdiFindMany.mockResolvedValueOnce([])
     const r = await handlers.get('cfdi_status')!({ venueId: 'v1', limit: 5 }, {})
@@ -283,7 +288,7 @@ describe('cfdi_status — D3: autofactura del ticket de un RFC sin comercios', (
   })
 
   it('🔴 la consulta pide el interruptor y cuántos comercios tiene el RFC, acotada', async () => {
-    emisorMock().mockResolvedValueOnce([])
+    rfcs([])
     await leer()
     const arg = emisorMock().mock.calls.at(-1)[0]
     expect(arg.select).toMatchObject({ autofacturaSinComercio: true, csdStatus: true, _count: { select: { merchantConfigs: true } } })
@@ -299,7 +304,7 @@ describe('cfdi_status — D3: autofactura del ticket de un RFC sin comercios', (
       null,
     ],
   ])('%s', async (_n, o, esperado) => {
-    emisorMock().mockResolvedValueOnce([fila(o)])
+    rfcs([fila(o)])
     const out = await leer()
     expect(out.autofacturaDelTicket).toEqual([
       expect.objectContaining({ venue: 'T', rfc: 'EKU9003173C9', clienteSeFacturaSolo: esperado, texto: expect.any(String) }),
@@ -310,7 +315,7 @@ describe('cfdi_status — D3: autofactura del ticket de un RFC sin comercios', (
   it.each(['NONE', 'UPLOADED', 'EXPIRED', 'RESTRICTED'])(
     '🔴 prendido, sin comercios y CSD %s ⇒ false, con el texto de activar el CSD',
     async csdStatus => {
-      emisorMock().mockResolvedValueOnce([fila({ autofacturaSinComercio: true, csdStatus })])
+      rfcs([fila({ autofacturaSinComercio: true, csdStatus })])
       const out = await leer()
       expect(out.autofacturaDelTicket).toEqual([
         expect.objectContaining({ clienteSeFacturaSolo: false, texto: expect.stringMatching(/CSD/) }),
@@ -319,7 +324,7 @@ describe('cfdi_status — D3: autofactura del ticket de un RFC sin comercios', (
   )
 
   it('🔴 prendido con el CSD «activo» pero vencido ⇒ false (Codex r2 #3)', async () => {
-    emisorMock().mockResolvedValueOnce([fila({ autofacturaSinComercio: true, csdExpiresAt: new Date(Date.now() - 60_000) })])
+    rfcs([fila({ autofacturaSinComercio: true, csdExpiresAt: new Date(Date.now() - 60_000) })])
     const out = await leer()
     expect(out.autofacturaDelTicket).toEqual([
       expect.objectContaining({ clienteSeFacturaSolo: false, texto: expect.stringMatching(/venció/) }),
@@ -327,10 +332,7 @@ describe('cfdi_status — D3: autofactura del ticket de un RFC sin comercios', (
   })
 
   it('🔴 dos RFC en el mismo local ⇒ ninguno aplica (varios RFC), aunque estén prendidos', async () => {
-    emisorMock().mockResolvedValueOnce([
-      fila({ autofacturaSinComercio: true }),
-      fila({ rfc: 'XAXX010101000', autofacturaSinComercio: true }),
-    ])
+    rfcs([fila({ autofacturaSinComercio: true }), fila({ rfc: 'XAXX010101000', autofacturaSinComercio: true })])
     conteoMock().mockResolvedValueOnce([{ venueId: 'v1', _count: { _all: 2 } }])
     const out = await leer()
     expect(out.autofacturaDelTicket.map((x: any) => x.clienteSeFacturaSolo)).toEqual([null, null])
@@ -338,7 +340,7 @@ describe('cfdi_status — D3: autofactura del ticket de un RFC sin comercios', (
 
   // Codex r1 #4: la lista sale recortada a 50; «varios RFC» se cuenta en la base, por local.
   it('🔴 la lista trae UNO de los dos RFC del local (recorte) ⇒ igual dice «varios RFC», con el conteo de la base', async () => {
-    emisorMock().mockResolvedValueOnce([fila({ autofacturaSinComercio: true })])
+    rfcs([fila({ autofacturaSinComercio: true })])
     conteoMock().mockResolvedValueOnce([{ venueId: 'v1', _count: { _all: 2 } }])
     const out = await leer()
     expect(conteoMock()).toHaveBeenCalledWith({ by: ['venueId'], where: { venueId: { in: ['v1'] } }, _count: { _all: true } })
@@ -348,8 +350,14 @@ describe('cfdi_status — D3: autofactura del ticket de un RFC sin comercios', (
   })
 
   it('control — `avisosDeFacturapi` sigue igual y sólo con los RFC de Facturapi', async () => {
-    emisorMock().mockResolvedValueOnce([fila({}), fila({ rfc: 'OTRO', provider: 'FACTURAMA', webhookId: null })])
+    rfcs([fila({}), fila({ rfc: 'OTRO', provider: 'FACTURAMA', webhookId: null })])
     const out = await leer()
     expect(out.avisosDeFacturapi).toEqual([{ venue: 'T', rfc: 'EKU9003173C9', webhookActivo: true, desde: T0.toISOString() }])
+    // Founder («sin romper lo que ya tenemos»): la consulta de los avisos es la MISMA de antes, letra por letra.
+    expect(emisorMock()).toHaveBeenCalledWith({
+      where: { venueId: { in: ['v1'] }, provider: 'FACTURAPI' },
+      select: { rfc: true, webhookId: true, webhookConfiguredAt: true, venue: { select: { name: true } } },
+      take: 50,
+    })
   })
 })

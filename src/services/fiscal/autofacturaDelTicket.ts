@@ -43,3 +43,23 @@ export function motivosQueCierranElQr(
   else if (emisor.csdExpiresAt && emisor.csdExpiresAt.getTime() <= ahora.getTime()) motivos.push(MOTIVO_QR_CSD_VENCIDO)
   return motivos
 }
+
+/** Lo que el bundle de la venta necesita para decidir si aplica la regla (`LoadedOrderBundle` lo cumple). */
+export interface VentaDelQr {
+  rfcSinComercio?: boolean
+  emisor?: EmisorDelQr | null
+  orderCreatedAt?: Date | null
+}
+
+/**
+ * hz:b0c28cec:D3 (founder: «arregla sin romper lo que ya tenemos»): la regla del mes y del CSD SÓLO cierra el QR de un RFC sin comercio.
+ * Con comercio el QR, el «…y factura» y el timbrado quedan exactamente como antes (el POST ya rechazaba otro mes por su cuenta).
+ */
+export function motivosQueCierranElQrSinComercio(venta: VentaDelQr, ahora: Date = new Date()): string[] {
+  return venta.rfcSinComercio ? motivosQueCierranElQr(venta.emisor, venta.orderCreatedAt, ahora) : []
+}
+
+/** La fecha del CSD que revisa la validación antes de timbrar: sólo en un RFC sin comercio (con comercio, como antes: no se compara). */
+export function csdExpiresAtSinComercio(venta: VentaDelQr): Date | null | undefined {
+  return venta.rfcSinComercio ? venta.emisor?.csdExpiresAt : undefined
+}

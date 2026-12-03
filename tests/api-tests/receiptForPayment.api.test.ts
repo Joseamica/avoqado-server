@@ -81,8 +81,7 @@ beforeEach(() => {
     recipientEmail: 'cliente@ejemplo.com',
     recipientPhone: '+5215512345678',
   })
-  // hz:b0c28cec:D3: el «…y factura» también pide el sello (CSD) activo del RFC, como el QR.
-  mockLoadOrderForCfdiFromDb.mockResolvedValue({ facturacionEnabled: true, autofacturaEnabled: true, emisor: { csdStatus: 'ACTIVE' } })
+  mockLoadOrderForCfdiFromDb.mockResolvedValue({ facturacionEnabled: true, autofacturaEnabled: true })
 })
 
 describe.each(RUTAS)('GET liga del recibo — namespace %s', (_namespace, RUTA) => {

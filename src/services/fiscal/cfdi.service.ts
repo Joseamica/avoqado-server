@@ -1,4 +1,5 @@
 // src/services/fiscal/cfdi.service.ts
+import { csdExpiresAtSinComercio } from './autofacturaDelTicket'
 import { BadRequestError, ConflictError, ProviderUnavailableError } from '../../errors/AppError'
 import { bloquearOrdenParaFacturar, bloquearOrdenesParaFacturar } from './admisionIva'
 import { negocioCambioDeOrganizacionError } from './exclusionContable'
@@ -506,6 +507,11 @@ export interface LoadedOrderBundle {
   unsupportedReasons?: string[]
   /** Cuándo se abrió la cuenta: la regla del mes del QR (`autofacturaDelTicket.ts`). Ausente sólo en bundles construidos a mano. */
   orderCreatedAt?: Date
+  /**
+   * hz:b0c28cec:D3: el RFC resolvió la venta SIN ningún comercio ligado (su autofactura la decide `autofacturaSinComercio`). Sólo en ese
+   * camino aplican la regla del mes y del CSD vencido por fecha (`autofacturaDelTicket.ts`): con comercio todo queda como antes.
+   */
+  rfcSinComercio?: boolean
   order: LoadedOrderForCfdiResuelto
 }
 
@@ -806,7 +812,7 @@ export async function issueCfdiForOrder(
   // 4. Validate (D1) — never send garbage to the PAC
   const validation = validateBeforeStamp({
     csdStatus: bundle.emisor.csdStatus,
-    csdExpiresAt: bundle.emisor.csdExpiresAt,
+    csdExpiresAt: csdExpiresAtSinComercio(bundle),
     formaPago: invoiceParams.formaPago,
     receptor: { ...params.receptor },
     items: invoiceParams.items,
@@ -1112,7 +1118,7 @@ export async function emitirConEntrada(
     const validar = (e: EntradaDocumentalV1) =>
       validateBeforeStamp({
         csdStatus: bundle.emisor.csdStatus,
-        csdExpiresAt: bundle.emisor.csdExpiresAt,
+        csdExpiresAt: csdExpiresAtSinComercio(bundle),
         formaPago: e.params.formaPago,
         receptor: params.receptor,
         items: e.params.items,
@@ -2377,6 +2383,7 @@ export async function loadOrderForCfdiFromDb(
       invoiceCashSales: boolean
     } | null
   } | null
+  let rfcSinComercio = false
 
   if (pay.merchantAccountId || pay.ecommerceMerchantId) {
     // Resolve MerchantFiscalConfig via the unique merchantAccountId XOR ecommerceMerchantId
@@ -2415,6 +2422,7 @@ export async function loadOrderForCfdiFromDb(
     // para la TPV o el ecommerce, y quien usa sólo el POS igual tiene que facturar. Su autofactura la decide el interruptor del RFC
     // «Que el cliente se facture solo con el QR del ticket» (hz:b0c28cec:D3, apagado de fábrica); con comercios no cuenta.
     const encendidos = merchantConfigs.filter(c => c.facturacionEnabled)
+    rfcSinComercio = merchantConfigs.length === 0
     cfg = {
       facturacionEnabled: merchantConfigs.length === 0 || encendidos.length > 0,
       autofacturaEnabled:
@@ -2642,6 +2650,7 @@ export async function loadOrderForCfdiFromDb(
     totalCents,
     ...(unsupportedReasons.length > 0 ? { unsupportedReasons } : {}),
     orderCreatedAt: order.createdAt,
+    ...(rfcSinComercio ? { rfcSinComercio } : {}),
     order: {
       venueType: order.venue.type,
       tipAmount: order.tipAmount,
