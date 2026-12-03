@@ -152,6 +152,21 @@ describe('provisioning the accepted intent', () => {
       await expect(provisionHybridPurchase('venue', 'purchase')).resolves.toMatchObject({ status: 'PAYMENT_PENDING' })
       expect(create).not.toHaveBeenCalled()
     })
+    it('Codex r1 #1: si la revisión previa tarda y la llave pasa sus 23 h, no se crea la suscripción', async () => {
+      const ahora = Date.now()
+      const reloj = jest.spyOn(Date, 'now').mockReturnValue(ahora)
+      prismaMock.hybridBillingOperation.findUnique.mockResolvedValue({ providerId: null, status: 'UNKNOWN', createdAt: new Date(ahora) })
+      mockRepartos.mockImplementation(async () => {
+        reloj.mockReturnValue(ahora + 23.5 * 3600000)
+        return soloPrecio
+      })
+      try {
+        await expect(provisionHybridPurchase('venue', 'purchase')).rejects.toMatchObject({ code: 'HYBRID_PROVIDER_UNKNOWN' })
+        expect(create).not.toHaveBeenCalled()
+      } finally {
+        reloj.mockRestore()
+      }
+    })
     it('un carrito sin plan sigue aunque el plan haya cambiado', async () => {
       mockRepartos.mockResolvedValue(metioYSaco)
       prismaMock.hybridPurchase.findUnique.mockResolvedValue({ ...purchase, quote: { ...purchase.quote, offerVersion: 2 } })
@@ -161,6 +176,42 @@ describe('provisioning the accepted intent', () => {
       await expect(provisionHybridPurchase('venue', 'purchase')).resolves.toMatchObject({ status: 'PAYMENT_PENDING' })
     })
   })
+  describe('🔴 Task 24 (Codex b23 r4 #1): una operación anotada que nunca dejó nada en Stripe', () => {
+    const hace = (horas: number) => new Date(Date.now() - horas * 3600000)
+    const vencida = { ...purchase, quotedById: 'staff', paymentExpiresAt: hace(30) }
+    beforeEach(() => {
+      prismaMock.hybridPurchase.findUnique.mockResolvedValue(vencida)
+      prismaMock.hybridPurchase.findUniqueOrThrow.mockResolvedValue(vencida)
+      prismaMock.hybridRedemption.findMany.mockResolvedValue([{ campaignId: 'campaign' }])
+      prismaMock.hybridCampaign.updateMany.mockResolvedValue({ count: 1 })
+    })
+    it('pasada la ventana en que Stripe aún podía crearla (24 h) y sin nada en Stripe: se vence y libera su lugar de campaña', async () => {
+      prismaMock.hybridBillingOperation.findUnique.mockResolvedValue({ providerId: null, status: 'UNKNOWN', createdAt: hace(25) })
+      await expect(provisionHybridPurchase('venue', 'purchase')).resolves.toMatchObject({ purchaseId: 'purchase', status: 'EXPIRED' })
+      expect(list).toHaveBeenCalledWith(expect.objectContaining({ customer: 'cus_test', status: 'all' }), expect.anything())
+      expect(create).not.toHaveBeenCalled()
+      expect(prismaMock.hybridBillingOperation.upsert).not.toHaveBeenCalled()
+      expect(prismaMock.hybridRedemption.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: { status: 'RELEASED' } }))
+    })
+    it('Codex r1 #3: si Stripe no contesta al revisar, no se libera nada y el dueño ve el aviso de siempre (409), no un 500', async () => {
+      prismaMock.hybridBillingOperation.findUnique.mockResolvedValue({ providerId: null, status: 'UNKNOWN', createdAt: hace(25) })
+      list.mockRejectedValue(new Error('timeout'))
+      await expect(provisionHybridPurchase('venue', 'purchase')).rejects.toMatchObject({ code: 'HYBRID_PROVIDER_UNKNOWN' })
+      expect(prismaMock.hybridRedemption.updateMany).not.toHaveBeenCalled()
+    })
+    it('dentro de la ventana todavía puede crearse con su llave: no se vence', async () => {
+      prismaMock.hybridBillingOperation.findUnique.mockResolvedValue({ providerId: null, status: 'UNKNOWN', createdAt: hace(22) })
+      await expect(provisionHybridPurchase('venue', 'purchase')).resolves.toMatchObject({ status: 'PAYMENT_PENDING' })
+      expect(prismaMock.hybridRedemption.updateMany).not.toHaveBeenCalled()
+    })
+    it('pasada la ventana, si Stripe sí tiene la suscripción de este intento, se recupera y no se libera nada', async () => {
+      prismaMock.hybridBillingOperation.findUnique.mockResolvedValue({ providerId: null, status: 'UNKNOWN', createdAt: hace(25) })
+      list.mockResolvedValue({ data: [sub], has_more: false })
+      await expect(provisionHybridPurchase('venue', 'purchase')).resolves.toMatchObject({ status: 'PAYMENT_PENDING' })
+      expect(create).not.toHaveBeenCalled()
+      expect(prismaMock.hybridRedemption.updateMany).not.toHaveBeenCalled()
+    })
+  })
   it('recovers a provider operation after the payment window instead of freeing uncertain payment', async () => {
     prismaMock.hybridPurchase.findUnique.mockResolvedValue({ ...purchase, paymentExpiresAt: new Date(Date.now() - 1) })
     prismaMock.hybridBillingOperation.findUnique.mockResolvedValue({ providerId: null, status: 'UNKNOWN' })
@@ -168,6 +219,10 @@ describe('provisioning the accepted intent', () => {
     await expect(provisionHybridPurchase('venue', 'purchase')).resolves.toMatchObject({ status: 'PAYMENT_PENDING' })
     expect(create).not.toHaveBeenCalled()
     expect(prismaMock.hybridRedemption.updateMany).not.toHaveBeenCalled()
+  })
+  it('Codex r2 #1: si el intento se cerró mientras tanto, no se enseña la liga de pago', async () => {
+    prismaMock.hybridPurchase.updateMany.mockResolvedValue({ count: 0 })
+    await expect(provisionHybridPurchase('venue', 'purchase')).resolves.toMatchObject({ paymentUrl: null })
   })
   it('opens one human-confirmed invoice for N grants without enabling them before payment', async () => {
     const result = await provisionHybridPurchase('venue', 'purchase')

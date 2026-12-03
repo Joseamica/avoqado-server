@@ -2,7 +2,7 @@ import type Stripe from 'stripe'
 import prisma from '@/utils/prismaClient'
 import { ConflictError, NotFoundError } from '@/errors/AppError'
 import { stripe, STRIPE_DENTRO_DEL_CANDADO as options } from '@/services/stripe.service'
-import { recordedStripeWrite } from './hybridProvider'
+import { operacionSinNadaEnStripe, recordedStripeWrite } from './hybridProvider'
 import { provisionHybridPurchase } from './hybridProvision.service'
 import { reconcileHybridInvoice } from './hybridDelivery.service'
 import { endLapsedHybridContracts } from './hybridSeats'
@@ -20,6 +20,7 @@ export async function cancelHybridPurchase(venueId: string, purchaseId: string, 
   const operation = await prisma.hybridBillingOperation.findUnique({ where: { purchaseId_step: { purchaseId, step: 'SUBSCRIPTION' } } })
   const subscriptionId = purchase.stripeSubscriptionId ?? operation?.providerId
   let providerClosed = false
+  let sinNadaEnStripe = false
   if (subscriptionId) {
     const sub = await stripe.subscriptions.retrieve(subscriptionId, {}, options)
     if (
@@ -77,7 +78,11 @@ export async function cancelHybridPurchase(venueId: string, purchaseId: string, 
       },
     )
     providerClosed = true
-  } else if (operation) throw unknown()
+  } else if (operation) {
+    // Task 24: una operación anotada que nunca dejó nada en Stripe y ya pasó su ventana no puede crear nada: se cierra sin tocarlo.
+    if (!(await operacionSinNadaEnStripe(purchase.stripeCustomerId, purchaseId, operation))) throw unknown()
+    sinNadaEnStripe = true
+  }
   return prisma.$transaction(async tx => {
     // Same row lock taken by the operation INSERT trigger: no create may start after this releases the place.
     await tx.$queryRaw`SELECT id FROM "HybridPurchase" WHERE id = ${purchaseId} FOR UPDATE`
@@ -86,7 +91,9 @@ export async function cancelHybridPurchase(venueId: string, purchaseId: string, 
     if (['PAID', 'DELIVERING', 'COMPLETED'].includes(current.status))
       throw new ConflictError('El pago ya fue confirmado.', 'HYBRID_ALREADY_PAID')
     const prepared = await tx.hybridBillingOperation.findUnique({ where: { purchaseId_step: { purchaseId, step: 'SUBSCRIPTION' } } })
-    if (!providerClosed && (prepared || current.stripeSubscriptionId)) throw unknown()
+    // Codex r2 #1: lo que se revisó en Stripe vale sólo si, bajo el candado, nadie guardó todavía una suscripción del intento.
+    const sigueSinNada = sinNadaEnStripe && !current.stripeSubscriptionId && !prepared?.providerId
+    if (!providerClosed && !sigueSinNada && (prepared || current.stripeSubscriptionId)) throw unknown()
     const redemptions = await tx.hybridRedemption.findMany({
       where: { purchaseId, status: 'RESERVED' },
       orderBy: { campaignId: 'asc' },
@@ -112,7 +119,7 @@ export async function cancelHybridPurchase(venueId: string, purchaseId: string, 
         entity: 'HybridPurchase',
         entityId: purchaseId,
         action: `HYBRID_PURCHASE_${status}`,
-        data: { providerClosed },
+        data: { providerClosed, ...(sinNadaEnStripe ? { sinNadaEnStripe } : {}) },
       },
     })
     return { status }
