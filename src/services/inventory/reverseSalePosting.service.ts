@@ -271,7 +271,10 @@ export async function reverseSalePosting(params: {
 
         return { outcome: 'REVERSED' as const, movements: escritos }
       },
-      { etiqueta: 'reverseSalePosting' },
+      // 15 s: el primer paso ESPERA el candado del vale, que un descuento en curso tiene mientras escribe (el de una receta
+      // corre Serializable con hasta 10 s). Con los 5 s por omisión la devolución vencía esperando, se deshacía entera y quien
+      // cancela se tragaba el error: la venta cancelada quedaba descontada (hz:a66e7173:D1, nota de 7dc9092c).
+      { etiqueta: 'reverseSalePosting', timeout: 15_000 },
     )
   } catch (error) {
     // P2002 = el UNIQUE del posting de arriba: alguien ya revirtió esta orden. La
