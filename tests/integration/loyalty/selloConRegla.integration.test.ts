@@ -184,6 +184,25 @@ describe('qué da sello (Postgres real)', () => {
     expect((await prisma.stampReward.findUniqueOrThrow({ where: { id: r.rewardId! } })).parts).toEqual(premio.parts)
   })
 
+  it('por el cobro real (earnPoints, con la configuración que ya trae): la venta que no califica da 0 sellos y la que sí, 1', async () => {
+    const t = await negocio()
+    await prisma.loyaltyConfig.update({ where: { venueId: t.venueId }, data: reglaDeCafe(t.cafe.id, [t.americano.id, t.latte.id]) })
+    const soloPan = await venta(t.venueId, [{ productId: t.concha.id, categoryName: 'Pan', quantity: 2 }])
+    const conCafe = await venta(t.venueId, [
+      { productId: t.americano.id, categoryName: 'Café' },
+      { productId: t.concha.id, categoryName: 'Pan' },
+    ])
+
+    await earnPoints(t.venueId, t.customerId, 100, soloPan)
+    expect(await asientos(t.venueId, soloPan)).toHaveLength(0)
+    expect(await prisma.stampCard.count({ where: { venueId: t.venueId, customerId: t.customerId } })).toBe(0)
+
+    // La misma clienta, el mismo negocio y la misma regla: la venta con café sí sella (la prueba no puede pasar en vacío).
+    await earnPoints(t.venueId, t.customerId, 100, conCafe)
+    expect(await asientos(t.venueId, conCafe)).toEqual([{ part: 0, quantity: 1 }])
+    expect(await asientos(t.venueId, soloPan)).toHaveLength(0)
+  })
+
   it('el Cambio sigue sin sello', async () => {
     const t = await negocio()
     await prisma.loyaltyConfig.update({ where: { venueId: t.venueId }, data: reglaDeCafe(t.cafe.id, [t.americano.id, t.latte.id]) })
