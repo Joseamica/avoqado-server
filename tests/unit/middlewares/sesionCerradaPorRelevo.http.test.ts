@@ -69,14 +69,13 @@ it('sesión viva: pasa como siempre', async () => {
   expect(res.body).toEqual({ ok: true })
 })
 
-it('hz:4e87da3e:D10 · si la base truena al leer la sesión: 503 «reintenta» (nunca 401 ni se acepta ni se marca como relevo)', async () => {
-  // Antes salía 401 «Invalid or expired token»: la app lo leía como sesión muerta y podía llevar a «Iniciar sesión» por un
-  // tropiezo de la base (un deploy, una caída breve). El 503 ya lo trata la app como «reintenta, no cierres».
+it('si la base truena al leer la sesión, sale lo de hoy: nunca se acepta ni se marca como relevo', async () => {
+  // hz:4e87da3e:D10 se quedó así a propósito (Codex r1 #4): un 503 aquí mandaba movimientos de Mesas a la cola sin red. El 401 de
+  // hoy no saca a nadie: la renovación también lee la base y, si tropieza, contesta 5xx y la tablet no cierra.
   estado.mockRejectedValue(new Error('db down'))
 
   const res = await pedir()
 
-  expect(res.status).toBe(503)
-  expect(res.body).toMatchObject({ code: 'SESSION_CHECK_RETRY' })
-  expect(res.body.code).not.toBe('SESSION_SWITCHED_USER')
+  expect(res.status).toBe(401)
+  expect(res.body).toEqual({ error: 'Unauthorized', message: 'Invalid or expired token' })
 })
