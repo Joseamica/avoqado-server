@@ -163,6 +163,36 @@ describe('consumo sin ventas canceladas — reabasto sugerido y días de cobertu
     expect(queso.suggestion.daysUntilStockout).toBeLessThanOrEqual(330)
   })
 
+  it('🔴 una salida de la venta escrita DESPUÉS de la cancelación sigue contando: ésa nunca regresó (Codex r1 #1)', async () => {
+    // Un renglón que falló al cobrar y el barrido reintenta ya cancelada la venta: descuenta, y la reversa (que leyó las
+    // salidas de ese momento) no lo devolvió. Excluirlo escondería consumo real.
+    const { desde, hasta } = ventana30()
+    const antes = await consumoDeVentasDelInsumo(venueId, rawMaterialId, desde, hasta)
+    const venta = await prisma.inventoryPosting.findFirstOrThrow({
+      where: { venueId, sourceId: ordenCanceladaId, effectKind: 'SALE' },
+      include: { lines: true },
+    })
+    const reversa = await prisma.inventoryPosting.findFirstOrThrow({
+      where: { venueId, sourceId: ordenCanceladaId, effectKind: 'CANCELLATION' },
+    })
+    await prisma.rawMaterialMovement.create({
+      data: {
+        rawMaterialId,
+        venueId,
+        type: RawMaterialMovementType.USAGE,
+        quantity: N(-0.25),
+        unit: Unit.KILOGRAM,
+        previousStock: N(11),
+        newStock: N(10.75),
+        postingLineId: venta.lines[0].id,
+        reference: ordenCanceladaId,
+        createdAt: new Date(reversa.createdAt.getTime() + 1000),
+      },
+    })
+    const despues = await consumoDeVentasDelInsumo(venueId, rawMaterialId, new Date(desde), new Date(hasta.getTime() + 5000))
+    expect(despues.minus(antes).toString()).toBe('0.25')
+  })
+
   it('no confunde negocios: una reversa de otro negocio con el mismo id de pedido no saca la venta', async () => {
     const otraOrg = await prisma.organization.create({ data: { name: `Org otra ${sello}`, email: `o${sello}@t.mx`, phone: '5555555555' } })
     const otro = await prisma.venue.create({ data: { organizationId: otraOrg.id, name: `V otra ${sello}`, slug: `vo-${sello}` } })
@@ -179,7 +209,7 @@ describe('consumo sin ventas canceladas — reabasto sugerido y días de cobertu
         },
       })
       const { desde, hasta } = ventana30()
-      expect((await consumoDeVentasDelInsumo(venueId, rawMaterialId, desde, hasta)).toString()).toBe('5') // 4 + 1 viejo
+      expect((await consumoDeVentasDelInsumo(venueId, rawMaterialId, desde, new Date(hasta.getTime() + 5000))).toString()).toBe('5.25') // 4 + 1 viejo + 0.25 tardío
     } finally {
       await prisma.inventoryPosting.deleteMany({ where: { venueId: otro.id } })
       await prisma.venue.deleteMany({ where: { id: otro.id } })

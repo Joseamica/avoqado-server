@@ -7,9 +7,10 @@
  * cobertura) contaba como consumida comida que nunca se hizo (hz:7dc9092c:D6): pedía de más y decía menos días.
  *
  * Aquí la regla es «el pedido cancelado nunca contó como demanda»: se excluye la salida, en la fecha en que salió, si su
- * venta ya tiene la reversa. Para un pronóstico es lo correcto con cualquier dirección que se elija para el costo de
- * ventas (hz:a66e7173:D3, pregunta A/B abierta): la ventana termina «ahora», así que nunca toca un periodo cerrado, y
- * restar la devolución el día que se cancela daría consumo de menos si la venta salió antes de la ventana.
+ * venta ya tiene la reversa y la salida es anterior a ella (la reversa devuelve las salidas que existían al cancelar).
+ * Para un pronóstico es lo correcto con cualquier dirección que se elija para el costo de ventas (hz:a66e7173:D3,
+ * pregunta A/B abierta): la ventana termina «ahora», así que nunca toca un periodo cerrado, y restar la devolución el día
+ * que se cancela daría consumo de menos si la venta salió antes de la ventana.
  *
  * Una salida sin `postingLineId` (anterior al 14-ago-2026, o de un ajuste manual) no se pudo revertir con
  * `reverseSalePosting`, que lee justo esa liga: sigue contando, como antes.
@@ -26,6 +27,7 @@ import { utcTs } from '@/utils/sqlDates'
  * effectKind) para encontrar el gemelo.
  */
 export function noEsDeVentaCancelada(alias = 'rmm'): Prisma.Sql {
+  // El alias va crudo al SQL: sólo un identificador simple.
   if (!/^[a-z_][a-z0-9_]*$/i.test(alias)) throw new Error(`Alias de SQL inválido: ${alias}`)
   const a = Prisma.raw(alias)
   return Prisma.sql`NOT EXISTS (
@@ -38,6 +40,9 @@ export function noEsDeVentaCancelada(alias = 'rmm'): Prisma.Sql {
       AND reversa."sourceId" = venta."sourceId"
       AND reversa."effectKind" = 'CANCELLATION'
     WHERE pl_venta.id = ${a}."postingLineId"
+      -- Sólo lo que la reversa alcanzó a devolver: lee las salidas que existían al cancelar. Una salida escrita DESPUÉS
+      -- (un renglón que falló y el barrido reintentó con la venta ya cancelada) nunca regresó y sigue siendo consumo.
+      AND ${a}."createdAt" <= reversa."createdAt"
   )`
 }
 
