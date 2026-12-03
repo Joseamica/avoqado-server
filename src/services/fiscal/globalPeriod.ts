@@ -24,8 +24,13 @@
 import { GlobalPeriodicity } from '@prisma/client'
 import { fromZonedTime, toZonedTime } from 'date-fns-tz'
 import { FacturapiPeriodicity, SatPeriodicidadCode } from './providers/fiscal-provider.interface'
+import { zonaValida } from '../../utils/datetime'
 
-const MX_TZ = 'America/Mexico_City'
+/**
+ * D10 (hz:117e7d39:D10): los periodos se cortan con el reloj del NEGOCIO (`Venue.timezone`), siempre por día de calendario (SAT). Sin zona
+ * válida (vacía, `null`, «GMT-6»), la de CDMX: la de siempre, y la de las globales guardadas antes de este cambio (su entrada no trae zona).
+ */
+export const MX_TZ = 'America/Mexico_City'
 
 /** Result of a closed-period calculation. */
 export interface ClosedPeriod {
@@ -41,6 +46,8 @@ export interface ClosedPeriod {
   satPeriodicidad: SatPeriodicidadCode
   /** facturapi InvoicingPeriod string value. */
   facturaPeriodicity: FacturapiPeriodicity
+  /** D10: la zona (IANA) con la que se cortó: la del negocio, o CDMX. Su llave lleva el día de inicio EN esta zona. */
+  zona: string
 }
 
 /**
@@ -61,31 +68,33 @@ function pad2(n: number): string {
 }
 
 /**
- * Convert a Mexico-local calendar date (year/month/day) to a UTC Date suitable for Prisma.
- * Uses fromZonedTime so that "2026-05-01 00:00 Mexico" → correct UTC offset.
+ * Convert a local calendar date (year/month/day) in `tz` to a UTC Date suitable for Prisma.
+ * Uses fromZonedTime so that "2026-05-01 00:00 Mexico" → correct UTC offset (and a DST day in Tijuana keeps its 23 or 25 hours).
  */
-function mxToUtc(year: number, month1: number, day: number): Date {
-  // ISO-string "YYYY-MM-DDT00:00:00" interpreted as Mexico local time
+function mxToUtc(year: number, month1: number, day: number, tz: string = MX_TZ): Date {
+  // ISO-string "YYYY-MM-DDT00:00:00" interpreted as local time in `tz` (a STRING: never the Node host zone)
   const localIso = `${year}-${pad2(month1)}-${pad2(day)}T00:00:00`
-  return fromZonedTime(localIso, MX_TZ)
+  return fromZonedTime(localIso, tz)
 }
 
 /**
  * Pure. Given a periodicity and a reference Date (inject `now` — do NOT call Date.now() internally),
  * returns the most-recent fully-closed period with all fields needed for stamp + storage.
  *
- * "Fully closed" means the period has already ended before `now` in Mexico time.
+ * "Fully closed" means the period has already ended before `now` in the business's time (`zona`; CDMX without a valid one).
  *
  * @example
  *   closedPeriodFor('MENSUAL', new Date('2026-06-03T12:00:00Z'))
  *   // → May 2026: periodStart=2026-05-01T06:00:00Z, periodEnd=2026-06-01T06:00:00Z
  *   //   meses='05', anio=2026, satPeriodicidad='04'
  */
-export function closedPeriodFor(periodicity: GlobalPeriodicity, now: Date): ClosedPeriod {
+export function closedPeriodFor(periodicity: GlobalPeriodicity, now: Date, zona?: string | null): ClosedPeriod {
   const { facturaPeriodicity, satPeriodicidad } = PERIODICITY_MAP[periodicity]
+  const tz = zonaValida(zona)
+  const toUtc = (y: number, m: number, d: number) => mxToUtc(y, m, d, tz)
 
-  // Work in Mexico local time throughout
-  const local = toZonedTime(now, MX_TZ)
+  // Work in the business's local time throughout
+  const local = toZonedTime(now, tz)
   const year = local.getFullYear()
   const month1 = local.getMonth() + 1 // 1..12
   const day = local.getDate()
@@ -98,8 +107,8 @@ export function closedPeriodFor(periodicity: GlobalPeriodicity, now: Date): Clos
       const prevMonth = day === 1 ? (month1 === 1 ? 12 : month1 - 1) : month1
       const prevDay = day === 1 ? daysInMonth(prevMonth, prevYear) : day - 1
 
-      const periodStart = mxToUtc(prevYear, prevMonth, prevDay)
-      const periodEnd = mxToUtc(year, month1, day) // exclusive: today's start = yesterday's end
+      const periodStart = toUtc(prevYear, prevMonth, prevDay)
+      const periodEnd = toUtc(year, month1, day) // exclusive: today's start = yesterday's end
 
       return {
         periodStart,
@@ -108,6 +117,7 @@ export function closedPeriodFor(periodicity: GlobalPeriodicity, now: Date): Clos
         anio: prevYear,
         satPeriodicidad,
         facturaPeriodicity,
+        zona: tz,
       }
     }
 
@@ -134,8 +144,8 @@ export function closedPeriodFor(periodicity: GlobalPeriodicity, now: Date): Clos
       const tmMonth = thisMonday.getMonth() + 1
       const tmDay = thisMonday.getDate()
 
-      const periodStart = mxToUtc(pmYear, pmMonth, pmDay)
-      const periodEnd = mxToUtc(tmYear, tmMonth, tmDay)
+      const periodStart = toUtc(pmYear, pmMonth, pmDay)
+      const periodEnd = toUtc(tmYear, tmMonth, tmDay)
 
       // SAT c_Meses = month of the Monday that starts the week
       return {
@@ -145,6 +155,7 @@ export function closedPeriodFor(periodicity: GlobalPeriodicity, now: Date): Clos
         anio: pmYear,
         satPeriodicidad,
         facturaPeriodicity,
+        zona: tz,
       }
     }
 
@@ -154,17 +165,17 @@ export function closedPeriodFor(periodicity: GlobalPeriodicity, now: Date): Clos
       // Closed fortnight when today <= 15 → 2nd fortnight of prev month (16..EOM+1 exclusive).
       if (day > 15) {
         // Closed: 1st fortnight of current month
-        const periodStart = mxToUtc(year, month1, 1)
-        const periodEnd = mxToUtc(year, month1, 16)
-        return { periodStart, periodEnd, meses: pad2(month1), anio: year, satPeriodicidad, facturaPeriodicity }
+        const periodStart = toUtc(year, month1, 1)
+        const periodEnd = toUtc(year, month1, 16)
+        return { periodStart, periodEnd, meses: pad2(month1), anio: year, satPeriodicidad, facturaPeriodicity, zona: tz }
       } else {
         // Closed: 2nd fortnight of previous month
         const prevMonth = month1 === 1 ? 12 : month1 - 1
         const prevYear = month1 === 1 ? year - 1 : year
         const lastDay = daysInMonth(prevMonth, prevYear)
-        const periodStart = mxToUtc(prevYear, prevMonth, 16)
-        const periodEnd = mxToUtc(year, month1, 1) // exclusive: 1st of current month
-        return { periodStart, periodEnd, meses: pad2(prevMonth), anio: prevYear, satPeriodicidad, facturaPeriodicity }
+        const periodStart = toUtc(prevYear, prevMonth, 16)
+        const periodEnd = toUtc(year, month1, 1) // exclusive: 1st of current month
+        return { periodStart, periodEnd, meses: pad2(prevMonth), anio: prevYear, satPeriodicidad, facturaPeriodicity, zona: tz }
       }
     }
 
@@ -174,8 +185,8 @@ export function closedPeriodFor(periodicity: GlobalPeriodicity, now: Date): Clos
       const closedMonth = month1 === 1 ? 12 : month1 - 1
       const closedYear = month1 === 1 ? year - 1 : year
 
-      const periodStart = mxToUtc(closedYear, closedMonth, 1)
-      const periodEnd = mxToUtc(year, month1, 1) // exclusive: 1st of current month
+      const periodStart = toUtc(closedYear, closedMonth, 1)
+      const periodEnd = toUtc(year, month1, 1) // exclusive: 1st of current month
 
       return {
         periodStart,
@@ -184,6 +195,7 @@ export function closedPeriodFor(periodicity: GlobalPeriodicity, now: Date): Clos
         anio: closedYear,
         satPeriodicidad,
         facturaPeriodicity,
+        zona: tz,
       }
     }
 
@@ -209,11 +221,11 @@ export function closedPeriodFor(periodicity: GlobalPeriodicity, now: Date): Clos
       const closedStartMonth = closedPairIndex * 2 + 1 // 1,3,5,7,9,11
       const closedEndMonth = closedStartMonth + 2 // exclusive start of next pair
 
-      const periodStart = mxToUtc(closedYear, closedStartMonth, 1)
+      const periodStart = toUtc(closedYear, closedStartMonth, 1)
       // Exclusive end: first day of the month after the pair
       const endYear = closedEndMonth > 12 ? closedYear + 1 : closedYear
       const endMonth = closedEndMonth > 12 ? 1 : closedEndMonth
-      const periodEnd = mxToUtc(endYear, endMonth, 1)
+      const periodEnd = toUtc(endYear, endMonth, 1)
 
       // SAT c_Meses: pair 0 (Jan+Feb) = '13', pair 1 (Mar+Apr) = '14', ..., pair 5 (Nov+Dec) = '18'
       const meses = String(13 + closedPairIndex)
@@ -225,6 +237,7 @@ export function closedPeriodFor(periodicity: GlobalPeriodicity, now: Date): Clos
         anio: closedYear,
         satPeriodicidad,
         facturaPeriodicity,
+        zona: tz,
       }
     }
   }
@@ -246,13 +259,19 @@ export const PERIODOS_A_REVISAR: Readonly<Record<GlobalPeriodicity, number>> = O
 
 /**
  * C1: los `n` periodos cerrados anteriores al periodo que contiene `instante`, el más reciente primero. Con `instante` = el inicio de un
- * periodo, da los anteriores a él (así se pagina). Contiguos: el fin de cada uno es el inicio del anterior en la lista.
+ * periodo, da los anteriores a él (así se pagina). Contiguos: el fin de cada uno es el inicio del anterior en la lista. D10: en la `zona` del
+ * negocio (CDMX sin una válida).
  */
-export function periodosCerradosRecientes(p: GlobalPeriodicity, instante: Date, n: number = PERIODOS_A_REVISAR[p]): ClosedPeriod[] {
+export function periodosCerradosRecientes(
+  p: GlobalPeriodicity,
+  instante: Date,
+  n: number = PERIODOS_A_REVISAR[p],
+  zona?: string | null,
+): ClosedPeriod[] {
   const r: ClosedPeriod[] = []
   let at = instante
   for (let i = 0; i < n; i++) {
-    const q = closedPeriodFor(p, at)
+    const q = closedPeriodFor(p, at, zona)
     r.push(q)
     at = q.periodStart
   }
@@ -263,24 +282,25 @@ export function periodosCerradosRecientes(p: GlobalPeriodicity, instante: Date, 
  * C1: el periodo CERRADO (a `now`) que empieza exactamente en `desde`, o null (una fecha inválida, una que no es inicio de periodo, o un
  * periodo todavía abierto). Camina hacia atrás desde 70 días después de `desde` (acotado: a lo más 80 pasos).
  */
-export function periodoQueEmpiezaEn(p: GlobalPeriodicity, desde: Date, now: Date): ClosedPeriod | null {
+export function periodoQueEmpiezaEn(p: GlobalPeriodicity, desde: Date, now: Date, zona?: string | null): ClosedPeriod | null {
   const t = desde.getTime()
-  if (!Number.isFinite(t) || t >= closedPeriodFor(p, now).periodEnd.getTime()) return null
-  let q = closedPeriodFor(p, new Date(t + 70 * 86_400_000))
-  for (let i = 0; i < 80 && q.periodStart.getTime() > t; i++) q = closedPeriodFor(p, q.periodStart)
+  if (!Number.isFinite(t) || t >= closedPeriodFor(p, now, zona).periodEnd.getTime()) return null
+  let q = closedPeriodFor(p, new Date(t + 70 * 86_400_000), zona)
+  for (let i = 0; i < 80 && q.periodStart.getTime() > t; i++) q = closedPeriodFor(p, q.periodStart, zona)
   return q.periodStart.getTime() === t ? q : null
 }
 
 /** C1 v5 (C1-P16 = B, Codex C1-31): lo que la persona puede emitir a mano: sólo el inicio exacto de uno de los periodos que revisa el job. */
-export function periodoRecienteQueEmpiezaEn(p: GlobalPeriodicity, desde: Date, now: Date): ClosedPeriod | null {
-  const q = periodoQueEmpiezaEn(p, desde, now)
-  return q && periodosCerradosRecientes(p, now, PERIODOS_A_REVISAR[p]).some(r => mismoPeriodo(r, q)) ? q : null
+export function periodoRecienteQueEmpiezaEn(p: GlobalPeriodicity, desde: Date, now: Date, zona?: string | null): ClosedPeriod | null {
+  const q = periodoQueEmpiezaEn(p, desde, now, zona)
+  return q && periodosCerradosRecientes(p, now, PERIODOS_A_REVISAR[p], zona).some(r => mismoPeriodo(r, q)) ? q : null
 }
 export const MOTIVO_PERIODO_VIEJO = 'Ese periodo ya no se emite desde aquí; pídelo a soporte.'
 
 /**
  * C1 (C1-14): mensual y bimestral son un periodo por (meses, año), sin ambigüedad; diario/semanal/quincenal no traen día ⇒ null. Un código
- * que no corresponde a su periodicidad (mes 13 en mensual, '09' en bimestral, año no entero) ⇒ null.
+ * que no corresponde a su periodicidad (mes 13 en mensual, '09' en bimestral, año no entero) ⇒ null. D10: sólo lo usan las filas viejas (sin
+ * entrada v2), que nacieron cortadas en CDMX: por eso en CDMX.
  */
 export function periodoDeGlobalPeriod(gp: { periodicidad: string; meses: string; anio: number }): ClosedPeriod | null {
   if (!Number.isSafeInteger(gp?.anio) || typeof gp.meses !== 'string' || !/^\d{2}$/.test(gp.meses)) return null
@@ -357,8 +377,8 @@ export function mismoPeriodo(a: ClosedPeriod, b: ClosedPeriod): boolean {
 export const MOTIVO_ANIO_FUERA =
   'El SAT sólo admite la factura global de este año o del anterior; la de este periodo ya no se emite desde Avoqado: pídela a soporte.'
 
-/** C1 (Tarea 11): ¿el año `anio` de un periodo se puede declarar hoy? Sí si es el año de `now` en México o el anterior. */
-export function anioPermitido(anio: number, now: Date): boolean {
-  const actual = toZonedTime(now, MX_TZ).getFullYear()
+/** C1 (Tarea 11): ¿el año `anio` de un periodo se puede declarar hoy? Sí si es el año de `now` (en la zona del negocio, D10) o el anterior. */
+export function anioPermitido(anio: number, now: Date, zona?: string | null): boolean {
+  const actual = toZonedTime(now, zonaValida(zona)).getFullYear()
   return anio === actual || anio === actual - 1
 }
