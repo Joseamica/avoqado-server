@@ -1,10 +1,12 @@
 // tests/integration/online-ordering/alLlegar.yaLlego.integration.test.ts
 /**
- * Integration (REAL DB) — pedir sin caja prendida, pieza 4b: «Ya llegó». La caja convierte el pedido que la clienta guardó con la
- * tienda cerrada en el folio normal de pagar en caja. Lo que los simulacros no prueban: los candados reales (llave `guardado:<id>` →
+ * Integration (REAL DB) — pedir sin caja prendida, piezas 4b y 4c1: «Ya llegó». La caja convierte el pedido que la clienta guardó con
+ * la tienda cerrada en el folio normal de pagar en caja. Lo que los simulacros no prueban: los candados reales (llave `guardado:<id>` →
  * admisión → `FOR UPDATE`) y sus cruces (dos cajas a la vez, contra cancelar, un desenlace de error contra una conversión), la
  * transacción que se revierte, la cuenta que nace por el escritor de la tienda en modo caja (precio, menú, extras, canje, cierre en
  * $0 con su vale y su comanda), lo que contesta al repetir y las rutas reales del POS y de la TPV con sus permisos.
+ * 4c1: el `CAMBIO_DE_TOTAL` completo, con el `ahora` exacto del motor y lo que se quita, medido por una prueba que se revierte vuelta
+ * por vuelta, también cuando otra caja gasta un beneficio o convierte entre el intento real y la prueba.
  * Los espías de `$transaction` y los cruces van primero: después ya corre trabajo en segundo plano (vales de inventario, cobros).
  */
 import { randomUUID } from 'node:crypto'
@@ -34,6 +36,7 @@ import { cancelOnlineOrderByStaff, markOnlineOrderDelivered, markOnlineOrderRead
 import { escribirGuardadoEnTx } from '@/services/online-ordering/alLlegar/guardado.service'
 import { guardadoVivoWhere } from '@/services/online-ordering/alLlegar/vivo'
 import { yaLlego } from '@/services/online-ordering/alLlegar/yaLlego.service'
+import { notifyCustomerPassUpdated } from '@/services/wallet/notifyPassUpdated.service'
 import mobileRouter from '@/routes/mobile/onlineOrders.mobile.routes'
 import tpvRouter from '@/routes/tpv/onlineOrders.tpv.routes'
 import { aTiempo, aparcarLaSiguienteTransaccion, esperarBloqueado } from '@tests/__helpers__/candadosDePostgres'
@@ -122,7 +125,7 @@ const hastaQue = async (listo: () => Promise<boolean>, ms = 5_000) => {
   while (!(await listo()) && Date.now() < fin) await dormir(25)
 }
 
-describe('pedir sin caja prendida · 4b: «Ya llegó» convierte el guardado en el folio de pagar en caja (integration, real DB)', () => {
+describe('pedir sin caja prendida · 4b y 4c1: «Ya llegó» convierte el guardado en el folio de pagar en caja (integration, real DB)', () => {
   let orgId: string | undefined
   let venueId: string | undefined
   let productoP: string
@@ -239,10 +242,14 @@ describe('pedir sin caja prendida · 4b: «Ya llegó» convierte el guardado en 
     return prisma.kdsOrder.count({ where: { venueId: venueId!, orderId } })
   }
   let nClienta = 0
-  /** Una clienta con su cartilla completa y un premio PENDING de `premio` pesos. */
-  const clienta = async (premio: number) => {
-    const phone = `+5255${SELLO}${String(++nClienta).padStart(2, '0')}`
-    const c = await prisma.customer.create({ data: { venueId: venueId!, firstName: `Clienta ${nClienta}`, phone, loyaltyPoints: 0 } })
+  /** Una clienta con su cartilla completa, un premio PENDING de `premio` pesos y sus `puntos`; con `grupo`, sola en un grupo suyo. */
+  const clienta = async (premio: number, o: { puntos?: number; grupo?: boolean } = {}) => {
+    const n = ++nClienta
+    const phone = `+5255${SELLO}${String(n).padStart(2, '0')}`
+    const grupoId = o.grupo ? (await prisma.customerGroup.create({ data: { venueId: venueId!, name: `grupo-${n}` } })).id : null
+    const c = await prisma.customer.create({
+      data: { venueId: venueId!, firstName: `Clienta ${n}`, phone, loyaltyPoints: o.puntos ?? 0, customerGroupId: grupoId },
+    })
     const cartilla = await prisma.stampCard.create({
       data: { customerId: c.id, venueId: venueId!, cycle: 1, stampsRequired: 7, stampsEarned: 7, completedAt: new Date() },
     })
@@ -259,7 +266,49 @@ describe('pedir sin caja prendida · 4b: «Ya llegó» convierte el guardado en 
         },
       })
     ).id
-    return { id: c.id, phone, premioId }
+    return { id: c.id, phone, premioId, grupoId }
+  }
+  let nDescuento = 0
+  /** Un cupón de cuenta del 10 % sobre lo que queda; `usos` es el tope de usos del código. */
+  const cupon = async (usos: number | null = null) => {
+    const n = ++nDescuento
+    const d = await prisma.discount.create({
+      data: { venueId: venueId!, name: `Diez ${n}`, type: 'PERCENTAGE', value: 10, scope: 'ORDER', isAutomatic: false, active: true },
+    })
+    const codigo = `YL${n}${SELLO}`
+    const couponCodeId = (await prisma.couponCode.create({ data: { discountId: d.id, code: codigo, maxUses: usos } })).id
+    return { discountId: d.id, codigo, couponCodeId }
+  }
+  /** Un descuento automático del motor, de `monto` pesos, para el grupo de una sola clienta. */
+  const automatico = (grupoId: string, monto = 10) =>
+    prisma.discount.create({
+      data: {
+        venueId: venueId!,
+        name: `Grupo ${++nDescuento}`,
+        type: 'FIXED_AMOUNT',
+        value: monto,
+        scope: 'ORDER',
+        customerGroupId: grupoId,
+        isAutomatic: true,
+        isStackable: true,
+        active: true,
+      },
+    })
+  /** Otra caja gasta un beneficio: el código del cupón llega a su tope, el premio se canjea o los puntos se van en otra compra. */
+  const agotarCupon = (id: string) => prisma.couponCode.update({ where: { id }, data: { currentUses: 1 } })
+  const usarPremio = (id: string) => prisma.stampReward.update({ where: { id }, data: { status: 'REDEEMED', redeemedAt: new Date() } })
+  const gastarPuntos = (id: string) => prisma.customer.update({ where: { id }, data: { loyaltyPoints: 0 } })
+  /**
+   * Otra caja entre el intento real de «Ya llegó» y su prueba: `otraCaja` corre en cuanto la transacción del intento real se revierte
+   * (sus candados ya se soltaron) y antes de la primera vuelta de la prueba. Devuelve el espía, que cuenta todas las transacciones.
+   */
+  const entreElIntentoYLaPrueba = (otraCaja: () => Promise<unknown>) => {
+    const original = prisma.$transaction.bind(prisma) as (...a: unknown[]) => Promise<unknown>
+    return jest.spyOn(prisma, '$transaction').mockImplementationOnce(((cuerpo: unknown, opciones?: unknown) =>
+      original(cuerpo, opciones).catch(async (e: unknown) => {
+        await otraCaja()
+        throw e
+      })) as never)
   }
   /** Las rutas REALES de la caja (POS y TPV), con la sesión de quien toca. */
   const cajas = express()
@@ -405,7 +454,10 @@ describe('pedir sin caja prendida · 4b: «Ya llegó» convierte el guardado en 
     await prisma.onlineOrderGuardado.deleteMany({ where: v })
     await prisma.onlineOrderingCajaSignal.deleteMany({ where: v })
     await prisma.onlineOrder.deleteMany({ where: v })
+    await prisma.couponRedemption.deleteMany({ where: { couponCode: { discount: v } } })
     await prisma.order.deleteMany({ where: v })
+    await prisma.couponCode.deleteMany({ where: { discount: v } })
+    await prisma.discount.deleteMany({ where: v })
     await prisma.shift.deleteMany({ where: v })
     await prisma.activityLog.deleteMany({ where: v })
     await prisma.productModifierGroup.deleteMany({ where: { product: v } })
@@ -417,6 +469,7 @@ describe('pedir sin caja prendida · 4b: «Ya llegó» convierte el guardado en 
     await prisma.menuCategory.deleteMany({ where: v })
     await prisma.printStation.deleteMany({ where: v })
     await prisma.customer.deleteMany({ where: v })
+    await prisma.customerGroup.deleteMany({ where: v })
     await prisma.loyaltyConfig.deleteMany({ where: v })
     await prisma.onlineOrderingSettings.deleteMany({ where: v })
     await prisma.staffVenue.deleteMany({ where: v })
@@ -518,6 +571,84 @@ describe('pedir sin caja prendida · 4b: «Ya llegó» convierte el guardado en 
     ])
   })
 
+  it('otra cajera convierte entre el rechazo por precio y la prueba: la prueba relee el guardado y contesta YA_LLEGO, no un aviso de precio', async () => {
+    const g = await guardado()
+    await prisma.product.update({ where: { id: productoP }, data: { price: 110 } })
+    // Con `as`: TypeScript no ve la asignación dentro del callback y, sin él, daría `deB` por `undefined` para siempre.
+    let deB = undefined as Awaited<ReturnType<typeof yaLlego>> | undefined
+    const espia = entreElIntentoYLaPrueba(async () => {
+      deB = await convertir(g.id, { staffId: cajeraB, totalAceptado: '220.00' })
+    })
+    try {
+      const ra = await convertir(g.id)
+      expect(deB).toMatchObject({ outcome: 'OK', folio: g.folio })
+      expect(ra).toEqual({ outcome: 'YA_LLEGO', orderId: deB!.orderId, folio: g.folio, estadoFolio: 'POR_PAGAR' })
+    } finally {
+      espia.mockRestore()
+      await prisma.product.update({ where: { id: productoP }, data: { price: 100 } })
+    }
+    expect(await totalDe(deB!.orderId!)).toBe('220.00')
+    expect(await llegadas(g.id)).toBe(1)
+  })
+
+  it('cupón y puntos gastados en otra compra: un solo CAMBIO_DE_TOTAL que quita los dos; cada vuelta es su transacción y no choca con la anterior', async () => {
+    const c = await clienta(10, { puntos: 500 })
+    const cc = await cupon(1)
+    // $200 − $20 (10 %) − $5 (500 puntos a $0.01) = $175.
+    const g = await guardado({ customerId: c.id, telefono: c.phone, beneficios: { cupon: cc.codigo, puntos: 500 }, total: '175.00' })
+    await agotarCupon(cc.couponCodeId)
+    await gastarPuntos(c.id)
+    const espia = jest.spyOn(prisma, '$transaction')
+    try {
+      expect(await convertir(g.id)).toEqual({
+        outcome: 'CAMBIO_DE_TOTAL',
+        folio: g.folio,
+        antes: '175.00',
+        ahora: '200.00',
+        quitar: ['CUPON', 'PUNTOS'],
+      })
+      // El intento real (falta el cupón), la vuelta que ya no encuentra los puntos y la que mide: cada una toma los candados que la
+      // anterior soltó al revertirse.
+      expect(espia).toHaveBeenCalledTimes(3)
+    } finally {
+      espia.mockRestore()
+    }
+    await sinEscribir(g)
+  })
+
+  it('los tres beneficios gastados por otra caja entre el intento real y la prueba: quita los tres y mide en la cuarta vuelta', async () => {
+    const c = await clienta(10, { puntos: 500 })
+    const cc = await cupon(1)
+    // $200 − $20 (10 %) − $10 (premio) − $5 (500 puntos) = $165. Con el precio nuevo serían $183: R2 revierte el intento real.
+    const g = await guardado({
+      customerId: c.id,
+      telefono: c.phone,
+      beneficios: { cupon: cc.codigo, premioId: c.premioId, puntos: 500 },
+      total: '165.00',
+    })
+    await prisma.product.update({ where: { id: productoP }, data: { price: 110 } })
+    const espia = entreElIntentoYLaPrueba(async () => {
+      await agotarCupon(cc.couponCodeId)
+      await usarPremio(c.premioId)
+      await gastarPuntos(c.id)
+    })
+    try {
+      expect(await convertir(g.id)).toEqual({
+        outcome: 'CAMBIO_DE_TOTAL',
+        folio: g.folio,
+        antes: '165.00',
+        ahora: '220.00',
+        quitar: ['CUPON', 'PREMIO', 'PUNTOS'],
+      })
+      // El intento real y cuatro vueltas: tres que encuentran un beneficio gastado y la que mide.
+      expect(espia).toHaveBeenCalledTimes(5)
+    } finally {
+      espia.mockRestore()
+      await prisma.product.update({ where: { id: productoP }, data: { price: 100 } })
+    }
+    await sinEscribir(g)
+  })
+
   // ── la conversión ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
   it('crea el folio normal de 30 min con el mismo folio y token; repetir (respuesta perdida) contesta YA_LLEGO en «Por pagar»', async () => {
@@ -565,15 +696,24 @@ describe('pedir sin caja prendida · 4b: «Ya llegó» convierte el guardado en 
     }
   })
 
-  it('precio que subió: CAMBIO_DE_TOTAL sin escribir nada; con `totalAceptado` nace con el total nuevo', async () => {
+  it('precio que subió en un pedido sin ficha: CAMBIO_DE_TOTAL con el ahora sin escribir nada; con `totalAceptado` nace una sola vez', async () => {
     const g = await guardado()
     await prisma.product.update({ where: { id: productoP }, data: { price: 110 } })
     try {
-      expect(await convertir(g.id)).toEqual({ outcome: 'CAMBIO_DE_TOTAL', folio: g.folio, antes: '200.00' })
+      expect(await convertir(g.id)).toEqual({ outcome: 'CAMBIO_DE_TOTAL', folio: g.folio, antes: '200.00', ahora: '220.00', quitar: [] })
       await sinEscribir(g)
       const r = await convertir(g.id, { totalAceptado: '220.00' })
       expect(r).toMatchObject({ outcome: 'OK' })
       expect(await totalDe(r.orderId!)).toBe('220.00')
+      // El segundo toque se repite (respuesta perdida) con el mismo `totalAceptado`: confirma lo que ya nació, no abre otra cuenta.
+      expect(await convertir(g.id, { totalAceptado: '220.00' })).toEqual({
+        outcome: 'YA_LLEGO',
+        orderId: r.orderId,
+        folio: g.folio,
+        estadoFolio: 'POR_PAGAR',
+      })
+      expect(await prisma.order.count({ where: { venueId: venueId!, externalId: `guardado:${g.id}` } })).toBe(1)
+      expect(await llegadas(g.id)).toBe(1)
     } finally {
       await prisma.product.update({ where: { id: productoP }, data: { price: 100 } })
     }
@@ -592,25 +732,168 @@ describe('pedir sin caja prendida · 4b: «Ya llegó» convierte el guardado en 
     }
   })
 
-  it('el premio que eligió: nace con él aplicado y lo canjea', async () => {
+  it('el premio que eligió: nace con él aplicado, lo canjea y despierta su pase de Wallet después del commit', async () => {
     const c = await clienta(10)
     const g = await guardado({ customerId: c.id, telefono: c.phone, beneficios: { premioId: c.premioId }, total: '190.00' })
     const r = await convertir(g.id)
     expect(r).toMatchObject({ outcome: 'OK', pagado: false, estadoFolio: 'POR_PAGAR' })
     expect(await totalDe(r.orderId!)).toBe('190.00')
     expect(await prisma.stampReward.findUniqueOrThrow({ where: { id: c.premioId } })).toMatchObject({ status: 'REDEEMED' })
+    const avisos = () => jest.mocked(notifyCustomerPassUpdated).mock.calls
+    await hastaQue(async () => avisos().some(([v, cliente]) => v === venueId && cliente === c.id))
+    expect(avisos()).toContainEqual([venueId, c.id])
   })
 
   it('premio ya usado: CAMBIO_DE_TOTAL sin escribir nada; con `quitarBeneficios` nace sin él', async () => {
     const c = await clienta(10)
     const g = await guardado({ customerId: c.id, telefono: c.phone, beneficios: { premioId: c.premioId }, total: '190.00' })
     await prisma.stampReward.update({ where: { id: c.premioId }, data: { status: 'REDEEMED', redeemedAt: new Date() } })
-    expect(await convertir(g.id)).toEqual({ outcome: 'CAMBIO_DE_TOTAL', folio: g.folio, antes: '190.00' })
+    expect(await convertir(g.id)).toEqual({
+      outcome: 'CAMBIO_DE_TOTAL',
+      folio: g.folio,
+      antes: '190.00',
+      ahora: '200.00',
+      quitar: ['PREMIO'],
+    })
     await sinEscribir(g)
     // Si no lo quitara, volvería a chocar con el premio usado.
     const r = await convertir(g.id, { quitarBeneficios: ['PREMIO'], totalAceptado: '200.00' })
     expect(r).toMatchObject({ outcome: 'OK' })
     expect(await totalDe(r.orderId!)).toBe('200.00')
+  })
+
+  it('puntos usados en otra compra: quita los puntos con el ahora exacto; con `quitarBeneficios` nace sin ellos y conserva el premio', async () => {
+    const c = await clienta(10, { puntos: 500 })
+    // $200 − $10 (premio) − $5 (500 puntos a $0.01) = $185.
+    const g = await guardado({ customerId: c.id, telefono: c.phone, beneficios: { premioId: c.premioId, puntos: 500 }, total: '185.00' })
+    await gastarPuntos(c.id)
+    expect(await convertir(g.id)).toEqual({
+      outcome: 'CAMBIO_DE_TOTAL',
+      folio: g.folio,
+      antes: '185.00',
+      ahora: '190.00',
+      quitar: ['PUNTOS'],
+    })
+    await sinEscribir(g)
+    expect(await prisma.stampReward.findUniqueOrThrow({ where: { id: c.premioId } })).toMatchObject({ status: 'PENDING', redeemedAt: null })
+    const r = await convertir(g.id, { quitarBeneficios: ['PUNTOS'], totalAceptado: '190.00' })
+    expect(r).toMatchObject({ outcome: 'OK' })
+    expect(await totalDe(r.orderId!)).toBe('190.00')
+    expect(await prisma.stampReward.findUniqueOrThrow({ where: { id: c.premioId } })).toMatchObject({ status: 'REDEEMED' })
+    expect(await prisma.loyaltyTransaction.count({ where: { customerId: c.id, type: 'REDEEM' } })).toBe(0)
+  })
+
+  it('precio que sube con todos los beneficios vigentes: el ahora exacto del motor, sin quitar nada', async () => {
+    const c = await clienta(10, { puntos: 500 })
+    const cc = await cupon()
+    // $200 − $20 (10 %) − $10 (premio) − $5 (500 puntos) = $165; con P a $110: $220 − $22 − $10 − $5 = $183.
+    const g = await guardado({
+      customerId: c.id,
+      telefono: c.phone,
+      beneficios: { cupon: cc.codigo, premioId: c.premioId, puntos: 500 },
+      total: '165.00',
+    })
+    await prisma.product.update({ where: { id: productoP }, data: { price: 110 } })
+    try {
+      expect(await convertir(g.id)).toEqual({ outcome: 'CAMBIO_DE_TOTAL', folio: g.folio, antes: '165.00', ahora: '183.00', quitar: [] })
+    } finally {
+      await prisma.product.update({ where: { id: productoP }, data: { price: 100 } })
+    }
+    await sinEscribir(g)
+  })
+
+  it('confirmó quitar el cupón y antes del segundo toque se gastan los puntos: quita los dos y nunca vuelve a meter el cupón', async () => {
+    const c = await clienta(10, { puntos: 500 })
+    const cc = await cupon(1)
+    // $200 − $20 (10 %) − $5 (500 puntos) = $175.
+    const g = await guardado({ customerId: c.id, telefono: c.phone, beneficios: { cupon: cc.codigo, puntos: 500 }, total: '175.00' })
+    await agotarCupon(cc.couponCodeId)
+    expect(await convertir(g.id)).toEqual({
+      outcome: 'CAMBIO_DE_TOTAL',
+      folio: g.folio,
+      antes: '175.00',
+      ahora: '195.00',
+      quitar: ['CUPON'],
+    })
+    // Entre los dos toques el código vuelve a tener lugar (si la prueba lo metiera, el ahora sería $180) y los puntos se gastan.
+    await prisma.couponCode.update({ where: { id: cc.couponCodeId }, data: { currentUses: 0 } })
+    await gastarPuntos(c.id)
+    expect(await convertir(g.id, { quitarBeneficios: ['CUPON'], totalAceptado: '195.00' })).toEqual({
+      outcome: 'CAMBIO_DE_TOTAL',
+      folio: g.folio,
+      antes: '195.00',
+      ahora: '200.00',
+      quitar: ['CUPON', 'PUNTOS'],
+    })
+    await sinEscribir(g)
+  })
+
+  it('cupón agotado, premio válido y carrito bajo el mínimo: el ahora lleva el premio, el mínimo no lo rechaza y nace con él', async () => {
+    await prisma.onlineOrderingSettings.update({ where: { venueId: venueId! }, data: { minOrderAmount: 150 } })
+    const c = await clienta(10)
+    const cc = await cupon(1)
+    // 1 × P: $100 − $10 (10 %) − $10 (premio) = $80.
+    const g = await guardado({
+      items: [{ productId: productoP, quantity: 1 }],
+      customerId: c.id,
+      telefono: c.phone,
+      beneficios: { cupon: cc.codigo, premioId: c.premioId },
+      total: '80.00',
+    })
+    await agotarCupon(cc.couponCodeId)
+    expect(await convertir(g.id)).toEqual({ outcome: 'CAMBIO_DE_TOTAL', folio: g.folio, antes: '80.00', ahora: '90.00', quitar: ['CUPON'] })
+    await sinEscribir(g)
+    const r = await convertir(g.id, { quitarBeneficios: ['CUPON'], totalAceptado: '90.00' })
+    expect(r).toMatchObject({ outcome: 'OK' })
+    expect(await totalDe(r.orderId!)).toBe('90.00')
+    expect(await prisma.stampReward.findUniqueOrThrow({ where: { id: c.premioId } })).toMatchObject({ status: 'REDEEMED' })
+  })
+
+  it('CAMBIO_DE_TOTAL no escribe nada aunque el motor, el cupón y el premio ya hubieran escrito antes de que faltaran los puntos', async () => {
+    await postingsQuietos()
+    const c = await clienta(10, { puntos: 500, grupo: true })
+    const auto = await automatico(c.grupoId!, 10)
+    const cc = await cupon()
+    // $200 − $10 (automático) − $20 (el cupón nace con 10 % de lo que queda, $19, y el recálculo del canje del premio re-deriva
+    // el % de cuenta sobre los renglones, `importesDeLasFilas`) − $10 (premio) − $5 (500 puntos) = $155; sin los puntos, $160.
+    const g = await guardado({
+      customerId: c.id,
+      telefono: c.phone,
+      beneficios: { cupon: cc.codigo, premioId: c.premioId, puntos: 500 },
+      total: '155.00',
+    })
+    await gastarPuntos(c.id)
+    const DE_BENEFICIOS = ['DISCOUNT_APPLIED', 'STAMP_REWARD_REDEEMED', 'LOYALTY_POINTS_REDEEMED']
+    const bitacoraDeBeneficios = () => prisma.activityLog.count({ where: { venueId: venueId!, action: { in: DE_BENEFICIOS } } })
+    const vales = () => prisma.inventoryPosting.count({ where: { venueId: venueId! } })
+    const [bitacoraAntes, valesAntes] = [await bitacoraDeBeneficios(), await vales()]
+
+    expect(await convertir(g.id)).toEqual({
+      outcome: 'CAMBIO_DE_TOTAL',
+      folio: g.folio,
+      antes: '155.00',
+      ahora: '160.00',
+      quitar: ['PUNTOS'],
+    })
+
+    await sinEscribir(g)
+    expect(await prisma.onlineOrder.count({ where: { trackingToken: g.trackingToken } })).toBe(0)
+    expect(await prisma.customer.findUniqueOrThrow({ where: { id: c.id } })).toMatchObject({ loyaltyPoints: 0 })
+    expect(await prisma.loyaltyTransaction.count({ where: { customerId: c.id } })).toBe(0)
+    expect(await prisma.stampReward.findUniqueOrThrow({ where: { id: c.premioId } })).toMatchObject({
+      status: 'PENDING',
+      redeemedAt: null,
+      orderDiscountId: null,
+    })
+    expect(await prisma.couponCode.findUniqueOrThrow({ where: { id: cc.couponCodeId } })).toMatchObject({ currentUses: 0 })
+    expect(await prisma.couponRedemption.count({ where: { couponCodeId: cc.couponCodeId } })).toBe(0)
+    expect(await prisma.discount.findUniqueOrThrow({ where: { id: cc.discountId } })).toMatchObject({ currentUses: 0 })
+    expect(await prisma.discount.findUniqueOrThrow({ where: { id: auto.id } })).toMatchObject({ currentUses: 0 })
+    expect(await prisma.walletPassOutbox.count({ where: { venueId: venueId!, customerId: c.id } })).toBe(0)
+    expect(await prisma.activityLog.count({ where: { entity: 'StampReward', entityId: c.premioId } })).toBe(0)
+    expect(await bitacoraDeBeneficios()).toBe(bitacoraAntes)
+    expect(await vales()).toBe(valesAntes)
+    expect(jest.mocked(notifyCustomerPassUpdated).mock.calls.filter(([, cliente]) => cliente === c.id)).toEqual([])
   })
 
   it.each<[string, Prisma.OnlineOrderingSettingsUpdateInput]>([
