@@ -994,7 +994,10 @@ export async function quarantineBatch(venueId: string, batchId: string, reason: 
       return updated
     }
 
-    const previousStock = updated.rawMaterial.currentStock
+    // Saldo bajo candado del insumo (lote → insumo, como la venta): el del `include` no tiene candado y una venta de otro lote
+    // entre esa lectura y esta escritura quedaba borrada (mismo cruce que Codex D14 r2 #1 encontró al liberar).
+    const previousStock = await leerSaldoConCandado(tx, venueId, batch.rawMaterialId)
+    if (previousStock === null) throw new AppError('No encontramos el insumo de ese lote.', 404)
     const newStock = previousStock.sub(remaining)
 
     await tx.rawMaterial.update({
@@ -1069,6 +1072,9 @@ export async function releaseBatchFromQuarantine(venueId: string, batchId: strin
   }
 
   return prisma.$transaction(async tx => {
+    // Candado del lote ANTES de releerlo: dos liberaciones a la vez esperan una a la otra y la segunda ve el lote ya liberado
+    // (sin esto, las dos leían «retenido» y sumaban dos veces lo que quedaba). Orden de candados: lote → insumo.
+    await tx.$queryRaw`SELECT id FROM "StockBatch" WHERE id = ${batchId} AND "venueId" = ${venueId} FOR UPDATE`
     // Re-read inside the tx: anything could have happened between the read above and here.
     const fresh = await tx.stockBatch.findUnique({
       where: { id: batchId },
@@ -1092,7 +1098,10 @@ export async function releaseBatchFromQuarantine(venueId: string, batchId: strin
 
     // Only a batch coming back as ACTIVE with a remainder rejoins the aggregate.
     if (newStatus === BatchStatus.ACTIVE && remaining.greaterThan(0)) {
-      const previousStock = updated.rawMaterial.currentStock
+      // Codex D14 r2 #1: el saldo se lee bajo candado del insumo, no del `include` (sin candado): una venta que restó sin lote
+      // entre esa lectura y esta escritura quedaba borrada (saldo 5 en vez de 3).
+      const previousStock = await leerSaldoConCandado(tx, venueId, batch.rawMaterialId)
+      if (previousStock === null) throw new AppError('No encontramos el insumo de ese lote.', 404)
       const newStock = previousStock.add(remaining)
 
       // D14: si el saldo estaba en negativo (ventas que restaron sin lote), lo liberado paga primero esa deuda y sólo lo que

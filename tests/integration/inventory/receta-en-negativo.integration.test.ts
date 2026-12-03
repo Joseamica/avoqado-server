@@ -441,6 +441,38 @@ describe('D14 · receta en negativo: venta → negativo → entrada → cuadre',
 
   // ── venta y entrada al mismo tiempo ──────────────────────────────────────
 
+  it('Codex D14 r2 #1: una venta sin lote y la liberación del lote al mismo tiempo: la venta no se borra', async () => {
+    const rm = await insumo({ stock: 5, lotes: [5] })
+    const [lote] = await lotesDe(rm)
+    await quarantineBatch(venueId, lote.id, 'Revisión de calidad')
+    const prod = await platillo(rm, 1)
+
+    const [venta, liberacion] = await Promise.allSettled([
+      vender(prod, 2),
+      releaseBatchFromQuarantine(venueId, lote.id, 'Pasó la revisión'),
+    ])
+
+    expect(venta.status).toBe('fulfilled')
+    expect(liberacion.status).toBe('fulfilled')
+    // Pase lo que pase primero: 5 liberados − 2 vendidos = 3, y el lote dice lo mismo.
+    expect(await cuadre(rm)).toEqual({ saldo: 3, sumaLotes: 3, cuadra: true })
+  })
+
+  it('dos liberaciones del mismo lote a la vez: una gana, la otra contesta 409 y no suma dos veces', async () => {
+    const rm = await insumo({ stock: 5, lotes: [5] })
+    const [lote] = await lotesDe(rm)
+    await quarantineBatch(venueId, lote.id, 'Revisión de calidad')
+
+    const resultados = await Promise.allSettled([
+      releaseBatchFromQuarantine(venueId, lote.id, 'Liberó la cocina'),
+      releaseBatchFromQuarantine(venueId, lote.id, 'Liberó el gerente'),
+    ])
+
+    expect(resultados.filter(r => r.status === 'fulfilled')).toHaveLength(1)
+    expect((resultados.find(r => r.status === 'rejected') as PromiseRejectedResult).reason).toMatchObject({ statusCode: 409 })
+    expect(await cuadre(rm)).toEqual({ saldo: 5, sumaLotes: 5, cuadra: true })
+  })
+
   it('una venta corta y una entrada del mismo insumo al mismo tiempo: las dos pasan, sin trabarse, y lotes y saldo cuadran', async () => {
     const rm = await insumo({ stock: 1, lotes: [1] })
     const prod = await platillo(rm, 0.5)

@@ -1084,7 +1084,8 @@ export async function deductStockForModifiers(
     })
     const modifierUnit = modifier.unit ?? modRawMaterial.unit
     const totalInModifierUnit = modifier.quantityPerUnit.mul(orderItemQuantity).mul(modifierQty)
-    const totalQuantity = toRawMaterialUnit(totalInModifierUnit, modifierUnit, modRawMaterial)
+    // A los 3 decimales del almacén, mínimo 0.001, como la receta base (Codex D14 r2 #2: 0.4 g en kg salía 0.000 y quedaba «aplicado»).
+    const totalQuantity = paraElAlmacen(toRawMaterialUnit(totalInModifierUnit, modifierUnit, modRawMaterial)).toNumber()
 
     await deductStockFIFO(venueId, modifier.rawMaterialId, totalQuantity, RawMaterialMovementType.USAGE, {
       reason: `Modifier: ${modifier.name}`,
@@ -1229,7 +1230,7 @@ export async function deductStockForRecipe(
             })
             const subModifierUnit = substitutionModifier.modifier.unit ?? subRawMaterial.unit
             const totalQtyInRecipeUnit = substitutionModifier.modifier.quantityPerUnit!.mul(quantity).mul(substitutionModifier.quantity)
-            const totalQty = toRawMaterialUnit(totalQtyInRecipeUnit, subModifierUnit, subRawMaterial)
+            const totalQty = paraElAlmacen(toRawMaterialUnit(totalQtyInRecipeUnit, subModifierUnit, subRawMaterial)).toNumber() // mínimo 0.001, como la receta base
 
             await deductStockFIFOInTx(tx, venueId, substitutionModifier.modifier.rawMaterialId!, totalQty, RawMaterialMovementType.USAGE, {
               reason: `Substitution: ${substitutionModifier.modifier.name} for ${recipe.product?.name}`,

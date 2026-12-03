@@ -168,6 +168,74 @@ describe('deductStockForModifiers — el extra ADDITION resta aunque falte insum
   })
 })
 
+// Codex D14 r2 #2: un extra o una sustitución de 0.4 g sobre un insumo que se lleva en kg son 0.0004 kg, que la columna
+// Decimal(12,3) guarda como 0.000: el movimiento salía en cero y la línea quedaba «aplicada» sin restar nada. La receta base
+// ya pasaba por `paraElAlmacen` (mínimo 0.001); los extras y las sustituciones, no.
+describe('extras y sustituciones diminutos: nunca restan cero', () => {
+  const kg = { unit: Unit.KILOGRAM }
+
+  it('🔴 extra de 0.4 g sobre un insumo en kg resta 0.001 kg, no 0', async () => {
+    mocked.rawMaterial.findUniqueOrThrow.mockResolvedValue(insumo('rm-sal', 'Sal', 0, kg))
+    mocked.rawMaterial.findFirst.mockResolvedValue(insumo('rm-sal', 'Sal', 0, kg))
+    mocked.rawMaterial.findUnique.mockResolvedValue(insumo('rm-sal', 'Sal', -0.001, kg))
+
+    await deductStockForModifiers(
+      VENUE,
+      1,
+      [
+        {
+          quantity: 1,
+          modifier: {
+            id: 'mod-sal',
+            name: 'Extra sal',
+            groupId: 'grupo-extras',
+            rawMaterialId: 'rm-sal',
+            quantityPerUnit: new Decimal('0.4'),
+            unit: Unit.GRAM,
+            inventoryMode: 'ADDITION' as any,
+          },
+        },
+      ],
+      ORDER,
+      'staff-1',
+      'line-1',
+    )
+
+    expect(movimientos()).toHaveLength(1)
+    expect(new Decimal(movimientos()[0].quantity).toNumber()).toBe(-0.001)
+    expect(saldosEscritos()).toEqual([['rm-sal', -0.001]])
+  })
+
+  it('🔴 sustitución de 0.4 g sobre un insumo en kg resta 0.001 kg, no 0', async () => {
+    mocked.recipe.findUnique.mockResolvedValue({
+      product: { id: PRODUCT, name: 'Taco' },
+      lines: [linea('rm-salsa', 'Salsa verde', 10, { isVariable: true, linkedModifierGroupId: 'grupo-salsas' })],
+    })
+    mocked.rawMaterial.findUniqueOrThrow.mockResolvedValue(insumo('rm-chile', 'Chile seco', 0, kg))
+    mocked.rawMaterial.findFirst.mockResolvedValue(insumo('rm-chile', 'Chile seco', 0, kg))
+    mocked.rawMaterial.findUnique.mockResolvedValue(insumo('rm-chile', 'Chile seco', -0.001, kg))
+
+    await deductStockForRecipe(VENUE, PRODUCT, 1, ORDER, 'staff-1', [
+      {
+        quantity: 1,
+        modifier: {
+          id: 'mod-chile',
+          name: 'Chile seco',
+          groupId: 'grupo-salsas',
+          rawMaterialId: 'rm-chile',
+          quantityPerUnit: new Decimal('0.4'),
+          unit: Unit.GRAM,
+          inventoryMode: 'SUBSTITUTION' as any,
+        },
+      },
+    ])
+
+    expect(movimientos()).toHaveLength(1)
+    expect(new Decimal(movimientos()[0].quantity).toNumber()).toBe(-0.001)
+    expect(saldosEscritos()).toEqual([['rm-chile', -0.001]])
+  })
+})
+
 describe('adjustStock — un ajuste POSITIVO sobre un saldo negativo ya no se rechaza', () => {
   beforeEach(() => {
     ;(createStockBatch as jest.Mock).mockResolvedValue({ id: 'lote-1', batchNumber: 'B-1', costPerUnit: new Decimal('0.5') })
