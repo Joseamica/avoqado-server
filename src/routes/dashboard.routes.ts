@@ -10085,17 +10085,24 @@ router.get(
  *         application/json:
  *           schema:
  *             type: object
- *             required:
- *               - permissions
+ *             description: Manda `permissions` (lista completa, paneles viejos) o `cambios` (sólo las casillas que se movieron).
  *             properties:
  *               permissions:
  *                 type: array
  *                 items:
  *                   type: string
  *                 example: ["menu:read", "menu:create", "orders:read"]
+ *               cambios:
+ *                 type: object
+ *                 description: RESERVADO («Permisos como Square», hz:e255fb63:D3). Esta versión todavía no guarda listas exactas y responde 409 LISTA_EXACTA_TODAVIA_NO; mandar `permissions`.
+ *                 properties:
+ *                   marcar: { type: array, items: { type: string } }
+ *                   desmarcar: { type: array, items: { type: string } }
  *     responses:
  *       200:
  *         description: Permissions updated successfully
+ *       409:
+ *         description: Fase 1 de «Permisos como Square» — `cambios` todavía no se guarda (LISTA_EXACTA_TODAVIA_NO), o el puesto ya es lista exacta y un panel viejo intenta reescribirlo (PUESTO_CON_LISTA_EXACTA).
  *       400: { $ref: '#/components/responses/BadRequestError' }
  *       401: { $ref: '#/components/responses/UnauthorizedError' }
  *       403: { $ref: '#/components/responses/ForbiddenError' }
