@@ -11,8 +11,6 @@ import { orderReadableVenuesFor } from './orders'
 const POR_PAGINA = 25
 const MAX_ANULACIONES_POR_CUENTA = 20
 const DIA = /^\d{4}-\d{2}-\d{2}$/
-// El id desempata: sin él, una cuenta se pierde o se repite entre páginas.
-const ORDEN_ESTABLE = [{ createdAt: 'desc' as const }, { id: 'desc' as const }]
 
 /** «¿Qué productos se anularon ayer?»: las cuentas con al menos un producto anulado, con qué, por qué y quién. */
 export function registerVoidedItemsTools(server: McpServer, scope: McpScope) {
@@ -61,12 +59,13 @@ export function registerVoidedItemsTools(server: McpServer, scope: McpScope) {
             // En la misma consulta (sin N+1) y acotadas por cuenta; el total de arriba dice cuántas faltan.
             actions: {
               where: { actionType: ActionType.VOID },
-              orderBy: ORDEN_ESTABLE,
+              orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
               take: MAX_ANULACIONES_POR_CUENTA,
               select: { reason: true, metadata: true, createdAt: true, performedBy: { select: { firstName: true, lastName: true } } },
             },
           },
-          orderBy: ORDEN_ESTABLE,
+          // El id va al final y a la vista: sin él, una cuenta se pierde o se repite entre páginas.
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           skip: (page - 1) * POR_PAGINA,
           take: POR_PAGINA,
         }),
