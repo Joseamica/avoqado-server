@@ -44,5 +44,8 @@ it('pasado el minuto de la caché, el relleno desde la base trae el motivo que q
 
   await expect(estadoDeSesionCached('ses_a')).resolves.toEqual({ viva: false, motivo: 'switch_user' })
   expect(db.session.findUnique).toHaveBeenCalledTimes(1)
-  expect(db.session.findUnique).toHaveBeenCalledWith({ where: { id: 'ses_a' }, select: { revokedAt: true, revokedReason: true } })
+  expect(db.session.findUnique).toHaveBeenCalledWith({
+    where: { id: 'ses_a' },
+    select: { revokedAt: true, revokedReason: true, pendienteDeUso: true },
+  })
 })

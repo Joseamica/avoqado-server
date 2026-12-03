@@ -13,6 +13,7 @@ import { generateRefreshToken } from '@/jwt.service'
 import { invalidateSession } from '@/services/auth/sessionCache'
 import socketManager from '@/communication/sockets/managers/socketManager'
 import { cerrarSesionDelPos } from '@/services/mobile/auth.mobile.service'
+import * as sessionService from '@/services/auth/session.service'
 
 const db = prisma as any
 const llaveDeLaCaja = () => generateRefreshToken('staff_a', 'org_1', undefined, 'venue_1', { sid: 'ses_a' })
@@ -55,4 +56,15 @@ it('una llave sin sesión (legacy) no toca nada', async () => {
   await expect(cerrarSesionDelPos(legacy)).resolves.toBe(false)
 
   expect(db.session.updateMany).not.toHaveBeenCalled()
+})
+
+it('🔴 hz:4e87da3e:D2 N1 · si «Cerrar sesión» es el primer uso de una B pendiente, primero la activa (cierra a A) y luego la cierra', async () => {
+  const activar = jest.spyOn(sessionService, 'activarSiPendiente').mockResolvedValue({ viva: true, motivo: null })
+  db.session.updateMany.mockResolvedValue({ count: 1 })
+
+  await expect(cerrarSesionDelPos(llaveDeLaCaja())).resolves.toBe(true)
+
+  expect(activar).toHaveBeenCalledWith('ses_a')
+  expect(activar.mock.invocationCallOrder[0]).toBeLessThan(db.session.updateMany.mock.invocationCallOrder[0])
+  activar.mockRestore()
 })
