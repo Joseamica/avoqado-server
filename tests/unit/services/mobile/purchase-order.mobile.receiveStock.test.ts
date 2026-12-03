@@ -94,6 +94,8 @@ function makePo(items: any[], status = 'CONFIRMED') {
 function wireTransaction() {
   mockedPrisma.$transaction.mockImplementation(async (cb: (tx: any) => Promise<any>) => {
     const tx = {
+      // Los candados de la recepción (orden, lotes del renglón, insumo) son `SELECT … FOR UPDATE`: aquí no devuelven nada.
+      $queryRaw: jest.fn().mockResolvedValue([]),
       purchaseOrder: mockedPrisma.purchaseOrder,
       purchaseOrderItem: mockedPrisma.purchaseOrderItem,
       rawMaterial: mockedPrisma.rawMaterial,
@@ -120,6 +122,21 @@ beforeEach(() => {
 })
 
 describe('receiveStock (mobile) — invariante FIFO y conversión de unidades', () => {
+  it('🔴 la meta se calcula con lo recibido RELEÍDO bajo el candado de la orden, no con la lectura de antes (hz:a66e7173:D1)', async () => {
+    // El POS leyó 0 recibidos; mientras su escaneo de +2 esperaba la orden, el DASHBOARD confirmó 3.
+    const item = makeItem({ quantityOrdered: new Decimal(10) })
+    mockedPrisma.purchaseOrder.findFirst.mockResolvedValue(makePo([item]))
+    mockedPrisma.purchaseOrderItem.findFirst
+      .mockResolvedValueOnce({ quantityReceived: new Decimal(3) }) // la relectura del POS, ya con la orden bloqueada
+      .mockResolvedValue({ ...item, quantityReceived: new Decimal(3) })
+
+    await receiveStock(PO_ID, VENUE_ID, [{ itemId: ITEM_ID, receivedQuantity: 2 }], 'staff-1')
+
+    // 3 + 2 = 5, no la «meta 2» de la lectura vieja (que drenaba lo que el DASHBOARD acababa de recibir).
+    const meta = mockedPrisma.purchaseOrderItem.update.mock.calls[0][0].data.quantityReceived
+    expect(new Decimal(meta).toNumber()).toBe(5)
+  })
+
   it('crea un StockBatch por la cantidad recibida (en unidad del insumo, costo normalizado)', async () => {
     await receiveStock(PO_ID, VENUE_ID, [{ itemId: ITEM_ID, receivedQuantity: 5 }], 'staff-1')
 

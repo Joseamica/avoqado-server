@@ -98,6 +98,8 @@ function makeTxProxy() {
     rawMaterial: mockedPrisma.rawMaterial,
     stockBatch: mockedPrisma.stockBatch,
     rawMaterialMovement: mockedPrisma.rawMaterialMovement,
+    // Los candados de la recepción (orden, lotes del renglón, insumo) son `SELECT … FOR UPDATE`: aquí no devuelven nada.
+    $queryRaw: jest.fn().mockResolvedValue([]),
   }
 }
 

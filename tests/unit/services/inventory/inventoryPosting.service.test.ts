@@ -413,6 +413,12 @@ describe('applySalePosting', () => {
     const first = await applySalePosting('post-1', 'staff-1')
     expect(first?.issues).toHaveLength(1)
     expect(finalStateCall()?.data).toMatchObject({ status: 'PARTIAL_FAILED' })
+    // El FAILED va cercado al reclamo (hz:a66e7173:D1): si la venta se canceló en medio (vale y renglón SKIPPED), un FAILED
+    // tardío no deja el renglón «por reintentar» bajo un vale que ya nadie toma.
+    expect(prismaMock.inventoryPostingLine.updateMany).toHaveBeenCalledWith({
+      where: { id: 'line-2', posting: expect.objectContaining({ id: 'post-1', status: 'APPLYING', updatedAt: expect.any(Date) }) },
+      data: { status: 'FAILED', reason: 'deadlock' },
+    })
 
     // Reintento: la línea 1 ya está APPLIED; solo la 2 se re-aplica.
     jest.clearAllMocks()

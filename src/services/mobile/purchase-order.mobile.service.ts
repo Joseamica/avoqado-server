@@ -10,7 +10,7 @@ import { BadRequestError, NotFoundError } from '../../errors/AppError'
 import { logAction } from '../dashboard/activity-log.service'
 import { applyItemReceiveStatusInTx } from '../dashboard/purchaseOrder.service'
 import type { UpdatePurchaseOrderItemStatusDto } from '../../schemas/dashboard/inventory.schema'
-import { PurchaseOrderItemStatus, PurchaseOrderStatus } from '@prisma/client'
+import { Prisma, PurchaseOrderItemStatus, PurchaseOrderStatus } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
 
 // ============================================================================
@@ -407,12 +407,19 @@ export async function receiveStock(poId: string, venueId: string, items: Receive
   // Mobile sends DELTAS (quantity received in this scan); the shared
   // state-machine takes the ABSOLUTE accumulated target, so convert first.
   await prisma.$transaction(async tx => {
+    // 🔴 La meta se calcula con la orden BLOQUEADA (hz:a66e7173:D1), el mismo candado de las demás recepciones. Antes salía de
+    // la lectura de arriba: si el DASHBOARD confirmaba 5 en medio, un escaneo de +2 llegaba como «meta 2» y drenaba 3.
+    await tx.$queryRaw(Prisma.sql`SELECT id FROM "PurchaseOrder" WHERE id = ${poId} AND "venueId" = ${venueId} FOR UPDATE`)
     for (const receiveItem of items) {
       const poItem = po.items.find(i => i.id === receiveItem.itemId)
       if (!poItem) continue
       if (!(receiveItem.receivedQuantity > 0)) continue
 
-      const targetQty = Number(poItem.quantityReceived) + receiveItem.receivedQuantity
+      const vigente = await tx.purchaseOrderItem.findFirst({
+        where: { id: poItem.id, purchaseOrderId: poId },
+        select: { quantityReceived: true },
+      })
+      const targetQty = Number(vigente?.quantityReceived ?? poItem.quantityReceived) + receiveItem.receivedQuantity
       if (targetQty > Number(poItem.quantityOrdered)) {
         throw new BadRequestError(
           `No se puede recibir ${receiveItem.receivedQuantity} ${poItem.unit} de "${poItem.rawMaterial?.name ?? poItem.product?.name ?? 'el artículo'}": ` +

@@ -71,6 +71,11 @@ describe('receivePurchaseOrder — lotes dentro de la transacción', () => {
     prismaMock.purchaseOrder.findUnique.mockResolvedValue(mockOrder())
     prismaMock.purchaseOrder.update.mockResolvedValue({})
     prismaMock.purchaseOrderItem.update.mockResolvedValue({})
+    // Lo ya recibido se relee con la orden bloqueada (hz:a66e7173:D1); aquí nada se había recibido antes.
+    prismaMock.purchaseOrderItem.findFirst.mockResolvedValue({
+      quantityReceived: new Decimal(0),
+      quantityOrdered: new Decimal(1_000_000),
+    } as any)
     prismaMock.purchaseOrderItem.findMany.mockResolvedValue([
       { id: 'poi-1', receiveStatus: 'RECEIVED', quantityOrdered: new Decimal(500), quantityReceived: new Decimal(50) },
     ])
@@ -89,6 +94,22 @@ describe('receivePurchaseOrder — lotes dentro de la transacción', () => {
       { receivedDate: '2026-08-13', items: [{ purchaseOrderItemId: 'poi-1', quantityReceived: 50 }] } as any,
       STAFF_ID,
     )
+
+  it('🔴 revalida «no excede lo ordenado» con la orden BLOQUEADA: si otra recepción entró en medio, 409 y nada se crea (hz:a66e7173:D1)', async () => {
+    // La lectura de antes de la transacción decía 0 recibidos; bajo el candado ya hay 480 de 500 («Recibir todo» entró en medio).
+    prismaMock.purchaseOrderItem.findFirst.mockResolvedValue({
+      quantityReceived: new Decimal(480),
+      quantityOrdered: new Decimal(500),
+    } as any)
+
+    await expect(receive()).rejects.toMatchObject({ statusCode: 409 })
+    expect(createStockBatch).not.toHaveBeenCalled()
+    expect(prismaMock.rawMaterial.update).not.toHaveBeenCalled()
+    // El candado de la orden va antes de la relectura.
+    const candado = prismaMock.$queryRaw.mock.invocationCallOrder[0]
+    const relectura = prismaMock.purchaseOrderItem.findFirst.mock.invocationCallOrder[0]
+    expect(candado).toBeLessThan(relectura)
+  })
 
   it('createStockBatch corre con el cliente tx y skipAudit (nunca fuera de la transacción)', async () => {
     // Con el increment atómico el update devuelve el saldo YA resuelto.

@@ -52,6 +52,11 @@ describe('receivePurchaseOrder — presentación en el servicio real', () => {
     prismaMock.purchaseOrder.findUnique.mockResolvedValue(order())
     prismaMock.purchaseOrder.update.mockResolvedValue({})
     prismaMock.purchaseOrderItem.update.mockResolvedValue({})
+    // Lo ya recibido se relee con la orden bloqueada (hz:a66e7173:D1); aquí nada se había recibido antes.
+    prismaMock.purchaseOrderItem.findFirst.mockResolvedValue({
+      quantityReceived: new Decimal(0),
+      quantityOrdered: new Decimal(1_000_000),
+    } as any)
     prismaMock.purchaseOrderItem.findMany.mockResolvedValue([
       { id: 'poi-presentacion', receiveStatus: 'RECEIVED', quantityOrdered: new Decimal(50), quantityReceived: new Decimal(50) },
     ])

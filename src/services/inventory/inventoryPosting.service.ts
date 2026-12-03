@@ -562,8 +562,10 @@ export async function applySalePosting(
         available: null,
         reason: error.message,
       })
-      await prisma.inventoryPostingLine.update({
-        where: { id: line.id },
+      // Sólo si el vale sigue siendo de este reclamo (hz:a66e7173:D1): si mientras tanto se canceló la venta (vale SKIPPED,
+      // renglón SKIPPED), un FAILED tardío dejaría un renglón «por reintentar» bajo un vale que ya nadie va a tomar.
+      await prisma.inventoryPostingLine.updateMany({
+        where: { id: line.id, posting: { id: postingId, status: 'APPLYING', updatedAt: claimStamp } },
         data: { status: 'FAILED', reason: error.message },
       })
       logger.error('❌ [InventoryPosting] Línea de posting falló — queda para reintento', {
@@ -655,15 +657,17 @@ export async function createCustomerReturnPostingInTx(
       payloadSnapshot: {
         staffId: staffId ?? null,
         ...(params.motivo ? { motivo: params.motivo } : {}),
-        lines: lines.filter(l => !l.noReponer).map(l => {
-          const p = byId.get(l.productId)
-          return {
-            orderItemId: l.orderItemId,
-            productId: l.productId,
-            inventoryMethod: l.eligibility ? l.eligibility.inventoryMethod : (p?.inventoryMethod ?? null),
-            eligible: l.eligibility ? l.eligibility.eligible : !!(p?.trackInventory && p.inventoryMethod === 'QUANTITY' && p.inventory),
-          }
-        }),
+        lines: lines
+          .filter(l => !l.noReponer)
+          .map(l => {
+            const p = byId.get(l.productId)
+            return {
+              orderItemId: l.orderItemId,
+              productId: l.productId,
+              inventoryMethod: l.eligibility ? l.eligibility.inventoryMethod : (p?.inventoryMethod ?? null),
+              eligible: l.eligibility ? l.eligibility.eligible : !!(p?.trackInventory && p.inventoryMethod === 'QUANTITY' && p.inventory),
+            }
+          }),
       },
       lines: {
         create: lines.map(l => ({

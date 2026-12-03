@@ -43,6 +43,9 @@ export async function cancelDeliveryOrder(externalOrderId: string, provider: Del
   // Idempotente: los webhooks son at-least-once y un reintento no puede volver a auditar
   // ni a repetir la alerta.
   if (order.status === OrderStatus.CANCELLED) {
+    // La devolución del stock SÍ se repite (es idempotente): si el proceso murió entre marcar la orden cancelada y devolver,
+    // este reintento es la única oportunidad de cancelar el vale de la venta antes de que el barrido lo aplique (hz:a66e7173:D1).
+    await devolverElStock(order, motivo, externalId)
     return { outcome: 'ALREADY_CANCELLED', orderId: order.id }
   }
 
@@ -106,7 +109,10 @@ export async function cancelDeliveryOrder(externalOrderId: string, provider: Del
     return { yaCancelada: false as const, cobroVivo, cobradoEnCaja: cobradoEnCaja._count._all > 0 }
   }, ORDER_LOCK_WAIT_BUDGET)
 
-  if (bajoCandado.yaCancelada) return { outcome: 'ALREADY_CANCELLED', orderId: order.id }
+  if (bajoCandado.yaCancelada) {
+    await devolverElStock(order, motivo, externalId)
+    return { outcome: 'ALREADY_CANCELLED', orderId: order.id }
+  }
   const { cobroVivo } = bajoCandado
   if (bajoCandado.cobradoEnCaja) {
     // Codex código r1 #6: además de la bitácora (escrita bajo el candado), una notificación a quien concilia. Nunca lanza.
@@ -145,7 +151,35 @@ export async function cancelDeliveryOrder(externalOrderId: string, provider: Del
   // deliberado: lo urgente es sacar la comanda de la cocina —eso detiene el desperdicio en
   // segundos—, y `reverseSalePosting` abre su propia transacción (Prisma no anida
   // interactivas). Si la reversa falla, la cancelación YA quedó firme: se grita, y como la
-  // reversa es idempotente se puede reintentar sin devolver el stock dos veces.
+  // reversa es idempotente el siguiente aviso de la plataforma la vuelve a intentar.
+  await devolverElStock(order, motivo, externalId)
+
+  void logAction({
+    action: 'DELIVERY_ORDER_CANCELLED',
+    entity: 'Order',
+    entityId: order.id,
+    venueId: order.venueId,
+    data: { externalId, provider, motivo: motivo ?? null, total: (order.total as Prisma.Decimal).toString() },
+  })
+
+  logger.info('🛵 [DeliveryCancel] pedido cancelado por el proveedor', {
+    orderId: order.id,
+    orderNumber: order.orderNumber,
+    externalId,
+    motivo,
+  })
+  return { outcome: 'CANCELLED', orderId: order.id }
+}
+
+/**
+ * Devuelve al inventario lo que la venta descontó y cancela lo que todavía no descontaba (`reverseSalePosting`). Nunca lanza:
+ * la cancelación ya quedó firme; si esto falla se grita, y como es idempotente el siguiente aviso lo vuelve a intentar.
+ */
+async function devolverElStock(
+  order: { id: string; venueId: string; orderNumber: string },
+  motivo: string | undefined | null,
+  externalId: string,
+) {
   try {
     const rev = await reverseSalePosting({
       venueId: order.venueId,
@@ -165,20 +199,4 @@ export async function cancelDeliveryOrder(externalOrderId: string, provider: Del
       error: error instanceof Error ? error.message : String(error),
     })
   }
-
-  void logAction({
-    action: 'DELIVERY_ORDER_CANCELLED',
-    entity: 'Order',
-    entityId: order.id,
-    venueId: order.venueId,
-    data: { externalId, provider, motivo: motivo ?? null, total: (order.total as Prisma.Decimal).toString() },
-  })
-
-  logger.info('🛵 [DeliveryCancel] pedido cancelado por el proveedor', {
-    orderId: order.id,
-    orderNumber: order.orderNumber,
-    externalId,
-    motivo,
-  })
-  return { outcome: 'CANCELLED', orderId: order.id }
 }

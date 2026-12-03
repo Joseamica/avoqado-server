@@ -525,6 +525,33 @@
     }
   },
   "aperturas": {
+    "src/services/dashboard/fifoBatch.service.ts#quarantineBatch": {
+      "etiqueta": "quarantineBatch",
+      "cantidad": 1,
+      "nota": "hz:a66e7173:D1 (candados de inventario): lotes antes que insumo, como la venta; la red repite un cruce residual entre insumos. La bitácora va después del commit."
+    },
+    "src/services/dashboard/fifoBatch.service.ts#releaseBatchFromQuarantine": {
+      "etiqueta": "releaseBatchFromQuarantine",
+      "cantidad": 1,
+      "nota": "hz:a66e7173:D1 (candados de inventario): lotes antes que insumo, como la venta; la red repite un cruce residual entre insumos. La bitácora va después del commit."
+    },
+    "src/services/dashboard/interVenueTransfer.service.ts#dispatchInterVenueTransfer": {
+      "etiqueta": "dispatchInterVenueTransfer",
+      "cantidad": 1,
+      "serializable": true,
+      "nota": "hz:a66e7173:D1 (candados de inventario): lotes antes que insumo, como la venta; la red repite un cruce residual entre insumos. «replayed» sale del retorno."
+    },
+    "src/services/dashboard/interVenueTransfer.service.ts#receiveInterVenueTransfer": {
+      "etiqueta": "receiveInterVenueTransfer",
+      "cantidad": 1,
+      "serializable": true,
+      "nota": "hz:a66e7173:D1 (candados de inventario): lotes antes que insumo, como la venta; la red repite un cruce residual entre insumos. «replayed» sale del retorno."
+    },
+    "src/services/inventory/reverseSalePosting.service.ts#reverseSalePosting": {
+      "etiqueta": "reverseSalePosting",
+      "cantidad": 1,
+      "nota": "hz:a66e7173:D1 (candados de inventario): lotes antes que insumo, como la venta; la red repite un cruce residual entre insumos. El vale SALE se bloquea primero (la cerca del descuento lo tiene). El log sale en quien llama."
+    },
     "src/controllers/dashboard/referrals/referrals.controller.ts#generateCustomerCodeHandler": {
       "etiqueta": "generateCustomerCodeHandler",
       "cantidad": 1,
