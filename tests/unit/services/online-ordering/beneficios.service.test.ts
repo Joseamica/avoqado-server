@@ -919,15 +919,29 @@ describe('Tarjeta de sellos · la tienda ofrece el premio que sí aplica a la cu
     const q = await cotizar()
 
     expect(q.oferta?.premio).toEqual({ id: 'rw-viejo', etiqueta: 'Café gratis', faltante: 'Agrega Café para usar el premio' })
-    expect(q.descartados).toEqual([]) // no es «ya no disponible»: el premio sigue ahí, sólo le falta su pieza
+    expect(q.descartados).toEqual([]) // sin elegir nada no hay nada «descartado»: el premio sigue ahí, sólo le falta su pieza
     expect(toPublicQuote(q).oferta?.premio).toEqual({
       id: 'rw-viejo',
       etiqueta: 'Café gratis',
       faltante: 'Agrega Café para usar el premio',
     })
+
+    // Y si ya lo había ELEGIDO: la tienda dice qué agregar (`faltante`, campo nuevo) y, sin cambiar lo de siempre, lo apunta en
+    // `descartados` (el widget publicado deja de pintarlo «aplicado» con ese dato; uno nuevo lee `faltante`).
+    ;(canjearPremioEnTx as jest.Mock).mockRejectedValue(
+      new BadRequestError('Agrega Café para usar el premio', 'STAMP_REWARD_MISSING_PARTS'),
+    )
+    const elegido = await cotizar({ premioId: 'rw-viejo' })
+    expect(elegido.descartados).toEqual(['PREMIO'])
+    expect(toPublicQuote(elegido).oferta?.premio).toEqual({
+      id: 'rw-viejo',
+      etiqueta: 'Café gratis',
+      faltante: 'Agrega Café para usar el premio',
+    })
+    expect(toPublicQuote(elegido).descartados).toEqual(['PREMIO'])
   })
 
-  it('un premio ELEGIDO que pierde su pieza dice qué agregar y no sale en descartados', async () => {
+  it('un premio ELEGIDO que pierde su pieza dice qué agregar Y sigue en descartados (el widget publicado lo trata como siempre)', async () => {
     ;(canjearPremioEnTx as jest.Mock).mockRejectedValue(
       new BadRequestError('Agrega Café para usar el premio', 'STAMP_REWARD_MISSING_PARTS'),
     )
@@ -935,7 +949,9 @@ describe('Tarjeta de sellos · la tienda ofrece el premio que sí aplica a la cu
 
     const q = await cotizar({ premioId: 'rw-viejo' })
 
-    expect(q.descartados).toEqual([])
+    // Compatible hacia atrás: el widget publicado calcula «premio aplicado» como `elegido && !descartados.includes('PREMIO')`; si el premio
+    // dejara de salir en `descartados` pintaría «aplicado» con «Quitar» sin que el total traiga el descuento.
+    expect(q.descartados).toEqual(['PREMIO'])
     expect(q.oferta?.premio).toEqual({ id: 'rw-viejo', etiqueta: 'Café gratis', faltante: 'Agrega Café para usar el premio' })
   })
 

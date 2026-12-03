@@ -58,8 +58,10 @@ export interface PremioOfrecible {
 export interface OfertaDeBeneficios {
   /**
    * D8: `lineIndex` = el renglón del carrito donde caería si lo usa («Va en tu Latte»); sólo de producto gratis, y sólo al cotizar.
-   * Tarjeta de sellos fase 1: `faltante` («Agrega Café para usar el premio») = al premio le falta su pieza en esta cuenta; no es «ya no
-   * disponible» (`descartados`): sigue por cobrar. Es el más viejo que SÍ aplica a la cuenta; si ninguno aplica, el más viejo con su faltante.
+   * Tarjeta de sellos fase 1: `faltante` («Agrega Café para usar el premio») = al premio le falta su pieza en esta cuenta: sigue por
+   * cobrar, sólo le falta algo. Si la clienta ya lo había ELEGIDO, además sale en `descartados` (como siempre: el widget publicado lo trata
+   * así); un widget nuevo lee `faltante` y dice qué agregar. Es el más viejo que SÍ aplica a la cuenta; si ninguno aplica, el más viejo
+   * con su faltante.
    */
   premio: { id: string; etiqueta: string; lineIndex?: number; faltante?: string } | null
   /**
@@ -292,7 +294,7 @@ export async function aplicarBeneficiosEnTx(
    * si le falta su pieza, qué agregar.
    */
   premioOfrecido?: { id: string; faltante: string | null }
-  /** Sólo al cotizar con un premio ELEGIDO al que le falta su pieza: el «Agrega … para usar el premio» (no sale en `descartados`). */
+  /** Sólo al cotizar con un premio ELEGIDO al que le falta su pieza: el «Agrega … para usar el premio» (además de salir en `descartados`). */
   premioElegidoSinPieza?: string
   /** Sólo al cotizar con `puntosOfrecidos`: lo que el canje usaría de esos puntos en este punto de la cadena (`puntosQueSeCanjean`). */
   puntosUsables?: { puntos: number; monto: number }
@@ -353,8 +355,9 @@ export async function aplicarBeneficiosEnTx(
   let renglonDelPremio: string | null = null
   let renglonOfrecido: string | null = null
   let premioOfrecido: { id: string; faltante: string | null } | undefined
-  // Tarjeta de sellos fase 1: el premio ELEGIDO al que le falta su pieza no es «ya no disponible»: dice qué agregar (objeto, no `let`:
-  // la asigna un cierre y TypeScript no lo sigue).
+  // Tarjeta de sellos fase 1: el premio ELEGIDO al que le falta su pieza dice qué agregar (`premioElegidoSinPieza` → `oferta.premio.faltante`)
+  // y, para no cambiarle nada al widget publicado, SIGUE apuntándose en `descartados` (objeto, no `let`: lo asigna un cierre y TypeScript
+  // no lo sigue).
   const sinPieza: { texto?: string } = {}
   if (eleccion.premioId) {
     const premioId = eleccion.premioId
@@ -369,7 +372,9 @@ export async function aplicarBeneficiosEnTx(
       }
     })
     if (r === DESCARTADO) {
-      if (sinPieza.texto === undefined) descartados.push('PREMIO')
+      // 🔴 Compatibilidad: el widget publicado pinta «premio aplicado» con `elegido && !descartados.includes('PREMIO')`; sin esta marca
+      // enseñaría el premio puesto con un total que no lo trae. El texto de qué agregar viaja aparte, en un campo nuevo y opcional.
+      descartados.push('PREMIO')
     } else {
       renglonDelPremio = r.renglonPremiadoId ?? null
       // La misma de `avisarPremioCanjeado` (redeemStampReward.service.ts).
