@@ -1,11 +1,11 @@
 ---
 paths:
-  - 'src/services/crm/email/**/*.ts'
-  - 'src/jobs/crm-*.ts'
-  - 'src/mcp/tools/crm.ts'
-  - 'src/controllers/webhooks/resend.webhook.controller.ts'
-  - 'src/controllers/crm/crmEmail.controller.ts'
-  - 'src/routes/crm.routes.ts'
+  - '**/src/services/crm/email/**/*.ts'
+  - '**/src/jobs/crm-*.ts'
+  - '**/src/mcp/tools/crm.ts'
+  - '**/src/controllers/webhooks/resend.webhook.controller.ts'
+  - '**/src/controllers/crm/crmEmail.controller.ts'
+  - '**/src/routes/crm.routes.ts'
 ---
 
 # CRM propio · correo (fase 2: plantillas, campañas masivas y Gmail del vendedor)
