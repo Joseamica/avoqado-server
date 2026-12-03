@@ -132,7 +132,8 @@ export async function revokeSessionsForDevice(input: { venueId: string; deviceId
     await tomarCandadoDelAparato(tx, deviceId)
     const ahora = new Date()
     const directas = await tx.session.updateManyAndReturn({
-      where: { venueId: input.venueId, deviceId, revokedAt: null },
+      // hz:4e87da3e:D13: también la que nació en otra sucursal y ya recibió llave de ésta (el POS se cambió de sucursal).
+      where: { deviceId, revokedAt: null, OR: [{ venueId: input.venueId }, { venuesConLlave: { has: input.venueId } }] },
       data: { revokedAt: ahora, revokedReason: input.reason },
       select: { id: true, pendienteDeUso: true, parentSessionId: true },
     })

@@ -129,7 +129,8 @@ export async function validarSesionDelAparato(p: {
   //
   // ⚠️ «De ESTE venue» vale para una sesión que entró por PIN, que está anclada a su sucursal (la renovación
   // tampoco la deja cambiarse). Una sesión de contraseña (o passkey, o Google) SÍ puede cambiarse de sucursal al
-  // renovar, y su fila se queda anotada donde nació a propósito («sacar esta tablet» la busca ahí). Exigirle a ésa
+  // renovar; su fila se queda donde nació a propósito y anota en `venuesConLlave` a dónde se cambió (D13: «sacar esta
+  // tablet» la encuentra en las dos sucursales). Exigirle a ésa
   // la sucursal de entrada dejaba a un dueño con varias sucursales sin poder «Cambiar usuario» en la que se cambió
   // (decía «PIN incorrecto» con el PIN correcto, 30-nov). La ruta ya exige que quien llama pertenezca a ESTE venue
   // (`requireVenueMembership`), así que relevar aquí es lo mismo que ya podía hacer renovando.
