@@ -21,6 +21,7 @@ import { BatchStatus, MovementType, Prisma, RawMaterialMovementType } from '@pri
 
 import { crearLoteEnTx, pagarDeudaAlEntrar } from '@/services/dashboard/fifoBatch.service'
 import { destinoDeLoDevuelto } from '@/services/inventory/destinoDeLoDevuelto'
+import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
 
 /**
@@ -341,9 +342,15 @@ export async function reverseSalePosting(params: {
     )
   } catch (error) {
     // P2002 = el UNIQUE del posting de arriba: alguien ya revirtió esta orden. La
-    // transacción entera se deshizo, así que NADA se devolvió dos veces.
+    // transacción entera se deshizo, así que NADA se devolvió dos veces. Sólo si esa reversa EXISTE: otro UNIQUE de la
+    // misma transacción (el folio repetido de un lote nuevo) también es P2002, y tomarlo por «ya revertida» dejaba la
+    // venta cancelada con su inventario descontado (Codex, unión D1 + D2, hallazgo 4).
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-      return { outcome: 'ALREADY_REVERSED', movements: 0 }
+      const reversa = await prisma.inventoryPosting.findFirst({
+        where: { venueId, sourceKind: 'ORDER', sourceId: orderId, effectKind: 'CANCELLATION' },
+        select: { id: true },
+      })
+      if (reversa) return { outcome: 'ALREADY_REVERSED', movements: 0 }
     }
     throw error
   }
