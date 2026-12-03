@@ -289,6 +289,29 @@ describe('póliza de costo de ventas por sucursal, que también baja (hz:7dc9092
     expect(await saldo(norte, costoAcct)).toBe(0)
   })
 
+  // Codex código r1 #6: si el RFC de la sucursal cambió después de calcular, el registro no escribe en el libro del otro RFC.
+  it('🔴 el registro no escribe si el RFC con el que se calculó ya no es el de la sucursal', async () => {
+    const antes = (await llaves(norte)).length
+    await expect(
+      postJournalEntry(
+        norte,
+        {
+          date: `${periodo}-01`,
+          source: 'COGS',
+          idempotencyKey: `cogs:${norte}:${periodo}:rfc-viejo`,
+          concept: `Ajuste de costo de ventas ${periodo}`,
+          lines: [
+            { ledgerAccountId: inventarioAcct, debitCents: 100, creditCents: 0 },
+            { ledgerAccountId: costoAcct, debitCents: 0, creditCents: 100 },
+          ],
+        },
+        { staffId: null },
+        { organizationId: x.organizationId, rfc: 'XAXX010101000' },
+      ),
+    ).rejects.toThrow('El RFC de la sucursal cambió')
+    expect((await llaves(norte)).length).toBe(antes)
+  })
+
   it('mes cerrado: el ajuste no entra (como cualquier póliza nueva) y no deja nada a medias', async () => {
     await prisma.accountingPeriodLock.create({ data: { organizationId: x.organizationId, rfc: x.rfc, period: periodo } })
     try {

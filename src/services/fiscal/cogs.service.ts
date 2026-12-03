@@ -24,6 +24,7 @@ import { getMappings } from './accountMapping.service'
 import { resolveScopeOrNull } from './chartOfAccounts.service'
 import { parseDbDateRange } from '../../utils/datetime'
 import { utcTs } from '../../utils/sqlDates'
+import logger from '../../config/logger'
 
 const DEFAULT_TZ = 'America/Mexico_City'
 const PERIOD_RE = /^\d{4}-(0[1-9]|1[0-2])$/
@@ -69,8 +70,11 @@ function enCentavos(costImpact: Prisma.Decimal | null | undefined, piezas: Pieza
  * periodo llega a pesar, se suman en SQL.
  */
 export async function computePeriodCogsCents(venueId: string, from: Date, to: Date): Promise<number> {
-  const [rm, inv] = await Promise.all([
-    prisma.$queryRaw<Array<{ total: Prisma.Decimal | null }>>`
+  // Las dos consultas en UNA foto de la base (Codex código r1 #2 de hz:7dc9092c:D5): una cancelación que se guarda entre
+  // las dos ya no deja el costo de insumos de antes con las piezas de después.
+  const [rm, inv] = await prisma.$transaction(
+    [
+      prisma.$queryRaw<Array<{ total: Prisma.Decimal | null }>>`
       SELECT SUM(rmm."costImpact") AS total
         FROM "RawMaterialMovement" rmm
        WHERE rmm."venueId" = ${venueId}
@@ -85,7 +89,7 @@ export async function computePeriodCogsCents(venueId: string, from: Date, to: Da
                    ON c."venueId" = s."venueId" AND c."sourceKind" = s."sourceKind" AND c."sourceId" = s."sourceId" AND c."effectKind" = 'CANCELLATION'
                 WHERE l.id = rmm."postingLineId" AND rmm."createdAt" <= c."createdAt"))
     `,
-    prisma.$queryRaw<PiezaVendida[]>`
+      prisma.$queryRaw<PiezaVendida[]>`
       SELECT im.quantity, im."unitCost"
         FROM "InventoryMovement" im
         JOIN "Inventory" i ON i.id = im."inventoryId"
@@ -101,7 +105,9 @@ export async function computePeriodCogsCents(venueId: string, from: Date, to: Da
                    ON c."venueId" = s."venueId" AND c."sourceKind" = s."sourceKind" AND c."sourceId" = s."sourceId" AND c."effectKind" = 'CANCELLATION'
                 WHERE l.id = im."postingLineId" AND im."createdAt" <= c."createdAt"))
     `,
-  ])
+    ],
+    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+  )
   return enCentavos(rm[0]?.total, inv)
 }
 
@@ -145,27 +151,28 @@ export async function generateCogsPolicyForVenue(venueId: string, period: string
 
   // La llave siempre llevó la sucursal: sólo cuentan SUS pólizas, aunque otra sucursal comparta RFC y cuentas (hz:7dc9092c:D5).
   const prefijo = `cogs:${venueId}:${period}:`
-  for (let vuelta = 1; ; vuelta++) {
+  const suyas: Prisma.JournalEntryWhereInput = {
+    organizationId: scope.organizationId,
+    rfc: scope.rfc,
+    source: JournalEntrySource.COGS,
+    period,
+    idempotencyKey: { startsWith: prefijo },
+  }
+  let registro = false
+  let totalCogsCents = 0
+  // Después de cada póliza se vuelve a leer, hasta que el libro diga lo mismo que el costo (Codex código r1 #1): si otra
+  // generación o una venta se cruzó entre la lectura y el registro, el libro se corrige en esta misma llamada.
+  for (let vuelta = 1; vuelta <= MAX_VUELTAS; vuelta++) {
     // Lo registrado se lee ANTES que el costo (Codex plan r1 #1): si otra generación registra entre medio, ya usó la llave
     // que vamos a usar y la nuestra no entra; la vuelta siguiente lee lo suyo.
-    const propias = await prisma.journalEntry.findMany({
-      where: {
-        organizationId: scope.organizationId,
-        rfc: scope.rfc,
-        source: JournalEntrySource.COGS,
-        period,
-        idempotencyKey: { startsWith: prefijo },
-      },
-      select: { status: true, totalDebitCents: true, lines: { select: { debitCents: true, creditCents: true, description: true } } },
-      take: TOPE_DE_POLIZAS + 1,
-    })
-    // ponytail: una generación por clic; si una sucursal llegara a TOPE en un mes, la suma estaría incompleta: se detiene.
-    if (propias.length > TOPE_DE_POLIZAS) throw new Error(`La sucursal tiene más de ${TOPE_DE_POLIZAS} pólizas de costo en ${period}.`)
-    // La llave cuenta todas (nunca se repite); lo registrado, sólo las vigentes, como lo lee el libro.
-    const priorCents = propias.filter(e => e.status !== JournalEntryStatus.CANCELLED).reduce((s, e) => s + costoRegistrado(e), 0)
-    const totalCogsCents = await computePeriodCogsCents(venueId, from, to)
+    const { llaves, priorCents } = await registradoEnElLibro(suyas)
+    totalCogsCents = await computePeriodCogsCents(venueId, from, to)
     const deltaCents = totalCogsCents - priorCents
-    if (deltaCents === 0) return { posted: false, cogsCents: totalCogsCents, reason: propias.length === 0 ? 'noCogs' : 'upToDate' }
+    if (deltaCents === 0) {
+      return registro
+        ? { posted: true, cogsCents: totalCogsCents }
+        : { posted: false, cogsCents: totalCogsCents, reason: llaves === 0 ? 'noCogs' : 'upToDate' }
+    }
 
     const sube = deltaCents > 0
     const monto = Math.abs(deltaCents)
@@ -182,22 +189,49 @@ export async function generateCogsPolicyForVenue(venueId: string, period: string
         date: toStr, // último día del periodo
         type: JournalEntryType.DIARIO,
         source: JournalEntrySource.COGS,
-        idempotencyKey: `${prefijo}n${propias.length}`,
+        idempotencyKey: `${prefijo}n${llaves}`,
         concept: sube ? `Costo de ventas ${period}` : `Ajuste de costo de ventas ${period} (inventario devuelto por pedidos cancelados)`,
         lines: sube ? [costo, inventario] : [inventario, costo],
       },
       { staffId: actorStaffId },
+      // Si el RFC de la sucursal cambia a media generación, no se escribe en el libro del RFC nuevo lo calculado con el
+      // anterior (Codex código r1 #6): la siguiente generación lo calcula con el nuevo.
+      { organizationId: scope.organizationId, rfc: scope.rfc },
     )
-    // Con una llave ya usada, el registro devuelve la póliza de OTRA generación: si no es nuestro importe, se vuelve a leer.
-    if (costoRegistrado(entry) === deltaCents) return { posted: true, cogsCents: totalCogsCents }
-    if (vuelta === MAX_VUELTAS) return { posted: false, cogsCents: totalCogsCents, reason: 'concurrentGeneration' }
+    // Con una llave ya usada, el registro devuelve la póliza de OTRA generación: la vuelta siguiente la lee y sigue.
+    if (costoRegistrado(entry) === deltaCents) registro = true
   }
+  // ponytail: si cada vuelta se cruza con otro cambio, la siguiente generación termina de cuadrar (lo registrado es la base).
+  logger.warn(`[cogs] La póliza de costo de ${period} no cuadró tras ${MAX_VUELTAS} vueltas: otra generación o venta se cruzó.`)
+  return { posted: registro, cogsCents: totalCogsCents, reason: 'concurrentGeneration' }
+}
+
+/**
+ * Lo que las pólizas de costo de la sucursal ya registraron, sumado en la base (sin tope; Codex código r1 #4), y cuántas llaves
+ * van: la llave cuenta también las canceladas (nunca se repite); lo registrado, sólo las vigentes, como lo lee el libro. Primero
+ * las llaves y luego las sumas: si otra generación registra entre medio, nuestra llave choca con la suya.
+ */
+async function registradoEnElLibro(suyas: Prisma.JournalEntryWhereInput): Promise<{ llaves: number; priorCents: number }> {
+  const llaves = await prisma.journalEntry.count({ where: suyas })
+  const vigentes: Prisma.JournalEntryWhereInput = { ...suyas, status: { not: JournalEntryStatus.CANCELLED } }
+  const [conRenglon, sinRenglon] = await Promise.all([
+    prisma.journalLine.aggregate({
+      _sum: { debitCents: true, creditCents: true },
+      where: { description: LINEA_COSTO, journalEntry: vigentes },
+    }),
+    // Las de antes de D5 no nombran su renglón y todas fueron DEBE Costo / HABER Inventario: su costo es su total.
+    prisma.journalEntry.aggregate({
+      _sum: { totalDebitCents: true },
+      where: { ...vigentes, lines: { none: { description: LINEA_COSTO } } },
+    }),
+  ])
+  const priorCents = (conRenglon._sum.debitCents ?? 0) - (conRenglon._sum.creditCents ?? 0) + (sinRenglon._sum.totalDebitCents ?? 0)
+  return { llaves, priorCents }
 }
 
 const LINEA_COSTO = 'Costo de ventas'
 const LINEA_INVENTARIO = 'Inventario'
-const MAX_VUELTAS = 3
-const TOPE_DE_POLIZAS = 500
+const MAX_VUELTAS = 4
 
 type PolizaDeCosto = {
   totalDebitCents: number

@@ -8,9 +8,10 @@ jest.mock('../../../../src/utils/prismaClient', () => ({
     rawMaterialMovement: { aggregate: jest.fn() },
     inventoryMovement: { findMany: jest.fn() },
     venue: { findUnique: jest.fn() },
-    journalEntry: { findUnique: jest.fn(), findMany: jest.fn() },
+    journalEntry: { count: jest.fn(), aggregate: jest.fn() },
     journalLine: { aggregate: jest.fn() },
     $queryRaw: jest.fn(),
+    $transaction: jest.fn(),
   },
 }))
 jest.mock('../../../../src/services/fiscal/chartOfAccounts.service', () => ({ resolveScopeOrNull: jest.fn() }))
@@ -30,9 +31,10 @@ const p = prisma as unknown as {
   rawMaterialMovement: { aggregate: jest.Mock }
   inventoryMovement: { findMany: jest.Mock }
   venue: { findUnique: jest.Mock }
-  journalEntry: { findUnique: jest.Mock; findMany: jest.Mock }
+  journalEntry: { count: jest.Mock; aggregate: jest.Mock }
   journalLine: { aggregate: jest.Mock }
   $queryRaw: jest.Mock
+  $transaction: jest.Mock
 }
 const mScope = resolveScopeOrNull as jest.Mock
 const mMappings = getMappings as jest.Mock
@@ -46,19 +48,100 @@ const mappings = (omit: string[] = []) => ({
   ],
 })
 
+// hz:7dc9092c:D5 — el libro de la sucursal y su costo, en memoria: el registro guarda aquí y el generador lee de aquí.
+type Linea = { ledgerAccountId?: string; debitCents?: number; creditCents?: number; description?: string | null }
+type Asiento = {
+  key: string
+  status: string
+  totalDebitCents: number
+  lines: Array<{ debitCents: number; creditCents: number; description: string | null }>
+}
+type PiezaVendida = { quantity: Prisma.Decimal; unitCost: Prisma.Decimal | null }
+const COSTO = 'Costo de ventas'
+const INVENTARIO = 'Inventario'
+let libro: Asiento[] = []
+let insumos = 0 // costImpact del periodo: negativo = salida
+let piezas: PiezaVendida[] = []
+
+const asientoDe = (lines: Linea[], key: string, status = 'POSTED'): Asiento => ({
+  key,
+  status,
+  totalDebitCents: lines.reduce((s, l) => s + (l.debitCents ?? 0), 0),
+  lines: lines.map(l => ({ debitCents: l.debitCents ?? 0, creditCents: l.creditCents ?? 0, description: l.description ?? null })),
+})
+/** Póliza de antes de D5 (llave `t{total}`): siempre DEBE Costo / HABER Inventario, sin descripción en los renglones. */
+const vieja = (total: number) => asientoDe([{ debitCents: total }, { creditCents: total }], `cogs:v1:2026-06:t${total}`)
+/** Póliza de D5: el renglón de costo lleva su descripción; negativa = ajuste a la baja. */
+const nueva = (delta: number, key: string) =>
+  asientoDe(
+    delta > 0
+      ? [
+          { debitCents: delta, description: COSTO },
+          { creditCents: delta, description: INVENTARIO },
+        ]
+      : [
+          { debitCents: -delta, description: INVENTARIO },
+          { creditCents: -delta, description: COSTO },
+        ],
+    key,
+  )
+const vigentes = () => libro.filter(e => e.status !== 'CANCELLED')
+/** El costo que el libro tiene registrado, con signo (como lo lee el estado de resultados). */
+const enLibro = () =>
+  vigentes().reduce((s, e) => {
+    const r = e.lines.find(l => l.description === COSTO)
+    return s + (r ? r.debitCents - r.creditCents : e.totalDebitCents)
+  }, 0)
+/** El costo que lee el panel, en pesos. */
+const costo = (pesos: number, ps: PiezaVendida[] = []) => {
+  insumos = -pesos
+  piezas = ps
+}
+/** El registro real: con una llave que ya existe devuelve esa póliza; si no, la guarda. */
+const registrar = async (_venueId: string, input: { lines: Linea[]; idempotencyKey: string }) => {
+  const ya = libro.find(e => e.key === input.idempotencyKey)
+  if (ya) return ya
+  const e = asientoDe(input.lines, input.idempotencyKey)
+  libro.push(e)
+  return e
+}
+/** Otra generación registra ESTA llave, por este importe, justo antes que nosotros. */
+const seAdelantaOtra = (delta: number) =>
+  mPost.mockImplementationOnce(async (_v: string, input: { idempotencyKey: string }) => {
+    libro.push(nueva(delta, input.idempotencyKey))
+    return libro[libro.length - 1]
+  })
+const asiento = (i = 0) => mPost.mock.calls[i][1]
+const renglon = (entry: { lines: Linea[] }, descripcion: string) => entry.lines.find(l => l.description === descripcion)!
+const gen = () => generateCogsPolicyForVenue('v1', '2026-06')
+
 beforeEach(() => {
   jest.clearAllMocks()
+  libro = []
+  insumos = 0
+  piezas = []
   mScope.mockResolvedValue({ organizationId: 'o1', rfc: 'RFC' })
   mMappings.mockResolvedValue(mappings())
   p.venue.findUnique.mockResolvedValue({ timezone: 'America/Mexico_City' })
-  p.journalEntry.findUnique.mockResolvedValue(null) // el target acumulado aún no se posteó
-  p.journalLine.aggregate.mockResolvedValue({ _sum: { debitCents: 0, creditCents: 0 } }) // sin COGS previo
   p.rawMaterialMovement.aggregate.mockResolvedValue({ _sum: { costImpact: D(0) } })
   p.inventoryMovement.findMany.mockResolvedValue([])
-  p.$queryRaw.mockResolvedValue([]) // la lectura sin cancelados: sin filas
-  p.journalEntry.findMany.mockResolvedValue([]) // sin pólizas de costo registradas
-  // Por defecto el registro guarda NUESTRA póliza y la devuelve, con sus renglones.
-  mPost.mockImplementation(async (_venueId: string, input: { lines: Linea[] }) => poliza(input.lines))
+  p.$transaction.mockImplementation(async (consultas: Array<Promise<unknown>>) => Promise.all(consultas))
+  p.$queryRaw.mockImplementation(async (sql: TemplateStringsArray) =>
+    sql.join('').includes('"RawMaterialMovement"') ? [{ total: D(insumos) }] : piezas,
+  )
+  p.journalEntry.count.mockImplementation(async () => libro.length)
+  p.journalLine.aggregate.mockImplementation(async () => {
+    const r = vigentes().flatMap(e => e.lines.filter(l => l.description === COSTO))
+    return { _sum: { debitCents: r.reduce((s, l) => s + l.debitCents, 0), creditCents: r.reduce((s, l) => s + l.creditCents, 0) } }
+  })
+  p.journalEntry.aggregate.mockImplementation(async () => ({
+    _sum: {
+      totalDebitCents: vigentes()
+        .filter(e => !e.lines.some(l => l.description === COSTO))
+        .reduce((s, e) => s + e.totalDebitCents, 0),
+    },
+  }))
+  mPost.mockImplementation(registrar)
 })
 
 // La lectura hace DOS consultas, cada una ya sin lo cancelado: la suma de insumos y las piezas (una fila por movimiento).
@@ -99,6 +182,8 @@ describe('computePeriodCogsCents (lo que se LEE: sin los pedidos cancelados)', (
     leido(-300, [{ quantity: D(-4), unitCost: D(25) }])
     expect(await computePeriodCogsCents('v1', new Date(), new Date())).toBe(40000)
     expect(p.$queryRaw).toHaveBeenCalledTimes(2)
+    // Codex código r1 #2 de hz:7dc9092c:D5: las dos en UNA foto de la base.
+    expect(p.$transaction).toHaveBeenCalledWith(expect.any(Array), { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead })
     expect(p.rawMaterialMovement.aggregate).not.toHaveBeenCalled()
     expect(p.inventoryMovement.findMany).not.toHaveBeenCalled()
   })
@@ -114,37 +199,6 @@ describe('computePeriodCogsCents (lo que se LEE: sin los pedidos cancelados)', (
     expect(await computePeriodCogsCents('v1', new Date(), new Date())).toBe(0)
   })
 })
-
-// hz:7dc9092c:D5 — la póliza sigue al costo que LEE el panel: sube, BAJA sola con un ajuste, y cada sucursal cuenta sólo lo suyo.
-type Linea = { ledgerAccountId?: string; debitCents?: number; creditCents?: number; description?: string | null }
-const COSTO = 'Costo de ventas'
-const INVENTARIO = 'Inventario'
-const poliza = (lines: Linea[]) => ({
-  id: 'je1',
-  totalDebitCents: lines.reduce((s, l) => s + (l.debitCents ?? 0), 0),
-  lines: lines.map(l => ({ debitCents: l.debitCents ?? 0, creditCents: l.creditCents ?? 0, description: l.description ?? null })),
-})
-/** Póliza de antes de D5 (llave `t{total}`): siempre DEBE Costo / HABER Inventario, sin descripción en los renglones. */
-const vieja = (total: number) => poliza([{ debitCents: total }, { creditCents: total }])
-/** Póliza de D5: el renglón de costo lleva su descripción; negativa = ajuste a la baja. */
-const nueva = (delta: number) =>
-  poliza(
-    delta > 0
-      ? [
-          { debitCents: delta, description: COSTO },
-          { creditCents: delta, description: INVENTARIO },
-        ]
-      : [
-          { debitCents: -delta, description: INVENTARIO },
-          { creditCents: -delta, description: COSTO },
-        ],
-  )
-const registradas = (...polizas: Array<ReturnType<typeof poliza>>) => p.journalEntry.findMany.mockResolvedValueOnce(polizas)
-/** La llave ya existía: el registro devuelve la póliza de OTRA generación, por este importe. */
-const devuelve = (delta: number) => mPost.mockResolvedValueOnce(nueva(delta))
-const asiento = (i = 0) => mPost.mock.calls[i][1]
-const renglon = (entry: { lines: Linea[] }, descripcion: string) => entry.lines.find(l => l.description === descripcion)!
-const gen = () => generateCogsPolicyForVenue('v1', '2026-06')
 
 describe('generateCogsPolicyForVenue', () => {
   it('sin RFC → needsFiscalSetup, no postea', async () => {
@@ -168,8 +222,9 @@ describe('generateCogsPolicyForVenue', () => {
   })
 
   it('sin pólizas previas → una póliza BALANCEADA por el total: DEBE Costo de ventas / HABER Inventario', async () => {
-    leido(-300)
+    costo(300)
     expect(await gen()).toEqual({ posted: true, cogsCents: 30000 })
+    expect(mPost).toHaveBeenCalledTimes(1)
     const e = asiento()
     expect(e.source).toBe('COGS')
     expect(e.type).toBe('DIARIO')
@@ -184,34 +239,39 @@ describe('generateCogsPolicyForVenue', () => {
 
   it('🔴 la póliza sale de lo que LEE el panel (sin pedidos cancelados), ya no de todo lo que salió', async () => {
     p.rawMaterialMovement.aggregate.mockResolvedValue({ _sum: { costImpact: D(-999) } })
-    leido(-300, [{ quantity: D(-4), unitCost: D(25) }])
+    costo(300, [{ quantity: D(-4), unitCost: D(25) }])
     expect(await gen()).toEqual({ posted: true, cogsCents: 40000 })
     expect(p.rawMaterialMovement.aggregate).not.toHaveBeenCalled()
     expect(p.inventoryMovement.findMany).not.toHaveBeenCalled()
   })
 
-  it('🔴 lo ya registrado se busca SÓLO en las pólizas de esta sucursal y este periodo (otra sucursal del mismo RFC no cuenta)', async () => {
-    leido(-300)
+  it('🔴 lo ya registrado se cuenta SÓLO en las pólizas de esta sucursal y este periodo (otra sucursal del mismo RFC no cuenta)', async () => {
+    costo(300)
     await gen()
-    expect(p.journalEntry.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { organizationId: 'o1', rfc: 'RFC', source: 'COGS', period: '2026-06', idempotencyKey: { startsWith: 'cogs:v1:2026-06:' } },
-      }),
+    const suyas = {
+      organizationId: 'o1',
+      rfc: 'RFC',
+      source: 'COGS',
+      period: '2026-06',
+      idempotencyKey: { startsWith: 'cogs:v1:2026-06:' },
+    }
+    expect(p.journalEntry.count).toHaveBeenCalledWith({ where: suyas })
+    expect(p.journalLine.aggregate).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { description: COSTO, journalEntry: { ...suyas, status: { not: 'CANCELLED' } } } }),
     )
-    expect(p.journalLine.aggregate).not.toHaveBeenCalled() // ya no se suma la cuenta de costo de todo el RFC
   })
 
   it('ya había una póliza parcial (llave vieja por total) → registra sólo lo nuevo, con la llave siguiente', async () => {
-    registradas(vieja(20000))
-    leido(-300)
+    libro = [vieja(20000)]
+    costo(300)
     expect(await gen()).toEqual({ posted: true, cogsCents: 30000 })
     expect(renglon(asiento(), COSTO).debitCents).toBe(10000)
     expect(asiento().idempotencyKey).toBe('cogs:v1:2026-06:n1')
   })
 
   it('🔴 el costo BAJÓ (pedido cancelado) → ajuste: DEBE Inventario / HABER Costo de ventas por la diferencia', async () => {
-    registradas(vieja(30000))
-    leido(-250)
+    libro = [vieja(30000)]
+    costo(250)
     expect(await gen()).toEqual({ posted: true, cogsCents: 25000 })
     const e = asiento()
     expect(e.concept).toBe('Ajuste de costo de ventas 2026-06 (inventario devuelto por pedidos cancelados)')
@@ -220,66 +280,101 @@ describe('generateCogsPolicyForVenue', () => {
       { ledgerAccountId: 'acc:INV', debitCents: 5000, creditCents: 0, description: INVENTARIO },
       { ledgerAccountId: 'acc:COGS', debitCents: 0, creditCents: 5000, description: COSTO },
     ])
+    expect(enLibro()).toBe(25000)
   })
 
   it('🔴 sube-baja-sube: lo registrado también cuenta los ajustes y la llave nunca se repite', async () => {
-    registradas(vieja(30000), nueva(-5000)) // 300 − 50 = 250 registrados
-    leido(-400)
+    libro = [vieja(30000), nueva(-5000, 'cogs:v1:2026-06:n1')] // 300 − 50 = 250 registrados
+    costo(400)
     await gen()
     expect(renglon(asiento(), COSTO).debitCents).toBe(15000)
     expect(asiento().idempotencyKey).toBe('cogs:v1:2026-06:n2')
   })
 
+  it('una póliza CANCELADA no cuenta como registrada, pero su llave sí (nunca se repite)', async () => {
+    libro = [{ ...vieja(30000), status: 'CANCELLED' }]
+    costo(300)
+    await gen()
+    expect(renglon(asiento(), COSTO).debitCents).toBe(30000)
+    expect(asiento().idempotencyKey).toBe('cogs:v1:2026-06:n1')
+  })
+
   it('🔴 todo se canceló (costo $0 con algo registrado) → se revierte lo registrado', async () => {
-    registradas(vieja(30000))
+    libro = [vieja(30000)]
     expect(await gen()).toEqual({ posted: true, cogsCents: 0 })
     expect(renglon(asiento(), COSTO).creditCents).toBe(30000)
   })
 
   it('sin cambios → upToDate, no postea (también con la llave vieja por total)', async () => {
-    registradas(vieja(30000))
-    leido(-300)
+    libro = [vieja(30000)]
+    costo(300)
     expect(await gen()).toEqual({ posted: false, cogsCents: 30000, reason: 'upToDate' })
     expect(mPost).not.toHaveBeenCalled()
   })
 
+  // Codex código r1 #4: con un tope de 500 la póliza 501 todavía entraba y después el mes ya no se podía ajustar.
+  it('🔴 sin tope de pólizas: lo registrado se suma en la base aunque la sucursal lleve 600 en el mes', async () => {
+    libro = Array.from({ length: 600 }, (_, i) => nueva(100, `cogs:v1:2026-06:n${i}`))
+    costo(700)
+    expect(await gen()).toEqual({ posted: true, cogsCents: 70000 })
+    expect(asiento().idempotencyKey).toBe('cogs:v1:2026-06:n600')
+    expect(renglon(asiento(), COSTO).debitCents).toBe(10000)
+  })
+
   it('🔴 lo registrado se lee ANTES que el costo: si otra generación registra entre medio, choca con su llave', async () => {
-    leido(-300)
+    costo(300)
     await gen()
-    expect(p.journalEntry.findMany.mock.invocationCallOrder[0]).toBeLessThan(p.$queryRaw.mock.invocationCallOrder[0])
+    expect(p.journalEntry.count.mock.invocationCallOrder[0]).toBeLessThan(p.$queryRaw.mock.invocationCallOrder[0])
   })
 
   it('🔴 la llave ya la usó otra generación con otro importe → vuelve a leer y registra sólo lo que falta', async () => {
-    registradas() // 1ª vuelta: nada registrado
-    registradas(nueva(20000)) // 2ª vuelta: ya está la de la otra generación
-    leido(-300)
-    leido(-300)
-    devuelve(20000) // n0 era de otra generación, por 200
+    costo(300)
+    seAdelantaOtra(20000)
     expect(await gen()).toEqual({ posted: true, cogsCents: 30000 })
     expect(mPost).toHaveBeenCalledTimes(2)
     expect(asiento(1).idempotencyKey).toBe('cogs:v1:2026-06:n1')
     expect(renglon(asiento(1), COSTO).debitCents).toBe(10000)
+    expect(enLibro()).toBe(30000)
   })
 
   it('la llave devuelve una póliza con el mismo importe y sentido → generada, sin repetir', async () => {
-    leido(-300)
-    devuelve(30000)
+    costo(300)
+    seAdelantaOtra(30000)
     expect(await gen()).toEqual({ posted: true, cogsCents: 30000 })
     expect(mPost).toHaveBeenCalledTimes(1)
+    expect(libro).toHaveLength(1)
   })
 
-  it('si la llave sigue siendo de otra generación tras 3 vueltas → no registra más y lo dice', async () => {
-    for (let i = 0; i < 3; i++) {
-      leido(-300)
-      devuelve(1)
-    }
+  // Codex código r1 #1: A calcula un ajuste de −$20; antes de que lo guarde, una venta sube el costo $20 y B ve «al día».
+  it('🔴 una venta que entra mientras se registra el ajuste: tras registrar se vuelve a leer y el libro termina igual al panel', async () => {
+    libro = [vieja(10000)]
+    costo(80)
+    mPost.mockImplementationOnce(async (v: string, input: { lines: Linea[]; idempotencyKey: string }) => {
+      costo(100) // la CAJERA cobra otra venta justo ahora
+      return registrar(v, input)
+    })
+    expect(await gen()).toEqual({ posted: true, cogsCents: 10000 })
+    expect(enLibro()).toBe(10000)
+    expect(libro.map(e => e.key)).toEqual(['cogs:v1:2026-06:t10000', 'cogs:v1:2026-06:n1', 'cogs:v1:2026-06:n2'])
+  })
+
+  // Codex código r1 #6: el registro rechaza si el RFC de la sucursal ya no es con el que se calculó.
+  it('🔴 el registro recibe el RFC con el que se calculó, para no escribir en el libro de otro RFC', async () => {
+    costo(300)
+    await gen()
+    expect(mPost.mock.calls[0][3]).toEqual({ organizationId: 'o1', rfc: 'RFC' })
+  })
+
+  it('si cada vuelta se cruza con otra generación → no registra más y lo dice', async () => {
+    costo(300)
+    mPost.mockResolvedValue(nueva(1, 'ajena')) // siempre devuelve una póliza que no es la nuestra
     expect(await gen()).toEqual({ posted: false, cogsCents: 30000, reason: 'concurrentGeneration' })
-    expect(mPost).toHaveBeenCalledTimes(3)
+    expect(mPost).toHaveBeenCalledTimes(4)
   })
 
   it('mes cerrado: el error del registro sube tal cual (el generador de pólizas del mes lo anota y sigue)', async () => {
-    registradas(vieja(30000))
-    leido(-250)
+    libro = [vieja(30000)]
+    costo(250)
     mPost.mockRejectedValueOnce(new Error('El periodo 2026-06 está cerrado.'))
     await expect(gen()).rejects.toThrow('cerrado')
   })
