@@ -194,6 +194,34 @@ describe('durable CLOSE — real isolated Postgres', () => {
     })
   })
 
+  // hz:1d10e3f9:D2 — un cierre hecho sin red lo entrega la sesión de quien esté dentro después. Quien cerró es quien tocó
+  // «Cerrar caja» (lo manda la terminal), si es del equipo activo de este negocio; la sesión sólo queda como quien lo entregó.
+  it.each([
+    ['active team member: shift and drawer are credited to who touched', true],
+    ['deactivated before syncing: stays with who delivered (same rule as queued sales)', false],
+  ])('offline close touched by a cashier and delivered by another session — %s', async (_caso, activa) => {
+    const n = await fixture()
+    const cajera = await prisma.staff.create({
+      data: { firstName: 'Quien', lastName: 'Toco', email: `${cuid()}@staff.test`, active: true },
+    })
+    await prisma.staffVenue.create({ data: { venueId: n.venueId, staffId: cajera.id, role: 'CASHIER', active: activa } })
+
+    const r = await close(n, body(n, { staffId: cajera.id }))
+
+    const quien = activa ? cajera.id : n.staffId
+    expect(r.status).toBe(200)
+    expect(r.body).toMatchObject({ data: { id: n.shiftId, closedById: quien }, operation: { state: 'APPLIED', pairStatus: 'COMPLETE' } })
+    expect(await prisma.cashDrawerSession.findFirstOrThrow({ where: { id: n.drawerId, venueId: n.venueId } })).toMatchObject({
+      status: 'CLOSED',
+      closedByStaffId: quien,
+      closedByName: activa ? 'Quien Toco' : 'Actual Actor',
+    })
+    // Quien lo entregó no se pierde, y lo que dijo la terminal tampoco.
+    const durable = await operation(n)
+    expect(durable.actorStaffId).toBe(n.staffId)
+    expect(durable.requestJson).toMatchObject({ declaredStaffId: cajera.id })
+  })
+
   it('two simultaneous gestures sign once; loser retries to durable CONFLICT with its own evidence', async () => {
     const n = await fixture(),
       other = cuid(),

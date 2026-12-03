@@ -137,6 +137,16 @@ export const googleVuelta = (req: Request, res: Response): void => {
  *
  * @route POST /api/v1/mobile/auth/refresh
  */
+/** hz:4e87da3e:D7 · «Cerrar sesión» del POS: cierra la sesión también en el SERVIDOR. Siempre 200: salir nunca falla. */
+export const logout = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const cerrada = await authMobileService.cerrarSesionDelPos(req.body?.refreshToken)
+    res.status(200).json({ success: true, cerrada })
+  } catch (error) {
+    next(error)
+  }
+}
+
 export const refresh = async (req: Request, res: Response, next: NextFunction) => {
   try {
     // `venueId` es opcional: sólo lo manda el POS cuando el usuario CAMBIA de

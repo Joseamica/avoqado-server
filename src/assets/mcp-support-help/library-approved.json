@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-03T07:53:27.638Z",
-  "approvedHash": "1781fcdbfee31f36007bb808232652d4c5ce97c3cc68354151a2db9b59f83143",
+  "approvedAt": "2026-12-03T09:52:53.412Z",
+  "approvedHash": "c78f8db3db23e627f33ca78d0de0b1a5886c35dc8eca67657178ecb21edeef5a",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -266,7 +266,7 @@
       "requiredPermissions": []
     },
     "android/personal/cambiar-de-usuario": {
-      "sha256": "18f31fab17d3f205b28b5bd573f945a981149b10515fba7d7eb07210bbce272e",
+      "sha256": "0100732f1fea7288d302484ce5e30da1da04d4e3258454227060ce6aa712f2c7",
       "requiredPermissions": []
     },
     "android/personal/checar-en-el-kiosco": {
@@ -928,6 +928,14 @@
       "sha256": "06697070c5cb87b73f4dbb6a3dfb9f109a81533662111e3e1349e094ae3604d9",
       "requiredPermissions": [
         "reports:read"
+      ]
+    },
+    "dashboard/reportes/ventas-por-hora-laboral": {
+      "sha256": "0b6005991cce9b913860903200cbdfd1b290b979f69dcdbbf30332cb44b95c75",
+      "requiredPermissions": [
+        "home:read",
+        "analytics:read",
+        "attendance:read"
       ]
     },
     "dashboard/reportes/ver-analitica": {
@@ -1617,7 +1625,7 @@
       "requiredPermissions": []
     },
     "windows/personal/cambiar-de-usuario": {
-      "sha256": "9c70bad55e5bc23ce8902625c09d6edf7222c870211d7b54c5385791e33c177e",
+      "sha256": "0b59adffc46e42843d957635a833d53287752525637849439ac5c807ef30a634",
       "requiredPermissions": []
     },
     "windows/personal/checar-en-el-kiosco": {

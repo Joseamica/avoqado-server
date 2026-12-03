@@ -103,8 +103,8 @@ describe('authenticateTokenMiddleware + sesiones revocables', () => {
         await authenticateTokenMiddleware(mockReq as Request, mockRes as Response, mockNext)
 
         const err = (mockNext as jest.Mock).mock.calls[0][0]
-        expect(err).toMatchObject({ statusCode: 401, message: 'Sesión cerrada. Inicia sesión de nuevo.' })
-        expect(err.code).toBeUndefined()
+        // hz:4e87da3e:D5: con su marca `SESSION_CLOSED` (nunca la de relevo).
+        expect(err).toMatchObject({ statusCode: 401, message: 'Sesión cerrada. Inicia sesión de nuevo.', code: 'SESSION_CLOSED' })
       }
     })
 

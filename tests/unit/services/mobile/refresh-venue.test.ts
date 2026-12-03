@@ -256,24 +256,22 @@ describe('refresco: sesión cerrada por un relevo', () => {
   })
 
   it.each(['device_removed_from_dashboard', 'logout', 'refresh_reuse_detected', 'password_changed', null])(
-    'cerrada por «%s»: el 401 de hoy, SIN `code`',
+    'hz:4e87da3e:D5 · cerrada por «%s»: el 401 de hoy con `code: SESSION_CLOSED`',
     async motivo => {
       primeSesion({ revokedAt: new Date(), revokedReason: motivo })
 
       const error = await rechazo()
 
-      expect(error).toMatchObject({ statusCode: 401, message: MENSAJE_DE_HOY })
-      expect(error.code).toBeUndefined()
+      expect(error).toMatchObject({ statusCode: 401, message: MENSAJE_DE_HOY, code: 'SESSION_CLOSED' })
     },
   )
 
-  it('una sesión que ya no existe: el 401 de hoy, SIN `code`', async () => {
+  it('una sesión que ya no existe: el 401 de hoy con `code: SESSION_CLOSED`', async () => {
     prismaMock.session.findUnique.mockResolvedValue(null)
 
     const error = await rechazo()
 
-    expect(error).toMatchObject({ statusCode: 401, message: MENSAJE_DE_HOY })
-    expect(error.code).toBeUndefined()
+    expect(error).toMatchObject({ statusCode: 401, message: MENSAJE_DE_HOY, code: 'SESSION_CLOSED' })
   })
 })
 
@@ -298,13 +296,22 @@ describe('refresco: el relevo cierra la sesión entre la lectura y la rotación'
     expect(prismaMock.session.findUnique).toHaveBeenCalledTimes(1)
   })
 
-  it.each([undefined, 'device_removed_from_dashboard'])('rechazo con motivo «%s»: el 401 de hoy, SIN `code`', async motivo => {
+  it('rechazo sin motivo (esta renovación la cerró, o una carrera perdida con la sesión viva): el 401 de hoy, SIN `code`', async () => {
     primeSesion({ authMethod: 'PIN' })
-    ;(grants.rotateGrant as jest.Mock).mockResolvedValue({ reutilizado: true, ...(motivo && { motivoDelCierre: motivo }) })
+    ;(grants.rotateGrant as jest.Mock).mockResolvedValue({ reutilizado: true })
 
     const error = await rechazo()
 
     expect(error).toMatchObject({ statusCode: 401, message: MENSAJE_DE_HOY })
     expect(error.code).toBeUndefined()
+  })
+
+  it('hz:4e87da3e:D5 · rechazo con la sesión cerrada por otro motivo (sacar el aparato): `code: SESSION_CLOSED`', async () => {
+    primeSesion({ authMethod: 'PIN' })
+    ;(grants.rotateGrant as jest.Mock).mockResolvedValue({ reutilizado: true, motivoDelCierre: 'device_removed_from_dashboard' })
+
+    const error = await rechazo()
+
+    expect(error).toMatchObject({ statusCode: 401, message: MENSAJE_DE_HOY, code: 'SESSION_CLOSED' })
   })
 })

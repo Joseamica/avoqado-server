@@ -46,15 +46,17 @@ it('🔴 sesión cerrada por un relevo: 401 con el mensaje de hoy y `code: SESSI
   expect(res.body).toEqual({ message: MENSAJE_DE_HOY, code: 'SESSION_SWITCHED_USER' })
 })
 
-it.each(['device_removed_from_dashboard', 'logout', 'refresh_reuse_detected', 'password_changed', 'STAFF_DEACTIVATED'])(
-  'sesión cerrada por «%s»: exactamente el 401 de hoy, sin `code`',
+it.each(['device_removed_from_dashboard', 'logout', 'refresh_reuse_detected', 'password_changed', 'STAFF_DEACTIVATED', null])(
+  'hz:4e87da3e:D5 · sesión cerrada por «%s»: el 401 de hoy con `code: SESSION_CLOSED` (nunca la marca de relevo)',
   async motivo => {
+    // El caso: el DUEÑO sacó la tablet desde el panel mientras la CAJERA tecleaba su PIN en «Cambiar usuario» → antes la hoja decía
+    // «PIN incorrecto». Con la marca, la app sabe que la sesión ya se cerró. Las apps viejas ignoran el campo.
     estado.mockResolvedValue({ viva: false, motivo })
 
     const res = await pedir()
 
     expect(res.status).toBe(401)
-    expect(res.body).toEqual({ message: MENSAJE_DE_HOY })
+    expect(res.body).toEqual({ message: MENSAJE_DE_HOY, code: 'SESSION_CLOSED' })
   },
 )
 
@@ -68,6 +70,8 @@ it('sesión viva: pasa como siempre', async () => {
 })
 
 it('si la base truena al leer la sesión, sale lo de hoy: nunca se acepta ni se marca como relevo', async () => {
+  // hz:4e87da3e:D10 se quedó así a propósito (Codex r1 #4): un 503 aquí mandaba movimientos de Mesas a la cola sin red. El 401 de
+  // hoy no saca a nadie: la renovación también lee la base y, si tropieza, contesta 5xx y la tablet no cierra.
   estado.mockRejectedValue(new Error('db down'))
 
   const res = await pedir()
