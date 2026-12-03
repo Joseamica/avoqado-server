@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-03T10:34:27.532Z",
-  "approvedHash": "d1e8f3bb3bf63bbd879997c3bcec68e2cc270cc6d04e6a8ae8173b8f98193414",
+  "approvedAt": "2026-12-03T11:17:51.014Z",
+  "approvedHash": "cbb1988033dc10226ca782a55465eee9c0351a5dbe5796a265167aa9615aedf9",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -925,7 +925,7 @@
       ]
     },
     "dashboard/reportes/revisar-reportes-ventas": {
-      "sha256": "06697070c5cb87b73f4dbb6a3dfb9f109a81533662111e3e1349e094ae3604d9",
+      "sha256": "6b0a3aa710fa03a02eb64b8d51f019aa60dd8768daddaf7a56edcab6040aea5f",
       "requiredPermissions": [
         "reports:read"
       ]
@@ -1131,7 +1131,7 @@
       ]
     },
     "dashboard/ventas/ver-pedidos": {
-      "sha256": "24fb8e2cf24a4c514a7f7c95c75ebe3ca3e0ac5754fe3c50df096ec16ad37cae",
+      "sha256": "0d8eda55273020d5affaadc18e7ce9e2d2b5fdb433f85dbbce3632931cb46859",
       "requiredPermissions": [
         "orders:read"
       ]

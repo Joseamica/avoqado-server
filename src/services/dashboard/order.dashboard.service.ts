@@ -13,7 +13,7 @@ import prisma from '../../utils/prismaClient'
 import { withDeadlockRetry, type TxConReintento } from '../../utils/serializableRetry'
 import { STAFF_PUBLIC_SELECT } from '../../utils/staffPublicSelect'
 import logger from '../../config/logger'
-import { Order, OrderStatus, PaymentType, Prisma } from '@prisma/client'
+import { ActionType, Order, OrderStatus, PaymentType, Prisma } from '@prisma/client'
 import type { ValesSoltados } from '@/services/mobile/areaTicketV7.mobile.service'
 import { logAction } from './activity-log.service'
 import { palabrasDeBusqueda } from './listSummary.shared'
@@ -99,6 +99,8 @@ export interface OrderFilters {
   search?: string
   startDate?: string
   endDate?: string
+  /** «Con productos anulados» (hz:e9a77248:A): sólo las cuentas con al menos una acción VOID. Espejado en `ordersSqlScope`. */
+  withVoids?: boolean
 }
 
 export interface OrderListOptions {
@@ -205,13 +207,21 @@ export async function getOrders(
 export function buildOrdersWhereClause(venueId: string, filters?: OrderFilters): any {
   // Exclude PENDING, CANCELLED, DELETED orders - they shouldn't appear in order list
   // (a `statuses` filter overrides this default exclusion).
+  // «Con productos anulados»: una cuenta abierta (PENDING) con un producto anulado SÍ cuenta, así que ahí sólo se excluyen
+  // CANCELLED y DELETED (hz:e9a77248:A). Espejado en `ordersSqlScope`.
   const whereClause: any = {
     venueId,
-    status: { notIn: [OrderStatus.PENDING, OrderStatus.CANCELLED, OrderStatus.DELETED] },
+    status: {
+      notIn: filters?.withVoids
+        ? [OrderStatus.CANCELLED, OrderStatus.DELETED]
+        : [OrderStatus.PENDING, OrderStatus.CANCELLED, OrderStatus.DELETED],
+    },
   }
   if (!filters) return whereClause
 
   if (filters.statuses && filters.statuses.length > 0) whereClause.status = { in: filters.statuses }
+  // Al menos una acción VOID (producto anulado). `actions` no choca con `OR`/`AND` de la búsqueda ni de FAST.
+  if (filters.withVoids) whereClause.actions = { some: { actionType: ActionType.VOID } }
   if (filters.types && filters.types.length > 0) {
     // 'FAST' («Venta sin productos») NO es un valor de OrderType: es el prefijo del número de
     // esas órdenes (FAST-…). Pasarlo a Prisma como tipo reventaba el listado (defecto desde el

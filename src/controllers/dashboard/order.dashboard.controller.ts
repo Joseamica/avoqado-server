@@ -12,6 +12,7 @@ import { ForbiddenError } from '../../errors/AppError'
 import * as orderSummaryService from '../../services/dashboard/orderSummary.dashboard.service'
 import {
   LIST_PAGE_SIZE_MAX,
+  aBooleanoWithVoids,
   amountFilterFromQuery,
   clampLegacyPageSize,
   clampPage,
@@ -51,6 +52,7 @@ function orderFiltersFromQuery(q: Record<string, unknown>): orderDashboardServic
     search: str(q.search),
     startDate: str(q.startDate),
     endDate: str(q.endDate),
+    withVoids: aBooleanoWithVoids(q.withVoids),
   }
 }
 
@@ -247,6 +249,7 @@ export async function exportOrdersData(
       search?: string
       startDate?: string
       endDate?: string
+      withVoids?: string
     }
   >,
   res: Response,
@@ -275,6 +278,7 @@ export async function exportOrdersData(
       search: req.query.search,
       startDate: req.query.startDate,
       endDate: req.query.endDate,
+      withVoids: aBooleanoWithVoids(req.query.withVoids),
     }
 
     const total = await orderDashboardService.countOrdersForExport(venueId, filters)
