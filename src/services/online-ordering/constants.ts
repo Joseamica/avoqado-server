@@ -223,3 +223,8 @@ export const NO_ONE_VENUE_TYPES: readonly VenueType[] = [
 ]
 /** Tienda híbrida: «Nadie» sólo se enciende si algún aparato consultó la lista «por cobrar» en este plazo. */
 export const FOLIO_DEVICE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000
+
+/** Pedir sin caja prendida (§3.2): minutos que deben quedar en la ventana final del día de servicio para que «hoy» cuente. */
+export const AL_LLEGAR_MIN_RESTANTE_MIN = 60
+/** Pedir sin caja prendida (§3.2): un guardado nunca vale más de estas horas desde ahora; si no cabe, no se ofrece. */
+export const AL_LLEGAR_MAX_HORAS = 48

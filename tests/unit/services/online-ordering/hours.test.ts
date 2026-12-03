@@ -1,4 +1,4 @@
-import { closesAt, isValidOrderingHours, isWithinHours } from '@/services/online-ordering/hours'
+import { closesAt, instanteDeHoraDePared, isValidOrderingHours, isWithinHours, ventanaAlLlegar } from '@/services/online-ordering/hours'
 import type { HorarioSemanal } from '@/services/delivery-channels/core/deliveryHours.service'
 
 const TZ = 'America/Mexico_City' // UTC-6 todo el año desde 2022
@@ -198,6 +198,193 @@ describe('closesAt', () => {
       const cierre = closesAt(marzo, now, TIJ)
       expect(cierre === null || cierre.getTime() > now.getTime()).toBe(true)
       expect(cierre).toBeNull()
+    })
+  })
+})
+
+describe('instanteDeHoraDePared (hora de pared → instante, con la hora repetida)', () => {
+  // Tijuana, domingo 1-nov-2026: a las 02:00 PDT el reloj regresa a 01:00 PST; 01:30 pasa dos veces (08:30Z y 09:30Z).
+  const TIJ = 'America/Tijuana'
+  const wall = '2026-11-01T01:30:00'
+
+  it('antes de la primera aparición da la primera (08:30Z)', () => {
+    expect(instanteDeHoraDePared(wall, TIJ, new Date('2026-11-01T07:00:00Z'))?.toISOString()).toBe('2026-11-01T08:30:00.000Z')
+  })
+
+  it('entre las dos apariciones da la segunda (09:30Z)', () => {
+    expect(instanteDeHoraDePared(wall, TIJ, new Date('2026-11-01T08:45:00Z'))?.toISOString()).toBe('2026-11-01T09:30:00.000Z')
+    expect(instanteDeHoraDePared(wall, TIJ, new Date('2026-11-01T09:15:00Z'))?.toISOString()).toBe('2026-11-01T09:30:00.000Z')
+  })
+
+  it('después de la segunda (o justo en ella) ya no hay instante: null', () => {
+    expect(instanteDeHoraDePared(wall, TIJ, new Date('2026-11-01T09:30:00Z'))).toBeNull()
+    expect(instanteDeHoraDePared(wall, TIJ, new Date('2026-11-01T10:00:00Z'))).toBeNull()
+  })
+
+  it('un día sin repetición: la hora de pared de mañana en la zona del venue', () => {
+    expect(instanteDeHoraDePared('2026-10-15T11:00:00', TZ, new Date('2026-10-14T16:00:00Z'))?.toISOString()).toBe(
+      '2026-10-15T17:00:00.000Z',
+    )
+  })
+})
+
+describe('ventanaAlLlegar (pedir sin caja prendida: hasta cuándo vale y cuándo abrimos)', () => {
+  // CDMX es UTC-6 todo el año: «-06:00» deja las horas locales a la vista. 2026-10-13 es martes, 14 miércoles, 17 sábado.
+  const local = (iso: string) => new Date(`${iso}:00-06:00`)
+  const v = (r: ReturnType<typeof ventanaAlLlegar>) =>
+    r && { abrimos: r.abrimos?.toISOString() ?? null, valeHasta: r.valeHasta.toISOString() }
+  const diaTienda = (open: string, close: string) => day(true, [[open, close]])
+  // mié 09:00–18:30, resto 11:00–18:30, dom 10:30–17:30
+  const tienda = (overrides: Partial<HorarioSemanal> = {}): HorarioSemanal => ({
+    monday: diaTienda('11:00', '18:30'),
+    tuesday: diaTienda('11:00', '18:30'),
+    wednesday: diaTienda('09:00', '18:30'),
+    thursday: diaTienda('11:00', '18:30'),
+    friday: diaTienda('11:00', '18:30'),
+    saturday: diaTienda('11:00', '18:30'),
+    sunday: diaTienda('10:30', '17:30'),
+    ...overrides,
+  })
+  const MIE_18_30_Z = '2026-10-15T00:30:00.000Z'
+  const JUE_11_Z = '2026-10-15T17:00:00.000Z'
+  const JUE_18_30_Z = '2026-10-16T00:30:00.000Z'
+
+  it('sin horario: null', () => {
+    expect(ventanaAlLlegar(null, local('2026-10-14T10:20'), TZ)).toBeNull()
+    expect(ventanaAlLlegar(undefined, local('2026-10-14T10:20'), TZ)).toBeNull()
+  })
+
+  it('en horario y con ≥ 60 min en la ventana final: abrimos = null y vale hasta el cierre de hoy', () => {
+    expect(v(ventanaAlLlegar(tienda(), local('2026-10-14T10:20'), TZ))).toEqual({ abrimos: null, valeHasta: MIE_18_30_Z })
+  })
+
+  it('en horario pero con < 60 min: la siguiente apertura y el cierre de su día', () => {
+    expect(v(ventanaAlLlegar(tienda(), local('2026-10-14T17:45'), TZ))).toEqual({ abrimos: JUE_11_Z, valeHasta: JUE_18_30_Z })
+  })
+
+  it('cerrado de noche: abre mañana; cerrado de madrugada: abre hoy', () => {
+    expect(v(ventanaAlLlegar(tienda(), local('2026-10-14T22:00'), TZ))).toEqual({ abrimos: JUE_11_Z, valeHasta: JUE_18_30_Z })
+    expect(v(ventanaAlLlegar(tienda(), local('2026-10-14T07:00'), TZ))).toEqual({
+      abrimos: '2026-10-14T15:00:00.000Z',
+      valeHasta: MIE_18_30_Z,
+    })
+  })
+
+  describe('dos ventanas en el día (martes 13–16 y 19–23)', () => {
+    const h = tienda({
+      tuesday: day(true, [
+        ['13:00', '16:00'],
+        ['19:00', '23:00'],
+      ]),
+    })
+    const MAR_23_Z = '2026-10-14T05:00:00.000Z'
+
+    it('entre las dos: abre en la segunda y vale hasta el cierre del día', () => {
+      expect(v(ventanaAlLlegar(h, local('2026-10-13T17:00'), TZ))).toEqual({ abrimos: '2026-10-14T01:00:00.000Z', valeHasta: MAR_23_Z })
+    })
+
+    it('dentro de la primera: lo que se mide es la ventana final, que aún no abre', () => {
+      expect(v(ventanaAlLlegar(h, local('2026-10-13T14:00'), TZ))).toEqual({ abrimos: null, valeHasta: MAR_23_Z })
+    })
+
+    it('el mínimo de 60 min se mide sobre la ventana final: 22:00 aún cuenta (60 justos), 22:01 ya no', () => {
+      expect(v(ventanaAlLlegar(h, local('2026-10-13T22:00'), TZ))).toEqual({ abrimos: null, valeHasta: MAR_23_Z })
+      expect(v(ventanaAlLlegar(h, local('2026-10-13T22:01'), TZ))).toEqual({ abrimos: '2026-10-14T15:00:00.000Z', valeHasta: MIE_18_30_Z })
+    })
+  })
+
+  describe('franja que pasa de medianoche (vie 20:00–02:00 y sáb 02:00–12:00)', () => {
+    // El día de servicio de la franja nocturna es el viernes (el día en que abre); el sábado 02:00 abre otro día.
+    const h = tienda({ friday: diaTienda('20:00', '02:00'), saturday: diaTienda('02:00', '12:00') })
+
+    it('viernes 21:00 y sábado 00:30: vale hasta que cierra la franja (sáb 02:00)', () => {
+      expect(v(ventanaAlLlegar(h, local('2026-10-16T21:00'), TZ))).toEqual({ abrimos: null, valeHasta: '2026-10-17T08:00:00.000Z' })
+      expect(v(ventanaAlLlegar(h, local('2026-10-17T00:30'), TZ))).toEqual({ abrimos: null, valeHasta: '2026-10-17T08:00:00.000Z' })
+    })
+
+    it('sábado 01:30: a la ventana final del viernes le quedan 30 min → la siguiente apertura (sáb 02:00) y el cierre de su día', () => {
+      expect(v(ventanaAlLlegar(h, local('2026-10-17T01:30'), TZ))).toEqual({
+        abrimos: '2026-10-17T08:00:00.000Z',
+        valeHasta: '2026-10-17T18:00:00.000Z',
+      })
+    })
+
+    it('sábado 03:00: ya está en la ventana del sábado', () => {
+      expect(v(ventanaAlLlegar(h, local('2026-10-17T03:00'), TZ))).toEqual({ abrimos: null, valeHasta: '2026-10-17T18:00:00.000Z' })
+    })
+  })
+
+  it('franjas pegadas (09–13 + 13–17) son una sola ventana (R32)', () => {
+    const h = tienda({
+      wednesday: day(true, [
+        ['09:00', '13:00'],
+        ['13:00', '17:00'],
+      ]),
+    })
+    // 12:30: la ventana junta llega a las 17:00 (no sólo 13:00–17:00 desde las 13:00)
+    expect(v(ventanaAlLlegar(h, local('2026-10-14T12:30'), TZ))).toEqual({ abrimos: null, valeHasta: '2026-10-14T23:00:00.000Z' })
+  })
+
+  it('la apertura siguiente nunca deja un valeHasta a menos de 60 min de ahora', () => {
+    // 21:55 con la última ventana de mañana... hoy 22:00–22:30 (30 min): se salta y se va a la del día siguiente
+    const h = tienda({ wednesday: diaTienda('22:00', '22:30') })
+    expect(v(ventanaAlLlegar(h, local('2026-10-14T21:55'), TZ))).toEqual({ abrimos: JUE_11_Z, valeHasta: JUE_18_30_Z })
+  })
+
+  describe('tope de 48 h y días cerrados', () => {
+    const cerrado = day(false, [])
+    const h = { ...tienda(), monday: cerrado, tuesday: cerrado, thursday: cerrado, saturday: cerrado, sunday: cerrado }
+
+    it('sábado 22:00 con domingo y lunes cerrados: la siguiente apertura queda a más de 48 h → null', () => {
+      const sabado = tienda({ sunday: cerrado, monday: cerrado })
+      expect(ventanaAlLlegar(sabado, local('2026-10-17T22:00'), TZ)).toBeNull()
+    })
+
+    it('valeHasta a exactamente 48 h sí se admite; a 48 h y 1 min no', () => {
+      // sólo mié 09–18:30 y vie 11–18:30: desde mié 18:30 el cierre del viernes queda a 48 h justas
+      expect(v(ventanaAlLlegar(h, local('2026-10-14T18:30'), TZ))).toEqual({
+        abrimos: '2026-10-16T17:00:00.000Z',
+        valeHasta: '2026-10-17T00:30:00.000Z',
+      })
+      expect(ventanaAlLlegar(h, local('2026-10-14T18:29'), TZ)).toBeNull()
+    })
+
+    it('todo cerrado: null', () => {
+      const nada = Object.fromEntries(Object.keys(tienda()).map(k => [k, cerrado])) as HorarioSemanal
+      expect(ventanaAlLlegar(nada, local('2026-10-14T10:00'), TZ)).toBeNull()
+    })
+  })
+
+  describe('hora repetida (Tijuana, domingo 1-nov-2026, cierre 01:30)', () => {
+    const TIJ = 'America/Tijuana'
+    const cerrado = day(false, [])
+    const h = {
+      ...tienda(),
+      sunday: day(true, [['00:00', '01:30']]),
+      monday: diaTienda('09:00', '18:00'),
+      tuesday: cerrado,
+      wednesday: cerrado,
+      thursday: cerrado,
+      friday: cerrado,
+      saturday: cerrado,
+    }
+
+    it('antes de la primera aparición, con ≥ 60 min reales: vale hasta la primera (08:30Z)', () => {
+      expect(v(ventanaAlLlegar(h, new Date('2026-11-01T07:00:00Z'), TIJ))).toEqual({ abrimos: null, valeHasta: '2026-11-01T08:30:00.000Z' })
+    })
+
+    it('entre las dos apariciones, con la segunda a 15 min: la siguiente apertura (lunes 09:00 PST)', () => {
+      expect(v(ventanaAlLlegar(h, new Date('2026-11-01T09:15:00Z'), TIJ))).toEqual({
+        abrimos: '2026-11-02T17:00:00.000Z',
+        valeHasta: '2026-11-03T02:00:00.000Z',
+      })
+    })
+
+    it('en ningún minuto de la madrugada hay un valeHasta a menos de 60 min de ahora', () => {
+      for (let t = Date.parse('2026-11-01T07:00:00Z'); t <= Date.parse('2026-11-01T10:30:00Z'); t += 60_000) {
+        const r = ventanaAlLlegar(h, new Date(t), TIJ)
+        expect(r === null || r.valeHasta.getTime() - t >= 3_600_000).toBe(true)
+      }
     })
   })
 })

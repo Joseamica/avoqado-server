@@ -1,6 +1,7 @@
 import { formatInTimeZone, fromZonedTime } from 'date-fns-tz'
 import type { HorarioSemanal } from '@/services/delivery-channels/core/deliveryHours.service'
 import { toMinutes } from '@/services/mobile/menu.mobile.service'
+import { AL_LLEGAR_MAX_HORAS, AL_LLEGAR_MIN_RESTANTE_MIN } from './constants'
 
 const DAY_KEYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'] as const
 
@@ -98,19 +99,96 @@ export function closesAt(hours: HorarioSemanal | null | undefined, now: Date, ti
   }
   if (end === null) return null
 
-  // Hora de pared del venue (respeta el DST): fecha local de hoy + días que se pasó + hh:mm.
-  const dayShift = Math.floor(end / 1440)
-  const endMin = end - dayShift * 1440
-  const date = new Date(`${formatInTimeZone(now, timezone, 'yyyy-MM-dd')}T00:00:00Z`)
+  return instanteDeHoraDePared(paredDeHoy(formatInTimeZone(now, timezone, 'yyyy-MM-dd'), end), timezone, now)
+}
+
+/** «YYYY-MM-DDTHH:mm:00» de `min` minutos desde la medianoche de la fecha local `hoy` (puede ser negativo o pasar de 1440). */
+function paredDeHoy(hoy: string, min: number): string {
+  const dayShift = Math.floor(min / 1440)
+  const minDelDia = min - dayShift * 1440
+  const date = new Date(`${hoy}T00:00:00Z`)
   date.setUTCDate(date.getUTCDate() + dayShift)
-  const hh = String(Math.floor(endMin / 60)).padStart(2, '0')
-  const mm = String(endMin % 60).padStart(2, '0')
-  const wall = `${date.toISOString().slice(0, 10)}T${hh}:${mm}:00`
-  const cierre = fromZonedTime(wall, timezone)
-  if (cierre > now) return cierre
-  // R45: con el negocio abierto el cierre nunca queda en o antes de ahora. En la hora repetida (el reloj se atrasa) es la aparición
-  // POSTERIOR; si tampoco hay cierre futuro (esa hora no existe ese día), null: quien fija el plazo usa sus 30 min.
-  // ponytail: supone cambios de horario de 1 h (los de México y EE. UU.); otra amplitud cae en null = 30 min.
-  const otraVez = new Date(cierre.getTime() + 3_600_000)
+  const hh = String(Math.floor(minDelDia / 60)).padStart(2, '0')
+  const mm = String(minDelDia % 60).padStart(2, '0')
+  return `${date.toISOString().slice(0, 10)}T${hh}:${mm}:00`
+}
+
+/**
+ * Hora de pared del venue («YYYY-MM-DDTHH:mm:ss», respeta el DST) → el primer instante POSTERIOR a `now` que la tiene; `null` si ya pasó.
+ * R45: con el negocio abierto el cierre nunca queda en o antes de ahora. En la hora repetida (el reloj se atrasa) da la primera
+ * aparición antes de ella y la segunda entre las dos; si tampoco hay instante futuro (esa hora no existe ese día), null: quien fija el
+ * plazo usa sus 30 min.
+ * ponytail: supone cambios de horario de 1 h (los de México y EE. UU.); otra amplitud cae en null = 30 min.
+ */
+export function instanteDeHoraDePared(wall: string, timezone: string, now: Date): Date | null {
+  const primera = fromZonedTime(wall, timezone)
+  if (primera > now) return primera
+  const otraVez = new Date(primera.getTime() + 3_600_000)
   return otraVez > now && formatInTimeZone(otraVez, timezone, "yyyy-MM-dd'T'HH:mm:ss") === wall ? otraVez : null
+}
+
+/**
+ * Pedir sin caja prendida (§3.2): hasta cuándo vale un pedido «al llegar» (`valeHasta`) y cuándo abre la tienda (`abrimos`, null si ya
+ * está en horario). Día de servicio = las franjas del día local en que abren (la que pasa de medianoche es del día en que abre); las que
+ * se tocan son una sola ventana (R32). En horario y con ≥ AL_LLEGAR_MIN_RESTANTE_MIN en la ventana FINAL del día → `valeHasta` = su
+ * cierre. Si no → la siguiente apertura y el cierre de su día. `null` sin horario, sin apertura útil o con `valeHasta` a más de
+ * AL_LLEGAR_MAX_HORAS. Los minutos que quedan se miden en instantes reales: en la hora repetida nunca sale un `valeHasta` a < 60 min.
+ */
+export function ventanaAlLlegar(
+  hours: HorarioSemanal | null | undefined,
+  now: Date,
+  timezone: string,
+): { valeHasta: Date; abrimos: Date | null } | null {
+  if (!hours) return null
+  const hoy = formatInTimeZone(now, timezone, 'yyyy-MM-dd')
+  const todayIdx = Number(formatInTimeZone(now, timezone, 'i')) % 7
+  const [h, m] = formatInTimeZone(now, timezone, 'HH:mm').split(':').map(Number)
+  const nowMin = h * 60 + m
+  const instante = (min: number) => instanteDeHoraDePared(paredDeHoy(hoy, min), timezone, now)
+
+  // Ventanas por día de servicio, en minutos desde la medianoche local de hoy. Con el tope de 48 h, mañana +1 ya no alcanza (spec: 7 días).
+  const dias: Array<Array<[number, number]>> = []
+  for (let d = -1; d <= 2; d++) {
+    const dia = hours[DAY_KEYS[(todayIdx + 7 + d) % 7]]
+    const franjas: Array<[number, number]> = []
+    for (const r of dia?.enabled ? (dia.ranges ?? []) : []) {
+      const open = toMinutes(r.open)
+      const close = toMinutes(r.close)
+      if (open === null || close === null || open === close) continue
+      franjas.push([d * 1440 + open, d * 1440 + (open < close ? close : close + 1440)])
+    }
+    franjas.sort((a, b) => a[0] - b[0])
+    const ventanas: Array<[number, number]> = []
+    for (const [abre, cierra] of franjas) {
+      const ultima = ventanas[ventanas.length - 1]
+      if (ultima && abre <= ultima[1]) ultima[1] = Math.max(ultima[1], cierra)
+      else ventanas.push([abre, cierra])
+    }
+    dias.push(ventanas)
+  }
+
+  const minimoMs = AL_LLEGAR_MIN_RESTANTE_MIN * 60_000
+  const resultado = (abrimos: Date | null, valeHasta: Date) =>
+    valeHasta.getTime() - now.getTime() > AL_LLEGAR_MAX_HORAS * 3_600_000 ? null : { valeHasta, abrimos }
+
+  // En horario: ¿a la ventana final de SU día le quedan ≥ 60 min (a partir de ahora, o de su apertura si aún no abre)?
+  const hoyEn = dias.find(ventanas => ventanas.some(([abre, cierra]) => abre <= nowMin && nowMin < cierra))
+  if (hoyEn) {
+    const [abre, cierra] = hoyEn[hoyEn.length - 1]
+    const cierre = instante(cierra)
+    const desde = abre <= nowMin ? now : instante(abre)
+    if (cierre && desde && cierre.getTime() - desde.getTime() >= minimoMs) return resultado(null, cierre)
+  }
+
+  // La siguiente apertura y el cierre de su día; nunca con un `valeHasta` a < 60 min de ahora.
+  for (const ventanas of dias) {
+    if (!ventanas.length) continue
+    const cierre = instante(ventanas[ventanas.length - 1][1])
+    if (!cierre || cierre.getTime() - now.getTime() < minimoMs) continue
+    for (const [abre] of ventanas) {
+      const abrimos = abre > nowMin ? instante(abre) : null
+      if (abrimos) return resultado(abrimos, cierre)
+    }
+  }
+  return null
 }
