@@ -411,18 +411,23 @@ export class BroadcastingService {
       updated: SocketEventType.SHIFT_UPDATED,
     }
 
+    // 🔴 Lista cerrada, a propósito sin `...shiftData`: este aviso llega a TODOS los conectados del negocio, también a quien no
+    // tiene «Ver turnos». Si un llamador pasa el turno entero, sus importes no deben viajar (ver `ShiftEventPayload`).
     const payload: ShiftEventPayload = {
-      ...shiftData,
+      shiftId: shiftData.shiftId,
+      staffId: shiftData.staffId,
+      staffName: shiftData.staffName,
+      status: shiftData.status,
+      startTime: shiftData.startTime,
+      endTime: shiftData.endTime,
+      venueId: shiftData.venueId,
       correlationId: uuidv4(),
       timestamp: new Date(),
     }
 
-    // Broadcast to entire venue (dashboard, admin panels, other TPVs)
+    // Una sola entrega por conectado: gerentes y admins ya están en la sala de su negocio (`registerSocket`), así que
+    // repetirlo por puesto sólo les duplicaba el aviso.
     this.broadcastToVenue(venueId, eventMap[eventType], payload, options)
-
-    // Also broadcast to managers and admins specifically for shift events
-    this.broadcastToRole(StaffRole.MANAGER, eventMap[eventType], payload, venueId, options)
-    this.broadcastToRole(StaffRole.ADMIN, eventMap[eventType], payload, venueId, options)
   }
 
   /**
