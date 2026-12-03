@@ -1037,7 +1037,8 @@ describe('regla del conector Shopify (índice v2 §9-§12, lo entregado)', () =>
 
   it('los globs de `paths:` de la regla apuntan a algo que existe, incluidos los demás escritores de stock', () => {
     const cabecera = leer('.claude/rules/shopify-conector.md').split('---')[1]
-    const globs = [...cabecera.matchAll(/- '([^']+)'/g)].map(m => m[1])
+    // Sin el `**/` del inicio, que sólo hace que la regla también se active en los worktrees (reglasPorRuta.test.ts).
+    const globs = [...cabecera.matchAll(/- '([^']+)'/g)].map(m => m[1].replace(/^\*\*\//, ''))
     for (const escritor of [
       'src/services/inventory/**',
       'src/services/dashboard/purchaseOrder*',
