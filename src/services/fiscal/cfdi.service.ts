@@ -806,6 +806,7 @@ export async function issueCfdiForOrder(
   // 4. Validate (D1) — never send garbage to the PAC
   const validation = validateBeforeStamp({
     csdStatus: bundle.emisor.csdStatus,
+    csdExpiresAt: bundle.emisor.csdExpiresAt,
     formaPago: invoiceParams.formaPago,
     receptor: { ...params.receptor },
     items: invoiceParams.items,
@@ -1111,6 +1112,7 @@ export async function emitirConEntrada(
     const validar = (e: EntradaDocumentalV1) =>
       validateBeforeStamp({
         csdStatus: bundle.emisor.csdStatus,
+        csdExpiresAt: bundle.emisor.csdExpiresAt,
         formaPago: e.params.formaPago,
         receptor: params.receptor,
         items: e.params.items,

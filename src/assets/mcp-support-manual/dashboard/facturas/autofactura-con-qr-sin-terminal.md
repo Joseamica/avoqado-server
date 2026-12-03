@@ -38,7 +38,7 @@ Es para negocios con un solo RFC y sin comercios ligados a él (cobran con el PO
 
 - Si el cliente dice que el QR no le deja facturar una venta en efectivo, revisa que *Facturar ventas en efectivo* también esté prendido.
 - Si el cliente no ve *Facturar mi cuenta*, revisa tu RFC en *Emisores*. Si aparece el botón *Conectar al PAC*, tócalo primero. Luego, si no dice *CSD activo* (dice *Sin CSD* o *CSD vencido*) o la fecha de *Vence* ya pasó, toca *Subir CSD* y sube tu CSD vigente.
-- Una cuenta que se abrió en un mes anterior ya no se puede facturar con el QR, aunque se haya cobrado este mes: sólo se facturan las cuentas abiertas en el mes en curso.
+- Una cuenta que se abrió en un mes anterior ya no se puede facturar con el QR, aunque se haya cobrado este mes: sólo se facturan las cuentas abiertas en el mes en curso. Si la cuenta se abrió sin internet, cuenta el día en que llegó a Avoqado al volver la conexión.
 - Si el interruptor sale gris y dice que el RFC tiene comercios ligados, la autofactura se prende en cada comercio, en la sección *Comercios* de la misma página (*Autofactura*).
 - Si sale gris y dice que el negocio tiene varios RFC, las ventas cobradas sin terminal no se pueden facturar con el QR del ticket, porque no se sabe a cuál RFC pertenecen.
 - Si no ves *Configuración* en *Facturación*, a tu usuario le falta el permiso; pídeselo al dueño o a un administrador. Si sale con candado, el plan del negocio no incluye facturación.

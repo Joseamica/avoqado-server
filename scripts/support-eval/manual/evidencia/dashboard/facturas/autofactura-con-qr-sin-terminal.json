@@ -296,6 +296,11 @@
       "ruta": "Paso 5: el POST rechaza una cuenta de otro mes",
       "archivo": "avoqado-server/src/controllers/public/cfdi.public.controller.ts",
       "linea": 154
+    },
+    {
+      "ruta": "Problema: una cuenta abierta sin internet guarda su hora real aparte; el QR cuenta la fecha en que llegó (createdAt)",
+      "archivo": "avoqado-server/src/services/mobile/sync.mobile.service.ts",
+      "linea": 1297
     }
   ],
   "aparato": {
