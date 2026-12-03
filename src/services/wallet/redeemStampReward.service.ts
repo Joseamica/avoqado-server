@@ -355,6 +355,8 @@ export async function vistaPreviaDelCanjeEnTx(
   | { ok: false; error: string }
 > {
   try {
+    // Ronda 2 de Codex r1: la misma guarda que el canje, en el mismo orden: un pedido en línea con la tarjeta apartada tiene un total fijo.
+    await assertCardOrderMoneyFrozenInTx(db, { venueId, orderId })
     const order = await db.order.findFirst({
       where: { id: orderId, venueId },
       select: {

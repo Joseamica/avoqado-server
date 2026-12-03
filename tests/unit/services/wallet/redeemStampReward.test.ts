@@ -757,3 +757,37 @@ describe('H8 · premiosEnLaCuentaEnTx: 25 premios, una sola lectura', () => {
     expect(prismaMock.orderItem.findMany).not.toHaveBeenCalled()
   })
 })
+
+/**
+ * Ronda 2 de Codex r1 (hz:ca384958:D2): la vista previa tiene las MISMAS guardas que el canje. Un pedido en línea con la tarjeta apartada
+ * (sin cobrar) tiene un total fijo: el canje lo rechaza, así que la vista previa del MCP no ofrece confirmar.
+ */
+describe('Ronda 2 · vistaPreviaDelCanjeEnTx con el dinero del pedido congelado', () => {
+  const tx = prismaMock as any
+
+  it('🔴 cuenta de un pedido con tarjeta apartada ⇒ ok:false con el texto del canje, sin leer el premio', async () => {
+    jest.clearAllMocks()
+    prismaMock.onlineOrder.findFirst.mockResolvedValue({
+      paymentMode: 'CARD_ONLINE',
+      charge: { id: 'ch1', status: 'AUTHORIZED', paymentIntentId: 'pi' },
+    } as any)
+    prismaMock.order.findFirst.mockResolvedValue({ ...ORDEN, orderNumber: 'A-1', status: 'CONFIRMED', originSystem: 'AVOQADO' } as any)
+    prismaMock.stampReward.findFirst.mockResolvedValue(PREMIO_MONTO as any)
+
+    await expect(vistaPreviaDelCanjeEnTx(tx, 'v1', 'o1', 'rw1')).resolves.toEqual({
+      ok: false,
+      error: 'Este pedido se pagó con tarjeta en línea por un total fijo; no se puede modificar.',
+    })
+    expect(prismaMock.stampReward.findFirst).not.toHaveBeenCalled()
+  })
+
+  it('un pedido con la tarjeta ya cobrada (o sin pedido en línea) sigue la vista previa normal', async () => {
+    jest.clearAllMocks()
+    prismaMock.onlineOrder.findFirst.mockResolvedValue(null)
+    prismaMock.order.findFirst.mockResolvedValue({ ...ORDEN, orderNumber: 'A-1', status: 'CONFIRMED', originSystem: 'AVOQADO' } as any)
+    prismaMock.stampReward.findFirst.mockResolvedValue(PREMIO_MONTO as any)
+    prismaMock.orderDiscount.findMany.mockResolvedValue([])
+
+    await expect(vistaPreviaDelCanjeEnTx(tx, 'v1', 'o1', 'rw1')).resolves.toMatchObject({ ok: true, discountAmount: 50 })
+  })
+})
