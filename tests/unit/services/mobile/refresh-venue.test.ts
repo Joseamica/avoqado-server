@@ -213,6 +213,33 @@ describe('refresco: una sesión PIN no cae a otra sucursal cuando la suya deja d
     await expect(refreshAccessToken('refresh-viejo', 'venue_actual')).resolves.toMatchObject({ venueId: 'venue_actual' })
   })
 
+  // Codex D14 r1 #1 y #2: el servidor anterior ya pudo dejarle a una sesión PIN de X una llave que dice Y (la caída de
+  // antes, o su retransmisión). Con X operativa de nuevo, esa llave no la saca ni la deja en Y: vuelve a SU sucursal.
+  it('🔴 sesión PIN con una llave cruzada (dice otra sucursal) y la suya operativa: renueva en SU sucursal, sin 403', async () => {
+    primeSesion({ authMethod: 'PIN', venueId: 'venue_actual' })
+    verificaComoTokenConSid('otro_venue')
+
+    await expect(refreshAccessToken('refresh-viejo')).resolves.toMatchObject({ venueId: 'venue_actual' })
+    expect(venueDelTokenEmitido()).toBe('venue_actual')
+    expect((jwtService.generateRefreshToken as jest.Mock).mock.calls.at(-1)![3]).toBe('venue_actual')
+  })
+
+  it('sesión PIN con una llave cruzada y la suya suspendida: el mismo 403, nunca la sucursal de la llave', async () => {
+    primeSesion({ authMethod: 'PIN', venueId: 'venue_actual' })
+    verificaComoTokenConSid('otro_venue')
+    primeStaff({ venues: [venue('venue_actual', 'SUSPENDED'), venue('otro_venue')] } as any)
+
+    await expect(refreshAccessToken('refresh-viejo')).rejects.toThrow(/contraseña/i)
+    expect(grants.rotateGrant).not.toHaveBeenCalled()
+  })
+
+  it('una sesión PASSWORD sigue en la sucursal que trae su llave (comportamiento de hoy)', async () => {
+    primeSesion({ authMethod: 'PASSWORD', venueId: 'venue_actual' })
+    verificaComoTokenConSid('otro_venue')
+
+    await expect(refreshAccessToken('refresh-viejo')).resolves.toMatchObject({ venueId: 'otro_venue' })
+  })
+
   it('si NINGUNA sucursal opera, una sesión PIN recibe el rechazo de siempre («Ninguno… operativo»)', async () => {
     primeSesion({ authMethod: 'PIN', venueId: 'venue_actual' })
     primeStaff({ venues: [venue('venue_actual', 'SUSPENDED'), venue('otro_venue', 'CLOSED')] } as any)
