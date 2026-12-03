@@ -668,7 +668,8 @@ describe('Vales V7 — D5: el freno al armar nunca es falso (si armar rechaza, l
         orderBy: { quantityBaseUnits: 'desc' },
         take: 5,
       })
-      expect(apartados.map(a => a.quantityBaseUnits.toFixed(3))).toEqual(['2.000', '1.000'])
+      // D14 (Codex r3 #2): cada extra aparta lo que la venta normal descuenta, a 3 decimales cada uno: 0.392 + 0.176 + 1.431 oz.
+      expect(apartados.map(a => a.quantityBaseUnits.toFixed(3))).toEqual(['1.999', '1.000'])
       await prisma.rawMaterial.update({ where: { id: harina }, data: { currentStock: new Prisma.Decimal('2') } })
       await fijarLotes(harina, '2')
       const caja = await createAreaTicketCheckout(venueId, {
