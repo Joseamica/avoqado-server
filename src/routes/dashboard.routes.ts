@@ -200,7 +200,12 @@ import {
   updateAccountSchema,
 } from '../schemas/dashboard/auth.schema'
 import { enhancedCreateVenueSchema } from '../schemas/dashboard/cost-management.schema'
-import { BasicMetricsDetailsQuerySchema, BasicMetricsQuerySchema, GeneralStatsQuerySchema } from '../schemas/dashboard/generalStats.schema'
+import {
+  BasicMetricsDetailsQuerySchema,
+  BasicMetricsQuerySchema,
+  GeneralStatsQuerySchema,
+  VentasPorHoraLaboralQuerySchema,
+} from '../schemas/dashboard/generalStats.schema'
 import {
   // Assignment schemas
   AssignCategoryToMenuSchema,
@@ -7039,6 +7044,63 @@ router.get(
   checkPermission('analytics:read'),
   validateRequest(z.object({ query: GeneralStatsQuerySchema })),
   generalStatsController.getExtendedMetrics,
+)
+
+/**
+ * @openapi
+ * /api/v1/dashboard/venues/{venueId}/ventas-por-hora-laboral:
+ *   get:
+ *     tags: [Dashboard Analytics]
+ *     summary: Ventas por hora laboral (lo cobrado ÷ horas del checador) en días de negocio
+ *     description: |
+ *       Lo cobrado (la regla de «Total ventas»: cobros por su hora real, sin propina) y los segundos registrados en el checador,
+ *       los dos en la MISMA ventana: los días de negocio `desde`…`hasta`, de 4:00 a. m. a 4:00 a. m. del día siguiente en la zona
+ *       del negocio. Trae también el periodo de comparación (`anteriorDesde`…`anteriorHasta`, o los mismos días justo antes; cortado a la misma hora si el actual va a la
+ *       mitad, movido lo mismo que el periodo). `ventasPorHora` = lo cobrado ÷ las horas, al centavo. Sin `attendance:read` contesta
+ *       `{ sinPermiso: 'attendance:read' }` sin consultar.
+ *     parameters:
+ *       - { in: path, name: venueId, required: true, schema: { type: string } }
+ *       - { in: query, name: desde, required: true, schema: { type: string, format: date }, description: Primer día de negocio }
+ *       - { in: query, name: hasta, required: true, schema: { type: string, format: date }, description: Último día de negocio (máximo 366 días) }
+ *       - { in: query, name: anteriorDesde, required: false, schema: { type: string, format: date }, description: 'Primer día del periodo de comparación (con anteriorHasta; antes de desde). Sin él, los mismos días justo antes' }
+ *       - { in: query, name: anteriorHasta, required: false, schema: { type: string, format: date }, description: Último día del periodo de comparación }
+ *       - { in: query, name: mover, required: false, schema: { type: string, example: P1M }, description: 'Cuánto se movió la comparación (ISO 8601). Si el periodo va a la mitad, la comparación se corta a la misma hora movida eso. Sin él, los días entre desde y anteriorDesde' }
+ *     responses:
+ *       200:
+ *         description: 'Los dos periodos, o { sinPermiso }'
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 sinPermiso: { type: string, example: 'attendance:read' }
+ *                 checadorApagado: { type: boolean, description: El checador está apagado hoy }
+ *                 actual:
+ *                   type: object
+ *                   description: 'El periodo pedido, o { noEmpieza: true, inicio } si su primer día de negocio todavía no empieza'
+ *                   properties:
+ *                     inicio: { type: string, format: date-time }
+ *                     fin: { type: string, format: date-time, description: Exclusivo; nunca después de ahora }
+ *                     enCurso: { type: boolean }
+ *                     cobrado: { type: number, description: Pesos }
+ *                     segundos: { type: number, description: Segundos registrados en el checador dentro de la ventana }
+ *                     checadas: { type: integer }
+ *                     porRevisar: { type: integer, description: 'Salidas olvidadas, turnos de más de 24 h y personas con checadas encimadas' }
+ *                     noEmpieza: { type: boolean }
+ *                     legacyUnavailable: { type: boolean, description: Lo cobrado puede estar incompleto }
+ *                     ventasPorHora: { type: number, nullable: true, description: 'Pesos por hora al centavo; null sin horas, con el checador apagado o con cobros por leer' }
+ *                 anterior: { type: object, nullable: true, description: 'Misma forma que actual; null si el actual no empieza' }
+ *       400: { description: 'Fechas inválidas, al revés o de más de 366 días' }
+ *       401: { $ref: '#/components/responses/UnauthorizedError' }
+ *       403: { $ref: '#/components/responses/ForbiddenError' }
+ *       404: { description: Venue not found }
+ */
+router.get(
+  '/venues/:venueId/ventas-por-hora-laboral',
+  authenticateTokenMiddleware,
+  checkPermission('analytics:read'),
+  validateRequest(z.object({ query: VentasPorHoraLaboralQuerySchema })),
+  generalStatsController.getVentasPorHoraLaboral,
 )
 
 // ==========================================
