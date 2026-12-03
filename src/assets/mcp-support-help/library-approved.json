@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-03T10:22:08.823Z",
-  "approvedHash": "bf17e9d9e515c7cf1474aab3068475852144ecc2fe64619d691f5585c3f46008",
+  "approvedAt": "2026-12-03T12:26:43.974Z",
+  "approvedHash": "488b07e79e91b0dfc4fe445300a22ceb2e11c371bfd9cf373d8154689ed492d4",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -141,7 +141,7 @@
       "gateKind": "FEATURE"
     },
     "android/inventario/contar-existencia": {
-      "sha256": "12d4f7bc2e3d8d4698d399c2f8fb12ba960396db1f51c0cdfd531ecb5c8b0a3f",
+      "sha256": "eb8da01351686d1b0a858cdfcd5ae98542326dfa72f2f86166ff6e466e27abd5",
       "requiredPermissions": [
         "inventory:read",
         "inventory:create",
@@ -925,7 +925,7 @@
       ]
     },
     "dashboard/reportes/revisar-reportes-ventas": {
-      "sha256": "06697070c5cb87b73f4dbb6a3dfb9f109a81533662111e3e1349e094ae3604d9",
+      "sha256": "6b0a3aa710fa03a02eb64b8d51f019aa60dd8768daddaf7a56edcab6040aea5f",
       "requiredPermissions": [
         "reports:read"
       ]
@@ -1131,7 +1131,7 @@
       ]
     },
     "dashboard/ventas/ver-pedidos": {
-      "sha256": "24fb8e2cf24a4c514a7f7c95c75ebe3ca3e0ac5754fe3c50df096ec16ad37cae",
+      "sha256": "0d8eda55273020d5affaadc18e7ce9e2d2b5fdb433f85dbbce3632931cb46859",
       "requiredPermissions": [
         "orders:read"
       ]
@@ -1495,7 +1495,7 @@
       "gateKind": "FEATURE"
     },
     "windows/inventario/contar-existencia": {
-      "sha256": "e8a0514755e479403b6a0e541424d6fd9f0a66183aa5491aaa323b55ad0e15b7",
+      "sha256": "89a7ea85798f75aa28d6d4c42ed6391ea39f0ca088842a3b73139403f5359587",
       "requiredPermissions": [
         "inventory:read",
         "inventory:create",

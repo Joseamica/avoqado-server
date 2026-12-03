@@ -45,6 +45,27 @@ const ORDER_TYPE_MAP: Record<string, OrderType> = {
   manual_entry: OrderType.MANUAL_ENTRY,
 }
 
+// WHY: order tools expose money (totals, line items, per-payment amounts). The dashboard
+// gates order reads with orders:read; the MCP was only venue-scoped, so any in-scope role
+// (KITCHEN/HOST/VIEWER) could read revenue the dashboard 403s. Mirror daily_sales:
+//   - single venue  → hard-deny if the role lacks orders:read (venueFilter still validates scope);
+//   - all venues     → restrict to the venues where the caller actually holds orders:read,
+//     so a low-role staffer can't reconstruct org-wide revenue via search_orders/list.
+// Exportado para que `voided_items` (voidedItems.ts) use EXACTAMENTE la misma regla de alcance.
+export const orderReadableVenuesFor =
+  (guard: ReturnType<typeof createGuard>, scope: McpScope) =>
+  (venueId?: string): string[] => {
+    if (venueId) {
+      guard.venueFilter(venueId) // validates scope first (throws with the precise scope message)
+      guard.requirePermission('orders:read', venueId)
+      return [venueId]
+    }
+    return scope.allowedVenueIds.filter(v => {
+      const access = scope.perVenueAccess.get(v)
+      return !!access && hasPermission(access, 'orders:read')
+    })
+  }
+
 export function registerOrderTools(server: McpServer, scope: McpScope) {
   const guard = createGuard(scope)
 
@@ -139,23 +160,7 @@ export function registerOrderTools(server: McpServer, scope: McpScope) {
     },
   )
 
-  // WHY: order tools expose money (totals, line items, per-payment amounts). The dashboard
-  // gates order reads with orders:read; the MCP was only venue-scoped, so any in-scope role
-  // (KITCHEN/HOST/VIEWER) could read revenue the dashboard 403s. Mirror daily_sales:
-  //   - single venue  → hard-deny if the role lacks orders:read (venueFilter still validates scope);
-  //   - all venues     → restrict to the venues where the caller actually holds orders:read,
-  //     so a low-role staffer can't reconstruct org-wide revenue via search_orders/list.
-  const orderReadableVenues = (venueId?: string): string[] => {
-    if (venueId) {
-      guard.venueFilter(venueId) // validates scope first (throws with the precise scope message)
-      guard.requirePermission('orders:read', venueId)
-      return [venueId]
-    }
-    return scope.allowedVenueIds.filter(v => {
-      const access = scope.perVenueAccess.get(v)
-      return !!access && hasPermission(access, 'orders:read')
-    })
-  }
+  const orderReadableVenues = orderReadableVenuesFor(guard, scope) // scope + orders:read gate (see above)
 
   server.tool(
     'recent_orders',
