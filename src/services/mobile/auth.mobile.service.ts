@@ -15,7 +15,7 @@ import crypto from 'crypto'
 import bcrypt from 'bcryptjs'
 import { AuthenticationError, ForbiddenError } from '../../errors/AppError'
 import * as jwtService from '../../jwt.service'
-import { codigoDeSesionCerrada, createSession, revokeSession } from '@/services/auth/session.service'
+import { codigoDeSesionCerrada, createSession, motivoDelCierre, revokeSession } from '@/services/auth/session.service'
 import { invalidateSession } from '@/services/auth/sessionCache'
 import socketManager from '@/communication/sockets/managers/socketManager'
 import { issueGrant, rotateGrant } from '@/services/auth/refreshGrant.service'
@@ -966,6 +966,23 @@ export async function refreshAccessToken(refreshToken: string, requestedVenueId?
 
   const carried = payload.venueId ? operationalVenues.find(v => v.venueId === payload.venueId) : undefined
   const selectedVenue = requested ?? carried ?? operationalVenues[0]
+
+  // hz:4e87da3e:D13 · la fila de la sesión NO se mueve de sucursal (Codex r1, 30-nov: moverla abría carreras con respuestas
+  // perdidas y relevos, y la sucursal de entrada dejaba de poder sacarla). Pero «Sacar aparato» en la sucursal a la que se
+  // cambió tiene que encontrarla: antes de emitirle llaves de otra sucursal, se anota en la lista, que sólo crece. Si la
+  // fila ya no está viva (la sacaron entre la lectura y aquí), no sale ninguna llave: el 401 de siempre.
+  if (session && selectedVenue.venueId !== session.venueId && !session.venuesConLlave.includes(selectedVenue.venueId)) {
+    const anotada = await prisma.session.updateMany({
+      where: { id: session.id, revokedAt: null },
+      data: { venuesConLlave: { push: selectedVenue.venueId } },
+    })
+    if (anotada.count === 0) {
+      throw new AuthenticationError(
+        'Tu sesión ya no es válida. Vuelve a iniciar sesión.',
+        codigoDeSesionCerrada(await motivoDelCierre(session.id)),
+      )
+    }
+  }
 
   // 4. Generate new tokens (derive orgId from venue) — conserva `sid` cuando el token
   // viejo tenía sesión; un legacy sin `session` sigue emitiendo tokens sin `sid`, tal

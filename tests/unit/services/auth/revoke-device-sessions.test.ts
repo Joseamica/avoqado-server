@@ -26,12 +26,16 @@ describe('revokeSessionsForDevice', () => {
     mockPrisma.$transaction = jest.fn((trabajo: any) => trabajo(mockPrisma))
   })
 
-  it('cierra sólo las sesiones VIVAS de ESE aparato en ESE negocio', async () => {
+  it('cierra sólo las sesiones VIVAS de ESE aparato que nacieron en ESE negocio o recibieron llave de él', async () => {
     await revokeSessionsForDevice({ venueId: 'v1', deviceId: 'tablet-caja', reason: 'device_removed' })
 
     expect(mockPrisma.session.updateManyAndReturn).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: expect.objectContaining({ venueId: 'v1', deviceId: 'tablet-caja', revokedAt: null }),
+        where: {
+          deviceId: 'tablet-caja',
+          revokedAt: null,
+          OR: [{ venueId: 'v1' }, { venuesConLlave: { has: 'v1' } }],
+        },
         select: { id: true },
       }),
     )

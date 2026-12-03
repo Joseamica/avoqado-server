@@ -51,12 +51,19 @@ function primeStaff(overrides: Partial<typeof STAFF> = {}) {
 
 /** Sesión viva por default: PASSWORD, sin revocar, anclada a `venue_actual`. */
 function primeSesion(
-  overrides: Partial<{ authMethod: string; venueId: string; revokedAt: Date | null; revokedReason: string | null }> = {},
+  overrides: Partial<{
+    authMethod: string
+    venueId: string
+    venuesConLlave: string[]
+    revokedAt: Date | null
+    revokedReason: string | null
+  }> = {},
 ) {
   prismaMock.session.findUnique.mockResolvedValue({
     id: SESSION_ID,
     authMethod: 'PASSWORD',
     venueId: 'venue_actual',
+    venuesConLlave: [],
     revokedAt: null,
     ...overrides,
   })
@@ -100,6 +107,8 @@ function sidDelRefreshEmitido(): string | undefined {
 beforeEach(() => {
   prismaMock.staff.findUnique.mockReset()
   prismaMock.session.findUnique.mockReset()
+  prismaMock.session.updateMany.mockReset()
+  prismaMock.session.updateMany.mockResolvedValue({ count: 1 })
   primeStaff()
   primeSesion()
   jest.spyOn(jwtService, 'generateAccessToken').mockReturnValue('access-nuevo')
@@ -152,19 +161,68 @@ describe('refresco: sólo una sesión PIN queda anclada a su sucursal', () => {
   })
 })
 
-// La Session se queda en la sucursal donde nació, a propósito: «sacar esta tablet» la busca ahí, y moverla en cada
-// renovación abría carreras con retransmisiones y relevos a medias (Codex r1, 30-nov). Quien cambia de sucursal con
-// contraseña sigue pudiendo «Cambiar usuario» allá: lo resuelve `switchUserByPin`, no la renovación.
-describe('refresco: cambiar de sucursal no mueve la sesión', () => {
-  it('una sesión PASSWORD cambia de sucursal sin tocar la fila de la sesión', async () => {
+// La fila de la Session NO se mueve de sucursal (Codex r1, 30-nov: moverla abría carreras con retransmisiones y relevos a
+// medias, y la sucursal de entrada dejaba de poder sacarla). hz:4e87da3e:D13: pero «Sacar aparato» en la sucursal a la
+// que se cambió tiene que encontrarla, así que cada sucursal que recibe llave queda ANOTADA en la fila (lista que sólo
+// crece) ANTES de emitirle tokens.
+describe('refresco: cambiar de sucursal anota la sucursal nueva sin mover la sesión', () => {
+  it('🔴 D13 · una sesión PASSWORD que cambia de sucursal deja anotada la nueva ANTES de emitir; la fila no se mueve', async () => {
     primeSesion({ authMethod: 'PASSWORD', venueId: 'venue_actual' })
-    prismaMock.session.updateMany.mockReset()
+
+    await refreshAccessToken('refresh-viejo', 'otro_venue')
+
+    expect(venueDelTokenEmitido()).toBe('otro_venue')
+    expect(prismaMock.session.updateMany).toHaveBeenCalledTimes(1)
+    expect(prismaMock.session.updateMany).toHaveBeenCalledWith({
+      where: { id: SESSION_ID, revokedAt: null },
+      data: { venuesConLlave: { push: 'otro_venue' } },
+    })
+    expect(prismaMock.session.update).not.toHaveBeenCalled()
+    // Antes de acuñar cualquier llave de la sucursal nueva.
+    const anotada = prismaMock.session.updateMany.mock.invocationCallOrder[0]
+    expect(anotada).toBeLessThan((jwtService.generateAccessToken as jest.Mock).mock.invocationCallOrder[0])
+    expect(anotada).toBeLessThan((grants.rotateGrant as jest.Mock).mock.invocationCallOrder[0])
+  })
+
+  it('renovar en la sucursal donde nació no escribe nada', async () => {
+    await refreshAccessToken('refresh-viejo')
+
+    expect(venueDelTokenEmitido()).toBe('venue_actual')
+    expect(prismaMock.session.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('si la sucursal ya estaba anotada, no la vuelve a escribir', async () => {
+    primeSesion({ venueId: 'venue_actual', venuesConLlave: ['otro_venue'] })
 
     await refreshAccessToken('refresh-viejo', 'otro_venue')
 
     expect(venueDelTokenEmitido()).toBe('otro_venue')
     expect(prismaMock.session.updateMany).not.toHaveBeenCalled()
-    expect(prismaMock.session.update).not.toHaveBeenCalled()
+  })
+
+  it('🔴 la llave vieja ya era de la otra sucursal (sesión de antes de este cambio): la anota aunque no la pida', async () => {
+    verificaComoTokenConSid('otro_venue')
+
+    await refreshAccessToken('refresh-viejo')
+
+    expect(venueDelTokenEmitido()).toBe('otro_venue')
+    expect(prismaMock.session.updateMany).toHaveBeenCalledWith({
+      where: { id: SESSION_ID, revokedAt: null },
+      data: { venuesConLlave: { push: 'otro_venue' } },
+    })
+  })
+
+  it('🔴 si la sacaron entre la lectura y la anotación: el 401 de siempre y NO emite llaves', async () => {
+    prismaMock.session.updateMany.mockResolvedValue({ count: 0 })
+
+    const error = await refreshAccessToken('refresh-viejo', 'otro_venue').then(
+      () => null,
+      e => e,
+    )
+
+    expect(error).toMatchObject({ statusCode: 401, message: 'Tu sesión ya no es válida. Vuelve a iniciar sesión.' })
+    expect(jwtService.generateAccessToken).not.toHaveBeenCalled()
+    expect(grants.rotateGrant).not.toHaveBeenCalled()
   })
 })
 
