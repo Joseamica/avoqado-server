@@ -1270,6 +1270,13 @@ model VenueSettings {
   // iOS/Android. Enforcement: checkTableOwnership middleware (mobile routes).
   enforceTableOwnership Boolean @default(false)
 
+  /// Colores de mesa por tiempo (POS): la tarjeta se pinta naranja/roja según cuánto lleva abierta su cuenta más vieja.
+  /// De fábrica prendido, 45/90 min, también sin fila. Revisión = candado optimista del PUT (409 si cambió). CHECK en la migración: rojo > naranja.
+  tableTimeColorsEnabled  Boolean @default(true)
+  tableTimeOrangeMinutes  Int     @default(45)
+  tableTimeRedMinutes     Int     @default(90)
+  tableTimeColorsRevision Int     @default(0)
+
   /// PIN de autorización de gerente: cuando un rol sin permiso intenta una acción,
   /// el POS ofrece un teclado para que alguien CON ese permiso la autorice una vez.
   /// 🔴 Nace OFF — ningún venue existente amanece pidiendo PINs. Core, sin candado

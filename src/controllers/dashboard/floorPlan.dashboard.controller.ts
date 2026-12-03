@@ -1,5 +1,6 @@
 import { NextFunction, Request, Response } from 'express'
 import * as floorPlanService from '../../services/dashboard/floorPlan/floorPlan.service'
+import * as tableTimeColors from '../../services/dashboard/floorPlan/tableTimeColors.service'
 import type { PublishFloorPlanBody } from '../../schemas/dashboard/floorPlan.schema'
 
 /** Quién publica: va a la bitácora (ActivityLog) que escribe el servicio. */
@@ -22,6 +23,24 @@ export async function publishFloorPlan(req: Request, res: Response, next: NextFu
       req.body as PublishFloorPlanBody,
       actor(req),
     )
+    res.status(200).json({ success: true, data })
+  } catch (error) {
+    next(error)
+  }
+}
+
+export async function getTableTimeColors(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    res.status(200).json({ success: true, data: await tableTimeColors.getTableTimeColors(req.params.venueId) })
+  } catch (error) {
+    next(error)
+  }
+}
+
+export async function setTableTimeColors(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const { enabled, orangeMinutes, redMinutes, revision } = req.body
+    const data = await tableTimeColors.setTableTimeColors(req.params.venueId, { enabled, orangeMinutes, redMinutes, revision })
     res.status(200).json({ success: true, data })
   } catch (error) {
     next(error)
