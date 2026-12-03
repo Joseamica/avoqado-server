@@ -18,6 +18,7 @@ import {
 } from '../../../../src/services/master-catalog/catalogGovernance.service'
 import AppError, { ConflictError } from '../../../../src/errors/AppError'
 import { logAction } from '@/services/dashboard/activity-log.service'
+import { createProductStep1 } from '@/services/dashboard/productWizard.service'
 
 const humanActor = { type: 'HUMAN' as const, staffId: 'staff-1', impersonating: false }
 const serviceActor = { type: 'SERVICE' as const, servicePrincipalId: 'DEMO_VENUE_SEED' }
@@ -761,6 +762,25 @@ describe('D10 · crear o editar un producto con un grupo que no se puede vender'
       productService.updateProduct('venue-xyz', 'product-abc', { modifierGroupIds: ['g-salsas'] } as any, humanActor),
     ).rejects.toMatchObject({ statusCode: 400, message: expect.stringContaining('«Salsas»') })
     expect(prismaMock.product.update).not.toHaveBeenCalled()
+  })
+
+  // Codex r2 #1: el asistente de productos (el alta del panel con «Siguiente») tiene su propia transacción.
+  it('🔴 el asistente de productos con «Salsas» → 400 con el motivo y no se crea', async () => {
+    prismaMock.menuCategory.findFirst.mockResolvedValue({ id: 'cat-001', venueId: 'venue-xyz' } as any)
+
+    await expect(
+      createProductStep1('venue-xyz', { name: 'Tacos', price: 100, categoryId: 'cat-001', modifierGroupIds: ['g-salsas'] }, humanActor),
+    ).rejects.toMatchObject({ statusCode: 400, message: expect.stringContaining('«Salsas»') })
+    expect(prismaMock.product.create).not.toHaveBeenCalled()
+  })
+
+  it('el asistente con un grupo que sí se puede vender crea el producto', async () => {
+    prismaMock.menuCategory.findFirst.mockResolvedValue({ id: 'cat-001', venueId: 'venue-xyz' } as any)
+    prismaMock.modifierGroup.findUnique.mockResolvedValue({ ...salsasRoto, minSelections: 1, maxSelections: null } as any)
+
+    await createProductStep1('venue-xyz', { name: 'Tacos', price: 100, categoryId: 'cat-001', modifierGroupIds: ['g-salsas'] }, humanActor)
+
+    expect(prismaMock.product.create).toHaveBeenCalled()
   })
 
   it('editar «Tacos» que YA tenía «Salsas» (cambiarle el nombre) sí se guarda', async () => {
