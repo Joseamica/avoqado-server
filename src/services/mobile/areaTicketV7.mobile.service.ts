@@ -783,6 +783,15 @@ function linkedProductTargets(
   return []
 }
 
+/**
+ * Lo que UNA vez elegida de un extra de insumo saca del almacén en un renglón, a los 3 decimales de la existencia (`paraElAlmacen`).
+ * Apartar (una entrada por vez) y consumir (× la cantidad del extra) usan ESTA función: así lo apartado y lo consumido son iguales
+ * (pizarrón hz:7dc9092c:D4).
+ */
+function porVezAlAlmacen(porPieza: Prisma.Decimal, piezasDelRenglon: Prisma.Decimal): Prisma.Decimal {
+  return paraElAlmacen(porPieza.mul(piezasDelRenglon))
+}
+
 /** Exportada sólo para sus pruebas (encargo 27771e): qué inventario aparta cada renglón al emitir el vale. */
 export async function buildReservationSpecs(
   venueId: string,
@@ -881,7 +890,10 @@ export async function buildReservationSpecs(
         lineIndex,
         inventoryKind: AreaTicketInventoryTarget.RAW_MATERIAL,
         inventoryId: modifier.rawMaterial.id,
-        quantityBaseUnits: normalized.mul(effectiveQuantity),
+        // A 3 decimales POR VEZ elegida (hz:7dc9092c:D4): el cobro consume `porVezAlAlmacen` × cantidad del extra, y los dos tienen que
+        // dar lo mismo o el cobro no encuentra cubierto lo que se apartó (y un 0.0125 sin redondear dejaba −0.013 en el movimiento y −0.012
+        // en el lote).
+        quantityBaseUnits: porVezAlAlmacen(normalized, effectiveQuantity),
         label: modifier.rawMaterial.name,
       })
     }
@@ -3945,12 +3957,15 @@ async function buildUnreservedAreaOrderInventoryDemands(
     for (const orderModifier of item.modifiers) {
       const modifier = orderModifier.modifier
       // Extra ligado a un platillo: 1 porción por selección y por pieza del renglón (por renglón en una línea pesada).
-      for (const target of linkedProductTargets(
-        venueId,
-        modifier?.linkedProduct,
-        new Prisma.Decimal(item.quantity).mul(orderModifier.quantity),
-      )) {
-        demands.push({ areaTicketLineId: item.areaTicketLineId, orderItemId: item.id, ...target })
+      // Se calcula UNA vez (redondeada, como al apartar: una entrada por vez) y se multiplica por las veces (hz:7dc9092c:D4). Antes
+      // `round(porción × veces)` podía quedar 0.001 abajo o arriba de lo apartado (`veces × round(porción)`).
+      for (const target of linkedProductTargets(venueId, modifier?.linkedProduct, new Prisma.Decimal(item.quantity))) {
+        demands.push({
+          areaTicketLineId: item.areaTicketLineId,
+          orderItemId: item.id,
+          ...target,
+          quantityBaseUnits: target.quantityBaseUnits.mul(orderModifier.quantity),
+        })
       }
       if (!modifier?.rawMaterial || modifier.quantityPerUnit == null) continue
       const consumesInventory = modifier.inventoryMode === 'ADDITION' || consumedSubstitutionModifierIds.has(modifier.id)
@@ -3962,7 +3977,8 @@ async function buildUnreservedAreaOrderInventoryDemands(
         orderItemId: item.id,
         inventoryKind: AreaTicketInventoryTarget.RAW_MATERIAL,
         inventoryId: modifier.rawMaterial.id,
-        quantityBaseUnits: perSelection.mul(effectiveQuantity).mul(orderModifier.quantity),
+        // Igual que al apartar (hz:7dc9092c:D4): 3 decimales por vez, × las veces.
+        quantityBaseUnits: porVezAlAlmacen(perSelection, effectiveQuantity).mul(orderModifier.quantity),
         label: modifier.rawMaterial.name,
       })
     }
