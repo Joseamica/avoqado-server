@@ -1,4 +1,5 @@
 import type { ExportColumnDef } from '@/services/dashboard/export.helpers'
+import { aBooleanoWithVoids } from '@/services/dashboard/listSummary.shared'
 import { countOrdersForExportHasta, fetchOrdersExportPage, type OrderFilters } from '@/services/dashboard/order.dashboard.service'
 import { construirWhereKeyset, fecha, lista, str } from './comun'
 import type { Exportador } from './types'
@@ -42,6 +43,8 @@ export const ordenes: Exportador<OrderFilters, FilaOrden> = {
       search: str(r.search),
       startDate: fecha(r.startDate, 'startDate'),
       endDate: fecha(r.endDate, 'endDate'),
+      // «Con productos anulados»: de la petición llega '1'/'true'; el reintento lee lo ya guardado (`true`).
+      withVoids: aBooleanoWithVoids(r.withVoids),
     }
   },
   async autorizar() {
