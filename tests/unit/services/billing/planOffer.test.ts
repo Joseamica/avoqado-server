@@ -26,11 +26,13 @@ import {
   priceIdVigente,
   problemasDeLaOferta,
   ranurasQueCambian,
+  repartoDeDefinicion,
   tomarCandadoDeLaOferta,
   versionQueCobra,
   type PlanOfferInput,
 } from '@/services/billing/planOffer'
 import { REPARTO_V1 } from '@/services/access/repartoDePlanes'
+import { cambiosEntre } from '@/services/billing/planOfferPreview'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { definicionDePrueba, idsDeLaVersion, punteroA, versionUno } from '@tests/__helpers__/planOfferFixtures'
 
@@ -489,6 +491,13 @@ describe('features en la entrada (Task 6)', () => {
       expect(e.PRO.features).not.toContain('ZZ_RETIRADO')
       e.PRO.monthlyNetCents = 79900
       expect(problemasDeLaOferta(e, v)).toEqual([])
+    })
+    it('lo que se lee de la versión (acceso, vista previa, campañas) no lo trae: publicar sólo precio no «quita» funciones', () => {
+      const v = vigenteConRetirado()
+      expect(repartoDeDefinicion(v).PRO).not.toContain('ZZ_RETIRADO')
+      const e = entradaDeHoy()
+      e.PRO.monthlyNetCents = 79900
+      expect(cambiosEntre(v, definicionDesdeEntrada(e, v)).filter(c => c.campo === 'features')).toEqual([])
     })
     it('si la entrada lo manda explícito, se rechaza igual', () => {
       const v = vigenteConRetirado()

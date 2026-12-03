@@ -301,20 +301,12 @@ export function problemasDeLaOferta(
 const TIERS: readonly PlanTier[] = ['FREE', 'PRO', 'PREMIUM']
 const mismoConjunto = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every(c => b.includes(c))
 
-/**
- * Lo que la vigente guarda y todavía se puede mover: un código retirado después de publicarse se descarta en silencio (el
- * acceso no cambia: para un código no editable manda la regla fija). Sin esto, toda publicación posterior, aun de sólo precio,
- * se rechazaría por un código que el founder no escribió.
- */
-function repartoEditableDeLaVigente(vigente: PlanOfferDefinition): RepartoDePlanes {
-  const r = repartoDeDefinicion(vigente)
-  return { FREE: soloEditables(r.FREE), PRO: soloEditables(r.PRO), PREMIUM: soloEditables(r.PREMIUM) }
-}
+/** Sólo lo que hoy se puede mover entre planes. */
 const soloEditables = (l: readonly string[]) => l.filter(c => CODIGOS_EDITABLES.includes(c))
 
 /** Las funciones de cada plan de una entrada: la que trae, o la de la vigente. */
 function listasDeLaEntrada(entrada: PlanOfferInput, vigente: PlanOfferDefinition): RepartoDePlanes {
-  const base = repartoEditableDeLaVigente(vigente)
+  const base = repartoDeDefinicion(vigente)
   return {
     FREE: entrada.FREE.features ?? base.FREE,
     PRO: entrada.PRO.features ?? base.PRO,
@@ -325,7 +317,7 @@ function listasDeLaEntrada(entrada: PlanOfferInput, vigente: PlanOfferDefinition
 function problemasDeLasFunciones(entrada: PlanOfferInput, vigente: PlanOfferDefinition): { path: string; message: string }[] {
   const problemas: { path: string; message: string }[] = []
   const listas = listasDeLaEntrada(entrada, vigente)
-  const base = repartoEditableDeLaVigente(vigente)
+  const base = repartoDeDefinicion(vigente)
   for (const tier of TIERS) {
     const path = `${tier}.features`
     const lista = listas[tier]
@@ -354,12 +346,17 @@ function problemasDeLasFunciones(entrada: PlanOfferInput, vigente: PlanOfferDefi
   return problemas
 }
 
-/** La lista guardada de cada plan, o la de la v1 si la versión no la trae. */
+/**
+ * La lista guardada de cada plan, o la de la v1 si la versión no la trae. Un código que se guardó y después dejó de ser editable
+ * (retirado de la venta) se descarta aquí, para todos: heredarlo rechazaría toda publicación posterior, aun de sólo precio, y la
+ * vista previa lo daría por «quitado». El acceso no cambia: para un código no editable manda la regla fija (`elPlanConcede`).
+ */
 export function repartoDeDefinicion(def: PlanOfferDefinition): RepartoDePlanes {
+  const lista = (l: readonly string[] | undefined, v1: readonly string[]) => (l ? soloEditables(l) : v1)
   return {
-    FREE: def.FREE.features ?? REPARTO_V1.FREE,
-    PRO: def.PRO.features ?? REPARTO_V1.PRO,
-    PREMIUM: def.PREMIUM.features ?? REPARTO_V1.PREMIUM,
+    FREE: lista(def.FREE.features, REPARTO_V1.FREE),
+    PRO: lista(def.PRO.features, REPARTO_V1.PRO),
+    PREMIUM: lista(def.PREMIUM.features, REPARTO_V1.PREMIUM),
   }
 }
 
@@ -523,7 +520,7 @@ export async function priceIdVigente(tier: PlanPagado, interval: Periodicidad): 
 export function definicionDesdeEntrada(entrada: PlanOfferInput, vigente: PlanOfferDefinition): PlanOfferDefinition {
   // Las listas se escriben (en los tres planes, ordenadas) sólo si alguna cambia o la vigente ya las trae.
   const listas = listasDeLaEntrada(entrada, vigente)
-  const base = repartoEditableDeLaVigente(vigente)
+  const base = repartoDeDefinicion(vigente)
   const conFunciones = TIERS.some(t => !mismoConjunto(listas[t], base[t])) || TIERS.some(t => vigente[t].features !== undefined)
   const ordenada = (t: PlanTier) => [...listas[t]].sort()
   const plan = (tier: PlanPagado): PlanPagadoDeLaVersion => {
