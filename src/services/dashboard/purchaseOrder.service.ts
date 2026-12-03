@@ -1552,6 +1552,7 @@ async function applyProductItemReceiveStatusInTx(
   },
   data: UpdatePurchaseOrderItemStatusDto,
   staffId?: string,
+  alConfirmar?: Array<() => void>,
 ): Promise<void> {
   const producto = item.product
   if (!producto) throw new AppError('El renglón apunta a un producto que ya no existe.', 404)
@@ -1611,23 +1612,30 @@ async function applyProductItemReceiveStatusInTx(
   // dañado o revertirlo a pendiente es exactamente el tipo de anomalía que un dueño
   // audita. `void` a propósito: fire-and-forget, para que un fallo de bitácora no
   // tumbe la transacción de inventario (mismo patrón que el camino de insumos).
-  void logAction({
-    staffId: staffId ?? null,
-    venueId,
-    action: 'PURCHASE_ORDER_ITEM_RECEIVED',
-    entity: 'PurchaseOrder',
-    entityId: item.purchaseOrder.id,
-    data: {
-      purchaseOrderItemId: item.id,
-      productId: producto.id,
-      productName: producto.name,
-      status: data.receiveStatus,
-      quantityReceived: Number(nuevaCantidad),
-      deltaAplicado: Number(delta),
-    },
-  })
+  // Y como en insumos (Codex D14 r7 #1): se escribe sólo si la operación entera se confirma; un 409 de abajo o un
+  // renglón posterior de la misma recepción la deshacen.
+  const escribir = () =>
+    void logAction({
+      staffId: staffId ?? null,
+      venueId,
+      action: 'PURCHASE_ORDER_ITEM_RECEIVED',
+      entity: 'PurchaseOrder',
+      entityId: item.purchaseOrder.id,
+      data: {
+        purchaseOrderItemId: item.id,
+        productId: producto.id,
+        productName: producto.name,
+        status: data.receiveStatus,
+        quantityReceived: Number(nuevaCantidad),
+        deltaAplicado: Number(delta),
+      },
+    })
+  const auditar = () => (alConfirmar ? alConfirmar.push(escribir) : escribir())
 
-  if (delta.isZero()) return
+  if (delta.isZero()) {
+    auditar()
+    return
+  }
 
   // Filtrado por venue además de por producto: el `venueId` que recibe esta función
   // es el de la orden de compra, ya validado por el llamador. Un `findUnique` sólo
@@ -1703,6 +1711,7 @@ async function applyProductItemReceiveStatusInTx(
       createdBy: staffId,
     },
   })
+  auditar()
 }
 
 /**
@@ -1762,7 +1771,7 @@ export async function applyItemReceiveStatusInTx(
   // quede BYTE-IDÉNTICO a como estaba: ningún venue que hoy compra insumos cambia
   // de comportamiento por este trabajo.
   if (item.productId) {
-    await applyProductItemReceiveStatusInTx(tx, venueId, item, data, staffId)
+    await applyProductItemReceiveStatusInTx(tx, venueId, item, data, staffId, alConfirmar)
     return
   }
 
