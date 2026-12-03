@@ -44,7 +44,6 @@ import { auditMcpWrite } from '../audit'
  * No output carries a `variants` key on a product: the per-variant list is `breakdown` / `byVariant`.
  */
 
-// planGateMessage dice «<esto> no está incluido…»: masculino singular (/full-testing I-7).
 const CAPABILITY = 'El uso de variantes de producto'
 const DATE = z
   .string()

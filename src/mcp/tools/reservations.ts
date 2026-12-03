@@ -25,7 +25,8 @@ import { canVenueChargeOnline } from '@/services/payments/ecommerceCapability'
 import { getClassSession } from '@/services/dashboard/classSession.dashboard.service'
 import { getWaitlist, addToWaitlist } from '@/services/dashboard/reservationWaitlist.service'
 import { auditMcpWrite } from '../audit'
-import { planGateMessage } from '../planGate'
+import { planGateMessage, textoDePlanRequerido } from '../planGate'
+import { venuesWithFeatureAccess } from '@/services/access/basePlan.service'
 import { CONFIRMATION_TTL, issueConfirmation, validConfirmation } from '../confirmation'
 import { hasPermission } from '@/services/access/access.service'
 import { fromZonedTime } from 'date-fns-tz'
@@ -369,7 +370,18 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
             const access = scope.perVenueAccess.get(v)
             return !!access && hasPermission(access, 'reservations:read')
           })
-      const where = { venueId: { in: readable } }
+      // hz:e81bf885:D4 — mismo candado de plan que la API (checkFeatureAccess('RESERVATIONS')) y que sus vecinas: un local sin
+      // el plan no recibe su lista; con todas las sucursales, sólo se leen las que lo traen (en lote, sin una consulta por local).
+      if (venueId) {
+        const gate = await planGateMessage(venueId, ...RESERVATIONS_GATE) // PRO tier
+        if (gate) return text({ ok: false, planRequired: true, error: gate })
+      }
+      const entitled = venueId || !readable.length ? readable : [...(await venuesWithFeatureAccess(readable, RESERVATIONS_GATE[0]))]
+      if (readable.length && !entitled.length) {
+        return text({ ok: false, planRequired: true, error: await textoDePlanRequerido(...RESERVATIONS_GATE) })
+      }
+      const excludedByPlan = readable.length - entitled.length
+      const where = { venueId: { in: entitled } }
       const timeFilter = includePast ? {} : { startsAt: { gte: new Date() } }
       const reservations = await prisma.reservation.findMany({
         where: { ...where, ...timeFilter },
@@ -386,7 +398,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
         orderBy: { startsAt: includePast ? 'desc' : 'asc' },
         take: limit,
       })
-      return text({ count: reservations.length, upcoming: !includePast, reservations })
+      return text({ count: reservations.length, upcoming: !includePast, reservations, ...(excludedByPlan ? { excludedByPlan } : {}) })
     },
   )
 
@@ -711,6 +723,8 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
     async ({ venueId, confirmationCode }) => {
       const where = guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
       guard.requirePermission('reservations:read', venueId) // WHY: mirror the dashboard's reservations:read gate — detail exposes guest email/phone + internal notes
+      const gate = await planGateMessage(venueId, ...RESERVATIONS_GATE) // PRO tier (hz:e81bf885:D4)
+      if (gate) return text({ ok: false, planRequired: true, error: gate })
       const r = await prisma.reservation.findFirst({
         where: { ...where, confirmationCode },
         select: {
