@@ -489,7 +489,10 @@ describe('tarjeta de sellos fase 1 · el canje regala la parte', () => {
 
     await canjearPremioEnTx(tx, 'v1', 'o1', 'rw1')
 
-    expect(prismaMock.orderItem.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { orderId: 'o1' }, take: 2000 }))
+    // Con tope pero en un orden estable: si una cuenta pasara del tope, la pieza se elige siempre entre los MISMOS renglones.
+    expect(prismaMock.orderItem.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { orderId: 'o1' }, orderBy: { id: 'asc' }, take: 2000 }),
+    )
   })
 
   describe('piezaDelPremioEnTx: dónde caería, sólo leyendo', () => {
@@ -515,11 +518,13 @@ describe('tarjeta de sellos fase 1 · el canje regala la parte', () => {
       await expect(renglonDelPremioEnTx(tx, 'v1', 'o1', 'rw1')).resolves.toBeNull()
     })
 
-    it('partes ilegibles: ni renglón ni texto (el canje lo rechazaría), y avisa', async () => {
+    it('partes ilegibles: ni renglón ni texto (el canje lo rechazaría), y sólo avisa (warn): leer no es el momento de gritar', async () => {
       prismaMock.stampReward.findFirst.mockResolvedValue(premioCon('no es arreglo') as any)
 
       await expect(piezaDelPremioEnTx(tx, 'v1', 'o1', 'rw1')).resolves.toEqual({ renglonId: null, faltante: null })
-      expect(logger.error).toHaveBeenCalled()
+      expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('partes ilegibles'), { venueId: 'v1', rewardId: 'rw1' })
+      // El `error` es del canje, que sí se rechaza (cada cotización de la tienda leería esto una y otra vez).
+      expect(logger.error).not.toHaveBeenCalled()
     })
 
     it('un premio sin partes: lo más caro, como hoy', async () => {

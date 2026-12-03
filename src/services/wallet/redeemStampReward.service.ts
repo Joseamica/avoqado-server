@@ -73,12 +73,10 @@ async function calcularDescuento(
 
   if (reward.rewardType === StampRewardType.FREE_PRODUCT) {
     // Tarjeta de sellos fase 1: con `parts` (y el cálculo nuevo) se regala la parte. Unas partes que no se pueden leer NO caen a
-    // «lo más caro»: eso regalaría algo distinto de lo prometido. Se rechaza antes de quemar y se avisa a soporte.
+    // «lo más caro»: eso regalaría algo distinto de lo prometido. Se rechaza antes de quemar; quien llama avisa (el canje con
+    // `error`, que es a lo que soporte responde; la lectura de la cotización sólo con `warn`).
     const partes = calculo === 'PARTES' && reward.parts != null ? leerPartes(reward.parts) : null
-    if (calculo === 'PARTES' && reward.parts != null && partes === null) {
-      logger.error('Premio de sellos con partes ilegibles: no se canjea', { venueId, rewardId: reward.id })
-      return { ilegible: true }
-    }
+    if (calculo === 'PARTES' && reward.parts != null && partes === null) return { ilegible: true }
     // 🔴 P11 (founder, 2-oct; Square: «maximize the reward value in the buyer's favor»): UNA pieza del artículo que más le
     // regala al cliente, sólo entre los renglones que todavía cobran algo, y nunca más de lo que ese renglón tiene disponible
     // (su aportación —que ya descuenta lo que vive en el renglón, el mismo importe que duplica una fila espejo: el espejo no
@@ -89,7 +87,9 @@ async function calcularDescuento(
     const renglones = await db.orderItem.findMany({
       where: { orderId: order.id },
       select: { ...RENGLON_PARA_REPARTO_SELECT, unitPrice: true, quantity: true, weightQuantity: true },
-      // ponytail: tope de 2,000 renglones por cuenta (ninguna llega a cientos); pasado eso, la pieza se elige entre los leídos.
+      // ponytail: tope de 2,000 renglones por cuenta (ninguna llega a cientos); pasado eso, la pieza se elige entre los mismos
+      // leídos de siempre (por id), nunca entre unos distintos en cada lectura.
+      orderBy: { id: 'asc' },
       take: 2000,
     })
     // Las filas de CUENTA no restan: el cálculo canónico las re-reparte DESPUÉS de las dirigidas (pasos 3-4), así que no le
@@ -213,7 +213,10 @@ export async function canjearPremioEnTx(
   // la orden en negativo: el negocio no sólo regala el consumo, queda debiendo.
   const calculo = await calcularDescuento(tx, venueId, order, reward, opciones.calculo ?? 'PARTES')
   // Sin la pieza de la parte, o con partes ilegibles, no se quema nada: el premio sigue por cobrar.
-  if ('ilegible' in calculo) throw new BadRequestError('No se pudo leer el premio; avisa a soporte', 'STAMP_REWARD_PARTS_UNREADABLE')
+  if ('ilegible' in calculo) {
+    logger.error('Premio de sellos con partes ilegibles: no se canjea', { venueId, rewardId })
+    throw new BadRequestError('No se pudo leer el premio; avisa a soporte', 'STAMP_REWARD_PARTS_UNREADABLE')
+  }
   if ('faltante' in calculo) throw new BadRequestError(calculo.faltante, 'STAMP_REWARD_MISSING_PARTS')
   const discountAmount = Math.min(calculo.monto, base)
 
@@ -298,7 +301,11 @@ export async function piezaDelPremioEnTx(
   const order = await tx.order.findFirst({ where: { id: orderId, venueId }, select: { id: true, subtotal: true, discountAmount: true } })
   if (!order) return nada
   const calculo = await calcularDescuento(tx, venueId, order, reward, 'PARTES')
-  if ('ilegible' in calculo) return nada
+  if ('ilegible' in calculo) {
+    // Sólo leer: la cotización de la tienda pasaría por aquí en cada carrito. El canje, que es el que de verdad se rechaza, grita con `error`.
+    logger.warn('Premio de sellos con partes ilegibles: la lectura lo deja sin pieza (el canje lo rechaza)', { venueId, rewardId })
+    return nada
+  }
   if ('faltante' in calculo) return { renglonId: null, faltante: calculo.faltante }
   // El mismo tope del canje (`canjearPremioEnTx`): sobre lo que queda de la cuenta; en cero el canje lo rechaza (Codex D8 r1).
   const base = Math.max(0, Number(order.subtotal) - Number(order.discountAmount ?? 0))

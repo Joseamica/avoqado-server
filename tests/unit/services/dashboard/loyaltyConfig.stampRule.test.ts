@@ -207,6 +207,38 @@ describe('qué da sello y qué se regala (configuración)', () => {
     const demasiados = Array.from({ length: 201 }, (_, i) => `p${i}`)
     const r = body({ stampEarnProductIds: demasiados })
     expect(r.success).toBe(false)
-    expect(JSON.stringify((r as any).error.issues)).toContain('200')
+    expect(JSON.stringify((r as any).error.issues)).toContain('Pueden dar sello hasta 200 productos')
+    expect(JSON.stringify((body({ stampEarnCategoryIds: demasiados }) as any).error.issues)).toContain(
+      'Pueden dar sello hasta 200 categorías',
+    )
+  })
+
+  it('el zod del panel rechaza un id vacío del premio (null es «ninguno»; «» no es un id)', () => {
+    const body = (b: unknown) => UpdateLoyaltyConfigSchema.safeParse({ body: b })
+    expect(body({ stampRewardProductId: '' }).success).toBe(false)
+    expect(body({ stampRewardCategoryId: '' }).success).toBe(false)
+    expect(body({ stampRewardProductId: null, stampRewardCategoryId: null }).success).toBe(true)
+  })
+
+  // El MCP (y los scripts) no pasan por el zod del panel: el tope vive también en el servicio.
+  it('el servicio también acota a 200 productos y 200 categorías (quita repetidos antes de contar)', async () => {
+    const ids = (n: number) => Array.from({ length: n }, (_, i) => `x${i}`)
+
+    await expect(updateLoyaltyConfig('v1', { stampEarnProductIds: ids(201) })).rejects.toThrow('Pueden dar sello hasta 200 productos')
+    await expect(updateLoyaltyConfig('v1', { stampEarnCategoryIds: ids(201) })).rejects.toThrow('Pueden dar sello hasta 200 categorías')
+    expect(prismaMock.loyaltyConfig.update).not.toHaveBeenCalled()
+
+    // 200 justos pasan, y 300 entradas con sólo 200 distintas también (el tope es de ids distintos).
+    await updateLoyaltyConfig('v1', { stampEarnProductIds: [...ids(200), ...ids(100)] })
+    expect(prismaMock.loyaltyConfig.update).toHaveBeenCalledTimes(1)
+  })
+
+  it("un id vacío del premio ('') se guarda como null, nunca como llave vacía", async () => {
+    await updateLoyaltyConfig('v1', { stampRewardCategoryId: '', stampRewardProductId: '' } as any)
+
+    expect(prismaMock.loyaltyConfig.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { stampRewardCategoryId: null, stampRewardProductId: null } }),
+    )
+    expect(prismaMock.product.findFirst).not.toHaveBeenCalled() // no busca un producto «»
   })
 })

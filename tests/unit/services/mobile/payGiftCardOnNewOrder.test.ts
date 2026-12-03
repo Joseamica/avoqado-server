@@ -369,6 +369,17 @@ describe('payGiftCardOnNewOrder', () => {
     expect(rechazoSellado('venue-1', LLAVE)).toBe(error)
   })
 
+  // Tarjeta de sellos fase 1: sin la pieza (o con las partes dañadas) el 409 dice QUÉ pasó, con el mismo código de siempre.
+  it.each([
+    ['STAMP_REWARD_MISSING_PARTS', 'Agrega Café para usar el premio'],
+    ['STAMP_REWARD_PARTS_UNREADABLE', 'No se pudo leer el premio; avisa a soporte'],
+  ])('un premio rechazado por %s lleva su texto en el 409 (no el genérico)', async (codigo, mensaje) => {
+    canjearPremioMock.mockRejectedValue(new BadRequestError(mensaje, codigo))
+    const error = await payGiftCardOnNewOrder('venue-1', venta({ stampRewardId: 'rw-1' })).catch(e => e)
+    expect(error).toMatchObject({ code: 'GIFT_CARD_STAMP_REWARD_NOT_APPLIED', statusCode: 409, message: mensaje })
+    expect(prismaMock.payment.create).not.toHaveBeenCalled()
+  })
+
   it('🔴 un error que no es del premio (la base) al canjearlo sube tal cual: ni se vuelve 409 ni se sella', async () => {
     const deLaBase = new Error('la base no contesta')
     canjearPremioMock.mockRejectedValue(deLaBase)
@@ -456,7 +467,7 @@ describe('payGiftCardOnNewOrder', () => {
     const error = await payGiftCardOnNewOrder('venue-1', venta({ stampRewardId: 'rw-1', stampRewardPartsAware: true })).catch(e => e)
 
     expect(canjearPremioMock).toHaveBeenCalledWith(prismaMock, 'venue-1', 'order-1', 'rw-1', { calculo: 'PARTES' })
-    expect(error).toMatchObject({ code: 'GIFT_CARD_STAMP_REWARD_NOT_APPLIED', statusCode: 409 })
+    expect(error).toMatchObject({ code: 'GIFT_CARD_STAMP_REWARD_NOT_APPLIED', statusCode: 409, message: 'Agrega Café para usar el premio' })
     expect(prismaMock.stampReward.updateMany).not.toHaveBeenCalled()
     expect(canjearMock).not.toHaveBeenCalled()
     expect(prismaMock.payment.create).not.toHaveBeenCalled()

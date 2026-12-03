@@ -7330,7 +7330,14 @@ async function canjearPremioDeLaVentaEnTx(
     return await canjearPremioEnTx(tx, venueId, orderId, rewardId, { calculo })
   } catch (error) {
     if (error instanceof AppError && error.statusCode >= 400 && error.statusCode < 500) {
-      throw new GiftCardError('GIFT_CARD_STAMP_REWARD_NOT_APPLIED', 'Ese premio ya no aplica a esta venta. Quítalo y vuelve a cobrar.', 409)
+      // Tarjeta de sellos fase 1: si el premio no aplica porque falta su pieza («Agrega … para usar el premio») o está dañado, la caja
+      // lee ESE texto en vez del genérico (mismo código y mismo 409).
+      const dice = error.code === 'STAMP_REWARD_MISSING_PARTS' || error.code === 'STAMP_REWARD_PARTS_UNREADABLE'
+      throw new GiftCardError(
+        'GIFT_CARD_STAMP_REWARD_NOT_APPLIED',
+        dice ? error.message : 'Ese premio ya no aplica a esta venta. Quítalo y vuelve a cobrar.',
+        409,
+      )
     }
     throw error
   }

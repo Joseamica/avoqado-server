@@ -73,53 +73,52 @@ export async function getLoyaltyConfig(venueId: string) {
   return getOrCreateLoyaltyConfig(venueId)
 }
 
-/**
- * Update loyalty configuration for a venue
- */
-export async function updateLoyaltyConfig(
-  venueId: string,
-  data: {
-    pointsPerDollar?: number
-    pointsPerVisit?: number
-    redemptionRate?: number
-    minPointsRedeem?: number
-    pointsExpireDays?: number | null
-    active?: boolean
-    // --- Programa de sellos (la tarjeta de la cartera) ---
-    stampsEnabled?: boolean
-    stampsRequired?: number
-    maxStampsPerDay?: number
-    stampRewardType?: StampRewardType
-    stampRewardValue?: number | null
-    stampRewardProductId?: string | null
-    /** Fase 1: el premio puede ser UNA categoría (se regala una pieza de ella) en vez de un producto; nunca los dos. */
-    stampRewardCategoryId?: string | null
-    stampRewardLabel?: string
-    /** Fase 1: qué da sello. Las dos listas vacías = toda venta con cliente suma, como siempre. */
-    stampEarnProductIds?: string[]
-    stampEarnCategoryIds?: string[]
-  },
-  /** Quién guarda: va al registro de actividad. Opcional porque el MCP y los scripts todavía no lo pasan. */
-  staffId?: string,
-) {
-  // Validate inputs
-  if (data.pointsPerDollar !== undefined && data.pointsPerDollar < 0) {
-    throw new BadRequestError('Los puntos por peso no pueden ser negativos')
-  }
-  if (data.pointsPerVisit !== undefined && data.pointsPerVisit < 0) {
-    throw new BadRequestError('Los puntos por visita no pueden ser negativos')
-  }
-  if (data.redemptionRate !== undefined && data.redemptionRate < 0) {
-    throw new BadRequestError('El valor de canje no puede ser negativo')
-  }
-  if (data.minPointsRedeem !== undefined && data.minPointsRedeem < 0) {
-    throw new BadRequestError('El mínimo de puntos para canjear no puede ser negativo')
-  }
-  if (data.pointsExpireDays !== undefined && data.pointsExpireDays !== null && data.pointsExpireDays < 0) {
-    throw new BadRequestError('Los días para que venzan los puntos no pueden ser negativos')
-  }
+/** Lo que se puede cambiar de la configuración de lealtad. Todo es opcional: sólo se guarda lo que llega. */
+export interface LoyaltyConfigUpdate {
+  pointsPerDollar?: number
+  pointsPerVisit?: number
+  redemptionRate?: number
+  minPointsRedeem?: number
+  pointsExpireDays?: number | null
+  active?: boolean
+  // --- Programa de sellos (la tarjeta de la cartera) ---
+  stampsEnabled?: boolean
+  stampsRequired?: number
+  maxStampsPerDay?: number
+  stampRewardType?: StampRewardType
+  stampRewardValue?: number | null
+  stampRewardProductId?: string | null
+  /** Fase 1: el premio puede ser UNA categoría (se regala una pieza de ella) en vez de un producto; nunca los dos. */
+  stampRewardCategoryId?: string | null
+  stampRewardLabel?: string
+  /** Fase 1: qué da sello. Las dos listas vacías = toda venta con cliente suma, como siempre. */
+  stampEarnProductIds?: string[]
+  stampEarnCategoryIds?: string[]
+}
 
-  // ── Programa de sellos ───────────────────────────────────────────────────
+/** Lo que de la configuración de HOY hace falta para juzgar cómo queda el programa de sellos. */
+export interface ConfigDeSellosActual {
+  stampsEnabled: boolean
+  stampRewardType: StampRewardType
+  stampRewardValue: Prisma.Decimal | number | null
+  stampRewardProductId: string | null
+  stampRewardCategoryId: string | null
+}
+
+/** Tarjeta de sellos, fase 1: cuántos productos y cuántas categorías puede nombrar «qué da sello» (la foto de categorías tiene su tope aparte). */
+export const MAX_IDS_QUE_DAN_SELLO = 200
+
+/**
+ * Las reglas del programa de sellos, en un solo lugar: por aquí entran el panel (`updateLoyaltyConfig`) y la vista previa del MCP, y
+ * deben contestar igual. Sólo valida (lee, nunca escribe). `leerConfigActual` se llama DESPUÉS de las revisiones que no la necesitan:
+ * así un valor imposible no deja crear una configuración por defecto, y la vista previa del MCP pasa su lectura sin crear nada.
+ * Devuelve la configuración leída y las listas sin repetidos (`delNegocio` compara la cuenta de ids contra la de filas).
+ */
+export async function validarProgramaDeSellos<C extends ConfigDeSellosActual>(
+  venueId: string,
+  data: LoyaltyConfigUpdate,
+  leerConfigActual: () => Promise<C>,
+): Promise<{ configActual: C; productosQueDanSello?: string[]; categoriasQueDanSello?: string[] }> {
   // Estos campos deciden CUÁNTO SE REGALA, así que se validan aquí y no sólo en la
   // pantalla: el MCP y cualquier cliente futuro entran por este mismo camino.
   const MIN_SELLOS = 2
@@ -138,8 +137,18 @@ export async function updateLoyaltyConfig(
     throw new BadRequestError('El tope de sellos por día no puede ser negativo (0 = sin límite)')
   }
 
+  // Sin repetidos y con tope: el panel ya lo acota en su esquema, pero el MCP y los scripts no pasan por él.
+  const productosQueDanSello = data.stampEarnProductIds !== undefined ? [...new Set(data.stampEarnProductIds)] : undefined
+  const categoriasQueDanSello = data.stampEarnCategoryIds !== undefined ? [...new Set(data.stampEarnCategoryIds)] : undefined
+  if (productosQueDanSello && productosQueDanSello.length > MAX_IDS_QUE_DAN_SELLO) {
+    throw new BadRequestError(`Pueden dar sello hasta ${MAX_IDS_QUE_DAN_SELLO} productos`)
+  }
+  if (categoriasQueDanSello && categoriasQueDanSello.length > MAX_IDS_QUE_DAN_SELLO) {
+    throw new BadRequestError(`Pueden dar sello hasta ${MAX_IDS_QUE_DAN_SELLO} categorías`)
+  }
+
   // Ensure config exists
-  const configActual = await getOrCreateLoyaltyConfig(venueId)
+  const configActual = await leerConfigActual()
 
   // El premio sólo se exige completo cuando el programa QUEDA ENCENDIDO. Apagar nunca
   // se bloquea: si no, una configuración a medias dejaría al negocio atrapado sin poder
@@ -194,8 +203,6 @@ export async function updateLoyaltyConfig(
 
   // Aislamiento: cada id debe ser de ESTE negocio y ninguna categoría puede estar borrada. Sin repetidos, porque `delNegocio` compara
   // la cuenta de ids contra la de filas y un id repetido lo haría fallar sin razón.
-  const productosQueDanSello = data.stampEarnProductIds !== undefined ? [...new Set(data.stampEarnProductIds)] : undefined
-  const categoriasQueDanSello = data.stampEarnCategoryIds !== undefined ? [...new Set(data.stampEarnCategoryIds)] : undefined
   const categoriasAComprobar = [
     ...new Set([...(categoriasQueDanSello ?? []), ...(data.stampRewardCategoryId ? [data.stampRewardCategoryId] : [])]),
   ]
@@ -208,6 +215,48 @@ export async function updateLoyaltyConfig(
       throw new BadRequestError('Una de las categorías elegidas ya fue borrada')
     }
   }
+
+  return { configActual, productosQueDanSello, categoriasQueDanSello }
+}
+
+/**
+ * Update loyalty configuration for a venue
+ */
+export async function updateLoyaltyConfig(
+  venueId: string,
+  datos: LoyaltyConfigUpdate,
+  /** Quién guarda: va al registro de actividad. Opcional porque los scripts todavía no lo pasan. */
+  staffId?: string,
+) {
+  // «» no es un id: sin producto o sin categoría se guarda `null`, nunca una llave vacía que ningún producto tiene.
+  const data: LoyaltyConfigUpdate = {
+    ...datos,
+    ...(datos.stampRewardProductId === '' ? { stampRewardProductId: null } : {}),
+    ...(datos.stampRewardCategoryId === '' ? { stampRewardCategoryId: null } : {}),
+  }
+
+  // Validate inputs
+  if (data.pointsPerDollar !== undefined && data.pointsPerDollar < 0) {
+    throw new BadRequestError('Los puntos por peso no pueden ser negativos')
+  }
+  if (data.pointsPerVisit !== undefined && data.pointsPerVisit < 0) {
+    throw new BadRequestError('Los puntos por visita no pueden ser negativos')
+  }
+  if (data.redemptionRate !== undefined && data.redemptionRate < 0) {
+    throw new BadRequestError('El valor de canje no puede ser negativo')
+  }
+  if (data.minPointsRedeem !== undefined && data.minPointsRedeem < 0) {
+    throw new BadRequestError('El mínimo de puntos para canjear no puede ser negativo')
+  }
+  if (data.pointsExpireDays !== undefined && data.pointsExpireDays !== null && data.pointsExpireDays < 0) {
+    throw new BadRequestError('Los días para que venzan los puntos no pueden ser negativos')
+  }
+
+  // ── Programa de sellos ───────────────────────────────────────────────────
+  const { configActual, productosQueDanSello, categoriasQueDanSello } = await validarProgramaDeSellos(venueId, data, () =>
+    getOrCreateLoyaltyConfig(venueId),
+  )
+
   // La foto de los productos que HOY están en esas categorías: una venta sin red de un producto que cambió de categoría antes de
   // sincronizar sigue calificando (la misma idea y el mismo tope de 5,000 que las promociones de lealtad).
   const fotoDeCategorias =
