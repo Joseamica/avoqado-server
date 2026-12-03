@@ -124,7 +124,7 @@ export async function provisionHybridPurchase(venueId: string, purchaseId: strin
     purchaseId,
     'SUBSCRIPTION',
     params,
-    async (saved, idempotencyKey) => {
+    async (saved, idempotencyKey, limite) => {
       // Once journaled, recovery may replay the SAME key within its 23h retention guard.
       for (const source of quote.sources) {
         const current = await readHybridCreditSource(
@@ -139,6 +139,8 @@ export async function provisionHybridPurchase(venueId: string, purchaseId: strin
       }
       // r3: también con una operación anotada que nunca llegó a crear nada en Stripe (una consulta fallida).
       if (await cambioElPlan()) throw new ConflictError('La oferta cambió. No abrimos otro cobro.', 'HYBRID_QUOTE_STALE')
+      // Codex r1 #1: lo de arriba pudo tardar; pasado el límite de la llave, el barrido ya pudo soltar el lugar.
+      if (Date.now() >= limite) throw new ConflictError('Se acabó el tiempo para abrir el cobro.', 'HYBRID_QUOTE_STALE')
       return certify(await stripe.subscriptions.create(saved, { ...STRIPE_DENTRO_DEL_CANDADO, idempotencyKey }))
     },
     async providerId => {

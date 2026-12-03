@@ -152,6 +152,21 @@ describe('provisioning the accepted intent', () => {
       await expect(provisionHybridPurchase('venue', 'purchase')).resolves.toMatchObject({ status: 'PAYMENT_PENDING' })
       expect(create).not.toHaveBeenCalled()
     })
+    it('Codex r1 #1: si la revisión previa tarda y la llave pasa sus 23 h, no se crea la suscripción', async () => {
+      const ahora = Date.now()
+      const reloj = jest.spyOn(Date, 'now').mockReturnValue(ahora)
+      prismaMock.hybridBillingOperation.findUnique.mockResolvedValue({ providerId: null, status: 'UNKNOWN', createdAt: new Date(ahora) })
+      mockRepartos.mockImplementation(async () => {
+        reloj.mockReturnValue(ahora + 23.5 * 3600000)
+        return soloPrecio
+      })
+      try {
+        await expect(provisionHybridPurchase('venue', 'purchase')).rejects.toMatchObject({ code: 'HYBRID_PROVIDER_UNKNOWN' })
+        expect(create).not.toHaveBeenCalled()
+      } finally {
+        reloj.mockRestore()
+      }
+    })
     it('un carrito sin plan sigue aunque el plan haya cambiado', async () => {
       mockRepartos.mockResolvedValue(metioYSaco)
       prismaMock.hybridPurchase.findUnique.mockResolvedValue({ ...purchase, quote: { ...purchase.quote, offerVersion: 2 } })
@@ -177,6 +192,12 @@ describe('provisioning the accepted intent', () => {
       expect(create).not.toHaveBeenCalled()
       expect(prismaMock.hybridBillingOperation.upsert).not.toHaveBeenCalled()
       expect(prismaMock.hybridRedemption.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: { status: 'RELEASED' } }))
+    })
+    it('Codex r1 #3: si Stripe no contesta al revisar, no se libera nada y el dueño ve el aviso de siempre (409), no un 500', async () => {
+      prismaMock.hybridBillingOperation.findUnique.mockResolvedValue({ providerId: null, status: 'UNKNOWN', createdAt: hace(25) })
+      list.mockRejectedValue(new Error('timeout'))
+      await expect(provisionHybridPurchase('venue', 'purchase')).rejects.toMatchObject({ code: 'HYBRID_PROVIDER_UNKNOWN' })
+      expect(prismaMock.hybridRedemption.updateMany).not.toHaveBeenCalled()
     })
     it('dentro de la ventana todavía puede crearse con su llave: no se vence', async () => {
       prismaMock.hybridBillingOperation.findUnique.mockResolvedValue({ providerId: null, status: 'UNKNOWN', createdAt: hace(22) })
