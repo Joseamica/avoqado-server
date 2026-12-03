@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-03T20:49:28.718Z",
-  "approvedHash": "b48b7b04ea521a04b870744026280e1ff4b6fd3752efbf1513f6bba960b31530",
+  "approvedAt": "2026-12-03T21:13:51.830Z",
+  "approvedHash": "c900a1013a95a3169b7a392f3a669f847540d457640f1947cc8873534c00e4e8",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -131,7 +131,7 @@
       "requiredPermissions": []
     },
     "android/impresoras/la-comanda-no-sale": {
-      "sha256": "02ff685a8d36712e75d26129f92f87582ec0cff25e95442b7c5839905a2dc808",
+      "sha256": "a4f95b9a8143918c5863190b461bcf569ebdd6e7294be735c959934207e1d0f5",
       "requiredPermissions": []
     },
     "android/impresoras/pantalla-de-cocina-sin-internet": {
@@ -288,7 +288,7 @@
       "gateKind": "FEATURE"
     },
     "android/recibos/imprimir-y-reimprimir-recibo": {
-      "sha256": "aec3465c5b9b380523fd47dd0c51fdb7c4123a550fd2a884fe22c1bcf63f6385",
+      "sha256": "ab42681dd86a0db6a3f9841aac976d0725c43abca0f41902a36745867e9b33de",
       "requiredPermissions": []
     },
     "android/reembolsos/hacer-cambio": {
@@ -1485,7 +1485,7 @@
       "requiredPermissions": []
     },
     "windows/impresoras/la-comanda-no-sale": {
-      "sha256": "9a1fd0ecf06117840070917a2e0dfce9c236e336c540017c87b76c6660580f17",
+      "sha256": "30d5621a07b598b79137397c1f4ce67698af6a61040f52688f5f5cd763c771bb",
       "requiredPermissions": []
     },
     "windows/impresoras/pantalla-de-cocina-sin-internet": {
@@ -1647,7 +1647,7 @@
       "gateKind": "FEATURE"
     },
     "windows/recibos/imprimir-y-reimprimir-recibo": {
-      "sha256": "9ea70181b79b7ba1594b2036065bca8ae3672bfbb3769cdb84858633347fa2bf",
+      "sha256": "64f3bae2ea83fb6898b1ee289bf5ddd5ad62bbbb7291a2c5e329a7b31a7e5ece",
       "requiredPermissions": []
     },
     "windows/reembolsos/hacer-cambio": {
