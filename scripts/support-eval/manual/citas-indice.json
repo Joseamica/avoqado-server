@@ -628,7 +628,7 @@
       },
       {
         "pagina": "android/inventario/contar-existencia",
-        "sourceRef": "9df8c646492704325bc13f3b50c06d293776b69b"
+        "sourceRef": "433b8f40a4545a4a3c634206644a623d7ca6bd75"
       },
       {
         "pagina": "android/inventario/registrar-merma",
@@ -716,7 +716,7 @@
       },
       {
         "pagina": "windows/inventario/contar-existencia",
-        "sourceRef": "9df8c646492704325bc13f3b50c06d293776b69b"
+        "sourceRef": "433b8f40a4545a4a3c634206644a623d7ca6bd75"
       },
       {
         "pagina": "windows/inventario/registrar-merma",
@@ -1384,43 +1384,43 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/data/BorradorDeConteoStore.kt": [
       {
         "pagina": "windows/inventario/contar-existencia",
-        "sourceRef": "9df8c646492704325bc13f3b50c06d293776b69b"
+        "sourceRef": "433b8f40a4545a4a3c634206644a623d7ca6bd75"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/data/ConteoEnCurso.kt": [
       {
         "pagina": "android/inventario/contar-existencia",
-        "sourceRef": "9df8c646492704325bc13f3b50c06d293776b69b"
+        "sourceRef": "433b8f40a4545a4a3c634206644a623d7ca6bd75"
       },
       {
         "pagina": "windows/inventario/contar-existencia",
-        "sourceRef": "9df8c646492704325bc13f3b50c06d293776b69b"
+        "sourceRef": "433b8f40a4545a4a3c634206644a623d7ca6bd75"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/data/ConteoNoAplicado.kt": [
       {
         "pagina": "android/inventario/contar-existencia",
-        "sourceRef": "9df8c646492704325bc13f3b50c06d293776b69b"
+        "sourceRef": "433b8f40a4545a4a3c634206644a623d7ca6bd75"
       },
       {
         "pagina": "windows/inventario/contar-existencia",
-        "sourceRef": "9df8c646492704325bc13f3b50c06d293776b69b"
+        "sourceRef": "433b8f40a4545a4a3c634206644a623d7ca6bd75"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/data/model/InventoryModels.kt": [
       {
         "pagina": "android/inventario/contar-existencia",
-        "sourceRef": "9df8c646492704325bc13f3b50c06d293776b69b"
+        "sourceRef": "433b8f40a4545a4a3c634206644a623d7ca6bd75"
       },
       {
         "pagina": "windows/inventario/contar-existencia",
-        "sourceRef": "9df8c646492704325bc13f3b50c06d293776b69b"
+        "sourceRef": "433b8f40a4545a4a3c634206644a623d7ca6bd75"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt": [
       {
         "pagina": "android/inventario/contar-existencia",
-        "sourceRef": "9df8c646492704325bc13f3b50c06d293776b69b"
+        "sourceRef": "433b8f40a4545a4a3c634206644a623d7ca6bd75"
       },
       {
         "pagina": "android/inventario/registrar-merma",
@@ -1428,7 +1428,7 @@
       },
       {
         "pagina": "windows/inventario/contar-existencia",
-        "sourceRef": "9df8c646492704325bc13f3b50c06d293776b69b"
+        "sourceRef": "433b8f40a4545a4a3c634206644a623d7ca6bd75"
       },
       {
         "pagina": "windows/inventario/registrar-merma",
@@ -1438,51 +1438,51 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt": [
       {
         "pagina": "android/inventario/contar-existencia",
-        "sourceRef": "9df8c646492704325bc13f3b50c06d293776b69b"
+        "sourceRef": "433b8f40a4545a4a3c634206644a623d7ca6bd75"
       },
       {
         "pagina": "windows/inventario/contar-existencia",
-        "sourceRef": "9df8c646492704325bc13f3b50c06d293776b69b"
+        "sourceRef": "433b8f40a4545a4a3c634206644a623d7ca6bd75"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/presentation/StockCountDetailView.kt": [
       {
         "pagina": "android/inventario/contar-existencia",
-        "sourceRef": "9df8c646492704325bc13f3b50c06d293776b69b"
+        "sourceRef": "433b8f40a4545a4a3c634206644a623d7ca6bd75"
       },
       {
         "pagina": "windows/inventario/contar-existencia",
-        "sourceRef": "9df8c646492704325bc13f3b50c06d293776b69b"
+        "sourceRef": "433b8f40a4545a4a3c634206644a623d7ca6bd75"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/presentation/StockCountReviewView.kt": [
       {
         "pagina": "android/inventario/contar-existencia",
-        "sourceRef": "9df8c646492704325bc13f3b50c06d293776b69b"
+        "sourceRef": "433b8f40a4545a4a3c634206644a623d7ca6bd75"
       },
       {
         "pagina": "windows/inventario/contar-existencia",
-        "sourceRef": "9df8c646492704325bc13f3b50c06d293776b69b"
+        "sourceRef": "433b8f40a4545a4a3c634206644a623d7ca6bd75"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/presentation/StockCountTypeSheet.kt": [
       {
         "pagina": "android/inventario/contar-existencia",
-        "sourceRef": "9df8c646492704325bc13f3b50c06d293776b69b"
+        "sourceRef": "433b8f40a4545a4a3c634206644a623d7ca6bd75"
       },
       {
         "pagina": "windows/inventario/contar-existencia",
-        "sourceRef": "9df8c646492704325bc13f3b50c06d293776b69b"
+        "sourceRef": "433b8f40a4545a4a3c634206644a623d7ca6bd75"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/presentation/StockCountingView.kt": [
       {
         "pagina": "android/inventario/contar-existencia",
-        "sourceRef": "9df8c646492704325bc13f3b50c06d293776b69b"
+        "sourceRef": "433b8f40a4545a4a3c634206644a623d7ca6bd75"
       },
       {
         "pagina": "windows/inventario/contar-existencia",
-        "sourceRef": "9df8c646492704325bc13f3b50c06d293776b69b"
+        "sourceRef": "433b8f40a4545a4a3c634206644a623d7ca6bd75"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/waste/data/PendingWasteDao.kt": [
@@ -2014,7 +2014,7 @@
       },
       {
         "pagina": "android/inventario/contar-existencia",
-        "sourceRef": "9df8c646492704325bc13f3b50c06d293776b69b"
+        "sourceRef": "433b8f40a4545a4a3c634206644a623d7ca6bd75"
       },
       {
         "pagina": "android/lealtad/ajustar-sellos",
@@ -2122,7 +2122,7 @@
       },
       {
         "pagina": "windows/inventario/contar-existencia",
-        "sourceRef": "9df8c646492704325bc13f3b50c06d293776b69b"
+        "sourceRef": "433b8f40a4545a4a3c634206644a623d7ca6bd75"
       },
       {
         "pagina": "windows/lealtad/ajustar-sellos",
@@ -2218,7 +2218,7 @@
       },
       {
         "pagina": "android/inventario/contar-existencia",
-        "sourceRef": "9df8c646492704325bc13f3b50c06d293776b69b"
+        "sourceRef": "433b8f40a4545a4a3c634206644a623d7ca6bd75"
       },
       {
         "pagina": "android/lealtad/canjear-puntos",
@@ -2254,7 +2254,7 @@
       },
       {
         "pagina": "windows/inventario/contar-existencia",
-        "sourceRef": "9df8c646492704325bc13f3b50c06d293776b69b"
+        "sourceRef": "433b8f40a4545a4a3c634206644a623d7ca6bd75"
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
@@ -5602,7 +5602,7 @@
       },
       {
         "pagina": "android/inventario/contar-existencia",
-        "sourceRef": "9df8c646492704325bc13f3b50c06d293776b69b"
+        "sourceRef": "433b8f40a4545a4a3c634206644a623d7ca6bd75"
       },
       {
         "pagina": "android/inventario/registrar-merma",
@@ -5762,7 +5762,7 @@
       },
       {
         "pagina": "windows/inventario/contar-existencia",
-        "sourceRef": "9df8c646492704325bc13f3b50c06d293776b69b"
+        "sourceRef": "433b8f40a4545a4a3c634206644a623d7ca6bd75"
       },
       {
         "pagina": "windows/inventario/registrar-merma",
@@ -6278,7 +6278,7 @@
       },
       {
         "pagina": "windows/inventario/contar-existencia",
-        "sourceRef": "9df8c646492704325bc13f3b50c06d293776b69b"
+        "sourceRef": "433b8f40a4545a4a3c634206644a623d7ca6bd75"
       },
       {
         "pagina": "windows/lealtad/ajustar-sellos",
