@@ -8342,7 +8342,7 @@
       },
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "0b9ff4c1bbbfb4d2e132d984588cc12d464c235c"
+        "sourceRef": "460718cad34ecfd350fc36787ad4b2fe32733189"
       },
       {
         "pagina": "dashboard/reportes/ventas-por-hora-laboral",
@@ -8458,7 +8458,7 @@
       },
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "0b9ff4c1bbbfb4d2e132d984588cc12d464c235c"
+        "sourceRef": "460718cad34ecfd350fc36787ad4b2fe32733189"
       },
       {
         "pagina": "dashboard/reportes/ver-reembolsos",
@@ -8548,7 +8548,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/generalStats.dashboard.service.ts": [
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "0b9ff4c1bbbfb4d2e132d984588cc12d464c235c"
+        "sourceRef": "460718cad34ecfd350fc36787ad4b2fe32733189"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/loyalty.dashboard.service.ts": [
@@ -8654,7 +8654,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/sales-summary.dashboard.service.ts": [
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "0b9ff4c1bbbfb4d2e132d984588cc12d464c235c"
+        "sourceRef": "460718cad34ecfd350fc36787ad4b2fe32733189"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/salesSummaryCanales.ts": [
@@ -8666,7 +8666,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/salesSummaryPoblacion.ts": [
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "0b9ff4c1bbbfb4d2e132d984588cc12d464c235c"
+        "sourceRef": "460718cad34ecfd350fc36787ad4b2fe32733189"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/seatReconciliation.service.ts": [
@@ -9070,7 +9070,7 @@
       },
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "0b9ff4c1bbbfb4d2e132d984588cc12d464c235c"
+        "sourceRef": "460718cad34ecfd350fc36787ad4b2fe32733189"
       },
       {
         "pagina": "dashboard/reportes/ver-cuando-cae-el-dinero",
@@ -9220,7 +9220,7 @@
     "avoqado-web-dashboard:src/hooks/useDashboardData.ts": [
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "0b9ff4c1bbbfb4d2e132d984588cc12d464c235c"
+        "sourceRef": "460718cad34ecfd350fc36787ad4b2fe32733189"
       },
       {
         "pagina": "dashboard/reportes/ventas-por-hora-laboral",
@@ -9394,7 +9394,7 @@
     "avoqado-web-dashboard:src/locales/es/home.json": [
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "0b9ff4c1bbbfb4d2e132d984588cc12d464c235c"
+        "sourceRef": "460718cad34ecfd350fc36787ad4b2fe32733189"
       },
       {
         "pagina": "dashboard/reportes/ventas-por-hora-laboral",
@@ -9536,7 +9536,7 @@
       },
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "0b9ff4c1bbbfb4d2e132d984588cc12d464c235c"
+        "sourceRef": "460718cad34ecfd350fc36787ad4b2fe32733189"
       },
       {
         "pagina": "dashboard/reportes/ver-cuando-cae-el-dinero",
@@ -9738,7 +9738,7 @@
       },
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "0b9ff4c1bbbfb4d2e132d984588cc12d464c235c"
+        "sourceRef": "460718cad34ecfd350fc36787ad4b2fe32733189"
       },
       {
         "pagina": "dashboard/reportes/ver-cuando-cae-el-dinero",
@@ -9996,7 +9996,7 @@
     "avoqado-web-dashboard:src/pages/Home.tsx": [
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "0b9ff4c1bbbfb4d2e132d984588cc12d464c235c"
+        "sourceRef": "460718cad34ecfd350fc36787ad4b2fe32733189"
       },
       {
         "pagina": "dashboard/reportes/ventas-por-hora-laboral",
@@ -10364,7 +10364,7 @@
       },
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "0b9ff4c1bbbfb4d2e132d984588cc12d464c235c"
+        "sourceRef": "460718cad34ecfd350fc36787ad4b2fe32733189"
       },
       {
         "pagina": "dashboard/reportes/ver-ventas-por-canal",
@@ -10798,7 +10798,7 @@
       },
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "0b9ff4c1bbbfb4d2e132d984588cc12d464c235c"
+        "sourceRef": "460718cad34ecfd350fc36787ad4b2fe32733189"
       },
       {
         "pagina": "dashboard/reportes/ventas-por-hora-laboral",
@@ -10904,7 +10904,7 @@
     "avoqado-web-dashboard:src/utils/dashboard-comparison.ts": [
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "0b9ff4c1bbbfb4d2e132d984588cc12d464c235c"
+        "sourceRef": "460718cad34ecfd350fc36787ad4b2fe32733189"
       }
     ],
     "avoqado-web-dashboard:src/utils/datetime.ts": [
