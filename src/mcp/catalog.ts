@@ -570,7 +570,7 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
       : baseInput
     const included = profile === 'manual' || DIRECTORY_TOOLS.has(name)
     // Directory answers drop fiscal and third-party integration identifiers (see directory/redact.ts).
-    const run = profile === 'directory' ? async (...a: any[]) => redactDirectoryResult(await callback(...a)) : callback
+    const run = profile === 'directory' ? async (...a: any[]) => redactDirectoryResult(await callback(...a), name) : callback
     const granted = () => included && (scope.scopes ?? ['mcp:read']).includes(readOnly ? 'mcp:read' : 'mcp:write')
     const tool = register(
       name,

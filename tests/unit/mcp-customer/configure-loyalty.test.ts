@@ -185,6 +185,15 @@ describe('configure_loyalty · tarjeta de sellos (qué da sello y qué se regala
     expect(forma.safeParse({ venueId: 'v1', maxStampsPerDay: -1 }).success).toBe(false)
   })
 
+  it('la descripción de stampRewardType (la que lee el certificado) es la de siempre: la categoría se explica en stampRewardCategoryId', () => {
+    const forma = schemas.get('configure_loyalty')!
+    expect(forma.stampRewardType.description).toBe(
+      'What a full card wins: FREE_PRODUCT (priciest item on the check), FIXED_AMOUNT or PERCENTAGE',
+    )
+    expect(forma.stampRewardType.description).not.toMatch(/categor/i)
+    expect(forma.stampRewardCategoryId.description).toMatch(/one item of it/)
+  })
+
   it('el MCP acepta las listas de qué da sello (hasta 200) y la categoría del premio; rechaza «» como id', () => {
     const forma = z.object(schemas.get('configure_loyalty')!)
     expect(

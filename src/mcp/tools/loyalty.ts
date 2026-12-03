@@ -541,9 +541,7 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
       stampRewardType: z
         .enum(['FREE_PRODUCT', 'FIXED_AMOUNT', 'PERCENTAGE'])
         .optional()
-        .describe(
-          'What a full card wins: FREE_PRODUCT (the product or the item of the category chosen for the reward; with none chosen, the item that gives the customer the most), FIXED_AMOUNT or PERCENTAGE',
-        ),
+        .describe('What a full card wins: FREE_PRODUCT (priciest item on the check), FIXED_AMOUNT or PERCENTAGE'),
       stampRewardValue: z.number().min(0).nullable().optional().describe('Amount ($) or percentage (0-100) of the reward'),
       stampRewardProductId: z
         .string()
@@ -557,7 +555,7 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
         .nullable()
         .optional()
         .describe(
-          'Category whose items the reward gives away (one item of it); must belong to the venue. null = none. Never together with a product',
+          'Category whose items the reward gives away: with FREE_PRODUCT, one item of it (the priciest one on the check). Must belong to the venue. null = none. Never together with a product',
         ),
       stampRewardLabel: z.string().min(1).max(60).optional().describe('How the reward reads on the wallet card'),
       stampEarnProductIds: z
