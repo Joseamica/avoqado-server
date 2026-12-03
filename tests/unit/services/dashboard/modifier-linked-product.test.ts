@@ -384,7 +384,8 @@ describe('Extra ligado a un platillo del menú', () => {
 // candado que la conversión (la fila del negocio) y revisa el platillo ya dentro de su transacción.
 describe('D10 · editar un extra ligado mientras se activa la cuenta', () => {
   const sqlDe = (c: any[]) => (Array.isArray(c[0]) ? (c[0] as string[]).join('?') : String(c[0]))
-  const candados = () => prismaMock.$queryRaw.mock.calls.map(sqlDe).filter(q => /FOR (KEY SHARE|UPDATE|SHARE|NO KEY UPDATE)/.test(q))
+  const candados = () =>
+    prismaMock.$queryRaw.mock.calls.map(sqlDe).filter((q: string) => /FOR (KEY SHARE|UPDATE|SHARE|NO KEY UPDATE)/.test(q))
 
   beforeEach(() => {
     jest.clearAllMocks()
