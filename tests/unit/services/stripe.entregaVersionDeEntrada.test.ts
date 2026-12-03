@@ -29,6 +29,10 @@ jest.mock('../../../src/services/access/conflictosDeObligacion.service', () => (
   cerrarConflictoEntregado: jest.fn(),
   cerrarConflictoTerminado: jest.fn(),
 }))
+const mockRevisarPagadaAparte = jest.fn()
+jest.mock('../../../src/services/billing/pagadaAparteQueElPlanDa', () => ({
+  detectarPagadaAparteDespues: (...a: unknown[]) => mockRevisarPagadaAparte(...a),
+}))
 const mockRepartos = jest.fn()
 jest.mock('../../../src/services/access/repartosDeLaOferta', () => ({
   ...jest.requireActual('../../../src/services/access/repartosDeLaOferta'),
@@ -237,5 +241,23 @@ describe('misma suscripción, mismo plan (APLICAR_ESTADO)', () => {
     await entregar()
 
     expect(escritura('vf-pro')).toEqual({ planOfferVersionNumber: 4 })
+  })
+})
+
+describe('la red al final (Task 23b)', () => {
+  it('🔴 tras confirmar la concesión revisa, en segundo plano, si el negocio paga aparte algo que su plan ya da', async () => {
+    conSuscripcion(sub('pro', de('PRO', 2)))
+
+    await expect(entregar()).resolves.toMatchObject({ featureCode: 'PLAN_PRO' })
+
+    expect(mockRevisarPagadaAparte).toHaveBeenCalledWith('v1', 'prueba')
+  })
+
+  it('si no concedió nada (la suscripción es de otro negocio), no revisa', async () => {
+    conSuscripcion({ ...sub('pro', {}), metadata: { venueId: 'otro' } })
+
+    await expect(entregar()).resolves.toBeNull()
+
+    expect(mockRevisarPagadaAparte).not.toHaveBeenCalled()
   })
 })
