@@ -20,7 +20,7 @@ export const serialAlAzar = () => `99${String(Math.floor(Math.random() * 100_000
 const numeroDeOperacion = () => 1 + Math.floor(Math.random() * 2_000_000_000)
 
 /** Un aviso de Blumon TPV aprobado (la forma del de producción), sin datos de una tarjeta real. */
-const avisoAprobado = (serialNumber: string, reference: string): BlumonWebhookPayload => ({
+export const avisoAprobado = (serialNumber: string, reference: string): BlumonWebhookPayload => ({
   lastFour: '1234',
   cardType: 'CREDITO',
   brand: 'VISA',
