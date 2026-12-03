@@ -19,6 +19,7 @@ import { registerSalesByChannelTools } from './tools/salesByChannel'
 import { registerCompareSalesPeriodsTools } from './tools/compareSalesPeriods'
 import { registerSettlementReportTools } from './tools/settlementReport'
 import { registerOrderTools } from './tools/orders'
+import { registerVoidedItemsTools } from './tools/voidedItems'
 import { registerTerminalTools } from './tools/terminals'
 import { registerReservationTools } from './tools/reservations'
 import { registerInventoryTools } from './tools/inventory'
@@ -137,6 +138,7 @@ export function registerAllTools(server: McpServer, scope: McpScope, flags: Tool
   registerCompareSalesPeriodsTools(server, scope)
   registerSettlementReportTools(server, scope)
   registerOrderTools(server, scope)
+  registerVoidedItemsTools(server, scope)
   registerTerminalTools(server, scope)
   registerReservationTools(server, scope)
   registerInventoryTools(server, scope)
