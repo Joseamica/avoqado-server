@@ -179,6 +179,7 @@ import { tieneRenglonDeTarjeta } from '../giftCards/giftCardPredicados'
 import { RECIBO_CANONICO } from '../shared/reciboCanonico'
 import { MAX_TERMINAL_PAYMENT_CENTS } from '../shared/inputCaps'
 import type { SaleStampOutcome } from '../shared/loyaltyOnLateCustomer'
+import type { CalculoDelPremio } from '../wallet/redeemStampReward.service'
 import {
   CobroYaRegistrado,
   MesaAjenaSoloRecuperacion,
@@ -390,6 +391,11 @@ export interface CreateOrderInput {
    * venta cobrada sin red, y la cuenta quedaría debiendo la diferencia en silencio.
    */
   stampRewardExpectedDiscount?: number | null
+  /**
+   * Tarjeta de sellos fase 1: «esta caja estima el premio con su PARTE» (ANDROID nueva). Sin la marca, el canje calcula como hoy
+   * («lo más caro de la cuenta»), que es lo que estimó la caja vieja: los dos dan el mismo número. Sólo el `true` literal.
+   */
+  stampRewardPartsAware?: boolean
   /** Cola sin red / reserva del efectivo: «la venta ya ocurrió». Nunca recibe el 409 de precio cambiado. */
   isOfflineReplay?: boolean
   /**
@@ -2713,6 +2719,7 @@ export async function createOrderWithItems(venueId: string, input: CreateOrderIn
     // D13: con el vendedor de baja, el canje va a nombre de quien quedó la venta (la sesión).
     prep.vendedorDeBaja ? prep.validatedStaffId : input.staffId,
     input.stampRewardExpectedDiscount,
+    calculoDelPremio(input),
   )
 
   // 🔴 Y si se aplicó, hay que RELEER. `order` es el objeto en memoria de antes del
@@ -2866,6 +2873,7 @@ async function responderConOrdenExistente(
       input.stampRewardId,
       input.staffId,
       input.stampRewardExpectedDiscount,
+      calculoDelPremio(input),
     )
     // Si el reintento lo canjeó AHORA, `orden` se leyó antes del descuento: se relee (la caja cobra esta respuesta).
     const ordenReleida = stampReward.applied
@@ -7310,10 +7318,16 @@ async function esLaMismaVentaConSaldo(venueId: string, paymentId: string, idempo
  * hoy): cobrar el saldo sobre un total sin el premio que la caja descontó dejaría una deuda escondida. Rechaza TODO (409); la
  * transacción se deshace y el premio sigue intacto. Un error que no es del premio (la base) sube tal cual.
  */
-async function canjearPremioDeLaVentaEnTx(tx: TxConReintento, venueId: string, orderId: string, rewardId: string) {
+async function canjearPremioDeLaVentaEnTx(
+  tx: TxConReintento,
+  venueId: string,
+  orderId: string,
+  rewardId: string,
+  calculo: CalculoDelPremio,
+) {
   const { canjearPremioEnTx } = await import('../wallet/redeemStampReward.service')
   try {
-    return await canjearPremioEnTx(tx, venueId, orderId, rewardId)
+    return await canjearPremioEnTx(tx, venueId, orderId, rewardId, { calculo })
   } catch (error) {
     if (error instanceof AppError && error.statusCode >= 400 && error.statusCode < 500) {
       throw new GiftCardError('GIFT_CARD_STAMP_REWARD_NOT_APPLIED', 'Ese premio ya no aplica a esta venta. Quítalo y vuelve a cobrar.', 409)
@@ -7455,7 +7469,9 @@ export async function payGiftCardOnNewOrder(
           // cobro y la misma huella ⇒ su respuesta; si no, IDEMPOTENCY_KEY_REUSED (la orden va en el lugar del cobro: no se lee).
           if ('existente' in creada) throw new CobroYaRegistrado(creada.existente.id)
           const orderId = creada.order.id
-          const premio = venta.stampRewardId ? await canjearPremioDeLaVentaEnTx(tx, venueId, orderId, venta.stampRewardId) : null
+          const premio = venta.stampRewardId
+            ? await canjearPremioDeLaVentaEnTx(tx, venueId, orderId, venta.stampRewardId, calculoDelPremio(venta))
+            : null
           const conPreparacion = await tx.orderItem.findFirst({
             where: { orderId, order: { venueId }, serviceCourse: { path: ['preparationVersion'], equals: 1 } },
             select: { id: true },
@@ -8437,6 +8453,11 @@ export interface StampRewardOnOrderResult {
   reason?: string
 }
 
+/** Tarjeta de sellos fase 1: la caja que declara `stampRewardPartsAware` estima con la parte; la vieja, «lo más caro» (spec §5.4). */
+export function calculoDelPremio(venta: Pick<CreateOrderInput, 'stampRewardPartsAware'>): CalculoDelPremio {
+  return venta.stampRewardPartsAware === true ? 'PARTES' : 'COMO_HOY'
+}
+
 /**
  * Aplica el premio de una cartilla a una orden RECIÉN creada.
  *
@@ -8457,6 +8478,7 @@ export async function applyStampRewardToNewOrder(
   stampRewardId: string | null | undefined,
   staffId?: string,
   expectedDiscountCents?: number | null,
+  calculo: CalculoDelPremio = 'COMO_HOY',
 ): Promise<StampRewardOnOrderResult> {
   // El caso normal: la inmensa mayoría de las ventas no trae premio, y no puede costar
   // ni una consulta de más.
@@ -8465,7 +8487,7 @@ export async function applyStampRewardToNewOrder(
   let result: StampRewardOnOrderResult
   try {
     const { redeemStampReward } = await import('../wallet/redeemStampReward.service')
-    const r = await redeemStampReward(venueId, orderId, stampRewardId, { staffId })
+    const r = await redeemStampReward(venueId, orderId, stampRewardId, { staffId, calculo })
     result = { applied: true, discountAmount: r.discountAmount, rewardLabel: r.rewardLabel }
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error)
@@ -8513,12 +8535,13 @@ export async function ensureStampRewardOnExistingOrder(
   stampRewardId: string,
   staffId?: string,
   expectedDiscountCents?: number | null,
+  calculo: CalculoDelPremio = 'COMO_HOY',
 ): Promise<StampRewardOnOrderResult> {
   const yaAplicado = await stampRewardOutcomeForExistingOrder(venueId, orderId)
   let result = yaAplicado
   if (!yaAplicado.applied) {
     // Sin rastro aquí: se decide con el resultado FINAL, abajo.
-    const intento = await applyStampRewardToNewOrder(venueId, orderId, stampRewardId, staffId)
+    const intento = await applyStampRewardToNewOrder(venueId, orderId, stampRewardId, staffId, undefined, calculo)
     if (intento.applied) {
       result = intento
     } else {

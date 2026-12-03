@@ -26,7 +26,7 @@ describe('crear la orden con un premio de cartilla', () => {
     const { applyStampRewardToNewOrder } = await import('@/services/mobile/order.mobile.service')
     const r = await applyStampRewardToNewOrder('v1', 'orden-recien-creada', 'rw1', 'staff9')
 
-    expect(redeemStampReward).toHaveBeenCalledWith('v1', 'orden-recien-creada', 'rw1', { staffId: 'staff9' })
+    expect(redeemStampReward).toHaveBeenCalledWith('v1', 'orden-recien-creada', 'rw1', { staffId: 'staff9', calculo: 'COMO_HOY' })
     expect(r).toEqual({ applied: true, discountAmount: 50, rewardLabel: 'Un café gratis' })
   })
 
@@ -137,7 +137,7 @@ describe('el premio al REINTENTAR la creación (misma externalId)', () => {
     const { ensureStampRewardOnExistingOrder } = await import('@/services/mobile/order.mobile.service')
     const r = await ensureStampRewardOnExistingOrder('v1', 'o1', 'rw1', 'staff9', 3000)
 
-    expect(redeemStampReward).toHaveBeenCalledWith('v1', 'o1', 'rw1', { staffId: 'staff9' })
+    expect(redeemStampReward).toHaveBeenCalledWith('v1', 'o1', 'rw1', { staffId: 'staff9', calculo: 'COMO_HOY' })
     expect(r.applied).toBe(true)
     expect(activity.logAction).not.toHaveBeenCalled()
   })
@@ -248,5 +248,61 @@ describe('el premio que NO salió como la caja lo cobró deja rastro', () => {
     await applyStampRewardToNewOrder('v1', 'o1', 'rw1', 'staff9')
 
     expect(activity.logAction).not.toHaveBeenCalled()
+  })
+})
+
+/**
+ * Tarjeta de sellos, fase 1 (spec 2026-12-02 §5.4): la caja VIEJA estima «lo más caro de la cuenta»; si el servidor regalara la parte,
+ * la cajera ya habría cobrado otro número. Sólo la caja que manda `stampRewardPartsAware: true` recibe el cálculo de la parte.
+ */
+describe('tarjeta de sellos fase 1 · la caja decide el cálculo del premio', () => {
+  const fuente = require('fs').readFileSync(
+    require('path').join(__dirname, '../../../../src/services/mobile/order.mobile.service.ts'),
+    'utf8',
+  )
+  const activity = require('@/services/dashboard/activity-log.service')
+  const { prismaMock } = require('../../../__helpers__/setup')
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    jest.spyOn(activity, 'logAction').mockResolvedValue(undefined)
+    ;(redeemStampReward as jest.Mock).mockResolvedValue({ discountAmount: 45, rewardLabel: 'Café gratis', order: {} })
+  })
+
+  it('una caja sin la marca canjea como hoy', async () => {
+    const { applyStampRewardToNewOrder, calculoDelPremio } = await import('@/services/mobile/order.mobile.service')
+    expect(calculoDelPremio({})).toBe('COMO_HOY')
+    expect(calculoDelPremio({ stampRewardPartsAware: false })).toBe('COMO_HOY')
+
+    await applyStampRewardToNewOrder('v1', 'o1', 'rw1', 'staff9')
+
+    expect(redeemStampReward).toHaveBeenCalledWith('v1', 'o1', 'rw1', { staffId: 'staff9', calculo: 'COMO_HOY' })
+    // La creación de la venta le pasa a la caja SU cálculo.
+    const i = fuente.search(/applyStampRewardToNewOrder\(\s*venueId,\s*order\.id/)
+    expect(fuente.slice(i, i + 500)).toMatch(/calculoDelPremio\(input\)/)
+  })
+
+  it('una caja con la marca canjea la parte', async () => {
+    const { applyStampRewardToNewOrder, calculoDelPremio } = await import('@/services/mobile/order.mobile.service')
+    expect(calculoDelPremio({ stampRewardPartsAware: true })).toBe('PARTES')
+
+    await applyStampRewardToNewOrder('v1', 'o1', 'rw1', 'staff9', 4500, 'PARTES')
+
+    expect(redeemStampReward).toHaveBeenCalledWith('v1', 'o1', 'rw1', { staffId: 'staff9', calculo: 'PARTES' })
+  })
+
+  it('el reintento de la venta ya creada respeta la marca', async () => {
+    prismaMock.$queryRaw.mockResolvedValue([])
+    const { ensureStampRewardOnExistingOrder } = await import('@/services/mobile/order.mobile.service')
+
+    await ensureStampRewardOnExistingOrder('v1', 'o1', 'rw1', 'staff9', 4500, 'PARTES')
+    expect(redeemStampReward).toHaveBeenLastCalledWith('v1', 'o1', 'rw1', { staffId: 'staff9', calculo: 'PARTES' })
+
+    await ensureStampRewardOnExistingOrder('v1', 'o1', 'rw1', 'staff9', 4500)
+    expect(redeemStampReward).toHaveBeenLastCalledWith('v1', 'o1', 'rw1', { staffId: 'staff9', calculo: 'COMO_HOY' })
+
+    // Las dos salidas de idempotencia comparten `responderConOrdenExistente`, que le pasa la marca de la venta.
+    const i = fuente.indexOf('ensureStampRewardOnExistingOrder(', fuente.indexOf('Duplicate createOrderWithItems detected'))
+    expect(fuente.slice(i, i + 300)).toMatch(/calculoDelPremio\(input\)/)
   })
 })

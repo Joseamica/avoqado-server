@@ -3,7 +3,12 @@
  * producto regalado, y un doble canje es el mismo café gratis cobrado dos veces
  * contra la misma cartilla.
  */
-import { canjearPremioEnTx, redeemStampReward, renglonDelPremioEnTx } from '../../../../src/services/wallet/redeemStampReward.service'
+import {
+  canjearPremioEnTx,
+  piezaDelPremioEnTx,
+  redeemStampReward,
+  renglonDelPremioEnTx,
+} from '../../../../src/services/wallet/redeemStampReward.service'
 import { prismaMock } from '../../../__helpers__/setup'
 
 // 🔴 Crear la fila del descuento NO baja la cuenta: los totales de la orden son
@@ -333,5 +338,194 @@ describe('D8 · en qué renglón cae el premio de producto gratis', () => {
     prismaMock.order.findFirst.mockResolvedValue({ ...ORDEN, subtotal: 135, discountAmount: 135 } as any)
     await expect(renglonDelPremioEnTx(tx, 'v1', 'o1', 'rw1')).resolves.toBeNull()
     await expect(canjearPremioEnTx(tx, 'v1', 'o1', 'rw1')).rejects.toThrow(/nada sobre lo que aplicar/)
+  })
+})
+
+/**
+ * Tarjeta de sellos, fase 1 (spec 2026-12-02 §5.3): el premio que congeló su PARTE regala esa parte, no «lo más caro de la cuenta».
+ * Pan $90, café $45 y latte $60 (los dos últimos, de la categoría Cafés). Sin la pieza no se quema nada y el error dice qué agregar.
+ */
+describe('tarjeta de sellos fase 1 · el canje regala la parte', () => {
+  const tx = prismaMock as any
+  const logger = require('@/config/logger').default
+  const CAFE = { tipo: 'PRODUCTO', productId: 'p-cafe', nombre: 'Café' }
+  const CAFES = { tipo: 'CATEGORIA', categoryId: 'c-cafes', nombre: 'Cafés', productIds: ['p-cafe', 'p-latte'] }
+  const premioCon = (parts: unknown) => ({
+    ...PREMIO_MONTO,
+    rewardType: 'FREE_PRODUCT',
+    rewardValue: null,
+    rewardProductId: null,
+    rewardLabel: 'Premio de la cartilla',
+    parts,
+  })
+  const renglon = (id: string, productId: string, categoryId: string, precio: number, extra: Record<string, unknown> = {}) => ({
+    id,
+    productId,
+    product: { categoryId },
+    unitPrice: precio,
+    quantity: 1,
+    weightQuantity: null,
+    total: precio,
+    discountAmount: 0,
+    isCortesia: false,
+    orderPromotionId: null,
+    taxAmount: 0,
+    ...extra,
+  })
+  const RENGLONES = [
+    renglon('oi-pan', 'p-pan', 'c-panes', 90),
+    renglon('oi-cafe', 'p-cafe', 'c-cafes', 45),
+    renglon('oi-latte', 'p-latte', 'c-cafes', 60),
+  ]
+  const repartoCreado = () => (prismaMock.orderDiscount.create.mock.calls[0][0] as any).data.reparto
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    prismaMock.$queryRaw.mockResolvedValue([{ id: 'o1' }])
+    prismaMock.order.findFirst.mockResolvedValue({ ...ORDEN, subtotal: 195, total: 195 } as any)
+    prismaMock.stampReward.updateMany.mockResolvedValue({ count: 1 } as any)
+    prismaMock.orderDiscount.create.mockResolvedValue({ id: 'od1' } as any)
+    prismaMock.orderDiscount.findMany.mockResolvedValue([])
+    prismaMock.orderItem.findMany.mockResolvedValue(RENGLONES as any)
+  })
+
+  it('un premio con producto regala ese producto y no el más caro', async () => {
+    prismaMock.stampReward.findFirst.mockResolvedValue(premioCon([CAFE]) as any)
+
+    const r = await canjearPremioEnTx(tx, 'v1', 'o1', 'rw1')
+
+    expect(r.discountAmount).toBe(45)
+    expect(r.renglonPremiadoId).toBe('oi-cafe')
+    expect(repartoCreado()).toMatchObject({ alcance: 'DIRIGIDO', renglones: { 'oi-cafe': 4500 } })
+  })
+
+  it('un premio de categoría regala la pieza más cara de la categoría', async () => {
+    prismaMock.stampReward.findFirst.mockResolvedValue(premioCon([CAFES]) as any)
+
+    const r = await canjearPremioEnTx(tx, 'v1', 'o1', 'rw1')
+
+    expect(r.discountAmount).toBe(60)
+    expect(r.renglonPremiadoId).toBe('oi-latte')
+  })
+
+  it('sin la pieza no quema el premio y dice qué agregar', async () => {
+    prismaMock.stampReward.findFirst.mockResolvedValue(premioCon([{ tipo: 'PRODUCTO', productId: 'p-te', nombre: 'Té' }]) as any)
+
+    const error = await canjearPremioEnTx(tx, 'v1', 'o1', 'rw1').catch(e => e)
+
+    expect(error).toMatchObject({ statusCode: 400, code: 'STAMP_REWARD_MISSING_PARTS', message: 'Agrega Té para usar el premio' })
+    expect(prismaMock.stampReward.updateMany).not.toHaveBeenCalled()
+    expect(prismaMock.orderDiscount.create).not.toHaveBeenCalled()
+    expect(recalculateOrderTotals).not.toHaveBeenCalled()
+  })
+
+  it('una línea por peso del producto no es la pieza: no se quema', async () => {
+    prismaMock.stampReward.findFirst.mockResolvedValue(premioCon([CAFE]) as any)
+    prismaMock.orderItem.findMany.mockResolvedValue([renglon('oi-cafe', 'p-cafe', 'c-cafes', 45, { weightQuantity: 0.5 })] as any)
+
+    await expect(canjearPremioEnTx(tx, 'v1', 'o1', 'rw1')).rejects.toMatchObject({ code: 'STAMP_REWARD_MISSING_PARTS' })
+    expect(prismaMock.stampReward.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('un premio sin partes sigue regalando lo más caro', async () => {
+    prismaMock.stampReward.findFirst.mockResolvedValue(premioCon(null) as any)
+
+    const r = await canjearPremioEnTx(tx, 'v1', 'o1', 'rw1')
+
+    expect(r.discountAmount).toBe(90)
+    expect(r.renglonPremiadoId).toBe('oi-pan')
+  })
+
+  it('dos canjes del mismo premio: el segundo dice que ya fue canjeado', async () => {
+    const premio = premioCon([CAFE])
+    prismaMock.stampReward.findFirst.mockResolvedValue(premio as any)
+    prismaMock.stampReward.updateMany.mockResolvedValueOnce({ count: 1 } as any).mockResolvedValueOnce({ count: 0 } as any)
+
+    await canjearPremioEnTx(tx, 'v1', 'o1', 'rw1')
+    await expect(canjearPremioEnTx(tx, 'v1', 'o1', 'rw1')).rejects.toThrow('Este premio ya fue canjeado.')
+
+    expect(prismaMock.stampReward.updateMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ id: 'rw1', status: 'PENDING', updatedAt: premio.updatedAt }) }),
+    )
+    expect(prismaMock.orderDiscount.create).toHaveBeenCalledTimes(1)
+  })
+
+  it('con cálculo COMO_HOY un premio con parte regala lo más caro', async () => {
+    prismaMock.stampReward.findFirst.mockResolvedValue(premioCon([CAFE]) as any)
+
+    const r = await canjearPremioEnTx(tx, 'v1', 'o1', 'rw1', { calculo: 'COMO_HOY' })
+
+    expect(r.discountAmount).toBe(90)
+    expect(r.renglonPremiadoId).toBe('oi-pan')
+  })
+
+  it('redeemStampReward pasa el cálculo; sin decirlo, regala la parte (panel y MCP)', async () => {
+    prismaMock.stampReward.findFirst.mockResolvedValue(premioCon([CAFE]) as any)
+
+    expect((await redeemStampReward('v1', 'o1', 'rw1')).discountAmount).toBe(45)
+    expect((await redeemStampReward('v1', 'o1', 'rw1', { calculo: 'COMO_HOY' })).discountAmount).toBe(90)
+  })
+
+  it('🔴 un premio con partes ilegibles no regala lo más caro: falla cerrado, avisa y no quema', async () => {
+    prismaMock.stampReward.findFirst.mockResolvedValue(premioCon([{ tipo: 'PRODUCTO', productId: 'p-cafe' }]) as any)
+
+    const error = await canjearPremioEnTx(tx, 'v1', 'o1', 'rw1').catch(e => e)
+
+    expect(error).toMatchObject({ code: 'STAMP_REWARD_PARTS_UNREADABLE', message: 'No se pudo leer el premio; avisa a soporte' })
+    expect(logger.error).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ venueId: 'v1', rewardId: 'rw1' }))
+    expect(prismaMock.stampReward.updateMany).not.toHaveBeenCalled()
+    expect(prismaMock.orderDiscount.create).not.toHaveBeenCalled()
+  })
+
+  it('con cálculo COMO_HOY las partes ni se leen: ilegibles o no, regala lo más caro', async () => {
+    prismaMock.stampReward.findFirst.mockResolvedValue(premioCon({ basura: true }) as any)
+
+    expect((await canjearPremioEnTx(tx, 'v1', 'o1', 'rw1', { calculo: 'COMO_HOY' })).discountAmount).toBe(90)
+    expect(logger.error).not.toHaveBeenCalled()
+  })
+
+  it('los renglones se leen con tope', async () => {
+    prismaMock.stampReward.findFirst.mockResolvedValue(premioCon([CAFE]) as any)
+
+    await canjearPremioEnTx(tx, 'v1', 'o1', 'rw1')
+
+    expect(prismaMock.orderItem.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { orderId: 'o1' }, take: 2000 }))
+  })
+
+  describe('piezaDelPremioEnTx: dónde caería, sólo leyendo', () => {
+    it('la pieza de la parte, sin candado, sin quemar, sin descuento ni recálculo', async () => {
+      prismaMock.stampReward.findFirst.mockResolvedValue(premioCon([CAFE]) as any)
+
+      await expect(piezaDelPremioEnTx(tx, 'v1', 'o1', 'rw1')).resolves.toEqual({ renglonId: 'oi-cafe', faltante: null })
+      await expect(renglonDelPremioEnTx(tx, 'v1', 'o1', 'rw1')).resolves.toBe('oi-cafe')
+
+      expect(prismaMock.$queryRaw).not.toHaveBeenCalled()
+      expect(prismaMock.stampReward.updateMany).not.toHaveBeenCalled()
+      expect(prismaMock.orderDiscount.create).not.toHaveBeenCalled()
+      expect(recalculateOrderTotals).not.toHaveBeenCalled()
+    })
+
+    it('sin la pieza: ningún renglón y el texto de qué agregar', async () => {
+      prismaMock.stampReward.findFirst.mockResolvedValue(premioCon([{ tipo: 'PRODUCTO', productId: 'p-te', nombre: 'Té' }]) as any)
+
+      await expect(piezaDelPremioEnTx(tx, 'v1', 'o1', 'rw1')).resolves.toEqual({
+        renglonId: null,
+        faltante: 'Agrega Té para usar el premio',
+      })
+      await expect(renglonDelPremioEnTx(tx, 'v1', 'o1', 'rw1')).resolves.toBeNull()
+    })
+
+    it('partes ilegibles: ni renglón ni texto (el canje lo rechazaría), y avisa', async () => {
+      prismaMock.stampReward.findFirst.mockResolvedValue(premioCon('no es arreglo') as any)
+
+      await expect(piezaDelPremioEnTx(tx, 'v1', 'o1', 'rw1')).resolves.toEqual({ renglonId: null, faltante: null })
+      expect(logger.error).toHaveBeenCalled()
+    })
+
+    it('un premio sin partes: lo más caro, como hoy', async () => {
+      prismaMock.stampReward.findFirst.mockResolvedValue(premioCon(null) as any)
+
+      await expect(piezaDelPremioEnTx(tx, 'v1', 'o1', 'rw1')).resolves.toEqual({ renglonId: 'oi-pan', faltante: null })
+    })
   })
 })

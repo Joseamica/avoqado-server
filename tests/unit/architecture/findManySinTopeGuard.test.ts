@@ -489,7 +489,6 @@ const INVENTARIO: Record<string, number> = {
   'src/services/upsell/upsellImpression.service.ts': 1,
   'src/services/wallet/notifyPassUpdated.service.ts': 2,
   'src/services/wallet/passkitWebService.service.ts': 1,
-  'src/services/wallet/redeemStampReward.service.ts': 1,
   'src/services/wallet/scanWalletPass.service.ts': 1,
   'src/utils/datetime.ts': 2,
   'src/utils/passwordChangeGuard.ts': 1,

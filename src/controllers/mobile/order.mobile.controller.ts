@@ -183,6 +183,7 @@ export function leerVentaDeMostrador(
     externalId,
     stampRewardId,
     stampRewardAware,
+    stampRewardPartsAware,
     stampRewardExpectedDiscount,
     isOfflineReplay,
     createdAtLocal,
@@ -372,6 +373,8 @@ export function leerVentaDeMostrador(
         typeof stampRewardExpectedDiscount === 'number' && Number.isFinite(stampRewardExpectedDiscount)
           ? stampRewardExpectedDiscount
           : null,
+      // Tarjeta de sellos fase 1: la caja nueva estima el premio con su PARTE; sin la marca, el canje calcula como hoy. Sólo el `true`.
+      stampRewardPartsAware: stampRewardPartsAware === true,
       // «Se cobra el precio que vio el cliente»: la cola sin red («la venta ya ocurrió») nunca recibe el 409 de precio
       // cambiado. Sólo el `true` literal cuenta. La hora de captura la interpreta el servicio; los campos de línea, también.
       isOfflineReplay: isOfflineReplay === true,

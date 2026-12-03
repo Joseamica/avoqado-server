@@ -253,7 +253,7 @@ describe('payGiftCardOnNewOrder', () => {
   it('🔴 Q91: lo PRIMERO de la transacción es el candado de la llave, antes del de `externalId` y de cualquier escritura', async () => {
     await payGiftCardOnNewOrder('venue-1', venta({ stampRewardId: 'rw-1' }))
     expect(pasos).toEqual(['llave', 'externalId', 'order.create', 'premio', 'payment.create'])
-    expect(canjearPremioMock).toHaveBeenCalledWith(prismaMock, 'venue-1', 'order-1', 'rw-1')
+    expect(canjearPremioMock).toHaveBeenCalledWith(prismaMock, 'venue-1', 'order-1', 'rw-1', { calculo: 'COMO_HOY' })
   })
 
   it('🔴 Q91: `vigente` de la prueba se juzga con la hora que leyó el candado de la llave (la MISMA llamada)', async () => {
@@ -412,6 +412,54 @@ describe('payGiftCardOnNewOrder', () => {
     })
     expect(prismaMock.order.findUnique).not.toHaveBeenCalled()
     expect(prismaMock.$transaction).not.toHaveBeenCalled()
+  })
+
+  // Tarjeta de sellos fase 1 (spec 2026-12-02 §5.4): la caja vieja estimó «lo más caro»; el canje calcula como ella.
+  it('sin la marca el saldo de regalo cobra lo mismo que estimó la caja', async () => {
+    await payGiftCardOnNewOrder('venue-1', venta({ stampRewardId: 'rw-1' }))
+    expect(canjearPremioMock).toHaveBeenCalledWith(prismaMock, 'venue-1', 'order-1', 'rw-1', { calculo: 'COMO_HOY' })
+    expect(canjearMock.mock.calls[0][1].amount).toEqual(D(400))
+    expect(prismaMock.payment.create).toHaveBeenCalled()
+  })
+
+  it('con la marca y sin la pieza no debita saldo ni quema el premio', async () => {
+    // El canje de verdad (no el doble): la cuenta trae una blusa y el premio es un café.
+    canjearPremioMock.mockImplementation(jest.requireActual('@/services/wallet/redeemStampReward.service').canjearPremioEnTx)
+    prismaMock.order.findFirst.mockResolvedValue({
+      id: 'order-1',
+      customerId: 'cus-1',
+      subtotal: D(1000),
+      discountAmount: D(0),
+      paymentStatus: 'PENDING',
+      paidAmount: D(0),
+      originSystem: 'AVOQADO',
+      status: 'CONFIRMED',
+    })
+    prismaMock.stampReward.findFirst.mockResolvedValue({
+      id: 'rw-1',
+      venueId: 'venue-1',
+      customerId: 'cus-1',
+      status: 'PENDING',
+      rewardType: 'FREE_PRODUCT',
+      rewardValue: null,
+      rewardProductId: null,
+      rewardLabel: 'Café gratis',
+      parts: [{ tipo: 'PRODUCTO', productId: 'p-cafe', nombre: 'Café' }],
+      expiresAt: null,
+      updatedAt: new Date('2026-12-01T18:00:00Z'),
+    })
+    prismaMock.orderItem.findMany.mockResolvedValue([
+      { id: 'oi-blusa', productId: null, product: null, unitPrice: D(1000), quantity: 1, weightQuantity: null, total: D(1000) },
+    ])
+    prismaMock.orderDiscount.findMany.mockResolvedValue([])
+
+    const error = await payGiftCardOnNewOrder('venue-1', venta({ stampRewardId: 'rw-1', stampRewardPartsAware: true })).catch(e => e)
+
+    expect(canjearPremioMock).toHaveBeenCalledWith(prismaMock, 'venue-1', 'order-1', 'rw-1', { calculo: 'PARTES' })
+    expect(error).toMatchObject({ code: 'GIFT_CARD_STAMP_REWARD_NOT_APPLIED', statusCode: 409 })
+    expect(prismaMock.stampReward.updateMany).not.toHaveBeenCalled()
+    expect(canjearMock).not.toHaveBeenCalled()
+    expect(prismaMock.payment.create).not.toHaveBeenCalled()
   })
 
   it('el premio aplicado deja su bitácora y su aviso DESPUÉS del commit (como la creación de hoy)', async () => {
