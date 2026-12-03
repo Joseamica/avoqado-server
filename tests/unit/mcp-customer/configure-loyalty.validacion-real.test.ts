@@ -56,7 +56,8 @@ describe('configure_loyalty · la vista previa usa la validación REAL del servi
   it('un premio con producto Y categoría a la vez se rechaza en la vista previa, con el texto del guardado', async () => {
     const out = await preview({ stampRewardProductId: 'p1', stampRewardCategoryId: 'c1' })
 
-    expect(out).toEqual({ ok: false, error: 'Elige un producto o una categoría, no los dos' })
+    // R10b (Codex r3): el texto dice dónde cambiarlo (la conexión certificada no puede limpiar la categoría).
+    expect(out).toEqual({ ok: false, error: 'Elige un producto o una categoría, no los dos: cámbialo en Lealtad › Tarjeta de sellos' })
     expect(prismaMock.loyaltyConfig.update).not.toHaveBeenCalled()
   })
 

@@ -268,7 +268,7 @@ export async function validarProgramaDeSellos<C extends ConfigDeSellosActual>(
   const productoFinal = data.stampRewardProductId !== undefined ? data.stampRewardProductId : configActual.stampRewardProductId
   const categoriaFinal = data.stampRewardCategoryId !== undefined ? data.stampRewardCategoryId : configActual.stampRewardCategoryId
   if ((data.stampRewardProductId !== undefined || data.stampRewardCategoryId !== undefined) && productoFinal && categoriaFinal) {
-    throw new BadRequestError('Elige un producto o una categoría, no los dos')
+    throw new BadRequestError('Elige un producto o una categoría, no los dos: cámbialo en Lealtad › Tarjeta de sellos')
   }
   // «Un producto gratis» con los sellos prendidos exige elegir qué se regala, pero SÓLO cuando quien guarda conoce el premio nuevo: es decir,
   // cuando el cuerpo trae la llave del producto o la de la categoría (con cualquier valor, null incluido). El panel y el MCP de antes no
