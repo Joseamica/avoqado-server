@@ -1848,22 +1848,26 @@ export async function applyItemReceiveStatusInTx(
   })
 
   // ── Audit: capture how each item was received (condition per item) ────────
-  void logAction({
-    staffId: staffId ?? null,
-    venueId,
-    action: 'PURCHASE_ORDER_ITEM_RECEIVED',
-    entity: 'PurchaseOrder',
-    entityId: purchaseOrderId,
-    data: {
-      purchaseOrderItemId: itemId,
-      rawMaterialId: rawMaterial.id,
-      status: newReceiveStatus,
-      quantityReceived: Number(newQtyReceivedInPoUnit ?? 0),
-    },
-  })
+  // Se escribe al FINAL (o al salir sin cambio de inventario): un 409 de los lotes de abajo deshace la corrección, y la
+  // bitácora no debe decir «recibido» de algo que no se hizo (Codex D14 r5 #2).
+  const auditar = () =>
+    void logAction({
+      staffId: staffId ?? null,
+      venueId,
+      action: 'PURCHASE_ORDER_ITEM_RECEIVED',
+      entity: 'PurchaseOrder',
+      entityId: purchaseOrderId,
+      data: {
+        purchaseOrderItemId: itemId,
+        rawMaterialId: rawMaterial.id,
+        status: newReceiveStatus,
+        quantityReceived: Number(newQtyReceivedInPoUnit ?? 0),
+      },
+    })
 
   // ── 2. Apply inventory side-effects only when there's an actual delta ────
   if (deltaInRmUnit.isZero()) {
+    auditar()
     return
   }
 
@@ -2053,6 +2057,7 @@ export async function applyItemReceiveStatusInTx(
     where: { id: rawMaterial.id },
     data: { currentStock: { increment: deltaInRmUnit } },
   })
+  auditar()
 }
 
 /**

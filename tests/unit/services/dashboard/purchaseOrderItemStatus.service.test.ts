@@ -30,6 +30,8 @@ jest.mock('@/services/dashboard/activity-log.service', () => ({
   logAction: jest.fn(),
 }))
 
+import { logAction } from '@/services/dashboard/activity-log.service'
+
 const mockedPrisma = prisma as unknown as {
   purchaseOrderItem: { findFirst: jest.Mock; update: jest.Mock }
   purchaseOrder: { findUnique: jest.Mock; update: jest.Mock }
@@ -475,6 +477,8 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
       expect(mockedPrisma.stockBatch.update).not.toHaveBeenCalled()
       expect(mockedPrisma.rawMaterial.update).not.toHaveBeenCalled()
       expect(mockedPrisma.rawMaterialMovement.create).not.toHaveBeenCalled()
+      // Codex D14 r5 #2: la bitácora no dice «recibido» de una corrección que no se hizo.
+      expect(logAction).not.toHaveBeenCalled()
     })
 
     it('🔴 un lote ocupado por una venta ⇒ 409 al instante, sin esperar con el insumo tomado', async () => {
@@ -493,6 +497,7 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
         updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, { receiveStatus: PurchaseOrderItemStatus.DAMAGED } as any),
       ).rejects.toMatchObject({ statusCode: 409 })
       expect(mockedPrisma.stockBatch.update).not.toHaveBeenCalled()
+      expect(logAction).not.toHaveBeenCalled()
     })
   })
 
