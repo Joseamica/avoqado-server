@@ -334,8 +334,8 @@ describe('Ventas por hora laboral · la ruta (hz:117e7d39:D5)', () => {
         hasta: '2026-11-02',
         anteriorDesde: '2026-10-26',
         anteriorHasta: '2026-10-26',
-        // El día ya terminó: el corte no aplica y la comparación va completa.
-        anteriorCorte: '2026-10-26T18:00:00.000Z',
+        // El día ya terminó: el desplazamiento no corta nada y la comparación va completa.
+        mover: 'P7D',
       })
       .set('Authorization', `Bearer ${token(dueño, 'OWNER')}`)
     expect(res.status).toBe(200)
@@ -379,8 +379,8 @@ describe('Ventas por hora laboral · la ruta (hz:117e7d39:D5)', () => {
       { desde: '2025-01-01', hasta: '2026-01-02' },
       { desde: '2026-11-02', hasta: '2026-11-02', anteriorDesde: '2026-10-26' },
       { desde: '2026-11-02', hasta: '2026-11-02', anteriorDesde: '2026-11-02', anteriorHasta: '2026-11-02' },
-      { desde: '2026-11-02', hasta: '2026-11-02', anteriorCorte: '2026-11-01T18:00:00.000Z' },
-      { desde: '2026-11-02', hasta: '2026-11-02', anteriorDesde: '2026-10-26', anteriorHasta: '2026-10-26', anteriorCorte: 'ayer' },
+      { desde: '2026-11-02', hasta: '2026-11-02', mover: 'P1D' },
+      { desde: '2026-11-02', hasta: '2026-11-02', anteriorDesde: '2026-10-26', anteriorHasta: '2026-10-26', mover: 'ayer' },
     ]) {
       const res = await request(server).get(ruta()).query(q).set('Authorization', auth)
       expect([JSON.stringify(q), res.status]).toEqual([JSON.stringify(q), 400])

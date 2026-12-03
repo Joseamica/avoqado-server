@@ -138,7 +138,7 @@ export async function getVentasPorHoraLaboral(
     { venueId: string },
     {},
     {},
-    { desde: string; hasta: string; anteriorDesde?: string; anteriorHasta?: string; anteriorCorte?: string }
+    { desde: string; hasta: string; anteriorDesde?: string; anteriorHasta?: string; mover?: string }
   >,
   res: Response,
   next: NextFunction,
@@ -148,11 +148,8 @@ export async function getVentasPorHoraLaboral(
       res.status(200).json({ sinPermiso: 'attendance:read' })
       return
     }
-    const { desde, hasta, anteriorDesde, anteriorHasta, anteriorCorte } = req.query
-    const comparar =
-      anteriorDesde && anteriorHasta
-        ? { desde: anteriorDesde, hasta: anteriorHasta, corte: anteriorCorte ? new Date(anteriorCorte) : undefined }
-        : undefined
+    const { desde, hasta, anteriorDesde, anteriorHasta, mover } = req.query
+    const comparar = anteriorDesde && anteriorHasta ? { desde: anteriorDesde, hasta: anteriorHasta, mover } : undefined
     res.status(200).json(await ventasPorHoraLaboralService.getVentasPorHoraLaboral(req.params.venueId, desde, hasta, new Date(), comparar))
   } catch (error) {
     next(error)

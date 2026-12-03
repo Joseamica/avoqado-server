@@ -22,13 +22,13 @@ export const VentasPorHoraLaboralQuerySchema = z
     // El periodo con el que se compara (el que eligió el dueño en el Inicio); sin él, los mismos días justo antes.
     anteriorDesde: fechaDeNegocio('anteriorDesde').optional(),
     anteriorHasta: fechaDeNegocio('anteriorHasta').optional(),
-    // Hasta dónde se lee la comparación si el periodo va a la mitad (lo calcula el Inicio con la regla de sus demás filas).
-    anteriorCorte: z.string().datetime({ message: 'El corte del periodo de comparación debe ser una fecha y hora ISO' }).optional(),
+    // Cuánto se movió el periodo de comparación (ISO 8601: P1D, P1M…), para cortarla a la misma hora si el periodo va a la mitad.
+    mover: z.string().max(40, 'El desplazamiento es demasiado largo').optional(),
   })
   .refine(q => !q.anteriorDesde === !q.anteriorHasta, {
     message: 'El periodo de comparación necesita sus dos fechas («anteriorDesde» y «anteriorHasta»)',
   })
-  .refine(q => !q.anteriorCorte || !!q.anteriorDesde, { message: 'El corte necesita el periodo de comparación' })
+  .refine(q => !q.mover || !!q.anteriorDesde, { message: 'El desplazamiento necesita el periodo de comparación' })
 
 export const BasicMetricsDetailsQuerySchema = GeneralStatsQuerySchema.pick({ fromDate: true, toDate: true }).extend({
   kind: z.enum(['payments', 'reviews']),

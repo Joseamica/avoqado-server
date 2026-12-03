@@ -7064,7 +7064,7 @@ router.get(
  *       - { in: query, name: hasta, required: true, schema: { type: string, format: date }, description: Último día de negocio (máximo 366 días) }
  *       - { in: query, name: anteriorDesde, required: false, schema: { type: string, format: date }, description: 'Primer día del periodo de comparación (con anteriorHasta; antes de desde). Sin él, los mismos días justo antes' }
  *       - { in: query, name: anteriorHasta, required: false, schema: { type: string, format: date }, description: Último día del periodo de comparación }
- *       - { in: query, name: anteriorCorte, required: false, schema: { type: string, format: date-time }, description: 'Si el periodo va a la mitad, hasta dónde leer la comparación (se acota a su ventana). Sin él, la misma hora movida los días entre desde y anteriorDesde' }
+ *       - { in: query, name: mover, required: false, schema: { type: string, example: P1M }, description: 'Cuánto se movió la comparación (ISO 8601). Si el periodo va a la mitad, la comparación se corta a la misma hora movida eso. Sin él, los días entre desde y anteriorDesde' }
  *     responses:
  *       200:
  *         description: 'Los dos periodos, o { sinPermiso }'

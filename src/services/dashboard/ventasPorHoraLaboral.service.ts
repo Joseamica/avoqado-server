@@ -11,7 +11,7 @@
  * Diseño (workspace): docs/audit/2026-12-02-graficas-home-en-ceros/d5-ventas-por-hora/diseno.md.
  */
 import { Prisma } from '@prisma/client'
-import { DateTime } from 'luxon'
+import { DateTime, Duration } from 'luxon'
 import { BadRequestError, NotFoundError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
 import { zonaDelCalculo } from '../../utils/sanitizeTimezone'
@@ -38,7 +38,7 @@ export function ventanasDeNegocio(
   hasta: string,
   zonaGuardada: string | null | undefined,
   ahora: Date,
-  comparar?: { desde: string; hasta: string; corte?: Date },
+  comparar?: { desde: string; hasta: string; mover?: string },
 ): { actual: Ventana | { noEmpieza: true; inicio: Date }; anterior: Ventana | null } {
   const zona = zonaDelCalculo(zonaGuardada)
   const fecha = (f: string) => {
@@ -68,15 +68,14 @@ export function ventanasDeNegocio(
   // Un día más: el año anterior de 366 días puede traer el 29 de febrero (Codex panel r1 #7).
   if (diasAnterior > MAX_DIAS + 1) throw new BadRequestError(`El periodo de comparación no puede pasar de ${MAX_DIAS + 1} días.`)
   if (ad >= d) throw new BadRequestError('El periodo de comparación tiene que empezar antes que el periodo.')
-  // Si el actual va a la mitad, el de comparación se corta a la misma hora del reloj. El Inicio manda ese corte (lo calcula con la
-  // misma regla que sus demás filas: un mes antes, un año antes…; Codex panel r1 #1) y aquí sólo se acota a la ventana. Sin él
-  // (la tool del MCP), se mueve lo mismo que se movió el periodo, en días.
+  // Si el actual va a la mitad, el de comparación se corta a la misma hora del reloj, con UN solo reloj (el de esta petición) y
+  // movida lo que se movió el periodo. El Inicio dice cuánto (`mover`: un día, un mes, un año…, con la regla de sus demás filas;
+  // Codex panel r1 #1 y r2 #2); sin él (la tool del MCP), los días entre los dos periodos.
   const inicioAnterior = corte(ad)
   const finAnteriorCompleto = corte(ah.plus({ days: 1 }))
   const enCurso = finCompleto > t
-  const mismaHora = comparar?.corte
-    ? DateTime.max(DateTime.fromJSDate(comparar.corte), inicioAnterior)
-    : mismaHoraDelReloj(t, Math.round(d.diff(ad, 'days').days))
+  const mover = comparar?.mover ? desplazamiento(comparar.mover) : Duration.fromObject({ days: Math.round(d.diff(ad, 'days').days) })
+  const mismaHora = DateTime.max(mismaHoraDelReloj(t, mover), inicioAnterior)
   const finAnterior = enCurso ? DateTime.min(mismaHora, finAnteriorCompleto) : finAnteriorCompleto
   return {
     actual: { inicio: inicio.toJSDate(), fin: (enCurso ? t : finCompleto).toJSDate(), enCurso },
@@ -88,12 +87,22 @@ export function ventanasDeNegocio(
  * La misma hora del reloj `dias` antes. Si no existió (el salto de marzo en Tijuana, o de media hora en otras zonas), Luxon la
  * recorre adelante lo que dura el salto: se corta en el salto, el primer minuto con el horario nuevo (Codex código r1 #2 y r2 #3).
  */
-function mismaHoraDelReloj(t: DateTime, dias: number): DateTime {
-  const m = t.minus({ days: dias })
-  if (m.hour === t.hour && m.minute === t.minute) return m
+function mismaHoraDelReloj(t: DateTime, mover: Duration): DateTime {
+  const m = t.minus(mover)
+  // Sólo un desplazamiento de calendario (días, semanas, meses, años) conserva la hora del reloj; uno exacto se resta tal cual.
+  const deCalendario = !mover.hours && !mover.minutes && !mover.seconds && !mover.milliseconds
+  if (!deCalendario || (m.hour === t.hour && m.minute === t.minute)) return m
   let x = m.minus({ minutes: m.offset - m.minus({ hours: 3 }).offset }).startOf('minute') // antes del salto
   while (x.offset !== m.offset) x = x.plus({ minutes: 1 }) // a lo más los minutos que dura el salto
   return x
+}
+
+/** Cuánto se movió el periodo de comparación, en ISO 8601 («P1D», «P1M», «P1Y»…). Positivo y de a lo más tres años. */
+function desplazamiento(iso: string): Duration {
+  const d = Duration.fromISO(iso)
+  const dias = d.isValid ? d.as('days') : NaN
+  if (!(dias > 0 && dias <= 3 * 366)) throw new BadRequestError(`Desplazamiento inválido: ${iso}. Usa ISO 8601, por ejemplo P1D o P1M.`)
+  return d
 }
 
 /**
@@ -174,7 +183,7 @@ export async function getVentasPorHoraLaboral(
   desde: string,
   hasta: string,
   ahora: Date = new Date(),
-  comparar?: { desde: string; hasta: string; corte?: Date },
+  comparar?: { desde: string; hasta: string; mover?: string },
 ) {
   const venue = await prisma.venue.findUnique({
     where: { id: venueId },
