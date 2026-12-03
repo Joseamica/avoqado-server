@@ -1,6 +1,6 @@
 ---
 title: Ver pedidos
-description: Consulta pedidos, productos, estados y detalle operativo.
+description: Consulta pedidos, productos, estados, cancelaciones, productos anulados y detalle operativo.
 product: dashboard
 category: ventas
 featureCode: AVOQADO_ORDERS
@@ -12,16 +12,23 @@ roles:
   - MANAGER
   - CASHIER
   - WAITER
-lastVerified: 2026-05-20
+lastVerified: 2026-12-02
 sourceRepo: avoqado-web-dashboard
 popular: true
 keywords:
   - pedidos
+  - dónde veo las cancelaciones
+  - producto anulado
+  - quién anuló un producto
+  - cuentas canceladas
   - detalle de un pedido
   - buscar un pedido
   - falta un pedido
   - el total no coincide con el pago
   - pedido sin pago
+  - cancelaciones
+  - reporte de cancelaciones
+  - pedidos cancelados
 ---
 
 ## Antes de empezar
@@ -38,6 +45,14 @@ Antes de revisar pedidos, confirma sucursal y periodo. Si el local usa varias fu
 4. Abre un pedido para revisar productos, modificadores, descuentos, propina y total.
 5. Si el pedido tiene pago asociado, compara monto y estado con **Ventas > Transacciones**.
 6. Usa el detalle para resolver dudas de operación antes de revisar reportes.
+
+## Ver lo cancelado y lo anulado
+
+- **Cuentas canceladas:** en **Ventas > Pedidos**, elige el rango de fechas y toca la pestaña **Cancelados**, arriba de la lista (junto a **Todos**, **Activos** y **Completados**).
+- **Un producto anulado de una cuenta** (por ejemplo, uno que se quitó después de mandarlo a cocina): se ve dentro de su cuenta, no como cuenta aparte. Abre la cuenta en la pestaña donde esté y baja a **Actividad**: ahí aparece cada anulación con su motivo y quién la hizo.
+- **Devoluciones de dinero:** abre la cuenta y revisa **Pagos** y **Actividad**: ahí sale cada reembolso. Para verlas todas juntas por periodo está **Reportes > Reembolsos**, si tu sucursal tiene **Reportes avanzados** y tienes permiso para ver reportes.
+
+Todavía no hay un reporte que junte todas las anulaciones de un periodo: se revisan cuenta por cuenta.
 
 ## Problemas frecuentes
 

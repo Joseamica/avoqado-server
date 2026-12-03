@@ -37,6 +37,7 @@ import { descuentoDelPlan, type DescuentoDelPlan } from './billing/descuentoDelP
 import { repartosPublicados } from './access/repartosDeLaOferta'
 import { entradaDeLaFila, metadataDeFunciones, type Llegada } from './access/versionDeEntrada'
 import { diasDeLaPrueba } from './billing/nombresDeLosPlanes'
+import { detectarPagadaAparteDespues } from './billing/pagadaAparteQueElPlanDa'
 import {
   clasificarEstado,
   clasificarSuscripcion,
@@ -1797,7 +1798,11 @@ export async function entregarSuscripcionDePlan(entrada: {
     })
   }
   if (salida.decision.reintentar) throw reintentar('no se pudo verificar en Stripe un vínculo existente')
-  if (salida.concedido) logger.info(`✅ entregarSuscripcionDePlan: ${salida.concedido.featureCode} para ${venueId} (sub ${subscriptionId})`)
+  if (salida.concedido) {
+    logger.info(`✅ entregarSuscripcionDePlan: ${salida.concedido.featureCode} para ${venueId} (sub ${subscriptionId})`)
+    // Task 23b, la red al final: ¿paga aparte algo que este plan ya le da? En segundo plano: nunca frena ni tumba la entrega.
+    detectarPagadaAparteDespues(venueId, detectedBy)
+  }
   return salida.concedido
 }
 

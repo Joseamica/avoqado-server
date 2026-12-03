@@ -13,6 +13,7 @@ import {
   NON_INVENTORIABLE_MESSAGE,
 } from './quantityInventoryRow'
 import { areUnitsCompatible, convertUnit } from '../../utils/unitConversion'
+import { piezasQueAlcanzan, porPorcion } from './recipe-cost-calculator'
 import type { CatalogActor } from '../../types/master-catalog'
 import {
   assertLegacyCatalogGovernanceForVenue,
@@ -293,29 +294,35 @@ export function normalizeProductType(type: ProductType): ProductType {
  *     - Lettuce: 1500g ÷ 50g per burger = 30 portions
  *   Result: Math.min(15, 20, 30) = 15 burgers available
  */
+function tandaEnUnidadDelInsumo(line: any): Prisma.Decimal {
+  const q = new Prisma.Decimal(line.quantity ?? 0)
+  const lineUnit = line.unit
+  const rmUnit = line.rawMaterial?.unit ?? lineUnit
+  return lineUnit !== rmUnit && areUnitsCompatible(lineUnit, rmUnit) ? convertUnit(q, lineUnit, rmUnit) : q
+}
+
+/**
+ * Los renglones que limitan: los opcionales no (hz:67ccb3a5:D2), igual que la venta (`deductStockForRecipe`), la caja de la
+ * TPV (`getProductInventoryStatus`) y Uber/Rappi (`menuSync`). Un aguacate opcional agotado no deja el producto en 0.
+ * Si TODOS son opcionales, cuentan todos, como antes de D2: dejarlo en 0 hacía que la TPV dijera «No disponible» con insumos de
+ * sobra (Codex, auditoría de apps viejas, 2-dic).
+ */
+function renglonesQueLimitan(recipe: any): any[] {
+  const lines = recipe?.lines ?? []
+  const obligatorios = lines.filter((line: any) => !line.isOptional)
+  return obligatorios.length > 0 ? obligatorios : lines
+}
+
 function calculateAvailablePortions(recipe: any): number {
-  if (!recipe?.lines || recipe.lines.length === 0) {
-    return 0 // No ingredients = can't make any
+  const lines = renglonesQueLimitan(recipe)
+  if (lines.length === 0) {
+    return 0 // Receta sin renglones
   }
 
-  const portionsPerIngredient = recipe.lines.map((line: any) => {
-    const stock = Number(line.rawMaterial?.currentStock ?? 0)
-    const rawNeeded = Number(line.quantity ?? 0)
-
-    if (rawNeeded === 0) {
-      return Infinity // Optional ingredient (skip)
-    }
-
-    // Convert RecipeLine.unit → RawMaterial.unit before dividing — same fix as
-    // deductStockForRecipe / RecipeDetailDialog. Without this, "9210 GRAM stock /
-    // 0.062 KILOGRAM per portion" reports 148,544 portions instead of 148.
-    const lineUnit = line.unit
-    const rmUnit = line.rawMaterial?.unit ?? lineUnit
-    let needed = rawNeeded
-    if (lineUnit !== rmUnit && areUnitsCompatible(lineUnit, rmUnit)) {
-      needed = convertUnit(rawNeeded, lineUnit, rmUnit).toNumber()
-    }
-    return Math.floor(stock / needed)
+  const portionsPerIngredient = lines.map((line: any) => {
+    // La tanda en la unidad del insumo (receta en kg, insumo en g: sin esto «9210 g / 0.062 kg» daba 148,544) y cuántas
+    // piezas alcanzan con lo que rinde (D13). Tanda 0 = ingrediente que no limita.
+    return piezasQueAlcanzan(line.rawMaterial?.currentStock ?? 0, tandaEnUnidadDelInsumo(line), recipe.portionYield)
   })
 
   // Return minimum (bottleneck ingredient)
@@ -343,30 +350,24 @@ function computeRecipeShortage(recipe: any): {
   limitingIngredient: IngredientShortage | null
   insufficientIngredients: IngredientShortage[]
 } {
-  if (!recipe?.lines || recipe.lines.length === 0) {
+  const lines = renglonesQueLimitan(recipe)
+  if (lines.length === 0) {
     return { limitingIngredient: null, insufficientIngredients: [] }
   }
 
-  const yields: IngredientShortage[] = recipe.lines
+  const yields: IngredientShortage[] = lines
     .map((line: any): IngredientShortage | null => {
       const rm = line.rawMaterial
-      const rawNeeded = Number(line.quantity ?? 0)
-      if (rawNeeded === 0) return null // Optional ingredient (skip, same as calculateAvailablePortions)
-
+      const tanda = tandaEnUnidadDelInsumo(line)
+      if (tanda.isZero()) return null // Tanda 0 = no limita (skip, same as calculateAvailablePortions)
       const stock = Number(rm?.currentStock ?? 0)
-      const lineUnit = line.unit
-      const rmUnit = rm?.unit ?? lineUnit
-      let needed = rawNeeded
-      if (lineUnit !== rmUnit && areUnitsCompatible(lineUnit, rmUnit)) {
-        needed = convertUnit(rawNeeded, lineUnit, rmUnit).toNumber()
-      }
       return {
         rawMaterialId: rm?.id ?? '',
         name: rm?.name ?? 'Insumo',
-        required: needed,
+        required: porPorcion(tanda, recipe.portionYield).toNumber(), // por pieza (D13)
         available: stock,
-        unit: rmUnit,
-        maxPortions: Math.floor(stock / needed),
+        unit: rm?.unit ?? line.unit,
+        maxPortions: piezasQueAlcanzan(rm?.currentStock ?? 0, tanda, recipe.portionYield),
       }
     })
     .filter((y: IngredientShortage | null): y is IngredientShortage => y !== null)

@@ -365,9 +365,10 @@ describe('Vales V7 — D5: la existencia de lo suelto se revisa al armar la vent
     )
   })
 
-  it('🔴 Codex r3 #1: un apartado que redondeó a 0.000 al emitir nunca se liquida ⇒ el mismo rechazo AL ARMAR, sin orden', async () => {
-    // 0.1 g de sal con el insumo en kilos ⇒ 0.0001 kg, que la columna (3 decimales) guarda como 0.000. La liquidación no puede consumir
-    // ese apartado («Los lotes FIFO no cubren la reserva del vale.»): antes eso salía con la tarjeta ya cobrada; ahora, al armar.
+  it('🔴 Codex r3 #1 (+ D13): 0.1 g con el insumo en kilos ya no aparta 0.000 sino el mínimo 0.001 ⇒ el vale se arma sin rechazo', async () => {
+    // 0.1 g de sal con el insumo en kilos ⇒ 0.0001 kg. Antes se apartaba 0.000 (la columna tiene 3 decimales), la liquidación no podía
+    // consumirlo y el vale se rechazaba al armar. Desde D13 (hz:ddfcd1d0:D13) lo que sale del almacén nunca baja de 0.001: se aparta
+    // 0.001 kg, igual que lo que descuenta la venta, y el vale se arma.
     const salId = (
       await prisma.rawMaterial.create({
         data: {
@@ -415,26 +416,17 @@ describe('Vales V7 — D5: la existencia de lo suelto se revisa al armar la vent
     const { vale, caja } = await valeEnCaja('sal', salsaId)
     expect(
       (await prisma.areaTicketInventoryReservation.findFirstOrThrow({ where: { areaTicketId: vale.id } })).quantityBaseUnits.toFixed(3),
-    ).toBe('0.000')
+    ).toBe('0.001')
 
-    await expect(
-      materializeAreaTicketCheckout(venueId, caja.id, {
-        idempotencyKey: `sal-armar-${suffix}`,
-        deviceUid: checkoutDeviceUid,
-        staffId,
-        source: 'AVOQADO_ANDROID',
-      }),
-    ).rejects.toMatchObject({
-      statusCode: 409,
-      code: 'AREA_TICKET_INVENTORY_FINALIZATION_FAILED',
-      message: 'Los lotes FIFO no cubren la reserva del vale.',
+    await materializeAreaTicketCheckout(venueId, caja.id, {
+      idempotencyKey: `sal-armar-${suffix}`,
+      deviceUid: checkoutDeviceUid,
+      staffId,
+      source: 'AVOQADO_ANDROID',
     })
-    // Sin orden no hay cobro que mandar a la terminal.
+    // Se armó: la caja ya tiene su orden para cobrar.
     expect(
-      await prisma.areaTicketCheckoutSession.findUniqueOrThrow({ where: { id: caja.id }, select: { status: true, orderId: true } }),
-    ).toEqual({
-      status: 'OPEN',
-      orderId: null,
-    })
+      (await prisma.areaTicketCheckoutSession.findUniqueOrThrow({ where: { id: caja.id }, select: { orderId: true } })).orderId,
+    ).not.toBeNull()
   })
 })
