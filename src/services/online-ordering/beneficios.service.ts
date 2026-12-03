@@ -529,22 +529,39 @@ async function indiceEnElCarrito(tx: TxConReintento, orderId: string, renglonId:
  * simulación, `elegirPremioQueAplica`); los puntos como `getCustomerLoyalty` (`loyalty.mobile.service.ts`) cuando ya alcanzan el mínimo;
  * el campo de cupón si el negocio tiene uno vigente que la tienda puede aplicar (R2: sin aprobación ni cortesía).
  */
-async function leerOferta(venueId: string, customerId: string): Promise<{ oferta: OfertaDeBeneficios; premios: PremioOfrecible[] }> {
+async function leerOferta(
+  venueId: string,
+  customerId: string,
+  /** Ronda 3 · R7: el premio que eligió la clienta entra en el lote aunque no esté entre los 100 más viejos. */
+  premioElegidoId?: string | null,
+): Promise<{ oferta: OfertaDeBeneficios; premios: PremioOfrecible[] }> {
   const ahora = new Date()
   const config = await prisma.loyaltyConfig.findUnique({ where: { venueId } })
+  const pendienteYVigente = {
+    venueId,
+    customerId,
+    status: StampRewardStatus.PENDING,
+    OR: [{ expiresAt: null }, { expiresAt: { gt: ahora } }],
+  }
+  const select = { id: true, rewardLabel: true, rewardType: true } as const
   // hz:be99f328:D42: el premio de sellos sólo depende de la tarjeta de sellos, no del interruptor de PUNTOS.
-  const premios: PremioOfrecible[] = config?.stampsEnabled
-    ? (
-        await prisma.stampReward.findMany({
-          where: { venueId, customerId, status: StampRewardStatus.PENDING, OR: [{ expiresAt: null }, { expiresAt: { gt: ahora } }] },
-          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-          // H8 (Codex código r1): hasta 100 candidatos, evaluados con una sola lectura por lote: con 20, el único que aplicaba podía
-          // quedar fuera. ponytail: pasado 100, los más nuevos no se ofrecen hasta cobrar los viejos (nadie junta tantos sin cobrar).
-          take: 100,
-          select: { id: true, rewardLabel: true, rewardType: true },
-        })
-      ).map(p => ({ id: p.id, etiqueta: p.rewardLabel, rewardType: p.rewardType }))
+  const filas = config?.stampsEnabled
+    ? await prisma.stampReward.findMany({
+        where: pendienteYVigente,
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        // H8 (Codex código r1): hasta 100 candidatos, evaluados con una sola lectura por lote: con 20, el único que aplicaba podía
+        // quedar fuera. ponytail: tope de 100 (el mismo del escaneo); pasado 100, los más nuevos no se OFRECEN hasta cobrar los viejos,
+        // pero el ELEGIDO siempre entra (abajo). Para subirlo, paginar con un cursor (createdAt, id) en vez de crecer el take.
+        take: 100,
+        select,
+      })
     : []
+  // Ronda 3 · R7: si quedaba fuera, la simulación sí lo canjeaba (el total traía el descuento) y `oferta.premio` salía vacío.
+  if (config?.stampsEnabled && premioElegidoId && !filas.some(f => f.id === premioElegidoId)) {
+    const elegido = await prisma.stampReward.findFirst({ where: { ...pendienteYVigente, id: premioElegidoId }, select })
+    if (elegido) filas.push(elegido)
+  }
+  const premios: PremioOfrecible[] = filas.map(p => ({ id: p.id, etiqueta: p.rewardLabel, rewardType: p.rewardType }))
 
   let puntos: OfertaDeBeneficios['puntos'] = null
   if (config?.active) {
@@ -771,7 +788,7 @@ export async function cotizarConBeneficios(
   const inicio = Date.now()
   let calculados = false
   try {
-    const { oferta, premios } = await leerOferta(venueId, customerId)
+    const { oferta, premios } = await leerOferta(venueId, customerId, o.eleccion?.premioId)
     const r = await simularLaCadena(venueId, quote, customerId, o.eleccion ?? {}, premios, oferta.puntos?.maxPuntos)
     // r6: o se calcula todo o no se calcula. Con más filas que el tope del desglose, no se anuncian beneficios con detalle incompleto.
     if (r.aplicadosCompletos === false) {

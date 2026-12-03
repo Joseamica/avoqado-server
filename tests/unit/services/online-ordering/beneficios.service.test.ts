@@ -1168,3 +1168,35 @@ describe('H8 · la tienda con muchos premios pendientes', () => {
     expect(lectura).toMatchObject({ take: 100, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] })
   })
 })
+
+/**
+ * Ronda 3 · R7 de Codex código r2 (hz:ca384958:D2): el premio que ELIGIÓ la clienta siempre entra en el lote, aunque no esté entre los 100
+ * más viejos. Si quedaba fuera, la simulación sí lo canjeaba (el total traía el descuento) pero `oferta.premio` salía vacío y el widget no
+ * lo mandaba al pedir.
+ */
+describe('Ronda 3 · R7 · el premio elegido fuera de los 100 más viejos', () => {
+  const cien = Array.from({ length: 100 }, (_, i) => ({ id: `rw-${i + 1}`, rewardLabel: `Premio ${i + 1}`, rewardType: 'FREE_PRODUCT' }))
+  const ELEGIDO = { id: 'rw-120', rewardLabel: 'Premio 120', rewardType: 'FREE_PRODUCT' }
+
+  beforeEach(() => {
+    prismaMock.stampReward.findMany.mockResolvedValue(cien as any)
+    prismaMock.orderItem.findFirst.mockResolvedValue({ sequence: 0 } as any)
+    // La lectura del elegido (pendiente, vigente, de esta clienta y negocio); la otra lectura es la fila de su descuento tras el canje.
+    prismaMock.stampReward.findFirst.mockImplementation((async (a: any) =>
+      a?.where?.status ? (a.where.id === 'rw-120' ? ELEGIDO : null) : { orderDiscountId: 'od-premio' }) as any)
+    ;(canjearPremioEnTx as jest.Mock).mockResolvedValue({ discountAmount: 20, renglonPremiadoId: 'oi-1', reward: ELEGIDO })
+  })
+
+  it('🔴 elegido = el 120 ⇒ la tienda lo evalúa y lo ofrece como el aplicado', async () => {
+    const q = await cotizarConBeneficios('v1', ITEMS, { customerId: 'c1', eleccion: { premioId: 'rw-120' } })
+
+    expect(q.oferta?.premio).toMatchObject({ id: 'rw-120', etiqueta: 'Premio 120' })
+    const lecturaDelElegido = prismaMock.stampReward.findFirst.mock.calls.find((c: any[]) => c[0]?.where?.status)![0] as any
+    expect(lecturaDelElegido.where).toMatchObject({ id: 'rw-120', venueId: 'v1', customerId: 'c1', status: 'PENDING' })
+  })
+
+  it('elegido dentro de los 100 ⇒ no hay lectura de más', async () => {
+    await cotizarConBeneficios('v1', ITEMS, { customerId: 'c1', eleccion: { premioId: 'rw-7' } })
+    expect(prismaMock.stampReward.findFirst.mock.calls.some((c: any[]) => c[0]?.where?.status)).toBe(false)
+  })
+})

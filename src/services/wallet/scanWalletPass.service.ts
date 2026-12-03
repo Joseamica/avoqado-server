@@ -135,10 +135,11 @@ export async function scanWalletPass(venueId: string, qrToken: string): Promise<
     prisma.stampReward.findMany({
       where: { venueId, customerId: pass.customerId, status: StampRewardStatus.PENDING },
       select: { id: true, rewardLabel: true, rewardType: true, rewardValue: true, parts: true },
-      // Del más viejo al más nuevo: la caja ofrece el primero que aplica a la cuenta. Tope de 20 por escaneo; el total viaja en
-      // `pendingRewardsTotal` (H8). ponytail: si algún día alguien junta más de 20 sin cobrar, paginar.
+      // Del más viejo al más nuevo: la caja ofrece el primero que aplica a la cuenta. El total viaja en `pendingRewardsTotal` (H8).
+      // Ronda 3 · R7: el mismo tope que la tienda (`leerOferta`, beneficios.service.ts). ponytail: tope de 100 por escaneo; pasado 100,
+      // los más nuevos no viajan hasta cobrar los viejos. Para subirlo, paginar con un cursor (createdAt, id) en vez de crecer el take.
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-      take: 20,
+      take: 100,
     }),
     // La regla de «qué da sello» no depende del pronóstico (que tiene plazo): la caja la necesita aunque salga `UNCHECKED`.
     // Codex código r1 · H5: es una lectura secundaria: si falla o tarda, el escaneo identifica al cliente igual y `earnRule` no viaja.

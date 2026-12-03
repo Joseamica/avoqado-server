@@ -178,9 +178,9 @@ describe('scanWalletPass', () => {
     ])
     const consulta = prismaMock.stampReward.findMany.mock.calls[0][0] as any
     expect(consulta.select).toEqual({ id: true, rewardLabel: true, rewardType: true, rewardValue: true, parts: true })
-    // Del más viejo al más nuevo y con tope (la caja ofrece el primero que aplica; una cuenta con más de 20 sin cobrar no existe).
+    // Del más viejo al más nuevo y con tope (la caja ofrece el primero que aplica). Ronda 3 · R7: el tope de la tienda, 100.
     expect(consulta.orderBy).toEqual([{ createdAt: 'asc' }, { id: 'asc' }])
-    expect(consulta.take).toBe(20)
+    expect(consulta.take).toBe(100)
   })
 
   it('🔴 una tarjeta de OTRO negocio no se resuelve', async () => {
@@ -386,7 +386,7 @@ describe('H5 · el escaneo no se cae por la regla y distingue partes ilegibles',
   })
 })
 
-/** Codex código r1 · H8 (hz:ca384958:D2): el escaneo manda hasta 20 premios y dice cuántos hay en total, para que la caja sepa que hay más. */
+/** Codex código r1 · H8 (hz:ca384958:D2) y Ronda 3 · R7: el escaneo manda hasta 100 premios y dice cuántos hay en total, para que la caja sepa que hay más. */
 describe('H8 · el escaneo dice cuántos premios por cobrar hay en total', () => {
   const premio = (i: number) => ({ id: `rw-${i}`, rewardLabel: 'Café gratis', rewardType: 'FIXED_AMOUNT', rewardValue: 10, parts: null })
 
@@ -401,15 +401,28 @@ describe('H8 · el escaneo dice cuántos premios por cobrar hay en total', () =>
     conPlan.mockResolvedValue(true)
   })
 
-  it('🔴 23 pendientes: viajan 20 (del más viejo) y `pendingRewardsTotal: 23`', async () => {
-    prismaMock.stampReward.findMany.mockResolvedValue(Array.from({ length: 20 }, (_, i) => premio(i + 1)) as any)
-    prismaMock.stampReward.count.mockResolvedValue(23)
+  // Ronda 3 · R7 de Codex código r2: el tope del escaneo es el de la tienda (100). Con 20, la caja no podía llegar al premio 21.
+  it('🔴 25 pendientes ⇒ el escaneo devuelve los 25 (tope de 100, del más viejo)', async () => {
+    prismaMock.stampReward.findMany.mockResolvedValue(Array.from({ length: 25 }, (_, i) => premio(i + 1)) as any)
+    prismaMock.stampReward.count.mockResolvedValue(25)
 
     const r = await scanWalletPass('v1', 'tok-qr')
 
-    expect(r.rewardsToClaim).toHaveLength(20)
-    expect(r.pendingRewardsTotal).toBe(23)
-    expect((prismaMock.stampReward.findMany.mock.calls[0][0] as any).take).toBe(20)
+    expect(r.rewardsToClaim).toHaveLength(25)
+    expect(r.rewardsToClaim[24].id).toBe('rw-25')
+    expect(r.pendingRewardsTotal).toBe(25)
+    expect(prismaMock.stampReward.findMany.mock.calls[0][0]).toMatchObject({ take: 100, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] })
+  })
+
+  it('🔴 123 pendientes: viajan 100 (del más viejo) y `pendingRewardsTotal: 123`', async () => {
+    prismaMock.stampReward.findMany.mockResolvedValue(Array.from({ length: 100 }, (_, i) => premio(i + 1)) as any)
+    prismaMock.stampReward.count.mockResolvedValue(123)
+
+    const r = await scanWalletPass('v1', 'tok-qr')
+
+    expect(r.rewardsToClaim).toHaveLength(100)
+    expect(r.pendingRewardsTotal).toBe(123)
+    expect((prismaMock.stampReward.findMany.mock.calls[0][0] as any).take).toBe(100)
     expect(prismaMock.stampReward.count).toHaveBeenCalledWith({ where: { venueId: 'v1', customerId: 'c1', status: 'PENDING' } })
   })
 
