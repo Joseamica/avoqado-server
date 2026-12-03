@@ -74,9 +74,11 @@ export async function getStockOverview(venueId: string, page: number, pageSize: 
     whereClause.categoryId = filters.categoryId
   }
 
-  // Determine ordering
-  let orderBy: any = { name: 'asc' }
-  if (filters?.sortBy === 'name_desc') orderBy = { name: 'desc' }
+  // Determine ordering. El nombre de un producto se puede repetir: sin desempate único, Postgres puede acomodar dos
+  // homónimos distinto en cada página y uno sale dos veces mientras el otro no sale nunca. Las apps recorren todas las
+  // páginas (hz:7dc9092c:D8), así que el orden tiene que ser el mismo en cada una.
+  let orderBy: any = [{ name: 'asc' }, { id: 'asc' }]
+  if (filters?.sortBy === 'name_desc') orderBy = [{ name: 'desc' }, { id: 'desc' }]
   // stock_low/stock_high will be sorted after query since stock is in a relation
 
   const [products, total] = await Promise.all([
