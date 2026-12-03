@@ -325,6 +325,7 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
         remainingQuantity: new Decimal(4),
         receivedDate: new Date('2026-05-10'),
         status: BatchStatus.ACTIVE,
+        unit: 'KILOGRAM',
         depletedAt: null,
       }
       mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(
@@ -381,6 +382,7 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
               remainingQuantity: new Decimal(2),
               receivedDate: new Date('2026-05-10'),
               status: BatchStatus.ACTIVE,
+              unit: 'KILOGRAM',
               depletedAt: null,
             },
           ],
@@ -408,6 +410,7 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
               remainingQuantity: new Decimal(1), // 3 already consumed by recipes/sales
               receivedDate: new Date('2026-05-10'),
               status: BatchStatus.ACTIVE,
+              unit: 'KILOGRAM',
               depletedAt: null,
             },
           ],
@@ -441,6 +444,7 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
             remainingQuantity: new Decimal(4),
             receivedDate: new Date('2026-05-10'),
             status: batchStatus,
+            unit: 'KILOGRAM',
             depletedAt: null,
           },
         ],
@@ -518,6 +522,7 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
               remainingQuantity: new Decimal(5),
               receivedDate: new Date('2026-05-10'),
               status: BatchStatus.ACTIVE,
+              unit: 'KILOGRAM',
               depletedAt: null,
             },
           ],
@@ -560,6 +565,7 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
               remainingQuantity: new Decimal(4),
               receivedDate: new Date('2026-05-10'),
               status: BatchStatus.ACTIVE,
+              unit: 'KILOGRAM',
               depletedAt: null,
             },
           ],
@@ -593,6 +599,7 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
             remainingQuantity: new Decimal(5),
             receivedDate: new Date('2026-05-10'),
             status: estadoDelLote,
+            unit: 'KILOGRAM',
             depletedAt: null,
           },
         ],
@@ -638,17 +645,19 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
       expect(apartoLotesDelRenglon()).toBe(false)
     })
 
-    it('r4 #1 · si con lo liberado ya no amplía (guardar 4 con 5 liberadas), contesta 409 y no mete nada', async () => {
+    // Desde el bloque 0 de la familia 2a el lote retenido cuenta como recibido: guardar 4 con 5 recibidas es BAJAR, no ampliar.
+    // Si se liberó antes de los candados, baja 1 como cualquier corrección; si sigue retenido, 409 (ver «bloque 0» abajo).
+    it('r4 #1 · guardar 4 con el lote de 5 liberado en medio baja 1 (aparta los lotes antes de sacar), no mete nada', async () => {
       conLoteRetenidoQueSeLibera()
 
-      await expect(
-        updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, {
-          receiveStatus: PurchaseOrderItemStatus.RECEIVED,
-          quantityReceived: 4,
-        } as any),
-      ).rejects.toMatchObject({ statusCode: 409 })
+      await updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, {
+        receiveStatus: PurchaseOrderItemStatus.RECEIVED,
+        quantityReceived: 4,
+      } as any)
+
+      expect(apartoLotesDelRenglon()).toBe(true)
       expect(mockedPrisma.stockBatch.create).not.toHaveBeenCalled()
-      expect(mockedPrisma.rawMaterial.update).not.toHaveBeenCalled()
+      expect(mockedPrisma.rawMaterial.update.mock.calls[0][0].data.currentStock.increment.toString()).toBe('-1')
     })
 
     it('#2 · BAJAR de 5 a 3 sí aparta los lotes del renglón antes de sacar (protección de D1 contra la venta en curso)', async () => {
@@ -698,6 +707,117 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
 
       expect(lecturasDelEstado).toEqual([true])
       expect(escriturasDelEstado).toEqual([true])
+    })
+  })
+
+  // Familia 2a, bloque 0 (hz:nube0000:nab22d0c): «ya recibido» del renglón son TODOS sus lotes. Antes sólo contaban los ACTIVE y
+  // DEPLETED: con el lote de 5 retenido, volver a guardar «Recibido 5» creaba otro lote de 5 y, al liberar el primero, el insumo
+  // quedaba con 10 por 5 que llegaron.
+  describe('Bloque 0 · el lote retenido o caducado cuenta como recibido', () => {
+    const lote = (id: string, status: BatchStatus, inicial: number, restante: number) => ({
+      id,
+      initialQuantity: new Decimal(inicial),
+      remainingQuantity: new Decimal(restante),
+      receivedDate: new Date('2026-05-10'),
+      status,
+      unit: 'KILOGRAM',
+      depletedAt: null,
+    })
+    const renglonCon = (...batches: ReturnType<typeof lote>[]) =>
+      makeItem({
+        receiveStatus: PurchaseOrderItemStatus.RECEIVED,
+        quantityReceived: new Decimal(5),
+        rawMaterial: { id: RM_ID, name: 'Carne', unit: 'KILOGRAM', currentStock: new Decimal(0), perishable: false, shelfLifeDays: null },
+        batches,
+      })
+    const guardar = (quantityReceived: number | undefined, receiveStatus = PurchaseOrderItemStatus.RECEIVED) =>
+      updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, { receiveStatus, quantityReceived } as any)
+    const nadaSeMovio = () => {
+      expect(mockedPrisma.stockBatch.create).not.toHaveBeenCalled()
+      expect(mockedPrisma.stockBatch.update).not.toHaveBeenCalled()
+      expect(mockedPrisma.rawMaterial.update).not.toHaveBeenCalled()
+      expect(mockedPrisma.rawMaterialMovement.create).not.toHaveBeenCalled()
+    }
+
+    it('🔴 «Recibido 5» otra vez con el lote de 5 retenido no crea otro lote ni mueve el saldo', async () => {
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(renglonCon(lote('b1', BatchStatus.QUARANTINED, 5, 5)))
+      await guardar(5)
+      nadaSeMovio()
+    })
+
+    it('🔴 ampliar a 7 con 5 retenidas mete sólo 2 (lote nuevo de 2, saldo +2)', async () => {
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(renglonCon(lote('b1', BatchStatus.QUARANTINED, 5, 5)))
+      await guardar(7)
+      expect(mockedPrisma.stockBatch.create.mock.calls[0][0].data.initialQuantity.toString()).toBe('2')
+      expect(mockedPrisma.rawMaterial.update.mock.calls[0][0].data.currentStock.increment.toString()).toBe('2')
+    })
+
+    it('🔴 bajar más de lo que cubre lo vivo con un lote retenido ⇒ 409 «libéralo antes» y no toca nada', async () => {
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(
+        renglonCon(lote('b1', BatchStatus.ACTIVE, 2, 2), lote('b2', BatchStatus.QUARANTINED, 3, 3)),
+      )
+      await expect(guardar(2)).rejects.toMatchObject({ statusCode: 409, message: expect.stringMatching(/retenido.*libéralo/i) })
+      nadaSeMovio()
+    })
+
+    // Codex 2a r2 #9 y #10: lo retenido sigue contando como recibido, así que si lo vivo cubre la baja el total queda bien
+    // (2 vivas + 3 retenidas, guardar 4 ⇒ 1 viva + 3 retenidas; al liberar, 4). Una orden que el error de antes dejó con lotes
+    // de más (12 en lotes por 7 en el renglón) se puede terminar de recibir: la baja sale de lo vivo.
+    it('bajar lo que lo vivo cubre con un lote retenido saca de lo vivo y deja el retenido', async () => {
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(
+        renglonCon(lote('b1', BatchStatus.ACTIVE, 2, 2), lote('b2', BatchStatus.QUARANTINED, 3, 3)),
+      )
+      await guardar(4)
+      expect(mockedPrisma.rawMaterial.update.mock.calls[0][0].data.currentStock.increment.toString()).toBe('-1')
+      expect(mockedPrisma.stockBatch.update.mock.calls.map((c: any[]) => c[0].where.id)).toEqual(['b1'])
+    })
+
+    it('🔴 #8 · el lote retenido en kg cuenta en gramos si el insumo cambió de unidad: «Recibido 5 kg» otra vez no mete nada', async () => {
+      const item = renglonCon({ ...lote('b1', BatchStatus.QUARANTINED, 5, 5), unit: 'KILOGRAM' })
+      item.rawMaterial = { ...item.rawMaterial, unit: 'GRAM' } as any
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(item)
+      await guardar(5)
+      nadaSeMovio()
+    })
+
+    it('🔴 «Dañado» con un lote retenido ⇒ 409, no se vacía lo vivo dejando el retenido para volver al liberar', async () => {
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(
+        renglonCon(lote('b1', BatchStatus.ACTIVE, 2, 2), lote('b2', BatchStatus.QUARANTINED, 3, 3)),
+      )
+      await expect(guardar(undefined, PurchaseOrderItemStatus.DAMAGED)).rejects.toMatchObject({ statusCode: 409 })
+      nadaSeMovio()
+    })
+
+    it('🔴 «Recibido 5» otra vez con el lote caducado no crea otro lote (lo caducado ya salió como merma)', async () => {
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(renglonCon(lote('b1', BatchStatus.EXPIRED, 5, 5)))
+      await guardar(5)
+      nadaSeMovio()
+    })
+
+    it('bajar por debajo de lo que caducó ⇒ 400 (no se puede sacar lo que ya salió), sin tocar nada', async () => {
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(
+        renglonCon(lote('b1', BatchStatus.ACTIVE, 3, 3), lote('b2', BatchStatus.EXPIRED, 2, 2)),
+      )
+      await expect(guardar(1)).rejects.toMatchObject({ statusCode: 400, message: expect.stringMatching(/caduc/i) })
+      nadaSeMovio()
+    })
+
+    it('con 3 vivas y 2 caducadas, guardar 4 saca 1 de lo vivo (no crea lote)', async () => {
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(
+        renglonCon(lote('b1', BatchStatus.ACTIVE, 3, 3), lote('b2', BatchStatus.EXPIRED, 2, 2)),
+      )
+      await guardar(4)
+      expect(mockedPrisma.stockBatch.create).not.toHaveBeenCalled()
+      expect(mockedPrisma.rawMaterial.update.mock.calls[0][0].data.currentStock.increment.toString()).toBe('-1')
+      expect(mockedPrisma.stockBatch.update.mock.calls[0][0].where.id).toBe('b1')
+    })
+
+    it('un lote que una corrección dejó en 0 (retenido con inicial 0) no cuenta ni frena bajar', async () => {
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(
+        renglonCon(lote('b1', BatchStatus.ACTIVE, 3, 3), lote('b0', BatchStatus.QUARANTINED, 0, 0)),
+      )
+      await guardar(1)
+      expect(mockedPrisma.rawMaterial.update.mock.calls[0][0].data.currentStock.increment.toString()).toBe('-2')
     })
   })
 
