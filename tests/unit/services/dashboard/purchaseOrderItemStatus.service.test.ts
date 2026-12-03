@@ -581,7 +581,7 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
   })
 
   describe('Codex r3 (hz:a66e7173:D1): candados de la recepción y estado de la orden', () => {
-    const recibido5 = () =>
+    const recibido5 = (estadoDelLote: BatchStatus = BatchStatus.ACTIVE) =>
       makeItem({
         receiveStatus: PurchaseOrderItemStatus.RECEIVED,
         quantityReceived: new Decimal(5),
@@ -592,7 +592,7 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
             initialQuantity: new Decimal(5),
             remainingQuantity: new Decimal(5),
             receivedDate: new Date('2026-05-10'),
-            status: BatchStatus.ACTIVE,
+            status: estadoDelLote,
             depletedAt: null,
           },
         ],
@@ -619,9 +619,7 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
     // Codex r4 #1: la lectura de ANTES del candado veía el lote de 5 retenido (no cuenta); una liberación confirmada en medio lo
     // volvió activo. Con el insumo ya bloqueado, la relectura lo ve y la recepción sólo mete lo que falta.
     const conLoteRetenidoQueSeLibera = () => {
-      const retenido = recibido5()
-      retenido.batches[0].status = BatchStatus.QUARANTINED
-      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValueOnce(retenido).mockResolvedValue(recibido5())
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValueOnce(recibido5(BatchStatus.QUARANTINED)).mockResolvedValue(recibido5())
     }
 
     it('r4 #1 · AMPLIAR a 8 mientras se libera el lote de 5 del renglón mete 3, no 8 (relee los lotes con el insumo bloqueado)', async () => {
