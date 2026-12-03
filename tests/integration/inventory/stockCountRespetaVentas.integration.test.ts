@@ -678,4 +678,88 @@ describe('D10 · el conteo respeta lo que pasó después de contar', () => {
       expect(Number(lotes._sum.remainingQuantity ?? 0)).toBe(0)
     })
   })
+
+  describe('una mesa: lo servido cuenta desde que entró a la cuenta, no desde el cobro (hz:e9a77248:D7)', () => {
+    async function abrirMesa() {
+      return prisma.order.create({
+        data: { venueId, orderNumber: `D10-mesa-${randomUUID()}`, total: D(0), subtotal: D(0), taxAmount: D(0), tipAmount: D(0) },
+      })
+    }
+
+    /** El MESERO agrega el producto a la cuenta de la mesa: sale a cocina y se sirve. El saldo no baja hasta cobrar. */
+    async function ronda(orderId: string, productId: string, cantidad: number) {
+      return prisma.orderItem.create({
+        data: { orderId, productId, quantity: cantidad, unitPrice: D(20), taxAmount: D(0), total: D(20 * cantidad) },
+      })
+    }
+
+    /** La CAJERA cobra la mesa: un pago y UN vale con un renglón por producto de la cuenta, como el cobro de la mesa. */
+    async function cobrarMesa(orderId: string, productId: string) {
+      const items = await prisma.orderItem.findMany({ where: { orderId }, orderBy: { createdAt: 'asc' } })
+      const total = items.reduce((s, i) => s + i.quantity, 0) * 20
+      await prisma.payment.create({
+        data: {
+          venueId,
+          orderId,
+          amount: D(total),
+          tipAmount: D(0),
+          netAmount: D(total),
+          feePercentage: 0,
+          feeAmount: D(0),
+          method: 'CASH',
+          status: 'COMPLETED',
+          type: 'REGULAR',
+          splitType: 'FULLPAYMENT',
+          source: 'POS',
+          fundsFlow: 'CASH_DRAWER',
+        },
+      })
+      const posting = await prisma.inventoryPosting.create({
+        data: { venueId, sourceKind: 'ORDER', sourceId: orderId, effectKind: 'SALE', orderId, status: 'APPLIED', appliedAt: new Date() },
+      })
+      for (const item of items) {
+        const linea = await prisma.inventoryPostingLine.create({
+          data: { postingId: posting.id, effectKey: item.id, orderItemId: item.id, productId, expectedQuantityBase: D(item.quantity) },
+        })
+        await deductInventoryForProduct(venueId, productId, item.quantity, orderId, staffId, undefined, { postingLineId: linea.id })
+      }
+    }
+
+    it('🔴 servida ANTES de contar y cobrada después: no se resta dos veces (cuenta 7, cobran 3 ⇒ 7)', async () => {
+      const p = await producto(10)
+      const mesa = await abrirMesa()
+      // MESERO sirve 3: en el anaquel quedan 7; el saldo sigue en 10 hasta cobrar.
+      await ronda(mesa.id, p.id, 3)
+      await pausa()
+      const { countId, lineaId } = await abrirConteo({ productId: p.id })
+      await contar(countId, lineaId, 7)
+      await pausa()
+      await cobrarMesa(mesa.id, p.id) // CAJERA cobra la mesa: el saldo baja a 7
+      expect(await stockDe(p.id)).toBe('7')
+
+      await confirmStockCount(countId, venueId, staffId)
+
+      expect(await stockDe(p.id)).toBe('7')
+    })
+
+    it('una ronda que entra DESPUÉS de contar, a una mesa abierta antes, sí se resta (cuenta 10, otra ronda de 3 ⇒ 7)', async () => {
+      const p = await producto(12)
+      const mesa = await abrirMesa()
+      await ronda(mesa.id, p.id, 2) // servidas antes de contar: en el anaquel quedan 10
+      await pausa()
+      const { countId, lineaId } = await abrirConteo({ productId: p.id })
+      await contar(countId, lineaId, 10)
+      await pausa()
+      await ronda(mesa.id, p.id, 3) // otra ronda a la MISMA cuenta, ya contada: salen 3 más del anaquel
+      await pausa()
+      await cobrarMesa(mesa.id, p.id)
+      expect(await stockDe(p.id)).toBe('7')
+
+      await confirmStockCount(countId, venueId, staffId)
+
+      // Las 2 primeras ya no estaban al contar; las 3 de la segunda ronda salieron después: 10 − 3 = 7. Con la hora de
+      // la CUENTA (y no la del producto) quedaría en 10.
+      expect(await stockDe(p.id)).toBe('7')
+    })
+  })
 })
