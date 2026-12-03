@@ -2,9 +2,10 @@
  * Vales por área: los EXTRAS salen del almacén a 3 decimales, igual que la receta (pizarrón hz:7dc9092c:D4, residuo de hz:a66e7173:D4).
  *
  * Antes, un extra de 12.5 g de un insumo que se guarda en kilos apartaba y consumía 0.0125 kg: la columna del movimiento lo guardaba como
- * −0.013 y la del lote/existencia restaba 0.012 (1.000 − 0.0125 = 0.9875 → 0.988). Ahora cada VEZ elegida sale con `paraElAlmacen`
- * (0.013) y lo apartado al emitir (una entrada por vez) es EXACTAMENTE lo que el cobro consume (por vez × cantidad del extra), para que
- * el cobro nunca encuentre «sin cubrir» lo que el vale apartó.
+ * −0.013 y la del lote/existencia restaba 0.012 (1.000 − 0.0125 = 0.9875 → 0.988). Ahora la SUMA del renglón por insumo sale con
+ * `paraElAlmacen` al apartar y al cobrar (la misma regla), así lo apartado es EXACTAMENTE lo que el cobro consume, también con el
+ * extra repetido (N filas de 1 o una de N) y con un vale emitido ANTES de este cambio (Postgres ya guardaba esa suma redondeada:
+ * Codex r1 #1).
  */
 import { Prisma } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
@@ -76,8 +77,12 @@ describe('Vale por área · lo que APARTA un extra al emitir', () => {
     expect(await apartado(['mod-queso'])).toEqual({ 'rm-queso': '0.013' })
   })
 
-  it('elegido 2 veces aparta 2 × 0.013 = 0.026', async () => {
-    expect(await apartado(['mod-queso', 'mod-queso'])).toEqual({ 'rm-queso': '0.026' })
+  it('elegido 2 veces aparta la suma redondeada: 0.025 (lo mismo que ya guardaba Postgres)', async () => {
+    expect(await apartado(['mod-queso', 'mod-queso'])).toEqual({ 'rm-queso': '0.025' })
+  })
+
+  it('elegido 3 veces aparta 0.0375 → 0.038', async () => {
+    expect(await apartado(['mod-queso', 'mod-queso', 'mod-queso'])).toEqual({ 'rm-queso': '0.038' })
   })
 
   it('extra ligado a un platillo por receta: 2 veces aparta 2 × 0.013 = 0.026 de chile', async () => {
@@ -145,8 +150,8 @@ describe('Vale por área · lo que CONSUME un extra al cobrar (finalizeAreaTicke
     }) as any)
   })
 
-  /** Un renglón de vale con UN extra elegido `veces` veces (un OrderItemModifier con quantity = veces). */
-  const renglon = (modifier: any, veces: number, areaTicketLineId: string | null = null) =>
+  /** Un renglón de vale con UN extra en varias filas (`filas` = la cantidad de cada OrderItemModifier). */
+  const renglonFilas = (modifier: any, filas: number[], areaTicketLineId: string | null = null) =>
     prismaMock.orderItem.findMany.mockResolvedValue([
       {
         id: 'item-1',
@@ -155,9 +160,12 @@ describe('Vale por área · lo que CONSUME un extra al cobrar (finalizeAreaTicke
         quantity: 1,
         weightQuantity: null,
         product: paquete,
-        modifiers: [{ quantity: veces, modifier }],
+        modifiers: filas.map(veces => ({ quantity: veces, modifier })),
       },
     ] as any)
+  /** Una sola fila con quantity = veces. */
+  const renglon = (modifier: any, veces: number, areaTicketLineId: string | null = null) =>
+    renglonFilas(modifier, [veces], areaTicketLineId)
 
   const cobrar = () =>
     finalizeAreaTicketPaymentInTransaction(prismaMock as any, {
@@ -177,11 +185,21 @@ describe('Vale por área · lo que CONSUME un extra al cobrar (finalizeAreaTicke
     expect(existencias).toEqual([{ insumo: 'rm-queso', queda: '0.987' }])
   })
 
-  it('sin apartado: el extra con cantidad 2 mueve 2 × 0.013 = 0.026', async () => {
+  it('sin apartado: el extra con cantidad 2 mueve 0.025 y el lote baja 0.025', async () => {
     renglon(quesoExtra, 2)
     await cobrar()
-    expect(movimientos).toEqual([{ insumo: 'rm-queso', cantidad: '0.026' }])
-    expect(lotes).toEqual([{ lote: 'b1', queda: '0.974' }])
+    expect(movimientos).toEqual([{ insumo: 'rm-queso', cantidad: '0.025' }])
+    expect(lotes).toEqual([{ lote: 'b1', queda: '0.975' }])
+  })
+
+  it('sin apartado: 3 filas de 1 vez mueven 0.038 (la suma redondeada), igual que una fila de 3', async () => {
+    renglonFilas(quesoExtra, [1, 1, 1])
+    await cobrar()
+    expect(movimientos).toEqual([{ insumo: 'rm-queso', cantidad: '0.038' }])
+    movimientos = []
+    renglon(quesoExtra, 3)
+    await cobrar()
+    expect(movimientos).toEqual([{ insumo: 'rm-queso', cantidad: '0.038' }])
   })
 
   it('sin apartado: el extra ligado a un platillo con cantidad 2 mueve 2 × 0.013 = 0.026 de chile', async () => {
@@ -190,31 +208,59 @@ describe('Vale por área · lo que CONSUME un extra al cobrar (finalizeAreaTicke
     expect(movimientos).toEqual([{ insumo: 'rm-chile', cantidad: '0.026' }])
   })
 
+  describe('vale emitido ANTES de este cambio (Codex r1 #1)', () => {
+    // Antes se apartaba la suma cruda y Postgres la guardaba a 3 decimales: 2 × 0.0125 = 0.025 y 3 × 0.0125 = 0.0375 → 0.038. El cobro de
+    // ahora tiene que encontrarlo cubierto: sin milésima de más y sin el 409 del freno al armar.
+    for (const [veces, guardado] of [
+      [1, '0.013'],
+      [2, '0.025'],
+      [3, '0.038'],
+    ] as const) {
+      it(`extra de insumo ${veces} vez/veces, guardado ${guardado}: cubierto, sin movimiento suelto`, async () => {
+        cubierto = [
+          {
+            areaTicketLineId: 'line-1',
+            inventoryKind: 'RAW_MATERIAL',
+            inventoryId: 'rm-queso',
+            quantityBaseUnits: new Prisma.Decimal(guardado),
+          },
+        ]
+        renglonFilas(quesoExtra, Array(veces).fill(1), 'line-1')
+        await cobrar()
+        expect(movimientos).toEqual([])
+      })
+    }
+  })
+
   describe('apartado == consumido con el extra 2 veces o más', () => {
     for (const [nombre, modifier, insumo] of [
       ['insumo', quesoExtra, 'rm-queso'],
       ['ligado a platillo', salsaLigada, 'rm-chile'],
     ] as const) {
       for (const veces of [2, 3]) {
-        it(`${nombre}, ${veces} veces: lo apartado cubre TODO (sin movimiento suelto) y ni una milésima de más`, async () => {
-          const apartadoAlEmitir = await apartado(Array(veces).fill(modifier.id))
-          const cantidad = new Prisma.Decimal(apartadoAlEmitir[insumo])
+        for (const forma of ['filas de 1', 'una fila']) {
+          it(`${nombre}, ${veces} veces (${forma}): lo apartado cubre TODO (sin movimiento suelto) y ni una milésima de más`, async () => {
+            const apartadoAlEmitir = await apartado(Array(veces).fill(modifier.id))
+            const cantidad = new Prisma.Decimal(apartadoAlEmitir[insumo])
+            const armar = () =>
+              forma === 'una fila' ? renglon(modifier, veces, 'line-1') : renglonFilas(modifier, Array(veces).fill(1), 'line-1')
 
-          // 1) Cubierto con lo apartado: el cobro no consume nada fuera del apartado.
-          cubierto = [{ areaTicketLineId: 'line-1', inventoryKind: 'RAW_MATERIAL', inventoryId: insumo, quantityBaseUnits: cantidad }]
-          renglon(modifier, veces, 'line-1')
-          await cobrar()
-          expect(movimientos).toEqual([])
+            // 1) Cubierto con lo apartado: el cobro no consume nada fuera del apartado.
+            cubierto = [{ areaTicketLineId: 'line-1', inventoryKind: 'RAW_MATERIAL', inventoryId: insumo, quantityBaseUnits: cantidad }]
+            armar()
+            await cobrar()
+            expect(movimientos).toEqual([])
 
-          // 2) Con una milésima menos apartada, falta exactamente esa milésima: lo consumido es IGUAL a lo apartado, no menos.
-          movimientos = []
-          cubierto = [
-            { areaTicketLineId: 'line-1', inventoryKind: 'RAW_MATERIAL', inventoryId: insumo, quantityBaseUnits: cantidad.sub('0.001') },
-          ]
-          renglon(modifier, veces, 'line-1')
-          await cobrar()
-          expect(movimientos).toEqual([{ insumo, cantidad: '0.001' }])
-        })
+            // 2) Con una milésima menos apartada, falta exactamente esa milésima: lo consumido es IGUAL a lo apartado, no menos.
+            movimientos = []
+            cubierto = [
+              { areaTicketLineId: 'line-1', inventoryKind: 'RAW_MATERIAL', inventoryId: insumo, quantityBaseUnits: cantidad.sub('0.001') },
+            ]
+            armar()
+            await cobrar()
+            expect(movimientos).toEqual([{ insumo, cantidad: '0.001' }])
+          })
+        }
       }
     }
   })

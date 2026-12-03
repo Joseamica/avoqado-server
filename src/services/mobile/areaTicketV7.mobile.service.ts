@@ -783,15 +783,6 @@ function linkedProductTargets(
   return []
 }
 
-/**
- * Lo que UNA vez elegida de un extra de insumo saca del almacén en un renglón, a los 3 decimales de la existencia (`paraElAlmacen`).
- * Apartar (una entrada por vez) y consumir (× la cantidad del extra) usan ESTA función: así lo apartado y lo consumido son iguales
- * (pizarrón hz:7dc9092c:D4).
- */
-function porVezAlAlmacen(porPieza: Prisma.Decimal, piezasDelRenglon: Prisma.Decimal): Prisma.Decimal {
-  return paraElAlmacen(porPieza.mul(piezasDelRenglon))
-}
-
 /** Exportada sólo para sus pruebas (encargo 27771e): qué inventario aparta cada renglón al emitir el vale. */
 export async function buildReservationSpecs(
   venueId: string,
@@ -890,10 +881,8 @@ export async function buildReservationSpecs(
         lineIndex,
         inventoryKind: AreaTicketInventoryTarget.RAW_MATERIAL,
         inventoryId: modifier.rawMaterial.id,
-        // A 3 decimales POR VEZ elegida (hz:7dc9092c:D4): el cobro consume `porVezAlAlmacen` × cantidad del extra, y los dos tienen que
-        // dar lo mismo o el cobro no encuentra cubierto lo que se apartó (y un 0.0125 sin redondear dejaba −0.013 en el movimiento y −0.012
-        // en el lote).
-        quantityBaseUnits: porVezAlAlmacen(normalized, effectiveQuantity),
+        // Sin redondear aquí: se redondea la SUMA del renglón por insumo, abajo (hz:7dc9092c:D4).
+        quantityBaseUnits: normalized.mul(effectiveQuantity),
         label: modifier.rawMaterial.name,
       })
     }
@@ -947,7 +936,11 @@ export async function buildReservationSpecs(
     if (current) current.quantityBaseUnits = current.quantityBaseUnits.add(spec.quantityBaseUnits)
     else aggregated.set(key, { ...spec })
   }
-  return [...aggregated.values()]
+  // 🔴 hz:7dc9092c:D4: lo que se aparta por renglón e insumo sale a los 3 decimales del almacén (`paraElAlmacen`). Se redondea la SUMA
+  // (no cada extra): es lo que Postgres ya guardaba en `quantityBaseUnits` (Decimal(12,3)) y lo que el cobro calcula con la MISMA regla
+  // (`buildUnreservedAreaOrderInventoryDemands`), así un vale emitido antes de este cambio sigue cubierto al cobrarse. Antes un extra de
+  // 12.5 g de un insumo en kilos dejaba 0.0125 crudo: el movimiento quedaba en −0.013 y el lote bajaba 0.012.
+  return [...aggregated.values()].map(spec => ({ ...spec, quantityBaseUnits: paraElAlmacen(spec.quantityBaseUnits) }))
 }
 
 async function lockAndValidateReservations(tx: Prisma.TransactionClient, venueId: string, specs: ReservationSpec[]): Promise<void> {
@@ -3977,8 +3970,8 @@ async function buildUnreservedAreaOrderInventoryDemands(
         orderItemId: item.id,
         inventoryKind: AreaTicketInventoryTarget.RAW_MATERIAL,
         inventoryId: modifier.rawMaterial.id,
-        // Igual que al apartar (hz:7dc9092c:D4): 3 decimales por vez, × las veces.
-        quantityBaseUnits: porVezAlAlmacen(perSelection, effectiveQuantity).mul(orderModifier.quantity),
+        // Sin redondear aquí: se redondea la suma del renglón por insumo, abajo, igual que al apartar (hz:7dc9092c:D4).
+        quantityBaseUnits: perSelection.mul(effectiveQuantity).mul(orderModifier.quantity),
         label: modifier.rawMaterial.name,
       })
     }
@@ -4013,6 +4006,10 @@ async function buildUnreservedAreaOrderInventoryDemands(
     if (current) current.quantityBaseUnits = current.quantityBaseUnits.add(demand.quantityBaseUnits)
     else byLineTarget.set(key, { ...demand })
   }
+  // 🔴 hz:7dc9092c:D4: la misma regla que al apartar (`buildReservationSpecs`): la suma del renglón por insumo, a 3 decimales. Así lo
+  // consumido es igual a lo apartado, el movimiento y el lote bajan lo mismo, y un extra elegido N veces (N filas de 1, o una de N) da
+  // igual.
+  for (const demand of byLineTarget.values()) demand.quantityBaseUnits = paraElAlmacen(demand.quantityBaseUnits)
 
   const byTarget = new Map<string, AggregatedAreaOrderInventoryDemand>()
   for (const demand of byLineTarget.values()) {
