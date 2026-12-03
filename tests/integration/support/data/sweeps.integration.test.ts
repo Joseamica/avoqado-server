@@ -885,7 +885,8 @@ const REFUSAL_PATHS: RefusalPath[] = [
     name: 'PLAN_DEPOSITS (C6)',
     text: () => SUPPORT_DATA_REFUSALS.PLAN_DEPOSITS,
     arrange: unlockWithout({ permissions: ['reports:read'] }),
-    capability: { gate: { ...fakeCapability.gate!, refusal: 'PLAN_DEPOSITS' } },
+    // el candado de su capacidad real (depositsWeek.ts): el plan del texto lo dice la vigente para ESA función
+    capability: { gate: { ...fakeCapability.gate!, featureCode: 'ADVANCED_REPORTS', refusal: 'PLAN_DEPOSITS' } },
   },
   {
     name: 'DEPOSITS_NEEDS_KYC (C6)',
@@ -907,7 +908,8 @@ const REFUSAL_PATHS: RefusalPath[] = [
     name: 'PLAN_INVOICES (C7)',
     text: () => SUPPORT_DATA_REFUSALS.PLAN_INVOICES,
     arrange: unlockWithout({ permissions: ['reports:read'] }),
-    capability: { gate: { ...fakeCapability.gate!, refusal: 'PLAN_INVOICES' } },
+    // el candado de su capacidad real (paymentInvoice.ts): con el de Reservaciones diría «Pro»
+    capability: { gate: { ...fakeCapability.gate!, featureCode: 'CFDI', refusal: 'PLAN_INVOICES' } },
   },
   // C8: el de otro día, en su `params`, sobre la capacidad de mentira
   {
