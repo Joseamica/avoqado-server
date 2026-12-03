@@ -7,6 +7,7 @@
 import { Request, Response } from 'express'
 import { Prisma } from '@prisma/client'
 import { terminalPaymentService } from '../../services/terminal-payment.service'
+import { guardarResultadoDelReverso } from '../../services/tpv/reversoDelMotor.service'
 import { logAction } from '../../services/dashboard/activity-log.service'
 import logger from '../../config/logger'
 
@@ -150,5 +151,33 @@ export const resolveNoInstrument = async (req: Request, res: Response) => {
     return res
       .status(503)
       .json({ success: false, code: 'RESOLUTION_UNAVAILABLE', message: 'No se pudo confirmar el cierre. Conserva el intento pendiente.' })
+  }
+}
+
+/**
+ * POST /api/v1/tpv/venues/:venueId/terminal-payment/attempts/:folio/reverso/resultado (S-motor-1)
+ *
+ * El reporte de la terminal de cómo terminó el reverso de una venta del motor. Todo lo decide `guardarResultadoDelReverso`; aquí sólo
+ * se pasa la identidad del token. Un 500 la terminal lo reintenta. Del folio sólo se registran sus 4 últimos.
+ */
+export const reportarResultadoDelReverso = async (req: Request, res: Response) => {
+  const { venueId, folio } = req.params
+  try {
+    const r = await guardarResultadoDelReverso({
+      venueId,
+      folio,
+      jwtVenueId: req.authContext?.venueId,
+      terminalSerial: req.authContext?.terminalSerialNumber,
+      staffId: req.authContext?.userId,
+      cuerpo: req.body,
+    })
+    return res.status(r.http).json(r.body)
+  } catch (error) {
+    logger.error('Error in reportarResultadoDelReverso', {
+      error: error instanceof Error ? error.message : 'Error desconocido',
+      venueId,
+      folio: `…${String(folio).slice(-4)}`,
+    })
+    return res.status(500).json({ message: 'No se pudo guardar el resultado del reverso' })
   }
 }

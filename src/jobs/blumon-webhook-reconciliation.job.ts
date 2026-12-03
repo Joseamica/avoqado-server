@@ -14,6 +14,7 @@ import {
 import { DATABASE_JOB_SCHEDULES } from './jobSchedules'
 import { scheduleJob } from '../observability/jobContext'
 import { retry, shouldRetryDbConnectionError } from '../utils/retry'
+import { avisarAprobadosDelMotorSinPago } from '../services/tpv/avisoDelMotor'
 
 /**
  * Blumon TPV webhook async reconciliation job
@@ -79,20 +80,34 @@ export class BlumonWebhookReconciliationJob {
     this.isRunning = true
     const startedAt = Date.now()
     try {
-      const reconciled = await this.reconcilePending()
-      const orphaned = await this.markOrphaned()
-      if (reconciled > 0 || orphaned > 0) {
-        logger.info('🪝 [Blumon recon] Pass complete', {
-          reconciled,
-          orphaned,
-          elapsedMs: Date.now() - startedAt,
+      try {
+        const reconciled = await this.reconcilePending()
+        const orphaned = await this.markOrphaned()
+        if (reconciled > 0 || orphaned > 0) {
+          logger.info('🪝 [Blumon recon] Pass complete', {
+            reconciled,
+            orphaned,
+            elapsedMs: Date.now() - startedAt,
+          })
+        }
+      } catch (err) {
+        logger.error('❌ [Blumon recon] Job pass failed', {
+          error: err instanceof Error ? err.message : err,
+          stack: err instanceof Error ? err.stack : undefined,
         })
       }
-    } catch (err) {
-      logger.error('❌ [Blumon recon] Job pass failed', {
-        error: err instanceof Error ? err.message : err,
-        stack: err instanceof Error ? err.stack : undefined,
-      })
+      // S-motor-2: aparte, para que una falla de la conciliación nunca calle un aviso de dinero (ni al revés).
+      try {
+        const aviso = await avisarAprobadosDelMotorSinPago()
+        if (aviso.avisados > 0 || aviso.corregidos > 0 || aviso.sinSucursal > 0) {
+          logger.info('🧾 [Motor] avisos al dueño de la vuelta', { ...aviso, elapsedMs: Date.now() - startedAt })
+        }
+      } catch (err) {
+        logger.error('❌ [Motor] aviso al dueño falló', {
+          error: err instanceof Error ? err.message : err,
+          stack: err instanceof Error ? err.stack : undefined,
+        })
+      }
     } finally {
       this.isRunning = false
     }
