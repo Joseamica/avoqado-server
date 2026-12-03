@@ -243,9 +243,19 @@ export function isWasteKeyCollision(error: unknown): boolean {
   )
 }
 
-async function serializable<T>(operation: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+/**
+ * Reintentos de `logWaste` ante el candado NOWAIT ocupado (D8, ronda 2): ~5 s de pausas en total (80 ms … 2.56 s) en vez de
+ * ~0.75 s. Cada intento es una transacción nueva que suelta su conexión antes de la pausa: nadie espera un candado con la
+ * conexión tomada. Sólo esta ruta; el default de `withSerializableRetry` no cambia para las demás.
+ */
+const WASTE_LOCK_RETRY = { maxRetries: 7, baseDelayMs: 80 }
+
+async function serializable<T>(
+  operation: (tx: Prisma.TransactionClient) => Promise<T>,
+  retry?: { maxRetries: number; baseDelayMs: number },
+): Promise<T> {
   try {
-    return await withSerializableRetry(operation)
+    return await withSerializableRetry(operation, retry)
   } catch (error) {
     if (error instanceof ConflictError && !error.code) {
       throw new ConflictError('Hubo un conflicto de inventario. Reintenta con el mismo folio.', 'WASTE_RETRYABLE_CONFLICT')
@@ -461,11 +471,6 @@ export async function logWaste<T>(
   let outcome: { summary: WasteSummary; result: WasteSummary | T; applied: boolean }
   try {
     outcome = await serializable(async tx => {
-      // El folio decide antes que el artículo (D8): la segunda petición con el MISMO folio espera aquí a la
-      // que ya lo está aplicando y después recupera su resultado. Sin esto competía por el candado NOWAIT del
-      // producto, cuyos reintentos (~0.75 s) son para OTRA escritura, y con la base lenta contestaba 409.
-      // Es el primer candado de la transacción y quien espera no retiene nada: no cierra ninguna espera circular.
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`avoqado:waste-key:v1:${venueId}:${payload.idempotencyKey}`}, 0))::text`
       const recovered = await recoverByKey(venueId, payload.idempotencyKey, actorStaffId, payload.payloadHash, tx)
       if (recovered) return { summary: recovered, result: await respond(tx, recovered), applied: false }
 
@@ -667,9 +672,12 @@ export async function logWaste<T>(
       await audit(tx, report, 'INVENTORY_WASTE_LOGGED', { itemName: raw?.name ?? product?.name ?? null })
       const summary = wasteSummary(report)
       return { summary, result: await respond(tx, summary), applied: true }
-    })
+    }, WASTE_LOCK_RETRY)
   } catch (error) {
-    if (!isWasteKeyCollision(error)) throw error
+    // P2002: la gemela ganó el índice. WASTE_RETRYABLE_CONFLICT: se agotaron los intentos, y la gemela con el mismo
+    // folio pudo confirmar justo entonces (D8). En los dos casos se lee lo que quedó antes de contestar.
+    const retryable = error instanceof ConflictError && error.code === 'WASTE_RETRYABLE_CONFLICT'
+    if (!retryable && !isWasteKeyCollision(error)) throw error
 
     // La transacción que perdió ya terminó: no se consulta con su cliente abortado. La respuesta se
     // arma en una transacción propia (el ganador ya confirmó: aquí no hay efectos que proteger).

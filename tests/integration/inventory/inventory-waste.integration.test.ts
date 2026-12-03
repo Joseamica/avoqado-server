@@ -10,6 +10,7 @@ import { deductInventoryForProduct } from '@/services/dashboard/productInventory
 import { confirmStockCount } from '@/services/mobile/inventory.mobile.service'
 import { create as createFromPos } from '@/controllers/mobile/inventoryWaste.mobile.controller'
 import { adaptDashboardWaste } from '@/services/shared/dashboardWasteAdapter'
+import { isRetryableDbError, REINTENTO_SERIALIZABLE } from '@/utils/serializableRetry'
 import {
   getWasteAccess,
   grantedPermissionsBeforeActivation,
@@ -295,6 +296,69 @@ test('🔴 D8: con el mismo folio, la segunda espera a la primera aunque ésta t
   expect(await productStock(item.id)).toBe('6')
   expect(await prisma.inventoryWasteReport.count({ where: { venueId } })).toBe(1)
   expect(await prisma.inventoryMovement.count({ where: { wasteReportId: first.reportId } })).toBe(1)
+})
+
+test('🔴 D8: si la gemela confirma justo cuando se agotan los intentos, la lectura final devuelve su resultado y no el 409', async () => {
+  const item = await product(10)
+  const input = request('PRODUCT', item.id, 4)
+  const ejecutarTx = prisma.$transaction.bind(prisma) as unknown as <T>(
+    fn: (tx: Prisma.TransactionClient) => Promise<T>,
+    options?: { maxWait?: number; timeout?: number; isolationLevel?: Prisma.TransactionIsolationLevel },
+  ) => Promise<T>
+  let avisar: () => void = () => undefined
+  const dentro = new Promise<void>(resolve => {
+    avisar = resolve
+  })
+  let soltar: () => void = () => undefined
+  const liberacion = new Promise<void>(resolve => {
+    soltar = resolve
+  })
+  // La primera lectura es la de quien aplicó (A): se detiene ahí, dentro de su transacción y con el candado del producto.
+  let primeraLectura = true
+  const read = async (_tx: Prisma.TransactionClient, summary: WasteSummary) => {
+    if (primeraLectura) {
+      primeraLectura = false
+      avisar()
+      await liberacion
+    }
+    return summary
+  }
+
+  const a = logWaste(venueId, staffId, input, read)
+  const intentos = 3
+  let llamadas = 0
+  let motivoDelUltimo: unknown
+  const transactions = jest.spyOn(prisma, '$transaction')
+  try {
+    await Promise.race([dentro, a.then(() => Promise.reject(new Error('A terminó sin detenerse en su lectura.')))])
+    REINTENTO_SERIALIZABLE.intentos = intentos
+    // El último intento de B choca con el candado de A; A confirma ANTES de que B se rinda.
+    transactions.mockImplementation(((fn: (tx: Prisma.TransactionClient) => Promise<unknown>, options?: object) => {
+      llamadas += 1
+      const intento = ejecutarTx(fn, options)
+      if (llamadas !== intentos) return intento
+      return intento.catch(async error => {
+        motivoDelUltimo = error
+        soltar()
+        await a
+        throw error
+      })
+    }) as never)
+
+    const second = await logWaste(venueId, staffId, input, read)
+    expect(second).toEqual(await a)
+  } finally {
+    transactions.mockRestore()
+    REINTENTO_SERIALIZABLE.intentos = null
+    soltar()
+    await a.catch(() => undefined)
+  }
+
+  // El último intento sí se rindió por el candado (no por otra cosa) y la respuesta salió de la lectura final.
+  expect(isRetryableDbError(motivoDelUltimo)).toBe(true)
+  expect(llamadas).toBe(intentos + 1)
+  expect(await productStock(item.id)).toBe('6')
+  expect(await prisma.inventoryWasteReport.count({ where: { venueId } })).toBe(1)
 })
 
 test('otro payload y otro autor no recuperan el folio', async () => {
