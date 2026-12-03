@@ -127,8 +127,8 @@ export class ProviderUnavailableError extends AppError {
 
 // Consider re-adding other specific error classes if they were used elsewhere and are now missing:
 export class AuthenticationError extends AppError {
-  constructor(message: string = 'No autenticado') {
-    super(message, 401)
+  constructor(message: string = 'No autenticado', code?: string) {
+    super(message, 401, true, code)
   }
 }
 

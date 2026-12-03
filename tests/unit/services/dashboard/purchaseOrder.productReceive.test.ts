@@ -257,6 +257,21 @@ describe('recepción de mercancía de reventa', () => {
       expect(deltaAplicado().toNumber()).toBe(-2)
       expect(mockedPrisma.inventoryMovement.create.mock.calls[0][0].data.type).toBe(MovementType.ADJUSTMENT)
     })
+
+    it('🔴 una reversión rechazada (ya se vendió) no deja «recibido» en la bitácora (Codex D14 r7 #1)', async () => {
+      // Llegaron 5, se vendieron 3: marcarlo DAÑADO querría sacar 5 de 2 y el servidor lo rechaza con 409. El asiento
+      // salía antes de esa revisión y el DUEÑO veía en «Registro de actividad» un cambio que nunca se hizo.
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(makeProductItem({ quantityReceived: new Decimal(5) }))
+      mockedPrisma.inventoryMovement.findMany.mockResolvedValue([movimiento(0, 5)])
+      mockedPrisma.inventory.findFirst.mockResolvedValue({ id: INVENTORY_ID, currentStock: new Decimal(2) })
+
+      await expect(
+        updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, { receiveStatus: PurchaseOrderItemStatus.DAMAGED } as any),
+      ).rejects.toThrow(/ya se vendió/)
+
+      expect(mockedPrisma.inventory.update).not.toHaveBeenCalled()
+      expect(logAction).not.toHaveBeenCalled()
+    })
   })
 
   describe('guardas', () => {

@@ -114,7 +114,7 @@ describe('screenUnlock', () => {
     expect(r).toHaveProperty('accessToken')
     expect(r).toHaveProperty('refreshToken')
     expect(r.user.id).toBe(OTRA)
-    expect(revokeSessionMock).toHaveBeenCalledWith(SESION, expect.stringContaining('switch'))
+    expect(revokeSessionMock).toHaveBeenCalledWith(SESION, expect.stringContaining('switch'), expect.anything())
     // 🔴 La búsqueda del relevo EXCLUYE a la titular.
     expect(mockPrisma.staffVenue.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({ where: expect.objectContaining({ staffId: { not: TITULAR } }) }),
@@ -151,7 +151,13 @@ describe('screenUnlock', () => {
     mockPrisma.session.findUnique.mockResolvedValueOnce({ id: SESION, venueId: VENUE, deviceId: null, revokedAt: null })
     await expect(destapar('1111', true)).rejects.toMatchObject({ statusCode: 403, code: 'SESSION_WITHOUT_DEVICE' })
     // Una sesión de PIN es de su sucursal; la de contraseña puede cambiarse de sucursal (develop, 30-nov) y ésa sí pasa.
-    mockPrisma.session.findUnique.mockResolvedValueOnce({ id: SESION, venueId: 'otro', deviceId: APARATO, revokedAt: null, authMethod: 'PIN' })
+    mockPrisma.session.findUnique.mockResolvedValueOnce({
+      id: SESION,
+      venueId: 'otro',
+      deviceId: APARATO,
+      revokedAt: null,
+      authMethod: 'PIN',
+    })
     await expect(destapar('1111', true)).rejects.toMatchObject({ statusCode: 401 })
   })
 })

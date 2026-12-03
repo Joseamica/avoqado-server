@@ -94,6 +94,11 @@ export interface FuncionesDeLaVistaPrevia {
   destacadasQueSeMueven: { giro: GiroDestacado; code: string; de: PlanTier | null; a: PlanTier | null }[]
   /** Ruling de 12a: lo que entra a Gratis y ya trae el Plan Básico en venta (a un Gratis ya no se le podría vender el Básico). */
   basicoDejaDeVenderse?: { codes: string[] }
+  /**
+   * Codex r1 de las viñetas del alta: campañas ACTIVE con viñetas propias cuyo plan pierde funciones. Venden el plan vivo (no
+   * frenan), pero sus viñetas son texto libre y pueden seguir prometiendo lo que sale: se avisa para que las revisen.
+   */
+  campanasConVinetasPropias?: { id: string; code: string; name: string; planTier: PlanPagado; pierde: string[] }[]
 }
 
 /** Una función que el editor puede mover entre planes (Task 13). */
@@ -400,13 +405,32 @@ async function funcionesDeLaVistaPrevia(
     ),
   )
   const basico = await basicoQueDejaDeVenderse(porPlan.find(c => c.plan === 'FREE')?.gana ?? [])
+  const conVinetas = await campanasConVinetasPropias(porPlan)
   return {
     porPlan,
     ...(await impactoEnLosNegocios(porPlan, despues)),
     sinPlan: CODIGOS_EDITABLES.filter(code => planMinimoDe(antes, code) !== null && planMinimoDe(despues, code) === null),
     destacadasQueSeMueven,
     ...(basico ? { basicoDejaDeVenderse: basico } : {}),
+    ...(conVinetas.length ? { campanasConVinetasPropias: conVinetas } : {}),
   }
+}
+
+/** Las LaunchCampaign ACTIVE de un plan que pierde funciones y que escriben sus propias viñetas (las vacías usan las de Avoqado). */
+async function campanasConVinetasPropias(porPlan: CambioDelPlan[]) {
+  const pierde = new Map(
+    porPlan.filter(c => (PLANES as readonly string[]).includes(c.plan) && c.pierde.length).map(c => [c.plan as PlanPagado, c.pierde]),
+  )
+  if (!pierde.size) return []
+  const filas = await prisma.launchCampaign.findMany({
+    where: { status: 'ACTIVE', planTier: { in: [...pierde.keys()] } },
+    select: { id: true, code: true, name: true, planTier: true, bullets: true },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    take: TOPE_DE_CAMPANAS,
+  })
+  return filas
+    .filter(f => f.bullets.length)
+    .map(f => ({ id: f.id, code: f.code, name: f.name, planTier: f.planTier as PlanPagado, pierde: pierde.get(f.planTier as PlanPagado)! }))
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

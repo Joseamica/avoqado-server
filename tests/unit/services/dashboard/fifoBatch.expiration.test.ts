@@ -20,18 +20,10 @@ import { BatchStatus, RawMaterialMovementType } from '@prisma/client'
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {
-    stockBatch: {
-      findFirst: jest.fn(),
-      findUnique: jest.fn(),
-      findUniqueOrThrow: jest.fn(),
-      findMany: jest.fn(),
-      update: jest.fn(),
-      updateMany: jest.fn(),
-    },
+    stockBatch: { findFirst: jest.fn(), findUnique: jest.fn(), findMany: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
     rawMaterial: { findUnique: jest.fn(), findFirst: jest.fn(), update: jest.fn() },
     rawMaterialMovement: { create: jest.fn() },
     $transaction: jest.fn(),
-    $queryRaw: jest.fn(),
   },
 }))
 
@@ -69,7 +61,8 @@ function wireTransaction() {
       stockBatch: mockedPrisma.stockBatch,
       rawMaterial: mockedPrisma.rawMaterial,
       rawMaterialMovement: mockedPrisma.rawMaterialMovement,
-      $queryRaw: (mockedPrisma as any).$queryRaw,
+      // Saldo del insumo bajo candado (`leerSaldoConCandado`, D14): el mismo 1000 del insumo de la prueba.
+      $queryRaw: jest.fn(async () => [{ currentStock: new Decimal(1000) }]),
     }
     return cb(tx)
   })
@@ -93,7 +86,7 @@ describe('markExpiredBatches — el stock caducado sale del inventario', () => {
   it('marca EXPIRED, descuenta currentStock por el remanente y crea movimiento SPOILAGE negativo', async () => {
     const batch = makeBatch()
     mockedPrisma.stockBatch.findMany.mockResolvedValue([batch])
-    mockedPrisma.stockBatch.findUnique.mockResolvedValue({ remainingQuantity: batch.remainingQuantity })
+    mockedPrisma.stockBatch.findUnique.mockResolvedValue({ remainingQuantity: batch.remainingQuantity, status: batch.status })
 
     const count = await markExpiredBatches(VENUE_ID)
 
@@ -128,15 +121,13 @@ describe('quarantineBatch — cuarentenar saca el remanente del inventario', () 
   it('marca QUARANTINED, descuenta currentStock y crea movimiento SPOILAGE con la cantidad real', async () => {
     const batch = makeBatch({ remainingQuantity: new Decimal(200) })
     mockedPrisma.stockBatch.findFirst.mockResolvedValue(batch)
-    // Lo que devuelve el `SELECT … FOR UPDATE` del lote dentro de la transacción (hz:a66e7173:D1).
-    ;(mockedPrisma as any).$queryRaw.mockResolvedValue([{ remainingQuantity: batch.remainingQuantity, status: BatchStatus.ACTIVE }])
-    mockedPrisma.rawMaterial.update.mockResolvedValue({ currentStock: new Decimal(800) })
+    mockedPrisma.stockBatch.findUnique.mockResolvedValue({ remainingQuantity: batch.remainingQuantity, status: batch.status })
 
     await quarantineBatch(VENUE_ID, BATCH_ID, 'Producto dañado')
 
-    // currentStock: 1000 − 200 = 800, como decremento en la base (no valor absoluto)
+    // currentStock: 1000 − 200 = 800
     const stockArg = mockedPrisma.rawMaterial.update.mock.calls[0][0].data.currentStock
-    expect(new Decimal(stockArg.decrement).toNumber()).toBe(200)
+    expect(new Decimal(stockArg).toNumber()).toBe(800)
 
     const movement = mockedPrisma.rawMaterialMovement.create.mock.calls[0][0].data
     expect(movement.type).toBe(RawMaterialMovementType.SPOILAGE)
@@ -147,7 +138,7 @@ describe('quarantineBatch — cuarentenar saca el remanente del inventario', () 
   it('cuarentenar un lote ya agotado (remaining 0) no genera movimiento ni cambia stock', async () => {
     const batch = makeBatch({ remainingQuantity: new Decimal(0), status: BatchStatus.DEPLETED })
     mockedPrisma.stockBatch.findFirst.mockResolvedValue(batch)
-    ;(mockedPrisma as any).$queryRaw.mockResolvedValue([{ remainingQuantity: new Decimal(0), status: BatchStatus.DEPLETED }])
+    mockedPrisma.stockBatch.findUnique.mockResolvedValue({ remainingQuantity: new Decimal(0), status: BatchStatus.DEPLETED })
 
     await quarantineBatch(VENUE_ID, BATCH_ID, 'Inspección')
 

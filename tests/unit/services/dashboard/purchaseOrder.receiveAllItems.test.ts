@@ -25,6 +25,7 @@ jest.mock('@/utils/prismaClient', () => ({
     stockBatch: { findFirst: jest.fn(), create: jest.fn(), update: jest.fn() },
     rawMaterialMovement: { create: jest.fn() },
     $transaction: jest.fn(),
+    $queryRaw: jest.fn(),
   },
 }))
 
@@ -81,6 +82,7 @@ function wireTransaction() {
       rawMaterial: mockedPrisma.rawMaterial,
       stockBatch: mockedPrisma.stockBatch,
       rawMaterialMovement: mockedPrisma.rawMaterialMovement,
+      $queryRaw: mockedPrisma.$queryRaw,
     }
     return cb(tx)
   })
@@ -99,6 +101,8 @@ beforeEach(() => {
   mockedPrisma.stockBatch.create.mockImplementation(async ({ data }: any) => ({ id: 'batch-new', ...data }))
   // El RM existe tanto para el path viejo (createStockBatch global) como el nuevo
   mockedPrisma.rawMaterial.findFirst.mockResolvedValue(makeItem().rawMaterial)
+  // El candado del insumo al recibir (D14, `leerSaldoConCandado`) lee el mismo saldo de 1000 g.
+  mockedPrisma.$queryRaw.mockResolvedValue([{ currentStock: makeItem().rawMaterial.currentStock }])
 })
 
 describe('receiveAllItems — invariante FIFO (currentStock === Σ lotes ACTIVE)', () => {

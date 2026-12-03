@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-02T19:10:44.063Z",
-  "approvedHash": "24495b6998ee874c6b51ae9dd9e73f8541848b4c33eb1d33a0e2e7d3796335fe",
+  "approvedAt": "2026-12-03T12:26:43.974Z",
+  "approvedHash": "488b07e79e91b0dfc4fe445300a22ceb2e11c371bfd9cf373d8154689ed492d4",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -141,7 +141,7 @@
       "gateKind": "FEATURE"
     },
     "android/inventario/contar-existencia": {
-      "sha256": "12d4f7bc2e3d8d4698d399c2f8fb12ba960396db1f51c0cdfd531ecb5c8b0a3f",
+      "sha256": "eb8da01351686d1b0a858cdfcd5ae98542326dfa72f2f86166ff6e466e27abd5",
       "requiredPermissions": [
         "inventory:read",
         "inventory:create",
@@ -266,7 +266,7 @@
       "requiredPermissions": []
     },
     "android/personal/cambiar-de-usuario": {
-      "sha256": "18f31fab17d3f205b28b5bd573f945a981149b10515fba7d7eb07210bbce272e",
+      "sha256": "0100732f1fea7288d302484ce5e30da1da04d4e3258454227060ce6aa712f2c7",
       "requiredPermissions": []
     },
     "android/personal/checar-en-el-kiosco": {
@@ -576,7 +576,7 @@
       ]
     },
     "dashboard/configuracion/conectar-avoqado-con-claude-o-chatgpt": {
-      "sha256": "b3227e52b793fd8c4e153f49096790ba5fd6e2090f8c301c4766dac7c573630b",
+      "sha256": "ceeaa56c80879b439be089e536ccdebbe4856a2836acd378556f67a8b5b79ef6",
       "requiredPermissions": []
     },
     "dashboard/configuracion/configurar-datos-local": {
@@ -705,7 +705,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/crear-orden-de-compra": {
-      "sha256": "4cda0664f5c030cde9561829a591d9b8a1a16f8ef92e32b0aece6ff23e185143",
+      "sha256": "9c24e75fad267f54f2dfa053b72dfc4d2638f46dff3ab8ffbd1a92248d05fb51",
       "requiredPermissions": [
         "inventory:read",
         "inventory:create"
@@ -740,7 +740,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/por-que-una-receta-no-descuenta": {
-      "sha256": "2bbfc9e419824e116160b1ca948b466433b9897ab6ef23e67e7e43a5f084f109",
+      "sha256": "64e7dd3cadbff0d37b98947816d593101ff97ef37c856f9e5c2bfdb19c757dc9",
       "requiredPermissions": [
         "menu:read"
       ],
@@ -757,7 +757,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/ver-existencias-y-movimientos": {
-      "sha256": "3f6aed75a931a85fbd98ed32e02c92314791e93dca7b14659e02601851daf732",
+      "sha256": "d66429b6bd352f7c007e77191636a6e28129bd83df138b93137704de58239651",
       "requiredPermissions": [
         "inventory:read"
       ],
@@ -788,13 +788,13 @@
       ]
     },
     "dashboard/menu/configurar-menu-avanzado": {
-      "sha256": "0b3da72f5359934c70f377eb1e8bf810602966cdd8f74571bae6d1ecaf026efd",
+      "sha256": "431c22b7af03fec5b212dd5257c015f05858b1ca4d93b1c06e5dd227ee20b101",
       "requiredPermissions": [
         "menu:update"
       ]
     },
     "dashboard/menu/crear-o-editar-categoria": {
-      "sha256": "dcbaf90e2eafcec650e13dde1a5f5d0ec19071d4726a97c94a5dc67d65f73732",
+      "sha256": "b676444bb61db5a051a7b389390cb2b0c54d9fbe9cc97e47a2ec2bb291107936",
       "requiredPermissions": [
         "menu:read"
       ]
@@ -903,7 +903,7 @@
       ]
     },
     "dashboard/reportes/comparar-inicio-y-resumen-de-ventas": {
-      "sha256": "9766a98c3a5632dabc059f71d8947d4a9e09c2f830ad7eabed3112cbd99cb7fe",
+      "sha256": "5a88bcf678dbf6f29a80dd2f9f0afb4d66acc236b4d693d8ab4b5245e36f8e0f",
       "requiredPermissions": [
         "home:read",
         "analytics:read",
@@ -919,19 +919,27 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reportes/revisar-reportes-avanzados": {
-      "sha256": "acc6a3f582feb20c82f286bade4343e2a3a099373976fc1ea8ce782bad192f8a",
+      "sha256": "eac2484143bc000de1ee5949f2457298339dc847b9d4cfdc6185b2fc932657e1",
       "requiredPermissions": [
         "reports:read"
       ]
     },
     "dashboard/reportes/revisar-reportes-ventas": {
-      "sha256": "06697070c5cb87b73f4dbb6a3dfb9f109a81533662111e3e1349e094ae3604d9",
+      "sha256": "6b0a3aa710fa03a02eb64b8d51f019aa60dd8768daddaf7a56edcab6040aea5f",
       "requiredPermissions": [
         "reports:read"
       ]
     },
+    "dashboard/reportes/ventas-por-hora-laboral": {
+      "sha256": "0b6005991cce9b913860903200cbdfd1b290b979f69dcdbbf30332cb44b95c75",
+      "requiredPermissions": [
+        "home:read",
+        "analytics:read",
+        "attendance:read"
+      ]
+    },
     "dashboard/reportes/ver-analitica": {
-      "sha256": "321a348cf5c0232655897b34186ad71300e6dcbf7d6e7da16f3037e7a67391c3",
+      "sha256": "553e9ecedee6c81f4af88790590a1904edcc37db705cc24dd073f47ca3820a4d",
       "requiredPermissions": [
         "reports:read"
       ]
@@ -1073,7 +1081,7 @@
       ]
     },
     "dashboard/ventas/gestionar-cobros-avanzados": {
-      "sha256": "e48ef5866353a37f7da007541dee043af256d553c8713af38fc335cbf656da36",
+      "sha256": "518d088bbb83de7b4734524fea35b1354c963072571d9fde5ead0b5682e2e0a4",
       "requiredPermissions": [
         "payments:routing-read"
       ]
@@ -1123,7 +1131,7 @@
       ]
     },
     "dashboard/ventas/ver-pedidos": {
-      "sha256": "3676c14a43acb1ddc91fcba04cc133646bc0e1d8f8e3af4a901773ac33ac22d4",
+      "sha256": "0d8eda55273020d5affaadc18e7ce9e2d2b5fdb433f85dbbce3632931cb46859",
       "requiredPermissions": [
         "orders:read"
       ]
@@ -1487,7 +1495,7 @@
       "gateKind": "FEATURE"
     },
     "windows/inventario/contar-existencia": {
-      "sha256": "e8a0514755e479403b6a0e541424d6fd9f0a66183aa5491aaa323b55ad0e15b7",
+      "sha256": "89a7ea85798f75aa28d6d4c42ed6391ea39f0ca088842a3b73139403f5359587",
       "requiredPermissions": [
         "inventory:read",
         "inventory:create",
@@ -1617,7 +1625,7 @@
       "requiredPermissions": []
     },
     "windows/personal/cambiar-de-usuario": {
-      "sha256": "9c70bad55e5bc23ce8902625c09d6edf7222c870211d7b54c5385791e33c177e",
+      "sha256": "0b59adffc46e42843d957635a833d53287752525637849439ac5c807ef30a634",
       "requiredPermissions": []
     },
     "windows/personal/checar-en-el-kiosco": {

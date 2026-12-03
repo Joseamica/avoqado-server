@@ -1,6 +1,6 @@
 ---
 title: Ver pedidos
-description: Consulta pedidos, productos, estados y detalle operativo.
+description: Consulta pedidos, productos, estados, cancelaciones, productos anulados y detalle operativo.
 product: dashboard
 category: ventas
 featureCode: AVOQADO_ORDERS
@@ -12,13 +12,18 @@ roles:
   - MANAGER
   - CASHIER
   - WAITER
-lastVerified: 2026-05-20
+lastVerified: 2026-12-03
 sourceRepo: avoqado-web-dashboard
 popular: true
 keywords:
   - pedidos
+  - dónde veo las cancelaciones
+  - cancelaciones
+  - cancelaciones del día
+  - productos anulados
+  - cuentas canceladas
+  - anulaciones
   - detalle de un pedido
-  - buscar un pedido
   - falta un pedido
   - el total no coincide con el pago
   - pedido sin pago
@@ -38,6 +43,19 @@ Antes de revisar pedidos, confirma sucursal y periodo. Si el local usa varias fu
 4. Abre un pedido para revisar productos, modificadores, descuentos, propina y total.
 5. Si el pedido tiene pago asociado, compara monto y estado con **Ventas > Transacciones**.
 6. Usa el detalle para resolver dudas de operación antes de revisar reportes.
+
+## Ver lo cancelado y lo anulado
+
+- **Cuentas canceladas:** en **Ventas > Pedidos**, elige el rango de fechas y toca la pestaña **Cancelados**, arriba de la lista (junto a **Todos**, **Activos** y **Completados**).
+- **Cuentas con productos anulados:** en **Ventas > Pedidos**, elige el rango de fechas, toca el filtro **Con productos anulados**, marca la casilla **Con productos anulados** y toca **Aplicar**. La lista enseña las cuentas donde se anuló algún producto con **Anular producto**, también las mesas que siguen abiertas. Las cuentas canceladas no entran aquí: están en la pestaña **Cancelados**, y en esa pestaña este filtro no aparece.
+- **Qué producto se anuló, por qué y quién:** abre la cuenta (en la pestaña donde esté) y baja a **Actividad**: ahí aparece cada anulación con su motivo y quién la hizo, y con el nombre del producto cuando quedó registrado al anularlo. Si esa anulación no guardó el nombre (pasa con algunas anulaciones antiguas), sólo verás **Producto anulado** con los datos que sí se guardaron, como el motivo y quién la hizo.
+- **Los dos números juntos:** en **Reportes > Resumen de ventas** hay un renglón **Cancelaciones** que dice cuántas cuentas se cancelaron y cuántas tienen productos anulados. Cada número abre esta pantalla con las mismas fechas; un número en 0 no se puede tocar. Cómo funciona ese renglón está en la guía de **Revisar reportes de ventas**.
+- **Devoluciones de dinero:** abre la cuenta y revisa **Pagos** y **Actividad**: ahí sale cada reembolso. Para verlas todas juntas por periodo está **Reportes > Reembolsos**, si tu sucursal tiene **Reportes avanzados** y tienes permiso para ver reportes.
+
+Qué entra y qué no en **Con productos anulados**:
+
+- Sólo entra lo que se registró con **Anular producto**. Un producto que se quitó con **Quitar** en la terminal, que quitó la plataforma de reparto o que se quitó desde la pantalla de cocina no sale en este filtro.
+- Las fechas son las de las cuentas **abiertas** en el periodo. Una cuenta que se abrió ayer y se canceló hoy cuenta en ayer, no en hoy.
 
 ## Problemas frecuentes
 

@@ -16,6 +16,7 @@ import {
 } from '@/services/dashboard/menu.dashboard.service'
 import { MODIFIER_SKU_FORMAT_MESSAGE, MODIFIER_SKU_MAX, SKU_REGEX } from '@/schemas/dashboard/menu.schema'
 import { auditMcpWrite } from '../audit'
+import { AREA_MAX } from '@/services/menus/areaDeReportes'
 import { planGateMessage } from '../planGate'
 import { ProductType, type IvaTratamiento } from '@prisma/client'
 import { operationHash } from '@/utils/operationHash'
@@ -523,7 +524,7 @@ export function registerMenuTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'menu_categories',
-    'The menu categories of a venue you can access: name, description, whether active, and how many products are in each. Defaults to active categories. Answers "¿qué categorías de menú tengo?". Pass venueId. (For the items themselves use list_menu.)',
+    'The menu categories of a venue you can access: name, description, whether active, and how many products are in each. A category that belongs to a reporting area also returns it in `reportArea` (an optional label that groups several categories into one total in the sales-by-category report, e.g. "Panadería"; it changes nothing in the menu or at checkout). Defaults to active categories. Answers "¿qué categorías de menú tengo?". Pass venueId. (For the items themselves use list_menu.)',
     {
       venueId: z.string().describe('Venue whose menu categories to list (must be in your scope)'),
       includeInactive: z.boolean().optional().describe('Also include inactive categories'),
@@ -534,13 +535,26 @@ export function registerMenuTools(server: McpServer, scope: McpScope) {
       const cats = await prisma.menuCategory.findMany({
         // Una eliminada no sale ni con includeInactive: para el dueño ya no existe.
         where: { ...where, deletedAt: null, ...(includeInactive ? {} : { active: true }) },
-        select: { name: true, description: true, active: true, _count: { select: { products: { where: { deletedAt: null } } } } },
+        select: {
+          name: true,
+          description: true,
+          active: true,
+          reportArea: true,
+          _count: { select: { products: { where: { deletedAt: null } } } },
+        },
         orderBy: { displayOrder: 'asc' },
       })
       return text({
         venueId,
         count: cats.length,
-        categories: cats.map(c => ({ name: c.name, description: c.description, active: c.active, products: c._count.products })),
+        categories: cats.map(c => ({
+          name: c.name,
+          description: c.description,
+          active: c.active,
+          products: c._count.products,
+          // Área de reportes (hz:5fad4f26:D1): sólo en la categoría que la tiene; las demás salen como siempre.
+          ...(c.reportArea ? { reportArea: c.reportArea } : {}),
+        })),
       })
     },
   )
@@ -658,14 +672,23 @@ export function registerMenuTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'create_category',
-    'Create a NEW menu category in a venue you can access (e.g. "Entradas", "Bebidas", "Servicios"). Products are organized into categories. Optionally a description and display order. This WRITES — requires menu:create.',
+    'Create a NEW menu category in a venue you can access (e.g. "Entradas", "Bebidas", "Servicios"). Products are organized into categories. Optionally a description, display order and a reporting area (`reportArea`: a label that groups several categories into one total in the sales-by-category report, e.g. "Panadería"; an existing area with the same name — ignoring case, accents and extra spaces — is reused as it is written). This WRITES — requires menu:create.',
     {
       venueId: z.string().describe('Venue to create the category in (must be in your scope)'),
       name: z.string().min(1).describe('Category name, e.g. "Bebidas"'),
       description: z.string().optional().describe('Description'),
       displayOrder: z.number().int().min(0).optional().describe('Sort order (lower shows first)'),
+      reportArea: z
+        .string()
+        .trim()
+        .max(AREA_MAX)
+        .nullable()
+        .optional()
+        .describe(
+          'Optional reporting area that groups this category with others in the sales-by-category report, e.g. "Panadería". Send null or an empty text to leave the category without an area (it also clears the area of a category that is being restored); omit it to leave the area untouched',
+        ),
     },
-    async ({ venueId, name, description, displayOrder }) => {
+    async ({ venueId, name, description, displayOrder, reportArea }) => {
       guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
       guard.requirePermission('menu:create', venueId) // write gate (per-venue role)
       try {
@@ -673,9 +696,17 @@ export function registerMenuTools(server: McpServer, scope: McpScope) {
           name,
           ...(description ? { description } : {}),
           ...(displayOrder !== undefined ? { displayOrder } : {}),
+          // Tal cual venga: `null` o vacío QUITAN el área (también al restaurar una eliminada); sin mandarla no se toca.
+          ...(reportArea !== undefined ? { reportArea } : {}),
         })
-        await auditMcpWrite(scope, { action: 'MENU_CATEGORY_CREATED', entity: 'MenuCategory', entityId: cat.id, venueId, data: { name } })
-        return text({ ok: true, category: { id: cat.id, name: cat.name } })
+        await auditMcpWrite(scope, {
+          action: 'MENU_CATEGORY_CREATED',
+          entity: 'MenuCategory',
+          entityId: cat.id,
+          venueId,
+          data: { name, ...(cat.reportArea ? { reportArea: cat.reportArea } : {}) },
+        })
+        return text({ ok: true, category: { id: cat.id, name: cat.name, ...(cat.reportArea ? { reportArea: cat.reportArea } : {}) } })
       } catch (err) {
         return text({ ok: false, error: (err as Error).message })
       }

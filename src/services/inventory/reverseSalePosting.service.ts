@@ -19,6 +19,7 @@
  */
 import { BatchStatus, MovementType, Prisma, RawMaterialMovementType } from '@prisma/client'
 
+import { createStockBatch, pagarDeudaAlEntrar } from '@/services/dashboard/fifoBatch.service'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
 
 /**
@@ -184,7 +185,9 @@ export async function reverseSalePosting(params: {
 
         // 🔴 Lotes PRIMERO y después los insumos, cada grupo por id (hz:a66e7173:D1): es el orden de la venta (lotes →
         // insumo). Al revés (insumo → lote) una venta del mismo insumo con el lote tomado esperaba el insumo que teníamos
-        // nosotros, y nosotros su lote: bloqueo mutuo.
+        // nosotros, y nosotros su lote: bloqueo mutuo. Dentro de cada insumo, lo que salió SIN lote va primero (`''` ordena
+        // antes que cualquier id): D14 (Codex r1 #6) lo pide así para que eso pague la deuda y lo que salió de un lote
+        // regrese a ESE lote, con su costo y su caducidad.
         const devoluciones = [...porLote.values()].sort((a, b) =>
           a.rawMaterialId === b.rawMaterialId
             ? (a.batchId ?? '').localeCompare(b.batchId ?? '')
@@ -200,31 +203,50 @@ export async function reverseSalePosting(params: {
             FOR UPDATE
           `
         }
-        for (const d of lotes) {
-          // Al lote EXACTO del que salió. Y si estaba agotado vuelve a ACTIVE con su
-          // `depletedAt` limpio: dejarlo DEPLETED con cantidad > 0 lo esconde del motor
-          // PEPS, o sea que ese stock existiría en el total pero nadie podría venderlo.
-          await tx.stockBatch.update({
-            where: { id: d.batchId! },
-            data: {
-              remainingQuantity: { increment: d.cantidad },
-              status: BatchStatus.ACTIVE,
-              depletedAt: null,
-            },
-          })
-        }
-
         for (const d of devoluciones) {
           const mp = await tx.rawMaterial.update({
             where: { id: d.rawMaterialId },
             data: { currentStock: { increment: d.cantidad } },
           })
 
+          // D14: una venta por receta pudo dejar el insumo en negativo (lo que restó SIN lote). Lo que regresa es una entrada
+          // más y paga primero esa deuda: si el saldo ANTES de regresar era negativo, sólo lo que sobra vuelve a un lote.
+          // Sin esto el saldo y los lotes dejan de cuadrar (p. ej. el lote volvía a 2 con el saldo en −1).
+          const { quedaEnLote } = pagarDeudaAlEntrar(mp.currentStock.sub(d.cantidad), d.cantidad)
+          let batchId = d.batchId
+
+          if (d.batchId && quedaEnLote.greaterThan(0)) {
+            // Al lote EXACTO del que salió (ya bloqueado arriba). Y si estaba agotado vuelve a ACTIVE con su
+            // `depletedAt` limpio: dejarlo DEPLETED con cantidad > 0 lo esconde del motor
+            // PEPS, o sea que ese stock existiría en el total pero nadie podría venderlo.
+            await tx.stockBatch.update({
+              where: { id: d.batchId },
+              data: {
+                remainingQuantity: { increment: quedaEnLote },
+                status: BatchStatus.ACTIVE,
+                depletedAt: null,
+              },
+            })
+          } else if (!d.batchId && quedaEnLote.greaterThan(0)) {
+            // Salió SIN lote (el faltante de la venta, D14) y la deuda ya la pagó una entrada posterior: lo que regresa
+            // necesita un lote para seguir cuadrando, al costo vigente (igual que la reversa de un vale por área). Con el
+            // saldo ya subido arriba, `createStockBatch` no ve deuda y no vuelve a descontar. Lote NUEVO: no cruza candados.
+            const lote = await createStockBatch(
+              venueId,
+              d.rawMaterialId,
+              { quantity: quedaEnLote.toNumber(), unit: d.unit, costPerUnit: mp.costPerUnit.toNumber(), receivedDate: new Date() },
+              staffId ?? undefined,
+              tx,
+              { skipAudit: true },
+            )
+            batchId = lote.id
+          }
+
           await tx.rawMaterialMovement.create({
             data: {
               rawMaterialId: d.rawMaterialId,
               venueId,
-              batchId: d.batchId,
+              batchId,
               type: RawMaterialMovementType.ADJUSTMENT,
               quantity: d.cantidad,
               unit: d.unit,

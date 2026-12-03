@@ -55,6 +55,15 @@ export function parseCsv(raw?: string | string[]): string[] | undefined {
 }
 
 /**
+ * Filtro «Con productos anulados» (`withVoids`, hz:e9a77248:A): de la query llega `'1'` o `'true'`; el exporte en segundo plano guarda el
+ * filtro ya convertido y su reintento lo vuelve a leer como `true`. Cualquier otra cosa (`'no'`, `false`, `undefined`) es «sin filtro»:
+ * `undefined` y no `false`, para que la llave no cambie lo que se guarda ni lo que se compara.
+ */
+export function aBooleanoWithVoids(v: unknown): true | undefined {
+  return v === true || v === '1' || v === 'true' ? true : undefined
+}
+
+/**
  * El mismo `AmountFilter` que usa el dashboard (`@/components/filters`): operador y
  * uno o dos valores. La aritmética de abajo replica al pie de la letra
  * `Payments.tsx`/`Orders.tsx`: un valor ausente cuenta como 0 (`filter.value || 0`)

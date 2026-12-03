@@ -9,6 +9,7 @@ import prisma from '../../utils/prismaClient'
 import { BadRequestError, NotFoundError } from '../../errors/AppError'
 import { logAction } from '../dashboard/activity-log.service'
 import { applyItemReceiveStatusInTx } from '../dashboard/purchaseOrder.service'
+import { withDeadlockRetry } from '../../utils/serializableRetry'
 import type { UpdatePurchaseOrderItemStatusDto } from '../../schemas/dashboard/inventory.schema'
 import { Prisma, PurchaseOrderItemStatus, PurchaseOrderStatus } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
@@ -406,43 +407,52 @@ export async function receiveStock(poId: string, venueId: string, items: Receive
 
   // Mobile sends DELTAS (quantity received in this scan); the shared
   // state-machine takes the ABSOLUTE accumulated target, so convert first.
-  await prisma.$transaction(async tx => {
-    // 🔴 La orden se bloquea y su estado se revisa otra vez (hz:a66e7173:D1): si «No recibido» la canceló mientras este escaneo
-    // esperaba, la mercancía no se mete sobre una orden cancelada. La meta (lo de antes + este escaneo) sigue saliendo de la
-    // lectura de arriba A PROPÓSITO: el escaneo viaja sin identificador, así que el servidor no puede distinguir un envío
-    // repetido de dos entregas reales; con la lectura de antes, un envío repetido no suma dos veces (pendiente de decidir,
-    // ver la tarjeta de dirección de D1).
-    await tx.$queryRaw(Prisma.sql`SELECT id FROM "PurchaseOrder" WHERE id = ${poId} AND "venueId" = ${venueId} FOR UPDATE`)
-    const vigente = await tx.purchaseOrder.findFirst({ where: { id: poId, venueId }, select: { status: true } })
-    if (!vigente || !validStatuses.includes(vigente.status)) {
-      throw new BadRequestError(`No se puede recibir stock en estado ${vigente?.status ?? 'desconocido'}`)
-    }
-    for (const receiveItem of items) {
-      const poItem = po.items.find(i => i.id === receiveItem.itemId)
-      if (!poItem) continue
-      if (!(receiveItem.receivedQuantity > 0)) continue
+  const alConfirmar: Array<() => void> = [] // la bitácora, sólo si se confirma toda la recepción (Codex D14 r6)
+  // Repite sola la transacción entera si choca en un bloqueo mutuo con una venta (40P01, hz:a66e7173:D1).
+  await withDeadlockRetry(
+    async tx => {
+      // Se vacía en cada intento: si el bloqueo mutuo (40P01) obliga a repetir, la bitácora del intento deshecho no se escribe.
+      alConfirmar.length = 0
+      // 🔴 La orden se bloquea y su estado se revisa otra vez (hz:a66e7173:D1): si «No recibido» la canceló mientras este escaneo
+      // esperaba, la mercancía no se mete sobre una orden cancelada. La meta (lo de antes + este escaneo) sigue saliendo de la
+      // lectura de arriba A PROPÓSITO: el escaneo viaja sin identificador, así que el servidor no puede distinguir un envío
+      // repetido de dos entregas reales; con la lectura de antes, un envío repetido no suma dos veces (pendiente de decidir,
+      // ver la tarjeta de dirección de D1).
+      await tx.$queryRaw(Prisma.sql`SELECT id FROM "PurchaseOrder" WHERE id = ${poId} AND "venueId" = ${venueId} FOR UPDATE`)
+      const vigente = await tx.purchaseOrder.findFirst({ where: { id: poId, venueId }, select: { status: true } })
+      if (!vigente || !validStatuses.includes(vigente.status)) {
+        throw new BadRequestError(`No se puede recibir stock en estado ${vigente?.status ?? 'desconocido'}`)
+      }
+      for (const receiveItem of items) {
+        const poItem = po.items.find(i => i.id === receiveItem.itemId)
+        if (!poItem) continue
+        if (!(receiveItem.receivedQuantity > 0)) continue
 
-      const targetQty = Number(poItem.quantityReceived) + receiveItem.receivedQuantity
-      if (targetQty > Number(poItem.quantityOrdered)) {
-        throw new BadRequestError(
-          `No se puede recibir ${receiveItem.receivedQuantity} ${poItem.unit} de "${poItem.rawMaterial?.name ?? poItem.product?.name ?? 'el artículo'}": ` +
-            `excede la cantidad ordenada (${Number(poItem.quantityOrdered)} ${poItem.unit}).`,
+        const targetQty = Number(poItem.quantityReceived) + receiveItem.receivedQuantity
+        if (targetQty > Number(poItem.quantityOrdered)) {
+          throw new BadRequestError(
+            `No se puede recibir ${receiveItem.receivedQuantity} ${poItem.unit} de "${poItem.rawMaterial?.name ?? poItem.product?.name ?? 'el artículo'}": ` +
+              `excede la cantidad ordenada (${Number(poItem.quantityOrdered)} ${poItem.unit}).`,
+          )
+        }
+
+        await applyItemReceiveStatusInTx(
+          tx,
+          venueId,
+          poId,
+          poItem.id,
+          {
+            receiveStatus: PurchaseOrderItemStatus.RECEIVED,
+            quantityReceived: targetQty,
+          } as UpdatePurchaseOrderItemStatusDto,
+          staffId,
+          alConfirmar,
         )
       }
-
-      await applyItemReceiveStatusInTx(
-        tx,
-        venueId,
-        poId,
-        poItem.id,
-        {
-          receiveStatus: PurchaseOrderItemStatus.RECEIVED,
-          quantityReceived: targetQty,
-        } as UpdatePurchaseOrderItemStatusDto,
-        staffId,
-      )
-    }
-  })
+    },
+    { etiqueta: 'recibir-compra-pos' },
+  )
+  alConfirmar.forEach(escribir => escribir())
 
   // Determine overall PO status
   const updatedPO = await prisma.purchaseOrder.findFirst({
