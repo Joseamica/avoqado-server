@@ -1,12 +1,13 @@
 // tests/unit/services/online-ordering/alLlegar/yaLlego.service.test.ts
 /**
- * Pedir sin caja prendida (F12, pedazo 4b): «Ya llegó». La caja convierte el pedido guardado en el folio normal de pagar en caja de
- * «Nadie». Aquí: lo que `yaLlego` le pasa a la creación de la cuenta, los desenlaces y lo de después del commit. Los candados reales,
- * las carreras y el dinero en la base viven en `tests/integration/online-ordering/alLlegar.yaLlego.integration.test.ts`.
+ * Pedir sin caja prendida (F12, pedazos 4b y 4c1): «Ya llegó». La caja convierte el pedido guardado en el folio normal de pagar en
+ * caja de «Nadie». Aquí: lo que `yaLlego` le pasa a la creación de la cuenta, los desenlaces, la prueba revertida de `CAMBIO_DE_TOTAL`
+ * y lo de después del commit. Los candados reales, las carreras y el dinero en la base viven en
+ * `tests/integration/online-ordering/alLlegar.yaLlego.integration.test.ts`.
  */
 import { Prisma } from '@prisma/client'
 import { prismaMock } from '@tests/__helpers__/setup'
-import AppError, { BadRequestError, ForbiddenError, NotFoundError, ServiceUnavailableError } from '@/errors/AppError'
+import AppError, { BadRequestError, ConflictError, ForbiddenError, NotFoundError, ServiceUnavailableError } from '@/errors/AppError'
 
 jest.mock('@/services/online-ordering/order.service', () => ({
   __esModule: true,
@@ -128,6 +129,23 @@ const sinEscribir = () => {
 const leeYLuego = (antes: Record<string, unknown>, adentro: Record<string, unknown>) => {
   prismaMock.onlineOrderGuardado.findFirst.mockResolvedValueOnce(guardado(antes)).mockResolvedValue(guardado(adentro))
 }
+type Beneficio = 'CUPON' | 'PREMIO' | 'PUNTOS'
+/** El canje estricto de un beneficio ELEGIDO que ya no se puede (beneficios.service: `comoNoDisponible`, siempre con `cual`). */
+const falla = (cual: Beneficio) => async () => {
+  throw new AppError('Uno de tus beneficios ya no está disponible.', 409, true, 'BENEFIT_UNAVAILABLE', { cual })
+}
+/** Cada llamada a la creación, en orden: la primera es el intento real; las siguientes, las vueltas de la prueba revertida. */
+const vueltas = (...creaciones: Array<(tx: unknown, cuenta: Cuenta) => Promise<unknown>>) => {
+  const crear = (crearCuentaEnTx as jest.Mock).mockReset()
+  for (const c of creaciones) crear.mockImplementationOnce(c)
+}
+const llamadas = () => (crearCuentaEnTx as jest.Mock).mock.calls
+const eleccionEn = (n: number) => llamadas()[n][1].beneficios?.eleccion
+const forUpdates = () =>
+  prismaMock.$queryRaw.mock.calls.flatMap((c: unknown[], i: number) =>
+    (c[0] as string[]).join('?').includes('FOR UPDATE') ? [prismaMock.$queryRaw.mock.invocationCallOrder[i]] : [],
+  )
+const TODOS = { premioId: PREMIO, puntos: 50, cupon: 'HOLA' }
 
 beforeEach(() => {
   for (const m of [
@@ -393,6 +411,20 @@ describe('yaLlego: lo que no se puede convertir no escribe nada', () => {
     sinEscribir()
   })
 
+  it.each([
+    ['el producto ya no existe (sin nombre que leer)', [{ code: 'PRODUCT_UNAVAILABLE', productId: P1, lineIndex: 0, message: 'x' }]],
+    ['los avisos no traen productos', [{ code: 'MENU_EXPIRED', lineIndex: 0, message: 'x' }]],
+  ])('PRODUCTO_NO_DISPONIBLE sin ningún nombre (%s): se omite `productos`, nunca una lista vacía', async (_caso, issues) => {
+    ;(prepararPedido as jest.Mock).mockRejectedValue(new BadRequestError('x', 'CART_INVALID', { issues }))
+    prismaMock.product.findMany.mockResolvedValue([])
+
+    const r = await llamar()
+
+    expect(r).toEqual({ outcome: 'PRODUCTO_NO_DISPONIBLE', folio: FOLIO })
+    expect(r).not.toHaveProperty('productos')
+    sinEscribir()
+  })
+
   it('cualquier desenlace de error relee bajo candado: si otra caja ya la convirtió, YA_LLEGO (no PRODUCTO_NO_DISPONIBLE)', async () => {
     ;(prepararPedido as jest.Mock).mockRejectedValue(new BadRequestError('x', 'CART_INVALID', { issues: [] }))
     prismaMock.product.findMany.mockResolvedValue([])
@@ -433,21 +465,12 @@ describe('yaLlego: el total (R2) y los beneficios', () => {
     expect(prismaMock.activityLog.create.mock.calls[0][0].data.data.total).toBe('180.00')
   })
 
-  it('precio que subió: CAMBIO_DE_TOTAL con el total que aceptó, sin escribir nada (provisional hasta 4c)', async () => {
-    ;(crearCuentaEnTx as jest.Mock).mockImplementation(nace('230.00'))
-
-    const r = await llamar()
-
-    expect(r).toEqual({ outcome: 'CAMBIO_DE_TOTAL', folio: FOLIO, antes: '206.00' })
-    sinEscribir()
-  })
-
-  it('R2 aplica también sin ficha (modo caja): un pedido sin clienta cuyo precio subió es CAMBIO_DE_TOTAL', async () => {
+  it('R2 aplica también sin ficha (modo caja): un pedido sin clienta cuyo precio subió es CAMBIO_DE_TOTAL, medido sin ficha', async () => {
     prismaMock.onlineOrderGuardado.findFirst.mockResolvedValue(guardado({ customerId: null }))
-    ;(crearCuentaEnTx as jest.Mock).mockImplementation(nace('206.01'))
+    vueltas(nace('206.01'), nace('206.01'))
 
-    expect(await llamar()).toEqual({ outcome: 'CAMBIO_DE_TOTAL', folio: FOLIO, antes: '206.00' })
-    expect(cuentaPasada()).toMatchObject({ customerId: null, beneficios: null })
+    expect(await llamar()).toEqual({ outcome: 'CAMBIO_DE_TOTAL', folio: FOLIO, antes: '206.00', ahora: '206.01', quitar: [] })
+    for (const [, cuenta] of llamadas()) expect(cuenta).toMatchObject({ customerId: null, beneficios: null })
     sinEscribir()
   })
 
@@ -455,16 +478,23 @@ describe('yaLlego: el total (R2) y los beneficios', () => {
     ;(crearCuentaEnTx as jest.Mock).mockImplementation(nace('230.00'))
     expect(await llamar({ totalAceptado: '230.00' })).toMatchObject({ outcome: 'OK', orderId: ORDER })
     ;(crearCuentaEnTx as jest.Mock).mockImplementation(nace('230.01'))
-    expect(await llamar({ totalAceptado: '230.00' })).toEqual({ outcome: 'CAMBIO_DE_TOTAL', folio: FOLIO, antes: '230.00' })
+    expect(await llamar({ totalAceptado: '230.00' })).toEqual({
+      outcome: 'CAMBIO_DE_TOTAL',
+      folio: FOLIO,
+      antes: '230.00',
+      ahora: '230.01',
+      quitar: [],
+    })
   })
 
-  it('beneficio que ya no está (BENEFIT_UNAVAILABLE): CAMBIO_DE_TOTAL sin escribir nada (provisional hasta 4c)', async () => {
-    ;(crearCuentaEnTx as jest.Mock).mockRejectedValue(
-      new AppError('Uno de tus beneficios ya no está disponible.', 409, true, 'BENEFIT_UNAVAILABLE', { cual: 'PUNTOS' }),
-    )
+  it('el segundo toque nace con lo confirmado: sin los beneficios quitados y nunca más caro que totalAceptado', async () => {
+    ;(crearCuentaEnTx as jest.Mock).mockImplementation(nace('216.00'))
 
-    expect(await llamar()).toEqual({ outcome: 'CAMBIO_DE_TOTAL', folio: FOLIO, antes: '206.00' })
-    sinEscribir()
+    expect(await llamar({ totalAceptado: '216.00', quitarBeneficios: ['PUNTOS'] })).toMatchObject({ outcome: 'OK', orderId: ORDER })
+    expect(crearCuentaEnTx).toHaveBeenCalledTimes(1)
+    expect(eleccionEn(0)).toEqual({ premioId: PREMIO, cupon: 'HOLA' })
+    expect(() => cuentaPasada().validarTotal(D('216.00'))).not.toThrow()
+    expect(() => cuentaPasada().validarTotal(D('216.01'))).toThrow()
   })
 
   it('el desenlace de precio también relee bajo candado: si otra caja la convirtió entre tanto, YA_LLEGO', async () => {
@@ -480,6 +510,8 @@ describe('yaLlego: el total (R2) y los beneficios', () => {
     })
 
     expect(await llamar()).toEqual({ outcome: 'YA_LLEGO', orderId: ORDER, folio: FOLIO, estadoFolio: 'POR_PAGAR' })
+    expect(crearCuentaEnTx).toHaveBeenCalledTimes(1)
+    sinEscribir()
   })
 
   it('quitarBeneficios: nace sin ésos y conserva los demás', async () => {
@@ -516,5 +548,225 @@ describe('yaLlego: el total (R2) y los beneficios', () => {
     expect(await llamar()).toMatchObject({ outcome: 'OK', pagado: false, estadoFolio: 'POR_PAGAR' })
     expect(despertarPasesTrasCommit).toHaveBeenCalledWith(VENUE, [CLIENTA])
     expect(trasCerrarFolioEnCero).not.toHaveBeenCalled()
+  })
+})
+
+describe('yaLlego: la cuenta sale de la fila tomada bajo candado (menor #1 de 4b)', () => {
+  const OTRA_CLIENTA = 'cmiyallego0client00000002'
+  const deAntes = {
+    folio: '041',
+    trackingToken: 'x'.repeat(32),
+    verifiedPhone: '+525500000009',
+    customerId: OTRA_CLIENTA,
+    total: D('300.00'),
+    request: { ...REQUEST, note: 'de antes', channel: 'LINK', whatsappConsent: false, customer: { ...REQUEST.customer, email: 'a@b.mx' } },
+  }
+
+  it('folio, token, huella, ficha, teléfono, pedido y tope salen de la fila bajo candado, no de la lectura sin candado', async () => {
+    leeYLuego(deAntes, {})
+    ;(crearCuentaEnTx as jest.Mock).mockImplementation(nace('150.00', { premio: true }))
+
+    expect(await llamar()).toEqual({ outcome: 'OK', orderId: ORDER, folio: FOLIO, pagado: false, estadoFolio: 'POR_PAGAR' })
+    expect(cuentaPasada()).toMatchObject({
+      externalId: `guardado:${GUARDADO}`,
+      orderNumber: FOLIO,
+      trackingToken: TOKEN,
+      requestHash: HUELLA,
+      customer: { name: 'La clienta', phone: TEL, email: null },
+      customerId: CLIENTA,
+      note: 'sin cebolla',
+      channel: 'QR',
+      whatsappConsent: true,
+      beneficios: { customerId: CLIENTA, eleccion: TODOS },
+    })
+    expect(prismaMock.activityLog.create.mock.calls[0][0].data.data.folio).toBe(FOLIO)
+    expect(despertarPasesTrasCommit).toHaveBeenCalledWith(VENUE, [CLIENTA])
+  })
+
+  it('el tope de R2 (y el `antes`) es el total de la fila bajo candado', async () => {
+    leeYLuego(deAntes, {})
+    vueltas(nace('250.00'), nace('250.00'))
+
+    expect(await llamar()).toEqual({ outcome: 'CAMBIO_DE_TOTAL', folio: FOLIO, antes: '206.00', ahora: '250.00', quitar: [] })
+    sinEscribir()
+  })
+
+  it('la huella cambió después de cotizar: no nace nada y se pide volver a tocar (409 GUARDADO_CHANGED)', async () => {
+    leeYLuego({}, { requestHash: 'j'.repeat(64) })
+
+    const error = await llamar().catch((e: unknown) => e)
+
+    expect(error).toBeInstanceOf(ConflictError)
+    expect(error).toMatchObject({ statusCode: 409, code: 'GUARDADO_CHANGED' })
+    expect(crearCuentaEnTx).not.toHaveBeenCalled()
+    sinEscribir()
+  })
+
+  it('con la huella cambiada gana lo que de verdad pasó: si ya llegó, YA_LLEGO', async () => {
+    leeYLuego({}, { requestHash: 'j'.repeat(64), status: 'LLEGO', orderId: ORDER, llegoAt: LLEGA })
+    prismaMock.order.findFirst.mockResolvedValue({
+      status: 'PENDING',
+      paymentStatus: 'PENDING',
+      onlineOrder: { status: 'PENDING_ACCEPTANCE' },
+    })
+
+    expect(await llamar()).toEqual({ outcome: 'YA_LLEGO', orderId: ORDER, folio: FOLIO, estadoFolio: 'POR_PAGAR' })
+    expect(crearCuentaEnTx).not.toHaveBeenCalled()
+  })
+
+  it('la prueba también compara la huella: si cambió entre el intento real y la prueba, 409 sin escribir', async () => {
+    vueltas(nace('230.00'))
+    prismaMock.onlineOrderGuardado.findFirst
+      .mockResolvedValueOnce(guardado())
+      .mockResolvedValueOnce(guardado())
+      .mockResolvedValue(guardado({ requestHash: 'j'.repeat(64) }))
+
+    await expect(llamar()).rejects.toMatchObject({ code: 'GUARDADO_CHANGED' })
+    expect(crearCuentaEnTx).toHaveBeenCalledTimes(1)
+    sinEscribir()
+  })
+})
+
+describe('yaLlego: CAMBIO_DE_TOTAL con la prueba revertida (4c1)', () => {
+  it('precio que sube con todos los beneficios vigentes: `ahora` es el total del mismo escritor con los tres, `quitar` vacío', async () => {
+    vueltas(nace('230.00'), nace('230.00'))
+
+    expect(await llamar()).toEqual({ outcome: 'CAMBIO_DE_TOTAL', folio: FOLIO, antes: '206.00', ahora: '230.00', quitar: [] })
+    expect(eleccionEn(1)).toEqual(TODOS)
+    sinEscribir()
+  })
+
+  it('la prueba es otra transacción con los mismos candados, en el mismo orden, y relee el guardado antes de medir', async () => {
+    vueltas(nace('230.00'), nace('230.00'))
+
+    await llamar()
+
+    expect(prismaMock.$transaction).toHaveBeenCalledTimes(2)
+    expect(lockKey).toHaveBeenNthCalledWith(2, prismaMock, VENUE, `guardado:${GUARDADO}`)
+    expect(lockAdmission).toHaveBeenNthCalledWith(2, prismaMock, VENUE)
+    expect(forUpdates()).toHaveLength(2)
+    expect(prismaMock.onlineOrderGuardado.findFirst).toHaveBeenCalledTimes(3) // sin candado, intento real, prueba
+    expect(crearCuentaEnTx).toHaveBeenCalledTimes(2) // el intento real y la vuelta que mide
+    const orden = [
+      (crearCuentaEnTx as jest.Mock).mock.invocationCallOrder[0],
+      (lockKey as jest.Mock).mock.invocationCallOrder[1],
+      (lockAdmission as jest.Mock).mock.invocationCallOrder[1],
+      forUpdates()[1],
+      prismaMock.onlineOrderGuardado.findFirst.mock.invocationCallOrder[2],
+      (crearCuentaEnTx as jest.Mock).mock.invocationCallOrder[1],
+    ]
+    expect([...orden].sort((a, b) => a - b)).toEqual(orden)
+  })
+
+  it('la prueba corre sin R2 y sin cierre en $0, con la misma cuenta del intento real', async () => {
+    vueltas(nace('230.00'), nace('230.00'))
+
+    await llamar()
+
+    const [[, real, opcionesReal], [, prueba, opcionesPrueba]] = llamadas()
+    expect(() => real.validarTotal(D('206.01'))).toThrow()
+    expect(() => prueba.validarTotal(D('99999.99'))).not.toThrow()
+    expect({ ...prueba, validarTotal: null }).toEqual({ ...real, validarTotal: null })
+    expect(opcionesReal.cierreEnCero).toEqual(CIERRE)
+    expect(opcionesPrueba).toEqual({ cierreEnCero: null, reloj: expect.any(Function) })
+  })
+
+  it('puntos usados en otra compra (falla en el intento real): quitar [PUNTOS] y el `ahora` del motor, con premio y cupón', async () => {
+    vueltas(falla('PUNTOS'), nace('216.00'))
+
+    expect(await llamar()).toEqual({ outcome: 'CAMBIO_DE_TOTAL', folio: FOLIO, antes: '206.00', ahora: '216.00', quitar: ['PUNTOS'] })
+    expect(eleccionEn(1)).toEqual({ premioId: PREMIO, cupon: 'HOLA' })
+    // El `cual` del intento real ya se quitó en la primera vuelta: una sola vuelta de prueba.
+    expect(prismaMock.$transaction).toHaveBeenCalledTimes(2)
+    sinEscribir()
+  })
+
+  it('perder un beneficio siempre pide confirmar, aunque el total baje', async () => {
+    vueltas(falla('PUNTOS'), nace('150.00'))
+
+    expect(await llamar()).toEqual({ outcome: 'CAMBIO_DE_TOTAL', folio: FOLIO, antes: '206.00', ahora: '150.00', quitar: ['PUNTOS'] })
+  })
+
+  it('cupón y puntos usados: un solo CAMBIO_DE_TOTAL con quitar [CUPON, PUNTOS]; la segunda vuelta ya no lleva el cupón', async () => {
+    vueltas(falla('CUPON'), falla('PUNTOS'), nace('226.00'))
+
+    expect(await llamar()).toEqual({
+      outcome: 'CAMBIO_DE_TOTAL',
+      folio: FOLIO,
+      antes: '206.00',
+      ahora: '226.00',
+      quitar: ['CUPON', 'PUNTOS'],
+    })
+    expect(eleccionEn(1)).toEqual({ premioId: PREMIO, puntos: 50 })
+    expect(eleccionEn(2)).toEqual({ premioId: PREMIO })
+    expect(prismaMock.$transaction).toHaveBeenCalledTimes(3)
+  })
+
+  it('confirmó quitar el cupón y antes del segundo toque se gastan los puntos: quitar [CUPON, PUNTOS], nunca vuelve el cupón', async () => {
+    vueltas(falla('PUNTOS'), nace('236.00'))
+
+    expect(await llamar({ totalAceptado: '216.00', quitarBeneficios: ['CUPON'] })).toEqual({
+      outcome: 'CAMBIO_DE_TOTAL',
+      folio: FOLIO,
+      antes: '216.00',
+      ahora: '236.00',
+      quitar: ['CUPON', 'PUNTOS'],
+    })
+    expect(eleccionEn(0)).toEqual({ premioId: PREMIO, puntos: 50 })
+    expect(eleccionEn(1)).toEqual({ premioId: PREMIO })
+  })
+
+  it('`quitar` sale en un orden fijo (cupón, premio, puntos), sin importar el orden en que faltaron', async () => {
+    vueltas(nace('230.00'), falla('PREMIO'), nace('240.00'))
+
+    const r = await llamar({ totalAceptado: '220.00', quitarBeneficios: ['PUNTOS', 'CUPON'] })
+
+    expect(r).toEqual({ outcome: 'CAMBIO_DE_TOTAL', folio: FOLIO, antes: '220.00', ahora: '240.00', quitar: ['CUPON', 'PREMIO', 'PUNTOS'] })
+    expect(eleccionEn(2)).toBeNull()
+  })
+
+  it('los tres gastados entre el intento real y la prueba: cuatro vueltas, quitar [CUPON, PREMIO, PUNTOS] y el `ahora` sin ninguno', async () => {
+    vueltas(nace('230.00'), falla('CUPON'), falla('PREMIO'), falla('PUNTOS'), nace('256.00'))
+
+    expect(await llamar()).toEqual({
+      outcome: 'CAMBIO_DE_TOTAL',
+      folio: FOLIO,
+      antes: '206.00',
+      ahora: '256.00',
+      quitar: ['CUPON', 'PREMIO', 'PUNTOS'],
+    })
+    expect([1, 2, 3, 4].map(eleccionEn)).toEqual([TODOS, { premioId: PREMIO, puntos: 50 }, { puntos: 50 }, null])
+    expect(prismaMock.$transaction).toHaveBeenCalledTimes(5) // el intento real y cuatro vueltas, cada una con sus candados
+    expect(lockKey).toHaveBeenCalledTimes(5)
+    sinEscribir()
+  })
+
+  it('un beneficio ya quitado que vuelve a fallar (no debería pasar) sale como error, sin dar más vueltas', async () => {
+    vueltas(falla('PUNTOS'), falla('PUNTOS'))
+
+    await expect(llamar()).rejects.toMatchObject({ code: 'BENEFIT_UNAVAILABLE' })
+    expect(crearCuentaEnTx).toHaveBeenCalledTimes(2)
+    sinEscribir()
+  })
+
+  it('un error que no es de un beneficio en la prueba (la base) sale tal cual, sin escribir', async () => {
+    vueltas(nace('230.00'), async () => {
+      throw new Error('se cayó la conexión')
+    })
+
+    await expect(llamar()).rejects.toThrow('se cayó la conexión')
+    sinEscribir()
+  })
+
+  it('otra caja lo canceló entre el rechazo y la prueba: CANCELADO, no un aviso de precio', async () => {
+    vueltas(nace('230.00'))
+    prismaMock.onlineOrderGuardado.findFirst
+      .mockResolvedValueOnce(guardado())
+      .mockResolvedValueOnce(guardado())
+      .mockResolvedValue(guardado({ status: 'CANCELADO', cerradoAt: LLEGA }))
+
+    expect(await llamar()).toEqual({ outcome: 'CANCELADO', folio: FOLIO })
+    expect(crearCuentaEnTx).toHaveBeenCalledTimes(1)
+    sinEscribir()
   })
 })

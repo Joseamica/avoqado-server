@@ -1056,6 +1056,11 @@
       "cantidad": 1,
       "nota": "F12 4b: antes de devolver un desenlace de error relee el guardado bajo los mismos candados y en el mismo orden (si ya llegó, gana YA_LLEGO). Sólo lee."
     },
+    "src/services/online-ordering/alLlegar/yaLlego.service.ts#cambioDeTotal": {
+      "etiqueta": "cambioDeTotal",
+      "cantidad": 1,
+      "nota": "F12 4c1: la prueba revertida de CAMBIO_DE_TOTAL. Cada vuelta (a lo más 4) es su propia transacción con los candados de «Ya llegó» (llave guardado:<id> → admisión → FOR UPDATE del guardado), corre crearCuentaEnTx sin R2 ni cierre en $0 y se deshace siempre lanzando PruebaRevertida: nada queda escrito."
+    },
     "src/services/online-ordering/transitions.service.ts#casTransition": {
       "etiqueta": "casTransition",
       "cantidad": 1

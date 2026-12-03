@@ -1509,6 +1509,8 @@ const ORDER_LOCK_TRANSACTIONS: Record<string, number> = {
   'src/services/online-ordering/order.service.ts#createOnlineOrder': 1,
   // F12 4b: «Ya llegó» crea el folio del pedido guardado con ese MISMO cuerpo (crearCuentaEnTx), en su propia transacción.
   'src/services/online-ordering/alLlegar/yaLlego.service.ts#yaLlego': 1,
+  // F12 4c1: la prueba de CAMBIO_DE_TOTAL corre ese mismo cuerpo en su propia transacción (a lo más 4 vueltas) y la deshace siempre.
+  'src/services/online-ordering/alLlegar/yaLlego.service.ts#cambioDeTotal': 1,
   'src/services/online-ordering/card/confirm.service.ts#confirmCardAuthorization': 1,
   // D661 (3C): decide con el reloj real, bajo el candado de la cuenta, si un cobro en duda de «Nadie» se vuelve a mandar.
   'src/services/online-ordering/card/reconcile.service.ts#captureRetryStep': 1,

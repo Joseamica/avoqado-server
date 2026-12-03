@@ -3,11 +3,11 @@
  * folio normal de pagar en caja de «Nadie»: mismo folio y token, 30 min para pagar, y la cuenta nace por el mismo escritor que la
  * tienda (`crearCuentaEnTx`, modo caja). Candados, en todas las vueltas: llave `guardado:<id>` → admisión → `FOR UPDATE` del guardado.
  * Lo que hoy rechazaría el pedido vuelve como desenlace sin escribir nada, y antes de devolver un desenlace de error se relee el
- * guardado bajo su candado: si otra caja ya lo convirtió, gana `YA_LLEGO`.
- * Falta 4c: la prueba revertida de `CAMBIO_DE_TOTAL` (`ahora`, `quitar`) y `FICHA_INACTIVA`.
+ * guardado bajo su candado: si otra caja ya lo convirtió, gana `YA_LLEGO`. El `ahora` y el `quitar` de `CAMBIO_DE_TOTAL` salen de una
+ * prueba revertida con el mismo escritor (`cambioDeTotal`). Falta 4c2: `FICHA_INACTIVA`.
  */
 import { OnlineOrderPaymentMode, OnlineOrderStatus, OrderStatus, Prisma, type OnlineOrderGuardado } from '@prisma/client'
-import AppError, { NotFoundError } from '@/errors/AppError'
+import AppError, { ConflictError, NotFoundError } from '@/errors/AppError'
 import { assertOperationalVenue } from '@/middlewares/resolveOperationalVenueBySlug.middleware'
 import { assertOrderingPlan } from '@/middlewares/requirePublicVenueFeatureStrict.middleware'
 import { esVentaCerrada } from '@/services/shared/orderBalance'
@@ -55,10 +55,8 @@ export async function yaLlego(p: {
   if (!leido) throw new NotFoundError('Pedido guardado no encontrado', 'GUARDADO_NOT_FOUND')
   if (leido.status === 'LLEGO') return yaLlegoCon(prisma, leido)
 
-  // La fila sólo cambia de estado: el pedido sale de esta lectura y bajo candado sólo se decide si sigue esperando.
-  const request = leido.request as unknown as PedidoGuardadoRequest
-  const expectedTotal = new Prisma.Decimal(p.totalAceptado ?? leido.total)
-  const eleccion = sinLosQuitados(request.beneficios, p.quitarBeneficios)
+  // Se cotiza con esta lectura; bajo candado la cuenta se arma con la fila tomada, cuya huella debe ser la de lo cotizado.
+  const { items } = leido.request as unknown as PedidoGuardadoRequest
 
   // Fuera de candados, como la tienda: negocio operativo y plan (la ruta de la caja no los pide), la cotización en modo caja y el cierre
   // en $0. El modo caja no exige caja viva, horario, pedido mínimo ni horario del día de una categoría; la vigencia de un menú, sí.
@@ -67,7 +65,7 @@ export async function yaLlego(p: {
   try {
     await assertOperationalVenue(venueId)
     await assertOrderingPlan(venueId)
-    preparado = await prepararPedido({ venueId, items: request.items, now: p.now ?? new Date() }, { modoCaja: true })
+    preparado = await prepararPedido({ venueId, items, now: p.now ?? new Date() }, { modoCaja: true })
     cierreEnCero = await prepararCierreEnCero(venueId)
   } catch (error) {
     const desenlace = await desenlaceDeLaPreparacion(venueId, error)
@@ -75,7 +73,7 @@ export async function yaLlego(p: {
     return releerBajoCandado(p, { ...desenlace, folio: leido.folio })
   }
 
-  let intento: { r: YaLlegoResultado; cerrado: CierreEnCero | null; premio: boolean }
+  let intento: { r: YaLlegoResultado; cerrado: CierreEnCero | null; despertar: string | null }
   try {
     intento = await withDeadlockRetry(
       async tx => {
@@ -83,73 +81,162 @@ export async function yaLlego(p: {
         if (!g) throw new NotFoundError('Pedido guardado no encontrado', 'GUARDADO_NOT_FOUND')
         const ahora = p.now ?? new Date()
         const sinVida = await desenlaceSinVida(tx, g, ahora)
-        if (sinVida) return { r: sinVida, cerrado: null, premio: false }
+        if (sinVida) return { r: sinVida, cerrado: null, despertar: null }
 
+        const tope = new Prisma.Decimal(p.totalAceptado ?? g.total)
         const created = await crearCuentaEnTx(
           tx,
-          {
-            venueId,
-            externalId: PREFIJO_CUENTA_DE_GUARDADO + leido.id,
-            orderNumber: leido.folio,
-            quote: toQuoteSnapshot(preparado),
-            customer: { name: request.customer.name, phone: leido.verifiedPhone, email: request.customer.email },
-            customerId: leido.customerId,
-            note: request.note,
-            paymentMode: OnlineOrderPaymentMode.PAY_AT_PICKUP,
-            trackingToken: leido.trackingToken,
-            requestHash: leido.requestHash,
-            // El folio normal: 30 min desde que llegó, sin el cierre de la franja (la caja no pide horario).
-            acceptDeadlineAt: new Date(ahora.getTime() + FOLIO_TIMEOUT_MINUTES * 60_000),
-            whatsappConsent: request.whatsappConsent,
-            requiresAcceptance: false,
-            channel: request.channel,
-            beneficios: leido.customerId ? { customerId: leido.customerId, eleccion } : null,
+          cuentaDelGuardado(g, {
+            huella: leido.requestHash,
+            preparado,
+            quitar: p.quitarBeneficios ?? [],
+            ahora,
             validarTotal: total => {
               // R2, también sin ficha (Codex r12): nunca más cara que lo aceptado; si queda más barata, nace con el total menor.
-              if (total.gt(expectedTotal)) throw new MasCaroQueLoAceptado()
+              if (total.gt(tope)) throw new MasCaroQueLoAceptado()
             },
-          },
+          }),
           { cierreEnCero, reloj: () => p.now ?? new Date() },
         )
         await tx.onlineOrderGuardado.update({
-          where: { id: leido.id },
+          where: { id: g.id },
           data: { status: 'LLEGO', llegoAt: ahora, orderId: created.orderId },
         })
         await tx.activityLog.create({
           data: {
             action: 'ONLINE_ORDER_ARRIVED',
             entity: 'OnlineOrderGuardado',
-            entityId: leido.id,
+            entityId: g.id,
             staffId: p.staffId,
             venueId,
-            data: { folio: leido.folio, orderId: created.orderId, total: created.total.toFixed(2) },
+            data: { folio: g.folio, orderId: created.orderId, total: created.total.toFixed(2) },
           },
         })
         const pagado = created.cerrado?.cerrado === true
         const r: YaLlegoResultado = {
           outcome: 'OK',
           orderId: created.orderId,
-          folio: leido.folio,
+          folio: g.folio,
           pagado,
           estadoFolio: pagado ? 'POR_ENTREGAR' : 'POR_PAGAR',
         }
-        return { r, cerrado: created.cerrado, premio: created.premio }
+        return { r, cerrado: created.cerrado, despertar: created.premio ? g.customerId : null }
       },
       { etiqueta: 'yaLlego', ...ORDER_LOCK_WAIT_BUDGET },
     )
   } catch (error) {
-    if (!(error instanceof MasCaroQueLoAceptado) && !(error instanceof AppError && error.code === BENEFIT_UNAVAILABLE)) throw error
-    // Provisional hasta 4c (sin `ahora` ni `quitar`): el intento se revirtió entero.
-    return releerBajoCandado(p, { outcome: 'CAMBIO_DE_TOTAL', folio: leido.folio, antes: expectedTotal.toFixed(2) })
+    const falto = beneficioQueFalto(error)
+    if (!(error instanceof MasCaroQueLoAceptado) && !falto) throw error
+    // El intento se revirtió entero: la prueba dice cuánto sería ahora y qué ya no se puede canjear (más lo que la caja ya quitó).
+    const quitados = p.quitarBeneficios ?? []
+    return cambioDeTotal(p, leido.requestHash, preparado, falto ? [...quitados, falto] : quitados)
   }
 
   // Después del commit, lo mismo que tras crear un folio de «Nadie» (sin ORDER_CREATED): si nació en $0, su cierre; si canjeó el
   // premio, Wallet.
-  const { r, cerrado, premio } = intento
+  const { r, cerrado, despertar } = intento
   if (cerrado && r.orderId) trasCerrarFolioEnCero({ venueId, orderId: r.orderId, staffId: p.staffId, ...cierreEnCero }, cerrado)
-  if (premio && leido.customerId) despertarPasesTrasCommit(venueId, [leido.customerId])
+  if (despertar) despertarPasesTrasCommit(venueId, [despertar])
   return r
 }
+
+/**
+ * La cuenta del guardado, armada con la fila tomada bajo candado: la misma en el intento real y en cada vuelta de la prueba. Lo
+ * cotizado salió de la lectura sin candado; si la huella cambió desde entonces, no vale y no nace nada (hoy ningún escritor la cambia:
+ * el guardado sólo cambia de estado).
+ */
+function cuentaDelGuardado(
+  g: OnlineOrderGuardado,
+  o: { huella: string; preparado: QuoteResult; quitar: BeneficioElegido[]; ahora: Date; validarTotal: (total: Prisma.Decimal) => void },
+): Parameters<typeof crearCuentaEnTx>[1] {
+  if (g.requestHash !== o.huella) {
+    throw new ConflictError('El pedido cambió mientras lo pasabas a cuenta. Vuelve a tocar «Ya llegó».', 'GUARDADO_CHANGED')
+  }
+  const request = g.request as unknown as PedidoGuardadoRequest
+  return {
+    venueId: g.venueId,
+    externalId: PREFIJO_CUENTA_DE_GUARDADO + g.id,
+    orderNumber: g.folio,
+    quote: toQuoteSnapshot(o.preparado),
+    customer: { name: request.customer.name, phone: g.verifiedPhone, email: request.customer.email },
+    customerId: g.customerId,
+    note: request.note,
+    paymentMode: OnlineOrderPaymentMode.PAY_AT_PICKUP,
+    trackingToken: g.trackingToken,
+    requestHash: g.requestHash,
+    // El folio normal: 30 min desde que llegó, sin el cierre de la franja (la caja no pide horario).
+    acceptDeadlineAt: new Date(o.ahora.getTime() + FOLIO_TIMEOUT_MINUTES * 60_000),
+    whatsappConsent: request.whatsappConsent,
+    requiresAcceptance: false,
+    channel: request.channel,
+    beneficios: g.customerId ? { customerId: g.customerId, eleccion: sinLosQuitados(request.beneficios, o.quitar) } : null,
+    validarTotal: o.validarTotal,
+  }
+}
+
+/** El desenlace de la prueba viaja como error para que su transacción se deshaga entera; no es una traba: sale al primer intento. */
+class PruebaRevertida extends Error {
+  constructor(readonly desenlace: YaLlegoResultado) {
+    super('prueba de «Ya llegó»: se deshace a propósito')
+  }
+}
+
+/**
+ * `CAMBIO_DE_TOTAL` con el total exacto del mismo motor (spec §3.4; Codex r9–r12). Cada vuelta es su propia transacción con los
+ * candados de «Ya llegó»: relee el guardado (si ya no espera, gana lo que le pasó), crea la cuenta SIN R2 y sin cierre en $0 —el
+ * escritor devuelve el mismo total estricto que valida— y se deshace siempre. Si al canjear falta otro beneficio, se quita y se da otra
+ * vuelta; cada vuelta quita uno nuevo, así que son a lo más cuatro (tres exclusiones y la que mide). `quitar` = lo que la caja ya había
+ * confirmado quitar más lo que acaba de faltar; nunca vuelve a meter uno quitado.
+ */
+async function cambioDeTotal(
+  p: { venueId: string; guardadoId: string; totalAceptado?: string; now?: Date },
+  huella: string,
+  preparado: QuoteResult,
+  quitados: BeneficioElegido[],
+): Promise<YaLlegoResultado> {
+  let quitar = quitados
+  for (;;) {
+    try {
+      return await withDeadlockRetry(
+        async tx => {
+          const g = await tomarGuardado(tx, p.venueId, p.guardadoId)
+          if (!g) throw new NotFoundError('Pedido guardado no encontrado', 'GUARDADO_NOT_FOUND')
+          const ahora = p.now ?? new Date()
+          const sinVida = await desenlaceSinVida(tx, g, ahora)
+          if (sinVida) return sinVida
+          const medida = await crearCuentaEnTx(
+            tx,
+            cuentaDelGuardado(g, { huella, preparado, quitar, ahora, validarTotal: () => undefined }),
+            { cierreEnCero: null, reloj: () => ahora },
+          )
+          // 4c2: aquí va la ficha con candado (después del canje, en el orden del escritor de hoy).
+          throw new PruebaRevertida({
+            outcome: 'CAMBIO_DE_TOTAL',
+            folio: g.folio,
+            antes: new Prisma.Decimal(p.totalAceptado ?? g.total).toFixed(2),
+            ahora: medida.total.toFixed(2),
+            quitar: ORDEN_DE_QUITAR.filter(b => quitar.includes(b)),
+          })
+        },
+        { etiqueta: 'cambioDeTotal', ...ORDER_LOCK_WAIT_BUDGET },
+      )
+    } catch (error) {
+      if (error instanceof PruebaRevertida) return error.desenlace
+      const falto = beneficioQueFalto(error)
+      if (!falto || quitar.includes(falto)) throw error
+      quitar = [...quitar, falto]
+    }
+  }
+}
+
+/** El orden fijo en que la caja enseña lo que se quita. */
+const ORDEN_DE_QUITAR: readonly BeneficioElegido[] = ['CUPON', 'PREMIO', 'PUNTOS']
+
+/** El beneficio elegido que el canje estricto ya no pudo canjear (`BENEFIT_UNAVAILABLE` siempre trae `cual`); `null` si es otro error. */
+const beneficioQueFalto = (error: unknown): BeneficioElegido | null =>
+  error instanceof AppError && error.code === BENEFIT_UNAVAILABLE
+    ? ((error.details as { cual?: BeneficioElegido } | undefined)?.cual ?? null)
+    : null
 
 /** Los candados de «Ya llegó», en el mismo orden en cada transacción, y la fila leída bajo ellos. */
 async function tomarGuardado(tx: TxConReintento, venueId: string, guardadoId: string): Promise<OnlineOrderGuardado | null> {
@@ -232,7 +319,9 @@ async function desenlaceDeLaPreparacion(venueId: string, error: unknown): Promis
     ? await prisma.product.findMany({ where: { id: { in: ids }, venueId }, select: { id: true, name: true }, take: ids.length })
     : []
   const nombre = new Map(filas.map(f => [f.id, f.name]))
-  return { outcome: 'PRODUCTO_NO_DISPONIBLE', productos: ids.flatMap(id => nombre.get(id) ?? []) }
+  const productos = ids.flatMap(id => nombre.get(id) ?? [])
+  // Sin ningún nombre (el producto ya no existe, o los avisos no traen productos) se omite: nunca una lista vacía.
+  return productos.length ? { outcome: 'PRODUCTO_NO_DISPONIBLE', productos } : { outcome: 'PRODUCTO_NO_DISPONIBLE' }
 }
 
 /** Los beneficios que eligió menos los que la caja confirmó quitar. */
