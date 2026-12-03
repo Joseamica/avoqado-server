@@ -102,7 +102,11 @@ export const VENTAS_SIN_CATEGORIA = 'Ventas sin categoría'
  * (la categoría del dueño y las ventas de ninguna), y el de las ventas sin categoría se enseña como «Ventas sin categoría».
  */
 export function etiquetaDeSinCategoria(deSiempre: string, categorias: ReadonlyArray<string | null>): string {
-  return categorias.includes(deSiempre) ? VENTAS_SIN_CATEGORIA : deSiempre
+  if (!categorias.includes(deSiempre)) return deSiempre
+  // Si el dueño también tiene una categoría «Ventas sin categoría», se numera hasta dar con una libre (auditoría r5).
+  let etiqueta = VENTAS_SIN_CATEGORIA
+  for (let n = 2; categorias.includes(etiqueta); n++) etiqueta = `${VENTAS_SIN_CATEGORIA} (${n})`
+  return etiqueta
 }
 
 export interface TotalDeArea {

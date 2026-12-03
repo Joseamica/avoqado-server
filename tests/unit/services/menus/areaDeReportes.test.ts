@@ -318,6 +318,13 @@ describe('etiquetaDeSinCategoria', () => {
     expect(etiquetaDeSinCategoria('Sin categorizar', ['Sin categorizar', null])).toBe('Ventas sin categoría')
     expect(etiquetaDeSinCategoria('Sin categoría', ['Bizcochero', 'Sin categoría', null])).toBe('Ventas sin categoría')
   })
+
+  it('🔴 si también hay una categoría real «Ventas sin categoría», usa una etiqueta que nadie tenga: nunca dos renglones iguales (auditoría r5)', () => {
+    expect(etiquetaDeSinCategoria('Sin categorizar', ['Sin categorizar', 'Ventas sin categoría', null])).toBe('Ventas sin categoría (2)')
+    expect(etiquetaDeSinCategoria('Sin categorizar', ['Sin categorizar', 'Ventas sin categoría', 'Ventas sin categoría (2)', null])).toBe(
+      'Ventas sin categoría (3)',
+    )
+  })
 })
 
 describe('areasParaReporte', () => {
