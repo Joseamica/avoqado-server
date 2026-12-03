@@ -69,3 +69,21 @@ describe('configure_loyalty · la vista previa usa la validación REAL del servi
     expect(prismaMock.loyaltyConfig.update).not.toHaveBeenCalled()
   })
 })
+
+/**
+ * Ronda 3 · R10 de Codex código r2 (hz:ca384958:D2), dictamen: se MANTIENE el rechazo al limpiar el producto con «Un producto gratis»
+ * encendido y sin categoría (no vuelve a «lo más caro»). Sólo cambia el texto que ve el MCP: dice CÓMO (un producto con
+ * `stampRewardProductId`, o una categoría desde el panel), porque la conexión certificada no tiene el campo de la categoría.
+ */
+describe('configure_loyalty · R10 · «Elige qué se regala» dice cómo', () => {
+  it('🔴 limpiar el producto con el premio de producto encendido y sin categoría ⇒ el rechazo dice cómo elegirlo', async () => {
+    const out = await preview({ stampRewardProductId: null })
+
+    expect(out).toEqual({
+      ok: false,
+      error:
+        'Elige qué se regala: pasa un producto en stampRewardProductId, o elige una categoría desde el panel (Lealtad › Tarjeta de sellos).',
+    })
+    expect(prismaMock.loyaltyConfig.update).not.toHaveBeenCalled()
+  })
+})

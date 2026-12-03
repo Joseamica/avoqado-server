@@ -47,6 +47,15 @@ async function nombresDe(venueId: string, productIds: string[], categoryIds: str
   }
 }
 
+/**
+ * Ronda 3 · R10 (dictamen): con «Un producto gratis» encendido, limpiar la pieza se sigue rechazando («Elige qué se regala»); al MCP se le
+ * dice CÓMO elegirla, porque la conexión certificada no tiene el campo de la categoría. Los demás rechazos llegan con su texto.
+ */
+const ELIGE_QUE_SE_REGALA_EN_EL_MCP =
+  'Elige qué se regala: pasa un producto en stampRewardProductId, o elige una categoría desde el panel (Lealtad › Tarjeta de sellos).'
+const rechazoParaElMcp = (err: unknown) =>
+  (err as { code?: unknown })?.code === 'STAMP_REWARD_CHOICE_REQUIRED' ? ELIGE_QUE_SE_REGALA_EN_EL_MCP : (err as Error).message
+
 export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
   const guard = createGuard(scope)
 
@@ -639,7 +648,7 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
         try {
           await validarProgramaDeSellos(venueId, data, async () => (cur as unknown as ConfigDeSellosActual | null) ?? SELLOS_DE_FABRICA)
         } catch (err) {
-          if (err instanceof BadRequestError) return text({ ok: false, error: err.message })
+          if (err instanceof BadRequestError) return text({ ok: false, error: rechazoParaElMcp(err) })
           throw err
         }
 
@@ -739,7 +748,7 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
           },
         })
       } catch (err) {
-        return text({ ok: false, error: (err as Error).message })
+        return text({ ok: false, error: rechazoParaElMcp(err) })
       }
     },
   )

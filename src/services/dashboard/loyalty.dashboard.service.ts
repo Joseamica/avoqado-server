@@ -276,7 +276,7 @@ export async function validarProgramaDeSellos<C extends ConfigDeSellosActual>(
   // única forma de guardar el programa. Sin ninguna de las dos llaves todo sigue como siempre («lo más caro»).
   const mandaElPremioNuevo = data.stampRewardProductId !== undefined || data.stampRewardCategoryId !== undefined
   if (quedaEncendido && mandaElPremioNuevo && tipoFinal === StampRewardType.FREE_PRODUCT && !productoFinal && !categoriaFinal) {
-    throw new BadRequestError('Elige qué se regala')
+    throw new BadRequestError('Elige qué se regala', 'STAMP_REWARD_CHOICE_REQUIRED')
   }
 
   // Aislamiento: cada id debe ser de ESTE negocio y ninguna categoría puede estar borrada. Sin repetidos, porque `delNegocio` compara

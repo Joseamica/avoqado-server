@@ -322,4 +322,18 @@ describe('configure_loyalty · tarjeta de sellos (qué da sello y qué se regala
 
     expect(out).toEqual({ ok: false, error: 'Pueden dar sello hasta 200 productos' })
   })
+
+  // Ronda 3 · R10: el rechazo «Elige qué se regala» del guardado llega al MCP diciendo cómo elegir la pieza.
+  it('🔴 al confirmar, «Elige qué se regala» vuelve con el cómo', async () => {
+    mockFindFirst.mockResolvedValueOnce(SELLOS)
+    mockUpdate.mockRejectedValueOnce(new BadRequestError('Elige qué se regala', 'STAMP_REWARD_CHOICE_REQUIRED'))
+
+    const out = parse(await call({ venueId: 'v1', stampRewardProductId: null, confirm: true }))
+
+    expect(out).toEqual({
+      ok: false,
+      error:
+        'Elige qué se regala: pasa un producto en stampRewardProductId, o elige una categoría desde el panel (Lealtad › Tarjeta de sellos).',
+    })
+  })
 })
