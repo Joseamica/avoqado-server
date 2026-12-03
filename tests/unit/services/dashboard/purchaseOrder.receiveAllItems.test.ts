@@ -75,8 +75,6 @@ function makePo(items: any[], status: PurchaseOrderStatus = PurchaseOrderStatus.
 function wireTransaction() {
   mockedPrisma.$transaction.mockImplementation(async (cb: (tx: any) => Promise<any>) => {
     const tx = {
-      // Los candados de la recepción (orden, lotes del renglón, insumo) son `SELECT … FOR UPDATE`: aquí no devuelven nada.
-      $queryRaw: jest.fn().mockResolvedValue([]),
       purchaseOrder: mockedPrisma.purchaseOrder,
       purchaseOrderItem: mockedPrisma.purchaseOrderItem,
       rawMaterial: mockedPrisma.rawMaterial,
