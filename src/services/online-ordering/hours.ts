@@ -146,9 +146,10 @@ export function ventanaAlLlegar(
   const nowMin = h * 60 + m
   const instante = (min: number) => instanteDeHoraDePared(paredDeHoy(hoy, min), timezone, now)
 
-  // Ventanas por día de servicio, en minutos desde la medianoche local de hoy. Con el tope de 48 h, mañana +1 ya no alcanza (spec: 7 días).
+  // Ventanas por día de servicio, en minutos desde la medianoche local de hoy. Con el tope de 48 h basta mirar hasta +3 días (el spec dice
+  // 7, el resultado es el mismo): +2 ya cubre las 48 h y el +3 queda de margen por si un día de 23 h (cambio de horario) las acorta.
   const dias: Array<Array<[number, number]>> = []
-  for (let d = -1; d <= 2; d++) {
+  for (let d = -1; d <= 3; d++) {
     const dia = hours[DAY_KEYS[(todayIdx + 7 + d) % 7]]
     const franjas: Array<[number, number]> = []
     for (const r of dia?.enabled ? (dia.ranges ?? []) : []) {
@@ -171,10 +172,11 @@ export function ventanaAlLlegar(
   const resultado = (abrimos: Date | null, valeHasta: Date) =>
     valeHasta.getTime() - now.getTime() > AL_LLEGAR_MAX_HORAS * 3_600_000 ? null : { valeHasta, abrimos }
 
-  // En horario: ¿a la ventana final de SU día le quedan ≥ 60 min (a partir de ahora, o de su apertura si aún no abre)?
-  const hoyEn = dias.find(ventanas => ventanas.some(([abre, cierra]) => abre <= nowMin && nowMin < cierra))
-  if (hoyEn) {
-    const [abre, cierra] = hoyEn[hoyEn.length - 1]
+  // En horario: ¿a la ventana final de SU día le quedan ≥ 60 min (a partir de ahora, o de su apertura si aún no abre)? Las franjas de
+  // días distintos pueden solaparse (la validación lo permite): vale el primer día de servicio con ahora dentro que lo cumpla.
+  for (const ventanas of dias) {
+    if (!ventanas.some(([abre, cierra]) => abre <= nowMin && nowMin < cierra)) continue
+    const [abre, cierra] = ventanas[ventanas.length - 1]
     const cierre = instante(cierra)
     const desde = abre <= nowMin ? now : instante(abre)
     if (cierre && desde && cierre.getTime() - desde.getTime() >= minimoMs) return resultado(null, cierre)

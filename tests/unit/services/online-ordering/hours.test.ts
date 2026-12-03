@@ -314,15 +314,21 @@ describe('ventanaAlLlegar (pedir sin caja prendida: hasta cuándo vale y cuándo
     })
   })
 
-  it('franjas pegadas (09–13 + 13–17) son una sola ventana (R32)', () => {
+  it('franjas pegadas (09–13 + 13–13:30) son una sola ventana (R32): se miden juntas, no la última sola', () => {
     const h = tienda({
       wednesday: day(true, [
         ['09:00', '13:00'],
-        ['13:00', '17:00'],
+        ['13:00', '13:30'],
       ]),
     })
-    // 12:30: la ventana junta llega a las 17:00 (no sólo 13:00–17:00 desde las 13:00)
-    expect(v(ventanaAlLlegar(h, local('2026-10-14T12:30'), TZ))).toEqual({ abrimos: null, valeHasta: '2026-10-14T23:00:00.000Z' })
+    // 12:30: la ventana junta llega a las 13:30 y le quedan 60 min; la última franja sola (13:00–13:30) sólo tendría 30
+    expect(v(ventanaAlLlegar(h, local('2026-10-14T12:30'), TZ))).toEqual({ abrimos: null, valeHasta: '2026-10-14T19:30:00.000Z' })
+  })
+
+  it('franjas de días distintos que se solapan: si la del día anterior ya no alcanza, vale la de hoy donde también está abierto', () => {
+    // vie 20:00–02:00 y sáb 00:00–23:59; sáb 01:30: al viernes le quedan 30 min, pero el sábado ya abrió y le quedan casi 22 h
+    const h = tienda({ friday: diaTienda('20:00', '02:00'), saturday: diaTienda('00:00', '23:59') })
+    expect(v(ventanaAlLlegar(h, local('2026-10-17T01:30'), TZ))).toEqual({ abrimos: null, valeHasta: '2026-10-18T05:59:00.000Z' })
   })
 
   it('la apertura siguiente nunca deja un valeHasta a menos de 60 min de ahora', () => {
