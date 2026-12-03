@@ -110,9 +110,16 @@ describe('aviso en vivo de turno cerrado · dice quién cerró', () => {
     expect(avisado().staffName).toBe('')
   })
 
-  // La terminal guarda a quien tocó «Cerrar caja», pero un cierre hecho sin red se entrega con la sesión de quien esté
-  // dentro al volver la conexión, y ésa es la que queda en `closedById`.
-  it('🔴 cierre sin red: la cajera lo tocó y se entregó con la sesión del gerente → sale sin nombre, de ninguno de los dos', async () => {
+  // La terminal guarda a quien tocó «Cerrar caja» y un cierre hecho sin red lo entrega la sesión de quien esté dentro
+  // después. Si quien tocó es del negocio, ya quedó en `closedById` (hz:1d10e3f9:D2) y sale su nombre.
+  it('🔴 cierre sin red: la cajera lo tocó, lo entregó la sesión del gerente y quedó a nombre de la cajera → sale la CAJERA', async () => {
+    await broadcastClosedShift(VENUE, turnoCerrado({ staffId: GERENTE, closedById: CAJERA }), CAJERA)
+
+    expect(avisado()).toMatchObject({ staffId: CAJERA, staffName: 'Cajera Uno' })
+  })
+
+  // Si a lo declarado no se le pudo creer, en `closedById` quedó quien entregó: no coinciden y no se acredita a nadie.
+  it('🔴 lo que dijo la terminal no se pudo comprobar (quedó la sesión del gerente) → sale sin nombre, de ninguno de los dos', async () => {
     await broadcastClosedShift(VENUE, turnoCerrado({ staffId: CAJERA, closedById: GERENTE }), CAJERA)
 
     expect(broadcastShiftEvent).toHaveBeenCalledTimes(1)

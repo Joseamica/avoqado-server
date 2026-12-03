@@ -1888,6 +1888,28 @@ async function publishShiftCloseToPos(venueId: string, shift: ClosableShift, req
 }
 
 /**
+ * Quién CERRÓ el turno (hz:1d10e3f9:D2). La terminal guarda a la persona que tocó «Cerrar caja» y la reenvía tal cual; un cierre
+ * hecho sin red se entrega con la sesión de quien esté dentro al volver la conexión, y ésa sólo es quien lo ENTREGÓ (queda en
+ * `TpvShiftOperation.actorStaffId` y en la bitácora).
+ *
+ * Se le cree a la terminal si esa persona es de ESTE negocio. No se pide que siga activa ni que conserve el permiso: lo hecho
+ * sin red es de quien lo hizo aunque la den de baja antes de sincronizar (precedente «A24», 19-oct). Quien entrega sí pasa su
+ * propia revisión de sesión y permiso (`requireShiftOperationAccess`), así que nadie gana un permiso por lo que diga el cuerpo.
+ *
+ * `declaradoComprobado`: `null` si no hubo nada que comprobar (la terminal no declaró a nadie, o es la misma persona).
+ */
+async function resolverQuienCerro(
+  venueId: string,
+  context: ShiftCloseRequestContext,
+): Promise<{ quienCerro: string | null; declaradoComprobado: boolean | null }> {
+  const sesion = context.actorStaffId ?? null
+  const declarado = context.operation?.declaredStaffId
+  if (!declarado || declarado === sesion) return { quienCerro: sesion, declaradoComprobado: null }
+  const esDelNegocio = await prisma.staffVenue.findFirst({ where: { staffId: declarado, venueId }, select: { id: true } })
+  return esDelNegocio ? { quienCerro: declarado, declaradoComprobado: true } : { quienCerro: sesion, declaradoComprobado: false }
+}
+
+/**
  * Aviso en vivo de «turno cerrado». Dice quién CERRÓ (`closedById`), no quién abrió: el panel sólo pinta ese nombre, y con
  * el gesto único pueden ser personas distintas. Si el cierre no trae persona, se cae a quien abrió, para que el aviso siga
  * diciendo de qué turno es.
@@ -1895,9 +1917,9 @@ async function publishShiftCloseToPos(venueId: string, shift: ClosableShift, req
  * 🔴 Si la lectura del nombre falla, el aviso sale igual y sin nombre: el cierre ya quedó guardado y el panel tiene que
  * recargar su lista. Exportada sólo para su prueba.
  *
- * 🔴 `quienTocoCerrar` es la persona que la terminal guardó al tocar «Cerrar caja». Un cierre hecho sin red se entrega con
- * la sesión de quien esté dentro al volver la conexión, y ésa es la que queda en `closedById`. Si no coinciden no se puede
- * acreditar a ninguna de las dos (lo que dice la terminal viene sin verificar), así que el aviso sale sin nombre.
+ * 🔴 `quienTocoCerrar` es la persona que la terminal guardó al tocar «Cerrar caja». Si es de este negocio, ya es la que quedó
+ * en `closedById` (`resolverQuienCerro`) y sale su nombre. Si no se le pudo creer, en `closedById` quedó quien entregó el
+ * cierre: no coinciden, no se puede acreditar a ninguna de las dos y el aviso sale sin nombre.
  */
 export async function broadcastClosedShift(venueId: string, updatedShift: Shift, quienTocoCerrar?: string): Promise<void> {
   try {
@@ -2169,6 +2191,8 @@ async function closeShiftUsingRequest(
   context: ShiftCloseRequestContext,
   operation?: PreparedCloseOperation,
 ): Promise<ShiftCloseExecutionResult> {
+  // Antes de reclamar el turno: si esta lectura falla, no queda nada a medias y la terminal reintenta.
+  const { quienCerro, declaradoComprobado } = await resolverQuienCerro(venueId, context)
   const claim = await claimShiftForClose(venueId, shiftId, context.now ?? (() => new Date()), operation, context.actorStaffId)
   if ('result' in claim) return refreshClosePair(claim.result, venueId)
   const { shift, claimedAt, operationRow } = claim
@@ -2395,7 +2419,8 @@ async function closeShiftUsingRequest(
       // 🔴 QUIÉN cerró. `staffId` es quien ABRIÓ, y con el gesto único no tienen por qué ser la
       // misma persona. Nunca se cae a `shift.staffId`: copiarlo afirmaría que quien abrió también
       // cerró, que es exactamente el supuesto que esta columna existe para dejar de hacer.
-      closedById: context.actorStaffId ?? null,
+      // Tampoco es siempre la sesión: un cierre hecho sin red lo entrega quien esté dentro después (`resolverQuienCerro`).
+      closedById: quienCerro,
       endingCash,
       cashDeclared,
       cashDifference,
@@ -2416,7 +2441,7 @@ async function closeShiftUsingRequest(
       reportData: reportData as Prisma.InputJsonValue,
     }
 
-    const auditData: Record<string, string | number | undefined> = {
+    const auditData: Record<string, string | number | boolean | undefined> = {
       source: request.source,
       action: request.action,
       outcome,
@@ -2437,6 +2462,10 @@ async function closeShiftUsingRequest(
             declaredStaffId: context.operation?.declaredStaffId,
           }
         : {}),
+      // Quién cerró y, si lo entregó la sesión de otra persona, quién lo entregó (`resolverQuienCerro`).
+      closedById: quienCerro ?? undefined,
+      ...(declaradoComprobado === null ? {} : { declaredStaffIdVerified: declaradoComprobado }),
+      ...(quienCerro !== (context.actorStaffId ?? null) ? { deliveredByStaffId: context.actorStaffId } : {}),
     }
     if (request.countedCash) auditData.countedCash = moneyString(new Decimal(request.countedCash))
     if (cashDifference) auditData.cashDifference = moneyString(cashDifference)
@@ -2559,7 +2588,7 @@ async function closeShiftUsingRequest(
       try {
         await cerrarTurnoDeCaja({
           venueId,
-          staffId: context.actorStaffId ?? null,
+          staffId: quienCerro,
           staffName: null,
           source: 'TURNO_TPV',
           yaCerrado: { shiftId },
