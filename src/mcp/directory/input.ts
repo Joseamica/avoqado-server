@@ -7,6 +7,8 @@ const OMITTED: Record<string, readonly string[]> = {
   create_discount: ['automatic'],
   // D13.2 (22-nov): `reportType` es nuevo en el MCP manual; el certificado conserva lo que se revisó (su «byPeriod» va por día).
   export_sales_summary: ['reportType'],
+  // hz:5fad4f26:D1 (1-dic): el área de reportes es nueva en el MCP manual; el certificado conserva la entrada que se revisó.
+  create_category: ['reportArea'],
 }
 
 export function directoryInputSchema<T extends Record<string, unknown> | undefined>(name: string, inputSchema: T): T {

@@ -560,27 +560,19 @@ export interface MenuItemAvailabilityChangedPayload extends BaseEventPayload {
 
 /**
  * Shift Event Payloads - Real-time shift management
+ *
+ * 🔴 Aviso ligero: sólo dice QUÉ turno, de quién y cuándo. Nunca lleva importes (ventas, efectivo, propinas, diferencia de
+ * caja): el aviso llega a todos los conectados del negocio, tengan o no «Ver turnos». Las cifras se piden a la API, que sí
+ * revisa `shifts:read`. No agregues aquí un campo con dinero ni un `metadata` libre.
  */
 export interface ShiftEventPayload extends BaseEventPayload {
   shiftId: string
+  /** Quien hizo el gesto: quien abrió (`shift_opened`) o quien cerró (`shift_closed`). Puede venir sin nombre (`''`). */
   staffId: string
   staffName: string
   status: 'OPEN' | 'CLOSED'
   startTime: string
   endTime?: string
-  startingCash?: number
-  endingCash?: number
-  cashDeclared?: number
-  cashDifference?: number
-  totalSales?: number
-  totalTips?: number
-  totalOrders?: number
-  totalCashPayments?: number
-  totalCardPayments?: number
-  totalVoucherPayments?: number
-  totalOtherPayments?: number
-  totalProductsSold?: number
-  metadata?: Record<string, any>
 }
 
 /**

@@ -406,7 +406,9 @@ export async function receiveStock(poId: string, venueId: string, items: Receive
 
   // Mobile sends DELTAS (quantity received in this scan); the shared
   // state-machine takes the ABSOLUTE accumulated target, so convert first.
+  const alConfirmar: Array<() => void> = [] // la bitácora, sólo si se confirma toda la recepción (Codex D14 r6)
   await prisma.$transaction(async tx => {
+    alConfirmar.length = 0
     for (const receiveItem of items) {
       const poItem = po.items.find(i => i.id === receiveItem.itemId)
       if (!poItem) continue
@@ -430,9 +432,11 @@ export async function receiveStock(poId: string, venueId: string, items: Receive
           quantityReceived: targetQty,
         } as UpdatePurchaseOrderItemStatusDto,
         staffId,
+        alConfirmar,
       )
     }
   })
+  alConfirmar.forEach(escribir => escribir())
 
   // Determine overall PO status
   const updatedPO = await prisma.purchaseOrder.findFirst({

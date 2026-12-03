@@ -15,6 +15,8 @@ keywords:
   - no baja el inventario
   - no se descuentan los ingredientes
   - rastrear por receta
+  - ingrediente en negativo
+  - inventario en negativo
 ---
 
 ## Antes de empezar
@@ -33,3 +35,4 @@ El inventario es para los negocios que tienen incluida la función de inventario
 - Con *Rastrear por cantidad*, la venta descuenta las piezas del producto, no los ingredientes de su receta.
 - Si el producto llevaba *Rastrear por cantidad*, al tocar *Agregar Receta* sale «¿Cambiar a Receta?»: con *Sí, cambiar* se borra su conteo por cantidad y luego se abre la receta. Para eso necesitas permiso para editar el inventario.
 - Si no encuentras el producto en *Recetas*, revisa directo su pestaña *Inventario* (pasos 2 y 3).
+- Si un ingrediente no alcanzaba, la venta lo descuenta igual y el ingrediente queda en negativo (por ejemplo, −200 g). No es un error: falta registrar lo que entró. Registra la compra o haz un conteo, y lo que entre cubre primero lo que faltaba.

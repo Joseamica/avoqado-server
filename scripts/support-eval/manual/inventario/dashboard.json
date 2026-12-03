@@ -4622,7 +4622,8 @@
       "paginas": [
         "dashboard/inicio/entender-inicio-dashboard",
         "dashboard/inicio/cambiar-sucursal",
-        "dashboard/reportes/comparar-inicio-y-resumen-de-ventas"
+        "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
+        "dashboard/reportes/ventas-por-hora-laboral"
       ]
     },
     {
