@@ -1892,9 +1892,11 @@ async function publishShiftCloseToPos(venueId: string, shift: ClosableShift, req
  * hecho sin red se entrega con la sesión de quien esté dentro al volver la conexión, y ésa sólo es quien lo ENTREGÓ (queda en
  * `TpvShiftOperation.actorStaffId` y en la bitácora).
  *
- * Se le cree a la terminal si esa persona es de ESTE negocio. No se pide que siga activa ni que conserve el permiso: lo hecho
- * sin red es de quien lo hizo aunque la den de baja antes de sincronizar (precedente «A24», 19-oct). Quien entrega sí pasa su
- * propia revisión de sesión y permiso (`requireShiftOperationAccess`), así que nadie gana un permiso por lo que diga el cuerpo.
+ * Se le cree a la terminal sólo si esa persona es del equipo ACTIVO de este negocio, igual que al vendedor que manda el aparato
+ * en una venta. Si ya la dieron de baja o la eliminaron (o el id es ajeno o inventado), el cierre queda a nombre de quien lo
+ * entregó y la bitácora guarda lo que dijo la terminal: es la misma regla que el founder fijó para las ventas de la cola
+ * («C», 21-nov: «a nombre de quien lo termina, con nota»; `vendedorDadoDeBaja.ts`). Quien entrega pasa su propia revisión de
+ * sesión y permiso (`requireShiftOperationAccess`), así que nadie gana un permiso por lo que diga el cuerpo.
  *
  * `declaradoComprobado`: `null` si no hubo nada que comprobar (la terminal no declaró a nadie, o es la misma persona).
  */
@@ -1905,8 +1907,8 @@ async function resolverQuienCerro(
   const sesion = context.actorStaffId ?? null
   const declarado = context.operation?.declaredStaffId
   if (!declarado || declarado === sesion) return { quienCerro: sesion, declaradoComprobado: null }
-  const esDelNegocio = await prisma.staffVenue.findFirst({ where: { staffId: declarado, venueId }, select: { id: true } })
-  return esDelNegocio ? { quienCerro: declarado, declaradoComprobado: true } : { quienCerro: sesion, declaradoComprobado: false }
+  const esDelEquipo = await prisma.staffVenue.findFirst({ where: { staffId: declarado, venueId, active: true }, select: { id: true } })
+  return esDelEquipo ? { quienCerro: declarado, declaradoComprobado: true } : { quienCerro: sesion, declaradoComprobado: false }
 }
 
 /**

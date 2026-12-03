@@ -332,9 +332,10 @@ describe('quién cerró: quien tocó «Cerrar caja», no quien entregó el cierr
   const CAJERA = 'cm00000000000000000000005'
   const conDeclarada = (declaredStaffId: string) => ({ operation: { ...context().operation, declaredStaffId } })
   const bitacoraDelCierre = () => m.activityLog.create.mock.calls.map(([c]: any) => c.data).find((d: any) => d.action === 'SHIFT_CLOSED')
-  const esDelNegocio = (quienes: string[]) =>
+  /** El equipo ACTIVO de este negocio. Quien no esté aquí (baja, eliminada, de otro negocio) no tiene membresía activa. */
+  const esDelNegocio = (activos: string[]) =>
     m.staffVenue.findFirst.mockImplementation(async ({ where }: any) =>
-      where?.venueId === V && quienes.includes(where?.staffId) ? { id: 'sv' } : null,
+      where?.venueId === V && where?.active === true && activos.includes(where?.staffId) ? { id: 'sv' } : null,
     )
   beforeEach(() => {
     m.activityLog.create.mockClear()
@@ -355,12 +356,24 @@ describe('quién cerró: quien tocó «Cerrar caja», no quien entregó el cierr
     })
   })
 
-  it('una cajera dada de baja antes de sincronizar sigue siendo quien cerró (no se filtra por activa ni por permiso)', async () => {
+  // Misma regla que las ventas de la cola (founder «C», 21-nov; `vendedorDadoDeBaja.ts`): a quien ya no es del equipo no se le
+  // acredita por lo que diga el aparato. Queda quien lo entregó, y la bitácora guarda a quién nombró la terminal (Codex r1).
+  it('🔴 a la cajera la dieron de baja o la eliminaron antes de sincronizar: queda quien lo entregó, con lo que dijo la terminal', async () => {
+    esDelNegocio([])
+    await close(A, requestBody(), conDeclarada(CAJERA))
+
+    expect(shift.closedById).toBe(S)
+    expect((cerrarTurnoDeCaja as jest.Mock).mock.calls[0][0]).toMatchObject({ staffId: S })
+    expect(bitacoraDelCierre().data).toMatchObject({ closedById: S, declaredStaffId: CAJERA, declaredStaffIdVerified: false })
+    const consulta = m.staffVenue.findFirst.mock.calls.map(([c]: any) => c).find((c: any) => c.where?.staffId === CAJERA)
+    expect(consulta.where).toEqual({ staffId: CAJERA, venueId: V, active: true })
+  })
+
+  it('a quien tocó no se le vuelve a pedir el permiso al entregar (pudo cambiar de puesto mientras no había red)', async () => {
     esDelNegocio([CAJERA])
     await close(A, requestBody(), conDeclarada(CAJERA))
 
-    const consulta = m.staffVenue.findFirst.mock.calls.map(([c]: any) => c).find((c: any) => c.where?.staffId === CAJERA)
-    expect(consulta.where).toEqual({ staffId: CAJERA, venueId: V })
+    expect(shift.closedById).toBe(CAJERA)
     expect(getUserAccess).not.toHaveBeenCalledWith(CAJERA, V)
   })
 
