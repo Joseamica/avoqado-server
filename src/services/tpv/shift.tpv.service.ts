@@ -1894,21 +1894,28 @@ async function publishShiftCloseToPos(venueId: string, shift: ClosableShift, req
  *
  * 🔴 Si la lectura del nombre falla, el aviso sale igual y sin nombre: el cierre ya quedó guardado y el panel tiene que
  * recargar su lista. Exportada sólo para su prueba.
+ *
+ * 🔴 `quienTocoCerrar` es la persona que la terminal guardó al tocar «Cerrar caja». Un cierre hecho sin red se entrega con
+ * la sesión de quien esté dentro al volver la conexión, y ésa es la que queda en `closedById`. Si no coinciden no se puede
+ * acreditar a ninguna de las dos (lo que dice la terminal viene sin verificar), así que el aviso sale sin nombre.
  */
-export async function broadcastClosedShift(venueId: string, updatedShift: Shift): Promise<void> {
+export async function broadcastClosedShift(venueId: string, updatedShift: Shift, quienTocoCerrar?: string): Promise<void> {
   try {
     const broadcastingService = socketManager.getBroadcastingService()
     if (!broadcastingService) return
 
     const quienId = updatedShift.closedById ?? updatedShift.staffId
-    const persona = await prisma.staff.findUnique({ where: { id: quienId }, select: { firstName: true, lastName: true } }).catch(error => {
-      logger.warn('No se pudo leer el nombre para el aviso de turno cerrado; sale sin nombre', {
-        shiftId: updatedShift.id,
-        venueId,
-        error: error instanceof Error ? error.message : String(error),
-      })
-      return null
-    })
+    const sinAcreditar = Boolean(quienTocoCerrar && updatedShift.closedById && quienTocoCerrar !== updatedShift.closedById)
+    const persona = sinAcreditar
+      ? null
+      : await prisma.staff.findUnique({ where: { id: quienId }, select: { firstName: true, lastName: true } }).catch(error => {
+          logger.warn('No se pudo leer el nombre para el aviso de turno cerrado; sale sin nombre', {
+            shiftId: updatedShift.id,
+            venueId,
+            error: error instanceof Error ? error.message : String(error),
+          })
+          return null
+        })
 
     broadcastingService.broadcastShiftEvent(venueId, 'closed', {
       shiftId: updatedShift.id,
@@ -2519,7 +2526,7 @@ async function closeShiftUsingRequest(
 
     // External effects are attempted only after the Shift + ActivityLog transaction commits.
     await publishShiftCloseToPos(venueId, shift, request)
-    await broadcastClosedShift(venueId, updatedShift)
+    await broadcastClosedShift(venueId, updatedShift, context.operation?.declaredStaffId)
 
     // 🔴 UN GESTO, DOS REGISTROS (Task 5): cerrar el turno cierra también la gaveta ligada.
     //

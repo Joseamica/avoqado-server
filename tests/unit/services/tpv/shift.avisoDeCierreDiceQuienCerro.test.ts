@@ -109,4 +109,20 @@ describe('aviso en vivo de turno cerrado · dice quién cerró', () => {
 
     expect(avisado().staffName).toBe('')
   })
+
+  // La terminal guarda a quien tocó «Cerrar caja», pero un cierre hecho sin red se entrega con la sesión de quien esté
+  // dentro al volver la conexión, y ésa es la que queda en `closedById`.
+  it('🔴 cierre sin red: la cajera lo tocó y se entregó con la sesión del gerente → sale sin nombre, de ninguno de los dos', async () => {
+    await broadcastClosedShift(VENUE, turnoCerrado({ staffId: CAJERA, closedById: GERENTE }), CAJERA)
+
+    expect(broadcastShiftEvent).toHaveBeenCalledTimes(1)
+    expect(avisado()).toMatchObject({ shiftId: 'turno-1', staffName: '', status: 'CLOSED' })
+    expect(buscarPersona).not.toHaveBeenCalled()
+  })
+
+  it('la terminal declara a la misma persona de la sesión: sale su nombre', async () => {
+    await broadcastClosedShift(VENUE, turnoCerrado(), GERENTE)
+
+    expect(avisado()).toMatchObject({ staffId: GERENTE, staffName: 'Gerente Dos' })
+  })
 })
