@@ -31,7 +31,7 @@ import { getSalesSummary, type SalesSummaryFilters } from '@/services/dashboard/
 import { getSalesByItem } from '@/services/dashboard/sales-by-item.dashboard.service'
 import { getBasicMetricsData, getChartData, getExtendedMetrics } from '@/services/dashboard/generalStats.dashboard.service'
 import { salesSummary as salesSummaryMovil } from '@/controllers/mobile/reports.mobile.controller'
-import { MINDFORM_NEW_VENUE_ID } from '@/services/legacy/qrPayments.legacy.service'
+import { LEGACY_MINDFORM_VENUE_ID, MINDFORM_NEW_VENUE_ID } from '@/services/legacy/qrPayments.legacy.service'
 
 const TZ = 'America/Mexico_City'
 const s = `cubetas-${Date.now()}`
@@ -176,8 +176,9 @@ beforeAll(async () => {
     await admin.query(`CREATE TABLE "${ESQUEMA}"."Tip" ("paymentId" text, amount numeric, "createdAt" timestamp)`)
     await admin.query(
       `INSERT INTO "${ESQUEMA}"."Payment" (id, "venueId", amount, status, method, "createdAt", currency) VALUES
-         ('pi_cubetas_1', 'mindform_prado', 2000, 'ACCEPTED', 'STRIPE', '2026-12-06 05:50:00', 'MXN'),
-         ('pi_cubetas_2', 'mindform_prado', 1500, 'ACCEPTED', 'STRIPE', '2026-12-06 10:20:00', 'MXN')`,
+         ('pi_cubetas_1', $1, 2000, 'ACCEPTED', 'STRIPE', '2026-12-06 05:50:00', 'MXN'),
+         ('pi_cubetas_2', $1, 1500, 'ACCEPTED', 'STRIPE', '2026-12-06 10:20:00', 'MXN')`,
+      [LEGACY_MINDFORM_VENUE_ID],
     )
     await admin.query(`INSERT INTO "${ESQUEMA}"."Tip" ("paymentId", amount) VALUES ('pi_cubetas_1', 200)`)
   } finally {

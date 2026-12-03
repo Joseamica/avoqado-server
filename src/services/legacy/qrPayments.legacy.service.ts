@@ -14,7 +14,7 @@ import { sanitizeTimezone } from '../../utils/sanitizeTimezone'
 import { HORA_DE_CORTE } from '../../utils/diaDeNegocio'
 
 // Legacy venue ID in the old DB (hardcoded — single venue)
-const LEGACY_MINDFORM_VENUE_ID = 'mindform_prado'
+export const LEGACY_MINDFORM_VENUE_ID = 'mindform_prado'
 
 // New venue ID in avoqado-server DB
 export const MINDFORM_NEW_VENUE_ID = 'cmisvi38o001fhr2828ygmxi2'
