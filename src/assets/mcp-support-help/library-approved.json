@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-03T11:17:51.014Z",
-  "approvedHash": "cbb1988033dc10226ca782a55465eee9c0351a5dbe5796a265167aa9615aedf9",
+  "approvedAt": "2026-12-03T12:26:43.974Z",
+  "approvedHash": "488b07e79e91b0dfc4fe445300a22ceb2e11c371bfd9cf373d8154689ed492d4",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -705,7 +705,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/crear-orden-de-compra": {
-      "sha256": "4cda0664f5c030cde9561829a591d9b8a1a16f8ef92e32b0aece6ff23e185143",
+      "sha256": "9c24e75fad267f54f2dfa053b72dfc4d2638f46dff3ab8ffbd1a92248d05fb51",
       "requiredPermissions": [
         "inventory:read",
         "inventory:create"
@@ -740,7 +740,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/por-que-una-receta-no-descuenta": {
-      "sha256": "2bbfc9e419824e116160b1ca948b466433b9897ab6ef23e67e7e43a5f084f109",
+      "sha256": "64e7dd3cadbff0d37b98947816d593101ff97ef37c856f9e5c2bfdb19c757dc9",
       "requiredPermissions": [
         "menu:read"
       ],
@@ -757,7 +757,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/ver-existencias-y-movimientos": {
-      "sha256": "3f6aed75a931a85fbd98ed32e02c92314791e93dca7b14659e02601851daf732",
+      "sha256": "d66429b6bd352f7c007e77191636a6e28129bd83df138b93137704de58239651",
       "requiredPermissions": [
         "inventory:read"
       ],

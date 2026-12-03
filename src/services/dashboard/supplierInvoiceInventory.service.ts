@@ -243,8 +243,10 @@ export async function confirmSupplierInvoiceInventory(
   staffId: string,
   includeIeps = false,
 ) {
+  const alConfirmar: Array<() => void> = [] // la bitácora de cada renglón, sólo si se confirma la recepción (Codex D14 r6)
   const { createdSupplier, ...result } = await prisma.$transaction(
     async tx => {
+      alConfirmar.length = 0
       await tx.$queryRaw(Prisma.sql`SELECT id FROM "PurchaseOrderInvoice" WHERE id = ${invoiceId} AND "venueId" = ${venueId} FOR UPDATE`)
       const review = await buildReview(tx, venueId, invoiceId, includeIeps)
       if (review.confirmationToken !== confirmationToken)
@@ -374,6 +376,7 @@ export async function confirmSupplierInvoiceInventory(
             receivedDate: now.toISOString(),
           },
           staffId,
+          alConfirmar,
         )
       }
       return {
@@ -385,6 +388,7 @@ export async function confirmSupplierInvoiceInventory(
     },
     { timeout: 30000 },
   )
+  alConfirmar.forEach(escribir => escribir())
   if (createdSupplier) {
     void logAction({
       staffId,

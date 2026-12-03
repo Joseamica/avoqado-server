@@ -172,7 +172,7 @@ export class NightlyLowStockJob {
               AND rm."notifyOnLowStock" = true
               AND rm."currentStock" <= rm."reorderPoint"
             ORDER BY
-              CASE WHEN rm."currentStock" = 0 THEN 0 ELSE 1 END,
+              CASE WHEN rm."currentStock" <= 0 THEN 0 ELSE 1 END,
               (rm."currentStock" / NULLIF(rm."reorderPoint", 0)) ASC
           `
 
@@ -258,7 +258,8 @@ export class NightlyLowStockJob {
             currentStock: item.currentStock,
             reorderPoint: item.reorderPoint,
             unit: item.unit,
-            isOutOfStock: item.currentStock === 0,
+            // En cero o en negativo (D14: una venta por receta puede dejarlo debajo de cero) está agotado.
+            isOutOfStock: item.currentStock <= 0,
           }))
 
           const dashboardUrl = `${FRONTEND_URL}/venues/${venue.slug}/inventory/raw-materials`
@@ -396,7 +397,7 @@ export class NightlyLowStockJob {
                 data: {
                   venueId: venue.id,
                   rawMaterialId: item.id,
-                  alertType: item.currentStock === 0 ? 'OUT_OF_STOCK' : 'LOW_STOCK',
+                  alertType: item.currentStock <= 0 ? 'OUT_OF_STOCK' : 'LOW_STOCK',
                   threshold: item.reorderPoint,
                   currentLevel: item.currentStock,
                   lastNotifiedAt: new Date(),
