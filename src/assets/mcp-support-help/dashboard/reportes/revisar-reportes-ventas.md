@@ -58,13 +58,14 @@ Antes de enviar un reporte a dirección o contabilidad, guarda el rango exacto d
 
 ## El renglón «Cancelaciones» del Resumen de ventas
 
-En **Reportes > Resumen de ventas** aparece un renglón informativo: **Cancelaciones: N cuentas canceladas · K cuentas con productos anulados**. No suma a ninguna venta ni a ningún total: sólo te dice cuántas cuentas tuvieron una cancelación o un producto anulado. Su ayuda dice «De las cuentas abiertas en este periodo».
+En **Reportes > Resumen de ventas** aparece un renglón informativo: **Cancelaciones**, que dice, por ejemplo, «2 cuentas canceladas · 3 cuentas con productos anulados». No suma a ninguna venta ni a ningún total: sólo te dice cuántas cuentas tuvieron una cancelación o un producto anulado. Su ayuda dice «De las cuentas abiertas en este periodo».
 
-- **N cuentas canceladas:** al tocarlo abre **Ventas > Pedidos** en la pestaña **Cancelados**, con las mismas fechas del Resumen.
-- **K cuentas con productos anulados:** al tocarlo abre **Ventas > Pedidos** con el filtro **Con productos anulados** y las mismas fechas. Dentro de cada cuenta, **Actividad** dice qué producto se anuló, el motivo y quién lo hizo.
+- **El número de cuentas canceladas:** al tocarlo abre **Ventas > Pedidos** en la pestaña **Cancelados**, con las mismas fechas del Resumen.
+- **El número de cuentas con productos anulados:** al tocarlo abre **Ventas > Pedidos** con el filtro **Con productos anulados** y las mismas fechas. Dentro de cada cuenta, **Actividad** dice el motivo y quién lo hizo, y el nombre del producto cuando quedó registrado al anularlo (algunas anulaciones antiguas no lo guardaron).
+- **Un número en 0 no se puede tocar:** sólo los números mayores que 0 abren **Pedidos**.
 - Si no hubo ninguna, el renglón dice **Sin cancelaciones en este periodo**.
 - El periodo es el de las cuentas **abiertas** en esas fechas: una cuenta que se abrió ayer y se canceló hoy cuenta en ayer.
-- Sólo cuenta lo que se registró con **Anular producto**. Un producto que se quitó con **Quitar** en la terminal, que quitó un repartidor o que se quitó desde la pantalla de cocina no entra en K.
+- Sólo cuenta lo que se registró con **Anular producto**. Un producto que se quitó con **Quitar** en la terminal, que quitó la plataforma de reparto o que se quitó desde la pantalla de cocina no cuenta en el número de cuentas con productos anulados.
 - Sólo lo ven las personas que también pueden ver **Pedidos**. Si no lo ves y deberías, pídele a quien administra tu cuenta el permiso para ver **Pedidos**.
 - No aparece cuando el Resumen está filtrado por método de pago o por cuenta de comercio. Quita ese filtro para verlo.
 
