@@ -74,9 +74,11 @@ export function contadoHaceMsInvalido(valor: unknown): boolean {
  * - su llegada (`createdAt`);
  * - si salió de un vale de inventario (venta, devolución, cancelación), cuándo nació el vale: el trabajador de
  *   inventario puede escribir el movimiento minutos después del hecho;
- * - si es una VENTA de una cuenta: cuándo la abrió el aparato sin red (`Order.clientCreatedAt`) y su PRIMER pago
- *   (`Payment.clientCreatedAt` de un cobro sin red, o su llegada). El primero y no el último: un reembolso parcial es otro
- *   pago de la misma cuenta y no debe mover la venta (Codex r2-R2);
+ * - si es una VENTA de una cuenta: cuándo la abrió el aparato sin red (`Order.clientCreatedAt`), cuándo entró ESE producto a
+ *   la cuenta (`OrderItem.createdAt`, por el renglón del vale: lo de una mesa se sirve al pedirse y se descuenta al cobrar;
+ *   hz:e9a77248:D7) y su PRIMER pago (`Payment.clientCreatedAt` de un cobro sin red, o su llegada). El primero y no el
+ *   último: un reembolso parcial es otro pago de la misma cuenta y no debe mover la venta (Codex r2-R2). Es la hora del
+ *   PRODUCTO y no la de la cuenta: una ronda que entra después de contar a una mesa abierta antes sí es «después»;
  * - si es una merma, la hora del aparato (`clientOccurredAt`). Un reloj atrasado la saca de la cuenta: eso es lo de antes,
  *   y es mejor que restarla dos veces (Codex r2-B2).
  * Así el filtro por `createdAt` (con índice) no pierde nada: todas son ≤ `createdAt`.
@@ -85,6 +87,7 @@ const HORA_EFECTIVA = Prisma.sql`LEAST(
     m."createdAt",
     COALESCE(p."createdAt", m."createdAt"),
     COALESCE(o."clientCreatedAt", m."createdAt"),
+    COALESCE(oi."createdAt", m."createdAt"),
     COALESCE(pago.t, m."createdAt"),
     COALESCE(w."clientOccurredAt", m."createdAt")
   )`
@@ -104,6 +107,7 @@ const NO_CUENTA = Prisma.sql`NOT (
     )`
 
 const PAGO_DE_LA_VENTA = Prisma.sql`LEFT JOIN "Order" o ON p."effectKind" = 'SALE' AND o.id = p."orderId"
+      LEFT JOIN "OrderItem" oi ON o.id IS NOT NULL AND oi.id = pl."orderItemId" AND oi."orderId" = o.id
       LEFT JOIN LATERAL (
         SELECT MIN(COALESCE(pay."clientCreatedAt", pay."createdAt")) AS t
           FROM "Payment" pay
