@@ -36,7 +36,7 @@ Antes de cambiar cualquier configuración, identifica si el objetivo es activar 
 ## Pasos
 
 1. Abre **Ventas > Transacciones** para confirmar el estado actual de cobros.
-2. Abre **Ventas > Reglas de cobro** (la pantalla dice **Reglas de cuentas de cobro**) para ver tus cuentas de cobro y decidir cuándo aparece cada una en la terminal: por **Horario**, **Ubicación**, **Monto del ticket**, **Tope de monto procesado** o **Quién cobra**. Es del plan Premium.
+2. Abre **Ventas > Reglas de cobro** (la pantalla dice **Reglas de cuentas de cobro**) para ver tus cuentas de cobro y decidir cuándo aparece cada una en la terminal: por **Horario**, **Ubicación**, **Monto del ticket**, **Tope de monto procesado** o **Quién cobra**. Depende de tu plan: https://avoqado.io/pricing.
 3. Si la pantalla dice «Este negocio aún no tiene cuentas de cobro configuradas. Contacta a soporte para agregarlas.», o te falta una cuenta, pídesela a soporte.
 4. **Terminal Virtual** todavía dice **Muy pronto**: aún no se cobra con ella desde el panel.
 5. **Disputas** también dice **Muy pronto**: si un cliente desconoce un cargo o hay un contracargo, pide ayuda a soporte.
