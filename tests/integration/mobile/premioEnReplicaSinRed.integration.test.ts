@@ -5,20 +5,47 @@
  * (`isOfflineReplay` + `createdAtLocal`, la caja nueva con `stampRewardPartsAware`) y el SERVIDOR calcula otro premio ($30: la pieza
  * es el café). La venta ya ocurrió: no se le exige lo que cobró la caja. Se canjea UNA vez por el monto del SERVIDOR, la cuenta queda
  * debiendo la diferencia y queda el rastro `STAMP_REWARD_NOT_AS_CHARGED`. El reenvío con la MISMA llave no vuelve a canjear.
+ * R5b (Codex r3): después la cola sube el efectivo por su ruta (`POST …/orders/:orderId/pay`, con su llave): queda GUARDADO un solo
+ * cobro de $30 y la venta debiendo $15, también al reenviar el cobro con la misma llave.
  *
  * R3: la marca `isOfflineReplay` SOLA (sin la hora de captura) ya no salta la guarda: esa venta recibe `STAMP_REWARD_AMOUNT_CHANGED`,
  * como una venta en vivo, y el premio sigue por cobrar.
  */
 import { randomUUID } from 'crypto'
+import type { NextFunction, Request, Response } from 'express'
 import prisma from '@/utils/prismaClient'
 import { createOrderWithItems } from '@/services/mobile/order.mobile.service'
-import { computeOrderBalance } from '@/services/shared/orderBalance'
 
 // El rastro es una fila de ActivityLog: se escribe de verdad (la configuración de integración lo deja en `jest.fn()`).
 jest.mock('@/services/dashboard/activity-log.service', () => jest.requireActual('@/services/dashboard/activity-log.service'))
 jest.mock('@/services/wallet/notifyPassUpdated.service', () => ({
   notifyCustomerPassUpdated: jest.fn().mockResolvedValue({ notified: 0 }),
 }))
+jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: jest.fn(() => null) } }))
+jest.mock('@/services/dashboard/receipt.dashboard.service', () => ({ generateAndStoreReceipt: jest.fn().mockResolvedValue(undefined) }))
+// R5b: la ruta REAL del cobro de la cola; sólo la identidad viene de una cabecera de prueba (permiso y servicio, reales).
+jest.mock('@/middlewares/authenticateToken.middleware', () => ({
+  authenticateTokenMiddleware: (req: Request, res: Response, next: NextFunction) => {
+    const actorId = req.get('x-test-actor')
+    if (!actorId) return res.status(401).json({ success: false, message: 'Autenticación requerida' })
+    Object.assign(req, { authContext: { userId: actorId, venueId: req.params.venueId, orgId: req.params.venueId, role: 'CASHIER' } })
+    next()
+  },
+}))
+jest.mock('@/middlewares/registerDevice.middleware', () => ({
+  registerDeviceMiddleware: (_req: Request, _res: Response, next: NextFunction) => next(),
+  capturarVenueDeLaRuta: (_req: Request, _res: Response, next: NextFunction) => next(),
+}))
+
+const express = require('express') as typeof import('express')
+const request = require('supertest') as typeof import('supertest')
+const mobileRouter = (require('@/routes/mobile.routes') as typeof import('@/routes/mobile.routes')).default
+const app = express()
+app.use(express.json())
+app.use('/api/v1/mobile', mobileRouter)
+app.use((error: { statusCode?: number; message?: string; code?: string }, _req: Request, res: Response, _next: NextFunction) => {
+  res.status(error.statusCode ?? 500).json({ success: false, message: error.message, code: error.code })
+})
 
 const venueId = `itest-premio-replica-${randomUUID()}`
 let staffId: string
@@ -46,6 +73,8 @@ afterAll(async () => {
   await prisma.orderDiscount.deleteMany({ where: { orderId: { in: ordenes } } })
   await prisma.orderItem.deleteMany({ where: { orderId: { in: ordenes } } })
   await prisma.orderCustomer.deleteMany({ where: { orderId: { in: ordenes } } })
+  await prisma.paymentEffect.deleteMany({ where: { venueId } })
+  await prisma.payment.deleteMany({ where: { venueId } })
   await prisma.order.deleteMany({ where: { venueId } })
   await prisma.stampReward.deleteMany({ where: { venueId } })
   await prisma.stampCard.deleteMany({ where: { venueId } })
@@ -141,10 +170,6 @@ describe('premio en una venta de la cola sin red (PostgreSQL real)', () => {
     })
     expect(Number(orden.discountAmount)).toBe(30)
     expect(Number(orden.total)).toBe(45)
-    // Saldo: la cajera cobró $30 ($75 − los $45 que su caja descontó). Con lo que asentó el servidor la venta queda debiendo $15.
-    const saldo = computeOrderBalance(orden, [{ amount: 30, tipAmount: 0, type: 'REGULAR' }])
-    expect(saldo.remainingBalance.toNumber()).toBe(15)
-    expect(saldo.isFullyPaid).toBe(false)
 
     // UN canje: el premio quemado y ligado a la única fila de descuento de la venta, dirigida al renglón del café.
     const descuentos = await prisma.orderDiscount.findMany({ where: { orderId: primera.id }, take: 10 })
@@ -175,6 +200,54 @@ describe('premio en una venta de la cola sin red (PostgreSQL real)', () => {
     const alFinal = await rastros(primera.id, 2)
     expect(alFinal).toHaveLength(2)
     for (const fila of alFinal) expect(fila.data).toMatchObject({ stampRewardId: premio, expectedCents: 4500, confirmedCents: 3000 })
+
+    // R5b · la cola sube el efectivo que la cajera recibió: $30 ($75 − los $45 que su caja descontó), con el cuerpo de la cola.
+    const llaveDelCobro = randomUUID()
+    const cobro = {
+      amount: 3000,
+      tip: 0,
+      status: 'COMPLETED',
+      method: 'CASH',
+      splitType: 'FULLPAYMENT',
+      staffId,
+      source: 'AVOQADO_ANDROID',
+      idempotencyKey: llaveDelCobro,
+      isOfflineReplay: true,
+      createdAtLocal: Date.now() - 10 * 60_000,
+    }
+    const pagar = () =>
+      request(app).post(`/api/v1/mobile/venues/${venueId}/orders/${primera.id}/pay`).set('x-test-actor', staffId).send(cobro)
+    const guardado = async () => {
+      const [cuenta, cobros] = await Promise.all([
+        prisma.order.findUniqueOrThrow({
+          where: { id: primera.id },
+          select: { paidAmount: true, remainingBalance: true, paymentStatus: true, total: true },
+        }),
+        prisma.payment.findMany({ where: { venueId, orderId: primera.id }, select: { id: true, amount: true, status: true }, take: 10 }),
+      ])
+      return {
+        pagado: Number(cuenta.paidAmount),
+        debe: Number(cuenta.remainingBalance),
+        estado: cuenta.paymentStatus,
+        total: Number(cuenta.total),
+        cobros: cobros.map(c => ({ id: c.id, monto: Number(c.amount), estado: c.status })),
+      }
+    }
+
+    const res = await pagar()
+
+    expect(res.status).toBe(200)
+    // En Postgres: UN cobro de $30 y la venta debiendo $15 (lo que el servidor no reconoció del premio), con su rastro arriba.
+    const trasPagar = await guardado()
+    expect(trasPagar).toMatchObject({ pagado: 30, debe: 15, estado: 'PARTIAL', total: 45 })
+    expect(trasPagar.cobros).toEqual([{ id: expect.any(String), monto: 30, estado: 'COMPLETED' }])
+
+    // El reenvío del cobro con la MISMA llave (la cola perdió la respuesta): el mismo cobro, nada nuevo guardado.
+    const reintento = await pagar()
+
+    expect(reintento.status).toBe(200)
+    expect(reintento.body.payment.paymentId).toBe(res.body.payment.paymentId)
+    expect(await guardado()).toEqual(trasPagar)
   })
 
   it('🔴 R3: la marca de la cola SIN la hora de captura no salta la guarda: no se aplica, dice el monto nuevo y el premio sigue', async () => {
