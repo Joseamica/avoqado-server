@@ -11,6 +11,7 @@ import { Decimal } from '@prisma/client/runtime/library'
 import { legacyPool } from './legacyPool'
 import logger from '../../config/logger'
 import { sanitizeTimezone } from '../../utils/sanitizeTimezone'
+import { HORA_DE_CORTE } from '../../utils/diaDeNegocio'
 
 // Legacy venue ID in the old DB (hardcoded — single venue)
 const LEGACY_MINDFORM_VENUE_ID = 'mindform_prado'
@@ -413,6 +414,10 @@ export interface LegacyPeriodMetricsResult {
  * methodFilter: undefined → all eligible legacy rows; 'CARD' → only card rows;
  * 'CASH' → only cash rows. (Legacy rows are only ever CARD or CASH.)
  *
+ * diaDeNegocio (hz:117e7d39:D6): la misma regla que las barras nativas con la marca — días, semanas, meses y día de la semana sobre la
+ * hora local menos `HORA_DE_CORTE`, y cada barra empieza a las 4:00 —, para que un cobro QR de la 1:30 caiga en la MISMA barra que uno
+ * nativo de ese día de negocio (nunca dos barras el mismo día). Las horas no cambian.
+ *
  * Part of the temporary MindForm QR bridge — delete with the rest when the
  * native QR module ships.
  */
@@ -422,6 +427,7 @@ export async function getLegacyPeriodMetrics(
   reportType: LegacyPeriodReportType,
   timezone: string,
   methodFilter?: 'CARD' | 'CASH',
+  diaDeNegocio = false,
 ): Promise<LegacyPeriodMetricsResult> {
   if (!legacyPool) {
     logger.warn('[LegacyQRPayments] getLegacyPeriodMetrics skipped — legacyPool is null')
@@ -435,6 +441,10 @@ export async function getLegacyPeriodMetrics(
   // this bridge is temporary and runs against the legacy database, not through Prisma.
   const wall = `((p."createdAt" AT TIME ZONE 'UTC') AT TIME ZONE '${tz}')`
   const instantOf = (truncUnit: string) => `(DATE_TRUNC('${truncUnit}', ${wall}) AT TIME ZONE '${tz}')`
+  // Con el día de negocio: `truncarAlNegocioSqlRaw` (diaDeNegocioSql.ts) escrito aquí, sobre la base anterior.
+  const corte = `INTERVAL '${HORA_DE_CORTE} hours'`
+  const instantOfNegocio = (truncUnit: string) => `((DATE_TRUNC('${truncUnit}', ${wall} - ${corte}) + ${corte}) AT TIME ZONE '${tz}')`
+  const deCubeta = (truncUnit: string) => (diaDeNegocio ? instantOfNegocio(truncUnit) : instantOf(truncUnit))
 
   let periodExpr: string
   switch (reportType) {
@@ -442,19 +452,19 @@ export async function getLegacyPeriodMetrics(
       periodExpr = `(EXTRACT(EPOCH FROM ${instantOf('hour')}) * 1000)::bigint`
       break
     case 'days':
-      periodExpr = `(EXTRACT(EPOCH FROM ${instantOf('day')}) * 1000)::bigint`
+      periodExpr = `(EXTRACT(EPOCH FROM ${deCubeta('day')}) * 1000)::bigint`
       break
     case 'weeks':
-      periodExpr = `(EXTRACT(EPOCH FROM ${instantOf('week')}) * 1000)::bigint`
+      periodExpr = `(EXTRACT(EPOCH FROM ${deCubeta('week')}) * 1000)::bigint`
       break
     case 'months':
-      periodExpr = `(EXTRACT(EPOCH FROM ${instantOf('month')}) * 1000)::bigint`
+      periodExpr = `(EXTRACT(EPOCH FROM ${deCubeta('month')}) * 1000)::bigint`
       break
     case 'hourlySum':
       periodExpr = `EXTRACT(HOUR FROM ${wall})::int`
       break
     case 'dailySum':
-      periodExpr = `EXTRACT(DOW FROM ${wall})::int`
+      periodExpr = `EXTRACT(DOW FROM ${wall}${diaDeNegocio ? ` - ${corte}` : ''})::int`
       break
     default:
       // Un tipo de reporte que no se agrupa por periodo: no hay filas que dar, y no es una caída.

@@ -60,7 +60,10 @@ export interface PromotionSalesFilters {
   reportType?: PromotionReportType
   /** Venue IANA timezone — decide en qué día/hora cae cada venta. */
   timezone?: string
-  /** Día de negocio (hz:117e7d39:D6): el rango va de las 4:00 a las 3:59:59.999. El panel lo pide con `diaDeNegocio=1`; el MCP siempre. */
+  /**
+   * Día de negocio (hz:117e7d39:D6): el rango va de las 4:00 a las 3:59:59.999 y las barras por día, semana y mes también cortan a las
+   * 4:00. El panel lo pide con `diaDeNegocio=1`; el MCP siempre.
+   */
   diaDeNegocio?: boolean
 }
 
@@ -228,7 +231,7 @@ export async function getPromotionSales(venueId: string, filters: PromotionSales
   // ── Por período (gráfica) ─────────────────────────────────────────────────
   let byPeriod: PromotionPeriodMetrics[] | undefined
   if (reportType !== 'summary') {
-    byPeriod = await calculatePromotionPeriodMetrics(venueId, parsedStartDate, parsedEndDate, reportType, timezone)
+    byPeriod = await calculatePromotionPeriodMetrics(venueId, parsedStartDate, parsedEndDate, reportType, timezone, diaDeNegocio)
   }
 
   logger.info('Reporte de promociones calculado', {
@@ -258,6 +261,7 @@ async function calculatePromotionPeriodMetrics(
   endDate: Date,
   reportType: Exclude<PromotionReportType, 'summary'>,
   timezone: string,
+  diaDeNegocio = false,
 ): Promise<PromotionPeriodMetrics[]> {
   const safeTz = sanitizeTimezone(timezone)
 
@@ -270,7 +274,10 @@ async function calculatePromotionPeriodMetrics(
   // Venue wall clock of the UTC column (double AT TIME ZONE). With a single one the stored
   // UTC value was read as local time: a 20:00 sale landed on the next day, at hour 02.
   // D4: la hora REAL de la venta, igual que Ventas por artículo (D1).
-  const groupByExpression = `DATE_TRUNC('${truncUnit[reportType]}', ${localWallClockRaw(safeTz, sqlHoraReal('o'))})`
+  // Día de negocio: la hora local menos el corte (la 1:30 del sábado es del viernes). La barra conserva el contrato de este reporte
+  // (la FECHA de pared del día de negocio, formateada en UTC abajo), por eso no va `truncarAlNegocioSqlRaw`, que da el instante.
+  const corte = diaDeNegocio && reportType !== 'hours' ? ` - INTERVAL '${HORA_DE_CORTE} hours'` : ''
+  const groupByExpression = `DATE_TRUNC('${truncUnit[reportType]}', ${localWallClockRaw(safeTz, sqlHoraReal('o'))}${corte})`
 
   const periodQuery = `
     SELECT

@@ -54,7 +54,7 @@ describe('getChartData · permiso de Reservaciones para «reservation-overview»
 
     await getChartData(req as any, res, next)
 
-    expect(mockGetChartData).toHaveBeenCalledWith('v1', 'reservation-overview', req.query)
+    expect(mockGetChartData).toHaveBeenCalledWith('v1', 'reservation-overview', req.query, { diaDeNegocio: false })
     expect(res.status).toHaveBeenCalledWith(200)
     expect(res.json).toHaveBeenCalledWith({ reservations: [], summary: {}, total: 0, byStatus: {} })
     expect(next).not.toHaveBeenCalled()
@@ -66,7 +66,7 @@ describe('getChartData · permiso de Reservaciones para «reservation-overview»
     await getChartData(req as any, res, next)
 
     expect(mockTienePermiso).not.toHaveBeenCalled()
-    expect(mockGetChartData).toHaveBeenCalledWith('v1', 'peak-hours', req.query)
+    expect(mockGetChartData).toHaveBeenCalledWith('v1', 'peak-hours', req.query, { diaDeNegocio: false })
     expect(res.status).toHaveBeenCalledWith(200)
     expect(next).not.toHaveBeenCalled()
   })
