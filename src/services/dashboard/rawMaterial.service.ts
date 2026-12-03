@@ -3,9 +3,9 @@ import { Decimal } from '@prisma/client/runtime/library'
 import prisma from '../../utils/prismaClient'
 import AppError, { BadRequestError, NotFoundError } from '../../errors/AppError'
 import { CreateRawMaterialDto, UpdateRawMaterialDto, AdjustStockDto } from '../../schemas/dashboard/inventory.schema'
-import { createStockBatch, deductStockFIFO, deductStockFIFOInTx, INSUMO_NO_ENCONTRADO } from './fifoBatch.service'
+import { crearLoteEnTx, createStockBatch, deductStockFIFO, deductStockFIFOInTx, INSUMO_NO_ENCONTRADO } from './fifoBatch.service'
 import { wasteHistoryFields } from './productInventory.service'
-import { withSerializableRetry } from '../../utils/serializableRetry'
+import { withDeadlockRetry, withSerializableRetry } from '../../utils/serializableRetry'
 import { sendLowStockAlertNotification } from './notification.service'
 import { logAction } from './activity-log.service'
 import { areUnitsCompatible, convertUnit } from '../../utils/unitConversion'
@@ -688,68 +688,70 @@ export async function adjustStock(venueId: string, rawMaterialId: string, data: 
     // Create the batch, update currentStock and record the movement atomically.
     // Previously createStockBatch ran OUTSIDE this transaction, so any later
     // failure (this overflow, a timeout, etc.) left an orphan batch in FIFO.
-    const { batch, updated } = await prisma.$transaction(async tx => {
-      const created = await createStockBatch(
-        venueId,
-        rawMaterialId,
-        {
-          quantity: data.quantity,
-          unit: rawMaterial.unit,
-          costPerUnit: rawMaterial.costPerUnit.toNumber(), // Use current cost
-          receivedDate: new Date(),
-          expirationDate:
-            rawMaterial.perishable && rawMaterial.shelfLifeDays
-              ? new Date(Date.now() + rawMaterial.shelfLifeDays * 24 * 60 * 60 * 1000)
-              : undefined,
-        },
-        staffId,
-        tx,
-        { skipAudit: true },
-      )
-
-      // 🔴 INCREMENTO ATÓMICO, NO ASIGNACIÓN (fase 3, 2026-08-13). Antes esto
-      // escribía `newStock` calculado desde la lectura hecha al INICIO de la
-      // función: dos ajustes concurrentes (o un ajuste cruzado con una
-      // recepción de OC) leían el mismo saldo y la segunda escritura PISABA a
-      // la primera. Estar dentro de la transacción no lo previene — con READ
-      // COMMITTED un leer-modificar-escribir sigue perdiendo actualizaciones;
-      // sólo delegar la suma a la base (`increment`) lo evita.
-      const updatedRm = await tx.rawMaterial.update({
-        where: { id: rawMaterialId },
-        data: {
-          currentStock: { increment: data.quantity },
-          lastCountAt: data.type === RawMaterialMovementType.COUNT ? new Date() : rawMaterial.lastCountAt,
-        },
-      })
-
-      // El kardex deriva previousStock/newStock del RESULTADO del update — la
-      // lectura vieja mentiría bajo concurrencia y rompería la cadena
-      // previousStock[i] == newStock[i-1] con la que se reconstruye el saldo.
-      const newStockAtomic = updatedRm.currentStock
-      const previousStockAtomic = newStockAtomic.sub(data.quantity)
-
-      await tx.rawMaterialMovement.create({
-        data: {
-          rawMaterialId,
+    // Un cruce con una venta del mismo insumo (40P01) repite la transacción completa (hz:a66e7173:D1): sólo escribe en la base.
+    const { batch, updated } = await withDeadlockRetry(
+      async tx => {
+        const created = await crearLoteEnTx(
           venueId,
-          batchId: created.id,
-          type: data.type,
-          quantity: data.quantity,
-          unit: rawMaterial.unit,
-          previousStock: previousStockAtomic,
-          newStock: newStockAtomic,
-          costImpact: created.costPerUnit.mul(data.quantity),
-          reason: data.reason || `Manual addition (Batch: ${created.batchNumber})`,
-          reference: data.reference,
-          createdBy: staffId,
-        },
-      })
+          rawMaterialId,
+          {
+            quantity: data.quantity,
+            unit: rawMaterial.unit,
+            costPerUnit: rawMaterial.costPerUnit.toNumber(), // Use current cost
+            receivedDate: new Date(),
+            expirationDate:
+              rawMaterial.perishable && rawMaterial.shelfLifeDays
+                ? new Date(Date.now() + rawMaterial.shelfLifeDays * 24 * 60 * 60 * 1000)
+                : undefined,
+          },
+          tx,
+        )
 
-      return { batch: created, updated: updatedRm }
-    })
+        // 🔴 INCREMENTO ATÓMICO, NO ASIGNACIÓN (fase 3, 2026-08-13). Antes esto
+        // escribía `newStock` calculado desde la lectura hecha al INICIO de la
+        // función: dos ajustes concurrentes (o un ajuste cruzado con una
+        // recepción de OC) leían el mismo saldo y la segunda escritura PISABA a
+        // la primera. Estar dentro de la transacción no lo previene — con READ
+        // COMMITTED un leer-modificar-escribir sigue perdiendo actualizaciones;
+        // sólo delegar la suma a la base (`increment`) lo evita.
+        const updatedRm = await tx.rawMaterial.update({
+          where: { id: rawMaterialId },
+          data: {
+            currentStock: { increment: data.quantity },
+            lastCountAt: data.type === RawMaterialMovementType.COUNT ? new Date() : rawMaterial.lastCountAt,
+          },
+        })
+
+        // El kardex deriva previousStock/newStock del RESULTADO del update — la
+        // lectura vieja mentiría bajo concurrencia y rompería la cadena
+        // previousStock[i] == newStock[i-1] con la que se reconstruye el saldo.
+        const newStockAtomic = updatedRm.currentStock
+        const previousStockAtomic = newStockAtomic.sub(data.quantity)
+
+        await tx.rawMaterialMovement.create({
+          data: {
+            rawMaterialId,
+            venueId,
+            batchId: created.id,
+            type: data.type,
+            quantity: data.quantity,
+            unit: rawMaterial.unit,
+            previousStock: previousStockAtomic,
+            newStock: newStockAtomic,
+            costImpact: created.costPerUnit.mul(data.quantity),
+            reason: data.reason || `Manual addition (Batch: ${created.batchNumber})`,
+            reference: data.reference,
+            createdBy: staffId,
+          },
+        })
+
+        return { batch: created, updated: updatedRm }
+      },
+      { etiqueta: 'adjustStock' },
+    )
 
     // Audit AFTER commit (fire-and-forget, outside the tx) so a rolled-back batch
-    // never leaves a phantom STOCK_BATCH_CREATED log — createStockBatch skipped it.
+    // never leaves a phantom STOCK_BATCH_CREATED log — crearLoteEnTx has none.
     void logAction({
       staffId,
       venueId,
@@ -1287,6 +1289,9 @@ export async function deductStockForRecipe(
       timeoutMs: 15_000,
       maxRetries: 3,
       baseDelayMs: 40,
+      // Un cruce con otra transacción de los mismos insumos (40P01) también se repite, con este mismo lazo (hz:a66e7173:D1).
+      reintentarInterbloqueo: true,
+      etiqueta: 'deductStockForRecipe',
     },
   )
 

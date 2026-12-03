@@ -9,7 +9,7 @@
 import { assertPostingFence, PostingFenceLostError } from '@/services/inventory/postingFence'
 
 const SELLO = new Date('2026-11-12T18:00:00.123Z')
-const txQueDevuelve = (filas: Array<{ updatedAt: Date }>) => ({ $queryRaw: jest.fn().mockResolvedValue(filas) }) as any
+const txQueDevuelve = (filas: Array<{ updatedAt: Date; status?: string }>) => ({ $queryRaw: jest.fn().mockResolvedValue(filas) }) as any
 
 describe('assertPostingFence', () => {
   it('sin fence no toca la transacción (los llamadores sin vale no cambian)', async () => {
@@ -19,7 +19,7 @@ describe('assertPostingFence', () => {
   })
 
   it('con el mismo sello pasa, y bloquea la fila del vale con FOR UPDATE', async () => {
-    const tx = txQueDevuelve([{ updatedAt: new Date(SELLO.getTime()) }])
+    const tx = txQueDevuelve([{ updatedAt: new Date(SELLO.getTime()), status: 'APPLYING' }])
     await expect(assertPostingFence(tx, { postingId: 'p1', claimStamp: SELLO })).resolves.toBeUndefined()
     const [sql, ...valores] = tx.$queryRaw.mock.calls[0]
     expect(sql.join('?')).toMatch(/FROM "InventoryPosting"[\s\S]*FOR UPDATE/)
@@ -27,7 +27,13 @@ describe('assertPostingFence', () => {
   })
 
   it('con un sello distinto (otro trabajador re-reclamó) lanza PostingFenceLostError', async () => {
-    const tx = txQueDevuelve([{ updatedAt: new Date(SELLO.getTime() + 1) }])
+    // Con status APPLYING: sin él el rechazo saldría por el estado y la prueba no vigilaría la comparación del sello (Codex r4 #5).
+    const tx = txQueDevuelve([{ updatedAt: new Date(SELLO.getTime() + 1), status: 'APPLYING' }])
+    await expect(assertPostingFence(tx, { postingId: 'p1', claimStamp: SELLO })).rejects.toBeInstanceOf(PostingFenceLostError)
+  })
+
+  it('mismo sello pero el vale ya no está «aplicando» (se canceló en el mismo milisegundo) también se retira (hz:a66e7173:D1)', async () => {
+    const tx = txQueDevuelve([{ updatedAt: new Date(SELLO.getTime()), status: 'SKIPPED' }])
     await expect(assertPostingFence(tx, { postingId: 'p1', claimStamp: SELLO })).rejects.toBeInstanceOf(PostingFenceLostError)
   })
 
