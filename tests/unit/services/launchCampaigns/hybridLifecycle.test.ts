@@ -202,6 +202,26 @@ describe('safe purchase recovery and abandonment', () => {
     })
     await expect(cancelHybridPurchase('venue', 'purchase', 'staff')).resolves.toEqual({ status: 'CANCELLED' })
   })
+  it('Codex r2 #1: si bajo el candado ya hay una suscripción guardada (otro proceso la encontró), no se libera nada', async () => {
+    prismaMock.hybridBillingOperation.findUnique.mockResolvedValue({
+      providerId: null,
+      status: 'UNKNOWN',
+      createdAt: new Date(Date.now() - 25 * 3600000),
+    })
+    listSubs.mockResolvedValue({ data: [], has_more: false })
+    prismaMock.hybridPurchase.findUniqueOrThrow.mockResolvedValue({ ...purchase, stripeSubscriptionId: 'sub', status: 'PAYMENT_PENDING' })
+    await expect(cancelHybridPurchase('venue', 'purchase', 'staff')).rejects.toMatchObject({ code: 'HYBRID_PROVIDER_UNKNOWN' })
+    expect(prismaMock.hybridRedemption.updateMany).not.toHaveBeenCalled()
+  })
+  it('Codex r2 #2: un plan creado 30 s antes de anotar la operación no atora el intento', async () => {
+    const anotada = new Date(Date.now() - 25 * 3600000)
+    prismaMock.hybridBillingOperation.findUnique.mockResolvedValue({ providerId: null, status: 'UNKNOWN', createdAt: anotada })
+    listSubs.mockResolvedValue({
+      data: [{ id: 'plan', metadata: {}, created: Math.floor(anotada.getTime() / 1000) - 30 }],
+      has_more: false,
+    })
+    await expect(cancelHybridPurchase('venue', 'purchase', 'staff')).resolves.toEqual({ status: 'CANCELLED' })
+  })
   it('voids the unpaid invoice before cancelling its subscription and freeing the place', async () => {
     prismaMock.hybridPurchase.findUnique.mockResolvedValue({ ...purchase, stripeSubscriptionId: 'sub', initialInvoiceId: 'in' })
     const invoice = { id: 'in', status: 'open', customer: 'cus', parent: { subscription_details: { subscription: 'sub' } } }

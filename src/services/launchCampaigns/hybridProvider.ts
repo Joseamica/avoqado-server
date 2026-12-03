@@ -93,9 +93,7 @@ export async function suscripcionesDelIntento(customerId: string, purchaseId: st
     )
     count += page.data.length
     matches.push(
-      ...page.data
-        .filter(sub => sub.metadata?.hybridPurchaseId === purchaseId || enLaVentana(sub.created * 1000))
-        .map(sub => sub.id),
+      ...page.data.filter(sub => sub.metadata?.hybridPurchaseId === purchaseId || enLaVentana(sub.created * 1000)).map(sub => sub.id),
     )
     if (count > 1000 || matches.length > 1) throw new ConflictError('El intento requiere revisión antes de continuar.')
     after = page.has_more ? page.data.at(-1)?.id : undefined
@@ -115,10 +113,11 @@ export async function operacionSinNadaEnStripe(
 ): Promise<boolean> {
   if (!customerId || !operation || operation.providerId) return false
   if (!(operation.createdAt <= new Date(Date.now() - VENTANA_DE_LA_LLAVE_MS))) return false
-  // Un minuto antes de anotarla, por si el reloj de Stripe va adelantado. Cualquier duda (Stripe no contesta, más de una, más de
-  // 1000) deja todo como estaba: no se libera nada y el dueño ve el aviso de siempre (Codex r1 #3).
+  // Desde 5 s antes de anotarla (Stripe fecha en segundos y los relojes no son idénticos), para no confundir un plan contratado
+  // justo antes (Codex r2 #2). Cualquier duda (Stripe no contesta, más de una, más de 1000) deja todo como estaba: no se libera
+  // nada y el dueño ve el aviso de siempre (Codex r1 #3).
   try {
-    return (await suscripcionesDelIntento(customerId, purchaseId, new Date(operation.createdAt.getTime() - 60000))).length === 0
+    return (await suscripcionesDelIntento(customerId, purchaseId, new Date(operation.createdAt.getTime() - 5000))).length === 0
   } catch {
     return false
   }

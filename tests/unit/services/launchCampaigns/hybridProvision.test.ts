@@ -220,6 +220,10 @@ describe('provisioning the accepted intent', () => {
     expect(create).not.toHaveBeenCalled()
     expect(prismaMock.hybridRedemption.updateMany).not.toHaveBeenCalled()
   })
+  it('Codex r2 #1: si el intento se cerró mientras tanto, no se enseña la liga de pago', async () => {
+    prismaMock.hybridPurchase.updateMany.mockResolvedValue({ count: 0 })
+    await expect(provisionHybridPurchase('venue', 'purchase')).resolves.toMatchObject({ paymentUrl: null })
+  })
   it('opens one human-confirmed invoice for N grants without enabling them before payment', async () => {
     const result = await provisionHybridPurchase('venue', 'purchase')
     expect(result).toMatchObject({ status: 'PAYMENT_PENDING', paymentUrl: sub.latest_invoice.hosted_invoice_url })

@@ -152,7 +152,7 @@ export async function provisionHybridPurchase(venueId: string, purchaseId: strin
   let invoice = subscription.latest_invoice as Stripe.Invoice
   if (card && invoice.status === 'open') invoice = await payWithFrozenCard(purchaseId, invoice.id, card)
   const status = invoice.status === 'paid' ? 'PAID' : 'PAYMENT_PENDING'
-  await prisma.$transaction(async tx => {
+  const abierta = await prisma.$transaction(async tx => {
     await tx.hybridContract.createMany({
       data: quote.lines.map(line => {
         const publication = publications.find(pub => pub.id === line.publicationId)!
@@ -206,11 +206,13 @@ export async function provisionHybridPurchase(venueId: string, purchaseId: strin
           data: { subscriptionId: subscription.id, invoiceId: invoice.id },
         },
       })
+    return updated.count > 0
   })
   return {
     purchaseId,
     status: status === 'PAID' ? 'ACTIVATION_PENDING' : 'PAYMENT_PENDING',
-    paymentUrl: invoice.status === 'open' ? invoice.hosted_invoice_url : null,
+    // Codex r2 #1: un intento que se cerró mientras tanto (vencido o cancelado) no enseña una liga que cobraría sin dar acceso.
+    paymentUrl: abierta && invoice.status === 'open' ? invoice.hosted_invoice_url : null,
   }
 }
 

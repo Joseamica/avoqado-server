@@ -91,7 +91,9 @@ export async function cancelHybridPurchase(venueId: string, purchaseId: string, 
     if (['PAID', 'DELIVERING', 'COMPLETED'].includes(current.status))
       throw new ConflictError('El pago ya fue confirmado.', 'HYBRID_ALREADY_PAID')
     const prepared = await tx.hybridBillingOperation.findUnique({ where: { purchaseId_step: { purchaseId, step: 'SUBSCRIPTION' } } })
-    if (!providerClosed && !sinNadaEnStripe && (prepared || current.stripeSubscriptionId)) throw unknown()
+    // Codex r2 #1: lo que se revisó en Stripe vale sólo si, bajo el candado, nadie guardó todavía una suscripción del intento.
+    const sigueSinNada = sinNadaEnStripe && !current.stripeSubscriptionId && !prepared?.providerId
+    if (!providerClosed && !sigueSinNada && (prepared || current.stripeSubscriptionId)) throw unknown()
     const redemptions = await tx.hybridRedemption.findMany({
       where: { purchaseId, status: 'RESERVED' },
       orderBy: { campaignId: 'asc' },
