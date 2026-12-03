@@ -909,8 +909,15 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
         .describe(
           'The bill item the preview showed the reward landing on; the confirmation fills it, never invent it. If the reward would now land on another item, nothing is applied',
         ),
+      expectedUpdatedAt: z
+        .string()
+        .datetime()
+        .optional()
+        .describe(
+          'The reward version the preview showed; the confirmation fills it, never invent it. Required with confirm:true; if the reward changed since the preview, nothing is applied and you must preview again',
+        ),
     },
-    async ({ venueId, orderId, rewardId, confirm, expectedDiscount, resolvedOrderItemId }) => {
+    async ({ venueId, orderId, rewardId, confirm, expectedDiscount, resolvedOrderItemId, expectedUpdatedAt }) => {
       guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
       guard.requirePermission('loyalty:redeem', venueId) // 🔴 dinero: permiso propio, no `loyalty:update`
       const planGate = await planGateMessage(venueId, 'LOYALTY_PROGRAM', 'El programa de lealtad')
@@ -952,17 +959,28 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
           expectedDiscount: discountAmount,
           // Codex código r2 · R6: y la pieza que se enseñó (el mismo campo atado de «Anular producto»); otra pieza del mismo precio, no.
           ...(vista.renglonPremiadoId ? { resolvedOrderItemId: vista.renglonPremiadoId } : {}),
+          // Codex código r3 · R6b: y la versión del premio que se enseñó (un premio reactivado conserva su id).
+          expectedUpdatedAt: premio.updatedAt.toISOString(),
           message:
             `Vas a aplicar "${premio.rewardLabel}" a la cuenta ${vista.order.orderNumber}: ${queHara}.\n` +
             'El premio se quema y no se puede volver a usar. Confirma con el operador; luego vuelve a llamar con confirm:true.',
         })
       }
 
+      // R6b: sin la versión, la confirmación viene de una vista previa anterior a esta regla: no se canjea a ciegas.
+      if (!expectedUpdatedAt) {
+        return text({
+          ok: false,
+          needsInput: true,
+          error: 'Esta confirmación es de una vista previa anterior: pide la vista previa otra vez.',
+        })
+      }
       try {
         const r = await redeemStampReward(venueId, orderId, rewardId, {
           staffId: scope.staffId,
           ...(expectedDiscount !== undefined ? { descuentoEsperado: expectedDiscount } : {}),
           ...(resolvedOrderItemId !== undefined ? { renglonEsperado: resolvedOrderItemId } : {}),
+          versionEsperada: new Date(expectedUpdatedAt),
         })
         // El servicio ya escribe su propio ActivityLog; esto deja además el rastro
         // de que la acción vino del MCP y no del mostrador.

@@ -877,3 +877,65 @@ describe('R6 · el canje confirma también la pieza que se VIO', () => {
     expect(prismaMock.stampReward.updateMany).not.toHaveBeenCalled()
   })
 })
+
+/**
+ * Codex código r3 · R6b (hz:ca384958:D2): una devolución cancela el premio y una compra lo REACTIVA con el MISMO id
+ * (`completarCartilla`), quizá con otra regla del mismo monto. La vista previa del MCP firma la versión del premio (`updatedAt`, la
+ * misma que exige el quemado condicional) y el canje la coteja bajo el candado: si cambió, no se aplica y pide otra vista previa.
+ */
+describe('R6b · el canje confirma también la versión del premio que se VIO', () => {
+  const tx = prismaMock as any
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    prismaMock.$queryRaw.mockResolvedValue([{ id: 'o1' }])
+    prismaMock.order.count.mockResolvedValue(0)
+    prismaMock.order.findFirst.mockResolvedValue(ORDEN as any)
+    prismaMock.stampReward.findFirst.mockResolvedValue(PREMIO_MONTO as any)
+    prismaMock.stampReward.updateMany.mockResolvedValue({ count: 1 } as any)
+    prismaMock.orderDiscount.create.mockResolvedValue({ id: 'od1' } as any)
+    prismaMock.orderDiscount.findMany.mockResolvedValue([])
+  })
+
+  it('🔴 el premio se volvió a ganar (otra versión, mismo id y mismo monto) ⇒ 409; ni se quema ni se descuenta', async () => {
+    const error = await canjearPremioEnTx(tx, 'v1', 'o1', 'rw1', {
+      descuentoEsperado: 50,
+      versionEsperada: new Date('2026-10-21T17:00:00.000Z'),
+    }).catch(e => e)
+
+    expect(error).toMatchObject({
+      statusCode: 409,
+      code: 'STAMP_REWARD_AMOUNT_CHANGED',
+      message: 'El premio cambió desde la vista previa: pide la vista previa otra vez.',
+    })
+    expect(prismaMock.stampReward.updateMany).not.toHaveBeenCalled()
+    expect(prismaMock.orderDiscount.create).not.toHaveBeenCalled()
+    expect(recalculateOrderTotals).not.toHaveBeenCalled()
+  })
+
+  it('una versión ilegible tampoco canjea', async () => {
+    await expect(canjearPremioEnTx(tx, 'v1', 'o1', 'rw1', { versionEsperada: new Date('basura') })).rejects.toMatchObject({
+      code: 'STAMP_REWARD_AMOUNT_CHANGED',
+    })
+    expect(prismaMock.stampReward.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('la misma versión que se VIO ⇒ canjea (y el quemado sigue exigiendo esa versión)', async () => {
+    const r = await canjearPremioEnTx(tx, 'v1', 'o1', 'rw1', { versionEsperada: new Date(PREMIO_MONTO.updatedAt.getTime()) })
+    expect(r.discountAmount).toBe(50)
+    expect(prismaMock.stampReward.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ updatedAt: PREMIO_MONTO.updatedAt }) }),
+    )
+  })
+
+  it('sin versión esperada (caja, panel, tienda), como siempre', async () => {
+    expect((await canjearPremioEnTx(tx, 'v1', 'o1', 'rw1')).discountAmount).toBe(50)
+  })
+
+  it('redeemStampReward pasa la versión esperada al canje', async () => {
+    await expect(redeemStampReward('v1', 'o1', 'rw1', { versionEsperada: new Date('2026-10-21T17:00:00.000Z') })).rejects.toMatchObject({
+      code: 'STAMP_REWARD_AMOUNT_CHANGED',
+    })
+    expect(prismaMock.stampReward.updateMany).not.toHaveBeenCalled()
+  })
+})

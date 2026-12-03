@@ -166,6 +166,11 @@ export interface RedeemStampRewardOptions {
   descuentoEsperado?: number
   /** El renglón donde la vista previa del MCP dijo que caía el premio (Codex r2 · R6). Si hoy cae en otro, 409 sin escribir nada. */
   renglonEsperado?: string
+  /**
+   * La versión del premio que vio la vista previa del MCP (su `updatedAt`, Codex r3 · R6b): una devolución lo cancela y una compra lo
+   * REACTIVA con el mismo id y quizá otra regla. Si cambió (o es ilegible), 409 sin escribir nada.
+   */
+  versionEsperada?: Date
 }
 
 /** El premio tal como quedó quemado (la fila del canje). */
@@ -183,7 +188,7 @@ export async function canjearPremioEnTx(
   venueId: string,
   orderId: string,
   rewardId: string,
-  opciones: { calculo?: CalculoDelPremio; descuentoEsperado?: number; renglonEsperado?: string } = {},
+  opciones: { calculo?: CalculoDelPremio; descuentoEsperado?: number; renglonEsperado?: string; versionEsperada?: Date } = {},
 ): Promise<{ reward: StampRewardCanjeado; discountAmount: number; totals: TotalesDeOrden; renglonPremiadoId: string | null }> {
   if (!(await bloquearCuentaParaEditar(tx, { venueId, orderId }))) throw new NotFoundError('Orden no encontrada')
   // Pedidos en línea fase 2: un pedido de tarjeta sin cobrar tiene un total fijo (el de la tarjeta apartada).
@@ -214,6 +219,11 @@ export async function canjearPremioEnTx(
   // otra. Un premio ajeno simplemente no existe para este negocio.
   const reward = await tx.stampReward.findFirst({ where: { id: rewardId, venueId, customerId } })
   revisarPremio(reward)
+  // Codex código r3 · R6b: el premio que se VIO, no otro con el mismo id (reactivado tras una devolución). `updatedAt` es la misma versión
+  // que exige el quemado condicional de abajo; todo escritor del premio pasa por Prisma, que la mueve.
+  if (opciones.versionEsperada !== undefined && reward.updatedAt.getTime() !== opciones.versionEsperada.getTime()) {
+    throw new ConflictError('El premio cambió desde la vista previa: pide la vista previa otra vez.', 'STAMP_REWARD_AMOUNT_CHANGED')
+  }
 
   const base = Math.max(0, Number(order.subtotal) - Number(order.discountAmount ?? 0))
   const calculo = await calcularDescuento(tx, venueId, order, reward, opciones.calculo ?? 'PARTES')
@@ -510,6 +520,7 @@ export async function redeemStampReward(
         calculo: options.calculo,
         descuentoEsperado: options.descuentoEsperado,
         renglonEsperado: options.renglonEsperado,
+        versionEsperada: options.versionEsperada,
       }),
     {
       etiqueta: 'redeemStampReward',
