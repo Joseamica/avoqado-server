@@ -22,6 +22,8 @@ jest.mock('../../../../src/services/wallet/cardDesign.service', () => ({
 
 jest.mock('../../../../src/services/wallet/stampLedger.service', () => ({
   getStampCardStatus: jest.fn().mockResolvedValue({ stampsEarned: 2, stampsRequired: 7, rewardLabel: 'Café gratis' }),
+  // H10: el pase lee el avance con «Tu premio» = el premio ya ganado.
+  getStampCardStatusParaElPase: jest.fn().mockResolvedValue({ stampsEarned: 2, stampsRequired: 7, rewardLabel: 'Café gratis' }),
 }))
 
 jest.mock('../../../../src/config/env', () => ({

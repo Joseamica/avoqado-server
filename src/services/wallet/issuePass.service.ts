@@ -3,7 +3,7 @@ import { env } from '../../config/env'
 import { buildStoreCardPass } from './applePassBuilder.service'
 import { signPass } from './applePassSigner.service'
 import { getCardDesign } from './cardDesign.service'
-import { getStampCardStatus } from './stampLedger.service'
+import { getStampCardStatusParaElPase } from './stampLedger.service'
 import { issueApplePass } from './walletPass.service'
 import { ForbiddenError } from '../../errors/AppError'
 import { omitirPorDemo } from '../demo/candadoDemo'
@@ -62,7 +62,7 @@ export async function buildAndSignPassForCustomer(venueId: string, customerId: s
     pase ?? issueApplePass(venue.id, customer.id),
     getCardDesign(venue.id),
     // 🔴 El avance REAL. Es lo único que cambia entre la descarga original y esta.
-    getStampCardStatus(venue.id, customer.id),
+    getStampCardStatusParaElPase(venue.id, customer.id),
   ])
 
   const passJson = buildStoreCardPass({
