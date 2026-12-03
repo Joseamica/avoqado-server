@@ -273,6 +273,30 @@ test('dos peticiones concurrentes con el mismo folio descuentan una vez', async 
   expect(await prisma.inventoryMovement.count({ where: { wasteReportId: first.reportId } })).toBe(1)
 })
 
+test('🔴 D8: con el mismo folio, la segunda espera a la primera aunque ésta tarde más que los reintentos del candado', async () => {
+  // Con la base lenta (CI, 916 ms) la primera retiene el candado NOWAIT del producto más que los cinco
+  // intentos de la segunda (~0.75 s de espera) y la segunda contestaba 409 WASTE_RETRYABLE_CONFLICT.
+  // Aquí la lentitud es fija: la primera lectura de la respuesta es la de quien aplicó (la otra sólo lee
+  // después de recuperar el folio ya confirmado) y retiene la transacción 2.5 s.
+  const item = await product(10)
+  const input = request('PRODUCT', item.id, 4)
+  let primeraLectura = true
+  const read = async (_tx: Prisma.TransactionClient, summary: WasteSummary) => {
+    if (primeraLectura) {
+      primeraLectura = false
+      await new Promise(resolve => setTimeout(resolve, 2500))
+    }
+    return summary
+  }
+
+  const [first, second] = await Promise.all([logWaste(venueId, staffId, input, read), logWaste(venueId, staffId, input, read)])
+
+  expect(first).toEqual(second)
+  expect(await productStock(item.id)).toBe('6')
+  expect(await prisma.inventoryWasteReport.count({ where: { venueId } })).toBe(1)
+  expect(await prisma.inventoryMovement.count({ where: { wasteReportId: first.reportId } })).toBe(1)
+})
+
 test('otro payload y otro autor no recuperan el folio', async () => {
   const item = await product(10)
   const input = request('PRODUCT', item.id, 2)

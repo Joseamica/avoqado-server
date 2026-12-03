@@ -461,6 +461,11 @@ export async function logWaste<T>(
   let outcome: { summary: WasteSummary; result: WasteSummary | T; applied: boolean }
   try {
     outcome = await serializable(async tx => {
+      // El folio decide antes que el artículo (D8): la segunda petición con el MISMO folio espera aquí a la
+      // que ya lo está aplicando y después recupera su resultado. Sin esto competía por el candado NOWAIT del
+      // producto, cuyos reintentos (~0.75 s) son para OTRA escritura, y con la base lenta contestaba 409.
+      // Es el primer candado de la transacción y quien espera no retiene nada: no cierra ninguna espera circular.
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`avoqado:waste-key:v1:${venueId}:${payload.idempotencyKey}`}, 0))::text`
       const recovered = await recoverByKey(venueId, payload.idempotencyKey, actorStaffId, payload.payloadHash, tx)
       if (recovered) return { summary: recovered, result: await respond(tx, recovered), applied: false }
 
