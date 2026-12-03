@@ -22,26 +22,82 @@
 import 'dotenv/config'
 
 import { correr, elegirBase, exigirHostConfirmado, hostDeLaBase, leerValor, Rechazo } from './lib/linkingNumbers/baseCli'
+import type { Prisma } from '@prisma/client'
+import type { FilaDeRol } from '../src/lib/permisosDelRol'
 
 export const APPROVE = 'sale-verifications:approve'
 const REVIEW = 'sale-verifications:review'
 const TOPE_TIENDAS = 1_000
 const TOPE_CONJUNTOS = 5_000
 
-/** Por tienda: crear la fila de MANAGER, agregarle `approve` a lo que ya niega, o nada (ya lo niega). */
+/**
+ * Por tienda: crear la fila de MANAGER, agregarle `approve` a lo que ya niega, o nada (ya lo niega). Una fila que el dueño ya
+ * guardó con el editor nuevo (LISTA EXACTA, «Permisos como Square», hz:e255fb63:D3) NO se toca: se reporta en `exactas` (sus
+ * negaciones no se leen; se quita «Aprobar» desde «Roles y permisos»).
+ */
 export function planDenyApprove(
   venueIds: string[],
-  rows: { venueId: string; role: string; deniedPermissions: string[] }[],
-): { toCreate: string[]; toUpdate: { venueId: string; deniedPermissions: string[] }[]; alreadyDenied: string[] } {
-  const negadosDeManager = new Map(rows.filter(r => r.role === 'MANAGER').map(r => [r.venueId, r.deniedPermissions]))
-  const plan: ReturnType<typeof planDenyApprove> = { toCreate: [], toUpdate: [], alreadyDenied: [] }
+  rows: { venueId: string; role: string; deniedPermissions: string[]; exactSince?: Date | null }[],
+): { toCreate: string[]; toUpdate: { venueId: string; deniedPermissions: string[] }[]; alreadyDenied: string[]; exactas: string[] } {
+  const filaDeManager = new Map(rows.filter(r => r.role === 'MANAGER').map(r => [r.venueId, r]))
+  const plan: ReturnType<typeof planDenyApprove> = { toCreate: [], toUpdate: [], alreadyDenied: [], exactas: [] }
   for (const venueId of venueIds) {
-    const negados = negadosDeManager.get(venueId)
-    if (!negados) plan.toCreate.push(venueId)
-    else if (negados.includes(APPROVE)) plan.alreadyDenied.push(venueId)
-    else plan.toUpdate.push({ venueId, deniedPermissions: [...negados, APPROVE] })
+    const fila = filaDeManager.get(venueId)
+    if (!fila) plan.toCreate.push(venueId)
+    else if (fila.exactSince != null) plan.exactas.push(venueId)
+    else if (fila.deniedPermissions.includes(APPROVE)) plan.alreadyDenied.push(venueId)
+    else plan.toUpdate.push({ venueId, deniedPermissions: [...fila.deniedPermissions, APPROVE] })
   }
   return plan
+}
+
+/**
+ * La escritura, dentro de UNA transacción (hz:e255fb63:D3, Codex v6-r2 #11 y f1-r3 #1): toma los candados de las tiendas del plan,
+ * RELEE sus filas y vuelve a decidir ahí (lo que alguien guardó entre la simulación y aquí cuenta), y devuelve sólo las tiendas que
+ * la base de verdad escribió (una tienda borrada a la mitad no se cuenta ni se registra).
+ */
+export async function negarBajoCandado(
+  tx: Prisma.TransactionClient,
+  plan: { toCreate: string[]; toUpdate: { venueId: string }[] },
+  firmanteId: string,
+): Promise<{ creadas: string[]; agregadas: string[]; exactas: string[] }> {
+  const { SELECT_FILA_DE_ROL, candadosDePuestos } = await import('../src/lib/permisosDelRol')
+  await candadosDePuestos(tx, [...new Set([...plan.toCreate, ...plan.toUpdate.map(u => u.venueId)])], 'MANAGER')
+  // Sólo las tiendas que SIGUEN existiendo, y bloqueadas contra un borrado hasta que termine (Codex f1-r4 #1): una tienda borrada a
+  // la mitad no tumba el lote de las demás ni se cuenta.
+  const vivas: { id: string }[] = await tx.$queryRaw`SELECT id FROM "Venue" WHERE id = ANY(${[
+    ...new Set([...plan.toCreate, ...plan.toUpdate.map(u => u.venueId)]),
+  ]}::text[]) FOR SHARE`
+  const delPlan = vivas.map(v => v.id)
+  const bajoCandado = planDenyApprove(
+    delPlan,
+    await tx.venueRolePermission.findMany({
+      where: { venueId: { in: delPlan }, role: 'MANAGER' },
+      select: { venueId: true, role: true, ...SELECT_FILA_DE_ROL },
+      take: delPlan.length,
+    }),
+  )
+  const creadas = bajoCandado.toCreate.length
+    ? await tx.venueRolePermission.createManyAndReturn({
+        data: bajoCandado.toCreate.map(venueId => ({
+          venueId,
+          role: 'MANAGER' as const,
+          permissions: [],
+          deniedPermissions: [APPROVE],
+          modifiedBy: firmanteId,
+        })),
+        select: { venueId: true },
+      })
+    : []
+  // Una sola escritura (no una por tienda): con hasta mil tiendas, la transacción no debe vencer (Codex v6-r1 C3).
+  const agregadas = bajoCandado.toUpdate.length
+    ? await tx.venueRolePermission.updateManyAndReturn({
+        where: { venueId: { in: bajoCandado.toUpdate.map(u => u.venueId) }, role: 'MANAGER', exactSince: null },
+        data: { deniedPermissions: { push: APPROVE }, modifiedBy: firmanteId },
+        select: { venueId: true },
+      })
+    : []
+  return { creadas: creadas.map(f => f.venueId), agregadas: agregadas.map(f => f.venueId), exactas: bajoCandado.exactas }
 }
 
 /** Los MANAGER cuyo `PermissionSet` concede `approve` o `review`. `grants` = `evaluatePermissionList` (la regla de comodines). */
@@ -56,22 +112,20 @@ export const MANUAL_SALES = 'manual-sales:create'
 
 /**
  * Por dónde un MANAGER aún crea ventas ya aprobadas (Ventas externas): las tiendas cuya fila de MANAGER concede
- * `manual-sales:create` (`hasRole` = `hasPermission`, rol + lo que la tienda agrega y quita) y los MANAGER cuyo conjunto
+ * `manual-sales:create` (`concede` = `filaConcede` del lector único, heredada o lista exacta) y los MANAGER cuyo conjunto
  * propio lo concede (`grants` = `evaluatePermissionList`). Sólo se reporta.
  */
 export function managersWithManualSales<
-  F extends { venueId: string; role: string; permissions: string[]; deniedPermissions: string[] },
+  F extends FilaDeRol & { venueId: string; role: string },
   C extends { role: string; permissionSet: { permissions: string[] } | null },
 >(
   roleRows: F[],
   setRows: C[],
-  hasRole: (role: 'MANAGER', permissions: string[], required: string, denied: string[]) => boolean,
+  concede: (role: 'MANAGER', fila: FilaDeRol, required: string) => boolean,
   grants: (permissions: string[], required: string) => boolean,
 ): { venueIds: string[]; withSet: C[] } {
   return {
-    venueIds: roleRows
-      .filter(r => r.role === 'MANAGER' && hasRole('MANAGER', r.permissions, MANUAL_SALES, r.deniedPermissions))
-      .map(r => r.venueId),
+    venueIds: roleRows.filter(r => r.role === 'MANAGER' && concede('MANAGER', r, MANUAL_SALES)).map(r => r.venueId),
     withSet: setRows.filter(r => r.role === 'MANAGER' && !!r.permissionSet && grants(r.permissionSet.permissions, MANUAL_SALES)),
   }
 }
@@ -97,7 +151,8 @@ async function main(): Promise<void> {
 
   // Imports dinámicos: el cliente de Prisma lee DATABASE_URL al cargarse, y `elegirBase` ya la eligió.
   const { default: prisma } = await import('../src/utils/prismaClient')
-  const { evaluatePermissionList, hasPermission } = await import('../src/lib/permissions')
+  const { evaluatePermissionList } = await import('../src/lib/permissions')
+  const { SELECT_FILA_DE_ROL, esListaExacta, filaConcede } = await import('../src/lib/permisosDelRol')
   const { logAction } = await import('../src/services/dashboard/activity-log.service')
   try {
     const org = await prisma.organization.findUnique({ where: { id: orgId }, select: { id: true, name: true } })
@@ -119,7 +174,7 @@ async function main(): Promise<void> {
     const leerFilas = () =>
       prisma.venueRolePermission.findMany({
         where: { venueId: { in: ids }, role: 'MANAGER' },
-        select: { venueId: true, role: true, permissions: true, deniedPermissions: true },
+        select: { venueId: true, role: true, ...SELECT_FILA_DE_ROL },
         take: ids.length,
       })
     const filas = await leerFilas()
@@ -128,12 +183,22 @@ async function main(): Promise<void> {
       `Organización: ${org.name} · tiendas ${ids.length} · fila nueva ${plan.toCreate.length} · se agrega a la fila ${plan.toUpdate.length} · ya negado ${plan.alreadyDenied.length}`,
     )
 
-    // ¿Con la negación, MANAGER sigue aprobando en alguna tienda? (resolver real, con lo que la tienda le agrega al rol)
+    if (plan.exactas.length)
+      console.log(
+        `🔴 ${plan.exactas.length} tienda(s) ya guardaron el rol MANAGER con el editor nuevo (lista exacta): NO se tocan; quítale «Aprobar» desde Roles y permisos: ${plan.exactas.join(', ')}`,
+      )
+
+    // ¿Con la negación, MANAGER sigue aprobando en alguna tienda? (lector único, con lo que la tienda le agrega al rol)
     const sigueAprobando = (rows: typeof filas, negadosPlaneados?: Map<string, string[]>) => {
       const porTienda = new Map(rows.map(r => [r.venueId, r]))
       return ids.filter(id => {
         const fila = porTienda.get(id)
-        return hasPermission('MANAGER', fila?.permissions ?? null, APPROVE, negadosPlaneados?.get(id) ?? fila?.deniedPermissions ?? null)
+        const planeado = negadosPlaneados?.get(id)
+        const conElPlan: FilaDeRol | undefined =
+          planeado && !esListaExacta(fila)
+            ? { permissions: fila?.permissions ?? [], deniedPermissions: planeado, exactPermissions: [], exactSince: null }
+            : fila
+        return filaConcede('MANAGER', conElPlan, APPROVE)
       })
     }
     const planeados = new Map(plan.toUpdate.map(u => [u.venueId, u.deniedPermissions]))
@@ -161,7 +226,7 @@ async function main(): Promise<void> {
 
     // Ventas externas crea ventas ya aprobadas: un MANAGER que la usa sigue aprobando por ahí. Sólo se reporta.
     const nombreDe = new Map(tiendas.map(t => [t.id, t.name]))
-    const ventasExternas = managersWithManualSales(filas, conConjunto, hasPermission, evaluatePermissionList)
+    const ventasExternas = managersWithManualSales(filas, conConjunto, filaConcede, evaluatePermissionList)
     console.log(
       `MANAGER que puede crear Ventas externas (ya aprobadas; no se toca): ${ventasExternas.venueIds.length} tienda(s) por su rol · ${ventasExternas.withSet.length} con PermissionSet`,
     )
@@ -185,28 +250,15 @@ async function main(): Promise<void> {
       throw new Rechazo(2)
     }
 
-    // Sin carreras: la fila nueva salta si alguien la creó a la vez, y el `push` agrega a lo que la fila tenga EN ESE momento.
-    const r = await prisma.$transaction(async tx => {
-      const creadas = await tx.venueRolePermission.createMany({
-        data: plan.toCreate.map(venueId => ({
-          venueId,
-          role: 'MANAGER' as const,
-          permissions: [],
-          deniedPermissions: [APPROVE],
-          modifiedBy: firmante.id,
-        })),
-        skipDuplicates: true,
-      })
-      const agregadas = await tx.venueRolePermission.updateMany({
-        where: { venueId: { in: ids }, role: 'MANAGER', NOT: { deniedPermissions: { has: APPROVE } } },
-        data: { deniedPermissions: { push: APPROVE }, modifiedBy: firmante.id },
-      })
-      return { creadas: creadas.count, agregadas: agregadas.count }
-    })
-    console.log(`✅ Filas nuevas ${r.creadas} · approve agregado a ${r.agregadas} fila(s).`)
+    // Sin carreras (hz:e255fb63:D3, Codex v6-r2 #11): bajo los candados de las tiendas del plan se RELEE su fila y se vuelve a
+    // decidir ahí (crear, agregar, lista exacta o ya negado): lo que alguien guardó entre la simulación y aquí cuenta. Se
+    // escribe y se registra SÓLO lo que de verdad se escribió.
+    const escritas = await prisma.$transaction(tx => negarBajoCandado(tx, plan, firmante.id), { timeout: 30_000 })
+    console.log(`✅ Filas nuevas ${escritas.creadas.length} · approve agregado a ${escritas.agregadas.length} fila(s).`)
+    if (escritas.exactas.length) console.log(`🔴 ${escritas.exactas.length} tienda(s) pasaron a lista exacta mientras tanto: no se tocan.`)
 
-    // Bitácora DESPUÉS del commit: `logAction` usa el cliente global y nunca lanza.
-    for (const venueId of planeados.keys())
+    // Bitácora DESPUÉS del commit, sólo de lo escrito: `logAction` usa el cliente global y nunca lanza.
+    for (const venueId of [...escritas.creadas, ...escritas.agregadas])
       await logAction({
         staffId: firmante.id,
         venueId,
@@ -216,7 +268,14 @@ async function main(): Promise<void> {
         data: { role: 'MANAGER', denied: APPROVE, script: 'scripts/negar-aprobar-a-supervisores.ts' },
       })
 
-    const despues = sigueAprobando(await leerFilas())
+    // Una sola FOTO de la base para la comprobación final (Codex f1-r5, f1-r6 y f1-r7): las tiendas que existen y sus permisos se
+    // leen en la misma transacción REPEATABLE READ, así un borrado o un «Restablecer» a la mitad no mezcla dos momentos.
+    const [filasFinales, tiendasVivas] = await prisma.$transaction(
+      [leerFilas(), prisma.venue.findMany({ where: { id: { in: ids } }, select: { id: true }, take: ids.length })],
+      { isolationLevel: 'RepeatableRead' },
+    )
+    const existen = new Set(tiendasVivas.map(v => v.id))
+    const despues = sigueAprobando(filasFinales).filter(id => existen.has(id))
     console.log(
       despues.length
         ? `🔴 MANAGER sigue aprobando en ${despues.length} tienda(s): ${despues.join(', ')}`

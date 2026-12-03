@@ -29,7 +29,8 @@ import { createHash } from 'crypto'
 import { z } from 'zod'
 import { Prisma, TerminalPaymentRequestStatus } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
-import { evaluatePermissionList, hasPermission } from '../../lib/permissions'
+import { evaluatePermissionList } from '../../lib/permissions'
+import { SELECT_FILA_DE_ROL, filaConcede } from '../../lib/permisosDelRol'
 import { PIN_REGEX } from '../../schemas/common/pin.schema'
 import { normalizeTerminalId } from '../../communication/sockets/terminal-registry'
 import { candadoDeIntento, candadoDeSolicitud, llaveDeIntento, OPCIONES_DE_TRANSACCION_DEL_INTENTO } from './candadoDeIntento'
@@ -155,9 +156,9 @@ async function miembroConPermiso(
   } else {
     const custom = await tx.venueRolePermission.findUnique({
       where: { venueId_role: { venueId, role: sv.role } },
-      select: { permissions: true, deniedPermissions: true },
+      select: SELECT_FILA_DE_ROL,
     })
-    permitido = hasPermission(sv.role, custom?.permissions ?? null, RECONCILE_UNCHARGED_PERMISSION, custom?.deniedPermissions ?? null)
+    permitido = filaConcede(sv.role, custom, RECONCILE_UNCHARGED_PERMISSION)
   }
   return { id: sv.id, staffId: sv.staffId, permitido }
 }
@@ -962,7 +963,8 @@ export async function reconcileBankDeclined(input: {
         if (sinRechazo > 0) return 'NOT_ELIGIBLE' as const
       }
       const { afirmacionDeLaTerminal, desenlaceCanonico, sinAfirmacionDeLaTerminalSql } = await import('../terminal-payment.service')
-      const retenidaConAprobado = row.failureCode === 'BANK_APPROVED_AWAITING_PAYMENT' || row.failureCode === 'PAYMENT_UNBOUND_AWAITING_REVIEW'
+      const retenidaConAprobado =
+        row.failureCode === 'BANK_APPROVED_AWAITING_PAYMENT' || row.failureCode === 'PAYMENT_UNBOUND_AWAITING_REVIEW'
       const enVuelo =
         row.status === TerminalPaymentRequestStatus.PENDING ||
         row.status === TerminalPaymentRequestStatus.SENT ||
@@ -974,7 +976,9 @@ export async function reconcileBankDeclined(input: {
       // Codex S1 r3 (R3-1): «la terminal dijo que cobró» (`claimedSuccess`) también es un aprobado conocido; lo veta aquí y en el CAS.
       if (attemptIds.some(puertaDelDinero) || afirmacionDeLaTerminal(row.resultJson)) return 'POSITIVE_EVIDENCE_EXISTS' as const
       const sobre =
-        row.resultJson && typeof row.resultJson === 'object' && !Array.isArray(row.resultJson) ? (row.resultJson as Record<string, unknown>) : {}
+        row.resultJson && typeof row.resultJson === 'object' && !Array.isArray(row.resultJson)
+          ? (row.resultJson as Record<string, unknown>)
+          : {}
       const motivo = motivoDelBanco(evidencia.descripcion)
       const sobreDeclarado = {
         ...sobre,
@@ -1006,7 +1010,14 @@ export async function reconcileBankDeclined(input: {
           entity: 'TerminalPaymentRequest',
           entityId: row.id,
           venueId,
-          data: { origen, eventLogId: evidencia.eventLogId, requestId, terminalId: row.terminalId, orderId: row.orderId, previousStatus: row.status },
+          data: {
+            origen,
+            eventLogId: evidencia.eventLogId,
+            requestId,
+            terminalId: row.terminalId,
+            orderId: row.orderId,
+            previousStatus: row.status,
+          },
         },
       })
       return 'CLOSED' as const
@@ -1034,4 +1045,3 @@ export async function reconcileBankDeclined(input: {
     return { closed: false, reason: 'ERROR' }
   }
 }
-

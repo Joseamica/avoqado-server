@@ -1,13 +1,13 @@
 {
   "pagina": "windows/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "213a69c21bac6cddb6fd64338567ddc203442939",
-  "version": "2.25.58-escritorio",
+  "sourceRef": "eb85a8fc54fe0699ee84a92780e18d95589ff6f2",
+  "version": "develop en eb85a8fc5 (árbol 2.25.67, sin publicar; sale en 2.25.68 de escritorio)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 636,
+      "linea": 658,
       "cita": "label = \"Artículos\","
     },
     {
@@ -25,25 +25,25 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/discounts/DiscountListView.kt",
-      "linea": 125,
+      "linea": 129,
       "cita": "contentDescription = \"Nuevo descuento\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/coupons/CouponListView.kt",
-      "linea": 128,
+      "linea": 132,
       "cita": "contentDescription = \"Nuevo cupon\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/discounts/DiscountFormSheet.kt",
-      "linea": 154,
+      "linea": 171,
       "cita": "label = { Text(\"Nombre del descuento\") },"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/discounts/DiscountFormSheet.kt",
-      "linea": 163,
+      "linea": 180,
       "cita": "text = \"TIPO Y VALOR\","
     },
     {
@@ -55,88 +55,114 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/discounts/DiscountFormSheet.kt",
-      "linea": 213,
+      "linea": 230,
       "cita": "text = \"ALCANCE\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/discounts/DiscountFormSheet.kt",
-      "linea": 104,
+      "linea": 119,
       "cita": "primaryActionText = if (isEditing) \"Guardar\" else \"Crear\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/coupons/CouponFormSheet.kt",
-      "linea": 135,
+      "linea": 168,
       "cita": "label = { Text(\"Código\") },"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/coupons/CouponFormSheet.kt",
-      "linea": 144,
+      "linea": 177,
       "cita": "text = \"3-30 caracteres, letras y números\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/coupons/CouponFormSheet.kt",
-      "linea": 211,
+      "linea": 251,
       "cita": "label = { Text(\"Usos totales\") },"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/coupons/CouponFormSheet.kt",
-      "linea": 220,
+      "linea": 260,
       "cita": "label = { Text(\"Usos por cliente\") },"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/coupons/CouponFormSheet.kt",
-      "linea": 90,
+      "linea": 123,
       "cita": "primaryActionText = if (isEditing) \"Guardar\" else \"Crear\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/coupons/CouponListView.kt",
-      "linea": 181,
+      "linea": 185,
       "cita": "onTap = { if (puedeEditar) editingCoupon = coupon },"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/discounts/DiscountListView.kt",
-      "linea": 178,
+      "linea": 182,
       "cita": "onTap = { if (puedeEditar) editingDiscount = discount },"
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/coupons/CouponListView.kt",
-      "linea": 245,
+      "linea": 249,
       "cita": "onLongClick = { showMenu = hayMenu },"
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/coupons/CouponListView.kt",
-      "linea": 195,
+      "linea": 199,
       "cita": "Text(text = \"Eliminar cupon\")"
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/discounts/DiscountListView.kt",
-      "linea": 192,
+      "linea": 196,
       "cita": "Text(text = \"Eliminar descuento\")"
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/discounts/DiscountListView.kt",
-      "linea": 195,
+      "linea": 199,
       "cita": "Text(text = \"Esta acción no se puede deshacer\")"
     }
   ],
-  "permisos": [],
+  "permisos": [
+    {
+      "permiso": "menu:read",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 2286
+    },
+    {
+      "permiso": "discounts:read",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 2393
+    },
+    {
+      "permiso": "coupons:read",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 2431
+    },
+    {
+      "permiso": "menu:read",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
+      "linea": 479
+    },
+    {
+      "permiso": "discounts:read",
+      "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/ArticlesViewModel.kt",
+      "linea": 199
+    }
+  ],
   "plan": [
     {
       "featureCode": "PROMOTIONS",
       "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/ArticlesScreen.kt",
-      "linea": 339
+      "linea": 342
     }
   ],
   "sinInternet": [],
@@ -144,12 +170,77 @@
     {
       "ruta": "El descuento de un cupón no se cambia",
       "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/coupons/CouponFormSheet.kt",
-      "linea": 194
+      "linea": 227
     },
     {
       "ruta": "WINDOWS: clic derecho abre el menú desde la 2.25.54 (60767a50)",
       "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/coupons/CouponListView.kt",
-      "linea": 232
+      "linea": 246
+    },
+    {
+      "ruta": "D7 (2.25.68): sin ver el menú, «Artículo» y «Categoría» salen apagados",
+      "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/discounts/DiscountFormSheet.kt",
+      "linea": 242
+    },
+    {
+      "ruta": "D7: «Tu puesto no puede ver el menú: este descuento sólo puede ser para toda la cuenta.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/discounts/DiscountFormSheet.kt",
+      "linea": 442
+    },
+    {
+      "ruta": "D7: en uno nuevo, «Crear» queda apagado hasta elegir «Orden»",
+      "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/discounts/DiscountFormSheet.kt",
+      "linea": 158
+    },
+    {
+      "ruta": "D7: «… Elige «Orden» para crearlo.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/discounts/DiscountFormSheet.kt",
+      "linea": 441
+    },
+    {
+      "ruta": "D7: al editar uno de artículos o categorías, los conserva aunque no los puedas cambiar",
+      "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/discounts/DiscountFormSheet.kt",
+      "linea": 437
+    },
+    {
+      "ruta": "D7: si sólo cambias el nombre, no se manda el alcance (se queda el del dueño)",
+      "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/discounts/DiscountFormSheet.kt",
+      "linea": 141
+    },
+    {
+      "ruta": "D7: cupón nuevo sin ver los descuentos, «Descuento» apagado",
+      "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/coupons/CouponFormSheet.kt",
+      "linea": 200
+    },
+    {
+      "ruta": "D7: «Tu puesto no puede ver los descuentos: no puedes elegir a cuál aplica el cupón.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/coupons/CouponFormSheet.kt",
+      "linea": 65
+    },
+    {
+      "ruta": "D7: cupón nuevo sin ver los descuentos, «Crear» apagado",
+      "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/coupons/CouponFormSheet.kt",
+      "linea": 149
+    },
+    {
+      "ruta": "D7: «Tu puesto puede crear descuentos pero no ver la lista.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/ArticlesViewModel.kt",
+      "linea": 1090
+    },
+    {
+      "ruta": "D7: la lista de descuentos se pide de fondo",
+      "archivo": "app/src/main/java/com/avoqado/pos/articles/data/ArticlesRepository.kt",
+      "linea": 735
+    },
+    {
+      "ruta": "D7: la lista de cupones se pide de fondo",
+      "archivo": "app/src/main/java/com/avoqado/pos/articles/data/ArticlesRepository.kt",
+      "linea": 852
+    },
+    {
+      "ruta": "D7: un «no» de fondo no abre el aviso de permiso (ni el PIN)",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/data/network/ForbiddenInterceptor.kt",
+      "linea": 102
     }
   ],
   "aparato": {
