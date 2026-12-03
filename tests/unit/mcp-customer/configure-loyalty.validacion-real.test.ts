@@ -57,7 +57,7 @@ describe('configure_loyalty · la vista previa usa la validación REAL del servi
     const out = await preview({ stampRewardProductId: 'p1', stampRewardCategoryId: 'c1' })
 
     // R10b (Codex r3): el texto dice dónde cambiarlo (la conexión certificada no puede limpiar la categoría).
-    expect(out).toEqual({ ok: false, error: 'Elige un producto o una categoría, no los dos: cámbialo en Lealtad › Tarjeta de sellos' })
+    expect(out).toEqual({ ok: false, error: 'Elige un producto o una categoría, no los dos: cámbialo en Clientes › Tarjeta digital' })
     expect(prismaMock.loyaltyConfig.update).not.toHaveBeenCalled()
   })
 

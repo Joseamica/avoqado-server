@@ -311,7 +311,7 @@ describe('H3 · producto y categoría a la vez por dos guardados simultáneos', 
     ] as never)
 
     await expect(updateLoyaltyConfig('v1', { stampRewardProductId: 'p-cafe' })).rejects.toThrow(
-      new BadRequestError('Elige un producto o una categoría, no los dos: cámbialo en Lealtad › Tarjeta de sellos'),
+      new BadRequestError('Elige un producto o una categoría, no los dos: cámbialo en Clientes › Tarjeta digital'),
     )
     expect(prismaMock.loyaltyConfig.update).not.toHaveBeenCalled()
   })
