@@ -87,6 +87,18 @@
       "archivo": "src/locales/es/cfdi.json",
       "linea": 300,
       "cita": "\"save\": \"Guardar emisor\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/pages/Payment/AutofacturaPanel.tsx",
+      "linea": 476,
+      "cita": "{t('autofactura.cta.button')}"
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 214,
+      "cita": "\"button\": \"Facturar mi cuenta\""
     }
   ],
   "permisos": [
@@ -209,6 +221,36 @@
       "ruta": "Problema: Configuración sólo con el permiso",
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
       "linea": 1006
+    },
+    {
+      "ruta": "Antes y problema: el RFC necesita CSD activo (insignia en Emisores)",
+      "archivo": "src/pages/Cfdi/CfdiConfiguracion.tsx",
+      "linea": 569
+    },
+    {
+      "ruta": "Antes y problema: texto CSD activo",
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 275
+    },
+    {
+      "ruta": "Problema: botón Subir CSD",
+      "archivo": "src/pages/Cfdi/CfdiConfiguracion.tsx",
+      "linea": 605
+    },
+    {
+      "ruta": "Problema: texto Subir CSD",
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 269
+    },
+    {
+      "ruta": "Paso 5 y problema: sin CSD activo el QR no ofrece Facturar mi cuenta",
+      "archivo": "avoqado-server/src/controllers/public/cfdi.public.controller.ts",
+      "linea": 401
+    },
+    {
+      "ruta": "Paso 5 y problema: sólo tickets del mes en curso",
+      "archivo": "avoqado-server/src/controllers/public/cfdi.public.controller.ts",
+      "linea": 400
     }
   ],
   "aparato": {

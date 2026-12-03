@@ -47,7 +47,7 @@ jest.mock('@/utils/prismaClient', () => ({
       aggregate: jest.fn().mockResolvedValue({ _sum: { totalCents: 0 }, _count: { _all: 0 } }),
       count: (...a: unknown[]) => mockCfdiCount(...(a as [])),
     },
-    fiscalEmisor: { findMany: jest.fn().mockResolvedValue([]) },
+    fiscalEmisor: { findMany: jest.fn().mockResolvedValue([]), groupBy: jest.fn().mockResolvedValue([]) },
     $queryRaw: (...a: unknown[]) => mockQueryRaw(...a),
   },
 }))
@@ -259,6 +259,7 @@ describe('cfdi_status — C3 · T8: extracciones que esperan la factura del clie
 // hz:b0c28cec:D3 (3-dic): el MCP no escribe el RFC; `cfdi_status` LEE si el cliente puede facturarse solo con el QR del ticket.
 describe('cfdi_status — D3: autofactura del ticket de un RFC sin comercios', () => {
   const emisorMock = () => jest.requireMock('@/utils/prismaClient').default.fiscalEmisor.findMany as jest.Mock
+  const conteoMock = () => jest.requireMock('@/utils/prismaClient').default.fiscalEmisor.groupBy as jest.Mock
   const fila = (o: Record<string, unknown>) => ({
     venueId: 'v1',
     rfc: 'EKU9003173C9',
@@ -275,7 +276,10 @@ describe('cfdi_status — D3: autofactura del ticket de un RFC sin comercios', (
     const r = await handlers.get('cfdi_status')!({ venueId: 'v1', limit: 5 }, {})
     return JSON.parse(r.content[0].text)
   }
-  afterEach(() => emisorMock().mockResolvedValue([]))
+  afterEach(() => {
+    emisorMock().mockResolvedValue([])
+    conteoMock().mockResolvedValue([])
+  })
 
   it('🔴 la consulta pide el interruptor y cuántos comercios tiene el RFC, acotada', async () => {
     emisorMock().mockResolvedValueOnce([])
@@ -306,8 +310,20 @@ describe('cfdi_status — D3: autofactura del ticket de un RFC sin comercios', (
       fila({ autofacturaSinComercio: true }),
       fila({ rfc: 'XAXX010101000', autofacturaSinComercio: true }),
     ])
+    conteoMock().mockResolvedValueOnce([{ venueId: 'v1', _count: { _all: 2 } }])
     const out = await leer()
     expect(out.autofacturaDelTicket.map((x: any) => x.clienteSeFacturaSolo)).toEqual([null, null])
+  })
+
+  // Codex r1 #4: la lista sale recortada a 50; «varios RFC» se cuenta en la base, por local.
+  it('🔴 la lista trae UNO de los dos RFC del local (recorte) ⇒ igual dice «varios RFC», con el conteo de la base', async () => {
+    emisorMock().mockResolvedValueOnce([fila({ autofacturaSinComercio: true })])
+    conteoMock().mockResolvedValueOnce([{ venueId: 'v1', _count: { _all: 2 } }])
+    const out = await leer()
+    expect(conteoMock()).toHaveBeenCalledWith({ by: ['venueId'], where: { venueId: { in: ['v1'] } }, _count: { _all: true } })
+    expect(out.autofacturaDelTicket).toEqual([
+      expect.objectContaining({ clienteSeFacturaSolo: null, texto: expect.stringMatching(/varios RFC/) }),
+    ])
   })
 
   it('control — `avisosDeFacturapi` sigue igual y sólo con los RFC de Facturapi', async () => {

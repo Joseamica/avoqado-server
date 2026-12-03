@@ -81,8 +81,13 @@ export interface FiscalConfigDeps {
    * ecommerceMerchantId (→ direct venueId path).
    */
   findMerchantVenue: (venueId: string, merchantAccountId?: string, ecommerceMerchantId?: string) => Promise<string | null>
-  /** Create-or-update a MerchantFiscalConfig row. */
+  /**
+   * Create-or-update a MerchantFiscalConfig row. hz:b0c28cec:D3: en la MISMA transacción apaga `autofacturaSinComercio` del RFC al que
+   * se liga (con un comercio ya no cuenta, y así no revive solo si el comercio se borra o se mueve a otro RFC).
+   */
   upsertMerchantConfigRow: (data: Record<string, unknown>) => Promise<any>
+  /** hz:b0c28cec:D3: cuántos OTROS RFC tiene el negocio y cuántos comercios tiene ligados este RFC (0 en un alta). */
+  contextoDelRfc: (venueId: string, emisorId?: string) => Promise<{ otrosRfc: number; comercios: number }>
   /** List all emisores for a venue. */
   listEmisores: (venueId: string) => Promise<any[]>
   /** List all merchant fiscal configs whose emisor belongs to the venue. */
@@ -90,6 +95,12 @@ export interface FiscalConfigDeps {
 }
 
 // ─── Service functions ────────────────────────────────────────────────────────
+
+/** hz:b0c28cec:D3: textos del 400 cuando el panel manda prender la autofactura sin comercio donde no aplica. */
+export const MOTIVO_SIN_COMERCIO_CON_COMERCIOS =
+  'Este RFC tiene comercios ligados: la autofactura con el QR del ticket se prende en cada comercio. Recarga la página para ver la configuración al día.'
+export const MOTIVO_SIN_COMERCIO_VARIOS_RFC =
+  'El negocio tiene varios RFC: las ventas cobradas sin terminal no se pueden facturar con el QR del ticket. Recarga la página para ver la configuración al día.'
 
 /**
  * Create or update a FiscalEmisor for a venue.
@@ -113,6 +124,16 @@ export async function upsertEmisor(input: EmisorInput, deps: FiscalConfigDeps = 
     if (!existing || existing.venueId !== input.venueId) {
       throw new Error(`Emisor ${input.emisorId} not found`) // tenant guard → 404
     }
+  }
+
+  // hz:b0c28cec:D3 (Codex r1 #1): el SERVIDOR vuelve a decidir; no confía en lo que mandó el panel (una pestaña vieja o una carga
+  // fallida pueden ofrecer el interruptor). Sólo se prende con UN RFC sin comercios, lo único que el panel deja prender.
+  // ponytail: sin candado entre esta lectura y la escritura; ligar un comercio en ese mismo instante dejaría el `true` guardado (el
+  // cargador lo ignora mientras haya comercios). Candado del RFC si alguna vez se mide.
+  if (input.autofacturaSinComercio === true) {
+    const { otrosRfc, comercios } = await deps.contextoDelRfc(input.venueId, input.emisorId)
+    if (comercios > 0) throw new BadRequestError(MOTIVO_SIN_COMERCIO_CON_COMERCIOS)
+    if (otrosRfc > 0) throw new BadRequestError(MOTIVO_SIN_COMERCIO_VARIOS_RFC)
   }
 
   const data: Record<string, unknown> = {
@@ -247,11 +268,26 @@ const defaultDeps: FiscalConfigDeps = {
     const merchantAccountId = data.merchantAccountId as string | null
     const ecommerceMerchantId = data.ecommerceMerchantId as string | null
     const where = merchantAccountId ? { merchantAccountId } : ({ ecommerceMerchantId: ecommerceMerchantId! } as any)
-    return prisma.merchantFiscalConfig.upsert({
-      where,
-      create: data as any,
-      update: data as any,
+    return prisma.$transaction(async tx => {
+      const fila = await tx.merchantFiscalConfig.upsert({
+        where,
+        create: data as any,
+        update: data as any,
+      })
+      await tx.fiscalEmisor.updateMany({
+        where: { id: data.fiscalEmisorId as string, autofacturaSinComercio: true },
+        data: { autofacturaSinComercio: false },
+      })
+      return fila
     })
+  },
+
+  contextoDelRfc: async (venueId, emisorId) => {
+    const [otrosRfc, comercios] = await Promise.all([
+      prisma.fiscalEmisor.count({ where: { venueId, ...(emisorId ? { id: { not: emisorId } } : {}) } }),
+      emisorId ? prisma.merchantFiscalConfig.count({ where: { fiscalEmisorId: emisorId } }) : Promise.resolve(0),
+    ])
+    return { otrosRfc, comercios }
   },
 
   // Explicit safe select: surface CSD health (csdStatus/csdExpiresAt) for the dashboard badge,

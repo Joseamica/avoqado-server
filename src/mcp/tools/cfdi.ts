@@ -395,8 +395,13 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
         },
         take: 50,
       })
-      const rfcsPorLocal = new Map<string, number>()
-      for (const e of emisores) rfcsPorLocal.set(e.venueId, (rfcsPorLocal.get(e.venueId) ?? 0) + 1)
+      // Codex r1 #4: «varios RFC» se cuenta en la base, por local, no sobre la lista recortada a 50 (un local con dos RFC podía salir
+      // con uno solo y decir «se factura solo»). Uno por local de la lista: acotado por los locales del alcance.
+      const localesConRfc = Array.from(new Set(emisores.map(e => e.venueId)))
+      const conteos: Array<{ venueId: string; _count: { _all: number } }> = localesConRfc.length
+        ? await prisma.fiscalEmisor.groupBy({ by: ['venueId'], where: { venueId: { in: localesConRfc } }, _count: { _all: true } })
+        : []
+      const rfcsPorLocal = new Map<string, number>(conteos.map(c => [c.venueId, c._count._all]))
 
       const ahora = new Date()
       return text({

@@ -79,6 +79,19 @@ async function resolveStampedCfdi(accessKey: string) {
 
 const MEXICO_TZ = 'America/Mexico_City'
 
+/** La ventana del mes del POST (fecha de la cuenta, hora de México). hz:b0c28cec:D3 (Codex r1 #3): el GET usa la MISMA regla para no
+ *  ofrecer un formulario que el POST va a rechazar. */
+function fueraDelMesEnCurso(createdAt: Date, ahora: Date = new Date()): boolean {
+  const nowMx = toZonedTime(ahora, MEXICO_TZ)
+  const orderMx = toZonedTime(createdAt, MEXICO_TZ)
+  return orderMx.getMonth() !== nowMx.getMonth() || orderMx.getFullYear() !== nowMx.getFullYear()
+}
+
+/** Motivos de log del GET (no viajan al cliente): lo que el POST rechazaría aunque los interruptores estén prendidos. */
+export const MOTIVO_GET_FUERA_DEL_MES =
+  'El ticket no es del mes en curso: el POST lo rechaza («Solo puedes facturar tickets del mes en curso»).'
+export const MOTIVO_GET_CSD_NO_ACTIVO = 'El sello digital (CSD) del emisor no está activo: el motor no timbra.'
+
 /**
  * Ronda de la ola (2) — la regla desde B3a: la autofactura pública NUNCA enseña al cliente final motivos internos ni folios (lo abre
  * cualquiera con el QR del ticket; los textos están escritos para el comercio). El dueño los sigue viendo en su dashboard y van al log.
@@ -144,9 +157,7 @@ export async function autofacturaController(req: Request<{ accessKey: string }>,
     // 3. Same-month window in America/Mexico_City
     //    SAT requires CFDI within the same fiscal month; Plan 6 global sweep
     //    excludes individually-stamped orders, so cross-month overlap is bounded.
-    const nowMx = toZonedTime(new Date(), MEXICO_TZ)
-    const orderMx = toZonedTime(order.createdAt, MEXICO_TZ)
-    if (orderMx.getMonth() !== nowMx.getMonth() || orderMx.getFullYear() !== nowMx.getFullYear()) {
+    if (fueraDelMesEnCurso(order.createdAt)) {
       res.status(409).json({ error: 'Solo puedes facturar tickets del mes en curso.' })
       return
     }
@@ -385,6 +396,9 @@ export async function getAutofacturaStatusController(req: Request<{ accessKey: s
     // C3 (Ruling G2; antes C2-pulido · G2): un ticket en una global viva SE OFRECE —el POST decide, sacándolo de la global—; sólo no se ofrece
     // si su extracción se canceló o quedó sin su global (C3-13/C3-19). Aquí sin candado: sólo avisa.
     const motivos = [...(bundle?.unsupportedReasons ?? [])]
+    // hz:b0c28cec:D3 (Codex r1 #3): lo que el POST rechaza de entrada (otro mes, o el sello del RFC sin activar) tampoco se ofrece aquí.
+    if (habilitada && fueraDelMesEnCurso(order.createdAt)) motivos.push(MOTIVO_GET_FUERA_DEL_MES)
+    if (habilitada && bundle!.emisor?.csdStatus !== 'ACTIVE') motivos.push(MOTIVO_GET_CSD_NO_ACTIVO)
     if (habilitada && (await ventaConDevolucion(order.id))) motivos.push(MOTIVO_AUTOFACTURA_CON_DEVOLUCION)
     const enGlobal = habilitada ? await motivoAutofacturaEnGlobal(prisma, order.id) : null
     if (enGlobal) motivos.push(enGlobal)
