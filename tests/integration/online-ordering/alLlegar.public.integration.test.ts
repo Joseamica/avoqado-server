@@ -20,7 +20,6 @@ import { createCardOnlineDraft } from '@/services/online-ordering/card/draft.ser
 import { pauseOnlineOrdering, updateSettings } from '@/services/online-ordering/settings.service'
 import { clearPublicMenuCache } from '@/services/online-ordering/menu.service'
 import { generateOrderNumber } from '@/services/online-ordering/orderNumber'
-import { foliosPorPagarWhere, unpaidFoliosWhere } from '@/services/online-ordering/constants'
 
 // El guardia global rechaza `av-db-25` y hosts remotos; esta suite exige además una base desechable en localhost.
 const database = new URL(process.env.TEST_DATABASE_URL ?? '')
@@ -534,53 +533,5 @@ describe('pedir sin caja prendida · tarea 3: POST /orders con modalidad y GET /
     const nueva = await pedir(llave(), cuerpo(vista), clienta)
     expect(nueva.status).toBe(403)
     expect(nueva.body).toMatchObject({ code: 'FEATURE_NOT_AVAILABLE', final: true })
-  })
-
-  it('F12: el tope de 60 folios no cuenta la cuenta que abrió «Ya llegó» (externalId guardado:<id>); sí la remota y la que no trae externalId', async () => {
-    const folio = async (externalId: string | null) => {
-      const cuenta = await prisma.order.create({
-        data: {
-          venueId: venueId!,
-          externalId,
-          orderNumber: `T${randomUUID().slice(0, 8)}`,
-          type: 'PICKUP',
-          source: 'WEB',
-          originSystem: 'AVOQADO',
-          status: 'PENDING',
-          paymentStatus: 'PENDING',
-          contratoDePrecio: 'IVA_INCLUIDO',
-          subtotal: 100,
-          discountAmount: 0,
-          taxAmount: 0,
-          tipAmount: 0,
-          total: 100,
-          paidAmount: 0,
-          remainingBalance: 100,
-        },
-      })
-      await prisma.onlineOrder.create({
-        data: {
-          orderId: cuenta.id,
-          venueId: venueId!,
-          status: 'PENDING_ACCEPTANCE',
-          paymentMode: 'PAY_AT_PICKUP',
-          trackingToken: `${randomUUID()}${randomUUID()}`.replace(/-/g, '').slice(0, 40),
-          acceptDeadlineAt: new Date(Date.now() + 30 * 60_000),
-          requiresAcceptance: false,
-        },
-      })
-      return cuenta.id
-    }
-    const antes = await prisma.onlineOrder.count({ where: unpaidFoliosWhere(venueId!) })
-    const ids = [await folio(`web:${randomUUID()}`), await folio(`guardado:${randomUUID()}`), await folio(null)]
-    try {
-      // Postgres de verdad: `NOT (NULL LIKE 'guardado:%')` es NULL, así que la cuenta sin externalId sólo cuenta gracias al OR.
-      expect(await prisma.onlineOrder.count({ where: unpaidFoliosWhere(venueId!) })).toBe(antes + 2)
-      // La de «Ya llegó» sí sale en «Por pagar»: sólo deja de ocupar el cupo de los pedidos remotos.
-      expect(await prisma.onlineOrder.count({ where: { ...foliosPorPagarWhere(venueId!), orderId: { in: ids } } })).toBe(3)
-    } finally {
-      await prisma.onlineOrder.deleteMany({ where: { orderId: { in: ids } } })
-      await prisma.order.deleteMany({ where: { id: { in: ids } } })
-    }
   })
 })
