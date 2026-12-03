@@ -37,6 +37,7 @@ const mockedPrisma = prisma as unknown as {
   stockBatch: { findFirst: jest.Mock; create: jest.Mock; update: jest.Mock }
   rawMaterialMovement: { create: jest.Mock }
   $transaction: jest.Mock
+  $queryRaw: jest.Mock
 }
 
 const VENUE_ID = 'venue-1'
