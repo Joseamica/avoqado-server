@@ -5,6 +5,9 @@
  * línea de insumo sólo repetía 40001/55P03 y la de producto no repetía nada: la ENCARGADA veía que la línea fallaba y tenía que
  * confirmar otra vez. Aquí el doble de la base aborta la transacción de la línea DESPUÉS de que trabajó (como Postgres) y se
  * comprueba que se repite, que el ajuste queda una sola vez y que lo publicado tras el commit es sólo del intento ganador.
+ *
+ * Codex r1 #2: el doble entrega a la transacción SU PROPIO cliente (`clienteTx`) y se comprueba que cada escritura de stock pasó
+ * por él. Si alguna se escribiera con el cliente global, quedaría fuera de la reversión del intento abortado y se duplicaría.
  */
 import { Prisma } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
@@ -70,6 +73,42 @@ const lineaDeProducto = () => ({
 const armarConteo = (items: any[]) =>
   prismaMock.stockCount.findFirst.mockResolvedValue({ id: COUNT_ID, venueId: VENUE_ID, status: 'IN_PROGRESS', items } as any)
 
+/**
+ * El cliente que recibe el cuerpo de la transacción: delega en `prismaMock` y anota cada llamada. Así una escritura hecha con el
+ * cliente global (fuera de la transacción) se nota: `prismaMock` la cuenta y `porTx` no.
+ */
+const porTx: string[] = []
+const clienteTx: any = new Proxy(prismaMock, {
+  get(target: any, modelo: string) {
+    const m = target[modelo]
+    if (typeof m === 'function')
+      return (...a: unknown[]) => {
+        porTx.push(modelo)
+        return m(...a)
+      }
+    if (m && typeof m === 'object')
+      return new Proxy(m, {
+        get(t: any, op: string) {
+          const f = t[op]
+          return typeof f === 'function'
+            ? (...a: unknown[]) => {
+                porTx.push(`${modelo}.${op}`)
+                return f(...a)
+              }
+            : f
+        },
+      })
+    return m
+  },
+})
+
+/** Cada llamada a esa escritura pasó por la transacción (ninguna con el cliente global). */
+const soloDentroDeLaTx = (modelo: string, op: string) => {
+  const total = (prismaMock as any)[modelo][op].mock.calls.length
+  expect(total).toBeGreaterThan(0)
+  expect(porTx.filter(x => x === `${modelo}.${op}`)).toHaveLength(total)
+}
+
 /** Lo que se auditó como confirmado (sólo se escribe si el conteo se completó). */
 const confirmado = () => (logAction as jest.Mock).mock.calls.map(c => c[0]).find((a: any) => a.action === 'STOCK_COUNT_CONFIRMED') as any
 
@@ -78,9 +117,10 @@ describe('confirmStockCount — una línea víctima de un bloqueo mutuo (40P01) 
 
   beforeEach(() => {
     jest.clearAllMocks()
+    porTx.length = 0
     REINTENTO_POR_INTERBLOQUEO.intentos = intentosOriginales
     REINTENTO_SERIALIZABLE.intentos = null
-    prismaMock.$transaction.mockImplementation(async (arg: any) => (typeof arg === 'function' ? arg(prismaMock) : Promise.all(arg)))
+    prismaMock.$transaction.mockImplementation(async (arg: any) => (typeof arg === 'function' ? arg(clienteTx) : Promise.all(arg)))
     prismaMock.stockCount.updateMany.mockResolvedValue({ count: 1 })
     prismaMock.stockCountItem.update.mockResolvedValue({})
     prismaMock.stockCountItem.updateMany.mockResolvedValue({ count: 1 })
@@ -131,6 +171,25 @@ describe('confirmStockCount — una línea víctima de un bloqueo mutuo (40P01) 
     expect(lotesAuditados).toHaveLength(1)
     expect(lotesAuditados[0].entityId).toBe('lote-2')
     expect(confirmado().data.adjustments).toEqual([expect.objectContaining({ productId: 'rm-1', previous: 7, counted: 9, difference: 2 })])
+    // Todo lo que escribe stock va por la transacción que se deshace (Codex r1 #2).
+    soloDentroDeLaTx('rawMaterialMovement', 'create')
+    soloDentroDeLaTx('rawMaterial', 'update')
+    soloDentroDeLaTx('stockCountItem', 'updateMany')
+    expect((crearLoteEnTx as jest.Mock).mock.calls.map(c => c[3] === clienteTx)).toEqual([true, true])
+    expect(createStockBatch).not.toHaveBeenCalled() // el lote con bitácora adentro ya no se usa en el cuerpo que se repite
+  })
+
+  it('insumo sin diferencia: un 40P01 al sellar la hora del conteo se repite y no se reporta ajuste', async () => {
+    armarConteo([{ ...lineaDeInsumo(), counted: 7 }])
+    prismaMock.rawMaterial.update.mockRejectedValueOnce(interbloqueo())
+
+    await expect(confirmStockCount(COUNT_ID, VENUE_ID, USER_ID)).resolves.toEqual({ success: true, revision: 1 })
+
+    expect(prismaMock.rawMaterial.update).toHaveBeenCalledTimes(2)
+    soloDentroDeLaTx('rawMaterial', 'update')
+    expect(prismaMock.rawMaterialMovement.create).not.toHaveBeenCalled()
+    expect(crearLoteEnTx).not.toHaveBeenCalled()
+    expect(confirmado().data.adjustments).toEqual([])
   })
 
   it('producto: un 40P01 a media línea se repite y el ajuste queda UNA vez', async () => {
@@ -144,6 +203,9 @@ describe('confirmStockCount — una línea víctima de un bloqueo mutuo (40P01) 
     expect(confirmado().data.adjustments).toEqual([
       expect.objectContaining({ productId: 'prod-1', previous: 32, counted: 30, difference: -2 }),
     ])
+    soloDentroDeLaTx('inventoryMovement', 'create')
+    soloDentroDeLaTx('inventory', 'update')
+    soloDentroDeLaTx('stockCountItem', 'updateMany')
   })
 
   // ─── LO QUE NO CAMBIA ───────────────────────────────────────────────────
