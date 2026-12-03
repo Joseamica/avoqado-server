@@ -1,8 +1,9 @@
 /**
  * hz:5fad4f26:D13: `POST /tpv/.../orders/with-items` revisa los límites de cada grupo de extras del producto. La TPV crea la orden
  * ANTES de cobrar, así que un 400 no deja dinero cobrado. Caso: la CAJERA arma «Verde ×2», el DUEÑO baja el máximo de «Salsas» a 1.
- * Sólo se rechaza desde la TPV 2.14.0 (versionCode 123): antes, el atajo del mosaico no pedía los extras (Codex r2 #1); con una TPV
- * vieja o sin versión la venta se crea y queda marcada en la bitácora.
+ * Sólo se rechaza desde la primera TPV que ENTIENDA `EXTRAS_FUERA_DE_REGLA` (todavía no existe: founder, 2-dic, «A»). Las TPV de
+ * hoy (2.14.0 a 2.22.5) enseñaban el genérico «No se pudo crear la orden. Verifica descuentos…»: su venta se crea y queda marcada
+ * en la bitácora, como la del POS.
  */
 import { prismaMock } from '../../../__helpers__/setup'
 
@@ -12,6 +13,7 @@ jest.mock('@/communication/sockets', () => ({
 }))
 
 import { createOrderWithItems } from '@/services/tpv/order.tpv.service'
+import { TPV_QUE_ENTIENDE_EL_RECHAZO_DE_EXTRAS } from '@/services/menus/extrasDeLaVenta'
 
 const salsas = {
   id: 'g-salsas',
@@ -25,7 +27,7 @@ const salsas = {
 }
 const tortilla = { ...salsas, id: 'g-tortilla', name: 'Tortilla', required: true, minSelections: 1, maxSelections: 1 }
 
-const NUEVA = 123
+const NUEVA = TPV_QUE_ENTIENDE_EL_RECHAZO_DE_EXTRAS
 const venta = (modifierIds: string[], extra: Record<string, unknown> = {}) =>
   ({
     staffId: 's1',
@@ -100,6 +102,17 @@ it('TPV anterior a la 2.14.0 (Codex r2 #1): no se rechaza; la venta se crea y qu
       data: expect.objectContaining({ faltas: [expect.stringContaining('«Tortilla» es obligatorio')], appVersionCode: 122 }),
     }),
   ])
+})
+
+it.each([
+  ['2.14.0', 123],
+  ['2.22.5, la más nueva', 138],
+])('TPV de hoy (%s): no entiende el rechazo, así que la venta se crea y queda marcada (founder, 2-dic, «A»)', async (_, version) => {
+  prismaMock.order.create.mockResolvedValue({ id: 'o1' } as any)
+  const error = await createOrderWithItems('v1', venta(['verde', 'roja'], { appVersionCode: version })).catch(e => e)
+  expect(error?.code).not.toBe('EXTRAS_FUERA_DE_REGLA')
+  expect(prismaMock.order.create).toHaveBeenCalledTimes(1)
+  expect(marcas()).toEqual([expect.objectContaining({ data: expect.objectContaining({ appVersionCode: version }) })])
 })
 
 it('TPV sin versión: tampoco se rechaza', async () => {
