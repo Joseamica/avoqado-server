@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "3893bbad715343fb3df493a96b9b59b944abf052",
-  "version": "main",
+  "sourceRef": "0b9ff4c1bbbfb4d2e132d984588cc12d464c235c",
+  "version": "develop (PR #473, sin publicar)",
   "pasos": [
     {
       "paso": 1,
@@ -19,50 +19,50 @@
     {
       "paso": 1,
       "archivo": "src/pages/Home.tsx",
-      "linea": 551,
+      "linea": 565,
       "cita": "<p className=\"text-sm text-muted-foreground\">{t('newHome.performance.netSales')}</p>"
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/home.json",
-      "linea": 388,
+      "linea": 407,
       "cita": "\"netSales\": \"Ventas netas\","
     },
     {
       "paso": 1,
       "archivo": "src/pages/Home.tsx",
-      "linea": 556,
+      "linea": 570,
       "cita": "<p className=\"mt-1 text-4xl font-bold tracking-tight\">{dinero(ventas?.netSales)}</p>"
     },
     {
       "paso": 1,
       "archivo": "src/pages/Home.tsx",
-      "linea": 300,
+      "linea": 306,
       "cita": "label: t('newHome.performance.details.grossSales'),"
     },
     {
       "paso": 1,
       "archivo": "src/pages/Home.tsx",
-      "linea": 314,
+      "linea": 321,
       "cita": "label: t('newHome.performance.details.refunds'),"
     },
     {
       "paso": 1,
       "archivo": "src/pages/Home.tsx",
-      "linea": 329,
+      "linea": 338,
       "cita": "label: t('newHome.performance.details.discounts'),"
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/home.json",
-      "linea": 399,
+      "linea": 418,
       "cita": "\"refunds\": \"Devoluciones\","
     },
     {
       "paso": 1,
       "archivo": "src/hooks/useDashboardData.ts",
-      "linea": 28,
-      "cita": "const ventas = q.isError ? null : (q.data?.ventas ?? null)"
+      "linea": 37,
+      "cita": "const { estado, valor } = estadoDeLectura(q, q.data?.ventas)"
     },
     {
       "paso": 1,
@@ -97,7 +97,7 @@
     {
       "paso": 2,
       "archivo": "src/locales/es/reports.json",
-      "linea": 611,
+      "linea": 609,
       "cita": "\"serviceCosts\": \"Cargos por servicio\","
     },
     {
@@ -133,19 +133,19 @@
     {
       "paso": 3,
       "archivo": "src/locales/es/reports.json",
-      "linea": 806,
+      "linea": 804,
       "cita": "\"deferredSales\": \"Sin cobrar\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/reports.json",
-      "linea": 678,
+      "linea": 676,
       "cita": "\"unpaidOrdersLabel_other\": \"cuentas\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/reports.json",
-      "linea": 615,
+      "linea": 613,
       "cita": "\"deferredSales\": \"Sin cobrar\","
     },
     {
@@ -187,7 +187,7 @@
     {
       "paso": 4,
       "archivo": "src/locales/es/reports.json",
-      "linea": 619,
+      "linea": 617,
       "cita": "\"tenderCommissions\": \"Comisiones de terceros\","
     },
     {
@@ -205,7 +205,7 @@
     {
       "paso": 3,
       "archivo": "src/locales/es/reports.json",
-      "linea": 991,
+      "linea": 989,
       "cita": "\"apart\": \"Aparte: no entra en «Neto cobrado»\","
     }
   ],
@@ -267,7 +267,7 @@
     {
       "ruta": "Antes: texto Filtrar por",
       "archivo": "src/locales/es/reports.json",
-      "linea": 739
+      "linea": 737
     },
     {
       "ruta": "Antes: con filtro, Neto cobrado sale de los pagos filtrados",
@@ -287,7 +287,7 @@
     {
       "ruta": "Antes: texto Comercio",
       "archivo": "src/locales/es/reports.json",
-      "linea": 706
+      "linea": 704
     },
     {
       "ruta": "Paso 1: las ventas del Inicio salen del Resumen de ventas",
@@ -302,7 +302,7 @@
     {
       "ruta": "Paso 1: si el desglose no llega (falla, servidor viejo o vacío), «—» con el aviso y «Reintentar» sólo para él",
       "archivo": "src/pages/Home.tsx",
-      "linea": 521
+      "linea": 535
     },
     {
       "ruta": "Paso 2: no entran cuentas canceladas ni borradas; una abierta, sólo si sus cobros ya la cubren",
@@ -322,42 +322,57 @@
     {
       "ruta": "Paso 4: texto de la ayuda de Neto cobrado",
       "archivo": "src/locales/es/reports.json",
-      "linea": 625
+      "linea": 623
     },
     {
       "ruta": "Problema: la descripción de Ventas diferidas",
       "archivo": "src/locales/es/reports.json",
-      "linea": 798
+      "linea": 796
     },
     {
       "ruta": "Problema: Liquidación de hoy (comentario)",
       "archivo": "src/pages/Home.tsx",
-      "linea": 167
+      "linea": 168
     },
     {
       "ruta": "Problema: Liquidación de hoy usa el calendario de depósitos",
       "archivo": "src/pages/Home.tsx",
-      "linea": 196
+      "linea": 190
     },
     {
       "ruta": "Problema: Liquidación de hoy deja fuera el efectivo",
       "archivo": "src/pages/Home.tsx",
-      "linea": 245
+      "linea": 239
     },
     {
       "ruta": "Problema: texto Liquidación de hoy",
       "archivo": "src/locales/es/home.json",
-      "linea": 440
+      "linea": 459
     },
     {
       "ruta": "Problema: Liquidación de hoy sólo sale con el plan y el permiso",
       "archivo": "src/pages/Home.tsx",
-      "linea": 403
+      "linea": 413
     },
     {
       "ruta": "Paso 1: el desglose va en su propia petición; lo demás del Inicio no lo espera",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
       "linea": 6937
+    },
+    {
+      "ruta": "Problemas: comparación hasta la misma hora, texto de la leyenda",
+      "archivo": "src/locales/es/home.json",
+      "linea": 405
+    },
+    {
+      "ruta": "Problemas: comparación hasta la misma hora, el corte del periodo anterior",
+      "archivo": "src/utils/dashboard-comparison.ts",
+      "linea": 179
+    },
+    {
+      "ruta": "Problemas: se actualiza sola cada 5 minutos",
+      "archivo": "src/hooks/useDashboardData.ts",
+      "linea": 148
     }
   ],
   "aparato": {
@@ -375,10 +390,12 @@
       "docs/audit/2026-12-01-inicio-ventas-netas/full-testing/screenshots/13-B-falla-real.png",
       "docs/audit/2026-12-01-inicio-ventas-netas/full-testing/screenshots/14-B-falla-real-reintentar.png",
       "docs/audit/2026-12-01-inicio-ventas-netas/full-testing/screenshots/10-B-falla-comparacion.png",
-      "docs/audit/2026-12-01-inicio-ventas-netas/full-testing/screenshots/11-B-reintentar-comparacion.png"
+      "docs/audit/2026-12-01-inicio-ventas-netas/full-testing/screenshots/11-B-reintentar-comparacion.png",
+      "docs/audit/2026-12-02-comparar-hasta-la-misma-hora/full-testing/normal-1-hoy-a-las-12.png",
+      "docs/audit/2026-12-02-comparar-hasta-la-misma-hora/full-testing/normal-2-tras-el-paso.png"
     ],
     "filasCreadas": [],
-    "nota": "Inicio = Resumen al centavo en noviembre; falla real (columna quitada sólo en la copia) y falla sólo del periodo anterior, cada una con su «Reintentar»."
+    "nota": "Inicio = Resumen al centavo en noviembre; falla real (columna quitada sólo en la copia) y falla sólo del periodo anterior, cada una con su «Reintentar». 2-dic (rama fix/comparar-hasta-la-misma-hora, node + Playwright, reloj fingido a las 12:00): «Hoy» contra «Ayer» hasta las 12:00 con la leyenda «· hasta 12:00 p.m.», y el paso de 5 minutos."
   },
   "codex": {
     "lote": 3,
