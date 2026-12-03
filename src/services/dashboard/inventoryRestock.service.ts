@@ -23,13 +23,10 @@ import { renglonesQueSeReponen } from '../inventory/reponerLoQueFalta'
  *   - QUANTITY: atomic increment on the product's `Inventory` row + ADJUSTMENT
  *     movement.
  *   - RECIPE:   for each recipe line (skipping optional/variable lines), call
- *     `adjustStock` on the raw material. With `venta` (hz:e9a77248:D6) it
- *     restocks what THAT sale deducted for that line's recipe, prorated by the
- *     returned quantity (`loQueDescontoLaReceta`); without a per-line trace,
- *     today's portion (`quantity × batch ÷ yield`). This creates a new batch at
- *     current cost and an ADJUSTMENT movement. Note this is an approximation —
- *     FIFO batches consumed during the original sale aren't tracked back to
- *     their exact origin.
+ *     `adjustStock` on the raw material with `quantity * portions`. This
+ *     creates a new batch at current cost and an ADJUSTMENT movement. Note
+ *     this is an approximation — FIFO batches consumed during the original
+ *     sale aren't tracked back to their exact origin.
  *
  *     Modifier substitutions (SUBSTITUTION mode) are *not* reversed here —
  *     the default recipe ingredients are the ones restocked.
@@ -44,8 +41,6 @@ export async function restockItem(args: {
   staffId?: string
   /** Override del motivo del movimiento (p.ej. reversa por rollback de pago). */
   reason?: string
-  /** El renglón vendido que se devuelve: con él, la receta repone lo que ESA venta descontó (hz:e9a77248:D6). */
-  venta?: { orderId: string; orderItemId: string }
 }) {
   const { venueId, productId, quantity, refundPaymentId, staffId } = args
 
@@ -91,30 +86,16 @@ export async function restockItem(args: {
     })
     if (!recipe) return
 
-    const traza = args.venta ? await loQueDescontoLaReceta(venueId, args.venta.orderId, args.venta.orderItemId, recipe.lines) : null
-    const conRastro = new Set<string>()
-
     for (const line of recipe.lines) {
       if (line.isOptional) continue
       // Skip variable (substitution-capable) lines — we can't know without the
       // original OrderItemModifier set whether the default or substitute was used.
       if (line.isVariable) continue
 
-      let addQty: number
-      if (traza && !traza.noSeSepara.has(line.rawMaterialId)) {
-        // Lo que ESTA venta descontó del insumo (todas sus líneas de receta juntas), en proporción a lo devuelto. Si no descontó
-        // nada de él (la receta se editó después), no hay nada que reponer.
-        if (conRastro.has(line.rawMaterialId)) continue
-        conRastro.add(line.rawMaterialId)
-        const loDescontado = traza.porInsumo.get(line.rawMaterialId)
-        if (!loDescontado) continue
-        addQty = paraElAlmacen(loDescontado.mul(Prisma.Decimal.min(1, new Prisma.Decimal(quantity).div(traza.vendidas)))).toNumber()
-      } else {
-        // Sin rastro: la tanda ÷ lo que rinde, en la unidad del insumo y a 3 decimales (D13).
-        const enLaReceta = porPorcion(line.quantity, recipe.portionYield).mul(quantity)
-        if (line.unit !== line.rawMaterial.unit && !areUnitsCompatible(line.unit, line.rawMaterial.unit)) continue // la venta tampoco pudo
-        addQty = paraElAlmacen(convertUnit(enLaReceta, line.unit, line.rawMaterial.unit)).toNumber()
-      }
+      // Lo mismo que descontó la venta: la tanda ÷ lo que rinde, en la unidad del insumo y a 3 decimales (D13).
+      const enLaReceta = porPorcion(line.quantity, recipe.portionYield).mul(quantity)
+      if (line.unit !== line.rawMaterial.unit && !areUnitsCompatible(line.unit, line.rawMaterial.unit)) continue // la venta tampoco pudo
+      const addQty = paraElAlmacen(convertUnit(enLaReceta, line.unit, line.rawMaterial.unit)).toNumber()
       if (addQty <= 0) continue
 
       try {
@@ -143,63 +124,12 @@ export async function restockItem(args: {
       productId,
       portions: quantity,
       lines: recipe.lines.length,
-      conRastroDeLaVenta: !!traza,
       refundPaymentId,
     })
     return
   }
 
   logger.info('[INVENTORY RESTOCK] Skipped restock (no inventoryMethod)', { productId })
-}
-
-/**
- * hz:e9a77248:D6: cuánto descontó de la RECETA la venta de este renglón, por insumo y en la unidad de hoy del insumo. Se lee de sus
- * movimientos (`postingLineId` de su línea en el vale SALE), no de la receta de hoy: una venta de antes de D13 descontaba la tanda
- * completa por pieza, y la receta pudo cambiar después.
- *
- * Los extras del renglón escriben en la MISMA línea del vale y el motivo del movimiento no los distingue. Por eso un insumo que
- * también puede venir de un extra (o de una línea variable de la receta) va en `noSeSepara` y repone con la regla de hoy.
- * `null` = sin rastro y todo el renglón va con la regla de hoy: venta sin vale o sin línea, sin movimientos, foto sin extras (vale
- * viejo) o con un extra ligado a otro platillo (su receta pudo cambiar: no se puede saber qué insumos descontó).
- */
-async function loQueDescontoLaReceta(
-  venueId: string,
-  orderId: string,
-  orderItemId: string,
-  lineasDeHoy: Array<{ rawMaterialId: string; isVariable: boolean }>,
-): Promise<{ vendidas: Prisma.Decimal; porInsumo: Map<string, Prisma.Decimal>; noSeSepara: Set<string> } | null> {
-  const venta = await prisma.inventoryPosting.findUnique({
-    where: { venueId_sourceKind_sourceId_effectKind: { venueId, sourceKind: 'ORDER', sourceId: orderId, effectKind: 'SALE' } },
-    select: { payloadSnapshot: true, lines: { where: { effectKey: orderItemId }, select: { id: true }, take: 1 } },
-  })
-  const linea = venta?.lines[0]
-  const foto = ((venta?.payloadSnapshot as any)?.items ?? []).find((i: any) => i?.id === orderItemId)
-  if (!linea || !foto || !Array.isArray(foto.modifiers) || !(Number(foto.quantity) > 0)) return null
-  const extras = foto.modifiers.map((m: any) => m?.modifier ?? {})
-  if (extras.some((m: any) => m.linkedProductId)) return null
-
-  const movimientos = await prisma.rawMaterialMovement.findMany({
-    where: { venueId, postingLineId: linea.id, type: RawMaterialMovementType.USAGE, quantity: { lt: 0 } },
-    select: { rawMaterialId: true, quantity: true, unit: true, rawMaterial: { select: { unit: true } } },
-    take: 1000, // un solo renglón: sus insumos × los lotes que tocó
-  })
-  if (movimientos.length === 0) return null
-
-  const noSeSepara = new Set<string>([
-    ...extras.map((m: any) => m.rawMaterialId).filter(Boolean),
-    ...lineasDeHoy.filter(l => l.isVariable).map(l => l.rawMaterialId),
-  ])
-  const porInsumo = new Map<string, Prisma.Decimal>()
-  for (const m of movimientos) {
-    const unidad = m.rawMaterial.unit
-    if (m.unit !== unidad && !areUnitsCompatible(m.unit, unidad)) {
-      noSeSepara.add(m.rawMaterialId) // el insumo cambió de tipo de unidad desde la venta
-      continue
-    }
-    const cantidad = convertUnit(m.quantity.abs(), m.unit, unidad)
-    porInsumo.set(m.rawMaterialId, (porInsumo.get(m.rawMaterialId) ?? new Prisma.Decimal(0)).add(cantidad))
-  }
-  return { vendidas: new Prisma.Decimal(Number(foto.quantity)), porInsumo, noSeSepara }
 }
 
 /**
@@ -223,14 +153,7 @@ export async function restockOrderItems(args: {
   let restocked = 0
   for (const item of renglones) {
     try {
-      await restockItem({
-        venueId,
-        productId: item.productId,
-        quantity: item.quantity,
-        refundPaymentId,
-        staffId,
-        venta: { orderId, orderItemId: item.orderItemId },
-      })
+      await restockItem({ venueId, productId: item.productId, quantity: item.quantity, refundPaymentId, staffId })
       restocked++
     } catch (err: any) {
       logger.warn('[INVENTORY RESTOCK] Failed to restock order item', {
