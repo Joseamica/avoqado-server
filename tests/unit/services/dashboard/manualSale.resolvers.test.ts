@@ -54,6 +54,17 @@ describe('resolveIccid', () => {
     })
   })
 
+  it.each(['8952%', '8952_40064323812041F', '8952\\%'])(
+    'un ICCID con comodín (%s) no existe: Prisma compara con ILIKE y lo tomaría como patrón (D5, Codex r1 #1)',
+    async iccid => {
+      const findFirst = jest
+        .fn()
+        .mockResolvedValue({ id: 'si1', status: 'AVAILABLE', organizationId: 'org1', serialNumber: '8952140064323812041F' })
+      expect(await resolveIccid('org1', iccid, { serializedItem: { findFirst } } as any)).toEqual({ error: 'ICCID no existe' })
+      expect(findFirst).not.toHaveBeenCalled()
+    },
+  )
+
   it('not found → error', async () => {
     const tx = mockTx({ serializedItem: { findFirst: async () => null } })
     expect(await resolveIccid('org1', 'x', tx as any)).toEqual({ error: 'ICCID no existe' })
