@@ -161,6 +161,36 @@ describe('provisioning the accepted intent', () => {
       await expect(provisionHybridPurchase('venue', 'purchase')).resolves.toMatchObject({ status: 'PAYMENT_PENDING' })
     })
   })
+  describe('🔴 Task 24 (Codex b23 r4 #1): una operación anotada que nunca dejó nada en Stripe', () => {
+    const hace = (horas: number) => new Date(Date.now() - horas * 3600000)
+    const vencida = { ...purchase, quotedById: 'staff', paymentExpiresAt: hace(30) }
+    beforeEach(() => {
+      prismaMock.hybridPurchase.findUnique.mockResolvedValue(vencida)
+      prismaMock.hybridPurchase.findUniqueOrThrow.mockResolvedValue(vencida)
+      prismaMock.hybridRedemption.findMany.mockResolvedValue([{ campaignId: 'campaign' }])
+      prismaMock.hybridCampaign.updateMany.mockResolvedValue({ count: 1 })
+    })
+    it('pasada la ventana en que Stripe aún podía crearla (24 h) y sin nada en Stripe: se vence y libera su lugar de campaña', async () => {
+      prismaMock.hybridBillingOperation.findUnique.mockResolvedValue({ providerId: null, status: 'UNKNOWN', createdAt: hace(25) })
+      await expect(provisionHybridPurchase('venue', 'purchase')).resolves.toMatchObject({ purchaseId: 'purchase', status: 'EXPIRED' })
+      expect(list).toHaveBeenCalledWith(expect.objectContaining({ customer: 'cus_test', status: 'all' }), expect.anything())
+      expect(create).not.toHaveBeenCalled()
+      expect(prismaMock.hybridBillingOperation.upsert).not.toHaveBeenCalled()
+      expect(prismaMock.hybridRedemption.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: { status: 'RELEASED' } }))
+    })
+    it('dentro de la ventana todavía puede crearse con su llave: no se vence', async () => {
+      prismaMock.hybridBillingOperation.findUnique.mockResolvedValue({ providerId: null, status: 'UNKNOWN', createdAt: hace(22) })
+      await expect(provisionHybridPurchase('venue', 'purchase')).resolves.toMatchObject({ status: 'PAYMENT_PENDING' })
+      expect(prismaMock.hybridRedemption.updateMany).not.toHaveBeenCalled()
+    })
+    it('pasada la ventana, si Stripe sí tiene la suscripción de este intento, se recupera y no se libera nada', async () => {
+      prismaMock.hybridBillingOperation.findUnique.mockResolvedValue({ providerId: null, status: 'UNKNOWN', createdAt: hace(25) })
+      list.mockResolvedValue({ data: [sub], has_more: false })
+      await expect(provisionHybridPurchase('venue', 'purchase')).resolves.toMatchObject({ status: 'PAYMENT_PENDING' })
+      expect(create).not.toHaveBeenCalled()
+      expect(prismaMock.hybridRedemption.updateMany).not.toHaveBeenCalled()
+    })
+  })
   it('recovers a provider operation after the payment window instead of freeing uncertain payment', async () => {
     prismaMock.hybridPurchase.findUnique.mockResolvedValue({ ...purchase, paymentExpiresAt: new Date(Date.now() - 1) })
     prismaMock.hybridBillingOperation.findUnique.mockResolvedValue({ providerId: null, status: 'UNKNOWN' })

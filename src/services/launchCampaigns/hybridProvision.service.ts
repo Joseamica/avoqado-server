@@ -4,7 +4,7 @@ import prisma from '@/utils/prismaClient'
 import { ConflictError, NotFoundError } from '@/errors/AppError'
 import { stripe, STRIPE_DENTRO_DEL_CANDADO } from '@/services/stripe.service'
 import { toStripeAmount } from '@/services/payments/providers/money'
-import { hybridHash, recordedStripeWrite } from './hybridProvider'
+import { hybridHash, operacionSinNadaEnStripe, recordedStripeWrite, suscripcionesDelIntento } from './hybridProvider'
 import { readHybridCreditSource } from './hybridSources'
 import { repartosPublicados } from '@/services/access/repartosDeLaOferta'
 import { FUNCIONES_EDITABLES_LISTAS } from '@/services/billing/funcionesListas'
@@ -40,7 +40,10 @@ export async function provisionHybridPurchase(venueId: string, purchaseId: strin
   if (!purchase.stripeSubscriptionId && (vencida || tier)) {
     // Primero la operación anotada: con un intento en Stripe (quizá ya pagado) se recupera sin leer versiones (r3).
     const operation = await prisma.hybridBillingOperation.findUnique({ where: { purchaseId_step: { purchaseId, step: 'SUBSCRIPTION' } } })
-    if (!operation && (vencida || (await cambioElPlan()))) {
+    if (
+      (!operation && (vencida || (await cambioElPlan()))) ||
+      (vencida && (await operacionSinNadaEnStripe(purchase.stripeCustomerId, purchaseId, operation)))
+    ) {
       // Cancellation rechecks under the row lock shared by provider-operation insertion.
       const { cancelHybridPurchase } = await import('./hybridLifecycle.service')
       return { purchaseId, ...(await cancelHybridPurchase(venueId, purchaseId, purchase.quotedById, true)), paymentUrl: null }
@@ -140,22 +143,7 @@ export async function provisionHybridPurchase(venueId: string, purchaseId: strin
     },
     async providerId => {
       if (providerId || purchase.stripeSubscriptionId) return read(providerId ?? purchase.stripeSubscriptionId!)
-      const matches: string[] = []
-      let after: string | undefined
-      let count = 0
-      const deadline = Date.now() + 45000
-      do {
-        if (Date.now() > deadline) throw new ConflictError('No pudimos revisar los intentos previos a tiempo.')
-        const page = await stripe.subscriptions.list(
-          { customer: purchase.stripeCustomerId!, status: 'all', limit: 100, ...(after ? { starting_after: after } : {}) },
-          STRIPE_DENTRO_DEL_CANDADO,
-        )
-        count += page.data.length
-        matches.push(...page.data.filter(sub => sub.metadata?.hybridPurchaseId === purchaseId).map(sub => sub.id))
-        if (count > 1000 || matches.length > 1) throw new ConflictError('El intento requiere revisión antes de continuar.')
-        after = page.has_more ? page.data.at(-1)?.id : undefined
-        if (page.has_more && !after) throw new ConflictError('No pudimos revisar todos los intentos anteriores.')
-      } while (after)
+      const matches = await suscripcionesDelIntento(purchase.stripeCustomerId!, purchaseId)
       return matches[0] ? read(matches[0]) : null
     },
   )
