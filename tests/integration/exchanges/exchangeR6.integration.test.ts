@@ -8,7 +8,7 @@ import { leerCobradoDeLaOrden } from '@/services/fiscal/cobradoDeLaOrden'
 import { recorrerLibros } from '@/services/fiscal/librosDeOrdenes'
 import { keptMarkdownDiscountRow } from '@/services/shared/discount.service'
 import { sincronizarRepartos } from '@/services/shared/repartoDescuentoTx'
-import { lockExistingOrderForPayment } from '@/services/shared/paymentShiftClaim'
+import { lockExistingOrderForPayment, ORDER_LOCK_WAIT_BUDGET } from '@/services/shared/paymentShiftClaim'
 import { returnGiftBalanceAndCancelOrder } from '@/services/mobile/order.mobile.service'
 import { bloquearLoteConOriginales } from '@/services/shared/candadosDelLote'
 import * as protocolo from '@/services/shared/cobroDelProtocolo'
@@ -616,6 +616,8 @@ it.each([50, 51])('bounds the complete ancestor scope before any Order lock (%i 
     { timeout: 15000 },
   )
   const before = await prisma.order.findMany({ where: { venueId: s.venueId }, orderBy: { id: 'asc' } })
+  // El mismo tiempo que producción le da a toda transacción que llama a lockExistingOrderForPayment (no los 5 s de Prisma): en un
+  // runner del CI congelado esta prueba llegó a 9 s mientras la de 51 órdenes tardó 1 s en la misma corrida (hz:e81bf885:D3).
   const work = prisma.$transaction(async tx => {
     let ok: boolean
     try {
@@ -627,7 +629,7 @@ it.each([50, 51])('bounds the complete ancestor scope before any Order lock (%i 
     }
     await tx.order.update({ where: { id: s.order.id }, data: { version: { increment: 1 } } })
     return ok
-  })
+  }, ORDER_LOCK_WAIT_BUDGET)
   if (count === 51) {
     await expect(work).rejects.toMatchObject({ statusCode: 409, code: 'ORDER_LOCK_SCOPE_TOO_LARGE' })
     expect(await prisma.order.findMany({ where: { venueId: s.venueId }, orderBy: { id: 'asc' } })).toEqual(before)
