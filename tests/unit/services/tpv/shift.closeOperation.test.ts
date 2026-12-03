@@ -326,6 +326,101 @@ describe('new CLOSE operation contract', () => {
   })
 })
 
+// hz:1d10e3f9:D2 — un cierre hecho sin red se entrega con la sesión de quien esté dentro al volver la conexión. Quien CERRÓ
+// es quien tocó «Cerrar caja» (lo guarda la terminal y lo reenvía tal cual); la sesión sólo es quien lo ENTREGÓ.
+describe('quién cerró: quien tocó «Cerrar caja», no quien entregó el cierre', () => {
+  const CAJERA = 'cm00000000000000000000005'
+  const conDeclarada = (declaredStaffId: string) => ({ operation: { ...context().operation, declaredStaffId } })
+  const bitacoraDelCierre = () => m.activityLog.create.mock.calls.map(([c]: any) => c.data).find((d: any) => d.action === 'SHIFT_CLOSED')
+  /** El equipo ACTIVO de este negocio. Quien no esté aquí (baja, eliminada, de otro negocio) no tiene membresía activa. */
+  const esDelNegocio = (activos: string[]) =>
+    m.staffVenue.findFirst.mockImplementation(async ({ where }: any) =>
+      where?.venueId === V && where?.active === true && activos.includes(where?.staffId) ? { id: 'sv' } : null,
+    )
+  beforeEach(() => {
+    m.activityLog.create.mockClear()
+    ;(cerrarTurnoDeCaja as jest.Mock).mockClear()
+  })
+
+  it('🔴 la cajera lo tocó sin red y lo entrega la sesión del gerente: turno y caja quedan a nombre de la cajera', async () => {
+    esDelNegocio([CAJERA])
+    await close(A, requestBody(), conDeclarada(CAJERA))
+
+    expect(shift.closedById).toBe(CAJERA)
+    expect((cerrarTurnoDeCaja as jest.Mock).mock.calls[0][0]).toMatchObject({ staffId: CAJERA, yaCerrado: { shiftId: 'shift-A' } })
+    // Quien lo entregó no se pierde: queda en la operación y en la bitácora.
+    expect(operations.get(A)).toMatchObject({ state: 'APPLIED', actorStaffId: S })
+    expect(bitacoraDelCierre()).toMatchObject({
+      staffId: S,
+      data: { closedById: CAJERA, deliveredByStaffId: S, declaredStaffId: CAJERA, declaredStaffIdVerified: true },
+    })
+  })
+
+  // Misma regla que las ventas de la cola (founder «C», 21-nov; `vendedorDadoDeBaja.ts`): a quien ya no es del equipo no se le
+  // acredita por lo que diga el aparato. Queda quien lo entregó, y la bitácora guarda a quién nombró la terminal (Codex r1).
+  it('🔴 a la cajera la dieron de baja o la eliminaron antes de sincronizar: queda quien lo entregó, con lo que dijo la terminal', async () => {
+    esDelNegocio([])
+    await close(A, requestBody(), conDeclarada(CAJERA))
+
+    expect(shift.closedById).toBe(S)
+    expect((cerrarTurnoDeCaja as jest.Mock).mock.calls[0][0]).toMatchObject({ staffId: S })
+    expect(bitacoraDelCierre().data).toMatchObject({ closedById: S, declaredStaffId: CAJERA, declaredStaffIdVerified: false })
+    const consulta = m.staffVenue.findFirst.mock.calls.map(([c]: any) => c).find((c: any) => c.where?.staffId === CAJERA)
+    expect(consulta.where).toEqual({ staffId: CAJERA, venueId: V, active: true })
+  })
+
+  it('a quien tocó no se le vuelve a pedir el permiso al entregar (pudo cambiar de puesto mientras no había red)', async () => {
+    esDelNegocio([CAJERA])
+    await close(A, requestBody(), conDeclarada(CAJERA))
+
+    expect(shift.closedById).toBe(CAJERA)
+    expect(getUserAccess).not.toHaveBeenCalledWith(CAJERA, V)
+  })
+
+  it('🔴 lo declarado no es una persona de ESTE negocio: no se le cree, queda quien lo entregó y marcado', async () => {
+    esDelNegocio([])
+    await close(A, requestBody(), conDeclarada('cm00000000000000000000009'))
+
+    expect(shift.closedById).toBe(S)
+    expect((cerrarTurnoDeCaja as jest.Mock).mock.calls[0][0]).toMatchObject({ staffId: S })
+    expect(bitacoraDelCierre().data).toMatchObject({ closedById: S, declaredStaffIdVerified: false })
+    expect(bitacoraDelCierre().data).not.toHaveProperty('deliveredByStaffId')
+  })
+
+  it('quien entrega sin permiso de cerrar turno sigue rebotando, diga lo que diga la terminal (nadie gana un permiso)', async () => {
+    esDelNegocio([CAJERA])
+    ;(getUserAccess as jest.Mock).mockResolvedValue({ role: 'WAITER', corePermissions: ['orders:read'] })
+
+    await expect(close(A, requestBody(), conDeclarada(CAJERA))).rejects.toMatchObject({ statusCode: 403 })
+    expect(shift.closedById).toBeUndefined()
+    expect(shift.status).toBe('OPEN')
+  })
+
+  it('la misma persona toca y entrega: queda ella y no hay nada que comprobar', async () => {
+    esDelNegocio([])
+    await close(A, requestBody(), conDeclarada(S))
+
+    expect(shift.closedById).toBe(S)
+    expect(bitacoraDelCierre().data).not.toHaveProperty('deliveredByStaffId')
+    expect(bitacoraDelCierre().data).not.toHaveProperty('declaredStaffIdVerified')
+  })
+
+  it('un reintento con otra sesión no cambia a quien ya quedó como quien cerró', async () => {
+    esDelNegocio([CAJERA])
+    await close(A, requestBody(), conDeclarada(CAJERA))
+    await close(A, requestBody(), { ...conDeclarada(CAJERA), actorStaffId: 'otra-sesion-autorizada' })
+
+    expect(shift.closedById).toBe(CAJERA)
+  })
+
+  it('una terminal que no dice quién tocó (anterior a la 2.14): queda la sesión, como antes', async () => {
+    await close()
+
+    expect(shift.closedById).toBe(S)
+    expect(bitacoraDelCierre().data).toMatchObject({ closedById: S })
+  })
+})
+
 describe('legacy regression', () => {
   it('legacy closure keeps its old response with no operation row', async () => {
     const r = await service.closeShiftForVenueWithResult(V, 'shift-A', { cashDeclared: 600 }, { now: () => NOW })
