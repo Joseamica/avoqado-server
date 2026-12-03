@@ -171,10 +171,32 @@ export async function loDeDespuesDelInsumo(tx: Tx, venueId: string, rawMaterialI
 }
 
 /**
+ * ¿Hubo algún movimiento de este artículo desde `desde`? Bajo el candado de la línea, para lo que la tanda pudo no ver: lo
+ * que llegó (o seguía sin confirmarse) entre su lectura y el candado. `desde` es un minuto antes de la tanda, así que la
+ * consulta mira sólo lo reciente (índice de `createdAt`). Mirar movimientos y no el saldo: una venta y otro conteo que se
+ * cancelan dejan el mismo saldo (Codex esperado r2 #1).
+ */
+export async function hayMovimientoDesde(
+  tx: Pick<Tx, '$queryRaw'>,
+  tabla: 'InventoryMovement' | 'RawMaterialMovement',
+  venueId: string,
+  id: string,
+  desde: Date,
+): Promise<boolean> {
+  const rows =
+    tabla === 'InventoryMovement'
+      ? await tx.$queryRaw<Array<{ hay: boolean }>>`
+          SELECT EXISTS (SELECT 1 FROM "InventoryMovement" WHERE "inventoryId" = ${id} AND "createdAt" > ${utcTs(desde)}) AS hay`
+      : await tx.$queryRaw<Array<{ hay: boolean }>>`
+          SELECT EXISTS (SELECT 1 FROM "RawMaterialMovement"
+                          WHERE "rawMaterialId" = ${id} AND "venueId" = ${venueId} AND "createdAt" > ${utcTs(desde)}) AS hay`
+  return rows?.[0]?.hay === true
+}
+
+/**
  * Para un conteo COMPLETO de miles de líneas (Codex r2-B5): UNA consulta por tanda dice qué artículos tienen algún
  * movimiento después de su hora de contar, y sólo esos pagan la consulta exacta bajo candado. Un movimiento que llega
- * entre esta lectura y el candado de su línea cambia el saldo que se leyó al cargar el conteo: la línea compara ese saldo
- * con el de bajo candado y, si cambió, también paga la consulta exacta (Codex r-esperado #2).
+ * entre esta lectura y el candado de su línea lo ve {@link hayMovimientoDesde}, y la línea también paga la consulta exacta.
  */
 export async function conMovimientoDespues(
   tx: Pick<Tx, '$queryRaw'>,

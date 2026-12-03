@@ -21,7 +21,14 @@ import {
   type MotivoRetenido,
 } from '../commerce-channels/shopify/shopify.count.service'
 import { notifyShopify } from '../commerce-channels/shopify/shopify.notify.service'
-import { conMovimientoDespues, contadoHaceMsInvalido, horaDeLaLinea, loDeDespuesDelInsumo, loDeDespuesDelProducto } from './stockCountBase'
+import {
+  conMovimientoDespues,
+  contadoHaceMsInvalido,
+  hayMovimientoDesde,
+  horaDeLaLinea,
+  loDeDespuesDelInsumo,
+  loDeDespuesDelProducto,
+} from './stockCountBase'
 
 // NOTE: When full inventory management is implemented in mobile (iOS/Android),
 // all CRUD operations (products, raw materials, recipes, suppliers, POs) must
@@ -496,23 +503,11 @@ export async function updateStockCount(
     if (requestedIds.some(id => !ownedById.has(id))) {
       throw new BadRequestError('Una de las líneas no pertenece a este conteo')
     }
-    // Una línea que ya se aplicó (una confirmación que falló a la mitad) no cambia: su ajuste ya está en el inventario y
-    // el reintento no la vuelve a aplicar. Las apps re-mandan todas las líneas al confirmar: la misma cantidad se ignora.
-    const cambiaUnaAplicada = items.some(item => {
-      const previa = ownedById.get(item.id)
-      return (
-        previa?.appliedAt &&
-        !new Prisma.Decimal(previa.counted as Prisma.Decimal.Value)
-          .toDecimalPlaces(3)
-          .equals(new Prisma.Decimal(item.counted).toDecimalPlaces(3))
-      )
-    })
-    if (cambiaUnaAplicada) {
-      throw new ConflictError(
-        'Una de las líneas ya se aplicó al inventario y no se puede cambiar. Para corregirla, haz otro conteo de ese artículo.',
-        'STOCK_COUNT_LINE_ALREADY_APPLIED',
-      )
-    }
+    // Una línea que ya se aplicó (una confirmación que falló a la mitad) no cambia: su ajuste ya está en el inventario y el
+    // reintento no la vuelve a aplicar. Las apps re-mandan todas las líneas al confirmar, así que no se rechaza (atoraría el
+    // conteo, Codex esperado r2 #4): la línea se deja como está y el conteo sigue.
+    const ignoradas = items.filter(item => ownedById.get(item.id)?.appliedAt).map(item => item.id)
+    if (ignoradas.length > 0) logger.info('[StockCount] líneas ya aplicadas: el PUT no las cambia', { countId, ignoradas })
 
     // D10: la hora de cada línea es la base del ajuste al confirmar. El aparato dice hace cuánto la contó; una app vieja
     // que re-manda la misma cantidad conserva la hora que ya tenía (ver `horaDeLaLinea`).
@@ -735,6 +730,8 @@ export async function confirmStockCount(
     // ── Insumos: la verdad es el conteo físico → SET contra relectura ────────
     const ingredientFailures: { rawMaterialId: string; name: string; error: string }[] = []
     // D10: una sola lectura dice qué insumos se movieron después de contarse; sólo ésos consultan el kardex bajo candado.
+    // Lo que llegue (o siga sin confirmarse) después de la lectura de la tanda lo ve cada línea bajo su candado.
+    const ventanaDeLaTanda = new Date(Date.now() - 60_000)
     const insumosConMovimiento = opciones.loContadoManda
       ? new Set<string>()
       : await conMovimientoDespues(
@@ -768,7 +765,8 @@ export async function confirmStockCount(
             // sello y el efecto commitean (o se revierten) JUNTOS, y el row
             // lock del updateMany serializa a los dos workers.
             const lineClaim = await tx.stockCountItem.updateMany({
-              where: { id: item.id, appliedAt: null },
+              // La cantidad que este intento leyó: uno vencido que revive no aplica una cantidad vieja (Codex esperado r2 #3).
+              where: { id: item.id, appliedAt: null, counted: item.counted },
               data: { appliedAt: new Date() },
             })
             if (lineClaim.count === 0) {
@@ -792,14 +790,14 @@ export async function confirmStockCount(
               const current = Number(fresh.currentStock)
               // D10: el ajuste corrige lo que había A LA HORA DE CONTAR; lo que se movió después (ventas, mermas,
               // entradas) se queda encima. Sin movimientos después, es lo de siempre: contado − actual.
-              // Si el saldo cambió desde que se cargó el conteo, algo se movió después de la tanda: también consulta (#2).
+              // Lo que la tanda no vio (llegó después de leerla) también paga la consulta exacta (Codex esperado r1 #2, r2 #1).
               const seMovio =
-                insumosConMovimiento.has(rawMaterialId) ||
-                !new Prisma.Decimal(String(fresh.currentStock)).equals(new Prisma.Decimal(String(item.rawMaterial!.currentStock)))
-              const despues =
-                !opciones.loContadoManda && seMovio
-                  ? await loDeDespuesDelInsumo(tx, venueId, rawMaterialId, item.countedAt!)
-                  : { despues: new Prisma.Decimal(0), movimientos: 0, todo: new Prisma.Decimal(0) }
+                !opciones.loContadoManda &&
+                (insumosConMovimiento.has(rawMaterialId) ||
+                  (await hayMovimientoDesde(tx, 'RawMaterialMovement', venueId, rawMaterialId, ventanaDeLaTanda)))
+              const despues = seMovio
+                ? await loDeDespuesDelInsumo(tx, venueId, rawMaterialId, item.countedAt!)
+                : { despues: new Prisma.Decimal(0), movimientos: 0, todo: new Prisma.Decimal(0) }
               // Si el kardex dice que se gastó DESPUÉS más de lo que se contó, algo no cuadra (receta o conteo): el insumo
               // queda en cero, no en deuda (una deuda separaba el saldo de sus lotes en la siguiente compra: Codex r2-R5).
               const objetivoExacto = Prisma.Decimal.max(new Prisma.Decimal(String(item.counted)).plus(despues.despues), 0)
@@ -1022,7 +1020,7 @@ export async function confirmStockCount(
         // el appliedAt del pre-read puede ser stale para un worker resucitado;
         // solo quien voltea NULL→now aplica, y sello+efecto commitean juntos.
         const lineClaim = await tx.stockCountItem.updateMany({
-          where: { id: item.id, appliedAt: null },
+          where: { id: item.id, appliedAt: null, counted: item.counted }, // r2 #3: ver los insumos
           data: { appliedAt: new Date() },
         })
         if (lineClaim.count === 0) return null
@@ -1037,20 +1035,27 @@ export async function confirmStockCount(
           })
           return ajuste
         }
-        const conShopify = productosConPareja.has(item.product!.id)
-        const loContadoManda = conShopify || !!opciones.loContadoManda
-
         const rows = await tx.$queryRaw<Array<{ currentStock: unknown }>>`
           SELECT "currentStock" FROM "Inventory" WHERE id = ${inventory.id} FOR UPDATE
         `
+        // Con la existencia ya bloqueada: una pareja de Shopify que se ligó después de la lista también hace que lo contado
+        // mande (Codex esperado r2 #2).
+        const conShopify =
+          productosConPareja.has(item.product!.id) ||
+          (!shopify.sinShopify &&
+            !opciones.loContadoManda &&
+            !!(await tx.shopifyVariantLink.findUnique({ where: { productId: item.product!.id }, select: { id: true } })))
+        const loContadoManda = conShopify || !!opciones.loContadoManda
         const previousStock = new Prisma.Decimal(String(rows.length > 0 ? rows[0].currentStock : inventory.currentStock))
         // N26: la resta y la comparación en Decimal. Sin pareja (o sin apartadas) el objetivo es el contado, como siempre.
         const contado = new Prisma.Decimal(String(item.counted)).minus(ajuste?.apartadas ?? 0)
         // D10: lo que se movió después de contar se queda encima (objetivo = contado + lo de después).
-        // Si el saldo cambió desde que se cargó el conteo, algo se movió después de la tanda: también consulta (#2).
+        // Lo que la tanda no vio (llegó después de leerla) también paga la consulta exacta (Codex esperado r1 #2, r2 #1).
         const seMovio =
-          inventariosConMovimiento.has(inventory.id) || !previousStock.equals(new Prisma.Decimal(String(inventory.currentStock)))
-        const despues = !loContadoManda && seMovio ? await loDeDespuesDelProducto(tx, inventory.id, item.countedAt!) : null
+          !loContadoManda &&
+          (inventariosConMovimiento.has(inventory.id) ||
+            (await hayMovimientoDesde(tx, 'InventoryMovement', venueId, inventory.id, ventanaDeLaTanda)))
+        const despues = seMovio ? await loDeDespuesDelProducto(tx, inventory.id, item.countedAt!) : null
         const objetivo = despues ? contado.plus(despues.despues) : contado
         const difference = objetivo.minus(previousStock)
         // D10: la línea dice lo que había A LA HORA DE CONTAR. Si lo contado manda (Shopify), esa hora no se puede
