@@ -1,8 +1,10 @@
 /**
  * `voided_items` (MCP de clientes): las cuentas ABIERTAS en el periodo con al menos un producto anulado (hz:e9a77248:A).
  * El WHERE sale de `buildOrdersWhereClause(…, { withVoids: true })`, el mismo que el listado del DASHBOARD; aquí se prueba el
- * contrato de la herramienta: alcance por sucursal y permiso, fechas del negocio, paginación estable y el tope por cuenta.
+ * contrato de la herramienta: alcance por sucursal y permiso, fechas del negocio, paginación estable y el tope por cuenta
+ * (20 en la lista; 100 al pedir una cuenta por su número, que es como se sigue una cuenta con `masAnulaciones`).
  */
+import { z } from 'zod'
 import { registerVoidedItemsTools } from '../../../src/mcp/tools/voidedItems'
 import { TOOL_EFFECTS } from '../../../src/mcp/catalog'
 import type { McpScope } from '../../../src/mcp/scope'
@@ -10,16 +12,21 @@ import type { McpScope } from '../../../src/mcp/scope'
 const mockVenueFind = jest.fn()
 const mockCount = jest.fn()
 const mockFindMany = jest.fn()
+const mockGroupBy = jest.fn()
 const mockBuildWhere = jest.fn()
 const mockHasPermission = jest.fn()
 
 jest.mock('@/mcp/guard', () => ({
-  createGuard: () => ({
+  createGuard: (scope: unknown) => ({
     venueFilter: (v?: string) => {
       if (v === 'foreign') throw new Error('ScopeError: venue out of scope')
       return v ? { venueId: { in: [v] } } : { venueId: { in: ['v1', 'v2'] } }
     },
-    requirePermission: jest.fn(),
+    // El permiso es el de verdad (con `hasPermission` simulado abajo): una sola sucursal sin `orders:read` se rechaza.
+    requirePermission: (...a: unknown[]) =>
+      (jest.requireActual('@/mcp/guard') as typeof import('@/mcp/guard'))
+        .createGuard(scope as never)
+        .requirePermission(...(a as [string, string])),
   }),
 }))
 jest.mock('@/services/access/access.service', () => ({
@@ -38,10 +45,12 @@ jest.mock('@/utils/prismaClient', () => ({
       count: (...a: unknown[]) => mockCount(...(a as [])),
       findMany: (...a: unknown[]) => mockFindMany(...(a as [])),
     },
+    orderAction: { groupBy: (...a: unknown[]) => mockGroupBy(...(a as [])) },
   },
 }))
 
 const handlers = new Map<string, (a: Record<string, unknown>, e: unknown) => Promise<{ content: Array<{ text: string }> }>>()
+const schemas = new Map<string, z.ZodRawShape>()
 const scope = {
   staffId: 's1',
   activeOrg: 'o1',
@@ -62,7 +71,15 @@ const anulacion = (n: number, metadata: unknown = { itemNames: [`Producto ${n}`]
 })
 
 beforeAll(() => {
-  registerVoidedItemsTools({ tool: (...a: unknown[]) => handlers.set(a[0] as string, a[a.length - 1] as never) } as never, scope)
+  registerVoidedItemsTools(
+    {
+      tool: (...a: unknown[]) => {
+        handlers.set(a[0] as string, a[a.length - 1] as never)
+        schemas.set(a[0] as string, a[2] as z.ZodRawShape)
+      },
+    } as never,
+    scope,
+  )
 })
 beforeEach(() => {
   jest.resetAllMocks()
@@ -95,10 +112,10 @@ describe('voided_items', () => {
         status: 'COMPLETED',
         createdAt: new Date('2026-12-01T17:30:00Z'),
         venue: { name: 'Centro' },
-        _count: { actions: 2 },
         actions: [anulacion(2, { itemNames: ['Taco', 'Refresco'], itemCount: 2, voidAmount: 80 }), anulacion(1)],
       },
     ])
+    mockGroupBy.mockResolvedValueOnce([{ orderId: 'o9', _count: 2 }])
 
     const out = parse(await call({ venueId: 'v1', fromDate: '2026-11-30', toDate: '2026-12-01', page: 2 }))
 
@@ -120,6 +137,10 @@ describe('voided_items', () => {
     expect(args.select.actions.take).toBe(20)
     expect(args.select.actions.where).toEqual({ actionType: 'VOID' })
     expect(args.select.actions.orderBy).toEqual([{ createdAt: 'desc' }, { id: 'desc' }])
+    // El total de anulaciones sale de UN groupBy por cuenta de la página (no del `_count` relacional dentro del findMany).
+    expect(args.select).not.toHaveProperty('_count')
+    expect(mockGroupBy).toHaveBeenCalledTimes(1)
+    expect(mockGroupBy).toHaveBeenCalledWith({ by: ['orderId'], where: { orderId: { in: ['o9'] }, actionType: 'VOID' }, _count: true })
 
     expect(out).toMatchObject({
       cuentas: 31,
@@ -149,6 +170,7 @@ describe('voided_items', () => {
     const out = parse(await call({ venueId: 'v1', fromDate: '2026-12-01', toDate: '2026-12-01' }))
     expect(out).toMatchObject({ cuentas: 0, pagina: 1, porPagina: 25, ordenes: [], periodo: { desde: '2026-12-01', hasta: '2026-12-01' } })
     expect(mockFindMany.mock.calls[0][0].skip).toBe(0)
+    expect(mockGroupBy).not.toHaveBeenCalled() // sin cuentas en la página no hay nada que contar
   })
 
   it('con más de 20 anulaciones en una cuenta muestra 20 y dice cuántas faltan (masAnulaciones)', async () => {
@@ -161,7 +183,6 @@ describe('voided_items', () => {
         status: 'PENDING',
         createdAt: new Date('2026-12-01T17:30:00Z'),
         venue: { name: 'Centro' },
-        _count: { actions: 27 },
         actions: Array.from({ length: 20 }, (_, i) => anulacion(i)),
       },
       {
@@ -170,9 +191,12 @@ describe('voided_items', () => {
         status: 'COMPLETED',
         createdAt: new Date('2026-12-01T16:30:00Z'),
         venue: { name: 'Centro' },
-        _count: { actions: 1 },
         actions: [anulacion(1)],
       },
+    ])
+    mockGroupBy.mockResolvedValueOnce([
+      { orderId: 'o1', _count: 27 },
+      { orderId: 'o2', _count: 1 },
     ])
     const out = parse(await call({ venueId: 'v1', fromDate: '2026-12-01', toDate: '2026-12-01' }))
     expect(out.ordenes[0].anulaciones).toHaveLength(20)
@@ -190,13 +214,13 @@ describe('voided_items', () => {
         status: 'COMPLETED',
         createdAt: new Date('2026-12-01T17:30:00Z'),
         venue: { name: 'Centro' },
-        _count: { actions: 2 },
         actions: [
           { ...anulacion(1, null), reason: null, performedBy: null },
           anulacion(2, { itemNames: ['', 'Café'] }), // un nombre vacío no es producto
         ],
       },
     ])
+    mockGroupBy.mockResolvedValueOnce([{ orderId: 'o1', _count: 2 }])
     const out = parse(await call({ venueId: 'v1' }))
     expect(out.ordenes[0].anulaciones[0]).toMatchObject({ productos: [], motivo: null, quien: null })
     expect(out.ordenes[0].anulaciones[1].productos).toEqual(['Café'])
@@ -226,6 +250,81 @@ describe('voided_items', () => {
     } finally {
       jest.useRealTimers()
     }
+  })
+
+  it('una sola sucursal sin orders:read se rechaza — sin leer la base', async () => {
+    mockHasPermission.mockReturnValue(false)
+    await expect(call({ venueId: 'v1' })).rejects.toThrow('Missing permission orders:read for venue v1')
+    expect(mockVenueFind).not.toHaveBeenCalled()
+    expect(mockCount).not.toHaveBeenCalled()
+    expect(mockFindMany).not.toHaveBeenCalled()
+    expect(mockGroupBy).not.toHaveBeenCalled()
+  })
+
+  it('`page` tiene tope (400 páginas = 10,000 cuentas): saltar millones de filas no es una petición válida', () => {
+    const entrada = z.object(schemas.get('voided_items')!)
+    expect(entrada.safeParse({ page: 400 }).success).toBe(true)
+    expect(entrada.safeParse({ page: 401 }).success).toBe(false)
+    expect(entrada.safeParse({ page: 100000 }).success).toBe(false)
+    expect(entrada.safeParse({ page: 0 }).success).toBe(false)
+  })
+
+  it('con `numero` devuelve esa cuenta con hasta 100 anulaciones y dice cuántas faltan, sin recortar al periodo por defecto', async () => {
+    mockVenueFind.mockResolvedValueOnce({ timezone: 'America/Mexico_City' })
+    mockCount.mockResolvedValueOnce(1)
+    mockFindMany.mockResolvedValueOnce([
+      {
+        id: 'o9',
+        orderNumber: 'ORD-9',
+        status: 'PENDING',
+        createdAt: new Date('2026-10-01T17:30:00Z'), // más vieja que los 7 días por defecto
+        venue: { name: 'Centro' },
+        actions: Array.from({ length: 100 }, (_, i) => anulacion(i % 60)),
+      },
+    ])
+    mockGroupBy.mockResolvedValueOnce([{ orderId: 'o9', _count: 130 }])
+
+    const out = parse(await call({ venueId: 'v1', numero: 'ORD-9' }))
+
+    // Sin fechas pedidas, `numero` no filtra por periodo; el número se compara exacto y dentro del alcance de sucursales.
+    expect(mockBuildWhere).toHaveBeenCalledWith('v1', { withVoids: true })
+    const args = mockFindMany.mock.calls[0][0]
+    expect(args.where).toEqual({ venueId: { in: ['v1'] }, filtros: { withVoids: true }, orderNumber: 'ORD-9' })
+    expect(mockCount).toHaveBeenCalledWith({ where: args.where })
+    expect(args.skip).toBe(0)
+    expect(args.take).toBe(25)
+    expect(args.select.actions.take).toBe(100)
+    expect(args.select.actions.orderBy).toEqual([{ createdAt: 'desc' }, { id: 'desc' }])
+
+    expect(out.periodo).toBeNull()
+    expect(out.cuentas).toBe(1)
+    expect(out.ordenes).toHaveLength(1)
+    expect(out.ordenes[0]).toMatchObject({ numero: 'ORD-9', estado: 'PENDING', masAnulaciones: 30 })
+    expect(out.ordenes[0].anulaciones).toHaveLength(100)
+  })
+
+  it('con `numero` y fechas pedidas, las fechas sí acotan la búsqueda', async () => {
+    mockVenueFind.mockResolvedValueOnce({ timezone: 'America/Mexico_City' })
+    mockCount.mockResolvedValueOnce(0)
+    mockFindMany.mockResolvedValueOnce([])
+    const out = parse(await call({ venueId: 'v1', numero: 'ORD-9', fromDate: '2026-11-30', toDate: '2026-12-01' }))
+    expect(mockBuildWhere).toHaveBeenCalledWith('v1', {
+      withVoids: true,
+      startDate: '2026-11-30T06:00:00.000Z',
+      endDate: '2026-12-02T05:59:59.999Z',
+    })
+    expect(mockFindMany.mock.calls[0][0].where.orderNumber).toBe('ORD-9')
+    expect(out.periodo).toEqual({ desde: '2026-11-30', hasta: '2026-12-01' })
+  })
+
+  it('sin `numero` el tope por cuenta sigue siendo 20 y la lista nunca lleva el filtro de número', async () => {
+    mockVenueFind.mockResolvedValueOnce({ timezone: 'America/Mexico_City' })
+    mockCount.mockResolvedValueOnce(0)
+    mockFindMany.mockResolvedValueOnce([])
+    await call({ venueId: 'v1' })
+    const args = mockFindMany.mock.calls[0][0]
+    expect(args.select.actions.take).toBe(20)
+    expect(args.where).not.toHaveProperty('orderNumber')
   })
 
   it('es de sólo lectura en el catálogo', () => {
