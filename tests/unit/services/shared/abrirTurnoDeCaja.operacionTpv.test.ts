@@ -210,7 +210,7 @@ describe('TPV opening operation: durable correspondence', () => {
     const sqlDe = (q: any): string => (typeof q?.sql === 'string' ? q.sql : '')
     const original = m.$queryRaw.getMockImplementation()
     afterEach(() => m.$queryRaw.mockImplementation(original))
-    // La sesión se busca con `staffVenue.findFirst`; quien tocó, dentro de la transacción con `FOR SHARE` (`$queryRaw`).
+    // La sesión se busca con `staffVenue.findFirst`; quien tocó, dentro de la transacción (`$queryRaw`).
     const equipoActivo = (ids: string[]) => {
       m.staffVenue.findFirst.mockImplementation(({ where }: any) =>
         Promise.resolve(
@@ -220,12 +220,12 @@ describe('TPV opening operation: durable correspondence', () => {
         ),
       )
       m.$queryRaw.mockImplementation((q: any) => {
-        if (!/FOR SHARE OF sv, s/.test(sqlDe(q))) return Promise.resolve([])
+        if (!/FROM "StaffVenue" sv JOIN "Staff"/.test(sqlDe(q))) return Promise.resolve([])
         const id = q.values[0]
         return Promise.resolve(ids.includes(id) ? [{ id, firstName: nombre(id), lastName: 'Caja', posStaffId: `pos-${id}` }] : [])
       })
     }
-    const lecturasBajoCandado = () => m.$queryRaw.mock.calls.map(([q]: any[]) => sqlDe(q)).filter((t: string) => t)
+    const lecturasEnLaTransaccion = () => m.$queryRaw.mock.calls.map(([q]: any[]) => sqlDe(q)).filter((t: string) => t)
     const conAna = () => params({ tpvOperation: { ...params().tpvOperation, declaredStaffId: ANA } })
 
     it('creates shift, drawer and OPEN event in the name of who touched; the session stays as who delivered', async () => {
@@ -244,11 +244,11 @@ describe('TPV opening operation: durable correspondence', () => {
         expect.objectContaining({ action: 'SHIFT_OPENED', staffId: ANA, data: expect.objectContaining({ deliveredByStaffId: STAFF }) }),
       )
       expect(logAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'CASH_DRAWER_OPENED', staffId: ANA }))
-      // Quien tocó se comprueba DENTRO de la transacción, después del candado del turno y con `FOR SHARE` (Codex r1: una baja
-      // a la vez ya no puede colarse entre la lectura y la escritura).
-      const lecturas = lecturasBajoCandado()
+      // Quien tocó se comprueba DENTRO de la transacción, después del candado del turno, sin candado de fila propio (founder, «A»).
+      const lecturas = lecturasEnLaTransaccion()
       const candado = lecturas.findIndex((t: string) => t.includes('pg_advisory_xact_lock'))
-      const miembro = lecturas.findIndex((t: string) => /FOR SHARE OF sv, s/.test(t))
+      const miembro = lecturas.findIndex((t: string) => /FROM "StaffVenue" sv JOIN "Staff"/.test(t))
+      expect(lecturas.some((t: string) => /FOR SHARE/.test(t))).toBe(false)
       expect(candado).toBeGreaterThanOrEqual(0)
       expect(miembro).toBeGreaterThan(candado)
       expect(m.staffVenue.findFirst).toHaveBeenCalledTimes(1)

@@ -10,7 +10,6 @@ import prisma from '@/utils/prismaClient'
 import { openShift } from '@/controllers/tpv/shift.tpv.controller'
 import { checkPermission } from '@/middlewares/checkPermission.middleware'
 import { abrirTurnoDeCaja } from '@/services/shared/turnoDeCaja'
-import { aTiempo, aparcarLaSiguienteTransaccion, esperarBloqueado } from '@tests/__helpers__/candadosDePostgres'
 
 const database = new URL(process.env.TEST_DATABASE_URL ?? '')
 if (!['localhost', '127.0.0.1'].includes(database.hostname) || !/^\/avoqado_[a-z0-9]+_test_/.test(database.pathname)) {
@@ -176,35 +175,6 @@ describe('TPV durable opening — real Postgres and HTTP boundary', () => {
     expect(replay.body.data).toMatchObject({ id: r.body.data.id, staffId: quien, reintento: true })
     expect(await counts(n.venueId)).toEqual({ shifts: 1, drawers: 1, events: 1, operations: 1 })
   })
-
-  // Codex r1 (D4): quien tocó se comprueba DENTRO de la transacción con `FOR SHARE`; una baja que llega a la vez espera a que la
-  // apertura termine (o la apertura ya la ve). Antes se leía afuera y una baja a media apertura le dejaba la caja a alguien de baja.
-  it('a deactivation racing the opening waits for it: the cashier is never credited after her deactivation committed', async () => {
-    const n = await fixture()
-    const cajera = await prisma.staff.create({
-      data: { firstName: 'Quien', lastName: 'Toco', email: `${cuid()}@staff.test`, active: true },
-    })
-    const sv = await prisma.staffVenue.create({ data: { venueId: n.venueId, staffId: cajera.id, role: StaffRole.CASHIER, active: true } })
-
-    const aparcada = aparcarLaSiguienteTransaccion(prisma)
-    let apertura: Promise<request.Response> | undefined
-    let baja: Promise<unknown> | undefined
-    try {
-      apertura = Promise.resolve(open(n, body(n, { staffId: cajera.id })))
-      const pid = await aTiempo(aparcada.pid, 8_000, 'la apertura no llegó al commit')
-      // Una consulta de Prisma no corre hasta que alguien la espera: `.then` la lanza ya.
-      baja = prisma.staffVenue.update({ where: { id: sv.id }, data: { active: false } }).then(fila => fila)
-      expect(await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: /UPDATE.*"StaffVenue"/ })).not.toBeNull()
-    } finally {
-      aparcada.soltar()
-      aparcada.restaurar()
-    }
-    const r = await apertura!
-    await baja
-    expect(r.status).toBe(201)
-    expect(await prisma.shift.findFirstOrThrow({ where: { id: r.body.data.id, venueId: n.venueId } })).toMatchObject({ staffId: cajera.id })
-    expect(await prisma.staffVenue.findFirstOrThrow({ where: { id: sv.id, venueId: n.venueId } })).toMatchObject({ active: false })
-  }, 30_000)
 
   it('changed money or another authenticated terminal cannot reuse an operation', async () => {
     const n = await fixture()

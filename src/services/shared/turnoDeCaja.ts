@@ -508,11 +508,12 @@ async function nombreDeQuienCierra(staffId: string | null, dado?: string | null)
 }
 
 /**
- * hz:1d10e3f9:D4 — ¿Es quien tocó «Abrir caja» del equipo ACTIVO de este negocio? Se lee con `FOR SHARE` dentro de la
- * transacción de la apertura: una baja (o un borrado) de esa persona que llegue a la vez espera a que la apertura termine, o la
- * apertura ya la ve. Es la misma pregunta que la sesión pasa arriba (`StaffVenue.active` y `Staff.active`).
+ * hz:1d10e3f9:D4 — ¿Es quien tocó «Abrir caja» del equipo ACTIVO de este negocio? Se lee dentro de la transacción de la apertura,
+ * después del candado del turno, sin candado de fila propio (decisión del founder, 3-dic, «A»): si a esa persona la dan de baja en
+ * el mismo instante, la apertura queda a su nombre igual, porque sí la abrió. Es la misma ventana que el cierre (D2) y que cada
+ * `checkPermission`; un candado de fila aquí podía trabarse con la edición del dueño desde el SUPERADMIN (Codex r2).
  */
-async function miembroActivoBajoCandado(
+async function miembroActivo(
   tx: Prisma.TransactionClient,
   venueId: string,
   staffId: string,
@@ -520,8 +521,7 @@ async function miembroActivoBajoCandado(
   const filas = await tx.$queryRaw<Array<{ id: string; firstName: string | null; lastName: string | null; posStaffId: string | null }>>(
     Prisma.sql`SELECT s.id, s."firstName", s."lastName", sv."posStaffId"
                  FROM "StaffVenue" sv JOIN "Staff" s ON s.id = sv."staffId"
-                WHERE sv."staffId" = ${staffId} AND sv."venueId" = ${venueId} AND sv.active AND s.active
-                  FOR SHARE OF sv, s`,
+                WHERE sv."staffId" = ${staffId} AND sv."venueId" = ${venueId} AND sv.active AND s.active`,
   )
   return filas?.[0] ?? null
 }
@@ -568,7 +568,7 @@ export async function abrirTurnoDeCaja(parametros: AbrirTurnoDeCajaParams): Prom
   // la terminal manda aparte a quien tocó «Abrir caja». Lo que NACE aquí (turno, caja, evento OPEN) queda a nombre de quien
   // tocó si es del equipo activo de este negocio; si no, de quien entrega, con nota. Misma regla que el cierre
   // (`resolverQuienCerro`, D2) y que las ventas de la cola («C», 21-nov). Quien entrega ya pasó su propia sesión y permiso.
-  // Se decide DENTRO de la transacción (`miembroActivoBajoCandado`); hasta entonces, la sesión.
+  // Se decide DENTRO de la transacción (`miembroActivo`); hasta entonces, la sesión.
   const declarado = tpvOperation?.declaredStaffId
   let quienAbrio = staffId
   let declaradoComprobado: boolean | null = null
@@ -617,10 +617,9 @@ export async function abrirTurnoDeCaja(parametros: AbrirTurnoDeCajaParams): Prom
       }
     }
 
-    // Quién abrió (ver «QUIÉN ABRIÓ» arriba). Bajo candado: una baja de esa persona a la vez espera a que esto termine, o
-    // esto ya la ve. Leída fuera de la transacción, una baja a media apertura le dejaba la caja a alguien ya dado de baja.
+    // Quién abrió (ver «QUIÉN ABRIÓ» arriba), leído ya dentro de la transacción.
     if (declarado && declarado !== staffId) {
-      const quienToco = await miembroActivoBajoCandado(tx, venueId, declarado)
+      const quienToco = await miembroActivo(tx, venueId, declarado)
       declaradoComprobado = quienToco !== null
       if (quienToco) {
         quienAbrio = quienToco.id
