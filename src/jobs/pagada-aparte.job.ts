@@ -19,12 +19,11 @@ import { DATABASE_JOB_SCHEDULES } from './jobSchedules'
 const PAGINA = 50
 const TOPE_POR_CORRIDA = 500
 
-const CON_PLAN_PAGADO: Prisma.VenueWhereInput = {
-  OR: [
-    { features: { some: { stripeSubscriptionId: { not: null }, feature: { code: { in: [...PAID_PLAN_TIER_CODES] } } } } },
-    { hybridContracts: { some: { endedAt: null, planTier: { in: ['PRO', 'PREMIUM'] } } } },
-  ],
-}
+/** Plan pagado VIGENTE (fila activa o contrato sin terminar): no crece con cada negocio que alguna vez pagó. */
+const CON_PLAN_PAGADO: Prisma.VenueWhereInput[] = [
+  { features: { some: { active: true, stripeSubscriptionId: { not: null }, feature: { code: { in: [...PAID_PLAN_TIER_CODES] } } } } },
+  { hybridContracts: { some: { endedAt: null, planTier: { in: ['PRO', 'PREMIUM'] } } } },
+]
 
 type CronHandle = Pick<CronJob, 'start' | 'stop'>
 
@@ -38,6 +37,8 @@ export class PagadaAparteJob {
   private readonly cron: CronHandle
   private corriendo = false
   /** Dónde se quedó una corrida que llegó al tope: la siguiente sigue de ahí (null = desde el principio). */
+  // ponytail: el cursor vive en memoria; con más de 500 negocios con plan y un deploy al día, la cola (los ids altos) nunca se
+  // visita. Si se llega ahí, guardar el cursor en una fila (p. ej. una llave por trabajo) en vez de en el proceso.
   private cursor: string | null = null
 
   constructor(deps: { cron?: CronHandle } = {}) {
@@ -69,13 +70,27 @@ export class PagadaAparteJob {
     if (this.corriendo) return resultado
     this.corriendo = true
     try {
+      // También los negocios con un DUPLICATE_FEATURE abierto, aunque su plan ya terminó: el detector lo cierra si ya no aplica.
+      const conConflicto = await retry(
+        () =>
+          prisma.billingObligationConflict.findMany({
+            where: { status: 'PENDING', kind: 'DUPLICATE_FEATURE' },
+            select: { venueId: true },
+            distinct: ['venueId'],
+            orderBy: { venueId: 'asc' },
+            take: TOPE_POR_CORRIDA,
+          }),
+        { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'pagada-aparte.conflictos' },
+      )
+      const ids = conConflicto.map(c => c.venueId)
+      const where: Prisma.VenueWhereInput = { OR: [...CON_PLAN_PAGADO, ...(ids.length ? [{ id: { in: ids } }] : [])] }
       while (resultado.revisados < TOPE_POR_CORRIDA) {
         const cursor = this.cursor
         // Lectura de entrada envuelta por `.claude/rules/cron-jobs.md`: lectura pura, segura de repetir.
         const negocios = await retry(
           () =>
             prisma.venue.findMany({
-              where: CON_PLAN_PAGADO,
+              where,
               select: { id: true },
               orderBy: { id: 'asc' },
               take: PAGINA,

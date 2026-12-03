@@ -8,6 +8,9 @@
  * Stripe (el inventario), las versiones publicadas y el correo son dobles.
  */
 const conflictos = new Map<string, Record<string, unknown>>()
+/** Un `where` de igualdades, campo por campo (lo único que usan estas escrituras). */
+const cumple = (fila: Record<string, unknown>, where: Record<string, unknown>) =>
+  Object.entries(where).every(([k, v]) => (fila[k] ?? null) === (v ?? null))
 const mockVenueFindMany = jest.fn()
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
@@ -24,11 +27,12 @@ jest.mock('@/utils/prismaClient', () => ({
       }),
       updateMany: jest.fn(async ({ where, data }: any) => {
         const fila = conflictos.get(where.subscriptionId)
-        if (!fila || fila.status !== where.status || fila.resolution !== where.resolution) return { count: 0 }
+        if (!fila || !cumple(fila, where)) return { count: 0 }
         Object.assign(fila, data)
         return { count: 1 }
       }),
       update: jest.fn(async ({ where, data }: any) => Object.assign(conflictos.get(where.subscriptionId)!, data)),
+      findMany: jest.fn(async ({ where }: any) => [...conflictos.values()].filter(fila => cumple(fila, where))),
     },
   },
 }))
@@ -49,7 +53,6 @@ import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { detectarPagadaAparte, detectarPagadaAparteDespues } from '@/services/billing/pagadaAparteQueElPlanDa'
 import { PagadaAparteJob } from '@/jobs/pagada-aparte.job'
-import { FUNCIONES_EDITABLES_LISTAS } from '@/services/billing/funcionesListas'
 import { REPARTOS_V1, REPARTO_V1, type Repartos } from '@/services/access/repartoDePlanes'
 import type { ObligacionViva, Proyeccion } from '@/services/access/obligacionesDeCobro'
 
@@ -89,15 +92,22 @@ const plan = (tier: 'PRO' | 'PREMIUM'): Proyeccion => ({ tipo: 'PLAN', tier })
 const suelta = (featureCode: string): Proyeccion => ({ tipo: 'FUNCION', featureCode })
 const paquete = (...featureCodes: string[]): Proyeccion => ({ tipo: 'PAQUETE', featureCodes })
 
-/** El negocio: sus filas de plan, lo vivo en Stripe y las versiones publicadas. */
-function negocio(o: { filas?: unknown[]; vivas?: ObligacionViva[]; repartos?: Repartos }) {
+/** El negocio: sus filas de plan, lo vivo en Stripe (activo y sin fin programado, salvo `estados`) y las versiones publicadas. */
+function negocio(o: {
+  filas?: unknown[]
+  vivas?: ObligacionViva[]
+  repartos?: Repartos
+  estados?: Record<string, { status?: string; terminaEn?: string | null }>
+}) {
   filasDePlan.mockResolvedValue(o.filas ?? [])
   contratosDePlan.mockResolvedValue([])
   mockRepartos = o.repartos ?? REPARTOS_V1
   const vivas = o.vivas ?? []
   mockInventario.mockResolvedValue({
     vivas,
-    detalle: Object.fromEntries(vivas.map(v => [v.subscriptionId, { customerId: 'cus_1' }])),
+    detalle: Object.fromEntries(
+      vivas.map(v => [v.subscriptionId, { customerId: 'cus_1', status: 'active', terminaEn: null, ...o.estados?.[v.subscriptionId] }]),
+    ),
     conCambiosProgramados: [],
   })
 }
@@ -209,7 +219,6 @@ describe('detectarPagadaAparte', () => {
         { filas: [filaDePlan('PLAN_PREMIUM', { stripe: 'sub_prem' })], vivas: [viva('sub_prem', plan('PREMIUM'))] },
       ],
     ])('%s', async (_caso, datos) => {
-      expect(FUNCIONES_EDITABLES_LISTAS).toBe(false)
       negocio({ ...datos, repartos: SOLO_PRECIOS })
 
       await expect(detectarPagadaAparte('v1')).resolves.toEqual([])
@@ -223,6 +232,138 @@ describe('detectarPagadaAparte', () => {
       await detectarPagadaAparte('v1')
       expect(mockInventario).not.toHaveBeenCalled()
     })
+  })
+
+  describe('revisión: sólo cuenta lo que de verdad cobra (sin falsos positivos)', () => {
+    it.each(['trialing', 'incomplete'])(
+      'el plan en %s (una prueba, con o sin tarjeta) no cuenta: la suelta encimada no deja conflicto',
+      async status => {
+        negocio({
+          filas: [filaDePlan('PLAN_PRO', { stripe: 'sub_pro', entrada: 2 })],
+          vivas: [viva('sub_pro', plan('PRO')), viva('sub_cfdi', suelta('CFDI'))],
+          repartos: CON_V3,
+          estados: { sub_pro: { status } },
+        })
+
+        await expect(detectarPagadaAparte('v1')).resolves.toEqual([])
+        expect(conflictos.size).toBe(0)
+        expect(mockSendOpsAlert).not.toHaveBeenCalled()
+      },
+    )
+
+    it('el plan con el cobro atrasado (past_due) sí cuenta', async () => {
+      casoCodexR3()
+      mockInventario.mockResolvedValue({
+        ...(await mockInventario()),
+        detalle: {
+          sub_pro: { customerId: 'cus_1', status: 'past_due', terminaEn: null },
+          sub_cfdi: { customerId: 'cus_1', status: 'active', terminaEn: null },
+        },
+      })
+
+      await expect(detectarPagadaAparte('v1')).resolves.toEqual(['CFDI'])
+    })
+
+    it.each([
+      ['ya tiene fin programado (cancel_at_period_end)', { terminaEn: '2026-12-31T00:00:00.000Z' }],
+      ['está en prueba', { status: 'trialing' }],
+      ['está incompleta', { status: 'incomplete' }],
+      ['está en pausa', { status: 'paused' }],
+    ])('la suelta que %s no deja conflicto', async (_caso, estado) => {
+      negocio({
+        filas: [filaDePlan('PLAN_PRO', { stripe: 'sub_pro', entrada: 2 })],
+        vivas: [viva('sub_pro', plan('PRO')), viva('sub_cfdi', suelta('CFDI'))],
+        repartos: CON_V3,
+        estados: { sub_cfdi: estado },
+      })
+
+      await expect(detectarPagadaAparte('v1')).resolves.toEqual([])
+      expect(conflictos.size).toBe(0)
+    })
+  })
+
+  describe('revisión: el conflicto se cierra solo', () => {
+    const pendiente = () =>
+      conflictos.set('sub_cfdi', {
+        venueId: 'v1',
+        subscriptionId: 'sub_cfdi',
+        kind: 'DUPLICATE_FEATURE',
+        status: 'PENDING',
+        resolution: null,
+      })
+
+    it('la suelta ya no está viva (soporte la canceló): se cierra como TERMINADA y no se reabre', async () => {
+      pendiente()
+      negocio({
+        filas: [filaDePlan('PLAN_PRO', { stripe: 'sub_pro', entrada: 2 })],
+        vivas: [viva('sub_pro', plan('PRO'))],
+        repartos: CON_V3,
+      })
+
+      await detectarPagadaAparte('v1')
+
+      expect(conflictos.get('sub_cfdi')).toMatchObject({ status: 'RESOLVED', resolution: 'TERMINADA' })
+    })
+
+    it('la suelta sigue viva pero ya no se encima: se cierra como ENTREGADA y se reabre (con su alerta) si vuelve el solape', async () => {
+      pendiente()
+      negocio({
+        filas: [filaDePlan('PLAN_PRO', { stripe: 'sub_pro', entrada: 2 })],
+        vivas: [viva('sub_pro', plan('PRO')), viva('sub_cfdi', suelta('CFDI'))],
+        repartos: CON_V3,
+        estados: { sub_cfdi: { terminaEn: '2026-12-31T00:00:00.000Z' } },
+      })
+
+      await detectarPagadaAparte('v1')
+      expect(conflictos.get('sub_cfdi')).toMatchObject({ status: 'RESOLVED', resolution: 'ENTREGADA' })
+
+      casoCodexR3() // se deshizo el fin programado: vuelve a cobrar dos veces
+      await detectarPagadaAparte('v1')
+      expect(conflictos.get('sub_cfdi')).toMatchObject({ status: 'PENDING', kind: 'DUPLICATE_FEATURE' })
+      expect(mockSendOpsAlert).toHaveBeenCalledTimes(1)
+    })
+
+    it('el plan ya terminó (sin plan pagado) pero quedó un conflicto pendiente: lee Stripe y lo cierra', async () => {
+      pendiente()
+      negocio({ filas: [], vivas: [viva('sub_cfdi', suelta('CFDI'))], repartos: CON_V3 })
+
+      await expect(detectarPagadaAparte('v1')).resolves.toEqual([])
+      expect(conflictos.get('sub_cfdi')).toMatchObject({ status: 'RESOLVED', resolution: 'ENTREGADA' })
+    })
+
+    it('no toca conflictos de otra clase ni de otro negocio', async () => {
+      conflictos.set('sub_x', { venueId: 'v1', subscriptionId: 'sub_x', kind: 'UNKNOWN_PRODUCT', status: 'PENDING', resolution: null })
+      conflictos.set('sub_y', { venueId: 'v2', subscriptionId: 'sub_y', kind: 'DUPLICATE_FEATURE', status: 'PENDING', resolution: null })
+      casoCodexR3()
+
+      await detectarPagadaAparte('v1')
+
+      expect(conflictos.get('sub_x')).toMatchObject({ status: 'PENDING' })
+      expect(conflictos.get('sub_y')).toMatchObject({ status: 'PENDING' })
+    })
+
+    it('la alerta dice que al cancelarlo el conflicto se cierra solo', async () => {
+      casoCodexR3()
+
+      await detectarPagadaAparte('v1')
+
+      expect(lineasDelAviso()[0]).toContain('al cancelarlo, el conflicto se cierra solo')
+      expect(lineasDelAviso()[0]).not.toContain('marcar el conflicto como resuelto')
+    })
+  })
+
+  it('revisión: plan y paquete en la MISMA suscripción híbrida → no choca consigo misma y la alerta pide quitar sólo ese renglón', async () => {
+    negocio({
+      filas: [filaDePlan('PLAN_PRO', { stripe: 'sub_hibrido', entrada: 2 })],
+      vivas: [viva('sub_hibrido', plan('PRO'), paquete('CFDI'))],
+      repartos: CON_V3,
+    })
+
+    await expect(detectarPagadaAparte('v1')).resolves.toEqual(['CFDI'])
+
+    expect(conflictos.get('sub_hibrido')).toMatchObject({ kind: 'DUPLICATE_FEATURE', conflictsWith: [] })
+    expect(lineasDelAviso()[0]).toMatch(/renglón/)
+    expect(lineasDelAviso()[0]).toMatch(/nunca la suscripción entera/)
   })
 
   it('🔴 en segundo plano: un fallo del detector nunca truena ni frena a quien entrega; sólo queda en el log', async () => {
@@ -263,6 +404,18 @@ describe('el trabajo diario', () => {
     expect(consulta.orderBy).toEqual({ id: 'asc' })
     expect(JSON.stringify(consulta.where)).toContain('stripeSubscriptionId')
     expect(JSON.stringify(consulta.where)).toContain('hybridContracts')
+    // Revisión: sólo filas de plan activas (no crece con cada negocio que alguna vez pagó).
+    expect(JSON.stringify(consulta.where)).toContain('"active":true')
+  })
+
+  it('revisión: visita también los negocios con un conflicto DUPLICATE_FEATURE pendiente (para cerrarlo si ya no aplica)', async () => {
+    negocio({})
+    conflictos.set('sub_cfdi', { venueId: 'v9', subscriptionId: 'sub_cfdi', kind: 'DUPLICATE_FEATURE', status: 'PENDING' })
+    mockVenueFindMany.mockResolvedValue([])
+
+    await new PagadaAparteJob({ cron: sinCron }).runNow()
+
+    expect(mockVenueFindMany.mock.calls[0][0].where.OR).toContainEqual({ id: { in: ['v9'] } })
   })
 
   it('un negocio que falla no detiene a los demás', async () => {
