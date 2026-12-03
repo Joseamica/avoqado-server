@@ -178,9 +178,12 @@ describe('quarantineBatch — actor captured in STOCK_BATCH_QUARANTINED', () => 
             },
           }),
           findUnique: jest.fn().mockResolvedValue({ remainingQuantity: new Decimal(200) }),
+          findUniqueOrThrow: jest.fn().mockResolvedValue({ ...makeBatch(), status: BatchStatus.QUARANTINED }),
         },
-        rawMaterial: { update: jest.fn().mockResolvedValue({}) },
+        rawMaterial: { update: jest.fn().mockResolvedValue({ currentStock: new Decimal(300) }) },
         rawMaterialMovement: { create: jest.fn().mockResolvedValue({}) },
+        // El lote se lee BLOQUEADO dentro de la transacción (hz:a66e7173:D1): `SELECT … FOR UPDATE`.
+        $queryRaw: jest.fn().mockResolvedValue([{ remainingQuantity: new Decimal(200), status: BatchStatus.ACTIVE }]),
       }
       return cb(tx)
     })
