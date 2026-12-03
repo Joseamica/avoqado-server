@@ -666,6 +666,43 @@ describe('preparar los precios', () => {
     expect(stripeCreate.mock.calls.map(c => c[1].idempotencyKey)).toEqual([`plan-offer-price:${otra}:PREMIUM:monthly:0`])
   })
 
+  it('reintentar una pendiente que trae una función ya retirada de la venta se detiene antes de Stripe, con un aviso claro', async () => {
+    const atorada = await publicacionAtorada()
+    // Simula la retirada después de crearse la pendiente: su lista de Pro trae un código que ya no es editable.
+    const def = base.tablas.planOfferVersion.get(atorada)!.definition as any
+    def.PRO.features = [...(def.PRO.features ?? []), 'BANKING_HUB']
+    def.PREMIUM.features = [...(def.PREMIUM.features ?? []), 'BANKING_HUB']
+    stripeCreate.mockClear()
+    stripeList.mockClear()
+    await expect(reintentarPublicacion(atorada, STAFF)).rejects.toMatchObject({
+      statusCode: 400,
+      code: 'PLAN_OFFER_INVALID',
+      message:
+        'No se puede terminar de publicar: esta versión trae «Centro bancario» en Pro, y esa función ya se retiró de la venta. ' +
+        'Descártala; si la versión actual también la trae, pídele a ingeniería que la saque de los planes.',
+      details: { issues: [{ path: 'PRO.features' }] },
+    })
+    expect(llamadasAStripe()).toBe(0)
+    expect(pendienteId()).toBe(atorada)
+  })
+
+  it('reintentar una pendiente sin la función retirada también se detiene si la vigente todavía la trae', async () => {
+    const atorada = await publicacionAtorada()
+    const vigenteId = puntero().currentVersionId as string
+    const def = base.tablas.planOfferVersion.get(vigenteId)!.definition as any
+    def.PRO.features = [...(def.PRO.features ?? []), 'BANKING_HUB']
+    def.PREMIUM.features = [...(def.PREMIUM.features ?? []), 'BANKING_HUB']
+    stripeCreate.mockClear()
+    stripeList.mockClear()
+    await expect(reintentarPublicacion(atorada, STAFF)).rejects.toMatchObject({
+      statusCode: 400,
+      code: 'PLAN_OFFER_INVALID',
+      message: expect.stringMatching(/^No se puede publicar: la versión actual de los planes trae «Centro bancario» en Pro,/),
+    })
+    expect(llamadasAStripe()).toBe(0)
+    expect(pendienteId()).toBe(atorada)
+  })
+
   it('🔴 un rechazo del intento 0 que llega después de que otro reintento abrió el 1 no sube el contador a 2', async () => {
     const atorada = await publicacionAtorada()
     // A lee el intento 0 y se detiene antes de que Stripe conteste.

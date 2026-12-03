@@ -31,6 +31,7 @@ import { TIMEOUT_DE_LA_LIMPIEZA_DEMO_MS } from '@/services/onboarding/demoCleanu
 import type { CotizacionFirmable } from '@/services/billing/comprobanteDeCotizacion'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import logger from '@/config/logger'
+import { BadRequestError } from '@/errors/AppError'
 
 const ORG_ID = 'clorgdemoconversion000001'
 const VENUE_ID = 'clvenuedemoconversion0001'
@@ -155,6 +156,23 @@ describe('convertDemoVenue sin versión del editor: la conversión de hoy', () =
     await convertir()
 
     expect(jest.mocked(logger.info)).toHaveBeenCalledWith(expect.stringContaining('Demo data cleaned'), limpiezaDeHoy)
+  })
+
+  // hz:5fad4f26:D10: la limpieza se niega (400) porque dejaría un grupo de extras sin poder venderse. Antes ese rechazo se tragaba como
+  // cualquier fallo de la limpieza y el negocio se convertía CON todo lo demo adentro (la limpieza se deshizo entera).
+  it('🔴 un rechazo de la limpieza (400 con motivo) frena la conversión y le llega al dueño', async () => {
+    mockCleanDemoData.mockRejectedValue(new BadRequestError('«Salsas»: pide elegir 2 y sólo se pueden elegir 1.'))
+
+    await expect(convertir()).rejects.toMatchObject({ statusCode: 400, message: '«Salsas»: pide elegir 2 y sólo se pueden elegir 1.' })
+    expect(prismaMock.venue.update).not.toHaveBeenCalled()
+  })
+
+  it('regresión · un fallo inesperado de la limpieza no frena la conversión (como hoy)', async () => {
+    mockCleanDemoData.mockRejectedValue(new Error('sin conexión a la base'))
+
+    await convertir()
+
+    expect(prismaMock.venue.update).toHaveBeenCalledTimes(1)
   })
 
   it('🔴 el puntero en una v1 rota (versionQueCobra lanza): la conversión de hoy, que nunca leyó la oferta, con un aviso y sin 503', async () => {

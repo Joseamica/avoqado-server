@@ -88,7 +88,7 @@ import {
   faltasDeLosExtrasDeLaVenta,
   marcarExtrasFueraDeReglaEnTx,
   mensajeDeExtrasFueraDeRegla,
-  TPV_QUE_PIDE_LOS_EXTRAS_EN_EL_MOSAICO,
+  TPV_QUE_ENTIENDE_EL_RECHAZO_DE_EXTRAS,
 } from '../menus/extrasDeLaVenta'
 import {
   armarComandasTrasCommit,
@@ -1382,8 +1382,8 @@ export async function createOrderWithItems(
 
   // hz:5fad4f26:D13: los límites de cada grupo de extras (máximo, obligatorio, tope por opción). La TPV crea la orden ANTES de cobrar
   // (`CheckoutViewModel.cobrarEnLinea`): un 400 aquí no deja dinero cobrado y el carrito se queda en la terminal. Su venta sin red entra
-  // por /mobile, donde nunca se rechaza. Una TPV anterior a la 2.14.0 (o sin versión) no pedía los extras en el atajo del mosaico: su
-  // venta se registra y se marca en la bitácora, como la del POS.
+  // por /mobile, donde nunca se rechaza. Sólo se rechaza a la TPV que ENTIENDE el código (todavía ninguna: founder, 2-dic, «A»); las
+  // demás, o sin versión, registran la venta y la marcan en la bitácora, como la del POS.
   const faltasDeExtras = await faltasDeLosExtrasDeLaVenta(
     prisma,
     venueId,
@@ -1393,7 +1393,7 @@ export async function createOrderWithItems(
     }),
     modifiers,
   )
-  const rechazaExtras = (input.appVersionCode ?? 0) >= TPV_QUE_PIDE_LOS_EXTRAS_EN_EL_MOSAICO
+  const rechazaExtras = (input.appVersionCode ?? 0) >= TPV_QUE_ENTIENDE_EL_RECHAZO_DE_EXTRAS
   if (faltasDeExtras.length > 0 && rechazaExtras) {
     // Codex r1 #7 y r2 #4: un reintento con la MISMA llave no recibe un 400 si su venta ya existe (el dueño pudo cambiar el menú entre
     // los dos). Espera el candado de la llave, que el alta toma al empezar su transacción: si el primer intento sigue en vuelo, éste

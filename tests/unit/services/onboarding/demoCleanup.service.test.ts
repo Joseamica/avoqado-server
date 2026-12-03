@@ -523,4 +523,77 @@ describe('cleanDemoData (trial→real conversion)', () => {
       expect(prismaMock.payment.deleteMany).toHaveBeenCalled()
     })
   })
+
+  // hz:5fad4f26:D10: «Combinar» (importar menú) adopta un grupo demo: el grupo deja de ser demo, pero sus opciones de ejemplo que el
+  // archivo no traía siguen siéndolo y la conversión las borra. Si sin ellas la caja ya no puede cumplir el mínimo, no se convierte:
+  // no se le cambia la configuración al dueño sin avisarle; el motivo nombra el grupo, lo que se borra y dónde se corrige.
+  describe('D10: un grupo adoptado que se queda sin las opciones que pide', () => {
+    const salsas = { name: 'Salsas', required: true, allowMultiple: true, allowRepeat: false, minSelections: 2, maxSelections: null }
+    /** Tras borrar lo demo, a «Salsas» sólo le queda «Verde» (una vez, o las que quiera si `verdeSeRepite`). */
+    const conLasOpciones = (verdeSeRepite: boolean) => {
+      ;(prismaMock.modifierGroup.findUnique as jest.Mock).mockResolvedValue({ ...salsas, allowRepeat: verdeSeRepite })
+      ;(prismaMock.modifier.findMany as jest.Mock).mockImplementation(async ({ where }: { where: Record<string, unknown> }) => {
+        if (where.isDemo) {
+          return [
+            { groupId: 'g-salsas', name: 'Roja' },
+            { groupId: 'g-salsas', name: 'Habanero' },
+          ]
+        }
+        return where.groupId === 'g-salsas' ? [{ id: 'm-verde', active: true, maxQuantity: null }] : []
+      })
+    }
+
+    it('🔴 no convierte: 400 que nombra el grupo, las opciones de ejemplo que se borran y dónde se corrige', async () => {
+      conLasOpciones(false)
+
+      const error = await cleanDemoData(VENUE_ID).then(
+        () => null,
+        (e: Error) => e,
+      )
+
+      expect(error).toMatchObject({ statusCode: 400 })
+      const message = error?.message
+      expect(message).toContain('«Salsas»')
+      expect(message).toContain('pide elegir 2')
+      expect(message).toContain('«Roja»')
+      expect(message).toContain('«Habanero»')
+      expect(message).toContain('Grupos Modificadores')
+    })
+
+    it('los grupos que se revisan son los que se quedan (no demo y vivos) de ESTE negocio con opciones demo, también apagadas', async () => {
+      conLasOpciones(true)
+
+      await cleanDemoData(VENUE_ID)
+
+      expect(prismaMock.modifier.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { isDemo: true, group: { venueId: VENUE_ID, isDemo: false, active: true } } }),
+      )
+    })
+
+    // Codex r1 #7: si la limpieza lee qué opciones demo están prendidas ANTES del candado, un GERENTE puede prender «Roja» (demo) y
+    // apagar «Verde» en medio: la limpieza borra «Roja», no revisa el grupo y lo deja sin vender. El candado va primero, en orden.
+    it('🔴 toma el candado de esos grupos, en orden, ANTES de releer las opciones prendidas y de borrar', async () => {
+      conLasOpciones(true)
+
+      await cleanDemoData(VENUE_ID)
+
+      const llamadas = (prismaMock.$queryRaw as jest.Mock).mock
+      const i = llamadas.calls.findIndex(([sql]: [TemplateStringsArray]) => /"ModifierGroup".*ORDER BY id FOR UPDATE/s.test(sql.join('?')))
+      expect(i).toBeGreaterThanOrEqual(0)
+      expect(llamadas.calls[i].slice(1)).toEqual([['g-salsas']])
+      const candado = llamadas.invocationCallOrder[i]
+      const prendidas = (prismaMock.modifier.findMany as jest.Mock).mock.calls.findIndex(([a]: any[]) => a.where.active === true)
+      expect(candado).toBeLessThan((prismaMock.modifier.findMany as jest.Mock).mock.invocationCallOrder[prendidas])
+      expect(candado).toBeLessThan((prismaMock.modifier.deleteMany as jest.Mock).mock.invocationCallOrder[0])
+    })
+
+    it('si «Verde» se puede elegir dos veces, el grupo sigue vendible y se limpia como hoy', async () => {
+      conLasOpciones(true)
+
+      const r = await cleanDemoData(VENUE_ID)
+
+      expect(r.skippedReason).toBeUndefined()
+      expect(prismaMock.modifier.deleteMany).toHaveBeenCalledWith({ where: { isDemo: true, group: { venueId: VENUE_ID } } })
+    })
+  })
 })
