@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-03T16:38:02.777Z",
-  "approvedHash": "f0d958d5961729d88d8b1c295413eef1429ffcba50ff0fb078f210de2b7c8922",
+  "approvedAt": "2026-12-03T23:38:40.188Z",
+  "approvedHash": "0d296d654e51ff74816223772061379881e0a9908ce649b10dc6dbb875df2969",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -221,6 +221,14 @@
       "sha256": "2c3cf995d4a4440aa687436ffa79bb65265115a2101511615609499a2023af13",
       "requiredPermissions": [
         "orders:update"
+      ],
+      "featureCode": "TABLE_SERVICE",
+      "gateKind": "FEATURE"
+    },
+    "android/mesas/colores-de-mesa-por-tiempo": {
+      "sha256": "05ff54df82fea9ea11d5208801812f6e524a56877ab88fa6a12828b1f6d40afa",
+      "requiredPermissions": [
+        "tables:read"
       ],
       "featureCode": "TABLE_SERVICE",
       "gateKind": "FEATURE"
@@ -1580,6 +1588,14 @@
       "sha256": "3c7b5f3ae52a887d108bab49b5917281df7d1909b8fe6d3d409087dfea73d461",
       "requiredPermissions": [
         "orders:update"
+      ],
+      "featureCode": "TABLE_SERVICE",
+      "gateKind": "FEATURE"
+    },
+    "windows/mesas/colores-de-mesa-por-tiempo": {
+      "sha256": "cda45ac39792603afecbd07029ec7470978d574bbcc3b3541d788a4d174bc270",
+      "requiredPermissions": [
+        "tables:read"
       ],
       "featureCode": "TABLE_SERVICE",
       "gateKind": "FEATURE"
