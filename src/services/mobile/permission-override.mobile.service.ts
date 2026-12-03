@@ -15,7 +15,8 @@ import { randomUUID } from 'crypto'
 import { StaffRole } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
-import { evaluatePermissionList, hasPermission } from '@/lib/permissions'
+import { evaluatePermissionList } from '@/lib/permissions'
+import { SELECT_FILA_DE_ROL, filaConcedeSinQueQuitarConceda } from '@/lib/permisosDelRol'
 import { llaveDelDescuentoDelCliente } from '@/services/shared/descuentoDelCliente.service'
 
 /** Vida del token. Suficiente para reintentar la request, corto para no dejar la terminal elevada. */
@@ -95,20 +96,13 @@ async function staffVenueCan(params: {
     return evaluatePermissionList(permissionSet.permissions as string[], requiredPermission)
   }
 
-  const venueRolePermission = await prisma.venueRolePermission.findUnique({
+  const fila = await prisma.venueRolePermission.findUnique({
     where: { venueId_role: { venueId, role } },
-    select: { permissions: true, deniedPermissions: true },
+    select: SELECT_FILA_DE_ROL,
   })
-
-  const customPermissions = venueRolePermission ? (venueRolePermission.permissions as string[]) : null
-  const deniedPermissions = venueRolePermission ? ((venueRolePermission.deniedPermissions as string[]) ?? null) : null
-  // 🔴 Las DOS lecturas, con AND (Codex, B3b código r2, N1): aplicar exclusiones re-resuelve dependencias —excluir
-  // `scale:use` abre `scale:*` y `scale:configure` agrega `tpv-settings:*`—, así que la lectura con exclusiones sola
-  // podía HABILITAR un token que sin ellas se rechazaba. Quitar un permiso sólo puede quitar: el PIN exige las dos.
-  return (
-    hasPermission(role, customPermissions, requiredPermission) &&
-    hasPermission(role, customPermissions, requiredPermission, deniedPermissions)
-  )
+  // 🔴 En una fila heredada, las DOS lecturas con AND (Codex, B3b código r2, N1): aplicar exclusiones re-resuelve
+  // dependencias y podía HABILITAR un token que sin ellas se rechazaba. Ver `filaConcedeSinQueQuitarConceda`.
+  return filaConcedeSinQueQuitarConceda(role, fila, requiredPermission)
 }
 
 export async function createPermissionOverride(params: {

@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-02T14:49:43.348Z",
-  "approvedHash": "8930b1986931f8f2009801acb35b08c6ca156a08c638f0a57e393335c5c16ac7",
+  "approvedAt": "2026-12-02T19:10:44.063Z",
+  "approvedHash": "24495b6998ee874c6b51ae9dd9e73f8541848b4c33eb1d33a0e2e7d3796335fe",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -282,7 +282,7 @@
       "requiredPermissions": []
     },
     "android/promociones/crear-editar-o-eliminar-cupones-y-descuentos": {
-      "sha256": "97126bb810528edeb3832225e6465ba9d52b53827960d2aed74c7c5c64c8a7f0",
+      "sha256": "73f8a5e87b50a97b524175785fc8076a50c3983efff0e212244a21a496661c42",
       "requiredPermissions": [],
       "featureCode": "PROMOTIONS",
       "gateKind": "FEATURE"
@@ -1633,7 +1633,7 @@
       "requiredPermissions": []
     },
     "windows/promociones/crear-editar-o-eliminar-cupones-y-descuentos": {
-      "sha256": "51b8c83dbe8c229a825aa0b28195d20f045337d0652cbafe4fa4d575aaf3c2ed",
+      "sha256": "23a519f9106457f6d7833b135408ab6b326f5c7c7e6f90144e927e8abdebe5a0",
       "requiredPermissions": [],
       "featureCode": "PROMOTIONS",
       "gateKind": "FEATURE"
