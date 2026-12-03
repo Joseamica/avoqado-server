@@ -324,3 +324,52 @@ describe('H3 · producto y categoría a la vez por dos guardados simultáneos', 
     expect(prismaMock.loyaltyConfig.update).toHaveBeenCalledTimes(1)
   })
 })
+
+/**
+ * Ronda 2 de Codex r1 (hz:ca384958:D2): la guarda de H1 sólo aplica a lo que se ELIGE ahora. El panel nuevo reenvía el id guardado en
+ * cada guardado: si el producto (o la categoría) del premio se archivó después de guardarlo, reenviarlo SIN CAMBIOS sigue guardando, y
+ * apagar los sellos nunca se bloquea. Elegir uno archivado NUEVO sigue siendo 400.
+ */
+describe('Ronda 2 · reenviar el premio ya guardado que después se archivó', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+    prismaMock.loyaltyConfig.update.mockImplementation((async ({ data }: any) => cfg(data)) as never)
+    prismaMock.product.findMany.mockResolvedValue([] as never)
+    prismaMock.product.findFirst.mockResolvedValue({ id: 'x', deletedAt: new Date('2026-11-01'), soldByWeight: false } as never)
+    catalogoSano()
+  })
+
+  it('🔴 reenviar el mismo producto ya archivado ⇒ guarda', async () => {
+    prismaMock.loyaltyConfig.findUnique.mockResolvedValue(cfg({ stampsEnabled: true, stampRewardProductId: 'p-archivado' }))
+    await updateLoyaltyConfig('v1', { stampRewardProductId: 'p-archivado', stampRewardCategoryId: null, stampRewardLabel: 'Café gratis' })
+    expect(prismaMock.loyaltyConfig.update).toHaveBeenCalledTimes(1)
+  })
+
+  it('🔴 apagar los sellos con él ⇒ guarda', async () => {
+    prismaMock.loyaltyConfig.findUnique.mockResolvedValue(cfg({ stampsEnabled: true, stampRewardProductId: 'p-archivado' }))
+    await updateLoyaltyConfig('v1', { stampsEnabled: false, stampRewardProductId: 'p-archivado', stampRewardCategoryId: null })
+    expect(prismaMock.loyaltyConfig.update).toHaveBeenCalledTimes(1)
+  })
+
+  it('elegir uno archivado NUEVO ⇒ 400 como hoy', async () => {
+    prismaMock.loyaltyConfig.findUnique.mockResolvedValue(cfg({ stampsEnabled: true, stampRewardProductId: 'p-archivado' }))
+    await expect(updateLoyaltyConfig('v1', { stampRewardProductId: 'p-otro-archivado' })).rejects.toThrow(
+      new BadRequestError('Ese producto ya no se vende: elige otro'),
+    )
+    expect(prismaMock.loyaltyConfig.update).not.toHaveBeenCalled()
+  })
+
+  it('🔴 la misma categoría ya borrada reenviada ⇒ guarda; una categoría borrada NUEVA ⇒ 400', async () => {
+    prismaMock.menuCategory.count.mockImplementation((async ({ where }: any) =>
+      where.deletedAt ? 1 : (where.id?.in?.length ?? 1)) as never)
+    prismaMock.loyaltyConfig.findUnique.mockResolvedValue(cfg({ stampsEnabled: true, stampRewardCategoryId: 'c-borrada' }))
+
+    await updateLoyaltyConfig('v1', { stampsEnabled: false, stampRewardCategoryId: 'c-borrada', stampRewardProductId: null })
+    expect(prismaMock.loyaltyConfig.update).toHaveBeenCalledTimes(1)
+
+    await expect(updateLoyaltyConfig('v1', { stampRewardCategoryId: 'c-otra-borrada' })).rejects.toThrow(
+      new BadRequestError('Esa categoría ya no existe: elige otra'),
+    )
+    expect(prismaMock.loyaltyConfig.update).toHaveBeenCalledTimes(1)
+  })
+})

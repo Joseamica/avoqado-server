@@ -231,11 +231,19 @@ export async function validarProgramaDeSellos<C extends ConfigDeSellosActual>(
     }
   }
 
+  // Ronda 2 de Codex r1: las guardas del premio (de este negocio, archivado, por peso, categoría borrada) son para lo que se ELIGE ahora.
+  // El panel reenvía el id guardado en cada guardado: si se archivó después, reenviarlo SIN CAMBIOS no puede impedir guardar ni apagar
+  // (lo ya guardado lo congela el premio al nacer). Elegir uno distinto sí pasa por todas.
+  const productoDelPremioNuevo =
+    data.stampRewardProductId && data.stampRewardProductId !== configActual.stampRewardProductId ? data.stampRewardProductId : null
+  const categoriaDelPremioNueva =
+    data.stampRewardCategoryId && data.stampRewardCategoryId !== configActual.stampRewardCategoryId ? data.stampRewardCategoryId : null
+
   // Aislamiento: el producto del premio tiene que ser de ESTE negocio. Sin esto, un id
   // de otro venue se guardaría sin ruido y el premio apuntaría fuera del catálogo.
-  if (data.stampRewardProductId) {
+  if (productoDelPremioNuevo) {
     const producto = await prisma.product.findFirst({
-      where: { id: data.stampRewardProductId, venueId },
+      where: { id: productoDelPremioNuevo, venueId },
       select: { id: true, deletedAt: true, soldByWeight: true },
     })
     if (!producto) {
@@ -267,13 +275,13 @@ export async function validarProgramaDeSellos<C extends ConfigDeSellosActual>(
   // Aislamiento: cada id debe ser de ESTE negocio y ninguna categoría puede estar borrada. Sin repetidos, porque `delNegocio` compara
   // la cuenta de ids contra la de filas y un id repetido lo haría fallar sin razón.
   const categoriasAComprobar = [
-    ...new Set([...(categoriasQueDanSello ?? []), ...(data.stampRewardCategoryId ? [data.stampRewardCategoryId] : [])]),
+    ...new Set([...(categoriasQueDanSello ?? []), ...(categoriaDelPremioNueva ? [categoriaDelPremioNueva] : [])]),
   ]
   if (productosQueDanSello?.length || categoriasAComprobar.length) {
     await delNegocio(prisma, venueId, productosQueDanSello ?? [], categoriasAComprobar)
     if (
-      data.stampRewardCategoryId &&
-      (await prisma.menuCategory.count({ where: { venueId, id: data.stampRewardCategoryId, deletedAt: { not: null } } })) > 0
+      categoriaDelPremioNueva &&
+      (await prisma.menuCategory.count({ where: { venueId, id: categoriaDelPremioNueva, deletedAt: { not: null } } })) > 0
     ) {
       throw new BadRequestError('Esa categoría ya no existe: elige otra')
     }
