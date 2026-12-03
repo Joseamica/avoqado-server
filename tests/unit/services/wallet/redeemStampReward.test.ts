@@ -791,3 +791,89 @@ describe('Ronda 2 · vistaPreviaDelCanjeEnTx con el dinero del pedido congelado'
     await expect(vistaPreviaDelCanjeEnTx(tx, 'v1', 'o1', 'rw1')).resolves.toMatchObject({ ok: true, discountAmount: 50 })
   })
 })
+
+/**
+ * Codex código r2 · R6 (hz:ca384958:D2): el MCP enseña «regalará Café: descontará $60» y firma también EL RENGLÓN. Si otra caja quitó ese
+ * renglón y quedó otro del mismo precio, el canje (bajo el candado de la cuenta) no regala la otra pieza: rechaza sin escribir nada.
+ * Y el texto de cuenta anulada es UNO en las dos rutas: el de `cuentaCancelada.ts`.
+ */
+describe('R6 · el canje confirma también la pieza que se VIO', () => {
+  const tx = prismaMock as any
+  const { MENSAJE_CUENTA_CANCELADA } = require('@/services/shared/cuentaCancelada')
+  const CAFES = { tipo: 'CATEGORIA', categoryId: 'c-cafes', nombre: 'Cafés', productIds: ['p-cafe', 'p-latte'] }
+  const renglon = (id: string, productId: string, precio: number) => ({
+    id,
+    productId,
+    product: { categoryId: 'c-cafes' },
+    unitPrice: precio,
+    quantity: 1,
+    weightQuantity: null,
+    total: precio,
+    discountAmount: 0,
+    isCortesia: false,
+    orderPromotionId: null,
+    taxAmount: 0,
+  })
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    prismaMock.$queryRaw.mockResolvedValue([{ id: 'o1' }])
+    prismaMock.order.count.mockResolvedValue(0)
+    prismaMock.order.findFirst.mockResolvedValue({ ...ORDEN, subtotal: 105, total: 105 } as any)
+    prismaMock.stampReward.findFirst.mockResolvedValue({
+      ...PREMIO_MONTO,
+      rewardType: 'FREE_PRODUCT',
+      rewardValue: null,
+      rewardLabel: 'Café gratis',
+      parts: [CAFES],
+    } as any)
+    prismaMock.stampReward.updateMany.mockResolvedValue({ count: 1 } as any)
+    prismaMock.orderDiscount.create.mockResolvedValue({ id: 'od1' } as any)
+    prismaMock.orderDiscount.findMany.mockResolvedValue([])
+    // Hoy la pieza es el latte nuevo ($60): el que se VIO (`oi-latte-visto`, también $60) ya no está.
+    prismaMock.orderItem.findMany.mockResolvedValue([renglon('oi-cafe', 'p-cafe', 45), renglon('oi-latte-nuevo', 'p-latte', 60)] as any)
+  })
+
+  it('🔴 mismo monto, otra pieza ⇒ 409 con el código del cambio; ni se quema el premio ni se crea el descuento', async () => {
+    const error = await canjearPremioEnTx(tx, 'v1', 'o1', 'rw1', { descuentoEsperado: 60, renglonEsperado: 'oi-latte-visto' }).catch(e => e)
+
+    expect(error).toMatchObject({
+      statusCode: 409,
+      code: 'STAMP_REWARD_AMOUNT_CHANGED',
+      message: 'El premio ahora cae en otro producto de la cuenta (descuenta $60.00): revisa el cobro',
+      details: { discount: 60 },
+    })
+    expect(prismaMock.stampReward.updateMany).not.toHaveBeenCalled()
+    expect(prismaMock.orderDiscount.create).not.toHaveBeenCalled()
+    expect(recalculateOrderTotals).not.toHaveBeenCalled()
+  })
+
+  it('la misma pieza que se VIO ⇒ canjea', async () => {
+    const r = await canjearPremioEnTx(tx, 'v1', 'o1', 'rw1', { descuentoEsperado: 60, renglonEsperado: 'oi-latte-nuevo' })
+    expect(r).toMatchObject({ discountAmount: 60, renglonPremiadoId: 'oi-latte-nuevo' })
+  })
+
+  it('sin renglón esperado (caja, panel, confirmación de antes), como siempre', async () => {
+    expect((await canjearPremioEnTx(tx, 'v1', 'o1', 'rw1', { descuentoEsperado: 60 })).renglonPremiadoId).toBe('oi-latte-nuevo')
+  })
+
+  it('redeemStampReward pasa el renglón esperado al canje', async () => {
+    await expect(redeemStampReward('v1', 'o1', 'rw1', { renglonEsperado: 'oi-latte-visto' })).rejects.toMatchObject({
+      code: 'STAMP_REWARD_AMOUNT_CHANGED',
+    })
+    expect(prismaMock.stampReward.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('🔴 cuenta anulada: la vista previa y el canje dicen el MISMO texto (el de cuentaCancelada.ts)', async () => {
+    prismaMock.order.findFirst.mockResolvedValue({ ...ORDEN, orderNumber: 'A-1', status: 'CANCELLED', originSystem: 'AVOQADO' } as any)
+
+    await expect(vistaPreviaDelCanjeEnTx(tx, 'v1', 'o1', 'rw1')).resolves.toEqual({ ok: false, error: MENSAJE_CUENTA_CANCELADA })
+    // El canje la rechaza bajo su candado (`bloquearCuentaParaEditar`)…
+    prismaMock.order.count.mockResolvedValue(1)
+    await expect(canjearPremioEnTx(tx, 'v1', 'o1', 'rw1')).rejects.toMatchObject({ message: MENSAJE_CUENTA_CANCELADA })
+    // …y su propia revisión de la fila leída dice lo mismo.
+    prismaMock.order.count.mockResolvedValue(0)
+    await expect(canjearPremioEnTx(tx, 'v1', 'o1', 'rw1')).rejects.toMatchObject({ message: MENSAJE_CUENTA_CANCELADA })
+    expect(prismaMock.stampReward.updateMany).not.toHaveBeenCalled()
+  })
+})

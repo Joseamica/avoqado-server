@@ -84,6 +84,8 @@ describe('redeem_stamp_reward', () => {
     expect(out.requiresConfirmation).toBe(true)
     expect(out.lands).toEqual({ item: 'Pan dulce', discount: 45 })
     expect(out.expectedDiscount).toBe(45)
+    // R6 (Codex r2): también el renglón donde cae, para que la confirmación regale ESA pieza.
+    expect(out.resolvedOrderItemId).toBe('oi-pan')
     expect(out.message).toContain('Pan dulce')
     expect(out.message).toContain('descontará $45.00')
     expect(out.message).not.toMatch(/pasaría/)
@@ -106,6 +108,7 @@ describe('redeem_stamp_reward', () => {
 
     expect(out.lands).toEqual({ wholeBill: true, type: 'FIXED_AMOUNT', value: 100, discount: 40 })
     expect(out.expectedDiscount).toBe(40)
+    expect('resolvedOrderItemId' in out).toBe(false)
     expect(out.message).toContain('descontará $40.00 de la cuenta')
     expect(mockRenglon).not.toHaveBeenCalled()
   })
@@ -131,6 +134,30 @@ describe('redeem_stamp_reward', () => {
     expect(mockRedeem).toHaveBeenCalledWith('v1', 'o1', 'rw1', { staffId: 's1', descuentoEsperado: 45 })
     expect(out).toEqual({ ok: true, applied: 'Un café gratis', discountAmount: 45 })
     expect(mockAudit.mock.calls[0][1]).toMatchObject({ action: 'STAMP_REWARD_REDEEMED', data: { orderId: 'o1', discountAmount: 45 } })
+  })
+
+  it('🔴 R6: con confirm:true y el renglón que se VIO, el canje exige esa pieza', async () => {
+    mockRedeem.mockResolvedValue({ discountAmount: 45, rewardLabel: 'Un café gratis' })
+
+    await call({ ...ARGS, confirm: true, expectedDiscount: 45, resolvedOrderItemId: 'oi-pan' })
+
+    expect(mockRedeem).toHaveBeenCalledWith('v1', 'o1', 'rw1', { staffId: 's1', descuentoEsperado: 45, renglonEsperado: 'oi-pan' })
+  })
+
+  it('🔴 R6: si la pieza cambió, no se aplica y lo dice con el código del cambio', async () => {
+    mockRedeem.mockRejectedValue(
+      Object.assign(new Error('El premio ahora cae en otro producto de la cuenta (descuenta $45.00): revisa el cobro'), {
+        code: 'STAMP_REWARD_AMOUNT_CHANGED',
+      }),
+    )
+
+    const out = parse(await call({ ...ARGS, confirm: true, expectedDiscount: 45, resolvedOrderItemId: 'oi-pan' }))
+
+    expect(out).toEqual({
+      ok: false,
+      code: 'STAMP_REWARD_AMOUNT_CHANGED',
+      error: 'El premio ahora cae en otro producto de la cuenta (descuenta $45.00): revisa el cobro',
+    })
   })
 
   it('si la cuenta cambió entre la vista previa y la confirmación, no se aplica y dice el monto nuevo', async () => {
@@ -165,7 +192,7 @@ describe('redeem_stamp_reward por el catálogo: el monto que se VIO viaja atado 
     mockRedeem.mockResolvedValue({ discountAmount: 45, rewardLabel: 'Un café gratis' })
 
     const vista = await c.call('redeem_stamp_reward', ARGS)
-    expect(vista.confirmationArguments).toEqual({ ...ARGS, expectedDiscount: 45 })
+    expect(vista.confirmationArguments).toEqual({ ...ARGS, expectedDiscount: 45, resolvedOrderItemId: 'oi-pan' })
     const out = await c.call('redeem_stamp_reward', {
       ...vista.confirmationArguments,
       confirm: true,
@@ -174,7 +201,25 @@ describe('redeem_stamp_reward por el catálogo: el monto que se VIO viaja atado 
 
     expect(out).toMatchObject({ ok: true })
     expect(mockRedeem).toHaveBeenCalledTimes(1)
-    expect(mockRedeem).toHaveBeenCalledWith('v1', 'o1', 'rw1', { staffId: 's1', descuentoEsperado: 45 })
+    expect(mockRedeem).toHaveBeenCalledWith('v1', 'o1', 'rw1', { staffId: 's1', descuentoEsperado: 45, renglonEsperado: 'oi-pan' })
+  })
+
+  it('🔴 R6 control: con otro renglón el token no vale y no canjea', async () => {
+    mockRenglon.mockResolvedValue({ productName: 'Pan dulce' })
+    const vista = await c.call('redeem_stamp_reward', ARGS)
+    await c.call('redeem_stamp_reward', {
+      ...vista.confirmationArguments,
+      resolvedOrderItemId: 'oi-otro',
+      confirm: true,
+      confirmationToken: vista.confirmationToken,
+    })
+    expect(mockRedeem).not.toHaveBeenCalled()
+  })
+
+  it('premio de toda la cuenta: no hay renglón que atar (sólo el monto)', async () => {
+    mockVista.mockResolvedValue(vistaOk({ discountAmount: 40, renglonPremiadoId: null }))
+    const vista = await c.call('redeem_stamp_reward', ARGS)
+    expect(vista.confirmationArguments).toEqual({ ...ARGS, expectedDiscount: 40 })
   })
 
   it('control: con otro monto el token no vale y no canjea', async () => {

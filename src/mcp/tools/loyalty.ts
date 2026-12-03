@@ -903,8 +903,14 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
         .describe(
           "With confirm:true, the preview's expectedDiscount (pesos): the reward is applied only if it still takes off exactly that; if the bill changed, nothing is applied and it says the new amount",
         ),
+      resolvedOrderItemId: z
+        .string()
+        .optional()
+        .describe(
+          'The bill item the preview showed the reward landing on; the confirmation fills it, never invent it. If the reward would now land on another item, nothing is applied',
+        ),
     },
-    async ({ venueId, orderId, rewardId, confirm, expectedDiscount }) => {
+    async ({ venueId, orderId, rewardId, confirm, expectedDiscount, resolvedOrderItemId }) => {
       guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
       guard.requirePermission('loyalty:redeem', venueId) // 🔴 dinero: permiso propio, no `loyalty:update`
       const planGate = await planGateMessage(venueId, 'LOYALTY_PROGRAM', 'El programa de lealtad')
@@ -944,6 +950,8 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
           lands,
           // Se ata a la confirmación (`catalog.ts`): el canje exige este monto; si la cuenta cambió entre los dos pasos, no se aplica.
           expectedDiscount: discountAmount,
+          // Codex código r2 · R6: y la pieza que se enseñó (el mismo campo atado de «Anular producto»); otra pieza del mismo precio, no.
+          ...(vista.renglonPremiadoId ? { resolvedOrderItemId: vista.renglonPremiadoId } : {}),
           message:
             `Vas a aplicar "${premio.rewardLabel}" a la cuenta ${vista.order.orderNumber}: ${queHara}.\n` +
             'El premio se quema y no se puede volver a usar. Confirma con el operador; luego vuelve a llamar con confirm:true.',
@@ -954,6 +962,7 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
         const r = await redeemStampReward(venueId, orderId, rewardId, {
           staffId: scope.staffId,
           ...(expectedDiscount !== undefined ? { descuentoEsperado: expectedDiscount } : {}),
+          ...(resolvedOrderItemId !== undefined ? { renglonEsperado: resolvedOrderItemId } : {}),
         })
         // El servicio ya escribe su propio ActivityLog; esto deja además el rastro
         // de que la acción vino del MCP y no del mostrador.

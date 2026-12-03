@@ -1,4 +1,4 @@
-import { bloquearCuentaParaEditar } from '../shared/cuentaCancelada'
+import { MENSAJE_CUENTA_CANCELADA, bloquearCuentaParaEditar } from '../shared/cuentaCancelada'
 import cuid from 'cuid'
 import { Prisma, StampRewardStatus, StampRewardType, type StampReward } from '@prisma/client'
 import AppError, { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
@@ -164,6 +164,8 @@ export interface RedeemStampRewardOptions {
   calculo?: CalculoDelPremio
   /** Pesos: lo que quien canjea ya calculó (la caja nueva, la vista previa del MCP). Si el canje da otro monto, 409 sin escribir nada. */
   descuentoEsperado?: number
+  /** El renglón donde la vista previa del MCP dijo que caía el premio (Codex r2 · R6). Si hoy cae en otro, 409 sin escribir nada. */
+  renglonEsperado?: string
 }
 
 /** El premio tal como quedó quemado (la fila del canje). */
@@ -181,7 +183,7 @@ export async function canjearPremioEnTx(
   venueId: string,
   orderId: string,
   rewardId: string,
-  opciones: { calculo?: CalculoDelPremio; descuentoEsperado?: number } = {},
+  opciones: { calculo?: CalculoDelPremio; descuentoEsperado?: number; renglonEsperado?: string } = {},
 ): Promise<{ reward: StampRewardCanjeado; discountAmount: number; totals: TotalesDeOrden; renglonPremiadoId: string | null }> {
   if (!(await bloquearCuentaParaEditar(tx, { venueId, orderId }))) throw new NotFoundError('Orden no encontrada')
   // Pedidos en línea fase 2: un pedido de tarjeta sin cobrar tiene un total fijo (el de la tarjeta apartada).
@@ -224,6 +226,15 @@ export async function canjearPremioEnTx(
     throw new ConflictError(`El premio ahora descuenta $${discountAmount.toFixed(2)}: revisa el cobro`, 'STAMP_REWARD_AMOUNT_CHANGED', {
       discount: discountAmount,
     })
+  }
+  // Codex código r2 · R6: el MCP enseñó «regalará Café» y firmó ESE renglón. Si otra caja lo quitó y quedó otro del mismo precio, el
+  // monto empata pero la pieza no: el reparto por renglón (y lo que devuelve un reembolso por artículo) cambiaría. Mismo trato y código.
+  if (opciones.renglonEsperado !== undefined && renglonPremiadoId !== opciones.renglonEsperado) {
+    throw new ConflictError(
+      `El premio ahora cae en otro producto de la cuenta (descuenta $${discountAmount.toFixed(2)}): revisa el cobro`,
+      'STAMP_REWARD_AMOUNT_CHANGED',
+      { discount: discountAmount },
+    )
   }
 
   // 🔴 Quemar de forma CONDICIONAL. El mismo premio puede estar canjeándose sobre OTRA
@@ -282,8 +293,10 @@ export async function canjearPremioEnTx(
 /** 🔴 LEALTAD (hz:a8104ac8:D1, Codex r1 #2): anular una venta le devuelve al cliente su premio; repetir la creación de esa venta (misma
  * `externalId`) no puede volver a quemarlo. Una venta anulada es final (founder 3-oct, «como Square y Toast»). */
 function rechazarSiCuentaCancelada(order: { status: string }): void {
+  // Codex código r2 · R6: el MISMO texto y código que la guarda del candado (`rechazarSiCuentaAnuladaEnTx`): la vista previa y el canje
+  // dicen lo mismo.
   if (order.status === 'CANCELLED' || order.status === 'DELETED') {
-    throw new BadRequestError('Esta venta está cancelada: el premio no se aplica.')
+    throw new BadRequestError(MENSAJE_CUENTA_CANCELADA, 'ORDER_CANCELLED_NO_EDIT')
   }
 }
 
@@ -492,7 +505,12 @@ export async function redeemStampReward(
   // transacción, y quemar + descontar + recalcular van juntos: si algo falla después de quemar, el rollback devuelve
   // el premio a PENDING y la cuenta queda como estaba.
   const { reward, discountAmount, totals } = await withDeadlockRetry(
-    tx => canjearPremioEnTx(tx, venueId, orderId, rewardId, { calculo: options.calculo, descuentoEsperado: options.descuentoEsperado }),
+    tx =>
+      canjearPremioEnTx(tx, venueId, orderId, rewardId, {
+        calculo: options.calculo,
+        descuentoEsperado: options.descuentoEsperado,
+        renglonEsperado: options.renglonEsperado,
+      }),
     {
       etiqueta: 'redeemStampReward',
       ...ORDER_LOCK_WAIT_BUDGET,

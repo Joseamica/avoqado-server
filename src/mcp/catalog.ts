@@ -663,7 +663,8 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
             'resolvedModifierId',
             // Repetir la misma opción (`configure_modifier_repeat`, encargo a508f4): se confirma sobre el grupo que se VIO.
             'resolvedGroupId',
-            // «Anular producto» (`void_table_check_item`, Codex r1 #5): se anula exactamente el renglón que se VIO.
+            // «Anular producto» (`void_table_check_item`, Codex r1 #5): se anula exactamente el renglón que se VIO. Y el premio de sellos
+            // (`redeem_stamp_reward`, Codex código r2 · R6) cae en el renglón que se VIO; si hoy cae en otro, no se aplica.
             'resolvedOrderItemId',
             // Apagador del SDK propio (`set_terminal_in_house_sdk`): se prende la terminal con la serie que se VIO; si cambió, 409.
             'expectedSerialNumber',
