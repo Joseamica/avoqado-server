@@ -10,17 +10,19 @@
  *    repite (otoño) toma la PRIMERA vez. Así los días se tocan sin hueco ni encime: fin(D) + 1 ms = inicio(D + 1).
  *  - Una zona que no sirve cae en `America/Mexico_City` (`zonaDelCalculo`, la misma que acepta el SQL), en JS y en SQL igual.
  *  - La hora se valida entero 0–23 antes de usarla, y sobre todo antes de interpolarla en SQL.
+ *  - Este módulo es PURO (sin base ni `@prisma/client`): lo importa `datetime.ts`, que alcanzan las capacidades del bot de soporte
+ *    (`tests/unit/architecture/supportDataCapabilitiesNoDb.test.ts`). Lo que arma SQL vive en `diaDeNegocioSql.ts`.
  */
 import { BadRequestError } from '../errors/AppError'
 import { zonaDelCalculo } from './sanitizeTimezone'
-import { localInstantRaw, localWallClockRaw } from './sqlDates'
 import { addCivilDays } from './venueDateKeys'
 
 export const HORA_DE_CORTE = 4
 
 const MS_HORA = 3_600_000
 
-function horaValida(hora: unknown): number {
+/** La hora de corte validada: entero de 0 a 23 (también la usa `diaDeNegocioSql.ts` antes de interpolarla en SQL). */
+export function horaValida(hora: unknown): number {
   if (typeof hora !== 'number' || !Number.isInteger(hora) || hora < 0 || hora > 23) {
     throw new Error(`Hora de corte inválida: ${String(hora)} (tiene que ser un entero de 0 a 23)`)
   }
@@ -99,27 +101,6 @@ export function diaDeNegocioDe(instante: Date, tz: string, hora = HORA_DE_CORTE)
 /** El día de negocio de ahora: a la 1:30 a. m. todavía es ayer. */
 export function hoyDeNegocio(tz: string, ahora = new Date(), hora = HORA_DE_CORTE): string {
   return diaDeNegocioDe(ahora, tz, hora)
-}
-
-/** SQL: el día de negocio (`date`) de una columna DateTime (UTC), `(<hora local> - INTERVAL 'h hours')::date`. */
-export function diaDeNegocioSqlRaw(tz: string, colExpr: string, hora = HORA_DE_CORTE): string {
-  return `(${localWallClockRaw(zonaDelCalculo(tz), colExpr)} - INTERVAL '${horaValida(hora)} hours')::date`
-}
-
-const UNIDADES = ['day', 'week', 'month']
-
-/**
- * SQL: el inicio (`timestamptz`) del día, semana (desde el lunes) o mes de negocio de una columna DateTime: se trunca la hora
- * local menos el corte y se le regresa el corte. Para agrupar ventas por día de negocio con la etiqueta en el instante real.
- */
-export function truncarAlNegocioSqlRaw(tz: string, colExpr: string, unidad: 'day' | 'week' | 'month', hora = HORA_DE_CORTE): string {
-  if (!UNIDADES.includes(unidad)) throw new Error(`Unidad inválida: ${String(unidad)}`)
-  const zona = zonaDelCalculo(tz)
-  const h = horaValida(hora)
-  return localInstantRaw(
-    zona,
-    `(DATE_TRUNC('${unidad}', ${localWallClockRaw(zona, colExpr)} - INTERVAL '${h} hours') + INTERVAL '${h} hours')`,
-  )
 }
 
 /** ¿La petición pide el día de negocio? Sólo `diaDeNegocio=1` o `=true`; las apps que no la mandan siguen con la medianoche. */

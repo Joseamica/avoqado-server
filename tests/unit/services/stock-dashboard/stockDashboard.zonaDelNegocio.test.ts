@@ -37,6 +37,10 @@ function fijarReloj(now: string) {
   })
 }
 
+/** Los `where` con que se contaron los artículos VENDIDOS (el mock de Prisma es `any`: se tipa aquí para no repetir el cast). */
+const ventasVendidas = (): any[] =>
+  (prismaMock.serializedItem.count.mock.calls as any[][]).map(c => c[0]!.where as any).filter(w => w.status === 'SOLD')
+
 const negocio = (timezone: string | null) => prismaMock.venue.findUnique.mockResolvedValue({ organizationId: null, timezone } as any)
 
 beforeEach(() => {
@@ -62,7 +66,7 @@ describe('getStockMetrics: «vendidas hoy» y «últimos 7 días» desde la medi
 
     await stockDashboardService.getStockMetrics('v1')
 
-    const vendidas = prismaMock.serializedItem.count.mock.calls.map(c => c[0]!.where as any).filter(w => w.status === 'SOLD')
+    const vendidas = ventasVendidas()
     expect(vendidas.map(w => iso(w.soldAt.gte))).toEqual([hoy, hace7])
   })
 
@@ -70,7 +74,7 @@ describe('getStockMetrics: «vendidas hoy» y «últimos 7 días» desde la medi
     fijarReloj(AHORA)
     negocio('No/Existe')
     await stockDashboardService.getStockMetrics('v1')
-    const vendidas = prismaMock.serializedItem.count.mock.calls.map(c => c[0]!.where as any).filter(w => w.status === 'SOLD')
+    const vendidas = ventasVendidas()
     expect(iso(vendidas[0].soldAt.gte)).toBe('2026-11-15T06:00:00.000Z')
   })
 })
@@ -87,7 +91,7 @@ describe('getCategoryStock: las ventas de 7 días desde la medianoche del negoci
 
     await stockDashboardService.getCategoryStock('v1')
 
-    const vendidas = prismaMock.serializedItem.count.mock.calls.map(c => c[0]!.where as any).filter(w => w.status === 'SOLD')
+    const vendidas = ventasVendidas()
     expect(iso(vendidas[0].soldAt.gte)).toBe(hace7)
   })
 })
@@ -105,7 +109,7 @@ describe('getStockVsSales: cada día de la gráfica va de medianoche a medianoch
 
     expect(puntos).toHaveLength(14)
     expect(puntos[13].date).toBe(ultimoDia)
-    const ventas = prismaMock.serializedItem.count.mock.calls.map(c => c[0]!.where as any).filter(w => w.status === 'SOLD')
+    const ventas = ventasVendidas()
     expect([iso(ventas[13].soldAt.gte), iso(ventas[13].soldAt.lt)]).toEqual([inicio, siguiente])
   })
 
@@ -116,7 +120,7 @@ describe('getStockVsSales: cada día de la gráfica va de medianoche a medianoch
     const puntos = await stockDashboardService.getStockVsSales('v1', 4)
 
     expect(puntos.map(p => p.date)).toEqual(['2026-10-31', '2026-11-01', '2026-11-02', '2026-11-03'])
-    const rangos = prismaMock.serializedItem.count.mock.calls.map(c => c[0]!.where as any).filter(w => w.status === 'SOLD')
+    const rangos = ventasVendidas()
     expect(rangos.map(w => [iso(w.soldAt.gte), iso(w.soldAt.lt)])).toEqual([
       ['2026-10-31T07:00:00.000Z', '2026-11-01T07:00:00.000Z'],
       ['2026-11-01T07:00:00.000Z', '2026-11-02T08:00:00.000Z'], // 25 h: PDT → PST

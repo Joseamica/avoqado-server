@@ -46,7 +46,7 @@ function negocio(timezone: string | null) {
 
 /** Los cuatro rangos (hoy, ayer, 7 días, 30 días) con que se consultaron los cobros, como [desde, hasta] reales del cobro. */
 function rangos() {
-  return prismaMock.payment.aggregate.mock.calls.map(c => {
+  return (prismaMock.payment.aggregate.mock.calls as any[][]).map(c => {
     const r = (c[0]!.where as any).AND[1].OR[0].clientCreatedAt
     return [iso(r.gte), iso(r.lte)]
   })

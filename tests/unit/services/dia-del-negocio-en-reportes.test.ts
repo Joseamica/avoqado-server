@@ -139,7 +139,7 @@ describe('correo semanal de clientes nuevos: la semana de CADA negocio, en su zo
     let html = ''
     try {
       await weeklyNewCustomersReportJob.runNow({ at: AT })
-      html = enviar.mock.calls[0][0].html
+      html = enviar.mock.calls[0][0].html ?? '' // `html` es opcional en el tipo del correo
     } finally {
       env.WEEKLY_NEW_CUSTOMERS_REPORT_EMAIL = antes
       enviar.mockRestore()

@@ -6,13 +6,12 @@ import { BUSINESS_DAY_START_HOUR } from '@/services/shared/cashDrawerAutoClose'
 import {
   HORA_DE_CORTE,
   diaDeNegocioDe,
-  diaDeNegocioSqlRaw,
   finDelDiaDeNegocio,
   hoyDeNegocio,
   inicioDelDiaDeNegocio,
   pideDiaDeNegocio,
-  truncarAlNegocioSqlRaw,
 } from '@/utils/diaDeNegocio'
+import { diaDeNegocioSqlRaw, truncarAlNegocioSqlRaw } from '@/utils/diaDeNegocioSql'
 import { addCivilDays } from '@/utils/venueDateKeys'
 
 const CDMX = 'America/Mexico_City'
