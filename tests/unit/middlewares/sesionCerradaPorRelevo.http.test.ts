@@ -46,15 +46,17 @@ it('🔴 sesión cerrada por un relevo: 401 con el mensaje de hoy y `code: SESSI
   expect(res.body).toEqual({ message: MENSAJE_DE_HOY, code: 'SESSION_SWITCHED_USER' })
 })
 
-it.each(['device_removed_from_dashboard', 'logout', 'refresh_reuse_detected', 'password_changed', 'STAFF_DEACTIVATED'])(
-  'sesión cerrada por «%s»: exactamente el 401 de hoy, sin `code`',
+it.each(['device_removed_from_dashboard', 'logout', 'refresh_reuse_detected', 'password_changed', 'STAFF_DEACTIVATED', null])(
+  'hz:4e87da3e:D5 · sesión cerrada por «%s»: el 401 de hoy con `code: SESSION_CLOSED` (nunca la marca de relevo)',
   async motivo => {
+    // El caso: el DUEÑO sacó la tablet desde el panel mientras la CAJERA tecleaba su PIN en «Cambiar usuario» → antes la hoja decía
+    // «PIN incorrecto». Con la marca, la app sabe que la sesión ya se cerró. Las apps viejas ignoran el campo.
     estado.mockResolvedValue({ viva: false, motivo })
 
     const res = await pedir()
 
     expect(res.status).toBe(401)
-    expect(res.body).toEqual({ message: MENSAJE_DE_HOY })
+    expect(res.body).toEqual({ message: MENSAJE_DE_HOY, code: 'SESSION_CLOSED' })
   },
 )
 
@@ -67,11 +69,14 @@ it('sesión viva: pasa como siempre', async () => {
   expect(res.body).toEqual({ ok: true })
 })
 
-it('si la base truena al leer la sesión, sale lo de hoy: nunca se acepta ni se marca como relevo', async () => {
+it('hz:4e87da3e:D10 · si la base truena al leer la sesión: 503 «reintenta» (nunca 401 ni se acepta ni se marca como relevo)', async () => {
+  // Antes salía 401 «Invalid or expired token»: la app lo leía como sesión muerta y podía llevar a «Iniciar sesión» por un
+  // tropiezo de la base (un deploy, una caída breve). El 503 ya lo trata la app como «reintenta, no cierres».
   estado.mockRejectedValue(new Error('db down'))
 
   const res = await pedir()
 
-  expect(res.status).toBe(401)
-  expect(res.body).toEqual({ error: 'Unauthorized', message: 'Invalid or expired token' })
+  expect(res.status).toBe(503)
+  expect(res.body).toMatchObject({ code: 'SESSION_CHECK_RETRY' })
+  expect(res.body.code).not.toBe('SESSION_SWITCHED_USER')
 })

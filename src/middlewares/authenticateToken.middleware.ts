@@ -13,7 +13,8 @@ import { aparatoDelPosDe } from '../utils/aparatoDelPos'
 import { getVenueName } from '../observability/venueNames'
 import { estadoDeSesionCached } from '../services/auth/sessionCache'
 import { codigoDeSesionCerrada } from '../services/auth/session.service'
-import { ForbiddenError, UnauthorizedError } from '../errors/AppError'
+import { ForbiddenError, ServiceUnavailableError, UnauthorizedError } from '../errors/AppError'
+import logger from '../config/logger'
 
 // ────────────────────────────────────────────────────────────────────────────────────────
 // SESIONES REVOCABLES — corte del rollout legacy (Parte A, Task 15)
@@ -176,7 +177,16 @@ export const authenticateTokenMiddleware = async (req: Request, res: Response, n
     // Eso es cierto MIENTRAS la fase efectiva del rollout no llegue a 4 — ver
     // `faseDelRolloutLegacy` arriba y `docs/auth-rollout-legacy.md`.
     if (decoded.sid) {
-      const { viva, motivo } = await estadoDeSesionCached(decoded.sid)
+      // hz:4e87da3e:D10: si la base tropieza al revisar la sesión, 503 («reintenta»), nunca 401: un 401 aquí no dice que la
+      // sesión esté cerrada y la app lo podía tomar como «Iniciar sesión». Nunca se acepta por defecto: la consulta no pasa.
+      let estado: Awaited<ReturnType<typeof estadoDeSesionCached>>
+      try {
+        estado = await estadoDeSesionCached(decoded.sid)
+      } catch (errorDeLaBase) {
+        logger.error('[AUTH] No se pudo revisar la sesión del token; se responde 503', { error: errorDeLaBase })
+        return next(new ServiceUnavailableError('No pudimos revisar tu sesión en este momento. Intenta de nuevo.', 'SESSION_CHECK_RETRY'))
+      }
+      const { viva, motivo } = estado
       if (!viva) {
         // hz:5e806e4b:D7: si la cerró un relevo por PIN, el mismo 401 lleva `code: SESSION_SWITCHED_USER` para que la
         // app nueva no saque a nadie por las consultas tardías de quien salió. Otro motivo: sin `code`, como siempre.

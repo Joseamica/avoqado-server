@@ -111,13 +111,27 @@ describe('switchUserByPin', () => {
 
     expect(createSessionMock).toHaveBeenCalledWith(
       expect.objectContaining({ staffId: 'staff_ana', venueId: VENUE, authMethod: AuthMethod.PIN, parentSessionId: SESION_ACTUAL }),
+      expect.anything(),
     )
+  })
+
+  it('🔴 hz:4e87da3e:D6 · reclama y crea en UNA transacción, con el candado del aparato tomado antes', async () => {
+    // El caso: la CAJERA B teclea su PIN → el relevo cierra a A → ⚠️ justo ahí el DUEÑO toca «Sacar aparato» → antes no
+    // encontraba nada vivo y la sesión de B nacía viva. Con el mismo candado que «Sacar aparato», uno espera al otro.
+    const candado = (sessionService as any).tomarCandadoDelAparato as jest.Mock
+    await llamar()
+
+    expect(candado).toHaveBeenCalledWith(expect.anything(), APARATO)
+    const tx = candado.mock.calls[0][0]
+    expect(revokeSessionMock).toHaveBeenCalledWith(SESION_ACTUAL, expect.any(String), tx)
+    expect(createSessionMock).toHaveBeenCalledWith(expect.anything(), tx)
+    expect(candado.mock.invocationCallOrder[0]).toBeLessThan(revokeSessionMock.mock.invocationCallOrder[0])
   })
 
   it('🔴 REVOCA la sesión saliente — si no, el token del anterior sigue sirviendo', async () => {
     await llamar()
 
-    expect(revokeSessionMock).toHaveBeenCalledWith(SESION_ACTUAL, expect.stringContaining('switch'))
+    expect(revokeSessionMock).toHaveBeenCalledWith(SESION_ACTUAL, expect.stringContaining('switch'), expect.anything())
   })
 
   it('🔴 INVALIDA la caché de la sesión saliente — revocar sin invalidar la deja viva hasta 60 s', async () => {
@@ -318,6 +332,7 @@ describe('switchUserByPin — cierres de la auditoría (2026-08-30)', () => {
     await expect(llamar()).resolves.toHaveProperty('accessToken')
     expect(createSessionMock).toHaveBeenCalledWith(
       expect.objectContaining({ venueId: VENUE, authMethod: AuthMethod.PIN, parentSessionId: SESION_ACTUAL, deviceId: APARATO }),
+      expect.anything(),
     )
   })
 
