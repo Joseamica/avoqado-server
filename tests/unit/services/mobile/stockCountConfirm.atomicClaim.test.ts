@@ -167,7 +167,8 @@ describe('confirmStockCount — claim atómico y relectura en tx', () => {
     // cuyo pre-read traía appliedAt stale — solo quien voltea NULL→now aplica.
     expect(prismaMock.stockCountItem.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: 'item-prod', appliedAt: null },
+        // D10 (Codex esperado r2 #3 y r3 #3): también la cantidad y la hora leídas: un intento vencido no aplica un recuento viejo.
+        where: { id: 'item-prod', appliedAt: null, counted: 30, countedAt: expect.any(Date) },
         data: expect.objectContaining({ appliedAt: expect.any(Date) }),
       }),
     )
