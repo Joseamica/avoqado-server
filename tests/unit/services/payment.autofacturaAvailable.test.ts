@@ -34,6 +34,8 @@ describe('resolveAutofacturaAvailable', () => {
     mockLoadOrderForCfdiFromDb.mockResolvedValue({
       facturacionEnabled: true,
       autofacturaEnabled: true,
+      emisor: { csdStatus: 'ACTIVE' },
+      orderCreatedAt: new Date(),
     } as any)
 
     const result = await resolveAutofacturaAvailable('order-123')
@@ -107,10 +109,64 @@ describe('resolveAutofacturaAvailable', () => {
   // T-I2 · A7-R10: el espejo del GET público. Con una devolución completada el ticket (también el RECIBO DE LA DEVOLUCIÓN de la TPV,
   // `refund.tpv.service.ts`) no promete «…y factura».
   it('🔴 A7-R10: venta con devolución completada ⇒ false aunque el comercio la tenga prendida', async () => {
-    mockLoadOrderForCfdiFromDb.mockResolvedValue({ facturacionEnabled: true, autofacturaEnabled: true } as any)
+    mockLoadOrderForCfdiFromDb.mockResolvedValue({
+      facturacionEnabled: true,
+      autofacturaEnabled: true,
+      emisor: { csdStatus: 'ACTIVE' },
+    } as any)
     ;(ventaConDevolucion as jest.Mock).mockResolvedValueOnce(true)
 
     expect(await resolveAutofacturaAvailable('order-123')).toBe(false)
     expect(ventaConDevolucion).toHaveBeenCalledWith('order-123')
+  })
+
+  // hz:b0c28cec:D3 (Codex r2 #2): el «…y factura» del ticket usa la MISMA regla que el GET y el POST del QR.
+  describe('regla del mes y del CSD (la misma del QR)', () => {
+    afterEach(() => jest.useRealTimers())
+
+    it('CSD del RFC sin activar ⇒ false (el motor no timbra)', async () => {
+      mockLoadOrderForCfdiFromDb.mockResolvedValue({
+        facturacionEnabled: true,
+        autofacturaEnabled: true,
+        emisor: { csdStatus: 'EXPIRED' },
+      } as any)
+      expect(await resolveAutofacturaAvailable('order-123')).toBe(false)
+    })
+
+    it('CSD «activo» con la fecha de vencimiento ya pasada ⇒ false (Codex r2 #3)', async () => {
+      mockLoadOrderForCfdiFromDb.mockResolvedValue({
+        facturacionEnabled: true,
+        autofacturaEnabled: true,
+        emisor: { csdStatus: 'ACTIVE', csdExpiresAt: new Date(Date.now() - 60_000) },
+      } as any)
+      expect(await resolveAutofacturaAvailable('order-123')).toBe(false)
+    })
+
+    it('sin emisor en el bundle ⇒ false', async () => {
+      mockLoadOrderForCfdiFromDb.mockResolvedValue({ facturacionEnabled: true, autofacturaEnabled: true } as any)
+      expect(await resolveAutofacturaAvailable('order-123')).toBe(false)
+    })
+
+    it('cuenta abierta el mes pasado (hora de México) ⇒ false aunque se cobre hoy', async () => {
+      jest.useFakeTimers({ now: new Date('2026-07-01T18:00:00Z'), doNotFake: ['nextTick', 'setImmediate'] })
+      mockLoadOrderForCfdiFromDb.mockResolvedValue({
+        facturacionEnabled: true,
+        autofacturaEnabled: true,
+        emisor: { csdStatus: 'ACTIVE' },
+        orderCreatedAt: new Date('2026-07-01T04:00:00Z'), // 30-jun 22:00 en México
+      } as any)
+      expect(await resolveAutofacturaAvailable('order-123')).toBe(false)
+    })
+
+    it('cuenta del mes en curso con CSD activo ⇒ true', async () => {
+      jest.useFakeTimers({ now: new Date('2026-07-01T18:00:00Z'), doNotFake: ['nextTick', 'setImmediate'] })
+      mockLoadOrderForCfdiFromDb.mockResolvedValue({
+        facturacionEnabled: true,
+        autofacturaEnabled: true,
+        emisor: { csdStatus: 'ACTIVE' },
+        orderCreatedAt: new Date('2026-07-01T07:00:00Z'), // 1-jul 01:00 en México
+      } as any)
+      expect(await resolveAutofacturaAvailable('order-123')).toBe(true)
+    })
   })
 })

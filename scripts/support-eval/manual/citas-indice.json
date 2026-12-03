@@ -8715,6 +8715,12 @@
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       }
     ],
+    "avoqado-web-dashboard:avoqado-server/src/services/fiscal/autofacturaDelTicket.ts": [
+      {
+        "pagina": "dashboard/facturas/autofactura-con-qr-sin-terminal",
+        "sourceRef": "9eb44764124c1cbacd8fb0c65cf4bf07b92b261d"
+      }
+    ],
     "avoqado-web-dashboard:avoqado-server/src/services/fiscal/cfdi.service.ts": [
       {
         "pagina": "dashboard/facturas/autofactura-con-qr-sin-terminal",

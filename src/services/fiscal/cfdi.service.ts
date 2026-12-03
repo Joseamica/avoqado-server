@@ -470,7 +470,15 @@ export interface LoadedOrderBundle {
   venueId: string
   venueSlug: string
   venueType: VenueType
-  emisor: { id: string; provider: FiscalProviderType; providerKeyEnc: string | null; csdStatus: CsdStatus; serie: string | null }
+  emisor: {
+    id: string
+    provider: FiscalProviderType
+    providerKeyEnc: string | null
+    csdStatus: CsdStatus
+    /** Ausente sólo en bundles construidos a mano. */
+    csdExpiresAt?: Date | null
+    serie: string | null
+  }
   facturacionEnabled: boolean
   autofacturaEnabled: boolean
   paymentMethod: PaymentMethod
@@ -496,6 +504,8 @@ export interface LoadedOrderBundle {
    * VALIDATION_FAILED con el texto, y el ticket/recibo no ofrecen autofactura.
    */
   unsupportedReasons?: string[]
+  /** Cuándo se abrió la cuenta: la regla del mes del QR (`autofacturaDelTicket.ts`). Ausente sólo en bundles construidos a mano. */
+  orderCreatedAt?: Date
   order: LoadedOrderForCfdiResuelto
 }
 
@@ -2228,6 +2238,7 @@ export async function loadOrderForCfdiFromDb(
     where: { id: orderId },
     select: {
       venueId: true,
+      createdAt: true,
       subtotal: true,
       taxAmount: true,
       total: true,
@@ -2345,6 +2356,8 @@ export async function loadOrderForCfdiFromDb(
     provider: true,
     providerKeyEnc: true,
     csdStatus: true,
+    // hz:b0c28cec:D3 (Codex r2 #3): nadie pasa el CSD a EXPIRED al vencer; el QR y el ticket comparan la fecha (`autofacturaDelTicket.ts`).
+    csdExpiresAt: true,
     serie: true,
     invoiceCashSales: true,
   } as const
@@ -2357,6 +2370,7 @@ export async function loadOrderForCfdiFromDb(
       provider: FiscalProviderType
       providerKeyEnc: string | null
       csdStatus: CsdStatus
+      csdExpiresAt: Date | null
       serie: string | null
       invoiceCashSales: boolean
     } | null
@@ -2625,6 +2639,7 @@ export async function loadOrderForCfdiFromDb(
     paidCents,
     totalCents,
     ...(unsupportedReasons.length > 0 ? { unsupportedReasons } : {}),
+    orderCreatedAt: order.createdAt,
     order: {
       venueType: order.venue.type,
       tipAmount: order.tipAmount,

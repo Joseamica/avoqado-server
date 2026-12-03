@@ -75,6 +75,7 @@ import {
   MOTIVO_GET_FUERA_DEL_MES,
   MOTIVO_GET_CSD_NO_ACTIVO,
 } from '../../../../src/controllers/public/cfdi.public.controller'
+import { MOTIVO_QR_CSD_VENCIDO } from '../../../../src/services/fiscal/autofacturaDelTicket'
 
 // ── Typed mock helpers ────────────────────────────────────────────────────────
 
@@ -89,11 +90,13 @@ const mockLogAction = logAction as jest.Mock
  * check. Only the two merchant flags matter for `autofacturaAvailable`; the
  * rest are filled minimally so the controller's `!!bundle && ...` is truthy.
  */
-function makeBundle(overrides: { facturacionEnabled?: boolean; autofacturaEnabled?: boolean; csdStatus?: string } = {}) {
+function makeBundle(
+  overrides: { facturacionEnabled?: boolean; autofacturaEnabled?: boolean; csdStatus?: string; csdExpiresAt?: Date | null } = {},
+) {
   return {
     facturacionEnabled: overrides.facturacionEnabled ?? true,
     autofacturaEnabled: overrides.autofacturaEnabled ?? true,
-    emisor: { csdStatus: overrides.csdStatus ?? 'ACTIVE' },
+    emisor: { csdStatus: overrides.csdStatus ?? 'ACTIVE', csdExpiresAt: overrides.csdExpiresAt ?? null },
   }
 }
 
@@ -686,6 +689,16 @@ describe('getAutofacturaStatusController (GET /receipt/:accessKey/cfdi)', () => 
     await getAutofacturaStatusController(makeReq({ accessKey: 'key-abc' }) as any, res as any)
     expect(res.json).toHaveBeenCalledWith({ cfdi: null, autofacturaAvailable: false, autofacturaUnavailable: { kind: 'FISCAL_BLOCK' } })
     expect(logger.info).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ motivos: [MOTIVO_GET_CSD_NO_ACTIVO] }))
+  })
+
+  it('🔴 D3 (Codex r2 #3) · CSD «activo» con la fecha de vencimiento ya pasada ⇒ FISCAL_BLOCK', async () => {
+    mockFindReceipt.mockResolvedValue(makeReceipt())
+    mockFindCfdi.mockResolvedValue(null)
+    mockLoadOrder.mockResolvedValue(makeBundle({ csdExpiresAt: new Date(Date.now() - 60_000) }))
+    const res = makeRes()
+    await getAutofacturaStatusController(makeReq({ accessKey: 'key-abc' }) as any, res as any)
+    expect(res.json).toHaveBeenCalledWith({ cfdi: null, autofacturaAvailable: false, autofacturaUnavailable: { kind: 'FISCAL_BLOCK' } })
+    expect(logger.info).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ motivos: [MOTIVO_QR_CSD_VENCIDO] }))
   })
 
   it('control — D3 · con la autofactura apagada, otro mes o CSD inactivo siguen diciendo DISABLED (el recibo no la ofrece)', async () => {

@@ -60,7 +60,7 @@ const filaCompletaDeRecibo = {
 beforeEach(() => {
   jest.clearAllMocks()
   mockGenerateDigitalReceipt.mockResolvedValue(filaCompletaDeRecibo)
-  mockLoadOrderForCfdiFromDb.mockResolvedValue({ facturacionEnabled: true, autofacturaEnabled: true })
+  mockLoadOrderForCfdiFromDb.mockResolvedValue({ facturacionEnabled: true, autofacturaEnabled: true, emisor: { csdStatus: 'ACTIVE' } })
   prismaMock.payment.findFirst.mockResolvedValue({ id: PAYMENT_ID, orderId: ORDER_ID } as never)
 })
 

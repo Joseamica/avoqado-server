@@ -26,6 +26,7 @@ import {
 import { DEFAULT_TIMEZONE } from '@/utils/datetime'
 import { MOTIVO_MODALIDAD_NO_PERMITIDA } from '@/services/fiscal/saldoFiscal'
 import { CAMPOS_DE_LA_REGLA, facturaDeLaVenta, FACTURAS_QUE_CUENTAN_DE_LA_VENTA } from '@/services/fiscal/facturaDeLaVenta'
+import { motivosQueCierranElQr } from '@/services/fiscal/autofacturaDelTicket'
 
 /**
  * C2: lo que el operador tiene que leer cuando la cancelación quedó EN DUDA (el POST no tuvo respuesta clara). T10 (R2 e I3 de la T2): la
@@ -390,6 +391,8 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
           webhookId: true,
           webhookConfiguredAt: true,
           autofacturaSinComercio: true,
+          csdStatus: true,
+          csdExpiresAt: true,
           venue: { select: { name: true } },
           _count: { select: { merchantConfigs: true } },
         },
@@ -418,7 +421,9 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
         autofacturaDelTicket: emisores.map(e => {
           const conComercios = e._count.merchantConfigs > 0
           const variosRfc = (rfcsPorLocal.get(e.venueId) ?? 0) > 1
-          const clienteSeFacturaSolo = conComercios || variosRfc ? null : e.autofacturaSinComercio
+          // Codex r2 #4: prendida sin el sello (CSD) activo, el motor no timbra: el cliente NO se factura solo (la misma regla del QR).
+          const sinCsd = e.autofacturaSinComercio && motivosQueCierranElQr(e, null, ahora).length > 0
+          const clienteSeFacturaSolo = conComercios || variosRfc ? null : e.autofacturaSinComercio && !sinCsd
           return {
             venue: e.venue?.name,
             rfc: e.rfc,
@@ -427,9 +432,11 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
               ? 'Tiene comercios ligados: la autofactura del ticket se prende en cada comercio (Facturación › Configuración).'
               : variosRfc
                 ? 'El local tiene varios RFC: las ventas cobradas sin terminal no se facturan con el QR del ticket.'
-                : clienteSeFacturaSolo
-                  ? 'El cliente se factura solo con el QR del ticket de las ventas cobradas sin terminal (en efectivo, sólo si «Facturar ventas en efectivo» está prendido).'
-                  : 'Apagada: el cliente no puede facturarse solo con el QR del ticket. Se prende en Facturación › Configuración › editar el RFC.',
+                : sinCsd
+                  ? 'Prendida, pero el sello digital (CSD) del RFC no está activo o ya venció: el cliente no puede facturarse solo hasta conectar el RFC al PAC y subir su CSD vigente (Facturación › Configuración › Emisores).'
+                  : clienteSeFacturaSolo
+                    ? 'El cliente se factura solo con el QR del ticket de las ventas cobradas sin terminal (en efectivo, sólo si «Facturar ventas en efectivo» está prendido).'
+                    : 'Apagada: el cliente no puede facturarse solo con el QR del ticket. Se prende en Facturación › Configuración › editar el RFC.',
           }
         }),
         byStatus,

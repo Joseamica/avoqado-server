@@ -140,12 +140,12 @@
     {
       "ruta": "Antes: un solo RFC; con dos o más no hay autofactura sin comercio",
       "archivo": "avoqado-server/src/services/fiscal/cfdi.service.ts",
-      "linea": 2394
+      "linea": 2408
     },
     {
       "ruta": "Antes y paso 4: sin comercios, la autofactura del ticket la decide el interruptor del RFC",
       "archivo": "avoqado-server/src/services/fiscal/cfdi.service.ts",
-      "linea": 2406
+      "linea": 2420
     },
     {
       "ruta": "Antes: viene apagado",
@@ -160,7 +160,7 @@
     {
       "ruta": "Paso 3: el efectivo además pide Facturar ventas en efectivo",
       "archivo": "avoqado-server/src/services/fiscal/cfdi.service.ts",
-      "linea": 2448
+      "linea": 2462
     },
     {
       "ruta": "Problema: gris con comercios o varios RFC",
@@ -243,14 +243,59 @@
       "linea": 269
     },
     {
-      "ruta": "Paso 5 y problema: sin CSD activo el QR no ofrece Facturar mi cuenta",
-      "archivo": "avoqado-server/src/controllers/public/cfdi.public.controller.ts",
-      "linea": 401
+      "ruta": "Problema: botón Conectar al PAC (sólo si el RFC aún no está conectado)",
+      "archivo": "src/pages/Cfdi/CfdiConfiguracion.tsx",
+      "linea": 589
     },
     {
-      "ruta": "Paso 5 y problema: sólo tickets del mes en curso",
+      "ruta": "Problema: texto Conectar al PAC",
+      "archivo": "src/pages/Cfdi/CfdiConfiguracion.tsx",
+      "linea": 600
+    },
+    {
+      "ruta": "Problema: texto Conectar al PAC (es)",
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 268
+    },
+    {
+      "ruta": "Problema: insignia CSD vencido (es)",
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 276
+    },
+    {
+      "ruta": "Problema: fecha Vence junto a la insignia",
+      "archivo": "src/pages/Cfdi/CfdiConfiguracion.tsx",
+      "linea": 571
+    },
+    {
+      "ruta": "Problema: texto Vence (es)",
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 278
+    },
+    {
+      "ruta": "Paso 5 y problemas: el QR no ofrece Facturar mi cuenta con el CSD sin activar, vencido o una cuenta de otro mes",
       "archivo": "avoqado-server/src/controllers/public/cfdi.public.controller.ts",
-      "linea": 400
+      "linea": 394
+    },
+    {
+      "ruta": "Paso 5 y problema: sólo cuentas abiertas en el mes en curso (fecha de apertura, hora de México)",
+      "archivo": "avoqado-server/src/services/fiscal/autofacturaDelTicket.ts",
+      "linea": 13
+    },
+    {
+      "ruta": "Problema: CSD sin activar",
+      "archivo": "avoqado-server/src/services/fiscal/autofacturaDelTicket.ts",
+      "linea": 42
+    },
+    {
+      "ruta": "Problema: CSD con la fecha de vencimiento ya pasada",
+      "archivo": "avoqado-server/src/services/fiscal/autofacturaDelTicket.ts",
+      "linea": 43
+    },
+    {
+      "ruta": "Paso 5: el POST rechaza una cuenta de otro mes",
+      "archivo": "avoqado-server/src/controllers/public/cfdi.public.controller.ts",
+      "linea": 154
     }
   ],
   "aparato": {

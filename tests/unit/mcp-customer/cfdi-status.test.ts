@@ -267,6 +267,7 @@ describe('cfdi_status — D3: autofactura del ticket de un RFC sin comercios', (
     webhookId: 'wh',
     webhookConfiguredAt: T0,
     autofacturaSinComercio: false,
+    csdStatus: 'ACTIVE',
     venue: { name: 'T' },
     _count: { merchantConfigs: 0 },
     ...o,
@@ -285,7 +286,7 @@ describe('cfdi_status — D3: autofactura del ticket de un RFC sin comercios', (
     emisorMock().mockResolvedValueOnce([])
     await leer()
     const arg = emisorMock().mock.calls.at(-1)[0]
-    expect(arg.select).toMatchObject({ autofacturaSinComercio: true, _count: { select: { merchantConfigs: true } } })
+    expect(arg.select).toMatchObject({ autofacturaSinComercio: true, csdStatus: true, _count: { select: { merchantConfigs: true } } })
     expect(arg.take).toBeLessThanOrEqual(50)
   })
 
@@ -302,6 +303,26 @@ describe('cfdi_status — D3: autofactura del ticket de un RFC sin comercios', (
     const out = await leer()
     expect(out.autofacturaDelTicket).toEqual([
       expect.objectContaining({ venue: 'T', rfc: 'EKU9003173C9', clienteSeFacturaSolo: esperado, texto: expect.any(String) }),
+    ])
+  })
+
+  // Codex r2 #4: prendido sin CSD activo, el motor no timbra: el MCP no puede decir «se factura solo».
+  it.each(['NONE', 'UPLOADED', 'EXPIRED', 'RESTRICTED'])(
+    '🔴 prendido, sin comercios y CSD %s ⇒ false, con el texto de activar el CSD',
+    async csdStatus => {
+      emisorMock().mockResolvedValueOnce([fila({ autofacturaSinComercio: true, csdStatus })])
+      const out = await leer()
+      expect(out.autofacturaDelTicket).toEqual([
+        expect.objectContaining({ clienteSeFacturaSolo: false, texto: expect.stringMatching(/CSD/) }),
+      ])
+    },
+  )
+
+  it('🔴 prendido con el CSD «activo» pero vencido ⇒ false (Codex r2 #3)', async () => {
+    emisorMock().mockResolvedValueOnce([fila({ autofacturaSinComercio: true, csdExpiresAt: new Date(Date.now() - 60_000) })])
+    const out = await leer()
+    expect(out.autofacturaDelTicket).toEqual([
+      expect.objectContaining({ clienteSeFacturaSolo: false, texto: expect.stringMatching(/venció/) }),
     ])
   })
 

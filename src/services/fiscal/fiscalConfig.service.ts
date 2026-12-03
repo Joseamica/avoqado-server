@@ -15,7 +15,7 @@
  * @see docs/superpowers/plans/2026-06-03-facturacion-phase2-fiscal-config.md
  */
 
-import { GlobalPeriodicity } from '@prisma/client'
+import { GlobalPeriodicity, Prisma } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import { BadRequestError } from '../../errors/AppError'
 import { motivoDePeriodicidad, satDePeriodicidad } from './globalPeriod'
@@ -68,8 +68,8 @@ export interface MerchantFiscalConfigInput {
 // ─── DI interface ─────────────────────────────────────────────────────────────
 
 export interface FiscalConfigDeps {
-  /** Create or update a FiscalEmisor row. Pass emisorId to update. */
-  upsertEmisorRow: (data: Record<string, unknown>, emisorId?: string) => Promise<any>
+  /** Create or update a FiscalEmisor row. Pass emisorId to update. `db`: la transacción del candado (ver `conCandadoDelNegocio`). */
+  upsertEmisorRow: (data: Record<string, unknown>, emisorId?: string, db?: Prisma.TransactionClient) => Promise<any>
   /** Load a FiscalEmisor for tenant-guard checks (id + venueId only). */
   findEmisor: (emisorId: string) => Promise<{ id: string; venueId: string } | null>
   /**
@@ -85,9 +85,14 @@ export interface FiscalConfigDeps {
    * Create-or-update a MerchantFiscalConfig row. hz:b0c28cec:D3: en la MISMA transacción apaga `autofacturaSinComercio` del RFC al que
    * se liga (con un comercio ya no cuenta, y así no revive solo si el comercio se borra o se mueve a otro RFC).
    */
-  upsertMerchantConfigRow: (data: Record<string, unknown>) => Promise<any>
+  upsertMerchantConfigRow: (data: Record<string, unknown>, venueId: string) => Promise<any>
   /** hz:b0c28cec:D3: cuántos OTROS RFC tiene el negocio y cuántos comercios tiene ligados este RFC (0 en un alta). */
-  contextoDelRfc: (venueId: string, emisorId?: string) => Promise<{ otrosRfc: number; comercios: number }>
+  contextoDelRfc: (venueId: string, emisorId?: string, db?: Prisma.TransactionClient) => Promise<{ otrosRfc: number; comercios: number }>
+  /**
+   * hz:b0c28cec:D3 (Codex r2 #1): corre `fn` en una transacción con el candado de la autofactura sin comercio del negocio (el mismo que
+   * toma `upsertMerchantConfigRow`): prender el interruptor y ligar un comercio se forman en fila, y quien va segundo ve lo del primero.
+   */
+  conCandadoDelNegocio: <T>(venueId: string, fn: (db: Prisma.TransactionClient) => Promise<T>) => Promise<T>
   /** List all emisores for a venue. */
   listEmisores: (venueId: string) => Promise<any[]>
   /** List all merchant fiscal configs whose emisor belongs to the venue. */
@@ -126,16 +131,6 @@ export async function upsertEmisor(input: EmisorInput, deps: FiscalConfigDeps = 
     }
   }
 
-  // hz:b0c28cec:D3 (Codex r1 #1): el SERVIDOR vuelve a decidir; no confía en lo que mandó el panel (una pestaña vieja o una carga
-  // fallida pueden ofrecer el interruptor). Sólo se prende con UN RFC sin comercios, lo único que el panel deja prender.
-  // ponytail: sin candado entre esta lectura y la escritura; ligar un comercio en ese mismo instante dejaría el `true` guardado (el
-  // cargador lo ignora mientras haya comercios). Candado del RFC si alguna vez se mide.
-  if (input.autofacturaSinComercio === true) {
-    const { otrosRfc, comercios } = await deps.contextoDelRfc(input.venueId, input.emisorId)
-    if (comercios > 0) throw new BadRequestError(MOTIVO_SIN_COMERCIO_CON_COMERCIOS)
-    if (otrosRfc > 0) throw new BadRequestError(MOTIVO_SIN_COMERCIO_VARIOS_RFC)
-  }
-
   const data: Record<string, unknown> = {
     venueId: input.venueId,
     rfc: input.rfc,
@@ -154,7 +149,16 @@ export async function upsertEmisor(input: EmisorInput, deps: FiscalConfigDeps = 
   if (input.includeCashInAccounting !== undefined) data.includeCashInAccounting = input.includeCashInAccounting
   if (input.isnRate !== undefined) data.isnRate = input.isnRate
 
-  return deps.upsertEmisorRow(data, input.emisorId)
+  // hz:b0c28cec:D3 (Codex r1 #1 y r2 #1): el SERVIDOR vuelve a decidir; no confía en lo que mandó el panel (una pestaña vieja o una
+  // carga fallida pueden ofrecer el interruptor). Sólo se prende con UN RFC sin comercios, lo único que el panel deja prender. Cuenta
+  // y escribe bajo el candado del negocio que también toma ligar un comercio: un vínculo guardado en el mismo instante no se pisa.
+  if (input.autofacturaSinComercio !== true) return deps.upsertEmisorRow(data, input.emisorId)
+  return deps.conCandadoDelNegocio(input.venueId, async db => {
+    const { otrosRfc, comercios } = await deps.contextoDelRfc(input.venueId, input.emisorId, db)
+    if (comercios > 0) throw new BadRequestError(MOTIVO_SIN_COMERCIO_CON_COMERCIOS)
+    if (otrosRfc > 0) throw new BadRequestError(MOTIVO_SIN_COMERCIO_VARIOS_RFC)
+    return deps.upsertEmisorRow(data, input.emisorId, db)
+  })
 }
 
 /**
@@ -186,16 +190,19 @@ export async function upsertMerchantFiscalConfig(input: MerchantFiscalConfigInpu
     throw new Error(`Emisor ${input.fiscalEmisorId} not found`) // tenant guard → 404
   }
 
-  return deps.upsertMerchantConfigRow({
-    merchantAccountId: input.merchantAccountId ?? null,
-    ecommerceMerchantId: input.ecommerceMerchantId ?? null,
-    fiscalEmisorId: input.fiscalEmisorId,
-    facturacionEnabled: input.facturacionEnabled,
-    autofacturaEnabled: input.autofacturaEnabled,
-    includeInGlobal: input.includeInGlobal,
-    // Solo se escribe si viene definido: en create aplica el default true de la DB; en update no resetea.
-    ...(input.includeInAccounting !== undefined ? { includeInAccounting: input.includeInAccounting } : {}),
-  })
+  return deps.upsertMerchantConfigRow(
+    {
+      merchantAccountId: input.merchantAccountId ?? null,
+      ecommerceMerchantId: input.ecommerceMerchantId ?? null,
+      fiscalEmisorId: input.fiscalEmisorId,
+      facturacionEnabled: input.facturacionEnabled,
+      autofacturaEnabled: input.autofacturaEnabled,
+      includeInGlobal: input.includeInGlobal,
+      // Solo se escribe si viene definido: en create aplica el default true de la DB; en update no resetea.
+      ...(input.includeInAccounting !== undefined ? { includeInAccounting: input.includeInAccounting } : {}),
+    },
+    input.venueId,
+  )
 }
 
 /**
@@ -212,11 +219,19 @@ export async function getFiscalConfig(
 
 // ─── Real default deps (tenant-filtered Prisma) ───────────────────────────────
 
+/** hz:b0c28cec:D3 (Codex r2 #1): candado del negocio para la autofactura sin comercio (se suelta solo al terminar la transacción). */
+const candadoAutofacturaSinComercio = (tx: Prisma.TransactionClient, venueId: string) =>
+  tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`autofactura-sin-comercio:${venueId}`}, 0))::text`
+
 const defaultDeps: FiscalConfigDeps = {
-  upsertEmisorRow: (data, emisorId) =>
-    emisorId
-      ? prisma.fiscalEmisor.update({ where: { id: emisorId }, data: data as any })
-      : prisma.fiscalEmisor.create({ data: data as any }),
+  upsertEmisorRow: (data, emisorId, db = prisma) =>
+    emisorId ? db.fiscalEmisor.update({ where: { id: emisorId }, data: data as any }) : db.fiscalEmisor.create({ data: data as any }),
+
+  conCandadoDelNegocio: (venueId, fn) =>
+    prisma.$transaction(async tx => {
+      await candadoAutofacturaSinComercio(tx, venueId)
+      return fn(tx)
+    }),
 
   findEmisor: id =>
     prisma.fiscalEmisor.findUnique({
@@ -264,11 +279,14 @@ const defaultDeps: FiscalConfigDeps = {
     return null
   },
 
-  upsertMerchantConfigRow: data => {
+  upsertMerchantConfigRow: (data, venueId) => {
     const merchantAccountId = data.merchantAccountId as string | null
     const ecommerceMerchantId = data.ecommerceMerchantId as string | null
     const where = merchantAccountId ? { merchantAccountId } : ({ ecommerceMerchantId: ecommerceMerchantId! } as any)
     return prisma.$transaction(async tx => {
+      // Codex r2 #1: el mismo candado que prender el interruptor; sin él, un guardado del RFC que contó «sin comercios» antes de este
+      // vínculo podía escribir su `true` después del apagado de abajo.
+      await candadoAutofacturaSinComercio(tx, venueId)
       const fila = await tx.merchantFiscalConfig.upsert({
         where,
         create: data as any,
@@ -282,11 +300,9 @@ const defaultDeps: FiscalConfigDeps = {
     })
   },
 
-  contextoDelRfc: async (venueId, emisorId) => {
-    const [otrosRfc, comercios] = await Promise.all([
-      prisma.fiscalEmisor.count({ where: { venueId, ...(emisorId ? { id: { not: emisorId } } : {}) } }),
-      emisorId ? prisma.merchantFiscalConfig.count({ where: { fiscalEmisorId: emisorId } }) : Promise.resolve(0),
-    ])
+  contextoDelRfc: async (venueId, emisorId, db = prisma) => {
+    const otrosRfc = await db.fiscalEmisor.count({ where: { venueId, ...(emisorId ? { id: { not: emisorId } } : {}) } })
+    const comercios = emisorId ? await db.merchantFiscalConfig.count({ where: { fiscalEmisorId: emisorId } }) : 0
     return { otrosRfc, comercios }
   },
 

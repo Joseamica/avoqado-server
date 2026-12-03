@@ -12,7 +12,12 @@ import { ConflictError } from '../../errors/AppError'
  * No auth (public route). Abuse-gated by the dedicated `cfdiLimit` in routes.
  */
 import { Request, Response } from 'express'
-import { toZonedTime } from 'date-fns-tz'
+import {
+  fueraDelMesEnCurso,
+  motivosQueCierranElQr,
+  MOTIVO_QR_CSD_NO_ACTIVO,
+  MOTIVO_QR_FUERA_DEL_MES,
+} from '@/services/fiscal/autofacturaDelTicket'
 import prisma from '../../utils/prismaClient'
 import AdmZip from 'adm-zip'
 import {
@@ -77,20 +82,9 @@ async function resolveStampedCfdi(accessKey: string) {
   return { order, cfdi: await facturaDeLaVentaPublica(order.id, true) }
 }
 
-const MEXICO_TZ = 'America/Mexico_City'
-
-/** La ventana del mes del POST (fecha de la cuenta, hora de México). hz:b0c28cec:D3 (Codex r1 #3): el GET usa la MISMA regla para no
- *  ofrecer un formulario que el POST va a rechazar. */
-function fueraDelMesEnCurso(createdAt: Date, ahora: Date = new Date()): boolean {
-  const nowMx = toZonedTime(ahora, MEXICO_TZ)
-  const orderMx = toZonedTime(createdAt, MEXICO_TZ)
-  return orderMx.getMonth() !== nowMx.getMonth() || orderMx.getFullYear() !== nowMx.getFullYear()
-}
-
-/** Motivos de log del GET (no viajan al cliente): lo que el POST rechazaría aunque los interruptores estén prendidos. */
-export const MOTIVO_GET_FUERA_DEL_MES =
-  'El ticket no es del mes en curso: el POST lo rechaza («Solo puedes facturar tickets del mes en curso»).'
-export const MOTIVO_GET_CSD_NO_ACTIVO = 'El sello digital (CSD) del emisor no está activo: el motor no timbra.'
+// hz:b0c28cec:D3 (Codex r1 #3, r2 #2): la regla del mes y del CSD vive en UN lugar (`autofacturaDelTicket.ts`); la leen este POST,
+// este GET y el «…y factura» del ticket y los recibos (`resolveAutofacturaAvailable`).
+export { MOTIVO_QR_FUERA_DEL_MES as MOTIVO_GET_FUERA_DEL_MES, MOTIVO_QR_CSD_NO_ACTIVO as MOTIVO_GET_CSD_NO_ACTIVO }
 
 /**
  * Ronda de la ola (2) — la regla desde B3a: la autofactura pública NUNCA enseña al cliente final motivos internos ni folios (lo abre
@@ -397,8 +391,7 @@ export async function getAutofacturaStatusController(req: Request<{ accessKey: s
     // si su extracción se canceló o quedó sin su global (C3-13/C3-19). Aquí sin candado: sólo avisa.
     const motivos = [...(bundle?.unsupportedReasons ?? [])]
     // hz:b0c28cec:D3 (Codex r1 #3): lo que el POST rechaza de entrada (otro mes, o el sello del RFC sin activar) tampoco se ofrece aquí.
-    if (habilitada && fueraDelMesEnCurso(order.createdAt)) motivos.push(MOTIVO_GET_FUERA_DEL_MES)
-    if (habilitada && bundle!.emisor?.csdStatus !== 'ACTIVE') motivos.push(MOTIVO_GET_CSD_NO_ACTIVO)
+    if (habilitada) motivos.push(...motivosQueCierranElQr(bundle!.emisor, order.createdAt))
     if (habilitada && (await ventaConDevolucion(order.id))) motivos.push(MOTIVO_AUTOFACTURA_CON_DEVOLUCION)
     const enGlobal = habilitada ? await motivoAutofacturaEnGlobal(prisma, order.id) : null
     if (enGlobal) motivos.push(enGlobal)
