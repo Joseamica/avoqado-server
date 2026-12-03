@@ -276,3 +276,52 @@ describe('refresco: sesión cerrada por un relevo', () => {
     expect(error.code).toBeUndefined()
   })
 })
+
+// hz:5e806e4b:D7 · Codex código r1 #3. El caso: la llave de la CAJERA A está por vencer → una consulta tardía de A pide
+// renovar y el SERVIDOR lee su sesión VIVA → en ese instante la CAJERA B teclea su PIN y el relevo cierra a A →
+// ⚠️ la rotación rechaza la llave de A («reutilizado»). Sin la marca, la tablet cerraba y tiraba la entrada de B.
+describe('refresco: el relevo cierra la sesión entre la lectura y la rotación', () => {
+  const MENSAJE_DE_HOY = 'Tu sesión ya no es válida. Vuelve a iniciar sesión.'
+  const rechazo = () =>
+    refreshAccessToken('refresh-de-A').then(
+      () => null,
+      e => e,
+    )
+
+  beforeEach(() => {
+    ;(grants.rotateGrant as jest.Mock).mockResolvedValue({ reutilizado: true })
+  })
+
+  it('🔴 la fila quedó cerrada por `switch_user`: el 401 lleva `code: SESSION_SWITCHED_USER`', async () => {
+    prismaMock.session.findUnique
+      .mockResolvedValueOnce({ id: SESSION_ID, authMethod: 'PIN', venueId: 'venue_actual', revokedAt: null })
+      .mockResolvedValueOnce({ revokedReason: 'switch_user' })
+
+    const error = await rechazo()
+
+    expect(error).toMatchObject({ statusCode: 401, message: MENSAJE_DE_HOY, code: 'SESSION_SWITCHED_USER' })
+    expect(prismaMock.session.findUnique).toHaveBeenLastCalledWith({ where: { id: SESSION_ID }, select: { revokedReason: true } })
+  })
+
+  it.each(['refresh_reuse_detected', null])('cerrada por «%s» (o viva): el 401 de hoy, SIN `code`', async motivo => {
+    prismaMock.session.findUnique
+      .mockResolvedValueOnce({ id: SESSION_ID, authMethod: 'PIN', venueId: 'venue_actual', revokedAt: null })
+      .mockResolvedValueOnce({ revokedReason: motivo })
+
+    const error = await rechazo()
+
+    expect(error).toMatchObject({ statusCode: 401, message: MENSAJE_DE_HOY })
+    expect(error.code).toBeUndefined()
+  })
+
+  it('si la segunda lectura falla, el 401 de hoy (nunca un 500 que la tablet tomaría por «reintenta»)', async () => {
+    prismaMock.session.findUnique
+      .mockResolvedValueOnce({ id: SESSION_ID, authMethod: 'PIN', venueId: 'venue_actual', revokedAt: null })
+      .mockRejectedValueOnce(new Error('se cayó la base'))
+
+    const error = await rechazo()
+
+    expect(error).toMatchObject({ statusCode: 401, message: MENSAJE_DE_HOY })
+    expect(error.code).toBeUndefined()
+  })
+})

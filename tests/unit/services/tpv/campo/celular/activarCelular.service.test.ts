@@ -31,7 +31,7 @@ jest.mock('@/utils/prismaClient', () => ({
     codigoDeCelular: { findUnique: jest.fn(), updateMany: jest.fn() },
     celularDeCampo: { findFirst: jest.fn(), findMany: jest.fn(), findUnique: jest.fn(), updateMany: jest.fn(), create: jest.fn() },
     staff: { findUnique: jest.fn() },
-    session: { findMany: jest.fn(), updateMany: jest.fn() },
+    session: { findMany: jest.fn(), updateMany: jest.fn(), updateManyAndReturn: jest.fn() },
     venueSettings: { findMany: jest.fn() },
     $transaction: jest.fn(),
   },
@@ -158,6 +158,11 @@ beforeEach(() => {
     const filas = sesiones.filter(s => coincide(s, where))
     filas.forEach(f => aplicar(f, data))
     return Promise.resolve({ count: filas.length })
+  })
+  db.session.updateManyAndReturn.mockImplementation(({ where, data }: any) => {
+    const filas = sesiones.filter(s => coincide(s, where))
+    filas.forEach(f => aplicar(f, data))
+    return Promise.resolve(filas.map(f => ({ id: f.id })))
   })
 })
 afterEach(() => jest.useRealTimers())
@@ -412,8 +417,8 @@ describe('revocarSesionesDelCelular', () => {
   it('hz:5e806e4b:D7 · publica SÓLO lo que cerró ESTA llamada: la que otro cerró a la mitad conserva su motivo', async () => {
     sesiones.push({ id: 'a', deviceId: 'celular:cel1', revokedAt: null }, { id: 'b', deviceId: 'celular:cel1', revokedAt: null })
     // Justo antes del UPDATE, otra entrada del mismo celular cierra «a» con su propio motivo.
-    const actualizar = db.session.updateMany.getMockImplementation()!
-    db.session.updateMany.mockImplementationOnce((args: any) => {
+    const actualizar = db.session.updateManyAndReturn.getMockImplementation()!
+    db.session.updateManyAndReturn.mockImplementationOnce((args: any) => {
       Object.assign(
         sesiones.find(s => s.id === 'a'),
         { revokedAt: new Date(), revokedReason: 'campo_entrada_nueva' },

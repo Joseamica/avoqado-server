@@ -96,26 +96,22 @@ export async function revokeAllSessionsForStaff(staffId: string, reason: string)
  * sirviendo hasta 60 s, que es justo lo que se midió en vivo con el cambio de usuario. Una tablet
  * robada que sigue cobrando un minuto no es una tablet sacada.
  *
- * 🔴 hz:5e806e4b:D7 · se publican SÓLO las que cerró ESTA llamada (las que quedaron con su motivo desde que empezó),
- * leídas DESPUÉS del UPDATE — el mismo patrón que `cerrarSesionesDeStaff`. Leer las vivas ANTES publicaba también una
- * que un relevo cerró en medio: su lápida diría «device_removed» y el SERVIDOR dejaría de decir «fue un relevo».
+ * 🔴 hz:5e806e4b:D7 · se publican SÓLO las que cerró ESTA llamada, las que devuelve su propio UPDATE. Leer las vivas
+ * ANTES publicaba también una que un relevo cerró en medio: su lápida diría «device_removed» y el SERVIDOR dejaría de
+ * decir «fue un relevo».
  */
 export async function revokeSessionsForDevice(input: { venueId: string; deviceId: string; reason: string }): Promise<number> {
   const deviceId = input.deviceId?.trim()
   if (!deviceId) return 0
 
-  const inicio = new Date()
-  const result = await prisma.session.updateMany({
+  // El mismo UPDATE devuelve qué filas cerró (Codex código r1 #1): una segunda lectura podía fallar después del commit
+  // y dejar la llave «viva» en la caché hasta 60 s. Son las vivas de UN aparato: unas cuantas (cada relevo cierra la anterior).
+  const cerradas = await prisma.session.updateManyAndReturn({
     where: { venueId: input.venueId, deviceId, revokedAt: null },
     data: { revokedAt: new Date(), revokedReason: input.reason },
-  })
-  if (result.count === 0) return 0
-
-  // Las sesiones de UN aparato que cerró una llamada: unas cuantas (cada relevo cierra la anterior).
-  const cerradas = await prisma.session.findMany({
-    where: { venueId: input.venueId, deviceId, revokedReason: input.reason, revokedAt: { gte: inicio } },
     select: { id: true },
   })
+  if (cerradas.length === 0) return 0
 
   // Best-effort y después del commit, como el resto de los revocadores de la casa. El socket
   // también: cortar el acceso HTTP y dejar la conexión abierta significaría que la tablet que
@@ -125,7 +121,7 @@ export async function revokeSessionsForDevice(input: { venueId: string; deviceId
     socketManager.disconnectBySession(s.id)
   }
 
-  return result.count
+  return cerradas.length
 }
 
 /**

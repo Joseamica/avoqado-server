@@ -22,15 +22,15 @@ beforeEach(() => {
   db.session.findUnique.mockReset()
   db.session.findMany.mockReset()
   db.session.updateMany.mockReset()
+  db.session.updateManyAndReturn.mockReset()
 })
 
 it('🔴 «Sacar aparato» después de un relevo: la sesión de A sigue diciendo «switch_user»; la de B, «device_removed»', async () => {
   // 1. El relevo ganó el cierre de A y publica su lápida (lo que hace `switchUserByPin` tras su CAS).
   await invalidateSession('ses_a', 'switch_user')
 
-  // 2. «Sacar aparato»: su UPDATE sólo alcanza a B (A ya tenía revokedAt), y lee lo que cerró ELLA.
-  db.session.updateMany.mockResolvedValue({ count: 1 })
-  db.session.findMany.mockResolvedValue([{ id: 'ses_b' }])
+  // 2. «Sacar aparato»: su UPDATE sólo alcanza a B (A ya tenía revokedAt) y devuelve lo que cerró ELLA.
+  db.session.updateManyAndReturn.mockResolvedValue([{ id: 'ses_b' }])
   await revokeSessionsForDevice({ venueId: 'v1', deviceId: 'tablet-caja', reason: 'device_removed_from_dashboard' })
 
   // 3. Las consultas tardías de A siguen oyendo «fue un relevo»; las de B, el cierre de hoy. Ninguna pregunta a la base.
