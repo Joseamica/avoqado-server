@@ -389,7 +389,7 @@
       "nombre": "Aplicar {premio}",
       "origen": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt:1569",
       "quienLaVe": "quien entra a Cobrar (canAccessPOS: WAITER, CASHIER, MANAGER, ADMIN, OWNER, SUPERADMIN, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:55-56), con un cliente que tiene premio de sellos.",
-      "paginas": ["android/lealtad/aplicar-premio-de-sellos"]
+      "paginas": ["android/lealtad/aplicar-premio-de-sellos", "android/lealtad/premio-dice-agrega-producto"]
     },
     {
       "id": "accion:nav:MainTab.CHECKOUT.route/quitar-premio",

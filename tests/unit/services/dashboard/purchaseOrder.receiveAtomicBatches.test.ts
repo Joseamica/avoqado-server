@@ -166,6 +166,16 @@ describe('receivePurchaseOrder — lotes dentro de la transacción', () => {
     expect(movement.data.batchId).toBe('batch-1')
   })
 
+  // hz:a66e7173:D11: el Historial del insumo pinta `reason` tal cual; antes salía en inglés entre renglones en español.
+  it('el motivo del movimiento va en español, con el número de la orden y del lote', async () => {
+    prismaMock.rawMaterial.update.mockResolvedValue({ ...mockRawMaterial(), currentStock: new Decimal(150) })
+
+    await receive()
+
+    const movement = prismaMock.rawMaterialMovement.create.mock.calls[0][0]
+    expect(movement.data.reason).toBe('Orden de compra PO-001 recibida (lote BATCH-20260813-001)')
+  })
+
   // D32: la caducidad del lote son shelfLifeDays × 24 h desde la recepción, sin importar la zona horaria del proceso
   // (con setDate en America/Los_Angeles, cruzar el fin del horario de verano agregaba una hora).
   it('lote perecedero: expirationDate = recepción + shelfLifeDays exactos, también cruzando el cambio de horario', async () => {

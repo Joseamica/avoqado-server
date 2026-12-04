@@ -82,7 +82,7 @@ const ZERO = new Prisma.Decimal(0)
  * disponible. Tampoco pasa por el caché de 60 s de `getPublicMenu`: un precio o una disponibilidad deben estar vigentes al
  * cotizar dinero.
  */
-async function loadQuotableProducts(venueId: string, ids: string[], now: Date): Promise<Map<string, VisibleProduct>> {
+async function loadQuotableProducts(venueId: string, ids: string[], now: Date, modoCaja: boolean): Promise<Map<string, VisibleProduct>> {
   const out = new Map<string, VisibleProduct>()
   if (ids.length === 0) return out
   const rows = await prisma.product.findMany({
@@ -101,7 +101,10 @@ async function loadQuotableProducts(venueId: string, ids: string[], now: Date): 
       availableDays: r.category.availableDays,
     })
   }
-  const isVisibleNow = await loadCategoryVisibility(venueId, now, [...categories.values()])
+  // F12: sólo el modo caja lleva la opción (la llamada de la tienda queda idéntica).
+  const isVisibleNow = modoCaja
+    ? await loadCategoryVisibility(venueId, now, [...categories.values()], { modoCaja: true })
+    : await loadCategoryVisibility(venueId, now, [...categories.values()])
   for (const row of rows) {
     // M-4: lo que la carta no ofrece por imposible tampoco se cotiza.
     if (isVisibleNow(row.categoryId) && !exceedsQueryLimits(row) && !isUnsatisfiable(row)) out.set(row.id, toVisibleProduct(row))
@@ -112,8 +115,14 @@ async function loadQuotableProducts(venueId: string, ids: string[], now: Date): 
 /**
  * ÚNICA fuente de verdad de precios para la tienda en línea. Recalcula todo contra los productos VIGENTES del servidor:
  * nunca confía en un total que mande el navegador. Precios con IVA incluido (`contratoDePrecio: IVA_INCLUIDO`).
+ * F12 (`modoCaja`, «Ya llegó»): sin el pedido mínimo ni el horario del día (`loadCategoryVisibility`); el producto, sus extras y la
+ * vigencia por fecha de su menú se exigen igual.
  */
-export async function quoteCart(venueId: string, items: CartItemInput[], opts: { now?: Date } = {}): Promise<QuoteResult> {
+export async function quoteCart(
+  venueId: string,
+  items: CartItemInput[],
+  opts: { now?: Date; modoCaja?: boolean } = {},
+): Promise<QuoteResult> {
   const issues: QuoteIssue[] = []
   const lines: PricedLine[] = []
   const now = opts.now ?? new Date()
@@ -125,7 +134,7 @@ export async function quoteCart(venueId: string, items: CartItemInput[], opts: {
   const cart = items.slice(0, MAX_CART_LINES)
 
   const [products, settings] = await Promise.all([
-    loadQuotableProducts(venueId, [...new Set(cart.map(i => i.productId))], now),
+    loadQuotableProducts(venueId, [...new Set(cart.map(i => i.productId))], now, opts.modoCaja === true),
     getSettings(venueId),
   ])
 
@@ -225,7 +234,7 @@ export async function quoteCart(venueId: string, items: CartItemInput[], opts: {
 
   const subtotal = lines.reduce((s, l) => s.plus(l.lineTotal), ZERO)
   const minOrderAmount = new Prisma.Decimal(settings.minOrderAmount ?? 0)
-  if (lines.length > 0 && minOrderAmount.gt(0) && subtotal.lt(minOrderAmount)) {
+  if (!opts.modoCaja && lines.length > 0 && minOrderAmount.gt(0) && subtotal.lt(minOrderAmount)) {
     issues.push({ code: 'BELOW_MINIMUM', message: `El pedido mínimo es de $${minOrderAmount.toFixed(2)}.` })
   }
 
