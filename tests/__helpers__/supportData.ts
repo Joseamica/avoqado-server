@@ -732,7 +732,7 @@ const findPaymentFixture: CapabilityFixture = {
     return {
       figures: [fmtMoney(payment.amount), fmtMoney(payment.tip)],
       amounts: [payment.amount, payment.tip],
-      window: wholeDayBounds('today', { timezone, now: new Date() }),
+      window: businessTodayBounds({ timezone, now: new Date() }), // lee el día de negocio, como `dayBounds` (S2, hz:117e7d39:D6)
     }
   },
   /** El único texto libre que imprime es el nombre de la sucursal (la marca y el método salen de una lista fija del código). */
@@ -844,7 +844,7 @@ const paymentInvoiceFixture: CapabilityFixture = {
       return {
         figures: ['Efectivo · Completado', 'su venta no tiene factura'],
         amounts: [764.5, 85.5],
-        window: wholeDayBounds('today', { timezone, now: new Date() }),
+        window: businessTodayBounds({ timezone, now: new Date() }), // lee el día de negocio, como `dayBounds` (S2, hz:117e7d39:D6)
       }
     }
     const { maskedPan, ...payment } = FOREIGN_INVOICED[other.marker]
@@ -853,7 +853,7 @@ const paymentInvoiceFixture: CapabilityFixture = {
     return {
       figures: [`Mastercard terminación ${maskedPan.slice(-4)} · Completado`, 'su venta ya tiene factura'],
       amounts: [payment.amount, payment.tip],
-      window: wholeDayBounds('today', { timezone, now: new Date() }),
+      window: businessTodayBounds({ timezone, now: new Date() }), // lee el día de negocio, como `dayBounds` (S2, hz:117e7d39:D6)
     }
   },
   /** El único texto libre que imprime es el nombre de la sucursal (la forma de pago, el estado y el de la factura salen de listas fijas). */
@@ -1452,7 +1452,7 @@ const cashDrawerFixture: CapabilityFixture = {
     return {
       figures: [opened.join(' '), closed.join(' ')],
       amounts: [1234.56, 987.65, 246.91],
-      window: wholeDayBounds('today', { timezone, now: new Date() }),
+      window: businessTodayBounds({ timezone, now: new Date() }), // lee el día de negocio, como `dayBounds` (S2, hz:117e7d39:D6)
     }
   },
   /**
