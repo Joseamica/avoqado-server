@@ -206,9 +206,18 @@ const makeToPay = (puedeLatir: boolean) => async (req: Request, res: Response, n
     const { venueId } = req.params
     const section = typeof req.query.section === 'string' ? (req.query.section as FolioSection) : undefined
     const cursor = typeof req.query.cursor === 'string' ? req.query.cursor : undefined
-    const data = await listFolios({ venueId, ...(section ? { section } : {}), ...(cursor ? { cursor } : {}) })
+    // Pedir sin caja prendida (§3.6): la sección de los pedidos guardados sólo para la caja nueva (`x-online-orders-al-llegar: 1`) y el
+    // panel (que no manda cabeceras: el CORS no las deja pasar). La caja vieja recibe exactamente lo de hoy.
+    const conGuardados = !puedeLatir || req.header(ONLINE_ORDERS_AL_LLEGAR_HEADER) === '1'
+    const q = typeof req.query.q === 'string' ? req.query.q : undefined
+    const data = await listFolios({
+      venueId,
+      ...(section ? { section } : {}),
+      ...(cursor ? { cursor } : {}),
+      ...(conGuardados ? { alLlegar: q ? { q } : {} } : {}),
+    })
     // Pedir sin caja prendida (§3.9): la caja nueva (`x-online-orders-al-llegar: 1`) es CAPAZ si cobra y abre pedidos, si no SIN_PERMISO;
-    // la vieja (sólo `x-online-orders-to-pay: 1`) es VIEJA si cobra. El panel nunca anota. La respuesta no cambia.
+    // la vieja (sólo `x-online-orders-to-pay: 1`) es VIEJA si cobra. El panel nunca anota. Anotar no cambia la respuesta.
     const nueva = puedeLatir && req.header(ONLINE_ORDERS_AL_LLEGAR_HEADER) === '1'
     const porPagar = puedeLatir && req.header(ONLINE_ORDERS_TO_PAY_HEADER) === '1'
     // Si la base no deja leer un permiso (`null`), no late (como hoy) y no se anota nada: un tropiezo no marca «sin permiso» a una cajera.

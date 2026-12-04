@@ -15,7 +15,7 @@ import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
 import { getTrackingByToken, type PublicTracking } from '../order.service'
 import { cancelOnlineOrderByCustomer, type TransitionResult } from '../transitions.service'
-import type { PedidoGuardadoRequest } from './guardado.service'
+import { renglonesDeGuardados, type RenglonDelGuardado } from './listaDeLaCaja'
 import { tomarGuardado } from './tomarGuardado'
 import { guardadoVivo } from './vivo'
 
@@ -78,43 +78,22 @@ export interface VistaDelGuardado {
   valeHasta: string
   abrimos: string | null
   total: string
-  lines: Array<{ name: string | null; quantity: number; note: string | null; modifiers: Array<{ name: string | null; quantity: number }> }>
+  lines: RenglonDelGuardado[]
 }
 
-/** El guardado tal como lo ve la clienta: el estado derivado (vencido nadie lo marca) y sus renglones con nombre. */
+/**
+ * El guardado tal como lo ve la clienta: el estado derivado (vencido nadie lo marca) y sus renglones con nombre. Un `LLEGO` nunca llega
+ * aquí (el seguimiento vuelve a la cuenta antes): si llegara, saldría como CANCELADO.
+ */
 export async function vistaDelGuardado(g: OnlineOrderGuardado, ahora: Date): Promise<VistaDelGuardado> {
-  const items = (g.request as unknown as PedidoGuardadoRequest).items ?? []
-  const productIds = [...new Set(items.map(i => i.productId))]
-  const modifierIds = [...new Set(items.flatMap(i => (i.modifiers ?? []).map(m => m.modifierId)))]
-  const [productos, extras] = await Promise.all([
-    productIds.length
-      ? prisma.product.findMany({
-          where: { id: { in: productIds }, venueId: g.venueId },
-          select: { id: true, name: true },
-          take: productIds.length,
-        })
-      : [],
-    modifierIds.length
-      ? prisma.modifier.findMany({
-          where: { id: { in: modifierIds }, group: { venueId: g.venueId } },
-          select: { id: true, name: true },
-          take: modifierIds.length,
-        })
-      : [],
-  ])
-  const nombre = new Map<string, string>([...productos, ...extras].map(x => [x.id, x.name]))
+  const [lines] = await renglonesDeGuardados(g.venueId, [g.request])
   return {
     folio: g.folio,
     status: g.status === 'GUARDADO' ? (guardadoVivo(g, ahora) ? 'GUARDADO' : 'VENCIDO') : 'CANCELADO',
     valeHasta: g.valeHasta.toISOString(),
     abrimos: g.abrimos?.toISOString() ?? null,
     total: g.total.toFixed(2),
-    lines: items.map(i => ({
-      name: nombre.get(i.productId) ?? null,
-      quantity: i.quantity,
-      note: i.note ?? null,
-      modifiers: (i.modifiers ?? []).map(m => ({ name: nombre.get(m.modifierId) ?? null, quantity: m.quantity ?? 1 })),
-    })),
+    lines,
   }
 }
 

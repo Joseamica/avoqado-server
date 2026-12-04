@@ -95,17 +95,30 @@ export const inboxSchema = z.object({
       path: ['cursor'],
     }),
 })
-/** Tienda híbrida (T12): `section` elige qué lista sigue; el cursor es el `nextCursors` de ESA sección, así que no viaja solo. */
+/**
+ * Tienda híbrida (T12): `section` elige qué lista sigue; el cursor es el `nextCursors` de ESA sección, así que no viaja solo.
+ * Pedir sin caja prendida (§3.6): `alLlegar` y `q` (folio o nombre) son de la sección de pedidos guardados; un `q` vacío es no buscar.
+ */
 export const toPaySchema = z.object({
   params: venueParams,
   query: z
     .object({
-      section: z.enum(['toPay', 'toDeliver'], { errorMap: () => ({ message: 'Sección inválida' }) }).optional(),
+      section: z.enum(['toPay', 'toDeliver', 'alLlegar'], { errorMap: () => ({ message: 'Sección inválida' }) }).optional(),
       cursor: activeCursor.optional(),
+      q: z
+        .string({ invalid_type_error: 'La búsqueda debe ser texto' })
+        .trim()
+        .max(60, 'La búsqueda admite hasta 60 caracteres')
+        .optional()
+        .transform(v => v || undefined),
     })
     .refine(q => q.cursor === undefined || q.section !== undefined, {
       message: 'El cursor necesita la sección (section) a la que sigue',
       path: ['cursor'],
+    })
+    .refine(q => q.q === undefined || q.section === undefined || q.section === 'alLlegar', {
+      message: 'La búsqueda (q) sólo aplica a la sección alLlegar',
+      path: ['q'],
     }),
 })
 export const orderActionSchema = z.object({ params: orderParams })
