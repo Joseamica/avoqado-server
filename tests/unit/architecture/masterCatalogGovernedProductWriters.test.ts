@@ -15,7 +15,8 @@ type ProductMutation =
   | 'sqlDelete'
 
 const EXPECTED_WRITES: Record<string, Partial<Record<ProductMutation, number>>> = {
-  'src/controllers/mobile/product.mobile.controller.ts': { create: 1, update: 1 },
+  // hz:fadcb147:D29: el 2.º update sólo vacía `cost` (pieza ↔ peso sin costo nuevo) en la MISMA transacción, tras el cerco; nunca `active`.
+  'src/controllers/mobile/product.mobile.controller.ts': { create: 1, update: 2 },
   'src/routes/tpv.routes.ts': { create: 1 },
   'src/services/cleanup/liveDemoCleanup.service.ts': { deleteMany: 1 },
   // Conector Shopify (plan v2 B1): alta y restauración con el candado en su transacción; edición sin `active`.
@@ -27,7 +28,8 @@ const EXPECTED_WRITES: Record<string, Partial<Record<ProductMutation, number>>> 
   'src/services/dashboard/printStation.dashboard.service.ts': { updateMany: 1 },
   // WHY (plan 5): deleteProduct archiva por archivarProductos (updateMany con active:false), ya no por un update propio.
   // create: 1 desde el 29-sep: se borró `createQuickAddProduct` (sin llamadores; el alta rápida real vive en tpv.routes.ts).
-  'src/services/dashboard/product.dashboard.service.ts': { create: 1, update: 1, updateMany: 2 },
+  // hz:fadcb147:D29: el 2.º update sólo vacía `cost` (pieza ↔ peso sin costo nuevo) en la MISMA transacción, tras el cerco; nunca `active`.
+  'src/services/dashboard/product.dashboard.service.ts': { create: 1, update: 2, updateMany: 2 },
   'src/services/dashboard/productInventory.service.ts': { update: 1 },
   'src/services/dashboard/productInventoryIntegration.service.ts': { update: 1 },
   // na1d52b5 (17-nov): el 6.º update es el alta por piezas en UNA transacción (`altaPorPiezasEnUnSoloPaso`): marca «por piezas» el
