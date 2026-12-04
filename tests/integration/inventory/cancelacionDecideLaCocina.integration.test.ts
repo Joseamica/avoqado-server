@@ -8,10 +8,14 @@
 import { BatchStatus, FeatureCategory, Prisma, RawMaterialMovementType, Unit, UnitType } from '@prisma/client'
 
 import prisma from '@/utils/prismaClient'
+import { cancelDeliveryOrder } from '@/services/delivery-channels/core/cancelDeliveryOrder.service'
 import { deductStockFIFOInTx } from '@/services/dashboard/fifoBatch.service'
 import { getCostVarianceReport } from '@/services/dashboard/report.service'
 import { computePeriodCogsCents } from '@/services/fiscal/cogs.service'
 import { reverseSalePosting } from '@/services/inventory/reverseSalePosting.service'
+import { bumpKdsOrder, recallKdsOrder, updateKdsOrderStatus } from '@/services/mobile/kds.mobile.service'
+
+import { aTiempo, esperarBloqueado } from '../../__helpers__/candadosDePostgres'
 
 jest.setTimeout(60_000)
 
@@ -23,6 +27,7 @@ const PREPARADO = 'PREPARADO_ANTES_DE_CANCELAR'
 describe('pedido de reparto cancelado: decide la pantalla de cocina (hz:a66e7173:D1, 2b)', () => {
   const orgIds: string[] = []
   const venueIds: string[] = []
+  const staffIds: string[] = []
 
   async function negocio() {
     const s = sufijo()
@@ -138,6 +143,7 @@ describe('pedido de reparto cancelado: decide la pantalla de cocina (hz:a66e7173
       await prisma.order.deleteMany({ where: { venueId: { in: venueIds } } })
       await prisma.venue.deleteMany({ where: { id: { in: venueIds } } })
     }
+    if (staffIds.length > 0) await prisma.staff.deleteMany({ where: { id: { in: staffIds } } })
     if (orgIds.length > 0) await prisma.organization.deleteMany({ where: { id: { in: orgIds } } })
     await prisma.$disconnect()
   })
@@ -198,6 +204,155 @@ describe('pedido de reparto cancelado: decide la pantalla de cocina (hz:a66e7173
       // Sólo los 2 kg preparados, a $10: $20.00 = 2,000 centavos. Lo devuelto (3 kg) no cuenta.
       expect(await computePeriodCogsCents(venueId, desde, hasta)).toBe(2000)
       expect((await getCostVarianceReport(venueId, desde, hasta)).costs.actual).toBe(20)
+    })
+  })
+
+  describe('PR B · la cancelación decide con la comanda bajo candado', () => {
+    /** Un pedido de Uber cuya venta ya descontó 2 kg, con su comanda en `estado` (o sin comanda). */
+    async function pedidoDeUber(estado: 'NEW' | 'PREPARING' | 'READY' | 'COMPLETED' | null, version: 0 | 1 = 0) {
+      const venueId = await negocio()
+      const mp = await insumoConLote(venueId, 10)
+      const ext = `uber-${sufijo()}`
+      const p = await pedidoDescontado(venueId, mp, 2, `UBER_EATS:${ext}`)
+      let kdsId: string | null = null
+      if (estado) {
+        const k = await prisma.kdsOrder.create({
+          data: {
+            venueId,
+            orderId: p.orderId,
+            orderNumber: `K-${sufijo()}`,
+            orderType: 'DELIVERY',
+            status: estado,
+            preparationVersion: version,
+            items: {
+              create: [
+                version === 1
+                  ? {
+                      productName: 'Taco',
+                      quantity: 2,
+                      preparation: { HELD: 0, PENDING: 1, PREPARING: 0, READY: 1, DELIVERED: 0, CANCELLED: 0 },
+                    }
+                  : { productName: 'Taco', quantity: 2 },
+              ],
+            },
+          },
+        })
+        kdsId = k.id
+      }
+      return { venueId, mp, ext, kdsId, ...p }
+    }
+
+    const cancelar = (ext: string) => cancelDeliveryOrder(ext, 'UBER_EATS' as never, 'cancelado por Uber')
+    const decision = (venueId: string, orderId: string) =>
+      prisma.inventoryPosting.findFirst({ where: { venueId, sourceId: orderId, effectKind: 'CANCELLATION' } })
+
+    it('(1) comanda en Nuevo: regresa como hoy', async () => {
+      const p = await pedidoDeUber('NEW')
+      expect((await cancelar(p.ext)).outcome).toBe('CANCELLED')
+      expect(await saldo(p.mp)).toBe('10')
+      expect((await decision(p.venueId, p.orderId))?.status).toBe('APPLIED')
+      expect(await prisma.kdsOrder.count({ where: { orderId: p.orderId } })).toBe(0)
+    })
+
+    it('🔴 (2) comanda en Preparando: no regresa, ni con el aviso repetido; bitácora y costo de ventas la cuentan', async () => {
+      const p = await pedidoDeUber('PREPARING')
+      expect((await cancelar(p.ext)).outcome).toBe('CANCELLED')
+      expect((await cancelar(p.ext)).outcome).toBe('ALREADY_CANCELLED')
+      expect(await saldo(p.mp)).toBe('8')
+      const d = await decision(p.venueId, p.orderId)
+      expect(d).toMatchObject({ status: 'SKIPPED', skipReason: PREPARADO })
+      expect(JSON.stringify(d?.payloadSnapshot)).toContain('PREPARING')
+      expect(await prisma.kdsOrder.count({ where: { orderId: p.orderId } })).toBe(0)
+      const bitacora = await prisma.activityLog.findMany({ where: { venueId: p.venueId, action: 'DELIVERY_CANCELLED_ALREADY_PREPARED' } })
+      expect(bitacora).toHaveLength(1)
+      expect(bitacora[0].entityId).toBe(p.orderId)
+      const { desde, hasta } = hoy()
+      expect(await computePeriodCogsCents(p.venueId, desde, hasta)).toBe(2000)
+    })
+
+    it('🔴 (3) Preparando, «Terminar» y luego «Deshacer»: no regresa (pasó por Preparando)', async () => {
+      const p = await pedidoDeUber('NEW')
+      await updateKdsOrderStatus(p.venueId, p.kdsId!, 'PREPARING')
+      await bumpKdsOrder(p.venueId, p.kdsId!)
+      await recallKdsOrder(p.venueId, p.kdsId!)
+      await cancelar(p.ext)
+      expect(await saldo(p.mp)).toBe('8')
+      expect((await decision(p.venueId, p.orderId))?.status).toBe('SKIPPED')
+    })
+
+    it('(3b) «Listo» por error y «Deshacer» sin pasar por Preparando: regresa como hoy (Codex r9 #1)', async () => {
+      const p = await pedidoDeUber('NEW')
+      await bumpKdsOrder(p.venueId, p.kdsId!)
+      await recallKdsOrder(p.venueId, p.kdsId!)
+      await cancelar(p.ext)
+      expect(await saldo(p.mp)).toBe('10')
+      expect((await decision(p.venueId, p.orderId))?.status).toBe('APPLIED')
+    })
+
+    it('🔴 (4) comanda en Listo (`PUT …/status` READY): no regresa', async () => {
+      const p = await pedidoDeUber('NEW')
+      await updateKdsOrderStatus(p.venueId, p.kdsId!, 'READY')
+      await cancelar(p.ext)
+      expect(await saldo(p.mp)).toBe('8')
+    })
+
+    it('(4b) empezado con el vale de venta sin terminar: no deja decisión y el vale se cierra como hoy (Codex r9 #2)', async () => {
+      const p = await pedidoDeUber('PREPARING')
+      await prisma.inventoryPosting.update({ where: { id: p.ventaId }, data: { status: 'PENDING' } })
+      await cancelar(p.ext)
+      expect(await decision(p.venueId, p.orderId)).toBeNull()
+      expect((await prisma.inventoryPosting.findUniqueOrThrow({ where: { id: p.ventaId } })).skipReason).toBe('ORDER_CANCELLED')
+    })
+
+    it('la bitácora de la decisión lleva a quien canceló desde la cocina (Codex r9 #3)', async () => {
+      const p = await pedidoDeUber('PREPARING')
+      const staff = await prisma.staff.create({ data: { firstName: 'Cocina', lastName: 'Dosb', email: `cocina-${sufijo()}@avoqado.test` } })
+      staffIds.push(staff.id)
+      await cancelDeliveryOrder(p.ext, 'UBER_EATS' as never, 'el negocio no pudo prepararlo', staff.id)
+      const fila = await prisma.activityLog.findFirstOrThrow({
+        where: { venueId: p.venueId, action: 'DELIVERY_CANCELLED_ALREADY_PREPARED' },
+      })
+      expect(fila.staffId).toBe(staff.id)
+    })
+
+    it('🔴 (5) comanda por producto con un producto Listo (aunque la comanda diga Nuevo): no regresa', async () => {
+      const p = await pedidoDeUber('NEW', 1)
+      await cancelar(p.ext)
+      expect(await saldo(p.mp)).toBe('8')
+      expect((await decision(p.venueId, p.orderId))?.status).toBe('SKIPPED')
+    })
+
+    it('🔴 (6) la cocina avanza la comanda mientras la cancelación espera su fila: decide con lo guardado', async () => {
+      const p = await pedidoDeUber('NEW')
+      let soltar: () => void = () => undefined
+      const puedeTerminar = new Promise<void>(r => (soltar = r))
+      let avisar: (pid: number) => void = () => undefined
+      const pidCocina = new Promise<number>(r => (avisar = r))
+      const cocina = prisma.$transaction(
+        async tx => {
+          await tx.$queryRaw`SELECT id FROM "KdsOrder" WHERE id = ${p.kdsId} FOR UPDATE`
+          await tx.kdsOrder.update({ where: { id: p.kdsId! }, data: { status: 'PREPARING', startedAt: new Date() } })
+          const [{ pid }] = await tx.$queryRaw<Array<{ pid: number }>>`SELECT pg_backend_pid() AS pid`
+          avisar(Number(pid))
+          await puedeTerminar
+        },
+        { timeout: 30_000 },
+      )
+      const pid = await aTiempo(pidCocina, 10_000, 'la cocina no tomó su fila')
+      const cancelacion = cancelar(p.ext)
+      expect(await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: /KdsOrder/ })).not.toBeNull()
+      soltar()
+      await cocina
+      expect((await aTiempo(cancelacion, 20_000, 'la cancelación no terminó')).outcome).toBe('CANCELLED')
+      expect(await saldo(p.mp)).toBe('8')
+      expect((await decision(p.venueId, p.orderId))?.status).toBe('SKIPPED')
+    })
+
+    it('(7) sin pantalla de cocina: regresa como hoy', async () => {
+      const p = await pedidoDeUber(null)
+      await cancelar(p.ext)
+      expect(await saldo(p.mp)).toBe('10')
+      expect(await prisma.activityLog.count({ where: { venueId: p.venueId, action: 'DELIVERY_CANCELLED_ALREADY_PREPARED' } })).toBe(0)
     })
   })
 })
