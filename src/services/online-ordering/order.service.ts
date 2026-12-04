@@ -52,7 +52,7 @@ import {
   type PedidoGuardadoRequest,
 } from './alLlegar/guardado.service'
 import { guardadoVivoWhere } from './alLlegar/vivo'
-import { MAX_GERENTES_AVISADOS, ROLES_QUE_RECIBEN_EL_AVISO } from '@/services/shared/cuentaCancelada'
+import { CUENTA_SALDADA, MAX_GERENTES_AVISADOS, ROLES_QUE_RECIBEN_EL_AVISO } from '@/services/shared/cuentaCancelada'
 import { generateOrderNumber } from './orderNumber'
 import { getAcceptingStatus } from './presence.service'
 import { buildVenueContact, getSettings, type VenueContact } from './settings.service'
@@ -374,7 +374,8 @@ export async function loDecididoOEste<T>(leer: (tx: Prisma.TransactionClient) =>
 
 /**
  * Folio corto que no choque (dentro del candado de admisión) con otra cuenta ABIERTA del mismo negocio, con un folio «Por entregar»
- * (pagado y sin entregar, también el cerrado en $0: lo dice su pedido en línea, no la cuenta) ni con un pedido guardado vivo (§3.3).
+ * (pagado y sin entregar, también el cerrado en $0: lo dice su pedido en línea, no la cuenta), con uno de «Nadie» ya cobrado que aún
+ * espera pasar a «Por entregar», ni con un pedido guardado vivo (§3.3).
  */
 export async function pickOrderNumber(tx: Prisma.TransactionClient, venueId: string, now: Date = new Date()): Promise<string> {
   for (let attempt = 0; attempt < 8; attempt++) {
@@ -385,7 +386,15 @@ export async function pickOrderNumber(tx: Prisma.TransactionClient, venueId: str
         select: { id: true },
       })) ??
       (await tx.onlineOrder.findFirst({
-        where: { venueId, status: { in: [OnlineOrderStatus.ACCEPTED, OnlineOrderStatus.READY] }, order: { orderNumber: candidate } },
+        where: {
+          venueId,
+          order: { orderNumber: candidate },
+          OR: [
+            { status: { in: [OnlineOrderStatus.ACCEPTED, OnlineOrderStatus.READY] } },
+            // Codex C1: el folio de «Nadie» ya cobrado que la pasada aún no mueve a «Por entregar» (el criterio de `syncPaidFolios`).
+            { requiresAcceptance: false, status: OnlineOrderStatus.PENDING_ACCEPTANCE, order: CUENTA_SALDADA },
+          ],
+        },
         select: { id: true },
       })) ??
       (await tx.onlineOrderGuardado.findFirst({ where: { ...guardadoVivoWhere(venueId, now), folio: candidate }, select: { id: true } }))
@@ -1036,7 +1045,7 @@ export async function createOnlineOrder(input: CreateOnlineOrderInput, opts: Cre
           }
           if (!requiresAcceptance) await admitFolio(tx, input.venueId, now)
 
-          orderNumber = await pickOrderNumber(tx, input.venueId)
+          orderNumber = await pickOrderNumber(tx, input.venueId, now)
           // R52 (Codex f1 r5): el plazo se calculó con la hora de la petición (R23) y no se estira. Justo antes de escribir, con el reloj
           // de ESTE momento, el folio tiene que nacer vigente y con la tienda abierta (la misma regla de apertura); si cotizar y esperar
           // los candados cruzó el cierre (pidió 20:59:59, se escribe 21:00:05), la misma respuesta que fuera de horario, guardada igual.

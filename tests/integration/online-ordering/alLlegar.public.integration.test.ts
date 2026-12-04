@@ -444,7 +444,7 @@ describe('pedir sin caja prendida · tarea 3: POST /orders con modalidad y GET /
     expect(otra.body).toEqual(r.body)
   })
 
-  it('folio que choca con una cuenta abierta, un folio «Por entregar» cerrado en $0 y un guardado vivo: se elige otro (pickOrderNumber también)', async () => {
+  it('folio que choca con una cuenta abierta, un folio «Por entregar» cerrado en $0, uno cobrado que aún no pasa a «Por entregar» y un guardado vivo: se elige otro (pickOrderNumber también)', async () => {
     const folio = (n: string) => `W${n}`
     const sufijo = () =>
       randomUUID()
@@ -452,7 +452,7 @@ describe('pedir sin caja prendida · tarea 3: POST /orders con modalidad y GET /
         .toUpperCase()
         .slice(0, 4)
         .padEnd(4, 'Z')
-    const [abierta, porEntregar, vivo, libre, otroLibre] = [1, 2, 3, 4, 5].map(() => folio(sufijo()))
+    const [abierta, porEntregar, vivo, libre, otroLibre, cobrado] = [1, 2, 3, 4, 5, 6].map(() => folio(sufijo()))
     const cuenta = (orderNumber: string, cerrada: boolean) =>
       prisma.order.create({
         data: {
@@ -486,6 +486,19 @@ describe('pedir sin caja prendida · tarea 3: POST /orders con modalidad y GET /
         requiresAcceptance: false,
       },
     })
+    // Codex C1: la caja lo cobró (la cuenta quedó pagada) y la pasada todavía no lo mueve a «Por entregar»: su folio sigue vivo.
+    const pagada = await cuenta(cobrado, true)
+    await prisma.onlineOrder.create({
+      data: {
+        orderId: pagada.id,
+        venueId: venueId!,
+        status: 'PENDING_ACCEPTANCE',
+        paymentMode: 'PAY_AT_PICKUP',
+        trackingToken: `${randomUUID()}${randomUUID()}`.replace(/-/g, '').slice(0, 40),
+        acceptDeadlineAt: new Date(Date.now() + 30 * 60_000),
+        requiresAcceptance: false,
+      },
+    })
     const clienta = siguienteClienta()
     const vista = (await info()).alLlegar
     jest.mocked(generateOrderNumber).mockReturnValueOnce(vivo)
@@ -502,7 +515,12 @@ describe('pedir sin caja prendida · tarea 3: POST /orders con modalidad y GET /
     expect(segundo.status).toBe(201)
     expect(segundo.body.data.orderNumber).toBe(libre)
 
-    jest.mocked(generateOrderNumber).mockReturnValueOnce(vivo).mockReturnValueOnce(porEntregar).mockReturnValueOnce(otroLibre)
+    jest
+      .mocked(generateOrderNumber)
+      .mockReturnValueOnce(vivo)
+      .mockReturnValueOnce(porEntregar)
+      .mockReturnValueOnce(cobrado)
+      .mockReturnValueOnce(otroLibre)
     expect(await prisma.$transaction(tx => pickOrderNumber(tx, venueId!))).toBe(otroLibre)
   })
 

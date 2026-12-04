@@ -320,6 +320,10 @@ describe('pedido guardado: la rama «al llegar» de createOnlineOrder', () => {
     expect(res).not.toHaveProperty('guardado')
     expect((prismaMock.onlineOrder.create.mock.calls[0][0] as any).data.requestHash).toBe(huellaDeHoy(vieja))
     expect(prismaMock.onlineOrderGuardado.create).not.toHaveBeenCalled()
+    // M7: el folio de la cuenta evita los guardados vivos con la hora de la petición, no con la del servidor al escribir.
+    expect(prismaMock.onlineOrderGuardado.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ valeHasta: { gt: MEDIODIA } }) }),
+    )
   })
 
   it.each([
@@ -493,9 +497,23 @@ describe('pickOrderNumber evita también los folios «Por entregar» (incluso ce
         where: { venueId: 'v1', orderNumber: 'WAAA1', status: { in: ['PENDING', 'CONFIRMED', 'PREPARING', 'READY'] } },
       }),
     )
-    // «Por entregar» por el estado del pedido en línea, no por el de la cuenta (la de $0 ya está cerrada)
+    // «Por entregar» por el estado del pedido en línea, no por el de la cuenta (la de $0 ya está cerrada); Codex C1: también el folio de
+    // «Nadie» ya cobrado que la pasada aún no mueve a «Por entregar» (el criterio de `syncPaidFolios`).
     expect(prismaMock.onlineOrder.findFirst).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { venueId: 'v1', status: { in: ['ACCEPTED', 'READY'] }, order: { orderNumber: 'WAAA1' } } }),
+      expect.objectContaining({
+        where: {
+          venueId: 'v1',
+          order: { orderNumber: 'WAAA1' },
+          OR: [
+            { status: { in: ['ACCEPTED', 'READY'] } },
+            {
+              requiresAcceptance: false,
+              status: 'PENDING_ACCEPTANCE',
+              order: { paymentStatus: { in: expect.any(Array) }, status: { notIn: ['CANCELLED', 'DELETED'] } },
+            },
+          ],
+        },
+      }),
     )
     expect(prismaMock.onlineOrderGuardado.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({ where: { venueId: 'v1', status: 'GUARDADO', valeHasta: { gt: NOCHE }, folio: 'WAAA1' } }),
