@@ -4,6 +4,7 @@
  * de la fase 3 de «Permisos como Square» (hz:e255fb63:D3), que no puede cargar Prisma antes de elegir la base. Una sola regla.
  */
 import { StaffRole, type Prisma } from '@prisma/client'
+import { quitarDeLista } from '../../lib/permisosDelRol'
 
 /**
  * Feature access configuration from white-label module config
@@ -221,15 +222,35 @@ export function accesoPorFuncion(
 /**
  * CENTRALIZED PERMISSION FILTERING FOR WHITE-LABEL: con marca blanca (y fuera de SUPERADMIN) se quita cada permiso cuya función
  * no está encendida o no es para el puesto. Un permiso que no está en `PERMISSION_TO_FEATURE_MAP` se conserva (de sistema).
+ *
+ * Un comodín de TODOS los recursos (`*:*` «Todos los permisos», `*:acción`) se abre en lo conocido menos lo quitado
+ * (`quitarDeLista`), así no se salta la marca blanca (hz:1d10e3f9:D5). `recurso:*` pasa entero como siempre: es la forma de
+ * fábrica de OWNER, ADMIN y MANAGER, y abrirlo cambiaría el acceso de esos puestos en toda sucursal con marca blanca.
  */
 export function filtrarPorMarcaBlanca(permisos: string[], role: StaffRole, marca: MarcaBlancaDelPuesto): string[] {
   if (!marca.whiteLabelEnabled || role === StaffRole.SUPERADMIN) return permisos
-  return permisos.filter(permission => {
-    const featureCode = PERMISSION_TO_FEATURE_MAP[permission]
-    if (!featureCode) return true
-    return marca.featureAccess[featureCode]?.allowed === true
-  })
+  const permitido = (p: string) => {
+    const featureCode = PERMISSION_TO_FEATURE_MAP[p]
+    return !featureCode || marca.featureAccess[featureCode]?.allowed === true
+  }
+  const deTodos = permisos.filter(p => p.startsWith('*:'))
+  const sueltos = permisos.filter(p => !p.startsWith('*:') && permitido(p))
+  if (deTodos.length === 0) return sueltos
+  const quitados = Object.keys(PERMISSION_TO_FEATURE_MAP).filter(p => !permitido(p))
+  const llave = `${deTodos.join(',')}|${quitados.join(',')}`
+  let abiertos = comodinesAbiertos.get(llave)
+  if (!abiertos) {
+    const s = new Set(deTodos)
+    quitarDeLista(s, quitados)
+    abiertos = [...s]
+    // ponytail: ~5 ms por apertura en el peor caso; se recuerda por (comodines, quitados), que son pocas combinaciones.
+    if (comodinesAbiertos.size >= 200) comodinesAbiertos.clear()
+    comodinesAbiertos.set(llave, abiertos)
+  }
+  return [...new Set([...sueltos, ...abiertos])]
 }
+
+const comodinesAbiertos = new Map<string, string[]>()
 
 /**
  * El módulo de marca blanca de cada sucursal, por lotes (3 consultas acotadas). `db` puede ser el cliente o una transacción.
