@@ -215,7 +215,48 @@ describe('GET de «Roles y permisos» — lo que el editor necesita saber', () =
   }
   const de = (r: Awaited<ReturnType<typeof todos>>, role: StaffRole) => r.find(x => x.role === role)!
 
-  beforeEach(() => prismaMock.venueRolePermission.findMany.mockResolvedValue([] as any))
+  // Sin marca blanca por default; los casos de marca blanca la ponen.
+  const conMarcaBlanca = (config: unknown | null) => {
+    prismaMock.venue.findMany.mockResolvedValue([{ id: VENUE_ID, organizationId: 'org-1' }] as any)
+    prismaMock.venueModule.findMany.mockResolvedValue((config ? [{ venueId: VENUE_ID, enabled: true, config }] : []) as any)
+    prismaMock.organizationModule.findMany.mockResolvedValue([] as any)
+  }
+  beforeEach(() => {
+    prismaMock.venueRolePermission.findMany.mockResolvedValue([] as any)
+    conMarcaBlanca(null)
+  })
+
+  // Codex f3-código r1 #4: el editor avisa qué casillas la marca blanca de la sucursal deja sin efecto para cada puesto.
+  describe('quitaLaMarcaBlanca', () => {
+    const SOLO_PEDIDOS = {
+      enabledFeatures: [{ code: 'AVOQADO_ORDERS', source: 'avoqado', access: { allowedRoles: ['MANAGER'], dataScope: 'venue' } }],
+    }
+
+    it('sin marca blanca no viene (ningún puesto)', async () => {
+      marca(true)
+      for (const r of await todos()) expect(r).not.toHaveProperty('quitaLaMarcaBlanca')
+    })
+
+    it('con marca blanca trae, por puesto, los permisos conocidos que el filtro quita (nunca a SUPERADMIN)', async () => {
+      marca(true)
+      conMarcaBlanca(SOLO_PEDIDOS)
+      const r = await todos()
+      const gerente = (de(r, StaffRole.MANAGER) as any).quitaLaMarcaBlanca as string[]
+      expect(gerente).toContain('inventory:read') // Inventario no viene en la configuración
+      expect(gerente).not.toContain('orders:read') // Pedidos sí, para MANAGER
+      expect((de(r, StaffRole.WAITER) as any).quitaLaMarcaBlanca).toContain('orders:read') // Pedidos no es para WAITER
+      expect(de(r, StaffRole.SUPERADMIN)).not.toHaveProperty('quitaLaMarcaBlanca')
+      expect(gerente).toEqual([...gerente].sort())
+    })
+
+    it('la ruta individual también lo trae', async () => {
+      marca(true)
+      conMarcaBlanca(SOLO_PEDIDOS)
+      prismaMock.venueRolePermission.findUnique.mockResolvedValue({ ...filaExacta(['orders:read']), role: StaffRole.WAITER } as any)
+      const r: any = await getRolePermissionsParaElEditor(VENUE_ID, StaffRole.WAITER)
+      expect(r.quitaLaMarcaBlanca).toContain('orders:read')
+    })
+  })
 
   it('admiteCambios sigue la escritura abierta (y nunca en SUPERADMIN)', async () => {
     marca(true)

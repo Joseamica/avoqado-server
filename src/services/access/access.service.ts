@@ -17,14 +17,7 @@ import { resolveStaffVenuePermissions } from '@/lib/resolveEffectivePermissions'
 import { SELECT_FILA_DE_ROL, esListaExacta } from '@/lib/permisosDelRol'
 import logger from '@/config/logger'
 import { getFeatureMetadataForVenue, FeatureMetadata } from '@/services/access/feature-metadata.service'
-import {
-  accesoPorFuncion,
-  filtrarPorMarcaBlanca,
-  leerMarcaBlancaDeSucursales,
-  moduloDeMarcaBlanca,
-  quitaLaMarcaBlanca,
-  type FeatureAccessResult,
-} from './marcaBlanca'
+import { accesoPorFuncion, filtrarPorMarcaBlanca, moduloDeMarcaBlanca, type FeatureAccessResult } from './marcaBlanca'
 
 // La regla de marca blanca vive en `marcaBlanca.ts` (pura); se re-exporta para quien ya la importaba de aquí.
 export { PERMISSION_TO_FEATURE_MAP } from './marcaBlanca'
@@ -334,19 +327,6 @@ export async function getUserAccess(
   })
 
   return access
-}
-
-/**
- * Los permisos conocidos que la marca blanca de la sucursal le quita a un puesto (vacío si la sucursal no tiene marca blanca).
- * Lo lee el editor de «Roles y permisos» (hz:e255fb63:D3): al apagar «Todos los permisos», esos dejan de aplicar.
- */
-export async function quitaLaMarcaBlancaPorPuesto(
-  venueId: string,
-  roles: readonly StaffRole[],
-  db: Pick<Prisma.TransactionClient, 'venue' | 'venueModule' | 'organizationModule'> = prisma,
-): Promise<Map<StaffRole, string[]>> {
-  const modulo = (await leerMarcaBlancaDeSucursales(db, [venueId])).get(venueId) ?? null
-  return new Map(roles.map(role => [role, quitaLaMarcaBlanca(role, accesoPorFuncion(modulo, role))]))
 }
 
 /**
