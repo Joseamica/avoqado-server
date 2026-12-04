@@ -118,3 +118,40 @@ describe('abrirComodines', () => {
     expect(expandWildcards(['*:refund'])).toEqual(['*:refund'])
   })
 })
+
+// Codex f3-código r1 #2: la foto mide también al CHATBOT con el filtro real de marca blanca de la sucursal.
+describe('diferenciasPorLector · chatbot con la marca blanca de la sucursal', () => {
+  const SIN_MARCA = { whiteLabelEnabled: false, featureAccess: {} }
+  // Pedidos permitido, Inventario no (no viene en la configuración): el filtro quita `inventory:read`.
+  const INVENTARIO_RESTRINGIDO = { whiteLabelEnabled: true, featureAccess: { AVOQADO_ORDERS: { allowed: true } } }
+
+  it('sin datos de marca blanca no mide al chatbot (foto vieja)', () => {
+    const fila = heredada([])
+    expect(diferenciasPorLector(StaffRole.MANAGER, fila, catalogoDeHoy(StaffRole.MANAGER, fila)).map(d => d.lector)).not.toContain(
+      'chatbot',
+    )
+  })
+
+  it('🔴 marca blanca con Inventario restringido: hoy el chatbot recupera inventory:read por «Crear pedidos»; convertida, ya no', () => {
+    const fila = heredada([])
+    const chatbot = diferenciasPorLector(StaffRole.MANAGER, fila, catalogoDeHoy(StaffRole.MANAGER, fila), INVENTARIO_RESTRINGIDO).find(
+      d => d.lector === 'chatbot',
+    )
+    expect(chatbot?.pierde).toContain('inventory:read')
+    expect(chatbot?.gana).toEqual([])
+  })
+
+  it('sin marca blanca el chatbot cambia igual que la regla general: sólo las dos casillas del catálogo', () => {
+    const fila = heredada(['orders:create'], ['payments:refund'])
+    const difs = diferenciasPorLector(StaffRole.MANAGER, fila, NIEGA, SIN_MARCA)
+    const chatbot = difs.find(d => d.lector === 'chatbot')
+    expect(chatbot?.gana ?? []).toEqual([])
+    expect((chatbot?.pierde ?? []).filter(p => !CATALOGO.includes(p))).toEqual([])
+  })
+
+  it('SUPERADMIN: el chatbot lo deja pasar antes y después (no cambia)', () => {
+    const fila = heredada(['*:*'])
+    const difs = diferenciasPorLector(StaffRole.SUPERADMIN, fila, catalogoDeHoy(StaffRole.SUPERADMIN, fila), INVENTARIO_RESTRINGIDO)
+    expect(difs.find(d => d.lector === 'chatbot')).toBeUndefined()
+  })
+})

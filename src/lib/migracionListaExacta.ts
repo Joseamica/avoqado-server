@@ -1,9 +1,11 @@
 import { StaffRole } from '@prisma/client'
-import { permissionListGrants } from './permissions'
+import { evaluatePermissionList, permissionListGrants } from './permissions'
+import { filtrarPorMarcaBlanca, type MarcaBlancaDelPuesto } from '../services/access/marcaBlanca'
 import {
   SIN_PERMISOS,
   efectivosDeFila,
   efectivosDeFilaParaLaSesionDelPanel,
+  esListaExacta,
   filaComoListaExacta,
   filaConcede,
   filaConcedeElCatalogoDeSucursal,
@@ -49,10 +51,21 @@ export function listaDeMigracion(role: StaffRole, fila: FilaDeRol, catalogo: Cat
   return [...lista]
 }
 
-export type Lector = 'general' | 'sesionDelPanel' | 'pin' | 'catalogoDeSucursal' | 'tpv'
+export type Lector = 'general' | 'sesionDelPanel' | 'pin' | 'catalogoDeSucursal' | 'tpv' | 'chatbot'
+
+/**
+ * El chatbot, como lo evalúa hoy (`conversation-orchestrator` y `action-engine`): sobre la lista de `getUserAccess` ya filtrada por
+ * la marca blanca de la sucursal; una fila exacta con `permissionListGrants`, lo demás con `evaluatePermissionList` (que vuelve a
+ * sumar dependencias); SUPERADMIN pasa siempre. Miembro sin Conjunto, como la ruta del catálogo.
+ */
+function lectorDelChatbot(role: StaffRole, fila: FilaDeRol, marca: MarcaBlancaDelPuesto): (p: string) => boolean {
+  if (role === StaffRole.SUPERADMIN) return () => true
+  const lista = filtrarPorMarcaBlanca(efectivosDeFila(role, fila), role, marca)
+  return esListaExacta(fila) ? p => permissionListGrants(lista, p) : p => evaluatePermissionList(lista, p)
+}
 
 /** Qué concede cada lector a una fila, permiso por permiso (la TPV compara nombres exactos). */
-function lectores(role: StaffRole, fila: FilaDeRol): Record<Lector, (p: string) => boolean> {
+function lectores(role: StaffRole, fila: FilaDeRol, marca?: MarcaBlancaDelPuesto): Partial<Record<Lector, (p: string) => boolean>> {
   const sesion = efectivosDeFilaParaLaSesionDelPanel(role, fila)
   const tpv = new Set(listaDeLaTpv(role, fila)) // la MISMA función que la ruta de la TPV
   return {
@@ -63,24 +76,29 @@ function lectores(role: StaffRole, fila: FilaDeRol): Record<Lector, (p: string) 
     catalogoDeSucursal: p =>
       (Object.values(CASILLAS_DEL_CATALOGO) as string[]).includes(p) && filaConcedeElCatalogoDeSucursal(role, fila, p),
     tpv: p => tpv.has(p),
+    // Sin la marca blanca de la sucursal no se puede medir (Codex f3-código r1 #2): la foto vieja no lo trae.
+    ...(marca ? { chatbot: lectorDelChatbot(role, fila, marca) } : {}),
   }
 }
 
 /**
  * Para cada lector, qué permisos conocidos gana o pierde la fila al convertirse con `listaDeMigracion`. Sólo devuelve los
- * lectores con diferencias.
+ * lectores con diferencias. Con `marca` (la marca blanca REAL de la sucursal para ese puesto) también mide al chatbot.
  */
 export function diferenciasPorLector(
   role: StaffRole,
   fila: FilaDeRol,
   catalogo: CatalogoDeHoy,
+  marca?: MarcaBlancaDelPuesto,
 ): { lector: Lector; gana: string[]; pierde: string[] }[] {
-  const hoy = lectores(role, fila)
-  const despues = lectores(role, filaComoListaExacta(fila, listaDeMigracion(role, fila, catalogo)))
+  const hoy = lectores(role, fila, marca)
+  const despues = lectores(role, filaComoListaExacta(fila, listaDeMigracion(role, fila, catalogo)), marca)
   const universo = permisosConocidos()
   return (Object.keys(hoy) as Lector[]).flatMap(lector => {
-    const gana = universo.filter(p => !hoy[lector](p) && despues[lector](p))
-    const pierde = universo.filter(p => hoy[lector](p) && !despues[lector](p))
+    const antes = hoy[lector]!
+    const luego = despues[lector]!
+    const gana = universo.filter(p => !antes(p) && luego(p))
+    const pierde = universo.filter(p => antes(p) && !luego(p))
     return gana.length + pierde.length > 0 ? [{ lector, gana, pierde }] : []
   })
 }

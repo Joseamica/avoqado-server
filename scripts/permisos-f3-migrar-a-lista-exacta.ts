@@ -30,11 +30,14 @@ import { correr, elegirBase, exigirHostConfirmado, hostDeLaBase, leerValor, Rech
 import { diferenciasPorLector, listaDeMigracion, type Lector } from '../src/lib/migracionListaExacta'
 import { SELECT_FILA_DE_ROL, filaConcedeElCatalogoDeSucursal, type FilaDeRol } from '../src/lib/permisosDelRol'
 import { permissionListGrants } from '../src/lib/permissions'
+import { accesoPorFuncion, leerMarcaBlancaDeSucursales, type MarcaBlancaDelPuesto } from '../src/services/access/marcaBlanca'
 
 /** La migración de 3a: sin ella en la base, el SERVIDOR que corre no sabe de listas exactas. */
 export const MIGRACION_3A = '20261204153408_platform_settings_listas_exactas_desde'
 const TOPE_FILAS = 5_000
-const LECTORES: Lector[] = ['general', 'sesionDelPanel', 'pin', 'catalogoDeSucursal', 'tpv']
+const LECTORES: Lector[] = ['general', 'sesionDelPanel', 'pin', 'catalogoDeSucursal', 'tpv', 'chatbot']
+/** Una foto tomada antes de medir al chatbot con la marca blanca real (Codex f3-código r1 #2). */
+export const FOTO_SIN_MARCA_BLANCA = 'La foto no trae marca blanca; tómala otra vez.'
 const RECORDATORIO = 'Recuerda: se corre cuando Render ya dice «Live» para 3a y pasaron al menos 10 min (la instancia vieja ya no atiende).'
 
 /** El script se detuvo a propósito sin escribir nada; `detalle` dice por qué (filas, lectores). */
@@ -57,7 +60,8 @@ export interface FilaHeredada {
   updatedAt: string
 }
 type Diferencias = ReturnType<typeof diferenciasPorLector>
-export type FilaRevisada = FilaHeredada & { lista: string[]; diferencias: Diferencias }
+/** `marcaBlanca`: el filtro REAL de su sucursal para su puesto, con lo que se mide al chatbot. Falta en una foto vieja. */
+export type FilaRevisada = FilaHeredada & { lista: string[]; diferencias: Diferencias; marcaBlanca?: MarcaBlancaDelPuesto }
 
 export interface Resumen {
   filas: number
@@ -67,6 +71,8 @@ export interface Resumen {
     { filasQuePierden: number; bajas: number; filasQueGanan: number; altas: number; nombres: Record<string, number> }
   >
   ganan: string[]
+  /** Lo que el operador debe saber antes de aprobar (p. ej. una foto sin marca blanca). */
+  avisos: string[]
 }
 export interface Foto {
   tomadaEn: string
@@ -76,7 +82,10 @@ export interface Foto {
   filas: FilaRevisada[]
 }
 
-type Base = Pick<PrismaClient, 'venueRolePermission' | 'platformSettings' | '$queryRaw' | '$transaction'>
+type Base = Pick<
+  PrismaClient,
+  'venueRolePermission' | 'platformSettings' | 'venue' | 'venueModule' | 'organizationModule' | '$queryRaw' | '$transaction'
+>
 type Tx = Prisma.TransactionClient
 
 const comoFila = (f: FilaHeredada): FilaDeRol => ({
@@ -105,14 +114,17 @@ function listaDe(f: FilaHeredada): string[] {
   return listaDeMigracion(f.role, fila, catalogo).sort()
 }
 
-function revisar(f: FilaHeredada): FilaRevisada {
+function revisar(f: FilaHeredada, marcaBlanca?: MarcaBlancaDelPuesto): FilaRevisada {
   const fila = comoFila(f)
   const catalogo = {
     read: filaConcedeElCatalogoDeSucursal(f.role, fila, 'catalog-venue:read'),
     requestOverride: filaConcedeElCatalogoDeSucursal(f.role, fila, 'catalog-venue:request-override'),
   }
-  return { ...f, lista: listaDe(f), diferencias: diferenciasPorLector(f.role, fila, catalogo) }
+  const r = { ...f, lista: listaDe(f), diferencias: diferenciasPorLector(f.role, fila, catalogo, marcaBlanca) }
+  return marcaBlanca ? { ...r, marcaBlanca } : r
 }
+
+const sinMarcaBlanca = (filas: Array<{ marcaBlanca?: unknown }>) => filas.some(f => f.marcaBlanca == null)
 
 /**
  * Lo que alguna fila GANARÍA: detiene `--aplicar`. Única excepción: la TPV gana los nombres que abre un `*:acción` de la lista
@@ -141,7 +153,13 @@ function resumir(filas: FilaRevisada[]): Resumen {
       for (const p of pierde) r.nombres[`-${p}`] = (r.nombres[`-${p}`] ?? 0) + 1
       for (const p of gana) r.nombres[`+${p}`] = (r.nombres[`+${p}`] ?? 0) + 1
     }
-  return { filas: filas.length, vacias: filas.filter(f => f.lista.length === 0).length, porLector, ganan: gananciasNoPermitidas(filas) }
+  return {
+    filas: filas.length,
+    vacias: filas.filter(f => f.lista.length === 0).length,
+    porLector,
+    ganan: gananciasNoPermitidas(filas),
+    avisos: sinMarcaBlanca(filas) ? [FOTO_SIN_MARCA_BLANCA] : [],
+  }
 }
 
 async function leerHeredadas(db: Pick<Tx, 'venueRolePermission'>): Promise<FilaHeredada[]> {
@@ -177,26 +195,55 @@ export async function revisarMigracion3a(db: Pick<PrismaClient, '$queryRaw'>): P
     throw new Detenido(`Esta base no corre la migración de 3a (${MIGRACION_3A}): publica 3a, espera «Live» y 10 min, y vuelve a correrlo.`)
 }
 
-/** Foto de sólo lectura: cada heredada con su lista, sus diferencias por lector, un resumen y la huella. */
-export async function tomarFoto(db: Pick<Base, 'venueRolePermission'>, host: string): Promise<Foto> {
-  const filas = (await leerHeredadas(db)).map(revisar)
+/**
+ * Foto de sólo lectura: cada heredada con su lista, la marca blanca de su sucursal para su puesto (la misma regla que
+ * `getUserAccess`), sus diferencias por lector (también el chatbot), un resumen y la huella.
+ */
+export async function tomarFoto(
+  db: Pick<Base, 'venueRolePermission' | 'venue' | 'venueModule' | 'organizationModule'>,
+  host: string,
+): Promise<Foto> {
+  const heredadas = await leerHeredadas(db)
+  const modulos = await leerMarcaBlancaDeSucursales(
+    db,
+    heredadas.map(f => f.venueId),
+  )
+  const filas = heredadas.map(f => {
+    const { whiteLabelEnabled, featureAccess } = accesoPorFuncion(modulos.get(f.venueId) ?? null, f.role)
+    const permitidas = Object.fromEntries(Object.entries(featureAccess).map(([code, a]) => [code, { allowed: a.allowed }]))
+    return revisar(f, { whiteLabelEnabled, featureAccess: permitidas })
+  })
   return { tomadaEn: new Date().toISOString(), host, huella: huella(filas), resumen: resumir(filas), filas }
 }
 
-/** `--desde-foto`: lo mismo que la foto calcula, sobre filas ya guardadas (acepta `denied`, la forma de la foto del 1-dic). */
+/**
+ * `--desde-foto`: lo mismo que la foto calcula, sobre filas ya guardadas (acepta `denied`, la forma de la foto del 1-dic). Sin la
+ * marca blanca de cada fila no mide al chatbot y lo avisa (`FOTO_SIN_MARCA_BLANCA`).
+ */
 export function medirDesdeFoto(
-  filas: Array<{ id: string; role: string; permissions: string[]; deniedPermissions?: string[]; denied?: string[]; venueId?: string }>,
+  filas: Array<{
+    id: string
+    role: string
+    permissions: string[]
+    deniedPermissions?: string[]
+    denied?: string[]
+    venueId?: string
+    marcaBlanca?: MarcaBlancaDelPuesto
+  }>,
 ): Resumen {
   return resumir(
     filas.map(f =>
-      revisar({
-        id: f.id,
-        venueId: f.venueId ?? '',
-        role: f.role as StaffRole,
-        permissions: f.permissions,
-        deniedPermissions: f.deniedPermissions ?? f.denied ?? [],
-        updatedAt: '',
-      }),
+      revisar(
+        {
+          id: f.id,
+          venueId: f.venueId ?? '',
+          role: f.role as StaffRole,
+          permissions: f.permissions,
+          deniedPermissions: f.deniedPermissions ?? f.denied ?? [],
+          updatedAt: '',
+        },
+        f.marcaBlanca,
+      ),
     ),
   )
 }
@@ -225,8 +272,9 @@ export async function aplicarEnUnPaso(
   foto: Pick<Foto, 'huella' | 'filas'>,
 ): Promise<{ nada?: true; convertidas: number; quedan: number; msConLaTabla: number }> {
   if (huella(foto.filas) !== foto.huella) throw new Detenido('La foto no cuadra con su propia huella (¿se editó a mano?): toma otra.')
+  if (sinMarcaBlanca(foto.filas)) throw new Detenido(FOTO_SIN_MARCA_BLANCA)
   // Lo caro (comparar cada lector) se hace FUERA del candado, sobre la foto: bajo el candado, la huella garantiza que son esas filas.
-  const ganan = gananciasNoPermitidas(foto.filas.map(f => revisar(f)))
+  const ganan = gananciasNoPermitidas(foto.filas.map(f => revisar(f, f.marcaBlanca)))
   if (ganan.length) throw new Detenido('Alguna fila GANARÍA permisos al convertirse: no se convierte nada.', ganan)
 
   let apartadaDesde = 0
@@ -315,6 +363,7 @@ function imprimirResumen(r: Resumen): void {
   for (const [lector, x] of Object.entries(r.porLector))
     console.log(`  ${lector}: pierden ${x.bajas} en ${x.filasQuePierden} filas · ganan ${x.altas} en ${x.filasQueGanan} filas`)
   console.log(r.ganan.length ? `🔴 Ganarían (bloquea --aplicar):\n  ${r.ganan.join('\n  ')}` : 'Nadie gana nada.')
+  for (const a of r.avisos) console.error(`🔴 ${a}`)
 }
 
 async function main(): Promise<void> {

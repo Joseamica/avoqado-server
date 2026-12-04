@@ -5,6 +5,7 @@
 import { Prisma, StaffRole } from '@prisma/client'
 
 import { filaConcede, permisosConocidos, type FilaDeRol } from '@/lib/permisosDelRol'
+import * as migracion from '../../../src/lib/migracionListaExacta'
 import {
   Detenido,
   MIGRACION_3A,
@@ -58,7 +59,16 @@ function textoDe(a: unknown): string {
  * Una base de mentira. `enLaTransaccion` son las filas heredadas que se leen bajo el candado (por omisión, las de la foto).
  * `orden` registra lo que pasó, en orden, para comprobar que el candado va primero.
  */
-function base(opciones: { foto?: FilaBD[]; enLaTransaccion?: FilaBD[]; marca?: Date | null; fallaElCandado?: unknown } = {}) {
+function base(
+  opciones: {
+    foto?: FilaBD[]
+    enLaTransaccion?: FilaBD[]
+    marca?: Date | null
+    fallaElCandado?: unknown
+    /** Marca blanca por sucursal: la config del módulo de la sucursal (o `apagada`). Sin entrada, la sucursal no tiene. */
+    marcaBlanca?: Record<string, { enabled: boolean; config: unknown }>
+  } = {},
+) {
   const orden: string[] = []
   let lectura = 0
   const fuera = opciones.foto ?? FILAS()
@@ -91,6 +101,17 @@ function base(opciones: { foto?: FilaBD[]; enLaTransaccion?: FilaBD[]; marca?: D
     venueRolePermission: { findMany: jest.fn(async () => fuera.map(f => ({ ...f }))), count: jest.fn() },
     platformSettings: { findUnique: jest.fn(async () => ({ listasExactasDesde: opciones.marca ?? null })), upsert: jest.fn() },
     activityLog: { createMany: jest.fn() },
+    venue: {
+      findMany: jest.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
+        where.id.in.map(id => ({ id, organizationId: `org-${id}` })),
+      ),
+    },
+    venueModule: {
+      findMany: jest.fn(async ({ where }: { where: { venueId: { in: string[] } } }) =>
+        where.venueId.in.flatMap(venueId => (opciones.marcaBlanca?.[venueId] ? [{ venueId, ...opciones.marcaBlanca[venueId] }] : [])),
+      ),
+    },
+    organizationModule: { findMany: jest.fn(async () => []) },
   }
   return { db, tx, orden }
 }
@@ -129,7 +150,7 @@ describe('--foto', () => {
   it('cada fila trae lo que pide el plan: columnas, la lista que se escribiría y sus diferencias por lector', async () => {
     const foto = await fotoDe()
     expect(Object.keys(foto.filas[0]).sort()).toEqual(
-      ['deniedPermissions', 'diferencias', 'id', 'lista', 'permissions', 'role', 'updatedAt', 'venueId'].sort(),
+      ['deniedPermissions', 'diferencias', 'id', 'lista', 'marcaBlanca', 'permissions', 'role', 'updatedAt', 'venueId'].sort(),
     )
     expect(foto.filas[0].updatedAt).toBe('2026-12-01T10:00:00.000Z')
   })
@@ -143,6 +164,51 @@ describe('--foto', () => {
     await expect(revisarMigracion3a(conTresA as never)).resolves.toBeUndefined()
     expect(textoDe(conTresA.$queryRaw.mock.calls[0][0])).toMatch(/_prisma_migrations/)
     expect(MIGRACION_3A).toMatch(/listas_exactas_desde$/)
+  })
+})
+
+describe('--foto · marca blanca (Codex f3-código r1 #2)', () => {
+  // v1 con marca blanca: Pedidos permitido a todos los puestos, Inventario no viene (restringido). v2 sin marca blanca.
+  const MARCA = {
+    v1: {
+      enabled: true,
+      config: {
+        enabledFeatures: [
+          { code: 'AVOQADO_ORDERS', source: 'avoqado', access: { allowedRoles: ['MANAGER', 'WAITER'], dataScope: 'venue' } },
+        ],
+      },
+    },
+  }
+
+  it('🔴 guarda por fila la marca blanca REAL de su sucursal y puesto, y mide al chatbot con ella', async () => {
+    const { db } = base({ marcaBlanca: MARCA })
+    const foto = await tomarFoto(db as never, HOST)
+    const c1 = foto.filas.find(f => f.id === 'c1')!
+    expect(c1.marcaBlanca).toEqual({ whiteLabelEnabled: true, featureAccess: { AVOQADO_ORDERS: { allowed: true } } })
+    expect(foto.filas.find(f => f.id === 'c3')!.marcaBlanca).toEqual({ whiteLabelEnabled: false, featureAccess: {} })
+    // El GERENTE de v1 hoy recupera inventory:read en el chatbot por «Crear pedidos»; convertido, no.
+    expect(c1.diferencias.find(d => d.lector === 'chatbot')?.pierde).toContain('inventory:read')
+    expect(foto.resumen.porLector.chatbot.bajas).toBeGreaterThan(0)
+    expect(db.venueModule.findMany).toHaveBeenCalledWith(expect.objectContaining({ take: expect.any(Number) }))
+  })
+
+  it('la sucursal con el módulo apagado no hereda la marca blanca de su organización', async () => {
+    const { db } = base({ marcaBlanca: { v1: { enabled: false, config: MARCA.v1.config } } })
+    db.organizationModule.findMany.mockResolvedValue([{ organizationId: 'org-v1', config: MARCA.v1.config }] as never)
+    const foto = await tomarFoto(db as never, HOST)
+    expect(foto.filas.find(f => f.id === 'c1')!.marcaBlanca?.whiteLabelEnabled).toBe(false)
+  })
+
+  it('🔴 una foto vieja (sin marca blanca): --desde-foto lo dice y --aplicar se niega', async () => {
+    const r = medirDesdeFoto([{ id: 'c1', role: 'MANAGER', permissions: ['menu:read'], denied: [] }])
+    expect(r.avisos.join('\n')).toMatch(/la foto no trae marca blanca; tómala otra vez/i)
+    expect(r.porLector.chatbot).toEqual(expect.objectContaining({ bajas: 0, altas: 0 }))
+
+    const foto = await fotoDe()
+    const vieja = { ...foto, filas: foto.filas.map(({ marcaBlanca: _m, ...f }) => f) }
+    const { db } = base()
+    await expect(aplicarEnUnPaso(db as never, vieja as never)).rejects.toThrow(/la foto no trae marca blanca; tómala otra vez/i)
+    expect(db.$transaction).not.toHaveBeenCalled()
   })
 })
 
@@ -292,8 +358,13 @@ describe('--aplicar', () => {
   })
 
   it('🔴 se niega si alguna fila GANARÍA un permiso en algún lector (y dice cuál)', async () => {
-    // SUPERADMIN heredada que nombra sólo `catalog-venue:read`: hoy la ruta del catálogo no le da `request-override`; convertida,
-    // su `*:*` se lo daría (lo cierra una tarea posterior). Hasta entonces, el script no la convierte.
+    // Hoy ninguna conversión real gana (la de SUPERADMIN con el catálogo se cerró en 8754559e2), así que el lector se finge: lo
+    // que se prueba es que el script no convierte nada si alguno ganara.
+    jest
+      .spyOn(migracion, 'diferenciasPorLector')
+      .mockImplementation((role: StaffRole) =>
+        role === StaffRole.SUPERADMIN ? [{ lector: 'general', gana: ['orders:delete'], pierde: [] }] : [],
+      )
     const filas = [fila('c9', 'v9', StaffRole.SUPERADMIN, ['catalog-venue:read'])]
     const foto = await fotoDe(filas)
     expect(foto.resumen.ganan.length).toBeGreaterThan(0)
