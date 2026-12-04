@@ -1242,7 +1242,7 @@ export async function receivePurchaseOrder(
             newStock: newStockAtomic,
             // batch.costPerUnit is already per-RM-unit (crearLoteEnTx normalized it).
             costImpact: batch.costPerUnit.mul(receivedInRmUnit),
-            reason: `Purchase order ${order.orderNumber} received (Batch: ${batch.batchNumber})`,
+            reason: `Orden de compra ${order.orderNumber} recibida (lote ${batch.batchNumber})`,
             reference: order.id,
             createdBy: staffId,
           },
