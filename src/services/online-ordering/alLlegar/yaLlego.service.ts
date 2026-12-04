@@ -4,7 +4,8 @@
  * tienda (`crearCuentaEnTx`, modo caja). Candados, en todas las vueltas: llave `guardado:<id>` → admisión → `FOR UPDATE` del guardado.
  * Lo que hoy rechazaría el pedido vuelve como desenlace sin escribir nada, y antes de devolver un desenlace de error se relee el
  * guardado bajo su candado: si otra caja ya lo convirtió, gana `YA_LLEGO`. El `ahora` y el `quitar` de `CAMBIO_DE_TOTAL` salen de una
- * prueba revertida con el mismo escritor (`cambioDeTotal`). Falta 4c2: `FICHA_INACTIVA`.
+ * prueba revertida con el mismo escritor (`cambioDeTotal`). La ficha de la clienta se revisa con candado después del canje, en el orden
+ * del escritor de hoy (`fichaSirve`); si ya no sirve, nunca se canjea nada de ella (`FICHA_INACTIVA`).
  */
 import { OnlineOrderPaymentMode, OnlineOrderStatus, OrderStatus, Prisma, type OnlineOrderGuardado } from '@prisma/client'
 import AppError, { NotFoundError } from '@/errors/AppError'
@@ -12,6 +13,7 @@ import { assertOperationalVenue } from '@/middlewares/resolveOperationalVenueByS
 import { assertOrderingPlan } from '@/middlewares/requirePublicVenueFeatureStrict.middleware'
 import { esVentaCerrada } from '@/services/shared/orderBalance'
 import { ORDER_LOCK_WAIT_BUDGET } from '@/services/shared/paymentShiftClaim'
+import { phonesMatch } from '@/utils/phone'
 import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetry'
 import { BENEFIT_UNAVAILABLE, type BeneficioElegido, type EleccionDeBeneficios } from '../beneficios.service'
@@ -41,6 +43,9 @@ export interface YaLlegoResultado {
 /** R2 en caja: la cuenta saldría más cara que lo que se aceptó. Revierte el intento entero; nada queda escrito. */
 class MasCaroQueLoAceptado extends Error {}
 
+/** La ficha de la clienta ya no sirve (no existe, está dada de baja o ya no es de este teléfono). Revierte el intento entero. */
+class FichaInactiva extends Error {}
+
 export async function yaLlego(p: {
   venueId: string
   guardadoId: string
@@ -56,7 +61,8 @@ export async function yaLlego(p: {
   if (leido.status === 'LLEGO') return yaLlegoCon(prisma, leido)
 
   // Se cotiza con esta lectura; bajo candado la cuenta se arma con la fila tomada, cuya huella debe ser la de lo cotizado.
-  const { items } = leido.request as unknown as PedidoGuardadoRequest
+  const pedido = leido.request as unknown as PedidoGuardadoRequest
+  const { items } = pedido
 
   // Fuera de candados, como la tienda: negocio operativo y plan (la ruta de la caja no los pide), la cotización en modo caja y el cierre
   // en $0. El modo caja no exige caja viva, horario, pedido mínimo ni horario del día de una categoría; la vigencia de un menú, sí.
@@ -73,63 +79,79 @@ export async function yaLlego(p: {
     return releerBajoCandado(p, { ...desenlace, folio: leido.folio })
   }
 
-  let intento: { r: YaLlegoResultado; cerrado: CierreEnCero | null; despertar: string | null }
-  try {
-    intento = await withDeadlockRetry(
-      async tx => {
-        const g = await tomarGuardado(tx, venueId, guardadoId)
-        if (!g) throw new NotFoundError('Pedido guardado no encontrado', 'GUARDADO_NOT_FOUND')
-        const ahora = p.now ?? new Date()
-        const sinVida = await desenlaceSinVida(tx, g, ahora)
-        if (sinVida) return { r: sinVida, cerrado: null, despertar: null }
+  const recibidos = p.quitarBeneficios ?? []
+  const elegidos = elegidosEn(pedido.beneficios)
+  // Primero con la ficha; si ya no sirve y no queda ningún beneficio elegido, otro intento real sin ella (con R2 igual).
+  let conFicha = true
+  let intento: { r: YaLlegoResultado; cerrado: CierreEnCero | null; despertar: string | null } | null = null
+  while (!intento) {
+    try {
+      intento = await withDeadlockRetry(
+        async tx => {
+          const g = await tomarGuardado(tx, venueId, guardadoId)
+          if (!g) throw new NotFoundError('Pedido guardado no encontrado', 'GUARDADO_NOT_FOUND')
+          const ahora = p.now ?? new Date()
+          const sinVida = await desenlaceSinVida(tx, g, ahora)
+          if (sinVida) return { r: sinVida, cerrado: null, despertar: null }
 
-        const tope = new Prisma.Decimal(p.totalAceptado ?? g.total)
-        const created = await crearCuentaEnTx(
-          tx,
-          cuentaDelGuardado(g, {
-            huella: leido.requestHash,
-            preparado,
-            quitar: p.quitarBeneficios ?? [],
-            ahora,
-            validarTotal: total => {
-              // R2, también sin ficha (Codex r12): nunca más cara que lo aceptado; si queda más barata, nace con el total menor.
-              if (total.gt(tope)) throw new MasCaroQueLoAceptado()
+          const tope = new Prisma.Decimal(p.totalAceptado ?? g.total)
+          const created = await crearCuentaEnTx(
+            tx,
+            cuentaDelGuardado(g, {
+              huella: leido.requestHash,
+              preparado,
+              quitar: recibidos,
+              conFicha,
+              ahora,
+              validarTotal: total => {
+                // R2, también sin ficha (Codex r12): nunca más cara que lo aceptado; si queda más barata, nace con el total menor.
+                if (total.gt(tope)) throw new MasCaroQueLoAceptado()
+              },
+            }),
+            { cierreEnCero, reloj: () => p.now ?? new Date() },
+          )
+          // La ficha, después del canje (donde se toca el saldo), nunca al principio: el orden del escritor de hoy (Codex r13 R13-01).
+          if (conFicha && g.customerId && !(await fichaSirve(tx, g))) throw new FichaInactiva()
+          await tx.onlineOrderGuardado.update({
+            where: { id: g.id },
+            data: { status: 'LLEGO', llegoAt: ahora, orderId: created.orderId },
+          })
+          await tx.activityLog.create({
+            data: {
+              action: 'ONLINE_ORDER_ARRIVED',
+              entity: 'OnlineOrderGuardado',
+              entityId: g.id,
+              staffId: p.staffId,
+              venueId,
+              data: { folio: g.folio, orderId: created.orderId, total: created.total.toFixed(2) },
             },
-          }),
-          { cierreEnCero, reloj: () => p.now ?? new Date() },
-        )
-        await tx.onlineOrderGuardado.update({
-          where: { id: g.id },
-          data: { status: 'LLEGO', llegoAt: ahora, orderId: created.orderId },
-        })
-        await tx.activityLog.create({
-          data: {
-            action: 'ONLINE_ORDER_ARRIVED',
-            entity: 'OnlineOrderGuardado',
-            entityId: g.id,
-            staffId: p.staffId,
-            venueId,
-            data: { folio: g.folio, orderId: created.orderId, total: created.total.toFixed(2) },
-          },
-        })
-        const pagado = created.cerrado?.cerrado === true
-        const r: YaLlegoResultado = {
-          outcome: 'OK',
-          orderId: created.orderId,
-          folio: g.folio,
-          pagado,
-          estadoFolio: pagado ? 'POR_ENTREGAR' : 'POR_PAGAR',
+          })
+          const pagado = created.cerrado?.cerrado === true
+          const r: YaLlegoResultado = {
+            outcome: 'OK',
+            orderId: created.orderId,
+            folio: g.folio,
+            pagado,
+            estadoFolio: pagado ? 'POR_ENTREGAR' : 'POR_PAGAR',
+          }
+          return { r, cerrado: created.cerrado, despertar: created.premio ? g.customerId : null }
+        },
+        { etiqueta: 'yaLlego', ...ORDER_LOCK_WAIT_BUDGET },
+      )
+    } catch (error) {
+      if (error instanceof FichaInactiva) {
+        // Perder un beneficio siempre pide confirmar, aunque el precio baje (spec §3.4; Codex r11 R11-02).
+        if (elegidos.some(b => !recibidos.includes(b))) {
+          return cambioDeTotal(p, leido.requestHash, preparado, recibidos, { elegidos, conFicha: false })
         }
-        return { r, cerrado: created.cerrado, despertar: created.premio ? g.customerId : null }
-      },
-      { etiqueta: 'yaLlego', ...ORDER_LOCK_WAIT_BUDGET },
-    )
-  } catch (error) {
-    const falto = beneficioQueFalto(error)
-    if (!(error instanceof MasCaroQueLoAceptado) && !falto) throw error
-    // El intento se revirtió entero: la prueba dice cuánto sería ahora y qué ya no se puede canjear (más lo que la caja ya quitó).
-    const quitados = p.quitarBeneficios ?? []
-    return cambioDeTotal(p, leido.requestHash, preparado, falto ? [...quitados, falto] : quitados)
+        conFicha = false
+        continue
+      }
+      const falto = beneficioQueFalto(error)
+      if (!(error instanceof MasCaroQueLoAceptado) && !falto) throw error
+      // El intento se revirtió entero: la prueba dice cuánto sería ahora y qué ya no se puede canjear (más lo que la caja ya quitó).
+      return cambioDeTotal(p, leido.requestHash, preparado, falto ? [...recibidos, falto] : recibidos, { elegidos, conFicha })
+    }
   }
 
   // Después del commit, lo mismo que tras crear un folio de «Nadie» (sin ORDER_CREATED): si nació en $0, su cierre; si canjeó el
@@ -147,19 +169,28 @@ export async function yaLlego(p: {
  */
 function cuentaDelGuardado(
   g: OnlineOrderGuardado,
-  o: { huella: string; preparado: QuoteResult; quitar: BeneficioElegido[]; ahora: Date; validarTotal: (total: Prisma.Decimal) => void },
+  o: {
+    huella: string
+    preparado: QuoteResult
+    quitar: BeneficioElegido[]
+    /** Sin ficha: la cuenta nace sin clienta y sin ningún beneficio (`FICHA_INACTIVA`). */
+    conFicha: boolean
+    ahora: Date
+    validarTotal: (total: Prisma.Decimal) => void
+  },
 ): Parameters<typeof crearCuentaEnTx>[1] {
   if (g.requestHash !== o.huella) {
     throw new Error('invariante: requestHash del guardado cambió bajo candado')
   }
   const request = g.request as unknown as PedidoGuardadoRequest
+  const customerId = o.conFicha ? g.customerId : null
   return {
     venueId: g.venueId,
     externalId: PREFIJO_CUENTA_DE_GUARDADO + g.id,
     orderNumber: g.folio,
     quote: toQuoteSnapshot(o.preparado),
     customer: { name: request.customer.name, phone: g.verifiedPhone, email: request.customer.email },
-    customerId: g.customerId,
+    customerId,
     note: request.note,
     paymentMode: OnlineOrderPaymentMode.PAY_AT_PICKUP,
     trackingToken: g.trackingToken,
@@ -169,7 +200,7 @@ function cuentaDelGuardado(
     whatsappConsent: request.whatsappConsent,
     requiresAcceptance: false,
     channel: request.channel,
-    beneficios: g.customerId ? { customerId: g.customerId, eleccion: sinLosQuitados(request.beneficios, o.quitar) } : null,
+    beneficios: customerId ? { customerId, eleccion: sinLosQuitados(request.beneficios, o.quitar) } : null,
     validarTotal: o.validarTotal,
   }
 }
@@ -187,14 +218,18 @@ class PruebaRevertida extends Error {
  * escritor devuelve el mismo total estricto que valida— y se deshace siempre. Si al canjear falta otro beneficio, se quita y se da otra
  * vuelta; cada vuelta quita uno nuevo, así que son a lo más cuatro (tres exclusiones y la que mide). `quitar` = lo que la caja ya había
  * confirmado quitar más lo que acaba de faltar; nunca vuelve a meter uno quitado.
+ * 4c2: cada vuelta con ficha la revisa con candado después del canje. Si ya no sirve, la vuelta siguiente mide sin ficha (sin clienta ni
+ * beneficios): `motivo: 'FICHA_INACTIVA'` y `quitar` = lo quitado más todo lo que eligió. Con eso son a lo más cinco vueltas.
  */
 async function cambioDeTotal(
   p: { venueId: string; guardadoId: string; totalAceptado?: string; now?: Date },
   huella: string,
   preparado: QuoteResult,
   quitados: BeneficioElegido[],
+  o: { elegidos: BeneficioElegido[]; conFicha: boolean },
 ): Promise<YaLlegoResultado> {
-  let quitar = quitados
+  let conFicha = o.conFicha
+  let quitar = conFicha ? quitados : [...quitados, ...o.elegidos]
   for (;;) {
     try {
       return await withDeadlockRetry(
@@ -206,22 +241,29 @@ async function cambioDeTotal(
           if (sinVida) return sinVida
           const medida = await crearCuentaEnTx(
             tx,
-            cuentaDelGuardado(g, { huella, preparado, quitar, ahora, validarTotal: () => undefined }),
+            cuentaDelGuardado(g, { huella, preparado, quitar, conFicha, ahora, validarTotal: () => undefined }),
             { cierreEnCero: null, reloj: () => ahora },
           )
-          // 4c2: aquí va la ficha con candado (después del canje, en el orden del escritor de hoy).
+          // La ficha, como en el intento real: después del canje, con candado.
+          if (conFicha && g.customerId && !(await fichaSirve(tx, g))) throw new FichaInactiva()
           throw new PruebaRevertida({
             outcome: 'CAMBIO_DE_TOTAL',
             folio: g.folio,
             antes: new Prisma.Decimal(p.totalAceptado ?? g.total).toFixed(2),
             ahora: medida.total.toFixed(2),
             quitar: ORDEN_DE_QUITAR.filter(b => quitar.includes(b)),
+            ...(conFicha ? {} : { motivo: 'FICHA_INACTIVA' as const }),
           })
         },
         { etiqueta: 'cambioDeTotal', ...ORDER_LOCK_WAIT_BUDGET },
       )
     } catch (error) {
       if (error instanceof PruebaRevertida) return error.desenlace
+      if (error instanceof FichaInactiva) {
+        conFicha = false
+        quitar = [...quitar, ...o.elegidos]
+        continue
+      }
       const falto = beneficioQueFalto(error)
       if (!falto || quitar.includes(falto)) throw error
       quitar = [...quitar, falto]
@@ -231,6 +273,24 @@ async function cambioDeTotal(
 
 /** El orden fijo en que la caja enseña lo que se quita. */
 const ORDEN_DE_QUITAR: readonly BeneficioElegido[] = ['CUPON', 'PREMIO', 'PUNTOS']
+
+/** Los beneficios que eligió la clienta al guardar, en el orden fijo. */
+const elegidosEn = (e: EleccionDeBeneficios | null): BeneficioElegido[] => {
+  const n = eleccionNormalizada(e)
+  return ORDEN_DE_QUITAR.filter(b => (b === 'CUPON' ? n?.cupon : b === 'PREMIO' ? n?.premioId : n?.puntos))
+}
+
+/**
+ * La ficha bajo candado (`FOR SHARE`, como `revalidarSesionEnTx`), con el criterio de la sesión: existe en esta sucursal, sigue activa y
+ * es de este teléfono. La versión de la sesión no aplica: el guardado no la guarda. Va después del canje, nunca al principio.
+ */
+async function fichaSirve(tx: TxConReintento, g: OnlineOrderGuardado): Promise<boolean> {
+  const [ficha] = await tx.$queryRaw<Array<{ active: boolean; phone: string | null }>>`
+    SELECT "active", "phone" FROM "Customer"
+    WHERE "id" = ${g.customerId} AND "venueId" = ${g.venueId}
+    FOR SHARE`
+  return !!ficha && ficha.active && phonesMatch(g.verifiedPhone, ficha.phone)
+}
 
 /** El beneficio elegido que el canje estricto ya no pudo canjear (`BENEFIT_UNAVAILABLE` siempre trae `cual`); `null` si es otro error. */
 const beneficioQueFalto = (error: unknown): BeneficioElegido | null =>

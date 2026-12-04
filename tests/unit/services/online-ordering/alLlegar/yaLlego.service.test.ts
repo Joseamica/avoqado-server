@@ -1,8 +1,8 @@
 // tests/unit/services/online-ordering/alLlegar/yaLlego.service.test.ts
 /**
- * Pedir sin caja prendida (F12, pedazos 4b y 4c1): «Ya llegó». La caja convierte el pedido guardado en el folio normal de pagar en
+ * Pedir sin caja prendida (F12, pedazos 4b, 4c1 y 4c2): «Ya llegó». La caja convierte el pedido guardado en el folio normal de pagar en
  * caja de «Nadie». Aquí: lo que `yaLlego` le pasa a la creación de la cuenta, los desenlaces, la prueba revertida de `CAMBIO_DE_TOTAL`
- * y lo de después del commit. Los candados reales, las carreras y el dinero en la base viven en
+ * y lo de después del commit; 4c2: la ficha de la clienta, revisada con candado después del canje (`FICHA_INACTIVA`). Los candados reales, las carreras y el dinero en la base viven en
  * `tests/integration/online-ordering/alLlegar.yaLlego.integration.test.ts`.
  */
 import { Prisma } from '@prisma/client'
@@ -146,6 +146,22 @@ const forUpdates = () =>
     (c[0] as string[]).join('?').includes('FOR UPDATE') ? [prismaMock.$queryRaw.mock.invocationCallOrder[i]] : [],
   )
 const TODOS = { premioId: PREMIO, puntos: 50, cupon: 'HOLA' }
+type Ficha = { active: boolean; phone: string | null }
+/** La ficha que «Ya llegó» lee con `FOR SHARE` (`null` = no existe), una fila por lectura; las demás consultas crudas no devuelven nada. */
+const fichas = (...filas: Array<Ficha | null>) => {
+  const cola = [...filas]
+  prismaMock.$queryRaw.mockImplementation(async (sql: string[]) => {
+    if (!sql.join('?').includes('"Customer"')) return undefined
+    const fila = cola.length > 1 ? cola.shift()! : cola[0]
+    return fila ? [fila] : []
+  })
+}
+const lecturasDeFicha = () =>
+  prismaMock.$queryRaw.mock.calls.flatMap((c: unknown[], i: number) =>
+    (c[0] as string[]).join('?').includes('"Customer"')
+      ? [{ sql: (c[0] as string[]).join('?'), valores: c.slice(1), orden: prismaMock.$queryRaw.mock.invocationCallOrder[i] }]
+      : [],
+  )
 
 beforeEach(() => {
   for (const m of [
@@ -171,6 +187,7 @@ beforeEach(() => {
   prismaMock.onlineOrderGuardado.findFirst.mockResolvedValue(guardado())
   prismaMock.onlineOrderGuardado.update.mockResolvedValue({})
   prismaMock.activityLog.create.mockResolvedValue({})
+  fichas({ active: true, phone: TEL })
 })
 
 describe('yaLlego: la caja convierte el pedido guardado en el folio normal', () => {
@@ -773,6 +790,156 @@ describe('yaLlego: CAMBIO_DE_TOTAL con la prueba revertida (4c1)', () => {
       .mockResolvedValue(guardado({ status: 'CANCELADO', cerradoAt: LLEGA }))
 
     expect(await llamar()).toEqual({ outcome: 'CANCELADO', folio: FOLIO })
+    expect(crearCuentaEnTx).toHaveBeenCalledTimes(1)
+    sinEscribir()
+  })
+})
+
+describe('yaLlego: la ficha de la clienta, con candado y después del canje (4c2, FICHA_INACTIVA)', () => {
+  const INACTIVA = { active: false, phone: TEL }
+  const FICHA_INACTIVA = { outcome: 'CAMBIO_DE_TOTAL', folio: FOLIO, motivo: 'FICHA_INACTIVA' }
+  const sinFicha = (n: number) => {
+    expect(llamadas()[n][1]).toMatchObject({ customerId: null, beneficios: null })
+  }
+
+  it('se lee con FOR SHARE en la misma transacción, después de crear la cuenta (y su canje) y antes de marcar LLEGO', async () => {
+    expect(await llamar()).toMatchObject({ outcome: 'OK' })
+
+    const [lectura, ...otras] = lecturasDeFicha()
+    expect(otras).toHaveLength(0)
+    expect(lectura.sql).toMatch(/FROM "Customer"/)
+    expect(lectura.sql).toMatch(/FOR SHARE/)
+    expect(lectura.valores).toEqual(expect.arrayContaining([CLIENTA, VENUE]))
+    expect(prismaMock.$transaction).toHaveBeenCalledTimes(1)
+    expect((crearCuentaEnTx as jest.Mock).mock.invocationCallOrder[0]).toBeLessThan(lectura.orden)
+    expect(lectura.orden).toBeLessThan(prismaMock.onlineOrderGuardado.update.mock.invocationCallOrder[0])
+  })
+
+  it('un guardado sin ficha no lee ninguna', async () => {
+    prismaMock.onlineOrderGuardado.findFirst.mockResolvedValue(guardado({ customerId: null }))
+
+    expect(await llamar()).toMatchObject({ outcome: 'OK' })
+    expect(lecturasDeFicha()).toHaveLength(0)
+  })
+
+  it('dada de baja con beneficios elegidos: CAMBIO_DE_TOTAL FICHA_INACTIVA, quita todos, mide en una vuelta sin ficha y no escribe nada', async () => {
+    fichas(INACTIVA)
+    vueltas(nace('180.00'), nace('216.00'))
+
+    expect(await llamar()).toEqual({ ...FICHA_INACTIVA, antes: '206.00', ahora: '216.00', quitar: ['CUPON', 'PREMIO', 'PUNTOS'] })
+    expect(prismaMock.$transaction).toHaveBeenCalledTimes(2)
+    sinFicha(1)
+    expect(() => llamadas()[1][1].validarTotal(D('99999.99'))).not.toThrow() // la vuelta mide, no rechaza
+    expect(llamadas()[1][2]).toEqual({ cierreEnCero: null, reloj: expect.any(Function) })
+    expect(lecturasDeFicha()).toHaveLength(1) // la vuelta sin ficha ya no la lee
+    sinEscribir()
+  })
+
+  it('perder un beneficio siempre pide confirmar: con la ficha inactiva, igual CAMBIO_DE_TOTAL aunque sin ficha salga más barato', async () => {
+    fichas(INACTIVA)
+    vueltas(nace('150.00'), nace('190.00'))
+
+    expect(await llamar()).toEqual({ ...FICHA_INACTIVA, antes: '206.00', ahora: '190.00', quitar: ['CUPON', 'PREMIO', 'PUNTOS'] })
+    sinEscribir()
+  })
+
+  it('quitar = lo que la caja ya quitó más lo que quedaba elegido, en orden fijo', async () => {
+    prismaMock.onlineOrderGuardado.findFirst.mockResolvedValue(guardado({ request: { ...REQUEST, beneficios: { puntos: 50 } } }))
+    fichas(INACTIVA)
+    vueltas(nace('190.00'), nace('216.00'))
+
+    expect(await llamar({ totalAceptado: '216.00', quitarBeneficios: ['CUPON'] })).toEqual({
+      ...FICHA_INACTIVA,
+      antes: '216.00',
+      ahora: '216.00',
+      quitar: ['CUPON', 'PUNTOS'],
+    })
+  })
+
+  it.each([
+    ['no existe', null],
+    ['su teléfono ya es otro', { active: true, phone: '+525500000777' }],
+    ['no tiene teléfono', { active: true, phone: null }],
+  ])('la ficha %s: igual que dada de baja', async (_caso, fila) => {
+    fichas(fila)
+    vueltas(nace('180.00'), nace('216.00'))
+
+    expect(await llamar()).toEqual({ ...FICHA_INACTIVA, antes: '206.00', ahora: '216.00', quitar: ['CUPON', 'PREMIO', 'PUNTOS'] })
+    sinEscribir()
+  })
+
+  it('el teléfono en otro formato de la misma línea sí es de esta cuenta', async () => {
+    fichas({ active: true, phone: '5500000001' })
+
+    expect(await llamar()).toMatchObject({ outcome: 'OK' })
+  })
+
+  it.each([
+    ['no eligió ninguno', { request: { ...REQUEST, beneficios: null } }, {}],
+    ['la caja ya los quitó todos', {}, { quitarBeneficios: ['PUNTOS', 'CUPON', 'PREMIO'] }],
+  ])('sin beneficios elegidos (%s): otro intento real SIN ficha, con R2, y nace sin ficha', async (_caso, fila, toque) => {
+    prismaMock.onlineOrderGuardado.findFirst.mockResolvedValue(guardado(fila))
+    fichas(INACTIVA)
+    vueltas(nace('196.00', { premio: true }), nace('206.00'))
+
+    expect(await llamar(toque)).toEqual({ outcome: 'OK', orderId: ORDER, folio: FOLIO, pagado: false, estadoFolio: 'POR_PAGAR' })
+    expect(prismaMock.$transaction).toHaveBeenCalledTimes(2)
+    sinFicha(1)
+    expect(() => llamadas()[1][1].validarTotal(D('206.01'))).toThrow() // R2 también sin ficha
+    expect(llamadas()[1][2].cierreEnCero).toEqual(CIERRE)
+    expect(lecturasDeFicha()).toHaveLength(1)
+    expect(prismaMock.onlineOrderGuardado.update).toHaveBeenCalledTimes(1)
+    expect(prismaMock.activityLog.create).toHaveBeenCalledTimes(1)
+    expect(despertarPasesTrasCommit).not.toHaveBeenCalled() // el premio del intento con ficha se revirtió
+  })
+
+  it('sin beneficios elegidos y sin ficha sale más caro: CAMBIO_DE_TOTAL FICHA_INACTIVA con el ahora de una vuelta sin ficha', async () => {
+    prismaMock.onlineOrderGuardado.findFirst.mockResolvedValue(guardado({ request: { ...REQUEST, beneficios: null } }))
+    fichas(INACTIVA)
+    vueltas(nace('196.00'), nace('220.00'), nace('220.00'))
+
+    expect(await llamar()).toEqual({ ...FICHA_INACTIVA, antes: '206.00', ahora: '220.00', quitar: [] })
+    expect(prismaMock.$transaction).toHaveBeenCalledTimes(3) // con ficha, sin ficha (R2) y la vuelta que mide
+    sinFicha(1)
+    sinFicha(2)
+    sinEscribir()
+  })
+
+  it('la prueba también revisa la ficha: dada de baja entre el intento real y la prueba, mide sin ficha y avisa FICHA_INACTIVA', async () => {
+    fichas(INACTIVA)
+    // El intento real lo revierte R2 antes de llegar a la ficha; la primera vuelta la encuentra dada de baja; la segunda mide sin ella.
+    vueltas(nace('230.00'), nace('230.00'), nace('240.00'))
+
+    expect(await llamar()).toEqual({ ...FICHA_INACTIVA, antes: '206.00', ahora: '240.00', quitar: ['CUPON', 'PREMIO', 'PUNTOS'] })
+    expect(prismaMock.$transaction).toHaveBeenCalledTimes(3)
+    expect(eleccionEn(1)).toEqual(TODOS)
+    sinFicha(2)
+    const [lectura] = lecturasDeFicha()
+    expect(lecturasDeFicha()).toHaveLength(1)
+    expect((crearCuentaEnTx as jest.Mock).mock.invocationCallOrder[1]).toBeLessThan(lectura.orden)
+    sinEscribir()
+  })
+
+  it('con la ficha activa la prueba la revisa en cada vuelta y no cambia el desenlace', async () => {
+    vueltas(falla('PUNTOS'), nace('216.00'))
+
+    expect(await llamar()).toEqual({ outcome: 'CAMBIO_DE_TOTAL', folio: FOLIO, antes: '206.00', ahora: '216.00', quitar: ['PUNTOS'] })
+    expect(lecturasDeFicha()).toHaveLength(1) // el intento real falló en el canje, antes de la ficha; la vuelta sí la leyó
+  })
+
+  it('el intento sin ficha también relee el guardado: si otra caja lo convirtió entre tanto, YA_LLEGO', async () => {
+    prismaMock.onlineOrderGuardado.findFirst
+      .mockResolvedValueOnce(guardado({ request: { ...REQUEST, beneficios: null } }))
+      .mockResolvedValueOnce(guardado({ request: { ...REQUEST, beneficios: null } }))
+      .mockResolvedValue(guardado({ request: { ...REQUEST, beneficios: null }, status: 'LLEGO', orderId: ORDER, llegoAt: LLEGA }))
+    prismaMock.order.findFirst.mockResolvedValue({
+      status: 'PENDING',
+      paymentStatus: 'PENDING',
+      onlineOrder: { status: 'PENDING_ACCEPTANCE' },
+    })
+    fichas(INACTIVA)
+
+    expect(await llamar()).toEqual({ outcome: 'YA_LLEGO', orderId: ORDER, folio: FOLIO, estadoFolio: 'POR_PAGAR' })
     expect(crearCuentaEnTx).toHaveBeenCalledTimes(1)
     sinEscribir()
   })
