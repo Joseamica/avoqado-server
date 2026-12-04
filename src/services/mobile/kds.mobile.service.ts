@@ -451,13 +451,11 @@ export async function recallKdsOrder(
     return comandaConVenta(venueId, regresada)
   }
   requireLegacyPreparation(existing)
-  const where = { id: kdsOrderId, venueId, preparationVersion: 0, status: KdsStatus.COMPLETED }
-  const [, r] = await prisma.$transaction([
-    // Sólo se deshace una comanda TERMINADA: ya empezó. Conserva esa señal al volver a NEW (hz:a66e7173:D1, 2b).
-    prisma.kdsOrder.updateMany({ where: { ...where, startedAt: null }, data: { startedAt: new Date() } }),
+  const r = await prisma.kdsOrder.updateMany({
+    where: { id: kdsOrderId, venueId, preparationVersion: 0, status: KdsStatus.COMPLETED },
     // Regresa al tablero aunque el archivado la hubiera tocado (Codex r4 A4).
-    prisma.kdsOrder.updateMany({ where, data: { status: KdsStatus.NEW, completedAt: null, archivedAt: null } }),
-  ])
+    data: { status: KdsStatus.NEW, completedAt: null, archivedAt: null },
+  })
   if (r.count === 0) throw new NotFoundError('No hay una comanda terminada con ese id para regresar')
   const regresada = await prisma.kdsOrder.findUniqueOrThrow({ where: { id: kdsOrderId }, include: { items: true } })
   logger.info(`KDS order #${regresada.orderNumber} regresada a la cocina (deshacer)`)
@@ -578,10 +576,7 @@ export async function updateKdsOrderStatus(venueId: string, orderId: string, new
   const now = new Date()
   const updateData: any = { status: upperStatus }
 
-  // Cualquier avance, o volver a NEW desde otro estado, deja la marca de «empezó» (hz:a66e7173:D1, 2b): un pedido de reparto
-  // cancelado después ya no devuelve sus insumos aunque la comanda esté otra vez en NEW (también tras un «Listo» de `bump`, que
-  // no la pone: Codex r8 #3). Antes sólo PREPARING la ponía.
-  if (!existing.startedAt && (upperStatus !== KdsStatus.NEW || existing.status !== KdsStatus.NEW)) {
+  if (upperStatus === KdsStatus.PREPARING && !existing.startedAt) {
     updateData.startedAt = now
   }
   if (upperStatus === KdsStatus.COMPLETED) {

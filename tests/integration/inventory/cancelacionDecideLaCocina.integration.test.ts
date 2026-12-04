@@ -12,7 +12,6 @@ import { deductStockFIFOInTx } from '@/services/dashboard/fifoBatch.service'
 import { getCostVarianceReport } from '@/services/dashboard/report.service'
 import { computePeriodCogsCents } from '@/services/fiscal/cogs.service'
 import { reverseSalePosting } from '@/services/inventory/reverseSalePosting.service'
-import { bumpKdsOrder, recallKdsOrder, updateKdsOrderStatus } from '@/services/mobile/kds.mobile.service'
 
 jest.setTimeout(60_000)
 
@@ -199,67 +198,6 @@ describe('pedido de reparto cancelado: decide la pantalla de cocina (hz:a66e7173
       // Sólo los 2 kg preparados, a $10: $20.00 = 2,000 centavos. Lo devuelto (3 kg) no cuenta.
       expect(await computePeriodCogsCents(venueId, desde, hasta)).toBe(2000)
       expect((await getCostVarianceReport(venueId, desde, hasta)).costs.actual).toBe(20)
-    })
-  })
-
-  describe('PR A · la pantalla de cocina conserva la señal de «empezó»', () => {
-    async function comanda(venueId: string, status: 'NEW' | 'COMPLETED' = 'NEW') {
-      return prisma.kdsOrder.create({
-        data: {
-          venueId,
-          orderNumber: `K-${sufijo()}`,
-          orderType: 'DELIVERY',
-          status,
-          ...(status === 'COMPLETED' ? { completedAt: new Date() } : {}),
-          items: { create: [{ productName: 'Taco', quantity: 2 }] },
-        },
-      })
-    }
-
-    it.each(['READY', 'COMPLETED'])('🔴 `PUT …/status` a %s deja `startedAt` aunque nunca pasó por Preparando', async estado => {
-      const venueId = await negocio()
-      const k = await comanda(venueId)
-      await updateKdsOrderStatus(venueId, k.id, estado)
-      await updateKdsOrderStatus(venueId, k.id, 'NEW')
-      const despues = await prisma.kdsOrder.findUniqueOrThrow({ where: { id: k.id } })
-      expect(despues.status).toBe('NEW')
-      expect(despues.startedAt).not.toBeNull()
-    })
-
-    it('🔴 «Listo» de un toque (`bump`) y luego `PUT …/status` NEW deja `startedAt` (Codex r8 #3)', async () => {
-      const venueId = await negocio()
-      const k = await comanda(venueId)
-      await bumpKdsOrder(venueId, k.id)
-      await updateKdsOrderStatus(venueId, k.id, 'NEW')
-      const despues = await prisma.kdsOrder.findUniqueOrThrow({ where: { id: k.id } })
-      expect(despues.status).toBe('NEW')
-      expect(despues.startedAt).not.toBeNull()
-    })
-
-    it('una comanda que sigue en Nuevo no gana `startedAt` con un `PUT` a NEW', async () => {
-      const venueId = await negocio()
-      const k = await comanda(venueId)
-      await updateKdsOrderStatus(venueId, k.id, 'NEW')
-      expect((await prisma.kdsOrder.findUniqueOrThrow({ where: { id: k.id } })).startedAt).toBeNull()
-    })
-
-    it('🔴 «Deshacer» una comanda terminada la regresa a Nuevo con `startedAt`', async () => {
-      const venueId = await negocio()
-      const k = await comanda(venueId, 'COMPLETED')
-      await recallKdsOrder(venueId, k.id)
-      const despues = await prisma.kdsOrder.findUniqueOrThrow({ where: { id: k.id } })
-      expect(despues.status).toBe('NEW')
-      expect(despues.completedAt).toBeNull()
-      expect(despues.startedAt).not.toBeNull()
-    })
-
-    it('«Deshacer» conserva el `startedAt` que ya tenía', async () => {
-      const venueId = await negocio()
-      const k = await comanda(venueId, 'COMPLETED')
-      const antes = new Date('2026-12-01T10:00:00Z')
-      await prisma.kdsOrder.update({ where: { id: k.id }, data: { startedAt: antes } })
-      await recallKdsOrder(venueId, k.id)
-      expect((await prisma.kdsOrder.findUniqueOrThrow({ where: { id: k.id } })).startedAt?.toISOString()).toBe(antes.toISOString())
     })
   })
 })
