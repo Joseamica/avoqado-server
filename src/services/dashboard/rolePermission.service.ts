@@ -258,6 +258,7 @@ export async function guardarCambiosDelPuesto(p: {
       throw new BadRequestError(
         `No se puede quitar «${resultado.permiso}»: lo necesita «${resultado.loNecesita}». Quita las dos.`,
         'PERMISO_NECESARIO',
+        { permiso: resultado.permiso, loNecesita: resultado.loNecesita },
       )
     }
     const lista = resultado.lista

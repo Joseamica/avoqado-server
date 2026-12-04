@@ -155,6 +155,7 @@ describe('guardarCambiosDelPuesto', () => {
       statusCode: 400,
       code: 'PERMISO_NECESARIO',
       message: 'No se puede quitar «payments:read»: lo necesita «payments:refund». Quita las dos.',
+      details: { permiso: 'payments:read', loNecesita: 'payments:refund' },
     })
     expect(escritos()).toBe(0)
   })
