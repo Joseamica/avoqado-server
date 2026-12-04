@@ -299,6 +299,16 @@ describe('el candado de la pantalla (screen-unlock)', () => {
     expect(sessionService.revokeSession).not.toHaveBeenCalled()
   })
 
+  it('🔴 la huella de la TITULAR con su PIN viejo y operaciones sin enviar ⇒ 422 HUELLA_PIN_VIEJO (no el corte): la caja descarta esa copia', async () => {
+    // El DUEÑO le cambió el PIN (hoy es 3333); la caja manda el que tenía guardado con la huella de ella.
+    for (const puedeRelevo of [false, true]) {
+      const res = await llamar(unlock, { pin: '7777', puedeRelevo, ...huellaDe(TITULAR) }, ip)
+      expect(rechazo(res)).toEqual(HUELLA_PIN_VIEJO)
+    }
+    expect(sessionService.revokeSession).not.toHaveBeenCalled()
+    expect(sessionService.createSession).not.toHaveBeenCalled()
+  })
+
   it('la sesión y el aparato se piden igual: sin sesión viva de ESTE aparato, el 401 de hoy', async () => {
     const res = await request(app)
       .post(`${BASE}${unlock.url}`)

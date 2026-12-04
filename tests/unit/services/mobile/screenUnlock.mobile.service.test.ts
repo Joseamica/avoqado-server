@@ -296,6 +296,28 @@ describe('screenUnlock — con huella', () => {
     expect(revokeSessionMock).not.toHaveBeenCalled()
   })
 
+  it.each([true, false])(
+    '🔴 la huella de la TITULAR con su PIN viejo ⇒ HUELLA_PIN_VIEJO (la caja descarta esa copia), también sin poder soltar el aparato (puedeRelevo=%s)',
+    async puedeRelevo => {
+      // El DUEÑO le cambió el PIN (1111 → 7777 en la base); la caja manda el que tenía guardado con la huella de ella.
+      filas[0].pin = '7777'
+      const e: any = await rechazo(destapar('1111', puedeRelevo, { huella: huellaDe(TITULAR) }))
+      expect(e).toMatchObject({ statusCode: 422, code: 'HUELLA_PIN_VIEJO', message: 'No pude usar tu huella: escribe tu PIN' })
+      // Un PIN que ya no es el suyo gasta intento, como cualquier PIN equivocado.
+      expect(e.pinAcerto).toBe(false)
+      // Ni relevo ni búsqueda del PIN de otra persona: ella sólo quiere abrir su propia sesión.
+      expect(mockPrisma.staffVenue.findFirst).not.toHaveBeenCalled()
+      expect(revokeSessionMock).not.toHaveBeenCalled()
+      expect(createSessionMock).not.toHaveBeenCalled()
+    },
+  )
+
+  it('🔴 la huella de la titular con el PIN de OTRA persona ⇒ HUELLA_PIN_VIEJO aunque no pueda soltar el aparato', async () => {
+    const e: any = await rechazo(destapar('2222', false, { huella: huellaDe(TITULAR) }))
+    expect(e).toMatchObject({ statusCode: 422, code: 'HUELLA_PIN_VIEJO', pinAcerto: false })
+    expect(revokeSessionMock).not.toHaveBeenCalled()
+  })
+
   it('la titular sigue pudiendo destapar con su huella aunque no pueda soltar el aparato (puedeRelevo=false)', async () => {
     await expect(destapar('1111', false, { huella: huellaDe(TITULAR) })).resolves.toMatchObject({ result: 'UNLOCKED' })
   })

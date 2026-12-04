@@ -12,7 +12,8 @@
  * 🔴 Sólo el rechazo con el PIN CORRECTO de esa persona (`pinAcerto`) devuelve el intento al limitador: un PIN ajeno o inventado
  * gasta intento como hoy (r3 #15).
  * 🔴 Los cortes que hoy van ANTES de buscar el PIN (asistencia apagada, la titular del candado con operaciones sin enviar, la
- * sesión viva y el aparato) siguen donde estaban y con su respuesta de hoy: nunca se traducen a este rechazo.
+ * sesión viva y el aparato) siguen donde estaban y con su respuesta de hoy: nunca se traducen a este rechazo. La excepción es el
+ * candado con la huella de la PROPIA titular (Codex código r1 #8): ella no releva a nadie, y su PIN viejo da este rechazo.
  * 🔴 El PIN nunca va a un log. La plantilla del dedo no se toca aquí: sólo se mira que exista su fila vigente.
  */
 import type { Response } from 'express'
