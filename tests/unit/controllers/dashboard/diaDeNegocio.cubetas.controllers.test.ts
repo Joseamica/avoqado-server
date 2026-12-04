@@ -93,11 +93,12 @@ describe('Resumen de ventas (GET y exporte)', () => {
   })
 })
 
-describe('🔴 Ruta móvil (POS «Reportes»): nunca el día de negocio', () => {
-  it('aunque la petición trajera la marca, el servicio no la recibe', async () => {
+describe('🔴 Ruta móvil (POS «Reportes»): el día de negocio sólo con la marca de la app nueva (D12, fase 1b)', () => {
+  it('con la marca la pasa; sin ella (ANDROID e iOS de hoy), las barras de siempre', async () => {
     await salesSummaryMovil(peticion({ ...DIA_5, reportType: 'days', diaDeNegocio: '1' }, { venueId: 'v1' }), makeRes(), jest.fn())
-    expect(mockGetSalesSummary).toHaveBeenCalledTimes(1)
-    expect(mockGetSalesSummary.mock.calls[0][1].diaDeNegocio).toBeUndefined()
+    expect(mockGetSalesSummary.mock.calls.at(-1)[1].diaDeNegocio).toBe(true)
+    await salesSummaryMovil(peticion({ ...DIA_5, reportType: 'days' }, { venueId: 'v1' }), makeRes(), jest.fn())
+    expect(mockGetSalesSummary.mock.calls.at(-1)[1].diaDeNegocio).toBe(false)
   })
 })
 

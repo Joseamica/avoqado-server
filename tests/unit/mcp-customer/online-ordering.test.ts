@@ -5,7 +5,8 @@ import { prismaMock } from '@tests/__helpers__/setup'
 import { registerOnlineOrderingTools } from '../../../src/mcp/tools/onlineOrdering'
 import type { McpScope } from '../../../src/mcp/scope'
 import { settingsPatchBody } from '../../../src/schemas/online-ordering.schema'
-import { BadRequestError, ConflictError } from '../../../src/errors/AppError'
+import { BadRequestError, ConflictError, NotFoundError } from '../../../src/errors/AppError'
+import { MENSAJE_NO_AL_LLEGAR_DEVICE } from '../../../src/services/online-ordering/alLlegar/cajaSignal.service'
 
 const mockRequirePermission = jest.fn()
 const mockPlanGate = jest.fn()
@@ -29,6 +30,8 @@ const mockAudit = jest.fn()
 const mockMenuSummary = jest.fn()
 const mockMenuProducts = jest.fn()
 const mockListFolios = jest.fn()
+const mockCancelarGuardado = jest.fn()
+const mockEstadoDeCajas = jest.fn()
 
 jest.mock('@/mcp/guard', () => {
   const real = jest.requireActual('@/mcp/guard')
@@ -63,7 +66,17 @@ jest.mock('@/services/online-ordering/card/refund.service', () => ({
   resolveReversedCardRefund: (...a: unknown[]) => mockResolveCardRefund(...(a as [])),
   revisarStripeAntesDeOtroMedio: (...a: unknown[]) => mockRevisarStripe(...(a as [])),
 }))
-jest.mock('@/mcp/audit', () => ({ auditMcpWrite: (...a: unknown[]) => mockAudit(...(a as [])) }))
+jest.mock('@/mcp/audit', () => ({
+  auditMcpWrite: (...a: unknown[]) => mockAudit(...(a as [])),
+  mcpProvenance: async () => ({ source: 'customer-mcp' }),
+}))
+jest.mock('@/services/online-ordering/alLlegar/cancelar.service', () => ({
+  cancelarGuardado: (...a: unknown[]) => mockCancelarGuardado(...(a as [])),
+}))
+jest.mock('@/services/online-ordering/alLlegar/cajaSignal.service', () => ({
+  ...jest.requireActual('@/services/online-ordering/alLlegar/cajaSignal.service'),
+  estadoDeCajas: (...a: unknown[]) => mockEstadoDeCajas(...(a as [])),
+}))
 jest.mock('@/services/online-ordering/inbox.service', () => ({
   listInbox: (...a: unknown[]) => mockListInbox(...(a as [])),
   getInboxOrder: (...a: unknown[]) => mockGetInboxOrder(...(a as [])),
@@ -159,6 +172,7 @@ beforeEach(() => {
   mockAccepting.mockResolvedValue({ status: 'OFFLINE', reason: 'NO_DEVICE', config: { ...AJUSTES } })
   mockRequirements.mockResolvedValue({ address: true, phone: false, privacyNotice: true })
   prismaMock.ecommerceMerchant.findMany.mockResolvedValue([]) // fase 2: settingsView.card lee el comercio Stripe
+  mockEstadoDeCajas.mockResolvedValue({ hayCapaz: true, viejas: [] })
 })
 
 describe('online_orders_list', () => {
@@ -1022,6 +1036,7 @@ describe('descripciones', () => {
       'online_ordering_pause',
       'online_ordering_settings',
       'online_orders_list',
+      'online_saved_order_cancel',
     ])
     for (const [, d] of descriptions) {
       expect(d).not.toMatch(/prisma|OnlineOrder|schema|tabla|\.status\b|\bfindMany\b/i)
@@ -1068,6 +1083,7 @@ describe('A14: seguridad con los guardias REALES (scope de la conexión y permis
     ['online_ordering_configure', { venueId: 'v1', changes: { enabled: true }, confirm: true }],
     ['online_ordering_configure', { venueId: 'v1', availability: { availableOnline: true, allProducts: true }, confirm: true }],
     ['online_ordering_pause', { venueId: 'v1', minutes: 30, confirm: true }],
+    ['online_saved_order_cancel', { venueId: 'v1', guardadoId: 'g1', confirm: true }],
   ]
   const nadaSeEscribio = () => {
     for (const m of [
@@ -1079,6 +1095,8 @@ describe('A14: seguridad con los guardias REALES (scope de la conexión y permis
       mockPause,
       mockAudit,
       mockPlanGate,
+      mockCancelarGuardado,
+      prismaMock.onlineOrderGuardado.findFirst,
     ]) {
       expect(m).not.toHaveBeenCalled()
     }
@@ -1103,6 +1121,12 @@ describe('A14: seguridad con los guardias REALES (scope de la conexión y permis
   it.each(escrituras)('con mcp:write pero SIN el permiso en ese negocio, %s también se rechaza antes de escribir', async (tool, args) => {
     registrar(conexion(['mcp:read', 'mcp:write'], ['orders:read']))
     await expect(real.get(tool)!(args, {})).rejects.toThrow(/Missing permission/)
+    nadaSeEscribio()
+  })
+
+  it('T7#2: la VISTA PREVIA de cancelar un guardado también exige mcp:write (no da token ni lee con sólo lectura)', async () => {
+    registrar(conexion(['mcp:read']))
+    await expect(real.get('online_saved_order_cancel')!({ venueId: 'v1', guardadoId: 'g1' }, {})).rejects.toThrow(/solo lectura|mcp:write/)
     nadaSeEscribio()
   })
 
@@ -1404,5 +1428,308 @@ describe('devoluciones a la tarjeta de un pedido en línea', () => {
     const r = parse(await call('online_order_card_refund_resolve', { venueId: 'v1', orderId: 'ord1', refundId: 'cr1', method: 'CASH' }))
     expect(r).toMatchObject({ ok: false })
     expect(r.requiresConfirmation).toBeUndefined()
+  })
+})
+
+// ── Pedir sin caja prendida (Task 7, «MCP en sync»): la lista de guardados, el interruptor con sus rechazos y avisos, y cancelar un
+// guardado (con su permiso, su ámbito de escritura y su confirmación). El MCP nunca anota una señal de caja.
+describe('Pedir sin caja prendida («al llegar») por el MCP', () => {
+  const VIVO = {
+    guardadoId: 'g1',
+    folio: '042',
+    customerName: 'Ana L.',
+    total: 230,
+    lines: [{ name: 'Flautas', quantity: 2, note: null, modifiers: [] }],
+    valeHasta: '2026-12-04T03:00:00.000Z',
+    abrimos: '2026-12-03T15:00:00.000Z',
+    createdAt: '2026-12-03T04:00:00.000Z',
+    desenlace: null,
+  }
+  const lista = {
+    counts: { toPay: 0, toDeliver: 0, alLlegar: 1, alLlegarCoincidencias: null },
+    toPay: [],
+    toDeliver: [],
+    tarjetasPorAbrir: [],
+    comandasPorImprimir: [],
+    alLlegar: [VIVO],
+    nextCursors: { toPay: null, toDeliver: null, alLlegar: 'C2' },
+  }
+
+  describe('online_orders_list con status=al_llegar', () => {
+    it('lee la sección de guardados de la lista de la caja (la misma del panel), con orders:read y sin anotar ni auditar', async () => {
+      mockListFolios.mockResolvedValue(lista)
+      const r = parse(await call('online_orders_list', { venueId: 'v1', status: 'al_llegar' }))
+      expect(mockRequirePermission).toHaveBeenCalledWith('orders:read', 'v1')
+      expect(mockListFolios).toHaveBeenCalledWith({ venueId: 'v1', section: 'alLlegar', alLlegar: {} })
+      expect(r).toMatchObject({ ok: true, alLlegar: [VIVO], counts: { alLlegar: 1 }, nextCursors: { alLlegar: 'C2' } })
+      expect(mockAudit).not.toHaveBeenCalled()
+      expect(mockTouch).not.toHaveBeenCalled()
+      expect(mockPlanGate).not.toHaveBeenCalled()
+    })
+
+    it('sigue con el cursor de la sección y busca por folio o nombre en el servidor (q)', async () => {
+      mockListFolios.mockResolvedValue(lista)
+      await call('online_orders_list', { venueId: 'v1', status: 'al_llegar', cursor: 'C2', q: 'ana' })
+      expect(mockListFolios).toHaveBeenCalledWith({ venueId: 'v1', section: 'alLlegar', cursor: 'C2', alLlegar: { q: 'ana' } })
+    })
+
+    it('q usa el MISMO Zod de la API (recorta, vacío = no buscar, tope de 60) y sólo sirve con status=al_llegar', async () => {
+      const q = shapes.get('online_orders_list')!.q
+      expect(q.parse('  ana  ')).toBe('ana')
+      expect(q.parse('   ')).toBeUndefined()
+      expect(q.safeParse('x'.repeat(61)).error.issues[0].message).toBe('La búsqueda admite hasta 60 caracteres')
+      const mal = parse(await call('online_orders_list', { venueId: 'v1', status: 'to_pay', q: 'ana' }))
+      expect(mal).toMatchObject({ ok: false, error: expect.stringMatching(/al_llegar/) })
+      expect(mockListFolios).not.toHaveBeenCalled()
+    })
+
+    it('un cursor mal formado se dice en texto', async () => {
+      mockListFolios.mockRejectedValue(new BadRequestError('Cursor inválido', 'INVALID_CURSOR'))
+      const r = parse(await call('online_orders_list', { venueId: 'v1', status: 'al_llegar', cursor: 'x' }))
+      expect(r).toMatchObject({ ok: false, code: 'INVALID_CURSOR' })
+    })
+
+    it('regresión: to_pay sigue sin pedir la sección de guardados', async () => {
+      mockListFolios.mockResolvedValue(lista)
+      await call('online_orders_list', { venueId: 'v1', status: 'to_pay' })
+      expect(mockListFolios).toHaveBeenCalledWith({ venueId: 'v1', section: 'toPay' })
+    })
+  })
+
+  describe('online_ordering_settings y online_ordering_configure: el interruptor, su rechazo y el aviso de cajas viejas', () => {
+    const VIEJA = {
+      deviceKey: 'SERIAL1',
+      terminalId: 't1',
+      nombre: 'Caja 1',
+      app: 'TPV_PAX',
+      version: '2.30.0',
+      camino: 'AVISO_TPV',
+    }
+
+    it('settings trae prepareOnArrival, alLlegarBloqueo NO_AL_LLEGAR_DEVICE y las cajas viejas (sin duplicarlos)', async () => {
+      mockGetSettings.mockResolvedValue({ ...AJUSTES, prepareOnArrival: false })
+      mockEstadoDeCajas.mockResolvedValue({ hayCapaz: false, viejas: [VIEJA] })
+      const r = parse(await call('online_ordering_settings', { venueId: 'v1' }))
+      expect(r.ajustes).toMatchObject({ prepareOnArrival: false, alLlegarBloqueo: 'NO_AL_LLEGAR_DEVICE', alLlegarCajasViejas: [VIEJA] })
+      expect(r).not.toHaveProperty('alLlegarCajasViejas')
+      // La vista de ajustes pide las viejas; el MCP nunca anota una señal.
+      expect(mockEstadoDeCajas).toHaveBeenCalledWith('v1', expect.any(Date), expect.anything(), { conViejas: true })
+      expect(descriptions.get('online_ordering_settings')).toMatch(/al llegar/i)
+    })
+
+    it('settings con una caja capaz: alLlegarBloqueo null', async () => {
+      const r = parse(await call('online_ordering_settings', { venueId: 'v1' }))
+      expect(r.ajustes).toMatchObject({ alLlegarBloqueo: null, alLlegarCajasViejas: [] })
+    })
+
+    it('configure: prender sin caja capaz se dice ANTES de la vista previa (NO_AL_LLEGAR_DEVICE), sin escribir ni auditar', async () => {
+      mockEstadoDeCajas.mockResolvedValue({ hayCapaz: false, viejas: [] })
+      const r = parse(await call('online_ordering_configure', { venueId: 'v1', changes: { prepareOnArrival: true } }))
+      // T7#5: dice que no se aplicó NINGÚN cambio (tampoco los otros del mismo pedido ni la disponibilidad).
+      expect(r).toEqual({
+        ok: false,
+        code: 'NO_AL_LLEGAR_DEVICE',
+        sinCambios: true,
+        error: `${MENSAJE_NO_AL_LLEGAR_DEVICE}. No se aplicó ningún cambio.`,
+      })
+      expect(mockSetAvailability).not.toHaveBeenCalled()
+      expect(mockUpdateSettings).not.toHaveBeenCalled()
+      expect(mockAudit).not.toHaveBeenCalled()
+    })
+
+    it('configure: la vista previa dice «no → sí» y avisa las cajas viejas (no bloquean)', async () => {
+      mockEstadoDeCajas.mockResolvedValue({ hayCapaz: true, viejas: [VIEJA] })
+      const r = parse(await call('online_ordering_configure', { venueId: 'v1', changes: { prepareOnArrival: true } }))
+      expect(r).toMatchObject({ ok: false, requiresConfirmation: true })
+      expect(r.preview.cambios).toEqual([
+        { campo: 'prepareOnArrival', de: undefined, a: true, resumen: expect.stringMatching(/: no → sí$/) },
+      ])
+      expect(r.preview.alLlegarCajasViejas).toEqual([VIEJA])
+      expect(r.preview.avisoCajasViejas).toMatch(/1 caja/)
+      expect(mockUpdateSettings).not.toHaveBeenCalled()
+    })
+
+    it('configure: si al confirmar el servicio rechaza NO_AL_LLEGAR_DEVICE (la caja dejó de contar), texto claro y sin auditar', async () => {
+      mockUpdateSettings.mockRejectedValue(new ConflictError(MENSAJE_NO_AL_LLEGAR_DEVICE, 'NO_AL_LLEGAR_DEVICE'))
+      const r = parse(await call('online_ordering_configure', { venueId: 'v1', changes: { prepareOnArrival: true }, confirm: true }))
+      expect(r).toEqual({
+        ok: false,
+        code: 'NO_AL_LLEGAR_DEVICE',
+        sinCambios: true,
+        error: `${MENSAJE_NO_AL_LLEGAR_DEVICE}. No se aplicó ningún cambio.`,
+      })
+      expect(mockSetAvailability).not.toHaveBeenCalled()
+      expect(mockAudit).not.toHaveBeenCalled()
+    })
+
+    it('configure: al aplicar responde también el aviso de cajas viejas y el bloqueo (de la vista de ajustes)', async () => {
+      mockUpdateSettings.mockResolvedValue({ ...AJUSTES, prepareOnArrival: true })
+      mockEstadoDeCajas.mockResolvedValue({ hayCapaz: true, viejas: [VIEJA] })
+      const r = parse(await call('online_ordering_configure', { venueId: 'v1', changes: { prepareOnArrival: true }, confirm: true }))
+      expect(r).toMatchObject({ ok: true, ajustes: { prepareOnArrival: true }, alLlegarBloqueo: null, alLlegarCajasViejas: [VIEJA] })
+      expect(mockAudit).toHaveBeenCalledWith(scope, expect.objectContaining({ action: 'ONLINE_ORDERING_CONFIGURED_VIA_MCP' }))
+    })
+
+    it('regresión: apagar o cambiar otra cosa no consulta las cajas antes de la vista previa', async () => {
+      mockGetSettings.mockResolvedValue({ ...AJUSTES, prepareOnArrival: true })
+      await call('online_ordering_configure', { venueId: 'v1', changes: { prepareOnArrival: false } })
+      await call('online_ordering_configure', { venueId: 'v1', changes: { minOrderAmount: 80 } })
+      expect(mockEstadoDeCajas).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('online_saved_order_cancel', () => {
+    const fila = (extra: Record<string, unknown> = {}) => ({
+      id: 'g1',
+      folio: '042',
+      status: 'GUARDADO',
+      total: new Prisma.Decimal('230.00'),
+      valeHasta: new Date(Date.now() + 3_600_000),
+      abrimos: null,
+      createdAt: new Date(),
+      request: { items: [{ productId: 'p1', quantity: 2 }], customer: { name: 'Ana L.' } },
+      ...extra,
+    })
+    beforeAll(() => {
+      process.env.ACCESS_TOKEN_SECRET = process.env.ACCESS_TOKEN_SECRET || 'test-secret'
+    })
+    /** Codex C3: la confirmación lleva el token de la vista previa de ESTE guardado. */
+    const confirmar = async (args: Record<string, unknown> = { venueId: 'v1', guardadoId: 'g1' }) => {
+      const { confirmationToken } = parse(await call('online_saved_order_cancel', args))
+      return call('online_saved_order_cancel', { ...args, confirm: true, confirmationToken })
+    }
+    beforeEach(() => {
+      prismaMock.onlineOrderGuardado.findFirst.mockResolvedValue(fila() as never)
+      prismaMock.product.findMany.mockResolvedValue([{ id: 'p1', name: 'Flautas' }] as never)
+      prismaMock.modifier.findMany.mockResolvedValue([] as never)
+    })
+
+    it('sin confirm: vista previa «Guardado → Cancelado» con folio, cliente, total en pesos y platillos; no cancela', async () => {
+      const r = parse(await call('online_saved_order_cancel', { venueId: 'v1', guardadoId: 'g1' }))
+      expect(mockRequirePermission).toHaveBeenCalledWith('orders:cancel-unpaid', 'v1')
+      expect(prismaMock.onlineOrderGuardado.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'g1', venueId: 'v1' } }))
+      expect(r).toMatchObject({
+        ok: false,
+        requiresConfirmation: true,
+        preview: { folio: '042', cliente: 'Ana L.', total: 230, platillos: ['2 × Flautas'], estado: 'Guardado → Cancelado' },
+      })
+      expect(r.preview.efecto).toMatch(/no se le cobró nada/i)
+      expect(mockCancelarGuardado).not.toHaveBeenCalled()
+      expect(mockAudit).not.toHaveBeenCalled()
+    })
+
+    it('con confirm: cancela por la puerta MCP con la persona conectada y la procedencia (la bitácora la escribe sólo quien gana)', async () => {
+      mockCancelarGuardado.mockResolvedValue({ outcome: 'CANCELADO' })
+      const r = parse(await confirmar())
+      expect(mockCancelarGuardado).toHaveBeenCalledWith({
+        venueId: 'v1',
+        guardadoId: 'g1',
+        por: 'MCP',
+        staffId: 's1',
+        procedencia: { source: 'customer-mcp' },
+      })
+      expect(r).toMatchObject({ ok: true, outcome: 'CANCELADO' })
+      // Sin una segunda bitácora: la del servicio ya lleva la procedencia del MCP y sólo la escribe el que gana.
+      expect(mockAudit).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['LLEGO', { status: 'LLEGO' }, { ok: false, outcome: 'YA_LLEGO' }],
+      ['vencido', { valeHasta: new Date(Date.now() - 1000) }, { ok: false, outcome: 'VENCIDO' }],
+      ['cancelado', { status: 'CANCELADO', cerradoAt: new Date() }, { ok: true, sinCambios: true, outcome: 'CANCELADO' }],
+      [
+        'cancelado por la clienta',
+        { status: 'CANCELADO_POR_CLIENTA', cerradoAt: new Date() },
+        { ok: true, sinCambios: true, outcome: 'CANCELADO_POR_CLIENTA' },
+      ],
+    ])('vista previa sobre uno %s: su estado real, sin vista previa ni escritura', async (_n, extra, esperado) => {
+      prismaMock.onlineOrderGuardado.findFirst.mockResolvedValue(fila(extra) as never)
+      const r = parse(await call('online_saved_order_cancel', { venueId: 'v1', guardadoId: 'g1' }))
+      expect(r).toMatchObject(esperado)
+      expect(r.requiresConfirmation).toBeUndefined()
+      expect(mockCancelarGuardado).not.toHaveBeenCalled()
+    })
+
+    it('ya llegó: dice cómo quitar la cuenta de hoy (CANCELAR en online_order_respond)', async () => {
+      mockCancelarGuardado.mockResolvedValue({ outcome: 'YA_LLEGO' })
+      const r = parse(await confirmar())
+      expect(r).toMatchObject({ ok: false, outcome: 'YA_LLEGO', error: expect.stringMatching(/online_order_respond/) })
+    })
+
+    it.each([
+      ['VENCIDO', { ok: false, outcome: 'VENCIDO' }],
+      ['CANCELADO_POR_CLIENTA', { ok: true, sinCambios: true, outcome: 'CANCELADO_POR_CLIENTA' }],
+    ])(
+      'con confirm, el desenlace %s del servicio (cambió entre la vista previa y la confirmación) se dice tal cual',
+      async (outcome, esperado) => {
+        mockCancelarGuardado.mockResolvedValue({ outcome })
+        expect(parse(await confirmar())).toMatchObject(esperado)
+      },
+    )
+
+    it('uno que no existe en este negocio: texto, sin vista previa; con confirm, el 404 del servicio también es texto', async () => {
+      prismaMock.onlineOrderGuardado.findFirst.mockResolvedValue(null as never)
+      expect(parse(await call('online_saved_order_cancel', { venueId: 'v1', guardadoId: 'g9' }))).toMatchObject({
+        ok: false,
+        error: 'Ese pedido guardado no existe en este negocio.',
+      })
+      mockCancelarGuardado.mockRejectedValue(new NotFoundError('Pedido guardado no encontrado', 'GUARDADO_NOT_FOUND'))
+      // La vista previa de un guardado que no existe no da token: la confirmación con el token de uno que sí existía (borrado después).
+      prismaMock.onlineOrderGuardado.findFirst.mockResolvedValueOnce(fila({ id: 'g9' }) as never)
+      expect(parse(await confirmar({ venueId: 'v1', guardadoId: 'g9' }))).toMatchObject({
+        ok: false,
+        error: 'Ese pedido guardado no existe en este negocio.',
+      })
+    })
+
+    it('C3: confirm sin token, con un token falso o con el de OTRO guardado no cancela: devuelve la vista previa con su token', async () => {
+      const { confirmationToken: deOtro } = parse(await call('online_saved_order_cancel', { venueId: 'v1', guardadoId: 'g2' }))
+      for (const confirmationToken of [undefined, 'falso', deOtro]) {
+        const r = parse(await call('online_saved_order_cancel', { venueId: 'v1', guardadoId: 'g1', confirm: true, confirmationToken }))
+        expect(r).toMatchObject({ ok: false, requiresConfirmation: true, preview: { estado: 'Guardado → Cancelado' } })
+        expect(typeof r.confirmationToken).toBe('string')
+      }
+      expect(mockCancelarGuardado).not.toHaveBeenCalled()
+    })
+
+    it('C3: el token de la vista previa de otro negocio tampoco sirve aquí', async () => {
+      const otro = parse(await call('online_saved_order_cancel', { venueId: 'v1', guardadoId: 'g1' }))
+      const { issueConfirmation } = jest.requireActual('@/mcp/confirmation')
+      const deOtroNegocio = issueConfirmation(scope, 'online_saved_order_cancel', { venueId: 'v2', guardadoId: 'g1' })
+      expect(deOtroNegocio).not.toBe(otro.confirmationToken)
+      const r = parse(
+        await call('online_saved_order_cancel', { venueId: 'v1', guardadoId: 'g1', confirm: true, confirmationToken: deOtroNegocio }),
+      )
+      expect(r).toMatchObject({ requiresConfirmation: true })
+      expect(mockCancelarGuardado).not.toHaveBeenCalled()
+    })
+
+    it('C3: repetir la confirmación con el mismo token es seguro (el servicio dice que ya estaba cancelado)', async () => {
+      const args = { venueId: 'v1', guardadoId: 'g1' }
+      const { confirmationToken } = parse(await call('online_saved_order_cancel', args))
+      // El servicio es la única escritura y es idempotente: la segunda vez encuentra el guardado ya cancelado y no escribe bitácora.
+      mockCancelarGuardado.mockResolvedValue({ outcome: 'CANCELADO' })
+      for (let i = 0; i < 2; i++) {
+        expect(parse(await call('online_saved_order_cancel', { ...args, confirm: true, confirmationToken }))).toMatchObject({
+          ok: true,
+          outcome: 'CANCELADO',
+        })
+      }
+      expect(mockCancelarGuardado).toHaveBeenCalledTimes(2)
+      expect(mockCancelarGuardado).toHaveBeenNthCalledWith(2, expect.objectContaining({ venueId: 'v1', guardadoId: 'g1' }))
+      expect(mockAudit).not.toHaveBeenCalled()
+    })
+
+    it('un venue fuera de scope se rechaza antes de leer', async () => {
+      await expect(call('online_saved_order_cancel', { venueId: 'foreign', guardadoId: 'g1' })).rejects.toThrow(/out of scope/)
+      expect(prismaMock.onlineOrderGuardado.findFirst).not.toHaveBeenCalled()
+    })
+
+    it('el id del guardado usa el MISMO Zod de la API (id seguro)', () => {
+      const id = shapes.get('online_saved_order_cancel')!.guardadoId
+      expect(id.safeParse('g 1').error.issues[0].message).toBe('Pedido guardado inválido')
+      expect(id.safeParse('x'.repeat(41)).success).toBe(false)
+      expect(id.safeParse('g1').success).toBe(true)
+    })
   })
 })
