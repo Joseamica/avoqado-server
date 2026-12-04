@@ -81,7 +81,8 @@ async function computePeriodIssuedCostCents(venueId: string, from: Date, to: Dat
  * Sólo deja de contar lo que la cancelación DEVOLVIÓ: las salidas que ya existían cuando se canceló. Si el vale de venta se
  * seguía aplicando y descontó algo después (carrera entre cancelar y aplicar, hz:7dc9092c:D3), eso no regresó al almacén y
  * sigue siendo costo. El vale CANCELLATION comparte (venueId, sourceKind, sourceId) con el vale SALE que revirtió (llave
- * única: a lo más uno por venta).
+ * única: a lo más uno por venta). Sólo el APLICADO: un CANCELLATION SKIPPED es «la cocina ya lo había empezado» (2b) y lo
+ * descontado sigue siendo costo.
  * ponytail: «ya existía al cancelar» se decide por hora (misma instancia, mismo reloj); una salida a medio guardar en ese
  * instante queda del lado equivocado. Se vuelve exacto cuando la devolución tome la cerca del vale de venta (hz:7dc9092c:D3).
  * ponytail: las piezas vienen una fila por movimiento, como el `findMany` de antes (mismo redondeo por movimiento); si un
@@ -101,7 +102,7 @@ export async function computePeriodCogsCents(venueId: string, from: Date, to: Da
                  FROM "InventoryPostingLine" l
                  JOIN "InventoryPosting" s ON s.id = l."postingId" AND s."effectKind" = 'SALE'
                  JOIN "InventoryPosting" c
-                   ON c."venueId" = s."venueId" AND c."sourceKind" = s."sourceKind" AND c."sourceId" = s."sourceId" AND c."effectKind" = 'CANCELLATION'
+                   ON c."venueId" = s."venueId" AND c."sourceKind" = s."sourceKind" AND c."sourceId" = s."sourceId" AND c."effectKind" = 'CANCELLATION' AND c.status = 'APPLIED'
                 WHERE l.id = rmm."postingLineId" AND rmm."createdAt" <= c."createdAt"))
     `,
     prisma.$queryRaw<PiezaVendida[]>`
@@ -117,7 +118,7 @@ export async function computePeriodCogsCents(venueId: string, from: Date, to: Da
                  FROM "InventoryPostingLine" l
                  JOIN "InventoryPosting" s ON s.id = l."postingId" AND s."effectKind" = 'SALE'
                  JOIN "InventoryPosting" c
-                   ON c."venueId" = s."venueId" AND c."sourceKind" = s."sourceKind" AND c."sourceId" = s."sourceId" AND c."effectKind" = 'CANCELLATION'
+                   ON c."venueId" = s."venueId" AND c."sourceKind" = s."sourceKind" AND c."sourceId" = s."sourceId" AND c."effectKind" = 'CANCELLATION' AND c.status = 'APPLIED'
                 WHERE l.id = im."postingLineId" AND im."createdAt" <= c."createdAt"))
     `,
   ])
