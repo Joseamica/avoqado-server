@@ -123,3 +123,20 @@ it('`cambios` sin rol resuelto se rechaza', async () => {
   expect(guardarCambios).not.toHaveBeenCalled()
   expect(next).toHaveBeenCalledWith(expect.any(Error))
 })
+
+it('🔴 un comodín en `desmarcar` se rechaza (400, en español); en `marcar` sí se permite', async () => {
+  for (const comodin of ['*:*', 'orders:*', '*:read']) {
+    const r = res()
+    await updateRolePermissions(conCambios({ cambios: { marcar: [], desmarcar: [comodin] }, version: 'fabrica' }), r, jest.fn())
+    expect(r.status).toHaveBeenCalledWith(400)
+    expect(r.json).toHaveBeenCalledWith(
+      expect.objectContaining({
+        code: 'CAMBIOS_INVALIDOS',
+        error: 'Sólo se pueden quitar permisos uno por uno; para apagar «Todos los permisos» usa el interruptor.',
+      }),
+    )
+  }
+  expect(guardarCambios).not.toHaveBeenCalled()
+  await updateRolePermissions(conCambios({ cambios: { marcar: ['orders:*'], desmarcar: [] }, version: 'fabrica' }), res(), jest.fn())
+  expect(guardarCambios).toHaveBeenCalledTimes(1)
+})

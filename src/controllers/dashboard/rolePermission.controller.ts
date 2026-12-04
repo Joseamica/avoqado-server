@@ -14,7 +14,9 @@ const cuerpoConCambios = z.object({
   cambios: z.object(
     {
       marcar: listaDeNombres.max(1000, 'Demasiados permisos en un guardado'),
-      desmarcar: listaDeNombres.max(1000, 'Demasiados permisos en un guardado'),
+      desmarcar: listaDeNombres.max(1000, 'Demasiados permisos en un guardado').refine(l => l.every(p => !p.includes('*')), {
+        message: 'Sólo se pueden quitar permisos uno por uno; para apagar «Todos los permisos» usa el interruptor.',
+      }),
       accesoTotal: z.boolean({ invalid_type_error: '«Todos los permisos» debe ser sí o no' }).optional(),
     },
     { invalid_type_error: 'Los cambios no tienen la forma esperada', required_error: 'Faltan los cambios' },

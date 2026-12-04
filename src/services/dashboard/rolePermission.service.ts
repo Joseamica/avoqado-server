@@ -170,6 +170,10 @@ export async function guardarCambiosDelPuesto(p: {
   modifierRole: StaffRole
 }): Promise<{ role: StaffRole; permissions: string[]; listaExacta: true; cambio: boolean; version: string }> {
   const { venueId, role, cambios, version, modifiedById, modifierRole } = p
+  // `efectivosDeFila` no lee listas exactas en SUPERADMIN: guardarla volvería exacta una fila que nadie lee.
+  if (role === StaffRole.SUPERADMIN) {
+    throw new BadRequestError('Este puesto no se edita desde «Roles y permisos».', 'PUESTO_NO_EDITABLE')
+  }
   if (!canModifyRole(modifierRole, role)) {
     throw new ForbiddenError(`No puedes cambiar los permisos del puesto ${role}.`)
   }

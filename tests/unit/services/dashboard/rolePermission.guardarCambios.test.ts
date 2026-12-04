@@ -241,6 +241,19 @@ describe('guardarCambiosDelPuesto', () => {
     expect(escritos()).toBe(1)
   })
 
+  it('🔴 el puesto SUPERADMIN no se edita aquí (su lista exacta nadie la lee): 400 PUESTO_NO_EDITABLE sin escribir', async () => {
+    persona(['*:*'], StaffRole.SUPERADMIN)
+    await expect(
+      guardar(StaffRole.SUPERADMIN, { marcar: [], desmarcar: ['menu:read'] }, 'fabrica', StaffRole.SUPERADMIN),
+    ).rejects.toMatchObject({
+      statusCode: 400,
+      code: 'PUESTO_NO_EDITABLE',
+      message: 'Este puesto no se edita desde «Roles y permisos».',
+    })
+    expect(prismaMock.$transaction).not.toHaveBeenCalled()
+    expect(escritos()).toBe(0)
+  })
+
   it('un nombre desconocido o mal escrito se rechaza con 400', async () => {
     await expect(guardar(StaffRole.VIEWER, { marcar: ['sin-dos-puntos'], desmarcar: [] }, 'fabrica')).rejects.toMatchObject({
       statusCode: 400,
