@@ -132,12 +132,30 @@ const guardarAlta =
     await tx.dactilarDeLaSucursal.update({ where: { venueId: v }, data: { version: { increment: 1 } } })
   }
 
-/** La baja de una ficha con su propia red de 5 s (si se trabara en cruz, la prueba lo dice en vez de colgarse). */
-const bajaDeLaFicha = (staffVenueId: string) =>
+/** Una escritura con su propia red de 5 s (si se trabara en cruz, la prueba lo dice en vez de colgarse). */
+const conRed = (escritura: (tx: any) => Promise<unknown>) =>
   prisma.$transaction(async (tx: any) => {
     await tx.$executeRaw`SET LOCAL statement_timeout = '5s'`
-    await tx.staffVenue.update({ where: { id: staffVenueId }, data: { active: false } })
+    await escritura(tx)
   })
+
+const bajaDeLaFicha = (staffVenueId: string) => conRed(tx => tx.staffVenue.update({ where: { id: staffVenueId }, data: { active: false } }))
+
+/** Quitar (caja, panel o MCP) no toma persona ni ficha: huella y luego sucursal. Se aparca con la huella tomada. */
+const quitarAparcada = (p: Persona) =>
+  aparcar(
+    async tx => {
+      await tx.$queryRaw`SELECT 1 FROM "PlantillaDactilar" WHERE "staffVenueId" = ${p.staffVenueId} FOR UPDATE`
+    },
+    async tx => {
+      await tx.$queryRaw`SELECT 1 FROM "DactilarDeLaSucursal" WHERE "venueId" = ${venueId} FOR UPDATE`
+      await tx.plantillaDactilar.update({
+        where: { staffVenueId: p.staffVenueId },
+        data: { plantillasCifradas: null, formato: null, quitadaAt: new Date(), quitadaPor: 'pos', cambio: { increment: 1 } },
+      })
+      await tx.dactilarDeLaSucursal.update({ where: { venueId }, data: { version: { increment: 1 } } })
+    },
+  )
 
 beforeAll(async () => {
   orgId = (
@@ -299,20 +317,7 @@ describe('PlantillaDactilar: un solo orden de candados (Staff → StaffVenue →
     await registrar(p)
     const [c0, v0] = [(await fila(p.staffVenueId)).cambio, await version()]
 
-    // Quitar (caja, panel o MCP) no toma persona ni ficha: huella y luego sucursal. Se aparca con la huella tomada.
-    const quitar = aparcar(
-      async tx => {
-        await tx.$queryRaw`SELECT 1 FROM "PlantillaDactilar" WHERE "staffVenueId" = ${p.staffVenueId} FOR UPDATE`
-      },
-      async tx => {
-        await tx.$queryRaw`SELECT 1 FROM "DactilarDeLaSucursal" WHERE "venueId" = ${venueId} FOR UPDATE`
-        await tx.plantillaDactilar.update({
-          where: { staffVenueId: p.staffVenueId },
-          data: { plantillasCifradas: null, formato: null, quitadaAt: new Date(), quitadaPor: 'pos', cambio: { increment: 1 } },
-        })
-        await tx.dactilarDeLaSucursal.update({ where: { venueId }, data: { version: { increment: 1 } } })
-      },
-    )
+    const quitar = quitarAparcada(p)
     let baja: Promise<unknown> | undefined
     try {
       const pid = await aTiempo(quitar.pid, 8_000, 'la quitada no tomó la huella')
@@ -328,4 +333,41 @@ describe('PlantillaDactilar: un solo orden de candados (Staff → StaffVenue →
     expect(f.cambio).toBe(c0 + 1)
     expect(await version()).toBe(v0 + 1)
   })
+
+  // Una sola escritura que da de baja a varias personas (bajar de plan, eliminar a alguien): por fila, la base tomaría la
+  // sucursal por la primera persona y luego esperaría la huella de la segunda, que tiene una quitada que quiere la sucursal.
+  it.each([
+    [
+      'de fichas (staffVenue.updateMany)',
+      (ps: Persona[]) => (tx: any) =>
+        tx.staffVenue.updateMany({ where: { id: { in: ps.map(p => p.staffVenueId) } }, data: { active: false } }),
+    ],
+    [
+      'de personas (staff.updateMany)',
+      (ps: Persona[]) => (tx: any) => tx.staff.updateMany({ where: { id: { in: ps.map(p => p.staffId) } }, data: { active: false } }),
+    ],
+  ])(
+    'una baja de varias personas en una sola escritura %s no se traba con una quitada en curso de la segunda',
+    async (_caso, escritura) => {
+      const [a, b, c] = [await persona(), await persona(), await persona()]
+      for (const p of [a, b, c]) await registrar(p)
+      const v0 = await version()
+
+      const quitar = quitarAparcada(b)
+      let baja: Promise<unknown> | undefined
+      try {
+        const pid = await aTiempo(quitar.pid, 8_000, 'la quitada no tomó la huella')
+        baja = conRed(escritura([a, b, c]))
+        expect(await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: /UPDATE.*"Staff(Venue)?"/ })).not.toBeNull()
+      } finally {
+        quitar.soltar()
+      }
+      const r = await Promise.allSettled([quitar.fin, baja!])
+      expect(r.map(x => x.status)).toEqual(['fulfilled', 'fulfilled'])
+      quitada(await fila(a.staffVenueId), 'baja')
+      quitada(await fila(b.staffVenueId), 'pos')
+      quitada(await fila(c.staffVenueId), 'baja')
+      expect(await version()).toBe(v0 + 3) // una por huella quitada: A y C por la baja, B por la quitada
+    },
+  )
 })

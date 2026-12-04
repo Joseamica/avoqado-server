@@ -57,71 +57,93 @@ ALTER TABLE "DactilarDeLaSucursal" ADD CONSTRAINT "DactilarDeLaSucursal_venueId_
 
 -- La BAJA de la persona quita su huella aquí, en la base, en la misma escritura: así vale para todo escritor (también los
 -- que no saben de huellas, una versión vieja del SERVIDOR o un UPDATE a mano), igual que `StaffVenue.pinVersion`.
--- Un solo orden de candados en todo el sistema: Staff → StaffVenue → PlantillaDactilar → DactilarDeLaSucursal. Por eso cada
--- disparador toma primero la huella y luego la versión de la sucursal (una quitada en curso toma los dos en ese orden y no se
--- traba con la baja), y varias sucursales siempre en orden de `venueId`. Ningún disparador inserta en DactilarDeLaSucursal:
--- borrar una sucursal no choca con su llave foránea. La hora va en UTC, como la escribe Prisma (`now()` sola daría la de la
--- zona de la sesión).
+-- Un solo orden de candados en todo el sistema: Staff → StaffVenue → PlantillaDactilar → DactilarDeLaSucursal (una quitada
+-- en curso toma la huella y luego la sucursal, y no se traba con la baja). Los disparadores son POR SENTENCIA: una sola
+-- escritura puede dar de baja a varias personas o fichas (`updateMany` al bajar de plan, al eliminar a alguien en varias
+-- sucursales); uno por fila tomaría la sucursal de la primera antes que la huella de la segunda. Así, cada sentencia toma
+-- TODAS sus huellas en orden de `staffVenueId` y después TODAS sus sucursales en orden de `venueId`.
+-- Ningún disparador inserta en DactilarDeLaSucursal: borrar una sucursal no choca con su llave foránea. La hora va en UTC,
+-- como la escribe Prisma (`now()` sola daría la de la zona de la sesión).
 
--- Baja en una sucursal: `StaffVenue.active` pasa a false.
-CREATE OR REPLACE FUNCTION "plantillaDactilarBajaStaffVenue"() RETURNS trigger LANGUAGE plpgsql AS $$
+-- Quita las huellas vigentes de esas fichas y sube la versión de cada sucursal una vez por huella quitada. Sólo sube si de
+-- verdad quitó alguna (una ya quitada, también por una quitada que la baja tuvo que esperar, no cuenta otra vez).
+CREATE OR REPLACE FUNCTION "plantillaDactilarQuitarPorBaja"(fichas TEXT[]) RETURNS void LANGUAGE plpgsql AS $$
 DECLARE
-  sucursal TEXT;
+  sucursales TEXT[];
+  cuantas INT[];
 BEGIN
-  UPDATE "PlantillaDactilar"
-     SET "plantillasCifradas" = NULL, "formato" = NULL, "quitadaAt" = (now() AT TIME ZONE 'UTC'), "quitadaPor" = 'baja',
-         "quitadaPorStaffVenueId" = NULL, "cambio" = "cambio" + 1, "updatedAt" = (now() AT TIME ZONE 'UTC')
-   WHERE "staffVenueId" = NEW."id" AND "quitadaAt" IS NULL
-  RETURNING "venueId" INTO sucursal;
-  IF sucursal IS NOT NULL THEN
-    UPDATE "DactilarDeLaSucursal" SET "version" = "version" + 1 WHERE "venueId" = sucursal;
+  IF coalesce(cardinality(fichas), 0) = 0 THEN
+    RETURN;
   END IF;
+  PERFORM 1 FROM "PlantillaDactilar"
+    WHERE "staffVenueId" = ANY (fichas) AND "quitadaAt" IS NULL
+    ORDER BY "staffVenueId"
+      FOR UPDATE;
+  WITH quitadas AS (
+    UPDATE "PlantillaDactilar"
+       SET "plantillasCifradas" = NULL, "formato" = NULL, "quitadaAt" = (now() AT TIME ZONE 'UTC'), "quitadaPor" = 'baja',
+           "quitadaPorStaffVenueId" = NULL, "cambio" = "cambio" + 1, "updatedAt" = (now() AT TIME ZONE 'UTC')
+     WHERE "staffVenueId" = ANY (fichas) AND "quitadaAt" IS NULL
+    RETURNING "venueId"
+  ), porSucursal AS (
+    SELECT "venueId", count(*)::int AS n FROM quitadas GROUP BY "venueId"
+  )
+  SELECT array_agg("venueId" ORDER BY "venueId"), array_agg(n ORDER BY "venueId") INTO sucursales, cuantas FROM porSucursal;
+  IF sucursales IS NOT NULL THEN
+    PERFORM 1 FROM "DactilarDeLaSucursal" WHERE "venueId" = ANY (sucursales) ORDER BY "venueId" FOR UPDATE;
+    UPDATE "DactilarDeLaSucursal" d
+       SET "version" = d."version" + c.n
+      FROM unnest(sucursales, cuantas) AS c("venueId", n)
+     WHERE d."venueId" = c."venueId";
+  END IF;
+END;
+$$;
+
+-- Baja en una sucursal: `StaffVenue.active` pasa de true a false. Postgres no deja poner columnas (`UPDATE OF`) junto con
+-- las tablas de transición, así que el filtro va adentro.
+CREATE OR REPLACE FUNCTION "plantillaDactilarBajaStaffVenue"() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM "plantillaDactilarQuitarPorBaja"(ARRAY(
+    SELECT n."id"
+      FROM fichas_nuevas n
+      JOIN fichas_viejas o ON o."id" = n."id"
+     WHERE o."active" AND NOT n."active"
+  ));
   RETURN NULL;
 END;
 $$;
 
 DROP TRIGGER IF EXISTS "plantilla_dactilar_baja_staff_venue" ON "StaffVenue";
 CREATE TRIGGER "plantilla_dactilar_baja_staff_venue"
-  AFTER UPDATE OF "active" ON "StaffVenue"
-  FOR EACH ROW WHEN (OLD."active" AND NOT NEW."active")
-  EXECUTE FUNCTION "plantillaDactilarBajaStaffVenue"();
+  AFTER UPDATE ON "StaffVenue"
+  REFERENCING OLD TABLE AS fichas_viejas NEW TABLE AS fichas_nuevas
+  FOR EACH STATEMENT EXECUTE FUNCTION "plantillaDactilarBajaStaffVenue"();
 
--- Baja en toda la organización: `Staff.active` pasa a false. Quita su huella en cada sucursal donde la tenga vigente.
+-- Baja en toda la organización: `Staff.active` pasa de true a false. Quita su huella en cada sucursal donde la tenga.
 CREATE OR REPLACE FUNCTION "plantillaDactilarBajaStaff"() RETURNS trigger LANGUAGE plpgsql AS $$
-DECLARE
-  sucursales TEXT[];
 BEGIN
-  PERFORM 1
-     FROM "PlantillaDactilar" p
-     JOIN "StaffVenue" sv ON sv."id" = p."staffVenueId"
-    WHERE sv."staffId" = NEW."id" AND p."quitadaAt" IS NULL
-    ORDER BY p."venueId"
-      FOR UPDATE OF p;
-  WITH quitadas AS (
-    UPDATE "PlantillaDactilar" p
-       SET "plantillasCifradas" = NULL, "formato" = NULL, "quitadaAt" = (now() AT TIME ZONE 'UTC'), "quitadaPor" = 'baja',
-           "quitadaPorStaffVenueId" = NULL, "cambio" = p."cambio" + 1, "updatedAt" = (now() AT TIME ZONE 'UTC')
-      FROM "StaffVenue" sv
-     WHERE sv."id" = p."staffVenueId" AND sv."staffId" = NEW."id" AND p."quitadaAt" IS NULL
-    RETURNING p."venueId"
-  )
-  SELECT array_agg(DISTINCT "venueId" ORDER BY "venueId") INTO sucursales FROM quitadas;
-  IF sucursales IS NOT NULL THEN
-    PERFORM 1 FROM "DactilarDeLaSucursal" WHERE "venueId" = ANY (sucursales) ORDER BY "venueId" FOR UPDATE;
-    UPDATE "DactilarDeLaSucursal" SET "version" = "version" + 1 WHERE "venueId" = ANY (sucursales);
-  END IF;
+  PERFORM "plantillaDactilarQuitarPorBaja"(ARRAY(
+    SELECT sv."id"
+      FROM personas_nuevas n
+      JOIN personas_viejas o ON o."id" = n."id"
+      JOIN "StaffVenue" sv ON sv."staffId" = n."id"
+     WHERE o."active" AND NOT n."active"
+  ));
   RETURN NULL;
 END;
 $$;
 
 DROP TRIGGER IF EXISTS "plantilla_dactilar_baja_staff" ON "Staff";
 CREATE TRIGGER "plantilla_dactilar_baja_staff"
-  AFTER UPDATE OF "active" ON "Staff"
-  FOR EACH ROW WHEN (OLD."active" AND NOT NEW."active")
-  EXECUTE FUNCTION "plantillaDactilarBajaStaff"();
+  AFTER UPDATE ON "Staff"
+  REFERENCING OLD TABLE AS personas_viejas NEW TABLE AS personas_nuevas
+  FOR EACH STATEMENT EXECUTE FUNCTION "plantillaDactilarBajaStaff"();
 
 -- Borrar la fila (en cascada al borrar la ficha StaffVenue) también cambia la lista: sube la versión de su sucursal, si la
--- fila de la sucursal todavía existe (al borrar la sucursal entera ya puede no estar, y no pasa nada).
+-- fila de la sucursal todavía existe (al borrar la sucursal entera ya puede no estar, y no pasa nada). Va por fila: la
+-- cascada borra la huella de cada ficha en su propia sentencia, así que uno por sentencia no cambiaría el orden. Borrar a una
+-- persona en varias sucursales no forma ciclo (cada huella espera, a lo más, a una quitada de su propia sucursal); sólo
+-- borrar una sucursal entera, con una quitada en curso ahí, puede cruzarse, y Postgres cancela una (aceptado en el spec).
 CREATE OR REPLACE FUNCTION "plantillaDactilarBorrada"() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   UPDATE "DactilarDeLaSucursal" SET "version" = "version" + 1 WHERE "venueId" = OLD."venueId";
