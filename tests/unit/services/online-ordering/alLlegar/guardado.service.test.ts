@@ -387,6 +387,14 @@ describe('pedido guardado: la rama «al llegar» de createOnlineOrder', () => {
     expect(prismaMock.onlineOrderGuardado.create).not.toHaveBeenCalled()
   })
 
+  it('R2-1 (regresión): con sesión y un descuento automático que la tienda le enseñó, sin elegir beneficios, se guarda el total visto', async () => {
+    // La cotización interna es de lista ($206); la tienda le mostró $185.40 con el descuento automático vigente.
+    const res = await createOnlineOrder(noche({ beneficios: undefined, expectedTotal: '185.40' }), PUEDE_CREAR)
+    expect(res).toMatchObject({ guardado: { valeHasta: VALE_HASTA }, total: '185.40' })
+    const data = (prismaMock.onlineOrderGuardado.create.mock.calls[0][0] as any).data
+    expect(data.total.toFixed(2)).toBe('185.40')
+  })
+
   it('ajustes cambian entre cotizar y guardar (pausa a mano): rechazo durable que la misma llave repite', async () => {
     // al cotizar la tienda estaba cerrada y sin pausa; la fila releída bajo los candados ya trae la pausa a mano
     prismaMock.onlineOrderingSettings.findUnique.mockResolvedValueOnce({ ...FILA, manualPause: true })
