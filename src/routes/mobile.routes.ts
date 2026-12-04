@@ -1464,11 +1464,11 @@ const dactilar = [authenticateTokenMiddleware, requireVenueMembership, dactilarM
  *   post:
  *     tags: [Mobile Auth]
  *     summary: Huella — activar el lector en esta caja (idempotente)
- *     description: Con `teams:update` o la autorización de un gerente (de un uso, sin llave de operación). 200 `{ activadaAt }`.
+ *     description: "Con `teams:update` o la autorización de un gerente (de un uso, sin llave de operación). 200 `{ activadaAt }`."
  *     security: [{ bearerAuth: [] }]
  *     responses:
  *       200: { description: "{ activadaAt }" }
- *       422: { description: HUELLA_NO_DISPONIBLE o HUELLA_APARATO }
+ *       422: { description: "HUELLA_NO_DISPONIBLE o HUELLA_APARATO" }
  */
 router.post('/venues/:venueId/dactilar/caja', ...dactilar, checkPermission('teams:update'), dactilarMobileController.activarCaja)
 
@@ -1479,8 +1479,9 @@ router.post('/venues/:venueId/dactilar/caja', ...dactilar, checkPermission('team
  *     tags: [Mobile Auth]
  *     summary: Huella — empezar el alta (la persona acepta el permiso con su PIN)
  *     description: |
- *       Revisa la caja, la persona y su PIN ANTES de gastar la autorización del gerente (`teams:update`). Contesta una llave de
- *       alta cifrada que vale 3 min. Limitador propio por sesión (10 cada 15 min, devuelve los aciertos).
+ *       Revisa la caja, el aviso que la persona vio (`consentimientoSha256`, el de `GET …/dactilar/permiso`), la persona y su PIN
+ *       ANTES de gastar la autorización del gerente (`teams:update`); el PIN se compara sólo ahí. Contesta una llave de alta
+ *       cifrada que vale 3 min. Limitador propio por sesión (10 cada 15 min, devuelve los aciertos).
  *     security: [{ bearerAuth: [] }]
  *     requestBody:
  *       required: true
@@ -1488,17 +1489,18 @@ router.post('/venues/:venueId/dactilar/caja', ...dactilar, checkPermission('team
  *         application/json:
  *           schema:
  *             type: object
- *             required: [staffVenueId, pinDeLaPersona, consentimientoVersion]
+ *             required: [staffVenueId, pinDeLaPersona, consentimientoVersion, consentimientoSha256]
  *             properties:
  *               staffVenueId: { type: string }
  *               pinDeLaPersona: { type: string, description: "4 a 10 dígitos" }
  *               consentimientoVersion: { type: string }
+ *               consentimientoSha256: { type: string, description: "sha256 (64 hex en minúsculas) del texto que la caja mostró" }
  *     responses:
  *       201: { description: "{ llave, revision, venceAt, version }" }
- *       403: { description: Sin teams:update ni autorización }
- *       404: { description: La persona no es de esta sucursal o está dada de baja }
- *       422: { description: HUELLA_APARATO, HUELLA_SIN_PIN, HUELLA_PIN_DE_LA_PERSONA, HUELLA_TU_MISMO }
- *       429: { description: Demasiados intentos }
+ *       403: { description: "Sin teams:update ni autorización" }
+ *       404: { description: "La persona no es de esta sucursal o está dada de baja" }
+ *       422: { description: "HUELLA_APARATO, HUELLA_PERMISO_CAMBIO (el aviso cambió: mostrarlo otra vez), HUELLA_SIN_PIN, HUELLA_PIN_DE_LA_PERSONA, HUELLA_TU_MISMO" }
+ *       429: { description: "Demasiados intentos" }
  */
 router.post(
   '/venues/:venueId/dactilar/altas',
@@ -1521,10 +1523,10 @@ router.post(
  *       llave es seguro: 200 si ya estaba guardada; HUELLA_CAMBIO si alguien la quitó o la registró otra vez.
  *     security: [{ bearerAuth: [] }]
  *     responses:
- *       200: { description: Ya estaba guardada con esta llave }
+ *       200: { description: "Ya estaba guardada con esta llave" }
  *       201: { description: "{ staffVenueId, staffId, revision, cambio, version }" }
- *       422: { description: HUELLA_LLAVE, HUELLA_CAMBIO, HUELLA_LISTA_VIEJA, HUELLA_TOPE, HUELLA_FORMATO, HUELLA_AUTORIZO }
- *       503: { description: HUELLA_REINTENTA }
+ *       422: { description: "HUELLA_APARATO, HUELLA_LLAVE (también si la caja se reactivó), HUELLA_CAMBIO, HUELLA_LISTA_VIEJA, HUELLA_TOPE, HUELLA_FORMATO, HUELLA_AUTORIZO" }
+ *       503: { description: "HUELLA_REINTENTA" }
  */
 router.post(
   '/venues/:venueId/dactilar/altas/guardar',
@@ -1551,9 +1553,10 @@ router.get('/venues/:venueId/dactilar/personas', ...dactilar, validateRequest(pe
  *   get:
  *     tags: [Mobile Auth]
  *     summary: Huella — el texto del permiso que la persona acepta con su PIN
+ *     description: "La caja manda el `sha256` al empezar el alta (`consentimientoSha256`)."
  *     security: [{ bearerAuth: [] }]
  *     responses:
- *       200: { description: "{ version, texto }" }
+ *       200: { description: "{ version, texto, sha256 }" }
  */
 router.get('/venues/:venueId/dactilar/permiso', ...dactilar, validateRequest(permisoSchema), dactilarMobileController.permiso)
 
@@ -1563,10 +1566,11 @@ router.get('/venues/:venueId/dactilar/permiso', ...dactilar, validateRequest(per
  *   get:
  *     tags: [Mobile Auth]
  *     summary: Huella — la lista de huellas de la sucursal para esta caja
- *     description: Con `?version=` igual a la vigente, `{ version, sinCambios: true }`; si no, `{ version, total, huellas }`.
+ *     description: "Con `?version=` igual a la vigente, `{ version, sinCambios: true }`; si no, `{ version, total, huellas }`."
  *     security: [{ bearerAuth: [] }]
  *     responses:
- *       200: { description: La lista o «sin cambios» }
+ *       200: { description: "La lista o «sin cambios»" }
+ *       422: { description: "HUELLA_APARATO" }
  */
 router.get('/venues/:venueId/dactilar', ...dactilar, validateRequest(huellasSchema), dactilarMobileController.huellas)
 
@@ -1579,7 +1583,7 @@ router.get('/venues/:venueId/dactilar', ...dactilar, validateRequest(huellasSche
  *     security: [{ bearerAuth: [] }]
  *     responses:
  *       200: { description: "{ quitada: true } o { quitada: false, motivo: 'ya-no-estaba' | 'cambio' }" }
- *       503: { description: HUELLA_REINTENTA }
+ *       503: { description: "HUELLA_REINTENTA" }
  */
 router.delete(
   '/venues/:venueId/dactilar/:staffVenueId',
