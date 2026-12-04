@@ -1,7 +1,7 @@
 import OpenAI from 'openai'
 import { StaffRole } from '@prisma/client'
 import { getUserAccess } from '@/services/access/access.service'
-import { evaluatePermissionList, permissionListGrants } from '@/lib/permissions'
+import { concedeElAsistente } from '@/services/access/marcaBlanca'
 import { DEFAULT_TIMEZONE, type RelativeDateRange } from '@/utils/datetime'
 import { SharedQueryService, type DateRangeSpec } from '../shared-query.service'
 import { SecurityResponseService, SecurityViolationType } from '../security-response.service'
@@ -233,6 +233,7 @@ export class ConversationOrchestratorService {
       permissions: access.corePermissions,
       permissionsAreEffective: true,
       permissionsAreExact: access.listaExacta === true,
+      apagadosPorMarcaBlanca: access.apagadosPorMarcaBlanca,
       ipAddress: request.ipAddress,
     }
   }
@@ -292,12 +293,11 @@ export class ConversationOrchestratorService {
 
     if (capability?.permissions.length) {
       const permissionAccess = await getUserAccess(request.userId, request.venueId)
+      const apagados = permissionAccess.apagadosPorMarcaBlanca ?? []
       const hasRequiredPermission =
         request.userRole === UserRole.SUPERADMIN ||
         capability.permissions.every(permission =>
-          permissionAccess.listaExacta
-            ? permissionListGrants(permissionAccess.corePermissions, permission)
-            : evaluatePermissionList(permissionAccess.corePermissions, permission),
+          concedeElAsistente(permissionAccess.corePermissions, permissionAccess.listaExacta === true, apagados, permission),
         )
       if (!hasRequiredPermission) {
         return {

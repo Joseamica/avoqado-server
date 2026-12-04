@@ -5736,6 +5736,7 @@ Los datos que encontré muestran: ${JSON.stringify(finalExecution.result)}
       permissions: access.corePermissions,
       permissionsAreEffective: true,
       permissionsAreExact: access.listaExacta === true,
+      apagadosPorMarcaBlanca: access.apagadosPorMarcaBlanca,
       ipAddress: params.ipAddress,
     }
   }

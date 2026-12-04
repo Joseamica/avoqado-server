@@ -7,8 +7,17 @@
  */
 import { prismaMock } from '@tests/__helpers__/setup'
 import { getUserAccess, hasPermission } from '@/services/access/access.service'
-import { accesoPorFuncion, filtrarPorMarcaBlanca, type MarcaBlancaDelPuesto } from '@/services/access/marcaBlanca'
-import { permissionListGrants } from '@/lib/permissions'
+import {
+  accesoPorFuncion,
+  apagadosAlPuesto,
+  concedeElAsistente,
+  filtrarPorMarcaBlanca,
+  type MarcaBlancaDelPuesto,
+} from '@/services/access/marcaBlanca'
+import { evaluatePermissionList, getEffectiveRolePermissions, permissionListGrants } from '@/lib/permissions'
+import { permisosConocidos } from '@/lib/permisosDelRol'
+import { diferenciasPorLector } from '@/lib/migracionListaExacta'
+import { FORBIDDEN_LLM_PARAMS } from '@/services/dashboard/chatbot-actions/types'
 import { StaffRole } from '@prisma/client'
 
 /** Promociones restringida a OWNER; pedidos y menú para OWNER/ADMIN/MANAGER; TPVs ni se mencionan. */
@@ -164,6 +173,70 @@ describe('marca blanca + «Todos los permisos» (*:*)', () => {
       expect(hasPermission(access, 'tpv:read')).toBe(true)
       expect(access.corePermissions).not.toContain('*:*')
     })
+  })
+})
+
+/** Pedidos y Cobros sólo para OWNER: lo que el asistente recuperaba sumando dependencias (Codex r1 #2 y r2 #1). */
+const VENTAS_SOLO_DUENO = {
+  enabledFeatures: [
+    { code: 'AVOQADO_ORDERS', source: 'core', access: { allowedRoles: ['OWNER'], dataScope: 'venue' } },
+    { code: 'AVOQADO_PAYMENTS', source: 'core', access: { allowedRoles: ['OWNER'], dataScope: 'venue' } },
+  ],
+}
+const marcaDeVentas = (role: StaffRole): MarcaBlancaDelPuesto => ({
+  whiteLabelEnabled: true,
+  featureAccess: accesoPorFuncion({ config: VENTAS_SOLO_DUENO }, role).featureAccess,
+})
+
+describe('el asistente no se salta lo que la sucursal le apaga al puesto', () => {
+  /** Lo que hacen `conversation-orchestrator`, `action-engine` y text-to-SQL con el resultado de `getUserAccess`. */
+  const asistente = (a: Awaited<ReturnType<typeof getUserAccess>>, p: string) =>
+    concedeElAsistente(a.corePermissions, a.listaExacta === true, a.apagadosPorMarcaBlanca ?? [], p)
+
+  it.each([
+    ['fila heredada', { fila: { permissions: ['*:*'] } }],
+    ['Conjunto de Permisos', { conjunto: ['*:*'] }],
+  ])('ADMIN con *:* (%s): el asistente niega ventas y cobros, igual que el panel y el MCP', async (_n, origen) => {
+    negocio({ role: StaffRole.ADMIN, config: VENTAS_SOLO_DUENO, ...origen })
+    const access = await getUserAccess('staff1', 'v1')
+    // Antes de D5 contestaba todo; con el filtro solo, `orders:attach-customer` (sin mapa) le devolvía `orders:read` y `payments:read`.
+    expect(evaluatePermissionList(access.corePermissions, 'orders:read')).toBe(true)
+    expect(asistente(access, 'orders:read')).toBe(false)
+    expect(asistente(access, 'payments:read')).toBe(false)
+    // «Contesta igual que el panel»: para todo permiso conocido, el asistente concede lo mismo que `hasPermission`.
+    expect(permisosConocidos().filter(p => asistente(access, p) !== hasPermission(access, p))).toEqual([])
+  })
+
+  it('piezas sueltas: el asistente evalúa exactamente como hoy (sin `apagadosPorMarcaBlanca`)', async () => {
+    const sueltas = ['orders:attach-customer', 'payments:*', 'scale:use']
+    negocio({ role: StaffRole.MANAGER, config: VENTAS_SOLO_DUENO, fila: { permissions: sueltas } })
+    const access = await getUserAccess('staff1', 'v1')
+    expect(access.apagadosPorMarcaBlanca).toBeUndefined()
+    for (const p of permisosConocidos()) expect(asistente(access, p)).toBe(evaluatePermissionList(access.corePermissions, p))
+  })
+
+  it('sin marca blanca, SUPERADMIN, OWNER al que no le apagan nada: sin `apagadosPorMarcaBlanca`, como hoy', async () => {
+    negocio({ role: StaffRole.ADMIN, config: null, fila: { permissions: ['*:*'] } })
+    expect((await getUserAccess('staff1', 'v1')).apagadosPorMarcaBlanca).toBeUndefined()
+    negocio({ role: StaffRole.OWNER, config: VENTAS_SOLO_DUENO, fila: { permissions: ['*:*'] } })
+    expect((await getUserAccess('staff1', 'v1')).apagadosPorMarcaBlanca).toBeUndefined()
+    expect(apagadosAlPuesto(StaffRole.SUPERADMIN, marcaDeVentas(StaffRole.SUPERADMIN))).toEqual([])
+    for (const role of [StaffRole.OWNER, StaffRole.MANAGER, StaffRole.CASHIER, StaffRole.WAITER]) {
+      const lista = getEffectiveRolePermissions(role, null)
+      for (const p of permisosConocidos()) expect(concedeElAsistente(lista, false, [], p)).toBe(evaluatePermissionList(lista, p))
+    }
+  })
+
+  it('las piezas nuevas del contexto de acciones no las puede poner el modelo', () => {
+    expect(FORBIDDEN_LLM_PARAMS).toContain('apagadosPorMarcaBlanca')
+  })
+
+  it('fase 3: convertir una fila heredada *:* no cambia lo que contesta el asistente, con cualquier configuración', () => {
+    const fila = { permissions: ['*:*'], deniedPermissions: [], exactPermissions: [], exactSince: null }
+    const catalogo = { read: true, requestOverride: true }
+    for (const marca of [marcaDeVentas(StaffRole.ADMIN), marcaDe(StaffRole.ADMIN), { whiteLabelEnabled: true, featureAccess: {} }]) {
+      expect(diferenciasPorLector(StaffRole.ADMIN, fila, catalogo, marca).find(d => d.lector === 'chatbot')).toBeUndefined()
+    }
   })
 })
 

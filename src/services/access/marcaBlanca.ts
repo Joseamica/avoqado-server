@@ -5,6 +5,7 @@
  */
 import { StaffRole, type Prisma } from '@prisma/client'
 import { quitarDeLista } from '../../lib/permisosDelRol'
+import { evaluatePermissionList, permissionListGrants } from '../../lib/permissions'
 
 /**
  * Feature access configuration from white-label module config
@@ -238,7 +239,7 @@ export function filtrarPorMarcaBlanca(permisos: string[], role: StaffRole, marca
     return marca.featureAccess[featureCode]?.allowed === true
   })
   if (!permisos.includes('*:*')) return sueltos
-  const apagados = Object.keys(PERMISSION_TO_FEATURE_MAP).filter(p => marca.featureAccess[PERMISSION_TO_FEATURE_MAP[p]]?.allowed === false)
+  const apagados = apagadosAlPuesto(role, marca)
   const llave = apagados.join(',')
   let abiertos = todoMenos.get(llave)
   if (!abiertos) {
@@ -253,6 +254,23 @@ export function filtrarPorMarcaBlanca(permisos: string[], role: StaffRole, marca
 }
 
 const todoMenos = new Map<string, string[]>()
+
+/** Los permisos del mapa cuya función la configuración NOMBRA sin este puesto en `allowedRoles` (lo que la sucursal le apaga). */
+export function apagadosAlPuesto(role: StaffRole, marca: MarcaBlancaDelPuesto): string[] {
+  if (!marca.whiteLabelEnabled || role === StaffRole.SUPERADMIN) return []
+  return Object.keys(PERMISSION_TO_FEATURE_MAP).filter(p => marca.featureAccess[PERMISSION_TO_FEATURE_MAP[p]]?.allowed === false)
+}
+
+/**
+ * Cómo autoriza el asistente sobre la lista de `getUserAccess`: lista exacta, tal cual; si no, vuelve a sumar dependencias
+ * (`evaluatePermissionList`), como siempre, salvo lo que la sucursal le apaga al puesto (`apagados`, que `getUserAccess` sólo
+ * llena con «Todos los permisos»): ahí el asistente contesta como el panel y el MCP (hz:1d10e3f9:D5). Con piezas sueltas `apagados`
+ * llega vacío y nada cambia.
+ */
+export function concedeElAsistente(lista: string[], exacta: boolean, apagados: readonly string[], permiso: string): boolean {
+  if (exacta) return permissionListGrants(lista, permiso)
+  return permissionListGrants(lista, permiso) || (evaluatePermissionList(lista, permiso) && !apagados.includes(permiso))
+}
 
 /**
  * El módulo de marca blanca de cada sucursal, por lotes (3 consultas acotadas). `db` puede ser el cliente o una transacción.
