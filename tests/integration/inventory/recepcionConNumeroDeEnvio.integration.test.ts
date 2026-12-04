@@ -237,10 +237,10 @@ describe('recepción de la tablet con número de envío (hz:a66e7173:D1, 2a)', (
     expect(await constancias(o.orgId)).toBe(0)
   })
 
-  it('🔴 con número, una cantidad con decimales se rechaza sin tocar nada y el número sigue libre (Codex código r1 a r5)', async () => {
+  it('🔴 con número, más de 3 decimales exactos se rechaza sin tocar nada y el número sigue libre (Codex código r1 a r5)', async () => {
     const o = await orden('decimales-con-numero')
     await prisma.rawMaterial.update({ where: { id: o.mpId }, data: { unit: Unit.GRAM } })
-    for (const cantidad of [0.0004, 0.623]) {
+    for (const cantidad of [0.0004, 0.0000000009]) {
       const error = await errorDe(
         receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: cantidad }], 'staff-1', 'envio-1'),
       )
@@ -253,6 +253,17 @@ describe('recepción de la tablet con número de envío (hz:a66e7173:D1, 2a)', (
     expect(corregido).not.toHaveProperty('recepcionYaRegistrada', true)
     expect(await recibido(o.renglon)).toBe('2')
     expect(await constancias(o.orgId)).toBe(1)
+  })
+
+  it('🔴 con número, 3 decimales exactos entran, suben «Ya recibidos» y gastan el número (también con un entero grande)', async () => {
+    const o = await orden('tres-decimales-exactos')
+    await receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 0.623 }], 'staff-1', 'envio-1')
+
+    expect(await recibido(o.renglon)).toBe('0.623')
+    expect(await constancias(o.orgId)).toBe(1)
+    const otra = await errorDe(receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 1 }], 'staff-1', 'envio-1'))
+    expect(otra).toMatchObject({ statusCode: 409, code: 'RECEIVE_KEY_REUSED' })
+    expect(new Prisma.Decimal(16777216.001).decimalPlaces()).toBe(3)
   })
 
   it('sin número, una fracción de más de 3 decimales se porta como hoy', async () => {

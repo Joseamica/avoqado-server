@@ -416,11 +416,11 @@ export async function receiveStock(poId: string, venueId: string, items: Receive
   // rechaza: su meta no se puede comparar con lo recibido bajo el candado (Codex código r1 #2 y #4).
   const enviados = llave ? items.filter(i => typeof i.itemId === 'string' && i.itemId && i.receivedQuantity > 0).map(i => i.itemId) : []
   const repetido = new Set(enviados).size !== enviados.length
-  // Con número de envío, cantidades ENTERAS, que es lo que manda la tablet: así cada cantidad que mueve inventario también sube
-  // «Ya recibidos» y «subió» se decide sólo con eso (Codex código r1-r5: la familia de las fracciones y las presentaciones).
-  // Sin número, todo como hoy.
-  if (llave && items.some(i => i.receivedQuantity > 0 && !Number.isInteger(i.receivedQuantity))) {
-    throw new BadRequestError('Con número de envío, la cantidad recibida va en piezas enteras.')
+  // Con número de envío, a lo más 3 decimales EXACTOS (los de «Ya recibidos»): así cada cantidad que mueve inventario también sube
+  // «Ya recibidos» y «subió» se decide sólo con eso (Codex código r1-r5: la familia de las fracciones). Se cuentan con Decimal, no con
+  // una tolerancia de flotante (r5 #4). La tablet manda enteros; el panel, kilos. Sin número, todo como hoy.
+  if (llave && items.some(i => i.receivedQuantity > 0 && new Prisma.Decimal(i.receivedQuantity).decimalPlaces() > 3)) {
+    throw new BadRequestError('La cantidad recibida lleva a lo más 3 decimales.')
   }
   const firma = llave ? firmaDeLaRecepcion(items) : ''
   const { asientos, yaRegistrada } = await withDeadlockRetry(
