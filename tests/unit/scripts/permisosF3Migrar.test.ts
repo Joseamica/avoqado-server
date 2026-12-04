@@ -484,10 +484,10 @@ describe('--foto y --aplicar · el servidor en vivo ya es 3a y habla con la MISM
     },
   )
 
-  it('🔴 con 6 lecturas sin `bd`, se niega («no trae una huella válida»)', async () => {
+  it('🔴 con 6 lecturas sin `bd`, se niega: todavía no tiene su huella o su base falló un momento, reintenta en un minuto', async () => {
     const fetch = cinco(salud())
     await expect(exigirServidorConListasExactas('https://api.ejemplo.test', base, { fetch, esperar: sinEsperar })).rejects.toThrow(
-      /no trae una huella válida.*ausente/,
+      /todavía no tiene la huella de su base.*falló un momento.*reintenta en un minuto\. No se escribió nada\./,
     )
     expect(fetch).toHaveBeenCalledTimes(6)
   })

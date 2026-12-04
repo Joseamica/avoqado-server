@@ -69,19 +69,22 @@ describe('huella de la base', () => {
   })
 })
 
-describe('huella para /health: se recalcula cada minuto (Codex f3-código r4 y r5)', () => {
+describe('huella para /health: sólo sale si se calculó BIEN hace menos de un minuto (Codex f3-código r4, r5 y r6)', () => {
   const REINICIADO = { ...OID, arranque: '1733339999000000' }
   const DESPUES = `oid-${hex('oid:16384/av-db/1733339999000000')}`
   const otraFila = (n: number) => ({ id: `730000000000000000${n}`, bd: 'av-db' })
   const otra = (n: number) => `sys-${hex(`sys:730000000000000000${n}/av-db`)}`
   const vaciar = () => new Promise(r => setImmediate(r))
+  // ¿Contesta sin esperar? Una respuesta inmediata llega antes del siguiente turno del bucle de eventos; una que espera, no.
+  const ESPERA = Symbol('espera')
+  const alInstante = <T>(p: Promise<T>) => Promise.race([p, new Promise<typeof ESPERA>(r => setImmediate(() => r(ESPERA)))])
   let t: number
   const reloj = () => t
   beforeEach(() => {
     t = 1_000_000
   })
 
-  it('🔴 un reinicio de Postgres se ve al minuto: el chequeo que vence contesta la guardada y arranca el refresco', async () => {
+  it('🔴 un reinicio de Postgres se ve en el primer chequeo después del minuto (espera el cálculo nuevo, nunca da el viejo)', async () => {
     const opciones: { sys: 'sin-permiso'; oid: object } = { sys: 'sin-permiso', oid: OID }
     const db = baseFalsa(opciones)
     const huella = crearHuellaDeLaBase(db, { ahora: reloj })
@@ -92,12 +95,26 @@ describe('huella para /health: se recalcula cada minuto (Codex f3-código r4 y r
     expect(await huella()).toBe(DE_RESPALDO)
     expect(db.$queryRaw).toHaveBeenCalledTimes(consultas)
     t += 1
-    expect(await huella()).toBe(DE_RESPALDO)
-    await vaciar()
     expect(await huella()).toBe(DESPUES)
   })
 
-  it('🔴 si el cálculo falla, avisa y se queda la última buena otro minuto', async () => {
+  it('🔴 vencida y el cálculo nuevo llega antes de 1 s: la huella NUEVA, nunca la vieja', async () => {
+    const pendientes: Array<(v: unknown) => void> = []
+    let colgar = false
+    const db = {
+      $queryRaw: jest.fn(() => (colgar ? new Promise(r => pendientes.push(r)) : Promise.resolve([SYS]))),
+    } as any
+    const huella = crearHuellaDeLaBase(db, { ahora: reloj })
+    expect(await huella()).toBe(ESPERADA)
+    colgar = true
+    t += VIGENCIA_DE_LA_HUELLA_MS
+    const chequeo = huella()
+    expect(await alInstante(chequeo)).toBe(ESPERA)
+    pendientes[0]([otraFila(2)])
+    expect(await chequeo).toBe(otra(2))
+  })
+
+  it('🔴 si el cálculo falla, avisa y contesta SIN huella durante el minuto siguiente, aunque antes hubiera una buena', async () => {
     let falla = false
     const db = {
       $queryRaw: jest.fn(async () => {
@@ -110,23 +127,44 @@ describe('huella para /health: se recalcula cada minuto (Codex f3-código r4 y r
     expect(await huella()).toBe(ESPERADA)
     falla = true
     t += VIGENCIA_DE_LA_HUELLA_MS
-    expect(await huella()).toBe(ESPERADA)
-    await vaciar()
+    expect(await huella()).toBeUndefined()
     expect(avisar).toHaveBeenCalledTimes(1)
     const consultas = db.$queryRaw.mock.calls.length
     t += VIGENCIA_DE_LA_HUELLA_MS - 1
-    expect(await huella()).toBe(ESPERADA)
+    expect(await huella()).toBeUndefined()
     expect(db.$queryRaw).toHaveBeenCalledTimes(consultas)
+    falla = false
+    t += 1
+    expect(await huella()).toBe(ESPERADA)
   })
 
-  it('🔴 peticiones al mismo tiempo esperan UNA sola consulta', async () => {
+  it('🔴 vencida y con otra consulta ya en vuelo: contesta SIN huella al instante (ni espera ni da la vieja)', async () => {
+    let soltar!: (v: unknown) => void
+    let colgar = false
+    const db = {
+      $queryRaw: jest.fn(() => (colgar ? new Promise(r => (soltar = r)) : Promise.resolve([SYS]))),
+    } as any
+    const huella = crearHuellaDeLaBase(db, { ahora: reloj })
+    expect(await huella()).toBe(ESPERADA)
+    colgar = true
+    t += VIGENCIA_DE_LA_HUELLA_MS
+    const primero = huella()
+    expect(await alInstante(primero)).toBe(ESPERA)
+    expect(await alInstante(huella())).toBeUndefined()
+    expect(db.$queryRaw).toHaveBeenCalledTimes(2)
+    soltar([SYS])
+    expect(await primero).toBe(ESPERADA)
+  })
+
+  it('peticiones al mismo tiempo hacen UNA sola consulta (la primera la espera; las demás contestan sin huella)', async () => {
     let soltar!: (v: unknown) => void
     const db = { $queryRaw: jest.fn(() => new Promise(r => (soltar = r))) } as any
     const huella = crearHuellaDeLaBase(db, { ahora: reloj })
     const tres = [huella(), huella(), huella()]
     soltar([SYS])
-    expect(await Promise.all(tres)).toEqual([ESPERADA, ESPERADA, ESPERADA])
+    expect(await Promise.all(tres)).toEqual([ESPERADA, undefined, undefined])
     expect(db.$queryRaw).toHaveBeenCalledTimes(1)
+    expect(await huella()).toBe(ESPERADA)
   })
 
   it('sin huella todavía y la base lenta, contesta sin esperarla más del tope y la consulta sigue sola', async () => {
@@ -140,7 +178,7 @@ describe('huella para /health: se recalcula cada minuto (Codex f3-código r4 y r
     expect(db.$queryRaw).toHaveBeenCalledTimes(1)
   })
 
-  describe('con un refresco colgado (Codex r5)', () => {
+  describe('con un refresco colgado (Codex r5 y r6)', () => {
     const pendientes: Array<(v: unknown) => void> = []
     const baseQueSeCuelga = () => {
       let colgar = false
@@ -153,34 +191,37 @@ describe('huella para /health: se recalcula cada minuto (Codex f3-código r4 y r
       pendientes.length = 0
     })
 
-    it('🔴 con una huella guardada, cada chequeo contesta al instante y hay un solo refresco en vuelo', async () => {
+    it('🔴 con reloj falso: un chequeo por segundo durante dos minutos espera a lo más UNA vez por minuto, y nunca da la vieja', async () => {
       const { db, colgar } = baseQueSeCuelga()
-      // Sin el tope de 1 s: si algún chequeo esperara la consulta colgada, esta prueba no terminaría.
-      const huella = crearHuellaDeLaBase(db, { ahora: reloj, esperaMaxima: 10 * 60_000 })
+      const huella = crearHuellaDeLaBase(db, { ahora: reloj, esperaMaxima: 20 })
       expect(await huella()).toBe(ESPERADA)
       colgar()
       t += VIGENCIA_DE_LA_HUELLA_MS
-      for (let i = 0; i < 5; i++) {
-        expect(await huella()).toBe(ESPERADA)
+      let esperas = 0
+      for (let i = 0; i < 120; i++) {
+        const r = await alInstante(huella())
+        if (r === ESPERA) esperas++
+        else expect(r).toBeUndefined()
         t += 1_000
       }
-      expect(db.$queryRaw).toHaveBeenCalledTimes(2)
+      expect(esperas).toBe(2)
+      expect(db.$queryRaw).toHaveBeenCalledTimes(3)
     })
 
     it('🔴 una consulta colgada más de un minuto se abandona: arranca otra, su resultado manda, y la vieja que llega tarde no pisa', async () => {
       const { db, colgar } = baseQueSeCuelga()
-      const huella = crearHuellaDeLaBase(db, { ahora: reloj, esperaMaxima: 10 * 60_000 })
+      const huella = crearHuellaDeLaBase(db, { ahora: reloj, esperaMaxima: 5 })
       expect(await huella()).toBe(ESPERADA)
       colgar()
       t += VIGENCIA_DE_LA_HUELLA_MS
-      expect(await huella()).toBe(ESPERADA) // arranca la 1.ª (se cuelga)
+      expect(await huella()).toBeUndefined() // arranca la 1.ª (se cuelga)
       t += VIGENCIA_DE_LA_HUELLA_MS
-      expect(await huella()).toBe(ESPERADA) // la 1.ª ya lleva un minuto: arranca la 2.ª
+      expect(await huella()).toBeUndefined() // la 1.ª ya lleva un minuto: arranca la 2.ª
       expect(db.$queryRaw).toHaveBeenCalledTimes(3)
       const [primera, segunda] = pendientes
       primera([otraFila(2)]) // la abandonada llega tarde, con la 2.ª todavía en vuelo
       await vaciar()
-      expect(await huella()).toBe(ESPERADA)
+      expect(await alInstante(huella())).toBeUndefined()
       expect(db.$queryRaw).toHaveBeenCalledTimes(3) // la 2.ª sigue siendo la consulta en vuelo
       segunda([otraFila(3)])
       await vaciar()
@@ -229,10 +270,10 @@ describe('GET /health', () => {
     expect(res.body).toEqual({ status: 'ok', timestamp: expect.any(String), listasExactas: 1, bd: ESPERADA })
   })
 
-  it('si al siguiente minuto falla, sigue trayendo la última buena', async () => {
+  it('si al siguiente minuto el cálculo falla, ya no trae `bd` (nunca una vencida) y sigue contestando ok', async () => {
     ahora.mockReturnValue(T0 + 2 * VIGENCIA_DE_LA_HUELLA_MS)
     const res = await request(app).get('/health')
     expect(res.status).toBe(200)
-    expect(res.body.bd).toBe(ESPERADA)
+    expect(res.body).toEqual({ status: 'ok', timestamp: expect.any(String), listasExactas: 1 })
   })
 })

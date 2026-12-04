@@ -406,7 +406,12 @@ export async function exigirServidorConListasExactas(
     const lectura = `${url}, lectura ${leidas + 1}`
     if (salud.listasExactas !== MARCA_DE_SALUD.listasExactas)
       throw new Detenido(`El servidor en vivo (${lectura}) todavía no es el 3a: publica el SERVIDOR 3a primero. No se escribió nada.`)
-    if (salud.bd == null && ++sinHuella <= veces) continue
+    if (salud.bd == null) {
+      if (++sinHuella <= veces) continue
+      throw new Detenido(
+        `El servidor en vivo (${lectura}) todavía no tiene la huella de su base, o su base falló un momento: reintenta en un minuto. No se escribió nada.`,
+      )
+    }
     const metodo = metodoDeHuella(salud.bd)
     if (!metodo)
       throw new Detenido(

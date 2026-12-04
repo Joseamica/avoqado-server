@@ -2,17 +2,19 @@ import { createHash } from 'node:crypto'
 import type { PrismaClient } from '@prisma/client'
 
 /**
- * Huella corta y opaca de la base de datos (Codex f3-código r2 #1, r3 y r4, hz:e255fb63:D3). El SERVIDOR la pone en `/health`
- * como `bd`, refrescada cada minuto sin hacer esperar al chequeo (`crearHuellaDeLaBase`); el script de la fase 3 la calcula con SU conexión, con
- * ESTA misma función y con el MISMO método que dice el valor del servidor, y exige que coincidan: así sabe que el servidor en
- * vivo habla con la MISMA base que va a convertir. No dice nada de la base (ni nombre ni host).
+ * Huella corta y opaca de la base de datos (Codex f3-código r2 #1, r3, r4 y r6, hz:e255fb63:D3). El SERVIDOR la pone en
+ * `/health` como `bd`, sólo si la calculó bien hace menos de un minuto (`crearHuellaDeLaBase`); el script de la fase 3 la calcula
+ * con SU conexión, con ESTA misma función y con el MISMO método que dice el valor del servidor, y exige que coincidan: así sabe
+ * que el servidor en vivo habla con la MISMA base que va a convertir. No dice nada de la base (ni nombre ni host).
+ * El proceso no cambia de base sin reiniciarse (Prisma fija la URL al arrancar): la huella de un servidor vivo sólo cambia si
+ * Postgres se reinicia (método `oid`).
  *
  * El valor es `<método>-<12 hex>`, los primeros 12 hex del sha256 de:
  * - `sys`: `sys:<system_identifier>/<current_database()>` (el clúster), si el usuario puede leer `pg_control_system()`;
  * - `oid` (respaldo, cualquier usuario lo lee): `oid:<oid de la base>/<current_database()>/<arranque de Postgres>`. El arranque
  *   (`pg_postmaster_start_time()`, en microsegundos desde 1970: no depende de la zona de la sesión) separa dos clústeres con el
- *   mismo nombre de base y el mismo oid. Si Postgres se reinicia, la huella cambia: `/health` trae la nueva en a lo más un
- *   minuto y, mientras tanto, el script se niega («otra base… reintenta en un minuto»): seguro, nunca acepta de más.
+ *   mismo nombre de base y el mismo oid. Si Postgres se reinicia, la huella cambia: `/health` trae la nueva (o nada) en a lo
+ *   más un minuto y, mientras tanto, el script se niega («… reintenta en un minuto»): seguro, nunca acepta de más.
  * El prefijo `sys:`/`oid:` dentro del hash evita que los dos métodos coincidan por accidente. Sin dependencias que lleguen a Prisma
  * en ejecución: el script la importa.
  */
@@ -51,20 +53,22 @@ export function metodoDeHuella(bd: unknown): MetodoDeHuella | null {
   return m ? (m[1] as MetodoDeHuella) : null
 }
 
-/** Cuánto vale la huella guardada antes de volver a calcularla (Codex f3-código r4: un reinicio de Postgres cambia la `oid`). */
+/** Cuánto vale una huella calculada: pasado esto, ya no sale (Codex f3-código r4 y r6). */
 export const VIGENCIA_DE_LA_HUELLA_MS = 60_000
-/** `/health` es la revisión de salud de Render: sin huella guardada, nunca espera a la base más que esto. */
+/** `/health` es la revisión de salud de Render: nunca espera a la base más que esto. */
 export const ESPERA_MAXIMA_DE_LA_HUELLA_MS = 1_000
 
 type Vuelo = { desde: number; p: Promise<string | undefined> }
 
 /**
- * La huella para `/health` (Codex f3-código r4 y r5): se calcula al pedirla y se guarda; a los `VIGENCIA_DE_LA_HUELLA_MS` se refresca.
- * - Con huella guardada contesta AL INSTANTE con ella; si venció, arranca el refresco atrás. Sólo sin huella todavía espera la
- *   consulta, a lo más `esperaMaxima` (luego contesta sin huella y la consulta sigue sola).
- * - Una sola consulta en vuelo; una que lleva más de `VIGENCIA_DE_LA_HUELLA_MS` se abandona y la siguiente petición arranca otra.
- *   Lo que conteste una abandonada no pisa nada.
- * - Si el cálculo falla, `avisar` y se queda la última buena (o ninguna) otro minuto. Nunca lanza.
+ * La huella para `/health` (Codex f3-código r4, r5 y r6): sale SÓLO si se calculó BIEN hace menos de `VIGENCIA_DE_LA_HUELLA_MS`;
+ * nunca una vencida.
+ * - Vigente: contesta la guardada (o nada, si el último cálculo falló).
+ * - Vencida y sin consulta en vuelo: arranca una y la espera a lo más `esperaMaxima`; si no llega, contesta sin huella.
+ * - Vencida y con una consulta en vuelo: contesta sin huella al instante. Con la base colgada, a lo más un chequeo por minuto espera.
+ * - Una consulta en vuelo por más de `VIGENCIA_DE_LA_HUELLA_MS` se abandona (la siguiente petición arranca otra) y lo que conteste
+ *   después no pisa nada.
+ * - Si el cálculo falla: `avisar` y sin huella durante el minuto siguiente. Nunca lanza.
  */
 export function crearHuellaDeLaBase(
   db: Pick<PrismaClient, '$queryRaw'>,
@@ -81,17 +85,17 @@ export function crearHuellaDeLaBase(
       // el aviso tampoco puede tumbar la salud
     }
   }
-  // Sólo la consulta vigente escribe el resultado.
+  // Sólo la consulta vigente escribe el resultado; una abandonada no pisa nada ni contesta.
   const terminar = (vuelo: Vuelo, h?: string) => {
-    if (enVuelo === vuelo) {
-      if (h) valor = h
-      calculadaEn = ahora()
-      enVuelo = undefined
-    }
+    if (enVuelo !== vuelo) return undefined
+    valor = h
+    calculadaEn = ahora()
+    enVuelo = undefined
     return valor
   }
-  const refrescar = (): Promise<string | undefined> => {
-    if (enVuelo && ahora() - enVuelo.desde < VIGENCIA_DE_LA_HUELLA_MS) return enVuelo.p
+  return () => {
+    if (ahora() - calculadaEn < VIGENCIA_DE_LA_HUELLA_MS) return Promise.resolve(valor)
+    if (enVuelo && ahora() - enVuelo.desde < VIGENCIA_DE_LA_HUELLA_MS) return Promise.resolve(undefined)
     const vuelo: Vuelo = {
       desde: ahora(),
       p: calcularHuellaDeLaBase(db).then(
@@ -103,16 +107,7 @@ export function crearHuellaDeLaBase(
       ),
     }
     enVuelo = vuelo
-    return vuelo.p
-  }
-  return () => {
-    const vencida = ahora() - calculadaEn >= VIGENCIA_DE_LA_HUELLA_MS
-    if (valor !== undefined) {
-      if (vencida) void refrescar()
-      return Promise.resolve(valor)
-    }
-    if (!vencida) return Promise.resolve(undefined)
-    return conTope(refrescar(), o.esperaMaxima ?? ESPERA_MAXIMA_DE_LA_HUELLA_MS, () => valor)
+    return conTope(vuelo.p, o.esperaMaxima ?? ESPERA_MAXIMA_DE_LA_HUELLA_MS, () => undefined)
   }
 }
 
