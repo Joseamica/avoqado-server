@@ -730,7 +730,7 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
         rawMaterial: { id: RM_ID, name: 'Carne', unit: 'KILOGRAM', currentStock: new Decimal(0), perishable: false, shelfLifeDays: null },
         batches,
       })
-    const guardar = (quantityReceived: number | undefined, receiveStatus = PurchaseOrderItemStatus.RECEIVED) =>
+    const guardar = (quantityReceived: number | undefined, receiveStatus: PurchaseOrderItemStatus = PurchaseOrderItemStatus.RECEIVED) =>
       updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, { receiveStatus, quantityReceived } as any)
     const nadaSeMovio = () => {
       expect(mockedPrisma.stockBatch.create).not.toHaveBeenCalled()
@@ -865,7 +865,7 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
 // hz:a66e7173:D14 · el panel manda lo que pintó al abrir la orden (cantidad y estado). Si alguien escribió el renglón mientras
 // tanto, el servidor no lo pisa: contesta 409 con su propio código y no toca nada. Sin esos campos, exactamente como antes.
 describe('updatePurchaseOrderItemStatus — lo que el panel vio al abrir (D14)', () => {
-  const recibido = (cantidad: number, estado = PurchaseOrderItemStatus.RECEIVED) =>
+  const recibido = (cantidad: number, estado: PurchaseOrderItemStatus = PurchaseOrderItemStatus.RECEIVED) =>
     makeItem({
       quantityReceived: new Decimal(cantidad),
       receiveStatus: estado,
