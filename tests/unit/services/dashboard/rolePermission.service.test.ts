@@ -158,6 +158,8 @@ describe('updateRolePermissions — panel viejo y lista exacta', () => {
           candadoTomado = true
           return 1
         }),
+        // antes del script (la marca de la fase 3 sin poner): manda lo que se lee de la fila bajo el candado
+        platformSettings: { findUnique: jest.fn(async () => null) },
         venueRolePermission: {
           findUnique: jest.fn(async () => (candadoTomado ? filaExacta : null)),
           upsert: jest.fn(),

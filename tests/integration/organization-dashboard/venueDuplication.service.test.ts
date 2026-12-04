@@ -12,6 +12,7 @@ import { getVenueBaseTier } from '@/services/access/basePlan.service'
 import { getVenueSeatCap } from '@/services/access/seatCap.service'
 import { generateSlug } from '@/utils/slugify'
 import { duplicateVenue, getVenueDuplicationOptions } from '@/services/organization-dashboard/venueDuplication.service'
+import { aTiempo, esperarBloqueado } from '@tests/__helpers__/candadosDePostgres'
 
 const tag = `dup${randomUUID().slice(0, 8)}`
 const ORG_A = cuid()
@@ -683,5 +684,56 @@ describe('getVenueDuplicationOptions', () => {
     expect(supIds).not.toContain(s.supInactivo)
     expect(supIds).not.toContain(s.supOtraOrg)
     expect(supIds).not.toContain(s.waiter)
+  })
+})
+
+// «Permisos como Square», fase 3 (hz:e255fb63:D3): el corte en un solo paso. Si el script de la lista exacta corre mientras se
+// duplica una tienda, la copia espera su candado de tabla y lee los permisos de la modelo YA convertidos; nunca deja en la tienda
+// nueva una fila heredada vieja después de que el script decidió que no quedaba ninguna.
+describe('duplicateVenue — con el script de la lista exacta corriendo a la vez', () => {
+  it('🔴 espera al script y copia la fila de la modelo ya convertida a lista exacta', async () => {
+    jest.spyOn(notificationService, 'sendNotification').mockResolvedValue(null)
+    const waiter = { venueId_role: { venueId: modeloId, role: 'WAITER' as const } }
+    let soltar: () => void = () => undefined
+    const puedeSoltar = new Promise<void>(r => (soltar = r))
+    let avisar: (pid: number) => void = () => undefined
+    const pidScript = new Promise<number>(r => (avisar = r))
+    const script = prisma.$transaction(
+      async tx => {
+        await tx.$executeRaw`SET LOCAL lock_timeout = '10s'`
+        await tx.$executeRaw`LOCK TABLE "VenueRolePermission" IN EXCLUSIVE MODE`
+        await tx.venueRolePermission.update({
+          where: waiter,
+          data: { exactPermissions: ['orders:read', 'orders:create'], exactSince: new Date('2026-12-04T00:00:00Z') },
+        })
+        const [{ pid }] = await tx.$queryRaw<Array<{ pid: number }>>`SELECT pg_backend_pid() AS pid`
+        avisar(Number(pid))
+        await aTiempo(puedeSoltar, 20_000, 'nadie soltó al script')
+      },
+      { timeout: 30_000 },
+    )
+    let duplicada: ReturnType<typeof duplicateVenue> | undefined
+    try {
+      const pid = await aTiempo(pidScript, 10_000, 'el script no tomó la tabla')
+      duplicada = duplicateVenue(entrada())
+      duplicada.catch(() => undefined)
+      expect(await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: /LOCK TABLE/i })).not.toBeNull()
+    } finally {
+      soltar()
+    }
+    try {
+      await aTiempo(script, 10_000, 'el script no terminó')
+      const { venueId } = await aTiempo(duplicada!, 15_000, 'la duplicación no terminó')
+      const copia = await prisma.venueRolePermission.findUniqueOrThrow({ where: { venueId_role: { venueId, role: 'WAITER' } } })
+      expect(copia).toMatchObject({
+        permissions: ['orders:read'],
+        exactPermissions: ['orders:read', 'orders:create'],
+        exactSince: new Date('2026-12-04T00:00:00Z'),
+      })
+    } finally {
+      // La modelo vuelve a su fila heredada (por si alguna prueba la lee después).
+      await prisma.venueRolePermission.update({ where: waiter, data: { exactPermissions: [], exactSince: null } })
+      jest.restoreAllMocks()
+    }
   })
 })

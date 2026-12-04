@@ -39,8 +39,8 @@ it('🔴 borrar usa el rol resuelto en el venue (MANAGER), no el del token (OWNE
     resolvedRole: 'MANAGER',
   } as any
   await deleteRolePermissions(req, res(), jest.fn())
-  // El 4º argumento es el autor del asiento de bitácora (hallazgo del /full-testing del 25-sep).
-  expect(borrar).toHaveBeenCalledWith('venue-B', 'ADMIN', 'MANAGER', 'u1')
+  // El 4º argumento es el autor del asiento de bitácora (hallazgo del /full-testing del 25-sep); el 5º, la versión (sin ella, como hoy).
+  expect(borrar).toHaveBeenCalledWith('venue-B', 'ADMIN', 'MANAGER', 'u1', undefined)
 })
 
 it('🔴 sin rol resuelto se rechaza: nunca cae al rol del token', async () => {
@@ -139,4 +139,27 @@ it('🔴 un comodín en `desmarcar` se rechaza (400, en español); en `marcar` s
   expect(guardarCambios).not.toHaveBeenCalled()
   await updateRolePermissions(conCambios({ cambios: { marcar: ['orders:*'], desmarcar: [] }, version: 'fabrica' }), res(), jest.fn())
   expect(guardarCambios).toHaveBeenCalledTimes(1)
+})
+
+// «Permisos como Square», fase 3 (hz:e255fb63:D3): «Restablecer» del editor nuevo manda la versión que vio.
+it('borrar con ?version= se la pasa al servicio; sin ella, como hoy', async () => {
+  const req = (query: Record<string, unknown>) =>
+    ({ params: { venueId: 'venue-B', role: 'WAITER' }, query, authContext: { userId: 'u1' }, resolvedRole: 'OWNER' }) as any
+  await deleteRolePermissions(req({ version: '2026-12-04T10:00:00.000Z' }), res(), jest.fn())
+  expect(borrar).toHaveBeenLastCalledWith('venue-B', 'WAITER', 'OWNER', 'u1', '2026-12-04T10:00:00.000Z')
+  await deleteRolePermissions(req({}), res(), jest.fn())
+  expect(borrar).toHaveBeenLastCalledWith('venue-B', 'WAITER', 'OWNER', 'u1', undefined)
+})
+
+it('borrar con una versión que no es texto (repetida o vacía) responde 400 y no llama al servicio', async () => {
+  for (const version of [['a', 'b'], '']) {
+    const r = res()
+    await deleteRolePermissions(
+      { params: { venueId: 'venue-B', role: 'WAITER' }, query: { version }, authContext: { userId: 'u1' }, resolvedRole: 'OWNER' } as any,
+      r,
+      jest.fn(),
+    )
+    expect(r.status).toHaveBeenCalledWith(400)
+  }
+  expect(borrar).not.toHaveBeenCalled()
 })

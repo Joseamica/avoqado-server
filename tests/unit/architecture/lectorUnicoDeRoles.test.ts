@@ -156,12 +156,11 @@ describe('lector único de VenueRolePermission', () => {
     expect([...desconocidos]).toEqual([])
   })
 
-  it('todo escritor de la tabla toma el candado del puesto (salvo duplicar una sucursal nueva y borrar una sucursal)', () => {
+  it('todo escritor de la tabla toma el candado del puesto (salvo borrar una sucursal)', () => {
     const SIN_CANDADO = new Set([
       'src/lib/permisosDelRol.ts',
       'src/lib/permissions.ts',
       'src/controllers/dashboard/rolePermission.controller.ts',
-      'src/services/organization-dashboard/venueDuplication.service.ts',
       'src/services/dashboard/venue.dashboard.service.ts',
     ])
     const malas = FUENTES.filter(({ f }) => ESCRITORES.has(f) && !SIN_CANDADO.has(f))
@@ -172,6 +171,20 @@ describe('lector único de VenueRolePermission', () => {
       )
       .filter(({ texto }) => !/candadoDelPuesto|candadosDePuestos/.test(texto))
       .map(({ f }) => f)
+    expect(malas).toEqual([])
+  })
+
+  // «Permisos como Square», fase 3 (hz:e255fb63:D3): el corte en un solo paso.
+  it('duplicar una sucursal aparta la tabla ANTES de leer los permisos de la modelo (si el script corre, copia lo ya convertido)', () => {
+    const texto = sinComentarios(FUENTES.find(({ f }) => f === 'src/services/organization-dashboard/venueDuplication.service.ts')!.texto)
+    const candado = texto.indexOf('candadosDePuestos(')
+    expect(candado).toBeGreaterThan(-1)
+    expect(candado).toBeLessThan(texto.indexOf('venueRolePermission.findMany('))
+  })
+
+  it('quien puede escribir una fila heredada pregunta, bajo el candado, si la escritura nueva ya se abrió', () => {
+    const PUEDEN_ESCRIBIR_HEREDADAS = ['src/services/dashboard/rolePermission.service.ts', 'scripts/negar-aprobar-a-supervisores.ts']
+    const malas = PUEDEN_ESCRIBIR_HEREDADAS.filter(f => !/escrituraAbierta\(/.test(sinComentarios(FUENTES.find(x => x.f === f)!.texto)))
     expect(malas).toEqual([])
   })
 
