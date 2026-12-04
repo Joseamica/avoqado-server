@@ -21,7 +21,10 @@ export interface PassBrand {
 export interface PassContent {
   stampsEarned: number
   stampsRequired: number
+  /** El frente («PREMIO»): el premio ya ganado si hay uno pendiente; si no, el de la configuración. */
   rewardLabel: string
+  /** Ronda 3 · R9: el reverso («Cómo funciona») explica el SIGUIENTE premio, el de la configuración vigente. Sin él, el del frente. */
+  nextRewardLabel?: string
 }
 
 /**
@@ -165,7 +168,7 @@ export function buildStoreCardPass(args: BuildStoreCardArgs): Record<string, unk
           key: 'howto',
           label: 'Cómo funciona',
           value:
-            `Junta ${content.stampsRequired} sellos y obtén ${content.rewardLabel.toLowerCase()}. ` +
+            `Junta ${content.stampsRequired} sellos y obtén ${(content.nextRewardLabel ?? content.rewardLabel).toLowerCase()}. ` +
             'Muestra el código de esta tarjeta al pagar y el negocio te pone tu sello.',
         },
         {

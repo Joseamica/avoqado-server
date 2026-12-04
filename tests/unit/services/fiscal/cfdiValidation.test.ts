@@ -55,6 +55,15 @@ describe('validateBeforeStamp (D1)', () => {
     expect(validateBeforeStamp({ ...ok, csdStatus: 'RESTRICTED' }).valid).toBe(false)
   })
 
+  // hz:b0c28cec:D3 (Codex r3 #1): nadie pasa el CSD a EXPIRED al vencer; un CSD «ACTIVE» con la fecha pasada no se manda al PAC.
+  it('rejects an ACTIVE CSD whose expiry date already passed, and keeps a future or unknown date valid', () => {
+    const vencido = validateBeforeStamp({ ...ok, csdStatus: 'ACTIVE', csdExpiresAt: new Date(Date.now() - 60_000) })
+    expect(vencido.valid).toBe(false)
+    expect(vencido.reasons.join(' ')).toMatch(/venci/i)
+    expect(validateBeforeStamp({ ...ok, csdStatus: 'ACTIVE', csdExpiresAt: new Date(Date.now() + 86_400_000) }).valid).toBe(true)
+    expect(validateBeforeStamp({ ...ok, csdStatus: 'ACTIVE', csdExpiresAt: null }).valid).toBe(true)
+  })
+
   it('rejects objetoImp 02 with no traslado, and 01 with a traslado', () => {
     expect(validateBeforeStamp({ ...ok, items: [{ ...ok.items[0], objetoImp: '02', taxes: [] }] }).valid).toBe(false)
     expect(
