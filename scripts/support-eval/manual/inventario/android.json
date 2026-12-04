@@ -3021,6 +3021,14 @@
       "origen": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt:1267",
       "quienLaVe": "«Caja» en Más sólo con rol CASHIER, MANAGER, ADMIN, OWNER o SUPERADMIN (RoleManager.canManageCashDrawer, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:328-329; app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:700), con un turno abierto; el botón sale en cada retiro de *Movimientos*.",
       "paginas": ["android/caja/reimprimir-un-retiro"]
+    },
+    {
+      "id": "accion:nav:MainTab.TABLES.route/colores-por-tiempo",
+      "tipo": "accion",
+      "nombre": "Colores de mesa por tiempo (naranja y rojo)",
+      "origen": "app/src/main/java/com/avoqado/pos/tables/domain/ColoresPorTiempo.kt:19",
+      "quienLaVe": "Quien abre Mesas con servicio de mesas (TABLE_SERVICE, app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt:167); lo ajusta en el panel quien tiene `tables:configure`.",
+      "paginas": ["android/mesas/colores-de-mesa-por-tiempo"]
     }
   ]
 }

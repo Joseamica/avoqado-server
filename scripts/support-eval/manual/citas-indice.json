@@ -451,6 +451,14 @@
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/core/data/local/SecureStorage.kt": [
       {
+        "pagina": "android/mesas/colores-de-mesa-por-tiempo",
+        "sourceRef": "206171996720ea1896831bedd99d24df6ab8f1f5"
+      },
+      {
+        "pagina": "windows/mesas/colores-de-mesa-por-tiempo",
+        "sourceRef": "206171996720ea1896831bedd99d24df6ab8f1f5"
+      },
+      {
         "pagina": "windows/personal/cambiar-de-usuario",
         "sourceRef": "e6e784f02cb513a3863df00231eebefc214471c0"
       },
@@ -579,8 +587,16 @@
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/core/domain/PermissionLabels.kt": [
       {
+        "pagina": "android/mesas/colores-de-mesa-por-tiempo",
+        "sourceRef": "206171996720ea1896831bedd99d24df6ab8f1f5"
+      },
+      {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
         "sourceRef": "212f9cf4f150b7770cf6e753e5e2dbd78451948f"
+      },
+      {
+        "pagina": "windows/mesas/colores-de-mesa-por-tiempo",
+        "sourceRef": "206171996720ea1896831bedd99d24df6ab8f1f5"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/core/domain/PlanManager.kt": [
@@ -4799,18 +4815,44 @@
         "sourceRef": "c08d1cdd24dca7a7d172cce44d8a88fd94ab4081"
       },
       {
+        "pagina": "android/mesas/colores-de-mesa-por-tiempo",
+        "sourceRef": "206171996720ea1896831bedd99d24df6ab8f1f5"
+      },
+      {
         "pagina": "windows/lealtad/canjear-puntos",
         "sourceRef": "c08d1cdd24dca7a7d172cce44d8a88fd94ab4081"
+      },
+      {
+        "pagina": "windows/mesas/colores-de-mesa-por-tiempo",
+        "sourceRef": "206171996720ea1896831bedd99d24df6ab8f1f5"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/tables/data/TableServiceRepository.kt": [
+      {
+        "pagina": "android/mesas/colores-de-mesa-por-tiempo",
+        "sourceRef": "206171996720ea1896831bedd99d24df6ab8f1f5"
+      },
       {
         "pagina": "android/mesas/mover-o-unir-cuentas",
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
       },
       {
+        "pagina": "windows/mesas/colores-de-mesa-por-tiempo",
+        "sourceRef": "206171996720ea1896831bedd99d24df6ab8f1f5"
+      },
+      {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
         "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+      }
+    ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/tables/domain/ColoresPorTiempo.kt": [
+      {
+        "pagina": "android/mesas/colores-de-mesa-por-tiempo",
+        "sourceRef": "206171996720ea1896831bedd99d24df6ab8f1f5"
+      },
+      {
+        "pagina": "windows/mesas/colores-de-mesa-por-tiempo",
+        "sourceRef": "206171996720ea1896831bedd99d24df6ab8f1f5"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/tables/domain/EtiquetaDeMesa.kt": [
@@ -4839,8 +4881,26 @@
         "sourceRef": "a7651d2a6ecb3bd55bba5a90d67c0f344c37f359"
       },
       {
+        "pagina": "android/mesas/colores-de-mesa-por-tiempo",
+        "sourceRef": "206171996720ea1896831bedd99d24df6ab8f1f5"
+      },
+      {
         "pagina": "windows/mesas/abrir-cuenta-sin-mesa",
         "sourceRef": "a7651d2a6ecb3bd55bba5a90d67c0f344c37f359"
+      },
+      {
+        "pagina": "windows/mesas/colores-de-mesa-por-tiempo",
+        "sourceRef": "206171996720ea1896831bedd99d24df6ab8f1f5"
+      }
+    ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/tables/presentation/FloorPlanView.kt": [
+      {
+        "pagina": "android/mesas/colores-de-mesa-por-tiempo",
+        "sourceRef": "206171996720ea1896831bedd99d24df6ab8f1f5"
+      },
+      {
+        "pagina": "windows/mesas/colores-de-mesa-por-tiempo",
+        "sourceRef": "206171996720ea1896831bedd99d24df6ab8f1f5"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/tables/presentation/RebajaFija.kt": [
@@ -5023,6 +5083,10 @@
         "sourceRef": "9ffba05b58cda839dd74906ede1cca3847653a42"
       },
       {
+        "pagina": "android/mesas/colores-de-mesa-por-tiempo",
+        "sourceRef": "206171996720ea1896831bedd99d24df6ab8f1f5"
+      },
+      {
         "pagina": "android/mesas/mover-o-unir-cuentas",
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
       },
@@ -5045,6 +5109,10 @@
       {
         "pagina": "windows/mesas/anular-producto-enviado",
         "sourceRef": "9ffba05b58cda839dd74906ede1cca3847653a42"
+      },
+      {
+        "pagina": "windows/mesas/colores-de-mesa-por-tiempo",
+        "sourceRef": "206171996720ea1896831bedd99d24df6ab8f1f5"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",

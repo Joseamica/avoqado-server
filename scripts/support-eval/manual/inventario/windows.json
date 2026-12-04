@@ -3070,6 +3070,14 @@
       "paginas": [
         "windows/mesas/abrir-cuenta-sin-mesa"
       ]
+    },
+    {
+      "id": "accion:nav:MainTab.TABLES.route/colores-por-tiempo",
+      "tipo": "accion",
+      "nombre": "Colores de mesa por tiempo (naranja y rojo)",
+      "origen": "app/src/main/java/com/avoqado/pos/tables/domain/ColoresPorTiempo.kt:19",
+      "quienLaVe": "Quien abre Mesas con servicio de mesas (TABLE_SERVICE, app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt:167); lo ajusta en el panel quien tiene `tables:configure`.",
+      "paginas": ["windows/mesas/colores-de-mesa-por-tiempo"]
     }
   ]
 }
