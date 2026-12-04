@@ -461,6 +461,72 @@ describe('Product soldByWeight (venta por peso)', () => {
   })
 })
 
+// hz:fadcb147:D29: cada venta de un producto por cantidad congela su costo por unidad de venta (pieza o kilo, hz:7dc9092c:D1).
+// Cambiar la forma de venta sin escribir el costo nuevo dejaba el de la pieza como si fuera del kilo: 0.5 kg salía en $20.
+describe('updateProduct — cambiar pieza ↔ peso pide el costo nuevo (D29)', () => {
+  const porCantidad = { trackInventory: true, inventoryMethod: 'QUANTITY' }
+  const leido = (extra: Record<string, any> = {}) => ({
+    ivaTratamiento: 'IVA_16',
+    taxRate: 0.16,
+    objetoImp: '02',
+    price: new Decimal(100),
+    soldByWeight: false,
+    cost: new Decimal(40),
+    ...extra,
+  })
+  const guardar = (cambio: Record<string, any>, antes = leido(), final: Record<string, any> = { ...porCantidad, soldByWeight: true }) => {
+    prismaMock.product.findFirst.mockResolvedValue(makeMockProduct({ ...porCantidad, soldByWeight: antes.soldByWeight, cost: antes.cost }))
+    prismaMock.product.findFirstOrThrow.mockResolvedValueOnce(antes)
+    prismaMock.product.update.mockResolvedValue(makeMockProduct({ ...porCantidad, ...final }))
+    return productService.updateProduct('venue-xyz', 'product-abc', cambio as any, humanActor)
+  }
+
+  beforeEach(() => jest.clearAllMocks())
+
+  it('de pieza a peso sin costo nuevo: 400 y pide el costo por kilo', async () => {
+    await expect(guardar({ soldByWeight: true })).rejects.toMatchObject({
+      statusCode: 400,
+      message: 'Cambiaste cómo se vende: el costo anterior ($40.00) ya no aplica. Escribe el costo por kilo.',
+    })
+  })
+
+  it('de peso a pieza sin costo nuevo: pide el costo por unidad', async () => {
+    await expect(
+      guardar({ soldByWeight: false }, leido({ soldByWeight: true, cost: new Decimal(120) }), { ...porCantidad, soldByWeight: false }),
+    ).rejects.toMatchObject({
+      statusCode: 400,
+      message: 'Cambiaste cómo se vende: el costo anterior ($120.00) ya no aplica. Escribe el costo por unidad.',
+    })
+  })
+
+  it('con el costo nuevo en la misma petición, guarda los dos', async () => {
+    await guardar({ soldByWeight: true, cost: 120 })
+    const data = prismaMock.product.update.mock.calls[0][0].data
+    expect(data.soldByWeight).toBe(true)
+    expect(data.cost).toBe(120)
+  })
+
+  it('un costo escrito explícito, aunque sea 0 o vacío, cuenta como costo nuevo', async () => {
+    await expect(guardar({ soldByWeight: true, cost: 0 })).resolves.toBeDefined()
+    await expect(guardar({ soldByWeight: true, cost: null })).resolves.toBeDefined()
+  })
+
+  it('REGRESIÓN — sin cambiar la forma de venta guarda igual que hoy', async () => {
+    await expect(guardar({ name: 'Queso Oaxaca' }, leido(), { ...porCantidad, soldByWeight: false })).resolves.toBeDefined()
+    await expect(guardar({ soldByWeight: false }, leido(), { ...porCantidad, soldByWeight: false })).resolves.toBeDefined()
+  })
+
+  it('REGRESIÓN — sin costo guardado, o si no se cuenta por cantidad, no hay costo viejo que pedir', async () => {
+    await expect(guardar({ soldByWeight: true }, leido({ cost: null }))).resolves.toBeDefined()
+    await expect(
+      guardar({ soldByWeight: true }, leido(), { trackInventory: false, inventoryMethod: null, soldByWeight: true }),
+    ).resolves.toBeDefined()
+    await expect(
+      guardar({ soldByWeight: true }, leido(), { trackInventory: true, inventoryMethod: 'RECIPE', soldByWeight: true }),
+    ).resolves.toBeDefined()
+  })
+})
+
 // IVA por producto, plan 4 (Tarea 2, paso 9): un conflicto de concurrencia en el alta se reintenta o sale como 409, nunca 500.
 describe('createProduct — el catálogo ocupado sale 409 CATALOGO_OCUPADO tras agotar los reintentos', () => {
   const alta = { name: 'Producto Test', sku: 'SKU001', price: 100, type: 'REGULAR' as any, categoryId: 'cat-001' }

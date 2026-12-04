@@ -9,6 +9,7 @@ import { rearmCustomerReturnPostingsInTx } from '../inventory/inventoryPosting.s
 import {
   ensureQuantityInventoryRow,
   inventoryMethodForNewProduct,
+  faltaCostoDeLaFormaDeVenta,
   isNonInventoriable,
   NON_INVENTORIABLE_MESSAGE,
 } from './quantityInventoryRow'
@@ -123,6 +124,7 @@ export interface UpdateProductDto {
   duration?: number | null
   bufferAfterMin?: number | null
   soldByWeight?: boolean // Venta por peso: al activarlo, price = precio POR KG y unit se fuerza a KILOGRAM
+  cost?: number | null // Costo por unidad de venta (pieza, o kilo si se vende por peso). hz:fadcb147:D29
   unit?: string | null // Unidad de medida (forzada a KILOGRAM cuando soldByWeight pasa a true)
 
   // Event fields
@@ -1048,7 +1050,7 @@ export async function updateProduct(
     // directo) — el trigger de Product deriva la tupla desde ese único valor.
     const actual = await tx.product.findFirstOrThrow({
       where: { id: productId, venueId },
-      select: { ivaTratamiento: true, taxRate: true, objetoImp: true, price: true },
+      select: { ivaTratamiento: true, taxRate: true, objetoImp: true, price: true, soldByWeight: true, cost: true },
     })
     precioBajoCandado = actual.price
     const encendido = (await tx.venueIvaPorProducto.count({ where: { venueId } })) > 0
@@ -1091,6 +1093,8 @@ export async function updateProduct(
     }
     // Con el estado FINAL (el PATCH parcial puede no traer `type`): una cita o un evento no se inventaría. Revierte todo.
     if (isNonInventoriable(updated.type, updated.trackInventory)) throw new AppError(NON_INVENTORIABLE_MESSAGE, 400)
+    const sinCosto = faltaCostoDeLaFormaDeVenta(actual, updated, productData.cost !== undefined)
+    if (sinCosto) throw new AppError(sinCosto, 400)
     // P1-2 (Shopify): pasar a kilo, a receta o sin control de existencias suspende la pareja; volver a pieza pide el
     // cuadre. Después del Product y ANTES de Inventory (orden de candados del conector).
     await ajustarParejaAlProducto(tx, updated)
