@@ -25,11 +25,14 @@ keywords:
   - quitar en gris
   - el descuento dice agotado
   - has reached its usage limit
+  - me pide PIN al poner un descuento
+  - el mesero no puede poner descuentos
+  - tu puesto no puede aplicar descuentos
 ---
 
 ## Antes de empezar
 
-Los pasos son para una venta con productos en el carrito de *Cobrar*. En una cuenta de *Mesas* el descuento es de toda la cuenta: en la pestaña *Acciones* toca *Descuentos*; en «Disponibles» toca el que quieras (si sale «Motivo del descuento», elige el motivo) y, en «Aplicados», *Quitar* lo quita. Si la ventana está angosta, toca antes *Ver carrito*. Al cobrar, el servidor pide el permiso de aplicar descuentos para un descuento de la venta, y el permiso de dar cortesías para la cortesía de un artículo; éste último lo traen de fábrica gerente, administrador y dueño.
+Los pasos son para una venta con productos en el carrito de *Cobrar*. En una cuenta de *Mesas* el descuento es de toda la cuenta: en la pestaña *Acciones* toca *Descuentos*; en «Disponibles» toca el que quieras (si sale «Motivo del descuento», elige el motivo) y, en «Aplicados», *Quitar* lo quita. Si la ventana está angosta, toca antes *Ver carrito*. Al cobrar, el servidor pide el permiso de aplicar descuentos para un descuento de la venta, y el permiso de dar cortesías para la cortesía de un artículo; éste último lo traen de fábrica gerente, administrador y dueño. Si tu puesto no tiene el permiso de aplicar descuentos, al tocar un descuento de toda la venta (uno de *Descuentos predefinidos* o *Descuento manual*) o uno de una cuenta de *Mesas* sale el teclado del PIN: un gerente escribe su PIN y el descuento queda autorizado para esa venta y por ese monto.
 
 ## Pasos
 
@@ -53,6 +56,14 @@ Los pasos son para una venta con productos en el carrito de *Cobrar*. En una cue
 - Si aparece «Este artículo no tiene descuentos propios», no hay descuentos para ese producto: los de toda la venta se ponen con *Agregar descuento*.
 - Si aparece al cobrar «No tienes permiso» y pide que te activen «dar una cortesía» o «aplicar un descuento», la venta no se registró: quita la cortesía o el descuento, o que la cobre con su propia sesión alguien que tenga ese permiso.
 
+- Si aparece «Tu puesto no puede aplicar descuentos. Pide a alguien con el permiso «Aplicar descuentos» que lo aplique con su sesión.», el descuento no se puso (el negocio tiene apagado el PIN de gerente): que lo aplique alguien con ese permiso desde su propia sesión.
+- Si aparece al cobrar «Este descuento lo autoriza un gerente. Vuelve a cobrar para pedir su PIN, o quita el descuento.», la venta no se registró: vuelve a cobrar para que un gerente escriba su PIN, o quita el descuento. Pasa también si después del PIN agregaste productos y el descuento subió: el PIN vale por el monto que vio el gerente.
+- Si aparece al cobrar «Tu puesto no puede aplicar descuentos. Pide a alguien con el permiso «Aplicar descuentos» que cobre con su sesión, o quita el descuento.», la venta no se registró: que la cobre alguien con ese permiso, o quita el descuento.
+- Si al guardar con *Pagar después* aparece «Este descuento lo autoriza un gerente. Vuelve a ponerlo para pedir su código, cobra la venta, o quita el descuento.», la venta no se guardó: cóbrala ahora, o quita el descuento y vuelve a ponerlo para que el gerente escriba su PIN.
+
 ## Sin internet
 
+- Si al tocar un descuento aparece «Sin conexión: este descuento necesita internet para que lo autorice un gerente. Aplícalo cuando vuelva la red.», el descuento no se puso: tu puesto no puede aplicar descuentos y el PIN del gerente necesita internet. Cobra sin él o espera a que vuelva la red.
+- Si al cobrar aparece «Sin conexión: el descuento necesita la autorización de un gerente. Quítalo o cobra cuando vuelva la red.», ese cobro no salió: quita el descuento o cobra cuando vuelva la conexión.
+- Si en una cuenta de *Mesas* aparece «Sin conexión: no supimos si el descuento se aplicó. Revisa «Aplicados» al volver la red antes de darlo otra vez.», no lo apliques otra vez hasta ver la lista de «Aplicados» con internet.
 - Lo hecho sin conexión con un descuento que tiene tope de usos (cobrar en *Cobrar* o aplicarlo en una cuenta de *Mesas*) no se rechaza al volver el internet: se guarda y su uso cuenta, aunque pase del tope.
