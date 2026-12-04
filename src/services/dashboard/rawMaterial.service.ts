@@ -739,7 +739,7 @@ export async function adjustStock(venueId: string, rawMaterialId: string, data: 
             previousStock: previousStockAtomic,
             newStock: newStockAtomic,
             costImpact: created.costPerUnit.mul(data.quantity),
-            reason: data.reason || `Manual addition (Batch: ${created.batchNumber})`,
+            reason: data.reason || `Entrada manual (lote ${created.batchNumber})`,
             reference: data.reference,
             createdBy: staffId,
           },

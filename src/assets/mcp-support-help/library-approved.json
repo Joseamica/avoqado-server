@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-04T17:01:20.745Z",
-  "approvedHash": "2a709cb29cf42cd6f012950c571486f953eb852a03a39c3d9d63fed4532c1a99",
+  "approvedAt": "2026-12-04T18:55:25.271Z",
+  "approvedHash": "1faececb41e3c6b4f428c452adf82b25c3186f56fa92794834c48105a5491a93",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -168,7 +168,7 @@
       "gateKind": "FEATURE"
     },
     "android/lealtad/aplicar-premio-de-sellos": {
-      "sha256": "fbdf606443943169dc91e9d46921bd512f15a78e828d9868f58a506387c384b9",
+      "sha256": "3872f968a87c90bd66cc0207385e8e1e6cc4a59985d700d7ac8be3debf193099",
       "requiredPermissions": [
         "loyalty:read"
       ],
@@ -184,8 +184,16 @@
       "featureCode": "LOYALTY_PROGRAM",
       "gateKind": "FEATURE"
     },
+    "android/lealtad/premio-dice-agrega-producto": {
+      "sha256": "785fb5a74cff79a421f335cd093e7d72701f745ce3443641a095608328ffd317",
+      "requiredPermissions": [
+        "loyalty:read"
+      ],
+      "featureCode": "LOYALTY_PROGRAM",
+      "gateKind": "FEATURE"
+    },
     "android/lealtad/sello-que-no-se-sumo": {
-      "sha256": "d9866f45bb449cd7bab46039d18dd1d52f3b227cc9da61286828eeaf4c6da893",
+      "sha256": "b9a723e1c881e356ba3a3dc4e0633d3cd8057e7fb20a595f5d7f0456c6a97676",
       "requiredPermissions": [],
       "featureCode": "LOYALTY_PROGRAM",
       "gateKind": "FEATURE"
@@ -1537,7 +1545,7 @@
       "gateKind": "FEATURE"
     },
     "windows/lealtad/aplicar-premio-de-sellos": {
-      "sha256": "3b460cf825c44c8583a500174ba68cc3f53dc8b026bb1b449d88434e685f2e05",
+      "sha256": "04687af7b31b945345e18de0ca979f59e37ddd3561d50aa9f1c29367ac902602",
       "requiredPermissions": [
         "loyalty:read"
       ],
@@ -1545,7 +1553,7 @@
       "gateKind": "FEATURE"
     },
     "windows/lealtad/sello-que-no-se-sumo": {
-      "sha256": "51c01e3e7a1fb7c28bf5de7cf113499dc062404826ef3def4297fda4d15ef6ef",
+      "sha256": "2a7c70aad0cb9bc822433a08877b4d4c3e8d69e549b4097e9c7a60b4d4034e19",
       "requiredPermissions": [],
       "featureCode": "LOYALTY_PROGRAM",
       "gateKind": "FEATURE"
