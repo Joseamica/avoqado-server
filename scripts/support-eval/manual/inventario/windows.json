@@ -868,7 +868,7 @@
       "nombre": "Aplicar {premio}",
       "origen": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt:1569",
       "quienLaVe": "Quien ve Cobrar (app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:56) cuando el cliente elegido tiene un premio de sellos listo (el botón dice «Aplicar <premio>»); se quita con «Quitar premio» (app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt:1048).",
-      "paginas": ["windows/lealtad/aplicar-premio-de-sellos"]
+      "paginas": ["windows/lealtad/aplicar-premio-de-sellos", "windows/lealtad/premio-dice-agrega-producto"]
     },
     {
       "id": "accion:nav:MainTab.CHECKOUT.route/canjear-membresia",
