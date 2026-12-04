@@ -698,6 +698,17 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
                   : ''),
             }
           : {}),
+        // D16: pedidos cancelados cuya anulación espera que se reactive una cuenta de su póliza original (se anula con las mismas).
+        ...(r.espejosPendientesPorCuentaInactiva
+          ? {
+              pedidosCanceladosSinAnular: r.espejosPendientesPorCuentaInactiva.pendientes,
+              cuentasPorReactivar: r.espejosPendientesPorCuentaInactiva.cuentas,
+              avisoCuentaInactiva:
+                `${r.espejosPendientesPorCuentaInactiva.pendientes} pedido(s) cancelado(s) siguen sin anular en el libro: su póliza usa una cuenta ` +
+                `que está inactiva (${r.espejosPendientesPorCuentaInactiva.cuentas.join(', ')}) y la anulación usa las mismas cuentas. ` +
+                'Reactívala en el catálogo de cuentas y vuelve a generar: la anulación se escribe sola.',
+            }
+          : {}),
         // Costo de ventas del periodo (inventario consumido → cuenta de costo de ventas), si hubo consumo.
         costoDeVentas: r.cogsCents != null ? pesos(r.cogsCents) : 0,
         nota: 'Idempotente: re-correr no duplica. Devoluciones y voids se postean como contracuenta (402.01). El costo de ventas se agrega una vez por periodo (conviene generar al cierre del mes). Las tarjetas de regalo (su venta y lo pagado con saldo) no generan póliza por ahora: quedan en pendientesDeRevision para que tu contador las registre a mano.',

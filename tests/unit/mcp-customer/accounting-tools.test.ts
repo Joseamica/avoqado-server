@@ -596,6 +596,28 @@ describe('generate_journal_entries (write) — gated CFDI + accounting:manage', 
     expect(limpio).toMatchObject({ ok: true, polizasGeneradas: 4, esperanSuComision: 0, comisionSinCalcular: 0 })
     expect(limpio.aviso).toBeUndefined()
   })
+
+  it('D16: dice qué pedidos cancelados esperan anularse y qué cuenta reactivar; sin ellos, sin aviso', async () => {
+    mockPlanGate.mockResolvedValue(null)
+    const base = { needsFiscalSetup: false, missingMappings: [], period: '2026-11', candidates: 0, alreadyPosted: 0, skipped: 0 }
+    const contadores = { pendientesDeRevision: 0, pendientesDeCosto: 0, costoSinCalcular: 0 }
+    mockGenerate.mockResolvedValue({
+      ...base,
+      ...contadores,
+      posted: 1,
+      espejosPendientesPorCuentaInactiva: { pendientes: 2, cuentas: ['205.06 Propinas'] },
+    })
+    const out = parse(await call('generate_journal_entries', { venueId: 'v1', period: '2026-11' }))
+    expect(out).toMatchObject({ ok: true, polizasGeneradas: 1, pedidosCanceladosSinAnular: 2, cuentasPorReactivar: ['205.06 Propinas'] })
+    expect(out.avisoCuentaInactiva).toContain('2 pedido(s) cancelado(s)')
+    expect(out.avisoCuentaInactiva).toContain('205.06 Propinas')
+    expect(out.avisoCuentaInactiva).toContain('vuelve a generar')
+
+    mockGenerate.mockResolvedValue({ ...base, ...contadores, posted: 1 })
+    const limpio = parse(await call('generate_journal_entries', { venueId: 'v1', period: '2026-11' }))
+    expect(limpio.pedidosCanceladosSinAnular).toBeUndefined()
+    expect(limpio.avisoCuentaInactiva).toBeUndefined()
+  })
 })
 
 describe('bank_reconciliation_summary — D24: depósitos que esperan la comisión de su día', () => {

@@ -30,8 +30,8 @@ describe('pedido de reparto cancelado después de contabilizarlo (hz:7dc9092c:D1
   let link: DeliveryChannelLink
   let n = 0
 
-  /** Un pedido de Uber como lo deja la ingesta real: $116 de venta y $10 de propina pagados por la plataforma. */
-  async function pedido() {
+  /** Un pedido de Uber como lo deja la ingesta real: $116 de venta y $10 de propina (o la que se pida) pagados por la plataforma. */
+  async function pedido(propina = '10.00') {
     const sufijo = ++n
     const externalOrderId = `d15-${Date.now()}-${sufijo}`
     const normalized: NormalizedDeliveryOrder = {
@@ -44,9 +44,9 @@ describe('pedido de reparto cancelado después de contabilizarlo (hz:7dc9092c:D1
         saleAmount: '116.00',
         merchantFees: '0.00',
         discountAmount: '0.00',
-        tipAmount: '10.00',
+        tipAmount: propina,
         externallyPaidSale: '116.00',
-        externallyPaidTip: '10.00',
+        externallyPaidTip: propina,
         cashDueSale: '0.00',
         cashDueTip: '0.00',
       },
@@ -176,6 +176,47 @@ describe('pedido de reparto cancelado después de contabilizarlo (hz:7dc9092c:D1
     expect(polizas.map(e => e.source)).toEqual(['PAYMENT'])
     expect(polizas.some(e => e.idempotencyKey?.startsWith('anula:'))).toBe(false)
     expect((await netoPorCuenta(orderId)).some(v => v !== 0)).toBe(true)
+  })
+
+  it('D16: una cuenta de la póliza original ya inactiva deja ESE pedido pendiente (y dice cuál reactivar), los demás se anulan; reactivada, se anula', async () => {
+    // hz:117e7d39:D16. Antes, `postJournalEntry` rechazaba el espejo («No puedes postear a una cuenta inactiva») y toda la generación
+    // salía en error, cada vez, hasta reactivar la cuenta; los espejos siguientes tampoco se escribían.
+    const conPropina = await pedido()
+    const sinPropina = await pedido('0.00')
+    await generar()
+    const [ventaA] = await polizasDe(conPropina.orderId)
+    const [ventaB] = await polizasDe(sinPropina.orderId)
+    // La cuenta de propinas sólo la usa la venta con propina: desactivarla bloquea un espejo y no el otro.
+    const soloDeA = ventaA.lines.find(l => !ventaB.lines.some(m => m.ledgerAccountId === l.ledgerAccountId))!
+    expect(soloDeA).toBeDefined()
+    for (const { externalOrderId } of [conPropina, sinPropina])
+      expect((await cancelDeliveryOrder(externalOrderId, DeliveryProvider.UBER_EATS, 'el cliente canceló')).outcome).toBe('CANCELLED')
+    const cuenta = await prisma.ledgerAccount.update({
+      where: { id: soloDeA.ledgerAccountId },
+      data: { isActive: false },
+      select: { code: true, name: true },
+    })
+
+    try {
+      const r = await generar()
+      expect(r.espejosPendientesPorCuentaInactiva).toEqual({ pendientes: 1, cuentas: [`${cuenta.code} ${cuenta.name}`] })
+      expect((await polizasDe(conPropina.orderId)).map(e => e.idempotencyKey)).toEqual([ventaA.idempotencyKey])
+      expect((await polizasDe(sinPropina.orderId)).map(e => e.idempotencyKey)).toEqual([
+        ventaB.idempotencyKey,
+        `anula:${ventaB.idempotencyKey}`,
+      ])
+      expect((await netoPorCuenta(sinPropina.orderId)).every(v => v === 0)).toBe(true)
+    } finally {
+      await prisma.ledgerAccount.update({ where: { id: soloDeA.ledgerAccountId }, data: { isActive: true } })
+    }
+
+    const r2 = await generar()
+    expect(r2.espejosPendientesPorCuentaInactiva).toBeUndefined()
+    expect((await polizasDe(conPropina.orderId)).map(e => e.idempotencyKey)).toEqual([
+      ventaA.idempotencyKey,
+      `anula:${ventaA.idempotencyKey}`,
+    ])
+    expect((await netoPorCuenta(conPropina.orderId)).every(v => v === 0)).toBe(true)
   })
 
   it('regresión: un pedido que NO se cancela conserva su venta en el libro', async () => {
