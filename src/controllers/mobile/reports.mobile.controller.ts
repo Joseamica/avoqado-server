@@ -125,7 +125,8 @@ export async function salesByItem(req: Request, res: Response, next: NextFunctio
       endDate,
       reportType: 'summary',
       groupBy: (groupBy as GroupByOption) || 'none',
-      timezone: venue?.timezone || 'America/Mexico_City',
+      // Igual que el resumen (D12, Codex r2 #2): una zona guardada que no sirve («GMT-6») se calcula en Ciudad de México.
+      timezone: zonaDelCalculo(venue?.timezone),
       // «Dentro de paquete» (founder «B», 20-nov) es del reporte del DASHBOARD, con su plan de reportes avanzados. Las apps de hoy
       // reciben exactamente lo de siempre: ni renglones de 0 sueltas ni campos nuevos (Codex r1 #5).
       incluirDentroDePaquete: false,

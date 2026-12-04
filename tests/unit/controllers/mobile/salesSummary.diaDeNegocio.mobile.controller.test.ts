@@ -8,14 +8,17 @@ const mockGetSalesSummary = jest.fn()
 jest.mock('@/services/dashboard/sales-summary.dashboard.service', () => ({
   getSalesSummary: (...a: unknown[]) => mockGetSalesSummary(...a),
 }))
-jest.mock('@/services/dashboard/sales-by-item.dashboard.service', () => ({ getSalesByItem: jest.fn() }))
+const mockGetSalesByItem = jest.fn()
+jest.mock('@/services/dashboard/sales-by-item.dashboard.service', () => ({
+  getSalesByItem: (...a: unknown[]) => mockGetSalesByItem(...a),
+}))
 const mockVenue = jest.fn()
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: { venue: { findUnique: (...a: unknown[]) => mockVenue(...a) } },
 }))
 
-import { salesSummary } from '@/controllers/mobile/reports.mobile.controller'
+import { salesByItem, salesSummary } from '@/controllers/mobile/reports.mobile.controller'
 
 async function pedir(query: Record<string, string>) {
   const json = jest.fn()
@@ -56,5 +59,36 @@ describe('GET /mobile/…/reports/sales-summary — día de negocio', () => {
   it('la zona válida del negocio se respeta (Tijuana)', async () => {
     mockVenue.mockResolvedValue({ timezone: 'America/Tijuana' })
     expect((await pedir(rango)).timezone).toBe('America/Tijuana')
+  })
+})
+
+describe('GET /mobile/…/reports/sales-by-item — la misma zona que el resumen', () => {
+  beforeEach(() => {
+    mockGetSalesByItem.mockReset().mockResolvedValue({})
+    mockVenue.mockReset()
+  })
+
+  async function zonaDeProductos() {
+    const next = jest.fn()
+    await salesByItem(
+      { params: { venueId: 'v1' }, query: { startDate: rango.startDate, endDate: rango.endDate } } as unknown as Request,
+      { json: jest.fn() } as unknown as Response,
+      next,
+    )
+    expect(next).not.toHaveBeenCalled()
+    return mockGetSalesByItem.mock.calls[0][1].timezone
+  }
+
+  it('🔴 con «GMT-6» guardada, Productos también se calcula en Ciudad de México (si no, el POS no carga «Reportes»)', async () => {
+    mockVenue.mockResolvedValue({ timezone: 'GMT-6' })
+    expect(await zonaDeProductos()).toBe('America/Mexico_City')
+  })
+
+  it('Tijuana se respeta y sin zona sigue Ciudad de México', async () => {
+    mockVenue.mockResolvedValueOnce({ timezone: 'America/Tijuana' })
+    expect(await zonaDeProductos()).toBe('America/Tijuana')
+    mockGetSalesByItem.mockClear()
+    mockVenue.mockResolvedValueOnce(null)
+    expect(await zonaDeProductos()).toBe('America/Mexico_City')
   })
 })
