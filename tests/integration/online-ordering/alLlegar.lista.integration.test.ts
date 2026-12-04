@@ -14,7 +14,7 @@ import { listFolios } from '@/services/online-ordering/folios.service'
 import { INBOX_PAGE_SIZE } from '@/services/online-ordering/constants'
 import mobileRouter from '@/routes/mobile/onlineOrders.mobile.routes'
 import dashboardRouter from '@/routes/dashboard/onlineOrdering.dashboard.routes'
-import { mundoYaLlego } from './alLlegar.mundo'
+import { mundoYaLlego, seguirSenalesDeCaja } from './alLlegar.mundo'
 
 jest.mock('@/middlewares/authenticateToken.middleware', () => ({
   __esModule: true,
@@ -49,6 +49,7 @@ jest.setTimeout(180_000)
 
 describe('pedir sin caja prendida · la lista de guardados en la caja y en el panel (integration, real DB)', () => {
   const m = mundoYaLlego({ clave: 'lista' })
+  const senalEscrita = seguirSenalesDeCaja()
 
   const app = express()
   app.use(express.json())
@@ -74,13 +75,17 @@ describe('pedir sin caja prendida · la lista de guardados en la caja y en el pa
   }
   const POS_NUEVO = { ...POS_VIEJO, 'x-app-version': '2.26.0', 'x-online-orders-al-llegar': '1' }
 
-  const porPagar = (headers: Record<string, string>, query: Record<string, string> = {}) =>
-    request(app)
+  /** R2-5: devuelve la respuesta cuando la señal de la caja ya se escribió (el controlador no la espera). */
+  const porPagar = async (headers: Record<string, string>, query: Record<string, string> = {}) => {
+    const r = await request(app)
       .get(`/m/venues/${m.venueId}/online-orders/to-pay`)
       .query(query)
       .set('x-test-staff', m.cajeraA)
       .set('x-test-venue', m.venueId)
       .set(headers)
+    await senalEscrita()
+    return r
+  }
   const panel = (query: Record<string, string> = {}) =>
     request(app)
       .get(`/d/venues/${m.venueId}/online-ordering/orders/to-pay`)

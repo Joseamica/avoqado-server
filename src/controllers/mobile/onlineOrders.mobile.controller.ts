@@ -227,7 +227,10 @@ const makeToPay = (puedeLatir: boolean) => async (req: Request, res: Response, n
     const abre = nueva && cobra === true ? await canAnswerOrders(req, venueId).catch(() => null) : false
     const tipo: TipoDeSenal | null =
       cobra === null || abre === null ? null : nueva ? (cobra && abre ? 'CAPAZ' : 'SIN_PERMISO') : latido ? 'VIEJA' : null
-    const senal = anotarLaCaja(req, venueId, tipo)
+    // R2-5: la señal se anota sin que la respuesta la espere (la hora ya se tomó al entrar); una escritura lenta nunca demora la lista.
+    void anotarLaCaja(req, venueId, tipo).catch(error =>
+      logger.warn('[al-llegar] no se pudo anotar la señal de la caja; la caja recibe su lista igual', { venueId, tipo, error }),
+    )
     // D661 (A, Ruling 41): la caja que avisa sólo se duerme (600 s) si su respuesta lenta quedó anotada: esa escritura apaga la marca
     // rápida con la que la tienda ofrece la tarjeta. Si la base no dejó anotarla (ni leer si esta sesión puede abrir pedidos), se le
     // contesta la cadencia rápida y sigue en 30 s hasta que se anote. Con una respuesta rápida un fallo no cambia nada (ya es 30).
@@ -245,7 +248,6 @@ const makeToPay = (puedeLatir: boolean) => async (req: Request, res: Response, n
         () => false,
       ))
     const state = await getAcceptingStatus(venueId).catch(() => null)
-    await senal
     return res.json({
       success: true,
       data: { ...data, ...(anotada ? {} : { pollSeconds: TO_PAY_FAST_POLL_SECONDS }), store: state ? storeView(state) : null },

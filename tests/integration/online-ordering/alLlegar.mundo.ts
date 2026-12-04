@@ -21,6 +21,7 @@ import type { CartItemInput } from '@/services/online-ordering/quote.service'
 import { generateTrackingToken } from '@/services/online-ordering/trackingToken'
 import { escribirGuardadoEnTx } from '@/services/online-ordering/alLlegar/guardado.service'
 import { yaLlego } from '@/services/online-ordering/alLlegar/yaLlego.service'
+import * as cajaSignal from '@/services/online-ordering/alLlegar/cajaSignal.service'
 import { aTiempo, aparcarLaSiguienteTransaccion, esperarBloqueado } from '@tests/__helpers__/candadosDePostgres'
 
 // El guardia global rechaza `av-db-25` y hosts remotos; estas suites exigen además una base desechable o la propia de la fase.
@@ -54,6 +55,39 @@ export const dormir = (ms: number) => new Promise(r => setTimeout(r, ms))
 export const hastaQue = async (listo: () => Promise<boolean>, ms = 5_000) => {
   const fin = Date.now() + ms
   while (!(await listo()) && Date.now() < fin) await dormir(25)
+}
+
+/**
+ * R2-5: «Por pagar» contesta sin esperar la señal de la caja; la PRUEBA espera a que se escriba (el controlador no). Se llama dentro del
+ * `describe`: sigue cada aparato que se ubica y cada señal que se anota, y devuelve la espera. Ubicar el aparato es lo primero que hace
+ * el controlador al anotar (antes de contestar), así que tras la respuesta basta esperar esas lecturas, un turno y luego las escrituras.
+ */
+export function seguirSenalesDeCaja() {
+  const ubicar = cajaSignal.terminalDeLaCaja
+  const anotar = cajaSignal.anotarSenalDeCaja
+  const aparatos: Promise<unknown>[] = []
+  const escrituras: Promise<unknown>[] = []
+  const espias: jest.SpyInstance[] = []
+  beforeEach(() => {
+    espias.push(
+      jest.spyOn(cajaSignal, 'terminalDeLaCaja').mockImplementation((...a: Parameters<typeof ubicar>) => {
+        const p = ubicar(...a)
+        aparatos.push(p)
+        return p
+      }),
+      jest.spyOn(cajaSignal, 'anotarSenalDeCaja').mockImplementation((...a: Parameters<typeof anotar>) => {
+        const p = anotar(...a)
+        escrituras.push(p)
+        return p
+      }),
+    )
+  })
+  afterEach(() => espias.splice(0).forEach(e => e.mockRestore()))
+  return async () => {
+    await Promise.allSettled(aparatos.splice(0))
+    await new Promise(r => setImmediate(r))
+    await Promise.allSettled(escrituras.splice(0))
+  }
 }
 
 export interface OpcionesDelMundo {

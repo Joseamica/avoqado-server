@@ -15,7 +15,7 @@ import { updateSettings } from '@/services/online-ordering/settings.service'
 import { settingsView } from '@/services/online-ordering/settingsView.service'
 import mobileRouter from '@/routes/mobile/onlineOrders.mobile.routes'
 import tpvRouter from '@/routes/tpv/onlineOrders.tpv.routes'
-import { mundoYaLlego } from './alLlegar.mundo'
+import { mundoYaLlego, seguirSenalesDeCaja } from './alLlegar.mundo'
 
 jest.mock('@/middlewares/authenticateToken.middleware', () => ({
   __esModule: true,
@@ -50,6 +50,7 @@ jest.setTimeout(120_000)
 
 describe('pedir sin caja prendida · señales de caja, caja capaz y aviso de cajas viejas (integration, real DB)', () => {
   const m = mundoYaLlego({ clave: 'cajas' })
+  const senalEscrita = seguirSenalesDeCaja()
 
   const app = express()
   app.use(express.json())
@@ -74,13 +75,16 @@ describe('pedir sin caja prendida · señales de caja, caja capaz y aviso de caj
   })
   const POS_NUEVO = (deviceId: string, version: string) => ({ ...POS_VIEJO(deviceId, version), 'x-online-orders-al-llegar': '1' })
 
-  /** «Por pagar» por la ruta real de la app; devuelve la respuesta de supertest. */
-  const sondear = (ns: 'm' | 't', staffId: string, headers: Record<string, string>) =>
-    request(app)
+  /** «Por pagar» por la ruta real de la app; devuelve la respuesta de supertest cuando su señal ya se escribió (R2-5). */
+  const sondear = async (ns: 'm' | 't', staffId: string, headers: Record<string, string>) => {
+    const r = await request(app)
       .get(`/${ns}/venues/${m.venueId}/online-orders/to-pay`)
       .set('x-test-staff', staffId)
       .set('x-test-venue', m.venueId)
       .set(headers)
+    await senalEscrita()
+    return r
+  }
 
   const senales = () =>
     prisma.onlineOrderingCajaSignal.findMany({ where: { venueId: m.venueId }, orderBy: [{ deviceKey: 'asc' }, { staffId: 'asc' }] })
@@ -284,7 +288,9 @@ describe('pedir sin caja prendida · señales de caja, caja capaz y aviso de caj
 
   it('falla al anotar la señal: la caja vieja recibe su lista igual', async () => {
     const sana = await sondear('m', m.cajeraB, POS_VIEJO('android-falla', '2.25.20'))
-    const roto = jest.spyOn(cajaSignal, 'anotarSenalDeCaja').mockRejectedValueOnce(new Error('la base no deja anotar'))
+    // El espía de `seguirSenalesDeCaja` ya contó la consulta sana: se limpia antes de fallar la siguiente.
+    const roto = jest.spyOn(cajaSignal, 'anotarSenalDeCaja')
+    roto.mockClear().mockRejectedValueOnce(new Error('la base no deja anotar'))
     const falla = await sondear('m', m.cajeraB, POS_VIEJO('android-falla', '2.25.20'))
     expect(roto).toHaveBeenCalledTimes(1)
     roto.mockRestore()

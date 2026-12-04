@@ -1013,6 +1013,29 @@ describe('toPay · la señal de la caja (al llegar, 6a)', () => {
     expect(falla.res.json.mock.calls).toEqual(sana.res.json.mock.calls)
     expect(sinAparato.res.json.mock.calls).toEqual(sana.res.json.mock.calls)
   })
+
+  it('R2-5: con la escritura de la señal colgada, la caja recibe su lista igual (nueva, vieja y con la función apagada)', async () => {
+    ;(anotarSenalDeCaja as jest.Mock).mockReturnValue(new Promise(() => {}))
+    const apagada = { status: 'OPEN', reason: null, config: { pausedUntil: null, manualPause: false, prepareOnArrival: false } }
+    for (const [headers, estado] of [
+      [NUEVA, null],
+      [VIEJA, null],
+      [NUEVA, apagada],
+    ] as const) {
+      if (estado) (getAcceptingStatus as jest.Mock).mockResolvedValue(estado)
+      const { req, res, next } = mock({ headers })
+      let reloj: NodeJS.Timeout | undefined
+      const contesto = await Promise.race([
+        ctrl.toPay(req, res, next).then(() => true),
+        new Promise(r => (reloj = setTimeout(() => r(false), 200))),
+      ])
+      clearTimeout(reloj)
+      expect(contesto).toBe(true)
+      expect(next).not.toHaveBeenCalled()
+      expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ success: true }))
+    }
+    expect(anotada().map(a => a.tipo)).toEqual(['CAPAZ', 'VIEJA', 'CAPAZ'])
+  })
 })
 
 /** Pedir sin caja prendida (6b, spec §3.6): quién recibe la sección «al llegar» y con qué búsqueda. */
