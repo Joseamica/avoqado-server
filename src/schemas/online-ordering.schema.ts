@@ -144,8 +144,6 @@ export const pauseSchema = z.object({ params: venueParams, body: z.object({ minu
  * F12 4b: «Ya llegó». Sin cuerpo la primera vez; después de un `CAMBIO_DE_TOTAL`, el total que la caja confirmó (en PESOS; $0 vale) y
  * los beneficios que confirmó quitar.
  */
-/** Pedir sin caja prendida: cancelar un pedido guardado desde la caja o el panel. Sin cuerpo. */
-export const cancelarGuardadoSchema = z.object({ params: venueParams.extend({ guardadoId: safeId('Pedido guardado inválido') }) })
 export const yaLlegoSchema = z.object({
   params: venueParams.extend({ guardadoId: safeId('Pedido guardado inválido') }),
   body: z.object({
@@ -163,6 +161,8 @@ export const yaLlegoSchema = z.object({
       .optional(),
   }),
 })
+/** Pedir sin caja prendida: cancelar un pedido guardado desde la caja o el panel. Sin cuerpo. */
+export const cancelarGuardadoSchema = z.object({ params: venueParams.extend({ guardadoId: safeId('Pedido guardado inválido') }) })
 /** Fase 2 (T10): devolver a la tarjeta. El monto va en PESOS (como todo el panel), con hasta dos decimales. */
 /** La llave idempotente de «Devolver a la tarjeta»: en el encabezado `Idempotency-Key` (como la TPV) o, por compatibilidad, en el cuerpo. */
 export const cardRefundKey = z

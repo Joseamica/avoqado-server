@@ -845,17 +845,17 @@ describe('pedir sin caja prendida: ajuste prepareOnArrival, constantes y «guard
     await expect(getSettings('v1')).resolves.toMatchObject({ prepareOnArrival: true })
   })
 
-  /** La transacción del guardado, con las señales de caja que lee el candado de prender (Task 6a). */
-  const conCajas = (existing: object, cajas: { capaces?: object[]; viejaDe?: { deviceKey: string; at: Date }[] } = {}) => {
+  /**
+   * La transacción del guardado, con la respuesta del candado de prender (Task 6a). Codex C6: «¿hay caja capaz?» es un EXISTS en SQL
+   * (sus reglas se prueban contra Postgres en `alLlegar.cajas.integration.test.ts`); aquí sólo su respuesta.
+   */
+  const conCajas = (existing: object, cajas: { hayCapaz?: boolean } = {}) => {
     const tx: any = {
       $executeRaw: jest.fn(),
+      $queryRaw: jest.fn().mockResolvedValue([{ hay: cajas.hayCapaz === true }]),
       onlineOrderingSettings: {
         findUnique: jest.fn().mockResolvedValue(existing),
         upsert: jest.fn().mockImplementation(async (a: any) => row({ ...(existing as any), ...a.update })),
-      },
-      onlineOrderingCajaSignal: {
-        findMany: jest.fn().mockResolvedValue(cajas.capaces ?? []),
-        groupBy: jest.fn().mockResolvedValue((cajas.viejaDe ?? []).map(v => ({ deviceKey: v.deviceKey, _max: { ultimaViejaAt: v.at } }))),
       },
       reservationSettings: { findUnique: jest.fn().mockResolvedValue(null) },
       venue: { findUnique: jest.fn().mockResolvedValue(VENUE_COMPLETO) },
@@ -865,13 +865,23 @@ describe('pedir sin caja prendida: ajuste prepareOnArrival, constantes y «guard
     ;(prismaMock.$transaction as jest.Mock).mockImplementationOnce(async (fn: any) => fn(tx))
     return tx
   }
-  const CAPAZ = { deviceKey: 'AVQD-1', ultimaCapazAt: new Date(Date.now() - 60_000), ultimaSinPermisoAt: null }
 
   it('updateSettings copia prepareOnArrival al guardar (con una caja capaz)', async () => {
-    const tx = conCajas(row({ prepareOnArrival: false }), { capaces: [CAPAZ] })
+    const tx = conCajas(row({ prepareOnArrival: false }), { hayCapaz: true })
     const out = await updateSettings('v1', { prepareOnArrival: true }, 's1')
     expect((tx.onlineOrderingSettings.upsert.mock.calls[0][0] as any).update).toEqual({ prepareOnArrival: true })
     expect(out.prepareOnArrival).toBe(true)
+    // Codex M3: la bitácora del ajuste trae su «de → a», como la tarjeta de «Nadie».
+    expect((logAction as jest.Mock).mock.calls.at(-1)[0].data.prepareOnArrival).toEqual({ de: false, a: true })
+  })
+
+  it('Codex M3: apagarlo también deja { de, a }; repetir el mismo valor no lo anota', async () => {
+    conCajas(row({ prepareOnArrival: true }))
+    await updateSettings('v1', { prepareOnArrival: false }, 's1')
+    expect((logAction as jest.Mock).mock.calls.at(-1)[0].data.prepareOnArrival).toEqual({ de: true, a: false })
+    conCajas(row({ prepareOnArrival: true }))
+    await updateSettings('v1', { prepareOnArrival: true }, 's1')
+    expect((logAction as jest.Mock).mock.calls.at(-1)[0].data).not.toHaveProperty('prepareOnArrival')
   })
 
   it('no se prende sin caja capaz: 409 NO_AL_LLEGAR_DEVICE y no escribe nada', async () => {
@@ -882,13 +892,11 @@ describe('pedir sin caja prendida: ajuste prepareOnArrival, constantes y «guard
     })
     expect(tx.onlineOrderingSettings.upsert).not.toHaveBeenCalled()
     // Lee las cajas DENTRO de la transacción del guardado (bajo el candado).
-    expect(tx.onlineOrderingCajaSignal.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: expect.objectContaining({ venueId: 'v1' }) }),
-    )
+    expect(tx.$queryRaw).toHaveBeenCalledWith(expect.anything(), 'v1', expect.anything())
   })
 
   it('se prende con una capaz y una vieja en OTRO aparato: las viejas nunca bloquean', async () => {
-    const tx = conCajas(row({ prepareOnArrival: false }), { capaces: [CAPAZ], viejaDe: [{ deviceKey: 'AVQD-2', at: new Date() }] })
+    const tx = conCajas(row({ prepareOnArrival: false }), { hayCapaz: true })
     await expect(updateSettings('v1', { prepareOnArrival: true }, 's1')).resolves.toMatchObject({ prepareOnArrival: true })
     expect(tx.onlineOrderingSettings.upsert).toHaveBeenCalled()
   })
@@ -901,7 +909,7 @@ describe('pedir sin caja prendida: ajuste prepareOnArrival, constantes y «guard
     ] as const) {
       const tx = conCajas(row({ prepareOnArrival: antes }))
       await updateSettings('v1', patch, 's1')
-      expect(tx.onlineOrderingCajaSignal.findMany).not.toHaveBeenCalled()
+      expect(tx.$queryRaw).not.toHaveBeenCalled()
       expect(tx.onlineOrderingSettings.upsert).toHaveBeenCalled()
     }
   })

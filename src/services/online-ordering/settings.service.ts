@@ -274,6 +274,10 @@ export async function updateSettings(
       ...(patch.cardOnlineNadie !== undefined && patch.cardOnlineNadie !== current.cardOnlineNadie
         ? { cardOnlineNadie: { de: current.cardOnlineNadie, a: patch.cardOnlineNadie } }
         : {}),
+      // Codex M3: «Pedir con la caja apagada» deja su «de → a» como la tarjeta de «Nadie».
+      ...(patch.prepareOnArrival !== undefined && patch.prepareOnArrival !== current.prepareOnArrival
+        ? { prepareOnArrival: { de: current.prepareOnArrival, a: patch.prepareOnArrival } }
+        : {}),
       ...(preloadHours ? { horarioPrecargadoDeReservas: true } : {}),
     }
     // La tarjeta viene prendida para quien nunca expresó el switch, y eso se decide por esta entrada: va en la MISMA transacción,
