@@ -427,6 +427,20 @@ describe('ventanaAlLlegar (pedir sin caja prendida: hasta cuándo vale y cuándo
       expect(r).toEqual({ abrimos: '2026-03-09T16:00:00.000Z', valeHasta: '2026-03-10T01:00:00.000Z' })
     })
 
+    it('Codex r4 (primavera): con 00:00–01:20 y 02:30–03:35, a la 01:00 los 60 min no se miden desde una 02:30 que no existe', () => {
+      // 8-mar-2026: la franja final sólo dura 35 min reales (03:00–03:35 PDT); no alcanza el mínimo → la siguiente apertura real.
+      const partido = {
+        ...h,
+        sunday: day(true, [
+          ['00:00', '01:20'],
+          ['02:30', '03:35'],
+        ]),
+      }
+      const r = v(ventanaAlLlegar(partido, new Date('2026-03-08T09:00:00Z'), TIJ))
+      expect(r?.valeHasta).not.toBe('2026-03-08T10:35:00.000Z')
+      expect(r?.abrimos).not.toBeNull()
+    })
+
     it('Codex r3 (primavera): un CIERRE a las 02:30 que no existe ese día no se vuelve «sin cierre» (la tarjeta y el guardado lo siguen teniendo)', () => {
       // Domingo 8-mar-2026, horario 00:00–02:30; a la 01:19 PST (09:19Z) la tienda está abierta y su cierre existe como instante.
       const marzo = week({ sunday: day(true, [['00:00', '02:30']]) })

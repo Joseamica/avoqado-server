@@ -183,7 +183,8 @@ export function ventanaAlLlegar(
     if (!ventanas.some(([abre, cierra]) => abre <= nowMin && nowMin < cierra)) continue
     const [abre, cierra] = ventanas[ventanas.length - 1]
     const cierre = instante(cierra)
-    const desde = abre <= nowMin ? now : instante(abre)
+    // Codex r4: una apertura que no existe ese día (primavera) no sirve para medir los 60 min.
+    const desde = abre <= nowMin ? now : existeLaHora(paredDeHoy(hoy, abre), timezone) ? instante(abre) : null
     if (cierre && desde && cierre.getTime() - desde.getTime() >= minimoMs) return resultado(null, cierre)
   }
 
