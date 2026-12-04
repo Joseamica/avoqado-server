@@ -265,6 +265,38 @@ describe('recepción de la tablet con número de envío (hz:a66e7173:D1, 2a)', (
     expect(await constancias(o.orgId)).toBe(1)
   })
 
+  it('🔴 una fracción que mueve inventario sin subir «Ya recibidos» gasta el número (Codex código r3 #1)', async () => {
+    const o = await orden('fraccion-en-gramos')
+    await prisma.rawMaterial.update({ where: { id: o.mpId }, data: { unit: Unit.GRAM } })
+    await receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 0.0004 }], 'staff-1', 'envio-1')
+
+    expect(await entradas(o.mpId)).toBe(1)
+    expect(await constancias(o.orgId)).toBe(1)
+    const otra = await errorDe(receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 1 }], 'staff-1', 'envio-1'))
+    expect(otra).toMatchObject({ statusCode: 409, code: 'RECEIVE_KEY_REUSED' })
+    expect(await entradas(o.mpId)).toBe(1)
+  })
+
+  it('🔴 si el número ya entró, una corrección con un renglón repetido contesta 409 y no 400 (Codex código r3 #2)', async () => {
+    const o = await orden('repetido-tras-entrar')
+    await receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 2 }], 'staff-1', 'envio-1')
+    const error = await errorDe(
+      receiveStock(
+        o.poId,
+        o.venueId,
+        [
+          { itemId: o.renglon, receivedQuantity: 2 },
+          { itemId: o.renglon, receivedQuantity: 1 },
+        ],
+        'staff-1',
+        'envio-1',
+      ),
+    )
+
+    expect(error).toMatchObject({ statusCode: 409, code: 'RECEIVE_KEY_REUSED' })
+    expect(await recibido(o.renglon)).toBe('2')
+  })
+
   it('🔴 con número, un renglón repetido en el mismo envío se rechaza sin tocar nada (Codex código r1 #2)', async () => {
     const o = await orden('repetido-en-envio')
     const error = await errorDe(
