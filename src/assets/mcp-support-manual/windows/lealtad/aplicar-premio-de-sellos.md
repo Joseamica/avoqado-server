@@ -23,39 +23,27 @@ keywords:
   - producto no encontrado al escanear la tarjeta del cliente
   - tarjeta no encontrada
   - escanear tarjeta del cliente sin internet
-  - me regaló otra cosa
-  - no le salió el premio
-  - dice agrega
-  - agrega para usar el premio
-  - el premio no se aplicó
-  - el premio descuenta otra cantidad
-  - se calcula al cobrar
 ---
 
 ## Antes de empezar
 
-Es en *Cobrar*, con la venta en el carrito. El cliente enseña la tarjeta digital de sellos de su celular. Al escanearla, la venta queda ligada a ese cliente y, al cobrar, la compra le suma su sello (salvo que el negocio limite los sellos por día y ya haya llegado a su tope, o que la venta no traiga lo que el negocio eligió que da sello). El premio necesita internet.
+Es en *Cobrar*, con la venta en el carrito. El cliente enseña la tarjeta digital de sellos de su celular. Al escanearla, la venta queda ligada a ese cliente y, al cobrar, la compra le suma su sello (salvo que el negocio limite los sellos por día y ya haya llegado a su tope). El premio necesita internet.
 
 ## Pasos
 
 1. Escanea el código de la tarjeta digital del cliente con el lector de la computadora.
 2. Sale un aviso con su nombre y cuántos sellos tiene. Si dice «🎁 Tiene un premio por cobrar: …», toca *Aplicar …*.
-3. En el carrito sale «Premio: …» con el descuento. Si dice «Agrega … para usar el premio», agrega ese producto; si dice «Se calcula al cobrar», el monto se confirma al cobrar.
+3. En el carrito sale «Premio: …» con el descuento. Si dice «Agrega … para usar el premio», falta ese producto; si dice «Se calcula al cobrar», el monto se confirma al cobrar.
 4. Cobra la venta como siempre: el total ya trae el premio.
 5. Para no usarlo en esta venta, toca la X de ese renglón (*Quitar premio*) antes de cobrar.
 
 ## Problemas frecuentes
 
-- Si el aviso no trae premio, sólo dice su avance: toca *Listo*. Desde la versión 2.25.60, el aviso también dice si ESTA compra suma sello: «esta compra le suma otro», «ya recibió su sello de hoy» (el negocio limita los sellos por día y el cliente ya llegó a su tope), «la tarjeta de sellos está apagada» o «esta compra no suma sello». Si no pudo comprobarlo en 1 segundo, sólo enseña el avance, sin esa frase; y en una venta que ya se cobra por partes tampoco la lleva. En versiones anteriores a la 2.25.60 el aviso siempre dice «esta compra le suma otro» y no revisa el tope del día: si el cliente ya llegó a su tope, al cobrar no suma sello aunque el aviso lo prometa. Desde la 2.25.70 el aviso también dice «esta compra no suma sello» si la venta no trae lo que el negocio eligió que da sello, y no promete «le suma otro» si el premio regala lo único que da sello.
-- Desde la versión 2.25.70, si el premio regala un producto («Café gratis») y la venta no lo trae, el aviso del escaneo y el renglón del carrito dicen «Agrega Café para usar el premio», sin descuento y con el total completo. El premio no se gasta: al agregar el producto el descuento aparece solo. Si cobras sin agregarlo, la venta sale a precio completo y sale «Revisa el premio» con «No se aplicó el premio: Agrega … Se cobra el precio completo.»; el premio sigue en la tarjeta del cliente.
-- «Se calcula al cobrar» quiere decir que la caja no puede calcular el descuento (por ejemplo, la venta lleva una promoción): lo confirma el sistema al cobrar y sale «Revisa el premio» con «Premio aplicado: −$X.» o «El premio se aplicó por $X, no por $Y.». Si sale «El premio ahora descuenta $X. No se aplicó a esta venta.», el sistema calculó otro monto y el premio no se gastó: con tarjeta se cobra completo; en efectivo la caja vuelve a *Cómo paga* con el total real («El total es $T: faltan $F.»).
-- Con saldo de tarjeta de regalo (*Pagar con saldo*) y el renglón en «Se calcula al cobrar», el primer toque no cobra: sale «El premio ahora descuenta $X. Revisa el total y vuelve a cobrar.», la venta regresa al carrito con ese monto y no se debita nada. Toca *Pagar con saldo* otra vez y ahí sí cobra.
-- Si el renglón dice «No aplica a esta venta», el premio no corresponde a lo que lleva el carrito (por ejemplo, sólo un importe libre): no se descuenta ni se gasta.
-- Si el aviso dice «…pero esta caja no lo puede leer. Avisa a soporte.», ese premio no se puede aplicar desde esta caja: toca *Listo* y cobra sin él; no se gasta.
+- Si el aviso no trae premio, sólo dice su avance: toca *Listo*. Desde la versión 2.25.60 también dice si ESTA compra suma sello: «esta compra le suma otro», «ya recibió su sello de hoy» (el cliente ya llegó a su tope del día), «la tarjeta de sellos está apagada» o «esta compra no suma sello». Si no pudo comprobarlo en 1 segundo, o la venta ya se cobra por partes, sólo enseña el avance. Antes de la 2.25.60 siempre dice «esta compra le suma otro» y no revisa el tope del día: si el cliente ya llegó a su tope, al cobrar no suma sello aunque el aviso lo prometa.
+- Si el renglón dice «No aplica a esta venta», el premio no corresponde a lo que lleva el carrito.
 - Si dice «Esta venta ya se está cobrando por partes: su premio no se puede cambiar.», el premio ya no se cambia en esa venta.
 - Si al escanear sale «Tarjeta no encontrada» («Esa tarjeta no es de un cliente de este negocio. Puedes elegir al cliente a mano desde el carrito.»), la tarjeta es de otro negocio o ya no sirve: toca *Entendido* y elige al cliente desde el carrito (*Agregar cliente*, o *Cambiar cliente* si ya hay uno). Si sale «No se pudo leer la tarjeta», vuelve a escanearla o elígelo desde el carrito. Ninguno de los dos ofrece crear un producto: no des de alta el código de una tarjeta como producto.
-- Si al cobrar sale «Revisa el premio», el premio no quedó como lo anunció el carrito: lee lo que dice debajo y revisa el total antes de entregar.
-- En versiones anteriores a la 2.25.70 la caja nunca dice «Agrega …» y un premio de producto descuenta el artículo más caro de la venta, aunque no sea el que el negocio eligió («me regaló otra cosa»); lo mismo pasa con un «producto gratis» que el negocio no ligó a un producto. Si el negocio quiere que sólo regale su producto, hay que actualizar la app.
+- Si al cobrar sale «Revisa el premio», el premio no quedó como lo anunció el carrito: revisa el total antes de entregar.
 
 ## Sin internet
 

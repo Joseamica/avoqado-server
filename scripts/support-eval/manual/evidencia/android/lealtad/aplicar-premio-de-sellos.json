@@ -107,89 +107,14 @@
       "linea": 126
     },
     {
-      "ruta": "Si sale «Agrega … para usar el premio» (falta el producto del premio)",
+      "ruta": "Si el renglón dice «Agrega … para usar el premio» (falta el producto del premio)",
       "archivo": "app/src/main/java/com/avoqado/pos/loyalty/data/PartesDelPremio.kt",
       "linea": 173
-    },
-    {
-      "ruta": "Si el renglón dice «Se calcula al cobrar» (la caja no puede calcular el descuento)",
-      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 419
-    },
-    {
-      "ruta": "Si sale «Revisa el premio» al cobrar (premio de la venta de mostrador)",
-      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
-      "linea": 1133
-    },
-    {
-      "ruta": "Si sale «No se aplicó el premio: …»",
-      "archivo": "app/src/main/java/com/avoqado/pos/payment/data/model/PaymentModels.kt",
-      "linea": 593
-    },
-    {
-      "ruta": "Si sale «… Se cobra el precio completo.»",
-      "archivo": "app/src/main/java/com/avoqado/pos/payment/data/model/PaymentModels.kt",
-      "linea": 563
-    },
-    {
-      "ruta": "Si sale «Premio aplicado: −$X.»",
-      "archivo": "app/src/main/java/com/avoqado/pos/payment/data/model/PaymentModels.kt",
-      "linea": 565
-    },
-    {
-      "ruta": "Si sale «El premio se aplicó por $X, no por $Y.»",
-      "archivo": "app/src/main/java/com/avoqado/pos/payment/data/model/PaymentModels.kt",
-      "linea": 567
-    },
-    {
-      "ruta": "Si sale «El premio ahora descuenta $X. No se aplicó a esta venta.»",
-      "archivo": "app/src/main/java/com/avoqado/pos/payment/data/model/PaymentModels.kt",
-      "linea": 592
-    },
-    {
-      "ruta": "En efectivo, «El total es $T: faltan $F.» tras el aviso del premio",
-      "archivo": "app/src/main/java/com/avoqado/pos/payment/data/model/PaymentModels.kt",
-      "linea": 581
-    },
-    {
-      "ruta": "Con saldo de tarjeta de regalo: «El premio ahora descuenta $X. Revisa el total y vuelve a cobrar.»",
-      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
-      "linea": 34
-    },
-    {
-      "ruta": "Con saldo de tarjeta de regalo: el botón «Pagar con saldo»",
-      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
-      "linea": 82
-    },
-    {
-      "ruta": "Si el aviso dice «Tiene un premio por cobrar, pero esta caja no lo puede leer. Avisa a soporte.»",
-      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 1858
     },
     {
       "ruta": "Si dice «Esta venta ya se está cobrando por partes: su premio no se puede cambiar.»",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
       "linea": 1860
-    },
-    {
-      "ruta": "Desde la 2.25.70 el aviso del escaneo dice «esta compra no suma sello» (la venta no trae lo que da sello)",
-      "archivo": "app/src/main/java/com/avoqado/pos/loyalty/domain/SelloDeLaVenta.kt",
-      "linea": 47
-    },
-    {
-      "ruta": "Desde la 2.25.70 el aviso del escaneo calla «le suma otro» si el premio regala lo único que da sello",
-      "archivo": "app/src/main/java/com/avoqado/pos/loyalty/domain/SelloDeLaVenta.kt",
-      "linea": 48
-    },
-    {
-      "ruta": "Antes de la 2.25.70 (o un premio sin producto elegido): «producto gratis» regala el artículo más caro de la venta",
-      "archivo": "app/src/main/java/com/avoqado/pos/loyalty/data/PremioPorAplicar.kt",
-      "linea": 169
-    },
-    {
-      "ruta": "Si falta el producto del premio, el premio no viaja y la venta se cobra completa",
-      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 9423
     }
   ],
   "aparato": {

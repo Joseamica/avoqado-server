@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-04T17:13:01.543Z",
-  "approvedHash": "636609ce0fb4bd9082c8e6712d3a1b1b61fd68602414a91adf6ea20f1a7547e1",
+  "approvedAt": "2026-12-04T17:36:51.908Z",
+  "approvedHash": "1471fa5acb1b1535fd3c05cc93b8e72619841fda50785659daf9c6f8bf9a4cbf",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -168,7 +168,7 @@
       "gateKind": "FEATURE"
     },
     "android/lealtad/aplicar-premio-de-sellos": {
-      "sha256": "bb3a12273c9b8db02cfaea42606d724d5f9a2d18e7f9242e9f3253828f697d3c",
+      "sha256": "3872f968a87c90bd66cc0207385e8e1e6cc4a59985d700d7ac8be3debf193099",
       "requiredPermissions": [
         "loyalty:read"
       ],
@@ -179,6 +179,14 @@
       "sha256": "63381975c63641c649fdab4f5b2aaf4954768a1968e99af2acbf6cdda37b10c1",
       "requiredPermissions": [
         "orders:update",
+        "loyalty:read"
+      ],
+      "featureCode": "LOYALTY_PROGRAM",
+      "gateKind": "FEATURE"
+    },
+    "android/lealtad/premio-dice-agrega-producto": {
+      "sha256": "785fb5a74cff79a421f335cd093e7d72701f745ce3443641a095608328ffd317",
+      "requiredPermissions": [
         "loyalty:read"
       ],
       "featureCode": "LOYALTY_PROGRAM",
@@ -1537,7 +1545,7 @@
       "gateKind": "FEATURE"
     },
     "windows/lealtad/aplicar-premio-de-sellos": {
-      "sha256": "03bc6d7e44ec288005f17abffd61bd743085f976775596e3776701355e087479",
+      "sha256": "04687af7b31b945345e18de0ca979f59e37ddd3561d50aa9f1c29367ac902602",
       "requiredPermissions": [
         "loyalty:read"
       ],
