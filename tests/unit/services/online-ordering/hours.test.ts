@@ -405,6 +405,29 @@ describe('ventanaAlLlegar (pedir sin caja prendida: hasta cuándo vale y cuándo
       })
     })
 
+    it('R2-7: a la PRIMERA 01:50 (08:50Z), con franjas 01:30–01:40 y 01:55–05:00, abre en la PRIMERA 01:55 (08:55Z), la más temprana real', () => {
+      const partido = {
+        ...h,
+        sunday: day(true, [
+          ['01:30', '01:40'],
+          ['01:55', '05:00'],
+        ]),
+      }
+      expect(v(ventanaAlLlegar(partido, new Date('2026-11-01T08:50:00Z'), TIJ))).toEqual({
+        abrimos: '2026-11-01T08:55:00.000Z',
+        valeHasta: '2026-11-01T13:00:00.000Z',
+      })
+    })
+
+    it('R2-7 (primavera): una apertura a las 02:30 que no existe ese día nunca se publica como 01:30; se pasa a la siguiente', () => {
+      // Domingo 8-mar-2026: a las 02:00 PST el reloj salta a 03:00 PDT. A las 01:00 PST (09:00Z) la tienda aún no abre.
+      const marzo = { ...h, sunday: day(true, [['02:30', '05:00']]) }
+      const r = v(ventanaAlLlegar(marzo, new Date('2026-03-08T09:00:00Z'), TIJ))
+      expect(r?.abrimos).not.toBe('2026-03-08T09:30:00.000Z')
+      expect(r).toEqual({ abrimos: '2026-03-09T16:00:00.000Z', valeHasta: '2026-03-10T01:00:00.000Z' })
+      expect(instanteDeHoraDePared('2026-03-08T02:30:00', TIJ, new Date('2026-03-08T09:00:00Z'))).toBeNull()
+    })
+
     it('en ningún minuto de la madrugada hay un valeHasta a menos de 60 min de ahora', () => {
       for (let t = Date.parse('2026-11-01T07:00:00Z'); t <= Date.parse('2026-11-01T10:30:00Z'); t += 60_000) {
         const r = ventanaAlLlegar(h, new Date(t), TIJ)

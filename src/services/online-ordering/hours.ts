@@ -122,6 +122,8 @@ function paredDeHoy(hoy: string, min: number): string {
  */
 export function instanteDeHoraDePared(wall: string, timezone: string, now: Date): Date | null {
   const primera = fromZonedTime(wall, timezone)
+  // R2-7: una hora que no existe ese día (el reloj se adelanta) no tiene instante: null, nunca la hora de antes del salto.
+  if (formatInTimeZone(primera, timezone, "yyyy-MM-dd'T'HH:mm:ss") !== wall) return null
   if (primera > now) return primera
   const otraVez = new Date(primera.getTime() + 3_600_000)
   return otraVez > now && formatInTimeZone(otraVez, timezone, "yyyy-MM-dd'T'HH:mm:ss") === wall ? otraVez : null
@@ -187,11 +189,13 @@ export function ventanaAlLlegar(
     if (!ventanas.length) continue
     const cierre = instante(ventanas[ventanas.length - 1][1])
     if (!cierre || cierre.getTime() - now.getTime() < minimoMs) continue
-    for (const [abre] of ventanas) {
-      // Codex C7: el instante futuro, no la hora del reloj: en la hora repetida una apertura «ya pasada» aún puede volver a ocurrir.
-      const abrimos = instante(abre)
-      if (abrimos) return resultado(abrimos, cierre)
-    }
+    // Codex C7 y R2-7: la apertura cuyo instante futuro es el MÁS TEMPRANO, no la primera por hora de pared: en la hora repetida una
+    // apertura «ya pasada» vuelve a ocurrir, y puede hacerlo después de otra que el reloj pone más tarde.
+    const abrimos = ventanas
+      .map(([abre]) => instante(abre))
+      .filter((d): d is Date => d !== null)
+      .sort((a, b) => a.getTime() - b.getTime())[0]
+    if (abrimos) return resultado(abrimos, cierre)
   }
   return null
 }
