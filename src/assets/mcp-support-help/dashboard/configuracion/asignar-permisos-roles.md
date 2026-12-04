@@ -10,7 +10,7 @@ dashboardRoutes:
 roles:
   - OWNER
   - ADMIN
-lastVerified: 2026-11-30
+lastVerified: 2026-12-04
 sourceRepo: avoqado-web-dashboard
 popular: true
 relatedArticles:
@@ -27,6 +27,12 @@ keywords:
   - que cada quien vea sólo lo suyo
   - ocultar el historial de ventas al mesero
   - ver solo mis ventas en el POS
+  - no me deja marcar un permiso
+  - dice necesita
+  - se apagó otro permiso solo
+  - también se activará
+  - los permisos cambiaron desde que la abriste
+  - todos los permisos
 ---
 
 ## Antes de empezar
@@ -37,12 +43,16 @@ Los cambios afectan al local activo. Si una persona trabaja en varias sucursales
 
 ## Pasos
 
-1. Abre **Configuración > Roles y permisos**.
-2. Revisa el rol que quieres modificar.
-3. Identifica el módulo o permiso específico que necesitas activar o desactivar.
-4. Guarda cambios y pide al usuario cerrar y volver a iniciar sesión si no ve el cambio.
-5. Abre **RH > Personas** para confirmar que la persona tenga el rol correcto.
-6. Haz una prueba con el usuario o con una cuenta equivalente antes de asumir que el permiso quedó aplicado.
+1. Abre **Configuración > Roles y permisos** y elige el rol.
+2. Marca o desmarca los permisos que necesitas. Si un permiso depende de otro que está apagado, debajo verás **Necesita: …**. Al marcarlo aparece **También se activará …**: toca **Activar las dos** (o **Activar** si son más) para prender los dos, o **Cancelar**.
+3. Si desmarcas un permiso que otros necesitan, verás **También se apagará … (la necesita)**: toca **Apagar las dos** (o **Apagar**) o **Cancelar**.
+4. Toca **Guardar Cambios**. Sólo se guarda lo que tú tocaste; lo demás del rol se queda como estaba.
+5. Pide a la persona cerrar sesión o cambiar de usuario si no ve el cambio.
+6. Abre **RH > Personas** para confirmar que la persona tenga el rol correcto.
+
+## «Todos los permisos»
+
+Con **Todos los permisos** prendido, el rol puede todo, incluidos los permisos nuevos que Avoqado agregue después. Para quitarle algo, primero apágalo: verás **Desde ahora este puesto no recibe solo los permisos nuevos de Avoqado**, todo se queda marcado y ya puedes desmarcar lo que no quieras antes de guardar.
 
 ## Que cada quien vea sólo su historial de ventas
 
@@ -59,6 +69,8 @@ Quien hace reembolsos o reimprime tickets de cuentas de otros necesita conservar
 ## Problemas frecuentes
 
 Si el usuario no ve una sección, revisa primero su rol y después el permiso del módulo. Si ve información de más, reduce permisos y valida si tiene acceso a otras sucursales. Si el cambio no aparece de inmediato, pide cerrar sesión, borrar filtros o recargar el Dashboard. Si la pantalla no aparece, tu usuario no tiene permiso administrativo suficiente.
+
+Si al guardar sale **Recarga la página: los permisos cambiaron desde que la abriste.**, otra persona (o tú en otra pestaña) cambió ese rol mientras lo editabas. Toca **Recargar**, revisa cómo quedó y vuelve a hacer tu cambio. Si sale **Recarga la página: este puesto ya se guardó con la versión nueva de «Roles y permisos».**, también toca **Recargar**. Si sale **No se puede quitar «…»: lo necesita «…». Quita las dos.** (con los nombres internos de los permisos), toca **Apagar las dos** para quitar ambos.
 
 ## Buenas prácticas de seguridad
 
