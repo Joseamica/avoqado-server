@@ -449,7 +449,7 @@ export async function generatePoliciesForVenue(
   if (period) {
     try {
       const cogs = await generateCogsPolicyForVenue(venueId, period, opts.actorStaffId ?? null)
-      if (cogs.cogsCents > 0) base.cogsCents = cogs.cogsCents
+      if (cogs.cogsCents !== 0) base.cogsCents = cogs.cogsCents // negativo: sólo regresó mercancía (hz:fadcb147:D30)
       if (cogs.posted) base.posted++
     } catch (err) {
       // La pausa por IVA mixto no es un tropiezo del COGS: se propaga para que la corrida lo diga.

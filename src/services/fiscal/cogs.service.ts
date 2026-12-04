@@ -10,8 +10,9 @@
 //   · Productos QTY → `InventoryMovement  type=SALE`     (|quantity| × unitCost).
 // Se excluyen SPOILAGE / ADJUSTMENT / mermas (no son costo de VENTA).
 // Un pedido que se CANCELA (`reverseSalePosting` devolvió su stock) no cuenta en el costo (estado de resultados, ISR y póliza),
-// igual que no cuenta como ingreso. La póliza sigue a esa misma lectura: si baja, un ajuste DEBE Inventario / HABER Costo de
-// ventas; y cada sucursal cuenta sólo sus pólizas aunque comparta RFC con otra (hz:7dc9092c:D5).
+// igual que no cuenta como ingreso. Lo que REGRESA al almacén por un reembolso con «Reabastecer» se resta en el periodo en que
+// regresa, al costo con que salió (hz:fadcb147:D30). La póliza sigue a esa misma lectura: si baja, un ajuste DEBE Inventario /
+// HABER Costo de ventas; y cada sucursal cuenta sólo sus pólizas aunque comparta RFC con otra (hz:7dc9092c:D5).
 //
 // Limitación conocida: es agregado por consumo físico, no ligado al alcance fiscal por pago (efectivo/
 // merchant excluido). El inventario salió de todas formas, así que la cuenta de inventario queda exacta.
@@ -38,17 +39,39 @@ export interface CogsResult {
 
 type PiezaVendida = { quantity: Prisma.Decimal; unitCost: Prisma.Decimal | null }
 
+type Suma = Array<{ total: Prisma.Decimal | null }>
+
 /**
  * La cuenta de siempre, para las dos lecturas: insumos (costImpact negativo → costo, redondeado una vez) + piezas (|qty| × costo,
  * redondeado por movimiento). En Decimal, a medio centavo hacia arriba: en Number, 0.5 × 2.01 × 100 = 100.4999… daba 100 (Codex D1 r1 #4).
+ * Las salidas no bajan de 0 por sí solas (como siempre); lo que regresó por un reembolso se resta aparte, redondeado una vez por
+ * tipo, y puede dejar el periodo en negativo: es inventario que volvió (hz:fadcb147:D30).
  */
-function enCentavos(costImpact: Prisma.Decimal | null | undefined, piezas: PiezaVendida[]): number {
+function enCentavos(
+  costImpact: Prisma.Decimal | null | undefined,
+  piezas: PiezaVendida[],
+  regresoDeInsumos: Prisma.Decimal | null | undefined,
+  regresoDePiezas: Prisma.Decimal | null | undefined,
+): number {
   const centavos = (d: Prisma.Decimal) => d.mul(100).toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP).toNumber()
   // costImpact de USAGE es negativo (salida) → lo negamos para obtener el costo positivo.
   const recipeCents = centavos(new Prisma.Decimal(costImpact ?? 0).neg())
   const quantityCents = piezas.reduce((s, m) => s + centavos(new Prisma.Decimal(m.quantity).abs().mul(m.unitCost ?? 0)), 0)
-  return Math.max(0, recipeCents + quantityCents)
+  const regresoCents = centavos(new Prisma.Decimal(regresoDeInsumos ?? 0)) + centavos(new Prisma.Decimal(regresoDePiezas ?? 0))
+  return Math.max(0, recipeCents + quantityCents) - regresoCents
 }
+
+/**
+ * La salida `m` es de un vale de venta que después se CANCELÓ y ya existía cuando se canceló (hz:a66e7173:D3). El vale
+ * CANCELLATION comparte (venueId, sourceKind, sourceId) con el vale SALE que revirtió (llave única: a lo más uno por venta).
+ */
+const salidaCancelada = (m: string) => Prisma.sql`EXISTS (
+               SELECT 1
+                 FROM "InventoryPostingLine" vl
+                 JOIN "InventoryPosting" vs ON vs.id = vl."postingId" AND vs."effectKind" = 'SALE'
+                 JOIN "InventoryPosting" vc
+                   ON vc."venueId" = vs."venueId" AND vc."sourceKind" = vs."sourceKind" AND vc."sourceId" = vs."sourceId" AND vc."effectKind" = 'CANCELLATION'
+                WHERE vl.id = ${Prisma.raw(m)}."postingLineId" AND ${Prisma.raw(m)}."createdAt" <= vc."createdAt")`
 
 /**
  * Costo de ventas del periodo, en centavos enteros, como lo LEEN el estado de resultados y el ISR estimado: recetas (USAGE,
@@ -56,7 +79,8 @@ function enCentavos(costImpact: Prisma.Decimal | null | undefined, piezas: Pieza
  * CANCELÓ (hz:a66e7173:D3).
  *
  * El pedido cancelado NUNCA cuenta, en el periodo en que salió: es la misma regla que ya usa el ingreso (orden cancelada →
- * sin ingreso) y el reporte de variación. La fecha de la cancelación no importa, así que ningún periodo sale negativo. Si un
+ * sin ingreso) y el reporte de variación. La fecha de la cancelación no importa, así que una cancelación no deja ningún
+ * periodo en negativo. Si un
  * pedido sale un mes y se cancela ya en el siguiente, el costo del mes anterior baja, igual que ya baja su ingreso; el ISR
  * estimado recalcula con eso sus «pagos provisionales previos» (Codex r3 #4, límite declarado en la promesa).
  *
@@ -72,26 +96,40 @@ function enCentavos(costImpact: Prisma.Decimal | null | undefined, piezas: Pieza
  * instante queda del lado equivocado. Se vuelve exacto cuando la devolución tome la cerca del vale de venta (hz:7dc9092c:D3).
  * ponytail: las piezas vienen una fila por movimiento, como el `findMany` de antes (mismo redondeo por movimiento); si un
  * periodo llega a pesar, se suman en SQL.
+ *
+ * Lo que REGRESA al almacén por un reembolso con «Reabastecer» (hz:fadcb147:D30) se resta en el periodo en que regresa, como el
+ * reembolso resta ingreso en el suyo (Square acredita el costo al reabastecer; Odoo valora el regreso el día que regresa), y vale
+ * lo que costó SALIR en esa venta, nunca el costo de hoy (lo que la comunidad de Odoo reporta como defecto): una venta devuelta
+ * completa suma 0 entre los dos meses. Qué cuenta como regreso:
+ *   · piezas: el movimiento que deja el vale CUSTOMER_RETURN; su línea es el renglón de la venta ⇒ se valúa con las salidas de ESE
+ *     renglón en el vale SALE de la orden. Un ajuste a mano no tiene vale y no cuenta, aunque apunte a un reembolso.
+ *   · insumos: el ADJUSTMENT de `restockItem` (referencia = el reembolso, sin renglón) ⇒ las salidas de ese insumo en la orden: las
+ *     de su vale SALE y, si la orden tiene vales por área, las que guardan la orden o la reserva del vale.
+ * Topes (Codex D30 r1): se resta a lo más lo que salió menos lo que ya regresó por reembolsos anteriores (un regreso por peso que
+ * repone piezas en vez de kilos, o dos reembolsos que reponen lo mismo, no bajan el costo de más), y sólo cuentan las salidas que
+ * ya existían al regresar, así que una salida que llega después no cambia un mes ya leído. Si la venta además se canceló, sus
+ * salidas ya no cuentan y su regreso tampoco resta (no se resta dos veces; deuda 3806). Sin «Reabastecer» no hay regreso.
+ * ponytail: el regreso de un insumo no sabe de qué platillo vino: se valúa al promedio de ese insumo en la venta (exacto salvo que
+ * dos platillos de la misma cuenta lo tomaran de lotes a distinto costo). Exacto si `restockItem` guarda el renglón.
+ * ponytail: un ajuste de insumo a mano que apunta a un reembolso cuenta como regreso, con el mismo tope.
+ * ponytail: una salida que llega DESPUÉS de su regreso (vale de venta atrasado que aplica el barrido) cuenta entera, como antes
+ * de D30. Exacto si el regreso se reconoce en el periodo de la salida.
+ * ponytail: lo que ya regresó de un insumo por reembolsos ANTERIORES se busca por referencia, que no tiene índice; sólo corre si
+ * la orden tiene más de un reembolso. Si llega a pesar, índice (rawMaterialId, reference).
  */
 export async function computePeriodCogsCents(venueId: string, from: Date, to: Date): Promise<number> {
-  // Las dos consultas en UNA foto de la base (Codex código r1 #2 de hz:7dc9092c:D5): una cancelación que se guarda entre
-  // las dos ya no deja el costo de insumos de antes con las piezas de después.
-  const [rm, inv] = await prisma.$transaction(
+  // Las consultas en UNA foto de la base (Codex código r1 #2 de hz:7dc9092c:D5): una cancelación o un regreso que se guarda
+  // entre ellas ya no deja el costo de insumos de antes con las piezas de después.
+  const [rm, inv, rmDevuelto, invDevuelto] = await prisma.$transaction(
     [
-      prisma.$queryRaw<Array<{ total: Prisma.Decimal | null }>>`
+      prisma.$queryRaw<Suma>`
       SELECT SUM(rmm."costImpact") AS total
         FROM "RawMaterialMovement" rmm
        WHERE rmm."venueId" = ${venueId}
          AND rmm.type = 'USAGE'
          AND rmm."createdAt" >= ${utcTs(from)}
          AND rmm."createdAt" <= ${utcTs(to)}
-         AND NOT (rmm.quantity < 0 AND EXISTS (
-               SELECT 1
-                 FROM "InventoryPostingLine" l
-                 JOIN "InventoryPosting" s ON s.id = l."postingId" AND s."effectKind" = 'SALE'
-                 JOIN "InventoryPosting" c
-                   ON c."venueId" = s."venueId" AND c."sourceKind" = s."sourceKind" AND c."sourceId" = s."sourceId" AND c."effectKind" = 'CANCELLATION'
-                WHERE l.id = rmm."postingLineId" AND rmm."createdAt" <= c."createdAt"))
+         AND NOT (rmm.quantity < 0 AND ${salidaCancelada('rmm')})
     `,
       prisma.$queryRaw<PiezaVendida[]>`
       SELECT im.quantity, im."unitCost"
@@ -101,18 +139,128 @@ export async function computePeriodCogsCents(venueId: string, from: Date, to: Da
          AND im.type = 'SALE'
          AND im."createdAt" >= ${utcTs(from)}
          AND im."createdAt" <= ${utcTs(to)}
-         AND NOT (im.quantity < 0 AND EXISTS (
-               SELECT 1
-                 FROM "InventoryPostingLine" l
-                 JOIN "InventoryPosting" s ON s.id = l."postingId" AND s."effectKind" = 'SALE'
-                 JOIN "InventoryPosting" c
-                   ON c."venueId" = s."venueId" AND c."sourceKind" = s."sourceKind" AND c."sourceId" = s."sourceId" AND c."effectKind" = 'CANCELLATION'
-                WHERE l.id = im."postingLineId" AND im."createdAt" <= c."createdAt"))
+         AND NOT (im.quantity < 0 AND ${salidaCancelada('im')})
+    `,
+      // Insumos que regresaron por un reembolso, agrupados por reembolso e insumo, al costo promedio con que ese insumo salió en
+      // esa venta (costImpact y cantidad, los dos negativos en la salida) y topados a lo que salió menos lo que ya regresó.
+      prisma.$queryRaw<Suma>`
+      SELECT SUM(LEAST(reg.cantidad, GREATEST(sal.cantidad - COALESCE(antes.cantidad, 0), 0)) * sal.costo / sal.cantidad) AS total
+        FROM (
+          SELECT p.id AS "pagoId", p."orderId", r."rawMaterialId",
+                 SUM(r.quantity) AS cantidad, MIN(r."createdAt") AS desde, MAX(r."createdAt") AS hasta
+            FROM "RawMaterialMovement" r
+            JOIN "Payment" p ON p.id = r.reference AND p."venueId" = r."venueId" AND p.type = 'REFUND'
+           WHERE r."venueId" = ${venueId}
+             AND r.type = 'ADJUSTMENT'
+             AND r.quantity > 0
+             AND r."postingLineId" IS NULL
+             AND r."createdAt" >= ${utcTs(from)}
+             AND r."createdAt" <= ${utcTs(to)}
+           GROUP BY p.id, p."orderId", r."rawMaterialId"
+        ) reg
+        CROSS JOIN LATERAL (
+          SELECT SUM(x.cantidad) AS cantidad, SUM(x.costo) AS costo
+            FROM (
+              SELECT -s.quantity AS cantidad, -COALESCE(s."costImpact", 0) AS costo
+                FROM "InventoryPosting" sp
+                JOIN "InventoryPostingLine" sl ON sl."postingId" = sp.id
+                JOIN "RawMaterialMovement" s ON s."postingLineId" = sl.id
+               WHERE sp."venueId" = ${venueId}
+                 AND sp."sourceKind" = 'ORDER'
+                 AND sp."sourceId" = reg."orderId"
+                 AND sp."effectKind" = 'SALE'
+                 AND s."rawMaterialId" = reg."rawMaterialId"
+                 AND s.type = 'USAGE'
+                 AND s.quantity < 0
+                 AND s."createdAt" <= reg.hasta
+                 AND NOT ${salidaCancelada('s')}
+              UNION ALL
+              -- Vales por área: descuentan sin vale de venta, con la orden o con la reserva del vale como referencia.
+              SELECT -s.quantity, -COALESCE(s."costImpact", 0)
+                FROM "RawMaterialMovement" s
+               WHERE EXISTS (SELECT 1 FROM "AreaTicket" t WHERE t."venueId" = ${venueId} AND t."orderId" = reg."orderId")
+                 AND s."venueId" = ${venueId}
+                 AND s."rawMaterialId" = reg."rawMaterialId"
+                 AND s.type = 'USAGE'
+                 AND s.quantity < 0
+                 AND s."postingLineId" IS NULL
+                 AND s."createdAt" <= reg.hasta
+                 AND s.reference = ANY (ARRAY[reg."orderId"] || ARRAY(
+                       SELECT res.id
+                         FROM "AreaTicketInventoryReservation" res
+                         JOIN "AreaTicket" t ON t.id = res."areaTicketId"
+                        WHERE t."venueId" = ${venueId} AND t."orderId" = reg."orderId"))
+            ) x
+        ) sal
+        CROSS JOIN LATERAL (
+          SELECT SUM(a.quantity) AS cantidad
+            FROM "RawMaterialMovement" a
+           WHERE EXISTS (
+                   SELECT 1 FROM "Payment" pa
+                    WHERE pa."venueId" = ${venueId} AND pa."orderId" = reg."orderId" AND pa.type = 'REFUND' AND pa.id <> reg."pagoId")
+             AND a."venueId" = ${venueId}
+             AND a."rawMaterialId" = reg."rawMaterialId"
+             AND a.type = 'ADJUSTMENT'
+             AND a.quantity > 0
+             AND a."postingLineId" IS NULL
+             AND a."createdAt" < reg.desde
+             AND a.reference IN (
+                   SELECT pa.id FROM "Payment" pa
+                    WHERE pa."venueId" = ${venueId} AND pa."orderId" = reg."orderId" AND pa.type = 'REFUND' AND pa.id <> reg."pagoId")
+        ) antes
+       WHERE sal.cantidad > 0
+    `,
+      // Piezas que regresaron con el vale CUSTOMER_RETURN, por renglón, al costo congelado con que salió ESE renglón y topadas a lo
+      // que salió menos lo que ya regresó por reembolsos anteriores (todo por índice: llave del vale, renglón y postingLineId).
+      prisma.$queryRaw<Suma>`
+      SELECT SUM(LEAST(reg.cantidad, GREATEST(sal.cantidad - COALESCE(antes.cantidad, 0), 0)) * sal.costo / sal.cantidad) AS total
+        FROM (
+          SELECT rl.id AS "lineaId", rl."effectKey", rp."orderId", r."inventoryId",
+                 SUM(r.quantity) AS cantidad, MIN(r."createdAt") AS desde, MAX(r."createdAt") AS hasta
+            FROM "InventoryMovement" r
+            JOIN "InventoryPostingLine" rl ON rl.id = r."postingLineId"
+            JOIN "InventoryPosting" rp ON rp.id = rl."postingId" AND rp."effectKind" = 'CUSTOMER_RETURN'
+           WHERE rp."venueId" = ${venueId}
+             AND r.type = 'ADJUSTMENT'
+             AND r.quantity > 0
+             AND r."createdAt" >= ${utcTs(from)}
+             AND r."createdAt" <= ${utcTs(to)}
+           GROUP BY rl.id, rl."effectKey", rp."orderId", r."inventoryId"
+        ) reg
+        CROSS JOIN LATERAL (
+          SELECT SUM(-s.quantity) AS cantidad, SUM(-s.quantity * COALESCE(s."unitCost", 0)) AS costo
+            FROM "InventoryPosting" sp
+            JOIN "InventoryPostingLine" sl ON sl."postingId" = sp.id AND sl."effectKey" = reg."effectKey"
+            JOIN "InventoryMovement" s ON s."postingLineId" = sl.id
+           WHERE sp."venueId" = ${venueId}
+             AND sp."sourceKind" = 'ORDER'
+             AND sp."sourceId" = reg."orderId"
+             AND sp."effectKind" = 'SALE'
+             AND s."inventoryId" = reg."inventoryId"
+             AND s.type = 'SALE'
+             AND s.quantity < 0
+             AND s."createdAt" <= reg.hasta
+             AND NOT ${salidaCancelada('s')}
+        ) sal
+        CROSS JOIN LATERAL (
+          SELECT SUM(a.quantity) AS cantidad
+            FROM "InventoryPosting" ap
+            JOIN "InventoryPostingLine" al ON al."postingId" = ap.id AND al."effectKey" = reg."effectKey" AND al.id <> reg."lineaId"
+            JOIN "InventoryMovement" a ON a."postingLineId" = al.id
+           WHERE ap."venueId" = ${venueId}
+             AND ap."orderId" = reg."orderId"
+             AND ap."effectKind" = 'CUSTOMER_RETURN'
+             AND a."inventoryId" = reg."inventoryId"
+             AND a.type = 'ADJUSTMENT'
+             AND a.quantity > 0
+             AND a."createdAt" < reg.desde
+        ) antes
+       WHERE sal.cantidad > 0
     `,
     ],
     { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
   )
-  return enCentavos(rm[0]?.total, inv)
+  return enCentavos(rm[0]?.total, inv, rmDevuelto[0]?.total, invDevuelto[0]?.total)
 }
 
 /**
@@ -199,7 +347,9 @@ export async function generateCogsPolicyForVenue(venueId: string, period: string
           type: JournalEntryType.DIARIO,
           source: JournalEntrySource.COGS,
           idempotencyKey: `${prefijo}n${llaves}`,
-          concept: sube ? `Costo de ventas ${period}` : `Ajuste de costo de ventas ${period} (inventario devuelto por pedidos cancelados)`,
+          concept: sube
+            ? `Costo de ventas ${period}`
+            : `Ajuste de costo de ventas ${period} (inventario devuelto por cancelaciones o reembolsos)`,
           lines: sube ? [costo, inventario] : [inventario, costo],
         },
         { staffId: actorStaffId },

@@ -150,6 +150,15 @@ describe('generatePoliciesForVenue: mes cerrado (hz:7dc9092c:D14)', () => {
     expect(mockPost).toHaveBeenCalledTimes(1)
   })
 
+  // hz:fadcb147:D30 — un mes en que sólo regresó mercancía de meses anteriores registra un ajuste a la baja; la respuesta (y
+  // la del MCP generate_journal_entries) lo dice con su signo, no «$0».
+  it('🔴 un mes con sólo regresos: el costo de ventas sale negativo en la respuesta, como el ajuste que se registró', async () => {
+    mockLocked.mockResolvedValue(false)
+    p.payment.findMany.mockResolvedValue([])
+    mockCogs.mockResolvedValue({ posted: true, cogsCents: -4000 })
+    await expect(generatePoliciesForVenue('v1', { period: '2026-11' })).resolves.toMatchObject({ posted: 1, cogsCents: -4000 })
+  })
+
   it('control · sin periodo (todos los meses, alta de demos) no consulta el candado', async () => {
     p.payment.findMany.mockResolvedValue([])
     await generatePoliciesForVenue('v1')
