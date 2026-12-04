@@ -21,7 +21,8 @@ import { tarjetasDeRegaloEnFoto, type TarjetasEnElIsr } from './tarjetasDeRegalo
  *  - **RESICO** (Régimen Simplificado de Confianza, LISR 113-E): ISR = ingresos del mes efectivamente
  *    cobrados × una tasa fija por tramo (1.00%–2.50%). SIN deducciones. Tope $3.5M anuales.
  *  - **GENERAL** (actividad empresarial): acumulado del ejercicio (ingresos − deducciones autorizadas)
- *    × tarifa art-96 acumulada, menos los pagos provisionales previos y las retenciones.
+ *    × tarifa art-96 acumulada, menos los pagos provisionales previos y las retenciones (LISR art 106).
+ *    La mercancía y los insumos se restan UNA vez, según la persona (`deduccionesDelEjercicio`, hz:7dc9092c:D18).
  *
  * Es una ESTIMACIÓN preliminar. La base de ingresos es SIN IVA, con el tratamiento real de cada venta, e
  * incluye lo exento y lo no objeto (LISR art 113-E excluye el IVA). En los dos regímenes resta la retención
@@ -95,7 +96,10 @@ export interface IsrProvisionalResult {
   ingresosAcumCents: number
   /** Deducciones autorizadas acumuladas (gastos deducibles pagados, ene→periodo) — sólo GENERAL. */
   deduccionesAcumCents: number
-  /** Costo de ventas acumulado del ejercicio (inventario consumido, FIFO) — deducción en GENERAL, 0 en RESICO. */
+  /**
+   * Costo de lo vendido RESTADO del ejercicio (hz:7dc9092c:D18): sólo una persona moral en GENERAL (RFC de 12) lo resta. La persona
+   * física (y RESICO) va en 0: su compra pagada ya está en `deduccionesAcumCents`, y el aviso dice cuánto costo de lo vendido hubo.
+   */
   costoVentasAcumCents: number
   /** Deducción de inversiones (depreciación de activos fijos) acumulada del ejercicio — GENERAL, 0 en RESICO. */
   deduccionInversionesAcumCents: number
@@ -172,6 +176,15 @@ function avisoDeTarjetas(regime: IsrRegime, cobradasNoIncluidasCents: number, pa
 function avisoDeSaldoAFavor(regime: IsrRegime, devueltoASaldoSinIvaCents: number): string | undefined {
   if (regime !== 'GENERAL' || devueltoASaldoSinIvaCents <= 0) return undefined
   return `El ISR estimado resta ${pesosMx(devueltoASaldoSinIvaCents)} de devoluciones que se dieron como saldo a favor en lo que va del ejercicio; si tributas por flujo de efectivo, tu contador puede restarlas hasta que tu cliente gaste ese saldo.`
+}
+
+/**
+ * hz:7dc9092c:D18: la persona física en GENERAL no resta el costo de lo vendido (deduce la compra al pagarla, LISR 103-II y 105-I). Si
+ * el ejercicio tuvo costo de lo vendido, se le dice al contador cuánto y que sólo cuentan las compras del Buzón.
+ */
+function avisoDeCostoDeVentas(costoDeLoVendidoCents: number): string | undefined {
+  if (costoDeLoVendidoCents <= 0) return undefined
+  return `El ISR estimado no resta el costo de lo vendido (${pesosMx(costoDeLoVendidoCents)} en lo que va del ejercicio): como persona física deduces tus compras de mercancía e insumos cuando las pagas, así que sólo cuentan las que están pagadas y deducibles en tu Buzón de CFDIs.`
 }
 
 /**
@@ -273,21 +286,52 @@ async function ingresosPorMes(
 type MesDelIsr = { netCents: number; sales: number; devueltoASaldoSinIvaCents: number } & TarjetasEnElIsr
 const sumaDeIngresos = (meses: Array<{ netCents: number }>) => meses.reduce((s, x) => s + x.netCents, 0)
 
-/** Σ base deducible de gastos PAGADOS (cash-basis) del RFC en [year-01, period]. */
-async function deduccionesAcum(rfc: string, year: number, period: string): Promise<number> {
+/** Σ base deducible de gastos PAGADOS (cash-basis) del RFC en [year-01, period]; `sinMercancia` deja fuera «Costo de mercancía». */
+async function deduccionesAcum(rfc: string, year: number, period: string, sinMercancia = false): Promise<number> {
   const months: string[] = []
   for (let m = 1; m <= Number(period.split('-')[1]); m++) months.push(`${year}-${String(m).padStart(2, '0')}`)
   const agg = await prisma.expense.aggregate({
-    where: { rfc, status: 'REGISTERED', comprobanteTipo: 'INGRESO', deducible: true, paymentStatus: 'PAID', paidPeriod: { in: months } },
+    where: {
+      rfc,
+      status: 'REGISTERED',
+      comprobanteTipo: 'INGRESO',
+      deducible: true,
+      paymentStatus: 'PAID',
+      paidPeriod: { in: months },
+      ...(sinMercancia ? { categoria: { not: 'COSTO_MERCANCIA' as const } } : {}),
+    },
     _sum: { subtotalCents: true, descuentoCents: true, iepsCents: true },
   })
   return (agg._sum.subtotalCents ?? 0) - (agg._sum.descuentoCents ?? 0) + (agg._sum.iepsCents ?? 0)
 }
 
-/** Costo de ventas acumulado del ejercicio (todas las venues del RFC) hasta `to`. Deducción en GENERAL. */
+/** Costo de lo vendido del ejercicio (todas las venues del RFC) hasta `to`. */
 async function cogsAcumRfc(venueIds: string[], year: number, to: string): Promise<number> {
   const perVenue = await Promise.all(venueIds.map(id => computePeriodCogsCentsRange(id, `${year}-01-01`, to)))
   return perVenue.reduce((s, c) => s + c, 0)
+}
+
+/** El RFC de una persona moral tiene 12 caracteres; el de una persona física, 13. */
+const esPersonaMoral = (rfc: string) => rfc.length === 12
+
+/**
+ * hz:7dc9092c:D18 · la mercancía y los insumos se restan UNA vez en GENERAL, como dice la LISR vigente para cada persona:
+ *  - física (art 103 fr II, 105 fr I): la COMPRA pagada del Buzón de CFDIs, que ya está en las deducciones; el costo de lo vendido
+ *    no se resta (es la regla de persona moral) y sólo se devuelve para el aviso.
+ *  - moral (art 25 fr II): el COSTO DE LO VENDIDO; si lo hay, sin los gastos «Costo de mercancía», que son inventario. Sin costo de
+ *    lo vendido registrado, esas compras se quedan: quitarlas subiría el ISR estimado sin razón.
+ * ponytail: en persona moral, una compra de mercancía que se quedó como «Gasto general» (el default del Buzón) sigue restando junto
+ * al costo; y su cálculo es una aproximación (su pago provisional real va por coeficiente de utilidad, art 14).
+ */
+async function deduccionesDelEjercicio(rfc: string, venueIds: string[], period: string) {
+  const { year, to } = monthRange(period)
+  const costoDeLoVendidoCents = await cogsAcumRfc(venueIds, year, to)
+  const restaCosto = esPersonaMoral(rfc) && costoDeLoVendidoCents > 0
+  return {
+    deduccionesCents: await deduccionesAcum(rfc, year, period, restaCosto),
+    costoRestadoCents: restaCosto ? costoDeLoVendidoCents : 0,
+    costoDeLoVendidoCents,
+  }
 }
 
 /** Deducción de inversiones (depreciación) acumulada del ejercicio hasta `period` (AAAA-MM). Solo GENERAL. */
@@ -306,11 +350,10 @@ async function isrCausadoGeneralAcum(
   rfc: string,
   period: string,
 ): Promise<number> {
-  const { year, month, to } = monthRange(period)
-  const ded = await deduccionesAcum(rfc, year, period)
-  const cogs = await cogsAcumRfc(venueIds, year, to)
+  const { month } = monthRange(period)
+  const { deduccionesCents, costoRestadoCents } = await deduccionesDelEjercicio(rfc, venueIds, period)
   const deprec = await deducInversionesAcum(organizationId, rfc, period)
-  const utilAntes = Math.max(0, ingresoAcumCents - ded - cogs - deprec)
+  const utilAntes = Math.max(0, ingresoAcumCents - deduccionesCents - costoRestadoCents - deprec)
   const perdidas = Math.min(await getPendingLossCents(organizationId, rfc), utilAntes) // topada, no la vuelve negativa
   const utilidad = utilAntes - perdidas
   // Tarifa acumulada = tarifa mensual con límInf y cuotaFija × número de meses.
@@ -357,7 +400,7 @@ export async function getIsrProvisional(venueId: string, period: string, regime:
   base.venueIds = venueIds
   base.rfcSpansMultipleOrgs = new Set(venues.map(v => v.organizationId)).size > 1
 
-  const { year, month, to } = monthRange(period)
+  const { year, month } = monthRange(period)
   // B4b: cada mes del ejercicio, uno tras otro, en UNA foto; el mes pedido es el último y el acumulado, la suma. T6 M5: si no se
   // puede calcular, el texto es el mensual (aquí no hay rango que acortar), salvo el de una venta que pasa un tope (nombra su folio).
   const meses = await ingresosPorMes(
@@ -395,13 +438,15 @@ export async function getIsrProvisional(venueId: string, period: string, regime:
     base.isrCausadoCents = round(mes.netCents * tasa)
     base.isrAPagarCents = base.isrCausadoCents
   } else {
-    const ded = await deduccionesAcum(scope.rfc, year, period)
-    base.deduccionesAcumCents = ded
-    const cogsAcum = await cogsAcumRfc(venueIds, year, to)
-    base.costoVentasAcumCents = cogsAcum
+    const { deduccionesCents, costoRestadoCents, costoDeLoVendidoCents } = await deduccionesDelEjercicio(scope.rfc, venueIds, period)
+    base.deduccionesAcumCents = deduccionesCents
+    base.costoVentasAcumCents = costoRestadoCents
+    // D18: el aviso del costo de lo vendido, al final de los otros y sólo a la persona física.
+    const avisoCosto = esPersonaMoral(scope.rfc) ? undefined : avisoDeCostoDeVentas(costoDeLoVendidoCents)
+    if (avisoCosto) base.avisoTarjetasDeRegalo = [base.avisoTarjetasDeRegalo, avisoCosto].filter(Boolean).join(' ')
     const deprecAcum = await deducInversionesAcum(scope.organizationId, scope.rfc, period)
     base.deduccionInversionesAcumCents = deprecAcum
-    const utilAntesPerdidas = Math.max(0, acumIngreso.netCents - ded - cogsAcum - deprecAcum)
+    const utilAntesPerdidas = Math.max(0, acumIngreso.netCents - deduccionesCents - costoRestadoCents - deprecAcum)
     base.perdidasFiscalesAplicadaCents = Math.min(await getPendingLossCents(scope.organizationId, scope.rfc), utilAntesPerdidas)
     base.utilidadFiscalCents = utilAntesPerdidas - base.perdidasFiscalesAplicadaCents
     base.isrCausadoCents = await isrCausadoGeneralAcum(acumIngreso.netCents, venueIds, scope.organizationId, scope.rfc, period)

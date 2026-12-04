@@ -187,15 +187,6 @@ describe('getIsrProvisional — GENERAL (art 96)', () => {
     expect(r.isrCausadoCents).toBe(0)
   })
 
-  it('el costo de ventas acumulado reduce la utilidad fiscal (deducible en GENERAL)', async () => {
-    mIncome.mockResolvedValue(income(30_000_00)) // ingresos $30,000
-    p.expense.aggregate.mockResolvedValue({ _sum: { subtotalCents: 10_000_00, descuentoCents: 0, iepsCents: 0 } }) // gastos $10,000
-    mCogs.mockResolvedValue(5_000_00) // costo de ventas $5,000
-    const r = await getIsrProvisional('v1', '2026-01', 'GENERAL')
-    expect(r.costoVentasAcumCents).toBe(5_000_00)
-    expect(r.utilidadFiscalCents).toBe(15_000_00) // 30,000 − 10,000 − 5,000
-  })
-
   it('la depreciación de activos fijos (deducción de inversiones) reduce la utilidad fiscal', async () => {
     mIncome.mockResolvedValue(income(30_000_00)) // ingresos $30,000
     p.expense.aggregate.mockResolvedValue({ _sum: { subtotalCents: 10_000_00, descuentoCents: 0, iepsCents: 0 } }) // gastos $10,000
@@ -251,6 +242,122 @@ describe('getIsrProvisional — RESICO ignora deducciones de GENERAL', () => {
     expect(r.deduccionInversionesAcumCents).toBe(0)
     expect(r.perdidasFiscalesAplicadaCents).toBe(0)
     expect(r.isrCausadoCents).toBe(200_00)
+  })
+})
+
+describe('hz:7dc9092c:D18 · GENERAL (persona física): la mercancía se resta UNA vez, por la compra pagada (LISR 103-II y 105-I)', () => {
+  // RFC de 13 caracteres (persona física; RFC de pruebas del SAT). El de los demás bloques es de persona moral (12).
+  beforeEach(() => mScope.mockResolvedValue({ organizationId: 'org1', rfc: 'CACX7605101P8', venueType: 'AUTO_SERVICE' }))
+  const avisoCosto = (monto: string) =>
+    `El ISR estimado no resta el costo de lo vendido (${monto} en lo que va del ejercicio): como persona física deduces tus compras de mercancía e insumos cuando las pagas, así que sólo cuentan las que están pagadas y deducibles en tu Buzón de CFDIs.`
+
+  it('🔴 el caso de la tarjeta: compra de $120 pagada en el Buzón y esas piezas vendidas (costo $120) → la utilidad baja $120, no $240', async () => {
+    mIncome.mockResolvedValue(income(1_000_00))
+    p.expense.aggregate.mockResolvedValue({ _sum: { subtotalCents: 120_00, descuentoCents: 0, iepsCents: 0 } }) // «Costo de mercancía»
+    mCogs.mockResolvedValue(120_00) // las mismas piezas, ya vendidas
+    const r = await getIsrProvisional('v1', '2026-01', 'GENERAL')
+    expect(r.deduccionesAcumCents).toBe(120_00)
+    expect(r.costoVentasAcumCents).toBe(0)
+    expect(r.utilidadFiscalCents).toBe(880_00) // 1,000 − 120 (antes: 1,000 − 120 − 120 = 760)
+    expect(r.isrCausadoCents).toBe(applyTariff(880_00, ART96_MONTHLY))
+    expect(r.avisoTarjetasDeRegalo).toBe(avisoCosto('$120.00'))
+  })
+
+  it('🔴 caso borde · vende sin costo de lo vendido registrado ($0): su compra del Buzón SIGUE restando (no se excluye por categoría)', async () => {
+    mIncome.mockResolvedValue(income(1_000_00))
+    p.expense.aggregate.mockResolvedValue({ _sum: { subtotalCents: 120_00, descuentoCents: 0, iepsCents: 0 } })
+    const r = await getIsrProvisional('v1', '2026-01', 'GENERAL')
+    expect(r.utilidadFiscalCents).toBe(880_00)
+    expect(r.avisoTarjetasDeRegalo).toBeUndefined() // sin costo de lo vendido, nada que avisar
+    // La consulta de deducciones no filtra por categoría: «Costo de mercancía» cuenta como cualquier gasto deducible pagado.
+    for (const [args] of p.expense.aggregate.mock.calls) expect(args.where).not.toHaveProperty('categoria')
+  })
+
+  it('🔴 sin compras en el Buzón: el costo de lo vendido NO se resta, y el aviso dice cuánto y por qué', async () => {
+    mIncome.mockResolvedValue(income(30_000_00))
+    p.expense.aggregate.mockResolvedValue({ _sum: { subtotalCents: 10_000_00, descuentoCents: 0, iepsCents: 0 } }) // otros gastos
+    mCogs.mockResolvedValue(5_000_00)
+    const r = await getIsrProvisional('v1', '2026-01', 'GENERAL')
+    expect(r.costoVentasAcumCents).toBe(0)
+    expect(r.utilidadFiscalCents).toBe(20_000_00) // 30,000 − 10,000 (antes 15,000)
+    expect(r.avisoTarjetasDeRegalo).toBe(avisoCosto('$5,000.00'))
+  })
+
+  it('🔴 los pagos provisionales previos tampoco restan el costo de lo vendido (misma fórmula para el mes anterior)', async () => {
+    mIncome.mockResolvedValue(income(10_000_00)) // $10,000 cada mes
+    mCogs.mockResolvedValue(4_000_00)
+    const r = await getIsrProvisional('v1', '2026-02', 'GENERAL')
+    const dosMeses = ART96_MONTHLY.map(f => ({ limInfCents: f.limInfCents * 2, cuotaFijaCents: f.cuotaFijaCents * 2, pct: f.pct }))
+    expect(r.isrCausadoCents).toBe(applyTariff(20_000_00, dosMeses))
+    expect(r.pagosProvisionalesPreviosCents).toBe(applyTariff(10_000_00, ART96_MONTHLY))
+  })
+
+  it('con devoluciones a saldo y costo de lo vendido: los dos avisos, uno tras otro', async () => {
+    mIncome.mockResolvedValue(income(10_000_00))
+    const mEstado = estadoDeResultadosEnFoto as jest.Mock
+    const delegar = mEstado.getMockImplementation()!
+    mEstado.mockImplementation(async (tx: unknown, v: { id: string }, f: unknown, l: unknown, alDevolverASaldo?: (c: number) => void) => {
+      alDevolverASaldo?.(80_00)
+      return delegar(tx, v, f, l)
+    })
+    mCogs.mockResolvedValue(300_00)
+    const r = await getIsrProvisional('v1', '2026-01', 'GENERAL')
+    mEstado.mockImplementation(delegar)
+    expect(r.avisoTarjetasDeRegalo).toBe(
+      'El ISR estimado resta $80.00 de devoluciones que se dieron como saldo a favor en lo que va del ejercicio; si tributas por flujo de efectivo, tu contador puede restarlas hasta que tu cliente gaste ese saldo. ' +
+        avisoCosto('$300.00'),
+    )
+  })
+
+  it('RESICO no lleva el aviso del costo de lo vendido (no deduce nada, LISR 113-E)', async () => {
+    mIncome.mockResolvedValue(income(20_000_00))
+    mCogs.mockResolvedValue(5_000_00)
+    const r = await getIsrProvisional('v1', '2026-06', 'RESICO')
+    expect(r.avisoTarjetasDeRegalo).toBeUndefined()
+    expect(r.isrCausadoCents).toBe(200_00)
+  })
+})
+
+describe('hz:7dc9092c:D18 · GENERAL (persona moral, RFC de 12): la mercancía se resta UNA vez, por su costo de lo vendido (LISR 25-II)', () => {
+  // «Costo de mercancía» pagado: $120; los demás gastos deducibles: $0. La consulta sin «Costo de mercancía» devuelve sólo lo demás.
+  const conCompraDeMercancia = (otrosCents: number) =>
+    p.expense.aggregate.mockImplementation(async ({ where }: { where: Record<string, unknown> }) => ({
+      _sum: { subtotalCents: otrosCents + (where.categoria ? 0 : 120_00), descuentoCents: 0, iepsCents: 0 },
+    }))
+
+  it('🔴 el caso de la tarjeta en una sociedad: resta el costo vendido ($120) y deja fuera la compra «Costo de mercancía» → $880, no $760', async () => {
+    mIncome.mockResolvedValue(income(1_000_00))
+    conCompraDeMercancia(0)
+    mCogs.mockResolvedValue(120_00)
+    const r = await getIsrProvisional('v1', '2026-01', 'GENERAL')
+    expect(r.deduccionesAcumCents).toBe(0)
+    expect(r.costoVentasAcumCents).toBe(120_00)
+    expect(r.utilidadFiscalCents).toBe(880_00)
+    expect(r.isrCausadoCents).toBe(applyTariff(880_00, ART96_MONTHLY))
+    expect(r.avisoTarjetasDeRegalo).toBeUndefined() // a la sociedad sí se le resta: no hay nada que avisar
+    for (const [args] of p.expense.aggregate.mock.calls) expect(args.where.categoria).toEqual({ not: 'COSTO_MERCANCIA' })
+  })
+
+  it('🔴 caso borde · sociedad que vende sin costo de lo vendido registrado ($0): su compra del Buzón SIGUE restando', async () => {
+    mIncome.mockResolvedValue(income(1_000_00))
+    conCompraDeMercancia(0)
+    const r = await getIsrProvisional('v1', '2026-01', 'GENERAL')
+    expect(r.deduccionesAcumCents).toBe(120_00)
+    expect(r.costoVentasAcumCents).toBe(0)
+    expect(r.utilidadFiscalCents).toBe(880_00)
+    for (const [args] of p.expense.aggregate.mock.calls) expect(args.where).not.toHaveProperty('categoria')
+  })
+
+  it('los otros gastos deducibles siguen restando junto al costo, y los pagos previos usan la misma regla', async () => {
+    mIncome.mockResolvedValue(income(10_000_00)) // $10,000 cada mes
+    conCompraDeMercancia(1_000_00)
+    mCogs.mockResolvedValue(4_000_00)
+    const r = await getIsrProvisional('v1', '2026-02', 'GENERAL')
+    expect(r.deduccionesAcumCents).toBe(1_000_00)
+    expect(r.utilidadFiscalCents).toBe(15_000_00) // 20,000 − 1,000 − 4,000
+    const dosMeses = ART96_MONTHLY.map(f => ({ limInfCents: f.limInfCents * 2, cuotaFijaCents: f.cuotaFijaCents * 2, pct: f.pct }))
+    expect(r.isrCausadoCents).toBe(applyTariff(15_000_00, dosMeses))
+    expect(r.pagosProvisionalesPreviosCents).toBe(applyTariff(5_000_00, ART96_MONTHLY)) // 10,000 − 1,000 − 4,000
   })
 })
 

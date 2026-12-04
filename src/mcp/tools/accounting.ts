@@ -1008,7 +1008,7 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'isr_provisional',
-    'Estimación del PAGO PROVISIONAL de ISR del periodo (persona física, Capa B, PREMIUM). regime="RESICO" (default): ingresos cobrados del mes × tasa fija por tramo (1%–2.5%), sin deducciones. regime="GENERAL": (ingresos − deducciones autorizadas) acumulado del ejercicio × tarifa art-96 acumulada − pagos provisionales previos. Responde "¿cuánto ISR debo este mes?". ⚠️ Es ESTIMACIÓN (el ingreso va sin IVA, con la tasa real de cada venta, e incluye lo exento; en GENERAL resta las pérdidas de ejercicios anteriores topadas a la utilidad y, en ambos regímenes, la retención de ISR en ventas que el contador capturó; no resta PTU; tarifa art-96 = 2024/2025 mientras el SAT no publique 2026). Lo valida el contador. El aviso de tarjetas de regalo (tarjetasDeRegalo.aviso) también puede hablar del saldo a favor de devoluciones, con los importes de tarjetas en 0. Pasa venueId, opcionalmente period (YYYY-MM) y regime.',
+    'Estimación del PAGO PROVISIONAL de ISR del periodo (persona física, Capa B, PREMIUM). regime="RESICO" (default): ingresos cobrados del mes × tasa fija por tramo (1%–2.5%), sin deducciones. regime="GENERAL": (ingresos − deducciones autorizadas) acumulado del ejercicio × tarifa art-96 acumulada − pagos provisionales previos; la mercancía e insumos se restan una vez: persona física, por la compra PAGADA del Buzón de CFDIs (LISR 103-II); persona moral, por su costo de lo vendido (LISR 25-II). Responde "¿cuánto ISR debo este mes?". ⚠️ Es ESTIMACIÓN (el ingreso va sin IVA, con la tasa real de cada venta, e incluye lo exento; en GENERAL resta las pérdidas de ejercicios anteriores topadas a la utilidad y, en ambos regímenes, la retención de ISR en ventas que el contador capturó; no resta PTU; tarifa art-96 = 2024/2025 mientras el SAT no publique 2026). Lo valida el contador. El aviso de tarjetas de regalo (tarjetasDeRegalo.aviso) también puede hablar del saldo a favor de devoluciones y, en GENERAL, del costo de lo vendido que no se resta, con los importes de tarjetas en 0. Pasa venueId, opcionalmente period (YYYY-MM) y regime.',
     {
       venueId: z.string().describe('Local del contribuyente (debe estar en tu alcance)'),
       period: z
@@ -1037,7 +1037,7 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
           ? { tasaResico: r.tasaResico, excedeTopeResico: r.excedeTopeResico }
           : {
               deduccionesAcumuladas: pesos(r.deduccionesAcumCents),
-              costoDeVentasAcumulado: pesos(r.costoVentasAcumCents), // inventario consumido (FIFO), deducible en GENERAL
+              costoDeVentasAcumulado: pesos(r.costoVentasAcumCents), // sólo persona moral; la física deduce la compra pagada (D18)
               deduccionInversionesAcumulada: pesos(r.deduccionInversionesAcumCents), // depreciación de activos fijos
               perdidasEjerciciosAnteriores: pesos(r.perdidasFiscalesAplicadaCents), // pérdida fiscal aplicada (topada)
               utilidadFiscal: pesos(r.utilidadFiscalCents), // ingresos − deducciones − costo de ventas − depreciación − pérdidas
