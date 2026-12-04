@@ -529,6 +529,33 @@
     }
   },
   "aperturas": {
+    "src/services/dashboard/fifoBatch.service.ts#quarantineBatch": {
+      "etiqueta": "quarantineBatch",
+      "cantidad": 1,
+      "nota": "hz:a66e7173:D1 (candados de inventario): lotes antes que insumo, como la venta; la red repite un cruce residual entre insumos. La bitácora va después del commit."
+    },
+    "src/services/dashboard/fifoBatch.service.ts#releaseBatchFromQuarantine": {
+      "etiqueta": "releaseBatchFromQuarantine",
+      "cantidad": 1,
+      "nota": "hz:a66e7173:D1 (candados de inventario): lotes antes que insumo, como la venta; la red repite un cruce residual entre insumos. La bitácora va después del commit."
+    },
+    "src/services/dashboard/interVenueTransfer.service.ts#dispatchInterVenueTransfer": {
+      "etiqueta": "dispatchInterVenueTransfer",
+      "cantidad": 1,
+      "serializable": true,
+      "nota": "hz:a66e7173:D1 (candados de inventario): lotes antes que insumo, como la venta; la red repite un cruce residual entre insumos. «replayed» sale del retorno."
+    },
+    "src/services/dashboard/interVenueTransfer.service.ts#receiveInterVenueTransfer": {
+      "etiqueta": "receiveInterVenueTransfer",
+      "cantidad": 1,
+      "serializable": true,
+      "nota": "hz:a66e7173:D1 (candados de inventario): lotes antes que insumo, como la venta; la red repite un cruce residual entre insumos. «replayed» sale del retorno."
+    },
+    "src/services/inventory/reverseSalePosting.service.ts#reverseSalePosting": {
+      "etiqueta": "reverseSalePosting",
+      "cantidad": 1,
+      "nota": "hz:a66e7173:D1 (candados de inventario): lotes antes que insumo, como la venta; la red repite un cruce residual entre insumos. El vale SALE se bloquea primero (la cerca del descuento lo tiene). El log sale en quien llama."
+    },
     "src/controllers/dashboard/referrals/referrals.controller.ts#generateCustomerCodeHandler": {
       "etiqueta": "generateCustomerCodeHandler",
       "cantidad": 1,
@@ -755,6 +782,16 @@
       "etiqueta": "createManualPayment",
       "cantidad": 1,
       "nota": "Lo de afuera al retorno (R65 b, repetirNoDuplica): sesionState, replayed, metricsState, loyaltyOrderId, loyaltyCustomerId, loyaltyOrderTotal, loyaltyShouldEarn, metricsCustomerIds, postingState."
+    },
+    "src/services/dashboard/menu.dashboard.service.ts#deleteModifier": {
+      "etiqueta": "deleteModifier",
+      "cantidad": 1,
+      "nota": "hz:5fad4f26:D10 (Codex r3 #2): no escribe tablas de beneficios; se repite si se cruza con la conversión de un demo (cleanDemoData), sin esperar la fila del negocio."
+    },
+    "src/services/dashboard/menu.dashboard.service.ts#updateModifier": {
+      "etiqueta": "updateModifier",
+      "cantidad": 1,
+      "nota": "hz:5fad4f26:D10 (Codex r3 #2): no escribe tablas de beneficios; se repite si se cruza con la conversión de un demo (cleanDemoData), sin esperar la fila del negocio. El platillo a ligar se relee ya con el grupo."
     },
     "src/services/dashboard/order.dashboard.service.ts#cancelarCuentaSinCobrar": {
       "etiqueta": "cancelarCuentaSinCobrar",
@@ -1222,6 +1259,84 @@
     "src/services/reservation/checkIn.service.ts#enTxDelKiosco": {
       "etiqueta": "enTxDelKiosco",
       "cantidad": 1
+    },
+    "src/services/dashboard/fifoBatch.service.ts#deductStockFIFO": {
+      "etiqueta": "deductStockFIFO",
+      "cantidad": 1,
+      "serializable": true,
+      "nota": "hz:a66e7173:D1 «A» (candados de inventario, 3-dic): toda transacción que mueve inventario repite sola el 40P01. La venta de un insumo suelto; sólo escribe en la base."
+    },
+    "src/services/dashboard/fifoBatch.service.ts#markExpiredBatches": {
+      "etiqueta": "markExpiredBatches",
+      "cantidad": 1,
+      "nota": "hz:a66e7173:D1 «A» (candados de inventario, 3-dic): toda transacción que mueve inventario repite sola el 40P01. Caducar un lote: lote → insumo como la venta, el saldo baja con decremento; la bitácora va después del commit."
+    },
+    "src/services/dashboard/productInventoryIntegration.service.ts#deductSimpleStock": {
+      "etiqueta": "deductSimpleStock",
+      "cantidad": 1,
+      "nota": "hz:a66e7173:D1 «A» (candados de inventario, 3-dic): toda transacción que mueve inventario repite sola el 40P01. La venta de un producto por pieza; la bitácora del negativo va después del commit."
+    },
+    "src/services/mobile/inventory.mobile.service.ts#confirmStockCount": {
+      "etiqueta": "confirmStockCount",
+      "cantidad": 2,
+      "serializable": true,
+      "nota": "hz:7dc9092c:D16 (familia 1 «A» de hz:a66e7173:D1): confirmar un conteo repite sola cada línea víctima de un 40P01. Insumo: withSerializableRetry con reintentarInterbloqueo (insumo FOR UPDATE → lotes NOWAIT; el lote con crearLoteEnTx, sin bitácora). Producto: withDeadlockRetry (sucursal → tienda → pareja → Inventory, §10.3). Los cuerpos sólo escriben en la base; `base` sale en el retorno; bitácora, alerta de stock y aviso a Shopify van después del commit."
+    },
+    "src/services/dashboard/purchaseOrder.service.ts#receivePurchaseOrder": {
+      "etiqueta": "receivePurchaseOrder",
+      "cantidad": 1,
+      "nota": "hz:a66e7173:D1 «A» (candados de inventario, 3-dic): toda transacción que mueve inventario repite sola el 40P01. El lote se crea sin bitácora (crearLoteEnTx); STOCK_BATCH_CREATED va después del commit."
+    },
+    "src/services/dashboard/purchaseOrder.service.ts#updatePurchaseOrderItemStatus": {
+      "etiqueta": "updatePurchaseOrderItemStatus",
+      "cantidad": 1,
+      "nota": "hz:a66e7173:D1 «A» (candados de inventario, 3-dic): toda transacción que mueve inventario repite sola el 40P01. La bitácora del renglón nace en el intento y sale en su retorno (asientos)."
+    },
+    "src/services/dashboard/purchaseOrder.service.ts#receiveAllItems": {
+      "etiqueta": "receiveAllItems",
+      "cantidad": 1,
+      "nota": "hz:a66e7173:D1 «A» (candados de inventario, 3-dic): toda transacción que mueve inventario repite sola el 40P01. La bitácora de los renglones nace en el intento y sale en su retorno (asientos)."
+    },
+    "src/services/dashboard/purchaseOrder.service.ts#receiveNoItems": {
+      "etiqueta": "receiveNoItems",
+      "cantidad": 1,
+      "nota": "hz:a66e7173:D1 «A» (candados de inventario, 3-dic): toda transacción que mueve inventario repite sola el 40P01. La bitácora de los renglones nace en el intento y sale en su retorno (asientos)."
+    },
+    "src/services/dashboard/rawMaterial.service.ts#adjustStock": {
+      "etiqueta": "adjustStock",
+      "cantidad": 1,
+      "nota": "hz:a66e7173:D1 «A» (candados de inventario, 3-dic): toda transacción que mueve inventario repite sola el 40P01. Entrada manual: el lote sin bitácora (crearLoteEnTx); STOCK_BATCH_CREATED va después del commit."
+    },
+    "src/services/dashboard/rawMaterial.service.ts#deductStockForRecipe": {
+      "etiqueta": "deductStockForRecipe",
+      "cantidad": 1,
+      "serializable": true,
+      "nota": "hz:a66e7173:D1 «A» (candados de inventario, 3-dic): toda transacción que mueve inventario repite sola el 40P01. La venta por receta; la traza nace en el intento y sale en su retorno."
+    },
+    "src/services/dashboard/supplierInvoiceInventory.service.ts#confirmSupplierInvoiceInventory": {
+      "etiqueta": "confirmSupplierInvoiceInventory",
+      "cantidad": 1,
+      "nota": "hz:a66e7173:D1 «A» (candados de inventario, 3-dic): toda transacción que mueve inventario repite sola el 40P01. La bitácora de los renglones nace en el intento y sale en su retorno (asientos)."
+    },
+    "src/services/inventory/inventoryPosting.service.ts#applyCustomerReturnPosting": {
+      "etiqueta": "applyCustomerReturnPosting",
+      "cantidad": 1,
+      "nota": "hz:a66e7173:D1 «A» (candados de inventario, 3-dic): toda transacción que mueve inventario repite sola el 40P01. Una transacción por línea de la devolución; sólo escribe en la base."
+    },
+    "src/services/mobile/purchase-order.mobile.service.ts#receiveStock": {
+      "etiqueta": "receiveStock",
+      "cantidad": 1,
+      "nota": "hz:a66e7173:D1 «A» (candados de inventario, 3-dic): toda transacción que mueve inventario repite sola el 40P01. Recepción desde el POS: la orden bloqueada y revisada; la bitácora nace en el intento y sale en su retorno (asientos)."
+    },
+    "src/services/dashboard/inventoryRestock.service.ts#restockItem": {
+      "etiqueta": "restockItem",
+      "cantidad": 1,
+      "nota": "hz:a66e7173:D1 «A» (candados de inventario, 3-dic): toda transacción que mueve inventario repite sola el 40P01. Devolver al inventario lo reembolsado (producto por pieza); sólo escribe en la base."
+    },
+    "src/services/dashboard/productInventory.service.ts#adjustInventoryStock": {
+      "etiqueta": "adjustInventoryStock",
+      "cantidad": 1,
+      "nota": "hz:a66e7173:D1 «A» (candados de inventario, 3-dic): toda transacción que mueve inventario repite sola el 40P01. Entrada o ajuste de piezas del DASHBOARD (Codex r3 #1: se cruzaba con una devolución de cliente); la bitácora va después del commit."
     }
   },
   "efectosRevisados": {

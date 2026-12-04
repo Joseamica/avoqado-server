@@ -75,6 +75,58 @@ describe('updateStockCount — lo contado nunca es negativo', () => {
 
     expect(prismaMock.stockCountItem.update).not.toHaveBeenCalled()
   })
+
+  // Codex (D10, esperado r1 #4, r2 #4 y r3 #4): una confirmación que falló a la mitad deja líneas ya aplicadas y el conteo
+  // vuelve a «En progreso». Si la ENCARGADA corrige una, la corrección vale: la línea se reabre con su cantidad y su hora
+  // nuevas y el siguiente «Confirmar» la aplica (un conteo es absoluto: no suma dos veces). Ni 409 (atoraba el conteo) ni
+  // silencio (perdía la corrección). La misma cantidad re-mandada no la toca.
+  it('una línea ya aplicada que cambia se reabre con la cantidad nueva; la misma cantidad no la toca', async () => {
+    const aplicada = { id: 'item-1', counted: 10, countedAt: new Date(), appliedAt: new Date() }
+    const igual = { id: 'item-3', counted: 5, countedAt: new Date(), appliedAt: new Date() }
+    prismaMock.stockCountItem.findMany.mockResolvedValue([
+      aplicada,
+      igual,
+      { id: 'item-2', counted: 0, countedAt: null, appliedAt: null },
+    ] as any)
+
+    await expect(
+      updateStockCount(
+        COUNT,
+        VENUE,
+        [
+          { id: 'item-1', counted: 11 },
+          { id: 'item-3', counted: 5 },
+          { id: 'item-2', counted: 4 },
+        ],
+        undefined,
+        0, // la app sabe qué revisión vio: la corrección es de quien vio lo aplicado
+      ),
+    ).resolves.toEqual({ success: true, revision: 1 })
+    expect(prismaMock.stockCountItem.update).toHaveBeenCalledTimes(2)
+    expect(prismaMock.stockCountItem.update).toHaveBeenCalledWith({
+      where: { id: 'item-1' },
+      data: { counted: 11, countedAt: expect.any(Date), appliedAt: null, shopifyHeldAt: null, shopifyHeldReason: null },
+    })
+    expect(prismaMock.stockCountItem.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'item-2' } }))
+  })
+  // Codex (D10, esperado r4, regresión R2): una tablet vieja (ANDROID 2.18.1) manda cantidades SIN revisión. No sabe qué vio:
+  // su número puede ser anterior a la corrección que otra encargada ya aplicó. Una línea aplicada no se reabre desde ahí
+  // (como en develop, lo aplicado se queda); el resto del PUT sí se guarda.
+  it('🔴 sin revisión (app vieja), una línea ya aplicada no se reabre ni cambia; el resto sí se guarda', async () => {
+    prismaMock.stockCountItem.findMany.mockResolvedValue([
+      { id: 'item-1', counted: 11, countedAt: new Date(), appliedAt: new Date() },
+      { id: 'item-2', counted: 0, countedAt: null, appliedAt: null },
+    ] as any)
+
+    await expect(
+      updateStockCount(COUNT, VENUE, [
+        { id: 'item-1', counted: 10 },
+        { id: 'item-2', counted: 4 },
+      ]),
+    ).resolves.toEqual({ success: true, revision: 1 })
+    expect(prismaMock.stockCountItem.update).toHaveBeenCalledTimes(1)
+    expect(prismaMock.stockCountItem.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'item-2' } }))
+  })
 })
 
 // ── Confirm: la validación vive también en la frontera del EFECTO ──────────

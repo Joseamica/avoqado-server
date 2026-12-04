@@ -385,6 +385,9 @@ router.post('/auth/google', limiteDeGoogleLogin, validateRequest(googleLoginSche
  */
 router.post('/auth/refresh', authMobileController.refresh)
 
+// hz:4e87da3e:D7 · «Cerrar sesión» del POS: cierra la sesión también aquí (con la llave de renovación; sin red, la app sólo la borra).
+router.post('/auth/logout', authMobileController.logout)
+
 // ============================================================================
 // PASSKEY (WebAuthn) AUTHENTICATION
 // Public endpoints - no authentication required
@@ -3058,7 +3061,7 @@ router.get('/venues/:venueId/suppliers', authenticateTokenMiddleware, requireVen
  *           type: string
  *     responses:
  *       200:
- *         description: List of tables with their current status and orders
+ *         description: "List of tables with their current status and orders. `settings.tableTimeColors` = { enabled, orangeMinutes, redMinutes } (colores de mesa por tiempo; se omite si no hay versiones; sin `revision`)."
  */
 router.get('/venues/:venueId/tables', authenticateTokenMiddleware, checkPermission('tables:read'), tableMobileController.getTables)
 
@@ -3076,7 +3079,7 @@ router.get('/venues/:venueId/tables', authenticateTokenMiddleware, checkPermissi
  *           type: string
  *     responses:
  *       200:
- *         description: "{ success, data: { tablesVersion, floorPlanVersion } }"
+ *         description: "{ success, data: { tablesVersion, floorPlanVersion, tableTimeColors: { enabled, orangeMinutes, redMinutes } } }"
  */
 router.get(
   '/venues/:venueId/tables/version',

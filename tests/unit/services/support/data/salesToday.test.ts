@@ -76,15 +76,15 @@ describe('read', () => {
   const panel = getSalesSummary as jest.Mock
   beforeEach(() => panel.mockReset())
 
-  it('asks the panel for the whole calendar day of the venue, without the commissions, and returns its summary', async () => {
+  it('asks the panel for the whole BUSINESS day of the venue (4:00 a. m. to 3:59:59.999 a. m., hz:117e7d39:D6), without the commissions, and returns its summary', async () => {
     panel.mockResolvedValue({ summary: summary(), filtered: false })
     expect(await salesToday.read(scope, {})).toEqual(summary())
     expect(panel.mock.calls).toEqual([
       [
         scope.venueId,
         {
-          startDate: '2026-11-12T06:00:00.000Z',
-          endDate: '2026-11-13T05:59:59.999Z',
+          startDate: '2026-11-12T10:00:00.000Z',
+          endDate: '2026-11-13T09:59:59.999Z',
           groupBy: 'none',
           reportType: 'summary',
           timezone: 'America/Mexico_City',
@@ -92,6 +92,17 @@ describe('read', () => {
         },
       ],
     ])
+  })
+
+  it('🔴 at 1:30 a. m. on the 6th it is still the business day of the 5th: it reads the 5th and the sale of 1:30 a. m. is in it', async () => {
+    panel.mockResolvedValue({ summary: summary(), filtered: false })
+    const madrugada = { ...scope, now: new Date('2026-12-06T07:30:00Z') } // dom 6-dic, 1:30 a. m. en la CDMX
+    await salesToday.read(madrugada, {})
+    expect(panel.mock.calls[0][1]).toMatchObject({ startDate: '2026-12-05T10:00:00.000Z', endDate: '2026-12-06T09:59:59.999Z' })
+    // Y lo que dice es el día de negocio: «sáb 5-dic», no el domingo.
+    const rendered = salesToday.render(madrugada, {}, summary())
+    expect(rendered.text.split('\n')[0]).toBe(`Ventas de hoy, sáb 5-dic, en ${scope.venueName} (corte 01:30):`)
+    expect(checkRendered(rendered, scope.timezone)).toBe(true)
   })
 
   it('a summary marked legacyUnavailable is not returned: a plain error, with no amount in it', async () => {

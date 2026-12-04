@@ -5,7 +5,7 @@ import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
 import { personSearchWhere } from '../personSearch'
 import { text } from '../respond'
-import { auditMcpWrite } from '../audit'
+import { auditMcpWrite, mcpProvenance } from '../audit'
 import { TableStatus } from '@prisma/client'
 import AppError from '@/errors/AppError'
 import { ORDER_LOCK_WAIT_BUDGET } from '@/services/shared/paymentShiftClaim'
@@ -18,6 +18,7 @@ import { planGateMessage } from '../planGate'
 import { updateOrderDetails, splitOrderItems, splitOrderBySeat, mergeOrders } from '@/services/mobile/order.mobile.service'
 // Módulo LIGERO (sólo Prisma): el `.service` arrastra sockets y candados que el MCP no necesita para leer.
 import { getFloorPlan } from '@/services/dashboard/floorPlan/floorPlan.read'
+import { getTableTimeColors, setTableTimeColors } from '@/services/dashboard/floorPlan/tableTimeColors.service'
 
 const STATUS_MAP: Record<string, TableStatus> = {
   available: TableStatus.AVAILABLE,
@@ -163,12 +164,12 @@ export function registerTableTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'floor_plan',
-    'The floor plan (plano del salón) of a venue you can access, area by area: each area with its shape (wide, square or tall), its tables (number, seats, shape, size — «automático» or «A × B cuadros» of the area grid — and whether it is placed on the plan) and how many walls, bars, service areas (kitchen, bathroom…), doors and labels it has, plus the tables not placed yet. Answers "¿cómo está acomodado mi salón?" or "¿qué mesas no están en el plano?". Pass venueId. The plan is edited in the web dashboard (Configuración → Mesas y plano). For live occupancy use tables_status.',
+    'The floor plan (plano del salón) of a venue you can access, area by area: each area with its shape (wide, square or tall), its tables (number, seats, shape, size — «automático» or «A × B cuadros» of the area grid — and whether it is placed on the plan) and how many walls, bars, service areas (kitchen, bathroom…), doors and labels it has, plus the tables not placed yet. Answers "¿cómo está acomodado mi salón?" or "¿qué mesas no están en el plano?". Pass venueId. Also returns tableTimeColors (enabled, orangeMinutes, redMinutes, revision): the minutes after which an open table turns orange and red. The plan is edited in the web dashboard (Configuración → Mesas y plano). For live occupancy use tables_status.',
     { venueId: z.string().describe('Venue whose floor plan to read (must be in your scope)') },
     async ({ venueId }) => {
       guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
       guard.requirePermission('tables:read', venueId, 'read')
-      const plan = await getFloorPlan(venueId)
+      const [plan, tableTimeColors] = await Promise.all([getFloorPlan(venueId), getTableTimeColors(venueId)])
       const SHAPE = { WIDE: 'ancha', SQUARE: 'cuadrada', TALL: 'larga' } as const
       const TABLE_SHAPE = { SQUARE: 'cuadrada', ROUND: 'redonda', RECTANGLE: 'larga' } as const
       // La cuadrícula de cada forma de área (la del editor, `gridOf` del dashboard): el tamaño propio se guarda 0–1 de ella.
@@ -232,8 +233,41 @@ export function registerTableTools(server: McpServer, scope: McpScope) {
         tableCount: plan.tables.length,
         areas,
         unplacedTables,
+        // Colores de mesa por tiempo; su `revision` es la que hay que devolver a set_table_time_colors.
+        tableTimeColors,
         ...(plan.overLimit ? { note: 'El plano pasa los límites del editor; se muestran los primeros elementos.' } : {}),
       })
+    },
+  )
+
+  server.tool(
+    'set_table_time_colors',
+    'Set the table time colors of a venue you can access: whether open tables turn orange and red with the time their check has been open, and after how many minutes each (orange 1–720, red greater than orange and at most 1440). Send ALL four values together, with the `revision` that floor_plan returned in tableTimeColors; if someone changed the colors since, nothing is saved and you must read floor_plan again. This WRITES — it changes what every POS shows; requires tables:configure. Pass venueId + enabled + orangeMinutes + redMinutes + revision.',
+    {
+      venueId: z.string().describe('Venue whose colors to change (must be in your scope)'),
+      enabled: z.boolean().describe('true = open tables change color with time; false = they never do'),
+      orangeMinutes: z.number().describe('Minutes open before the table turns orange (whole number, 1–720)'),
+      redMinutes: z.number().describe('Minutes open before the table turns red (whole number, greater than orangeMinutes, at most 1440)'),
+      revision: z.number().describe('The `revision` from floor_plan → tableTimeColors, exactly as read there'),
+    },
+    async ({ venueId, enabled, orangeMinutes, redMinutes, revision }) => {
+      guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
+      guard.requirePermission('tables:configure', venueId) // write gate (same name as the dashboard route)
+      try {
+        // El servicio es el único escritor y deja UNA fila en ActivityLog con el autor y la procedencia MCP (sin auditMcpWrite).
+        const tableTimeColors = await setTableTimeColors(
+          venueId,
+          { enabled, orangeMinutes, redMinutes, revision },
+          scope.staffId,
+          await mcpProvenance(scope),
+        )
+        return text({ ok: true, tableTimeColors })
+      } catch (err) {
+        if (err instanceof AppError && err.statusCode === 409) {
+          return text({ ok: false, error: 'Alguien más cambió los colores; vuelve a leer el plano' })
+        }
+        return text({ ok: false, error: (err as Error).message })
+      }
     },
   )
 

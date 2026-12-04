@@ -227,7 +227,7 @@ aplica `.claude/rules/bounded-queries-and-server-load.md` antes de crear endpoin
 
 Regla completa en `~/.claude/CLAUDE.md` (aplica a todos sus proyectos) y en `Avoqado/.claude/rules/como-hablarle-al-founder.md`.
 
-- **Cuando le pidas una opinión o le hagas una pregunta: explícale FÁCIL.** Analogías antes que jerga, y **diagrama**
+- **Cuando le pidas una opinión o le hagas una pregunta: explícale FÁCIL.** El caso real en pasos, sin analogías (quién hace qué, en qué pantalla y qué le sale), y **diagrama**
   (`mcp__visualize__show_widget`) siempre que sean dos caminos, dos mecanismos, un flujo o un antes/después. Una pregunta a la vez, opciones
   cortas, la consecuencia de cada una en una línea.
 - **Las respuestas largas están bien** — le sirve que razones y no adivines.

@@ -2,8 +2,9 @@
  * Nightly Sales Summary Email Job
  *
  * Daily cron job that sends sales summary emails to venue admins and owners.
- * Runs at 07:02 Mexico City time and reports YESTERDAY's full calendar day of each venue, in the venue's zone
- * (D17, founder 16-nov-2026: in the morning with yesterday complete, like Square and Toast).
+ * Runs at 07:02 Mexico City time and reports YESTERDAY's full BUSINESS day of each venue, in the venue's zone
+ * (D17, founder 16-nov-2026: in the morning with yesterday complete, like Square and Toast). The business day runs from 4:00 a. m.
+ * to 1 ms before 4:00 a. m. of the next day (hz:117e7d39:D6, `diaDeNegocio.ts`): a 1:30 a. m. sale belongs to the day before.
  *
  * What it does:
  * 1. Finds all active venues
@@ -27,7 +28,8 @@ import { sqlImpuestoQueSeCobraAparte } from '../services/shared/orderBalance'
 import { sqlOrdenSinTarjetas } from '../services/giftCards/giftCardMarks'
 import { FRONTEND_URL } from '../config/env'
 import { zonaValida } from '../utils/datetime'
-import { firstInstantOfDay, venueCivilDate } from '../utils/venueDateKeys'
+import { HORA_DE_CORTE, finDelDiaDeNegocio, hoyDeNegocio, inicioDelDiaDeNegocio } from '../utils/diaDeNegocio'
+import { addCivilDays } from '../utils/venueDateKeys'
 import { scheduleJob } from '../observability/jobContext'
 import { retry, shouldRetryDbConnectionError } from '../utils/retry'
 
@@ -35,7 +37,7 @@ import { retry, shouldRetryDbConnectionError } from '../utils/retry'
 // Types
 // ============================================================
 
-/** Qué día de calendario del negocio reporta el correo: el de `now` o el anterior. */
+/** Qué día de negocio reporta el correo: el de `now` o el anterior. */
 export type NightlyReportDay = 'today' | 'yesterday'
 
 /**
@@ -311,8 +313,10 @@ export class NightlySalesSummaryJob {
             venueTimezone: timezone,
             venueCurrency: venue.currency || 'MXN',
             reportDate,
-            businessHoursStart: '', // Not tracked per venue yet
-            businessHoursEnd: '',
+            // El horario del día de negocio que cubre (hallazgo #15): «4:00 a. m. - 3:59 a. m. del día siguiente» junto a la fecha, como la
+            // leyenda del panel (hz:117e7d39:D6).
+            businessHoursStart: horaDelReloj(HORA_DE_CORTE, '00'),
+            businessHoursEnd: `${horaDelReloj((HORA_DE_CORTE + 23) % 24, '59')} del día siguiente`,
             dashboardUrl: `${FRONTEND_URL}/venues/${venue.slug}`,
             // Nightly job never passes paymentMethod, so order-derived metrics
             // (grossSales/items/etc.) are guaranteed non-null at runtime —
@@ -432,18 +436,20 @@ export class NightlySalesSummaryJob {
 // Helper Functions
 // ============================================================
 
+/** «4:00 a. m.» de una hora 0-23 del reloj del negocio, como la escribe el correo. */
+const horaDelReloj = (hora: number, minutos: string) => `${hora % 12 || 12}:${minutos} ${hora < 12 ? 'a. m.' : 'p. m.'}`
+
 /**
- * D17: the windows of the nightly email, as calendar days in the venue's zone, whatever the zone of the process.
+ * D17 + D6: the windows of the nightly email, as BUSINESS days in the venue's zone (hz:117e7d39:D6), whatever the zone of the
+ * process: from `HORA_DE_CORTE` (4:00 a. m.) to 1 ms before 4:00 a. m. of the next day, the same cut as the dashboard and the AI.
  *
  * The old code formatted the venue's date and parsed «MM/DD/YYYY 00:00:00» back with `new Date`, which reads it in the
  * PROCESS zone: in production (UTC) a Mexico City «today» ran from 18:00 of the day before to 17:59. The day arithmetic
- * here is on the civil date (UTC calendar math, no hours), so a DST day lasts its real 23 or 25 hours and «last week»
- * lands on that day's own midnight.
+ * here is on the business date (UTC calendar math, no hours), so a DST night lasts its real 23 or 25 hours and «last week»
+ * lands on that day's own 4:00 a. m.
  *
- * A day starts at the first instant whose civil date in the zone is that day and ends 1 ms before the next one starts
- * (inclusive window; 00:00:00.000 to 23:59:59.999 wherever midnight exists). Consecutive days are contiguous and never
- * overlap in any IANA zone (Codex r1): where midnight does not exist (Santiago, Havana, Beirut) the day starts at the jump,
- * and a repeated hour before midnight belongs only to the day it shows.
+ * Consecutive days are contiguous and never overlap in any IANA zone (Codex r1): `inicioDelDiaDeNegocio` takes the first
+ * instant of the cut, and a day ends 1 ms before the next one starts.
  */
 export function nightlyReportWindows(
   now: Date,
@@ -451,12 +457,11 @@ export function nightlyReportWindows(
   day: NightlyReportDay,
 ): { reportDay: ReportWindow; previousDay: ReportWindow; sameDayLastWeek: ReportWindow; reportDate: Date } {
   const tz = zonaValida(timezone)
-  const hoy = venueCivilDate(now, tz)
-  const llave = (offset: number) => new Date(Date.UTC(hoy.year, hoy.month - 1, hoy.day + offset)).toISOString().slice(0, 10)
-  const dia = (offset: number): ReportWindow => ({
-    start: new Date(firstInstantOfDay(llave(offset), tz)),
-    end: new Date(firstInstantOfDay(llave(offset + 1), tz) - 1),
-  })
+  const hoy = hoyDeNegocio(tz, now)
+  const dia = (offset: number): ReportWindow => {
+    const fecha = addCivilDays(hoy, offset)
+    return { start: inicioDelDiaDeNegocio(fecha, tz), end: finDelDiaDeNegocio(fecha, tz) }
+  }
   const base = day === 'today' ? 0 : -1
   const reportDay = dia(base)
   return {

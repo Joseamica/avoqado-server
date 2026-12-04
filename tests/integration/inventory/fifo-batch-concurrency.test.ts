@@ -111,35 +111,39 @@ describe('FIFO Batch Concurrency - Race Condition Prevention', () => {
 
       // (Square-parity 2026-08-12) Antes: uno cobraba y el otro se RECHAZABA
       // con insufficient inventory. Ahora los DOS cobros se registran (el
-      // dinero es un hecho); el FIFO de insumos sigue siendo la barrera física:
-      // el primero en tomar el lote deduce sus 8 KG, el segundo va corto y su
-      // faltante viaja como aviso estructurado en vez de rechazo.
+      // dinero es un hecho). Y desde D14 (founder, 2-dic: «Sí, que reste») las
+      // DOS recetas se descuentan: el primero toma 8 KG del lote, el segundo
+      // toma los 2 que quedan y los otros 6 salen sin lote (el insumo queda en
+      // −6). El candado de lotes sigue impidiendo que los dos tomen el mismo kilo.
       const succeeded = results.filter(r => r.status === 'fulfilled')
       expect(succeeded.length).toBe(2)
 
-      const warnings = succeeded
+      const noDescontadas = succeeded
         .map(r => (r as PromiseFulfilledResult<any>).value?.inventoryWarning)
         .filter(w => w && w.inventoryDeducted === false)
-      expect(warnings.length).toBe(1)
+      expect(noDescontadas.length).toBe(0)
 
-      // Verify: Stock is correct (10 - 8 = 2 KG remaining — el corto NO dedujo)
       const finalBatch = await prisma.stockBatch.findFirst({
         where: { venueId: testData.venue.id },
         orderBy: { createdAt: 'desc' },
       })
+      expect(parseFloat(finalBatch!.remainingQuantity.toString())).toBe(0)
 
-      expect(parseFloat(finalBatch!.remainingQuantity.toString())).toBe(2)
+      const insumo = await prisma.rawMaterial.findUniqueOrThrow({ where: { id: scenario.rawMaterial.id } })
+      expect(parseFloat(insumo.currentStock.toString())).toBe(-6)
 
-      // Verify: No double deduction (only 1 usage movement)
+      // Sin doble descuento: 16 KG en total, 10 de lotes y 6 sin lote.
       const movements = await prisma.rawMaterialMovement.findMany({
         where: {
           venueId: testData.venue.id,
           type: 'USAGE',
         },
       })
-
-      expect(movements.length).toBe(1) // Only one deduction happened
-      expect(parseFloat(movements[0].quantity.toString())).toBe(-8) // 8 KG deducted
+      const total = (filtro: (m: (typeof movements)[number]) => boolean) =>
+        movements.filter(filtro).reduce((sum, m) => sum + parseFloat(m.quantity.toString()), 0)
+      expect(total(() => true)).toBe(-16)
+      expect(total(m => m.batchId !== null)).toBe(-10)
+      expect(total(m => m.batchId === null)).toBe(-6)
     })
 
     it('should handle concurrent FIFO deductions at low level', async () => {
@@ -272,27 +276,32 @@ describe('FIFO Batch Concurrency - Race Condition Prevention', () => {
       expect(succeeded.length).toBeGreaterThanOrEqual(1)
       expect(succeeded.length).toBeLessThanOrEqual(5)
 
-      // Verify: Final stock should be correct
+      // Desde D14 (2-dic) una receta corta también se descuenta (el insumo puede
+      // quedar en negativo), así que el invariante ya no es «nunca más de 20 KG»:
+      // es que el kardex cuadre con el saldo y que cada venta reste su receta
+      // COMPLETA (6 KG) o nada (un conflicto que agotó sus reintentos queda para
+      // el barrendero), sin doble descuento.
       const finalBatch = await prisma.stockBatch.findFirst({
         where: { venueId: testData.venue.id },
         orderBy: { createdAt: 'desc' },
       })
+      const loteFinal = parseFloat(finalBatch!.remainingQuantity.toString())
+      expect(loteFinal).toBeGreaterThanOrEqual(0) // un lote nunca queda en negativo
 
-      const finalStock = parseFloat(finalBatch!.remainingQuantity.toString())
-      expect(finalStock).toBeGreaterThanOrEqual(0) // Should not go negative
-      expect(finalStock).toBeLessThanOrEqual(20) // Should not exceed initial
-
-      // Verify: No orphan movements or double deductions
       const movements = await prisma.rawMaterialMovement.findMany({
         where: {
           venueId: testData.venue.id,
           type: 'USAGE',
         },
       })
-
       const totalDeducted = movements.reduce((sum, m) => sum + Math.abs(parseFloat(m.quantity.toString())), 0)
+      const insumo = await prisma.rawMaterial.findUniqueOrThrow({ where: { id: scenario.rawMaterial.id } })
+      const saldo = parseFloat(insumo.currentStock.toString())
 
-      expect(totalDeducted).toBeLessThanOrEqual(20) // Cannot deduct more than available
+      expect(totalDeducted % 6).toBe(0) // cada venta: su receta completa o nada
+      expect(totalDeducted).toBeLessThanOrEqual(30) // nunca más que lo vendido
+      expect(saldo).toBeCloseTo(20 - totalDeducted, 3) // el kardex cuadra con el saldo
+      expect(loteFinal).toBeCloseTo(Math.max(saldo, 0), 3) // y el lote con el saldo
     })
   })
 

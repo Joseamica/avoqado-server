@@ -1,4 +1,5 @@
 import prisma from '../../utils/prismaClient'
+import { withDeadlockRetry } from '../../utils/serializableRetry'
 import AppError from '../../errors/AppError'
 import { Prisma, MovementType, RawMaterialMovementType } from '@prisma/client'
 import logger from '../../config/logger'
@@ -152,22 +153,28 @@ export async function adjustInventoryStock(
   // D2 (Codex r2 #2): la cantidad se redondea a los 3 decimales de la columna ANTES de sumar, para que el saldo anterior que se
   // reconstruye (nuevo − cantidad) sea el de verdad y la guardia anti-negativos no se engañe con lo que Postgres redondea.
   const ajuste = { ...data, quantity: new Prisma.Decimal(data.quantity).toDecimalPlaces(3) }
-  const { previousStock, newStock } = await prisma.$transaction(async tx => {
-    // D2 (Codex r3 #6): si el asistente pasó el producto a receta y BORRÓ la fila entre la primera lectura y aquí, la escritura no
-    // encuentra la fila (P2025): es el mismo «ya no cuenta piezas» (400), no un error del servidor que el panel trataría como «en duda».
-    const resultado = await adjustInventoryStockInTx(tx, productId, inventory, ajuste, staffId).catch((error: unknown) => {
-      if ((error as { code?: unknown } | null)?.code === 'P2025') throw new AppError(`Product ${productId} does not use QUANTITY tracking`, 400)
-      throw error
-    })
-    const vigente = await tx.product.findFirst({
-      where: { id: productId, venueId },
-      select: { trackInventory: true, inventoryMethod: true, deletedAt: true },
-    })
-    if (!vigente?.trackInventory || vigente.inventoryMethod !== 'QUANTITY' || vigente.deletedAt) {
-      throw new AppError(`Product ${productId} does not use QUANTITY tracking`, 400)
-    }
-    return resultado
-  })
+  // Un cruce con una devolución o una venta del mismo producto (40P01) repite la transacción completa (hz:a66e7173:D1, Codex r3 #1):
+  // sólo escribe en la base; la bitácora va después.
+  const { previousStock, newStock } = await withDeadlockRetry(
+    async tx => {
+      // D2 (Codex r3 #6): si el asistente pasó el producto a receta y BORRÓ la fila entre la primera lectura y aquí, la escritura no
+      // encuentra la fila (P2025): es el mismo «ya no cuenta piezas» (400), no un error del servidor que el panel trataría como «en duda».
+      const resultado = await adjustInventoryStockInTx(tx, productId, inventory, ajuste, staffId).catch((error: unknown) => {
+        if ((error as { code?: unknown } | null)?.code === 'P2025')
+          throw new AppError(`Product ${productId} does not use QUANTITY tracking`, 400)
+        throw error
+      })
+      const vigente = await tx.product.findFirst({
+        where: { id: productId, venueId },
+        select: { trackInventory: true, inventoryMethod: true, deletedAt: true },
+      })
+      if (!vigente?.trackInventory || vigente.inventoryMethod !== 'QUANTITY' || vigente.deletedAt) {
+        throw new AppError(`Product ${productId} does not use QUANTITY tracking`, 400)
+      }
+      return resultado
+    },
+    { etiqueta: 'adjustInventoryStock' },
+  )
 
   logger.info(`✅ Inventory adjusted for product ${productId}: ${previousStock} → ${newStock}`, {
     venueId,

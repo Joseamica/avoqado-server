@@ -101,7 +101,8 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
       guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
       guard.requirePermission('reports:read', venueId) // mismo candado que el reporte «Descuentos» del dashboard
       try {
-        const r = await listarDescuentosAplicados(venueId, { from, to, reason, page, pageSize })
+        // El MCP siempre usa el día de negocio (4:00 a. m. a 3:59:59.999, hz:117e7d39:D6).
+        const r = await listarDescuentosAplicados(venueId, { from, to, reason, page, pageSize, diaDeNegocio: true })
         return text({
           ok: true,
           periodo: { from: r.from.toISOString(), to: r.to.toISOString() },

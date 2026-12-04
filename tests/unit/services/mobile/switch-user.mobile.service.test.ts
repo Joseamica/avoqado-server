@@ -30,7 +30,7 @@ import prisma from '../../../../src/utils/prismaClient'
 import * as sessionService from '@/services/auth/session.service'
 import { invalidateSession } from '@/services/auth/sessionCache'
 import socketManager from '@/communication/sockets/managers/socketManager'
-import { switchUserByPin } from '../../../../src/services/mobile/switch-user.mobile.service'
+import { relevoAlPrimerUso, switchUserByPin } from '../../../../src/services/mobile/switch-user.mobile.service'
 import { logAction } from '../../../../src/services/dashboard/activity-log.service' // mockeado global en setup.ts
 
 const mockPrisma = prisma as any
@@ -111,13 +111,27 @@ describe('switchUserByPin', () => {
 
     expect(createSessionMock).toHaveBeenCalledWith(
       expect.objectContaining({ staffId: 'staff_ana', venueId: VENUE, authMethod: AuthMethod.PIN, parentSessionId: SESION_ACTUAL }),
+      expect.anything(),
     )
+  })
+
+  it('🔴 hz:4e87da3e:D6 · reclama y crea en UNA transacción, con el candado del aparato tomado antes', async () => {
+    // El caso: la CAJERA B teclea su PIN → el relevo cierra a A → ⚠️ justo ahí el DUEÑO toca «Sacar aparato» → antes no
+    // encontraba nada vivo y la sesión de B nacía viva. Con el mismo candado que «Sacar aparato», uno espera al otro.
+    const candado = (sessionService as any).tomarCandadoDelAparato as jest.Mock
+    await llamar()
+
+    expect(candado).toHaveBeenCalledWith(expect.anything(), APARATO)
+    const tx = candado.mock.calls[0][0]
+    expect(revokeSessionMock).toHaveBeenCalledWith(SESION_ACTUAL, expect.any(String), tx)
+    expect(createSessionMock).toHaveBeenCalledWith(expect.anything(), tx)
+    expect(candado.mock.invocationCallOrder[0]).toBeLessThan(revokeSessionMock.mock.invocationCallOrder[0])
   })
 
   it('🔴 REVOCA la sesión saliente — si no, el token del anterior sigue sirviendo', async () => {
     await llamar()
 
-    expect(revokeSessionMock).toHaveBeenCalledWith(SESION_ACTUAL, expect.stringContaining('switch'))
+    expect(revokeSessionMock).toHaveBeenCalledWith(SESION_ACTUAL, expect.stringContaining('switch'), expect.anything())
   })
 
   it('🔴 INVALIDA la caché de la sesión saliente — revocar sin invalidar la deja viva hasta 60 s', async () => {
@@ -127,7 +141,7 @@ describe('switchUserByPin', () => {
     // dueño todavía sirviendo es exactamente el hueco que esta feature venía a cerrar.
     await llamar()
 
-    expect(invalidateSession).toHaveBeenCalledWith(SESION_ACTUAL)
+    expect(invalidateSession).toHaveBeenCalledWith(SESION_ACTUAL, 'switch_user')
   })
 
   it('🔴 CIERRA el socket del anterior — si no, sigue recibiendo avisos en tiempo real como él', async () => {
@@ -318,6 +332,7 @@ describe('switchUserByPin — cierres de la auditoría (2026-08-30)', () => {
     await expect(llamar()).resolves.toHaveProperty('accessToken')
     expect(createSessionMock).toHaveBeenCalledWith(
       expect.objectContaining({ venueId: VENUE, authMethod: AuthMethod.PIN, parentSessionId: SESION_ACTUAL, deviceId: APARATO }),
+      expect.anything(),
     )
   })
 
@@ -372,5 +387,131 @@ describe('switchUserByPin — cierres de la auditoría (2026-08-30)', () => {
     mockPrisma.staffVenue.findFirst.mockResolvedValue(staffVenueEncontrado({ venue }))
 
     await expect(llamar()).resolves.toBeDefined()
+  })
+})
+
+/**
+ * hz:4e87da3e:D2 (dirección F) · con la app nueva, el relevo NO cierra a quien sale: prepara a quien entra («pendiente») y
+ * A se cierra cuando B usa su llave por primera vez (`activarSiPendiente`). Si la respuesta del PIN se pierde, A sigue viva
+ * y la tablet no sale a «Iniciar sesión».
+ *
+ * 🔴 Sólo ANDROID/WINDOWS ≥ 2.25.24: antes de esa versión la app guardaba una renovación tardía de A encima de la llave de B
+ * (revisor F r1). Las viejas, iOS y lo ilegible siguen el camino de hoy.
+ */
+describe('relevoAlPrimerUso — el corte por versión', () => {
+  it.each([
+    ['ANDROID', '2.25.24', true],
+    ['android', '2.25.30', true],
+    ['ANDROID', '2.25.24-93', true],
+    ['ANDROID', '2.25.24-escritorio', true], // WINDOWS manda ANDROID
+    ['ANDROID', '2.26.0', true],
+    ['ANDROID', '2.25.23', false],
+    ['ANDROID', '2.25.23-92', false],
+    ['ANDROID', 'abc', false],
+    ['ANDROID', undefined, false],
+    ['ANDROID', ['2.25.24', '2.25.24'], false], // cabecera repetida: Express da arreglo
+    ['IOS', '1.20.0', false],
+    [undefined, '2.25.24', false],
+  ])('%p %p ⇒ %p', (plataforma, version, esperado) => {
+    expect(relevoAlPrimerUso(plataforma, version)).toBe(esperado)
+  })
+})
+
+describe('switchUserByPin — relevo al primer uso (hz:4e87da3e:D2)', () => {
+  const NUEVA = { plataforma: 'ANDROID', version: '2.25.24' }
+  const VIEJA = { plataforma: 'ANDROID', version: '2.25.23' }
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    createSessionMock.mockResolvedValue({ id: SESION_NUEVA })
+    revokeSessionMock.mockResolvedValue(1)
+    mockPrisma.session = {
+      findUnique: jest.fn().mockResolvedValue({ id: SESION_ACTUAL, venueId: VENUE, deviceId: APARATO, revokedAt: null }),
+      findFirst: jest.fn().mockResolvedValue({ id: SESION_ACTUAL, venueId: VENUE, venuesConLlave: [] }),
+      update: jest.fn().mockResolvedValue({}),
+    }
+    mockPrisma.staffVenue = { findFirst: jest.fn().mockResolvedValue(staffVenueEncontrado()) }
+    mockPrisma.venueRolePermission = { findFirst: jest.fn().mockResolvedValue(null) }
+    mockPrisma.venueRoleConfig = { findMany: jest.fn().mockResolvedValue([]) }
+    mockPrisma.$transaction = jest.fn(async (fn: any) => fn(mockPrisma))
+  })
+
+  const llamar = (app: unknown) =>
+    switchUserByPin({ venueId: VENUE, pin: '1234', sesionActualId: SESION_ACTUAL, deviceId: APARATO, app } as any)
+
+  it('🔴 app 2.25.24: NO cierra a A; crea a B pendiente, colgada de A, bajo el candado y con A comprobada viva', async () => {
+    const candado = (sessionService as any).tomarCandadoDelAparato as jest.Mock
+    const r: any = await llamar(NUEVA)
+
+    expect(revokeSessionMock).not.toHaveBeenCalled()
+    expect(createSessionMock).toHaveBeenCalledWith(
+      expect.objectContaining({ venueId: VENUE, parentSessionId: SESION_ACTUAL, deviceId: APARATO, pendienteDeUso: true }),
+      expect.anything(),
+    )
+    const tx = candado.mock.calls[0][0]
+    expect(mockPrisma.session.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: SESION_ACTUAL, revokedAt: null } }))
+    expect(candado.mock.invocationCallOrder[0]).toBeLessThan(mockPrisma.session.findFirst.mock.invocationCallOrder[0])
+    expect(createSessionMock.mock.calls[0][1]).toBe(tx)
+    // La respuesta es la misma de siempre (la app no cambia).
+    expect(r).toHaveProperty('accessToken')
+    expect(r.user.id).toBe('staff_ana')
+  })
+
+  it('🔴 app 2.25.24: A sigue sirviendo hasta el primer uso de B — ni lápida, ni socket cortado, ni bitácora (va en la activación, N6)', async () => {
+    await llamar(NUEVA)
+
+    expect(invalidateSession).not.toHaveBeenCalled()
+    expect(socketManager.disconnectBySession).not.toHaveBeenCalled()
+    expect(logAction).not.toHaveBeenCalled()
+  })
+
+  it('🔴 app 2.25.24: si A ya no está viva bajo el candado («Sacar aparato» justo antes), B no nace', async () => {
+    mockPrisma.session.findFirst.mockResolvedValue(null)
+
+    await expect(llamar(NUEVA)).rejects.toThrow('PIN incorrecto')
+    expect(createSessionMock).not.toHaveBeenCalled()
+  })
+
+  it('🔴 Codex código r3 #1 · A nació en otra sucursal y no la trae anotada: el PIN la anota aquí, bajo el candado', async () => {
+    // ANA se cambió a ESTA sucursal antes de D13 (su lista quedó vacía) → BETO teclea su PIN aquí y la respuesta se pierde →
+    // BETO cierra todas sus sesiones → el DUEÑO saca el aparato aquí: sin la anotación no encontraba a ANA.
+    const candado = (sessionService as any).tomarCandadoDelAparato as jest.Mock
+    mockPrisma.session.findFirst.mockResolvedValue({ id: SESION_ACTUAL, venueId: 'venue_de_entrada', venuesConLlave: [] })
+
+    await llamar(NUEVA)
+
+    expect(mockPrisma.session.update).toHaveBeenCalledWith({
+      where: { id: SESION_ACTUAL },
+      data: { venuesConLlave: { push: VENUE } },
+    })
+    expect(candado.mock.invocationCallOrder[0]).toBeLessThan(mockPrisma.session.update.mock.invocationCallOrder[0])
+    expect(mockPrisma.session.update.mock.invocationCallOrder[0]).toBeLessThan(createSessionMock.mock.invocationCallOrder[0])
+  })
+
+  it.each([
+    ['nació aquí', { venueId: VENUE, venuesConLlave: [] }],
+    ['ya la trae anotada', { venueId: 'venue_de_entrada', venuesConLlave: [VENUE] }],
+  ])('Codex código r3 #1 · A %s: no se escribe nada', async (_caso, fila) => {
+    mockPrisma.session.findFirst.mockResolvedValue({ id: SESION_ACTUAL, ...fila })
+
+    await llamar(NUEVA)
+
+    expect(mockPrisma.session.update).not.toHaveBeenCalled()
+  })
+
+  it('🔴 N5 · app 2.25.23 (guarda la renovación tardía de A sin revisar): el camino de hoy, A se cierra en el PIN', async () => {
+    await llamar(VIEJA)
+
+    expect(revokeSessionMock).toHaveBeenCalledWith(SESION_ACTUAL, 'switch_user', expect.anything())
+    expect(createSessionMock.mock.calls[0][0].pendienteDeUso).toBeFalsy()
+    expect(invalidateSession).toHaveBeenCalledWith(SESION_ACTUAL, 'switch_user')
+    expect(logAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'POS_USER_SWITCHED' }))
+  })
+
+  it('iOS: el camino de hoy', async () => {
+    await llamar({ plataforma: 'IOS', version: '1.20.0' })
+
+    expect(revokeSessionMock).toHaveBeenCalled()
+    expect(createSessionMock.mock.calls[0][0].pendienteDeUso).toBeFalsy()
   })
 })

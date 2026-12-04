@@ -17,13 +17,16 @@ export async function planQueLaTrae(code: string): Promise<PlanTier | null | und
   }
 }
 
-/** El texto de «esto no está en tu plan», con el plan que dice la vigente y nunca uno escrito a mano. */
+/**
+ * El texto de «esto no está en tu plan», con el plan que dice la vigente y nunca uno escrito a mano. `capability` va seguido de dos
+ * puntos y la frase habla de «esta función», para que concuerde con cualquier sujeto («Las promociones», «La DIOT», «Registrar merma»).
+ */
 export async function textoDePlanRequerido(featureCode: string, capability: string): Promise<string> {
   const plan = await planQueLaTrae(featureCode)
   if (plan === null) return `${capability}: esta función ya no se incluye en los planes (${featureCode}).`
-  if (plan === 'FREE') return `${capability} no está disponible en este local (requiere ${featureCode}).`
+  if (plan === 'FREE') return `${capability}: esta función no está disponible en este local (requiere ${featureCode}).`
   const incluido = plan ? `, que trae el plan ${NOMBRE_DEL_PLAN[plan]}` : ''
-  return `${capability} no está incluido en el plan actual de este local (requiere ${featureCode}${incluido}). El dueño puede subir de plan en el dashboard (Configuración → Plan).`
+  return `${capability}: el plan actual de este local no incluye esta función (requiere ${featureCode}${incluido}). El dueño puede subir de plan en el dashboard (Configuración → Plan).`
 }
 
 /**

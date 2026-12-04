@@ -371,7 +371,7 @@ describe('create_product_with_variants', () => {
     expect(JSON.parse(r.content[0].text)).toMatchObject({ ok: false, error: expect.stringMatching(/not in your scope/) })
   })
 
-  it('🔴 I-7: el aviso de plan nombra la función en singular («… no está incluido» concuerda)', async () => {
+  it('🔴 I-7: el aviso de plan nombra la función (la frase concuerda con cualquier sujeto, hz:e81bf885:D5)', async () => {
     await call('create_product_with_variants', args)
     expect(mockGate).toHaveBeenCalledWith('v1', 'PRODUCT_VARIANTS', 'El uso de variantes de producto')
   })
@@ -710,8 +710,8 @@ describe('product_variants', () => {
       const r = await call('product_variants', { venueId: 'v1', name: 'Playera', fromDate: '2025-03-11', toDate: '2025-03-11' })
       const ventas = r.sales
       expect(ventas.timezone).toBe('America/Mexico_City')
-      // Fechas del NEGOCIO: el 11 de marzo en Ciudad de México va de 06:00Z a 05:59:59.999Z del día siguiente.
-      expect(ventas.window).toEqual({ start: '2025-03-11T06:00:00.000Z', end: '2025-03-12T05:59:59.999Z' })
+      // Días de NEGOCIO (hz:117e7d39:D6): el 11 de marzo en Ciudad de México va de las 4:00 a. m. (10:00Z) a 09:59:59.999Z del día siguiente.
+      expect(ventas.window).toEqual({ start: '2025-03-11T10:00:00.000Z', end: '2025-03-12T09:59:59.999Z' })
       expect(ventas.byVariant).toEqual([
         { name: 'Playera · S', sku: 'PLAYERA-S', unitsSold: 3, revenue: 884.96, timesOrdered: 2 },
         { name: 'Playera · M', sku: 'PLAYERA-M', unitsSold: 4, revenue: 1312.25, timesOrdered: 2 },
@@ -783,7 +783,22 @@ describe('product_variants', () => {
 
     it('sólo toDate: la ventana son los 30 días que terminan ESE día, no una ventana vacía', async () => {
       const r = await call('product_variants', { venueId: 'v1', name: 'Playera', toDate: '2025-03-31' })
-      expect(r.sales.window).toEqual({ start: '2025-03-01T06:00:00.000Z', end: '2025-04-01T05:59:59.999Z' })
+      expect(r.sales.window).toEqual({ start: '2025-03-01T10:00:00.000Z', end: '2025-04-01T09:59:59.999Z' })
+    })
+
+    it('🔴 «el 5» va de las 4:00 a. m. del 5 a las 3:59:59.999 del 6: cuenta la venta de la 1:30 a. m. del 6 (hz:117e7d39:D6)', async () => {
+      const r = await call('product_variants', { venueId: 'v1', name: 'Playera', fromDate: '2026-12-05', toDate: '2026-12-05' })
+      expect(r.sales.window).toEqual({ start: '2026-12-05T10:00:00.000Z', end: '2026-12-06T09:59:59.999Z' })
+    })
+
+    it('sólo fromDate, a la 1:30 a. m. del 6: termina en hoy de negocio (el 5)', async () => {
+      jest.useFakeTimers({ now: new Date('2026-12-06T07:30:00.000Z'), doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate'] })
+      try {
+        const r = await call('product_variants', { venueId: 'v1', name: 'Playera', fromDate: '2026-12-01' })
+        expect(r.sales.window).toEqual({ start: '2026-12-01T10:00:00.000Z', end: '2026-12-06T09:59:59.999Z' })
+      } finally {
+        jest.useRealTimers()
+      }
     })
 
     it('una fecha inicial posterior a la final se dice en español y no consulta', async () => {

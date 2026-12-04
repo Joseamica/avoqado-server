@@ -34,6 +34,8 @@ export interface OrdersSummary {
   filteredGroups: OrderSummaryGroup[]
   total: number
   filteredTotal: number
+  /** Presente (`true`) sólo cuando el resumen se calculó con «Con productos anulados» (hz:e9a77248:A); si no, la llave no existe. */
+  withVoids?: true
 }
 
 const O = Prisma.raw('o')
@@ -44,13 +46,24 @@ export function ordersSqlScope(venueId: string, filters?: OrderFilters): Prisma.
     // { venueId }
     Prisma.sql`${O}."venueId" = ${venueId}`,
   ]
-  // { status: { notIn: [PENDING, CANCELLED, DELETED] } } — salvo que el usuario elija estados
+  // { status: { notIn: [PENDING, CANCELLED, DELETED] } } — salvo que el usuario elija estados.
+  // Con «Con productos anulados» sólo se excluyen CANCELLED y DELETED: una cuenta abierta con un producto anulado cuenta.
   if (filters?.statuses && filters.statuses.length > 0) {
     parts.push(Prisma.sql`${O}."status"::text IN (${Prisma.join(filters.statuses)})`)
+  } else if (filters?.withVoids) {
+    parts.push(Prisma.sql`${O}."status"::text NOT IN ('CANCELLED', 'DELETED')`)
   } else {
     parts.push(Prisma.sql`${O}."status"::text NOT IN ('PENDING', 'CANCELLED', 'DELETED')`)
   }
+  // { NOT: { status: CANCELLED, mergedIntoOrderId: { not: null } } } — hz:e9a77248:D5: la cuenta unida a otra no es una cancelación
+  // (`FUERA_LA_CUENTA_UNIDA`, shared/cuentaUnida.ts). Siempre, también con «Cancelados» elegido.
+  parts.push(Prisma.sql`(${O}."status"::text <> 'CANCELLED' OR ${O}."mergedIntoOrderId" IS NULL)`)
   if (!filters) return andAll(parts)
+
+  // { actions: { some: { actionType: VOID } } } — al menos un producto anulado
+  if (filters.withVoids) {
+    parts.push(Prisma.sql`EXISTS (SELECT 1 FROM "OrderAction" a WHERE a."orderId" = ${O}."id" AND a."actionType" = 'VOID')`)
+  }
 
   // { type: { in } }
   // { type: { in } } — 'FAST' se traduce a `orderNumber LIKE 'FAST-%'` (ver buildOrdersWhereClause)
@@ -159,7 +172,14 @@ export async function getOrdersSummary(venueId: string, filters?: OrderFilters, 
     ordersSqlScope(venueId, filters),
     hasOrderClientFilters(client) ? ordersClientSqlScope(client) : Prisma.sql`TRUE`,
   )
-  return { groups, filteredGroups, total: sumOrderGroupCount(groups), filteredTotal: sumOrderGroupCount(filteredGroups) }
+  return {
+    groups,
+    filteredGroups,
+    total: sumOrderGroupCount(groups),
+    filteredTotal: sumOrderGroupCount(filteredGroups),
+    // Sólo cuando el filtro se aplicó: sin él la llave no existe (no `false`).
+    ...(filters?.withVoids === true ? { withVoids: true as const } : {}),
+  }
 }
 
 // ─── Opciones de los filtros (antes: las 500 filas más recientes del listado) ──

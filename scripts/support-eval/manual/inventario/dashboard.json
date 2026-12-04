@@ -3583,7 +3583,7 @@
       "nombre": "Editar",
       "origen": "src/pages/Cfdi/CfdiConfiguracion.tsx:586",
       "quienLaVe": "Quien entra (cfdi:configure) con plan CFDI.",
-      "paginas": []
+      "paginas": ["dashboard/facturas/autofactura-con-qr-sin-terminal"]
     },
     {
       "id": "accion:ruta:venue/cfdi/configuracion/generar-factura-global",
@@ -4622,7 +4622,9 @@
       "paginas": [
         "dashboard/inicio/entender-inicio-dashboard",
         "dashboard/inicio/cambiar-sucursal",
-        "dashboard/reportes/comparar-inicio-y-resumen-de-ventas"
+        "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
+        "dashboard/reportes/ventas-por-hora-laboral",
+        "dashboard/reportes/dia-de-negocio"
       ]
     },
     {
@@ -6531,8 +6533,12 @@
       "tipo": "pantalla",
       "nombre": "Gráficas (Home)",
       "origen": "src/pages/Reports/HomeDashboardCharts.tsx:16",
-      "quienLaVe": "La ruta no tiene candado de permiso (src/routes/venueRoutes.tsx:472-475); en el menú pide reports:read (src/components/Sidebar/app-sidebar.tsx:906), por omisión MANAGER, ADMIN y OWNER.",
-      "paginas": []
+      "quienLaVe": "Nadie desde el menú: se quitó de Reportes (founder, 2-dic-2026). La ruta sigue viva y sin candado de permiso (src/routes/venueRoutes.tsx:472-475) para quien tenga la liga.",
+      "paginas": [],
+      "sinPagina": {
+        "razon": "legacy",
+        "detalle": "«Gráficas (Home)» es legacy (founder, 2-dic-2026): ya no se muestra; se quitó del menú Reportes y del buscador del DASHBOARD, y su ruta se conserva sin entrada visible. Las tendencias se explican en dashboard/reportes/ver-analitica (Inicio y Resumen de Ventas)."
+      }
     },
     {
       "id": "ruta:venue/reports/pay-later-aging",
@@ -6639,7 +6645,8 @@
         "dashboard/reportes/revisar-reportes-ventas",
         "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
         "dashboard/reportes/ver-ventas-por-canal",
-        "dashboard/reportes/comparar-con-otro-periodo"
+        "dashboard/reportes/comparar-con-otro-periodo",
+        "dashboard/reportes/dia-de-negocio"
       ]
     },
     {

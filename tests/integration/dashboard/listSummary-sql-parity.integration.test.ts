@@ -80,6 +80,8 @@ const UID_HUERFANO = `uid-borrado-${suffix}` // un POS que ya no tiene su Termin
 const paymentIds: string[] = []
 const pagoDe: Record<string, string> = {}
 const orderIds: string[] = []
+const ordenDe: Record<string, string> = {}
+let unida: string
 
 beforeAll(async () => {
   const org = await prisma.organization.create({
@@ -360,6 +362,7 @@ beforeAll(async () => {
       select: { id: true },
     })
     orderIds.push(order.id)
+    ordenDe[s.key] = order.id
     if (s.payment) {
       const p = s.payment
       const pay = await prisma.payment.create({
@@ -392,6 +395,28 @@ beforeAll(async () => {
       pagoDe[s.key] = pay.id
     }
   }
+
+  // hz:e9a77248:D5: una cuenta UNIDA a la READY (cancelada en $0, con su marca de unión, como la deja `mergeOrdersInTransaction`).
+  // No es una cancelación: junto a la cancelada de verdad (ORD-C), «Cancelados» debe contar 1.
+  unida = (
+    await prisma.order.create({
+      data: {
+        venueId,
+        orderNumber: `ORD-U-${suffix}`,
+        type: 'DINE_IN',
+        status: 'CANCELLED',
+        createdAt: INSIDE,
+        subtotal: 0,
+        taxAmount: 0,
+        tipAmount: 0,
+        total: 0,
+        specialRequests: `Fusionada en ORD-RD-${suffix}`,
+        mergedIntoOrderId: ordenDe.ready,
+      },
+      select: { id: true },
+    })
+  ).id
+  orderIds.push(unida)
 })
 
 afterAll(async () => {
@@ -524,6 +549,42 @@ describe('paridad órdenes: summary.total === prisma.order.count({ where: buildO
       .sort()
     expect(idsSql).toEqual(idsPrisma)
     expect(summary.filteredGroups).toEqual(summary.groups)
+  })
+})
+
+// ─── hz:e9a77248:D5: una cuenta unida a otra no es una cancelación ────────────
+describe('una cuenta unida a otra no es una cancelación (hz:e9a77248:D5)', () => {
+  const CANCELADOS: OrderFilters = { ...RANGE, statuses: ['CANCELLED'] }
+
+  it('«Cancelados»: el listado, su conteo, el resumen y el SQL cuentan sólo la cancelada de verdad', async () => {
+    expect(await prisma.order.count({ where: buildOrdersWhereClause(venueId, CANCELADOS) })).toBe(1)
+    const lista = await getOrders(venueId, 1, 10, CANCELADOS)
+    expect(lista.meta.total).toBe(1)
+    expect(lista.data.map((o: any) => o.orderNumber)).toEqual([`ORD-C-${suffix}`])
+    const resumen = await getOrdersSummary(venueId, CANCELADOS)
+    expect(resumen.total).toBe(1)
+    expect(resumen.groups).toEqual([{ status: 'CANCELLED', count: 1, total: 60, tipAmount: 0 }])
+    const idsSql = await prisma.$queryRaw<Array<{ id: string }>>`SELECT o."id" FROM "Order" o WHERE ${ordersSqlScope(venueId, CANCELADOS)}`
+    expect(idsSql.map(r => r.id)).toEqual([ordenDe.cancelled])
+  })
+
+  it('la unida sigue en la base con su marca y su texto (las apps la siguen viendo)', async () => {
+    const fila = await prisma.order.findUnique({
+      where: { id: unida },
+      select: { status: true, mergedIntoOrderId: true, specialRequests: true },
+    })
+    expect(fila).toEqual({ status: 'CANCELLED', mergedIntoOrderId: ordenDe.ready, specialRequests: `Fusionada en ORD-RD-${suffix}` })
+  })
+
+  it('si la unida revive con dinero (deja de estar cancelada), vuelve a verse: nunca se esconde una venta', async () => {
+    await prisma.order.update({ where: { id: unida }, data: { status: 'COMPLETED' } })
+    try {
+      const filtros: OrderFilters = { ...RANGE, search: `ORD-U-${suffix}` }
+      expect(await prisma.order.count({ where: buildOrdersWhereClause(venueId, filtros) })).toBe(1)
+      expect((await getOrdersSummary(venueId, filtros)).total).toBe(1)
+    } finally {
+      await prisma.order.update({ where: { id: unida }, data: { status: 'CANCELLED' } })
+    }
   })
 })
 
@@ -899,13 +960,20 @@ describe('filtro «Aparato»: a qué aparato cae cada cobro, y la lista, el resu
     expect(de(tpv1).byTab.completed).toEqual({ count: 2, totalCollected: 264.99, netSales: 249.99 })
     expect(de(pos1).byTab.all).toEqual({ count: 1, totalCollected: 110.75, netSales: 100.5 })
     expect(de(trasladada)).toMatchObject({ name: null, movedToAnotherVenue: true, byTab: { all: { count: 1, totalCollected: 330 } } })
-    // Sin aparato, como las tarjetas del DASHBOARD en cada pestaña: «Todos» = 1 + 2 − 50 + 70 + 20 + 30
-    expect(r.noDevice.all).toEqual({ count: 6, totalCollected: 73, netSales: 73 })
-    expect(r.noDevice.completed).toEqual({ count: 2, totalCollected: 3, netSales: 3 })
+    // El MCP lee días de NEGOCIO (hz:117e7d39:D6): el «10 al 11 de mayo» va de las 4:00 del 10 (FROM + 4 h) a las 3:59:59.999 del 12
+    // (TO + 4 h). Por eso el borde `from` (a medianoche) queda fuera y `to+1` (6:00 del 12) queda dentro.
+    // Sin aparato, como las tarjetas del DASHBOARD en cada pestaña: «Todos» = 2 + 8 − 50 + 70 + 20 + 30
+    expect(r.noDevice.all).toEqual({ count: 6, totalCollected: 80, netSales: 80 })
+    expect(r.noDevice.completed).toEqual({ count: 2, totalCollected: 10, netSales: 10 })
     expect(r.noDevice.pending).toEqual({ count: 1, totalCollected: 20, netSales: 20 })
     expect(r.noDevice.refunded).toEqual({ count: 2, totalCollected: 20, netSales: 20 })
     // …y cuadra con el resumen de la página filtrada por «Sin aparato» (pestaña «Todos»).
-    const s = await getPaymentsSummary(venueId, { startDate: FROM.toISOString(), endDate: TO.toISOString(), deviceIds: [SIN_APARATO] })
+    const CUATRO_HORAS = 4 * 3_600_000
+    const s = await getPaymentsSummary(venueId, {
+      startDate: new Date(FROM.getTime() + CUATRO_HORAS).toISOString(),
+      endDate: new Date(TO.getTime() + CUATRO_HORAS).toISOString(),
+      deviceIds: [SIN_APARATO],
+    })
     expect(s.filteredTotal).toBe(r.noDevice.all.count)
     expect(round2(s.filteredGroups.reduce((a, g) => a + g.amount + g.tipAmount, 0))).toBe(r.noDevice.all.totalCollected)
   })
@@ -922,5 +990,122 @@ describe('filtro «Aparato»: a qué aparato cae cada cobro, y la lista, el resu
     const col = COBROS_COLUMNAS.find(c => c.id === 'device')!
     expect(col.value(filas.find(f => f.id === pagoDe.cash)! as never)).toBe('Caja POS')
     expect(col.value(filas.find(f => f.id === pagoDe.from)! as never)).toBe('')
+  })
+})
+
+// ─── «Con productos anulados» (`withVoids`, hz:e9a77248:A): el espejo SQL y el where de Prisma dicen lo mismo ───
+// Venue DESECHABLE propio (no el de arriba): sus conteos y sumas dependen de las ventas que ya siembra el archivo.
+describe('withVoids: cuentas con al menos un producto anulado (paridad Prisma ↔ SQL)', () => {
+  let vvVenueId: string | undefined
+  const vvOrders: Record<string, string> = {}
+
+  beforeAll(async () => {
+    vvVenueId = (
+      await prisma.venue.create({
+        data: { organizationId: orgId, name: `ls-voids-${suffix}`, slug: `ls-voids-${suffix}`, timezone: 'America/Mexico_City' },
+        select: { id: true },
+      })
+    ).id
+    // [clave, estado, acciones sembradas]: la que tiene dos VOID prueba que el EXISTS no duplica la cuenta (un JOIN la contaría dos veces).
+    const siembra: Array<[string, string, string[]]> = [
+      ['completada-con-void', 'COMPLETED', ['VOID', 'VOID', 'COMP']],
+      ['completada-con-cortesia', 'COMPLETED', ['COMP']],
+      ['completada-sin-acciones', 'COMPLETED', []],
+      ['abierta-con-void', 'PENDING', ['VOID']],
+      ['cancelada-con-void', 'CANCELLED', ['VOID']],
+    ]
+    for (const [key, status, acciones] of siembra) {
+      const order = await prisma.order.create({
+        data: {
+          venueId: vvVenueId,
+          orderNumber: `VV-${key}-${suffix}`,
+          type: 'DINE_IN',
+          status: status as any,
+          createdAt: INSIDE,
+          subtotal: 10,
+          taxAmount: 0,
+          tipAmount: 0,
+          total: 10,
+        },
+        select: { id: true },
+      })
+      vvOrders[key] = order.id
+      for (const actionType of acciones) {
+        await prisma.orderAction.create({ data: { orderId: order.id, actionType: actionType as any, performedById: ana } })
+      }
+    }
+  })
+
+  afterAll(async () => {
+    if (!vvVenueId) return
+    const ids = Object.values(vvOrders)
+    await prisma.orderAction.deleteMany({ where: { orderId: { in: ids } } })
+    await prisma.order.deleteMany({ where: { id: { in: ids } } })
+    await prisma.venue.deleteMany({ where: { id: vvVenueId } })
+  })
+
+  const ids = (...keys: string[]) => keys.map(k => vvOrders[k]).sort()
+
+  /** Las cuatro lecturas del MISMO filtro: el where de Prisma, el espejo SQL, el listado y el resumen. */
+  async function lecturas(filters: OrderFilters) {
+    const prismaIds = (await prisma.order.findMany({ where: buildOrdersWhereClause(vvVenueId!, filters), select: { id: true } }))
+      .map(r => r.id)
+      .sort()
+    const sqlIds = (
+      await prisma.$queryRaw<Array<{ id: string }>>`SELECT o."id" FROM "Order" o WHERE ${ordersSqlScope(vvVenueId!, filters)}`
+    )
+      .map(r => r.id)
+      .sort()
+    const listado = await getOrders(vvVenueId!, 1, 50, filters)
+    const resumen = await getOrdersSummary(vvVenueId!, filters)
+    return { prismaIds, sqlIds, listadoIds: listado.data.map((o: any) => o.id).sort(), listadoTotal: listado.meta.total, resumen }
+  }
+
+  it('withVoids: la completada con VOID y la ABIERTA con VOID (2 cuentas); la cortesía, la limpia y la cancelada no', async () => {
+    const r = await lecturas({ withVoids: true })
+    const esperadas = ids('completada-con-void', 'abierta-con-void')
+    expect(r.prismaIds).toEqual(esperadas)
+    expect(r.sqlIds).toEqual(esperadas)
+    expect(r.listadoIds).toEqual(esperadas)
+    expect(r.listadoTotal).toBe(2)
+    expect(r.resumen.total).toBe(2) // la de dos VOID cuenta UNA vez
+    // el orden de los grupos es el del enum de Postgres (no el alfabético): se compara sin depender de él
+    expect(r.resumen.groups.map(g => [g.status, g.count]).sort()).toEqual([
+      ['COMPLETED', 1],
+      ['PENDING', 1],
+    ])
+    expect(r.resumen.withVoids).toBe(true)
+  })
+
+  it('withVoids + statuses CANCELLED: manda lo elegido (1 cuenta, la cancelada con VOID)', async () => {
+    const r = await lecturas({ statuses: ['CANCELLED'], withVoids: true })
+    const esperadas = ids('cancelada-con-void')
+    expect([r.prismaIds, r.sqlIds, r.listadoIds]).toEqual([esperadas, esperadas, esperadas])
+    expect(r.resumen.total).toBe(1)
+    expect(r.resumen.withVoids).toBe(true)
+  })
+
+  it('withVoids + statuses COMPLETED: sólo la completada con VOID', async () => {
+    const r = await lecturas({ statuses: ['COMPLETED'], withVoids: true })
+    const esperadas = ids('completada-con-void')
+    expect([r.prismaIds, r.sqlIds, r.listadoIds]).toEqual([esperadas, esperadas, esperadas])
+    expect(r.resumen.total).toBe(1)
+  })
+
+  it('sin el filtro: como siempre (3 completadas; sin PENDING ni CANCELLED) y el resumen no trae `withVoids`', async () => {
+    for (const filters of [{}, { withVoids: false }] as OrderFilters[]) {
+      const r = await lecturas(filters)
+      const esperadas = ids('completada-con-void', 'completada-con-cortesia', 'completada-sin-acciones')
+      expect([r.prismaIds, r.sqlIds, r.listadoIds]).toEqual([esperadas, esperadas, esperadas])
+      expect(r.resumen.total).toBe(3)
+      expect('withVoids' in r.resumen).toBe(false)
+    }
+  })
+
+  it('withVoids + búsqueda por folio: el filtro se compone con el resto (no lo pisa el OR de la búsqueda)', async () => {
+    const r = await lecturas({ withVoids: true, search: 'VV-abierta' })
+    const esperadas = ids('abierta-con-void')
+    expect([r.prismaIds, r.sqlIds, r.listadoIds]).toEqual([esperadas, esperadas, esperadas])
+    expect(r.resumen.total).toBe(1)
   })
 })

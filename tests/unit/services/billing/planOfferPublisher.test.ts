@@ -180,6 +180,7 @@ const campanaActiva = (planTier: 'PRO' | 'PREMIUM', id = 'lc_pos22') =>
     name: 'Campaña de prueba',
     status: 'ACTIVE',
     planTier,
+    bullets: [], // como la base real (default []): usa las viñetas de Avoqado
     createdAt: new Date('2026-11-01T00:00:00Z'),
   })
 
@@ -664,6 +665,43 @@ describe('preparar los precios', () => {
     stripeCreate.mockClear()
     await reintentarPublicacion(otra, STAFF)
     expect(stripeCreate.mock.calls.map(c => c[1].idempotencyKey)).toEqual([`plan-offer-price:${otra}:PREMIUM:monthly:0`])
+  })
+
+  it('reintentar una pendiente que trae una función ya retirada de la venta se detiene antes de Stripe, con un aviso claro', async () => {
+    const atorada = await publicacionAtorada()
+    // Simula la retirada después de crearse la pendiente: su lista de Pro trae un código que ya no es editable.
+    const def = base.tablas.planOfferVersion.get(atorada)!.definition as any
+    def.PRO.features = [...(def.PRO.features ?? []), 'BANKING_HUB']
+    def.PREMIUM.features = [...(def.PREMIUM.features ?? []), 'BANKING_HUB']
+    stripeCreate.mockClear()
+    stripeList.mockClear()
+    await expect(reintentarPublicacion(atorada, STAFF)).rejects.toMatchObject({
+      statusCode: 400,
+      code: 'PLAN_OFFER_INVALID',
+      message:
+        'No se puede terminar de publicar: esta versión trae «Centro bancario» en Pro, y esa función ya se retiró de la venta. ' +
+        'Descártala; si la versión actual también la trae, pídele a ingeniería que la saque de los planes.',
+      details: { issues: [{ path: 'PRO.features' }] },
+    })
+    expect(llamadasAStripe()).toBe(0)
+    expect(pendienteId()).toBe(atorada)
+  })
+
+  it('reintentar una pendiente sin la función retirada también se detiene si la vigente todavía la trae', async () => {
+    const atorada = await publicacionAtorada()
+    const vigenteId = puntero().currentVersionId as string
+    const def = base.tablas.planOfferVersion.get(vigenteId)!.definition as any
+    def.PRO.features = [...(def.PRO.features ?? []), 'BANKING_HUB']
+    def.PREMIUM.features = [...(def.PREMIUM.features ?? []), 'BANKING_HUB']
+    stripeCreate.mockClear()
+    stripeList.mockClear()
+    await expect(reintentarPublicacion(atorada, STAFF)).rejects.toMatchObject({
+      statusCode: 400,
+      code: 'PLAN_OFFER_INVALID',
+      message: expect.stringMatching(/^No se puede publicar: la versión actual de los planes trae «Centro bancario» en Pro,/),
+    })
+    expect(llamadasAStripe()).toBe(0)
+    expect(pendienteId()).toBe(atorada)
   })
 
   it('🔴 un rechazo del intento 0 que llega después de que otro reintento abrió el 1 no sube el contador a 2', async () => {
@@ -1320,6 +1358,32 @@ describe('F2 Task 13: la vista previa de las funciones', () => {
     // El precio de Pro sí recompila su lista: se sigue anunciando en preciosNuevos, como antes.
     expect((await vistaPreviaDeLaOferta(entrada({ PRO: PRO_MENSUAL_NUEVO }))).preciosNuevos).toEqual(['PRO:monthly'])
     expect(mockImpacto).not.toHaveBeenCalled()
+  })
+
+  it('🔴 Codex r1 de las viñetas del alta: una campaña ACTIVE con viñetas propias cuyo plan pierde funciones se avisa y no frena', async () => {
+    const campana = (id: string, extra: Record<string, unknown>) =>
+      base.sembrar('launchCampaign', {
+        id,
+        code: id.toUpperCase(),
+        name: `Campaña ${id}`,
+        status: 'ACTIVE',
+        planTier: 'PRO',
+        bullets: ['Lealtad, promociones y reservas'],
+        createdAt: new Date('2026-11-01T00:00:00Z'),
+        ...extra,
+      })
+    campana('lc_vinetas', {})
+    campana('lc_sin_vinetas', { bullets: [] }) // usa las viñetas de Avoqado: el alta ya las recorta
+    campana('lc_premium', { planTier: 'PREMIUM' }) // Premium no pierde nada
+    campana('lc_terminada', { status: 'ENDED' })
+
+    const vista = await vistaPreviaDeLaOferta(soloFunciones())
+    expect(vista.funciones?.campanasConVinetasPropias).toEqual([
+      { id: 'lc_vinetas', code: 'LC_VINETAS', name: 'Campaña lc_vinetas', planTier: 'PRO', pierde: ['PROMOTIONS'] },
+    ])
+    expect(vista.bloqueos.campanas).toEqual([])
+    // Lo que sólo ENTRA a un plan no deja viejas sus viñetas: no hay aviso.
+    expect((await vistaPreviaDeLaOferta(aGratis('RESERVATIONS'))).funciones).not.toHaveProperty('campanasConVinetasPropias')
   })
 
   it('🔴 Ruling de 12c: sólo funciones → una lista que se recompila con lo que entra y sale; preciosNuevos igual que antes', async () => {

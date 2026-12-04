@@ -154,3 +154,19 @@ export const publishFloorPlanSchema = z.object({
 })
 
 export type PublishFloorPlanBody = z.infer<typeof publishFloorPlanSchema>['body']
+
+/** Colores de mesa por tiempo: los tres valores y la revisión que se leyó, siempre juntos. Los límites finos los valida el servicio. */
+export const setTableTimeColorsSchema = z.object({
+  params: venueParams,
+  body: z
+    .object(
+      {
+        enabled: z.boolean({ required_error: 'Falta indicar si los colores están prendidos', invalid_type_error: 'Prendido no es válido' }),
+        orangeMinutes: num('el naranja').int('El naranja debe ser un número entero'),
+        redMinutes: num('el rojo').int('El rojo debe ser un número entero'),
+        revision: num('la revisión').int('La revisión debe ser un número entero').min(0, 'La revisión no es válida'),
+      },
+      { invalid_type_error: 'Los colores no son válidos' },
+    )
+    .strict('Los colores traen un campo no permitido'),
+})

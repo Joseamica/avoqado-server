@@ -26,13 +26,17 @@ describe('inventoryRestock.service', () => {
         trackInventory: true,
       } as any)
       prismaMock.inventory.findUnique.mockResolvedValue({ id: 'inv1', productId: 'p1' } as any)
-      prismaMock.inventory.update.mockResolvedValue({ currentStock: new Decimal(22) } as any)
+      prismaMock.inventory.updateMany.mockResolvedValue({ count: 1 } as any)
+      prismaMock.inventory.findUniqueOrThrow.mockResolvedValue({ currentStock: new Decimal(22) } as any)
       prismaMock.inventoryMovement.create.mockResolvedValue({ id: 'mov1' } as any)
 
       await restockItem({ venueId: 'v1', productId: 'p1', quantity: 1, refundPaymentId: 'r1', staffId: 's1' })
 
-      expect(prismaMock.inventory.update).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { productId: 'p1' }, data: { currentStock: { increment: 1 } } }),
+      expect(prismaMock.inventory.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { productId: 'p1', product: { OR: [{ inventoryMethod: null }, { inventoryMethod: { not: 'RECIPE' } }] } },
+          data: { currentStock: { increment: 1 } },
+        }),
       )
       expect(prismaMock.inventoryMovement.create).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -53,7 +57,14 @@ describe('inventoryRestock.service', () => {
       prismaMock.recipe.findUnique.mockResolvedValue({
         id: 'rec1',
         lines: [
-          { rawMaterialId: 'rm1', quantity: new Decimal(10), isOptional: false, isVariable: false },
+          {
+            rawMaterialId: 'rm1',
+            quantity: new Decimal(10),
+            unit: 'MILLILITER',
+            isOptional: false,
+            isVariable: false,
+            rawMaterial: { id: 'rm1', name: 'Leche', unit: 'MILLILITER' }, // la consulta real siempre trae el insumo
+          },
           { rawMaterialId: 'rm2', quantity: new Decimal(5), isOptional: true, isVariable: false }, // skipped (optional)
           { rawMaterialId: 'rm3', quantity: new Decimal(2), isOptional: false, isVariable: true }, // skipped (variable)
         ],
@@ -70,6 +81,16 @@ describe('inventoryRestock.service', () => {
       )
     })
 
+    it('hz:7dc9092c:D13: si ya pasó a receta (la fila no se actualiza), no escribe movimiento', async () => {
+      prismaMock.product.findUnique.mockResolvedValue({ id: 'p1', name: 'X', inventoryMethod: 'QUANTITY', trackInventory: true } as any)
+      prismaMock.inventory.findUnique.mockResolvedValue({ id: 'inv1', productId: 'p1' } as any)
+      prismaMock.inventory.updateMany.mockResolvedValue({ count: 0 } as any)
+
+      await restockItem({ venueId: 'v1', productId: 'p1', quantity: 1, refundPaymentId: 'r1' })
+
+      expect(prismaMock.inventoryMovement.create).not.toHaveBeenCalled()
+    })
+
     it('no-ops for products that do not track inventory', async () => {
       prismaMock.product.findUnique.mockResolvedValue({
         id: 'p3',
@@ -80,7 +101,7 @@ describe('inventoryRestock.service', () => {
 
       await restockItem({ venueId: 'v1', productId: 'p3', quantity: 1, refundPaymentId: 'r3' })
 
-      expect(prismaMock.inventory.update).not.toHaveBeenCalled()
+      expect(prismaMock.inventory.updateMany).not.toHaveBeenCalled()
       expect(adjustStockMock).not.toHaveBeenCalled()
     })
   })
@@ -94,7 +115,8 @@ describe('inventoryRestock.service', () => {
       ] as any)
       prismaMock.product.findUnique.mockResolvedValue({ inventoryMethod: 'QUANTITY', trackInventory: true } as any)
       prismaMock.inventory.findUnique.mockResolvedValue({ id: 'inv' } as any)
-      prismaMock.inventory.update.mockResolvedValue({ currentStock: new Decimal(10) } as any)
+      prismaMock.inventory.updateMany.mockResolvedValue({ count: 1 } as any)
+      prismaMock.inventory.findUniqueOrThrow.mockResolvedValue({ currentStock: new Decimal(10) } as any)
       await restockOrderItems({
         venueId: 'v1',
         orderId: 'o1',
@@ -102,7 +124,7 @@ describe('inventoryRestock.service', () => {
         items: [{ orderItemId: 'oi1', quantity: 1 }],
       })
       expect(
-        prismaMock.inventory.update.mock.calls.map(([args]: any[]) => [args.where.productId, args.data.currentStock.increment]),
+        prismaMock.inventory.updateMany.mock.calls.map(([args]: any[]) => [args.where.productId, args.data.currentStock.increment]),
       ).toEqual([['p1', 1]])
     })
 
@@ -120,11 +142,12 @@ describe('inventoryRestock.service', () => {
       ] as any)
       prismaMock.product.findUnique.mockResolvedValue({ inventoryMethod: 'QUANTITY', trackInventory: true } as any)
       prismaMock.inventory.findUnique.mockResolvedValue({ id: 'inv' } as any)
-      prismaMock.inventory.update.mockResolvedValue({ currentStock: new Decimal(10) } as any)
+      prismaMock.inventory.updateMany.mockResolvedValue({ count: 1 } as any)
+      prismaMock.inventory.findUniqueOrThrow.mockResolvedValue({ currentStock: new Decimal(10) } as any)
 
       await restockOrderItems({ venueId: 'v1', orderId: 'o1', refundPaymentId: 'r1' })
 
-      expect(prismaMock.inventory.update.mock.calls.map(([args]: any[]) => args.where.productId)).toEqual(['p2'])
+      expect(prismaMock.inventory.updateMany.mock.calls.map(([args]: any[]) => args.where.productId)).toEqual(['p2'])
     })
 
     it('restocks each inventory item of the order and skips items without a productId', async () => {
@@ -139,7 +162,8 @@ describe('inventoryRestock.service', () => {
         trackInventory: true,
       } as any)
       prismaMock.inventory.findUnique.mockResolvedValue({ id: 'inv1', productId: 'p1' } as any)
-      prismaMock.inventory.update.mockResolvedValue({ currentStock: new Decimal(5) } as any)
+      prismaMock.inventory.updateMany.mockResolvedValue({ count: 1 } as any)
+      prismaMock.inventory.findUniqueOrThrow.mockResolvedValue({ currentStock: new Decimal(5) } as any)
       prismaMock.inventoryMovement.create.mockResolvedValue({ id: 'mov1' } as any)
 
       const res = await restockOrderItems({ venueId: 'v1', orderId: 'o1', refundPaymentId: 'r1', staffId: 's1' })
@@ -147,7 +171,7 @@ describe('inventoryRestock.service', () => {
       expect(prismaMock.orderItem.findMany).toHaveBeenCalledWith(
         expect.objectContaining({ where: { orderId: 'o1', order: { venueId: 'v1' }, productId: { not: null } } }),
       )
-      expect(prismaMock.inventory.update).toHaveBeenCalledTimes(1) // only the item with a productId
+      expect(prismaMock.inventory.updateMany).toHaveBeenCalledTimes(1) // only the item with a productId
       // `items` cuenta los renglones que se reponen (renglonesQueSeReponen): el que no tiene producto no es uno.
       expect(res).toEqual({ items: 1, restocked: 1 })
     })

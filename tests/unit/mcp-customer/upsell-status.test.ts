@@ -104,6 +104,12 @@ beforeEach(() => {
 })
 
 describe('upsell_status', () => {
+  it('el desempeño se mide por días de NEGOCIO (4:00 a 3:59:59.999): el «5 dic» incluye la 1:30 a. m. del 6 (hz:117e7d39:D6)', async () => {
+    mockRuleFindMany.mockResolvedValue([])
+    await call({ venueId: 'v1', from: '2026-12-05', to: '2026-12-05' })
+    expect(mockGetPerformance).toHaveBeenCalledWith('v1', new Date('2026-12-05T10:00:00.000Z'), new Date('2026-12-06T09:59:59.999Z'))
+  })
+
   it('rechaza un venue fuera de alcance — no lee reglas', async () => {
     await expect(call({ venueId: 'foreign' })).rejects.toThrow('out of scope')
     expect(mockRuleFindMany).not.toHaveBeenCalled()

@@ -2,7 +2,12 @@ jest.mock('@/services/access/access.service', () => ({ getUserAccess: jest.fn() 
 jest.mock('@/services/access/basePlan.service', () => ({ venueHasFeatureAccess: jest.fn(), venueHasCommissionsAccess: jest.fn() }))
 jest.mock('@/services/modules/module.service', () => ({ moduleService: { isModuleEnabled: jest.fn() } }))
 jest.mock('@/mcp/scope', () => ({ isActiveSuperAdmin: jest.fn().mockResolvedValue(false) }))
+jest.mock('@/services/access/repartosDeLaOferta', () => ({ repartosPublicados: jest.fn() }))
+jest.mock('@/services/billing/nombresDeLosPlanes', () => ({ nombresDeLosPlanes: jest.fn() }))
 import crypto from 'crypto'
+import logger from '@/config/logger'
+import { repartosPublicados } from '@/services/access/repartosDeLaOferta'
+import { nombresDeLosPlanes } from '@/services/billing/nombresDeLosPlanes'
 import prisma from '@/utils/prismaClient'
 import { getUserAccess } from '@/services/access/access.service'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
@@ -21,6 +26,10 @@ beforeEach(() => {
     featureAccess: {},
   })
   ;(venueHasFeatureAccess as jest.Mock).mockResolvedValue(false)
+  // La vigente de prueba: Reservas sólo en Premium; Pro trae reportes avanzados.
+  const reparto = { FREE: [], PRO: ['ADVANCED_REPORTS'], PREMIUM: ['ADVANCED_REPORTS', 'RESERVATIONS'] }
+  ;(repartosPublicados as jest.Mock).mockResolvedValue({ versiones: [{ numero: 2, publicadaEn: null, reparto }], vigente: 2 })
+  ;(nombresDeLosPlanes as jest.Mock).mockResolvedValue({ FREE: 'Gratis', PRO: 'Pro', PREMIUM: 'Premium' })
 })
 it('public help does not manufacture account access; a paid feature is not granted by getUserAccess', async () => {
   expect(await resolveHelpAccess(null)).toBeNull()
@@ -85,4 +94,35 @@ it('resolveHelpAccess returns the role of that venue, and its fingerprint is the
   const before = { ...context, permissions: ['menu:read'], features: { CFDI: { included: false, enabled: false } }, activations: {} }
   const json = JSON.stringify({ ...before, whiteLabel: false, featureAccess: {} })
   expect(access?.fingerprint).toBe(crypto.createHash('sha256').update(json).digest('hex'))
+})
+
+describe('planMinimoPorFuncion (el plan que dice la negativa sale de la vigente)', () => {
+  const gates = [
+    { featureCode: 'RESERVATIONS', gateKind: 'FEATURE' as const },
+    { featureCode: 'ADVANCED_REPORTS', gateKind: 'FEATURE' as const },
+    { featureCode: 'GIFT_CARDS', gateKind: 'FEATURE' as const },
+  ]
+  it('names the minimum plan of the current version, null when no plan carries it, and skips what the venue has', async () => {
+    ;(venueHasFeatureAccess as jest.Mock).mockImplementation(async (_v: string, code: string) => code === 'ADVANCED_REPORTS')
+    const access = await resolveHelpAccess(context, gates)
+    expect(access?.planMinimoPorFuncion).toEqual({ RESERVATIONS: 'Premium', GIFT_CARDS: null })
+    expect(access?.planMinimoPorFuncion).not.toHaveProperty('ADVANCED_REPORTS')
+  })
+  it('uses the edited plan name', async () => {
+    ;(nombresDeLosPlanes as jest.Mock).mockResolvedValue({ FREE: 'Inicio', PRO: 'Negocio', PREMIUM: 'Total' })
+    const access = await resolveHelpAccess(context, [gates[0]])
+    expect(access?.planMinimoPorFuncion).toEqual({ RESERVATIONS: 'Total' })
+  })
+  it.each([
+    ['the offer', () => (repartosPublicados as jest.Mock).mockRejectedValue(new Error('db caída'))],
+    ['the plan names', () => (nombresDeLosPlanes as jest.Mock).mockRejectedValue(new Error('db caída'))],
+  ])('does not fail when reading %s throws: the map stays empty (fixed text) and it is logged', async (_n, romper) => {
+    romper()
+    const warn = jest.spyOn(logger, 'warn').mockImplementation((() => logger) as any)
+    const access = await resolveHelpAccess(context, [gates[0]])
+    expect(access?.features.RESERVATIONS.included).toBe(false)
+    expect(access?.planMinimoPorFuncion).toEqual({})
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('plan mínimo'), expect.objectContaining({ featureCode: 'RESERVATIONS' }))
+    warn.mockRestore()
+  })
 })

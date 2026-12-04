@@ -43,6 +43,7 @@ import {
   type MenuEnRevision,
 } from './llavesDelSistema'
 import { buildMenuSnapshot } from './menuSnapshot.service'
+import { areUnitsCompatible, convertUnit } from '@/utils/unitConversion'
 import { aplicarSeleccion, idsDelCanal, productosDelCanal, seleccionDelCanal } from './productosDelCanal'
 import { DeliveryWriteNotSentError, type ProblemaDeMenu, type PublicacionDeMenu } from './types'
 
@@ -629,8 +630,14 @@ export async function syncChannelAvailability(link: DeliveryChannelLink): Promis
   // que ya estaba agotado se revive solo abajo. Sin la llave (o `true`), como siempre.
   if (conInventario && (link.config as { agotarPorInventario?: unknown } | null)?.agotarPorInventario !== false) {
     // (a) Productos con inventario PROPIO que se acabaron.
+    // hz:7dc9092c:D13: un producto que pasó a receta conserva su fila de cuando era por pieza; ésa no dice si se puede hacer (b).
     const sinStock = await prisma.product.findMany({
-      where: { venueId: link.venueId, active: true, inventory: { currentStock: { lte: 0 } } },
+      where: {
+        venueId: link.venueId,
+        active: true,
+        inventory: { currentStock: { lte: 0 } },
+        OR: [{ inventoryMethod: null }, { inventoryMethod: { not: 'RECIPE' } }],
+      },
       select: { id: true, sku: true },
     })
     for (const p of sinStock) if (p.sku && enElMenu(p)) deben.add(p.sku)
@@ -651,7 +658,7 @@ export async function syncChannelAvailability(link: DeliveryChannelLink): Promis
               // Un ingrediente OPCIONAL que falte no impide hacer el platillo — sólo sale sin
               // él. Contarlo agotaría platillos que sí se pueden preparar.
               where: { isOptional: false },
-              select: { quantity: true, rawMaterial: { select: { currentStock: true, name: true } } },
+              select: { quantity: true, unit: true, rawMaterial: { select: { currentStock: true, name: true, unit: true } } },
             },
           },
         },
@@ -662,8 +669,12 @@ export async function syncChannelAvailability(link: DeliveryChannelLink): Promis
       if (!p.sku || !p.recipe) continue
       const porciones = p.recipe.portionYield > 0 ? p.recipe.portionYield : 1
       const faltaAlgo = p.recipe.lines.some(l => {
-        // Lo que se necesita para UNA porción: la receta rinde `portionYield`.
-        const necesario = l.quantity.div(porciones)
+        // Lo que se necesita para UNA porción, en la unidad del insumo (receta en kg, insumo en g).
+        const porPieza = l.quantity.div(porciones)
+        const necesario =
+          l.unit !== l.rawMaterial.unit && areUnitsCompatible(l.unit, l.rawMaterial.unit)
+            ? convertUnit(porPieza, l.unit, l.rawMaterial.unit)
+            : porPieza
         return l.rawMaterial.currentStock.lessThan(necesario)
       })
       if (faltaAlgo && enElMenu(p)) deben.add(p.sku)

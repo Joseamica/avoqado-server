@@ -191,8 +191,9 @@ describe('Pre-Flight Validation - Inventory Check Before Payment', () => {
       ])
 
       // (Square-parity 2026-08-12) El cobro procede aunque un producto vaya
-      // corto: la hamburguesa (con insumo suficiente) SÍ se deduce, las papas
-      // fallan en el FIFO y viajan como aviso — deducción parcial honesta.
+      // corto. Desde D14 (founder, 2-dic: «Sí, que reste») las papas también se
+      // descuentan: lo que el lote cubre sale de él y el resto deja el insumo en
+      // negativo; el faltante sigue viajando como aviso.
       const result: any = await recordOrderPayment(
         testData.venue.id,
         order.id,
@@ -220,12 +221,13 @@ describe('Pre-Flight Validation - Inventory Check Before Payment', () => {
         where: { venueId: testData.venue.id, name: scenario2.rawMaterial.name },
       })
 
-      // La hamburguesa se dedujo (2 KG de 20); las papas no (FIFO corto).
+      // La hamburguesa se dedujo (2 KG de 20) y las papas también: 5 KG de 3 → −2.
       expect(parseFloat(burgerStock!.currentStock.toString())).toBe(18)
-      expect(parseFloat(friesStock!.currentStock.toString())).toBe(3)
-      // Y el aviso nombra el faltante de las papas.
+      expect(parseFloat(friesStock!.currentStock.toString())).toBe(-2)
+      // Y el aviso nombra el faltante de las papas, ya descontado.
       expect(result.inventoryWarning).toBeDefined()
-      expect(result.inventoryWarning.inventoryDeducted).toBe(false)
+      expect(result.inventoryWarning.inventoryDeducted).toBe(true)
+      expect(result.inventoryWarning.issues.map((i: any) => i.productId)).toContain(scenario2.product.id)
     })
 
     it('should succeed if all products have sufficient stock', async () => {

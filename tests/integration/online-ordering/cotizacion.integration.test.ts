@@ -434,12 +434,15 @@ describe('D8 · en qué renglón del carrito cae el premio de producto gratis (c
     expect(q.oferta?.premio?.lineIndex).toBe(0)
   })
 
-  it('Codex r1: con la cuenta ya en cero (cupón de cuenta del 100 %), no se ofrece renglón: elegido, el canje lo descarta', async () => {
+  it('Codex r1 + H7: con la cuenta ya en cero (cupón de cuenta del 100 %), no se ofrece el premio: elegido, el canje lo descarta', async () => {
     const e = await cafeGratis()
     await prisma.discount.update({ where: { id: e.cuponId }, data: { value: 100 } })
     const ofrecido = await cotizarConBeneficios(venueId, carrito(combo), { customerId: e.clientaId, eleccion: { cupon: e.codigo } })
     expect(PESOS(ofrecido.totalConBeneficios!)).toBe('0.00')
-    expect(ofrecido.oferta?.premio).toEqual({ id: e.premioId, etiqueta: 'Café gratis' })
+    // H7 (Codex código r1, tarjeta de sellos fase 1): la tienda ya no invita a usar un premio que el canje rechazaría (cuenta en $0); y
+    // no le falta pieza, así que tampoco va en `premioPorCompletar`.
+    expect(ofrecido.oferta?.premio).toBeNull()
+    expect(ofrecido.oferta).not.toHaveProperty('premioPorCompletar')
     const elegido = await cotizarConBeneficios(venueId, carrito(combo), {
       customerId: e.clientaId,
       eleccion: { cupon: e.codigo, premioId: e.premioId },

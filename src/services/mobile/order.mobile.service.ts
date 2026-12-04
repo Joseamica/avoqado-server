@@ -135,6 +135,7 @@ import {
   type CapturedPaymentChannel,
 } from '../shared/paymentShiftClaim'
 import { avisarVentaSinRed, type AvisoVentaSinRed, type DatosDelAviso } from './avisoDeVentaSinRed'
+import { faltasDeLosExtrasDeLaVenta, marcarExtrasFueraDeReglaEnTx } from '../menus/extrasDeLaVenta'
 // La aritmética canónica del saldo: UNA sola definición de "cuánto se lleva
 // pagado y cuánto falta" para los cuatro caminos de cobro. Se extrajo de este
 // mismo archivo; volver a llamarla es lo que impide que se separen otra vez.
@@ -179,6 +180,7 @@ import { tieneRenglonDeTarjeta } from '../giftCards/giftCardPredicados'
 import { RECIBO_CANONICO } from '../shared/reciboCanonico'
 import { MAX_TERMINAL_PAYMENT_CENTS } from '../shared/inputCaps'
 import type { SaleStampOutcome } from '../shared/loyaltyOnLateCustomer'
+import type { CalculoDelPremio } from '../wallet/redeemStampReward.service'
 import {
   CobroYaRegistrado,
   MesaAjenaSoloRecuperacion,
@@ -213,7 +215,7 @@ import {
   ventanaDeLaLinea,
   type CambioDePrecio,
 } from './precioQueVioElCliente'
-import { conHoraRealDelAparato, horaRealDelAparato, llegadaDeLaPeticion } from '../shared/horaRealDelAparato'
+import { capturadaAntesDeLlegar, conHoraRealDelAparato, horaRealDelAparato, llegadaDeLaPeticion } from '../shared/horaRealDelAparato'
 
 /**
  * «Cobrar sin red» (S6): una venta de la cola de una TERMINAL que sube más de estos minutos después de cobrarse no manda comanda a
@@ -388,8 +390,15 @@ export interface CreateOrderInput {
    * Cuánto descontó la caja por el premio al COBRAR (centavos). Si el servidor no lo
    * aplica o lo aplica por otro monto, queda en la bitácora: pasa al reconectar una
    * venta cobrada sin red, y la cuenta quedaría debiendo la diferencia en silencio.
+   * Con `stampRewardPartsAware: true` además lo EXIGE el canje (Codex código r1 · H2): otro monto ⇒ el premio no se aplica y la caja
+   * recibe `STAMP_REWARD_AMOUNT_CHANGED` con el monto nuevo.
    */
   stampRewardExpectedDiscount?: number | null
+  /**
+   * Tarjeta de sellos fase 1: «esta caja estima el premio con su PARTE» (ANDROID nueva). Sin la marca, el canje calcula como hoy
+   * («lo más caro de la cuenta»), que es lo que estimó la caja vieja: los dos dan el mismo número. Sólo el `true` literal.
+   */
+  stampRewardPartsAware?: boolean
   /** Cola sin red / reserva del efectivo: «la venta ya ocurrió». Nunca recibe el 409 de precio cambiado. */
   isOfflineReplay?: boolean
   /**
@@ -1188,8 +1197,18 @@ export async function buildOrderItemsData(
   db?: Prisma.TransactionClient,
   compAuthority?: Pick<CreateOrderInput, 'canCompItems' | 'performedBy' | 'aprobacionDelDescuento' | 'isOfflineReplay'>,
   /** D11: en una venta con vales no entra un descuento con tope de usos (`descuentoConTopeEnVales.ts`); `VALE` = área, `CAJA` = suelto. */
-  opciones?: { sinDescuentosConTope?: 'VALE' | 'CAJA' },
+  opciones?: {
+    sinDescuentosConTope?: 'VALE' | 'CAJA'
+    /**
+     * hz:5fad4f26:D13: revisa los límites de cada grupo de extras del producto (`extrasDeLaVenta.ts`) y devuelve las faltas en
+     * `faltasDeExtras`. NUNCA rechaza: el POS de ANDROID cobra el efectivo antes de crear la orden y sus casillas no respetan el máximo
+     * del grupo, así que un 400 aquí dejaría dinero sin venta. Quien llama las marca en la bitácora. Sin la opción no se revisa (vales).
+     */
+    revisarExtras?: boolean
+  },
 ): Promise<{
+  /** D13: lo que no cumple los límites de los grupos de extras, en español; vacío si cumple o si no se pidió revisar. Sólo informa. */
+  faltasDeExtras: string[]
   itemsData: any[]
   subtotal: number
   itemDiscountTotal: number
@@ -1265,6 +1284,20 @@ export async function buildOrderItemsData(
   if (extrasQueNoEstan.length > 0) {
     throw new BadRequestError('Un extra de esta venta ya no existe en el catálogo', 'MODIFIER_NOT_FOUND', { modifierIds: extrasQueNoEstan })
   }
+
+  // hz:5fad4f26:D13: los límites de cada grupo de extras del producto, con la misma lectura de extras de arriba. Sólo se informan.
+  const faltasDeExtras = opciones?.revisarExtras
+    ? await faltasDeLosExtrasDeLaVenta(
+        cliente,
+        venueId,
+        productInputs.map(item => ({
+          productId: item.productId,
+          productName: products.find(p => p.id === item.productId)?.name ?? 'Producto',
+          modifierIds: item.modifierIds || [],
+        })),
+        modifiers,
+      )
+    : []
 
   logger.info(`📱 [ORDER.MOBILE] Validated ${products.length} products, ${modifiers.length} modifiers, ${customInputs.length} custom items`)
 
@@ -1603,6 +1636,7 @@ export async function buildOrderItemsData(
     modifiers.map(modifier => [modifier.id, inventarioDelExtra(modifier)]),
   )
   return {
+    faltasDeExtras,
     itemsData,
     subtotal,
     itemDiscountTotal,
@@ -1982,6 +2016,7 @@ export async function crearVentaDeMostradorEnTx(
   // así que se salta cuando no hay líneas normales. Con `tx`, nunca `prisma`: una transacción no puede pedir una
   // segunda conexión (con el pool lleno esperaría hasta P2024). Su 409 revierte sin escribir nada.
   const {
+    faltasDeExtras,
     itemsData,
     subtotal,
     itemDiscountTotal: catalogDiscountTotal,
@@ -1991,8 +2026,9 @@ export async function crearVentaDeMostradorEnTx(
     ajustesDePrecio,
     motivosPorRenglon,
   } = itemsNormales.length > 0
-    ? await buildOrderItemsData(venueId, itemsNormales, undefined, precioMostrado, tx, input)
+    ? await buildOrderItemsData(venueId, itemsNormales, undefined, precioMostrado, tx, input, { revisarExtras: true })
     : {
+        faltasDeExtras: [] as string[],
         itemsData: [] as any[],
         subtotal: 0,
         itemDiscountTotal: 0,
@@ -2242,6 +2278,16 @@ export async function crearVentaDeMostradorEnTx(
   })
   if (prep.vendedorDeBaja) {
     await anotarVendedorDeBajaEnTx(tx, venueId, prep.vendedorDeBaja, { orderId: createdOrder.id, sesion: input.sesionStaffId })
+  }
+  // hz:5fad4f26:D13: la venta se registra como llegó de la caja (ANDROID ya recibió el efectivo; la cola y la máquina ya cobraron) y,
+  // si sus extras no cumplen los límites del grupo, queda marcada en la bitácora en la MISMA transacción: no se puede perder.
+  if (faltasDeExtras.length > 0) {
+    await marcarExtrasFueraDeReglaEnTx(tx, venueId, createdOrder.id, faltasDeExtras, {
+      externalId: externalId ?? null,
+      quien: input.sesionStaffId ?? validatedStaffId ?? null,
+      // La marca de la cola que mandó el aparato (también la pone la máquina de efectivo, que cobra en línea; Codex r2 #6).
+      isOfflineReplay: enLaCola,
+    })
   }
 
   // Write OrderDiscount audit rows for item discounts — mirrors TPV
@@ -2713,6 +2759,8 @@ export async function createOrderWithItems(venueId: string, input: CreateOrderIn
     // D13: con el vendedor de baja, el canje va a nombre de quien quedó la venta (la sesión).
     prep.vendedorDeBaja ? prep.validatedStaffId : input.staffId,
     input.stampRewardExpectedDiscount,
+    calculoDelPremio(input),
+    capturadaAntesDeLlegar(input, llegadaDeLaPeticion()),
   )
 
   // 🔴 Y si se aplicó, hay que RELEER. `order` es el objeto en memoria de antes del
@@ -2866,6 +2914,8 @@ async function responderConOrdenExistente(
       input.stampRewardId,
       input.staffId,
       input.stampRewardExpectedDiscount,
+      calculoDelPremio(input),
+      capturadaAntesDeLlegar(input, llegadaDeLaPeticion()),
     )
     // Si el reintento lo canjeó AHORA, `orden` se leyó antes del descuento: se relee (la caja cobra esta respuesta).
     const ordenReleida = stampReward.applied
@@ -4410,6 +4460,9 @@ export async function mergeOrdersInTransaction(
     where: { id: source.id },
     data: {
       status: 'CANCELLED',
+      // hz:e9a77248:D5: la marca de que es una cuenta UNIDA, no una cancelación (el panel y el MCP la dejan fuera de «Cancelados»).
+      // El texto se queda: las apps lo enseñan.
+      mergedIntoOrderId: target.id,
       specialRequests: `Fusionada en ${target.orderNumber}`,
       subtotal: 0,
       discountAmount: 0,
@@ -7285,6 +7338,11 @@ function huellaDeVentaConSaldo(venta: CreateOrderInput, giftCardId: string, mont
     ...(venta.couponCode ? { couponCode: venta.couponCode } : {}),
     // Codex unión r1 #2: «Pagar después» decide si lo que falta es deuda del cliente.
     payLater: venta.payLater ?? null,
+    // Codex código r1 · H2: con la marca, el cálculo del premio y lo que la caja cobró por él deciden lo que se debita: otro esperado es
+    // otro cuerpo. Sin la marca no entran, así la huella de una caja vieja es la de siempre y sus reintentos siguen empatando.
+    ...(venta.stampRewardPartsAware === true
+      ? { stampRewardCalculo: 'PARTES', stampRewardExpectedDiscount: venta.stampRewardExpectedDiscount ?? null }
+      : {}),
     giftCardId,
     amount: monto.toFixed(2),
     tip: propina.toFixed(2),
@@ -7310,13 +7368,33 @@ async function esLaMismaVentaConSaldo(venueId: string, paymentId: string, idempo
  * hoy): cobrar el saldo sobre un total sin el premio que la caja descontó dejaría una deuda escondida. Rechaza TODO (409); la
  * transacción se deshace y el premio sigue intacto. Un error que no es del premio (la base) sube tal cual.
  */
-async function canjearPremioDeLaVentaEnTx(tx: TxConReintento, venueId: string, orderId: string, rewardId: string) {
+async function canjearPremioDeLaVentaEnTx(
+  tx: TxConReintento,
+  venueId: string,
+  orderId: string,
+  rewardId: string,
+  calculo: CalculoDelPremio,
+  descuentoEsperado: number | undefined,
+) {
   const { canjearPremioEnTx } = await import('../wallet/redeemStampReward.service')
   try {
-    return await canjearPremioEnTx(tx, venueId, orderId, rewardId)
+    return await canjearPremioEnTx(tx, venueId, orderId, rewardId, {
+      calculo,
+      ...(descuentoEsperado !== undefined ? { descuentoEsperado } : {}),
+    })
   } catch (error) {
+    // Codex código r1 · H2: el premio ahora descuenta otro monto que el que la caja cobró. Sale tal cual (409 con `discount`): la caja
+    // nueva relee el monto y vuelve a pedir el cobro. Nunca el genérico: «Quítalo y vuelve a cobrar» no es lo que pasó.
+    if (error instanceof AppError && error.code === 'STAMP_REWARD_AMOUNT_CHANGED') throw error
     if (error instanceof AppError && error.statusCode >= 400 && error.statusCode < 500) {
-      throw new GiftCardError('GIFT_CARD_STAMP_REWARD_NOT_APPLIED', 'Ese premio ya no aplica a esta venta. Quítalo y vuelve a cobrar.', 409)
+      // Tarjeta de sellos fase 1: si el premio no aplica porque falta su pieza («Agrega … para usar el premio») o está dañado, la caja
+      // lee ESE texto en vez del genérico (mismo código y mismo 409).
+      const dice = error.code === 'STAMP_REWARD_MISSING_PARTS' || error.code === 'STAMP_REWARD_PARTS_UNREADABLE'
+      throw new GiftCardError(
+        'GIFT_CARD_STAMP_REWARD_NOT_APPLIED',
+        dice ? error.message : 'Ese premio ya no aplica a esta venta. Quítalo y vuelve a cobrar.',
+        409,
+      )
     }
     throw error
   }
@@ -7455,7 +7533,20 @@ export async function payGiftCardOnNewOrder(
           // cobro y la misma huella ⇒ su respuesta; si no, IDEMPOTENCY_KEY_REUSED (la orden va en el lugar del cobro: no se lee).
           if ('existente' in creada) throw new CobroYaRegistrado(creada.existente.id)
           const orderId = creada.order.id
-          const premio = venta.stampRewardId ? await canjearPremioDeLaVentaEnTx(tx, venueId, orderId, venta.stampRewardId) : null
+          const premio = venta.stampRewardId
+            ? await canjearPremioDeLaVentaEnTx(
+                tx,
+                venueId,
+                orderId,
+                venta.stampRewardId,
+                calculoDelPremio(venta),
+                descuentoEsperadoDelPremio(
+                  venta.stampRewardExpectedDiscount,
+                  calculoDelPremio(venta),
+                  capturadaAntesDeLlegar(venta, llegadaDeLaPeticion()),
+                ),
+              )
+            : null
           const conPreparacion = await tx.orderItem.findFirst({
             where: { orderId, order: { venueId }, serviceCourse: { path: ['preparationVersion'], equals: 1 } },
             select: { id: true },
@@ -8435,6 +8526,67 @@ export interface StampRewardOnOrderResult {
   rewardLabel?: string
   /** Por qué no se aplicó. El cajero tiene que poder verlo. */
   reason?: string
+  /**
+   * Codex código r1 · H2 (aditivo; sólo con la marca `stampRewardPartsAware`): el canje dio otro monto que el que la caja cobró
+   * (`discount`, pesos). El premio NO se aplicó; la caja vuelve a pedir el cobro con el monto nuevo.
+   */
+  code?: 'STAMP_REWARD_AMOUNT_CHANGED'
+  discount?: number
+}
+
+/** Tarjeta de sellos fase 1: la caja que declara `stampRewardPartsAware` estima con la parte; la vieja, «lo más caro» (spec §5.4). */
+export function calculoDelPremio(venta: Pick<CreateOrderInput, 'stampRewardPartsAware'>): CalculoDelPremio {
+  return venta.stampRewardPartsAware === true ? 'PARTES' : 'COMO_HOY'
+}
+
+/**
+ * Codex código r1 · H2: lo que la caja NUEVA (`PARTES` = mandó `stampRewardPartsAware: true`) cobró por el premio, en pesos, para que el
+ * canje lo exija. `stampRewardExpectedDiscount` viaja en CENTAVOS desde siempre (la caja de hoy ya lo manda): su unidad no cambia, se
+ * convierte aquí. Sin la marca, o sin número (`null`/omitido), `undefined`: el canje calcula como hoy. Un `0` explícito es un valor (la caja
+ * no descontó nada por el premio) y se exige como cualquier otro (Codex código r2 · R3).
+ */
+function descuentoEsperadoDelPremio(
+  expectedDiscountCents: number | null | undefined,
+  calculo: CalculoDelPremio,
+  /** `capturadaAntesDeLlegar(...)`: la marca de la cola Y su hora de captura legible anterior a la llegada. */
+  esReplaySinRed: boolean,
+): number | undefined {
+  // Ronda 2 de Codex r1: una venta sin red que se reproduce YA OCURRIÓ (la cajera cobró con el premio descontado): como el 409 de precio
+  // cambiado, nunca recibe este rechazo. Se canjea por el monto del SERVIDOR y la diferencia queda en `STAMP_REWARD_NOT_AS_CHARGED`.
+  // ponytail: «réplica» = `isOfflineReplay` + `createdAtLocal` anterior a la llegada, con 5 min de tolerancia para un reloj adelantado
+  // (Codex r2 · R3 y r3 · R3b), lo que mandan todas las colas que crean venta (ANDROID desde la reserva del efectivo, TPV
+  // `PedidoParaMobile`, iOS «Pagar después»). No prueba la procedencia: no hay firma del aparato. Una caja AUTENTICADA del mismo negocio
+  // que finge la cola con una hora pasada sigue saltándose esta guarda (el servidor canjea SU monto y deja el rastro). Un reloj adelantado
+  // más de 5 min respecto a su demora la pierde (el premio no se aplica si su esperado difiere). Cerrarlo pide que la cola firme lo capturado.
+  if (esReplaySinRed) return undefined
+  return calculo === 'PARTES' && typeof expectedDiscountCents === 'number' && expectedDiscountCents >= 0
+    ? expectedDiscountCents / 100
+    : undefined
+}
+
+/** El canje de la venta nueva: aplicado, o por qué no (sin tumbar la venta). Sin bitácora: la deja quien llama, con el resultado final. */
+async function canjearEnVentaNueva(
+  venueId: string,
+  orderId: string,
+  stampRewardId: string,
+  staffId: string | undefined,
+  calculo: CalculoDelPremio,
+  descuentoEsperado: number | undefined,
+): Promise<StampRewardOnOrderResult> {
+  try {
+    const { redeemStampReward } = await import('../wallet/redeemStampReward.service')
+    const opciones = { staffId, calculo, ...(descuentoEsperado !== undefined ? { descuentoEsperado } : {}) }
+    const r = await redeemStampReward(venueId, orderId, stampRewardId, opciones)
+    return { applied: true, discountAmount: r.discountAmount, rewardLabel: r.rewardLabel }
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error)
+    logger.warn('No se pudo aplicar el premio a una venta nueva', { venueId, orderId, stampRewardId, reason })
+    if (error instanceof AppError && error.code === 'STAMP_REWARD_AMOUNT_CHANGED') {
+      const discount = (error.details as { discount?: number } | undefined)?.discount
+      return { applied: false, reason, code: 'STAMP_REWARD_AMOUNT_CHANGED', ...(discount !== undefined ? { discount } : {}) }
+    }
+    return { applied: false, reason }
+  }
 }
 
 /**
@@ -8457,21 +8609,16 @@ export async function applyStampRewardToNewOrder(
   stampRewardId: string | null | undefined,
   staffId?: string,
   expectedDiscountCents?: number | null,
+  calculo: CalculoDelPremio = 'COMO_HOY',
+  /** Réplica de la cola sin red (`capturadaAntesDeLlegar`): ya ocurrió, no se le exige lo que cobró la caja. */
+  esReplaySinRed = false,
 ): Promise<StampRewardOnOrderResult> {
   // El caso normal: la inmensa mayoría de las ventas no trae premio, y no puede costar
   // ni una consulta de más.
   if (!stampRewardId) return { applied: false }
 
-  let result: StampRewardOnOrderResult
-  try {
-    const { redeemStampReward } = await import('../wallet/redeemStampReward.service')
-    const r = await redeemStampReward(venueId, orderId, stampRewardId, { staffId })
-    result = { applied: true, discountAmount: r.discountAmount, rewardLabel: r.rewardLabel }
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error)
-    logger.warn('No se pudo aplicar el premio a una venta nueva', { venueId, orderId, stampRewardId, reason })
-    result = { applied: false, reason }
-  }
+  const esperado = descuentoEsperadoDelPremio(expectedDiscountCents, calculo, esReplaySinRed)
+  const result = await canjearEnVentaNueva(venueId, orderId, stampRewardId, staffId, calculo, esperado)
 
   await traceStampRewardMismatch(venueId, orderId, stampRewardId, staffId, expectedDiscountCents, result)
   return result
@@ -8490,7 +8637,8 @@ async function traceStampRewardMismatch(
   result: StampRewardOnOrderResult,
 ): Promise<void> {
   const confirmedCents = result.applied ? Math.round((result.discountAmount ?? 0) * 100) : 0
-  if (typeof expectedDiscountCents !== 'number' || expectedDiscountCents <= 0 || confirmedCents === expectedDiscountCents) return
+  // Codex r2 · R3: un `0` explícito también es lo que la caja cobró; sólo `null`/omitido (o un negativo) no dice nada.
+  if (typeof expectedDiscountCents !== 'number' || expectedDiscountCents < 0 || confirmedCents === expectedDiscountCents) return
   void (await import('../dashboard/activity-log.service')).logAction({
     action: 'STAMP_REWARD_NOT_AS_CHARGED',
     entity: 'Order',
@@ -8513,12 +8661,16 @@ export async function ensureStampRewardOnExistingOrder(
   stampRewardId: string,
   staffId?: string,
   expectedDiscountCents?: number | null,
+  calculo: CalculoDelPremio = 'COMO_HOY',
+  /** El reintento de una réplica de la cola sin red (`capturadaAntesDeLlegar`): no se le exige lo que cobró la caja. */
+  esReplaySinRed = false,
 ): Promise<StampRewardOnOrderResult> {
   const yaAplicado = await stampRewardOutcomeForExistingOrder(venueId, orderId)
   let result = yaAplicado
   if (!yaAplicado.applied) {
     // Sin rastro aquí: se decide con el resultado FINAL, abajo.
-    const intento = await applyStampRewardToNewOrder(venueId, orderId, stampRewardId, staffId)
+    const esperado = descuentoEsperadoDelPremio(expectedDiscountCents, calculo, esReplaySinRed)
+    const intento = await canjearEnVentaNueva(venueId, orderId, stampRewardId, staffId, calculo, esperado)
     if (intento.applied) {
       result = intento
     } else {

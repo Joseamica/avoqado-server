@@ -250,24 +250,15 @@ describe('Vales V7 — D5: la existencia de lo suelto se revisa al armar la vent
     expect(await stockDePapas()).toBe('1.000')
   })
 
-  it('🔴 receta con lotes: cuenta lo que el vale consume primero de los lotes, ni un gramo más estricta que la liquidación', async () => {
-    // 300 g en existencia pero sólo 190 g en lotes. El vale aparta 100 g; la liquidación los toma PRIMERO de los lotes (quedan 90 g) y
-    // el suelto pide 100 g: no alcanza. Sin restar lo propio, la revisión diría «190 ≥ 100» y la tarjeta pasaría para nada.
+  it('🔴 D14: receta con lotes que no alcanzan ⇒ se arma y se cobra; lo que los lotes no cubren sale sin lote (Codex D14 r4 #2)', async () => {
+    // 190 g en lotes y la venta pide 200 g (100 apartados por el vale + 100 sueltos). Antes de D14 la revisión frenaba («Los lotes FIFO
+    // … no cubren la venta») porque la liquidación también rechazaba. Desde D14 una venta cobrada resta aunque no alcance: los lotes
+    // quedan en cero, el faltante sale sin lote y el insumo baja lo mismo. Frenar antes de cobrar sería frenar de más.
     await createStockBatch(venueId, quesoId, { quantity: 190, unit: Unit.GRAM, costPerUnit: 0.05, receivedDate: new Date() })
     const { caja } = await valeEnCaja('queso', quesadillaId)
 
-    await expect(armar(caja.id, 'queso', quesadillaId, 1)).rejects.toMatchObject({
-      statusCode: 409,
-      code: 'AREA_TICKET_INSUFFICIENT_STOCK',
-      message: `Los lotes FIFO de "Queso ${suffix}" no cubren la venta. Disponible: 90.000; requerida: 100.000.`,
-    })
-    expect(await prisma.areaTicketCheckoutSession.findUniqueOrThrow({ where: { id: caja.id }, select: { orderId: true } })).toEqual({
-      orderId: null,
-    })
-
-    // Justo lo que la liquidación necesita (200 g en lotes): se arma y el efectivo cobra, dejando los lotes en cero.
-    await createStockBatch(venueId, quesoId, { quantity: 10, unit: Unit.GRAM, costPerUnit: 0.05, receivedDate: new Date() })
     const armada = await armar(caja.id, 'queso', quesadillaId, 1)
+    const antes = (await prisma.rawMaterial.findUniqueOrThrow({ where: { id: quesoId } })).currentStock
     const pago = await payCashOrder(venueId, armada.order!.id, { amount: 8000, tip: 0, staffId, idempotencyKey: `queso-pago-${suffix}` })
     expect(pago.status).toBe('COMPLETED')
     const lotes = await prisma.stockBatch.aggregate({
@@ -275,7 +266,9 @@ describe('Vales V7 — D5: la existencia de lo suelto se revisa al armar la vent
       _sum: { remainingQuantity: true },
     })
     expect(new Prisma.Decimal(lotes._sum.remainingQuantity ?? 0).toFixed(3)).toBe('0.000')
-    expect((await prisma.rawMaterial.findUniqueOrThrow({ where: { id: quesoId } })).currentStock.toFixed(3)).toBe('100.000')
+    expect((await prisma.rawMaterial.findUniqueOrThrow({ where: { id: quesoId } })).currentStock.toFixed(3)).toBe(
+      new Prisma.Decimal(antes).sub(200).toFixed(3),
+    )
   })
 
   it('negocio SIN apartado (NONE): lo del propio vale tampoco está apartado ⇒ la misma revisión al armar, aunque no haya sueltos', async () => {
@@ -318,10 +311,10 @@ describe('Vales V7 — D5: la existencia de lo suelto se revisa al armar la vent
     }
   })
 
-  it('🔴 Codex r2 #1/#4: el apartado del propio vale que perdió su respaldo (lote retenido) ⇒ el rechazo de la liquidación al armar', async () => {
-    // Tras la prueba de lotes: el queso tiene 100 g en existencia y 0 g en lotes. Llegan 50 g; el vale aparta 100 g (al emitir sólo se
-    // mira la existencia). La liquidación consumiría ese apartado de los lotes y no alcanza: «Los lotes FIFO no cubren la reserva del
-    // vale.». Antes eso salía DESPUÉS de cobrar; ahora sale al armar, sin sueltos de por medio.
+  it('🔴 D14 (antes Codex r2 #1/#4): el apartado del propio vale sin lotes que lo cubran ⇒ se arma, se cobra y lo que falta sale sin lote', async () => {
+    // Llegan 50 g en lotes y el vale aparta 100 g (al emitir sólo se mira la existencia). Antes de D14 la liquidación rechazaba («Los
+    // lotes FIFO no cubren la reserva del vale.») y el freno lo adelantaba al armar. Desde D14 una venta cobrada resta aunque los lotes
+    // no alcancen (Codex D14 r4 #2): se arma sin rechazo, los lotes quedan en cero y los 50 g que faltan salen sin lote.
     await createStockBatch(venueId, quesoId, { quantity: 50, unit: Unit.GRAM, costPerUnit: 0.05, receivedDate: new Date() })
     const vale = await issueAreaTicket(venueId, {
       idempotencyKey: `respaldo-vale-${suffix}`,
@@ -339,35 +332,32 @@ describe('Vales V7 — D5: la existencia de lo suelto se revisa al armar la vent
       deviceUid: checkoutDeviceUid,
       staffId,
     })
-    const armarSinSueltos = () =>
-      materializeAreaTicketCheckout(venueId, caja.id, {
-        idempotencyKey: `respaldo-armar-${suffix}`,
-        deviceUid: checkoutDeviceUid,
-        staffId,
-        source: 'AVOQADO_ANDROID',
-      })
-
-    await expect(armarSinSueltos()).rejects.toMatchObject({
-      statusCode: 409,
-      code: 'AREA_TICKET_INVENTORY_FINALIZATION_FAILED',
-      message: 'Los lotes FIFO no cubren la reserva del vale.',
+    const armada = await materializeAreaTicketCheckout(venueId, caja.id, {
+      idempotencyKey: `respaldo-armar-${suffix}`,
+      deviceUid: checkoutDeviceUid,
+      staffId,
+      source: 'AVOQADO_ANDROID',
     })
-    expect(await prisma.areaTicketCheckoutSession.findUniqueOrThrow({ where: { id: caja.id }, select: { orderId: true } })).toEqual({
-      orderId: null,
-    })
-
-    await createStockBatch(venueId, quesoId, { quantity: 50, unit: Unit.GRAM, costPerUnit: 0.05, receivedDate: new Date() })
-    const armada = await armarSinSueltos()
+    const antes = (await prisma.rawMaterial.findUniqueOrThrow({ where: { id: quesoId } })).currentStock
     const pago = await payCashOrder(venueId, armada.order!.id, { amount: 4000, tip: 0, staffId, idempotencyKey: `respaldo-pago-${suffix}` })
     expect(pago.status).toBe('COMPLETED')
     expect((await prisma.areaTicketInventoryReservation.findFirstOrThrow({ where: { areaTicketId: vale.id } })).status).toBe(
       AreaTicketInventoryReservationStatus.CONSUMED,
     )
+    const lotes = await prisma.stockBatch.aggregate({
+      where: { venueId, rawMaterialId: quesoId },
+      _sum: { remainingQuantity: true },
+    })
+    expect(new Prisma.Decimal(lotes._sum.remainingQuantity ?? 0).toFixed(3)).toBe('0.000')
+    expect((await prisma.rawMaterial.findUniqueOrThrow({ where: { id: quesoId } })).currentStock.toFixed(3)).toBe(
+      new Prisma.Decimal(antes).sub(100).toFixed(3),
+    )
   })
 
-  it('🔴 Codex r3 #1: un apartado que redondeó a 0.000 al emitir nunca se liquida ⇒ el mismo rechazo AL ARMAR, sin orden', async () => {
-    // 0.1 g de sal con el insumo en kilos ⇒ 0.0001 kg, que la columna (3 decimales) guarda como 0.000. La liquidación no puede consumir
-    // ese apartado («Los lotes FIFO no cubren la reserva del vale.»): antes eso salía con la tarjeta ya cobrada; ahora, al armar.
+  it('🔴 Codex r3 #1 (+ D13): 0.1 g con el insumo en kilos ya no aparta 0.000 sino el mínimo 0.001 ⇒ el vale se arma sin rechazo', async () => {
+    // 0.1 g de sal con el insumo en kilos ⇒ 0.0001 kg. Antes se apartaba 0.000 (la columna tiene 3 decimales), la liquidación no podía
+    // consumirlo y el vale se rechazaba al armar. Desde D13 (hz:ddfcd1d0:D13) lo que sale del almacén nunca baja de 0.001: se aparta
+    // 0.001 kg, igual que lo que descuenta la venta, y el vale se arma.
     const salId = (
       await prisma.rawMaterial.create({
         data: {
@@ -415,26 +405,17 @@ describe('Vales V7 — D5: la existencia de lo suelto se revisa al armar la vent
     const { vale, caja } = await valeEnCaja('sal', salsaId)
     expect(
       (await prisma.areaTicketInventoryReservation.findFirstOrThrow({ where: { areaTicketId: vale.id } })).quantityBaseUnits.toFixed(3),
-    ).toBe('0.000')
+    ).toBe('0.001')
 
-    await expect(
-      materializeAreaTicketCheckout(venueId, caja.id, {
-        idempotencyKey: `sal-armar-${suffix}`,
-        deviceUid: checkoutDeviceUid,
-        staffId,
-        source: 'AVOQADO_ANDROID',
-      }),
-    ).rejects.toMatchObject({
-      statusCode: 409,
-      code: 'AREA_TICKET_INVENTORY_FINALIZATION_FAILED',
-      message: 'Los lotes FIFO no cubren la reserva del vale.',
+    await materializeAreaTicketCheckout(venueId, caja.id, {
+      idempotencyKey: `sal-armar-${suffix}`,
+      deviceUid: checkoutDeviceUid,
+      staffId,
+      source: 'AVOQADO_ANDROID',
     })
-    // Sin orden no hay cobro que mandar a la terminal.
+    // Se armó: la caja ya tiene su orden para cobrar.
     expect(
-      await prisma.areaTicketCheckoutSession.findUniqueOrThrow({ where: { id: caja.id }, select: { status: true, orderId: true } }),
-    ).toEqual({
-      status: 'OPEN',
-      orderId: null,
-    })
+      (await prisma.areaTicketCheckoutSession.findUniqueOrThrow({ where: { id: caja.id }, select: { orderId: true } })).orderId,
+    ).not.toBeNull()
   })
 })

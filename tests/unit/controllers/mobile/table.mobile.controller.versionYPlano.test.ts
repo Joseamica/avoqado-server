@@ -3,7 +3,11 @@
  * nuevos de `/tables`, y el orden «versión ANTES de leer».
  *   npx jest --selectProjects=unit --runTestsByPath tests/unit/controllers/mobile/table.mobile.controller.versionYPlano.test.ts
  */
-const VERSIONES = { tablesVersion: 'mesas-v1', floorPlanVersion: 'plano-v1' }
+const VERSIONES = {
+  tablesVersion: 'mesas-v1',
+  floorPlanVersion: 'plano-v1',
+  tableTimeColors: { enabled: false, orangeMinutes: 30, redMinutes: 60 },
+}
 
 function respuesta() {
   const json = jest.fn()
@@ -49,7 +53,7 @@ describe('GET /tables — campos nuevos y orden', () => {
     expect(json).toHaveBeenCalledWith({
       success: true,
       data: [{ id: 't1', number: '1', status: 'AVAILABLE', areaSortOrder: 2, areaFloorShape: 'TALL' }],
-      settings: { enforceTableOwnership: false },
+      settings: { enforceTableOwnership: false, tableTimeColors: { enabled: false, orangeMinutes: 30, redMinutes: 60 } },
       viewer: { staffId: 's1', canManageAllTables: true },
       tablesVersion: 'mesas-v1',
       floorPlanVersion: 'plano-v1',
@@ -85,6 +89,7 @@ describe('GET /tables — campos nuevos y orden', () => {
     expect(res.status).toHaveBeenCalledWith(200)
     expect(json.mock.calls[0][0]).not.toHaveProperty('tablesVersion')
     expect(json.mock.calls[0][0]).not.toHaveProperty('floorPlanVersion')
+    expect(json.mock.calls[0][0].settings).toEqual({ enforceTableOwnership: false })
   })
 })
 

@@ -21,6 +21,7 @@ import { ServiceUnavailableError } from '@/errors/AppError'
 import prisma from '@/utils/prismaClient'
 import * as jwtService from '@/jwt.service'
 import * as grants from '@/services/auth/refreshGrant.service'
+import * as sessionService from '@/services/auth/session.service'
 import { refreshAccessToken } from '@/services/mobile/auth.mobile.service'
 
 jest.mock('@/services/auth/refreshGrant.service')
@@ -50,11 +51,20 @@ function primeStaff(overrides: Partial<typeof STAFF> = {}) {
 }
 
 /** Sesión viva por default: PASSWORD, sin revocar, anclada a `venue_actual`. */
-function primeSesion(overrides: Partial<{ authMethod: string; venueId: string; revokedAt: Date | null }> = {}) {
+function primeSesion(
+  overrides: Partial<{
+    authMethod: string
+    venueId: string
+    venuesConLlave: string[]
+    revokedAt: Date | null
+    revokedReason: string | null
+  }> = {},
+) {
   prismaMock.session.findUnique.mockResolvedValue({
     id: SESSION_ID,
     authMethod: 'PASSWORD',
     venueId: 'venue_actual',
+    venuesConLlave: [],
     revokedAt: null,
     ...overrides,
   })
@@ -98,6 +108,8 @@ function sidDelRefreshEmitido(): string | undefined {
 beforeEach(() => {
   prismaMock.staff.findUnique.mockReset()
   prismaMock.session.findUnique.mockReset()
+  prismaMock.session.updateMany.mockReset()
+  prismaMock.session.updateMany.mockResolvedValue({ count: 1 })
   primeStaff()
   primeSesion()
   jest.spyOn(jwtService, 'generateAccessToken').mockReturnValue('access-nuevo')
@@ -150,19 +162,208 @@ describe('refresco: sólo una sesión PIN queda anclada a su sucursal', () => {
   })
 })
 
-// La Session se queda en la sucursal donde nació, a propósito: «sacar esta tablet» la busca ahí, y moverla en cada
-// renovación abría carreras con retransmisiones y relevos a medias (Codex r1, 30-nov). Quien cambia de sucursal con
-// contraseña sigue pudiendo «Cambiar usuario» allá: lo resuelve `switchUserByPin`, no la renovación.
-describe('refresco: cambiar de sucursal no mueve la sesión', () => {
-  it('una sesión PASSWORD cambia de sucursal sin tocar la fila de la sesión', async () => {
+// hz:4e87da3e:D14 (Codex r1 #4, 30-nov). El caso: la CAJERA entra por PIN en la sucursal X; tiene acceso también a Y →
+// suspenden X → la tablet renueva sola (sin pedir sucursal) → ⚠️ el SERVIDOR caía al primer local operativo y le daba
+// llaves de Y sin contraseña. La guarda de arriba sólo miraba la sucursal PEDIDA, no la ELEGIDA.
+describe('refresco: una sesión PIN no cae a otra sucursal cuando la suya deja de operar', () => {
+  const rechazo = (venueId?: string) =>
+    refreshAccessToken('refresh-viejo', venueId).then(
+      () => null,
+      e => e,
+    )
+
+  it('🔴 sesión PIN con su sucursal suspendida: el mismo 403 que pedir otra sucursal, sin rotar ni emitir nada', async () => {
+    primeSesion({ authMethod: 'PIN', venueId: 'venue_actual' })
+    primeStaff({ venues: [venue('venue_actual', 'SUSPENDED'), venue('otro_venue')] } as any)
+
+    const error = await rechazo()
+
+    expect(error).toMatchObject({ statusCode: 403, message: 'Para cambiar de sucursal necesitas iniciar sesión con tu contraseña.' })
+    expect(error.code).toBeUndefined()
+    expect(grants.rotateGrant).not.toHaveBeenCalled()
+    expect(jwtService.generateAccessToken).not.toHaveBeenCalled()
+    expect(jwtService.generateRefreshToken).not.toHaveBeenCalled()
+  })
+
+  it('es EXACTAMENTE el mismo rechazo que una sesión PIN pidiendo otra sucursal (mismo status, mensaje y code)', async () => {
+    primeSesion({ authMethod: 'PIN', venueId: 'venue_actual' })
+    const pedida = await rechazo('otro_venue')
+
+    primeStaff({ venues: [venue('venue_actual', 'SUSPENDED'), venue('otro_venue')] } as any)
+    const caida = await rechazo()
+
+    expect(caida.constructor).toBe(pedida.constructor)
+    expect({ status: caida.statusCode, message: caida.message, code: caida.code }).toEqual({
+      status: pedida.statusCode,
+      message: pedida.message,
+      code: pedida.code,
+    })
+  })
+
+  it('una sesión PASSWORD con su sucursal suspendida sigue cayendo al local operativo (comportamiento de hoy)', async () => {
     primeSesion({ authMethod: 'PASSWORD', venueId: 'venue_actual' })
-    prismaMock.session.updateMany.mockReset()
+    primeStaff({ venues: [venue('venue_actual', 'SUSPENDED'), venue('otro_venue')] } as any)
+
+    await expect(refreshAccessToken('refresh-viejo')).resolves.toMatchObject({ venueId: 'otro_venue' })
+    expect(venueDelTokenEmitido()).toBe('otro_venue')
+    expect(grants.rotateGrant).toHaveBeenCalledTimes(1)
+  })
+
+  it('una sesión PIN con su sucursal operativa renueva en ella, igual que hoy', async () => {
+    primeSesion({ authMethod: 'PIN', venueId: 'venue_actual' })
+
+    await expect(refreshAccessToken('refresh-viejo')).resolves.toMatchObject({ venueId: 'venue_actual' })
+    expect(venueDelTokenEmitido()).toBe('venue_actual')
+    expect(grants.rotateGrant).toHaveBeenCalledTimes(1)
+  })
+
+  it('una sesión PIN que pide SU propia sucursal (operativa) renueva en ella', async () => {
+    primeSesion({ authMethod: 'PIN', venueId: 'venue_actual' })
+
+    await expect(refreshAccessToken('refresh-viejo', 'venue_actual')).resolves.toMatchObject({ venueId: 'venue_actual' })
+  })
+
+  // Codex D14 r1 #1 y #2: el servidor anterior ya pudo dejarle a una sesión PIN de X una llave que dice Y (la caída de
+  // antes, o su retransmisión). Con X operativa de nuevo, esa llave no la saca ni la deja en Y: vuelve a SU sucursal.
+  it('🔴 sesión PIN con una llave cruzada (dice otra sucursal) y la suya operativa: renueva en SU sucursal, sin 403', async () => {
+    primeSesion({ authMethod: 'PIN', venueId: 'venue_actual' })
+    verificaComoTokenConSid('otro_venue')
+
+    await expect(refreshAccessToken('refresh-viejo')).resolves.toMatchObject({ venueId: 'venue_actual' })
+    expect(venueDelTokenEmitido()).toBe('venue_actual')
+    expect((jwtService.generateRefreshToken as jest.Mock).mock.calls.at(-1)![3]).toBe('venue_actual')
+  })
+
+  it('sesión PIN con una llave cruzada y la suya suspendida: el mismo 403, nunca la sucursal de la llave', async () => {
+    primeSesion({ authMethod: 'PIN', venueId: 'venue_actual' })
+    verificaComoTokenConSid('otro_venue')
+    primeStaff({ venues: [venue('venue_actual', 'SUSPENDED'), venue('otro_venue')] } as any)
+
+    await expect(refreshAccessToken('refresh-viejo')).rejects.toThrow(/contraseña/i)
+    expect(grants.rotateGrant).not.toHaveBeenCalled()
+  })
+
+  it('una sesión PASSWORD sigue en la sucursal que trae su llave (comportamiento de hoy)', async () => {
+    primeSesion({ authMethod: 'PASSWORD', venueId: 'venue_actual' })
+    verificaComoTokenConSid('otro_venue')
+
+    await expect(refreshAccessToken('refresh-viejo')).resolves.toMatchObject({ venueId: 'otro_venue' })
+  })
+
+  it('si NINGUNA sucursal opera, una sesión PIN recibe el rechazo de siempre («Ninguno… operativo»)', async () => {
+    primeSesion({ authMethod: 'PIN', venueId: 'venue_actual' })
+    primeStaff({ venues: [venue('venue_actual', 'SUSPENDED'), venue('otro_venue', 'CLOSED')] } as any)
+
+    await expect(refreshAccessToken('refresh-viejo')).rejects.toThrow('Ninguno de tus establecimientos está operativo')
+    expect(grants.rotateGrant).not.toHaveBeenCalled()
+  })
+})
+
+// La fila de la Session NO se mueve de sucursal (Codex r1, 30-nov: moverla abría carreras con retransmisiones y relevos a
+// medias, y la sucursal de entrada dejaba de poder sacarla). hz:4e87da3e:D13: pero «Sacar aparato» en la sucursal a la
+// que se cambió tiene que encontrarla, así que se ANOTA en la fila (lista que sólo crece) la sucursal que la tablet PIDIÓ
+// o cuya llave PRESENTA, ANTES de guardar la llave nueva. La que el SERVIDOR elige solo no se anota: puede no llegar
+// nunca (Codex r2 y r3).
+describe('refresco: cambiar de sucursal anota la sucursal nueva sin mover la sesión', () => {
+  it('🔴 D13 · una sesión PASSWORD que pide otra sucursal la deja anotada ANTES de guardar la llave nueva; la fila no se mueve', async () => {
+    primeSesion({ authMethod: 'PASSWORD', venueId: 'venue_actual' })
+
+    await refreshAccessToken('refresh-viejo', 'otro_venue')
+
+    expect(venueDelTokenEmitido()).toBe('otro_venue')
+    expect(prismaMock.session.updateMany).toHaveBeenCalledTimes(1)
+    expect(prismaMock.session.updateMany).toHaveBeenCalledWith({
+      where: { id: SESSION_ID, revokedAt: null },
+      data: { venuesConLlave: { push: 'otro_venue' } },
+    })
+    expect(prismaMock.session.update).not.toHaveBeenCalled()
+    // Antes de rotar: una retransmisión sólo puede entregar la llave de esa sucursal si ya quedó anotada (Codex r3 #1).
+    const anotada = prismaMock.session.updateMany.mock.invocationCallOrder[0]
+    expect(anotada).toBeLessThan((grants.rotateGrant as jest.Mock).mock.invocationCallOrder[0])
+  })
+
+  it('la sucursal PEDIDA queda anotada aunque la rotación falle (503): la tablet la pidió y tiene acceso ahí', async () => {
+    ;(grants.rotateGrant as jest.Mock).mockRejectedValue(
+      new ServiceUnavailableError('No pudimos renovar tu sesión.', 'SESSION_REFRESH_RETRY'),
+    )
+
+    const error = await refreshAccessToken('refresh-viejo', 'otro_venue').then(
+      () => null,
+      e => e,
+    )
+
+    expect(error).toMatchObject({ statusCode: 503 })
+    expect(prismaMock.session.updateMany).toHaveBeenCalledTimes(1)
+  })
+
+  it('🔴 D13 Codex r2 y r3 · la sucursal que el SERVIDOR elige solo (la de la llave ya no opera) NO se anota', async () => {
+    primeStaff({ venues: [venue('venue_actual', 'SUSPENDED'), venue('otro_venue')] } as any)
+
+    await refreshAccessToken('refresh-viejo')
+
+    expect(venueDelTokenEmitido()).toBe('otro_venue')
+    expect(prismaMock.session.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('🔴 D13 Codex r2 · elegida sola y la rotación falla (503): tampoco se anota', async () => {
+    primeStaff({ venues: [venue('venue_actual', 'SUSPENDED'), venue('otro_venue')] } as any)
+    ;(grants.rotateGrant as jest.Mock).mockRejectedValue(
+      new ServiceUnavailableError('No pudimos renovar tu sesión.', 'SESSION_REFRESH_RETRY'),
+    )
+
+    await expect(refreshAccessToken('refresh-viejo')).rejects.toMatchObject({ statusCode: 503 })
+    expect(prismaMock.session.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('🔴 D13 · la que se eligió sola se anota en cuanto la tablet presenta su llave (la siguiente renovación)', async () => {
+    verificaComoTokenConSid('otro_venue')
+
+    await refreshAccessToken('refresh-de-otro')
+
+    expect(prismaMock.session.updateMany).toHaveBeenCalledWith({
+      where: { id: SESSION_ID, revokedAt: null },
+      data: { venuesConLlave: { push: 'otro_venue' } },
+    })
+  })
+
+  it('🔴 D13 · una retransmisión (respuesta perdida) que pide la sucursal también la anota antes de entregar', async () => {
+    ;(grants.rotateGrant as jest.Mock).mockResolvedValue({ sucesor: 'refresh-S', retransmision: true })
+
+    const r = await refreshAccessToken('refresh-viejo', 'otro_venue')
+
+    expect(r.refreshToken).toBe('refresh-S')
+    expect(prismaMock.session.updateMany).toHaveBeenCalledWith({
+      where: { id: SESSION_ID, revokedAt: null },
+      data: { venuesConLlave: { push: 'otro_venue' } },
+    })
+  })
+
+  it('renovar en la sucursal donde nació no escribe nada', async () => {
+    await refreshAccessToken('refresh-viejo')
+
+    expect(venueDelTokenEmitido()).toBe('venue_actual')
+    expect(prismaMock.session.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('si la sucursal ya estaba anotada, no la vuelve a escribir', async () => {
+    primeSesion({ venueId: 'venue_actual', venuesConLlave: ['otro_venue'] })
 
     await refreshAccessToken('refresh-viejo', 'otro_venue')
 
     expect(venueDelTokenEmitido()).toBe('otro_venue')
     expect(prismaMock.session.updateMany).not.toHaveBeenCalled()
-    expect(prismaMock.session.update).not.toHaveBeenCalled()
+  })
+
+  it('🔴 si la sacaron antes de anotar: el 401 de siempre, sin rotar ni entregar llaves', async () => {
+    prismaMock.session.updateMany.mockResolvedValue({ count: 0 })
+
+    const error = await refreshAccessToken('refresh-viejo', 'otro_venue').then(
+      () => null,
+      e => e,
+    )
+
+    expect(error).toMatchObject({ statusCode: 401, message: 'Tu sesión ya no es válida. Vuelve a iniciar sesión.' })
+    expect(grants.rotateGrant).not.toHaveBeenCalled()
   })
 })
 
@@ -230,5 +431,136 @@ describe('D19 · eco tardío: la respuesta de la renovación se perdió minutos 
     )
 
     expect(error).toMatchObject({ statusCode: 503, code: 'SESSION_REFRESH_RETRY' })
+  })
+})
+
+// hz:5e806e4b:D7 (B′): la renovación de una sesión cerrada dice si la cerró un relevo. Mismo 401 y mismo `message` que
+// hoy; sólo un `code` más, y sólo con `switch_user`. La fila ya está leída: cero consultas nuevas.
+describe('refresco: sesión cerrada por un relevo', () => {
+  const MENSAJE_DE_HOY = 'Tu sesión ya no es válida. Vuelve a iniciar sesión.'
+  const rechazo = () =>
+    refreshAccessToken('refresh-de-A').then(
+      () => null,
+      e => e,
+    )
+
+  it('🔴 cerrada por `switch_user`: 401, mismo mensaje y `code: SESSION_SWITCHED_USER`; no rota nada', async () => {
+    primeSesion({ authMethod: 'PIN', revokedAt: new Date(), revokedReason: 'switch_user' })
+
+    const error = await rechazo()
+
+    expect(error).toMatchObject({ statusCode: 401, message: MENSAJE_DE_HOY, code: 'SESSION_SWITCHED_USER' })
+    expect(grants.rotateGrant).not.toHaveBeenCalled()
+    expect(prismaMock.session.findUnique).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['device_removed_from_dashboard', 'logout', 'refresh_reuse_detected', 'password_changed', null])(
+    'hz:4e87da3e:D5 · cerrada por «%s»: el 401 de hoy con `code: SESSION_CLOSED`',
+    async motivo => {
+      primeSesion({ revokedAt: new Date(), revokedReason: motivo })
+
+      const error = await rechazo()
+
+      expect(error).toMatchObject({ statusCode: 401, message: MENSAJE_DE_HOY, code: 'SESSION_CLOSED' })
+    },
+  )
+
+  it('una sesión que ya no existe: el 401 de hoy con `code: SESSION_CLOSED`', async () => {
+    prismaMock.session.findUnique.mockResolvedValue(null)
+
+    const error = await rechazo()
+
+    expect(error).toMatchObject({ statusCode: 401, message: MENSAJE_DE_HOY, code: 'SESSION_CLOSED' })
+  })
+})
+
+// hz:5e806e4b:D7 · Codex código r1 #3 y r2 #3. El caso: la llave de la CAJERA A está por vencer → una consulta tardía de A
+// pide renovar y el SERVIDOR lee su sesión VIVA → en ese instante la CAJERA B teclea su PIN y el relevo cierra a A →
+// ⚠️ la rotación rechaza la llave de A («reutilizado»). Sin la marca, la tablet cerraba y tiraba la entrada de B.
+describe('refresco: el relevo cierra la sesión entre la lectura y la rotación', () => {
+  const MENSAJE_DE_HOY = 'Tu sesión ya no es válida. Vuelve a iniciar sesión.'
+  const rechazo = () =>
+    refreshAccessToken('refresh-de-A').then(
+      () => null,
+      e => e,
+    )
+
+  it('🔴 la rotación dice que la cerró un relevo: el 401 lleva `code: SESSION_SWITCHED_USER`, sin otra consulta', async () => {
+    primeSesion({ authMethod: 'PIN' })
+    ;(grants.rotateGrant as jest.Mock).mockResolvedValue({ reutilizado: true, motivoDelCierre: 'switch_user' })
+
+    const error = await rechazo()
+
+    expect(error).toMatchObject({ statusCode: 401, message: MENSAJE_DE_HOY, code: 'SESSION_SWITCHED_USER' })
+    expect(prismaMock.session.findUnique).toHaveBeenCalledTimes(1)
+  })
+
+  it('rechazo sin motivo (esta renovación la cerró, o una carrera perdida con la sesión viva): el 401 de hoy, SIN `code`', async () => {
+    primeSesion({ authMethod: 'PIN' })
+    ;(grants.rotateGrant as jest.Mock).mockResolvedValue({ reutilizado: true })
+
+    const error = await rechazo()
+
+    expect(error).toMatchObject({ statusCode: 401, message: MENSAJE_DE_HOY })
+    expect(error.code).toBeUndefined()
+  })
+
+  it('hz:4e87da3e:D5 · rechazo con la sesión cerrada por otro motivo (sacar el aparato): `code: SESSION_CLOSED`', async () => {
+    primeSesion({ authMethod: 'PIN' })
+    ;(grants.rotateGrant as jest.Mock).mockResolvedValue({ reutilizado: true, motivoDelCierre: 'device_removed_from_dashboard' })
+
+    const error = await rechazo()
+
+    expect(error).toMatchObject({ statusCode: 401, message: MENSAJE_DE_HOY, code: 'SESSION_CLOSED' })
+  })
+})
+
+// hz:4e87da3e:D2 (dirección F) · la renovación es uno de los «primeros usos» de la llave de B: si B está pendiente, se activa
+// (cierra a A) antes de rotar nada; si perdió (A ya estaba cerrada), el 401 de siempre con su código.
+describe('refresco: la primera renovación de una sesión de relevo pendiente la activa', () => {
+  afterEach(() => jest.restoreAllMocks())
+
+  it('🔴 B pendiente y A viva: se activa y la renovación sigue igual', async () => {
+    primeSesion({ authMethod: 'PIN', pendienteDeUso: true } as any)
+    const activar = jest.spyOn(sessionService, 'activarSiPendiente').mockResolvedValue({ viva: true, motivo: null })
+
+    await refreshAccessToken('refresh-viejo')
+
+    expect(activar).toHaveBeenCalledWith(SESSION_ID)
+    expect(activar.mock.invocationCallOrder[0]).toBeLessThan((grants.rotateGrant as jest.Mock).mock.invocationCallOrder[0])
+    expect(grants.rotateGrant).toHaveBeenCalled()
+  })
+
+  it('🔴 B pendiente y A ya cerrada: 401 «Tu sesión ya no es válida», sin rotar', async () => {
+    primeSesion({ authMethod: 'PIN', pendienteDeUso: true } as any)
+    jest.spyOn(sessionService, 'activarSiPendiente').mockResolvedValue({ viva: false, motivo: 'relevo_no_usado' })
+
+    await expect(refreshAccessToken('refresh-viejo')).rejects.toMatchObject({
+      statusCode: 401,
+      message: 'Tu sesión ya no es válida. Vuelve a iniciar sesión.',
+      code: 'SESSION_CLOSED',
+    })
+    expect(grants.rotateGrant).not.toHaveBeenCalled()
+  })
+
+  it('🔴 Codex código r1 #5 · si la activación tropieza (la base falla), la renovación NO contesta 401: el error sigue y no rota', async () => {
+    // La petición normal contesta 401 si no pudo comprobar la sesión (decisión de D10: un 503 mandaba Mesas a la cola sin red). La
+    // tablet renueva; aquí la activación vuelve a intentarse y, si la base sigue fallando, sale un 5xx: la tablet NO sale a «Iniciar
+    // sesión» y reintenta después.
+    primeSesion({ authMethod: 'PIN', pendienteDeUso: true } as any)
+    jest.spyOn(sessionService, 'activarSiPendiente').mockRejectedValue(new Error('Transaction already closed'))
+
+    const r = refreshAccessToken('refresh-viejo')
+    await expect(r).rejects.toThrow('Transaction already closed')
+    await expect(r).rejects.not.toMatchObject({ statusCode: 401 })
+    expect(grants.rotateGrant).not.toHaveBeenCalled()
+  })
+
+  it('una sesión que no está pendiente (todas las de hoy) no pasa por la activación', async () => {
+    const activar = jest.spyOn(sessionService, 'activarSiPendiente')
+
+    await refreshAccessToken('refresh-viejo')
+
+    expect(activar).not.toHaveBeenCalled()
   })
 })

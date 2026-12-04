@@ -29,6 +29,7 @@ import { getPerformance } from '../../services/upsell/upsellImpression.service'
 import { generateAiProposals, UpsellAiError } from '../../services/upsell/upsellAi.service'
 import { logAction } from '../../services/dashboard/activity-log.service'
 import { parseDbDateRange } from '../../utils/datetime'
+import { HORA_DE_CORTE, pideDiaDeNegocio } from '../../utils/diaDeNegocio'
 import prisma from '../../utils/prismaClient'
 
 /** Un error de negocio del servicio se responde 400 con su mensaje en español. */
@@ -194,7 +195,8 @@ export async function getUpsellPerformance(req: Request, res: Response) {
     // pelado: prod no fija TZ y Node corre en UTC, así que un rango se desfasaría
     // un día entero (incidente real, ver .claude/rules/critical-warnings.md).
     const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
-    const range = parseDbDateRange(from, to, venue?.timezone ?? undefined, 30)
+    // Marca de versión (hz:117e7d39:D6): sólo el panel nuevo pide días de 4:00 a 4:00; un panel viejo sigue con calendario.
+    const range = parseDbDateRange(from, to, venue?.timezone ?? undefined, 30, pideDiaDeNegocio(req.query) ? HORA_DE_CORTE : undefined)
 
     const performance = await getPerformance(venueId, range.from, range.to)
     return res.json({ success: true, data: performance })

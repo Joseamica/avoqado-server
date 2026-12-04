@@ -3,7 +3,8 @@ import { etiquetaDeCuenta } from '../../utils/etiquetaDeCuenta'
 import { z } from 'zod'
 import { OrderStatus, OrderType, TransactionStatus } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
-import { venueStartOfDay, venueEndOfDay } from '@/utils/datetime'
+import { parseDbDateRange } from '@/utils/datetime'
+import { HORA_DE_CORTE } from '@/utils/diaDeNegocio'
 import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
 import { getRecentIntents } from '@/services/mobile/sync.mobile.service'
@@ -14,6 +15,7 @@ import { hasPermission } from '@/services/access/access.service'
 // cobro, para que el MCP no pueda contradecir al saldo persistido.
 import { summarizeRefunds } from '@/services/shared/orderBalance'
 import { openOrdersWhere } from '@/services/dashboard/openOrders.service'
+import { FUERA_LA_CUENTA_UNIDA } from '@/services/shared/cuentaUnida'
 import AppError from '@/errors/AppError'
 import { revisarCortesiaPendiente } from '@/services/mobile/cortesia-pendiente.mobile.service'
 import {
@@ -44,6 +46,27 @@ const ORDER_TYPE_MAP: Record<string, OrderType> = {
   pickup: OrderType.PICKUP,
   manual_entry: OrderType.MANUAL_ENTRY,
 }
+
+// WHY: order tools expose money (totals, line items, per-payment amounts). The dashboard
+// gates order reads with orders:read; the MCP was only venue-scoped, so any in-scope role
+// (KITCHEN/HOST/VIEWER) could read revenue the dashboard 403s. Mirror daily_sales:
+//   - single venue  → hard-deny if the role lacks orders:read (venueFilter still validates scope);
+//   - all venues     → restrict to the venues where the caller actually holds orders:read,
+//     so a low-role staffer can't reconstruct org-wide revenue via search_orders/list.
+// Exportado para que `voided_items` (voidedItems.ts) use EXACTAMENTE la misma regla de alcance.
+export const orderReadableVenuesFor =
+  (guard: ReturnType<typeof createGuard>, scope: McpScope) =>
+  (venueId?: string): string[] => {
+    if (venueId) {
+      guard.venueFilter(venueId) // validates scope first (throws with the precise scope message)
+      guard.requirePermission('orders:read', venueId)
+      return [venueId]
+    }
+    return scope.allowedVenueIds.filter(v => {
+      const access = scope.perVenueAccess.get(v)
+      return !!access && hasPermission(access, 'orders:read')
+    })
+  }
 
 export function registerOrderTools(server: McpServer, scope: McpScope) {
   const guard = createGuard(scope)
@@ -139,23 +162,7 @@ export function registerOrderTools(server: McpServer, scope: McpScope) {
     },
   )
 
-  // WHY: order tools expose money (totals, line items, per-payment amounts). The dashboard
-  // gates order reads with orders:read; the MCP was only venue-scoped, so any in-scope role
-  // (KITCHEN/HOST/VIEWER) could read revenue the dashboard 403s. Mirror daily_sales:
-  //   - single venue  → hard-deny if the role lacks orders:read (venueFilter still validates scope);
-  //   - all venues     → restrict to the venues where the caller actually holds orders:read,
-  //     so a low-role staffer can't reconstruct org-wide revenue via search_orders/list.
-  const orderReadableVenues = (venueId?: string): string[] => {
-    if (venueId) {
-      guard.venueFilter(venueId) // validates scope first (throws with the precise scope message)
-      guard.requirePermission('orders:read', venueId)
-      return [venueId]
-    }
-    return scope.allowedVenueIds.filter(v => {
-      const access = scope.perVenueAccess.get(v)
-      return !!access && hasPermission(access, 'orders:read')
-    })
-  }
+  const orderReadableVenues = orderReadableVenuesFor(guard, scope) // scope + orders:read gate (see above)
 
   server.tool(
     'recent_orders',
@@ -165,7 +172,8 @@ export function registerOrderTools(server: McpServer, scope: McpScope) {
       limit: z.number().int().min(1).max(50).default(15).describe('Max orders to return'),
     },
     async ({ venueId, limit }) => {
-      const where = { venueId: { in: orderReadableVenues(venueId) } } // scope + orders:read gate (see helper)
+      // scope + orders:read gate (see helper); sin la cuenta unida a otra, como el listado del panel (hz:e9a77248:D5)
+      const where = { venueId: { in: orderReadableVenues(venueId) }, ...FUERA_LA_CUENTA_UNIDA }
       const orders = await prisma.order.findMany({
         where,
         select: {
@@ -461,10 +469,12 @@ export function registerOrderTools(server: McpServer, scope: McpScope) {
         const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
         tz = venue?.timezone || tz
       }
-      const start = venueStartOfDay(tz, fromDate ? new Date(`${fromDate}T12:00:00`) : new Date(Date.now() - 7 * 24 * 60 * 60 * 1000))
-      const end = venueEndOfDay(tz, toDate ? new Date(`${toDate}T12:00:00`) : undefined)
+      // Días de NEGOCIO (hz:117e7d39:D6): de las 4:00 a. m. a 3:59:59.999 a. m. del día siguiente; la orden de la 1:30 a. m. es del anterior.
+      const { from: start, to: end } = parseDbDateRange(fromDate, toDate, tz, 7, HORA_DE_CORTE)
       const where = {
         ...base,
+        // hz:e9a77248:D5: una cuenta unida a otra no es una cancelación — fuera del conteo y de la lista, como en el panel.
+        ...FUERA_LA_CUENTA_UNIDA,
         createdAt: { gte: start, lte: end },
         ...(status && status !== 'all' ? { status: ORDER_STATUS_MAP[status] } : {}),
         ...(type && type !== 'all' ? { type: ORDER_TYPE_MAP[type] } : {}),

@@ -1,0 +1,117 @@
+{
+  "pagina": "android/mesas/colores-de-mesa-por-tiempo",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "206171996720ea1896831bedd99d24df6ab8f1f5",
+  "version": "2.25.68",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/domain/ColoresPorTiempo.kt",
+      "linea": 23,
+      "cita": "minutos >= ajuste.redMinutes -> NivelDeEspera.ROJO"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/domain/ColoresPorTiempo.kt",
+      "linea": 24,
+      "cita": "minutos >= ajuste.orangeMinutes -> NivelDeEspera.NARANJA"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/domain/ColoresPorTiempo.kt",
+      "linea": 14,
+      "cita": "cuentaMasVieja(table: DiningTable)"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/FloorPlanView.kt",
+      "linea": 296,
+      "cita": "nivelDeEspera(table, ajuste, nowMs)"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt",
+      "linea": 793,
+      "cita": "nivelDeEspera(table, ajuste, nowMs)"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/ColumnaSinMesa.kt",
+      "linea": 167,
+      "cita": "nivelDeEspera(table, ajuste, nowMs)"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/FloorPlanView.kt",
+      "linea": 482,
+      "cita": "\"Sin acomodar\""
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/data/TableModels.kt",
+      "linea": 220,
+      "cita": "orangeMinutes: Int = 45, val redMinutes: Int = 90"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt",
+      "linea": 354,
+      "cita": "Configuración › Mesas y plano"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/data/TableModels.kt",
+      "linea": 220,
+      "cita": "orangeMinutes"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/domain/ColoresPorTiempo.kt",
+      "linea": 20,
+      "cita": "!ajuste.enabled"
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/data/TableServiceRepository.kt",
+      "linea": 400,
+      "cita": "response.settings?.tableTimeColors"
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "tables:read",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/PermissionLabels.kt",
+      "linea": 104
+    }
+  ],
+  "plan": [
+    {
+      "featureCode": "TABLE_SERVICE",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt",
+      "linea": 167
+    }
+  ],
+  "sinInternet": [
+    {
+      "afirmacion": "El ajuste de colores se guarda en el aparato por sucursal y se vuelve a leer sin red",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/data/local/SecureStorage.kt",
+      "linea": 323
+    },
+    {
+      "afirmacion": "Sin la hora del servidor, la mesa cuenta desde la hora local de su apertura",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/domain/ColoresPorTiempo.kt",
+      "linea": 11
+    }
+  ],
+  "rutas": [],
+  "aparato": {
+    "estado": "NO PROBADO EN APARATO",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "codex": {
+    "lote": 1,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

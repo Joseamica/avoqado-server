@@ -1,14 +1,21 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import type { Prisma } from '@prisma/client'
 import { z } from 'zod'
-import { DateTime } from 'luxon'
 import prisma from '@/utils/prismaClient'
-import { venueStartOfDay, venueEndOfDay } from '@/utils/datetime'
+import { venueStartOfDay, venueEndOfDay, parseDbDateRange } from '@/utils/datetime'
+import {
+  DIA_DE_NEGOCIO_EN_LA_SALIDA,
+  HORA_DE_CORTE,
+  diaDeNegocioDe,
+  finDelDiaDeNegocio,
+  hoyDeNegocio,
+  inicioDelDiaDeNegocio,
+} from '@/utils/diaDeNegocio'
 import { zonaDelCalculo } from '@/utils/sanitizeTimezone'
 import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
 import { text } from '../respond'
-import { getVenueChartData } from '../chartData'
+import { getVenueCategoryMix, getVenueChartData } from '../chartData'
 import { dondeHoraRealEntre } from '@/services/shared/horaRealDelAparato'
 import {
   aggregateGiftCardLoads,
@@ -19,6 +26,14 @@ import {
 } from '@/services/legacy/mergedPayments.service'
 import { WHERE_CUENTA_DE_TARJETAS_PAGADA, WHERE_ORDEN_DE_TARJETAS, WHERE_ORDEN_SIN_TARJETAS } from '@/services/giftCards/giftCardMarks'
 import { planGateMessage } from '../planGate'
+import {
+  areaDeLaCategoria,
+  areasParaReporte,
+  etiquetaDeSinCategoria,
+  totalesPorArea,
+  type TotalDeArea,
+} from '@/services/menus/areaDeReportes'
+import { SIN_CATEGORIA_DEL_MIX } from '@/services/dashboard/generalStats.dashboard.service'
 import {
   computeSettlementProjection,
   getSalesSummary,
@@ -137,6 +152,8 @@ export interface CategoryMixRow {
   revenue: number
   quantity: number
   percentage: number
+  /** Área de reportes de la categoría (hz:5fad4f26:D1). Sólo viene si el negocio usa áreas; `null` = sin área. */
+  reportArea?: string | null
 }
 
 /** Top categories by revenue (desc), rounded. The service already sorts; we re-sort defensively. */
@@ -144,7 +161,44 @@ export function rankCategories(rows: CategoryMixRow[], limit = 20): CategoryMixR
   return [...rows]
     .sort((a, b) => b.revenue - a.revenue)
     .slice(0, limit)
-    .map(c => ({ category: c.category, revenue: round2(c.revenue), quantity: c.quantity, percentage: round2(c.percentage) }))
+    .map(c => ({
+      category: c.category,
+      revenue: round2(c.revenue),
+      quantity: c.quantity,
+      percentage: round2(c.percentage),
+      ...(c.reportArea !== undefined ? { reportArea: c.reportArea } : {}),
+    }))
+}
+
+/** Un renglón del mix con el DATO de su categoría: `null` = ventas sin categoría. */
+export type FilaDelMix = Omit<CategoryMixRow, 'category' | 'reportArea'> & { category: string | null }
+
+/**
+ * El mix con el área de reportes de cada categoría y el total por área (hz:5fad4f26:D1). Los totales por área salen de TODAS
+ * las categorías, no sólo de las `limit` listadas.
+ *
+ * El área se liga por el DATO de la categoría y la etiqueta «Sin categoría» se pone al final: las ventas sin categoría nunca
+ * reciben área, y una categoría real que se llame así conserva la suya. Si las dos salen en el mix, las ventas sin categoría se
+ * enseñan como «Ventas sin categoría», para que no haya dos renglones iguales. Sin áreas (mapa vacío) no agrega ningún campo.
+ */
+export function mixConAreas(
+  rows: FilaDelMix[],
+  areas: ReadonlyMap<string, string>,
+  limit = 20,
+): { categories: CategoryMixRow[]; reportAreas?: TotalDeArea[] } {
+  const sinCategoria = etiquetaDeSinCategoria(
+    SIN_CATEGORIA_DEL_MIX,
+    rows.map(r => r.category),
+  )
+  const conEtiqueta = (r: FilaDelMix): CategoryMixRow => ({ ...r, category: r.category ?? sinCategoria })
+  if (areas.size === 0) return { categories: rankCategories(rows.map(conEtiqueta), limit) }
+  return {
+    categories: rankCategories(
+      rows.map(r => ({ ...conEtiqueta(r), reportArea: areaDeLaCategoria(areas, r.category) })),
+      limit,
+    ),
+    reportAreas: totalesPorArea(rows, areas).map(a => ({ ...a, revenue: round2(a.revenue), percentage: round2(a.percentage) })),
+  }
 }
 
 export interface AnalyticsPaymentRow {
@@ -245,7 +299,8 @@ export function summarizeTipsByDay(payments: TipPaymentRow[], timezone: string):
   for (const p of payments) {
     const tipSum = p.tips.reduce((s, t) => s + Number(t.amount), 0)
     if (tipSum <= 0) continue
-    const date = DateTime.fromISO(p.createdAt, { zone: 'utc' }).setZone(timezone).toISODate() ?? 'unknown'
+    // El día de NEGOCIO (hz:117e7d39:D6): la propina de la 1:30 a. m. es del día anterior, como en `staff_tips` y el panel.
+    const date = diaDeNegocioDe(new Date(p.createdAt), timezone)
     const existing = map.get(date) || { tips: 0, count: 0 }
     existing.tips += tipSum
     existing.count += 1
@@ -406,12 +461,12 @@ export function registerSalesTools(server: McpServer, scope: McpScope) {
           contextChanged: true,
           error: 'Cambió el conjunto de sucursales. Vuelve a consultar; no se calculó un total parcial.',
         })
+      // Día de NEGOCIO (hz:117e7d39:D6), de las 4:00 a. m. a 1 ms antes de las 4:00 del día siguiente, en la zona de CADA sucursal: sin
+      // fecha, el de hoy (a la 1:30 a. m. todavía es ayer).
       const windows = venueRows.map(v => {
         const timezone = v.timezone || 'America/Mexico_City'
-        const ref = date ? new Date(`${date}T12:00:00`) : undefined
-        const start = venueStartOfDay(timezone, ref)
-        const end = venueEndOfDay(timezone, ref)
-        return { venueId: v.id, timezone, start, end }
+        const dia = date ?? hoyDeNegocio(timezone)
+        return { venueId: v.id, timezone, start: inicioDelDiaDeNegocio(dia, timezone), end: finDelDiaDeNegocio(dia, timezone) }
       })
       // D93 («B», como Square): un cobro hecho sin internet cuenta en el día de su hora REAL (la del aparato), no en el de su llegada,
       // igual que el resumen de ventas. `dondeHoraRealEntre` envuelve en AND; los usos de abajo también (nunca se pisan las llaves).
@@ -496,6 +551,7 @@ export function registerSalesTools(server: McpServer, scope: McpScope) {
           }
       return text({
         window,
+        diaDeNegocio: DIA_DE_NEGOCIO_EN_LA_SALIDA,
         venuesInScope: readable.length,
         coverage: {
           organizationId: scope.activeOrg,
@@ -570,7 +626,7 @@ export function registerSalesTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'category_mix',
-    'Sales mix by menu category in a venue you can access, over a date range (default last 7 days): revenue, units, and % of revenue per category, ranked by revenue. Answers "¿qué categorías venden más?". Pass venueId; optionally fromDate/toDate (YYYY-MM-DD) and a limit.',
+    'Sales mix by menu category in a venue you can access, over a date range (default last 7 days): revenue, units, and % of revenue per category, ranked by revenue. Answers "¿qué categorías venden más?". When the venue uses reporting areas (an optional label on a category that groups several categories into one total, e.g. "Panadería"), each category also returns its `reportArea` (null = no area) and `reportAreas` returns the total per area over ALL categories of the period (revenue, units, % of revenue, number of categories; the last entry with reportArea null is the categories without an area) — it answers "¿cuánto vendió Panadería?". Pass venueId; optionally fromDate/toDate (YYYY-MM-DD) and a limit.',
     {
       venueId: z.string().describe('Venue to analyze (must be in your scope)'),
       fromDate: z.string().optional().describe('Start date YYYY-MM-DD (default: 7 days ago)'),
@@ -582,9 +638,20 @@ export function registerSalesTools(server: McpServer, scope: McpScope) {
       guard.requirePermission('analytics:read', venueId) // read gate — mirror the dashboard's advanced-reports permission
       const gate = await planGateMessage(venueId, 'ADVANCED_REPORTS', 'Los reportes avanzados') // PRO tier
       if (gate) return text({ ok: false, planRequired: true, error: gate })
-      const rows = (await getVenueChartData(venueId, 'category-mix', { fromDate, toDate })) as CategoryMixRow[]
-      const categories = rankCategories(rows, limit ?? 20)
-      return text({ venueId, count: categories.length, categories })
+      // Las áreas son un añadido: si su lectura falla, el mix sale como siempre (sin áreas) en vez de perder la respuesta.
+      const areas = await areasParaReporte(venueId, 'category_mix')
+      // Un negocio sin áreas recibe lo de siempre, del mismo query de la gráfica. Con áreas el mix se pide con el DATO de la
+      // categoría, para ligar cada renglón con la suya (las ventas sin categoría, con ninguna).
+      if (!areas || areas.size === 0) {
+        const top = rankCategories(
+          (await getVenueChartData(venueId, 'category-mix', { fromDate, toDate })) as CategoryMixRow[],
+          limit ?? 20,
+        )
+        return text({ venueId, count: top.length, categories: top })
+      }
+      const rows = await getVenueCategoryMix(venueId, { fromDate, toDate })
+      const { categories, reportAreas } = mixConAreas(rows, areas, limit ?? 20)
+      return text({ venueId, count: categories.length, categories, ...(reportAreas ? { reportAreas } : {}) })
     },
   )
 
@@ -602,12 +669,10 @@ export function registerSalesTools(server: McpServer, scope: McpScope) {
       const gate = await planGateMessage(venueId, 'ADVANCED_REPORTS', 'Los reportes avanzados') // PRO tier
       if (gate) return text({ ok: false, planRequired: true, error: gate })
 
-      // Venue-local day boundaries in real UTC — fromDate→start, toDate→END of day (inclusive).
+      // Venue-local BUSINESS-day boundaries in real UTC (hz:117e7d39:D6) — fromDate→its 4:00 a. m., toDate→1 ms before 4:00 a. m. of the
+      // next day (inclusive).
       const tz = (await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } }))?.timezone || 'America/Mexico_City'
-      const from = fromDate
-        ? venueStartOfDay(tz, new Date(`${fromDate}T12:00:00`))
-        : venueStartOfDay(tz, new Date(Date.now() - 7 * 24 * 60 * 60 * 1000))
-      const to = toDate ? venueEndOfDay(tz, new Date(`${toDate}T12:00:00`)) : venueEndOfDay(tz)
+      const { from, to } = parseDbDateRange(fromDate, toDate, tz, 7, HORA_DE_CORTE)
 
       // Two passes with DIFFERENT filters, one per figure — WHY each flag is set this way:
       // - grossCollected: includeRefunds=true (subtract refund negatives) + includeCancelled
@@ -722,12 +787,11 @@ export function registerSalesTools(server: McpServer, scope: McpScope) {
       const gate = await planGateMessage(venueId, 'ADVANCED_REPORTS', 'Las propinas por empleado') // PRO tier — same family as staff_ranking/tips_over_time
       if (gate) return text({ ok: false, planRequired: true, error: gate })
       const tz = (await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } }))?.timezone || 'America/Mexico_City'
-      // Explicit dates: venue-local day boundaries (noon anchor — same construction as
-      // getVenueChartData). Omitted dates: rolling last-7-days instants, mirroring
-      // tips_over_time's parseDateRange fall-through — so `total == tips_over_time`
+      // Explicit dates: venue-local BUSINESS-day boundaries (hz:117e7d39:D6), the same construction as getVenueChartData. Omitted
+      // dates: rolling last-7-days instants, mirroring tips_over_time's parseDateRange fall-through — so `total == tips_over_time`
       // holds with AND without dates.
-      const from = fromDate ? venueStartOfDay(tz, new Date(`${fromDate}T12:00:00`)) : new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)
-      const to = toDate ? venueEndOfDay(tz, new Date(`${toDate}T12:00:00`)) : new Date()
+      const from = fromDate ? inicioDelDiaDeNegocio(fromDate, tz) : new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)
+      const to = toDate ? finDelDiaDeNegocio(toDate, tz) : new Date()
       // Same payment universe as tips_over_time (COMPLETED, no refunds, no cancelled orders,
       // MindForm legacy QR included) so both tools cuadran to the cent.
       // Summed per cashier in Postgres — never one row per payment (2026-09-01 incident).
@@ -885,8 +949,9 @@ export function registerSalesTools(server: McpServer, scope: McpScope) {
 
       const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
       const tz = zonaDelCalculo(venue?.timezone) // Codex D13 r3 #8, r4: «GMT-6» o «GMT» guardados no tumban el rango ni los periodos
-      const start = venueStartOfDay(tz, fromDate ? new Date(`${fromDate}T12:00:00`) : new Date(Date.now() - 7 * 24 * 60 * 60 * 1000))
-      const end = venueEndOfDay(tz, toDate ? new Date(`${toDate}T12:00:00`) : undefined)
+      // Días de NEGOCIO (hz:117e7d39:D6): la ventana va de las 4:00 a. m. a las 3:59:59.999 a. m. y los periodos se cortan igual
+      // (`diaDeNegocio` abajo): nunca una ventana de 4:00 con barras de medianoche.
+      const { from: start, to: end } = parseDbDateRange(fromDate, toDate, tz, 7, HORA_DE_CORTE)
       const range = { startDate: start.toISOString(), endDate: end.toISOString() }
 
       if (mode === 'detailed') {
@@ -911,7 +976,16 @@ export function registerSalesTools(server: McpServer, scope: McpScope) {
           delete copy.zona
           return copy
         })
-        return text({ venueId, mode: 'detailed', window: range, timezone: tz, total, returned: rows.length, rows })
+        return text({
+          venueId,
+          mode: 'detailed',
+          window: range,
+          timezone: tz,
+          diaDeNegocio: DIA_DE_NEGOCIO_EN_LA_SALIDA,
+          total,
+          returned: rows.length,
+          rows,
+        })
       }
 
       const requested = (sections ?? 'totals,paymentMethods')
@@ -933,6 +1007,7 @@ export function registerSalesTools(server: McpServer, scope: McpScope) {
         cardType,
         merchantAccountId,
         includeMerchantBreakdown: true,
+        diaDeNegocio: true,
       })
       // D13.2: hours over a long range can be thousands of rows; never cut them silently, say so (same cap as the dashboard PDF),
       // before labelling every period (Codex r3 #6).
@@ -949,6 +1024,7 @@ export function registerSalesTools(server: McpServer, scope: McpScope) {
         mode: 'summary',
         window: range,
         timezone: tz,
+        diaDeNegocio: DIA_DE_NEGOCIO_EN_LA_SALIDA,
         sections: requested,
         ...avisoPuenteQr(report.legacyUnavailable),
         rows,

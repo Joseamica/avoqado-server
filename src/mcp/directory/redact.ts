@@ -25,7 +25,22 @@ const REDACTED_KEYS = new Set([
   'internationalityShadow',
   'providerReference',
   'webhookSecret',
+  // hz:5fad4f26:D1 (1-dic): el área de reportes es nueva en el MCP manual. No es un dato sensible: se retira para que las
+  // herramientas certificadas (category_mix, menu_categories, create_category) respondan EXACTAMENTE lo que se revisó. Entra
+  // al certificado cuando pase su revisión; ese día se quitan estas dos llaves.
+  'reportArea',
+  'reportAreas',
 ])
+
+/**
+ * Llaves de PRIMER nivel que una herramienta del directorio no publica aunque el MCP manual sí las devuelva: lo que nace después de la
+ * revisión del certificado vive sólo en el MCP libre (una tool ya revisada no cambia lo que revisaron). Por herramienta, nunca en
+ * `REDACTED_KEYS`: esa lista es global y se llevaría la misma llave de otras herramientas.
+ */
+const OMITTED_OUTPUT: Record<string, readonly string[]> = {
+  // Tarjeta de sellos fase 1: la tarjeta completa nace sólo en el MCP libre.
+  loyalty_status: ['stamps'],
+}
 
 const UPSELL = / ?El dueño puede subir de plan en el dashboard \(Configuración → Plan\)\./g
 
@@ -42,12 +57,18 @@ function scrub(value: unknown): unknown {
 
 type ToolResult = { content?: Array<{ type?: string; text?: string }>; [k: string]: unknown }
 
-export function redactDirectoryResult<T extends ToolResult>(result: T): T {
+/** `tool` = el nombre de la herramienta que contestó (para quitar sus llaves de `OMITTED_OUTPUT`). */
+export function redactDirectoryResult<T extends ToolResult>(result: T, tool?: string): T {
   if (!result?.content) return result
+  const omitidas = (tool && OMITTED_OUTPUT[tool]) || []
   const content = result.content.map(item => {
     if (item.type !== 'text' || typeof item.text !== 'string') return item
     try {
-      return { ...item, text: JSON.stringify(scrub(JSON.parse(item.text)), null, 2) }
+      const limpio = scrub(JSON.parse(item.text)) as unknown
+      if (omitidas.length && limpio && typeof limpio === 'object' && !Array.isArray(limpio)) {
+        for (const llave of omitidas) delete (limpio as Record<string, unknown>)[llave]
+      }
+      return { ...item, text: JSON.stringify(limpio, null, 2) }
     } catch {
       return { ...item, text: item.text.replace(UPSELL, '') }
     }

@@ -11,7 +11,7 @@ import { paymentInvoice } from './capabilities/paymentInvoice'
 import { planStatus } from './capabilities/planStatus'
 import { reservationsToday } from './capabilities/reservationsToday'
 import { salesToday } from './capabilities/salesToday'
-import { supportDataNoPermission, supportDataRefusal, type DataRefusalKey } from './texts'
+import { supportDataNoPermission, supportPlanRefusal, type DataRefusalKey } from './texts'
 
 /** El catálogo de la B: qué datos existen y, para una persona en una sucursal, si cada uno se puede leer. Sin efectos al importarse. */
 
@@ -159,6 +159,6 @@ export function checkCapabilityAccess(def: AnyDataCapability, access: HelpAccess
     (!def.roles || def.roles.includes(access.role))
   if (!permitted) return { result: 'NO_PERMISSION', text: supportDataNoPermission(def.object) }
   if (def.gate && !(def.gate.featureCode && access.features[def.gate.featureCode]?.included))
-    return { result: 'PLAN_REQUIRED', text: supportDataRefusal(def.gate.refusal) }
+    return { result: 'PLAN_REQUIRED', text: supportPlanRefusal(def.gate.refusal, access.planMinimoPorFuncion?.[def.gate.featureCode ?? '']) }
   return null
 }

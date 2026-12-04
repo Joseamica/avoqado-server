@@ -3,7 +3,12 @@ import { Prisma } from '@prisma/client'
 import { prismaMock } from '@tests/__helpers__/setup'
 
 jest.mock('@/services/shared/loyaltyOnPaidOrder', () => ({ awardLoyaltyForPaidOrder: jest.fn() }))
-jest.mock('@/services/wallet/stampLedger.service', () => ({ getStampCardStatus: jest.fn(), reverseStampForOrder: jest.fn() }))
+jest.mock('@/services/wallet/stampLedger.service', () => ({
+  getStampCardStatus: jest.fn(),
+  reverseStampForOrder: jest.fn(),
+  // Sin regla de «qué da sello»: toda venta califica.
+  ventaCalificaParaSello: async () => true,
+}))
 jest.mock('@/services/access/basePlan.service', () => ({ venueHasFeatureAccess: jest.fn() }))
 
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'

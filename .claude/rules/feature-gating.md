@@ -1,9 +1,12 @@
-# Feature Gating - Preguntas Obligatorias Antes de Implementar
+# Feature Gating - qué se le pregunta al founder y qué decides tú
 
-Cuando el usuario pida "agregar un nuevo feature", "nuevo módulo", "nueva funcionalidad premium" o similar, **SIEMPRE hacer estas preguntas
-ANTES de escribir código o plan**:
+Cuando el usuario pida "agregar un nuevo feature", "nuevo módulo", "nueva funcionalidad premium" o similar, **antes de escribir
+código o plan** resuelve estas seis. **Al founder sólo le preguntas la 1 (en qué plan va) y la 6 (cómo se prende)**, como dice
+`AGENTS.md` de la raíz del workspace («Antes de construir o cambiar una función»). **Las demás (2 a 5) las decides tú** con estas
+reglas y lo dices en el reporte: lo apagado se ve y se explica (teaser visible), y el rol y el permiso salen de
+`permissions-policy.md`.
 
-## Preguntas obligatorias
+## Las seis decisiones
 
 1. **¿Es de paga o gratis?**
 
