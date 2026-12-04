@@ -1,9 +1,9 @@
 /**
  * Huella en lugar del PIN (hz:45c542ef:D1), Task 3 (Codex plan-c-r3 #15): un rechazo por la huella (quitada o con otra revisión)
  * con el PIN CORRECTO de esa persona no gasta intento. Los limitadores de las rutas del PIN lo devuelven cuando el controlador
- * marca `res.locals.pinAcerto`. Un PIN de otra persona o inventado SÍ gasta, como hoy. Lo que salió bien: el checador y la
- * autorización de gerente lo devuelven (Codex código r1 #10: registrar a un equipo con autorización de gerente agotaba la cubeta
- * de las autorizaciones, también la de las apps viejas); el relevo lo sigue contando.
+ * marca `res.locals.pinAcerto`. Un PIN de otra persona o inventado SÍ gasta, como hoy. Lo que salió bien: el checador lo
+ * devuelve; la autorización de gerente, SÓLO la de registrar huellas (`teams:update`: registrar a un equipo pide una por
+ * persona). Las demás autorizaciones, el relevo y «no se presentó tarjeta» lo siguen contando (revisión final de la rama #1).
  */
 import express, { type NextFunction, type Request, type Response } from 'express'
 import request from 'supertest'
@@ -47,7 +47,8 @@ const veces = async (a: express.Express, n: number, caso: Caso, sid?: string) =>
 const LIMITADORES = [
   ['checador (pinLoginRateLimiter)', 'pinLoginRateLimiter', true],
   ['cambiar de usuario y destapar el candado (pinSwitchUserRateLimiter)', 'pinSwitchUserRateLimiter', false],
-  ['autorización de gerente (pinOverrideRateLimiter)', 'pinOverrideRateLimiter', true],
+  // Sin cuerpo (`permission` no es `teams:update`): la autorización que sale bien SIGUE contando, como en develop.
+  ['autorización de gerente (pinOverrideRateLimiter)', 'pinOverrideRateLimiter', false],
 ] as const
 
 describe.each(LIMITADORES)('%s', (_nombre, llave, devuelveLoQueSaleBien) => {
@@ -81,7 +82,7 @@ describe.each(LIMITADORES)('%s', (_nombre, llave, devuelveLoQueSaleBien) => {
 
   it(
     devuelveLoQueSaleBien
-      ? 'lo que sale bien no gasta (el checador desde na526456; la autorización de gerente desde Codex código r1 #10)'
+      ? 'lo que sale bien no gasta (el checador desde na526456)'
       : 'lo que sale bien SIGUE contando, como hoy: el 11.º en producción es 429',
     async () => {
       const a = montar()
@@ -104,11 +105,12 @@ describe('el rechazo con el PIN correcto sólo se devuelve en SU ventana y una v
 })
 
 /**
- * Codex código r1 #10: las autorizaciones de gerente que salen bien no gastan la cubeta (como el checador desde na526456). La
- * comparte, con las MISMAS instancias, la declaración «no se presentó tarjeta» con `supervisorPin` de la TPV y del POS
- * (`noInstrumentPinRateLimiter`): ahí también sólo gasta el PIN equivocado.
+ * Revisión final de la rama #1 (acota Codex código r1 #10): de las autorizaciones de gerente que salen bien, sólo la de registrar
+ * huellas (`permission: 'teams:update'`) devuelve su intento: registrar a un equipo pide una por persona. Las demás, y la
+ * declaración «no se presentó tarjeta» con `supervisorPin` (TPV y POS, `noInstrumentPinRateLimiter`, la MISMA cubeta), cuentan lo
+ * que sale bien como siempre. Un PIN equivocado gasta en todas.
  */
-describe('🔴 autorizaciones de gerente: sólo los PIN equivocados gastan (y la cubeta es una con «no se presentó tarjeta»)', () => {
+describe('🔴 autorizaciones de gerente: lo que sale bien sólo se devuelve en la de registrar huellas (y la cubeta es una con «no se presentó tarjeta»)', () => {
   function appCompartida() {
     const m = cargarEnProduccion()
     const a = express()
@@ -119,14 +121,15 @@ describe('🔴 autorizaciones de gerente: sólo los PIN equivocados gastan (y la
     a.post('/venues/:venueId/no-instrument', ...m.noInstrumentPinRateLimiter, contestar)
     return a
   }
-  const override = (a: express.Express, caso: 'bien' | 'malo') => request(a).post('/venues/v1/override').set('x-caso', caso).send({})
+  const override = (a: express.Express, caso: 'bien' | 'malo', permission = 'teams:update') =>
+    request(a).post('/venues/v1/override').set('x-caso', caso).send({ pin: '1234', permission })
   const declarar = (a: express.Express, caso: 'bien' | 'malo', conPin = true) =>
     request(a)
       .post('/venues/v1/no-instrument')
       .set('x-caso', caso)
       .send(conPin ? { supervisorPin: '1234' } : {})
 
-  it('15 autorizaciones correctas seguidas no llegan al 429; 11 PIN malos sí', async () => {
+  it('15 autorizaciones correctas de teams:update no llegan al 429; 11 PIN malos sí', async () => {
     const a = appCompartida()
     for (let i = 0; i < 15; i++) expect((await override(a, 'bien')).status).toBe(201)
     for (let i = 0; i < 10; i++) expect((await override(a, 'malo')).status).toBe(403)
@@ -138,15 +141,19 @@ describe('🔴 autorizaciones de gerente: sólo los PIN equivocados gastan (y la
     })
   })
 
-  it('«no se presentó tarjeta» con supervisorPin: lo correcto no gasta, lo equivocado sí, y en la MISMA cubeta que la autorización', async () => {
+  it('🔴 11 autorizaciones correctas de OTRO permiso: la 11.ª es 429 (como en develop)', async () => {
     const a = appCompartida()
-    for (let i = 0; i < 15; i++) expect((await declarar(a, 'bien')).status).toBe(201)
-    for (let i = 0; i < 15; i++) expect((await override(a, 'bien')).status).toBe(201)
+    for (let i = 0; i < 10; i++) expect((await override(a, 'bien', 'orders:comp')).status).toBe(201)
+    expect((await override(a, 'bien', 'orders:comp')).status).toBe(429)
+  })
+
+  it('🔴 «no se presentó tarjeta» con supervisorPin cuenta lo que sale bien, en la MISMA cubeta que la autorización', async () => {
+    const a = appCompartida()
     // Sin PIN no toca la cubeta, salga como salga.
     for (let i = 0; i < 15; i++) expect((await declarar(a, 'malo', false)).status).toBe(403)
-    // 5 equivocados por un lado + 5 por el otro llenan la cubeta compartida (10 por IP en producción).
-    for (let i = 0; i < 5; i++) expect((await declarar(a, 'malo')).status).toBe(403)
-    for (let i = 0; i < 5; i++) expect((await override(a, 'malo')).status).toBe(403)
+    // 5 declaraciones correctas + 5 autorizaciones correctas de otro permiso llenan la cubeta compartida (10 por IP en producción).
+    for (let i = 0; i < 5; i++) expect((await declarar(a, 'bien')).status).toBe(201)
+    for (let i = 0; i < 5; i++) expect((await override(a, 'bien', 'orders:comp')).status).toBe(201)
     expect((await declarar(a, 'bien')).status).toBe(429)
     expect((await override(a, 'bien')).status).toBe(429)
   })
