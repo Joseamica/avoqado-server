@@ -2,7 +2,8 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import prisma from '@/utils/prismaClient'
 import { formatInTimeZone, fromZonedTime } from 'date-fns-tz'
-import { venueEndOfDay, venueStartOfDay } from '@/utils/datetime'
+import { parseDbDateRange } from '@/utils/datetime'
+import { HORA_DE_CORTE } from '@/utils/diaDeNegocio'
 import { getUnitsInsidePackages } from '@/services/dashboard/sales-by-item.dashboard.service'
 import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
@@ -64,8 +65,8 @@ export function registerPackageComponentSalesTools(server: McpServer, scope: Mcp
       // (Codex r3 #3).
       const sinDia = [fromDate, toDate].find(d => d !== undefined && formatInTimeZone(mediodiaDelNegocio(d, tz), tz, 'yyyy-MM-dd') !== d)
       if (sinDia !== undefined) return text({ ok: false, error: `El día «${sinDia}» no existe en la zona del negocio (${tz}).` })
-      const start = venueStartOfDay(tz, fromDate ? mediodiaDelNegocio(fromDate, tz) : new Date(Date.now() - 30 * 24 * 60 * 60 * 1000))
-      const end = venueEndOfDay(tz, toDate ? mediodiaDelNegocio(toDate, tz) : undefined)
+      // Días de NEGOCIO (hz:117e7d39:D6), de las 4:00 a. m. a 3:59:59.999 a. m. del día siguiente; sin fechas, los 30 que terminan hoy.
+      const { from: start, to: end } = parseDbDateRange(fromDate, toDate, tz, 30, HORA_DE_CORTE)
 
       // Un renglón por platillo ligado (acotado por el catálogo del negocio), ya ordenados de más a menos unidades.
       const porPlatillo = await getUnitsInsidePackages(venueId, start, end, '')

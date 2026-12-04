@@ -93,4 +93,15 @@ describe('search_orders', () => {
     expect(where.type).toBeUndefined()
     expect(out.summary).toEqual({ count: 0, total: 0 })
   })
+
+  it('🔴 «el 5» va de las 4:00 a. m. del 5 a las 3:59:59.999 del 6: cuenta la orden de la 1:30 a. m. del 6 (hz:117e7d39:D6)', async () => {
+    mockVenueFind.mockResolvedValueOnce({ timezone: 'America/Mexico_City' })
+    mockAggregate.mockResolvedValueOnce({ _count: { _all: 0 }, _sum: { total: null } })
+    mockFindMany.mockResolvedValueOnce([])
+    await call({ venueId: 'v1', fromDate: '2026-12-05', toDate: '2026-12-05' })
+    expect(mockAggregate.mock.calls[0][0].where.createdAt).toEqual({
+      gte: new Date('2026-12-05T10:00:00.000Z'),
+      lte: new Date('2026-12-06T09:59:59.999Z'),
+    })
+  })
 })

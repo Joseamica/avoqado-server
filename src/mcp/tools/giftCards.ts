@@ -37,6 +37,7 @@ import { MENSAJE_CONFIRMAR_NO_DEVUELTO } from '@/schemas/common/giftCard.common.
 import { getVenueTimezone } from '@/services/dashboard/commission/commission-utils'
 import { formatInVenueTimezone } from '@/utils/datetime'
 import { hoyDeNegocio } from '@/utils/diaDeNegocio'
+import { venueDayKey } from '@/utils/venueDateKeys'
 
 const DIA = /^\d{4}-\d{2}-\d{2}$/
 const ULTIMOS_4 = /^[0-9A-Za-z]{4}$/
@@ -176,7 +177,8 @@ export function registerGiftCardTools(server: McpServer, scope: McpScope) {
       const desde = fromDate ?? `${hasta.slice(0, 8)}01`
       const [resumen, antiguedad] = await Promise.all([
         getGiftCardSummary(venueId, { from: desde, to: hasta, diaDeNegocio: true }),
-        getGiftCardLiabilityAging(venueId, hasta),
+        // La antigüedad NO es de negocio: sin toDate se mide al cierre del «hoy» de CALENDARIO (a la 1:30 a. m. ya es el día nuevo).
+        getGiftCardLiabilityAging(venueId, toDate ?? venueDayKey(new Date(), timezone)),
       ])
       return text({ venueId, currency: 'MXN', ...resumen, aging: antiguedad })
     },

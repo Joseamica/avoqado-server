@@ -10,8 +10,7 @@ import { auditMcpWrite } from '../audit'
 import { listPromotionsForPos } from '@/services/promotions/promotionCatalog.service'
 import { validatePromotionForPublish } from '@/services/promotions/validatePromotion'
 import { getPromotionSales, type PromotionReportType } from '@/services/dashboard/promotion-sales.dashboard.service'
-import { venueStartOfDay, venueEndOfDay } from '@/utils/datetime'
-import { hoyDeNegocio } from '@/utils/diaDeNegocio'
+import { finDelDiaDeNegocio, hoyDeNegocio, inicioDelDiaDeNegocio } from '@/utils/diaDeNegocio'
 import { addCivilDays } from '@/utils/venueDateKeys'
 
 /**
@@ -84,16 +83,22 @@ export function registerPromotionTools(server: McpServer, scope: McpScope) {
 
       // Cuántas veces se ha vendido HOY cada promoción vigente — la pregunta que
       // sigue SIEMPRE a "¿qué promo tengo corriendo?" es "¿y está jalando?".
-      // El día es el del NEGOCIO, no el del servidor.
+      // El día es el día de NEGOCIO (hz:117e7d39:D6), de las 4:00 a. m. a 3:59:59.999 a. m., en la zona del negocio: a la 1:30 a. m.
+      // todavía es ayer, como en el reporte de Promociones.
       const soldTodayByPromotion = new Map<string, number>()
       if (active.length > 0) {
+        const hoy = hoyDeNegocio(tz)
         const grouped = await prisma.orderPromotion.groupBy({
           by: ['promotionId'],
           where: {
             promotionId: { in: active.map(p => p.id) },
             // D4: el día de la CUENTA (su hora real), como el reporte de Promociones, PMIX y Ventas por artículo. Antes contaba la hora
             // de su renglón, que nace con la llegada: lo vendido sin internet caía en el día en que se subió.
-            order: dondeHoraRealEntre({ venueId, status: { not: 'CANCELLED' as const } }, venueStartOfDay(tz), venueEndOfDay(tz)),
+            order: dondeHoraRealEntre(
+              { venueId, status: { not: 'CANCELLED' as const } },
+              inicioDelDiaDeNegocio(hoy, tz),
+              finDelDiaDeNegocio(hoy, tz),
+            ),
           },
           _count: { _all: true },
         })

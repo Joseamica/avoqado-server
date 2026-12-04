@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client'
 import { fromZonedTime } from 'date-fns-tz'
 import { venueDayKey } from '@/utils/venueDateKeys'
+import { finDelDiaDeNegocio, hoyDeNegocio, inicioDelDiaDeNegocio } from '@/utils/diaDeNegocio'
 import type { DataScope } from './catalog'
 
 /** Monto, hora y día que propone la IA: el código sólo los acepta si están en el mensaje de la persona. Puras. */
@@ -79,6 +80,16 @@ function dayKey(day: 'today' | 'yesterday', { timezone, now }: Clock): string {
 export function wholeDayBounds(day: 'today' | 'yesterday', scope: Clock): TimeWindow {
   const key = dayKey(day, scope)
   return { from: fromZonedTime(`${key}T00:00:00.000`, scope.timezone), to: fromZonedTime(`${key}T23:59:59.999`, scope.timezone) }
+}
+
+/**
+ * El día de NEGOCIO de hoy de la sucursal (hz:117e7d39:D6): de las 4:00 a. m. a 1 ms antes de las 4:00 del día siguiente, en su zona; a
+ * la 1:30 a. m. todavía es ayer. Las ventas lo usan (C1, como el panel, el correo y la IA); las reservas siguen en `wholeDayBounds`.
+ * Sólo lee `scope.now`.
+ */
+export function businessTodayBounds(scope: Clock): TimeWindow {
+  const dia = hoyDeNegocio(scope.timezone, scope.now)
+  return { from: inicioDelDiaDeNegocio(dia, scope.timezone), to: finDelDiaDeNegocio(dia, scope.timezone) }
 }
 
 /**

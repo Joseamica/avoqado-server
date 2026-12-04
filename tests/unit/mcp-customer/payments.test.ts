@@ -634,30 +634,32 @@ describe('find_payment_by_amount', () => {
     // cambia dentro de jest (`process.env.TZ` va en un sandbox): este archivo se corre con TZ=UTC (producción), TZ=America/Tijuana y
     // TZ=America/Santiago, que se salta la medianoche del 6-sep-2026 (00:00 → 01:00): un día armado con la medianoche del proceso se
     // corre una hora ahí.
+    // Día de NEGOCIO (hz:117e7d39:D6), de 4:00 a. m. a 3:59:59.999 a. m.: en Tijuana la hora repetida del 1-nov (2:00 → 1:00) es del día
+    // de negocio del 31-oct (25 h) y la saltada del 8-mar (2:00 → 3:00), del 7-mar (23 h).
     const days = [
       {
         tz: 'America/Tijuana',
-        date: '2026-11-01',
-        from: '2026-11-01T07:00:00.000Z',
-        to: '2026-11-02T07:59:59.999Z',
+        date: '2026-10-31',
+        from: '2026-10-31T11:00:00.000Z',
+        to: '2026-11-01T11:59:59.999Z',
         hours: 25,
-        at: '2026-11-01T20:05:00Z',
-        time: '12:05',
+        at: '2026-10-31T20:05:00Z',
+        time: '13:05',
       },
       {
         tz: 'America/Tijuana',
-        date: '2026-03-08',
-        from: '2026-03-08T08:00:00.000Z',
-        to: '2026-03-09T06:59:59.999Z',
+        date: '2026-03-07',
+        from: '2026-03-07T12:00:00.000Z',
+        to: '2026-03-08T10:59:59.999Z',
         hours: 23,
-        at: '2026-03-08T20:05:00Z',
-        time: '13:05',
+        at: '2026-03-07T20:05:00Z',
+        time: '12:05',
       },
       {
         tz: 'America/Mexico_City',
         date: '2026-09-06',
-        from: '2026-09-06T06:00:00.000Z',
-        to: '2026-09-07T05:59:59.999Z',
+        from: '2026-09-06T10:00:00.000Z',
+        to: '2026-09-07T09:59:59.999Z',
         hours: 24,
         at: '2026-09-06T20:05:00Z',
         time: '14:05',
@@ -699,7 +701,22 @@ describe('find_payment_by_amount', () => {
       mockFindByAmount.mockResolvedValueOnce({ total: 0, rows: [] })
       const out = parse(await find({ venueId: 'v1', amount: 850 }))
       expect(out).toEqual({ amount: 850, date: '2026-11-01', total: 0, payments: [] })
-      expect(mockFindByAmount.mock.calls[0][1].windows[0].from.toISOString()).toBe('2026-11-01T07:00:00.000Z')
+      expect(mockFindByAmount.mock.calls[0][1].windows[0].from.toISOString()).toBe('2026-11-01T12:00:00.000Z')
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  it('🔴 sin fecha a la 1:30 a. m. del 6 (CDMX) busca en el día de negocio del 5, que incluye el cobro de la 1:30 (hz:117e7d39:D6)', async () => {
+    mockTienePermiso.mockReturnValue(false)
+    jest.useFakeTimers({ now: new Date('2026-12-06T07:30:00Z') })
+    try {
+      mockVenueFind.mockResolvedValueOnce({ timezone: 'America/Mexico_City' })
+      mockFindByAmount.mockResolvedValueOnce({ total: 0, rows: [] })
+      const out = parse(await find({ venueId: 'v1', amount: 850 }))
+      expect(out.date).toBe('2026-12-05')
+      const [ventana] = mockFindByAmount.mock.calls[0][1].windows
+      expect([ventana.from.toISOString(), ventana.to.toISOString()]).toEqual(['2026-12-05T10:00:00.000Z', '2026-12-06T09:59:59.999Z'])
     } finally {
       jest.useRealTimers()
     }
@@ -808,5 +825,23 @@ describe('payments_by_device — día de negocio (hz:117e7d39:D6)', () => {
     const valores: unknown[] = (mockQueryRaw.mock.calls[0] as unknown[]).flatMap(arg => (arg as { values?: unknown[] })?.values ?? [])
     const fechas = valores.filter((x): x is Date => x instanceof Date)
     expect(fechas.map(d => d.toISOString())).toEqual(['2026-12-05T10:00:00.000Z', '2026-12-06T09:59:59.999Z'])
+  })
+})
+
+describe('list_payments y list_refunds — día de negocio (hz:117e7d39:D6)', () => {
+  it('🔴 «el 5» va de las 4:00 a. m. del 5 a las 3:59:59.999 del 6: cuentan el cobro y el reembolso de la 1:30 a. m. del 6', async () => {
+    mockVenueFind.mockResolvedValue({ timezone: 'America/Mexico_City' })
+    mockGroupBy.mockResolvedValue([])
+    mockFindMany.mockResolvedValue([])
+    const DEL_5 = { gte: new Date('2026-12-05T10:00:00.000Z'), lte: new Date('2026-12-06T09:59:59.999Z') }
+
+    const pagos = parse(await call({ venueId: 'v1', fromDate: '2026-12-05', toDate: '2026-12-05' }))
+    expect(pagos.window).toEqual({ start: '2026-12-05T10:00:00.000Z', end: '2026-12-06T09:59:59.999Z' })
+    expect(mockGroupBy.mock.calls[0][0].where.createdAt).toEqual(DEL_5)
+
+    mockFindMany.mockClear()
+    const reembolsos = parse(await handlers.get('list_refunds')!({ venueId: 'v1', fromDate: '2026-12-05', toDate: '2026-12-05' }, {}))
+    expect(reembolsos.window).toEqual({ start: '2026-12-05T10:00:00.000Z', end: '2026-12-06T09:59:59.999Z' })
+    expect(mockFindMany.mock.calls[0][0].where.createdAt).toEqual(DEL_5)
   })
 })

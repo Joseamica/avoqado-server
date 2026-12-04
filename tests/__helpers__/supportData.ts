@@ -27,7 +27,7 @@ import type { DataCapability, DataRequest } from '@/services/support/data/catalo
 import { template } from '@/services/support/data/check'
 import { grantDataAccess } from '@/services/support/data/consent.service'
 import { fmtDate, fmtMoney } from '@/services/support/data/format'
-import { lastDaysStart, matchAmount, wholeDayBounds } from '@/services/support/data/params'
+import { businessTodayBounds, lastDaysStart, matchAmount, wholeDayBounds } from '@/services/support/data/params'
 import { safeDbText, strictDbText } from '@/services/support/data/sanitize'
 import * as dataTexts from '@/services/support/data/texts'
 import { supportDataNoticeHash } from '@/services/support/data/texts'
@@ -589,10 +589,15 @@ export async function clearSales(venueIds: string[]): Promise<void> {
   await prisma.payment.deleteMany({ where: { venueId: { in: venueIds } } })
   await prisma.order.deleteMany({ where: { venueId: { in: venueIds } } })
 }
-/** Una hora de HOY en la zona de la sucursal, dos minutos antes de ahora (o el inicio del día, si apenas empieza). */
+/**
+ * Una hora de HOY en la zona de la sucursal, dos minutos antes de ahora (o el inicio del día, si apenas empieza). «Hoy» a la vez del
+ * calendario y del día de negocio (hz:117e7d39:D6, 4:00 a. m.): el más tardío de los dos inicios, para que la venta caiga en el mismo día
+ * para C1 (día de negocio) y para las capacidades de calendario, también a las 00:01 y a las 4:01.
+ */
 export function earlierToday(timezone: string): Date {
-  const { from } = wholeDayBounds('today', { timezone, now: new Date() })
-  return new Date(Math.max(from.getTime(), Date.now() - 2 * 60_000))
+  const now = new Date()
+  const desde = Math.max(wholeDayBounds('today', { timezone, now }).from.getTime(), businessTodayBounds({ timezone, now }).from.getTime())
+  return new Date(Math.max(desde, now.getTime() - 2 * 60_000))
 }
 /** Lo que sale si se colara la venta de otra sucursal: un importe que no se parece a los propios ni al del otro marcador. */
 const FOREIGN_SALE = { 1: 711.11, 2: 722.22 } as const
@@ -610,7 +615,7 @@ const salesTodayFixture: CapabilityFixture = {
     return {
       figures: other ? [fmtMoney(sale.subtotal)] : [fmtMoney(1250), fmtMoney(-50), fmtMoney(1200), fmtMoney(120)],
       amounts: other ? [sale.subtotal] : [1250, 50, 1200, 120],
-      window: wholeDayBounds('today', { timezone, now: new Date() }),
+      window: businessTodayBounds({ timezone, now: new Date() }), // C1 lee el día de negocio (hz:117e7d39:D6)
     }
   },
   /** El único texto libre que imprime es el nombre de la sucursal. */

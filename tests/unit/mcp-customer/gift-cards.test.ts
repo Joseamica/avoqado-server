@@ -117,7 +117,8 @@ describe('gift_cards_summary', () => {
     mockAging.mockResolvedValue(ANTIGUEDAD)
     await llamar('gift_cards_summary', { venueId: 'v1' })
     expect(mockSummary).toHaveBeenCalledWith('v1', { from: '2026-12-01', to: '2026-12-31', diaDeNegocio: true })
-    expect(mockAging).toHaveBeenCalledWith('v1', '2026-12-31')
+    // 🔴 La antigüedad de saldos NO es de negocio: se mide al cierre del «hoy» de CALENDARIO (ya es 1-ene a la 1:30 a. m.).
+    expect(mockAging).toHaveBeenCalledWith('v1', '2027-01-01')
   })
 
   it('⭐ (C5 menor 4) con sólo toDate en un mes anterior, empieza el día 1 del mes de toDate (no del mes actual)', async () => {

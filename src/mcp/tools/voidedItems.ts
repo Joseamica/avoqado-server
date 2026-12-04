@@ -60,8 +60,9 @@ export function registerVoidedItemsTools(server: McpServer, scope: McpScope) {
       for (const id of venueIds) porZona.set(zonaDe(id), [...(porZona.get(zonaDe(id)) ?? []), id])
       if (porZona.size === 0) porZona.set(DEFAULT_TIMEZONE, []) // sin sucursales también se valida la fecha (400)
       const rangos = [...porZona].map(([zona, ids]) => ({ zona, ids, ...parseDbDateRange(fromDate, toDate, zona, 7, HORA_DE_CORTE) }))
-      // La zona con la que se presenta el periodo y las horas: la de todas si es una sola; si no, la de siempre.
-      const tz = rangos.length === 1 ? rangos[0].zona : DEFAULT_TIMEZONE
+      // La zona con la que se presenta el periodo: la de todas si es una sola. Con zonas distintas, ninguna (null): cada hora ya sale en
+      // la zona de SU sucursal y una sola zona mentiría.
+      const tz = rangos.length === 1 ? rangos[0].zona : null
       const { from, to } = rangos[0]
       // Una cuenta pedida por su número no se recorta a «los últimos 7 días» si nadie pidió fechas (si no, una cuenta vieja «no existe»).
       const sinPeriodo = !!numero && !fromDate && !toDate

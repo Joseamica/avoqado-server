@@ -294,6 +294,9 @@ export function parseDateRange(fromDate?: string, toDate?: string, defaultDays: 
  *
  * @param period - Relative date period (e.g., 'today', 'last7days')
  * @param timezone - Venue timezone (IANA format, e.g., 'America/Mexico_City')
+ * @param horaDeCorte - Día de negocio (hz:117e7d39:D6): con ella, 'today' y 'yesterday' son días de negocio (de esa hora a 1 ms antes
+ *   de esa hora del día siguiente; a la 1:30 a. m. «hoy» todavía es ayer). Los periodos sin frontera de día (N × 24 h) no cambian.
+ *   Omitida: medianoche a medianoche, como siempre (las reservas no la pasan).
  * @returns DateRange with from/to in UTC (for Prisma queries)
  *
  * @example
@@ -310,7 +313,13 @@ export function parseDateRange(fromDate?: string, toDate?: string, defaultDays: 
  * const range = getVenueDateRange('last7days', 'America/Mexico_City')
  * // Returns: from = 7 days ago, to = now (both in UTC)
  */
-export function getVenueDateRange(period: RelativeDateRange, timezone: string = DEFAULT_TIMEZONE): DateRange {
+export function getVenueDateRange(period: RelativeDateRange, timezone: string = DEFAULT_TIMEZONE, horaDeCorte?: number): DateRange {
+  if (horaDeCorte != null && (period === 'today' || period === 'yesterday')) {
+    const hoy = hoyDeNegocio(timezone, new Date(), horaDeCorte)
+    const dia = period === 'today' ? hoy : addCivilDays(hoy, -1)
+    return { from: inicioDelDiaDeNegocio(dia, timezone, horaDeCorte), to: finDelDiaDeNegocio(dia, timezone, horaDeCorte) }
+  }
+
   // Get current time in venue timezone
   const nowUtc = new Date()
   const nowVenue = toZonedTime(nowUtc, timezone)

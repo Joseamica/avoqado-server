@@ -269,7 +269,9 @@ describe('voided_items', () => {
     ])
     mockCount.mockResolvedValueOnce(0)
     mockFindMany.mockResolvedValueOnce([])
-    await call({ fromDate: '2026-12-05', toDate: '2026-12-05' })
+    const out = parse(await call({ fromDate: '2026-12-05', toDate: '2026-12-05' }))
+    // Con zonas distintas no hay UNA zona que presumir: cada hora ya sale en la zona de su sucursal (revisión de la Task 3).
+    expect(out.zonaHoraria).toBeNull()
     expect(mockVenueFind).not.toHaveBeenCalled()
     expect(mockVenueFindMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: { in: ['v1', 'v2'] } }, take: 2 }))
     const where = mockFindMany.mock.calls[0][0].where

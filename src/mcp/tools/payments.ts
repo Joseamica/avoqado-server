@@ -1,12 +1,10 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import { PaymentMethod, PaymentSource, PaymentType, Prisma, TransactionStatus } from '@prisma/client'
-import { fromZonedTime } from 'date-fns-tz'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
-import { venueStartOfDay, venueEndOfDay, parseDbDateRange } from '@/utils/datetime'
-import { HORA_DE_CORTE } from '@/utils/diaDeNegocio'
-import { venueDayKey } from '@/utils/venueDateKeys'
+import { parseDbDateRange } from '@/utils/datetime'
+import { HORA_DE_CORTE, finDelDiaDeNegocio, hoyDeNegocio, inicioDelDiaDeNegocio } from '@/utils/diaDeNegocio'
 import { findPaymentsByAmount, invoiceStateOfOrders } from '@/services/dashboard/paymentByAmount.dashboard.service'
 import { sumsLegacyQrPayments } from '@/services/legacy/qrPayments.legacy.service'
 import { paymentsSqlScope } from '@/services/dashboard/paymentSummary.dashboard.service'
@@ -396,8 +394,8 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
       guard.requirePermission('payments:read', venueId) // read gate — mirror the dashboard's checkPermission
       const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
       const tz = venue?.timezone || 'America/Mexico_City'
-      const start = venueStartOfDay(tz, fromDate ? new Date(`${fromDate}T12:00:00`) : new Date(Date.now() - 7 * 24 * 60 * 60 * 1000))
-      const end = venueEndOfDay(tz, toDate ? new Date(`${toDate}T12:00:00`) : undefined)
+      // Días de NEGOCIO (hz:117e7d39:D6): de las 4:00 a. m. a 3:59:59.999 a. m. del día siguiente; el cobro de la 1:30 a. m. es del día anterior.
+      const { from: start, to: end } = parseDbDateRange(fromDate, toDate, tz, 7, HORA_DE_CORTE)
       const where = {
         ...base,
         createdAt: { gte: start, lte: end },
@@ -534,13 +532,13 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
       guard.requirePermission('payments:read', venueId) // the panel's Pagos gate
       const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
       const tz = venue?.timezone || 'America/Mexico_City'
-      // El día civil de la sucursal escrito como texto en su zona, como `wholeDayBounds` (D19): nunca la zona del proceso, y 23 o 25 h
-      // el día que cambia la hora.
-      const day = date ?? venueDayKey(new Date(), tz)
+      // El día de NEGOCIO de la sucursal (hz:117e7d39:D6), de las 4:00 a. m. a 3:59:59.999 a. m. del día siguiente, en su zona: nunca la
+      // zona del proceso, y 23 o 25 h la noche que cambia la hora. Sin fecha, el de hoy (a la 1:30 a. m. todavía es ayer).
+      const day = date ?? hoyDeNegocio(tz)
       const exact = new Prisma.Decimal(amount).toDecimalPlaces(2)
       const found = await findPaymentsByAmount(venueId, {
         amount: exact,
-        windows: [{ from: fromZonedTime(`${day}T00:00:00.000`, tz), to: fromZonedTime(`${day}T23:59:59.999`, tz) }],
+        windows: [{ from: inicioDelDiaDeNegocio(day, tz), to: finDelDiaDeNegocio(day, tz) }],
         take: 5,
       })
       // La factura, sólo con los candados de la lista de ventas del panel (`orders:read`, `cfdi:view`, la función CFDI) y con 5 cobros
@@ -594,8 +592,8 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
       guard.requirePermission('payments:read', venueId) // read gate — mirror the dashboard's checkPermission
       const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
       const tz = venue?.timezone || 'America/Mexico_City'
-      const start = venueStartOfDay(tz, fromDate ? new Date(`${fromDate}T12:00:00`) : new Date(Date.now() - 7 * 24 * 60 * 60 * 1000))
-      const end = venueEndOfDay(tz, toDate ? new Date(`${toDate}T12:00:00`) : undefined)
+      // Días de NEGOCIO (hz:117e7d39:D6), como `list_payments`.
+      const { from: start, to: end } = parseDbDateRange(fromDate, toDate, tz, 7, HORA_DE_CORTE)
       const where = {
         ...base,
         type: PaymentType.REFUND,

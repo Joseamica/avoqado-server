@@ -19,6 +19,9 @@ import { addCivilDays } from './venueDateKeys'
 
 export const HORA_DE_CORTE = 4
 
+/** Cómo lo dice la salida de la IA (`daily_sales`, `today_overview`): las descripciones certificadas de esas herramientas no cambian. */
+export const DIA_DE_NEGOCIO_EN_LA_SALIDA = 'De 4:00 a. m. a 4:00 a. m. del día siguiente'
+
 const MS_HORA = 3_600_000
 
 /** La hora de corte validada: entero de 0 a 23 (también la usa `diaDeNegocioSql.ts` antes de interpolarla en SQL). */

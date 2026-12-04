@@ -175,3 +175,44 @@ describe('export_sales_summary — plan gating', () => {
     expect(mockGetSalesSummary).toHaveBeenCalled()
   })
 })
+
+describe('export_sales_summary — día de negocio (hz:117e7d39:D6)', () => {
+  afterEach(() => jest.useRealTimers())
+
+  it('🔴 «el 5» va de las 4:00 a. m. del 5 a las 3:59:59.999 del 6, y el resumen agrupa por día de negocio (nunca una ventana de 4:00 con barras de medianoche)', async () => {
+    mockPlanGate.mockResolvedValue(null)
+    mockGetSalesSummary.mockResolvedValue({ summary: {}, byPaymentMethod: [] })
+    mockFlatten.mockReturnValue({ rows: [] })
+    const out = parse(
+      await call('export_sales_summary', { venueId: 'v1', fromDate: '2026-12-05', toDate: '2026-12-05', sections: 'totals,byPeriod' }),
+    )
+    expect(mockGetSalesSummary.mock.calls[0][1]).toMatchObject({
+      startDate: '2026-12-05T10:00:00.000Z',
+      endDate: '2026-12-06T09:59:59.999Z',
+      reportType: 'days',
+      diaDeNegocio: true,
+    })
+    expect(out.window).toEqual({ startDate: '2026-12-05T10:00:00.000Z', endDate: '2026-12-06T09:59:59.999Z' })
+  })
+
+  it('el detallado del 5 incluye el cobro de la 1:30 a. m. del 6', async () => {
+    mockPlanGate.mockResolvedValue(null)
+    mockCount.mockResolvedValue(0)
+    mockFetch.mockResolvedValue([])
+    await call('export_sales_summary', { venueId: 'v1', mode: 'detailed', fromDate: '2026-12-05', toDate: '2026-12-05' })
+    expect(mockCount.mock.calls[0][1]).toMatchObject({ startDate: '2026-12-05T10:00:00.000Z', endDate: '2026-12-06T09:59:59.999Z' })
+  })
+
+  it('sin fechas, a la 1:30 a. m. del 6: de hace 7 días de negocio a hoy de negocio (el 5)', async () => {
+    jest.useFakeTimers({ now: new Date('2026-12-06T07:30:00.000Z'), doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate'] })
+    mockPlanGate.mockResolvedValue(null)
+    mockGetSalesSummary.mockResolvedValue({ summary: {}, byPaymentMethod: [] })
+    mockFlatten.mockReturnValue({ rows: [] })
+    await call('export_sales_summary', { venueId: 'v1' })
+    expect(mockGetSalesSummary.mock.calls[0][1]).toMatchObject({
+      startDate: '2026-11-28T10:00:00.000Z',
+      endDate: '2026-12-06T09:59:59.999Z',
+      diaDeNegocio: true,
+    })
+  })
+})

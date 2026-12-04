@@ -976,9 +976,10 @@ describe('SharedQueryService', () => {
 
       const result = await SharedQueryService.getPayments('venue-test', 'today', { limit: 10 })
 
+      // «Hoy» de cobros es el día de negocio (hz:117e7d39:D6): a las 00:00 del 12 (UTC) todavía es el 11, de 4:00 a. m. a 3:59:59.999 a. m.
       expect(paymentDashboardService.getPaymentsData).toHaveBeenCalledWith('venue-test', 1, 10, {
-        startDate: '2026-05-12T00:00:00.000Z',
-        endDate: '2026-05-12T23:59:59.999Z',
+        startDate: '2026-05-11T04:00:00.000Z',
+        endDate: '2026-05-12T03:59:59.999Z',
         method: undefined,
         source: undefined,
         search: undefined,
@@ -1032,8 +1033,8 @@ describe('SharedQueryService', () => {
       const result = await SharedQueryService.getPaymentsSummary('venue-test', 'today')
 
       expect(paymentDashboardService.getPaymentsData).toHaveBeenCalledWith('venue-test', 1, 100, {
-        startDate: '2026-05-12T00:00:00.000Z',
-        endDate: '2026-05-12T23:59:59.999Z',
+        startDate: '2026-05-11T04:00:00.000Z', // día de negocio del 11 (hz:117e7d39:D6)
+        endDate: '2026-05-12T03:59:59.999Z',
       })
       expect(result).toEqual(
         expect.objectContaining({
