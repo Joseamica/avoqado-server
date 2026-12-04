@@ -975,9 +975,7 @@ export async function createOnlineOrder(input: CreateOnlineOrderInput, opts: Cre
     // S11 (P2-4): sin sesión el precio es el de lista, como hoy; una elección sin sesión es una sesión que se cerró entre cotizar y pedir.
     // Con sesión, el precio lo decide el canje estricto dentro de la transacción (R2).
     if (!customerId && eleccion) throw sinSesion(quote)
-    // M1: un guardado sin beneficios elegidos se cobra a precio de lista: su total se compara aquí como el de hoy. Con beneficios, el
-    // total lo decide el canje al llegar (R2).
-    if ((!customerId || (alLlegar && !eleccion)) && !quote.total.equals(expectedTotal)) {
+    if (!customerId && !quote.total.equals(expectedTotal)) {
       throw new ConflictError('El precio de tu pedido cambió. Revisa el nuevo total antes de confirmar.', 'PRICE_CHANGED', {
         quote: toPublicQuote(quote),
       })
