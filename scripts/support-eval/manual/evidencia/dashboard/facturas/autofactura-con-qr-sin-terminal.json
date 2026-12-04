@@ -1,0 +1,322 @@
+{
+  "pagina": "dashboard/facturas/autofactura-con-qr-sin-terminal",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "9eb44764124c1cbacd8fb0c65cf4bf07b92b261d",
+  "version": "main",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 1275,
+      "cita": "title: t('sidebar:facturacionMenu.title', { defaultValue: 'Facturación' }),"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/sidebar.json",
+      "linea": 40,
+      "cita": "\"title\": \"Facturación\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 999,
+      "cita": "title: t('sidebar:facturacionMenu.settings'),"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/sidebar.json",
+      "linea": 42,
+      "cita": "\"settings\": \"Configuración\""
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Cfdi/CfdiConfiguracion.tsx",
+      "linea": 536,
+      "cita": "<h2 className=\"text-lg font-semibold\">{t('emisores.title')}</h2>"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 263,
+      "cita": "\"title\": \"Emisores\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Cfdi/CfdiConfiguracion.tsx",
+      "linea": 587,
+      "cita": "{t('emisores.edit')}"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 267,
+      "cita": "\"edit\": \"Editar\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Cfdi/components/EmisorFormModal.tsx",
+      "linea": 371,
+      "cita": "<FormLabel>{t('emisorForm.autofacturaSinComercio')}</FormLabel>"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 313,
+      "cita": "\"autofacturaSinComercio\": \"Que el cliente se facture solo con el QR del ticket (ventas cobradas sin terminal)\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Cfdi/components/EmisorFormModal.tsx",
+      "linea": 336,
+      "cita": "<FormLabel>{t('emisorForm.invoiceCashSales')}</FormLabel>"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 302,
+      "cita": "\"invoiceCashSales\": \"Facturar ventas en efectivo\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Cfdi/components/EmisorFormModal.tsx",
+      "linea": 166,
+      "cita": "{t('emisorForm.save')}"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 300,
+      "cita": "\"save\": \"Guardar emisor\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/pages/Payment/AutofacturaPanel.tsx",
+      "linea": 476,
+      "cita": "{t('autofactura.cta.button')}"
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 214,
+      "cita": "\"button\": \"Facturar mi cuenta\""
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "cfdi:configure",
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 1001
+    },
+    {
+      "permiso": "cfdi:configure",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 3886
+    },
+    {
+      "permiso": "cfdi:configure",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 3894
+    }
+  ],
+  "plan": [
+    {
+      "featureCode": "CFDI",
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 1003
+    },
+    {
+      "featureCode": "CFDI",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 3885
+    },
+    {
+      "featureCode": "CFDI",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 3893
+    }
+  ],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "Antes: un solo RFC; con dos o más no hay autofactura sin comercio",
+      "archivo": "avoqado-server/src/services/fiscal/cfdi.service.ts",
+      "linea": 2408
+    },
+    {
+      "ruta": "Antes y paso 4: sin comercios, la autofactura del ticket la decide el interruptor del RFC",
+      "archivo": "avoqado-server/src/services/fiscal/cfdi.service.ts",
+      "linea": 2420
+    },
+    {
+      "ruta": "Antes: viene apagado",
+      "archivo": "src/pages/Cfdi/components/EmisorFormModal.tsx",
+      "linea": 93
+    },
+    {
+      "ruta": "Antes: texto Apagado por defecto",
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 314
+    },
+    {
+      "ruta": "Paso 3: el efectivo además pide Facturar ventas en efectivo",
+      "archivo": "avoqado-server/src/services/fiscal/cfdi.service.ts",
+      "linea": 2462
+    },
+    {
+      "ruta": "Problema: gris con comercios o varios RFC",
+      "archivo": "src/pages/Cfdi/components/EmisorFormModal.tsx",
+      "linea": 121
+    },
+    {
+      "ruta": "Problema: el interruptor no se puede tocar",
+      "archivo": "src/pages/Cfdi/components/EmisorFormModal.tsx",
+      "linea": 384
+    },
+    {
+      "ruta": "Problema: texto comercios ligados",
+      "archivo": "src/pages/Cfdi/components/EmisorFormModal.tsx",
+      "linea": 376
+    },
+    {
+      "ruta": "Problema: texto comercios ligados (es)",
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 315
+    },
+    {
+      "ruta": "Problema: texto varios RFC",
+      "archivo": "src/pages/Cfdi/components/EmisorFormModal.tsx",
+      "linea": 374
+    },
+    {
+      "ruta": "Problema: texto varios RFC (es)",
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 316
+    },
+    {
+      "ruta": "Problema: sección Comercios de la misma página",
+      "archivo": "src/pages/Cfdi/CfdiConfiguracion.tsx",
+      "linea": 631
+    },
+    {
+      "ruta": "Problema: texto Comercios",
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 340
+    },
+    {
+      "ruta": "Problema: casilla Autofactura de cada comercio",
+      "archivo": "src/pages/Cfdi/CfdiConfiguracion.tsx",
+      "linea": 674
+    },
+    {
+      "ruta": "Problema: texto Autofactura",
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 344
+    },
+    {
+      "ruta": "Problema: gris, guardar manda apagado",
+      "archivo": "src/pages/Cfdi/components/EmisorFormModal.tsx",
+      "linea": 137
+    },
+    {
+      "ruta": "Problema: Configuración sólo con el permiso",
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 1006
+    },
+    {
+      "ruta": "Antes y problema: el RFC necesita CSD activo (insignia en Emisores)",
+      "archivo": "src/pages/Cfdi/CfdiConfiguracion.tsx",
+      "linea": 569
+    },
+    {
+      "ruta": "Antes y problema: texto CSD activo",
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 275
+    },
+    {
+      "ruta": "Problema: botón Subir CSD",
+      "archivo": "src/pages/Cfdi/CfdiConfiguracion.tsx",
+      "linea": 605
+    },
+    {
+      "ruta": "Problema: texto Subir CSD",
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 269
+    },
+    {
+      "ruta": "Problema: botón Conectar al PAC (sólo si el RFC aún no está conectado)",
+      "archivo": "src/pages/Cfdi/CfdiConfiguracion.tsx",
+      "linea": 589
+    },
+    {
+      "ruta": "Problema: texto Conectar al PAC",
+      "archivo": "src/pages/Cfdi/CfdiConfiguracion.tsx",
+      "linea": 600
+    },
+    {
+      "ruta": "Problema: texto Conectar al PAC (es)",
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 268
+    },
+    {
+      "ruta": "Problema: insignia CSD vencido (es)",
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 276
+    },
+    {
+      "ruta": "Problema: fecha Vence junto a la insignia",
+      "archivo": "src/pages/Cfdi/CfdiConfiguracion.tsx",
+      "linea": 571
+    },
+    {
+      "ruta": "Problema: texto Vence (es)",
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 278
+    },
+    {
+      "ruta": "Paso 5 y problemas: el QR no ofrece Facturar mi cuenta con el CSD sin activar, vencido o una cuenta de otro mes",
+      "archivo": "avoqado-server/src/controllers/public/cfdi.public.controller.ts",
+      "linea": 394
+    },
+    {
+      "ruta": "Paso 5 y problema: sólo cuentas abiertas en el mes en curso (fecha de apertura, hora de México)",
+      "archivo": "avoqado-server/src/services/fiscal/autofacturaDelTicket.ts",
+      "linea": 13
+    },
+    {
+      "ruta": "Problema: CSD sin activar",
+      "archivo": "avoqado-server/src/services/fiscal/autofacturaDelTicket.ts",
+      "linea": 42
+    },
+    {
+      "ruta": "Problema: CSD con la fecha de vencimiento ya pasada",
+      "archivo": "avoqado-server/src/services/fiscal/autofacturaDelTicket.ts",
+      "linea": 43
+    },
+    {
+      "ruta": "Paso 5: el POST rechaza una cuenta de otro mes",
+      "archivo": "avoqado-server/src/controllers/public/cfdi.public.controller.ts",
+      "linea": 154
+    },
+    {
+      "ruta": "Problema: una cuenta abierta sin internet guarda su hora real aparte; el QR cuenta la fecha en que llegó (createdAt)",
+      "archivo": "avoqado-server/src/services/mobile/sync.mobile.service.ts",
+      "linea": 1297
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "NO PROBADO EN NAVEGADOR",
+    "fotos": [],
+    "filasCreadas": [],
+    "nota": "hz:b0c28cec:D3 (3-dic): escrita con el código de la rama; falta recorrerla en el navegador contra un servidor local con la migración aplicada. Hasta entonces queda fuera de la biblioteca (página de dinero sin browserTested)."
+  },
+  "codex": {
+    "lote": 3,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

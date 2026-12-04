@@ -26,6 +26,7 @@ import {
 import { DEFAULT_TIMEZONE } from '@/utils/datetime'
 import { MOTIVO_MODALIDAD_NO_PERMITIDA } from '@/services/fiscal/saldoFiscal'
 import { CAMPOS_DE_LA_REGLA, facturaDeLaVenta, FACTURAS_QUE_CUENTAN_DE_LA_VENTA } from '@/services/fiscal/facturaDeLaVenta'
+import { motivosQueCierranElQr } from '@/services/fiscal/autofacturaDelTicket'
 
 /**
  * C2: lo que el operador tiene que leer cuando la cancelación quedó EN DUDA (el POST no tuvo respuesta clara). T10 (R2 e I3 de la T2): la
@@ -278,7 +279,7 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
   const guard = createGuard(scope)
   server.tool(
     'cfdi_status',
-    "CFDI 4.0 (facturación) status across your venues: invoice count by status (STAMPED = timbrada/issued; plus drafts, validation/stamp failures, and cancellations), the total stamped amount, and your most recent issued invoices (folio, UUID, receptor, amount). STAMP_FAILED includes `timbresEnDuda`: the PAC gave no clear answer and may have stamped them — they are NOT rejections, never re-issue them; reconciliation confirms them. `extraccionesPendientes`: sales taken OUT of the global invoice (an extraction credit note was stamped) that are still missing the customer's own invoice — `total` (exact) and `items` (page of `limit`; pass `siguiente` back as `extraccionesCursor` for more): invoice those sales again. `enProceso`: those whose customer invoice is being confirmed with the SAT — never request them again. Pass venueId to focus one venue. `notasDeDevolucionPendientes`: invoices issued for the full amount of a sale that already had refunds, whose AUTOMATIC credit note for some refund is still missing — `total` (exact) and `items` (with their `venueId`; `refundPaymentIds` in fiscal order; pass `siguiente` back as `notasCursor` for more). Check one with `emit_refund_credit_note` (step 1): `automatica.estado` says whether it goes out by itself (`RECUPERANDO`) or needs a person (`REQUIERE_INTERVENCION`).",
+    "CFDI 4.0 (facturación) status across your venues: invoice count by status (STAMPED = timbrada/issued; plus drafts, validation/stamp failures, and cancellations), the total stamped amount, and your most recent issued invoices (folio, UUID, receptor, amount). STAMP_FAILED includes `timbresEnDuda`: the PAC gave no clear answer and may have stamped them — they are NOT rejections, never re-issue them; reconciliation confirms them. `extraccionesPendientes`: sales taken OUT of the global invoice (an extraction credit note was stamped) that are still missing the customer's own invoice — `total` (exact) and `items` (page of `limit`; pass `siguiente` back as `extraccionesCursor` for more): invoice those sales again. `enProceso`: those whose customer invoice is being confirmed with the SAT — never request them again. Pass venueId to focus one venue. `notasDeDevolucionPendientes`: invoices issued for the full amount of a sale that already had refunds, whose AUTOMATIC credit note for some refund is still missing — `total` (exact) and `items` (with their `venueId`; `refundPaymentIds` in fiscal order; pass `siguiente` back as `notasCursor` for more). Check one with `emit_refund_credit_note` (step 1): `automatica.estado` says whether it goes out by itself (`RECUPERANDO`) or needs a person (`REQUIERE_INTERVENCION`). `autofacturaDelTicket`: per RFC, whether the customer can self-invoice from the ticket QR a sale paid WITHOUT a card terminal — `clienteSeFacturaSolo` true/false, or null when it does not apply (the RFC has linked merchants, so each merchant decides, or the venue has several RFCs); `texto` explains it and where to change it.",
     {
       venueId: z.string().optional().describe('Focus one venue (must be in your scope); omit for all your venues'),
       limit: z
@@ -385,6 +386,28 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
         select: { rfc: true, webhookId: true, webhookConfiguredAt: true, venue: { select: { name: true } } },
         take: 50,
       })
+      // hz:b0c28cec:D3 (aditivo): la autofactura del ticket de cada RFC, en su propia consulta acotada para que `avisosDeFacturapi`
+      // quede idéntica a antes (founder: «arregla sin romper lo que ya tenemos»). El MCP no escribe el RFC.
+      const emisoresDelTicket = await prisma.fiscalEmisor.findMany({
+        where: { venueId: { in: cfdiVenueIds } },
+        select: {
+          venueId: true,
+          rfc: true,
+          autofacturaSinComercio: true,
+          csdStatus: true,
+          csdExpiresAt: true,
+          venue: { select: { name: true } },
+          _count: { select: { merchantConfigs: true } },
+        },
+        take: 50,
+      })
+      // Codex r1 #4: «varios RFC» se cuenta en la base, por local, no sobre la lista recortada a 50 (un local con dos RFC podía salir
+      // con uno solo y decir «se factura solo»). Uno por local de la lista: acotado por los locales del alcance.
+      const localesConRfc = Array.from(new Set(emisoresDelTicket.map(e => e.venueId)))
+      const conteos = localesConRfc.length
+        ? await prisma.fiscalEmisor.groupBy({ by: ['venueId'], where: { venueId: { in: localesConRfc } }, _count: { _all: true } })
+        : []
+      const rfcsPorLocal = new Map<string, number>(conteos.map(c => [c.venueId, c._count._all]))
 
       const ahora = new Date()
       return text({
@@ -395,6 +418,28 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
           webhookActivo: Boolean(e.webhookId),
           desde: e.webhookConfiguredAt,
         })),
+        // hz:b0c28cec:D3 (aditivo): la misma regla que el cargador de la autofactura (`loadOrderForCfdiFromDb`, rama sin terminal).
+        autofacturaDelTicket: emisoresDelTicket.map(e => {
+          const conComercios = e._count.merchantConfigs > 0
+          const variosRfc = (rfcsPorLocal.get(e.venueId) ?? 0) > 1
+          // Codex r2 #4: prendida sin el sello (CSD) activo, el motor no timbra: el cliente NO se factura solo (la misma regla del QR).
+          const sinCsd = e.autofacturaSinComercio && motivosQueCierranElQr(e, null, ahora).length > 0
+          const clienteSeFacturaSolo = conComercios || variosRfc ? null : e.autofacturaSinComercio && !sinCsd
+          return {
+            venue: e.venue?.name,
+            rfc: e.rfc,
+            clienteSeFacturaSolo,
+            texto: conComercios
+              ? 'Tiene comercios ligados: la autofactura del ticket se prende en cada comercio (Facturación › Configuración).'
+              : variosRfc
+                ? 'El local tiene varios RFC: las ventas cobradas sin terminal no se facturan con el QR del ticket.'
+                : sinCsd
+                  ? 'Prendida, pero el sello digital (CSD) del RFC no está activo o ya venció: el cliente no puede facturarse solo hasta conectar el RFC al PAC y subir su CSD vigente (Facturación › Configuración › Emisores).'
+                  : clienteSeFacturaSolo
+                    ? 'El cliente se factura solo con el QR del ticket de las ventas cobradas sin terminal (en efectivo, sólo si «Facturar ventas en efectivo» está prendido).'
+                    : 'Apagada: el cliente no puede facturarse solo con el QR del ticket. Se prende en Facturación › Configuración › editar el RFC.',
+          }
+        }),
         byStatus,
         // Ronda QA (hermanos, aditivo): cuántas de `byStatus.STAMP_FAILED` están EN DUDA (no son rechazos: no se re-emiten).
         timbresEnDuda,
