@@ -10,6 +10,7 @@ jest.mock('@/services/dashboard/reservation.dashboard.service', () => ({
   getReservationStats: jest.fn().mockResolvedValue({ total: 0 }),
 }))
 
+import { Prisma } from '@prisma/client'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { SharedQueryService } from '@/services/dashboard/shared-query.service'
 import { getVenueDateRange } from '@/utils/datetime'
@@ -59,5 +60,46 @@ describe('SharedQueryService: ventas por día de negocio, reservas por día de c
   it('«reservas de hoy» a la 1:30 a. m. del 6 siguen siendo las del 6 de calendario', async () => {
     const reservas = await SharedQueryService.getReservationSummary('venue-1', 'today')
     expect(iso(reservas.dateRange)).toEqual(['2026-12-06T06:00:00.000Z', '2026-12-07T05:59:59.999Z'])
+  })
+})
+
+// S4 (Codex código r1 #10 y revisión de T5): la gráfica del asistente. Con un rango que empieza en el corte (un «hoy»/«ayer» de ventas o
+// días pedidos con palabras), la barra diaria es el día de NEGOCIO (la hora local menos 4 h, como `diaDeNegocioSqlRaw`): sin barra suelta
+// de la madrugada del día siguiente. Las barras salen en orden de tiempo: por hora, 04:00 … 23:00, 00:00 … 03:00.
+describe('SharedQueryService.getSalesTimeSeries: las barras del día de negocio', () => {
+  const sqlDe = (call: unknown[]) => {
+    const [strings, ...values] = call as [TemplateStringsArray, ...unknown[]]
+    return Prisma.sql(strings, ...(values as any[])).sql
+  }
+  beforeEach(() => {
+    prismaMock.venue.findUnique.mockResolvedValue({ timezone: CDMX, currency: 'MXN' })
+    ;(prismaMock as any).$queryRaw = jest.fn().mockResolvedValue([])
+  })
+
+  it('🔴 «del 4 al 5 de diciembre» (días con la hora de corte): la barra diaria resta las 4 h del corte y salen en orden de tiempo', async () => {
+    const r = await SharedQueryService.getSalesTimeSeries('venue-1', { dias: { desde: '2026-12-04', hasta: '2026-12-05' } } as any)
+    expect(r.granularity).toBe('day')
+    const sql = sqlDe((prismaMock as any).$queryRaw.mock.calls[0])
+    expect(sql).toContain(`- INTERVAL '${HORA_DE_CORTE} hours')::date, 'YYYY-MM-DD')`)
+    expect(sql).toMatch(/ORDER BY MIN\(/)
+  })
+
+  it('🔴 «hoy» por hora (a la 1:30, el día de negocio del 5): en orden de tiempo, de las 04:00 a las 03:00', async () => {
+    const r = await SharedQueryService.getSalesTimeSeries('venue-1', 'today')
+    expect(r.granularity).toBe('hour')
+    const sql = sqlDe((prismaMock as any).$queryRaw.mock.calls[0])
+    expect(sql).toContain(`'HH24:00')`)
+    expect(sql).toMatch(/ORDER BY MIN\(/)
+    expect(sql).not.toMatch(/ORDER BY date/)
+  })
+
+  it('regresión: un rango de calendario (de medianoche a medianoche) sigue con la barra del día de calendario', async () => {
+    await SharedQueryService.getSalesTimeSeries('venue-1', {
+      from: new Date('2026-12-04T06:00:00.000Z'),
+      to: new Date('2026-12-06T05:59:59.999Z'),
+    })
+    const sql = sqlDe((prismaMock as any).$queryRaw.mock.calls[0])
+    expect(sql).not.toContain(`- INTERVAL '${HORA_DE_CORTE} hours'`)
+    expect(sql).toContain(`'YYYY-MM-DD')`)
   })
 })

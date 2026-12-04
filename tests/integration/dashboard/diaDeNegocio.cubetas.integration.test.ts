@@ -31,6 +31,7 @@ import { getSalesSummary, type SalesSummaryFilters } from '@/services/dashboard/
 import { getSalesByItem } from '@/services/dashboard/sales-by-item.dashboard.service'
 import { getBasicMetricsData, getChartData, getExtendedMetrics } from '@/services/dashboard/generalStats.dashboard.service'
 import { salesSummary as salesSummaryMovil } from '@/controllers/mobile/reports.mobile.controller'
+import { SharedQueryService } from '@/services/dashboard/shared-query.service'
 import { LEGACY_MINDFORM_VENUE_ID, MINDFORM_NEW_VENUE_ID } from '@/services/legacy/qrPayments.legacy.service'
 
 const TZ = 'America/Mexico_City'
@@ -258,12 +259,40 @@ describe('Resumen de ventas · «Por días» y «Por día de la semana»', () =>
     expect(porPeriodo(mesesHoy)).toEqual({ '2026-11-01T06:00:00.000Z': 7, '2026-12-01T06:00:00.000Z': 183 })
   })
 
-  it('🔴 «Por horas» no cambia con la marca: la 1:30 sigue a la 1', async () => {
+  it('🔴 «Por horas» no cambia de etiqueta con la marca: la 1:30 sigue a la 1, pero el eje empieza en el corte (S1: 04:00 … 23:00, 00:00 … 03:00)', async () => {
     const r = await resumen(venueId, { ...NEGOCIO_5_6, reportType: 'hourlySum', diaDeNegocio: true })
     const porHora = new Map((r.byPeriod ?? []).map(p => [parseInt(String(p.period), 10), p.metrics.grossSales]))
     expect(porHora.get(1)).toBe(50)
     expect(porHora.get(23)).toBe(100)
     expect(porHora.get(4)).toBe(30)
+    const eje = (r.byPeriod ?? []).map(p => p.period)
+    expect([eje[0], eje[19], eje[20], eje[23]]).toEqual(['04:00', '23:00', '00:00', '03:00'])
+    // Sin la marca, de 00:00 a 23:00 como siempre
+    const sin = await resumen(venueId, { ...CALENDARIO_5_6, reportType: 'hourlySum' })
+    expect([sin.byPeriod?.[0].period, sin.byPeriod?.[23].period]).toEqual(['00:00', '23:00'])
+  })
+})
+
+// S4 (Codex código r1 #10): la gráfica por día del asistente con días pedidos con palabras va por día de NEGOCIO; un rango de calendario,
+// por calendario. Las barras salen en orden de tiempo.
+describe('Asistente · la gráfica de ventas por día (SharedQueryService)', () => {
+  it('🔴 «del 5 al 6 de diciembre»: el 5 trae el cobro de la 1:30 del 6 (150) y el 6, el de las 4:10 (30); sin barra suelta del 7', async () => {
+    const r = await SharedQueryService.getSalesTimeSeries(venueId, { dias: { desde: '2026-12-05', hasta: '2026-12-06' } } as any)
+    expect(r.dataPoints.map(p => [p.date, p.revenue])).toEqual([
+      ['2026-12-05', 150],
+      ['2026-12-06', 30],
+    ])
+  })
+
+  it('regresión: un rango de calendario sigue por calendario (el 5: 100; el 6: 80)', async () => {
+    const r = await SharedQueryService.getSalesTimeSeries(venueId, {
+      from: new Date(CALENDARIO_5_6.startDate),
+      to: new Date(CALENDARIO_5_6.endDate),
+    })
+    expect(r.dataPoints.map(p => [p.date, p.revenue])).toEqual([
+      ['2026-12-05', 100],
+      ['2026-12-06', 80],
+    ])
   })
 })
 

@@ -39,7 +39,8 @@
 
 import prisma from '@/utils/prismaClient'
 import { getVenueDateRange, type RelativeDateRange } from '@/utils/datetime'
-import { HORA_DE_CORTE, finDelDiaDeNegocio, inicioDelDiaDeNegocio } from '@/utils/diaDeNegocio'
+import { HORA_DE_CORTE, diaDeNegocioDe, finDelDiaDeNegocio, inicioDelDiaDeNegocio } from '@/utils/diaDeNegocio'
+import { diaDeNegocioSqlRaw } from '@/utils/diaDeNegocioSql'
 import { sanitizeTimezone } from '@/utils/sanitizeTimezone'
 import { PaymentMethod, Prisma, ReservationStatus } from '@prisma/client'
 import { lineRevenueSql } from './lineRevenue'
@@ -925,7 +926,11 @@ export class SharedQueryService {
     // SQL for grouping by date or hour, on the venue wall clock (double AT TIME ZONE: with a
     // single one the stored UTC value was read as local time and 20:00 sales moved a day).
     const wall = localWallClockRaw(safeTz, sqlHoraReal()) // D4b: la hora real del cobro, como getSalesForPeriod
-    const dateGroupSql = granularity === 'hour' ? `TO_CHAR(${wall}, 'HH24:00')` : `TO_CHAR(${wall}, 'YYYY-MM-DD')`
+    // hz:117e7d39:D6: un rango que empieza en el corte (el «hoy»/«ayer» de ventas, días pedidos con palabras) va por día de NEGOCIO, la
+    // misma regla que `diaDeNegocioSqlRaw`: sin barra suelta de la madrugada del día siguiente. Uno de calendario sigue por calendario.
+    const empiezaEnElCorte = +inicioDelDiaDeNegocio(diaDeNegocioDe(from, safeTz), safeTz) === +from
+    const dia = empiezaEnElCorte ? diaDeNegocioSqlRaw(safeTz, sqlHoraReal()) : wall
+    const dateGroupSql = granularity === 'hour' ? `TO_CHAR(${wall}, 'HH24:00')` : `TO_CHAR(${dia}, 'YYYY-MM-DD')`
 
     const dataPoints = await prisma.$queryRaw<
       Array<{
@@ -943,7 +948,7 @@ export class SharedQueryService {
         AND ${sqlRangoHoraRealSql('', from, to)}
         AND "status" = 'COMPLETED'
       GROUP BY ${Prisma.raw(dateGroupSql)}
-      ORDER BY date ASC
+      ORDER BY MIN(${Prisma.raw(wall)}) ASC
     `
 
     // Transform to proper types
