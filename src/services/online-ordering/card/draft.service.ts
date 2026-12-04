@@ -315,7 +315,8 @@ export async function createCardOnlineDraft(input: CreateCardDraftInput, opts: C
   let rechazoGuardado: AppError | null = null
   /**
    * Lo ya decidido sobre la llave, bajo su candado: SU borrador (repetición; con otra huella, choca), la llave ya tomada por un pedido
-   * al recoger, o la decisión de precio de negocio + llave (R1'). `null` = la llave está libre.
+   * al recoger, o la decisión guardada de negocio + llave (R1': el `PRICE_CHANGED`, o el `MODALIDAD_CAMBIO` / `ORDERING_*` de este
+   * borrador). `null` = la llave está libre.
    */
   const decisionDeLaLlave = async (tx: Prisma.TransactionClient): Promise<OnlineOrderCharge | null> => {
     await lockKey(tx, venueId, externalId)
