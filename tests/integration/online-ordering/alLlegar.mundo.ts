@@ -97,6 +97,8 @@ export function mundoYaLlego(o: OpcionesDelMundo) {
       telefono?: string
       beneficios?: EleccionDeBeneficios | null
       valeHasta?: Date
+      /** El nombre de la clienta (por default «Clienta ITEST»). */
+      nombre?: string
     } = {},
   ) => {
     const n = ++seq
@@ -112,7 +114,7 @@ export function mundoYaLlego(o: OpcionesDelMundo) {
       request: {
         items: g.items ?? [{ productId: m.productoP, quantity: 2 }],
         expectedTotal: total,
-        customer: { name: 'Clienta ITEST', phone: telefono, email: null },
+        customer: { name: g.nombre ?? 'Clienta ITEST', phone: telefono, email: null },
         note: null,
         channel: 'QR',
         whatsappConsent: false,

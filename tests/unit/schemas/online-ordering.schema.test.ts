@@ -5,6 +5,7 @@ import {
   menuProductsSchema,
   pauseSchema,
   settingsPatchBody,
+  toPaySchema,
   yaLlegoSchema,
 } from '@/schemas/online-ordering.schema'
 
@@ -200,5 +201,25 @@ describe('yaLlegoSchema (F12 4b: «Ya llegó» desde la caja)', () => {
       expect(r.success).toBe(false)
       expect(JSON.stringify(r)).toContain('Pedido guardado inválido')
     }
+  })
+})
+
+describe('toPaySchema: la sección «al llegar» y su búsqueda (6b)', () => {
+  const lista = (query: Record<string, unknown>) => toPaySchema.safeParse({ params: { venueId: 'v1' }, query })
+  const CURSOR = '2026-10-14T18:30:00.000Z_cmgq0x0p30001abcd1234efgh'
+  const motivo = (r: ReturnType<typeof lista>) => (r.success ? '' : r.error.issues.map(i => i.message).join(' | '))
+
+  it('acepta section=alLlegar con cursor y q (recortada); un q vacío es como no buscar', () => {
+    const r = lista({ section: 'alLlegar', cursor: CURSOR, q: '  Ana  ' })
+    expect(r.success && r.data.query).toEqual({ section: 'alLlegar', cursor: CURSOR, q: 'Ana' })
+    const vacio = lista({ q: '   ' })
+    expect(vacio.success && vacio.data.query.q).toBeUndefined()
+  })
+
+  it('la búsqueda sólo con la sección alLlegar (o sin sección), con tope de largo; un limit enorme no viaja', () => {
+    expect(motivo(lista({ section: 'toPay', q: 'Ana' }))).toBe('La búsqueda (q) sólo aplica a la sección alLlegar')
+    expect(motivo(lista({ q: 'x'.repeat(61) }))).toBe('La búsqueda admite hasta 60 caracteres')
+    const r = lista({ limit: '100000' })
+    expect(r.success && r.data.query).toEqual({})
   })
 })

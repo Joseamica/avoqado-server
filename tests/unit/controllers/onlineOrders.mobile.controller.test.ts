@@ -983,12 +983,10 @@ describe('toPay · la señal de la caja (al llegar, 6a)', () => {
     expect(anotarSenalDeCaja).not.toHaveBeenCalled()
   })
 
-  it('la respuesta es la de hoy, con o sin la cabecera nueva (6a no cambia la lista)', async () => {
+  it('la caja vieja recibe la respuesta de hoy: la lista se pide sin la sección nueva (6b la pide sólo la cabecera nueva)', async () => {
     const hoy = mock({ headers: VIEJA })
     await ctrl.toPay(hoy.req, hoy.res, hoy.next)
-    const nueva = mock({ headers: NUEVA })
-    await ctrl.toPay(nueva.req, nueva.res, nueva.next)
-    expect(nueva.res.json.mock.calls).toEqual(hoy.res.json.mock.calls)
+    expect(listFolios).toHaveBeenCalledWith({ venueId: 'v1' })
     expect(hoy.res.json).toHaveBeenCalledWith({ success: true, data: { ...FOLIOS, store: TIENDA_ABIERTA } })
   })
 
@@ -1014,5 +1012,40 @@ describe('toPay · la señal de la caja (al llegar, 6a)', () => {
     expect(sinAparato.next).not.toHaveBeenCalled()
     expect(falla.res.json.mock.calls).toEqual(sana.res.json.mock.calls)
     expect(sinAparato.res.json.mock.calls).toEqual(sana.res.json.mock.calls)
+  })
+})
+
+/** Pedir sin caja prendida (6b, spec §3.6): quién recibe la sección «al llegar» y con qué búsqueda. */
+describe('toPay · la sección al llegar (6b)', () => {
+  const NUEVA = { 'x-online-orders-al-llegar': '1', 'x-online-orders-to-pay': '1' }
+  const VIEJA = { 'x-online-orders-to-pay': '1' }
+
+  it('caja nueva: pide la sección con la búsqueda, la sección y el cursor', async () => {
+    const { req, res, next } = mock({ query: { section: 'alLlegar', cursor: 'c', q: 'ana' }, headers: NUEVA })
+    await ctrl.toPay(req, res, next)
+    expect(listFolios).toHaveBeenCalledWith({ venueId: 'v1', section: 'alLlegar', cursor: 'c', alLlegar: { q: 'ana' } })
+    expect(next).not.toHaveBeenCalled()
+  })
+
+  it('caja nueva sin búsqueda: la sección sin q', async () => {
+    const { req, res, next } = mock({ headers: NUEVA })
+    await ctrl.toPay(req, res, next)
+    expect(listFolios).toHaveBeenCalledWith({ venueId: 'v1', alLlegar: {} })
+  })
+
+  it('caja vieja (o sin cabeceras): ni la sección ni la búsqueda, aunque llegue un q', async () => {
+    for (const headers of [VIEJA, {}]) {
+      ;(listFolios as jest.Mock).mockClear()
+      const { req, res, next } = mock({ query: { q: 'ana' }, headers })
+      await ctrl.toPay(req, res, next)
+      expect(listFolios).toHaveBeenCalledWith({ venueId: 'v1' })
+    }
+  })
+
+  it('el panel ve la misma sección que la caja, sin cabecera y sin anotar', async () => {
+    const { req, res, next } = mock({ query: { q: 'F-12' } })
+    await ctrl.toPayPanel(req, res, next)
+    expect(listFolios).toHaveBeenCalledWith({ venueId: 'v1', alLlegar: { q: 'F-12' } })
+    expect(anotarSenalDeCaja).not.toHaveBeenCalled()
   })
 })
