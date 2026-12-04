@@ -266,6 +266,40 @@ describe('GET de «Roles y permisos» — lo que el editor necesita saber', () =
     expect(r.version).toBe('2026-12-03T10:00:00.000Z')
   })
 
+  it('la ruta individual de una fila heredada conserva sus permissions guardados y su modifier', async () => {
+    marca(false)
+    const modifier = { id: 'm-1', firstName: 'Ana', lastName: 'López', email: 'a@example.test' }
+    prismaMock.venueRolePermission.findUnique.mockResolvedValue({
+      role: StaffRole.WAITER,
+      permissions: ['menu:read'],
+      deniedPermissions: ['orders:create'],
+      exactPermissions: [],
+      exactSince: null,
+      updatedAt: new Date('2026-12-03T10:00:00.000Z'),
+      modifier,
+    } as any)
+    const r: any = await getRolePermissionsParaElEditor(VENUE_ID, StaffRole.WAITER)
+    expect(r.permissions).toEqual(['menu:read'])
+    expect(r.modifier).toEqual(modifier)
+    expect(r.listaExacta).toBe(false)
+    expect(r.admiteCambios).toBe(false)
+    expect(r.version).toBe('2026-12-03T10:00:00.000Z')
+  })
+
+  it('la ruta individual de un puesto sin fila devuelve null (como getRolePermissions)', async () => {
+    marca(true)
+    prismaMock.venueRolePermission.findUnique.mockResolvedValue(null as any)
+    expect(await getRolePermissionsParaElEditor(VENUE_ID, StaffRole.WAITER)).toBeNull()
+  })
+
+  it('la ruta individual lee la marca ANTES que la fila', async () => {
+    marca(true)
+    prismaMock.venueRolePermission.findUnique.mockResolvedValue({ ...filaExacta(['orders:read']), role: StaffRole.WAITER } as any)
+    await getRolePermissionsParaElEditor(VENUE_ID, StaffRole.WAITER)
+    const orden = (m: jest.Mock) => m.mock.invocationCallOrder[0]
+    expect(orden(prismaMock.platformSettings.findUnique)).toBeLessThan(orden(prismaMock.venueRolePermission.findUnique))
+  })
+
   it('la jerarquía trae dependenciasDelEditor', () => {
     expect(getRoleHierarchyInfo().dependenciasDelEditor).toBe(DEPENDENCIAS_DEL_EDITOR)
   })

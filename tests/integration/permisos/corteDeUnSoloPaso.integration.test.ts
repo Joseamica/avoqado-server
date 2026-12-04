@@ -38,6 +38,8 @@ function retener(cuerpo: (tx: Prisma.TransactionClient) => Promise<unknown>) {
     },
     { timeout: 30_000 },
   )
+  // Atada desde que nace: si el pid nunca llega y la prueba sale antes de esperarla, su rechazo no queda sin manejar.
+  fin.catch(() => undefined)
   return { pid: aTiempo(pid, 10_000, 'la transacción retenida no llegó a tomar sus candados'), soltar: () => soltar(), fin }
 }
 
@@ -99,6 +101,7 @@ describe('el corte en un solo paso (Postgres real)', () => {
         },
         { timeout: 20_000 },
       )
+      script.catch(() => undefined)
       expect(await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: /LOCK TABLE/i })).not.toBeNull()
     } finally {
       escritor.soltar()

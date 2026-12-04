@@ -15,7 +15,7 @@ import { StaffRole } from '@prisma/client'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { deleteRolePermissions, guardarCambiosDelPuesto, updateRolePermissions } from '@/services/dashboard/rolePermission.service'
-import { getEffectiveRolePermissions, permissionListGrants } from '@/lib/permissions'
+import { CRITICAL_PERMISSIONS, getEffectiveRolePermissions, permissionListGrants } from '@/lib/permissions'
 import {
   esListaExacta,
   escrituraAbierta,
@@ -225,6 +225,16 @@ describe('«Restablecer» (DELETE)', () => {
     await restablecer(StaffRole.OWNER, version(StaffRole.OWNER), StaffRole.SUPERADMIN)
     expect(esListaExacta(filas.OWNER)).toBe(true)
     expect(filaConcede(StaffRole.OWNER, filas.OWNER, 'settings:read')).toBe(true)
+  })
+
+  it.each([
+    [StaffRole.ADMIN, StaffRole.ADMIN],
+    [StaffRole.OWNER, StaffRole.OWNER],
+  ])('Restablecer de %s hecho por %s conserva los permisos críticos (nadie se queda fuera de Ajustes)', async (role, quien) => {
+    filas[role] = exacta(['orders:read'])
+    await restablecer(role, version(role), quien)
+    expect(esListaExacta(filas[role])).toBe(true)
+    for (const critico of CRITICAL_PERMISSIONS) expect([critico, filaConcede(role, filas[role], critico)]).toEqual([critico, true])
   })
 
   it('Restablecer de la última fila heredada no abre la escritura (la marca sólo la pone el script)', async () => {

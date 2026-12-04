@@ -712,6 +712,8 @@ describe('duplicateVenue — con el script de la lista exacta corriendo a la vez
       },
       { timeout: 30_000 },
     )
+    // Atada desde que nace: si el pid nunca llega y la prueba sale antes de esperarla, su rechazo no queda sin manejar.
+    script.catch(() => undefined)
     let duplicada: ReturnType<typeof duplicateVenue> | undefined
     try {
       const pid = await aTiempo(pidScript, 10_000, 'el script no tomó la tabla')
