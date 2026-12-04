@@ -76,7 +76,7 @@ export async function getRolePermissions(req: Request, res: Response, next: Next
       return
     }
 
-    const rolePermission = await rolePermissionService.getRolePermissions(venueId, role as StaffRole)
+    const rolePermission = await rolePermissionService.getRolePermissionsParaElEditor(venueId, role as StaffRole)
 
     res.status(200).json({
       success: true,

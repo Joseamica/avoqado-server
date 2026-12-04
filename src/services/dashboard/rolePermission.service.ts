@@ -12,6 +12,7 @@ import {
   permissionListGrants,
 } from '../../lib/permissions'
 import logger from '@/config/logger'
+import { DEPENDENCIAS_DEL_EDITOR } from '../../lib/dependenciasDelEditor'
 import {
   PERMISOS_FUERA_DEL_CATALOGO,
   SELECT_FILA_DE_ROL,
@@ -21,6 +22,7 @@ import {
   esComodin,
   esListaExacta,
   esPermisoConocido,
+  abrirComodines,
   escrituraAbierta,
   filaConcede,
   listaTrasCambios,
@@ -61,6 +63,36 @@ export async function getRolePermissions(venueId: string, role: StaffRole) {
   return rolePermission
 }
 
+/** Campos que el editor nuevo necesita por puesto (opcionales para un panel viejo). SUPERADMIN no se guarda por casillas. */
+function camposDelEditor(role: StaffRole, fila: Parameters<typeof efectivosDeFila>[1], escrituraAbierta: boolean) {
+  const efectivos = efectivosDeFila(role, fila).filter(p => p !== SIN_PERMISOS)
+  return {
+    listaExacta: esListaExacta(fila),
+    admiteCambios: escrituraAbierta && role !== StaffRole.SUPERADMIN,
+    accesoTotal: efectivos.includes('*:*'),
+    /** Los comodines ya abiertos en permisos concretos: con esto el editor pinta las casillas (`*:refund` marca «Reembolsar»). */
+    permisosAbiertos: abrirComodines(efectivos),
+  }
+}
+
+/**
+ * La ruta individual del panel: igual que `getRolePermissions` más los campos del editor. Una fila de lista exacta devuelve sus
+ * EFECTIVOS en `permissions` (no las columnas viejas congeladas). La TPV sigue leyendo `getRolePermissions`, sin cambios.
+ */
+export async function getRolePermissionsParaElEditor(venueId: string, role: StaffRole) {
+  // Antes que la fila: ver «getAllRolePermissions».
+  const abierta = await escrituraAbierta(prisma)
+  const fila = await getRolePermissions(venueId, role)
+  if (!fila) return fila
+  const campos = camposDelEditor(role, fila, abierta)
+  return {
+    ...fila,
+    ...(campos.listaExacta ? { permissions: efectivosDeFila(role, fila).filter(p => p !== SIN_PERMISOS) } : {}),
+    ...campos,
+    version: fila.updatedAt.toISOString(),
+  }
+}
+
 /**
  * Get all role permissions for a venue
  * Returns both custom and default permissions for each role
@@ -74,6 +106,10 @@ export async function getAllRolePermissions(venueId: string) {
   if (!venue) {
     throw new NotFoundError('Venue not found')
   }
+
+  // Se lee ANTES de las filas: un GET que cruza el momento de la migración nunca junta casillas viejas con
+  // `admiteCambios: true` (la migración también mueve `updatedAt`, así que una versión vieja recibe 409).
+  const admiteCambios = await escrituraAbierta(prisma)
 
   // Get custom permissions and staff counts per role in parallel
   const [customPermissions, staffCounts] = await Promise.all([
@@ -96,8 +132,6 @@ export async function getAllRolePermissions(venueId: string) {
       _count: { role: true },
     }),
   ])
-
-  const admiteCambios = await escrituraAbierta(prisma)
 
   // Build a map of role -> count
   const staffCountMap = new Map(staffCounts.map(sc => [sc.role, sc._count.role]))
@@ -133,10 +167,9 @@ export async function getAllRolePermissions(venueId: string) {
       modifiedAt: custom?.updatedAt || null,
       staffCount: staffCountMap.get(role) || 0,
       // «Permisos como Square» (hz:e255fb63:D3), campos nuevos y opcionales: un panel viejo los ignora.
-      listaExacta: esListaExacta(custom),
+      ...camposDelEditor(role, custom, admiteCambios),
       /** Lo que el editor manda de regreso para saber si otra persona cambió el puesto mientras lo editaba. */
       version: custom ? custom.updatedAt.toISOString() : 'fabrica',
-      admiteCambios,
     }
   })
 }
@@ -585,5 +618,6 @@ export function getRoleHierarchyInfo() {
     modifiableRoles: MODIFIABLE_ROLES_BY_LEVEL,
     criticalPermissions: CRITICAL_PERMISSIONS,
     defaultPermissions: DEFAULT_PERMISSIONS,
+    dependenciasDelEditor: DEPENDENCIAS_DEL_EDITOR,
   }
 }

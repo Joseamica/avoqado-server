@@ -9,10 +9,17 @@
  *
  * The guard: a modifier can only grant permissions they themselves already hold.
  */
-import { deleteRolePermissions, updateRolePermissions } from '@/services/dashboard/rolePermission.service'
+import {
+  deleteRolePermissions,
+  getAllRolePermissions,
+  getRoleHierarchyInfo,
+  getRolePermissionsParaElEditor,
+  updateRolePermissions,
+} from '@/services/dashboard/rolePermission.service'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { StaffRole } from '@prisma/client'
 import { DEFAULT_PERMISSIONS } from '@/lib/permissions'
+import { DEPENDENCIAS_DEL_EDITOR } from '@/lib/dependenciasDelEditor'
 
 const VENUE_ID = 'venue-1'
 
@@ -184,5 +191,80 @@ describe('updateRolePermissions — panel viejo y lista exacta', () => {
       expect(tx.venueRolePermission.deleteMany).not.toHaveBeenCalled()
       expect(prismaMock.venueRolePermission.deleteMany).not.toHaveBeenCalled()
     })
+  })
+})
+
+/** «Permisos como Square» (hz:e255fb63:D3), fase 3: lo que el GET le dice al editor nuevo. */
+describe('GET de «Roles y permisos» — lo que el editor necesita saber', () => {
+  const filaExacta = (lista: string[]) => ({
+    permissions: [],
+    deniedPermissions: [],
+    exactPermissions: lista,
+    exactSince: new Date('2026-12-02'),
+    updatedAt: new Date('2026-12-03T10:00:00.000Z'),
+    modifier: null,
+  })
+  const marca = (abierta: boolean) =>
+    prismaMock.platformSettings.findUnique.mockResolvedValue(abierta ? { listasExactasDesde: new Date('2026-12-01') } : null)
+  const todos = async () => {
+    prismaMock.venue.findUnique.mockResolvedValue({ id: VENUE_ID } as any)
+    prismaMock.staffVenue.groupBy.mockResolvedValue([] as any)
+    return getAllRolePermissions(VENUE_ID)
+  }
+  const de = (r: Awaited<ReturnType<typeof todos>>, role: StaffRole) => r.find(x => x.role === role)!
+
+  beforeEach(() => prismaMock.venueRolePermission.findMany.mockResolvedValue([] as any))
+
+  it('admiteCambios sigue la escritura abierta (y nunca en SUPERADMIN)', async () => {
+    marca(true)
+    const abierta = await todos()
+    expect(de(abierta, StaffRole.WAITER).admiteCambios).toBe(true)
+    expect(de(abierta, StaffRole.SUPERADMIN).admiteCambios).toBe(false)
+    marca(false)
+    expect(de(await todos(), StaffRole.WAITER).admiteCambios).toBe(false)
+  })
+
+  it('lee la marca ANTES que las filas', async () => {
+    marca(true)
+    await todos()
+    expect(prismaMock.platformSettings.findUnique.mock.invocationCallOrder[0]).toBeLessThan(
+      prismaMock.venueRolePermission.findMany.mock.invocationCallOrder[0],
+    )
+  })
+
+  it('accesoTotal sólo cuando la lista trae *:* (SUPERADMIN y una fila exacta con *:*); el OWNER de fábrica es lista explícita', async () => {
+    marca(true)
+    prismaMock.venueRolePermission.findMany.mockResolvedValue([{ role: StaffRole.MANAGER, ...filaExacta(['*:*']) }] as any)
+    const r = await todos()
+    expect(de(r, StaffRole.SUPERADMIN).accesoTotal).toBe(true)
+    expect(de(r, StaffRole.MANAGER).accesoTotal).toBe(true)
+    expect(de(r, StaffRole.OWNER).accesoTotal).toBe(false)
+    expect(de(r, StaffRole.WAITER).accesoTotal).toBe(false)
+  })
+
+  it('permisosAbiertos abre *:refund en los permisos concretos', async () => {
+    marca(true)
+    prismaMock.venueRolePermission.findMany.mockResolvedValue([{ role: StaffRole.CASHIER, ...filaExacta(['*:refund']) }] as any)
+    const abiertos = de(await todos(), StaffRole.CASHIER).permisosAbiertos
+    expect(abiertos).toContain('payments:refund')
+    expect(abiertos).not.toContain('*:refund')
+  })
+
+  it('la ruta individual de una fila exacta no devuelve las columnas viejas', async () => {
+    marca(true)
+    prismaMock.venueRolePermission.findUnique.mockResolvedValue({
+      ...filaExacta(['orders:read']),
+      role: StaffRole.WAITER,
+      permissions: ['viejo:congelado'],
+    } as any)
+    const r: any = await getRolePermissionsParaElEditor(VENUE_ID, StaffRole.WAITER)
+    expect(r.permissions).toEqual(['orders:read'])
+    expect(r.listaExacta).toBe(true)
+    expect(r.admiteCambios).toBe(true)
+    expect(r.version).toBe('2026-12-03T10:00:00.000Z')
+  })
+
+  it('la jerarquía trae dependenciasDelEditor', () => {
+    expect(getRoleHierarchyInfo().dependenciasDelEditor).toBe(DEPENDENCIAS_DEL_EDITOR)
   })
 })
