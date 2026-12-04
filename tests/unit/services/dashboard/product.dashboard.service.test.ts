@@ -483,7 +483,7 @@ describe('updateProduct — cambiar pieza ↔ peso sin costo nuevo vacía el cos
     )
     return productService.updateProduct('venue-xyz', 'product-abc', cambio as any, humanActor)
   }
-  const escrituras = () => prismaMock.product.update.mock.calls.map(c => c[0].data)
+  const escrituras = () => prismaMock.product.update.mock.calls.map((c: any[]) => c[0].data)
   const bitacora = () => (logAction as jest.Mock).mock.calls.map(c => c[0]).find(p => p.action === 'PRODUCT_UPDATED')
 
   beforeEach(() => jest.clearAllMocks())
