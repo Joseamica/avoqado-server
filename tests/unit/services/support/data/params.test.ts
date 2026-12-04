@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client'
 import { fmtTime } from '@/services/support/data/format'
 import {
   amountsIn,
+  businessTodayBounds,
   dayBounds,
   lastDaysStart,
   matchAmount,
@@ -9,6 +10,7 @@ import {
   wholeDayBounds,
   type TimeWindow,
 } from '@/services/support/data/params'
+import { diaDeNegocioDe } from '@/utils/diaDeNegocio'
 import { venueDayKey } from '@/utils/venueDateKeys'
 
 it.each([
@@ -102,15 +104,17 @@ it.each([
 const TZ = 'America/Mexico_City',
   at = (hhmm: string) => ({ timezone: TZ, now: new Date(`2026-11-12T${hhmm}:00-06:00`) })
 const shown = (w: TimeWindow[] | null, tz = TZ) => w?.map(x => `${fmtTime(x.from, tz)}-${fmtTime(x.to, tz)}`)
+// «ayer» a las 13:00 del jueves 12: una hora de 0 a 3 es la madrugada del 12, la cola del miércoles de NEGOCIO (S2, hz:117e7d39:D6), y
+// va después de la de la tarde del 11: las ventanas salen en orden de tiempo.
 it.each([
   ['14:30', 'ayer a las 14:30', ['14:00-15:00']],
-  ['a las 2', 'ayer a las 2', ['01:30-02:30', '13:30-14:30']],
+  ['a las 2', 'ayer a las 2', ['13:30-14:30', '01:30-02:30']],
   ['a las 2 de la tarde', 'ayer a las 2 de la tarde', ['13:30-14:30']],
   ['2 pm', 'como a las 2 pm', ['13:30-14:30']],
   ['a las 9 de la noche', 'a las 9 de la noche', ['20:30-21:30']],
-  ['a las 12', 'a las 12', ['00:00-00:30', '11:30-12:30']],
-  ['a las 2.30', 'a las 2.30', ['02:00-03:00', '14:00-15:00']], // minutos con punto, igual que «2:30»
-  ['2:30', 'ayer 2:30', ['02:00-03:00', '14:00-15:00']],
+  ['a las 12', 'a las 12', ['11:30-12:30', '23:30-00:30']],
+  ['a las 2.30', 'a las 2.30', ['14:00-15:00', '02:00-03:00']], // minutos con punto, igual que «2:30»
+  ['2:30', 'ayer 2:30', ['14:00-15:00', '02:00-03:00']],
   ['a la 1 de la noche', 'a la 1 de la noche', ['00:30-01:30']], // de 1 a 5, «de la noche» es de madrugada (m1)
   ['a las 8 de la noche', 'a las 8 de la noche', ['19:30-20:30']],
   ['12 del día', 'a las 12 del día', ['11:30-12:30']], // mediodía (m2)
@@ -121,47 +125,47 @@ it.each([
   ['14:30 hrs', 'a las 14:30hrs', ['14:00-15:00']],
   ['a las 5 de la noche', 'a las 5 de la noche', ['04:30-05:30']], // el borde de «de la noche»: 5 de madrugada, 6 de la tarde
   ['a las 6 de la noche', 'a las 6 de la noche', ['17:30-18:30']],
-  ['2:30', 'a las 2:30', ['02:00-03:00', '14:00-15:00']], // lo que ya funcionaba sigue igual (T-B32)
-  ['a las 2', 'a las 2 en punto', ['01:30-02:30', '13:30-14:30']],
-  ['a las 2', '¿entró algo a las 2?', ['01:30-02:30', '13:30-14:30']],
-  ['a las 2', 'a las 2, de 850', ['01:30-02:30', '13:30-14:30']],
+  ['2:30', 'a las 2:30', ['14:00-15:00', '02:00-03:00']], // lo que ya funcionaba sigue igual (T-B32)
+  ['a las 2', 'a las 2 en punto', ['13:30-14:30', '01:30-02:30']],
+  ['a las 2', '¿entró algo a las 2?', ['13:30-14:30', '01:30-02:30']],
+  ['a las 2', 'a las 2, de 850', ['13:30-14:30', '01:30-02:30']],
   // T-B32b: tras «y» o «con», una palabra de la lista fija no puede ser minutos ni otra hora
-  ['a las 2', 'cobré 850 a las 2 y no aparece', ['01:30-02:30', '13:30-14:30']],
-  ['a las 2', '¿entró a las 2 y no lo veo?', ['01:30-02:30', '13:30-14:30']],
-  ['a las 2', 'a las 2 y todavía no entra', ['01:30-02:30', '13:30-14:30']],
-  ['a las 2', '¿entró un cobro a las 2 con tarjeta?', ['01:30-02:30', '13:30-14:30']],
-  ['a las 2', 'a las 2 con Visa', ['01:30-02:30', '13:30-14:30']],
-  ['a las 2', 'a las 2 con la terminal', ['01:30-02:30', '13:30-14:30']],
+  ['a las 2', 'cobré 850 a las 2 y no aparece', ['13:30-14:30', '01:30-02:30']],
+  ['a las 2', '¿entró a las 2 y no lo veo?', ['13:30-14:30', '01:30-02:30']],
+  ['a las 2', 'a las 2 y todavía no entra', ['13:30-14:30', '01:30-02:30']],
+  ['a las 2', '¿entró un cobro a las 2 con tarjeta?', ['13:30-14:30', '01:30-02:30']],
+  ['a las 2', 'a las 2 con Visa', ['13:30-14:30', '01:30-02:30']],
+  ['a las 2', 'a las 2 con la terminal', ['13:30-14:30', '01:30-02:30']],
   // T-B36: lo que queda fuera de la hora no puede cambiarla; los montos y lo que no es número pasan
-  ['a las 2', 'cobré 50 a las 2', ['01:30-02:30', '13:30-14:30']],
-  ['a las 2', 'un cobro de 85 a las 2', ['01:30-02:30', '13:30-14:30']],
-  ['a las 2', 'cobré 45 a las 2', ['01:30-02:30', '13:30-14:30']],
-  ['a las 2', 'a las 2 cobré 85', ['01:30-02:30', '13:30-14:30']],
-  ['a las 2', 'a las 2, de $45', ['01:30-02:30', '13:30-14:30']],
-  ['a las 2', 'cobré $20 a las 2', ['01:30-02:30', '13:30-14:30']],
-  ['a las 2', 'cobré 20 pesos a las 2', ['01:30-02:30', '13:30-14:30']],
-  ['a las 2', 'a las 2.', ['01:30-02:30', '13:30-14:30']],
-  ['a las 2', '¿entró a las 2?', ['01:30-02:30', '13:30-14:30']],
+  ['a las 2', 'cobré 50 a las 2', ['13:30-14:30', '01:30-02:30']],
+  ['a las 2', 'un cobro de 85 a las 2', ['13:30-14:30', '01:30-02:30']],
+  ['a las 2', 'cobré 45 a las 2', ['13:30-14:30', '01:30-02:30']],
+  ['a las 2', 'a las 2 cobré 85', ['13:30-14:30', '01:30-02:30']],
+  ['a las 2', 'a las 2, de $45', ['13:30-14:30', '01:30-02:30']],
+  ['a las 2', 'cobré $20 a las 2', ['13:30-14:30', '01:30-02:30']],
+  ['a las 2', 'cobré 20 pesos a las 2', ['13:30-14:30', '01:30-02:30']],
+  ['a las 2', 'a las 2.', ['13:30-14:30', '01:30-02:30']],
+  ['a las 2', '¿entró a las 2?', ['13:30-14:30', '01:30-02:30']],
   ['a las 9 en la mañana', 'a las 9 en la mañana', ['08:30-09:30']], // «en/por la», «de esta» + mañana/tarde… = «de la …» (M1)
   ['a las 9 por la noche', 'a las 9 por la noche', ['20:30-21:30']],
   ['a las 9 de esta mañana', 'a las 9 de esta mañana', ['08:30-09:30']],
   // T-B36b: «H.MM» después de la hora niega; antes es un monto
-  ['a las 2', 'cobré 12.50 a las 2', ['01:30-02:30', '13:30-14:30']],
-  ['a las 2', 'a las 2 de $12.50', ['01:30-02:30', '13:30-14:30']],
-  ['a las 2', 'a las 2, de 12.50 pesos', ['01:30-02:30', '13:30-14:30']],
-  ['a las 2', 'a las 2 cobré 85.50', ['01:30-02:30', '13:30-14:30']], // 85 no es una hora
-  ['a las 2', 'a las 2 de 45 mxn', ['01:30-02:30', '13:30-14:30']], // marca de dinero «mxn»
-  ['a las 2', 'ayer en la tarde a las 2', ['01:30-02:30', '13:30-14:30']], // O1: sin marca en la hora de la IA no aplica
+  ['a las 2', 'cobré 12.50 a las 2', ['13:30-14:30', '01:30-02:30']],
+  ['a las 2', 'a las 2 de $12.50', ['13:30-14:30', '01:30-02:30']],
+  ['a las 2', 'a las 2, de 12.50 pesos', ['13:30-14:30', '01:30-02:30']],
+  ['a las 2', 'a las 2 cobré 85.50', ['13:30-14:30', '01:30-02:30']], // 85 no es una hora
+  ['a las 2', 'a las 2 de 45 mxn', ['13:30-14:30', '01:30-02:30']], // marca de dinero «mxn»
+  ['a las 2', 'ayer en la tarde a las 2', ['13:30-14:30', '01:30-02:30']], // O1: sin marca en la hora de la IA no aplica
   ['2 pm', '¿entró a las 2 pm?', ['13:30-14:30']],
-  ['a las 2', '¿entró el cobro de una clienta a las 2?', ['01:30-02:30', '13:30-14:30']], // O4: «una» sola no es «una hora»
+  ['a las 2', '¿entró el cobro de una clienta a las 2?', ['13:30-14:30', '01:30-02:30']], // O4: «una» sola no es «una hora»
   // O3: la hora puede empezar al inicio, tras un espacio, «¿» o «(»
-  ['a las 2', '¿a las 2 entró algo?', ['01:30-02:30', '13:30-14:30']],
-  ['a las 2', 'el cobro (a las 2) no sale', ['01:30-02:30', '13:30-14:30']],
-  ['2:30', '¿2:30?', ['02:00-03:00', '14:00-15:00']],
+  ['a las 2', '¿a las 2 entró algo?', ['13:30-14:30', '01:30-02:30']],
+  ['a las 2', 'el cobro (a las 2) no sale', ['13:30-14:30', '01:30-02:30']],
+  ['2:30', '¿2:30?', ['14:00-15:00', '02:00-03:00']],
   ['14:30', '14:30 con tarjeta', ['14:00-15:00']],
   // T-B36c: «del día de hoy/ayer» es una fecha, no la marca del mediodía
-  ['a las 2', '¿entró a las 2 del día de hoy?', ['01:30-02:30', '13:30-14:30']],
-  ['las 2', 'el cobro de las 2 del día de ayer', ['01:30-02:30', '13:30-14:30']],
+  ['a las 2', '¿entró a las 2 del día de hoy?', ['13:30-14:30', '01:30-02:30']],
+  ['las 2', 'el cobro de las 2 del día de ayer', ['13:30-14:30', '01:30-02:30']],
   ['a las 2 pm', '¿entró a las 2 pm del día de hoy?', ['13:30-14:30']],
   ['a las 12 del día', 'a las 12 del día', ['11:30-12:30']], // la hora de la IA no cambia: sigue siendo mediodía
 ])('yesterday, «%s» → %j', (time, message, windows) => expect(shown(timeWindows(time, message, 'yesterday', at('13:00')))).toEqual(windows))
@@ -296,7 +300,7 @@ it.each([
 )
 // T-B48 (Codex bloque 3 r1 y r2): `timeWindows` no excusa el monto. Un monto chico sin «$» junto a una hora niega, como en T-B36: la IA
 // puede haber tomado por monto la hora corregida. Con «$» contesta. `matchAmount` sí acepta el monto en todos (está en el mensaje).
-const BOTH = ['01:30-02:30', '13:30-14:30']
+const BOTH = ['13:30-14:30', '01:30-02:30'] // «ayer»: la de las 2 es la madrugada de hoy, la cola del día de negocio de ayer
 it.each([
   ['a las 2', 'cobro de 20 a las 2', '20'], // T-B48: costo aceptado, un monto chico sin «$» antes de la hora pide reformular
   ['a las 2', 'a las 2 un cobro de 20', '20'], // T-B48: costo aceptado, también después de la hora
@@ -323,27 +327,29 @@ it.each([
   expect(matchAmount(message, claimed)?.toFixed(2)).toBe(new Prisma.Decimal(claimed).toFixed(2))
   expect(shown(timeWindows(time, message, 'yesterday', at('13:00')))).toEqual(windows)
 })
-it('no hour → the whole day: today until now, yesterday complete', () => {
-  expect(shown(timeWindows(null, 'un cobro de 850', 'today', at('13:00')))).toEqual(['00:00-13:00'])
-  expect(shown(timeWindows(null, 'un cobro de 850 ayer', 'yesterday', at('13:00')))).toEqual(['00:00-23:59'])
-  expect(shown(timeWindows('', 'un cobro de 850', 'today', at('13:00')))).toEqual(['00:00-13:00'])
-  expect(shown(timeWindows('   ', 'un cobro de 850', 'today', at('13:00')))).toEqual(['00:00-13:00']) // m4
+it('no hour → the whole BUSINESS day (S2): today from 4:00 until now, yesterday complete until 3:59', () => {
+  expect(shown(timeWindows(null, 'un cobro de 850', 'today', at('13:00')))).toEqual(['04:00-13:00'])
+  expect(shown(timeWindows(null, 'un cobro de 850 ayer', 'yesterday', at('13:00')))).toEqual(['04:00-03:59'])
+  expect(shown(timeWindows('', 'un cobro de 850', 'today', at('13:00')))).toEqual(['04:00-13:00'])
+  expect(shown(timeWindows('   ', 'un cobro de 850', 'today', at('13:00')))).toEqual(['04:00-13:00']) // m4
 })
-it('Cancún: yesterday is the calendar day of that venue', () => {
+it('Cancún: yesterday is the business day of that venue (at 00:30 of the 12th, today is still the 11th)', () => {
   const w = dayBounds('yesterday', { timezone: 'America/Cancun', now: new Date('2026-11-12T05:30:00Z') }) // 00:30 del 12 en Cancún
-  expect([venueDayKey(w.from, 'America/Cancun'), venueDayKey(w.to, 'America/Cancun')]).toEqual(['2026-11-11', '2026-11-11'])
+  expect([diaDeNegocioDe(w.from, 'America/Cancun'), diaDeNegocioDe(w.to, 'America/Cancun')]).toEqual(['2026-11-10', '2026-11-10'])
 })
 
-it('a day when the clocks change: Tijuana lasts 25 h on 1-nov-2026 and 23 h on 8-mar-2026', () => {
+it('a business day when the clocks change: Tijuana lasts 25 h from 31-oct-2026 4:00 and 23 h from 7-mar-2026 4:00', () => {
   const tz = 'America/Tijuana'
   const iso = (w: TimeWindow) => [w.from.toISOString(), w.to.toISOString()]
-  expect(iso(dayBounds('yesterday', { timezone: tz, now: new Date('2026-11-02T18:00:00Z') }))).toEqual([
-    '2026-11-01T07:00:00.000Z',
-    '2026-11-02T07:59:59.999Z',
+  // Domingo 1-nov a las 12:00 PST: ayer de negocio es el sábado 31, de las 4:00 PDT (UTC−7) a las 3:59:59.999 PST (UTC−8) del domingo
+  expect(iso(dayBounds('yesterday', { timezone: tz, now: new Date('2026-11-01T20:00:00Z') }))).toEqual([
+    '2026-10-31T11:00:00.000Z',
+    '2026-11-01T11:59:59.999Z',
   ])
-  expect(iso(dayBounds('yesterday', { timezone: tz, now: new Date('2026-03-09T18:00:00Z') }))).toEqual([
-    '2026-03-08T08:00:00.000Z',
-    '2026-03-09T06:59:59.999Z',
+  // Domingo 8-mar a las 12:00 PDT: ayer de negocio es el sábado 7, de las 4:00 PST a las 3:59:59.999 PDT del domingo
+  expect(iso(dayBounds('yesterday', { timezone: tz, now: new Date('2026-03-08T19:00:00Z') }))).toEqual([
+    '2026-03-07T12:00:00.000Z',
+    '2026-03-08T10:59:59.999Z',
   ])
   const after = timeWindows('14:30', 'ayer a las 14:30', 'yesterday', { timezone: tz, now: new Date('2026-11-02T18:00:00Z') })
   expect(shown(after, tz)).toEqual(['14:00-15:00'])
@@ -386,14 +392,16 @@ describe('wholeDayBounds', () => {
     expect(iso(sunday)).toEqual(['2026-03-08T08:00:00.000Z', '2026-03-09T06:59:59.999Z'])
     expect(sunday.to.getTime() + 1 - sunday.from.getTime()).toBe(23 * 3_600_000)
   })
-  it('dayBounds keeps its from and ends today at now', () => {
+  it('dayBounds is the BUSINESS day (S2): today from its 4:00 until now, yesterday the whole business day before', () => {
     for (const clock of [
       { timezone: 'America/Mexico_City', now: new Date('2026-11-12T20:32:00Z') },
       { timezone: 'America/Cancun', now: new Date('2026-11-12T05:30:00Z') },
       { timezone: 'America/Tijuana', now: new Date('2026-11-01T20:00:00Z') },
     ]) {
-      expect(dayBounds('today', clock)).toEqual({ from: wholeDayBounds('today', clock).from, to: clock.now })
-      expect(dayBounds('yesterday', clock)).toEqual(wholeDayBounds('yesterday', clock))
+      expect(dayBounds('today', clock)).toEqual({ from: businessTodayBounds(clock).from, to: clock.now })
+      const ayer = dayBounds('yesterday', clock)
+      expect(ayer.to.getTime() + 1).toBe(businessTodayBounds(clock).from.getTime())
+      expect(diaDeNegocioDe(ayer.from, clock.timezone)).toBe(diaDeNegocioDe(ayer.to, clock.timezone))
     }
   })
 })
@@ -429,5 +437,52 @@ describe('lastDaysStart', () => {
     expect(lastDaysStart(7, { timezone: 'America/Tijuana', now: new Date('2026-03-14T20:00:00Z') }).toISOString()).toBe(
       '2026-03-08T08:00:00.000Z',
     )
+  })
+})
+
+// S2 (hz:117e7d39:D6, Codex código r1 #3 y revisión final): un solo «hoy» en el bot. Sin hora, la ventana es el día de NEGOCIO (de las
+// 4:00 a. m. a 1 ms antes de las 4:00 del día siguiente), como «Ventas de hoy». Con hora, de cada lectura (del día de calendario y del
+// de negocio) se busca la más reciente que ya empezó: «hoy a las 2 de la madrugada» preguntado a las 10:00 no se tira. Sábado 5-dic-2026.
+describe('S2 · el día de negocio en el bot', () => {
+  const sab = (hhmm: string) => ({ timezone: TZ, now: new Date(`2026-12-05T${hhmm}:00-06:00`) })
+  const iso = (w: TimeWindow[] | null) => w?.map(x => [x.from.toISOString(), x.to.toISOString()])
+  const local = (fecha: string, hhmm: string) => new Date(`2026-12-${fecha}T${hhmm}:00-06:00`).toISOString()
+
+  it('🔴 sin hora, «hoy» a las 02:00 del sábado es el viernes de negocio hasta ahora: el cobro del viernes a las 23:50 se encuentra', () => {
+    const [hoy] = timeWindows(null, '¿Entró un cobro de $450 hoy?', 'today', sab('02:00'))!
+    expect([hoy.from.toISOString(), hoy.to.toISOString()]).toEqual([local('04', '04:00'), local('05', '02:00')])
+    const cobro = new Date(local('04', '23:50'))
+    expect(+cobro >= +hoy.from && +cobro <= +hoy.to).toBe(true)
+  })
+
+  it('sin hora, «ayer» a las 02:00 del sábado es el jueves de negocio entero', () =>
+    expect(iso(timeWindows(null, '¿Entró un cobro de $450 ayer?', 'yesterday', sab('02:00')))).toEqual([
+      [local('03', '04:00'), new Date(Date.parse(local('04', '04:00')) - 1).toISOString()],
+    ]))
+
+  it('«hoy a las 2 de la madrugada» a las 10:00 es la de hoy (no se tira); a la 01:30 todavía no pasa', () => {
+    const mensaje = '¿Entró un cobro de $450 hoy a las 2 de la madrugada?'
+    expect(iso(timeWindows('a las 2 de la madrugada', mensaje, 'today', sab('10:00')))).toEqual([
+      [local('05', '01:30'), local('05', '02:30')],
+    ])
+    expect(timeWindows('a las 2 de la madrugada', mensaje, 'today', sab('01:30'))).toBeNull()
+  })
+
+  it('🔴 «anoche a las 2» como «ayer» a las 10:00: la madrugada de hoy (la del viernes de negocio) y el viernes a las 14:00', () =>
+    expect(iso(timeWindows('a las 2', '¿Entró un cobro de $450 anoche a las 2?', 'yesterday', sab('10:00')))).toEqual([
+      [local('04', '13:30'), local('04', '14:30')],
+      [local('05', '01:30'), local('05', '02:30')],
+    ]))
+
+  it('«anoche a las 2» como «ayer» a la 01:30: la madrugada del viernes y el viernes a las 14:00', () =>
+    expect(iso(timeWindows('a las 2', '¿Entró un cobro de $450 anoche a las 2?', 'yesterday', sab('01:30')))).toEqual([
+      [local('04', '01:30'), local('04', '02:30')],
+      [local('04', '13:30'), local('04', '14:30')],
+    ]))
+
+  it('«anoche a las 2» como «hoy»: a las 10:00, la madrugada de hoy; 🔴 a la 01:30, las 14:00 del viernes (hoy de negocio)', () => {
+    const mensaje = '¿Entró un cobro de $450 anoche a las 2?'
+    expect(iso(timeWindows('a las 2', mensaje, 'today', sab('10:00')))).toEqual([[local('05', '01:30'), local('05', '02:30')]])
+    expect(iso(timeWindows('a las 2', mensaje, 'today', sab('01:30')))).toEqual([[local('04', '13:30'), local('04', '14:30')]])
   })
 })

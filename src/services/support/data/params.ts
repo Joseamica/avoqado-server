@@ -1,7 +1,7 @@
 import { Prisma } from '@prisma/client'
 import { fromZonedTime } from 'date-fns-tz'
-import { venueDayKey } from '@/utils/venueDateKeys'
-import { finDelDiaDeNegocio, hoyDeNegocio, inicioDelDiaDeNegocio } from '@/utils/diaDeNegocio'
+import { addCivilDays, venueDayKey } from '@/utils/venueDateKeys'
+import { HORA_DE_CORTE, finDelDiaDeNegocio, hoyDeNegocio, inicioDelDiaDeNegocio } from '@/utils/diaDeNegocio'
 import type { DataScope } from './catalog'
 
 /** Monto, hora y día que propone la IA: el código sólo los acepta si están en el mensaje de la persona. Puras. */
@@ -82,14 +82,25 @@ export function wholeDayBounds(day: 'today' | 'yesterday', scope: Clock): TimeWi
   return { from: fromZonedTime(`${key}T00:00:00.000`, scope.timezone), to: fromZonedTime(`${key}T23:59:59.999`, scope.timezone) }
 }
 
+/** 'yyyy-mm-dd' del día de NEGOCIO de hoy o de ayer en la sucursal: a la 1:30 a. m. «hoy» todavía es ayer. */
+function businessDayKey(day: 'today' | 'yesterday', { timezone, now }: Clock): string {
+  const today = hoyDeNegocio(timezone, now)
+  return day === 'today' ? today : addCivilDays(today, -1)
+}
+
+/** El día de NEGOCIO entero de hoy o de ayer: de las 4:00 a. m. a 1 ms antes de las 4:00 del día siguiente, en la zona de la sucursal. */
+function wholeBusinessDay(day: 'today' | 'yesterday', scope: Clock): TimeWindow {
+  const key = businessDayKey(day, scope)
+  return { from: inicioDelDiaDeNegocio(key, scope.timezone), to: finDelDiaDeNegocio(key, scope.timezone) }
+}
+
 /**
  * El día de NEGOCIO de hoy de la sucursal (hz:117e7d39:D6): de las 4:00 a. m. a 1 ms antes de las 4:00 del día siguiente, en su zona; a
  * la 1:30 a. m. todavía es ayer. Las ventas lo usan (C1, como el panel, el correo y la IA); las reservas siguen en `wholeDayBounds`.
  * Sólo lee `scope.now`.
  */
 export function businessTodayBounds(scope: Clock): TimeWindow {
-  const dia = hoyDeNegocio(scope.timezone, scope.now)
-  return { from: inicioDelDiaDeNegocio(dia, scope.timezone), to: finDelDiaDeNegocio(dia, scope.timezone) }
+  return wholeBusinessDay('today', scope)
 }
 
 /**
@@ -102,9 +113,12 @@ export function lastDaysStart(days: number, scope: Clock): Date {
   return fromZonedTime(`${first.toISOString().slice(0, 10)}T00:00:00.000`, scope.timezone)
 }
 
-/** hoy: del inicio del día de la sucursal a `now`; ayer: el día completo. */
+/**
+ * El día de NEGOCIO de la pregunta (S2, hz:117e7d39:D6: un solo «hoy» en el bot, el de «Ventas de hoy»): hoy, de sus 4:00 a. m. a `now`;
+ * ayer, el día de negocio completo. Lo usan la búsqueda de un cobro sin hora (C2, C7) y la caja (C8).
+ */
 export function dayBounds(day: 'today' | 'yesterday', scope: Clock): TimeWindow {
-  const whole = wholeDayBounds(day, scope)
+  const whole = wholeBusinessDay(day, scope)
   return day === 'today' ? { from: whole.from, to: scope.now } : whole
 }
 
@@ -174,14 +188,15 @@ const LEFTOVER_WORD =
   /\b(?:la una|una hora|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|trece|catorce|quince|dieci\w+|veinte|veinti\w+|treinta|cuarenta|cincuenta|media|cuarto|mediodia|medio dia|medianoche)\b/g
 
 /**
- * Sin hora: [dayBounds]. Con hora: ±30 min; de 1 a 12 sin «de la mañana/tarde/noche» ni «am/pm», sus dos lecturas. Cada ventana
- * se recorta al día y a `now`; la que empieza en el futuro se descarta; salen ordenadas de la más temprana a la más tardía. null = la hora no está en el mensaje, no es una hora, o
- * no quedó ninguna ventana.
+ * Sin hora: [dayBounds] (el día de negocio). Con hora: ±30 min; de 1 a 12 sin «de la mañana/tarde/noche» ni «am/pm», sus dos lecturas.
+ * Cada lectura se busca en el día de calendario y en el de negocio de la pregunta (de 0 a 3 la del de negocio es la madrugada del día
+ * siguiente) y queda la más reciente que ya empezó (S2): «hoy a las 2 de la madrugada» a las 10:00 es la de hoy, y «hoy a las 14» a la
+ * 1:30 es la de ayer (el hoy de negocio). Cada ventana se recorta a esos dos días y a `now`; la que empieza en el futuro se descarta;
+ * salen ordenadas de la más temprana a la más tardía. null = la hora no está en el mensaje, no es una hora, o no quedó ninguna ventana.
  */
 export function timeWindows(time: string | null, message: string, day: 'today' | 'yesterday', scope: Clock): TimeWindow[] | null {
-  const bounds = dayBounds(day, scope)
   const wanted = plain(time ?? '')
-  if (!wanted) return [bounds]
+  if (!wanted) return [dayBounds(day, scope)]
   const read = readings(wanted)
   if (!read || RANGE_WORD.test(wanted) || wanted.match(LEFTOVER_WORD)) return null
   // Tal cual en el mensaje, y completa cada vez que aparece: «a las 1» no está en «a las 10», ni «2 pm» en «12 pm», ni «a las 2» en «a las 2.30»,
@@ -208,17 +223,21 @@ export function timeWindows(time: string | null, message: string, day: 'today' |
     [...text.matchAll(LEFTOVER_NUMBER)].some(m => outside(m) && loose(m)) ||
     (read.marked && [...text.matchAll(ANY_MARKER)].some(outside))
   if (otherHour || leftover || found.some(cutShort)) return null
-  const key = dayKey(day, scope)
+  const calendar = wholeDayBounds(day, scope)
+  const business = wholeBusinessDay(day, scope)
+  const from = Math.min(calendar.from.getTime(), business.from.getTime())
+  const to = Math.min(Math.max(calendar.to.getTime(), business.to.getTime()), scope.now.getTime())
+  const keys = { calendar: dayKey(day, scope), business: businessDayKey(day, scope) }
   const pad = (n: number) => String(n).padStart(2, '0')
-  const windows = read.hours
-    .map(hour => {
-      // La noche que se atrasa el reloj, la hora repetida sólo cubre su primera vez
-      const at = fromZonedTime(`${key}T${pad(hour)}:${pad(read.minutes)}:00.000`, scope.timezone).getTime()
-      return {
-        from: new Date(Math.max(at - HALF_HOUR, bounds.from.getTime())),
-        to: new Date(Math.min(at + HALF_HOUR, bounds.to.getTime())),
-      }
-    })
-    .filter(w => w.from < w.to) // la que empieza después de `now` queda vacía
-  return windows.length ? windows : null
+  const windows = read.hours.flatMap(hour => {
+    // La noche que se atrasa el reloj, la hora repetida sólo cubre su primera vez
+    const instant = (key: string) => fromZonedTime(`${key}T${pad(hour)}:${pad(read.minutes)}:00.000`, scope.timezone).getTime()
+    // En el día de calendario y en el de negocio (de 0 a 3, la madrugada que le sigue): la más reciente que ya empezó
+    const latest = [instant(keys.calendar), instant(hour < HORA_DE_CORTE ? addCivilDays(keys.business, 1) : keys.business)]
+      .map(at => ({ at, from: Math.max(at - HALF_HOUR, from), to: Math.min(at + HALF_HOUR, to) }))
+      .filter(w => w.from < w.to) // la que empieza después de `now` queda vacía
+      .sort((a, b) => b.at - a.at)[0]
+    return latest ? [{ from: new Date(latest.from), to: new Date(latest.to) }] : []
+  })
+  return windows.length ? windows.sort((a, b) => a.from.getTime() - b.from.getTime()) : null
 }

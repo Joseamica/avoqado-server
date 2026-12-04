@@ -95,7 +95,7 @@ módulo de la B (como `paymentText.ts`).
    - **Un método que cambia lo que recibe** (`push`, `splice`, `set`, `sort`, `reverse`…, y todo `set…` de `Date`: `setHours`, `setTime`,
      `setUTCDate`…) **sólo sobre una variable declarada en la misma función**. Nunca sobre un parámetro (`scope.now.setHours(0, 0, 0, 0)`,
      `result.rows.sort()`), sobre algo que no es una variable (lo que devuelve una llamada, `lista().push(x)`, o un arreglo armado ahí,
-     `[...filas].sort()`), algo importado, del módulo o `this`. Para el día: `dayBounds` (hoy hasta `scope.now`), `wholeDayBounds` (el día
+     `[...filas].sort()`), algo importado, del módulo o `this`. Para el día: `dayBounds` (el día de NEGOCIO, de las 4:00 a. m.; hoy hasta `scope.now`), `wholeDayBounds` (el día
      calendario entero) o `lastDaysStart` (los últimos N días calendario, hoy incluido; lo creó C3), de `params.ts`, que escriben el día de
      la sucursal como texto. Nunca `setHours(0, 0, 0, 0)` (usa la zona del proceso) ni `venueStartOfDay`/`venueEndOfDay` (D19: en casos
      raros dependen de la zona del proceso); si el servicio del panel pide los bordes en ISO, pásale `.toISOString()` de lo que dio el

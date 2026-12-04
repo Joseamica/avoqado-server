@@ -62,9 +62,11 @@ it('the template of the plan, exactly, and it passes the check', () =>
     ].join('\n'),
   ))
 
-it('two windows: «ayer entre 01:30 y 02:30 o entre 13:30 y 14:30»; the tip only when it is more than zero', () =>
+// S2 (hz:117e7d39:D6): «ayer a las 2» a las 14:32 del 12 es la madrugada del 12 (la cola del día de negocio del 11), después de la tarde del 11
+it('two windows: «ayer entre 13:30 y 14:30 o entre 01:30 y 02:30», in time order; the tip only when it is more than zero', () =>
   expect(
     render(params({ day: 'yesterday', time: 'a las 2' }, '¿Entró un cobro de 935 ayer a las 2?'), [
+      row({ createdAt: at('01:52'), status: 'REFUNDED' }),
       row({
         createdAt: at('14:05', 11),
         amount: new Prisma.Decimal('935'),
@@ -73,13 +75,12 @@ it('two windows: «ayer entre 01:30 y 02:30 o entre 13:30 y 14:30»; the tip onl
         cardBrand: null,
         last4: null,
       }),
-      row({ createdAt: at('01:52', 11), status: 'REFUNDED' }),
     ]),
   ).toBe(
     [
-      'Cobros de exactamente $935.00 ayer entre 01:30 y 02:30 o entre 13:30 y 14:30 en Flautas Coyoacán (corte 14:32): 2',
-      '14:05 · $935.00 · Efectivo · Completado',
+      `Cobros de exactamente $935.00 ayer entre 13:30 y 14:30 o entre 01:30 y 02:30 en ${scope.venueName} (corte 14:32): 2`,
       '01:52 · $850.00 + propina $85.00 · Visa terminación 4242 · Reembolsado',
+      '14:05 · $935.00 · Efectivo · Completado',
     ].join('\n'),
   ))
 

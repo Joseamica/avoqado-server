@@ -146,15 +146,17 @@ it('«¿Entraron a caja 850 pesos hoy?»: the number with «pesos» after «caja
   expect(lines.slice(1)).toEqual([expect.stringMatching(/^\d{2}:\d{2} · \$850\.00 · Efectivo · Completado$/)])
 })
 
-it('two windows of an hour said without am/pm: «ayer entre 01:30 y 02:30 o entre 13:30 y 14:30», newest first', async () => {
-  await seedPayment(f.northId, at('01:52', 11), { amount: 935 })
+// S2 (hz:117e7d39:D6): «ayer» es el día de NEGOCIO del 11 (de sus 4:00 a las 3:59 del 12): «a las 2» es la madrugada del 12, no la del 11
+it('two windows of an hour said without am/pm: «ayer entre 13:30 y 14:30 o entre 01:30 y 02:30», newest first', async () => {
+  await seedPayment(f.northId, at('01:52', 12), { amount: 935 })
   await seedPayment(f.northId, at('14:05', 11), { amount: 900, tip: 35, cardBrand: 'MASTERCARD' })
   await seedPayment(f.northId, at('08:00', 11), { amount: 935 }) // fuera de las dos ventanas
+  await seedPayment(f.northId, at('01:52', 11), { amount: 935 }) // la madrugada del 11 es del día de negocio del 10
   expect(await answerAt({ day: 'yesterday', time: 'a las 2' }, '¿Entró un cobro de 935 ayer a las 2?')).toBe(
     [
-      'Cobros de exactamente $935.00 ayer entre 01:30 y 02:30 o entre 13:30 y 14:30 en Flautas Coyoacán (corte 14:32): 2',
-      '14:05 · $900.00 + propina $35.00 · Mastercard · Completado',
+      `Cobros de exactamente $935.00 ayer entre 13:30 y 14:30 o entre 01:30 y 02:30 en ${scopeFor(f.northId).venueName} (corte 14:32): 2`,
       '01:52 · $935.00 · Efectivo · Completado',
+      '14:05 · $900.00 + propina $35.00 · Mastercard · Completado',
     ].join('\n'),
   )
 })
