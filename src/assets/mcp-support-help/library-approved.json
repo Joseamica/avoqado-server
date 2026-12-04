@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-04T17:02:52.760Z",
-  "approvedHash": "9936351d17eecb759e7b31db3c454d870fa34951de4e09291c430605fc234f88",
+  "approvedAt": "2026-12-04T17:16:34.594Z",
+  "approvedHash": "a994f4c80167efac59aca087f208d988f031a01ed18103a9d7b09d911d1f6138",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -572,7 +572,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/configuracion/asignar-permisos-roles": {
-      "sha256": "066d4f7eeef2a3b78ed812da318e5e0c24eb2f50853c205cbb5c3677b8631af8",
+      "sha256": "dacc0a04235ae89a958430d3949abda0a47e070983b65874191506c350b90bca",
       "requiredPermissions": [
         "settings:manage"
       ]

@@ -70,7 +70,7 @@ Quien hace reembolsos o reimprime tickets de cuentas de otros necesita conservar
 
 Si el usuario no ve una sección, revisa primero su rol y después el permiso del módulo. Si ve información de más, reduce permisos y valida si tiene acceso a otras sucursales. Si el cambio no aparece de inmediato, pide cerrar sesión, borrar filtros o recargar el Dashboard. Si la pantalla no aparece, tu usuario no tiene permiso administrativo suficiente.
 
-Si al guardar sale **Recarga la página: los permisos cambiaron desde que la abriste.**, otra persona (o tú en otra pestaña) cambió ese rol mientras lo editabas. Toca **Recargar**, revisa cómo quedó y vuelve a hacer tu cambio. Si sale **Recarga la página: este puesto ya se guardó con la versión nueva de «Roles y permisos».**, también toca **Recargar**. Si sale **No se puede quitar «…»: lo necesita «…». Quita las dos.** (con los nombres internos de los permisos), toca **Apagar las dos** para quitar ambos.
+Si al guardar sale **Recarga la página: los permisos cambiaron desde que la abriste.**, otra persona (o tú en otra pestaña) cambió ese rol mientras lo editabas. Toca **Recargar**, revisa cómo quedó y vuelve a hacer tu cambio. Si sale **Recarga la página: este puesto ya se guardó con la versión nueva de «Roles y permisos».**, también toca **Recargar**. Si sale **No se puede quitar «…»: lo necesita «…». Quita las dos.** (con los nombres de los permisos como los ves en la pantalla), toca **Apagar las dos**, el botón junto al aviso, para quitar ambos.
 
 ## Buenas prácticas de seguridad
 
