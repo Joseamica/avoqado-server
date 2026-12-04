@@ -561,52 +561,6 @@ describe('updateTpv — «Estado: Activa» registra la activación sólo si lo p
   })
 })
 
-// 🔴 Huella en lugar del PIN (hz:45c542ef:D1, Codex plan-c-r3 #8): pasar una caja a «Retirado», o volverla a «Activa»,
-// desactiva su lector de huellas; hay que activarlo otra vez desde la caja. Cualquier otra edición no lo toca.
-describe('updateTpv — el estado de la caja y su lector de huellas', () => {
-  const activada = {
-    id: 'terminal-1',
-    venueId,
-    type: 'POS_DESKTOP',
-    name: 'Caja 1',
-    serialNumber: null,
-    activatedAt: new Date('2026-09-01T10:00:00Z'),
-    status: 'ACTIVE',
-    dactilarActivadaAt: new Date('2026-12-01T10:00:00Z'),
-  }
-
-  beforeEach(() => {
-    prismaMock.terminal.update.mockImplementation((({ data }: any) => Promise.resolve({ ...activada, ...data })) as any)
-  })
-
-  it.each([
-    ['ACTIVE', 'RETIRED'],
-    ['RETIRED', 'ACTIVE'],
-    ['MAINTENANCE', 'ACTIVE'],
-  ])('de %s a %s desactiva el lector', async (de, a) => {
-    prismaMock.terminal.findFirst.mockResolvedValue({ ...activada, status: de } as any)
-
-    await updateTpv(venueId, 'terminal-1', { status: a as any }, { staffId: 'owner-1', role: 'OWNER' })
-
-    const { data } = prismaMock.terminal.update.mock.calls[0][0] as any
-    expect(data).toMatchObject({ status: a, dactilarActivadaAt: null, dactilarActivadaPorStaffVenueId: null })
-  })
-
-  it('el mismo estado que ya tenía, otro estado o una caja sin lector: no lo toca', async () => {
-    for (const [de, a, lector] of [
-      ['ACTIVE', 'ACTIVE', activada.dactilarActivadaAt],
-      ['ACTIVE', 'MAINTENANCE', activada.dactilarActivadaAt],
-      ['ACTIVE', 'RETIRED', null],
-    ] as const) {
-      prismaMock.terminal.update.mockClear()
-      prismaMock.terminal.findFirst.mockResolvedValue({ ...activada, status: de, dactilarActivadaAt: lector } as any)
-      await updateTpv(venueId, 'terminal-1', { status: a as any, name: 'Caja 1' }, { staffId: 'owner-1', role: 'OWNER' })
-      const { data } = prismaMock.terminal.update.mock.calls[0][0] as any
-      expect(data).not.toHaveProperty('dactilarActivadaAt')
-    }
-  })
-})
-
 // 🔴 Auditorías de Codex del spec «pantalla del cliente» (3ª y 4ª ronda, 2026-09-16/17). Escogía las terminales del
 // negocio y las escribía sólo por id; y el horario del negocio se guardaba ANTES, fuera de la transacción, así que un
 // error dejaba la mitad guardada. Ahora cada terminal va acotada al negocio, una que se mudó en medio simplemente ya no

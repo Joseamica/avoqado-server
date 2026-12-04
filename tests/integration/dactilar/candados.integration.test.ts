@@ -4,14 +4,21 @@
  * y se COMPRUEBA en `pg_stat_activity` (`esperarBloqueado`), nunca por tiempos.
  *  · dos altas a la vez en la sucursal: la segunda espera y recibe HUELLA_LISTA_VIEJA (Review Focus 2);
  *  · una llave que vence mientras su alta espera el candado de la sucursal: HUELLA_LLAVE;
- *  · quitar contra eliminar a la persona, en los dos órdenes: no se traban (un solo orden de candados).
+ *  · quitar contra eliminar a la persona, en los dos órdenes: no se traban (un solo orden de candados);
+ *  · repartir trae las plantillas descifradas (su `select` le gana al `serverOnlyOmit` del cliente).
  */
 import '../../__helpers__/integration-setup'
 import prisma from '@/utils/prismaClient'
 import { aparcarLaSiguienteTransaccion, aTiempo, esperarBloqueado } from '@tests/__helpers__/candadosDePostgres'
 import { abrirLlave } from '@/services/mobile/dactilar/llaveDeAlta'
 import { VERSION_VIGENTE_DEL_PERMISO } from '@/services/mobile/dactilar/textosDelPermiso'
-import { FORMATO_DACTILAR, empezarAlta, guardarAlta, quitarPlantillaDactilar } from '@/services/mobile/dactilar/plantillaDactilar.service'
+import {
+  FORMATO_DACTILAR,
+  empezarAlta,
+  guardarAlta,
+  huellasParaLaCaja,
+  quitarPlantillaDactilar,
+} from '@/services/mobile/dactilar/plantillaDactilar.service'
 
 const sello = `dactilar2-${Date.now()}${Math.random().toString(36).slice(2, 6)}`
 const TOMAS = [Buffer.from([0xa2, 1, 2, 3]).toString('base64')]
@@ -143,6 +150,24 @@ it('🔴 llave que vence mientras espera el candado de la sucursal ⇒ HUELLA_LL
   }
   expect(await prisma.plantillaDactilar.findUnique({ where: { staffVenueId: p.staffVenueId } })).toBeNull()
   expect(await version()).toBe(v)
+})
+
+it('repartir trae las plantillas descifradas: un alta guardada sale con las mismas tomas', async () => {
+  const p = await persona()
+  const { llave, revision } = await empezar(p)
+  await guardar(llave, await version())
+
+  const r = await huellasParaLaCaja({ venueId: venueId!, sesionId })
+  expect('huellas' in r && r.huellas.find(h => h.staffVenueId === p.staffVenueId)).toEqual({
+    staffVenueId: p.staffVenueId,
+    staffId: p.staffId,
+    nombre: expect.stringContaining('Prueba'),
+    rol: 'CASHIER',
+    revision,
+    formato: FORMATO_DACTILAR,
+    plantillas: TOMAS,
+  })
+  expect(await huellasParaLaCaja({ venueId: venueId!, sesionId, version: r.version })).toEqual({ version: r.version, sinCambios: true })
 })
 
 describe('🔴 quitar contra eliminar a la persona: no se traban (dos clientes)', () => {

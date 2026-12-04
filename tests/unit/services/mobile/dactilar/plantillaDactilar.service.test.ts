@@ -9,6 +9,7 @@ jest.mock('@/middlewares/checkPermission.middleware', () => ({ staffHasPermissio
 import crypto from 'crypto'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { logAction } from '@/services/dashboard/activity-log.service'
+import logger from '@/config/logger'
 import { staffHasPermissionInVenue } from '@/middlewares/checkPermission.middleware'
 import { createTokenCipher } from '@/lib/token-encryption'
 import { abrirLlave, sellarLlave, VIGENCIA_DE_LA_LLAVE_MS } from '@/services/mobile/dactilar/llaveDeAlta'
@@ -550,6 +551,23 @@ describe('guardar el alta', () => {
     expect((await guardar(llave)).cambio).toBe(1)
   })
 
+  it('🔴 la transacción vencida (P2028) también es 503 HUELLA_REINTENTA, en guardar y en quitar', async () => {
+    const { llave, revision } = await empezar(ANA)
+    alTomarCandado = sql => {
+      if (sql.includes('FROM "DactilarDeLaSucursal"')) throw Object.assign(new Error('Transaction already closed'), { code: 'P2028' })
+    }
+    expect(await codigo(guardar(llave))).toBe('HUELLA_REINTENTA')
+    alTomarCandado = null
+    await guardar(llave)
+    alTomarCandado = () => {
+      throw Object.assign(new Error('Transaction already closed'), { code: 'P2028' })
+    }
+    expect(
+      await codigo(quitarPlantillaDactilar({ venueId: VENUE, staffVenueId: ANA, revision, quitadaPorStaffVenueId: null, por: 'pos' })),
+    ).toBe('HUELLA_REINTENTA')
+    expect(fila(ANA)!.quitadaAt).toBeNull()
+  })
+
   it('los candados van en el orden único: Staff → StaffVenue → PlantillaDactilar → DactilarDeLaSucursal', async () => {
     const orden: string[] = []
     alTomarCandado = sql => orden.push(sql.match(/FROM "(\w+)"/)![1])
@@ -598,6 +616,19 @@ describe('repartir la lista a las cajas', () => {
     expect(prismaMock.plantillaDactilar.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ take: 501, orderBy: { staffVenueId: 'asc' } }),
     )
+  })
+})
+
+describe('repartir: una vigente sin plantilla', () => {
+  it('no se reparte y queda en el log (sin contenido), con el total real', async () => {
+    huellaGuardada(ANA)
+    huellaGuardada(BETO, { plantillasCifradas: null })
+    db.sucursales[VENUE] = 2
+
+    const r = (await huellasParaLaCaja({ venueId: VENUE, sesionId: SESION })) as { total: number; huellas: { staffVenueId: string }[] }
+    expect(r.huellas.map(h => h.staffVenueId)).toEqual([ANA])
+    expect(r.total).toBe(2)
+    expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('sin plantilla'), { venueId: VENUE, staffVenueId: BETO })
   })
 })
 

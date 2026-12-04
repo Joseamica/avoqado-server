@@ -86,6 +86,10 @@ beforeEach(() => {
   process.env.DACTILAR_PLANTILLA_KEY = 'e'.repeat(64)
   tokens.clear()
   mockConsume.mockImplementation(async ({ token }: { token: string }) => (tokens.delete(token) ? { authorizedById: GERENTE } : null))
+  // La revisión sin gastar de `hayAutorizacionViva`: viva = todavía en el juego de tokens.
+  prismaMock.permissionOverride.findFirst.mockImplementation(async ({ where }: any) =>
+    where.token.in.some((t: string) => tokens.has(t)) ? { id: 'cpermisooverride000000000' } : null,
+  )
   mockEmpezar.mockResolvedValue({ llave: 'LLAVE', revision: 'crev', venceAt: '2026-12-03T00:03:00.000Z', version: 0 })
   // Membresía y permiso: una cajera de la sucursal (sin teams:update).
   prismaMock.staff.findUnique.mockResolvedValue({ active: true })
@@ -161,6 +165,25 @@ it('🔴 PIN de la persona equivocado da HUELLA_PIN_DE_LA_PERSONA y NO gasta la 
   expect(mockConsume).not.toHaveBeenCalled()
   expect(tokens.has('tok')).toBe(true)
   expect(mockEmpezar).not.toHaveBeenCalled()
+})
+
+it('🔴 sesión sin teams:update y sin autorización viva: el 403 de siempre y el PIN de la persona NO se compara', async () => {
+  for (const encabezado of [undefined, 'inventado']) {
+    const out = await correr(ALTAS, 'post', { body: cuerpoDelAlta('9999'), token: encabezado })
+    expect(out.status).toBe(403)
+    expect(out.json).toMatchObject({ error: 'Forbidden', required: 'teams:update' })
+    expect(out.error).toBeUndefined()
+  }
+  // Nadie buscó a la persona ni su PIN (ni la caja): no hay respuesta distinta para un PIN correcto o uno equivocado.
+  expect(prismaMock.staffVenue.findFirst.mock.calls.filter(([a]: any) => a.where.id === ANA)).toHaveLength(0)
+  expect(prismaMock.session.findUnique).not.toHaveBeenCalled()
+  expect(mockEmpezar).not.toHaveBeenCalled()
+})
+
+it('una sesión que sí puede registrar (gerente) compara el PIN sin traer autorización', async () => {
+  prismaMock.staffVenue.findUnique.mockResolvedValue({ role: StaffRole.MANAGER, active: true, permissionSetId: null, permissionSet: null })
+  const out = await correr(ALTAS, 'post', { body: cuerpoDelAlta('9999') })
+  expect(out.error).toMatchObject({ statusCode: 422, code: 'HUELLA_PIN_DE_LA_PERSONA' })
 })
 
 it('🔴 la autorización de gerente se gasta al empezar: un segundo empezar con el mismo token ⇒ 403', async () => {

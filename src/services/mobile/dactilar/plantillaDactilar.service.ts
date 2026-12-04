@@ -53,12 +53,16 @@ const cifrador = createTokenCipher('DACTILAR_PLANTILLA_KEY')
 /** ¿Hay llave? Sin ella todo `/dactilar` contesta HUELLA_NO_DISPONIBLE y lo demás de la API sigue igual. */
 export const dactilarDisponible = () => /^[0-9a-f]{64}$/i.test(process.env.DACTILAR_PLANTILLA_KEY ?? '')
 
-/** Un bloqueo cruzado o una falla de serialización de Postgres: reintentar con lo mismo es seguro. */
+/**
+ * Un bloqueo cruzado (40P01), una falla de serialización o la transacción interactiva vencida (P2028): nada quedó escrito y
+ * reintentar con lo mismo es seguro.
+ */
 async function reintentableComo503<T>(trabajo: () => Promise<T>): Promise<T> {
   try {
     return await trabajo()
   } catch (e) {
-    if (isDeadlockError(e) || isSerializationFailure(e))
+    const vencida = (e as { code?: unknown } | null)?.code === 'P2028'
+    if (vencida || isDeadlockError(e) || isSerializationFailure(e))
       throw new ServiceUnavailableError('No se pudo guardar. Intenta otra vez.', 'HUELLA_REINTENTA')
     throw e
   }
@@ -95,6 +99,27 @@ export async function quienAutoriza(p: { venueId: string; staffId: string; overr
     select: { id: true },
   })
   return fila?.id ?? null
+}
+
+/**
+ * ¿La petición trae una autorización de gerente VIVA para registrar huellas (sin gastarla)? Sólo para decidir si se puede comparar
+ * el PIN de la persona antes de `checkPermission`: un encabezado inventado no abre esa puerta. Las mismas condiciones con que
+ * `consumePermissionOverride` la gastaría después (de esta sucursal, `teams:update`, sin usar, sin llave de operación, vigente).
+ */
+export async function hayAutorizacionViva(p: { venueId: string; tokens: string[] }): Promise<boolean> {
+  if (!p.tokens.length) return false
+  const fila = await prisma.permissionOverride.findFirst({
+    where: {
+      token: { in: p.tokens.slice(0, 4) },
+      venueId: p.venueId,
+      permission: 'teams:update',
+      consumedAt: null,
+      operationKey: null,
+      expiresAt: { gt: new Date() },
+    },
+    select: { id: true },
+  })
+  return !!fila
 }
 
 /** Activa el lector en la caja de la sesión. Idempotente: la segunda vez contesta la fecha de la primera. */
@@ -343,21 +368,24 @@ export async function huellasParaLaCaja(p: {
       const total = await tx.plantillaDactilar.count({ where })
       // El tope del alta lo hace imposible; si pasa, se ve en el log y la caja recibe las primeras 500 con el total real.
       if (filas.length > TOPE_POR_SUCURSAL) logger.error('🚨 [DACTILAR] Más huellas vigentes que el tope en una sucursal', { total })
-      const huellas = filas.slice(0, TOPE_POR_SUCURSAL).flatMap(f =>
-        f.plantillasCifradas
-          ? [
-              {
-                staffVenueId: f.staffVenueId,
-                staffId: f.staffId,
-                nombre: nombreCompleto(f.staffVenue.staff),
-                rol: f.staffVenue.role,
-                revision: f.revision,
-                formato: f.formato ?? FORMATO_DACTILAR,
-                plantillas: JSON.parse(cifrador.decrypt(Buffer.from(f.plantillasCifradas))) as string[],
-              },
-            ]
-          : [],
-      )
+      const huellas = filas.slice(0, TOPE_POR_SUCURSAL).flatMap(f => {
+        if (!f.plantillasCifradas) {
+          // Vigente sin plantilla no debería existir (quitar y la baja borran las dos cosas juntas): se ve en el log, sin contenido.
+          logger.error('🚨 [DACTILAR] Huella vigente sin plantilla: no se reparte', { venueId: p.venueId, staffVenueId: f.staffVenueId })
+          return []
+        }
+        return [
+          {
+            staffVenueId: f.staffVenueId,
+            staffId: f.staffId,
+            nombre: nombreCompleto(f.staffVenue.staff),
+            rol: f.staffVenue.role,
+            revision: f.revision,
+            formato: f.formato ?? FORMATO_DACTILAR,
+            plantillas: JSON.parse(cifrador.decrypt(Buffer.from(f.plantillasCifradas))) as string[],
+          },
+        ]
+      })
       return { version, total, huellas }
     },
     { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },

@@ -3,6 +3,7 @@
  * servicio (`plantillaDactilar.service.ts`). La sesión es `authContext.sid`; la caja sale del aparato GUARDADO en esa sesión.
  */
 import { NextFunction, Request, Response } from 'express'
+import { checkPermission } from '../../middlewares/checkPermission.middleware'
 import * as servicio from '../../services/mobile/dactilar/plantillaDactilar.service'
 import { VERSION_VIGENTE_DEL_PERMISO } from '../../services/mobile/dactilar/textosDelPermiso'
 
@@ -21,9 +22,28 @@ export function exigirDactilar(_req: Request, _res: Response, next: NextFunction
   next(servicio.dactilarDisponible() ? undefined : servicio.errorDeHuella('HUELLA_NO_DISPONIBLE'))
 }
 
-/** Antes de `checkPermission`: la caja, la persona y su PIN. Así un PIN mal tecleado no gasta la autorización del gerente. */
-export async function revisarPersonaDelAlta(req: Request, _res: Response, next: NextFunction) {
+const permisoDeRegistrar = checkPermission('teams:update')
+
+/**
+ * Antes de `checkPermission`: la caja, la persona y su PIN. Así un PIN mal tecleado no gasta la autorización del gerente.
+ * Sin una autorización VIVA en la petición (`X-Permission-Override`; uno inventado no cuenta), primero el permiso de la sesión:
+ * si no lo tiene, el MISMO 403 de `checkPermission` sin comparar el PIN de nadie (no hay nada que gastar). Si no, una cajera sin
+ * el permiso podría probar si un PIN es de una compañera (422 contra 403).
+ */
+export async function revisarPersonaDelAlta(req: Request, res: Response, next: NextFunction) {
   try {
+    const encabezado = req.headers['x-permission-override']
+    const tokens = (typeof encabezado === 'string' ? encabezado : '')
+      .split(',')
+      .map(t => t.trim())
+      .filter(Boolean)
+    if (!(await servicio.hayAutorizacionViva({ venueId: req.params.venueId, tokens }))) {
+      let tienePermiso = false
+      await permisoDeRegistrar(req, res, () => {
+        tienePermiso = true
+      })
+      if (!tienePermiso) return // `checkPermission` ya contestó (403, o 500 si no pudo revisar)
+    }
     await servicio.revisarPersonaDelAlta({
       venueId: req.params.venueId,
       sesionId: sesionId(req),
