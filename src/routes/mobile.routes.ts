@@ -3219,7 +3219,7 @@ router.get('/venues/:venueId/suppliers', authenticateTokenMiddleware, requireVen
  *           type: string
  *     responses:
  *       200:
- *         description: List of tables with their current status and orders
+ *         description: "List of tables with their current status and orders. `settings.tableTimeColors` = { enabled, orangeMinutes, redMinutes } (colores de mesa por tiempo; se omite si no hay versiones; sin `revision`)."
  */
 router.get('/venues/:venueId/tables', authenticateTokenMiddleware, checkPermission('tables:read'), tableMobileController.getTables)
 
@@ -3237,7 +3237,7 @@ router.get('/venues/:venueId/tables', authenticateTokenMiddleware, checkPermissi
  *           type: string
  *     responses:
  *       200:
- *         description: "{ success, data: { tablesVersion, floorPlanVersion } }"
+ *         description: "{ success, data: { tablesVersion, floorPlanVersion, tableTimeColors: { enabled, orangeMinutes, redMinutes } } }"
  */
 router.get(
   '/venues/:venueId/tables/version',

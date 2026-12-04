@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-03T21:13:51.830Z",
-  "approvedHash": "c900a1013a95a3169b7a392f3a669f847540d457640f1947cc8873534c00e4e8",
+  "approvedAt": "2026-12-04T08:23:11.852Z",
+  "approvedHash": "a2c0c8f2c1ed91a6a1f7fb9718accad036f4e06c9cb6ac0fcd45c8822345a2ee",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -127,7 +127,7 @@
       ]
     },
     "android/impresoras/agregar-y-probar-impresora": {
-      "sha256": "43ed55a4dc729f5703127e48149c38d0214847ac2d6ff3a515aed90cbed5caf6",
+      "sha256": "4239a5e0d616bd892a9b0f63fa95302b9c82b7c5c352bcd741991fba3959b243",
       "requiredPermissions": []
     },
     "android/impresoras/la-comanda-no-sale": {
@@ -221,6 +221,14 @@
       "sha256": "2c3cf995d4a4440aa687436ffa79bb65265115a2101511615609499a2023af13",
       "requiredPermissions": [
         "orders:update"
+      ],
+      "featureCode": "TABLE_SERVICE",
+      "gateKind": "FEATURE"
+    },
+    "android/mesas/colores-de-mesa-por-tiempo": {
+      "sha256": "b43b302b10268f6dd85f0bd538d5d8793f5902bc35285a78526b8c9c5913d8d8",
+      "requiredPermissions": [
+        "tables:read"
       ],
       "featureCode": "TABLE_SERVICE",
       "gateKind": "FEATURE"
@@ -903,10 +911,17 @@
       ]
     },
     "dashboard/reportes/comparar-inicio-y-resumen-de-ventas": {
-      "sha256": "5c8fc116bfa5f6b0fbcfb74c7f054f68ea717e9dab090d24996a0aa77683bb3e",
+      "sha256": "fbf8a91f99af0c11aae6e52bcd88921efbf599b3a26927de82d0563c0bf58750",
       "requiredPermissions": [
         "home:read",
         "analytics:read",
+        "reports:read"
+      ]
+    },
+    "dashboard/reportes/dia-de-negocio": {
+      "sha256": "c583cf60a91dfe5020fce2e32e5468ce5c4cd0eae8c204628fe33c9c1fe898b6",
+      "requiredPermissions": [
+        "home:read",
         "reports:read"
       ]
     },
@@ -1481,7 +1496,7 @@
       ]
     },
     "windows/impresoras/agregar-y-probar-impresora": {
-      "sha256": "7310d9b212203366ff22fa1d014e6531a384987e0b173bc2817ff118e0e415dc",
+      "sha256": "d047d9efe1427b39ea40f0d115b417fdeaaa64c6565f845439c09b40a54daa12",
       "requiredPermissions": []
     },
     "windows/impresoras/la-comanda-no-sale": {
@@ -1580,6 +1595,14 @@
       "sha256": "3c7b5f3ae52a887d108bab49b5917281df7d1909b8fe6d3d409087dfea73d461",
       "requiredPermissions": [
         "orders:update"
+      ],
+      "featureCode": "TABLE_SERVICE",
+      "gateKind": "FEATURE"
+    },
+    "windows/mesas/colores-de-mesa-por-tiempo": {
+      "sha256": "58e6f42ea187ab87b033d760e32ff0f08980158308d1daa9238c86d083695372",
+      "requiredPermissions": [
+        "tables:read"
       ],
       "featureCode": "TABLE_SERVICE",
       "gateKind": "FEATURE"

@@ -302,6 +302,7 @@ import {
   assignDiscountToCustomerBodySchema,
   discountParamsSchema,
   venueParamsSchema as DiscountVenueParamsSchema,
+  appliedDiscountsQuerySchema,
 } from '../schemas/dashboard/discount.schema'
 import {
   createPromotionBodySchema,
@@ -12094,21 +12095,7 @@ router.get(
   validateRequest(
     z.object({
       params: DiscountVenueParamsSchema,
-      query: z.object({
-        from: z.string().max(40, 'La fecha inicial no es válida').optional(),
-        to: z.string().max(40, 'La fecha final no es válida').optional(),
-        reason: z.string().max(100, 'El motivo es demasiado largo').optional(),
-        page: z.coerce
-          .number({ invalid_type_error: 'La página debe ser un número' })
-          .int('La página debe ser un número entero')
-          .min(1, 'La página empieza en 1')
-          .optional(),
-        pageSize: z.coerce
-          .number({ invalid_type_error: 'El tamaño de página debe ser un número' })
-          .int('El tamaño de página debe ser un número entero')
-          .min(1, 'El tamaño de página mínimo es 1')
-          .optional(),
-      }),
+      query: appliedDiscountsQuerySchema,
     }),
   ),
   discountController.getAppliedDiscounts,

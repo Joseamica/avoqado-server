@@ -431,6 +431,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   set_stock_by_code: 'write',
   set_table_check_details: 'write',
   set_table_status: 'write',
+  set_table_time_colors: 'write',
   set_terminal_in_house_sdk: 'write',
   set_terminal_payment_strict_mode: 'write',
   settlement_calendar: 'read',

@@ -451,6 +451,14 @@
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/core/data/local/SecureStorage.kt": [
       {
+        "pagina": "android/mesas/colores-de-mesa-por-tiempo",
+        "sourceRef": "206171996720ea1896831bedd99d24df6ab8f1f5"
+      },
+      {
+        "pagina": "windows/mesas/colores-de-mesa-por-tiempo",
+        "sourceRef": "206171996720ea1896831bedd99d24df6ab8f1f5"
+      },
+      {
         "pagina": "windows/personal/cambiar-de-usuario",
         "sourceRef": "e6e784f02cb513a3863df00231eebefc214471c0"
       },
@@ -579,8 +587,16 @@
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/core/domain/PermissionLabels.kt": [
       {
+        "pagina": "android/mesas/colores-de-mesa-por-tiempo",
+        "sourceRef": "206171996720ea1896831bedd99d24df6ab8f1f5"
+      },
+      {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
         "sourceRef": "212f9cf4f150b7770cf6e753e5e2dbd78451948f"
+      },
+      {
+        "pagina": "windows/mesas/colores-de-mesa-por-tiempo",
+        "sourceRef": "206171996720ea1896831bedd99d24df6ab8f1f5"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/core/domain/PlanManager.kt": [
@@ -3818,11 +3834,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/data/PrinterService.kt": [
       {
         "pagina": "android/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
+        "sourceRef": "f0c4782deae2d2d6db3ee0bbcbb9f41d39294ce2"
       },
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
+        "sourceRef": "f0c4782deae2d2d6db3ee0bbcbb9f41d39294ce2"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/data/ReintentoDeComanda.kt": [
@@ -3864,11 +3880,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/data/model/PrinterModels.kt": [
       {
         "pagina": "android/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
+        "sourceRef": "f0c4782deae2d2d6db3ee0bbcbb9f41d39294ce2"
       },
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
+        "sourceRef": "f0c4782deae2d2d6db3ee0bbcbb9f41d39294ce2"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/presentation/ImpresorasDeEstaCaja.kt": [
@@ -3878,7 +3894,7 @@
       },
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
+        "sourceRef": "f0c4782deae2d2d6db3ee0bbcbb9f41d39294ce2"
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
@@ -3888,21 +3904,21 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/presentation/PrinterConfigSheet.kt": [
       {
         "pagina": "android/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
+        "sourceRef": "f0c4782deae2d2d6db3ee0bbcbb9f41d39294ce2"
       },
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
+        "sourceRef": "f0c4782deae2d2d6db3ee0bbcbb9f41d39294ce2"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/presentation/PrinterSettingsSheet.kt": [
       {
         "pagina": "android/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
+        "sourceRef": "f0c4782deae2d2d6db3ee0bbcbb9f41d39294ce2"
       },
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
+        "sourceRef": "f0c4782deae2d2d6db3ee0bbcbb9f41d39294ce2"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/receiptlayout/ReceiptLayoutInterpreter.kt": [
@@ -4394,7 +4410,7 @@
       },
       {
         "pagina": "android/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
+        "sourceRef": "f0c4782deae2d2d6db3ee0bbcbb9f41d39294ce2"
       },
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
@@ -4494,7 +4510,7 @@
       },
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
+        "sourceRef": "f0c4782deae2d2d6db3ee0bbcbb9f41d39294ce2"
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
@@ -4602,7 +4618,7 @@
       },
       {
         "pagina": "android/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
+        "sourceRef": "f0c4782deae2d2d6db3ee0bbcbb9f41d39294ce2"
       },
       {
         "pagina": "windows/clientes/pantalla-del-cliente",
@@ -4610,7 +4626,7 @@
       },
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
+        "sourceRef": "f0c4782deae2d2d6db3ee0bbcbb9f41d39294ce2"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDeAjustes.kt": [
@@ -4620,7 +4636,7 @@
       },
       {
         "pagina": "android/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
+        "sourceRef": "f0c4782deae2d2d6db3ee0bbcbb9f41d39294ce2"
       },
       {
         "pagina": "windows/clientes/pantalla-del-cliente",
@@ -4628,7 +4644,7 @@
       },
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
+        "sourceRef": "f0c4782deae2d2d6db3ee0bbcbb9f41d39294ce2"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt": [
@@ -4638,7 +4654,7 @@
       },
       {
         "pagina": "android/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
+        "sourceRef": "f0c4782deae2d2d6db3ee0bbcbb9f41d39294ce2"
       },
       {
         "pagina": "windows/clientes/pantalla-del-cliente",
@@ -4646,7 +4662,7 @@
       },
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
+        "sourceRef": "f0c4782deae2d2d6db3ee0bbcbb9f41d39294ce2"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/settings/domain/EnElPanelWeb.kt": [
@@ -4656,7 +4672,7 @@
       },
       {
         "pagina": "android/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
+        "sourceRef": "f0c4782deae2d2d6db3ee0bbcbb9f41d39294ce2"
       },
       {
         "pagina": "windows/clientes/pantalla-del-cliente",
@@ -4664,7 +4680,7 @@
       },
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
+        "sourceRef": "f0c4782deae2d2d6db3ee0bbcbb9f41d39294ce2"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/settings/domain/PosMode.kt": [
@@ -4799,18 +4815,44 @@
         "sourceRef": "c08d1cdd24dca7a7d172cce44d8a88fd94ab4081"
       },
       {
+        "pagina": "android/mesas/colores-de-mesa-por-tiempo",
+        "sourceRef": "206171996720ea1896831bedd99d24df6ab8f1f5"
+      },
+      {
         "pagina": "windows/lealtad/canjear-puntos",
         "sourceRef": "c08d1cdd24dca7a7d172cce44d8a88fd94ab4081"
+      },
+      {
+        "pagina": "windows/mesas/colores-de-mesa-por-tiempo",
+        "sourceRef": "206171996720ea1896831bedd99d24df6ab8f1f5"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/tables/data/TableServiceRepository.kt": [
+      {
+        "pagina": "android/mesas/colores-de-mesa-por-tiempo",
+        "sourceRef": "206171996720ea1896831bedd99d24df6ab8f1f5"
+      },
       {
         "pagina": "android/mesas/mover-o-unir-cuentas",
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
       },
       {
+        "pagina": "windows/mesas/colores-de-mesa-por-tiempo",
+        "sourceRef": "206171996720ea1896831bedd99d24df6ab8f1f5"
+      },
+      {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
         "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+      }
+    ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/tables/domain/ColoresPorTiempo.kt": [
+      {
+        "pagina": "android/mesas/colores-de-mesa-por-tiempo",
+        "sourceRef": "206171996720ea1896831bedd99d24df6ab8f1f5"
+      },
+      {
+        "pagina": "windows/mesas/colores-de-mesa-por-tiempo",
+        "sourceRef": "206171996720ea1896831bedd99d24df6ab8f1f5"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/tables/domain/EtiquetaDeMesa.kt": [
@@ -4839,8 +4881,26 @@
         "sourceRef": "a7651d2a6ecb3bd55bba5a90d67c0f344c37f359"
       },
       {
+        "pagina": "android/mesas/colores-de-mesa-por-tiempo",
+        "sourceRef": "206171996720ea1896831bedd99d24df6ab8f1f5"
+      },
+      {
         "pagina": "windows/mesas/abrir-cuenta-sin-mesa",
         "sourceRef": "a7651d2a6ecb3bd55bba5a90d67c0f344c37f359"
+      },
+      {
+        "pagina": "windows/mesas/colores-de-mesa-por-tiempo",
+        "sourceRef": "206171996720ea1896831bedd99d24df6ab8f1f5"
+      }
+    ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/tables/presentation/FloorPlanView.kt": [
+      {
+        "pagina": "android/mesas/colores-de-mesa-por-tiempo",
+        "sourceRef": "206171996720ea1896831bedd99d24df6ab8f1f5"
+      },
+      {
+        "pagina": "windows/mesas/colores-de-mesa-por-tiempo",
+        "sourceRef": "206171996720ea1896831bedd99d24df6ab8f1f5"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/tables/presentation/RebajaFija.kt": [
@@ -5023,6 +5083,10 @@
         "sourceRef": "9ffba05b58cda839dd74906ede1cca3847653a42"
       },
       {
+        "pagina": "android/mesas/colores-de-mesa-por-tiempo",
+        "sourceRef": "206171996720ea1896831bedd99d24df6ab8f1f5"
+      },
+      {
         "pagina": "android/mesas/mover-o-unir-cuentas",
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
       },
@@ -5045,6 +5109,10 @@
       {
         "pagina": "windows/mesas/anular-producto-enviado",
         "sourceRef": "9ffba05b58cda839dd74906ede1cca3847653a42"
+      },
+      {
+        "pagina": "windows/mesas/colores-de-mesa-por-tiempo",
+        "sourceRef": "206171996720ea1896831bedd99d24df6ab8f1f5"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
@@ -6202,7 +6270,7 @@
     "avoqado-android:desktop/plataforma/src/main/java/android/bluetooth/BluetoothAdapter.java": [
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
+        "sourceRef": "f0c4782deae2d2d6db3ee0bbcbb9f41d39294ce2"
       }
     ],
     "avoqado-android:desktop/plataforma/src/main/java/android/content/pm/PackageInfo.java": [
@@ -6572,7 +6640,7 @@
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/escritorio/impresion/ImpresorasDeWindows.kt": [
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
+        "sourceRef": "f0c4782deae2d2d6db3ee0bbcbb9f41d39294ce2"
       }
     ],
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/giftcards/presentation/CompartirLiga.kt": [
@@ -6594,13 +6662,13 @@
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/printing/data/SunmiInnerPrinter.kt": [
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
+        "sourceRef": "f0c4782deae2d2d6db3ee0bbcbb9f41d39294ce2"
       }
     ],
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/printing/data/UsbPrinterManager.kt": [
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
+        "sourceRef": "f0c4782deae2d2d6db3ee0bbcbb9f41d39294ce2"
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
@@ -8239,6 +8307,12 @@
         "sourceRef": "322ac7ffe32e321992ab5b38e3add90c8b1b6408"
       }
     ],
+    "avoqado-web-dashboard:avoqado-server/src/jobs/nightly-sales-summary.job.ts": [
+      {
+        "pagina": "dashboard/reportes/dia-de-negocio",
+        "sourceRef": "c095f4c8e6d653fcab65155d8500e29756a031eb"
+      }
+    ],
     "avoqado-web-dashboard:avoqado-server/src/lib/permissions.ts": [
       {
         "pagina": "dashboard/aparatos/bloqueo-de-pantalla",
@@ -8251,6 +8325,18 @@
       {
         "pagina": "dashboard/facturas/reenviar-descargar-o-cancelar-factura",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/mcp/tools/payments.ts": [
+      {
+        "pagina": "dashboard/reportes/dia-de-negocio",
+        "sourceRef": "c095f4c8e6d653fcab65155d8500e29756a031eb"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/mcp/tools/sales.ts": [
+      {
+        "pagina": "dashboard/reportes/dia-de-negocio",
+        "sourceRef": "c095f4c8e6d653fcab65155d8500e29756a031eb"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/middlewares/checkFeatureAccess.middleware.ts": [
@@ -8386,7 +8472,7 @@
       },
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "460718cad34ecfd350fc36787ad4b2fe32733189"
+        "sourceRef": "c095f4c8e6d653fcab65155d8500e29756a031eb"
       },
       {
         "pagina": "dashboard/reportes/ventas-por-hora-laboral",
@@ -8502,7 +8588,11 @@
       },
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "460718cad34ecfd350fc36787ad4b2fe32733189"
+        "sourceRef": "c095f4c8e6d653fcab65155d8500e29756a031eb"
+      },
+      {
+        "pagina": "dashboard/reportes/dia-de-negocio",
+        "sourceRef": "c095f4c8e6d653fcab65155d8500e29756a031eb"
       },
       {
         "pagina": "dashboard/reportes/ver-reembolsos",
@@ -8592,7 +8682,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/generalStats.dashboard.service.ts": [
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "460718cad34ecfd350fc36787ad4b2fe32733189"
+        "sourceRef": "c095f4c8e6d653fcab65155d8500e29756a031eb"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/loyalty.dashboard.service.ts": [
@@ -8698,7 +8788,11 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/sales-summary.dashboard.service.ts": [
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "460718cad34ecfd350fc36787ad4b2fe32733189"
+        "sourceRef": "c095f4c8e6d653fcab65155d8500e29756a031eb"
+      },
+      {
+        "pagina": "dashboard/reportes/dia-de-negocio",
+        "sourceRef": "c095f4c8e6d653fcab65155d8500e29756a031eb"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/salesSummaryCanales.ts": [
@@ -8710,7 +8804,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/salesSummaryPoblacion.ts": [
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "460718cad34ecfd350fc36787ad4b2fe32733189"
+        "sourceRef": "c095f4c8e6d653fcab65155d8500e29756a031eb"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/seatReconciliation.service.ts": [
@@ -8895,6 +8989,18 @@
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       }
     ],
+    "avoqado-web-dashboard:avoqado-server/src/utils/diaDeNegocio.ts": [
+      {
+        "pagina": "dashboard/reportes/dia-de-negocio",
+        "sourceRef": "c095f4c8e6d653fcab65155d8500e29756a031eb"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/utils/diaDeNegocioSql.ts": [
+      {
+        "pagina": "dashboard/reportes/dia-de-negocio",
+        "sourceRef": "c095f4c8e6d653fcab65155d8500e29756a031eb"
+      }
+    ],
     "avoqado-web-dashboard:avoqado-server/src/utils/zodEnEspanol.ts": [
       {
         "pagina": "dashboard/menu/crear-producto",
@@ -8989,6 +9095,12 @@
       {
         "pagina": "dashboard/reportes/ver-reembolsos",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+      }
+    ],
+    "avoqado-web-dashboard:src/components/LeyendaDelCorte.tsx": [
+      {
+        "pagina": "dashboard/reportes/dia-de-negocio",
+        "sourceRef": "c095f4c8e6d653fcab65155d8500e29756a031eb"
       }
     ],
     "avoqado-web-dashboard:src/components/ManualPaymentDialog/ExternalSourceCombobox.tsx": [
@@ -9134,7 +9246,11 @@
       },
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "460718cad34ecfd350fc36787ad4b2fe32733189"
+        "sourceRef": "c095f4c8e6d653fcab65155d8500e29756a031eb"
+      },
+      {
+        "pagina": "dashboard/reportes/dia-de-negocio",
+        "sourceRef": "c095f4c8e6d653fcab65155d8500e29756a031eb"
       },
       {
         "pagina": "dashboard/reportes/ver-cuando-cae-el-dinero",
@@ -9215,6 +9331,12 @@
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       }
     ],
+    "avoqado-web-dashboard:src/components/export-dialog.tsx": [
+      {
+        "pagina": "dashboard/reportes/dia-de-negocio",
+        "sourceRef": "c095f4c8e6d653fcab65155d8500e29756a031eb"
+      }
+    ],
     "avoqado-web-dashboard:src/components/receipts/ModernReceiptDesign.tsx": [
       {
         "pagina": "dashboard/caja/redondeo-de-efectivo",
@@ -9284,7 +9406,11 @@
     "avoqado-web-dashboard:src/hooks/useDashboardData.ts": [
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "460718cad34ecfd350fc36787ad4b2fe32733189"
+        "sourceRef": "c095f4c8e6d653fcab65155d8500e29756a031eb"
+      },
+      {
+        "pagina": "dashboard/reportes/dia-de-negocio",
+        "sourceRef": "c095f4c8e6d653fcab65155d8500e29756a031eb"
       },
       {
         "pagina": "dashboard/reportes/ventas-por-hora-laboral",
@@ -9292,6 +9418,10 @@
       }
     ],
     "avoqado-web-dashboard:src/lib/diasDeNegocio.ts": [
+      {
+        "pagina": "dashboard/reportes/dia-de-negocio",
+        "sourceRef": "c095f4c8e6d653fcab65155d8500e29756a031eb"
+      },
       {
         "pagina": "dashboard/reportes/ventas-por-hora-laboral",
         "sourceRef": "76fa6f62fadd872c9e24d88fab6a5954448bbb16"
@@ -9337,6 +9467,12 @@
       {
         "pagina": "dashboard/reportes/ver-cuando-cae-el-dinero",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+      }
+    ],
+    "avoqado-web-dashboard:src/locales/es/cashCloseout.json": [
+      {
+        "pagina": "dashboard/reportes/dia-de-negocio",
+        "sourceRef": "c095f4c8e6d653fcab65155d8500e29756a031eb"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/cfdi.json": [
@@ -9407,6 +9543,14 @@
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       },
       {
+        "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
+        "sourceRef": "c095f4c8e6d653fcab65155d8500e29756a031eb"
+      },
+      {
+        "pagina": "dashboard/reportes/dia-de-negocio",
+        "sourceRef": "c095f4c8e6d653fcab65155d8500e29756a031eb"
+      },
+      {
         "pagina": "dashboard/reportes/ver-reembolsos",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       },
@@ -9439,6 +9583,12 @@
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       }
     ],
+    "avoqado-web-dashboard:src/locales/es/delivery.json": [
+      {
+        "pagina": "dashboard/reportes/dia-de-negocio",
+        "sourceRef": "c095f4c8e6d653fcab65155d8500e29756a031eb"
+      }
+    ],
     "avoqado-web-dashboard:src/locales/es/financialConnections.json": [
       {
         "pagina": "dashboard/bancos/enviar-spei",
@@ -9462,7 +9612,7 @@
     "avoqado-web-dashboard:src/locales/es/home.json": [
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "460718cad34ecfd350fc36787ad4b2fe32733189"
+        "sourceRef": "c095f4c8e6d653fcab65155d8500e29756a031eb"
       },
       {
         "pagina": "dashboard/reportes/ventas-por-hora-laboral",
@@ -9537,6 +9687,12 @@
         "sourceRef": "f4e3180b42107eeb9e66a62174fa76fa21ffe9ad"
       }
     ],
+    "avoqado-web-dashboard:src/locales/es/orders.json": [
+      {
+        "pagina": "dashboard/reportes/dia-de-negocio",
+        "sourceRef": "c095f4c8e6d653fcab65155d8500e29756a031eb"
+      }
+    ],
     "avoqado-web-dashboard:src/locales/es/payment.json": [
       {
         "pagina": "dashboard/caja/redondeo-de-efectivo",
@@ -9553,6 +9709,10 @@
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+      },
+      {
+        "pagina": "dashboard/reportes/dia-de-negocio",
+        "sourceRef": "c095f4c8e6d653fcab65155d8500e29756a031eb"
       },
       {
         "pagina": "dashboard/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
@@ -9604,7 +9764,11 @@
       },
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "460718cad34ecfd350fc36787ad4b2fe32733189"
+        "sourceRef": "c095f4c8e6d653fcab65155d8500e29756a031eb"
+      },
+      {
+        "pagina": "dashboard/reportes/dia-de-negocio",
+        "sourceRef": "c095f4c8e6d653fcab65155d8500e29756a031eb"
       },
       {
         "pagina": "dashboard/reportes/ver-cuando-cae-el-dinero",
@@ -9810,7 +9974,11 @@
       },
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "460718cad34ecfd350fc36787ad4b2fe32733189"
+        "sourceRef": "c095f4c8e6d653fcab65155d8500e29756a031eb"
+      },
+      {
+        "pagina": "dashboard/reportes/dia-de-negocio",
+        "sourceRef": "c095f4c8e6d653fcab65155d8500e29756a031eb"
       },
       {
         "pagina": "dashboard/reportes/ver-cuando-cae-el-dinero",
@@ -10045,6 +10213,12 @@
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       }
     ],
+    "avoqado-web-dashboard:src/pages/Delivery/components/DeliveryLivePanel.tsx": [
+      {
+        "pagina": "dashboard/reportes/dia-de-negocio",
+        "sourceRef": "c095f4c8e6d653fcab65155d8500e29756a031eb"
+      }
+    ],
     "avoqado-web-dashboard:src/pages/GiftCards/components/GiftCardDelivery.tsx": [
       {
         "pagina": "dashboard/tarjetas-de-regalo/cambiar-destino-de-tarjeta-de-regalo",
@@ -10080,7 +10254,11 @@
     "avoqado-web-dashboard:src/pages/Home.tsx": [
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "460718cad34ecfd350fc36787ad4b2fe32733189"
+        "sourceRef": "c095f4c8e6d653fcab65155d8500e29756a031eb"
+      },
+      {
+        "pagina": "dashboard/reportes/dia-de-negocio",
+        "sourceRef": "c095f4c8e6d653fcab65155d8500e29756a031eb"
       },
       {
         "pagina": "dashboard/reportes/ventas-por-hora-laboral",
@@ -10335,6 +10513,12 @@
         "sourceRef": "f4e3180b42107eeb9e66a62174fa76fa21ffe9ad"
       }
     ],
+    "avoqado-web-dashboard:src/pages/Order/Orders.tsx": [
+      {
+        "pagina": "dashboard/reportes/dia-de-negocio",
+        "sourceRef": "c095f4c8e6d653fcab65155d8500e29756a031eb"
+      }
+    ],
     "avoqado-web-dashboard:src/pages/Payment/AutofacturaPanel.tsx": [
       {
         "pagina": "dashboard/facturas/autofactura-con-qr-sin-terminal",
@@ -10377,6 +10561,10 @@
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+      },
+      {
+        "pagina": "dashboard/reportes/dia-de-negocio",
+        "sourceRef": "c095f4c8e6d653fcab65155d8500e29756a031eb"
       }
     ],
     "avoqado-web-dashboard:src/pages/PaymentLinks/CreatePaymentLinkDialog.tsx": [
@@ -10435,7 +10623,17 @@
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       }
     ],
+    "avoqado-web-dashboard:src/pages/Reports/PaymentMethods.tsx": [
+      {
+        "pagina": "dashboard/reportes/dia-de-negocio",
+        "sourceRef": "c095f4c8e6d653fcab65155d8500e29756a031eb"
+      }
+    ],
     "avoqado-web-dashboard:src/pages/Reports/Refunds.tsx": [
+      {
+        "pagina": "dashboard/reportes/dia-de-negocio",
+        "sourceRef": "c095f4c8e6d653fcab65155d8500e29756a031eb"
+      },
       {
         "pagina": "dashboard/reportes/ver-reembolsos",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
@@ -10447,6 +10645,12 @@
         "sourceRef": "44effaed286d7c055b1e0e8b6eb9387f39f2149e"
       }
     ],
+    "avoqado-web-dashboard:src/pages/Reports/SalesByItem.tsx": [
+      {
+        "pagina": "dashboard/reportes/dia-de-negocio",
+        "sourceRef": "c095f4c8e6d653fcab65155d8500e29756a031eb"
+      }
+    ],
     "avoqado-web-dashboard:src/pages/Reports/SalesSummary.tsx": [
       {
         "pagina": "dashboard/reportes/comparar-con-otro-periodo",
@@ -10454,7 +10658,11 @@
       },
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "460718cad34ecfd350fc36787ad4b2fe32733189"
+        "sourceRef": "c095f4c8e6d653fcab65155d8500e29756a031eb"
+      },
+      {
+        "pagina": "dashboard/reportes/dia-de-negocio",
+        "sourceRef": "c095f4c8e6d653fcab65155d8500e29756a031eb"
       },
       {
         "pagina": "dashboard/reportes/ver-ventas-por-canal",
@@ -10888,7 +11096,11 @@
       },
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "460718cad34ecfd350fc36787ad4b2fe32733189"
+        "sourceRef": "c095f4c8e6d653fcab65155d8500e29756a031eb"
+      },
+      {
+        "pagina": "dashboard/reportes/dia-de-negocio",
+        "sourceRef": "c095f4c8e6d653fcab65155d8500e29756a031eb"
       },
       {
         "pagina": "dashboard/reportes/ventas-por-hora-laboral",
@@ -10975,6 +11187,12 @@
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       }
     ],
+    "avoqado-web-dashboard:src/services/reports/salesSummary.service.ts": [
+      {
+        "pagina": "dashboard/reportes/dia-de-negocio",
+        "sourceRef": "c095f4c8e6d653fcab65155d8500e29756a031eb"
+      }
+    ],
     "avoqado-web-dashboard:src/services/reservation.service.ts": [
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
@@ -10994,10 +11212,18 @@
     "avoqado-web-dashboard:src/utils/dashboard-comparison.ts": [
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "460718cad34ecfd350fc36787ad4b2fe32733189"
+        "sourceRef": "c095f4c8e6d653fcab65155d8500e29756a031eb"
       }
     ],
     "avoqado-web-dashboard:src/utils/datetime.ts": [
+      {
+        "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
+        "sourceRef": "c095f4c8e6d653fcab65155d8500e29756a031eb"
+      },
+      {
+        "pagina": "dashboard/reportes/dia-de-negocio",
+        "sourceRef": "c095f4c8e6d653fcab65155d8500e29756a031eb"
+      },
       {
         "pagina": "dashboard/reportes/ver-reembolsos",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"

@@ -9,7 +9,7 @@ requiredPermissions:
   - analytics:read
   - reports:read
 sourceRepo: avoqado-web-dashboard
-sourceRef: 460718cad34ecfd350fc36787ad4b2fe32733189
+sourceRef: c095f4c8e6d653fcab65155d8500e29756a031eb
 keywords:
   - no me cuadra
   - el panel y la app no cuadran
@@ -38,7 +38,7 @@ keywords:
 
 ## Antes de empezar
 
-Para *Inicio* necesitas permiso para ver el inicio y las analíticas; para *Reportes* › *Resumen de Ventas*, permiso para ver reportes. Con el plan Gratis, el *Resumen de Ventas* sólo muestra el día de hoy y no trae *Métricas*. Los pasos 2 a 4 son sin filtros: con un *Comercio* elegido o un método en *Filtrar por*, sólo cuentan los pagos de ese comercio o método, *Ventas brutas*, *Ventas netas* y *Sin cobrar* no salen y *Neto cobrado* sale de esos pagos.
+Para *Inicio* necesitas permiso para ver el inicio y las analíticas; para *Reportes* › *Resumen de Ventas*, permiso para ver reportes. En los dos, cada día va de 4:00 a. m. a 4:00 a. m. del día siguiente. Con el plan Gratis, el *Resumen de Ventas* sólo muestra el día de hoy y no trae *Métricas*. Los pasos 2 a 4 son sin filtros: con un *Comercio* elegido o un método en *Filtrar por*, sólo cuentan los pagos de ese comercio o método, *Ventas brutas*, *Ventas netas* y *Sin cobrar* no salen y *Neto cobrado* sale de esos pagos.
 
 ## Pasos
 
@@ -53,6 +53,6 @@ Para *Inicio* necesitas permiso para ver el inicio y las analíticas; para *Repo
 - Una cuenta abierta o pagada a medias (también una mesa) no cuenta como venta hasta que se termina de pagar: su abono no sale en *Propinas*, en *Neto cobrado* ni en los cobros que cuenta el *Resumen de Ventas*. En la gráfica de *Inicio* sí sale, el día del abono.
 - El número de *cobros* del *Resumen de Ventas* no cuenta las devoluciones: van en su renglón, con su número. Una cuenta pagada en tres pagos cuenta tres cobros.
 - Si en *Inicio* *Ventas netas* y sus renglones dicen «—» con el aviso «No pudimos calcular las ventas netas y brutas», toca *Reintentar*. Si sigue, revisa el *Resumen de Ventas* del mismo periodo.
-- En *Inicio*, la flecha de cada cifra compara contra el periodo de *en comparación con*. Si el periodo que elegiste todavía no termina (*Hoy*, la semana o el mes en curso), el anterior se cuenta sólo hasta la misma hora y la leyenda de la gráfica lo dice: «· hasta 12:00 p.m.». Así, a mediodía *Hoy* no se compara contra todo el día de ayer. Si la leyenda no dice «hasta», la comparación es contra el periodo anterior completo. Con *Inicio* abierto las cifras se ponen al día solas, sin recargar: unos segundos después de cada cobro y, además, cada 5 minutos.
+- En *Inicio*, la flecha de cada cifra compara contra el periodo de *en comparación con*. *Hoy* empieza a las 4:00 a. m. (a la 1:00 a. m. todavía es el día anterior). Si el periodo que elegiste todavía no termina (*Hoy*, la semana o el mes en curso), el anterior se cuenta sólo hasta la misma hora y la leyenda de la gráfica lo dice: «· hasta 12:00 p.m.». Así, a mediodía *Hoy* no se compara contra todo el día de ayer. Si la leyenda no dice «hasta», la comparación es contra el periodo anterior completo. Con *Inicio* abierto las cifras se ponen al día solas, sin recargar: unos segundos después de cada cobro y, además, cada 5 minutos.
 - Si en *Inicio* sale «No pudimos calcular las ventas del periodo anterior», las cifras del periodo que elegiste sí están bien: sólo no se comparan contra el anterior. Toca *Reintentar*.
-- *Liquidación de hoy*, en *Inicio*, no es lo que vendiste hoy: es lo que se estima que cae hoy en tu banco por cobros con tarjeta, sin el efectivo.
+- *Liquidación de hoy*, en *Inicio*, no es lo que vendiste hoy: es lo que se estima que cae hoy en tu banco por cobros con tarjeta, sin el efectivo, y va por día de calendario (no de 4:00 a. m. a 4:00 a. m.).

@@ -20,6 +20,7 @@ import {
   type SuggestedModifierSelection,
 } from '@/services/upsell/upsellModifiers'
 import { parseDbDateRange } from '@/utils/datetime'
+import { HORA_DE_CORTE } from '@/utils/diaDeNegocio'
 import { Prisma, UpsellRuleStatus } from '@prisma/client'
 
 /**
@@ -57,7 +58,8 @@ export function registerUpsellTools(server: McpServer, scope: McpScope) {
       const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
       // Fechas VENUE-LOCAL. Nunca `new Date('YYYY-MM-DD')` pelado: prod corre en UTC
       // y el rango se desfasaría un día entero.
-      const range = parseDbDateRange(from, to, venue?.timezone ?? undefined, 30)
+      // El MCP siempre usa el día de negocio (4:00 a. m. a 3:59:59.999, hz:117e7d39:D6).
+      const range = parseDbDateRange(from, to, venue?.timezone ?? undefined, 30, HORA_DE_CORTE)
 
       const [performance, surfaces, rules] = await Promise.all([
         getPerformance(venueId, range.from, range.to),

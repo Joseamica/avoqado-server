@@ -199,7 +199,12 @@ export const storeCreditPhoneSchema = z.object({
 
 export const summarySchema = z.object({
   params: venueParams,
-  query: z.object({ from: dia('la fecha inicial'), to: dia('la fecha final') }),
+  // `diaDeNegocio`: marca de versión del día de negocio (hz:117e7d39:D6); sin declararla, `z.object()` la quitaría.
+  query: z.object({
+    from: dia('la fecha inicial'),
+    to: dia('la fecha final'),
+    diaDeNegocio: z.string().max(10, 'La marca de día de negocio no es válida').optional(),
+  }),
   body: z.any().optional(),
 })
 

@@ -56,7 +56,7 @@ export async function getTables(req: Request, res: Response): Promise<void> {
     res.status(200).json({
       success: true,
       data: tables,
-      settings: { enforceTableOwnership },
+      settings: { enforceTableOwnership, ...(versions ? { tableTimeColors: versions.tableTimeColors } : {}) },
       viewer: {
         staffId: authContext?.userId ?? null,
         canManageAllTables,

@@ -15,6 +15,8 @@
  */
 import { prismaMock } from '@tests/__helpers__/setup'
 import { weeklyNewCustomersReportJob } from '@/jobs/weekly-new-customers-report.job'
+import emailService from '@/services/email.service'
+import { env } from '@/config/env'
 import { promotersService } from '@/services/promoters/promoters.service'
 import { getReferralSummary } from '@/services/referrals/referralReads.service'
 import { getCustomerStats } from '@/services/dashboard/customer.dashboard.service'
@@ -66,15 +68,17 @@ afterEach(() => {
 })
 
 describe('correo semanal de clientes nuevos (weekly-new-customers-report)', () => {
-  it('la semana va del lunes 00:00 al domingo 23:59:59.999 de CDMX', async () => {
+  it('la semana de referencia va del lunes 00:00 al domingo 23:59:59.999 de CDMX, y la lectura la ensancha para las otras zonas', async () => {
     prismaMock.venue.findMany.mockResolvedValue([])
     // Lunes 16-nov 08:07 de CDMX, la hora del cron.
     const r = await weeklyNewCustomersReportJob.runNow({ previewOnly: true, at: new Date('2026-11-16T14:07:00Z') })
 
+    expect([iso(r.weekStart), iso(r.weekEnd)]).toEqual(['2026-11-09T06:00:00.000Z', '2026-11-16T05:59:59.999Z'])
+    // D6: la semana de CADA negocio se arma en su zona (abajo); la lectura sólo tiene que cubrir la de todas.
     const { gte, lte } = prismaMock.venue.findMany.mock.calls[0][0].where.onboardingCompletedAt
-    expect(iso(gte)).toBe('2026-11-09T06:00:00.000Z') // lunes 9, 00:00 CDMX
-    expect(iso(lte)).toBe('2026-11-16T05:59:59.999Z') // domingo 15, 23:59:59.999 CDMX
-    expect([iso(r.weekStart), iso(r.weekEnd)]).toEqual([iso(gte), iso(lte)])
+    expect(gte.getTime()).toBeLessThanOrEqual(new Date('2026-11-09T05:00:00.000Z').getTime()) // lunes 9, 00:00 Cancún
+    expect(lte.getTime()).toBeGreaterThanOrEqual(new Date('2026-11-16T07:59:59.999Z').getTime()) // domingo 15, 23:59 Tijuana
+    expect(prismaMock.venue.findMany.mock.calls[0][0].select.timezone).toBe(true)
   })
 
   it('si el reloj cruza al lunes a media llamada, la semana sigue siendo la del momento de la consulta', async () => {
@@ -88,6 +92,60 @@ describe('correo semanal de clientes nuevos (weekly-new-customers-report)', () =
     prismaMock.venue.findMany.mockResolvedValue([])
     const r = await weeklyNewCustomersReportJob.runNow({ previewOnly: true, at: new Date('2026-03-08T18:00:00Z') })
     expect([iso(r.weekStart), iso(r.weekEnd)]).toEqual(['2026-02-23T06:00:00.000Z', '2026-03-02T05:59:59.999Z'])
+  })
+})
+
+describe('correo semanal de clientes nuevos: la semana de CADA negocio, en su zona (D6)', () => {
+  const AT = new Date('2026-11-16T14:07:00Z') // lunes 16 08:07 CDMX: en todas las zonas del ejemplo la semana cerrada es la del 9 al 15
+  const fila = (id: string, timezone: string | null, activado: string) => ({
+    id,
+    name: `Negocio ${id}`,
+    phone: null,
+    email: null,
+    planTier: 'PRO',
+    onboardingCompletedAt: new Date(activado),
+    timezone,
+  })
+
+  it('Tijuana y Cancún entran o salen por SU semana, no por la de CDMX (con el proceso en UTC)', async () => {
+    prismaMock.venue.findMany.mockResolvedValue([
+      fila('cancun-lunes-madrugada', CANCUN, '2026-11-09T05:30:00Z'), // lunes 9, 00:30 Cancún: entra (en CDMX todavía era domingo 8)
+      fila('tijuana-domingo-8', TIJUANA, '2026-11-09T06:30:00Z'), // domingo 8, 22:30 Tijuana: queda fuera (en CDMX ya era lunes 9)
+      fila('cdmx-jueves', CDMX, '2026-11-12T18:00:00Z'),
+      fila('cancun-lunes-16', CANCUN, '2026-11-16T05:30:00Z'), // lunes 16, 00:30 Cancún: fuera (en CDMX todavía era domingo 15)
+      fila('tijuana-domingo-noche', TIJUANA, '2026-11-16T06:30:00Z'), // domingo 15, 22:30 Tijuana: entra (en CDMX ya era lunes 16)
+    ])
+
+    const r = await weeklyNewCustomersReportJob.runNow({ previewOnly: true, at: AT })
+
+    expect(r.customers.map(c => c.venueId)).toEqual(['cancun-lunes-madrugada', 'cdmx-jueves', 'tijuana-domingo-noche'])
+    expect(r.customers.map(c => c.timezone)).toEqual([CANCUN, CDMX, TIJUANA])
+  })
+
+  it('una zona vacía o inválida cae a CDMX en vez de tronar', async () => {
+    prismaMock.venue.findMany.mockResolvedValue([
+      fila('sin-zona', null, '2026-11-09T05:30:00Z'), // lunes 9, 23:30 del domingo 8 en CDMX: fuera
+      fila('zona-mala', 'No/Existe', '2026-11-09T06:30:00Z'), // lunes 9, 00:30 CDMX: entra
+    ])
+    const r = await weeklyNewCustomersReportJob.runNow({ previewOnly: true, at: AT })
+    expect(r.customers.map(c => [c.venueId, c.timezone])).toEqual([['zona-mala', CDMX]])
+  })
+
+  it('el correo pone la hora de activación en la zona de cada negocio', async () => {
+    prismaMock.venue.findMany.mockResolvedValue([fila('tijuana-domingo-noche', TIJUANA, '2026-11-16T06:30:00Z')])
+    const enviar = jest.spyOn(emailService, 'sendEmail').mockResolvedValue(true)
+    const antes = env.WEEKLY_NEW_CUSTOMERS_REPORT_EMAIL
+    env.WEEKLY_NEW_CUSTOMERS_REPORT_EMAIL = 'ventas@example.com'
+    let html = ''
+    try {
+      await weeklyNewCustomersReportJob.runNow({ at: AT })
+      html = enviar.mock.calls[0][0].html ?? '' // `html` es opcional en el tipo del correo
+    } finally {
+      env.WEEKLY_NEW_CUSTOMERS_REPORT_EMAIL = antes
+      enviar.mockRestore()
+    }
+    expect(html).toContain('15 Nov, 10:30 PM') // domingo en la noche en Tijuana (en la zona de CDMX saldría «16 Nov, 12:30 AM»)
+    expect(html).not.toContain('16 Nov, 12:30 AM')
   })
 })
 

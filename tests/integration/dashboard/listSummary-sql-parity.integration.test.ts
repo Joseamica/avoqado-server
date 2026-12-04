@@ -960,13 +960,20 @@ describe('filtro «Aparato»: a qué aparato cae cada cobro, y la lista, el resu
     expect(de(tpv1).byTab.completed).toEqual({ count: 2, totalCollected: 264.99, netSales: 249.99 })
     expect(de(pos1).byTab.all).toEqual({ count: 1, totalCollected: 110.75, netSales: 100.5 })
     expect(de(trasladada)).toMatchObject({ name: null, movedToAnotherVenue: true, byTab: { all: { count: 1, totalCollected: 330 } } })
-    // Sin aparato, como las tarjetas del DASHBOARD en cada pestaña: «Todos» = 1 + 2 − 50 + 70 + 20 + 30
-    expect(r.noDevice.all).toEqual({ count: 6, totalCollected: 73, netSales: 73 })
-    expect(r.noDevice.completed).toEqual({ count: 2, totalCollected: 3, netSales: 3 })
+    // El MCP lee días de NEGOCIO (hz:117e7d39:D6): el «10 al 11 de mayo» va de las 4:00 del 10 (FROM + 4 h) a las 3:59:59.999 del 12
+    // (TO + 4 h). Por eso el borde `from` (a medianoche) queda fuera y `to+1` (6:00 del 12) queda dentro.
+    // Sin aparato, como las tarjetas del DASHBOARD en cada pestaña: «Todos» = 2 + 8 − 50 + 70 + 20 + 30
+    expect(r.noDevice.all).toEqual({ count: 6, totalCollected: 80, netSales: 80 })
+    expect(r.noDevice.completed).toEqual({ count: 2, totalCollected: 10, netSales: 10 })
     expect(r.noDevice.pending).toEqual({ count: 1, totalCollected: 20, netSales: 20 })
     expect(r.noDevice.refunded).toEqual({ count: 2, totalCollected: 20, netSales: 20 })
     // …y cuadra con el resumen de la página filtrada por «Sin aparato» (pestaña «Todos»).
-    const s = await getPaymentsSummary(venueId, { startDate: FROM.toISOString(), endDate: TO.toISOString(), deviceIds: [SIN_APARATO] })
+    const CUATRO_HORAS = 4 * 3_600_000
+    const s = await getPaymentsSummary(venueId, {
+      startDate: new Date(FROM.getTime() + CUATRO_HORAS).toISOString(),
+      endDate: new Date(TO.getTime() + CUATRO_HORAS).toISOString(),
+      deviceIds: [SIN_APARATO],
+    })
     expect(s.filteredTotal).toBe(r.noDevice.all.count)
     expect(round2(s.filteredGroups.reduce((a, g) => a + g.amount + g.tipAmount, 0))).toBe(r.noDevice.all.totalCollected)
   })
