@@ -352,9 +352,16 @@ export interface UnicoParcial {
   columnas: string[]
 }
 
-/** Los dos índices únicos PARCIALES que garantizan «uno abierto por negocio». Se crean en SQL. */
+/** Los dos índices únicos PARCIALES que garantizan «uno abierto» en la «Caja principal» del negocio. Se crean en SQL. */
 export const UNICO_TURNO_ABIERTO: UnicoParcial = { indice: 'Shift_venueId_open_key', columnas: ['venueId'] }
 export const UNICO_CAJA_ABIERTA: UnicoParcial = { indice: 'CashDrawerSession_venueId_open_key', columnas: ['venueId'] }
+
+/**
+ * Varias cajas (D-M3): los dos de arriba sólo cubren la «Caja principal» (`cashRegisterId IS NULL`); estos dan UNA abierta por caja
+ * EXTRA. Su lista de columnas (`['cashRegisterId']`) no se cruza con la de la principal (`['venueId']`).
+ */
+export const UNICO_CAJA_ABIERTA_EXTRA: UnicoParcial = { indice: 'CashDrawerSession_cashRegisterId_open_key', columnas: ['cashRegisterId'] }
+export const UNICO_TURNO_ABIERTO_EXTRA: UnicoParcial = { indice: 'Shift_cashRegisterId_open_key', columnas: ['cashRegisterId'] }
 
 /**
  * El único de la LLAVE de los eventos (`CashDrawerEvent @@unique([venueId, localId])`). No es parcial
