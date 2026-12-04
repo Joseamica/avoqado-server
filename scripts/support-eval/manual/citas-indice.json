@@ -8219,6 +8219,12 @@
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       }
     ],
+    "avoqado-web-dashboard:avoqado-server/src/mcp/tools/payments.ts": [
+      {
+        "pagina": "dashboard/reportes/dia-de-negocio",
+        "sourceRef": "88951892b4e464956b1dd7ff67bbc084842ef5b7"
+      }
+    ],
     "avoqado-web-dashboard:avoqado-server/src/mcp/tools/sales.ts": [
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
@@ -10431,7 +10437,17 @@
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       }
     ],
+    "avoqado-web-dashboard:src/pages/Reports/PaymentMethods.tsx": [
+      {
+        "pagina": "dashboard/reportes/dia-de-negocio",
+        "sourceRef": "88951892b4e464956b1dd7ff67bbc084842ef5b7"
+      }
+    ],
     "avoqado-web-dashboard:src/pages/Reports/Refunds.tsx": [
+      {
+        "pagina": "dashboard/reportes/dia-de-negocio",
+        "sourceRef": "88951892b4e464956b1dd7ff67bbc084842ef5b7"
+      },
       {
         "pagina": "dashboard/reportes/ver-reembolsos",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
@@ -10441,6 +10457,12 @@
       {
         "pagina": "dashboard/menu/crear-o-editar-categoria",
         "sourceRef": "44effaed286d7c055b1e0e8b6eb9387f39f2149e"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Reports/SalesByItem.tsx": [
+      {
+        "pagina": "dashboard/reportes/dia-de-negocio",
+        "sourceRef": "88951892b4e464956b1dd7ff67bbc084842ef5b7"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reports/SalesSummary.tsx": [

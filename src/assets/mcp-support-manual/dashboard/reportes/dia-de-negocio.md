@@ -32,10 +32,11 @@ Necesitas permiso para ver el inicio y los reportes. La hora es la misma para to
 2. Una venta de la 1:30 a. m. del sábado cuenta en el viernes. Así, la noche de un bar que cierra a las 2:00 a. m. queda en un solo día.
 3. *Hoy* empieza a las 4:00 a. m. Entre las 12:00 a. m. y las 4:00 a. m., *Hoy* todavía es el día anterior y trae lo que se vendió en la noche.
 4. En *Tipo de reporte* › *Días* del *Resumen de Ventas*, cada renglón va de 4:00 a. m. a 4:00 a. m. En *Horas*, cada venta sale a su hora real: la de la 1:30 a. m. sale a la 1.
-5. El correo de ventas de cada mañana y las respuestas de la IA cuentan los días igual: dan las mismas cifras que el panel para el mismo día.
+5. El correo de ventas de cada mañana y las respuestas de la IA cortan el día igual, de 4:00 a. m. a 4:00 a. m.
 
 ## Problemas frecuentes
 
-- Si no cuadra con el corte de caja: el corte cuenta el efectivo de la caja desde que se abrió hasta que se cerró, no un día; el *Resumen de Ventas* cuenta todos los métodos de pago de 4:00 a. m. a 4:00 a. m.
-- La misma leyenda sale en *Pagos*, *Órdenes* y los demás reportes de ventas: todos cortan el día a las 4:00 a. m.
+- Si no cuadra con el corte de caja: el corte cuenta el efectivo de su propio periodo («Periodo desde…»), no un día; el *Resumen de Ventas* cuenta todos los métodos de pago de 4:00 a. m. a 4:00 a. m.
+- Si un total de la IA no cuadra con el *Resumen de Ventas* del mismo día, revisa *Sin cobrar*: una cuenta abierta o pagada a medias no cuenta como venta en el Resumen hasta que se cobra, y la IA sí puede contar lo ya abonado.
+- La misma leyenda sale en *Ventas* › *Transacciones* y *Pedidos*, y en *Reportes* › *Reembolsos*, *Métodos de Pago* y *Ventas por Artículo*: ahí también cada día va de 4:00 a. m. a 4:00 a. m.
 - *Liquidación de hoy*, en *Inicio*, sigue por día de calendario: es lo que cae hoy en tu banco, no lo que vendiste.

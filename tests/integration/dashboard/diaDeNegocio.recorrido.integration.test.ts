@@ -156,6 +156,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const venueId of venueDe.values()) {
+    if (!venueId) continue // limpieza nueva: nunca un deleteMany sin negocio
     await prisma.payment.deleteMany({ where: { venueId } })
     await prisma.orderItem.deleteMany({ where: { order: { venueId } } })
     await prisma.order.deleteMany({ where: { venueId } })

@@ -177,6 +177,18 @@
       "archivo": "avoqado-server/src/utils/diaDeNegocio.ts",
       "linea": 23,
       "cita": "export const DIA_DE_NEGOCIO_EN_LA_SALIDA = 'De 4:00 a. m. a 4:00 a. m. del día siguiente'"
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-server/src/mcp/tools/sales.ts",
+      "linea": 485,
+      "cita": "where: { AND: [paymentWhere, { status: 'COMPLETED', order: WHERE_ORDEN_SIN_TARJETAS }] },"
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-server/src/mcp/tools/payments.ts",
+      "linea": 401,
+      "cita": "createdAt: { gte: start, lte: end },"
     }
   ],
   "permisos": [
@@ -210,16 +222,6 @@
       "linea": 27
     },
     {
-      "ruta": "Problema: la leyenda en Pagos",
-      "archivo": "src/pages/Payment/Payments.tsx",
-      "linea": 1292
-    },
-    {
-      "ruta": "Problema: la leyenda en Órdenes",
-      "archivo": "src/pages/Order/Orders.tsx",
-      "linea": 1297
-    },
-    {
       "ruta": "Problema: Liquidación de hoy sigue con el día del banco",
       "archivo": "src/pages/Home.tsx",
       "linea": 76
@@ -228,6 +230,76 @@
       "ruta": "Problema: Liquidación de hoy pide el día de calendario",
       "archivo": "src/pages/Home.tsx",
       "linea": 219
+    },
+    {
+      "ruta": "Problema: Sin cobrar (nombre)",
+      "archivo": "src/locales/es/reports.json",
+      "linea": 613
+    },
+    {
+      "ruta": "Problema: Sin cobrar no cuenta como venta hasta que se cobre",
+      "archivo": "src/locales/es/reports.json",
+      "linea": 635
+    },
+    {
+      "ruta": "Problema: menú Ventas › Transacciones",
+      "archivo": "src/locales/es/sidebar.json",
+      "linea": 49
+    },
+    {
+      "ruta": "Problema: menú Ventas › Pedidos",
+      "archivo": "src/locales/es/sidebar.json",
+      "linea": 48
+    },
+    {
+      "ruta": "Problema: Transacciones lleva a Pagos",
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 467
+    },
+    {
+      "ruta": "Problema: Pedidos lleva a las órdenes",
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 485
+    },
+    {
+      "ruta": "Problema: la leyenda en Transacciones (Pagos)",
+      "archivo": "src/pages/Payment/Payments.tsx",
+      "linea": 1292
+    },
+    {
+      "ruta": "Problema: la leyenda en Pedidos",
+      "archivo": "src/pages/Order/Orders.tsx",
+      "linea": 1297
+    },
+    {
+      "ruta": "Problema: menú Reportes › Reembolsos",
+      "archivo": "src/locales/es/sidebar.json",
+      "linea": 120
+    },
+    {
+      "ruta": "Problema: menú Reportes › Métodos de Pago",
+      "archivo": "src/locales/es/sidebar.json",
+      "linea": 119
+    },
+    {
+      "ruta": "Problema: menú Reportes › Ventas por Artículo",
+      "archivo": "src/locales/es/sidebar.json",
+      "linea": 117
+    },
+    {
+      "ruta": "Problema: la leyenda en Reembolsos",
+      "archivo": "src/pages/Reports/Refunds.tsx",
+      "linea": 178
+    },
+    {
+      "ruta": "Problema: la leyenda en Métodos de Pago",
+      "archivo": "src/pages/Reports/PaymentMethods.tsx",
+      "linea": 209
+    },
+    {
+      "ruta": "Problema: la leyenda en Ventas por Artículo",
+      "archivo": "src/pages/Reports/SalesByItem.tsx",
+      "linea": 857
     }
   ],
   "aparato": {
