@@ -8,11 +8,18 @@
 import { horaDelMovimientoDeLaCola } from '@/services/shared/horaRealSinRed'
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
-import { BadRequestError, InternalServerError, NotFoundError } from '../../errors/AppError'
+import { BadRequestError, ConflictError, InternalServerError, NotFoundError } from '../../errors/AppError'
 import { logAction } from '../dashboard/activity-log.service'
 import { writeLegacyActivityAuditTx } from '../activityAudit.service'
 import { lockShiftLifecycleForVenue } from '../shared/shiftLifecycleLock'
-import { abrirTurnoDeCaja, cerrarTurnoDeCaja, turnoAbiertoDelNegocio } from '../shared/turnoDeCaja'
+import {
+  UNICO_LLAVE_DEL_EVENTO,
+  abrirTurnoDeCaja,
+  cerrarTurnoDeCaja,
+  esChoqueDelUnico,
+  turnoAbiertoDelNegocio,
+} from '../shared/turnoDeCaja'
+import { isAutoClosedSession } from '../shared/cashDrawerAutoClose'
 import { asegurarLaLiga } from '../shared/parejaDeCierre'
 import { paymentIdDeLaVentaDelServidor } from '../shared/cashDrawerPosting'
 import { Decimal } from '@prisma/client/runtime/library'
@@ -675,6 +682,56 @@ interface CloseSessionParams {
   staffName: string
   actualAmount: number // dollars
   note?: string
+  /**
+   * 🔴 LLAVE del cierre (hz:de3ca3e4:D1), OPCIONAL y ADITIVA, como la de la apertura. Se guarda en el evento CLOSE. Con `sessionId`,
+   * un cierre que llega sobre una caja YA cerrada deja de ser el 404 que obligaba al POS a adivinar: si el CLOSE trae ESTA llave es el
+   * reintento del mismo cierre (200 con el corte tal como quedó, sin crear nada); si no, la cerró otro (409 `CAJA_YA_CERRADA` con el
+   * corte de ese cierre). Sin llave (apps viejas), todo igual que siempre: ellas clasifican un 409 como rechazo y nunca lo reciben.
+   */
+  localId?: string | null
+}
+
+/**
+ * La caja `sessionId` de ESTA sucursal ya no está abierta y el aparato mandó llave: ¿fue su propio cierre o el de otro?
+ * Sólo lee: ni crea, ni recalcula, ni escribe bitácora. Caja inexistente (o de otra sucursal) → el 404 de siempre.
+ */
+async function cierreYaHecho(venueId: string, sessionId: string, localId: string) {
+  const caja = await prisma.cashDrawerSession.findFirst({
+    where: { id: sessionId, venueId },
+    include: { events: { orderBy: { createdAt: 'desc' } } },
+  })
+  if (!caja || caja.status !== 'CLOSED') throw new NotFoundError('No hay una caja abierta')
+
+  if (caja.events.some(e => e.type === 'CLOSE' && e.localId === localId)) {
+    // El corte tal como quedó, con la misma forma que la respuesta del cierre. `shiftId`: el turno de la gaveta si ya está cerrado.
+    const turnoCerrado = caja.shiftId
+      ? await prisma.shift.findFirst({ where: { id: caja.shiftId, venueId, status: 'CLOSED' }, select: { id: true } })
+      : null
+    return { ...formatSession(caja, false, await llavesTolerantes(venueId, caja)), shiftId: turnoCerrado?.id ?? null }
+  }
+
+  throw new ConflictError('Esta caja ya se cerró en otro aparato o desde el panel', 'CAJA_YA_CERRADA', {
+    corte: {
+      sessionId: caja.id,
+      closedAt: caja.closedAt ? caja.closedAt.toISOString() : null,
+      actualAmount: caja.actualAmount ? toDollars(caja.actualAmount) : null,
+      expectedAmount: Number(calculateExpectedAmount(caja).toFixed(2)),
+      closedByName: caja.closedByName,
+      cierreAutomatico: isAutoClosedSession(caja),
+    },
+  })
+}
+
+/** Las llaves de los cobros de una caja YA cerrada: si fallan, sale sin ellas (el cierre ya se guardó; ver `closeSession`). */
+function llavesTolerantes(venueId: string, caja: { id: string; events: Parameters<typeof llavesDeLosCobros>[1] }) {
+  return llavesDeLosCobros(venueId, caja.events).catch(error => {
+    logger.warn('💵 [CASH-DRAWER] La caja se cerró pero no se pudieron leer las llaves de los cobros; sale sin ellas', {
+      venueId,
+      sessionId: caja.id,
+      error: error instanceof Error ? error.message : String(error),
+    })
+    return new Map<string, string | null>()
+  })
 }
 
 /**
@@ -708,6 +765,9 @@ export async function closeSession(params: CloseSessionParams) {
   if (actualAmount < 0) {
     throw new BadRequestError('El monto no puede ser negativo')
   }
+  const localId = normalizeLocalId(params.localId)
+  // Con llave e id de caja, «ya no está abierta» lo resuelve `cierreYaHecho` (200 reintento / 409 otro / 404); sin llave, el 404 de siempre.
+  const conLlave = localId && params.sessionId ? { sessionId: params.sessionId, localId } : null
 
   const session = await prisma.cashDrawerSession.findFirst({
     where: { venueId, status: 'OPEN' },
@@ -723,6 +783,7 @@ export async function closeSession(params: CloseSessionParams) {
     // se reproduce tarde cerraría el turno equivocado con este conteo.
     select: { id: true, startingAmount: true, shiftId: true },
   })
+  if (conLlave && session?.id !== conLlave.sessionId) return cierreYaHecho(venueId, conLlave.sessionId, conLlave.localId)
   if (!session) {
     throw new NotFoundError('No hay una caja abierta')
   }
@@ -769,7 +830,7 @@ export async function closeSession(params: CloseSessionParams) {
   //   · el `updateMany where status='OPEN'` es el candado: quien pierde la carrera no
   //     actualiza nada y recibe el mismo "no hay caja abierta" que ya conocen las apps;
   //   · el CLOSE se crea sólo si el CAS ganó.
-  const { closedSession, expectedAmount, overShort } = await prisma.$transaction(async tx => {
+  const cierre = await prisma.$transaction(async tx => {
     // 🔴 P1 (Codex 27-ago): el CAS va PRIMERO. El UPDATE toma el candado de la fila; un cobro que
     // quiera sumar al cajón (createEventUnderSessionLock, con `status='OPEN'`) se queda esperando
     // y al re-evaluar ya no encuentra la caja abierta. Sólo entonces se leen los eventos: lo que
@@ -786,7 +847,9 @@ export async function closeSession(params: CloseSessionParams) {
         closingNote: note || null,
       },
     })
+    // Perdió la carrera: con llave lo resuelve `cierreYaHecho` fuera de la tx (el ganador ya commiteó su CLOSE); sin llave, 404.
     if (won.count !== 1) {
+      if (conLlave) return null
       throw new NotFoundError('No hay una caja abierta')
     }
     const events = await tx.cashDrawerEvent.findMany({ where: { sessionId: session.id }, orderBy: { createdAt: 'asc' } })
@@ -794,9 +857,17 @@ export async function closeSession(params: CloseSessionParams) {
     const expected = calculateExpectedAmount({ startingAmount, events })
     const diff = Number(actualDecimal) - expected
     await tx.cashDrawerSession.update({ where: { id: session.id }, data: { overShort: new Decimal(diff.toFixed(2)) } })
-    await tx.cashDrawerEvent.create({
-      data: { sessionId: session.id, venueId, type: 'CLOSE', amount: actualDecimal, staffId, staffName, note: note || null },
-    })
+    await tx.cashDrawerEvent
+      .create({
+        data: { sessionId: session.id, venueId, type: 'CLOSE', amount: actualDecimal, staffId, staffName, note: note || null, localId },
+      })
+      .catch((error: unknown) => {
+        // La llave ya la usó otro movimiento (defecto del cliente): 400 legible, como la apertura; nunca un 500 del índice.
+        if (esChoqueDelUnico(error, UNICO_LLAVE_DEL_EVENTO)) {
+          throw new BadRequestError('Esa llave de cierre ya se usó en otro movimiento de caja', 'CASH_DRAWER_CLOSE_LOCAL_ID_REUSED')
+        }
+        throw error
+      })
     const closed = await tx.cashDrawerSession.findUnique({
       where: { id: session.id },
       include: { events: { orderBy: { createdAt: 'desc' } } },
@@ -804,6 +875,11 @@ export async function closeSession(params: CloseSessionParams) {
     if (!closed) throw new NotFoundError('No hay una caja abierta')
     return { closedSession: closed, expectedAmount: expected, overShort: diff }
   })
+  if (!cierre) {
+    if (!conLlave) throw new NotFoundError('No hay una caja abierta')
+    return cierreYaHecho(venueId, conLlave.sessionId, conLlave.localId)
+  }
+  const { closedSession, expectedAmount, overShort } = cierre
 
   logAction({
     staffId,
@@ -862,14 +938,7 @@ export async function closeSession(params: CloseSessionParams) {
 
   // 🔴 El cierre YA se guardó: tumbar la respuesta por una ayuda de la fusión le diría al POS que no cerró, y su reintento recibiría
   // «No hay una caja abierta». Aquí (sólo aquí) la falla de las llaves se tolera y la caja cerrada sale sin el campo.
-  const llaves = await llavesDeLosCobros(venueId, closedSession.events).catch(error => {
-    logger.warn('💵 [CASH-DRAWER] La caja se cerró pero no se pudieron leer las llaves de los cobros; sale sin ellas', {
-      venueId,
-      sessionId: closedSession.id,
-      error: error instanceof Error ? error.message : String(error),
-    })
-    return new Map<string, string | null>()
-  })
+  const llaves = await llavesTolerantes(venueId, closedSession)
   // `shiftId` es ADITIVO: el turno que este cierre cerró, o `null` si no había ninguno abierto.
   return { ...formatSession(closedSession, false, llaves), shiftId }
 }
