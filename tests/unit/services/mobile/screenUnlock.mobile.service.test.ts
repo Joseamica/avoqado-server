@@ -92,7 +92,17 @@ beforeEach(() => {
 })
 
 const destapar = (pin: string, puedeRelevo: boolean, over: Record<string, unknown> = {}) =>
-  screenUnlock({ venueId: VENUE, pin, puedeRelevo, sesionActualId: SESION, staffId: TITULAR, deviceId: APARATO, ...over })
+  screenUnlock({
+    venueId: VENUE,
+    pin,
+    puedeRelevo,
+    sesionActualId: SESION,
+    staffId: TITULAR,
+    deviceId: APARATO,
+    // hz:4e87da3e:D2: la app de antes del corte (cierra a la titular en el PIN, como hoy). El corte se prueba abajo.
+    app: { plataforma: 'ANDROID', version: '2.25.23' },
+    ...over,
+  })
 
 describe('screenUnlock', () => {
   it('🔑 PIN de la titular ⇒ UNLOCKED con su versión, SIN tocar la sesión', async () => {
@@ -177,5 +187,27 @@ describe('learnScreenLockPin', () => {
   it('sin PIN asignado ⇒ 422', async () => {
     filas = [fila(TITULAR, null)]
     await expect(learnScreenLockPin({ venueId: VENUE, staffId: TITULAR, pin: '1111' })).rejects.toMatchObject({ statusCode: 422 })
+  })
+})
+
+describe('screenUnlock — relevo al primer uso (hz:4e87da3e:D2)', () => {
+  it('🔴 SWITCHED con la app 2.25.24: la titular NO se cierra en el PIN; la sesión de quien entra nace pendiente', async () => {
+    // La titular opera en ESTA sucursal; su lista de sucursales con llave es una columna que siempre trae lista (`[]` por omisión).
+    mockPrisma.session.findFirst = jest.fn().mockResolvedValue({ id: SESION, venueId: VENUE, venuesConLlave: [] })
+    const r: any = await destapar('2222', true, { app: { plataforma: 'ANDROID', version: '2.25.24' } })
+
+    expect(r.result).toBe('SWITCHED')
+    expect(revokeSessionMock).not.toHaveBeenCalled()
+    expect(createSessionMock).toHaveBeenCalledWith(
+      expect.objectContaining({ pendienteDeUso: true, parentSessionId: SESION }),
+      expect.anything(),
+    )
+  })
+
+  it('SWITCHED con la app 2.25.23: la titular se cierra en el PIN, como hoy', async () => {
+    await destapar('2222', true)
+
+    expect(revokeSessionMock).toHaveBeenCalledWith(SESION, 'switch_user', expect.anything())
+    expect(createSessionMock.mock.calls[0][0].pendienteDeUso).toBeFalsy()
   })
 })
