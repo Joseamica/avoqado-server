@@ -80,6 +80,7 @@ import { isJsonBodyParseError } from './utils/httpErrors'
 // Types (could be moved to a central types file)
 import { AvoqadoJwtPayload } from './security' // Assuming this is where the type is defined
 import { CONTAINER_CPU_LIMIT, CONTAINER_MEMORY_LIMIT_MB } from './utils/containerLimits'
+import { MARCA_DE_SALUD } from './lib/permisosDelRol'
 
 const app: Express = express()
 // AngelPay's webhook signing key is never an SDK credential returned over HTTP.
@@ -328,7 +329,7 @@ app.use(API_PREFIX, mainApiRouter)
 // Health check endpoints
 // Lightweight check for load balancers (no DB query)
 app.get('/health', (req: ExpressRequest, res: ExpressResponse) => {
-  res.status(200).json({ status: 'ok', timestamp: new Date().toISOString() })
+  res.status(200).json({ status: 'ok', timestamp: new Date().toISOString(), ...MARCA_DE_SALUD })
 })
 
 // Deep health check with database connectivity verification

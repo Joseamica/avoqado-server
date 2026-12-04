@@ -57,6 +57,12 @@ export function esListaExacta(fila: FilaDeRol | null | undefined): boolean {
 export const SIN_PERMISOS = 'sin-permisos:ninguno'
 
 /**
+ * Marca fija de `/health` que sólo trae el SERVIDOR que ya sabe de listas exactas (3a). El script de la fase 3 la exige en cada
+ * respuesta antes de `--aplicar` (Codex f3-código r1 #1). Aditiva: no cambia nada más de `/health`.
+ */
+export const MARCA_DE_SALUD = { listasExactas: 1 } as const
+
+/**
  * Permisos que alguna ruta exige y que no están en el catálogo, la fábrica ni las dependencias: sólo llegan por un comodín
  * (`orders:*`, `*:*`). Al abrir un comodín para quitarle una pieza hay que conocerlos o se perderían con ella (A-2: el ADMIN
  * perdía `orders:delete`). `tests/unit/architecture/lectorUnicoDeRoles.test.ts` falla si una ruta exige uno que no se conozca.

@@ -11,6 +11,7 @@ import {
   MIGRACION_3A,
   aplicarEnUnPaso,
   exigirConfirmacionDeProduccion,
+  exigirServidorConListasExactas,
   gananciasNoPermitidas,
   huella,
   medirDesdeFoto,
@@ -406,6 +407,45 @@ describe('confirmación contra producción', () => {
     ).toThrow(Detenido)
     expect(() => exigirConfirmacionDeProduccion({ host: 'x.render.com', base: 'render', confirmo: true })).not.toThrow()
     expect(() => exigirConfirmacionDeProduccion({ host: 'localhost', base: undefined, confirmo: false })).not.toThrow()
+  })
+})
+
+describe('--aplicar · el servidor en vivo ya es 3a (Codex f3-código r1 #1)', () => {
+  const respuesta = (body: unknown, status = 200) => ({ ok: status === 200, status, json: async () => body })
+  const BUENA = respuesta({ status: 'ok', timestamp: 'x', listasExactas: 1 })
+  const VIEJA = respuesta({ status: 'ok', timestamp: 'x' })
+
+  it('pide /health 5 veces, con ~2 s entre una y otra, y pasa si TODAS traen la marca', async () => {
+    const fetch = jest.fn(async () => BUENA)
+    const esperar = jest.fn(async () => undefined)
+    await expect(exigirServidorConListasExactas('https://api.ejemplo.test/', { fetch, esperar })).resolves.toBeUndefined()
+    expect(fetch).toHaveBeenCalledTimes(5)
+    expect(fetch.mock.calls.every(c => (c as unknown[])[0] === 'https://api.ejemplo.test/health')).toBe(true)
+    expect(esperar).toHaveBeenCalledTimes(4)
+    expect(esperar).toHaveBeenCalledWith(2000)
+  })
+
+  it.each([
+    ['una respuesta del servidor viejo (sin la marca)', [BUENA, BUENA, VIEJA, BUENA, BUENA]],
+    ['un error de HTTP', [BUENA, respuesta({}, 503), BUENA, BUENA, BUENA]],
+    ['una marca distinta', [BUENA, BUENA, BUENA, BUENA, respuesta({ status: 'ok', listasExactas: 2 })]],
+  ])('🔴 se niega con %s', async (_caso, respuestas) => {
+    const fetch = jest.fn()
+    for (const r of respuestas) fetch.mockResolvedValueOnce(r)
+    await expect(exigirServidorConListasExactas('https://api.ejemplo.test', { fetch, esperar: async () => undefined })).rejects.toThrow(
+      /servidor en vivo/,
+    )
+  })
+
+  it('🔴 se niega si la red falla, y si la dirección no es https', async () => {
+    const falla = jest.fn(async () => Promise.reject(new Error('ECONNREFUSED')))
+    await expect(
+      exigirServidorConListasExactas('https://api.ejemplo.test', { fetch: falla, esperar: async () => undefined }),
+    ).rejects.toThrow(Detenido)
+    const fetch = jest.fn(async () => BUENA)
+    for (const url of [undefined, '', 'http://api.ejemplo.test', 'api.ejemplo.test'])
+      await expect(exigirServidorConListasExactas(url, { fetch, esperar: async () => undefined })).rejects.toThrow(/--servidor <https/)
+    expect(fetch).not.toHaveBeenCalled()
   })
 })
 
