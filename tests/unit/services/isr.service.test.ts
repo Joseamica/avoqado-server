@@ -196,6 +196,22 @@ describe('getIsrProvisional — GENERAL (art 96)', () => {
     expect(r.utilidadFiscalCents).toBe(15_000_00) // 30,000 − 10,000 − 5,000
   })
 
+  // hz:fadcb147:D30 (Codex r2 #6): enero sin ventas al que le regresa mercancía de diciembre: el ingreso baja $20 y el costo $40.
+  it('🔴 un mes sin ventas que deja ISR estimado (sólo regresó mercancía) no dice «no se causa ISR»', async () => {
+    mIncome.mockResolvedValue(income(-20_00, 0))
+    mCogs.mockResolvedValue(-40_00)
+    const r = await getIsrProvisional('v1', '2026-01', 'GENERAL')
+    expect(r.isrAPagarCents).toBeGreaterThan(0)
+    expect(r.zeroActivity).toBe(false)
+  })
+
+  it('control · el mismo mes sin regreso de mercancía: sin ventas y sin ISR, como siempre', async () => {
+    mIncome.mockResolvedValue(income(-20_00, 0))
+    const r = await getIsrProvisional('v1', '2026-01', 'GENERAL')
+    expect(r.isrAPagarCents).toBe(0)
+    expect(r.zeroActivity).toBe(true)
+  })
+
   it('la depreciación de activos fijos (deducción de inversiones) reduce la utilidad fiscal', async () => {
     mIncome.mockResolvedValue(income(30_000_00)) // ingresos $30,000
     p.expense.aggregate.mockResolvedValue({ _sum: { subtotalCents: 10_000_00, descuentoCents: 0, iepsCents: 0 } }) // gastos $10,000

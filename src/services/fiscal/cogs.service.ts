@@ -103,19 +103,26 @@ const salidaCancelada = (m: string) => Prisma.sql`EXISTS (
  * completa suma 0 entre los dos meses. Qué cuenta como regreso:
  *   · piezas: el movimiento que deja el vale CUSTOMER_RETURN; su línea es el renglón de la venta ⇒ se valúa con las salidas de ESE
  *     renglón en el vale SALE de la orden. Un ajuste a mano no tiene vale y no cuenta, aunque apunte a un reembolso.
- *   · insumos: el ADJUSTMENT de `restockItem` (referencia = el reembolso, sin renglón) ⇒ las salidas de ese insumo en la orden: las
- *     de su vale SALE y, si la orden tiene vales por área, las que guardan la orden o la reserva del vale.
- * Topes (Codex D30 r1): se resta a lo más lo que salió menos lo que ya regresó por reembolsos anteriores (un regreso por peso que
- * repone piezas en vez de kilos, o dos reembolsos que reponen lo mismo, no bajan el costo de más), y sólo cuentan las salidas que
- * ya existían al regresar, así que una salida que llega después no cambia un mes ya leído. Si la venta además se canceló, sus
- * salidas ya no cuentan y su regreso tampoco resta (no se resta dos veces; deuda 3806). Sin «Reabastecer» no hay regreso.
- * ponytail: el regreso de un insumo no sabe de qué platillo vino: se valúa al promedio de ese insumo en la venta (exacto salvo que
- * dos platillos de la misma cuenta lo tomaran de lotes a distinto costo). Exacto si `restockItem` guarda el renglón.
+ *   · insumos: el ADJUSTMENT de `restockItem` (referencia = el reembolso, sin renglón) ⇒ las salidas de ese insumo en los renglones
+ *     que el reembolso anotó en su vale CUSTOMER_RETURN (si no anotó, en toda la orden).
+ *   · la orden con vales por área, o anterior a los vales de inventario (sin vale SALE): sus salidas guardan la orden o la reserva
+ *     del vale ⇒ se valúa con las de toda la orden (piezas: con costo desde hz:7dc9092c:D20).
+ * Topes (Codex D30 r1 y r2): se resta a lo más lo que salió menos lo que ya regresó por reembolsos anteriores (un regreso por peso
+ * que repone piezas en vez de kilos, dos reembolsos que reponen lo mismo o una receta que cambió no bajan el costo de más), y todos
+ * los regresos de una venta se valúan con las salidas que ya existían al regresar lo PRIMERO: una salida que llega después no
+ * cambia un mes ya leído, y entre todos nunca suman más de lo que salió. Si la venta además se canceló, sus salidas ya no cuentan y
+ * su regreso tampoco resta (no se resta dos veces; deuda 3806). Sin «Reabastecer» no hay regreso.
+ * ponytail: sin renglón por insumo (`restockItem` no lo guarda) se valúa al promedio de ese insumo en los renglones devueltos; si un
+ * reembolso anterior devolvió una parte de los mismos renglones, su regreso entero cuenta como «ya regresó» (puede restar de menos,
+ * nunca de más). Exacto si `restockItem` guarda el renglón.
  * ponytail: un ajuste de insumo a mano que apunta a un reembolso cuenta como regreso, con el mismo tope.
- * ponytail: una salida que llega DESPUÉS de su regreso (vale de venta atrasado que aplica el barrido) cuenta entera, como antes
+ * ponytail: una salida que llega DESPUÉS del primer regreso (vale de venta atrasado que aplica el barrido) cuenta entera, como antes
  * de D30. Exacto si el regreso se reconoce en el periodo de la salida.
- * ponytail: lo que ya regresó de un insumo por reembolsos ANTERIORES se busca por referencia, que no tiene índice; sólo corre si
- * la orden tiene más de un reembolso. Si llega a pesar, índice (rawMaterialId, reference).
+ * ponytail: una cancelación que llega DESPUÉS del regreso quita su resta del mes del regreso, como D3 quita la salida del mes de la
+ * venta: un mes ya contabilizado se lee distinto de su póliza hasta reabrirlo (pasa sólo si se reembolsa y después se cancela).
+ * ponytail: lo que ya regresó de un insumo por reembolsos ANTERIORES y las salidas de vales o ventas viejas se buscan por referencia,
+ * que no tiene índice; sólo corren si la orden tiene más de un reembolso, vales o es anterior a los vales de inventario. Si llega a
+ * pesar, índice (rawMaterialId, reference) / (inventoryId, reference).
  */
 export async function computePeriodCogsCents(venueId: string, from: Date, to: Date): Promise<number> {
   // Las consultas en UNA foto de la base (Codex código r1 #2 de hz:7dc9092c:D5): una cancelación o un regreso que se guarda
@@ -142,7 +149,7 @@ export async function computePeriodCogsCents(venueId: string, from: Date, to: Da
          AND NOT (im.quantity < 0 AND ${salidaCancelada('im')})
     `,
       // Insumos que regresaron por un reembolso, agrupados por reembolso e insumo, al costo promedio con que ese insumo salió en
-      // esa venta (costImpact y cantidad, los dos negativos en la salida) y topados a lo que salió menos lo que ya regresó.
+      // los renglones que devolvió ese reembolso (o en toda la orden; ver `liga`) y topados a lo que salió menos lo que ya regresó.
       prisma.$queryRaw<Suma>`
       SELECT SUM(LEAST(reg.cantidad, GREATEST(sal.cantidad - COALESCE(antes.cantidad, 0), 0)) * sal.costo / sal.cantidad) AS total
         FROM (
@@ -158,42 +165,28 @@ export async function computePeriodCogsCents(venueId: string, from: Date, to: Da
              AND r."createdAt" <= ${utcTs(to)}
            GROUP BY p.id, p."orderId", r."rawMaterialId"
         ) reg
+        -- Cómo se liga el regreso con sus salidas. «porReferencia»: la orden tiene vales por área o es anterior a los vales de
+        -- inventario (sin vale de venta), y sus salidas guardan la orden o la reserva como referencia. «porRenglon»: el reembolso
+        -- anotó qué renglones devolvió (vale CUSTOMER_RETURN, también los de receta) ⇒ sólo las salidas de ESOS renglones.
         CROSS JOIN LATERAL (
-          SELECT SUM(x.cantidad) AS cantidad, SUM(x.costo) AS costo
+          SELECT l."porReferencia", l.renglones, (NOT l."porReferencia" AND l.renglones IS NOT NULL) AS "porRenglon"
             FROM (
-              SELECT -s.quantity AS cantidad, -COALESCE(s."costImpact", 0) AS costo
-                FROM "InventoryPosting" sp
-                JOIN "InventoryPostingLine" sl ON sl."postingId" = sp.id
-                JOIN "RawMaterialMovement" s ON s."postingLineId" = sl.id
-               WHERE sp."venueId" = ${venueId}
-                 AND sp."sourceKind" = 'ORDER'
-                 AND sp."sourceId" = reg."orderId"
-                 AND sp."effectKind" = 'SALE'
-                 AND s."rawMaterialId" = reg."rawMaterialId"
-                 AND s.type = 'USAGE'
-                 AND s.quantity < 0
-                 AND s."createdAt" <= reg.hasta
-                 AND NOT ${salidaCancelada('s')}
-              UNION ALL
-              -- Vales por área: descuentan sin vale de venta, con la orden o con la reserva del vale como referencia.
-              SELECT -s.quantity, -COALESCE(s."costImpact", 0)
-                FROM "RawMaterialMovement" s
-               WHERE EXISTS (SELECT 1 FROM "AreaTicket" t WHERE t."venueId" = ${venueId} AND t."orderId" = reg."orderId")
-                 AND s."venueId" = ${venueId}
-                 AND s."rawMaterialId" = reg."rawMaterialId"
-                 AND s.type = 'USAGE'
-                 AND s.quantity < 0
-                 AND s."postingLineId" IS NULL
-                 AND s."createdAt" <= reg.hasta
-                 AND s.reference = ANY (ARRAY[reg."orderId"] || ARRAY(
-                       SELECT res.id
-                         FROM "AreaTicketInventoryReservation" res
-                         JOIN "AreaTicket" t ON t.id = res."areaTicketId"
-                        WHERE t."venueId" = ${venueId} AND t."orderId" = reg."orderId"))
-            ) x
-        ) sal
+              SELECT EXISTS (SELECT 1 FROM "AreaTicket" t WHERE t."venueId" = ${venueId} AND t."orderId" = reg."orderId")
+                       OR NOT EXISTS (
+                         SELECT 1 FROM "InventoryPosting" v
+                          WHERE v."venueId" = ${venueId} AND v."sourceKind" = 'ORDER' AND v."sourceId" = reg."orderId" AND v."effectKind" = 'SALE')
+                       AS "porReferencia",
+                     (SELECT array_agg(cl."effectKey")
+                        FROM "InventoryPosting" cp
+                        JOIN "InventoryPostingLine" cl ON cl."postingId" = cp.id
+                       WHERE cp."venueId" = ${venueId} AND cp."sourceKind" = 'REFUND_PAYMENT' AND cp."sourceId" = reg."pagoId"
+                         AND cp."effectKind" = 'CUSTOMER_RETURN') AS renglones
+            ) l
+        ) liga
+        -- Lo que ya regresó de este insumo por reembolsos ANTERIORES de la misma venta (con renglones: sólo los que comparten un
+        -- renglón con éste, o los que no anotaron cuáles) y cuándo regresó lo primero.
         CROSS JOIN LATERAL (
-          SELECT SUM(a.quantity) AS cantidad
+          SELECT SUM(a.quantity) AS cantidad, MIN(a."createdAt") AS primero
             FROM "RawMaterialMovement" a
            WHERE EXISTS (
                    SELECT 1 FROM "Payment" pa
@@ -206,14 +199,61 @@ export async function computePeriodCogsCents(venueId: string, from: Date, to: Da
              AND a."createdAt" < reg.desde
              AND a.reference IN (
                    SELECT pa.id FROM "Payment" pa
-                    WHERE pa."venueId" = ${venueId} AND pa."orderId" = reg."orderId" AND pa.type = 'REFUND' AND pa.id <> reg."pagoId")
+                    WHERE pa."venueId" = ${venueId} AND pa."orderId" = reg."orderId" AND pa.type = 'REFUND' AND pa.id <> reg."pagoId"
+                      AND (NOT liga."porRenglon"
+                           OR NOT EXISTS (
+                                SELECT 1 FROM "InventoryPosting" op
+                                 WHERE op."venueId" = ${venueId} AND op."sourceKind" = 'REFUND_PAYMENT' AND op."sourceId" = pa.id
+                                   AND op."effectKind" = 'CUSTOMER_RETURN')
+                           OR EXISTS (
+                                SELECT 1 FROM "InventoryPosting" op
+                                  JOIN "InventoryPostingLine" ol ON ol."postingId" = op.id
+                                 WHERE op."venueId" = ${venueId} AND op."sourceKind" = 'REFUND_PAYMENT' AND op."sourceId" = pa.id
+                                   AND op."effectKind" = 'CUSTOMER_RETURN' AND ol."effectKey" = ANY (liga.renglones))))
         ) antes
+        -- Lo que salió, con las salidas que ya existían al regresar lo PRIMERO: todos los regresos de la venta se valúan con la misma
+        -- foto, así que entre todos nunca suman más de lo que salió (Codex D30 r2 #1).
+        CROSS JOIN LATERAL (
+          SELECT SUM(x.cantidad) AS cantidad, SUM(x.costo) AS costo
+            FROM (
+              SELECT -s.quantity AS cantidad, -COALESCE(s."costImpact", 0) AS costo
+                FROM "InventoryPosting" sp
+                JOIN "InventoryPostingLine" sl ON sl."postingId" = sp.id
+                JOIN "RawMaterialMovement" s ON s."postingLineId" = sl.id
+               WHERE sp."venueId" = ${venueId}
+                 AND sp."sourceKind" = 'ORDER'
+                 AND sp."sourceId" = reg."orderId"
+                 AND sp."effectKind" = 'SALE'
+                 AND (NOT liga."porRenglon" OR sl."effectKey" = ANY (liga.renglones))
+                 AND s."rawMaterialId" = reg."rawMaterialId"
+                 AND s.type = 'USAGE'
+                 AND s.quantity < 0
+                 AND s."createdAt" <= COALESCE(antes.primero, reg.hasta)
+                 AND NOT ${salidaCancelada('s')}
+              UNION ALL
+              SELECT -s.quantity, -COALESCE(s."costImpact", 0)
+                FROM "RawMaterialMovement" s
+               WHERE liga."porReferencia"
+                 AND s."venueId" = ${venueId}
+                 AND s."rawMaterialId" = reg."rawMaterialId"
+                 AND s.type = 'USAGE'
+                 AND s.quantity < 0
+                 AND s."postingLineId" IS NULL
+                 AND s."createdAt" <= COALESCE(antes.primero, reg.hasta)
+                 AND s.reference = ANY (ARRAY[reg."orderId"] || ARRAY(
+                       SELECT res.id
+                         FROM "AreaTicketInventoryReservation" res
+                         JOIN "AreaTicket" t ON t.id = res."areaTicketId"
+                        WHERE t."venueId" = ${venueId} AND t."orderId" = reg."orderId"))
+            ) x
+        ) sal
        WHERE sal.cantidad > 0
     `,
-      // Piezas que regresaron con el vale CUSTOMER_RETURN, por renglón, al costo congelado con que salió ESE renglón y topadas a lo
-      // que salió menos lo que ya regresó por reembolsos anteriores (todo por índice: llave del vale, renglón y postingLineId).
+      // Piezas que regresaron con el vale CUSTOMER_RETURN, por renglón, al costo congelado con que salió ESE renglón (o, si la orden
+      // tiene vales por área o es anterior a los vales de inventario, al promedio de esa pieza en la orden) y topadas a lo que salió
+      // menos lo que ya regresó. Cada renglón se redondea a centavos, como cada salida (Codex D30 r2 #5).
       prisma.$queryRaw<Suma>`
-      SELECT SUM(LEAST(reg.cantidad, GREATEST(sal.cantidad - COALESCE(antes.cantidad, 0), 0)) * sal.costo / sal.cantidad) AS total
+      SELECT SUM(ROUND(LEAST(reg.cantidad, GREATEST(sal.cantidad - COALESCE(antes.cantidad, 0), 0)) * sal.costo / sal.cantidad, 2)) AS total
         FROM (
           SELECT rl.id AS "lineaId", rl."effectKey", rp."orderId", r."inventoryId",
                  SUM(r.quantity) AS cantidad, MIN(r."createdAt") AS desde, MAX(r."createdAt") AS hasta
@@ -228,24 +268,17 @@ export async function computePeriodCogsCents(venueId: string, from: Date, to: Da
            GROUP BY rl.id, rl."effectKey", rp."orderId", r."inventoryId"
         ) reg
         CROSS JOIN LATERAL (
-          SELECT SUM(-s.quantity) AS cantidad, SUM(-s.quantity * COALESCE(s."unitCost", 0)) AS costo
-            FROM "InventoryPosting" sp
-            JOIN "InventoryPostingLine" sl ON sl."postingId" = sp.id AND sl."effectKey" = reg."effectKey"
-            JOIN "InventoryMovement" s ON s."postingLineId" = sl.id
-           WHERE sp."venueId" = ${venueId}
-             AND sp."sourceKind" = 'ORDER'
-             AND sp."sourceId" = reg."orderId"
-             AND sp."effectKind" = 'SALE'
-             AND s."inventoryId" = reg."inventoryId"
-             AND s.type = 'SALE'
-             AND s.quantity < 0
-             AND s."createdAt" <= reg.hasta
-             AND NOT ${salidaCancelada('s')}
-        ) sal
+          SELECT EXISTS (SELECT 1 FROM "AreaTicket" t WHERE t."venueId" = ${venueId} AND t."orderId" = reg."orderId")
+                   OR NOT EXISTS (
+                     SELECT 1 FROM "InventoryPosting" v
+                      WHERE v."venueId" = ${venueId} AND v."sourceKind" = 'ORDER' AND v."sourceId" = reg."orderId" AND v."effectKind" = 'SALE')
+                   AS "porOrden"
+        ) liga
         CROSS JOIN LATERAL (
-          SELECT SUM(a.quantity) AS cantidad
+          SELECT SUM(a.quantity) AS cantidad, MIN(a."createdAt") AS primero
             FROM "InventoryPosting" ap
-            JOIN "InventoryPostingLine" al ON al."postingId" = ap.id AND al."effectKey" = reg."effectKey" AND al.id <> reg."lineaId"
+            JOIN "InventoryPostingLine" al ON al."postingId" = ap.id AND al.id <> reg."lineaId"
+             AND (al."effectKey" = reg."effectKey" OR liga."porOrden")
             JOIN "InventoryMovement" a ON a."postingLineId" = al.id
            WHERE ap."venueId" = ${venueId}
              AND ap."orderId" = reg."orderId"
@@ -255,6 +288,40 @@ export async function computePeriodCogsCents(venueId: string, from: Date, to: Da
              AND a.quantity > 0
              AND a."createdAt" < reg.desde
         ) antes
+        CROSS JOIN LATERAL (
+          SELECT SUM(x.cantidad) AS cantidad, SUM(x.costo) AS costo
+            FROM (
+              SELECT -s.quantity AS cantidad, -s.quantity * COALESCE(s."unitCost", 0) AS costo
+                FROM "InventoryPosting" sp
+                JOIN "InventoryPostingLine" sl ON sl."postingId" = sp.id AND (sl."effectKey" = reg."effectKey" OR liga."porOrden")
+                JOIN "InventoryMovement" s ON s."postingLineId" = sl.id
+               WHERE sp."venueId" = ${venueId}
+                 AND sp."sourceKind" = 'ORDER'
+                 AND sp."sourceId" = reg."orderId"
+                 AND sp."effectKind" = 'SALE'
+                 AND s."inventoryId" = reg."inventoryId"
+                 AND s.type = 'SALE'
+                 AND s.quantity < 0
+                 AND s."createdAt" <= COALESCE(antes.primero, reg.hasta)
+                 AND NOT ${salidaCancelada('s')}
+              UNION ALL
+              -- Vales por área (con costo desde hz:7dc9092c:D20) y ventas anteriores a los vales de inventario: la salida guarda la
+              -- reserva del vale o la orden.
+              SELECT -s.quantity, -s.quantity * COALESCE(s."unitCost", 0)
+                FROM "InventoryMovement" s
+               WHERE liga."porOrden"
+                 AND s."inventoryId" = reg."inventoryId"
+                 AND s.type = 'SALE'
+                 AND s.quantity < 0
+                 AND s."postingLineId" IS NULL
+                 AND s."createdAt" <= COALESCE(antes.primero, reg.hasta)
+                 AND s.reference = ANY (ARRAY[reg."orderId"] || ARRAY(
+                       SELECT res.id
+                         FROM "AreaTicketInventoryReservation" res
+                         JOIN "AreaTicket" t ON t.id = res."areaTicketId"
+                        WHERE t."venueId" = ${venueId} AND t."orderId" = reg."orderId"))
+            ) x
+        ) sal
        WHERE sal.cantidad > 0
     `,
     ],
