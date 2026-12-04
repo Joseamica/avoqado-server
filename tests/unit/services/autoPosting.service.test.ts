@@ -580,6 +580,8 @@ describe('R9 · reparto por tasa (aritmética movida de las pruebas de integraci
 })
 
 describe('D15 · pedido cancelado después de contabilizarlo: su póliza espejo (hz:7dc9092c:D15)', () => {
+  /** La cuenta de cada línea, como la relee el generador (D16: si sigue activa). */
+  const cta = (code: string, name: string, isActive = true) => ({ code, name, isActive })
   const venta = {
     id: 'je-venta',
     idempotencyKey: 'pay:x:v1',
@@ -587,10 +589,28 @@ describe('D15 · pedido cancelado después de contabilizarlo: su póliza espejo 
     date: new Date('2026-06-15T12:00:00.000Z'),
     folio: 7,
     lines: [
-      { ledgerAccountId: 'acc:BANK_RECEIPT', debitCents: 12600, creditCents: 0, description: 'Banco' },
-      { ledgerAccountId: 'acc:SALES_REVENUE', debitCents: 0, creditCents: 10000, description: null },
-      { ledgerAccountId: 'acc:IVA_OUTPUT', debitCents: 0, creditCents: 1600, description: null },
-      { ledgerAccountId: 'acc:TIPS_PAYABLE', debitCents: 0, creditCents: 1000, description: null },
+      {
+        ledgerAccountId: 'acc:BANK_RECEIPT',
+        debitCents: 12600,
+        creditCents: 0,
+        description: 'Banco',
+        ledgerAccount: cta('102.01', 'Bancos'),
+      },
+      {
+        ledgerAccountId: 'acc:SALES_REVENUE',
+        debitCents: 0,
+        creditCents: 10000,
+        description: null,
+        ledgerAccount: cta('401.01', 'Ventas'),
+      },
+      { ledgerAccountId: 'acc:IVA_OUTPUT', debitCents: 0, creditCents: 1600, description: null, ledgerAccount: cta('208.01', 'IVA') },
+      {
+        ledgerAccountId: 'acc:TIPS_PAYABLE',
+        debitCents: 0,
+        creditCents: 1000,
+        description: null,
+        ledgerAccount: cta('205.06', 'Propinas'),
+      },
     ],
   }
   const devolucion = {
@@ -600,9 +620,15 @@ describe('D15 · pedido cancelado después de contabilizarlo: su póliza espejo 
     date: new Date('2026-06-16T12:00:00.000Z'),
     folio: 8,
     lines: [
-      { ledgerAccountId: 'acc:SALES_RETURN', debitCents: 2000, creditCents: 0, description: null },
-      { ledgerAccountId: 'acc:IVA_OUTPUT', debitCents: 320, creditCents: 0, description: null },
-      { ledgerAccountId: 'acc:BANK_RECEIPT', debitCents: 0, creditCents: 2320, description: null },
+      {
+        ledgerAccountId: 'acc:SALES_RETURN',
+        debitCents: 2000,
+        creditCents: 0,
+        description: null,
+        ledgerAccount: cta('402.01', 'Devoluciones'),
+      },
+      { ledgerAccountId: 'acc:IVA_OUTPUT', debitCents: 320, creditCents: 0, description: null, ledgerAccount: cta('208.01', 'IVA') },
+      { ledgerAccountId: 'acc:BANK_RECEIPT', debitCents: 0, creditCents: 2320, description: null, ledgerAccount: cta('102.01', 'Bancos') },
     ],
   }
   /** Las pólizas originales que el generador relee por id (la otra lectura de `journalEntry.findMany` es la de idempotencia). */
@@ -690,13 +716,68 @@ describe('D15 · pedido cancelado después de contabilizarlo: su póliza espejo 
     expect(sql).toContain(`p.source = 'DELIVERY_PLATFORM'`)
   })
 
-  it('un espejo que no se puede escribir (cuenta inactiva) no le quita al mes su costo de ventas (Codex r1 #7)', async () => {
+  it('un espejo que no se puede escribir no le quita al mes su costo de ventas (Codex r1 #7)', async () => {
     p.$queryRaw.mockResolvedValueOnce([{ id: 'je-venta', orderNumber: '123' }])
     originales([venta])
-    mockPost.mockRejectedValueOnce(new BadRequestError('No puedes postear a una cuenta inactiva.'))
+    mockPost.mockRejectedValueOnce(new BadRequestError('Solo puedes postear a cuentas afectables (hojas), no a cuentas acumulativas.'))
 
-    await expect(generatePoliciesForVenue('v1', { period: '2026-06' })).rejects.toThrow('cuenta inactiva')
+    await expect(generatePoliciesForVenue('v1', { period: '2026-06' })).rejects.toThrow('cuentas afectables')
     expect(mockCogs).toHaveBeenCalledWith('v1', '2026-06', null)
+  })
+
+  describe('D16 · una cuenta de la póliza original ya está inactiva (hz:117e7d39:D16)', () => {
+    /** La misma venta, pero su cuenta de propinas se desactivó después de contabilizarla. */
+    const conPropinasInactiva = (id: string, pedido: string) => ({
+      ...venta,
+      id,
+      idempotencyKey: `pay:${pedido}:v1`,
+      sourceId: pedido,
+      lines: venta.lines.map(l =>
+        l.ledgerAccountId === 'acc:TIPS_PAYABLE' ? { ...l, ledgerAccount: cta('205.06', 'Propinas', false) } : l,
+      ),
+    })
+
+    it('ese espejo se salta y se cuenta con la cuenta que hay que reactivar; los demás se escriben y la corrida no truena', async () => {
+      p.$queryRaw.mockResolvedValueOnce([
+        { id: 'je-a', orderNumber: '1' },
+        { id: 'je-venta', orderNumber: '123' },
+        { id: 'je-b', orderNumber: '2' },
+      ])
+      originales([conPropinasInactiva('je-a', 'a'), venta, conPropinasInactiva('je-b', 'b')])
+
+      const r = await generatePoliciesForVenue('v1', { period: '2026-06' })
+
+      expect(mockPost.mock.calls.map(c => c[1].idempotencyKey)).toEqual(['anula:pay:x:v1'])
+      expect(r.posted).toBe(1)
+      expect(r.espejosPendientesPorCuentaInactiva).toEqual({ pendientes: 2, cuentas: ['205.06 Propinas'] })
+      expect(mockCogs).toHaveBeenCalledWith('v1', '2026-06', null)
+    })
+
+    it('nunca cambia la cuenta por otra: el espejo que sí se escribe lleva las mismas cuentas de la original, sin datos de más', async () => {
+      p.$queryRaw.mockResolvedValueOnce([{ id: 'je-venta', orderNumber: '123' }])
+      originales([venta])
+
+      const r = await generatePoliciesForVenue('v1', { period: '2026-06' })
+
+      expect(mockPost.mock.calls[0][1].lines.map((l: object) => Object.keys(l).sort())).toEqual(
+        venta.lines.map(() => ['creditCents', 'debitCents', 'description', 'ledgerAccountId']),
+      )
+      expect(r.espejosPendientesPorCuentaInactiva).toBeUndefined()
+    })
+
+    it('reactivada la cuenta, la siguiente generación escribe ese espejo', async () => {
+      p.$queryRaw.mockResolvedValueOnce([{ id: 'je-a', orderNumber: '1' }])
+      originales([conPropinasInactiva('je-a', 'a')])
+      expect((await generatePoliciesForVenue('v1', { period: '2026-06' })).espejosPendientesPorCuentaInactiva?.pendientes).toBe(1)
+      expect(mockPost).not.toHaveBeenCalled()
+
+      p.$queryRaw.mockResolvedValueOnce([{ id: 'je-a', orderNumber: '1' }])
+      originales([{ ...conPropinasInactiva('je-a', 'a'), lines: venta.lines }])
+      const r = await generatePoliciesForVenue('v1', { period: '2026-06' })
+
+      expect(mockPost.mock.calls.map(c => c[1].idempotencyKey)).toEqual(['anula:pay:a:v1'])
+      expect(r.espejosPendientesPorCuentaInactiva).toBeUndefined()
+    })
   })
 
   it('pagina de 200 en 200 con cursor por id (nunca lee el libro entero)', async () => {
