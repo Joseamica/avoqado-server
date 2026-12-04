@@ -12,7 +12,7 @@ import { logAction, type LogActionParams } from '../dashboard/activity-log.servi
 import { applyItemReceiveStatusInTx } from '../dashboard/purchaseOrder.service'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import type { UpdatePurchaseOrderItemStatusDto } from '../../schemas/dashboard/inventory.schema'
-import { Prisma, PurchaseOrderItemStatus, PurchaseOrderStatus, RawMaterialMovementType } from '@prisma/client'
+import { Prisma, PurchaseOrderItemStatus, PurchaseOrderStatus } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
 
 // ============================================================================
@@ -416,6 +416,15 @@ export async function receiveStock(poId: string, venueId: string, items: Receive
   // rechaza: su meta no se puede comparar con lo recibido bajo el candado (Codex código r1 #2 y #4).
   const enviados = llave ? items.filter(i => typeof i.itemId === 'string' && i.itemId && i.receivedQuantity > 0).map(i => i.itemId) : []
   const repetido = new Set(enviados).size !== enviados.length
+  // Con número de envío, a lo más 3 decimales, como la columna de lo recibido: así cada cantidad que mueve inventario también
+  // sube «Ya recibidos», y «subió» se decide sólo con eso (Codex código r1 #1, r2 #1-#2, r3 #1, r4 A: misma familia). La tablet
+  // manda enteros; sin número, todo como hoy.
+  if (
+    llave &&
+    items.some(i => i.receivedQuantity > 0 && Math.abs(i.receivedQuantity * 1000 - Math.round(i.receivedQuantity * 1000)) > 1e-6)
+  ) {
+    throw new BadRequestError('La cantidad recibida lleva a lo más 3 decimales.')
+  }
   const firma = llave ? firmaDeLaRecepcion(items) : ''
   const { asientos, yaRegistrada } = await withDeadlockRetry(
     async tx => {
@@ -430,10 +439,6 @@ export async function receiveStock(poId: string, venueId: string, items: Receive
       }
       // El renglón repetido se rechaza DESPUÉS de la constancia: si el número ya entró, su firma es otra y contesta 409 (r3 #2).
       if (repetido) throw new BadRequestError('Un renglón viene repetido en la recepción. Vuelve a abrir la orden.')
-      // Movimientos de compra de esta orden antes de aplicar: una fracción puede mover inventario sin subir «Ya recibidos» (r3 #1).
-      const movimientos = () =>
-        tx.rawMaterialMovement.count({ where: { venueId, reference: poId, type: RawMaterialMovementType.PURCHASE } })
-      const movimientosAntes = llave ? await movimientos() : 0
       const vigente = await tx.purchaseOrder.findFirst({ where: { id: poId, venueId }, select: { status: true } })
       if (!vigente || !validStatuses.includes(vigente.status)) {
         throw new BadRequestError(`No se puede recibir stock en estado ${vigente?.status ?? 'desconocido'}`)
@@ -520,8 +525,7 @@ export async function receiveStock(poId: string, venueId: string, items: Receive
           select: { id: true, quantityReceived: true },
           take: enviados.length,
         })
-        const subio = despues.some(f => Number(f.quantityReceived) > (bajoCandado.get(f.id) ?? Infinity))
-        if (subio || (await movimientos()) > movimientosAntes) {
+        if (despues.some(f => Number(f.quantityReceived) > (bajoCandado.get(f.id) ?? Infinity))) {
           await anotarRecepcionEnTx(tx, venueId, poId, llave, firma)
         }
       }

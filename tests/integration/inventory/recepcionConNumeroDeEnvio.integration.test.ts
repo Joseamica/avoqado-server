@@ -237,44 +237,34 @@ describe('recepción de la tablet con número de envío (hz:a66e7173:D1, 2a)', (
     expect(await constancias(o.orgId)).toBe(0)
   })
 
-  it('🔴 una cantidad que la columna redondea a cero no gasta el número (Codex código r1 #1)', async () => {
-    const o = await orden('decimales')
-    await receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 0.0004 }], 'staff-1', 'envio-1')
+  it('🔴 con número, más de 3 decimales se rechaza sin tocar nada y el número sigue libre (Codex código r1 #1 a r4 A)', async () => {
+    const o = await orden('cuatro-decimales')
+    await prisma.rawMaterial.update({ where: { id: o.mpId }, data: { unit: Unit.GRAM } })
+    const error = await errorDe(receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 0.0004 }], 'staff-1', 'envio-1'))
 
+    expect(error).toMatchObject({ statusCode: 400 })
+    expect(await entradas(o.mpId)).toBe(0)
     expect(await constancias(o.orgId)).toBe(0)
     const corregido = await receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 2 }], 'staff-1', 'envio-1')
     expect(corregido).not.toHaveProperty('recepcionYaRegistrada', true)
     expect(await recibido(o.renglon)).toBe('2')
   })
 
-  it('🔴 «subió» lo decide la base: lo que el núcleo redondea a lo mismo no gasta el número (Codex código r2 #1)', async () => {
-    const o = await orden('borde-redondeo')
-    await receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 0.623 }], 'staff-1')
-    await receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 0.0005 }], 'staff-1', 'envio-1')
+  it('🔴 con número, una fracción de 3 decimales entra, sube «Ya recibidos» y gasta el número', async () => {
+    const o = await orden('tres-decimales')
+    await prisma.rawMaterial.update({ where: { id: o.mpId }, data: { unit: Unit.GRAM } })
+    await receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 0.623 }], 'staff-1', 'envio-1')
 
     expect(await recibido(o.renglon)).toBe('0.623')
-    expect(await constancias(o.orgId)).toBe(0)
-  })
-
-  it('🔴 una fracción que el núcleo sí registra entra como hoy y deja constancia (Codex código r2 #2)', async () => {
-    const o = await orden('fraccion')
-    await receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 0.5 }], 'staff-1')
-    await receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 0.0005 }], 'staff-1', 'envio-1')
-
-    expect(await recibido(o.renglon)).toBe('0.501')
-    expect(await constancias(o.orgId)).toBe(1)
-  })
-
-  it('🔴 una fracción que mueve inventario sin subir «Ya recibidos» gasta el número (Codex código r3 #1)', async () => {
-    const o = await orden('fraccion-en-gramos')
-    await prisma.rawMaterial.update({ where: { id: o.mpId }, data: { unit: Unit.GRAM } })
-    await receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 0.0004 }], 'staff-1', 'envio-1')
-
     expect(await entradas(o.mpId)).toBe(1)
     expect(await constancias(o.orgId)).toBe(1)
     const otra = await errorDe(receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 1 }], 'staff-1', 'envio-1'))
     expect(otra).toMatchObject({ statusCode: 409, code: 'RECEIVE_KEY_REUSED' })
-    expect(await entradas(o.mpId)).toBe(1)
+  })
+
+  it('sin número, una fracción de más de 3 decimales se porta como hoy', async () => {
+    const o = await orden('cuatro-decimales-sin-numero')
+    await expect(receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 0.0004 }], 'staff-1')).resolves.toBeDefined()
   })
 
   it('🔴 si el número ya entró, una corrección con un renglón repetido contesta 409 y no 400 (Codex código r3 #2)', async () => {
