@@ -23,6 +23,7 @@ import { Decimal } from '@prisma/client/runtime/library'
 import {
   bloquearLotesSinEsperar,
   costoAlRecibirCompraEnTx,
+  costoDeCompraPorUnidadDelInsumo,
   crearLoteEnTx,
   leerSaldoConCandado,
   pagarDeudaAlEntrar,
@@ -1220,9 +1221,12 @@ export async function receivePurchaseOrder(
         // No basta con estar en una transacción: con el aislamiento por defecto de
         // PostgreSQL (READ COMMITTED) un leer-modificar-escribir sigue perdiendo
         // actualizaciones.
-        // El costo del insumo se mueve con la compra (hz:a66e7173:D10), con el saldo de ANTES de subirlo: `batch.costPerUnit` ya
-        // está por unidad del insumo (crearLoteEnTx lo normalizó).
-        const costo = await costoAlRecibirCompraEnTx(tx, venueId, orderItemRawMaterial.id, receivedInRmUnit, batch.costPerUnit)
+        // El costo del insumo se mueve con la compra (hz:a66e7173:D10), con el saldo de ANTES de subirlo y el precio de la orden
+        // por unidad del insumo (no `batch.costPerUnit`, que ya va redondeado a 4 decimales).
+        const costoDeCompra = costoDeCompraPorUnidadDelInsumo(orderItem, orderItemRawMaterial.unit)
+        const costo = costoDeCompra
+          ? await costoAlRecibirCompraEnTx(tx, venueId, orderItemRawMaterial.id, receivedInRmUnit, costoDeCompra)
+          : {}
         const updatedRm = await tx.rawMaterial.update({
           where: { id: orderItemRawMaterial.id },
           data: {
@@ -1999,6 +2003,10 @@ export async function applyItemReceiveStatusInTx(
     const { quedaEnLote, agotado } = pagarDeudaAlEntrar(previousStock, deltaInRmUnit)
 
     // Forward: create new batch for the increment
+    const deltaInPoUnit = presentationFactor
+      ? deltaInRmUnit.div(presentationFactor)
+      : newQtyReceivedInPoUnit.minus(toPoUnitInverse(receivedTotal, item.unit, rawMaterial.unit))
+
     // Cost normalization: PO unitPrice is per PO unit. If RM unit differs,
     // costPerUnit on the batch must be expressed per RM unit so FIFO costing
     // stays consistent with deductStockFIFO.
@@ -2007,16 +2015,13 @@ export async function applyItemReceiveStatusInTx(
     // o el inventario queda valuado ×factor (una caja de $360 se registraría a
     // $360 el kilo en vez de $30). `item.unit` YA es la unidad base en ese caso,
     // así que la comparación de unidades sola no basta para detectarlo.
-    //
-    // Es una conversión del PRECIO, no «precio × delta ÷ delta»: el delta va redondeado a 3 decimales y 1 oz a $10 salía a
-    // $357.1429/kg (÷ 0.028) en vez de $352.7399 (÷ 0.0283495), distinto de POST /receive (hz:a66e7173:D10, Codex r1 #2).
-    const costPerUnitInRmUnit = presentationFactor
-      ? item.unitPrice.div(presentationFactor)
-      : item.unit === rawMaterial.unit
-        ? item.unitPrice
-        : item.unitPrice.div(new Decimal(convertUnit(1, item.unit, rawMaterial.unit)))
+    const costPerUnitInRmUnit =
+      presentationFactor || item.unit !== rawMaterial.unit ? item.unitPrice.mul(deltaInPoUnit).div(deltaInRmUnit) : item.unitPrice
 
-    costoDelInsumo = await costoAlRecibirCompraEnTx(tx, venueId, rawMaterial.id, deltaInRmUnit, costPerUnitInRmUnit)
+    // El costo del INSUMO sale del precio de la orden convertido, no del de este lote (que pasa por el delta redondeado): así los
+    // dos caminos de recepción dan el mismo número (hz:a66e7173:D10).
+    const costoDeCompra = costoDeCompraPorUnidadDelInsumo(item, rawMaterial.unit)
+    if (costoDeCompra) costoDelInsumo = await costoAlRecibirCompraEnTx(tx, venueId, rawMaterial.id, deltaInRmUnit, costoDeCompra)
 
     const batchNumber = await generateBatchNumberInTx(tx, venueId, rawMaterial.id)
 
@@ -2177,6 +2182,15 @@ export async function applyItemReceiveStatusInTx(
     data: { currentStock: { increment: deltaInRmUnit }, ...costoDelInsumo },
   })
   auditar()
+}
+
+/**
+ * Helper: convert RM-unit quantity back to PO unit. Used to express the delta
+ * in PO unit for cost normalization. Falls back to identity when units match.
+ */
+function toPoUnitInverse(qInRmUnit: Decimal, poUnit: Unit, rmUnit: Unit): Decimal {
+  if (poUnit === rmUnit) return qInRmUnit
+  return new Decimal(convertUnit(qInRmUnit.toNumber(), rmUnit, poUnit))
 }
 
 /**

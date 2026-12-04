@@ -6,7 +6,7 @@
  *     valor: lo que paga esa deuda ya salió en una venta.
  */
 import { Decimal } from '@prisma/client/runtime/library'
-import { costoAlRecibirCompraEnTx, costoPromedioAlEntrar } from '@/services/dashboard/fifoBatch.service'
+import { costoAlRecibirCompraEnTx, costoDeCompraPorUnidadDelInsumo, costoPromedioAlEntrar } from '@/services/dashboard/fifoBatch.service'
 
 const txCon = (fila: Record<string, unknown> | null) => ({ $queryRaw: jest.fn().mockResolvedValue(fila ? [fila] : []) }) as any
 
@@ -69,6 +69,30 @@ describe('costo del insumo al recibir una compra (hz:a66e7173:D10)', () => {
   it('un costo > 0 que no cabe en 4 decimales no mueve nada', async () => {
     const tx = txCon({ currentStock: new Decimal(1000), avgCostPerUnit: new Decimal('0.0001') })
     expect(await costoAlRecibirCompraEnTx(tx, 'v', 'rm', new Decimal(1000000), new Decimal('0.00004'))).toEqual({})
+  })
+
+  // Codex r2 #5: 0.4 g de un insumo en kilos son 0.000 kg en la base: no entró nada al saldo, no se mueve nada.
+  it('lo que entra y en la base es 0 (0.0004 kg) no mueve ni el costo ni el promedio', async () => {
+    const tx = txCon({ currentStock: new Decimal(0), avgCostPerUnit: new Decimal(100) })
+    expect(await costoAlRecibirCompraEnTx(tx, 'v', 'rm', new Decimal('0.0004'), new Decimal(1000))).toEqual({})
+  })
+
+  it('costo de compra por unidad del insumo: presentación, misma unidad, conversión y conversión sin sentido', () => {
+    const p = (unit: string, unitPrice: number, presentationFactor: number | null, rm: string) =>
+      costoDeCompraPorUnidadDelInsumo(
+        {
+          unit,
+          unitPrice: new Decimal(unitPrice),
+          presentationFactor: presentationFactor === null ? null : new Decimal(presentationFactor),
+        } as any,
+        rm as any,
+      )
+    expect(p('KILOGRAM', 360, 12, 'KILOGRAM')?.toString()).toBe('30')
+    expect(p('GRAM', 5, null, 'GRAM')?.toString()).toBe('5')
+    expect(p('KILOGRAM', 10, null, 'GRAM')?.toString()).toBe('0.01')
+    expect(p('OUNCE', 10, null, 'KILOGRAM')?.toFixed(4)).toBe('352.7399')
+    // Codex r2 #6: °F → °C da un «factor» negativo; un costo así no se escribe.
+    expect(p('FAHRENHEIT', 10, null, 'CELSIUS')).toBeNull()
   })
 
   it('lee saldo y promedio con el candado del insumo', async () => {

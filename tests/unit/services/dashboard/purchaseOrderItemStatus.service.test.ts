@@ -944,7 +944,33 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
       } as any)
 
       expect(mockedPrisma.rawMaterial.update.mock.calls[0][0].data.costPerUnit.toString()).toBe('352.7399')
-      expect(mockedPrisma.stockBatch.create.mock.calls[0][0].data.costPerUnit.toFixed(4)).toBe('352.7399')
+    })
+
+    // Codex r2 #3: el lote y el kardex de este camino quedan como antes (el kardex guarda lo pagado: 1 oz × $10 = $10).
+    it('el kardex del renglón sigue guardando lo pagado ($10 por 1 oz), no precio exacto × cantidad redondeada', async () => {
+      conSaldo(0, 0)
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(
+        makeItem({
+          quantityOrdered: new Decimal(1),
+          unit: 'OUNCE',
+          unitPrice: new Decimal(10),
+          rawMaterial: {
+            id: RM_ID,
+            name: 'Especia',
+            unit: 'KILOGRAM',
+            currentStock: new Decimal(0),
+            perishable: false,
+            shelfLifeDays: null,
+          },
+        }),
+      )
+
+      await updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, {
+        receiveStatus: PurchaseOrderItemStatus.RECEIVED,
+        quantityReceived: 1,
+      } as any)
+
+      expect(mockedPrisma.rawMaterialMovement.create.mock.calls[0][0].data.costImpact.toFixed(2)).toBe('10.00')
     })
 
     it('bajar lo recibido («Dañado») no toca el costo ni el promedio (como una devolución en Odoo)', async () => {

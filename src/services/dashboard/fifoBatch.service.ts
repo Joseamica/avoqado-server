@@ -62,6 +62,25 @@ export function costoPromedioAlEntrar(
 }
 
 /**
+ * El precio de un renglón de compra por unidad del insumo (hz:a66e7173:D10): con presentación, precio ÷ factor (el factor ya está
+ * en la unidad del insumo); en otra unidad, precio ÷ cuánto insumo trae una unidad de compra. Es una conversión del PRECIO, sin
+ * pasar por cantidades redondeadas, así que los dos caminos de recepción dan el mismo número (Codex r1 #2 y r2 #2).
+ * `null` si la conversión no da un factor positivo (°F → °C): un costo así no se escribe (Codex r2 #6).
+ */
+export function costoDeCompraPorUnidadDelInsumo(
+  renglon: { unit: Unit; unitPrice: Prisma.Decimal; presentationFactor: Prisma.Decimal | null },
+  unidadDelInsumo: Unit,
+): Decimal | null {
+  const precio = new Decimal(renglon.unitPrice)
+  const factor = renglon.presentationFactor
+    ? new Decimal(renglon.presentationFactor)
+    : renglon.unit === unidadDelInsumo
+      ? new Decimal(1)
+      : new Decimal(convertUnit(1, renglon.unit, unidadDelInsumo))
+  return factor.isFinite() && factor.greaterThan(0) ? precio.div(factor) : null
+}
+
+/**
  * Lo que una compra recibida le hace al costo del insumo (hz:a66e7173:D10), para que quien la recibe lo escriba en el MISMO
  * `update` que sube el saldo. Se llama ANTES de subir el saldo y con el insumo bloqueado (lo relee aquí `FOR UPDATE`).
  *  - `costPerUnit` = el costo de esta compra por unidad del insumo (el «último costo», como Square al recibir). Una compra a $0
@@ -90,8 +109,9 @@ export async function costoAlRecibirCompraEnTx(
   // Una compra PAGADA cuyo costo no cabe en los 4 decimales de la columna no es un regalo: no se puede guardar, así que no se
   // toca nada (Codex r1 #4; la factura XML ya rechaza ese caso).
   if (costoReal.greaterThan(0) && costo.isZero()) return {}
-  // Lo que entra, con los 3 decimales del saldo: así queda en la base (Codex r1 #3).
+  // Lo que entra, con los 3 decimales del saldo: así queda en la base (Codex r1 #3). Si ahí es 0, no entró nada (r2 #5).
   const entrante = new Decimal(entranteEnUnidadDelInsumo).toDecimalPlaces(3)
+  if (!entrante.greaterThan(0)) return {}
   const saldo = new Decimal(fila.currentStock)
   const { quedaEnLote } = pagarDeudaAlEntrar(saldo, entrante)
   const avgCostPerUnit = costoPromedioAlEntrar(
