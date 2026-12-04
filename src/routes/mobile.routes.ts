@@ -1570,7 +1570,7 @@ router.get('/venues/:venueId/dactilar/permiso', ...dactilar, validateRequest(per
  *   get:
  *     tags: [Mobile Auth]
  *     summary: Huella — la lista de huellas de la sucursal para esta caja
- *     description: "Con `X-Dactilar-Caja`. Con `?version=` igual a la vigente, `{ version, sinCambios: true }`; si no, `{ version, total, huellas }` (`total` siempre igual a las que trae)."
+ *     description: "Con `X-Dactilar-Caja`. Con `?version=` igual a la vigente, `{ version, sinCambios: true }`; si no, `{ version, total, huellas }`: `total` son las huellas vigentes de la sucursal; si trae menos `huellas` que `total` (una plantilla que no se pudo descifrar, o más del tope) la lista está incompleta y la caja no la sella."
  *     security: [{ bearerAuth: [] }]
  *     responses:
  *       200: { description: "La lista o «sin cambios»" }
