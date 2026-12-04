@@ -85,14 +85,20 @@ export async function costoAlRecibirCompraEnTx(
   `
   const fila = filas?.[0]
   if (!fila) return {}
-  const costo = new Decimal(costoPorUnidadDelInsumo).toDecimalPlaces(4)
+  const costoReal = new Decimal(costoPorUnidadDelInsumo)
+  const costo = costoReal.toDecimalPlaces(4)
+  // Una compra PAGADA cuyo costo no cabe en los 4 decimales de la columna no es un regalo: no se puede guardar, así que no se
+  // toca nada (Codex r1 #4; la factura XML ya rechaza ese caso).
+  if (costoReal.greaterThan(0) && costo.isZero()) return {}
+  // Lo que entra, con los 3 decimales del saldo: así queda en la base (Codex r1 #3).
+  const entrante = new Decimal(entranteEnUnidadDelInsumo).toDecimalPlaces(3)
   const saldo = new Decimal(fila.currentStock)
-  const { quedaEnLote } = pagarDeudaAlEntrar(saldo, entranteEnUnidadDelInsumo)
+  const { quedaEnLote } = pagarDeudaAlEntrar(saldo, entrante)
   const avgCostPerUnit = costoPromedioAlEntrar(
     saldo,
     new Decimal(fila.avgCostPerUnit ?? 0),
-    quedaEnLote.mul(costo),
-    saldo.add(entranteEnUnidadDelInsumo),
+    quedaEnLote.mul(costoReal),
+    saldo.add(entrante),
   ).toDecimalPlaces(4)
   return costo.greaterThan(0) ? { costPerUnit: costo, avgCostPerUnit } : { avgCostPerUnit }
 }

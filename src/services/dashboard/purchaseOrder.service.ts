@@ -1999,10 +1999,6 @@ export async function applyItemReceiveStatusInTx(
     const { quedaEnLote, agotado } = pagarDeudaAlEntrar(previousStock, deltaInRmUnit)
 
     // Forward: create new batch for the increment
-    const deltaInPoUnit = presentationFactor
-      ? deltaInRmUnit.div(presentationFactor)
-      : newQtyReceivedInPoUnit.minus(toPoUnitInverse(receivedTotal, item.unit, rawMaterial.unit))
-
     // Cost normalization: PO unitPrice is per PO unit. If RM unit differs,
     // costPerUnit on the batch must be expressed per RM unit so FIFO costing
     // stays consistent with deductStockFIFO.
@@ -2011,8 +2007,14 @@ export async function applyItemReceiveStatusInTx(
     // o el inventario queda valuado ×factor (una caja de $360 se registraría a
     // $360 el kilo en vez de $30). `item.unit` YA es la unidad base en ese caso,
     // así que la comparación de unidades sola no basta para detectarlo.
-    const costPerUnitInRmUnit =
-      presentationFactor || item.unit !== rawMaterial.unit ? item.unitPrice.mul(deltaInPoUnit).div(deltaInRmUnit) : item.unitPrice
+    //
+    // Es una conversión del PRECIO, no «precio × delta ÷ delta»: el delta va redondeado a 3 decimales y 1 oz a $10 salía a
+    // $357.1429/kg (÷ 0.028) en vez de $352.7399 (÷ 0.0283495), distinto de POST /receive (hz:a66e7173:D10, Codex r1 #2).
+    const costPerUnitInRmUnit = presentationFactor
+      ? item.unitPrice.div(presentationFactor)
+      : item.unit === rawMaterial.unit
+        ? item.unitPrice
+        : item.unitPrice.div(new Decimal(convertUnit(1, item.unit, rawMaterial.unit)))
 
     costoDelInsumo = await costoAlRecibirCompraEnTx(tx, venueId, rawMaterial.id, deltaInRmUnit, costPerUnitInRmUnit)
 
@@ -2175,15 +2177,6 @@ export async function applyItemReceiveStatusInTx(
     data: { currentStock: { increment: deltaInRmUnit }, ...costoDelInsumo },
   })
   auditar()
-}
-
-/**
- * Helper: convert RM-unit quantity back to PO unit. Used to express the delta
- * in PO unit for cost normalization. Falls back to identity when units match.
- */
-function toPoUnitInverse(qInRmUnit: Decimal, poUnit: Unit, rmUnit: Unit): Decimal {
-  if (poUnit === rmUnit) return qInRmUnit
-  return new Decimal(convertUnit(qInRmUnit.toNumber(), rmUnit, poUnit))
 }
 
 /**

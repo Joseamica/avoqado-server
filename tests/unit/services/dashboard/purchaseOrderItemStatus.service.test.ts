@@ -731,7 +731,7 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
         rawMaterial: { id: RM_ID, name: 'Carne', unit: 'KILOGRAM', currentStock: new Decimal(0), perishable: false, shelfLifeDays: null },
         batches,
       })
-    const guardar = (quantityReceived: number | undefined, receiveStatus = PurchaseOrderItemStatus.RECEIVED) =>
+    const guardar = (quantityReceived: number | undefined, receiveStatus: PurchaseOrderItemStatus = PurchaseOrderItemStatus.RECEIVED) =>
       updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, { receiveStatus, quantityReceived } as any)
     const nadaSeMovio = () => {
       expect(mockedPrisma.stockBatch.create).not.toHaveBeenCalled()
@@ -916,6 +916,35 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
       } as any)
 
       expect(mockedPrisma.rawMaterial.update.mock.calls[0][0].data.costPerUnit.toString()).toBe('30')
+    })
+
+    // Codex r1 #2: el costo por unidad del insumo es una conversión de precio, no «precio × delta ÷ delta redondeado»: 1 oz a $10
+    // es $352.7399/kg (10 ÷ 0.0283495), igual que POST /receive, no $357.1429 (10 ÷ 0.028).
+    it('1 oz a $10 de un insumo en kilos cuesta $352.7399/kg, el mismo número que POST /receive', async () => {
+      conSaldo(0, 0)
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(
+        makeItem({
+          quantityOrdered: new Decimal(1),
+          unit: 'OUNCE',
+          unitPrice: new Decimal(10),
+          rawMaterial: {
+            id: RM_ID,
+            name: 'Especia',
+            unit: 'KILOGRAM',
+            currentStock: new Decimal(0),
+            perishable: false,
+            shelfLifeDays: null,
+          },
+        }),
+      )
+
+      await updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, {
+        receiveStatus: PurchaseOrderItemStatus.RECEIVED,
+        quantityReceived: 1,
+      } as any)
+
+      expect(mockedPrisma.rawMaterial.update.mock.calls[0][0].data.costPerUnit.toString()).toBe('352.7399')
+      expect(mockedPrisma.stockBatch.create.mock.calls[0][0].data.costPerUnit.toFixed(4)).toBe('352.7399')
     })
 
     it('bajar lo recibido («Dañado») no toca el costo ni el promedio (como una devolución en Odoo)', async () => {

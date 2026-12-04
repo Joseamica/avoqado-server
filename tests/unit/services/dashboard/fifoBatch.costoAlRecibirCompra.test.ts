@@ -55,6 +55,22 @@ describe('costo del insumo al recibir una compra (hz:a66e7173:D10)', () => {
     expect(r.avgCostPerUnit?.toString()).toBe('0.6667')
   })
 
+  // Codex r1 #3: el saldo se guarda con 3 decimales. −0.028 kg + 1 oz (0.0283495) quedan en 0 en la base: sin redondear, el
+  // promedio salía de un «sobrante» de 0.0003 kg que no existe.
+  it('mide lo que entra con los decimales del saldo: −0.028 + 0.0283495 = 0 ⇒ se queda el promedio de antes', async () => {
+    const tx = txCon({ currentStock: new Decimal('-0.028'), avgCostPerUnit: new Decimal(100) })
+    const r = await costoAlRecibirCompraEnTx(tx, 'v', 'rm', new Decimal('0.0283495'), new Decimal('352.7399'))
+    expect(r.avgCostPerUnit?.toString()).toBe('100')
+    expect(r.costPerUnit?.toString()).toBe('352.7399')
+  })
+
+  // Codex r1 #4: una compra PAGADA cuyo costo por unidad no cabe en 4 decimales no es un regalo: no toca ni el último costo ni
+  // el promedio (no se pueden guardar; el XML ya rechaza ese caso).
+  it('un costo > 0 que no cabe en 4 decimales no mueve nada', async () => {
+    const tx = txCon({ currentStock: new Decimal(1000), avgCostPerUnit: new Decimal('0.0001') })
+    expect(await costoAlRecibirCompraEnTx(tx, 'v', 'rm', new Decimal(1000000), new Decimal('0.00004'))).toEqual({})
+  })
+
   it('lee saldo y promedio con el candado del insumo', async () => {
     const tx = txCon({ currentStock: new Decimal(1), avgCostPerUnit: new Decimal(1) })
     await costoAlRecibirCompraEnTx(tx, 'venue-1', 'rm-1', new Decimal(1), new Decimal(1))
