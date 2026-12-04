@@ -11,10 +11,12 @@ jest.mock('@/services/legacy/qrPayments.legacy.service', () => ({
 
 import { getSalesByItem } from '@/services/dashboard/sales-by-item.dashboard.service'
 import { getSalesSummary } from '@/services/dashboard/sales-summary.dashboard.service'
-import { MINDFORM_NEW_VENUE_ID as NEGOCIO_DEL_QR_ANTERIOR } from '@/services/legacy/qrPayments.legacy.service'
+import { sumsLegacyQrPayments } from '@/services/legacy/qrPayments.legacy.service'
 import { horasDesdeElCorte } from '@/utils/diaDeNegocio'
 import { prismaMock } from '@tests/__helpers__/setup'
 
+/** El negocio del puente del QR anterior (el único con cobros QR viejos); la primera prueba confirma que sí es él. */
+const NEGOCIO_DEL_QR_ANTERIOR = 'cmisvi38o001fhr2828ygmxi2'
 const RANGO = { startDate: '2026-12-05T10:00:00.000Z', endDate: '2026-12-06T09:59:59.999Z', timezone: 'America/Mexico_City' }
 const hh = (h: number) => `${String(h).padStart(2, '0')}:00`
 const DEL_CORTE = [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 0, 1, 2, 3].map(hh)
@@ -62,6 +64,7 @@ describe('Resumen de ventas · «Por hora del día»', () => {
   })
 
   it('🔴 el filtro «QR anterior» también: con la marca, de 04:00 a 03:00; sin ella, de 00:00 a 23:00', async () => {
+    expect(sumsLegacyQrPayments(NEGOCIO_DEL_QR_ANTERIOR)).toBe(true)
     const con = await getSalesSummary(NEGOCIO_DEL_QR_ANTERIOR, {
       ...RANGO,
       paymentMethod: 'QR_LEGACY',
