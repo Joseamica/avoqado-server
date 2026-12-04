@@ -1,6 +1,6 @@
 /**
  * C1 · «Ventas de hoy» (la B): las seis cifras del Resumen de ventas del panel, del día de NEGOCIO entero de la sucursal (hz:117e7d39:D6:
- * de las 4:00 a. m. a 3:59:59.999 a. m. del día siguiente), escritas por la plantilla. Postgres de verdad (la base de la nube); el puente de QR de Mindform se simula desde su pool, como en D15.
+ * de las 4:00 a. m. a 3:59:59.999 a. m. del día siguiente), escritas por la plantilla. Postgres de verdad (la base de la nube); el puente del QR anterior se simula desde su pool, como en D15.
  * Lo que vale para toda capacidad (aislamiento, venenos, logs, candados) lo prueba el barrido (`sweeps.integration.test.ts`).
  */
 jest.mock('@/services/legacy/legacyPool', () => require('@tests/__helpers__/puenteQrLegacy').moduloLegacyPool)
