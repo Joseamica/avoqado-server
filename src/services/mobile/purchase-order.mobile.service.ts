@@ -6,7 +6,8 @@
  */
 
 import prisma from '../../utils/prismaClient'
-import { BadRequestError, NotFoundError } from '../../errors/AppError'
+import { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
+import { anotarRecepcionEnTx, firmaDeLaRecepcion, recepcionYaHechaEnTx } from '../shared/llaveDeLaRecepcion'
 import { logAction, type LogActionParams } from '../dashboard/activity-log.service'
 import { applyItemReceiveStatusInTx } from '../dashboard/purchaseOrder.service'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
@@ -383,7 +384,7 @@ interface ReceiveItem {
  * movement commit atomically, and over-receiving beyond quantityOrdered is
  * rejected.
  */
-export async function receiveStock(poId: string, venueId: string, items: ReceiveItem[], staffId: string) {
+export async function receiveStock(poId: string, venueId: string, items: ReceiveItem[], staffId: string, llave?: string) {
   const po = await prisma.purchaseOrder.findFirst({
     where: { id: poId, venueId },
     include: {
@@ -401,7 +402,9 @@ export async function receiveStock(poId: string, venueId: string, items: Receive
   }
 
   const validStatuses: string[] = ['SENT', 'CONFIRMED', 'SHIPPED', 'PARTIAL', 'APPROVED']
-  if (!validStatuses.includes(po.status)) {
+  // Con número de envío el estado se revisa DESPUÉS de la constancia, con la orden bloqueada: un reintento de algo que ya entró
+  // contesta «ya entró» aunque la orden ya diga «Recibida» (2a v11).
+  if (!llave && !validStatuses.includes(po.status)) {
     throw new BadRequestError(`No se puede recibir stock en estado ${po.status}`)
   }
 
@@ -409,19 +412,38 @@ export async function receiveStock(poId: string, venueId: string, items: Receive
   // state-machine takes the ABSOLUTE accumulated target, so convert first.
   // Repite sola la transacción entera si choca en un bloqueo mutuo con una venta (40P01, hz:a66e7173:D1). La bitácora nace en
   // cada intento y sale en su retorno: se escribe sólo la del intento que se confirmó entero (Codex D14 r6).
-  const asientos = await withDeadlockRetry(
+  const firma = llave ? firmaDeLaRecepcion(items) : ''
+  const { asientos, yaRegistrada } = await withDeadlockRetry(
     async tx => {
       const asientos: LogActionParams[] = []
       // 🔴 La orden se bloquea y su estado se revisa otra vez (hz:a66e7173:D1): si «No recibido» la canceló mientras este escaneo
       // esperaba, la mercancía no se mete sobre una orden cancelada. La meta (lo de antes + este escaneo) sigue saliendo de la
-      // lectura de arriba A PROPÓSITO: el escaneo viaja sin identificador, así que el servidor no puede distinguir un envío
-      // repetido de dos entregas reales; con la lectura de antes, un envío repetido no suma dos veces (pendiente de decidir,
-      // ver la tarjeta de dirección de D1).
+      // lectura de arriba A PROPÓSITO (2a v11, r6 #1): leerla bajo el candado sumaría dos veces las mismas cajas de dos tablets.
+      // El reintento de UNA tablet lo frena el número de envío (`Idempotency-Key`); sin número, todo queda como hoy.
       await tx.$queryRaw(Prisma.sql`SELECT id FROM "PurchaseOrder" WHERE id = ${poId} AND "venueId" = ${venueId} FOR UPDATE`)
+      if (llave && (await recepcionYaHechaEnTx(tx, venueId, poId, llave, firma))) {
+        return { asientos, yaRegistrada: true }
+      }
       const vigente = await tx.purchaseOrder.findFirst({ where: { id: poId, venueId }, select: { status: true } })
       if (!vigente || !validStatuses.includes(vigente.status)) {
         throw new BadRequestError(`No se puede recibir stock en estado ${vigente?.status ?? 'desconocido'}`)
       }
+      // Con número de envío, lo recibido de cada renglón se lee bajo el candado: un renglón que ya no es de la orden detiene todo
+      // (sin constancia), y ningún renglón baja (2a v11, r8 #3: la meta sale de la lectura de antes y otra recepción pudo subirlo).
+      const bajoCandado = new Map<string, number>()
+      if (llave) {
+        const enviados = items.filter(i => i.receivedQuantity > 0).map(i => i.itemId)
+        const filas = await tx.purchaseOrderItem.findMany({
+          where: { purchaseOrderId: poId, id: { in: enviados } },
+          select: { id: true, quantityReceived: true },
+          take: enviados.length,
+        })
+        filas.forEach(f => bajoCandado.set(f.id, Number(f.quantityReceived)))
+        if (enviados.some(id => !bajoCandado.has(id) || !po.items.some(i => i.id === id))) {
+          throw new ConflictError('La orden cambió. Vuelve a abrirla.', 'RECEIVE_ORDER_CHANGED')
+        }
+      }
+      let subio = false
       for (const receiveItem of items) {
         const poItem = po.items.find(i => i.id === receiveItem.itemId)
         if (!poItem) continue
@@ -433,6 +455,10 @@ export async function receiveStock(poId: string, venueId: string, items: Receive
             `No se puede recibir ${receiveItem.receivedQuantity} ${poItem.unit} de "${poItem.rawMaterial?.name ?? poItem.product?.name ?? 'el artículo'}": ` +
               `excede la cantidad ordenada (${Number(poItem.quantityOrdered)} ${poItem.unit}).`,
           )
+        }
+        if (llave) {
+          if (targetQty <= bajoCandado.get(poItem.id)!) continue
+          subio = true
         }
 
         await applyItemReceiveStatusInTx(
@@ -478,10 +504,13 @@ export async function receiveStock(poId: string, venueId: string, items: Receive
           })
         }
       }
-      return asientos
+      // La constancia sólo si algún renglón subió (r7 #1, r8 #4): si nada se movió, su reintento se porta como hoy.
+      if (llave && subio) await anotarRecepcionEnTx(tx, venueId, poId, llave, firma)
+      return { asientos, yaRegistrada: false }
     },
     { etiqueta: 'receiveStock' },
   )
+  if (yaRegistrada) return { ...(await getPurchaseOrder(poId, venueId)), recepcionYaRegistrada: true }
   asientos.forEach(asiento => void logAction(asiento))
 
   logAction({
