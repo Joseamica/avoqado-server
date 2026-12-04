@@ -522,7 +522,7 @@ export interface SalesSummaryFilters {
   skipLegacyQr?: boolean
   /**
    * Día de negocio (hz:117e7d39:D6): las barras por día, semana, mes y día de la semana cortan a las 4:00 a. m. (`HORA_DE_CORTE`), también
-   * las del QR anterior. Lo pasa el panel con la marca `diaDeNegocio=1`, el MCP y el correo; la ruta móvil nunca. El rango no cambia: quien
+   * las del QR anterior. Lo pasan el panel y el POS con la marca `diaDeNegocio=1` (el POS desde D12), el MCP y el correo. El rango no cambia: quien
    * lo pide manda los instantes del día de negocio. Sin él, las barras de siempre (a medianoche).
    */
   diaDeNegocio?: boolean
