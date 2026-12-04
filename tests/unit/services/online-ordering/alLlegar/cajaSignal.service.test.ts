@@ -22,7 +22,7 @@ function conSenales(p: { hayCapaz?: boolean; viejas?: object[]; terminales?: obj
 }
 /** El texto del SQL de una llamada a `$queryRaw` (plantilla o `Prisma.Sql`). */
 const sqlDe = (q: any): string => (Array.isArray(q) ? q.join('?') : (q?.strings?.join('?') ?? q?.sql ?? String(q)))
-const llamadas = () => prismaMock.$queryRaw.mock.calls.map(c => sqlDe(c[0]))
+const llamadas = () => prismaMock.$queryRaw.mock.calls.map((c: unknown[]) => sqlDe(c[0]))
 
 describe('anotarSenalDeCaja', () => {
   it('un solo upsert con la columna del tipo, la hora de ENTRADA y GREATEST (las marcas sólo avanzan)', async () => {

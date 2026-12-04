@@ -208,17 +208,16 @@ describe('GET /info alLlegar (pedir sin caja prendida, aditivo)', () => {
   const dia = { enabled: true, ranges: [{ open: '09:00', close: '21:00' }] }
   const HORARIO = { monday: dia, tuesday: dia, wednesday: dia, thursday: dia, friday: dia, saturday: dia, sunday: dia }
   const NADIE = { requiresAcceptance: false, enabled: true, prepareOnArrival: true, hours: HORARIO }
+  // Codex C6: «¿hay caja capaz?» es un EXISTS en SQL; aquí sólo su respuesta.
   beforeEach(() => {
-    prismaMock.onlineOrderingCajaSignal.findMany.mockResolvedValue([
-      { deviceKey: 'tpv-1', ultimaCapazAt: new Date(Date.now() - 60_000), ultimaSinPermisoAt: null },
-    ] as any)
-    prismaMock.onlineOrderingCajaSignal.groupBy.mockResolvedValue([] as any)
+    prismaMock.$queryRaw.mockResolvedValue([{ hay: true }] as any)
   })
 
   it('apagada: null y ni siquiera mira las cajas', async () => {
     ;(getAcceptingStatus as jest.Mock).mockResolvedValue(state({ ...NADIE, prepareOnArrival: false }, 'OFFLINE', 'NO_DEVICE'))
     expect((await call()).alLlegar).toBeNull()
-    expect(prismaMock.onlineOrderingCajaSignal.findMany).not.toHaveBeenCalled()
+    const sqls = prismaMock.$queryRaw.mock.calls.map((c: unknown[]) => (Array.isArray(c[0]) ? c[0].join('?') : ''))
+    expect(sqls.some((q: string) => q.includes('OnlineOrderingCajaSignal'))).toBe(false)
   })
 
   it('«Nadie» sin caja viva y con caja capaz: permitido con su ventana en ISO', async () => {
