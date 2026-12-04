@@ -208,3 +208,15 @@ it('escribe la bitácora DESPUÉS de guardar la foto, fuera de la transacción (
   await expect(uploadVinculacion()).resolves.toMatchObject({ status: 'PENDING' })
   expect(mockedLogAction).toHaveBeenCalledTimes(1)
 })
+
+it('cuenta sólo la foto que entró: con ranura fija y dos enlaces, el servidor aplica la primera', async () => {
+  install(existingSale({ status: 'FAILED', reviewedAt: new Date() }), 'PENDING')
+
+  await createOrUpdateProofOfSale(VENUE_ID, PAYMENT_ID, [NEW_PHOTO, 'https://x/otra.jpg'], STAFF_ID, 'ver-1', undefined, 'Vinculacion', {
+    orgId: ORG_ID,
+  })
+
+  expect(mockedLogAction).toHaveBeenCalledWith(
+    expect.objectContaining({ data: expect.objectContaining({ slot: 'VINCULACION', photos: 1 }) }),
+  )
+})

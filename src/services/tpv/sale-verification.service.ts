@@ -791,7 +791,7 @@ function photoChangeAudit(
   return {
     slot: placed.slot === 0 ? 'VINCULACION' : placed.slot === 1 ? 'PORTABILIDAD' : null,
     replaced,
-    photos: sent,
+    photos: placed.slot !== undefined ? 1 : sent, // con ranura fija sólo entra la primera (placePhotos)
     previousStatus: existing.status,
     newStatus,
     source: 'TPV',
@@ -1153,9 +1153,9 @@ export async function createOrUpdateProofOfSale(
     logger.info(log.message, log.meta)
   }
 
-  // hz:0b19f986:D7 — fuera de la transacción y sin poder fallar (logAction no lanza): la bitácora nunca tumba una foto válida.
+  // hz:0b19f986:D7 — fuera de la transacción y sin esperarla (logAction no lanza): la bitácora nunca tumba ni demora una foto.
   if (photoAudit) {
-    await logAction({
+    void logAction({
       staffId,
       venueId: verification.venueId,
       organizationId: orgId,
