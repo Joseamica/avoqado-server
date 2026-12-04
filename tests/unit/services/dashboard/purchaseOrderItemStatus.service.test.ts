@@ -861,3 +861,98 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
     })
   })
 })
+
+// hz:a66e7173:D14 · el panel manda lo que pintó al abrir la orden (cantidad y estado). Si alguien escribió el renglón mientras
+// tanto, el servidor no lo pisa: contesta 409 con su propio código y no toca nada. Sin esos campos, exactamente como antes.
+describe('updatePurchaseOrderItemStatus — lo que el panel vio al abrir (D14)', () => {
+  const recibido = (cantidad: number, estado = PurchaseOrderItemStatus.RECEIVED) =>
+    makeItem({
+      quantityReceived: new Decimal(cantidad),
+      receiveStatus: estado,
+      batches:
+        cantidad > 0
+          ? [
+              {
+                id: 'batch-1',
+                status: BatchStatus.ACTIVE,
+                initialQuantity: new Decimal(cantidad),
+                remainingQuantity: new Decimal(cantidad),
+                receivedDate: new Date('2026-12-01T00:00:00Z'),
+              },
+            ]
+          : [],
+    })
+
+  it('otro recibió +2 mientras el panel tenía la orden abierta: 409 con código propio y no se toca nada', async () => {
+    mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(recibido(7))
+
+    const promesa = updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, {
+      receiveStatus: PurchaseOrderItemStatus.RECEIVED,
+      quantityReceived: 5,
+      quantityReceivedVisto: 5,
+      receiveStatusVisto: PurchaseOrderItemStatus.RECEIVED,
+    } as any)
+
+    await expect(promesa).rejects.toMatchObject({ statusCode: 409, code: 'PURCHASE_ORDER_ITEM_CHANGED' })
+    expect(mockedPrisma.purchaseOrderItem.update).not.toHaveBeenCalled()
+    expect(mockedPrisma.stockBatch.update).not.toHaveBeenCalled()
+    expect(mockedPrisma.stockBatch.create).not.toHaveBeenCalled()
+    expect(mockedPrisma.rawMaterial.update).not.toHaveBeenCalled()
+    expect(logAction).not.toHaveBeenCalled()
+  })
+
+  it('otro lo marcó «Dañado» (misma cantidad 0, otro estado): también 409', async () => {
+    mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(recibido(0, PurchaseOrderItemStatus.DAMAGED))
+
+    await expect(
+      updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, {
+        receiveStatus: PurchaseOrderItemStatus.RECEIVED,
+        quantityReceived: 3,
+        quantityReceivedVisto: 0,
+        receiveStatusVisto: PurchaseOrderItemStatus.PENDING,
+      } as any),
+    ).rejects.toMatchObject({ statusCode: 409, code: 'PURCHASE_ORDER_ITEM_CHANGED' })
+    expect(mockedPrisma.stockBatch.create).not.toHaveBeenCalled()
+  })
+
+  it('nadie lo cambió: guarda como siempre', async () => {
+    mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(recibido(0, PurchaseOrderItemStatus.PENDING))
+
+    await updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, {
+      receiveStatus: PurchaseOrderItemStatus.RECEIVED,
+      quantityReceived: 4,
+      quantityReceivedVisto: 0,
+      receiveStatusVisto: PurchaseOrderItemStatus.PENDING,
+    } as any)
+
+    expect(mockedPrisma.stockBatch.create).toHaveBeenCalledTimes(1)
+    expect(mockedPrisma.stockBatch.create.mock.calls[0][0].data.initialQuantity.toString()).toBe('4')
+  })
+
+  it('dos gerentes reciben 2 más sobre 5 y los dos piden 7: el segundo choca aunque ya esté en 7 (Codex r2 #2)', async () => {
+    mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(recibido(7))
+
+    await expect(
+      updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, {
+        receiveStatus: PurchaseOrderItemStatus.RECEIVED,
+        quantityReceived: 7,
+        quantityReceivedVisto: 5,
+        receiveStatusVisto: PurchaseOrderItemStatus.RECEIVED,
+      } as any),
+    ).rejects.toMatchObject({ statusCode: 409, code: 'PURCHASE_ORDER_ITEM_CHANGED' })
+    expect(mockedPrisma.purchaseOrderItem.update).not.toHaveBeenCalled()
+  })
+
+  it('sin lo visto (pestañas y clientes viejos): exactamente como hoy, aunque el renglón haya cambiado', async () => {
+    mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(recibido(7))
+
+    await updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, {
+      receiveStatus: PurchaseOrderItemStatus.RECEIVED,
+      quantityReceived: 5,
+    } as any)
+
+    // Como hoy: baja a 5 y saca las 2 del lote.
+    expect(mockedPrisma.purchaseOrderItem.update).toHaveBeenCalled()
+    expect(mockedPrisma.stockBatch.update).toHaveBeenCalled()
+  })
+})

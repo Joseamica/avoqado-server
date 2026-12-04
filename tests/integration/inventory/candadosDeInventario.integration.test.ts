@@ -300,6 +300,47 @@ describe('candados de inventario: dos toques a la vez cuentan una sola vez (hz:a
       expect(await prisma.rawMaterialMovement.count({ where: { rawMaterialId: mp.id, type: RawMaterialMovementType.PURCHASE } })).toBe(1)
     })
 
+    it('🔴 el panel guarda con lo que vio al abrir: si otro recibió el renglón en medio, 409 y no le quita lo que entró (D14)', async () => {
+      const { venueId } = await negocio('oc-visto')
+      const mp = await insumo(venueId, 0)
+      const oc = await ordenDeCompra(venueId, mp.id)
+      const renglon = oc.items[0].id
+      const visto = { quantityReceivedVisto: 0, receiveStatusVisto: PurchaseOrderItemStatus.PENDING }
+
+      // Dos guardados que vieron el renglón vacío llegan a la vez; el estorbo tiene la orden y los dos se forman detrás.
+      const e = estorbo(async tx => {
+        await tx.$queryRaw`SELECT id FROM "PurchaseOrder" WHERE id = ${oc.id} FOR UPDATE`
+      })
+      const pidEstorbo = await e.pid
+      const guardar = (cantidad: number) =>
+        updatePurchaseOrderItemStatus(venueId, oc.id, renglon, {
+          receiveStatus: PurchaseOrderItemStatus.RECEIVED,
+          quantityReceived: cantidad,
+          ...visto,
+        })
+      const resultados = Promise.allSettled([guardar(5), guardar(3)])
+      try {
+        expect(await esperarDosFormados(pidEstorbo)).toBe(true)
+      } finally {
+        e.soltar()
+      }
+      await e.fin
+      const r = await resultados
+
+      const ganador = r.findIndex(x => x.status === 'fulfilled')
+      expect(r.filter(x => x.status === 'fulfilled')).toHaveLength(1)
+      expect((r[1 - ganador] as PromiseRejectedResult).reason).toMatchObject({ statusCode: 409, code: 'PURCHASE_ORDER_ITEM_CHANGED' })
+      const entro = ganador === 0 ? '5' : '3'
+      expect(await saldo(mp.id)).toBe(entro)
+      expect((await prisma.purchaseOrderItem.findUniqueOrThrow({ where: { id: renglon } })).quantityReceived.toString()).toBe(entro)
+      expect(await prisma.stockBatch.count({ where: { purchaseOrderItemId: renglon } })).toBe(1)
+
+      // Otro gerente que vio el renglón vacío y pide justo lo que ya quedó también choca: su entrega es otra (Codex r2 #2).
+      await expect(guardar(Number(entro))).rejects.toMatchObject({ statusCode: 409, code: 'PURCHASE_ORDER_ITEM_CHANGED' })
+      expect(await saldo(mp.id)).toBe(entro)
+      expect(await prisma.stockBatch.count({ where: { purchaseOrderItemId: renglon } })).toBe(1)
+    })
+
     it('🔴 marcar «Dañado» mientras una venta consume el mismo lote no devuelve lo que la venta tomó', async () => {
       const { venueId } = await negocio('oc-danado')
       const mp = await insumo(venueId, 0)

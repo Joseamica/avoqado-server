@@ -1751,6 +1751,28 @@ async function applyProductItemReceiveStatusInTx(
 }
 
 /**
+ * El panel guarda la recepción con lo que pintaba del renglón cuando el usuario empezó a cambiarlo (hz:a66e7173:D14). Con la
+ * orden ya bloqueada: si el renglón ya no está así (otra pestaña, la tablet, «Recibir» por renglón), no se pisa: 409 con código
+ * propio y sin tocar nada. Se compara sólo con lo visto, nunca con lo pedido: dos gerentes que reciben 2 más sobre 5 piden los
+ * dos 7, y el segundo debe chocar (Codex r2 #2). Por eso el panel manda este PUT sin la repetición sola del cliente HTTP.
+ */
+function assertRenglonComoLoVio(
+  item: { quantityReceived: Decimal; receiveStatus: PurchaseOrderItemStatus },
+  data: UpdatePurchaseOrderItemStatusDto,
+): void {
+  const { quantityReceivedVisto, receiveStatusVisto } = data
+  const cambioLaCantidad = quantityReceivedVisto !== undefined && !item.quantityReceived.equals(quantityReceivedVisto)
+  const cambioElEstado = receiveStatusVisto !== undefined && item.receiveStatus !== receiveStatusVisto
+  if (!cambioLaCantidad && !cambioElEstado) return
+  throw new AppError(
+    'Alguien recibió esta orden mientras la tenías abierta. Recarga para ver lo que ya entró.',
+    409,
+    true,
+    'PURCHASE_ORDER_ITEM_CHANGED',
+  )
+}
+
+/**
  * Core of the receive state-machine, shared by updatePurchaseOrderItemStatus
  * (per-item endpoint), receiveAllItems ("Recibir todo") and the mobile
  * receiveStock flow. Runs inside the caller's transaction so batch + movement
@@ -1794,6 +1816,8 @@ export async function applyItemReceiveStatusInTx(
   if (!item) {
     throw new AppError('Item de orden de compra no encontrado', 404)
   }
+
+  assertRenglonComoLoVio(item, data)
 
   if (item.purchaseOrder.invoices?.length) {
     assertInvoicePurchaseApproved(item.purchaseOrder)

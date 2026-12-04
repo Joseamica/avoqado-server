@@ -591,6 +591,10 @@ export const UpdatePurchaseOrderItemStatusSchema = z.object({
     // Fecha en que se recibió la mercancía (opcional). Si no viene, se usa la fecha actual.
     // Sólo aplica cuando la transición resulta en stock entrante (→ RECEIVED).
     receivedDate: z.string().datetime({ message: 'receivedDate debe ser una fecha ISO válida' }).optional(),
+    // Lo que el panel pintó al abrir la orden (hz:a66e7173:D14). Si el renglón ya no está así ni como se pide, el servidor
+    // contesta 409 PURCHASE_ORDER_ITEM_CHANGED sin tocar nada. Opcionales: sin ellos, como antes.
+    quantityReceivedVisto: z.number().min(0).optional(),
+    receiveStatusVisto: z.nativeEnum(PurchaseOrderItemStatus).optional(),
   }),
 })
 
