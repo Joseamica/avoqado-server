@@ -155,6 +155,7 @@ describe('applyItemReceiveStatusInTx — PURCHASE_ORDER_ITEM_RECEIVED audit capt
           initialQuantity: new Decimal(5),
           remainingQuantity: new Decimal(5),
           receivedDate: new Date('2026-01-01'),
+          unit: 'KILOGRAM',
           depletedAt: null,
         },
       ],
