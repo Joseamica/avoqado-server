@@ -115,12 +115,20 @@
         "sourceRef": "7673f66275afd9bdbb0c0a1acf50b59bf1d6bac5"
       },
       {
+        "pagina": "android/reportes/dia-de-negocio",
+        "sourceRef": "19f8accb6d6c00a89ef833c85fd6f364cc8df725"
+      },
+      {
         "pagina": "windows/personal/cambiar-de-usuario",
         "sourceRef": "e6e784f02cb513a3863df00231eebefc214471c0"
       },
       {
         "pagina": "windows/personal/iniciar-sesion",
         "sourceRef": "7673f66275afd9bdbb0c0a1acf50b59bf1d6bac5"
+      },
+      {
+        "pagina": "windows/reportes/dia-de-negocio",
+        "sourceRef": "19f8accb6d6c00a89ef833c85fd6f364cc8df725"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/auth/data/EntrarConGoogle.kt": [
@@ -215,12 +223,20 @@
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
       },
       {
+        "pagina": "android/reportes/dia-de-negocio",
+        "sourceRef": "19f8accb6d6c00a89ef833c85fd6f364cc8df725"
+      },
+      {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
         "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
         "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+      },
+      {
+        "pagina": "windows/reportes/dia-de-negocio",
+        "sourceRef": "19f8accb6d6c00a89ef833c85fd6f364cc8df725"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/data/ComprobantesDeRetiroPorImprimir.kt": [
@@ -395,8 +411,16 @@
         "sourceRef": "5799db48ffea56d1972a3f0ea33e4c87bdad70e9"
       },
       {
+        "pagina": "android/reportes/dia-de-negocio",
+        "sourceRef": "19f8accb6d6c00a89ef833c85fd6f364cc8df725"
+      },
+      {
         "pagina": "windows/cobro/redondeo-de-efectivo",
         "sourceRef": "5799db48ffea56d1972a3f0ea33e4c87bdad70e9"
+      },
+      {
+        "pagina": "windows/reportes/dia-de-negocio",
+        "sourceRef": "19f8accb6d6c00a89ef833c85fd6f364cc8df725"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/presentation/OpenDrawerSheet.kt": [
@@ -683,6 +707,10 @@
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
       },
       {
+        "pagina": "android/reportes/dia-de-negocio",
+        "sourceRef": "19f8accb6d6c00a89ef833c85fd6f364cc8df725"
+      },
+      {
         "pagina": "android/tarjetas-de-regalo/cambiar-destino-de-tarjeta-de-regalo",
         "sourceRef": "78e5372f37ed7791d86fc1fe621d4a073e5a09ff"
       },
@@ -779,6 +807,10 @@
         "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
       },
       {
+        "pagina": "windows/reportes/dia-de-negocio",
+        "sourceRef": "19f8accb6d6c00a89ef833c85fd6f364cc8df725"
+      },
+      {
         "pagina": "windows/tarjetas-de-regalo/cambiar-destino-de-tarjeta-de-regalo",
         "sourceRef": "78e5372f37ed7791d86fc1fe621d4a073e5a09ff"
       },
@@ -841,6 +873,16 @@
       {
         "pagina": "windows/reservas/crear-cita",
         "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+      }
+    ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/core/util/DiaDeNegocio.kt": [
+      {
+        "pagina": "android/reportes/dia-de-negocio",
+        "sourceRef": "19f8accb6d6c00a89ef833c85fd6f364cc8df725"
+      },
+      {
+        "pagina": "windows/reportes/dia-de-negocio",
+        "sourceRef": "19f8accb6d6c00a89ef833c85fd6f364cc8df725"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/customerdisplay/CustomerDisplayPrefs.kt": [
@@ -2119,6 +2161,10 @@
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
       },
       {
+        "pagina": "android/reportes/dia-de-negocio",
+        "sourceRef": "19f8accb6d6c00a89ef833c85fd6f364cc8df725"
+      },
+      {
         "pagina": "android/reservas/atender-una-cita",
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
       },
@@ -2229,6 +2275,10 @@
       {
         "pagina": "windows/reembolsos/reembolsar-venta",
         "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+      },
+      {
+        "pagina": "windows/reportes/dia-de-negocio",
+        "sourceRef": "19f8accb6d6c00a89ef833c85fd6f364cc8df725"
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
@@ -3135,6 +3185,10 @@
         "sourceRef": "ca8442465bc0187fcfcda897c76dcdd5021a46af"
       },
       {
+        "pagina": "android/reportes/dia-de-negocio",
+        "sourceRef": "19f8accb6d6c00a89ef833c85fd6f364cc8df725"
+      },
+      {
         "pagina": "windows/cobro/cancelar-cobro-en-la-terminal",
         "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
       },
@@ -3173,6 +3227,10 @@
       {
         "pagina": "windows/recibos/imprimir-y-reimprimir-recibo",
         "sourceRef": "ca8442465bc0187fcfcda897c76dcdd5021a46af"
+      },
+      {
+        "pagina": "windows/reportes/dia-de-negocio",
+        "sourceRef": "19f8accb6d6c00a89ef833c85fd6f364cc8df725"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/presentation/RatingScreen.kt": [
@@ -4077,6 +4135,56 @@
         "sourceRef": "78e5372f37ed7791d86fc1fe621d4a073e5a09ff"
       }
     ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/reports/data/ReportsRepository.kt": [
+      {
+        "pagina": "android/reportes/dia-de-negocio",
+        "sourceRef": "19f8accb6d6c00a89ef833c85fd6f364cc8df725"
+      },
+      {
+        "pagina": "windows/reportes/dia-de-negocio",
+        "sourceRef": "19f8accb6d6c00a89ef833c85fd6f364cc8df725"
+      }
+    ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/reports/data/model/ReportModels.kt": [
+      {
+        "pagina": "android/reportes/dia-de-negocio",
+        "sourceRef": "19f8accb6d6c00a89ef833c85fd6f364cc8df725"
+      },
+      {
+        "pagina": "windows/reportes/dia-de-negocio",
+        "sourceRef": "19f8accb6d6c00a89ef833c85fd6f364cc8df725"
+      }
+    ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/reports/presentation/EstadoDelInforme.kt": [
+      {
+        "pagina": "android/reportes/dia-de-negocio",
+        "sourceRef": "19f8accb6d6c00a89ef833c85fd6f364cc8df725"
+      },
+      {
+        "pagina": "windows/reportes/dia-de-negocio",
+        "sourceRef": "19f8accb6d6c00a89ef833c85fd6f364cc8df725"
+      }
+    ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/reports/presentation/ReportsScreen.kt": [
+      {
+        "pagina": "android/reportes/dia-de-negocio",
+        "sourceRef": "19f8accb6d6c00a89ef833c85fd6f364cc8df725"
+      },
+      {
+        "pagina": "windows/reportes/dia-de-negocio",
+        "sourceRef": "19f8accb6d6c00a89ef833c85fd6f364cc8df725"
+      }
+    ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/reports/presentation/ReportsViewModel.kt": [
+      {
+        "pagina": "android/reportes/dia-de-negocio",
+        "sourceRef": "19f8accb6d6c00a89ef833c85fd6f364cc8df725"
+      },
+      {
+        "pagina": "windows/reportes/dia-de-negocio",
+        "sourceRef": "19f8accb6d6c00a89ef833c85fd6f364cc8df725"
+      }
+    ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/reservations/data/ReservationActionsRetrier.kt": [
       {
         "pagina": "android/reservas/atender-una-cita",
@@ -4551,6 +4659,10 @@
         "sourceRef": "ca8442465bc0187fcfcda897c76dcdd5021a46af"
       },
       {
+        "pagina": "android/reportes/dia-de-negocio",
+        "sourceRef": "19f8accb6d6c00a89ef833c85fd6f364cc8df725"
+      },
+      {
         "pagina": "android/reservas/atender-una-cita",
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
       },
@@ -4657,6 +4769,10 @@
       {
         "pagina": "windows/recibos/imprimir-y-reimprimir-recibo",
         "sourceRef": "ca8442465bc0187fcfcda897c76dcdd5021a46af"
+      },
+      {
+        "pagina": "windows/reportes/dia-de-negocio",
+        "sourceRef": "19f8accb6d6c00a89ef833c85fd6f364cc8df725"
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
@@ -5839,6 +5955,10 @@
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
       },
       {
+        "pagina": "android/reportes/dia-de-negocio",
+        "sourceRef": "19f8accb6d6c00a89ef833c85fd6f364cc8df725"
+      },
+      {
         "pagina": "android/reservas/crear-cita",
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
       },
@@ -6015,6 +6135,10 @@
         "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
       },
       {
+        "pagina": "windows/reportes/dia-de-negocio",
+        "sourceRef": "19f8accb6d6c00a89ef833c85fd6f364cc8df725"
+      },
+      {
         "pagina": "windows/reservas/crear-cita",
         "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
       },
@@ -6099,6 +6223,16 @@
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
         "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+      }
+    ],
+    "avoqado-android:avoqado-server/src/services/mobile/end-of-day.mobile.service.ts": [
+      {
+        "pagina": "android/reportes/dia-de-negocio",
+        "sourceRef": "19f8accb6d6c00a89ef833c85fd6f364cc8df725"
+      },
+      {
+        "pagina": "windows/reportes/dia-de-negocio",
+        "sourceRef": "19f8accb6d6c00a89ef833c85fd6f364cc8df725"
       }
     ],
     "avoqado-android:avoqado-server/src/services/mobile/kds.mobile.service.ts": [

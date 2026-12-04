@@ -8,17 +8,23 @@
  *
  * All of these already exist as separate subsystems (Order, Payment,
  * CashDrawerSession, TimeEntry) — this service only composes them, so it is
- * READ-ONLY and additive. The "day" is the VENUE-LOCAL day (see datetime.ts:
- * Prisma stores real UTC, so boundaries must be converted with venueStartOfDay).
+ * READ-ONLY and additive. The "day":
+ *  - con `diaDeNegocio` (la app nueva manda `diaDeNegocio=1`, hz:117e7d39:D12, fase 1b de D6): el día de negocio, de 4:00 a. m. a
+ *    3:59:59.999 del día siguiente en la zona del negocio, el mismo de la caja que cierra sola a las 4:00 y de «Reportes» con la
+ *    misma marca. Cada cobro cuenta por su hora real (la del aparato si se hizo sin red), como el Resumen y `daily_sales`.
+ *  - sin ella (apps viejas): el de siempre, de medianoche a medianoche y por la hora de llegada. Así una app vieja nunca ve dos
+ *    «Hoy» distintos entre su «Cierre del día» y sus «Reportes», que tampoco mandan la marca (Codex r1 #2).
  */
 
 import logger from '../../config/logger'
 import prisma from '../../utils/prismaClient'
 import { venueStartOfDay, venueEndOfDay, DEFAULT_TIMEZONE } from '../../utils/datetime'
+import { finDelDiaDeNegocio, hoyDeNegocio, inicioDelDiaDeNegocio } from '../../utils/diaDeNegocio'
+import { dondeHoraRealEntre } from '../shared/horaRealDelAparato'
 import { valesSinCobrar, type ValesSinCobrar } from '../shared/valesSinCobrar'
 
 export interface EndOfDaySummary {
-  /** Venue-local day boundaries, as ISO instants. */
+  /** Bordes del día (de negocio con la marca; de medianoche sin ella), como instantes ISO. */
   from: string
   to: string
   sales: {
@@ -55,18 +61,26 @@ function toCents(value: any): number {
   return Math.round(Number(value) * 100)
 }
 
-export async function getEndOfDaySummary(venueId: string, referenceDate?: Date, incluirRedondeo = false): Promise<EndOfDaySummary> {
+export async function getEndOfDaySummary(
+  venueId: string,
+  referenceDate?: Date,
+  incluirRedondeo = false,
+  diaDeNegocio = false,
+): Promise<EndOfDaySummary> {
   const venue = await prisma.venue.findUnique({
     where: { id: venueId },
     select: { timezone: true },
   })
   const timezone = venue?.timezone || DEFAULT_TIMEZONE
-  const from = venueStartOfDay(timezone, referenceDate)
-  const to = venueEndOfDay(timezone, referenceDate)
+  const dia = diaDeNegocio ? hoyDeNegocio(timezone, referenceDate ?? new Date()) : null
+  const from = dia ? inicioDelDiaDeNegocio(dia, timezone) : venueStartOfDay(timezone, referenceDate)
+  const to = dia ? finDelDiaDeNegocio(dia, timezone) : venueEndOfDay(timezone, referenceDate)
 
   const [payments, openOrders, openDrawers, clockedIn, vales] = await Promise.all([
     prisma.payment.findMany({
-      where: { venueId, status: 'COMPLETED', createdAt: { gte: from, lte: to } },
+      where: dia
+        ? dondeHoraRealEntre({ venueId, status: 'COMPLETED' as const }, from, to)
+        : { venueId, status: 'COMPLETED' as const, createdAt: { gte: from, lte: to } },
       select: { method: true, amount: true, tipAmount: true, cashRoundingAmount: true },
     }),
     // Open checks = orders neither completed nor cancelled/deleted.

@@ -1432,6 +1432,26 @@
       ]
     },
     {
+      "id": "accion:nav:MainTab.MORE.route/ver-cierre-del-dia",
+      "tipo": "accion",
+      "nombre": "Cierre del día",
+      "origen": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:706",
+      "quienLaVe": "Cajero, gerente, administrador y dueño (canManageCashDrawer, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt), si el menú del aparato muestra Caja (app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:695).",
+      "paginas": [
+        "windows/reportes/dia-de-negocio"
+      ]
+    },
+    {
+      "id": "accion:nav:MainTab.MORE.route/ver-informes",
+      "tipo": "accion",
+      "nombre": "Informes",
+      "origen": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:715",
+      "quienLaVe": "Quien tiene reports:read (canAccessReports, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt), si el menú del aparato muestra Informes (app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:711).",
+      "paginas": [
+        "windows/reportes/dia-de-negocio"
+      ]
+    },
+    {
       "id": "accion:nav:MainTab.MORE.route/reimprimir-comanda",
       "tipo": "accion",
       "nombre": "Reimprimir comanda",

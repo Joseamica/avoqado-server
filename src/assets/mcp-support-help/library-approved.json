@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-04T18:55:25.271Z",
-  "approvedHash": "1faececb41e3c6b4f428c452adf82b25c3186f56fa92794834c48105a5491a93",
+  "approvedAt": "2026-12-04T19:27:40.050Z",
+  "approvedHash": "72a0fb675d474f53923e762a6fe87f83a7eeda75ac4729a4066916fa83899ad7",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -317,6 +317,12 @@
       "sha256": "c71f28c26fb75f9ebfba43d79828f98746bcc45d13413da3fd94ecf4dfeac652",
       "requiredPermissions": [
         "payments:refund"
+      ]
+    },
+    "android/reportes/dia-de-negocio": {
+      "sha256": "9f5c3ceb0940a7d13a3ca1980a103aff232a4016061a15e1c5e59140663ef230",
+      "requiredPermissions": [
+        "payments:read"
       ]
     },
     "android/reservas/atender-una-cita": {
@@ -835,7 +841,7 @@
       ]
     },
     "dashboard/menu/crear-producto": {
-      "sha256": "198992d14e25ed5e9417c16c290c52efe34e8ca7a3f0e794df45e2dc24635dbe",
+      "sha256": "8beb7b7bc1d4d207879434bafbf676c071a5444569fac79475b1aa2faa522fe4",
       "requiredPermissions": [
         "menu:read",
         "menu:create",
@@ -1691,6 +1697,12 @@
       "sha256": "f5e17447dd7cbeb9780f9d4943521ad28cfd6ae1b9f26dcd92411a0c1bf0f42f",
       "requiredPermissions": [
         "payments:refund"
+      ]
+    },
+    "windows/reportes/dia-de-negocio": {
+      "sha256": "7be0c9c5c3de70082e5c34030dc431c6fa8e26b21f4afac7b4eacdcbac4a8617",
+      "requiredPermissions": [
+        "payments:read"
       ]
     },
     "windows/reservas/atender-una-cita": {
