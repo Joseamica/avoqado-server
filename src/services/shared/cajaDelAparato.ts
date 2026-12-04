@@ -1,6 +1,5 @@
 import type { Prisma, TerminalType } from '@prisma/client'
 import { getContext } from '@/observability/executionContext'
-import { parseVersionCode } from '@/utils/appHeaders'
 
 /**
  * Varias cajas por sucursal (hz:de3ca3e4:D1): ¿en qué caja cae el efectivo de un aparato?
@@ -42,13 +41,18 @@ export function cajaEfectiva(t: { type: TerminalType; cashRegisterId: string | n
   return t.cashRegisterId ? { tipo: 'EXTRA', id: t.cashRegisterId } : PRINCIPAL
 }
 
+function versionGuardada(si: unknown): number | null {
+  const v = si !== null && typeof si === 'object' ? (si as { versionCode?: unknown }).versionCode : undefined
+  return typeof v === 'number' && Number.isInteger(v) && v > 0 ? v : null
+}
+
 type Memo = { venueId: string; caja: Caja }
 const memos = new WeakMap<object, Memo>()
 
 /**
  * La caja del aparato que hace ESTA petición. Se memoriza en el contexto de la petición (una sola consulta por petición).
  * Sin aparato conocido, aparato desconocido o de otra sucursal → PRINCIPAL, sin error.
- * Versión: `X-App-Version-Code` de la petición; si no viene, `Terminal.version` si es un entero (si no, PRINCIPAL).
+ * Versión: `X-App-Version-Code` de la petición; si no viene, `Terminal.systemInfo.versionCode` si es un entero (si no, PRINCIPAL).
  */
 export async function cajaDeLaPeticion(db: Pick<Prisma.TransactionClient, 'terminal'>, venueId: string): Promise<Caja> {
   const ctx = getContext()
@@ -61,11 +65,11 @@ export async function cajaDeLaPeticion(db: Pick<Prisma.TransactionClient, 'termi
 
   const fila = await db.terminal.findFirst({
     where: { venueId, ...donde },
-    select: { venueId: true, type: true, cashRegisterId: true, sinCaja: true, version: true },
+    select: { venueId: true, type: true, cashRegisterId: true, sinCaja: true, systemInfo: true },
   })
   let caja = PRINCIPAL
   if (fila && fila.venueId === venueId) {
-    const versionCode = ctx.cliente?.versionCode ?? parseVersionCode(fila.version ?? undefined) ?? null
+    const versionCode = ctx.cliente?.versionCode ?? versionGuardada(fila.systemInfo)
     caja = cajaEfectiva(fila, versionCode)
   }
   memos.set(ctx, { venueId, caja })

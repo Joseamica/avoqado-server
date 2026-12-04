@@ -67,7 +67,15 @@ describe('cajaDeLaPeticion', () => {
   afterEach(() => restaurar())
 
   const ctx = (extra: object) => ({ correlationId: 'x', source: 'http' as const, entrypoint: 'GET /x', ...extra })
-  const fila = (o: object = {}) => ({ venueId: 'v1', type: 'POS_ANDROID', cashRegisterId: 'c1', sinCaja: false, version: null, ...o })
+  const fila = (o: object = {}) => ({
+    venueId: 'v1',
+    type: 'POS_ANDROID',
+    cashRegisterId: 'c1',
+    sinCaja: false,
+    version: '2.25.15',
+    systemInfo: { versionCode: MIN },
+    ...o,
+  })
 
   it('sin aparato en el contexto → PRINCIPAL, sin consultar', async () => {
     const db = { terminal: { findFirst: jest.fn() } }
@@ -97,11 +105,29 @@ describe('cajaDeLaPeticion', () => {
     expect(db.terminal.findFirst.mock.calls[0][0].where).toMatchObject({ venueId: 'v1', deviceUid: 'D1' })
   })
 
-  it('sin versionCode en el contexto usa Terminal.version', async () => {
-    const db = { terminal: { findFirst: jest.fn().mockResolvedValue(fila({ version: String(MIN) })) } }
+  it('sin cabecera usa systemInfo.versionCode (version es texto «2.25.15»)', async () => {
+    const db = { terminal: { findFirst: jest.fn().mockResolvedValue(fila()) } }
     await runWithContext(ctx({ aparatoDelPos: 'D1' }), async () =>
       expect(await cajaDeLaPeticion(db as any, 'v1')).toEqual({ tipo: 'EXTRA', id: 'c1' }),
     )
+    expect(db.terminal.findFirst.mock.calls[0][0].select.systemInfo).toBe(true)
+  })
+
+  it('sin versionCode entero en systemInfo → PRINCIPAL', async () => {
+    for (const systemInfo of [null, {}, { versionCode: '120' }, { versionCode: 1.5 }]) {
+      const db = { terminal: { findFirst: jest.fn().mockResolvedValue(fila({ systemInfo })) } }
+      await runWithContext(ctx({ aparatoDelPos: 'D1' }), async () =>
+        expect(await cajaDeLaPeticion(db as any, 'v1')).toEqual({ tipo: 'PRINCIPAL' }),
+      )
+    }
+  })
+
+  it('el mismo aparato, con y sin cabecera, resuelve la misma caja', async () => {
+    const db = { terminal: { findFirst: jest.fn().mockResolvedValue(fila()) } }
+    const con = await runWithContext(ctx({ aparatoDelPos: 'D1', cliente: { versionCode: MIN } }), () => cajaDeLaPeticion(db as any, 'v1'))
+    const sin = await runWithContext(ctx({ aparatoDelPos: 'D1' }), () => cajaDeLaPeticion(db as any, 'v1'))
+    expect(con).toEqual(sin)
+    expect(con).toEqual({ tipo: 'EXTRA', id: 'c1' })
   })
 
   it('dos llamadas en la misma petición → una sola consulta', async () => {
