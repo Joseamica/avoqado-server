@@ -730,7 +730,7 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
         rawMaterial: { id: RM_ID, name: 'Carne', unit: 'KILOGRAM', currentStock: new Decimal(0), perishable: false, shelfLifeDays: null },
         batches,
       })
-    const guardar = (quantityReceived: number | undefined, receiveStatus = PurchaseOrderItemStatus.RECEIVED) =>
+    const guardar = (quantityReceived: number | undefined, receiveStatus: PurchaseOrderItemStatus = PurchaseOrderItemStatus.RECEIVED) =>
       updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, { receiveStatus, quantityReceived } as any)
     const nadaSeMovio = () => {
       expect(mockedPrisma.stockBatch.create).not.toHaveBeenCalled()
