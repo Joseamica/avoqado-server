@@ -10,6 +10,7 @@
 import { createOrUpdateProofOfSale } from '@/services/tpv/sale-verification.service'
 import prisma from '@/utils/prismaClient'
 import { moduleService } from '@/services/modules/module.service'
+import { logAction } from '@/services/dashboard/activity-log.service'
 
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
@@ -27,6 +28,8 @@ jest.mock('@/services/modules/module.service', () => ({
   MODULE_CODES: { SERIALIZED_INVENTORY: 'SERIALIZED_INVENTORY' },
 }))
 
+jest.mock('@/services/dashboard/activity-log.service', () => ({ __esModule: true, logAction: jest.fn() }))
+
 jest.mock('@/config/logger', () => ({
   __esModule: true,
   default: { warn: jest.fn(), debug: jest.fn(), info: jest.fn(), error: jest.fn() },
@@ -37,7 +40,7 @@ const mockedStaffVenueFindFirst = prisma.staffVenue.findFirst as jest.Mock
 const mockedSvUpdate = prisma.saleVerification.update as jest.Mock
 const mockedTransaction = prisma.$transaction as jest.Mock
 const mockedIsModuleEnabled = moduleService.isModuleEnabled as jest.Mock
-const mockedActivityLogCreate = jest.fn()
+const mockedLogAction = logAction as jest.Mock
 
 const ORG_ID = 'org-1'
 const VENUE_ID = 'venue-1'
@@ -50,7 +53,7 @@ beforeEach(() => {
   jest.clearAllMocks()
   mockedStaffVenueFindFirst.mockResolvedValue({ id: 'sv-row', staffId: STAFF_ID, venueId: VENUE_ID })
   mockedIsModuleEnabled.mockResolvedValue(true) // inventario serializado → revisión del back-office
-  mockedActivityLogCreate.mockResolvedValue({ id: 'log-1' })
+  mockedLogAction.mockResolvedValue(undefined)
 })
 
 function existingSale(overrides: Record<string, unknown>) {
@@ -80,7 +83,6 @@ function install(existing: Record<string, unknown>, updatedStatus: string) {
     callback({
       $queryRaw: queryRaw,
       saleVerification: { update: mockedSvUpdate },
-      activityLog: { create: mockedActivityLogCreate },
     }),
   )
   mockedSvUpdate.mockResolvedValue({
@@ -102,31 +104,27 @@ function install(existing: Record<string, unknown>, updatedStatus: string) {
 const uploadVinculacion = (opts: Record<string, unknown> = {}) =>
   createOrUpdateProofOfSale(VENUE_ID, PAYMENT_ID, [NEW_PHOTO], STAFF_ID, 'ver-1', undefined, 'Vinculacion', { orgId: ORG_ID, ...opts })
 
-it('registra la foto que el promotor cambia en una venta regresada a «Revisar» (FAILED → PENDING)', async () => {
+const urls = (v: unknown) => JSON.stringify(v).includes('https://')
+
+it('registra la foto que el promotor cambia en una venta regresada a «Revisar» (FAILED → PENDING), sin enlaces', async () => {
   install(existingSale({ status: 'FAILED', reviewedAt: new Date() }), 'PENDING')
 
   await uploadVinculacion()
 
   expect(mockedSvUpdate).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: 'PENDING' }) }))
-  expect(mockedActivityLogCreate).toHaveBeenCalledTimes(1)
-  expect(mockedActivityLogCreate).toHaveBeenCalledWith({
-    data: expect.objectContaining({
-      staffId: STAFF_ID,
-      venueId: VENUE_ID,
-      organizationId: ORG_ID,
-      action: 'SALE_VERIFICATION_PHOTO_SET',
-      entity: 'SaleVerification',
-      entityId: 'ver-1',
-      data: expect.objectContaining({
-        slot: 'VINCULACION',
-        before: OLD_PHOTO,
-        after: NEW_PHOTO,
-        previousStatus: 'FAILED',
-        newStatus: 'PENDING',
-        source: 'TPV',
-      }),
-    }),
+  expect(mockedLogAction).toHaveBeenCalledTimes(1)
+  const entrada = mockedLogAction.mock.calls[0][0]
+  expect(entrada).toEqual({
+    staffId: STAFF_ID,
+    venueId: VENUE_ID,
+    organizationId: ORG_ID,
+    action: 'SALE_VERIFICATION_PHOTO_SET',
+    entity: 'SaleVerification',
+    entityId: 'ver-1',
+    data: { slot: 'VINCULACION', replaced: true, photos: 1, previousStatus: 'FAILED', newStatus: 'PENDING', source: 'TPV' },
   })
+  // Los enlaces llevan la llave de descarga: la bitácora la leen más personas que la venta (Codex r2 #1).
+  expect(urls(entrada)).toBe(false)
 })
 
 it('registra cuando una TPV sin captura regresa una venta APROBADA a revisión (COMPLETED → PENDING, como hoy)', async () => {
@@ -136,12 +134,9 @@ it('registra cuando una TPV sin captura regresa una venta APROBADA a revisión (
 
   // El estado se comporta igual que antes: la venta vuelve a revisión (la TPV vieja ya cambió el archivo; esto lo avisa).
   expect(mockedSvUpdate).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: 'PENDING' }) }))
-  expect(mockedActivityLogCreate).toHaveBeenCalledWith({
-    data: expect.objectContaining({
-      action: 'SALE_VERIFICATION_PHOTO_SET',
-      data: expect.objectContaining({ previousStatus: 'COMPLETED', newStatus: 'PENDING', before: OLD_PHOTO, after: NEW_PHOTO }),
-    }),
-  })
+  expect(mockedLogAction).toHaveBeenCalledWith(
+    expect.objectContaining({ data: expect.objectContaining({ previousStatus: 'COMPLETED', newStatus: 'PENDING', replaced: true }) }),
+  )
 })
 
 it('guarda los datos de la captura cuando la foto viene de la terminal nueva', async () => {
@@ -150,16 +145,30 @@ it('guarda los datos de la captura cuando la foto viene de la terminal nueva', a
 
   await uploadVinculacion({ capture: { seq: 7, deviceId: 'AVQD-1', idempotencyKey: 'idem-1', capturedAt } })
 
-  expect(mockedActivityLogCreate).toHaveBeenCalledWith({
-    data: expect.objectContaining({
-      data: expect.objectContaining({
-        captureSeq: 7,
-        captureDeviceId: 'AVQD-1',
-        idempotencyKey: 'idem-1',
-        capturedAt: capturedAt.toISOString(),
-      }),
+  expect(mockedLogAction).toHaveBeenCalledWith(
+    expect.objectContaining({
+      data: expect.objectContaining({ captureSeq: 7, captureDeviceId: 'AVQD-1', capturedAt: capturedAt.toISOString() }),
     }),
-  })
+  )
+})
+
+it('no registra el mismo envío repetido (respuesta perdida): la misma foto y el mismo estado no son un cambio', async () => {
+  install(existingSale({ status: 'PENDING', reviewedAt: new Date(), photos: [NEW_PHOTO] }), 'PENDING')
+
+  await uploadVinculacion()
+
+  expect(mockedSvUpdate).toHaveBeenCalled()
+  expect(mockedLogAction).not.toHaveBeenCalled()
+})
+
+it('registra el reemplazo de una foto aunque la venta se haya reabierto («Reabrir revisión» borra reviewedAt)', async () => {
+  install(existingSale({ status: 'PENDING', reviewedAt: null }), 'PENDING')
+
+  await uploadVinculacion()
+
+  expect(mockedLogAction).toHaveBeenCalledWith(
+    expect.objectContaining({ data: expect.objectContaining({ replaced: true, previousStatus: 'PENDING', newStatus: 'PENDING' }) }),
+  )
 })
 
 it('no registra la primera foto de una venta que nadie ha revisado (lo normal de cada venta)', async () => {
@@ -168,7 +177,7 @@ it('no registra la primera foto de una venta que nadie ha revisado (lo normal de
   await uploadVinculacion()
 
   expect(mockedSvUpdate).toHaveBeenCalled()
-  expect(mockedActivityLogCreate).not.toHaveBeenCalled()
+  expect(mockedLogAction).not.toHaveBeenCalled()
 })
 
 it('no registra nada si la foto no se aplicó (venta rechazada: sigue el candado de siempre)', async () => {
@@ -177,5 +186,25 @@ it('no registra nada si la foto no se aplicó (venta rechazada: sigue el candado
   await expect(uploadVinculacion()).rejects.toMatchObject({ code: 'SALE_REJECTED' })
 
   expect(mockedSvUpdate).not.toHaveBeenCalled()
-  expect(mockedActivityLogCreate).not.toHaveBeenCalled()
+  expect(mockedLogAction).not.toHaveBeenCalled()
+})
+
+it('escribe la bitácora DESPUÉS de guardar la foto, fuera de la transacción (una falla ahí no tumba la foto)', async () => {
+  install(existingSale({ status: 'FAILED', reviewedAt: new Date() }), 'PENDING')
+  let dentroDeLaTransaccion = false
+  const original = mockedTransaction.getMockImplementation()!
+  mockedTransaction.mockImplementation(async cb => {
+    dentroDeLaTransaccion = true
+    try {
+      return await original(cb)
+    } finally {
+      dentroDeLaTransaccion = false
+    }
+  })
+  mockedLogAction.mockImplementation(async () => {
+    expect(dentroDeLaTransaccion).toBe(false)
+  })
+
+  await expect(uploadVinculacion()).resolves.toMatchObject({ status: 'PENDING' })
+  expect(mockedLogAction).toHaveBeenCalledTimes(1)
 })

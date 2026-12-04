@@ -3,6 +3,7 @@ import logger from '../../config/logger'
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
 import { utcTs } from '../../utils/sqlDates'
+import { logAction } from '../dashboard/activity-log.service'
 import { moduleService, MODULE_CODES } from '../modules/module.service'
 import {
   canTerminalWriteNumber,
@@ -699,6 +700,8 @@ type ProofTxResult = {
   photoOutcome?: 'APPLIED' | 'SUPERSEDED_BY_NEWER'
   outcomes: NumberOutcomes
   postCommitLogs: Array<{ message: string; meta?: Record<string, unknown> }>
+  /** hz:0b19f986:D7: lo que se escribe en la bitácora DESPUÉS de la transacción (ver `photoChangeAudit`). */
+  photoAudit?: Prisma.InputJsonObject
 }
 type NumberState = Pick<
   LockedSaleVerification,
@@ -766,6 +769,35 @@ function placePhotos(
 
 const photoDestination = (slot: number | undefined): CaptureDestination | undefined =>
   slot === 0 ? 'PHOTO_VINCULACION' : slot === 1 ? 'PHOTO_PORTABILIDAD' : undefined
+
+/**
+ * hz:0b19f986:D7 — qué deja en la bitácora una foto que la terminal aplica (`SALE_VERIFICATION_PHOTO_SET`). Sólo si CAMBIA
+ * algo y la venta ya tuvo revisión o la foto reemplaza a otra: la primera foto de cada venta es lo normal, y el mismo envío
+ * repetido (respuesta perdida) no es un cambio. Nunca guarda los enlaces: llevan la llave de descarga y la bitácora la leen
+ * más personas que la venta; la foto vigente se ve en la venta.
+ */
+function photoChangeAudit(
+  existing: Pick<LockedSaleVerification, 'photos' | 'status' | 'reviewedAt'>,
+  placed: { photos: string[]; slot?: number },
+  sent: number,
+  newStatus: SaleVerificationStatus,
+  capture: TerminalCapture | undefined,
+): Prisma.InputJsonObject | undefined {
+  const before = placed.slot !== undefined ? existing.photos[placed.slot] || null : null
+  const after = placed.slot !== undefined ? placed.photos[placed.slot] || null : null
+  const replaced = before !== null && before !== after
+  if (placed.slot !== undefined && before === after && existing.status === newStatus) return undefined
+  if (existing.reviewedAt === null && !replaced) return undefined
+  return {
+    slot: placed.slot === 0 ? 'VINCULACION' : placed.slot === 1 ? 'PORTABILIDAD' : null,
+    replaced,
+    photos: sent,
+    previousStatus: existing.status,
+    newStatus,
+    source: 'TPV',
+    ...(capture && { captureSeq: capture.seq, captureDeviceId: capture.deviceId, capturedAt: capture.capturedAt.toISOString() }),
+  }
+}
 
 /** Por qué la terminal NO escribe ese número (null: sí lo escribe). Lo comparten el paso del número y el reintento. */
 function numberNotWritten(
@@ -957,7 +989,7 @@ export async function createOrUpdateProofOfSale(
   const requiresBackOfficeReview = await moduleService.isModuleEnabled(saleVenueId, MODULE_CODES.SERIALIZED_INVENTORY)
   const actor = { staffId, orgId }
 
-  const { verification, outcome, photoOutcome, outcomes, postCommitLogs } = await prisma.$transaction(
+  const { verification, outcome, photoOutcome, outcomes, postCommitLogs, photoAudit } = await prisma.$transaction(
     async (tx): Promise<ProofTxResult> => {
       await lockPaymentAuthority(tx, saleVenueId, paymentId).catch(saleMoved)
       const existing = await lockSaleVerificationAuthority(tx, saleVenueId, paymentId, verificationId)
@@ -1106,47 +1138,32 @@ export async function createOrUpdateProofOfSale(
           ...(capture && { appliedCaptureSeqs: n.applied as Prisma.InputJsonValue }),
         },
       })
-      // hz:0b19f986:D7 — la foto que la terminal cambia DESPUÉS de una revisión queda en la bitácora (los números ya
-      // dejaban SALE_VERIFICATION_NUMBER_SET): así se ve por qué una venta corregida, o aprobada y reenviada por una TPV
-      // anterior a la 2.16, volvió a revisión. La primera foto de una venta nunca revisada es lo normal y no se registra.
-      if (photoApplied && existing.reviewedAt !== null) {
-        await tx.activityLog.create({
-          data: {
-            staffId: actor.staffId,
-            venueId: saleVenueId,
-            organizationId: actor.orgId,
-            action: 'SALE_VERIFICATION_PHOTO_SET',
-            entity: 'SaleVerification',
-            entityId: existing.id,
-            data: {
-              slot: placed.slot === 0 ? 'VINCULACION' : placed.slot === 1 ? 'PORTABILIDAD' : (placed.slot ?? null),
-              before: (placed.slot !== undefined && existing.photos[placed.slot]) || null,
-              after: photoUrls[0] ?? null,
-              previousStatus: existing.status,
-              newStatus: status,
-              source: 'TPV',
-              ...(capture && {
-                captureSeq: capture.seq,
-                captureDeviceId: capture.deviceId,
-                idempotencyKey: capture.idempotencyKey,
-                capturedAt: capture.capturedAt.toISOString(),
-              }),
-            },
-          },
-        })
-      }
       return {
         verification: updated,
         outcome: 'APPLIED',
         photoOutcome: photoApplied ? 'APPLIED' : 'SUPERSEDED_BY_NEWER',
         outcomes: n.outcomes,
         postCommitLogs: logs,
+        photoAudit: photoApplied ? photoChangeAudit(existing, placed, photoUrls.length, status, capture) : undefined,
       }
     },
   )
 
   for (const log of postCommitLogs) {
     logger.info(log.message, log.meta)
+  }
+
+  // hz:0b19f986:D7 — fuera de la transacción y sin poder fallar (logAction no lanza): la bitácora nunca tumba una foto válida.
+  if (photoAudit) {
+    await logAction({
+      staffId,
+      venueId: verification.venueId,
+      organizationId: orgId,
+      action: 'SALE_VERIFICATION_PHOTO_SET',
+      entity: 'SaleVerification',
+      entityId: verification.id,
+      data: photoAudit,
+    })
   }
 
   logger.info(`✅ [SALE VERIFICATION SERVICE] Proof-of-sale saved: ${verification.id} (status: ${verification.status})`, {

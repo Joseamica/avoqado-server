@@ -27,6 +27,9 @@ jest.mock('@/services/modules/module.service', () => ({
   MODULE_CODES: { SERIALIZED_INVENTORY: 'SERIALIZED_INVENTORY' },
 }))
 
+// hz:0b19f986:D7: la foto que corrige una venta ya revisada deja su renglón en la bitácora (photo-audit.test.ts).
+jest.mock('@/services/dashboard/activity-log.service', () => ({ __esModule: true, logAction: jest.fn() }))
+
 jest.mock('@/config/logger', () => ({
   __esModule: true,
   default: { warn: jest.fn(), debug: jest.fn(), info: jest.fn(), error: jest.fn() },
@@ -58,8 +61,6 @@ function installAuthorityTransaction(existing: Record<string, unknown>) {
     callback({
       $queryRaw: queryRaw,
       saleVerification: { update: mockedSvUpdate },
-      // hz:0b19f986:D7: la foto que corrige una venta ya revisada deja su renglón en la bitácora (photo-audit.test.ts).
-      activityLog: { create: jest.fn().mockResolvedValue({ id: 'log-1' }) },
     }),
   )
 }
