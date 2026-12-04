@@ -4,6 +4,7 @@ import {
   DEFAULT_PERMISSIONS,
   PERMISSION_DEPENDENCIES,
   evaluatePermissionList,
+  expandWildcards,
   getAllIndividualPermissions,
   getAllValidPermissions,
   getEffectiveRolePermissions,
@@ -194,7 +195,30 @@ export function filaComoListaExacta(fila: FilaDeRol, lista: string[]): FilaDeRol
  */
 export function filaConcedeElCatalogoDeSucursal(role: StaffRole, fila: FilaDeRol | null | undefined, permiso: string): boolean {
   if (!fila) return role !== StaffRole.SUPERADMIN && filaConcede(role, null, permiso)
-  return (esListaExacta(fila) || evaluatePermissionList(fila.permissions, permiso)) && filaConcede(role, fila, permiso)
+  if (!esListaExacta(fila)) return evaluatePermissionList(fila.permissions, permiso) && filaConcede(role, fila, permiso)
+  return role === StaffRole.SUPERADMIN ? nombraLaCasillaDelCatalogo(fila.exactPermissions, permiso) : filaConcede(role, fila, permiso)
+}
+
+/**
+ * SUPERADMIN en una lista exacta: la ruta del catálogo de sucursal le pide la casilla POR NOMBRE (o `catalog-venue:*`); su `*:*`
+ * no basta, igual que nunca hereda su comodín de plataforma ahí (Task 8, punto 2). La migración usa la misma regla.
+ */
+export function nombraLaCasillaDelCatalogo(lista: Iterable<string>, permiso: string): boolean {
+  const nombres = new Set(lista)
+  return nombres.has(permiso) || nombres.has('catalog-venue:*')
+}
+
+/**
+ * La lista de nombres literales que recibe la TPV (`tpv.routes.ts`) para un rol sin Conjunto de Permisos: `expandWildcards` sobre
+ * lo efectivo, como siempre. En una fila de LISTA EXACTA, además, cada `*:acción` (que `expandWildcards` deja como texto que la
+ * TPV no sabe leer) se abre en los nombres conocidos que cubre. Una fila heredada recibe exactamente lo de antes: publicar esto no
+ * cambia nada hasta que el script convierte las filas.
+ */
+export function listaDeLaTpv(role: StaffRole, fila: FilaDeRol | null | undefined): string[] {
+  const efectivos = efectivosDeFila(role, fila)
+  const deAccion = esListaExacta(fila) ? efectivos.filter(p => p.startsWith('*:') && p !== '*:*') : []
+  if (deAccion.length === 0) return expandWildcards(efectivos)
+  return [...new Set([...expandWildcards(efectivos).filter(p => !deAccion.includes(p)), ...abrirComodines(deAccion)])].sort()
 }
 
 let recursos: string[] | null = null
