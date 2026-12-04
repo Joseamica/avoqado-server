@@ -7,10 +7,12 @@
  */
 const borrar = jest.fn()
 const actualizar = jest.fn()
+const guardarCambios = jest.fn()
 jest.mock('../../../../src/services/dashboard/rolePermission.service', () => ({
   ...jest.requireActual('../../../../src/services/dashboard/rolePermission.service'),
   deleteRolePermissions: (...a: unknown[]) => borrar(...a),
   updateRolePermissions: (...a: unknown[]) => actualizar(...a),
+  guardarCambiosDelPuesto: (...a: unknown[]) => guardarCambios(...a),
 }))
 
 import {
@@ -27,6 +29,7 @@ beforeEach(() => {
   jest.clearAllMocks()
   borrar.mockResolvedValue({ ok: true })
   actualizar.mockResolvedValue({ isCustom: true })
+  guardarCambios.mockResolvedValue({ role: 'WAITER', permissions: ['menu:read'], listaExacta: true, cambio: true, version: 'v2' })
 })
 
 it('🔴 borrar usa el rol resuelto en el venue (MANAGER), no el del token (OWNER)', async () => {
@@ -67,17 +70,56 @@ it('la jerarquía reporta los roles modificables según el rol resuelto', async 
   expect(r.json).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ userRole: 'MANAGER' }) }))
 })
 
-// «Permisos como Square» (hz:e255fb63:D3), fase 1 = sólo lectura: el editor nuevo (`cambios`) recibe 409 y no se escribe nada.
-it('fase 1: `cambios` se rechaza con 409 y no llega al servicio', async () => {
-  const r = res()
-  const req = {
+// «Permisos como Square» (hz:e255fb63:D3), fase 3: el editor nuevo manda `cambios` + `version` y se guarda como lista exacta.
+const conCambios = (body: unknown) =>
+  ({
     params: { venueId: 'venue-B', role: 'WAITER' },
-    body: { cambios: { marcar: ['menu:read'], desmarcar: [] } },
-    authContext: { userId: 'u1', role: 'OWNER', venueId: 'venue-B' },
-    resolvedRole: 'OWNER',
-  } as any
-  await updateRolePermissions(req, r, jest.fn())
-  expect(r.status).toHaveBeenCalledWith(409)
-  expect(r.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'LISTA_EXACTA_TODAVIA_NO' }))
+    body,
+    authContext: { userId: 'u1', role: 'OWNER', venueId: 'venue-A' },
+    resolvedRole: 'MANAGER',
+  }) as any
+
+it('`cambios` va a guardarCambiosDelPuesto con el rol resuelto y la versión, no al camino viejo', async () => {
+  const r = res()
+  await updateRolePermissions(
+    conCambios({ cambios: { marcar: ['menu:read'], desmarcar: [], accesoTotal: false }, version: 'fabrica' }),
+    r,
+    jest.fn(),
+  )
+  expect(guardarCambios).toHaveBeenCalledWith({
+    venueId: 'venue-B',
+    role: 'WAITER',
+    cambios: { marcar: ['menu:read'], desmarcar: [], accesoTotal: false },
+    version: 'fabrica',
+    modifiedById: 'u1',
+    modifierRole: 'MANAGER',
+  })
   expect(actualizar).not.toHaveBeenCalled()
+  expect(r.status).toHaveBeenCalledWith(200)
+  expect(r.json).toHaveBeenCalledWith(expect.objectContaining({ success: true, data: expect.objectContaining({ version: 'v2' }) }))
+})
+
+it('`cambios` sin versión o mal formados: 400 en español y no llega al servicio', async () => {
+  for (const body of [
+    { cambios: { marcar: ['menu:read'], desmarcar: [] } },
+    { cambios: { marcar: 'menu:read', desmarcar: [] }, version: 'fabrica' },
+    { cambios: { marcar: [], desmarcar: [], accesoTotal: 'sí' }, version: 'fabrica' },
+  ]) {
+    const r = res()
+    await updateRolePermissions(conCambios(body), r, jest.fn())
+    expect(r.status).toHaveBeenCalledWith(400)
+    expect(r.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'CAMBIOS_INVALIDOS' }))
+  }
+  expect(guardarCambios).not.toHaveBeenCalled()
+})
+
+it('`cambios` sin rol resuelto se rechaza', async () => {
+  const next = jest.fn()
+  await updateRolePermissions(
+    { ...conCambios({ cambios: { marcar: [], desmarcar: [] }, version: 'fabrica' }), resolvedRole: undefined },
+    res(),
+    next,
+  )
+  expect(guardarCambios).not.toHaveBeenCalled()
+  expect(next).toHaveBeenCalledWith(expect.any(Error))
 })

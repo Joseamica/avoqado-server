@@ -109,7 +109,9 @@ describe('updateRolePermissions — panel viejo y lista exacta', () => {
     prismaMock.venueRolePermission.upsert.mockResolvedValue({ role: StaffRole.WAITER, permissions: ['menu:read'], modifier: null } as any)
     await updateRolePermissions(VENUE_ID, StaffRole.WAITER, ['menu:read'], 'owner-staff', StaffRole.OWNER)
     expect(prismaMock.$executeRaw).toHaveBeenCalled()
-    expect(prismaMock.$executeRaw.mock.calls[0][1]).toEqual([`puesto:${VENUE_ID}:WAITER`])
+    // primero aparta la tabla (ROW EXCLUSIVE), luego el candado del puesto
+    expect(prismaMock.$executeRaw.mock.calls[0][0].join('?')).toContain('LOCK TABLE "VenueRolePermission"')
+    expect(prismaMock.$executeRaw.mock.calls[1][1]).toEqual([`puesto:${VENUE_ID}:WAITER`])
   })
 
   it('«Restablecer» (panel viejo, sin versión) tampoco borra una lista exacta: 409', async () => {

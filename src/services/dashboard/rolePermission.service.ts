@@ -9,18 +9,26 @@ import {
   ROLE_HIERARCHY,
   validatePermissionFormat,
   expandWildcards,
+  permissionListGrants,
 } from '../../lib/permissions'
 import logger from '@/config/logger'
 import {
-  ESCRITURA_DE_LISTA_EXACTA,
+  PERMISOS_FUERA_DEL_CATALOGO,
   SELECT_FILA_DE_ROL,
   SIN_PERMISOS,
   candadoDelPuesto,
   efectivosDeFila,
+  esComodin,
   esListaExacta,
+  esPermisoConocido,
+  escrituraAbierta,
   filaConcede,
+  listaTrasCambios,
+  permisosConocidos,
+  type CambiosDeCasillas,
 } from '../../lib/permisosDelRol'
 import { logAction } from './activity-log.service'
+import { getUserAccess, hasPermission as accesoConcede } from '../access/access.service'
 
 /** El panel viejo (lista completa o «Restablecer» sin versión) no reescribe un puesto que ya es lista exacta. */
 const puestoConListaExacta = () =>
@@ -89,6 +97,8 @@ export async function getAllRolePermissions(venueId: string) {
     }),
   ])
 
+  const admiteCambios = await escrituraAbierta(prisma)
+
   // Build a map of role -> count
   const staffCountMap = new Map(staffCounts.map(sc => [sc.role, sc._count.role]))
 
@@ -126,9 +136,125 @@ export async function getAllRolePermissions(venueId: string) {
       listaExacta: esListaExacta(custom),
       /** Lo que el editor manda de regreso para saber si otra persona cambió el puesto mientras lo editaba. */
       version: custom ? custom.updatedAt.toISOString() : 'fabrica',
-      admiteCambios: ESCRITURA_DE_LISTA_EXACTA,
+      admiteCambios,
     }
   })
+}
+
+const editorDesactualizado = () =>
+  new ConflictError('Recarga la página: los permisos cambiaron desde que la abriste.', 'EDITOR_DESACTUALIZADO')
+
+/** La `version` que el GET le da al editor: `updatedAt` de la fila, o `'fabrica'` si el puesto no tiene fila. */
+const versionDeFila = (fila: { updatedAt: Date } | null) => (fila ? fila.updatedAt.toISOString() : 'fabrica')
+
+/** Lo que el puesto no puede GANAR si quien edita no lo tiene: «Todos los permisos», lo de sistema y lo de fuera del catálogo. */
+const SENSIBLES = ['*:*', ...PERMISOS_FUERA_DEL_CATALOGO]
+const esComodinSensible = (p: string) => p === '*:*' || (esComodin(p) && p.startsWith('system:'))
+
+/** Un nombre que el editor puede mandar: un permiso conocido, o un comodín que cubre alguno. */
+const nombreValido = (p: string) =>
+  esComodin(p) ? /^[^:]+:[^:]+$/.test(p) && permisosConocidos().some(q => permissionListGrants([p], q)) : esPermisoConocido(p)
+
+/**
+ * El editor nuevo de «Roles y permisos» (hz:e255fb63:D3, fase 3): aplica `cambios` sobre lo guardado y lo guarda como LISTA
+ * EXACTA. Una transacción con el candado del puesto; si la fila cambió desde que el panel la leyó (`version`), 409 y nada se
+ * escribe: otra pestaña o un reintento tras una respuesta perdida nunca deshacen lo que guardó otro. Lo sensible que el
+ * puesto GANA se mide contra la PERSONA que edita (`getUserAccess`, el mismo lector que `checkPermission`: su Conjunto manda).
+ */
+export async function guardarCambiosDelPuesto(p: {
+  venueId: string
+  role: StaffRole
+  cambios: CambiosDeCasillas
+  version: string
+  modifiedById: string
+  modifierRole: StaffRole
+}): Promise<{ role: StaffRole; permissions: string[]; listaExacta: true; cambio: boolean; version: string }> {
+  const { venueId, role, cambios, version, modifiedById, modifierRole } = p
+  if (!canModifyRole(modifierRole, role)) {
+    throw new ForbiddenError(`No puedes cambiar los permisos del puesto ${role}.`)
+  }
+  const desconocidos = [...cambios.marcar, ...cambios.desmarcar].filter(x => !nombreValido(x))
+  if (desconocidos.length > 0) {
+    throw new BadRequestError(`Permisos desconocidos: ${desconocidos.join(', ')}.`, 'PERMISO_DESCONOCIDO')
+  }
+
+  const r = await prisma.$transaction(async tx => {
+    await candadoDelPuesto(tx, venueId, role)
+    if (!(await escrituraAbierta(tx))) throw editorDesactualizado()
+    const fila = await tx.venueRolePermission.findUnique({
+      where: { venueId_role: { venueId, role } },
+      select: { ...SELECT_FILA_DE_ROL, updatedAt: true },
+    })
+    if (versionDeFila(fila) !== version) throw editorDesactualizado()
+
+    const antes = efectivosDeFila(role, fila).filter(x => x !== SIN_PERMISOS)
+    const resultado = listaTrasCambios(antes, cambios, role)
+    if ('error' in resultado) {
+      if (resultado.error === 'EDITOR_DESACTUALIZADO') throw editorDesactualizado()
+      throw new BadRequestError(
+        `No se puede quitar «${resultado.permiso}»: lo necesita «${resultado.loNecesita}». Quita las dos.`,
+        'PERMISO_NECESARIO',
+      )
+    }
+    const lista = resultado.lista
+
+    const gana = [
+      ...new Set([
+        ...SENSIBLES.filter(x => permissionListGrants(lista, x) && !permissionListGrants(antes, x)),
+        ...lista.filter(x => esComodinSensible(x) && !permissionListGrants(antes, x)),
+      ]),
+    ]
+    if (gana.length > 0) {
+      const acceso = await getUserAccess(modifiedById, venueId, undefined, undefined, tx)
+      const noLosTiene = gana.filter(x => !accesoConcede(acceso, x))
+      if (noLosTiene.length > 0) throw new ForbiddenError(`No puedes otorgar permisos que tú no posees: ${noLosTiene.join(', ')}`)
+    }
+
+    if (modifierRole === role) {
+      const criticos = CRITICAL_PERMISSIONS.filter(cp => !permissionListGrants(lista, cp))
+      if (criticos.length > 0) {
+        throw new BadRequestError(`No puedes quitarle a tu propio puesto: ${criticos.join(', ')}. Te quedarías sin acceso a Ajustes.`)
+      }
+    }
+
+    const igual = lista.length === new Set(antes).size && lista.every(x => antes.includes(x))
+    if (igual) return { antes, lista, cambio: false, version }
+    const ahora = new Date()
+    const escrita = await tx.venueRolePermission.upsert({
+      where: { venueId_role: { venueId, role } },
+      create: {
+        venueId,
+        role,
+        permissions: [],
+        deniedPermissions: [],
+        exactPermissions: lista,
+        exactSince: ahora,
+        modifiedBy: modifiedById,
+      },
+      update: { exactPermissions: lista, exactSince: ahora, modifiedBy: modifiedById },
+      select: { updatedAt: true },
+    })
+    return { antes, lista, cambio: true, version: escrita.updatedAt.toISOString() }
+  })
+
+  if (r.cambio) {
+    logAction({
+      staffId: modifiedById,
+      venueId,
+      action: 'ROLE_PERMISSIONS_UPDATED',
+      entity: 'VenueRolePermission',
+      data: { role, marcar: cambios.marcar, desmarcar: cambios.desmarcar, antes: r.antes.length, despues: r.lista.length },
+    })
+  }
+
+  const efectivos = efectivosDeFila(role, { permissions: [], deniedPermissions: [], exactPermissions: r.lista, exactSince: new Date() })
+  return {
+    role,
+    permissions: expandWildcards(efectivos.filter(x => x !== SIN_PERMISOS)),
+    listaExacta: true,
+    cambio: r.cambio,
+    version: r.version,
+  }
 }
 
 /**

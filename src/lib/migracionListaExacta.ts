@@ -1,57 +1,26 @@
 import { StaffRole } from '@prisma/client'
-import { expandWildcards, getAllValidPermissions, permissionListGrants } from './permissions'
+import { expandWildcards, permissionListGrants } from './permissions'
 import {
   SIN_PERMISOS,
   abrirComodines,
   efectivosDeFila,
   efectivosDeFilaParaLaSesionDelPanel,
-  esComodin,
   filaComoListaExacta,
   filaConcede,
   filaConcedeElCatalogoDeSucursal,
   filaConcedeSinQueQuitarConceda,
   permisosConocidos,
+  quitarDeLista,
   type FilaDeRol,
 } from './permisosDelRol'
+
+/** Vive en `permisosDelRol.ts` (lo usa también el editor, `listaTrasCambios`); se re-exporta para la migración. */
+export { quitarDeLista }
 
 /**
  * Fase 3 de «Permisos como Square» (hz:e255fb63:D3): convertir cada fila heredada en lista exacta sin que nadie gane ni pierda
  * un permiso, salvo los cambios declarados. Aquí sólo se calcula y se mide; escribir es del script de la fase.
  */
-
-let recursos: string[] | null = null
-function recursosConocidos(): string[] {
-  recursos ??= [...new Set([...getAllValidPermissions(), ...permisosConocidos()].map(p => p.split(':')[0]))].filter(r => r !== '*')
-  return recursos
-}
-
-/**
- * Quita `quitar` de una lista que puede traer comodines. Un comodín que seguía dando una pieza se abre:
- * - `*:*` → `recurso:*` de cada recurso conocido menos el de la pieza (lo futuro de esos recursos sigue llegando), y del
- *   recurso de la pieza, lo conocido menos ella;
- * - `recurso:*` o `*:acción` → lo conocido que cubría, menos la pieza.
- */
-export function quitarDeLista(lista: Set<string>, quitar: string[]): void {
-  const fuera = new Set(quitar)
-  for (const y of quitar) {
-    lista.delete(y)
-    for (const t of [...lista]) {
-      if (!esComodin(t) || !permissionListGrants([t], y)) continue
-      lista.delete(t)
-      const recursoDeY = y.split(':')[0]
-      const piezas =
-        t === '*:*'
-          ? [
-              ...recursosConocidos()
-                .filter(r => r !== recursoDeY)
-                .map(r => `${r}:*`),
-              ...permisosConocidos().filter(q => q.split(':')[0] === recursoDeY),
-            ]
-          : permisosConocidos().filter(q => permissionListGrants([t], q))
-      for (const q of piezas) if (!fuera.has(q)) lista.add(q)
-    }
-  }
-}
 
 const CASILLAS_DEL_CATALOGO = { read: 'catalog-venue:read', requestOverride: 'catalog-venue:request-override' } as const
 type CatalogoDeHoy = { read: boolean; requestOverride: boolean }

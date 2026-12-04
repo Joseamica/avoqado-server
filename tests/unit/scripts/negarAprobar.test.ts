@@ -123,7 +123,8 @@ describe('negarBajoCandado', () => {
   const tx = () => {
     const orden: string[] = []
     const t = {
-      $executeRaw: jest.fn(async () => (orden.push('candado'), 1)),
+      // el candado: apartar la tabla (ROW EXCLUSIVE) y los candados de puesto, como UN paso
+      $executeRaw: jest.fn(async (sql: readonly string[]) => (sql.join('?').includes('LOCK TABLE') || orden.push('candado'), 1)),
       // las tiendas que siguen existiendo (bloqueadas contra un borrado): por defecto, todas las pedidas
       $queryRaw: jest.fn(async (_sql: unknown, ids: string[]) => (orden.push('vivas'), ids.map(id => ({ id })))),
       venueRolePermission: {

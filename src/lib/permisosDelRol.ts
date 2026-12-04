@@ -1,4 +1,5 @@
 import { type Prisma, StaffRole } from '@prisma/client'
+import { loQueNecesita, losQueLoNecesitan } from './dependenciasDelEditor'
 import {
   DEFAULT_PERMISSIONS,
   PERMISSION_DEPENDENCIES,
@@ -35,10 +36,14 @@ export interface FilaDeRol {
 }
 
 /**
- * Fase 1 (sólo lectura) = `false`: el SERVIDOR lee listas exactas pero rechaza `cambios`. La fase 1b lo prende cuando esta
- * versión ya está en producción, para que una reversión del SERVIDOR siempre caiga en una versión que las lee.
+ * ¿Ya se guarda la lista exacta desde el editor (`cambios`)? Sí desde que el script de la fase 3 convirtió todos los puestos y
+ * puso `PlatformSettings.listasExactasDesde` (marca de un solo sentido: nada más la escribe). Se lee en CADA guardado, dentro de
+ * la transacción del escritor y DESPUÉS de `candadoDelPuesto`: así espera al paso del script y lee la marca ya confirmada.
  */
-export const ESCRITURA_DE_LISTA_EXACTA = false
+export async function escrituraAbierta(tx: Prisma.TransactionClient): Promise<boolean> {
+  const fila = await tx.platformSettings.findUnique({ where: { id: 'default' }, select: { listasExactasDesde: true } })
+  return fila?.listasExactasDesde != null
+}
 
 export function esListaExacta(fila: FilaDeRol | null | undefined): boolean {
   return fila?.exactSince != null
@@ -137,6 +142,9 @@ export async function candadoDelPuesto(tx: Prisma.TransactionClient, venueId: st
 export async function candadosDePuestos(tx: Prisma.TransactionClient, venueIds: readonly string[], role: StaffRole): Promise<void> {
   const llaves = [...new Set(venueIds)].sort().map(v => `puesto:${v}:${role}`)
   if (llaves.length === 0) return
+  // Sólo choca con el EXCLUSIVE que toma el script de la migración (~1 s): un escritor nunca decide con la fila heredada y
+  // escribe encima de la ya convertida. No estorba a otros escritores ni a ninguna lectura.
+  await tx.$executeRaw`LOCK TABLE "VenueRolePermission" IN ROW EXCLUSIVE MODE`
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(llave)) FROM unnest(${llaves}::text[]) AS llave ORDER BY llave`
 }
 
@@ -187,4 +195,98 @@ export function filaComoListaExacta(fila: FilaDeRol, lista: string[]): FilaDeRol
 export function filaConcedeElCatalogoDeSucursal(role: StaffRole, fila: FilaDeRol | null | undefined, permiso: string): boolean {
   if (!fila) return role !== StaffRole.SUPERADMIN && filaConcede(role, null, permiso)
   return (esListaExacta(fila) || evaluatePermissionList(fila.permissions, permiso)) && filaConcede(role, fila, permiso)
+}
+
+let recursos: string[] | null = null
+function recursosConocidos(): string[] {
+  recursos ??= [...new Set([...getAllValidPermissions(), ...permisosConocidos()].map(p => p.split(':')[0]))].filter(r => r !== '*')
+  return recursos
+}
+
+/**
+ * Quita `quitar` de una lista que puede traer comodines. Un comodín que seguía dando una pieza se abre:
+ * - `*:*` → `recurso:*` de cada recurso conocido menos el de la pieza (lo futuro de esos recursos sigue llegando), y del
+ *   recurso de la pieza, lo conocido menos ella;
+ * - `recurso:*` o `*:acción` → lo conocido que cubría, menos la pieza.
+ */
+export function quitarDeLista(lista: Set<string>, quitar: string[]): void {
+  const fuera = new Set(quitar)
+  for (const y of quitar) {
+    lista.delete(y)
+    for (const t of [...lista]) {
+      if (!esComodin(t) || !permissionListGrants([t], y)) continue
+      lista.delete(t)
+      const recursoDeY = y.split(':')[0]
+      const piezas =
+        t === '*:*'
+          ? [
+              ...recursosConocidos()
+                .filter(r => r !== recursoDeY)
+                .map(r => `${r}:*`),
+              ...permisosConocidos().filter(q => q.split(':')[0] === recursoDeY),
+            ]
+          : permisosConocidos().filter(q => permissionListGrants([t], q))
+      for (const q of piezas) if (!fuera.has(q)) lista.add(q)
+    }
+  }
+}
+
+/** Lo que el editor de «Roles y permisos» manda: SÓLO las casillas que el dueño tocó (nunca todas las visibles). */
+export interface CambiosDeCasillas {
+  marcar: string[]
+  desmarcar: string[]
+  /** `true` prende «Todos los permisos»; `false` lo apaga conservando todo lo demás. */
+  accesoTotal?: boolean
+}
+
+const CASILLAS_DEL_CATALOGO_DE_SUCURSAL = ['catalog-venue:read', 'catalog-venue:request-override']
+
+/**
+ * La lista exacta que resulta de aplicar `cambios` sobre lo guardado (`antes`, leído bajo `candadoDelPuesto`). Reglas
+ * («Guardar desde el editor nuevo», hz:e255fb63:D3):
+ * - `accesoTotal: true` → `['*:*']`; `false` sobre `*:*` → todo lo conocido (también lo de fuera del catálogo), salvo las dos
+ *   casillas del catálogo de sucursal en SUPERADMIN, que sólo quedan si ya estaban por nombre.
+ * - marcar X → entra X y lo que necesita (`loQueNecesita`); si el editor no mandó una dependencia que lo guardado tampoco da,
+ *   su mapa está viejo → `EDITOR_DESACTUALIZADO`.
+ * - desmarcar Y → `quitarDeLista` (abre el comodín que lo daba).
+ * - si queda X y se desmarcó algo que X necesita → `PERMISO_NECESARIO`: el SERVIDOR no apaga nada por su cuenta. Una
+ *   contradicción que ya estaba guardada (X sin Y) no bloquea.
+ */
+export function listaTrasCambios(
+  antes: string[],
+  cambios: CambiosDeCasillas,
+  rol?: StaffRole,
+):
+  | { lista: string[] }
+  | { error: 'PERMISO_NECESARIO'; permiso: string; loNecesita: string }
+  | { error: 'EDITOR_DESACTUALIZADO'; falta: string } {
+  const guardado = antes.filter(p => p !== SIN_PERMISOS)
+  const daba = (p: string) => permissionListGrants(guardado, p)
+  const s = new Set(guardado)
+
+  if (cambios.accesoTotal === true) {
+    s.clear()
+    s.add('*:*')
+  } else if (cambios.accesoTotal === false && s.has('*:*')) {
+    s.delete('*:*')
+    for (const p of permisosConocidos()) {
+      const soloPorNombre = rol === StaffRole.SUPERADMIN && CASILLAS_DEL_CATALOGO_DE_SUCURSAL.includes(p)
+      if (!soloPorNombre || guardado.includes(p)) s.add(p)
+    }
+  }
+
+  for (const x of cambios.marcar) {
+    const falta = loQueNecesita(x).find(d => !cambios.marcar.includes(d) && !daba(d))
+    if (falta) return { error: 'EDITOR_DESACTUALIZADO', falta }
+    for (const p of [x, ...loQueNecesita(x)]) if (!permissionListGrants([...s], p)) s.add(p)
+  }
+
+  quitarDeLista(s, cambios.desmarcar)
+
+  const queda = [...s]
+  for (const y of cambios.desmarcar) {
+    const x = losQueLoNecesitan(y).find(x => permissionListGrants(queda, x) && !(daba(x) && !daba(y)))
+    if (x) return { error: 'PERMISO_NECESARIO', permiso: y, loNecesita: x }
+  }
+  return { lista: queda.sort() }
 }

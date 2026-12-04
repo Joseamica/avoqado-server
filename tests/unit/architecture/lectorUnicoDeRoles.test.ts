@@ -106,10 +106,14 @@ describe('lector único de VenueRolePermission', () => {
     expect(malas).toEqual([])
   })
 
-  it('no hay SQL crudo sobre la tabla', () => {
-    const malas = FUENTES.filter(({ texto }) => /\$(queryRaw|executeRaw)(Unsafe)?[\s\S]{0,400}VenueRolePermission/.test(texto)).map(
-      ({ f }) => f,
-    )
+  it('no hay SQL crudo sobre la tabla (salvo apartarla en el candado de los escritores)', () => {
+    // `candadosDePuestos` la aparta en ROW EXCLUSIVE para no cruzarse con el paso de la migración: no lee ni escribe filas.
+    const APARTAR = 'tx.$executeRaw`LOCK TABLE "VenueRolePermission" IN ROW EXCLUSIVE MODE`'
+    const malas = FUENTES.filter(({ f, texto }) =>
+      /\$(queryRaw|executeRaw)(Unsafe)?[\s\S]{0,400}VenueRolePermission/.test(
+        f === 'src/lib/permisosDelRol.ts' ? sinComentarios(texto).replace(APARTAR, '') : texto,
+      ),
+    ).map(({ f }) => f)
     expect(malas).toEqual([])
   })
 
