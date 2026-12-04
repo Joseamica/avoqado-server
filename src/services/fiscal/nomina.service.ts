@@ -1,7 +1,7 @@
 import { JournalEntrySource, JournalEntryType, type PayrollPeriodicity } from '@prisma/client'
 import { formatInTimeZone } from 'date-fns-tz'
 
-import { BadRequestError, ConflictError } from '../../errors/AppError'
+import { BadRequestError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
 import { logAction } from '../dashboard/activity-log.service'
 import { getMappings } from './accountMapping.service'
@@ -524,14 +524,6 @@ export async function runPayroll(
     // completó tras postearla). NO la dejamos atascada en DRAFT: re-disparamos el posteo —idempotente
     // por `payroll:<id>:v1`, así que si la póliza ya existía no se duplica— y la marcamos POSTED.
     if (!existing.posted) {
-      // Se re-postea con la fecha y el ISR GUARDADOS (su tarifa sale del año de esa fecha). Con otra fecha de pago no se
-      // postea la vieja en silencio: se dice cuál quedó (hz:fadcb147:D31, Codex r2).
-      const fechaGuardada = existing.fechaPago.toISOString().slice(0, 10)
-      if (fechaGuardada !== fechaPago) {
-        throw new ConflictError(
-          `Esta nómina ya se guardó con fecha de pago ${fechaGuardada} y su póliza quedó pendiente. Para terminarla, vuelve a correrla con esa fecha.`,
-        )
-      }
       const mapResult = await getMappings(runVenueId)
       const acct = new Map<string, string>()
       for (const m of mapResult.mappings) if (m.account) acct.set(m.movementType, m.account.id)
