@@ -865,6 +865,17 @@ describe('disponibilidad — agotar y revivir productos', () => {
     })
   })
 
+  it('hz:7dc9092c:D13: un producto por RECETA conserva su fila de existencias de cuando era por pieza, y no se agota por ella', async () => {
+    ;(adapterFor as jest.Mock).mockReturnValue(adaptadorDisp())
+    mockedProducts.mockResolvedValueOnce([]).mockResolvedValueOnce([])
+    await syncChannelAvailability(link({ config: {} }))
+    // Sin método (filas viejas) sigue como siempre; sólo la receta queda fuera (su disponibilidad es la de (b)).
+    expect(mockedProducts.mock.calls[0][0].where).toMatchObject({
+      inventory: { currentStock: { lte: 0 } },
+      OR: [{ inventoryMethod: null }, { inventoryMethod: { not: 'RECIPE' } }],
+    })
+  })
+
   it('🔴 agota los platillos que NO SE PUEDEN HACER por falta de ingrediente', async () => {
     // Es el caso que de verdad pasa en una cocina: no se acaba "la hamburguesa", se acaba la
     // CARNE — y entonces todos los platillos que la llevan dejan de existir. Sin esto Uber

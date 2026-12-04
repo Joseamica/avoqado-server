@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-04T04:41:44.613Z",
-  "approvedHash": "57a9e32f5058a3b751c615de5bb31d2a8fa3ac003afd01c0f9efafa0eb4e732b",
+  "approvedAt": "2026-12-04T08:23:11.852Z",
+  "approvedHash": "a2c0c8f2c1ed91a6a1f7fb9718accad036f4e06c9cb6ac0fcd45c8822345a2ee",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -226,7 +226,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/colores-de-mesa-por-tiempo": {
-      "sha256": "05ff54df82fea9ea11d5208801812f6e524a56877ab88fa6a12828b1f6d40afa",
+      "sha256": "b43b302b10268f6dd85f0bd538d5d8793f5902bc35285a78526b8c9c5913d8d8",
       "requiredPermissions": [
         "tables:read"
       ],
@@ -1600,7 +1600,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/colores-de-mesa-por-tiempo": {
-      "sha256": "cda45ac39792603afecbd07029ec7470978d574bbcc3b3541d788a4d174bc270",
+      "sha256": "58e6f42ea187ab87b033d760e32ff0f08980158308d1daa9238c86d083695372",
       "requiredPermissions": [
         "tables:read"
       ],

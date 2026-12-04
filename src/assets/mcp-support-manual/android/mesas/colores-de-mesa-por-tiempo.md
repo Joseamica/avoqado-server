@@ -8,7 +8,7 @@ requiredPermissions:
   - tables:read
 featureCode: TABLE_SERVICE
 gateKind: FEATURE
-versionMin: 2.25.68
+versionMin: 2.25.69
 sourceRepo: avoqado-android
 sourceRef: 206171996720ea1896831bedd99d24df6ab8f1f5
 keywords:

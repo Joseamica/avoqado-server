@@ -333,8 +333,9 @@ Shopify manda en cada talla su stock, su SKU y su código; la familia (nombre, f
 
 ## 5. `Inventory` que desaparece o vuelve ⇒ suspender y reactivar la pareja, NUNCA borrarla
 
-Un `DELETE` de la fila (pasar el producto a receta, borrar la sucursal, limpiar una demo) no se manda a Shopify: dejaría la tienda en línea
-en cero. Pasar un producto a RECETA, por CUALQUIER camino, llama a `suspenderParejaPorReceta(…)` DESPUÉS de escribir el `Product` y ANTES de
+Un `DELETE` de la fila (borrar la sucursal, limpiar una demo) no se manda a Shopify: dejaría la tienda en línea en cero. Pasar un producto a
+RECETA ya no borra su fila (hz:7dc9092c:D13): por CUALQUIER camino se conserva, sin tocar `currentStock`, y con ella su historial y su costo
+de ventas; sin UPDATE el guardia no encola nada, tampoco en CONNECTING o REVIEWING. Pasar un producto a RECETA, por CUALQUIER camino, llama a `suspenderParejaPorReceta(…)` DESPUÉS de escribir el `Product` y ANTES de
 tocar `Inventory`; y volver a CANTIDAD llama a `pedirCuadreAlVolverACantidad(…)`. Los caminos de hoy son CUATRO. Dos cambian el método:
 `switchInventoryMethod(…)` (`productWizard.service.ts:569`) y `setProductInventoryMethod(…)` (`productInventoryIntegration.service.ts:612`:
 PUT inventory-method, paso 2 del asistente y la tool de recetas del MCP). Los otros dos son los PATCH genéricos del producto, que cambian
@@ -352,8 +353,8 @@ borre o cree filas de `Inventory` de productos ligados, o que cambie esos campos
   (`trackInventory` + `QUANTITY`, por pieza —ni otra unidad ni «se vende por peso»: la venta descuenta kilos aunque la unidad diga pieza— y
   de un tipo con existencias: `motivoNoSincronizable(…)`, la MISMA regla con que el catálogo liga) y hay `Inventory` y nivel en Shopify;
   mientras tanto aparece en «Productos sin pareja».
-- Una fila de `Inventory` sola NO basta para reactivar (FF-I1): `setProductInventoryMethod(…)` la conserva al pasar a receta, y con ella el
-  cuadre revivía la pareja y Shopify sobrevendía. Por eso `initializePair(…)`, `applyShopifyLevel(…)` y la resolución (U2) leen el producto
+- Una fila de `Inventory` sola NO basta para reactivar (FF-I1): `switchInventoryMethod(…)` y `setProductInventoryMethod(…)` la conservan al
+  pasar a receta, y con ella el cuadre revivía la pareja y Shopify sobrevendía. Por eso `initializePair(…)`, `applyShopifyLevel(…)` y la resolución (U2) leen el producto
   bajo el candado de la pareja (`sincronizableBajoCandado(…)`) y, si ya no se sincroniza, suspenden con `SIN_INVENTARIO` en vez de iniciar,
   aplicar o reactivar (la resolución contesta 409 `SHOPIFY_SIN_INVENTARIO` y la revisión sigue abierta).
 - **El motivo real (R-M2):** la pareja queda `SIN_INVENTARIO` (es lo que lee el resto del conector), pero la incidencia de «Productos sin
