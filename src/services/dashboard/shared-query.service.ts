@@ -1815,7 +1815,7 @@ export class SharedQueryService {
 
     const totalRevenue = paymentsAgg._sum.amount?.toNumber() || 0
 
-    // Get products with their costs (via recipes)
+    // Costo: receta si hay; si no, costo por pieza del producto (hz:7dc9092c:D22)
     const productProfits = await prisma.$queryRaw<
       Array<{
         productId: string
@@ -1829,7 +1829,7 @@ export class SharedQueryService {
         p."id" as "productId",
         p."name" as "productName",
         SUM(${Prisma.raw(lineRevenueSql())}) as "revenue",
-        COALESCE(SUM(oi."quantity" * r."totalCost"), 0) as "cost",
+        COALESCE(SUM(oi."quantity" * COALESCE(r."totalCost", p."cost")), 0) as "cost",
         SUM(oi."quantity")::bigint as "quantitySold"
       FROM "OrderItem" oi
       INNER JOIN "Product" p ON oi."productId" = p."id"
@@ -1839,7 +1839,7 @@ export class SharedQueryService {
         AND ${sqlRangoHoraRealSql('o', from, to)}
         AND oi."removedAt" IS NULL
       GROUP BY p."id", p."name"
-      ORDER BY (SUM(${Prisma.raw(lineRevenueSql())}) - COALESCE(SUM(oi."quantity" * r."totalCost"), 0)) DESC
+      ORDER BY (SUM(${Prisma.raw(lineRevenueSql())}) - COALESCE(SUM(oi."quantity" * COALESCE(r."totalCost", p."cost")), 0)) DESC
       LIMIT ${limit}
     `
 
