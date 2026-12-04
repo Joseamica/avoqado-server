@@ -156,6 +156,16 @@ describe('runPayroll — atomicidad y recuperación', () => {
     mPost.mockResolvedValue({ id: 'je-pay' })
   })
 
+  // hz:fadcb147:D31 (Codex r1, hallazgo 2): la retención usa la tarifa vigente al PAGAR el sueldo (art. 96), no la del mes trabajado.
+  it.each([
+    ['2025-12', '2026-01-05', 2_383_65], // diciembre de 2025 pagado en enero de 2026 ⇒ tarifa de 2026
+    ['2026-01', '2025-12-31', 2_604_00], // enero de 2026 pagado el 31 de diciembre de 2025 ⇒ tarifa de 2025
+  ])('D31 · periodo %s pagado el %s retiene con la tarifa del año del pago', async (period, fechaPago, isr) => {
+    p.payrollRun.findUnique.mockResolvedValue(null)
+    await runPayroll('v1', period, 'MENSUAL', fechaPago, { staffId: 's' })
+    expect(p.payrollRun.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ totalIsrCents: isr }) }))
+  })
+
   it('corrida previa SIN postear (DRAFT) → re-postea la póliza y la marca POSTED (no la deja atascada)', async () => {
     p.payrollRun.findUnique.mockResolvedValue(existingRun({ posted: false }))
     const r = await runPayroll('v1', '2026-06', 'MENSUAL', '2026-06-28', { staffId: 's' })

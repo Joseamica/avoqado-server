@@ -80,7 +80,7 @@ export function computePayrollLine(input: {
   salarioMensualBrutoCents: number
   sbcMensualCents?: number | null
   periodicidad: PayrollPeriodicity
-  /** Año del periodo de la corrida: elige la tarifa del art 96 de ese año (hz:fadcb147:D31). */
+  /** Año en que se paga el sueldo: elige la tarifa del art 96 vigente al pagar (hz:fadcb147:D31). */
   anio: number
 }): PayrollLineCalc {
   const factor = periodFactor(input.periodicidad)
@@ -327,11 +327,15 @@ const emptyTotals = (): PayrollTotals => ({
   netoCents: 0,
 })
 
-/** Preview del cálculo de nómina del periodo para los empleados activos (no persiste). */
+/**
+ * Preview del cálculo de nómina del periodo para los empleados activos (no persiste). La tarifa del ISR es la del año
+ * en que se PAGA el sueldo (`fechaPago`, AAAA-MM-DD); sin fecha de pago, la del año del periodo (hz:fadcb147:D31).
+ */
 export async function computePayrollPreview(
   venueId: string,
   period: string,
   periodicidad: PayrollPeriodicity = 'MENSUAL',
+  fechaPago?: string,
 ): Promise<PayrollPreview> {
   if (!PERIOD_RE.test(period)) throw new BadRequestError('El periodo debe tener formato AAAA-MM (mes 01-12).')
   const scope = await resolveScopeOrNull(venueId)
@@ -356,7 +360,7 @@ export async function computePayrollPreview(
       salarioMensualBrutoCents: e.salarioMensualBrutoCents,
       sbcMensualCents: e.sbcMensualCents,
       periodicidad,
-      anio: Number(period.slice(0, 4)),
+      anio: Number((fechaPago ?? period).slice(0, 4)),
     })
     base.lines.push({ employeeId: e.id, nombre: e.nombre, rfcEmpleado: e.rfcEmpleado, ...calc })
     base.totals.empleados += 1
@@ -568,7 +572,7 @@ export async function runPayroll(
     }
   }
 
-  const preview = await computePayrollPreview(venueId, period, periodicidad)
+  const preview = await computePayrollPreview(venueId, period, periodicidad, fechaPago)
   if (preview.lines.length === 0) return base // sin empleados activos
   base.totals = preview.totals
   base.isnCents = isnFor(preview.totals.percepcionesCents)

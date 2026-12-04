@@ -46,8 +46,8 @@ import { getYearDepreciationCents } from '../../../src/services/fiscal/fixedAsse
 import { getPendingLossCents } from '../../../src/services/fiscal/fiscalLoss.service'
 import {
   applyTariff,
-  ART96_MONTHLY,
   getIsrProvisional,
+  tarifaArt96Acumulada,
   tarifaArt96Mensual,
   TIEMPO_MAXIMO_DEL_ISR_MS,
 } from '../../../src/services/fiscal/isr.service'
@@ -224,11 +224,10 @@ describe('getIsrProvisional — GENERAL (art 96)', () => {
     const porMes: Record<string, number> = { '2026-01-01': 1_000_00, '2026-02-01': 2_000_00, '2026-03-01': 3_000_00 }
     mIncome.mockImplementation(async (_venueId: string, { from }: { from: string }) => income(porMes[from]))
     const r = await getIsrProvisional('v1', '2026-03', 'GENERAL')
-    // Tarifa 2026 de 2 meses (límite inferior y cuota fija × 2): renglón 2, 3,244 + (300,000 − 168,920) × 0.064 = 11,633.12 ⇒ 11,633 ¢.
-    const dosMeses = ART96_MONTHLY.map(f => ({ limInfCents: f.limInfCents * 2, cuotaFijaCents: f.cuotaFijaCents * 2, pct: f.pct }))
-    expect(applyTariff(3_000_00, dosMeses)).toBe(11_633)
+    // Tabla de febrero 2026 (Anexo 8): renglón 2, límInf $1,689.19, cuota $32.44 ⇒ 3,244 + (300,000 − 168,919) × 0.064 = 11,633.18 ⇒ 11,633 ¢.
+    expect(applyTariff(3_000_00, tarifaArt96Acumulada(2026, 2))).toBe(11_633)
     expect(r.pagosProvisionalesPreviosCents).toBe(11_633)
-    // El mes: tarifa de 3 meses sobre $6,000 = 4,866 + (600,000 − 253,380) × 0.064 = 27,049.68 ⇒ 27,050 ¢; a pagar, la diferencia.
+    // Tabla de marzo 2026: límInf $2,533.78, cuota $48.66 ⇒ 4,866 + (600,000 − 253,378) × 0.064 = 27,049.81 ⇒ 27,050 ¢.
     expect(r.ingresosAcumCents).toBe(6_000_00)
     expect(r.isrCausadoCents).toBe(27_050)
     expect(r.isrAPagarCents).toBe(27_050 - 11_633)
@@ -253,6 +252,50 @@ describe('getIsrProvisional — GENERAL (art 96)', () => {
     ]
     const renglones = tarifaArt96Mensual(2026).map(r => [r.limInfCents / 100, r.cuotaFijaCents / 100, Math.round(r.pct * 10_000) / 100])
     expect(renglones).toEqual(DOF_2026)
+  })
+
+  // hz:fadcb147:D31 (Codex r1, hallazgo 1) — el Anexo 8 publica una tabla por mes. De enero a noviembre el límite inferior
+  // es (límite superior mensual del renglón anterior) × meses + 1¢ y la cuota, cuota mensual × meses; diciembre es la tabla
+  // ANUAL (art. 152), que no es la mensual × 12. Valores copiados del PDF del DOF (28-dic-2025), apartado B, fracción VI y C.
+  it('D31 · las tablas acumuladas de 2026 son las publicadas (febrero, noviembre y diciembre = anual)', () => {
+    const fila = (anio: number, meses: number, i: number) => {
+      const r = tarifaArt96Acumulada(anio, meses)[i]
+      return [r.limInfCents, r.cuotaFijaCents, r.pct]
+    }
+    expect(fila(2026, 1, 1)).toEqual([844_60, 16_22, 0.064])
+    expect(fila(2026, 2, 1)).toEqual([1_689_19, 32_44, 0.064])
+    expect(fila(2026, 2, 10)).toEqual([851_283_99, 266_977_08, 0.35])
+    expect(fila(2026, 11, 1)).toEqual([9_290_50, 178_42, 0.064])
+    expect(fila(2026, 11, 10)).toEqual([4_682_061_90, 1_468_373_94, 0.35])
+    const anual2026 = tarifaArt96Acumulada(2026, 12).map(r => [r.limInfCents, r.cuotaFijaCents, r.pct])
+    expect(anual2026).toEqual([
+      [1, 0, 0.0192],
+      [10_135_12, 194_59, 0.064],
+      [86_022_12, 5_051_37, 0.1088],
+      [151_176_20, 12_140_13, 0.16],
+      [175_735_67, 16_069_64, 0.1792],
+      [210_403_70, 22_282_14, 0.2136],
+      [424_353_98, 67_981_92, 0.2352],
+      [668_840_15, 125_485_07, 0.3],
+      [1_276_925_99, 307_910_81, 0.32],
+      [1_702_567_98, 444_116_23, 0.34],
+      [5_107_703_93, 1_601_862_46, 0.35],
+    ])
+    // 2025: diciembre es la tabla anual de 2025 (Anexo 8 de 2026, apartado C, fracción I).
+    expect(fila(2025, 12, 1)).toEqual([8_952_50, 171_88, 0.064])
+    expect(fila(2025, 12, 10)).toEqual([4_511_707_38, 1_414_947_85, 0.35])
+  })
+
+  it('D31 · diciembre 2026: $90,000 de utilidad hasta noviembre y $10,000 en diciembre ⇒ $728.98 a pagar', async () => {
+    const porMes: Record<string, number> = { '2026-01-01': 90_000_00, '2026-12-01': 10_000_00 }
+    mIncome.mockImplementation(async (_venueId: string, { from }: { from: string }) => income(porMes[from] ?? 0))
+    const r = await getIsrProvisional('v1', '2026-12', 'GENERAL')
+    // Diciembre (anual): 505,137 + (10,000,000 − 8,602,212) × 0.1088 = 657,216 ¢; noviembre: 463,045 + (9,000,000 − 7,885,362) × 0.1088 = 584,318 ¢.
+    expect(r.ingresosAcumCents).toBe(100_000_00)
+    expect(r.isrCausadoCents).toBe(657_216)
+    expect(r.pagosProvisionalesPreviosCents).toBe(584_318)
+    expect(r.isrAPagarCents).toBe(728_98)
+    mIncome.mockReset() // `clearAllMocks` no borra un mockImplementation
   })
 
   it('D31 · $880 de utilidad en enero de 2026 da $18.49 (con la tabla de 2025 salía $22.89)', async () => {
