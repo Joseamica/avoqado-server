@@ -1789,8 +1789,8 @@ model StaffVenue {
 /// sucursal. Quitarla no borra la fila: deja la constancia (plantilla y formato en null, `quitadaAt`) y sube `cambio`.
 /// Toda escritura (alta, quitada, baja) sube también `DactilarDeLaSucursal.version` en la misma transacción.
 /// La baja de la persona (`StaffVenue.active` o `Staff.active` a false) la quita un disparador de la base, y borrar la fila
-/// sube la versión (migración …_plantilla_dactilar). Un solo orden de candados:
-/// Staff → StaffVenue → PlantillaDactilar → DactilarDeLaSucursal.
+/// sube la versión (migración …_plantilla_dactilar). Un solo orden de candados en todo el sistema:
+/// Venue → Session → Terminal → Staff → StaffVenue → PlantillaDactilar → DactilarDeLaSucursal.
 model PlantillaDactilar {
   id                 String     @id @default(cuid())
   venueId            String
@@ -1812,6 +1812,8 @@ model PlantillaDactilar {
   consentimientoVersion     String?
   /// sha256 del texto del permiso ya lleno que la persona aceptó.
   consentimientoSha256      String?
+  /// El texto del permiso ya lleno que la persona aceptó (el de `consentimientoSha256`), con la versión del aviso de privacidad.
+  consentimientoTexto       String?
   /// La persona aceptó tecleando su PIN.
   aceptadaConPinAt          DateTime?
   registradaEnTerminalId    String?
@@ -6436,6 +6438,9 @@ model Terminal {
   /// la sucursal y no retiradas, reciben huellas. «Sacar aparato» y el paso a «Retirado» o a «Activa» lo borran.
   dactilarActivadaAt              DateTime?
   dactilarActivadaPorStaffVenueId String?
+  /// sha256 (hex) del secreto que el SERVIDOR le dio a la caja al activarla (`X-Dactilar-Caja`); el secreto nunca se guarda.
+  /// Reactivar lo cambia; «Sacar aparato» y el paso a «Retirado» o a «Activa» lo borran junto con la activación.
+  dactilarSecretoHash             String?
 
   customerDisplayRequest          Json?
   customerDisplayRequestVersion   Int       @default(0)

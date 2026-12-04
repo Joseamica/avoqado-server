@@ -7,9 +7,11 @@
  *  · quitar contra eliminar a la persona, en los dos órdenes: no se traban (un solo orden de candados);
  *  · repartir trae las plantillas descifradas (su `select` le gana al `serverOnlyOmit` del cliente);
  *  · Codex código r1: activar contra «Sacar aparato» en vuelo (#1), retirar o mudar la caja con el guardar o el reparto esperando
- *    (#2) y la sucursal tomada antes que la persona al guardar (#11).
+ *    (#2) y la sucursal tomada antes que la persona al guardar (#11);
+ *  · Codex código r2 #1: la sesión que se cierra (contraseña cambiada, salir) con el reparto o el guardar esperando.
  */
 import '../../__helpers__/integration-setup'
+import crypto from 'crypto'
 import prisma from '@/utils/prismaClient'
 import { aparcarLaSiguienteTransaccion, aTiempo, esperarBloqueado } from '@tests/__helpers__/candadosDePostgres'
 import { abrirLlave } from '@/services/mobile/dactilar/llaveDeAlta'
@@ -26,6 +28,10 @@ import {
 
 const sello = `dactilar2-${Date.now()}${Math.random().toString(36).slice(2, 6)}`
 const TOMAS = [Buffer.from([0xa2, 1, 2, 3]).toString('base64')]
+/** El secreto de cada caja (`X-Dactilar-Caja`): la base guarda sólo su sha256, como al activarla. */
+const secretoDe = (deviceUid: string) => `secreto-${deviceUid}`
+const hashDe = (secreto: string) => crypto.createHash('sha256').update(secreto, 'utf8').digest('hex')
+let secreto: string
 let orgId: string | undefined
 let venueId: string | undefined
 let otraSucursal: string | undefined
@@ -51,17 +57,29 @@ async function persona(role: 'CASHIER' | 'MANAGER' = 'CASHIER') {
 const version = async () =>
   (await prisma.dactilarDeLaSucursal.findUnique({ where: { venueId: venueId! }, select: { version: true } }))?.version ?? 0
 
-const empezar = async (p: { staffVenueId: string }, sesion: string = sesionId) =>
-  empezarAlta({
+const empezar = async (p: { staffVenueId: string }, sesion: string = sesionId, secretoDeLaCaja: string = secreto) => {
+  const { texto, sha256 } = await textoDelPermiso(venueId!, VERSION_VIGENTE_DEL_PERMISO)
+  return empezarAlta({
     venueId: venueId!,
     sesionId: sesion,
+    secreto: secretoDeLaCaja,
     autorizoStaffVenueId: gerente,
     staffVenueId: p.staffVenueId,
     consentimientoVersion: VERSION_VIGENTE_DEL_PERMISO,
-    consentimientoSha256: (await textoDelPermiso(venueId!, VERSION_VIGENTE_DEL_PERMISO)).sha256,
+    consentimientoSha256: sha256,
+    consentimientoTexto: texto,
   })
-const guardar = (llave: string, versionComparada: number, sesion: string = sesionId) =>
-  guardarAlta({ venueId: venueId!, sesionId: sesion, llave, formato: FORMATO_DACTILAR, plantillas: TOMAS, versionComparada })
+}
+const guardar = (llave: string, versionComparada: number, sesion: string = sesionId, secretoDeLaCaja: string = secreto) =>
+  guardarAlta({
+    venueId: venueId!,
+    sesionId: sesion,
+    secreto: secretoDeLaCaja,
+    llave,
+    formato: FORMATO_DACTILAR,
+    plantillas: TOMAS,
+    versionComparada,
+  })
 
 let cajas = 0
 /** Una caja propia de la sucursal (su aparato y una sesión viva del gerente en él), para retirarla o mudarla sin tocar «Caja 1». */
@@ -76,6 +94,7 @@ async function cajaPropia(activada: boolean) {
         status: 'ACTIVE',
         deviceUid,
         dactilarActivadaAt: activada ? new Date() : null,
+        dactilarSecretoHash: activada ? hashDe(secretoDe(deviceUid)) : null,
       },
       select: { id: true },
     })
@@ -84,7 +103,7 @@ async function cajaPropia(activada: boolean) {
   const sesion = (
     await prisma.session.create({ data: { staffId, venueId: venueId!, deviceId: deviceUid, authMethod: 'PASSWORD' }, select: { id: true } })
   ).id
-  return { deviceUid, terminalId, sesion }
+  return { deviceUid, terminalId, sesion, secreto: secretoDe(deviceUid) }
 }
 const lector = async (terminalId: string) =>
   (await prisma.terminal.findUniqueOrThrow({ where: { id: terminalId }, select: { dactilarActivadaAt: true } })).dactilarActivadaAt
@@ -111,8 +130,17 @@ beforeAll(async () => {
   const g = await persona('MANAGER')
   gerente = g.staffVenueId
   const deviceUid = `uid-${sello}`
+  secreto = secretoDe(deviceUid)
   await prisma.terminal.create({
-    data: { venueId, name: 'Caja 1', type: 'TPV_ANDROID', status: 'ACTIVE', deviceUid, dactilarActivadaAt: new Date() },
+    data: {
+      venueId,
+      name: 'Caja 1',
+      type: 'TPV_ANDROID',
+      status: 'ACTIVE',
+      deviceUid,
+      dactilarActivadaAt: new Date(),
+      dactilarSecretoHash: hashDe(secreto),
+    },
   })
   sesionId = (
     await prisma.session.create({
@@ -195,7 +223,16 @@ it('repartir trae las plantillas descifradas: un alta guardada sale con las mism
   const { llave, revision } = await empezar(p)
   await guardar(llave, await version())
 
-  const r = await huellasParaLaCaja({ venueId: venueId!, sesionId })
+  // La constancia guarda el texto aceptado junto a su sha256 (revisión final #3).
+  const aceptado = await textoDelPermiso(venueId!, VERSION_VIGENTE_DEL_PERMISO)
+  expect(
+    await prisma.plantillaDactilar.findUnique({
+      where: { staffVenueId: p.staffVenueId },
+      select: { consentimientoTexto: true, consentimientoSha256: true },
+    }),
+  ).toEqual({ consentimientoTexto: aceptado.texto, consentimientoSha256: aceptado.sha256 })
+
+  const r = await huellasParaLaCaja({ venueId: venueId!, sesionId, secreto })
   expect('huellas' in r && r.huellas.find(h => h.staffVenueId === p.staffVenueId)).toEqual({
     staffVenueId: p.staffVenueId,
     staffId: p.staffId,
@@ -205,7 +242,10 @@ it('repartir trae las plantillas descifradas: un alta guardada sale con las mism
     formato: FORMATO_DACTILAR,
     plantillas: TOMAS,
   })
-  expect(await huellasParaLaCaja({ venueId: venueId!, sesionId, version: r.version })).toEqual({ version: r.version, sinCambios: true })
+  expect(await huellasParaLaCaja({ venueId: venueId!, sesionId, secreto, version: r.version })).toEqual({
+    version: r.version,
+    sinCambios: true,
+  })
 })
 
 describe('🔴 quitar contra eliminar a la persona: no se traban (dos clientes)', () => {
@@ -298,6 +338,25 @@ describe('🔴 la caja contra «Sacar aparato», retirarla o mudarla, a media pe
     expect(await lector(caja.terminalId)).toBeNull()
   })
 
+  it('🔴 activar entrega el secreto de la caja y guarda sólo su sha256; la lista lo exige (revisión final #2)', async () => {
+    const caja = await cajaPropia(false)
+    const { secreto: dado } = await activarCaja({ venueId: venueId!, sesionId: caja.sesion, autorizoStaffVenueId: gerente })
+    const fila = await prisma.terminal.findUniqueOrThrow({ where: { id: caja.terminalId }, select: { dactilarSecretoHash: true } })
+    expect(fila.dactilarSecretoHash).toBe(hashDe(dado))
+    expect(fila.dactilarSecretoHash).not.toContain(dado)
+
+    await expect(huellasParaLaCaja({ venueId: venueId!, sesionId: caja.sesion, secreto: dado })).resolves.toHaveProperty('version')
+    await expect(huellasParaLaCaja({ venueId: venueId!, sesionId: caja.sesion, secreto: null })).rejects.toMatchObject({
+      code: 'HUELLA_APARATO',
+    })
+    // Activar otra vez: otro secreto; el de antes ya no sirve.
+    const otro = (await activarCaja({ venueId: venueId!, sesionId: caja.sesion, autorizoStaffVenueId: gerente })).secreto
+    await expect(huellasParaLaCaja({ venueId: venueId!, sesionId: caja.sesion, secreto: dado })).rejects.toMatchObject({
+      code: 'HUELLA_APARATO',
+    })
+    await expect(huellasParaLaCaja({ venueId: venueId!, sesionId: caja.sesion, secreto: otro })).resolves.toHaveProperty('version')
+  })
+
   it.each([
     ['retirarla', () => ({ status: 'RETIRED' as const })],
     ['mudarla a otra sucursal', () => ({ venueId: otraSucursal! })],
@@ -305,12 +364,12 @@ describe('🔴 la caja contra «Sacar aparato», retirarla o mudarla, a media pe
     const caja = await cajaPropia(true)
     const p = await persona()
     const v = await version()
-    const { llave } = await empezar(p, caja.sesion)
+    const { llave } = await empezar(p, caja.sesion, caja.secreto)
     const aparcada = aparcarLaSiguienteTransaccion(prisma)
     try {
       const cambiando = prisma.$transaction(async tx => tx.terminal.update({ where: { id: caja.terminalId }, data: cambio() }))
       const pid = await aTiempo(aparcada.pid, 10_000, 'el cambio de la caja no llegó a su commit')
-      const guardando = guardar(llave, v, caja.sesion)
+      const guardando = guardar(llave, v, caja.sesion, caja.secreto)
       expect(await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: /FROM "Terminal"/ })).not.toBeNull()
       aparcada.soltar()
       await cambiando
@@ -330,7 +389,7 @@ describe('🔴 la caja contra «Sacar aparato», retirarla o mudarla, a media pe
     try {
       const retirando = prisma.$transaction(async tx => tx.terminal.update({ where: { id: caja.terminalId }, data: { status: 'RETIRED' } }))
       const pid = await aTiempo(aparcada.pid, 10_000, 'retirar la caja no llegó a su commit')
-      const repartiendo = huellasParaLaCaja({ venueId: venueId!, sesionId: caja.sesion })
+      const repartiendo = huellasParaLaCaja({ venueId: venueId!, sesionId: caja.sesion, secreto: caja.secreto })
       expect(await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: /FROM "Terminal"/ })).not.toBeNull()
       aparcada.soltar()
       await retirando
@@ -365,4 +424,57 @@ it('🔴 guardar toma la sucursal ANTES que a la persona (Codex código r1 #11):
     aparcada.soltar()
     aparcada.restaurar()
   }
+})
+
+describe('🔴 la sesión cerrada a media petición (Codex código r2 #1): la transacción la toma y la vuelve a leer', () => {
+  // Como el cierre por contraseña cambiada (`revokeAllSessionsForStaff`): escribe la sesión, y nada más.
+  const cerrar = (sesion: string) =>
+    prisma.$transaction(async tx =>
+      tx.session.update({ where: { id: sesion }, data: { revokedAt: new Date(), revokedReason: 'password_changed' } }),
+    )
+
+  it('repartir con la sesión a punto de cerrarse: espera su fila y contesta HUELLA_APARATO, sin plantillas', async () => {
+    const caja = await cajaPropia(true)
+    const p = await persona()
+    const { llave } = await empezar(p)
+    await guardar(llave, await version())
+    const aparcada = aparcarLaSiguienteTransaccion(prisma)
+    try {
+      const cerrando = cerrar(caja.sesion)
+      const pid = await aTiempo(aparcada.pid, 10_000, 'el cierre de la sesión no llegó a su commit')
+      const repartiendo = huellasParaLaCaja({ venueId: venueId!, sesionId: caja.sesion, secreto: caja.secreto })
+      expect(await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: /FROM "Session"/ })).not.toBeNull()
+      aparcada.soltar()
+      await cerrando
+
+      // En REPEATABLE READ esa espera termina en 40001; se repite y la segunda vuelta ya ve la sesión cerrada.
+      await expect(repartiendo).rejects.toMatchObject({ code: 'HUELLA_APARATO' })
+    } finally {
+      aparcada.soltar()
+      aparcada.restaurar()
+    }
+  })
+
+  it('guardar con la sesión a punto de cerrarse: espera su fila, la ve cerrada y NO guarda', async () => {
+    const caja = await cajaPropia(true)
+    const p = await persona()
+    const v = await version()
+    const { llave } = await empezar(p, caja.sesion, caja.secreto)
+    const aparcada = aparcarLaSiguienteTransaccion(prisma)
+    try {
+      const cerrando = cerrar(caja.sesion)
+      const pid = await aTiempo(aparcada.pid, 10_000, 'el cierre de la sesión no llegó a su commit')
+      const guardando = guardar(llave, v, caja.sesion, caja.secreto)
+      expect(await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: /FROM "Session"/ })).not.toBeNull()
+      aparcada.soltar()
+      await cerrando
+
+      await expect(guardando).rejects.toMatchObject({ code: 'HUELLA_APARATO' })
+    } finally {
+      aparcada.soltar()
+      aparcada.restaurar()
+    }
+    expect(await prisma.plantillaDactilar.findUnique({ where: { staffVenueId: p.staffVenueId } })).toBeNull()
+    expect(await version()).toBe(v)
+  })
 })

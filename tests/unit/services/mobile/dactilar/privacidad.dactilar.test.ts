@@ -5,7 +5,8 @@
  * Se corre el alta, el guardado (nuevo y «ya estaba»), el reparto, las personas, el permiso, quitar (caja y panel), una docena de
  * rechazos, la ficha del equipo y el MCP con una plantilla de muestra (`PLANTILLA-DE-MUESTRA…`) y PINs de muestra, y se busca,
  * en TODO lo que sale (respuestas HTTP ya formateadas por el manejador de errores real, el logger en todos sus niveles, la consola
- * y lo que va a `logAction`/ActivityLog), la plantilla en Base64, en bytes, en hex, su JSON, su texto cifrado y los PINs.
+ * y lo que va a `logAction`/ActivityLog), la plantilla en Base64, en bytes, en hex, su JSON, su texto cifrado y los PINs. El secreto
+ * de la caja (`X-Dactilar-Caja`, revisión final #2) sólo sale UNA vez, en la respuesta de activar: nunca al log ni a la bitácora.
  *
  * La base es la copia en memoria de siempre (mismo estilo que `plantillaDactilar.service.test.ts`); lo demás es REAL: servicio,
  * validación, controladores, manejador global de errores y tools del MCP. Las rutas se recorren por sus piezas (validación →
@@ -16,6 +17,7 @@ jest.mock('@/middlewares/checkPermission.middleware', () => ({
   staffHasPermissionInVenue: jest.fn(),
 }))
 
+import crypto from 'crypto'
 import { inspect } from 'util'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
@@ -38,6 +40,7 @@ import { VERSION_VIGENTE_DEL_PERMISO, textoDelPermiso } from '@/services/mobile/
 import {
   FORMATO_DACTILAR,
   TOPE_POR_SUCURSAL,
+  activarCaja,
   empezarAlta,
   guardarAlta,
   huellasParaLaCaja,
@@ -64,8 +67,13 @@ const PIN_GERENTE = '730516'
 const PIN_EQUIVOCADO = '551177' // lo que teclea alguien que se equivoca
 const PIN_MAL_ESCRITO = '48 2913' // no pasa la validación de forma
 const cifrador = createTokenCipher('DACTILAR_PLANTILLA_KEY')
+/** El secreto de la caja que manda en `X-Dactilar-Caja`: la base guarda sólo su sha256 y nunca sale a un log. */
+const SECRETO = 'secreto-de-la-caja-1-aaaaaaaaaaaaaaaaaaaaaaa'
+const hashDe = (secreto: string) => crypto.createHash('sha256').update(secreto, 'utf8').digest('hex')
 
 let cifradosVistos: Buffer[]
+/** Los secretos que entregó activar durante la prueba: tampoco pueden salir a un log. */
+let secretosVistos: string[]
 const prohibidas = (): string[] => {
   const cifrados = [...cifradosVistos, ...db.plantillas.map(p => p.plantillasCifradas).filter(Boolean)].flatMap(c => {
     const b = Buffer.from(c)
@@ -81,6 +89,8 @@ const prohibidas = (): string[] => {
     PIN_GERENTE,
     PIN_EQUIVOCADO,
     PIN_MAL_ESCRITO,
+    SECRETO,
+    ...secretosVistos,
     ...cifrados,
   ]
 }
@@ -147,6 +157,7 @@ function sembrar() {
         status: 'ACTIVE',
         dactilarActivadaAt: new Date(),
         dactilarActivadaPorStaffVenueId: GERENTE,
+        dactilarSecretoHash: hashDe(SECRETO),
       },
     ],
     fichas: [
@@ -274,13 +285,15 @@ function conectarBase() {
 const antes = process.env.DACTILAR_PLANTILLA_KEY
 /** El sha256 del texto del permiso de la sucursal: el que la caja recibe en `GET …/permiso` y manda al empezar. */
 let shaDelAviso: string
+let textoDelAviso: string
 beforeEach(async () => {
   process.env.DACTILAR_PLANTILLA_KEY = 'e'.repeat(64)
   cifradosVistos = []
+  secretosVistos = []
   alTomarCandado = null
   sembrar()
   conectarBase()
-  shaDelAviso = (await textoDelPermiso(VENUE, VERSION_VIGENTE_DEL_PERMISO)).sha256
+  ;({ sha256: shaDelAviso, texto: textoDelAviso } = await textoDelPermiso(VENUE, VERSION_VIGENTE_DEL_PERMISO))
   ;(staffHasPermissionInVenue as jest.Mock).mockResolvedValue(true)
   consola = (['log', 'info', 'warn', 'error', 'debug'] as const).map(n => jest.spyOn(console, n).mockImplementation(() => undefined))
 })
@@ -307,7 +320,7 @@ async function http(capas: Capa[], p: Peticion = {}) {
     method: 'POST',
     originalUrl: `/api/v1/mobile/venues/${VENUE}/dactilar`,
     params: { venueId: VENUE, ...p.params },
-    headers: p.token ? { 'x-permission-override': p.token } : {},
+    headers: { 'x-dactilar-caja': SECRETO, ...(p.token ? { 'x-permission-override': p.token } : {}) },
     body: p.body ?? {},
     query: p.query ?? {},
     get: () => undefined,
@@ -315,6 +328,7 @@ async function http(capas: Capa[], p: Peticion = {}) {
   }
   const out: { status: number; json?: any } = { status: 0 }
   const res: any = {
+    locals: {},
     headersSent: false,
     status: (s: number) => ((out.status = s), res),
     json: (j: unknown) => ((out.json = j), (res.headersSent = true), res),
@@ -361,14 +375,17 @@ async function darDeAlta(staffVenueId = PERSONA) {
   const { llave, revision } = await empezarAlta({
     venueId: VENUE,
     sesionId: SESION,
+    secreto: SECRETO,
     autorizoStaffVenueId: GERENTE,
     staffVenueId,
     consentimientoVersion: VERSION_VIGENTE_DEL_PERMISO,
     consentimientoSha256: shaDelAviso,
+    consentimientoTexto: textoDelAviso,
   })
   const r = await guardarAlta({
     venueId: VENUE,
     sesionId: SESION,
+    secreto: SECRETO,
     llave,
     formato: FORMATO_DACTILAR,
     plantillas: TOMAS,
@@ -396,16 +413,33 @@ describe('el detector (si no encuentra lo que debe, todo lo demás no vale)', ()
   })
 
   it('los espías del log y de la bitácora sí ven lo que se escribe (el error de la base no se queda callado)', async () => {
-    // Una huella vigente sin plantilla no debería existir: el reparto la salta y lo dice en el log, sin contenido.
+    // Una plantilla que ya no se descifra (dañada, otra llave): el reparto la salta y lo dice en el log, sólo con ids.
     await darDeAlta()
-    db.plantillas[0].plantillasCifradas = null
-    const r = await huellasParaLaCaja({ venueId: VENUE, sesionId: SESION })
+    db.plantillas[0].plantillasCifradas = Buffer.from(`${MARCA}-dañada`)
+    const r = await huellasParaLaCaja({ venueId: VENUE, sesionId: SESION, secreto: SECRETO })
 
-    expect(r).toMatchObject({ huellas: [] })
+    expect(r).toMatchObject({ total: 0, huellas: [] })
     const error = (logger.error as jest.Mock).mock.calls.filter(([m]) => String(m).includes('[DACTILAR]'))
     expect(error).toHaveLength(1)
     expect(error[0][1]).toEqual({ venueId: VENUE, staffVenueId: PERSONA })
     expect(registradas()).toHaveLength(1) // lo del alta, en la bitácora
+  })
+
+  it('🔴 el secreto de la caja: activar lo da UNA vez en su respuesta; ni el log ni la bitácora lo traen (tampoco un secreto equivocado)', async () => {
+    db.terminales[0].dactilarActivadaAt = null
+    db.terminales[0].dactilarSecretoHash = null
+    prismaMock.terminal.update.mockImplementation(async ({ data }: any) => Object.assign(db.terminales[0], data))
+    const r = await activarCaja({ venueId: VENUE, sesionId: SESION, autorizoStaffVenueId: GERENTE })
+    secretosVistos.push(r.secreto)
+    expect(r.secreto).toMatch(/^[A-Za-z0-9_-]{43}$/)
+    expect(db.terminales[0].dactilarSecretoHash).toBe(hashDe(r.secreto))
+    expect(bitacora().filter(([a]) => a.action === 'DACTILAR_CAJA_ACTIVADA')).toHaveLength(1)
+
+    // Una caja que manda otro secreto (el de antes): HUELLA_APARATO, y su secreto tampoco se repite en el log ni en la respuesta.
+    const rechazo = await http(RUTA.huellas)
+    expect({ status: rechazo.status, code: rechazo.json?.code }).toEqual({ status: 422, code: 'HUELLA_APARATO' })
+    sinSecretos('rechazo por secreto equivocado', rechazo)
+    // (el afterEach revisa el log, la consola y la bitácora con los dos secretos)
   })
 })
 
@@ -470,14 +504,14 @@ describe('el reparto y las demás lecturas de la caja', () => {
     )
 
     // Con la versión que ya tiene, «sin cambios»: ni plantilla ni PIN.
-    const sinCambios = await huellasParaLaCaja({ venueId: VENUE, sesionId: SESION, version: reparto.json.version })
+    const sinCambios = await huellasParaLaCaja({ venueId: VENUE, sesionId: SESION, secreto: SECRETO, version: reparto.json.version })
     expect(sinCambios).toEqual({ version: reparto.json.version, sinCambios: true })
     sinSecretos('reparto sin cambios', sinCambios)
   })
 
   it('las personas para registrar (aunque la base devuelva el PIN y el cifrado de más) y el texto del permiso no traen nada', async () => {
     await darDeAlta()
-    const personas = await personasParaRegistrar({ venueId: VENUE, sesionId: SESION })
+    const personas = await personasParaRegistrar({ venueId: VENUE, sesionId: SESION, secreto: SECRETO })
     expect(personas.personas.find(p => p.staffVenueId === PERSONA)).toMatchObject({ tieneHuella: true })
     expect(personas.personas.find(p => p.staffVenueId === PERSONA_SIN_HUELLA)).toMatchObject({ tieneHuella: false })
     sinSecretos('personas para registrar', personas)
@@ -485,6 +519,7 @@ describe('el reparto y las demás lecturas de la caja', () => {
     const permiso = await permisoParaLaCaja({
       venueId: VENUE,
       sesionId: SESION,
+      secreto: SECRETO,
       staffVenueId: PERSONA,
       version: VERSION_VIGENTE_DEL_PERMISO,
     })
@@ -547,10 +582,12 @@ describe('🔴 las respuestas de error de las rutas (con el manejador global rea
         const { llave } = await empezarAlta({
           venueId: VENUE,
           sesionId: SESION,
+          secreto: SECRETO,
           autorizoStaffVenueId: GERENTE,
           staffVenueId: PERSONA,
           consentimientoVersion: VERSION_VIGENTE_DEL_PERMISO,
           consentimientoSha256: shaDelAviso,
+          consentimientoTexto: textoDelAviso,
         })
         db.terminales[0].dactilarActivadaAt = null
         return guardarHttp(llave)

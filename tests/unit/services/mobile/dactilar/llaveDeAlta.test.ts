@@ -17,8 +17,9 @@ const llave = (cambios: Partial<LlaveDeAlta> = {}): LlaveDeAlta => ({
   revision: 'crevision0000000000000000',
   cambioAlEmpezar: 2,
   autorizoStaffVenueId: 'cgerente00000000000000000',
-  consentimientoVersion: '2026-12-03b',
+  consentimientoVersion: '2026-12-04',
   consentimientoSha256: 'f'.repeat(64),
+  consentimientoTexto: 'Para entrar, autorizar y checar con tu huella…',
   venceAt: AHORA + VIGENCIA_DE_LA_LLAVE_MS,
   ...cambios,
 })

@@ -6,16 +6,21 @@
  * 🔴 Sólo el SERVIDOR escribe huellas; las cajas sólo copian lo que el SERVIDOR ya confirmó. Registrar y quitar piden internet.
  * 🔴 La plantilla y el PIN nunca van a un log ni a ActivityLog. La plantilla sólo sale en `huellasParaLaCaja`.
  * 🔴 Un solo orden de candados en todo el sistema (lo siguen también los disparadores de baja de la migración):
- *    Venue → Terminal → Staff → StaffVenue → PlantillaDactilar → DactilarDeLaSucursal. Guardar los toma todos; repartir sólo la
- *    caja (Terminal); quitar sólo los dos últimos. La sucursal va primero (`FOR KEY SHARE`, Codex código r1 #11): crear la
- *    plantilla comprueba su llave foránea a la sucursal, y quien toma la sucursal y luego la ficha (editar a la dueña desde el
- *    SUPERADMIN) se trababa en cruz con un alta que ya tenía la ficha. Borrar la sucursal se lleva sus cajas en cascada
- *    (sucursal → caja), por eso la caja va después.
+ *    Venue → Session → Terminal → Staff → StaffVenue → PlantillaDactilar → DactilarDeLaSucursal. Guardar los toma todos; repartir
+ *    la sucursal, la sesión y la caja; quitar sólo los dos últimos. La sucursal va primero (`FOR KEY SHARE`, Codex código r1 #11):
+ *    crear la plantilla comprueba su llave foránea a la sucursal, y quien toma la sucursal y luego la ficha (editar a la dueña
+ *    desde el SUPERADMIN) se trababa en cruz con un alta que ya tenía la ficha. Borrar la sucursal se lleva sus cajas en cascada
+ *    (sucursal → caja), por eso la caja va después. La sesión va antes que la caja (Codex código r2 #1): todo cierre de sesión
+ *    escribe la sesión y, si toca la caja, después (`revokeSessionsForDevice`: sesión y luego el lector).
  *    Activar la caja va con el candado del aparato (el de «Sacar aparato», `tomarCandadoDelAparato`) y después la caja.
  * 🔴 Sólo las cajas activadas, de esa sucursal y no retiradas reciben huellas o registran (el aparato GUARDADO en la sesión,
- *    nunca el encabezado `X-Device-Id`, que lo escribe el cliente), y sólo con una sesión de ESA sucursal. Guardar, repartir y
- *    activar lo vuelven a comprobar DENTRO de su transacción, con la fila de la caja tomada (Codex código r1 #1 y #2).
+ *    nunca el encabezado `X-Device-Id`, que lo escribe el cliente), sólo con una sesión de ESA sucursal, y sólo si la caja manda
+ *    el secreto que recibió al activarse (`X-Dactilar-Caja`; la base guarda su sha256 y se compara en tiempo constante). Guardar
+ *    y repartir lo vuelven a comprobar DENTRO de su transacción, con la sesión y la fila de la caja tomadas (Codex código r1 #1 y
+ *    #2, r2 #1); activar, con el candado del aparato.
+ * 🔴 El secreto de la caja nunca va a un log, a ActivityLog ni a la base: sólo sale en la respuesta de activar.
  */
+import crypto from 'crypto'
 import cuid from 'cuid'
 import { Prisma, TerminalStatus } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
@@ -78,7 +83,21 @@ async function reintentableComo503<T>(trabajo: () => Promise<T>): Promise<T> {
 
 const nombreCompleto = (s: { firstName: string; lastName: string }) => `${s.firstName} ${s.lastName}`.trim()
 
-async function leerCaja(venueId: string, sesionId: string | null, exigirActivada: boolean) {
+/** El secreto de la caja (`X-Dactilar-Caja`, revisión final #2): 32 bytes al azar; la base guarda sólo su sha256 (hex). */
+const hashDelSecreto = (secreto: string) => crypto.createHash('sha256').update(secreto, 'utf8').digest()
+
+/** ¿Es el secreto de esta caja? En tiempo constante: los dos lados son sha256 de 32 bytes. */
+function secretoDeLaCaja(hashGuardado: string | null, secreto: string | null): boolean {
+  if (!hashGuardado || !secreto) return false
+  const guardado = Buffer.from(hashGuardado, 'hex')
+  return guardado.length === 32 && crypto.timingSafeEqual(guardado, hashDelSecreto(secreto))
+}
+
+/**
+ * La caja de la sesión. `secreto: null` sólo al activar (todavía no tiene uno, o lo perdió y por eso reactiva): todo lo demás pide
+ * la caja activada y su secreto.
+ */
+async function leerCaja(venueId: string, sesionId: string | null, secreto: string | null, exigirActivada: boolean) {
   const sesion = sesionId
     ? await prisma.session.findUnique({
         where: { id: sesionId },
@@ -89,36 +108,79 @@ async function leerCaja(venueId: string, sesionId: string | null, exigirActivada
   // Una sesión de ESTA sucursal (Codex código r1 #3): la misma regla del relevo por PIN (`switchUserByPin`). Una sesión que entró
   // por PIN en otra sucursal no recibe ni registra huellas de ésta aunque su aparato sea una caja activada aquí.
   if (sesion.venueId !== venueId && !sesion.venuesConLlave.includes(venueId)) throw errorDeHuella('HUELLA_APARATO')
-  const terminal = await cajaDelAparato(prisma, venueId, sesion.deviceId, exigirActivada)
+  const terminal = await cajaDelAparato(prisma, venueId, sesion.deviceId, exigirActivada ? { secreto } : null)
   return { terminalId: terminal.id, activadaAt: terminal.dactilarActivadaAt, sesionStaffId: sesion.staffId, deviceId: sesion.deviceId }
 }
 
-/** La caja de ese aparato en esta sucursal: no retirada (y activada, si se pide). Si no, HUELLA_APARATO. */
-async function cajaDelAparato(db: Prisma.TransactionClient, venueId: string, deviceUid: string, exigirActivada: boolean) {
+/**
+ * La caja de ese aparato en esta sucursal: no retirada y, si se pide (`activada`), con el lector activado y su secreto. Si no,
+ * HUELLA_APARATO (sin decir cuál de las tres faltó).
+ */
+async function cajaDelAparato(
+  db: Prisma.TransactionClient,
+  venueId: string,
+  deviceUid: string,
+  activada: { secreto: string | null } | null,
+) {
   const terminal = await db.terminal.findUnique({
     where: { venueId_deviceUid: { venueId, deviceUid } },
-    select: { id: true, status: true, dactilarActivadaAt: true },
+    select: { id: true, status: true, dactilarActivadaAt: true, dactilarSecretoHash: true },
   })
-  if (!terminal || terminal.status === TerminalStatus.RETIRED || (exigirActivada && !terminal.dactilarActivadaAt)) {
+  if (
+    !terminal ||
+    terminal.status === TerminalStatus.RETIRED ||
+    (activada && (!terminal.dactilarActivadaAt || !secretoDeLaCaja(terminal.dactilarSecretoHash, activada.secreto)))
+  ) {
     throw errorDeHuella('HUELLA_APARATO')
   }
   return terminal
 }
 
 /**
- * La caja DENTRO de la transacción, con su fila tomada `FOR SHARE` (Codex código r1 #2): hasta el commit nadie la retira, la muda
- * ni le apaga el lector (el disparador de `Terminal` y «Sacar aparato» la escriben). Si alguien lo hizo mientras la petición
- * esperaba, aquí se ve: una caja mudada ya no está en esta sucursal y la lectura no la encuentra.
+ * La sesión y la caja DENTRO de la transacción, en el orden único (Codex código r1 #2, r2 #1): la fila de la sesión `FOR SHARE`
+ * (hasta el commit nadie la cierra: cambiar la contraseña, salir, «Sacar aparato») y luego la de la caja (nadie la retira, la
+ * muda, le apaga el lector ni la reactiva con otro secreto). Si alguien lo hizo mientras la petición esperaba, aquí se ve.
  */
-async function cajaBajoCandado(tx: Prisma.TransactionClient, venueId: string, deviceUid: string, exigirActivada: boolean) {
+async function cajaBajoCandado(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  sesionId: string,
+  deviceUid: string,
+  activada: { secreto: string | null } | null,
+) {
+  await tx.$queryRaw`SELECT "id" FROM "Session" WHERE "id" = ${sesionId} FOR SHARE`
+  const sesion = await tx.session.findUnique({ where: { id: sesionId }, select: { revokedAt: true } })
+  if (!sesion || sesion.revokedAt) throw errorDeHuella('HUELLA_APARATO')
   await tx.$queryRaw`SELECT "id" FROM "Terminal" WHERE "venueId" = ${venueId} AND "deviceUid" = ${deviceUid} FOR SHARE`
-  return cajaDelAparato(tx, venueId, deviceUid, exigirActivada)
+  return cajaDelAparato(tx, venueId, deviceUid, activada)
 }
 
-/** La caja de esta sucursal donde corre la sesión: no retirada y con el lector activado. Si no, HUELLA_APARATO. */
-export async function cajaDeLaSucursal(p: { venueId: string; sesionId: string | null }): Promise<{ terminalId: string }> {
-  const { terminalId } = await leerCaja(p.venueId, p.sesionId, true)
+/** La caja de esta sucursal donde corre la sesión: no retirada, con el lector activado y su secreto. Si no, HUELLA_APARATO. */
+export async function cajaDeLaSucursal(p: {
+  venueId: string
+  sesionId: string | null
+  secreto: string | null
+}): Promise<{ terminalId: string }> {
+  const { terminalId } = await leerCaja(p.venueId, p.sesionId, p.secreto, true)
   return { terminalId }
+}
+
+/**
+ * ¿Quien autoriza (su ficha, de esta sucursal y activa) puede registrar huellas? Con `teams:update` EFECTIVO, el mismo cálculo de
+ * `checkPermission` (también la dueña de la organización con una fila menor aquí). Sin ficha (`null`: la dueña de la organización
+ * por su propia sesión), se revisa a la persona de la sesión.
+ */
+async function puedeAutorizar(venueId: string, autorizoStaffVenueId: string | null, sesionStaffId: string) {
+  let staffId = sesionStaffId
+  if (autorizoStaffVenueId) {
+    const autorizo = await prisma.staffVenue.findUnique({
+      where: { id: autorizoStaffVenueId },
+      select: { staffId: true, venueId: true, active: true, staff: { select: { active: true } } },
+    })
+    if (!autorizo || autorizo.venueId !== venueId || !autorizo.active || !autorizo.staff.active) return false
+    staffId = autorizo.staffId
+  }
+  return staffHasPermissionInVenue({ staffId, venueId, permission: 'teams:update' })
 }
 
 /** Quién autoriza: el gerente de la autorización por PIN, o quien tiene la sesión (su ficha activa en esta sucursal). */
@@ -153,7 +215,10 @@ export async function hayAutorizacionViva(p: { venueId: string; tokens: string[]
 }
 
 /**
- * Activa el lector en la caja de la sesión. Idempotente: la segunda vez contesta la fecha de la primera.
+ * Activa el lector en la caja de la sesión y le da su secreto (revisión final #2): 32 bytes al azar que la caja guarda y manda en
+ * `X-Dactilar-Caja`; la base guarda sólo su sha256. Sale UNA vez, en esta respuesta. Activar otra vez (la respuesta se perdió, la
+ * caja perdió su secreto) contesta la fecha de la primera activación con OTRO secreto: el anterior deja de servir.
+ * 🔴 Quien autorizó (o la persona de la sesión) necesita `teams:update` efectivo (Codex código r2 #4), como al guardar un alta.
  * 🔴 Con el candado del aparato (el mismo de «Sacar aparato», Codex código r1 #1) y, ya con él, la sesión se vuelve a leer: si
  * «Sacar aparato» la cerró mientras esta petición esperaba, no se activa (escribir con la lectura de antes deshacía el «Sacar»).
  */
@@ -161,36 +226,36 @@ export async function activarCaja(p: {
   venueId: string
   sesionId: string | null
   autorizoStaffVenueId: string | null
-}): Promise<{ activadaAt: string }> {
-  const leida = await leerCaja(p.venueId, p.sesionId, false)
-  if (leida.activadaAt) return { activadaAt: leida.activadaAt.toISOString() }
+}): Promise<{ activadaAt: string; secreto: string }> {
+  const leida = await leerCaja(p.venueId, p.sesionId, null, false)
+  if (!(await puedeAutorizar(p.venueId, p.autorizoStaffVenueId, leida.sesionStaffId))) throw errorDeHuella('HUELLA_AUTORIZO')
+  const secreto = crypto.randomBytes(32).toString('base64url')
+  const dactilarSecretoHash = hashDelSecreto(secreto).toString('hex')
   // Si la espera del candado vence la transacción (P2028), nada quedó escrito: 503 HUELLA_REINTENTA, como al guardar.
   const r = await reintentableComo503(() =>
     prisma.$transaction(async tx => {
       await tomarCandadoDelAparato(tx, leida.deviceId)
-      const sesion = await tx.session.findUnique({ where: { id: p.sesionId! }, select: { revokedAt: true } })
-      if (!sesion || sesion.revokedAt) throw errorDeHuella('HUELLA_APARATO')
-      const terminal = await cajaBajoCandado(tx, p.venueId, leida.deviceId, false)
-      if (terminal.dactilarActivadaAt) return { activadaAt: terminal.dactilarActivadaAt, terminalId: terminal.id, escribio: false }
-      const activadaAt = new Date()
+      const terminal = await cajaBajoCandado(tx, p.venueId, p.sesionId!, leida.deviceId, null)
+      const otraVez = !!terminal.dactilarActivadaAt
+      const activadaAt = terminal.dactilarActivadaAt ?? new Date()
       await tx.terminal.update({
         where: { id: terminal.id, venueId: p.venueId },
-        data: { dactilarActivadaAt: activadaAt, dactilarActivadaPorStaffVenueId: p.autorizoStaffVenueId },
+        data: otraVez
+          ? { dactilarSecretoHash }
+          : { dactilarActivadaAt: activadaAt, dactilarActivadaPorStaffVenueId: p.autorizoStaffVenueId, dactilarSecretoHash },
       })
-      return { activadaAt, terminalId: terminal.id, escribio: true }
+      return { activadaAt, terminalId: terminal.id, otraVez }
     }),
   )
-  if (r.escribio) {
-    void logAction({
-      action: 'DACTILAR_CAJA_ACTIVADA',
-      entity: 'Terminal',
-      entityId: r.terminalId,
-      staffId: leida.sesionStaffId,
-      venueId: p.venueId,
-      data: { autorizoStaffVenueId: p.autorizoStaffVenueId },
-    })
-  }
-  return { activadaAt: r.activadaAt.toISOString() }
+  void logAction({
+    action: 'DACTILAR_CAJA_ACTIVADA',
+    entity: 'Terminal',
+    entityId: r.terminalId,
+    staffId: leida.sesionStaffId,
+    venueId: p.venueId,
+    data: { autorizoStaffVenueId: p.autorizoStaffVenueId, otraVez: r.otraVez }, // nunca el secreto
+  })
+  return { activadaAt: r.activadaAt.toISOString(), secreto }
 }
 
 /** La persona a registrar: de esta sucursal, activa y con su persona activa. Si no, 404. */
@@ -209,39 +274,47 @@ async function personaDeLaSucursal(venueId: string, staffVenueId: string) {
  * el suyo. 🔴 El PIN se compara UNA vez (Codex código r1 #6): `empezarAlta` corre ya con la autorización gastada y no lo repite.
  * 🔴 El aviso (Codex código r1 #4): la caja manda el sha256 del texto que mostró (`GET …/permiso`); si el texto vigente ya es otro
  * (el dueño publicó el aviso de privacidad o corrigió la dirección mientras la persona leía), HUELLA_PERMISO_CAMBIO y la caja lo
- * vuelve a mostrar. Así la constancia guarda el texto que la persona vio, no uno armado después.
+ * vuelve a mostrar. Así la constancia guarda el texto que la persona vio, no uno armado después: devuelve ese texto para que la
+ * ruta lo pase a `empezarAlta` (revisión final #3).
  */
 export async function revisarPersonaDelAlta(p: {
   venueId: string
   sesionId: string | null
+  secreto: string | null
   staffVenueId: string
   pinDeLaPersona: string
   consentimientoVersion: string
   consentimientoSha256: string
 }) {
   const { terminalId } = await cajaDeLaSucursal(p)
-  const { sha256 } = await textoDelPermiso(p.venueId, p.consentimientoVersion)
+  const { texto, sha256 } = await textoDelPermiso(p.venueId, p.consentimientoVersion)
   if (sha256 !== p.consentimientoSha256) throw errorDeHuella('HUELLA_PERMISO_CAMBIO')
   const persona = await personaDeLaSucursal(p.venueId, p.staffVenueId)
   if (!persona.pin) throw errorDeHuella('HUELLA_SIN_PIN')
   if (persona.pin !== p.pinDeLaPersona) throw errorDeHuella('HUELLA_PIN_DE_LA_PERSONA', persona.staff.firstName)
-  return { terminalId, persona }
+  return { terminalId, persona, texto }
 }
 
 /**
  * Empezar el alta, ya con la autorización gastada (`checkPermission('teams:update')`) y la persona, su PIN y el aviso revisados
  * (`revisarPersonaDelAlta`): sella la llave de 3 min con la persona, quién autorizó, la caja y su activación, el texto aceptado
- * (el sha256 que mandó la caja) y el número de cambio de su huella en este momento. No escribe nada.
+ * (el que la revisión comparó contra el sha256 de la caja, y ese sha256) y el número de cambio de su huella en este momento. No
+ * escribe nada. Un texto que no es el de ese sha256 ⇒ HUELLA_PERMISO_CAMBIO: la constancia nunca junta un texto con otro hash.
  */
 export async function empezarAlta(p: {
   venueId: string
   sesionId: string | null
+  secreto: string | null
   autorizoStaffVenueId: string | null
   staffVenueId: string
   consentimientoVersion: string
   consentimientoSha256: string
+  consentimientoTexto: string
 }): Promise<{ llave: string; revision: string; venceAt: string; version: number }> {
-  const caja = await leerCaja(p.venueId, p.sesionId, true)
+  const caja = await leerCaja(p.venueId, p.sesionId, p.secreto, true)
+  if (crypto.createHash('sha256').update(p.consentimientoTexto, 'utf8').digest('hex') !== p.consentimientoSha256) {
+    throw errorDeHuella('HUELLA_PERMISO_CAMBIO')
+  }
   await personaDeLaSucursal(p.venueId, p.staffVenueId)
   if (p.autorizoStaffVenueId === p.staffVenueId) throw errorDeHuella('HUELLA_TU_MISMO')
   if (!p.autorizoStaffVenueId) throw errorDeHuella('HUELLA_AUTORIZO')
@@ -261,6 +334,7 @@ export async function empezarAlta(p: {
     autorizoStaffVenueId: p.autorizoStaffVenueId,
     consentimientoVersion: p.consentimientoVersion,
     consentimientoSha256: p.consentimientoSha256,
+    consentimientoTexto: p.consentimientoTexto,
     venceAt,
   })
   return { llave, revision, venceAt: new Date(venceAt).toISOString(), version: sucursal?.version ?? 0 }
@@ -274,6 +348,7 @@ export async function empezarAlta(p: {
 export async function guardarAlta(p: {
   venueId: string
   sesionId: string | null
+  secreto: string | null
   llave: string
   formato: string
   plantillas: string[]
@@ -281,7 +356,7 @@ export async function guardarAlta(p: {
 }): Promise<{ staffVenueId: string; staffId: string; revision: string; cambio: number; version: number; yaEstaba: boolean }> {
   const llave = abrirLlave(p.llave, Date.now())
   if (!llave || llave.venueId !== p.venueId) throw errorDeHuella('HUELLA_LLAVE')
-  const caja = await leerCaja(p.venueId, p.sesionId, true)
+  const caja = await leerCaja(p.venueId, p.sesionId, p.secreto, true)
   if (caja.terminalId !== llave.terminalId) throw errorDeHuella('HUELLA_LLAVE')
   if (p.formato !== FORMATO_DACTILAR) throw errorDeHuella('HUELLA_FORMATO')
   const tomas = p.plantillas.map(b => Buffer.from(b, 'base64'))
@@ -304,11 +379,11 @@ export async function guardarAlta(p: {
 
   const r = await reintentableComo503(() =>
     prisma.$transaction(async tx => {
-      // El orden único (ver arriba): la sucursal, la caja, la persona, su ficha, su huella y la versión de la sucursal.
+      // El orden único (ver arriba): la sucursal, la sesión, la caja, la persona, su ficha, su huella y la versión de la sucursal.
       await tx.$queryRaw`SELECT 1 FROM "Venue" WHERE "id" = ${p.venueId} FOR KEY SHARE`
-      // La caja otra vez, con su fila tomada: retirada, mudada o con el lector apagado mientras esto esperaba ⇒ HUELLA_APARATO;
-      // otra caja, o la misma reactivada después de empezar (otra `dactilarActivadaAt`) ⇒ la llave ya no vale.
-      const terminal = await cajaBajoCandado(tx, p.venueId, caja.deviceId, true)
+      // La sesión y la caja otra vez, con sus filas tomadas: sesión cerrada, caja retirada, mudada, con el lector apagado o con
+      // otro secreto mientras esto esperaba ⇒ HUELLA_APARATO; otra caja, o la misma con otra activación ⇒ la llave ya no vale.
+      const terminal = await cajaBajoCandado(tx, p.venueId, p.sesionId!, caja.deviceId, { secreto: p.secreto })
       if (terminal.id !== llave.terminalId || terminal.dactilarActivadaAt!.getTime() !== llave.cajaActivadaAt) {
         throw errorDeHuella('HUELLA_LLAVE')
       }
@@ -355,6 +430,7 @@ export async function guardarAlta(p: {
         registradaPorNombre: autorizo ? nombreCompleto(autorizo.staff) : null,
         consentimientoVersion: llave.consentimientoVersion,
         consentimientoSha256: llave.consentimientoSha256,
+        consentimientoTexto: llave.consentimientoTexto,
         aceptadaConPinAt: new Date(llave.venceAt - VIGENCIA_DE_LA_LLAVE_MS),
         registradaEnTerminalId: llave.terminalId,
         quitadaAt: null,
@@ -414,30 +490,46 @@ export type HuellaDeLaSucursal = {
 type ListaParaLaCaja = { version: number; sinCambios: true } | { version: number; total: number; huellas: HuellaDeLaSucursal[] }
 
 /** La lista de la sucursal para la caja. Con la versión que ya tiene, «sin cambios» (unos bytes, sin descifrar nada). */
-export async function huellasParaLaCaja(p: { venueId: string; sesionId: string | null; version?: number }): Promise<ListaParaLaCaja> {
-  const { deviceId } = await leerCaja(p.venueId, p.sesionId, true)
+export async function huellasParaLaCaja(p: {
+  venueId: string
+  sesionId: string | null
+  secreto: string | null
+  version?: number
+}): Promise<ListaParaLaCaja> {
+  const { deviceId } = await leerCaja(p.venueId, p.sesionId, p.secreto, true)
   // Versión y lista de la MISMA foto: una caja nunca guarda una versión con una lista de otra. En REPEATABLE READ, tomar la fila
-  // de la caja mientras otra transacción la cambia (la retira, la muda, le apaga el lector, o sólo su latido) termina en 40001 al
-  // soltarse: se repite, y la vuelta siguiente ya ve la caja como quedó. Tope de 3 vueltas: un 40001 en las tres sale como error.
-  for (let vuelta = 1; ; vuelta++) {
-    try {
-      return await repartir(p, deviceId)
-    } catch (e) {
-      if (vuelta >= 3 || !isSerializationFailure(e)) throw e
+  // de la sesión o de la caja mientras otra transacción la cambia (cierra la sesión; retira, muda o reactiva la caja, le apaga el
+  // lector, o sólo su latido) termina en 40001 al soltarse: se repite, y la vuelta siguiente ya la ve como quedó. Tope de 3
+  // vueltas; un 40001 en las tres, un bloqueo cruzado o la transacción vencida ⇒ 503 HUELLA_REINTENTA (revisión final, menor 2).
+  return reintentableComo503(async () => {
+    for (let vuelta = 1; ; vuelta++) {
+      try {
+        return await repartir({ ...p, sesionId: p.sesionId! }, deviceId)
+      } catch (e) {
+        if (vuelta >= 3 || !isSerializationFailure(e)) throw e
+      }
     }
-  }
+  })
 }
 
-function repartir(p: { venueId: string; version?: number }, deviceId: string): Promise<ListaParaLaCaja> {
+function repartir(
+  p: { venueId: string; sesionId: string; secreto: string | null; version?: number },
+  deviceId: string,
+): Promise<ListaParaLaCaja> {
   return prisma.$transaction(
     async tx => {
-      // La caja otra vez, con su fila tomada (Codex código r1 #2): retirada o mudada mientras esto esperaba ⇒ no recibe la lista.
-      await cajaBajoCandado(tx, p.venueId, deviceId, true)
+      // El orden único: la sucursal, y la sesión y la caja otra vez, con sus filas tomadas (Codex código r1 #2, r2 #1): sesión
+      // cerrada, o caja retirada, mudada o reactivada mientras esto esperaba ⇒ no recibe la lista.
+      await tx.$queryRaw`SELECT 1 FROM "Venue" WHERE "id" = ${p.venueId} FOR KEY SHARE`
+      await cajaBajoCandado(tx, p.venueId, p.sesionId, deviceId, { secreto: p.secreto })
       const version = (await tx.dactilarDeLaSucursal.findUnique({ where: { venueId: p.venueId }, select: { version: true } }))?.version ?? 0
       if (p.version === version) return { version, sinCambios: true as const }
+      // Sólo las que tienen plantilla (revisión final, menor 1): una vigente sin plantilla no debería existir, y si existe no se
+      // pide ni se cuenta.
       const where: Prisma.PlantillaDactilarWhereInput = {
         venueId: p.venueId,
         quitadaAt: null,
+        plantillasCifradas: { not: null },
         staffVenue: { active: true, staff: { active: true } },
       }
       const filas = await tx.plantillaDactilar.findMany({
@@ -453,13 +545,23 @@ function repartir(p: { venueId: string; version?: number }, deviceId: string): P
           staffVenue: { select: { role: true, staff: { select: { firstName: true, lastName: true } } } },
         },
       })
-      const total = await tx.plantillaDactilar.count({ where })
+      const contadas = await tx.plantillaDactilar.count({ where })
       // El tope del alta lo hace imposible; si pasa, se ve en el log y la caja recibe las primeras 500 con el total real.
-      if (filas.length > TOPE_POR_SUCURSAL) logger.error('🚨 [DACTILAR] Más huellas vigentes que el tope en una sucursal', { total })
+      if (filas.length > TOPE_POR_SUCURSAL)
+        logger.error('🚨 [DACTILAR] Más huellas vigentes que el tope en una sucursal', { total: contadas })
+      // Una plantilla que no se descifra (dañada, otra llave) se salta: si tronara, ninguna caja volvería a bajar la lista. Se ve
+      // en el log, sólo con ids, y el total baja en uno: la caja sigue viendo `total == huellas.length`.
+      let saltadas = 0
       const huellas = filas.slice(0, TOPE_POR_SUCURSAL).flatMap(f => {
-        if (!f.plantillasCifradas) {
-          // Vigente sin plantilla no debería existir (quitar y la baja borran las dos cosas juntas): se ve en el log, sin contenido.
-          logger.error('🚨 [DACTILAR] Huella vigente sin plantilla: no se reparte', { venueId: p.venueId, staffVenueId: f.staffVenueId })
+        let plantillas: string[]
+        try {
+          plantillas = JSON.parse(cifrador.decrypt(Buffer.from(f.plantillasCifradas!))) as string[]
+        } catch {
+          saltadas++
+          logger.error('🚨 [DACTILAR] Una plantilla no se pudo descifrar: no se reparte', {
+            venueId: p.venueId,
+            staffVenueId: f.staffVenueId,
+          })
           return []
         }
         return [
@@ -470,18 +572,24 @@ function repartir(p: { venueId: string; version?: number }, deviceId: string): P
             rol: f.staffVenue.role,
             revision: f.revision,
             formato: f.formato ?? FORMATO_DACTILAR,
-            plantillas: JSON.parse(cifrador.decrypt(Buffer.from(f.plantillasCifradas))) as string[],
+            plantillas,
           },
         ]
       })
-      return { version, total, huellas }
+      return { version, total: contadas - saltadas, huellas }
     },
     { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
   )
 }
 
 /** Las personas activas de la sucursal para elegir a quién registrar: 50 por página, búsqueda por nombre en el SERVIDOR, sin PIN. */
-export async function personasParaRegistrar(p: { venueId: string; sesionId: string | null; buscar?: string; pagina?: number }): Promise<{
+export async function personasParaRegistrar(p: {
+  venueId: string
+  sesionId: string | null
+  secreto: string | null
+  buscar?: string
+  pagina?: number
+}): Promise<{
   personas: Array<{ staffVenueId: string; nombre: string; rol: string; tieneHuella: boolean; revision: string | null }>
   total: number
   pagina: number
@@ -542,6 +650,8 @@ export async function quitarPlantillaDactilar(p: {
   staffVenueId: string
   revision: string
   quitadaPorStaffVenueId: string | null
+  /** Quien está en el panel: la bitácora lo nombra si no tiene ficha en la sucursal (dueña de la organización; menor 3). */
+  actorStaffId?: string | null
   por: 'pos' | 'dashboard' | 'mcp'
 }): Promise<{ quitada: true } | { quitada: false; motivo: 'ya-no-estaba' | 'cambio' }> {
   const quien = p.quitadaPorStaffVenueId
@@ -579,7 +689,7 @@ export async function quitarPlantillaDactilar(p: {
     action: 'DACTILAR_QUITADA',
     entity: 'PlantillaDactilar',
     entityId: r.plantillaId,
-    staffId: quien?.staffId ?? null,
+    staffId: quien?.staffId ?? p.actorStaffId ?? null,
     venueId: p.venueId,
     data: { staffVenueId: p.staffVenueId, revision: p.revision, por: p.por },
   })
@@ -587,7 +697,13 @@ export async function quitarPlantillaDactilar(p: {
 }
 
 /** El texto del permiso para mostrarlo en la caja, de una persona de la sucursal (sin su PIN), con su sha256. */
-export async function permisoParaLaCaja(p: { venueId: string; sesionId: string | null; staffVenueId: string; version: string }) {
+export async function permisoParaLaCaja(p: {
+  venueId: string
+  sesionId: string | null
+  secreto: string | null
+  staffVenueId: string
+  version: string
+}) {
   await cajaDeLaSucursal(p)
   const persona = await prisma.staffVenue.findFirst({
     where: { id: p.staffVenueId, venueId: p.venueId, active: true, staff: { active: true } },

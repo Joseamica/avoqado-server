@@ -35,8 +35,13 @@ describe('revokeSessionsForDevice', () => {
 
     expect(mockPrisma.terminal.updateMany).toHaveBeenCalledWith({
       where: { venueId: 'v1', deviceUid: 'tablet-caja', dactilarActivadaAt: { not: null } },
-      data: { dactilarActivadaAt: null, dactilarActivadaPorStaffVenueId: null },
+      // También el hash del secreto de la caja (revisión final #2): el secreto viejo ya no sirve.
+      data: { dactilarActivadaAt: null, dactilarActivadaPorStaffVenueId: null, dactilarSecretoHash: null },
     })
+    // El cierre escribe la sesión ANTES que la caja (el orden único: … → Session → Terminal → …; Codex código r2 #1).
+    expect(mockPrisma.session.updateManyAndReturn.mock.invocationCallOrder[0]).toBeLessThan(
+      mockPrisma.terminal.updateMany.mock.invocationCallOrder[0],
+    )
     // Dentro de la transacción, con el candado del aparato ya tomado.
     expect(mockPrisma.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(mockPrisma.terminal.updateMany.mock.invocationCallOrder[0])
   })

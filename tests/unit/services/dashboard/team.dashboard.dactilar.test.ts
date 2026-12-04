@@ -7,6 +7,7 @@ import { prismaMock } from '@tests/__helpers__/setup'
 import router from '@/routes/dashboard.routes'
 import { getTeamMember } from '@/services/dashboard/team.dashboard.service'
 import { quitarDactilar } from '@/controllers/dashboard/team.dashboard.controller'
+import { logAction } from '@/services/dashboard/activity-log.service'
 
 const VENUE = 'cvenue000000000000000000a'
 const ANA = 'csvana0000000000000000000'
@@ -183,6 +184,10 @@ describe('quitar la huella desde el panel', () => {
     expect(prismaMock.plantillaDactilar.update.mock.calls[0][0]).toMatchObject({
       data: { quitadaPor: 'dashboard', quitadaPorStaffVenueId: null },
     })
+    // 🔴 La bitácora nombra a quien está en el panel aunque no tenga ficha aquí (revisión final, menor 3): nunca staffId null.
+    expect(logAction).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'DACTILAR_QUITADA', staffId: 'cstgerente00000000000000000', venueId: VENUE }),
+    )
   })
 
   it('🔴 sin sesión (sin userId) no busca ninguna ficha ni quita: 401', async () => {

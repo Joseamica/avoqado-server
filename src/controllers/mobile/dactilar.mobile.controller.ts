@@ -1,6 +1,7 @@
 /**
  * Huella en lugar del PIN (hz:45c542ef:D1): las rutas de la caja (POS de WINDOWS en fase 1). Delgado: lee la petición y llama al
- * servicio (`plantillaDactilar.service.ts`). La sesión es `authContext.sid`; la caja sale del aparato GUARDADO en esa sesión.
+ * servicio (`plantillaDactilar.service.ts`). La sesión es `authContext.sid`; la caja sale del aparato GUARDADO en esa sesión, y
+ * prueba que es ella con el secreto que recibió al activarse (`X-Dactilar-Caja`, revisión final #2). Ese encabezado nunca se loguea.
  */
 import { NextFunction, Request, Response } from 'express'
 import { checkPermission } from '../../middlewares/checkPermission.middleware'
@@ -9,6 +10,11 @@ import { VERSION_VIGENTE_DEL_PERMISO } from '../../services/mobile/dactilar/text
 
 const ctx = (req: Request) => (req as any).authContext ?? {}
 const sesionId = (req: Request): string | null => ctx(req).sid ?? null
+/** El secreto de la caja (`X-Dactilar-Caja`); dos copias del encabezado llegan juntas y no coinciden con nada. */
+const secreto = (req: Request): string | null => {
+  const valor = req.headers['x-dactilar-caja']
+  return typeof valor === 'string' && valor ? valor : null
+}
 /** El gerente de la autorización por PIN (ya gastada por `checkPermission`) o, sin ella, la ficha de quien tiene la sesión. */
 const autoriza = (req: Request) =>
   servicio.quienAutoriza({
@@ -45,21 +51,24 @@ export async function revisarPersonaDelAlta(req: Request, res: Response, next: N
       })
       if (!tienePermiso) return // `checkPermission` ya contestó (403, o 500 si no pudo revisar)
     }
-    await servicio.revisarPersonaDelAlta({
+    const { texto } = await servicio.revisarPersonaDelAlta({
       venueId: req.params.venueId,
       sesionId: sesionId(req),
+      secreto: secreto(req),
       staffVenueId: req.body.staffVenueId,
       pinDeLaPersona: req.body.pinDeLaPersona,
       consentimientoVersion: req.body.consentimientoVersion,
       consentimientoSha256: req.body.consentimientoSha256,
     })
+    // El texto que se comparó contra el sha256 de la caja: `empezarAlta` lo sella en la llave y la constancia lo guarda.
+    res.locals.textoDelPermiso = texto
     next()
   } catch (error) {
     next(error)
   }
 }
 
-/** @route POST /api/v1/mobile/venues/:venueId/dactilar/caja */
+/** @route POST /api/v1/mobile/venues/:venueId/dactilar/caja — `{ activadaAt, secreto }`: el secreto sale sólo aquí. */
 export async function activarCaja(req: Request, res: Response, next: NextFunction) {
   try {
     res
@@ -77,10 +86,12 @@ export async function empezarAlta(req: Request, res: Response, next: NextFunctio
     const r = await servicio.empezarAlta({
       venueId: req.params.venueId,
       sesionId: sesionId(req),
+      secreto: secreto(req),
       autorizoStaffVenueId: await autoriza(req),
       staffVenueId,
       consentimientoVersion,
       consentimientoSha256,
+      consentimientoTexto: res.locals.textoDelPermiso,
     })
     res.status(201).json(r)
   } catch (error) {
@@ -95,6 +106,7 @@ export async function guardarAlta(req: Request, res: Response, next: NextFunctio
     const r = await servicio.guardarAlta({
       venueId: req.params.venueId,
       sesionId: sesionId(req),
+      secreto: secreto(req),
       llave,
       formato,
       plantillas,
@@ -110,7 +122,9 @@ export async function guardarAlta(req: Request, res: Response, next: NextFunctio
 export async function huellas(req: Request, res: Response, next: NextFunction) {
   try {
     const version = (req.query as { version?: number }).version
-    res.status(200).json(await servicio.huellasParaLaCaja({ venueId: req.params.venueId, sesionId: sesionId(req), version }))
+    res
+      .status(200)
+      .json(await servicio.huellasParaLaCaja({ venueId: req.params.venueId, sesionId: sesionId(req), secreto: secreto(req), version }))
   } catch (error) {
     next(error)
   }
@@ -120,7 +134,14 @@ export async function huellas(req: Request, res: Response, next: NextFunction) {
 export async function personas(req: Request, res: Response, next: NextFunction) {
   try {
     const { buscar, pagina } = req.query as { buscar?: string; pagina?: number }
-    res.status(200).json(await servicio.personasParaRegistrar({ venueId: req.params.venueId, sesionId: sesionId(req), buscar, pagina }))
+    const r = await servicio.personasParaRegistrar({
+      venueId: req.params.venueId,
+      sesionId: sesionId(req),
+      secreto: secreto(req),
+      buscar,
+      pagina,
+    })
+    res.status(200).json(r)
   } catch (error) {
     next(error)
   }
@@ -134,6 +155,7 @@ export async function permiso(req: Request, res: Response, next: NextFunction) {
       await servicio.permisoParaLaCaja({
         venueId: req.params.venueId,
         sesionId: sesionId(req),
+        secreto: secreto(req),
         staffVenueId,
         version: VERSION_VIGENTE_DEL_PERMISO,
       }),
@@ -147,7 +169,7 @@ export async function permiso(req: Request, res: Response, next: NextFunction) {
 export async function quitar(req: Request, res: Response, next: NextFunction) {
   try {
     const { venueId, staffVenueId } = req.params
-    await servicio.cajaDeLaSucursal({ venueId, sesionId: sesionId(req) })
+    await servicio.cajaDeLaSucursal({ venueId, sesionId: sesionId(req), secreto: secreto(req) })
     const r = await servicio.quitarPlantillaDactilar({
       venueId,
       staffVenueId,

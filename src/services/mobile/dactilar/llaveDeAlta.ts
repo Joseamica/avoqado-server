@@ -21,6 +21,8 @@ export type LlaveDeAlta = {
   consentimientoVersion: string
   /** sha256 del texto del permiso, ya lleno, que la persona vio en la caja y aceptó con su PIN (el que mandó la caja). */
   consentimientoSha256: string
+  /** Ese texto (el de `consentimientoSha256`): la constancia lo guarda completo (revisión final #3). */
+  consentimientoTexto: string
   venceAt: number
 }
 

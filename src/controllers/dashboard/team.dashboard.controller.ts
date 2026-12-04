@@ -191,6 +191,8 @@ export async function quitarDactilar(req: Request, res: Response, next: NextFunc
       revision: (req.query as { revision: string }).revision,
       // Quien está en el panel, en ESTA sucursal (null si sólo es dueña por la organización y no tiene ficha aquí).
       quitadaPorStaffVenueId: await quienAutoriza({ venueId, staffId }),
+      // …y la bitácora la nombra igual aunque no tenga ficha aquí (nunca `staffId: null` con el actor conocido).
+      actorStaffId: staffId,
       por: 'dashboard',
     })
     res.status(200).json(r)

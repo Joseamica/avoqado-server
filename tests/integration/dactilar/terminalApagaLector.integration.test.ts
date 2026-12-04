@@ -2,6 +2,8 @@
  * Huella en lugar del PIN (hz:45c542ef:D1, Codex plan-c-r3 #8): el lector de huellas de una caja se apaga en la BASE cuando la caja
  * se muda de sucursal o su estado pasa a «Retirado» o a «Activa» desde otro (migración `…_terminal_apaga_lector`). Vale para todo
  * escritor: aquí el panel del negocio (`updateTpv`) y un UPDATE directo como los del SUPERADMIN y la migración de terminales.
+ * También borra el hash del secreto de la caja (revisión final #2, migración `…_dactilar_secreto_y_texto`): el secreto viejo ya no
+ * sirve y hay que activar otra vez.
  */
 import '../../__helpers__/integration-setup'
 import prisma from '@/utils/prismaClient'
@@ -27,13 +29,17 @@ async function cajaActivada(status: 'ACTIVE' | 'RETIRED' | 'MAINTENANCE' | 'INAC
   await prisma.terminal.update({ where: { id: terminalId }, data: { venueId: v, status } })
   await prisma.terminal.update({
     where: { id: terminalId },
-    data: { dactilarActivadaAt: new Date(), dactilarActivadaPorStaffVenueId: 'cgerente00000000000000000' },
+    data: {
+      dactilarActivadaAt: new Date(),
+      dactilarActivadaPorStaffVenueId: 'cgerente00000000000000000',
+      dactilarSecretoHash: 'a'.repeat(64),
+    },
   })
 }
 const lector = async () =>
   prisma.terminal.findUniqueOrThrow({
     where: { id: terminalId },
-    select: { dactilarActivadaAt: true, dactilarActivadaPorStaffVenueId: true },
+    select: { dactilarActivadaAt: true, dactilarActivadaPorStaffVenueId: true, dactilarSecretoHash: true },
   })
 
 beforeAll(async () => {
@@ -61,22 +67,22 @@ afterAll(async () => {
 it('mudar la caja a otra sucursal apaga el lector', async () => {
   await cajaActivada('ACTIVE')
   await prisma.terminal.update({ where: { id: terminalId }, data: { venueId: otraId } })
-  expect(await lector()).toEqual({ dactilarActivadaAt: null, dactilarActivadaPorStaffVenueId: null })
+  expect(await lector()).toEqual({ dactilarActivadaAt: null, dactilarActivadaPorStaffVenueId: null, dactilarSecretoHash: null })
 })
 
 it('el panel del negocio: pasar a «Retirado» lo apaga, y volver a «Activa» también', async () => {
   await cajaActivada('ACTIVE')
   await updateTpv(venueId!, terminalId, { status: 'RETIRED' as any }, { staffId: 'x', role: 'OWNER' })
-  expect((await lector()).dactilarActivadaAt).toBeNull()
+  expect(await lector()).toMatchObject({ dactilarActivadaAt: null, dactilarSecretoHash: null })
 
   // Una caja retirada que alguien dejó con la activación vieja (un escritor que no sabe del lector) no la recupera al volver.
   await cajaActivada('RETIRED')
   await updateTpv(venueId!, terminalId, { status: 'ACTIVE' as any }, { staffId: 'x', role: 'OWNER' })
-  expect(await lector()).toEqual({ dactilarActivadaAt: null, dactilarActivadaPorStaffVenueId: null })
+  expect(await lector()).toEqual({ dactilarActivadaAt: null, dactilarActivadaPorStaffVenueId: null, dactilarSecretoHash: null })
 
   await cajaActivada('MAINTENANCE')
   await prisma.terminal.update({ where: { id: terminalId }, data: { status: 'ACTIVE' } })
-  expect((await lector()).dactilarActivadaAt).toBeNull()
+  expect(await lector()).toMatchObject({ dactilarActivadaAt: null, dactilarSecretoHash: null })
 })
 
 it('lo que no muda la caja ni la pasa a «Retirado» o «Activa» deja el lector como estaba', async () => {
@@ -86,5 +92,9 @@ it('lo que no muda la caja ni la pasa a «Retirado» o «Activa» deja el lector
   await prisma.terminal.update({ where: { id: terminalId }, data: { venueId } })
   // Un estado que no es «Retirado» ni «Activa».
   await prisma.terminal.update({ where: { id: terminalId }, data: { status: 'MAINTENANCE' } })
-  expect(await lector()).toEqual({ dactilarActivadaAt: expect.any(Date), dactilarActivadaPorStaffVenueId: 'cgerente00000000000000000' })
+  expect(await lector()).toEqual({
+    dactilarActivadaAt: expect.any(Date),
+    dactilarActivadaPorStaffVenueId: 'cgerente00000000000000000',
+    dactilarSecretoHash: 'a'.repeat(64),
+  })
 })

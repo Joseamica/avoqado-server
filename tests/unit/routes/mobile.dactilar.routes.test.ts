@@ -23,6 +23,7 @@ jest.mock('@/services/mobile/dactilar/plantillaDactilar.service', () => ({
   quitarPlantillaDactilar: (...a: unknown[]) => mockQuitar(...a),
 }))
 
+import crypto from 'crypto'
 import { StaffRole } from '@prisma/client'
 import { prismaMock } from '@tests/__helpers__/setup'
 import mobileRouter from '@/routes/mobile.routes'
@@ -33,6 +34,9 @@ const VENUE = 'cvenue000000000000000000a'
 const ANA = 'csvana0000000000000000000'
 const GERENTE = 'csvgerente000000000000000'
 const CAJERA = 'csvcajera0000000000000000'
+/** El secreto de la caja (`X-Dactilar-Caja`, revisión final #2); la base guarda sólo su sha256. */
+const SECRETO = 'secreto-de-la-caja-1-aaaaaaaaaaaaaaaaaaaaaaa'
+const hashDe = (secreto: string) => crypto.createHash('sha256').update(secreto, 'utf8').digest('hex')
 
 type Metodo = 'post' | 'get' | 'delete'
 const RUTAS: Array<[string, Metodo]> = [
@@ -53,19 +57,27 @@ const cadena = (ruta: string, metodo: Metodo) => {
 const limitadores = new Set<unknown>(pinAltaDactilarRateLimiter)
 
 /** Corre la cadena después del JWT (el limitador se prueba aparte, en su propio archivo), controlador incluido. */
-async function correr(ruta: string, metodo: Metodo, opciones: { body?: object; query?: object; params?: object; token?: string } = {}) {
+async function correr(
+  ruta: string,
+  metodo: Metodo,
+  opciones: { body?: object; query?: object; params?: object; token?: string; secreto?: string | null } = {},
+) {
+  const secreto = opciones.secreto === undefined ? SECRETO : opciones.secreto
   const req: any = {
     method: metodo.toUpperCase(),
     originalUrl: `/api/v1/mobile${ruta.replace(':venueId', VENUE)}`,
     params: { venueId: VENUE, ...opciones.params },
-    headers: opciones.token ? { 'x-permission-override': opciones.token } : {},
+    headers: {
+      ...(opciones.token ? { 'x-permission-override': opciones.token } : {}),
+      ...(secreto === null ? {} : { 'x-dactilar-caja': secreto }),
+    },
     body: opciones.body ?? {},
     query: opciones.query ?? {},
     get: () => undefined,
     authContext: { userId: 'cstcajera00000000000000000', venueId: VENUE, role: StaffRole.CASHIER, sid: 'csesion00000000000000000a' },
   }
   const out: { status?: number; json?: any; error?: any } = {}
-  const res: any = { status: (s: number) => ((out.status = s), res), json: (j: unknown) => ((out.json = j), res) }
+  const res: any = { locals: {}, status: (s: number) => ((out.status = s), res), json: (j: unknown) => ((out.json = j), res) }
   for (const h of cadena(ruta, metodo)
     .slice(1)
     .filter(x => !limitadores.has(x))) {
@@ -104,7 +116,12 @@ beforeEach(async () => {
     venueId: VENUE,
     venuesConLlave: [],
   })
-  prismaMock.terminal.findUnique.mockResolvedValue({ id: 'cterminal000000000000000a', status: 'ACTIVE', dactilarActivadaAt: new Date() })
+  prismaMock.terminal.findUnique.mockResolvedValue({
+    id: 'cterminal000000000000000a',
+    status: 'ACTIVE',
+    dactilarActivadaAt: new Date(),
+    dactilarSecretoHash: hashDe(SECRETO),
+  })
   prismaMock.staffVenue.findFirst.mockImplementation(async ({ where }: any) => {
     if (where.role === StaffRole.SUPERADMIN) return null
     if (where.id === ANA)
@@ -208,7 +225,15 @@ it('🔴 la autorización de gerente se gasta al empezar: un segundo empezar con
   expect(primero.status).toBe(201)
   expect(primero.json).toEqual({ llave: 'LLAVE', revision: 'crev', venceAt: '2026-12-03T00:03:00.000Z', version: 0 })
   expect(mockEmpezar).toHaveBeenCalledWith(
-    expect.objectContaining({ venueId: VENUE, staffVenueId: ANA, autorizoStaffVenueId: GERENTE, consentimientoSha256: shaDelAviso }),
+    expect.objectContaining({
+      venueId: VENUE,
+      secreto: SECRETO,
+      staffVenueId: ANA,
+      autorizoStaffVenueId: GERENTE,
+      consentimientoSha256: shaDelAviso,
+      // El texto que `revisarPersonaDelAlta` comparó contra ese sha256 (revisión final #3): la constancia lo guarda.
+      consentimientoTexto: (await textoDelPermiso(VENUE, VERSION_VIGENTE_DEL_PERMISO)).texto,
+    }),
   )
   // El PIN de la persona ya se revisó antes de gastar la autorización: el servicio no lo recibe para compararlo otra vez.
   expect(mockEmpezar.mock.calls[0][0]).not.toHaveProperty('pinDeLaPersona')
@@ -258,7 +283,7 @@ it('guardar contesta 201 la primera vez y 200 si ya estaba guardada con esa llav
   const segunda = await correr('/venues/:venueId/dactilar/altas/guardar', 'post', { body: cuerpo })
   expect([primera.status, segunda.status]).toEqual([201, 200])
   expect(JSON.stringify(primera.json)).not.toContain('oQEC')
-  expect(mockGuardar).toHaveBeenCalledWith({ venueId: VENUE, sesionId: 'csesion00000000000000000a', ...cuerpo })
+  expect(mockGuardar).toHaveBeenCalledWith({ venueId: VENUE, sesionId: 'csesion00000000000000000a', secreto: SECRETO, ...cuerpo })
 })
 
 it('guardar rechaza lo que no tiene forma: más de 8 tomas, algo que no es Base64 o una llave enorme', async () => {
@@ -296,12 +321,13 @@ it('quitar desde la caja: sin revisión ⇒ 400; con ella, quita a nombre de qui
   })
 })
 
-it('activar la caja: con la autorización del gerente, a su nombre', async () => {
+it('activar la caja: con la autorización del gerente, a su nombre; la respuesta trae el secreto de la caja (una vez)', async () => {
   tokens.add('tok')
-  mockActivar.mockResolvedValue({ activadaAt: '2026-12-03T00:00:00.000Z' })
-  const out = await correr('/venues/:venueId/dactilar/caja', 'post', { token: 'tok' })
+  mockActivar.mockResolvedValue({ activadaAt: '2026-12-03T00:00:00.000Z', secreto: 'S'.repeat(43) })
+  // Activar no pide el secreto: todavía no lo tiene (o lo perdió y por eso reactiva).
+  const out = await correr('/venues/:venueId/dactilar/caja', 'post', { token: 'tok', secreto: null })
   expect(out.status).toBe(200)
-  expect(out.json).toEqual({ activadaAt: '2026-12-03T00:00:00.000Z' })
+  expect(out.json).toEqual({ activadaAt: '2026-12-03T00:00:00.000Z', secreto: 'S'.repeat(43) })
   expect(mockActivar).toHaveBeenCalledWith({ venueId: VENUE, sesionId: 'csesion00000000000000000a', autorizoStaffVenueId: GERENTE })
 })
 
@@ -323,4 +349,40 @@ it('el permiso: versión, texto y su sha256 (el que la caja manda al empezar), s
 
 it('empezar rechaza un PIN que no tiene la forma de la casa (4 a 10 dígitos)', async () => {
   expect((await correr(ALTAS, 'post', { body: cuerpoDelAlta('123') })).error?.statusCode).toBe(400)
+})
+
+it('🔴 sin el encabezado X-Dactilar-Caja, o con otro secreto ⇒ HUELLA_APARATO en lista, personas, permiso y empezar (sin gastar la autorización)', async () => {
+  for (const secreto of [null, 'otro-secreto']) {
+    tokens.add('tok')
+    const pedidos: Array<[string, Metodo, object]> = [
+      ['/venues/:venueId/dactilar', 'get', {}],
+      ['/venues/:venueId/dactilar/personas', 'get', {}],
+      ['/venues/:venueId/dactilar/permiso', 'get', { query: { staffVenueId: ANA } }],
+      [ALTAS, 'post', { body: cuerpoDelAlta(), token: 'tok' }],
+    ]
+    for (const [ruta, metodo, opciones] of pedidos) {
+      const out = await correr(ruta, metodo, { ...opciones, secreto })
+      expect({ ruta, secreto, code: out.error?.code }).toEqual({ ruta, secreto, code: 'HUELLA_APARATO' })
+    }
+    expect(tokens.has('tok')).toBe(true)
+  }
+  expect(mockConsume).not.toHaveBeenCalled()
+  expect(mockEmpezar).not.toHaveBeenCalled()
+})
+
+it('quitar y guardar desde la caja llevan el secreto al servicio: sin él, quitar no quita (HUELLA_APARATO)', async () => {
+  tokens.add('tok')
+  const out = await correr('/venues/:venueId/dactilar/:staffVenueId', 'delete', {
+    params: { staffVenueId: ANA },
+    query: { revision: 'crevision0000000000000000' },
+    token: 'tok',
+    secreto: null,
+  })
+  expect(out.error?.code).toBe('HUELLA_APARATO')
+  expect(mockQuitar).not.toHaveBeenCalled()
+
+  mockGuardar.mockResolvedValue({ yaEstaba: false })
+  const cuerpo = { llave: 'LLAVE', formato: 'sourceafis-3.18.1-cbor', plantillas: ['oQEC'], versionComparada: 0 }
+  await correr('/venues/:venueId/dactilar/altas/guardar', 'post', { body: cuerpo, secreto: 'otro-secreto' })
+  expect(mockGuardar).toHaveBeenCalledWith(expect.objectContaining({ secreto: 'otro-secreto' }))
 })
