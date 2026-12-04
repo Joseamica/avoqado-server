@@ -20,6 +20,7 @@ import { createCardOnlineDraft } from '@/services/online-ordering/card/draft.ser
 import { pauseOnlineOrdering, updateSettings } from '@/services/online-ordering/settings.service'
 import { clearPublicMenuCache } from '@/services/online-ordering/menu.service'
 import { generateOrderNumber } from '@/services/online-ordering/orderNumber'
+import { StripeConnectProvider } from '@/services/payments/providers/stripe-connect.provider'
 
 // El guardia global rechaza `av-db-25` y hosts remotos; esta suite exige además una base desechable en localhost.
 const database = new URL(process.env.TEST_DATABASE_URL ?? '')
@@ -566,5 +567,161 @@ describe('pedir sin caja prendida · tarea 3: POST /orders con modalidad y GET /
     const nueva = await pedir(llave(), cuerpo(vista), clienta)
     expect(nueva.status).toBe(403)
     expect(nueva.body).toMatchObject({ code: 'FEATURE_NOT_AVAILABLE', final: true })
+  })
+
+  /**
+   * Plan 2, tarea 0: el rechazo «la tienda ya no recibe así» del borrador de tarjeta (`MODALIDAD_CAMBIO` y `ORDERING_*`) queda como LA
+   * decisión de la llave, como el `PRICE_CHANGED`: el mismo envío lo repite aunque la tienda ya esté abierta, y un gemelo con la misma
+   * llave que validó con la tienda abierta no crea borrador. Con un comercio de tarjeta de verdad (y Stripe simulado), para que la
+   * repetición sí llegara a abrir un borrador si el rechazo no se guardara.
+   */
+  describe('tarjeta: el rechazo por tienda cerrada o cambio de modalidad queda bajo la llave', () => {
+    let spy: jest.SpyInstance
+    const DOS_DE_LA_TARDE = new Date(MEDIODIA.getTime() + 2 * 3600_000) // en horario; la caja viva de mediodía ya venció
+    const tarjeta = (key: string, clienta: { id: string; telSesion: string }, o: Record<string, unknown> = {}, opts = PUEDE_CREAR) =>
+      createCardOnlineDraft(
+        {
+          venueId: venueId!,
+          venueSlug: `itest-alllegar-${RUN}`,
+          idempotencyKey: key,
+          items: [{ productId, quantity: 2 }],
+          expectedTotal: '200.00',
+          customer: { name: 'Clienta ITEST' },
+          customerId: clienta.id,
+          verifiedPhone: clienta.telSesion,
+          now: MEDIODIA,
+          ...o,
+        } as any,
+        opts,
+      )
+    const borradores = (key: string) => prisma.onlineOrderCharge.count({ where: { venueId: venueId!, idempotencyKey: key } })
+    /** Lo que la tienda recibe: código, texto, detalles y la marca durable. */
+    const forma = (e: any) => ({ statusCode: e.statusCode, code: e.code, message: e.message, details: e.details, final: e.final })
+
+    beforeAll(async () => {
+      const provider = await prisma.paymentProvider.upsert({
+        where: { code: 'STRIPE_CONNECT' },
+        update: {},
+        create: { code: 'STRIPE_CONNECT', name: 'Stripe Connect', type: 'PAYMENT_PROCESSOR', countryCode: ['MX'] },
+      })
+      await prisma.ecommerceMerchant.create({
+        data: {
+          venueId: venueId!,
+          businessName: 'ITEST Al llegar',
+          contactEmail: `itest-alllegar-merchant-${RUN}@test.com`,
+          publicKey: `pk_test_itest_alllegar_${RUN}`,
+          secretKeyHash: `itest-alllegar-hash-${RUN}`,
+          providerId: provider.id,
+          providerCredentials: { connectAccountId: 'acct_itest_alllegar' },
+          chargesEnabled: true,
+          platformFeeBps: 100,
+          sandboxMode: true,
+        },
+      })
+      spy = jest.spyOn(StripeConnectProvider.prototype, 'createAuthorizationCheckout')
+    })
+
+    beforeEach(async () => {
+      spy.mockReset()
+      spy.mockImplementation(async (_m: any, p: any) => ({
+        id: `cs_itest_${p.idempotencyKey}`,
+        url: `https://checkout.stripe.test/${RUN}`,
+      }))
+      // Lo de la prueba anterior ya no ocupa cupo; «Nadie» con su tarjeta prendida y la caja que avisa tarjetas, ahora.
+      await prisma.onlineOrderCharge.updateMany({ where: { venueId: venueId!, status: 'PENDING_AUTH' }, data: { status: 'ABANDONED' } })
+      await prisma.onlineOrderingSettings.update({
+        where: { venueId: venueId! },
+        data: { cardOnlineNadie: true, cardAlertFastPollAt: new Date(), lastCardAlertPollAt: new Date() },
+      })
+    })
+
+    afterAll(async () => {
+      spy?.mockRestore()
+      if (!venueId) return
+      await prisma.onlineOrderCharge.deleteMany({ where: { venueId } }) // antes del comercio (Restrict)
+      await prisma.ecommerceMerchant.deleteMany({ where: { venueId } })
+      await prisma.onlineOrderingSettings.update({ where: { venueId }, data: { cardOnlineNadie: false, cardAlertFastPollAt: null } })
+    })
+
+    it('a · AHORA sin caja y con «al llegar» admitido: 409 MODALIDAD_CAMBIO; prendida la caja, la MISMA llave repite el 409 y no abre borrador ni sesión de Stripe', async () => {
+      const clienta = siguienteClienta()
+      const key = llave()
+      const r1 = await atrapar(tarjeta(key, clienta, { modalidad: 'AHORA' }))
+      expect(r1).toMatchObject({ statusCode: 409, code: 'MODALIDAD_CAMBIO', final: true, details: { alLlegar: { permitido: true } } })
+
+      await conCajaViva() // la tienda queda OPEN a mediodía
+      const r2 = await atrapar(tarjeta(key, clienta, { modalidad: 'AHORA' }))
+      expect(forma(r2)).toEqual(forma(r1))
+      expect(await borradores(key)).toBe(0)
+      expect(spy).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['MODALIDAD_CAMBIO', { modalidad: 'AHORA' }],
+      ['ORDERING_OFFLINE', {}],
+    ])(
+      'b · %s: un gemelo con la misma llave que validó con la tienda abierta, al llegar después al candado, recibe el mismo 409 y no crea borrador',
+      async (codigo, extra) => {
+        const clienta = siguienteClienta()
+        const key = llave()
+        await conCajaViva() // a mediodía la tienda está OPEN; a las dos de la tarde ya no (la caja dejó de avisar)
+        // A pasa la lectura de la llave (libre) y se detiene en su validación; B decide y guarda mientras tanto.
+        let soltar!: () => void
+        const suelto = new Promise<void>(r => (soltar = r))
+        let avisar!: () => void
+        const detenido = new Promise<void>(r => (avisar = r))
+        const a = atrapar(
+          tarjeta(key, clienta, extra, {
+            assertCanCreate: async () => {
+              avisar()
+              await suelto
+            },
+          }),
+        )
+        await detenido
+        const b = await atrapar(tarjeta(key, clienta, { ...extra, now: DOS_DE_LA_TARDE }))
+        expect(b).toMatchObject({ statusCode: 409, code: codigo, final: true })
+        soltar()
+        const rA = await a
+        expect(forma(rA)).toEqual(forma(b))
+        expect(await borradores(key)).toBe(0)
+        expect(spy).not.toHaveBeenCalled()
+      },
+    )
+
+    it('c · sin modalidad y sin caja: 409 ORDERING_OFFLINE; reabierta la tienda, la MISMA llave repite el 409 y no abre borrador', async () => {
+      const clienta = siguienteClienta()
+      const key = llave()
+      const r1 = await atrapar(tarjeta(key, clienta))
+      expect(r1).toMatchObject({ statusCode: 409, code: 'ORDERING_OFFLINE', final: true, details: { status: 'OFFLINE' } })
+
+      await conCajaViva()
+      const r2 = await atrapar(tarjeta(key, clienta))
+      expect(forma(r2)).toEqual(forma(r1))
+      expect(await borradores(key)).toBe(0)
+      expect(spy).not.toHaveBeenCalled()
+    })
+
+    it('d · regresión: PRICE_CHANGED del borrador se repite igual; tras un ORDERING_* la llave NUEVA con la tienda abierta crea su borrador', async () => {
+      const clienta = siguienteClienta()
+      await conCajaViva()
+      const kPrecio = llave()
+      const p1 = await atrapar(tarjeta(kPrecio, clienta, { expectedTotal: '150.00' }))
+      expect(p1).toMatchObject({ statusCode: 409, code: 'PRICE_CHANGED', final: true })
+      const p2 = await atrapar(tarjeta(kPrecio, clienta, { expectedTotal: '150.00' }))
+      expect(forma(p2)).toEqual(forma(p1))
+      expect(await borradores(kPrecio)).toBe(0)
+
+      const kCerrada = llave()
+      const cerrada = await atrapar(tarjeta(kCerrada, clienta, { now: DOS_DE_LA_TARDE }))
+      expect(cerrada).toMatchObject({ statusCode: 409, code: 'ORDERING_OFFLINE', final: true })
+      const nueva = llave()
+      const r = await tarjeta(nueva, clienta)
+      expect(r).toMatchObject({ replay: false, status: 'AWAITING_PAYMENT', total: '200.00' })
+      expect(await borradores(nueva)).toBe(1)
+      expect(spy).toHaveBeenCalledTimes(1)
+      // y su repetición es SU borrador
+      await expect(tarjeta(nueva, clienta)).resolves.toMatchObject({ replay: true, trackingToken: r.trackingToken })
+    })
   })
 })

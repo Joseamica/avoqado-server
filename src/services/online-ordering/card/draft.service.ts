@@ -140,6 +140,12 @@ const tarjetaLlena = () =>
     'Por ahora hay muchos pagos con tarjeta esperando. Puedes pedir para pagar en caja o intentar en unos minutos.',
     'CARD_ONLINE_QUEUE_FULL',
   )
+/**
+ * Los rechazos del borrador que quedan como LA decisión de la llave, en la fila de la decisión de precio (una por negocio y llave, que
+ * el borrador relee bajo el candado): el precio cambió, o la tienda ya no recibe así (cerrada, pausada, sin caja o cambió la modalidad).
+ */
+const seGuardaBajoLaLlave = (code: string | undefined) =>
+  code === 'PRICE_CHANGED' || code === 'MODALIDAD_CAMBIO' || !!code?.startsWith('ORDERING_')
 const telefonoCanonico = (t: string) => canonicalPhoneE164(t) ?? `+${t.replace(/\D/g, '')}`
 
 /**
@@ -301,8 +307,12 @@ export async function createCardOnlineDraft(input: CreateCardDraftInput, opts: C
   let cierreDeFranja: string | null = null
   const clientaDelModo = () => (enNadie ? clientaDeLaSesion : customerId)
   const huellaDelModo = () => (enNadie && requestHashNadie ? requestHashNadie : requestHash)
-  /** S11 (R1'): un `PRICE_CHANGED` previo al borrador se decide (y se guarda) bajo la llave, como LA decisión de esa llave. */
-  let rechazoDePrecio: AppError | null = null
+  /**
+   * S11 (R1'): un `PRICE_CHANGED` previo al borrador se decide (y se guarda) bajo la llave, como LA decisión de esa llave. Plan 2 de
+   * «pedir sin caja prendida», tarea 0: también «la tienda ya no recibe así» (`MODALIDAD_CAMBIO`, `ORDERING_*`). Sin guardarlo, un
+   * gemelo con la misma llave que validó con la tienda abierta creaba el borrador después de que la tienda soltó la llave.
+   */
+  let rechazoGuardado: AppError | null = null
   /**
    * Lo ya decidido sobre la llave, bajo su candado: SU borrador (repetición; con otra huella, choca), la llave ya tomada por un pedido
    * al recoger, o la decisión de precio de negocio + llave (R1'). `null` = la llave está libre.
@@ -428,8 +438,9 @@ export async function createCardOnlineDraft(input: CreateCardDraftInput, opts: C
       const applicationFeeCents = calculateApplicationFeeWithVAT(cents, merchant.platformFeeBps, await getVatRateBps())
       fresh = { quote, amount, merchant: { ...merchant, connectAccountId }, applicationFeeCents }
     } catch (error) {
-      // El PRICE_CHANGED se decide (y se guarda) en la transacción del borrador, que relee la llave primero.
-      if (isDefinitiveRejection(error) && error.code === 'PRICE_CHANGED') rechazoDePrecio = error
+      // El PRICE_CHANGED, el MODALIDAD_CAMBIO y el ORDERING_* se deciden (y se guardan) en la transacción del borrador, que relee la
+      // llave primero.
+      if (isDefinitiveRejection(error) && seGuardaBajoLaLlave(error.code)) rechazoGuardado = error
       // S11 (Codex r6): cualquier otro error (503, 500, Prisma, o un rechazo que no se guarda) pasa por la MISMA regla que pagar al
       // recoger: lo que otro decidió sobre la llave mientras éste validaba gana. Un borrador gemelo ya creado es SU pedido: sigue al
       // camino de la repetición.
@@ -444,13 +455,13 @@ export async function createCardOnlineDraft(input: CreateCardDraftInput, opts: C
       // decisión de precio (R1'), otra vez bajo el candado: un gemelo pudo decidir mientras éste validaba.
       const existing = await decisionDeLaLlave(tx)
       if (existing) return { charge: existing, replay: true }
-      if (rechazoDePrecio) {
+      if (rechazoGuardado) {
         return {
           rechazo: await guardarDecisionDePrecio(tx, {
             venueId,
             idempotencyKey,
             requestHash: huellaDelModo(),
-            error: rechazoDePrecio,
+            error: rechazoGuardado,
             now,
           }),
         }
