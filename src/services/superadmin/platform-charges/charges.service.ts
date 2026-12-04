@@ -142,6 +142,13 @@ const oneTimeFixed = () =>
     'Un cobro de una sola vez no se puede volver recurrente, ni uno recurrente de una sola vez. Da de alta un cobro nuevo.',
     'PLATFORM_CHARGE_ONE_TIME_FIXED',
   )
+// Anual ↔ otra periodicidad: lo último pagado de la otra taparía el primer cobro anual (o al revés), porque la regla de periodo mide
+// con la periodicidad NUEVA (`isSamePeriodAsMarked`). Un cobro nuevo no arrastra lo marcado.
+const yearlyFixed = () =>
+  invalid(
+    'Un cobro anual no se puede volver semanal, quincenal ni mensual, ni al revés. Da de alta un cobro nuevo.',
+    'PLATFORM_CHARGE_YEARLY_FIXED',
+  )
 const oneTimeNoPause = () =>
   invalid(
     'Un cobro de una sola vez no se puede pausar ni reanudar. Si ya no se va a cobrar, omite su fecha.',
@@ -254,7 +261,7 @@ function normalizeFields(input: Partial<ChargeInput>, requireAll: boolean, conce
   }
   if (given('frequency')) {
     if (!FREQUENCIES.has(input.frequency as string)) {
-      throw invalid('Elige la periodicidad del cobro: semanal, quincenal, mensual o de una sola vez')
+      throw invalid('Elige la periodicidad del cobro: semanal, quincenal, mensual, anual o de una sola vez')
     }
     out.frequency = input.frequency
   }
@@ -746,6 +753,7 @@ export async function updateCharge(
     if (changed.length === 0) return { charge: row, changed }
 
     if (changed.includes('frequency') && (current.frequency === 'ONE_TIME' || next.frequency === 'ONE_TIME')) throw oneTimeFixed()
+    if (changed.includes('frequency') && (current.frequency === 'YEARLY' || next.frequency === 'YEARLY')) throw yearlyFixed()
     if (changed.includes('concepts') || changed.includes('invoiceMode')) assertConceptKeys(next)
     if (changed.includes('anchorDate')) assertAnchorInWindow(next.anchorDate, today)
     if (changed.some(field => CUSTOMER_FIELDS.includes(field))) await assertCustomerAndProfile(tx, next)
