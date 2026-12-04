@@ -564,3 +564,208 @@ describe('S14: «Por pagar» y «Por entregar» dicen de qué clienta es cada fo
     expect(r.toPay[0]).toMatchObject({ beneficios: [], beneficiosTotal: 0 })
   })
 })
+
+/**
+ * Pedir sin caja prendida (6b, spec §3.6): la sección «al llegar» de la caja nueva y del panel. Sólo con la opción `alLlegar` (el
+ * controlador la pasa con `x-online-orders-al-llegar: 1` o desde el panel); sin ella, ni una lectura más ni un campo más.
+ */
+describe('listFolios · sección al llegar (6b)', () => {
+  const DOS_HORAS = 2 * 3_600_000
+  const guardadoRow = (n: number, o: { status?: string; valeHasta?: Date; nombre?: string } = {}) => ({
+    id: `g${String(n).padStart(3, '0')}`,
+    folio: `G-${n}`,
+    status: o.status ?? 'GUARDADO',
+    total: new Prisma.Decimal('200.00'),
+    valeHasta: o.valeHasta ?? new Date(NOW.getTime() + 3_600_000),
+    abrimos: null,
+    createdAt: new Date(NOW.getTime() - 3_600_000 + n * 1000),
+    request: {
+      items: [{ productId: 'p1', quantity: 2, note: 'sin cebolla', modifiers: [{ modifierId: 'm1', quantity: 1 }] }],
+      customer: { name: o.nombre ?? 'Lucía', phone: '+525500000000', email: null },
+    },
+  })
+  let GUARDADOS: any[] = []
+  let VIVOS = 0
+  let COINCIDENCIAS = 0
+  let HAY_EN_LISTA: { id: string } | null = null
+  /** El conteo de vivos es EXACTAMENTE `guardadoVivoWhere` (sin la lista de cerrados ni la búsqueda). */
+  const esVivos = (w: any) => w?.status === 'GUARDADO' && w?.valeHasta?.gt !== undefined && w?.OR === undefined && w?.AND === undefined
+
+  beforeEach(() => {
+    GUARDADOS = []
+    VIVOS = 0
+    COINCIDENCIAS = 0
+    HAY_EN_LISTA = null
+    prismaMock.onlineOrderGuardado.findMany.mockReset()
+    prismaMock.onlineOrderGuardado.count.mockReset()
+    prismaMock.onlineOrderGuardado.findFirst.mockReset()
+    prismaMock.onlineOrderGuardado.findMany.mockImplementation((async () => GUARDADOS) as any)
+    prismaMock.onlineOrderGuardado.count.mockImplementation((async (a: any) => (esVivos(a.where) ? VIVOS : COINCIDENCIAS)) as any)
+    prismaMock.onlineOrderGuardado.findFirst.mockImplementation((async () => HAY_EN_LISTA) as any)
+    prismaMock.product.findMany.mockReset()
+    prismaMock.modifier.findMany.mockReset()
+    prismaMock.product.findMany.mockResolvedValue([{ id: 'p1', name: 'Flautas' }] as any)
+    prismaMock.modifier.findMany.mockResolvedValue([{ id: 'm1', name: 'Crema' }] as any)
+  })
+
+  it('sin la opción (caja vieja): ni una lectura de guardados y la respuesta trae exactamente las llaves de hoy', async () => {
+    const r = await listFolios({ venueId: 'v1', now: NOW })
+    expect(prismaMock.onlineOrderGuardado.findMany).not.toHaveBeenCalled()
+    expect(prismaMock.onlineOrderGuardado.count).not.toHaveBeenCalled()
+    expect(prismaMock.onlineOrderGuardado.findFirst).not.toHaveBeenCalled()
+    expect(Object.keys(r).sort()).toEqual(
+      [
+        'serverTime',
+        'enabled',
+        'requiresAcceptance',
+        'showTile',
+        'pollSeconds',
+        'counts',
+        'toPay',
+        'toDeliver',
+        'tarjetasPorAbrir',
+        'comandasPorImprimir',
+        'nextCursors',
+      ].sort(),
+    )
+    expect(Object.keys(r.counts).sort()).toEqual(['toDeliver', 'toPay'])
+    expect(Object.keys(r.nextCursors).sort()).toEqual(['toDeliver', 'toPay'])
+  })
+
+  it('la sección alLlegar sin la opción es un 400 (sólo la pide la caja que la anuncia)', async () => {
+    await expect(listFolios({ venueId: 'v1', section: 'alLlegar', now: NOW })).rejects.toMatchObject({ statusCode: 400 })
+  })
+
+  it('con la opción: vivos + vencidos y cancelados de las últimas 2 h, con su desenlace, renglones con nombre y el total en pesos', async () => {
+    GUARDADOS = [
+      guardadoRow(1),
+      guardadoRow(2, { valeHasta: new Date(NOW.getTime() - 60_000) }),
+      guardadoRow(3, { status: 'CANCELADO' }),
+      guardadoRow(4, { status: 'CANCELADO_POR_CLIENTA', nombre: 'Rosa' }),
+    ]
+    VIVOS = 1
+    const r = await listFolios({ venueId: 'v1', now: NOW, alLlegar: {} })
+    expect(r.alLlegar).toEqual([
+      {
+        guardadoId: 'g001',
+        folio: 'G-1',
+        customerName: 'Lucía',
+        total: 200,
+        lines: [{ name: 'Flautas', quantity: 2, note: 'sin cebolla', modifiers: [{ name: 'Crema', quantity: 1 }] }],
+        valeHasta: new Date(NOW.getTime() + 3_600_000).toISOString(),
+        abrimos: null,
+        createdAt: GUARDADOS[0].createdAt.toISOString(),
+        desenlace: null,
+      },
+      expect.objectContaining({ guardadoId: 'g002', desenlace: 'VENCIDO' }),
+      expect.objectContaining({ guardadoId: 'g003', desenlace: 'CANCELADO' }),
+      expect.objectContaining({ guardadoId: 'g004', desenlace: 'CANCELADO', customerName: 'Rosa' }),
+    ])
+    // Los nombres de TODA la página en dos lecturas (ni una por guardado).
+    expect(prismaMock.product.findMany).toHaveBeenCalledTimes(1)
+    expect(prismaMock.modifier.findMany).toHaveBeenCalledTimes(1)
+    expect(prismaMock.product.findMany.mock.calls[0][0]).toMatchObject({ where: { id: { in: ['p1'] }, venueId: 'v1' }, take: 1 })
+
+    const lista = prismaMock.onlineOrderGuardado.findMany.mock.calls[0][0]
+    const desde = new Date(NOW.getTime() - DOS_HORAS)
+    expect(lista.where).toEqual({
+      venueId: 'v1',
+      OR: [
+        { venueId: 'v1', status: 'GUARDADO', valeHasta: { gt: NOW } },
+        { status: 'GUARDADO', valeHasta: { gte: desde, lte: NOW } },
+        { status: { in: ['CANCELADO', 'CANCELADO_POR_CLIENTA'] }, cerradoAt: { gte: desde } },
+      ],
+    })
+    expect(lista.orderBy).toEqual([{ createdAt: 'asc' }, { id: 'asc' }])
+    expect(lista.take).toBe(INBOX_PAGE_SIZE + 1)
+    expect(r.counts).toEqual({ toPay: 0, toDeliver: 0, alLlegar: 1, alLlegarCoincidencias: null })
+    expect(r.nextCursors).toEqual({ toPay: null, toDeliver: null, alLlegar: null })
+  })
+
+  it('una sola hora y una sola foto: la lista, los conteos y el mosaico salen de la MISMA transacción de sólo lectura', async () => {
+    const enTx = jest.fn()
+    ;(prismaMock.$transaction as jest.Mock).mockImplementation(async (fn: any, opts: any) => {
+      enTx(opts)
+      const tx = {
+        ...prismaMock,
+        onlineOrderGuardado: {
+          findMany: jest.fn(async () => [guardadoRow(1)]),
+          count: jest.fn(async () => 1),
+          findFirst: jest.fn(async () => null),
+        },
+      }
+      return fn(tx)
+    })
+    const r = await listFolios({ venueId: 'v1', now: NOW, alLlegar: {} })
+    expect(enTx).toHaveBeenCalledTimes(1)
+    expect(enTx.mock.calls[0][0]).toMatchObject({ isolationLevel: 'RepeatableRead' })
+    expect(prismaMock.onlineOrderGuardado.findMany).not.toHaveBeenCalled()
+    expect(prismaMock.onlineOrderGuardado.count).not.toHaveBeenCalled()
+    expect(r.alLlegar).toHaveLength(1)
+    expect(r.counts.alLlegar).toBe(1)
+  })
+
+  it('página llena: sigue por (createdAt, id) con section=alLlegar; las otras dos secciones vienen vacías y sin leer', async () => {
+    GUARDADOS = Array.from({ length: INBOX_PAGE_SIZE + 1 }, (_, i) => guardadoRow(i + 1))
+    VIVOS = INBOX_PAGE_SIZE + 1
+    const r1 = await listFolios({ venueId: 'v1', now: NOW, alLlegar: {} })
+    expect(r1.alLlegar).toHaveLength(INBOX_PAGE_SIZE)
+    const ultimo = GUARDADOS[INBOX_PAGE_SIZE - 1]
+    expect(r1.nextCursors.alLlegar).toBe(`${ultimo.createdAt.toISOString()}_${ultimo.id}`)
+
+    prismaMock.onlineOrderGuardado.findMany.mockClear()
+    prismaMock.onlineOrder.findMany.mockClear()
+    GUARDADOS = [guardadoRow(INBOX_PAGE_SIZE + 1)]
+    POR_PAGAR = [row(1)]
+    const r2 = await listFolios({ venueId: 'v1', now: NOW, section: 'alLlegar', cursor: r1.nextCursors.alLlegar!, alLlegar: {} })
+    expect(r2.alLlegar!.map(g => g.guardadoId)).toEqual([`g${INBOX_PAGE_SIZE + 1}`])
+    expect(r2.toPay).toEqual([])
+    expect(listas()).toEqual([])
+    const lista = prismaMock.onlineOrderGuardado.findMany.mock.calls[0][0]
+    expect(lista.where.AND[1]).toEqual({
+      OR: [{ createdAt: { gt: ultimo.createdAt } }, { createdAt: ultimo.createdAt, id: { gt: ultimo.id } }],
+    })
+    expect(r2.nextCursors.alLlegar).toBeNull()
+  })
+
+  it('con q: busca folio o nombre en el servidor (sin comodines), y las coincidencias se cuentan sin el cursor ni la página', async () => {
+    GUARDADOS = [guardadoRow(7, { nombre: 'Marisol' })]
+    VIVOS = 30
+    COINCIDENCIAS = 3
+    const r = await listFolios({
+      venueId: 'v1',
+      now: NOW,
+      section: 'alLlegar',
+      cursor: '2026-11-06T17:00:00.000Z_g001',
+      alLlegar: { q: 'mar%_' },
+    })
+    const buscar = {
+      OR: [
+        { folio: { contains: 'mar\\%\\_', mode: 'insensitive' } },
+        { request: { path: ['customer', 'name'], string_contains: 'mar\\%\\_', mode: 'insensitive' } },
+      ],
+    }
+    const lista = prismaMock.onlineOrderGuardado.findMany.mock.calls[0][0]
+    expect(lista.where.AND[0].AND[1]).toEqual(buscar)
+    const conteos = (prismaMock.onlineOrderGuardado.count.mock.calls as any[][]).map(c => c[0].where)
+    const coincidencias = conteos.find((w: any) => !esVivos(w))
+    expect(coincidencias.AND[1]).toEqual(buscar)
+    expect(JSON.stringify(coincidencias)).not.toMatch(/createdAt/)
+    expect(r.counts).toMatchObject({ alLlegar: 30, alLlegarCoincidencias: 3 })
+  })
+
+  it('tienda apagada, sin folios ni vivos, con un cancelado en las últimas 2 h: el mosaico se prende para la caja nueva (y para la vieja no)', async () => {
+    ;(getSettings as jest.Mock).mockResolvedValue({ enabled: false, requiresAcceptance: false })
+    HAY_EN_LISTA = { id: 'g001' }
+    expect((await listFolios({ venueId: 'v1', now: NOW })).showTile).toBe(false)
+    const r = await listFolios({ venueId: 'v1', section: 'toPay', now: NOW, alLlegar: {} })
+    expect(r.showTile).toBe(true)
+    expect(r.pollSeconds).toBe(30)
+    expect(prismaMock.onlineOrderGuardado.findFirst.mock.calls[0][0].where.OR).toHaveLength(3)
+  })
+
+  it('tienda apagada y sin nada en la lista de guardados: el mosaico sigue apagado', async () => {
+    ;(getSettings as jest.Mock).mockResolvedValue({ enabled: false, requiresAcceptance: false })
+    expect((await listFolios({ venueId: 'v1', now: NOW, alLlegar: {} })).showTile).toBe(false)
+  })
+})
