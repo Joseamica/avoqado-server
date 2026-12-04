@@ -27,7 +27,7 @@ import { StaffRole } from '@prisma/client'
 import { prismaMock } from '@tests/__helpers__/setup'
 import mobileRouter from '@/routes/mobile.routes'
 import { pinAltaDactilarRateLimiter, pinSwitchUserRateLimiter } from '@/middlewares/pin-login-rate-limit.middleware'
-import { VERSION_VIGENTE_DEL_PERMISO } from '@/services/mobile/dactilar/textosDelPermiso'
+import { VERSION_VIGENTE_DEL_PERMISO, textoDelPermiso } from '@/services/mobile/dactilar/textosDelPermiso'
 
 const VENUE = 'cvenue000000000000000000a'
 const ANA = 'csvana0000000000000000000'
@@ -82,7 +82,7 @@ async function correr(ruta: string, metodo: Metodo, opciones: { body?: object; q
 const tokens = new Set<string>()
 const antes = process.env.DACTILAR_PLANTILLA_KEY
 
-beforeEach(() => {
+beforeEach(async () => {
   process.env.DACTILAR_PLANTILLA_KEY = 'e'.repeat(64)
   tokens.clear()
   mockConsume.mockImplementation(async ({ token }: { token: string }) => (tokens.delete(token) ? { authorizedById: GERENTE } : null))
@@ -97,7 +97,13 @@ beforeEach(() => {
   prismaMock.staffOrganization.findFirst.mockResolvedValue(null)
   prismaMock.venueRolePermission.findUnique.mockResolvedValue(null)
   // La caja activada de la sucursal y la persona a registrar.
-  prismaMock.session.findUnique.mockResolvedValue({ deviceId: 'uid-caja-1', revokedAt: null, staffId: 'cstcajera00000000000000000' })
+  prismaMock.session.findUnique.mockResolvedValue({
+    deviceId: 'uid-caja-1',
+    revokedAt: null,
+    staffId: 'cstcajera00000000000000000',
+    venueId: VENUE,
+    venuesConLlave: [],
+  })
   prismaMock.terminal.findUnique.mockResolvedValue({ id: 'cterminal000000000000000a', status: 'ACTIVE', dactilarActivadaAt: new Date() })
   prismaMock.staffVenue.findFirst.mockImplementation(async ({ where }: any) => {
     if (where.role === StaffRole.SUPERADMIN) return null
@@ -106,12 +112,22 @@ beforeEach(() => {
     if (where.staffId === 'cstcajera00000000000000000') return { id: CAJERA }
     return null
   })
+  // El texto del permiso de la sucursal (lo que la caja mostró) y su sha256, el que la caja manda al empezar.
+  prismaMock.venue.findUnique.mockResolvedValue({ name: 'La Tienda', address: null, city: null, state: null, zipCode: null })
+  prismaMock.privacyNoticeVersion.findFirst.mockResolvedValue(null)
+  shaDelAviso = (await textoDelPermiso(VENUE, VERSION_VIGENTE_DEL_PERMISO)).sha256
 })
 afterAll(() => {
   process.env.DACTILAR_PLANTILLA_KEY = antes
 })
 
-const cuerpoDelAlta = (pin = '1111') => ({ staffVenueId: ANA, pinDeLaPersona: pin, consentimientoVersion: VERSION_VIGENTE_DEL_PERMISO })
+let shaDelAviso: string
+const cuerpoDelAlta = (pin = '1111') => ({
+  staffVenueId: ANA,
+  pinDeLaPersona: pin,
+  consentimientoVersion: VERSION_VIGENTE_DEL_PERMISO,
+  consentimientoSha256: shaDelAviso,
+})
 
 it('🔴 sin DACTILAR_PLANTILLA_KEY todas las rutas dan HUELLA_NO_DISPONIBLE (422), antes de todo lo demás', async () => {
   delete process.env.DACTILAR_PLANTILLA_KEY
@@ -192,13 +208,40 @@ it('🔴 la autorización de gerente se gasta al empezar: un segundo empezar con
   expect(primero.status).toBe(201)
   expect(primero.json).toEqual({ llave: 'LLAVE', revision: 'crev', venceAt: '2026-12-03T00:03:00.000Z', version: 0 })
   expect(mockEmpezar).toHaveBeenCalledWith(
-    expect.objectContaining({ venueId: VENUE, staffVenueId: ANA, pinDeLaPersona: '1111', autorizoStaffVenueId: GERENTE }),
+    expect.objectContaining({ venueId: VENUE, staffVenueId: ANA, autorizoStaffVenueId: GERENTE, consentimientoSha256: shaDelAviso }),
   )
+  // El PIN de la persona ya se revisó antes de gastar la autorización: el servicio no lo recibe para compararlo otra vez.
+  expect(mockEmpezar.mock.calls[0][0]).not.toHaveProperty('pinDeLaPersona')
 
   const segundo = await correr(ALTAS, 'post', { body: cuerpoDelAlta(), token: 'tok' })
   expect(segundo.status).toBe(403)
   expect(segundo.json).toMatchObject({ required: 'teams:update' })
   expect(mockEmpezar).toHaveBeenCalledTimes(1)
+})
+
+it('🔴 el aviso cambió entre leerlo y empezar ⇒ 422 HUELLA_PERMISO_CAMBIO y la autorización del gerente NO se gasta', async () => {
+  tokens.add('tok')
+  // La caja leyó el texto (sha256 en el cuerpo); el DUEÑO publica el aviso de privacidad antes de que la persona teclee su PIN.
+  prismaMock.privacyNoticeVersion.findFirst.mockResolvedValue({ id: 'caviso' })
+  const out = await correr(ALTAS, 'post', { body: cuerpoDelAlta(), token: 'tok' })
+  expect(out.error).toMatchObject({ statusCode: 422, code: 'HUELLA_PERMISO_CAMBIO', message: 'El aviso cambió. Léelo otra vez.' })
+  expect(mockConsume).not.toHaveBeenCalled()
+  expect(tokens.has('tok')).toBe(true)
+  expect(mockEmpezar).not.toHaveBeenCalled()
+
+  // La caja vuelve a mostrar el texto nuevo y manda su sha256: ahora sí empieza (y ahí se gasta la autorización).
+  const nuevo = (await textoDelPermiso(VENUE, VERSION_VIGENTE_DEL_PERMISO)).sha256
+  const otra = await correr(ALTAS, 'post', { body: { ...cuerpoDelAlta(), consentimientoSha256: nuevo }, token: 'tok' })
+  expect(otra.status).toBe(201)
+  expect(mockEmpezar).toHaveBeenCalledWith(expect.objectContaining({ consentimientoSha256: nuevo }))
+})
+
+it('sin el sha256 del aviso, o con otra forma ⇒ 400 (antes de mirar la caja o el PIN)', async () => {
+  for (const consentimientoSha256 of [undefined, 'abc', 'G'.repeat(64), 'A'.repeat(64)]) {
+    const out = await correr(ALTAS, 'post', { body: { ...cuerpoDelAlta(), consentimientoSha256 } })
+    expect({ consentimientoSha256, statusCode: out.error?.statusCode }).toEqual({ consentimientoSha256, statusCode: 400 })
+  }
+  expect(prismaMock.session.findUnique).not.toHaveBeenCalled()
 })
 
 it('versión del permiso desconocida ⇒ 400 (antes de mirar el PIN)', async () => {
@@ -269,13 +312,12 @@ it('la lista de huellas: `?version=` llega como número', async () => {
   expect(out.json).toEqual({ version: 3, sinCambios: true })
 })
 
-it('el permiso: versión y texto, sin el PIN de nadie', async () => {
-  prismaMock.venue.findUnique.mockResolvedValue({ name: 'La Tienda', address: null, city: null, state: null, zipCode: null })
-  prismaMock.privacyNoticeVersion.findFirst.mockResolvedValue(null)
+it('el permiso: versión, texto y su sha256 (el que la caja manda al empezar), sin el PIN de nadie', async () => {
   const out = await correr('/venues/:venueId/dactilar/permiso', 'get', { query: { staffVenueId: ANA } })
   expect(out.status).toBe(200)
   expect(out.json.version).toBe(VERSION_VIGENTE_DEL_PERMISO)
   expect(out.json.texto).toContain('La Tienda')
+  expect(out.json.sha256).toBe(shaDelAviso)
   expect(JSON.stringify(out.json)).not.toContain('1111')
 })
 

@@ -57,10 +57,11 @@ ALTER TABLE "DactilarDeLaSucursal" ADD CONSTRAINT "DactilarDeLaSucursal_venueId_
 
 -- La BAJA de la persona quita su huella aquí, en la base, en la misma escritura: así vale para todo escritor (también los
 -- que no saben de huellas, una versión vieja del SERVIDOR o un UPDATE a mano), igual que `StaffVenue.pinVersion`.
--- Un solo orden de candados en todo el sistema: Staff → StaffVenue → PlantillaDactilar → DactilarDeLaSucursal (una quitada
--- en curso toma la huella y luego la sucursal, y no se traba con la baja). Los disparadores son POR SENTENCIA: una sola
--- escritura puede dar de baja a varias personas o fichas (`updateMany` al bajar de plan, al eliminar a alguien en varias
--- sucursales); uno por fila tomaría la sucursal de la primera antes que la huella de la segunda. Así, cada sentencia toma
+-- Un solo orden de candados en todo el sistema: Venue → Terminal → Staff → StaffVenue → PlantillaDactilar → DactilarDeLaSucursal
+-- (los disparadores sólo toman los cuatro últimos; una quitada en curso toma la huella y luego la sucursal, y no se traba con la
+-- baja). Los disparadores son POR SENTENCIA: una sola escritura puede dar de baja a varias personas o fichas (`updateMany` al
+-- bajar de plan, al eliminar a alguien en varias sucursales); uno por fila tomaría la sucursal de la primera antes que la huella
+-- de la segunda. Así, cada sentencia toma
 -- TODAS sus huellas en orden de `staffVenueId` y después TODAS sus sucursales en orden de `venueId`.
 -- Ningún disparador inserta en DactilarDeLaSucursal: borrar una sucursal no choca con su llave foránea. La hora va en UTC,
 -- como la escribe Prisma (`now()` sola daría la de la zona de la sesión).

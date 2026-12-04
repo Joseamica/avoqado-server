@@ -21,9 +21,11 @@ import {
   empezarAlta,
   guardarAlta,
   huellasParaLaCaja,
+  permisoParaLaCaja,
   personasParaRegistrar,
   quienAutoriza,
   quitarPlantillaDactilar,
+  revisarPersonaDelAlta,
 } from '@/services/mobile/dactilar/plantillaDactilar.service'
 
 const VENUE = 'cvenue000000000000000000a'
@@ -69,8 +71,22 @@ function ficha(id: string, staffId: string, nombre: string, extra: Fila = {}): F
 function sembrar() {
   db = {
     sesiones: {
-      [SESION]: { id: SESION, deviceId: 'uid-caja-1', revokedAt: null, staffId: 'cstcajera00000000000000000' },
-      [SESION_OTRA_CAJA]: { id: SESION_OTRA_CAJA, deviceId: 'uid-caja-2', revokedAt: null, staffId: 'cstcajera00000000000000000' },
+      [SESION]: {
+        id: SESION,
+        venueId: VENUE,
+        venuesConLlave: [],
+        deviceId: 'uid-caja-1',
+        revokedAt: null,
+        staffId: 'cstcajera00000000000000000',
+      },
+      [SESION_OTRA_CAJA]: {
+        id: SESION_OTRA_CAJA,
+        venueId: VENUE,
+        venuesConLlave: [],
+        deviceId: 'uid-caja-2',
+        revokedAt: null,
+        staffId: 'cstcajera00000000000000000',
+      },
     },
     terminales: [
       {
@@ -208,14 +224,27 @@ afterAll(() => {
   process.env.DACTILAR_PLANTILLA_KEY = antes
 })
 
-const empezar = (staffVenueId: string, extra: Partial<Parameters<typeof empezarAlta>[0]> = {}) =>
+/** El sha256 del texto del permiso como lo arma HOY la sucursal: lo que la caja recibió en `GET …/permiso` y manda al empezar. */
+const shaDelAviso = async () => (await textoDelPermiso(VENUE, VERSION_VIGENTE_DEL_PERMISO)).sha256
+const empezar = async (staffVenueId: string, extra: Partial<Parameters<typeof empezarAlta>[0]> = {}) =>
   empezarAlta({
     venueId: VENUE,
     sesionId: SESION,
     autorizoStaffVenueId: GERENTE,
     staffVenueId,
+    consentimientoVersion: VERSION_VIGENTE_DEL_PERMISO,
+    consentimientoSha256: await shaDelAviso(),
+    ...extra,
+  })
+/** La revisión de ANTES de gastar la autorización (el middleware de la ruta): caja, aviso, persona y su PIN. */
+const revisar = async (staffVenueId: string, extra: Partial<Parameters<typeof revisarPersonaDelAlta>[0]> = {}) =>
+  revisarPersonaDelAlta({
+    venueId: VENUE,
+    sesionId: SESION,
+    staffVenueId,
     pinDeLaPersona: db.fichas.find(f => f.id === staffVenueId)?.pin ?? '0000',
     consentimientoVersion: VERSION_VIGENTE_DEL_PERMISO,
+    consentimientoSha256: await shaDelAviso(),
     ...extra,
   })
 const guardar = (llave: string, extra: Partial<Parameters<typeof guardarAlta>[0]> = {}) =>
@@ -292,6 +321,50 @@ describe('la caja', () => {
     expect(log).toHaveLength(1)
     expect(log[0][0]).toMatchObject({ entity: 'Terminal', entityId: CAJA, venueId: VENUE })
   })
+
+  it('🔴 activar contra «Sacar aparato» en vuelo: con el candado del aparato vuelve a leer la sesión; si ya la cerraron, no activa', async () => {
+    db.terminales[0].dactilarActivadaAt = null
+    // «Sacar aparato» terminó mientras esta activación esperaba el candado del aparato (el mismo que toma «Sacar aparato»).
+    alTomarCandado = sql => {
+      if (sql.includes('pg_advisory_xact_lock')) db.sesiones[SESION].revokedAt = new Date()
+    }
+    expect(await codigo(activarCaja({ venueId: VENUE, sesionId: SESION, autorizoStaffVenueId: GERENTE }))).toBe('HUELLA_APARATO')
+    expect(db.terminales[0].dactilarActivadaAt).toBeNull()
+    expect((logAction as jest.Mock).mock.calls.filter(([a]) => a.action === 'DACTILAR_CAJA_ACTIVADA')).toHaveLength(0)
+  })
+
+  it('activar que espera el candado del aparato hasta vencer su transacción (P2028) ⇒ 503 HUELLA_REINTENTA, sin escribir', async () => {
+    db.terminales[0].dactilarActivadaAt = null
+    alTomarCandado = sql => {
+      if (sql.includes('pg_advisory_xact_lock')) throw Object.assign(new Error('Transaction already closed'), { code: 'P2028' })
+    }
+    expect(await codigo(activarCaja({ venueId: VENUE, sesionId: SESION, autorizoStaffVenueId: GERENTE }))).toBe('HUELLA_REINTENTA')
+    expect(db.terminales[0].dactilarActivadaAt).toBeNull()
+  })
+
+  it('🔴 activar contra una caja retirada en vuelo: con su fila tomada ve el «Retirado» y no activa', async () => {
+    db.terminales[0].dactilarActivadaAt = null
+    alTomarCandado = sql => {
+      if (sql.includes('FROM "Terminal"')) db.terminales[0].status = 'RETIRED'
+    }
+    expect(await codigo(activarCaja({ venueId: VENUE, sesionId: SESION, autorizoStaffVenueId: GERENTE }))).toBe('HUELLA_APARATO')
+    expect(db.terminales[0].dactilarActivadaAt).toBeNull()
+  })
+
+  it('🔴 una sesión que entró por PIN en OTRA sucursal no usa la caja de ésta; con la llave de esta sucursal, sí', async () => {
+    // La caja `uid-caja-1` tiene el lector activado AQUÍ, pero la sesión es de la otra sucursal (como el relevo por PIN).
+    db.sesiones[SESION].venueId = OTRA
+    expect(await codigo(cajaDeLaSucursal({ venueId: VENUE, sesionId: SESION }))).toBe('HUELLA_APARATO')
+    expect(await codigo(huellasParaLaCaja({ venueId: VENUE, sesionId: SESION }))).toBe('HUELLA_APARATO')
+    expect(await codigo(personasParaRegistrar({ venueId: VENUE, sesionId: SESION }))).toBe('HUELLA_APARATO')
+    expect(await codigo(activarCaja({ venueId: VENUE, sesionId: SESION, autorizoStaffVenueId: GERENTE }))).toBe('HUELLA_APARATO')
+    expect(await codigo(empezar(ANA))).toBe('HUELLA_APARATO')
+    expect(prismaMock.plantillaDactilar.findMany).not.toHaveBeenCalled()
+
+    // La sesión se cambió a esta sucursal (`venuesConLlave`, la misma regla del relevo): ya es su caja.
+    db.sesiones[SESION].venuesConLlave = [VENUE]
+    expect(await cajaDeLaSucursal({ venueId: VENUE, sesionId: SESION })).toEqual({ terminalId: CAJA })
+  })
 })
 
 /** Para la primera prueba: una llave sellada por OTRA caja activada (luego se le cambia la caja a mano). */
@@ -312,21 +385,83 @@ describe('empezar el alta', () => {
     expect(await codigo(empezar(CAJERA, { autorizoStaffVenueId: GERENTE }))).toBe('sin error')
   })
 
-  it('PIN de la persona equivocado da HUELLA_PIN_DE_LA_PERSONA, con su nombre de pila', async () => {
-    await expect(empezar(ANA, { pinDeLaPersona: '2222' })).rejects.toMatchObject({
+  it('PIN de la persona equivocado da HUELLA_PIN_DE_LA_PERSONA, con su nombre de pila (antes de gastar la autorización)', async () => {
+    await expect(revisar(ANA, { pinDeLaPersona: '2222' })).rejects.toMatchObject({
       statusCode: 422,
       code: 'HUELLA_PIN_DE_LA_PERSONA',
       message: 'Ese no es el PIN de Ana.',
     })
   })
 
-  it('persona sin PIN: HUELLA_SIN_PIN', async () => {
+  it('persona sin PIN: HUELLA_SIN_PIN (antes de gastar la autorización)', async () => {
     db.fichas.find(f => f.id === ANA)!.pin = null
-    await expect(empezar(ANA, { pinDeLaPersona: '1111' })).rejects.toMatchObject({
+    await expect(revisar(ANA, { pinDeLaPersona: '1111' })).rejects.toMatchObject({
       statusCode: 422,
       code: 'HUELLA_SIN_PIN',
       message: 'Esta persona no tiene PIN. Asígnale uno en el panel antes de registrar su huella.',
     })
+  })
+
+  it('🔴 el PIN se revisa UNA vez, antes de gastar la autorización: si el DUEÑO lo cambia después, empezar no lo pide otra vez', async () => {
+    await expect(revisar(ANA, { pinDeLaPersona: '1111' })).resolves.toMatchObject({ terminalId: CAJA })
+    db.fichas.find(f => f.id === ANA)!.pin = '5555' // entre la revisión y el servicio (la autorización ya se gastó)
+    // El controlador de antes le pasaba al servicio el PIN tecleado y se volvía a comparar; ya no.
+    const conElPinTecleado = {
+      venueId: VENUE,
+      sesionId: SESION,
+      autorizoStaffVenueId: GERENTE,
+      staffVenueId: ANA,
+      pinDeLaPersona: '1111',
+      consentimientoVersion: VERSION_VIGENTE_DEL_PERMISO,
+      consentimientoSha256: await shaDelAviso(),
+    }
+    const r = await empezarAlta(conElPinTecleado)
+    expect(abrirLlave(r.llave, Date.now())).toMatchObject({ staffVenueId: ANA })
+  })
+
+  it('🔴 el aviso que la persona vio: con el sha256 del texto vigente pasa; si cambió entre leerlo y empezar ⇒ HUELLA_PERMISO_CAMBIO', async () => {
+    const visto = await shaDelAviso()
+    await expect(revisar(ANA, { consentimientoSha256: visto })).resolves.toMatchObject({ terminalId: CAJA })
+
+    // El DUEÑO publica el aviso de privacidad mientras la persona lee el texto en la caja.
+    prismaMock.privacyNoticeVersion.findFirst.mockResolvedValue({ id: 'caviso' })
+    await expect(revisar(ANA, { consentimientoSha256: visto })).rejects.toMatchObject({
+      statusCode: 422,
+      code: 'HUELLA_PERMISO_CAMBIO',
+      message: 'El aviso cambió. Léelo otra vez.',
+    })
+
+    // O corrige la dirección de la sucursal.
+    prismaMock.privacyNoticeVersion.findFirst.mockResolvedValue(null)
+    prismaMock.venue.findUnique.mockResolvedValue({
+      name: 'La Tienda',
+      address: 'Av. Dos 20',
+      city: 'Querétaro',
+      state: 'QRO',
+      zipCode: null,
+    })
+    expect(await codigo(revisar(ANA, { consentimientoSha256: visto }))).toBe('HUELLA_PERMISO_CAMBIO')
+    // Con el texto nuevo (la caja lo vuelve a mostrar), pasa.
+    expect(await codigo(revisar(ANA, { consentimientoSha256: await shaDelAviso() }))).toBe('sin error')
+  })
+
+  it('el texto del permiso para la caja trae su sha256 (el que la caja manda al empezar)', async () => {
+    const r = await permisoParaLaCaja({ venueId: VENUE, sesionId: SESION, staffVenueId: ANA, version: VERSION_VIGENTE_DEL_PERMISO })
+    expect(r).toEqual({
+      version: VERSION_VIGENTE_DEL_PERMISO,
+      texto: expect.stringContaining('La Tienda'),
+      sha256: crypto.createHash('sha256').update(r.texto, 'utf8').digest('hex'),
+    })
+  })
+
+  it('🔴 la constancia guarda el sha256 que la persona ACEPTÓ (el que mandó la caja), aunque el texto cambie después', async () => {
+    const visto = await shaDelAviso()
+    // Ya se revisó y se gastó la autorización; el DUEÑO corrige la dirección justo antes de que el servicio selle la llave.
+    prismaMock.venue.findUnique.mockResolvedValue({ name: 'La Tienda', address: 'Av. Dos 20', city: null, state: null, zipCode: null })
+    const { llave } = await empezar(ANA, { consentimientoSha256: visto })
+    expect(abrirLlave(llave, Date.now())!.consentimientoSha256).toBe(visto)
+    await guardar(llave)
+    expect(fila(ANA)!.consentimientoSha256).toBe(visto)
   })
 
   it('de otra sucursal o dada de baja ⇒ 404', async () => {
@@ -352,6 +487,8 @@ describe('empezar el alta', () => {
       autorizoStaffVenueId: GERENTE,
       consentimientoVersion: VERSION_VIGENTE_DEL_PERMISO,
       consentimientoSha256: crypto.createHash('sha256').update(texto, 'utf8').digest('hex'),
+      // La activación de la caja al empezar: reactivarla después invalida esta llave.
+      cajaActivadaAt: db.terminales[0].dactilarActivadaAt.getTime(),
     })
     expect(r.revision).toMatch(/^c[a-z0-9]{24}$/)
     expect(new Date(r.venceAt).getTime()).toBe(llave.venceAt)
@@ -568,12 +705,42 @@ describe('guardar el alta', () => {
     expect(fila(ANA)!.quitadaAt).toBeNull()
   })
 
-  it('los candados van en el orden único: Staff → StaffVenue → PlantillaDactilar → DactilarDeLaSucursal', async () => {
+  it('los candados van en el orden único: Venue → Terminal → Staff → StaffVenue → PlantillaDactilar → DactilarDeLaSucursal', async () => {
     const orden: string[] = []
     alTomarCandado = sql => orden.push(sql.match(/FROM "(\w+)"/)![1])
     const { llave } = await empezar(ANA)
     await guardar(llave)
-    expect(orden).toEqual(['Staff', 'StaffVenue', 'PlantillaDactilar', 'DactilarDeLaSucursal'])
+    expect(orden).toEqual(['Venue', 'Terminal', 'Staff', 'StaffVenue', 'PlantillaDactilar', 'DactilarDeLaSucursal'])
+  })
+
+  it('🔴 la caja se revisa DENTRO de la transacción: retirada mientras el guardar esperaba ⇒ HUELLA_APARATO y no guarda', async () => {
+    const { llave } = await empezar(ANA)
+    // Al tomar la fila de la caja, el DUEÑO ya la había retirado (su UPDATE terminó mientras el guardar esperaba).
+    alTomarCandado = sql => {
+      if (sql.includes('FROM "Terminal"')) Object.assign(db.terminales[0], { status: 'RETIRED', dactilarActivadaAt: null })
+    }
+    expect(await codigo(guardar(llave))).toBe('HUELLA_APARATO')
+    expect(fila(ANA)).toBeUndefined()
+    expect(registradas()).toHaveLength(0)
+  })
+
+  it('🔴 la caja mudada a otra sucursal mientras el guardar esperaba ⇒ HUELLA_APARATO y no guarda en la anterior', async () => {
+    const { llave } = await empezar(ANA)
+    alTomarCandado = sql => {
+      if (sql.includes('FROM "Terminal"')) Object.assign(db.terminales[0], { venueId: OTRA, dactilarActivadaAt: null })
+    }
+    expect(await codigo(guardar(llave))).toBe('HUELLA_APARATO')
+    expect(fila(ANA)).toBeUndefined()
+  })
+
+  it('🔴 reactivar la caja invalida una llave anterior ⇒ HUELLA_LLAVE', async () => {
+    const { llave } = await empezar(ANA)
+    // «Sacar aparato» (o retirarla y volverla a «Activa») apagó el lector y un gerente lo volvió a activar.
+    db.terminales[0].dactilarActivadaAt = new Date(db.terminales[0].dactilarActivadaAt.getTime() + 60_000)
+    await expect(guardar(llave)).rejects.toMatchObject({ code: 'HUELLA_LLAVE', message: 'Se venció el registro. Empieza otra vez.' })
+    expect(fila(ANA)).toBeUndefined()
+    // Una llave nueva, de la activación vigente, sí guarda.
+    expect((await guardar((await empezar(ANA)).llave)).cambio).toBe(1)
   })
 })
 
@@ -584,6 +751,30 @@ describe('repartir la lista a las cajas', () => {
     expect(await huellasParaLaCaja({ venueId: VENUE, sesionId: SESION, version: 1 })).toEqual({ version: 1, sinCambios: true })
     expect(prismaMock.plantillaDactilar.findMany).not.toHaveBeenCalled()
     expect(prismaMock.$transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: 'RepeatableRead' })
+  })
+
+  it('🔴 la caja se revisa DENTRO de la transacción: retirada mientras repartía ⇒ HUELLA_APARATO, sin plantillas', async () => {
+    huellaGuardada(ANA)
+    db.sucursales[VENUE] = 1
+    alTomarCandado = sql => {
+      if (sql.includes('FROM "Terminal"')) Object.assign(db.terminales[0], { status: 'RETIRED', dactilarActivadaAt: null })
+    }
+    expect(await codigo(huellasParaLaCaja({ venueId: VENUE, sesionId: SESION }))).toBe('HUELLA_APARATO')
+    expect(prismaMock.plantillaDactilar.findMany).not.toHaveBeenCalled()
+  })
+
+  it('🔴 tomar la caja en REPEATABLE READ mientras otra la cambia aborta con 40001: se repite y contesta la foto nueva', async () => {
+    huellaGuardada(ANA)
+    db.sucursales[VENUE] = 1
+    let vueltas = 0
+    alTomarCandado = sql => {
+      if (sql.includes('FROM "Terminal"') && ++vueltas === 1) {
+        throw Object.assign(new Error('could not serialize access due to concurrent update'), { code: 'P2010', meta: { code: '40001' } })
+      }
+    }
+    const r = (await huellasParaLaCaja({ venueId: VENUE, sesionId: SESION })) as { huellas: { staffVenueId: string }[] }
+    expect(r.huellas.map(h => h.staffVenueId)).toEqual([ANA])
+    expect(vueltas).toBe(2)
   })
 
   it('una sucursal sin huellas tiene la versión 0', async () => {

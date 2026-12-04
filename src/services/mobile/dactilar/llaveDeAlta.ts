@@ -11,13 +11,15 @@ export type LlaveDeAlta = {
   tipo: 'alta-dactilar'
   venueId: string
   terminalId: string
+  /** `Terminal.dactilarActivadaAt` (ms) al empezar: si la caja se reactivó después (sacarla, retirarla, mudarla), la llave ya no vale. */
+  cajaActivadaAt: number
   staffVenueId: string
   revision: string
   /** El `cambio` de la huella de la persona al empezar (0 si no tenía fila). */
   cambioAlEmpezar: number
   autorizoStaffVenueId: string
   consentimientoVersion: string
-  /** sha256 del texto del permiso, ya lleno, que la persona aceptó con su PIN. */
+  /** sha256 del texto del permiso, ya lleno, que la persona vio en la caja y aceptó con su PIN (el que mandó la caja). */
   consentimientoSha256: string
   venceAt: number
 }

@@ -34,7 +34,7 @@ import { empezarAltaSchema, guardarAltaSchema, quitarSchema } from '@/schemas/mo
 import { getTeamMember } from '@/services/dashboard/team.dashboard.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { createTokenCipher } from '@/lib/token-encryption'
-import { VERSION_VIGENTE_DEL_PERMISO } from '@/services/mobile/dactilar/textosDelPermiso'
+import { VERSION_VIGENTE_DEL_PERMISO, textoDelPermiso } from '@/services/mobile/dactilar/textosDelPermiso'
 import {
   FORMATO_DACTILAR,
   TOPE_POR_SUCURSAL,
@@ -136,7 +136,9 @@ function ficha(id: string, staffId: string, nombre: string, extra: Fila = {}): F
 
 function sembrar() {
   db = {
-    sesiones: { [SESION]: { id: SESION, deviceId: 'uid-caja-1', revokedAt: null, staffId: STAFF_GERENTE } },
+    sesiones: {
+      [SESION]: { id: SESION, venueId: VENUE, venuesConLlave: [], deviceId: 'uid-caja-1', revokedAt: null, staffId: STAFF_GERENTE },
+    },
     terminales: [
       {
         id: CAJA,
@@ -270,12 +272,15 @@ function conectarBase() {
 }
 
 const antes = process.env.DACTILAR_PLANTILLA_KEY
-beforeEach(() => {
+/** El sha256 del texto del permiso de la sucursal: el que la caja recibe en `GET …/permiso` y manda al empezar. */
+let shaDelAviso: string
+beforeEach(async () => {
   process.env.DACTILAR_PLANTILLA_KEY = 'e'.repeat(64)
   cifradosVistos = []
   alTomarCandado = null
   sembrar()
   conectarBase()
+  shaDelAviso = (await textoDelPermiso(VENUE, VERSION_VIGENTE_DEL_PERMISO)).sha256
   ;(staffHasPermissionInVenue as jest.Mock).mockResolvedValue(true)
   consola = (['log', 'info', 'warn', 'error', 'debug'] as const).map(n => jest.spyOn(console, n).mockImplementation(() => undefined))
 })
@@ -337,6 +342,7 @@ const cuerpoEmpezar = (extra: Fila = {}) => ({
   staffVenueId: PERSONA,
   pinDeLaPersona: PIN,
   consentimientoVersion: VERSION_VIGENTE_DEL_PERMISO,
+  consentimientoSha256: shaDelAviso,
   ...extra,
 })
 const empezarHttp = (extra: Fila = {}) => http(RUTA.empezar, { body: cuerpoEmpezar(extra), token: 'tok' })
@@ -357,8 +363,8 @@ async function darDeAlta(staffVenueId = PERSONA) {
     sesionId: SESION,
     autorizoStaffVenueId: GERENTE,
     staffVenueId,
-    pinDeLaPersona: db.fichas.find(f => f.id === staffVenueId)!.pin,
     consentimientoVersion: VERSION_VIGENTE_DEL_PERMISO,
+    consentimientoSha256: shaDelAviso,
   })
   const r = await guardarAlta({
     venueId: VENUE,
@@ -543,8 +549,8 @@ describe('🔴 las respuestas de error de las rutas (con el manejador global rea
           sesionId: SESION,
           autorizoStaffVenueId: GERENTE,
           staffVenueId: PERSONA,
-          pinDeLaPersona: PIN,
           consentimientoVersion: VERSION_VIGENTE_DEL_PERMISO,
+          consentimientoSha256: shaDelAviso,
         })
         db.terminales[0].dactilarActivadaAt = null
         return guardarHttp(llave)

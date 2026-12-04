@@ -12,6 +12,7 @@ const llave = (cambios: Partial<LlaveDeAlta> = {}): LlaveDeAlta => ({
   tipo: 'alta-dactilar',
   venueId: 'cvenue000000000000000000a',
   terminalId: 'cterminal0000000000000000',
+  cajaActivadaAt: AHORA - 60_000,
   staffVenueId: 'cstaffvenue00000000000000',
   revision: 'crevision0000000000000000',
   cambioAlEmpezar: 2,

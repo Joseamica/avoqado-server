@@ -25,7 +25,8 @@ export function exigirDactilar(_req: Request, _res: Response, next: NextFunction
 const permisoDeRegistrar = checkPermission('teams:update')
 
 /**
- * Antes de `checkPermission`: la caja, la persona y su PIN. Así un PIN mal tecleado no gasta la autorización del gerente.
+ * Antes de `checkPermission`: la caja, el aviso que la persona vio, la persona y su PIN. Así un PIN mal tecleado o un aviso que
+ * cambió mientras se leía no gastan la autorización del gerente; el PIN se compara sólo aquí.
  * Sin una autorización VIVA en la petición (`X-Permission-Override`; uno inventado no cuenta), primero el permiso de la sesión:
  * si no lo tiene, el MISMO 403 de `checkPermission` sin comparar el PIN de nadie (no hay nada que gastar). Si no, una cajera sin
  * el permiso podría probar si un PIN es de una compañera (422 contra 403).
@@ -49,6 +50,8 @@ export async function revisarPersonaDelAlta(req: Request, res: Response, next: N
       sesionId: sesionId(req),
       staffVenueId: req.body.staffVenueId,
       pinDeLaPersona: req.body.pinDeLaPersona,
+      consentimientoVersion: req.body.consentimientoVersion,
+      consentimientoSha256: req.body.consentimientoSha256,
     })
     next()
   } catch (error) {
@@ -70,14 +73,14 @@ export async function activarCaja(req: Request, res: Response, next: NextFunctio
 /** @route POST /api/v1/mobile/venues/:venueId/dactilar/altas */
 export async function empezarAlta(req: Request, res: Response, next: NextFunction) {
   try {
-    const { staffVenueId, pinDeLaPersona, consentimientoVersion } = req.body
+    const { staffVenueId, consentimientoVersion, consentimientoSha256 } = req.body
     const r = await servicio.empezarAlta({
       venueId: req.params.venueId,
       sesionId: sesionId(req),
       autorizoStaffVenueId: await autoriza(req),
       staffVenueId,
-      pinDeLaPersona,
       consentimientoVersion,
+      consentimientoSha256,
     })
     res.status(201).json(r)
   } catch (error) {
@@ -123,7 +126,7 @@ export async function personas(req: Request, res: Response, next: NextFunction) 
   }
 }
 
-/** @route GET /api/v1/mobile/venues/:venueId/dactilar/permiso?staffVenueId= */
+/** @route GET /api/v1/mobile/venues/:venueId/dactilar/permiso?staffVenueId= — `{ version, texto, sha256 }` */
 export async function permiso(req: Request, res: Response, next: NextFunction) {
   try {
     const { staffVenueId } = req.query as { staffVenueId: string }

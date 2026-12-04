@@ -16,6 +16,10 @@ export const empezarAltaSchema = z.object({
       .string()
       .max(40, { message: 'La versión del permiso es muy larga.' })
       .refine(esVersionDelPermiso, { message: 'Esta versión del permiso ya no existe. Actualiza la caja.' }),
+    // El sha256 (hex en minúsculas) del texto que la caja mostró, tal como lo dio `GET …/dactilar/permiso`.
+    consentimientoSha256: z
+      .string({ required_error: 'Falta el aviso que viste. Léelo otra vez.' })
+      .regex(/^[0-9a-f]{64}$/, { message: 'El aviso no es válido. Léelo otra vez.' }),
   }),
 })
 
