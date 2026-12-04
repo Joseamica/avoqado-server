@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "25edaa035b12e58dd171a6253366dd37859a01ab",
+  "sourceRef": "c095f4c8e6d653fcab65155d8500e29756a031eb",
   "version": "develop (PR #481 y rama feat/dia-de-negocio, sin publicar; hz:117e7d39:D6)",
   "pasos": [
     {
@@ -205,7 +205,7 @@
     {
       "paso": 3,
       "archivo": "src/locales/es/reports.json",
-      "linea": 1000,
+      "linea": 1001,
       "cita": "\"apart\": \"Aparte: no entra en «Neto cobrado»\","
     }
   ],
@@ -252,17 +252,17 @@
     {
       "ruta": "Antes: Métricas sólo con reportes avanzados",
       "archivo": "src/pages/Reports/SalesSummary.tsx",
-      "linea": 2019
+      "linea": 2057
     },
     {
       "ruta": "Antes: con un método de pago elegido el panel filtra",
       "archivo": "src/pages/Reports/SalesSummary.tsx",
-      "linea": 830
+      "linea": 944
     },
     {
       "ruta": "Antes: con filtro no salen brutas, netas ni diferidas",
       "archivo": "src/pages/Reports/SalesSummary.tsx",
-      "linea": 2235
+      "linea": 2122
     },
     {
       "ruta": "Antes: texto Filtrar por",
@@ -282,7 +282,7 @@
     {
       "ruta": "Antes: el panel manda el comercio y el método",
       "archivo": "src/pages/Reports/SalesSummary.tsx",
-      "linea": 1054
+      "linea": 1141
     },
     {
       "ruta": "Antes: texto Comercio",
