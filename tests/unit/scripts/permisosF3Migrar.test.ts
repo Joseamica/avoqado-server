@@ -410,17 +410,30 @@ describe('confirmación contra producción', () => {
   })
 })
 
-describe('--foto y --aplicar · el servidor en vivo ya es 3a y habla con la MISMA base (Codex f3-código r1 #1 y r2 #1)', () => {
+describe('--foto y --aplicar · el servidor en vivo ya es 3a y habla con la MISMA base (Codex f3-código r1 #1, r2 #1 y r3)', () => {
   const respuesta = (body: unknown, status = 200) => ({ ok: status === 200, status, json: async () => body })
-  // La huella de la base de mentira (`sys:7300000000000000001/av-db`), igual a la que calcula `calcularHuellaDeLaBase`.
-  const BD = require('node:crypto').createHash('sha256').update('sys:7300000000000000001/av-db').digest('hex').slice(0, 12) as string
-  const base = { $queryRaw: jest.fn(async () => [{ id: '7300000000000000001', bd: 'av-db' }]) } as any
-  const BUENA = respuesta({ status: 'ok', timestamp: 'x', listasExactas: 1, bd: BD })
+  // Base de mentira: contesta según la consulta; 'sin-permiso' simula una credencial que no lee `pg_control_system()`.
+  const baseFalsa = (o: { sys?: 'sin-permiso'; oid?: 'sin-permiso' } = {}) =>
+    ({
+      $queryRaw: jest.fn(async (sql: TemplateStringsArray) => {
+        const esSys = sql.join('?').includes('pg_control_system')
+        if ((esSys ? o.sys : o.oid) === 'sin-permiso') throw new Error('permission denied')
+        return [esSys ? { id: '7300000000000000001', bd: 'av-db' } : { id: '16384', bd: 'av-db', arranque: '1733330000123456' }]
+      }),
+    }) as any
+  const hex = (x: string) => (require('node:crypto').createHash('sha256').update(x).digest('hex') as string).slice(0, 12)
+  const SYS = `sys-${hex('sys:7300000000000000001/av-db')}`
+  const OID = `oid-${hex('oid:16384/av-db/1733330000123456')}`
+  const base = baseFalsa()
+  const salud = (bd?: unknown, marca = 1) =>
+    respuesta({ status: 'ok', timestamp: 'x', listasExactas: marca, ...(bd === undefined ? {} : { bd }) })
+  const BUENA = salud(SYS)
   const VIEJA = respuesta({ status: 'ok', timestamp: 'x' })
   const sinEsperar = async () => undefined
+  const cinco = (r: unknown) => jest.fn(async () => r)
 
   it('pide /health 5 veces, con ~2 s entre una y otra, y pasa si TODAS traen la marca y la huella de ESTA base', async () => {
-    const fetch = jest.fn(async () => BUENA)
+    const fetch = cinco(BUENA)
     const esperar = jest.fn(async () => undefined)
     await expect(exigirServidorConListasExactas('https://api.ejemplo.test/', base, { fetch, esperar })).resolves.toBeUndefined()
     expect(fetch).toHaveBeenCalledTimes(5)
@@ -429,29 +442,40 @@ describe('--foto y --aplicar · el servidor en vivo ya es 3a y habla con la MISM
     expect(esperar).toHaveBeenCalledWith(2000)
   })
 
+  it('🔴 calcula con el MÉTODO que reporta el servidor: un servidor «oid-» coincide aunque el script pueda leer system_identifier', async () => {
+    await expect(
+      exigirServidorConListasExactas('https://api.ejemplo.test', baseFalsa(), { fetch: cinco(salud(OID)), esperar: sinEsperar }),
+    ).resolves.toBeUndefined()
+  })
+
+  it('🔴 se niega con un mensaje claro si el script no puede calcular el método que reporta el servidor', async () => {
+    await expect(
+      exigirServidorConListasExactas('https://api.ejemplo.test', baseFalsa({ sys: 'sin-permiso' }), {
+        fetch: cinco(BUENA),
+        esperar: sinEsperar,
+      }),
+    ).rejects.toThrow(/no puede calcular la huella «sys»/)
+  })
+
   it.each([
     ['una respuesta del servidor viejo (sin la marca)', [BUENA, BUENA, VIEJA, BUENA, BUENA], /todavía no es el 3a/],
     ['un error de HTTP', [BUENA, respuesta({}, 503), BUENA, BUENA, BUENA], /No se pudo leer/],
-    ['una marca distinta', [BUENA, BUENA, BUENA, BUENA, respuesta({ status: 'ok', listasExactas: 2, bd: BD })], /todavía no es el 3a/],
-    [
-      'un servidor 3a de OTRA base',
-      [BUENA, BUENA, respuesta({ status: 'ok', listasExactas: 1, bd: 'aaaaaaaaaaaa' }), BUENA, BUENA],
-      /otra base/,
-    ],
-    ['un servidor 3a sin huella', [BUENA, respuesta({ status: 'ok', listasExactas: 1 }), BUENA, BUENA, BUENA], /otra base/],
+    ['una marca distinta', [BUENA, BUENA, BUENA, BUENA, salud(SYS, 2)], /todavía no es el 3a/],
+    ['un servidor 3a de OTRA base', [BUENA, BUENA, salud('sys-aaaaaaaaaaaa'), BUENA, BUENA], /otra base/],
+    ['un servidor 3a de OTRA base por el respaldo', [BUENA, salud('oid-aaaaaaaaaaaa'), BUENA, BUENA, BUENA], /otra base/],
+    ['un servidor 3a sin huella', [BUENA, salud(), BUENA, BUENA, BUENA], /no trae una huella válida/],
+    ['una huella sin método', [BUENA, salud(hex('sys:7300000000000000001/av-db')), BUENA, BUENA, BUENA], /no trae una huella válida/],
   ])('🔴 se niega con %s', async (_caso, respuestas, mensaje) => {
     const fetch = jest.fn()
     for (const r of respuestas) fetch.mockResolvedValueOnce(r)
     await expect(exigirServidorConListasExactas('https://api.ejemplo.test', base, { fetch, esperar: sinEsperar })).rejects.toThrow(mensaje)
   })
 
-  it('🔴 se niega si no puede calcular la huella de su propia base, sin preguntarle al servidor', async () => {
-    const fetch = jest.fn(async () => BUENA)
-    const sinPermiso = { $queryRaw: jest.fn(async () => Promise.reject(new Error('permission denied'))) } as any
-    await expect(exigirServidorConListasExactas('https://api.ejemplo.test', sinPermiso, { fetch, esperar: sinEsperar })).rejects.toThrow(
-      /huella de esta base/,
-    )
-    expect(fetch).not.toHaveBeenCalled()
+  it('🔴 se niega si no puede calcular ninguna huella de su propia base', async () => {
+    const sinPermiso = baseFalsa({ sys: 'sin-permiso', oid: 'sin-permiso' })
+    await expect(
+      exigirServidorConListasExactas('https://api.ejemplo.test', sinPermiso, { fetch: cinco(BUENA), esperar: sinEsperar }),
+    ).rejects.toThrow(/no puede calcular la huella/)
   })
 
   it('🔴 se niega si la red falla, y si la dirección no es https', async () => {
@@ -459,7 +483,7 @@ describe('--foto y --aplicar · el servidor en vivo ya es 3a y habla con la MISM
     await expect(exigirServidorConListasExactas('https://api.ejemplo.test', base, { fetch: falla, esperar: sinEsperar })).rejects.toThrow(
       Detenido,
     )
-    const fetch = jest.fn(async () => BUENA)
+    const fetch = cinco(BUENA)
     for (const url of [undefined, '', 'http://api.ejemplo.test', 'api.ejemplo.test'])
       await expect(exigirServidorConListasExactas(url, base, { fetch, esperar: sinEsperar })).rejects.toThrow(/--servidor <https/)
     expect(fetch).not.toHaveBeenCalled()

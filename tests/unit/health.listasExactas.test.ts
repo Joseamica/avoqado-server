@@ -7,36 +7,64 @@ import { createHash } from 'node:crypto'
 import request from 'supertest'
 import app from '../../src/app'
 import { MARCA_DE_SALUD } from '../../src/lib/permisosDelRol'
-import { calcularHuellaDeLaBase, iniciarHuellaDeLaBase } from '../../src/lib/huellaDeLaBase'
+import { calcularHuellaDeLaBase, iniciarHuellaDeLaBase, metodoDeHuella } from '../../src/lib/huellaDeLaBase'
 
-const base = (filas: unknown) => ({ $queryRaw: jest.fn(async () => filas) }) as any
-const ESPERADA = createHash('sha256').update('sys:7300000000000000001/av-db').digest('hex').slice(0, 12)
+/**
+ * Base de mentira: contesta según la consulta. `sys` = la fila de `pg_control_system()` o 'sin-permiso'; `oid` = la del respaldo.
+ */
+const SYS = { id: '7300000000000000001', bd: 'av-db' }
+const OID = { id: '16384', bd: 'av-db', arranque: '1733330000123456' }
+const baseFalsa = (o: { sys?: object | 'sin-permiso'; oid?: object | 'sin-permiso' } = {}) =>
+  ({
+    $queryRaw: jest.fn(async (sql: TemplateStringsArray) => {
+      const r = sql.join('?').includes('pg_control_system') ? (o.sys ?? SYS) : (o.oid ?? OID)
+      if (r === 'sin-permiso') throw new Error('permission denied for function pg_control_system')
+      return [r]
+    }),
+  }) as any
+const hex = (x: string) => createHash('sha256').update(x).digest('hex').slice(0, 12)
+const ESPERADA = `sys-${hex('sys:7300000000000000001/av-db')}`
+const DE_RESPALDO = `oid-${hex('oid:16384/av-db/1733330000123456')}`
 
 describe('huella de la base', () => {
-  it('son los primeros 12 hex del sha256 de system_identifier y current_database()', async () => {
-    expect(await calcularHuellaDeLaBase(base([{ id: '7300000000000000001', bd: 'av-db' }]))).toBe(ESPERADA)
+  it('«sys-»: los primeros 12 hex del sha256 de system_identifier y current_database()', async () => {
+    expect(await calcularHuellaDeLaBase(baseFalsa())).toBe(ESPERADA)
   })
 
-  it('si system_identifier no se puede leer (permiso), usa el oid de la base, con otro prefijo para que nunca coincidan', async () => {
-    const db = {
-      $queryRaw: jest
-        .fn()
-        .mockRejectedValueOnce(new Error('permission denied for function pg_control_system'))
-        .mockResolvedValueOnce([{ id: '16384', bd: 'av-db' }]),
-    } as any
-    const esperada = createHash('sha256').update('oid:16384/av-db').digest('hex').slice(0, 12)
-    expect(await calcularHuellaDeLaBase(db)).toBe(esperada)
+  it('si system_identifier no se puede leer (permiso), «oid-»: oid de la base, su nombre y el arranque de Postgres', async () => {
+    const db = baseFalsa({ sys: 'sin-permiso' })
+    expect(await calcularHuellaDeLaBase(db)).toBe(DE_RESPALDO)
     expect(db.$queryRaw).toHaveBeenCalledTimes(2)
-    expect(esperada).not.toBe(createHash('sha256').update('sys:16384/av-db').digest('hex').slice(0, 12))
+  })
+
+  it('🔴 el respaldo distingue dos clústeres con la misma base y el mismo oid (por el arranque de Postgres)', async () => {
+    const uno = await calcularHuellaDeLaBase(baseFalsa({ sys: 'sin-permiso' }))
+    const otro = await calcularHuellaDeLaBase(baseFalsa({ sys: 'sin-permiso', oid: { ...OID, arranque: '1733339999000000' } }))
+    expect(uno).toBe(DE_RESPALDO)
+    expect(otro).toMatch(/^oid-[0-9a-f]{12}$/)
+    expect(otro).not.toBe(uno)
+  })
+
+  it('con el método pedido calcula SÓLO ése: «oid» aunque pueda leer system_identifier; «sys» sin permiso lanza', async () => {
+    const db = baseFalsa()
+    expect(await calcularHuellaDeLaBase(db, 'oid')).toBe(DE_RESPALDO)
+    expect(db.$queryRaw).toHaveBeenCalledTimes(1)
+    await expect(calcularHuellaDeLaBase(baseFalsa({ sys: 'sin-permiso' }), 'sys')).rejects.toThrow()
+  })
+
+  it('metodoDeHuella lee el método del valor, y nada más', () => {
+    expect(metodoDeHuella(ESPERADA)).toBe('sys')
+    expect(metodoDeHuella(DE_RESPALDO)).toBe('oid')
+    for (const x of [undefined, null, 1, '', 'abc123abc123', 'sys-xyz', 'sys-ABCDEFABCDEF', `${ESPERADA}0`, 'otro-abcdefabcdef'])
+      expect(metodoDeHuella(x)).toBeNull()
   })
 
   it('si fallan los dos caminos, lanza', async () => {
-    const db = { $queryRaw: jest.fn(async () => Promise.reject(new Error('sin conexión'))) } as any
-    await expect(calcularHuellaDeLaBase(db)).rejects.toThrow()
+    await expect(calcularHuellaDeLaBase(baseFalsa({ sys: 'sin-permiso', oid: 'sin-permiso' }))).rejects.toThrow()
   })
 
   it('sin fila, lanza (quien la usa decide)', async () => {
-    await expect(calcularHuellaDeLaBase(base([]))).rejects.toThrow()
+    await expect(calcularHuellaDeLaBase({ $queryRaw: jest.fn(async () => []) } as any)).rejects.toThrow()
   })
 })
 
@@ -54,7 +82,7 @@ describe('GET /health', () => {
   })
 
   it('con la huella calculada al arrancar, trae `bd` junto a la marca (aditivo)', async () => {
-    await iniciarHuellaDeLaBase(base([{ id: '7300000000000000001', bd: 'av-db' }]))
+    await iniciarHuellaDeLaBase(baseFalsa())
     const res = await request(app).get('/health')
     expect(res.body).toEqual({ status: 'ok', timestamp: expect.any(String), listasExactas: 1, bd: ESPERADA })
   })
