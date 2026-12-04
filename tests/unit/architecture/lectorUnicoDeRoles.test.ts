@@ -24,6 +24,9 @@ const FUENTES = [...archivos('src'), ...archivos('scripts')].map(f => ({ f, text
 /** El texto sin comentarios (los comentarios pueden nombrar las columnas para explicarlas). */
 const sinComentarios = (t: string) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')
 
+/** El único archivo que escribe la tabla con SQL crudo (un UPDATE por lote, bajo `LOCK TABLE … IN EXCLUSIVE MODE`). */
+const MIGRACION_A_LISTA_EXACTA = 'scripts/permisos-f3-migrar-a-lista-exacta.ts'
+
 /** Quienes escriben la tabla o la copian entera: pueden ver sus columnas. */
 const ESCRITORES = new Set([
   'src/lib/permisosDelRol.ts',
@@ -32,6 +35,8 @@ const ESCRITORES = new Set([
   'src/controllers/dashboard/rolePermission.controller.ts',
   'src/services/organization-dashboard/venueDuplication.service.ts',
   'scripts/negar-aprobar-a-supervisores.ts',
+  // «Permisos como Square», fase 3: pasa todas las heredadas a lista exacta (con la tabla apartada en EXCLUSIVE)
+  MIGRACION_A_LISTA_EXACTA,
   // borra las filas al borrar la sucursal (nadie más escribe una sucursal que se está borrando)
   'src/services/dashboard/venue.dashboard.service.ts',
 ])
@@ -106,14 +111,17 @@ describe('lector único de VenueRolePermission', () => {
     expect(malas).toEqual([])
   })
 
-  it('no hay SQL crudo sobre la tabla (salvo apartarla en el candado de los escritores)', () => {
+  it('no hay SQL crudo sobre la tabla (salvo apartarla en el candado de los escritores, y el script de la lista exacta)', () => {
     // `candadosDePuestos` la aparta en ROW EXCLUSIVE para no cruzarse con el paso de la migración: no lee ni escribe filas.
     const APARTAR = 'tx.$executeRaw`LOCK TABLE "VenueRolePermission" IN ROW EXCLUSIVE MODE`'
-    const malas = FUENTES.filter(({ f, texto }) =>
-      /\$(queryRaw|executeRaw)(Unsafe)?[\s\S]{0,400}VenueRolePermission/.test(
-        f === 'src/lib/permisosDelRol.ts' ? sinComentarios(texto).replace(APARTAR, '') : texto,
-      ),
-    ).map(({ f }) => f)
+    expect(FUENTES.some(({ f }) => f === MIGRACION_A_LISTA_EXACTA)).toBe(true) // la excepción nombra un archivo que existe
+    const malas = FUENTES.filter(({ f }) => f !== MIGRACION_A_LISTA_EXACTA)
+      .filter(({ f, texto }) =>
+        /\$(queryRaw|executeRaw)(Unsafe)?[\s\S]{0,400}VenueRolePermission/.test(
+          f === 'src/lib/permisosDelRol.ts' ? sinComentarios(texto).replace(APARTAR, '') : texto,
+        ),
+      )
+      .map(({ f }) => f)
     expect(malas).toEqual([])
   })
 
