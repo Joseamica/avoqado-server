@@ -1,17 +1,17 @@
 /**
  * hz:1d10e3f9:D5 — «Todos los permisos» (`*:*`) se saltaba la marca blanca: el filtro sólo conocía permisos sueltos y el
- * comodín pasaba entero. Ahora `*:*` (y cualquier comodín de todos los recursos, `*:acción`) vale «la lista conocida menos lo
- * que la marca blanca le quita al puesto», igual que las piezas sueltas. `recurso:*` (la forma de fábrica de OWNER, ADMIN y
- * MANAGER) se queda como hoy a propósito: cambiarlo movería el acceso de todos esos puestos en las sucursales con marca blanca.
+ * comodín pasaba entero. Ahora `*:*` vale «lo conocido menos lo que la sucursal le APAGA a ese puesto» (función en la
+ * configuración sin el puesto en `allowedRoles`); lo que la configuración ni menciona lo conserva, como los puestos de fábrica.
+ * `recurso:*` (la forma de fábrica de OWNER, ADMIN y MANAGER) y `*:acción` se quedan como hoy a propósito.
  * Todos los lectores (panel, MCP, asistente) pasan por `getUserAccess` → `hasPermission`: se prueba por ahí con la base simulada.
  */
 import { prismaMock } from '@tests/__helpers__/setup'
 import { getUserAccess, hasPermission } from '@/services/access/access.service'
-import { filtrarPorMarcaBlanca, type MarcaBlancaDelPuesto } from '@/services/access/marcaBlanca'
+import { accesoPorFuncion, filtrarPorMarcaBlanca, type MarcaBlancaDelPuesto } from '@/services/access/marcaBlanca'
 import { permissionListGrants } from '@/lib/permissions'
 import { StaffRole } from '@prisma/client'
 
-/** Promociones restringida a OWNER; pedidos y menú para todos; TPVs NO encendida en la configuración. */
+/** Promociones restringida a OWNER; pedidos y menú para OWNER/ADMIN/MANAGER; TPVs ni se mencionan. */
 const CONFIG = {
   enabledFeatures: [
     { code: 'AVOQADO_PROMOTIONS', source: 'core', access: { allowedRoles: ['OWNER'], dataScope: 'venue' } },
@@ -65,12 +65,13 @@ describe('marca blanca + «Todos los permisos» (*:*)', () => {
       ['lista exacta', { exactPermissions: ['*:*'], exactSince: FECHA }],
       ['fila heredada', { permissions: ['*:*'] }],
     ])(
-      'ADMIN con *:* (%s): pierde Promociones (sólo OWNER) y TPVs (no encendida); conserva pedidos, menú y lo de sistema',
+      'ADMIN con *:* (%s): pierde Promociones (sólo OWNER); conserva pedidos, menú, TPVs (no mencionada) y lo de sistema',
       async (_n, fila) => {
         negocio({ role: StaffRole.ADMIN, config: CONFIG, fila })
         const access = await getUserAccess('staff1', 'v1')
         for (const p of PROMOCIONES) expect(hasPermission(access, p)).toBe(false)
-        expect(hasPermission(access, 'tpv:read')).toBe(false)
+        expect(hasPermission(access, 'tpv:read')).toBe(true)
+        expect(hasPermission(access, 'inventory:read')).toBe(true)
         expect(hasPermission(access, 'orders:read')).toBe(true)
         expect(hasPermission(access, 'online-orders:manage')).toBe(true)
         expect(hasPermission(access, 'menu:write')).toBe(true)
@@ -94,19 +95,30 @@ describe('marca blanca + «Todos los permisos» (*:*)', () => {
       expect(hasPermission(access, 'orders:read')).toBe(true)
     })
 
-    it('*:acción (comodín de todos los recursos) también: *:read no da discounts:read, sí orders:read', () => {
-      const marca = marcaDe(StaffRole.ADMIN)
-      const lista = filtrarPorMarcaBlanca(['*:read'], StaffRole.ADMIN, marca)
-      expect(conceden(lista, 'discounts:read')).toBe(false)
-      expect(conceden(lista, 'orders:read')).toBe(true)
-      expect(conceden(lista, 'orders:write')).toBe(false)
+    it('configuración de telecom (sólo sus pantallas; Comisiones sólo para OWNER): ADMIN con *:* conserva inventario, SIMs, pedidos y cobros', () => {
+      const telecom = {
+        enabledFeatures: [
+          { code: 'COMMAND_CENTER', source: 'module_specific' },
+          { code: 'SERIALIZED_STOCK', source: 'module_specific' },
+          { code: 'STORES_ANALYSIS', source: 'module_specific', access: { allowedRoles: ['OWNER'], dataScope: 'org' } },
+          { code: 'AVOQADO_COMMISSIONS', source: 'avoqado_core', access: { allowedRoles: ['OWNER'], dataScope: 'venue' } },
+        ],
+      }
+      const marca = { whiteLabelEnabled: true, featureAccess: accesoPorFuncion({ config: telecom }, StaffRole.ADMIN).featureAccess }
+      const lista = filtrarPorMarcaBlanca(['*:*'], StaffRole.ADMIN, marca)
+      for (const p of ['inventory:read', 'serialized-inventory:sell', 'orders:read', 'payments:read', 'tpv:read', 'shifts:close']) {
+        expect(conceden(lista, p)).toBe(true)
+      }
+      expect(conceden(lista, 'commissions:read')).toBe(false)
+      expect(conceden(lista, 'attendance:org-manage')).toBe(false)
     })
 
     it('OWNER con *:* en la misma sucursal conserva Promociones (la configuración se la da a él)', async () => {
       negocio({ role: StaffRole.OWNER, config: CONFIG, fila: { exactPermissions: ['*:*'], exactSince: FECHA } })
       const access = await getUserAccess('staff1', 'v1')
       for (const p of PROMOCIONES) expect(hasPermission(access, p)).toBe(true)
-      expect(hasPermission(access, 'tpv:read')).toBe(false)
+      expect(hasPermission(access, 'tpv:read')).toBe(true)
+      expect(access.corePermissions).toEqual(['*:*'])
     })
   })
 
@@ -133,6 +145,10 @@ describe('marca blanca + «Todos los permisos» (*:*)', () => {
         'scale:use',
         'sin-permisos:ninguno',
       ])
+    })
+
+    it('*:acción se queda como hoy: pasa entero (abrirlo ganaría dependencias en el asistente)', () => {
+      expect(filtrarPorMarcaBlanca(['*:read', 'discounts:read'], StaffRole.ADMIN, marcaDe(StaffRole.ADMIN))).toEqual(['*:read'])
     })
 
     it('recurso:* (la forma de fábrica de OWNER/ADMIN/MANAGER) se queda como hoy: pasa entero', () => {

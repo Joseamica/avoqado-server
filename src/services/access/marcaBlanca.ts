@@ -223,34 +223,36 @@ export function accesoPorFuncion(
  * CENTRALIZED PERMISSION FILTERING FOR WHITE-LABEL: con marca blanca (y fuera de SUPERADMIN) se quita cada permiso cuya función
  * no está encendida o no es para el puesto. Un permiso que no está en `PERMISSION_TO_FEATURE_MAP` se conserva (de sistema).
  *
- * Un comodín de TODOS los recursos (`*:*` «Todos los permisos», `*:acción`) se abre en lo conocido menos lo quitado
- * (`quitarDeLista`), así no se salta la marca blanca (hz:1d10e3f9:D5). `recurso:*` pasa entero como siempre: es la forma de
- * fábrica de OWNER, ADMIN y MANAGER, y abrirlo cambiaría el acceso de esos puestos en toda sucursal con marca blanca.
+ * «Todos los permisos» (`*:*`) se abre en lo conocido menos lo que la sucursal le APAGA AL PUESTO (función en su configuración
+ * sin el puesto en `allowedRoles`), con `quitarDeLista`; así no se salta esa restricción (hz:1d10e3f9:D5). Lo que la configuración
+ * ni menciona lo conserva, como los puestos de fábrica: la configuración de telecom sólo nombra sus 5 pantallas, y quitarle por eso
+ * pedidos, cobros o inventario dejaría a «Todos los permisos» con menos que un ADMIN de fábrica. `recurso:*` y `*:acción` pasan
+ * enteros como hoy: abrirlos cambiaría a los puestos de fábrica, y un `*:acción` abierto ganaría dependencias en el asistente.
  */
 export function filtrarPorMarcaBlanca(permisos: string[], role: StaffRole, marca: MarcaBlancaDelPuesto): string[] {
   if (!marca.whiteLabelEnabled || role === StaffRole.SUPERADMIN) return permisos
-  const permitido = (p: string) => {
-    const featureCode = PERMISSION_TO_FEATURE_MAP[p]
-    return !featureCode || marca.featureAccess[featureCode]?.allowed === true
-  }
-  const deTodos = permisos.filter(p => p.startsWith('*:'))
-  const sueltos = permisos.filter(p => !p.startsWith('*:') && permitido(p))
-  if (deTodos.length === 0) return sueltos
-  const quitados = Object.keys(PERMISSION_TO_FEATURE_MAP).filter(p => !permitido(p))
-  const llave = `${deTodos.join(',')}|${quitados.join(',')}`
-  let abiertos = comodinesAbiertos.get(llave)
+  const sueltos = permisos.filter(permission => {
+    if (permission === '*:*') return false
+    const featureCode = PERMISSION_TO_FEATURE_MAP[permission]
+    if (!featureCode) return true
+    return marca.featureAccess[featureCode]?.allowed === true
+  })
+  if (!permisos.includes('*:*')) return sueltos
+  const apagados = Object.keys(PERMISSION_TO_FEATURE_MAP).filter(p => marca.featureAccess[PERMISSION_TO_FEATURE_MAP[p]]?.allowed === false)
+  const llave = apagados.join(',')
+  let abiertos = todoMenos.get(llave)
   if (!abiertos) {
-    const s = new Set(deTodos)
-    quitarDeLista(s, quitados)
+    const s = new Set(['*:*'])
+    quitarDeLista(s, apagados)
     abiertos = [...s]
-    // ponytail: ~5 ms por apertura en el peor caso; se recuerda por (comodines, quitados), que son pocas combinaciones.
-    if (comodinesAbiertos.size >= 200) comodinesAbiertos.clear()
-    comodinesAbiertos.set(llave, abiertos)
+    // ponytail: ~5 ms por apertura; se recuerda por lo apagado, que son pocas combinaciones (tope 200).
+    if (todoMenos.size >= 200) todoMenos.clear()
+    todoMenos.set(llave, abiertos)
   }
   return [...new Set([...sueltos, ...abiertos])]
 }
 
-const comodinesAbiertos = new Map<string, string[]>()
+const todoMenos = new Map<string, string[]>()
 
 /**
  * El módulo de marca blanca de cada sucursal, por lotes (3 consultas acotadas). `db` puede ser el cliente o una transacción.
