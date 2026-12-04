@@ -14,7 +14,7 @@
 import { StaffRole, OrgRole, type Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { resolveStaffVenuePermissions } from '@/lib/resolveEffectivePermissions'
-import { SELECT_FILA_DE_ROL } from '@/lib/permisosDelRol'
+import { SELECT_FILA_DE_ROL, esListaExacta } from '@/lib/permisosDelRol'
 import logger from '@/config/logger'
 import { getFeatureMetadataForVenue, FeatureMetadata } from '@/services/access/feature-metadata.service'
 
@@ -45,6 +45,11 @@ export interface UserAccess {
   role: StaffRole
   /** Resolved core permissions (merged defaults + custom from VenueRolePermission) */
   corePermissions: string[]
+  /**
+   * Aditivo: true SÓLO cuando `corePermissions` salió de una fila exacta de `VenueRolePermission` (no de fábrica, fila heredada ni
+   * Conjunto de Permisos). Quien lo lee evalúa con `permissionListGrants` (sin volver a sumar dependencias).
+   */
+  listaExacta?: boolean
   /** Whether WHITE_LABEL_DASHBOARD module is enabled for this venue */
   whiteLabelEnabled: boolean
   /** List of enabled feature codes (if white-label is enabled) */
@@ -420,6 +425,9 @@ export async function getUserAccess(
     customPerms,
   )
 
+  const usaConjunto = !!(staffVenueData?.permissionSetId && staffVenueData?.permissionSet)
+  const listaExacta = role !== StaffRole.SUPERADMIN && !usaConjunto && esListaExacta(customPerms)
+
   // Resolve white-label module with organization-level inheritance
   // Priority: VenueModule (explicit override) → OrganizationModule (inherited) → disabled
   let resolvedWhiteLabelModule: { config: any } | null = null
@@ -504,6 +512,7 @@ export async function getUserAccess(
     organizationId,
     role,
     corePermissions: finalPermissions,
+    listaExacta,
     whiteLabelEnabled,
     enabledFeatures,
     featureAccess,
