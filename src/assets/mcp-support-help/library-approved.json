@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-04T08:23:11.852Z",
-  "approvedHash": "a2c0c8f2c1ed91a6a1f7fb9718accad036f4e06c9cb6ac0fcd45c8822345a2ee",
+  "approvedAt": "2026-12-04T18:09:20.457Z",
+  "approvedHash": "0a22dd43497f12619197cd1d73c0ae43acfaa9ec54ca0e2750bf10770b1b9941",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -309,6 +309,12 @@
       "sha256": "c71f28c26fb75f9ebfba43d79828f98746bcc45d13413da3fd94ecf4dfeac652",
       "requiredPermissions": [
         "payments:refund"
+      ]
+    },
+    "android/reportes/dia-de-negocio": {
+      "sha256": "9f5c3ceb0940a7d13a3ca1980a103aff232a4016061a15e1c5e59140663ef230",
+      "requiredPermissions": [
+        "payments:read"
       ]
     },
     "android/reservas/atender-una-cita": {
