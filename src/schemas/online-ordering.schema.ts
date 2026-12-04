@@ -129,6 +129,8 @@ export const pauseSchema = z.object({ params: venueParams, body: z.object({ minu
  * F12 4b: «Ya llegó». Sin cuerpo la primera vez; después de un `CAMBIO_DE_TOTAL`, el total que la caja confirmó (en PESOS; $0 vale) y
  * los beneficios que confirmó quitar.
  */
+/** Pedir sin caja prendida: cancelar un pedido guardado desde la caja o el panel. Sin cuerpo. */
+export const cancelarGuardadoSchema = z.object({ params: venueParams.extend({ guardadoId: safeId('Pedido guardado inválido') }) })
 export const yaLlegoSchema = z.object({
   params: venueParams.extend({ guardadoId: safeId('Pedido guardado inválido') }),
   body: z.object({

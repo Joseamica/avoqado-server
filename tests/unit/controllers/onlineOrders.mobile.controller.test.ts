@@ -33,6 +33,7 @@ jest.mock('@/services/online-ordering/printClaim.service', () => ({
   confirmOnlineOrderPrinted: jest.fn(),
 }))
 jest.mock('@/services/online-ordering/alLlegar/yaLlego.service', () => ({ __esModule: true, yaLlego: jest.fn() }))
+jest.mock('@/services/online-ordering/alLlegar/cancelar.service', () => ({ __esModule: true, cancelarGuardado: jest.fn() }))
 
 import { listInbox } from '@/services/online-ordering/inbox.service'
 import { listFolios } from '@/services/online-ordering/folios.service'
@@ -47,6 +48,7 @@ import {
 } from '@/services/online-ordering/transitions.service'
 import { claimOnlineOrderPrint } from '@/services/online-ordering/printClaim.service'
 import { yaLlego as yaLlegoService } from '@/services/online-ordering/alLlegar/yaLlego.service'
+import { cancelarGuardado as cancelarGuardadoService } from '@/services/online-ordering/alLlegar/cancelar.service'
 import { apagarMarcaRapida, touchCardAlertPoll } from '@/services/online-ordering/cardAlertPresence'
 import * as ctrl from '@/controllers/mobile/onlineOrders.mobile.controller'
 import mobileRouter from '@/routes/mobile/onlineOrders.mobile.routes'
@@ -511,6 +513,30 @@ describe('onlineOrders.mobile.controller', () => {
     await ctrl.yaLlego(otra.req, otra.res, otra.next)
     expect(otra.next).toHaveBeenCalledWith(falla)
     expect(otra.res.json).not.toHaveBeenCalled()
+  })
+
+  it('pedir sin caja prendida: cancelar un guardado dice la puerta (CAJA o PANEL) y quién; todo desenlace es 200; el 404 va a next', async () => {
+    for (const [handler, por] of [
+      [ctrl.cancelarGuardado, 'CAJA'],
+      [ctrl.cancelarGuardadoPanel, 'PANEL'],
+    ] as const) {
+      for (const outcome of ['CANCELADO', 'CANCELADO_POR_CLIENTA', 'YA_LLEGO', 'VENCIDO']) {
+        ;(cancelarGuardadoService as jest.Mock).mockResolvedValueOnce({ outcome })
+        const { req, res, next } = mock()
+        req.params = { venueId: 'v1', guardadoId: 'g1' }
+        await handler(req, res, next)
+        expect(cancelarGuardadoService).toHaveBeenLastCalledWith({ venueId: 'v1', guardadoId: 'g1', por, staffId: 'staff1' })
+        expect(res.status).not.toHaveBeenCalled()
+        expect(res.json).toHaveBeenCalledWith({ success: true, data: { outcome } })
+      }
+    }
+    const falla = Object.assign(new Error('Pedido guardado no encontrado'), { statusCode: 404, code: 'GUARDADO_NOT_FOUND' })
+    ;(cancelarGuardadoService as jest.Mock).mockRejectedValueOnce(falla)
+    const { req, res, next } = mock()
+    req.params = { venueId: 'v1', guardadoId: 'g1' }
+    await ctrl.cancelarGuardado(req, res, next)
+    expect(next).toHaveBeenCalledWith(falla)
+    expect(res.json).not.toHaveBeenCalled()
   })
 })
 

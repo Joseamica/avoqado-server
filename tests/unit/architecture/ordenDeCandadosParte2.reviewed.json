@@ -1050,6 +1050,11 @@
       "etiqueta": "createOnlineOrder",
       "cantidad": 1
     },
+    "src/services/online-ordering/alLlegar/cancelar.service.ts#cancelarGuardado": {
+      "etiqueta": "cancelarGuardado",
+      "cantidad": 1,
+      "nota": "Pedir sin caja prendida (Task 5): cancelar un pedido guardado (caja, panel, MCP o la clienta) con los candados de «Ya llegó» (tomarGuardado: llave guardado:<id> → admisión → FOR UPDATE del guardado), así un cancelar que cruza con «Ya llegó» espera la misma fila. El reloj se lee bajo el candado. Sólo el que gana escribe: status + cerradoAt y su ActivityLog con el mismo tx. Ninguna tabla protegida."
+    },
     "src/services/online-ordering/alLlegar/yaLlego.service.ts#yaLlego": {
       "etiqueta": "yaLlego",
       "cantidad": 1,

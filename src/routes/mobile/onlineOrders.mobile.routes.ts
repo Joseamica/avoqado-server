@@ -6,6 +6,7 @@ import * as ctrl from '@/controllers/mobile/onlineOrders.mobile.controller'
 import { getOnlineOrderHandler } from '@/controllers/dashboard/onlineOrdering.dashboard.controller'
 import {
   acceptSchema,
+  cancelarGuardadoSchema,
   deliveryCashSchema,
   inboxSchema,
   orderActionSchema,
@@ -53,6 +54,14 @@ router.post(
   checkPermission('payments:create'),
   checkPermission('orders:update'),
   ctrl.yaLlego,
+)
+// Pedir sin caja prendida: cancelar un pedido guardado, con el mismo permiso que cancelar un folio sin pagar.
+router.post(
+  '/guardados/:guardadoId/cancel',
+  authenticateTokenMiddleware,
+  validateRequest(cancelarGuardadoSchema),
+  checkPermission('orders:cancel-unpaid'),
+  ctrl.cancelarGuardado,
 )
 
 router.post('/:orderId/accept', authenticateTokenMiddleware, validateRequest(acceptSchema), checkPermission('orders:update'), ctrl.accept)

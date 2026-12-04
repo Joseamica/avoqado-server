@@ -33,6 +33,7 @@ import {
 } from '@/services/online-ordering/transitions.service'
 import { claimOnlineOrderPrint, confirmOnlineOrderPrinted } from '@/services/online-ordering/printClaim.service'
 import { yaLlego as convertirGuardado } from '@/services/online-ordering/alLlegar/yaLlego.service'
+import { cancelarGuardado as cancelarElGuardado, type PuertaDeCancelar } from '@/services/online-ordering/alLlegar/cancelar.service'
 import type { BeneficioElegido } from '@/services/online-ordering/beneficios.service'
 import type { FloorPauseMinutes } from '@/services/online-ordering/types'
 
@@ -313,6 +314,21 @@ export const yaLlego = async (req: Request, res: Response, next: NextFunction) =
     return next(e)
   }
 }
+
+/**
+ * Pedir sin caja prendida: cancelar un pedido guardado. Todo desenlace (CANCELADO, CANCELADO_POR_CLIENTA, YA_LLEGO, VENCIDO) es un 200
+ * que la caja o el panel pintan; uno que no existe en esta sucursal es 404. El reloj lo lee el servicio bajo sus candados.
+ */
+const cancelarGuardadoPor = (por: PuertaDeCancelar) => async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { venueId, guardadoId } = req.params
+    return res.json({ success: true, data: await cancelarElGuardado({ venueId, guardadoId, por, staffId: staffOf(req) }) })
+  } catch (e) {
+    return next(e)
+  }
+}
+export const cancelarGuardado = cancelarGuardadoPor('CAJA')
+export const cancelarGuardadoPanel = cancelarGuardadoPor('PANEL')
 
 const needsDevice = (res: Response) =>
   res.status(400).json({ success: false, code: 'DEVICE_ID_REQUIRED', error: 'Falta la cabecera x-device-id.' })

@@ -8,7 +8,7 @@ import { ACCEPT_TIMEOUT_MINUTES } from '@/services/online-ordering/constants'
 import { closesAt } from '@/services/online-ordering/hours'
 import { getPublicMenu } from '@/services/online-ordering/menu.service'
 import { createCardOnlineDraft } from '@/services/online-ordering/card/draft.service'
-import { abandonCardPayment, createOnlineOrder, getTrackingByToken } from '@/services/online-ordering/order.service'
+import { abandonCardPayment, createOnlineOrder } from '@/services/online-ordering/order.service'
 import { clientaDeLaSesion } from '@/services/online-ordering/clientaDeLaSesion'
 import { getAcceptingStatus } from '@/services/online-ordering/presence.service'
 import { admisionAlLlegar } from '@/services/online-ordering/alLlegar/admision'
@@ -18,7 +18,7 @@ import { cuentaConBeneficios } from '@/services/online-ordering/cuentaConBenefic
 import { buildVenueContact } from '@/services/online-ordering/settings.service'
 import { toPublicQuote } from '@/services/online-ordering/quote.service'
 import { cotizarConBeneficios, type EleccionDeBeneficios } from '@/services/online-ordering/beneficios.service'
-import { cancelOnlineOrderByCustomer } from '@/services/online-ordering/transitions.service'
+import { cancelarDesdeSeguimiento, seguimientoPorToken } from '@/services/online-ordering/alLlegar/cancelar.service'
 
 /** R8: de 32 a 64 caracteres. Una llave corta se adivina; la repetición además exige al mismo cliente (servicio). */
 const IDEMPOTENCY_KEY = /^[A-Za-z0-9_-]{32,64}$/
@@ -262,12 +262,11 @@ export async function postOrder(req: Request, res: Response) {
 /** GET /orders/:trackingToken */
 export async function getOrder(req: Request, res: Response) {
   try {
-    const tracking = await getTrackingByToken(req.params.trackingToken)
-    // El token vale sólo dentro del venue de la URL; el venueId interno nunca sale.
-    if (!tracking || tracking.venueId !== venueOf(req).id) {
-      return res.status(404).json({ success: false, code: 'ORDER_NOT_FOUND', error: 'No encontramos ese pedido.' })
-    }
-    const { venueId: _venueId, ...publicData } = tracking
+    // El token vale sólo dentro del venue de la URL; el venueId interno nunca sale. Sin cuenta, el pedido guardado (pedir sin caja).
+    const seguimiento = await seguimientoPorToken(venueOf(req).id, req.params.trackingToken)
+    if (!seguimiento) return res.status(404).json({ success: false, code: 'ORDER_NOT_FOUND', error: 'No encontramos ese pedido.' })
+    if ('guardado' in seguimiento) return res.json({ success: true, data: { guardado: seguimiento.guardado } })
+    const { venueId: _venueId, ...publicData } = seguimiento.hoy
     return res.json({ success: true, data: publicData })
   } catch (error) {
     return fail(res, error, 'No se pudo consultar tu pedido')
@@ -289,7 +288,10 @@ export async function postAbandonPayment(req: Request, res: Response) {
 /** POST /orders/:trackingToken/cancel */
 export async function postCancel(req: Request, res: Response) {
   try {
-    const r = await cancelOnlineOrderByCustomer({ venueId: venueOf(req).id, trackingToken: req.params.trackingToken })
+    // Primero la cuenta (lo de hoy); sin cuenta, el pedido guardado. Un guardado responde su seguimiento con 200 (también vencido).
+    const c = await cancelarDesdeSeguimiento(venueOf(req).id, req.params.trackingToken)
+    if ('guardado' in c) return res.json({ success: true, data: { guardado: c.guardado } })
+    const r = c.hoy
     if (r.outcome === 'OK') return res.json({ success: true, data: { status: r.status } })
     if (r.outcome === 'STALE') {
       return res.status(409).json({

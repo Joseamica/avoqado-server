@@ -1,6 +1,6 @@
 /**
  * Tienda híbrida (R21): la TPV cobra y entrega los folios de la tienda en línea. Monta SÓLO lo que necesita (la lista «Por pagar»,
- * leer un pedido (D661), aceptar, cancelar, listo, entregado, la impresión de la comanda y «Ya llegó» de un pedido guardado (F12)),
+ * leer un pedido (D661), aceptar, cancelar, listo, entregado, la impresión de la comanda, y «Ya llegó» y cancelar de un pedido guardado (F12)),
  * con los MISMOS manejadores, esquemas y permisos que `/mobile/venues/:venueId/online-orders`. Nada de bandeja, rechazar, pausar ni
  * efectivo de plataformas: no es de la terminal.
  */
@@ -11,7 +11,7 @@ import { checkPermission } from '@/middlewares/checkPermission.middleware'
 import { validateRequest } from '@/middlewares/validation'
 import * as ctrl from '@/controllers/mobile/onlineOrders.mobile.controller'
 import { getOnlineOrderHandler } from '@/controllers/dashboard/onlineOrdering.dashboard.controller'
-import { acceptSchema, orderActionSchema, toPaySchema, yaLlegoSchema } from '@/schemas/online-ordering.schema'
+import { acceptSchema, cancelarGuardadoSchema, orderActionSchema, toPaySchema, yaLlegoSchema } from '@/schemas/online-ordering.schema'
 
 const router = Router({ mergeParams: true })
 // Una TPV está atada a UN negocio por sesión: el `:venueId` de la URL debe ser el del token (plan IDOR). Sin esto, quien tiene rol en dos
@@ -26,6 +26,13 @@ router.post(
   checkPermission('payments:create'),
   checkPermission('orders:update'),
   ctrl.yaLlego,
+)
+// Pedir sin caja prendida: cancelar un pedido guardado (el permiso de cancelar un folio sin pagar, como en el POS).
+router.post(
+  '/guardados/:guardadoId/cancel',
+  validateRequest(cancelarGuardadoSchema),
+  checkPermission('orders:cancel-unpaid'),
+  ctrl.cancelarGuardado,
 )
 // D661 (Ruling 14): UN pedido por su cuenta, el mismo lector y manejador del panel; después de `/to-pay` («to-pay» no es un id).
 router.get('/:orderId', validateRequest(orderActionSchema), checkPermission('orders:read'), getOnlineOrderHandler)

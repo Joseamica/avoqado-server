@@ -20,9 +20,10 @@ import { BENEFIT_UNAVAILABLE, type BeneficioElegido, type EleccionDeBeneficios }
 import { FOLIO_TIMEOUT_MINUTES, PREFIJO_CUENTA_DE_GUARDADO } from '../constants'
 import { despertarPasesTrasCommit } from '../cortesiaDeFolio'
 import { prepararCierreEnCero, trasCerrarFolioEnCero, type CierreEnCero } from '../folios.service'
-import { crearCuentaEnTx, eleccionNormalizada, lockAdmission, lockKey, prepararPedido, toQuoteSnapshot } from '../order.service'
+import { crearCuentaEnTx, eleccionNormalizada, prepararPedido, toQuoteSnapshot } from '../order.service'
 import type { QuoteResult } from '../quote.service'
 import type { PedidoGuardadoRequest } from './guardado.service'
+import { tomarGuardado } from './tomarGuardado'
 import { guardadoVivo } from './vivo'
 
 type EstadoFolio = 'POR_PAGAR' | 'POR_ENTREGAR' | 'ENTREGADO' | 'CANCELADO'
@@ -297,14 +298,6 @@ const beneficioQueFalto = (error: unknown): BeneficioElegido | null =>
   error instanceof AppError && error.code === BENEFIT_UNAVAILABLE
     ? ((error.details as { cual?: BeneficioElegido } | undefined)?.cual ?? null)
     : null
-
-/** Los candados de «Ya llegó», en el mismo orden en cada transacción, y la fila leída bajo ellos. */
-async function tomarGuardado(tx: TxConReintento, venueId: string, guardadoId: string): Promise<OnlineOrderGuardado | null> {
-  await lockKey(tx, venueId, PREFIJO_CUENTA_DE_GUARDADO + guardadoId)
-  await lockAdmission(tx, venueId)
-  await tx.$queryRaw`SELECT 1 FROM "OnlineOrderGuardado" WHERE id = ${guardadoId} AND "venueId" = ${venueId} FOR UPDATE`
-  return tx.onlineOrderGuardado.findFirst({ where: { id: guardadoId, venueId } })
-}
 
 /** Antes de devolver un desenlace de error, la fila bajo los mismos candados: si ya no espera, manda lo que le pasó. */
 async function releerBajoCandado(
