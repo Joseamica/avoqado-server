@@ -300,6 +300,11 @@ export function filaDeDescuentoDeCuenta(p: {
    * que se cobró: nunca se re-deriva como % del catálogo); `discountId` sólo si existe en el negocio.
    */
   delCliente?: { discountId: string | null; name: string }
+  /**
+   * hz:b0c28cec:D17: el descuento del catálogo que la cajera eligió para su importe libre (`descuentoDeCatalogoId`), sólo cuando ese
+   * uso se contó (`usosDeLaVenta`): la fila lleva su id y su nombre para los reportes. Sigue FIXED_AMOUNT con el monto cobrado.
+   */
+  delCatalogo?: { discountId: string; name: string }
 }): Prisma.OrderDiscountUncheckedCreateInput {
   const monto = roundPesos(p.montoPesos)
   return {
@@ -312,6 +317,7 @@ export function filaDeDescuentoDeCuenta(p: {
     isManual: true,
     appliedById: p.appliedById,
     ...(p.authorizedById ? { authorizedById: p.authorizedById } : {}),
+    ...(p.delCatalogo ? { ...p.delCatalogo, isManual: false } : {}),
     ...(p.delCliente ? { ...p.delCliente, isAutomatic: true, isManual: false } : {}),
     reparto: comoJson(nuevoRepartoDeCuenta({ conPromociones: true })),
   }

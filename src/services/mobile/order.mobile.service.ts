@@ -2086,7 +2086,10 @@ export async function crearVentaDeMostradorEnTx(
   const idDeLaEtiqueta = input.descuentoDeCatalogoId ?? input.descuentoDelCliente?.discountId
   const etiquetaDeCuenta =
     !orderDiscount && idDeLaEtiqueta && (input.discount ?? 0) > 0
-      ? await tx.discount.findFirst({ where: { id: idDeLaEtiqueta, venueId }, select: { requiresApproval: true, type: true, scope: true } })
+      ? await tx.discount.findFirst({
+          where: { id: idDeLaEtiqueta, venueId },
+          select: { requiresApproval: true, type: true, scope: true, name: true },
+        })
       : null
   const cuentaPideAprobacion = pideAprobacionDeGerente(orderDiscount) || pideAprobacionDeGerente(etiquetaDeCuenta)
   // D4 r5 (Codex, apps viejas): la venta de la cola ya se cobró; sin la acreditación entra igual (como antes de #423), sin aprobador.
@@ -2190,22 +2193,24 @@ export async function crearVentaDeMostradorEnTx(
   // El del cliente cuenta con la misma condición de siempre; la etiqueta, sólo si su importe libre quedó registrado como descuento de la
   // cuenta (sin catálogo, cupón ni descuento del cliente que manden sobre él: una rebaja = un uso, Codex r4 #2). Un id ajeno al negocio
   // no cuenta nada (la suma filtra por `venueId`).
+  // Codex r5 #2: en línea, sólo una etiqueta de CUENTA del negocio (la que se leyó arriba); una de renglón no puede gastar su cupo
+  // con una rebaja de cuenta. Codex r6 #1: de la cola, cualquier etiqueta del negocio: la venta ya se cobró con ella y el dueño pudo
+  // cambiar el alcance antes de que sincronizara. hz:b0c28cec:D17: la fila del importe libre lleva esta MISMA etiqueta (id y nombre),
+  // así que fila con `discountId` ⇔ uso contado.
+  const etiquetaQueCuenta =
+    !orderDiscount &&
+    !cupon &&
+    !prep.descuentoDelCliente &&
+    input.descuentoDeCatalogoId &&
+    etiquetaDeCuenta != null &&
+    (enLaCola || etiquetaDeCuenta.scope === 'ORDER')
+      ? { discountId: input.descuentoDeCatalogoId, name: etiquetaDeCuenta.name }
+      : undefined
   const usosDeLaVenta = (conDelCliente: boolean, importeLibreRegistrado: boolean): VentaDeMostradorCreada['usosPorSumar'] => ({
     ids: [
       ...venta.discounts.map(d => d.id),
       ...(conDelCliente && prep.descuentoDelCliente ? [prep.descuentoDelCliente.discountId] : []),
-      // Codex r5 #2: en línea, sólo una etiqueta de CUENTA del negocio (la que se leyó arriba); una de renglón no puede gastar su cupo
-      // con una rebaja de cuenta. Codex r6 #1: de la cola, cualquier etiqueta del negocio: la venta ya se cobró con ella y el dueño pudo
-      // cambiar el alcance antes de que sincronizara.
-      ...(importeLibreRegistrado &&
-      !orderDiscount &&
-      !cupon &&
-      !prep.descuentoDelCliente &&
-      input.descuentoDeCatalogoId &&
-      etiquetaDeCuenta != null &&
-      (enLaCola || etiquetaDeCuenta.scope === 'ORDER')
-        ? [input.descuentoDeCatalogoId]
-        : []),
+      ...(importeLibreRegistrado && etiquetaQueCuenta ? [etiquetaQueCuenta.discountId] : []),
     ],
     quien: input.performedBy ?? validatedStaffId ?? null,
   })
@@ -2419,6 +2424,7 @@ export async function crearVentaDeMostradorEnTx(
             orderId: createdOrder.id,
             montoPesos: orderLevelDiscountDecimal,
             ...firmasDelDescuentoLibre(appliedById, regaloSinPromociones, prep.descuentoDelCliente),
+            delCatalogo: etiquetaQueCuenta,
           })
       const fila = conAprobador(filaSinAprobador, cuentaPideAprobacion)
       const conMotivo = { ...fila, ...motivoDeLaCuenta }
@@ -2538,6 +2544,7 @@ export async function crearVentaDeMostradorEnTx(
         orderId: createdOrder.id,
         montoPesos: descuentoDeOrdenFinal,
         ...firmasDelDescuentoLibre(appliedByStaffVenue?.id ?? null, regaloConPromociones, cupon ? null : prep.descuentoDelCliente),
+        delCatalogo: etiquetaQueCuenta,
       }),
       cuentaPideAprobacion,
     )

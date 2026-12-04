@@ -671,3 +671,47 @@ describe('🔴 hz:e82938e1:D24: ANULAR la cuenta sin cobrar devuelve el uso que 
     expect(canjes).toBeGreaterThan(discount)
   })
 })
+
+describe('🔴 hz:b0c28cec:D17: la fila del importe libre lleva la etiqueta del catálogo que eligió la cajera', () => {
+  const filasDe = (db: ReturnType<typeof baseEnMemoria>, orderId: string) => db.descuentos.filter(d => d.orderId === orderId)
+
+  it('🔴 «Otro importe» con un descuento del catálogo: la fila dice su nombre y su id (no «Descuento de la cuenta» manual), y cuenta UN uso', async () => {
+    const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { maxTotalUses: 10, currentUses: 2 }) })
+    const orden = await createOrderWithItems(VENUE, venta({ performedBy: 'sesion-1', discount: 1000, descuentoDeCatalogoId: PROMO }))
+    const filas = filasDe(db, orden.id)
+    expect(filas).toHaveLength(1)
+    expect(filas[0]).toEqual(
+      expect.objectContaining({ discountId: PROMO, name: 'Primeros 100', isManual: false, type: 'FIXED_AMOUNT', amount: 10 }),
+    )
+    expect(filas[0].isAutomatic).not.toBe(true)
+    expect(db.catalogo[PROMO].currentUses).toBe(3)
+  })
+
+  it('regresión: una etiqueta de otro negocio o que no existe sigue como «Descuento de la cuenta» manual, sin id y sin uso', async () => {
+    const db = baseEnMemoria({ ajeno: descuento('ajeno', { venueId: 'otro-negocio', currentUses: 0 }) })
+    for (const id of ['ajeno', 'no-existe']) {
+      const orden = await createOrderWithItems(VENUE, venta({ performedBy: 'sesion-1', discount: 1000, descuentoDeCatalogoId: id }))
+      expect(filasDe(db, orden.id)).toEqual([
+        expect.objectContaining({ discountId: null, name: 'Descuento de la cuenta', isManual: true, amount: 10 }),
+      ])
+    }
+    expect(db.catalogo.ajeno.currentUses).toBe(0)
+  })
+
+  it('regresión: en línea, una etiqueta POR RENGLÓN no cuenta, así que tampoco etiqueta la fila (fila con id ⇔ uso contado)', async () => {
+    const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { scope: 'ITEM', currentUses: 2 }) })
+    const orden = await createOrderWithItems(VENUE, venta({ performedBy: 'sesion-1', discount: 1000, descuentoDeCatalogoId: PROMO }))
+    expect(filasDe(db, orden.id)).toEqual([expect.objectContaining({ discountId: null, name: 'Descuento de la cuenta' })])
+    expect(db.catalogo[PROMO].currentUses).toBe(2)
+  })
+
+  it('🔴 de la cola sin red la etiqueta cuenta y la fila la lleva (aunque el dueño la haya pasado a POR RENGLÓN)', async () => {
+    const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { scope: 'ITEM', currentUses: 2 }) })
+    const orden = await createOrderWithItems(
+      VENUE,
+      venta({ isOfflineReplay: true, createdAtLocal: Date.now(), performedBy: 'sesion-1', discount: 1000, descuentoDeCatalogoId: PROMO }),
+    )
+    expect(filasDe(db, orden.id)).toEqual([expect.objectContaining({ discountId: PROMO, name: 'Primeros 100', isManual: false })])
+    expect(db.catalogo[PROMO].currentUses).toBe(3)
+  })
+})
