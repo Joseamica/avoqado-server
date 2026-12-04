@@ -7,7 +7,7 @@
  * prueba revertida con el mismo escritor (`cambioDeTotal`). Falta 4c2: `FICHA_INACTIVA`.
  */
 import { OnlineOrderPaymentMode, OnlineOrderStatus, OrderStatus, Prisma, type OnlineOrderGuardado } from '@prisma/client'
-import AppError, { ConflictError, NotFoundError } from '@/errors/AppError'
+import AppError, { NotFoundError } from '@/errors/AppError'
 import { assertOperationalVenue } from '@/middlewares/resolveOperationalVenueBySlug.middleware'
 import { assertOrderingPlan } from '@/middlewares/requirePublicVenueFeatureStrict.middleware'
 import { esVentaCerrada } from '@/services/shared/orderBalance'
@@ -142,15 +142,15 @@ export async function yaLlego(p: {
 
 /**
  * La cuenta del guardado, armada con la fila tomada bajo candado: la misma en el intento real y en cada vuelta de la prueba. Lo
- * cotizado salió de la lectura sin candado; si la huella cambió desde entonces, no vale y no nace nada (hoy ningún escritor la cambia:
- * el guardado sólo cambia de estado).
+ * cotizado salió de la lectura sin candado. Una huella distinta es una invariante rota, no un desenlace: hoy ningún escritor la cambia
+ * (el guardado sólo cambia de estado), así que sale como `Error` simple (500, sin código público) y no nace nada.
  */
 function cuentaDelGuardado(
   g: OnlineOrderGuardado,
   o: { huella: string; preparado: QuoteResult; quitar: BeneficioElegido[]; ahora: Date; validarTotal: (total: Prisma.Decimal) => void },
 ): Parameters<typeof crearCuentaEnTx>[1] {
   if (g.requestHash !== o.huella) {
-    throw new ConflictError('El pedido cambió mientras lo pasabas a cuenta. Vuelve a tocar «Ya llegó».', 'GUARDADO_CHANGED')
+    throw new Error('invariante: requestHash del guardado cambió bajo candado')
   }
   const request = g.request as unknown as PedidoGuardadoRequest
   return {

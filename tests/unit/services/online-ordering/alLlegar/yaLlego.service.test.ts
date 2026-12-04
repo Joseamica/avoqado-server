@@ -7,7 +7,7 @@
  */
 import { Prisma } from '@prisma/client'
 import { prismaMock } from '@tests/__helpers__/setup'
-import AppError, { BadRequestError, ConflictError, ForbiddenError, NotFoundError, ServiceUnavailableError } from '@/errors/AppError'
+import AppError, { BadRequestError, ForbiddenError, NotFoundError, ServiceUnavailableError } from '@/errors/AppError'
 
 jest.mock('@/services/online-ordering/order.service', () => ({
   __esModule: true,
@@ -591,13 +591,16 @@ describe('yaLlego: la cuenta sale de la fila tomada bajo candado (menor #1 de 4b
     sinEscribir()
   })
 
-  it('la huella cambió después de cotizar: no nace nada y se pide volver a tocar (409 GUARDADO_CHANGED)', async () => {
+  it('la huella cambió después de cotizar: invariante rota, Error simple (500) sin código público y no nace nada', async () => {
     leeYLuego({}, { requestHash: 'j'.repeat(64) })
 
     const error = await llamar().catch((e: unknown) => e)
 
-    expect(error).toBeInstanceOf(ConflictError)
-    expect(error).toMatchObject({ statusCode: 409, code: 'GUARDADO_CHANGED' })
+    expect(error).toBeInstanceOf(Error)
+    expect(error).not.toBeInstanceOf(AppError)
+    expect((error as Error).message).toBe('invariante: requestHash del guardado cambió bajo candado')
+    expect(error).not.toHaveProperty('code')
+    expect(error).not.toHaveProperty('statusCode')
     expect(crearCuentaEnTx).not.toHaveBeenCalled()
     sinEscribir()
   })
@@ -614,14 +617,18 @@ describe('yaLlego: la cuenta sale de la fila tomada bajo candado (menor #1 de 4b
     expect(crearCuentaEnTx).not.toHaveBeenCalled()
   })
 
-  it('la prueba también compara la huella: si cambió entre el intento real y la prueba, 409 sin escribir', async () => {
+  it('la prueba también compara la huella: si cambió entre el intento real y la prueba, invariante rota sin escribir', async () => {
     vueltas(nace('230.00'))
     prismaMock.onlineOrderGuardado.findFirst
       .mockResolvedValueOnce(guardado())
       .mockResolvedValueOnce(guardado())
       .mockResolvedValue(guardado({ requestHash: 'j'.repeat(64) }))
 
-    await expect(llamar()).rejects.toMatchObject({ code: 'GUARDADO_CHANGED' })
+    const error = await llamar().catch((e: unknown) => e)
+
+    expect(error).not.toBeInstanceOf(AppError)
+    expect(error).toMatchObject({ message: 'invariante: requestHash del guardado cambió bajo candado' })
+    expect(error).not.toHaveProperty('code')
     expect(crearCuentaEnTx).toHaveBeenCalledTimes(1)
     sinEscribir()
   })
