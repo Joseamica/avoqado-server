@@ -16,7 +16,7 @@ const hash = (firma: string) => createHash('sha256').update(firma).digest('hex')
 export function firmaDeLaRecepcion(items: Array<{ itemId: string; receivedQuantity: number }>): string {
   return JSON.stringify(
     items
-      .filter(i => i.receivedQuantity > 0)
+      .filter(i => i.itemId && i.receivedQuantity > 0)
       .map(i => [i.itemId, i.receivedQuantity])
       .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
   )

@@ -179,7 +179,7 @@ export const receiveStock = async (req: Request, res: Response, next: NextFuncti
 
     // Número de envío de la tablet nueva (hz:a66e7173:D1, 2a): opcional; sin él, todo como hoy.
     const llave = req.get('Idempotency-Key')
-    if (llave !== undefined && !/^[\x21-\x7E]{1,128}$/.test(llave)) {
+    if (llave !== undefined && !/^[\x20-\x7E]{1,128}$/.test(llave)) {
       return res.status(400).json({ success: false, message: 'El número de envío no es válido' })
     }
 

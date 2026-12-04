@@ -237,6 +237,53 @@ describe('recepción de la tablet con número de envío (hz:a66e7173:D1, 2a)', (
     expect(await constancias(o.orgId)).toBe(0)
   })
 
+  it('🔴 una cantidad que la columna redondea a cero no gasta el número (Codex código r1 #1)', async () => {
+    const o = await orden('decimales')
+    await receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 0.0004 }], 'staff-1', 'envio-1')
+
+    expect(await constancias(o.orgId)).toBe(0)
+    const corregido = await receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 2 }], 'staff-1', 'envio-1')
+    expect(corregido).not.toHaveProperty('recepcionYaRegistrada', true)
+    expect(await recibido(o.renglon)).toBe('2')
+  })
+
+  it('🔴 con número, un renglón repetido en el mismo envío se rechaza sin tocar nada (Codex código r1 #2)', async () => {
+    const o = await orden('repetido-en-envio')
+    const error = await errorDe(
+      receiveStock(
+        o.poId,
+        o.venueId,
+        [
+          { itemId: o.renglon, receivedQuantity: 5 },
+          { itemId: o.renglon, receivedQuantity: 3 },
+        ],
+        'staff-1',
+        'envio-1',
+      ),
+    )
+
+    expect(error).toMatchObject({ statusCode: 400 })
+    expect(await recibido(o.renglon)).toBe('0')
+    expect(await entradas(o.mpId)).toBe(0)
+  })
+
+  it('con número, un renglón sin id se salta como hoy y el resto entra (Codex código r1 #4)', async () => {
+    const o = await orden('sin-id')
+    await receiveStock(
+      o.poId,
+      o.venueId,
+      [
+        { itemId: o.renglon, receivedQuantity: 2 },
+        { itemId: undefined as unknown as string, receivedQuantity: 3 },
+      ],
+      'staff-1',
+      'envio-1',
+    )
+
+    expect(await recibido(o.renglon)).toBe('2')
+    expect(await constancias(o.orgId)).toBe(1)
+  })
+
   it('sin número: el reintento suma otra vez, idéntico a hoy', async () => {
     const o = await orden('sin-numero')
     await receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 2 }], 'staff-1')

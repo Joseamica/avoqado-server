@@ -412,6 +412,12 @@ export async function receiveStock(poId: string, venueId: string, items: Receive
   // state-machine takes the ABSOLUTE accumulated target, so convert first.
   // Repite sola la transacción entera si choca en un bloqueo mutuo con una venta (40P01, hz:a66e7173:D1). La bitácora nace en
   // cada intento y sale en su retorno: se escribe sólo la del intento que se confirmó entero (Codex D14 r6).
+  // Con número de envío sólo cuentan los renglones con id y cantidad > 0 (los demás se saltan, como hoy), y un renglón repetido se
+  // rechaza: su meta no se puede comparar con lo recibido bajo el candado (Codex código r1 #2 y #4).
+  const enviados = llave ? items.filter(i => i.itemId && i.receivedQuantity > 0).map(i => i.itemId) : []
+  if (new Set(enviados).size !== enviados.length) {
+    throw new BadRequestError('Un renglón viene repetido en la recepción. Vuelve a abrir la orden.')
+  }
   const firma = llave ? firmaDeLaRecepcion(items) : ''
   const { asientos, yaRegistrada } = await withDeadlockRetry(
     async tx => {
@@ -432,7 +438,6 @@ export async function receiveStock(poId: string, venueId: string, items: Receive
       // (sin constancia), y ningún renglón baja (2a v11, r8 #3: la meta sale de la lectura de antes y otra recepción pudo subirlo).
       const bajoCandado = new Map<string, number>()
       if (llave) {
-        const enviados = items.filter(i => i.receivedQuantity > 0).map(i => i.itemId)
         const filas = await tx.purchaseOrderItem.findMany({
           where: { purchaseOrderId: poId, id: { in: enviados } },
           select: { id: true, quantityReceived: true },
@@ -457,7 +462,8 @@ export async function receiveStock(poId: string, venueId: string, items: Receive
           )
         }
         if (llave) {
-          if (targetQty <= bajoCandado.get(poItem.id)!) continue
+          // A 3 decimales, como la columna: lo que Postgres redondea a lo mismo no subió (Codex código r1 #1).
+          if (Math.round(targetQty * 1000) <= Math.round(bajoCandado.get(poItem.id)! * 1000)) continue
           subio = true
         }
 
