@@ -27,6 +27,8 @@ interface FilaDeOverride {
   expiresAt: Date
   consumedAt: Date | null
   consumedRoute: string | null
+  /** D6: la llave de la operación (PIN atado: `descuento-cuenta:<etiqueta>:<tope>`). */
+  operationKey?: string | null
 }
 
 const mockState: {
@@ -39,6 +41,8 @@ const mockState: {
   overrides: FilaDeOverride[]
   /** La tabla `Discount` (catálogo de descuentos): el candado busca si alguno de los que trae la venta es tipo COMP. */
   descuentos: Array<{ id: string; venueId: string; type: string }>
+  /** D6: las llaves (`externalId`) de ventas que ya existen. */
+  ventas: string[]
 } = {
   role: 'CASHIER',
   permissionSet: null,
@@ -46,6 +50,7 @@ const mockState: {
   pinEnabled: false,
   overrides: [],
   descuentos: [],
+  ventas: [],
 }
 
 jest.mock('@/middlewares/authenticateToken.middleware', () => ({
@@ -75,14 +80,23 @@ jest.mock('@/utils/prismaClient', () => ({
     venueRolePermission: { findUnique: async () => null },
     // Una sola búsqueda acotada (ids de la venta + negocio + tipo COMP).
     discount: {
-      findFirst: jest.fn(async ({ where }: any) =>
+      findFirst: jest.fn(async ({ where }: any) => {
+        // D6: la base que no contesta al revisar si el descuento del catálogo es una cortesía.
+        if (where.id === 'c-base-que-no-contesta') throw new Error('la base no contesta')
         // D4: la pregunta del candado de aprobación (`checkAprobacionDelDescuento`); ningún descuento de aquí la pide.
-        where.requiresApproval === true
+        return where.requiresApproval === true
           ? null
-          : (mockState.descuentos.find(d => where.id.in.includes(d.id) && d.venueId === where.venueId && d.type === where.type) ?? null),
-      ),
+          : (mockState.descuentos.find(
+              d =>
+                (typeof where.id === 'string' ? [where.id] : where.id.in).includes(d.id) &&
+                d.venueId === where.venueId &&
+                d.type === where.type,
+            ) ?? null)
+      }),
     },
     venue: { findUnique: async () => ({ organizationId: 'org-1', slug: 'negocio' }) },
+    // D6: ¿ya existe la venta con esta llave? (reintento tras una respuesta perdida).
+    order: { findUnique: async ({ where }: any) => (mockState.ventas.includes(where.venueId_externalId?.externalId) ? { id: 'ya' } : null) },
     staffOrganization: { findUnique: async () => null, findFirst: async () => null },
     activityLog: { findFirst: async () => null },
     // `checkTableOwnership` (sin `enforceTableOwnership`: no-op) y `isManagerPinOverrideEnabled` leen esto.
@@ -90,18 +104,31 @@ jest.mock('@/utils/prismaClient', () => ({
     // El reclamo atómico de `consumePermissionOverride` (servicio REAL): sólo una ficha viva, del mismo venue y permiso, una vez.
     permissionOverride: {
       updateMany: async ({ where, data }: any) => {
+        // D6: el reclamo de la venta sólo filtra por token y `consumedAt: null`; los demás campos, si vienen.
         const filas = mockState.overrides.filter(
           f =>
             f.token === where.token &&
-            f.venueId === where.venueId &&
-            f.permission === where.permission &&
+            (where.venueId === undefined || f.venueId === where.venueId) &&
+            (where.permission === undefined || f.permission === where.permission) &&
+            (where.operationKey === undefined || (f.operationKey ?? null) === where.operationKey) &&
             f.consumedAt === null &&
-            f.expiresAt > where.expiresAt.gt,
+            (where.expiresAt === undefined || f.expiresAt > where.expiresAt.gt),
         )
         for (const f of filas) Object.assign(f, data)
         return { count: filas.length }
       },
       findUnique: async ({ where }: any) => mockState.overrides.find(f => f.token === where.token) ?? null,
+      // D6: la lectura SIN gastar del PIN atado a una llave con tope (`leerConTope`).
+      findFirst: async ({ where }: any) =>
+        mockState.overrides.find(
+          f =>
+            f.token === where.token &&
+            f.venueId === where.venueId &&
+            f.permission === where.permission &&
+            typeof f.operationKey === 'string' &&
+            f.operationKey.startsWith(where.operationKey.startsWith) &&
+            f.expiresAt > where.expiresAt.gt,
+        ) ?? null,
     },
   },
 }))
@@ -231,6 +258,7 @@ beforeEach(() => {
   mockState.pinEnabled = false
   mockState.overrides = []
   mockState.descuentos = []
+  mockState.ventas = []
 })
 
 describe('POST /mobile/venues/:venueId/orders — la cortesía pide orders:comp', () => {
@@ -673,12 +701,31 @@ it('tpv conserva su validación de descuento no numérico', async () => {
   expect(crearOrdenTpv).not.toHaveBeenCalled()
 })
 
-it('mobile: manual ignorado por descuento de catálogo no pide un permiso adicional', async () => {
+it('D6 (Codex r1 #2): mobile en línea, el descuento del catálogo por id también pide discounts:apply; con él, pasa', async () => {
   mockState.permissionSet = { permissions: ['orders:create'] }
   const id = 'cmn3a6xr8000kn227eg8zeh51'
   mockState.descuentos = [{ id, venueId: VENUE_ID, type: 'PERCENTAGE' }]
   const res = await postMobile(ventaMobile([normal], { discount: 100, orderDiscountId: id }))
+  expect(res.status).toBe(403)
+  expect(res.body.required).toBe('discounts:apply')
+  mockState.permissionSet = { permissions: ['orders:create', 'discounts:apply'] }
+  expect((await postMobile(ventaMobile([normal], { discount: 100, orderDiscountId: id }))).status).toBe(201)
+})
+
+it('D6: si la base no contesta en el candado, la venta NO sigue sin juez (500 reintentable)', async () => {
+  mockState.permissionSet = { permissions: ['orders:create'] }
+  const res = await postMobile(ventaMobile([normal], { discount: 100, orderDiscountId: 'c-base-que-no-contesta' }))
+  expect(res.status).toBe(500)
+  expect(crearOrdenMobile).not.toHaveBeenCalled()
+})
+
+it('D6: el catálogo por id de la cola (la TPV sin red) entra aunque no tenga el permiso', async () => {
+  mockState.permissionSet = { permissions: ['orders:create'] }
+  const id = 'cmn3a6xr8000kn227eg8zeh51'
+  mockState.descuentos = [{ id, venueId: VENUE_ID, type: 'PERCENTAGE' }]
+  const res = await postMobile(ventaMobile([normal], { orderDiscountId: id, isOfflineReplay: true, externalId: 'tpv-1' }))
   expect(res.status).toBe(201)
+  expect((crearOrdenMobile as jest.Mock).mock.calls[0][1].descuentoDeCuentaSinPermisoEnLaCola).toBe(true)
 })
 
 it('tpv: discount repite el de catálogo y no es descuento manual', async () => {
@@ -711,19 +758,157 @@ it('mobile: promoción y manual comparten un único permiso y una sola ficha', a
   expect(crearOrdenMobile).toHaveBeenCalledTimes(1)
 })
 
-it('mobile: el 403 manual del replay sigue pasando por el aviso S7', async () => {
-  mockState.permissionSet = { permissions: ['orders:create'] }
-  const externalId = 'manual-sin-permiso-1'
-  const res = await postMobile(
-    ventaMobile([normal], { discount: 100, isOfflineReplay: true, externalId, amount: 100 }),
-    cabecera({ terminalSerialNumber: 'N86-FULLTEST' }),
-  )
-  expect(res.status).toBe(403)
-  expect(crearOrdenMobile).not.toHaveBeenCalled()
-  const fila = await esperarBitacora('VENTA_SIN_RED_REINTENTANDO')
-  expect(fila).toBeDefined()
-  expect(fila.entityId).toBe(externalId)
-  expect(fila.data.motivo).toContain('403')
+describe('D6 · descuento de cuenta libre: PIN del cuerpo atado a la venta y al monto, y la cola nunca se rechaza', () => {
+  /** Un PIN de `discounts:apply` atado a `descuento-cuenta:<etiqueta>:<tope>`, vigente 7 días (como lo emite el POS). */
+  const pinDeCuenta = (token: string, llave: string, extra: Partial<FilaDeOverride> = {}): FilaDeOverride => ({
+    ...fichaDeGerente(token, 'discounts:apply'),
+    expiresAt: new Date(Date.now() + 7 * 24 * 3600_000),
+    operationKey: llave,
+    ...extra,
+  })
+  const CATALOGO = 'cmn3a6xr8000kn227eg8zeh61'
+  const entrada = (i = 0) => (crearOrdenMobile as jest.Mock).mock.calls[i][1]
+  const venta = (externalId: string, extra: Record<string, unknown> = {}) => ventaMobile([normal], { discount: 100, externalId, ...extra })
+
+  beforeEach(() => {
+    mockState.permissionSet = { permissions: ['orders:create'] }
+    mockState.pinEnabled = true
+  })
+
+  it('sin permiso, con el PIN del cuerpo que alcanza el monto: crea y la venta lleva al gerente; el PIN queda de ESTA venta', async () => {
+    const ficha = pinDeCuenta('pin-cuenta-1', 'descuento-cuenta:manual:100')
+    mockState.overrides = [ficha]
+    expect((await postMobile(venta('v-1', { autorizacionDelDescuento: ficha.token }))).status).toBe(201)
+    expect(entrada().descuentoDeCuentaAutorizadoPor).toBe('staffvenue-gerente')
+    expect(entrada().descuentoDeCuentaSinPermisoEnLaCola).toBeUndefined()
+    expect(ficha.consumedRoute).toBe('venta:v-1')
+  })
+
+  it('🔴 el reintento de la MISMA venta pasa; otra venta con el mismo PIN, no (Codex r1 #4)', async () => {
+    mockState.overrides = [pinDeCuenta('pin-una-venta', 'descuento-cuenta:manual:100')]
+    expect((await postMobile(venta('v-1', { autorizacionDelDescuento: 'pin-una-venta' }))).status).toBe(201)
+    expect((await postMobile(venta('v-1', { autorizacionDelDescuento: 'pin-una-venta' }))).status).toBe(201)
+    const otra = await postMobile(venta('v-2', { autorizacionDelDescuento: 'pin-una-venta' }))
+    expect(otra.status).toBe(403)
+    expect(otra.body.required).toBe('discounts:apply')
+    expect(crearOrdenMobile).toHaveBeenCalledTimes(2)
+  })
+
+  it('con el PIN de gerente apagado en el negocio, el PIN del cuerpo ya no sirve (Codex r1 #4)', async () => {
+    mockState.overrides = [pinDeCuenta('pin-apagado', 'descuento-cuenta:manual:100')]
+    mockState.pinEnabled = false
+    expect((await postMobile(venta('v-1', { autorizacionDelDescuento: 'pin-apagado' }))).status).toBe(403)
+    expect(crearOrdenMobile).not.toHaveBeenCalled()
+  })
+
+  it('el PIN atado al descuento del catálogo sirve para ESE descuento y no para otro ni para el manual', async () => {
+    mockState.overrides = [
+      pinDeCuenta('pin-cat', `descuento-cuenta:${CATALOGO}:1000`),
+      pinDeCuenta('pin-cat-2', `descuento-cuenta:${CATALOGO}:1000`),
+      pinDeCuenta('pin-cat-3', `descuento-cuenta:${CATALOGO}:1000`),
+    ]
+    const conEse = venta('v-1', { discount: 1000, descuentoDeCatalogoId: CATALOGO, autorizacionDelDescuento: 'pin-cat' })
+    expect((await postMobile(conEse)).status).toBe(201)
+    const otro = venta('v-2', { discount: 1000, descuentoDeCatalogoId: 'cmn3a6xr8000kn227eg8zeh62', autorizacionDelDescuento: 'pin-cat-2' })
+    expect((await postMobile(otro)).status).toBe(403)
+    expect((await postMobile(venta('v-3', { discount: 1000, autorizacionDelDescuento: 'pin-cat-3' }))).status).toBe(403)
+  })
+
+  it('un monto mayor al tope, un PIN vencido, de otro permiso o del descuento del cliente no autorizan: 403 de discounts:apply', async () => {
+    mockState.overrides = [
+      pinDeCuenta('pin-tope', 'descuento-cuenta:manual:100'),
+      pinDeCuenta('pin-vencido', 'descuento-cuenta:manual:100', { expiresAt: new Date(Date.now() - 1000) }),
+      pinDeCuenta('pin-otro', 'descuento-cuenta:manual:100', { permission: 'orders:comp' }),
+      pinDeCuenta('pin-cliente', 'descuento-cliente:c-1:d-1:100'),
+    ]
+    for (const [token, discount] of [
+      ['pin-tope', 101],
+      ['pin-vencido', 100],
+      ['pin-otro', 100],
+      ['pin-cliente', 100],
+    ] as const) {
+      const res = await postMobile(venta(`v-${token}`, { discount, autorizacionDelDescuento: token }))
+      expect(res.status).toBe(403)
+      expect(res.body.required).toBe('discounts:apply')
+    }
+    expect(crearOrdenMobile).not.toHaveBeenCalled()
+    // Un monto mayor al tope no gasta el PIN: queda libre para la venta que sí alcanza.
+    expect(mockState.overrides.find(o => o.token === 'pin-tope')?.consumedAt ?? null).toBeNull()
+  })
+
+  it('el PIN por encabezado sigue sirviendo (una vez) y su gerente también queda en la venta', async () => {
+    const ficha = fichaDeGerente('pin-encabezado', 'discounts:apply')
+    mockState.overrides = [ficha]
+    expect((await postMobile(venta('v-1'), conPin(ficha.token))).status).toBe(201)
+    expect(entrada().descuentoDeCuentaAutorizadoPor).toBe('staffvenue-gerente')
+  })
+
+  it('🔴 la venta que ya existe (respuesta perdida) pasa sin PIN: el servicio la devuelve tal cual (Codex r1 #6)', async () => {
+    mockState.ventas = ['v-perdida']
+    expect((await postMobile(venta('v-perdida'))).status).toBe(201)
+    expect(entrada().descuentoDeCuentaAutorizadoPor).toBeUndefined()
+  })
+
+  it('con el permiso propio no se marca nada', async () => {
+    mockState.permissionSet = { permissions: ['orders:create', 'discounts:apply'] }
+    expect((await postMobile(venta('v-1'))).status).toBe(201)
+    expect(entrada().descuentoDeCuentaAutorizadoPor).toBeUndefined()
+    expect(entrada().descuentoDeCuentaSinPermisoEnLaCola).toBeUndefined()
+  })
+
+  it('🔴 una venta NUEVA de la cola sin permiso ni PIN entra (ya se cobró), marcada; no hay aviso de rechazo', async () => {
+    const externalId = 'manual-sin-permiso-1'
+    const res = await postMobile(
+      ventaMobile([normal], { discount: 100, isOfflineReplay: true, externalId, amount: 100 }),
+      cabecera({ terminalSerialNumber: 'N86-FULLTEST' }),
+    )
+    expect(res.status).toBe(201)
+    expect(entrada().descuentoDeCuentaSinPermisoEnLaCola).toBe(true)
+    expect(await esperarBitacora('VENTA_SIN_RED_REINTENTANDO')).toBeUndefined()
+  })
+
+  it('🔴 de la cola con combo y descuento, sin permiso: también entra marcada (Codex r1 #8)', async () => {
+    const combo = { promotionRef: { promotionId: 'promo-1', promotionInstanceId: 'combo-1', selections: [] } }
+    const res = await postMobile(ventaMobile([combo], { discount: 100, isOfflineReplay: true, externalId: 'k-combo' }))
+    expect(res.status).toBe(201)
+    expect(entrada().descuentoDeCuentaSinPermisoEnLaCola).toBe(true)
+  })
+
+  it('en línea con combo sigue pidiendo discounts:apply como hoy', async () => {
+    const combo = { promotionRef: { promotionId: 'promo-1', promotionInstanceId: 'combo-1', selections: [] } }
+    expect((await postMobile(ventaMobile([combo], { externalId: 'k-combo-2' }))).status).toBe(403)
+  })
+
+  it('de la cola con el permiso propio: entra sin marca', async () => {
+    mockState.permissionSet = { permissions: ['orders:create', 'discounts:apply'] }
+    expect((await postMobile(venta('k-2', { isOfflineReplay: true }))).status).toBe(201)
+    expect(entrada().descuentoDeCuentaSinPermisoEnLaCola).toBeUndefined()
+  })
+
+  it('de la cola con un PIN vigente: entra con el gerente, sin marca de «sin permiso»', async () => {
+    mockState.overrides = [pinDeCuenta('pin-cola', 'descuento-cuenta:manual:100')]
+    expect((await postMobile(venta('k-3', { isOfflineReplay: true, autorizacionDelDescuento: 'pin-cola' }))).status).toBe(201)
+    expect(entrada().descuentoDeCuentaAutorizadoPor).toBe('staffvenue-gerente')
+    expect(entrada().descuentoDeCuentaSinPermisoEnLaCola).toBeUndefined()
+  })
+
+  it('el saldo de tarjeta (pay-new-order) acepta el mismo PIN del cuerpo', async () => {
+    mockState.permissionSet = { permissions: ['orders:create', 'giftCards:redeem'] }
+    mockState.overrides = [pinDeCuenta('pin-saldo', 'descuento-cuenta:manual:100')]
+    const res = await request(app)
+      .post(`/mobile/venues/${VENUE_ID}/gift-cards/pay-new-order`)
+      .set(cabecera())
+      .send({
+        items: [normal],
+        discount: 100,
+        autorizacionDelDescuento: 'pin-saldo',
+        idempotencyKey: 'cobro-nueva-manual-pin',
+        proof: { kind: 'CODE', code: 'K7QZ-ABCD-EFGH-JKMN-P' },
+        amount: 100,
+      })
+    expect(res.status).toBe(201)
+    expect(crearConSaldo).toHaveBeenCalledTimes(1)
+  })
 })
 
 describe('unión B2: descuento manual al crear y cobrar con saldo', () => {

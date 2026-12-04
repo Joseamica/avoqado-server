@@ -315,9 +315,56 @@ export async function leerAutorizacionDelDescuentoConTope(
   discountId: string,
   ahora: Date = new Date(),
 ): Promise<{ autorizadoPor: string; topeCents: number } | null> {
+  return leerConTope(venueId, token, `${llaveDelDescuentoDelCliente(customerId, discountId)}:`, ahora)
+}
+
+/**
+ * D6 (hz:1d10e3f9:D6): la llave del PIN de un descuento de CUENTA libre (sin cliente): `descuento-cuenta:<etiqueta>`, con
+ * `<etiqueta>` = el id del descuento del catálogo que viaja como etiqueta (`descuentoDeCatalogoId`) o `manual`. El POS la emite con
+ * el monto que vio el gerente como sufijo (`:<topeCents>`).
+ */
+export const llaveDelDescuentoDeCuenta = (etiqueta: string) => `descuento-cuenta:${etiqueta}`
+
+/**
+ * D6: el PIN del cuerpo para un descuento de cuenta libre, atado a UNA venta (Codex r1 #4). Vigente, del negocio, de
+ * `discounts:apply`, con la llave de esa etiqueta, y con el PIN de gerente todavía prendido en el negocio. La primera venta que lo
+ * usa lo reclama (`consumedRoute = venta:<externalId>`); el reintento de ESA venta (misma llave) lo vuelve a aceptar y cualquier otra,
+ * no. Un monto mayor al tope que vio el gerente no lo reclama (queda libre para la venta que sí alcanza). Devuelve quién autorizó;
+ * `null` si no sirve. Lanza si la base falla (quien llama decide).
+ */
+export async function reclamarAutorizacionDelDescuentoDeCuenta(
+  venueId: string,
+  token: string | undefined,
+  etiqueta: string,
+  montoCents: number,
+  externalId: string | null,
+  ahora: Date = new Date(),
+): Promise<{ autorizadoPor: string; topeCents: number } | null> {
+  const t = token?.trim()
+  if (!t || !(await isManagerPinOverrideEnabled(venueId))) return null
+  const base = `${llaveDelDescuentoDeCuenta(etiqueta)}:`
+  const pin = await leerConTope(venueId, t, base, ahora)
+  if (!pin || !(montoCents <= pin.topeCents)) return null
+  const venta = `venta:${externalId ?? ''}`
+  const reclamo = await prisma.permissionOverride.updateMany({
+    where: { token: t, consumedAt: null },
+    data: { consumedAt: ahora, consumedRoute: venta },
+  })
+  if (reclamo.count === 1) return pin
+  if (!externalId) return null
+  const fila = await prisma.permissionOverride.findUnique({ where: { token: t }, select: { consumedRoute: true } })
+  return fila?.consumedRoute === venta ? pin : null
+}
+
+/** Un PIN vigente de `discounts:apply` cuya llave es `<base><topeCents>`: quién lo autorizó y hasta cuánto. */
+async function leerConTope(
+  venueId: string,
+  token: string | undefined,
+  base: string,
+  ahora: Date,
+): Promise<{ autorizadoPor: string; topeCents: number } | null> {
   const t = token?.trim()
   if (!t) return null
-  const base = `${llaveDelDescuentoDelCliente(customerId, discountId)}:`
   const fila = await prisma.permissionOverride.findFirst({
     where: {
       token: t,

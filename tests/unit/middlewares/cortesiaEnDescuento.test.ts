@@ -5,7 +5,9 @@
 import type { NextFunction, Request, Response } from 'express'
 import {
   checkCortesiaEnDescuento,
+  checkDescuentoDeMesa,
   conCortesiaSiRegala,
+  descuentoDeCuentaDelRequest,
   pinDeLaCortesia,
   tieneCortesiaAutorizada,
 } from '@/middlewares/cortesiaPidePermiso.middleware'
@@ -167,5 +169,51 @@ describe('D1·$0: conCortesiaSiRegala', () => {
     const operacion = jest.fn().mockRejectedValueOnce(new Error('otra cosa'))
     await expect(conCortesiaSiRegala(request({}), respuesta(), operacion)).rejects.toThrow('otra cosa')
     expect(checkPermission).not.toHaveBeenCalled()
+  })
+})
+
+describe('D6 (hz:1d10e3f9:D6): el descuento del catálogo de una MESA pide discounts:apply', () => {
+  const correr = (req: Request) => {
+    const res: any = { status: jest.fn(() => res), json: jest.fn(() => res) }
+    const next = jest.fn()
+    checkDescuentoDeMesa(req, res, next)
+    return { res, next }
+  }
+
+  it('declara su permiso para las pruebas de cableado', () => {
+    expect((checkDescuentoDeMesa as any).requiredPermission).toBe('discounts:apply')
+  })
+
+  it('sin cortesía ni aprobación: pide discounts:apply al llegar la petición', () => {
+    const req = request({ discountId: 'disc-10' })
+    const { next } = correr(req)
+    expect(checkPermission).toHaveBeenCalledWith('discounts:apply')
+    expect(next).toHaveBeenCalledWith()
+    // Con el permiso propio no hay gerente que anotar.
+    expect(descuentoDeCuentaDelRequest(req)).toBeUndefined()
+  })
+
+  it('sin el permiso: 403 y no sigue', () => {
+    mockPermissionResult = 'denied'
+    const { res, next } = correr(request({ discountId: 'disc-10' }))
+    expect(res.status).toHaveBeenCalledWith(403)
+    expect(next).not.toHaveBeenCalled()
+  })
+
+  it('con el PIN de un gerente: queda como autorizador de la fila', () => {
+    mockPinConsumido = 'staffvenue-gerente'
+    const req = request({ discountId: 'disc-10' })
+    correr(req)
+    expect(descuentoDeCuentaDelRequest(req)).toEqual({ autorizadoPor: 'staffvenue-gerente' })
+  })
+
+  it('si el mismo descuento ya pasó por la cortesía (COMP), no pide un segundo PIN', async () => {
+    findFirst.mockResolvedValue({ id: 'disc-comp' })
+    const req = request({ discountId: 'disc-comp' })
+    await run(req)
+    ;(checkPermission as jest.Mock).mockClear()
+    const { next } = correr(req)
+    expect(checkPermission).not.toHaveBeenCalled()
+    expect(next).toHaveBeenCalledWith()
   })
 })
