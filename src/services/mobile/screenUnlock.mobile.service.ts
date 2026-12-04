@@ -7,10 +7,16 @@
  *  - PIN de quien tiene la sesión ⇒ UNLOCKED, sin tocar la sesión. Se decide ANTES de cualquier relevo y con UNA lectura;
  *  - PIN de otra persona y `puedeRelevo` ⇒ el «Cambiar usuario» de hoy (`switchUserByPin`) con la titular EXCLUIDA;
  *  - cualquier otro caso ⇒ 422 PIN_INCORRECTO. Nunca 401: el POS lo leería como «tu sesión murió».
+ *
+ * Huella en lugar del PIN (hz:45c542ef:D1): con `huella` el PIN guardado sólo vale como ESA persona y con su huella vigente.
+ * Si es la titular, destapa (revisando su huella); si es otra, es el relevo de hoy con su id en la búsqueda. Un PIN ajeno o
+ * inexistente da `HUELLA_PIN_VIEJO`. 🔴 El corte que va ANTES de buscar el PIN (`puedeRelevo: false`, la titular con operaciones
+ * sin enviar) sigue con su respuesta de hoy, 422 PIN_INCORRECTO: nunca se traduce a `HUELLA_PIN_VIEJO` (Codex r2 #13).
  */
 import prisma from '../../utils/prismaClient'
 import { ValidationError } from '../../errors/AppError'
 import { PinIncorrectoError, switchUserByPin, validarSesionDelAparato } from './switch-user.mobile.service'
+import { ParaLaHuella, revisarPinDeLaHuella } from './dactilar/pinDeLaHuella'
 
 const pinIncorrecto = () => new ValidationError('PIN incorrecto', 'PIN_INCORRECTO')
 
@@ -37,6 +43,8 @@ export interface ScreenUnlockParams {
   staffId: string
   /** `X-Device-Id`. */
   deviceId?: string | null
+  /** Huella en lugar del PIN (hz:45c542ef:D1): quién es y qué alta de su huella usó la caja. Sin ella (o `null`): lo de hoy. */
+  huella?: ParaLaHuella | null
   /** hz:4e87da3e:D2 · la app que pide (`x-device-platform`, `x-app-version`): decide si el relevo cierra a la titular ya o al
    *  primer uso de quien entra (`relevoAlPrimerUso`). Obligatorio, como en `switchUserByPin`. */
   app: { plataforma: unknown; version: unknown }
@@ -47,7 +55,12 @@ export async function screenUnlock(p: ScreenUnlockParams) {
   await validarSesionDelAparato(p)
 
   const titular = await titularConEstePin(p.venueId, p.staffId, p.pin)
-  if (titular) return { result: 'UNLOCKED' as const, pinVersion: versionDelPin(titular) }
+  // Con huella, su PIN destapa sólo si la persona de la huella ES la titular; si no (su PIN con la huella de otra, o el de otra),
+  // sigue el camino del relevo, que busca el PIN como de ESA persona.
+  if (titular && (!p.huella || titular.id === p.huella.paraStaffVenueId)) {
+    if (p.huella) await revisarPinDeLaHuella({ venueId: p.venueId, ...p.huella, encontrado: { staffVenueId: titular.id } })
+    return { result: 'UNLOCKED' as const, pinVersion: versionDelPin(titular) }
+  }
   if (!p.puedeRelevo) throw pinIncorrecto()
 
   try {
@@ -59,6 +72,7 @@ export async function screenUnlock(p: ScreenUnlockParams) {
       deviceId: p.deviceId,
       // 🔴 Si el PIN de la titular cambió entre su lectura y esta búsqueda, sin esto se «relevaría» a sí misma.
       excluirStaffId: p.staffId,
+      huella: p.huella,
       app: p.app,
     })
     return { ...relevo, result: 'SWITCHED' as const }
