@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-03T16:38:02.777Z",
-  "approvedHash": "f0d958d5961729d88d8b1c295413eef1429ffcba50ff0fb078f210de2b7c8922",
+  "approvedAt": "2026-12-04T03:46:13.543Z",
+  "approvedHash": "872f7f47036c892e3b5d708ba5332f7ed700f65fd4978cfd6fafb1d820c121e1",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -127,11 +127,11 @@
       ]
     },
     "android/impresoras/agregar-y-probar-impresora": {
-      "sha256": "43ed55a4dc729f5703127e48149c38d0214847ac2d6ff3a515aed90cbed5caf6",
+      "sha256": "4239a5e0d616bd892a9b0f63fa95302b9c82b7c5c352bcd741991fba3959b243",
       "requiredPermissions": []
     },
     "android/impresoras/la-comanda-no-sale": {
-      "sha256": "02ff685a8d36712e75d26129f92f87582ec0cff25e95442b7c5839905a2dc808",
+      "sha256": "a4f95b9a8143918c5863190b461bcf569ebdd6e7294be735c959934207e1d0f5",
       "requiredPermissions": []
     },
     "android/impresoras/pantalla-de-cocina-sin-internet": {
@@ -141,7 +141,7 @@
       "gateKind": "FEATURE"
     },
     "android/inventario/contar-existencia": {
-      "sha256": "eb8da01351686d1b0a858cdfcd5ae98542326dfa72f2f86166ff6e466e27abd5",
+      "sha256": "00a5bf146858ab7b540ac2fff4adf125b70a815014dd3c78e7a0cf57d590679f",
       "requiredPermissions": [
         "inventory:read",
         "inventory:create",
@@ -225,6 +225,14 @@
       "featureCode": "TABLE_SERVICE",
       "gateKind": "FEATURE"
     },
+    "android/mesas/colores-de-mesa-por-tiempo": {
+      "sha256": "05ff54df82fea9ea11d5208801812f6e524a56877ab88fa6a12828b1f6d40afa",
+      "requiredPermissions": [
+        "tables:read"
+      ],
+      "featureCode": "TABLE_SERVICE",
+      "gateKind": "FEATURE"
+    },
     "android/mesas/mover-o-unir-cuentas": {
       "sha256": "89889d14504557cb01b7f4865f1e1ea3bcfa97fb360b33b49beca6f8966c9485",
       "requiredPermissions": [
@@ -288,7 +296,7 @@
       "gateKind": "FEATURE"
     },
     "android/recibos/imprimir-y-reimprimir-recibo": {
-      "sha256": "aec3465c5b9b380523fd47dd0c51fdb7c4123a550fd2a884fe22c1bcf63f6385",
+      "sha256": "ab42681dd86a0db6a3f9841aac976d0725c43abca0f41902a36745867e9b33de",
       "requiredPermissions": []
     },
     "android/reembolsos/hacer-cambio": {
@@ -1481,11 +1489,11 @@
       ]
     },
     "windows/impresoras/agregar-y-probar-impresora": {
-      "sha256": "7310d9b212203366ff22fa1d014e6531a384987e0b173bc2817ff118e0e415dc",
+      "sha256": "d047d9efe1427b39ea40f0d115b417fdeaaa64c6565f845439c09b40a54daa12",
       "requiredPermissions": []
     },
     "windows/impresoras/la-comanda-no-sale": {
-      "sha256": "9a1fd0ecf06117840070917a2e0dfce9c236e336c540017c87b76c6660580f17",
+      "sha256": "30d5621a07b598b79137397c1f4ce67698af6a61040f52688f5f5cd763c771bb",
       "requiredPermissions": []
     },
     "windows/impresoras/pantalla-de-cocina-sin-internet": {
@@ -1495,7 +1503,7 @@
       "gateKind": "FEATURE"
     },
     "windows/inventario/contar-existencia": {
-      "sha256": "89a7ea85798f75aa28d6d4c42ed6391ea39f0ca088842a3b73139403f5359587",
+      "sha256": "f0304713f684c28be09a527b3bc6794717b77856fec0de4eabb9a6c9d62aac8b",
       "requiredPermissions": [
         "inventory:read",
         "inventory:create",
@@ -1584,6 +1592,14 @@
       "featureCode": "TABLE_SERVICE",
       "gateKind": "FEATURE"
     },
+    "windows/mesas/colores-de-mesa-por-tiempo": {
+      "sha256": "cda45ac39792603afecbd07029ec7470978d574bbcc3b3541d788a4d174bc270",
+      "requiredPermissions": [
+        "tables:read"
+      ],
+      "featureCode": "TABLE_SERVICE",
+      "gateKind": "FEATURE"
+    },
     "windows/mesas/mover-o-unir-cuentas": {
       "sha256": "5f67bcf89609fedc4643637712d13d8ffcae427214c1c7a6150ee5114c610d04",
       "requiredPermissions": [
@@ -1647,7 +1663,7 @@
       "gateKind": "FEATURE"
     },
     "windows/recibos/imprimir-y-reimprimir-recibo": {
-      "sha256": "9ea70181b79b7ba1594b2036065bca8ae3672bfbb3769cdb84858633347fa2bf",
+      "sha256": "64f3bae2ea83fb6898b1ee289bf5ddd5ad62bbbb7291a2c5e329a7b31a7e5ece",
       "requiredPermissions": []
     },
     "windows/reembolsos/hacer-cambio": {

@@ -1,13 +1,13 @@
 {
   "pagina": "android/recibos/imprimir-y-reimprimir-recibo",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7",
-  "version": "2.25.42",
+  "sourceRef": "ca8442465bc0187fcfcda897c76dcdd5021a46af",
+  "version": "2.25.68",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentResultScreen.kt",
-      "linea": 383,
+      "linea": 455,
       "cita": "title = if (isPrintingReceipt) \"Imprimiendo...\" else \"Imprimir recibo\","
     },
     {
@@ -31,13 +31,13 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/TransactionDetailSheet.kt",
-      "linea": 390,
+      "linea": 396,
       "cita": "Icon(Icons.Filled.MoreHoriz, contentDescription = TextosCambio.MAS_OPCIONES)"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/TransactionDetailSheet.kt",
-      "linea": 393,
+      "linea": 399,
       "cita": "DropdownMenuItem(text = { Text(TextosCambio.IMPRIMIR) }, enabled = !isPrintingReceipt,"
     },
     {
@@ -45,6 +45,36 @@
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/TextosCambio.kt",
       "linea": 46,
       "cita": "const val IMPRIMIR = \"Imprimir\""
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
+      "linea": 624,
+      "cita": "label = \"Pedidos\","
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/orders/presentation/OrdersScreen.kt",
+      "linea": 1047,
+      "cita": "\"Imprimir ticket\""
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/orders/presentation/OrdersScreen.kt",
+      "linea": 1049,
+      "cita": "\"Imprimir ticket ${i + 1} · ${cobro.methodLabel} ${\"$%,.2f\".format(cobro.amount)}\""
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/orders/presentation/OrdersViewModel.kt",
+      "linea": 487,
+      "cita": "fun imprimirTicket(orderId: String, paymentId: String) {"
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/orders/presentation/OrdersViewModel.kt",
+      "linea": 487,
+      "cita": "fun imprimirTicket(orderId: String, paymentId: String) {"
     }
   ],
   "permisos": [
@@ -60,27 +90,42 @@
     {
       "ruta": "Problema: sin impresora, «Imprimir recibo» dice «Sin impresora · Configurar»",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentResultScreen.kt",
-      "linea": 384
+      "linea": 456
     },
     {
       "ruta": "Problema: el diálogo «Sin impresora de recibos»",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentResultScreen.kt",
-      "linea": 512
+      "linea": 584
     },
     {
       "ruta": "Problema: botón «Configurar impresora»",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentResultScreen.kt",
-      "linea": 541
+      "linea": 613
     },
     {
-      "ruta": "Problema: sin papel (reimpresión desde Ventas)",
-      "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/TransactionsViewModel.kt",
-      "linea": 921
+      "ruta": "Problema: sin papel (reimpresión desde Ventas y desde Pedidos)",
+      "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/ImprimirTicketDelCobro.kt",
+      "linea": 39
     },
     {
       "ruta": "Problema: *Ventas* sólo para cajero, gerente, administrador y dueño (por puesto, no por permiso)",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
       "linea": 124
+    },
+    {
+      "ruta": "Problema: Imprimir ticket sólo en un pedido que ya no debe y con payments:read",
+      "archivo": "app/src/main/java/com/avoqado/pos/orders/presentation/OrdersViewModel.kt",
+      "linea": 475
+    },
+    {
+      "ruta": "Problema: sin red, «Sin conexión: el ticket se trae del servidor…»",
+      "archivo": "app/src/main/java/com/avoqado/pos/orders/presentation/OrdersViewModel.kt",
+      "linea": 53
+    },
+    {
+      "ruta": "Problema: cobro movido a otra venta, «Este cobro ya es de otra venta…»",
+      "archivo": "app/src/main/java/com/avoqado/pos/orders/presentation/OrdersViewModel.kt",
+      "linea": 60
     }
   ],
   "aparato": {

@@ -1270,6 +1270,13 @@ model VenueSettings {
   // iOS/Android. Enforcement: checkTableOwnership middleware (mobile routes).
   enforceTableOwnership Boolean @default(false)
 
+  /// Colores de mesa por tiempo (POS): la tarjeta se pinta naranja/roja según cuánto lleva abierta su cuenta más vieja.
+  /// De fábrica prendido, 45/90 min, también sin fila. Revisión = candado optimista del PUT (409 si cambió). CHECK en la migración: rojo > naranja.
+  tableTimeColorsEnabled  Boolean @default(true)
+  tableTimeOrangeMinutes  Int     @default(45)
+  tableTimeRedMinutes     Int     @default(90)
+  tableTimeColorsRevision Int     @default(0)
+
   /// PIN de autorización de gerente: cuando un rol sin permiso intenta una acción,
   /// el POS ofrece un teclado para que alguien CON ese permiso la autorice una vez.
   /// 🔴 Nace OFF — ningún venue existente amanece pidiendo PINs. Core, sin candado
@@ -4770,6 +4777,13 @@ model Order {
   /// Si esta también se cobra antes de otra ronda tardía, la siguiente nace de ÉSTA (una cadena). Sin FK a propósito: es una llave.
   rondaTardiaDeId    String?
   rondaTardiaAparato String?
+
+  /// hz:e9a77248:D5 (3-dic-2026): cuenta UNIDA a otra («Fusionar cuentas»). `mergeOrdersInTransaction` cancela el origen en $0 y
+  /// aquí deja a qué cuenta pasaron sus productos (el texto «Fusionada en …» se queda para las apps). Una cancelada con esta marca
+  /// NO es una cancelación: el listado de pedidos del panel, su resumen, sus exportes y el MCP la dejan fuera. Sin llave foránea
+  /// ni índice a propósito: borrar la cuenta destino no debe quitar la marca (la unida volvería a contar como cancelada). Sólo
+  /// la escribe la unión; las uniones anteriores a la marca se corrigen una vez, a mano y revisadas, en los datos.
+  mergedIntoOrderId String?
 
   @@unique([venueId, externalId])
   @@unique([rondaTardiaDeId, rondaTardiaAparato])
@@ -9121,8 +9135,19 @@ model LoyaltyConfig {
   /// Pesos (FIXED_AMOUNT) o porcentaje 0-100 (PERCENTAGE). Null si es producto.
   stampRewardValue     Decimal?        @db.Decimal(10, 2)
   stampRewardProductId String?
+  /// Tarjeta de sellos fase 1: con "Un producto gratis", el premio puede ser UNA categoría en vez de un producto
+  /// (nunca los dos). Sin FK a propósito: la categoría se puede archivar y el premio ya ganado conserva la suya congelada.
+  stampRewardCategoryId String?
   /// Lo que lee el cliente en su tarjeta.
   stampRewardLabel     String          @default("Un producto gratis")
+
+  /// Qué da sello (fase 1): una venta suma sello si trae AL MENOS un renglón de estos productos o categorías.
+  /// Las dos listas vacías = la regla de siempre (toda venta con cliente suma). Hasta 200 ids en cada una.
+  stampEarnProductIds  String[] @default([])
+  stampEarnCategoryIds String[] @default([])
+  /// Foto de los productos que estaban en esas categorías al guardar (tope 5,000): una venta sin red de un producto que
+  /// cambió de categoría antes de sincronizar sigue calificando. Misma idea que `LoyaltyPromotion.categoryProductIds`.
+  stampEarnCategoryProductIds String[] @default([])
 
   // Redemption rules
   redemptionRate   Decimal @default(0.01) @db.Decimal(5, 4) // $0.01 per point
@@ -9692,6 +9717,11 @@ model StampReward {
   rewardProductId String?
   /// Lo que ve el cliente en su tarjeta ("Un cafe gratis").
   rewardLabel     String
+  /// Fase 1 de la tarjeta de sellos: la parte que se regala, CONGELADA al nacer el premio. Un arreglo (hoy de un solo elemento;
+  /// deja lugar al combo de la fase 2): `{tipo:'PRODUCTO', productId, nombre}` o
+  /// `{tipo:'CATEGORIA', categoryId, nombre, productIds}` (con la foto de la categoría, tope 5,000). Null = premio de siempre
+  /// ("lo más caro"). Se lee sólo con `leerPartes` (`src/services/wallet/partesDelPremio.ts`).
+  parts           Json?
 
   redeemedAt DateTime?
   expiresAt  DateTime?
@@ -18986,6 +19016,11 @@ model FiscalEmisor {
   // RFC in the venue (with several, nobody knows whose they are). Off => those sales are excluded with motive SIN_TERMINAL;
   // on => they enter (cash still needs invoiceCashSales). Sales WITH a merchant are governed by MerchantFiscalConfig.
   includeOffTerminalSalesInGlobal Boolean           @default(false)
+  // OPT-IN (default false; hz:b0c28cec:D3, 3-dic-2026): customer self-invoice with the ticket QR (Flow A) for a sale WITHOUT
+  // a merchant, when this is the venue's ONLY RFC and it has NO MerchantFiscalConfig linked (a POS-only business). With
+  // merchants linked, autofactura is decided per merchant (MerchantFiscalConfig.autofacturaEnabled) and this is ignored.
+  // Cash still needs invoiceCashSales.
+  autofacturaSinComercio          Boolean           @default(false)
   // OPT-IN (default false): whether CASH-paid sales count in the FISCAL numbers (pólizas / IVA flujo /
   // ISR / reportes contables). Separate from invoicing: the gerencial "¿cuánto gané?" ALWAYS shows the
   // full total; this flag only governs whether cash reaches the fiscal books. Off by default → cash is
@@ -20160,6 +20195,7 @@ enum PlatformChargeFrequency {
   WEEKLY
   BIWEEKLY // quincenal: dos días fijos al mes (spec §3.1)
   MONTHLY
+  YEARLY // anual: el mismo día y mes de cada año; un 29 de febrero cae el 28 en año no bisiesto
   ONE_TIME // una sola vez: su única fecha es el ancla, nace con el alta y el generador diario no lo recorre; no se pausa (spec 2026-11-03-por-cobrar-desde-factura-y-filtros)
 }
 
@@ -20884,6 +20920,9 @@ model Session {
   lastSeenAt      DateTime       @default(now())
   revokedAt       DateTime?
   revokedReason   String?
+  /// hz:4e87da3e:D2 · sesión de un relevo por PIN que todavía no se usa: la de quien sale (`parentSessionId`) se cierra
+  /// cuando ésta se usa por primera vez (`activarSiPendiente`). Sólo la crea el relevo de ANDROID/WINDOWS ≥ 2.25.24.
+  pendienteDeUso  Boolean        @default(false)
   refreshGrants   RefreshGrant[]
 
   @@index([staffId, revokedAt])

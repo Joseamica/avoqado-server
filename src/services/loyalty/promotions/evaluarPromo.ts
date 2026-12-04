@@ -48,15 +48,23 @@ export interface PromoDecidida {
   montoQueCalifica: Prisma.Decimal
 }
 
-// La foto de productos (hasta 5000 ids) se vuelve Set una vez por promo.
-const fotos = new WeakMap<PromoCandidata, Set<string>>()
-const enFoto = (p: PromoCandidata, id: string) => {
+/** Las listas con que se compara un renglón: las de una promo, o las de «qué da sello» (ésas sin nombres de categoría). */
+type ListasDeRenglon = Pick<PromoCandidata, 'productIds' | 'categoryIds' | 'categoryProductIds' | 'categoryNames'>
+
+// La foto de productos (hasta 5000 ids) se vuelve Set una vez por lista.
+const fotos = new WeakMap<ListasDeRenglon, Set<string>>()
+const enFoto = (p: ListasDeRenglon, id: string) => {
   let s = fotos.get(p)
   if (!s) fotos.set(p, (s = new Set(p.categoryProductIds)))
   return s.has(id)
 }
 
-const linea = (p: PromoCandidata, l: VentaParaPromo['lineas'][number]) =>
+/**
+ * ¿El renglón es de la lista? Sólo si cobró algo (neto > 0) y su producto está en la lista, su categoría de hoy está en la lista, su
+ * producto estaba en la foto de esas categorías o el nombre de categoría que guardó el renglón está en la lista. La comparten las
+ * promos (`evaluar`) y la regla de «qué da sello» (`ventaCalificaParaSello`).
+ */
+export const lineaCoincide = (p: ListasDeRenglon, l: VentaParaPromo['lineas'][number]): boolean =>
   l.neto.gt(0) &&
   ((l.productId !== null && p.productIds.includes(l.productId)) ||
     (l.categoryIdActual !== null && p.categoryIds.includes(l.categoryIdActual)) ||
@@ -81,7 +89,7 @@ function evaluar(p: PromoCandidata, v: VentaParaPromo): Prisma.Decimal | null {
   const centavos = (n: Prisma.Decimal) => n.toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
   if (p.productIds.length === 0 && p.categoryIds.length === 0) return centavos(amount)
 
-  const califican = v.lineas.filter(l => linea(p, l))
+  const califican = v.lineas.filter(l => lineaCoincide(p, l))
   if (califican.length === 0) return null
   const sum = (ls: typeof v.lineas) => ls.reduce((a, l) => a.plus(l.neto), new Prisma.Decimal(0))
   const total = sum(v.lineas)

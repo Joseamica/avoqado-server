@@ -57,6 +57,8 @@ function sumaSello(v: SaleStampPreview | null): { respuesta: 'sí' | 'no' | 'tod
       }
       return { respuesta: 'no', porque: 'es una venta de tarjetas de regalo: comprarlas no suma sellos (usarlas para pagar sí)' }
     case 'ELIGIBLE':
+      // Tarjeta de sellos, fase 1: la misma precedencia que el otorgamiento (no califica → tope del día).
+      if (v.qualifies === false) return { respuesta: 'no', porque: 'esa venta no trae nada que dé sello' }
       if (v.dailyLimitReached) return { respuesta: 'no', porque: 'ya recibió su sello de hoy' }
       return { respuesta: 'sí', porque: 'está pagada, dentro de las 24 h y sin otro cliente' }
   }

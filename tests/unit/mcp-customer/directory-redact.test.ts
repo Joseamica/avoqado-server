@@ -69,6 +69,25 @@ describe('filtro de respuestas del catálogo de directorio', () => {
     expect(parsed(r).error).toBe('Las reservaciones: el plan actual de este local no incluye esta función (requiere RESERVATIONS).')
   })
 
+  // Tarjeta de sellos fase 1: `loyalty_status` ya estaba en la tanda revisada; su salida nueva (`stamps`) nace sólo en el MCP libre.
+  it('loyalty_status pierde `stamps` en el directorio (sólo esa herramienta y sólo en el primer nivel); otra herramienta con `stamps` lo conserva', () => {
+    const estado = {
+      venueId: 'v1',
+      configured: true,
+      stamps: { enabled: true, required: 7 },
+      program: { active: true, stamps: 'no es de primer nivel' },
+    }
+
+    expect(parsed(redactDirectoryResult(asText(estado), 'loyalty_status'))).toEqual({
+      venueId: 'v1',
+      configured: true,
+      program: { active: true, stamps: 'no es de primer nivel' },
+    })
+    // Otra herramienta, o ninguna, conserva su llave `stamps`: no es una llave censurada para todo el directorio.
+    expect(parsed(redactDirectoryResult(asText({ stamps: [1, 2] }), 'otra_herramienta'))).toEqual({ stamps: [1, 2] })
+    expect(parsed(redactDirectoryResult(asText({ stamps: [1, 2] })))).toEqual({ stamps: [1, 2] })
+  })
+
   it('deja intactas las respuestas sin datos sensibles y el texto que no es JSON', () => {
     const data = { venueId: 'v1', total: 3, items: [{ name: 'Café', price: 35 }] }
     expect(parsed(redactDirectoryResult(asText(data)))).toEqual(data)

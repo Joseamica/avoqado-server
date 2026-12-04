@@ -1,14 +1,14 @@
 ---
 paths:
-  - 'src/services/tpv/**/*.ts'
-  - 'src/services/dashboard/rawMaterial*'
-  - 'src/services/dashboard/fifoBatch*'
-  - 'src/services/dashboard/productInventory*'
-  - 'src/services/sdk/**/*.ts'
-  - 'src/services/stripe*'
-  - 'src/services/pricing/**/*.ts'
-  - 'scripts/seed-plan-*.ts'
-  - 'src/services/billing/**'
+  - '**/src/services/tpv/**/*.ts'
+  - '**/src/services/dashboard/rawMaterial*'
+  - '**/src/services/dashboard/fifoBatch*'
+  - '**/src/services/dashboard/productInventory*'
+  - '**/src/services/sdk/**/*.ts'
+  - '**/src/services/stripe*'
+  - '**/src/services/pricing/**/*.ts'
+  - '**/scripts/seed-plan-*.ts'
+  - '**/src/services/billing/**'
 ---
 
 # Payment & Inventory Rules

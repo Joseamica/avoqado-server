@@ -11,11 +11,15 @@ import { prismaMock } from '@tests/__helpers__/setup'
 import { tablaDeUnaVenta, type FilaDeLealtad } from '@tests/__helpers__/ordenConMarcasDeLealtad'
 
 jest.mock('@/services/shared/loyaltyOnPaidOrder', () => ({ awardLoyaltyForPaidOrder: jest.fn() }))
-jest.mock('@/services/wallet/stampLedger.service', () => ({ getStampCardStatus: jest.fn(), reverseStampForOrder: jest.fn() }))
+jest.mock('@/services/wallet/stampLedger.service', () => ({
+  getStampCardStatus: jest.fn(),
+  reverseStampForOrder: jest.fn(),
+  ventaCalificaParaSello: jest.fn(),
+}))
 jest.mock('@/services/access/basePlan.service', () => ({ venueHasFeatureAccess: jest.fn() }))
 
 import { awardLoyaltyForPaidOrder } from '@/services/shared/loyaltyOnPaidOrder'
-import { getStampCardStatus, reverseStampForOrder } from '@/services/wallet/stampLedger.service'
+import { getStampCardStatus, reverseStampForOrder, ventaCalificaParaSello } from '@/services/wallet/stampLedger.service'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { LoyaltyReconciliationJob } from '@/jobs/loyalty-reconciliation.job'
@@ -40,6 +44,7 @@ import { WHERE_DEVOLUCION_NO_ES_DEL_CAMBIO } from '@/services/exchanges/exchange
 const awardMock = awardLoyaltyForPaidOrder as jest.Mock
 const cardMock = getStampCardStatus as jest.Mock
 const reverseMock = reverseStampForOrder as jest.Mock
+const calificaMock = ventaCalificaParaSello as jest.Mock
 const featureMock = venueHasFeatureAccess as jest.Mock
 const logActionMock = logAction as jest.Mock
 
@@ -166,6 +171,7 @@ beforeEach(() => {
   prismaMock.venue.findUnique.mockResolvedValue({ timezone: 'America/Mexico_City' } as any)
   prismaMock.stampEvent.count.mockResolvedValue(0)
   featureMock.mockResolvedValue(true)
+  calificaMock.mockResolvedValue(true) // sin regla de «qué da sello»: toda venta califica
   cardMock.mockResolvedValue({ stampsEarned: 3, stampsRequired: 7, rewardLabel: 'Café', pendingRewards: 0 })
   reverseMock.mockImplementation(async () => {
     eventosDeLaVenta.push({ type: 'REVERSAL', stampCard: { customerId: CUST } })
@@ -1140,6 +1146,52 @@ describe('previewSaleStamp (vista previa del MCP)', () => {
       decision: 'ELIGIBLE',
       stampsEnabled: true,
     })
+  })
+})
+
+describe('qué da sello (tarjeta de sellos fase 1): la venta que no trae nada de la lista', () => {
+  const REGLA = { stampEarnProductIds: [], stampEarnCategoryIds: ['cat-cafe'], stampEarnCategoryProductIds: ['latte'] }
+
+  it('previewSaleStamp dice NOT_QUALIFYING', async () => {
+    conVenta({ orderCustomers: [] })
+    prismaMock.loyaltyConfig.findUnique.mockResolvedValue({ active: true, stampsEnabled: true, maxStampsPerDay: 1, ...REGLA } as any)
+    calificaMock.mockResolvedValue(false)
+
+    expect(await previewSaleStamp({ venueId: VENUE, orderId: ORDER, customerId: CUST })).toMatchObject({
+      decision: 'ELIGIBLE',
+      qualifies: false,
+    })
+    // La regla que lee es la de la configuración, con la venta de este negocio.
+    expect(calificaMock).toHaveBeenCalledWith(expect.anything(), VENUE, ORDER, expect.objectContaining(REGLA))
+  })
+
+  it('vista previa de una venta que sí califica: qualifies true', async () => {
+    conVenta({ orderCustomers: [] })
+    expect(await previewSaleStamp({ venueId: VENUE, orderId: ORDER, customerId: CUST })).toMatchObject({ qualifies: true })
+  })
+
+  it('resultado tardío: NOT_QUALIFYING, y gana al tope del día (que ni se cuenta)', async () => {
+    prismaMock.loyaltyConfig.findUnique.mockResolvedValue({ active: true, stampsEnabled: true, maxStampsPerDay: 1, ...REGLA } as any)
+    calificaMock.mockResolvedValue(false)
+    awardMock.mockResolvedValue({ complete: true, errors: [] }) // grantStamp no sella: no hay EARN
+    prismaMock.stampEvent.count.mockResolvedValue(1)
+
+    const r = await awardLoyaltyForLateCustomer({ venueId: VENUE, orderId: ORDER, customerId: CUST })
+
+    expect(r).toMatchObject({ stampsEnabled: true, stamped: false, reason: 'NOT_QUALIFYING' })
+    expect(prismaMock.stampEvent.count).not.toHaveBeenCalled()
+  })
+
+  it('sellos apagados ganan a «no califica»: reason null y la regla ni se mira', async () => {
+    prismaMock.loyaltyConfig.findUnique.mockResolvedValue({ active: true, stampsEnabled: false, maxStampsPerDay: 1, ...REGLA } as any)
+    calificaMock.mockResolvedValue(false)
+    awardMock.mockResolvedValue({ complete: true, errors: [] })
+
+    expect(await awardLoyaltyForLateCustomer({ venueId: VENUE, orderId: ORDER, customerId: CUST })).toMatchObject({
+      stampsEnabled: false,
+      reason: null,
+    })
+    expect(calificaMock).not.toHaveBeenCalled()
   })
 })
 

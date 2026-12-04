@@ -3,8 +3,9 @@ import { formatInTimeZone } from 'date-fns-tz'
 
 import { BadRequestError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
-import { parseDbDateRange } from '../../utils/datetime'
+import { parseDbDateRange, zonaValida } from '../../utils/datetime'
 import { getMappings } from './accountMapping.service'
+import { isPeriodLocked } from './accountingPeriodLock.service'
 import { resolveScopeOrNull } from './chartOfAccounts.service'
 import { postJournalEntry } from './journalEntry.service'
 import { splitPaymentIvaByOrderRates, mezclaDesdeTasas } from './ivaMath'
@@ -39,7 +40,6 @@ import { comisionesPorCalcular } from '../payments/comisionPorCalcular'
  * Gated PREMIUM (CFDI) en la ruta/MCP. NO bloqueante: corre fuera del path del pago.
  */
 
-const DEFAULT_TZ = 'America/Mexico_City'
 const PERIOD_RE = /^\d{4}-(0[1-9]|1[0-2])$/
 
 /** Decimal/number de pesos → centavos enteros (magnitud con signo de origen). */
@@ -264,6 +264,19 @@ export async function generatePoliciesForVenue(
   // todos los pagos sean de un comercio fuera de la contabilidad (Review Focus 4).
   if (await contabilidadPausada(scope.organizationId)) throw contabilidadPausadaError()
 
+  if (period) {
+    if (!PERIOD_RE.test(period)) throw new BadRequestError('El periodo debe tener formato AAAA-MM (mes 01-12).')
+    // D14: en un mes cerrado no entra nada (cada póliza lo vuelve a revisar en su transacción). Se dice primero, antes de
+    // que falten mapeos o de que el costo de ventas, que es de mejor esfuerzo, se trague el rechazo y el contador lea «ya
+    // estaban generadas». El código deja al panel decirlo en su idioma.
+    if (await isPeriodLocked(scope.organizationId, scope.rfc, period)) {
+      throw new BadRequestError(
+        `El periodo ${period} está cerrado. Reábrelo desde «Cierre de periodo» para generar sus pólizas.`,
+        'CONTABILIDAD_PERIODO_CERRADO',
+      )
+    }
+  }
+
   // Mapeos movimiento→cuenta del contribuyente. Falta alguno requerido → no postear.
   const mapResult = await getMappings(venueId)
   const accountByMovement = new Map<string, string>()
@@ -273,7 +286,8 @@ export async function generatePoliciesForVenue(
   const acct = (m: string): string => accountByMovement.get(m)!
 
   const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
-  const tz = venue?.timezone || DEFAULT_TZ
+  // Una zona guardada inválida (legado «GMT-6») daba fechas inválidas y un 500 al generar: cae a Ciudad de México (D14).
+  const tz = zonaValida(venue?.timezone)
 
   // Opt-in del efectivo en los libros fiscales (per contribuyente). Default false → el efectivo no se
   // postea salvo que el venue lo active; el gerencial lo sigue mostrando.
@@ -287,7 +301,6 @@ export async function generatePoliciesForVenue(
   // Rango por periodo (tz-safe) si se pidió.
   let createdAt: { gte: Date; lte: Date } | undefined
   if (period) {
-    if (!PERIOD_RE.test(period)) throw new BadRequestError('El periodo debe tener formato AAAA-MM (mes 01-12).')
     const [y, m] = period.split('-').map(Number)
     const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate()
     const { from, to } = parseDbDateRange(`${period}-01`, `${period}-${String(lastDay).padStart(2, '0')}`, tz)

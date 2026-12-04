@@ -1,8 +1,8 @@
 {
   "pagina": "windows/inventario/contar-existencia",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "9df8c646492704325bc13f3b50c06d293776b69b",
-  "version": "develop en 9df8c646 (árbol 2.25.67-escritorio, sin publicar: la 2.25.67 ya salió sin este cambio; sale en 2.25.68 o después)",
+  "sourceRef": "433b8f40a4545a4a3c634206644a623d7ca6bd75",
+  "version": "develop en 433b8f40 (árbol 2.25.67-escritorio, sin publicar: la 2.25.67 ya salió sin este cambio; sale en 2.25.68 o después)",
   "pasos": [
     {
       "paso": 1,
@@ -49,13 +49,13 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/StockCountingView.kt",
-      "linea": 910,
+      "linea": 948,
       "cita": "text = \"Agregar artículos\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/StockCountingView.kt",
-      "linea": 306,
+      "linea": 307,
       "cita": "text = if (esUltimoArticulo) \"Revisar conteo\" else \"Siguiente artículo\","
     },
     {
@@ -97,13 +97,13 @@
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 2144,
+      "linea": 2234,
       "cita": "fun confirmCount() {"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 2323,
+      "linea": 2413,
       "cita": "// El conteo YA movió el stock: sin esto la descripción"
     }
   ],
@@ -133,19 +133,19 @@
     {
       "featureCode": "INVENTORY_TRACKING",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 127
+      "linea": 134
     }
   ],
   "sinInternet": [
     {
       "afirmacion": "Si aparece «Sin conexión: el conteo quedó guardado en este aparato. Confirma cuando vuelva la red.»: confirmar es sólo con red",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/ConteoEnCurso.kt",
-      "linea": 129
+      "linea": 139
     },
     {
       "afirmacion": "Si aparece: sin red no se intenta, se guarda el borrador",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 2167
+      "linea": 2257
     }
   ],
   "rutas": [
@@ -162,12 +162,12 @@
     {
       "ruta": "Antes: el completo se crea al empezar",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 1246
+      "linea": 1258
     },
     {
       "ruta": "Antes: el cíclico se crea al confirmar",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 2197
+      "linea": 2287
     },
     {
       "ruta": "Problema: salir a media captura → «¿Qué hacemos con este conteo?»",
@@ -182,12 +182,12 @@
     {
       "ruta": "Problema: Guardar el avance guarda el borrador y cierra",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 1997
+      "linea": 2086
     },
     {
       "ruta": "Problema: Descartar el conteo (en la pregunta al salir)",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/StockCountingView.kt",
-      "linea": 497
+      "linea": 499
     },
     {
       "ruta": "Problema: Descartar el conteo (texto)",
@@ -197,12 +197,12 @@
     {
       "ruta": "Problema: con líneas contadas pide confirmar",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/ConteoEnCurso.kt",
-      "linea": 177
+      "linea": 187
     },
     {
       "ruta": "Problema: título de la confirmación",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/ConteoEnCurso.kt",
-      "linea": 180
+      "linea": 191
     },
     {
       "ruta": "Problema: no se puede deshacer",
@@ -212,17 +212,17 @@
     {
       "ruta": "Problema: el botón de la confirmación",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/StockCountingView.kt",
-      "linea": 518
+      "linea": 531
     },
     {
       "ruta": "Problema: sin líneas contadas descarta sin preguntar",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 1934
+      "linea": 1954
     },
     {
       "ruta": "Problema: descartar borra lo local y cancela en el servidor (con cola sin red)",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 2006
+      "linea": 2095
     },
     {
       "ruta": "Problema: Continuar (el borrador vive en este equipo)",
@@ -247,12 +247,12 @@
     {
       "ruta": "Si aparece: un artículo «no entró al conteo» (no se cuenta en inventario)",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/ConteoEnCurso.kt",
-      "linea": 168
+      "linea": 178
     },
     {
       "ruta": "Si aparece: el aviso de líneas no incluidas",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 2259
+      "linea": 2349
     },
     {
       "ruta": "Si aparece: «No se aplicó» junto al producto",
@@ -302,27 +302,87 @@
     {
       "ruta": "Si aparece: «A este conteo ya no se le pueden agregar artículos…» (texto)",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/ConteoEnCurso.kt",
-      "linea": 136
+      "linea": 146
     },
     {
       "ruta": "Si aparece: en un conteo con folio el «+» de Agregar artículos sale apagado",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/StockCountingView.kt",
-      "linea": 840
+      "linea": 878
     },
     {
       "ruta": "Si aparece: un conteo con folio no acepta artículos nuevos y lo dice",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 1276
+      "linea": 1288
     },
     {
       "ruta": "Si aparece: «Este conteo ya se descartó y se cancelará en cuanto haya conexión…» (texto)",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/ConteoEnCurso.kt",
-      "linea": 140
+      "linea": 150
     },
     {
       "ruta": "Si aparece: un conteo con su descarte en cola no se vuelve a abrir",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 1171
+      "linea": 1183
+    },
+    {
+      "ruta": "Problema: aviso «El conteo cambió en el servidor. Tu avance se conserva en este aparato.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/ConteoEnCurso.kt",
+      "linea": 90
+    },
+    {
+      "ruta": "Problema: el aviso de cerrado desde otro aparato dice que lo contado queda sólo para consulta",
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/ConteoEnCurso.kt",
+      "linea": 110
+    },
+    {
+      "ruta": "Problema: botón «Descartar lo que conté aquí» (texto)",
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/ConteoEnCurso.kt",
+      "linea": 126
+    },
+    {
+      "ruta": "Problema: el botón «Descartar lo que conté aquí» sale en la pregunta al salir de una copia de consulta",
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/StockCountingView.kt",
+      "linea": 510
+    },
+    {
+      "ruta": "Problema: «Salir y conservar para consulta» (texto)",
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/ConteoEnCurso.kt",
+      "linea": 98
+    },
+    {
+      "ruta": "Problema: «Seguir viendo» (texto)",
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/ConteoEnCurso.kt",
+      "linea": 99
+    },
+    {
+      "ruta": "Problema: confirmación «Se borra sólo de este aparato; el conteo guardado no cambia. Esto no se puede deshacer.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/ConteoEnCurso.kt",
+      "linea": 128
+    },
+    {
+      "ruta": "Problema: la confirmación de descartar lo local usa ese texto",
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/StockCountingView.kt",
+      "linea": 552
+    },
+    {
+      "ruta": "Problema: descartar lo que contó aquí no cancela nada en el servidor (sólo borra la copia local)",
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
+      "linea": 2020
+    },
+    {
+      "ruta": "Problema: funciona igual sin conexión (borra sólo en el aparato, sin red)",
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
+      "linea": 2034
+    },
+    {
+      "ruta": "Problema: aviso «Tienes un conteo en este aparato que ya no se puede seguir…» (texto)",
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/ConteoEnCurso.kt",
+      "linea": 124
+    },
+    {
+      "ruta": "Problema: al empezar otro conteo con una copia sin salida sale ese aviso",
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
+      "linea": 1135
     }
   ],
   "aparato": {

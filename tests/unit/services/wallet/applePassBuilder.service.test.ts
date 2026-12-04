@@ -77,6 +77,19 @@ describe('buildStoreCardPass', () => {
     expect(reverso).toContain('Avoqado')
   })
 
+  // Ronda 3 · R9 de Codex código r2 (hz:ca384958:D2): el frente dice el premio YA GANADO; el reverso explica el SIGUIENTE (el de la
+  // configuración vigente). Con el ganado en los dos, la clienta leía «Junta … sellos y obtén café» aunque el siguiente fuera postre.
+  it('🔴 premio ganado «Café gratis» y config «Postre gratis» ⇒ frente «Café gratis», reverso «… obtén postre gratis»', () => {
+    const pass = buildStoreCardPass({
+      ...base,
+      content: { ...content, rewardLabel: 'Café gratis', nextRewardLabel: 'Postre gratis' },
+    }) as any
+    expect(pass.storeCard.secondaryFields).toEqual([{ key: 'reward', label: 'PREMIO', value: 'Café gratis' }])
+    const reverso = JSON.stringify(pass.storeCard.backFields)
+    expect(reverso).toContain('obtén postre gratis')
+    expect(reverso).not.toContain('café gratis')
+  })
+
   it('convierte el color de marca a rgb, que es lo único que Apple entiende', () => {
     // Un #hex no revienta: Apple lo ignora y pinta la tarjeta gris. El fallo es
     // invisible hasta que alguien la abre en un iPhone.
