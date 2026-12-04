@@ -1252,6 +1252,12 @@
       "cantidad": 1,
       "nota": "hz:a66e7173:D1 «A» (candados de inventario, 3-dic): toda transacción que mueve inventario repite sola el 40P01. La venta de un producto por pieza; la bitácora del negativo va después del commit."
     },
+    "src/services/mobile/inventory.mobile.service.ts#confirmStockCount": {
+      "etiqueta": "confirmStockCount",
+      "cantidad": 2,
+      "serializable": true,
+      "nota": "hz:7dc9092c:D16 (familia 1 «A» de hz:a66e7173:D1): confirmar un conteo repite sola cada línea víctima de un 40P01. Insumo: withSerializableRetry con reintentarInterbloqueo (insumo FOR UPDATE → lotes NOWAIT; el lote con crearLoteEnTx, sin bitácora). Producto: withDeadlockRetry (sucursal → tienda → pareja → Inventory, §10.3). Los cuerpos sólo escriben en la base; `base` sale en el retorno; bitácora, alerta de stock y aviso a Shopify van después del commit."
+    },
     "src/services/dashboard/purchaseOrder.service.ts#receivePurchaseOrder": {
       "etiqueta": "receivePurchaseOrder",
       "cantidad": 1,
