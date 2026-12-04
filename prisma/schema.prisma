@@ -20172,6 +20172,7 @@ enum PlatformChargeFrequency {
   WEEKLY
   BIWEEKLY // quincenal: dos días fijos al mes (spec §3.1)
   MONTHLY
+  YEARLY // anual: el mismo día y mes de cada año; un 29 de febrero cae el 28 en año no bisiesto
   ONE_TIME // una sola vez: su única fecha es el ancla, nace con el alta y el generador diario no lo recorre; no se pausa (spec 2026-11-03-por-cobrar-desde-factura-y-filtros)
 }
 
