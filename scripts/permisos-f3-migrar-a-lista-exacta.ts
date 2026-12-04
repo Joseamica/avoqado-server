@@ -3,10 +3,11 @@
  * UN solo paso, contra una foto que alguien revisó y aprobó.
  *
  *   # 1. Foto (sólo lee). Se corre cuando Render ya dice «Live» para 3a y pasaron al menos 10 min.
- *   npx tsx scripts/permisos-f3-migrar-a-lista-exacta.ts --base render --foto <carpeta privada>/foto.json
+ *   npx tsx scripts/permisos-f3-migrar-a-lista-exacta.ts --base render --foto <carpeta privada>/foto.json --servidor https://<SERVIDOR>
  *   # 2. Aplicar esa foto (escribe).
  *   npx tsx scripts/permisos-f3-migrar-a-lista-exacta.ts --base render --aplicar --foto-aprobada <carpeta privada>/foto.json \
- *     --confirm-host=<host> --confirmo-produccion
+ *     --confirm-host=<host> --servidor https://<SERVIDOR> --confirmo-produccion
+ *   # Las dos exigen que `<SERVIDOR>/health` diga 5 veces `listasExactas: 1` y la misma `bd` (huella) que esta base.
  *   # Medir sin base, sobre una foto ya tomada:
  *   npx tsx scripts/permisos-f3-migrar-a-lista-exacta.ts --desde-foto <foto.json>
  *
@@ -30,6 +31,7 @@ import { correr, elegirBase, exigirHostConfirmado, hostDeLaBase, leerValor, Rech
 import { diferenciasPorLector, listaDeMigracion, type Lector } from '../src/lib/migracionListaExacta'
 import { MARCA_DE_SALUD, SELECT_FILA_DE_ROL, filaConcedeElCatalogoDeSucursal, type FilaDeRol } from '../src/lib/permisosDelRol'
 import { permissionListGrants } from '../src/lib/permissions'
+import { calcularHuellaDeLaBase } from '../src/lib/huellaDeLaBase'
 import { accesoPorFuncion, leerMarcaBlancaDeSucursales, type MarcaBlancaDelPuesto } from '../src/services/access/marcaBlanca'
 
 /** La migración de 3a: sin ella en la base, el SERVIDOR que corre no sabe de listas exactas. */
@@ -353,16 +355,25 @@ export function exigirConfirmacionDeProduccion(o: {
 type Fetch = (url: string) => Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }>
 
 /**
- * Codex f3-código r1 #1: antes de `--aplicar`, el SERVIDOR en vivo tiene que ser ya el 3a (si no, una petición atendida por el
- * servidor viejo lee las filas convertidas con la regla vieja). Pide `<servidor>/health` 5 veces, con ~2 s entre una y otra, y se
- * niega si alguna respuesta no trae `MARCA_DE_SALUD` (5 lecturas para alcanzar a ver una instancia vieja durante un despliegue).
+ * Codex f3-código r1 #1 y r2 #1: antes de tomar la foto o de `--aplicar`, el SERVIDOR en vivo tiene que ser ya el 3a (si no, una
+ * petición atendida por el servidor viejo lee las filas convertidas con la regla vieja) Y hablar con la MISMA base que este script
+ * (si no, `--servidor` podría ser el de otro ambiente). Calcula la huella de su base (`calcularHuellaDeLaBase`), pide
+ * `<servidor>/health` 5 veces, con ~2 s entre una y otra, y se niega si alguna respuesta no trae `MARCA_DE_SALUD` y esa misma `bd`
+ * (5 lecturas para alcanzar a ver una instancia vieja durante un despliegue).
  */
 export async function exigirServidorConListasExactas(
   servidor: string | undefined,
+  db: Pick<PrismaClient, '$queryRaw'>,
   o: { fetch?: Fetch; esperar?: (ms: number) => Promise<unknown>; veces?: number } = {},
 ): Promise<void> {
   if (!servidor || !/^https:\/\/[^/\s]+/i.test(servidor))
     throw new Detenido('Falta --servidor <https://…>: la dirección del SERVIDOR en vivo, para comprobar que ya es el 3a.')
+  let propia: string
+  try {
+    propia = await calcularHuellaDeLaBase(db)
+  } catch (e) {
+    throw new Detenido(`No se pudo calcular la huella de esta base (${(e as Error).message}). No se escribió nada.`)
+  }
   const pedir = o.fetch ?? (globalThis.fetch as unknown as Fetch)
   const esperar = o.esperar ?? ((ms: number) => new Promise(r => setTimeout(r, ms)))
   const url = `${servidor.replace(/\/+$/, '')}/health`
@@ -377,10 +388,14 @@ export async function exigirServidorConListasExactas(
     } catch (e) {
       throw new Detenido(`No se pudo leer ${url} del servidor en vivo (${(e as Error).message}). No se escribió nada.`)
     }
-    const marca = (cuerpo as Record<string, unknown> | null)?.listasExactas
-    if (marca !== MARCA_DE_SALUD.listasExactas)
+    const salud = (cuerpo ?? {}) as Record<string, unknown>
+    if (salud.listasExactas !== MARCA_DE_SALUD.listasExactas)
       throw new Detenido(
         `El servidor en vivo (${url}, lectura ${i + 1} de ${veces}) todavía no es el 3a: publica el SERVIDOR 3a primero. No se escribió nada.`,
+      )
+    if (salud.bd !== propia)
+      throw new Detenido(
+        `El servidor en vivo (${url}, lectura ${i + 1} de ${veces}) habla con otra base (huella ${String(salud.bd ?? 'ausente')}, esta base es ${propia}): revisa --servidor y --base. No se escribió nada.`,
       )
   }
 }
@@ -414,7 +429,7 @@ async function main(): Promise<void> {
   const aplicar = process.argv.includes('--aplicar')
   if (!salida === !aplicar) {
     console.error(
-      'Uso: --foto <salida.json> | --aplicar --foto-aprobada <foto.json> --confirm-host=<host> --servidor <https://…> [--confirmo-produccion] | --desde-foto <json>',
+      'Uso: --foto <salida.json> --servidor <https://…> | --aplicar --foto-aprobada <foto.json> --confirm-host=<host> --servidor <https://…> [--confirmo-produccion] | --desde-foto <json>',
     )
     throw new Rechazo(2)
   }
@@ -430,7 +445,6 @@ async function main(): Promise<void> {
       confirmo: process.argv.includes('--confirmo-produccion'),
       hostDeRender: hostDeRender(),
     })
-    await exigirServidorConListasExactas(leerValor('--servidor'))
   }
   if (salida && resolve(salida).startsWith(resolve(__dirname, '..')))
     throw new Detenido('La foto trae datos de negocios: guárdala fuera de este repo (es público).')
@@ -438,6 +452,7 @@ async function main(): Promise<void> {
   const { default: prisma } = await import('../src/utils/prismaClient')
   try {
     await revisarMigracion3a(prisma)
+    await exigirServidorConListasExactas(leerValor('--servidor'), prisma)
     if (salida) {
       const foto = await tomarFoto(prisma, host)
       writeFileSync(salida, JSON.stringify(foto, null, 2))

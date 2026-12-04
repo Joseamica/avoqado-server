@@ -410,15 +410,19 @@ describe('confirmación contra producción', () => {
   })
 })
 
-describe('--aplicar · el servidor en vivo ya es 3a (Codex f3-código r1 #1)', () => {
+describe('--foto y --aplicar · el servidor en vivo ya es 3a y habla con la MISMA base (Codex f3-código r1 #1 y r2 #1)', () => {
   const respuesta = (body: unknown, status = 200) => ({ ok: status === 200, status, json: async () => body })
-  const BUENA = respuesta({ status: 'ok', timestamp: 'x', listasExactas: 1 })
+  // La huella de la base de mentira (`7300000000000000001/av-db`), igual a la que calcula `calcularHuellaDeLaBase`.
+  const BD = require('node:crypto').createHash('sha256').update('7300000000000000001/av-db').digest('hex').slice(0, 12) as string
+  const base = { $queryRaw: jest.fn(async () => [{ id: '7300000000000000001', bd: 'av-db' }]) } as any
+  const BUENA = respuesta({ status: 'ok', timestamp: 'x', listasExactas: 1, bd: BD })
   const VIEJA = respuesta({ status: 'ok', timestamp: 'x' })
+  const sinEsperar = async () => undefined
 
-  it('pide /health 5 veces, con ~2 s entre una y otra, y pasa si TODAS traen la marca', async () => {
+  it('pide /health 5 veces, con ~2 s entre una y otra, y pasa si TODAS traen la marca y la huella de ESTA base', async () => {
     const fetch = jest.fn(async () => BUENA)
     const esperar = jest.fn(async () => undefined)
-    await expect(exigirServidorConListasExactas('https://api.ejemplo.test/', { fetch, esperar })).resolves.toBeUndefined()
+    await expect(exigirServidorConListasExactas('https://api.ejemplo.test/', base, { fetch, esperar })).resolves.toBeUndefined()
     expect(fetch).toHaveBeenCalledTimes(5)
     expect(fetch.mock.calls.every(c => (c as unknown[])[0] === 'https://api.ejemplo.test/health')).toBe(true)
     expect(esperar).toHaveBeenCalledTimes(4)
@@ -426,25 +430,38 @@ describe('--aplicar · el servidor en vivo ya es 3a (Codex f3-código r1 #1)', (
   })
 
   it.each([
-    ['una respuesta del servidor viejo (sin la marca)', [BUENA, BUENA, VIEJA, BUENA, BUENA]],
-    ['un error de HTTP', [BUENA, respuesta({}, 503), BUENA, BUENA, BUENA]],
-    ['una marca distinta', [BUENA, BUENA, BUENA, BUENA, respuesta({ status: 'ok', listasExactas: 2 })]],
-  ])('🔴 se niega con %s', async (_caso, respuestas) => {
+    ['una respuesta del servidor viejo (sin la marca)', [BUENA, BUENA, VIEJA, BUENA, BUENA], /todavía no es el 3a/],
+    ['un error de HTTP', [BUENA, respuesta({}, 503), BUENA, BUENA, BUENA], /No se pudo leer/],
+    ['una marca distinta', [BUENA, BUENA, BUENA, BUENA, respuesta({ status: 'ok', listasExactas: 2, bd: BD })], /todavía no es el 3a/],
+    [
+      'un servidor 3a de OTRA base',
+      [BUENA, BUENA, respuesta({ status: 'ok', listasExactas: 1, bd: 'aaaaaaaaaaaa' }), BUENA, BUENA],
+      /otra base/,
+    ],
+    ['un servidor 3a sin huella', [BUENA, respuesta({ status: 'ok', listasExactas: 1 }), BUENA, BUENA, BUENA], /otra base/],
+  ])('🔴 se niega con %s', async (_caso, respuestas, mensaje) => {
     const fetch = jest.fn()
     for (const r of respuestas) fetch.mockResolvedValueOnce(r)
-    await expect(exigirServidorConListasExactas('https://api.ejemplo.test', { fetch, esperar: async () => undefined })).rejects.toThrow(
-      /servidor en vivo/,
+    await expect(exigirServidorConListasExactas('https://api.ejemplo.test', base, { fetch, esperar: sinEsperar })).rejects.toThrow(mensaje)
+  })
+
+  it('🔴 se niega si no puede calcular la huella de su propia base, sin preguntarle al servidor', async () => {
+    const fetch = jest.fn(async () => BUENA)
+    const sinPermiso = { $queryRaw: jest.fn(async () => Promise.reject(new Error('permission denied'))) } as any
+    await expect(exigirServidorConListasExactas('https://api.ejemplo.test', sinPermiso, { fetch, esperar: sinEsperar })).rejects.toThrow(
+      /huella de esta base/,
     )
+    expect(fetch).not.toHaveBeenCalled()
   })
 
   it('🔴 se niega si la red falla, y si la dirección no es https', async () => {
     const falla = jest.fn(async () => Promise.reject(new Error('ECONNREFUSED')))
-    await expect(
-      exigirServidorConListasExactas('https://api.ejemplo.test', { fetch: falla, esperar: async () => undefined }),
-    ).rejects.toThrow(Detenido)
+    await expect(exigirServidorConListasExactas('https://api.ejemplo.test', base, { fetch: falla, esperar: sinEsperar })).rejects.toThrow(
+      Detenido,
+    )
     const fetch = jest.fn(async () => BUENA)
     for (const url of [undefined, '', 'http://api.ejemplo.test', 'api.ejemplo.test'])
-      await expect(exigirServidorConListasExactas(url, { fetch, esperar: async () => undefined })).rejects.toThrow(/--servidor <https/)
+      await expect(exigirServidorConListasExactas(url, base, { fetch, esperar: sinEsperar })).rejects.toThrow(/--servidor <https/)
     expect(fetch).not.toHaveBeenCalled()
   })
 })
