@@ -1,6 +1,7 @@
 /**
  * hz:fadcb147:D29: el PATCH móvil acepta `soldByWeight`. Cambiar la forma de venta (pieza ↔ peso) de un producto por cantidad con
- * costo, sin mandar el costo nuevo, dejaba el costo por pieza como si fuera por kilo. Misma regla que la ficha del dashboard.
+ * costo, sin mandar el costo nuevo, dejaba el costo por pieza como si fuera por kilo. Ahora el costo viejo se vacía (queda «sin costo»),
+ * en la misma transacción; misma regla que la ficha del dashboard.
  */
 jest.mock('@/services/master-catalog/catalogGovernance.service', () => ({
   assertLegacyCatalogGovernanceForVenue: jest.fn(),
@@ -68,28 +69,28 @@ async function editar(body: Record<string, unknown>, antes = { soldByWeight: fal
 
 beforeEach(() => jest.clearAllMocks())
 
+const escrituras = () => db.product.update.mock.calls.map((c: any[]) => c[0].data)
+const enviado = (res: any) => res.json.mock.calls[0][0].data
+
 describe('PATCH /mobile/venues/:venueId/products/:productId — costo al cambiar la forma de venta (D29)', () => {
-  it('de pieza a peso sin costo nuevo: 400 por el manejador de errores y no se guarda', async () => {
+  it('de pieza a peso sin costo nuevo: guarda y el costo queda vacío', async () => {
     const { res, next } = await editar({ soldByWeight: true })
-    expect(res.json).not.toHaveBeenCalled()
-    expect(next).toHaveBeenCalledWith(
-      expect.objectContaining({
-        statusCode: 400,
-        message: 'Cambiaste cómo se vende: el costo anterior ($40.00) ya no aplica. Escribe el costo por kilo.',
-      }),
-    )
+    expect(next).not.toHaveBeenCalled()
+    expect(escrituras()).toEqual([expect.objectContaining({ soldByWeight: true }), { cost: null }])
+    expect(enviado(res).cost).toBeNull()
   })
 
-  it('un costo ilegible no cuenta como costo nuevo', async () => {
+  it('un costo ilegible no cuenta como costo nuevo: también lo vacía', async () => {
     const { next } = await editar({ soldByWeight: true, cost: 'abc' })
-    expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 400 }))
+    expect(next).not.toHaveBeenCalled()
+    expect(escrituras()[1]).toEqual({ cost: null })
   })
 
-  it('con el costo nuevo, guarda', async () => {
+  it('con el costo nuevo, guarda ese y no vacía nada', async () => {
     const { res, next } = await editar({ soldByWeight: true, cost: '120' })
     expect(next).not.toHaveBeenCalled()
-    expect(db.product.update.mock.calls[0][0].data).toMatchObject({ soldByWeight: true, cost: 120 })
-    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ success: true }))
+    expect(escrituras()).toEqual([expect.objectContaining({ soldByWeight: true, cost: 120 })])
+    expect(enviado(res).cost).toBe(120)
   })
 
   it('REGRESIÓN — la ficha de Android e iOS (sin soldByWeight, con su costo de siempre) guarda igual que hoy', async () => {
@@ -101,6 +102,7 @@ describe('PATCH /mobile/venues/:venueId/products/:productId — costo al cambiar
       unit: 'KILOGRAM',
     })
     expect(next).not.toHaveBeenCalled()
+    expect(escrituras()).toHaveLength(1)
     expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ success: true }))
   })
 })

@@ -26,19 +26,16 @@ export function isNonInventoriable(type: unknown, trackInventory: unknown): bool
 /**
  * hz:fadcb147:D29 — cada venta de un producto «por cantidad» congela `Product.cost` por unidad de venta: pieza, o kilo si se
  * vende por peso (hz:7dc9092c:D1). Si la forma de venta cambia y el costo no viene en la MISMA petición, el de la pieza quedaría
- * como el del kilo. La regla es UNA para el dashboard y el PATCH móvil; se evalúa con el estado FINAL, como `isNonInventoriable`.
- * Un costo escrito, también 0 o vacío, pasa: no se distingue de uno re-enviado igual. Devuelve el texto del rechazo, o null.
+ * como el del kilo: quien llama lo VACÍA en su transacción («sin costo» se ve; un costo equivocado no). UNA regla para el
+ * dashboard y el PATCH móvil, con el estado FINAL, como `isNonInventoriable`. Un costo escrito, también 0 o vacío, se respeta.
  */
-export function faltaCostoDeLaFormaDeVenta(
+export function costoViejoNoAplica(
   antes: { soldByWeight?: boolean | null; cost?: unknown },
   despues: { soldByWeight: boolean; trackInventory: boolean; inventoryMethod: InventoryMethod | null },
   traeCosto: boolean,
-): string | null {
-  const costo = Number(antes.cost ?? 0)
-  if (traeCosto || !costo || !despues.trackInventory || despues.inventoryMethod !== 'QUANTITY') return null
-  if (despues.soldByWeight === Boolean(antes.soldByWeight)) return null
-  const por = despues.soldByWeight ? 'kilo' : 'unidad'
-  return `Cambiaste cómo se vende: el costo anterior ($${costo.toFixed(2)}) ya no aplica. Escribe el costo por ${por}.`
+): boolean {
+  if (traeCosto || !Number(antes.cost ?? 0) || !despues.trackInventory || despues.inventoryMethod !== 'QUANTITY') return false
+  return despues.soldByWeight !== Boolean(antes.soldByWeight)
 }
 
 /**

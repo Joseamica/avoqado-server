@@ -9,7 +9,7 @@ import { rearmCustomerReturnPostingsInTx } from '../inventory/inventoryPosting.s
 import {
   ensureQuantityInventoryRow,
   inventoryMethodForNewProduct,
-  faltaCostoDeLaFormaDeVenta,
+  costoViejoNoAplica,
   isNonInventoriable,
   NON_INVENTORIABLE_MESSAGE,
 } from './quantityInventoryRow'
@@ -997,6 +997,7 @@ export async function updateProduct(
   // El precio vigente BAJO el candado del catálogo (Codex 15-oct): `existingProduct` se leyó antes y otra edición pudo
   // cambiarlo en medio; la bitácora no debe atribuirle a esta persona un cambio de precio ajeno.
   let precioBajoCandado: Prisma.Decimal | undefined
+  let costoVaciadoDe: number | null = null // hz:fadcb147:D29: para la bitácora
   const product = await prisma.$transaction(async tx => {
     // Plan 6b (D10): encender toma la admisión exclusiva ANTES de la organización; sin encendido, el orden de siempre (plan 4).
     if (plan) await encenderBajoCandados(tx, { venueId, productId, plan, staffId, origen })
@@ -1063,6 +1064,7 @@ export async function updateProduct(
       ),
     )
 
+    const incluir = { category: true, modifierGroups: { include: { group: true } } } satisfies Prisma.ProductInclude
     let updated
     try {
       updated = await tx.product.update({
@@ -1073,14 +1075,7 @@ export async function updateProduct(
           ...(expectedUpdatedAt ? { updatedAt: new Date(expectedUpdatedAt) } : {}),
         },
         data: updateData,
-        include: {
-          category: true,
-          modifierGroups: {
-            include: {
-              group: true,
-            },
-          },
-        },
+        include: incluir,
       })
     } catch (e) {
       if (expectedState && (e as { code?: string }).code === 'P2025')
@@ -1093,8 +1088,9 @@ export async function updateProduct(
     }
     // Con el estado FINAL (el PATCH parcial puede no traer `type`): una cita o un evento no se inventaría. Revierte todo.
     if (isNonInventoriable(updated.type, updated.trackInventory)) throw new AppError(NON_INVENTORIABLE_MESSAGE, 400)
-    const sinCosto = faltaCostoDeLaFormaDeVenta(actual, updated, productData.cost !== undefined)
-    if (sinCosto) throw new AppError(sinCosto, 400)
+    // hz:fadcb147:D29: pieza ↔ peso sin el costo nuevo ⇒ el costo viejo se vacía aquí mismo (nunca queda el de la pieza como el del kilo).
+    costoVaciadoDe = costoViejoNoAplica(actual, updated, productData.cost !== undefined) ? Number(actual.cost) : null
+    if (costoVaciadoDe != null) updated = await tx.product.update({ where: { id: productId }, data: { cost: null }, include: incluir })
     // P1-2 (Shopify): pasar a kilo, a receta o sin control de existencias suspende la pareja; volver a pieza pide el
     // cuadre. Después del Product y ANTES de Inventory (orden de candados del conector).
     await ajustarParejaAlProducto(tx, updated)
@@ -1211,6 +1207,7 @@ export async function updateProduct(
       ...(productData.price !== undefined && precioBajoCandado != null && Number(precioBajoCandado) !== Number(product.price)
         ? { price: { from: Number(precioBajoCandado), to: Number(product.price) } }
         : {}),
+      ...(costoVaciadoDe != null ? { costCleared: { from: costoVaciadoDe, reason: 'SOLD_BY_WEIGHT_CHANGED' } } : {}),
       ...(actor.type === 'SERVICE' ? { servicePrincipalId: actor.servicePrincipalId } : actor.impersonating ? { impersonating: true } : {}),
     },
   })
