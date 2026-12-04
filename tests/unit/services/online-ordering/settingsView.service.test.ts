@@ -238,3 +238,34 @@ describe('D662 v5 (Codex p2v4-r5 #2): una sola foto por respuesta', () => {
     expect(v.requiresAcceptance).toBe(false)
   })
 })
+
+/** Pedir sin caja prendida (§3.9, Task 6a): el interruptor dice si se puede prender y qué cajas siguen con la app vieja. */
+describe('settingsView: «al llegar» (6a)', () => {
+  beforeEach(() => prismaMock.ecommerceMerchant.findMany.mockResolvedValue([]))
+  const hace = (ms: number) => new Date(Date.now() - ms)
+
+  it('sin caja capaz: alLlegarBloqueo NO_AL_LLEGAR_DEVICE y sin cajas viejas; trae prepareOnArrival', async () => {
+    ;(getSettings as jest.Mock).mockResolvedValue({ ...SETTINGS, prepareOnArrival: false })
+    const v = await settingsView('v1')
+    expect(v.prepareOnArrival).toBe(false)
+    expect(v.alLlegarBloqueo).toBe('NO_AL_LLEGAR_DEVICE')
+    expect(v.alLlegarCajasViejas).toEqual([])
+  })
+
+  it('con una capaz y una vieja en otro aparato: sin bloqueo, y la vieja sale en el aviso con su app y su camino', async () => {
+    ;(getSettings as jest.Mock).mockResolvedValue({ ...SETTINGS, prepareOnArrival: true })
+    prismaMock.onlineOrderingCajaSignal.findMany.mockImplementation(((a: any) =>
+      Promise.resolve(
+        a.where.ultimaCapazAt
+          ? [{ deviceKey: 'android-abc', ultimaCapazAt: hace(60_000), ultimaSinPermisoAt: null }]
+          : [{ deviceKey: 'AVQD-1', ultimaViejaAt: hace(120_000), terminalId: 't1', appVersion: '2.21.3' }],
+      )) as any)
+    prismaMock.terminal.findMany.mockResolvedValue([{ id: 't1', name: 'Caja 1', type: 'TPV_ANDROID', brand: 'PAX' }] as any)
+    const v = await settingsView('v1')
+    expect(v.prepareOnArrival).toBe(true)
+    expect(v.alLlegarBloqueo).toBeNull()
+    expect(v.alLlegarCajasViejas).toEqual([
+      { deviceKey: 'AVQD-1', terminalId: 't1', nombre: 'Caja 1', app: 'TPV_PAX', version: '2.21.3', camino: 'AVISO_TPV' },
+    ])
+  })
+})

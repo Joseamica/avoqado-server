@@ -34,6 +34,11 @@ jest.mock('@/services/online-ordering/printClaim.service', () => ({
 }))
 jest.mock('@/services/online-ordering/alLlegar/yaLlego.service', () => ({ __esModule: true, yaLlego: jest.fn() }))
 jest.mock('@/services/online-ordering/alLlegar/cancelar.service', () => ({ __esModule: true, cancelarGuardado: jest.fn() }))
+jest.mock('@/services/online-ordering/alLlegar/cajaSignal.service', () => ({
+  __esModule: true,
+  anotarSenalDeCaja: jest.fn(),
+  terminalDeLaCaja: jest.fn(),
+}))
 
 import { listInbox } from '@/services/online-ordering/inbox.service'
 import { listFolios } from '@/services/online-ordering/folios.service'
@@ -50,6 +55,7 @@ import { claimOnlineOrderPrint } from '@/services/online-ordering/printClaim.ser
 import { yaLlego as yaLlegoService } from '@/services/online-ordering/alLlegar/yaLlego.service'
 import { cancelarGuardado as cancelarGuardadoService } from '@/services/online-ordering/alLlegar/cancelar.service'
 import { apagarMarcaRapida, touchCardAlertPoll } from '@/services/online-ordering/cardAlertPresence'
+import { anotarSenalDeCaja, terminalDeLaCaja } from '@/services/online-ordering/alLlegar/cajaSignal.service'
 import * as ctrl from '@/controllers/mobile/onlineOrders.mobile.controller'
 import mobileRouter from '@/routes/mobile/onlineOrders.mobile.routes'
 
@@ -87,6 +93,8 @@ beforeEach(() => {
   prismaMock.staff.findUnique.mockResolvedValue({ active: true } as any)
   prismaMock.staffVenue.findUnique.mockResolvedValue(enElNegocio('CASHIER') as any)
   prismaMock.venueRolePermission.findUnique.mockResolvedValue(null)
+  ;(anotarSenalDeCaja as jest.Mock).mockResolvedValue(undefined)
+  ;(terminalDeLaCaja as jest.Mock).mockResolvedValue(null)
 })
 
 describe('onlineOrders.mobile.controller', () => {
@@ -879,5 +887,132 @@ describe('toPay · el latido de la caja que avisa (D661)', () => {
     expect(panel.res.json).toHaveBeenCalledWith({ success: true, data: { ...LENTA, store: TIENDA_ABIERTA } })
     expect(apagarMarcaRapida).not.toHaveBeenCalled()
     expect(touchCardAlertPoll).not.toHaveBeenCalled()
+  })
+})
+
+/**
+ * Pedir sin caja prendida (§3.9, Task 6a): cada consulta de «Por pagar» de una app anota la señal de su caja. La caja nueva manda
+ * `x-online-orders-al-llegar: 1` (CAPAZ si cobra y abre pedidos; si no, SIN_PERMISO); la vieja sólo `x-online-orders-to-pay: 1` (VIEJA,
+ * sólo si cobra). La respuesta no cambia en 6a, y un fallo al anotar nunca le cuesta la lista a la caja.
+ */
+describe('toPay · la señal de la caja (al llegar, 6a)', () => {
+  const NUEVA = { 'x-online-orders-al-llegar': '1', 'x-online-orders-to-pay': '1' }
+  const VIEJA = { 'x-online-orders-to-pay': '1' }
+  const anotada = () => (anotarSenalDeCaja as jest.Mock).mock.calls.map(c => c[0])
+
+  it('caja nueva de una cajera (cobra y abre pedidos): CAPAZ, con la hora de entrada, el aparato y la versión de ANDROID', async () => {
+    ;(terminalDeLaCaja as jest.Mock).mockResolvedValue('t-pos')
+    const { req, res, next } = mock({ headers: { ...NUEVA, 'x-device-id': 'android-abc', 'x-app-version': '2.26.0' } })
+    await ctrl.toPay(req, res, next)
+    expect(terminalDeLaCaja).toHaveBeenCalledWith('v1', { serial: null, deviceId: 'android-abc' })
+    expect(anotada()).toEqual([
+      {
+        venueId: 'v1',
+        deviceKey: 'android-abc',
+        staffId: 'staff1',
+        tipo: 'CAPAZ',
+        at: expect.any(Date),
+        terminalId: 't-pos',
+        appVersion: '2.26.0',
+      },
+    ])
+  })
+
+  it('la cabecera nueva cuenta aunque no venga x-online-orders-to-pay (y entonces no late)', async () => {
+    const { req, res, next } = mock({ headers: { 'x-online-orders-al-llegar': '1' } })
+    await ctrl.toPay(req, res, next)
+    expect(anotada().map(a => a.tipo)).toEqual(['CAPAZ'])
+    expect(touchToPayPoll).not.toHaveBeenCalled()
+  })
+
+  it('caja nueva sin orders:update (cobra pero no abre pedidos): SIN_PERMISO', async () => {
+    prismaMock.staffVenue.findUnique.mockResolvedValue(enElNegocio('VIEWER') as any)
+    prismaMock.venueRolePermission.findUnique.mockResolvedValue({ permissions: ['payments:create'], deniedPermissions: [] } as any)
+    const { req, res, next } = mock({ headers: NUEVA })
+    await ctrl.toPay(req, res, next)
+    expect(anotada().map(a => a.tipo)).toEqual(['SIN_PERMISO'])
+  })
+
+  it('caja nueva sin payments:create (cocina): SIN_PERMISO', async () => {
+    prismaMock.staffVenue.findUnique.mockResolvedValue(enElNegocio('KITCHEN') as any)
+    const { req, res, next } = mock({ headers: NUEVA })
+    await ctrl.toPay(req, res, next)
+    expect(anotada().map(a => a.tipo)).toEqual(['SIN_PERMISO'])
+  })
+
+  it('TPV vieja (PAX o Nexgo): VIEJA con su serial como aparato y su X-App-Version-Name', async () => {
+    ;(terminalDeLaCaja as jest.Mock).mockResolvedValue('t-pax')
+    const { req, res, next } = mock({
+      headers: {
+        ...VIEJA,
+        'x-device-id': '',
+        'x-terminal-serial': 'AVQD-2840744167',
+        'x-app-version-name': '2.21.3-nexgo-prod',
+        'x-app-version-code': '221',
+      },
+    })
+    await ctrl.toPay(req, res, next)
+    expect(terminalDeLaCaja).toHaveBeenCalledWith('v1', { serial: 'AVQD-2840744167', deviceId: null })
+    expect(anotada()).toEqual([
+      expect.objectContaining({ deviceKey: 'AVQD-2840744167', tipo: 'VIEJA', terminalId: 't-pax', appVersion: '2.21.3-nexgo-prod' }),
+    ])
+  })
+
+  it('sin serial ni x-device-id el aparato es la persona (staff:<id>)', async () => {
+    const { req, res, next } = mock({ headers: { ...VIEJA, 'x-device-id': '' } })
+    await ctrl.toPay(req, res, next)
+    expect(terminalDeLaCaja).toHaveBeenCalledWith('v1', { serial: null, deviceId: null })
+    expect(anotada()).toEqual([expect.objectContaining({ deviceKey: 'staff:staff1', tipo: 'VIEJA', appVersion: null })])
+  })
+
+  it('caja vieja sin payments:create no se anota (nunca sale en el aviso)', async () => {
+    prismaMock.staffVenue.findUnique.mockResolvedValue(enElNegocio('KITCHEN') as any)
+    const { req, res, next } = mock({ headers: VIEJA })
+    await ctrl.toPay(req, res, next)
+    expect(anotarSenalDeCaja).not.toHaveBeenCalled()
+  })
+
+  it('sin cabeceras, el panel o una suplantación no anotan nada', async () => {
+    const sin = mock()
+    await ctrl.toPay(sin.req, sin.res, sin.next)
+    const panel = mock({ headers: NUEVA })
+    await ctrl.toPayPanel(panel.req, panel.res, panel.next)
+    const suplanta = mock({ headers: NUEVA })
+    suplanta.req.authContext.isImpersonating = true
+    await ctrl.toPay(suplanta.req, suplanta.res, suplanta.next)
+    expect(anotarSenalDeCaja).not.toHaveBeenCalled()
+  })
+
+  it('la respuesta es la de hoy, con o sin la cabecera nueva (6a no cambia la lista)', async () => {
+    const hoy = mock({ headers: VIEJA })
+    await ctrl.toPay(hoy.req, hoy.res, hoy.next)
+    const nueva = mock({ headers: NUEVA })
+    await ctrl.toPay(nueva.req, nueva.res, nueva.next)
+    expect(nueva.res.json.mock.calls).toEqual(hoy.res.json.mock.calls)
+    expect(hoy.res.json).toHaveBeenCalledWith({ success: true, data: { ...FOLIOS, store: TIENDA_ABIERTA } })
+  })
+
+  it('si la base no deja leer los permisos, no anota nada (un tropiezo no marca «sin permiso» a la cajera) y responde igual', async () => {
+    prismaMock.staffVenue.findUnique.mockRejectedValue(new Error('db'))
+    const { req, res, next } = mock({ headers: NUEVA })
+    await ctrl.toPay(req, res, next)
+    expect(anotarSenalDeCaja).not.toHaveBeenCalled()
+    expect(next).not.toHaveBeenCalled()
+    expect(res.json).toHaveBeenCalled()
+  })
+
+  it('si falla anotar (o ubicar el aparato), la caja recibe su lista igual', async () => {
+    const sana = mock({ headers: VIEJA })
+    await ctrl.toPay(sana.req, sana.res, sana.next)
+    ;(anotarSenalDeCaja as jest.Mock).mockRejectedValue(new Error('db'))
+    const falla = mock({ headers: VIEJA })
+    await ctrl.toPay(falla.req, falla.res, falla.next)
+    ;(terminalDeLaCaja as jest.Mock).mockRejectedValue(new Error('db'))
+    const sinAparato = mock({ headers: NUEVA })
+    await ctrl.toPay(sinAparato.req, sinAparato.res, sinAparato.next)
+    expect(falla.next).not.toHaveBeenCalled()
+    expect(sinAparato.next).not.toHaveBeenCalled()
+    expect(falla.res.json.mock.calls).toEqual(sana.res.json.mock.calls)
+    expect(sinAparato.res.json.mock.calls).toEqual(sana.res.json.mock.calls)
   })
 })
