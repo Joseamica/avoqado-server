@@ -83,7 +83,7 @@ describe('configure_loyalty · R10 · «Elige qué se regala» dice cómo', () =
     expect(out).toEqual({
       ok: false,
       error:
-        'Elige qué se regala: pasa un producto en stampRewardProductId, o elige una categoría desde el panel (Lealtad › Tarjeta de sellos).',
+        'Elige qué se regala: pasa un producto en stampRewardProductId, o elige una categoría desde el panel (Clientes › Tarjeta digital).',
     })
     expect(prismaMock.loyaltyConfig.update).not.toHaveBeenCalled()
   })

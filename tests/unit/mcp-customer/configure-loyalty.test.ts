@@ -333,7 +333,7 @@ describe('configure_loyalty · tarjeta de sellos (qué da sello y qué se regala
     expect(out).toEqual({
       ok: false,
       error:
-        'Elige qué se regala: pasa un producto en stampRewardProductId, o elige una categoría desde el panel (Lealtad › Tarjeta de sellos).',
+        'Elige qué se regala: pasa un producto en stampRewardProductId, o elige una categoría desde el panel (Clientes › Tarjeta digital).',
     })
   })
 })

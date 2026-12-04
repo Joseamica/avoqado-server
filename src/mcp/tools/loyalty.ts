@@ -52,7 +52,7 @@ async function nombresDe(venueId: string, productIds: string[], categoryIds: str
  * dice CÓMO elegirla, porque la conexión certificada no tiene el campo de la categoría. Los demás rechazos llegan con su texto.
  */
 const ELIGE_QUE_SE_REGALA_EN_EL_MCP =
-  'Elige qué se regala: pasa un producto en stampRewardProductId, o elige una categoría desde el panel (Lealtad › Tarjeta de sellos).'
+  'Elige qué se regala: pasa un producto en stampRewardProductId, o elige una categoría desde el panel (Clientes › Tarjeta digital).'
 const rechazoParaElMcp = (err: unknown) =>
   (err as { code?: unknown })?.code === 'STAMP_REWARD_CHOICE_REQUIRED' ? ELIGE_QUE_SE_REGALA_EN_EL_MCP : (err as Error).message
 
