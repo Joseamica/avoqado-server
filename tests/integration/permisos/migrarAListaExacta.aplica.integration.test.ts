@@ -2,22 +2,35 @@
  * «Permisos como Square», fase 3 (hz:e255fb63:D3): el script de la lista exacta ESCRIBE de verdad en Postgres.
  *
  * Corre el camino real de `--aplicar` (foto con las funciones del script → una transacción con la tabla apartada → UPDATE por
- * lote, marca y bitácora) sobre puestos heredados propios, y comprueba lo que quedó en la base. El CI corre la integración con
- * una base por proceso y los archivos de un proceso en fila: este archivo puede escribir si limpia lo suyo.
+ * lote, marca y bitácora) sobre puestos heredados propios, y comprueba lo que quedó en la base.
  *
- * 🔴 `--aplicar` convierte TODAS las heredadas de la base (así es en producción): si un archivo anterior del mismo proceso dejó
- * alguna sin limpiar, también se convierte. La marca `PlatformSettings.listasExactasDesde` se restaura al terminar: las demás
- * pruebas suponen que está vacía. Todas las esperas tienen tope.
+ * 🔴 Sólo corre con una base PROPIA del proceso (una base por proceso de jest y sus archivos en fila): `--aplicar` convierte TODAS
+ * las heredadas de la base y pone la marca global, como en producción. En una base compartida con otros procesos les cambiaría
+ * el piso a media prueba. Por eso se salta si no recibe `CI_DB_POR_PROCESO=1` o `PERMISOS_F3_BASE_PROPIA=1`. Aun con base
+ * propia, si un archivo anterior del mismo proceso dejó una heredada sin limpiar, también se convierte.
+ * La marca `PlatformSettings.listasExactasDesde` se restaura al terminar: las demás pruebas suponen que está vacía. Todas las
+ * esperas tienen tope.
  */
 import '../../__helpers__/integration-setup'
 import prisma from '@/utils/prismaClient'
 import { StaffRole } from '@prisma/client'
+
+import { DEFAULT_PERMISSIONS } from '@/lib/permissions'
 
 import { listaDeMigracion } from '@/lib/migracionListaExacta'
 import { filaConcedeElCatalogoDeSucursal, type FilaDeRol } from '@/lib/permisosDelRol'
 import { guardarCambiosDelPuesto } from '@/services/dashboard/rolePermission.service'
 import { aTiempo } from '@tests/__helpers__/candadosDePostgres'
 import { aplicarEnUnPaso, tomarFoto } from '../../../scripts/permisos-f3-migrar-a-lista-exacta'
+
+/** La base es sólo de este proceso: sin eso, la prueba no escribe (se salta con aviso). */
+const BASE_PROPIA = process.env.CI_DB_POR_PROCESO === '1' || process.env.PERMISOS_F3_BASE_PROPIA === '1'
+if (!BASE_PROPIA)
+  console.warn(
+    '⏭️  migrarAListaExacta.aplica: SALTADA. Convierte TODAS las heredadas de la base: córrela sólo con una base propia del proceso ' +
+      '(CI_DB_POR_PROCESO=1 o PERMISOS_F3_BASE_PROPIA=1).',
+  )
+const describir = BASE_PROPIA ? describe : describe.skip
 
 const sello = `${Date.now()}${Math.random().toString(36).slice(2, 6)}`
 let orgId: string | undefined
@@ -26,11 +39,20 @@ let venueB: string | undefined
 let staffId: string | undefined
 let marcaPrevia: { existia: boolean; valor: Date | null } | undefined
 
-/** Los puestos heredados de la prueba: con una negación, con `*:*` y sin nada propio. */
+/**
+ * Los puestos heredados de la prueba: con una negación, con `*:*`, sin nada propio, y uno al que se le niega todo lo de su
+ * fábrica (y lo que sus dependencias le devolvían): su lista exacta sale VACÍA y viaja como `text[]` vacío.
+ */
 const PUESTOS = () => [
   { venueId: venueA!, role: StaffRole.MANAGER, permissions: ['menu:read'], deniedPermissions: ['orders:create'] },
   { venueId: venueA!, role: StaffRole.OWNER, permissions: ['*:*'], deniedPermissions: [] as string[] },
   { venueId: venueB!, role: StaffRole.WAITER, permissions: [] as string[], deniedPermissions: [] as string[] },
+  {
+    venueId: venueB!,
+    role: StaffRole.VIEWER,
+    permissions: [] as string[],
+    deniedPermissions: [...DEFAULT_PERMISSIONS.VIEWER, 'products:read'],
+  },
 ]
 
 const listaEsperada = (role: StaffRole, permissions: string[], deniedPermissions: string[]) => {
@@ -51,6 +73,7 @@ const bitacora = () =>
   })
 
 beforeAll(async () => {
+  if (!BASE_PROPIA) return
   const previa = await prisma.platformSettings.findUnique({ where: { id: 'default' } })
   marcaPrevia = { existia: previa != null, valor: previa?.listasExactasDesde ?? null }
   orgId = (
@@ -75,6 +98,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   try {
+    if (!BASE_PROPIA) return
     // 🔴 La marca vuelve a como estaba: las demás pruebas suponen que está vacía.
     if (marcaPrevia?.existia)
       await prisma.platformSettings.update({ where: { id: 'default' }, data: { listasExactasDesde: marcaPrevia.valor } })
@@ -93,10 +117,10 @@ afterAll(async () => {
   }
 })
 
-describe('--aplicar escribe de verdad (Postgres real)', () => {
+describir('--aplicar escribe de verdad (Postgres real; exige CI_DB_POR_PROCESO=1 o PERMISOS_F3_BASE_PROPIA=1)', () => {
   it('🔴 convierte las heredadas, avanza updatedAt, pone la marca, deja la bitácora, y la versión vieja da 409', async () => {
     const antes = await filasDeLaPrueba()
-    expect(antes).toHaveLength(3)
+    expect(antes).toHaveLength(4)
     expect(antes.every(f => f.exactSince === null)).toBe(true)
     const versionVieja = new Map(antes.map(f => [f.id, f.updatedAt]))
 
@@ -120,6 +144,11 @@ describe('--aplicar escribe de verdad (Postgres real)', () => {
       expect(f.permissions).toEqual(p.permissions)
       expect(f.deniedPermissions).toEqual(p.deniedPermissions)
     }
+    // La lista vacía se escribe como `[]` (el bind de un `text[]` vacío) y la fila igual queda exacta.
+    const vacia = despues.find(f => f.role === StaffRole.VIEWER)!
+    expect(listaEsperada(StaffRole.VIEWER, [], [...DEFAULT_PERMISSIONS.VIEWER, 'products:read'])).toEqual([])
+    expect(vacia.exactPermissions).toEqual([])
+    expect(vacia.exactSince).toBeInstanceOf(Date)
     expect(await prisma.venueRolePermission.count({ where: { exactSince: null } })).toBe(0)
     expect(await marca()).toBeInstanceOf(Date)
 
@@ -129,7 +158,7 @@ describe('--aplicar escribe de verdad (Postgres real)', () => {
     const deA = logs.find(l => l.venueId === venueA)!
     const deB = logs.find(l => l.venueId === venueB)!
     expect(deA.data).toEqual(expect.objectContaining({ roles: ['MANAGER', 'OWNER'], totalFilas: 2 }))
-    expect(deB.data).toEqual(expect.objectContaining({ roles: ['WAITER'], totalFilas: 1 }))
+    expect(deB.data).toEqual(expect.objectContaining({ roles: ['VIEWER', 'WAITER'], totalFilas: 2 }))
 
     // Una pestaña abierta ANTES de la migración guarda con su versión vieja: 409, nada se escribe.
     const manager = despues.find(f => f.role === StaffRole.MANAGER)!

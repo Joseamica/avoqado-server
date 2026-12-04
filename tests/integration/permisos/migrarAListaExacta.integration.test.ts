@@ -1,9 +1,10 @@
 /**
  * «Permisos como Square», fase 3 (hz:e255fb63:D3): el script que pasa los puestos a lista exacta, contra Postgres real.
  *
- * Sólo se prueban caminos que NO escriben: la base de integración es una para toda la corrida, y convertir todas sus heredadas
- * o poner la marca global les cambiaría el piso a los archivos que corren después. Aun así, la marca
- * `PlatformSettings.listasExactasDesde` se restaura al terminar: las demás pruebas de integración suponen que está vacía.
+ * Sólo se prueban caminos que NO escriben, así que corre en cualquier base, también una compartida con otros procesos. El
+ * camino que escribe (convierte TODAS las heredadas y pone la marca global) vive en `migrarAListaExacta.aplica.integration.test.ts`
+ * y sólo corre con una base propia del proceso. Aun así, la marca `PlatformSettings.listasExactasDesde` se restaura al
+ * terminar: las demás pruebas de integración suponen que está vacía.
  *
  * Todas las esperas tienen tope (`aTiempo`, `lock_timeout`, `statement_timeout`): la prueba nunca se cuelga.
  */
