@@ -386,6 +386,25 @@ describe('ventanaAlLlegar (pedir sin caja prendida: hasta cuándo vale y cuándo
       })
     })
 
+    it('Codex C7: a la PRIMERA 01:50 (08:50Z), con franjas 01:30–01:40 y 03:00–05:00, abre en la SEGUNDA 01:30 (09:30Z), no a las 03:00', () => {
+      const partido = {
+        ...h,
+        sunday: day(true, [
+          ['01:30', '01:40'],
+          ['03:00', '05:00'],
+        ]),
+      }
+      expect(v(ventanaAlLlegar(partido, new Date('2026-11-01T08:50:00Z'), TIJ))).toEqual({
+        abrimos: '2026-11-01T09:30:00.000Z',
+        valeHasta: '2026-11-01T13:00:00.000Z',
+      })
+      // Regresión: pasada ya la segunda 01:30 (a la segunda 01:50), abre a las 03:00 como hoy.
+      expect(v(ventanaAlLlegar(partido, new Date('2026-11-01T09:50:00Z'), TIJ))).toEqual({
+        abrimos: '2026-11-01T11:00:00.000Z',
+        valeHasta: '2026-11-01T13:00:00.000Z',
+      })
+    })
+
     it('en ningún minuto de la madrugada hay un valeHasta a menos de 60 min de ahora', () => {
       for (let t = Date.parse('2026-11-01T07:00:00Z'); t <= Date.parse('2026-11-01T10:30:00Z'); t += 60_000) {
         const r = ventanaAlLlegar(h, new Date(t), TIJ)

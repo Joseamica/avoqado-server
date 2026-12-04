@@ -188,7 +188,8 @@ export function ventanaAlLlegar(
     const cierre = instante(ventanas[ventanas.length - 1][1])
     if (!cierre || cierre.getTime() - now.getTime() < minimoMs) continue
     for (const [abre] of ventanas) {
-      const abrimos = abre > nowMin ? instante(abre) : null
+      // Codex C7: el instante futuro, no la hora del reloj: en la hora repetida una apertura «ya pasada» aún puede volver a ocurrir.
+      const abrimos = instante(abre)
       if (abrimos) return resultado(abrimos, cierre)
     }
   }
