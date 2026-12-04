@@ -355,6 +355,7 @@ async function autorDelMovimiento(p: {
       deviceId: actual.deviceId,
       createdAt: { lte: actual.createdAt < finDeLaCaja ? actual.createdAt : finDeLaCaja },
       OR: [{ revokedAt: null }, { revokedAt: { gte: p.caja.createdAt } }],
+      // hz:4e87da3e:D2 (Codex código r2 #6): también la de un relevo que aún no se usaba: esa persona tecleó su PIN en ESTE aparato.
     },
     select: { id: true },
   })

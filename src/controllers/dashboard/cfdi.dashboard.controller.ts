@@ -900,6 +900,7 @@ export async function upsertEmisorController(req: Request, res: Response): Promi
     globalPeriodicity,
     invoiceCashSales,
     includeOffTerminalSalesInGlobal,
+    autofacturaSinComercio,
     includeCashInAccounting,
     isnRate,
   } = req.body
@@ -924,6 +925,7 @@ export async function upsertEmisorController(req: Request, res: Response): Promi
       globalPeriodicity,
       invoiceCashSales,
       includeOffTerminalSalesInGlobal,
+      autofacturaSinComercio,
       includeCashInAccounting,
       isnRate,
     })
@@ -941,6 +943,7 @@ export async function upsertEmisorController(req: Request, res: Response): Promi
         lugarExpedicion,
         invoiceCashSales,
         includeOffTerminalSalesInGlobal,
+        autofacturaSinComercio,
         includeCashInAccounting,
         isnRate,
         isUpdate: !!emisorId,
@@ -1146,6 +1149,14 @@ export async function uploadEmisorCsdController(req: Request, res: Response): Pr
     // I1 (ola final C1): nunca la fila entera — sin la llave del PAC ni el secreto del webhook.
     res.status(200).json({ emisor: emisorSeguro(emisor) })
   } catch (err: unknown) {
+    // hz:b0c28cec:D1 — el servicio ya tradujo el rechazo de Facturapi (contraseña, pareja, e.firma, otro RFC…) o su caída. Va
+    // ANTES de los regex de abajo: un texto de Facturapi con «not found» no puede volverse «Emisor no encontrado».
+    if (err instanceof AppError) {
+      // 4xx = archivo equivocado del dueño → warn, sólo el código (el texto puede traer su RFC). Un 5xx ya lo anotó el servicio.
+      if (err.statusCode < 500) logger.warn(`[cfdi.controller] uploadEmisorCsd rechazado para emisor ${emisorId}: ${err.code}`)
+      res.status(err.statusCode).json({ error: err.message, code: err.code })
+      return
+    }
     const message = err instanceof Error ? err.message : String(err)
     // warn si la respuesta es un caso esperado (4xx); error sólo si termina en 5xx.
     const aviso = `[cfdi.controller] uploadEmisorCsd failed for emisor ${emisorId}: ${message}`

@@ -3583,7 +3583,7 @@
       "nombre": "Editar",
       "origen": "src/pages/Cfdi/CfdiConfiguracion.tsx:586",
       "quienLaVe": "Quien entra (cfdi:configure) con plan CFDI.",
-      "paginas": []
+      "paginas": ["dashboard/facturas/autofactura-con-qr-sin-terminal"]
     },
     {
       "id": "accion:ruta:venue/cfdi/configuracion/generar-factura-global",

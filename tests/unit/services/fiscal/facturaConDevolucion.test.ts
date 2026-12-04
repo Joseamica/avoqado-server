@@ -449,6 +449,31 @@ describe('F6 · facturaDeRemanentes sin extracción (el camino de la decisión 2
     expect(previos).toEqual(['previo'])
   })
 
+  // hz:b0c28cec:D3 (Codex r4): una venta de un RFC sin comercio en una global, con el CSD «activo» pero vencido por fecha, se frena en la
+  // comprobación previa (antes de sacarla de la global). Con comercio, como antes: la fecha no se compara.
+  it.each([
+    [true, ['El sello digital (CSD) del emisor ya venció. Sube el CSD vigente para facturar.']],
+    [false, []],
+  ])('CSD «activo» vencido por fecha · RFC sin comercio = %s', (rfcSinComercio, esperados) => {
+    const t = [...reales, real('jugo', 'IVA_16', '30.000000')]
+    const conJugo = {
+      conceptosReales: t,
+      porTratamiento: { IVA_0: 10000, IVA_16: 8800 },
+      filasD16: [] as string[][],
+      renglones: [...ticket.renglones, { orderItemId: 'jugo', tratamiento: 'IVA_16' as const }],
+    }
+    const b = remanentesDeLaVenta(conJugo, [porArticulos('r1', [['jugo', 3000]])])
+    if (!b || b === 'TOTAL') throw new Error('quedan el café y el pan')
+    const venta = bundleDe([
+      renglon('cafe', 'IVA_0', 50, 2, '50201706'),
+      renglon('pan', 'IVA_16', 14.5, 4, '50181900'),
+      renglon('jugo', 'IVA_16', 30, 1, '50202304'),
+    ])
+    venta.emisor.csdExpiresAt = new Date(Date.now() - 60_000)
+    if (rfcSinComercio) venta.rfcSinComercio = true
+    expect(facturaDeRemanentes(params, venta, b).reasons).toEqual(esperados)
+  })
+
   it('(1 ¢ de M7) la torta devuelta por lo que se le asignó y queda el pan ⇒ la factura es lo comercial del pan, no cobrado − devuelto', () => {
     // El ticket M7 de C3 (T1): pan $65 − $2.50 + 2 tortas de $58, al 16 %; lo devuelto sale de la asignación de C2 (nunca a mano).
     const t = [real('pan', 'IVA_16', '65.000000', 1, 250), real('torta', 'IVA_16', '58.000000', 2)]

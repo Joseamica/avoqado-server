@@ -19,6 +19,8 @@ jest.mock('../../../src/utils/prismaClient', () => ({
 jest.mock('../../../src/services/fiscal/chartOfAccounts.service', () => ({ resolveScopeOrNull: jest.fn() }))
 jest.mock('../../../src/services/fiscal/accountMapping.service', () => ({ getMappings: jest.fn() }))
 jest.mock('../../../src/services/fiscal/journalEntry.service', () => ({ postJournalEntry: jest.fn() }))
+// D14: el candado del mes (sin respuesta = mes abierto, como hoy en todos los casos de abajo).
+jest.mock('../../../src/services/fiscal/accountingPeriodLock.service', () => ({ isPeriodLocked: jest.fn() }))
 jest.mock('date-fns-tz', () => ({ ...jest.requireActual('date-fns-tz'), formatInTimeZone: () => '2026-06-15' }))
 
 import prisma from '../../../src/utils/prismaClient'
@@ -26,6 +28,7 @@ import logger from '../../../src/config/logger'
 import { resolveScopeOrNull } from '../../../src/services/fiscal/chartOfAccounts.service'
 import { getMappings } from '../../../src/services/fiscal/accountMapping.service'
 import { postJournalEntry } from '../../../src/services/fiscal/journalEntry.service'
+import { isPeriodLocked } from '../../../src/services/fiscal/accountingPeriodLock.service'
 import { BadRequestError } from '../../../src/errors/AppError'
 import {
   buildRefundLines,
@@ -99,6 +102,50 @@ describe('generatePoliciesForVenue: validación del periodo', () => {
     p.payment.findMany.mockResolvedValue([])
     await expect(generatePoliciesForVenue('v1', { period })).resolves.toMatchObject({ period, candidates: 0, posted: 0 })
     expect(p.payment.findMany).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('generatePoliciesForVenue: mes cerrado (hz:7dc9092c:D14)', () => {
+  const mockLocked = isPeriodLocked as jest.Mock
+
+  it('🔴 un mes cerrado lo dice claro, sin leer cobros ni postear (antes: «Sin pólizas nuevas — ya estaban generadas»)', async () => {
+    mockLocked.mockResolvedValue(true)
+    const attempt = generatePoliciesForVenue('v1', { period: '2026-11' })
+    await expect(attempt).rejects.toBeInstanceOf(BadRequestError)
+    await expect(attempt).rejects.toThrow('El periodo 2026-11 está cerrado. Reábrelo desde «Cierre de periodo» para generar sus pólizas.')
+    await expect(attempt).rejects.toMatchObject({ code: 'CONTABILIDAD_PERIODO_CERRADO' })
+    expect(mockLocked).toHaveBeenCalledWith('o1', 'RFC', '2026-11')
+    expect(p.payment.findMany).not.toHaveBeenCalled()
+    expect(mockPost).not.toHaveBeenCalled()
+  })
+
+  it('🔴 cerrado Y con cuentas sin asignar: dice primero que está cerrado (Codex r1 #2)', async () => {
+    mockLocked.mockResolvedValue(true)
+    mockMappings.mockResolvedValue(fullMappings(['IVA_OUTPUT']))
+    await expect(generatePoliciesForVenue('v1', { period: '2026-11' })).rejects.toMatchObject({ code: 'CONTABILIDAD_PERIODO_CERRADO' })
+  })
+
+  it('🔴 zona guardada inválida («GMT-6»): genera el mes con el rango de Ciudad de México, sin fechas inválidas (Codex r1 #1)', async () => {
+    mockLocked.mockResolvedValue(false)
+    p.venue.findUnique.mockResolvedValue({ timezone: 'GMT-6' })
+    p.payment.findMany.mockResolvedValue([])
+    await generatePoliciesForVenue('v1', { period: '2026-11' })
+    const { gte, lte } = p.payment.findMany.mock.calls[0][0].where.createdAt
+    expect(gte.toISOString()).toBe('2026-11-01T06:00:00.000Z')
+    expect(lte.toISOString()).toBe('2026-12-01T05:59:59.999Z')
+  })
+
+  it('control · un mes abierto genera como siempre', async () => {
+    mockLocked.mockResolvedValue(false)
+    p.payment.findMany.mockResolvedValue([pay({ amount: 116 })])
+    await expect(generatePoliciesForVenue('v1', { period: '2026-11' })).resolves.toMatchObject({ period: '2026-11', posted: 1 })
+    expect(mockPost).toHaveBeenCalledTimes(1)
+  })
+
+  it('control · sin periodo (todos los meses, alta de demos) no consulta el candado', async () => {
+    p.payment.findMany.mockResolvedValue([])
+    await generatePoliciesForVenue('v1')
+    expect(mockLocked).not.toHaveBeenCalled()
   })
 })
 

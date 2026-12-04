@@ -50,7 +50,10 @@ describe('session.service', () => {
     ;(prisma.session.findUnique as jest.Mock).mockResolvedValue({ revokedAt: null, revokedReason: null })
     await expect(estadoDeSesion('s1')).resolves.toEqual({ viva: true, motivo: null })
     expect(prisma.session.findUnique).toHaveBeenCalledTimes(1)
-    expect(prisma.session.findUnique).toHaveBeenCalledWith({ where: { id: 's1' }, select: { revokedAt: true, revokedReason: true } })
+    expect(prisma.session.findUnique).toHaveBeenCalledWith({
+      where: { id: 's1' },
+      select: { revokedAt: true, revokedReason: true, pendienteDeUso: true },
+    })
   })
 
   it('una sesión inexistente NO está viva', async () => {
