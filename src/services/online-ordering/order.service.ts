@@ -668,7 +668,7 @@ async function admitFolio(tx: Prisma.TransactionClient, venueId: string, now: Da
  * Pedir sin caja prendida (§3.3): lo que la clienta vio ya no vale (otra ventana, ya no se admite «al llegar», o pidió «ahora» sin caja
  * viva con «al llegar» admitido). La tienda enseña lo nuevo y la clienta confirma otra vez, con otra llave (es un rechazo definitivo).
  */
-const modalidadCambio = (state: AcceptingState, a: AdmisionAlLlegar) =>
+export const modalidadCambio = (state: AcceptingState, a: AdmisionAlLlegar) =>
   new ConflictError('Cambió cómo puedes pedir en este momento. Revisa tu pedido y confirma otra vez.', 'MODALIDAD_CAMBIO', {
     status: state.status,
     reason: state.reason,

@@ -29,7 +29,22 @@ export async function decisionDeLaLlave(
     error: final(new ConflictError('Esa llave ya se usó para otro pedido. Vuelve a armar tu pedido.', 'IDEMPOTENCY_KEY_CONFLICT')),
   })
   if (p.camino !== 'GUARDADO') {
-    return (await tx.onlineOrderGuardado.findUnique({ where: llave, select: { id: true } })) ? conflicto() : null
+    if (await tx.onlineOrderGuardado.findUnique({ where: llave, select: { id: true } })) return conflicto()
+    // Codex C4: el `MODALIDAD_CAMBIO` final de un guardado vive en la fila de rechazo de la llave. La cuenta ya la lee (es su misma
+    // fila); el borrador, sólo ese código: los demás rechazos de la cuenta de hoy siguen sin tocarlo.
+    if (p.camino === 'BORRADOR') {
+      for (const where of [
+        rejectionKey(venueId, null, idempotencyKey),
+        ...(p.customerId ? [rejectionKey(venueId, p.customerId, idempotencyKey)] : []),
+      ]) {
+        const fila = await tx.idempotencyRequest.findUnique({
+          where: { organizationId_actorStaffId_endpoint_idempotencyKey: where },
+          select: { responseBody: true },
+        })
+        if ((fila?.responseBody as { code?: string } | null)?.code === 'MODALIDAD_CAMBIO') return conflicto()
+      }
+    }
+    return null
   }
   const externalId = `web:${idempotencyKey}`
   if (await tx.order.findUnique({ where: { venueId_externalId: { venueId, externalId } }, select: { id: true } })) return conflicto()

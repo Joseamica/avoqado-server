@@ -459,6 +459,56 @@ describe('pedido guardado: la rama «al llegar» de createOnlineOrder', () => {
     expect(prismaMock.onlineOrderGuardado.create).not.toHaveBeenCalled()
   })
 
+  const borrador = (o: Record<string, unknown> = {}) =>
+    createCardOnlineDraft(
+      {
+        venueId: 'v1',
+        venueSlug: 'tienda',
+        idempotencyKey: KEY,
+        items: [{ productId: 'p1', quantity: 2 }],
+        expectedTotal: '206.00',
+        customer: { name: 'María G.' },
+        customerId: 'cust1',
+        now: MEDIODIA,
+        ...o,
+      },
+      PUEDE_CREAR,
+    )
+
+  it('C4: un MODALIDAD_CAMBIO final de «al llegar» deja la llave tomada también para el borrador de tarjeta (conflicto, no crea)', async () => {
+    await rechazo(createOnlineOrder(noche({ valeHastaVisto: VALE_HOY }), PUEDE_CREAR))
+    ;(getAcceptingStatus as jest.Mock).mockResolvedValue(estado('OPEN', null))
+    const tarjeta = await rechazo(borrador())
+    expect(tarjeta).toMatchObject({ statusCode: 409, code: 'IDEMPOTENCY_KEY_CONFLICT', final: true })
+    expect(prismaMock.onlineOrderCharge.create).not.toHaveBeenCalled()
+  })
+
+  it('C4 (regresión CUENTA ↔ BORRADOR): otro rechazo guardado de la cuenta de hoy no toca al borrador', async () => {
+    ;(getAcceptingStatus as jest.Mock).mockResolvedValue(estado('OFFLINE', 'NO_DEVICE'))
+    const vieja = noche({ modalidad: undefined, abrimosVisto: undefined, valeHastaVisto: undefined, now: MEDIODIA })
+    await rechazo(createOnlineOrder(vieja, PUEDE_CREAR))
+    // El borrador sigue a su propia validación: la tienda sigue sin caja, ORDERING_OFFLINE como hoy (no el conflicto de la llave).
+    expect(await rechazo(borrador())).toMatchObject({ code: 'ORDERING_OFFLINE' })
+  })
+
+  it('C5: tarjeta AHORA sin caja y «al llegar» admitido: el MISMO MODALIDAD_CAMBIO que el camino de caja', async () => {
+    ;(getAcceptingStatus as jest.Mock).mockResolvedValue(estado('OFFLINE', 'NO_DEVICE'))
+    const e = await rechazo(borrador({ modalidad: 'AHORA' }))
+    expect(e).toMatchObject({
+      statusCode: 409,
+      code: 'MODALIDAD_CAMBIO',
+      details: { status: 'OFFLINE', reason: 'NO_DEVICE', alLlegar: { permitido: true, abrimos: null, valeHasta: VALE_HOY } },
+    })
+    expect(prismaMock.onlineOrderCharge.create).not.toHaveBeenCalled()
+  })
+
+  it('C5 (regresión): tarjeta sin modalidad (tienda vieja), o AHORA sin «al llegar» admitido: ORDERING_<estado> como hoy', async () => {
+    ;(getAcceptingStatus as jest.Mock).mockResolvedValue(estado('OFFLINE', 'NO_DEVICE'))
+    expect(await rechazo(borrador())).toMatchObject({ code: 'ORDERING_OFFLINE', details: { status: 'OFFLINE', reason: 'NO_DEVICE' } })
+    ;(getAcceptingStatus as jest.Mock).mockResolvedValue(estado('OFFLINE', 'NO_DEVICE', { prepareOnArrival: false }))
+    expect(await rechazo(borrador({ modalidad: 'AHORA' }))).toMatchObject({ code: 'ORDERING_OFFLINE' })
+  })
+
   it('un guardado con la llave: AHORA y el borrador de tarjeta responden IDEMPOTENCY_KEY_CONFLICT (final) y no crean', async () => {
     await createOnlineOrder(noche(), PUEDE_CREAR)
     ;(getAcceptingStatus as jest.Mock).mockResolvedValue(estado('OPEN', null))

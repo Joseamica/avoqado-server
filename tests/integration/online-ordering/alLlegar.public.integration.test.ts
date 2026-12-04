@@ -295,7 +295,22 @@ describe('pedir sin caja prendida · tarea 3: POST /orders con modalidad y GET /
     const r3 = await pedir(key, cuerpo(vista, { modalidad: 'AHORA' }), clienta)
     expect(r3.status).toBe(409)
     expect(r3.body).toMatchObject({ code: 'IDEMPOTENCY_KEY_CONFLICT', final: true })
+    // Codex C4: la misma llave por tarjeta tampoco abre un borrador.
+    const r4 = await pedir(key, cuerpo(vista, { modalidad: 'AHORA', paymentMode: 'CARD_ONLINE' }), clienta)
+    expect(r4.status).toBe(409)
+    expect(r4.body).toMatchObject({ code: 'IDEMPOTENCY_KEY_CONFLICT', final: true })
+    expect(await prisma.onlineOrderCharge.count({ where: { venueId: venueId!, idempotencyKey: key } })).toBe(0)
     expect(await guardadoDe(key)).toBeNull()
+
+    // Codex C5: tarjeta AHORA con la tienda sin caja y «al llegar» admitido: el MISMO MODALIDAD_CAMBIO (forma y ventana) que en caja.
+    const kTarjeta = llave()
+    const t1 = await pedir(kTarjeta, cuerpo(vista, { modalidad: 'AHORA', paymentMode: 'CARD_ONLINE' }), clienta)
+    expect(t1.status).toBe(409)
+    expect(t1.body).toMatchObject({
+      code: 'MODALIDAD_CAMBIO',
+      details: { alLlegar: { permitido: true, abrimos: vista.abrimos, valeHasta: vista.valeHasta } },
+    })
+    expect(await prisma.onlineOrderCharge.count({ where: { venueId: venueId!, idempotencyKey: kTarjeta } })).toBe(0)
 
     // sesión sólo con correo: 401 (bajo anon:<llave>), la repetición idéntica lo repite, y verificada la MISMA llave guarda
     const k2 = llave()

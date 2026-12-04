@@ -42,6 +42,7 @@ import {
   loDecididoOEste,
   lockAdmission,
   lockKey,
+  modalidadCambio,
   onlineOrderRequestHash,
   sinSesion,
   toQuoteSnapshot,
@@ -49,6 +50,7 @@ import {
   type PublicTracking,
 } from '../order.service'
 import { cedeLaSimulacion, simularBeneficios, type EleccionDeBeneficios } from '../beneficios.service'
+import { admisionAlLlegar } from '../alLlegar/admision'
 import { decisionDeLaLlave as decisionComunDeLaLlave } from '../alLlegar/decisionDeLaLlave'
 import { getAcceptingStatus } from '../presence.service'
 import { quoteCart, toPublicQuote, type CartItemInput } from '../quote.service'
@@ -75,6 +77,8 @@ export interface CreateCardDraftInput {
   verifiedPhone?: string | null
   /** S11 (P2-4): lo que eligió usar; sin sesión es `PRICE_CHANGED` (`SIN_SESION`). */
   beneficios?: EleccionDeBeneficios | null
+  /** Pedir sin caja prendida (§3.3): la tienda nueva manda `AHORA`; sin el campo (tienda vieja), como hoy. */
+  modalidad?: 'AHORA'
 }
 
 export interface CardDraftResult {
@@ -342,6 +346,12 @@ export async function createCardOnlineDraft(input: CreateCardDraftInput, opts: C
       await opts.assertCanCreate()
       const state = await getAcceptingStatus(venueId, now)
       if (state.status !== 'OPEN') {
+        // Codex C5 (§3.3): `AHORA` sin caja y con «al llegar» admitido, el MISMO `MODALIDAD_CAMBIO` que el camino de caja.
+        if (input.modalidad === 'AHORA') {
+          const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
+          const admision = await admisionAlLlegar(state, venueId, venue?.timezone || 'America/Mexico_City', now)
+          if (admision.permitido) throw modalidadCambio(state, admision)
+        }
         throw new ConflictError('La tienda no está recibiendo pedidos en este momento.', `ORDERING_${state.status}`, {
           status: state.status,
           reason: state.reason,

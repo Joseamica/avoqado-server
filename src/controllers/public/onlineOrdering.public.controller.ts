@@ -224,6 +224,8 @@ export async function postOrder(req: Request, res: Response) {
           customerId: clientaDeLaSesion(auth),
           verifiedPhone: auth?.verifiedPhone ?? null,
           beneficios: body.beneficios ?? null,
+          // Codex C5: aquí sólo llega `AHORA` (o nada: la tienda vieja).
+          modalidad: body.modalidad === 'AHORA' ? 'AHORA' : undefined,
         },
         opts,
       )
