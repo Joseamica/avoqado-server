@@ -311,8 +311,11 @@ async function cogsAcumRfc(venueIds: string[], year: number, to: string): Promis
   return perVenue.reduce((s, c) => s + c, 0)
 }
 
-/** El RFC de una persona moral tiene 12 caracteres; el de una persona física, 13. */
-const esPersonaMoral = (rfc: string) => rfc.length === 12
+/**
+ * El RFC de una persona moral tiene 12 caracteres; el de una persona física, 13 (sin contar guiones ni espacios, que a veces se
+ * capturan en el RFC del local; Codex r2 #1).
+ */
+const esPersonaMoral = (rfc: string) => rfc.replace(/[^A-Z0-9Ñ&]/gi, '').length === 12
 
 /**
  * hz:7dc9092c:D18 · la mercancía y los insumos se restan UNA vez en GENERAL, como dice la LISR vigente para cada persona:
@@ -320,8 +323,10 @@ const esPersonaMoral = (rfc: string) => rfc.length === 12
  *    no se resta (es la regla de persona moral) y sólo se devuelve para el aviso.
  *  - moral (art 25 fr II): el COSTO DE LO VENDIDO; si lo hay, sin los gastos «Costo de mercancía», que son inventario. Sin costo de
  *    lo vendido registrado, esas compras se quedan: quitarlas subiría el ISR estimado sin razón.
- * ponytail: en persona moral, una compra de mercancía que se quedó como «Gasto general» (el default del Buzón) sigue restando junto
- * al costo; y su cálculo es una aproximación (su pago provisional real va por coeficiente de utilidad, art 14).
+ * ponytail: en persona moral depende de la categoría y del inventario (Codex r2 #2 y #3): una compra de mercancía que se quedó como
+ * «Gasto general» (el default al importar el XML) sigue restando junto al costo, y con inventario costeado a medias una compra de
+ * piezas sin costo registrado deja de restar en cuanto aparece el primer costo del ejercicio. Y su cálculo es una aproximación: el
+ * pago provisional real de una sociedad va por coeficiente de utilidad (art 14). Decisión de dirección pendiente con el founder.
  */
 async function deduccionesDelEjercicio(rfc: string, venueIds: string[], period: string) {
   const { year, to } = monthRange(period)

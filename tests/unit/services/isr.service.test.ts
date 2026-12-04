@@ -338,6 +338,17 @@ describe('hz:7dc9092c:D18 · GENERAL (persona moral, RFC de 12): la mercancía s
     for (const [args] of p.expense.aggregate.mock.calls) expect(args.where.categoria).toEqual({ not: 'COSTO_MERCANCIA' })
   })
 
+  it('un RFC de sociedad capturado con guiones o espacios sigue siendo de sociedad (Codex r2 #1)', async () => {
+    mScope.mockResolvedValue({ organizationId: 'org1', rfc: 'EKU-900317 3C9', venueType: 'AUTO_SERVICE' })
+    mIncome.mockResolvedValue(income(1_000_00))
+    conCompraDeMercancia(0)
+    mCogs.mockResolvedValue(120_00)
+    const r = await getIsrProvisional('v1', '2026-01', 'GENERAL')
+    expect(r.costoVentasAcumCents).toBe(120_00)
+    expect(r.utilidadFiscalCents).toBe(880_00)
+    expect(r.avisoTarjetasDeRegalo).toBeUndefined()
+  })
+
   it('🔴 caso borde · sociedad que vende sin costo de lo vendido registrado ($0): su compra del Buzón SIGUE restando', async () => {
     mIncome.mockResolvedValue(income(1_000_00))
     conCompraDeMercancia(0)
