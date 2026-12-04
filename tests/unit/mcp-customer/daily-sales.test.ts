@@ -71,14 +71,14 @@ describe('daily_sales — day window in the VENUE timezone', () => {
     mockVenueFind.mockResolvedValueOnce({ timezone: 'America/Cancun' })
     const out = parse(await call({ venueId: 'v1', date: '2026-06-15' }))
 
-    // Cancún has no DST → 2026-06-15 00:00 local = 05:00Z; 23:59:59.999 local = jun-16 04:59:59.999Z.
+    // Cancún has no DST → the BUSINESS day of 2026-06-15 (hz:117e7d39:D6) runs 04:00 local = 09:00Z to jun-16 03:59:59.999 local.
     expect(out.window.timezone).toBe('America/Cancun')
-    expect(out.window.start).toBe('2026-06-15T05:00:00.000Z')
-    expect(out.window.end).toBe('2026-06-16T04:59:59.999Z')
+    expect(out.window.start).toBe('2026-06-15T09:00:00.000Z')
+    expect(out.window.end).toBe('2026-06-16T08:59:59.999Z')
     // and the query used those same boundaries — by the REAL time of each payment (D93, «B»: device time of an offline sale)
     const where = mockGroupBy.mock.calls[0][0].where
     expect(where.AND[0].AND[1]).toEqual(
-      dondeHoraRealEntre({ venueId: 'v1' }, new Date('2026-06-15T05:00:00.000Z'), new Date('2026-06-16T04:59:59.999Z')),
+      dondeHoraRealEntre({ venueId: 'v1' }, new Date('2026-06-15T09:00:00.000Z'), new Date('2026-06-16T08:59:59.999Z')),
     )
   })
 
@@ -86,7 +86,7 @@ describe('daily_sales — day window in the VENUE timezone', () => {
     mockVenueFind.mockResolvedValueOnce({ timezone: null })
     const out = parse(await call({ venueId: 'v1', date: '2026-06-15' }))
     expect(out.window.timezone).toBe('America/Mexico_City')
-    expect(out.window.start).toBe('2026-06-15T06:00:00.000Z') // -6, an hour later than Cancún
+    expect(out.window.start).toBe('2026-06-15T10:00:00.000Z') // 4:00 a. m. at -6, an hour later than Cancún
   })
 
   it('all-venues roll-up uses each venue local day instead of one CDMX range', async () => {
@@ -104,11 +104,41 @@ describe('daily_sales — day window in the VENUE timezone', () => {
     })
     const where = mockGroupBy.mock.calls[0][0].where
     expect(where.AND[0].AND[1].OR).toEqual([
-      dondeHoraRealEntre({ venueId: 'v1' }, new Date('2026-06-15T05:00:00.000Z'), new Date('2026-06-16T04:59:59.999Z')),
-      dondeHoraRealEntre({ venueId: 'v2' }, new Date('2026-06-15T07:00:00.000Z'), new Date('2026-06-16T06:59:59.999Z')),
+      dondeHoraRealEntre({ venueId: 'v1' }, new Date('2026-06-15T09:00:00.000Z'), new Date('2026-06-16T08:59:59.999Z')),
+      dondeHoraRealEntre({ venueId: 'v2' }, new Date('2026-06-15T11:00:00.000Z'), new Date('2026-06-16T10:59:59.999Z')),
     ])
     expect(out.window).toMatchObject({ date: '2026-06-15', timezone: 'PER_VENUE' })
     expect(out.window.byVenue).toHaveLength(2)
+  })
+})
+
+describe('daily_sales — día de negocio (hz:117e7d39:D6)', () => {
+  afterEach(() => jest.useRealTimers())
+
+  it('🔴 sin fecha, a la 1:30 a. m. del 6 en CDMX es el día de negocio del 5 (4:00 a. m. del 5 a 3:59:59.999 del 6), y la salida lo dice', async () => {
+    jest.useFakeTimers({ now: new Date('2026-12-06T07:30:00.000Z'), doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate'] })
+    mockVenueFind.mockResolvedValueOnce({ timezone: 'America/Mexico_City' })
+    const out = parse(await call({ venueId: 'v1' }))
+    expect(out.window).toEqual({ start: '2026-12-05T10:00:00.000Z', end: '2026-12-06T09:59:59.999Z', timezone: 'America/Mexico_City' })
+    // El cobro de la 1:30 a. m. del 6 (07:30Z) cae dentro de la consulta del 5.
+    expect(mockGroupBy.mock.calls[0][0].where.AND[0].AND[1]).toEqual(
+      dondeHoraRealEntre({ venueId: 'v1' }, new Date('2026-12-05T10:00:00.000Z'), new Date('2026-12-06T09:59:59.999Z')),
+    )
+    expect(out.diaDeNegocio).toBe('De 4:00 a. m. a 4:00 a. m. del día siguiente')
+  })
+
+  it('todas las sucursales sin fecha: cada una con SU día de negocio (CDMX y Tijuana a la 1:30 a. m. de CDMX)', async () => {
+    jest.useFakeTimers({ now: new Date('2026-12-06T07:30:00.000Z'), doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate'] })
+    mockVenuesFind.mockResolvedValueOnce([
+      { id: 'v1', timezone: 'America/Mexico_City' },
+      { id: 'v2', timezone: 'America/Tijuana' }, // 23:30 del 5 en Tijuana: también el 5
+    ])
+    const out = parse(await call({}))
+    expect(mockGroupBy.mock.calls[0][0].where.AND[0].AND[1].OR).toEqual([
+      dondeHoraRealEntre({ venueId: 'v1' }, new Date('2026-12-05T10:00:00.000Z'), new Date('2026-12-06T09:59:59.999Z')),
+      dondeHoraRealEntre({ venueId: 'v2' }, new Date('2026-12-05T12:00:00.000Z'), new Date('2026-12-06T11:59:59.999Z')),
+    ])
+    expect(out.diaDeNegocio).toBe('De 4:00 a. m. a 4:00 a. m. del día siguiente')
   })
 })
 

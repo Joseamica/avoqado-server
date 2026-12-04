@@ -1,5 +1,5 @@
 import { cashDrawerIndexesReady, readCashDrawers, type CashDrawerRow } from '@/services/dashboard/cashDrawerWho.dashboard.service'
-import { venueDayKey } from '@/utils/venueDateKeys'
+import { diaDeNegocioDe } from '@/utils/diaDeNegocio'
 import type { DataCapability } from '../catalog'
 import { template } from '../check'
 import { dayBounds } from '../params'
@@ -42,13 +42,15 @@ export const cashDrawer: DataCapability<{ day: Day }, Drawers> = {
     request.day === 'other'
       ? { ok: false, refusal: 'CASH_DRAWER_TODAY_OR_YESTERDAY' }
       : { ok: true, value: { day: request.day ?? 'today' } },
-  // Hoy, de las 00:00 de la sucursal hasta el corte; ayer, el día civil entero (dayBounds, nunca venueStartOfDay)
+  // Día de NEGOCIO (S2, hz:117e7d39:D6: el corte de las 4:00 a. m. con que la caja se cierra sola): hoy, de sus 4:00 hasta el corte; ayer,
+  // el día de negocio entero (dayBounds, nunca venueStartOfDay)
   read: async (scope, p) => readCashDrawers(scope.venueId, dayBounds(p.day, scope), scope.rows),
   render: (scope, p, drawers) => {
     const t = template(scope.timezone)
+    // Las 4:00 del día preguntado: el encabezado dice esa fecha, y una hora de la madrugada que le sigue es del mismo día (sin fecha)
     const asked = dayBounds(p.day, scope).from
-    const askedKey = venueDayKey(asked, scope.timezone)
-    const inAskedDay = (at: Date) => venueDayKey(at, scope.timezone) === askedKey
+    const askedKey = diaDeNegocioDe(asked, scope.timezone)
+    const inAskedDay = (at: Date) => diaDeNegocioDe(at, scope.timezone) === askedKey
     // Los huecos se anotan en el orden en que salen en el texto (el cotejo los busca así): la sucursal, el día y el corte, y las cajas
     const venue = t.strict(scope.venueName, 'tu sucursal')
     // El conteo y la lista son dos lecturas (cada una con su foto): si la lista no trae ninguna, se dice la frase de cero aunque el conteo

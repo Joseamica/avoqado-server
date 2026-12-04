@@ -10,6 +10,7 @@ import { TOOL_EFFECTS } from '../../../src/mcp/catalog'
 import type { McpScope } from '../../../src/mcp/scope'
 
 const mockVenueFind = jest.fn()
+const mockVenueFindMany = jest.fn()
 const mockCount = jest.fn()
 const mockFindMany = jest.fn()
 const mockGroupBy = jest.fn()
@@ -40,7 +41,10 @@ jest.mock('@/services/dashboard/order.dashboard.service', () => ({
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {
-    venue: { findUnique: (...a: unknown[]) => mockVenueFind(...(a as [])) },
+    venue: {
+      findUnique: (...a: unknown[]) => mockVenueFind(...(a as [])),
+      findMany: (...a: unknown[]) => mockVenueFindMany(...(a as [])),
+    },
     order: {
       count: (...a: unknown[]) => mockCount(...(a as [])),
       findMany: (...a: unknown[]) => mockFindMany(...(a as [])),
@@ -119,14 +123,15 @@ describe('voided_items', () => {
 
     const out = parse(await call({ venueId: 'v1', fromDate: '2026-11-30', toDate: '2026-12-01', page: 2 }))
 
-    // El WHERE lo arma la función compartida con el DASHBOARD, con el día del negocio (no el del servidor).
-    expect(mockBuildWhere).toHaveBeenCalledWith('v1', {
-      withVoids: true,
-      startDate: '2026-11-30T06:00:00.000Z',
-      endDate: '2026-12-02T05:59:59.999Z',
-    })
+    // El WHERE lo arma la función compartida con el DASHBOARD, y el periodo es el DÍA DE NEGOCIO del negocio (4:00 a 3:59:59.999,
+    // no el del servidor ni la medianoche): hz:117e7d39:D6.
+    expect(mockBuildWhere).toHaveBeenCalledWith('v1', { withVoids: true })
     const args = mockFindMany.mock.calls[0][0]
-    expect(args.where).toEqual({ venueId: { in: ['v1'] }, filtros: expect.objectContaining({ withVoids: true }) })
+    expect(args.where).toEqual({
+      venueId: { in: ['v1'] },
+      filtros: expect.objectContaining({ withVoids: true }),
+      createdAt: { gte: new Date('2026-11-30T10:00:00.000Z'), lte: new Date('2026-12-02T09:59:59.999Z') },
+    })
     expect(mockCount).toHaveBeenCalledWith({ where: args.where }) // el total cuenta lo mismo que la lista
 
     // Página 2 de 25, con desempate único (si no, una cuenta se pierde o se repite entre páginas).
@@ -242,15 +247,81 @@ describe('voided_items', () => {
       ],
     })
     try {
+      mockVenueFindMany.mockResolvedValueOnce([
+        { id: 'v1', timezone: 'America/Mexico_City' },
+        { id: 'v2', timezone: 'America/Mexico_City' },
+      ])
       mockCount.mockResolvedValueOnce(0)
       mockFindMany.mockResolvedValueOnce([])
       const out = parse(await call({}))
       expect(out.periodo).toEqual({ desde: '2026-11-25', hasta: '2026-12-02' })
-      expect(mockVenueFind).not.toHaveBeenCalled() // varias sucursales: zona por defecto, como search_orders
+      expect(mockVenueFind).not.toHaveBeenCalled() // varias sucursales: una sola lectura de todas, no una por sucursal
       expect(mockFindMany.mock.calls[0][0].where.venueId).toEqual({ in: ['v1', 'v2'] })
     } finally {
       jest.useRealTimers()
     }
+  })
+
+  it('varias sucursales en zonas distintas: un rango por sucursal, con el día de negocio de CADA una (hallazgo #4)', async () => {
+    mockVenueFindMany.mockResolvedValueOnce([
+      { id: 'v1', timezone: 'America/Mexico_City' }, // UTC-6
+      { id: 'v2', timezone: 'America/Tijuana' }, // UTC-8 en diciembre
+    ])
+    mockCount.mockResolvedValueOnce(0)
+    mockFindMany.mockResolvedValueOnce([])
+    const out = parse(await call({ fromDate: '2026-12-05', toDate: '2026-12-05' }))
+    // Con zonas distintas no hay UNA zona que presumir: cada hora ya sale en la zona de su sucursal (revisión de la Task 3).
+    expect(out.zonaHoraria).toBeNull()
+    expect(mockVenueFind).not.toHaveBeenCalled()
+    expect(mockVenueFindMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: { in: ['v1', 'v2'] } }, take: 2 }))
+    const where = mockFindMany.mock.calls[0][0].where
+    expect(where.venueId).toEqual({ in: ['v1', 'v2'] })
+    expect(where).not.toHaveProperty('createdAt')
+    expect(where.OR).toEqual([
+      { venueId: { in: ['v1'] }, createdAt: { gte: new Date('2026-12-05T10:00:00.000Z'), lte: new Date('2026-12-06T09:59:59.999Z') } },
+      { venueId: { in: ['v2'] }, createdAt: { gte: new Date('2026-12-05T12:00:00.000Z'), lte: new Date('2026-12-06T11:59:59.999Z') } },
+    ])
+    expect(mockCount).toHaveBeenCalledWith({ where }) // el total cuenta lo mismo que la lista
+  })
+
+  it('varias sucursales de la MISMA zona comparten un solo rango, con la zona del negocio y no la de siempre', async () => {
+    mockVenueFindMany.mockResolvedValueOnce([
+      { id: 'v1', timezone: 'America/Tijuana' },
+      { id: 'v2', timezone: 'America/Tijuana' },
+    ])
+    mockCount.mockResolvedValueOnce(0)
+    mockFindMany.mockResolvedValueOnce([])
+    const out = parse(await call({ fromDate: '2026-12-05', toDate: '2026-12-05' }))
+    const where = mockFindMany.mock.calls[0][0].where
+    expect(where.createdAt).toEqual({ gte: new Date('2026-12-05T12:00:00.000Z'), lte: new Date('2026-12-06T11:59:59.999Z') })
+    expect(where).not.toHaveProperty('OR')
+    expect(out).toMatchObject({ zonaHoraria: 'America/Tijuana', periodo: { desde: '2026-12-05', hasta: '2026-12-05' } })
+  })
+
+  it('una cuenta de la 1:30 a. m. del 6 cae en el rango del día 5 de negocio, y su hora sale en la zona de SU sucursal', async () => {
+    mockVenueFindMany.mockResolvedValueOnce([
+      { id: 'v1', timezone: 'America/Mexico_City' },
+      { id: 'v2', timezone: 'America/Tijuana' },
+    ])
+    mockCount.mockResolvedValueOnce(1)
+    mockFindMany.mockResolvedValueOnce([
+      {
+        id: 'o1',
+        venueId: 'v2',
+        orderNumber: 'ORD-1',
+        status: 'COMPLETED',
+        createdAt: new Date('2026-12-06T09:30:00Z'), // 1:30 a. m. del 6 en Tijuana
+        venue: { name: 'Playa' },
+        actions: [{ ...anulacion(1), createdAt: new Date('2026-12-06T09:45:00Z') }],
+      },
+    ])
+    mockGroupBy.mockResolvedValueOnce([{ orderId: 'o1', _count: 1 }])
+    const out = parse(await call({ fromDate: '2026-12-05', toDate: '2026-12-05' }))
+    const rangoDeTijuana = mockFindMany.mock.calls[0][0].where.OR[1].createdAt
+    const c = new Date('2026-12-06T09:30:00Z')
+    expect(c >= rangoDeTijuana.gte && c <= rangoDeTijuana.lte).toBe(true)
+    expect(out.ordenes[0].hora).toBe('2026-12-06 01:30')
+    expect(out.ordenes[0].anulaciones[0].hora).toBe('2026-12-06 01:45')
   })
 
   it('una sola sucursal sin orders:read se rechaza — sin leer la base', async () => {
@@ -309,12 +380,11 @@ describe('voided_items', () => {
     mockCount.mockResolvedValueOnce(0)
     mockFindMany.mockResolvedValueOnce([])
     const out = parse(await call({ venueId: 'v1', numero: 'ORD-9', fromDate: '2026-11-30', toDate: '2026-12-01' }))
-    expect(mockBuildWhere).toHaveBeenCalledWith('v1', {
-      withVoids: true,
-      startDate: '2026-11-30T06:00:00.000Z',
-      endDate: '2026-12-02T05:59:59.999Z',
+    expect(mockBuildWhere).toHaveBeenCalledWith('v1', { withVoids: true })
+    expect(mockFindMany.mock.calls[0][0].where).toMatchObject({
+      orderNumber: 'ORD-9',
+      createdAt: { gte: new Date('2026-11-30T10:00:00.000Z'), lte: new Date('2026-12-02T09:59:59.999Z') },
     })
-    expect(mockFindMany.mock.calls[0][0].where.orderNumber).toBe('ORD-9')
     expect(out.periodo).toEqual({ desde: '2026-11-30', hasta: '2026-12-01' })
   })
 

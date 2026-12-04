@@ -62,9 +62,12 @@ it('the template of the plan, exactly, and it passes the check', () =>
     ].join('\n'),
   ))
 
-it('two windows: «ayer entre 01:30 y 02:30 o entre 13:30 y 14:30»; the tip only when it is more than zero', () =>
+// S2 (hz:117e7d39:D6): «ayer a las 2» a las 14:32 del 12 busca las dos madrugadas (la del 11 y la del 12, que cierra el día de negocio del
+// 11) y la tarde del 11. La misma hora sale en dos días: la ventana y cada cobro dicen su fecha.
+it('two readings of the night: each window and each payment say their date; the tip only when it is more than zero', () =>
   expect(
     render(params({ day: 'yesterday', time: 'a las 2' }, '¿Entró un cobro de 935 ayer a las 2?'), [
+      row({ createdAt: at('01:52'), status: 'REFUNDED' }),
       row({
         createdAt: at('14:05', 11),
         amount: new Prisma.Decimal('935'),
@@ -73,14 +76,40 @@ it('two windows: «ayer entre 01:30 y 02:30 o entre 13:30 y 14:30»; the tip onl
         cardBrand: null,
         last4: null,
       }),
-      row({ createdAt: at('01:52', 11), status: 'REFUNDED' }),
+      row({
+        createdAt: at('01:40', 11),
+        amount: new Prisma.Decimal('935'),
+        tipAmount: new Prisma.Decimal('0'),
+        method: 'CASH',
+        cardBrand: null,
+      }),
     ]),
   ).toBe(
     [
-      'Cobros de exactamente $935.00 ayer entre 01:30 y 02:30 o entre 13:30 y 14:30 en Flautas Coyoacán (corte 14:32): 2',
-      '14:05 · $935.00 · Efectivo · Completado',
-      '01:52 · $850.00 + propina $85.00 · Visa terminación 4242 · Reembolsado',
+      `Cobros de exactamente $935.00 ayer el mié 11-nov entre 01:30 y 02:30 o el mié 11-nov entre 13:30 y 14:30 o el jue 12-nov entre 01:30 y 02:30 en ${scope.venueName} (corte 14:32): 3`,
+      '01:52 del jue 12-nov · $850.00 + propina $85.00 · Visa terminación 4242 · Reembolsado',
+      '14:05 del mié 11-nov · $935.00 · Efectivo · Completado',
+      '01:40 del mié 11-nov · $935.00 · Efectivo · Completado',
     ].join('\n'),
+  ))
+
+// Re-revisión (Minor): «hoy a las 2» a las 02:45 del 12 busca las 2 del 12 y las 14 del 11 (el hoy de negocio): dos días de calendario,
+// así que cada ventana dice su fecha aunque estén a menos de 20 h.
+it('🔴 windows on two calendar days less than 20 h apart also say their date («hoy a las 2» at 02:45)', () => {
+  const madrugada = { ...scope, now: at('02:45') }
+  const out = paymentParams({ ...REQUEST, time: 'a las 2' }, '¿Entró un cobro de 935 hoy a las 2?', madrugada)
+  if (!out.ok) throw new Error(out.refusal)
+  const rendered = findPayment.render(madrugada, out.value, { total: 1, rows: [row({ createdAt: at('14:05', 11) })], legacyQr: false })
+  expect(checkRendered(rendered, scope.timezone)).toBe(true)
+  expect(rendered.text.split('\n')).toEqual([
+    `Cobros de exactamente $935.00 hoy el mié 11-nov entre 13:30 y 14:30 o el jue 12-nov entre 01:30 y 02:30 en ${scope.venueName} (corte 02:45): 1`,
+    '14:05 del mié 11-nov · $850.00 + propina $85.00 · Visa terminación 4242 · Completado',
+  ])
+})
+
+it('regression: two readings on the same day (2 and 14 of today) keep the text without dates', () =>
+  expect(render(params({ time: 'a las 2' }, '¿Entró un cobro de 935 hoy a las 2?'), [])).toContain(
+    'hoy entre 01:30 y 02:30 o entre 13:30 y 14:30 en',
   ))
 
 it('zero rows: the sentence of the plan, whole (Review Focus 2)', () =>

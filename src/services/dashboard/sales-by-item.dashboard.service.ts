@@ -23,6 +23,8 @@ import { areaDeLaCategoria, areasParaReporte, etiquetaDeSinCategoria } from '@/s
 import prisma from '@/utils/prismaClient'
 import { sanitizeTimezone } from '@/utils/sanitizeTimezone'
 import { localInstantRaw, localWallClockRaw, utcTsParam } from '@/utils/sqlDates'
+import { HORA_DE_CORTE, horasDesdeElCorte } from '@/utils/diaDeNegocio'
+import { truncarAlNegocioSqlRaw } from '@/utils/diaDeNegocioSql'
 import { sqlHoraReal, sqlRangoHoraReal } from '@/services/shared/horaRealDelAparato'
 import { lineGrossSql, lineOrderDiscountSql, lineRevenueSql } from './lineRevenue'
 
@@ -59,6 +61,11 @@ export interface SalesByItemFilters {
    * usan, así que no pagan su lectura ni reciben el campo.
    */
   incluirAreaDeReportes?: boolean
+  /**
+   * Día de negocio (hz:117e7d39:D6): las barras por día, semana, mes y día de la semana cortan a las 4:00 a. m. Lo pasa el panel con la
+   * marca `diaDeNegocio=1`; `/mobile` no. El filtro de horas no cambia.
+   */
+  diaDeNegocio?: boolean
 }
 
 export interface ItemSalesMetrics {
@@ -456,7 +463,16 @@ export async function getSalesByItem(venueId: string, filters: SalesByItemFilter
   let byPeriod: TimePeriodItemMetrics[] | undefined
 
   if (reportType !== 'summary') {
-    byPeriod = await calculateTimePeriodItemMetrics(venueId, parsedStartDate, parsedEndDate, reportType, timezone, startHour, endHour)
+    byPeriod = await calculateTimePeriodItemMetrics(
+      venueId,
+      parsedStartDate,
+      parsedEndDate,
+      reportType,
+      timezone,
+      startHour,
+      endHour,
+      filters.diaDeNegocio,
+    )
   }
 
   logger.info('Sales by item calculated', {
@@ -668,6 +684,7 @@ async function calculateTimePeriodItemMetrics(
   timezone: string,
   startHour?: string,
   endHour?: string,
+  diaDeNegocio = false,
 ): Promise<TimePeriodItemMetrics[]> {
   // SECURITY: Sanitize timezone to prevent SQL injection
   const safeTz = sanitizeTimezone(timezone)
@@ -689,15 +706,21 @@ async function calculateTimePeriodItemMetrics(
       orderByExpression = 'period'
       break
     case 'days':
-      groupByExpression = localInstantRaw(safeTz, `DATE_TRUNC('day', ${wall})`)
+      groupByExpression = diaDeNegocio
+        ? truncarAlNegocioSqlRaw(safeTz, sqlHoraReal('o'), 'day')
+        : localInstantRaw(safeTz, `DATE_TRUNC('day', ${wall})`)
       orderByExpression = 'period'
       break
     case 'weeks':
-      groupByExpression = localInstantRaw(safeTz, `DATE_TRUNC('week', ${wall})`)
+      groupByExpression = diaDeNegocio
+        ? truncarAlNegocioSqlRaw(safeTz, sqlHoraReal('o'), 'week')
+        : localInstantRaw(safeTz, `DATE_TRUNC('week', ${wall})`)
       orderByExpression = 'period'
       break
     case 'months':
-      groupByExpression = localInstantRaw(safeTz, `DATE_TRUNC('month', ${wall})`)
+      groupByExpression = diaDeNegocio
+        ? truncarAlNegocioSqlRaw(safeTz, sqlHoraReal('o'), 'month')
+        : localInstantRaw(safeTz, `DATE_TRUNC('month', ${wall})`)
       orderByExpression = 'period'
       break
     case 'hourlySum':
@@ -706,8 +729,8 @@ async function calculateTimePeriodItemMetrics(
       orderByExpression = 'period'
       break
     case 'dailySum':
-      // Group by day of week (0=Sunday, 6=Saturday)
-      groupByExpression = `EXTRACT(DOW FROM ${wall})`
+      // Group by day of week (0=Sunday, 6=Saturday); con el día de negocio, la 1:30 del sábado es viernes (hz:117e7d39:D6)
+      groupByExpression = `EXTRACT(DOW FROM ${wall}${diaDeNegocio ? ` - INTERVAL '${HORA_DE_CORTE} hours'` : ''})`
       orderByExpression = 'period'
       break
     default:
@@ -761,7 +784,7 @@ async function calculateTimePeriodItemMetrics(
   }
 
   // For summary report types (hourlySum, dailySum), fill in missing periods with zeros
-  const allPeriods = generateAllPeriods(reportType)
+  const allPeriods = generateAllPeriods(reportType, diaDeNegocio)
 
   if (allPeriods.length > 0) {
     // Create map for quick lookup
@@ -810,11 +833,11 @@ async function calculateTimePeriodItemMetrics(
 /**
  * Generate all periods for summary report types (to show $0 for missing periods)
  */
-function generateAllPeriods(reportType: ReportType): number[] {
+function generateAllPeriods(reportType: ReportType, diaDeNegocio = false): number[] {
   switch (reportType) {
     case 'hourlySum':
-      // All 24 hours: 0-23
-      return Array.from({ length: 24 }, (_, i) => i)
+      // All 24 hours: 0-23; con el día de negocio (hz:117e7d39:D6), desde el corte: 4…23, 0…3
+      return horasDesdeElCorte(diaDeNegocio ? HORA_DE_CORTE : 0)
     case 'dailySum':
       // All 7 days: 0=Sunday to 6=Saturday
       return Array.from({ length: 7 }, (_, i) => i)

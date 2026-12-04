@@ -1,7 +1,6 @@
 import { textoDePlanRequerido } from '../planGate'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
-import { DateTime } from 'luxon'
 import prisma from '@/utils/prismaClient'
 import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
@@ -11,6 +10,7 @@ import { CIFRAS_QUE_SE_COMPARAN, MENSAJES_DE_COMPARAR, leerConComparacion, rango
 import { comparacionBloqueadaPorPlan } from '@/services/dashboard/salesSummaryPlanRange'
 import { AVISO_PUENTE_QR_CAIDO } from '@/services/legacy/qrPayments.legacy.service'
 import { zonaDelCalculo } from '@/utils/sanitizeTimezone'
+import { hoyDeNegocio } from '@/utils/diaDeNegocio'
 
 /** El nombre de cada cifra como la ve el dueño en el panel (Reportes › Resumen de ventas). */
 export const NOMBRE_DE_LA_CIFRA: Record<(typeof CIFRAS_QUE_SE_COMPARAN)[number], string> = {
@@ -67,9 +67,10 @@ export function registerCompareSalesPeriodsTools(server: McpServer, scope: McpSc
 
       const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
       const tz = zonaDelCalculo(venue?.timezone)
-      // Un solo reloj: «hoy» por default y el corte «hasta la misma hora» salen del mismo instante.
+      // Un solo reloj: «hoy» por default y el corte «hasta la misma hora» salen del mismo instante. «Hoy» es el día de negocio
+      // (hz:117e7d39:D6): a la 1:30 a. m. todavía es ayer.
       const T = new Date()
-      const window = rangoDelNegocio(tz, fromDate, toDate ?? DateTime.fromJSDate(T).setZone(tz).toFormat('yyyy-MM-dd'))
+      const window = rangoDelNegocio(tz, fromDate, toDate ?? hoyDeNegocio(tz, T))
       if ('error' in window) return text({ ok: false, error: window.error })
       // Lo que no se puede comparar se dice antes de leer: la tool no necesita el reporte de siempre (el GET sí).
       const rango = rangoComparado(window.startDate, window.endDate, compareTo ?? 'previous_period', tz, T)

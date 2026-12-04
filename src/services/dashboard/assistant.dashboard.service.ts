@@ -4,7 +4,9 @@ import AppError from '../../errors/AppError'
 import logger from '../../config/logger'
 import prisma from '../../utils/prismaClient'
 import { AILearningService } from './ai-learning.service'
-import { venueStartOfDay, venueEndOfDay, venueStartOfDayOffset } from '../../utils/datetime'
+import { venueStartOfDay, venueEndOfDay, venueStartOfDayOffset, zonaValida } from '../../utils/datetime'
+import { finDelDiaDeNegocio, hoyDeNegocio, inicioDelDiaDeNegocio } from '../../utils/diaDeNegocio'
+import { addCivilDays } from '../../utils/venueDateKeys'
 import { subDays } from 'date-fns'
 import { dondeHoraRealEntre } from '../shared/horaRealDelAparato'
 
@@ -425,21 +427,32 @@ ${JSON.stringify(liveData, null, 2)}`
     })
 
     try {
-      // Use venue timezone for all date boundaries (DEFAULT_TIMEZONE = America/Mexico_City)
-      const hoyInicio = venueStartOfDay()
-      const hoyFin = venueEndOfDay()
+      // Información de la venue: la moneda, el nombre y su zona (los cortes de abajo son SUYOS, no los de CDMX).
+      const venue = await prisma.venue.findUnique({
+        where: { id: venueId },
+        select: { currency: true, name: true, timezone: true },
+      })
+
+      // D6: son ventas, así que cada día es el DÍA DE NEGOCIO (de las 4:00 a. m. a 1 ms antes de las 4:00 del día siguiente) en la
+      // zona del negocio. Una sola lectura del reloj: de «hoy» se sacan los cuatro rangos.
+      const tz = zonaValida(venue?.timezone)
+      const hoy = hoyDeNegocio(tz)
+      const ayer = addCivilDays(hoy, -1)
+
+      const hoyInicio = inicioDelDiaDeNegocio(hoy, tz)
+      const hoyFin = finDelDiaDeNegocio(hoy, tz)
 
       // AYER
-      const ayerInicio = venueStartOfDay(undefined, subDays(new Date(), 1))
-      const ayerFin = venueEndOfDay(undefined, subDays(new Date(), 1))
+      const ayerInicio = inicioDelDiaDeNegocio(ayer, tz)
+      const ayerFin = finDelDiaDeNegocio(ayer, tz)
 
       // ÚLTIMOS 7 DÍAS
-      const semanaInicio = venueStartOfDayOffset(undefined, -7)
-      const semanaFin = venueEndOfDay()
+      const semanaInicio = inicioDelDiaDeNegocio(addCivilDays(hoy, -7), tz)
+      const semanaFin = hoyFin
 
       // ÚLTIMOS 30 DÍAS
-      const mesInicio = venueStartOfDayOffset(undefined, -30)
-      const mesFin = venueEndOfDay()
+      const mesInicio = inicioDelDiaDeNegocio(addCivilDays(hoy, -30), tz)
+      const mesFin = hoyFin
 
       // IMPORTANTE: Usar Payment como en Home.tsx, NO Order
       // El dashboard suma payment.amount, no order.total
@@ -470,12 +483,6 @@ ${JSON.stringify(liveData, null, 2)}`
         where: dondeHoraRealEntre({ venueId, status: 'COMPLETED' as const }, mesInicio, mesFin), // D4b: hora real del cobro
         _sum: { amount: true },
         _count: true,
-      })
-
-      // Obtener información de la venue para la moneda
-      const venue = await prisma.venue.findUnique({
-        where: { id: venueId },
-        select: { currency: true, name: true },
       })
 
       // Log crítico para verificar qué venue está devolviendo

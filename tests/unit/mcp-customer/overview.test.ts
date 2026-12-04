@@ -1,4 +1,5 @@
 import { registerOverviewTools } from '../../../src/mcp/tools/overview'
+import { dondeHoraRealEntre } from '@/services/shared/horaRealDelAparato'
 import type { McpScope } from '../../../src/mcp/scope'
 
 const mockVenueFind = jest.fn()
@@ -101,5 +102,42 @@ describe('today_overview', () => {
     expect(out.openTabs).toEqual({ count: 0, owed: 0 })
     expect(out.lowStockItems).toBe(0)
     expect(out.reservationsToday.next).toBeNull()
+  })
+
+  it('🔴 a la 1:30 a. m. del 6 (CDMX): las ventas son del día de negocio del 5; las reservas (conteo y próxima) siguen en el 6 de calendario (hz:117e7d39:D6)', async () => {
+    jest.useFakeTimers({ now: new Date('2026-12-06T07:30:00.000Z'), doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate'] })
+    try {
+      mockVenueFind.mockResolvedValueOnce({ timezone: 'America/Mexico_City', name: 'Centro' })
+      mockPaymentAgg.mockResolvedValueOnce({ _sum: { amount: 450, tipAmount: 40 }, _count: { _all: 1 } })
+      mockOrderAgg.mockResolvedValueOnce({ _sum: { remainingBalance: 0 }, _count: { _all: 0 } })
+      mockInventoryCount.mockResolvedValueOnce(0)
+      mockShiftCount.mockResolvedValueOnce(0)
+      mockReservationCount.mockResolvedValueOnce(2)
+      mockReservationFirst.mockResolvedValueOnce(null)
+
+      const out = parse(await call({ venueId: 'v1' }))
+
+      // Ventas: de las 4:00 a. m. del 5 a las 3:59:59.999 del 6 (el cobro de la 1:30 a. m. del 6 cuenta en el 5).
+      expect(mockPaymentAgg.mock.calls[0][0].where).toEqual(
+        dondeHoraRealEntre(
+          { venueId: { in: ['v1'] }, status: 'COMPLETED', order: expect.anything() },
+          new Date('2026-12-05T10:00:00.000Z'),
+          new Date('2026-12-06T09:59:59.999Z'),
+        ),
+      )
+      expect(out.diaDeNegocio).toBe('De 4:00 a. m. a 4:00 a. m. del día siguiente')
+      // Reservas: el 6 de calendario (las que vienen hoy), de 00:00 a 23:59:59.999 del 6.
+      expect(mockReservationCount.mock.calls[0][0].where.startsAt).toEqual({
+        gte: new Date('2026-12-06T06:00:00.000Z'),
+        lte: new Date('2026-12-07T05:59:59.999Z'),
+      })
+      expect(mockReservationFirst.mock.calls[0][0].where.startsAt).toEqual({
+        gte: new Date('2026-12-06T07:30:00.000Z'),
+        lte: new Date('2026-12-07T05:59:59.999Z'),
+      })
+      expect(out.reservationsToday.count).toBe(2)
+    } finally {
+      jest.useRealTimers()
+    }
   })
 })

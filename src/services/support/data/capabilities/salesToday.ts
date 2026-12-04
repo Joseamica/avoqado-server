@@ -2,11 +2,12 @@ import { getSalesSummary, type SalesSummaryMetrics } from '@/services/dashboard/
 import { sumsLegacyQrPayments } from '@/services/legacy/qrPayments.legacy.service'
 import type { DataCapability } from '../catalog'
 import { template } from '../check'
-import { wholeDayBounds } from '../params'
+import { businessTodayBounds } from '../params'
 
 /**
- * C1 · «Ventas de hoy»: las seis cifras de Reportes › Resumen de ventas del día calendario entero de la sucursal, las mismas que el
- * panel. Permiso de la ruta del panel (`reports:read`), sin puesto ni candado de plan: el Gratis incluye el resumen de hoy.
+ * C1 · «Ventas de hoy»: las seis cifras de Reportes › Resumen de ventas del día de NEGOCIO entero de la sucursal (hz:117e7d39:D6: de las
+ * 4:00 a. m. a 3:59:59.999 a. m. del día siguiente; a la 1:30 a. m. todavía es ayer), las mismas que el panel, y la fecha que dice es la de
+ * ese día. Permiso de la ruta del panel (`reports:read`), sin puesto ni candado de plan: el Gratis incluye el resumen de hoy.
  */
 
 /** Sin filtro el resumen no trae nulls; si llegara uno, la plantilla lanza y la respuesta sale CHECK_FAILED, nunca «$0.00». */
@@ -26,7 +27,7 @@ export const salesToday: DataCapability<Record<string, never>, SalesSummaryMetri
   params: request =>
     request.day === null || request.day === 'today' ? { ok: true, value: {} } : { ok: false, refusal: 'SALES_TODAY_ONLY' },
   read: async scope => {
-    const { from, to } = wholeDayBounds('today', scope)
+    const { from, to } = businessTodayBounds(scope)
     const report = await getSalesSummary(scope.venueId, {
       startDate: from.toISOString(),
       endDate: to.toISOString(),
@@ -43,7 +44,7 @@ export const salesToday: DataCapability<Record<string, never>, SalesSummaryMetri
     const t = template(scope.timezone)
     const count = summary.transactionCount
     const lines = [
-      `Ventas de hoy, ${t.shortDay(scope.now)}, en ${t.text(scope.venueName)} (corte ${t.time(scope.now)}):`,
+      `Ventas de hoy, ${t.shortDay(businessTodayBounds(scope).from)}, en ${t.text(scope.venueName)} (corte ${t.time(scope.now)}):`,
       `Ventas brutas ${t.money(present(summary.grossSales))} · Descuentos ${t.money(-present(summary.discounts))} · Devoluciones ${t.money(-summary.refunds)}`,
       `*Ventas netas ${t.money(present(summary.netSales))}*`,
       `Propinas (aparte) ${t.money(summary.tips)} · ${t.count(count)} ${count === 1 ? 'transacción' : 'transacciones'}`,

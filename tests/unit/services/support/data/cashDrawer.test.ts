@@ -148,21 +148,28 @@ describe('params: today or yesterday', () => {
     }))
 })
 
-describe('read: the venue of the scope, the civil day and the cap', () => {
+// S2 (hz:117e7d39:D6): la caja va por día de NEGOCIO, el mismo corte de las 4:00 a. m. con que se cierra sola.
+describe('read: the venue of the scope, the business day and the cap', () => {
   const answer: Drawers = { total: 0, rows: [] }
-  it('today: from 00:00 of the venue to the cut', async () => {
+  it('today: from 4:00 of the venue to the cut', async () => {
     read.mockResolvedValue(answer)
     expect(await cashDrawer.read(scope, { day: 'today' })).toBe(answer)
     expect(read.mock.calls).toEqual([
-      [scope.venueId, { from: new Date('2026-11-12T06:00:00.000Z'), to: new Date('2026-11-12T20:32:00.000Z') }, 5],
+      [scope.venueId, { from: new Date('2026-11-12T10:00:00.000Z'), to: new Date('2026-11-12T20:32:00.000Z') }, 5],
     ])
   })
-  it('yesterday: the whole civil day of the venue', async () => {
+  it('yesterday: the whole business day of the venue (4:00 to 3:59:59.999 of the next day)', async () => {
     read.mockResolvedValue(answer)
     await cashDrawer.read({ ...scope, rows: 3 }, { day: 'yesterday' })
     expect(read.mock.calls).toEqual([
-      [scope.venueId, { from: new Date('2026-11-11T06:00:00.000Z'), to: new Date('2026-11-12T05:59:59.999Z') }, 3],
+      [scope.venueId, { from: new Date('2026-11-11T10:00:00.000Z'), to: new Date('2026-11-12T09:59:59.999Z') }, 3],
     ])
+  })
+  it('at 01:30 «today» is still the business day before, from its 4:00', async () => {
+    read.mockResolvedValue(answer)
+    const now = new Date('2026-11-12T07:30:00Z') // 01:30 del 12 en la CDMX
+    await cashDrawer.read({ ...scope, now }, { day: 'today' })
+    expect(read.mock.calls).toEqual([[scope.venueId, { from: new Date('2026-11-11T10:00:00.000Z'), to: now }, 5]])
   })
 })
 
@@ -185,11 +192,18 @@ describe('the templates', () => {
       'Caja de Flautas Coyoacán, jue 12-nov (corte 14:32): Ana López la abrió a las 08:02 y Luis Pérez la cerró a las 14:05.',
     ))
 
-  it('opened one day and closed another: both events with their date, asked today and asked yesterday', () => {
-    const night = closed({ abrió: 'Luis Pérez', openedAt: at('23:10', 11), cerró: 'Ana López', closedAt: at('01:00') })
-    const both = 'Luis Pérez la abrió el mié 11-nov a las 23:10 y Ana López la cerró el jue 12-nov a las 01:00.'
+  it('opened one business day and closed another: both events with their date, asked today and asked yesterday', () => {
+    const night = closed({ abrió: 'Luis Pérez', openedAt: at('23:10', 11), cerró: 'Ana López', closedAt: at('05:00') })
+    const both = 'Luis Pérez la abrió el mié 11-nov a las 23:10 y Ana López la cerró el jue 12-nov a las 05:00.'
     expect(say([night])).toBe(`Caja de Flautas Coyoacán, jue 12-nov (corte 14:32): ${both}`)
     expect(say([night], {}, 'yesterday')).toBe(`Caja de Flautas Coyoacán, mié 11-nov (corte 14:32): ${both}`)
+  })
+
+  it('🔴 S2: opened at 23:10 and closed at 01:00 of the same business night, asked «ayer»: only the hours (it is one day)', () => {
+    const night = closed({ abrió: 'Luis Pérez', openedAt: at('23:10', 11), cerró: 'Ana López', closedAt: at('01:00') })
+    expect(say([night], {}, 'yesterday')).toBe(
+      `Caja de ${scope.venueName}, mié 11-nov (corte 14:32): Luis Pérez la abrió a las 23:10 y Ana López la cerró a las 01:00.`,
+    )
   })
 
   it('still open since another day: with its date', () =>
@@ -198,8 +212,9 @@ describe('the templates', () => {
     ))
 
   it('closed by the system: «se cerró sola», never a name', () => {
+    // S2: la de las 00:30 es de la noche del miércoles de NEGOCIO y se cierra sola al corte (las 4:00 del jueves): dos días, con su fecha
     expect(say([closed({ openedAt: at('00:30'), cerró: null, closedAt: at('04:00'), autoClosed: true })])).toBe(
-      'Caja de Flautas Coyoacán, jue 12-nov (corte 14:32): Ana López la abrió a las 00:30 y se cerró sola a las 04:00.',
+      `Caja de ${scope.venueName}, jue 12-nov (corte 14:32): Ana López la abrió el jue 12-nov a las 00:30 y se cerró sola el jue 12-nov a las 04:00.`,
     )
     expect(say([closed({ openedAt: at('23:10', 11), cerró: null, closedAt: at('04:00'), autoClosed: true })])).toBe(
       'Caja de Flautas Coyoacán, jue 12-nov (corte 14:32): Ana López la abrió el mié 11-nov a las 23:10 y se cerró sola el jue 12-nov a las 04:00.',

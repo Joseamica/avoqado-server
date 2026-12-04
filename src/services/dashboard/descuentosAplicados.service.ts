@@ -10,6 +10,7 @@ import { dondeHoraRealEntre } from '@/services/shared/horaRealDelAparato'
 import type { OrderStatus, Prisma } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import { parseDbDateRange } from '../../utils/datetime'
+import { HORA_DE_CORTE } from '../../utils/diaDeNegocio'
 import { NotFoundError } from '../../errors/AppError'
 
 export const SIN_MOTIVO = '__SIN_MOTIVO__'
@@ -25,6 +26,8 @@ export interface FiltrosDeDescuentosAplicados {
   pageSize?: number
   /** Un motivo exacto, o `SIN_MOTIVO` para los que llegaron sin motivo. */
   reason?: string
+  /** Día de negocio (hz:117e7d39:D6): cada día va de las 4:00 a las 3:59:59.999. El panel lo pide con `diaDeNegocio=1`; el MCP siempre. */
+  diaDeNegocio?: boolean
 }
 
 export interface DescuentoAplicado {
@@ -67,7 +70,7 @@ export async function listarDescuentosAplicados(
   const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
   if (!venue) throw new NotFoundError('No encontramos ese negocio.')
   // Sin fechas: los últimos 30 días del negocio (incluido hoy).
-  const { from, to } = parseDbDateRange(filtros.from, filtros.to, venue.timezone, 30)
+  const { from, to } = parseDbDateRange(filtros.from, filtros.to, venue.timezone, 30, filtros.diaDeNegocio ? HORA_DE_CORTE : undefined)
 
   const pageSize = Math.min(PAGINA_MAXIMA, Math.max(1, Math.trunc(filtros.pageSize ?? PAGINA_POR_DEFECTO) || PAGINA_POR_DEFECTO))
   const page = Math.max(1, Math.trunc(filtros.page ?? 1) || 1)
