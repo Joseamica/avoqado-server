@@ -14,6 +14,7 @@ import { staffHasPermissionInVenue } from '@/middlewares/checkPermission.middlew
 import { createTokenCipher } from '@/lib/token-encryption'
 import { abrirLlave, sellarLlave, VIGENCIA_DE_LA_LLAVE_MS } from '@/services/mobile/dactilar/llaveDeAlta'
 import { VERSION_VIGENTE_DEL_PERMISO, textoDelPermiso } from '@/services/mobile/dactilar/textosDelPermiso'
+import { guardarAltaSchema } from '@/schemas/mobile/dactilar.mobile.schema'
 import {
   FORMATO_DACTILAR,
   activarCaja,
@@ -487,6 +488,16 @@ describe('🔴 activar revisa a quien autorizó (Codex código r2 #4)', () => {
     expect(db.terminales[0].dactilarActivadaAt).toBeNull()
   })
 
+  it('🔴 el permiso se revisa DENTRO, con el candado del aparato (Codex código r3 #2): quitado mientras esperaba ⇒ HUELLA_AUTORIZO, sin activar ni secreto', async () => {
+    // El dueño le quita `teams:update` al gerente mientras la activación espera el candado del aparato (el de «Sacar aparato»).
+    alTomarCandado = sql => {
+      if (sql.includes('pg_advisory_xact_lock')) (staffHasPermissionInVenue as jest.Mock).mockResolvedValue(false)
+    }
+    expect(await codigo(activarCaja({ venueId: VENUE, sesionId: SESION, autorizoStaffVenueId: GERENTE }))).toBe('HUELLA_AUTORIZO')
+    expect(db.terminales[0]).toMatchObject({ dactilarActivadaAt: null, dactilarSecretoHash: null })
+    expect((logAction as jest.Mock).mock.calls.filter(([a]) => a.action === 'DACTILAR_CAJA_ACTIVADA')).toHaveLength(0)
+  })
+
   it('sin autorización ni ficha aquí (dueña de la organización por su sesión): se revisa a la persona de la sesión', async () => {
     expect((await activarCaja({ venueId: VENUE, sesionId: SESION, autorizoStaffVenueId: null })).secreto).toBeTruthy()
     expect(staffHasPermissionInVenue).toHaveBeenCalledWith({
@@ -856,6 +867,10 @@ describe('guardar el alta', () => {
     expect(
       await codigo(quitarPlantillaDactilar({ venueId: VENUE, staffVenueId: ANA, revision, quitadaPorStaffVenueId: null, por: 'pos' })),
     ).toBe('HUELLA_REINTENTA')
+    // Guardar y quitar conservan su texto: «guardar» (sólo el reparto dice «bajar la lista»).
+    await expect(
+      quitarPlantillaDactilar({ venueId: VENUE, staffVenueId: ANA, revision, quitadaPorStaffVenueId: null, por: 'pos' }),
+    ).rejects.toMatchObject({ message: 'No se pudo guardar. Intenta otra vez.' })
     expect(fila(ANA)!.quitadaAt).toBeNull()
   })
 
@@ -909,6 +924,35 @@ describe('guardar el alta', () => {
   })
 })
 
+describe('🔴 la llave que da «Empezar» cabe en «Guardar» (Codex código r3 #3)', () => {
+  const cuerpoDeGuardar = (llave: string) => ({
+    params: { venueId: VENUE },
+    body: { llave, formato: FORMATO_DACTILAR, plantillas: TOMAS, versionComparada: 0 },
+  })
+
+  it('sucursal con nombre de 100, dirección de 200 y ciudad y estado de 100: la llave pasa el esquema de «Guardar» (con el cifrador real) y guarda', async () => {
+    prismaMock.venue.findUnique.mockResolvedValue({
+      name: 'N'.repeat(100),
+      address: 'D'.repeat(200),
+      city: 'C'.repeat(100),
+      state: 'E'.repeat(100),
+      zipCode: '76000',
+    })
+    const { llave } = await empezar(ANA)
+
+    // La llave lleva el texto completo (no sólo su resumen): rebasa los 2,000 caracteres del esquema de antes.
+    expect(llave.length).toBeGreaterThan(2_000)
+    expect(guardarAltaSchema.safeParse(cuerpoDeGuardar(llave)).success).toBe(true)
+    expect((await guardar(llave)).staffVenueId).toBe(ANA)
+    expect(fila(ANA)!.consentimientoTexto).toContain('N'.repeat(100))
+  })
+
+  it('una llave de 8,000 caracteres todavía pasa; la de 8,001 no', () => {
+    expect(guardarAltaSchema.safeParse(cuerpoDeGuardar('x'.repeat(8_000))).success).toBe(true)
+    expect(guardarAltaSchema.safeParse(cuerpoDeGuardar('x'.repeat(8_001))).success).toBe(false)
+  })
+})
+
 describe('repartir la lista a las cajas', () => {
   it('toma la sucursal, la sesión y la caja, en el orden único (y ninguna huella)', async () => {
     huellaGuardada(ANA)
@@ -936,9 +980,11 @@ describe('repartir la lista a las cajas', () => {
       alTomarCandado = sql => {
         if (sql.includes('FROM "Terminal"')) throw Object.assign(new Error('cruce'), error)
       }
+      // El texto es el de la lista (la caja no «guardó» nada); el código es el de siempre (Codex código r3, texto del 503).
       await expect(huellasParaLaCaja({ venueId: VENUE, sesionId: SESION, secreto: SECRETO })).rejects.toMatchObject({
         statusCode: 503,
         code: 'HUELLA_REINTENTA',
+        message: 'No se pudo bajar la lista de huellas. Intenta otra vez.',
       })
     }
     expect(prismaMock.plantillaDactilar.findMany).not.toHaveBeenCalled()
@@ -1015,7 +1061,7 @@ describe('repartir la lista a las cajas', () => {
   })
 })
 
-describe('🔴 repartir: la lista no se congela por una fila dañada (revisión final, menor 1)', () => {
+describe('🔴 repartir: la lista no se congela por una fila dañada (revisión final, menor 1) ni se sella incompleta (Codex código r3 #4)', () => {
   type Lista = { total: number; huellas: { staffVenueId: string }[] }
 
   it('una vigente sin plantilla no se pide ni se cuenta: total == huellas.length', async () => {
@@ -1031,7 +1077,7 @@ describe('🔴 repartir: la lista no se congela por una fila dañada (revisión 
     expect(prismaMock.plantillaDactilar.count).toHaveBeenCalledWith({ where: consulta.where })
   })
 
-  it('una plantilla que no se descifra se salta, queda en el log (sólo ids) y el total baja en uno', async () => {
+  it('🔴 una plantilla que no se descifra se salta y queda en el log (sólo ids), pero el total la cuenta: la caja ve la lista incompleta y no la sella (Codex código r3 #4)', async () => {
     huellaGuardada(ANA)
     huellaGuardada(BETO, { plantillasCifradas: Buffer.from('basura que no es un cifrado') })
     huellaGuardada(CAJERA)
@@ -1039,8 +1085,10 @@ describe('🔴 repartir: la lista no se congela por una fila dañada (revisión 
 
     const r = (await huellasParaLaCaja({ venueId: VENUE, sesionId: SESION, secreto: SECRETO })) as Lista
     expect(r.huellas.map(h => h.staffVenueId)).toEqual([ANA, CAJERA].sort())
-    expect(r.total).toBe(2)
-    expect(r.total).toBe(r.huellas.length)
+    // `total` = las filas vigentes (3); `huellas.length` = las que se pudieron leer (2): `total != huellas.length`.
+    expect(r.total).toBe(3)
+    expect(r.huellas).toHaveLength(2)
+    expect(r.total).not.toBe(r.huellas.length)
     expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('no se pudo descifrar'), { venueId: VENUE, staffVenueId: BETO })
   })
 })
@@ -1139,6 +1187,74 @@ describe('quitar', () => {
       ),
     ).toBe('HUELLA_REINTENTA')
     expect(fila(ANA)!.quitadaAt).toBeNull()
+  })
+})
+
+describe('🔴 quitar desde la caja: la caja se revisa DENTRO de la transacción (Codex código r3 #5)', () => {
+  beforeEach(() => huellaGuardada(ANA))
+  const desdeLaCaja = (extra: Partial<Parameters<typeof quitarPlantillaDactilar>[0]> = {}) =>
+    quitarPlantillaDactilar({
+      venueId: VENUE,
+      staffVenueId: ANA,
+      revision: `crev${ANA}`,
+      quitadaPorStaffVenueId: GERENTE,
+      por: 'pos',
+      caja: { sesionId: SESION, secreto: SECRETO },
+      ...extra,
+    })
+  const sinQuitar = () => {
+    expect(fila(ANA)!.quitadaAt).toBeNull()
+    expect(db.sucursales[VENUE]).toBe(0)
+    expect(quitadas()).toHaveLength(0)
+  }
+
+  it('toma la sucursal, la sesión, la caja, la huella y la versión de la sucursal, en el orden único; y con la caja de siempre, quita', async () => {
+    const orden: string[] = []
+    alTomarCandado = sql => orden.push(sql.match(/FROM "(\w+)"/)![1])
+    expect(await desdeLaCaja()).toEqual({ quitada: true })
+    expect(orden).toEqual(['Venue', 'Session', 'Terminal', 'PlantillaDactilar', 'DactilarDeLaSucursal'])
+    expect(fila(ANA)).toMatchObject({ quitadaPor: 'pos', quitadaPorStaffVenueId: GERENTE })
+  })
+
+  it('🔴 «Sacar aparato» terminado mientras el quitar esperaba: con su fila tomada ve la sesión cerrada ⇒ HUELLA_APARATO, no quita', async () => {
+    alTomarCandado = sql => {
+      if (sql.includes('FROM "Session"')) db.sesiones[SESION].revokedAt = new Date()
+    }
+    expect(await codigo(desdeLaCaja())).toBe('HUELLA_APARATO')
+    sinQuitar()
+  })
+
+  it('🔴 caja retirada, o reactivada con otro secreto, mientras el quitar esperaba ⇒ HUELLA_APARATO, no quita', async () => {
+    alTomarCandado = sql => {
+      if (sql.includes('FROM "Terminal"')) db.terminales[0].status = 'RETIRED'
+    }
+    expect(await codigo(desdeLaCaja())).toBe('HUELLA_APARATO')
+    sinQuitar()
+    db.terminales[0].status = 'ACTIVE'
+    alTomarCandado = sql => {
+      if (sql.includes('FROM "Terminal"')) db.terminales[0].dactilarSecretoHash = hashDe('otro-secreto-de-otra-activacion')
+    }
+    expect(await codigo(desdeLaCaja())).toBe('HUELLA_APARATO')
+    sinQuitar()
+  })
+
+  it('sin sesión, sin el secreto o con otro ⇒ HUELLA_APARATO antes de tocar nada', async () => {
+    for (const caja of [
+      { sesionId: null, secreto: SECRETO },
+      { sesionId: SESION, secreto: null },
+      { sesionId: SESION, secreto: SECRETO_OTRA },
+    ]) {
+      expect(await codigo(desdeLaCaja({ caja }))).toBe('HUELLA_APARATO')
+    }
+    expect(prismaMock.$transaction).not.toHaveBeenCalled()
+    sinQuitar()
+  })
+
+  it('el panel y el MCP (sin caja) siguen igual: sin sesión ni caja que revisar', async () => {
+    const orden: string[] = []
+    alTomarCandado = sql => orden.push(sql.match(/FROM "(\w+)"/)![1])
+    expect(await desdeLaCaja({ caja: undefined, por: 'dashboard' })).toEqual({ quitada: true })
+    expect(orden).toEqual(['PlantillaDactilar', 'DactilarDeLaSucursal'])
   })
 })
 

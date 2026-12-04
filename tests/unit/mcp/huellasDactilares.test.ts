@@ -226,6 +226,8 @@ describe('remove_fingerprint (teams:update, confirmación firmada)', () => {
       staffVenueId: ANA,
       revision: REVISION,
       quitadaPorStaffVenueId: GERENTE_SV,
+      // La bitácora nombra a quien tiene la conexión aunque no tenga ficha aquí (revisión de la ola final, menor 3).
+      actorStaffId: STAFF,
       por: 'mcp',
     })
     expect(r).toMatchObject({ ok: true, quitada: true })

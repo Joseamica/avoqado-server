@@ -418,7 +418,8 @@ describe('el detector (si no encuentra lo que debe, todo lo demás no vale)', ()
     db.plantillas[0].plantillasCifradas = Buffer.from(`${MARCA}-dañada`)
     const r = await huellasParaLaCaja({ venueId: VENUE, sesionId: SESION, secreto: SECRETO })
 
-    expect(r).toMatchObject({ total: 0, huellas: [] })
+    // El total la cuenta (Codex código r3 #4): la caja ve `total != huellas.length` y no sella una lista incompleta.
+    expect(r).toMatchObject({ total: 1, huellas: [] })
     const error = (logger.error as jest.Mock).mock.calls.filter(([m]) => String(m).includes('[DACTILAR]'))
     expect(error).toHaveLength(1)
     expect(error[0][1]).toEqual({ venueId: VENUE, staffVenueId: PERSONA })

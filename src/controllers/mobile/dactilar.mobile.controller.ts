@@ -169,12 +169,15 @@ export async function permiso(req: Request, res: Response, next: NextFunction) {
 export async function quitar(req: Request, res: Response, next: NextFunction) {
   try {
     const { venueId, staffVenueId } = req.params
-    await servicio.cajaDeLaSucursal({ venueId, sesionId: sesionId(req), secreto: secreto(req) })
+    // La caja (sesión y secreto) la revisa el servicio DENTRO de la transacción de quitar: una caja sacada a media petición no quita.
     const r = await servicio.quitarPlantillaDactilar({
       venueId,
       staffVenueId,
       revision: (req.query as { revision: string }).revision,
       quitadaPorStaffVenueId: await autoriza(req),
+      // La bitácora nombra a quien tiene la sesión aunque la autorización no traiga ficha, como ya hace el panel.
+      actorStaffId: ctx(req).userId ?? null,
+      caja: { sesionId: sesionId(req), secreto: secreto(req) },
       por: 'pos',
     })
     res.status(200).json(r)

@@ -7,7 +7,8 @@
  * 🔴 La plantilla y el PIN nunca van a un log ni a ActivityLog. La plantilla sólo sale en `huellasParaLaCaja`.
  * 🔴 Un solo orden de candados en todo el sistema (lo siguen también los disparadores de baja de la migración):
  *    Venue → Session → Terminal → Staff → StaffVenue → PlantillaDactilar → DactilarDeLaSucursal. Guardar los toma todos; repartir
- *    la sucursal, la sesión y la caja; quitar sólo los dos últimos. La sucursal va primero (`FOR KEY SHARE`, Codex código r1 #11):
+ *    la sucursal, la sesión y la caja; quitar los dos últimos (y desde la caja, además la sucursal, la sesión y la caja, Codex
+ *    código r3 #5). La sucursal va primero (`FOR KEY SHARE`, Codex código r1 #11):
  *    crear la plantilla comprueba su llave foránea a la sucursal, y quien toma la sucursal y luego la ficha (editar a la dueña
  *    desde el SUPERADMIN) se trababa en cruz con un alta que ya tenía la ficha. Borrar la sucursal se lleva sus cajas en cascada
  *    (sucursal → caja), por eso la caja va después. La sesión va antes que la caja (Codex código r2 #1): todo cierre de sesión
@@ -70,13 +71,12 @@ export const dactilarDisponible = () => /^[0-9a-f]{64}$/i.test(process.env.DACTI
  * Un bloqueo cruzado (40P01), una falla de serialización o la transacción interactiva vencida (P2028): nada quedó escrito y
  * reintentar con lo mismo es seguro.
  */
-async function reintentableComo503<T>(trabajo: () => Promise<T>): Promise<T> {
+async function reintentableComo503<T>(trabajo: () => Promise<T>, mensaje = 'No se pudo guardar. Intenta otra vez.'): Promise<T> {
   try {
     return await trabajo()
   } catch (e) {
     const vencida = (e as { code?: unknown } | null)?.code === 'P2028'
-    if (vencida || isDeadlockError(e) || isSerializationFailure(e))
-      throw new ServiceUnavailableError('No se pudo guardar. Intenta otra vez.', 'HUELLA_REINTENTA')
+    if (vencida || isDeadlockError(e) || isSerializationFailure(e)) throw new ServiceUnavailableError(mensaje, 'HUELLA_REINTENTA')
     throw e
   }
 }
@@ -221,6 +221,8 @@ export async function hayAutorizacionViva(p: { venueId: string; tokens: string[]
  * 🔴 Quien autorizó (o la persona de la sesión) necesita `teams:update` efectivo (Codex código r2 #4), como al guardar un alta.
  * 🔴 Con el candado del aparato (el mismo de «Sacar aparato», Codex código r1 #1) y, ya con él, la sesión se vuelve a leer: si
  * «Sacar aparato» la cerró mientras esta petición esperaba, no se activa (escribir con la lectura de antes deshacía el «Sacar»).
+ * Y ese permiso se revisa también ya con el candado, dentro de la transacción (Codex código r3 #2): quitarlo mientras la
+ * activación esperaba la deja sin escribir.
  */
 export async function activarCaja(p: {
   venueId: string
@@ -228,7 +230,6 @@ export async function activarCaja(p: {
   autorizoStaffVenueId: string | null
 }): Promise<{ activadaAt: string; secreto: string }> {
   const leida = await leerCaja(p.venueId, p.sesionId, null, false)
-  if (!(await puedeAutorizar(p.venueId, p.autorizoStaffVenueId, leida.sesionStaffId))) throw errorDeHuella('HUELLA_AUTORIZO')
   const secreto = crypto.randomBytes(32).toString('base64url')
   const dactilarSecretoHash = hashDelSecreto(secreto).toString('hex')
   // Si la espera del candado vence la transacción (P2028), nada quedó escrito: 503 HUELLA_REINTENTA, como al guardar.
@@ -236,6 +237,9 @@ export async function activarCaja(p: {
     prisma.$transaction(async tx => {
       await tomarCandadoDelAparato(tx, leida.deviceId)
       const terminal = await cajaBajoCandado(tx, p.venueId, p.sesionId!, leida.deviceId, null)
+      // El permiso de quien autorizó se revisa DESPUÉS de la espera (Codex código r3 #2): si se lo quitaron mientras esta
+      // activación esperaba el candado, no se escribe nada ni se entrega un secreto. Son lecturas sin candado (no cambian el orden).
+      if (!(await puedeAutorizar(p.venueId, p.autorizoStaffVenueId, leida.sesionStaffId))) throw errorDeHuella('HUELLA_AUTORIZO')
       const otraVez = !!terminal.dactilarActivadaAt
       const activadaAt = terminal.dactilarActivadaAt ?? new Date()
       await tx.terminal.update({
@@ -509,7 +513,7 @@ export async function huellasParaLaCaja(p: {
         if (vuelta >= 3 || !isSerializationFailure(e)) throw e
       }
     }
-  })
+  }, 'No se pudo bajar la lista de huellas. Intenta otra vez.')
 }
 
 function repartir(
@@ -550,14 +554,13 @@ function repartir(
       if (filas.length > TOPE_POR_SUCURSAL)
         logger.error('🚨 [DACTILAR] Más huellas vigentes que el tope en una sucursal', { total: contadas })
       // Una plantilla que no se descifra (dañada, otra llave) se salta: si tronara, ninguna caja volvería a bajar la lista. Se ve
-      // en el log, sólo con ids, y el total baja en uno: la caja sigue viendo `total == huellas.length`.
-      let saltadas = 0
+      // en el log, sólo con ids. 🔴 Pero `total` la CUENTA (Codex código r3 #4): así `total != huellas.length` y la caja no sella una
+      // lista incompleta como si estuviera al día; al arreglar la llave, su versión vieja pide la lista otra vez.
       const huellas = filas.slice(0, TOPE_POR_SUCURSAL).flatMap(f => {
         let plantillas: string[]
         try {
           plantillas = JSON.parse(cifrador.decrypt(Buffer.from(f.plantillasCifradas!))) as string[]
         } catch {
-          saltadas++
           logger.error('🚨 [DACTILAR] Una plantilla no se pudo descifrar: no se reparte', {
             venueId: p.venueId,
             staffVenueId: f.staffVenueId,
@@ -576,7 +579,7 @@ function repartir(
           },
         ]
       })
-      return { version, total: contadas - saltadas, huellas }
+      return { version, total: contadas, huellas }
     },
     { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
   )
@@ -650,16 +653,28 @@ export async function quitarPlantillaDactilar(p: {
   staffVenueId: string
   revision: string
   quitadaPorStaffVenueId: string | null
-  /** Quien está en el panel: la bitácora lo nombra si no tiene ficha en la sucursal (dueña de la organización; menor 3). */
+  /** Quien está en el panel o en la caja: la bitácora lo nombra si no tiene ficha en la sucursal (dueña de la organización). */
   actorStaffId?: string | null
+  /**
+   * Sólo al quitar DESDE LA CAJA: su sesión y su secreto. La caja se revisa dentro de la transacción, con la sesión y su fila
+   * tomadas (Codex código r3 #5): «Sacar aparato», retirarla o reactivarla mientras esto esperaba ⇒ HUELLA_APARATO y no se quita.
+   */
+  caja?: { sesionId: string | null; secreto: string | null }
   por: 'pos' | 'dashboard' | 'mcp'
 }): Promise<{ quitada: true } | { quitada: false; motivo: 'ya-no-estaba' | 'cambio' }> {
+  // Antes de la transacción, para no abrirla a quien ni es una caja activada; el candado de verdad va dentro.
+  const caja = p.caja ? await leerCaja(p.venueId, p.caja.sesionId, p.caja.secreto, true) : null
   const quien = p.quitadaPorStaffVenueId
     ? await prisma.staffVenue.findUnique({ where: { id: p.quitadaPorStaffVenueId }, select: { staffId: true } })
     : null
 
   const r = await reintentableComo503(() =>
     prisma.$transaction(async tx => {
+      if (p.caja && caja) {
+        // El orden único: la sucursal, la sesión y la caja primero; luego la huella y la versión.
+        await tx.$queryRaw`SELECT 1 FROM "Venue" WHERE "id" = ${p.venueId} FOR KEY SHARE`
+        await cajaBajoCandado(tx, p.venueId, p.caja.sesionId!, caja.deviceId, { secreto: p.caja.secreto })
+      }
       await tx.$queryRaw`SELECT "id" FROM "PlantillaDactilar" WHERE "staffVenueId" = ${p.staffVenueId} AND "venueId" = ${p.venueId} FOR UPDATE`
       await tx.$executeRaw`INSERT INTO "DactilarDeLaSucursal" ("venueId", "version") VALUES (${p.venueId}, 0) ON CONFLICT ("venueId") DO NOTHING`
       await tx.$queryRaw`SELECT "version" FROM "DactilarDeLaSucursal" WHERE "venueId" = ${p.venueId} FOR UPDATE`

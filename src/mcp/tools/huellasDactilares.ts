@@ -143,6 +143,8 @@ export function registerFingerprintTools(server: McpServer, scope: McpScope) {
           revision,
           // Quien tiene la conexión, en ESTA sucursal (null si sólo es dueña por la organización y no tiene ficha aquí).
           quitadaPorStaffVenueId: await quienAutoriza({ venueId, staffId: scope.staffId }),
+          // …y la bitácora la nombra igual aunque no tenga ficha aquí (nunca `staffId: null` con el actor conocido).
+          actorStaffId: scope.staffId,
           por: 'mcp',
         })
         if (!r.quitada) return text({ ok: false, ...r, message: MENSAJES_NO_QUITO[r.motivo] })

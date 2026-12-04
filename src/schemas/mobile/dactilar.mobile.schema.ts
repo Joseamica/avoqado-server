@@ -26,7 +26,9 @@ export const empezarAltaSchema = z.object({
 export const guardarAltaSchema = z.object({
   params,
   body: z.object({
-    llave: z.string().min(1, { message: 'Falta la llave del registro.' }).max(2_000, { message: 'La llave del registro no es válida.' }),
+    // La llave lleva cifrado el texto COMPLETO del aviso que la persona aceptó (nombre y dirección de la sucursal incluidos): con una
+    // sucursal de datos largos pasa de 2,000 caracteres (Codex código r3 #3). 8,000 alcanza con holgura y sigue siendo un tope.
+    llave: z.string().min(1, { message: 'Falta la llave del registro.' }).max(8_000, { message: 'La llave del registro no es válida.' }),
     formato: z.string().max(40, { message: 'El formato de la huella no es válido.' }),
     plantillas: z
       .array(

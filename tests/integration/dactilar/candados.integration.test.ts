@@ -9,6 +9,7 @@
  *  · Codex código r1: activar contra «Sacar aparato» en vuelo (#1), retirar o mudar la caja con el guardar o el reparto esperando
  *    (#2) y la sucursal tomada antes que la persona al guardar (#11);
  *  · Codex código r2 #1: la sesión que se cierra (contraseña cambiada, salir) con el reparto o el guardar esperando.
+ *  · Codex código r3 #5: «Sacar aparato» terminado mientras quitar desde la caja esperaba: la huella no se quita.
  */
 import '../../__helpers__/integration-setup'
 import crypto from 'crypto'
@@ -336,6 +337,58 @@ describe('🔴 la caja contra «Sacar aparato», retirarla o mudarla, a media pe
       aparcada.restaurar()
     }
     expect(await lector(caja.terminalId)).toBeNull()
+  })
+
+  it('🔴 quitar desde la caja con «Sacar aparato» en vuelo: espera la sesión, la ve cerrada y la huella NO se quita (Codex código r3 #5)', async () => {
+    const caja = await cajaPropia(true)
+    const p = await persona()
+    const { llave, revision } = await empezar(p)
+    await guardar(llave, await version())
+    const v = await version()
+    const aparcada = aparcarLaSiguienteTransaccion(prisma)
+    try {
+      const sacando = revokeSessionsForDevice({ venueId: venueId!, deviceId: caja.deviceUid, reason: 'device_removed_from_dashboard' })
+      const pid = await aTiempo(aparcada.pid, 10_000, '«Sacar aparato» no llegó a su commit')
+      // El quitar ya vio la sesión viva (el cierre todavía no se ve) y va a escribir: la espera es la fila de la sesión.
+      const quitando = quitarPlantillaDactilar({
+        venueId: venueId!,
+        staffVenueId: p.staffVenueId,
+        revision,
+        quitadaPorStaffVenueId: gerente,
+        por: 'pos',
+        caja: { sesionId: caja.sesion, secreto: caja.secreto },
+      })
+      expect(await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: /FROM "Session"/ })).not.toBeNull()
+      aparcada.soltar()
+
+      await expect(sacando).resolves.toBe(1)
+      await expect(quitando).rejects.toMatchObject({ code: 'HUELLA_APARATO' })
+    } finally {
+      aparcada.soltar()
+      aparcada.restaurar()
+    }
+    const fila = await prisma.plantillaDactilar.findUnique({ where: { staffVenueId: p.staffVenueId }, select: { quitadaAt: true } })
+    expect(fila?.quitadaAt).toBeNull()
+    expect(await version()).toBe(v)
+  })
+
+  it('quitar desde una caja que sigue viva y activada sí quita (la misma ruta, sin cruce)', async () => {
+    const caja = await cajaPropia(true)
+    const p = await persona()
+    const { llave, revision } = await empezar(p)
+    await guardar(llave, await version())
+    const v = await version()
+    await expect(
+      quitarPlantillaDactilar({
+        venueId: venueId!,
+        staffVenueId: p.staffVenueId,
+        revision,
+        quitadaPorStaffVenueId: gerente,
+        por: 'pos',
+        caja: { sesionId: caja.sesion, secreto: caja.secreto },
+      }),
+    ).resolves.toEqual({ quitada: true })
+    expect(await version()).toBe(v + 1)
   })
 
   it('🔴 activar entrega el secreto de la caja y guarda sólo su sha256; la lista lo exige (revisión final #2)', async () => {

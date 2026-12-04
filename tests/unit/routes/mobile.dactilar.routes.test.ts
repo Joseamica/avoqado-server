@@ -286,13 +286,23 @@ it('guardar contesta 201 la primera vez y 200 si ya estaba guardada con esa llav
   expect(mockGuardar).toHaveBeenCalledWith({ venueId: VENUE, sesionId: 'csesion00000000000000000a', secreto: SECRETO, ...cuerpo })
 })
 
+it('🔴 guardar acepta la llave con el texto completo del aviso (más de 2,000 caracteres, hasta 8,000; Codex código r3 #3)', async () => {
+  mockGuardar.mockResolvedValue({ yaEstaba: false })
+  const llave = 'x'.repeat(8000)
+  const out = await correr('/venues/:venueId/dactilar/altas/guardar', 'post', {
+    body: { llave, formato: 'sourceafis-3.18.1-cbor', plantillas: ['oQEC'], versionComparada: 0 },
+  })
+  expect(out.error).toBeUndefined()
+  expect(mockGuardar).toHaveBeenCalledWith(expect.objectContaining({ llave }))
+})
+
 it('guardar rechaza lo que no tiene forma: más de 8 tomas, algo que no es Base64 o una llave enorme', async () => {
   const bien = { llave: 'LLAVE', formato: 'sourceafis-3.18.1-cbor', plantillas: ['oQEC'], versionComparada: 0 }
   for (const malo of [
     { ...bien, plantillas: Array(9).fill('oQEC') },
     { ...bien, plantillas: [] },
     { ...bien, plantillas: ['no es base64!'] },
-    { ...bien, llave: 'x'.repeat(2001) },
+    { ...bien, llave: 'x'.repeat(8001) },
     { ...bien, versionComparada: -1 },
   ]) {
     expect((await correr('/venues/:venueId/dactilar/altas/guardar', 'post', { body: malo })).error?.statusCode).toBe(400)
@@ -312,11 +322,15 @@ it('quitar desde la caja: sin revisión ⇒ 400; con ella, quita a nombre de qui
   })
   expect(out.status).toBe(200)
   expect(out.json).toEqual({ quitada: false, motivo: 'cambio' })
+  // La caja (sesión y secreto) viaja al servicio, que la revisa DENTRO de la transacción de quitar (Codex código r3 #5); y la
+  // bitácora nombra a quien tiene la sesión (menor de la revisión, #6).
   expect(mockQuitar).toHaveBeenCalledWith({
     venueId: VENUE,
     staffVenueId: ANA,
     revision: 'crevision0000000000000000',
     quitadaPorStaffVenueId: GERENTE,
+    actorStaffId: 'cstcajera00000000000000000',
+    caja: { sesionId: 'csesion00000000000000000a', secreto: SECRETO },
     por: 'pos',
   })
 })
@@ -370,16 +384,16 @@ it('🔴 sin el encabezado X-Dactilar-Caja, o con otro secreto ⇒ HUELLA_APARAT
   expect(mockEmpezar).not.toHaveBeenCalled()
 })
 
-it('quitar y guardar desde la caja llevan el secreto al servicio: sin él, quitar no quita (HUELLA_APARATO)', async () => {
+it('quitar y guardar desde la caja llevan el secreto al servicio (que lo revisa dentro de su transacción); sin él, quitar lleva null', async () => {
   tokens.add('tok')
-  const out = await correr('/venues/:venueId/dactilar/:staffVenueId', 'delete', {
+  mockQuitar.mockResolvedValue({ quitada: true })
+  await correr('/venues/:venueId/dactilar/:staffVenueId', 'delete', {
     params: { staffVenueId: ANA },
     query: { revision: 'crevision0000000000000000' },
     token: 'tok',
     secreto: null,
   })
-  expect(out.error?.code).toBe('HUELLA_APARATO')
-  expect(mockQuitar).not.toHaveBeenCalled()
+  expect(mockQuitar).toHaveBeenCalledWith(expect.objectContaining({ caja: { sesionId: 'csesion00000000000000000a', secreto: null } }))
 
   mockGuardar.mockResolvedValue({ yaEstaba: false })
   const cuerpo = { llave: 'LLAVE', formato: 'sourceafis-3.18.1-cbor', plantillas: ['oQEC'], versionComparada: 0 }
