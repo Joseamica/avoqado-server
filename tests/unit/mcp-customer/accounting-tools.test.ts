@@ -612,6 +612,9 @@ describe('generate_journal_entries (write) — gated CFDI + accounting:manage', 
     expect(out.avisoCuentaInactiva).toContain('2 pedido(s) cancelado(s)')
     expect(out.avisoCuentaInactiva).toContain('205.06 Propinas')
     expect(out.avisoCuentaInactiva).toContain('vuelve a generar')
+    // El panel no tiene botón para reactivar una cuenta: el aviso no manda a buscarlo.
+    expect(out.avisoCuentaInactiva).toContain('Pide a soporte de Avoqado que la reactive')
+    expect(out.avisoCuentaInactiva).not.toMatch(/catálogo/i)
 
     mockGenerate.mockResolvedValue({ ...base, ...contadores, posted: 1 })
     const limpio = parse(await call('generate_journal_entries', { venueId: 'v1', period: '2026-11' }))

@@ -706,7 +706,7 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
               avisoCuentaInactiva:
                 `${r.espejosPendientesPorCuentaInactiva.pendientes} pedido(s) cancelado(s) siguen sin anular en el libro: su póliza usa una cuenta ` +
                 `que está inactiva (${r.espejosPendientesPorCuentaInactiva.cuentas.join(', ')}) y la anulación usa las mismas cuentas. ` +
-                'Reactívala en el catálogo de cuentas y vuelve a generar: la anulación se escribe sola.',
+                'Pide a soporte de Avoqado que la reactive y vuelve a generar: la anulación se escribe sola.',
             }
           : {}),
         // Costo de ventas del periodo (inventario consumido → cuenta de costo de ventas), si hubo consumo.
