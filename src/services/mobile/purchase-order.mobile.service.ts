@@ -414,7 +414,7 @@ export async function receiveStock(poId: string, venueId: string, items: Receive
   // cada intento y sale en su retorno: se escribe sólo la del intento que se confirmó entero (Codex D14 r6).
   // Con número de envío sólo cuentan los renglones con id y cantidad > 0 (los demás se saltan, como hoy), y un renglón repetido se
   // rechaza: su meta no se puede comparar con lo recibido bajo el candado (Codex código r1 #2 y #4).
-  const enviados = llave ? items.filter(i => i.itemId && i.receivedQuantity > 0).map(i => i.itemId) : []
+  const enviados = llave ? items.filter(i => typeof i.itemId === 'string' && i.itemId && i.receivedQuantity > 0).map(i => i.itemId) : []
   if (new Set(enviados).size !== enviados.length) {
     throw new BadRequestError('Un renglón viene repetido en la recepción. Vuelve a abrir la orden.')
   }
@@ -448,7 +448,6 @@ export async function receiveStock(poId: string, venueId: string, items: Receive
           throw new ConflictError('La orden cambió. Vuelve a abrirla.', 'RECEIVE_ORDER_CHANGED')
         }
       }
-      let subio = false
       for (const receiveItem of items) {
         const poItem = po.items.find(i => i.id === receiveItem.itemId)
         if (!poItem) continue
@@ -462,9 +461,7 @@ export async function receiveStock(poId: string, venueId: string, items: Receive
           )
         }
         if (llave) {
-          // A 3 decimales, como la columna: lo que Postgres redondea a lo mismo no subió (Codex código r1 #1).
-          if (Math.round(targetQty * 1000) <= Math.round(bajoCandado.get(poItem.id)! * 1000)) continue
-          subio = true
+          if (targetQty <= bajoCandado.get(poItem.id)!) continue
         }
 
         await applyItemReceiveStatusInTx(
@@ -511,7 +508,18 @@ export async function receiveStock(poId: string, venueId: string, items: Receive
         }
       }
       // La constancia sólo si algún renglón subió (r7 #1, r8 #4): si nada se movió, su reintento se porta como hoy.
-      if (llave && subio) await anotarRecepcionEnTx(tx, venueId, poId, llave, firma)
+      // «Subió» lo dice la base, no un cálculo aparte (Codex código r1 #1, r2 #1 y #2: el núcleo redondea a 3 decimales y
+      // convierte unidades): se relee lo recibido de los renglones enviados y se compara con lo leído bajo el candado.
+      if (llave) {
+        const despues = await tx.purchaseOrderItem.findMany({
+          where: { purchaseOrderId: poId, id: { in: enviados } },
+          select: { id: true, quantityReceived: true },
+          take: enviados.length,
+        })
+        if (despues.some(f => Number(f.quantityReceived) > (bajoCandado.get(f.id) ?? Infinity))) {
+          await anotarRecepcionEnTx(tx, venueId, poId, llave, firma)
+        }
+      }
       return { asientos, yaRegistrada: false }
     },
     { etiqueta: 'receiveStock' },

@@ -247,6 +247,24 @@ describe('recepción de la tablet con número de envío (hz:a66e7173:D1, 2a)', (
     expect(await recibido(o.renglon)).toBe('2')
   })
 
+  it('🔴 «subió» lo decide la base: lo que el núcleo redondea a lo mismo no gasta el número (Codex código r2 #1)', async () => {
+    const o = await orden('borde-redondeo')
+    await receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 0.623 }], 'staff-1')
+    await receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 0.0005 }], 'staff-1', 'envio-1')
+
+    expect(await recibido(o.renglon)).toBe('0.623')
+    expect(await constancias(o.orgId)).toBe(0)
+  })
+
+  it('🔴 una fracción que el núcleo sí registra entra como hoy y deja constancia (Codex código r2 #2)', async () => {
+    const o = await orden('fraccion')
+    await receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 0.5 }], 'staff-1')
+    await receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 0.0005 }], 'staff-1', 'envio-1')
+
+    expect(await recibido(o.renglon)).toBe('0.501')
+    expect(await constancias(o.orgId)).toBe(1)
+  })
+
   it('🔴 con número, un renglón repetido en el mismo envío se rechaza sin tocar nada (Codex código r1 #2)', async () => {
     const o = await orden('repetido-en-envio')
     const error = await errorDe(
