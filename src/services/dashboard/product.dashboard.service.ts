@@ -530,7 +530,16 @@ export async function getProducts(
   // availableQuantity needs the recipe tree — only compute it when recipe was loaded. Light callers
   // (includeRecipe:false) don't use availableQuantity, so we skip the per-product availability work.
   const salida = includeRecipe ? products.map(product => ({ ...product, ...computeInventoryAvailability(product) })) : products
-  return salida.map(withVariantFields)
+  return salida.map(sinFilaDeReceta).map(withVariantFields)
+}
+
+/**
+ * hz:7dc9092c:D13: un producto que pasó a receta conserva su fila de cuando era por pieza (su historial). Esa fila no es su
+ * existencia ni su mínimo: el panel («Stock Bajo», la ficha, el CSV del menú) y la terminal la reciben como antes de conservarla,
+ * `null`. La existencia de una receta viaja en `availableQuantity`, que se calcula con el producto completo.
+ */
+function sinFilaDeReceta<T extends { inventoryMethod?: string | null; inventory?: unknown }>(product: T): T {
+  return product.inventoryMethod === 'RECIPE' ? { ...product, inventory: null } : product
 }
 
 /**
@@ -589,10 +598,12 @@ export async function getProduct(venueId: string, productId: string): Promise<an
   }
 
   // ✅ Calculate availableQuantity + ingredient shortage (Toast POS pattern)
-  return withVariantFields({
-    ...product,
-    ...computeInventoryAvailability(product), // availableQuantity + limitingIngredient + insufficientIngredients
-  })
+  return withVariantFields(
+    sinFilaDeReceta({
+      ...product,
+      ...computeInventoryAvailability(product), // availableQuantity + limitingIngredient + insufficientIngredients
+    }),
+  )
 }
 
 /**
@@ -1500,10 +1511,12 @@ export async function getProductByBarcode(venueId: string, barcode: string): Pro
   }
 
   // ✅ Calculate availableQuantity + ingredient shortage (Toast POS pattern)
-  return withVariantFields({
-    ...product,
-    ...computeInventoryAvailability(product), // availableQuantity + limitingIngredient + insufficientIngredients
-  })
+  return withVariantFields(
+    sinFilaDeReceta({
+      ...product,
+      ...computeInventoryAvailability(product), // availableQuantity + limitingIngredient + insufficientIngredients
+    }),
+  )
 }
 
 // ═══════════════════════════════════════════════════════════════
