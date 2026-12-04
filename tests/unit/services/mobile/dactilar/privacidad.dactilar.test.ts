@@ -88,7 +88,7 @@ const prohibidas = (): string[] => {
 /** Todo valor como texto: errores con su mensaje y datos, y los Buffers en texto, Base64 y hex. */
 function aTexto(valor: unknown): string {
   const reemplazo = (_k: string, v: any) => {
-    if (v instanceof Error) return { name: v.name, message: v.message, stack: v.stack, ...v }
+    if (v instanceof Error) return { ...v, name: v.name, message: v.message, stack: v.stack }
     if (v && typeof v === 'object' && v.type === 'Buffer' && Array.isArray(v.data)) {
       const b = Buffer.from(v.data)
       return `${b.toString('latin1')}|${b.toString('base64')}|${b.toString('hex')}`
