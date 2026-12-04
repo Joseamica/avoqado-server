@@ -10,7 +10,7 @@ import { findCardMerchant } from './card/merchant'
 import { FOLIO_DEVICE_WINDOW_MS } from './constants'
 import type { FloorPauseMinutes, OnlineOrderingConfig, OnlineOrderingSettingsPatch } from './types'
 import { emitStoreChanged } from './traySocket'
-import { estadoDeCajas } from './alLlegar/cajaSignal.service'
+import { estadoDeCajas, MENSAJE_NO_AL_LLEGAR_DEVICE } from './alLlegar/cajaSignal.service'
 
 export const DEFAULT_CONFIG: OnlineOrderingConfig = {
   enabled: false,
@@ -223,10 +223,7 @@ export async function updateSettings(
     // Pedir sin caja prendida (§3.9): sólo al PRENDER «al llegar» exige una caja capaz (app nueva con quien cobra y abre pedidos, en 7 días),
     // leída bajo el candado. Apagarlo o repetirlo nunca lo pide, y las cajas viejas nunca bloquean: sólo salen en el aviso de la vista.
     if (patch.prepareOnArrival === true && !current.prepareOnArrival && !(await estadoDeCajas(venueId, new Date(), tx)).hayCapaz) {
-      throw new ConflictError(
-        'Ninguna caja puede recibir los pedidos al llegar todavía: actualiza la terminal o el POS y ábrelo con alguien que cobre',
-        'NO_AL_LLEGAR_DEVICE',
-      )
+      throw new ConflictError(MENSAJE_NO_AL_LLEGAR_DEVICE, 'NO_AL_LLEGAR_DEVICE')
     }
 
     if (merged.enabled && !merged.acceptsPayAtPickup) {

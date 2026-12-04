@@ -34,6 +34,8 @@ export async function cancelarGuardado(p: {
   por: PuertaDeCancelar
   staffId: string | null
   now?: Date
+  /** MCP: su procedencia (`mcpProvenance`) va al final de los datos de la bitácora; así el MCP no deja otra entrada aparte. */
+  procedencia?: Record<string, string>
 }): Promise<CancelarGuardadoResultado> {
   const { venueId } = p
   const guardadoId =
@@ -62,7 +64,7 @@ export async function cancelarGuardado(p: {
           // La clienta nunca es una persona del negocio, aunque quien llama pase un staffId.
           staffId: p.por === 'CLIENTA' ? null : p.staffId,
           venueId,
-          data: { folio: g.folio, por: p.por },
+          data: { folio: g.folio, por: p.por, ...p.procedencia },
         },
       })
       return { outcome: status }

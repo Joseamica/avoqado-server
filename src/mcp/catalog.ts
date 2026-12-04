@@ -301,6 +301,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   online_ordering_pause: 'write',
   online_ordering_settings: 'read',
   online_orders_list: 'read',
+  online_saved_order_cancel: 'write',
   open_orders: 'read',
   package_component_sales: 'read',
   org_confirmed_sales_report: 'read',

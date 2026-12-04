@@ -125,6 +125,21 @@ describe('cancelarGuardado', () => {
     })
   })
 
+  it('MCP: la procedencia (source y la app) va al final de los datos de la bitácora del que gana; el que repite no escribe', async () => {
+    prismaMock.onlineOrderGuardado.findFirst.mockResolvedValue(guardado() as never)
+    const procedencia = { source: 'customer-mcp', mcpClientId: 'app1' }
+    expect(await cancelar({ por: 'MCP', procedencia })).toEqual({ outcome: 'CANCELADO' })
+    expect(prismaMock.activityLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ staffId: STAFF, data: { folio: FOLIO, por: 'MCP', source: 'customer-mcp', mcpClientId: 'app1' } }),
+    })
+
+    prismaMock.activityLog.create.mockClear()
+    prismaMock.onlineOrderGuardado.update.mockClear()
+    prismaMock.onlineOrderGuardado.findFirst.mockResolvedValue(guardado({ status: 'CANCELADO', cerradoAt: AHORA }) as never)
+    expect(await cancelar({ por: 'MCP', procedencia })).toEqual({ outcome: 'CANCELADO' })
+    sinEscribir()
+  })
+
   it('caja cancela y repetir devuelve CANCELADO sin escribir otra vez', async () => {
     prismaMock.onlineOrderGuardado.findFirst.mockResolvedValue(guardado({ status: 'CANCELADO', cerradoAt: AHORA }) as never)
     expect(await cancelar()).toEqual({ outcome: 'CANCELADO' })

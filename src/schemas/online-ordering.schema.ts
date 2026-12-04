@@ -95,6 +95,13 @@ export const inboxSchema = z.object({
       path: ['cursor'],
     }),
 })
+/** Pedir sin caja prendida (§3.6): la búsqueda de la sección de guardados (folio o nombre); vacía = no buscar. La usa también el MCP. */
+export const busquedaAlLlegar = z
+  .string({ invalid_type_error: 'La búsqueda debe ser texto' })
+  .trim()
+  .max(60, 'La búsqueda admite hasta 60 caracteres')
+  .optional()
+  .transform(v => v || undefined)
 /**
  * Tienda híbrida (T12): `section` elige qué lista sigue; el cursor es el `nextCursors` de ESA sección, así que no viaja solo.
  * Pedir sin caja prendida (§3.6): `alLlegar` y `q` (folio o nombre) son de la sección de pedidos guardados; un `q` vacío es no buscar.
@@ -105,12 +112,7 @@ export const toPaySchema = z.object({
     .object({
       section: z.enum(['toPay', 'toDeliver', 'alLlegar'], { errorMap: () => ({ message: 'Sección inválida' }) }).optional(),
       cursor: activeCursor.optional(),
-      q: z
-        .string({ invalid_type_error: 'La búsqueda debe ser texto' })
-        .trim()
-        .max(60, 'La búsqueda admite hasta 60 caracteres')
-        .optional()
-        .transform(v => v || undefined),
+      q: busquedaAlLlegar,
     })
     .refine(q => q.cursor === undefined || q.section !== undefined, {
       message: 'El cursor necesita la sección (section) a la que sigue',

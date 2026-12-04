@@ -4,6 +4,10 @@ import prisma from '@/utils/prismaClient'
 import { utcTs } from '@/utils/sqlDates'
 import { AL_LLEGAR_SENAL_VENTANA_MS } from '../constants'
 
+/** §3.9: el rechazo al PRENDER sin una caja capaz vista en 7 días (el panel, el MCP y el servicio dicen lo mismo). */
+export const MENSAJE_NO_AL_LLEGAR_DEVICE =
+  'Ninguna caja puede recibir los pedidos al llegar todavía: actualiza la terminal o el POS y ábrelo con alguien que cobre'
+
 /** Pedir sin caja prendida (§3.9): un aparato que todavía cobra folios con la app vieja (sólo para el aviso; nunca bloquea). */
 export type CajaVieja = {
   deviceKey: string
