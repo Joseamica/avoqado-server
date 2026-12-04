@@ -158,6 +158,25 @@ describe('pedir sin caja prendida · la lista de guardados en la caja y en el pa
     expect((await porPagar(POS_NUEVO, { q: '%' })).body.data.counts.alLlegarCoincidencias).toBe(0)
   })
 
+  it('Codex M9: un nombre con «_» y otro con «%» se encuentran tal cual, y los parecidos sin ellos no coinciden de más', async () => {
+    const guion = await m.guardado({ nombre: 'Ana_Lu Prueba' })
+    const parecido = await m.guardado({ nombre: 'AnaXLu Prueba' })
+    const porciento = await m.guardado({ nombre: 'Promo 50% Beto' })
+    const sinPorciento = await m.guardado({ nombre: 'Promo 50 pesos Beto' })
+
+    const r1 = await porPagar(POS_NUEVO, { q: 'a_l' })
+    expect(ids(r1)).toEqual([guion.id])
+    expect(r1.body.data.counts.alLlegarCoincidencias).toBe(1)
+
+    const r2 = await porPagar(POS_NUEVO, { q: '50%' })
+    expect(ids(r2)).toEqual([porciento.id])
+    expect(r2.body.data.counts.alLlegarCoincidencias).toBe(1)
+
+    // Sin comodines, los dos parecidos sí salen (la búsqueda normal no cambió).
+    expect(ids(await porPagar(POS_NUEVO, { q: 'lu prueba' })).sort()).toEqual([guion.id, parecido.id].sort())
+    expect(ids(await porPagar(POS_NUEVO, { q: 'promo 50' })).sort()).toEqual([porciento.id, sinPorciento.id].sort())
+  })
+
   it('sólo un cancelado en las últimas 2 h y cero vivos, tienda apagada: el mosaico se prende para la caja nueva y la vieja no cambia', async () => {
     await apagarTienda()
     const g = await m.guardado()
