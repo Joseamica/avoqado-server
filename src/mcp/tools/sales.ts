@@ -976,7 +976,16 @@ export function registerSalesTools(server: McpServer, scope: McpScope) {
           delete copy.zona
           return copy
         })
-        return text({ venueId, mode: 'detailed', window: range, timezone: tz, total, returned: rows.length, rows })
+        return text({
+          venueId,
+          mode: 'detailed',
+          window: range,
+          timezone: tz,
+          diaDeNegocio: DIA_DE_NEGOCIO_EN_LA_SALIDA,
+          total,
+          returned: rows.length,
+          rows,
+        })
       }
 
       const requested = (sections ?? 'totals,paymentMethods')
@@ -1015,6 +1024,7 @@ export function registerSalesTools(server: McpServer, scope: McpScope) {
         mode: 'summary',
         window: range,
         timezone: tz,
+        diaDeNegocio: DIA_DE_NEGOCIO_EN_LA_SALIDA,
         sections: requested,
         ...avisoPuenteQr(report.legacyUnavailable),
         rows,

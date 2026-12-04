@@ -39,7 +39,7 @@
 
 import prisma from '@/utils/prismaClient'
 import { getVenueDateRange, type RelativeDateRange } from '@/utils/datetime'
-import { HORA_DE_CORTE } from '@/utils/diaDeNegocio'
+import { HORA_DE_CORTE, finDelDiaDeNegocio, inicioDelDiaDeNegocio } from '@/utils/diaDeNegocio'
 import { sanitizeTimezone } from '@/utils/sanitizeTimezone'
 import { PaymentMethod, Prisma, ReservationStatus } from '@prisma/client'
 import { lineRevenueSql } from './lineRevenue'
@@ -68,6 +68,12 @@ export type DateRangeSpec =
   | {
       from: Date
       to: Date
+      /**
+       * Los días que pidió la persona («del 4 al 5 de diciembre», `date-range-parser.ts`), hz:117e7d39:D6. Con ellos `getDateRange`
+       * ignora `from`/`to` y los lee en la zona del negocio: días de negocio (4:00 a. m.) en las lecturas de ventas y dinero, días de
+       * calendario en las demás. Sin ellos, `from`/`to` son instantes exactos y se usan tal cual.
+       */
+      dias?: { desde: string; hasta: string }
     }
 
 /**
@@ -783,7 +789,8 @@ export class SharedQueryService {
    * Helper: Normalize date range specification to actual dates
    *
    * `horaDeCorte` (hz:117e7d39:D6): las lecturas de VENTAS y dinero pasan `HORA_DE_CORTE` y su «hoy»/«ayer» es el día de negocio (4:00 a. m.
-   * a 3:59:59.999 a. m.); reservas, reseñas y clientes no la pasan y siguen en el día de calendario.
+   * a 3:59:59.999 a. m.); reservas, reseñas y clientes no la pasan y siguen en el día de calendario. Lo mismo un rango de días pedido con
+   * palabras (`dias`): siempre en la zona del negocio, y con la hora sólo en ventas y dinero.
    */
   private static getDateRange(
     period: DateRangeSpec,
@@ -794,6 +801,14 @@ export class SharedQueryService {
       // RelativeDateRange (e.g., 'today', 'last7days')
       const { from, to } = getVenueDateRange(period, timezone, horaDeCorte)
       return { from, to, periodName: period }
+    } else if (period.dias) {
+      // Días pedidos («del 4 al 5 de diciembre»): en la zona del negocio, nunca la de CDMX fija; sin hora, de medianoche a medianoche.
+      const hora = horaDeCorte ?? 0
+      return {
+        from: inicioDelDiaDeNegocio(period.dias.desde, timezone, hora),
+        to: finDelDiaDeNegocio(period.dias.hasta, timezone, hora),
+        periodName: 'custom',
+      }
     } else {
       // Custom date range object
       return { from: period.from, to: period.to, periodName: 'custom' }

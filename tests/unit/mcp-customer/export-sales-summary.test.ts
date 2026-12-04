@@ -193,14 +193,17 @@ describe('export_sales_summary — día de negocio (hz:117e7d39:D6)', () => {
       diaDeNegocio: true,
     })
     expect(out.window).toEqual({ startDate: '2026-12-05T10:00:00.000Z', endDate: '2026-12-06T09:59:59.999Z' })
+    // La descripción certificada no cambia: la salida dice el corte.
+    expect(out.diaDeNegocio).toBe('De 4:00 a. m. a 4:00 a. m. del día siguiente')
   })
 
   it('el detallado del 5 incluye el cobro de la 1:30 a. m. del 6', async () => {
     mockPlanGate.mockResolvedValue(null)
     mockCount.mockResolvedValue(0)
     mockFetch.mockResolvedValue([])
-    await call('export_sales_summary', { venueId: 'v1', mode: 'detailed', fromDate: '2026-12-05', toDate: '2026-12-05' })
+    const out = parse(await call('export_sales_summary', { venueId: 'v1', mode: 'detailed', fromDate: '2026-12-05', toDate: '2026-12-05' }))
     expect(mockCount.mock.calls[0][1]).toMatchObject({ startDate: '2026-12-05T10:00:00.000Z', endDate: '2026-12-06T09:59:59.999Z' })
+    expect(out.diaDeNegocio).toBe('De 4:00 a. m. a 4:00 a. m. del día siguiente')
   })
 
   it('sin fechas, a la 1:30 a. m. del 6: de hace 7 días de negocio a hoy de negocio (el 5)', async () => {

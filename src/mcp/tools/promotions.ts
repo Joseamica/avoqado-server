@@ -10,7 +10,7 @@ import { auditMcpWrite } from '../audit'
 import { listPromotionsForPos } from '@/services/promotions/promotionCatalog.service'
 import { validatePromotionForPublish } from '@/services/promotions/validatePromotion'
 import { getPromotionSales, type PromotionReportType } from '@/services/dashboard/promotion-sales.dashboard.service'
-import { finDelDiaDeNegocio, hoyDeNegocio, inicioDelDiaDeNegocio } from '@/utils/diaDeNegocio'
+import { DIA_DE_NEGOCIO_EN_LA_SALIDA, finDelDiaDeNegocio, hoyDeNegocio, inicioDelDiaDeNegocio } from '@/utils/diaDeNegocio'
 import { addCivilDays } from '@/utils/venueDateKeys'
 
 /**
@@ -107,6 +107,8 @@ export function registerPromotionTools(server: McpServer, scope: McpScope) {
 
       return text({
         timezone: tz,
+        // `soldToday` cuenta el día de negocio; la descripción certificada no cambia, la salida lo dice (hz:117e7d39:D6).
+        diaDeNegocio: DIA_DE_NEGOCIO_EN_LA_SALIDA,
         activeNow: active.map(p => ({
           id: p.id,
           name: p.name,

@@ -101,7 +101,7 @@ describe('read', () => {
     expect(panel.mock.calls[0][1]).toMatchObject({ startDate: '2026-12-05T10:00:00.000Z', endDate: '2026-12-06T09:59:59.999Z' })
     // Y lo que dice es el día de negocio: «sáb 5-dic», no el domingo.
     const rendered = salesToday.render(madrugada, {}, summary())
-    expect(rendered.text.split('\n')[0]).toBe('Ventas de hoy, sáb 5-dic, en Flautas Coyoacán (corte 01:30):')
+    expect(rendered.text.split('\n')[0]).toBe(`Ventas de hoy, sáb 5-dic, en ${scope.venueName} (corte 01:30):`)
     expect(checkRendered(rendered, scope.timezone)).toBe(true)
   })
 

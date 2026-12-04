@@ -98,5 +98,6 @@ describe('promotion_status', () => {
       ),
     )
     expect(out.activeNow).toEqual([{ id: 'promo-1', name: 'Combo', price: 150, soldToday: 3 }])
+    expect(out.diaDeNegocio).toBe('De 4:00 a. m. a 4:00 a. m. del día siguiente') // la descripción certificada no cambia
   })
 })
