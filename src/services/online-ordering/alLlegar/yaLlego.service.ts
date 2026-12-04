@@ -229,7 +229,7 @@ async function cambioDeTotal(
   o: { elegidos: BeneficioElegido[]; conFicha: boolean },
 ): Promise<YaLlegoResultado> {
   let conFicha = o.conFicha
-  let quitar = conFicha ? quitados : [...quitados, ...o.elegidos]
+  let quitar = conFicha ? quitados : [...new Set([...quitados, ...o.elegidos])]
   for (;;) {
     try {
       return await withDeadlockRetry(
@@ -261,7 +261,7 @@ async function cambioDeTotal(
       if (error instanceof PruebaRevertida) return error.desenlace
       if (error instanceof FichaInactiva) {
         conFicha = false
-        quitar = [...quitar, ...o.elegidos]
+        quitar = [...new Set([...quitar, ...o.elegidos])]
         continue
       }
       const falto = beneficioQueFalto(error)

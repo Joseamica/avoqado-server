@@ -3,7 +3,10 @@
  * Pedir sin caja prendida (F12, pedazos 4b, 4c1 y 4c2): «Ya llegó». La caja convierte el pedido guardado en el folio normal de pagar en
  * caja de «Nadie». Aquí: lo que `yaLlego` le pasa a la creación de la cuenta, los desenlaces, la prueba revertida de `CAMBIO_DE_TOTAL`
  * y lo de después del commit; 4c2: la ficha de la clienta, revisada con candado después del canje (`FICHA_INACTIVA`). Los candados reales, las carreras y el dinero en la base viven en
- * `tests/integration/online-ordering/alLlegar.yaLlego.integration.test.ts`.
+ * `tests/integration/online-ordering/`: `alLlegar.yaLlego.integration.test.ts` (la conversión), `alLlegar.yaLlego.cruces` (candados y
+ * transacciones), `alLlegar.yaLlego.caja` (rutas, excepciones de la caja por HTTP, cocina y reportes), `alLlegar.yaLlego.tienda` (de la
+ * cotización de la tienda a la conversión, 60 folios y los lanzadores reales del plan) y `alLlegar.yaLlego.ficha` (FICHA_INACTIVA), todos
+ * sobre el negocio de `alLlegar.mundo.ts`.
  */
 import { Prisma } from '@prisma/client'
 import { prismaMock } from '@tests/__helpers__/setup'
