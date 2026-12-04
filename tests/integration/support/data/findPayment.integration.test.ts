@@ -146,19 +146,47 @@ it('«¿Entraron a caja 850 pesos hoy?»: the number with «pesos» after «caja
   expect(lines.slice(1)).toEqual([expect.stringMatching(/^\d{2}:\d{2} · \$850\.00 · Efectivo · Completado$/)])
 })
 
-// S2 (hz:117e7d39:D6): «ayer» es el día de NEGOCIO del 11 (de sus 4:00 a las 3:59 del 12): «a las 2» es la madrugada del 12, no la del 11
-it('two windows of an hour said without am/pm: «ayer entre 13:30 y 14:30 o entre 01:30 y 02:30», newest first', async () => {
-  await seedPayment(f.northId, at('01:52', 12), { amount: 935 })
-  await seedPayment(f.northId, at('14:05', 11), { amount: 900, tip: 35, cardBrand: 'MASTERCARD' })
-  await seedPayment(f.northId, at('08:00', 11), { amount: 935 }) // fuera de las dos ventanas
-  await seedPayment(f.northId, at('01:52', 11), { amount: 935 }) // la madrugada del 11 es del día de negocio del 10
-  expect(await answerAt({ day: 'yesterday', time: 'a las 2' }, '¿Entró un cobro de 935 ayer a las 2?')).toBe(
-    [
-      `Cobros de exactamente $935.00 ayer entre 13:30 y 14:30 o entre 01:30 y 02:30 en ${scopeFor(f.northId).venueName} (corte 14:32): 2`,
-      '01:52 · $935.00 · Efectivo · Completado',
-      '14:05 · $900.00 + propina $35.00 · Mastercard · Completado',
-    ].join('\n'),
-  )
+// S2 (hz:117e7d39:D6): «ayer a las 2» busca las DOS madrugadas (la del 11, de calendario, y la del 12, que cierra el día de negocio del 11)
+// y la tarde del 11; «hoy a las 2 de la madrugada», la del 12. Un cobro en cada lectura, preguntado a las 10:00 y a la 01:30 del 12.
+describe('the two readings of «a las 2» (S2)', () => {
+  const venue = () => scopeFor(f.northId).venueName
+  const A_LAS = (hhmm: string) => at(hhmm, 12)
+  beforeEach(async () => {
+    await seedPayment(f.northId, at('01:52', 11), { amount: 935 }) // la madrugada del 11 (calendario)
+    await seedPayment(f.northId, at('01:52', 12), { amount: 935 }) // la madrugada del 12 (cola del día de negocio del 11)
+    await seedPayment(f.northId, at('14:05', 11), { amount: 900, tip: 35, cardBrand: 'MASTERCARD' })
+    await seedPayment(f.northId, at('08:00', 11), { amount: 935 }) // fuera de las ventanas
+  })
+
+  it('«ayer a las 2» at 10:00: the three readings, each with its date, and the three payments, newest first', async () =>
+    expect(await answerAt({ day: 'yesterday', time: 'a las 2' }, '¿Entró un cobro de 935 ayer a las 2?', f.northId, A_LAS('10:00'))).toBe(
+      [
+        `Cobros de exactamente $935.00 ayer el mié 11-nov entre 01:30 y 02:30 o el mié 11-nov entre 13:30 y 14:30 o el jue 12-nov entre 01:30 y 02:30 en ${venue()} (corte 10:00): 3`,
+        '01:52 del jue 12-nov · $935.00 · Efectivo · Completado',
+        '14:05 del mié 11-nov · $900.00 + propina $35.00 · Mastercard · Completado',
+        '01:52 del mié 11-nov · $935.00 · Efectivo · Completado',
+      ].join('\n'),
+    ))
+
+  it('«ayer a las 2» at 01:30: both readings of the night are the same (the 11th), plus the afternoon of the 11th', async () =>
+    expect(await answerAt({ day: 'yesterday', time: 'a las 2' }, '¿Entró un cobro de 935 ayer a las 2?', f.northId, A_LAS('01:30'))).toBe(
+      [
+        `Cobros de exactamente $935.00 ayer entre 01:30 y 02:30 o entre 13:30 y 14:30 en ${venue()} (corte 01:30): 2`,
+        '14:05 · $900.00 + propina $35.00 · Mastercard · Completado',
+        '01:52 · $935.00 · Efectivo · Completado',
+      ].join('\n'),
+    ))
+
+  it('«hoy a las 2 de la madrugada» at 10:00 finds the one of the 12th; at 01:30 no reading has started yet', async () => {
+    const mensaje = '¿Entró un cobro de 935 hoy a las 2 de la madrugada?'
+    expect(await answerAt({ time: 'a las 2 de la madrugada' }, mensaje, f.northId, A_LAS('10:00'))).toBe(
+      [
+        `Cobros de exactamente $935.00 hoy entre 01:30 y 02:30 en ${venue()} (corte 10:00): 1`,
+        '01:52 · $935.00 · Efectivo · Completado',
+      ].join('\n'),
+    )
+    await expect(answerAt({ time: 'a las 2 de la madrugada' }, mensaje, f.northId, A_LAS('01:30'))).rejects.toThrow('PARAM_TIME')
+  })
 })
 
 it('PENDING payments and other venues never appear; a FAILED one says «Fallido» (T-B41)', async () => {

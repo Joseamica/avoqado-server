@@ -104,18 +104,18 @@ it.each([
 const TZ = 'America/Mexico_City',
   at = (hhmm: string) => ({ timezone: TZ, now: new Date(`2026-11-12T${hhmm}:00-06:00`) })
 const shown = (w: TimeWindow[] | null, tz = TZ) => w?.map(x => `${fmtTime(x.from, tz)}-${fmtTime(x.to, tz)}`)
-// «ayer» a las 13:00 del jueves 12: una hora de 0 a 3 es la madrugada del 12, la cola del miércoles de NEGOCIO (S2, hz:117e7d39:D6), y
-// va después de la de la tarde del 11: las ventanas salen en orden de tiempo.
+// «ayer» a las 13:00 del jueves 12: una hora de 0 a 3 tiene dos lecturas, la madrugada del 11 (calendario) y la del 12 (la cola del
+// miércoles de NEGOCIO; S2, hz:117e7d39:D6). Las ventanas salen en orden de tiempo.
 it.each([
   ['14:30', 'ayer a las 14:30', ['14:00-15:00']],
-  ['a las 2', 'ayer a las 2', ['13:30-14:30', '01:30-02:30']],
+  ['a las 2', 'ayer a las 2', ['01:30-02:30', '13:30-14:30', '01:30-02:30']],
   ['a las 2 de la tarde', 'ayer a las 2 de la tarde', ['13:30-14:30']],
   ['2 pm', 'como a las 2 pm', ['13:30-14:30']],
   ['a las 9 de la noche', 'a las 9 de la noche', ['20:30-21:30']],
-  ['a las 12', 'a las 12', ['11:30-12:30', '23:30-00:30']],
-  ['a las 2.30', 'a las 2.30', ['14:00-15:00', '02:00-03:00']], // minutos con punto, igual que «2:30»
-  ['2:30', 'ayer 2:30', ['14:00-15:00', '02:00-03:00']],
-  ['a la 1 de la noche', 'a la 1 de la noche', ['00:30-01:30']], // de 1 a 5, «de la noche» es de madrugada (m1)
+  ['a las 12', 'a las 12', ['00:00-00:30', '11:30-12:30', '23:30-00:30']],
+  ['a las 2.30', 'a las 2.30', ['02:00-03:00', '14:00-15:00', '02:00-03:00']], // minutos con punto, igual que «2:30»
+  ['2:30', 'ayer 2:30', ['02:00-03:00', '14:00-15:00', '02:00-03:00']],
+  ['a la 1 de la noche', 'a la 1 de la noche', ['00:30-01:30', '00:30-01:30']], // de 1 a 5, «de la noche» es de madrugada (m1)
   ['a las 8 de la noche', 'a las 8 de la noche', ['19:30-20:30']],
   ['12 del día', 'a las 12 del día', ['11:30-12:30']], // mediodía (m2)
   ['12 pm', 'a las 12 pm', ['11:30-12:30']],
@@ -125,47 +125,47 @@ it.each([
   ['14:30 hrs', 'a las 14:30hrs', ['14:00-15:00']],
   ['a las 5 de la noche', 'a las 5 de la noche', ['04:30-05:30']], // el borde de «de la noche»: 5 de madrugada, 6 de la tarde
   ['a las 6 de la noche', 'a las 6 de la noche', ['17:30-18:30']],
-  ['2:30', 'a las 2:30', ['14:00-15:00', '02:00-03:00']], // lo que ya funcionaba sigue igual (T-B32)
-  ['a las 2', 'a las 2 en punto', ['13:30-14:30', '01:30-02:30']],
-  ['a las 2', '¿entró algo a las 2?', ['13:30-14:30', '01:30-02:30']],
-  ['a las 2', 'a las 2, de 850', ['13:30-14:30', '01:30-02:30']],
+  ['2:30', 'a las 2:30', ['02:00-03:00', '14:00-15:00', '02:00-03:00']], // lo que ya funcionaba sigue igual (T-B32)
+  ['a las 2', 'a las 2 en punto', ['01:30-02:30', '13:30-14:30', '01:30-02:30']],
+  ['a las 2', '¿entró algo a las 2?', ['01:30-02:30', '13:30-14:30', '01:30-02:30']],
+  ['a las 2', 'a las 2, de 850', ['01:30-02:30', '13:30-14:30', '01:30-02:30']],
   // T-B32b: tras «y» o «con», una palabra de la lista fija no puede ser minutos ni otra hora
-  ['a las 2', 'cobré 850 a las 2 y no aparece', ['13:30-14:30', '01:30-02:30']],
-  ['a las 2', '¿entró a las 2 y no lo veo?', ['13:30-14:30', '01:30-02:30']],
-  ['a las 2', 'a las 2 y todavía no entra', ['13:30-14:30', '01:30-02:30']],
-  ['a las 2', '¿entró un cobro a las 2 con tarjeta?', ['13:30-14:30', '01:30-02:30']],
-  ['a las 2', 'a las 2 con Visa', ['13:30-14:30', '01:30-02:30']],
-  ['a las 2', 'a las 2 con la terminal', ['13:30-14:30', '01:30-02:30']],
+  ['a las 2', 'cobré 850 a las 2 y no aparece', ['01:30-02:30', '13:30-14:30', '01:30-02:30']],
+  ['a las 2', '¿entró a las 2 y no lo veo?', ['01:30-02:30', '13:30-14:30', '01:30-02:30']],
+  ['a las 2', 'a las 2 y todavía no entra', ['01:30-02:30', '13:30-14:30', '01:30-02:30']],
+  ['a las 2', '¿entró un cobro a las 2 con tarjeta?', ['01:30-02:30', '13:30-14:30', '01:30-02:30']],
+  ['a las 2', 'a las 2 con Visa', ['01:30-02:30', '13:30-14:30', '01:30-02:30']],
+  ['a las 2', 'a las 2 con la terminal', ['01:30-02:30', '13:30-14:30', '01:30-02:30']],
   // T-B36: lo que queda fuera de la hora no puede cambiarla; los montos y lo que no es número pasan
-  ['a las 2', 'cobré 50 a las 2', ['13:30-14:30', '01:30-02:30']],
-  ['a las 2', 'un cobro de 85 a las 2', ['13:30-14:30', '01:30-02:30']],
-  ['a las 2', 'cobré 45 a las 2', ['13:30-14:30', '01:30-02:30']],
-  ['a las 2', 'a las 2 cobré 85', ['13:30-14:30', '01:30-02:30']],
-  ['a las 2', 'a las 2, de $45', ['13:30-14:30', '01:30-02:30']],
-  ['a las 2', 'cobré $20 a las 2', ['13:30-14:30', '01:30-02:30']],
-  ['a las 2', 'cobré 20 pesos a las 2', ['13:30-14:30', '01:30-02:30']],
-  ['a las 2', 'a las 2.', ['13:30-14:30', '01:30-02:30']],
-  ['a las 2', '¿entró a las 2?', ['13:30-14:30', '01:30-02:30']],
+  ['a las 2', 'cobré 50 a las 2', ['01:30-02:30', '13:30-14:30', '01:30-02:30']],
+  ['a las 2', 'un cobro de 85 a las 2', ['01:30-02:30', '13:30-14:30', '01:30-02:30']],
+  ['a las 2', 'cobré 45 a las 2', ['01:30-02:30', '13:30-14:30', '01:30-02:30']],
+  ['a las 2', 'a las 2 cobré 85', ['01:30-02:30', '13:30-14:30', '01:30-02:30']],
+  ['a las 2', 'a las 2, de $45', ['01:30-02:30', '13:30-14:30', '01:30-02:30']],
+  ['a las 2', 'cobré $20 a las 2', ['01:30-02:30', '13:30-14:30', '01:30-02:30']],
+  ['a las 2', 'cobré 20 pesos a las 2', ['01:30-02:30', '13:30-14:30', '01:30-02:30']],
+  ['a las 2', 'a las 2.', ['01:30-02:30', '13:30-14:30', '01:30-02:30']],
+  ['a las 2', '¿entró a las 2?', ['01:30-02:30', '13:30-14:30', '01:30-02:30']],
   ['a las 9 en la mañana', 'a las 9 en la mañana', ['08:30-09:30']], // «en/por la», «de esta» + mañana/tarde… = «de la …» (M1)
   ['a las 9 por la noche', 'a las 9 por la noche', ['20:30-21:30']],
   ['a las 9 de esta mañana', 'a las 9 de esta mañana', ['08:30-09:30']],
   // T-B36b: «H.MM» después de la hora niega; antes es un monto
-  ['a las 2', 'cobré 12.50 a las 2', ['13:30-14:30', '01:30-02:30']],
-  ['a las 2', 'a las 2 de $12.50', ['13:30-14:30', '01:30-02:30']],
-  ['a las 2', 'a las 2, de 12.50 pesos', ['13:30-14:30', '01:30-02:30']],
-  ['a las 2', 'a las 2 cobré 85.50', ['13:30-14:30', '01:30-02:30']], // 85 no es una hora
-  ['a las 2', 'a las 2 de 45 mxn', ['13:30-14:30', '01:30-02:30']], // marca de dinero «mxn»
-  ['a las 2', 'ayer en la tarde a las 2', ['13:30-14:30', '01:30-02:30']], // O1: sin marca en la hora de la IA no aplica
+  ['a las 2', 'cobré 12.50 a las 2', ['01:30-02:30', '13:30-14:30', '01:30-02:30']],
+  ['a las 2', 'a las 2 de $12.50', ['01:30-02:30', '13:30-14:30', '01:30-02:30']],
+  ['a las 2', 'a las 2, de 12.50 pesos', ['01:30-02:30', '13:30-14:30', '01:30-02:30']],
+  ['a las 2', 'a las 2 cobré 85.50', ['01:30-02:30', '13:30-14:30', '01:30-02:30']], // 85 no es una hora
+  ['a las 2', 'a las 2 de 45 mxn', ['01:30-02:30', '13:30-14:30', '01:30-02:30']], // marca de dinero «mxn»
+  ['a las 2', 'ayer en la tarde a las 2', ['01:30-02:30', '13:30-14:30', '01:30-02:30']], // O1: sin marca en la hora de la IA no aplica
   ['2 pm', '¿entró a las 2 pm?', ['13:30-14:30']],
-  ['a las 2', '¿entró el cobro de una clienta a las 2?', ['13:30-14:30', '01:30-02:30']], // O4: «una» sola no es «una hora»
+  ['a las 2', '¿entró el cobro de una clienta a las 2?', ['01:30-02:30', '13:30-14:30', '01:30-02:30']], // O4: «una» sola no es «una hora»
   // O3: la hora puede empezar al inicio, tras un espacio, «¿» o «(»
-  ['a las 2', '¿a las 2 entró algo?', ['13:30-14:30', '01:30-02:30']],
-  ['a las 2', 'el cobro (a las 2) no sale', ['13:30-14:30', '01:30-02:30']],
-  ['2:30', '¿2:30?', ['14:00-15:00', '02:00-03:00']],
+  ['a las 2', '¿a las 2 entró algo?', ['01:30-02:30', '13:30-14:30', '01:30-02:30']],
+  ['a las 2', 'el cobro (a las 2) no sale', ['01:30-02:30', '13:30-14:30', '01:30-02:30']],
+  ['2:30', '¿2:30?', ['02:00-03:00', '14:00-15:00', '02:00-03:00']],
   ['14:30', '14:30 con tarjeta', ['14:00-15:00']],
   // T-B36c: «del día de hoy/ayer» es una fecha, no la marca del mediodía
-  ['a las 2', '¿entró a las 2 del día de hoy?', ['13:30-14:30', '01:30-02:30']],
-  ['las 2', 'el cobro de las 2 del día de ayer', ['13:30-14:30', '01:30-02:30']],
+  ['a las 2', '¿entró a las 2 del día de hoy?', ['01:30-02:30', '13:30-14:30', '01:30-02:30']],
+  ['las 2', 'el cobro de las 2 del día de ayer', ['01:30-02:30', '13:30-14:30', '01:30-02:30']],
   ['a las 2 pm', '¿entró a las 2 pm del día de hoy?', ['13:30-14:30']],
   ['a las 12 del día', 'a las 12 del día', ['11:30-12:30']], // la hora de la IA no cambia: sigue siendo mediodía
 ])('yesterday, «%s» → %j', (time, message, windows) => expect(shown(timeWindows(time, message, 'yesterday', at('13:00')))).toEqual(windows))
@@ -300,7 +300,7 @@ it.each([
 )
 // T-B48 (Codex bloque 3 r1 y r2): `timeWindows` no excusa el monto. Un monto chico sin «$» junto a una hora niega, como en T-B36: la IA
 // puede haber tomado por monto la hora corregida. Con «$» contesta. `matchAmount` sí acepta el monto en todos (está en el mensaje).
-const BOTH = ['13:30-14:30', '01:30-02:30'] // «ayer»: la de las 2 es la madrugada de hoy, la cola del día de negocio de ayer
+const BOTH = ['01:30-02:30', '13:30-14:30', '01:30-02:30'] // «ayer»: las 2 del 11, las 14 del 11 y las 2 del 12 (cola del día de negocio)
 it.each([
   ['a las 2', 'cobro de 20 a las 2', '20'], // T-B48: costo aceptado, un monto chico sin «$» antes de la hora pide reformular
   ['a las 2', 'a las 2 un cobro de 20', '20'], // T-B48: costo aceptado, también después de la hora
@@ -440,9 +440,10 @@ describe('lastDaysStart', () => {
   })
 })
 
-// S2 (hz:117e7d39:D6, Codex código r1 #3 y revisión final): un solo «hoy» en el bot. Sin hora, la ventana es el día de NEGOCIO (de las
-// 4:00 a. m. a 1 ms antes de las 4:00 del día siguiente), como «Ventas de hoy». Con hora, de cada lectura (del día de calendario y del
-// de negocio) se busca la más reciente que ya empezó: «hoy a las 2 de la madrugada» preguntado a las 10:00 no se tira. Sábado 5-dic-2026.
+// S2 (hz:117e7d39:D6, Codex código r1 #3, revisión final y retoque): un solo «hoy» en el bot. Sin hora, la ventana es el día de NEGOCIO
+// (de las 4:00 a. m. a 1 ms antes de las 4:00 del día siguiente), como «Ventas de hoy». Con una hora de 0 a 3, las DOS lecturas: la
+// madrugada del día de calendario y la que cierra el día de negocio (una sola si coinciden); de 4 en adelante, la más reciente que ya
+// empezó. «hoy a las 2 de la madrugada» preguntado a las 10:00 no se tira. Sábado 5-dic-2026; un cobro en cada lectura.
 describe('S2 · el día de negocio en el bot', () => {
   const sab = (hhmm: string) => ({ timezone: TZ, now: new Date(`2026-12-05T${hhmm}:00-06:00`) })
   const iso = (w: TimeWindow[] | null) => w?.map(x => [x.from.toISOString(), x.to.toISOString()])
@@ -468,17 +469,36 @@ describe('S2 · el día de negocio en el bot', () => {
     expect(timeWindows('a las 2 de la madrugada', mensaje, 'today', sab('01:30'))).toBeNull()
   })
 
-  it('🔴 «anoche a las 2» como «ayer» a las 10:00: la madrugada de hoy (la del viernes de negocio) y el viernes a las 14:00', () =>
-    expect(iso(timeWindows('a las 2', '¿Entró un cobro de $450 anoche a las 2?', 'yesterday', sab('10:00')))).toEqual([
-      [local('04', '13:30'), local('04', '14:30')],
-      [local('05', '01:30'), local('05', '02:30')],
-    ]))
+  /** Los cobros de una lectura: los que caen en alguna ventana. */
+  const encontrados = (w: TimeWindow[] | null, cobros: string[]) =>
+    cobros.filter(c => (w ?? []).some(x => +new Date(c) >= +x.from && +new Date(c) <= +x.to))
+  // Un cobro en cada lectura de «las 2»: la madrugada del viernes, la del sábado (cola del viernes de negocio), y la tarde del viernes
+  const COBROS = [local('04', '01:52'), local('05', '01:52'), local('04', '14:05')]
 
-  it('«anoche a las 2» como «ayer» a la 01:30: la madrugada del viernes y el viernes a las 14:00', () =>
-    expect(iso(timeWindows('a las 2', '¿Entró un cobro de $450 anoche a las 2?', 'yesterday', sab('01:30')))).toEqual([
+  it('🔴 «ayer a las 2» a las 10:00: las dos madrugadas (la del viernes y la del sábado) y la tarde del viernes; encuentra los tres cobros', () => {
+    const w = timeWindows('a las 2', '¿Entró un cobro de $450 ayer a las 2?', 'yesterday', sab('10:00'))
+    expect(iso(w)).toEqual([
       [local('04', '01:30'), local('04', '02:30')],
       [local('04', '13:30'), local('04', '14:30')],
-    ]))
+      [local('05', '01:30'), local('05', '02:30')],
+    ])
+    expect(encontrados(w, COBROS)).toEqual(COBROS)
+  })
+
+  it('«ayer a las 2» a la 01:30: las dos lecturas de la madrugada son la misma (la del viernes), una sola ventana, y la tarde del viernes', () => {
+    const w = timeWindows('a las 2', '¿Entró un cobro de $450 ayer a las 2?', 'yesterday', sab('01:30'))
+    expect(iso(w)).toEqual([
+      [local('04', '01:30'), local('04', '02:30')],
+      [local('04', '13:30'), local('04', '14:30')],
+    ])
+    expect(encontrados(w, COBROS)).toEqual([local('04', '01:52'), local('04', '14:05')])
+  })
+
+  it('«hoy a las 2 de la madrugada»: a las 10:00 encuentra el del sábado; a la 01:30 no hay lectura que ya empezó', () => {
+    const mensaje = '¿Entró un cobro de $450 hoy a las 2 de la madrugada?'
+    expect(encontrados(timeWindows('a las 2 de la madrugada', mensaje, 'today', sab('10:00')), COBROS)).toEqual([local('05', '01:52')])
+    expect(timeWindows('a las 2 de la madrugada', mensaje, 'today', sab('01:30'))).toBeNull()
+  })
 
   it('«anoche a las 2» como «hoy»: a las 10:00, la madrugada de hoy; 🔴 a la 01:30, las 14:00 del viernes (hoy de negocio)', () => {
     const mensaje = '¿Entró un cobro de $450 anoche a las 2?'

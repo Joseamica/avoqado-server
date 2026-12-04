@@ -190,8 +190,8 @@ const LEFTOVER_WORD =
 /**
  * Sin hora: [dayBounds] (el día de negocio). Con hora: ±30 min; de 1 a 12 sin «de la mañana/tarde/noche» ni «am/pm», sus dos lecturas.
  * Cada lectura se busca en el día de calendario y en el de negocio de la pregunta (de 0 a 3 la del de negocio es la madrugada del día
- * siguiente) y queda la más reciente que ya empezó (S2): «hoy a las 2 de la madrugada» a las 10:00 es la de hoy, y «hoy a las 14» a la
- * 1:30 es la de ayer (el hoy de negocio). Cada ventana se recorta a esos dos días y a `now`; la que empieza en el futuro se descarta;
+ * siguiente). De 0 a 3 quedan las dos (una si coinciden): «ayer a las 2» a las 10:00 busca la madrugada de ayer y la de hoy, que cierra el
+ * día de negocio de ayer. De 4 en adelante, la más reciente que ya empezó: «hoy a las 14» a la 1:30 es la de ayer (el hoy de negocio). Cada ventana se recorta a esos dos días y a `now`; la que empieza en el futuro se descarta;
  * salen ordenadas de la más temprana a la más tardía. null = la hora no está en el mensaje, no es una hora, o no quedó ninguna ventana.
  */
 export function timeWindows(time: string | null, message: string, day: 'today' | 'yesterday', scope: Clock): TimeWindow[] | null {
@@ -232,12 +232,15 @@ export function timeWindows(time: string | null, message: string, day: 'today' |
   const windows = read.hours.flatMap(hour => {
     // La noche que se atrasa el reloj, la hora repetida sólo cubre su primera vez
     const instant = (key: string) => fromZonedTime(`${key}T${pad(hour)}:${pad(read.minutes)}:00.000`, scope.timezone).getTime()
-    // En el día de calendario y en el de negocio (de 0 a 3, la madrugada que le sigue): la más reciente que ya empezó
-    const latest = [instant(keys.calendar), instant(hour < HORA_DE_CORTE ? addCivilDays(keys.business, 1) : keys.business)]
+    // En el día de calendario y en el de negocio (de 0 a 3, la madrugada que le sigue), sin repetir la misma
+    const atCalendar = instant(keys.calendar)
+    const atBusiness = instant(hour < HORA_DE_CORTE ? addCivilDays(keys.business, 1) : keys.business)
+    const readingsOfHour = (atCalendar === atBusiness ? [atCalendar] : [atCalendar, atBusiness])
       .map(at => ({ at, from: Math.max(at - HALF_HOUR, from), to: Math.min(at + HALF_HOUR, to) }))
       .filter(w => w.from < w.to) // la que empieza después de `now` queda vacía
-      .sort((a, b) => b.at - a.at)[0]
-    return latest ? [{ from: new Date(latest.from), to: new Date(latest.to) }] : []
+      .sort((a, b) => b.at - a.at)
+    // De 0 a 3, las dos lecturas (la madrugada de ese día de calendario y la que cierra su día de negocio); de 4 en adelante, la más reciente
+    return (hour < HORA_DE_CORTE ? readingsOfHour : readingsOfHour.slice(0, 1)).map(w => ({ from: new Date(w.from), to: new Date(w.to) }))
   })
   return windows.length ? windows.sort((a, b) => a.from.getTime() - b.from.getTime()) : null
 }
