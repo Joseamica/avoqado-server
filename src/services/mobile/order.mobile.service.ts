@@ -2211,11 +2211,12 @@ export async function crearVentaDeMostradorEnTx(
   // Codex r1 #1 (D17): el dueño puede borrar el descuento entre la lectura de arriba y el alta de la fila; la referencia tumbaría la venta
   // ya cobrada (500). `FOR KEY SHARE` lo deja vivo hasta el commit (el borrado espera y luego deja la fila sin id, con su nombre); no
   // choca con la suma del contador (`FOR NO KEY UPDATE`). Si ya se borró, la fila queda como hoy: «Descuento de la cuenta» manual.
+  // Codex r2 #1: `SKIP LOCKED` — un borrado EN CURSO (que puede estar esperando a otra caja) no frena la venta: sin candado, sin id.
   const etiquetaQueCuenta =
     etiquetaPedida &&
     (
       await tx.$queryRaw<Array<{ id: string }>>`
-        SELECT id FROM "Discount" WHERE "venueId" = ${venueId} AND id = ANY(${[etiquetaPedida.discountId]}::text[]) FOR KEY SHARE`
+        SELECT id FROM "Discount" WHERE "venueId" = ${venueId} AND id = ANY(${[etiquetaPedida.discountId]}::text[]) FOR KEY SHARE SKIP LOCKED`
     )?.length
       ? etiquetaPedida
       : undefined
