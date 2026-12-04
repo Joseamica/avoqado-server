@@ -12,6 +12,7 @@ import {
   apagadosAlPuesto,
   concedeElAsistente,
   filtrarPorMarcaBlanca,
+  operaConTodosLosPermisos,
   type MarcaBlancaDelPuesto,
 } from '@/services/access/marcaBlanca'
 import { evaluatePermissionList, getEffectiveRolePermissions, permissionListGrants } from '@/lib/permissions'
@@ -225,6 +226,15 @@ describe('el asistente no se salta lo que la sucursal le apaga al puesto', () =>
       const lista = getEffectiveRolePermissions(role, null)
       for (const p of permisosConocidos()) expect(concedeElAsistente(lista, false, [], p)).toBe(evaluatePermissionList(lista, p))
     }
+  })
+
+  it('al OPERAR desde un aparato (cola sin red, caja de la TPV, cripto) *:* sigue entero; piezas sueltas, como hoy', async () => {
+    negocio({ role: StaffRole.ADMIN, config: VENTAS_SOLO_DUENO, fila: { permissions: ['*:*'] } })
+    expect(operaConTodosLosPermisos(await getUserAccess('staff1', 'v1'))).toBe(true)
+    negocio({ role: StaffRole.ADMIN, config: VENTAS_SOLO_DUENO, fila: { permissions: ['orders:*', 'payments:*'] } })
+    expect(operaConTodosLosPermisos(await getUserAccess('staff1', 'v1'))).toBe(false)
+    negocio({ role: StaffRole.ADMIN, config: null, fila: { permissions: ['*:*'] } })
+    expect(operaConTodosLosPermisos(await getUserAccess('staff1', 'v1'))).toBe(false) // ['*:*'] entero: hasPermission ya concede
   })
 
   it('las piezas nuevas del contexto de acciones no las puede poner el modelo', () => {

@@ -262,6 +262,16 @@ export function apagadosAlPuesto(role: StaffRole, marca: MarcaBlancaDelPuesto): 
 }
 
 /**
+ * Para OPERAR desde un aparato (cola sin red del POS, operaciones de caja de la TPV, cobro con cripto): con «Todos los permisos» la
+ * marca blanca no frena nada, como en línea, donde `checkPermission` no la mira. D5 recorta lo que se ve y se consulta (panel, MCP,
+ * asistente); sin esto, una ronda o un «Liberar» que en línea pasaban se rechazaban o se leían como de cocina al reconectar (Codex
+ * r3). Con piezas sueltas devuelve false y manda `hasPermission`, como hoy.
+ */
+export function operaConTodosLosPermisos(access: { apagadosPorMarcaBlanca?: string[] }): boolean {
+  return (access.apagadosPorMarcaBlanca?.length ?? 0) > 0
+}
+
+/**
  * Cómo autoriza el asistente sobre la lista de `getUserAccess`: lista exacta, tal cual; si no, vuelve a sumar dependencias
  * (`evaluatePermissionList`), como siempre, salvo lo que la sucursal le apaga al puesto (`apagados`, que `getUserAccess` sólo
  * llena con «Todos los permisos»): ahí el asistente contesta como el panel y el MCP (hz:1d10e3f9:D5). Con piezas sueltas `apagados`

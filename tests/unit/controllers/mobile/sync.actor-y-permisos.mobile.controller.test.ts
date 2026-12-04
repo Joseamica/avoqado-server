@@ -177,11 +177,22 @@ describe('replay de la cola: permisos VIGENTES de quien está autenticado', () =
   })
 })
 
+describe('replay de la cola: «Todos los permisos» con marca blanca (hz:1d10e3f9:D5)', () => {
+  it('la marca blanca le recortó *:* (panel, MCP, asistente) pero la cola lo reproduce como en línea → ACKED', async () => {
+    // `getUserAccess` abre *:* sin lo que la sucursal le apaga al puesto y lo avisa en `apagadosPorMarcaBlanca`.
+    ;(getUserAccess as jest.Mock).mockResolvedValue({ ...accesoCon(CAJERA_A, ['menu:read']), apagadosPorMarcaBlanca: ['orders:read'] })
+
+    const { body } = await replay(CAJERA_A, [cobroEnEfectivo('cash-todos', true)])
+
+    expect(body.data?.[0]).toMatchObject({ id: 'cash-todos', status: 'ACKED' })
+    expect(orderMobileService.payCashOrder).toHaveBeenCalled()
+  })
+})
+
 describe('replay de la cola: cajero desactivado mientras el aparato estaba sin red', () => {
   // getUserAccess lanza un Error plano (access.service.ts: «User … has no access to venue …») cuando la persona o su
   // fila de sucursal están inactivas. El controller lo atrapa como error de INFRAESTRUCTURA.
-  const desactivado = () =>
-    (getUserAccess as jest.Mock).mockRejectedValue(new Error(`User ${CAJERA_A} has no access to venue ${VENUE}`))
+  const desactivado = () => (getUserAccess as jest.Mock).mockRejectedValue(new Error(`User ${CAJERA_A} has no access to venue ${VENUE}`))
 
   // Arreglado el 14-oct (antes: 500 ⇒ Android lo trata como red caída y reintenta el lote ENTERO para siempre, con los
   // cobros de los demás cajeros atorados detrás). Ahora es un rechazo de negocio por intent: queda visible para el gerente.
@@ -199,7 +210,7 @@ describe('replay de la cola: cajero desactivado mientras el aparato estaba sin r
   })
 
   it('un error de INFRAESTRUCTURA al leer permisos sigue siendo 500 (transitorio: el aparato reintenta)', async () => {
-    ;(getUserAccess as jest.Mock).mockRejectedValue(new Error('Can\'t reach database server'))
+    ;(getUserAccess as jest.Mock).mockRejectedValue(new Error("Can't reach database server"))
 
     const { status } = await replay(CAJERA_A, [cobroEnEfectivo('cash-infra', true)])
 
@@ -253,6 +264,8 @@ describe('replay de la cola: otra persona inició sesión en el aparato antes de
       'order-mesa-4',
       expect.objectContaining({ staffId: CAJERO_B, idempotencyKey: 'cash-sin-actor' }),
     )
-    expect(prisma.posSyncIntent.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ staffId: CAJERO_B }) }))
+    expect(prisma.posSyncIntent.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ staffId: CAJERO_B }) }),
+    )
   })
 })
