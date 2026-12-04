@@ -120,10 +120,13 @@ function paredDeHoy(hoy: string, min: number): string {
  * plazo usa sus 30 min.
  * ponytail: supone cambios de horario de 1 h (los de México y EE. UU.); otra amplitud cae en null = 30 min.
  */
+/** ¿Esa hora de pared existe ese día? En el salto de primavera (02:00 → 03:00) las 02:30 no existen. */
+function existeLaHora(wall: string, timezone: string): boolean {
+  return formatInTimeZone(fromZonedTime(wall, timezone), timezone, "yyyy-MM-dd'T'HH:mm:ss") === wall
+}
+
 export function instanteDeHoraDePared(wall: string, timezone: string, now: Date): Date | null {
   const primera = fromZonedTime(wall, timezone)
-  // R2-7: una hora que no existe ese día (el reloj se adelanta) no tiene instante: null, nunca la hora de antes del salto.
-  if (formatInTimeZone(primera, timezone, "yyyy-MM-dd'T'HH:mm:ss") !== wall) return null
   if (primera > now) return primera
   const otraVez = new Date(primera.getTime() + 3_600_000)
   return otraVez > now && formatInTimeZone(otraVez, timezone, "yyyy-MM-dd'T'HH:mm:ss") === wall ? otraVez : null
@@ -191,8 +194,9 @@ export function ventanaAlLlegar(
     if (!cierre || cierre.getTime() - now.getTime() < minimoMs) continue
     // Codex C7 y R2-7: la apertura cuyo instante futuro es el MÁS TEMPRANO, no la primera por hora de pared: en la hora repetida una
     // apertura «ya pasada» vuelve a ocurrir, y puede hacerlo después de otra que el reloj pone más tarde.
+    // R2-7 y Codex r3: sólo se salta una APERTURA que no existe ese día (el reloj se adelanta); un cierre así sigue siendo cierre.
     const abrimos = ventanas
-      .map(([abre]) => instante(abre))
+      .map(([abre]) => (existeLaHora(paredDeHoy(hoy, abre), timezone) ? instante(abre) : null))
       .filter((d): d is Date => d !== null)
       .sort((a, b) => a.getTime() - b.getTime())[0]
     if (abrimos) return resultado(abrimos, cierre)

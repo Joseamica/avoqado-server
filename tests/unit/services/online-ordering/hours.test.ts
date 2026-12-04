@@ -425,7 +425,16 @@ describe('ventanaAlLlegar (pedir sin caja prendida: hasta cuándo vale y cuándo
       const r = v(ventanaAlLlegar(marzo, new Date('2026-03-08T09:00:00Z'), TIJ))
       expect(r?.abrimos).not.toBe('2026-03-08T09:30:00.000Z')
       expect(r).toEqual({ abrimos: '2026-03-09T16:00:00.000Z', valeHasta: '2026-03-10T01:00:00.000Z' })
-      expect(instanteDeHoraDePared('2026-03-08T02:30:00', TIJ, new Date('2026-03-08T09:00:00Z'))).toBeNull()
+    })
+
+    it('Codex r3 (primavera): un CIERRE a las 02:30 que no existe ese día no se vuelve «sin cierre» (la tarjeta y el guardado lo siguen teniendo)', () => {
+      // Domingo 8-mar-2026, horario 00:00–02:30; a la 01:19 PST (09:19Z) la tienda está abierta y su cierre existe como instante.
+      const marzo = week({ sunday: day(true, [['00:00', '02:30']]) })
+      const ahora = new Date('2026-03-08T09:19:00Z')
+      expect(closesAt(marzo, ahora, TIJ)).not.toBeNull()
+      expect(instanteDeHoraDePared('2026-03-08T02:30:00', TIJ, ahora)).not.toBeNull()
+      // y el guardado de esa noche vale para ese mismo domingo, no para el lunes
+      expect(ventanaAlLlegar({ ...h, sunday: day(true, [['00:00', '02:30']]) }, new Date('2026-03-08T08:10:00Z'), TIJ)?.abrimos).toBeNull()
     })
 
     it('en ningún minuto de la madrugada hay un valeHasta a menos de 60 min de ahora', () => {
