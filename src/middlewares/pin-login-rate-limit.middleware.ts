@@ -83,7 +83,8 @@ const almacenPorNegocio = new AlmacenPorVentana()
  * No hay promesa que pueda quedarse sin manejar (Codex r3 #3).
  *
  * Se devuelve cuando:
- *  - `tambienSiSalioBien` y la respuesta fue < 400 (el checador y el login de la TPV, desde na526456); o
+ *  - `tambienSiSalioBien` y la respuesta fue < 400 (el checador y el login de la TPV, desde na526456; la autorización de gerente
+ *    y «no se presentó tarjeta» con PIN, desde Codex código r1 #10 de la huella); o
  *  - el controlador marcó `res.locals.pinAcerto` (hz:45c542ef:D1, Codex plan-c-r3 #15): la huella de esa persona se rechazó, pero el PIN
  *    que llegó era el CORRECTO de ella. Un PIN ajeno o inventado no lo marca y gasta intento como hoy.
  */
@@ -284,6 +285,11 @@ export const pinMasterRateLimiter = [masterIpRateLimiter, masterVenueRateLimiter
  * sesión" a alguien que nunca intentó entrar. Aquí el mensaje dice lo que pasó.
  *
  * Los topes son los mismos; lo que cambia es que el presupuesto ya no se comparte.
+ *
+ * 🔴 Sólo gasta lo que FALLA (Codex código r1 #10, hz:45c542ef:D1): como el login por PIN desde na526456, la autorización que sale
+ * bien (< 400) se devuelve en su ventana (`devolverSiSalioBien`). Registrar a un equipo con la huella pide una autorización de
+ * gerente por persona, y contarlas dejaba a todo el local —también a las apps viejas— con «Demasiados intentos de autorización»
+ * a la undécima alta. Un PIN equivocado gasta igual que siempre: 10 por IP y 20 por negocio cada 15 min en producción.
  */
 const llaveOverridePorIp = (req: Request) => `pin-override:ip:${req.ip || req.socket.remoteAddress || 'unknown'}`
 const llaveOverridePorNegocio = (req: Request) => `pin-override:venue:${req.params.venueId || 'unknown'}`
@@ -339,15 +345,17 @@ const overrideVenueRateLimiter: RateLimitRequestHandler = rateLimit({
   },
 })
 
-/** Los dos limitadores SIN lo de la huella: los comparte `noInstrumentPinRateLimiter` (misma cubeta física, mismas instancias). */
+/** Los dos limitadores, sin la devolución: los comparte `noInstrumentPinRateLimiter` (misma cubeta física, mismas instancias). */
 const overrideLimiters = [overrideIpRateLimiter, overrideVenueRateLimiter]
 
-/** La autorización de gerente: sus dos topes, y la devolución del intento sólo cuando la huella del gerente se rechazó con SU PIN correcto. */
-export const pinOverrideRateLimiter: RequestHandler[] = [
-  ...overrideLimiters,
-  devolverSiElPinAcerto(almacenOverridePorIp, llaveOverridePorIp, 'topeOverridePorIp'),
-  devolverSiElPinAcerto(almacenOverridePorNegocio, llaveOverridePorNegocio, 'topeOverridePorNegocio'),
+/** Devuelve, en la cubeta del override, lo que salió bien (y el PIN correcto del gerente con su huella rechazada). */
+const devolucionesDelOverride = [
+  devolverSiSalioBien(almacenOverridePorIp, llaveOverridePorIp, 'topeOverridePorIp'),
+  devolverSiSalioBien(almacenOverridePorNegocio, llaveOverridePorNegocio, 'topeOverridePorNegocio'),
 ]
+
+/** La autorización de gerente: sus dos topes; lo que sale bien no gasta. */
+export const pinOverrideRateLimiter: RequestHandler[] = [...overrideLimiters, ...devolucionesDelOverride]
 
 /**
  * La declaración del cajero «no se presentó tarjeta» (plan 16-sep, Task 4) — LA MISMA cubeta que la autorización por PIN
@@ -364,10 +372,16 @@ export const pinOverrideRateLimiter: RequestHandler[] = [
  */
 const sinSupervisorPin = (req: Request) => typeof (req.body as { supervisorPin?: unknown } | undefined)?.supervisorPin !== 'string'
 
-/** La declaración sin PIN no toca la cubeta; con PIN comparte EXACTAMENTE la del override de gerente (mismas instancias ⇒ mismo Store). */
-export const noInstrumentPinRateLimiter: RequestHandler[] = overrideLimiters.map(
-  limiter => (req: Request, res: Response, next: NextFunction) => (sinSupervisorPin(req) ? next() : limiter(req, res, next)),
-)
+/**
+ * La declaración sin PIN no toca la cubeta; con PIN comparte EXACTAMENTE la del override de gerente (mismas instancias ⇒ mismo
+ * Store), y como ahí, lo que sale bien se devuelve (sin PIN el limitador no contó nada y la devolución no hace nada).
+ */
+export const noInstrumentPinRateLimiter: RequestHandler[] = [
+  ...overrideLimiters.map(
+    limiter => (req: Request, res: Response, next: NextFunction) => (sinSupervisorPin(req) ? next() : limiter(req, res, next)),
+  ),
+  ...devolucionesDelOverride,
+]
 
 /**
  * Cambiar de usuario por PIN — CUBETA PROPIA, contada por SESIÓN.

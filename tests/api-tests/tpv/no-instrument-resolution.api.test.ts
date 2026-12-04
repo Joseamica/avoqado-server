@@ -392,7 +392,8 @@ describe('POST /tpv/venues/:venueId/terminal-payment/attempts/:attemptId/no-inst
 
   // 🔴 VA AL FINAL: agota la cubeta por IP del proceso entero; cualquier prueba CON PIN que corriera después recibiría 429.
   it('con PIN la cubeta es LA MISMA que la del PIN de gerente: agotarla desde esta ruta deja en 429 a POST /mobile/venues/:venueId/permission-overrides desde la misma IP', async () => {
-    // DEV: 100 por minuto por IP (prod: 10 cada 15 min). Las de esta ruta con PIN cuentan; las respuestas del servicio dan igual.
+    // DEV: 100 por minuto por IP (prod: 10 cada 15 min). Las de esta ruta con un PIN EQUIVOCADO cuentan; las que salen bien se
+    // devuelven, como en la autorización de gerente (Codex código r1 de la huella, #10): por eso aquí el PIN no es de nadie.
     const agotadas: number[] = []
     let primer429: Response | null = null
     // Se pide HASTA el primer 429, no exactamente 100: la ventana es fija de 1 min, y si el minuto se
@@ -402,7 +403,7 @@ describe('POST /tpv/venues/:venueId/terminal-payment/attempts/:attemptId/no-inst
       const res = await api()
         .post(RUTA)
         .set('Authorization', `Bearer ${tokenDeTerminal('staff-cashier', 'CASHIER')}`)
-        .send(cuerpo({ supervisorPin: '1234' }))
+        .send(cuerpo({ supervisorPin: '9999' }))
       agotadas.push(res.status)
       if (res.status === 429) primer429 = res
     }
