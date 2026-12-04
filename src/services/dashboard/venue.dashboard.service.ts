@@ -42,6 +42,7 @@ import {
   VenueType,
 } from '@prisma/client'
 import AppError, { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
+import { isValidIANATimezone } from '../../utils/sanitizeTimezone'
 import { PAID_PLAN_TIER_CODES } from '../access/basePlan.service'
 import { elegirFilaDelPlan } from '../access/filaDelPlan'
 import { MARGEN_CHECKOUT_MS, finDePruebaDiferible } from '../billing/cobroDiferido'
@@ -272,6 +273,10 @@ export async function updateVenue(orgId: string, venueId: string, updateData: an
 
   // Exclude organizationId from updates (prevent accidental modification)
   const { organizationId: _, ...safeUpdateData } = updateData
+  // Una zona nueva que no es IANA («GMT-7») hace que el SERVIDOR y el POS corten el día distinto (hz:e9a05344:D2). La que ya
+  // tenía guardada pasa: altas viejas traen «GMT-6» y la pantalla de Ajustes la reenvía en cada guardado.
+  const zona = safeUpdateData.timezone
+  if (zona != null && zona !== existingVenue.timezone && !isValidIANATimezone(zona)) throw new BadRequestError('Zona horaria inválida')
   const resultingOperationalRole = safeUpdateData.operationalRole ?? existingVenue.operationalRole
   if (resultingOperationalRole === VenueOperationalRole.CEDIS) {
     safeUpdateData.type = VenueType.OTHER

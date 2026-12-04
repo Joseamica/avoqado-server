@@ -221,5 +221,35 @@ describe('Venue Dashboard Service', () => {
       expect(updateCall.data).not.toHaveProperty('address')
       expect(updateCall.data).not.toHaveProperty('city')
     })
+
+    // hz:e9a05344:D2 — una zona que no es IANA («GMT-7») hace que el SERVIDOR y el POS corten el día distinto.
+    describe('zona horaria', () => {
+      it.each(['GMT-7', 'GMT+0', 'Foo/Bar'])('rechaza la zona nueva «%s» y no guarda nada', async zona => {
+        mockPrismaVenueFindFirst.mockResolvedValue(mockExistingVenue)
+
+        await expect(updateVenue(orgId, venueId, { name: 'Otro', timezone: zona })).rejects.toThrow('Zona horaria inválida')
+        expect(mockPrismaVenueUpdate).not.toHaveBeenCalled()
+      })
+
+      it('una sucursal vieja con «GMT-6» guarda sus otros datos aunque la pantalla reenvíe esa misma zona', async () => {
+        mockPrismaVenueFindFirst.mockResolvedValue({ ...mockExistingVenue, timezone: 'GMT-6' })
+        mockPrismaVenueUpdate.mockResolvedValue({ ...mockExistingVenue, timezone: 'GMT-6', name: 'Otro' })
+
+        await updateVenue(orgId, venueId, { name: 'Otro', timezone: 'GMT-6' })
+
+        expect(mockPrismaVenueUpdate).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ name: 'Otro' }) }))
+      })
+
+      it('una sucursal vieja con «GMT-6» puede pasar a una zona IANA', async () => {
+        mockPrismaVenueFindFirst.mockResolvedValue({ ...mockExistingVenue, timezone: 'GMT-6' })
+        mockPrismaVenueUpdate.mockResolvedValue({ ...mockExistingVenue, timezone: 'America/Mexico_City' })
+
+        await updateVenue(orgId, venueId, { timezone: 'America/Mexico_City' })
+
+        expect(mockPrismaVenueUpdate).toHaveBeenCalledWith(
+          expect.objectContaining({ data: expect.objectContaining({ timezone: 'America/Mexico_City' }) }),
+        )
+      })
+    })
   })
 })
