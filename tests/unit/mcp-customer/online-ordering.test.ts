@@ -1124,6 +1124,12 @@ describe('A14: seguridad con los guardias REALES (scope de la conexión y permis
     nadaSeEscribio()
   })
 
+  it('T7#2: la VISTA PREVIA de cancelar un guardado también exige mcp:write (no da token ni lee con sólo lectura)', async () => {
+    registrar(conexion(['mcp:read']))
+    await expect(real.get('online_saved_order_cancel')!({ venueId: 'v1', guardadoId: 'g1' }, {})).rejects.toThrow(/solo lectura|mcp:write/)
+    nadaSeEscribio()
+  })
+
   it('la lectura sí pasa con mcp:read', async () => {
     registrar(conexion(['mcp:read']))
     expect(parse(await real.get('online_orders_list')!({ venueId: 'v1' }, {}))).toMatchObject({ ok: true })
@@ -1519,7 +1525,14 @@ describe('Pedir sin caja prendida («al llegar») por el MCP', () => {
     it('configure: prender sin caja capaz se dice ANTES de la vista previa (NO_AL_LLEGAR_DEVICE), sin escribir ni auditar', async () => {
       mockEstadoDeCajas.mockResolvedValue({ hayCapaz: false, viejas: [] })
       const r = parse(await call('online_ordering_configure', { venueId: 'v1', changes: { prepareOnArrival: true } }))
-      expect(r).toEqual({ ok: false, code: 'NO_AL_LLEGAR_DEVICE', error: MENSAJE_NO_AL_LLEGAR_DEVICE })
+      // T7#5: dice que no se aplicó NINGÚN cambio (tampoco los otros del mismo pedido ni la disponibilidad).
+      expect(r).toEqual({
+        ok: false,
+        code: 'NO_AL_LLEGAR_DEVICE',
+        sinCambios: true,
+        error: `${MENSAJE_NO_AL_LLEGAR_DEVICE}. No se aplicó ningún cambio.`,
+      })
+      expect(mockSetAvailability).not.toHaveBeenCalled()
       expect(mockUpdateSettings).not.toHaveBeenCalled()
       expect(mockAudit).not.toHaveBeenCalled()
     })
@@ -1539,7 +1552,13 @@ describe('Pedir sin caja prendida («al llegar») por el MCP', () => {
     it('configure: si al confirmar el servicio rechaza NO_AL_LLEGAR_DEVICE (la caja dejó de contar), texto claro y sin auditar', async () => {
       mockUpdateSettings.mockRejectedValue(new ConflictError(MENSAJE_NO_AL_LLEGAR_DEVICE, 'NO_AL_LLEGAR_DEVICE'))
       const r = parse(await call('online_ordering_configure', { venueId: 'v1', changes: { prepareOnArrival: true }, confirm: true }))
-      expect(r).toEqual({ ok: false, code: 'NO_AL_LLEGAR_DEVICE', error: MENSAJE_NO_AL_LLEGAR_DEVICE })
+      expect(r).toEqual({
+        ok: false,
+        code: 'NO_AL_LLEGAR_DEVICE',
+        sinCambios: true,
+        error: `${MENSAJE_NO_AL_LLEGAR_DEVICE}. No se aplicó ningún cambio.`,
+      })
+      expect(mockSetAvailability).not.toHaveBeenCalled()
       expect(mockAudit).not.toHaveBeenCalled()
     })
 
@@ -1571,6 +1590,14 @@ describe('Pedir sin caja prendida («al llegar») por el MCP', () => {
       request: { items: [{ productId: 'p1', quantity: 2 }], customer: { name: 'Ana L.' } },
       ...extra,
     })
+    beforeAll(() => {
+      process.env.ACCESS_TOKEN_SECRET = process.env.ACCESS_TOKEN_SECRET || 'test-secret'
+    })
+    /** Codex C3: la confirmación lleva el token de la vista previa de ESTE guardado. */
+    const confirmar = async (args: Record<string, unknown> = { venueId: 'v1', guardadoId: 'g1' }) => {
+      const { confirmationToken } = parse(await call('online_saved_order_cancel', args))
+      return call('online_saved_order_cancel', { ...args, confirm: true, confirmationToken })
+    }
     beforeEach(() => {
       prismaMock.onlineOrderGuardado.findFirst.mockResolvedValue(fila() as never)
       prismaMock.product.findMany.mockResolvedValue([{ id: 'p1', name: 'Flautas' }] as never)
@@ -1593,7 +1620,7 @@ describe('Pedir sin caja prendida («al llegar») por el MCP', () => {
 
     it('con confirm: cancela por la puerta MCP con la persona conectada y la procedencia (la bitácora la escribe sólo quien gana)', async () => {
       mockCancelarGuardado.mockResolvedValue({ outcome: 'CANCELADO' })
-      const r = parse(await call('online_saved_order_cancel', { venueId: 'v1', guardadoId: 'g1', confirm: true }))
+      const r = parse(await confirmar())
       expect(mockCancelarGuardado).toHaveBeenCalledWith({
         venueId: 'v1',
         guardadoId: 'g1',
@@ -1625,7 +1652,7 @@ describe('Pedir sin caja prendida («al llegar») por el MCP', () => {
 
     it('ya llegó: dice cómo quitar la cuenta de hoy (CANCELAR en online_order_respond)', async () => {
       mockCancelarGuardado.mockResolvedValue({ outcome: 'YA_LLEGO' })
-      const r = parse(await call('online_saved_order_cancel', { venueId: 'v1', guardadoId: 'g1', confirm: true }))
+      const r = parse(await confirmar())
       expect(r).toMatchObject({ ok: false, outcome: 'YA_LLEGO', error: expect.stringMatching(/online_order_respond/) })
     })
 
@@ -1636,7 +1663,7 @@ describe('Pedir sin caja prendida («al llegar») por el MCP', () => {
       'con confirm, el desenlace %s del servicio (cambió entre la vista previa y la confirmación) se dice tal cual',
       async (outcome, esperado) => {
         mockCancelarGuardado.mockResolvedValue({ outcome })
-        expect(parse(await call('online_saved_order_cancel', { venueId: 'v1', guardadoId: 'g1', confirm: true }))).toMatchObject(esperado)
+        expect(parse(await confirmar())).toMatchObject(esperado)
       },
     )
 
@@ -1647,10 +1674,50 @@ describe('Pedir sin caja prendida («al llegar») por el MCP', () => {
         error: 'Ese pedido guardado no existe en este negocio.',
       })
       mockCancelarGuardado.mockRejectedValue(new NotFoundError('Pedido guardado no encontrado', 'GUARDADO_NOT_FOUND'))
-      expect(parse(await call('online_saved_order_cancel', { venueId: 'v1', guardadoId: 'g9', confirm: true }))).toMatchObject({
+      // La vista previa de un guardado que no existe no da token: la confirmación con el token de uno que sí existía (borrado después).
+      prismaMock.onlineOrderGuardado.findFirst.mockResolvedValueOnce(fila({ id: 'g9' }) as never)
+      expect(parse(await confirmar({ venueId: 'v1', guardadoId: 'g9' }))).toMatchObject({
         ok: false,
         error: 'Ese pedido guardado no existe en este negocio.',
       })
+    })
+
+    it('C3: confirm sin token, con un token falso o con el de OTRO guardado no cancela: devuelve la vista previa con su token', async () => {
+      const { confirmationToken: deOtro } = parse(await call('online_saved_order_cancel', { venueId: 'v1', guardadoId: 'g2' }))
+      for (const confirmationToken of [undefined, 'falso', deOtro]) {
+        const r = parse(await call('online_saved_order_cancel', { venueId: 'v1', guardadoId: 'g1', confirm: true, confirmationToken }))
+        expect(r).toMatchObject({ ok: false, requiresConfirmation: true, preview: { estado: 'Guardado → Cancelado' } })
+        expect(typeof r.confirmationToken).toBe('string')
+      }
+      expect(mockCancelarGuardado).not.toHaveBeenCalled()
+    })
+
+    it('C3: el token de la vista previa de otro negocio tampoco sirve aquí', async () => {
+      const otro = parse(await call('online_saved_order_cancel', { venueId: 'v1', guardadoId: 'g1' }))
+      const { issueConfirmation } = jest.requireActual('@/mcp/confirmation')
+      const deOtroNegocio = issueConfirmation(scope, 'online_saved_order_cancel', { venueId: 'v2', guardadoId: 'g1' })
+      expect(deOtroNegocio).not.toBe(otro.confirmationToken)
+      const r = parse(
+        await call('online_saved_order_cancel', { venueId: 'v1', guardadoId: 'g1', confirm: true, confirmationToken: deOtroNegocio }),
+      )
+      expect(r).toMatchObject({ requiresConfirmation: true })
+      expect(mockCancelarGuardado).not.toHaveBeenCalled()
+    })
+
+    it('C3: repetir la confirmación con el mismo token es seguro (el servicio dice que ya estaba cancelado)', async () => {
+      const args = { venueId: 'v1', guardadoId: 'g1' }
+      const { confirmationToken } = parse(await call('online_saved_order_cancel', args))
+      // El servicio es la única escritura y es idempotente: la segunda vez encuentra el guardado ya cancelado y no escribe bitácora.
+      mockCancelarGuardado.mockResolvedValue({ outcome: 'CANCELADO' })
+      for (let i = 0; i < 2; i++) {
+        expect(parse(await call('online_saved_order_cancel', { ...args, confirm: true, confirmationToken }))).toMatchObject({
+          ok: true,
+          outcome: 'CANCELADO',
+        })
+      }
+      expect(mockCancelarGuardado).toHaveBeenCalledTimes(2)
+      expect(mockCancelarGuardado).toHaveBeenNthCalledWith(2, expect.objectContaining({ venueId: 'v1', guardadoId: 'g1' }))
+      expect(mockAudit).not.toHaveBeenCalled()
     })
 
     it('un venue fuera de scope se rechaza antes de leer', async () => {

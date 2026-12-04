@@ -102,6 +102,13 @@ const AJUSTES_RECHAZADOS = new Set([
   'NO_AL_LLEGAR_DEVICE',
 ])
 
+/** T7#5: «al llegar» sin caja capaz, en la vista previa y al confirmar: dice además que no se aplicó NINGÚN cambio del pedido. */
+const SIN_CAJA_PARA_AL_LLEGAR = {
+  ok: false,
+  code: 'NO_AL_LLEGAR_DEVICE',
+  sinCambios: true,
+  error: `${MENSAJE_NO_AL_LLEGAR_DEVICE}. No se aplicó ningún cambio.`,
+}
 /** Pedir sin caja prendida: el interruptor en la vista previa, como «Aceptar pago con tarjeta: no → sí». */
 const AL_LLEGAR_LABEL = 'Pedir con la caja apagada (se prepara cuando la clienta llega)'
 /** Pedir sin caja prendida: lo que se dice de un guardado que ya no se cancela (el mismo texto en la vista previa y al confirmar). */
@@ -422,20 +429,23 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
 
   server.tool(
     'online_saved_order_cancel',
-    'Cancela un pedido guardado de «pedir con la caja apagada» (los de online_orders_list con status=al_llegar) que la clienta todavía no recoge. La clienta lo ve cancelado en su página de seguimiento; no se le cobró nada (se paga en caja al llegar) y no se puede deshacer. Si ya llegó, ya es una cuenta por pagar y se cancela con online_order_respond. Sin confirm:true sólo muestra qué pasaría. Pide el permiso de cancelar cuentas sin cobro.',
+    'Cancela un pedido guardado de «pedir con la caja apagada» (los de online_orders_list con status=al_llegar) que la clienta todavía no recoge. La clienta lo ve cancelado en su página de seguimiento; no se le cobró nada (se paga en caja al llegar) y no se puede deshacer. Si ya llegó, ya es una cuenta por pagar y se cancela con online_order_respond. Dos pasos: sin confirm:true sólo muestra qué pasaría y un confirmationToken (vale 10 minutos); para cancelarlo, repite el mismo venueId y guardadoId con confirm:true y ese confirmationToken. Sin un token válido para ese mismo pedido no cancela y vuelve a dar la vista previa. Repetir la confirmación con el mismo token no hace nada de más. Pide el permiso de cancelar cuentas sin cobro.',
     {
       venueId: z.string().describe('Venue del pedido (debe estar en tu scope)'),
       // El MISMO Zod de la ruta de la caja y del panel.
       guardadoId: cancelarGuardadoSchema.shape.params.shape.guardadoId.describe('guardadoId de la lista (status=al_llegar)'),
-      confirm: z.boolean().optional().describe('true para cancelarlo de verdad'),
+      confirm: z.boolean().optional().describe('true para cancelarlo de verdad (con el confirmationToken de la vista previa)'),
+      confirmationToken: z.string().optional().describe('El confirmationToken que dio la vista previa'),
     },
-    async ({ venueId, guardadoId, confirm }) => {
+    async ({ venueId, guardadoId, confirm, confirmationToken }) => {
       guard.venueFilter(venueId)
       // El mismo permiso que la caja y el panel para cancelar un guardado.
       guard.requirePermission('orders:cancel-unpaid', venueId)
       requireWriteScopeAlways(scope, 'orders:cancel-unpaid', 'cancela un pedido guardado y la clienta lo ve cancelado')
 
-      if (!confirm) {
+      // Codex C3: la cancelación exige el token de ESTA vista previa (mismo negocio y mismo guardado); sin él, otra vista previa.
+      const datos = { venueId, guardadoId }
+      if (!confirm || !validConfirmation(confirmationToken, scope, 'online_saved_order_cancel', datos)) {
         const g = await prisma.onlineOrderGuardado.findFirst({ where: { id: guardadoId, venueId }, select: GUARDADO_EN_LISTA_SELECT })
         if (!g) return text({ ok: false, error: GUARDADO_NO_EXISTE })
         if (g.status === 'LLEGO') return text(DESENLACE_DEL_GUARDADO.YA_LLEGO)
@@ -455,7 +465,10 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
             efecto:
               'El pedido deja de esperar a la clienta: sale de la lista de la caja y ella lo ve cancelado en su página de seguimiento. No se le cobró nada (se paga en caja al llegar). No se puede deshacer.',
           },
-          mensaje: 'Vuelve a llamar con confirm:true para aplicarlo.',
+          confirmationToken: issueConfirmation(scope, 'online_saved_order_cancel', datos),
+          mensaje: confirm
+            ? `La vista previa venció (dura ${CONFIRMATION_TTL / 60} minutos) o el confirmationToken no es de este pedido. Confírmalo con la persona y vuelve a llamar con confirm:true y este confirmationToken.`
+            : 'Confírmalo con la persona y vuelve a llamar con el mismo venueId y guardadoId, confirm:true y el confirmationToken.',
         })
       }
 
@@ -570,7 +583,7 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
         // viejas sólo se avisan (F11). Al confirmar, el servicio lo vuelve a decidir bajo su candado.
         const prende = diff.some(d => d.campo === 'prepareOnArrival' && d.a === true)
         const cajas = prende ? await estadoDeCajas(venueId, new Date(), undefined, { conViejas: true }) : null
-        if (cajas && !cajas.hayCapaz) return text({ ok: false, code: 'NO_AL_LLEGAR_DEVICE', error: MENSAJE_NO_AL_LLEGAR_DEVICE })
+        if (cajas && !cajas.hayCapaz) return text(SIN_CAJA_PARA_AL_LLEGAR)
         return text({
           ok: false,
           requiresConfirmation: true,
@@ -596,6 +609,8 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
         // A (2-nov): la tienda se quedaría sin cómo cobrar (p. ej. sólo tarjeta y Stripe sin poder cobrar). Nada se escribió: se dice
         // claro, sin error.
         // «Nadie» (requiresAcceptance:false) trae los suyos: pago en caja, horario y un aparato que cobre folios (409).
+        // T7#5: «al llegar» sin caja capaz dice además que nada se aplicó (ni lo demás del mismo pedido): el rechazo es antes de escribir.
+        if (e instanceof AppError && e.code === 'NO_AL_LLEGAR_DEVICE') return text(SIN_CAJA_PARA_AL_LLEGAR)
         if (e instanceof AppError && e.code && AJUSTES_RECHAZADOS.has(e.code)) {
           return text({ ok: false, code: e.code, error: e.message })
         }
