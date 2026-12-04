@@ -43,6 +43,61 @@ export function pagarDeudaAlEntrar(
 }
 
 /**
+ * El costo promedio del insumo después de una ENTRADA con costo (compra o traslado): una sola regla para las dos
+ * (hz:a66e7173:D10). Es el promedio ponderado de lo que hay en los lotes (el AVCO de Odoo): lo que había, a su promedio, más
+ * `valorQueQueda` (lo que entró y no se fue a pagar una deuda, a su costo), entre el saldo nuevo. Un saldo negativo antes de
+ * entrar no tiene valor: lo que lo cubrió ya salió en una venta (sin esto, −2 a $10 + 3 a $4 daba −$8). Sin saldo positivo
+ * después, se queda el de antes (o $0 si no había nada que promediar).
+ */
+export function costoPromedioAlEntrar(
+  saldoAntes: Prisma.Decimal | number,
+  promedioAntes: Prisma.Decimal | number,
+  valorQueQueda: Prisma.Decimal | number,
+  saldoDespues: Prisma.Decimal | number,
+): Decimal {
+  const antes = new Decimal(saldoAntes)
+  const despues = new Decimal(saldoDespues)
+  if (despues.greaterThan(0)) return Decimal.max(antes, 0).mul(promedioAntes).add(valorQueQueda).div(despues)
+  return antes.lessThan(0) ? new Decimal(promedioAntes) : new Decimal(0)
+}
+
+/**
+ * Lo que una compra recibida le hace al costo del insumo (hz:a66e7173:D10), para que quien la recibe lo escriba en el MISMO
+ * `update` que sube el saldo. Se llama ANTES de subir el saldo y con el insumo bloqueado (lo relee aquí `FOR UPDATE`).
+ *  - `costPerUnit` = el costo de esta compra por unidad del insumo (el «último costo», como Square al recibir). Una compra a $0
+ *    (regalo del proveedor) no borra el último costo conocido.
+ *  - `avgCostPerUnit` = `costoPromedioAlEntrar`, la misma regla del traslado.
+ * Bajar lo recibido (Dañado, No recibido, recibir menos) NO lo llama: como en Odoo, una devolución al proveedor no recalcula el
+ * promedio, y el último costo sigue siendo el de la última compra.
+ */
+export async function costoAlRecibirCompraEnTx(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  rawMaterialId: string,
+  entranteEnUnidadDelInsumo: Prisma.Decimal,
+  costoPorUnidadDelInsumo: Prisma.Decimal,
+): Promise<{ costPerUnit?: Decimal; avgCostPerUnit?: Decimal }> {
+  const filas = await tx.$queryRaw<Array<{ currentStock: Prisma.Decimal; avgCostPerUnit: Prisma.Decimal | null }>>`
+    SELECT "currentStock", "avgCostPerUnit"
+    FROM "RawMaterial"
+    WHERE id = ${rawMaterialId} AND "venueId" = ${venueId}
+    FOR UPDATE
+  `
+  const fila = filas?.[0]
+  if (!fila) return {}
+  const costo = new Decimal(costoPorUnidadDelInsumo).toDecimalPlaces(4)
+  const saldo = new Decimal(fila.currentStock)
+  const { quedaEnLote } = pagarDeudaAlEntrar(saldo, entranteEnUnidadDelInsumo)
+  const avgCostPerUnit = costoPromedioAlEntrar(
+    saldo,
+    new Decimal(fila.avgCostPerUnit ?? 0),
+    quedaEnLote.mul(costo),
+    saldo.add(entranteEnUnidadDelInsumo),
+  ).toDecimalPlaces(4)
+  return costo.greaterThan(0) ? { costPerUnit: costo, avgCostPerUnit } : { avgCostPerUnit }
+}
+
+/**
  * El saldo del insumo bajo candado de fila (`SELECT … FOR UPDATE`) dentro de la transacción de quien llama, para decidir
  * cuánto paga una entrada (`pagarDeudaAlEntrar`) con el saldo de verdad y ANTES de que quien llama lo suba. Sólo toma el
  * candado del insumo: quien entra no bloquea lotes existentes, así que no arma un ciclo con la venta (que bloquea lotes

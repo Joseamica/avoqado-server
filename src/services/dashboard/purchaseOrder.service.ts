@@ -20,7 +20,13 @@ import {
   ReceiveNoItemsDto,
 } from '../../schemas/dashboard/inventory.schema'
 import { Decimal } from '@prisma/client/runtime/library'
-import { bloquearLotesSinEsperar, crearLoteEnTx, leerSaldoConCandado, pagarDeudaAlEntrar } from './fifoBatch.service'
+import {
+  bloquearLotesSinEsperar,
+  costoAlRecibirCompraEnTx,
+  crearLoteEnTx,
+  leerSaldoConCandado,
+  pagarDeudaAlEntrar,
+} from './fifoBatch.service'
 import { areUnitsCompatible, convertUnit } from '../../utils/unitConversion'
 import { sendPurchaseOrderEmail } from '../resend.service'
 import { isDeliverableRecipient } from '../../utils/undeliverableEmail'
@@ -1214,10 +1220,14 @@ export async function receivePurchaseOrder(
         // No basta con estar en una transacción: con el aislamiento por defecto de
         // PostgreSQL (READ COMMITTED) un leer-modificar-escribir sigue perdiendo
         // actualizaciones.
+        // El costo del insumo se mueve con la compra (hz:a66e7173:D10), con el saldo de ANTES de subirlo: `batch.costPerUnit` ya
+        // está por unidad del insumo (crearLoteEnTx lo normalizó).
+        const costo = await costoAlRecibirCompraEnTx(tx, venueId, orderItemRawMaterial.id, receivedInRmUnit, batch.costPerUnit)
         const updatedRm = await tx.rawMaterial.update({
           where: { id: orderItemRawMaterial.id },
           data: {
             currentStock: { increment: receivedInRmUnit },
+            ...costo,
           },
         })
 
@@ -1976,6 +1986,8 @@ export async function applyItemReceiveStatusInTx(
   // Las dos ramas lo vuelven a leer con el insumo bloqueado (D14); en la que saca, DESPUÉS de los lotes de arriba (D1): lotes → insumo.
   let previousStock = saldoDelInsumo
   let newStock = previousStock.add(deltaInRmUnit)
+  // Sólo al AMPLIAR (compra que entra): el costo y el promedio del insumo (hz:a66e7173:D10). Bajar lo recibido no los toca.
+  let costoDelInsumo: Awaited<ReturnType<typeof costoAlRecibirCompraEnTx>> = {}
   const receivedDate = data.receivedDate ? new Date(data.receivedDate) : new Date()
 
   if (deltaInRmUnit.greaterThan(0)) {
@@ -2001,6 +2013,8 @@ export async function applyItemReceiveStatusInTx(
     // así que la comparación de unidades sola no basta para detectarlo.
     const costPerUnitInRmUnit =
       presentationFactor || item.unit !== rawMaterial.unit ? item.unitPrice.mul(deltaInPoUnit).div(deltaInRmUnit) : item.unitPrice
+
+    costoDelInsumo = await costoAlRecibirCompraEnTx(tx, venueId, rawMaterial.id, deltaInRmUnit, costPerUnitInRmUnit)
 
     const batchNumber = await generateBatchNumberInTx(tx, venueId, rawMaterial.id)
 
@@ -2158,7 +2172,7 @@ export async function applyItemReceiveStatusInTx(
   // mercancía al mismo tiempo. Ver docs/DEMO-PITS-2026-08-BITACORA.md §2.
   await tx.rawMaterial.update({
     where: { id: rawMaterial.id },
-    data: { currentStock: { increment: deltaInRmUnit } },
+    data: { currentStock: { increment: deltaInRmUnit }, ...costoDelInsumo },
   })
   auditar()
 }

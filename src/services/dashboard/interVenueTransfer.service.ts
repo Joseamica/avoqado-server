@@ -15,7 +15,7 @@ import prisma from '@/utils/prismaClient'
 import { withSerializableRetry } from '@/utils/serializableRetry'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
-import { pagarDeudaAlEntrar } from '@/services/dashboard/fifoBatch.service'
+import { costoPromedioAlEntrar, pagarDeudaAlEntrar } from '@/services/dashboard/fifoBatch.service'
 import {
   allocateDispatchFIFO,
   allocateReceiptFIFO,
@@ -704,14 +704,8 @@ export async function receiveInterVenueTransfer(
           })
         }
 
-        // D14: el promedio es el de lo que hay en los lotes. Un saldo negativo antes de recibir no tiene valor (lo recibido que lo
-        // cubrió ya salió en una venta): sin esto, −2 a $10 + 3 a $4 daba un promedio de −$8. Sin saldo positivo, el de antes.
-        const previousInventoryValue = Decimal.max(previousMaterialStock, 0).mul(destinationRawMaterial.avgCostPerUnit)
-        const avgCostPerUnit = stock.greaterThan(0)
-          ? previousInventoryValue.add(valorQueQueda).div(stock)
-          : previousMaterialStock.lessThan(0)
-            ? new Decimal(destinationRawMaterial.avgCostPerUnit)
-            : new Decimal(0)
+        // D14: el promedio es el de lo que hay en los lotes; la misma regla que la compra recibida (hz:a66e7173:D10).
+        const avgCostPerUnit = costoPromedioAlEntrar(previousMaterialStock, destinationRawMaterial.avgCostPerUnit, valorQueQueda, stock)
         await tx.rawMaterial.update({
           where: { id: item.destinationRawMaterialId },
           data: { currentStock: stock, costPerUnit: latestCostPerUnit, avgCostPerUnit },

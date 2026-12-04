@@ -210,4 +210,19 @@ describe('receivePurchaseOrder — lotes dentro de la transacción', () => {
       }),
     )
   })
+
+  it('💰 POST /receive mueve el costo del insumo en el MISMO update del saldo (hz:a66e7173:D10)', async () => {
+    // 100 g a $0.02 antes; el lote trae $0.03 por gramo (ya normalizado por crearLoteEnTx).
+    prismaMock.$queryRaw.mockResolvedValue([{ currentStock: new Decimal(100), avgCostPerUnit: new Decimal('0.02') }] as any)
+    ;(crearLoteEnTx as jest.Mock).mockResolvedValue({ id: 'batch-1', batchNumber: 'B-1', costPerUnit: new Decimal('0.03') })
+    prismaMock.rawMaterial.update.mockResolvedValue({ ...mockRawMaterial(), currentStock: new Decimal(150) })
+
+    await receive()
+
+    const { data } = prismaMock.rawMaterial.update.mock.calls[0][0] as any
+    expect(data.currentStock.increment.toString()).toBe('50')
+    expect(data.costPerUnit.toString()).toBe('0.03')
+    // (100 × 0.02 + 50 × 0.03) / 150 = 0.02333…
+    expect(data.avgCostPerUnit.toString()).toBe('0.0233')
+  })
 })

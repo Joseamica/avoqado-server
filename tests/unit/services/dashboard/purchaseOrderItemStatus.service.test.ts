@@ -172,9 +172,10 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
       expect(batchData.remainingQuantity.toString()).toBe('4')
 
       // Stock incremented
+      // (Con el saldo sube también el costo del insumo, hz:a66e7173:D10: lo cubre el describe de abajo.)
       expect(mockedPrisma.rawMaterial.update).toHaveBeenCalledWith({
         where: { id: RM_ID },
-        data: { currentStock: { increment: expect.any(Decimal) } },
+        data: expect.objectContaining({ currentStock: { increment: expect.any(Decimal) } }),
       })
       const stockUpdate = mockedPrisma.rawMaterial.update.mock.calls[0][0]
       // El saldo se escribe como INCREMENTO ATÓMICO (delta), no como valor absoluto:
@@ -842,6 +843,104 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
       )
       await guardar(1)
       expect(mockedPrisma.rawMaterial.update.mock.calls[0][0].data.currentStock.increment.toString()).toBe('-2')
+    })
+  })
+
+  // ────────────────────────────────────────────────────────────────────────
+  // COSTO DEL INSUMO AL RECIBIR (hz:a66e7173:D10)
+  // ────────────────────────────────────────────────────────────────────────
+  describe('costo del insumo al recibir (hz:a66e7173:D10)', () => {
+    /** El candado del insumo devuelve saldo Y promedio: 100 g a $0.50. */
+    const conSaldo = (saldo: number, promedio: number) =>
+      mockedPrisma.$queryRaw.mockResolvedValue([{ currentStock: new Decimal(saldo), avgCostPerUnit: new Decimal(promedio) }])
+
+    it('💰 recibir 100 g a $0.60 sobre 100 g a $0.50 deja último costo $0.60 y promedio $0.55 en el MISMO update del saldo', async () => {
+      conSaldo(100, 0.5)
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(
+        makeItem({
+          quantityOrdered: new Decimal(100),
+          unit: 'GRAM',
+          unitPrice: new Decimal('0.60'),
+          rawMaterial: { id: RM_ID, name: 'Harina', unit: 'GRAM', currentStock: new Decimal(100), perishable: false, shelfLifeDays: null },
+        }),
+      )
+
+      await updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, {
+        receiveStatus: PurchaseOrderItemStatus.RECEIVED,
+        quantityReceived: 100,
+      } as any)
+
+      expect(mockedPrisma.rawMaterial.update).toHaveBeenCalledTimes(1)
+      const { data } = mockedPrisma.rawMaterial.update.mock.calls[0][0]
+      expect(data.currentStock.increment.toString()).toBe('100')
+      expect(data.costPerUnit.toString()).toBe('0.6')
+      expect(data.avgCostPerUnit.toString()).toBe('0.55')
+    })
+
+    it('la orden en kilos de un insumo en gramos usa el costo POR GRAMO ($10/kg → $0.01/g)', async () => {
+      conSaldo(0, 0.02)
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(
+        makeItem({
+          quantityOrdered: new Decimal(1),
+          unit: 'KILOGRAM',
+          unitPrice: new Decimal(10),
+          rawMaterial: { id: RM_ID, name: 'Harina', unit: 'GRAM', currentStock: new Decimal(0), perishable: false, shelfLifeDays: null },
+        }),
+      )
+
+      await updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, {
+        receiveStatus: PurchaseOrderItemStatus.RECEIVED,
+        quantityReceived: 1,
+      } as any)
+
+      const { data } = mockedPrisma.rawMaterial.update.mock.calls[0][0]
+      expect(data.costPerUnit.toString()).toBe('0.01')
+      expect(data.avgCostPerUnit.toString()).toBe('0.01')
+    })
+
+    it('con presentación (caja de 12 kg a $360) el costo es $30/kg', async () => {
+      conSaldo(0, 0)
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(
+        makeItem({
+          quantityOrdered: new Decimal(2),
+          unit: 'KILOGRAM',
+          unitPrice: new Decimal(360),
+          presentationName: 'caja',
+          presentationFactor: new Decimal(12),
+        }),
+      )
+
+      await updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, {
+        receiveStatus: PurchaseOrderItemStatus.RECEIVED,
+        quantityReceived: 2,
+      } as any)
+
+      expect(mockedPrisma.rawMaterial.update.mock.calls[0][0].data.costPerUnit.toString()).toBe('30')
+    })
+
+    it('bajar lo recibido («Dañado») no toca el costo ni el promedio (como una devolución en Odoo)', async () => {
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(
+        makeItem({
+          receiveStatus: PurchaseOrderItemStatus.RECEIVED,
+          quantityReceived: new Decimal(4),
+          rawMaterial: { id: RM_ID, name: 'Carne', unit: 'KILOGRAM', currentStock: new Decimal(4), perishable: false, shelfLifeDays: null },
+          batches: [
+            {
+              id: 'b1',
+              initialQuantity: new Decimal(4),
+              remainingQuantity: new Decimal(4),
+              receivedDate: new Date('2026-05-10'),
+              status: BatchStatus.ACTIVE,
+              unit: 'KILOGRAM',
+              depletedAt: null,
+            },
+          ],
+        }),
+      )
+
+      await updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, { receiveStatus: PurchaseOrderItemStatus.DAMAGED } as any)
+
+      expect(mockedPrisma.rawMaterial.update.mock.calls[0][0].data).toEqual({ currentStock: { increment: expect.any(Decimal) } })
     })
   })
 
