@@ -24,7 +24,7 @@ import { textoDelPermiso } from './textosDelPermiso'
 
 export { VIGENCIA_DE_LA_LLAVE_MS }
 export const FORMATO_DACTILAR = 'sourceafis-3.18.1-cbor'
-const TOPE_POR_SUCURSAL = 500
+export const TOPE_POR_SUCURSAL = 500
 const BYTES_POR_TOMA = 37_500
 const POR_PAGINA = 50
 
