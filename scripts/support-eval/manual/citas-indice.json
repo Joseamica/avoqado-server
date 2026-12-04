@@ -8199,6 +8199,12 @@
         "sourceRef": "322ac7ffe32e321992ab5b38e3add90c8b1b6408"
       }
     ],
+    "avoqado-web-dashboard:avoqado-server/src/jobs/nightly-sales-summary.job.ts": [
+      {
+        "pagina": "dashboard/reportes/dia-de-negocio",
+        "sourceRef": "88951892b4e464956b1dd7ff67bbc084842ef5b7"
+      }
+    ],
     "avoqado-web-dashboard:avoqado-server/src/lib/permissions.ts": [
       {
         "pagina": "dashboard/aparatos/bloqueo-de-pantalla",
@@ -8211,6 +8217,12 @@
       {
         "pagina": "dashboard/facturas/reenviar-descargar-o-cancelar-factura",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/mcp/tools/sales.ts": [
+      {
+        "pagina": "dashboard/reportes/dia-de-negocio",
+        "sourceRef": "88951892b4e464956b1dd7ff67bbc084842ef5b7"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/middlewares/checkFeatureAccess.middleware.ts": [
@@ -8342,7 +8354,7 @@
       },
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "460718cad34ecfd350fc36787ad4b2fe32733189"
+        "sourceRef": "88951892b4e464956b1dd7ff67bbc084842ef5b7"
       },
       {
         "pagina": "dashboard/reportes/ventas-por-hora-laboral",
@@ -8458,7 +8470,11 @@
       },
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "460718cad34ecfd350fc36787ad4b2fe32733189"
+        "sourceRef": "88951892b4e464956b1dd7ff67bbc084842ef5b7"
+      },
+      {
+        "pagina": "dashboard/reportes/dia-de-negocio",
+        "sourceRef": "88951892b4e464956b1dd7ff67bbc084842ef5b7"
       },
       {
         "pagina": "dashboard/reportes/ver-reembolsos",
@@ -8548,7 +8564,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/generalStats.dashboard.service.ts": [
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "460718cad34ecfd350fc36787ad4b2fe32733189"
+        "sourceRef": "88951892b4e464956b1dd7ff67bbc084842ef5b7"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/loyalty.dashboard.service.ts": [
@@ -8654,7 +8670,11 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/sales-summary.dashboard.service.ts": [
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "460718cad34ecfd350fc36787ad4b2fe32733189"
+        "sourceRef": "88951892b4e464956b1dd7ff67bbc084842ef5b7"
+      },
+      {
+        "pagina": "dashboard/reportes/dia-de-negocio",
+        "sourceRef": "88951892b4e464956b1dd7ff67bbc084842ef5b7"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/salesSummaryCanales.ts": [
@@ -8666,7 +8686,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/salesSummaryPoblacion.ts": [
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "460718cad34ecfd350fc36787ad4b2fe32733189"
+        "sourceRef": "88951892b4e464956b1dd7ff67bbc084842ef5b7"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/seatReconciliation.service.ts": [
@@ -8835,6 +8855,18 @@
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       }
     ],
+    "avoqado-web-dashboard:avoqado-server/src/utils/diaDeNegocio.ts": [
+      {
+        "pagina": "dashboard/reportes/dia-de-negocio",
+        "sourceRef": "88951892b4e464956b1dd7ff67bbc084842ef5b7"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/utils/diaDeNegocioSql.ts": [
+      {
+        "pagina": "dashboard/reportes/dia-de-negocio",
+        "sourceRef": "88951892b4e464956b1dd7ff67bbc084842ef5b7"
+      }
+    ],
     "avoqado-web-dashboard:avoqado-server/src/utils/zodEnEspanol.ts": [
       {
         "pagina": "dashboard/menu/crear-producto",
@@ -8929,6 +8961,12 @@
       {
         "pagina": "dashboard/reportes/ver-reembolsos",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+      }
+    ],
+    "avoqado-web-dashboard:src/components/LeyendaDelCorte.tsx": [
+      {
+        "pagina": "dashboard/reportes/dia-de-negocio",
+        "sourceRef": "88951892b4e464956b1dd7ff67bbc084842ef5b7"
       }
     ],
     "avoqado-web-dashboard:src/components/ManualPaymentDialog/ExternalSourceCombobox.tsx": [
@@ -9070,7 +9108,11 @@
       },
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "460718cad34ecfd350fc36787ad4b2fe32733189"
+        "sourceRef": "88951892b4e464956b1dd7ff67bbc084842ef5b7"
+      },
+      {
+        "pagina": "dashboard/reportes/dia-de-negocio",
+        "sourceRef": "88951892b4e464956b1dd7ff67bbc084842ef5b7"
       },
       {
         "pagina": "dashboard/reportes/ver-cuando-cae-el-dinero",
@@ -9220,7 +9262,11 @@
     "avoqado-web-dashboard:src/hooks/useDashboardData.ts": [
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "460718cad34ecfd350fc36787ad4b2fe32733189"
+        "sourceRef": "88951892b4e464956b1dd7ff67bbc084842ef5b7"
+      },
+      {
+        "pagina": "dashboard/reportes/dia-de-negocio",
+        "sourceRef": "88951892b4e464956b1dd7ff67bbc084842ef5b7"
       },
       {
         "pagina": "dashboard/reportes/ventas-por-hora-laboral",
@@ -9228,6 +9274,10 @@
       }
     ],
     "avoqado-web-dashboard:src/lib/diasDeNegocio.ts": [
+      {
+        "pagina": "dashboard/reportes/dia-de-negocio",
+        "sourceRef": "88951892b4e464956b1dd7ff67bbc084842ef5b7"
+      },
       {
         "pagina": "dashboard/reportes/ventas-por-hora-laboral",
         "sourceRef": "76fa6f62fadd872c9e24d88fab6a5954448bbb16"
@@ -9273,6 +9323,12 @@
       {
         "pagina": "dashboard/reportes/ver-cuando-cae-el-dinero",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+      }
+    ],
+    "avoqado-web-dashboard:src/locales/es/cashCloseout.json": [
+      {
+        "pagina": "dashboard/reportes/dia-de-negocio",
+        "sourceRef": "88951892b4e464956b1dd7ff67bbc084842ef5b7"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/cfdi.json": [
@@ -9339,6 +9395,14 @@
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       },
       {
+        "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
+        "sourceRef": "88951892b4e464956b1dd7ff67bbc084842ef5b7"
+      },
+      {
+        "pagina": "dashboard/reportes/dia-de-negocio",
+        "sourceRef": "88951892b4e464956b1dd7ff67bbc084842ef5b7"
+      },
+      {
         "pagina": "dashboard/reportes/ver-reembolsos",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       },
@@ -9394,7 +9458,7 @@
     "avoqado-web-dashboard:src/locales/es/home.json": [
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "460718cad34ecfd350fc36787ad4b2fe32733189"
+        "sourceRef": "88951892b4e464956b1dd7ff67bbc084842ef5b7"
       },
       {
         "pagina": "dashboard/reportes/ventas-por-hora-laboral",
@@ -9536,7 +9600,11 @@
       },
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "460718cad34ecfd350fc36787ad4b2fe32733189"
+        "sourceRef": "88951892b4e464956b1dd7ff67bbc084842ef5b7"
+      },
+      {
+        "pagina": "dashboard/reportes/dia-de-negocio",
+        "sourceRef": "88951892b4e464956b1dd7ff67bbc084842ef5b7"
       },
       {
         "pagina": "dashboard/reportes/ver-cuando-cae-el-dinero",
@@ -9738,7 +9806,11 @@
       },
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "460718cad34ecfd350fc36787ad4b2fe32733189"
+        "sourceRef": "88951892b4e464956b1dd7ff67bbc084842ef5b7"
+      },
+      {
+        "pagina": "dashboard/reportes/dia-de-negocio",
+        "sourceRef": "88951892b4e464956b1dd7ff67bbc084842ef5b7"
       },
       {
         "pagina": "dashboard/reportes/ver-cuando-cae-el-dinero",
@@ -9996,7 +10068,11 @@
     "avoqado-web-dashboard:src/pages/Home.tsx": [
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "460718cad34ecfd350fc36787ad4b2fe32733189"
+        "sourceRef": "88951892b4e464956b1dd7ff67bbc084842ef5b7"
+      },
+      {
+        "pagina": "dashboard/reportes/dia-de-negocio",
+        "sourceRef": "88951892b4e464956b1dd7ff67bbc084842ef5b7"
       },
       {
         "pagina": "dashboard/reportes/ventas-por-hora-laboral",
@@ -10251,6 +10327,12 @@
         "sourceRef": "f4e3180b42107eeb9e66a62174fa76fa21ffe9ad"
       }
     ],
+    "avoqado-web-dashboard:src/pages/Order/Orders.tsx": [
+      {
+        "pagina": "dashboard/reportes/dia-de-negocio",
+        "sourceRef": "88951892b4e464956b1dd7ff67bbc084842ef5b7"
+      }
+    ],
     "avoqado-web-dashboard:src/pages/Payment/IssueRefundSheet.tsx": [
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
@@ -10287,6 +10369,10 @@
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+      },
+      {
+        "pagina": "dashboard/reportes/dia-de-negocio",
+        "sourceRef": "88951892b4e464956b1dd7ff67bbc084842ef5b7"
       }
     ],
     "avoqado-web-dashboard:src/pages/PaymentLinks/CreatePaymentLinkDialog.tsx": [
@@ -10364,7 +10450,11 @@
       },
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "460718cad34ecfd350fc36787ad4b2fe32733189"
+        "sourceRef": "88951892b4e464956b1dd7ff67bbc084842ef5b7"
+      },
+      {
+        "pagina": "dashboard/reportes/dia-de-negocio",
+        "sourceRef": "88951892b4e464956b1dd7ff67bbc084842ef5b7"
       },
       {
         "pagina": "dashboard/reportes/ver-ventas-por-canal",
@@ -10798,7 +10888,11 @@
       },
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "460718cad34ecfd350fc36787ad4b2fe32733189"
+        "sourceRef": "88951892b4e464956b1dd7ff67bbc084842ef5b7"
+      },
+      {
+        "pagina": "dashboard/reportes/dia-de-negocio",
+        "sourceRef": "88951892b4e464956b1dd7ff67bbc084842ef5b7"
       },
       {
         "pagina": "dashboard/reportes/ventas-por-hora-laboral",
@@ -10885,6 +10979,12 @@
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       }
     ],
+    "avoqado-web-dashboard:src/services/reports/salesSummary.service.ts": [
+      {
+        "pagina": "dashboard/reportes/dia-de-negocio",
+        "sourceRef": "88951892b4e464956b1dd7ff67bbc084842ef5b7"
+      }
+    ],
     "avoqado-web-dashboard:src/services/reservation.service.ts": [
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
@@ -10904,10 +11004,18 @@
     "avoqado-web-dashboard:src/utils/dashboard-comparison.ts": [
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "460718cad34ecfd350fc36787ad4b2fe32733189"
+        "sourceRef": "88951892b4e464956b1dd7ff67bbc084842ef5b7"
       }
     ],
     "avoqado-web-dashboard:src/utils/datetime.ts": [
+      {
+        "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
+        "sourceRef": "88951892b4e464956b1dd7ff67bbc084842ef5b7"
+      },
+      {
+        "pagina": "dashboard/reportes/dia-de-negocio",
+        "sourceRef": "88951892b4e464956b1dd7ff67bbc084842ef5b7"
+      },
       {
         "pagina": "dashboard/reportes/ver-reembolsos",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"

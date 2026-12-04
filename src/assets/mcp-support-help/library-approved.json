@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-03T16:38:02.777Z",
-  "approvedHash": "f0d958d5961729d88d8b1c295413eef1429ffcba50ff0fb078f210de2b7c8922",
+  "approvedAt": "2026-12-04T02:03:26.957Z",
+  "approvedHash": "f0d83c87097726ec287fddd0b9d750c4fba34a73eff02759592c45a2c933c02a",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -903,10 +903,17 @@
       ]
     },
     "dashboard/reportes/comparar-inicio-y-resumen-de-ventas": {
-      "sha256": "5c8fc116bfa5f6b0fbcfb74c7f054f68ea717e9dab090d24996a0aa77683bb3e",
+      "sha256": "f360c39e4481934df89e01b3fdb3e8139fdb980dcdb8a99c4210a085b394547d",
       "requiredPermissions": [
         "home:read",
         "analytics:read",
+        "reports:read"
+      ]
+    },
+    "dashboard/reportes/dia-de-negocio": {
+      "sha256": "779835a5bc168b1c03e8684253948a989e7eb8d357fa72355cde96e14d678540",
+      "requiredPermissions": [
+        "home:read",
         "reports:read"
       ]
     },

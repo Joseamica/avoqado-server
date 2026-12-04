@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "460718cad34ecfd350fc36787ad4b2fe32733189",
-  "version": "develop (PR #481, sin publicar)",
+  "sourceRef": "88951892b4e464956b1dd7ff67bbc084842ef5b7",
+  "version": "develop (PR #481 y rama feat/dia-de-negocio, sin publicar; hz:117e7d39:D6)",
   "pasos": [
     {
       "paso": 1,
@@ -19,7 +19,7 @@
     {
       "paso": 1,
       "archivo": "src/pages/Home.tsx",
-      "linea": 659,
+      "linea": 694,
       "cita": "<p className=\"text-sm text-muted-foreground\">{t('newHome.performance.netSales')}</p>"
     },
     {
@@ -31,25 +31,25 @@
     {
       "paso": 1,
       "archivo": "src/pages/Home.tsx",
-      "linea": 664,
+      "linea": 699,
       "cita": "<p className=\"mt-1 text-4xl font-bold tracking-tight\">{dinero(ventas?.netSales)}</p>"
     },
     {
       "paso": 1,
       "archivo": "src/pages/Home.tsx",
-      "linea": 399,
+      "linea": 431,
       "cita": "label: t('newHome.performance.details.grossSales'),"
     },
     {
       "paso": 1,
       "archivo": "src/pages/Home.tsx",
-      "linea": 414,
+      "linea": 446,
       "cita": "label: t('newHome.performance.details.refunds'),"
     },
     {
       "paso": 1,
       "archivo": "src/pages/Home.tsx",
-      "linea": 431,
+      "linea": 463,
       "cita": "label: t('newHome.performance.details.discounts'),"
     },
     {
@@ -67,13 +67,13 @@
     {
       "paso": 1,
       "archivo": "avoqado-server/src/services/dashboard/generalStats.dashboard.service.ts",
-      "linea": 510,
+      "linea": 518,
       "cita": "const resumen = await getSalesSummary(venueId, {"
     },
     {
       "paso": 1,
       "archivo": "avoqado-server/src/services/dashboard/generalStats.dashboard.service.ts",
-      "linea": 517,
+      "linea": 525,
       "cita": "const { grossSales, discounts, refunds, netSales } = resumen.summary"
     },
     {
@@ -91,7 +91,7 @@
     {
       "paso": 2,
       "archivo": "src/pages/Reports/SalesSummary.tsx",
-      "linea": 2344,
+      "linea": 2357,
       "cita": "label={t('salesSummary.rows.grossSales')}"
     },
     {
@@ -109,25 +109,25 @@
     {
       "paso": 2,
       "archivo": "avoqado-server/src/services/dashboard/sales-summary.dashboard.service.ts",
-      "linea": 1424,
+      "linea": 1434,
       "cita": "SELECT SUM(subtotal + ${sqlImpuestoQueSeCobraAparte()}) FILTER (WHERE cuenta.es_venta) AS subtotal,"
     },
     {
       "paso": 2,
       "archivo": "avoqado-server/src/services/dashboard/sales-summary.dashboard.service.ts",
-      "linea": 1659,
+      "linea": 1669,
       "cita": "grossSales: grossSalesResult ? grossSalesResult.subtotal + grossSalesResult.serviceCosts : null,"
     },
     {
       "paso": 2,
       "archivo": "avoqado-server/src/services/dashboard/sales-summary.dashboard.service.ts",
-      "linea": 1710,
+      "linea": 1720,
       "cita": "const netSales = grossSales !== null && discounts !== null ? grossSales - discounts - refunds : null"
     },
     {
       "paso": 3,
       "archivo": "src/pages/Reports/SalesSummary.tsx",
-      "linea": 2115,
+      "linea": 2128,
       "cita": "(selectedMetrics.includes('deferredSales') || (data.summary.unpaidOrders ?? 0) > 0 || enComparado('unpaidOrders'))"
     },
     {
@@ -151,13 +151,13 @@
     {
       "paso": 3,
       "archivo": "src/pages/Reports/SalesSummary.tsx",
-      "linea": 1724,
+      "linea": 1734,
       "cita": "onClick={applyMetrics}"
     },
     {
       "paso": 3,
       "archivo": "avoqado-server/src/services/dashboard/sales-summary.dashboard.service.ts",
-      "linea": 1431,
+      "linea": 1441,
       "cita": "SUM(cuenta.falta) FILTER (WHERE cuenta.abierta AND NOT cuenta.es_venta) AS unpaid,"
     },
     {
@@ -169,7 +169,7 @@
     {
       "paso": 4,
       "archivo": "src/pages/Reports/SalesSummary.tsx",
-      "linea": 2219,
+      "linea": 2232,
       "cita": "<p className=\"text-sm text-muted-foreground mb-1\">{t('salesSummary.totalSales')}</p>"
     },
     {
@@ -181,7 +181,7 @@
     {
       "paso": 4,
       "archivo": "src/pages/Reports/SalesSummary.tsx",
-      "linea": 2452,
+      "linea": 2465,
       "cita": "label={t('salesSummary.rows.tenderCommissions')}"
     },
     {
@@ -193,7 +193,7 @@
     {
       "paso": 4,
       "archivo": "avoqado-server/src/services/dashboard/sales-summary.dashboard.service.ts",
-      "linea": 1726,
+      "linea": 1736,
       "cita": "? netSales + tips - platformFees - tenderCommissions"
     },
     {
@@ -218,7 +218,7 @@
     {
       "permiso": "analytics:read",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 6950
+      "linea": 6951
     },
     {
       "permiso": "reports:read",
@@ -242,7 +242,7 @@
     {
       "ruta": "Antes: sin reportes avanzados, insignia Solo hoy",
       "archivo": "src/pages/Reports/SalesSummary.tsx",
-      "linea": 1367
+      "linea": 1377
     },
     {
       "ruta": "Antes: texto Solo hoy",
@@ -252,17 +252,17 @@
     {
       "ruta": "Antes: Métricas sólo con reportes avanzados",
       "archivo": "src/pages/Reports/SalesSummary.tsx",
-      "linea": 2007
+      "linea": 2019
     },
     {
       "ruta": "Antes: con un método de pago elegido el panel filtra",
       "archivo": "src/pages/Reports/SalesSummary.tsx",
-      "linea": 828
+      "linea": 830
     },
     {
       "ruta": "Antes: con filtro no salen brutas, netas ni diferidas",
       "archivo": "src/pages/Reports/SalesSummary.tsx",
-      "linea": 2222
+      "linea": 2235
     },
     {
       "ruta": "Antes: texto Filtrar por",
@@ -272,17 +272,17 @@
     {
       "ruta": "Antes: con filtro, Neto cobrado sale de los pagos filtrados",
       "archivo": "avoqado-server/src/services/dashboard/sales-summary.dashboard.service.ts",
-      "linea": 1712
+      "linea": 1722
     },
     {
       "ruta": "Antes: con un comercio, sólo cuentas con un pago de ese comercio",
       "archivo": "avoqado-server/src/services/dashboard/sales-summary.dashboard.service.ts",
-      "linea": 1112
+      "linea": 1120
     },
     {
       "ruta": "Antes: el panel manda el comercio y el método",
       "archivo": "src/pages/Reports/SalesSummary.tsx",
-      "linea": 1051
+      "linea": 1054
     },
     {
       "ruta": "Antes: texto Comercio",
@@ -292,17 +292,17 @@
     {
       "ruta": "Paso 1: las ventas del Inicio salen del Resumen de ventas",
       "archivo": "avoqado-server/src/services/dashboard/generalStats.dashboard.service.ts",
-      "linea": 510
+      "linea": 518
     },
     {
       "ruta": "Paso 1: si al Resumen le faltan cobros del QR anterior, el desglose sale vacío y el Inicio dice «—»",
       "archivo": "avoqado-server/src/services/dashboard/generalStats.dashboard.service.ts",
-      "linea": 516
+      "linea": 524
     },
     {
       "ruta": "Paso 1: si el desglose no llega (falla, servidor viejo o vacío), «—» con el aviso y «Reintentar» sólo para él",
       "archivo": "src/pages/Home.tsx",
-      "linea": 629
+      "linea": 664
     },
     {
       "ruta": "Paso 2: no entran cuentas canceladas ni borradas; una abierta, sólo si sus cobros ya la cubren",
@@ -312,12 +312,12 @@
     {
       "ruta": "Paso 2: las devoluciones son pagos de reembolso del periodo",
       "archivo": "avoqado-server/src/services/dashboard/sales-summary.dashboard.service.ts",
-      "linea": 1477
+      "linea": 1487
     },
     {
       "ruta": "Paso 3: Ventas diferidas no viene marcada por omisión",
       "archivo": "src/pages/Reports/SalesSummary.tsx",
-      "linea": 125
+      "linea": 127
     },
     {
       "ruta": "Paso 4: texto de la ayuda de Neto cobrado",
@@ -332,17 +332,17 @@
     {
       "ruta": "Problema: Liquidación de hoy (comentario)",
       "archivo": "src/pages/Home.tsx",
-      "linea": 174
+      "linea": 203
     },
     {
       "ruta": "Problema: Liquidación de hoy usa el calendario de depósitos",
       "archivo": "src/pages/Home.tsx",
-      "linea": 195
+      "linea": 226
     },
     {
       "ruta": "Problema: Liquidación de hoy deja fuera el efectivo",
       "archivo": "src/pages/Home.tsx",
-      "linea": 244
+      "linea": 275
     },
     {
       "ruta": "Problema: texto Liquidación de hoy",
@@ -352,12 +352,12 @@
     {
       "ruta": "Problema: Liquidación de hoy sólo sale con el plan y el permiso",
       "archivo": "src/pages/Home.tsx",
-      "linea": 507
+      "linea": 539
     },
     {
       "ruta": "Paso 1: el desglose va en su propia petición; lo demás del Inicio no lo espera",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 6948
+      "linea": 6949
     },
     {
       "ruta": "Problemas: comparación hasta la misma hora, texto de la leyenda",
@@ -367,17 +367,52 @@
     {
       "ruta": "Problemas: comparación hasta la misma hora, el corte del periodo anterior",
       "archivo": "src/utils/dashboard-comparison.ts",
-      "linea": 182
+      "linea": 192
     },
     {
       "ruta": "Problemas: se actualiza sola cada 5 minutos",
       "archivo": "src/hooks/useDashboardData.ts",
-      "linea": 164
+      "linea": 174
     },
     {
       "ruta": "Problemas: se pone al día sola unos segundos después de cada cobro",
       "archivo": "src/hooks/useDashboardData.ts",
-      "linea": 409
+      "linea": 416
+    },
+    {
+      "ruta": "Antes: cada día va de 4:00 a. m. a 4:00 a. m. (texto de la leyenda)",
+      "archivo": "src/locales/es/common.json",
+      "linea": 225
+    },
+    {
+      "ruta": "Antes: la leyenda junto a las fechas del Inicio",
+      "archivo": "src/pages/Home.tsx",
+      "linea": 640
+    },
+    {
+      "ruta": "Antes: la leyenda junto a las fechas del Resumen de Ventas",
+      "archivo": "src/pages/Reports/SalesSummary.tsx",
+      "linea": 2008
+    },
+    {
+      "ruta": "Problemas: Hoy del Inicio empieza a las 4:00 a. m.",
+      "archivo": "src/hooks/useDashboardData.ts",
+      "linea": 110
+    },
+    {
+      "ruta": "Problemas: Hoy, el día de negocio que contiene ahora",
+      "archivo": "src/utils/datetime.ts",
+      "linea": 245
+    },
+    {
+      "ruta": "Problemas: Liquidación de hoy sigue con el día del banco",
+      "archivo": "src/pages/Home.tsx",
+      "linea": 76
+    },
+    {
+      "ruta": "Problemas: Liquidación de hoy pide el día de calendario",
+      "archivo": "src/pages/Home.tsx",
+      "linea": 219
     }
   ],
   "aparato": {
@@ -402,7 +437,7 @@
       "docs/audit/2026-12-02-graficas-home-en-ceros/d2-al-cobrar/full-testing/capturas/06-cddd-red-lenta.png"
     ],
     "filasCreadas": [],
-    "nota": "Inicio = Resumen al centavo en noviembre; falla real (columna quitada sólo en la copia) y falla sólo del periodo anterior, cada una con su «Reintentar». 2-dic (rama fix/comparar-hasta-la-misma-hora, node + Playwright, reloj fingido a las 12:00): «Hoy» contra «Ayer» hasta las 12:00 con la leyenda «· hasta 12:00 p.m.», y el paso de 5 minutos."
+    "nota": "Inicio = Resumen al centavo en noviembre; falla real (columna quitada sólo en la copia) y falla sólo del periodo anterior, cada una con su «Reintentar». 2-dic (rama fix/comparar-hasta-la-misma-hora, node + Playwright, reloj fingido a las 12:00): «Hoy» contra «Ayer» hasta las 12:00 con la leyenda «· hasta 12:00 p.m.», y el paso de 5 minutos. 3-dic: lo del día de negocio (hz:117e7d39:D6) no se probó aquí; lo prueba /full-testingv2 de D6 en el DASHBOARD."
   },
   "codex": {
     "lote": 3,
