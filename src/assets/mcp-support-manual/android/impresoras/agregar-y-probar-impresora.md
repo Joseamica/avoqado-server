@@ -7,7 +7,7 @@ task: agregar-y-probar-impresora
 requiredPermissions: []
 versionMin: 2.24.0
 sourceRepo: avoqado-android
-sourceRef: 40748df76511783f354a8ec6aa34ef9ff7ea5627
+sourceRef: f0c4782deae2d2d6db3ee0bbcbb9f41d39294ce2
 keywords:
   - agregar impresora
   - conectar impresora
@@ -16,6 +16,9 @@ keywords:
   - página de prueba
   - impresora no responde
   - cajón de dinero
+  - letras chinas
+  - acentos raros
+  - QR sale como texto
   - hardware y aparatos
 ---
 
@@ -39,4 +42,5 @@ La impresora tiene que estar encendida y en la misma red del local, o conectada 
 - Si en «Recibos y cajón de esta caja» aparece «No configurada», esta caja no tiene guardada una impresora de tickets: agrégala en «Disponibles para agregar».
 - En «Recibos y cajón de esta caja», *Imprimir prueba* y *Abrir cajón* prueban la impresora de tickets y el cajón.
 - Las impresoras de «Comandas del local» vienen del panel web: se cambian ahí, no en el POS.
+- Si los acentos salen como letras chinas o el QR del ticket sale como texto (pasa con algunas impresoras genéricas), abre la impresora y, en *Tabla de acentos*, prende *Impresora genérica: corregir acentos y QR*. Luego toca *Imprimir página de prueba*. Este ajuste llega con la versión 2.25.68 o una más nueva; si no lo ves, actualiza la app. La impresora integrada del aparato no tiene este ajuste.
 - Para quitar una impresora, ábrela, toca *Eliminar impresora* y luego *Eliminar*.
