@@ -37,7 +37,7 @@ export interface YaLlegoResultado {
   antes?: string
   ahora?: string
   quitar?: BeneficioElegido[]
-  motivo?: 'FICHA_INACTIVA' | 'PLAN' | 'NEGOCIO_INACTIVO'
+  motivo?: 'FICHA_INACTIVA' | 'PLAN' | 'NEGOCIO_INACTIVO' | 'TOTAL_EN_CERO'
   productos?: string[]
 }
 
@@ -78,6 +78,11 @@ export async function yaLlego(p: {
     const desenlace = await desenlaceDeLaPreparacion(venueId, error)
     if (!desenlace) throw error
     return releerBajoCandado(p, { ...desenlace, folio: leido.folio })
+  }
+  // El criterio de la tienda (`ZERO_TOTAL`): un carrito que por precio de lista vale $0 no se convierte; un $0 por canje sí (lo da el
+  // escritor después, con el total estricto).
+  if (preparado.total.isZero()) {
+    return releerBajoCandado(p, { outcome: 'NO_SE_PUEDE_CONVERTIR', motivo: 'TOTAL_EN_CERO', folio: leido.folio })
   }
 
   const recibidos = p.quitarBeneficios ?? []

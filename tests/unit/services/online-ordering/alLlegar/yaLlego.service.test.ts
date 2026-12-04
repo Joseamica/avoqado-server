@@ -386,6 +386,16 @@ describe('yaLlego: lo que no se puede convertir no escribe nada', () => {
     sinEscribir()
   })
 
+  it('el carrito por precio de lista ya vale $0 (sin canje): NO_SE_PUEDE_CONVERTIR (TOTAL_EN_CERO), como el ZERO_TOTAL de la tienda', async () => {
+    ;(prepararPedido as jest.Mock).mockResolvedValue({ ...QUOTE, subtotal: D('0'), total: D('0') })
+
+    const r = await llamar()
+
+    expect(r).toEqual({ outcome: 'NO_SE_PUEDE_CONVERTIR', folio: FOLIO, motivo: 'TOTAL_EN_CERO' })
+    expect(crearCuentaEnTx).not.toHaveBeenCalled()
+    sinEscribir()
+  })
+
   it('plan perdido: NO_SE_PUEDE_CONVERTIR (PLAN), sin escribir nada', async () => {
     ;(assertOrderingPlan as jest.Mock).mockRejectedValue(new ForbiddenError('Sin pedidos en línea', 'PLAN_REQUIRED'))
 
