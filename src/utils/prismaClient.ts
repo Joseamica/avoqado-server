@@ -38,6 +38,8 @@ const serverOnlyOmit = {
   product: { createdById: true },
   venue: { catalogGovernanceEnforcedAt: true },
   terminal: { deviceDiagnostics: true },
+  // Huella en lugar del PIN (hz:45c542ef:D1): la plantilla cifrada sólo la lee quien la pide por nombre (el reparto a las cajas).
+  plantillaDactilar: { plantillasCifradas: true },
 } as const
 
 // Prisma encodes global omit in the client's generic type, which otherwise

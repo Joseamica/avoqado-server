@@ -18,6 +18,7 @@ import logger from '@/config/logger'
 import { evaluatePermissionList } from '@/lib/permissions'
 import { SELECT_FILA_DE_ROL, filaConcedeSinQueQuitarConceda } from '@/lib/permisosDelRol'
 import { llaveDelDescuentoDelCliente } from '@/services/shared/descuentoDelCliente.service'
+import { ParaLaHuella, revisarPinDeLaHuella } from '@/services/mobile/dactilar/pinDeLaHuella'
 
 /** Vida del token. Suficiente para reintentar la request, corto para no dejar la terminal elevada. */
 export const OVERRIDE_TTL_MS = 60_000
@@ -112,9 +113,12 @@ export async function createPermissionOverride(params: {
   requestedById?: string | null
   /** `pay-out:<localId>:<centavos>`: ata la autorización a UNA operación (vive 7 días, ver `OVERRIDE_TTL_ATADO_MS`). */
   operationKey?: string | null
+  /** Huella en lugar del PIN (hz:45c542ef:D1): la caja reconoció el dedo del gerente y manda SU PIN guardado. Sólo vale como él y con su
+   *  huella vigente; si no, `HUELLA_PIN_VIEJO` (422), nunca el 401 de «Código incorrecto». Sin ella (o `null`): lo de siempre. */
+  huella?: ParaLaHuella | null
   now?: Date
 }): Promise<{ token: string; expiresAt: Date; authorizedBy: { id: string; name: string } }> {
-  const { venueId, pin, permission, requestedById = null, operationKey = null } = params
+  const { venueId, pin, permission, requestedById = null, operationKey = null, huella = null } = params
   const now = params.now ?? new Date()
 
   // 🔴 La puerta va ANTES de mirar el PIN: si el negocio no activó la función,
@@ -130,7 +134,7 @@ export async function createPermissionOverride(params: {
     // membresía en ESTE venue, `staff.active` es la cuenta de la persona. Con
     // sólo la primera, a un gerente dado de baja se le impedía checar entrada
     // mientras su código seguía autorizando reembolsos.
-    where: { venueId, pin, active: true, staff: { active: true } },
+    where: { venueId, pin, active: true, staff: { active: true }, ...(huella ? { id: huella.paraStaffVenueId } : {}) },
     select: {
       id: true,
       role: true,
@@ -139,6 +143,10 @@ export async function createPermissionOverride(params: {
       staff: { select: { firstName: true, lastName: true } },
     },
   })
+
+  // Huella en lugar del PIN: el MISMO rechazo para el PIN ajeno, el inexistente, la huella quitada y la revisión vieja. Va ANTES de
+  // mirar el permiso: una huella que ya no vale no debe enseñar qué puede o no puede autorizar esa persona.
+  if (huella) await revisarPinDeLaHuella({ venueId, ...huella, encontrado: staffVenue ? { staffVenueId: staffVenue.id } : null })
 
   if (!staffVenue) {
     logger.warn('Override rechazado: ningún empleado activo de este venue tiene ese PIN', { venueId, permission })

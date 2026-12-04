@@ -33,6 +33,7 @@ const SESION = 'sess_titular'
 const APARATO = 'tablet-caja-1'
 const TITULAR = 'staff_titular'
 const OTRA = 'staff_otra'
+const REV = 'crevision000000000000000a'
 
 /** Las filas de StaffVenue del local; `findFirst` honra `pin`, `venueId` y la exclusión de la titular. */
 let filas: Array<Record<string, any>>
@@ -82,10 +83,12 @@ beforeEach(() => {
             f.venueId === where.venueId &&
             f.pin === where.pin &&
             f.active &&
+            (where.id === undefined || f.id === where.id) &&
             (where.staffId?.not === undefined || f.staffId !== where.staffId.not),
         ) ?? null,
     ),
   }
+  mockPrisma.plantillaDactilar = { findUnique: jest.fn().mockResolvedValue({ venueId: VENUE, revision: REV, quitadaAt: null }) }
   mockPrisma.venueRolePermission = { findFirst: jest.fn().mockResolvedValue(null) }
   mockPrisma.venueRoleConfig = { findMany: jest.fn().mockResolvedValue([]) }
   mockPrisma.activityLog = { create: jest.fn().mockResolvedValue({}) }
@@ -209,5 +212,127 @@ describe('screenUnlock — relevo al primer uso (hz:4e87da3e:D2)', () => {
 
     expect(revokeSessionMock).toHaveBeenCalledWith(SESION, 'switch_user', expect.anything())
     expect(createSessionMock.mock.calls[0][0].pendienteDeUso).toBeFalsy()
+  })
+})
+
+/**
+ * Huella en lugar del PIN (hz:45c542ef:D1), Task 3: en el candado el POS reconoce un dedo y manda el PIN guardado de ESA persona
+ * con `huella`. Si es la titular, destapa; si es otra y la titular puede soltar el aparato, es el relevo de hoy. Los cortes que
+ * van ANTES de buscar el PIN (la titular con operaciones sin enviar, `puedeRelevo: false`) siguen igual, con su respuesta de hoy.
+ */
+describe('screenUnlock — con huella', () => {
+  const huellaDe = (staffId: string) => ({ paraStaffVenueId: `sv_${staffId}`, huellaRevision: REV })
+  const rechazo = async (p: Promise<unknown>) =>
+    p.then(
+      () => null,
+      (e: any) => e,
+    )
+
+  it('🔑 la titular con su huella vigente ⇒ UNLOCKED, y se revisó SU huella', async () => {
+    const r = await destapar('1111', true, { huella: huellaDe(TITULAR) })
+    expect(r).toEqual({ result: 'UNLOCKED', pinVersion: `sv_${TITULAR}:3` })
+    expect(mockPrisma.plantillaDactilar.findUnique).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { staffVenueId: `sv_${TITULAR}` } }),
+    )
+    expect(revokeSessionMock).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['quitada', { venueId: VENUE, revision: REV, quitadaAt: new Date() }],
+    ['con otra revisión', { venueId: VENUE, revision: 'crevision000000000000000b', quitadaAt: null }],
+    ['inexistente', null],
+  ])('🔴 la titular con su PIN correcto y la huella %s ⇒ HUELLA_PIN_VIEJO (no destapa) y devuelve el intento', async (_caso, fila) => {
+    mockPrisma.plantillaDactilar.findUnique.mockResolvedValue(fila)
+    const e = await rechazo(destapar('1111', true, { huella: huellaDe(TITULAR) }))
+    expect(e).toMatchObject({
+      statusCode: 422,
+      code: 'HUELLA_PIN_VIEJO',
+      message: 'No pude usar tu huella: escribe tu PIN',
+      pinAcerto: true,
+    })
+    expect(revokeSessionMock).not.toHaveBeenCalled()
+  })
+
+  it('🔑 otra persona con su huella y puedeRelevo ⇒ SWITCHED; la búsqueda lleva SU id y deja fuera a la titular', async () => {
+    const r: any = await destapar('2222', true, { huella: huellaDe(OTRA) })
+    expect(r.result).toBe('SWITCHED')
+    expect(r.user.id).toBe(OTRA)
+    expect(mockPrisma.staffVenue.findFirst.mock.calls[0][0].where).toMatchObject({ id: `sv_${OTRA}`, staffId: { not: TITULAR } })
+    expect(mockPrisma.plantillaDactilar.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { staffVenueId: `sv_${OTRA}` } }))
+  })
+
+  it('🔴 PIN inexistente o de otra persona con puedeRelevo ⇒ HUELLA_PIN_VIEJO (y no PIN_INCORRECTO), gasta intento', async () => {
+    const inventado: any = await rechazo(destapar('9999', true, { huella: huellaDe(OTRA) }))
+    const ajeno: any = await rechazo(destapar('2222', true, { huella: huellaDe('staff_tercera') }))
+    for (const e of [inventado, ajeno]) {
+      expect(e).toMatchObject({ statusCode: 422, code: 'HUELLA_PIN_VIEJO', pinAcerto: false })
+    }
+    expect(revokeSessionMock).not.toHaveBeenCalled()
+  })
+
+  it('🔴 el PIN de la titular con la huella de OTRA persona: no destapa como titular (HUELLA_PIN_VIEJO)', async () => {
+    const e: any = await rechazo(destapar('1111', true, { huella: huellaDe(OTRA) }))
+    expect(e).toMatchObject({ statusCode: 422, code: 'HUELLA_PIN_VIEJO', pinAcerto: false })
+    expect(revokeSessionMock).not.toHaveBeenCalled()
+  })
+
+  it('🔴 el PIN de la titular con la huella de OTRA persona y sin poder soltar el aparato ⇒ el corte de hoy', async () => {
+    // puedeRelevo=false: la huella de otra no entra ni se mira; la respuesta es la de hoy.
+    const e: any = await rechazo(destapar('1111', false, { huella: huellaDe(OTRA) }))
+    expect(e).toMatchObject({ statusCode: 422, code: 'PIN_INCORRECTO', message: 'PIN incorrecto' })
+  })
+
+  it('🔴 CORTE DEL CANDADO: la titular con operaciones sin enviar (puedeRelevo=false) da el corte de HOY aunque venga `huella`', async () => {
+    for (const pin of ['2222', '9999']) {
+      mockPrisma.plantillaDactilar.findUnique.mockClear()
+      mockPrisma.staffVenue.findFirst.mockClear()
+      const e: any = await rechazo(destapar(pin, false, { huella: huellaDe(OTRA) }))
+      // Nunca se traduce a HUELLA_PIN_VIEJO (Codex r2 #13): quien espía no distingue «PIN ajeno» de «la titular no puede soltar».
+      expect(e).toMatchObject({ statusCode: 422, code: 'PIN_INCORRECTO', message: 'PIN incorrecto' })
+      expect(e.pinAcerto).toBeUndefined()
+      expect(mockPrisma.staffVenue.findFirst).not.toHaveBeenCalled()
+      expect(mockPrisma.plantillaDactilar.findUnique).not.toHaveBeenCalled()
+    }
+    expect(revokeSessionMock).not.toHaveBeenCalled()
+  })
+
+  it.each([true, false])(
+    '🔴 la huella de la TITULAR con su PIN viejo ⇒ HUELLA_PIN_VIEJO (la caja descarta esa copia), también sin poder soltar el aparato (puedeRelevo=%s)',
+    async puedeRelevo => {
+      // El DUEÑO le cambió el PIN (1111 → 7777 en la base); la caja manda el que tenía guardado con la huella de ella.
+      filas[0].pin = '7777'
+      const e: any = await rechazo(destapar('1111', puedeRelevo, { huella: huellaDe(TITULAR) }))
+      expect(e).toMatchObject({ statusCode: 422, code: 'HUELLA_PIN_VIEJO', message: 'No pude usar tu huella: escribe tu PIN' })
+      // Un PIN que ya no es el suyo gasta intento, como cualquier PIN equivocado.
+      expect(e.pinAcerto).toBe(false)
+      // Ni relevo ni búsqueda del PIN de otra persona: ella sólo quiere abrir su propia sesión.
+      expect(mockPrisma.staffVenue.findFirst).not.toHaveBeenCalled()
+      expect(revokeSessionMock).not.toHaveBeenCalled()
+      expect(createSessionMock).not.toHaveBeenCalled()
+    },
+  )
+
+  it('🔴 la huella de la titular con el PIN de OTRA persona ⇒ HUELLA_PIN_VIEJO aunque no pueda soltar el aparato', async () => {
+    const e: any = await rechazo(destapar('2222', false, { huella: huellaDe(TITULAR) }))
+    expect(e).toMatchObject({ statusCode: 422, code: 'HUELLA_PIN_VIEJO', pinAcerto: false })
+    expect(revokeSessionMock).not.toHaveBeenCalled()
+  })
+
+  it('la titular sigue pudiendo destapar con su huella aunque no pueda soltar el aparato (puedeRelevo=false)', async () => {
+    await expect(destapar('1111', false, { huella: huellaDe(TITULAR) })).resolves.toMatchObject({ result: 'UNLOCKED' })
+  })
+
+  it('🔴 la sesión viva y el aparato se piden igual (401/403 de hoy) aunque venga `huella`', async () => {
+    await expect(destapar('1111', true, { huella: huellaDe(TITULAR), sesionActualId: null })).rejects.toMatchObject({ statusCode: 401 })
+    await expect(destapar('1111', true, { huella: huellaDe(TITULAR), deviceId: 'otra-tablet' })).rejects.toMatchObject({ statusCode: 401 })
+    expect(mockPrisma.plantillaDactilar.findUnique).not.toHaveBeenCalled()
+  })
+
+  it('sin `huella` (o null) todo es lo de hoy: no se consulta ninguna huella', async () => {
+    await destapar('1111', true)
+    await destapar('2222', true, { huella: null })
+    await expect(destapar('9999', true)).rejects.toMatchObject({ code: 'PIN_INCORRECTO' })
+    expect(mockPrisma.plantillaDactilar.findUnique).not.toHaveBeenCalled()
+    expect(mockPrisma.staffVenue.findFirst.mock.calls[0][0].where).not.toHaveProperty('id')
   })
 })
