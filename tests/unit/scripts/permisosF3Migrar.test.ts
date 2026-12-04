@@ -412,8 +412,8 @@ describe('confirmación contra producción', () => {
 
 describe('--foto y --aplicar · el servidor en vivo ya es 3a y habla con la MISMA base (Codex f3-código r1 #1 y r2 #1)', () => {
   const respuesta = (body: unknown, status = 200) => ({ ok: status === 200, status, json: async () => body })
-  // La huella de la base de mentira (`7300000000000000001/av-db`), igual a la que calcula `calcularHuellaDeLaBase`.
-  const BD = require('node:crypto').createHash('sha256').update('7300000000000000001/av-db').digest('hex').slice(0, 12) as string
+  // La huella de la base de mentira (`sys:7300000000000000001/av-db`), igual a la que calcula `calcularHuellaDeLaBase`.
+  const BD = require('node:crypto').createHash('sha256').update('sys:7300000000000000001/av-db').digest('hex').slice(0, 12) as string
   const base = { $queryRaw: jest.fn(async () => [{ id: '7300000000000000001', bd: 'av-db' }]) } as any
   const BUENA = respuesta({ status: 'ok', timestamp: 'x', listasExactas: 1, bd: BD })
   const VIEJA = respuesta({ status: 'ok', timestamp: 'x' })

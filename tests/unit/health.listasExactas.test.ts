@@ -10,11 +10,29 @@ import { MARCA_DE_SALUD } from '../../src/lib/permisosDelRol'
 import { calcularHuellaDeLaBase, iniciarHuellaDeLaBase } from '../../src/lib/huellaDeLaBase'
 
 const base = (filas: unknown) => ({ $queryRaw: jest.fn(async () => filas) }) as any
-const ESPERADA = createHash('sha256').update('7300000000000000001/av-db').digest('hex').slice(0, 12)
+const ESPERADA = createHash('sha256').update('sys:7300000000000000001/av-db').digest('hex').slice(0, 12)
 
 describe('huella de la base', () => {
   it('son los primeros 12 hex del sha256 de system_identifier y current_database()', async () => {
     expect(await calcularHuellaDeLaBase(base([{ id: '7300000000000000001', bd: 'av-db' }]))).toBe(ESPERADA)
+  })
+
+  it('si system_identifier no se puede leer (permiso), usa el oid de la base, con otro prefijo para que nunca coincidan', async () => {
+    const db = {
+      $queryRaw: jest
+        .fn()
+        .mockRejectedValueOnce(new Error('permission denied for function pg_control_system'))
+        .mockResolvedValueOnce([{ id: '16384', bd: 'av-db' }]),
+    } as any
+    const esperada = createHash('sha256').update('oid:16384/av-db').digest('hex').slice(0, 12)
+    expect(await calcularHuellaDeLaBase(db)).toBe(esperada)
+    expect(db.$queryRaw).toHaveBeenCalledTimes(2)
+    expect(esperada).not.toBe(createHash('sha256').update('sys:16384/av-db').digest('hex').slice(0, 12))
+  })
+
+  it('si fallan los dos caminos, lanza', async () => {
+    const db = { $queryRaw: jest.fn(async () => Promise.reject(new Error('sin conexión'))) } as any
+    await expect(calcularHuellaDeLaBase(db)).rejects.toThrow()
   })
 
   it('sin fila, lanza (quien la usa decide)', async () => {
