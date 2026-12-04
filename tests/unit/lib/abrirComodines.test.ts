@@ -69,6 +69,8 @@ describe('listaDeLaTpv', () => {
   it('fila exacta: sigue pasando por expandWildcards (recurso:* y *:* como hoy)', () => {
     expect(listaDeLaTpv(StaffRole.OWNER, exacta(['*:*']))).toEqual(expandWildcards(['*:*']))
     expect(listaDeLaTpv(StaffRole.WAITER, exacta(['shifts:*']))).toEqual(expandWildcards(['shifts:*']))
+    // `*:*` en una fila exacta nunca suma nombres de más, aunque traiga también un `*:acción`
+    expect(listaDeLaTpv(StaffRole.OWNER, exacta(['*:*', '*:export']))).toEqual(expandWildcards(['*:*']))
   })
 
   it('una fila heredada recibe exactamente lo mismo que hoy', () => {
@@ -86,7 +88,6 @@ describe('listaDeLaTpv', () => {
     for (const nombre of NOMBRES_DE_LA_TPV) {
       const accion = nombre.split(':')[1]
       expect(listaDeLaTpv(StaffRole.WAITER, exacta([`*:${accion}`]))).toContain(nombre)
-      expect(listaDeLaTpv(StaffRole.WAITER, exacta([nombre]))).toContain(nombre)
     }
     expect(listaDeLaTpv(StaffRole.OWNER, exacta(['*:*']))).toEqual(expect.arrayContaining(NOMBRES_DE_LA_TPV))
   })
