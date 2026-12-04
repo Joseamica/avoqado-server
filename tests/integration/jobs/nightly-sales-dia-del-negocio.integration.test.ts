@@ -158,6 +158,6 @@ describe('D17 · el correo de las 07:02 cuenta el día anterior completo del neg
     expect(correo.html).toContain(`>${el16Mayuscula}, d17-${suffix}</h1>`)
     expect(correo.html).toContain('vs el mismo día de la semana pasada')
     // El horario del día de negocio junto a la fecha (hallazgo #15).
-    expect(correo.html).toContain(' 4:00 a. m. - 3:59 a. m. (')
+    expect(correo.html).toContain(' 4:00 a. m. - 3:59 a. m. del día siguiente (')
   })
 })
