@@ -444,4 +444,35 @@ export const pinScreenLockLearnRateLimiter: RateLimitRequestHandler = rateLimit(
     })
   },
 })
+/**
+ * Huella en lugar del PIN (hz:45c542ef:D1, Codex plan-c-r3 #14/#15): «empezar el alta» (`POST …/dactilar/altas`), donde la persona
+ * acepta el permiso tecleando su PIN. Cubeta PROPIA por sesión (la llave de `llaveDeRelevo`, con su prefijo), 10 cada 15 min en
+ * producción, y devuelve lo que sale bien (`devolverSiSalioBien`): registrar a todo el equipo no gasta intentos, y nunca toca la
+ * cubeta de «Cambiar usuario» ni la del override. Un PIN equivocado (422) sí gasta.
+ */
+const llaveDeAltaDactilar = (req: Request) => `pin-alta-dactilar:${llaveDeRelevo(req)}`
+const almacenAltaDactilar = new AlmacenPorVentana()
+const altaDactilarRateLimiter: RateLimitRequestHandler = rateLimit({
+  windowMs: RATE_LIMIT_CONFIG.IP.windowMs,
+  max: RATE_LIMIT_CONFIG.IP.max,
+  standardHeaders: true,
+  legacyHeaders: false,
+  store: almacenAltaDactilar,
+  requestPropertyName: 'topeAltaDactilar',
+  keyGenerator: llaveDeAltaDactilar,
+  handler: (req: Request, res: Response) => {
+    logger.warn('🚨 Rate limit de registrar huella excedido (por sesión)', { venueId: req.params.venueId || 'unknown', endpoint: req.path })
+    res.status(429).json({
+      error: 'RATE_LIMIT_EXCEEDED',
+      code: 'RATE_LIMIT_EXCEEDED',
+      message: 'Demasiados intentos. Espera 15 minutos.',
+      retryAfter: 15 * 60,
+    })
+  },
+})
+export const pinAltaDactilarRateLimiter: RequestHandler[] = [
+  altaDactilarRateLimiter,
+  devolverSiSalioBien(almacenAltaDactilar, llaveDeAltaDactilar, 'topeAltaDactilar'),
+]
+
 export { llaveDeRelevo as __llaveDeRelevoParaPruebas }

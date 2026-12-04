@@ -70,7 +70,9 @@ async function registrar(p: Persona, v: string = venueId!, staffVenueId: string 
   })
 }
 
-const fila = (staffVenueId: string) => prisma.plantillaDactilar.findUniqueOrThrow({ where: { staffVenueId } })
+// `plantillasCifradas` va omitida por defecto en el cliente (`serverOnlyOmit`): la prueba la pide por nombre.
+const fila = (staffVenueId: string) =>
+  prisma.plantillaDactilar.findUniqueOrThrow({ where: { staffVenueId }, omit: { plantillasCifradas: false } })
 const version = async (v: string = venueId!) =>
   (await prisma.dactilarDeLaSucursal.findUniqueOrThrow({ where: { venueId: v }, select: { version: true } })).version
 

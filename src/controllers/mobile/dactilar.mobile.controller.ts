@@ -1,0 +1,139 @@
+/**
+ * Huella en lugar del PIN (hz:45c542ef:D1): las rutas de la caja (POS de WINDOWS en fase 1). Delgado: lee la petición y llama al
+ * servicio (`plantillaDactilar.service.ts`). La sesión es `authContext.sid`; la caja sale del aparato GUARDADO en esa sesión.
+ */
+import { NextFunction, Request, Response } from 'express'
+import * as servicio from '../../services/mobile/dactilar/plantillaDactilar.service'
+import { VERSION_VIGENTE_DEL_PERMISO } from '../../services/mobile/dactilar/textosDelPermiso'
+
+const ctx = (req: Request) => (req as any).authContext ?? {}
+const sesionId = (req: Request): string | null => ctx(req).sid ?? null
+/** El gerente de la autorización por PIN (ya gastada por `checkPermission`) o, sin ella, la ficha de quien tiene la sesión. */
+const autoriza = (req: Request) =>
+  servicio.quienAutoriza({
+    venueId: req.params.venueId,
+    staffId: ctx(req).userId,
+    overrideAuthorizedBy: ctx(req).overrideAuthorizedBy ?? null,
+  })
+
+/** Primero de toda ruta `/dactilar` (tras el JWT y la membresía): sin llave del servidor, 422 HUELLA_NO_DISPONIBLE. */
+export function exigirDactilar(_req: Request, _res: Response, next: NextFunction) {
+  next(servicio.dactilarDisponible() ? undefined : servicio.errorDeHuella('HUELLA_NO_DISPONIBLE'))
+}
+
+/** Antes de `checkPermission`: la caja, la persona y su PIN. Así un PIN mal tecleado no gasta la autorización del gerente. */
+export async function revisarPersonaDelAlta(req: Request, _res: Response, next: NextFunction) {
+  try {
+    await servicio.revisarPersonaDelAlta({
+      venueId: req.params.venueId,
+      sesionId: sesionId(req),
+      staffVenueId: req.body.staffVenueId,
+      pinDeLaPersona: req.body.pinDeLaPersona,
+    })
+    next()
+  } catch (error) {
+    next(error)
+  }
+}
+
+/** @route POST /api/v1/mobile/venues/:venueId/dactilar/caja */
+export async function activarCaja(req: Request, res: Response, next: NextFunction) {
+  try {
+    res
+      .status(200)
+      .json(await servicio.activarCaja({ venueId: req.params.venueId, sesionId: sesionId(req), autorizoStaffVenueId: await autoriza(req) }))
+  } catch (error) {
+    next(error)
+  }
+}
+
+/** @route POST /api/v1/mobile/venues/:venueId/dactilar/altas */
+export async function empezarAlta(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { staffVenueId, pinDeLaPersona, consentimientoVersion } = req.body
+    const r = await servicio.empezarAlta({
+      venueId: req.params.venueId,
+      sesionId: sesionId(req),
+      autorizoStaffVenueId: await autoriza(req),
+      staffVenueId,
+      pinDeLaPersona,
+      consentimientoVersion,
+    })
+    res.status(201).json(r)
+  } catch (error) {
+    next(error)
+  }
+}
+
+/** @route POST /api/v1/mobile/venues/:venueId/dactilar/altas/guardar — 201, o 200 si ya estaba guardada con esa llave. */
+export async function guardarAlta(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { llave, formato, plantillas, versionComparada } = req.body
+    const r = await servicio.guardarAlta({
+      venueId: req.params.venueId,
+      sesionId: sesionId(req),
+      llave,
+      formato,
+      plantillas,
+      versionComparada,
+    })
+    res.status(r.yaEstaba ? 200 : 201).json(r)
+  } catch (error) {
+    next(error)
+  }
+}
+
+/** @route GET /api/v1/mobile/venues/:venueId/dactilar?version=N */
+export async function huellas(req: Request, res: Response, next: NextFunction) {
+  try {
+    const version = (req.query as { version?: number }).version
+    res.status(200).json(await servicio.huellasParaLaCaja({ venueId: req.params.venueId, sesionId: sesionId(req), version }))
+  } catch (error) {
+    next(error)
+  }
+}
+
+/** @route GET /api/v1/mobile/venues/:venueId/dactilar/personas?buscar=&pagina= */
+export async function personas(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { buscar, pagina } = req.query as { buscar?: string; pagina?: number }
+    res.status(200).json(await servicio.personasParaRegistrar({ venueId: req.params.venueId, sesionId: sesionId(req), buscar, pagina }))
+  } catch (error) {
+    next(error)
+  }
+}
+
+/** @route GET /api/v1/mobile/venues/:venueId/dactilar/permiso?staffVenueId= */
+export async function permiso(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { staffVenueId } = req.query as { staffVenueId: string }
+    res.status(200).json(
+      await servicio.permisoParaLaCaja({
+        venueId: req.params.venueId,
+        sesionId: sesionId(req),
+        staffVenueId,
+        version: VERSION_VIGENTE_DEL_PERMISO,
+      }),
+    )
+  } catch (error) {
+    next(error)
+  }
+}
+
+/** @route DELETE /api/v1/mobile/venues/:venueId/dactilar/:staffVenueId?revision=R */
+export async function quitar(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { venueId, staffVenueId } = req.params
+    await servicio.cajaDeLaSucursal({ venueId, sesionId: sesionId(req) })
+    const r = await servicio.quitarPlantillaDactilar({
+      venueId,
+      staffVenueId,
+      revision: (req.query as { revision: string }).revision,
+      quitadaPorStaffVenueId: await autoriza(req),
+      por: 'pos',
+    })
+    res.status(200).json(r)
+  } catch (error) {
+    next(error)
+  }
+}
