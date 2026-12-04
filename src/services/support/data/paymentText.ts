@@ -2,6 +2,7 @@ import type { CardBrand, PaymentMethod, Prisma } from '@prisma/client'
 import type { PaymentByAmountRow } from '@/services/dashboard/paymentByAmount.dashboard.service'
 import type { DataRequest, DataScope, ParamsResult } from './catalog'
 import type { template } from './check'
+import { venueDayKey } from '@/utils/venueDateKeys'
 import { matchAmount, timeWindows, type TimeWindow } from './params'
 
 /**
@@ -19,14 +20,12 @@ export interface PaymentParams {
   /** La persona dijo una hora: la respuesta dice sus ventanas («hoy entre 13:30 y 14:30»), no sólo el día. */
   timed: boolean
   /**
-   * Las ventanas caen en dos días (S2, hz:117e7d39:D6: «ayer a las 2» busca la madrugada de ayer y la de hoy, que cierra el día de negocio
-   * de ayer): la misma hora sale dos veces, así que cada ventana y cada cobro dicen su fecha.
+   * Las ventanas empiezan en días de calendario distintos (S2, hz:117e7d39:D6: «ayer a las 2» busca la madrugada de ayer y la de hoy, que
+   * cierra el día de negocio de ayer; «hoy a las 2» a las 02:45 busca las 2 de hoy y las 14 de ayer): cada ventana y cada cobro dicen su
+   * fecha. En un solo día, sin fecha.
    */
   dated: boolean
 }
-
-/** Más de 20 h entre la primera y la última ventana: la misma hora en dos días (dos lecturas de la madrugada, 24 h aparte, o 23 y 25). */
-const TWO_DAYS = 20 * 3_600_000
 
 /**
  * Hoy o ayer (sin día, hoy), el monto obligatorio y la hora opcional, cada uno creído sólo si está en el mensaje (los de `params.ts`,
@@ -39,7 +38,7 @@ export function paymentParams(request: DataRequest, message: string, scope: Data
   if (!amount) return { ok: false, refusal: 'PARAM_AMOUNT' }
   const windows = timeWindows(request.time, message, day, scope)
   if (!windows) return { ok: false, refusal: 'PARAM_TIME' }
-  const dated = windows.length > 1 && windows[windows.length - 1].from.getTime() - windows[0].from.getTime() > TWO_DAYS
+  const dated = new Set(windows.map(w => venueDayKey(w.from, scope.timezone))).size > 1
   return { ok: true, value: { amount, day, windows, timed: Boolean(request.time?.trim()), dated } }
 }
 
