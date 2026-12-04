@@ -388,8 +388,12 @@ export async function exigirServidorConListasExactas(
     }
     return propias.get(metodo)!
   }
-  for (let i = 0; i < veces; i++) {
-    if (i > 0) await esperar(2000)
+  // Codex r5: una lectura SIN `bd` (la primera huella del servidor todavía se calcula) no detiene ni cuenta entre las buenas:
+  // se espera y se vuelve a leer, hasta `veces` lecturas así. Una `bd` mal formada o distinta detiene al instante.
+  let buenas = 0
+  let sinHuella = 0
+  for (let leidas = 0; buenas < veces; leidas++) {
+    if (leidas > 0) await esperar(2000)
     let cuerpo: unknown
     try {
       const r = await pedir(url)
@@ -399,9 +403,10 @@ export async function exigirServidorConListasExactas(
       throw new Detenido(`No se pudo leer ${url} del servidor en vivo (${(e as Error).message}). No se escribió nada.`)
     }
     const salud = (cuerpo ?? {}) as Record<string, unknown>
-    const lectura = `${url}, lectura ${i + 1} de ${veces}`
+    const lectura = `${url}, lectura ${leidas + 1}`
     if (salud.listasExactas !== MARCA_DE_SALUD.listasExactas)
       throw new Detenido(`El servidor en vivo (${lectura}) todavía no es el 3a: publica el SERVIDOR 3a primero. No se escribió nada.`)
+    if (salud.bd == null && ++sinHuella <= veces) continue
     const metodo = metodoDeHuella(salud.bd)
     if (!metodo)
       throw new Detenido(
@@ -412,6 +417,7 @@ export async function exigirServidorConListasExactas(
       throw new Detenido(
         `El servidor en vivo (${lectura}) habla con otra base (huella ${String(salud.bd)}, esta base es ${esta}): revisa --servidor y --base; si Postgres se acaba de reiniciar, el servidor tarda hasta un minuto en verlo: reintenta en un minuto. No se escribió nada.`,
       )
+    buenas++
   }
 }
 

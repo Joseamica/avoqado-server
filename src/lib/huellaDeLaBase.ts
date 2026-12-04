@@ -3,7 +3,7 @@ import type { PrismaClient } from '@prisma/client'
 
 /**
  * Huella corta y opaca de la base de datos (Codex f3-código r2 #1, r3 y r4, hz:e255fb63:D3). El SERVIDOR la pone en `/health`
- * como `bd`, recalculada a lo más cada minuto (`crearHuellaDeLaBase`); el script de la fase 3 la calcula con SU conexión, con
+ * como `bd`, refrescada cada minuto sin hacer esperar al chequeo (`crearHuellaDeLaBase`); el script de la fase 3 la calcula con SU conexión, con
  * ESTA misma función y con el MISMO método que dice el valor del servidor, y exige que coincidan: así sabe que el servidor en
  * vivo habla con la MISMA base que va a convertir. No dice nada de la base (ni nombre ni host).
  *
@@ -53,14 +53,18 @@ export function metodoDeHuella(bd: unknown): MetodoDeHuella | null {
 
 /** Cuánto vale la huella guardada antes de volver a calcularla (Codex f3-código r4: un reinicio de Postgres cambia la `oid`). */
 export const VIGENCIA_DE_LA_HUELLA_MS = 60_000
-/** `/health` es la revisión de salud de Render: nunca espera a la base más que esto (si no, contesta con la última buena). */
+/** `/health` es la revisión de salud de Render: sin huella guardada, nunca espera a la base más que esto. */
 export const ESPERA_MAXIMA_DE_LA_HUELLA_MS = 1_000
 
+type Vuelo = { desde: number; p: Promise<string | undefined> }
+
 /**
- * La huella para `/health`: se calcula al pedirla, se guarda en memoria a lo más `VIGENCIA_DE_LA_HUELLA_MS` y luego se recalcula.
- * - Una sola consulta en vuelo: las peticiones que llegan mientras tanto esperan la misma.
+ * La huella para `/health` (Codex f3-código r4 y r5): se calcula al pedirla y se guarda; a los `VIGENCIA_DE_LA_HUELLA_MS` se refresca.
+ * - Con huella guardada contesta AL INSTANTE con ella; si venció, arranca el refresco atrás. Sólo sin huella todavía espera la
+ *   consulta, a lo más `esperaMaxima` (luego contesta sin huella y la consulta sigue sola).
+ * - Una sola consulta en vuelo; una que lleva más de `VIGENCIA_DE_LA_HUELLA_MS` se abandona y la siguiente petición arranca otra.
+ *   Lo que conteste una abandonada no pisa nada.
  * - Si el cálculo falla, `avisar` y se queda la última buena (o ninguna) otro minuto. Nunca lanza.
- * - Si la base tarda más de `esperaMaxima`, contesta con la última buena y el cálculo sigue solo: la salud nunca se cuelga.
  */
 export function crearHuellaDeLaBase(
   db: Pick<PrismaClient, '$queryRaw'>,
@@ -69,7 +73,7 @@ export function crearHuellaDeLaBase(
   const ahora = o.ahora ?? (() => Date.now())
   let valor: string | undefined
   let calculadaEn = -Infinity
-  let enVuelo: Promise<string | undefined> | undefined
+  let enVuelo: Vuelo | undefined
   const avisar = (e: unknown) => {
     try {
       o.avisar?.(e)
@@ -77,21 +81,38 @@ export function crearHuellaDeLaBase(
       // el aviso tampoco puede tumbar la salud
     }
   }
-  return () => {
-    if (ahora() - calculadaEn < VIGENCIA_DE_LA_HUELLA_MS) return Promise.resolve(valor)
-    enVuelo ??= calcularHuellaDeLaBase(db)
-      .then(
-        h => (valor = h),
+  // Sólo la consulta vigente escribe el resultado.
+  const terminar = (vuelo: Vuelo, h?: string) => {
+    if (enVuelo === vuelo) {
+      if (h) valor = h
+      calculadaEn = ahora()
+      enVuelo = undefined
+    }
+    return valor
+  }
+  const refrescar = (): Promise<string | undefined> => {
+    if (enVuelo && ahora() - enVuelo.desde < VIGENCIA_DE_LA_HUELLA_MS) return enVuelo.p
+    const vuelo: Vuelo = {
+      desde: ahora(),
+      p: calcularHuellaDeLaBase(db).then(
+        h => terminar(vuelo, h),
         e => {
           avisar(e)
-          return valor
+          return terminar(vuelo)
         },
-      )
-      .finally(() => {
-        calculadaEn = ahora()
-        enVuelo = undefined
-      })
-    return conTope(enVuelo, o.esperaMaxima ?? ESPERA_MAXIMA_DE_LA_HUELLA_MS, () => valor)
+      ),
+    }
+    enVuelo = vuelo
+    return vuelo.p
+  }
+  return () => {
+    const vencida = ahora() - calculadaEn >= VIGENCIA_DE_LA_HUELLA_MS
+    if (valor !== undefined) {
+      if (vencida) void refrescar()
+      return Promise.resolve(valor)
+    }
+    if (!vencida) return Promise.resolve(undefined)
+    return conTope(refrescar(), o.esperaMaxima ?? ESPERA_MAXIMA_DE_LA_HUELLA_MS, () => valor)
   }
 }
 

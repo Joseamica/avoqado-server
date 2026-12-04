@@ -329,16 +329,25 @@ app.use(API_PREFIX, mainApiRouter)
 
 // Health check endpoints
 // Lightweight check for load balancers (a lo más una consulta ligera por minuto, para `bd`)
-// `bd`: la huella de la base con la que habla este servidor (permisos fase 3). A lo más una consulta por minuto y nunca más de 1 s
-// de espera (`crearHuellaDeLaBase`); si no se pudo calcular, falta. La salud sigue contestando ok pase lo que pase con la base.
-let huellaParaLaSalud: (() => Promise<string | undefined>) | undefined
+// `bd`: la huella de la base con la que habla este servidor (permisos fase 3). Con huella guardada contesta al instante y la
+// refresca atrás cada minuto; sólo la primera vez espera la consulta, a lo más 1 s (`crearHuellaDeLaBase`). Si no hay huella, falta.
+// La PROMESA se guarda antes de cualquier `await`: dos chequeos en frío comparten una sola instancia (Codex r5). La salud sigue
+// contestando ok pase lo que pase con la base.
+let huellaParaLaSalud: Promise<() => Promise<string | undefined>> | undefined
 app.get('/health', async (req: ExpressRequest, res: ExpressResponse) => {
   let bd: string | undefined
   try {
-    huellaParaLaSalud ??= crearHuellaDeLaBase((await import('./utils/prismaClient')).default, {
-      avisar: e => logger.warn('⚠️  No se pudo calcular la huella de la base para /health', e),
-    })
-    bd = await huellaParaLaSalud()
+    huellaParaLaSalud ??= import('./utils/prismaClient')
+      .then(m =>
+        crearHuellaDeLaBase(m.default, {
+          avisar: e => logger.warn('⚠️  No se pudo calcular la huella de la base para /health', e),
+        }),
+      )
+      .catch(e => {
+        huellaParaLaSalud = undefined
+        throw e
+      })
+    bd = await (await huellaParaLaSalud)()
   } catch {
     bd = undefined
   }

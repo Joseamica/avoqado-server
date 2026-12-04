@@ -464,12 +464,40 @@ describe('--foto y --aplicar · el servidor en vivo ya es 3a y habla con la MISM
     // Codex r4: justo después de reiniciar Postgres, `/health` trae hasta un minuto la huella vieja: el aviso dice que se reintente.
     ['un servidor 3a de OTRA base', [BUENA, BUENA, salud('sys-aaaaaaaaaaaa'), BUENA, BUENA], /otra base.*reintenta en un minuto/],
     ['un servidor 3a de OTRA base por el respaldo', [BUENA, salud('oid-aaaaaaaaaaaa'), BUENA, BUENA, BUENA], /otra base/],
-    ['un servidor 3a sin huella', [BUENA, salud(), BUENA, BUENA, BUENA], /no trae una huella válida/],
     ['una huella sin método', [BUENA, salud(hex('sys:7300000000000000001/av-db')), BUENA, BUENA, BUENA], /no trae una huella válida/],
   ])('🔴 se niega con %s', async (_caso, respuestas, mensaje) => {
     const fetch = jest.fn()
     for (const r of respuestas) fetch.mockResolvedValueOnce(r)
     await expect(exigirServidorConListasExactas('https://api.ejemplo.test', base, { fetch, esperar: sinEsperar })).rejects.toThrow(mensaje)
+  })
+
+  it.each([1, 5])(
+    '🔴 una lectura SIN `bd` (la huella todavía se calcula) no detiene: espera 2 s y vuelve a leer, sin contarla (%i sin bd + 5 buenas)',
+    async sinBd => {
+      const fetch = jest.fn(async (_url: string) => BUENA)
+      for (let i = 0; i < sinBd; i++) fetch.mockResolvedValueOnce(salud())
+      const esperar = jest.fn(async (_ms: number) => undefined)
+      await expect(exigirServidorConListasExactas('https://api.ejemplo.test', base, { fetch, esperar })).resolves.toBeUndefined()
+      expect(fetch).toHaveBeenCalledTimes(sinBd + 5)
+      expect(esperar).toHaveBeenCalledTimes(sinBd + 4)
+      expect(esperar.mock.calls.every(([ms]) => ms === 2000)).toBe(true)
+    },
+  )
+
+  it('🔴 con 6 lecturas sin `bd`, se niega («no trae una huella válida»)', async () => {
+    const fetch = cinco(salud())
+    await expect(exigirServidorConListasExactas('https://api.ejemplo.test', base, { fetch, esperar: sinEsperar })).rejects.toThrow(
+      /no trae una huella válida.*ausente/,
+    )
+    expect(fetch).toHaveBeenCalledTimes(6)
+  })
+
+  it('🔴 una `bd` presente pero mal formada se niega al instante, sin volver a leer', async () => {
+    const fetch = cinco(salud('sys-xyz'))
+    await expect(exigirServidorConListasExactas('https://api.ejemplo.test', base, { fetch, esperar: sinEsperar })).rejects.toThrow(
+      /no trae una huella válida/,
+    )
+    expect(fetch).toHaveBeenCalledTimes(1)
   })
 
   it('🔴 se niega si no puede calcular ninguna huella de su propia base', async () => {

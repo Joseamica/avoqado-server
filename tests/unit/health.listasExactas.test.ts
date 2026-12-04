@@ -69,16 +69,19 @@ describe('huella de la base', () => {
   })
 })
 
-describe('huella para /health: se recalcula cada minuto (Codex f3-código r4)', () => {
+describe('huella para /health: se recalcula cada minuto (Codex f3-código r4 y r5)', () => {
   const REINICIADO = { ...OID, arranque: '1733339999000000' }
   const DESPUES = `oid-${hex('oid:16384/av-db/1733339999000000')}`
+  const otraFila = (n: number) => ({ id: `730000000000000000${n}`, bd: 'av-db' })
+  const otra = (n: number) => `sys-${hex(`sys:730000000000000000${n}/av-db`)}`
+  const vaciar = () => new Promise(r => setImmediate(r))
   let t: number
   const reloj = () => t
   beforeEach(() => {
     t = 1_000_000
   })
 
-  it('🔴 un reinicio de Postgres se ve a más tardar al minuto, y dentro del minuto sale de la memoria sin consultar', async () => {
+  it('🔴 un reinicio de Postgres se ve al minuto: el chequeo que vence contesta la guardada y arranca el refresco', async () => {
     const opciones: { sys: 'sin-permiso'; oid: object } = { sys: 'sin-permiso', oid: OID }
     const db = baseFalsa(opciones)
     const huella = crearHuellaDeLaBase(db, { ahora: reloj })
@@ -89,6 +92,8 @@ describe('huella para /health: se recalcula cada minuto (Codex f3-código r4)', 
     expect(await huella()).toBe(DE_RESPALDO)
     expect(db.$queryRaw).toHaveBeenCalledTimes(consultas)
     t += 1
+    expect(await huella()).toBe(DE_RESPALDO)
+    await vaciar()
     expect(await huella()).toBe(DESPUES)
   })
 
@@ -106,6 +111,7 @@ describe('huella para /health: se recalcula cada minuto (Codex f3-código r4)', 
     falla = true
     t += VIGENCIA_DE_LA_HUELLA_MS
     expect(await huella()).toBe(ESPERADA)
+    await vaciar()
     expect(avisar).toHaveBeenCalledTimes(1)
     const consultas = db.$queryRaw.mock.calls.length
     t += VIGENCIA_DE_LA_HUELLA_MS - 1
@@ -123,15 +129,66 @@ describe('huella para /health: se recalcula cada minuto (Codex f3-código r4)', 
     expect(db.$queryRaw).toHaveBeenCalledTimes(1)
   })
 
-  it('si la base tarda, contesta sin esperarla (la salud no se cuelga) y la consulta sigue sola', async () => {
+  it('sin huella todavía y la base lenta, contesta sin esperarla más del tope y la consulta sigue sola', async () => {
     let soltar!: (v: unknown) => void
     const db = { $queryRaw: jest.fn(() => new Promise(r => (soltar = r))) } as any
     const huella = crearHuellaDeLaBase(db, { ahora: reloj, esperaMaxima: 5 })
     expect(await huella()).toBeUndefined()
     soltar([SYS])
-    await new Promise(r => setImmediate(r))
+    await vaciar()
     expect(await huella()).toBe(ESPERADA)
     expect(db.$queryRaw).toHaveBeenCalledTimes(1)
+  })
+
+  describe('con un refresco colgado (Codex r5)', () => {
+    const pendientes: Array<(v: unknown) => void> = []
+    const baseQueSeCuelga = () => {
+      let colgar = false
+      const db = {
+        $queryRaw: jest.fn(() => (colgar ? new Promise(r => pendientes.push(r)) : Promise.resolve([SYS]))),
+      } as any
+      return { db, colgar: () => (colgar = true) }
+    }
+    beforeEach(() => {
+      pendientes.length = 0
+    })
+
+    it('🔴 con una huella guardada, cada chequeo contesta al instante y hay un solo refresco en vuelo', async () => {
+      const { db, colgar } = baseQueSeCuelga()
+      // Sin el tope de 1 s: si algún chequeo esperara la consulta colgada, esta prueba no terminaría.
+      const huella = crearHuellaDeLaBase(db, { ahora: reloj, esperaMaxima: 10 * 60_000 })
+      expect(await huella()).toBe(ESPERADA)
+      colgar()
+      t += VIGENCIA_DE_LA_HUELLA_MS
+      for (let i = 0; i < 5; i++) {
+        expect(await huella()).toBe(ESPERADA)
+        t += 1_000
+      }
+      expect(db.$queryRaw).toHaveBeenCalledTimes(2)
+    })
+
+    it('🔴 una consulta colgada más de un minuto se abandona: arranca otra, su resultado manda, y la vieja que llega tarde no pisa', async () => {
+      const { db, colgar } = baseQueSeCuelga()
+      const huella = crearHuellaDeLaBase(db, { ahora: reloj, esperaMaxima: 10 * 60_000 })
+      expect(await huella()).toBe(ESPERADA)
+      colgar()
+      t += VIGENCIA_DE_LA_HUELLA_MS
+      expect(await huella()).toBe(ESPERADA) // arranca la 1.ª (se cuelga)
+      t += VIGENCIA_DE_LA_HUELLA_MS
+      expect(await huella()).toBe(ESPERADA) // la 1.ª ya lleva un minuto: arranca la 2.ª
+      expect(db.$queryRaw).toHaveBeenCalledTimes(3)
+      const [primera, segunda] = pendientes
+      primera([otraFila(2)]) // la abandonada llega tarde, con la 2.ª todavía en vuelo
+      await vaciar()
+      expect(await huella()).toBe(ESPERADA)
+      expect(db.$queryRaw).toHaveBeenCalledTimes(3) // la 2.ª sigue siendo la consulta en vuelo
+      segunda([otraFila(3)])
+      await vaciar()
+      expect(await huella()).toBe(otra(3))
+      t += VIGENCIA_DE_LA_HUELLA_MS - 1
+      expect(await huella()).toBe(otra(3))
+      expect(db.$queryRaw).toHaveBeenCalledTimes(3)
+    })
   })
 })
 
@@ -143,13 +200,24 @@ describe('GET /health', () => {
     ahora = jest.spyOn(Date, 'now')
   })
   afterEach(() => ahora.mockRestore())
+  const consultasDeHuella = () =>
+    prismaMock.$queryRaw.mock.calls.filter((c: unknown[]) => String((c[0] as string[])?.join?.('?')).includes('pg_control_system')).length
+  // El manejador de la ruta, llamado directo: dos peticiones que entran en el MISMO instante, antes de cualquier `await`.
+  const pedirSalud = () => {
+    const capa = (app as any)._router.stack.find((l: any) => l.route?.path === '/health')
+    return new Promise<any>(resolve => {
+      const res: any = { status: () => res, json: (cuerpo: unknown) => resolve(cuerpo) }
+      capa.route.stack[0].handle({}, res, () => undefined)
+    })
+  }
 
-  it('si la consulta falla, no trae `bd`, avisa, no lanza y sigue contestando ok con la marca', async () => {
+  it('🔴 en frío, dos chequeos a la vez hacen UNA sola consulta; si falla, no traen `bd`, avisan y siguen contestando ok', async () => {
     ahora.mockReturnValue(T0)
-    const res = await request(app).get('/health')
-    expect(res.status).toBe(200)
-    expect(res.body).toEqual({ status: 'ok', timestamp: expect.any(String), listasExactas: 1 })
+    const [uno, dos] = await Promise.all([pedirSalud(), pedirSalud()])
+    expect(consultasDeHuella()).toBe(1)
+    for (const cuerpo of [uno, dos]) expect(cuerpo).toEqual({ status: 'ok', timestamp: expect.any(String), listasExactas: 1 })
     expect(MARCA_DE_SALUD).toEqual({ listasExactas: 1 })
+    expect(logger.warn).toHaveBeenCalledTimes(1)
     expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('huella de la base'), expect.anything())
   })
 
@@ -157,6 +225,7 @@ describe('GET /health', () => {
     ahora.mockReturnValue(T0 + VIGENCIA_DE_LA_HUELLA_MS)
     prismaMock.$queryRaw.mockImplementationOnce(async () => [SYS])
     const res = await request(app).get('/health')
+    expect(res.status).toBe(200)
     expect(res.body).toEqual({ status: 'ok', timestamp: expect.any(String), listasExactas: 1, bd: ESPERADA })
   })
 
