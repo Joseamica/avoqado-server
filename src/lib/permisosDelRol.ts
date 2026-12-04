@@ -2,6 +2,7 @@ import { type Prisma, StaffRole } from '@prisma/client'
 import {
   DEFAULT_PERMISSIONS,
   PERMISSION_DEPENDENCIES,
+  evaluatePermissionList,
   getAllIndividualPermissions,
   getAllValidPermissions,
   getEffectiveRolePermissions,
@@ -161,4 +162,29 @@ export function filaConcedeSinQueQuitarConceda(role: StaffRole, fila: FilaDeRol 
 export function efectivosDeFilaParaLaSesionDelPanel(role: StaffRole, fila: FilaDeRol | null | undefined): string[] {
   if (esListaExacta(fila)) return efectivosDeFila(role, fila)
   return getEffectiveRolePermissions(role, fila?.permissions ?? null)
+}
+
+/**
+ * Cada comodín (`*:*`, `recurso:*`, `*:acción`) abierto en los permisos CONCRETOS conocidos que cubre; los concretos y
+ * `SIN_PERMISOS` pasan igual. Ordenado y sin repetidos. Para quien necesita nombres literales (la TPV, las casillas del editor).
+ */
+export function abrirComodines(lista: string[]): string[] {
+  const comodines = lista.filter(esComodin)
+  return [...new Set([...lista.filter(p => !esComodin(p)), ...permisosConocidos().filter(p => permissionListGrants(comodines, p))])].sort()
+}
+
+/** La fila como quedaría escrita en lista exacta (para medir una conversión antes de escribirla). */
+export function filaComoListaExacta(fila: FilaDeRol, lista: string[]): FilaDeRol {
+  return { ...fila, exactPermissions: lista, exactSince: new Date() }
+}
+
+/**
+ * La regla de la ruta del catálogo de sucursal (`catalogOverrideRead.service.ts`) para quien NO tiene Conjunto de Permisos.
+ * - Una fila guardada manda aunque esté vacía; una HEREDADA además debe nombrar el permiso en sus líneas (sin la fábrica) y
+ *   respetar lo QUITADO, como `checkPermission`. Una lista exacta YA es la lista completa.
+ * - Sin fila, SUPERADMIN no entra: esta ruta nunca hereda su comodín de plataforma.
+ */
+export function filaConcedeElCatalogoDeSucursal(role: StaffRole, fila: FilaDeRol | null | undefined, permiso: string): boolean {
+  if (!fila) return role !== StaffRole.SUPERADMIN && filaConcede(role, null, permiso)
+  return (esListaExacta(fila) || evaluatePermissionList(fila.permissions, permiso)) && filaConcede(role, fila, permiso)
 }
