@@ -2196,22 +2196,24 @@ export async function crearVentaDeMostradorEnTx(
   // Codex r5 #2: en línea, sólo una etiqueta de CUENTA del negocio (la que se leyó arriba); una de renglón no puede gastar su cupo
   // con una rebaja de cuenta. Codex r6 #1: de la cola, cualquier etiqueta del negocio: la venta ya se cobró con ella y el dueño pudo
   // cambiar el alcance antes de que sincronizara. hz:b0c28cec:D17: la fila del importe libre lleva esta MISMA etiqueta (id y nombre),
-  // así que fila con `discountId` ⇔ uso contado. Codex r1 #3 (D17): si un renglón ya trae ese mismo descuento, la etiqueta no da otra
+  // así que fila con `discountId` ⇒ uso contado. Codex r1 #3 (D17): si un renglón ya trae ese mismo descuento, la etiqueta no da otra
   // fila con su id (el uso ya cuenta una vez por el renglón; dos filas contarían dos para el tope por clienta).
-  const etiquetaPedida =
+  const etiquetaQueSuma =
     !orderDiscount &&
     !cupon &&
     !prep.descuentoDelCliente &&
     input.descuentoDeCatalogoId &&
     etiquetaDeCuenta != null &&
-    (enLaCola || etiquetaDeCuenta.scope === 'ORDER') &&
-    !discounts.some(d => d.id === input.descuentoDeCatalogoId)
+    (enLaCola || etiquetaDeCuenta.scope === 'ORDER')
       ? { discountId: input.descuentoDeCatalogoId, name: etiquetaDeCuenta.name }
       : undefined
+  const etiquetaPedida = etiquetaQueSuma && !discounts.some(d => d.id === etiquetaQueSuma.discountId) ? etiquetaQueSuma : undefined
   // Codex r1 #1 (D17): el dueño puede borrar el descuento entre la lectura de arriba y el alta de la fila; la referencia tumbaría la venta
   // ya cobrada (500). `FOR KEY SHARE` lo deja vivo hasta el commit (el borrado espera y luego deja la fila sin id, con su nombre); no
   // choca con la suma del contador (`FOR NO KEY UPDATE`). Si ya se borró, la fila queda como hoy: «Descuento de la cuenta» manual.
   // Codex r2 #1: `SKIP LOCKED` — un borrado EN CURSO (que puede estar esperando a otra caja) no frena la venta: sin candado, sin id.
+  // Codex r3 #1: el USO se suma igual que antes de D17 (`etiquetaQueSuma`); el candado sólo decide si la fila lleva id y nombre. Si el
+  // borrado termina, la suma no encuentra el descuento y no hace nada; si falla, el uso cuenta como hoy.
   const etiquetaQueCuenta =
     etiquetaPedida &&
     (
@@ -2224,7 +2226,7 @@ export async function crearVentaDeMostradorEnTx(
     ids: [
       ...venta.discounts.map(d => d.id),
       ...(conDelCliente && prep.descuentoDelCliente ? [prep.descuentoDelCliente.discountId] : []),
-      ...(importeLibreRegistrado && etiquetaQueCuenta ? [etiquetaQueCuenta.discountId] : []),
+      ...(importeLibreRegistrado && etiquetaQueSuma ? [etiquetaQueSuma.discountId] : []),
     ],
     quien: input.performedBy ?? validatedStaffId ?? null,
   })

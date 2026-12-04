@@ -715,7 +715,7 @@ describe('🔴 hz:b0c28cec:D17: la fila del importe libre lleva la etiqueta del 
     expect(db.catalogo[PROMO].currentUses).toBe(3)
   })
 
-  it('🔴 Codex r1 #1: el dueño lo borró entre la lectura y el alta (el candado FOR KEY SHARE ya no lo encuentra): fila manual, nunca 500', async () => {
+  it('🔴 Codex r1 #1 / r2 #1 / r3 #1: el candado no la toma (borrada o con un borrado en curso): fila manual, nunca 500, y el uso se suma como antes', async () => {
     const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { currentUses: 2 }) })
     const original = prismaMock.$queryRaw.getMockImplementation()!
     const candados: string[] = []
@@ -732,7 +732,8 @@ describe('🔴 hz:b0c28cec:D17: la fila del importe libre lleva la etiqueta del 
     expect(filasDe(db, orden.id)).toEqual([
       expect.objectContaining({ discountId: null, name: 'Descuento de la cuenta', isManual: true, amount: 10 }),
     ])
-    expect(db.catalogo[PROMO].currentUses).toBe(2)
+    // Igual que antes de D17: si el borrado falla, el uso ya contó; si termina, la suma real no encuentra el descuento.
+    expect(db.catalogo[PROMO].currentUses).toBe(3)
   })
 
   it('🔴 Codex r1 #3: si un renglón ya trae ese mismo descuento, la etiqueta no da una segunda fila con su id (un uso, una fila)', async () => {
