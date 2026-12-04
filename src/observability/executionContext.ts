@@ -69,7 +69,7 @@ export interface ExecutionContext {
    * La app que llama, como se presenta (`x-device-platform`, `x-app-version`), recortado. Lo lee la cuenta del renglón por peso
    * (`importePorPeso.ts`) para dejar a iOS < 1.15.2 con la cuenta vieja. Nunca se registra en el log (no está en la lista).
    */
-  cliente?: { plataforma?: string; version?: string }
+  cliente?: { plataforma?: string; version?: string; versionCode?: number }
   /** La petición entró por el montaje `/tpv` (lo marca el enrutador, escriba como escriba la URL); también la lee `importePorPeso.ts`. */
   rutaDeLaTpv?: true
   /**

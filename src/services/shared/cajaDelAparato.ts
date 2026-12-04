@@ -1,0 +1,73 @@
+import type { Prisma, TerminalType } from '@prisma/client'
+import { getContext } from '@/observability/executionContext'
+import { parseVersionCode } from '@/utils/appHeaders'
+
+/**
+ * Varias cajas por sucursal (hz:de3ca3e4:D1): ¿en qué caja cae el efectivo de un aparato?
+ *  - PRINCIPAL: la caja de siempre (`cashRegisterId = null`).
+ *  - EXTRA: una caja que creó el dueño.
+ *  - NINGUNA: el aparato no maneja efectivo (`sinCaja`).
+ * Un aparato cuya app NO conoce las varias cajas se queda en PRINCIPAL aunque su ficha diga otra cosa: no sabría pintar ni
+ * respetar la caja, y mandarle un «ninguna» lo dejaría sin poder cobrar.
+ */
+export type Caja = { tipo: 'PRINCIPAL' } | { tipo: 'EXTRA'; id: string } | { tipo: 'NINGUNA' }
+
+const PRINCIPAL: Caja = { tipo: 'PRINCIPAL' }
+
+/** `null` para la principal; el id para una extra. Nunca con NINGUNA donde se busca una sesión. */
+export function cajaKey(c: Caja): string | null {
+  return c.tipo === 'EXTRA' ? c.id : null
+}
+
+/**
+ * Build mínimo de cada app que ya entiende las varias cajas. `null` = esa app todavía no las entiende (siempre PRINCIPAL).
+ * ponytail: aún sin números reales (las apps no han salido); se llenan al publicar cada app. WINDOWS manda un build fijo (55)
+ * cuando la Tienda no encuentra el release, así que no se habilita hasta que ese número sea de fiar.
+ */
+export const VERSION_MINIMA_VARIAS_CAJAS: Record<TerminalType, number | null> = {
+  TPV_ANDROID: null,
+  TPV_IOS: null,
+  PRINTER_RECEIPT: null,
+  PRINTER_KITCHEN: null,
+  KDS: null,
+  POS_ANDROID: null,
+  POS_IOS: null,
+  POS_DESKTOP: null,
+}
+
+export function cajaEfectiva(t: { type: TerminalType; cashRegisterId: string | null; sinCaja: boolean }, versionCode: number | null): Caja {
+  const minima = VERSION_MINIMA_VARIAS_CAJAS[t.type]
+  if (minima == null || versionCode == null || versionCode < minima) return PRINCIPAL
+  if (t.sinCaja) return { tipo: 'NINGUNA' }
+  return t.cashRegisterId ? { tipo: 'EXTRA', id: t.cashRegisterId } : PRINCIPAL
+}
+
+type Memo = { venueId: string; caja: Caja }
+const memos = new WeakMap<object, Memo>()
+
+/**
+ * La caja del aparato que hace ESTA petición. Se memoriza en el contexto de la petición (una sola consulta por petición).
+ * Sin aparato conocido, aparato desconocido o de otra sucursal → PRINCIPAL, sin error.
+ * Versión: `X-App-Version-Code` de la petición; si no viene, `Terminal.version` si es un entero (si no, PRINCIPAL).
+ */
+export async function cajaDeLaPeticion(db: Pick<Prisma.TransactionClient, 'terminal'>, venueId: string): Promise<Caja> {
+  const ctx = getContext()
+  if (!ctx) return PRINCIPAL
+  const memo = memos.get(ctx)
+  if (memo?.venueId === venueId) return memo.caja
+
+  const donde = ctx.terminalSerial ? { serialNumber: ctx.terminalSerial } : ctx.aparatoDelPos ? { deviceUid: ctx.aparatoDelPos } : null
+  if (!donde) return PRINCIPAL
+
+  const fila = await db.terminal.findFirst({
+    where: { venueId, ...donde },
+    select: { venueId: true, type: true, cashRegisterId: true, sinCaja: true, version: true },
+  })
+  let caja = PRINCIPAL
+  if (fila && fila.venueId === venueId) {
+    const versionCode = ctx.cliente?.versionCode ?? parseVersionCode(fila.version ?? undefined) ?? null
+    caja = cajaEfectiva(fila, versionCode)
+  }
+  memos.set(ctx, { venueId, caja })
+  return caja
+}
