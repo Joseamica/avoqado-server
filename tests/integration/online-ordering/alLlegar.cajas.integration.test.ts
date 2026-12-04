@@ -175,6 +175,69 @@ describe('pedir sin caja prendida · señales de caja, caja capaz y aviso de caj
     expect(await viejas()).toEqual([expect.objectContaining({ deviceKey: SERIAL_PAX, app: 'TPV_PAX', version: '2.21.3' })])
   })
 
+  /** Codex C6: señales sembradas directo (cientos de parejas no caben por las rutas). */
+  const sembrar = (
+    filas: Array<Partial<{ deviceKey: string; staffId: string; capaz: Date; sinPermiso: Date; vieja: Date; version: string }>>,
+  ) =>
+    prisma.onlineOrderingCajaSignal.createMany({
+      data: filas.map((f, i) => ({
+        id: cuid(),
+        venueId: m.venueId,
+        deviceKey: f.deviceKey ?? `dev-${i}`,
+        staffId: f.staffId ?? `staff-${i}`,
+        ultimaCapazAt: f.capaz ?? null,
+        ultimaSinPermisoAt: f.sinPermiso ?? null,
+        ultimaViejaAt: f.vieja ?? null,
+        lastSeenAt: f.vieja ?? f.capaz ?? f.sinPermiso ?? new Date(),
+        appVersion: f.version ?? null,
+      })),
+    })
+  const haceMin = (min: number) => new Date(Date.now() - min * 60_000)
+
+  it('C6: 150 parejas capaces más recientes pero invalidadas no esconden a la capaz vigente más vieja', async () => {
+    await sembrar([
+      // 100 con permiso quitado después y 50 cuyo aparato volvió a la app vieja (de otra persona), todas más nuevas que la vigente.
+      ...Array.from({ length: 100 }, (_, i) => ({ deviceKey: `quitado-${i}`, staffId: 'p', capaz: haceMin(10), sinPermiso: haceMin(5) })),
+      ...Array.from({ length: 50 }, (_, i) => ({ deviceKey: `regreso-${i}`, staffId: 'p', capaz: haceMin(10) })),
+      ...Array.from({ length: 50 }, (_, i) => ({ deviceKey: `regreso-${i}`, staffId: 'q', vieja: haceMin(5) })),
+    ])
+    expect(await capaz()).toBe(false)
+    await sembrar([{ deviceKey: 'la-buena', staffId: 'p', capaz: haceMin(600) }])
+    expect(await capaz()).toBe(true)
+  })
+
+  it('C6 (regresión de las reglas en SQL): el permiso que volvió después de quitarlo cuenta; una vieja ANTERIOR a la capaz no la apaga', async () => {
+    await sembrar([{ deviceKey: 'volvio', staffId: 'p', capaz: haceMin(10), sinPermiso: haceMin(60) }])
+    expect(await capaz()).toBe(true)
+    await prisma.onlineOrderingCajaSignal.deleteMany({ where: { venueId: m.venueId } })
+    await sembrar([
+      { deviceKey: 'tpv-x', staffId: 'p', capaz: haceMin(10) },
+      { deviceKey: 'tpv-x', staffId: 'q', vieja: haceMin(60) },
+    ])
+    expect(await capaz()).toBe(true)
+    expect(await viejas()).toEqual([])
+  })
+
+  it('C6: el aviso agrupa por aparato ANTES del tope (dos personas = una caja), filtra las que ya son nuevas y dice si quedaron más', async () => {
+    await sembrar([
+      // Un aparato con 150 personas en la app vieja: es UNA caja, con la versión de su marca más reciente.
+      ...Array.from({ length: 150 }, (_, i) => ({ deviceKey: 'mucha-gente', staffId: `s${i}`, vieja: haceMin(200 + i), version: `v${i}` })),
+      // Uno que ya mandó señal nueva (sin permiso, de otra persona) después de la vieja: no sale.
+      { deviceKey: 'ya-nueva', staffId: 'a', vieja: haceMin(30) },
+      { deviceKey: 'ya-nueva', staffId: 'b', sinPermiso: haceMin(20) },
+    ])
+    const r1 = await estadoDeCajas(m.venueId, new Date(), prisma, { conViejas: true })
+    expect(r1.viejas.map(v => [v.deviceKey, v.version])).toEqual([['mucha-gente', 'v0']])
+    expect(r1.hayMasViejas).toBe(false)
+
+    await sembrar(Array.from({ length: 101 }, (_, i) => ({ deviceKey: `vieja-${i}`, staffId: 'x', vieja: haceMin(10 + i) })))
+    const r2 = await estadoDeCajas(m.venueId, new Date(), prisma, { conViejas: true })
+    expect(r2.viejas).toHaveLength(100)
+    expect(r2.viejas[0].deviceKey).toBe('vieja-0') // las de marca vieja más reciente primero
+    expect(r2.hayMasViejas).toBe(true)
+    expect((await settingsView(m.venueId)).alLlegarCajasViejasHayMas).toBe(true)
+  })
+
   it('cambio de turno con otra persona sin permiso no apaga a la cajera capaz', async () => {
     await sondear('m', m.cajeraA, POS_NUEVO('android-turno', '2.26.0'))
     await sondear('m', m.cocinera, POS_NUEVO('android-turno', '2.26.0'))

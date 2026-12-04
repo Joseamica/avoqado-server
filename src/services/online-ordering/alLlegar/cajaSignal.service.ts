@@ -20,9 +20,7 @@ export type CajaVieja = {
 
 export type TipoDeSenal = 'CAPAZ' | 'SIN_PERMISO' | 'VIEJA'
 
-/** ponytail: mira las 100 parejas aparato-persona capaces más recientes; una sucursal real tiene unas cuantas. */
-const TOPE_DE_PAREJAS = 100
-/** El aviso de cajas viejas lee a lo más 100 parejas viejas (las más recientes); una sucursal real tiene unas cuantas cajas. */
+/** El aviso de cajas viejas trae a lo más 100 APARATOS (los de marca vieja más reciente) y dice si quedaron más (`hayMasViejas`). */
 const TOPE_DE_VIEJAS = 100
 
 const COLUMNA: Record<TipoDeSenal, Prisma.Sql> = {
@@ -81,27 +79,22 @@ export async function terminalDeLaCaja(
 
 /**
  * §3.9 «Caja capaz»: alguna pareja aparato-persona con `ultimaCapazAt` en 7 días, posterior a su `ultimaSinPermisoAt` y posterior a la
- * última señal vieja de ESE aparato (de cualquier persona).
+ * última señal vieja de ESE aparato (de cualquier persona). Codex C6: todo el filtro va en SQL (`EXISTS`, se detiene en la primera), sin
+ * tope antes de filtrar: cien parejas invalidadas nunca esconden a la capaz que sigue vigente.
  */
 async function hayCajaCapaz(venueId: string, now: Date, db: Prisma.TransactionClient): Promise<boolean> {
-  const capaces = await db.onlineOrderingCajaSignal.findMany({
-    where: { venueId, ultimaCapazAt: { gte: new Date(now.getTime() - AL_LLEGAR_SENAL_VENTANA_MS) } },
-    select: { deviceKey: true, ultimaCapazAt: true, ultimaSinPermisoAt: true },
-    orderBy: [{ ultimaCapazAt: 'desc' }, { id: 'asc' }],
-    take: TOPE_DE_PAREJAS,
-  })
-  const conPermiso = capaces.filter(c => c.ultimaCapazAt && (!c.ultimaSinPermisoAt || c.ultimaCapazAt > c.ultimaSinPermisoAt))
-  if (conPermiso.length === 0) return false
-  const viejas = await db.onlineOrderingCajaSignal.groupBy({
-    by: ['deviceKey'],
-    where: { venueId, deviceKey: { in: [...new Set(conPermiso.map(c => c.deviceKey))] }, ultimaViejaAt: { not: null } },
-    _max: { ultimaViejaAt: true },
-  })
-  const viejaDe = new Map(viejas.map(v => [v.deviceKey, v._max.ultimaViejaAt]))
-  return conPermiso.some(c => {
-    const vieja = viejaDe.get(c.deviceKey)
-    return !vieja || c.ultimaCapazAt! > vieja
-  })
+  const [fila] = await db.$queryRaw<{ hay: boolean }[]>`
+    SELECT EXISTS (
+      SELECT 1 FROM "OnlineOrderingCajaSignal" s
+      WHERE s."venueId" = ${venueId}
+        AND s."ultimaCapazAt" >= ${utcTs(new Date(now.getTime() - AL_LLEGAR_SENAL_VENTANA_MS))}
+        AND (s."ultimaSinPermisoAt" IS NULL OR s."ultimaCapazAt" > s."ultimaSinPermisoAt")
+        AND NOT EXISTS (
+          SELECT 1 FROM "OnlineOrderingCajaSignal" v
+          WHERE v."venueId" = s."venueId" AND v."deviceKey" = s."deviceKey" AND v."ultimaViejaAt" >= s."ultimaCapazAt"
+        )
+    ) AS "hay"`
+  return fila?.hay === true
 }
 
 const NEXGO = /nexgo/i
@@ -127,30 +120,28 @@ function appYCamino(
 
 /**
  * §3.9 «Caja vieja» (sólo el aviso F11): un aparato con `ultimaViejaAt` en 7 días, posterior a la última señal NUEVA de ese aparato
- * (capaz o sin permiso, de cualquier persona). La versión y el aparato son los de la pareja con la marca vieja más reciente.
+ * (capaz o sin permiso, de cualquier persona). La versión y el aparato son los de la pareja con la marca vieja más reciente. Codex C6: se
+ * filtra y se agrupa por aparato en SQL y DESPUÉS se topa (uno de más para saber si quedaron otros).
  */
-async function cajasViejas(venueId: string, now: Date, db: Prisma.TransactionClient): Promise<CajaVieja[]> {
-  const filas = await db.onlineOrderingCajaSignal.findMany({
-    where: { venueId, ultimaViejaAt: { gte: new Date(now.getTime() - AL_LLEGAR_SENAL_VENTANA_MS) } },
-    select: { deviceKey: true, ultimaViejaAt: true, terminalId: true, appVersion: true },
-    orderBy: [{ ultimaViejaAt: 'desc' }, { id: 'asc' }],
-    take: TOPE_DE_VIEJAS,
-  })
-  const porAparato = new Map<string, (typeof filas)[number]>()
-  for (const f of filas) if (!porAparato.has(f.deviceKey)) porAparato.set(f.deviceKey, f)
-  if (porAparato.size === 0) return []
-  const nuevas = await db.onlineOrderingCajaSignal.groupBy({
-    by: ['deviceKey'],
-    where: { venueId, deviceKey: { in: [...porAparato.keys()] } },
-    _max: { ultimaCapazAt: true, ultimaSinPermisoAt: true },
-  })
-  const nuevaDe = new Map(
-    nuevas.map(n => [
-      n.deviceKey,
-      Math.max(n._max.ultimaCapazAt?.getTime() ?? -Infinity, n._max.ultimaSinPermisoAt?.getTime() ?? -Infinity),
-    ]),
-  )
-  const viejas = [...porAparato.values()].filter(f => f.ultimaViejaAt!.getTime() > (nuevaDe.get(f.deviceKey) ?? -Infinity))
+async function cajasViejas(venueId: string, now: Date, db: Prisma.TransactionClient): Promise<{ viejas: CajaVieja[]; hayMas: boolean }> {
+  const filas = await db.$queryRaw<{ deviceKey: string; terminalId: string | null; appVersion: string | null }[]>`
+    SELECT d."deviceKey", d."terminalId", d."appVersion" FROM (
+      SELECT DISTINCT ON (s."deviceKey") s."deviceKey", s."terminalId", s."appVersion", s."ultimaViejaAt"
+      FROM "OnlineOrderingCajaSignal" s
+      WHERE s."venueId" = ${venueId}
+        AND s."ultimaViejaAt" >= ${utcTs(new Date(now.getTime() - AL_LLEGAR_SENAL_VENTANA_MS))}
+        AND NOT EXISTS (
+          SELECT 1 FROM "OnlineOrderingCajaSignal" n
+          WHERE n."venueId" = s."venueId" AND n."deviceKey" = s."deviceKey"
+            AND (n."ultimaCapazAt" >= s."ultimaViejaAt" OR n."ultimaSinPermisoAt" >= s."ultimaViejaAt")
+        )
+      ORDER BY s."deviceKey", s."ultimaViejaAt" DESC, s."id" ASC
+    ) d
+    ORDER BY d."ultimaViejaAt" DESC, d."deviceKey" ASC
+    LIMIT ${TOPE_DE_VIEJAS + 1}`
+  const hayMas = filas.length > TOPE_DE_VIEJAS
+  const viejas = filas.slice(0, TOPE_DE_VIEJAS)
+  if (viejas.length === 0) return { viejas: [], hayMas: false }
   const ids = [...new Set(viejas.map(v => v.terminalId).filter((id): id is string => !!id))]
   const terminales = ids.length
     ? await db.terminal.findMany({
@@ -160,7 +151,7 @@ async function cajasViejas(venueId: string, now: Date, db: Prisma.TransactionCli
       })
     : []
   const terminal = new Map(terminales.map(t => [t.id, t]))
-  return viejas.map(v => {
+  const lista = viejas.map(v => {
     const t = v.terminalId ? terminal.get(v.terminalId) : undefined
     return {
       deviceKey: v.deviceKey,
@@ -170,6 +161,7 @@ async function cajasViejas(venueId: string, now: Date, db: Prisma.TransactionCli
       ...appYCamino(v.deviceKey, v.appVersion ?? null, t),
     }
   })
+  return { viejas: lista, hayMas }
 }
 
 /**
@@ -181,7 +173,8 @@ export async function estadoDeCajas(
   now: Date,
   db: Prisma.TransactionClient = prisma,
   opts: { conViejas?: boolean } = {},
-): Promise<{ hayCapaz: boolean; viejas: CajaVieja[] }> {
+): Promise<{ hayCapaz: boolean; viejas: CajaVieja[]; hayMasViejas: boolean }> {
   const hayCapaz = await hayCajaCapaz(venueId, now, db)
-  return { hayCapaz, viejas: opts.conViejas ? await cajasViejas(venueId, now, db) : [] }
+  const { viejas, hayMas } = opts.conViejas ? await cajasViejas(venueId, now, db) : { viejas: [], hayMas: false }
+  return { hayCapaz, viejas, hayMasViejas: hayMas }
 }

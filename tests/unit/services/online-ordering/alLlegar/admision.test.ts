@@ -30,21 +30,10 @@ const config = (o: Partial<OnlineOrderingConfig> = {}): OnlineOrderingConfig => 
 const estado = (status: AcceptingState['status'], reason: AcceptingState['reason'], c: Partial<OnlineOrderingConfig> = {}, extra = {}) =>
   ({ status, reason, config: config(c), ...extra }) as AcceptingState
 
-/** Una pareja aparato-persona de la señal (§3.9). */
-const senal = (o: Record<string, unknown> = {}) => ({
-  deviceKey: 'tpv-1',
-  ultimaCapazAt: new Date(NOCHE.getTime() - 3_600_000),
-  ultimaSinPermisoAt: null,
-  ...o,
-})
-const conCajas = (parejas: unknown[], viejas: Array<{ deviceKey: string; at: Date }> = []) => {
-  prismaMock.onlineOrderingCajaSignal.findMany.mockResolvedValue(parejas)
-  prismaMock.onlineOrderingCajaSignal.groupBy.mockResolvedValue(
-    viejas.map(v => ({ deviceKey: v.deviceKey, _max: { ultimaViejaAt: v.at } })),
-  )
-}
+/** Codex C6: «¿hay caja capaz?» es un `EXISTS` en SQL (sus casos viven en `alLlegar.cajas.integration.test.ts`); aquí sólo su respuesta. */
+const conCajas = (hay: boolean) => prismaMock.$queryRaw.mockResolvedValue([{ hay }] as any)
 
-beforeEach(() => conCajas([senal()]))
+beforeEach(() => conCajas(true))
 
 describe('admisionAlLlegar — ¿se ofrece? (§3.2)', () => {
   it('de noche, cerrado y con caja capaz: permitido, abre mañana a las 9 y vale hasta las 21 de mañana', async () => {
@@ -105,7 +94,7 @@ describe('admisionAlLlegar — ¿se ofrece? (§3.2)', () => {
   })
 
   it('sin caja capaz no se ofrece', async () => {
-    conCajas([])
+    conCajas(false)
     expect(await admisionAlLlegar(estado('CLOSED', 'OUTSIDE_HOURS'), 'v1', TZ, NOCHE)).toEqual({
       permitido: false,
       motivo: 'SIN_CAJA_CAPAZ',
@@ -113,50 +102,26 @@ describe('admisionAlLlegar — ¿se ofrece? (§3.2)', () => {
   })
 
   it('lee las cajas con el `db` que recibe (la transacción de crear)', async () => {
-    const tx = { onlineOrderingCajaSignal: { findMany: jest.fn().mockResolvedValue([senal()]), groupBy: jest.fn().mockResolvedValue([]) } }
+    const tx = { $queryRaw: jest.fn().mockResolvedValue([{ hay: true }]) }
     await admisionAlLlegar(estado('CLOSED', 'OUTSIDE_HOURS'), 'v1', TZ, NOCHE, tx as any)
-    expect(tx.onlineOrderingCajaSignal.findMany).toHaveBeenCalled()
-    expect(prismaMock.onlineOrderingCajaSignal.findMany).not.toHaveBeenCalled()
+    expect(tx.$queryRaw).toHaveBeenCalled()
+    expect(prismaMock.$queryRaw).not.toHaveBeenCalled()
   })
 })
 
 describe('estadoDeCajas — caja capaz (§3.9, mínimo de la tarea 3)', () => {
-  it('pide sólo señales capaces de los últimos 7 días de ESTA sucursal, con tope', async () => {
-    await estadoDeCajas('v1', NOCHE)
-    expect(prismaMock.onlineOrderingCajaSignal.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { venueId: 'v1', ultimaCapazAt: { gte: new Date(NOCHE.getTime() - 7 * DIA) } }, take: 100 }),
-    )
+  it('un solo EXISTS de ESTA sucursal con la ventana de 7 días (en UTC) y sin tope previo; viejas vacía sin conViejas', async () => {
+    expect(await estadoDeCajas('v1', NOCHE)).toEqual({ hayCapaz: true, viejas: [], hayMasViejas: false })
+    expect(prismaMock.$queryRaw).toHaveBeenCalledTimes(1)
+    const [plantilla, ...valores] = prismaMock.$queryRaw.mock.calls[0] as any[]
+    expect(plantilla.join('?')).toContain('SELECT EXISTS')
+    expect(plantilla.join('?')).not.toMatch(/LIMIT/)
+    expect(valores[0]).toBe('v1')
+    expect(JSON.stringify(valores[1])).toContain(new Date(NOCHE.getTime() - 7 * DIA).toISOString())
   })
 
-  it('capaz y con permiso: hay caja capaz; viejas vacía', async () => {
-    expect(await estadoDeCajas('v1', NOCHE)).toEqual({ hayCapaz: true, viejas: [] })
-  })
-
-  it('a la misma persona le quitaron el permiso después: no cuenta', async () => {
-    conCajas([senal({ ultimaSinPermisoAt: new Date(NOCHE.getTime() - 60_000) })])
+  it('sin caja capaz: hayCapaz false', async () => {
+    conCajas(false)
     expect((await estadoDeCajas('v1', NOCHE)).hayCapaz).toBe(false)
-  })
-
-  it('el permiso volvió después de quitarlo: cuenta', async () => {
-    conCajas([senal({ ultimaSinPermisoAt: new Date(NOCHE.getTime() - 2 * 3_600_000) })])
-    expect((await estadoDeCajas('v1', NOCHE)).hayCapaz).toBe(true)
-  })
-
-  it('el mismo aparato regresó a la app vieja (señal vieja posterior, de cualquier persona): deja de contar', async () => {
-    conCajas([senal()], [{ deviceKey: 'tpv-1', at: new Date(NOCHE.getTime() - 60_000) }])
-    expect((await estadoDeCajas('v1', NOCHE)).hayCapaz).toBe(false)
-  })
-
-  it('una señal vieja anterior a la capaz no la apaga; la de OTRO aparato tampoco', async () => {
-    conCajas([senal()], [{ deviceKey: 'tpv-1', at: new Date(NOCHE.getTime() - 5 * 3_600_000) }])
-    expect((await estadoDeCajas('v1', NOCHE)).hayCapaz).toBe(true)
-    conCajas([senal(), senal({ deviceKey: 'tpv-2' })], [{ deviceKey: 'tpv-1', at: NOCHE }])
-    expect((await estadoDeCajas('v1', NOCHE)).hayCapaz).toBe(true)
-  })
-
-  it('sin parejas capaces no pregunta por las viejas', async () => {
-    conCajas([])
-    expect(await estadoDeCajas('v1', NOCHE)).toEqual({ hayCapaz: false, viejas: [] })
-    expect(prismaMock.onlineOrderingCajaSignal.groupBy).not.toHaveBeenCalled()
   })
 })

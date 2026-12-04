@@ -4,40 +4,25 @@ import { prismaMock } from '@tests/__helpers__/setup'
 import { anotarSenalDeCaja, estadoDeCajas, terminalDeLaCaja } from '@/services/online-ordering/alLlegar/cajaSignal.service'
 
 const AHORA = new Date('2026-12-04T18:00:00.000Z')
-const HORA = 3_600_000
-const DIA = 24 * HORA
 const antes = (ms: number) => new Date(AHORA.getTime() - ms)
 
-/** Una pareja con marca vieja. */
-const vieja = (o: Partial<{ deviceKey: string; ultimaViejaAt: Date; terminalId: string | null; appVersion: string | null }> = {}) => ({
+/** Un aparato con marca vieja, ya filtrado y agrupado por el SQL (Codex C6: el filtro va en la base, no aquí). */
+const vieja = (o: Partial<{ deviceKey: string; terminalId: string | null; appVersion: string | null }> = {}) => ({
   deviceKey: 'AVQD-1234',
-  ultimaViejaAt: antes(HORA),
   terminalId: null,
   appVersion: null,
   ...o,
 })
 
-/** `findMany` contesta según lo que pide: las capaces (para `hayCapaz`) o las viejas (para el aviso). */
-function conSenales(p: {
-  capaces?: object[]
-  viejas?: object[]
-  viejaDe?: { deviceKey: string; at: Date }[]
-  nuevaDe?: { deviceKey: string; capaz?: Date | null; sinPermiso?: Date | null }[]
-  terminales?: object[]
-}) {
-  prismaMock.onlineOrderingCajaSignal.findMany.mockImplementation(((args: any) =>
-    Promise.resolve(args.where.ultimaViejaAt ? (p.viejas ?? []) : (p.capaces ?? []))) as any)
-  prismaMock.onlineOrderingCajaSignal.groupBy.mockImplementation(((args: any) =>
-    Promise.resolve(
-      args._max.ultimaViejaAt
-        ? (p.viejaDe ?? []).map(v => ({ deviceKey: v.deviceKey, _max: { ultimaViejaAt: v.at } }))
-        : (p.nuevaDe ?? []).map(n => ({
-            deviceKey: n.deviceKey,
-            _max: { ultimaCapazAt: n.capaz ?? null, ultimaSinPermisoAt: n.sinPermiso ?? null },
-          })),
-    )) as any)
+/** `$queryRaw` contesta según la consulta: el `EXISTS` de la caja capaz o la lista de viejas (ya agrupada por aparato). */
+function conSenales(p: { hayCapaz?: boolean; viejas?: object[]; terminales?: object[] }) {
+  prismaMock.$queryRaw.mockImplementation(((sql: any) =>
+    Promise.resolve(sqlDe(sql).includes('SELECT EXISTS') ? [{ hay: p.hayCapaz ?? false }] : (p.viejas ?? []))) as any)
   prismaMock.terminal.findMany.mockResolvedValue((p.terminales ?? []) as any)
 }
+/** El texto del SQL de una llamada a `$queryRaw` (plantilla o `Prisma.Sql`). */
+const sqlDe = (q: any): string => (Array.isArray(q) ? q.join('?') : (q?.strings?.join('?') ?? q?.sql ?? String(q)))
+const llamadas = () => prismaMock.$queryRaw.mock.calls.map(c => sqlDe(c[0]))
 
 describe('anotarSenalDeCaja', () => {
   it('un solo upsert con la columna del tipo, la hora de ENTRADA y GREATEST (las marcas sólo avanzan)', async () => {
@@ -100,23 +85,36 @@ describe('terminalDeLaCaja', () => {
   })
 })
 
-describe('estadoDeCajas — el aviso de cajas viejas (§3.9, F11)', () => {
-  it('sin conViejas (la admisión y el interruptor) no lee nada de viejas', async () => {
-    conSenales({ viejas: [vieja()] })
-    expect(await estadoDeCajas('v1', AHORA)).toEqual({ hayCapaz: false, viejas: [] })
-    expect(prismaMock.onlineOrderingCajaSignal.findMany).toHaveBeenCalledTimes(1)
+describe('estadoDeCajas — caja capaz y aviso de cajas viejas (§3.9, F11; Codex C6)', () => {
+  it('sin conViejas (la admisión y el interruptor) sólo hace el EXISTS de la caja capaz', async () => {
+    conSenales({ hayCapaz: true, viejas: [vieja()] })
+    expect(await estadoDeCajas('v1', AHORA)).toEqual({ hayCapaz: true, viejas: [], hayMasViejas: false })
+    expect(llamadas()).toHaveLength(1)
+    expect(llamadas()[0]).toContain('SELECT EXISTS')
   })
 
-  it('pide las viejas de 7 días de ESTA sucursal, más nuevas primero, con tope de 100', async () => {
-    conSenales({})
-    await estadoDeCajas('v1', AHORA, undefined, { conViejas: true })
-    expect(prismaMock.onlineOrderingCajaSignal.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { venueId: 'v1', ultimaViejaAt: { gte: antes(7 * DIA) } },
-        orderBy: [{ ultimaViejaAt: 'desc' }, { id: 'asc' }],
-        take: 100,
-      }),
-    )
+  it('C6: la caja capaz se decide en SQL sin tope previo (EXISTS que filtra sin permiso y app vieja del mismo aparato)', async () => {
+    conSenales({ hayCapaz: false })
+    expect((await estadoDeCajas('v1', AHORA)).hayCapaz).toBe(false)
+    const sql = llamadas()[0]
+    expect(sql).toMatch(/"ultimaCapazAt" > s\."ultimaSinPermisoAt"/)
+    expect(sql).toMatch(/NOT EXISTS[\s\S]*"ultimaViejaAt" >= s\."ultimaCapazAt"/)
+    expect(sql).not.toMatch(/LIMIT/)
+    expect(prismaMock.onlineOrderingCajaSignal.findMany).not.toHaveBeenCalled()
+  })
+
+  it('C6: las viejas se agrupan por aparato en SQL y se topan DESPUÉS (101 = «quedaron más»)', async () => {
+    conSenales({ viejas: Array.from({ length: 101 }, (_, i) => vieja({ deviceKey: `AVQD-${i}` })) })
+    const r = await estadoDeCajas('v1', AHORA, undefined, { conViejas: true })
+    expect(r.viejas).toHaveLength(100)
+    expect(r.hayMasViejas).toBe(true)
+    const sql = llamadas()[1]
+    expect(sql).toMatch(/DISTINCT ON \(s\."deviceKey"\)[\s\S]*NOT EXISTS[\s\S]*LIMIT/)
+  })
+
+  it('con 100 o menos, hayMasViejas es false', async () => {
+    conSenales({ viejas: [vieja()] })
+    expect((await estadoDeCajas('v1', AHORA, undefined, { conViejas: true })).hayMasViejas).toBe(false)
   })
 
   it('TPV PAX: app, versión, nombre y camino «aviso de la TPV»', async () => {
@@ -165,38 +163,9 @@ describe('estadoDeCajas — el aviso de cajas viejas (§3.9, F11)', () => {
     ])
   })
 
-  it('un aparato con señal nueva (capaz o sin permiso, de CUALQUIER persona) posterior a la vieja no sale', async () => {
-    conSenales({
-      viejas: [vieja({ deviceKey: 'a', ultimaViejaAt: antes(2 * HORA) }), vieja({ deviceKey: 'b', ultimaViejaAt: antes(2 * HORA) })],
-      nuevaDe: [
-        { deviceKey: 'a', capaz: antes(HORA) },
-        { deviceKey: 'b', sinPermiso: antes(HORA) },
-      ],
-    })
-    expect((await estadoDeCajas('v1', AHORA, undefined, { conViejas: true })).viejas).toEqual([])
-  })
-
-  it('la misma TPV regresó a la vieja (vieja posterior a la nueva): sale en el aviso', async () => {
-    conSenales({ viejas: [vieja({ ultimaViejaAt: antes(HORA) })], nuevaDe: [{ deviceKey: 'AVQD-1234', capaz: antes(2 * HORA) }] })
-    expect((await estadoDeCajas('v1', AHORA, undefined, { conViejas: true })).viejas.map(v => v.deviceKey)).toEqual(['AVQD-1234'])
-  })
-
-  it('un aparato con dos personas sale una sola vez, con la versión de la marca vieja más reciente', async () => {
-    conSenales({
-      viejas: [
-        vieja({ appVersion: '2.21.3', ultimaViejaAt: antes(HORA) }),
-        vieja({ appVersion: '2.20.0', ultimaViejaAt: antes(3 * HORA) }),
-      ],
-    })
-    const { viejas } = await estadoDeCajas('v1', AHORA, undefined, { conViejas: true })
-    expect(viejas).toHaveLength(1)
-    expect(viejas[0].version).toBe('2.21.3')
-  })
-
-  it('sin viejas no consulta aparatos ni señales nuevas', async () => {
+  it('sin viejas no consulta aparatos', async () => {
     conSenales({ viejas: [] })
     await estadoDeCajas('v1', AHORA, undefined, { conViejas: true })
-    expect(prismaMock.onlineOrderingCajaSignal.groupBy).not.toHaveBeenCalled()
     expect(prismaMock.terminal.findMany).not.toHaveBeenCalled()
   })
 })
