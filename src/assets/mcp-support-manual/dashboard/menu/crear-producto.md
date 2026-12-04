@@ -9,7 +9,7 @@ requiredPermissions:
   - menu:create
   - inventory:update
 sourceRepo: avoqado-web-dashboard
-sourceRef: 501e37072a13f5ed8f22e3d650f2598d3d8820b6
+sourceRef: 9559e3e796228346a7788dd67ef436a76900f01a
 browserTested: 2026-11-24
 keywords:
   - dar de alta un producto
@@ -30,13 +30,14 @@ Para guardar un producto nuevo necesitas permiso para crear productos y para edi
 1. En la barra lateral, abre el menú de tu catálogo (su nombre cambia según tu giro, por ejemplo *Menú* o *Catálogo*), entra a *Productos* y toca *Nuevo producto*.
 2. Elige el tipo de artículo y toca *Siguiente*.
 3. Escribe el *Nombre del Producto* y el *Precio* y, si aparece, elige la *Categoría*.
-4. Para llevar tus piezas, toca *Inventario* (si no está, búscalo en *Más opciones*; lo digital y las donaciones no llevan), deja *Seguimiento de Cantidad* y escribe el *Stock Inicial* y el *Costo por Unidad*.
+4. Para llevar piezas, toca *Inventario* (o búscalo en *Más opciones*; lo digital y las donaciones no llevan), deja *Seguimiento de Cantidad* y escribe *Stock Inicial* y *Costo por Unidad* (por peso: *Costo por kilo*).
 5. Toca *Finalizar*.
 
 ## Problemas frecuentes
 
 - Si sale «La categoría es requerida», elige una categoría de la lista. Si todavía no tienes ninguna, créala primero en *Categorías*.
 - Si sale «El nombre del producto es requerido» o «El precio es requerido», llena ese campo.
+- Si cambias *Se vende por peso* después de escribir el costo, el costo se borra y sale en ámbar «Cambiaste cómo se vende: el costo anterior ya no aplica. Escríbelo de nuevo.»: escribe el *Costo por kilo* otra vez. Si tocas *Finalizar* sin costo, sale «Escribe el costo por kilo».
 - Si sale «Error» con «Error de validación: Se esperaba un número y llegó vacío», el producto no se guardó: en *Inventario* llena el *Costo por Unidad* y el *Punto de Reorden* y vuelve a tocar *Finalizar*.
 - Si *Inventario* no se abre y dice «Tu usuario no tiene acceso al inventario de este negocio. Pídeselo a tu administrador.», tu usuario no puede contar piezas en este negocio: pídele ese permiso a tu administrador.
 - Si al tocar *Finalizar* sale «Ya no puedes contar las piezas de este producto: cambió tu acceso o tu plan. Apaga «Inventario» para guardarlo sin piezas, o pídele el permiso a tu administrador.», el producto no se guardó. Toca la ✕ de *Inventario* (si te pregunta, confirma con *Quitar*) y vuelve a tocar *Finalizar*.
