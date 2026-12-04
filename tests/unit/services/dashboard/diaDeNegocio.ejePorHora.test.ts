@@ -11,7 +11,7 @@ jest.mock('@/services/legacy/qrPayments.legacy.service', () => ({
 
 import { getSalesByItem } from '@/services/dashboard/sales-by-item.dashboard.service'
 import { getSalesSummary } from '@/services/dashboard/sales-summary.dashboard.service'
-import { MINDFORM_NEW_VENUE_ID } from '@/services/legacy/qrPayments.legacy.service'
+import { MINDFORM_NEW_VENUE_ID as NEGOCIO_DEL_QR_ANTERIOR } from '@/services/legacy/qrPayments.legacy.service'
 import { horasDesdeElCorte } from '@/utils/diaDeNegocio'
 import { prismaMock } from '@tests/__helpers__/setup'
 
@@ -62,14 +62,14 @@ describe('Resumen de ventas · «Por hora del día»', () => {
   })
 
   it('🔴 el filtro «QR anterior» también: con la marca, de 04:00 a 03:00; sin ella, de 00:00 a 23:00', async () => {
-    const con = await getSalesSummary(MINDFORM_NEW_VENUE_ID, {
+    const con = await getSalesSummary(NEGOCIO_DEL_QR_ANTERIOR, {
       ...RANGO,
       paymentMethod: 'QR_LEGACY',
       reportType: 'hourlySum',
       diaDeNegocio: true,
     })
     expect(con.byPeriod?.map(p => p.period)).toEqual(DEL_CORTE)
-    const sin = await getSalesSummary(MINDFORM_NEW_VENUE_ID, { ...RANGO, paymentMethod: 'QR_LEGACY', reportType: 'hourlySum' })
+    const sin = await getSalesSummary(NEGOCIO_DEL_QR_ANTERIOR, { ...RANGO, paymentMethod: 'QR_LEGACY', reportType: 'hourlySum' })
     expect(sin.byPeriod?.map(p => p.period)).toEqual(DE_MEDIANOCHE)
   })
 })
