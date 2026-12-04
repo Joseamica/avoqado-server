@@ -31,7 +31,7 @@ import { sqlPaymentIsNotExchangeCredit } from '../exchanges/exchangeMarks'
 import { Prisma, TransactionCardType } from '@prisma/client'
 import { formatInTimeZone } from 'date-fns-tz'
 import { localInstantRaw, localWallClockRaw, utcTs, utcTsParam } from '@/utils/sqlDates'
-import { HORA_DE_CORTE } from '@/utils/diaDeNegocio'
+import { HORA_DE_CORTE, horasDesdeElCorte } from '@/utils/diaDeNegocio'
 import { truncarAlNegocioSqlRaw } from '@/utils/diaDeNegocioSql'
 
 import logger from '@/config/logger'
@@ -1278,7 +1278,7 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
       legacyUnavailable ||= legacyPeriod.unavailable
       const legacyRowsByPeriod = legacyPeriod.rows
       const legacyMap = new Map(legacyRowsByPeriod.map(r => [r.periodKey, r]))
-      const allPeriods = generateAllPeriods(reportType)
+      const allPeriods = generateAllPeriods(reportType, filters.diaDeNegocio)
       if (allPeriods.length > 0) {
         // Sum types (hourlySum/dailySum): iterate the fixed 0-23 / 0-6 buckets,
         // filling zeros for periods with no legacy rows.
@@ -3186,7 +3186,7 @@ async function calculateTimePeriodMetrics(
   }
 
   // Generate all periods for summary report types (fill zeros for missing periods)
-  const allPeriods = generateAllPeriods(reportType)
+  const allPeriods = generateAllPeriods(reportType, diaDeNegocio)
 
   // Combine metrics by period — use allPeriods for summary types (0-23 / 0-6
   // already cover any legacy buckets); otherwise drive from whichever native
@@ -3322,11 +3322,11 @@ async function calculateTimePeriodMetrics(
 /**
  * Generate all periods for summary report types (to show $0 for missing periods)
  */
-function generateAllPeriods(reportType: ReportType): number[] {
+function generateAllPeriods(reportType: ReportType, diaDeNegocio = false): number[] {
   switch (reportType) {
     case 'hourlySum':
-      // All 24 hours: 0-23
-      return Array.from({ length: 24 }, (_, i) => i)
+      // All 24 hours: 0-23; con el día de negocio (hz:117e7d39:D6), desde el corte: 4…23, 0…3
+      return horasDesdeElCorte(diaDeNegocio ? HORA_DE_CORTE : 0)
     case 'dailySum':
       // All 7 days: 0=Sunday to 6=Saturday
       return Array.from({ length: 7 }, (_, i) => i)

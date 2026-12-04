@@ -106,6 +106,12 @@ export function hoyDeNegocio(tz: string, ahora = new Date(), hora = HORA_DE_CORT
   return diaDeNegocioDe(ahora, tz, hora)
 }
 
+/** Las 24 horas del día en el orden del día de negocio: del corte a las 23 y luego de 0 al corte (4, 5, … 23, 0, … 3). Con 0, de 0 a 23. */
+export function horasDesdeElCorte(hora = HORA_DE_CORTE): number[] {
+  const h = horaValida(hora)
+  return Array.from({ length: 24 }, (_, i) => (i + h) % 24)
+}
+
 /** ¿La petición pide el día de negocio? Sólo `diaDeNegocio=1` o `=true`; las apps que no la mandan siguen con la medianoche. */
 export function pideDiaDeNegocio(query: Record<string, unknown>): boolean {
   return query.diaDeNegocio === '1' || query.diaDeNegocio === 'true'

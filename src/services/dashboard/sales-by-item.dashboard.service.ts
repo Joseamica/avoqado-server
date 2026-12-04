@@ -23,7 +23,7 @@ import { areaDeLaCategoria, areasParaReporte, etiquetaDeSinCategoria } from '@/s
 import prisma from '@/utils/prismaClient'
 import { sanitizeTimezone } from '@/utils/sanitizeTimezone'
 import { localInstantRaw, localWallClockRaw, utcTsParam } from '@/utils/sqlDates'
-import { HORA_DE_CORTE } from '@/utils/diaDeNegocio'
+import { HORA_DE_CORTE, horasDesdeElCorte } from '@/utils/diaDeNegocio'
 import { truncarAlNegocioSqlRaw } from '@/utils/diaDeNegocioSql'
 import { sqlHoraReal, sqlRangoHoraReal } from '@/services/shared/horaRealDelAparato'
 import { lineGrossSql, lineOrderDiscountSql, lineRevenueSql } from './lineRevenue'
@@ -784,7 +784,7 @@ async function calculateTimePeriodItemMetrics(
   }
 
   // For summary report types (hourlySum, dailySum), fill in missing periods with zeros
-  const allPeriods = generateAllPeriods(reportType)
+  const allPeriods = generateAllPeriods(reportType, diaDeNegocio)
 
   if (allPeriods.length > 0) {
     // Create map for quick lookup
@@ -833,11 +833,11 @@ async function calculateTimePeriodItemMetrics(
 /**
  * Generate all periods for summary report types (to show $0 for missing periods)
  */
-function generateAllPeriods(reportType: ReportType): number[] {
+function generateAllPeriods(reportType: ReportType, diaDeNegocio = false): number[] {
   switch (reportType) {
     case 'hourlySum':
-      // All 24 hours: 0-23
-      return Array.from({ length: 24 }, (_, i) => i)
+      // All 24 hours: 0-23; con el día de negocio (hz:117e7d39:D6), desde el corte: 4…23, 0…3
+      return horasDesdeElCorte(diaDeNegocio ? HORA_DE_CORTE : 0)
     case 'dailySum':
       // All 7 days: 0=Sunday to 6=Saturday
       return Array.from({ length: 7 }, (_, i) => i)
