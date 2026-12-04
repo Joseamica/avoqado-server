@@ -161,7 +161,7 @@ describe('--foto', () => {
     await expect(revisarMigracion3a(db as never)).rejects.toThrow(Detenido)
     const sinTabla = { $queryRaw: jest.fn(async () => Promise.reject(new Error('relation "_prisma_migrations" does not exist'))) }
     await expect(revisarMigracion3a(sinTabla as never)).rejects.toThrow(Detenido)
-    const conTresA = { $queryRaw: jest.fn(async () => [{ n: 1 }]) }
+    const conTresA = { $queryRaw: jest.fn(async (_sql: unknown) => [{ n: 1 }]) }
     await expect(revisarMigracion3a(conTresA as never)).resolves.toBeUndefined()
     expect(textoDe(conTresA.$queryRaw.mock.calls[0][0])).toMatch(/_prisma_migrations/)
     expect(MIGRACION_3A).toMatch(/listas_exactas_desde$/)
@@ -430,7 +430,7 @@ describe('--foto y --aplicar · el servidor en vivo ya es 3a y habla con la MISM
   const BUENA = salud(SYS)
   const VIEJA = respuesta({ status: 'ok', timestamp: 'x' })
   const sinEsperar = async () => undefined
-  const cinco = (r: unknown) => jest.fn(async () => r)
+  const cinco = (r: ReturnType<typeof respuesta>) => jest.fn(async (_url: string) => r)
 
   it('pide /health 5 veces, con ~2 s entre una y otra, y pasa si TODAS traen la marca y la huella de ESTA base', async () => {
     const fetch = cinco(BUENA)
@@ -461,7 +461,8 @@ describe('--foto y --aplicar · el servidor en vivo ya es 3a y habla con la MISM
     ['una respuesta del servidor viejo (sin la marca)', [BUENA, BUENA, VIEJA, BUENA, BUENA], /todavía no es el 3a/],
     ['un error de HTTP', [BUENA, respuesta({}, 503), BUENA, BUENA, BUENA], /No se pudo leer/],
     ['una marca distinta', [BUENA, BUENA, BUENA, BUENA, salud(SYS, 2)], /todavía no es el 3a/],
-    ['un servidor 3a de OTRA base', [BUENA, BUENA, salud('sys-aaaaaaaaaaaa'), BUENA, BUENA], /otra base/],
+    // Codex r4: justo después de reiniciar Postgres, `/health` trae hasta un minuto la huella vieja: el aviso dice que se reintente.
+    ['un servidor 3a de OTRA base', [BUENA, BUENA, salud('sys-aaaaaaaaaaaa'), BUENA, BUENA], /otra base.*reintenta en un minuto/],
     ['un servidor 3a de OTRA base por el respaldo', [BUENA, salud('oid-aaaaaaaaaaaa'), BUENA, BUENA, BUENA], /otra base/],
     ['un servidor 3a sin huella', [BUENA, salud(), BUENA, BUENA, BUENA], /no trae una huella válida/],
     ['una huella sin método', [BUENA, salud(hex('sys:7300000000000000001/av-db')), BUENA, BUENA, BUENA], /no trae una huella válida/],

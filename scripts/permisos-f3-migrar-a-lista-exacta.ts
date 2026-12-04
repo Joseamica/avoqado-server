@@ -360,7 +360,9 @@ type Fetch = (url: string) => Promise<{ ok: boolean; status: number; json: () =>
  * script (si no, `--servidor` podría ser el de otro ambiente). Pide `<servidor>/health` 5 veces, con ~2 s entre una y otra; cada
  * respuesta debe traer `MARCA_DE_SALUD` y una `bd` igual a la que este script calcula con SU conexión y con el MISMO método que dice
  * esa `bd` (`calcularHuellaDeLaBase`): así una credencial que lee `system_identifier` coincide con un servidor que sólo pudo usar el
- * oid. 5 lecturas para alcanzar a ver una instancia vieja durante un despliegue.
+ * oid. 5 lecturas para alcanzar a ver una instancia vieja durante un despliegue. Las 5 caben en ~8 s, menos que el minuto que
+ * `/health` guarda su huella (Codex r4): justo después de reiniciar Postgres el servidor puede traer la vieja en las 5, y el aviso
+ * dice «reintenta en un minuto».
  */
 export async function exigirServidorConListasExactas(
   servidor: string | undefined,
@@ -408,7 +410,7 @@ export async function exigirServidorConListasExactas(
     const esta = await propia(metodo)
     if (salud.bd !== esta)
       throw new Detenido(
-        `El servidor en vivo (${lectura}) habla con otra base (huella ${String(salud.bd)}, esta base es ${esta}): revisa --servidor y --base; si Postgres se reinició después de desplegar el SERVIDOR, vuelve a desplegarlo. No se escribió nada.`,
+        `El servidor en vivo (${lectura}) habla con otra base (huella ${String(salud.bd)}, esta base es ${esta}): revisa --servidor y --base; si Postgres se acaba de reiniciar, el servidor tarda hasta un minuto en verlo: reintenta en un minuto. No se escribió nada.`,
       )
   }
 }

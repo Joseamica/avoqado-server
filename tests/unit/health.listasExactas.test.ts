@@ -7,7 +7,8 @@ import { createHash } from 'node:crypto'
 import request from 'supertest'
 import app from '../../src/app'
 import { MARCA_DE_SALUD } from '../../src/lib/permisosDelRol'
-import { calcularHuellaDeLaBase, iniciarHuellaDeLaBase, metodoDeHuella } from '../../src/lib/huellaDeLaBase'
+import { calcularHuellaDeLaBase, crearHuellaDeLaBase, metodoDeHuella, VIGENCIA_DE_LA_HUELLA_MS } from '../../src/lib/huellaDeLaBase'
+import { prismaMock } from '../__helpers__/setup'
 
 /**
  * Base de mentira: contesta según la consulta. `sys` = la fila de `pg_control_system()` o 'sin-permiso'; `oid` = la del respaldo.
@@ -68,22 +69,101 @@ describe('huella de la base', () => {
   })
 })
 
-describe('GET /health', () => {
-  it('si la consulta del arranque falla, no trae `bd`, no lanza y sigue contestando ok con la marca', async () => {
+describe('huella para /health: se recalcula cada minuto (Codex f3-código r4)', () => {
+  const REINICIADO = { ...OID, arranque: '1733339999000000' }
+  const DESPUES = `oid-${hex('oid:16384/av-db/1733339999000000')}`
+  let t: number
+  const reloj = () => t
+  beforeEach(() => {
+    t = 1_000_000
+  })
+
+  it('🔴 un reinicio de Postgres se ve a más tardar al minuto, y dentro del minuto sale de la memoria sin consultar', async () => {
+    const opciones: { sys: 'sin-permiso'; oid: object } = { sys: 'sin-permiso', oid: OID }
+    const db = baseFalsa(opciones)
+    const huella = crearHuellaDeLaBase(db, { ahora: reloj })
+    expect(await huella()).toBe(DE_RESPALDO)
+    const consultas = db.$queryRaw.mock.calls.length
+    opciones.oid = REINICIADO
+    t += VIGENCIA_DE_LA_HUELLA_MS - 1
+    expect(await huella()).toBe(DE_RESPALDO)
+    expect(db.$queryRaw).toHaveBeenCalledTimes(consultas)
+    t += 1
+    expect(await huella()).toBe(DESPUES)
+  })
+
+  it('🔴 si el cálculo falla, avisa y se queda la última buena otro minuto', async () => {
+    let falla = false
+    const db = {
+      $queryRaw: jest.fn(async () => {
+        if (falla) throw new Error('se cayó la conexión')
+        return [SYS]
+      }),
+    } as any
     const avisar = jest.fn()
-    await expect(
-      iniciarHuellaDeLaBase({ $queryRaw: jest.fn(async () => Promise.reject(new Error('sin permiso'))) } as any, avisar),
-    ).resolves.toBeUndefined()
-    expect(avisar).toHaveBeenCalled()
+    const huella = crearHuellaDeLaBase(db, { ahora: reloj, avisar })
+    expect(await huella()).toBe(ESPERADA)
+    falla = true
+    t += VIGENCIA_DE_LA_HUELLA_MS
+    expect(await huella()).toBe(ESPERADA)
+    expect(avisar).toHaveBeenCalledTimes(1)
+    const consultas = db.$queryRaw.mock.calls.length
+    t += VIGENCIA_DE_LA_HUELLA_MS - 1
+    expect(await huella()).toBe(ESPERADA)
+    expect(db.$queryRaw).toHaveBeenCalledTimes(consultas)
+  })
+
+  it('🔴 peticiones al mismo tiempo esperan UNA sola consulta', async () => {
+    let soltar!: (v: unknown) => void
+    const db = { $queryRaw: jest.fn(() => new Promise(r => (soltar = r))) } as any
+    const huella = crearHuellaDeLaBase(db, { ahora: reloj })
+    const tres = [huella(), huella(), huella()]
+    soltar([SYS])
+    expect(await Promise.all(tres)).toEqual([ESPERADA, ESPERADA, ESPERADA])
+    expect(db.$queryRaw).toHaveBeenCalledTimes(1)
+  })
+
+  it('si la base tarda, contesta sin esperarla (la salud no se cuelga) y la consulta sigue sola', async () => {
+    let soltar!: (v: unknown) => void
+    const db = { $queryRaw: jest.fn(() => new Promise(r => (soltar = r))) } as any
+    const huella = crearHuellaDeLaBase(db, { ahora: reloj, esperaMaxima: 5 })
+    expect(await huella()).toBeUndefined()
+    soltar([SYS])
+    await new Promise(r => setImmediate(r))
+    expect(await huella()).toBe(ESPERADA)
+    expect(db.$queryRaw).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('GET /health', () => {
+  const logger = jest.requireMock('@/config/logger').default
+  const T0 = Date.now()
+  let ahora: jest.SpyInstance<number, []>
+  beforeEach(() => {
+    ahora = jest.spyOn(Date, 'now')
+  })
+  afterEach(() => ahora.mockRestore())
+
+  it('si la consulta falla, no trae `bd`, avisa, no lanza y sigue contestando ok con la marca', async () => {
+    ahora.mockReturnValue(T0)
     const res = await request(app).get('/health')
     expect(res.status).toBe(200)
     expect(res.body).toEqual({ status: 'ok', timestamp: expect.any(String), listasExactas: 1 })
     expect(MARCA_DE_SALUD).toEqual({ listasExactas: 1 })
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('huella de la base'), expect.anything())
   })
 
-  it('con la huella calculada al arrancar, trae `bd` junto a la marca (aditivo)', async () => {
-    await iniciarHuellaDeLaBase(baseFalsa())
+  it('al minuto la vuelve a calcular y trae `bd` junto a la marca (aditivo)', async () => {
+    ahora.mockReturnValue(T0 + VIGENCIA_DE_LA_HUELLA_MS)
+    prismaMock.$queryRaw.mockImplementationOnce(async () => [SYS])
     const res = await request(app).get('/health')
     expect(res.body).toEqual({ status: 'ok', timestamp: expect.any(String), listasExactas: 1, bd: ESPERADA })
+  })
+
+  it('si al siguiente minuto falla, sigue trayendo la última buena', async () => {
+    ahora.mockReturnValue(T0 + 2 * VIGENCIA_DE_LA_HUELLA_MS)
+    const res = await request(app).get('/health')
+    expect(res.status).toBe(200)
+    expect(res.body.bd).toBe(ESPERADA)
   })
 })

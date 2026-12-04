@@ -11,7 +11,6 @@ import logger from './config/logger'
 import { PORT, NODE_ENV, DATABASE_URL } from './config/env'
 import pgPool from './config/database' // Import pgPool for graceful shutdown
 import prisma from './utils/prismaClient' // Import Prisma client for graceful shutdown
-import { iniciarHuellaDeLaBase } from './lib/huellaDeLaBase'
 import { isTransientDbConnectionError } from './utils/retry'
 import { connectToRabbitMQ, closeRabbitMQConnection } from './communication/rabbitmq/connection'
 import { CommandListener } from './communication/rabbitmq/commandListener'
@@ -463,10 +462,6 @@ const startApplication = async (retries = 3) => {
       logger.warn('⚠️  Firebase Admin SDK not initialized. File deletion from storage will be skipped.', error)
       // Continue startup even if Firebase is not configured
     }
-
-    // Huella de la base para `/health` (`bd`), una vez y sin esperarla: el script de la fase 3 de permisos comprueba con ella que
-    // el servidor en vivo habla con la misma base. Nunca lanza ni frena el arranque.
-    void iniciarHuellaDeLaBase(prisma, e => logger.warn('⚠️  No se pudo calcular la huella de la base para /health', e))
 
     // Load venue names into memory (non-blocking) so every log line can say WHICH venue an
     // error belongs to, instead of a cuid nobody can read. Never throws: a failure here just

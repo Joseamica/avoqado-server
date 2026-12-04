@@ -81,7 +81,7 @@ import { isJsonBodyParseError } from './utils/httpErrors'
 import { AvoqadoJwtPayload } from './security' // Assuming this is where the type is defined
 import { CONTAINER_CPU_LIMIT, CONTAINER_MEMORY_LIMIT_MB } from './utils/containerLimits'
 import { MARCA_DE_SALUD } from './lib/permisosDelRol'
-import { huellaDeLaBase } from './lib/huellaDeLaBase'
+import { crearHuellaDeLaBase } from './lib/huellaDeLaBase'
 
 const app: Express = express()
 // AngelPay's webhook signing key is never an SDK credential returned over HTTP.
@@ -328,10 +328,20 @@ const API_PREFIX = process.env.API_PREFIX || '/api/v1' // Define un prefijo base
 app.use(API_PREFIX, mainApiRouter)
 
 // Health check endpoints
-// Lightweight check for load balancers (no DB query)
-app.get('/health', (req: ExpressRequest, res: ExpressResponse) => {
-  // `bd`: la huella de la base con la que habla este servidor (calculada al arrancar; falta si esa consulta falló).
-  const bd = huellaDeLaBase()
+// Lightweight check for load balancers (a lo más una consulta ligera por minuto, para `bd`)
+// `bd`: la huella de la base con la que habla este servidor (permisos fase 3). A lo más una consulta por minuto y nunca más de 1 s
+// de espera (`crearHuellaDeLaBase`); si no se pudo calcular, falta. La salud sigue contestando ok pase lo que pase con la base.
+let huellaParaLaSalud: (() => Promise<string | undefined>) | undefined
+app.get('/health', async (req: ExpressRequest, res: ExpressResponse) => {
+  let bd: string | undefined
+  try {
+    huellaParaLaSalud ??= crearHuellaDeLaBase((await import('./utils/prismaClient')).default, {
+      avisar: e => logger.warn('⚠️  No se pudo calcular la huella de la base para /health', e),
+    })
+    bd = await huellaParaLaSalud()
+  } catch {
+    bd = undefined
+  }
   res.status(200).json({ status: 'ok', timestamp: new Date().toISOString(), ...MARCA_DE_SALUD, ...(bd ? { bd } : {}) })
 })
 
