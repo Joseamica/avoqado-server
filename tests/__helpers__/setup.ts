@@ -198,6 +198,8 @@ const prismaMock: any = {
   // servicio, con un `Cannot read properties of undefined`.
   cashDrawerSession: createMockModel(),
   cashDrawerEvent: createMockModel(),
+  // Varias cajas (hz:de3ca3e4:D1): las cajas extra de la sucursal.
+  cashRegister: createMockModel(),
   // Máquina de efectivo (fase 1a): el cierre por folio y sus incidencias durables.
   cashMachineClose: createMockModel(),
   cashMachineIncident: createMockModel(),

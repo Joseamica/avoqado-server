@@ -1,8 +1,18 @@
 -- Varias cajas por sucursal, parte 1 «Caja que no falla» (spec 2026-12-03, D-M1…D-M4; hz:de3ca3e4:D1).
 -- Todo ADITIVO: `cashRegisterId = NULL` es la «Caja principal», así que ninguna fila existente cambia de significado y los
 -- caminos que no conocen las columnas (el binario viejo durante el despliegue, SoftRestaurant) siguen escribiendo en la principal.
--- Va en UNA migración: Postgres corre el archivo como un solo bloque, así que el DROP y el CREATE de cada único conviven en la
--- misma transacción y no hay ventana sin «una abierta».
+-- Va en UNA transacción explícita (BEGIN … COMMIT): el DROP y el CREATE de cada único conviven en ella y no hay ventana sin
+-- «una abierta». `lock_timeout` acota cada espera de candado a 5 s: si una tabla caliente está ocupada, la migración falla
+-- entera (nada queda a medias) y se reintenta, en vez de formar una fila de escrituras detrás de ella.
+-- `Payment` va AL FINAL: es la tabla más escrita y así su candado se toma lo más tarde posible y dura lo menos posible.
+--
+-- Rollback (no se corre):
+--   DROP INDEX "CashDrawerSession_cashRegisterId_open_key", "Shift_cashRegisterId_open_key";
+--   (recrear "CashDrawerSession_venueId_open_key" y "Shift_venueId_open_key" sin «AND "cashRegisterId" IS NULL»)
+--   ALTER TABLE … DROP COLUMN … de cada columna nueva; DROP TABLE "CashRegister";
+
+BEGIN;
+SET LOCAL lock_timeout = '5s';
 
 -- 1) Las cajas EXTRA. La principal no tiene fila.
 CREATE TABLE "CashRegister" (
@@ -26,17 +36,11 @@ ALTER TABLE "CashDrawerSession" ADD COLUMN "cashRegisterId" TEXT;
 ALTER TABLE "Shift" ADD COLUMN "cashRegisterId" TEXT;
 ALTER TABLE "Terminal" ADD COLUMN "cashRegisterId" TEXT,
 ADD COLUMN "sinCaja" BOOLEAN NOT NULL DEFAULT false;
-ALTER TABLE "Payment" ADD COLUMN "cashRegisterId" TEXT,
-ADD COLUMN "sinCaja" BOOLEAN NOT NULL DEFAULT false,
-ADD COLUMN "horaDelCobro" TIMESTAMP(3);
 
 -- 3) Llaves foráneas, sin cascada: una caja se archiva, nunca se borra.
 ALTER TABLE "CashDrawerSession" ADD CONSTRAINT "CashDrawerSession_cashRegisterId_fkey" FOREIGN KEY ("cashRegisterId") REFERENCES "CashRegister"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 ALTER TABLE "Shift" ADD CONSTRAINT "Shift_cashRegisterId_fkey" FOREIGN KEY ("cashRegisterId") REFERENCES "CashRegister"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 ALTER TABLE "Terminal" ADD CONSTRAINT "Terminal_cashRegisterId_fkey" FOREIGN KEY ("cashRegisterId") REFERENCES "CashRegister"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
--- `Payment` es la tabla más escrita: NOT VALID evita recorrerla entera con el candado de la migración puesto (toda la columna
--- nace NULL). Se valida en la migración siguiente, que no frena escrituras. Desde ya se exige en toda fila nueva.
-ALTER TABLE "Payment" ADD CONSTRAINT "Payment_cashRegisterId_fkey" FOREIGN KEY ("cashRegisterId") REFERENCES "CashRegister"("id") ON DELETE RESTRICT ON UPDATE CASCADE NOT VALID;
 
 -- 4) «Ninguna» y una caja a la vez es imposible (D-M2).
 ALTER TABLE "Terminal" ADD CONSTRAINT "Terminal_sinCaja_sin_caja_check" CHECK (NOT ("sinCaja" AND "cashRegisterId" IS NOT NULL));
@@ -51,3 +55,12 @@ CREATE UNIQUE INDEX "CashDrawerSession_cashRegisterId_open_key" ON "CashDrawerSe
 DROP INDEX "Shift_venueId_open_key";
 CREATE UNIQUE INDEX "Shift_venueId_open_key" ON "Shift"("venueId") WHERE "status" = 'OPEN' AND "cashRegisterId" IS NULL;
 CREATE UNIQUE INDEX "Shift_cashRegisterId_open_key" ON "Shift"("cashRegisterId") WHERE "status" = 'OPEN' AND "cashRegisterId" IS NOT NULL;
+
+-- 6) `Payment`, al final (D-M4). La llave nace NOT VALID: así no se recorre la tabla entera con su candado puesto (toda la
+--    columna nace NULL). Se valida en la migración siguiente, que no frena escrituras. Desde ya se exige en toda fila nueva.
+ALTER TABLE "Payment" ADD COLUMN "cashRegisterId" TEXT,
+ADD COLUMN "sinCaja" BOOLEAN NOT NULL DEFAULT false,
+ADD COLUMN "horaDelCobro" TIMESTAMP(3);
+ALTER TABLE "Payment" ADD CONSTRAINT "Payment_cashRegisterId_fkey" FOREIGN KEY ("cashRegisterId") REFERENCES "CashRegister"("id") ON DELETE RESTRICT ON UPDATE CASCADE NOT VALID;
+
+COMMIT;
