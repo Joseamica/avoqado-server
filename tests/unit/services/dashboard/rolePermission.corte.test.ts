@@ -123,6 +123,29 @@ describe('PUT viejo (lista completa)', () => {
     expect(escrituras()).toBe(0)
   })
 
+  it('después del script, SUPERADMIN por el PUT viejo responde 400 PUESTO_NO_EDITABLE (como el PUT nuevo), no 409', async () => {
+    const viejo = () => updateRolePermissions(VENUE_ID, StaffRole.SUPERADMIN, ['*:*'], 'quien-edita', StaffRole.SUPERADMIN)
+    await expect(viejo()).rejects.toMatchObject({
+      statusCode: 400,
+      code: 'PUESTO_NO_EDITABLE',
+      message: 'Este puesto no se edita desde «Roles y permisos».',
+    })
+    // También si el script confirma mientras espera el candado.
+    abierta = false
+    prismaMock.$executeRaw.mockImplementation((async () => {
+      abierta = true
+      return 1
+    }) as any)
+    await expect(viejo()).rejects.toMatchObject({ statusCode: 400, code: 'PUESTO_NO_EDITABLE' })
+    expect(escrituras()).toBe(0)
+  })
+
+  it('antes del script, SUPERADMIN por el PUT viejo no cambia (no responde PUESTO_NO_EDITABLE)', async () => {
+    abierta = false
+    const r = await updateRolePermissions(VENUE_ID, StaffRole.SUPERADMIN, ['*:*'], 'quien-edita', StaffRole.SUPERADMIN).catch(e => e)
+    expect(r?.code).not.toBe('PUESTO_NO_EDITABLE')
+  })
+
   it('PUT con cambios antes del script responde 409 EDITOR_DESACTUALIZADO y no escribe', async () => {
     abierta = false
     await expect(
@@ -275,6 +298,56 @@ describe('«Restablecer» (DELETE)', () => {
       code: 'PUESTO_NO_EDITABLE',
     })
     expect(escrituras()).toBe(0)
+  })
+
+  it('Restablecer de un puesto que ya es su fábrica exacta no escribe ni deja ActivityLog, y contesta éxito con su versión', async () => {
+    const vista = version(StaffRole.WAITER)
+    await restablecer(StaffRole.WAITER, vista)
+    const tras = version(StaffRole.WAITER)
+    jest.mocked(logAction).mockClear()
+    prismaMock.venueRolePermission.upsert.mockClear()
+    const r = await restablecer(StaffRole.WAITER, tras)
+    expect(prismaMock.venueRolePermission.upsert).not.toHaveBeenCalled()
+    expect(logAction).not.toHaveBeenCalled()
+    expect(r).toMatchObject({ role: StaffRole.WAITER, listaExacta: true, version: tras })
+  })
+
+  it('updatedAt explícito: max(ahora, el anterior + 1 ms), en Restablecer y en el guardado del editor', async () => {
+    const futuro = new Date(Date.now() + 3_600_000)
+    filas.WAITER = { ...exacta(['menu:read']), updatedAt: futuro }
+    await restablecer(StaffRole.WAITER, futuro.toISOString())
+    const reset = prismaMock.venueRolePermission.upsert.mock.calls[0][0] as any
+    expect(reset.update.updatedAt).toEqual(new Date(futuro.getTime() + 1))
+    expect(reset.create.updatedAt).toEqual(new Date(futuro.getTime() + 1))
+
+    const antes = Date.now()
+    // Un permiso que el puesto no tiene de fábrica y quien edita sí: el guardado cambia algo y escribe.
+    const nuevoPermiso = getEffectiveRolePermissions(StaffRole.OWNER, null).find(
+      x => !x.includes('*') && !filaConcede(StaffRole.HOST, null, x),
+    )!
+    await guardarCambiosDelPuesto({
+      venueId: VENUE_ID,
+      role: StaffRole.HOST,
+      cambios: { marcar: [nuevoPermiso], desmarcar: [] },
+      version: 'fabrica',
+      modifiedById: 'quien-edita',
+      modifierRole: StaffRole.OWNER,
+    })
+    const nuevo = prismaMock.venueRolePermission.upsert.mock.calls[1][0] as any
+    expect(nuevo.create.updatedAt.getTime()).toBeGreaterThanOrEqual(antes)
+    expect(nuevo.create.updatedAt).toEqual(nuevo.update.updatedAt)
+
+    const pasado = new Date('2020-01-01T00:00:00.000Z')
+    filas.CASHIER = { ...exacta(['menu:read']), updatedAt: pasado }
+    await guardarCambiosDelPuesto({
+      venueId: VENUE_ID,
+      role: StaffRole.CASHIER,
+      cambios: { marcar: ['orders:read'], desmarcar: [] },
+      version: pasado.toISOString(),
+      modifiedById: 'quien-edita',
+      modifierRole: StaffRole.OWNER,
+    })
+    expect((prismaMock.venueRolePermission.upsert.mock.calls[2][0] as any).update.updatedAt.getTime()).toBeGreaterThanOrEqual(antes)
   })
 
   it('toma el candado del puesto (aparta la tabla) antes de leer la marca y la fila', async () => {

@@ -160,6 +160,8 @@ it('borrar con una versión que no es texto (repetida o vacía) responde 400 y n
       jest.fn(),
     )
     expect(r.status).toHaveBeenCalledWith(400)
+    // Codex f3-código r1: el panel lo distingue por su código, como el PUT (`CAMBIOS_INVALIDOS`).
+    expect(r.json).toHaveBeenCalledWith({ error: 'La versión de los permisos no es válida. Recarga la página.', code: 'CAMBIOS_INVALIDOS' })
   }
   expect(borrar).not.toHaveBeenCalled()
 })

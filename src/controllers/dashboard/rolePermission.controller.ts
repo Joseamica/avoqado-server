@@ -211,7 +211,7 @@ export async function deleteRolePermissions(req: Request, res: Response, next: N
     // «Restablecer» del editor nuevo manda la versión que vio (la del GET); el panel viejo no manda nada.
     const version = req.query?.version
     if (version !== undefined && (typeof version !== 'string' || version === '')) {
-      res.status(400).json({ error: 'La versión de los permisos no es válida. Recarga la página.' })
+      res.status(400).json({ error: 'La versión de los permisos no es válida. Recarga la página.', code: 'CAMBIOS_INVALIDOS' })
       return
     }
 
