@@ -431,6 +431,7 @@ import { validateStaffVenue as validateStaffVenueShared } from '../../utils/staf
 import { anotarVendedorDeBajaEnTx, validarVendedor } from '../shared/vendedorDadoDeBaja'
 import { withDeadlockRetry, isRetryableDbError, type TxConReintento } from '../../utils/serializableRetry'
 import { loadOrderForCfdiFromDb, ventaConDevolucion } from '../fiscal/cfdi.service'
+import { motivosQueCierranElQrSinComercio } from '../fiscal/autofacturaDelTicket'
 import {
   terminalPaymentService,
   avisarAprobacionTardiaTrasVentana,
@@ -1053,6 +1054,9 @@ export async function resolveAutofacturaAvailable(orderId: string | null | undef
     // Fuera del sobre seguro (promoción, cargo por servicio…) el motor rechazaría el documento: el
     // ticket no ofrece una autofactura que después va a fallar.
     if (!bundle || !bundle.facturacionEnabled || !bundle.autofacturaEnabled || bundle.unsupportedReasons?.length) return false
+    // hz:b0c28cec:D3 (Codex r2 #2): la misma regla del mes y del CSD que el GET y el POST del QR; si no, el ticket promete lo que el portal esconde.
+    // Sólo para un RFC sin comercio (founder: «sin romper lo que ya tenemos»): con comercio, como antes.
+    if (motivosQueCierranElQrSinComercio(bundle).length) return false
     // T-I2 (A7-R10): con una devolución completada tampoco (el GET público dice lo mismo); p. ej. el recibo de la devolución de la TPV.
     return !(await ventaConDevolucion(orderId))
   } catch (error) {

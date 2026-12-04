@@ -19009,6 +19009,11 @@ model FiscalEmisor {
   // RFC in the venue (with several, nobody knows whose they are). Off => those sales are excluded with motive SIN_TERMINAL;
   // on => they enter (cash still needs invoiceCashSales). Sales WITH a merchant are governed by MerchantFiscalConfig.
   includeOffTerminalSalesInGlobal Boolean           @default(false)
+  // OPT-IN (default false; hz:b0c28cec:D3, 3-dic-2026): customer self-invoice with the ticket QR (Flow A) for a sale WITHOUT
+  // a merchant, when this is the venue's ONLY RFC and it has NO MerchantFiscalConfig linked (a POS-only business). With
+  // merchants linked, autofactura is decided per merchant (MerchantFiscalConfig.autofacturaEnabled) and this is ignored.
+  // Cash still needs invoiceCashSales.
+  autofacturaSinComercio          Boolean           @default(false)
   // OPT-IN (default false): whether CASH-paid sales count in the FISCAL numbers (pólizas / IVA flujo /
   // ISR / reportes contables). Separate from invoicing: the gerencial "¿cuánto gané?" ALWAYS shows the
   // full total; this flag only governs whether cash reaches the fiscal books. Off by default → cash is
@@ -20183,6 +20188,7 @@ enum PlatformChargeFrequency {
   WEEKLY
   BIWEEKLY // quincenal: dos días fijos al mes (spec §3.1)
   MONTHLY
+  YEARLY // anual: el mismo día y mes de cada año; un 29 de febrero cae el 28 en año no bisiesto
   ONE_TIME // una sola vez: su única fecha es el ancla, nace con el alta y el generador diario no lo recorre; no se pausa (spec 2026-11-03-por-cobrar-desde-factura-y-filtros)
 }
 
@@ -20907,6 +20913,9 @@ model Session {
   lastSeenAt      DateTime       @default(now())
   revokedAt       DateTime?
   revokedReason   String?
+  /// hz:4e87da3e:D2 · sesión de un relevo por PIN que todavía no se usa: la de quien sale (`parentSessionId`) se cierra
+  /// cuando ésta se usa por primera vez (`activarSiPendiente`). Sólo la crea el relevo de ANDROID/WINDOWS ≥ 2.25.24.
+  pendienteDeUso  Boolean        @default(false)
   refreshGrants   RefreshGrant[]
 
   @@index([staffId, revokedAt])

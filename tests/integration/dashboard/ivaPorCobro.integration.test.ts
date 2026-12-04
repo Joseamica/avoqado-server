@@ -55,10 +55,14 @@ it('persiste IVA $16, conserva la póliza cerrada y rechaza otro posteo en ese p
     expect(before.lines.find(l => l.ledgerAccountId === taxAccount.ledgerAccountId)?.creditCents).toBe(1600)
     expect(await prisma.activityLog.count({ where: { venueId, entityId: before.id, action: 'JOURNAL_ENTRY_POSTED' } })).toBe(1)
 
-    await closePeriod(venueId, '2026-06', { staffId }, 'FULLTEST-cierre')
     // Simula una lectura posterior con otro importe: la llave v1 ya posteada jamás se recalcula.
     await prisma.orderItem.update({ where: { id: items[0].id }, data: { total: 232 } })
     expect(await generatePoliciesForVenue(venueId, { period: '2026-06' })).toMatchObject({ posted: 0, alreadyPosted: 1 })
+    expect(await load()).toEqual(before)
+
+    await closePeriod(venueId, '2026-06', { staffId }, 'FULLTEST-cierre')
+    // D14 (hz:7dc9092c:D14): con el mes cerrado, generar lo dice en vez de «ya estaban generadas», y nada cambia.
+    await expect(generatePoliciesForVenue(venueId, { period: '2026-06' })).rejects.toThrow(/cerrado/i)
     expect(await load()).toEqual(before)
 
     await prisma.payment.create({
