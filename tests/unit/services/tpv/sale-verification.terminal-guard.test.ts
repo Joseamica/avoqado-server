@@ -58,6 +58,8 @@ function installAuthorityTransaction(existing: Record<string, unknown>) {
     callback({
       $queryRaw: queryRaw,
       saleVerification: { update: mockedSvUpdate },
+      // hz:0b19f986:D7: la foto que corrige una venta ya revisada deja su renglón en la bitácora (photo-audit.test.ts).
+      activityLog: { create: jest.fn().mockResolvedValue({ id: 'log-1' }) },
     }),
   )
 }

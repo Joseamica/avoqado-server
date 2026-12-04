@@ -1106,6 +1106,35 @@ export async function createOrUpdateProofOfSale(
           ...(capture && { appliedCaptureSeqs: n.applied as Prisma.InputJsonValue }),
         },
       })
+      // hz:0b19f986:D7 — la foto que la terminal cambia DESPUÉS de una revisión queda en la bitácora (los números ya
+      // dejaban SALE_VERIFICATION_NUMBER_SET): así se ve por qué una venta corregida, o aprobada y reenviada por una TPV
+      // anterior a la 2.16, volvió a revisión. La primera foto de una venta nunca revisada es lo normal y no se registra.
+      if (photoApplied && existing.reviewedAt !== null) {
+        await tx.activityLog.create({
+          data: {
+            staffId: actor.staffId,
+            venueId: saleVenueId,
+            organizationId: actor.orgId,
+            action: 'SALE_VERIFICATION_PHOTO_SET',
+            entity: 'SaleVerification',
+            entityId: existing.id,
+            data: {
+              slot: placed.slot === 0 ? 'VINCULACION' : placed.slot === 1 ? 'PORTABILIDAD' : (placed.slot ?? null),
+              before: (placed.slot !== undefined && existing.photos[placed.slot]) || null,
+              after: photoUrls[0] ?? null,
+              previousStatus: existing.status,
+              newStatus: status,
+              source: 'TPV',
+              ...(capture && {
+                captureSeq: capture.seq,
+                captureDeviceId: capture.deviceId,
+                idempotencyKey: capture.idempotencyKey,
+                capturedAt: capture.capturedAt.toISOString(),
+              }),
+            },
+          },
+        })
+      }
       return {
         verification: updated,
         outcome: 'APPLIED',
