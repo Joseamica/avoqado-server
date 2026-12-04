@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-03T23:43:56.886Z",
-  "approvedHash": "6c70d27a9ded314af61875b15e570b78a0d85c07bd4ed64acc49ab3381aeb6c5",
+  "approvedAt": "2026-12-04T03:46:13.543Z",
+  "approvedHash": "872f7f47036c892e3b5d708ba5332f7ed700f65fd4978cfd6fafb1d820c121e1",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -127,7 +127,7 @@
       ]
     },
     "android/impresoras/agregar-y-probar-impresora": {
-      "sha256": "43ed55a4dc729f5703127e48149c38d0214847ac2d6ff3a515aed90cbed5caf6",
+      "sha256": "4239a5e0d616bd892a9b0f63fa95302b9c82b7c5c352bcd741991fba3959b243",
       "requiredPermissions": []
     },
     "android/impresoras/la-comanda-no-sale": {
@@ -1489,7 +1489,7 @@
       ]
     },
     "windows/impresoras/agregar-y-probar-impresora": {
-      "sha256": "7310d9b212203366ff22fa1d014e6531a384987e0b173bc2817ff118e0e415dc",
+      "sha256": "d047d9efe1427b39ea40f0d115b417fdeaaa64c6565f845439c09b40a54daa12",
       "requiredPermissions": []
     },
     "windows/impresoras/la-comanda-no-sale": {
