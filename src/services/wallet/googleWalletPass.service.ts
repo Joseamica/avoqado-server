@@ -5,7 +5,7 @@ import { randomBytes } from 'crypto'
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 import { getCardDesign } from './cardDesign.service'
-import { getStampCardStatus } from './stampLedger.service'
+import { getStampCardStatusParaElPase } from './stampLedger.service'
 import { buildLoyaltyClass, googleClassId } from './googleClassBuilder.service'
 import { buildLoyaltyObject, googleObjectId } from './googleObjectBuilder.service'
 import { googleWalletAvailable, googleWalletCredentials, issuerId, walletBaseUrl, walletClient } from './googleWalletClient'
@@ -126,7 +126,7 @@ export async function issueGooglePass(venueId: string, customerId: string) {
   const objectId = googleObjectId(issuerId(), pass.id)
   await ensureLoyaltyClass(venueId)
 
-  const stamps = await getStampCardStatus(venueId, customerId)
+  const stamps = await getStampCardStatusParaElPase(venueId, customerId)
 
   const client = await walletClient(venueId)
   try {

@@ -1245,3 +1245,80 @@ describe('earnPoints + sellos (Plan B)', () => {
     )
   })
 })
+
+/**
+ * H11 (coordinador, Codex código r1): el GET de la configuración trae los NOMBRES de lo elegido (qué da sello y qué se regala). La
+ * pantalla del DASHBOARD pedía `GET /products/:id` uno por uno (hasta 201 al abrir). Campos nuevos y opcionales; los de siempre, igual.
+ */
+describe('H11 · getLoyaltyConfig trae los nombres de lo elegido', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+    prismaMock.product.findMany.mockReset()
+    prismaMock.menuCategory.findMany.mockReset()
+  })
+
+  it('🔴 la respuesta trae los nombres; lo archivado con archived: true; un id inexistente sale «Ya no existe»', async () => {
+    prismaMock.loyaltyConfig.findUnique.mockResolvedValue(
+      createMockLoyaltyConfig({
+        stampEarnProductIds: ['p-pan', 'p-borrado'],
+        stampEarnCategoryIds: ['c-cafes'],
+        stampRewardProductId: 'p-viejo',
+        stampRewardCategoryId: null,
+      }) as any,
+    )
+    prismaMock.product.findMany.mockResolvedValue([
+      { id: 'p-pan', name: 'Pan', deletedAt: null },
+      { id: 'p-viejo', name: 'Café de olla', deletedAt: new Date('2026-11-01') },
+    ] as any)
+    prismaMock.menuCategory.findMany.mockResolvedValue([{ id: 'c-cafes', name: 'Cafés', deletedAt: null }] as any)
+
+    const r = await getLoyaltyConfig('venue-123')
+
+    expect(r.stampEarnProducts).toEqual([
+      { id: 'p-pan', name: 'Pan', archived: false },
+      { id: 'p-borrado', name: 'Ya no existe', archived: true },
+    ])
+    expect(r.stampEarnCategories).toEqual([{ id: 'c-cafes', name: 'Cafés', archived: false }])
+    expect(r.stampRewardProduct).toEqual({ id: 'p-viejo', name: 'Café de olla', archived: true })
+    expect(r.stampRewardCategory).toBeNull()
+    // Los campos de siempre siguen ahí.
+    expect(r.stampEarnProductIds).toEqual(['p-pan', 'p-borrado'])
+    expect(r.pointsPerDollar).toBe(1)
+    // Sólo de ESTE negocio.
+    expect((prismaMock.product.findMany.mock.calls[0][0] as any).where).toMatchObject({ venueId: 'venue-123' })
+    expect((prismaMock.menuCategory.findMany.mock.calls[0][0] as any).where).toMatchObject({ venueId: 'venue-123' })
+  })
+
+  it('🔴 con 200 ids hay sólo 2 lecturas de nombres (una de productos y una de categorías), con tope igual al número de ids', async () => {
+    const productos = Array.from({ length: 200 }, (_, i) => `p-${i}`)
+    prismaMock.loyaltyConfig.findUnique.mockResolvedValue(
+      createMockLoyaltyConfig({
+        stampEarnProductIds: productos,
+        stampEarnCategoryIds: ['c-1'],
+        stampRewardProductId: null,
+        stampRewardCategoryId: 'c-2',
+      }) as any,
+    )
+    prismaMock.product.findMany.mockResolvedValue(productos.map(id => ({ id, name: id, deletedAt: null })) as any)
+    prismaMock.menuCategory.findMany.mockResolvedValue([] as any)
+
+    const r = await getLoyaltyConfig('venue-123')
+
+    expect(prismaMock.product.findMany).toHaveBeenCalledTimes(1)
+    expect(prismaMock.menuCategory.findMany).toHaveBeenCalledTimes(1)
+    expect((prismaMock.product.findMany.mock.calls[0][0] as any).take).toBe(200)
+    expect((prismaMock.menuCategory.findMany.mock.calls[0][0] as any).take).toBe(2)
+    expect(r.stampEarnProducts).toHaveLength(200)
+    expect(r.stampRewardCategory).toEqual({ id: 'c-2', name: 'Ya no existe', archived: true })
+  })
+
+  it('sin nada elegido no lee nombres: listas vacías y premio null', async () => {
+    prismaMock.loyaltyConfig.findUnique.mockResolvedValue(createMockLoyaltyConfig() as any)
+
+    const r = await getLoyaltyConfig('venue-123')
+
+    expect(r).toMatchObject({ stampEarnProducts: [], stampEarnCategories: [], stampRewardProduct: null, stampRewardCategory: null })
+    expect(prismaMock.product.findMany).not.toHaveBeenCalled()
+    expect(prismaMock.menuCategory.findMany).not.toHaveBeenCalled()
+  })
+})
