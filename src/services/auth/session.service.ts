@@ -148,6 +148,12 @@ export async function revokeSessionsForDevice(input: { venueId: string; deviceId
           select: { id: true },
         })
       : []
+    // hz:45c542ef:D1 (Codex plan-c-r3 #8): sacar el aparato también apaga el lector de huellas de esa caja en esta sucursal; hay
+    // que activarlo otra vez. Con o sin sesiones abiertas: una caja sacada no vuelve a recibir huellas por otra cuenta.
+    await tx.terminal.updateMany({
+      where: { venueId: input.venueId, deviceUid: deviceId, dactilarActivadaAt: { not: null } },
+      data: { dactilarActivadaAt: null, dactilarActivadaPorStaffVenueId: null },
+    })
     return [...directas, ...arrastradas]
   })
   if (cerradas.length === 0) return 0

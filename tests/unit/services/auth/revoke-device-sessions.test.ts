@@ -24,6 +24,21 @@ describe('revokeSessionsForDevice', () => {
     }
     mockPrisma.$queryRaw = jest.fn().mockResolvedValue([])
     mockPrisma.$transaction = jest.fn((trabajo: any) => trabajo(mockPrisma))
+    mockPrisma.terminal = { updateMany: jest.fn().mockResolvedValue({ count: 1 }) }
+  })
+
+  it('🔴 hz:45c542ef:D1 · desactiva el lector de huellas de esa caja en esa sucursal, aunque no tuviera sesiones abiertas', async () => {
+    // El DUEÑO saca la tablet robada → sin esto, quien la tenga con otra cuenta seguiría recibiendo las huellas de la sucursal.
+    mockPrisma.session.updateManyAndReturn.mockResolvedValue([])
+
+    await revokeSessionsForDevice({ venueId: 'v1', deviceId: 'tablet-caja', reason: 'device_removed' })
+
+    expect(mockPrisma.terminal.updateMany).toHaveBeenCalledWith({
+      where: { venueId: 'v1', deviceUid: 'tablet-caja', dactilarActivadaAt: { not: null } },
+      data: { dactilarActivadaAt: null, dactilarActivadaPorStaffVenueId: null },
+    })
+    // Dentro de la transacción, con el candado del aparato ya tomado.
+    expect(mockPrisma.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(mockPrisma.terminal.updateMany.mock.invocationCallOrder[0])
   })
 
   it('cierra sólo las sesiones VIVAS de ESE aparato que nacieron en ESE negocio o recibieron llave de él', async () => {

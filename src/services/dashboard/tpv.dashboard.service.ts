@@ -327,7 +327,7 @@ export async function updateTpv(venueId: string, tpvId: string, updateData: Upda
       id: tpvId,
       venueId: venueId,
     },
-    select: { id: true, type: true, serialNumber: true, activatedAt: true },
+    select: { id: true, type: true, serialNumber: true, activatedAt: true, status: true, dactilarActivadaAt: true },
   })
 
   if (!existingTerminal) {
@@ -347,6 +347,16 @@ export async function updateTpv(venueId: string, tpvId: string, updateData: Upda
   if (updateData.status === TerminalStatus.ACTIVE && actor.role === 'SUPERADMIN' && !existingTerminal.activatedAt) {
     data.activatedAt = new Date()
     data.activatedBy = actor.staffId ?? null
+  }
+  // hz:45c542ef:D1 (Codex plan-c-r3 #8): pasar a «Retirado», o volver a «Activa», apaga el lector de huellas de la caja; hay que
+  // activarlo otra vez desde ella. Reenviar el mismo estado (el formulario lo manda siempre) no lo toca.
+  if (
+    existingTerminal.dactilarActivadaAt &&
+    updateData.status !== existingTerminal.status &&
+    (updateData.status === TerminalStatus.RETIRED || updateData.status === TerminalStatus.ACTIVE)
+  ) {
+    data.dactilarActivadaAt = null
+    data.dactilarActivadaPorStaffVenueId = null
   }
   if (updateData.model !== undefined) data.model = updateData.model
   if (updateData.customerDisplayInverted !== undefined) data.customerDisplayInverted = updateData.customerDisplayInverted
