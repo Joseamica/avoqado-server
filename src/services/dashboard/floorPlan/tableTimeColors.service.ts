@@ -37,7 +37,7 @@ export async function getTableTimeColors(venueId: string): Promise<TableTimeColo
 }
 
 /** Único escritor (lo usan el PUT del dashboard y el MCP): valida aunque el cuerpo no venga del esquema HTTP. */
-function validate(input: TableTimeColors): void {
+function validarMinutosDeColores(input: TableTimeColors): void {
   const { enabled, orangeMinutes: o, redMinutes: r, revision } = input
   if (typeof enabled !== 'boolean') throw new BadRequestError('Indica si los colores están prendidos o apagados')
   if (!Number.isInteger(o) || o < 1 || o > TABLE_TIME_ORANGE_MAX)
@@ -49,7 +49,7 @@ function validate(input: TableTimeColors): void {
 }
 
 async function guardar(venueId: string, input: TableTimeColors): Promise<TableTimeColors> {
-  validate(input)
+  validarMinutosDeColores(input)
   const { enabled, orangeMinutes, redMinutes, revision } = input
   const saved: TableTimeColors = { enabled, orangeMinutes, redMinutes, revision: revision + 1 }
 
