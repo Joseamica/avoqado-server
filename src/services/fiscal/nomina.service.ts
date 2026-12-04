@@ -6,7 +6,7 @@ import prisma from '../../utils/prismaClient'
 import { logAction } from '../dashboard/activity-log.service'
 import { getMappings } from './accountMapping.service'
 import { resolveScopeOrNull } from './chartOfAccounts.service'
-import { applyTariff, ART96_MONTHLY } from './isr.service'
+import { applyTariff, tarifaArt96Mensual } from './isr.service'
 import { postJournalEntry } from './journalEntry.service'
 
 /**
@@ -80,11 +80,13 @@ export function computePayrollLine(input: {
   salarioMensualBrutoCents: number
   sbcMensualCents?: number | null
   periodicidad: PayrollPeriodicity
+  /** Año del periodo de la corrida: elige la tarifa del art 96 de ese año (hz:fadcb147:D31). */
+  anio: number
 }): PayrollLineCalc {
   const factor = periodFactor(input.periodicidad)
   const percepcionMensual = input.salarioMensualBrutoCents
   // ISR y subsidio se calculan en base MENSUAL y se escalan a la periodicidad (método simplificado v1).
-  const isrCausadoMensual = applyTariff(percepcionMensual, ART96_MONTHLY)
+  const isrCausadoMensual = applyTariff(percepcionMensual, tarifaArt96Mensual(input.anio))
   const subsidioMensual = subsidioFor(percepcionMensual)
   const isrRetenidoMensual = Math.max(0, isrCausadoMensual - subsidioMensual)
   const subsidioEntregadoMensual = Math.max(0, subsidioMensual - isrCausadoMensual)
@@ -354,6 +356,7 @@ export async function computePayrollPreview(
       salarioMensualBrutoCents: e.salarioMensualBrutoCents,
       sbcMensualCents: e.sbcMensualCents,
       periodicidad,
+      anio: Number(period.slice(0, 4)),
     })
     base.lines.push({ employeeId: e.id, nombre: e.nombre, rfcEmpleado: e.rfcEmpleado, ...calc })
     base.totals.empleados += 1

@@ -44,15 +44,29 @@ const RESICO_TABLE: { hastaCents: number; tasa: number }[] = [
 ]
 const RESICO_LIMITE_ANUAL_CENTS = 3_500_000_00
 
+type RenglonDeTarifa = { limInfCents: number; cuotaFijaCents: number; pct: number }
+
 /**
- * Tarifa MENSUAL del art 96 LISR (régimen general PF). **VERIFICADA por workflow de 4 contadores
- * (verify-isr-2026-tables, confidence high): coincide con la tarifa mensual oficial 2024/2025** (= anual
- * Anexo 8 RMF / 12). ⚠️ Al corte NO hay tarifa 2026 distinta publicada en el DOF (art 152: sólo se
- * actualiza si la inflación acumulada > 10%) → en 2026 se usa esta misma; confirmar Anexo 8 RMF 2026
- * antes de un cálculo definitivo. Renglones: límite inferior, cuota fija, % sobre excedente. La tarifa
- * del PERIODO acumulado = mensual con límInf y cuotaFija × número de meses.
+ * Tarifa MENSUAL del art 96 LISR de 2026 (régimen general PF y retención de sueldos): **Anexo 8 de la RMF 2026** (DOF), apartado B,
+ * fracción V, copiada renglón por renglón; la fracción VI (enero, art 106) es la misma (hz:fadcb147:D31). Renglones: límite
+ * inferior, cuota fija, % sobre el excedente. La tarifa del PERIODO acumulado = mensual con límInf y cuotaFija × número de meses.
  */
-export const ART96_MONTHLY: { limInfCents: number; cuotaFijaCents: number; pct: number }[] = [
+export const ART96_MONTHLY: RenglonDeTarifa[] = [
+  { limInfCents: 1, cuotaFijaCents: 0, pct: 0.0192 },
+  { limInfCents: 844_60, cuotaFijaCents: 16_22, pct: 0.064 },
+  { limInfCents: 7_168_52, cuotaFijaCents: 420_95, pct: 0.1088 },
+  { limInfCents: 12_598_03, cuotaFijaCents: 1_011_68, pct: 0.16 },
+  { limInfCents: 14_644_65, cuotaFijaCents: 1_339_14, pct: 0.1792 },
+  { limInfCents: 17_533_65, cuotaFijaCents: 1_856_84, pct: 0.2136 },
+  { limInfCents: 35_362_84, cuotaFijaCents: 5_665_16, pct: 0.2352 },
+  { limInfCents: 55_736_69, cuotaFijaCents: 10_457_09, pct: 0.3 },
+  { limInfCents: 106_410_51, cuotaFijaCents: 25_659_23, pct: 0.32 },
+  { limInfCents: 141_880_67, cuotaFijaCents: 37_009_69, pct: 0.34 },
+  { limInfCents: 425_642_00, cuotaFijaCents: 133_488_54, pct: 0.35 },
+]
+
+/** Tarifa MENSUAL del art 96 vigente de 2023 a 2025 (= anual del Anexo 8 de esos años / 12), para los periodos de antes de 2026. */
+export const ART96_MONTHLY_2025: RenglonDeTarifa[] = [
   { limInfCents: 1, cuotaFijaCents: 0, pct: 0.0192 },
   { limInfCents: 746_05, cuotaFijaCents: 14_32, pct: 0.064 },
   { limInfCents: 6_332_06, cuotaFijaCents: 371_83, pct: 0.1088 },
@@ -65,6 +79,14 @@ export const ART96_MONTHLY: { limInfCents: number; cuotaFijaCents: number; pct: 
   { limInfCents: 125_325_21, cuotaFijaCents: 32_691_18, pct: 0.34 },
   { limInfCents: 375_975_62, cuotaFijaCents: 117_912_32, pct: 0.35 },
 ]
+
+/**
+ * La tarifa mensual del art 96 del AÑO del periodo: 2026 en adelante, la del Anexo 8 de 2026; antes, la de 2023-2025.
+ * ponytail: un año sin tarifa propia usa la última publicada; cuando salga la de 2027, se agrega aquí con su prueba.
+ */
+export function tarifaArt96Mensual(anio: number): RenglonDeTarifa[] {
+  return anio >= 2026 ? ART96_MONTHLY : ART96_MONTHLY_2025
+}
 
 const round = (n: number) => Math.round(n)
 
@@ -314,7 +336,11 @@ async function isrCausadoGeneralAcum(
   const perdidas = Math.min(await getPendingLossCents(organizationId, rfc), utilAntes) // topada, no la vuelve negativa
   const utilidad = utilAntes - perdidas
   // Tarifa acumulada = tarifa mensual con límInf y cuotaFija × número de meses.
-  const acumRows = ART96_MONTHLY.map(r => ({ limInfCents: r.limInfCents * month, cuotaFijaCents: r.cuotaFijaCents * month, pct: r.pct }))
+  const acumRows = tarifaArt96Mensual(year).map(r => ({
+    limInfCents: r.limInfCents * month,
+    cuotaFijaCents: r.cuotaFijaCents * month,
+    pct: r.pct,
+  }))
   return applyTariff(utilidad, acumRows)
 }
 
