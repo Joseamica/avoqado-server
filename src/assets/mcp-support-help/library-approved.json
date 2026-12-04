@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-04T18:26:13.747Z",
-  "approvedHash": "32396b8a1958ad4e0a51b33b252a6bc2e9f17df0f4d63f6146855ff2a66de51d",
+  "approvedAt": "2026-12-04T19:27:40.050Z",
+  "approvedHash": "72a0fb675d474f53923e762a6fe87f83a7eeda75ac4729a4066916fa83899ad7",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -1697,6 +1697,12 @@
       "sha256": "f5e17447dd7cbeb9780f9d4943521ad28cfd6ae1b9f26dcd92411a0c1bf0f42f",
       "requiredPermissions": [
         "payments:refund"
+      ]
+    },
+    "windows/reportes/dia-de-negocio": {
+      "sha256": "7be0c9c5c3de70082e5c34030dc431c6fa8e26b21f4afac7b4eacdcbac4a8617",
+      "requiredPermissions": [
+        "payments:read"
       ]
     },
     "windows/reservas/atender-una-cita": {
