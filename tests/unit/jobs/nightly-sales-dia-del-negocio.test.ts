@@ -142,7 +142,7 @@ describe('D17 · el correo nocturno pide el día del negocio', () => {
     const datos = (emailService.sendSalesSummaryEmail as jest.Mock).mock.calls[0][1]
     expect(datos.venueTimezone).toBe(CDMX)
     expect(venueDayKey(datos.reportDate, CDMX)).toBe('2026-11-16')
-    expect(datos).toMatchObject({ businessHoursStart: '4:00 a. m.', businessHoursEnd: '3:59 a. m.' })
+    expect(datos).toMatchObject({ businessHoursStart: '4:00 a. m.', businessHoursEnd: '3:59 a. m. del día siguiente' })
   })
 
   it('🔴 «ayer» a las 07:02 del 6-dic es el 5-dic de 4:00 a. m. a 3:59:59.999 del 6: la venta de la 1:30 a. m. del 6 cuenta el 5 (hz:117e7d39:D6)', async () => {
@@ -157,7 +157,7 @@ describe('D17 · el correo nocturno pide el día del negocio', () => {
     expect(+ventaDeLaUnaYMedia).toBeLessThanOrEqual(Date.parse(reportado[1]))
     const datos = (emailService.sendSalesSummaryEmail as jest.Mock).mock.calls[0][1]
     expect(venueDayKey(datos.reportDate, CDMX)).toBe('2026-12-05')
-    expect(datos).toMatchObject({ businessHoursStart: '4:00 a. m.', businessHoursEnd: '3:59 a. m.' })
+    expect(datos).toMatchObject({ businessHoursStart: '4:00 a. m.', businessHoursEnd: '3:59 a. m. del día siguiente' })
   })
 
   it('un negocio con la zona mal escrita no se queda sin correo: usa la de CDMX', async () => {
@@ -200,7 +200,7 @@ describe('D17 · el correo dice qué día cubre y contra qué compara', () => {
   const transporte = jest.spyOn(plantillaReal, 'sendEmail').mockResolvedValue(true)
   afterAll(() => transporte.mockRestore())
 
-  it('🔴 el asunto y el título llevan el día reportado (el 16), con su horario de 4:00 a. m. a 3:59 a. m., y las comparaciones dicen contra qué día', async () => {
+  it('🔴 el asunto y el título llevan el día reportado (el 16), con su horario de 4:00 a. m. a 3:59 a. m. del día siguiente, y las comparaciones dicen contra qué día', async () => {
     transporte.mockClear()
     const { reportDate } = nightlyReportWindows(new Date('2026-11-17T13:02:00.000Z'), CDMX, 'yesterday')
     await plantillaReal.sendSalesSummaryEmail('duena@example.com', {
@@ -210,7 +210,7 @@ describe('D17 · el correo dice qué día cubre y contra qué compara', () => {
       venueCurrency: 'MXN',
       reportDate,
       businessHoursStart: '4:00 a. m.',
-      businessHoursEnd: '3:59 a. m.',
+      businessHoursEnd: '3:59 a. m. del día siguiente',
       dashboardUrl: 'https://dashboard.avoqado.io/venues/cafeteria-cdmx',
       metrics: { ...RESUMEN.summary, netSales: 120, transactionCount: 2 },
       lastWeekMetrics: { ...RESUMEN.summary, netSales: 100, transactionCount: 2 },
@@ -230,8 +230,8 @@ describe('D17 · el correo dice qué día cubre y contra qué compara', () => {
     expect(subject).toBe(`${el16Mayuscula} - Resumen de ventas - Cafetería CDMX`)
     expect(html).toContain(`>${el16Mayuscula}, Cafetería CDMX</h1>`)
     // El horario del día de negocio, en el HTML y en el texto (hallazgo #15).
-    expect(html).toContain(' 4:00 a. m. - 3:59 a. m. (')
-    expect(text).toContain(' 4:00 a. m. - 3:59 a. m. (')
+    expect(html).toContain(' 4:00 a. m. - 3:59 a. m. del día siguiente (')
+    expect(text).toContain(' 4:00 a. m. - 3:59 a. m. del día siguiente (')
     expect(html).toContain('+20.0% vs el mismo día de la semana pasada')
     expect(html).toContain('>vs el mismo día de la semana pasada</td>')
     expect(html).not.toMatch(/semanal/i)

@@ -313,9 +313,10 @@ export class NightlySalesSummaryJob {
             venueTimezone: timezone,
             venueCurrency: venue.currency || 'MXN',
             reportDate,
-            // El horario del día de negocio que cubre (hallazgo #15): «4:00 a. m. - 3:59 a. m.» junto a la fecha.
+            // El horario del día de negocio que cubre (hallazgo #15): «4:00 a. m. - 3:59 a. m. del día siguiente» junto a la fecha, como la
+            // leyenda del panel (hz:117e7d39:D6).
             businessHoursStart: horaDelReloj(HORA_DE_CORTE, '00'),
-            businessHoursEnd: horaDelReloj((HORA_DE_CORTE + 23) % 24, '59'),
+            businessHoursEnd: `${horaDelReloj((HORA_DE_CORTE + 23) % 24, '59')} del día siguiente`,
             dashboardUrl: `${FRONTEND_URL}/venues/${venue.slug}`,
             // Nightly job never passes paymentMethod, so order-derived metrics
             // (grossSales/items/etc.) are guaranteed non-null at runtime —
