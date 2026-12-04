@@ -4,7 +4,6 @@
  * de la fase 3 de «Permisos como Square» (hz:e255fb63:D3), que no puede cargar Prisma antes de elegir la base. Una sola regla.
  */
 import { StaffRole, type Prisma } from '@prisma/client'
-import { permisosConocidos } from '../../lib/permisosDelRol'
 
 /**
  * Feature access configuration from white-label module config
@@ -230,13 +229,6 @@ export function filtrarPorMarcaBlanca(permisos: string[], role: StaffRole, marca
     if (!featureCode) return true
     return marca.featureAccess[featureCode]?.allowed === true
   })
-}
-
-/** Los permisos conocidos que el filtro le quita al puesto (vacío sin marca blanca). El editor los avisa al apagar «Todos». */
-export function quitaLaMarcaBlanca(role: StaffRole, marca: MarcaBlancaDelPuesto): string[] {
-  const conocidos = permisosConocidos()
-  const quedan = new Set(filtrarPorMarcaBlanca(conocidos, role, marca))
-  return conocidos.filter(p => !quedan.has(p))
 }
 
 /**

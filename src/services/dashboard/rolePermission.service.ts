@@ -34,7 +34,6 @@ import {
 import { listaDeMigracion } from '../../lib/migracionListaExacta'
 import { logAction } from './activity-log.service'
 import { getUserAccess, hasPermission as accesoConcede } from '../access/access.service'
-import { accesoPorFuncion, leerMarcaBlancaDeSucursales, quitaLaMarcaBlanca } from '../access/marcaBlanca'
 
 /** El panel viejo (lista completa o «Restablecer» sin versión) no reescribe un puesto que ya es lista exacta. */
 const puestoConListaExacta = () =>
@@ -90,18 +89,6 @@ function camposDelEditor(role: StaffRole, fila: Parameters<typeof efectivosDeFil
 }
 
 /**
- * Codex f3-código r1 #4: por puesto, los permisos conocidos que la marca blanca de la sucursal le quita (la MISMA regla que
- * `getUserAccess`). Campo aditivo `quitaLaMarcaBlanca`, sólo cuando quita algo: el editor lo avisa al apagar «Todos los permisos».
- */
-async function avisoDeMarcaBlanca(venueId: string): Promise<(role: StaffRole) => { quitaLaMarcaBlanca?: string[] }> {
-  const modulo = (await leerMarcaBlancaDeSucursales(prisma, [venueId])).get(venueId) ?? null
-  return role => {
-    const quita = modulo ? quitaLaMarcaBlanca(role, accesoPorFuncion(modulo, role)).sort() : []
-    return quita.length ? { quitaLaMarcaBlanca: quita } : {}
-  }
-}
-
-/**
  * La ruta individual del panel: igual que `getRolePermissions` más los campos del editor. Una fila de lista exacta devuelve sus
  * EFECTIVOS en `permissions` (no las columnas viejas congeladas). La TPV sigue leyendo `getRolePermissions`, sin cambios.
  */
@@ -111,12 +98,10 @@ export async function getRolePermissionsParaElEditor(venueId: string, role: Staf
   const fila = await getRolePermissions(venueId, role)
   if (!fila) return fila
   const campos = camposDelEditor(role, fila, abierta)
-  const marcaBlanca = await avisoDeMarcaBlanca(venueId)
   return {
     ...fila,
     ...(campos.listaExacta ? { permissions: efectivosDeFila(role, fila).filter(p => p !== SIN_PERMISOS) } : {}),
     ...campos,
-    ...marcaBlanca(role),
     version: fila.updatedAt.toISOString(),
   }
 }
@@ -140,7 +125,7 @@ export async function getAllRolePermissions(venueId: string) {
   const admiteCambios = await escrituraAbierta(prisma)
 
   // Get custom permissions and staff counts per role in parallel
-  const [customPermissions, staffCounts, marcaBlanca] = await Promise.all([
+  const [customPermissions, staffCounts] = await Promise.all([
     prisma.venueRolePermission.findMany({
       where: { venueId },
       include: {
@@ -159,7 +144,6 @@ export async function getAllRolePermissions(venueId: string) {
       where: { venueId, active: true },
       _count: { role: true },
     }),
-    avisoDeMarcaBlanca(venueId),
   ])
 
   // Build a map of role -> count
@@ -197,7 +181,6 @@ export async function getAllRolePermissions(venueId: string) {
       staffCount: staffCountMap.get(role) || 0,
       // «Permisos como Square» (hz:e255fb63:D3), campos nuevos y opcionales: un panel viejo los ignora.
       ...camposDelEditor(role, custom, admiteCambios),
-      ...marcaBlanca(role),
       /** Lo que el editor manda de regreso para saber si otra persona cambió el puesto mientras lo editaba. */
       version: custom ? custom.updatedAt.toISOString() : 'fabrica',
     }
