@@ -8,7 +8,7 @@ requiredPermissions:
   - home:read
   - reports:read
 sourceRepo: avoqado-web-dashboard
-sourceRef: 88951892b4e464956b1dd7ff67bbc084842ef5b7
+sourceRef: 25edaa035b12e58dd171a6253366dd37859a01ab
 keywords:
   - ventas de la madrugada en el día anterior
   - no cuadra con el corte de caja
@@ -33,10 +33,11 @@ Necesitas permiso para ver el inicio y los reportes. La hora es la misma para to
 3. *Hoy* empieza a las 4:00 a. m. Entre las 12:00 a. m. y las 4:00 a. m., *Hoy* todavía es el día anterior y trae lo que se vendió en la noche.
 4. En *Tipo de reporte* › *Días* del *Resumen de Ventas*, cada renglón va de 4:00 a. m. a 4:00 a. m. En *Horas*, cada venta sale a su hora real: la de la 1:30 a. m. sale a la 1.
 5. El correo de ventas de cada mañana y las respuestas de la IA cortan el día igual, de 4:00 a. m. a 4:00 a. m.
+6. En *Tipo de reporte* › *Resumen por horas* del *Resumen de Ventas*, las horas van de las 4:00 a. m. a las 3:00 a. m.: la madrugada sale al final de su día.
 
 ## Problemas frecuentes
 
 - Si no cuadra con el corte de caja: el corte cuenta el efectivo de su propio periodo («Periodo desde…»), no un día; el *Resumen de Ventas* cuenta todos los métodos de pago de 4:00 a. m. a 4:00 a. m.
 - Si un total de la IA no cuadra con el *Resumen de Ventas* del mismo día, revisa *Sin cobrar*: una cuenta abierta o pagada a medias no cuenta como venta en el Resumen hasta que se cobra, y la IA sí puede contar lo ya abonado.
-- La misma leyenda sale en *Ventas* › *Transacciones* y *Pedidos*, y en *Reportes* › *Reembolsos*, *Métodos de Pago* y *Ventas por Artículo*: ahí también cada día va de 4:00 a. m. a 4:00 a. m.
+- La misma leyenda sale en *Ventas* › *Transacciones* y *Pedidos* (también en su ventana *Exportar*, así el archivo trae los mismos días que la pantalla), en *Ventas* › *Delivery* › *Hoy*, y en *Reportes* › *Reembolsos*, *Métodos de Pago* y *Ventas por Artículo*: ahí también cada día va de 4:00 a. m. a 4:00 a. m.
 - *Liquidación de hoy*, en *Inicio*, sigue por día de calendario: es lo que cae hoy en tu banco, no lo que vendiste.

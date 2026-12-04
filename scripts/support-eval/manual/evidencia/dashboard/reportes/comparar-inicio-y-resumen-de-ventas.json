@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "88951892b4e464956b1dd7ff67bbc084842ef5b7",
+  "sourceRef": "25edaa035b12e58dd171a6253366dd37859a01ab",
   "version": "develop (PR #481 y rama feat/dia-de-negocio, sin publicar; hz:117e7d39:D6)",
   "pasos": [
     {
@@ -367,7 +367,7 @@
     {
       "ruta": "Problemas: comparación hasta la misma hora, el corte del periodo anterior",
       "archivo": "src/utils/dashboard-comparison.ts",
-      "linea": 192
+      "linea": 196
     },
     {
       "ruta": "Problemas: se actualiza sola cada 5 minutos",
@@ -377,7 +377,7 @@
     {
       "ruta": "Problemas: se pone al día sola unos segundos después de cada cobro",
       "archivo": "src/hooks/useDashboardData.ts",
-      "linea": 416
+      "linea": 419
     },
     {
       "ruta": "Antes: cada día va de 4:00 a. m. a 4:00 a. m. (texto de la leyenda)",

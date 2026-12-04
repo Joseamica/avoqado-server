@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/reportes/dia-de-negocio",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "88951892b4e464956b1dd7ff67bbc084842ef5b7",
+  "sourceRef": "25edaa035b12e58dd171a6253366dd37859a01ab",
   "version": "develop (rama feat/dia-de-negocio, sin publicar; hz:117e7d39:D6)",
   "pasos": [
     {
@@ -157,7 +157,7 @@
     {
       "paso": 5,
       "archivo": "avoqado-server/src/jobs/nightly-sales-summary.job.ts",
-      "linea": 459,
+      "linea": 460,
       "cita": "const hoy = hoyDeNegocio(tz, now)"
     },
     {
@@ -189,6 +189,30 @@
       "archivo": "avoqado-server/src/mcp/tools/payments.ts",
       "linea": 401,
       "cita": "createdAt: { gte: start, lte: end },"
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/reports.json",
+      "linea": 696,
+      "cita": "\"label\": \"Tipo de reporte\","
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/reports.json",
+      "linea": 704,
+      "cita": "\"hourlySum\": \"Resumen por horas\","
+    },
+    {
+      "paso": 6,
+      "archivo": "avoqado-server/src/services/dashboard/sales-summary.dashboard.service.ts",
+      "linea": 3329,
+      "cita": "return horasDesdeElCorte(diaDeNegocio ? HORA_DE_CORTE : 0)"
+    },
+    {
+      "paso": 6,
+      "archivo": "avoqado-server/src/utils/diaDeNegocio.ts",
+      "linea": 112,
+      "cita": "return Array.from({ length: 24 }, (_, i) => (i + h) % 24)"
     }
   ],
   "permisos": [
@@ -300,6 +324,51 @@
       "ruta": "Problema: la leyenda en Ventas por Artículo",
       "archivo": "src/pages/Reports/SalesByItem.tsx",
       "linea": 857
+    },
+    {
+      "ruta": "Problema: botón Exportar en Transacciones (Pagos)",
+      "archivo": "src/locales/es/payment.json",
+      "linea": 369
+    },
+    {
+      "ruta": "Problema: botón Exportar en Pedidos",
+      "archivo": "src/locales/es/orders.json",
+      "linea": 61
+    },
+    {
+      "ruta": "Problema: la ventana Exportar de Transacciones corta el día a las 4:00",
+      "archivo": "src/pages/Payment/Payments.tsx",
+      "linea": 1751
+    },
+    {
+      "ruta": "Problema: la ventana Exportar de Pedidos corta el día a las 4:00",
+      "archivo": "src/pages/Order/Orders.tsx",
+      "linea": 1762
+    },
+    {
+      "ruta": "Problema: la leyenda en la ventana Exportar",
+      "archivo": "src/components/export-dialog.tsx",
+      "linea": 274
+    },
+    {
+      "ruta": "Problema: menú Ventas › Delivery",
+      "archivo": "src/locales/es/sidebar.json",
+      "linea": 56
+    },
+    {
+      "ruta": "Problema: Delivery lleva a su pantalla",
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 562
+    },
+    {
+      "ruta": "Problema: Delivery › Hoy (nombre)",
+      "archivo": "src/locales/es/delivery.json",
+      "linea": 35
+    },
+    {
+      "ruta": "Problema: la leyenda en Delivery › Hoy",
+      "archivo": "src/pages/Delivery/components/DeliveryLivePanel.tsx",
+      "linea": 118
     }
   ],
   "aparato": {
