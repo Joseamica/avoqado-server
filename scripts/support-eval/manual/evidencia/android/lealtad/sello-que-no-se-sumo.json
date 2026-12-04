@@ -258,16 +258,6 @@
       "linea": 47
     },
     {
-      "ruta": "El aviso del escaneo no puede saberlo si se escanea antes de agregar productos",
-      "archivo": "app/src/main/java/com/avoqado/pos/loyalty/data/PartesDelPremio.kt",
-      "linea": 183
-    },
-    {
-      "ruta": "Si el premio regala lo único que da sello, el aviso calla «le suma otro»",
-      "archivo": "app/src/main/java/com/avoqado/pos/loyalty/domain/SelloDeLaVenta.kt",
-      "linea": 48
-    },
-    {
       "ruta": "Antes de la 2.25.70: un motivo que la caja no conoce (NOT_QUALIFYING) no pinta nada",
       "archivo": "app/src/main/java/com/avoqado/pos/loyalty/domain/SelloDeLaVenta.kt",
       "linea": 179

@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-04T16:52:05.416Z",
-  "approvedHash": "ea78237152c4c970e9d8dcc61becbac7b3263e4747b343fc8691e2256924f466",
+  "approvedAt": "2026-12-04T17:13:01.543Z",
+  "approvedHash": "636609ce0fb4bd9082c8e6712d3a1b1b61fd68602414a91adf6ea20f1a7547e1",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -168,7 +168,7 @@
       "gateKind": "FEATURE"
     },
     "android/lealtad/aplicar-premio-de-sellos": {
-      "sha256": "91b2b9064557dd5493e8fed9dbc2e15e273dc73047b06eebedf697bbdc139b26",
+      "sha256": "bb3a12273c9b8db02cfaea42606d724d5f9a2d18e7f9242e9f3253828f697d3c",
       "requiredPermissions": [
         "loyalty:read"
       ],
@@ -185,7 +185,7 @@
       "gateKind": "FEATURE"
     },
     "android/lealtad/sello-que-no-se-sumo": {
-      "sha256": "4dc1ead181239b03c412875dff16a549c18d8438b65d7323a93276c2fc9874ef",
+      "sha256": "b9a723e1c881e356ba3a3dc4e0633d3cd8057e7fb20a595f5d7f0456c6a97676",
       "requiredPermissions": [],
       "featureCode": "LOYALTY_PROGRAM",
       "gateKind": "FEATURE"
@@ -1537,7 +1537,7 @@
       "gateKind": "FEATURE"
     },
     "windows/lealtad/aplicar-premio-de-sellos": {
-      "sha256": "a89da90a24b39aba71fe65d610a42fcbb120073a1ab8faafaf97c418b7790dad",
+      "sha256": "03bc6d7e44ec288005f17abffd61bd743085f976775596e3776701355e087479",
       "requiredPermissions": [
         "loyalty:read"
       ],
@@ -1545,7 +1545,7 @@
       "gateKind": "FEATURE"
     },
     "windows/lealtad/sello-que-no-se-sumo": {
-      "sha256": "6dbe210515d2e88027d240d39d3d0ab1808ee9bbfd7fd33eded86b409779f86c",
+      "sha256": "2a7c70aad0cb9bc822433a08877b4d4c3e8d69e549b4097e9c7a60b4d4034e19",
       "requiredPermissions": [],
       "featureCode": "LOYALTY_PROGRAM",
       "gateKind": "FEATURE"

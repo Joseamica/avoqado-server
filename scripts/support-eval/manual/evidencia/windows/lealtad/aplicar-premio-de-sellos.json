@@ -59,12 +59,6 @@
       "cita": "contentDescription = \"Quitar premio\","
     },
     {
-      "paso": 2,
-      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 1834,
-      "cita": "val faltante = premio?.let { queFaltaAlPremio("
-    },
-    {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
       "linea": 1129,
