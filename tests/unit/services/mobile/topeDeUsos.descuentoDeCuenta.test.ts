@@ -714,4 +714,43 @@ describe('🔴 hz:b0c28cec:D17: la fila del importe libre lleva la etiqueta del 
     expect(filasDe(db, orden.id)).toEqual([expect.objectContaining({ discountId: PROMO, name: 'Primeros 100', isManual: false })])
     expect(db.catalogo[PROMO].currentUses).toBe(3)
   })
+
+  it('🔴 Codex r1 #1: el dueño lo borró entre la lectura y el alta (el candado FOR KEY SHARE ya no lo encuentra): fila manual, nunca 500', async () => {
+    const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { currentUses: 2 }) })
+    const original = prismaMock.$queryRaw.getMockImplementation()!
+    const candados: string[] = []
+    prismaMock.$queryRaw.mockImplementation(async (strings: any, ...valores: any[]) => {
+      const sql = Array.isArray(strings) ? strings.join('?') : strings.sql
+      if (sql.includes('FOR KEY SHARE')) {
+        candados.push(sql)
+        return []
+      }
+      return original(strings, ...valores)
+    })
+    const orden = await createOrderWithItems(VENUE, venta({ performedBy: 'sesion-1', discount: 1000, descuentoDeCatalogoId: PROMO }))
+    expect(candados).toHaveLength(1)
+    expect(filasDe(db, orden.id)).toEqual([
+      expect.objectContaining({ discountId: null, name: 'Descuento de la cuenta', isManual: true, amount: 10 }),
+    ])
+    expect(db.catalogo[PROMO].currentUses).toBe(2)
+  })
+
+  it('🔴 Codex r1 #3: si un renglón ya trae ese mismo descuento, la etiqueta no da una segunda fila con su id (un uso, una fila)', async () => {
+    const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { scope: 'ITEM', currentUses: 2 }) })
+    const orden = await createOrderWithItems(
+      VENUE,
+      venta({
+        isOfflineReplay: true,
+        createdAtLocal: Date.now(),
+        performedBy: 'sesion-1',
+        discount: 500,
+        descuentoDeCatalogoId: PROMO,
+        items: [{ name: 'Otro importe', quantity: 1, unitPrice: 10000, discountId: PROMO }],
+      }),
+    )
+    const conId = filasDe(db, orden.id).filter(f => f.discountId === PROMO)
+    expect(conId).toHaveLength(1)
+    expect(filasDe(db, orden.id)).toContainEqual(expect.objectContaining({ discountId: null, name: 'Descuento de la cuenta' }))
+    expect(db.catalogo[PROMO].currentUses).toBe(3)
+  })
 })

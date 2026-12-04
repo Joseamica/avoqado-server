@@ -2196,15 +2196,28 @@ export async function crearVentaDeMostradorEnTx(
   // Codex r5 #2: en línea, sólo una etiqueta de CUENTA del negocio (la que se leyó arriba); una de renglón no puede gastar su cupo
   // con una rebaja de cuenta. Codex r6 #1: de la cola, cualquier etiqueta del negocio: la venta ya se cobró con ella y el dueño pudo
   // cambiar el alcance antes de que sincronizara. hz:b0c28cec:D17: la fila del importe libre lleva esta MISMA etiqueta (id y nombre),
-  // así que fila con `discountId` ⇔ uso contado.
-  const etiquetaQueCuenta =
+  // así que fila con `discountId` ⇔ uso contado. Codex r1 #3 (D17): si un renglón ya trae ese mismo descuento, la etiqueta no da otra
+  // fila con su id (el uso ya cuenta una vez por el renglón; dos filas contarían dos para el tope por clienta).
+  const etiquetaPedida =
     !orderDiscount &&
     !cupon &&
     !prep.descuentoDelCliente &&
     input.descuentoDeCatalogoId &&
     etiquetaDeCuenta != null &&
-    (enLaCola || etiquetaDeCuenta.scope === 'ORDER')
+    (enLaCola || etiquetaDeCuenta.scope === 'ORDER') &&
+    !discounts.some(d => d.id === input.descuentoDeCatalogoId)
       ? { discountId: input.descuentoDeCatalogoId, name: etiquetaDeCuenta.name }
+      : undefined
+  // Codex r1 #1 (D17): el dueño puede borrar el descuento entre la lectura de arriba y el alta de la fila; la referencia tumbaría la venta
+  // ya cobrada (500). `FOR KEY SHARE` lo deja vivo hasta el commit (el borrado espera y luego deja la fila sin id, con su nombre); no
+  // choca con la suma del contador (`FOR NO KEY UPDATE`). Si ya se borró, la fila queda como hoy: «Descuento de la cuenta» manual.
+  const etiquetaQueCuenta =
+    etiquetaPedida &&
+    (
+      await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT id FROM "Discount" WHERE "venueId" = ${venueId} AND id = ANY(${[etiquetaPedida.discountId]}::text[]) FOR KEY SHARE`
+    )?.length
+      ? etiquetaPedida
       : undefined
   const usosDeLaVenta = (conDelCliente: boolean, importeLibreRegistrado: boolean): VentaDeMostradorCreada['usosPorSumar'] => ({
     ids: [
