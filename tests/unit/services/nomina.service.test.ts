@@ -166,6 +166,17 @@ describe('runPayroll — atomicidad y recuperación', () => {
     expect(p.payrollRun.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ totalIsrCents: isr }) }))
   })
 
+  // hz:fadcb147:D31 (Codex r2, hallazgo 2): la recuperación de un borrador re-postea con la fecha y el ISR GUARDADOS. Si
+  // piden otra fecha de pago, no se postea en silencio la vieja: se le dice cuál quedó guardada.
+  it('D31 · borrador sin póliza y OTRA fecha de pago → 409 con la fecha guardada, sin postear', async () => {
+    p.payrollRun.findUnique.mockResolvedValue(existingRun({ posted: false }))
+    await expect(runPayroll('v1', '2026-06', 'MENSUAL', '2026-07-02', { staffId: 's' })).rejects.toMatchObject({
+      statusCode: 409,
+      message: expect.stringContaining('2026-06-28'),
+    })
+    expect(mPost).not.toHaveBeenCalled()
+  })
+
   it('corrida previa SIN postear (DRAFT) → re-postea la póliza y la marca POSTED (no la deja atascada)', async () => {
     p.payrollRun.findUnique.mockResolvedValue(existingRun({ posted: false }))
     const r = await runPayroll('v1', '2026-06', 'MENSUAL', '2026-06-28', { staffId: 's' })
