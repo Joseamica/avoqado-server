@@ -23,6 +23,7 @@ import {
 import { type Caja, cajaDeLaPeticion, cajaKey, sesionAbiertaWhere } from '../shared/cajaDelAparato'
 import { isAutoClosedSession } from '../shared/cashDrawerAutoClose'
 import { asegurarLaLiga } from '../shared/parejaDeCierre'
+import { olvidarCajasAbiertas } from '../shared/cajasAbiertasEnMemoria'
 import {
   adoptarAntesDeFirmar,
   cashRefundDrawerLocalId,
@@ -1012,6 +1013,7 @@ export async function closeSession(params: CloseSessionParams) {
       if (conLlave && error instanceof BadRequestError && error.code === 'CASH_DRAWER_CLOSE_LOCAL_ID_REUSED') return null
       throw error
     })
+    .finally(() => olvidarCajasAbiertas(venueId)) // tras el commit (o su fallo): el siguiente sondeo ve la caja cerrada
   if (!cierre) {
     if (!conLlave) throw new NotFoundError('No hay una caja abierta')
     return cierreYaHecho(venueId, conLlave.sessionId, conLlave.localId)

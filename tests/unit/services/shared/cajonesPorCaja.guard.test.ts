@@ -22,6 +22,8 @@ const EXCEPCIONES: Record<string, string> = {
   'services/mobile/end-of-day.mobile.service.ts': 'cierre del día: todas las cajas abiertas',
   // El barrido de parejas busca por la LIGA turno ↔ gaveta (`shiftId`), no «la abierta»; los turnos vivos van por caja.
   'services/shared/parejaDeCierre.ts': 'barrido por liga turno ↔ gaveta',
+  // El sondeo de los aparatos: las abiertas de TODAS las cajas de la sucursal en una consulta, que cada aparato reparte por su caja.
+  'services/shared/cajasAbiertasEnMemoria.ts': 'sondeo: las abiertas de todas las cajas de la sucursal, una consulta',
 }
 
 function archivos(dir: string): string[] {

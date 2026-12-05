@@ -11,6 +11,7 @@ import { AUTO_CLOSED_BY_NAME, businessDayStart } from './cashDrawerAutoClose'
 import { lockShiftLifecycleForVenue } from './shiftLifecycleLock'
 import { type Caja, cajaDeLaPeticion, cajaKey, sesionAbiertaWhere } from './cajaDelAparato'
 import { adoptarAntesDeFirmar, adoptarLoDeAntesDeAbrir } from './cashDrawerPosting'
+import { olvidarCajasAbiertas } from './cajasAbiertasEnMemoria'
 
 /** La caja de siempre (`cashRegisterId = null`). */
 const CAJA_PRINCIPAL: Caja = { tipo: 'PRINCIPAL' }
@@ -1271,6 +1272,8 @@ export async function abrirTurnoDeCaja(parametros: AbrirTurnoDeCajaParams): Prom
   })
 
   const { posCommandId, anomaliasSanadas, turnosAbiertosSanados, ...resultado } = resultadoConOutbox
+  // Ya commiteó: la apertura (y el relevo que cerró la de ayer) se ve en el siguiente sondeo de la sucursal.
+  olvidarCajasAbiertas(venueId)
 
   // Un reintento no abrió nada: ni outbox del POS ni bitácora — todo eso ya pasó la primera vez.
   if (resultado.reintento) return resultado
@@ -1553,9 +1556,14 @@ export const NOTA_DEL_CIERRE_SIN_CONTEO =
   '[Sistema] Cerrada al cerrar el turno de caja desde la terminal. SIN CONTEO FÍSICO: no hay monto real ni diferencia.'
 
 export async function cerrarTurnoDeCaja(parametros: CerrarTurnoDeCajaParams): Promise<CerrarTurnoDeCajaResult> {
-  return 'shiftId' in parametros.yaCerrado
-    ? cerrarLaGavetaDelTurno(parametros, parametros.yaCerrado.shiftId)
-    : cerrarElTurnoDeLaGaveta(parametros, parametros.yaCerrado.cashDrawerSessionId)
+  try {
+    return 'shiftId' in parametros.yaCerrado
+      ? await cerrarLaGavetaDelTurno(parametros, parametros.yaCerrado.shiftId)
+      : await cerrarElTurnoDeLaGaveta(parametros, parametros.yaCerrado.cashDrawerSessionId)
+  } finally {
+    // Tras su transacción (o su fallo, que no cambia nada): el siguiente sondeo de la sucursal vuelve a leer qué caja está abierta.
+    olvidarCajasAbiertas(parametros.venueId)
+  }
 }
 
 /**

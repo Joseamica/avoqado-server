@@ -34,16 +34,69 @@ export const VERSION_MINIMA_VARIAS_CAJAS: Record<TerminalType, number | null> = 
   POS_DESKTOP: null,
 }
 
-export function cajaEfectiva(t: { type: TerminalType; cashRegisterId: string | null; sinCaja: boolean }, versionCode: number | null): Caja {
-  const minima = VERSION_MINIMA_VARIAS_CAJAS[t.type]
-  if (minima == null || versionCode == null || versionCode < minima) return PRINCIPAL
-  if (t.sinCaja) return { tipo: 'NINGUNA' }
+/** ¿La app de este aparato ya entiende las varias cajas? Versión desconocida = vieja. */
+export function conVariasCajas(tipo: TerminalType, versionCode: number | null): boolean {
+  const minima = VERSION_MINIMA_VARIAS_CAJAS[tipo]
+  return minima != null && versionCode != null && versionCode >= minima
+}
+
+/** Lo que dice la FICHA del aparato, sin mirar su versión. */
+export function cajaDeLaFicha(t: { cashRegisterId?: string | null; sinCaja?: boolean | null }): Caja {
+  if (t.sinCaja === true) return { tipo: 'NINGUNA' }
   return t.cashRegisterId ? { tipo: 'EXTRA', id: t.cashRegisterId } : PRINCIPAL
+}
+
+export function cajaEfectiva(t: { type: TerminalType; cashRegisterId: string | null; sinCaja: boolean }, versionCode: number | null): Caja {
+  return conVariasCajas(t.type, versionCode) ? cajaDeLaFicha(t) : PRINCIPAL
 }
 
 function versionGuardada(si: unknown): number | null {
   const v = si !== null && typeof si === 'object' ? (si as { versionCode?: unknown }).versionCode : undefined
   return typeof v === 'number' && Number.isInteger(v) && v > 0 ? v : null
+}
+
+/** La versión del aparato: la de la cabecera `X-App-Version-Code` de esta petición o, sin ella, la guardada en su `systemInfo`. */
+export function versionDelAparato(systemInfo: unknown): number | null {
+  return getContext()?.cliente?.versionCode ?? versionGuardada(systemInfo)
+}
+
+/**
+ * La caja que se le CUENTA a la app (huella de ajustes y sondeo), o `undefined` si la app es vieja: a una app vieja no se le manda
+ * nada nuevo y su huella queda idéntica a la de antes.
+ */
+export function cajaParaLaApp(t: {
+  type: TerminalType
+  cashRegisterId?: string | null
+  sinCaja?: boolean | null
+  systemInfo?: unknown
+}): Caja | undefined {
+  return conVariasCajas(t.type, versionDelAparato(t.systemInfo)) ? cajaDeLaFicha(t) : undefined
+}
+
+export const NOMBRE_DE_LA_PRINCIPAL = 'Caja principal'
+export const NOMBRE_DE_NINGUNA = 'Ninguna'
+
+/** `deviceTerminal.caja` de `/settings`: la caja EFECTIVA y, si la ficha dice otra (app vieja), cuál dice (vc-r2 #11). */
+export type CajaDeAjustes = { id: string | null; nombre: string; ninguna: boolean; efectiva: boolean; fichaNombre?: string }
+
+export async function cajaParaAjustes(
+  db: Pick<Prisma.TransactionClient, 'cashRegister'>,
+  venueId: string,
+  t: { type: TerminalType; cashRegisterId: string | null; sinCaja: boolean },
+  versionCode: number | null,
+): Promise<CajaDeAjustes> {
+  const nombre = async (c: Caja): Promise<string> => {
+    if (c.tipo === 'NINGUNA') return NOMBRE_DE_NINGUNA
+    if (c.tipo === 'PRINCIPAL') return NOMBRE_DE_LA_PRINCIPAL
+    const fila = await db.cashRegister.findFirst({ where: { id: c.id, venueId }, select: { name: true } })
+    if (!fila) throw new Error('La caja del aparato no es de esta sucursal')
+    return fila.name
+  }
+  const efectiva = cajaEfectiva(t, versionCode)
+  const ficha = cajaDeLaFicha(t)
+  const base = { id: cajaKey(efectiva), nombre: await nombre(efectiva), ninguna: efectiva.tipo === 'NINGUNA' }
+  if (cajaKey(ficha) === cajaKey(efectiva) && ficha.tipo === efectiva.tipo) return { ...base, efectiva: true }
+  return { ...base, efectiva: false, fichaNombre: await nombre(ficha) }
 }
 
 /** El aparato de la petición, como lo trata el SERVIDOR: su caja efectiva, su tipo y su versión (la de la cabecera o la guardada). */
@@ -94,8 +147,7 @@ export async function cajaDeLaPeticion(db: Pick<Prisma.TransactionClient, 'termi
  * (`prepararCajaDelCobro`). Sin caja guardada, la principal.
  */
 export function cajaDelPago(pago: { cashRegisterId?: string | null; sinCaja?: boolean | null }): Caja {
-  if (pago.sinCaja === true) return { tipo: 'NINGUNA' }
-  return pago.cashRegisterId ? { tipo: 'EXTRA', id: pago.cashRegisterId } : PRINCIPAL
+  return cajaDeLaFicha(pago)
 }
 
 /**
