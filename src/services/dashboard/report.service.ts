@@ -494,7 +494,7 @@ export async function getCostVarianceReport(venueId: string, startDate: Date, en
         FROM "InventoryPostingLine" l
         JOIN "InventoryPosting" s ON s.id = l."postingId" AND s."effectKind" = 'SALE'
         JOIN "InventoryPosting" c
-          ON c."venueId" = s."venueId" AND c."sourceKind" = s."sourceKind" AND c."sourceId" = s."sourceId" AND c."effectKind" = 'CANCELLATION'
+          ON c."venueId" = s."venueId" AND c."sourceKind" = s."sourceKind" AND c."sourceId" = s."sourceId" AND c."effectKind" = 'CANCELLATION' AND c.status = 'APPLIED'
         WHERE l.id = rmm."postingLineId"
           -- sólo lo que la cancelación devolvió: lo que salió después de cancelar no regresó y sigue siendo consumo
           AND rmm."createdAt" <= c."createdAt"
