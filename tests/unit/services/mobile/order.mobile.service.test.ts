@@ -1159,6 +1159,22 @@ describe('cancelOrder — guard against live terminal charges', () => {
     expect(prismaMock.order.update).toHaveBeenCalledWith(expect.objectContaining({ data: { status: 'CANCELLED', kitchenPendingAt: null } }))
   })
 
+  // D6 (hz:1d10e3f9:D6, Codex r4 #6): POS → TPV cancelado ⇒ la venta se anula sin cobrar y el carrito vuelve con el PIN del gerente.
+  it('🔴 D6: anular una venta sin cobrar devuelve el PIN de su descuento de cuenta (sólo el de ESA venta)', async () => {
+    prismaMock.terminalPaymentRequest.findFirst.mockResolvedValue(null)
+    await cancelOrder('venue-1', 'order-1', 'cliente se fue', 'staff-1')
+    expect(prismaMock.permissionOverride.updateMany).toHaveBeenCalledWith({
+      where: { venueId: 'venue-1', consumedRoute: 'venta:order-1', operationKey: { startsWith: 'descuento-cuenta:' } },
+      data: { consumedAt: null, consumedRoute: null },
+    })
+  })
+
+  it('D6: si la anulación no procede (cobro vivo en la terminal), el PIN no se devuelve', async () => {
+    prismaMock.terminalPaymentRequest.findFirst.mockResolvedValue({ requestId: 'REQ-LIVE' })
+    await expect(cancelOrder('venue-1', 'order-1', 'cliente se fue', 'staff-1')).rejects.toMatchObject({ statusCode: 409 })
+    expect(prismaMock.permissionOverride.updateMany).not.toHaveBeenCalled()
+  })
+
   // hz:e82938e1:D38: la anulación ya retiró las comandas; si dejaba la marca de «por mandar a cocina» y el dinero ya capturado
   // reabría la cuenta antes del barrido (cada minuto), el barrido armaba la comanda de una cancelada reabierta (la regla S1 dice que no).
   it('🔴 D38: anular limpia la marca de «por mandar a cocina», con motivo o sin él', async () => {

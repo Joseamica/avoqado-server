@@ -148,7 +148,11 @@ import {
   checkCortesiaEnDescuento,
   checkCortesiaPermissionIfPresent,
   checkCuponPermissionIfPresent,
+  checkDescuentoDeCuenta,
+  checkDescuentoDeMesa,
   checkDescuentoDelCliente,
+  esVentaNuevaDeLaCola,
+  traeDescuentoDeCatalogoDeCuenta,
   traeDescuentoDelCliente,
   traeDescuentoManual,
 } from '../middlewares/cortesiaPidePermiso.middleware'
@@ -782,7 +786,9 @@ const checkPromotionGuardsIfPresent = (req: Request, res: Response, next: NextFu
   )
   const afterPromotion = () => (hasServiceCourse ? checkFeatureAccess('TABLE_SERVICE')(req, res, next) : next())
   const hasPromotion = items.some((item: any) => item?.promotionRef)
-  if (!hasPromotion && !(revisarDescuentoManual && traeDescuentoManual(req.body))) return afterPromotion()
+  // D6: el descuento de cuenta del catálogo por id también se juzga (Codex r1 #2); una ronda no trae descuento de cuenta.
+  const traeDeCuenta = revisarDescuentoManual && (traeDescuentoManual(req.body) || traeDescuentoDeCatalogoDeCuenta(req.body))
+  if (!hasPromotion && !traeDeCuenta) return afterPromotion()
   const afterPermission = () => (hasPromotion ? checkFeatureAccess('PROMOTIONS')(req, res, afterPromotion) : afterPromotion())
   // Descuento del cliente (fase 2): su rebaja la autoriza el permiso propio o el PIN del cuerpo atado al monto (lo valida el
   // servicio). Ese PIN no autoriza nada más: una promoción sigue pidiendo `discounts:apply` aquí mismo. Su 403 o el error de la base
@@ -792,6 +798,12 @@ const checkPromotionGuardsIfPresent = (req: Request, res: Response, next: NextFu
       if (error) return next(error)
       return hasPromotion ? checkPermission('discounts:apply')(req, res, afterPermission) : afterPermission()
     })
+  }
+  // D6: sin promoción, el descuento de cuenta lo autoriza el permiso, el PIN del cuerpo que se pidió al tocarlo (lo reclama la
+  // venta), o el del encabezado; una venta nueva de la cola nunca se rechaza por esto, tampoco con combo. `checkDescuentoDeCuenta`.
+  // Su error (la base que no contesta) corta la cadena: nunca sigue a la venta sin juez.
+  if (!hasPromotion || esVentaNuevaDeLaCola(req)) {
+    return checkDescuentoDeCuenta(req, res, (error?: unknown) => (error ? next(error) : afterPermission()))
   }
   // Promoción y rebaja manual comparten el permiso: una sola ficha de gerente por petición, sin consumirla dos veces.
   return checkPermission('discounts:apply')(req, res, afterPermission)
@@ -3622,6 +3634,8 @@ router.post(
   checkCortesiaEnDescuento,
   // D4 (hz:f34960c5:D4): un % o fijo con «Requiere aprobación» pide `tpv-orders:discount`, con PIN de gerente.
   checkAprobacionDelDescuento,
+  // D6 (hz:1d10e3f9:D6): `discounts:apply`, como su cola sin red y la TPV (salvo que la cortesía o la aprobación ya lo cubrieran).
+  checkDescuentoDeMesa,
   orderMobileController.applyOrderDiscount,
 )
 
