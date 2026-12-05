@@ -35,6 +35,7 @@ import 'dotenv/config'
 import { Prisma } from '@prisma/client'
 
 import {
+  centavosDelMovimiento,
   leerOpciones,
   mesDelMovimiento,
   planDelLote,
@@ -140,6 +141,11 @@ async function main(): Promise<void> {
       const ventana = ventanaUtc(o.desde, o.hasta, tz)
       let cursor: string | undefined
       let saltadosPorCierre = 0
+      // Simulación: qué productos suben el costo, para revisar costos absurdos antes de escribir (sólo lee).
+      const porProducto = new Map<
+        string,
+        { nombre: string; precio: string; costo: string; peso: boolean; n: number; piezas: Prisma.Decimal; centavos: number }
+      >()
 
       for (;;) {
         const crudas = await prisma.inventoryMovement.findMany({
@@ -155,7 +161,7 @@ async function main(): Promise<void> {
             quantity: true,
             unitCost: true,
             createdAt: true,
-            inventory: { select: { product: { select: { cost: true } } } },
+            inventory: { select: { product: { select: { id: true, name: true, price: true, cost: true, soldByWeight: true } } } },
           },
           orderBy: { id: 'asc' },
           take: o.lote,
@@ -181,7 +187,29 @@ async function main(): Promise<void> {
           for (const k of Object.keys(r) as Array<keyof Resumen>) acc[k] += r[k]
           porMes.set(mes, acc)
         }
-        if (!o.aplicar || plan.grupos.size === 0) continue
+        if (!o.aplicar) {
+          const porId = new Map(crudas.map(m => [m.id, m]))
+          for (const g of plan.grupos.values())
+            for (const id of g.ids) {
+              const m = porId.get(id)!
+              const p = m.inventory.product
+              const d = porProducto.get(p.id) ?? {
+                nombre: p.name,
+                precio: String(p.price),
+                costo: String(p.cost),
+                peso: p.soldByWeight,
+                n: 0,
+                piezas: new Prisma.Decimal(0),
+                centavos: 0,
+              }
+              d.n++
+              d.piezas = d.piezas.add(m.quantity.abs())
+              d.centavos += centavosDelMovimiento(m.quantity, p.cost!)
+              porProducto.set(p.id, d)
+            }
+          continue
+        }
+        if (plan.grupos.size === 0) continue
 
         for (const g of plan.grupos.values()) {
           if (!cogsAntes.has(g.mes)) {
@@ -235,6 +263,13 @@ async function main(): Promise<void> {
         console.log(
           `${venueId.padEnd(26)} ${mes.padEnd(8)} ${String(r.rellenar).padStart(9)} ${pesos(r.centavos).padStart(14)} ${String(r.sinCosto).padStart(10)} ${r.mesCerrado > 0 ? `sí (${r.mesCerrado} sin tocar)` : 'no'}`,
         )
+      }
+      if (porProducto.size > 0) {
+        console.log(`   ${venueId} · por producto (precio · costo de hoy · ventas · cantidad · monto):`)
+        for (const d of [...porProducto.values()].sort((a, b) => b.centavos - a.centavos))
+          console.log(
+            `     ${d.nombre.slice(0, 40).padEnd(40)} $${d.precio} · $${d.costo}${d.peso ? ' por kilo' : ''} · ${d.n} · ${d.piezas.toString()} · ${pesos(d.centavos)}`,
+          )
       }
       if (saltadosPorCierre > 0)
         console.log(`⚠️  ${venueId}: ${saltadosPorCierre} movimiento(s) no se escribieron: su mes se cerró durante la corrida.`)
