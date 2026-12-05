@@ -41,6 +41,19 @@ export async function getSalesRetentionCents(
   return row
 }
 
+/**
+ * hz:7dc9092c:D18 (D18b): el ISR retenido capturado de cada mes del ejercicio, de enero a `period` (mes → centavos). Una sociedad lo
+ * acredita ACUMULADO en su pago provisional (LISR 14-III, p. ej. el que le retuvo el banco por intereses, art. 54).
+ */
+export async function isrRetenidoPorMes(organizationId: string, rfc: string, period: string): Promise<Record<string, number>> {
+  const filas = await prisma.salesRetention.findMany({
+    where: { organizationId, rfc, period: { gte: `${period.slice(0, 4)}-01`, lte: period } },
+    select: { period: true, isrRetenidoCents: true },
+    take: 12,
+  })
+  return Object.fromEntries(filas.map(f => [f.period, f.isrRetenidoCents]))
+}
+
 /** Lectura por venue (API/MCP): resuelve el contribuyente y devuelve el renglón (o ceros si no hay). */
 export async function getSalesRetention(venueId: string, period: string): Promise<SalesRetention> {
   if (!PERIOD_RE.test(period)) throw new BadRequestError('El periodo debe tener formato AAAA-MM (mes 01-12).')

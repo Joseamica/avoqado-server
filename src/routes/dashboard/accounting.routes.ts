@@ -35,7 +35,11 @@ import {
   getBalanzaXmlController,
   getPolizasXmlController,
 } from '@/controllers/dashboard/contabilidadElectronica.controller'
-import { getIsrProvisionalController } from '@/controllers/dashboard/isr.controller'
+import {
+  getIsrProvisionalController,
+  getProfitCoefficientController,
+  setProfitCoefficientController,
+} from '@/controllers/dashboard/isr.controller'
 import { getSalesRetentionController, setSalesRetentionController } from '@/controllers/dashboard/salesRetention.controller'
 import {
   disposeFixedAssetController,
@@ -638,6 +642,36 @@ const isrSchema = z.object({
 
 /** GET /accounting/isr?period=YYYY-MM&regime=RESICO|GENERAL — estimación del pago provisional de ISR. */
 router.get('/isr', checkFeatureAccess('CFDI'), checkPermission('accounting:read'), validateRequest(isrSchema), getIsrProvisionalController)
+
+// Coeficiente de utilidad de una sociedad (D18b) — el contador lo captura «desde» un mes; el ISR general de la sociedad lo usa.
+const periodo = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, { message: 'El periodo debe tener formato AAAA-MM.' })
+const profitCoefficientGetSchema = z.object({
+  params: z.object({ venueId: z.string().cuid({ message: 'El ID del local no es válido.' }) }),
+  query: z.object({ period: periodo.optional() }),
+})
+const profitCoefficientSetSchema = z.object({
+  params: z.object({ venueId: z.string().cuid({ message: 'El ID del local no es válido.' }) }),
+  body: z.object({
+    period: periodo,
+    coeficiente: z.number().min(0).lt(10_000),
+    ptuPagadaCents: cents('PTU pagada').optional(),
+  }),
+})
+/** GET/PUT /accounting/isr-coefficient — coeficiente de utilidad y PTU pagada de la sociedad, «desde» un mes. */
+router.get(
+  '/isr-coefficient',
+  checkFeatureAccess('CFDI'),
+  checkPermission('accounting:read'),
+  validateRequest(profitCoefficientGetSchema),
+  getProfitCoefficientController,
+)
+router.put(
+  '/isr-coefficient',
+  checkFeatureAccess('CFDI'),
+  checkPermission('accounting:manage'),
+  validateRequest(profitCoefficientSetSchema),
+  setProfitCoefficientController,
+)
 
 // Retención en ventas (Capa B) — captura manual por periodo de lo que los clientes morales retuvieron.
 const salesRetentionGetSchema = z.object({

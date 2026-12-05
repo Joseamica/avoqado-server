@@ -1,0 +1,158 @@
+/**
+ * hz:7dc9092c:D18 (D18b) · coeficiente de utilidad de una sociedad (LISR 14; Reglamento art. 10: «hasta el diezmilésimo»). El
+ * contador lo captura «desde» un mes del ejercicio; el ISR usa, para cada mes, la última fila del mismo ejercicio hasta ese mes.
+ */
+import { BadRequestError, ConflictError } from '../../../src/errors/AppError'
+
+jest.mock('../../../src/utils/prismaClient', () => ({
+  __esModule: true,
+  default: { isrProfitCoefficient: { findMany: jest.fn(), upsert: jest.fn() }, $transaction: jest.fn(), $executeRaw: jest.fn() },
+}))
+jest.mock('../../../src/services/fiscal/chartOfAccounts.service', () => ({ resolveScopeOrNull: jest.fn() }))
+jest.mock('../../../src/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
+
+import prisma from '../../../src/utils/prismaClient'
+import { resolveScopeOrNull } from '../../../src/services/fiscal/chartOfAccounts.service'
+import { logAction } from '../../../src/services/dashboard/activity-log.service'
+import {
+  coeficientesDelEjercicio,
+  getProfitCoefficient,
+  huellaDelCoeficiente,
+  setProfitCoefficient,
+} from '../../../src/services/fiscal/profitCoefficient.service'
+
+const p = prisma as unknown as {
+  isrProfitCoefficient: { findMany: jest.Mock; upsert: jest.Mock }
+  $transaction: jest.Mock
+  $executeRaw: jest.Mock
+}
+const mScope = resolveScopeOrNull as jest.Mock
+const mLog = logAction as jest.Mock
+const SOCIEDAD = { organizationId: 'org1', rfc: 'EKU9003173C9' }
+const fila = (period: string, coef: string, ptuPaidCents = 0) => ({ id: `id-${period}`, period, profitCoefficient: coef, ptuPaidCents })
+
+beforeEach(() => {
+  jest.clearAllMocks()
+  mScope.mockResolvedValue(SOCIEDAD)
+  p.isrProfitCoefficient.findMany.mockResolvedValue([])
+  p.$transaction.mockImplementation(async (fn: (tx: unknown) => unknown) => fn(p)) // la transacción usa el mismo doble
+  p.isrProfitCoefficient.upsert.mockImplementation(async ({ create }: { create: Record<string, unknown> }) => ({ id: 'nuevo', ...create }))
+})
+
+describe('coeficientesDelEjercicio', () => {
+  it('lee sólo el ejercicio, de enero al mes, en orden, y devuelve el coeficiente como número', async () => {
+    p.isrProfitCoefficient.findMany.mockResolvedValue([fila('2026-01', '0.3000'), fila('2026-03', '0.1234', 4_000_00)])
+    expect(await coeficientesDelEjercicio('org1', 'EKU9003173C9', '2026-07')).toEqual([
+      { period: '2026-01', coefficient: 0.3, ptuPaidCents: 0 },
+      { period: '2026-03', coefficient: 0.1234, ptuPaidCents: 4_000_00 },
+    ])
+    expect(p.isrProfitCoefficient.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { organizationId: 'org1', rfc: 'EKU9003173C9', period: { gte: '2026-01', lte: '2026-07' } },
+        orderBy: { period: 'asc' },
+      }),
+    )
+  })
+})
+
+describe('getProfitCoefficient', () => {
+  it('el que aplica en el mes es la última fila hasta ese mes, con desde cuándo', async () => {
+    p.isrProfitCoefficient.findMany.mockResolvedValue([fila('2026-01', '0.3000'), fila('2026-03', '0.1234', 4_000_00)])
+    expect(await getProfitCoefficient('v1', '2026-05')).toEqual({
+      needsFiscalSetup: false,
+      personaMoral: true,
+      rfc: 'EKU9003173C9',
+      period: '2026-05',
+      coeficiente: 0.1234,
+      desde: '2026-03',
+      ptuPagadaCents: 4_000_00,
+      capturadoEnEsteMes: false,
+    })
+  })
+
+  it('sin filas: null (nunca un coeficiente inventado)', async () => {
+    expect(await getProfitCoefficient('v1', '2026-05')).toMatchObject({ coeficiente: null, desde: null, ptuPagadaCents: 0 })
+  })
+
+  it('persona física: personaMoral false y no lee filas', async () => {
+    mScope.mockResolvedValue({ organizationId: 'org1', rfc: 'CACX7605101P8' })
+    expect(await getProfitCoefficient('v1', '2026-05')).toMatchObject({ personaMoral: false, coeficiente: null })
+    expect(p.isrProfitCoefficient.findMany).not.toHaveBeenCalled()
+  })
+})
+
+describe('setProfitCoefficient', () => {
+  it('🔴 guarda «desde este mes» y deja en la bitácora el antes y el después, esperada', async () => {
+    p.isrProfitCoefficient.findMany.mockResolvedValue([fila('2026-01', '0.3000')])
+    const r = await setProfitCoefficient('v1', '2026-03', { coeficiente: 0.1234, ptuPagadaCents: 0 }, 'staff-1', 'DASHBOARD')
+    expect(p.isrProfitCoefficient.upsert).toHaveBeenCalledWith({
+      where: { organizationId_rfc_period: { organizationId: 'org1', rfc: 'EKU9003173C9', period: '2026-03' } },
+      create: { organizationId: 'org1', rfc: 'EKU9003173C9', period: '2026-03', profitCoefficient: '0.1234', ptuPaidCents: 0 },
+      update: { profitCoefficient: '0.1234', ptuPaidCents: 0 },
+    })
+    expect(mLog).toHaveBeenCalledWith({
+      staffId: 'staff-1',
+      venueId: 'v1',
+      organizationId: 'org1',
+      action: 'ISR_PROFIT_COEFFICIENT_SET',
+      entity: 'IsrProfitCoefficient',
+      entityId: 'nuevo',
+      data: {
+        rfc: 'EKU9003173C9',
+        periodo: '2026-03',
+        origen: 'DASHBOARD',
+        antes: { coeficiente: 0.3, desde: '2026-01', ptuPagadaCents: 0 },
+        despues: { coeficiente: 0.1234, desde: '2026-03', ptuPagadaCents: 0 },
+      },
+    })
+    expect(r).toMatchObject({ coeficiente: 0.1234, desde: '2026-03', capturadoEnEsteMes: true })
+  })
+
+  it('sin PTU en la captura conserva la PTU pagada que ya aplicaba', async () => {
+    p.isrProfitCoefficient.findMany.mockResolvedValue([fila('2026-05', '0.1234', 40_000_00)])
+    await setProfitCoefficient('v1', '2026-07', { coeficiente: 0.1 }, 'staff-1', 'MCP')
+    expect(p.isrProfitCoefficient.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({ update: { profitCoefficient: '0.1000', ptuPaidCents: 40_000_00 } }),
+    )
+  })
+
+  it('🔴 rechaza persona física, más de 4 decimales, negativos, 10,000 o más, PTU negativa y periodo inválido; no escribe', async () => {
+    const intentos: Array<[string, { coeficiente: number; ptuPagadaCents?: number }]> = [
+      ['2026-03', { coeficiente: 0.12345 }],
+      ['2026-03', { coeficiente: -0.1 }],
+      ['2026-03', { coeficiente: 10_000 }],
+      ['2026-03', { coeficiente: Number.NaN }],
+      ['2026-03', { coeficiente: 0.1, ptuPagadaCents: -1 }],
+      ['2026-13', { coeficiente: 0.1 }],
+    ]
+    for (const [periodo, input] of intentos)
+      await expect(setProfitCoefficient('v1', periodo, input, 'staff-1', 'MCP')).rejects.toBeInstanceOf(BadRequestError)
+    mScope.mockResolvedValue({ organizationId: 'org1', rfc: 'CACX7605101P8' })
+    await expect(setProfitCoefficient('v1', '2026-03', { coeficiente: 0.1 }, 'staff-1', 'MCP')).rejects.toThrow('sociedad')
+    expect(p.isrProfitCoefficient.upsert).not.toHaveBeenCalled()
+  })
+
+  it('acepta un coeficiente mayor que 1 (hasta 9999.9999, Codex plan r2 #2) y el 0', async () => {
+    await setProfitCoefficient('v1', '2026-01', { coeficiente: 10.5 }, null, 'MCP')
+    await setProfitCoefficient('v1', '2026-01', { coeficiente: 0 }, null, 'MCP')
+    expect(p.isrProfitCoefficient.upsert.mock.calls.map(([a]) => a.update.profitCoefficient)).toEqual(['10.5000', '0.0000'])
+    await expect(setProfitCoefficient('v1', '2026-01', { coeficiente: 10_000 }, null, 'MCP')).rejects.toBeInstanceOf(BadRequestError)
+  })
+
+  it('🔴 con la huella de la vista previa: compara el estado VIGENTE dentro de la transacción, con candado; si cambió, no guarda', async () => {
+    p.isrProfitCoefficient.findMany.mockResolvedValue([fila('2026-01', '0.1000')])
+    const vista = await getProfitCoefficient('v1', '2026-07')
+    const huella = huellaDelCoeficiente(vista)
+    // Entre la vista previa y el confirm, otra persona captura 0.2000 desde junio: julio ya no hereda 0.1000.
+    p.isrProfitCoefficient.findMany.mockResolvedValue([fila('2026-01', '0.1000'), fila('2026-06', '0.2000')])
+    const e = await setProfitCoefficient('v1', '2026-07', { coeficiente: 0.15 }, 'staff-1', 'MCP', huella).catch((x: unknown) => x)
+    expect(e).toBeInstanceOf(ConflictError)
+    expect(e).toMatchObject({ code: 'EL_COEFICIENTE_CAMBIO' })
+    expect(p.isrProfitCoefficient.upsert).not.toHaveBeenCalled()
+    expect(p.$executeRaw).toHaveBeenCalled() // el candado por contribuyente
+    // Con la misma huella del estado vigente, sí guarda.
+    p.isrProfitCoefficient.findMany.mockResolvedValue([fila('2026-01', '0.1000')])
+    await setProfitCoefficient('v1', '2026-07', { coeficiente: 0.15 }, 'staff-1', 'MCP', huella)
+    expect(p.isrProfitCoefficient.upsert).toHaveBeenCalledTimes(1)
+  })
+})

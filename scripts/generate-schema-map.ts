@@ -468,6 +468,7 @@ const MODEL_TO_DOMAIN: Record<string, string> = {
   FixedAsset: 'Facturación (CFDI)',
   FixedAssetDepreciation: 'Facturación (CFDI)',
   FiscalLossCarryforward: 'Facturación (CFDI)',
+  IsrProfitCoefficient: 'Facturación (CFDI)',
   Employee: 'Facturación (CFDI)',
   PayrollRun: 'Facturación (CFDI)',
   PayrollLine: 'Facturación (CFDI)',

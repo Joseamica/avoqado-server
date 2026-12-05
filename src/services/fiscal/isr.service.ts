@@ -1,4 +1,4 @@
-import { BadRequestError } from '../../errors/AppError'
+import { BadRequestError, ConflictError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
 import {
   conFotoDeReporte,
@@ -6,7 +6,8 @@ import {
   LIMITES_DEL_REPORTE,
   MENSAJE_MES_NO_CALCULADO,
 } from '../dashboard/accounting.dashboard.service'
-import { getSalesRetentionCents } from './salesRetention.service'
+import { getSalesRetentionCents, isrRetenidoPorMes } from './salesRetention.service'
+import { coeficientesDelEjercicio, esPersonaMoral, type FilaDeCoeficiente } from './profitCoefficient.service'
 import { comoErrorDelMes } from './errorDelMes'
 import { computePeriodCogsCentsRange } from './cogs.service'
 import { getYearDepreciationCents } from './fixedAssetDepreciation.service'
@@ -15,19 +16,20 @@ import { resolveScopeOrNull } from './chartOfAccounts.service'
 import { tarjetasDeRegaloEnFoto, type TarjetasEnElIsr } from './tarjetasDeRegaloEnElIsr'
 
 /**
- * ISR — estimación de PAGO PROVISIONAL del periodo (persona física), Capa B. Read-only.
+ * ISR — estimación de PAGO PROVISIONAL del periodo, Capa B. Read-only.
  *
- * Dos regímenes de PF con actividad empresarial:
  *  - **RESICO** (Régimen Simplificado de Confianza, LISR 113-E): ISR = ingresos del mes efectivamente
  *    cobrados × una tasa fija por tramo (1.00%–2.50%). SIN deducciones. Tope $3.5M anuales.
- *  - **GENERAL** (actividad empresarial): acumulado del ejercicio (ingresos − deducciones autorizadas)
- *    × tarifa art-96 acumulada, menos los pagos provisionales previos y las retenciones (LISR art 106).
- *    La mercancía y los insumos se restan UNA vez, según la persona (`deduccionesDelEjercicio`, hz:7dc9092c:D18).
+ *  - **GENERAL, persona física** (actividad empresarial, RFC de 13): acumulado del ejercicio (ingresos − deducciones
+ *    autorizadas) × tarifa art-96 acumulada, menos los pagos provisionales previos y las retenciones (LISR art 106). La
+ *    mercancía y los insumos se restan por la compra pagada del Buzón (hz:7dc9092c:D18).
+ *  - **GENERAL, sociedad** (RFC de 12, Título II): ingresos acumulados × el coeficiente de utilidad que captura el contador −
+ *    PTU pagada − pérdidas, × 30 % (LISR 14 y 9), menos lo pagado y la retención acumulada del ejercicio (`pagoDeSociedad`, D18b).
  *
  * Es una ESTIMACIÓN preliminar. La base de ingresos es SIN IVA, con el tratamiento real de cada venta, e
  * incluye lo exento y lo no objeto (LISR art 113-E excluye el IVA). En los dos regímenes resta la retención
  * de ISR en ventas que el contador capturó del periodo; en GENERAL, además, las pérdidas de ejercicios
- * anteriores topadas a la utilidad. No resta PTU. El número final lo valida el contador.
+ * anteriores topadas a la utilidad. Sólo la sociedad resta la PTU pagada. El número final lo valida el contador.
  * Importes en centavos enteros. Gated PREMIUM (CFDI).
  */
 
@@ -163,23 +165,37 @@ export interface IsrProvisionalResult {
   /** Deducciones autorizadas acumuladas (gastos deducibles pagados, ene→periodo) — sólo GENERAL. */
   deduccionesAcumCents: number
   /**
-   * Costo de lo vendido RESTADO del ejercicio (hz:7dc9092c:D18): sólo una persona moral en GENERAL (RFC de 12) lo resta. La persona
-   * física (y RESICO) va en 0: su compra pagada ya está en `deduccionesAcumCents`, y el aviso dice cuánto costo de lo vendido hubo.
+   * Costo de lo vendido RESTADO del ejercicio: siempre 0 desde D18b (se conserva para clientes viejos). La persona física deduce la
+   * compra pagada (ya en `deduccionesAcumCents`; el aviso dice cuánto costo de lo vendido hubo) y la sociedad va por coeficiente.
    */
   costoVentasAcumCents: number
   /** Deducción de inversiones (depreciación de activos fijos) acumulada del ejercicio — GENERAL, 0 en RESICO. */
   deduccionInversionesAcumCents: number
   /** Pérdida fiscal de ejercicios anteriores APLICADA en el periodo (topada a la utilidad) — GENERAL, 0 en RESICO. */
   perdidasFiscalesAplicadaCents: number
-  /** Utilidad fiscal acumulada (GENERAL) = ingresos − deducciones − costo de ventas − depreciación − pérdidas, sin negativos. */
+  /**
+   * Utilidad fiscal acumulada (GENERAL). Persona física: ingresos − deducciones − depreciación − pérdidas, sin negativos. Sociedad:
+   * ingresos × coeficiente − PTU − pérdidas (D18b).
+   */
   utilidadFiscalCents: number
+  /** D18b · RFC de 12 caracteres (sociedad). En GENERAL su pago va por coeficiente de utilidad (LISR 14), no por la tarifa del 96. */
+  personaMoral: boolean
+  /** D18b · sociedad en GENERAL: el coeficiente que aplicó en el mes y desde qué mes (AAAA-MM). null en los demás. */
+  coeficienteDeUtilidad: number | null
+  coeficienteDesde: string | null
+  /** D18b · sociedad en GENERAL: la PTU pagada en el ejercicio y la parte restada en el mes (octavos acumulados de mayo a diciembre). */
+  ptuPagadaCents: number
+  ptuAplicadaCents: number
   /** Tasa RESICO aplicada (sólo RESICO). */
   tasaResico: number | null
   /** ISR causado del cálculo (RESICO: del mes; GENERAL: acumulado del ejercicio). */
   isrCausadoCents: number
-  /** Pagos provisionales previos del ejercicio (GENERAL; estimado = ISR causado al mes anterior). */
+  /**
+   * Pagos provisionales previos del ejercicio (GENERAL), ESTIMADOS. Persona física: el ISR causado al mes anterior. Sociedad: lo que
+   * habría pagado cada mes si pagó lo que este cálculo decía (D18b, `pagoDeSociedad`).
+   */
   pagosProvisionalesPreviosCents: number
-  /** Retención de ISR en ventas capturada del periodo (clientes morales) — reduce el ISR a pagar. */
+  /** Retención de ISR capturada que reduce el ISR a pagar: del mes (persona física y RESICO) o ACUMULADA del ejercicio (sociedad, LISR 14-III). */
   retencionesIsrCents: number
   /** ISR a pagar (estimado) del periodo. */
   isrAPagarCents: number
@@ -352,8 +368,8 @@ async function ingresosPorMes(
 type MesDelIsr = { netCents: number; sales: number; devueltoASaldoSinIvaCents: number } & TarjetasEnElIsr
 const sumaDeIngresos = (meses: Array<{ netCents: number }>) => meses.reduce((s, x) => s + x.netCents, 0)
 
-/** Σ base deducible de gastos PAGADOS (cash-basis) del RFC en [year-01, period]; `sinMercancia` deja fuera «Costo de mercancía». */
-async function deduccionesAcum(rfc: string, year: number, period: string, sinMercancia = false): Promise<number> {
+/** Σ base deducible de gastos PAGADOS (cash-basis) del RFC en [year-01, period] (persona física; la compra de mercancía incluida). */
+async function deduccionesAcum(rfc: string, year: number, period: string): Promise<number> {
   const months: string[] = []
   for (let m = 1; m <= Number(period.split('-')[1]); m++) months.push(`${year}-${String(m).padStart(2, '0')}`)
   const agg = await prisma.expense.aggregate({
@@ -364,7 +380,6 @@ async function deduccionesAcum(rfc: string, year: number, period: string, sinMer
       deducible: true,
       paymentStatus: 'PAID',
       paidPeriod: { in: months },
-      ...(sinMercancia ? { categoria: { not: 'COSTO_MERCANCIA' as const } } : {}),
     },
     _sum: { subtotalCents: true, descuentoCents: true, iepsCents: true },
   })
@@ -377,32 +392,20 @@ async function cogsAcumRfc(venueIds: string[], year: number, to: string): Promis
   return perVenue.reduce((s, c) => s + c, 0)
 }
 
-/**
- * El RFC de una persona moral tiene 12 caracteres; el de una persona física, 13 (sin contar guiones ni espacios, que a veces se
- * capturan en el RFC del local; Codex r2 #1).
- */
-const esPersonaMoral = (rfc: string) => rfc.replace(/[^A-Z0-9Ñ&]/gi, '').length === 12
+/** LISR art. 9: tasa de las personas morales. */
+const TASA_PERSONAS_MORALES = 0.3
 
 /**
- * hz:7dc9092c:D18 · la mercancía y los insumos se restan UNA vez en GENERAL, como dice la LISR vigente para cada persona:
- *  - física (art 103 fr II, 105 fr I): la COMPRA pagada del Buzón de CFDIs, que ya está en las deducciones; el costo de lo vendido
- *    no se resta (es la regla de persona moral) y sólo se devuelve para el aviso.
- *  - moral (art 25 fr II): el COSTO DE LO VENDIDO; si lo hay, sin los gastos «Costo de mercancía», que son inventario. Sin costo de
- *    lo vendido registrado, esas compras se quedan: quitarlas subiría el ISR estimado sin razón.
- * ponytail: en persona moral depende de la categoría y del inventario (Codex r2 #2 y #3): una compra de mercancía que se quedó como
- * «Gasto general» (el default al importar el XML) sigue restando junto al costo, y con inventario costeado a medias una compra de
- * piezas sin costo registrado deja de restar en cuanto aparece el primer costo del ejercicio. Y su cálculo es una aproximación: el
- * pago provisional real de una sociedad va por coeficiente de utilidad (art 14). Decisión de dirección pendiente con el founder.
+ * hz:7dc9092c:D18 (D18b) · el pago provisional de una sociedad en el mes k (LISR 14-II y 9): utilidad = ingresos acumulados ×
+ * coeficiente (piso en 0); menos la PTU pagada en el ejercicio en octavos acumulados de mayo a diciembre, topada (14-II-a); menos
+ * las pérdidas pendientes, topadas (14-II-c); × 30 %.
  */
-async function deduccionesDelEjercicio(rfc: string, venueIds: string[], period: string) {
-  const { year, to } = monthRange(period)
-  const costoDeLoVendidoCents = await cogsAcumRfc(venueIds, year, to)
-  const restaCosto = esPersonaMoral(rfc) && costoDeLoVendidoCents > 0
-  return {
-    deduccionesCents: await deduccionesAcum(rfc, year, period, restaCosto),
-    costoRestadoCents: restaCosto ? costoDeLoVendidoCents : 0,
-    costoDeLoVendidoCents,
-  }
+function pagoDeSociedad(ingresosAcumCents: number, fila: FilaDeCoeficiente, mes: number, saldoPerdidasCents: number) {
+  const utilidad = Math.max(0, round(ingresosAcumCents * fila.coefficient))
+  const ptu = mes >= 5 ? Math.min(utilidad, round((fila.ptuPaidCents * (mes - 4)) / 8)) : 0
+  const perdidas = Math.min(saldoPerdidasCents, utilidad - ptu)
+  const utilidadFiscal = utilidad - ptu - perdidas
+  return { ptu, perdidas, utilidadFiscal, causado: round(utilidadFiscal * TASA_PERSONAS_MORALES) }
 }
 
 /** Deducción de inversiones (depreciación) acumulada del ejercicio hasta `period` (AAAA-MM). Solo GENERAL. */
@@ -414,17 +417,11 @@ async function deducInversionesAcum(organizationId: string, rfc: string, period:
  * ISR causado acumulado del ejercicio (GENERAL) hasta `period` (también para los pagos previos). B4b (fallo 2 de la ronda 7): recibe
  * el ingreso acumulado ya sumado mes por mes (`ingresosPorMes`), así el mes y el mes anterior salen de la MISMA lista, sin pedir otro.
  */
-async function isrCausadoGeneralAcum(
-  ingresoAcumCents: number,
-  venueIds: string[],
-  organizationId: string,
-  rfc: string,
-  period: string,
-): Promise<number> {
+async function isrCausadoGeneralAcum(ingresoAcumCents: number, organizationId: string, rfc: string, period: string): Promise<number> {
   const { year, month } = monthRange(period)
-  const { deduccionesCents, costoRestadoCents } = await deduccionesDelEjercicio(rfc, venueIds, period)
+  const deduccionesCents = await deduccionesAcum(rfc, year, period)
   const deprec = await deducInversionesAcum(organizationId, rfc, period)
-  const utilAntes = Math.max(0, ingresoAcumCents - deduccionesCents - costoRestadoCents - deprec)
+  const utilAntes = Math.max(0, ingresoAcumCents - deduccionesCents - deprec)
   const perdidas = Math.min(await getPendingLossCents(organizationId, rfc), utilAntes) // topada, no la vuelve negativa
   const utilidad = utilAntes - perdidas
   return applyTariff(utilidad, tarifaArt96Acumulada(year, month))
@@ -449,6 +446,11 @@ export async function getIsrProvisional(venueId: string, period: string, regime:
     deduccionInversionesAcumCents: 0,
     perdidasFiscalesAplicadaCents: 0,
     utilidadFiscalCents: 0,
+    personaMoral: !!scope && esPersonaMoral(scope.rfc),
+    coeficienteDeUtilidad: null,
+    coeficienteDesde: null,
+    ptuPagadaCents: 0,
+    ptuAplicadaCents: 0,
     tasaResico: null,
     isrCausadoCents: 0,
     pagosProvisionalesPreviosCents: 0,
@@ -470,6 +472,23 @@ export async function getIsrProvisional(venueId: string, period: string, regime:
   base.rfcSpansMultipleOrgs = new Set(venues.map(v => v.organizationId)).size > 1
 
   const { year, month } = monthRange(period)
+  // D18b: la sociedad en GENERAL necesita su coeficiente de enero; sin él no hay número. Se revisa ANTES de la consulta pesada.
+  const sociedad = regime === 'GENERAL' && base.personaMoral
+  let filas: FilaDeCoeficiente[] = []
+  if (sociedad) {
+    if (base.rfcSpansMultipleOrgs)
+      throw new ConflictError(
+        'Este RFC está en más de una organización de Avoqado, así que no sabemos qué coeficiente de utilidad usar. Escríbenos a soporte para dejarlo en una sola.',
+        'RFC_EN_VARIAS_ORGANIZACIONES',
+      )
+    filas = await coeficientesDelEjercicio(scope.organizationId, scope.rfc, period)
+    if (filas[0]?.period !== `${year}-01`)
+      throw new ConflictError(
+        `Falta el coeficiente de utilidad de enero de ${year}. Captúralo en ISR › Régimen general: es el que aplicas en tus pagos provisionales (el SAT lo precarga de tu última declaración anual). Si ese mes no te tocaba pago provisional (primer año de operaciones, o enero y febrero del segundo), captura 0; cuando cambie (por ejemplo, al presentar tu anual), captura el nuevo desde ese mes.`,
+        'FALTA_COEFICIENTE_DE_UTILIDAD',
+        { periodo: `${year}-01` },
+      )
+  }
   // B4b: cada mes del ejercicio, uno tras otro, en UNA foto; el mes pedido es el último y el acumulado, la suma. T6 M5: si no se
   // puede calcular, el texto es el mensual (aquí no hay rango que acortar), salvo el de una venta que pasa un tope (nombra su folio).
   const meses = await ingresosPorMes(
@@ -506,25 +525,54 @@ export async function getIsrProvisional(venueId: string, period: string, regime:
     base.tasaResico = tasa
     base.isrCausadoCents = round(mes.netCents * tasa)
     base.isrAPagarCents = base.isrCausadoCents
+  } else if (sociedad) {
+    // D18b: cada mes del ejercicio con SU coeficiente (la última fila hasta ese mes). Lo pagado sigue la regla del SAT pagando lo
+    // que el cálculo decía: P_k = max(P_k−1, causado_k − retención acumulada_k). ponytail: re-estima los meses anteriores con los
+    // datos de HOY (pérdidas, PTU, coeficiente); si el contador cambió un dato ya presentado, lo «pagado» difiere de lo real.
+    const saldoPerdidas = await getPendingLossCents(scope.organizationId, scope.rfc)
+    const retenido = await isrRetenidoPorMes(scope.organizationId, scope.rfc, period)
+    let acum = 0
+    let retenidoAcum = 0
+    let pagado = 0
+    for (let k = 1; k <= month; k++) {
+      const periodoK = `${year}-${String(k).padStart(2, '0')}`
+      acum += meses[k - 1].netCents
+      retenidoAcum += retenido[periodoK] ?? 0
+      const fila = filas.filter(f => f.period <= periodoK).pop()! // hay fila de enero
+      const pago = pagoDeSociedad(acum, fila, k, saldoPerdidas)
+      if (k < month) {
+        pagado = Math.max(pagado, pago.causado - retenidoAcum)
+        continue
+      }
+      base.coeficienteDeUtilidad = fila.coefficient
+      base.coeficienteDesde = fila.period
+      base.ptuPagadaCents = fila.ptuPaidCents
+      base.ptuAplicadaCents = pago.ptu
+      base.perdidasFiscalesAplicadaCents = pago.perdidas
+      base.utilidadFiscalCents = pago.utilidadFiscal
+      base.isrCausadoCents = pago.causado
+      base.pagosProvisionalesPreviosCents = pagado
+      base.retencionesIsrCents = retenidoAcum
+      base.isrAPagarCents = Math.max(0, pago.causado - retenidoAcum - pagado)
+    }
+    return base
   } else {
-    const { deduccionesCents, costoRestadoCents, costoDeLoVendidoCents } = await deduccionesDelEjercicio(scope.rfc, venueIds, period)
+    const deduccionesCents = await deduccionesAcum(scope.rfc, year, period)
     base.deduccionesAcumCents = deduccionesCents
-    base.costoVentasAcumCents = costoRestadoCents
-    // D18: el aviso del costo de lo vendido, al final de los otros y sólo a la persona física.
-    const avisoCosto = esPersonaMoral(scope.rfc) ? undefined : avisoDeCostoDeVentas(costoDeLoVendidoCents)
+    // D18: la persona física deduce la compra pagada, no el costo de lo vendido; el aviso dice cuánto costo hubo.
+    const avisoCosto = avisoDeCostoDeVentas(await cogsAcumRfc(venueIds, year, monthRange(period).to))
     if (avisoCosto) base.avisoTarjetasDeRegalo = [base.avisoTarjetasDeRegalo, avisoCosto].filter(Boolean).join(' ')
     const deprecAcum = await deducInversionesAcum(scope.organizationId, scope.rfc, period)
     base.deduccionInversionesAcumCents = deprecAcum
-    const utilAntesPerdidas = Math.max(0, acumIngreso.netCents - deduccionesCents - costoRestadoCents - deprecAcum)
+    const utilAntesPerdidas = Math.max(0, acumIngreso.netCents - deduccionesCents - deprecAcum)
     base.perdidasFiscalesAplicadaCents = Math.min(await getPendingLossCents(scope.organizationId, scope.rfc), utilAntesPerdidas)
     base.utilidadFiscalCents = utilAntesPerdidas - base.perdidasFiscalesAplicadaCents
-    base.isrCausadoCents = await isrCausadoGeneralAcum(acumIngreso.netCents, venueIds, scope.organizationId, scope.rfc, period)
+    base.isrCausadoCents = await isrCausadoGeneralAcum(acumIngreso.netCents, scope.organizationId, scope.rfc, period)
     // Pagos provisionales previos = ISR causado acumulado al mes ANTERIOR (si lo hay), con los mismos meses menos el último.
     base.pagosProvisionalesPreviosCents =
       month > 1
         ? await isrCausadoGeneralAcum(
             sumaDeIngresos(meses.slice(0, -1)),
-            venueIds,
             scope.organizationId,
             scope.rfc,
             `${year}-${String(month - 1).padStart(2, '0')}`,

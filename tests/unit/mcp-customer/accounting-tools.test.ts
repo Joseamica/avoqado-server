@@ -5,6 +5,7 @@
  */
 import { registerAccountingTools } from '../../../src/mcp/tools/accounting'
 import type { McpScope } from '../../../src/mcp/scope'
+import { ConflictError } from '../../../src/errors/AppError'
 import { getBusinessSummary, getIncomeStatement } from '@/services/dashboard/accounting.dashboard.service'
 
 const mockRequirePermission = jest.fn()
@@ -75,6 +76,13 @@ jest.mock('@/services/dashboard/accounting.dashboard.service', () => ({
 jest.mock('@/services/dashboard/bankReconciliation.service', () => ({ listStatements: jest.fn() }))
 const mockIsr = jest.fn()
 jest.mock('@/services/fiscal/isr.service', () => ({ getIsrProvisional: (...a: unknown[]) => mockIsr(...(a as [])) }))
+const mockGetCoef = jest.fn()
+const mockSetCoef = jest.fn()
+jest.mock('@/services/fiscal/profitCoefficient.service', () => ({
+  getProfitCoefficient: (...a: unknown[]) => mockGetCoef(...(a as [])),
+  setProfitCoefficient: (...a: unknown[]) => mockSetCoef(...(a as [])),
+  huellaDelCoeficiente: () => 'huella',
+}))
 jest.mock('@/services/fiscal/fixedAsset.service', () => ({
   registerFixedAsset: (...a: unknown[]) => mockRegisterFixedAsset(...(a as [])),
   disposeFixedAsset: (...a: unknown[]) => mockDisposeFixedAsset(...(a as [])),
@@ -688,6 +696,105 @@ describe('isr_provisional · tarjetas de regalo (B4 r1, fix 2): la diferencia co
     const out = parse(await call('isr_provisional', { venueId: 'v1', period: '2026-10' }))
     expect(out).not.toHaveProperty('tarjetasDeRegalo')
     expect(out.ok).toBe(true)
+  })
+})
+
+describe('hz:7dc9092c:D18 (D18b) · ISR de una sociedad y su coeficiente de utilidad en el MCP', () => {
+  const sociedad = {
+    needsFiscalSetup: false,
+    rfc: 'EKU9003173C9',
+    period: '2026-07',
+    regime: 'GENERAL',
+    personaMoral: true,
+    coeficienteDeUtilidad: 0.1234,
+    coeficienteDesde: '2026-01',
+    ptuPagadaCents: 0,
+    ptuAplicadaCents: 0,
+    ingresosMesCents: 100_000_00,
+    ingresosAcumCents: 700_000_00,
+    deduccionesAcumCents: 0,
+    costoVentasAcumCents: 0,
+    deduccionInversionesAcumCents: 0,
+    perdidasFiscalesAplicadaCents: 0,
+    utilidadFiscalCents: 86_380_00,
+    tasaResico: null,
+    isrCausadoCents: 25_914_00,
+    pagosProvisionalesPreviosCents: 22_212_00,
+    retencionesIsrCents: 0,
+    isrAPagarCents: 3_702_00,
+    zeroActivity: false,
+  }
+
+  it('🔴 isr_provisional de una sociedad dice qué coeficiente usó y desde qué mes, sin renglones de deducciones', async () => {
+    mockPlanGate.mockResolvedValue(null)
+    mockIsr.mockResolvedValue(sociedad)
+    const out = parse(await call('isr_provisional', { venueId: 'v1', period: '2026-07', regime: 'GENERAL' }))
+    expect(out).toMatchObject({
+      ok: true,
+      coeficienteDeUtilidad: 0.1234,
+      coeficienteDesde: '2026-01',
+      ptuAplicada: 0,
+      utilidadFiscal: 86_380,
+      isrCausado: 25_914,
+      pagosProvisionalesPrevios: 22_212,
+      isrAPagarEstimado: 3_702,
+    })
+    expect(out).not.toHaveProperty('deduccionesAcumuladas')
+    expect(out.nota).toContain('sociedad')
+  })
+
+  it('🔴 sin coeficiente de enero: dato pendiente con código y periodo, sin ningún importe', async () => {
+    mockPlanGate.mockResolvedValue(null)
+    mockIsr.mockRejectedValue(
+      new ConflictError('Falta el coeficiente de utilidad de enero de 2026…', 'FALTA_COEFICIENTE_DE_UTILIDAD', { periodo: '2026-01' }),
+    )
+    const out = parse(await call('isr_provisional', { venueId: 'v1', period: '2026-07', regime: 'GENERAL' }))
+    expect(out).toEqual({
+      ok: false,
+      code: 'FALTA_COEFICIENTE_DE_UTILIDAD',
+      error: 'Falta el coeficiente de utilidad de enero de 2026…',
+      periodoSinCoeficiente: '2026-01',
+    })
+  })
+
+  it('set_profit_coefficient pide accounting:manage y el plan; una persona física no lo usa', async () => {
+    mockPlanGate.mockResolvedValue('Requiere PREMIUM')
+    expect(parse(await call('set_profit_coefficient', { venueId: 'v1', desde: '2026-01', coeficiente: 0.1 }))).toMatchObject({
+      planRequired: true,
+    })
+    expect(mockRequirePermission).toHaveBeenCalledWith('accounting:manage', 'v1')
+    mockPlanGate.mockResolvedValue(null)
+    mockGetCoef.mockResolvedValue({ needsFiscalSetup: false, personaMoral: false, rfc: 'CACX7605101P8' })
+    expect(parse(await call('set_profit_coefficient', { venueId: 'v1', desde: '2026-01', coeficiente: 0.1 }))).toMatchObject({
+      ok: false,
+      code: 'NO_ES_SOCIEDAD',
+    })
+    expect(mockSetCoef).not.toHaveBeenCalled()
+  })
+
+  it('si el coeficiente cambió entre la vista previa y el confirm: no guarda y lo dice', async () => {
+    mockPlanGate.mockResolvedValue(null)
+    mockGetCoef.mockResolvedValue({
+      needsFiscalSetup: false,
+      personaMoral: true,
+      rfc: 'EKU9003173C9',
+      coeficiente: 0.1,
+      desde: '2026-01',
+      ptuPagadaCents: 0,
+    })
+    mockSetCoef.mockRejectedValue(
+      new ConflictError('El coeficiente de ese mes cambió desde la vista previa; vuelve a pedirla.', 'EL_COEFICIENTE_CAMBIO'),
+    )
+    const out = parse(
+      await call('set_profit_coefficient', {
+        venueId: 'v1',
+        desde: '2026-07',
+        coeficiente: 0.15,
+        confirm: true,
+        expectedSourceFingerprint: 'vieja',
+      }),
+    )
+    expect(out).toMatchObject({ ok: false, code: 'EL_COEFICIENTE_CAMBIO' })
   })
 })
 
