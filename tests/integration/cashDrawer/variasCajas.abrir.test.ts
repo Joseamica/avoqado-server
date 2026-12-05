@@ -192,6 +192,31 @@ describe('varias cajas · abrir por caja', () => {
     expect(propia.shiftId).toBe(primera.shiftId)
   })
 
+  // Codex vc-codigo-r1 #4: lo mismo en la PRINCIPAL (la caja de toda sucursal con una sola caja). La respuesta conserva sus campos.
+  it('el reintento de la apertura ligada de la PRINCIPAL después de cerrarla regresa la sesión ligada; no abre otra', async () => {
+    const n = await negocio()
+    const l1 = randomUUID()
+    const l2 = randomUUID()
+    const primera = await n.abrir(PRINCIPAL, l1)
+    const ligada = await n.abrir(PRINCIPAL, l2)
+    expect(ligada.ligada).toBe(true)
+    await closeSession({
+      venueId: n.venueId,
+      staffId: n.staffId,
+      staffName: 'Caja',
+      actualAmount: 500,
+      sessionId: primera.cashDrawerSessionId,
+    })
+
+    const reintento = await n.abrir(PRINCIPAL, l2)
+
+    expect(Object.keys(reintento).sort()).toEqual(Object.keys(ligada).sort())
+    expect(reintento).toMatchObject({ reintento: true, ligada: true, cajaCreada: false, cashDrawerSessionId: primera.cashDrawerSessionId })
+    expect(reintento.shiftId).toBe(primera.shiftId)
+    expect(await sesionesDe(n.venueId, null)).toHaveLength(1)
+    expect(await turnosDe(n.venueId, null)).toHaveLength(1)
+  })
+
   it('por la ruta móvil: el OPEN con `cajaId` abre esa caja; el reintento ligado contesta la sesión cerrada con `reintento`', async () => {
     const n = await negocio()
     const tablet = await n.aparato('BARRA')

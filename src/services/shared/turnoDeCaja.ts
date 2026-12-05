@@ -651,9 +651,10 @@ export async function abrirTurnoDeCaja(parametros: AbrirTurnoDeCajaParams): Prom
   if (caja.tipo === 'NINGUNA') {
     throw new BadRequestError('Este aparato no maneja efectivo: no tiene caja que abrir', 'CAJA_NINGUNA_SIN_CAJA')
   }
-  // ponytail: la memoria de la apertura ligada sólo en cajas extra; con una sola caja todo sigue como en develop (mismas consultas).
-  // Si se quiere también para la principal, basta con quitar esta condición.
-  const conMemoriaDeLigada = caja.tipo === 'EXTRA' && localId != null && !parametros.tpvOperation
+  // La memoria de la apertura ligada (D-M17) vale para toda caja, también la principal (Codex vc-codigo-r1 #4): sin ella, el reintento
+  // de una apertura ligada después del cierre abría otra sesión con el fondo viejo. Cuesta una lectura por índice en cada apertura
+  // con llave y una fila de bitácora sólo cuando la apertura se liga; la respuesta conserva sus campos.
+  const conMemoriaDeLigada = localId != null && !parametros.tpvOperation
 
   const tpvOperation = parametros.tpvOperation
   if (tpvOperation) {
