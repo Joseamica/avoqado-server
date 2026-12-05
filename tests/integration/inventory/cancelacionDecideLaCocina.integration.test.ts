@@ -300,8 +300,10 @@ describe('pedido de reparto cancelado: decide la pantalla de cocina (hz:a66e7173
       const p = await pedidoDeUber('PREPARING')
       await prisma.inventoryPosting.update({ where: { id: p.ventaId }, data: { status: 'PENDING' } })
       await cancelar(p.ext)
-      expect(await decision(p.venueId, p.orderId)).toBeNull()
+      // Como hoy: el vale de venta se cierra y lo que alcanzó a descontar regresa (no queda la decisión «ya preparado»).
+      expect((await decision(p.venueId, p.orderId))?.status).toBe('APPLIED')
       expect((await prisma.inventoryPosting.findUniqueOrThrow({ where: { id: p.ventaId } })).skipReason).toBe('ORDER_CANCELLED')
+      expect(await saldo(p.mp)).toBe('10')
     })
 
     it('la bitácora de la decisión lleva a quien canceló desde la cocina (Codex r9 #3)', async () => {
