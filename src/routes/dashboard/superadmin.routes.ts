@@ -9,6 +9,7 @@ import * as platformSettingsController from '../../controllers/superadmin/platfo
 import * as ecommerceMerchantsSuperadminController from '../../controllers/superadmin/ecommerceMerchants.superadmin.controller'
 
 import { validateRequest } from '../../middlewares/validation'
+import { zTimezoneBase } from '../../utils/sanitizeTimezone'
 
 import { z } from 'zod'
 import { VenueType, FeeType, TerminalType, EntityType, SettlementDayType, StaffRole } from '@prisma/client'
@@ -194,7 +195,7 @@ const createVenueSchema = z.object({
         'OTHER',
       ])
       .optional(),
-    timezone: z.string().optional(),
+    timezone: zTimezoneBase.optional(),
     currency: z.string().optional(),
     address: z.string().optional(),
     city: z.string().optional(),
@@ -268,7 +269,7 @@ const venueItemSchema = z.object({
   zipCode: z.string().optional(),
   phone: z.string().optional(),
   email: z.string().email('Email inválido').optional(),
-  timezone: z.string().optional(),
+  timezone: zTimezoneBase.optional(),
   currency: z.string().optional(),
   feeType: z.nativeEnum(FeeType, { message: 'Tipo de fee inválido' }).optional(),
   feeValue: z.number().min(0, 'El fee no puede ser negativo').max(1, 'El fee no puede ser mayor a 1').optional(),
@@ -297,7 +298,7 @@ const bulkCreateVenuesSchema = z.object({
       defaults: z
         .object({
           type: z.nativeEnum(VenueType, { message: 'Tipo de venue inválido' }).optional(),
-          timezone: z.string().optional(),
+          timezone: zTimezoneBase.optional(),
           currency: z.string().optional(),
           country: z.string().optional(),
           feeType: z.nativeEnum(FeeType, { message: 'Tipo de fee inválido' }).optional(),

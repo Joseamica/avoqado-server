@@ -12,6 +12,7 @@ import { paymentCountsAsDrawerCash } from '../shared/tenderSemantics'
 import { efectivoFisicoDeCobros } from '../shared/efectivoFisico'
 import { isCashReconciliationEnabled } from '../access/cashReconciliationAccess.service'
 import { getUserAccess, hasPermission as hasEffectivePermission } from '../access/access.service'
+import { operaConTodosLosPermisos } from '../access/marcaBlanca'
 import {
   calculateCashReconciliationFromExpected,
   normalizeCashReconciliationRequest,
@@ -1456,7 +1457,9 @@ async function requireShiftOperationAccess(actorStaffId: string | undefined, ven
     throw error
   })
   // The access-service overload evaluates its already-resolved list, without re-expanding role defaults.
-  if (!hasEffectivePermission(access, permission)) throw new ForbiddenError('La persona no tiene permiso para esta operación de caja')
+  if (!operaConTodosLosPermisos(access) && !hasEffectivePermission(access, permission)) {
+    throw new ForbiddenError('La persona no tiene permiso para esta operación de caja')
+  }
 }
 
 /** Exact lookup, never a current-shift or recent-history substitute. MCP callers supply venue guard instead of a terminal. */
