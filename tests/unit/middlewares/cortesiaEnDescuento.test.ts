@@ -9,6 +9,7 @@ import {
   conCortesiaSiRegala,
   descuentoDeCuentaDelRequest,
   pinDeLaCortesia,
+  recordarPinDeEditarOrden,
   tieneCortesiaAutorizada,
 } from '@/middlewares/cortesiaPidePermiso.middleware'
 import { RegaloSinPermisoError } from '@/errors/AppError'
@@ -239,6 +240,7 @@ describe('D6 (hz:1d10e3f9:D6): el descuento del catálogo de una MESA pide disco
     const conPinPrevio = (body: Record<string, unknown>) => {
       const req = request(body)
       ;(req as any).authContext.overrideAuthorizedBy = 'sv-gerente'
+      recordarPinDeEditarOrden(req, {} as Response, jest.fn())
       return req
     }
 
@@ -276,6 +278,41 @@ describe('D6 (hz:1d10e3f9:D6): el descuento del catálogo de una MESA pide disco
       await correr(request({ discountId: 'disc-10' }))
       expect(tienePermisoEnVenue).not.toHaveBeenCalled()
       expect(gerenteDelPinPuede).not.toHaveBeenCalled()
+    })
+
+    it('Codex un-pin r1 #3: una cortesía del catálogo con ese PIN: si el gerente tiene orders:comp, la cortesía pasa con él', async () => {
+      findFirst.mockResolvedValue({ id: 'disc-comp' })
+      mockPermissionResult = 'denied'
+      ;(tienePermisoEnVenue as jest.Mock).mockResolvedValue(false)
+      ;(gerenteDelPinPuede as jest.Mock).mockResolvedValue(true)
+      const req = conPinPrevio({ discountId: 'disc-comp' })
+      const { res, next } = await run(req)
+      expect(gerenteDelPinPuede).toHaveBeenCalledWith('venue-1', 'sv-gerente', 'orders:comp')
+      expect(res.status).not.toHaveBeenCalled()
+      expect(next).toHaveBeenCalledWith()
+      expect(pinDeLaCortesia(req)).toBe('sv-gerente')
+      // y la guardia del descuento ya no pide nada más
+      ;(gerenteDelPinPuede as jest.Mock).mockClear()
+      const fin = await correr(req)
+      expect(fin.next).toHaveBeenCalledWith()
+      expect(gerenteDelPinPuede).not.toHaveBeenCalled()
+    })
+
+    it('🔴 Codex un-pin r1 #1: el PIN que gastó la CORTESÍA no firma un descuento ordinario', async () => {
+      // «type: COMP» con un descuento ORDINARIO del catálogo: la cortesía gasta el PIN del gerente (orders:comp) y la guardia final
+      // ve ese PIN en `overrideAuthorizedBy`. No viene de «Editar órdenes»: no cubre `discounts:apply`.
+      const req = request({ discountId: 'disc-10', type: 'COMP' })
+      recordarPinDeEditarOrden(req, {} as Response, jest.fn()) // sin PIN en «Editar órdenes»
+      mockPinConsumido = 'sv-cortesia'
+      await run(req)
+      mockPinConsumido = undefined
+      mockPermissionResult = 'denied'
+      ;(tienePermisoEnVenue as jest.Mock).mockResolvedValue(false)
+      ;(gerenteDelPinPuede as jest.Mock).mockResolvedValue(true)
+      const { res, next } = await correr(req)
+      expect(gerenteDelPinPuede).not.toHaveBeenCalled()
+      expect(res.status).toHaveBeenCalledWith(403)
+      expect(next).not.toHaveBeenCalled()
     })
 
     it('si la base falla: error, nunca «pasa»', async () => {
