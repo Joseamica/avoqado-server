@@ -209,7 +209,8 @@ export async function duenosYGerentes(venueId: string): Promise<{ staffId: strin
   const deLaSucursal = await prisma.staffVenue.findMany({
     where: { venueId, active: true, role: { in: [StaffRole.OWNER, StaffRole.ADMIN, StaffRole.MANAGER] }, staff: { active: true } },
     select: { staffId: true, staff: { select: { email: true } } },
-    orderBy: { staffId: 'asc' },
+    // Con más de 50, el tope deja fuera a gerentes, nunca a un dueño (el enum ordena OWNER, ADMIN, MANAGER). Codex r3 #2 de D8.
+    orderBy: [{ role: 'asc' }, { staffId: 'asc' }],
     take: 50,
   })
   const deLaOrganizacion = await prisma.staffOrganization.findMany({
