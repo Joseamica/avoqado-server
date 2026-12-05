@@ -24,6 +24,21 @@ export function isNonInventoriable(type: unknown, trackInventory: unknown): bool
 }
 
 /**
+ * hz:fadcb147:D29 — cada venta de un producto «por cantidad» congela `Product.cost` por unidad de venta: pieza, o kilo si se
+ * vende por peso (hz:7dc9092c:D1). Si la forma de venta cambia y el costo no viene en la MISMA petición, el de la pieza quedaría
+ * como el del kilo: quien llama lo VACÍA en su transacción («sin costo» se ve; un costo equivocado no). UNA regla para el
+ * dashboard y el PATCH móvil, con el estado FINAL, como `isNonInventoriable`. Un costo escrito, también 0 o vacío, se respeta.
+ */
+export function costoViejoNoAplica(
+  antes: { soldByWeight?: boolean | null; cost?: unknown },
+  despues: { soldByWeight: boolean; trackInventory: boolean; inventoryMethod: InventoryMethod | null },
+  traeCosto: boolean,
+): boolean {
+  if (traeCosto || !Number(antes.cost ?? 0) || !despues.trackInventory || despues.inventoryMethod !== 'QUANTITY') return false
+  return despues.soldByWeight !== Boolean(antes.soldByWeight)
+}
+
+/**
  * 🔴 Invariante: producto «por cantidad» (trackInventory + QUANTITY) ⇒ tiene fila de Inventory.
  *
  * Sin ella el producto no aparece en «Registrar merma» (INNER JOIN de `catalogSql`) y la venta
