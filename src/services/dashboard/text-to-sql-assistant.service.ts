@@ -5815,11 +5815,13 @@ Los datos que encontré muestran: ${JSON.stringify(finalExecution.result)}
     startTime: number,
     sessionId: string,
   ): Promise<TextToSqlResponse> {
+    // Las opciones se leen ANTES del permiso, como siempre (el orden de lectura no cambia; Codex r7), pero sin permiso NO
+    // se devuelven: a quien se le negó el Menú (p. ej. «Todos los permisos» con el Menú reservado al dueño en la marca blanca)
+    // no le llegan categorías ni modificadores (D5, Codex r6).
+    const options = await this.getCreateProductActionOptions(query.venueId)
     const access = await getUserAccess(query.userId, query.venueId)
     const canCreateProducts = hasEffectivePermission(access, 'menu:create')
 
-    // Sin permiso no se leen ni se devuelven las opciones del menú (como la vista previa): a quien se le negó el Menú
-    // (p. ej. «Todos los permisos» con el Menú reservado al dueño en la marca blanca) no le llegan categorías ni modificadores.
     if (!canCreateProducts) {
       return {
         response: 'No tienes permisos para crear productos en este venue. Necesitas el permiso menu:create.',
@@ -5840,7 +5842,6 @@ Los datos que encontré muestran: ${JSON.stringify(finalExecution.result)}
       }
     }
 
-    const options = await this.getCreateProductActionOptions(query.venueId)
     const normalizedDraft: CreateProductActionDraft = {
       name: typeof payload.name === 'string' ? payload.name.trim() : undefined,
       price:
