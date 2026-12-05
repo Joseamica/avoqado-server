@@ -87,6 +87,8 @@ export interface ActionContext {
    * In that mode the Action Engine must not merge role defaults again.
    */
   permissionsAreEffective?: boolean
+  /** True si `permissions` viene de una fila exacta del rol: se evalúa sin volver a sumar dependencias. */
+  permissionsAreExact?: boolean
   ipAddress?: string
 }
 
@@ -201,6 +203,7 @@ export const FORBIDDEN_LLM_PARAMS = [
   'role',
   'permissions',
   'permissionsAreEffective',
+  'permissionsAreExact',
   'id',
   'entityId',
   'createdAt',
