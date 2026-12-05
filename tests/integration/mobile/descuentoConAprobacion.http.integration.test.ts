@@ -182,6 +182,16 @@ async function vender(actor: Actor, cuerpo: Record<string, unknown>, headers: Re
   return { response, externalId }
 }
 
+/** hz:b0c28cec:D17: el id de la etiqueta se pone después de responder (Codex r7 #1); espera a que aparezca (o el tope de 5 s). */
+async function filasConId(orderId: string) {
+  for (let i = 0; i < 50; i++) {
+    const filas = await prisma.orderDiscount.findMany({ where: { orderId } })
+    if (filas.every(f => f.discountId != null)) return filas
+    await new Promise(r => setTimeout(r, 100))
+  }
+  return prisma.orderDiscount.findMany({ where: { orderId } })
+}
+
 async function cuentaAbierta(): Promise<string> {
   const { response } = await vender('gerente', {})
   expect(response.status).toBe(201)
@@ -245,7 +255,7 @@ describe('D4 · Mostrador: la venta nueva', () => {
     const { response } = await vender('cajera', etiqueta(), { 'x-permission-override': await token('tpv-orders:discount') })
     expect(response.status).toBe(201)
     expect(response.body.order).toMatchObject({ discountAmount: 10, total: 90 })
-    const fila = await prisma.orderDiscount.findFirstOrThrow({ where: { orderId: response.body.order.id } })
+    const [fila] = await filasConId(response.body.order.id)
     // hz:b0c28cec:D17: la fila lleva el nombre y el id del catálogo (antes «Descuento de la cuenta» manual).
     expect([fila.name, fila.discountId, fila.isManual, Number(fila.amount), fila.authorizedById]).toEqual([
       '10% gerencial',
@@ -260,7 +270,7 @@ describe('D4 · Mostrador: la venta nueva', () => {
     const antes = (await prisma.discount.findUniqueOrThrow({ where: { id: libreId } })).currentUses
     const { response } = await vender('cajera', { discount: 1000, descuentoDeCatalogoId: libreId })
     expect(response.status).toBe(201)
-    const filas = await prisma.orderDiscount.findMany({ where: { orderId: response.body.order.id } })
+    const filas = await filasConId(response.body.order.id)
     expect(filas.map(f => [f.name, f.discountId, f.isManual, Number(f.amount)])).toEqual([['10% frecuente', libreId, false, 10]])
     expect((await prisma.discount.findUniqueOrThrow({ where: { id: libreId } })).currentUses).toBe(antes + 1)
 

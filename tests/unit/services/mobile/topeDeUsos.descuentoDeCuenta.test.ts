@@ -688,10 +688,13 @@ describe('🔴 hz:e82938e1:D24: ANULAR la cuenta sin cobrar devuelve el uso que 
 describe('🔴 hz:b0c28cec:D17: la fila del importe libre lleva la etiqueta del catálogo que eligió la cajera', () => {
   const filasDe = (db: ReturnType<typeof baseEnMemoria>, orderId: string) => db.descuentos.filter(d => d.orderId === orderId)
   afterEach(() => prismaMock.$transaction.mockImplementation((cb: any) => cb(prismaMock)))
+  // El id de la etiqueta se pone sin que la respuesta lo espere (Codex r7 #1): se deja asentar antes de leer la fila.
+  const asentar = () => new Promise(r => setTimeout(r, 0))
 
   it('🔴 «Otro importe» con un descuento del catálogo: la fila dice su nombre y su id (no «Descuento de la cuenta» manual), y cuenta UN uso', async () => {
     const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { maxTotalUses: 10, currentUses: 2 }) })
     const orden = await createOrderWithItems(VENUE, venta({ performedBy: 'sesion-1', discount: 1000, descuentoDeCatalogoId: PROMO }))
+    await asentar()
     const filas = filasDe(db, orden.id)
     expect(filas).toHaveLength(1)
     expect(filas[0]).toEqual(
@@ -705,6 +708,7 @@ describe('🔴 hz:b0c28cec:D17: la fila del importe libre lleva la etiqueta del 
     const db = baseEnMemoria({ ajeno: descuento('ajeno', { venueId: 'otro-negocio', currentUses: 0 }) })
     for (const id of ['ajeno', 'no-existe']) {
       const orden = await createOrderWithItems(VENUE, venta({ performedBy: 'sesion-1', discount: 1000, descuentoDeCatalogoId: id }))
+      await asentar()
       expect(filasDe(db, orden.id)).toEqual([
         expect.objectContaining({ discountId: null, name: 'Descuento de la cuenta', isManual: true, amount: 10 }),
       ])
@@ -715,6 +719,7 @@ describe('🔴 hz:b0c28cec:D17: la fila del importe libre lleva la etiqueta del 
   it('regresión: en línea, una etiqueta POR RENGLÓN no cuenta, así que tampoco etiqueta la fila (fila con id ⇔ uso contado)', async () => {
     const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { scope: 'ITEM', currentUses: 2 }) })
     const orden = await createOrderWithItems(VENUE, venta({ performedBy: 'sesion-1', discount: 1000, descuentoDeCatalogoId: PROMO }))
+    await asentar()
     expect(filasDe(db, orden.id)).toEqual([expect.objectContaining({ discountId: null, name: 'Descuento de la cuenta' })])
     expect(db.catalogo[PROMO].currentUses).toBe(2)
   })
@@ -756,6 +761,7 @@ describe('🔴 hz:b0c28cec:D17: la fila del importe libre lleva la etiqueta del 
     conTransaccionesQueSeDeshacen(db)
     prismaMock.discount.update.mockRejectedValue(new Error('se cayó la base'))
     const orden = await createOrderWithItems(VENUE, venta({ performedBy: 'sesion-1', discount: 1000, descuentoDeCatalogoId: PROMO }))
+    await asentar()
     expect(filasDe(db, orden.id)).toEqual([expect.objectContaining({ discountId: null, name: 'Primeros 100', amount: 10 })])
     expect(filasDe(db, orden.id)[0].isManual).not.toBe(false)
     expect(db.catalogo[PROMO].currentUses).toBe(2)
@@ -765,6 +771,7 @@ describe('🔴 hz:b0c28cec:D17: la fila del importe libre lleva la etiqueta del 
     const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { currentUses: 2 }) })
     conTransaccionesQueSeDeshacen(db, () => delete db.catalogo[PROMO])
     const orden = await createOrderWithItems(VENUE, venta({ performedBy: 'sesion-1', discount: 1000, descuentoDeCatalogoId: PROMO }))
+    await asentar()
     expect(filasDe(db, orden.id)).toEqual([expect.objectContaining({ discountId: null, name: 'Primeros 100', amount: 10 })])
   })
 
@@ -772,8 +779,19 @@ describe('🔴 hz:b0c28cec:D17: la fila del importe libre lleva la etiqueta del 
     const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { currentUses: 2 }) })
     db.estado.filaOcupada = true
     const orden = await createOrderWithItems(VENUE, venta({ performedBy: 'sesion-1', discount: 1000, descuentoDeCatalogoId: PROMO }))
+    await asentar()
     expect(filasDe(db, orden.id)).toEqual([expect.objectContaining({ discountId: null, name: 'Primeros 100' })])
     expect(db.catalogo[PROMO].currentUses).toBe(3)
+  })
+
+  it('🔴 r7 #1: la respuesta de la venta no espera a que se ponga el id (aunque esa transacción no termine nunca)', async () => {
+    const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { currentUses: 2 }) })
+    let llamadas = 0
+    prismaMock.$transaction.mockImplementation(async (cb: any) => (++llamadas === 3 ? new Promise(() => {}) : cb(prismaMock)))
+    const orden = await createOrderWithItems(VENUE, venta({ performedBy: 'sesion-1', discount: 1000, descuentoDeCatalogoId: PROMO }))
+    expect(orden.id).toBeDefined()
+    expect(db.catalogo[PROMO].currentUses).toBe(3)
+    expect(filasDe(db, orden.id)[0].discountId).toBeNull()
   })
 
   it('🔴 r6 #1: si poner el id truena (la base tarda y vence), el uso ya quedó sumado como en develop y la fila queda sin id', async () => {
@@ -781,6 +799,7 @@ describe('🔴 hz:b0c28cec:D17: la fila del importe libre lleva la etiqueta del 
     conTransaccionesQueSeDeshacen(db)
     db.estado.etiquetarTruena = true
     const orden = await createOrderWithItems(VENUE, venta({ performedBy: 'sesion-1', discount: 1000, descuentoDeCatalogoId: PROMO }))
+    await asentar()
     expect(filasDe(db, orden.id)).toEqual([expect.objectContaining({ discountId: null, name: 'Primeros 100' })])
     expect(db.catalogo[PROMO].currentUses).toBe(3)
   })
@@ -789,6 +808,7 @@ describe('🔴 hz:b0c28cec:D17: la fila del importe libre lleva la etiqueta del 
     const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { currentUses: 2 }) })
     conTransaccionesQueSeDeshacen(db, () => db.descuentos.splice(0, db.descuentos.length))
     const orden = await createOrderWithItems(VENUE, venta({ performedBy: 'sesion-1', discount: 1000, descuentoDeCatalogoId: PROMO }))
+    await asentar()
     expect(filasDe(db, orden.id)).toEqual([])
     expect(db.catalogo[PROMO].currentUses).toBe(3)
   })
@@ -810,6 +830,7 @@ describe('🔴 hz:b0c28cec:D17: la fila del importe libre lleva la etiqueta del 
       return fila
     })
     await createOrderWithItems(VENUE, venta({ performedBy: 'sesion-1', discount: 1000, descuentoDeCatalogoId: PROMO }))
+    await asentar()
     expect(enLaVenta).toEqual([expect.objectContaining({ name: 'Primeros 100' })])
     expect(enLaVenta[0].discountId ?? null).toBeNull()
     expect(db.catalogo[PROMO].currentUses).toBe(3)

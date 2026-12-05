@@ -2665,16 +2665,24 @@ export async function terminarVentaDeMostrador(venueId: string, creada: VentaDeM
           }),
         { etiqueta: 'terminarVentaDeMostrador' },
       )
-      // hz:b0c28cec:D17: el id de la etiqueta, sólo si su uso ya se confirmó arriba (fila con id ⇒ uso contado).
+      // hz:b0c28cec:D17: el id de la etiqueta, sólo si su uso ya se confirmó arriba (fila con id ⇒ uso contado). Sin esperarlo
+      // (Codex r7 #1): la respuesta de la venta no aguarda esta transacción; si falla o el proceso muere, la fila se queda con su
+      // nombre y sin id, como en develop.
       const etiqueta = creada.usosPorSumar.etiqueta
       if (etiqueta?.discountId === discountId && contados.includes(discountId)) {
         const { orderDiscountId } = etiqueta
-        await withDeadlockRetry(tx => etiquetarFilaDelImporteLibreEnTx(tx, { orderId: order.id, discountId, orderDiscountId }), {
+        void withDeadlockRetry(tx => etiquetarFilaDelImporteLibreEnTx(tx, { orderId: order.id, discountId, orderDiscountId }), {
           etiqueta: 'terminarVentaDeMostrador.etiqueta',
-        })
+        }).catch(error =>
+          logger.error('❌ [ORDER.MOBILE] No se pudo poner el id del descuento en la fila del importe libre', {
+            orderId: order.id,
+            discountId,
+            error: (error as Error).message,
+          }),
+        )
       }
     } catch (error) {
-      logger.error('❌ [ORDER.MOBILE] No se pudo sumar el uso de un descuento de la venta (o poner su id en la fila del importe libre)', {
+      logger.error('❌ [ORDER.MOBILE] No se pudo sumar el uso de un descuento de la venta', {
         orderId: order.id,
         discountId,
         error: (error as Error).message,
