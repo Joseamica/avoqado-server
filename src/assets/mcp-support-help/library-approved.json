@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-05T06:20:36.557Z",
-  "approvedHash": "018cb5ab8549e67c35b8862449ce2b86e99c24a1b71539392077960b6907b638",
+  "approvedAt": "2026-12-05T18:53:55.612Z",
+  "approvedHash": "48ea3a2b75f25fb81a2a2bbff181ce4a85197a3365fde14e111b9353a40a439f",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -10,13 +10,13 @@
       "requiredPermissions": []
     },
     "android/caja/abrir-y-cerrar-caja": {
-      "sha256": "7ee001e7af0e35757d4841dda89d6392b06babef23a3bbb92181dbffd786f81a",
+      "sha256": "3279091abc44620ffd05c51858491144da071773e67e885dee254f8d90d0d750",
       "requiredPermissions": [
         "payments:create"
       ]
     },
     "android/caja/faltante-o-sobrante-del-corte": {
-      "sha256": "364c86f739930cdf8229704e80eec9cce5865269a56b9c1071cf804891882a23",
+      "sha256": "970f8d14c82f68c1b7950a418430b5f2d54660e926f61b88bd3cd4eb04fd04fd",
       "requiredPermissions": [
         "payments:read"
       ]
@@ -1403,13 +1403,13 @@
       "requiredPermissions": []
     },
     "windows/caja/abrir-y-cerrar-caja": {
-      "sha256": "58426ac40620c3d1a2426a6b3016ee39998fb159b16e3bba8cf95fd3c0877356",
+      "sha256": "a3f84dd9470b6cfe44d15cb93377052fff48973bc0f995fd3a27410b80743034",
       "requiredPermissions": [
         "payments:create"
       ]
     },
     "windows/caja/faltante-o-sobrante-del-corte": {
-      "sha256": "5c1240f76fddd967e601ec2212067b599956712ce60aea0b65ce0dd36f9cbbf6",
+      "sha256": "ce1fcbff5540d3868fbbec533c662cc087c0dd22927f4aa276c694904a41d657",
       "requiredPermissions": [
         "payments:read"
       ]

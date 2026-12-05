@@ -8,7 +8,7 @@ requiredPermissions:
   - payments:read
 money: true
 sourceRepo: avoqado-android
-sourceRef: c07a2bbebf453598963bf96f3208f66193dd5efb
+sourceRef: c7169469e9aac681501990daecf167c4e7578e2b
 deviceTested: 2026-11-18
 keywords:
   - faltante
@@ -18,6 +18,8 @@ keywords:
   - efectivo esperado
   - conteo real
   - no cuadra la caja
+  - sobrante igual al gasto
+  - fondo para mañana
 ---
 
 ## Antes de empezar
@@ -33,8 +35,10 @@ keywords:
 
 ## Problemas frecuentes
 
+- Si al cerrar se dejó fondo para mañana, el *Conteo real* es todo lo que había antes de retirar, y debajo salen *Fondo para mañana* y *Retiro calculado*.
 - Si aparece «¿Contaste lo que quedó dentro del cajón?» al cerrar, lo escrito es igual a lo que se acaba de retirar o al efectivo cobrado en el turno: con *Volver a contar* se corrige antes de cerrar.
+- Si al cerrar con *Dejar fondo para mañana* dice «Escribiste $…, que es justo el fondo.», se escribió sólo el fondo: cuenta todo el cajón, también la venta del día, y el POS dice cuánto retirar.
 
 ## Sin internet
 
-- Si aparece «Sin conexión: este corte sólo incluye lo registrado en este aparato…», pueden faltar reembolsos o cobros hechos desde el panel o la terminal: vuelve a abrirlo con conexión.
+- Si aparece «Sin conexión: este corte sólo cuenta lo cobrado en este aparato…», pueden faltar reembolsos o cobros hechos desde el panel o la terminal: vuelve a abrirlo con conexión.
