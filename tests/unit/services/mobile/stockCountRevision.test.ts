@@ -57,7 +57,15 @@ describe('stock count revision contract', () => {
       expect(Array.from(prismaMock.$queryRaw.mock.calls[0][0] as string[]).join('?')).toContain('FOR UPDATE')
       expect(prismaMock.stockCount.update).toHaveBeenCalledWith({
         where: { id: COUNT_ID },
-        data: { note: 'Conteo A', revision: { increment: 1 } },
+        // hz:fadcb147:D35 — un PUT sin número de envío borra el último: nadie puede seguir encima de él.
+        data: {
+          note: 'Conteo A',
+          revision: { increment: 1 },
+          lastWriteId: null,
+          lastWriteBase: null,
+          lastWriteRevision: null,
+          lastWriteSeq: null,
+        },
         select: { revision: true },
       })
     })
@@ -102,6 +110,20 @@ describe('stock count revision contract', () => {
       expect(calls[1][0]).toMatchObject({
         where: { id: COUNT_ID, venueId: VENUE_ID, status: 'APPLYING', applyingAt: expect.any(Date), revision: 4 },
         data: { status: 'COMPLETED', completedAt: expect.any(Date), applyingAt: null, revision: { increment: 1 } },
+      })
+    })
+
+    it('the confirm claim breaks the send chain, so a partial apply that returns to IN_PROGRESS is never «only that device» (hz:fadcb147:D35)', async () => {
+      prismaMock.stockCount.updateMany.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 1 })
+
+      await confirmStockCount(COUNT_ID, VENUE_ID, STAFF_ID, 4)
+
+      expect(prismaMock.stockCount.updateMany.mock.calls[0][0].data).toMatchObject({
+        status: 'APPLYING',
+        lastWriteId: null,
+        lastWriteBase: null,
+        lastWriteRevision: null,
+        lastWriteSeq: null,
       })
     })
 

@@ -51,6 +51,7 @@ const TOUCHED_MODELS = [
   'customerGroup',
   'loyaltyConfig',
   'rawMaterial',
+  'stockCount',
 ] as const
 
 describe('cleanDemoData (trial→real conversion)', () => {
@@ -162,6 +163,30 @@ describe('cleanDemoData (trial→real conversion)', () => {
     const productos = prismaMock.product.deleteMany.mock.invocationCallOrder[0]
     expect(prismaMock.orderItem.deleteMany.mock.invocationCallOrder[0]).toBeLessThan(productos)
     expect(prismaMock.order.deleteMany.mock.invocationCallOrder[0]).toBeLessThan(productos)
+  })
+
+  // hz:fadcb147:D35 (Codex código r1 #1): borrar artículos demo quita por cascada sus líneas de los conteos abiertos. El conteo
+  // cambió: sube su revisión y corta la cadena del último envío, así nadie sigue escribiendo encima ni da esa línea por guardada.
+  it('D35 · antes de borrar productos e insumos demo, sube la revisión de los conteos abiertos que los cuentan y corta su cadena', async () => {
+    await cleanDemoData(VENUE_ID)
+
+    expect(prismaMock.stockCount.updateMany).toHaveBeenCalledWith({
+      where: {
+        venueId: VENUE_ID,
+        status: 'IN_PROGRESS',
+        items: { some: { OR: [{ product: { isDemo: true } }, { rawMaterial: { isDemo: true } }] } },
+      },
+      data: {
+        revision: { increment: 1 },
+        lastWriteId: null,
+        lastWriteBase: null,
+        lastWriteRevision: null,
+        lastWriteSeq: null,
+      },
+    })
+    const conteos = prismaMock.stockCount.updateMany.mock.invocationCallOrder[0]
+    expect(conteos).toBeLessThan(prismaMock.product.deleteMany.mock.invocationCallOrder[0])
+    expect(conteos).toBeLessThan(prismaMock.rawMaterial.deleteMany.mock.invocationCallOrder[0])
   })
 
   // ==========================================
