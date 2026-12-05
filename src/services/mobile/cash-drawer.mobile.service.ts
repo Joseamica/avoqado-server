@@ -23,7 +23,7 @@ import {
 import { type Caja, cajaDeLaPeticion, cajaKey, sesionAbiertaWhere } from '../shared/cajaDelAparato'
 import { isAutoClosedSession } from '../shared/cashDrawerAutoClose'
 import { asegurarLaLiga } from '../shared/parejaDeCierre'
-import { paymentIdDeLaVentaDelServidor } from '../shared/cashDrawerPosting'
+import { adoptarAntesDeFirmar, paymentIdDeLaVentaDelServidor } from '../shared/cashDrawerPosting'
 import { Decimal } from '@prisma/client/runtime/library'
 import { CashDrawerEventType, Prisma } from '@prisma/client'
 
@@ -919,6 +919,9 @@ export async function closeSession(params: CloseSessionParams) {
       // quiera sumar al cajón (createEventUnderSessionLock, con `status='OPEN'`) se queda esperando
       // y al re-evaluar ya no encuentra la caja abierta. Sólo entonces se leen los eventos: lo que
       // se lee bajo el candado es exactamente lo que se firma.
+      // Task 7 (barrido antes de cada firma, vc-r3 #2): `FOR UPDATE` de la caja abierta → lo cobrado antes de abrir → CAS. Si el CAS
+      // pierde, la transacción entera (barrido incluido) se descarta; si gana, «Debe haber» ya lo incluye.
+      await adoptarAntesDeFirmar(tx, venueId, session.id)
       const closedAt = new Date()
       const won = await tx.cashDrawerSession.updateMany({
         where: { id: session.id, venueId, status: 'OPEN' },

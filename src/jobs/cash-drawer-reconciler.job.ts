@@ -4,6 +4,8 @@ import logger from '../config/logger'
 import { logAction } from '../services/dashboard/activity-log.service'
 import { scheduleJob } from '../observability/jobContext'
 import {
+  cajonQueAdoptaElCobro,
+  notaAntesDeAbrirDelNegocio,
   postCashRefundToDrawer,
   postCashSaleToDrawer,
   cashRefundDrawerLocalId,
@@ -31,11 +33,15 @@ import { EXCHANGE_REFUND_ROLE } from '../services/exchanges/exchangeMarks'
  * evento ya es determinista (`srv-cash-sale:<paymentId>`), así que "reponer" es llamar al
  * mismo helper, que es idempotente por índice único. Barrer dos veces no duplica.
  *
- * 🔴 LA REGLA QUE PROTEGE LOS CIERRES YA FIRMADOS: sólo se repone una venta que ocurrió DENTRO
- * de la ventana [openedAt, closedAt] de una sesión de caja del MISMO venue, y se anota en ESA
- * sesión (`targetSessionId`). Una venta hecha sin caja abierta NO se mete en la caja que se abra
- * después: eso movería dinero histórico a un cierre ajeno y cambiaría un `overShort` ya
- * calculado. Esas ventas se cuentan como `outsideDrawer` y se reportan — no se esconden.
+ * 🔴 LA REGLA QUE PROTEGE LOS CIERRES YA FIRMADOS: una venta se repone en la sesión de SU caja cuya
+ * ventana [openedAt, closedAt] cubre su LLEGADA (`targetSessionId`, regla 1) y nunca en un cierre
+ * ajeno. Task 7 (hz:de3ca3e4:D1, regla 2): lo cobrado en un aparato ANTES de abrir (`horaDelCobro`
+ * anterior a la apertura), el mismo día de negocio y después del último cierre de esa caja, va a la
+ * sesión que se abrió después y que seguía abierta cuando llegó el pago, con la nota «Antes de abrir
+ * la caja · HH:mm» (`cajonQueAdoptaElCobro`). Si esa sesión ya cerró, entra igual (llegó antes del
+ * cierre) y su diferencia se recalcula con registro, como cualquier reposición tardía. Lo demás
+ * (sin hora, de otro día, antes de un cierre, llegado después del cierre) se cuenta como
+ * `outsideDrawer` y se reporta: «Sin caja» — no se esconde.
  *
  * Compatibilidad con apps viejas: no depende de ellas. El servidor ya es dueño del CASH_SALE
  * (`syncEvents` descarta el del cliente), así que una app sin actualizar que siga empujando su
@@ -78,6 +84,10 @@ export interface UnpostedCashPayment {
   /** Varias cajas (Task 5): la caja guardada en el pago; sólo una gaveta de ESA caja lo repone. */
   cashRegisterId?: string | null
   sinCaja?: boolean | null
+  /** Task 7: la hora segura del aparato (Task 3). `null` = desconocida: nunca se adopta de antes de abrir. */
+  horaDelCobro?: Date | null
+  /** Task 7: la venta tiene un reembolso en efectivo sin hora (panel, MCP): no se adopta de antes de abrir. */
+  reembolsoSinHora?: boolean
 }
 
 export interface SessionWindow {
@@ -117,7 +127,9 @@ export interface ReconcilerResult {
  */
 export type DrawerChoice =
   /** `fueraDeSuVentana`: la caja capturada, que cerró antes de que subiera la venta; sólo se anota si nadie la contó. */
-  { kind: 'SESSION'; id: string; fueraDeSuVentana?: true } | { kind: 'OUTSIDE' } | { kind: 'AMBIGUOUS'; candidates: string[] }
+  | { kind: 'SESSION'; id: string; fueraDeSuVentana?: true; antesDeAbrir?: true }
+  | { kind: 'OUTSIDE' }
+  | { kind: 'AMBIGUOUS'; candidates: string[] }
 
 export function elegirCajaParaReponer(p: Pick<UnpostedCashPayment, 'shiftId' | 'cajaDeLaVenta'>, windows: SessionWindow[]): DrawerChoice {
   // 🔴 S3 (Codex r6 código #1): la caja que el POS capturó al cobrar manda sobre la hora. Si la cerró el sistema antes de que la venta
@@ -153,7 +165,9 @@ interface Dependencies {
   findSessionsCovering: (venueId: string, at: Date, cashRegisterId: string | null) => Promise<SessionWindow[]>
   /** Rappi 2b: la sesión donde YA quedó la venta de este cobro (`srv-cash-sale:`), o null. */
   findCashSaleSession: (venueId: string, paymentId: string) => Promise<string | null>
-  postSale: (p: UnpostedCashPayment, sessionId: string, fueraDeSuVentana?: boolean) => Promise<string>
+  /** Task 7: la decisión de la regla 2 (`cajonQueAdoptaElCobro`) para un cobro con hora del aparato. */
+  adoptaElCobro: (p: UnpostedCashPayment) => Promise<{ sesionId: string; antesDeAbrir: boolean } | null>
+  postSale: (p: UnpostedCashPayment, sessionId: string, fueraDeSuVentana?: boolean, antesDeAbrir?: boolean) => Promise<string>
   postRefund: (p: UnpostedCashPayment, sessionId: string) => Promise<string>
 }
 
@@ -174,8 +188,18 @@ interface Dependencies {
  * pago que sí hiciera falta reponer habría quedado detrás de esos 466 sin ser alcanzado jamás.
  */
 async function findUnpostedCashPaymentsDb(since: Date, until: Date, limit: number): Promise<UnpostedCashPayment[]> {
-  const candidatos = await prisma.$queryRaw<Array<{ id: string; exchangeId: string | null; cashDrawerSessionId: string | null }>>`
-    SELECT p.id, x.id AS "exchangeId", x."cashDrawerSessionId"
+  const candidatos = await prisma.$queryRaw<
+    Array<{ id: string; exchangeId: string | null; cashDrawerSessionId: string | null; reembolsoSinHora: boolean }>
+  >`
+    SELECT p.id, x.id AS "exchangeId", x."cashDrawerSessionId",
+      -- Task 7: la venta con un reembolso en efectivo sin hora (panel, MCP) no se adopta de antes de abrir (venta y devoluciones juntas).
+      EXISTS (
+        SELECT 1 FROM "Payment" r
+        WHERE r."venueId" = p."venueId" AND r.type = 'REFUND' AND r.status = 'COMPLETED'
+          AND r."processorData" ->> 'originalPaymentId' = p.id AND r."processorData" -> 'exchange' IS NULL
+          AND r."horaDelCobro" IS NULL
+          AND (r."fundsFlow" = 'CASH_DRAWER' OR (r."fundsFlow" IS NULL AND (r.method = 'CASH' OR r."tenderCountsAsCash" = true)))
+      ) AS "reembolsoSinHora"
     FROM "Payment" p
     LEFT JOIN "Exchange" x ON x."venueId" = p."venueId" AND x."newOrderId" = p."orderId"
       -- Sólo SUS abonos: un efectivo ya capturado puede llegar después a esa misma venta cerrada.
@@ -237,6 +261,16 @@ async function findUnpostedCashPaymentsDb(since: Date, until: Date, limit: numbe
           SELECT 1 FROM "CashDrawerSession" s
           WHERE s."venueId" = p."venueId" AND s.id = p."posRawData" ->> 'cajaDeLaVenta'
         ))
+        -- Task 7 (regla 2, sólo candidatos: decide cajonQueAdoptaElCobro): cobrado en un aparato antes de que abriera una sesión de
+        -- su caja, a menos de un día, que seguía abierta cuando llegó el pago.
+        OR (x.id IS NULL AND p."horaDelCobro" IS NOT NULL AND p."posRawData" ->> 'cajaDeLaVenta' IS NULL AND EXISTS (
+          SELECT 1 FROM "CashDrawerSession" s
+          WHERE s."venueId" = p."venueId"
+            AND s."cashRegisterId" IS NOT DISTINCT FROM p."cashRegisterId"
+            AND s."openedAt" > p."horaDelCobro"
+            AND s."openedAt" < p."horaDelCobro" + INTERVAL '26 hours'
+            AND (s."closedAt" IS NULL OR p."createdAt" <= s."closedAt")
+        ))
       )
     ORDER BY p."createdAt" ASC, p.id ASC
     LIMIT ${limit}
@@ -264,6 +298,7 @@ async function findUnpostedCashPaymentsDb(since: Date, until: Date, limit: numbe
       cashRoundingAmount: true,
       processedById: true,
       createdAt: true,
+      horaDelCobro: true,
       posRawData: true,
       cashRegisterId: true,
       sinCaja: true,
@@ -366,7 +401,16 @@ export const defaults: Dependencies = {
   findCashSaleSession: async (venueId, paymentId) =>
     (await prisma.cashDrawerEvent.findFirst({ where: { venueId, localId: cashSaleDrawerLocalId(paymentId) }, select: { sessionId: true } }))
       ?.sessionId ?? null,
-  postSale: (p, sessionId, fueraDeSuVentana) =>
+  adoptaElCobro: p =>
+    cajonQueAdoptaElCobro(prisma, {
+      venueId: p.venueId,
+      caja: cajaDelPago(p),
+      llegada: p.createdAt,
+      horaDelCobro: p.horaDelCobro ?? null,
+      marcas: { cajaDeLaVenta: p.cajaDeLaVenta ?? null },
+      reembolsosEnEfectivo: p.reembolsoSinHora ? [{ horaDelCobro: null }] : [],
+    }),
+  postSale: async (p, sessionId, fueraDeSuVentana, antesDeAbrir) =>
     postCashSaleToDrawer({
       venueId: p.venueId,
       paymentId: p.id,
@@ -386,6 +430,8 @@ export const defaults: Dependencies = {
       targetSessionId: sessionId,
       // S3: la caja capturada fuera de su ventana sólo si sigue sin conteo; nunca recalcula un corte firmado.
       ...(fueraDeSuVentana ? { exigirAbierta: true, admiteCerradaSinConteo: true } : {}),
+      // Task 7: lo cobrado antes de abrir lleva su nota (contrato con el POS); si la sesión ya cerró, se recalcula con registro.
+      ...(antesDeAbrir && p.horaDelCobro ? { nota: await notaAntesDeAbrirDelNegocio(p.venueId, p.horaDelCobro) } : {}),
     }),
   postRefund: (p, sessionId) =>
     postCashRefundToDrawer({
@@ -483,12 +529,20 @@ export class CashDrawerReconcilerJob {
           windows = await this.d.findSessionsCovering(p.venueId, p.createdAt, p.cashRegisterId ?? null)
           sessionCache.set(key, windows)
         }
+        // Task 7: una venta con la hora del aparato (sin caja capturada) se decide con las dos reglas. La hora no elige sesión, sólo
+        // aparta: cobrado antes de que abriera la que cubre su llegada → regla 2 o «Sin caja». Lo de la regla 1 sigue por
+        // `elegirCajaParaReponer` (turno ligado, ambigüedad).
+        if (p.type !== 'REFUND' && p.horaDelCobro && !p.cajaDeLaVenta) {
+          const decision = await this.d.adoptaElCobro(p)
+          if (!decision) return { kind: 'OUTSIDE' }
+          if (decision.antesDeAbrir) return { kind: 'SESSION', id: decision.sesionId, antesDeAbrir: true }
+        }
         return elegirCajaParaReponer(p, windows)
       }
 
       const handle = async (
         p: UnpostedCashPayment,
-        post: (p: UnpostedCashPayment, sid: string, fueraDeSuVentana?: boolean) => Promise<string>,
+        post: (p: UnpostedCashPayment, sid: string, fueraDeSuVentana?: boolean, antesDeAbrir?: boolean) => Promise<string>,
       ) => {
         try {
           if (!paymentCountsAsDrawerCash(p)) {
@@ -511,7 +565,11 @@ export class CashDrawerReconcilerJob {
             return
           }
           const sessionId = eleccion.id
-          const outcome = eleccion.fueraDeSuVentana ? await post(p, sessionId, true) : await post(p, sessionId)
+          const outcome = eleccion.fueraDeSuVentana
+            ? await post(p, sessionId, true)
+            : eleccion.antesDeAbrir
+              ? await post(p, sessionId, false, true)
+              : await post(p, sessionId)
           if (outcome === 'POSTED') {
             result.reposted += 1
             repostedByVenue.set(p.venueId, (repostedByVenue.get(p.venueId) ?? 0) + 1)

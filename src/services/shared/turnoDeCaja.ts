@@ -10,6 +10,7 @@ import { logAction } from '../dashboard/activity-log.service'
 import { AUTO_CLOSED_BY_NAME, businessDayStart } from './cashDrawerAutoClose'
 import { lockShiftLifecycleForVenue } from './shiftLifecycleLock'
 import { type Caja, cajaDeLaPeticion, cajaKey, sesionAbiertaWhere } from './cajaDelAparato'
+import { adoptarAntesDeFirmar, adoptarLoDeAntesDeAbrir } from './cashDrawerPosting'
 
 /** La caja de siempre (`cashRegisterId = null`). */
 const CAJA_PRINCIPAL: Caja = { tipo: 'PRINCIPAL' }
@@ -1102,6 +1103,9 @@ export async function abrirTurnoDeCaja(parametros: AbrirTurnoDeCajaParams): Prom
       cashDrawerSessionId = nueva.id
       cajaCreada = true
       cajaYaLigadaA = null
+      // Task 7 (regla 2): lo cobrado en ESTA caja antes de abrir, el mismo día de negocio, se suma a esta apertura con su nota. En la
+      // MISMA transacción: si la apertura no se guarda, tampoco lo adoptado; el reintento no duplica (llave del movimiento).
+      await adoptarLoDeAntesDeAbrir(tx, { id: nueva.id, venueId, cashRegisterId: cajaKey(caja), openedAt: momentoDeApertura })
     }
 
     // ── La liga ───────────────────────────────────────────────────────────────────────────
@@ -1597,8 +1601,19 @@ export async function esperadoDelCajonAbierto(
   })
   if (!gaveta) return null
 
+  // Task 7 (barrido antes de cada firma): lo cobrado antes de abrir que llegó a media sesión entra ANTES de leer el esperado que firma
+  // el turno. Lo que entre entre esta lectura y el cierre de la gaveta queda en la gaveta (deuda D1, como una venta en esa ventana).
+  const events =
+    (await prisma.$transaction(tx => adoptarAntesDeFirmar(tx, venueId, gaveta.id))) > 0
+      ? ((
+          await prisma.cashDrawerSession.findFirst({
+            where: { id: gaveta.id, venueId },
+            select: { events: { select: { type: true, amount: true } } },
+          })
+        )?.events ?? gaveta.events)
+      : gaveta.events
   const { calculateExpectedAmount } = await import('../mobile/cash-drawer.mobile.service')
-  const esperado = calculateExpectedAmount({ startingAmount: gaveta.startingAmount, events: gaveta.events })
+  const esperado = calculateExpectedAmount({ startingAmount: gaveta.startingAmount, events })
   return { sessionId: gaveta.id, esperado: new Prisma.Decimal(esperado.toFixed(2)) }
 }
 
@@ -1623,7 +1638,10 @@ async function cerrarLaGavetaDelTurno(p: CerrarTurnoDeCajaParams, shiftId: strin
   const { calculateExpectedAmount } = await import('../mobile/cash-drawer.mobile.service')
 
   const resultado = await prisma.$transaction(async tx => {
-    // 🔴 El CAS va PRIMERO y toma el candado de la fila: un cobro que quiera sumar al cajón espera
+    // Task 7: `FOR UPDATE` de la gaveta abierta → lo cobrado antes de abrir → CAS. Si el CAS pierde, la transacción entera (barrido
+    // incluido) se descarta.
+    await adoptarAntesDeFirmar(tx, venueId, gaveta.id)
+    // 🔴 El CAS toma (o ya tiene) el candado de la fila: un cobro que quiera sumar al cajón espera
     // y al re-evaluar ya no encuentra la caja abierta. Lo que se lee bajo el candado es lo que se
     // firma. Es exactamente el orden de `closeSession`.
     const gano = await tx.cashDrawerSession.updateMany({
