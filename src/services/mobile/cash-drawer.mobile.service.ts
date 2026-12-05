@@ -757,8 +757,8 @@ async function terminarElTurnoDeEsteCierre(
  * hz:211a4ce9:D4 — ¿esta llave ya cerró ESTA caja? Es la parte de `cierreYaHecho` que no depende de quién pregunta: la usa
  * `esCierreYaGuardado`, el gancho que `checkPermission` corre sólo cuando el permiso dice «no». Un cierre que el SERVIDOR ya guardó
  * se reconoce aunque a la cajera le hayan quitado el permiso entre el envío y el reintento (como la idempotencia de Stripe: la llave
- * ya aplicada contesta su resultado, no vuelve a autorizarse). Dos pasos para distinguir «no pude leer» (el 403 de siempre) de «el
- * turno todavía se está cerrando» (el 500 de siempre, para que el POS reintente):
+ * ya aplicada contesta su resultado, no vuelve a autorizarse). Dos pasos: primero se LEE (si falla, el 500 de «no se pudo verificar»
+ * de `checkPermission`) y después se termina el turno (si falla, el 500 de siempre); en los dos casos el POS reintenta:
  *   · `cierrePropioYaGuardado` sólo LEE: la caja si la llave cerró ESA caja de ESA sucursal; si no (otra llave, caja abierta, otra
  *     sucursal), `null` y queda el 403.
  *   · `confirmarReintentoDelCierre` termina el turno de ESE cierre antes de confirmar (`terminarElTurnoDeEsteCierre`), igual que el

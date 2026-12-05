@@ -362,7 +362,7 @@ export function esTarjetaYaCobradaEnLaTerminal(req: Request, venueId: string): b
  * permiso (como la idempotencia de Stripe). Se pregunta SÓLO en el camino del «no», después de comprobar el acceso a la sucursal y
  * el PIN de gerente: quien tiene el permiso sigue exactamente igual (sin consultas de más ni carreras), y quien no lo tiene sólo pasa
  * si la ruta reconoce la llave como ya aplicada. La ruta deja en `req` lo que necesita su controlador; un error al preguntar es el
- * 403 de siempre.
+ * 500 de «no se pudo verificar» (el cliente reintenta), nunca un 403 que daría por rechazada una operación que quizá se aplicó.
  */
 export type ReintentoYaAplicado = (req: Request, venueId: string) => Promise<boolean>
 
@@ -565,12 +565,9 @@ export const checkPermission = (
         }
 
         if (opciones.reintentoYaAplicado) {
-          let yaAplicado = false
-          try {
-            yaAplicado = await opciones.reintentoYaAplicado(req, venueId)
-          } catch (error) {
-            logger.warn(`checkPermission: no se pudo revisar si la operación ya estaba aplicada; sigue el 403`, { venueId, error })
-          }
+          // Un error al preguntar NO es un «no» (Codex D4 r4 #1): un 403 haría que el POS marcara rechazada una operación que quizá
+          // sí se aplicó. Cae al `catch` de abajo, el 500 de «no se pudo verificar» de siempre, y el POS reintenta.
+          const yaAplicado = await opciones.reintentoYaAplicado(req, venueId)
           if (yaAplicado) {
             ;(req as any).reintentoSinPermiso = { permiso: requiredPermission, rol: userRole }
             logger.info(`checkPermission: '${requiredPermission}' faltaba, pero es el reintento de una operación ya aplicada`, {

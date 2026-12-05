@@ -213,7 +213,7 @@ export const payOut = async (req: Request, res: Response, next: NextFunction) =>
  * guardó? Lo es si trae la llave (`localId`) y la caja (`sessionId`), un importe que `closeSession` aceptaría, y esa llave cerró ESA
  * caja de ESTA sucursal. Si sí, deja la caja en `req` y el controlador contesta el 200 de reintento de siempre; si no, el 403 de
  * siempre. Sin esto, quitarle el permiso a la cajera entre el envío y el reintento convertía en «rechazado» (ANDROID) un cierre que
- * existe. Sólo lee.
+ * existe. Sólo lee; si la lectura falla, `checkPermission` contesta su 500 de siempre y el POS reintenta.
  */
 export const esCierreYaGuardado = async (req: Request, venueId: string): Promise<boolean> => {
   const body = req.body ?? {}

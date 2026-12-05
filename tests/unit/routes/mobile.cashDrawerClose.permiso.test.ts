@@ -159,11 +159,13 @@ describe('POST /cash-drawer/close — reintento de un cierre ya guardado sin el 
     expect(mockBuscar).not.toHaveBeenCalled()
   })
 
-  it('si falla la LECTURA de la llave → el 403 de siempre (no un 500)', async () => {
+  it('🔴 Codex r4 #1: si falla la LECTURA de la llave → 500 «no se pudo verificar» (el POS reintenta), nunca un 403 que lo daría por rechazado', async () => {
     mockBuscar.mockRejectedValue(new Error('db caída'))
     const out = await correr(StaffRole.VIEWER, CUERPO)
-    expect(out.status).toBe(403)
+    expect(out.status).toBe(500)
+    expect(out.json).toMatchObject({ message: 'Failed to verify permissions' })
     expect(mockConfirmar).not.toHaveBeenCalled()
+    expect(mockCerrar).not.toHaveBeenCalled()
   })
 
   it('el turno de ese cierre todavía se está cerrando → next(error) (el 500 de siempre, el POS reintenta)', async () => {
