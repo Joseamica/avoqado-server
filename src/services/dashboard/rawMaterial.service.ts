@@ -628,6 +628,21 @@ export async function reactivateRawMaterial(venueId: string, rawMaterialId: stri
 }
 
 /**
+ * Un ajuste a mano (el panel y el POS por la API, el asistente) no puede llevar como referencia el folio de un reembolso: el costo de
+ * ventas leería esa entrada como lo que regresó por ese reembolso (la lectura de D30) y le bajaría el costo a la venta, también
+ * cuando ese reembolso fue sólo por importe (Codex D37 código r3 #2). Lo que regresa por un reembolso lo escriben sólo el reembolso con
+ * «Reabastecer existencias», «Cambio» y el barrido, que no pasan por aquí. Lo que ya se guardó así antes se sigue leyendo igual.
+ */
+export async function rechazarFolioDeReembolso(venueId: string, reference: string | null | undefined): Promise<void> {
+  if (!reference) return
+  const reembolso = await prisma.payment.findFirst({ where: { id: reference, venueId, type: 'REFUND' }, select: { id: true } })
+  if (reembolso)
+    throw new BadRequestError(
+      'La referencia es el folio de un reembolso. Para regresar al inventario lo de un reembolso, usa «Reabastecer existencias» al reembolsar; aquí escribe otra referencia.',
+    )
+}
+
+/**
  * Adjust stock for a raw material (manual adjustment)
  * Uses FIFO batch tracking for deductions
  *

@@ -4298,9 +4298,17 @@ async function consumeUnreservedAreaOrderInventory(
       continue
     }
 
-    // Los lotes se toman en orden para toda la venta (FIFO, como antes); cada salida guarda el renglón que la pidió (D37).
+    // Los lotes se toman en orden para toda la venta (FIFO, como antes); cada salida guarda el renglón que la pidió (D37). Su costo
+    // es lo que le toca del redondeo de lo acumulado de su lote (o del faltante): las salidas por renglón suman lo mismo que la salida
+    // única de antes, al diezmilésimo (Codex D37 código r3 #1).
     let currentStock = new Prisma.Decimal(target.currentStock)
-    const batches = (target.batches ?? []).map(batch => ({ ...batch, libre: new Prisma.Decimal(batch.remainingQuantity) }))
+    const batches = (target.batches ?? []).map(batch => ({
+      ...batch,
+      libre: new Prisma.Decimal(batch.remainingQuantity),
+      costeado: new Prisma.Decimal(0),
+    }))
+    const aCuatro = (v: Prisma.Decimal) => v.toDecimalPlaces(4, Prisma.Decimal.ROUND_HALF_UP)
+    let faltanteCosteado = new Prisma.Decimal(0)
     for (const renglon of target.porRenglon) {
       let remaining = new Prisma.Decimal(renglon.quantityBaseUnits)
       for (const batch of batches) {
@@ -4310,6 +4318,8 @@ async function consumeUnreservedAreaOrderInventory(
         const previousStock = currentStock
         currentStock = currentStock.sub(used)
         batch.libre = batch.libre.sub(used)
+        const antes = batch.costeado
+        batch.costeado = antes.add(used)
         await tx.stockBatch.update({
           where: { id: batch.id },
           data: {
@@ -4328,7 +4338,9 @@ async function consumeUnreservedAreaOrderInventory(
             unit: target.unit,
             previousStock,
             newStock: currentStock,
-            costImpact: used.mul(batch.costPerUnit).neg(),
+            costImpact: aCuatro(batch.costeado.mul(batch.costPerUnit))
+              .sub(aCuatro(antes.mul(batch.costPerUnit)))
+              .neg(),
             reason: 'Venta de orden con vales por área',
             reference: orderId,
             orderItemId: renglon.orderItemId,
@@ -4345,6 +4357,7 @@ async function consumeUnreservedAreaOrderInventory(
           unit: target.unit,
           costPerUnit: target.costPerUnit,
           faltante: remaining,
+          previo: faltanteCosteado,
           previousStock: currentStock,
           type: 'USAGE',
           reason: 'Venta de orden con vales por área',
@@ -4353,6 +4366,7 @@ async function consumeUnreservedAreaOrderInventory(
           createdBy: staffId,
         })
         currentStock = currentStock.sub(remaining)
+        faltanteCosteado = faltanteCosteado.add(remaining)
       }
     }
     await tx.rawMaterial.update({

@@ -751,4 +751,67 @@ describe('Vales V7 — D5: el freno al armar nunca es falso (si armar rechaza, l
         .toFixed(4),
     ).toBe(esperado.toFixed(4))
   })
+
+  // Codex D37 código r3 #1: dos renglones de 0.125 kg del mismo insumo a $80.0196/kg. D33 guardaba UNA salida de 0.25 kg, $20.0049;
+  // por renglón, cada una se redondeaba sola (10.0025 + 10.0025 = $20.0050) y el costo de ventas subía un centavo ($20.01 contra
+  // $20.00). Cada renglón guarda lo que le toca del redondeo de lo acumulado: entre los dos suman lo mismo que D33, al diezmilésimo.
+  async function dosRenglonesDeUnInsumo(tag: string, rawMaterialId: string) {
+    const platilloEnKilos = async (name: string) => {
+      const id = await producto(name, InventoryMethod.RECIPE)
+      await prisma.recipe.create({
+        data: {
+          productId: id,
+          portionYield: 1,
+          totalCost: new Prisma.Decimal('1.00'),
+          lines: { create: [{ rawMaterialId, quantity: new Prisma.Decimal('0.125'), unit: Unit.KILOGRAM, isOptional: false }] },
+        },
+      })
+      return id
+    }
+    const sope = await platilloEnKilos(`Sope ${tag}`)
+    const huarache = await platilloEnKilos(`Huarache ${tag}`)
+    const vale = await emitir(tag, 0, [{ productId: jamonId, quantity: '1' }])
+    const caja = await createAreaTicketCheckout(venueId, { idempotencyKey: `${tag}-caja-${suffix}`, deviceUid: checkoutDeviceUid, staffId })
+    await addTicketToCheckout(venueId, caja.id, vale.code, {
+      idempotencyKey: `${tag}-claim-${suffix}`,
+      deviceUid: checkoutDeviceUid,
+      staffId,
+    })
+    const armada = await materializeAreaTicketCheckout(venueId, caja.id, {
+      idempotencyKey: `${tag}-armar-${suffix}`,
+      deviceUid: checkoutDeviceUid,
+      staffId,
+      source: 'AVOQADO_ANDROID',
+      normalItems: [
+        { productId: sope, quantity: 1 },
+        { productId: huarache, quantity: 1 },
+      ],
+    })
+    const orderId = armada.order!.id
+    const centavos = Math.round(Number(armada.order!.total) * 100)
+    await payCashOrder(venueId, orderId, { amount: centavos, tip: 0, staffId, idempotencyKey: `${tag}-pago-${suffix}` })
+    return prisma.rawMaterialMovement.findMany({ where: { venueId, rawMaterialId, reference: orderId }, take: 20 })
+  }
+  const costoTotal = (salidas: Array<{ costImpact: Prisma.Decimal | null }>) =>
+    salidas.reduce((t, s) => t.add(s.costImpact ?? 0), new Prisma.Decimal(0)).toFixed(4)
+
+  it('D37 r3 #1: dos renglones que salen del mismo lote suman el costo de D33 ($20.0049), no un diezmilésimo más', async () => {
+    const tag = 'd37c1'
+    const masa = await insumo(`Masa ${tag}`, '1', 0, Unit.KILOGRAM)
+    await createStockBatch(venueId, masa, { quantity: 1, unit: Unit.KILOGRAM, costPerUnit: 80.0196, receivedDate: new Date() })
+    const salidas = await dosRenglonesDeUnInsumo(tag, masa)
+    expect(salidas).toHaveLength(2)
+    expect(salidas.every(s => s.orderItemId != null && s.batchId != null)).toBe(true)
+    expect(costoTotal(salidas)).toBe('-20.0049')
+  })
+
+  it('D37 r3 #1: dos renglones de faltante (sin lote) suman el costo de D33 ($20.0049), no un diezmilésimo más', async () => {
+    const tag = 'd37c2'
+    const masa = await insumo(`Masa ${tag}`, '0', 0, Unit.KILOGRAM)
+    await prisma.rawMaterial.update({ where: { id: masa }, data: { costPerUnit: new Prisma.Decimal('80.0196') } })
+    const salidas = await dosRenglonesDeUnInsumo(tag, masa)
+    expect(salidas).toHaveLength(2)
+    expect(salidas.every(s => s.orderItemId != null && s.batchId == null)).toBe(true)
+    expect(costoTotal(salidas)).toBe('-20.0049')
+  })
 })

@@ -394,6 +394,7 @@ export const inventoryActions: ActionDefinition[] = [
     },
     serviceAdapter: async (params, context) => {
       const { entityId, quantity, type, reason, reference } = params as any
+      await rawMaterialService.rechazarFolioDeReembolso(context.venueId, reference)
       return rawMaterialService.adjustStock(
         context.venueId,
         entityId as string,

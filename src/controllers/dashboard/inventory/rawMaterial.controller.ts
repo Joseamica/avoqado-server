@@ -158,6 +158,7 @@ export async function adjustStock(req: Request, res: Response, next: NextFunctio
     // Ya validado y normalizado por `validateRequest(AdjustStockSchema)`.
     const data = req.body as AdjustStockDto
     const staffId = req.authContext?.userId
+    await rawMaterialService.rechazarFolioDeReembolso(venueId, data.reference)
 
     // Merma (SPOILAGE negativa) → libro de merma (tarea 10, spec §4.5). Mismo contrato de
     // respuesta, más `waste` (el resumen del folio). Ya no se rechaza por existencia: descuenta lo

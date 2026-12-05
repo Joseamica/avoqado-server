@@ -68,7 +68,8 @@ type Asiento = {
   totalDebitCents: number
   lines: Array<{ debitCents: number; creditCents: number; description: string | null }>
 }
-type PiezaVendida = { quantity: Prisma.Decimal; unitCost: Prisma.Decimal | null }
+/** Lo que cuesta cada salida de pieza, ya redondeada a centavos por la consulta (`costoDeSalidaDePieza`). */
+type PiezaVendida = { costo: Prisma.Decimal | null }
 const COSTO = 'Costo de ventas'
 const INVENTARIO = 'Inventario'
 let libro: Asiento[] = []
@@ -177,7 +178,7 @@ beforeEach(() => {
 // regresó con su costo guardado (hz:fadcb147:D33) y lo que regresó ligado a su salida exacta (hz:fadcb147:D37).
 const leido = (
   costImpact: number,
-  piezas: Array<{ quantity: Prisma.Decimal; unitCost: Prisma.Decimal | null }> = [],
+  piezas: PiezaVendida[] = [],
   regreso: {
     insumos?: number | null
     piezas?: number | null
@@ -203,16 +204,16 @@ describe('computePeriodCogsCents (lo que se LEE: sin los pedidos cancelados)', (
     expect(await computePeriodCogsCents('v1', new Date(), new Date())).toBe(12550) // 125.50 en centavos
   })
 
-  it('productos QUANTITY: |quantity| × unitCost', async () => {
+  it('productos QUANTITY: suma lo que cuesta cada salida (|quantity| × unitCost, redondeado en la consulta)', async () => {
     leido(0, [
-      { quantity: D(-3), unitCost: D(10) }, // 3 × 10 = 30
-      { quantity: D(-2), unitCost: D(5.5) }, // 2 × 5.5 = 11
+      { costo: D(30) }, // 3 × 10 = 30
+      { costo: D(11) }, // 2 × 5.5 = 11
     ])
     expect(await computePeriodCogsCents('v1', new Date(), new Date())).toBe(4100) // 41.00
   })
 
   it('suma recetas + QUANTITY', async () => {
-    leido(-100, [{ quantity: D(-4), unitCost: D(25) }]) // 100 + 100
+    leido(-100, [{ costo: D(100) }]) // 100 + 100
     expect(await computePeriodCogsCents('v1', new Date(), new Date())).toBe(20000) // 200.00
   })
 
@@ -221,14 +222,14 @@ describe('computePeriodCogsCents (lo que se LEE: sin los pedidos cancelados)', (
   })
 
   it('una pieza sin costo guardado cuenta en 0', async () => {
-    leido(0, [{ quantity: D(-2), unitCost: null }])
+    leido(0, [{ costo: null }])
     expect(await computePeriodCogsCents('v1', new Date(), new Date())).toBe(0)
   })
 
   // hz:a66e7173:D3 — qué salidas son de un pedido cancelado lo decide la consulta, probada contra Postgres en
   // tests/integration/inventory/costoDeVentaCancelada.integration.test.ts. Aquí se fija la forma: no hay «bruto − cancelado».
   it('🔴 no resta entre dos lecturas: sólo usa las consultas que ya vienen sin lo cancelado', async () => {
-    leido(-300, [{ quantity: D(-4), unitCost: D(25) }])
+    leido(-300, [{ costo: D(100) }])
     expect(await computePeriodCogsCents('v1', new Date(), new Date())).toBe(40000)
     expect(p.$queryRaw).toHaveBeenCalledTimes(8)
     // Codex código r1 #2 de hz:7dc9092c:D5: todas en UNA foto de la base (también los regresos de D30).
@@ -251,7 +252,7 @@ describe('computePeriodCogsCents (lo que se LEE: sin los pedidos cancelados)', (
   // hz:fadcb147:D30 — qué regresó y a qué costo salió lo decide la consulta, probada contra Postgres en
   // tests/integration/inventory/costoDeLoDevuelto.integration.test.ts. Aquí se fija la cuenta.
   it('🔴 venta de 2 piezas a $40 y 1 regresa con «Reabastecer»: el costo queda en $40', async () => {
-    leido(0, [{ quantity: D(-2), unitCost: D(40) }], { piezas: 40 })
+    leido(0, [{ costo: D(80) }], { piezas: 40 })
     expect(await computePeriodCogsCents('v1', new Date(), new Date())).toBe(4000)
   })
 
@@ -276,12 +277,12 @@ describe('computePeriodCogsCents (lo que se LEE: sin los pedidos cancelados)', (
   })
 
   it('🔴 D37 · lo regresado ligado a su salida se resta junto con lo de antes, insumos y piezas', async () => {
-    leido(-100, [{ quantity: D(-2), unitCost: D(40) }], { insumos: 10, ligadoInsumos: 20, ligadoPiezas: 40 })
+    leido(-100, [{ costo: D(80) }], { insumos: 10, ligadoInsumos: 20, ligadoPiezas: 40 })
     expect(await computePeriodCogsCents('v1', new Date(), new Date())).toBe(11000)
   })
 
   it('sin regresos (suma vacía) da lo de siempre', async () => {
-    leido(-100, [{ quantity: D(-1), unitCost: D(20) }], {
+    leido(-100, [{ costo: D(20) }], {
       insumos: null,
       piezas: null,
       guardadoInsumos: null,
@@ -294,7 +295,7 @@ describe('computePeriodCogsCents (lo que se LEE: sin los pedidos cancelados)', (
 
   // hz:fadcb147:D33 — el costo lo guarda quien escribe el regreso; aquí sólo se suma, junto con los de antes de D33.
   it('🔴 D33 · lo que regresó con su costo guardado se resta junto con lo de antes, redondeado una vez por tipo', async () => {
-    leido(-100, [{ quantity: D(-2), unitCost: D(40) }], { insumos: 10.0025, guardadoInsumos: 20.0025, piezas: 15, guardadoPiezas: 25 })
+    leido(-100, [{ costo: D(80) }], { insumos: 10.0025, guardadoInsumos: 20.0025, piezas: 15, guardadoPiezas: 25 })
     // 100 + 80 − round(30.005) − 40 = 100 + 80 − 30.01 − 40
     expect(await computePeriodCogsCents('v1', new Date(), new Date())).toBe(10999)
   })
@@ -339,7 +340,7 @@ describe('generateCogsPolicyForVenue', () => {
 
   it('🔴 la póliza sale de lo que LEE el panel (sin pedidos cancelados), ya no de todo lo que salió', async () => {
     p.rawMaterialMovement.aggregate.mockResolvedValue({ _sum: { costImpact: D(-999) } })
-    costo(300, [{ quantity: D(-4), unitCost: D(25) }])
+    costo(300, [{ costo: D(100) }])
     expect(await gen()).toEqual({ posted: true, cogsCents: 40000 })
     expect(p.rawMaterialMovement.aggregate).not.toHaveBeenCalled()
     expect(p.inventoryMovement.findMany).not.toHaveBeenCalled()

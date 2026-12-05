@@ -7,7 +7,7 @@
 // consumido a la cuenta de costo de ventas:  DEBE Costo de ventas (501.01) · HABER Inventario (115.01).
 // El costo sale de los movimientos de inventario que YA registran el costo real (FIFO):
 //   · Recetas       → `RawMaterialMovement type=USAGE`  (costImpact NEGATIVO al deducir → se niega).
-//   · Productos QTY → `InventoryMovement  type=SALE`     (|quantity| × unitCost).
+//   · Productos QTY → `InventoryMovement  type=SALE`     (|quantity| × unitCost; `costoDeSalidaDePieza`).
 // Se excluyen SPOILAGE / ADJUSTMENT / mermas (no son costo de VENTA).
 // Un pedido que se CANCELA (`reverseSalePosting` devolvió su stock) no cuenta en el costo (estado de resultados, ISR y póliza),
 // igual que no cuenta como ingreso. Lo que REGRESA al almacén por un reembolso con «Reabastecer» se resta en el periodo en que
@@ -26,6 +26,7 @@ import { resolveScopeOrNull } from './chartOfAccounts.service'
 import { parseDbDateRange } from '../../utils/datetime'
 import { utcTs } from '../../utils/sqlDates'
 import {
+  costoDeSalidaDePieza,
   regresosGuardadosDeInsumos,
   regresosGuardadosDePiezas,
   regresosViejosDeInsumos,
@@ -44,13 +45,14 @@ export interface CogsResult {
   reason?: string
 }
 
-type PiezaVendida = { quantity: Prisma.Decimal; unitCost: Prisma.Decimal | null }
+/** Lo que cuesta cada salida de pieza, ya en centavos (`costoDeSalidaDePieza`). */
+type PiezaVendida = { costo: Prisma.Decimal | null }
 
 type Suma = Array<{ total: Prisma.Decimal | null }>
 
 /**
  * La cuenta de siempre, para las dos lecturas: insumos (costImpact negativo → costo, redondeado una vez) + piezas (|qty| × costo,
- * redondeado por movimiento). En Decimal, a medio centavo hacia arriba: en Number, 0.5 × 2.01 × 100 = 100.4999… daba 100 (Codex D1 r1 #4).
+ * redondeado por movimiento: `costoDeSalidaDePieza`). En Decimal, a medio centavo hacia arriba: en Number, 0.5 × 2.01 × 100 = 100.4999… daba 100 (Codex D1 r1 #4).
  * Las salidas no bajan de 0 por sí solas (como siempre); lo que regresó por un reembolso se resta aparte, redondeado una vez por
  * tipo, y puede dejar el periodo en negativo: es inventario que volvió (hz:fadcb147:D30).
  */
@@ -63,7 +65,7 @@ function enCentavos(
   const centavos = (d: Prisma.Decimal) => d.mul(100).toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP).toNumber()
   // costImpact de USAGE es negativo (salida) → lo negamos para obtener el costo positivo.
   const recipeCents = centavos(new Prisma.Decimal(costImpact ?? 0).neg())
-  const quantityCents = piezas.reduce((s, m) => s + centavos(new Prisma.Decimal(m.quantity).abs().mul(m.unitCost ?? 0)), 0)
+  const quantityCents = piezas.reduce((s, m) => s + centavos(new Prisma.Decimal(m.costo ?? 0)), 0)
   const regresoCents = centavos(new Prisma.Decimal(regresoDeInsumos ?? 0)) + centavos(new Prisma.Decimal(regresoDePiezas ?? 0))
   return Math.max(0, recipeCents + quantityCents) - regresoCents
 }
@@ -145,7 +147,7 @@ export async function computePeriodCogsCents(venueId: string, from: Date, to: Da
          AND NOT (rmm.quantity < 0 AND ${salidaCancelada('rmm')})
     `,
       prisma.$queryRaw<PiezaVendida[]>`
-      SELECT im.quantity, im."unitCost"
+      SELECT ${costoDeSalidaDePieza('im')} AS costo
         FROM "InventoryMovement" im
         JOIN "Inventory" i ON i.id = im."inventoryId"
        WHERE i."venueId" = ${venueId}

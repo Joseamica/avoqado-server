@@ -30,6 +30,24 @@ export const salidaCancelada = (m: string) => Prisma.sql`EXISTS (
                    ON vc."venueId" = vs."venueId" AND vc."sourceKind" = vs."sourceKind" AND vc."sourceId" = vs."sourceId" AND vc."effectKind" = 'CANCELLATION' AND vc.status = 'APPLIED'
                 WHERE vl.id = ${Prisma.raw(m)}."postingLineId" AND ${Prisma.raw(m)}."createdAt" <= vc."createdAt")`
 
+/**
+ * Lo que cuesta la salida de pieza `m`, a centavos: |cantidad| × su costo, redondeado por movimiento (como siempre). Las que un vale
+ * por área descontó por renglón (`orderItemId`, hz:fadcb147:D37) eran UNA salida por pieza y venta (D33): cada una cuenta lo que le
+ * toca del redondeo de lo acumulado de su venta, así suman lo mismo que esa salida única (dos de 0.5 kg a $2.01 son $1.01 + $1.00, no
+ * $1.01 + $1.01; Codex D37 código r3 #1). La leen el costo de ventas y el valor del regreso: una sola definición.
+ * Es una ventana sobre las filas del SELECT: las salidas de esa venta tienen que estar todas en él (lo están: se escriben juntas).
+ * ponytail: si las de una venta caen en dos periodos (misma transacción, milisegundos aparte), cada periodo redondea su parte y el
+ * total puede diferir de D33 en un centavo.
+ */
+export const costoDeSalidaDePieza = (m: string) => {
+  const s = Prisma.raw(m)
+  const acumulado = Prisma.sql`SUM(-${s}.quantity) OVER (
+         PARTITION BY ${s}."inventoryId", ${s}.reference, ${s}."unitCost", (${s}."orderItemId" IS NOT NULL AND ${s}.quantity < 0)
+         ORDER BY ${s}.id)`
+  return Prisma.sql`CASE WHEN ${s}."orderItemId" IS NULL OR ${s}.quantity >= 0 THEN ROUND(ABS(${s}.quantity) * COALESCE(${s}."unitCost", 0), 2)
+       ELSE ROUND(${acumulado} * COALESCE(${s}."unitCost", 0), 2) - ROUND((${acumulado} + ${s}.quantity) * COALESCE(${s}."unitCost", 0), 2) END`
+}
+
 const d = (v: Prisma.Decimal | string | number | null | undefined) => new Decimal(v ?? 0)
 const cuatro = (v: Decimal) => v.toDecimalPlaces(4, Decimal.ROUND_HALF_UP)
 
@@ -364,7 +382,7 @@ export async function asignarRegreso(
   const salidas = esPieza
     ? await tx.$queryRaw<Salida[]>`
       WITH sal AS (
-        SELECT s.id, s."createdAt", -s.quantity AS cantidad, ROUND(-s.quantity * COALESCE(s."unitCost", 0), 2) AS costo,
+        SELECT s.id, s."createdAt", -s.quantity AS cantidad, ${costoDeSalidaDePieza('s')} AS costo,
                CASE WHEN sl."effectKey" = ${orderItemId} THEN 0 ELSE 2 END AS grupo
           FROM "InventoryPosting" sp
           JOIN "InventoryPostingLine" sl ON sl."postingId" = sp.id
@@ -373,7 +391,7 @@ export async function asignarRegreso(
            AND s."inventoryId" = ${articuloId} AND s.type = 'SALE' AND s.quantity < 0
            AND NOT ${salidaCancelada('s')}
         UNION ALL
-        SELECT s.id, s."createdAt", -s.quantity, ROUND(-s.quantity * COALESCE(s."unitCost", 0), 2), ${grupoPorReferencia}
+        SELECT s.id, s."createdAt", -s.quantity, ${costoDeSalidaDePieza('s')}, ${grupoPorReferencia}
           FROM "InventoryMovement" s
           LEFT JOIN "AreaTicketInventoryReservation" res ON res.id = s.reference AND res."venueId" = ${venueId}
          WHERE ${porOrden}::boolean AND s."inventoryId" = ${articuloId} AND s.type = 'SALE' AND s.quantity < 0 AND s."postingLineId" IS NULL
@@ -507,7 +525,7 @@ export async function valorDelRegreso(
     ? await tx.$queryRaw<Fila[]>`
       WITH liga AS (${liga}),
       sal AS (
-        SELECT -s.quantity AS cantidad, ROUND(-s.quantity * COALESCE(s."unitCost", 0), 2) AS costo
+        SELECT -s.quantity AS cantidad, ${costoDeSalidaDePieza('s')} AS costo
           FROM "InventoryPosting" sp
           JOIN "InventoryPostingLine" sl ON sl."postingId" = sp.id
           JOIN "InventoryMovement" s ON s."postingLineId" = sl.id
@@ -518,7 +536,7 @@ export async function valorDelRegreso(
            AND s.type = 'SALE' AND s.quantity < 0
            AND NOT ${salidaCancelada('s')}
         UNION ALL
-        SELECT -s.quantity, ROUND(-s.quantity * COALESCE(s."unitCost", 0), 2)
+        SELECT -s.quantity, ${costoDeSalidaDePieza('s')}
           FROM "InventoryMovement" s
           CROSS JOIN liga
          WHERE liga."porOrden"

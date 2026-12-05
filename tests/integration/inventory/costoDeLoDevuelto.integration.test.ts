@@ -32,6 +32,7 @@ import { applyCustomerReturnPosting, createCustomerReturnPostingInTx, NO_REPONER
 import { restockItem } from '@/services/dashboard/inventoryRestock.service'
 import { anotarRegresoEnTx } from '@/services/inventory/reponerLoQueFalta'
 import { reverseSalePosting } from '@/services/inventory/reverseSalePosting.service'
+import { adjustStock as ajustarInsumoPorLaApi } from '@/controllers/dashboard/inventory/rawMaterial.controller'
 
 jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: () => null } }))
 jest.setTimeout(60000)
@@ -1440,5 +1441,83 @@ describe('costo de lo que regresa al almacén por un reembolso (hz:fadcb147:D30)
       [true, '1', '20'],
       [false, '1', '0'],
     ])
+  })
+
+  // Codex D37 código r3 #1: un vale por área descontó sin reserva dos porciones de 0.5 kg a $2.01, una por renglón (D37). D33 guardaba
+  // UNA salida de 1 kg ($2.01); redondeadas por separado eran $1.01 + $1.01 = $2.02. Cada una cuenta lo que le toca del redondeo de lo
+  // acumulado ($1.01 y $1.00): la venta cuesta $2.01, como con D33, y devolver las dos deja $0.
+  it('🔴 D37 · r3 #1: dos salidas de 0.5 kg a $2.01 por renglón cuestan $2.01 (no $2.02) y devolverlas deja $0', async () => {
+    const base = await costo()
+    const orderId = await pedido()
+    await valeDe(orderId)
+    const segundo = await prisma.orderItem.create({
+      data: { id: renglonDe(orderId, '-b'), orderId, productId: piezaId, quantity: 1, unitPrice: N(120), taxAmount: N(0), total: N(120) },
+    })
+    for (const [orderItemId, hace] of [
+      [renglonDe(orderId), 2000],
+      [segundo.id, 1000],
+    ] as const) {
+      await prisma.inventoryMovement.create({
+        data: {
+          inventoryId,
+          type: MovementType.SALE,
+          quantity: N(-0.5),
+          unitCost: N(2.01),
+          previousStock: N(100),
+          newStock: N(99.5),
+          reference: orderId,
+          orderItemId,
+          createdAt: new Date(Date.now() - hace),
+        },
+      })
+    }
+    expect((await costo()) - base).toBe(201)
+    await regresanPiezas(orderId, 0.5)
+    expect((await costo()) - base).toBe(100)
+    await regresanPiezas(orderId, 0.5, true, '-b')
+    expect((await costo()) - base).toBe(0)
+  })
+
+  // Codex D37 código r3 #2: tres porciones salieron a $20, $80 y $80. La primera regresa con «Reabastecer» (D37 la liga: $20). La
+  // segunda se reembolsa sólo por importe y el GERENTE registra su entrada por la API de inventario con el folio de ESE reembolso: la
+  // lectura de D30 la tomaba como regreso ($60) y la tercera, al ver un regreso sin liga, seguía la regla de D33 ($60): $40 de costo
+  // contra los $20 de D33. Un ajuste a mano ya no puede llevar el folio de un reembolso; con otra referencia entra como siempre y no
+  // cuenta como regreso.
+  it('🔴 D37 · r3 #2: un ajuste a mano por la API con el folio de un reembolso se rechaza y no pasa como regreso', async () => {
+    const base = await costo()
+    const orderId = await vendido({
+      renglones: [
+        { clave: '-a', insumoKg: 1, costoKg: 20 },
+        { clave: '-b', insumoKg: 1, costoKg: 80 },
+        { clave: '-c', insumoKg: 1, costoKg: 80 },
+      ],
+    })
+    expect((await costo()) - base).toBe(18000)
+    await regresaPlatillo(orderId, 1, { clave: '-a' })
+    expect((await costo()) - base).toBe(16000)
+
+    const porImporte = await reembolso(orderId)
+    const porLaApi = async (reference: string) => {
+      const req = { params: { venueId, rawMaterialId }, body: { quantity: 1, type: RawMaterialMovementType.ADJUSTMENT, reference } }
+      const res = { json: jest.fn() }
+      const next = jest.fn()
+      await ajustarInsumoPorLaApi(req as any, res as any, next)
+      return { error: next.mock.calls[0]?.[0], respondio: res.json.mock.calls.length > 0 }
+    }
+    const conFolio = await porLaApi(porImporte.id)
+    expect(conFolio.respondio).toBe(false)
+    expect(conFolio.error?.statusCode).toBe(400)
+    expect(conFolio.error?.message).toMatch(/folio de un reembolso/)
+    expect(await prisma.rawMaterialMovement.count({ where: { rawMaterialId, reference: porImporte.id } })).toBe(0)
+    expect((await costo()) - base).toBe(16000)
+
+    // La entrada física se registra con otra referencia: entra al inventario y no le baja el costo a la venta.
+    const sinFolio = await porLaApi('Entrada de lo devuelto')
+    expect(sinFolio).toEqual({ error: undefined, respondio: true })
+    expect((await costo()) - base).toBe(16000)
+
+    // La tercera regresa ligada a su salida ($80): queda el costo de la segunda, que se reembolsó sin regresar al inventario.
+    await regresaPlatillo(orderId, 1, { clave: '-c' })
+    expect((await costo()) - base).toBe(8000)
   })
 })
