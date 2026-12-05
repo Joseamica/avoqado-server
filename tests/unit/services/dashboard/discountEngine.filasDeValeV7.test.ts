@@ -104,6 +104,18 @@ describe('Filas de vales V7 (marcadas): fuera de los topes por cliente y de «ya
       expect(sqlDe(prismaMock.$queryRaw.mock.calls[0])).toMatch(EXCLUYE_LA_MARCA)
     })
 
+    it('🔴 hz:b0c28cec:D17 r5 #3: el tope por clienta cuenta CUENTAS vivas, no filas (motor de la TPV y «Mi cuenta»)', async () => {
+      prismaMock.discount.findMany.mockResolvedValue([descuento({ maxUsesPerCustomer: 2 })])
+      prismaMock.$queryRaw.mockResolvedValueOnce([{ n: 1 }])
+      await getEligibleDiscounts('venue-123', 'customer-123')
+      const motor = sqlDe(prismaMock.$queryRaw.mock.calls[0])
+      const portal = sqlDeDescuentos('venue-123', 'customer-123', new Date(), null, 20).strings.join('?')
+      for (const sql of [motor, portal]) {
+        expect(sql).toMatch(/count\(DISTINCT o\.id\)/)
+        expect(sql).toMatch(/NOT IN \('CANCELLED', 'DELETED'\)/)
+      }
+    })
+
     it('🔴 el portal de la clienta («Mis descuentos») cuenta sus usos sin las filas marcadas', () => {
       const sql = sqlDeDescuentos('venue-123', 'customer-123', new Date(), null, 20)
       expect(sql.strings.join('?')).toMatch(EXCLUYE_LA_MARCA)
