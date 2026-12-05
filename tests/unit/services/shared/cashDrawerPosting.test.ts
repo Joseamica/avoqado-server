@@ -225,3 +225,33 @@ describe('efectivoAntesDeAbrir — con la caja abierta', () => {
     expect(pm.$queryRaw).not.toHaveBeenCalled()
   })
 })
+
+// Codex vc-codigo-r2 #5: con la caja CERRADA, `/current` (también el de las apps viejas, que no lee el campo) recorría todos los lotes de
+// 200 cobros de antes de abrir y sus reembolsos, uno tras otro. La hoja sólo necesita el total y la primera hora: UN agregado en la base,
+// con la MISMA selección que la apertura (la apertura sí recorre lotes, porque escribe cada movimiento).
+describe('efectivoAntesDeAbrir — con la caja cerrada, un solo agregado', () => {
+  beforeEach(() => jest.clearAllMocks())
+
+  it('suma ventas − reembolsos y la primera hora con UNA consulta, tenga 3 o 3,000 cobros', async () => {
+    const pm = prismaMock as any
+    const desde = new Date('2026-12-05T15:11:00Z')
+    pm.cashDrawerSession.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce(null)
+    pm.venue.findUnique.mockResolvedValue({ timezone: 'America/Mexico_City' })
+    pm.$queryRaw.mockResolvedValueOnce([{ ventas: '461.00', reembolsos: '100.00', desde }])
+
+    const r = await efectivoAntesDeAbrir(pm, { venueId: 'v1', caja: { tipo: 'PRINCIPAL' }, ahora: new Date('2026-12-05T17:00:00Z') })
+
+    expect(r).toEqual({ cents: 36100, desde })
+    expect(pm.$queryRaw).toHaveBeenCalledTimes(1)
+  })
+
+  it('sin nada cobrado antes de abrir: null', async () => {
+    const pm = prismaMock as any
+    pm.cashDrawerSession.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce(null)
+    pm.venue.findUnique.mockResolvedValue({ timezone: 'America/Mexico_City' })
+    pm.$queryRaw.mockResolvedValueOnce([{ ventas: null, reembolsos: null, desde: null }])
+
+    expect(await efectivoAntesDeAbrir(pm, { venueId: 'v1', caja: { tipo: 'PRINCIPAL' } })).toBeNull()
+    expect(pm.$queryRaw).toHaveBeenCalledTimes(1)
+  })
+})

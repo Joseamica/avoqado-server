@@ -1083,20 +1083,47 @@ async function seleccionAntesDeAbrir(
   v: Ventana,
   despuesDe: { hora: Date; id: string } | null,
 ): Promise<{ ventas: FilaAntesDeAbrir[]; reembolsos: FilaAntesDeAbrir[]; siguiente: { hora: Date; id: string } | null }> {
-  const hastaElCierre = (alias: 'p' | 'r') =>
-    v.closedAt ? Prisma.sql`AND ${Prisma.raw(alias)}."createdAt" <= ${utcTs(v.closedAt)}` : Prisma.empty
   const ventas = await db.$queryRaw<FilaAntesDeAbrir[]>`
     SELECT p.id, p."orderId", p.amount, p."tipAmount", p."cashRoundingAmount", p."horaDelCobro", p."processedById",
            p.method, p."fundsFlow", p."tenderTypeId", p."tenderCountsAsCash"
     FROM "Payment" p
-    WHERE p."venueId" = ${v.venueId}
+    WHERE ${sqlVentasAntesDeAbrir(v)}
+      ${despuesDe ? Prisma.sql`AND (p."horaDelCobro", p.id) > (${utcTs(despuesDe.hora)}, ${despuesDe.id})` : Prisma.empty}
+    ORDER BY p."horaDelCobro" ASC, p.id ASC
+    LIMIT ${LOTE_ANTES_DE_ABRIR}
+  `
+  // El cursor sale de la última fila LEÍDA (no de las filtradas): un lote lleno de no-efectivo no puede volver a leerse para siempre.
+  const ultima = ventas.length === LOTE_ANTES_DE_ABRIR ? ventas[ventas.length - 1] : null
+  const siguiente = ultima ? { hora: ultima.horaDelCobro, id: ultima.id } : null
+  const efectivo = ventas.filter(f => paymentCountsAsDrawerCash(f))
+  if (efectivo.length === 0) return { ventas: [], reembolsos: [], siguiente }
+  const reembolsos = await db.$queryRaw<FilaAntesDeAbrir[]>`
+    SELECT r.id, r."orderId", r.amount, r."tipAmount", NULL::decimal AS "cashRoundingAmount", r."horaDelCobro", r."processedById",
+           r.method, r."fundsFlow", r."tenderTypeId", r."tenderCountsAsCash", r."processorData" ->> 'originalPaymentId' AS "ventaId"
+    FROM "Payment" r
+    WHERE ${sqlReembolsosAntesDeAbrir(v, Prisma.sql`(${Prisma.join(efectivo.map(f => f.id))})`)}
+    ORDER BY r."horaDelCobro" ASC, r.id ASC
+    LIMIT ${efectivo.length * 20}
+  `
+  return { ventas: efectivo, reembolsos: reembolsos.filter(f => paymentCountsAsDrawerCash(f)), siguiente }
+}
+
+const hastaElCierre = (v: Ventana, alias: 'p' | 'r') =>
+  v.closedAt ? Prisma.sql`AND ${Prisma.raw(alias)}."createdAt" <= ${utcTs(v.closedAt)}` : Prisma.empty
+
+/**
+ * EL filtro de las ventas de la regla 2 (alias `p`), uno solo para la apertura (lotes que escribe) y la hoja (un agregado, Codex
+ * vc-codigo-r2 #5): las dos dicen lo mismo por construcción (D-M8).
+ */
+function sqlVentasAntesDeAbrir(v: Ventana): Prisma.Sql {
+  return Prisma.sql`p."venueId" = ${v.venueId}
       AND p.status = 'COMPLETED'
       AND p.type NOT IN ('REFUND', 'TEST')
       AND p."sinCaja" = false
       AND p."cashRegisterId" IS NOT DISTINCT FROM ${v.cashRegisterId}
       AND p."originSystem" = 'AVOQADO'
       AND p."createdAt" >= ${utcTs(v.desde)}
-      ${hastaElCierre('p')}
+      ${hastaElCierre(v, 'p')}
       AND p."horaDelCobro" >= ${utcTs(v.desde)}
       AND p."horaDelCobro" < ${utcTs(v.openedAt)}
       AND ${SQL_ES_EFECTIVO('p')}
@@ -1117,37 +1144,24 @@ async function seleccionAntesDeAbrir(
             OR EXISTS (SELECT 1 FROM "CashDrawerSession" s WHERE s.id = x."cashDrawerSessionId" AND s."venueId" = p."venueId"))
       )
       -- Venta y devoluciones juntas: un reembolso en efectivo sin hora o de un aparato «Ninguna» deja la venta entera en «Sin caja».
-      AND NOT ${SQL_REEMBOLSO_QUE_APARTA}
-      ${despuesDe ? Prisma.sql`AND (p."horaDelCobro", p.id) > (${utcTs(despuesDe.hora)}, ${despuesDe.id})` : Prisma.empty}
-    ORDER BY p."horaDelCobro" ASC, p.id ASC
-    LIMIT ${LOTE_ANTES_DE_ABRIR}
-  `
-  // El cursor sale de la última fila LEÍDA (no de las filtradas): un lote lleno de no-efectivo no puede volver a leerse para siempre.
-  const ultima = ventas.length === LOTE_ANTES_DE_ABRIR ? ventas[ventas.length - 1] : null
-  const siguiente = ultima ? { hora: ultima.horaDelCobro, id: ultima.id } : null
-  const efectivo = ventas.filter(f => paymentCountsAsDrawerCash(f))
-  if (efectivo.length === 0) return { ventas: [], reembolsos: [], siguiente }
-  const reembolsos = await db.$queryRaw<FilaAntesDeAbrir[]>`
-    SELECT r.id, r."orderId", r.amount, r."tipAmount", NULL::decimal AS "cashRoundingAmount", r."horaDelCobro", r."processedById",
-           r.method, r."fundsFlow", r."tenderTypeId", r."tenderCountsAsCash", r."processorData" ->> 'originalPaymentId' AS "ventaId"
-    FROM "Payment" r
-    WHERE r."venueId" = ${v.venueId}
+      AND NOT ${SQL_REEMBOLSO_QUE_APARTA}`
+}
+
+/** EL filtro de sus reembolsos (alias `r`), de las ventas `ventas` (una lista o una subconsulta de ids). */
+function sqlReembolsosAntesDeAbrir(v: Ventana, ventas: Prisma.Sql): Prisma.Sql {
+  return Prisma.sql`r."venueId" = ${v.venueId}
       AND r.type = 'REFUND'
       AND r.status = 'COMPLETED'
       AND r."sinCaja" = false
       AND r."createdAt" >= ${utcTs(v.desde)}
-      ${hastaElCierre('r')}
-      AND r."processorData" ->> 'originalPaymentId' IN (${Prisma.join(efectivo.map(f => f.id))})
+      ${hastaElCierre(v, 'r')}
+      AND r."processorData" ->> 'originalPaymentId' IN ${ventas}
       AND r."processorData" -> 'exchange' IS NULL
       AND r."horaDelCobro" < ${utcTs(v.openedAt)}
       AND ${SQL_ES_EFECTIVO('r')}
       AND NOT EXISTS (
         SELECT 1 FROM "CashDrawerEvent" e WHERE e."venueId" = r."venueId" AND e."localId" = ${SERVER_REFUND_LOCAL_ID_PREFIX} || r.id
-      )
-    ORDER BY r."horaDelCobro" ASC, r.id ASC
-    LIMIT ${efectivo.length * 20}
-  `
-  return { ventas: efectivo, reembolsos: reembolsos.filter(f => paymentCountsAsDrawerCash(f)), siguiente }
+      )`
 }
 
 const totalDeLaVenta = (f: FilaAntesDeAbrir) => {
@@ -1264,22 +1278,28 @@ export async function efectivoAntesDeAbrir(
   }
   const v = await ventanaAntesDeAbrir(db, s)
   if (!v) return null
-  let cents = 0
-  let desde: Date | null = null
-  let despuesDe: { hora: Date; id: string } | null = null
-  for (;;) {
-    const lote = await seleccionAntesDeAbrir(db, v, despuesDe)
-    for (const f of lote.ventas) {
-      const { total } = totalDeLaVenta(f)
-      if (total.lessThanOrEqualTo(0)) continue
-      cents += total.times(100).round().toNumber()
-      if (!desde || f.horaDelCobro < desde) desde = f.horaDelCobro
-    }
-    for (const f of lote.reembolsos) cents -= totalDelReembolso(f).times(100).round().toNumber()
-    if (!lote.siguiente) break
-    despuesDe = lote.siguiente
-  }
-  return desde ? { cents, desde } : null
+  // Codex vc-codigo-r2 #5: UN agregado en la base con la MISMA selección que la apertura (`sqlVentasAntesDeAbrir` /
+  // `sqlReembolsosAntesDeAbrir`), en vez de recorrer los lotes de 200 uno tras otro: `/current` lo pide con la caja cerrada, también el
+  // de las apps viejas que no leen el campo. El total de cada venta es el de `totalDeLaVenta` (venta + propina + redondeo, en 0 si el
+  // recorte lo deja negativo; sólo cuentan las de total > 0 y la primera hora sale de ellas); los reembolsos son los de TODAS esas
+  // ventas en efectivo, como en los lotes. Sin el tope de 20 reembolsos por venta de los lotes (nunca se acerca).
+  const [fila] = await db.$queryRaw<
+    Array<{ ventas: Prisma.Decimal | string | null; reembolsos: Prisma.Decimal | string | null; desde: Date | null }>
+  >`
+    WITH ventas AS (
+      SELECT p.id, p."horaDelCobro",
+             GREATEST(p.amount + COALESCE(p."tipAmount", 0) + COALESCE(p."cashRoundingAmount", 0), 0) AS total
+      FROM "Payment" p
+      WHERE ${sqlVentasAntesDeAbrir(v)}
+    )
+    SELECT (SELECT SUM(total) FROM ventas WHERE total > 0) AS ventas,
+           (SELECT MIN("horaDelCobro") FROM ventas WHERE total > 0) AS desde,
+           (SELECT SUM(ABS(r.amount + COALESCE(r."tipAmount", 0))) FROM "Payment" r
+             WHERE ${sqlReembolsosAntesDeAbrir(v, Prisma.sql`(SELECT id FROM ventas)`)}) AS reembolsos
+  `
+  if (!fila?.desde) return null
+  const aCentavos = (x: Prisma.Decimal | string | null) => new Decimal(String(x ?? 0)).times(100).round().toNumber()
+  return { cents: aCentavos(fila.ventas) - aCentavos(fila.reembolsos), desde: new Date(fila.desde) }
 }
 
 /**
