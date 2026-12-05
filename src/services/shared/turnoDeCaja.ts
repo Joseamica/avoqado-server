@@ -12,6 +12,7 @@ import { lockShiftLifecycleForVenue } from './shiftLifecycleLock'
 import { type Caja, cajaDeLaPeticion, cajaKey, sesionAbiertaWhere } from './cajaDelAparato'
 import { adoptarAntesDeFirmar, adoptarLoDeAntesDeAbrir } from './cashDrawerPosting'
 import { olvidarCajasAbiertas } from './cajasAbiertasEnMemoria'
+import { aparatoDeLaPeticion } from '../../utils/aparatoDelPos'
 
 /** La caja de siempre (`cashRegisterId = null`). */
 const CAJA_PRINCIPAL: Caja = { tipo: 'PRINCIPAL' }
@@ -573,6 +574,43 @@ async function nombreDeQuienCierra(staffId: string | null, dado?: string | null)
  * el mismo instante, la apertura queda a su nombre igual, porque sí la abrió. Es la misma ventana que el cierre (D2) y que cada
  * `checkPermission`; un candado de fila aquí podía trabarse con la edición del dueño desde el SUPERADMIN (Codex r2).
  */
+/**
+ * Varias cajas (hz:de3ca3e4:D1, I1 de la revisión de la Task 10): la ficha «Ninguna» se decide al dar de alta el aparato, cuando la
+ * sucursal quizá aún no abre caja. Si después ESE POS abre la principal, usa caja: su ficha pasa a la principal, en la misma
+ * transacción de la apertura (si la apertura falla, no cambia nada). Sólo una app vieja llega aquí con ficha «Ninguna» (la nueva no
+ * tiene «Abrir caja»), así que no hace falta marcar «elegido a mano». El CAS lo vuelve idempotente: un reintento o una apertura
+ * ligada ya no encuentra la ficha en «Ninguna» y no escribe otro renglón. La caché de cajas abiertas se olvida tras el commit.
+ */
+async function fichaALaPrincipalAlAbrir(tx: Prisma.TransactionClient, venueId: string, staffId: string): Promise<void> {
+  const deviceUid = aparatoDeLaPeticion()
+  if (!deviceUid) return
+  const ficha = await tx.terminal.findFirst({
+    where: { venueId, deviceUid, sinCaja: true, cashRegisterId: null },
+    select: { id: true, name: true },
+  })
+  if (!ficha) return
+  const { count } = await tx.terminal.updateMany({
+    where: { id: ficha.id, venueId, sinCaja: true, cashRegisterId: null },
+    data: { cashRegisterId: null, sinCaja: false },
+  })
+  if (count !== 1) return
+  await tx.activityLog.create({
+    data: {
+      staffId,
+      venueId,
+      action: 'TERMINAL_CASH_REGISTER_CHANGED',
+      entity: 'Terminal',
+      entityId: ficha.id,
+      data: {
+        motivo: 'ABRIO_LA_CAJA_PRINCIPAL',
+        aparato: ficha.name,
+        antes: { cashRegisterId: null, sinCaja: true },
+        despues: { cashRegisterId: null, sinCaja: false },
+      },
+    },
+  })
+}
+
 async function miembroActivo(
   tx: Prisma.TransactionClient,
   venueId: string,
@@ -670,6 +708,8 @@ export async function abrirTurnoDeCaja(parametros: AbrirTurnoDeCajaParams): Prom
     // Orden global: advisory del venue → fila Shift → gaveta. Quien cierra o recupera un Shift
     // usa la misma autoridad; nadie puede observar ausencia y crear mientras otro queda CLOSING.
     await lockShiftLifecycleForVenue(tx, venueId)
+    // La TPV siempre va en la principal: sólo el POS (por su `deviceUid`) puede tener ficha «Ninguna».
+    if (caja.tipo === 'PRINCIPAL' && !tpvOperation) await fichaALaPrincipalAlAbrir(tx, venueId, staffId)
 
     if (tpvOperation) {
       const previous = await tx.tpvShiftOperation.findFirst({ where: { id: tpvOperation.operationId, venueId } })

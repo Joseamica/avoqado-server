@@ -25,6 +25,8 @@ import prisma from '@/utils/prismaClient'
 import { cajaPorDefectoDelNegocio } from '@/services/shared/cajaPorDefecto'
 import { createTpv, updateTpv } from '@/services/dashboard/tpv.dashboard.service'
 import { ensureDeviceTerminal } from '@/services/mobile/deviceRegistry.service'
+import { openSession } from '@/services/mobile/cash-drawer.mobile.service'
+import { runWithContext } from '@/observability/executionContext'
 import { enSoloLectura, porSucursal, posSinEfectivo30Dias } from '../../../scripts/varias-cajas-en-seco'
 
 jest.setTimeout(90_000)
@@ -323,5 +325,72 @@ describe('varias cajas · arranque: el script en seco (sólo lectura)', () => {
     const t = await s.aparato('POS_ANDROID')
     await expect(enSoloLectura(db => db.terminal.update({ where: { id: t.id }, data: { sinCaja: true } }))).rejects.toThrow(/read-only/i)
     expect((await prisma.terminal.findUniqueOrThrow({ where: { id: t.id } })).sinCaja).toBe(false)
+  })
+})
+
+describe('varias cajas · arranque: abrir caja con una app vieja pasa la ficha «Ninguna» a la principal (I1)', () => {
+  /** El OPEN móvil de siempre (app vieja: sin `cajaId`), como una petición del POS con su `X-Device-ID`. */
+  const abrirDesde = (venueId: string, staffId: string, deviceUid: string, localId?: string, cajaId?: string) =>
+    runWithContext(
+      {
+        correlationId: randomUUID(),
+        source: 'http',
+        entrypoint: 'POST /api/v1/mobile/venues/:id/cash-drawer/open',
+        aparatoDelPos: deviceUid,
+      },
+      () => openSession({ venueId, staffId, staffName: 'Caja Arranque', startingAmount: 300, localId, cajaId } as any),
+    )
+  const conEquipo = async (s: Awaited<ReturnType<typeof sucursal>>) => {
+    await prisma.venueSettings.create({ data: { venueId: s.venueId, enableShifts: true, requirePinLogin: false } })
+    await prisma.staffVenue.create({ data: { venueId: s.venueId, staffId: s.staffId, role: 'OWNER' } })
+    return s
+  }
+  const fichaDe = (id: string) => prisma.terminal.findUniqueOrThrow({ where: { id }, select: { cashRegisterId: true, sinCaja: true } })
+  const logsDe = (id: string) =>
+    prisma.activityLog.findMany({ where: { entityId: id, action: 'TERMINAL_CASH_REGISTER_CHANGED' }, take: 10 })
+
+  it('un POS en «Ninguna» abre la principal → su ficha queda en la principal, con ActivityLog; el reintento y la ligada no lo repiten', async () => {
+    const s = await conEquipo(await sucursal([]))
+    const uid = `uid-${randomUUID().slice(0, 8)}`
+    const pos = await s.aparato('POS_ANDROID', { sinCaja: true, deviceUid: uid })
+    const llave = randomUUID()
+
+    await abrirDesde(s.venueId, s.staffId, uid, llave)
+    expect(await fichaDe(pos.id)).toEqual({ cashRegisterId: null, sinCaja: false })
+    const [log] = await logsDe(pos.id)
+    expect(log).toMatchObject({ venueId: s.venueId, staffId: s.staffId, entity: 'Terminal' })
+    expect(log.data).toMatchObject({ antes: { cashRegisterId: null, sinCaja: true }, despues: { cashRegisterId: null, sinCaja: false } })
+
+    await abrirDesde(s.venueId, s.staffId, uid, llave) // reintento con la misma llave
+    await abrirDesde(s.venueId, s.staffId, uid, randomUUID()) // apertura ligada a la caja ya abierta
+    expect(await logsDe(pos.id)).toHaveLength(1)
+  })
+
+  it('un aparato ya en la principal, o en «Barra» (abriendo la principal o Barra), no cambia su ficha', async () => {
+    const s = await conEquipo(await sucursal([], { conBarra: true }))
+    const [uP, uB] = [`uid-${randomUUID().slice(0, 8)}`, `uid-${randomUUID().slice(0, 8)}`]
+    const enPrincipal = await s.aparato('POS_ANDROID', { deviceUid: uP })
+    const enBarra = await s.aparato('POS_ANDROID', { cashRegisterId: s.barraId, deviceUid: uB })
+
+    await abrirDesde(s.venueId, s.staffId, uP, randomUUID())
+    await abrirDesde(s.venueId, s.staffId, uB, randomUUID()) // app vieja: abre la principal aunque su ficha diga Barra
+    await abrirDesde(s.venueId, s.staffId, uB, randomUUID(), s.barraId!)
+
+    expect(await fichaDe(enPrincipal.id)).toEqual({ cashRegisterId: null, sinCaja: false })
+    expect(await fichaDe(enBarra.id)).toEqual({ cashRegisterId: s.barraId, sinCaja: false })
+    expect(await logsDe(enPrincipal.id)).toHaveLength(0)
+    expect(await logsDe(enBarra.id)).toHaveLength(0)
+  })
+
+  it('si la apertura falla, la ficha no cambia (misma transacción)', async () => {
+    const s = await conEquipo(await sucursal([]))
+    const uid = `uid-${randomUUID().slice(0, 8)}`
+    const pos = await s.aparato('POS_ANDROID', { sinCaja: true, deviceUid: uid })
+    // Un cierre de turno en curso: la apertura truena DENTRO de su transacción (SHIFT_CLOSE_IN_PROGRESS), después del cambio de ficha.
+    await prisma.shift.create({
+      data: { venueId: s.venueId, staffId: s.staffId, startTime: haceMs(HORA), status: 'CLOSING', startingCash: new Prisma.Decimal(0) },
+    })
+    await expect(abrirDesde(s.venueId, s.staffId, uid, randomUUID())).rejects.toMatchObject({ code: 'SHIFT_CLOSE_IN_PROGRESS' })
+    expect(await fichaDe(pos.id)).toEqual({ cashRegisterId: null, sinCaja: true })
   })
 })

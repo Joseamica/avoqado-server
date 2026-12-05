@@ -556,6 +556,12 @@ export async function migrateExecute(
   return { commandId: moved.migrationCommandId, fromVenueId: pre.fromVenueId, toVenueId, startedAt: new Date() }
 }
 
+/** La caja que le toca a la terminal al regresar a `venueId` (su tipo se lee bajo el candado que ya tomó el gancho). */
+async function cajaAlRegresar(tx: Prisma.TransactionClient, terminalId: string, venueId: string) {
+  const fila = await tx.terminal.findUnique({ where: { id: terminalId }, select: { type: true } })
+  return cajaPorDefectoDelNegocio(tx, venueId, fila?.type ?? 'TPV_ANDROID')
+}
+
 /**
  * Cancel an in-flight terminal migration — undo the move while the device has
  * NOT wiped yet.
@@ -569,12 +575,6 @@ export async function migrateExecute(
  * Reverts the terminal directly via Prisma (NOT updateTerminal) so the "blindar"
  * auto-wipe does NOT re-queue a FACTORY_RESET on the revert.
  */
-/** La caja que le toca a la terminal al regresar a `venueId` (su tipo se lee bajo el candado que ya tomó el gancho). */
-async function cajaAlRegresar(tx: Prisma.TransactionClient, terminalId: string, venueId: string) {
-  const fila = await tx.terminal.findUnique({ where: { id: terminalId }, select: { type: true } })
-  return cajaPorDefectoDelNegocio(tx, venueId, fila?.type ?? 'TPV_ANDROID')
-}
-
 export interface MigrateCancelResult {
   cancelled: boolean
   restoredVenueId: string
