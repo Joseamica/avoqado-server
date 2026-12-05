@@ -1,8 +1,8 @@
 {
   "pagina": "windows/caja/abrir-y-cerrar-caja",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb",
-  "version": "2.25.41-escritorio",
+  "sourceRef": "c7169469e9aac681501990daecf167c4e7578e2b",
+  "version": "2.25.69",
   "pasos": [
     {
       "paso": 1,
@@ -13,25 +13,25 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 699,
+      "linea": 733,
       "cita": "label = \"Caja\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 1005,
+      "linea": 1002,
       "cita": "val isTablet = maxWidth >= 600.dp"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerViewModel.kt",
-      "linea": 31,
+      "linea": 70,
       "cita": "CURRENT(\"Turno en curso\"),"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 855,
+      "linea": 873,
       "cita": "text = \"Abrir caja\","
     },
     {
@@ -49,73 +49,79 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 1059,
+      "linea": 1090,
       "cita": "text = if (isPrintingCorte) \"Imprimiendo…\" else \"Corte parcial\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 807,
+      "linea": 823,
       "cita": "onPrintPartial = { showPartialReport = true },"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 1080,
+      "linea": 1111,
       "cita": "text = \"Cerrar caja\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CloseDrawerSheet.kt",
-      "linea": 134,
+      "linea": 195,
       "cita": "label = { Text(\"Conteo real ($)\") },"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/ConteoSospechoso.kt",
-      "linea": 54,
+      "linea": 57,
       "cita": "\"Cuenta los billetes y monedas que hay dentro del cajón en este momento, incluido el \""
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CierreConFondo.kt",
+      "linea": 58,
+      "cita": "const val ETIQUETA_INTERRUPTOR = \"Dejar fondo para mañana\""
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CloseDrawerSheet.kt",
-      "linea": 173,
+      "linea": 117,
       "cita": "text = \"Cerrar caja\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/ConteoSospechoso.kt",
-      "linea": 48,
+      "linea": 51,
       "cita": "const val TITULO = \"¿Contaste lo que quedó dentro del cajón?\""
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/ConteoSospechoso.kt",
-      "linea": 49,
+      "linea": 52,
       "cita": "const val VOLVER_A_CONTAR = \"Volver a contar\""
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/ConteoSospechoso.kt",
-      "linea": 50,
+      "linea": 53,
       "cita": "const val CERRAR_ASI = \"Cerrar con este conteo\""
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
-      "linea": 164,
+      "linea": 163,
       "cita": "text = if (isPartial) \"Corte parcial\" else \"Corte de caja\","
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
-      "linea": 465,
+      "linea": 507,
       "cita": "text = if (isPrinting) \"Imprimiendo…\" else \"Imprimir corte\","
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 353,
+      "linea": 271,
       "cita": "showDailyReport = true"
     }
   ],
@@ -141,86 +147,81 @@
     {
       "afirmacion": "La apertura se guarda en Room y en la cola del cajón ANTES de tocar la red",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CashDrawerRepository.kt",
-      "linea": 1707
+      "linea": 2042
     },
     {
       "afirmacion": "Texto «Caja abierta sin conexión: se sincronizará al recuperar la red»",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 1574
+      "linea": 1640
     },
     {
       "afirmacion": "El cierre se guarda y se encola antes de la red",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CashDrawerRepository.kt",
-      "linea": 2109
+      "linea": 2648
     },
     {
       "afirmacion": "El corte de un cierre sin confirmar lo dice (sinConfirmar)",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 352
+      "linea": 319
     },
     {
-      "afirmacion": "Texto «Sin conexión: este corte sólo incluye lo registrado en este aparato…»",
+      "afirmacion": "Texto «Sin conexión: este corte sólo cuenta lo cobrado en este aparato…»",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CorteTicketBuilder.kt",
-      "linea": 36
+      "linea": 40
     },
     {
       "afirmacion": "Al volver la red, el sincronizador manda primero la cola del cajón",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/data/PaymentSyncService.kt",
-      "linea": 424
+      "linea": 471
     },
     {
       "afirmacion": "El sincronizador empieza por el cajón (sincronizarCajonPrimero)",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/data/PaymentSyncService.kt",
-      "linea": 643
+      "linea": 701
     }
   ],
   "rutas": [
     {
       "ruta": "WINDOWS: la ventana abre maximizada",
       "archivo": "desktop/pos/src/main/kotlin/com/avoqado/pos/escritorio/Main.kt",
-      "linea": 98
+      "linea": 127
     },
     {
       "ruta": "WINDOWS: el tamaño de la ventana decide el diseño (WindowSizeClass del ancho real)",
       "archivo": "desktop/pos/src/main/kotlin/com/avoqado/pos/escritorio/AppEscritorio.kt",
-      "linea": 49
+      "linea": 80
     },
     {
       "ruta": "Antes: «Caja» sale en Más con canManageCashDrawer",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 695
+      "linea": 729
     },
     {
       "ruta": "Antes: canManageCashDrawer = cajero, gerente, administrador, dueño (y superadmin)",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 329
+      "linea": 381
     }
   ],
   "aparato": {
     "estado": "PROBADO",
     "aparato": "POS de WINDOWS en el Alienware del laboratorio (Windows 11, 1920x1080, mouse y teclado; sin pantalla táctil ni segundo monitor)",
-    "version": "2.25.41-escritorio: paquete de prueba Avoqado.POS.Prueba armado del sourceRef c07a2bbe con :pos:empaquetarWindows (avq-verify en la nube), en %TEMP%\\avq-tactil-soporte-windows con datos propios, contra el SERVIDOR local del 3000 de la Mac por Tailscale; sesión owner@owner.com (Propietario)",
-    "apkSha256": "2d24ce533eaf065e54305d0603837bf854bcc68f421c1459e5ff0d95d88ff4bc",
-    "fecha": "2026-11-18",
+    "version": "2.25.69-escritorio: paquete de prueba armado de c7169469e (rama feat/cierre-con-fondo) con :pos:empaquetarWindows en el Alien, en %USERPROFILE%\\d6fondo-pos con datos propios (los de la vuelta anterior, con preferencias viejas), contra un SERVIDOR local propio en el 3009 (develop 3796687c0) con Toxiproxy delante",
+    "apkSha256": "f30c1c8877a40ed33a187b5de8e09a3bfb0e04cf14264a7996ad498176318041",
+    "fecha": "2026-12-05",
     "fotos": [
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/windows/caja/abrir-y-cerrar-caja/01-sw10-mas-empty.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/windows/caja/abrir-y-cerrar-caja/02-sw11-caja.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/windows/caja/abrir-y-cerrar-caja/03-sw12-abrir-form.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/windows/caja/abrir-y-cerrar-caja/04-sw13-monto-inicial.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/windows/caja/abrir-y-cerrar-caja/05-sw14-caja-abierta.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/windows/caja/abrir-y-cerrar-caja/06-sw94-corte-parcial.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/windows/caja/abrir-y-cerrar-caja/07-sw95-cerrar-caja-form.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/windows/caja/abrir-y-cerrar-caja/08-sw96-conteo-6450.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/windows/caja/abrir-y-cerrar-caja/09-sw97-contaste.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/windows/caja/abrir-y-cerrar-caja/10-sw98-volver-a-contar.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/windows/caja/abrir-y-cerrar-caja/11-sw99-corte-de-caja.png"
+      "docs/audit/2026-12-03-cierre-de-caja/full-testing/windows/w11-v2-abrir-caja-sin-texto-gris.png",
+      "docs/audit/2026-12-03-cierre-de-caja/full-testing/windows/w12-v2-hoja-recuerda-fondo.png",
+      "docs/audit/2026-12-03-cierre-de-caja/full-testing/windows/w13-v2-fondo-800-cuenta.png",
+      "docs/audit/2026-12-03-cierre-de-caja/full-testing/windows/w14-v2-corte-sin-aviso.png",
+      "docs/audit/2026-12-03-cierre-de-caja/full-testing/windows/w15-v2-abrir-tras-cierre-sin-texto.png",
+      "docs/audit/2026-12-03-cierre-de-caja/full-testing/windows/w16-v2-hoja-recuerda-800.png",
+      "docs/audit/2026-12-03-cierre-de-caja/full-testing/windows/w17-v2-corte-justo-el-fondo.png"
     ],
     "filasCreadas": [
-      "CashDrawerSession cmwmkkros00xvwayddw0m81ue (Avoqado Empty): abierta 14:24 con $500, cerrada 14:43 con conteo $650.00 (esperado $659.50, faltante $9.50)",
-      "CashDrawerEvent OPEN cmwmkkros00xwwayd17weltdj y CLOSE cmwml97m8012nwayd5flo70np",
-      "Terminal cmwmkjcl300xpwayd1zapag7r «Avoqado Windows 11» (Avoqado Empty) y cmwmkhwr400xjwaydzdjyzp8c «Avoqado Windows 11 (15)» (Avoqado Full): el registro del aparato al iniciar sesión"
+      "CashDrawerSession cmxar5j2h00f4wajz642gqfxg: abierta con $1,000, venta en efectivo $2,500.50, cerrada desde el POS con conteo $3,500.50 y fondo $800 (nota «Contó $3,500.50 · Fondo para mañana: $800.00 · Para retirar: $2,700.50»)",
+      "CashDrawerSession cmxard4ip00fzwajzsgfi34qc: abierta con $800 y cerrada con conteo $800 y fondo $800 (nota «… · Para retirar: $0.00»)"
     ],
-    "nota": "Se hizo en Avoqado Empty (sucursal del mismo dueño) para no tocar la caja abierta de Avoqado Full que usaba la jornada de la TPV/ANDROID. Ventana maximizada (ancha): Más › Caja abre Turno de caja con «Turno en curso» ya elegido a la izquierda. Abrir caja → Monto inicial ($) 500 → Abrir caja ($500.00, «Abierta 18 nov., 14:24 por Main Owner · Avoqado Windows 11»). Corte parcial muestra Movimientos de efectivo e Imprimir corte. Cerrar caja → Conteo real ($) 64.50 (igual al efectivo cobrado) → Cerrar caja → «¿Contaste lo que quedó dentro del cajón?» con «Cerrar con este conteo» y «Volver a contar» → Volver a contar (limpia el campo) → 650 → Cerrar caja → Corte de caja con Faltante $9.50 e Imprimir corte (no se tocó: sin impresora). La sección «Sin internet» no se recorrió: no se apaga la red del Alienware."
+    "nota": "Avoqado Full, Manager Venue 1 (seed). *Más* → *Caja* → *Abrir caja*: «Monto inicial ($)» vacío y sin texto debajo → $1,000 → *Cobrar* $2,500.50 en efectivo → *Cerrar caja*: *Dejar fondo para mañana* prendido con el fondo de la vez anterior ($1,000); fondo 800 y conteo 3500.50 → «Vas a retirar $2,700.50 y dejar $800.00 en el cajón.» → *Cerrar caja* → corte «Retira $2,700.50 del cajón y guárdalo. Quedan $800.00 de fondo para mañana.», sin el aviso «No se pudo guardar» → *Abrir caja* sin texto debajo → $800 → *Cerrar caja* trae 800.00 → conteo 800 → «No hay nada que retirar. Quedan $800.00 de fondo para mañana.». El sin red y el 409 de WINDOWS se probaron en la vuelta anterior (w07–w10)."
   },
   "codex": {
     "lote": 2,
