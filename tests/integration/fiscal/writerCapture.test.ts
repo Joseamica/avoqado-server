@@ -728,7 +728,7 @@ describe('B3a: promociones con los escritores reales (B2 → B3a)', () => {
 // porque en México el precio ya lo trae. La única venta NET nativa es la importada de SoftRestaurant, y ésa no acepta descuentos.
 describe('B3a ronda final (6): descuento manual del POS móvil → factura', () => {
   it('control — 🔴 venta del POS móvil (Plato $100 + Postre $20) con $15 de descuento tecleado por el cajero: IVA incluido, el descuento no toca el IVA y la factura timbra exacto lo cobrado ($105)', async () => {
-    const venta = await createOrderWithItems(venueId, {
+    const venta = await createOrderWithItems(venueId, { descuentoConPermisoPropio: true, 
       items: [
         { productId: platoId, quantity: 1 },
         { productId: postreId, quantity: 1 },

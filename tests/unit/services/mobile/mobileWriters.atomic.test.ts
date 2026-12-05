@@ -158,7 +158,7 @@ const MODELS = [
 const WRITES = ['create', 'createMany', 'update', 'updateMany', 'delete', 'deleteMany']
 
 const writers = {
-  applyDiscount: () => applyOrderDiscount('venue', 'order', 'disc', 'staff'),
+  applyDiscount: () => applyOrderDiscount('venue', 'order', 'disc', 'staff', false, undefined, {}, { conPermisoPropio: true }),
   removeDiscount: () => removeOrderDiscount('venue', 'order', 'od', 'staff'),
   split: () => splitOrderItems('venue', 'order', ['i1'], 'staff'),
   splitBySeat: () => splitOrderBySeat('venue', 'order', 'staff'),
@@ -453,7 +453,7 @@ describe('writer-specific fresh decisions', () => {
   it('applyDiscount caps against the locked subtotal/discount and reads the catalog rule on the tx', async () => {
     tx.order.findFirst.mockResolvedValue({ ...ORDER, subtotal: 150, discountAmount: 145 })
 
-    await applyOrderDiscount('venue', 'order', 'disc', 'staff')
+    await applyOrderDiscount('venue', 'order', 'disc', 'staff', false, undefined, {}, { conPermisoPropio: true })
 
     expect(tx.discount.findFirst).toHaveBeenCalledWith({ where: { id: 'disc', venueId: 'venue' } })
     // 10 % of 150 = 15, but only 150 − 145 = 5 is still discountable on the locked photo.
@@ -481,7 +481,7 @@ describe('writer-specific fresh decisions', () => {
       async ({ data }: any) => (creada = { id: 'od-new', createdAt: new Date(0), appliedToItemIds: [], ...data }),
     )
     tx.orderDiscount.findMany.mockImplementation(async () => (creada ? [creada] : []))
-    await applyOrderDiscount('venue', 'order', 'disc', 'staff')
+    await applyOrderDiscount('venue', 'order', 'disc', 'staff', false, undefined, {}, { conPermisoPropio: true })
     expect(tx.orderDiscount.create.mock.calls[0][0].data).toMatchObject({ amount: 5, reparto: { alcance: 'CUENTA', tope: 5 } })
     expect(tx.orderDiscount.update).toHaveBeenCalledWith({ where: { id: 'od-new' }, data: expect.objectContaining({ amount: 5 }) })
   })
@@ -492,7 +492,7 @@ describe('writer-specific fresh decisions', () => {
       async ({ data }: any) => (creada = { id: 'od-new', createdAt: new Date(0), appliedToItemIds: [], ...data }),
     )
     tx.orderDiscount.findMany.mockImplementation(async () => (creada ? [creada] : []))
-    await applyOrderDiscount('venue', 'order', 'disc', 'staff')
+    await applyOrderDiscount('venue', 'order', 'disc', 'staff', false, undefined, {}, { conPermisoPropio: true })
     expect(tx.orderDiscount.create.mock.calls[0][0].data).toMatchObject({ amount: 15 })
   })
   // Codex r1 (corrige el ruling anterior «tope 0 = sin tope»): un tope que no es nulo cuenta, incluido 0 — al aplicar y, viajando
@@ -518,7 +518,7 @@ describe('writer-specific fresh decisions', () => {
       async ({ data }: any) => (creada = { id: 'od-new', createdAt: new Date(0), appliedToItemIds: [], ...data }),
     )
     tx.orderDiscount.findMany.mockImplementation(async () => (creada ? [creada] : []))
-    await applyOrderDiscount('venue', 'order', 'disc', 'staff')
+    await applyOrderDiscount('venue', 'order', 'disc', 'staff', false, undefined, {}, { conPermisoPropio: true })
     expect(tx.orderDiscount.create.mock.calls[0][0].data).toMatchObject({ amount: 0, reparto: { alcance: 'CUENTA', tope: 0 } })
   })
 
@@ -529,7 +529,7 @@ describe('writer-specific fresh decisions', () => {
       { id: 'od-new', type: 'PERCENTAGE', value: 10, amount: 15, appliedToItemIds: [], reparto: null, createdAt: new Date(0) },
     ])
     tx.orderDiscount.update.mockRejectedValue(Object.assign(new Error('Transaction API error'), { code: 'P2028' }))
-    await expect(applyOrderDiscount('venue', 'order', 'disc', 'staff')).rejects.toMatchObject({ code: 'P2028' })
+    await expect(applyOrderDiscount('venue', 'order', 'disc', 'staff', false, undefined, {}, { conPermisoPropio: true })).rejects.toMatchObject({ code: 'P2028' })
     expect(tx.orderDiscount.update).toHaveBeenCalled()
     expect(tx.order.update).not.toHaveBeenCalled()
     expect(committed).toBe(false)
@@ -1041,6 +1041,8 @@ describe('createOrderWithItems writes the sale money inside its creation transac
     items: [{ productId: 'p1', quantity: 1 }, { promotionRef: { promotionId: 'promo', promotionInstanceId: 'uuid-1', selections: [] } }],
     discount: 2000,
     tip: 500,
+    // D6 · B: la sesión tiene `discounts:apply` (el escritor juzga el descuento de cuenta).
+    descuentoConPermisoPropio: true,
   } as any
   let apply: jest.SpyInstance
   let committedAtApply: boolean[]
@@ -1123,7 +1125,7 @@ describe('createOrderWithItems writes the sale money inside its creation transac
     tx.order.create.mockResolvedValue({ ...CREATED, subtotal: new Prisma.Decimal(0), items: [] })
     tx.order.findFirst.mockResolvedValue({ subtotal: new Prisma.Decimal(90), serviceChargeAmount: new Prisma.Decimal(0), paidAmount: 0 })
     tx.orderItem.findMany.mockResolvedValue([{ id: 'combo', total: 90, discountAmount: 10, orderPromotionId: 'op' }])
-    await createOrderWithItems('venue', { staffId: 'staff', items: [input.items[1]], discount: 2000 } as any)
+    await createOrderWithItems('venue', { descuentoConPermisoPropio: true,  staffId: 'staff', items: [input.items[1]], discount: 2000 } as any)
     expect(tx.orderDiscount.create).toHaveBeenCalledTimes(1)
     expect(tx.orderDiscount.create.mock.calls[0][0].data).toMatchObject({ amount: new Prisma.Decimal(20) })
     expect(tx.orderDiscount.update).toHaveBeenCalledWith({
@@ -1139,7 +1141,7 @@ describe('createOrderWithItems writes the sale money inside its creation transac
     apply.mockRejectedValue(new Error('Esa promoción no está publicada.'))
     prismaMock.order.findUnique.mockResolvedValueOnce(null) // idempotency pre-check for the externalId
 
-    await expect(createOrderWithItems('venue', { ...input, externalId: 'ticket-1' })).rejects.toThrow('Esa promoción no está publicada.')
+    await expect(createOrderWithItems('venue', { descuentoConPermisoPropio: true,  ...input, externalId: 'ticket-1' })).rejects.toThrow('Esa promoción no está publicada.')
 
     expect(committed).toBe(false)
     expect(prismaMock.order.update).not.toHaveBeenCalled()
@@ -1155,7 +1157,7 @@ describe('createOrderWithItems writes the sale money inside its creation transac
     })
     prismaMock.order.findUnique.mockResolvedValueOnce({ ...CREATED, total: new Prisma.Decimal(165) })
 
-    const result = await createOrderWithItems('venue', { ...input, stampRewardId: 'rw' })
+    const result = await createOrderWithItems('venue', { descuentoConPermisoPropio: true,  ...input, stampRewardId: 'rw' })
 
     // Tarjeta de sellos fase 1: sin la marca `stampRewardPartsAware`, el canje calcula como hoy (`COMO_HOY`).
     expect(redeem).toHaveBeenCalledWith('venue', 'order-new', 'rw', { staffId: 'staff', calculo: 'COMO_HOY' })
@@ -1175,7 +1177,7 @@ describe('Task4 captured transaction results', () => {
       if (sql.includes('pg_advisory_xact_lock')) return [{}]
       return deAntes(q, ...v)
     })
-    const result = await applyOrderDiscountInTransaction(tx, 'venue', 'order', 'disc', 'staff')
+    const result = await applyOrderDiscountInTransaction(tx, 'venue', 'order', 'disc', 'staff', false, undefined, {}, { conPermisoPropio: true })
     expect(result.row).toEqual({ id: 'od-new', name: 'Diez', amount: 15 })
     expect(result.totals).toMatchObject({ subtotal: 150, discountAmount: 0, total: 150, version: 2 })
     // D19 (encargo 01765a): antes esta prueba fijaba que el POS NO sumaba el uso (el defecto). Ahora suma UNA vez, en la tx de quien llama.

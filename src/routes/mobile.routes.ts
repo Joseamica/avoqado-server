@@ -148,13 +148,10 @@ import {
   checkCortesiaEnDescuento,
   checkCortesiaPermissionIfPresent,
   checkCuponPermissionIfPresent,
-  checkDescuentoDeCuenta,
-  checkDescuentoDeMesa,
   checkDescuentoDelCliente,
   esVentaNuevaDeLaCola,
-  traeDescuentoDeCatalogoDeCuenta,
+  exigirDescuentoDeCuenta,
   traeDescuentoDelCliente,
-  traeDescuentoManual,
 } from '../middlewares/cortesiaPidePermiso.middleware'
 import { parseCourtesyReviewPublicInput } from '../services/mobile/cortesia-pendiente.public'
 
@@ -786,27 +783,22 @@ const checkPromotionGuardsIfPresent = (req: Request, res: Response, next: NextFu
   )
   const afterPromotion = () => (hasServiceCourse ? checkFeatureAccess('TABLE_SERVICE')(req, res, next) : next())
   const hasPromotion = items.some((item: any) => item?.promotionRef)
-  // D6: el descuento de cuenta del catálogo por id también se juzga (Codex r1 #2); una ronda no trae descuento de cuenta.
-  const traeDeCuenta = revisarDescuentoManual && (traeDescuentoManual(req.body) || traeDescuentoDeCatalogoDeCuenta(req.body))
-  if (!hasPromotion && !traeDeCuenta) return afterPromotion()
+  // D6 · B (hz:1d10e3f9:D6): el descuento de CUENTA (libre o del catálogo) ya no se juzga aquí: lo juzga quien escribe la venta, con
+  // el que aplica de verdad (`conPermisoDelDescuentoDeCuenta` en el controlador). Aquí quedan la promoción y el descuento del cliente.
+  const traeDelCliente = revisarDescuentoManual && traeDescuentoDelCliente(req.body)
+  if (!hasPromotion && !traeDelCliente) return afterPromotion()
   const afterPermission = () => (hasPromotion ? checkFeatureAccess('PROMOTIONS')(req, res, afterPromotion) : afterPromotion())
+  // La promoción pide `discounts:apply`; lo que acredita (permiso propio o el gerente del PIN por encabezado) también cubre el
+  // descuento de cuenta de la venta: una sola ficha de gerente por petición. Una venta NUEVA de la cola nunca se rechaza por esto:
+  // el escritor la marca si no hay permiso (Codex r1 #8).
+  const promocion = () =>
+    hasPromotion && !esVentaNuevaDeLaCola(req) ? exigirDescuentoDeCuenta(req, res, afterPermission) : afterPermission()
   // Descuento del cliente (fase 2): su rebaja la autoriza el permiso propio o el PIN del cuerpo atado al monto (lo valida el
-  // servicio). Ese PIN no autoriza nada más: una promoción sigue pidiendo `discounts:apply` aquí mismo. Su 403 o el error de la base
-  // (500, reintentable) cortan la cadena: se pasan tal cual.
-  if (revisarDescuentoManual && traeDescuentoDelCliente(req.body)) {
-    return checkDescuentoDelCliente(req, res, (error?: unknown) => {
-      if (error) return next(error)
-      return hasPromotion ? checkPermission('discounts:apply')(req, res, afterPermission) : afterPermission()
-    })
+  // servicio). Ese PIN no autoriza nada más. Su 403 o el error de la base (500, reintentable) cortan la cadena: se pasan tal cual.
+  if (traeDelCliente) {
+    return checkDescuentoDelCliente(req, res, (error?: unknown) => (error ? next(error) : promocion()))
   }
-  // D6: sin promoción, el descuento de cuenta lo autoriza el permiso, el PIN del cuerpo que se pidió al tocarlo (lo reclama la
-  // venta), o el del encabezado; una venta nueva de la cola nunca se rechaza por esto, tampoco con combo. `checkDescuentoDeCuenta`.
-  // Su error (la base que no contesta) corta la cadena: nunca sigue a la venta sin juez.
-  if (!hasPromotion || esVentaNuevaDeLaCola(req)) {
-    return checkDescuentoDeCuenta(req, res, (error?: unknown) => (error ? next(error) : afterPermission()))
-  }
-  // Promoción y rebaja manual comparten el permiso: una sola ficha de gerente por petición, sin consumirla dos veces.
-  return checkPermission('discounts:apply')(req, res, afterPermission)
+  return promocion()
 }
 
 router.post(
@@ -3634,8 +3626,8 @@ router.post(
   checkCortesiaEnDescuento,
   // D4 (hz:f34960c5:D4): un % o fijo con «Requiere aprobación» pide `tpv-orders:discount`, con PIN de gerente.
   checkAprobacionDelDescuento,
-  // D6 (hz:1d10e3f9:D6): `discounts:apply`, como su cola sin red y la TPV (salvo que la cortesía o la aprobación ya lo cubrieran).
-  checkDescuentoDeMesa,
+  // D6 · B (hz:1d10e3f9:D6): `discounts:apply` lo juzga el escritor con la ficha leída bajo el candado de la cuenta (el controlador
+  // pide el PIN y repite si falta), como su cola sin red y la TPV.
   orderMobileController.applyOrderDiscount,
 )
 

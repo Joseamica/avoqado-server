@@ -29,7 +29,7 @@ let promoId: string
 
 /** Una cuenta abierta de $100 en un renglón «Otro importe», sin cobrar. */
 async function cuentaAbierta(): Promise<string> {
-  const creada = await createOrderWithItems(venueId, {
+  const creada = await createOrderWithItems(venueId, { descuentoConPermisoPropio: true, 
     staffId,
     items: [{ name: 'Otro importe', quantity: 1, unitPrice: 10000 }],
     orderType: 'TAKEOUT',
@@ -100,7 +100,7 @@ describe('🔴 D24: anular una cuenta sin cobrar devuelve el uso de su descuento
   it('POS «Anular cuenta» (y la cola sin red CANCEL_ORDER, que llama lo mismo): el contador regresa', async () => {
     const orderId = await cuentaAbierta()
     const antes = await usos()
-    await applyOrderDiscount(venueId, orderId, promoId, staffId)
+    await applyOrderDiscount(venueId, orderId, promoId, staffId, false, undefined, {}, { conPermisoPropio: true })
     // El escenario ocurrió de verdad: el uso se sumó (si esto falla, la prueba no está midiendo nada).
     expect(await usos()).toBe(antes + 1)
 
@@ -120,7 +120,7 @@ describe('🔴 D24: anular una cuenta sin cobrar devuelve el uso de su descuento
   it('TPV: anular TODOS los renglones cancela la cuenta y el contador regresa', async () => {
     const orderId = await cuentaAbierta()
     const antes = await usos()
-    await applyOrderDiscount(venueId, orderId, promoId, staffId)
+    await applyOrderDiscount(venueId, orderId, promoId, staffId, false, undefined, {}, { conPermisoPropio: true })
     expect(await usos()).toBe(antes + 1)
     const orden = await prisma.order.findUniqueOrThrow({
       where: { id: orderId },
@@ -143,7 +143,7 @@ describe('🔴 D24: anular una cuenta sin cobrar devuelve el uso de su descuento
   it('panel / MCP «Cancelar cuenta sin cobrar»: el contador regresa', async () => {
     const orderId = await cuentaAbierta()
     const antes = await usos()
-    await applyOrderDiscount(venueId, orderId, promoId, staffId)
+    await applyOrderDiscount(venueId, orderId, promoId, staffId, false, undefined, {}, { conPermisoPropio: true })
     expect(await usos()).toBe(antes + 1)
 
     await cancelarCuentaSinCobrar(venueId, orderId, 'cuenta de prueba', staffId)
@@ -155,7 +155,7 @@ describe('🔴 D24: anular una cuenta sin cobrar devuelve el uso de su descuento
   it('🔴 Codex r1 #1: la cuenta anulada revive por dinero tardío y la TPV le quita el descuento: no se resta otro uso', async () => {
     const orderId = await cuentaAbierta()
     const antes = await usos()
-    await applyOrderDiscount(venueId, orderId, promoId, staffId)
+    await applyOrderDiscount(venueId, orderId, promoId, staffId, false, undefined, {}, { conPermisoPropio: true })
     await cancelOrder(venueId, orderId, 'anulada en otra caja', staffId)
     expect(await usos()).toBe(antes)
     // Lo que deja `reabrirSiRecibeDinero` cuando llega un abono sin red de otra caja: la cuenta vuelve a estar viva y debe.

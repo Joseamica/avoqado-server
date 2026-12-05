@@ -30,7 +30,14 @@ import type { ContratoDePrecio, OrderStatus, OriginSystem, PaymentStatus, Paymen
 import socketManager from '../../communication/sockets'
 import { SocketEventType } from '../../communication/sockets/types'
 import logger from '../../config/logger'
-import AppError, { BadRequestError, ConflictError, ForbiddenError, NotFoundError, RegaloSinPermisoError } from '../../errors/AppError'
+import AppError, {
+  BadRequestError,
+  ConflictError,
+  DescuentoDeCuentaSinPermisoError,
+  ForbiddenError,
+  NotFoundError,
+  RegaloSinPermisoError,
+} from '../../errors/AppError'
 import { operationHash } from '../../utils/operationHash'
 import prisma from '../../utils/prismaClient'
 import { withDeadlockRetry, type TxConReintento } from '../../utils/serializableRetry'
@@ -118,7 +125,6 @@ import {
   leerAutorizacionDelDescuentoConTope,
   reclamarPinDeCuentaEnTx,
   soltarPinDeCuentaDeVentaAnuladaEnTx,
-  type PinDelDescuentoDeCuenta,
 } from './permission-override.mobile.service'
 import { llaveDeLaCuentaConSaldo } from './llaveDeLaCuentaConSaldo'
 import { membresiaDeQuienLlama } from '../tpv/discount.tpv.service'
@@ -363,7 +369,10 @@ export interface CreateOrderInput {
    * `autorizacionDelDescuento` del cliente y el descuento con tope ≥ `montoCents`. Igual en línea y en la cola.
    */
   descuentoDelCliente?: { discountId: string; montoCents: number } | null
-  /** Server-owned: la sesión tiene `discounts:apply` (lo comprobó el guard de la ruta en ESTE request). Nunca del cuerpo. */
+  /**
+   * Server-owned: la SESIÓN tiene `discounts:apply` en este negocio (lo comprobó el controlador o el guard de ESTE request). Nunca del
+   * cuerpo. Lo leen el descuento del cliente y, D6 · B, el juez del descuento de cuenta del escritor (`juzgarDescuentoDeCuentaEnTx`).
+   */
   descuentoConPermisoPropio?: boolean
   /**
    * D4 (server-owned): la sesión puede aplicar un % o fijo con «Requiere aprobación»: tiene `tpv-orders:discount` (`{}`) o la
@@ -371,20 +380,19 @@ export interface CreateOrderInput {
    */
   aprobacionDelDescuento?: { porPin?: string }
   /**
-   * D6 (server-owned, `checkDescuentoDeCuenta`; nunca del cuerpo): el PIN del cuerpo que un gerente dio al TOCAR el descuento de
-   * cuenta. La venta lo reclama en SU transacción (`reclamarPinDeCuentaEnTx`): sirve a una sola venta.
+   * D6 (server-owned, nunca del cuerpo): la membresía del gerente cuyo PIN por encabezado (`X-Permission-Override`) dio
+   * `discounts:apply` en ESTE request (lo gastó `checkPermission` en la ruta o en `conPermisoDelDescuentoDeCuenta`).
    */
-  descuentoDeCuentaPin?: PinDelDescuentoDeCuenta
-  /** D6 (server-owned): la membresía del gerente cuyo PIN por encabezado (`X-Permission-Override`) autorizó el descuento de cuenta. */
   descuentoDeCuentaAutorizadoPor?: string
-  /** D6 (server-owned): una venta de la cola trajo un descuento de cuenta sin permiso ni PIN: entra, con rastro en la bitácora. */
-  descuentoDeCuentaSinPermisoEnLaCola?: boolean
   /**
    * D4: la etiqueta del descuento de CUENTA del catálogo que la caja manda como importe libre (`discount`). No cambia el dinero:
    * sólo hace que se revise su aprobación y que la fila guarde quién la dio.
    */
   descuentoDeCatalogoId?: string | null
-  /** El token del PIN de gerente que autoriza un descuento, del CUERPO (no del `X-Permission-Override`). Se lee sin gastar. */
+  /**
+   * El token del PIN de gerente que autoriza un descuento, del CUERPO (no del `X-Permission-Override`). El del cliente se lee sin
+   * gastar (atado a su tope); el de un descuento de cuenta (D6) lo gasta la venta que lo aplica (`reclamarPinDeCuentaEnTx`).
+   */
   autorizacionDelDescuento?: string | null
   tip?: number // cents
   note?: string | null
@@ -1135,33 +1143,45 @@ type AutoridadDeLaCuenta = { aplico?: string | null; autorizadoPor?: string; sin
 export const DESCUENTO_DE_CUENTA_SIN_AUTORIZACION = 'DESCUENTO_DE_CUENTA_SIN_AUTORIZACION'
 
 /**
- * 🔴 DINERO (D6, hz:1d10e3f9:D6). La autoridad del descuento de cuenta, en la transacción de la venta: reclama el PIN del cuerpo para
- * ESTA orden (sirve a una sola venta; si la venta no nace, la reversión lo devuelve). Lo puso quien pidió el PIN (Codex r3 #7) o, si
- * no se sabe, la sesión. Si otra venta ya lo usó o su gerente ya no existe: en línea, 403 y no nace nada; de la cola, entra marcada
- * (ya se cobró). Sin PIN ni marca, nada: la fila queda como hoy.
+ * D6 · B: lo que la venta ESCRIBE y pide `discounts:apply`: `etiqueta` = la llave del PIN del descuento de cuenta que aplica de
+ * verdad (el id del catálogo o `manual`), o null si no hay o lo juzga otro candado aquí mismo; `combos` = aplica promociones.
  */
-async function autoridadDeLaCuentaEnTx(
+type LoQueSeJuzga = { etiqueta: string | null; combos: boolean }
+
+/**
+ * 🔴 DINERO (D6 · B, hz:1d10e3f9:D6, founder 5-dic: «el escritor es el único juez»). En la transacción de la venta, con el descuento de
+ * cuenta que la venta APLICA (nunca lo que diga el cuerpo, Codex r3 #3, r4 #1 #2 #4): pasa con el permiso de la sesión; o con el PIN
+ * del cuerpo de ESE descuento, vigente y libre, que la venta gasta para su orden (lo puso quien lo pidió, Codex r3 #7); o con el
+ * gerente de un PIN por encabezado de este request. Si no: de la cola entra marcada (ya se cobró, D4 r5); en línea, 403 — el
+ * específico si su PIN ya lo gastó otra venta, o `DescuentoDeCuentaSinPermisoError`, que el controlador convierte en el 403 canónico
+ * con teclado. Los combos en línea los juzga la ruta; de la cola, sin permiso, también entran marcados (Codex r1 #8).
+ */
+async function juzgarDescuentoDeCuentaEnTx(
   tx: TxConReintento,
   venueId: string,
   input: CreateOrderInput,
   orderId: string,
   enLaCola: boolean,
+  juzga: LoQueSeJuzga,
 ): Promise<AutoridadDeLaCuenta> {
+  if ((juzga.etiqueta === null && !(enLaCola && juzga.combos)) || input.descuentoConPermisoPropio === true) return {}
   const sesion = () => membresiaDeLaSesion(tx, venueId, input.performedBy)
-  if (input.descuentoDeCuentaPin) {
-    const pin = await reclamarPinDeCuentaEnTx(tx, venueId, input.descuentoDeCuentaPin, orderId)
-    if (pin) return { aplico: pin.pidio ?? (await sesion()), autorizadoPor: pin.autorizadoPor }
-    if (!enLaCola) {
-      throw new ForbiddenError(
-        'El código del gerente para este descuento ya se usó en otra venta. Quita el descuento y vuelve a ponerlo para pedirlo otra vez.',
-        DESCUENTO_DE_CUENTA_SIN_AUTORIZACION,
-      )
-    }
-    return { aplico: await sesion(), sinPermiso: true }
+  const token = juzga.etiqueta !== null ? input.autorizacionDelDescuento?.trim() : undefined
+  let yaUsado = false
+  if (juzga.etiqueta !== null && token) {
+    const pin = await reclamarPinDeCuentaEnTx(tx, venueId, token, juzga.etiqueta, orderId)
+    if (pin.reclamado) return { aplico: pin.pidio ?? (await sesion()), autorizadoPor: pin.autorizadoPor }
+    yaUsado = pin.yaUsado
   }
   if (input.descuentoDeCuentaAutorizadoPor) return { aplico: await sesion(), autorizadoPor: input.descuentoDeCuentaAutorizadoPor }
-  if (input.descuentoDeCuentaSinPermisoEnLaCola) return { aplico: await sesion(), sinPermiso: true }
-  return {}
+  if (enLaCola) return { aplico: await sesion(), sinPermiso: true }
+  if (yaUsado) {
+    throw new ForbiddenError(
+      'El código del gerente para este descuento ya se usó en otra venta. Quita el descuento y vuelve a ponerlo para pedirlo otra vez.',
+      DESCUENTO_DE_CUENTA_SIN_AUTORIZACION,
+    )
+  }
+  throw new DescuentoDeCuentaSinPermisoError()
 }
 
 /**
@@ -2055,7 +2075,7 @@ function firmasDelDescuentoLibre(
   appliedById: string | null,
   regalo: AutorizacionDelRegalo | null,
   delCliente: DescuentoDelClienteAutorizado | null,
-  /** D6: el gerente cuyo PIN autorizó el descuento de cuenta libre (`checkDescuentoDeCuenta`). El del regalo manda si lo hay. */
+  /** D6: el gerente cuyo PIN autorizó el descuento de cuenta libre (`juzgarDescuentoDeCuentaEnTx`). El del regalo manda si lo hay. */
   pinDeCuenta?: string,
 ): Pick<Parameters<typeof filaDeDescuentoDeCuenta>[0], 'appliedById' | 'authorizedById' | 'delCliente'> {
   if (!delCliente) {
@@ -2192,6 +2212,20 @@ export async function crearVentaDeMostradorEnTx(
         })
       : null
   const cuentaPideAprobacion = pideAprobacionDeGerente(orderDiscount) || pideAprobacionDeGerente(etiquetaDeCuenta)
+  // 🔴 D6 · B: el descuento de cuenta que ESTA venta escribe de verdad y que juzga `juzgarDescuentoDeCuentaEnTx`: el del catálogo por
+  // id (manda sobre el libre), o el libre con su etiqueta. No entran los que ya juzga otro candado aquí mismo: el cupón, la cortesía
+  // (COMP: `canCompItems` arriba), el que pide aprobación cuando D4 pasó (`tpv-orders:discount` incluye `discounts:apply`; sólo el que
+  // de verdad la pide, Codex r2 #7) y el descuento del cliente (`autorizarDescuentoDelCliente`).
+  const cubiertoPorD4 = (d: Parameters<typeof pideAprobacionDeGerente>[0]) => pideAprobacionDeGerente(d) && !!input.aprobacionDelDescuento
+  const etiquetaDelJuicio = cupon
+    ? null
+    : orderDiscount
+      ? orderDiscount.type === 'COMP' || cubiertoPorD4(orderDiscount)
+        ? null
+        : orderDiscount.id
+      : (input.discount ?? 0) > 0 && !prep.descuentoDelCliente && !cubiertoPorD4(etiquetaDeCuenta)
+        ? (input.descuentoDeCatalogoId ?? 'manual')
+        : null
   // D4 r5 (Codex, apps viejas): la venta de la cola ya se cobró; sin la acreditación entra igual (como antes de #423), sin aprobador.
   const sinAprobacionEnLaCola = enLaCola && !input.aprobacionDelDescuento
   if (cuentaPideAprobacion && !input.aprobacionDelDescuento && !sinAprobacionEnLaCola) throw sinAprobacionDelDescuento()
@@ -2418,9 +2452,12 @@ export async function crearVentaDeMostradorEnTx(
           select: { id: true },
         })
       : null
-  // D6: con el PIN de un gerente o de la cola sin permiso, el descuento de cuenta lo puso quien pidió el PIN (o la sesión), no el
-  // vendedor elegido (como D4); su autorizador queda en la fila.
-  const autoridadDeLaCuenta = await autoridadDeLaCuentaEnTx(tx, venueId, input, createdOrder.id, enLaCola)
+  // D6 · B: el juicio del descuento de cuenta, con lo que la venta aplica. Con el PIN de un gerente o de la cola sin permiso, lo puso
+  // quien pidió el PIN (o la sesión), no el vendedor elegido (como D4); su autorizador queda en la fila.
+  const autoridadDeLaCuenta = await juzgarDescuentoDeCuentaEnTx(tx, venueId, input, createdOrder.id, enLaCola, {
+    etiqueta: etiquetaDelJuicio,
+    combos: promocionesUnicas.length > 0,
+  })
   const aplicoLaCuenta = autoridadDeLaCuenta.aplico ?? appliedByStaffVenue?.id ?? null
   // D12: el renglón ajustado lleva el ajuste Y, si tiene, su descuento de catálogo; la fila del catálogo sólo explica lo suyo.
   const ajusteDelRenglon = new Map(ajustesDePrecio.map(a => [a.itemId, a.pesos]))
@@ -3494,9 +3531,10 @@ export async function applyOrderDiscountInTransaction(
   motivo: MotivoDeDescuento = {},
   /**
    * D19 (encargo 01765a): `enLaCola` = lo reproduce la cola sin red (APPLY_DISCOUNT): la mesa ya lo dio, el tope no lo rechaza.
-   * D6 (hz:1d10e3f9:D6): `autorizadoPor` = el gerente cuyo PIN dio `discounts:apply` a quien no lo tiene (queda como autorizador).
+   * D6 · B (hz:1d10e3f9:D6): `conPermisoPropio` = la sesión tiene `discounts:apply` (el controlador; la cola, por su puerta);
+   * `autorizadoPor` = el gerente cuyo PIN por encabezado lo dio a quien no lo tiene (queda como autorizador). Falla cerrado.
    */
-  opciones: { enLaCola?: boolean; autorizadoPor?: string } = {},
+  opciones: { enLaCola?: boolean; autorizadoPor?: string; conPermisoPropio?: boolean } = {},
 ) {
   const { recalculateOrderTotals } = await import('./comp-item.mobile.service')
 
@@ -3626,6 +3664,13 @@ export async function applyOrderDiscountInTransaction(
       (await tx.orderDiscount.count({ where: { orderId, discountId } })) >
         (await tx.orderDiscount.count({ where: { orderId, discountId, reparto: { path: ['deValeV7'], equals: true } } })))
   if (yaAplicado) throw new BadRequestError('Ese descuento ya está aplicado a la cuenta')
+  // 🔴 D6 · B (hz:1d10e3f9:D6, «el escritor es el único juez»): un descuento ordinario pide `discounts:apply` AQUÍ, con la ficha leída
+  // bajo el candado de la cuenta: la cortesía sólo cubre uno que de verdad es COMP (Codex r4 #4) y la aprobación de D4 sólo uno que de
+  // verdad la pide (Codex r3 #6). Sin el permiso de la sesión ni el PIN por encabezado, el controlador contesta el 403 con teclado y
+  // repite (`conPermisoDelDescuentoDeCuenta`); la cola llega con la puerta de `discounts:apply` ya pasada.
+  if (discount.type !== 'COMP' && !(pideAprobacion && aprobacion) && !opciones.conPermisoPropio && !opciones.autorizadoPor) {
+    throw new DescuentoDeCuentaSinPermisoError()
+  }
 
   const subtotal = Number(order.subtotal)
   const value = Number(discount.value)
@@ -3700,7 +3745,7 @@ export async function applyOrderDiscount(
   puedeRegalar = false,
   aprobacion?: { porPin?: string },
   motivo: MotivoDeDescuento = {},
-  opciones: { enLaCola?: boolean; autorizadoPor?: string } = {},
+  opciones: { enLaCola?: boolean; autorizadoPor?: string; conPermisoPropio?: boolean } = {},
 ) {
   const resultado = await withDeadlockRetry(
     tx => applyOrderDiscountInTransaction(tx, venueId, orderId, discountId, staffId, puedeRegalar, aprobacion, motivo, opciones),

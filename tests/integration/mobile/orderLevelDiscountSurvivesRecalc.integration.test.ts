@@ -63,6 +63,8 @@ const venta = (extra: Record<string, unknown> = {}) =>
     tip: 500,
     orderType: 'TAKEOUT',
     source: 'AVOQADO_ANDROID',
+    // D6 · B: la sesión tiene `discounts:apply` (el escritor juzga el descuento de cuenta).
+    descuentoConPermisoPropio: true,
     ...extra,
   }) as any
 
@@ -153,7 +155,7 @@ describe('el descuento de CUENTA sobrevive a los recálculos (PostgreSQL real)',
 
     it('el segundo descuento se aplica sobre la venta con descuento de cuenta', async () => {
       const creada = await createOrderWithItems(venueId, venta({ discount: 2000 }))
-      const aplicado = await applyOrderDiscount(venueId, creada.id, descuento10Id, staffId)
+      const aplicado = await applyOrderDiscount(venueId, creada.id, descuento10Id, staffId, false, undefined, {}, { conPermisoPropio: true })
 
       expect(aplicado.amount).toBe(10)
       ordenId = creada.id

@@ -307,7 +307,8 @@ describe('7133e3 · «Descuento manual» en la cuenta de MESAS', () => {
   it('regresión: el del catálogo sigue igual junto al manual (cada uno con su fila)', async () => {
     const db = baseEnMemoria()
     const cuenta = await cuentaAbierta(db)
-    await applyOrderDiscount(VENUE, cuenta.id, LIBRE, 'sesion-1')
+    // D6 · B: el del catálogo lo juzga el escritor; la sesión tiene `discounts:apply` (como la ruta del manual).
+    await applyOrderDiscount(VENUE, cuenta.id, LIBRE, 'sesion-1', false, undefined, {}, { conPermisoPropio: true })
     await applyOrderDiscount(VENUE, cuenta.id, manual({ type: 'FIXED_AMOUNT', value: 5 }), 'sesion-1')
     expect(cuenta.filas().map(f => [f.discountId, Number(f.amount)])).toEqual([
       [LIBRE, 10],

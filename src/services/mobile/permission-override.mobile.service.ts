@@ -339,59 +339,57 @@ export async function leerAutorizacionDelDescuentoConTope(
  */
 export const llaveDelDescuentoDeCuenta = (etiqueta: string) => `descuento-cuenta:${etiqueta}`
 
-/** D6: el PIN de un descuento de cuenta que el guardia leyó: su token (lo reclama la venta), quién lo autorizó y quién lo pidió. */
-export type PinDelDescuentoDeCuenta = { token: string; autorizadoPor: string; pidio: string | null }
+/** D6 · B: lo que pasó al querer gastar el PIN del cuerpo para ESTA venta. `yaUsado`: es de ESE descuento y vigente, pero ya no sirve. */
+export type ReclamoDelPinDeCuenta = { reclamado: true; autorizadoPor: string; pidio: string | null } | { reclamado: false; yaUsado: boolean }
 
 /**
- * D6: ¿este token es un PIN vigente de `discounts:apply`, de este negocio, para ESE descuento? Sólo LEE: lo reclama la venta en su
- * transacción (`reclamarPinDeCuentaEnTx`), así que el reintento de la misma venta lo vuelve a leer. No mira el interruptor del PIN
- * (como toda llave atada: se autorizó con él prendido). Lanza si la base falla (quien llama decide).
- */
-export async function leerAutorizacionDelDescuentoDeCuenta(
-  venueId: string,
-  token: string | undefined,
-  etiqueta: string,
-  ahora: Date = new Date(),
-): Promise<PinDelDescuentoDeCuenta | null> {
-  const t = token?.trim()
-  if (!t) return null
-  const fila = await prisma.permissionOverride.findFirst({
-    where: {
-      token: t,
-      venueId,
-      permission: 'discounts:apply',
-      operationKey: llaveDelDescuentoDeCuenta(etiqueta),
-      expiresAt: { gt: ahora },
-    },
-    select: { authorizedById: true, requestedById: true },
-  })
-  return fila ? { token: t, autorizadoPor: fila.authorizedById, pidio: fila.requestedById } : null
-}
-
-/**
- * 🔴 DINERO (D6). La venta que se crea con ese PIN lo gasta en SU transacción: sirve a UNA venta (si la venta no nace, la reversión
- * lo devuelve). Devuelve quién lo autorizó y quién lo pidió, cada uno sólo si su membresía sigue existiendo (un borrado definitivo
- * no tumba la venta por la llave foránea, Codex r3 #8); `null` si otra venta ya lo usó o su gerente ya no existe. El reintento de la
- * misma venta (misma llave) devuelve la que ya existe antes de llegar aquí.
+ * 🔴 DINERO (D6 · B, hz:1d10e3f9:D6, «el escritor es el único juez»). La venta gasta el PIN en SU transacción sólo si es de
+ * `discounts:apply`, de este negocio, de ESE descuento (`etiqueta` = el que la venta APLICA, no el que dice el cuerpo), vigente y
+ * libre: sirve a UNA venta (si la venta no nace, la reversión lo devuelve). No mira el interruptor del PIN (como toda llave atada:
+ * se autorizó con él prendido). Devuelve quién lo autorizó y quién lo pidió, cada uno sólo si su membresía sigue existiendo (un
+ * borrado definitivo no tumba la venta por la llave foránea, Codex r3 #8); si el gerente ya no existe, cuenta como gastado. El
+ * reintento de la misma venta (misma llave) devuelve la que ya existe antes de llegar aquí. Límite aceptado (Codex r4 #3): el PIN
+ * lo gana la primera venta que lo reclama.
  */
 export async function reclamarPinDeCuentaEnTx(
   tx: Pick<Prisma.TransactionClient, 'permissionOverride' | 'staffVenue'>,
   venueId: string,
-  pin: PinDelDescuentoDeCuenta,
+  token: string,
+  etiqueta: string,
   orderId: string,
   ahora: Date = new Date(),
-): Promise<{ autorizadoPor: string; pidio: string | null } | null> {
+): Promise<ReclamoDelPinDeCuenta> {
+  const t = token.trim()
+  const deEseDescuento = {
+    token: t,
+    venueId,
+    permission: 'discounts:apply',
+    operationKey: llaveDelDescuentoDeCuenta(etiqueta),
+    expiresAt: { gt: ahora },
+  }
   const reclamo = await tx.permissionOverride.updateMany({
-    where: { token: pin.token, venueId, consumedAt: null },
+    where: { ...deEseDescuento, consumedAt: null },
     data: { consumedAt: ahora, consumedRoute: `venta:${orderId}` },
   })
-  if (reclamo.count !== 1) return null
-  const ids = [pin.autorizadoPor, ...(pin.pidio ? [pin.pidio] : [])]
+  if (reclamo.count !== 1) {
+    const gastado = await tx.permissionOverride.findFirst({ where: deEseDescuento, select: { id: true } })
+    return { reclamado: false, yaUsado: gastado !== null }
+  }
+  const fila = await tx.permissionOverride.findFirst({
+    where: { token: t, venueId },
+    select: { authorizedById: true, requestedById: true },
+  })
+  if (!fila) return { reclamado: false, yaUsado: true }
+  const ids = [fila.authorizedById, ...(fila.requestedById ? [fila.requestedById] : [])]
   const vivas = new Set(
     (await tx.staffVenue.findMany({ where: { venueId, id: { in: ids } }, select: { id: true }, take: 2 })).map(m => m.id),
   )
-  if (!vivas.has(pin.autorizadoPor)) return null
-  return { autorizadoPor: pin.autorizadoPor, pidio: pin.pidio && vivas.has(pin.pidio) ? pin.pidio : null }
+  if (!vivas.has(fila.authorizedById)) return { reclamado: false, yaUsado: true }
+  return {
+    reclamado: true,
+    autorizadoPor: fila.authorizedById,
+    pidio: fila.requestedById && vivas.has(fila.requestedById) ? fila.requestedById : null,
+  }
 }
 
 /**

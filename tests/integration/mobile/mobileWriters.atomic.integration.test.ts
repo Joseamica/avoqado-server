@@ -315,7 +315,7 @@ async function newOrder(kind: Kind = 'plain') {
 }
 
 const writers = [
-  ['applyDiscount', 'plain', (o: Fixture, v = venueId) => applyOrderDiscount(v, o.id, discountId, staffId)],
+  ['applyDiscount', 'plain', (o: Fixture, v = venueId) => applyOrderDiscount(v, o.id, discountId, staffId, false, undefined, {}, { conPermisoPropio: true })],
   ['removeDiscount', 'discount', (o: Fixture, v = venueId) => removeOrderDiscount(v, o.id, o.orderDiscountId, staffId)],
   ['split', 'plain', (o: Fixture, v = venueId) => splitOrderItems(v, o.id, [o.items[1]], staffId)],
   ['splitBySeat', 'plain', (o: Fixture, v = venueId) => splitOrderBySeat(v, o.id, staffId)],
@@ -671,7 +671,7 @@ describe('D1 — un descuento de cuenta tipo cortesía pide permiso de cortesía
   })
   it('sin permiso responde 403 y no escribe', async () => {
     const o = await newOrder()
-    await expect(applyOrderDiscount(venueId, o.id, compId, staffId)).rejects.toMatchObject({
+    await expect(applyOrderDiscount(venueId, o.id, compId, staffId, false, undefined, {}, { conPermisoPropio: true })).rejects.toMatchObject({
       statusCode: 403,
       message: 'No tienes permiso para dar cortesías',
     })
@@ -695,7 +695,7 @@ describe('fresh decisions after waiting', () => {
         })
         await tx.order.update({ where: { id: o.id }, data: { subtotal: 250, discountAmount: 30, total: 220, remainingBalance: 220 } })
       },
-      () => applyOrderDiscount(venueId, o.id, fixedDiscountId, staffId),
+      () => applyOrderDiscount(venueId, o.id, fixedDiscountId, staffId, false, undefined, {}, { conPermisoPropio: true }),
     )
     expect(writer.error).toBeUndefined()
     // Fresh: min(200, 250) capped at 250 − 30 = 220 → 200. From the stale photo it would have been 150.
@@ -959,6 +959,8 @@ describe('createOrderWithItems writes promotions and reaffirmed money in its cre
     ],
     discount: 2000,
     tip: 500,
+    // D6 · B: la sesión tiene `discounts:apply` (el escritor juzga el descuento de cuenta).
+    descuentoConPermisoPropio: true,
   })
 
   it('a promotion failure leaves no order, line or promotion behind and the externalId free for the retry', async () => {
@@ -1035,7 +1037,7 @@ describe('createOrderWithItems writes promotions and reaffirmed money in its cre
 
   it('a stamp reward is still redeemed on the committed sale through the locked service', async () => {
     const reward = await newReward()
-    const result = await createOrderWithItems(venueId, {
+    const result = await createOrderWithItems(venueId, { descuentoConPermisoPropio: true, 
       staffId,
       customerId,
       stampRewardId: reward.id,

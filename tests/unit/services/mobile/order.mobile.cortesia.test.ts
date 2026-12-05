@@ -76,7 +76,7 @@ const datosDeLaOrden = () => (prismaMock.order.create as jest.Mock).mock.calls[0
 const lineas = () => datosDeLaOrden().items.create as any[]
 
 function crear(extra: Partial<CreateOrderInput>) {
-  return createOrderWithItems('venue-1', {
+  return createOrderWithItems('venue-1', { descuentoConPermisoPropio: true, 
     staffId: 'staff-1',
     canCompItems: true,
     performedBy: 'staff-1',

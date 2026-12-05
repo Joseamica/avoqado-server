@@ -149,6 +149,18 @@ export class RegaloSinPermisoError extends ForbiddenError {
   }
 }
 
+/**
+ * D6 · B (hz:1d10e3f9:D6, «el escritor es el único juez»): quien escribe la venta (o la mesa) aplica un descuento de cuenta que pide
+ * `discounts:apply` y no trae con qué: ni el permiso de la sesión, ni el PIN de ESE descuento, ni el de encabezado. El controlador
+ * lo convierte en el 403 canónico de `checkPermission` (teclado de gerente incluido) con `conPermisoDelDescuentoDeCuenta`; si sale
+ * suelto, es un 403 normal.
+ */
+export class DescuentoDeCuentaSinPermisoError extends ForbiddenError {
+  constructor() {
+    super("Permission 'discounts:apply' required", 'PERMISSION_DENIED')
+  }
+}
+
 export class ValidationError extends AppError {
   constructor(message: string = 'Error de validación', code?: string, details?: unknown) {
     super(message, 422, true, code, details)

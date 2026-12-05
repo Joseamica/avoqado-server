@@ -193,8 +193,9 @@ const descuento = (id: string, extra: Fila = {}): Fila => ({
 })
 
 /** Una venta de $100 en un renglón «Otro importe». */
+// D6 · B: la sesión tiene `discounts:apply` (el escritor juzga el descuento de cuenta).
 const venta = (extra: Fila = {}) =>
-  ({ staffId: 'staff-1', items: [{ name: 'Otro importe', quantity: 1, unitPrice: 10000 }], ...extra }) as any
+  ({ staffId: 'staff-1', items: [{ name: 'Otro importe', quantity: 1, unitPrice: 10000 }], descuentoConPermisoPropio: true, ...extra }) as any
 
 async function cuentaAbierta(db: ReturnType<typeof baseEnMemoria>) {
   const creada = await createOrderWithItems(VENUE, venta())
@@ -210,7 +211,7 @@ describe('(1) Mesas del POS: el descuento de cuenta SUMA su uso', () => {
     const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { maxTotalUses: 100, currentUses: 5 }) })
     const cuenta = await cuentaAbierta(db)
 
-    const r = await applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1')
+    const r = await applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1', false, undefined, {}, { conPermisoPropio: true })
 
     expect(r.amount).toBe(10)
     expect(db.catalogo[PROMO].currentUses).toBe(6)
@@ -225,8 +226,8 @@ describe('(1) Mesas del POS: el descuento de cuenta SUMA su uso', () => {
     const foto = { ...db.catalogo[PROMO] }
     prismaMock.discount.findFirst.mockImplementation(async () => ({ ...foto, value: new Prisma.Decimal(10) }))
 
-    await applyOrderDiscount(VENUE, a.id, PROMO, 'sesion-1')
-    await expect(applyOrderDiscount(VENUE, b.id, PROMO, 'sesion-2')).rejects.toThrow(/usage limit|límite de usos/i)
+    await applyOrderDiscount(VENUE, a.id, PROMO, 'sesion-1', false, undefined, {}, { conPermisoPropio: true })
+    await expect(applyOrderDiscount(VENUE, b.id, PROMO, 'sesion-2', false, undefined, {}, { conPermisoPropio: true })).rejects.toThrow(/usage limit|límite de usos/i)
 
     expect(db.catalogo[PROMO].currentUses).toBe(100)
     expect(a.filas()).toHaveLength(1)
@@ -238,7 +239,7 @@ describe('(1) Mesas del POS: el descuento de cuenta SUMA su uso', () => {
     const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { maxTotalUses: 100, currentUses: 100 }) })
     const cuenta = await cuentaAbierta(db)
 
-    await expect(applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1')).rejects.toBeInstanceOf(BadRequestError)
+    await expect(applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1', false, undefined, {}, { conPermisoPropio: true })).rejects.toBeInstanceOf(BadRequestError)
     expect(db.catalogo[PROMO].currentUses).toBe(100)
     expect(cuenta.filas()).toEqual([])
   })
@@ -250,7 +251,7 @@ describe('(1) Mesas del POS: el descuento de cuenta SUMA su uso', () => {
     prismaMock.discount.findFirst.mockImplementation(async () => ({ ...foto, value: new Prisma.Decimal(10) }))
     db.catalogo[PROMO].maxTotalUses = 1 // el gerente lo bajó antes del UPDATE
 
-    await expect(applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1')).rejects.toThrow(/usage limit/)
+    await expect(applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1', false, undefined, {}, { conPermisoPropio: true })).rejects.toThrow(/usage limit/)
     expect(db.catalogo[PROMO].currentUses).toBe(1)
   })
 
@@ -259,7 +260,7 @@ describe('(1) Mesas del POS: el descuento de cuenta SUMA su uso', () => {
     db.estado.apartados = 1
     const cuenta = await cuentaAbierta(db)
 
-    await expect(applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1')).rejects.toThrow(/usage limit/)
+    await expect(applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1', false, undefined, {}, { conPermisoPropio: true })).rejects.toThrow(/usage limit/)
     expect(db.catalogo[PROMO].currentUses).toBe(0)
   })
 
@@ -267,7 +268,7 @@ describe('(1) Mesas del POS: el descuento de cuenta SUMA su uso', () => {
     const db = baseEnMemoria({ [SIN_TOPE]: descuento(SIN_TOPE, { currentUses: 7 }) })
     const cuenta = await cuentaAbierta(db)
 
-    await applyOrderDiscount(VENUE, cuenta.id, SIN_TOPE, 'sesion-1')
+    await applyOrderDiscount(VENUE, cuenta.id, SIN_TOPE, 'sesion-1', false, undefined, {}, { conPermisoPropio: true })
 
     expect(db.catalogo[SIN_TOPE].currentUses).toBe(8)
   })
@@ -278,12 +279,12 @@ describe('(1) quitarlo devuelve SÓLO el uso que sumó', () => {
     const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { maxTotalUses: 100, currentUses: 99 }) })
     const cuenta = await cuentaAbierta(db)
 
-    const r = await applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1')
+    const r = await applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1', false, undefined, {}, { conPermisoPropio: true })
     expect(db.catalogo[PROMO].currentUses).toBe(100)
     await removeOrderDiscount(VENUE, cuenta.id, r.orderDiscountId, 'sesion-1')
     expect(db.catalogo[PROMO].currentUses).toBe(99)
 
-    await applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1')
+    await applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1', false, undefined, {}, { conPermisoPropio: true })
     expect(db.catalogo[PROMO].currentUses).toBe(100)
   })
 
@@ -315,9 +316,9 @@ describe('(4) la cola sin red nunca rechaza por tope lo que ya pasó', () => {
   it('validateDiscountActive: en la cola el tope no rechaza; vencido o apagado sí, como siempre', () => {
     const lleno = descuento(PROMO, { maxTotalUses: 100, currentUses: 100 })
     expect(() => validateDiscountActive(lleno)).toThrow(/usage limit/)
-    expect(() => validateDiscountActive(lleno, { enLaCola: true })).not.toThrow()
-    expect(() => validateDiscountActive({ ...lleno, active: false }, { enLaCola: true })).toThrow(/inactive/)
-    expect(() => validateDiscountActive({ ...lleno, validUntil: new Date(Date.now() - 60_000) }, { enLaCola: true })).toThrow(/expired/)
+    expect(() => validateDiscountActive(lleno, { enLaCola: true, conPermisoPropio: true })).not.toThrow()
+    expect(() => validateDiscountActive({ ...lleno, active: false }, { enLaCola: true, conPermisoPropio: true })).toThrow(/inactive/)
+    expect(() => validateDiscountActive({ ...lleno, validUntil: new Date(Date.now() - 60_000) }, { enLaCola: true, conPermisoPropio: true })).toThrow(/expired/)
   })
 
   it('🔴 Mostrador: la venta en efectivo de la cola con un «primeros 100» ya lleno ENTRA, con su descuento, y el uso cuenta', async () => {
@@ -406,7 +407,7 @@ describe('(4) la cola sin red nunca rechaza por tope lo que ya pasó', () => {
     const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { maxTotalUses: 100, currentUses: 100 }) })
     const cuenta = await cuentaAbierta(db)
 
-    await applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1', false, undefined, {}, { enLaCola: true })
+    await applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1', false, undefined, {}, { enLaCola: true, conPermisoPropio: true })
 
     expect(cuenta.filas()).toEqual([expect.objectContaining({ discountId: PROMO, usoContado: true })])
     expect(db.catalogo[PROMO].currentUses).toBe(101)
@@ -423,7 +424,7 @@ describe('(4) la cola sin red nunca rechaza por tope lo que ya pasó', () => {
   it('regresión: la cola de Mesas debajo del tope suma sin rastro', async () => {
     const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { maxTotalUses: 100, currentUses: 3 }) })
     const cuenta = await cuentaAbierta(db)
-    await applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1', false, undefined, {}, { enLaCola: true })
+    await applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1', false, undefined, {}, { enLaCola: true, conPermisoPropio: true })
     expect(db.catalogo[PROMO].currentUses).toBe(4)
     expect(prismaMock.activityLog.create).not.toHaveBeenCalledWith({ data: expect.objectContaining({ action: 'DESCUENTO_SOBRE_TOPE' }) })
   })
@@ -560,7 +561,7 @@ describe('🔴 hz:e82938e1:D24: ANULAR la cuenta sin cobrar devuelve el uso que 
     filasDe = () => db.descuentos
     sinCanjes()
     const cuenta = await cuentaAbierta(db)
-    await applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1')
+    await applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1', false, undefined, {}, { conPermisoPropio: true })
     expect(db.catalogo[PROMO].currentUses).toBe(100)
 
     const r = await devolverCanjesDeVentaAnuladaEnTx(prismaMock as any, { venueId: VENUE, orderId: cuenta.id, camino: 'cancelOrder' })
@@ -586,7 +587,7 @@ describe('🔴 hz:e82938e1:D24: ANULAR la cuenta sin cobrar devuelve el uso que 
     filasDe = () => db.descuentos
     sinCanjes()
     const cuenta = await cuentaAbierta(db)
-    await applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1')
+    await applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1', false, undefined, {}, { conPermisoPropio: true })
     expect(db.catalogo[PROMO].currentUses).toBe(11)
 
     await devolverCanjesDeVentaAnuladaEnTx(prismaMock as any, { venueId: VENUE, orderId: cuenta.id, camino: 'cancelOrder' })
@@ -618,7 +619,7 @@ describe('🔴 hz:e82938e1:D24: ANULAR la cuenta sin cobrar devuelve el uso que 
     filasDe = () => db.descuentos
     sinCanjes()
     const cuenta = await cuentaAbierta(db)
-    await applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1')
+    await applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1', false, undefined, {}, { conPermisoPropio: true })
     db.catalogo[PROMO].currentUses = 0
 
     const r = await devolverCanjesDeVentaAnuladaEnTx(prismaMock as any, { venueId: VENUE, orderId: cuenta.id, camino: 'cancelOrder' })
@@ -658,7 +659,7 @@ describe('🔴 hz:e82938e1:D24: ANULAR la cuenta sin cobrar devuelve el uso que 
     filasDe = () => db.descuentos
     sinCanjes()
     const cuenta = await cuentaAbierta(db)
-    await applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1')
+    await applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1', false, undefined, {}, { conPermisoPropio: true })
     db.catalogo[PROMO].currentUses = -1
 
     const r = await devolverCanjesDeVentaAnuladaEnTx(prismaMock as any, { venueId: VENUE, orderId: cuenta.id, camino: 'cancelOrder' })
@@ -672,7 +673,7 @@ describe('🔴 hz:e82938e1:D24: ANULAR la cuenta sin cobrar devuelve el uso que 
     filasDe = () => db.descuentos
     sinCanjes()
     const cuenta = await cuentaAbierta(db)
-    await applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1')
+    await applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1', false, undefined, {}, { conPermisoPropio: true })
     ;(prismaMock.$queryRaw as jest.Mock).mockClear()
 
     await devolverCanjesDeVentaAnuladaEnTx(prismaMock as any, { venueId: VENUE, orderId: cuenta.id, camino: 'cancelOrder' })

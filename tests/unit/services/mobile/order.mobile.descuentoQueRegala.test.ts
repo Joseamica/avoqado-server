@@ -50,7 +50,7 @@ const bitacoraDelRegalo = () => bitacoras().find(b => b.action === 'VENTA_SIN_RE
 
 /** Venta de una playera de $100 con `discount` (centavos) libre: la app nueva en línea, sin permiso de cortesía. */
 function crear(extra: Partial<CreateOrderInput> = {}) {
-  return createOrderWithItems('venue-1', {
+  return createOrderWithItems('venue-1', { descuentoConPermisoPropio: true, 
     staffId: 'staff-1',
     source: 'AVOQADO_ANDROID',
     externalId: 'venta-1',
