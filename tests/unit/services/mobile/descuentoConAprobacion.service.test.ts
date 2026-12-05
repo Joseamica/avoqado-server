@@ -526,3 +526,151 @@ describe('D4 · el descuento de un RENGLÓN (también vales): `buildOrderItemsDa
     expect(r.itemDiscountTotal).toBe(20)
   })
 })
+
+// D6 (hz:1d10e3f9:D6): el descuento de cuenta de quien no tiene «Aplicar descuentos». La ruta acredita el PIN del cuerpo (lo reclama
+// ESTA venta en su transacción), el gerente del PIN por encabezado o la venta de la cola sin permiso; el servicio guarda quién lo puso,
+// quién lo autorizó y el rastro.
+describe('D6 · descuento de cuenta con el PIN pedido al tocarlo, por encabezado o de la cola sin permiso', () => {
+  const conDescuento = (extra: Fila = {}) => venta({ discount: 1000, performedBy: 'sesion-1', ...extra })
+  const bitacora = (accion: string) =>
+    (prismaMock.activityLog.create as jest.Mock).mock.calls.map(c => c[0].data).filter((d: Fila) => d.action === accion)
+  const PIN = { token: 'pin-1', autorizadoPor: 'sv-gerente', pidio: 'sv-mesero' }
+  /** La tabla de PINs: `reclamado` = ya lo usó otra venta. Las membresías vivas: todas salvo `borradas`. */
+  const pines = (reclamado = false, borradas: string[] = []) => {
+    const reclamos: Fila[] = []
+    prismaMock.permissionOverride.updateMany.mockImplementation(async (args: any) => {
+      reclamos.push(args)
+      return { count: reclamado ? 0 : 1 }
+    })
+    prismaMock.staffVenue.findMany.mockImplementation(async ({ where }: any) =>
+      (where.id.in as string[]).filter(id => !borradas.includes(id)).map(id => ({ id })),
+    )
+    return reclamos
+  }
+
+  it('🔴 con el PIN del cuerpo: la venta lo reclama para SU orden; la fila lleva a quien lo pidió y al gerente; DISCOUNT_APPLIED', async () => {
+    const db = baseEnMemoria()
+    const reclamos = pines()
+    const creada = await createOrderWithItems(VENUE, conDescuento({ descuentoDeCuentaPin: PIN }))
+    expect(reclamos).toEqual([
+      {
+        where: { token: 'pin-1', venueId: VENUE, consumedAt: null },
+        data: { consumedAt: expect.any(Date), consumedRoute: `venta:${creada.id}` },
+      },
+    ])
+    expect(db.descuentos.filter(d => d.orderId === creada.id)).toEqual([
+      expect.objectContaining({ name: 'Descuento de la cuenta', amount: 10, appliedById: 'sv-mesero', authorizedById: 'sv-gerente' }),
+    ])
+    expect(bitacora('DISCOUNT_APPLIED')).toEqual([
+      expect.objectContaining({
+        venueId: VENUE,
+        entityId: creada.id,
+        data: expect.objectContaining({ orderId: creada.id, amount: 10, aplicadoPor: 'sv-mesero', autorizadoPor: 'sv-gerente' }),
+      }),
+    ])
+    expect(bitacora('DESCUENTO_SIN_PERMISO_SIN_RED')).toEqual([])
+  })
+
+  it('🔴 en línea, el PIN que ya usó OTRA venta: 403 y la venta no nace (la transacción se revierte)', async () => {
+    const db = baseEnMemoria()
+    pines(true)
+    await expect(createOrderWithItems(VENUE, conDescuento({ descuentoDeCuentaPin: PIN }))).rejects.toMatchObject({
+      statusCode: 403,
+      code: 'DESCUENTO_DE_CUENTA_SIN_AUTORIZACION',
+    })
+    expect(bitacora('DISCOUNT_APPLIED')).toEqual([])
+    void db
+  })
+
+  it('🔴 de la cola, el PIN ya usado: entra (ya se cobró), sin autorizador y marcada', async () => {
+    const db = baseEnMemoria()
+    pines(true)
+    const creada = await createOrderWithItems(
+      VENUE,
+      conDescuento({ descuentoDeCuentaPin: PIN, isOfflineReplay: true, externalId: 'cola-pin' }),
+    )
+    const [fila] = db.descuentos.filter(d => d.orderId === creada.id)
+    expect(fila).toMatchObject({ amount: 10, appliedById: 'sv-sesion-1' })
+    expect(fila.authorizedById ?? null).toBeNull()
+    expect(bitacora('DESCUENTO_SIN_PERMISO_SIN_RED')).toEqual([
+      expect.objectContaining({ entityId: creada.id, data: expect.objectContaining({ externalId: 'cola-pin', amount: 10 }) }),
+    ])
+  })
+
+  it('🔴 el gerente del PIN ya no existe (borrado definitivo): de la cola entra sin él en vez de tumbarse (Codex r3 #8)', async () => {
+    const db = baseEnMemoria()
+    pines(false, ['sv-gerente'])
+    const creada = await createOrderWithItems(
+      VENUE,
+      conDescuento({ descuentoDeCuentaPin: PIN, isOfflineReplay: true, externalId: 'cola-2' }),
+    )
+    const [fila] = db.descuentos.filter(d => d.orderId === creada.id)
+    expect(fila.authorizedById ?? null).toBeNull()
+    expect(bitacora('DESCUENTO_SIN_PERMISO_SIN_RED')).toHaveLength(1)
+  })
+
+  it('quien pidió el PIN ya no existe: lo puso la sesión, autorizado por el gerente', async () => {
+    const db = baseEnMemoria()
+    pines(false, ['sv-mesero'])
+    const creada = await createOrderWithItems(VENUE, conDescuento({ descuentoDeCuentaPin: PIN }))
+    expect(db.descuentos.find(d => d.orderId === creada.id)).toMatchObject({ appliedById: 'sv-sesion-1', authorizedById: 'sv-gerente' })
+  })
+
+  it('el descuento del CATÁLOGO por id también lleva al gerente y su DISCOUNT_APPLIED (Codex r2 #10)', async () => {
+    const db = baseEnMemoria()
+    pines()
+    const creada = await createOrderWithItems(VENUE, venta({ orderDiscountId: LIBRE, performedBy: 'sesion-1', descuentoDeCuentaPin: PIN }))
+    expect(db.descuentos.filter(d => d.orderId === creada.id)).toEqual([
+      expect.objectContaining({ discountId: LIBRE, appliedById: 'sv-mesero', authorizedById: 'sv-gerente' }),
+    ])
+    expect(bitacora('DISCOUNT_APPLIED')).toEqual([
+      expect.objectContaining({ data: expect.objectContaining({ discountId: LIBRE, autorizadoPor: 'sv-gerente' }) }),
+    ])
+  })
+
+  it('con el PIN por encabezado: la sesión lo puso y el gerente lo autorizó (no hay token que reclamar)', async () => {
+    const db = baseEnMemoria()
+    const reclamos = pines()
+    const creada = await createOrderWithItems(VENUE, conDescuento({ descuentoDeCuentaAutorizadoPor: 'sv-gerente' }))
+    expect(reclamos).toEqual([])
+    expect(db.descuentos.find(d => d.orderId === creada.id)).toMatchObject({ appliedById: 'sv-sesion-1', authorizedById: 'sv-gerente' })
+  })
+
+  it('🔴 de la cola sin permiso ni PIN: entra, a nombre de la sesión, sin autorizador y con su rastro', async () => {
+    const db = baseEnMemoria()
+    const creada = await createOrderWithItems(
+      VENUE,
+      conDescuento({ isOfflineReplay: true, externalId: 'cola-1', descuentoDeCuentaSinPermisoEnLaCola: true }),
+    )
+    const filas = db.descuentos.filter(d => d.orderId === creada.id)
+    expect(filas).toEqual([expect.objectContaining({ amount: 10, appliedById: 'sv-sesion-1' })])
+    expect(filas[0].authorizedById ?? null).toBeNull()
+    expect(bitacora('DESCUENTO_SIN_PERMISO_SIN_RED')).toEqual([
+      expect.objectContaining({
+        entityId: creada.id,
+        data: expect.objectContaining({ orderId: creada.id, amount: 10, externalId: 'cola-1' }),
+      }),
+    ])
+    expect(bitacora('DISCOUNT_APPLIED')).toEqual([])
+    expect(avisarVentaSinRed).not.toHaveBeenCalledWith(VENUE, 'DESCUENTO_DE_CUENTA_SIN_PERMISO', expect.anything())
+  })
+
+  it('con el permiso propio: la fila es la de siempre (el vendedor), sin autorizador; su DISCOUNT_APPLIED dice quién lo hizo (la sesión, Codex r4 #8)', async () => {
+    const db = baseEnMemoria()
+    const creada = await createOrderWithItems(VENUE, conDescuento())
+    const [fila] = db.descuentos.filter(d => d.orderId === creada.id)
+    expect(fila).toMatchObject({ amount: 10, appliedById: 'sv-staff-1' })
+    expect(fila.authorizedById ?? null).toBeNull()
+    expect(bitacora('DISCOUNT_APPLIED')).toEqual([
+      expect.objectContaining({ data: expect.objectContaining({ amount: 10, aplicadoPor: 'sv-sesion-1', autorizadoPor: null }) }),
+    ])
+    expect(bitacora('DESCUENTO_SIN_PERMISO_SIN_RED')).toEqual([])
+  })
+
+  it('Mesas: el gerente del PIN de discounts:apply queda como autorizador de la fila (Codex r1 #12)', async () => {
+    const db = baseEnMemoria()
+    const cuenta = await cuentaAbierta(db)
+    await applyOrderDiscount(VENUE, cuenta.id, LIBRE, 'sesion-1', false, undefined, {}, { autorizadoPor: 'sv-gerente' })
+    expect(cuenta.filas()).toEqual([expect.objectContaining({ appliedById: 'sv-sesion-1', authorizedById: 'sv-gerente' })])
+  })
+})
