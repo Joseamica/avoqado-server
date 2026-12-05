@@ -11,7 +11,7 @@ import request from 'supertest'
 import { StaffRole } from '@prisma/client'
 import app from '@/app'
 import prisma from '@/utils/prismaClient'
-import { PaymentEffectsJob } from '@/jobs/payment-effects.job'
+import { claimPaymentEffects, runClaimedPaymentEffect } from '@/services/tpv/paymentEffects.service'
 import { exigirBaseDesechable } from './webhookCheckpoint.fixture'
 import { crearNegocioDelMotor, type NegocioDelMotor } from './motorDelSdkPropio.fixture'
 
@@ -65,8 +65,24 @@ const efectos = (paymentId: string) =>
 const bitacora = (paymentId: string) =>
   prisma.activityLog.findMany({ where: { venueId: f.venueId, action: 'CARD_RECORDED_WITHOUT_PERMISSION', entityId: paymentId }, take: 5 })
 const avisos = (paymentId: string) =>
-  prisma.notification.findMany({ where: { venueId: f.venueId, entityId: paymentId, entityType: 'Payment' }, orderBy: { recipientId: 'asc' }, take: 10 })
-const barrer = () => new PaymentEffectsJob({ cron: { start: jest.fn(), stop: jest.fn() } }).runNow()
+  prisma.notification.findMany({
+    where: { venueId: f.venueId, entityId: paymentId, entityType: 'Payment' },
+    orderBy: { recipientId: 'asc' },
+    take: 10,
+  })
+/**
+ * El barrido de efectos, sólo para este negocio: el reclamo toma un lote de 25 de TODA la base y, con todas las suites
+ * juntas, otros archivos dejan efectos vencidos delante (D15). Lo vencido de este negocio va primero y sólo se corre eso.
+ */
+const barrer = async () => {
+  const ahora = new Date()
+  await prisma.paymentEffect.updateMany({
+    where: { venueId: f.venueId, status: 'PENDING', nextAttemptAt: { lte: ahora } },
+    data: { nextAttemptAt: new Date(0) },
+  })
+  const claims = (await claimPaymentEffects({ now: ahora })).filter(c => c.venueId === f.venueId)
+  for (const c of claims) await runClaimedPaymentEffect(c)
+}
 const es2xx = (status: number) => status >= 200 && status < 300
 
 beforeAll(async () => {
