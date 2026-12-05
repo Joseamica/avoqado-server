@@ -23,7 +23,14 @@ import {
 import { type Caja, cajaDeLaPeticion, cajaKey, sesionAbiertaWhere } from '../shared/cajaDelAparato'
 import { isAutoClosedSession } from '../shared/cashDrawerAutoClose'
 import { asegurarLaLiga } from '../shared/parejaDeCierre'
-import { adoptarAntesDeFirmar, paymentIdDeLaVentaDelServidor } from '../shared/cashDrawerPosting'
+import {
+  adoptarAntesDeFirmar,
+  cashRefundDrawerLocalId,
+  efectivoAntesDeAbrir,
+  NOTA_ANTES_DE_ABRIR,
+  paymentIdDeLaVentaDelServidor,
+} from '../shared/cashDrawerPosting'
+import { getContext } from '@/observability/executionContext'
 import { Decimal } from '@prisma/client/runtime/library'
 import { CashDrawerEventType, Prisma } from '@prisma/client'
 
@@ -71,25 +78,57 @@ export function normalizeLocalId(raw: unknown, campo = 'localId'): string | null
 
 /**
  * Get the current open cash drawer session for a venue, including all events.
+ * Varias cajas (Task 5): la gaveta de la caja del aparato que pregunta («Ninguna» no tiene), o la de `caja` si se pide una.
  */
-export async function getCurrentSession(venueId: string, incluirEsperado = false) {
-  // Varias cajas (Task 5): la gaveta de la caja del aparato que pregunta («Ninguna» no tiene).
-  const caja = await cajaDeLaPeticion(prisma, venueId)
-  if (caja.tipo === 'NINGUNA') return null
+export async function getCurrentSession(venueId: string, incluirEsperado = false, caja?: Caja) {
+  const deQuien = caja ?? (await cajaDeLaPeticion(prisma, venueId))
+  if (deQuien.tipo === 'NINGUNA') return null
   const session = await prisma.cashDrawerSession.findFirst({
-    where: sesionAbiertaWhere(venueId, caja),
-    include: {
-      events: {
-        orderBy: { createdAt: 'desc' },
-      },
-    },
+    where: sesionAbiertaWhere(venueId, deQuien),
+    include: { events: { orderBy: { createdAt: 'desc' } } },
   })
-
-  if (!session) {
-    return null
-  }
-
+  if (!session) return null
   return formatSession(session, incluirEsperado, await llavesDeLosCobros(venueId, session.events))
+}
+
+/** La caja de `?caja=`: `PRINCIPAL` o el id de una caja de ESTE negocio (archivada incluida: es una lectura). Otra cosa → 404. */
+async function cajaPedida(venueId: string, pedida: string): Promise<Caja> {
+  if (pedida === 'PRINCIPAL') return { tipo: 'PRINCIPAL' }
+  const caja = /^c[a-z0-9]{24}$/.test(pedida)
+    ? await prisma.cashRegister.findFirst({ where: { id: pedida, venueId }, select: { id: true } })
+    : null
+  if (!caja) throw new NotFoundError('Esa caja no existe en este negocio', 'CAJA_NO_EXISTE')
+  return { tipo: 'EXTRA', id: caja.id }
+}
+
+/**
+ * `GET …/cash-drawer/current` (varias cajas, Task 8). `sesion` es lo de siempre (la gaveta abierta de la caja, o null), y al lado viaja
+ * la caja que se contestó, lo cobrado antes de abrir hoy en ella (lo que la apertura va a sumar sola) y su último cierre (el prellenado
+ * del fondo). `cajaPedida` (`?caja=PRINCIPAL|<id>`) elige la caja; sin él, la del aparato que pregunta (app vieja o sin aparato: la
+ * principal), como hoy.
+ */
+export async function getCajaActual(venueId: string, incluirEsperado = false, pedida?: string) {
+  const caja = pedida ? await cajaPedida(venueId, pedida) : await cajaDeLaPeticion(prisma, venueId)
+  if (caja.tipo === 'NINGUNA') {
+    return { sesion: null, caja: { id: null, nombre: 'Ninguna', ninguna: true }, efectivoAntesDeAbrir: null, ultimaCerradaId: null }
+  }
+  const cashRegisterId = cajaKey(caja)
+  const [sesion, registro, ultimaCerrada, antes] = await Promise.all([
+    getCurrentSession(venueId, incluirEsperado, caja),
+    cashRegisterId ? prisma.cashRegister.findFirst({ where: { id: cashRegisterId, venueId }, select: { name: true } }) : null,
+    prisma.cashDrawerSession.findFirst({
+      where: { venueId, cashRegisterId, status: 'CLOSED' },
+      orderBy: [{ closedAt: 'desc' }, { id: 'desc' }],
+      select: { id: true },
+    }),
+    efectivoAntesDeAbrir(prisma, { venueId, caja }),
+  ])
+  return {
+    sesion,
+    caja: { id: cashRegisterId, nombre: registro?.name ?? 'Caja principal', ninguna: false },
+    efectivoAntesDeAbrir: antes ? { cents: antes.cents, desde: antes.desde.toISOString() } : null,
+    ultimaCerradaId: ultimaCerrada?.id ?? null,
+  }
 }
 
 // ============================================================================
@@ -1112,24 +1151,78 @@ export async function getHistory(venueId: string, page: number = 1, pageSize: nu
  */
 export const TENDER_BREAKDOWN_MAX_DIAS = 92
 
-export async function getTenderBreakdown(venueId: string, from: Date, to: Date) {
-  if (to.getTime() < from.getTime()) {
-    throw new BadRequestError('`from` debe ser anterior a `to`')
+/** ponytail: tope de movimientos de UNA sesión que dicen qué adoptó antes de abrir (ventas de esa mañana y reembolsos). */
+const MAX_ADOPTADOS_POR_SESION = 2000
+
+/**
+ * El alcance del desglose (D-M17d). Con `sesionId`: los pagos de SU caja que llegaron en `[openedAt, closedAt]` más los que esa sesión
+ * adoptó antes de abrir (los ids salen de sus movimientos; el importe, del pago). Sin él, desde la TPV: todo, como hoy (sus «Reportes»);
+ * desde un POS: sólo la caja del que llama (app vieja o sin aparato = la principal). Los movimientos del cajón nunca alimentan las ventas.
+ */
+async function alcanceDelDesglose(
+  venueId: string,
+  from: Date,
+  to: Date,
+  sesionId?: string,
+): Promise<{ where: Prisma.PaymentWhereInput; from: Date; to: Date }> {
+  const base = { venueId, status: 'COMPLETED' as const }
+  if (!sesionId) {
+    if (getContext()?.terminalSerial) return { where: { ...base, createdAt: { gte: from, lte: to } }, from, to }
+    const caja = await cajaDeLaPeticion(prisma, venueId)
+    // «Ninguna» no tiene corte propio: lee la principal, como una app vieja.
+    const cashRegisterId = caja.tipo === 'EXTRA' ? caja.id : null
+    return { where: { ...base, cashRegisterId, sinCaja: false, createdAt: { gte: from, lte: to } }, from, to }
   }
-  if (to.getTime() - from.getTime() > TENDER_BREAKDOWN_MAX_DIAS * 24 * 60 * 60 * 1000) {
-    throw new BadRequestError(`El desglose por método cubre como máximo ${TENDER_BREAKDOWN_MAX_DIAS} días por consulta`)
+  const sesion = await prisma.cashDrawerSession.findFirst({
+    where: { id: sesionId, venueId },
+    select: { id: true, cashRegisterId: true, openedAt: true, closedAt: true },
+  })
+  if (!sesion) throw new NotFoundError('Esa caja no existe en este negocio', 'SESION_NO_EXISTE')
+  const prefijoReembolso = cashRefundDrawerLocalId('')
+  const movimientos = await prisma.cashDrawerEvent.findMany({
+    where: {
+      sessionId: sesion.id,
+      OR: [{ note: { startsWith: NOTA_ANTES_DE_ABRIR } }, { localId: { startsWith: prefijoReembolso } }],
+    },
+    select: { localId: true },
+    take: MAX_ADOPTADOS_POR_SESION,
+  })
+  const adoptados = movimientos
+    .map(m =>
+      m.localId?.startsWith(prefijoReembolso) ? m.localId.slice(prefijoReembolso.length) || null : paymentIdDeLaVentaDelServidor(m.localId),
+    )
+    .filter((id): id is string => !!id)
+  const hasta = sesion.closedAt ?? new Date()
+  const enSuVentana: Prisma.PaymentWhereInput = {
+    cashRegisterId: sesion.cashRegisterId,
+    sinCaja: false,
+    createdAt: { gte: sesion.openedAt, lte: hasta },
   }
+  return {
+    where: { ...base, ...(adoptados.length ? { OR: [enSuVentana, { id: { in: adoptados } }] } : enSuVentana) },
+    from: sesion.openedAt,
+    to: hasta,
+  }
+}
+
+export async function getTenderBreakdown(venueId: string, from: Date, to: Date, sesionId?: string) {
+  // Con `sesionId` la ventana es la de la sesión (`from`/`to` del llamador no cuentan).
+  if (!sesionId) {
+    if (to.getTime() < from.getTime()) {
+      throw new BadRequestError('`from` debe ser anterior a `to`')
+    }
+    if (to.getTime() - from.getTime() > TENDER_BREAKDOWN_MAX_DIAS * 24 * 60 * 60 * 1000) {
+      throw new BadRequestError(`El desglose por método cubre como máximo ${TENDER_BREAKDOWN_MAX_DIAS} días por consulta`)
+    }
+  }
+  const alcance = await alcanceDelDesglose(venueId, from, to, sesionId)
 
   // 🔴 Se agrega en SQL, no en memoria: antes era un `findMany` sin `take` que traía cada cobro
   // del rango para sumarlo en un `Map` — la misma clase de consulta que tumbó producción el
   // 1-sep-2026. `groupBy` devuelve una fila por método, cueste lo que cueste el rango.
   const grupos = await prisma.payment.groupBy({
     by: ['method'],
-    where: {
-      venueId,
-      status: 'COMPLETED',
-      createdAt: { gte: from, lte: to },
-    },
+    where: alcance.where,
     _sum: { amount: true, tipAmount: true },
     _count: { _all: true },
   })
@@ -1157,7 +1250,7 @@ export async function getTenderBreakdown(venueId: string, from: Date, to: Date) 
 
   const totalTips = Number(tenderBreakdown.reduce((sum, t) => sum + t.tips, 0).toFixed(2))
 
-  return { tenderBreakdown, totalTips, from: from.toISOString(), to: to.toISOString() }
+  return { tenderBreakdown, totalTips, from: alcance.from.toISOString(), to: alcance.to.toISOString() }
 }
 
 // ============================================================================
