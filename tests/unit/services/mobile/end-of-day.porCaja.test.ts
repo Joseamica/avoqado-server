@@ -56,8 +56,24 @@ describe('getEndOfDaySummary · por caja (decisión 15)', () => {
     const r: any = await getEndOfDaySummary('venue-1', undefined, true)
 
     expect(r.porCaja).toEqual([
-      { cajaId: null, nombre: 'Caja principal', abierta: false, debeHaberCents: 421000, contadoCents: 420000, diferenciaCents: -1000 },
-      { cajaId: 'barra', nombre: 'Barra', abierta: true, debeHaberCents: 185000, contadoCents: null, diferenciaCents: null },
+      {
+        cajaId: null,
+        nombre: 'Caja principal',
+        abierta: false,
+        debeHaberCents: 421000,
+        contadoCents: 420000,
+        diferenciaCents: -1000,
+        enCursoCents: null,
+      },
+      {
+        cajaId: 'barra',
+        nombre: 'Barra',
+        abierta: true,
+        debeHaberCents: 185000,
+        contadoCents: null,
+        diferenciaCents: null,
+        enCursoCents: 185000,
+      },
     ])
     expect(r.sinCajaCents).toBe(9000)
     expect(r.porCajaTotal).toEqual({ debeHaberCents: 615000, contadoCents: 420000, diferenciaCents: -1000 })
@@ -88,8 +104,24 @@ describe('getEndOfDaySummary · por caja (decisión 15)', () => {
     const r: any = await getEndOfDaySummary('venue-1')
 
     expect(r.porCaja).toEqual([
-      { cajaId: null, nombre: 'Caja principal', abierta: false, debeHaberCents: null, contadoCents: 420000, diferenciaCents: null },
-      { cajaId: 'barra', nombre: 'Barra', abierta: true, debeHaberCents: null, contadoCents: null, diferenciaCents: null },
+      {
+        cajaId: null,
+        nombre: 'Caja principal',
+        abierta: false,
+        debeHaberCents: null,
+        contadoCents: 420000,
+        diferenciaCents: null,
+        enCursoCents: null,
+      },
+      {
+        cajaId: 'barra',
+        nombre: 'Barra',
+        abierta: true,
+        debeHaberCents: null,
+        contadoCents: null,
+        diferenciaCents: null,
+        enCursoCents: null,
+      },
     ])
     expect(r.porCajaTotal).toEqual({ debeHaberCents: null, contadoCents: 420000, diferenciaCents: null })
     expect(r.sinCajaCents).toBe(9000)
@@ -138,7 +170,48 @@ describe('getEndOfDaySummary · por caja (decisión 15)', () => {
     prismaMock.cashDrawerEvent.groupBy.mockResolvedValue([ventas('s9', 'CASH_SALE', 200), ventas('s9', 'PAY_IN', 10)])
     const r: any = await getEndOfDaySummary('venue-1', undefined, true)
     expect(r.porCaja).toEqual([
-      { cajaId: null, nombre: 'Caja principal', abierta: false, debeHaberCents: 51000, contadoCents: null, diferenciaCents: null },
+      {
+        cajaId: null,
+        nombre: 'Caja principal',
+        abierta: false,
+        debeHaberCents: 51000,
+        contadoCents: null,
+        diferenciaCents: null,
+        enCursoCents: null,
+      },
     ])
+  })
+
+  it('🔴 M-1: Barra se cerró con −$10 y se reabrió → la fila trae enCursoCents con lo del turno en curso (ya dentro de debeHaberCents)', async () => {
+    prismaMock.cashDrawerSession.findMany.mockResolvedValue([
+      sesion('b1', 'barra', 'CLOSED', 500, { contado: 990, diferencia: -10 }),
+      sesion('b2', 'barra', 'OPEN', 500),
+    ])
+    prismaMock.cashDrawerEvent.groupBy.mockResolvedValue([ventas('b2', 'CASH_SALE', 200)])
+
+    const r: any = await getEndOfDaySummary('venue-1', undefined, true)
+    expect(r.porCaja).toEqual([
+      {
+        cajaId: 'barra',
+        nombre: 'Barra',
+        abierta: true,
+        debeHaberCents: 170000,
+        contadoCents: 99000,
+        diferenciaCents: -1000,
+        enCursoCents: 70000,
+      },
+    ])
+    // Conteo ciego: tampoco viaja lo del turno en curso.
+    expect(((await getEndOfDaySummary('venue-1')) as any).porCaja[0].enCursoCents).toBeNull()
+  })
+
+  it('🔴 si la lectura de «Sin caja» falla, el cierre del día responde igual, sin `sinCajaCents` (ausente = sin dato)', async () => {
+    prismaMock.$queryRaw.mockRejectedValue(new Error('se cayó la base'))
+    const r: any = await getEndOfDaySummary('venue-1', undefined, true)
+    expect(r).not.toHaveProperty('sinCajaCents')
+    expect(r.porCaja).toHaveLength(2)
+    expect(r.porCajaTotal).toEqual({ debeHaberCents: null, contadoCents: 420000, diferenciaCents: -1000 })
+    expect(r.sales.totalCents).toBe(10000)
+    expect(r.readyToClose).toBe(false)
   })
 })

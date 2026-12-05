@@ -1177,7 +1177,7 @@ async function alcanceDelDesglose(
     where: { id: sesionId, venueId },
     select: { id: true, cashRegisterId: true, openedAt: true, closedAt: true },
   })
-  if (!sesion) throw new NotFoundError('Esa caja no existe en este negocio', 'SESION_NO_EXISTE')
+  if (!sesion) throw new NotFoundError('Esa sesión de caja no existe en este negocio', 'SESION_NO_EXISTE')
   const prefijoReembolso = cashRefundDrawerLocalId('')
   const movimientos = await prisma.cashDrawerEvent.findMany({
     where: {
@@ -1197,6 +1197,8 @@ async function alcanceDelDesglose(
     cashRegisterId: sesion.cashRegisterId,
     sinCaja: false,
     createdAt: { gte: sesion.openedAt, lte: hasta },
+    // Un cobro sin red hecho ANTES de abrir que esta sesión no adoptó no es suyo (aunque llegara con ella abierta), como en el conciliador.
+    OR: [{ horaDelCobro: null }, { horaDelCobro: { gte: sesion.openedAt } }],
   }
   return {
     where: { ...base, ...(adoptados.length ? { OR: [enSuVentana, { id: { in: adoptados } }] } : enSuVentana) },

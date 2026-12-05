@@ -363,6 +363,18 @@ describe('varias cajas · tender-breakdown por caja', () => {
     expect(r.tenderBreakdown).toEqual(await comoHoy(n.venueId, s.openedAt, s.closedAt!))
   })
 
+  it('🔴 M-2a: un cobro sin red hecho ANTES de abrir que la sesión no adoptó no entra en su desglose aunque llegue con ella abierta', async () => {
+    const n = await negocio()
+    const s = await n.sesion(null, hace(100), 500)
+    await n.cobro(100, hace(50), null, { hora: hace(50) })
+    // Cobrado hace 2 h sin red (antes de abrir), llegó hace 40 min; nadie lo adoptó.
+    await n.cobro(80, hace(40), null, { hora: hace(120) })
+
+    const r = await desde(null, () => getTenderBreakdown(n.venueId, hace(120), new Date(), s.id))
+
+    expect(efectivo(r)).toBe(100)
+  })
+
   it('?sesionId= de otra sucursal → 404', async () => {
     const n = await negocio()
     const otra = await negocio()
@@ -383,12 +395,23 @@ describe('varias cajas · «Cierre del día» por caja (SQL real)', () => {
     // La venta tardía de un turno ya cerrado (D4) ya la contó SU cajón: no es «Sin caja».
     const tardia = await n.cobro(40, hace(15), null)
     await prisma.payment.update({ where: { id: tardia.id }, data: { posRawData: { ventaDeTurnoCerrado: true } } })
+    // I-1: el efectivo que entra de SoftRestaurant lleva su propia caja: tampoco es «Sin caja».
+    const soft = await n.cobro(55, hace(12), null)
+    await prisma.payment.update({ where: { id: soft.id }, data: { originSystem: 'POS_SOFTRESTAURANT' } })
 
     const r = await getEndOfDaySummary(n.venueId, undefined, true)
 
     expect(r.sinCajaCents).toBe(9000)
     expect(r.porCaja).toEqual([
-      { cajaId: null, nombre: 'Caja principal', abierta: true, debeHaberCents: 60000, contadoCents: null, diferenciaCents: null },
+      {
+        cajaId: null,
+        nombre: 'Caja principal',
+        abierta: true,
+        debeHaberCents: 60000,
+        contadoCents: null,
+        diferenciaCents: null,
+        enCursoCents: 60000,
+      },
     ])
     expect(r.porCajaTotal).toEqual({ debeHaberCents: 69000, contadoCents: 0, diferenciaCents: null })
   })
@@ -405,7 +428,15 @@ describe('varias cajas · «Cierre del día» por caja (SQL real)', () => {
 
     const abierta = await getEndOfDaySummary(n.venueId, referencia, true)
     expect(abierta.porCaja).toEqual([
-      { cajaId: n.barraId, nombre: 'Barra', abierta: true, debeHaberCents: 35000, contadoCents: null, diferenciaCents: null },
+      {
+        cajaId: n.barraId,
+        nombre: 'Barra',
+        abierta: true,
+        debeHaberCents: 35000,
+        contadoCents: null,
+        diferenciaCents: null,
+        enCursoCents: 35000,
+      },
     ])
     expect(abierta.sinCajaCents).toBe(0)
 
@@ -415,7 +446,15 @@ describe('varias cajas · «Cierre del día» por caja (SQL real)', () => {
     })
     const cerrada = await getEndOfDaySummary(n.venueId, referencia, true)
     expect(cerrada.porCaja).toEqual([
-      { cajaId: n.barraId, nombre: 'Barra', abierta: false, debeHaberCents: 35000, contadoCents: 35000, diferenciaCents: 0 },
+      {
+        cajaId: n.barraId,
+        nombre: 'Barra',
+        abierta: false,
+        debeHaberCents: 35000,
+        contadoCents: 35000,
+        diferenciaCents: 0,
+        enCursoCents: null,
+      },
     ])
     expect(cerrada.sinCajaCents).toBe(0)
   })

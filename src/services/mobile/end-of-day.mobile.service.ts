@@ -23,6 +23,7 @@ import { utcTs } from '../../utils/sqlDates'
 import { venueStartOfDay, venueEndOfDay, DEFAULT_TIMEZONE } from '../../utils/datetime'
 import { finDelDiaDeNegocio, hoyDeNegocio, inicioDelDiaDeNegocio } from '../../utils/diaDeNegocio'
 import { dondeHoraRealEntre, sqlRangoHoraRealSql } from '../shared/horaRealDelAparato'
+import { SQL_ES_EFECTIVO } from '../shared/cashDrawerPosting'
 import { valesSinCobrar, type ValesSinCobrar } from '../shared/valesSinCobrar'
 
 export interface EndOfDaySummary {
@@ -65,6 +66,11 @@ export interface EndOfDaySummary {
     debeHaberCents: number | null
     contadoCents: number | null
     diferenciaCents: number | null
+    /**
+     * El «debe haber» de la sesión ABIERTA ahora en esa caja (null si no hay): ya va dentro de `debeHaberCents`; sirve para decir
+     * «incluye el turno abierto». Null también sin `cash-drawer:view-expected` (conteo ciego).
+     */
+    enCursoCents?: number | null
   }>
   /** Las filas + «Sin caja» en «debe haber»; «contado» y «diferencia» sólo de las filas. */
   porCajaTotal?: { debeHaberCents: number | null; contadoCents: number; diferenciaCents: number | null }
@@ -109,7 +115,9 @@ async function efectivoSinCaja(venueId: string, from: Date, to: Date, diaDeNegoc
       AND p.status = 'COMPLETED'
       AND p.type <> 'TEST'
       AND ${ventana}
-      AND (p."fundsFlow" = 'CASH_DRAWER' OR (p."fundsFlow" IS NULL AND (p.method = 'CASH' OR p."tenderCountsAsCash" = true)))
+      -- Sólo lo cobrado en Avoqado (SoftRestaurant lleva su propia caja), como el conciliador.
+      AND p."originSystem" = 'AVOQADO'
+      AND ${SQL_ES_EFECTIVO('p')}
       AND p."posRawData" ->> 'ventaDeTurnoCerrado' IS NULL
       AND p."posRawData" ->> 'cajaDeLaVentaCerrada' IS NULL
       AND NOT EXISTS (
@@ -118,6 +126,26 @@ async function efectivoSinCaja(venueId: string, from: Date, to: Date, diaDeNegoc
       )
   `
   return toCents(filas?.[0]?.total ?? 0)
+}
+
+/** Las sesiones del día: las que se abrieron o se cerraron en él, y TODAS las abiertas (las de `openDrawers`, como hoy). */
+function sesionesDelDia(venueId: string, from: Date, to: Date) {
+  return prisma.cashDrawerSession.findMany({
+    where: { venueId, OR: [{ status: 'OPEN' }, { openedAt: { gte: from, lte: to } }, { closedAt: { gte: from, lte: to } }] },
+    select: {
+      id: true,
+      cashRegisterId: true,
+      cashRegister: { select: { name: true } },
+      status: true,
+      openedByName: true,
+      openedAt: true,
+      startingAmount: true,
+      actualAmount: true,
+      overShort: true,
+    },
+    orderBy: [{ openedAt: 'asc' }, { id: 'asc' }],
+    take: MAX_SESIONES_DEL_DIA,
+  })
 }
 
 export async function getEndOfDaySummary(
@@ -150,23 +178,7 @@ export async function getEndOfDaySummary(
       },
       select: { total: true },
     }),
-    // Las sesiones del día (varias cajas): las que se abrieron o se cerraron en él, y TODAS las abiertas (las de `openDrawers`, como hoy).
-    prisma.cashDrawerSession.findMany({
-      where: { venueId, OR: [{ status: 'OPEN' }, { openedAt: { gte: from, lte: to } }, { closedAt: { gte: from, lte: to } }] },
-      select: {
-        id: true,
-        cashRegisterId: true,
-        cashRegister: { select: { name: true } },
-        status: true,
-        openedByName: true,
-        openedAt: true,
-        startingAmount: true,
-        actualAmount: true,
-        overShort: true,
-      },
-      orderBy: [{ openedAt: 'asc' }, { id: 'asc' }],
-      take: MAX_SESIONES_DEL_DIA,
-    }),
+    sesionesDelDia(venueId, from, to),
     prisma.timeEntry.findMany({
       where: { venueId, status: { in: ['CLOCKED_IN', 'ON_BREAK'] } },
       select: {
@@ -183,7 +195,11 @@ export async function getEndOfDaySummary(
       logger.error('❌ [CIERRE DEL DÍA] no se pudieron leer los vales sin cobrar; el resumen viaja sin ellos', { venueId, error })
       return undefined
     }),
-    efectivoSinCaja(venueId, from, to, !!dia),
+    // Opcional, como los vales: si falla, el cierre viaja sin «Sin caja» (ausente = «sin dato», nunca cero).
+    efectivoSinCaja(venueId, from, to, !!dia).catch((error: unknown) => {
+      logger.error('❌ [CIERRE DEL DÍA] no se pudo leer el efectivo sin caja; el resumen viaja sin él', { venueId, error })
+      return undefined
+    }),
   ])
   const openDrawers = sesiones.filter(s => s.status === 'OPEN')
   const porCaja = await porCajaDelDia(sesiones, incluirRedondeo)
@@ -239,11 +255,11 @@ export async function getEndOfDaySummary(
     listoParaCerrar: openOrders.length === 0 && clockedIn.length === 0,
     porCaja,
     porCajaTotal: {
-      debeHaberCents: incluirRedondeo ? (debeHaberFilas ?? 0) + sinCajaCents : null,
+      debeHaberCents: incluirRedondeo && sinCajaCents !== undefined ? (debeHaberFilas ?? 0) + sinCajaCents : null,
       contadoCents: porCaja.reduce((t, f) => t + (f.contadoCents ?? 0), 0),
       diferenciaCents: incluirRedondeo ? suma(porCaja.map(f => f.diferenciaCents)) : null,
     },
-    sinCajaCents,
+    ...(sinCajaCents !== undefined ? { sinCajaCents } : {}),
     ...(incluirRedondeo ? { cashRounding: roundingCents / 100 } : {}),
     ...(vales ? { unpaidAreaTickets: vales } : {}),
   }
@@ -286,14 +302,18 @@ async function porCajaDelDia(sesiones: SesionDelDia[], verEsperado: boolean): Pr
       debeHaberCents: 0,
       contadoCents: null,
       diferenciaCents: null,
+      enCursoCents: null,
     }
     const contada = s.status !== 'OPEN' && s.actualAmount != null && s.overShort != null
     const esperado = contada ? toCents(s.actualAmount) - toCents(s.overShort) : toCents(s.startingAmount) + (movimientos.get(s.id) ?? 0)
     fila.debeHaberCents = (fila.debeHaberCents ?? 0) + esperado
-    if (s.status === 'OPEN') fila.abierta = true
+    if (s.status === 'OPEN') {
+      fila.abierta = true
+      fila.enCursoCents = (fila.enCursoCents ?? 0) + esperado
+    }
     if (s.status !== 'OPEN' && s.actualAmount != null) fila.contadoCents = (fila.contadoCents ?? 0) + toCents(s.actualAmount)
     if (contada) fila.diferenciaCents = (fila.diferenciaCents ?? 0) + toCents(s.overShort)
     filas.set(llave, fila)
   }
-  return [...filas.values()].map(f => (verEsperado ? f : { ...f, debeHaberCents: null, diferenciaCents: null }))
+  return [...filas.values()].map(f => (verEsperado ? f : { ...f, debeHaberCents: null, diferenciaCents: null, enCursoCents: null }))
 }

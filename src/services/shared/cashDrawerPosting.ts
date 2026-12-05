@@ -875,7 +875,8 @@ export function notaAntesDeAbrir(hora: Date, tz: string): string {
   return `${NOTA_ANTES_DE_ABRIR}${formatInVenueTimezone(hora, isValidTimezone(tz) ? tz : DEFAULT_TIMEZONE, 'HH:mm')}`
 }
 
-const SQL_ES_EFECTIVO = (alias: 'p' | 'r') =>
+/** ¿El pago es efectivo del cajón? (`paymentCountsAsDrawerCash` en SQL). Lo usan la apertura, la hoja y el «Cierre del día». */
+export const SQL_ES_EFECTIVO = (alias: 'p' | 'r') =>
   Prisma.sql`(${Prisma.raw(alias)}."fundsFlow" = 'CASH_DRAWER' OR (${Prisma.raw(alias)}."fundsFlow" IS NULL AND (${Prisma.raw(alias)}.method = 'CASH' OR ${Prisma.raw(alias)}."tenderCountsAsCash" = true)))`
 
 /**
