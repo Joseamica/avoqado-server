@@ -1,4 +1,5 @@
 import {
+  BatchStatus,
   FeatureCategory,
   InterVenueTransferMode,
   InterVenueTransferVarianceReason,
@@ -15,6 +16,7 @@ import {
   receiveInterVenueTransfer,
   resolveInterVenueTransferVariance,
 } from '@/services/dashboard/interVenueTransfer.service'
+import { quarantineBatch } from '@/services/dashboard/fifoBatch.service'
 
 describe('inter-venue raw-material transfer flow', () => {
   const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
@@ -269,6 +271,144 @@ describe('inter-venue raw-material transfer flow', () => {
       'staff-receiver',
     )
     expect(completed?.status).toBe('COMPLETED_WITH_VARIANCE')
+  })
+
+  // hz:a66e7173:D2 — el lote de destino que se RETUVO entre la 1.ª y la 2.ª recepción no revive.
+  it('🔴 a 2nd receipt into a QUARANTINED destination lot keeps it held and out of available stock', async () => {
+    const transfer = await createInterVenueTransfer(
+      destinationVenueId,
+      {
+        mode: InterVenueTransferMode.PULL,
+        sourceVenueId,
+        destinationVenueId,
+        items: [{ sourceRawMaterialId, destinationRawMaterialId, quantity: 2 }],
+      },
+      'staff-requester',
+    )
+    await approveInterVenueTransfer(sourceVenueId, transfer.id, 'staff-approver')
+    const itemId = transfer.items[0].id
+    await dispatchInterVenueTransfer(
+      sourceVenueId,
+      transfer.id,
+      { idempotencyKey: '5d0a3c55-4b7e-4f43-9e1a-0d2f8f0b6a11', items: [{ itemId, quantity: 2 }] },
+      'staff-dispatcher',
+    )
+    await receiveInterVenueTransfer(
+      destinationVenueId,
+      transfer.id,
+      { idempotencyKey: '8f3b2a61-1c4d-4e2b-a7f9-3b6c5d4e2f12', items: [{ itemId, quantity: 1 }] },
+      'staff-receiver',
+    )
+    const allocation = await prisma.interVenueTransferAllocation.findFirstOrThrow({ where: { itemId } })
+    const loteId = allocation.destinationBatchId!
+    await quarantineBatch(destinationVenueId, loteId, 'empaque roto')
+    const antes = (await prisma.rawMaterial.findUniqueOrThrow({ where: { id: destinationRawMaterialId } })).currentStock
+
+    const completed = await receiveInterVenueTransfer(
+      destinationVenueId,
+      transfer.id,
+      { idempotencyKey: 'c2e4f6a8-0b1d-4f3e-8a5c-7e9f1b3d5c13', items: [{ itemId, quantity: 1 }] },
+      'staff-receiver',
+    )
+    expect(completed?.status).toBe('COMPLETED')
+
+    const lote = await prisma.stockBatch.findUniqueOrThrow({ where: { id: loteId } })
+    expect(lote.status).toBe(BatchStatus.QUARANTINED) // antes: ACTIVE con 2
+    expect(lote.remainingQuantity.toString()).toBe('2')
+    expect(lote.initialQuantity.toString()).toBe('2')
+    const despues = await prisma.rawMaterial.findUniqueOrThrow({ where: { id: destinationRawMaterialId } })
+    expect(despues.currentStock.toString()).toBe(antes.toString()) // lo retenido no se suma al disponible
+    const activos = await prisma.stockBatch.findMany({
+      where: { rawMaterialId: destinationRawMaterialId, status: BatchStatus.ACTIVE },
+      take: 50,
+    })
+    expect(activos.reduce((sum, b) => sum.add(b.remainingQuantity), new Prisma.Decimal(0)).toString()).toBe(despues.currentStock.toString())
+
+    // La 2.ª entrada va al kardex con cantidad 0 (el disponible no se movió) y dice a qué lote retenido entró.
+    const entradas = await prisma.rawMaterialMovement.findMany({
+      where: { reference: transfer.id, batchId: loteId, type: RawMaterialMovementType.TRANSFER_IN },
+      orderBy: { createdAt: 'asc' },
+      take: 5,
+    })
+    expect(entradas.map(m => m.quantity.toString())).toEqual(['1', '0'])
+    expect(entradas[1].reason).toContain('retenido')
+    // El kardex del lote suma lo mismo que se movió su parte del disponible: +1 (1.ª) −1 (retener) +0 (2.ª) = 0.
+    const delLote = await prisma.rawMaterialMovement.findMany({ where: { batchId: loteId }, take: 20 })
+    expect(delLote.reduce((sum, m) => sum.add(m.quantity), new Prisma.Decimal(0)).toString()).toBe('0')
+  })
+
+  it('🔴 receiving only into a held lot with nothing available keeps a real average cost (not $0)', async () => {
+    // Insumo de destino nuevo, en 0: recibe 1 kg a $6, se retiene su único lote y recibe el otro kilo.
+    await prisma.stockBatch.create({
+      data: {
+        rawMaterialId: sourceRawMaterialId,
+        venueId: sourceVenueId,
+        batchNumber: `AVG-${suffix}`,
+        initialQuantity: 2,
+        remainingQuantity: 2,
+        unit: Unit.KILOGRAM,
+        costPerUnit: 6,
+        receivedDate: new Date('2026-03-01T00:00:00Z'),
+      },
+    })
+    await prisma.rawMaterial.update({ where: { id: sourceRawMaterialId }, data: { currentStock: { increment: 2 } } })
+    const destino = await prisma.rawMaterial.create({
+      data: {
+        venueId: destinationVenueId,
+        name: 'Harina destino 2',
+        sku: `HARINA-DESTINO-2-${suffix}`,
+        unit: Unit.KILOGRAM,
+        unitType: UnitType.WEIGHT,
+        currentStock: 0,
+        minimumStock: 0,
+        reorderPoint: 0,
+        costPerUnit: 0,
+        avgCostPerUnit: 0,
+      },
+    })
+    const transfer = await createInterVenueTransfer(
+      destinationVenueId,
+      {
+        mode: InterVenueTransferMode.PULL,
+        sourceVenueId,
+        destinationVenueId,
+        items: [{ sourceRawMaterialId, destinationRawMaterialId: destino.id, quantity: 2 }],
+      },
+      'staff-requester',
+    )
+    await approveInterVenueTransfer(sourceVenueId, transfer.id, 'staff-approver')
+    const itemId = transfer.items[0].id
+    await dispatchInterVenueTransfer(
+      sourceVenueId,
+      transfer.id,
+      { idempotencyKey: '0a7e5c3b-9d14-4c2a-8e6f-1b3d5f7a9c21', items: [{ itemId, quantity: 2 }] },
+      'staff-dispatcher',
+    )
+    await receiveInterVenueTransfer(
+      destinationVenueId,
+      transfer.id,
+      { idempotencyKey: '6e4c2a08-7b9d-4f1e-a3c5-9d7b5f3e1a22', items: [{ itemId, quantity: 1 }] },
+      'staff-receiver',
+    )
+    const loteId = (await prisma.interVenueTransferAllocation.findFirstOrThrow({ where: { itemId } })).destinationBatchId!
+    await quarantineBatch(destinationVenueId, loteId, 'olor raro')
+    expect((await prisma.rawMaterial.findUniqueOrThrow({ where: { id: destino.id } })).currentStock.toString()).toBe('0')
+
+    await receiveInterVenueTransfer(
+      destinationVenueId,
+      transfer.id,
+      { idempotencyKey: '3c1e9a7b-5d2f-4b8c-9e0a-7f5d3b1c9e23', items: [{ itemId, quantity: 1 }] },
+      'staff-receiver',
+    )
+
+    const tras = await prisma.rawMaterial.findUniqueOrThrow({ where: { id: destino.id } })
+    expect(tras.currentStock.toString()).toBe('0')
+    expect(tras.avgCostPerUnit.toString()).toBe('6') // antes del arreglo: 0
+    const { releaseBatchFromQuarantine } = await import('@/services/dashboard/fifoBatch.service')
+    await releaseBatchFromQuarantine(destinationVenueId, loteId, 'revisado')
+    const liberado = await prisma.rawMaterial.findUniqueOrThrow({ where: { id: destino.id } })
+    expect(liberado.currentStock.toString()).toBe('2')
+    expect(liberado.avgCostPerUnit.toString()).toBe('6')
   })
 
   it('rejects the operation when either venue loses entitlement', async () => {
