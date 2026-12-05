@@ -173,10 +173,10 @@ describe('D1·$0: conCortesiaSiRegala', () => {
 })
 
 describe('D6 (hz:1d10e3f9:D6): el descuento del catálogo de una MESA pide discounts:apply', () => {
-  const correr = (req: Request) => {
+  const correr = async (req: Request) => {
     const res: any = { status: jest.fn(() => res), json: jest.fn(() => res) }
     const next = jest.fn()
-    checkDescuentoDeMesa(req, res, next)
+    await checkDescuentoDeMesa(req, res, next)
     return { res, next }
   }
 
@@ -184,26 +184,26 @@ describe('D6 (hz:1d10e3f9:D6): el descuento del catálogo de una MESA pide disco
     expect((checkDescuentoDeMesa as any).requiredPermission).toBe('discounts:apply')
   })
 
-  it('sin cortesía ni aprobación: pide discounts:apply al llegar la petición', () => {
+  it('sin cortesía ni aprobación: pide discounts:apply al llegar la petición', async () => {
     const req = request({ discountId: 'disc-10' })
-    const { next } = correr(req)
+    const { next } = await correr(req)
     expect(checkPermission).toHaveBeenCalledWith('discounts:apply')
     expect(next).toHaveBeenCalledWith()
     // Con el permiso propio no hay gerente que anotar.
     expect(descuentoDeCuentaDelRequest(req)).toBeUndefined()
   })
 
-  it('sin el permiso: 403 y no sigue', () => {
+  it('sin el permiso: 403 y no sigue', async () => {
     mockPermissionResult = 'denied'
-    const { res, next } = correr(request({ discountId: 'disc-10' }))
+    const { res, next } = await correr(request({ discountId: 'disc-10' }))
     expect(res.status).toHaveBeenCalledWith(403)
     expect(next).not.toHaveBeenCalled()
   })
 
-  it('con el PIN de un gerente: queda como autorizador de la fila', () => {
+  it('con el PIN de un gerente: queda como autorizador de la fila', async () => {
     mockPinConsumido = 'staffvenue-gerente'
     const req = request({ discountId: 'disc-10' })
-    correr(req)
+    await correr(req)
     expect(descuentoDeCuentaDelRequest(req)).toEqual({ autorizadoPor: 'staffvenue-gerente' })
   })
 
@@ -212,7 +212,25 @@ describe('D6 (hz:1d10e3f9:D6): el descuento del catálogo de una MESA pide disco
     const req = request({ discountId: 'disc-comp' })
     await run(req)
     ;(checkPermission as jest.Mock).mockClear()
-    const { next } = correr(req)
+    const { next } = await correr(req)
+    expect(checkPermission).not.toHaveBeenCalled()
+    expect(next).toHaveBeenCalledWith()
+  })
+
+  it('🔴 Codex r4 #4: «type: COMP» con un descuento ORDINARIO del catálogo: la cortesía no lo cubre, pide discounts:apply', async () => {
+    findFirst.mockResolvedValue(null) // disc-10 no es COMP
+    const req = request({ discountId: 'disc-10', type: 'COMP' })
+    await run(req) // la cortesía pasa por el `type`
+    ;(checkPermission as jest.Mock).mockClear()
+    await correr(req)
+    expect(checkPermission).toHaveBeenCalledWith('discounts:apply')
+  })
+
+  it('el manual «type: COMP» sin id del catálogo: la cortesía lo cubre', async () => {
+    const req = request({ type: 'COMP', amount: 50 })
+    await run(req)
+    ;(checkPermission as jest.Mock).mockClear()
+    const { next } = await correr(req)
     expect(checkPermission).not.toHaveBeenCalled()
     expect(next).toHaveBeenCalledWith()
   })

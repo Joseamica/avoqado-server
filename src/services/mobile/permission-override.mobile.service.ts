@@ -395,6 +395,21 @@ export async function reclamarPinDeCuentaEnTx(
 }
 
 /**
+ * D6 (Codex r4 #6): la venta que se anula SIN cobrarse (p. ej. POS → TPV cancelado) devuelve el PIN de su descuento de cuenta: el
+ * carrito vuelve con él y la venta nueva lo reclama otra vez. Una venta cobrada no se anula por aquí (`orders:cancel-unpaid`).
+ */
+export async function soltarPinDeCuentaDeVentaAnuladaEnTx(
+  tx: Pick<Prisma.TransactionClient, 'permissionOverride'>,
+  venueId: string,
+  orderId: string,
+): Promise<void> {
+  await tx.permissionOverride.updateMany({
+    where: { venueId, consumedRoute: `venta:${orderId}`, operationKey: { startsWith: 'descuento-cuenta:' } },
+    data: { consumedAt: null, consumedRoute: null },
+  })
+}
+
+/**
  * ¿El venue activó el PIN de autorización? Nace OFF.
  * 🔴 NUNCA lanza: se llama en el camino de un 403 y un fallo de base no puede
  * convertir un "no tienes permiso" en un 500.

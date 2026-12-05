@@ -83,9 +83,15 @@ export function descuentoDeCuentaDelRequest(req: Request): DescuentoDeCuentaDelR
 
 const idDeCatalogo = (id: unknown): id is string => typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(id)
 
-/** El id del catálogo del descuento de cuenta: la etiqueta que ANDROID manda con el importe, o el id que manda la cola de la TPV. */
-const catalogoDeLaCuenta = (body: any): string | null =>
-  idDeCatalogo(body?.descuentoDeCatalogoId) ? body.descuentoDeCatalogoId : idDeCatalogo(body?.orderDiscountId) ? body.orderDiscountId : null
+/**
+ * El id del catálogo del descuento de cuenta: la etiqueta que ANDROID manda con el importe, o el id que manda la cola de la TPV.
+ * Codex r4 #2: si trae los DOS y son distintos, `undefined`: el escritor aplica el del id y un PIN de la etiqueta no lo cubre.
+ */
+const catalogoDeLaCuenta = (body: any): string | null | undefined => {
+  const ids = new Set([body?.descuentoDeCatalogoId, body?.orderDiscountId].filter(idDeCatalogo))
+  if (ids.size > 1) return undefined
+  return ids.size === 1 ? [...ids][0] : null
+}
 
 /** D6 (Codex r1 #2): el descuento de cuenta del catálogo por id (`orderDiscountId`, sin cupón): también es un descuento que se juzga. */
 export const traeDescuentoDeCatalogoDeCuenta = (body: any): boolean =>
@@ -94,11 +100,14 @@ export const traeDescuentoDeCatalogoDeCuenta = (body: any): boolean =>
 /** Una venta NUEVA de la cola sin red (`isOfflineReplay`, sin `:orderId`): lo cobrado ya ocurrió (D4 r5, D2). */
 export const esVentaNuevaDeLaCola = (req: Request): boolean => req.body?.isOfflineReplay === true && !req.params.orderId
 
-/** Codex r3 #3: la venta ya existe con su llave (reintento tras una respuesta perdida): el servicio la devuelve sin escribir nada. */
-async function ventaYaExiste(venueId: string, body: any): Promise<boolean> {
-  const externalId = typeof body?.externalId === 'string' && body.externalId.trim() !== '' ? body.externalId.trim() : null
-  const cobro = typeof body?.idempotencyKey === 'string' && body.idempotencyKey.trim() !== '' ? body.idempotencyKey.trim() : null
-  const llave = externalId ?? (cobro ? llaveDeLaCuentaConSaldo(cobro) : null)
+/**
+ * Codex r3 #3: la venta ya existe con su llave (reintento tras una respuesta perdida): el servicio la devuelve sin escribir nada.
+ * Codex r4 #1: la llave es la que deduplica ESA ruta: en el cobro con saldo, la de su `idempotencyKey`; en `/orders`, el `externalId`.
+ */
+async function ventaYaExiste(req: Request, venueId: string, body: any): Promise<boolean> {
+  const texto = (v: unknown): string | null => (typeof v === 'string' && v.trim() !== '' ? v.trim() : null)
+  const cobro = texto(body?.idempotencyKey)
+  const llave = /\/gift-cards\/pay-new-order\/?$/.test(req.path) ? (cobro ? llaveDeLaCuentaConSaldo(cobro) : null) : texto(body?.externalId)
   if (!llave) return false
   return (await prisma.order.findUnique({ where: { venueId_externalId: { venueId, externalId: llave } }, select: { id: true } })) !== null
 }
@@ -110,7 +119,7 @@ async function ventaYaExiste(venueId: string, body: any): Promise<boolean> {
  */
 async function lojuzgoOtroCandado(req: Request, venueId: string, body: any): Promise<boolean> {
   const id = catalogoDeLaCuenta(body)
-  if (!id) return false
+  if (!id) return false // sin catálogo, o dos distintos (Codex r4 #2)
   const d = await prisma.discount.findFirst({ where: { id, venueId }, select: { type: true, requiresApproval: true } })
   if (!d) return false
   if (d.type === DiscountType.COMP) return id === body.orderDiscountId && !traeDescuentoManual(body)
@@ -138,12 +147,16 @@ export const checkDescuentoDeCuenta = async (req: Request, res: Response, next: 
     if (venueId && userId) {
       if (
         (await tienePermisoEnVenue(req, 'discounts:apply')) ||
-        (await ventaYaExiste(venueId, body)) ||
+        (await ventaYaExiste(req, venueId, body)) ||
         (await lojuzgoOtroCandado(req, venueId, body))
       ) {
         pasa = true
       } else {
-        const pin = await leerAutorizacionDelDescuentoDeCuenta(venueId, body.autorizacionDelDescuento, catalogoDeLaCuenta(body) ?? 'manual')
+        const catalogo = catalogoDeLaCuenta(body)
+        const pin =
+          catalogo === undefined
+            ? null
+            : await leerAutorizacionDelDescuentoDeCuenta(venueId, body.autorizacionDelDescuento, catalogo ?? 'manual')
         if (pin) descuentosDeCuenta.set(req, { venueId, userId, pin })
         else if (esVentaNuevaDeLaCola(req)) descuentosDeCuenta.set(req, { venueId, userId, sinPermisoEnLaCola: true })
         pasa = pin !== null || esVentaNuevaDeLaCola(req)
@@ -165,11 +178,23 @@ export const checkDescuentoDeCuenta = async (req: Request, res: Response, next: 
  * (la prueba de cableado prohíbe un `checkPermission('discounts:apply')` fijo en este router).
  */
 export const checkDescuentoDeMesa = Object.assign(
-  (req: Request, res: Response, next: NextFunction) => {
+  async (req: Request, res: Response, next: NextFunction) => {
     descuentosDeCuenta.delete(req)
-    if (tieneCortesiaAutorizada(req) || aprobacionDelDescuento(req)) return next()
+    if (aprobacionDelDescuento(req)) return next()
     const venueId = req.params.venueId
     const userId = req.authContext?.userId
+    // Codex r4 #4: la cortesía sólo cubre lo que de verdad regala: el del catálogo por id si ESE es COMP (el escritor aplica el del
+    // id aunque el cuerpo diga `type: COMP`); sin id, el manual `type: COMP`.
+    try {
+      const discountId = req.body?.discountId
+      const regala =
+        typeof discountId === 'string' && discountId.length > 0
+          ? await traeDescuentoDeCortesia(venueId, { orderDiscountId: discountId }, [])
+          : req.body?.type === DiscountType.COMP
+      if (regala && tieneCortesiaAutorizada(req)) return next()
+    } catch (error) {
+      return next(error)
+    }
     // Codex r1 #12: el gerente del PIN queda como autorizador de la fila (`descuentoDeCuentaDelRequest`).
     return exigirConPin(req, res, next, 'discounts:apply', porPin => {
       if (porPin && venueId && userId) descuentosDeCuenta.set(req, { venueId, userId, autorizadoPor: porPin })

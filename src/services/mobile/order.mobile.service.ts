@@ -117,6 +117,7 @@ import { DESCUENTO_DEL_CLIENTE_SIN_AUTORIZACION, textoDelDescuentoSinPermiso } f
 import {
   leerAutorizacionDelDescuentoConTope,
   reclamarPinDeCuentaEnTx,
+  soltarPinDeCuentaDeVentaAnuladaEnTx,
   type PinDelDescuentoDeCuenta,
 } from './permission-override.mobile.service'
 import { llaveDeLaCuentaConSaldo } from './llaveDeLaCuentaConSaldo'
@@ -1177,6 +1178,8 @@ async function anotarDescuentoDeCuentaEnTx(
   autoridad: AutoridadDeLaCuenta,
 ): Promise<void> {
   if (!fila && !autoridad.sinPermiso) return
+  // Codex r4 #8: en la bitácora, quien lo puso es quien lo hizo (la sesión o quien pidió el PIN), no el vendedor elegido de la fila.
+  const aplico = autoridad.aplico ?? (await membresiaDeLaSesion(tx, venueId, input.performedBy)) ?? fila?.appliedById ?? null
   await writeLegacyActivityAuditTx(tx, {
     staffId: input.performedBy ?? null,
     venueId,
@@ -1188,7 +1191,7 @@ async function anotarDescuentoDeCuentaEnTx(
       discountId: fila?.discountId ?? input.descuentoDeCatalogoId ?? input.orderDiscountId ?? null,
       nombre: fila?.name ?? null,
       amount: fila ? Number(fila.amount) : 0,
-      aplicadoPor: fila?.appliedById ?? null,
+      aplicadoPor: aplico,
       autorizadoPor: autoridad.autorizadoPor ?? null,
       ...(autoridad.sinPermiso ? { externalId: input.externalId ?? null } : {}),
     },
@@ -8549,6 +8552,8 @@ export async function cancelOrderInTransaction(
   // Spec § 5.1.8: una cuenta de tarjetas cancelada ANTES de cobrarse deja sus sobres DEACTIVATED sin activarse.
   // Para cualquier otra cuenta es una consulta que no encuentra sobres.
   await desactivarSobresPendientesDeCuentaEnTx(tx, { venueId, orderId, staffId: performedBy ?? null })
+  // D6 (Codex r4 #6): la venta anulada sin cobrarse devuelve el PIN del gerente de su descuento de cuenta.
+  await soltarPinDeCuentaDeVentaAnuladaEnTx(tx, venueId, orderId)
   await dentroDeLaTx?.(tx, { orderId })
   const boundTable = scope.tables.find(table => table.currentOrderId === orderId)
   const { reconcileTableAfterOrderRemovedInTransaction } = await import('../tpv/table.tpv.service')

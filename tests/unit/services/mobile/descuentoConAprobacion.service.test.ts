@@ -655,14 +655,14 @@ describe('D6 · descuento de cuenta con el PIN pedido al tocarlo, por encabezado
     expect(avisarVentaSinRed).not.toHaveBeenCalledWith(VENUE, 'DESCUENTO_DE_CUENTA_SIN_PERMISO', expect.anything())
   })
 
-  it('con el permiso propio: la fila es la de siempre (el vendedor), sin autorizador, y ahora con su DISCOUNT_APPLIED', async () => {
+  it('con el permiso propio: la fila es la de siempre (el vendedor), sin autorizador; su DISCOUNT_APPLIED dice quién lo hizo (la sesión, Codex r4 #8)', async () => {
     const db = baseEnMemoria()
     const creada = await createOrderWithItems(VENUE, conDescuento())
     const [fila] = db.descuentos.filter(d => d.orderId === creada.id)
     expect(fila).toMatchObject({ amount: 10, appliedById: 'sv-staff-1' })
     expect(fila.authorizedById ?? null).toBeNull()
     expect(bitacora('DISCOUNT_APPLIED')).toEqual([
-      expect.objectContaining({ data: expect.objectContaining({ amount: 10, aplicadoPor: 'sv-staff-1', autorizadoPor: null }) }),
+      expect.objectContaining({ data: expect.objectContaining({ amount: 10, aplicadoPor: 'sv-sesion-1', autorizadoPor: null }) }),
     ])
     expect(bitacora('DESCUENTO_SIN_PERMISO_SIN_RED')).toEqual([])
   })

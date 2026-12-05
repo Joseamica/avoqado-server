@@ -825,6 +825,20 @@ describe('D6 · descuento de cuenta: el PIN que se pidió al tocarlo (sólo se L
     expect(crearOrdenMobile).toHaveBeenCalledTimes(1)
   })
 
+  it('🔴 Codex r4 #2: con la etiqueta A y el id B (el escritor aplica B), el PIN de A no pasa', async () => {
+    mockState.overrides = [pinDeCuenta('pin-cat', `descuento-cuenta:${CATALOGO}`)]
+    const dos = venta('v-1', {
+      discount: 1000,
+      descuentoDeCatalogoId: CATALOGO,
+      orderDiscountId: 'cmn3a6xr8000kn227eg8zeh62',
+      autorizacionDelDescuento: 'pin-cat',
+    })
+    const res = await postMobile(dos)
+    expect(res.status).toBe(403)
+    expect(res.body.required).toBe('discounts:apply')
+    expect(crearOrdenMobile).not.toHaveBeenCalled()
+  })
+
   it('un PIN vencido, de otro negocio, de otro permiso o del descuento del cliente no autorizan: 403 de discounts:apply', async () => {
     mockState.overrides = [
       pinDeCuenta('pin-vencido', 'descuento-cuenta:manual', { expiresAt: new Date(Date.now() - 1000) }),
@@ -864,6 +878,14 @@ describe('D6 · descuento de cuenta: el PIN que se pidió al tocarlo (sólo se L
         amount: 100,
       })
     expect(res.status).toBe(201)
+  })
+
+  it('🔴 Codex r4 #1: en /orders la llave de un cobro con saldo NO prueba un reintento (esa ruta deduplica por externalId)', async () => {
+    mockState.ventas = ['giftpay:cobro-ajeno']
+    const res = await postMobile(ventaMobile([normal], { discount: 100, idempotencyKey: 'cobro-ajeno' }))
+    expect(res.status).toBe(403)
+    expect(res.body.required).toBe('discounts:apply')
+    expect(crearOrdenMobile).not.toHaveBeenCalled()
   })
 
   it('con el permiso propio no se marca nada (aunque traiga un token)', async () => {
