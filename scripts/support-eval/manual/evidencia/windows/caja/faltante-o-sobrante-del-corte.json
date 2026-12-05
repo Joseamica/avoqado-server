@@ -75,7 +75,7 @@
     {
       "permiso": "payments:read",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 3334
+      "linea": 3580
     }
   ],
   "plan": [],
@@ -93,9 +93,9 @@
   ],
   "rutas": [
     {
-      "ruta": "Antes: el historial de la caja (payments:read)",
+      "ruta": "/venues/:venueId/cash-drawer/history",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 3332
+      "linea": 3578
     },
     {
       "ruta": "Antes: «Caja» sólo cajero, gerente, administrador y dueño",

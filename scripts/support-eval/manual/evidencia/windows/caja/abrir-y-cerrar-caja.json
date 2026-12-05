@@ -129,12 +129,12 @@
     {
       "permiso": "payments:create",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 3276
+      "linea": 3508
     },
     {
       "permiso": "payments:create",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 3322
+      "linea": 3568
     }
   ],
   "plan": [],
