@@ -278,6 +278,89 @@ describe('cerrarTurnoDeCaja — desde la PAX: el turno cerró, se cierra la gave
 })
 
 // ============================================================================
+// Codex vc-codigo-r2 #1: LO COBRADO ANTES DE ABRIR QUE ENTRA DESPUÉS DE LA FOTO DEL TURNO
+// ============================================================================
+
+describe('cerrarTurnoDeCaja — desde la TPV: lo de antes de abrir que entró después de la foto del esperado', () => {
+  // La TPV leyó su esperado ($500: sólo el fondo). Después, y antes de que el turno cierre la gaveta, entró un cobro de $80 hecho ANTES
+  // de abrir (la regla 2 lo anotó en esta gaveta) y una venta normal de $30 (la deuda D1 de siempre: esa no cambia). El cajero contó $580.
+  const eventosDespues = [
+    { id: 'ev-open', type: 'OPEN', amount: new Prisma.Decimal(500), note: null, orderId: null },
+    { id: 'ev-80', type: 'CASH_SALE', amount: new Prisma.Decimal(80), note: 'Antes de abrir la caja · 09:40', orderId: 'o-80' },
+    { id: 'ev-30', type: 'CASH_SALE', amount: new Prisma.Decimal(30), note: null, orderId: 'o-30' },
+  ]
+  const conFoto = (over: Record<string, unknown> = {}) =>
+    paramsPax({
+      conteo: new Prisma.Decimal(580),
+      esperadoDelCajon: new Prisma.Decimal(500),
+      eventosDelEsperado: ['ev-open'],
+      ...over,
+    })
+
+  beforeEach(() => {
+    m.cashDrawerEvent.findMany.mockImplementation(async (args: any) =>
+      eventosDespues.filter(e => !(args?.where?.id?.notIn ?? []).includes(e.id)),
+    )
+    m.shift.findFirst.mockResolvedValue({
+      id: TURNO,
+      status: 'CLOSED',
+      cashDeclared: new Prisma.Decimal(580),
+      cashDifference: new Prisma.Decimal(80),
+    })
+    m.shift.updateMany.mockResolvedValue({ count: 1 })
+  })
+
+  it('🔴 la gaveta firma CON lo de antes de abrir (sin sobrante falso) y el turno se re-firma con la misma diferencia', async () => {
+    const r = await cerrarTurnoDeCaja(conFoto())
+
+    expect(Number(m.cashDrawerSession.update.mock.calls[0][0].data.overShort)).toBe(0)
+    expect(m.shift.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: TURNO,
+        venueId: VENUE,
+        status: 'CLOSED',
+        cashDeclared: new Prisma.Decimal(580),
+        cashDifference: new Prisma.Decimal(80),
+      },
+      data: { cashDifference: new Prisma.Decimal(0) },
+    })
+    expect(Number(r.diferenciaDelTurno)).toBe(0)
+    const [asiento] = mockLogAction.mock.calls.filter(c => (c[0] as { action?: string })?.action === 'SHIFT_UPDATED')
+    expect(asiento[0]).toMatchObject({ entity: 'Shift', entityId: TURNO, venueId: VENUE })
+  })
+
+  it('🔴 la hora de cierre de la gaveta es la de AHORA, no la del inicio del trámite (lo que llegue antes de cerrar se puede reponer)', async () => {
+    const antes = Date.now()
+    await cerrarTurnoDeCaja(conFoto())
+
+    expect(datosDelCas().data.closedAt.getTime()).toBeGreaterThanOrEqual(antes)
+    // La gaveta que se cierra sigue siendo la abierta ANTES del inicio del trámite (nunca la del relevo).
+    expect(m.cashDrawerSession.findFirst.mock.calls[0][0].where.openedAt).toEqual({ lte: AHORA })
+  })
+
+  it('sin nada nuevo de antes de abrir no se toca el turno', async () => {
+    await cerrarTurnoDeCaja(conFoto({ eventosDelEsperado: ['ev-open', 'ev-80', 'ev-30'], esperadoDelCajon: new Prisma.Decimal(580) }))
+
+    expect(Number(m.cashDrawerSession.update.mock.calls[0][0].data.overShort)).toBe(0)
+    expect(m.shift.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('si el turno cambió mientras tanto (otro conteo), no se pisa: la gaveta firma bien y queda el aviso', async () => {
+    m.shift.findFirst.mockResolvedValue({
+      id: TURNO,
+      status: 'CLOSED',
+      cashDeclared: new Prisma.Decimal(600),
+      cashDifference: new Prisma.Decimal(100),
+    })
+    const r = await cerrarTurnoDeCaja(conFoto())
+
+    expect(Number(m.cashDrawerSession.update.mock.calls[0][0].data.overShort)).toBe(0)
+    expect(m.shift.updateMany).not.toHaveBeenCalled()
+    expect(r.diferenciaDelTurno).toBeUndefined()
+  })
+})
+
+// ============================================================================
 // LA TABLET CIERRA LA GAVETA ⇒ SE CIERRA EL TURNO DEL NEGOCIO
 // ============================================================================
 

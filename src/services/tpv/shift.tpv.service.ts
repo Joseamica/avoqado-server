@@ -2524,7 +2524,7 @@ async function closeShiftUsingRequest(
     const operationResult = operationRow
       ? closeOperationResult(operationRow, 'APPLIED', outcome === 'APPLIED' && cashDeclared !== null)
       : undefined
-    const updatedShift = await prisma.$transaction(async tx => {
+    let updatedShift = await prisma.$transaction(async tx => {
       await lockShiftLifecycleForVenue(tx, venueId)
       const owner = await tx.tpvShiftOperation.findFirst({
         where: {
@@ -2624,7 +2624,7 @@ async function closeShiftUsingRequest(
     // aquélla tiene dueño: se cierra con un evento de socket para la gaveta, no aquí.
     if (!context.cerrandoDesdeElCajon) {
       try {
-        await cerrarTurnoDeCaja({
+        const gaveta = await cerrarTurnoDeCaja({
           venueId,
           staffId: quienCerro,
           staffName: null,
@@ -2639,9 +2639,17 @@ async function closeShiftUsingRequest(
           // (ver el alcance en `cerrarLaGavetaDelTurno`).
           // Va `null` cuando no hubo gaveta: no se le inventa un esperado a la que no existe.
           esperadoDelCajon: cajon?.esperado ?? null,
+          // Codex vc-codigo-r2 #1: lo que leyó esa foto. Lo cobrado antes de abrir que entre después se suma al cerrar la gaveta y se
+          // re-firma el turno (sin sobrante falso); `now` sigue siendo el inicio del trámite para elegir la gaveta.
+          eventosDelEsperado: cajon && 'eventosLeidos' in cajon ? cajon.eventosLeidos : null,
           note: legacy?.notes ?? null,
           now: () => claimedAt,
         })
+        // La respuesta a la TPV dice la diferencia que quedó firmada, no la de la foto.
+        if (gaveta?.diferenciaDelTurno) {
+          updatedShift = { ...updatedShift, cashDifference: gaveta.diferenciaDelTurno }
+          if (reconciliation.cashDifference !== undefined) reconciliation.cashDifference = moneyString(gaveta.diferenciaDelTurno)
+        }
       } catch (error) {
         logger.error('[Shift Close] El turno se cerró pero la gaveta ligada no', {
           venueId,
