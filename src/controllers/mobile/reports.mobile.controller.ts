@@ -12,6 +12,8 @@ import { getSalesSummary, SalesSummaryFilters, ReportType } from '@/services/das
 import { getSalesByItem, SalesByItemFilters, GroupByOption } from '@/services/dashboard/sales-by-item.dashboard.service'
 import { BadRequestError } from '@/errors/AppError'
 import prisma from '@/utils/prismaClient'
+import { pideDiaDeNegocio } from '@/utils/diaDeNegocio'
+import { zonaDelCalculo } from '@/utils/sanitizeTimezone'
 
 /**
  * GET /api/v1/mobile/venues/:venueId/reports/sales-summary
@@ -23,6 +25,8 @@ import prisma from '@/utils/prismaClient'
  * - endDate: ISO date string (required)
  * - groupBy: 'none' | 'paymentMethod' (optional, default: 'paymentMethod')
  * - reportType: 'summary' | 'hours' | 'days' | 'weeks' | 'months' | 'hourlySum' | 'dailySum' (optional, default: 'hourlySum')
+ * - diaDeNegocio: '1' | 'true' (optional): horas y barras del día de negocio, de 4:00 a 4:00 (hz:117e7d39:D12). Una app vieja no la
+ *   manda y recibe las de siempre (medianoche).
  *
  * @permission reports:read
  */
@@ -62,7 +66,9 @@ export async function salesSummary(req: Request, res: Response, next: NextFuncti
       endDate,
       groupBy: (groupBy as 'none' | 'paymentMethod') || 'paymentMethod',
       reportType: (reportType as ReportType) || 'hourlySum',
-      timezone: venue?.timezone || 'America/Mexico_City',
+      // Como el panel: una zona guardada que no es IANA («GMT-6», altas viejas) se calcula en Ciudad de México (hz:fefa11b6:D15).
+      timezone: zonaDelCalculo(venue?.timezone),
+      diaDeNegocio: pideDiaDeNegocio(req.query),
     }
 
     const report = await getSalesSummary(venueId, filters)
@@ -119,7 +125,8 @@ export async function salesByItem(req: Request, res: Response, next: NextFunctio
       endDate,
       reportType: 'summary',
       groupBy: (groupBy as GroupByOption) || 'none',
-      timezone: venue?.timezone || 'America/Mexico_City',
+      // Igual que el resumen (D12, Codex r2 #2): una zona guardada que no sirve («GMT-6») se calcula en Ciudad de México.
+      timezone: zonaDelCalculo(venue?.timezone),
       // «Dentro de paquete» (founder «B», 20-nov) es del reporte del DASHBOARD, con su plan de reportes avanzados. Las apps de hoy
       // reciben exactamente lo de siempre: ni renglones de 0 sueltas ni campos nuevos (Codex r1 #5).
       incluirDentroDePaquete: false,

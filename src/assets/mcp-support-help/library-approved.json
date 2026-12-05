@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-04T17:36:51.908Z",
-  "approvedHash": "1471fa5acb1b1535fd3c05cc93b8e72619841fda50785659daf9c6f8bf9a4cbf",
+  "approvedAt": "2026-12-04T21:23:25.187Z",
+  "approvedHash": "7a626d31f8898f91d08935f26096a96785c814b7786aa8da03c8b588ef2a2d99",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -141,7 +141,7 @@
       "gateKind": "FEATURE"
     },
     "android/inventario/contar-existencia": {
-      "sha256": "00a5bf146858ab7b540ac2fff4adf125b70a815014dd3c78e7a0cf57d590679f",
+      "sha256": "48572292b9a19ea3ec47903b590c89beb705fda71d6985037247ae9806ca53eb",
       "requiredPermissions": [
         "inventory:read",
         "inventory:create",
@@ -317,6 +317,12 @@
       "sha256": "c71f28c26fb75f9ebfba43d79828f98746bcc45d13413da3fd94ecf4dfeac652",
       "requiredPermissions": [
         "payments:refund"
+      ]
+    },
+    "android/reportes/dia-de-negocio": {
+      "sha256": "9f5c3ceb0940a7d13a3ca1980a103aff232a4016061a15e1c5e59140663ef230",
+      "requiredPermissions": [
+        "payments:read"
       ]
     },
     "android/reservas/atender-una-cita": {
@@ -835,7 +841,7 @@
       ]
     },
     "dashboard/menu/crear-producto": {
-      "sha256": "8beb7b7bc1d4d207879434bafbf676c071a5444569fac79475b1aa2faa522fe4",
+      "sha256": "198992d14e25ed5e9417c16c290c52efe34e8ca7a3f0e794df45e2dc24635dbe",
       "requiredPermissions": [
         "menu:read",
         "menu:create",
@@ -1518,7 +1524,7 @@
       "gateKind": "FEATURE"
     },
     "windows/inventario/contar-existencia": {
-      "sha256": "f0304713f684c28be09a527b3bc6794717b77856fec0de4eabb9a6c9d62aac8b",
+      "sha256": "fd6101b42f5b0c447a72e61833c30d17ed069e5773af1a10e663f9fe51fc13a2",
       "requiredPermissions": [
         "inventory:read",
         "inventory:create",
@@ -1691,6 +1697,12 @@
       "sha256": "f5e17447dd7cbeb9780f9d4943521ad28cfd6ae1b9f26dcd92411a0c1bf0f42f",
       "requiredPermissions": [
         "payments:refund"
+      ]
+    },
+    "windows/reportes/dia-de-negocio": {
+      "sha256": "7be0c9c5c3de70082e5c34030dc431c6fa8e26b21f4afac7b4eacdcbac4a8617",
+      "requiredPermissions": [
+        "payments:read"
       ]
     },
     "windows/reservas/atender-una-cita": {
