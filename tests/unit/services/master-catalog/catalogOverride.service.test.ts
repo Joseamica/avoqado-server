@@ -190,6 +190,42 @@ describe('catalog venue override requests', () => {
     expect(prisma.catalogIdempotencyRecord.create).not.toHaveBeenCalled()
   })
 
+  // Task 8, punto 2 (hz:e255fb63:D3): en una fila de LISTA EXACTA, SUPERADMIN sólo entra al catálogo de sucursal si la lista
+  // nombra la casilla (o `catalog-venue:*`); su `*:*` no basta, igual que hoy con la fila heredada.
+  describe('SUPERADMIN con fila de lista exacta', () => {
+    const exacta = (exactPermissions: string[]) => ({
+      permissions: [],
+      deniedPermissions: [],
+      exactPermissions,
+      exactSince: new Date('2026-12-04T12:00:00.000Z'),
+    })
+    beforeEach(() => {
+      ;(prisma.staffVenue.findFirst as jest.Mock).mockResolvedValue(
+        membership({ permissionSetId: null, permissionSet: null, role: 'SUPERADMIN' }),
+      )
+    })
+
+    it('SUPERADMIN migrado con catalog-venue:read sigue entrando y uno sin él sigue fuera', async () => {
+      ;(prisma.venueRolePermission.findUnique as jest.Mock).mockResolvedValue(
+        exacta(['*:*', 'catalog-venue:read', 'catalog-venue:request-override']),
+      )
+      await expect(makePreview()).resolves.toMatchObject({ requests: [expect.objectContaining({ field: 'name' })] })
+      ;(prisma.venueRolePermission.findUnique as jest.Mock).mockResolvedValue(exacta(['*:*', 'catalog-venue:read']))
+      await expect(makePreview()).rejects.toMatchObject({ statusCode: 403, code: 'CATALOG_VENUE_PERMISSION_DENIED' })
+    })
+
+    it('catalog-venue:* nombrado también entra', async () => {
+      ;(prisma.venueRolePermission.findUnique as jest.Mock).mockResolvedValue(exacta(['catalog-venue:*']))
+      await expect(makePreview()).resolves.toMatchObject({ requests: [expect.objectContaining({ field: 'name' })] })
+    })
+
+    it('SUPERADMIN con *:* no entra al catálogo de sucursal', async () => {
+      ;(prisma.venueRolePermission.findUnique as jest.Mock).mockResolvedValue(exacta(['*:*']))
+      await expect(makePreview()).rejects.toMatchObject({ statusCode: 403, code: 'CATALOG_VENUE_PERMISSION_DENIED' })
+      expect(prisma.catalogIdempotencyRecord.create).not.toHaveBeenCalled()
+    })
+  })
+
   it('control: the same stored override without denials still authorizes the request', async () => {
     ;(prisma.staffVenue.findFirst as jest.Mock).mockResolvedValue(membership({ permissionSetId: null, permissionSet: null, role: 'OWNER' }))
     ;(prisma.venueRolePermission.findUnique as jest.Mock).mockResolvedValue({
