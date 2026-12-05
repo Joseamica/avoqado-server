@@ -8,7 +8,7 @@ requiredPermissions:
   - discounts:apply
 money: true
 sourceRepo: avoqado-android
-sourceRef: 212f9cf4f150b7770cf6e753e5e2dbd78451948f
+sourceRef: b2f83b30462e1f826d77416a7d3621c09ac23eba
 deviceTested: 2026-11-20
 keywords:
   - descuento
@@ -25,11 +25,14 @@ keywords:
   - quitar en gris
   - el descuento dice agotado
   - has reached its usage limit
+  - me pide PIN al poner un descuento
+  - el mesero no puede poner descuentos
+  - tu puesto no puede aplicar descuentos
 ---
 
 ## Antes de empezar
 
-Los pasos son para una venta con productos en el carrito de *Cobrar*. En una cuenta de *Mesas* el descuento es de toda la cuenta: en la pestaña *Acciones* toca *Descuentos*; en «Disponibles» toca el que quieras (si sale «Motivo del descuento», elige el motivo) y, en «Aplicados», *Quitar* lo quita. En el teléfono, toca antes *Ver carrito*. Al cobrar, el servidor pide el permiso de aplicar descuentos para un descuento de la venta, y el permiso de dar cortesías para la cortesía de un artículo; éste último lo traen de fábrica gerente, administrador y dueño.
+Los pasos son para una venta con productos en el carrito de *Cobrar*. En una cuenta de *Mesas* el descuento es de toda la cuenta: en la pestaña *Acciones* toca *Descuentos*; en «Disponibles» toca el que quieras (si sale «Motivo del descuento», elige el motivo) y, en «Aplicados», *Quitar* lo quita. En el teléfono, toca antes *Ver carrito*. Al cobrar, el servidor pide el permiso de aplicar descuentos para un descuento de la venta, y el permiso de dar cortesías para la cortesía de un artículo; éste último lo traen de fábrica gerente, administrador y dueño. Si tu puesto no tiene el permiso de aplicar descuentos, al tocar un descuento de toda la venta (uno de *Descuentos predefinidos* o *Descuento manual*) sale el teclado del PIN con el descuento y su monto: un gerente escribe su PIN una sola vez y el descuento queda puesto en esa venta, aunque después agregues productos. En una cuenta de *Mesas*, al tocar el descuento sale el teclado del PIN de gerente. Si cierras el teclado sin el PIN, no se pone. Un descuento que pide la aprobación de un gerente la sigue pidiendo al cobrar, como antes. En una versión anterior del POS, el teclado del PIN de un descuento de toda la venta sale al cobrar, no al tocarlo.
 
 ## Pasos
 
@@ -55,7 +58,14 @@ Los pasos son para una venta con productos en el carrito de *Cobrar*. En una cue
 - Si aparece el teclado del PIN al cobrar una venta con cortesía, o con un descuento que la deja en $0, un gerente tiene que escribir su PIN para autorizarla.
 - Si aparece «Este descuento deja la cuenta en $0: es una cortesía. Esta cortesía la da un gerente con su sesión.», que la cobre un gerente con su propia sesión, o quita el descuento.
 
+- Si al tocar un descuento aparece «Tu puesto no puede aplicar descuentos. Pide a alguien con el permiso «Aplicar descuentos» que lo aplique con su sesión.», el descuento no se puso (el negocio tiene apagado el PIN de gerente, o tu puesto no puede abrir cuentas): que lo aplique alguien con ese permiso desde su propia sesión.
+- Si al cobrar, al guardar con *Pagar después* o al cobrar con saldo de tarjeta aparece «Este descuento lo autoriza un gerente. Quítalo y vuelve a ponerlo para pedir su código.», la venta no salió: el descuento lo puso otra persona (entraste con *Cambiar usuario*) o el carrito se volvió a abrir desde *Carritos guardados*. Quita el descuento y vuelve a ponerlo para que un gerente escriba su PIN.
+- Si al cobrar aparece «El código del gerente para este descuento ya se usó en otra venta. Quita el descuento y vuelve a ponerlo para pedirlo otra vez.», la venta no se registró: el PIN del gerente vale para una sola venta. Quita el descuento y vuelve a ponerlo.
+
 ## Sin internet
 
 - Si aparece «Sin conexión: el PIN del gerente necesita internet. Quita el descuento o cobra cuando vuelva la red.», ese cobro no salió: quita el descuento o cobra cuando vuelva la conexión.
+- Si al tocar un descuento (en *Cobrar* o en una cuenta de *Mesas*) aparece «Sin conexión: este descuento necesita internet para que lo autorice un gerente. Aplícalo cuando vuelva la red.», el descuento no se puso: tu puesto no puede aplicar descuentos y el PIN del gerente necesita internet. Cobra sin él o espera a que vuelva la red.
+- Si el gerente ya escribió su PIN y el internet se cae al cobrar en efectivo, la venta se guarda en el aparato con su descuento y sube sola al volver la red.
+- Si en una cuenta de *Mesas* aparece «Sin conexión: no supimos si el descuento se aplicó. Revisa «Aplicados» al volver la red antes de darlo otra vez.», no lo apliques otra vez hasta ver la lista de «Aplicados» con internet.
 - Lo hecho sin conexión con un descuento que tiene tope de usos (cobrar en *Cobrar* o aplicarlo en una cuenta de *Mesas*) no se rechaza al volver el internet: se guarda y su uso cuenta, aunque pase del tope.

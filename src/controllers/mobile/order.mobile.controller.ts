@@ -28,6 +28,7 @@ import { tienePermisoEnVenue } from '@/middlewares/permissionFlag.middleware'
 import {
   aprobacionDelDescuento,
   conCortesiaSiRegala,
+  descuentoDeCuentaDelRequest,
   tieneCortesiaAutorizada,
   tieneDescuentoConPermisoPropio,
   traeAjusteDePrecio,
@@ -400,7 +401,15 @@ export async function autoridadDeLaVenta(
 ): Promise<
   Pick<
     orderMobileService.CreateOrderInput,
-    'canCompItems' | 'performedBy' | 'sesionStaffId' | 'terminalSerialNumber' | 'descuentoConPermisoPropio' | 'aprobacionDelDescuento'
+    | 'canCompItems'
+    | 'performedBy'
+    | 'sesionStaffId'
+    | 'terminalSerialNumber'
+    | 'descuentoConPermisoPropio'
+    | 'aprobacionDelDescuento'
+    | 'descuentoDeCuentaPin'
+    | 'descuentoDeCuentaAutorizadoPor'
+    | 'descuentoDeCuentaSinPermisoEnLaCola'
   >
 > {
   const hasCortesias = venta.items.some(item => item.isCortesia === true)
@@ -414,6 +423,7 @@ export async function autoridadDeLaVenta(
     venta.items.some(item => !!item.discountId) ||
     traeDescuentoDeCuentaLibre(venta)
   const canCompItems = needsCompAuthority && (tieneCortesiaAutorizada(req) || (await tienePermisoEnVenue(req, 'orders:comp')))
+  const deCuenta = descuentoDeCuentaDelRequest(req)
   if (hasCortesias && !canCompItems) throw new ForbiddenError('No tienes permiso para dar cortesías')
   return {
     ...(needsCompAuthority ? { canCompItems, performedBy: req.authContext?.userId } : {}),
@@ -424,6 +434,11 @@ export async function autoridadDeLaVenta(
     ...(venta.descuentoDelCliente ? { descuentoConPermisoPropio: tieneDescuentoConPermisoPropio(req) } : {}),
     // D4: la aprobación de un % o fijo con «Requiere aprobación», sólo si la comprobó el guard de ESTE request (PIN o permiso propio).
     ...(aprobacionDelDescuento(req) ? { aprobacionDelDescuento: aprobacionDelDescuento(req) } : {}),
+    // D6: el descuento de cuenta, sólo lo que acreditó el guardia de ESTE request: el PIN del cuerpo (la venta lo reclama), el gerente
+    // del PIN por encabezado, o la venta de la cola sin permiso.
+    ...(deCuenta?.pin ? { descuentoDeCuentaPin: deCuenta.pin } : {}),
+    ...(deCuenta?.autorizadoPor ? { descuentoDeCuentaAutorizadoPor: deCuenta.autorizadoPor } : {}),
+    ...(deCuenta?.sinPermisoEnLaCola ? { descuentoDeCuentaSinPermisoEnLaCola: true } : {}),
     // S6: la terminal que vende, del TOKEN (nunca del body): orden con su `terminalId` y fuente `TPV`.
     terminalSerialNumber: req.authContext?.terminalSerialNumber ?? null,
     // D13: la sesión del TOKEN; una venta de la cola con un vendedor dado de baja queda a su nombre.
@@ -1085,6 +1100,12 @@ async function puedeCambiarClienteEnVentaCobrada(req: Request): Promise<boolean>
  * TABLE_SERVICE — applies an ORDER-scope catalog discount to the open check.
  * Body: { discountId: string, reason?: string, reasonComment?: string } (motivo opcional, encargo f998c8: nunca rechaza)
  */
+/** D6: el gerente cuyo PIN dio `discounts:apply` en una mesa (`checkDescuentoDeMesa`), para la fila. */
+const delGerenteDeMesa = (req: Request): { autorizadoPor?: string } => {
+  const autorizadoPor = descuentoDeCuentaDelRequest(req)?.autorizadoPor
+  return autorizadoPor ? { autorizadoPor } : {}
+}
+
 export const applyOrderDiscount = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { venueId, orderId } = req.params
@@ -1103,6 +1124,7 @@ export const applyOrderDiscount = async (req: Request, res: Response, next: Next
         tieneCortesiaAutorizada(req),
         aprobacionDelDescuento(req),
         motivoDelDescuento(req.body?.reason, req.body?.reasonComment),
+        delGerenteDeMesa(req),
       )
       return res.json({ success: true, data: result })
     }
@@ -1121,6 +1143,7 @@ export const applyOrderDiscount = async (req: Request, res: Response, next: Next
         tieneCortesiaAutorizada(req),
         aprobacionDelDescuento(req),
         motivoDelDescuento(req.body?.reason, req.body?.reasonComment),
+        delGerenteDeMesa(req),
       )
       const auditData = { discountId: manifest.refs.discountId, name: r.row.name, amount: Number(r.row.amount) }
       return {

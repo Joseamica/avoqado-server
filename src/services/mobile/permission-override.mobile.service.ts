@@ -12,7 +12,7 @@
  */
 
 import { randomUUID } from 'crypto'
-import { StaffRole } from '@prisma/client'
+import { Prisma, StaffRole } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { evaluatePermissionList } from '@/lib/permissions'
@@ -331,6 +331,82 @@ export async function leerAutorizacionDelDescuentoConTope(
   const sufijo = fila?.operationKey?.slice(base.length)
   if (!fila || !sufijo || !/^\d{1,12}$/.test(sufijo)) return null
   return { autorizadoPor: fila.authorizedById, topeCents: Number(sufijo) }
+}
+
+/**
+ * D6 (hz:1d10e3f9:D6, «como Square»): la llave del PIN que un gerente da al TOCAR un descuento de cuenta quien no tiene
+ * `discounts:apply`: `descuento-cuenta:<id del descuento del catálogo | manual>`. Sin monto: el % se recalcula si la cuenta crece.
+ */
+export const llaveDelDescuentoDeCuenta = (etiqueta: string) => `descuento-cuenta:${etiqueta}`
+
+/** D6: el PIN de un descuento de cuenta que el guardia leyó: su token (lo reclama la venta), quién lo autorizó y quién lo pidió. */
+export type PinDelDescuentoDeCuenta = { token: string; autorizadoPor: string; pidio: string | null }
+
+/**
+ * D6: ¿este token es un PIN vigente de `discounts:apply`, de este negocio, para ESE descuento? Sólo LEE: lo reclama la venta en su
+ * transacción (`reclamarPinDeCuentaEnTx`), así que el reintento de la misma venta lo vuelve a leer. No mira el interruptor del PIN
+ * (como toda llave atada: se autorizó con él prendido). Lanza si la base falla (quien llama decide).
+ */
+export async function leerAutorizacionDelDescuentoDeCuenta(
+  venueId: string,
+  token: string | undefined,
+  etiqueta: string,
+  ahora: Date = new Date(),
+): Promise<PinDelDescuentoDeCuenta | null> {
+  const t = token?.trim()
+  if (!t) return null
+  const fila = await prisma.permissionOverride.findFirst({
+    where: {
+      token: t,
+      venueId,
+      permission: 'discounts:apply',
+      operationKey: llaveDelDescuentoDeCuenta(etiqueta),
+      expiresAt: { gt: ahora },
+    },
+    select: { authorizedById: true, requestedById: true },
+  })
+  return fila ? { token: t, autorizadoPor: fila.authorizedById, pidio: fila.requestedById } : null
+}
+
+/**
+ * 🔴 DINERO (D6). La venta que se crea con ese PIN lo gasta en SU transacción: sirve a UNA venta (si la venta no nace, la reversión
+ * lo devuelve). Devuelve quién lo autorizó y quién lo pidió, cada uno sólo si su membresía sigue existiendo (un borrado definitivo
+ * no tumba la venta por la llave foránea, Codex r3 #8); `null` si otra venta ya lo usó o su gerente ya no existe. El reintento de la
+ * misma venta (misma llave) devuelve la que ya existe antes de llegar aquí.
+ */
+export async function reclamarPinDeCuentaEnTx(
+  tx: Pick<Prisma.TransactionClient, 'permissionOverride' | 'staffVenue'>,
+  venueId: string,
+  pin: PinDelDescuentoDeCuenta,
+  orderId: string,
+  ahora: Date = new Date(),
+): Promise<{ autorizadoPor: string; pidio: string | null } | null> {
+  const reclamo = await tx.permissionOverride.updateMany({
+    where: { token: pin.token, venueId, consumedAt: null },
+    data: { consumedAt: ahora, consumedRoute: `venta:${orderId}` },
+  })
+  if (reclamo.count !== 1) return null
+  const ids = [pin.autorizadoPor, ...(pin.pidio ? [pin.pidio] : [])]
+  const vivas = new Set(
+    (await tx.staffVenue.findMany({ where: { venueId, id: { in: ids } }, select: { id: true }, take: 2 })).map(m => m.id),
+  )
+  if (!vivas.has(pin.autorizadoPor)) return null
+  return { autorizadoPor: pin.autorizadoPor, pidio: pin.pidio && vivas.has(pin.pidio) ? pin.pidio : null }
+}
+
+/**
+ * D6 (Codex r4 #6): la venta que se anula SIN cobrarse (p. ej. POS → TPV cancelado) devuelve el PIN de su descuento de cuenta: el
+ * carrito vuelve con él y la venta nueva lo reclama otra vez. Una venta cobrada no se anula por aquí (`orders:cancel-unpaid`).
+ */
+export async function soltarPinDeCuentaDeVentaAnuladaEnTx(
+  tx: Pick<Prisma.TransactionClient, 'permissionOverride'>,
+  venueId: string,
+  orderId: string,
+): Promise<void> {
+  await tx.permissionOverride.updateMany({
+    where: { venueId, consumedRoute: `venta:${orderId}`, operationKey: { startsWith: 'descuento-cuenta:' } },
+    data: { consumedAt: null, consumedRoute: null },
+  })
 }
 
 /**
