@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
 import type { CronJob } from 'cron'
 import logger from '../config/logger'
@@ -10,6 +11,8 @@ import {
   postCashSaleToDrawer,
   cashRefundDrawerLocalId,
   cashSaleDrawerLocalId,
+  type PagoParaElCajon,
+  SQL_REEMBOLSO_QUE_APARTA,
 } from '../services/shared/cashDrawerPosting'
 import { cajaDeLaVentaDe } from '../services/shared/paymentShiftClaim'
 import { cajaDelPago } from '../services/shared/cajaDelAparato'
@@ -17,6 +20,8 @@ import { paymentCountsAsDrawerCash, TENDER_SEMANTICS_SELECT } from '../services/
 import prisma from '../utils/prismaClient'
 import { retry, shouldRetryDbConnectionError } from '../utils/retry'
 import { utcTs } from '../utils/sqlDates'
+import { DEFAULT_TIMEZONE } from '../utils/datetime'
+import { BUSINESS_DAY_START_HOUR } from '../services/shared/cashDrawerAutoClose'
 import { DATABASE_JOB_SCHEDULES } from './jobSchedules'
 import { EXCHANGE_REFUND_ROLE } from '../services/exchanges/exchangeMarks'
 
@@ -86,8 +91,8 @@ export interface UnpostedCashPayment {
   sinCaja?: boolean | null
   /** Task 7: la hora segura del aparato (Task 3). `null` = desconocida: nunca se adopta de antes de abrir. */
   horaDelCobro?: Date | null
-  /** Task 7: la venta tiene un reembolso en efectivo sin hora (panel, MCP): no se adopta de antes de abrir. */
-  reembolsoSinHora?: boolean
+  /** Task 7: la venta tiene un reembolso en efectivo sin hora (panel, MCP) o de un aparato «Ninguna»: no se adopta de antes de abrir. */
+  reembolsoQueAparta?: boolean
 }
 
 export interface SessionWindow {
@@ -187,19 +192,31 @@ interface Dependencies {
  * 466 sin evento y CERO reparables. El presupuesto se gastaba entero en casos imposibles, y un
  * pago que sí hiciera falta reponer habría quedado detrás de esos 466 sin ser alcanzado jamás.
  */
+/**
+ * SQL: el inicio (UTC, como las columnas) del día de negocio de `s."openedAt"` en la zona de la sucursal de `p`: lo mismo que
+ * `businessDayStart` (la hora local menos el corte, truncada al día, más el corte). Una zona que Postgres no conoce cae en la de
+ * default, como `seAcaboElDiaDelNegocioDeSql`: nunca tumba la pasada de todos los negocios.
+ */
+if (!Number.isInteger(BUSINESS_DAY_START_HOUR) || BUSINESS_DAY_START_HOUR < 0 || BUSINESS_DAY_START_HOUR > 23) {
+  throw new Error(`cash-drawer-reconciler: hora de corte inválida (${BUSINESS_DAY_START_HOUR})`)
+}
+const CORTE = Prisma.raw(`INTERVAL '${BUSINESS_DAY_START_HOUR} hours'`)
+const INICIO_DEL_DIA_DE_LA_APERTURA = Prisma.sql`(
+  SELECT ((DATE_TRUNC('day', ((s."openedAt" AT TIME ZONE 'UTC') AT TIME ZONE z.tz) - ${CORTE}) + ${CORTE}) AT TIME ZONE z.tz) AT TIME ZONE 'UTC'
+  FROM "Venue" vz
+  CROSS JOIN LATERAL (
+    SELECT CASE WHEN vz.timezone IN (SELECT name FROM pg_timezone_names) THEN vz.timezone ELSE ${DEFAULT_TIMEZONE}::text END AS tz
+  ) z
+  WHERE vz.id = p."venueId"
+)`
+
 async function findUnpostedCashPaymentsDb(since: Date, until: Date, limit: number): Promise<UnpostedCashPayment[]> {
   const candidatos = await prisma.$queryRaw<
-    Array<{ id: string; exchangeId: string | null; cashDrawerSessionId: string | null; reembolsoSinHora: boolean }>
+    Array<{ id: string; exchangeId: string | null; cashDrawerSessionId: string | null; reembolsoQueAparta: boolean }>
   >`
     SELECT p.id, x.id AS "exchangeId", x."cashDrawerSessionId",
-      -- Task 7: la venta con un reembolso en efectivo sin hora (panel, MCP) no se adopta de antes de abrir (venta y devoluciones juntas).
-      EXISTS (
-        SELECT 1 FROM "Payment" r
-        WHERE r."venueId" = p."venueId" AND r.type = 'REFUND' AND r.status = 'COMPLETED'
-          AND r."processorData" ->> 'originalPaymentId' = p.id AND r."processorData" -> 'exchange' IS NULL
-          AND r."horaDelCobro" IS NULL
-          AND (r."fundsFlow" = 'CASH_DRAWER' OR (r."fundsFlow" IS NULL AND (r.method = 'CASH' OR r."tenderCountsAsCash" = true)))
-      ) AS "reembolsoSinHora"
+      -- Task 7: venta y devoluciones juntas (un reembolso sin hora o de un aparato «Ninguna» aparta la venta de la regla 2).
+      ${SQL_REEMBOLSO_QUE_APARTA} AS "reembolsoQueAparta"
     FROM "Payment" p
     LEFT JOIN "Exchange" x ON x."venueId" = p."venueId" AND x."newOrderId" = p."orderId"
       -- Sólo SUS abonos: un efectivo ya capturado puede llegar después a esa misma venta cerrada.
@@ -248,6 +265,8 @@ async function findUnpostedCashPaymentsDb(since: Date, until: Date, limit: numbe
             -- Varias cajas (Task 5): sólo una gaveta de la caja del pago.
             AND s."cashRegisterId" IS NOT DISTINCT FROM p."cashRegisterId"
             AND p."createdAt" >= s."openedAt"
+            -- Task 7 (C-1): cobrado ANTES de que abriera la que cubre su llegada → no es de la regla 1 (sólo de la 2, abajo).
+            AND (p."horaDelCobro" IS NULL OR p."horaDelCobro" >= s."openedAt")
             -- 🔴 Sin NOW(): las columnas son timestamp SIN zona con UTC dentro, y NOW() es timestamptz,
             -- así que COALESCE(closedAt, NOW()) resolvía a timestamptz y Postgres reinterpretaba el
             -- createdAt en la zona de la SESIÓN — en una sesión México, un pago de hace una hora
@@ -261,15 +280,31 @@ async function findUnpostedCashPaymentsDb(since: Date, until: Date, limit: numbe
           SELECT 1 FROM "CashDrawerSession" s
           WHERE s."venueId" = p."venueId" AND s.id = p."posRawData" ->> 'cajaDeLaVenta'
         ))
-        -- Task 7 (regla 2, sólo candidatos: decide cajonQueAdoptaElCobro): cobrado en un aparato antes de que abriera una sesión de
-        -- su caja, a menos de un día, que seguía abierta cuando llegó el pago.
-        OR (x.id IS NULL AND p."horaDelCobro" IS NOT NULL AND p."posRawData" ->> 'cajaDeLaVenta' IS NULL AND EXISTS (
+        -- Task 7 (regla 2): cobrado en un aparato antes de que abriera una sesión de su caja. 🔴 C-1: deja fuera EXACTAMENTE lo que
+        -- decidir (cajonQueAdoptaElCobro) rechaza; si no, esas ventas, que nunca se reponen, encabezan la fila global de 200 para
+        -- siempre (la misma falla del 28-ago de la cabecera) y una venta real sin su movimiento no se alcanza nunca.
+        OR (x.id IS NULL AND p."horaDelCobro" IS NOT NULL AND p."posRawData" ->> 'cajaDeLaVenta' IS NULL
+          -- Rappi fuera de la regla 2 (I-1), como la apertura.
+          AND COALESCE(p."thirdPartyCashAmount", 0) = 0
+          -- Venta y devoluciones juntas.
+          AND NOT ${SQL_REEMBOLSO_QUE_APARTA}
+          -- Una caja archivada no adopta.
+          AND NOT EXISTS (SELECT 1 FROM "CashRegister" cr WHERE cr.id = p."cashRegisterId" AND cr."archivedAt" IS NOT NULL)
+          AND EXISTS (
           SELECT 1 FROM "CashDrawerSession" s
           WHERE s."venueId" = p."venueId"
             AND s."cashRegisterId" IS NOT DISTINCT FROM p."cashRegisterId"
             AND s."openedAt" > p."horaDelCobro"
             AND s."openedAt" < p."horaDelCobro" + INTERVAL '26 hours'
             AND (s."closedAt" IS NULL OR p."createdAt" <= s."closedAt")
+            -- El mismo día de negocio que la apertura (4:00 en la zona de la sucursal).
+            AND p."horaDelCobro" >= ${INICIO_DEL_DIA_DE_LA_APERTURA}
+            -- Después del último cierre de la caja (también deja fuera una sesión que no es la primera después del cobro).
+            AND NOT EXISTS (
+              SELECT 1 FROM "CashDrawerSession" c
+              WHERE c."venueId" = s."venueId" AND c."cashRegisterId" IS NOT DISTINCT FROM s."cashRegisterId"
+                AND c."openedAt" < s."openedAt" AND c."closedAt" > p."horaDelCobro"
+            )
         ))
       )
     ORDER BY p."createdAt" ASC, p.id ASC
@@ -392,6 +427,19 @@ async function findSessionsCoveringDb(venueId: string, at: Date, cashRegisterId:
 
 // Se exporta para poder probar los posts REALES: los tests del barrido inyectan
 // dependencias, así que sin esto `postSale`/`postRefund` nunca se ejercitan.
+/** Lo que `cajonQueAdoptaElCobro` necesita de un candidato: las mismas exclusiones que el SQL de arriba (C-1, I-1). */
+export function pagoParaElCajon(p: UnpostedCashPayment): PagoParaElCajon {
+  return {
+    venueId: p.venueId,
+    caja: cajaDelPago(p),
+    llegada: p.createdAt,
+    horaDelCobro: p.horaDelCobro ?? null,
+    marcas: { cajaDeLaVenta: p.cajaDeLaVenta ?? null },
+    reembolsosEnEfectivo: p.reembolsoQueAparta ? [{ horaDelCobro: null }] : [],
+    porCuentaDeTercero: Number(p.thirdPartyCashAmount ?? 0) > 0,
+  }
+}
+
 export const defaults: Dependencies = {
   now: () => new Date(),
   retryEntry: retry,
@@ -401,15 +449,7 @@ export const defaults: Dependencies = {
   findCashSaleSession: async (venueId, paymentId) =>
     (await prisma.cashDrawerEvent.findFirst({ where: { venueId, localId: cashSaleDrawerLocalId(paymentId) }, select: { sessionId: true } }))
       ?.sessionId ?? null,
-  adoptaElCobro: p =>
-    cajonQueAdoptaElCobro(prisma, {
-      venueId: p.venueId,
-      caja: cajaDelPago(p),
-      llegada: p.createdAt,
-      horaDelCobro: p.horaDelCobro ?? null,
-      marcas: { cajaDeLaVenta: p.cajaDeLaVenta ?? null },
-      reembolsosEnEfectivo: p.reembolsoSinHora ? [{ horaDelCobro: null }] : [],
-    }),
+  adoptaElCobro: p => cajonQueAdoptaElCobro(prisma, pagoParaElCajon(p)),
   postSale: async (p, sessionId, fueraDeSuVentana, antesDeAbrir) =>
     postCashSaleToDrawer({
       venueId: p.venueId,
@@ -537,6 +577,10 @@ export class CashDrawerReconcilerJob {
           if (!decision) return { kind: 'OUTSIDE' }
           if (decision.antesDeAbrir) return { kind: 'SESSION', id: decision.sesionId, antesDeAbrir: true }
         }
+        // M-4: los reembolsos siguen por su LLEGADA (regla 1) a propósito: los del aparato son en línea (`horaDelCobro` = llegada) y
+        // los del panel, el MCP y la TPV llegan sin hora, así que hoy no existe uno con hora anterior a la apertura que llegue
+        // después de abrir. El día que un reembolso viaje en la cola con su hora, la excepción de la regla 1 («salvo `horaDelCobro`
+        // < `openedAt`») tiene que aplicarse también aquí.
         return elegirCajaParaReponer(p, windows)
       }
 

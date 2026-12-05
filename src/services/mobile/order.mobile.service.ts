@@ -6589,6 +6589,8 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
         caja: cajaDelPago(paymentResult.newPayment),
         llegada: paymentResult.newPayment.createdAt,
         horaDelCobro: horaDelAparato,
+        // Rappi 2b fuera de la regla 2, como la apertura y el conciliador (I-1).
+        porCuentaDeTercero: paymentResult.tercerosCents > 0,
       })
       cajonDelCobro = decision?.sesionId ?? null
       if (decision?.antesDeAbrir) notaDelCobro = await notaAntesDeAbrirDelNegocio(venueId, horaDelAparato)

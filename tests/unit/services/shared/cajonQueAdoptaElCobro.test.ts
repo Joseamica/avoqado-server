@@ -8,6 +8,7 @@
 import { Prisma } from '@prisma/client'
 import { cajonQueAdoptaElCobro, notaAntesDeAbrir, NOTA_ANTES_DE_ABRIR } from '@/services/shared/cashDrawerPosting'
 import type { Caja } from '@/services/shared/cajaDelAparato'
+import { pagoParaElCajon, type UnpostedCashPayment } from '@/jobs/cash-drawer-reconciler.job'
 
 const TZ = 'America/Mexico_City'
 /** Hora de pared en México → instante real. */
@@ -151,12 +152,64 @@ describe('cajonQueAdoptaElCobro · regla 2: lo cobrado antes de abrir', () => {
     ).toEqual({ sesionId: 's10', antesDeAbrir: true })
   })
 
+  it('M-1: un reembolso hecho en un aparato «Ninguna» (no sabemos de qué cajón salió) también aparta la venta', async () => {
+    const r = await cajonQueAdoptaElCobro(
+      db([sesion('s10', '2026-12-05T10:06')]),
+      pago('2026-12-05T09:11', '2026-12-05T09:11', { reembolsosEnEfectivo: [{ horaDelCobro: mx('2026-12-05T09:30'), sinCaja: true }] }),
+    )
+    expect(r).toBeNull()
+  })
+
+  it('I-1: lo cobrado por cuenta de Rappi antes de abrir queda fuera de la regla 2 (como la apertura); dentro de la ventana, regla 1', async () => {
+    const d = db([sesion('s10', '2026-12-05T10:06')])
+    expect(await cajonQueAdoptaElCobro(d, pago('2026-12-05T09:20', '2026-12-05T10:20', { porCuentaDeTercero: true }))).toBeNull()
+    expect(await cajonQueAdoptaElCobro(d, pago('2026-12-05T10:20', '2026-12-05T10:20', { porCuentaDeTercero: true }))).toEqual({
+      sesionId: 's10',
+      antesDeAbrir: false,
+    })
+  })
+
   it('regresión: la principal no ve las sesiones de Barra', async () => {
     const r = await cajonQueAdoptaElCobro(
       db([sesion('s10', '2026-12-05T10:06')]),
       pago('2026-12-05T09:11', '2026-12-05T09:11', { caja: { tipo: 'PRINCIPAL' } }),
     )
     expect(r).toBeNull()
+  })
+})
+
+describe('el conciliador le pasa a la decisión lo mismo que filtra su SQL (pagoParaElCajon)', () => {
+  const candidato = (extra: Partial<UnpostedCashPayment> = {}): UnpostedCashPayment => ({
+    id: 'p1',
+    venueId: 'v1',
+    orderId: 'o1',
+    status: 'COMPLETED',
+    type: 'REGULAR',
+    method: 'CASH',
+    fundsFlow: 'CASH_DRAWER',
+    tenderTypeId: null,
+    tenderCountsAsCash: null,
+    amount: 326,
+    tipAmount: 0,
+    processedById: null,
+    createdAt: mx('2026-12-05T10:20'),
+    cashRegisterId: 'barra',
+    sinCaja: false,
+    horaDelCobro: mx('2026-12-05T09:11'),
+    ...extra,
+  })
+  const d = () => db([sesion('s10', '2026-12-05T10:06')])
+
+  it('sin nada que la aparte → la regla 2 la adopta', async () => {
+    expect(await cajonQueAdoptaElCobro(d(), pagoParaElCajon(candidato()))).toEqual({ sesionId: 's10', antesDeAbrir: true })
+  })
+
+  it('I-2: la venta con un reembolso que la aparta (sin hora o de «Ninguna») → null', async () => {
+    expect(await cajonQueAdoptaElCobro(d(), pagoParaElCajon(candidato({ reembolsoQueAparta: true })))).toBeNull()
+  })
+
+  it('I-1: lo cobrado por cuenta de Rappi → null', async () => {
+    expect(await cajonQueAdoptaElCobro(d(), pagoParaElCajon(candidato({ thirdPartyCashAmount: 200 })))).toBeNull()
   })
 })
 

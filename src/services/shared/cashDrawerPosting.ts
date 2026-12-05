@@ -878,6 +878,21 @@ export function notaAntesDeAbrir(hora: Date, tz: string): string {
 const SQL_ES_EFECTIVO = (alias: 'p' | 'r') =>
   Prisma.sql`(${Prisma.raw(alias)}."fundsFlow" = 'CASH_DRAWER' OR (${Prisma.raw(alias)}."fundsFlow" IS NULL AND (${Prisma.raw(alias)}.method = 'CASH' OR ${Prisma.raw(alias)}."tenderCountsAsCash" = true)))`
 
+/**
+ * Venta y devoluciones juntas (regla 2): la venta `p` tiene un reembolso en efectivo del que no sabemos de qué cajón salió: sin hora
+ * (panel, MCP) o hecho en un aparato «Ninguna» (M-1, decisión: «ninguno de los dos»; si la venta entrara y el reembolso no, el esperado
+ * quedaría alto por lo devuelto). Aparta la venta entera: los dos quedan en «Sin caja», donde el gerente revisa lo que el sistema no
+ * puede asignar. Lo usan la apertura, la hoja y el conciliador; `decidir` dice lo mismo con `reembolsosEnEfectivo`.
+ */
+export const SQL_REEMBOLSO_QUE_APARTA = Prisma.sql`EXISTS (
+  SELECT 1 FROM "Payment" r
+  WHERE r."venueId" = p."venueId" AND r.type = 'REFUND' AND r.status = 'COMPLETED'
+    AND r."processorData" ->> 'originalPaymentId' = p.id
+    AND r."processorData" -> 'exchange' IS NULL
+    AND ${SQL_ES_EFECTIVO('r')}
+    AND (r."horaDelCobro" IS NULL OR r."sinCaja" = true)
+)`
+
 type Db = Pick<Prisma.TransactionClient, 'venue' | 'cashRegister' | 'cashDrawerSession'>
 type Sesion = { id: string; openedAt: Date; closedAt: Date | null }
 
@@ -892,8 +907,13 @@ export interface PagoParaElCajon {
   marcas?: { ventaDeTurnoCerrado?: boolean; cajaDeLaVentaCerrada?: boolean; cajaDeLaVenta?: string | null }
   /** Sólo un abono de «Cambio»: `undefined` = no es Cambio; `null` = eligió «sin caja»; id = la sesión que eligió. */
   exchangeEleccion?: string | null
-  /** Los reembolsos en efectivo de esta venta (sin los de un Cambio). Uno sin hora (panel, MCP) aparta la venta entera. */
-  reembolsosEnEfectivo?: Array<{ horaDelCobro: Date | null }>
+  /**
+   * Los reembolsos en efectivo de esta venta (sin los de un Cambio). Uno sin hora (panel, MCP) o de un aparato «Ninguna» aparta la venta
+   * entera (`SQL_REEMBOLSO_QUE_APARTA`).
+   */
+  reembolsosEnEfectivo?: Array<{ horaDelCobro: Date | null; sinCaja?: boolean }>
+  /** Rappi 2b: cobró algo por cuenta de un tercero. Queda fuera de la regla 2, igual que en la apertura (I-1). */
+  porCuentaDeTercero?: boolean
 }
 
 /** El inicio del día de negocio (4:00 en la zona de la sucursal) en el que cae `t`. */
@@ -914,7 +934,8 @@ function decidir(pago: PagoParaElCajon, sesiones: Sesion[], tz: string): { sesio
   if (cubre && (hora == null || hora >= cubre.openedAt.getTime())) return { sesionId: cubre.id, antesDeAbrir: false }
 
   if (hora == null) return null
-  if ((pago.reembolsosEnEfectivo ?? []).some(r => r.horaDelCobro == null)) return null
+  if (pago.porCuentaDeTercero) return null
+  if ((pago.reembolsosEnEfectivo ?? []).some(r => r.horaDelCobro == null || r.sinCaja)) return null
   const siguiente = sesiones.filter(s => s.openedAt.getTime() > hora).sort((a, b) => a.openedAt.getTime() - b.openedAt.getTime())[0]
   if (!siguiente) return null
   if (siguiente.closedAt && llegada > siguiente.closedAt.getTime()) return null
@@ -1052,7 +1073,8 @@ async function seleccionAntesDeAbrir(
       AND p."horaDelCobro" >= ${utcTs(v.desde)}
       AND p."horaDelCobro" < ${utcTs(v.openedAt)}
       AND ${SQL_ES_EFECTIVO('p')}
-      -- ponytail: lo cobrado por cuenta de Rappi antes de abrir queda fuera (su PAY_IN lleva el número de pedido); si un día pasa, se agrega.
+      -- ponytail: lo cobrado por cuenta de Rappi antes de abrir queda fuera (su PAY_IN lleva el número de pedido), también en decidir y
+      -- en el conciliador (I-1); si un día pasa, se agrega en los tres.
       AND COALESCE(p."thirdPartyCashAmount", 0) = 0
       AND p."posRawData" ->> 'ventaDeTurnoCerrado' IS NULL
       AND p."posRawData" ->> 'cajaDeLaVentaCerrada' IS NULL
@@ -1067,15 +1089,8 @@ async function seleccionAntesDeAbrir(
           AND (x."cashDrawerSessionId" IS NULL
             OR EXISTS (SELECT 1 FROM "CashDrawerSession" s WHERE s.id = x."cashDrawerSessionId" AND s."venueId" = p."venueId"))
       )
-      -- Venta y devoluciones juntas: un reembolso en efectivo sin hora (panel, MCP) deja la venta entera en «Sin caja».
-      AND NOT EXISTS (
-        SELECT 1 FROM "Payment" r
-        WHERE r."venueId" = p."venueId" AND r.type = 'REFUND' AND r.status = 'COMPLETED'
-          AND r."processorData" ->> 'originalPaymentId' = p.id
-          AND r."processorData" -> 'exchange' IS NULL
-          AND ${SQL_ES_EFECTIVO('r')}
-          AND r."horaDelCobro" IS NULL
-      )
+      -- Venta y devoluciones juntas: un reembolso en efectivo sin hora o de un aparato «Ninguna» deja la venta entera en «Sin caja».
+      AND NOT ${SQL_REEMBOLSO_QUE_APARTA}
       ${despuesDe ? Prisma.sql`AND (p."horaDelCobro", p.id) > (${utcTs(despuesDe.hora)}, ${despuesDe.id})` : Prisma.empty}
     ORDER BY p."horaDelCobro" ASC, p.id ASC
     LIMIT ${LOTE_ANTES_DE_ABRIR}

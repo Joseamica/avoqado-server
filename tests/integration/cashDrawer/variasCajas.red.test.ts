@@ -3,7 +3,8 @@
  * caja, el mismo día de negocio, se suma a la apertura de esa caja con la nota «Antes de abrir la caja · HH:mm»; nunca a un cierre
  * firmado. Y cada cierre lo barre antes de firmar.
  *
- * La zona del negocio se elige para que AHORA sea mediodía en ella: así ninguna corrida cruza el corte de las 4:00 del día de negocio.
+ * La zona del negocio se elige para que AHORA sea mediodía en ella: el corte de las 4:00 de hoy quedó hace 8 o 9 horas, y las pruebas que lo
+ * cruzan ponen sus horas a partir de él (`corte`).
  * Correr (base desechable, nunca av-db-25): por avq-verify, en la nube, con el comando de integración del CI.
  */
 import { randomUUID } from 'crypto'
@@ -14,9 +15,21 @@ jest.mock('@/communication/sockets', () => ({
   default: { getBroadcastingService: jest.fn(() => null), broadcastToVenue: jest.fn() },
   broadcastTpvStatusUpdate: jest.fn(),
 }))
+jest.mock('@/services/wallet/notifyPassUpdated.service', () => ({
+  notifyCustomerPassUpdated: jest.fn().mockResolvedValue({ notified: 0 }),
+}))
+jest.mock('@/services/wallet/firstStampEmail.service', () => ({ sendFirstStampEmailIfDue: jest.fn() }))
+jest.mock('@/services/dashboard/receipt.dashboard.service', () => ({ generateAndStoreReceipt: jest.fn().mockResolvedValue(undefined) }))
+jest.mock('@/services/access/basePlan.service', () => ({
+  ...jest.requireActual('@/services/access/basePlan.service'),
+  venueHasFeatureAccess: jest.fn().mockResolvedValue(true),
+}))
 
 import prisma from '@/utils/prismaClient'
-import { type Caja, VERSION_MINIMA_VARIAS_CAJAS } from '@/services/shared/cajaDelAparato'
+import { runWithContext } from '@/observability/executionContext'
+import { type Caja, cajaKey, VERSION_MINIMA_VARIAS_CAJAS } from '@/services/shared/cajaDelAparato'
+import { businessDayStart } from '@/services/shared/cashDrawerAutoClose'
+import { payCashOrder } from '@/services/mobile/order.mobile.service'
 import { abrirTurnoDeCaja, cerrarTurnoDeCaja, esperadoDelCajonAbierto } from '@/services/shared/turnoDeCaja'
 import { adoptarLoDeAntesDeAbrir, efectivoAntesDeAbrir, notaAntesDeAbrir } from '@/services/shared/cashDrawerPosting'
 import { calculateExpectedAmount, closeSession } from '@/services/mobile/cash-drawer.mobile.service'
@@ -37,6 +50,7 @@ beforeAll(() => {
 afterAll(() => Object.assign(VERSION_MINIMA_VARIAS_CAJAS, minimasOriginales))
 
 const hace = (min: number) => new Date(Date.now() - min * 60_000)
+const minutos = (t: Date, min: number) => new Date(t.getTime() + min * 60_000)
 const d = (v: number) => new Prisma.Decimal(v)
 
 /** Una zona fija (Etc/GMT±N) donde ahora son ~las 12:00: el día de negocio empezó hace ~8 h. */
@@ -67,7 +81,13 @@ async function negocio() {
     abrirTurnoDeCaja({ venueId, staffId, staffName: 'Caja Red', startingCash, source: 'CAJA_MOVIL', localId: randomUUID(), caja })
 
   /** Un cobro en efectivo de un aparato: `hora` = la hora segura del aparato (null = desconocida); `llega` = createdAt. */
-  const cobro = async (monto: number, hora: Date | null, llega: Date, cashRegisterId: string | null = barraId) => {
+  const cobro = async (
+    monto: number,
+    hora: Date | null,
+    llega: Date,
+    cashRegisterId: string | null = barraId,
+    extra: { sinCaja?: boolean; thirdPartyCashAmount?: Prisma.Decimal } = {},
+  ) => {
     const order = await prisma.order.create({
       data: {
         venueId,
@@ -103,17 +123,25 @@ async function negocio() {
         netAmount: d(monto),
         horaDelCobro: hora,
         createdAt: llega,
+        ...extra,
       },
     })
   }
 
   /** Un reembolso en efectivo de `venta` (monto negativo, como los guarda el servidor). `hora` null = del panel o del MCP. */
-  const reembolso = (venta: { id: string; orderId: string | null }, monto: number, hora: Date | null, llega: Date) =>
+  const reembolso = (
+    venta: { id: string; orderId: string | null },
+    monto: number,
+    hora: Date | null,
+    llega: Date,
+    extra: { sinCaja?: boolean } = {},
+  ) =>
     prisma.payment.create({
       data: {
         venueId,
         orderId: venta.orderId!,
         cashRegisterId: barraId,
+        ...extra,
         amount: d(-monto),
         tipAmount: d(0),
         method: 'CASH',
@@ -131,7 +159,26 @@ async function negocio() {
       },
     })
 
-  return { venueId, staffId, barraId, barra, timezone, abrir, cobro, reembolso }
+  /** Una sesión de Barra con la hora que pide la prueba (sin turno). */
+  const sesionDeBarra = (openedAt: Date, closedAt: Date | null = null) =>
+    prisma.cashDrawerSession.create({
+      data: {
+        venueId,
+        cashRegisterId: barraId,
+        openedByStaffId: staffId,
+        openedByName: 'Caja',
+        openedAt,
+        closedAt,
+        status: closedAt ? 'CLOSED' : 'OPEN',
+        startingAmount: d(100),
+        ...(closedAt ? { actualAmount: d(100) } : {}),
+      },
+    })
+
+  /** Las 4:00 de hoy en la zona del negocio: el inicio del día de negocio. */
+  const corte = businessDayStart(new Date(), timezone)
+
+  return { venueId, staffId, barraId, barra, timezone, abrir, cobro, reembolso, sesionDeBarra, corte }
 }
 
 const eventos = (sessionId: string) => prisma.cashDrawerEvent.findMany({ where: { sessionId }, orderBy: { createdAt: 'asc' }, take: 1000 })
@@ -139,6 +186,25 @@ const esperado = async (sessionId: string) =>
   calculateExpectedAmount(await prisma.cashDrawerSession.findUniqueOrThrow({ where: { id: sessionId }, include: { events: true } }))
 const sesionAbierta = (venueId: string, cashRegisterId: string | null) =>
   prisma.cashDrawerSession.findFirstOrThrow({ where: { venueId, cashRegisterId, status: 'OPEN' } })
+/** Lo que la regla 2 anotó en la sesión, en centavos: ventas − reembolsos (sin la apertura). */
+const anotadoCents = async (sessionId: string) =>
+  (await eventos(sessionId)).reduce(
+    (t, e) => t + (e.type === 'CASH_SALE' ? 1 : e.type === 'PAY_OUT' ? -1 : 0) * Math.round(Number(e.amount) * 100),
+    0,
+  )
+
+/**
+ * «La hoja y la apertura dicen lo mismo» (D-M8): `efectivoAntesDeAbrir` antes de abrir = lo que anota la apertura. Abre la caja y lo
+ * comprueba; devuelve la sesión y lo anotado.
+ */
+async function abrirYComparar(n: Awaited<ReturnType<typeof negocio>>, caja: Caja, fondo: number) {
+  const hoja = await efectivoAntesDeAbrir(prisma, { venueId: n.venueId, caja })
+  await n.abrir(caja, fondo)
+  const s = await sesionAbierta(n.venueId, cajaKey(caja))
+  const anotado = await anotadoCents(s.id)
+  expect(anotado).toBe(hoja?.cents ?? 0)
+  return { s, anotado, hoja }
+}
 
 describe('varias cajas · la red de seguridad: lo cobrado antes de abrir', () => {
   it('$326 y $135 cobrados sin caja; Barra abre con $1,500 → dos CASH_SALE con su nota y esperado $1,961; reabrir no duplica', async () => {
@@ -152,8 +218,7 @@ describe('varias cajas · la red de seguridad: lo cobrado antes de abrir', () =>
     const hoja = await efectivoAntesDeAbrir(prisma, { venueId: n.venueId, caja: n.barra })
     expect(hoja).toEqual({ cents: 46100, desde: h1 })
 
-    await n.abrir(n.barra, 1500)
-    const s = await sesionAbierta(n.venueId, n.barraId)
+    const { s } = await abrirYComparar(n, n.barra, 1500)
     const ventas = (await eventos(s.id)).filter(e => e.type === 'CASH_SALE')
     expect(ventas.map(e => [Number(e.amount), e.note])).toEqual(
       expect.arrayContaining([
@@ -177,8 +242,7 @@ describe('varias cajas · la red de seguridad: lo cobrado antes de abrir', () =>
     await n.reembolso(venta, 100, hace(30), hace(30))
 
     expect((await efectivoAntesDeAbrir(prisma, { venueId: n.venueId, caja: n.barra }))?.cents).toBe(22600)
-    await n.abrir(n.barra, 500)
-    const s = await sesionAbierta(n.venueId, n.barraId)
+    const { s } = await abrirYComparar(n, n.barra, 500)
     const ev = await eventos(s.id)
     expect(ev.filter(e => e.type === 'CASH_SALE').map(e => Number(e.amount))).toEqual([326])
     expect(ev.filter(e => e.type === 'PAY_OUT').map(e => [Number(e.amount), e.note])).toEqual([[100, 'Reembolso:']])
@@ -191,8 +255,7 @@ describe('varias cajas · la red de seguridad: lo cobrado antes de abrir', () =>
     await n.reembolso(venta, 100, null, hace(30))
 
     expect(await efectivoAntesDeAbrir(prisma, { venueId: n.venueId, caja: n.barra })).toBeNull()
-    await n.abrir(n.barra, 500)
-    const s = await sesionAbierta(n.venueId, n.barraId)
+    const { s } = await abrirYComparar(n, n.barra, 500)
     expect((await eventos(s.id)).filter(e => e.type !== 'OPEN')).toEqual([])
   })
 
@@ -215,8 +278,7 @@ describe('varias cajas · la red de seguridad: lo cobrado antes de abrir', () =>
       },
     })
 
-    await n.abrir(n.barra, 500)
-    const s = await sesionAbierta(n.venueId, n.barraId)
+    const { s } = await abrirYComparar(n, n.barra, 500)
     expect((await eventos(s.id)).filter(e => e.type !== 'OPEN')).toEqual([])
   })
 
@@ -225,10 +287,63 @@ describe('varias cajas · la red de seguridad: lo cobrado antes de abrir', () =>
     for (let i = 0; i < 250; i++) await n.cobro(10, hace(60 - i * 0.1), hace(60 - i * 0.1))
 
     expect((await efectivoAntesDeAbrir(prisma, { venueId: n.venueId, caja: n.barra }))?.cents).toBe(250_000)
-    await n.abrir(n.barra, 100)
-    const s = await sesionAbierta(n.venueId, n.barraId)
+    const { s } = await abrirYComparar(n, n.barra, 100)
     expect((await eventos(s.id)).filter(e => e.type === 'CASH_SALE')).toHaveLength(250)
     expect(await esperado(s.id)).toBe(2600)
+  })
+  it('el corte de las 4:00 en el barrido de la apertura: lo de las 3:30 es del día anterior; lo de las 4:30, de hoy', async () => {
+    const n = await negocio()
+    await n.cobro(40, minutos(n.corte, -30), minutos(n.corte, -30))
+    const deHoy = minutos(n.corte, 30)
+    await n.cobro(45, deHoy, deHoy)
+
+    const { s, anotado } = await abrirYComparar(n, n.barra, 100)
+    expect(anotado).toBe(4500)
+    expect((await eventos(s.id)).filter(e => e.type === 'CASH_SALE').map(e => e.note)).toEqual([notaAntesDeAbrir(deHoy, n.timezone)])
+  })
+
+  it('cobro 3:30 y apertura 3:50 → la misma (los dos del día de negocio anterior)', async () => {
+    const n = await negocio()
+    await n.cobro(40, minutos(n.corte, -30), minutos(n.corte, -30))
+    const s = await n.sesionDeBarra(minutos(n.corte, -10))
+
+    const hoja = await efectivoAntesDeAbrir(prisma, { venueId: n.venueId, sesion: s })
+    expect(await prisma.$transaction(tx => adoptarLoDeAntesDeAbrir(tx, s))).toBe(1)
+    expect(await anotadoCents(s.id)).toBe(4000)
+    expect(hoja?.cents).toBe(4000)
+  })
+
+  /** «La hoja y la apertura dicen lo mismo» en los casos que la apertura deja fuera o reparte (cada uno en su negocio). */
+  const casos: Array<[string, (n: Awaited<ReturnType<typeof negocio>>) => Promise<unknown>, number]> = [
+    ['cobro de un aparato «Ninguna»', n => n.cobro(30, hace(40), hace(40), n.barraId, { sinCaja: true }), 0],
+    ['cobro por cuenta de Rappi (I-1)', n => n.cobro(30, hace(40), hace(40), n.barraId, { thirdPartyCashAmount: d(20) }), 0],
+    [
+      'reembolso hecho en un aparato «Ninguna» (M-1): ni la venta ni el reembolso',
+      async n => n.reembolso(await n.cobro(326, hace(50), hace(50)), 100, hace(30), hace(30), { sinCaja: true }),
+      0,
+    ],
+    [
+      'reembolso suelto de una venta de AYER hecho en un aparato antes de abrir',
+      async n => n.reembolso(await n.cobro(326, minutos(n.corte, -120), minutos(n.corte, -120)), 100, hace(30), hace(30)),
+      0,
+    ],
+    ['cobro de la cola con la hora descartada (sin hora)', n => n.cobro(30, null, hace(10)), 0],
+    [
+      'dos de Barra, uno de la principal y uno de antes de las 4:00',
+      async n => {
+        await n.cobro(10, hace(50), hace(50))
+        await n.cobro(15, hace(20), hace(20))
+        await n.cobro(99, hace(20), hace(20), null)
+        await n.cobro(77, minutos(n.corte, -5), minutos(n.corte, -5))
+      },
+      2500,
+    ],
+  ]
+  it.each(casos)('la hoja y la apertura dicen lo mismo: %s', async (_nombre, siembra, cents) => {
+    const n = await negocio()
+    await siembra(n)
+    const { anotado } = await abrirYComparar(n, n.barra, 100)
+    expect(anotado).toBe(cents)
   })
 })
 
@@ -271,6 +386,30 @@ describe('varias cajas · barrido antes de cada firma', () => {
     const { n, s } = await conCobroTardio()
     const r = await esperadoDelCajonAbierto(n.venueId, s.shiftId!, new Date())
     expect(r && Number(r.esperado)).toBe(580)
+  })
+
+  it('TPV: un cobro de antes de abrir que entra entre esperadoDelCajonAbierto y el cierre de la gaveta queda en la gaveta', async () => {
+    const n = await negocio()
+    await n.abrir(n.barra, 500)
+    const s = await sesionAbierta(n.venueId, n.barraId)
+    expect(Number((await esperadoDelCajonAbierto(n.venueId, s.shiftId!, new Date()))?.esperado)).toBe(500)
+
+    // Entra justo después de que la TPV leyó su esperado, antes de que el turno cierre la gaveta.
+    const hora = minutos(s.openedAt, -15)
+    await n.cobro(80, hora, new Date())
+    await prisma.shift.update({ where: { id: s.shiftId! }, data: { status: 'CLOSED', endTime: new Date() } })
+    await cerrarTurnoDeCaja({
+      venueId: n.venueId,
+      staffId: n.staffId,
+      source: 'TURNO_TPV',
+      yaCerrado: { shiftId: s.shiftId! },
+      conteo: d(580),
+    })
+
+    const cerrada = await prisma.cashDrawerSession.findUniqueOrThrow({ where: { id: s.id } })
+    expect(cerrada.status).toBe('CLOSED')
+    expect(Number(cerrada.overShort)).toBe(0)
+    expect((await eventos(s.id)).find(e => e.type === 'CASH_SALE')?.note).toBe(notaAntesDeAbrir(hora, n.timezone))
   })
 })
 
@@ -321,5 +460,154 @@ describe('varias cajas · el conciliador y el cobro que llega después de abrir'
     expect(logAction).toHaveBeenCalledWith(
       expect.objectContaining({ venueId: n.venueId, action: 'CASH_DRAWER_ADJUSTED_AFTER_CLOSE', entityId: s.id }),
     )
+  })
+
+  /** Barra abierta con $500 y cerrada por el turno (`cerrarTurnoDeCaja`) con `conteo`. */
+  async function cerradaPorElTurno(conteo: number) {
+    const n = await negocio()
+    await n.abrir(n.barra, 500)
+    const s = await sesionAbierta(n.venueId, n.barraId)
+    await prisma.shift.update({ where: { id: s.shiftId! }, data: { status: 'CLOSED', endTime: new Date() } })
+    await cerrarTurnoDeCaja({
+      venueId: n.venueId,
+      staffId: n.staffId,
+      source: 'TURNO_TPV',
+      yaCerrado: { shiftId: s.shiftId! },
+      conteo: d(conteo),
+    })
+    const cerrada = await prisma.cashDrawerSession.findUniqueOrThrow({ where: { id: s.id } })
+    return { n, s, cerrada, hora: minutos(s.openedAt, -25) }
+  }
+
+  it('cerrarTurnoDeCaja (b): guardado después del barrido con createdAt antes del cierre → el conciliador lo anota en la cerrada', async () => {
+    const { n, s, cerrada, hora } = await cerradaPorElTurno(570)
+    expect(Number(cerrada.overShort)).toBe(70)
+    await n.cobro(70, hora, minutos(cerrada.closedAt!, -1 / 60))
+
+    await conciliador().runNow()
+    expect(Number((await prisma.cashDrawerSession.findUniqueOrThrow({ where: { id: s.id } })).overShort)).toBe(0)
+    expect((await eventos(s.id)).find(e => e.type === 'CASH_SALE')?.note).toBe(notaAntesDeAbrir(hora, n.timezone))
+    expect(logAction).toHaveBeenCalledWith(
+      expect.objectContaining({ venueId: n.venueId, action: 'CASH_DRAWER_ADJUSTED_AFTER_CLOSE', entityId: s.id }),
+    )
+  })
+
+  it('cerrarTurnoDeCaja (c): llega después del cierre → Sin caja; el corte firmado no cambia', async () => {
+    const { n, s, cerrada, hora } = await cerradaPorElTurno(500)
+    expect(Number(cerrada.overShort)).toBe(0)
+    await n.cobro(70, hora, new Date(Date.now() + 1000))
+
+    await conciliador().runNow()
+    expect((await eventos(s.id)).filter(e => e.type === 'CASH_SALE')).toEqual([])
+    expect(Number((await prisma.cashDrawerSession.findUniqueOrThrow({ where: { id: s.id } })).overShort)).toBe(0)
+  })
+
+  it('C-1: 210 ventas que la regla 2 nunca adopta no tapan la fila; la venta real que sí toca se repone', async () => {
+    const n = await negocio()
+    const h = (min: number) => minutos(n.corte, min)
+    // La caja cerró ayer a las 21:00; abrió hoy a las 4:30 y cerró a las 6:00; abrió otra vez a las 8:00 (abierta).
+    await n.sesionDeBarra(h(-8 * 60), h(-7 * 60))
+    const a = await n.sesionDeBarra(h(30), h(120))
+    const b = await n.sesionDeBarra(h(240))
+
+    const imposibles: string[] = []
+    for (let i = 0; i < 70; i++) {
+      // De otro día de negocio: el POS cobró $180 a las 22:00 de ayer, con la caja cerrada.
+      imposibles.push((await n.cobro(180, h(-6 * 60 + i / 60), h(-6 * 60 + i / 60))).id)
+      // Antes del último cierre: cobrado a las 5:30 (la de las 4:30 seguía abierta) y subido con la de las 8:00 abierta.
+      imposibles.push((await n.cobro(50, h(90), h(360 + i / 60))).id)
+      // Con un reembolso sin hora (del panel): venta y devoluciones juntas.
+      const conReembolso = await n.cobro(60, h(180), h(361 + i / 60))
+      await n.reembolso(conReembolso, 10, null, h(362 + i / 60))
+      imposibles.push(conReembolso.id)
+    }
+    // La venta real: cobrada a las 6:30 sin caja, subida con la de las 8:00 abierta, y su movimiento se perdió.
+    const real = await n.cobro(90, h(150), h(420))
+
+    await conciliador().runNow()
+    const venta = (await eventos(b.id)).find(e => e.type === 'CASH_SALE')
+    expect(venta && [Number(venta.amount), venta.note]).toEqual([90, notaAntesDeAbrir(real.horaDelCobro!, n.timezone)])
+    expect((await eventos(b.id)).filter(e => e.type === 'CASH_SALE')).toHaveLength(1)
+    expect((await eventos(a.id)).filter(e => e.type === 'CASH_SALE')).toEqual([])
+    expect(
+      await prisma.cashDrawerEvent.count({ where: { venueId: n.venueId, localId: { in: imposibles.map(id => `srv-cash-sale:${id}`) } } }),
+    ).toBe(0)
+  })
+})
+
+describe('varias cajas · el cobro de la cola que llega con la caja abierta (payCashOrder, en línea)', () => {
+  const VERSION = 900
+  beforeAll(() => {
+    VERSION_MINIMA_VARIAS_CAJAS.POS_ANDROID = 1
+  })
+
+  /** Barra abierta y un POS de Barra; `hora` = cuándo cobró sin red; el cobro llega AHORA por la cola. */
+  async function cobroDeLaCola(n: Awaited<ReturnType<typeof negocio>>, hora: Date, monto: number) {
+    const serial = `SER-${randomUUID().slice(0, 12)}`
+    await prisma.terminal.create({
+      data: { venueId: n.venueId, serialNumber: serial, name: 'POS Barra', type: 'POS_ANDROID', cashRegisterId: n.barraId },
+    })
+    const orden = await prisma.order.create({
+      data: {
+        venueId: n.venueId,
+        orderNumber: `Q-${randomUUID().slice(0, 8)}`,
+        type: 'TAKEOUT',
+        source: 'TPV',
+        status: 'PENDING',
+        paymentStatus: 'PENDING',
+        subtotal: d(monto),
+        taxAmount: d(0),
+        total: d(monto),
+        remainingBalance: d(monto),
+        createdById: n.staffId,
+      },
+    })
+    await runWithContext(
+      {
+        correlationId: randomUUID(),
+        source: 'http',
+        entrypoint: 'POST /api/v1/mobile/venues/:id/sync/intents',
+        terminalSerial: serial,
+        cliente: { versionCode: VERSION },
+        deLaCola: true,
+        // La cola manda la caja en que se cobró (`cajaDelCobro` del PAY_CASH), como `/sync/intents`.
+        cajaDelCobroPedida: n.barraId,
+      },
+      () =>
+        payCashOrder(n.venueId, orden.id, {
+          amount: monto * 100,
+          tip: 0,
+          staffId: n.staffId,
+          idempotencyKey: randomUUID(),
+          isOfflineReplay: true,
+          createdAtLocal: hora.getTime(),
+          horaDelAparato: hora.getTime(),
+        }),
+    )
+    return prisma.payment.findFirstOrThrow({ where: { venueId: n.venueId, orderId: orden.id }, select: { id: true, horaDelCobro: true } })
+  }
+
+  it('cobrado antes de abrir, el mismo día → entra a la sesión abierta con la nota «Antes de abrir»', async () => {
+    const n = await negocio()
+    await n.abrir(n.barra, 500)
+    const s = await sesionAbierta(n.venueId, n.barraId)
+    const hora = minutos(s.openedAt, -20)
+
+    const pago = await cobroDeLaCola(n, hora, 80)
+    expect(pago.horaDelCobro).toEqual(hora)
+    const venta = (await eventos(s.id)).find(e => e.localId === `srv-cash-sale:${pago.id}`)
+    expect(venta && [Number(venta.amount), venta.note]).toEqual([80, notaAntesDeAbrir(hora, n.timezone)])
+  })
+
+  it('cobrado el día de negocio anterior (3:30) → no entra por su llegada a la sesión de hoy: Sin caja', async () => {
+    const n = await negocio()
+    await n.abrir(n.barra, 500)
+    const s = await sesionAbierta(n.venueId, n.barraId)
+    const hora = minutos(n.corte, -30)
+
+    const pago = await cobroDeLaCola(n, hora, 80)
+    expect(pago.horaDelCobro).toEqual(hora)
+    expect(await prisma.cashDrawerEvent.count({ where: { venueId: n.venueId, localId: `srv-cash-sale:${pago.id}` } })).toBe(0)
+    expect(await esperado(s.id)).toBe(500)
   })
 })
