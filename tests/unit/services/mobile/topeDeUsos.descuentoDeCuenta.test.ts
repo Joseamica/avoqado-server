@@ -688,7 +688,7 @@ describe('🔴 hz:e82938e1:D24: ANULAR la cuenta sin cobrar devuelve el uso que 
 describe('🔴 hz:b0c28cec:D17: la fila del importe libre lleva la etiqueta del catálogo que eligió la cajera', () => {
   const filasDe = (db: ReturnType<typeof baseEnMemoria>, orderId: string) => db.descuentos.filter(d => d.orderId === orderId)
   afterEach(() => prismaMock.$transaction.mockImplementation((cb: any) => cb(prismaMock)))
-  // El id de la etiqueta se pone sin que la respuesta lo espere (Codex r7 #1): se deja asentar antes de leer la fila.
+  // Por si alguna escritura queda después de la respuesta: se deja asentar antes de leer la fila.
   const asentar = () => new Promise(r => setTimeout(r, 0))
 
   it('🔴 «Otro importe» con un descuento del catálogo: la fila dice su nombre y su id (no «Descuento de la cuenta» manual), y cuenta UN uso', async () => {
@@ -784,14 +784,34 @@ describe('🔴 hz:b0c28cec:D17: la fila del importe libre lleva la etiqueta del 
     expect(db.catalogo[PROMO].currentUses).toBe(3)
   })
 
-  it('🔴 r7 #1: la respuesta de la venta no espera a que se ponga el id (aunque esa transacción no termine nunca)', async () => {
+  it('🔴 r8 #2: al responder la venta, la fila ya trae su id (el tope por clienta ya la cuenta)', async () => {
     const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { currentUses: 2 }) })
-    let llamadas = 0
-    prismaMock.$transaction.mockImplementation(async (cb: any) => (++llamadas === 3 ? new Promise(() => {}) : cb(prismaMock)))
     const orden = await createOrderWithItems(VENUE, venta({ performedBy: 'sesion-1', discount: 1000, descuentoDeCatalogoId: PROMO }))
-    expect(orden.id).toBeDefined()
+    expect(filasDe(db, orden.id)).toEqual([expect.objectContaining({ discountId: PROMO, isManual: false })])
     expect(db.catalogo[PROMO].currentUses).toBe(3)
-    expect(filasDe(db, orden.id)[0].discountId).toBeNull()
+  })
+
+  it('🔴 r8 #1: el id se pone DESPUÉS de sumar todos los descuentos de la venta (no compite con la suma de otro)', async () => {
+    const db = baseEnMemoria({
+      [PROMO]: descuento(PROMO, { currentUses: 2 }),
+      [SIN_TOPE]: descuento(SIN_TOPE, { scope: 'ITEM', currentUses: 7 }),
+    })
+    await createOrderWithItems(
+      VENUE,
+      venta({
+        performedBy: 'sesion-1',
+        discount: 500,
+        descuentoDeCatalogoId: PROMO,
+        items: [{ name: 'Otro importe', quantity: 1, unitPrice: 10000, discountId: SIN_TOPE }],
+      }),
+    )
+    expect([db.catalogo[PROMO].currentUses, db.catalogo[SIN_TOPE].currentUses]).toEqual([3, 8])
+    const raw = prismaMock.$queryRaw as jest.Mock
+    const ponerId = raw.mock.calls.flatMap((c, i) =>
+      String((c[0] as any)?.join?.('?') ?? '').includes('SKIP LOCKED') ? [raw.mock.invocationCallOrder[i]] : [],
+    )
+    expect(ponerId).toHaveLength(1)
+    expect(Math.max(...(prismaMock.discount.update as jest.Mock).mock.invocationCallOrder)).toBeLessThan(ponerId[0])
   })
 
   it('🔴 r6 #1: si poner el id truena (la base tarda y vence), el uso ya quedó sumado como en develop y la fila queda sin id', async () => {
