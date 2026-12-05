@@ -1,0 +1,419 @@
+/**
+ * Recepción desde la tablet con número de envío (hz:a66e7173:D1, familia 2a v11).
+ *
+ * La tablet nueva manda `Idempotency-Key` en «Confirmar recepcion». Si la respuesta se pierde y vuelve a tocar, el SERVIDOR reconoce
+ * el número y contesta «ya entró» sin sumar otra vez. Sin número todo queda idéntico a hoy. Los cruces se fuerzan contra Postgres
+ * real con una transacción «estorbo» que toma el candado de la orden y se queda quieta.
+ */
+import { Prisma, PurchaseOrderItemStatus, PurchaseOrderStatus, RawMaterialMovementType, Unit, UnitType } from '@prisma/client'
+
+import prisma from '@/utils/prismaClient'
+import { receiveStock } from '@/services/mobile/purchase-order.mobile.service'
+import { applyItemReceiveStatusInTx } from '@/services/dashboard/purchaseOrder.service'
+import { aTiempo, esperarBloqueado } from '../../__helpers__/candadosDePostgres'
+
+jest.setTimeout(60_000)
+
+const N = (v: string | number) => new Prisma.Decimal(v)
+const sufijo = () => `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+
+function estorbo(cuerpo: (tx: Prisma.TransactionClient) => Promise<void>) {
+  let soltar: () => void = () => undefined
+  const puedeTerminar = new Promise<void>(r => (soltar = r))
+  let avisar: (pid: number) => void = () => undefined
+  const pid = new Promise<number>(r => (avisar = r))
+  const fin = prisma.$transaction(
+    async tx => {
+      await cuerpo(tx)
+      const [{ pid: propio }] = await tx.$queryRaw<Array<{ pid: number }>>`SELECT pg_backend_pid() AS pid`
+      avisar(Number(propio))
+      await puedeTerminar
+    },
+    { timeout: 45_000 },
+  )
+  fin.catch(() => avisar(-1))
+  return { pid: aTiempo(pid, 10_000, 'el estorbo no tomó su candado'), soltar: () => soltar(), fin }
+}
+
+const errorDe = (p: Promise<unknown>) =>
+  p.then(
+    () => null,
+    (e: unknown) => e,
+  )
+
+describe('recepción de la tablet con número de envío (hz:a66e7173:D1, 2a)', () => {
+  const orgIds: string[] = []
+  const venueIds: string[] = []
+
+  async function orden(nombre: string, pedido = 10) {
+    const s = sufijo()
+    const org = await prisma.organization.create({
+      data: { name: `Org envio ${nombre} ${s}`, email: `envio-${s}@avoqado.test`, phone: '5550000000' },
+    })
+    orgIds.push(org.id)
+    const venue = await prisma.venue.create({
+      data: { organizationId: org.id, name: `Envio ${nombre} ${s}`, slug: `envio-${nombre}-${s}`, status: 'ACTIVE' },
+    })
+    venueIds.push(venue.id)
+    const mp = await prisma.rawMaterial.create({
+      data: {
+        venueId: venue.id,
+        name: `Harina ${s}`,
+        sku: `HAR-${s}`,
+        currentStock: N(0),
+        unit: Unit.KILOGRAM,
+        unitType: UnitType.WEIGHT,
+        minimumStock: N(0),
+        reorderPoint: N(0),
+        costPerUnit: N(10),
+        avgCostPerUnit: N(10),
+      },
+    })
+    const supplier = await prisma.supplier.create({ data: { venueId: venue.id, name: `Proveedor ${s}` } })
+    const oc = await prisma.purchaseOrder.create({
+      data: {
+        venueId: venue.id,
+        supplierId: supplier.id,
+        orderNumber: `OC-${s}`,
+        status: PurchaseOrderStatus.CONFIRMED,
+        orderDate: new Date(),
+        subtotal: N(pedido * 10),
+        total: N(pedido * 10),
+        items: {
+          create: {
+            rawMaterialId: mp.id,
+            quantityOrdered: N(pedido),
+            quantityReceived: N(0),
+            unit: 'KILOGRAM',
+            unitPrice: N(10),
+            total: N(pedido * 10),
+          },
+        },
+      },
+      include: { items: true },
+    })
+    return { orgId: org.id, venueId: venue.id, mpId: mp.id, poId: oc.id, renglon: oc.items[0].id }
+  }
+
+  const saldo = async (id: string) => (await prisma.rawMaterial.findUniqueOrThrow({ where: { id } })).currentStock.toString()
+  const recibido = async (id: string) => (await prisma.purchaseOrderItem.findUniqueOrThrow({ where: { id } })).quantityReceived.toString()
+  const entradas = (mpId: string) =>
+    prisma.rawMaterialMovement.count({ where: { rawMaterialId: mpId, type: RawMaterialMovementType.PURCHASE } })
+  const constancias = (orgId: string) => prisma.idempotencyRequest.count({ where: { organizationId: orgId } })
+
+  afterAll(async () => {
+    if (venueIds.length > 0) {
+      await prisma.rawMaterialMovement.deleteMany({ where: { venueId: { in: venueIds } } })
+      await prisma.stockBatch.deleteMany({ where: { venueId: { in: venueIds } } })
+      await prisma.purchaseOrderItem.deleteMany({ where: { purchaseOrder: { venueId: { in: venueIds } } } })
+      await prisma.purchaseOrder.deleteMany({ where: { venueId: { in: venueIds } } })
+      await prisma.supplier.deleteMany({ where: { venueId: { in: venueIds } } })
+      await prisma.rawMaterial.deleteMany({ where: { venueId: { in: venueIds } } })
+      await prisma.venue.deleteMany({ where: { id: { in: venueIds } } })
+    }
+    if (orgIds.length > 0) {
+      await prisma.idempotencyRequest.deleteMany({ where: { organizationId: { in: orgIds } } })
+      await prisma.organization.deleteMany({ where: { id: { in: orgIds } } })
+    }
+    await prisma.$disconnect()
+  })
+
+  it('🔴 el mismo número dos veces: entra una sola vez y la segunda contesta «ya entró»', async () => {
+    const o = await orden('repetido')
+    const enviar = () => receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 2 }], 'staff-1', 'envio-1')
+
+    const primera = await enviar()
+    const segunda = await enviar()
+
+    expect(primera).not.toHaveProperty('recepcionYaRegistrada', true)
+    expect(segunda).toHaveProperty('recepcionYaRegistrada', true)
+    expect(await saldo(o.mpId)).toBe('2')
+    expect(await recibido(o.renglon)).toBe('2')
+    expect(await entradas(o.mpId)).toBe(1)
+    expect(await constancias(o.orgId)).toBe(1)
+  })
+
+  it('🔴 el mismo número contesta «ya entró» aunque la orden ya quedó «Recibida»', async () => {
+    const o = await orden('ya-recibida', 2)
+    const enviar = () => receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 2 }], 'staff-1', 'envio-1')
+
+    await enviar()
+    expect((await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: o.poId } })).status).toBe(PurchaseOrderStatus.RECEIVED)
+    const segunda = await enviar()
+
+    expect(segunda).toHaveProperty('recepcionYaRegistrada', true)
+    expect(await saldo(o.mpId)).toBe('2')
+    expect(await entradas(o.mpId)).toBe(1)
+  })
+
+  it('🔴 dos envíos con el mismo número a la vez: el segundo espera la orden y ve la constancia del primero', async () => {
+    const o = await orden('a-la-vez')
+    const e = estorbo(async tx => {
+      await tx.$queryRaw`SELECT id FROM "PurchaseOrder" WHERE id = ${o.poId} FOR UPDATE`
+    })
+    const pidEstorbo = await e.pid
+    const enviar = () => receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 2 }], 'staff-1', 'envio-1')
+    const resultados = Promise.allSettled([enviar(), enviar()])
+    try {
+      const primero = await esperarBloqueado(prisma, { bloqueadoPor: [pidEstorbo], consulta: /PurchaseOrder/ })
+      expect(primero).not.toBeNull()
+      expect(
+        await esperarBloqueado(prisma, { bloqueadoPor: [pidEstorbo, primero!.pid], consulta: /PurchaseOrder/, excepto: [primero!.pid] }),
+      ).not.toBeNull()
+    } finally {
+      e.soltar()
+    }
+    await e.fin
+    const r = await resultados
+
+    expect(r.map(x => x.status)).toEqual(['fulfilled', 'fulfilled'])
+    const ya = r.filter(x => x.status === 'fulfilled' && (x.value as { recepcionYaRegistrada?: boolean }).recepcionYaRegistrada === true)
+    expect(ya).toHaveLength(1)
+    expect(await saldo(o.mpId)).toBe('2')
+    expect(await entradas(o.mpId)).toBe(1)
+  })
+
+  it('🔴 el mismo número con otras cantidades: 409 RECEIVE_KEY_REUSED y no toca nada', async () => {
+    const o = await orden('otra-firma')
+    await receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 2 }], 'staff-1', 'envio-1')
+
+    const error = await errorDe(receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 3 }], 'staff-1', 'envio-1'))
+
+    expect(error).toMatchObject({ statusCode: 409, code: 'RECEIVE_KEY_REUSED' })
+    expect(await saldo(o.mpId)).toBe('2')
+    expect(await entradas(o.mpId)).toBe(1)
+  })
+
+  it('🔴 un renglón que ya no es de la orden bajo el candado: 409 RECEIVE_ORDER_CHANGED, sin constancia ni movimiento', async () => {
+    const o = await orden('renglon-borrado')
+    // El panel borra el renglón (y crea otro) con la orden bloqueada; la tablet ya había leído el renglón viejo.
+    const e = estorbo(async tx => {
+      await tx.$queryRaw`SELECT id FROM "PurchaseOrder" WHERE id = ${o.poId} FOR UPDATE`
+      await tx.purchaseOrderItem.delete({ where: { id: o.renglon } })
+    })
+    const pidEstorbo = await e.pid
+    const error = errorDe(receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 2 }], 'staff-1', 'envio-1'))
+    try {
+      expect(await esperarBloqueado(prisma, { bloqueadoPor: [pidEstorbo], consulta: /PurchaseOrder/ })).not.toBeNull()
+    } finally {
+      e.soltar()
+    }
+    await e.fin
+
+    expect(await error).toMatchObject({ statusCode: 409, code: 'RECEIVE_ORDER_CHANGED' })
+    expect(await saldo(o.mpId)).toBe('0')
+    expect(await entradas(o.mpId)).toBe(0)
+    expect(await constancias(o.orgId)).toBe(0)
+  })
+
+  it('🔴 la tablet nunca baja lo recibido: si otra recepción ya subió el renglón en medio, no lo toca y no deja constancia', async () => {
+    const o = await orden('nunca-baja')
+    // Otra recepción de 5 en curso, con la orden bloqueada; la tablet leyó «0 recibidos» y manda +2 (meta 2).
+    const e = estorbo(async tx => {
+      await tx.$queryRaw`SELECT id FROM "PurchaseOrder" WHERE id = ${o.poId} FOR UPDATE`
+      await applyItemReceiveStatusInTx(
+        tx,
+        o.venueId,
+        o.poId,
+        o.renglon,
+        { receiveStatus: PurchaseOrderItemStatus.RECEIVED, quantityReceived: 5 },
+        undefined,
+        [],
+      )
+    })
+    const pidEstorbo = await e.pid
+    const resultado = receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 2 }], 'staff-1', 'envio-1')
+    const error = errorDe(resultado)
+    try {
+      expect(await esperarBloqueado(prisma, { bloqueadoPor: [pidEstorbo], consulta: /PurchaseOrder/ })).not.toBeNull()
+    } finally {
+      e.soltar()
+    }
+    await e.fin
+
+    expect(await error).toBeNull()
+    expect(await recibido(o.renglon)).toBe('5')
+    expect(await saldo(o.mpId)).toBe('5')
+    expect(await constancias(o.orgId)).toBe(0)
+  })
+
+  it('🔴 con número, más de 3 decimales exactos se rechaza sin tocar nada y el número sigue libre (Codex código r1 a r5)', async () => {
+    const o = await orden('decimales-con-numero')
+    await prisma.rawMaterial.update({ where: { id: o.mpId }, data: { unit: Unit.GRAM } })
+    for (const cantidad of [0.0004, 0.0000000009]) {
+      const error = await errorDe(
+        receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: cantidad }], 'staff-1', 'envio-1'),
+      )
+      expect(error).toMatchObject({ statusCode: 400 })
+    }
+
+    expect(await entradas(o.mpId)).toBe(0)
+    expect(await constancias(o.orgId)).toBe(0)
+    const corregido = await receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 2 }], 'staff-1', 'envio-1')
+    expect(corregido).not.toHaveProperty('recepcionYaRegistrada', true)
+    expect(await recibido(o.renglon)).toBe('2')
+    expect(await constancias(o.orgId)).toBe(1)
+  })
+
+  it('🔴 con número, 3 decimales exactos entran, suben «Ya recibidos» y gastan el número (también con un entero grande)', async () => {
+    const o = await orden('tres-decimales-exactos')
+    await receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 0.623 }], 'staff-1', 'envio-1')
+
+    expect(await recibido(o.renglon)).toBe('0.623')
+    expect(await constancias(o.orgId)).toBe(1)
+    const otra = await errorDe(receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 1 }], 'staff-1', 'envio-1'))
+    expect(otra).toMatchObject({ statusCode: 409, code: 'RECEIVE_KEY_REUSED' })
+    expect(new Prisma.Decimal(16777216.001).decimalPlaces()).toBe(3)
+  })
+
+  it('sin número, una fracción de más de 3 decimales se porta como hoy', async () => {
+    const o = await orden('cuatro-decimales-sin-numero')
+    await expect(receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 0.0004 }], 'staff-1')).resolves.toBeDefined()
+  })
+
+  it('🔴 si el número ya entró, una corrección con un renglón repetido contesta 409 y no 400 (Codex código r3 #2)', async () => {
+    const o = await orden('repetido-tras-entrar')
+    await receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 2 }], 'staff-1', 'envio-1')
+    const error = await errorDe(
+      receiveStock(
+        o.poId,
+        o.venueId,
+        [
+          { itemId: o.renglon, receivedQuantity: 2 },
+          { itemId: o.renglon, receivedQuantity: 1 },
+        ],
+        'staff-1',
+        'envio-1',
+      ),
+    )
+
+    expect(error).toMatchObject({ statusCode: 409, code: 'RECEIVE_KEY_REUSED' })
+    expect(await recibido(o.renglon)).toBe('2')
+  })
+
+  it('🔴 con número, un renglón repetido en el mismo envío se rechaza sin tocar nada (Codex código r1 #2)', async () => {
+    const o = await orden('repetido-en-envio')
+    const error = await errorDe(
+      receiveStock(
+        o.poId,
+        o.venueId,
+        [
+          { itemId: o.renglon, receivedQuantity: 5 },
+          { itemId: o.renglon, receivedQuantity: 3 },
+        ],
+        'staff-1',
+        'envio-1',
+      ),
+    )
+
+    expect(error).toMatchObject({ statusCode: 400 })
+    expect(await recibido(o.renglon)).toBe('0')
+    expect(await entradas(o.mpId)).toBe(0)
+  })
+
+  it('con número, un renglón sin id se salta como hoy y el resto entra (Codex código r1 #4)', async () => {
+    const o = await orden('sin-id')
+    await receiveStock(
+      o.poId,
+      o.venueId,
+      [
+        { itemId: o.renglon, receivedQuantity: 2 },
+        { itemId: undefined as unknown as string, receivedQuantity: 3 },
+      ],
+      'staff-1',
+      'envio-1',
+    )
+
+    expect(await recibido(o.renglon)).toBe('2')
+    expect(await constancias(o.orgId)).toBe(1)
+  })
+
+  it('sin número: el reintento suma otra vez, idéntico a hoy', async () => {
+    const o = await orden('sin-numero')
+    await receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 2 }], 'staff-1')
+    await receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 2 }], 'staff-1')
+
+    expect(await recibido(o.renglon)).toBe('4')
+    expect(await saldo(o.mpId)).toBe('4')
+    expect(await constancias(o.orgId)).toBe(0)
+  })
+  // ── El panel (DASHBOARD) recibe por la misma puerta: «¿Cuántos llegaron ahora?» con su número (hz:a66e7173:D14) ──
+  it('🔴 completar el renglón con decimales: 0.6 guardados + 1.1 ahora de 1.7 entra (suma con Decimal; Codex D14 r3 #3)', async () => {
+    const o = await orden('completa-decimal', 1.7)
+    await receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 0.6 }], 'staff-1', 'panel-1')
+    await receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 1.1 }], 'staff-1', 'panel-2')
+
+    expect(await recibido(o.renglon)).toBe('1.7')
+    expect(await saldo(o.mpId)).toBe('1.7')
+    expect((await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: o.poId } })).status).toBe(PurchaseOrderStatus.RECEIVED)
+  })
+
+  it('🔴 dos gerentes, cada uno «llegaron 5» con su número: suman 10 (Codex D14 r3 #1)', async () => {
+    const o = await orden('dos-gerentes')
+    await receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 5 }], 'gerente-a', 'panel-a')
+    await receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 5 }], 'gerente-b', 'panel-b')
+
+    expect(await recibido(o.renglon)).toBe('10')
+    expect(await saldo(o.mpId)).toBe('10')
+    expect(await entradas(o.mpId)).toBe(2)
+  })
+
+  it('el tope sigue en el servidor: pasar de lo ordenado con decimales se rechaza sin tocar nada', async () => {
+    const o = await orden('tope-decimal', 1.7)
+    await receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 0.6 }], 'staff-1', 'panel-1')
+    const error = await errorDe(receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 1.101 }], 'staff-1', 'panel-2'))
+
+    expect(error).toMatchObject({ statusCode: 400 })
+    expect(await recibido(o.renglon)).toBe('0.6')
+    expect(await constancias(o.orgId)).toBe(1)
+  })
+
+  it('🔴 el panel recibe sobre un borrador, como con su PUT de siempre; la tablet no (Codex D14 r4 #4)', async () => {
+    const o = await orden('borrador')
+    await prisma.purchaseOrder.update({ where: { id: o.poId }, data: { status: PurchaseOrderStatus.DRAFT } })
+
+    const tablet = await errorDe(receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 2 }], 'staff-1', 'tableta-1'))
+    expect(tablet).toMatchObject({ statusCode: 400 })
+    await receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 2 }], 'staff-1', 'panel-1', { permitirBorrador: true })
+
+    expect(await recibido(o.renglon)).toBe('2')
+    expect((await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: o.poId } })).status).toBe(PurchaseOrderStatus.PARTIAL)
+  })
+
+  it('🔴 una entrega parcial deja la orden «Parcial», y recibir el resto con otro renglón «Dañado» la cierra (Codex D14 r4 #1)', async () => {
+    const o = await orden('danado-y-resto')
+    const danado = await prisma.purchaseOrderItem.create({
+      data: {
+        purchaseOrderId: o.poId,
+        rawMaterialId: o.mpId,
+        quantityOrdered: N(4),
+        quantityReceived: N(0),
+        unit: 'KILOGRAM',
+        unitPrice: N(10),
+        total: N(40),
+        receiveStatus: PurchaseOrderItemStatus.DAMAGED,
+      },
+    })
+    await receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 5 }], 'staff-1', 'panel-1')
+    expect((await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: o.poId } })).status).toBe(PurchaseOrderStatus.PARTIAL)
+
+    await receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 5 }], 'staff-1', 'panel-2')
+    expect((await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: o.poId } })).status).toBe(PurchaseOrderStatus.RECEIVED)
+    expect(await recibido(danado.id)).toBe('0')
+  })
+
+  it('🔴 la orden queda a nombre de quien recibió la PRIMERA parte; quien completa no lo borra (Codex D14 r5 #8)', async () => {
+    const o = await orden('primer-receptor')
+    await receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 4 }], 'gerente-a', 'panel-a')
+    const tras1 = await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: o.poId } })
+    expect(tras1.status).toBe(PurchaseOrderStatus.PARTIAL)
+    expect(tras1.receivedBy).toBe('gerente-a')
+    expect(tras1.receivedDate).not.toBeNull()
+
+    await receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 6 }], 'gerente-b', 'panel-b')
+    const tras2 = await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: o.poId } })
+    expect(tras2.status).toBe(PurchaseOrderStatus.RECEIVED)
+    expect(tras2.receivedBy).toBe('gerente-a')
+    expect(tras2.receivedDate).toEqual(tras1.receivedDate)
+  })
+})
