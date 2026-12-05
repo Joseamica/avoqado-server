@@ -23,8 +23,9 @@ export async function pisoAntesDe3c(prisma: PrismaClient): Promise<() => Promise
   return async () => {
     // Primero lo que protege a los archivos que siguen en esta base, y siempre (Codex f3c r1 #4 y r2 #3): la marca y el CHECK
     // NOT VALID, que desde ya revisa toda fila nueva, en una transacción y desde cero (el archivo pudo dejar el CHECK sin validar
-    // al probar la migración). Después, aparte, la validación: si el archivo dejó una heredada, ésa es la que truena y lo dice,
-    // sin dejar la base desprotegida.
+    // al probar la migración). Después, aparte, la validación. Si el archivo dejó una heredada (r3), se borra (la base es propia
+    // del proceso y desechable), se valida y se truena igual con el error original: el rojo queda en ESTE archivo y el siguiente
+    // empieza con el CHECK validado.
     await prisma.$transaction([
       marca
         ? prisma.platformSettings.upsert({
@@ -40,6 +41,15 @@ export async function pisoAntesDe3c(prisma: PrismaClient): Promise<() => Promise
           ]
         : []),
     ])
-    if (existia) await prisma.$executeRaw`ALTER TABLE "VenueRolePermission" VALIDATE CONSTRAINT "VenueRolePermission_exactSince_not_null"`
+    if (!existia) return
+    const validar = () =>
+      prisma.$executeRaw`ALTER TABLE "VenueRolePermission" VALIDATE CONSTRAINT "VenueRolePermission_exactSince_not_null"`
+    try {
+      await validar()
+    } catch (e) {
+      await prisma.venueRolePermission.deleteMany({ where: { exactSince: null } })
+      await validar()
+      throw e
+    }
   }
 }

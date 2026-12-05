@@ -252,7 +252,7 @@ describir('las migraciones del CHECK de la fase 3c', () => {
     expect(await estado()).toEqual({ check: 'sin validar', marca: true })
   })
 
-  it('🔴 si el archivo deja una heredada, pisoAntesDe3c devuelve igual la marca y el CHECK y truena al validar (r2 #3)', async () => {
+  it('🔴 si el archivo deja una heredada, pisoAntesDe3c truena igual pero deja la base como estaba: marca, CHECK validado y sin la heredada (r2 #3, r3)', async () => {
     const m = await conexion()
     await m.query(AGREGAR)
     await m.query(VALIDAR)
@@ -263,7 +263,8 @@ describir('las migraciones del CHECK de la fase 3c', () => {
     })
     try {
       await expect(restaurar()).rejects.toThrow(CHECK)
-      expect(await estado()).toEqual({ check: 'sin validar', marca: true })
+      expect(await estado()).toEqual({ check: 'validado', marca: true })
+      expect(await prisma.venueRolePermission.count({ where: { exactSince: null } })).toBe(0)
     } finally {
       await prisma.venueRolePermission.deleteMany({ where: { venueId: venueId! } })
     }
