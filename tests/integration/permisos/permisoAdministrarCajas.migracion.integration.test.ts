@@ -158,3 +158,64 @@ it('no se cruza con «Guardar» del editor de roles: espera a que termine y el p
   expect(final.exactPermissions).toEqual(['tpv:read', 'reports:read', PERMISO])
   expect(antesDeGuardar).toBe('esperando')
 })
+
+// Codex vc-codigo-r2 #3: «Administrar cajas» sólo se usa en la ficha del aparato, que pide «Ver aparatos» (`tpv:read`). La migración no
+// crea un puesto con «Administrar cajas» que no puede abrir esa ficha: en una lista EXACTA sólo lo da donde el puesto ya ve los aparatos
+// (lo que el editor prende junto, `DEPENDENCIAS_DEL_EDITOR`). Una fila HEREDADA de GERENTE/ADMIN/DUEÑO siempre ve los aparatos (quitar
+// «Ver aparatos» ahí no muerde: lo revive la fábrica por dependencias, y la sesión del panel ni lo lee), así que ahí no cambia nada.
+it('sólo da «Administrar cajas» a puestos que ya pueden abrir la ficha del aparato («Ver aparatos»)', async () => {
+  const ahora = new Date()
+  const venues: Record<string, string> = {}
+  for (const k of ['sinVer', 'comodin', 'heredadaSinVer', 'heredadaConVer']) {
+    venues[k] = (
+      await prisma.venue.create({ data: { name: `itest-cajas-${k}-${sello}`, slug: `itest-cajas-${k}-${sello}`, organizationId: orgId } })
+    ).id
+  }
+  const filas = [
+    // GERENTE exacto que el dueño dejó SIN «Ver aparatos».
+    { venueId: venues.sinVer, role: StaffRole.MANAGER, exactPermissions: ['shifts:read'], exactSince: ahora, permissions: [] as string[] },
+    // GERENTE exacto con el comodín de aparatos: sí ve la ficha.
+    { venueId: venues.comodin, role: StaffRole.MANAGER, exactPermissions: ['tpv:*'], exactSince: ahora, permissions: [] as string[] },
+    // GERENTE heredado al que el dueño le «quitó» «Ver aparatos» (no muerde en una fila heredada).
+    {
+      venueId: venues.heredadaSinVer,
+      role: StaffRole.MANAGER,
+      exactPermissions: [] as string[],
+      exactSince: null,
+      permissions: [] as string[],
+      deniedPermissions: ['tpv:read'],
+    },
+    // GERENTE heredado que sí ve los aparatos (de fábrica).
+    {
+      venueId: venues.heredadaConVer,
+      role: StaffRole.MANAGER,
+      exactPermissions: [] as string[],
+      exactSince: null,
+      permissions: [] as string[],
+    },
+  ]
+  for (const f of filas) {
+    await prisma.venueRolePermission.create({ data: { modifiedBy: staffId, deniedPermissions: [], ...f } })
+  }
+
+  const { primera, tocadasEnLaSegunda } = await deshacer(async tx => {
+    for (const x of SENTENCIAS) await tx.$executeRawUnsafe(x)
+    const primera = await tx.venueRolePermission.findMany({
+      where: { venueId: { in: Object.values(venues) } },
+      select: { venueId: true, role: true, ...SELECT_FILA_DE_ROL },
+      take: 10,
+    })
+    return { primera, tocadasEnLaSegunda: await tx.$executeRawUnsafe(UPDATE) }
+  })
+  const de = (k: string) => primera.find(r => r.venueId === venues[k])!
+
+  expect(de('sinVer').exactPermissions).toEqual(['shifts:read'])
+  expect(filaConcede(StaffRole.MANAGER, de('sinVer'), PERMISO)).toBe(false)
+  expect(de('comodin').exactPermissions).toEqual(['tpv:*', PERMISO])
+  expect(filaConcede(StaffRole.MANAGER, de('comodin'), PERMISO)).toBe(true)
+  expect(filaConcede(StaffRole.MANAGER, de('heredadaSinVer'), 'tpv:read')).toBe(true)
+  expect(de('heredadaSinVer').permissions).toEqual([PERMISO])
+  expect(de('heredadaConVer').permissions).toEqual([PERMISO])
+  expect(filaConcede(StaffRole.MANAGER, de('heredadaConVer'), PERMISO)).toBe(true)
+  expect(tocadasEnLaSegunda).toBe(0)
+})

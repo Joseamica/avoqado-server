@@ -4,6 +4,11 @@
 --  - heredadas (`exactSince` nulo): ya lo reciben de fábrica; se agrega a `permissions` para que quede explícito.
 --  - exactas: se agrega a `exactPermissions`, salvo que ya lo cubra un comodín (`*:*`, `cash-registers:*`) o que el dueño haya
 --    dejado el puesto SIN permisos (lista vacía o sólo `sin-permisos:ninguno`): esa decisión no se pisa.
+--    Codex vc-codigo-r2 #3: y SÓLO si el puesto ya ve los aparatos («Ver aparatos», `tpv:read` o un comodín que lo cubre): la
+--    única pantalla del permiso es la ficha del aparato, que pide `tpv:read`, y el editor prende las dos juntas
+--    (`DEPENDENCIAS_DEL_EDITOR`). Darle «Administrar cajas» a quien no puede abrir la ficha sería un permiso que no se puede usar
+--    (y darle también `tpv:read` sería dar de más). Una fila heredada de estos tres puestos siempre ve los aparatos (quitar
+--    `tpv:read` no muerde: lo revive la fábrica por dependencias), así que ahí no cambia nada.
 -- Los demás puestos guardados empiezan apagados.
 --
 -- IDEMPOTENTE: el WHERE excluye las filas que ya lo tienen; una segunda corrida no cambia nada. Un solo UPDATE (atómico). `updatedAt`
@@ -30,7 +35,7 @@ WHERE role IN ('MANAGER', 'ADMIN', 'OWNER')
     OR (
       "exactSince" IS NOT NULL
       AND NOT ("exactPermissions" && ARRAY['cash-registers:manage', 'cash-registers:*', '*:*']::TEXT[])
-      AND EXISTS (SELECT 1 FROM unnest("exactPermissions") AS p WHERE p <> 'sin-permisos:ninguno')
+      AND "exactPermissions" && ARRAY['tpv:read', 'tpv:*', '*:read']::TEXT[]
     )
   );
 
