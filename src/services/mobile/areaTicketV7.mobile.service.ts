@@ -3511,7 +3511,12 @@ const COSTO_MAXIMO_DECIMAL_10_4 = new Prisma.Decimal('999999.9999')
  * La salida (`consumeRawMaterialReservation`) dejó, en UNA transacción, un USAGE por lote con `reference = reservation.id` y
  * `costImpact = −usado × costo del lote`, y una salida sin lote (D14, `escribirFaltanteSinLote`) también lo guarda; la primera
  * es `reservation.inventoryMovementId`. Con varios lotes es el promedio ponderado. Una salida sin costo guardado (vale viejo, o
- * `costImpact` nulo) entra al costo vigente. A 4 decimales: `StockBatch.costPerUnit` es Decimal(10,4).
+ * `costImpact` nulo) entra al costo vigente. Una salida de lote se valora con el costo EXACTO de su lote (que debe cuadrar con
+ * su `costImpact`, abajo): reconstruirlo del `costImpact` redondeado a 4 decimales movía centavos en cantidades chicas (Codex
+ * r4). A 4 decimales: `StockBatch.costPerUnit` es Decimal(10,4).
+ *
+ * Límite de la regla (Codex r4, extremadamente raro): si el lote salió con un costo capturado por error y después alguien
+ * corrigió sólo el insumo (no el lote agotado), el regreso vuelve con el costo equivocado con que salió, no con el corregido.
  *
  * Regresa al VIGENTE, como antes de D39, si lo guardado no es de fiar (Codex D39 r1):
  * - las salidas no suman exactamente la reserva (p. ej. un ajuste a mano con la misma referencia), o no hay primera salida;
@@ -3550,7 +3555,8 @@ async function costoConQueSalioLaReserva(
     )
     SELECT SUM(-m.quantity) AS cantidad,
            SUM(-m.quantity) FILTER (WHERE m."costImpact" IS NOT NULL) AS "cantidadConCosto",
-           SUM(-m."costImpact") FILTER (WHERE m."costImpact" IS NOT NULL) AS costo,
+           SUM(CASE WHEN b.id IS NOT NULL THEN -m.quantity * b."costPerUnit" ELSE -m."costImpact" END)
+             FILTER (WHERE m."costImpact" IS NOT NULL) AS costo,
            COUNT(*) FILTER (
              WHERE m.unit::text <> ${material.unit}
                 OR b.unit::text <> ${material.unit}

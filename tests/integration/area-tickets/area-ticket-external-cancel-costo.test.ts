@@ -398,8 +398,8 @@ describe('Cancelar un vale externo: el insumo regresa al costo con que salió (D
     expect(lote.costPerUnit.toFixed(4)).toBe('20.0000')
   })
 
-  it('un promedio que no cabe en Decimal(10,4) por unidad: regresa al vigente (Codex r1 #3)', async () => {
-    // 0.001 kg a $999,999.9999/kg guarda un costo de $1,000.0000 → $1,000,000/kg al dividir: no cabe.
+  it('costo al tope de Decimal(10,4) en una cantidad chica: se conserva exacto, sin reconstruirlo del costo redondeado (Codex r1 #3, r4 #2)', async () => {
+    // 0.001 kg a $999,999.9999/kg guarda una salida de $1,000.0000 (redondeada): reconstruir daría $1,000,000/kg, que no cabe.
     const { rawMaterialId, productId } = await insumoConLotes([{ kg: 1, costo: 999999.9999 }], '0.001')
     const ticket = await emitir(productId)
     await prisma.rawMaterial.update({ where: { id: rawMaterialId }, data: { costPerUnit: new Prisma.Decimal(20) } })
@@ -407,7 +407,19 @@ describe('Cancelar un vale externo: el insumo regresa al costo con que salió (D
     await cancelar(ticket.id)
 
     const { lote } = await regresoDe(ticket.id)
-    expect(lote.costPerUnit.toFixed(4)).toBe('20.0000')
+    expect(lote.costPerUnit.toFixed(4)).toBe('999999.9999')
+  })
+
+  it('2 g de un insumo a $84.93/kg regresan a $84.93/kg, no a $84.95 (Codex r4 #2)', async () => {
+    // La salida guarda 0.002 × 84.93 = 0.16986 → 0.1699; 0.1699 / 0.002 = 84.95.
+    const { rawMaterialId, productId } = await insumoConLotes([{ kg: 1, costo: 84.93 }], '0.002')
+    const ticket = await emitir(productId)
+    await prisma.rawMaterial.update({ where: { id: rawMaterialId }, data: { costPerUnit: new Prisma.Decimal(20) } })
+
+    await cancelar(ticket.id)
+
+    const { lote } = await regresoDe(ticket.id)
+    expect(lote.costPerUnit.toFixed(4)).toBe('84.9300')
   })
 
   it('con el insumo en negativo: lo que regresa paga primero la deuda y lo que sobra queda en el lote al costo con que salió', async () => {
