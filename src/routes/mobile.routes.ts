@@ -799,8 +799,8 @@ const checkPromotionGuardsIfPresent = (req: Request, res: Response, next: NextFu
       return hasPromotion ? checkPermission('discounts:apply')(req, res, afterPermission) : afterPermission()
     })
   }
-  // D6: sin promoción, el descuento de cuenta lo autoriza el permiso, el PIN del cuerpo atado a la venta y al monto, o el del
-  // encabezado; y una venta nueva de la cola nunca se rechaza por esto, tampoco con combo (Codex r1 #8). `checkDescuentoDeCuenta`.
+  // D6: sin promoción, el descuento de cuenta lo autoriza el permiso, el PIN del cuerpo que se pidió al tocarlo (lo reclama la
+  // venta), o el del encabezado; una venta nueva de la cola nunca se rechaza por esto, tampoco con combo. `checkDescuentoDeCuenta`.
   // Su error (la base que no contesta) corta la cadena: nunca sigue a la venta sin juez.
   if (!hasPromotion || esVentaNuevaDeLaCola(req)) {
     return checkDescuentoDeCuenta(req, res, (error?: unknown) => (error ? next(error) : afterPermission()))

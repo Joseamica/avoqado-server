@@ -27,8 +27,10 @@ interface FilaDeOverride {
   expiresAt: Date
   consumedAt: Date | null
   consumedRoute: string | null
-  /** D6: la llave de la operación (PIN atado: `descuento-cuenta:<etiqueta>:<tope>`). */
+  /** D6: la llave de la operación (PIN atado: `descuento-cuenta:<etiqueta>`). */
   operationKey?: string | null
+  /** D6: quién pidió el PIN. */
+  requestedById?: string | null
 }
 
 const mockState: {
@@ -43,6 +45,8 @@ const mockState: {
   descuentos: Array<{ id: string; venueId: string; type: string }>
   /** D6: las llaves (`externalId`) de ventas que ya existen. */
   ventas: string[]
+  /** D6: descuentos del catálogo con «Requiere aprobación». */
+  conAprobacion: string[]
 } = {
   role: 'CASHIER',
   permissionSet: null,
@@ -51,6 +55,7 @@ const mockState: {
   overrides: [],
   descuentos: [],
   ventas: [],
+  conAprobacion: [],
 }
 
 jest.mock('@/middlewares/authenticateToken.middleware', () => ({
@@ -83,20 +88,26 @@ jest.mock('@/utils/prismaClient', () => ({
       findFirst: jest.fn(async ({ where }: any) => {
         // D6: la base que no contesta al revisar si el descuento del catálogo es una cortesía.
         if (where.id === 'c-base-que-no-contesta') throw new Error('la base no contesta')
-        // D4: la pregunta del candado de aprobación (`checkAprobacionDelDescuento`); ningún descuento de aquí la pide.
-        return where.requiresApproval === true
-          ? null
-          : (mockState.descuentos.find(
-              d =>
-                (typeof where.id === 'string' ? [where.id] : where.id.in).includes(d.id) &&
-                d.venueId === where.venueId &&
-                d.type === where.type,
-            ) ?? null)
+        const ids: string[] = typeof where.id === 'string' ? [where.id] : (where.id?.in ?? [])
+        // D4: la pregunta del candado de aprobación (`checkAprobacionDelDescuento`, ids dentro de su `OR`).
+        if (where.requiresApproval === true) {
+          const pedidos: string[] = (where.OR ?? []).flatMap((o: any) => o.id?.in ?? [])
+          const id = pedidos.find(x => mockState.conAprobacion.includes(x))
+          return id ? { id } : null
+        }
+        // D6: la ficha del descuento de la cuenta (tipo y aprobación), sin filtrar por tipo.
+        if (where.type === undefined) {
+          const d = mockState.descuentos.find(x => ids.includes(x.id) && x.venueId === where.venueId)
+          return d ? { type: d.type, requiresApproval: mockState.conAprobacion.includes(d.id) } : null
+        }
+        return mockState.descuentos.find(d => ids.includes(d.id) && d.venueId === where.venueId && d.type === where.type) ?? null
       }),
     },
     venue: { findUnique: async () => ({ organizationId: 'org-1', slug: 'negocio' }) },
     // D6: ¿ya existe la venta con esta llave? (reintento tras una respuesta perdida).
-    order: { findUnique: async ({ where }: any) => (mockState.ventas.includes(where.venueId_externalId?.externalId) ? { id: 'ya' } : null) },
+    order: {
+      findUnique: async ({ where }: any) => (mockState.ventas.includes(where.venueId_externalId?.externalId) ? { id: 'ya' } : null),
+    },
     staffOrganization: { findUnique: async () => null, findFirst: async () => null },
     activityLog: { findFirst: async () => null },
     // `checkTableOwnership` (sin `enforceTableOwnership`: no-op) y `isManagerPinOverrideEnabled` leen esto.
@@ -118,7 +129,7 @@ jest.mock('@/utils/prismaClient', () => ({
         return { count: filas.length }
       },
       findUnique: async ({ where }: any) => mockState.overrides.find(f => f.token === where.token) ?? null,
-      // D6: la lectura SIN gastar del PIN atado a una llave con tope (`leerConTope`).
+      // La lectura SIN gastar de un PIN atado: D2 por prefijo (`descuento-cliente:…:<tope>`), D6 por la llave exacta.
       findFirst: async ({ where }: any) =>
         mockState.overrides.find(
           f =>
@@ -126,7 +137,9 @@ jest.mock('@/utils/prismaClient', () => ({
             f.venueId === where.venueId &&
             f.permission === where.permission &&
             typeof f.operationKey === 'string' &&
-            f.operationKey.startsWith(where.operationKey.startsWith) &&
+            (typeof where.operationKey === 'string'
+              ? f.operationKey === where.operationKey
+              : f.operationKey.startsWith(where.operationKey.startsWith)) &&
             f.expiresAt > where.expiresAt.gt,
         ) ?? null,
     },
@@ -259,6 +272,7 @@ beforeEach(() => {
   mockState.overrides = []
   mockState.descuentos = []
   mockState.ventas = []
+  mockState.conAprobacion = []
 })
 
 describe('POST /mobile/venues/:venueId/orders — la cortesía pide orders:comp', () => {
@@ -758,12 +772,13 @@ it('mobile: promoción y manual comparten un único permiso y una sola ficha', a
   expect(crearOrdenMobile).toHaveBeenCalledTimes(1)
 })
 
-describe('D6 · descuento de cuenta libre: PIN del cuerpo atado a la venta y al monto, y la cola nunca se rechaza', () => {
-  /** Un PIN de `discounts:apply` atado a `descuento-cuenta:<etiqueta>:<tope>`, vigente 7 días (como lo emite el POS). */
+describe('D6 · descuento de cuenta: el PIN que se pidió al tocarlo (sólo se LEE aquí) y la cola nunca se rechaza', () => {
+  /** Un PIN de `discounts:apply` atado a `descuento-cuenta:<etiqueta>`, vigente 7 días (como lo emite el POS al tocar). */
   const pinDeCuenta = (token: string, llave: string, extra: Partial<FilaDeOverride> = {}): FilaDeOverride => ({
     ...fichaDeGerente(token, 'discounts:apply'),
     expiresAt: new Date(Date.now() + 7 * 24 * 3600_000),
     operationKey: llave,
+    requestedById: 'staffvenue-mesero',
     ...extra,
   })
   const CATALOGO = 'cmn3a6xr8000kn227eg8zeh61'
@@ -775,85 +790,102 @@ describe('D6 · descuento de cuenta libre: PIN del cuerpo atado a la venta y al 
     mockState.pinEnabled = true
   })
 
-  it('sin permiso, con el PIN del cuerpo que alcanza el monto: crea y la venta lleva al gerente; el PIN queda de ESTA venta', async () => {
-    const ficha = pinDeCuenta('pin-cuenta-1', 'descuento-cuenta:manual:100')
+  it('sin permiso, con el PIN del cuerpo de ESE descuento: pasa con el PIN para la venta, SIN gastarlo aquí', async () => {
+    const ficha = pinDeCuenta('pin-cuenta-1', 'descuento-cuenta:manual')
     mockState.overrides = [ficha]
     expect((await postMobile(venta('v-1', { autorizacionDelDescuento: ficha.token }))).status).toBe(201)
-    expect(entrada().descuentoDeCuentaAutorizadoPor).toBe('staffvenue-gerente')
+    expect(entrada().descuentoDeCuentaPin).toEqual({
+      token: 'pin-cuenta-1',
+      autorizadoPor: 'staffvenue-gerente',
+      pidio: 'staffvenue-mesero',
+    })
     expect(entrada().descuentoDeCuentaSinPermisoEnLaCola).toBeUndefined()
-    expect(ficha.consumedRoute).toBe('venta:v-1')
+    // Lo reclama la venta en su transacción (servicio): el reintento lo vuelve a leer.
+    expect(ficha.consumedAt).toBeNull()
   })
 
-  it('🔴 el reintento de la MISMA venta pasa; otra venta con el mismo PIN, no (Codex r1 #4)', async () => {
-    mockState.overrides = [pinDeCuenta('pin-una-venta', 'descuento-cuenta:manual:100')]
-    expect((await postMobile(venta('v-1', { autorizacionDelDescuento: 'pin-una-venta' }))).status).toBe(201)
-    expect((await postMobile(venta('v-1', { autorizacionDelDescuento: 'pin-una-venta' }))).status).toBe(201)
-    const otra = await postMobile(venta('v-2', { autorizacionDelDescuento: 'pin-una-venta' }))
-    expect(otra.status).toBe(403)
-    expect(otra.body.required).toBe('discounts:apply')
-    expect(crearOrdenMobile).toHaveBeenCalledTimes(2)
+  it('🔴 «como Square»: un solo PIN sin monto; la cuenta que creció pasa con el mismo PIN', async () => {
+    mockState.overrides = [pinDeCuenta('pin-crece', 'descuento-cuenta:manual')]
+    expect((await postMobile(venta('v-1', { discount: 5000, autorizacionDelDescuento: 'pin-crece' }))).status).toBe(201)
   })
 
-  it('con el PIN de gerente apagado en el negocio, el PIN del cuerpo ya no sirve (Codex r1 #4)', async () => {
-    mockState.overrides = [pinDeCuenta('pin-apagado', 'descuento-cuenta:manual:100')]
+  it('el PIN sigue sirviendo con el PIN de gerente apagado después (toda llave atada se autorizó con él prendido)', async () => {
+    mockState.overrides = [pinDeCuenta('pin-apagado', 'descuento-cuenta:manual')]
     mockState.pinEnabled = false
-    expect((await postMobile(venta('v-1', { autorizacionDelDescuento: 'pin-apagado' }))).status).toBe(403)
-    expect(crearOrdenMobile).not.toHaveBeenCalled()
+    expect((await postMobile(venta('v-1', { autorizacionDelDescuento: 'pin-apagado' }))).status).toBe(201)
   })
 
-  it('el PIN atado al descuento del catálogo sirve para ESE descuento y no para otro ni para el manual', async () => {
-    mockState.overrides = [
-      pinDeCuenta('pin-cat', `descuento-cuenta:${CATALOGO}:1000`),
-      pinDeCuenta('pin-cat-2', `descuento-cuenta:${CATALOGO}:1000`),
-      pinDeCuenta('pin-cat-3', `descuento-cuenta:${CATALOGO}:1000`),
-    ]
+  it('el PIN del descuento del catálogo sirve para ESE descuento y no para otro ni para el manual', async () => {
+    mockState.overrides = [pinDeCuenta('pin-cat', `descuento-cuenta:${CATALOGO}`)]
     const conEse = venta('v-1', { discount: 1000, descuentoDeCatalogoId: CATALOGO, autorizacionDelDescuento: 'pin-cat' })
     expect((await postMobile(conEse)).status).toBe(201)
-    const otro = venta('v-2', { discount: 1000, descuentoDeCatalogoId: 'cmn3a6xr8000kn227eg8zeh62', autorizacionDelDescuento: 'pin-cat-2' })
+    const otro = venta('v-2', { discount: 1000, descuentoDeCatalogoId: 'cmn3a6xr8000kn227eg8zeh62', autorizacionDelDescuento: 'pin-cat' })
     expect((await postMobile(otro)).status).toBe(403)
-    expect((await postMobile(venta('v-3', { discount: 1000, autorizacionDelDescuento: 'pin-cat-3' }))).status).toBe(403)
+    expect((await postMobile(venta('v-3', { discount: 1000, autorizacionDelDescuento: 'pin-cat' }))).status).toBe(403)
+    expect(crearOrdenMobile).toHaveBeenCalledTimes(1)
   })
 
-  it('un monto mayor al tope, un PIN vencido, de otro permiso o del descuento del cliente no autorizan: 403 de discounts:apply', async () => {
+  it('un PIN vencido, de otro negocio, de otro permiso o del descuento del cliente no autorizan: 403 de discounts:apply', async () => {
     mockState.overrides = [
-      pinDeCuenta('pin-tope', 'descuento-cuenta:manual:100'),
-      pinDeCuenta('pin-vencido', 'descuento-cuenta:manual:100', { expiresAt: new Date(Date.now() - 1000) }),
-      pinDeCuenta('pin-otro', 'descuento-cuenta:manual:100', { permission: 'orders:comp' }),
+      pinDeCuenta('pin-vencido', 'descuento-cuenta:manual', { expiresAt: new Date(Date.now() - 1000) }),
+      pinDeCuenta('pin-ajeno', 'descuento-cuenta:manual', { venueId: 'otro-negocio' }),
+      pinDeCuenta('pin-otro', 'descuento-cuenta:manual', { permission: 'orders:comp' }),
       pinDeCuenta('pin-cliente', 'descuento-cliente:c-1:d-1:100'),
     ]
-    for (const [token, discount] of [
-      ['pin-tope', 101],
-      ['pin-vencido', 100],
-      ['pin-otro', 100],
-      ['pin-cliente', 100],
-    ] as const) {
-      const res = await postMobile(venta(`v-${token}`, { discount, autorizacionDelDescuento: token }))
+    for (const token of ['pin-vencido', 'pin-ajeno', 'pin-otro', 'pin-cliente']) {
+      const res = await postMobile(venta(`v-${token}`, { autorizacionDelDescuento: token }))
       expect(res.status).toBe(403)
       expect(res.body.required).toBe('discounts:apply')
     }
     expect(crearOrdenMobile).not.toHaveBeenCalled()
-    // Un monto mayor al tope no gasta el PIN: queda libre para la venta que sí alcanza.
-    expect(mockState.overrides.find(o => o.token === 'pin-tope')?.consumedAt ?? null).toBeNull()
   })
 
-  it('el PIN por encabezado sigue sirviendo (una vez) y su gerente también queda en la venta', async () => {
+  it('el PIN por encabezado sigue sirviendo (una vez, apps viejas) y su gerente queda en la venta', async () => {
     const ficha = fichaDeGerente('pin-encabezado', 'discounts:apply')
     mockState.overrides = [ficha]
     expect((await postMobile(venta('v-1'), conPin(ficha.token))).status).toBe(201)
     expect(entrada().descuentoDeCuentaAutorizadoPor).toBe('staffvenue-gerente')
+    expect(entrada().descuentoDeCuentaPin).toBeUndefined()
   })
 
-  it('🔴 la venta que ya existe (respuesta perdida) pasa sin PIN: el servicio la devuelve tal cual (Codex r1 #6)', async () => {
-    mockState.ventas = ['v-perdida']
+  it('🔴 la venta que ya existe (respuesta perdida) pasa sin PIN, también en saldo con su llave `giftpay:` (Codex r3 #3)', async () => {
+    mockState.ventas = ['v-perdida', 'giftpay:cobro-perdido']
     expect((await postMobile(venta('v-perdida'))).status).toBe(201)
-    expect(entrada().descuentoDeCuentaAutorizadoPor).toBeUndefined()
+    expect(entrada().descuentoDeCuentaPin).toBeUndefined()
+    mockState.permissionSet = { permissions: ['orders:create', 'giftCards:redeem'] }
+    const res = await request(app)
+      .post(`/mobile/venues/${VENUE_ID}/gift-cards/pay-new-order`)
+      .set(cabecera())
+      .send({
+        items: [normal],
+        discount: 100,
+        idempotencyKey: 'cobro-perdido',
+        proof: { kind: 'CODE', code: 'K7QZ-ABCD-EFGH-JKMN-P' },
+        amount: 100,
+      })
+    expect(res.status).toBe(201)
   })
 
-  it('con el permiso propio no se marca nada', async () => {
+  it('con el permiso propio no se marca nada (aunque traiga un token)', async () => {
     mockState.permissionSet = { permissions: ['orders:create', 'discounts:apply'] }
-    expect((await postMobile(venta('v-1'))).status).toBe(201)
-    expect(entrada().descuentoDeCuentaAutorizadoPor).toBeUndefined()
+    mockState.overrides = [pinDeCuenta('pin-de-mas', 'descuento-cuenta:manual')]
+    expect((await postMobile(venta('v-1', { autorizacionDelDescuento: 'pin-de-mas' }))).status).toBe(201)
+    expect(entrada().descuentoDeCuentaPin).toBeUndefined()
     expect(entrada().descuentoDeCuentaSinPermisoEnLaCola).toBeUndefined()
+  })
+
+  it('🔴 ESE descuento pide aprobación y D4 ya pasó: no se pide otro PIN; la aprobación ganada por OTRO descuento no lo cubre', async () => {
+    mockState.descuentos = [{ id: CATALOGO, venueId: VENUE_ID, type: 'PERCENTAGE' }]
+    mockState.conAprobacion = [CATALOGO]
+    // Sin permisos de descuento: la aprobación de D4 llega con el PIN de un gerente (`tpv-orders:discount`, encabezado).
+    mockState.overrides = [fichaDeGerente('pin-d4-1', 'tpv-orders:discount'), fichaDeGerente('pin-d4-2', 'tpv-orders:discount')]
+    const conEse = venta('v-1', { discount: 1000, descuentoDeCatalogoId: CATALOGO })
+    expect((await postMobile(conEse, conPin('pin-d4-1'))).status).toBe(201)
+    // Un renglón con descuento que pide aprobación + un manual de cuenta: el manual sigue pidiendo discounts:apply.
+    const renglon = { ...normal, discountId: CATALOGO }
+    const res = await postMobile(ventaMobile([renglon], { discount: 100, externalId: 'v-2' }), conPin('pin-d4-2'))
+    expect(res.status).toBe(403)
+    expect(res.body.required).toBe('discounts:apply')
   })
 
   it('🔴 una venta NUEVA de la cola sin permiso ni PIN entra (ya se cobró), marcada; no hay aviso de rechazo', async () => {
@@ -885,16 +917,16 @@ describe('D6 · descuento de cuenta libre: PIN del cuerpo atado a la venta y al 
     expect(entrada().descuentoDeCuentaSinPermisoEnLaCola).toBeUndefined()
   })
 
-  it('de la cola con un PIN vigente: entra con el gerente, sin marca de «sin permiso»', async () => {
-    mockState.overrides = [pinDeCuenta('pin-cola', 'descuento-cuenta:manual:100')]
+  it('de la cola con un PIN vigente: entra con su PIN, sin marca de «sin permiso»', async () => {
+    mockState.overrides = [pinDeCuenta('pin-cola', 'descuento-cuenta:manual')]
     expect((await postMobile(venta('k-3', { isOfflineReplay: true, autorizacionDelDescuento: 'pin-cola' }))).status).toBe(201)
-    expect(entrada().descuentoDeCuentaAutorizadoPor).toBe('staffvenue-gerente')
+    expect(entrada().descuentoDeCuentaPin?.autorizadoPor).toBe('staffvenue-gerente')
     expect(entrada().descuentoDeCuentaSinPermisoEnLaCola).toBeUndefined()
   })
 
   it('el saldo de tarjeta (pay-new-order) acepta el mismo PIN del cuerpo', async () => {
     mockState.permissionSet = { permissions: ['orders:create', 'giftCards:redeem'] }
-    mockState.overrides = [pinDeCuenta('pin-saldo', 'descuento-cuenta:manual:100')]
+    mockState.overrides = [pinDeCuenta('pin-saldo', 'descuento-cuenta:manual')]
     const res = await request(app)
       .post(`/mobile/venues/${VENUE_ID}/gift-cards/pay-new-order`)
       .set(cabecera())

@@ -3,7 +3,8 @@ import { NextFunction, Request, Response } from 'express'
 import { ForbiddenError, RegaloSinPermisoError } from '../errors/AppError'
 import { DESCUENTO_DEL_CLIENTE_SIN_AUTORIZACION, textoDelDescuentoSinPermiso } from '../services/shared/descuentoDelCliente.service'
 import prisma from '../utils/prismaClient'
-import { reclamarAutorizacionDelDescuentoDeCuenta } from '../services/mobile/permission-override.mobile.service'
+import { leerAutorizacionDelDescuentoDeCuenta, type PinDelDescuentoDeCuenta } from '../services/mobile/permission-override.mobile.service'
+import { llaveDeLaCuentaConSaldo } from '../services/mobile/llaveDeLaCuentaConSaldo'
 import { checkPermission } from './checkPermission.middleware'
 import { tienePermisoEnVenue } from './permissionFlag.middleware'
 
@@ -63,27 +64,28 @@ export const checkDescuentoDelCliente = async (req: Request, _res: Response, nex
   return rechazo ? next(rechazo) : next()
 }
 
-// ─── D6 (hz:1d10e3f9:D6): el descuento de CUENTA libre (sin cliente) ──────────────────────────────────────────────────
+// ─── D6 (hz:1d10e3f9:D6): el descuento de CUENTA (libre o del catálogo) sin «Aplicar descuentos» ─────────────────────────
 
-/** Lo que el guardia de ESTE request supo del descuento de cuenta: el gerente del PIN, o que entró de la cola sin permiso. */
-export type DescuentoDeCuentaDelRequest = { autorizadoPor?: string; sinPermisoEnLaCola?: true }
+/**
+ * Lo que el guardia de ESTE request supo del descuento de cuenta: el PIN del cuerpo (lo reclama la venta en su transacción), el
+ * gerente del PIN por encabezado o de una mesa, o que entró de la cola sin permiso.
+ */
+export type DescuentoDeCuentaDelRequest = { pin?: PinDelDescuentoDeCuenta; autorizadoPor?: string; sinPermisoEnLaCola?: true }
 const descuentosDeCuenta = new WeakMap<Request, DescuentoDeCuentaDelRequest & { venueId: string; userId: string }>()
 
-/** D6: lo que `checkDescuentoDeCuenta` acreditó en ESTE request, negocio y sesión. `undefined` si nada. */
+/** D6: lo que `checkDescuentoDeCuenta` (o `checkDescuentoDeMesa`) acreditó en ESTE request, negocio y sesión. `undefined` si nada. */
 export function descuentoDeCuentaDelRequest(req: Request): DescuentoDeCuentaDelRequest | undefined {
   const marca = descuentosDeCuenta.get(req)
   if (!marca || marca.venueId !== req.params.venueId || marca.userId !== req.authContext?.userId) return undefined
-  return {
-    ...(marca.autorizadoPor ? { autorizadoPor: marca.autorizadoPor } : {}),
-    ...(marca.sinPermisoEnLaCola ? { sinPermisoEnLaCola: true as const } : {}),
-  }
+  const { venueId: _v, userId: _u, ...lo } = marca
+  return lo
 }
 
-/** La etiqueta de la llave del PIN: el id del catálogo que viaja con el importe o `manual` (`llaveDelDescuentoDeCuenta`). */
-const etiquetaDelDescuentoDeCuenta = (body: any): string =>
-  typeof body?.descuentoDeCatalogoId === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(body.descuentoDeCatalogoId)
-    ? body.descuentoDeCatalogoId
-    : 'manual'
+const idDeCatalogo = (id: unknown): id is string => typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(id)
+
+/** El id del catálogo del descuento de cuenta: la etiqueta que ANDROID manda con el importe, o el id que manda la cola de la TPV. */
+const catalogoDeLaCuenta = (body: any): string | null =>
+  idDeCatalogo(body?.descuentoDeCatalogoId) ? body.descuentoDeCatalogoId : idDeCatalogo(body?.orderDiscountId) ? body.orderDiscountId : null
 
 /** D6 (Codex r1 #2): el descuento de cuenta del catálogo por id (`orderDiscountId`, sin cupón): también es un descuento que se juzga. */
 export const traeDescuentoDeCatalogoDeCuenta = (body: any): boolean =>
@@ -92,17 +94,38 @@ export const traeDescuentoDeCatalogoDeCuenta = (body: any): boolean =>
 /** Una venta NUEVA de la cola sin red (`isOfflineReplay`, sin `:orderId`): lo cobrado ya ocurrió (D4 r5, D2). */
 export const esVentaNuevaDeLaCola = (req: Request): boolean => req.body?.isOfflineReplay === true && !req.params.orderId
 
+/** Codex r3 #3: la venta ya existe con su llave (reintento tras una respuesta perdida): el servicio la devuelve sin escribir nada. */
+async function ventaYaExiste(venueId: string, body: any): Promise<boolean> {
+  const externalId = typeof body?.externalId === 'string' && body.externalId.trim() !== '' ? body.externalId.trim() : null
+  const cobro = typeof body?.idempotencyKey === 'string' && body.idempotencyKey.trim() !== '' ? body.idempotencyKey.trim() : null
+  const llave = externalId ?? (cobro ? llaveDeLaCuentaConSaldo(cobro) : null)
+  if (!llave) return false
+  return (await prisma.order.findUnique({ where: { venueId_externalId: { venueId, externalId: llave } }, select: { id: true } })) !== null
+}
+
 /**
- * D6 (hz:1d10e3f9:D6, decisión «como Square» de la fase 4 de Permisos): un descuento de cuenta (libre o del catálogo por id) o una
- * promoción lo pone quien tiene `discounts:apply` o un gerente con su PIN. En orden:
- * 0. ya lo cubrió otro candado de ESTE request: la aprobación de D4 (`tpv-orders:discount` incluye `discounts:apply`), o el descuento
- *    del catálogo es una cortesía (COMP: lo pidió `orders:comp`); o la venta ya existe (reintento con la misma llave: el servicio la
- *    devuelve tal cual, sin escribir nada, Codex r1 #6);
- * 1. el PIN del CUERPO (`autorizacionDelDescuento`) para el libre: atado a `descuento-cuenta:<etiqueta>:<tope>`, con tope ≥ el monto,
- *    y reclamado por ESTA venta (`externalId`): otra venta no lo puede usar (Codex r1 #4);
- * 2. una venta NUEVA de la cola nunca se rechaza por esto (ya se cobró): sin el permiso propio entra marcada; el servicio deja el
- *    rastro en la transacción y avisa al dueño (Codex r1 #1 y #8, también con combo);
- * 3. si no, `discounts:apply` (propio, o el PIN por encabezado, cuyo gerente también queda; si no, 403 `overridable`).
+ * Otro candado ya juzgó ESTE descuento de cuenta: la cortesía del catálogo por id (`orders:comp`, `checkCortesiaPermissionIfPresent`)
+ * o el que pide aprobación cuando la aprobación de D4 ya pasó (`tpv-orders:discount` incluye `discounts:apply`). Sólo el de la
+ * cuenta: una aprobación ganada por OTRO descuento de la venta no lo cubre (Codex r2 #7).
+ */
+async function lojuzgoOtroCandado(req: Request, venueId: string, body: any): Promise<boolean> {
+  const id = catalogoDeLaCuenta(body)
+  if (!id) return false
+  const d = await prisma.discount.findFirst({ where: { id, venueId }, select: { type: true, requiresApproval: true } })
+  if (!d) return false
+  if (d.type === DiscountType.COMP) return id === body.orderDiscountId && !traeDescuentoManual(body)
+  return d.requiresApproval && aprobacionDelDescuento(req) !== undefined
+}
+
+/**
+ * D6 (hz:1d10e3f9:D6, «como Square», founder 4-dic «a»): un descuento de cuenta (libre o del catálogo) o una promoción lo pone
+ * quien tiene `discounts:apply` o un gerente con su PIN, que el POS pidió al TOCAR el descuento. En orden:
+ * 1. el permiso propio;
+ * 2. la venta ya existe con su llave (reintento), u otro candado ya juzgó ESTE descuento (cortesía, aprobación de D4);
+ * 3. el PIN del CUERPO (`autorizacionDelDescuento`) de ESE descuento (`descuento-cuenta:<id del catálogo | manual>`): aquí sólo se
+ *    LEE; la venta lo reclama en su transacción, así que sirve a una sola venta y su reintento lo vuelve a leer;
+ * 4. una venta NUEVA de la cola nunca se rechaza por esto (ya se cobró): entra marcada y el servicio deja el rastro;
+ * 5. si no, `discounts:apply` por encabezado (`X-Permission-Override`, apps viejas; su gerente también queda) o 403 `overridable`.
  * Si la base falla: error (reintentable), nunca «tiene permiso» ni 403.
  */
 export const checkDescuentoDeCuenta = async (req: Request, res: Response, next: NextFunction) => {
@@ -110,47 +133,26 @@ export const checkDescuentoDeCuenta = async (req: Request, res: Response, next: 
   const venueId = req.params.venueId
   const userId = req.authContext?.userId
   const body = req.body ?? {}
-  // La llave de la venta: `externalId` en `/orders`; en `pay-new-order` la venta nace con la del cobro (`idempotencyKey`).
-  const llave = [body.externalId, body.idempotencyKey].find((v): v is string => typeof v === 'string' && v.trim() !== '')
-  const externalId = llave?.trim() ?? null
-  let paso: 'CUBIERTO' | 'PIN' | 'COLA' | undefined
+  let pasa = false
   try {
-    if (aprobacionDelDescuento(req)) paso = 'CUBIERTO'
-    else if (
-      venueId &&
-      traeDescuentoDeCatalogoDeCuenta(body) &&
-      !traeDescuentoManual(body) &&
-      (await prisma.discount.findFirst({ where: { id: body.orderDiscountId, venueId, type: DiscountType.COMP }, select: { id: true } }))
-    ) {
-      paso = 'CUBIERTO'
-    } else if (
-      venueId &&
-      externalId &&
-      (await prisma.order.findUnique({ where: { venueId_externalId: { venueId, externalId } }, select: { id: true } }))
-    ) {
-      paso = 'CUBIERTO'
-    }
-    if (!paso && venueId && userId && traeDescuentoManual(body) && traeAutorizacionDelDescuento(body)) {
-      const pin = await reclamarAutorizacionDelDescuentoDeCuenta(
-        venueId,
-        body.autorizacionDelDescuento,
-        etiquetaDelDescuentoDeCuenta(body),
-        Number(body.discount),
-        externalId,
-      )
-      if (pin) {
-        descuentosDeCuenta.set(req, { venueId, userId, autorizadoPor: pin.autorizadoPor })
-        paso = 'PIN'
+    if (venueId && userId) {
+      if (
+        (await tienePermisoEnVenue(req, 'discounts:apply')) ||
+        (await ventaYaExiste(venueId, body)) ||
+        (await lojuzgoOtroCandado(req, venueId, body))
+      ) {
+        pasa = true
+      } else {
+        const pin = await leerAutorizacionDelDescuentoDeCuenta(venueId, body.autorizacionDelDescuento, catalogoDeLaCuenta(body) ?? 'manual')
+        if (pin) descuentosDeCuenta.set(req, { venueId, userId, pin })
+        else if (esVentaNuevaDeLaCola(req)) descuentosDeCuenta.set(req, { venueId, userId, sinPermisoEnLaCola: true })
+        pasa = pin !== null || esVentaNuevaDeLaCola(req)
       }
-    }
-    if (!paso && venueId && userId && esVentaNuevaDeLaCola(req)) {
-      if (!(await tienePermisoEnVenue(req, 'discounts:apply'))) descuentosDeCuenta.set(req, { venueId, userId, sinPermisoEnLaCola: true })
-      paso = 'COLA'
     }
   } catch (error) {
     return next(error)
   }
-  if (paso) return next()
+  if (pasa) return next()
   return exigirConPin(req, res, next, 'discounts:apply', porPin => {
     if (porPin && venueId && userId) descuentosDeCuenta.set(req, { venueId, userId, autorizadoPor: porPin })
   })

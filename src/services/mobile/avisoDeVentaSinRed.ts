@@ -17,8 +17,6 @@ import { logAction } from '@/services/dashboard/activity-log.service'
  * - `TURNO_CERRADO`: se registró sin turno porque el suyo ya se cerró (`SALE_SHIFT_CLOSED`); se concilia contra SU corte.
  * - `DESCUENTO_SIN_PERMISO` (hz:e0b12f00:D2): una venta del POS con un «Descuento de la cuenta» que deja los productos en $0, hecha sin
  *   permiso de cortesía, que llegó de la cola o de una app que no pide el PIN: se registró (rechazarla la perdería) y se avisa.
- * - `DESCUENTO_DE_CUENTA_SIN_PERMISO` (hz:1d10e3f9:D6): una venta de la cola (POS o terminal) con un descuento puesto por alguien sin
- *   «Aplicar descuentos» ni PIN de gerente: entró para no perder lo cobrado, y se avisa (la marca de la cola la manda el cliente).
  * - `DESCUENTO_SIN_APROBACION` (D22): una venta de la cola (POS o terminal) con un % o fijo que «Requiere aprobación» entró sin ella
  *   (#428: lo cobrado ya ocurrió). La marca de la cola la manda el cliente, así que también avisa de quien la finge en línea.
  *
@@ -31,7 +29,6 @@ export type AvisoVentaSinRed =
   | 'TURNO_CERRADO'
   | 'DESCUENTO_SIN_PERMISO'
   | 'DESCUENTO_SIN_APROBACION'
-  | 'DESCUENTO_DE_CUENTA_SIN_PERMISO'
 
 export interface DatosDelAviso {
   /** La llave de la venta (`externalId` de la orden = `idempotencyKey` del pago): con ella se deduplica. */
@@ -101,11 +98,6 @@ const TEXTOS: Record<
   DESCUENTO_SIN_APROBACION: (d, zona) => ({
     title: 'Un descuento que pide aprobación entró sin aprobación',
     message: `${deLaTerminal(d)} subió como venta hecha sin conexión una venta con ${(d.descuentos ?? []).map(x => `«${x.nombre}» (${MXN.format(x.importeCents / 100)})`).join(', ') || 'un descuento'}, que necesita la aprobación de un gerente, y entró sin la aprobación para no perder lo cobrado.${d.quien ? ` La subió ${d.quien}.` : ''} ${d.horaDelAparato ? `Según el aparato, se hizo el ${aLas(d.horaDelAparato, zona)}` : 'El aparato no mandó la hora en que se hizo'}${d.llegada ? `; llegó el ${aLas(d.llegada, zona)}` : ''}. Revísala con quien la subió: si no se hizo sin conexión, el descuento se puso sin permiso.`,
-    priority: NotificationPriority.HIGH,
-  }),
-  DESCUENTO_DE_CUENTA_SIN_PERMISO: d => ({
-    title: 'Una venta sin conexión trae un descuento sin autorizar',
-    message: `${deLaTerminal(d)} subió como venta hecha sin conexión una venta con un descuento${typeof d.montoCents === 'number' && d.montoCents > 0 ? ` de ${MXN.format(d.montoCents / 100)}` : ''}, puesto por alguien sin el permiso «Aplicar descuentos» y sin el código de un gerente. Entró para no perder lo cobrado. Revísala con quien la hizo: si no se hizo sin conexión, el descuento se puso sin permiso.`,
     priority: NotificationPriority.HIGH,
   }),
   TURNO_CERRADO: d => ({

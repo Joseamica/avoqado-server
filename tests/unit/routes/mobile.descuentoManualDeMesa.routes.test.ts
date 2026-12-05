@@ -49,7 +49,9 @@ describe('7133e3 · POST /mobile/.../orders/:orderId/discounts/manual', () => {
     const permisos = handlers.map(h => h?.requiredPermission).filter(Boolean)
     expect(permisos).toEqual(['orders:update', 'discounts:apply'])
     const nombres = handlers.map(h => h?.name)
-    expect(nombres.indexOf('checkAprobacionDelDescuento')).toBeLessThan(handlers.findIndex(h => h?.requiredPermission === 'discounts:apply'))
+    expect(nombres.indexOf('checkAprobacionDelDescuento')).toBeLessThan(
+      handlers.findIndex(h => h?.requiredPermission === 'discounts:apply'),
+    )
   })
 
   it('la forma: % o fijo, mayor a cero, % hasta 100 y llave uuid obligatoria; mensajes en español', () => {

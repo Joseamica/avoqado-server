@@ -407,6 +407,7 @@ export async function autoridadDeLaVenta(
     | 'terminalSerialNumber'
     | 'descuentoConPermisoPropio'
     | 'aprobacionDelDescuento'
+    | 'descuentoDeCuentaPin'
     | 'descuentoDeCuentaAutorizadoPor'
     | 'descuentoDeCuentaSinPermisoEnLaCola'
   >
@@ -433,7 +434,9 @@ export async function autoridadDeLaVenta(
     ...(venta.descuentoDelCliente ? { descuentoConPermisoPropio: tieneDescuentoConPermisoPropio(req) } : {}),
     // D4: la aprobación de un % o fijo con «Requiere aprobación», sólo si la comprobó el guard de ESTE request (PIN o permiso propio).
     ...(aprobacionDelDescuento(req) ? { aprobacionDelDescuento: aprobacionDelDescuento(req) } : {}),
-    // D6: el descuento de cuenta libre, sólo lo que acreditó el guardia de ESTE request: el gerente del PIN o la venta de la cola sin permiso.
+    // D6: el descuento de cuenta, sólo lo que acreditó el guardia de ESTE request: el PIN del cuerpo (la venta lo reclama), el gerente
+    // del PIN por encabezado, o la venta de la cola sin permiso.
+    ...(deCuenta?.pin ? { descuentoDeCuentaPin: deCuenta.pin } : {}),
     ...(deCuenta?.autorizadoPor ? { descuentoDeCuentaAutorizadoPor: deCuenta.autorizadoPor } : {}),
     ...(deCuenta?.sinPermisoEnLaCola ? { descuentoDeCuentaSinPermisoEnLaCola: true } : {}),
     // S6: la terminal que vende, del TOKEN (nunca del body): orden con su `terminalId` y fuente `TPV`.
