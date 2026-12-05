@@ -11,6 +11,7 @@ import {
   postCashSaleToDrawer,
   cashRefundDrawerLocalId,
   cashSaleDrawerLocalId,
+  NOTA_ANTES_DE_ABRIR,
   type PagoParaElCajon,
   SQL_REEMBOLSO_QUE_APARTA,
 } from '../services/shared/cashDrawerPosting'
@@ -93,6 +94,11 @@ export interface UnpostedCashPayment {
   horaDelCobro?: Date | null
   /** Task 7: la venta tiene un reembolso en efectivo sin hora (panel, MCP) o de un aparato «Ninguna»: no se adopta de antes de abrir. */
   reembolsoQueAparta?: boolean
+  /**
+   * Codex vc-codigo-r2 #2: el reembolso de una venta que una apertura sumó «antes de abrir», hecho ANTES de esa apertura (se cruzó con
+   * ella y salió sin movimiento): la sesión de su venta. Venta y devolución van juntas.
+   */
+  sesionDeSuVenta?: string | null
 }
 
 export interface SessionWindow {
@@ -356,12 +362,27 @@ async function findUnpostedCashRefundsDb(since: Date, until: Date, limit: number
   const refundLocalIdPrefix = cashRefundDrawerLocalId('')
   // Resolve eligibility before LIMIT. Otherwise already-posted refunds (or refunds
   // that can never belong to a drawer session) permanently spend the whole batch.
-  const candidates = await prisma.$queryRaw<Array<{ id: string; exchangeId: string | null; cashDrawerSessionId: string | null }>>`
-    SELECT p.id, x.id AS "exchangeId", x."cashDrawerSessionId"
+  const candidates = await prisma.$queryRaw<
+    Array<{ id: string; exchangeId: string | null; cashDrawerSessionId: string | null; sesionDeSuVenta: string | null }>
+  >`
+    SELECT p.id, x.id AS "exchangeId", x."cashDrawerSessionId", v."sessionId" AS "sesionDeSuVenta"
     FROM "Payment" p
     LEFT JOIN "Exchange" x ON x."venueId" = p."venueId"
       AND p."processorData"->'exchange'->>'role' = ${EXCHANGE_REFUND_ROLE.DIFFERENCE}
       AND x.id = p."processorData"->'exchange'->>'exchangeId'
+    -- Codex vc-codigo-r2 #2: la venta la sumó una apertura «antes de abrir» y este reembolso es de ANTES de esa apertura (se cruzó con
+    -- ella: la apertura no lo vio y él no vio la caja abierta). Va a la sesión de su venta, aunque ya haya cerrado (recálculo y registro).
+    -- Uno de después de esa apertura sigue la regla de siempre (su llegada). A lo más una fila: índice único (venueId, localId).
+    LEFT JOIN LATERAL (
+      SELECT e."sessionId"
+      FROM "CashDrawerEvent" e
+      JOIN "CashDrawerSession" s ON s.id = e."sessionId" AND s."venueId" = e."venueId"
+      WHERE e."venueId" = p."venueId"
+        AND e."localId" = 'srv-cash-sale:' || (p."processorData" ->> 'originalPaymentId')
+        AND e.type = 'CASH_SALE'
+        AND e.note LIKE ${`${NOTA_ANTES_DE_ABRIR}%`}
+        AND p."createdAt" < s."openedAt"
+    ) v ON x.id IS NULL
     WHERE p.status = 'COMPLETED'
       AND p.type = 'REFUND'
       AND p."sinCaja" = false
@@ -376,7 +397,7 @@ async function findUnpostedCashRefundsDb(since: Date, until: Date, limit: number
         SELECT 1 FROM "CashDrawerEvent" e
         WHERE e."venueId" = p."venueId" AND e."localId" = ${refundLocalIdPrefix} || p.id
       )
-      AND EXISTS (
+      AND (v."sessionId" IS NOT NULL OR EXISTS (
         SELECT 1 FROM "CashDrawerSession" s
         WHERE s."venueId" = p."venueId"
           AND ((x.id IS NOT NULL AND s.id = x."cashDrawerSessionId") OR (x.id IS NULL
@@ -384,7 +405,7 @@ async function findUnpostedCashRefundsDb(since: Date, until: Date, limit: number
           AND s."cashRegisterId" IS NOT DISTINCT FROM p."cashRegisterId"
           AND p."createdAt" >= s."openedAt"
           AND (s."closedAt" IS NULL OR p."createdAt" <= s."closedAt")))
-      )
+      ))
     ORDER BY p."createdAt" ASC, p.id ASC
     LIMIT ${limit}
   `
@@ -558,6 +579,8 @@ export class CashDrawerReconcilerJob {
 
       const resolveSession = async (p: UnpostedCashPayment): Promise<DrawerChoice> => {
         if (p.exchangeId) return p.cashDrawerSessionId ? { kind: 'SESSION', id: p.cashDrawerSessionId } : { kind: 'OUTSIDE' }
+        // Codex vc-codigo-r2 #2: el reembolso que se cruzó con la apertura que sumó su venta va con su venta.
+        if (p.type === 'REFUND' && p.sesionDeSuVenta) return { kind: 'SESSION', id: p.sesionDeSuVenta }
         // Rappi 2b: si la venta de este cobro ya quedó en una caja, su entrada de Rappi va a ESA (aunque ya se haya cerrado).
         if (Number(p.thirdPartyCashAmount ?? 0) > 0) {
           const deLaVenta = await this.d.findCashSaleSession(p.venueId, p.id)

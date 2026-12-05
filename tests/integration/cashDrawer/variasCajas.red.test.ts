@@ -536,6 +536,58 @@ describe('varias cajas · la TPV cierra el turno por su ruta real (Codex vc-codi
   )
 })
 
+// Codex vc-codigo-r2 #2: el GERENTE devuelve $100 en efectivo desde el panel (sin hora) justo cuando la CAJERA abre. La apertura leyó la
+// venta de $326 antes de ver la devolución (la sumó), y la devolución buscó la caja abierta antes de verla (salió sin movimiento) y quedó
+// fechada antes de abrir. Venta y devolución van juntas: la devolución entra a la sesión que adoptó su venta.
+describe('varias cajas · devolución que se cruza con la apertura (Codex vc-codigo-r2 #2)', () => {
+  const conciliador = () => new CashDrawerReconcilerJob({ cron: { start: () => undefined, stop: () => undefined }, now: () => hace(-10) })
+
+  async function aperturaQueAdoptoLaVenta() {
+    const n = await negocio()
+    const venta = await n.cobro(326, hace(50), hace(50))
+    await n.abrir(n.barra, 500)
+    const s = await sesionAbierta(n.venueId, n.barraId)
+    expect(await esperado(s.id)).toBe(826)
+    // La devolución se guardó (sin hora: panel) con su llegada ANTES de la apertura, y su movimiento no se pudo anotar.
+    await n.reembolso(venta, 100, null, minutos(s.openedAt, -1))
+    return { n, s, venta }
+  }
+
+  it('con la caja aún abierta: el conciliador anota la salida de $100 en la sesión que sumó la venta → «Debe haber» $726', async () => {
+    const { s } = await aperturaQueAdoptoLaVenta()
+
+    await conciliador().runNow()
+
+    const salida = (await eventos(s.id)).find(e => e.type === 'PAY_OUT')
+    expect(salida && Number(salida.amount)).toBe(100)
+    expect(await esperado(s.id)).toBe(726)
+  })
+
+  it('si la caja ya cerró con $726 contados (−$100), el conciliador la repone en ESA sesión y la diferencia queda en 0', async () => {
+    const { n, s } = await aperturaQueAdoptoLaVenta()
+    await closeSession({ venueId: n.venueId, staffId: n.staffId, staffName: 'Caja', actualAmount: 726, sessionId: s.id })
+    expect(Number((await prisma.cashDrawerSession.findUniqueOrThrow({ where: { id: s.id } })).overShort)).toBe(-100)
+
+    await conciliador().runNow()
+
+    expect(Number((await prisma.cashDrawerSession.findUniqueOrThrow({ where: { id: s.id } })).overShort)).toBe(0)
+  })
+
+  it('una devolución de esa venta hecha DESPUÉS de cerrar (sin caja abierta) no entra a la sesión cerrada', async () => {
+    const n = await negocio()
+    const venta = await n.cobro(326, hace(50), hace(50))
+    await n.abrir(n.barra, 500)
+    const s = await sesionAbierta(n.venueId, n.barraId)
+    await closeSession({ venueId: n.venueId, staffId: n.staffId, staffName: 'Caja', actualAmount: 826, sessionId: s.id })
+    await n.reembolso(venta, 100, null, new Date(Date.now() + 1000))
+
+    await conciliador().runNow()
+
+    expect((await eventos(s.id)).filter(e => e.type === 'PAY_OUT')).toEqual([])
+    expect(Number((await prisma.cashDrawerSession.findUniqueOrThrow({ where: { id: s.id } })).overShort)).toBe(0)
+  })
+})
+
 describe('varias cajas · el conciliador y el cobro que llega después de abrir', () => {
   const conciliador = () => new CashDrawerReconcilerJob({ cron: { start: () => undefined, stop: () => undefined }, now: () => hace(-10) })
 
