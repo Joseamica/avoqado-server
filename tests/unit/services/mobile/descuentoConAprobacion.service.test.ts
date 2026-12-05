@@ -266,7 +266,14 @@ describe('D4 · Mostrador: la venta nueva con un descuento que pide aprobación'
     const filas = db.descuentos.filter(d => d.orderId === creada.id)
     // Codex r2 #4: quien lo aplicó es la sesión (`sesion-1`), no la vendedora elegida (`staff-1`).
     expect(filas).toEqual([
-      expect.objectContaining({ name: 'Descuento de la cuenta', amount: 10, appliedById: 'sv-sesion-1', authorizedById: 'sv-gerente' }),
+      // hz:b0c28cec:D17 v2: la venta guarda el NOMBRE del descuento del catálogo; su id lo escribe la transacción que suma el uso
+      // (después del commit; lo prueban topeDeUsos.descuentoDeCuenta y la integración).
+      expect.objectContaining({
+        name: '10% gerencial',
+        amount: 10,
+        appliedById: 'sv-sesion-1',
+        authorizedById: 'sv-gerente',
+      }),
     ])
   })
 
@@ -325,7 +332,12 @@ describe('D4 · venta de la cola (isOfflineReplay) sin acreditación: entra, nun
     const db = baseEnMemoria()
     const creada = await createOrderWithItems(VENUE, deLaCola({ discount: 1000, descuentoDeCatalogoId: APROBACION }))
     expect(db.descuentos.filter(d => d.orderId === creada.id)).toEqual([
-      expect.objectContaining({ name: 'Descuento de la cuenta', amount: 10, appliedById: 'sv-sesion-1', authorizedById: null }),
+      expect.objectContaining({
+        name: '10% gerencial',
+        amount: 10,
+        appliedById: 'sv-sesion-1',
+        authorizedById: null,
+      }),
     ])
     expect(prismaMock.activityLog.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
@@ -412,7 +424,7 @@ describe('D22 · aviso al dueño cuando un descuento que pide aprobación entra 
     await createOrderWithItems(VENUE, deLaCola({ discount: 1000, descuentoDeCatalogoId: APROBACION }))
     await asentar()
     expect(avisos()).toHaveLength(1)
-    expect(avisos()[0][2]).toMatchObject({ montoCents: 1000, descuentos: [{ nombre: 'Descuento de la cuenta', importeCents: 1000 }] })
+    expect(avisos()[0][2]).toMatchObject({ montoCents: 1000, descuentos: [{ nombre: '10% gerencial', importeCents: 1000 }] })
   })
 
   it('Codex r2: si falla leer el nombre de quien la subió, la venta se guarda igual y el aviso sale sin nombre', async () => {
