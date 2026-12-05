@@ -33,6 +33,7 @@ import { fijarSaldoReabiertoEnTx, subirVersionDeValesTrasCommit, type SaldoReabi
 import type { FiscalCongelado } from '../fiscal/deliveryFiscalDelta'
 import { devolverConEfectivo, sePuedeEscogerComoDevolver, type DevolverEnDinero } from '../tpv/terminalRefundTarget'
 import { decidirDestinoDelReembolso, errorDeNoAdmitido, type PermisoDeReembolso } from '../shared/destinoDelReembolso'
+import { prepararCajaDelCobro } from '../shared/cajaDelCobro'
 import { assertCardRefundGoesThroughOnlineOrders } from '../online-ordering/card/guards'
 import { GiftCardError } from '../giftCards/giftCardErrors'
 import {
@@ -935,6 +936,8 @@ export async function writeRefundInTx(
 
   const originalProcessorData = asRecord(original.processorData)
   const mismoMedio = !dada && !devolverCon
+  // Varias cajas (D-M4, D-M15): el reembolso sale de la caja del aparato que lo hace; sin aparato (el panel), de la del cobro original.
+  await prepararCajaDelCobro(tx, input.venueId, { pagoOriginalId: original.id, clientCreatedAt: null })
   const refundPayment = await tx.payment.create({
     data: {
       venueId: input.venueId,

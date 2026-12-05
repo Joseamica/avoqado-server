@@ -1,4 +1,5 @@
 import { permisoDeReembolsoSegunElCobro } from '../middlewares/permisoDeReembolso.middleware'
+import { cajaDelCobroDelCuerpo } from '../services/shared/cajaDelCobro'
 import { PaymentStatus, StaffRole } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
 import express, { NextFunction, Request, Response } from 'express'
@@ -3111,6 +3112,7 @@ router.get('/auth/permissions', authenticateTokenMiddleware, async (req: Request
 router.post(
   '/venues/:venueId/orders/:orderId',
   authenticateTokenMiddleware,
+  cajaDelCobroDelCuerpo,
   // S7: la venta de la cola de la terminal que se rechaza (también el 403 del permiso) avisa al gerente.
   avisarSiLaVentaDeLaColaFalla,
   checkPermission('payments:create'),
@@ -3238,6 +3240,7 @@ router.post(
 router.post(
   '/venues/:venueId/fast',
   authenticateTokenMiddleware,
+  cajaDelCobroDelCuerpo,
   // S7: la venta de la cola de la terminal que se rechaza (también el 403 del permiso) avisa al gerente.
   avisarSiLaVentaDeLaColaFalla,
   checkPermission('payments:create'),

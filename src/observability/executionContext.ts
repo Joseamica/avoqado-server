@@ -61,6 +61,15 @@ export interface ExecutionContext {
    */
   aparatoDelPos?: string
   /**
+   * Varias cajas (hz:de3ca3e4:D1, D-M4): lo que dijo el cobro de la caja en que se hizo (`cajaDelCobro` del cuerpo, o del payload de
+   * CADA intento de `/sync/intents`), si viene de la cola (`isOfflineReplay === true` o `/sync/intents`), y el cobro ya resuelto por
+   * `prepararCajaDelCobro` que la extensión `extensionAparatoDelPos` pone en el siguiente `payment.create` de la sucursal. Nunca se
+   * registran en el log (no están en la lista).
+   */
+  cajaDelCobroPedida?: string
+  deLaCola?: boolean
+  cobroPreparado?: { venueId: string; cashRegisterId: string | null; sinCaja: boolean; horaDelCobro: Date | null }
+  /**
    * D93: epoch ms en que la petición HTTP ENTRÓ al servidor (lo estampa `requestLogger`, antes de cualquier middleware o espera). Es la
    * «llegada» contra la que se acota la hora del aparato de lo vendido sin internet (`horaRealDelAparato.llegadaDeLaPeticion`).
    */

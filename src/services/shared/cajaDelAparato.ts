@@ -46,32 +46,45 @@ function versionGuardada(si: unknown): number | null {
   return typeof v === 'number' && Number.isInteger(v) && v > 0 ? v : null
 }
 
-type Memo = { venueId: string; caja: Caja }
+/** El aparato de la petición, como lo trata el SERVIDOR: su caja efectiva, su tipo y su versión (la de la cabecera o la guardada). */
+export type AparatoDeLaPeticion = { caja: Caja; tipo: TerminalType; versionCode: number | null }
+
+type Memo = { venueId: string; aparato: AparatoDeLaPeticion | null }
 const memos = new WeakMap<object, Memo>()
 
 /**
- * La caja del aparato que hace ESTA petición. Se memoriza en el contexto de la petición (una sola consulta por petición).
- * Sin aparato conocido, aparato desconocido o de otra sucursal → PRINCIPAL, sin error.
- * Versión: `X-App-Version-Code` de la petición; si no viene, `Terminal.systemInfo.versionCode` si es un entero (si no, PRINCIPAL).
+ * El aparato que hace ESTA petición, o `null` si no hay aparato conocido (DASHBOARD, MCP, un job) o es de otra sucursal. Se memoriza en
+ * el contexto de la petición (una sola consulta por petición). Versión: `X-App-Version-Code` de la petición; si no viene,
+ * `Terminal.systemInfo.versionCode` si es un entero (si no, versión desconocida = vieja).
  */
-export async function cajaDeLaPeticion(db: Pick<Prisma.TransactionClient, 'terminal'>, venueId: string): Promise<Caja> {
+export async function elAparatoDeLaPeticion(
+  db: Pick<Prisma.TransactionClient, 'terminal'>,
+  venueId: string,
+): Promise<AparatoDeLaPeticion | null> {
   const ctx = getContext()
-  if (!ctx) return PRINCIPAL
+  if (!ctx) return null
   const memo = memos.get(ctx)
-  if (memo?.venueId === venueId) return memo.caja
+  if (memo?.venueId === venueId) return memo.aparato
 
   const donde = ctx.terminalSerial ? { serialNumber: ctx.terminalSerial } : ctx.aparatoDelPos ? { deviceUid: ctx.aparatoDelPos } : null
-  if (!donde) return PRINCIPAL
+  if (!donde) return null
 
   const fila = await db.terminal.findFirst({
     where: { venueId, ...donde },
     select: { venueId: true, type: true, cashRegisterId: true, sinCaja: true, systemInfo: true },
   })
-  let caja = PRINCIPAL
+  let aparato: AparatoDeLaPeticion | null = null
   if (fila && fila.venueId === venueId) {
     const versionCode = ctx.cliente?.versionCode ?? versionGuardada(fila.systemInfo)
-    caja = cajaEfectiva(fila, versionCode)
+    aparato = { caja: cajaEfectiva(fila, versionCode), tipo: fila.type, versionCode }
   }
-  memos.set(ctx, { venueId, caja })
-  return caja
+  memos.set(ctx, { venueId, aparato })
+  return aparato
+}
+
+/**
+ * La caja del aparato que hace ESTA petición. Sin aparato conocido, aparato desconocido o de otra sucursal → PRINCIPAL, sin error.
+ */
+export async function cajaDeLaPeticion(db: Pick<Prisma.TransactionClient, 'terminal'>, venueId: string): Promise<Caja> {
+  return (await elAparatoDeLaPeticion(db, venueId))?.caja ?? PRINCIPAL
 }

@@ -5,6 +5,7 @@
  * Base path: /api/v1/mobile
  */
 
+import { cajaDelCobroDelCuerpo } from '../services/shared/cajaDelCobro'
 import { Router, type Request, type Response, type NextFunction } from 'express'
 import prisma from '../utils/prismaClient'
 import { getMobile as getServiceCourses } from '../controllers/dashboard/serviceCourse.controller'
@@ -1093,6 +1094,7 @@ router.use('/venues/:venueId/online-orders', onlineOrdersMobileRoutes)
 router.post(
   '/venues/:venueId/orders/:orderId/pay',
   authenticateTokenMiddleware,
+  cajaDelCobroDelCuerpo,
   avisarSiLaVentaDeLaColaFalla,
   checkPermission('payments:create'),
   checkTableOwnership('order', PAYMENT_OWNERSHIP_OVERRIDES, { dineroCapturado: true }),
@@ -2125,6 +2127,7 @@ router.get(
 router.post(
   '/venues/:venueId/fast',
   authenticateTokenMiddleware,
+  cajaDelCobroDelCuerpo,
   checkPermission('payments:create'),
   validateRequest(recordFastPaymentParamsSchema),
   // Redondeo de efectivo: esquema propio (el de la TPV con `cashRoundingCents`/`cashRoundingMode` dentro de `body`).
