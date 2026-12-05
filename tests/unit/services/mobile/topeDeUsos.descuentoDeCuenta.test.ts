@@ -100,6 +100,7 @@ function baseEnMemoria(catalogo: Record<string, Fila>) {
     if (sql.includes('pg_advisory_xact_lock')) return [{}]
     // D17 r5 #1: la fila del importe libre con SKIP LOCKED; `estado.filaOcupada` simula otra caja que la tiene tomada.
     if (sql.includes('FROM "OrderDiscount"') && sql.includes('SKIP LOCKED')) {
+      if (estado.etiquetarTruena) throw new Error('Transaction already closed: timeout')
       const [id, orderId] = valores
       return estado.filaOcupada
         ? []
@@ -171,7 +172,7 @@ function baseEnMemoria(catalogo: Record<string, Fila>) {
     else if (data.currentUses?.increment) d.currentUses += data.currentUses.increment
     return { ...d }
   })
-  const estado: { apartados: number; filaOcupada?: boolean } = { apartados: 0 }
+  const estado: { apartados: number; filaOcupada?: boolean; etiquetarTruena?: boolean } = { apartados: 0 }
   // Los usos que un cupón del mismo descuento apartó en una venta sin pagar.
   prismaMock.orderDiscount.count.mockImplementation(async () => estado.apartados)
   return { descuentos, catalogo, estado }
@@ -770,6 +771,15 @@ describe('🔴 hz:b0c28cec:D17: la fila del importe libre lleva la etiqueta del 
   it('🔴 r5 #1: otra caja tiene la fila tomada: la suma no la espera, cuenta el uso como develop y la fila queda sin id', async () => {
     const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { currentUses: 2 }) })
     db.estado.filaOcupada = true
+    const orden = await createOrderWithItems(VENUE, venta({ performedBy: 'sesion-1', discount: 1000, descuentoDeCatalogoId: PROMO }))
+    expect(filasDe(db, orden.id)).toEqual([expect.objectContaining({ discountId: null, name: 'Primeros 100' })])
+    expect(db.catalogo[PROMO].currentUses).toBe(3)
+  })
+
+  it('🔴 r6 #1: si poner el id truena (la base tarda y vence), el uso ya quedó sumado como en develop y la fila queda sin id', async () => {
+    const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { currentUses: 2 }) })
+    conTransaccionesQueSeDeshacen(db)
+    db.estado.etiquetarTruena = true
     const orden = await createOrderWithItems(VENUE, venta({ performedBy: 'sesion-1', discount: 1000, descuentoDeCatalogoId: PROMO }))
     expect(filasDe(db, orden.id)).toEqual([expect.objectContaining({ discountId: null, name: 'Primeros 100' })])
     expect(db.catalogo[PROMO].currentUses).toBe(3)

@@ -136,34 +136,12 @@ export async function sumarUsosDeVentaEnTx(
     discountIds: string[]
     enLaCola?: boolean
     quien?: string | null
-    /**
-     * hz:b0c28cec:D17 v2: la fila del importe libre («Otro importe» con un descuento del catálogo) recibe el id de su etiqueta AQUÍ, en
-     * la misma transacción que suma su uso: fila con id ⇒ uso contado («Quitar» en la TPV resta por id; Codex r4 #1). Primero la fila y
-     * luego `Discount`, el mismo orden que la TPV al aplicar o quitar. El USO se suma siempre como en develop; el id es aparte:
-     * Codex r5 #1: `SKIP LOCKED`, si otra caja tiene la fila tomada (editando o quitando) no se espera y la fila queda sin id (como
-     * develop). r5 #4: si ya no está, el uso cuenta igual que en develop. Las carreras con otra caja (r5 #2, 40P01 que se reintenta)
-     * son riesgo aceptado por el founder (4-dic) hasta la fase 0 del contador de usos.
-     */
-    filaDelImporteLibre?: { discountId: string; orderDiscountId: string }
   },
-): Promise<void> {
+): Promise<string[]> {
   const ids = [...new Set(v.discountIds.filter(Boolean))].sort()
-  const f = v.filaDelImporteLibre
-  if (f && ids.includes(f.discountId)) {
-    const vive = await tx.discount.findFirst({ where: { id: f.discountId, venueId: v.venueId }, select: { id: true } })
-    const libre = vive
-      ? await tx.$queryRaw<Array<{ id: string }>>`
-          SELECT id FROM "OrderDiscount" WHERE id = ${f.orderDiscountId} AND "orderId" = ${v.orderId} AND "discountId" IS NULL
-          FOR UPDATE SKIP LOCKED`
-      : []
-    if (libre.length) {
-      await tx.orderDiscount.updateMany({
-        where: { id: f.orderDiscountId, orderId: v.orderId, discountId: null },
-        data: { discountId: f.discountId, isManual: false },
-      })
-    }
-  }
+  const contados: string[] = []
   for (const d of await tomarFilas(tx, v.venueId, ids)) {
+    contados.push(d.id)
     await tx.discount.update({ where: { id: d.id }, data: { currentUses: { increment: 1 } } })
     await avisarSiPasoDelTopeEnTx(tx, {
       venueId: v.venueId,
@@ -177,6 +155,28 @@ export async function sumarUsosDeVentaEnTx(
       quien: v.quien,
     })
   }
+  return contados
+}
+
+/**
+ * hz:b0c28cec:D17: la fila del importe libre («Otro importe» con un descuento del catálogo) recibe el id de su etiqueta (y deja de ser
+ * manual) SÓLO después de que la suma de su uso ya se confirmó, en su propia transacción corta: fila con id ⇒ uso contado («Quitar» en
+ * la TPV resta por id; Codex r4 #1). Si esto falla o tarda (Codex r6 #1), el uso ya está sumado como en develop y la fila se queda con
+ * su nombre y sin id. `SKIP LOCKED` (r5 #1): si otra caja tiene la fila tomada, no se espera. Las carreras con otra caja (r5 #2) son
+ * riesgo aceptado por el founder (4-dic) hasta la fase 0 del contador de usos.
+ */
+export async function etiquetarFilaDelImporteLibreEnTx(
+  tx: TxConReintento,
+  f: { orderId: string; discountId: string; orderDiscountId: string },
+): Promise<void> {
+  const libre = await tx.$queryRaw<Array<{ id: string }>>`
+    SELECT id FROM "OrderDiscount" WHERE id = ${f.orderDiscountId} AND "orderId" = ${f.orderId} AND "discountId" IS NULL
+    FOR UPDATE SKIP LOCKED`
+  if (!libre.length) return
+  await tx.orderDiscount.updateMany({
+    where: { id: f.orderDiscountId, orderId: f.orderId, discountId: null },
+    data: { discountId: f.discountId, isManual: false },
+  })
 }
 
 /** Devuelve UN uso (nunca baja de 0). Sólo para una fila con `usoContado`. */
