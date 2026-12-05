@@ -17,7 +17,7 @@ import { resolveStaffVenuePermissions } from '@/lib/resolveEffectivePermissions'
 import { SELECT_FILA_DE_ROL, esListaExacta } from '@/lib/permisosDelRol'
 import logger from '@/config/logger'
 import { getFeatureMetadataForVenue, FeatureMetadata } from '@/services/access/feature-metadata.service'
-import { accesoPorFuncion, filtrarPorMarcaBlanca, moduloDeMarcaBlanca, type FeatureAccessResult } from './marcaBlanca'
+import { accesoPorFuncion, apagadosAlPuesto, filtrarPorMarcaBlanca, moduloDeMarcaBlanca, type FeatureAccessResult } from './marcaBlanca'
 
 // La regla de marca blanca vive en `marcaBlanca.ts` (pura); se re-exporta para quien ya la importaba de aquí.
 export { PERMISSION_TO_FEATURE_MAP } from './marcaBlanca'
@@ -38,6 +38,11 @@ export interface UserAccess {
    * Conjunto de Permisos). Quien lo lee evalúa con `permissionListGrants` (sin volver a sumar dependencias).
    */
   listaExacta?: boolean
+  /**
+   * Aditivo, sólo con «Todos los permisos» (`*:*`) en una sucursal cuya marca blanca le apaga algo al puesto: lo apagado. Su lista
+   * abierta ya trae todo lo que concede; el asistente no le vuelve a sumar esto por dependencia (`concedeElAsistente`, hz:1d10e3f9:D5).
+   */
+  apagadosPorMarcaBlanca?: string[]
   /** Whether WHITE_LABEL_DASHBOARD module is enabled for this venue */
   whiteLabelEnabled: boolean
   /** List of enabled feature codes (if white-label is enabled) */
@@ -281,6 +286,7 @@ export async function getUserAccess(
   // This ensures frontend just calls can('permission') without needing to know about features.
   const { whiteLabelEnabled, enabledFeatures, featureAccess } = accesoPorFuncion(moduloDeMarcaBlanca(whiteLabelModule, moduloDeLaOrg), role)
   const finalPermissions = filtrarPorMarcaBlanca(resolvedPermissions, role, { whiteLabelEnabled, featureAccess })
+  const apagadosPorMarcaBlanca = resolvedPermissions.includes('*:*') ? apagadosAlPuesto(role, { whiteLabelEnabled, featureAccess }) : []
 
   if (whiteLabelEnabled && role !== StaffRole.SUPERADMIN) {
     logger.debug(`accessService.getUserAccess: Filtered permissions for white-label`, {
@@ -297,6 +303,7 @@ export async function getUserAccess(
     role,
     corePermissions: finalPermissions,
     listaExacta,
+    ...(apagadosPorMarcaBlanca.length ? { apagadosPorMarcaBlanca } : {}),
     whiteLabelEnabled,
     enabledFeatures,
     featureAccess,

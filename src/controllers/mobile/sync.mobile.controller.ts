@@ -13,6 +13,7 @@ import * as syncService from '../../services/mobile/sync.mobile.service'
 import { lookupSyncRecovery } from '../../services/mobile/sync-recovery.mobile.service'
 import logger from '../../config/logger'
 import { getUserAccess, hasPermission } from '../../services/access/access.service'
+import { operaConTodosLosPermisos } from '../../services/access/marcaBlanca'
 import { customerAttributionActor } from '../../middlewares/customerAttribution.middleware'
 
 const MAX_BATCH = 100
@@ -74,7 +75,7 @@ export async function syncIntents(req: Request, res: Response): Promise<void> {
       authorizeIntent: (_intent, requiredPermission) =>
         requiredPermission === 'orders:attach-customer'
           ? customerActor.canAssignHistorical === true
-          : access !== null && hasPermission(access, requiredPermission),
+          : access !== null && (operaConTodosLosPermisos(access) || hasPermission(access, requiredPermission)),
     })
     res.status(200).json({ success: true, data: acks })
   } catch (error: any) {
