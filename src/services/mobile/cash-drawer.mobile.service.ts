@@ -20,7 +20,7 @@ import {
   esChoqueDelUnico,
   turnoAbiertoDeLaCaja,
 } from '../shared/turnoDeCaja'
-import { cajaDeLaPeticion, cajaKey, sesionAbiertaWhere } from '../shared/cajaDelAparato'
+import { type Caja, cajaDeLaPeticion, cajaKey, sesionAbiertaWhere } from '../shared/cajaDelAparato'
 import { isAutoClosedSession } from '../shared/cashDrawerAutoClose'
 import { asegurarLaLiga } from '../shared/parejaDeCierre'
 import { paymentIdDeLaVentaDelServidor } from '../shared/cashDrawerPosting'
@@ -117,6 +117,23 @@ interface OpenSessionParams {
    * Ilegible ⇒ 400 aquí; la ACOTACIÓN (futuro, más de 24 h) es dinero y vive en `acotarOpenedAt`.
    */
   openedAt?: string | number | null
+  /**
+   * Varias cajas (hz:de3ca3e4:D1, Task 6), OPCIONAL y ADITIVO: la caja que se abre (`CashRegister.id`). Ausente o null = la
+   * principal, aunque el aparato ya esté en otra caja: una app vieja encola su OPEN sin caja y ése siempre fue de la principal.
+   * Llega crudo del cuerpo y se valida aquí: 400 si no es una caja vigente de este negocio.
+   */
+  cajaId?: string | null
+}
+
+/** La caja que pide un OPEN: ausente = la principal; si no, una caja vigente de ESTE negocio (400 si no). */
+async function cajaDelOpen(venueId: string, cajaId: unknown): Promise<Caja> {
+  if (cajaId === undefined || cajaId === null) return { tipo: 'PRINCIPAL' }
+  if (typeof cajaId !== 'string' || !/^c[a-z0-9]{24}$/.test(cajaId)) {
+    throw new BadRequestError('cajaId debe ser el id de una caja', 'CAJA_ID_INVALIDO')
+  }
+  const fila = await prisma.cashRegister.findFirst({ where: { id: cajaId, venueId, archivedAt: null }, select: { id: true } })
+  if (!fila) throw new BadRequestError('Esa caja no existe en esta sucursal o ya se archivó', 'CAJA_NO_EXISTE')
+  return { tipo: 'EXTRA', id: fila.id }
 }
 
 /**
@@ -200,6 +217,7 @@ export async function openSession(params: OpenSessionParams, incluirEsperado = f
   // índice único y una hora ilegible no puede llegar a Postgres. Las dos son 400 legibles.
   const localId = normalizeLocalId(params.localId)
   const openedAt = parseOpenedAt(params.openedAt)
+  const caja = await cajaDelOpen(venueId, params.cajaId)
 
   const apertura = await abrirTurnoDeCaja({
     venueId,
@@ -212,6 +230,7 @@ export async function openSession(params: OpenSessionParams, incluirEsperado = f
     source: 'CAJA_MOVIL',
     localId,
     openedAt,
+    caja,
   })
 
   // Se relee con los eventos porque el POS calcula su esperado EN EL APARATO a partir de ellos: sin
@@ -245,6 +264,8 @@ export async function openSession(params: OpenSessionParams, incluirEsperado = f
     shiftCreado: apertura.shiftCreado,
     localId: aperturaGuardada?.localId ?? null,
     reintento: apertura.reintento === true,
+    // Aditivo (varias cajas): `true` = esta apertura se ligó a la que ya estaba abierta en su caja (o es su reintento).
+    ligada: apertura.ligada === true,
   }
 }
 

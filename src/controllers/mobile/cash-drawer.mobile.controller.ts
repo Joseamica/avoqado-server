@@ -62,7 +62,7 @@ export const openSession = async (req: Request, res: Response, next: NextFunctio
     const staffId = req.authContext?.userId || ''
     // `localId` y `openedAt` son ADITIVOS (Task 8b N1): llave idempotente de la apertura y hora REAL del
     // aparato. Van crudos al servicio, que los valida (400) — igual que `localId` en pay-in/pay-out.
-    const { startingAmount, deviceName, staffName, localId, openedAt } = req.body
+    const { startingAmount, deviceName, staffName, localId, openedAt, cajaId } = req.body
 
     if (startingAmount === undefined || startingAmount === null) {
       return res.status(400).json({ success: false, message: 'startingAmount es requerido' })
@@ -77,6 +77,8 @@ export const openSession = async (req: Request, res: Response, next: NextFunctio
         deviceName,
         localId,
         openedAt,
+        // Varias cajas (aditivo): la caja que se abre; ausente = la principal. Lo valida el servicio (400).
+        cajaId,
       },
       (req as any).puedeVerEsperado === true,
     )

@@ -3484,7 +3484,9 @@ router.get(
  * Abre el TURNO DE CAJA DEL NEGOCIO desde la tablet: un solo gesto que deja abiertos y ligados el
  * cajón físico (`CashDrawerSession`) y el turno (`Shift`).
  * Body: { startingAmount: number (pesos), deviceName?: string, staffName?: string,
- *         localId?: string, openedAt?: string ISO-8601 | number epoch ms }
+ *         localId?: string, openedAt?: string ISO-8601 | number epoch ms, cajaId?: string }
+ *
+ * `cajaId` (varias cajas, aditivo): la caja que se abre. Ausente = la principal, aunque el aparato ya esté en otra.
  *
  * `localId` y `openedAt` son ADITIVOS (Task 8b N1, 5-sep-2026): la llave idempotente de la apertura
  * reproducida desde la cola offline (la misma llave ⇒ la MISMA caja, 200 en vez de 201) y la hora REAL
