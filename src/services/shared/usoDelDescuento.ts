@@ -138,10 +138,11 @@ export async function sumarUsosDeVentaEnTx(
     quien?: string | null
     /**
      * hz:b0c28cec:D17 v2: la fila del importe libre («Otro importe» con un descuento del catálogo) recibe el id de su etiqueta AQUÍ, en
-     * la misma transacción que suma su uso: fila con id ⇔ uso contado («Quitar» en la TPV resta por id; Codex r4 #1). Primero la fila y
-     * luego `Discount` (la referencia toma KEY SHARE y la suma NO KEY UPDATE), el mismo orden que la TPV al aplicar o quitar. Si el dueño
-     * ya lo borró, ni id ni uso (como antes: la suma no lo encuentra); si lo borra justo ahora, la referencia truena y la transacción
-     * entera se va (ni id ni uso), nunca la venta, que ya se guardó.
+     * la misma transacción que suma su uso: fila con id ⇒ uso contado («Quitar» en la TPV resta por id; Codex r4 #1). Primero la fila y
+     * luego `Discount`, el mismo orden que la TPV al aplicar o quitar. El USO se suma siempre como en develop; el id es aparte:
+     * Codex r5 #1: `SKIP LOCKED`, si otra caja tiene la fila tomada (editando o quitando) no se espera y la fila queda sin id (como
+     * develop). r5 #4: si ya no está, el uso cuenta igual que en develop. Las carreras con otra caja (r5 #2, 40P01 que se reintenta)
+     * son riesgo aceptado por el founder (4-dic) hasta la fase 0 del contador de usos.
      */
     filaDelImporteLibre?: { discountId: string; orderDiscountId: string }
   },
@@ -150,7 +151,12 @@ export async function sumarUsosDeVentaEnTx(
   const f = v.filaDelImporteLibre
   if (f && ids.includes(f.discountId)) {
     const vive = await tx.discount.findFirst({ where: { id: f.discountId, venueId: v.venueId }, select: { id: true } })
-    if (vive) {
+    const libre = vive
+      ? await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT id FROM "OrderDiscount" WHERE id = ${f.orderDiscountId} AND "orderId" = ${v.orderId} AND "discountId" IS NULL
+          FOR UPDATE SKIP LOCKED`
+      : []
+    if (libre.length) {
       await tx.orderDiscount.updateMany({
         where: { id: f.orderDiscountId, orderId: v.orderId, discountId: null },
         data: { discountId: f.discountId, isManual: false },
