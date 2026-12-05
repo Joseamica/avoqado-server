@@ -4,7 +4,8 @@
  * Un nombre sólo sale donde el guardado en la caja es igual al del directorio de personal (StaffVenue de la sucursal o StaffOrganization
  * de su organización). Postgres de verdad (la base de la nube, con todas las migraciones). Lo que vale para toda capacidad (venenos,
  * logs, candados, datos ajenos) lo prueba también el barrido (`sweeps.integration.test.ts`). El reloj es el de verdad (el desbloqueo es
- * de hoy): las horas se escriben relativas a ahora y el texto esperado se arma con los formatos de la B.
+ * de hoy): las horas se escriben relativas a ahora y el texto esperado se arma con los formatos de la B. «Hoy» y «ayer» son días de
+ * NEGOCIO (S2, hz:117e7d39:D6: de las 4:00 a. m. a 3:59:59.999 del día siguiente, el corte con que la caja se cierra sola).
  */
 import { PrismaClient } from '@prisma/client'
 import { fromZonedTime } from 'date-fns-tz'
@@ -18,7 +19,8 @@ import { DATA_CAPABILITIES, dataCatalog, type DataCatalog, type DataRequest } fr
 import { fmtShortDay, fmtTime } from '@/services/support/data/format'
 import { dayBounds } from '@/services/support/data/params'
 import { SUPPORT_DATA_REFUSALS, supportDataOutOfCatalog } from '@/services/support/data/texts'
-import { venueDayKey } from '@/utils/venueDateKeys'
+import { HORA_DE_CORTE, hoyDeNegocio } from '@/utils/diaDeNegocio'
+import { addCivilDays } from '@/utils/venueDateKeys'
 import {
   clearCashDrawers,
   seedCashDrawer,
@@ -65,15 +67,18 @@ const answered = (out: DataOutcome) => {
 }
 const say = async (day: Exclude<Day, 'other'> = 'today') => answered(await ask(day))
 
-/** Las `hh:mm` del día civil de la CDMX de hace `days` días (0 = hoy), escritas como texto en su zona. */
+/**
+ * Las `hh:mm` del día de NEGOCIO de la CDMX de hace `days` días (0 = hoy), escritas como texto en su zona: de 0 a 3, la madrugada que le
+ * sigue (S2). A las 02:00 del sábado, hoy es el viernes y `local('01:00')` es el sábado a la 01:00.
+ */
 const local = (hhmm: string, days = 0) => {
-  const key = new Date(Date.parse(`${venueDayKey(new Date(), CDMX)}T00:00:00Z`) - days * DAY).toISOString().slice(0, 10)
-  return fromZonedTime(`${key}T${hhmm}:00`, CDMX)
+  const dia = addCivilDays(hoyDeNegocio(CDMX), -days)
+  return fromZonedTime(`${Number(hhmm.slice(0, 2)) < HORA_DE_CORTE ? addCivilDays(dia, 1) : dia}T${hhmm}:00`, CDMX)
 }
-/** Hace `minutes` minutos, sin salirse de hoy: las pruebas corren a cualquier hora (a las 00:10, «hace 30 min» sería ayer). */
-const earlier = (minutes: number) => new Date(Math.max(local('00:00').getTime(), Date.now() - minutes * 60_000))
-/** Hoy a esa hora, pero nunca en el futuro: a las 00:30, «hoy a la 01:00» todavía no pasa. */
-const todayAt = (hhmm: string) => new Date(Math.max(local('00:00').getTime(), Math.min(local(hhmm).getTime(), Date.now() - 60_000)))
+/** Hace `minutes` minutos, sin salirse de hoy: las pruebas corren a cualquier hora (a las 04:10, «hace 30 min» sería ayer). */
+const earlier = (minutes: number) => new Date(Math.max(local('04:00').getTime(), Date.now() - minutes * 60_000))
+/** Hoy a esa hora, pero nunca en el futuro: a las 04:30, «hoy a las 05:00» todavía no pasa. */
+const todayAt = (hhmm: string) => new Date(Math.max(local('04:00').getTime(), Math.min(local(hhmm).getTime(), Date.now() - 60_000)))
 const hour = (d: Date) => fmtTime(d, CDMX)
 const dayOf = (d: Date) => fmtShortDay(d, CDMX)
 const today = () => dayBounds('today', { timezone: CDMX, now: new Date() })
@@ -94,14 +99,14 @@ describe('case 44: opened and closed the same day or on different days', () => {
       closedAt: closed,
     })
     const text = await say()
-    expect(text.startsWith(`Caja de Norte, ${dayOf(new Date())} (corte `)).toBe(true)
+    expect(text.startsWith(`Caja de Norte, ${dayOf(today().from)} (corte `)).toBe(true)
     expect(text).toMatch(/\(corte \d{2}:\d{2}\): /)
     expect(text.endsWith(`: Ana López la abrió a las ${hour(opened)} y Luis Pérez la cerró a las ${hour(closed)}.`)).toBe(true)
   })
 
-  it('Luis opens yesterday at 23:10 and Ana closes today at 01:00: it comes out in «hoy» and in «ayer», with both dates', async () => {
+  it('Luis opens yesterday at 23:10 and Ana closes today at 05:00: it comes out in «hoy» and in «ayer», with both dates', async () => {
     const { ana, luis } = await people()
-    const [opened, closed] = [local('23:10', 1), todayAt('01:00')]
+    const [opened, closed] = [local('23:10', 1), todayAt('05:00')]
     await seedCashDrawer(f.northId, {
       openedBy: luis,
       openedByName: 'Luis Pérez',
@@ -115,6 +120,20 @@ describe('case 44: opened and closed the same day or on different days', () => {
     const ayer = await say('yesterday')
     expect([hoy.startsWith(`Caja de Norte, ${dayOf(closed)} (corte `), hoy.endsWith(both)]).toEqual([true, true])
     expect([ayer.startsWith(`Caja de Norte, ${dayOf(opened)} (corte `), ayer.endsWith(both)]).toEqual([true, true])
+  })
+
+  it('🔴 S2: opened yesterday at 23:10 and closed at 01:00 of that same night: it is all «ayer» (only the hours), and not «hoy»', async () => {
+    const { ana, luis } = await people()
+    await seedCashDrawer(f.northId, {
+      openedBy: luis,
+      openedByName: 'Luis Pérez',
+      openedAt: local('23:10', 1),
+      closedBy: ana,
+      closedByName: 'Ana López',
+      closedAt: local('01:00', 1),
+    })
+    expect((await say('yesterday')).endsWith(': Luis Pérez la abrió a las 23:10 y Ana López la cerró a las 01:00.')).toBe(true)
+    expect(await say('today')).toMatch(/^No encontré cajas abiertas ni cerradas hoy en Norte \(corte \d{2}:\d{2}\)\.$/)
   })
 
   it('open for three days: it comes out with its date, today and yesterday', async () => {
@@ -158,7 +177,7 @@ describe('case 44: opened and closed the same day or on different days', () => {
       code: 'P2002',
     })
     const lines = (await say()).split('\n')
-    expect(lines[0]).toMatch(new RegExp(`^Cajas de Norte, ${dayOf(new Date())} \\(corte \\d{2}:\\d{2}\\): 2$`))
+    expect(lines[0]).toMatch(new RegExp(`^Cajas de Norte, ${dayOf(today().from)} \\(corte \\d{2}:\\d{2}\\): 2$`))
     expect(lines.slice(1)).toEqual([
       `Ana López la abrió a las ${hour(first)} y Luis Pérez la cerró a las ${hour(firstClosed)}.`,
       `Luis Pérez la abrió a las ${hour(second)} y sigue abierta.`,
@@ -206,7 +225,7 @@ describe('case 44: opened and closed the same day or on different days', () => {
       openedAt: local('23:10', 1),
       closedBy: ana,
       closedByName: 'Ana López',
-      closedAt: todayAt('01:00'),
+      closedAt: todayAt('05:00'),
     })
     await seedCashDrawer(f.northId, {
       openedBy: ana,
@@ -370,7 +389,7 @@ describe('case 45: no amount, no free text of the POS', () => {
       openedByName: 'Luis Pérez',
       openedAt: local('23:10', 1),
       closedBy: null,
-      closedAt: todayAt('01:00'),
+      closedAt: todayAt('05:00'),
     })
     texts.push(await say(), await say('yesterday'))
     for (const text of texts) expect([text, /[()]/.test(text.replace(/\(corte \d{2}:\d{2}\)/g, ''))]).toEqual([text, false])

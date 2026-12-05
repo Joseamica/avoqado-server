@@ -174,7 +174,8 @@ describe('render (the templates of the plan)', () => {
         params({ day: 'yesterday', time: 'a las 2' }, '¿Ya tiene factura la venta del cobro de 935 de ayer a las 2?'),
       ),
     ).toBe(
-      'Cobro de exactamente $935.00 ayer a las 01:52 (Efectivo · Completado) en Flautas Coyoacán (corte 14:32): su venta no tiene factura.',
+      // S2 (hz:117e7d39:D6): «ayer a las 2» busca las dos madrugadas, así que la hora dice su fecha
+      `Cobro de exactamente $935.00 ayer a las 01:52 del mié 11-nov (Efectivo · Completado) en ${scope.venueName} (corte 14:32): su venta no tiene factura.`,
     ))
 
   it('two to five: the header with the count and one line per payment with its hour, its payment form and its state; none is chosen', () =>

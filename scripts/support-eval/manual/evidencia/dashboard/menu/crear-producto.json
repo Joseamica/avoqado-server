@@ -1,13 +1,13 @@
 {
   "pagina": "dashboard/menu/crear-producto",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "501e37072a13f5ed8f22e3d650f2598d3d8820b6",
+  "sourceRef": "9559e3e796228346a7788dd67ef436a76900f01a",
   "version": "main",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 1182,
+      "linea": 1178,
       "cita": "title: term('menu'),"
     },
     {
@@ -37,13 +37,13 @@
     {
       "paso": 1,
       "archivo": "src/pages/Menu/Products/Products.tsx",
-      "linea": 312,
+      "linea": 315,
       "cita": "<span>{t('products.new')}</span>"
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/menu.json",
-      "linea": 472,
+      "linea": 477,
       "cita": "\"new\": \"Nuevo producto\","
     },
     {
@@ -73,7 +73,7 @@
     {
       "paso": 3,
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 1795,
+      "linea": 1830,
       "cita": "<FieldLabel htmlFor=\"name\" label={t('wizard.step1.name')} required />"
     },
     {
@@ -85,7 +85,7 @@
     {
       "paso": 3,
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 1812,
+      "linea": 1847,
       "cita": "<FieldLabel htmlFor=\"price\" label={t('wizard.step1.price')} required />"
     },
     {
@@ -97,7 +97,7 @@
     {
       "paso": 3,
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 1854,
+      "linea": 1889,
       "cita": "{!NO_CATEGORY_TYPES.includes(effectiveProductType as ProductType) && ("
     },
     {
@@ -109,73 +109,79 @@
     {
       "paso": 4,
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 1764,
+      "linea": 1799,
       "cita": "<ProductOptionalSection id={isOpen ? id : opener} title={t(`wizard.optional.${copyId}.title`)} description={t(`wizard.optional.${copyId}.description`)}"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 756,
+      "linea": 765,
       "cita": "\"title\": \"Inventario\","
     },
     {
       "paso": 4,
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 2895,
+      "linea": 2982,
       "cita": "<h2 className=\"text-sm font-medium text-muted-foreground\">{t('wizard.optional.more')}</h2>"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 744,
+      "linea": 753,
       "cita": "\"more\": \"Más opciones\","
     },
     {
       "paso": 4,
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 1660,
+      "linea": 1693,
       "cita": "step2Form.setValue('inventoryMethod', method)"
     },
     {
       "paso": 4,
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 2189,
+      "linea": 2224,
       "cita": "<p className=\"text-sm font-medium\">{t('wizard.step2.quantityTracking')}</p>"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 675,
+      "linea": 678,
       "cita": "\"quantityTracking\": \"Seguimiento de Cantidad\","
     },
     {
       "paso": 4,
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 2240,
+      "linea": 2269,
       "cita": "<Label htmlFor=\"initialStock\">{t('wizard.step3.initialStock')} *</Label>"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 691,
+      "linea": 695,
       "cita": "\"initialStock\": \"Stock Inicial\","
     },
     {
       "paso": 4,
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 2263,
-      "cita": "<Label htmlFor=\"costPerUnit\">{t('wizard.step3.costPerUnit')} *</Label>"
+      "linea": 2294,
+      "cita": "<Label htmlFor=\"costPerUnit\">{t(step1Form.watch('soldByWeight') ? 'wizard.step3.costPerKg' : 'wizard.step3.costPerUnit')} *</Label>"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 695,
+      "linea": 704,
+      "cita": "\"costPerKg\": \"Costo por kilo\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 700,
       "cita": "\"costPerUnit\": \"Costo por Unidad\","
     },
     {
       "paso": 5,
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 1632,
+      "linea": 1651,
       "cita": "{mode === 'edit' ? tCommon('save') : t('wizard.finish')}"
     },
     {
@@ -194,7 +200,7 @@
     {
       "permiso": "menu:create",
       "archivo": "src/pages/Menu/Products/Products.tsx",
-      "linea": 306
+      "linea": 309
     },
     {
       "permiso": "inventory:update",
@@ -208,12 +214,12 @@
     {
       "ruta": "Antes: el alta llama a inventory/wizard/complete",
       "archivo": "src/services/inventory.service.ts",
-      "linea": 642
+      "linea": 643
     },
     {
       "ruta": "Antes: también el alta sin inventario",
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 1292
+      "linea": 1307
     },
     {
       "ruta": "Antes: wizard/complete pide inventory:update SIEMPRE, lleve o no piezas (primer candado de la ruta)",
@@ -248,7 +254,7 @@
     {
       "ruta": "Antes: la descripción dice sin variantes: con variantes es otra ruta (product-groups)",
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 598
+      "linea": 610
     },
     {
       "ruta": "Paso 2: la lista no trae servicios (van en Servicios)",
@@ -258,27 +264,27 @@
     {
       "ruta": "Paso 3: «si aparece»: digital y donación no llevan categoría",
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 119
+      "linea": 123
     },
     {
       "ruta": "Paso 4: digital y donación no llevan inventario (los servicios no entran al paso 2)",
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 115
+      "linea": 119
     },
     {
       "ruta": "Paso 4: Inventario sale arriba o en Más opciones según el tipo",
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 1735
+      "linea": 1768
     },
     {
       "ruta": "Paso 4: abrir Inventario deja Seguimiento de Cantidad",
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 1658
+      "linea": 1691
     },
     {
       "ruta": "Problema: categoría requerida",
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 1546
+      "linea": 1565
     },
     {
       "ruta": "Problema: texto de categoría requerida",
@@ -313,12 +319,12 @@
     {
       "ruta": "Problema: texto «Punto de Reorden»",
       "archivo": "src/locales/es/inventory.json",
-      "linea": 699
+      "linea": 708
     },
     {
       "ruta": "Problema: la ✕ sólo pregunta si la sección tiene datos",
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 1715
+      "linea": 1748
     },
     {
       "ruta": "Problema: sin permiso, la sección Inventario no se abre y enseña el porqué en lugar de su descripción",
@@ -328,7 +334,7 @@
     {
       "ruta": "Problema: al dar de alta, el porqué es el texto que manda el SERVIDOR",
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 1748
+      "linea": 1782
     },
     {
       "ruta": "Problema: el SERVIDOR manda «sin acceso» si no puede guardar con inventario",
@@ -343,22 +349,22 @@
     {
       "ruta": "Problema: texto «Tu usuario no tiene acceso al inventario»",
       "archivo": "src/locales/es/inventory.json",
-      "linea": 647
+      "linea": 650
     },
     {
       "ruta": "Problema: «Ya no puedes contar las piezas» sale al tocar Finalizar y no manda nada",
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 1468
+      "linea": 1487
     },
     {
       "ruta": "Problema: texto «Ya no puedes contar las piezas»",
       "archivo": "src/locales/es/inventory.json",
-      "linea": 646
+      "linea": 649
     },
     {
       "ruta": "Problema: texto «No pudimos revisar tu plan»",
       "archivo": "src/locales/es/inventory.json",
-      "linea": 645
+      "linea": 648
     },
     {
       "ruta": "Problema: la ✕ de la sección",
@@ -368,12 +374,12 @@
     {
       "ruta": "Problema: confirmar con Quitar",
       "archivo": "src/locales/es/inventory.json",
-      "linea": 748
+      "linea": 757
     },
     {
       "ruta": "Problema: el error muestra el texto del SERVIDOR",
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 573
+      "linea": 581
     },
     {
       "ruta": "Problema: título «Error»",
@@ -399,6 +405,31 @@
       "ruta": "Problema: otro error (de red, 5xx) no dice si la petición llegó: pudo quedar creado",
       "archivo": "src/api.ts",
       "linea": 122
+    },
+    {
+      "ruta": "Paso 4: en un producto por peso el campo se llama Costo por kilo",
+      "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
+      "linea": 2294
+    },
+    {
+      "ruta": "Problema: al guardar sin costo en un producto por peso sale «Escribe el costo por kilo»",
+      "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
+      "linea": 1372
+    },
+    {
+      "ruta": "Problema: texto «Escribe el costo por kilo»",
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 706
+    },
+    {
+      "ruta": "Problema: al cambiar «Se vende por peso» el costo se vacía y sale el aviso ámbar",
+      "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
+      "linea": 2313
+    },
+    {
+      "ruta": "Problema: texto «Cambiaste cómo se vende…»",
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 707
     }
   ],
   "aparato": {

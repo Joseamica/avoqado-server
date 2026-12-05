@@ -26,6 +26,7 @@ import { leerConComparacion, OPCIONES_DE_COMPARAR } from '@/services/dashboard/s
 import type { CompararCon } from '@/services/dashboard/sales-summary.dashboard.service'
 import { exigirComercioDelNegocio } from '@/services/venuePaymentConfig.service'
 import { zonaDelCalculo } from '@/utils/sanitizeTimezone'
+import { pideDiaDeNegocio } from '@/utils/diaDeNegocio'
 import { COLUMNAS_DEL_ARCHIVO, encabezadoDelArchivo, filasDelArchivo } from '@/services/dashboard/salesSummaryExportLabels'
 import { decidirCarril, MENSAJE_GET_VIEJO_GRANDE } from '@/services/exports/exportPolicy'
 import { MENSAJE_QR_ANTERIOR_SIN_DETALLE, VENTAS_DETALLADAS_COLUMNAS } from '@/services/exports/exportadores/ventasDetalladas.exportador'
@@ -158,6 +159,8 @@ export async function salesSummaryReport(req: Request, res: Response, next: Next
       // del founder del 22-nov, como el agrupar por origen o canal de Square y el channel-mix del Inicio).
       includeChannelBreakdown: includeChannelBreakdown === 'true',
       includePrepaid: includePrepaid === 'true',
+      // hz:117e7d39:D6: las barras con el día de negocio sólo si el panel manda la marca (un panel viejo, como siempre).
+      diaDeNegocio: pideDiaDeNegocio(req.query),
     }
 
     await exigirComercioDelNegocio(venueId, merchantAccountId) // el valor crudo: una lista (parámetro repetido) es 400, no «sin filtro»
@@ -370,6 +373,7 @@ export async function salesSummaryExport(req: Request, res: Response, next: Next
       paymentMethod: typeof paymentMethod === 'string' ? (paymentMethod as PaymentMethodFilter) : undefined,
       cardType: typeof cardType === 'string' ? (cardType as CardTypeFilter) : undefined,
       includeMerchantBreakdown: reconciliationAllowed,
+      diaDeNegocio: pideDiaDeNegocio(req.query), // hz:117e7d39:D6: «Por periodo» igual que la pantalla
     }
     const report = await getSalesSummary(venueId, filters)
 

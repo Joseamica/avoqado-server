@@ -14,6 +14,7 @@
 import { Request, Response, NextFunction } from 'express'
 import * as discountService from '@/services/dashboard/discount.dashboard.service'
 import { listarDescuentosAplicados } from '../../services/dashboard/descuentosAplicados.service'
+import { pideDiaDeNegocio } from '../../utils/diaDeNegocio'
 import {
   getDiscountsQuerySchema,
   createDiscountBodySchema,
@@ -186,6 +187,8 @@ export async function getAppliedDiscounts(req: Request, res: Response, next: Nex
       reason: q.reason,
       page: q.page ? Number(q.page) : undefined,
       pageSize: q.pageSize ? Number(q.pageSize) : undefined,
+      // Marca de versión (hz:117e7d39:D6): sólo el panel nuevo pide días de 4:00 a 4:00; un panel viejo sigue con calendario.
+      diaDeNegocio: pideDiaDeNegocio(req.query),
     })
     res.json(reporte)
   } catch (error) {

@@ -10,6 +10,7 @@ import { findCardMerchant } from './card/merchant'
 import { FOLIO_DEVICE_WINDOW_MS } from './constants'
 import type { FloorPauseMinutes, OnlineOrderingConfig, OnlineOrderingSettingsPatch } from './types'
 import { emitStoreChanged } from './traySocket'
+import { estadoDeCajas, MENSAJE_NO_AL_LLEGAR_DEVICE } from './alLlegar/cajaSignal.service'
 
 export const DEFAULT_CONFIG: OnlineOrderingConfig = {
   enabled: false,
@@ -25,6 +26,8 @@ export const DEFAULT_CONFIG: OnlineOrderingConfig = {
   requiresAcceptance: true,
   // D661 (r1 #7): la tarjeta de «Nadie» viene APAGADA y sólo la prende el negocio (cobrar sin caja que lo abra no se hereda de nadie).
   cardOnlineNadie: false,
+  // Pedir sin caja prendida: apagado de fábrica; lo prende el negocio.
+  prepareOnArrival: false,
 }
 
 export type OnlineOrderingSettingsRead = OnlineOrderingConfig & {
@@ -50,6 +53,8 @@ function rowToConfig(row: OnlineOrderingSettings): OnlineOrderingSettingsRead {
     hours: (row.hours as unknown as HorarioSemanal | null) ?? null,
     requiresAcceptance: row.requiresAcceptance,
     cardOnlineNadie: row.cardOnlineNadie,
+    // `?? false`: una fila leída de una réplica o mock anterior a la columna no es «prendido».
+    prepareOnArrival: row.prepareOnArrival ?? false,
     lastInboxPollAt: row.lastInboxPollAt ?? null,
     lastToPayPollAt: row.lastToPayPollAt ?? null,
     autoPauseResumedAt: row.autoPauseResumedAt ?? null,
@@ -58,9 +63,9 @@ function rowToConfig(row: OnlineOrderingSettings): OnlineOrderingSettingsRead {
   }
 }
 
-/** Ajustes del venue; sin fila devuelve los defaults (apagado). */
-export async function getSettings(venueId: string): Promise<OnlineOrderingSettingsRead> {
-  return (await getSettingsWithSaved(venueId)).settings
+/** Ajustes del venue; sin fila devuelve los defaults (apagado). `db`: la transacción de quien ya tomó sus candados (pedido guardado). */
+export async function getSettings(venueId: string, db: Prisma.TransactionClient = prisma): Promise<OnlineOrderingSettingsRead> {
+  return (await getSettingsWithSaved(venueId, db)).settings
 }
 
 /** D661 (D2): los latidos de la caja que avisa los pedidos pagados en línea (Ruling 7), de la misma fila. */
@@ -75,8 +80,9 @@ export interface CardAlertBeats {
  */
 export async function getSettingsWithSaved(
   venueId: string,
+  db: Prisma.TransactionClient = prisma,
 ): Promise<{ settings: OnlineOrderingSettingsRead; saved: boolean; cardAlerts: CardAlertBeats }> {
-  const row = await prisma.onlineOrderingSettings.findUnique({ where: { venueId } })
+  const row = await db.onlineOrderingSettings.findUnique({ where: { venueId } })
   return {
     settings: row ? rowToConfig(row) : { ...DEFAULT_CONFIG, lastInboxPollAt: null, lastToPayPollAt: null },
     saved: !!row,
@@ -214,6 +220,12 @@ export async function updateSettings(
       }
     }
 
+    // Pedir sin caja prendida (§3.9): sólo al PRENDER «al llegar» exige una caja capaz (app nueva con quien cobra y abre pedidos, en 7 días),
+    // leída bajo el candado. Apagarlo o repetirlo nunca lo pide, y las cajas viejas nunca bloquean: sólo salen en el aviso de la vista.
+    if (patch.prepareOnArrival === true && !current.prepareOnArrival && !(await estadoDeCajas(venueId, new Date(), tx)).hayCapaz) {
+      throw new ConflictError(MENSAJE_NO_AL_LLEGAR_DEVICE, 'NO_AL_LLEGAR_DEVICE')
+    }
+
     if (merged.enabled && !merged.acceptsPayAtPickup) {
       if (!merged.acceptsCardOnline) throw new BadRequestError('Activa al menos un medio de pago para recibir pedidos.', 'NO_PAYMENT_MODE')
       // Sólo tarjeta: se consulta Stripe al ENCENDER la tienda o al QUITAR pagar al recoger (R31: el panel manda sólo lo que cambió
@@ -237,6 +249,7 @@ export async function updateSettings(
     if (patch.acceptsCardOnline !== undefined) data.acceptsCardOnline = patch.acceptsCardOnline
     if (patch.requiresAcceptance !== undefined) data.requiresAcceptance = patch.requiresAcceptance
     if (patch.cardOnlineNadie !== undefined) data.cardOnlineNadie = patch.cardOnlineNadie
+    if (patch.prepareOnArrival !== undefined) data.prepareOnArrival = patch.prepareOnArrival
     if (patch.manualPause !== undefined) data.manualPause = patch.manualPause
     if (patch.pausedUntil !== undefined) data.pausedUntil = patch.pausedUntil ? new Date(patch.pausedUntil) : null
     if (patch.hours !== undefined) data.hours = patch.hours === null ? Prisma.DbNull : (patch.hours as unknown as Prisma.InputJsonValue)
@@ -260,6 +273,10 @@ export async function updateSettings(
         : {}),
       ...(patch.cardOnlineNadie !== undefined && patch.cardOnlineNadie !== current.cardOnlineNadie
         ? { cardOnlineNadie: { de: current.cardOnlineNadie, a: patch.cardOnlineNadie } }
+        : {}),
+      // Codex M3: «Pedir con la caja apagada» deja su «de → a» como la tarjeta de «Nadie».
+      ...(patch.prepareOnArrival !== undefined && patch.prepareOnArrival !== current.prepareOnArrival
+        ? { prepareOnArrival: { de: current.prepareOnArrival, a: patch.prepareOnArrival } }
         : {}),
       ...(preloadHours ? { horarioPrecargadoDeReservas: true } : {}),
     }

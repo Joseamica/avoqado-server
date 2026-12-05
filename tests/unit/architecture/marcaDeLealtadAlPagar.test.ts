@@ -308,7 +308,11 @@ function escritores(
         contrato(
           ruta,
           n => ts.isImportDeclaration(n) && n.moduleSpecifier.getText() === "'../shared/horaRealDelAparato'",
-          '12274f51e5e6606662131b386032a70f6a9529e874a9d1f9fec20d6a93ef0a37',
+          // Tarjeta de sellos, Codex r2 · R3 (hz:ca384958:D2): la caja móvil importa además `capturadaAntesDeLlegar`, que sólo devuelve un
+          // booleano (decide si se coteja el premio de una venta de la cola); no escribe nada. Revisado al fijar este hash.
+          ruta === 'services/mobile/order.mobile.service.ts'
+            ? '85ee559bc917a7e039c5471198f2d5698b6617515d2cb6610c70bb3b67229044'
+            : '12274f51e5e6606662131b386032a70f6a9529e874a9d1f9fec20d6a93ef0a37',
         )
         if (fragmento.startsWith('horaRealHeredada('))
           contrato(

@@ -15,7 +15,12 @@ function fakeDb(method: 'RECIPE' | 'QUANTITY') {
     },
     shopifyVariantLink: { findUnique: jest.fn().mockResolvedValue(null) },
     shopifyLocationLink: { updateMany: jest.fn() },
-    inventory: { deleteMany: jest.fn().mockResolvedValue({ count: 1 }), createMany: jest.fn() },
+    inventory: {
+      deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
+      update: jest.fn(),
+      updateMany: jest.fn(),
+      createMany: jest.fn(),
+    },
     recipeLine: { deleteMany: jest.fn() },
     recipe: { deleteMany: jest.fn() },
     $queryRaw: jest.fn(),
@@ -24,13 +29,16 @@ function fakeDb(method: 'RECIPE' | 'QUANTITY') {
 }
 
 describe('switchInventoryMethod · conector Shopify (B7)', () => {
-  it('a receta sin pareja: una lectura por índice, ningún SQL crudo, y el Inventory se borra como siempre', async () => {
+  it('a receta sin pareja: una lectura por índice, ningún SQL crudo, y el Inventory se conserva sin tocarlo (hz:7dc9092c:D13)', async () => {
     const { db, tx } = fakeDb('RECIPE')
     await expect(switchInventoryMethod('v1', 'p1', 'RECIPE', tx)).resolves.toMatchObject({ success: true, newMethod: 'RECIPE' })
     expect(db.shopifyVariantLink.findUnique).toHaveBeenCalledTimes(1)
     expect(db.shopifyVariantLink.findUnique).toHaveBeenCalledWith({ where: { productId: 'p1' }, select: { id: true } })
     expect(db.$queryRaw).not.toHaveBeenCalled()
-    expect(db.inventory.deleteMany).toHaveBeenCalledWith({ where: { productId: 'p1' } })
+    // Borrarlo se llevaba en cascada el historial y el costo de ventas; un UPDATE de existencias lo vería el guardia de Shopify.
+    for (const f of [db.inventory.deleteMany, db.inventory.update, db.inventory.updateMany, db.inventory.createMany]) {
+      expect(f).not.toHaveBeenCalled()
+    }
   })
 
   it('a cantidad sin pareja: una lectura por índice y ninguna escritura a Shopify', async () => {

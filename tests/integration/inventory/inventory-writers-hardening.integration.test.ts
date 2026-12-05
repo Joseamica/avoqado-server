@@ -430,7 +430,9 @@ describe('paso 3 del asistente: el cambio de RECETA a CANTIDAD va en la MISMA tr
 })
 
 describe('cambiar a RECETA mientras otro proceso rehace la fila de inventario', () => {
-  it('🔴 no queda una fila de cantidad colgando de un producto por RECETA', async () => {
+  // hz:7dc9092c:D13: pasar a receta ya no borra la fila (se llevaba el historial en cascada). Lo que sigue importando: el cambio
+  // espera el candado del producto que tiene el otro proceso, termina en RECETA y deja la fila que ése escribió tal cual.
+  it('🔴 espera al otro, termina en RECETA y conserva la fila que el otro dejó, sin tocarla', async () => {
     const item = await porCantidadConFila(5)
     const vieja = await prisma.inventory.findUniqueOrThrow({ where: { productId: item.id } })
     let liberar!: () => void
@@ -460,7 +462,8 @@ describe('cambiar a RECETA mientras otro proceso rehace la fila de inventario', 
 
     const p = await prisma.product.findUniqueOrThrow({ where: { id: item.id } })
     expect(p.inventoryMethod).toBe('RECIPE')
-    expect(await prisma.inventory.count({ where: { productId: item.id } })).toBe(0)
+    const filas = await prisma.inventory.findMany({ where: { productId: item.id }, select: { id: true, currentStock: true }, take: 2 })
+    expect(filas.map(f => [f.id === vieja.id, f.currentStock.toString()])).toEqual([[false, '0']])
   })
 })
 

@@ -9,6 +9,7 @@ import { rearmCustomerReturnPostingsInTx } from '../inventory/inventoryPosting.s
 import {
   ensureQuantityInventoryRow,
   inventoryMethodForNewProduct,
+  costoViejoNoAplica,
   isNonInventoriable,
   NON_INVENTORIABLE_MESSAGE,
 } from './quantityInventoryRow'
@@ -123,6 +124,7 @@ export interface UpdateProductDto {
   duration?: number | null
   bufferAfterMin?: number | null
   soldByWeight?: boolean // Venta por peso: al activarlo, price = precio POR KG y unit se fuerza a KILOGRAM
+  cost?: number | null // Costo por unidad de venta (pieza, o kilo si se vende por peso). hz:fadcb147:D29
   unit?: string | null // Unidad de medida (forzada a KILOGRAM cuando soldByWeight pasa a true)
 
   // Event fields
@@ -530,7 +532,16 @@ export async function getProducts(
   // availableQuantity needs the recipe tree — only compute it when recipe was loaded. Light callers
   // (includeRecipe:false) don't use availableQuantity, so we skip the per-product availability work.
   const salida = includeRecipe ? products.map(product => ({ ...product, ...computeInventoryAvailability(product) })) : products
-  return salida.map(withVariantFields)
+  return salida.map(sinFilaDeReceta).map(withVariantFields)
+}
+
+/**
+ * hz:7dc9092c:D13: un producto que pasó a receta conserva su fila de cuando era por pieza (su historial). Esa fila no es su
+ * existencia ni su mínimo: el panel («Stock Bajo», la ficha, el CSV del menú) y la terminal la reciben como antes de conservarla,
+ * `null`. La existencia de una receta viaja en `availableQuantity`, que se calcula con el producto completo.
+ */
+function sinFilaDeReceta<T extends { inventoryMethod?: string | null; inventory?: unknown }>(product: T): T {
+  return product.inventoryMethod === 'RECIPE' ? { ...product, inventory: null } : product
 }
 
 /**
@@ -589,10 +600,12 @@ export async function getProduct(venueId: string, productId: string): Promise<an
   }
 
   // ✅ Calculate availableQuantity + ingredient shortage (Toast POS pattern)
-  return withVariantFields({
-    ...product,
-    ...computeInventoryAvailability(product), // availableQuantity + limitingIngredient + insufficientIngredients
-  })
+  return withVariantFields(
+    sinFilaDeReceta({
+      ...product,
+      ...computeInventoryAvailability(product), // availableQuantity + limitingIngredient + insufficientIngredients
+    }),
+  )
 }
 
 /**
@@ -984,6 +997,7 @@ export async function updateProduct(
   // El precio vigente BAJO el candado del catálogo (Codex 15-oct): `existingProduct` se leyó antes y otra edición pudo
   // cambiarlo en medio; la bitácora no debe atribuirle a esta persona un cambio de precio ajeno.
   let precioBajoCandado: Prisma.Decimal | undefined
+  let costoVaciadoDe: number | null = null // hz:fadcb147:D29: para la bitácora
   const product = await prisma.$transaction(async tx => {
     // Plan 6b (D10): encender toma la admisión exclusiva ANTES de la organización; sin encendido, el orden de siempre (plan 4).
     if (plan) await encenderBajoCandados(tx, { venueId, productId, plan, staffId, origen })
@@ -1037,7 +1051,7 @@ export async function updateProduct(
     // directo) — el trigger de Product deriva la tupla desde ese único valor.
     const actual = await tx.product.findFirstOrThrow({
       where: { id: productId, venueId },
-      select: { ivaTratamiento: true, taxRate: true, objetoImp: true, price: true },
+      select: { ivaTratamiento: true, taxRate: true, objetoImp: true, price: true, soldByWeight: true, cost: true },
     })
     precioBajoCandado = actual.price
     const encendido = (await tx.venueIvaPorProducto.count({ where: { venueId } })) > 0
@@ -1050,6 +1064,7 @@ export async function updateProduct(
       ),
     )
 
+    const incluir = { category: true, modifierGroups: { include: { group: true } } } satisfies Prisma.ProductInclude
     let updated
     try {
       updated = await tx.product.update({
@@ -1060,14 +1075,7 @@ export async function updateProduct(
           ...(expectedUpdatedAt ? { updatedAt: new Date(expectedUpdatedAt) } : {}),
         },
         data: updateData,
-        include: {
-          category: true,
-          modifierGroups: {
-            include: {
-              group: true,
-            },
-          },
-        },
+        include: incluir,
       })
     } catch (e) {
       if (expectedState && (e as { code?: string }).code === 'P2025')
@@ -1080,6 +1088,9 @@ export async function updateProduct(
     }
     // Con el estado FINAL (el PATCH parcial puede no traer `type`): una cita o un evento no se inventaría. Revierte todo.
     if (isNonInventoriable(updated.type, updated.trackInventory)) throw new AppError(NON_INVENTORIABLE_MESSAGE, 400)
+    // hz:fadcb147:D29: pieza ↔ peso sin el costo nuevo ⇒ el costo viejo se vacía aquí mismo (nunca queda el de la pieza como el del kilo).
+    costoVaciadoDe = costoViejoNoAplica(actual, updated, productData.cost !== undefined) ? Number(actual.cost) : null
+    if (costoVaciadoDe != null) updated = await tx.product.update({ where: { id: productId }, data: { cost: null }, include: incluir })
     // P1-2 (Shopify): pasar a kilo, a receta o sin control de existencias suspende la pareja; volver a pieza pide el
     // cuadre. Después del Product y ANTES de Inventory (orden de candados del conector).
     await ajustarParejaAlProducto(tx, updated)
@@ -1196,6 +1207,7 @@ export async function updateProduct(
       ...(productData.price !== undefined && precioBajoCandado != null && Number(precioBajoCandado) !== Number(product.price)
         ? { price: { from: Number(precioBajoCandado), to: Number(product.price) } }
         : {}),
+      ...(costoVaciadoDe != null ? { costCleared: { from: costoVaciadoDe, reason: 'SOLD_BY_WEIGHT_CHANGED' } } : {}),
       ...(actor.type === 'SERVICE' ? { servicePrincipalId: actor.servicePrincipalId } : actor.impersonating ? { impersonating: true } : {}),
     },
   })
@@ -1500,10 +1512,12 @@ export async function getProductByBarcode(venueId: string, barcode: string): Pro
   }
 
   // ✅ Calculate availableQuantity + ingredient shortage (Toast POS pattern)
-  return withVariantFields({
-    ...product,
-    ...computeInventoryAvailability(product), // availableQuantity + limitingIngredient + insufficientIngredients
-  })
+  return withVariantFields(
+    sinFilaDeReceta({
+      ...product,
+      ...computeInventoryAvailability(product), // availableQuantity + limitingIngredient + insufficientIngredients
+    }),
+  )
 }
 
 // ═══════════════════════════════════════════════════════════════

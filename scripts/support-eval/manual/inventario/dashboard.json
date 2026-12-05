@@ -3583,7 +3583,7 @@
       "nombre": "Editar",
       "origen": "src/pages/Cfdi/CfdiConfiguracion.tsx:586",
       "quienLaVe": "Quien entra (cfdi:configure) con plan CFDI.",
-      "paginas": []
+      "paginas": ["dashboard/facturas/autofactura-con-qr-sin-terminal"]
     },
     {
       "id": "accion:ruta:venue/cfdi/configuracion/generar-factura-global",
@@ -4623,7 +4623,8 @@
         "dashboard/inicio/entender-inicio-dashboard",
         "dashboard/inicio/cambiar-sucursal",
         "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "dashboard/reportes/ventas-por-hora-laboral"
+        "dashboard/reportes/ventas-por-hora-laboral",
+        "dashboard/reportes/dia-de-negocio"
       ]
     },
     {
@@ -6644,7 +6645,8 @@
         "dashboard/reportes/revisar-reportes-ventas",
         "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
         "dashboard/reportes/ver-ventas-por-canal",
-        "dashboard/reportes/comparar-con-otro-periodo"
+        "dashboard/reportes/comparar-con-otro-periodo",
+        "dashboard/reportes/dia-de-negocio"
       ]
     },
     {

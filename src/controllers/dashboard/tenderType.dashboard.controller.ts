@@ -9,6 +9,7 @@ import { Request, Response, NextFunction } from 'express'
 import { OrderSource } from '@prisma/client'
 import * as tenderTypeService from '@/services/dashboard/tenderType.dashboard.service'
 import { createTenderTypeBodySchema, updateTenderTypeBodySchema } from '@/schemas/dashboard/tenderType.schema'
+import { pideDiaDeNegocio } from '@/utils/diaDeNegocio'
 
 /**
  * GET /api/v1/dashboard/venues/:venueId/tender-types
@@ -35,7 +36,8 @@ export async function getTenderCommissions(req: Request, res: Response, next: Ne
   try {
     const { venueId } = req.params
     const { from, to } = req.query as { from?: string; to?: string }
-    const report = await tenderTypeService.getTenderCommissionsReport(venueId, { from, to })
+    // Marca de versión (hz:117e7d39:D6): sólo el panel nuevo pide días de 4:00 a 4:00; un panel viejo sigue con calendario.
+    const report = await tenderTypeService.getTenderCommissionsReport(venueId, { from, to, diaDeNegocio: pideDiaDeNegocio(req.query) })
     res.json(report)
   } catch (error) {
     next(error)

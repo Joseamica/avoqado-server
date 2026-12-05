@@ -274,6 +274,8 @@ describe('autoPosting — el catch del COGS', () => {
     prismaMock.venue.findUnique.mockResolvedValue({ timezone: 'America/Mexico_City' })
     pm.fiscalEmisor.findFirst.mockResolvedValue(null)
     prismaMock.payment.findMany.mockResolvedValue([])
+    // D15: ninguna póliza de pedido cancelado por anular (cada prueba genera una vez: una sola lectura).
+    ;(prismaMock.$queryRaw as jest.Mock).mockResolvedValueOnce([])
   })
 
   it('vuelve a lanzar la pausa por IVA mixto (la corrida lo dice, no lo esconde)', async () => {

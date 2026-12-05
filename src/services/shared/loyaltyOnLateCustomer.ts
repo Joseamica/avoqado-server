@@ -4,7 +4,7 @@ import logger from '@/config/logger'
 import { NotFoundError } from '@/errors/AppError'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
-import { getStampCardStatus, reverseStampForOrder } from '@/services/wallet/stampLedger.service'
+import { getStampCardStatus, reverseStampForOrder, ventaCalificaParaSello } from '@/services/wallet/stampLedger.service'
 import { venueEndOfDay, venueStartOfDay } from '@/utils/datetime'
 import { awardLoyaltyForPaidOrder, type AwardLoyaltyForPaidOrderArgs, type AwardLoyaltyForPaidOrderResult } from './loyaltyOnPaidOrder'
 import { cerrarLealtadDeLaVenta, registrarErrorDeLealtad } from './cierreDeLealtad'
@@ -36,7 +36,8 @@ export { MARCA_LEALTAD_REABIERTA }
 
 export const LATE_STAMP_WINDOW_MS = 24 * 60 * 60 * 1000
 
-export type SaleStampReason = 'NOT_PAID' | 'WINDOW_EXPIRED' | 'OTHER_CUSTOMER' | 'DAILY_LIMIT' | 'PENDING' | 'ERROR'
+/** `NOT_QUALIFYING` (tarjeta de sellos fase 1): la venta no trae nada de lo que el negocio dijo que da sello. Las apps lo leen por texto. */
+export type SaleStampReason = 'NOT_PAID' | 'WINDOW_EXPIRED' | 'OTHER_CUSTOMER' | 'DAILY_LIMIT' | 'PENDING' | 'ERROR' | 'NOT_QUALIFYING'
 
 /** Contrato con las apps (Android/iOS): campo OPCIONAL `loyalty`. */
 export interface SaleStampOutcome {
@@ -204,6 +205,10 @@ type LectorDeVenta = Pick<Prisma.TransactionClient, 'order' | 'payment' | 'excha
 export interface Programa {
   stampsEnabled: boolean
   maxStampsPerDay: number
+  /** Qué da sello (fase 1); las dos listas vacías = toda venta. */
+  stampEarnProductIds: string[]
+  stampEarnCategoryIds: string[]
+  stampEarnCategoryProductIds: string[]
 }
 
 /**
@@ -506,10 +511,25 @@ export async function otorgarLealtadRespetandoReembolsos(
 /** Los candados que ya exigen `earnPoints` + `grantStamp`: plan y sellos prendidos (D42: el interruptor de PUNTOS no apaga los sellos). */
 export async function leerPrograma(venueId: string): Promise<Programa> {
   const [config, conPlan] = await Promise.all([
-    prisma.loyaltyConfig.findUnique({ where: { venueId }, select: { stampsEnabled: true, maxStampsPerDay: true } }),
+    prisma.loyaltyConfig.findUnique({
+      where: { venueId },
+      select: {
+        stampsEnabled: true,
+        maxStampsPerDay: true,
+        stampEarnProductIds: true,
+        stampEarnCategoryIds: true,
+        stampEarnCategoryProductIds: true,
+      },
+    }),
     venueHasFeatureAccess(venueId, 'LOYALTY_PROGRAM'),
   ])
-  return { stampsEnabled: Boolean(conPlan && config?.stampsEnabled), maxStampsPerDay: config?.maxStampsPerDay ?? 0 }
+  return {
+    stampsEnabled: Boolean(conPlan && config?.stampsEnabled),
+    maxStampsPerDay: config?.maxStampsPerDay ?? 0,
+    stampEarnProductIds: config?.stampEarnProductIds ?? [],
+    stampEarnCategoryIds: config?.stampEarnCategoryIds ?? [],
+    stampEarnCategoryProductIds: config?.stampEarnCategoryProductIds ?? [],
+  }
 }
 
 /** La hora de la VENTA, la misma que usa `grantStamp` para contar el día. */
@@ -541,6 +561,7 @@ async function motivo(
   decision: SaleStampDecision,
   venueId: string,
   customerId: string,
+  orderId: string,
   programa: Programa,
   soldAt: Date,
 ): Promise<SaleStampReason | null> {
@@ -559,6 +580,8 @@ async function motivo(
     case 'NO_ANCHOR':
       return 'ERROR'
     case 'ELIGIBLE':
+      // La misma precedencia que el otorgamiento y la vista previa: sellos apagados (sin motivo) → no califica → tope del día.
+      if (programa.stampsEnabled && !(await ventaCalificaParaSello(prisma, venueId, orderId, programa))) return 'NOT_QUALIFYING'
       return (await topeDelDiaAlcanzado(venueId, customerId, programa, soldAt)) ? 'DAILY_LIMIT' : 'ERROR'
   }
 }
@@ -656,7 +679,7 @@ async function describir(venueId: string, customerId: string, venta: Venta, prog
     customerId,
     programa,
     stamped,
-    await motivo(decision, venueId, customerId, programa, horaDeLaVenta(venta, nowMs)),
+    await motivo(decision, venueId, customerId, venta.id, programa, horaDeLaVenta(venta, nowMs)),
     venta.id,
   )
 }
@@ -791,7 +814,7 @@ export async function awardLoyaltyForLateCustomer(args: {
       customerId,
       programa,
       stamped,
-      await motivo(decision, venueId, customerId, programa, horaDeLaVenta(venta, nowMs)),
+      await motivo(decision, venueId, customerId, orderId, programa, horaDeLaVenta(venta, nowMs)),
       orderId,
     )
 
@@ -922,6 +945,11 @@ export interface SaleStampPreview {
   /** Con `NOT_APPLICABLE`: la venta nueva de un cambio (si no, la cuenta de tarjetas de regalo). Lo explica el MCP. */
   esVentaNuevaDeCambio: boolean
   stampsEnabled: boolean
+  /**
+   * Tarjeta de sellos, fase 1: con `ELIGIBLE` y los sellos prendidos, si la venta trae algo de lo que da sello (con `false` no suma,
+   * gane a `dailyLimitReached`). Sin valor en los demás casos. Opcional: quien no lo lee sigue igual.
+   */
+  qualifies?: boolean
   dailyLimitReached: boolean
   minutosDesdeElCobro: number | null
 }
@@ -938,6 +966,9 @@ export async function previewSaleStamp(args: { venueId: string; orderId: string;
     decision,
     esVentaNuevaDeCambio: foto.esVentaNuevaDeCambio,
     stampsEnabled: programa.stampsEnabled,
+    ...(decision === 'ELIGIBLE' && programa.stampsEnabled
+      ? { qualifies: await ventaCalificaParaSello(prisma, args.venueId, args.orderId, programa) }
+      : {}),
     dailyLimitReached:
       decision === 'ELIGIBLE' ? await topeDelDiaAlcanzado(args.venueId, args.customerId, programa, horaDeLaVenta(venta, nowMs)) : false,
     minutosDesdeElCobro: minutosDesde(foto.settledAt, nowMs),

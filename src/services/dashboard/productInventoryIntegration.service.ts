@@ -381,6 +381,7 @@ async function deductSimpleStock(
       SET "currentStock" = "currentStock" - ${new Decimal(quantity)},
           "updatedAt" = NOW()
       WHERE "productId" = ${productId}
+        AND EXISTS (SELECT 1 FROM "Product" p WHERE p.id = ${productId} AND p."inventoryMethod" IS DISTINCT FROM 'RECIPE')
       RETURNING id, "currentStock", ("currentStock" + ${new Decimal(quantity)}) AS "previousStock"
     `
 
@@ -388,6 +389,8 @@ async function deductSimpleStock(
         // Sin condición de stock, cero filas sólo significa una cosa: el
         // producto no tiene fila de Inventory. Eso sigue siendo error de
         // configuración, no de existencias.
+        // hz:7dc9092c:D13: o pasó a receta después de que la venta eligió «por pieza». Su fila se conserva (es su historial) y
+        // no se descuenta: falla igual que cuando se borraba, y el reintento ya descuenta los insumos.
         throw new AppError(
           `No inventory record for product "${product.name}". Create inventory via Product Wizard or manual stock adjustment.`,
           404,
@@ -412,6 +415,7 @@ async function deductSimpleStock(
           createdBy: staffId,
           // Liga al posting durable (fase 2) — null en los callers legacy.
           postingLineId: postingLineId ?? null,
+          unitCost: product.cost, // costo vigente al vender, congelado: lo suma el costo de ventas (hz:7dc9092c:D1)
         },
       })
 

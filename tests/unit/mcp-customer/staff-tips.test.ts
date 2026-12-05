@@ -84,6 +84,7 @@ const mockFetchPayments = jest.fn()
 const mockVenueFindUnique = jest.fn()
 const mockPlanGate = jest.fn()
 const mockRequirePermission = jest.fn()
+const mockChartData = jest.fn()
 
 // Avoid ts-jest compiling the huge access.service graph (imported transitively).
 jest.mock('@/services/access/access.service', () => ({
@@ -109,6 +110,12 @@ jest.mock('@/utils/prismaClient', () => ({
   default: {
     venue: { findUnique: (...a: unknown[]) => mockVenueFindUnique(...(a as [])) },
   },
+}))
+// tips_over_time lee por `getVenueChartData` (real): sólo el servicio de las gráficas es de mentira.
+jest.mock('@/services/dashboard/generalStats.dashboard.service', () => ({
+  SIN_CATEGORIA_DEL_MIX: 'Sin categoría',
+  getChartData: (...a: unknown[]) => mockChartData(...(a as [])),
+  getCategoryMixConDato: jest.fn(),
 }))
 
 type ZodLike = { safeParse: (v: unknown) => { success: boolean } }
@@ -180,18 +187,18 @@ describe('staff_tips tool', () => {
     expect(mockFetchPayments).not.toHaveBeenCalled()
   })
 
-  it('queries venue-local day boundaries (host-tz independent) and returns processor-attributed tips', async () => {
+  it('queries venue-local BUSINESS-day boundaries (host-tz independent) and returns processor-attributed tips', async () => {
     mockFetchPayments.mockResolvedValue([
       { processedById: 'fatima', processedByName: 'Fatima Flores', tips: 50, payments: 1 },
       { processedById: null, processedByName: null, tips: 20, payments: 1 }, // QR
     ])
     const out = parse(await call({ venueId: 'v1', fromDate: '2026-06-01', toDate: '2026-06-02' }))
 
-    // Mexico City (UTC-6, no DST): jun-1 00:00 local → 06:00Z; jun-2 23:59:59.999 local → jun-3 05:59:59.999Z
-    expect(out.window).toEqual({ from: '2026-06-01T06:00:00.000Z', to: '2026-06-03T05:59:59.999Z', timezone: 'America/Mexico_City' })
+    // Mexico City (UTC-6, no DST), día de negocio (hz:117e7d39:D6): jun-1 04:00 local → 10:00Z; jun-2 termina jun-3 03:59:59.999 → 09:59:59.999Z
+    expect(out.window).toEqual({ from: '2026-06-01T10:00:00.000Z', to: '2026-06-03T09:59:59.999Z', timezone: 'America/Mexico_City' })
     const [, filters] = mockFetchPayments.mock.calls[0]
-    expect(filters.fromDate.toISOString()).toBe('2026-06-01T06:00:00.000Z')
-    expect(filters.toDate.toISOString()).toBe('2026-06-03T05:59:59.999Z')
+    expect(filters.fromDate.toISOString()).toBe('2026-06-01T10:00:00.000Z')
+    expect(filters.toDate.toISOString()).toBe('2026-06-03T09:59:59.999Z')
 
     expect(out.staff).toEqual([{ staffId: 'fatima', name: 'Fatima Flores', tips: 50, payments: 1 }])
     expect(out.unattributed).toEqual({ tips: 20, payments: 1 })
@@ -208,6 +215,28 @@ describe('staff_tips tool', () => {
 
     expect(out.staff).toEqual([{ staffId: 'ana', name: 'Ana Sofia Gonzalez', tips: 10, payments: 1 }])
     expect(out.total).toBe(60)
+  })
+})
+
+describe('tips_over_time y staff_tips — el mismo día de negocio (hz:117e7d39:D6)', () => {
+  it('🔴 «el 5»: las dos leen de las 4:00 a. m. del 5 a las 3:59:59.999 del 6, la propina de la 1:30 a. m. del 6 es del 5 y suman igual', async () => {
+    mockChartData.mockResolvedValue({
+      payments: [
+        { createdAt: '2026-12-05T20:00:00.000Z', tips: [{ amount: 30 }] }, // 14:00 del 5
+        { createdAt: '2026-12-06T07:30:00.000Z', tips: [{ amount: 40 }] }, // 1:30 a. m. del 6: día de negocio del 5
+      ],
+    })
+    mockFetchPayments.mockResolvedValue([{ processedById: 'ana', processedByName: 'Ana', tips: 70, payments: 2 }])
+    const porDia = parse(await handlers.get('tips_over_time')!({ venueId: 'v1', fromDate: '2026-12-05', toDate: '2026-12-05' }, {}))
+    const porEmpleado = parse(await call({ venueId: 'v1', fromDate: '2026-12-05', toDate: '2026-12-05' }))
+
+    const [venueId, tipo, ventana, opciones] = mockChartData.mock.calls[0]
+    expect([venueId, tipo]).toEqual(['v1', 'tips-over-time'])
+    expect(ventana).toEqual({ fromDate: '2026-12-05T10:00:00.000Z', toDate: '2026-12-06T09:59:59.999Z' })
+    expect(opciones).toEqual({ diaDeNegocio: true })
+    expect(porEmpleado.window).toEqual({ from: ventana.fromDate, to: ventana.toDate, timezone: 'America/Mexico_City' })
+    expect(porDia.byDay).toEqual([{ date: '2026-12-05', tips: 70, count: 2 }])
+    expect(porDia.total).toBe(porEmpleado.total)
   })
 })
 

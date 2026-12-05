@@ -1,5 +1,6 @@
 import prisma from '@/utils/prismaClient'
 import { updatePurchaseOrderItemStatus } from '@/services/dashboard/purchaseOrder.service'
+import { quarantineBatch, releaseBatchFromQuarantine } from '@/services/dashboard/fifoBatch.service'
 import { BatchStatus, PurchaseOrderItemStatus, PurchaseOrderStatus, RawMaterialMovementType } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
 
@@ -230,5 +231,44 @@ describe('Purchase order item status inventory flow', () => {
 
     const stockAfterRejectedReverse = await prisma.rawMaterial.findUniqueOrThrow({ where: { id: rawMaterial.id } })
     expect(stockAfterRejectedReverse.currentStock.toString()).toBe('2')
+  })
+
+  // Familia 2a, bloque 0 (hz:nube0000:nab22d0c): con el lote retenido, volver a guardar «Recibido 5» creaba otro lote de 5 y, al
+  // liberar el primero, el insumo quedaba con 10 por 5 que llegaron.
+  it('🔴 recibir 5 → retener el lote → guardar «Recibido 5» otra vez → liberar = 5 en el insumo, no 10', async () => {
+    const { venue, staff, rawMaterial, purchaseOrder, item } = await seedPurchaseOrder()
+    const recibir = (quantityReceived: number) =>
+      updatePurchaseOrderItemStatus(
+        venue.id,
+        purchaseOrder.id,
+        item.id,
+        { receiveStatus: PurchaseOrderItemStatus.RECEIVED, quantityReceived },
+        staff.id,
+      )
+    const saldo = async () => (await prisma.rawMaterial.findUniqueOrThrow({ where: { id: rawMaterial.id } })).currentStock.toString()
+
+    await recibir(5)
+    const lote = await prisma.stockBatch.findFirstOrThrow({ where: { venueId: venue.id, rawMaterialId: rawMaterial.id } })
+    await quarantineBatch(venue.id, lote.id, 'Revisión de calidad', staff.id)
+    expect(await saldo()).toBe('0')
+
+    await recibir(5)
+    expect(await prisma.stockBatch.count({ where: { venueId: venue.id, rawMaterialId: rawMaterial.id } })).toBe(1)
+    expect(await saldo()).toBe('0')
+
+    // Bajar lo recibido con el lote retenido no se deja: al liberarlo regresaría lo que se dijo que no llegó.
+    await expect(recibir(3)).rejects.toMatchObject({ statusCode: 409 })
+
+    await releaseBatchFromQuarantine(venue.id, lote.id, 'Pasó la revisión', staff.id)
+    expect(await saldo()).toBe('5')
+
+    // Ampliar a 7 mete sólo las 2 que faltan.
+    await recibir(7)
+    expect(await saldo()).toBe('7')
+    const compras = await prisma.rawMaterialMovement.findMany({
+      where: { venueId: venue.id, rawMaterialId: rawMaterial.id, type: RawMaterialMovementType.PURCHASE },
+      orderBy: { createdAt: 'asc' },
+    })
+    expect(compras.map(m => m.quantity.toString())).toEqual(['5', '2'])
   })
 })

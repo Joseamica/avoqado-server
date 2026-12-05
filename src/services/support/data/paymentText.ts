@@ -2,6 +2,7 @@ import type { CardBrand, PaymentMethod, Prisma } from '@prisma/client'
 import type { PaymentByAmountRow } from '@/services/dashboard/paymentByAmount.dashboard.service'
 import type { DataRequest, DataScope, ParamsResult } from './catalog'
 import type { template } from './check'
+import { venueDayKey } from '@/utils/venueDateKeys'
 import { matchAmount, timeWindows, type TimeWindow } from './params'
 
 /**
@@ -18,6 +19,12 @@ export interface PaymentParams {
   windows: TimeWindow[]
   /** La persona dijo una hora: la respuesta dice sus ventanas («hoy entre 13:30 y 14:30»), no sólo el día. */
   timed: boolean
+  /**
+   * Las ventanas empiezan en días de calendario distintos (S2, hz:117e7d39:D6: «ayer a las 2» busca la madrugada de ayer y la de hoy, que
+   * cierra el día de negocio de ayer; «hoy a las 2» a las 02:45 busca las 2 de hoy y las 14 de ayer): cada ventana y cada cobro dicen su
+   * fecha. En un solo día, sin fecha.
+   */
+  dated: boolean
 }
 
 /**
@@ -31,7 +38,8 @@ export function paymentParams(request: DataRequest, message: string, scope: Data
   if (!amount) return { ok: false, refusal: 'PARAM_AMOUNT' }
   const windows = timeWindows(request.time, message, day, scope)
   if (!windows) return { ok: false, refusal: 'PARAM_TIME' }
-  return { ok: true, value: { amount, day, windows, timed: Boolean(request.time?.trim()) } }
+  const dated = new Set(windows.map(w => venueDayKey(w.from, scope.timezone))).size > 1
+  return { ok: true, value: { amount, day, windows, timed: Boolean(request.time?.trim()), dated } }
 }
 
 type Template = ReturnType<typeof template>
@@ -41,11 +49,19 @@ const DAY = { today: 'hoy', yesterday: 'ayer' } as const
 /** «hoy» o «ayer»: el día de la pregunta, como lo dice la respuesta (C7 lo pone delante de la hora de UN cobro). */
 export const paymentDayText = (day: PaymentParams['day']): string => DAY[day]
 
-/** «hoy», o con la hora «hoy entre 13:30 y 14:30», y con dos ventanas «ayer entre 01:30 y 02:30 o entre 13:30 y 14:30». */
+/**
+ * «hoy», o con la hora «hoy entre 13:30 y 14:30», y con dos ventanas «hoy entre 01:30 y 02:30 o entre 13:30 y 14:30». Si caen en dos días,
+ * cada una con su fecha: «ayer el mié 11-nov entre 01:30 y 02:30 o … o el jue 12-nov entre 01:30 y 02:30».
+ */
 export function paymentWindowsText(t: Template, params: PaymentParams): string {
   if (!params.timed) return paymentDayText(params.day)
-  return `${paymentDayText(params.day)} ${params.windows.map(w => `entre ${t.time(w.from)} y ${t.time(w.to)}`).join(' o ')}`
+  const window = (w: TimeWindow) => `${params.dated ? `el ${t.shortDay(w.from)} ` : ''}entre ${t.time(w.from)} y ${t.time(w.to)}`
+  return `${paymentDayText(params.day)} ${params.windows.map(window).join(' o ')}`
 }
+
+/** La hora de UN cobro: «01:52», o «01:52 del jue 12-nov» si las ventanas caen en dos días (`dated`). */
+export const paymentHourText = (t: Template, params: PaymentParams, at: Date): string =>
+  params.dated ? `${t.time(at)} del ${t.shortDay(at)}` : t.time(at)
 
 /** Las marcas que se nombran; otra marca dice «Tarjeta». El texto es del código: lo que trae la base sólo elige la llave. */
 const BRANDS: Partial<Record<CardBrand, string>> = { VISA: 'Visa', MASTERCARD: 'Mastercard', AMERICAN_EXPRESS: 'American Express' }
