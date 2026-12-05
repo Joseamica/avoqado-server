@@ -83,6 +83,7 @@ const baseParams = (intents: any[]) => ({
 })
 
 import { runWithContext, getContext } from '@/observability/executionContext'
+import logger from '@/config/logger'
 
 const BARRA = 'ckq8z1x9a0000abcd1234efgh'
 
@@ -122,5 +123,9 @@ describe('sync.intents.cajaPorIntento (vc-r1 #8)', () => {
       // Lo que no tiene forma se ignora: el efectivo ya se cobró y va a la principal, como la cola vieja.
       { pedida: undefined, deLaCola: true },
     ])
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('cajaDelCobro mal formado'), {
+      intentId: 'i-3',
+      cajaDelCobro: 'barra 1',
+    })
   })
 })

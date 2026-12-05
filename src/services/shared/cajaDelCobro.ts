@@ -14,6 +14,7 @@
 import type { NextFunction, Request, Response } from 'express'
 import type { Prisma, TerminalType } from '@prisma/client'
 import { z } from 'zod'
+import logger from '../../config/logger'
 import { BadRequestError } from '../../errors/AppError'
 import { enrichContext, getContext } from '../../observability/executionContext'
 import { type Caja, cajaKey, elAparatoDeLaPeticion } from './cajaDelAparato'
@@ -145,8 +146,14 @@ export const cajaDelCobroSchema = z.union([z.literal('PRINCIPAL'), z.literal('NI
 })
 
 /** `cajaDelCobro` de un payload de la cola: lo que no tiene forma se ignora (el cobro ya ocurrió; va a la principal como cola vieja). */
-export function cajaDelCobroDelPayload(valor: unknown): string | null {
-  return valor != null && cajaDelCobroSchema.safeParse(valor).success ? (valor as string) : null
+export function cajaDelCobroDelPayload(valor: unknown, intentId: string): string | null {
+  if (valor == null) return null
+  if (cajaDelCobroSchema.safeParse(valor).success) return valor as string
+  logger.warn('[VARIAS CAJAS] cajaDelCobro mal formado en un intento de la cola: se ignora (va a la principal)', {
+    intentId,
+    cajaDelCobro: String(valor).slice(0, 64),
+  })
+  return null
 }
 
 /** Middleware de `/pay`, `/fast`, «Cambio» y tarjetas de regalo: valida `cajaDelCobro` (400 en español) y lo deja en el contexto. */

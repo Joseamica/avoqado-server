@@ -555,7 +555,7 @@ export async function processIntents(params: {
 
   for (const intent of intents) {
     // Varias cajas (vc-r1 #8): la caja del cobro sale del payload de ESTE intento, nunca del lote; todo lo de la cola es «de la cola».
-    marcarCobroDeLaPeticion({ cajaDelCobro: cajaDelCobroDelPayload(intent.payload?.cajaDelCobro), deLaCola: true })
+    marcarCobroDeLaPeticion({ cajaDelCobro: cajaDelCobroDelPayload(intent.payload?.cajaDelCobro, intent.id), deLaCola: true })
     const lane = intent.type === 'KDS_ITEM_PROGRESS' ? 'preparation' : 'financial'
     if (blockedLanes.has(lane)) continue
     if (intent.id.startsWith('http:v1:') || String(intent.type) === 'HTTP_OP_V1') {

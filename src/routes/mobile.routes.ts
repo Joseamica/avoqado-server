@@ -1094,9 +1094,12 @@ router.use('/venues/:venueId/online-orders', onlineOrdersMobileRoutes)
 router.post(
   '/venues/:venueId/orders/:orderId/pay',
   authenticateTokenMiddleware,
-  cajaDelCobroDelCuerpo,
   avisarSiLaVentaDeLaColaFalla,
   checkPermission('payments:create'),
+  // Varias cajas: DESPUÉS del aviso (un 400 por `cajaDelCobro` de una venta de la cola también avisa al gerente) y del permiso (el
+  // aviso exige el permiso justo detrás), y ANTES de validar
+  // el cuerpo: esta ruta no tiene `validateRequest`, pero si se le pone uno reemplazaría el cuerpo y borraría `cajaDelCobro`.
+  cajaDelCobroDelCuerpo,
   checkTableOwnership('order', PAYMENT_OWNERSHIP_OVERRIDES, { dineroCapturado: true }),
   orderMobileController.payCash,
 )

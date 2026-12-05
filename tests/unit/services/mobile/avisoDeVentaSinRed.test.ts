@@ -30,7 +30,9 @@ jest.mock('@/middlewares/checkPermission.middleware', () => ({
       { permiso },
     ),
 }))
-jest.mock('@/middlewares/validation', () => ({ validateRequest: () => (_req: any, _res: any, next: any) => next() }))
+jest.mock('@/middlewares/validation', () => ({
+  validateRequest: () => Object.assign((_req: any, _res: any, next: any) => next(), { esValidacion: true }),
+}))
 jest.mock('@/services/venueSalesGuard', () => ({ __esModule: true, assertVenueSalesEnabled: jest.fn() }))
 jest.mock('@/services/dashboard/notification.service', () => ({ sendNotification: jest.fn() }))
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn().mockResolvedValue(undefined) }))
@@ -42,6 +44,7 @@ import tpvRouter from '@/routes/tpv.routes'
 import { sendNotification } from '@/services/dashboard/notification.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { avisarSiLaVentaDeLaColaFalla, avisarVentaSinRed } from '@/services/mobile/avisoDeVentaSinRed'
+import { cajaDelCobroDelCuerpo } from '@/services/shared/cajaDelCobro'
 import { prismaMock } from '../../../__helpers__/setup'
 
 process.env.TOUCH_HEARTBEAT_ENABLED = 'false'
@@ -283,6 +286,19 @@ describe('cableado — el aviso va ANTES del permiso en las cuatro puertas de la
 
     expect(i).toBeGreaterThan(0)
     expect(handlers[i + 1].permiso).toBe(permiso)
+  })
+
+  // Varias cajas: `cajaDelCobro` se valida DESPUÉS del aviso (su 400 también avisa) y ANTES de `validateRequest` (que lo borraría).
+  it.each([
+    ['/venues/:venueId/orders/:orderId/pay', mobileRouter],
+    ['/venues/:venueId/fast', tpvRouter],
+    ['/venues/:venueId/orders/:orderId', tpvRouter],
+  ])('cajaDelCobro en %s: tras el aviso y antes de validar el cuerpo', (ruta, router) => {
+    const handlers = pila(router, 'post', ruta)
+    const caja = handlers.indexOf(cajaDelCobroDelCuerpo)
+    const validar = handlers.findIndex((h: any) => h.esValidacion)
+    expect(caja).toBeGreaterThan(handlers.indexOf(avisarSiLaVentaDeLaColaFalla))
+    if (ruta !== '/venues/:venueId/orders/:orderId/pay') expect(caja).toBeLessThan(validar) // `/pay` no valida el cuerpo con zod
   })
 })
 

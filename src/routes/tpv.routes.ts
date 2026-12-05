@@ -3112,10 +3112,13 @@ router.get('/auth/permissions', authenticateTokenMiddleware, async (req: Request
 router.post(
   '/venues/:venueId/orders/:orderId',
   authenticateTokenMiddleware,
-  cajaDelCobroDelCuerpo,
   // S7: la venta de la cola de la terminal que se rechaza (también el 403 del permiso) avisa al gerente.
   avisarSiLaVentaDeLaColaFalla,
   checkPermission('payments:create'),
+  // Varias cajas: DESPUÉS del aviso (un 400 por `cajaDelCobro` de una venta de la cola también avisa al gerente) y del permiso (el
+  // aviso exige el permiso justo detrás), y ANTES de validar
+  // el cuerpo (`validateRequest` lo reemplaza con lo que declara su esquema y borraría `cajaDelCobro`).
+  cajaDelCobroDelCuerpo,
   validateRequest(recordPaymentParamsSchema),
   validateRequest(recordPaymentBodySchema),
   paymentController.recordPayment,
@@ -3240,10 +3243,13 @@ router.post(
 router.post(
   '/venues/:venueId/fast',
   authenticateTokenMiddleware,
-  cajaDelCobroDelCuerpo,
   // S7: la venta de la cola de la terminal que se rechaza (también el 403 del permiso) avisa al gerente.
   avisarSiLaVentaDeLaColaFalla,
   checkPermission('payments:create'),
+  // Varias cajas: DESPUÉS del aviso (un 400 por `cajaDelCobro` de una venta de la cola también avisa al gerente) y del permiso (el
+  // aviso exige el permiso justo detrás), y ANTES de validar
+  // el cuerpo (`validateRequest` lo reemplaza con lo que declara su esquema y borraría `cajaDelCobro`).
+  cajaDelCobroDelCuerpo,
   validateRequest(recordFastPaymentParamsSchema),
   validateRequest(recordPaymentBodySchema),
   paymentController.recordFastPayment,
