@@ -106,7 +106,7 @@
       "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/MerchantSelectionContent.kt:422",
       "quienLaVe": "Todos en el cobro, en «Metodo de Pago» (AngelPayPaymentScreen.kt:453, AngelPayPaymentScreen.kt:631)",
       "equipos": ["NEXGO"],
-      "paginas": ["tpv/cobro/cobrar-con-tarjeta-nexgo", "tpv/cobro/tarjeta-no-pasa-nexgo"]
+      "paginas": ["tpv/cobro/cobrar-con-tarjeta-nexgo", "tpv/cobro/tarjeta-no-pasa-nexgo", "tpv/cobro/sin-permiso-de-cobrar"]
     },
     {
       "id": "accion:nav:AngelPayPayment/reintentar",
@@ -448,7 +448,7 @@
       "origen": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt:850",
       "quienLaVe": "tpvSettings.showQuickPayment (WelcomeScreen.kt:840); se apaga sin caja abierta (si el negocio usa turnos de caja) o sin entrada registrada (si el negocio la exige) (WelcomeScreen.kt:671-679); no aparece en el modo simplificado de inventario serializado (WelcomeScreen.kt:685, WelcomeScreen.kt:831). Abre «Cantidad personalizada» (AmountInputBottomSheet.kt:153) y lleva al cobro",
       "equipos": ["PAX", "NEXGO"],
-      "paginas": ["tpv/cobro/cobrar-con-tarjeta-pax", "tpv/cobro/cobrar-con-tarjeta-nexgo", "tpv/cobro/cobrar-en-efectivo"]
+      "paginas": ["tpv/cobro/cobrar-con-tarjeta-pax", "tpv/cobro/cobrar-con-tarjeta-nexgo", "tpv/cobro/cobrar-en-efectivo", "tpv/cobro/sin-permiso-de-cobrar"]
     },
     {
       "id": "accion:nav:Home/declarar-no-se-cobro",
@@ -974,7 +974,7 @@
       "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/MerchantSelectionContent.kt:422",
       "quienLaVe": "Todos en el cobro; luego «Acerca o inserta la tarjeta» (PaymentScreen.kt:1356)",
       "equipos": ["PAX"],
-      "paginas": ["tpv/cobro/cobrar-con-tarjeta-pax", "tpv/cobro/tarjeta-no-pasa-pax"]
+      "paginas": ["tpv/cobro/cobrar-con-tarjeta-pax", "tpv/cobro/tarjeta-no-pasa-pax", "tpv/cobro/sin-permiso-de-cobrar"]
     },
     {
       "id": "accion:nav:Payment/cobrar-en-efectivo",

@@ -181,6 +181,10 @@ type LockedStockCount = {
   status: StockCountStatus
   revision: number
   applyingAt: Date | null
+  lastWriteId: string | null
+  lastWriteBase: number | null
+  lastWriteRevision: number | null
+  lastWriteSeq: number | null
 }
 
 const STOCK_COUNT_REVISION_CONFLICT_MESSAGE = 'El conteo cambió desde que lo viste. Revisa el estado actual antes de continuar.'
@@ -194,7 +198,7 @@ function validateExpectedRevision(expectedRevision: number | undefined): void {
 
 async function lockStockCount(tx: Prisma.TransactionClient, countId: string, venueId: string): Promise<LockedStockCount | null> {
   const rows = await tx.$queryRaw<LockedStockCount[]>`
-    SELECT id, status, revision, "applyingAt"
+    SELECT id, status, revision, "applyingAt", "lastWriteId", "lastWriteBase", "lastWriteRevision", "lastWriteSeq"
     FROM "StockCount"
     WHERE id = ${countId} AND "venueId" = ${venueId}
     FOR UPDATE
@@ -210,6 +214,46 @@ function throwRevisionConflict(locked: LockedStockCount, countId: string, venueI
     currentRevision: locked.revision,
     status: locked.status,
   })
+}
+
+// hz:fadcb147:D35 — el número de envío del aparato: un cuid v1 (como todo id que nace fuera de Prisma) que el aparato usa en
+// TODOS sus envíos desde una misma revisión base, y un orden que sube en cada intento.
+const WRITE_ID = /^c[a-z0-9]{24}$/
+
+type EnvioDelAparato = { writeId: string; writeSeq: number }
+
+function validarEnvio(writeId: unknown, writeSeq: unknown, expectedRevision: number | undefined): EnvioDelAparato | undefined {
+  if (writeId === undefined || writeId === null) return undefined
+  if (typeof writeId !== 'string' || !WRITE_ID.test(writeId)) {
+    throw new BadRequestError('El número del envío no es válido')
+  }
+  if (typeof writeSeq !== 'number' || !Number.isInteger(writeSeq) || writeSeq < 1) {
+    throw new BadRequestError('El número del envío requiere su orden (un entero mayor o igual a uno)')
+  }
+  // Sin la revisión no hay base desde la cual seguir escribiendo (Codex D35 plan r1 #7).
+  if (expectedRevision === undefined) throw new BadRequestError('El número del envío requiere la revisión esperada')
+  return { writeId, writeSeq }
+}
+
+/**
+ * hz:fadcb147:D35 — desde qué revisión se juzga el envío. Si lo último escrito en el conteo fue ESTE envío (mismo número, misma
+ * base) y nadie subió la revisión después, el aparato perdió la respuesta y sigue escribiendo encima de lo que él mismo dejó: la
+ * base efectiva es la revisión actual. Cualquier otro escritor (PUT sin número, confirm, cancel, panel, MCP) sube la revisión y
+ * deja de coincidir con `lastWriteRevision`. Un intento viejo que llega tarde (orden menor) no pasa. Si no, la base es la que
+ * mandó el aparato, como siempre.
+ */
+function sigueLaCadena(locked: LockedStockCount, expectedRevision: number | undefined, envio: EnvioDelAparato | undefined) {
+  return (
+    !!envio &&
+    locked.lastWriteId === envio.writeId &&
+    locked.lastWriteBase === expectedRevision &&
+    locked.lastWriteRevision === locked.revision &&
+    envio.writeSeq >= (locked.lastWriteSeq ?? 0)
+  )
+}
+
+function baseEfectiva(locked: LockedStockCount, expectedRevision: number | undefined, envio: EnvioDelAparato | undefined) {
+  return sigueLaCadena(locked, expectedRevision, envio) ? locked.revision : expectedRevision
 }
 
 function assertExpectedRevision(locked: LockedStockCount, countId: string, venueId: string, expectedRevision?: number): void {
@@ -470,8 +514,12 @@ export async function updateStockCount(
   items: { id: string; counted: number; contadoHaceMs?: unknown }[],
   note?: string,
   expectedRevision?: number,
+  // hz:fadcb147:D35 — opcionales: las apps viejas, el panel y el MCP no los mandan y siguen igual.
+  writeId?: unknown,
+  writeSeq?: unknown,
 ) {
   validateExpectedRevision(expectedRevision)
+  const envio = validarEnvio(writeId, writeSeq, expectedRevision)
   // D10: «ahora» se toma al llegar, antes de esperar el candado: la edad que manda el aparato se mide hasta aquí.
   const llegada = new Date()
   // Un conteo físico no puede ser negativo: nadie cuenta "menos siete
@@ -488,11 +536,16 @@ export async function updateStockCount(
   return prisma.$transaction(async tx => {
     const locked = await lockStockCount(tx, countId, venueId)
     if (!locked) throw new NotFoundError('Conteo no encontrado o ya completado')
-    assertExpectedRevision(locked, countId, venueId, expectedRevision)
+    assertExpectedRevision(locked, countId, venueId, baseEfectiva(locked, expectedRevision, envio))
     if (locked.status === 'APPLYING' && expectedRevision !== undefined) {
       throwStockCountApplying(locked, countId, venueId)
     }
     if (locked.status !== 'IN_PROGRESS') throw new NotFoundError('Conteo no encontrado o ya completado')
+    // hz:fadcb147:D35 — el mismo número y el mismo orden que lo último escrito es la MISMA petición repetida (OkHttp la reenvía
+    // sola tras un corte; el aparato nunca reusa un orden): ya está aplicada, se contesta igual sin volver a escribir.
+    if (sigueLaCadena(locked, expectedRevision, envio) && envio!.writeSeq === locked.lastWriteSeq) {
+      return { success: true, revision: locked.revision }
+    }
 
     // Tenant isolation: only fetch the requested ids, under the locked parent,
     // instead of hydrating every line in a potentially large FULL count.
@@ -552,7 +605,15 @@ export async function updateStockCount(
 
     const updated = await tx.stockCount.update({
       where: { id: countId },
-      data: { ...(note !== undefined ? { note } : {}), revision: { increment: 1 } },
+      data: {
+        ...(note !== undefined ? { note } : {}),
+        revision: { increment: 1 },
+        // hz:fadcb147:D35 — sin número, nadie puede seguir encima de esta escritura.
+        lastWriteId: envio?.writeId ?? null,
+        lastWriteBase: envio ? expectedRevision! : null,
+        lastWriteRevision: envio ? locked.revision + 1 : null,
+        lastWriteSeq: envio?.writeSeq ?? null,
+      },
       select: { revision: true },
     })
     return { success: true, revision: updated.revision }
@@ -567,12 +628,21 @@ export async function updateStockCount(
  * pisan — quien pierde el reclamo recibe el motivo real. Un conteo cancelado
  * nunca ajustó el inventario; se conserva para consulta.
  */
-export async function cancelStockCount(countId: string, venueId: string, userId: string, expectedRevision?: number) {
+export async function cancelStockCount(
+  countId: string,
+  venueId: string,
+  userId: string,
+  expectedRevision?: number,
+  // hz:fadcb147:D35 — el descarte que llega detrás de un guardado cuya respuesta se perdió trae el número de ese envío.
+  writeId?: unknown,
+  writeSeq?: unknown,
+) {
   validateExpectedRevision(expectedRevision)
+  const envio = validarEnvio(writeId, writeSeq, expectedRevision)
   const result = await prisma.$transaction(async tx => {
     const locked = await lockStockCount(tx, countId, venueId)
     if (!locked) throw new NotFoundError('Conteo no encontrado')
-    assertExpectedRevision(locked, countId, venueId, expectedRevision)
+    assertExpectedRevision(locked, countId, venueId, baseEfectiva(locked, expectedRevision, envio))
     if (locked.status === 'CANCELLED') throw new ConflictError('Este conteo ya estaba cancelado')
     if (locked.status === 'APPLYING') {
       if (expectedRevision !== undefined) throwStockCountApplying(locked, countId, venueId)
@@ -713,7 +783,16 @@ export async function confirmStockCount(
         revision: locked.revision,
         OR: [{ status: 'IN_PROGRESS' }, { status: 'APPLYING', applyingAt: { lt: staleBefore } }],
       },
-      data: { status: 'APPLYING', applyingAt: claimStamp },
+      // hz:fadcb147:D35 — aplicar rompe la cadena del último envío: si falla a la mitad y vuelve a «En progreso» con la misma
+      // revisión, lo que hay ya no es sólo de ese aparato (pudo ajustar existencias), y su descarte o su guardado reciben 409.
+      data: {
+        status: 'APPLYING',
+        applyingAt: claimStamp,
+        lastWriteId: null,
+        lastWriteBase: null,
+        lastWriteRevision: null,
+        lastWriteSeq: null,
+      },
     })
     if (claim.count === 0) throw new NotFoundError('Conteo no encontrado, en proceso o ya completado')
 

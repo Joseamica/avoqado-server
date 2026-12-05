@@ -3543,7 +3543,9 @@ router.post(
 /**
  * POST /api/v1/mobile/venues/:venueId/cash-drawer/close
  * Close current cash drawer session.
- * Body: { actualAmount: number (cents), note?: string, staffName: string }
+ * Body: { actualAmount: number (pesos), note?: string, staffName: string, sessionId?: string, localId?: string }
+ * Con sessionId + localId (contrato v3, sin importes): reintento del mismo cierre → 200 { sessionId, status: 'CLOSED', closedAt,
+ * reintento: true }; caja ya cerrada por otro → 409 CAJA_YA_CERRADA { corte: { sessionId, closedAt, cierreAutomatico } }.
  */
 router.post(
   '/venues/:venueId/cash-drawer/close',

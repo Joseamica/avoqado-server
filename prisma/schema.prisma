@@ -3531,10 +3531,17 @@ model StockCount {
   venueId String
   venue   Venue  @relation(fields: [venueId], references: [id], onDelete: Cascade)
 
-  type     StockCountType // CYCLE or FULL
-  status   StockCountStatus @default(IN_PROGRESS)
-  revision Int              @default(0)
-  note     String?
+  type              StockCountType // CYCLE or FULL
+  status            StockCountStatus @default(IN_PROGRESS)
+  revision          Int              @default(0)
+  note              String?
+  // hz:fadcb147:D35 — el último PUT aceptado con número de envío del aparato (null si fue sin número): su número (cuid), la
+  // revisión desde la que escribía, la revisión que dejó y su orden. Si `revision` sigue en `lastWriteRevision`, nadie escribió
+  // después y ese mismo envío puede seguir escribiendo encima tras perder una respuesta, sin un 409 falso.
+  lastWriteId       String?
+  lastWriteBase     Int?
+  lastWriteRevision Int?
+  lastWriteSeq      Int?
 
   items StockCountItem[]
 
@@ -19664,6 +19671,23 @@ model FiscalLossCarryforward {
 
   @@unique([organizationId, rfc])
   @@index([organizationId, rfc])
+}
+
+// Coeficiente de utilidad de una SOCIEDAD (LISR art. 14; Reglamento art. 10: hasta el diezmilésimo), hz:7dc9092c:D18 (D18b).
+// Captura MANUAL por contribuyente (org, rfc) «desde» un mes: el pago provisional del mes k del ejercicio usa la última fila del
+// mismo ejercicio hasta k. Sin fila de enero no hay estimado (409). 0 = ese mes no hay pago provisional (primer ejercicio, o enero
+// y febrero del segundo). `ptuPaidCents`: PTU pagada en el ejercicio, que se resta en octavos acumulados de mayo a diciembre.
+model IsrProfitCoefficient {
+  id                String   @id @default(cuid())
+  organizationId    String
+  rfc               String
+  period            String // AAAA-MM desde el que aplica
+  profitCoefficient Decimal  @db.Decimal(8, 4)
+  ptuPaidCents      Int      @default(0)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@unique([organizationId, rfc, period])
 }
 
 // Activo fijo — inversión que se deprecia "a plazos" (deducción de inversiones, LISR art. 34-35).

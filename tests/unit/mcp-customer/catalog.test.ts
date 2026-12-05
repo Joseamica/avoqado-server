@@ -211,6 +211,7 @@ const NUNCA_EN_DIRECTORIO = [
   'register_expense',
   'send_cfdi_email',
   'set_fiscal_loss',
+  'set_profit_coefficient',
   'settle_service_pay_difference',
   'adjust_service_pay_class',
   'set_sales_retention',

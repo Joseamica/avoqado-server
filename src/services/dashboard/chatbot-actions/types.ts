@@ -89,6 +89,8 @@ export interface ActionContext {
   permissionsAreEffective?: boolean
   /** True si `permissions` viene de una fila exacta del rol: se evalúa sin volver a sumar dependencias. */
   permissionsAreExact?: boolean
+  /** `UserAccess.apagadosPorMarcaBlanca` (sólo con «Todos los permisos»): una dependencia nunca lo devuelve. */
+  apagadosPorMarcaBlanca?: string[]
   ipAddress?: string
 }
 
@@ -204,6 +206,7 @@ export const FORBIDDEN_LLM_PARAMS = [
   'permissions',
   'permissionsAreEffective',
   'permissionsAreExact',
+  'apagadosPorMarcaBlanca',
   'id',
   'entityId',
   'createdAt',

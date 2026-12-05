@@ -407,6 +407,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   update_customer_contact: 'write',
   set_feature_list_price: 'write',
   set_fiscal_loss: 'write',
+  set_profit_coefficient: 'write',
   set_hybrid_campaign_status: 'write',
   set_launch_campaign_featured: 'write',
   set_launch_campaign_status: 'write',

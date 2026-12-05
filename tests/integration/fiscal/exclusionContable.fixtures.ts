@@ -260,6 +260,7 @@ export async function limpiarNegocios(): Promise<void> {
     await prisma.journalEntry.deleteMany({ where: { OR: [{ organizationId }, { venueId }] } })
     await prisma.accountingPeriodLock.deleteMany({ where: { organizationId } })
     await prisma.fixedAsset.deleteMany({ where: { organizationId } })
+    await prisma.isrProfitCoefficient.deleteMany({ where: { organizationId } })
     await prisma.$executeRaw`DELETE FROM "PayrollLine" WHERE "payrollRunId" IN (SELECT id FROM "PayrollRun" WHERE "organizationId" = ${organizationId})`
     await prisma.payrollRun.deleteMany({ where: { organizationId } })
     await prisma.employee.deleteMany({ where: { organizationId } })

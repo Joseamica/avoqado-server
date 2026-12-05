@@ -479,6 +479,7 @@ export const MODELOS_POR_RFC_DEL_DEMO = [
   'Expense',
   'SalesRetention',
   'FiscalLossCarryforward',
+  'IsrProfitCoefficient',
   'FixedAsset',
   'Employee',
   'PayrollRun',
@@ -494,6 +495,7 @@ async function borrarContabilidadDemoTx(tx: Prisma.TransactionClient, organizati
   await tx.expense.deleteMany({ where: donde })
   await tx.salesRetention.deleteMany({ where: donde })
   await tx.fiscalLossCarryforward.deleteMany({ where: donde })
+  await tx.isrProfitCoefficient.deleteMany({ where: donde }) // D18b: el coeficiente de utilidad del demo
   await tx.fixedAssetDepreciation.deleteMany({ where: { fixedAsset: donde } })
   await tx.fixedAsset.deleteMany({ where: donde })
   await tx.payrollRun.deleteMany({ where: donde })
