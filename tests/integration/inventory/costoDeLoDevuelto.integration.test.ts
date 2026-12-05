@@ -172,20 +172,26 @@ describe('costo de lo que regresa al almacén por un reembolso (hz:fadcb147:D30)
    * panel, el POS y la TPV desde el 28-oct) y después `restockItem` repone sus insumos (a costo de HOY, en un lote nuevo). Con
    * `anotado: false`, un reembolso de antes de esa anotación: sólo `restockItem`.
    */
-  async function regresaPlatillo(orderId: string, porciones: number, { clave = '', anotado = true } = {}) {
+  async function regresaPlatillo(
+    orderId: string,
+    porciones: number,
+    { clave = '', anotado = true, renglones }: { clave?: string; anotado?: boolean; renglones?: Record<string, number> } = {},
+  ) {
     const r = await reembolso(orderId)
     if (anotado) {
+      // `renglones`: un reembolso que devuelve porciones de VARIOS renglones a la vez (clave → porciones).
+      const porRenglon = Object.entries(renglones ?? { [clave]: porciones })
       const regreso = await prisma.$transaction(tx =>
         anotarRegresoEnTx(tx, {
           venueId,
           orderId,
           refundPaymentId: r.id,
           motivo: 'Devolución: regresa al inventario',
-          reponer: [{ orderItemId: renglonDe(orderId, clave), productId: platilloId, cantidad: porciones }],
+          reponer: porRenglon.map(([c, cantidad]) => ({ orderItemId: renglonDe(orderId, c), productId: platilloId, cantidad })),
           noReponer: [],
         }),
       )
-      expect(regreso.recetas).toHaveLength(1)
+      expect(regreso.recetas).toHaveLength(porRenglon.length)
       if (regreso.postingId) await applyCustomerReturnPosting(regreso.postingId)
     }
     await restockItem({ venueId, productId: platilloId, quantity: porciones, refundPaymentId: r.id })
@@ -599,6 +605,24 @@ describe('costo de lo que regresa al almacén por un reembolso (hz:fadcb147:D30)
     await salida(orderId, lineas[1], { insumoKg: 1, costoKg: 20 }, new Date())
     await regresaPlatillo(orderId, 1, { anotado: false })
     expect((await costo()) - base).toBe(2000) // no −$30
+  })
+
+  // Codex D30 r3 (regresión del arreglo r2 #3): el platillo A sacó 2 kg a $80/kg y el B 1 kg a $20/kg del mismo insumo. Regresa una
+  // porción de A ($80); después la otra de A y la de B juntas. Con el promedio de A+B ($60/kg), el segundo restaba $120 y la venta
+  // devuelta completa quedaba en −$20. Lo que ya regresó se descuenta del costo de los renglones a su costo MÁS ALTO: nunca de más.
+  it('🔴 dos reembolsos de insumo cuyos renglones se enciman: la venta devuelta completa queda en $0, no en −$20', async () => {
+    const base = await costo()
+    const orderId = await vendido({
+      renglones: [
+        { clave: '-a', insumoKg: 2, costoKg: 80 },
+        { clave: '-b', insumoKg: 1, costoKg: 20 },
+      ],
+    })
+    expect((await costo()) - base).toBe(18000)
+    await regresaPlatillo(orderId, 1, { clave: '-a' })
+    expect((await costo()) - base).toBe(10000)
+    await regresaPlatillo(orderId, 2, { renglones: { '-a': 1, '-b': 1 } })
+    expect((await costo()) - base).toBe(0)
   })
 
   // Codex D30 r2 #5: cada salida se redondea a centavos; cada regreso también. 0.4 kg × $2.01 = $0.804 → $0.80 de ida y de vuelta.

@@ -150,8 +150,13 @@ export async function computePeriodCogsCents(venueId: string, from: Date, to: Da
     `,
       // Insumos que regresaron por un reembolso, agrupados por reembolso e insumo, al costo promedio con que ese insumo salió en
       // los renglones que devolvió ese reembolso (o en toda la orden; ver `liga`) y topados a lo que salió menos lo que ya regresó.
+      // Y en pesos: lo que ya regresó por reembolsos anteriores se descuenta del costo de estos renglones a su costo unitario MÁS
+      // ALTO. Dos reembolsos con renglones encimados (A, luego A+B) valúan con promedios distintos; sin este tope, el segundo podía
+      // restar más de lo que quedaba (Codex D30 r3: −$20 en una venta devuelta completa).
       prisma.$queryRaw<Suma>`
-      SELECT SUM(LEAST(reg.cantidad, GREATEST(sal.cantidad - COALESCE(antes.cantidad, 0), 0)) * sal.costo / sal.cantidad) AS total
+      SELECT SUM(LEAST(
+               LEAST(reg.cantidad, GREATEST(sal.cantidad - COALESCE(antes.cantidad, 0), 0)) * sal.costo / sal.cantidad,
+               GREATEST(sal.costo - COALESCE(antes.cantidad, 0) * sal."maxUnitario", 0))) AS total
         FROM (
           SELECT p.id AS "pagoId", p."orderId", r."rawMaterialId",
                  SUM(r.quantity) AS cantidad, MIN(r."createdAt") AS desde, MAX(r."createdAt") AS hasta
@@ -214,7 +219,7 @@ export async function computePeriodCogsCents(venueId: string, from: Date, to: Da
         -- Lo que salió, con las salidas que ya existían al regresar lo PRIMERO: todos los regresos de la venta se valúan con la misma
         -- foto, así que entre todos nunca suman más de lo que salió (Codex D30 r2 #1).
         CROSS JOIN LATERAL (
-          SELECT SUM(x.cantidad) AS cantidad, SUM(x.costo) AS costo
+          SELECT SUM(x.cantidad) AS cantidad, SUM(x.costo) AS costo, MAX(x.costo / x.cantidad) AS "maxUnitario"
             FROM (
               SELECT -s.quantity AS cantidad, -COALESCE(s."costImpact", 0) AS costo
                 FROM "InventoryPosting" sp
