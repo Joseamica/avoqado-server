@@ -141,3 +141,12 @@ describe('escribirAvisoDeCobroSinPermiso', () => {
     expect(db.notification.create).not.toHaveBeenCalled()
   })
 })
+
+describe('destinatarios con tope (Codex r3 #2)', () => {
+  it('con más de 50 dueños, administradores y gerentes, el tope deja fuera a gerentes, nunca a un dueño: ordena por puesto', async () => {
+    await escribir()
+    const [consulta] = db.staffVenue.findMany.mock.calls[0]
+    expect(consulta.orderBy).toEqual([{ role: 'asc' }, { staffId: 'asc' }])
+    expect(consulta.take).toBe(50)
+  })
+})
