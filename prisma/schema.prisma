@@ -17135,6 +17135,10 @@ model CashDrawerSession {
   closedAt        DateTime?
   actualAmount    Decimal?          @db.Decimal(12, 2)
   overShort       Decimal?          @db.Decimal(12, 2)
+  /// hz:de3ca3e4:D1: el ESPERADO que firmó el cierre con conteo (POS o TPV), congelado. Un movimiento tardío o «Corregir conteo»
+  /// reescriben `overShort`, nunca esto: es lo que le devuelve al POS el reintento de su cierre (o el 409 de otro cierre) para que
+  /// vea el corte que se firmó y no una suma de los movimientos de ahora. NULL: nadie contó, o la caja se cerró antes de la columna.
+  expectedAtClose Decimal?          @db.Decimal(12, 2)
   closingNote     String?
   status          CashDrawerStatus  @default(OPEN)
   events          CashDrawerEvent[]

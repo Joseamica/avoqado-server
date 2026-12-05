@@ -3545,6 +3545,8 @@ router.post(
  * Close current cash drawer session.
  * Body: { actualAmount: number (pesos), note?: string, staffName: string, sessionId?: string, localId?: string }
  * Con sessionId + localId: reintento del mismo cierre → 200 con el corte guardado; caja ya cerrada por otro → 409 CAJA_YA_CERRADA { corte }.
+ * corte = { sessionId, closedAt, actualAmount, expectedAmount, overShort, corregido, closedByName, cierreAutomatico }: lo FIRMADO al
+ * cerrar (esperado congelado; nunca la suma de ahora). Nadie contó (automático, TPV sin conteo) → actualAmount/expectedAmount/overShort null.
  */
 router.post(
   '/venues/:venueId/cash-drawer/close',

@@ -7,10 +7,13 @@
  *   · lo cerró otro (otro aparato, el panel o el cierre automático) → 409 `CAJA_YA_CERRADA` con el corte de ese cierre;
  *   · sin llave (apps viejas) → el 404 de siempre: a ellas nunca se les manda 409.
  */
+import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { logAction } from '@/services/dashboard/activity-log.service'
-import { closeSession, openSession } from '@/services/mobile/cash-drawer.mobile.service'
+import { correctCashCount } from '@/services/dashboard/cashCountCorrection.service'
+import { closeSession, openSession, payIn, payOut } from '@/services/mobile/cash-drawer.mobile.service'
 import { AUTO_CLOSED_BY_NAME } from '@/services/shared/cashDrawerAutoClose'
+import * as turnoDeCaja from '@/services/shared/turnoDeCaja'
 
 // `integration-setup.ts` mockea `logAction`: aquí se cuenta en el mock que el reintento no escribe bitácora.
 const mockLogAction = logAction as jest.MockedFunction<typeof logAction>
@@ -55,10 +58,19 @@ afterAll(async () => {
 })
 
 beforeEach(() => mockLogAction.mockClear())
+afterEach(() => jest.restoreAllMocks())
 
 let n = 0
 const llave = () => `close-${suffix}-${++n}`
-const abrir = async (v = venueId) => (await openSession({ venueId: v, staffId, staffName: 'Caja Prueba', startingAmount: 500 })).id
+// Cada caja con su turno nuevo: un turno que otra prueba dejó abierto (cierre automático, TPV) no se hereda.
+const abrirConTurno = async (v = venueId) => {
+  await prisma.shift.updateMany({ where: { venueId: v, status: 'OPEN' }, data: { status: 'CLOSED', endTime: new Date() } })
+  return openSession({ venueId: v, staffId, staffName: 'Caja Prueba', startingAmount: 500 })
+}
+const abrir = async (v = venueId) => (await abrirConTurno(v)).id
+const tardio = (sessionId: string, tipo: 'PAY_IN' | 'PAY_OUT', amount = 50) =>
+  (tipo === 'PAY_IN' ? payIn : payOut)({ venueId, staffId, staffName: 'Caja Prueba', amount, sessionId, localId: llave() })
+const espera = (ms: number) => new Promise(r => setTimeout(r, ms))
 const cerrar = (over: { sessionId?: string | null; localId?: string | null; actualAmount?: number; venueId?: string } = {}) =>
   closeSession({ venueId, staffId, staffName: 'Caja Prueba', actualAmount: 480, ...over } as Parameters<typeof closeSession>[0])
 const closes = (sessionId: string) => prisma.cashDrawerEvent.findMany({ where: { sessionId, type: 'CLOSE' } })
@@ -125,7 +137,8 @@ describe('cierre de caja con llave', () => {
           sessionId: id,
           closedAt: closedAt.toISOString(),
           actualAmount: null,
-          expectedAmount: 500,
+          // Nadie contó: no hay esperado firmado que devolver (antes se recalculaba con los movimientos de ahora).
+          expectedAmount: null,
           closedByName: AUTO_CLOSED_BY_NAME,
           cierreAutomatico: true,
         },
@@ -160,5 +173,98 @@ describe('cierre de caja con llave', () => {
     expect(a.closedAt).toBe(b.closedAt)
     expect(await closes(id)).toHaveLength(1)
     expect(cierresEnBitacora()).toBe(1)
+  })
+  // ── Ronda 1 (Codex llave-r1): el corte que se devuelve es el GUARDADO al cerrar, nunca una suma de los movimientos de ahora ──
+
+  it('🔴 #1 un retiro tardío después del cierre NO cambia el corte del reintento con la misma llave', async () => {
+    const id = await abrir()
+    const k = llave()
+    const primero = await cerrar({ sessionId: id, localId: k })
+    await tardio(id, 'PAY_OUT', 50) // otra cajera recupera red: el retiro sí salió de ESTA caja
+    const otra = await cerrar({ sessionId: id, localId: k })
+    expect(otra).toMatchObject({ actualAmount: 480, expectedAmount: 500, overShort: -20 })
+    expect({ e: otra.expectedAmount, o: otra.overShort, a: otra.actualAmount, s: otra.shiftId }).toEqual({
+      e: primero.expectedAmount,
+      o: primero.overShort,
+      a: primero.actualAmount,
+      s: primero.shiftId,
+    })
+  })
+
+  it('🔴 #1 «Corregir conteo» del gerente → el reintento devuelve lo guardado vigente con corregido: true', async () => {
+    const id = await abrir()
+    const k = llave()
+    const primero = await cerrar({ sessionId: id, localId: k })
+    expect(primero.shiftId).toBeTruthy()
+    await correctCashCount({
+      venueId,
+      shiftId: primero.shiftId as string,
+      countedCash: 470,
+      reason: 'error de dedo',
+      expectedCurrentCount: 480,
+      expectedResultingDifference: -30,
+      expectedCorrectionCount: 0,
+      staffId,
+      source: 'DASHBOARD',
+    })
+    const otra = await cerrar({ sessionId: id, localId: k })
+    expect(otra).toMatchObject({ actualAmount: 470, expectedAmount: 500, overShort: -30, corregido: true })
+  })
+
+  it('🔴 #2 el 409 trae el esperado que firmó el cierre de la TPV, aunque después entre un ingreso tardío', async () => {
+    const { id, shiftId } = await abrirConTurno()
+    await turnoDeCaja.cerrarTurnoDeCaja({
+      venueId,
+      staffId,
+      staffName: 'Gerente TPV',
+      source: 'TURNO_TPV',
+      yaCerrado: { shiftId: shiftId as string },
+      conteo: new Prisma.Decimal('480.00'),
+    })
+    await tardio(id, 'PAY_IN', 50)
+    await expect(cerrar({ sessionId: id, localId: llave() })).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'CAJA_YA_CERRADA',
+      details: { corte: { sessionId: id, actualAmount: 480, expectedAmount: 500, overShort: -20, cierreAutomatico: false } },
+    })
+  })
+
+  it('🔴 #3 el reintento que llega mientras el primero cierra el turno ESPERA y devuelve el mismo shiftId y el mismo corte', async () => {
+    const id = await abrir()
+    const k = llave()
+    const real = turnoDeCaja.cerrarTurnoDeCaja
+    // El primero tarda en cerrar el turno: la gaveta ya está cerrada y commiteada cuando llega el reintento.
+    jest.spyOn(turnoDeCaja, 'cerrarTurnoDeCaja').mockImplementationOnce(async p => {
+      await espera(800)
+      return real(p)
+    })
+    const a = cerrar({ sessionId: id, localId: k })
+    await espera(300)
+    const b = cerrar({ sessionId: id, localId: k })
+    const [ra, rb] = await Promise.all([a, b])
+    expect(ra.shiftId).toBeTruthy()
+    expect(rb.shiftId).toBe(ra.shiftId)
+    expect(rb).toEqual(ra)
+    expect(await closes(id)).toHaveLength(1)
+  })
+
+  it('🔴 #4 la caja se cerró sola mientras el POS la cerraba (sin liga al turno) → 409 y la caja queda IGUAL, sin escritura', async () => {
+    const id = await abrir()
+    await prisma.cashDrawerSession.update({ where: { id }, data: { shiftId: null } }) // gaveta sin liga, turno abierto
+    let foto: unknown = null
+    const real = turnoDeCaja.turnoAbiertoDelNegocio
+    // Justo cuando el POS busca el turno para ligar, el cierre automático le gana la caja.
+    jest.spyOn(turnoDeCaja, 'turnoAbiertoDelNegocio').mockImplementationOnce(async (db, v) => {
+      await prisma.cashDrawerSession.update({
+        where: { id },
+        data: { status: 'CLOSED', closedAt: new Date(), closedByStaffId: null, closedByName: AUTO_CLOSED_BY_NAME, actualAmount: null },
+      })
+      foto = await prisma.cashDrawerSession.findUnique({ where: { id } })
+      return real(db, v)
+    })
+    await expect(cerrar({ sessionId: id, localId: llave() })).rejects.toMatchObject({ statusCode: 409, code: 'CAJA_YA_CERRADA' })
+    expect(foto).not.toBeNull()
+    expect(await prisma.cashDrawerSession.findUnique({ where: { id } })).toEqual(foto)
+    expect(await closes(id)).toHaveLength(0)
   })
 })

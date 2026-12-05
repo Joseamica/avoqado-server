@@ -701,25 +701,64 @@ async function cierreYaHecho(venueId: string, sessionId: string, localId: string
     include: { events: { orderBy: { createdAt: 'desc' } } },
   })
   if (!caja || caja.status !== 'CLOSED') throw new NotFoundError('No hay una caja abierta')
+  const corte = await corteGuardado(venueId, caja)
 
   if (caja.events.some(e => e.type === 'CLOSE' && e.localId === localId)) {
-    // El corte tal como quedó, con la misma forma que la respuesta del cierre. `shiftId`: el turno de la gaveta si ya está cerrado.
+    // El corte tal como quedó, con la misma forma que la respuesta del cierre. `shiftId`: el turno de la gaveta si ya está cerrado
+    // (el reintento concurrente esperó al primero con el candado de `closeSession`, así que ya terminó de cerrarlo).
     const turnoCerrado = caja.shiftId
       ? await prisma.shift.findFirst({ where: { id: caja.shiftId, venueId, status: 'CLOSED' }, select: { id: true } })
       : null
-    return { ...formatSession(caja, false, await llavesTolerantes(venueId, caja)), shiftId: turnoCerrado?.id ?? null }
+    return {
+      ...formatSession(caja, false, await llavesTolerantes(venueId, caja)),
+      actualAmount: corte.actualAmount,
+      expectedAmount: corte.expectedAmount,
+      overShort: corte.overShort,
+      ...(corte.corregido ? { corregido: true } : {}),
+      shiftId: turnoCerrado?.id ?? null,
+    }
   }
 
   throw new ConflictError('Esta caja ya se cerró en otro aparato o desde el panel', 'CAJA_YA_CERRADA', {
     corte: {
       sessionId: caja.id,
       closedAt: caja.closedAt ? caja.closedAt.toISOString() : null,
-      actualAmount: caja.actualAmount ? toDollars(caja.actualAmount) : null,
-      expectedAmount: Number(calculateExpectedAmount(caja).toFixed(2)),
+      ...corte,
       closedByName: caja.closedByName,
       cierreAutomatico: isAutoClosedSession(caja),
     },
   })
+}
+
+/**
+ * El corte tal como quedó FIRMADO (Codex llave-r1 #1 y #2), nunca una suma de los movimientos de ahora: un retiro tardío que llega
+ * de la cola de otra cajera reescribe `overShort`, pero no el corte que el POS vio al cerrar.
+ *   · Contado: la columna, que es lo vigente (con «Corregir conteo» del gerente, si lo hubo: entonces `corregido`).
+ *   · Esperado: el que firmó el cierre (`expectedAtClose`). Con corrección, el que firmó la corrección (contado − su diferencia); en
+ *     cajas cerradas antes de la columna, igual. Nadie contó (cierre automático, TPV sin conteo) → `null`: no hay esperado firmado.
+ */
+async function corteGuardado(
+  venueId: string,
+  caja: { actualAmount: Decimal | null; overShort: Decimal | null; expectedAtClose: Decimal | null; shiftId: string | null },
+) {
+  const corregido =
+    caja.shiftId != null &&
+    (await prisma.activityLog.count({ where: { venueId, entity: 'Shift', entityId: caja.shiftId, action: 'CASH_COUNT_CORRECTED' } })) > 0
+  const contado = caja.actualAmount
+  const esperado =
+    contado == null
+      ? null
+      : !corregido && caja.expectedAtClose != null
+        ? caja.expectedAtClose
+        : caja.overShort != null
+          ? contado.minus(caja.overShort)
+          : null
+  return {
+    actualAmount: contado != null ? toDollars(contado) : null,
+    expectedAmount: esperado != null ? toDollars(esperado) : null,
+    overShort: contado != null && esperado != null ? toDollars(contado.minus(esperado)) : null,
+    corregido,
+  }
 }
 
 /** Las llaves de los cobros de una caja YA cerrada: si fallan, sale sin ellas (el cierre ya se guardó; ver `closeSession`). */
@@ -759,15 +798,35 @@ function llavesTolerantes(venueId: string, caja: { id: string; events: Parameter
  * deja REPARABLE (`asegurarLaLiga`, abajo) y lo completa `cash-close-pair-reconciler`.
  */
 export async function closeSession(params: CloseSessionParams) {
-  const { venueId, staffId, actualAmount, note } = params
-  const staffName = await resolveMobileStaffName(staffId, params.staffName)
-
-  if (actualAmount < 0) {
+  if (params.actualAmount < 0) {
     throw new BadRequestError('El monto no puede ser negativo')
   }
   const localId = normalizeLocalId(params.localId)
-  // Con llave e id de caja, «ya no está abierta» lo resuelve `cierreYaHecho` (200 reintento / 409 otro / 404); sin llave, el 404 de siempre.
-  const conLlave = localId && params.sessionId ? { sessionId: params.sessionId, localId } : null
+  // Sin llave (apps viejas): EXACTAMENTE el camino de siempre.
+  if (!localId || !params.sessionId) return cerrarLaCaja(params, null)
+  const conLlave = { sessionId: params.sessionId, localId }
+
+  // 🔴 Codex llave-r1 #3: el cierre son dos commits (gaveta, luego turno). Un reintento con la misma llave que llega entre los dos veía
+  // la gaveta cerrada y el turno abierto y confirmaba un corte con `shiftId: null` mientras el primero contestaba con el turno. Con
+  // este candado por caja el reintento ESPERA a que el primero termine entero y devuelve lo mismo. Sólo los cierres con llave lo toman.
+  // ponytail: sostiene una conexión del pool mientras el cierre usa otras; con muchos cierres simultáneos el pool sería el límite
+  // (hoy son unos pocos al día por sucursal). Si se vuelve un problema, un registro del resultado por llave lo reemplaza.
+  return prisma.$transaction(
+    async tx => {
+      await tx.$queryRaw(
+        Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`avoqado:cierre-de-caja:v1:${conLlave.sessionId}`}, 0))::text`,
+      )
+      return cerrarLaCaja(params, conLlave)
+    },
+    { timeout: 60_000, maxWait: 10_000 },
+  )
+}
+
+async function cerrarLaCaja(params: CloseSessionParams, conLlave: { sessionId: string; localId: string } | null) {
+  const { venueId, staffId, actualAmount, note } = params
+  const staffName = await resolveMobileStaffName(staffId, params.staffName)
+  // Se guarda en el CLOSE aunque no venga `sessionId` (ya validada en `closeSession`).
+  const localId = normalizeLocalId(params.localId)
 
   const session = await prisma.cashDrawerSession.findFirst({
     where: { venueId, status: 'OPEN' },
@@ -807,6 +866,7 @@ export async function closeSession(params: CloseSessionParams) {
   // Casi siempre no hace nada —desde la Task 4 la apertura ya deja los dos registros ligados—, así
   // que sólo cuesta consultas cuando la liga de verdad falta. Y nunca lanza: si no se puede ligar,
   // la pareja queda como hoy y el barrido la reporta en vez de repararla.
+  let turnoParaLigar: string | null = null
   if (!session.shiftId) {
     // 🔴 El `catch` no puede ser mudo: lo que se pierde aquí no es una consulta, es la
     // REPARABILIDAD de este cierre — sin la liga, la pareja partida ni siquiera se puede ver
@@ -820,7 +880,10 @@ export async function closeSession(params: CloseSessionParams) {
       })
       return null
     })
-    if (turno) await asegurarLaLiga(prisma, venueId, turno.id, session.id)
+    // Con llave, la liga va DENTRO de la transacción y después de ganar el CAS (Codex llave-r1 #4): si otro cierre gana la caja en
+    // este hueco, el intento que pierde no escribe nada. Sin llave, como siempre.
+    if (turno && conLlave) turnoParaLigar = turno.id
+    else if (turno) await asegurarLaLiga(prisma, venueId, turno.id, session.id)
   }
 
   // Fase 4: el cierre es UNA transacción con CAS. Antes era leer → calcular → actualizar en
@@ -852,11 +915,21 @@ export async function closeSession(params: CloseSessionParams) {
       if (conLlave) return null
       throw new NotFoundError('No hay una caja abierta')
     }
+    if (turnoParaLigar) {
+      // Un P2002 aquí (otra gaveta se liga a ese turno en ese instante) abortaría la tx del cierre entera; `asegurarLaLiga` se lo traga
+      // y con el SAVEPOINT se deshace sólo la liga: la caja se cierra igual, sin liga, como cuando falla fuera.
+      await tx.$executeRaw`SAVEPOINT liga_de_la_gaveta`
+      if (!(await asegurarLaLiga(tx, venueId, turnoParaLigar, session.id))) await tx.$executeRaw`ROLLBACK TO SAVEPOINT liga_de_la_gaveta`
+    }
     const events = await tx.cashDrawerEvent.findMany({ where: { sessionId: session.id }, orderBy: { createdAt: 'asc' } })
     const startingAmount = session.startingAmount
     const expected = calculateExpectedAmount({ startingAmount, events })
     const diff = Number(actualDecimal) - expected
-    await tx.cashDrawerSession.update({ where: { id: session.id }, data: { overShort: new Decimal(diff.toFixed(2)) } })
+    // `expectedAtClose`: el esperado que se firma, congelado (Codex llave-r1 #1): lo que devuelve el reintento de este cierre.
+    await tx.cashDrawerSession.update({
+      where: { id: session.id },
+      data: { overShort: new Decimal(diff.toFixed(2)), expectedAtClose: new Decimal(expected.toFixed(2)) },
+    })
     await tx.cashDrawerEvent
       .create({
         data: { sessionId: session.id, venueId, type: 'CLOSE', amount: actualDecimal, staffId, staffName, note: note || null, localId },
