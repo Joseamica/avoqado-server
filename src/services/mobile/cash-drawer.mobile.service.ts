@@ -2015,6 +2015,9 @@ function formatSession(session: any, incluirEsperado = false, llaves?: Map<strin
   return {
     id: session.id,
     venueId: session.venueId,
+    // Varias cajas (Task 13, aditivo): de qué caja es la sesión (`null` = «Caja principal»). Sin él, una sesión de otra caja que
+    // llega sólo por `/history` se guardaba en la tablet como de la principal.
+    cashRegisterId: session.cashRegisterId ?? null,
     deviceName: session.deviceName,
     status: session.status,
     openedByStaffId: session.openedByStaffId,

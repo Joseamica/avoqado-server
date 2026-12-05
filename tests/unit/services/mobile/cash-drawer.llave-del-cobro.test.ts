@@ -236,3 +236,29 @@ describe('D23 · la venta del servidor trae la llave del cobro', () => {
     expect(porId(ayer.events as any[])['srv-ev-ayer'].paymentIdempotencyKey).toBe('K-ayer')
   })
 })
+
+// Varias cajas (Task 13, aditivo): cada sesión dice de qué caja es, para que la tablet no guarde como de la principal una sesión de
+// otra caja que le llega sólo por /history.
+describe('varias cajas · la sesión trae su cashRegisterId', () => {
+  it('/current y /history: el id de «Barra» en su sesión y null en la de la principal', async () => {
+    sembrarPagos()
+    ;(prismaMock as any).cashDrawerSession = { findFirst: jest.fn().mockResolvedValue(sesion({ cashRegisterId: 'cbarra' })) }
+    expect((await getCurrentSession(VENUE, true, { tipo: 'EXTRA', id: 'cbarra' }))!.cashRegisterId).toBe('cbarra')
+    ;(prismaMock as any).cashDrawerSession = { findFirst: jest.fn().mockResolvedValue(sesion({ cashRegisterId: null })) }
+    expect((await getCurrentSession(VENUE, true, { tipo: 'PRINCIPAL' }))!.cashRegisterId).toBeNull()
+    ;(prismaMock as any).cashDrawerSession = {
+      findMany: jest
+        .fn()
+        .mockResolvedValue([
+          sesion({ id: 'session-barra', status: 'CLOSED', cashRegisterId: 'cbarra' }),
+          sesion({ id: 'session-principal', status: 'CLOSED' }),
+        ]),
+      count: jest.fn().mockResolvedValue(2),
+    }
+    const h = await getHistory(VENUE, 1, 20)
+    expect(h.sessions.map(s => [s.id, s.cashRegisterId])).toEqual([
+      ['session-barra', 'cbarra'],
+      ['session-principal', null],
+    ])
+  })
+})
