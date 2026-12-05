@@ -318,10 +318,12 @@ export async function getDiscountById(venueId: string, discountId: string) {
     throw new NotFoundError('El descuento no existe')
   }
 
-  // Uso: dos conteos acotados (nunca se cargan filas). `pos` = todo lo que no vino de una liga de pago.
+  // Uso: dos conteos acotados (nunca se cargan filas). `pos` = todo lo que no vino de una liga de pago. hz:b0c28cec:D17 v2: sin las
+  // cuentas anuladas o borradas (no se usó el descuento), como el reporte «Descuentos» y el tope por clienta.
+  const vivas = { notIn: ['CANCELLED', 'DELETED'] as OrderStatus[] }
   const [total, ligasPagadas] = await Promise.all([
-    prisma.orderDiscount.count({ where: { discountId, order: { venueId } } }),
-    prisma.orderDiscount.count({ where: { discountId, order: { venueId, source: 'PAYMENT_LINK' } } }),
+    prisma.orderDiscount.count({ where: { discountId, order: { venueId, status: vivas } } }),
+    prisma.orderDiscount.count({ where: { discountId, order: { venueId, status: vivas, source: 'PAYMENT_LINK' } } }),
   ])
 
   return {

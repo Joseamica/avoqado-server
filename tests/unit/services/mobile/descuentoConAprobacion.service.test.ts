@@ -266,11 +266,10 @@ describe('D4 · Mostrador: la venta nueva con un descuento que pide aprobación'
     const filas = db.descuentos.filter(d => d.orderId === creada.id)
     // Codex r2 #4: quien lo aplicó es la sesión (`sesion-1`), no la vendedora elegida (`staff-1`).
     expect(filas).toEqual([
-      // hz:b0c28cec:D17: la fila lleva el nombre y el id del descuento del catálogo, no «Descuento de la cuenta».
+      // hz:b0c28cec:D17 v2: la venta guarda el NOMBRE del descuento del catálogo; su id lo escribe la transacción que suma el uso
+      // (después del commit; lo prueban topeDeUsos.descuentoDeCuenta y la integración).
       expect.objectContaining({
         name: '10% gerencial',
-        discountId: APROBACION,
-        isManual: false,
         amount: 10,
         appliedById: 'sv-sesion-1',
         authorizedById: 'sv-gerente',
@@ -335,7 +334,6 @@ describe('D4 · venta de la cola (isOfflineReplay) sin acreditación: entra, nun
     expect(db.descuentos.filter(d => d.orderId === creada.id)).toEqual([
       expect.objectContaining({
         name: '10% gerencial',
-        discountId: APROBACION,
         amount: 10,
         appliedById: 'sv-sesion-1',
         authorizedById: null,

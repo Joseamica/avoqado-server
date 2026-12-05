@@ -226,11 +226,14 @@ export async function getEligibleDiscounts(
 
     // Check customer-specific usage limit. Tarjeta na24531d (fase 1): las filas que nacen al cobrar vales V7 (marcadas) son sólo
     // reporte y no cuentan como uso: el conteo es el de antes del arreglo (filas del descuento en las ventas de la clienta).
+    // hz:b0c28cec:D17 v2 (Codex r4 #2): sin sus cuentas anuladas o borradas (anular sin cobrar no gasta), la misma regla que ya usa
+    // `getCustomerDiscounts` para el descuento asignado.
     if (discount.maxUsesPerCustomer !== null && customerId) {
       const [usos] = await db.$queryRaw<Array<{ n: number }>>`
         SELECT count(*)::int AS n FROM "OrderDiscount" od
         JOIN "Order" o ON o.id = od."orderId"
         WHERE od."discountId" = ${discount.id} AND o."customerId" = ${customerId}
+          AND o.status::text NOT IN ('CANCELLED', 'DELETED')
           AND (od."reparto"->>'deValeV7') IS DISTINCT FROM 'true'`
       const customerUses = usos?.n ?? 0
       if (customerUses >= discount.maxUsesPerCustomer) {

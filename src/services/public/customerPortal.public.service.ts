@@ -723,6 +723,7 @@ const susUsos = Prisma.sql`COALESCE((SELECT u.n FROM usos u WHERE u."discountId"
  *  - Agotado por clienta (codex-s13-r2 #2): la asignación con `maxUses` usa su propio contador (es el override del esquema); sin él,
  *    hereda `Discount.maxUsesPerCustomer`, igual que el de su grupo.
  *  - Tarjeta na24531d (fase 1): las filas que nacen al cobrar vales V7 (`reparto.deValeV7`) son sólo reporte y no cuentan como uso.
+ *  - hz:b0c28cec:D17 v2: sus cuentas anuladas o borradas tampoco (anular sin cobrar no gasta), como el motor y el descuento asignado.
  *  - Sus usos (`usos`) se cuentan UNA vez y desde SUS órdenes (`Order(customerId)` → `OrderDiscount(orderId)`; el `OFFSET 0` impide
  *    que Postgres lo cambie por un recorrido de las aplicaciones del descuento, que son de todas las clientas). Es `MATERIALIZED` y
  *    sólo se lee dentro del `CASE`: si ningún candidato tiene límite por clienta, no se calcula (R5', medido en
@@ -739,7 +740,7 @@ function cteDeDescuentos(venueId: string, customerId: string, ahora: Date): Pris
         SELECT od."discountId" FROM "OrderDiscount" od WHERE od."orderId" = o.id AND od."discountId" IS NOT NULL
           AND (od."reparto"->>'deValeV7') IS DISTINCT FROM 'true' OFFSET 0
       ) x
-      WHERE o."customerId" = ${customerId} AND o."venueId" = ${venueId}
+      WHERE o."customerId" = ${customerId} AND o."venueId" = ${venueId} AND o.status::text NOT IN ('CANCELLED', 'DELETED')
       GROUP BY x."discountId"
     ),
     candidatos AS (

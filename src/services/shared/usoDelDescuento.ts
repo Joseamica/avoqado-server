@@ -130,9 +130,33 @@ export async function apartarUsoDeMesaEnTx(
  */
 export async function sumarUsosDeVentaEnTx(
   tx: TxConReintento,
-  v: { venueId: string; orderId: string; discountIds: string[]; enLaCola?: boolean; quien?: string | null },
+  v: {
+    venueId: string
+    orderId: string
+    discountIds: string[]
+    enLaCola?: boolean
+    quien?: string | null
+    /**
+     * hz:b0c28cec:D17 v2: la fila del importe libre («Otro importe» con un descuento del catálogo) recibe el id de su etiqueta AQUÍ, en
+     * la misma transacción que suma su uso: fila con id ⇔ uso contado («Quitar» en la TPV resta por id; Codex r4 #1). Primero la fila y
+     * luego `Discount` (la referencia toma KEY SHARE y la suma NO KEY UPDATE), el mismo orden que la TPV al aplicar o quitar. Si el dueño
+     * ya lo borró, ni id ni uso (como antes: la suma no lo encuentra); si lo borra justo ahora, la referencia truena y la transacción
+     * entera se va (ni id ni uso), nunca la venta, que ya se guardó.
+     */
+    filaDelImporteLibre?: { discountId: string; orderDiscountId: string }
+  },
 ): Promise<void> {
   const ids = [...new Set(v.discountIds.filter(Boolean))].sort()
+  const f = v.filaDelImporteLibre
+  if (f && ids.includes(f.discountId)) {
+    const vive = await tx.discount.findFirst({ where: { id: f.discountId, venueId: v.venueId }, select: { id: true } })
+    if (vive) {
+      await tx.orderDiscount.updateMany({
+        where: { id: f.orderDiscountId, orderId: v.orderId, discountId: null },
+        data: { discountId: f.discountId, isManual: false },
+      })
+    }
+  }
   for (const d of await tomarFilas(tx, v.venueId, ids)) {
     await tx.discount.update({ where: { id: d.id }, data: { currentUses: { increment: 1 } } })
     await avisarSiPasoDelTopeEnTx(tx, {
