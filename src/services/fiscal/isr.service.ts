@@ -231,6 +231,12 @@ export interface IsrProvisionalResult {
    * a saldo a favor del tramo (`avisoDeSaldoAFavor`, S8b): el mismo texto de avisos, sin campo nuevo.
    */
   avisoTarjetasDeRegalo?: string
+  /**
+   * Las cifras de los otros avisos que viajan en `avisoTarjetasDeRegalo` (D18): sólo cuando ese aviso va en el texto. El texto sale en
+   * español; con estas cifras el panel en otro idioma los dice en el suyo, sin perderlos (antes armaba sólo el de tarjetas).
+   */
+  devueltoASaldoAvisadoCents?: number
+  costoDeVentasNoRestadoCents?: number
 }
 
 const pesosMx = (centavos: number) => (centavos / 100).toLocaleString('es-MX', { style: 'currency', currency: 'MXN' })
@@ -517,13 +523,10 @@ export async function getIsrProvisional(venueId: string, period: string, regime:
   const tramo = regime === 'RESICO' ? [mes] : meses
   base.tarjetasCobradasNoIncluidasCents = tramo.reduce((s, x) => s + x.cargasCents, 0)
   base.pagadoConSaldoIncluidoCents = tramo.reduce((s, x) => s + x.pagadoConSaldoSinIvaCents, 0)
-  const aviso = [
-    avisoDeTarjetas(regime, base.tarjetasCobradasNoIncluidasCents, base.pagadoConSaldoIncluidoCents),
-    avisoDeSaldoAFavor(
-      regime,
-      tramo.reduce((s, x) => s + x.devueltoASaldoSinIvaCents, 0),
-    ),
-  ]
+  const devueltoASaldoCents = tramo.reduce((s, x) => s + x.devueltoASaldoSinIvaCents, 0)
+  const avisoSaldo = avisoDeSaldoAFavor(regime, devueltoASaldoCents)
+  if (avisoSaldo) base.devueltoASaldoAvisadoCents = devueltoASaldoCents
+  const aviso = [avisoDeTarjetas(regime, base.tarjetasCobradasNoIncluidasCents, base.pagadoConSaldoIncluidoCents), avisoSaldo]
     .filter(Boolean)
     .join(' ')
   if (aviso) base.avisoTarjetasDeRegalo = aviso
@@ -571,8 +574,12 @@ export async function getIsrProvisional(venueId: string, period: string, regime:
     const deduccionesCents = await deduccionesAcum(scope.rfc, year, period)
     base.deduccionesAcumCents = deduccionesCents
     // D18: la persona física deduce la compra pagada, no el costo de lo vendido; el aviso dice cuánto costo hubo.
-    const avisoCosto = avisoDeCostoDeVentas(await cogsAcumRfc(venueIds, year, monthRange(period).to))
-    if (avisoCosto) base.avisoTarjetasDeRegalo = [base.avisoTarjetasDeRegalo, avisoCosto].filter(Boolean).join(' ')
+    const costoDeLoVendidoCents = await cogsAcumRfc(venueIds, year, monthRange(period).to)
+    const avisoCosto = avisoDeCostoDeVentas(costoDeLoVendidoCents)
+    if (avisoCosto) {
+      base.avisoTarjetasDeRegalo = [base.avisoTarjetasDeRegalo, avisoCosto].filter(Boolean).join(' ')
+      base.costoDeVentasNoRestadoCents = costoDeLoVendidoCents
+    }
     const deprecAcum = await deducInversionesAcum(scope.organizationId, scope.rfc, period)
     base.deduccionInversionesAcumCents = deprecAcum
     const utilAntesPerdidas = Math.max(0, acumIngreso.netCents - deduccionesCents - deprecAcum)
