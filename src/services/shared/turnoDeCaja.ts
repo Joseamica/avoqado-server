@@ -9,7 +9,7 @@ import { deliverPosCommand } from '../../communication/rabbitmq/commandListener'
 import { logAction } from '../dashboard/activity-log.service'
 import { AUTO_CLOSED_BY_NAME, businessDayStart } from './cashDrawerAutoClose'
 import { lockShiftLifecycleForVenue } from './shiftLifecycleLock'
-import { type Caja, cajaDeLaPeticion, cajaKey } from './cajaDelAparato'
+import { type Caja, cajaDeLaPeticion, cajaKey, sesionAbiertaWhere } from './cajaDelAparato'
 
 /** La caja de siempre (`cashRegisterId = null`). */
 const CAJA_PRINCIPAL: Caja = { tipo: 'PRINCIPAL' }
@@ -838,8 +838,9 @@ export async function abrirTurnoDeCaja(parametros: AbrirTurnoDeCajaParams): Prom
     // temporizador y la necesita para no arrancarle la caja a un local que sigue vendiendo a las
     // 04:05. Aquí hay una PERSONA en el mostrador pidiendo abrir, que es la señal más fuerte que
     // existe de que la sesión anterior terminó.
+    // Varias cajas: la apertura sigue siendo de la principal (la de cada caja llega en la Task 6).
     const cajaAbierta = await tx.cashDrawerSession.findFirst({
-      where: { venueId, status: 'OPEN' },
+      where: sesionAbiertaWhere(venueId, CAJA_PRINCIPAL),
       select: { id: true, shiftId: true, openedAt: true, startingAmount: true },
     })
 
@@ -1469,13 +1470,7 @@ export async function cerrarTurnoDeCaja(parametros: CerrarTurnoDeCajaParams): Pr
  */
 function gavetaCerrable(venueId: string, caja: Caja, shiftId: string, momento: Date) {
   // Varias cajas (vc-r2 #5): sólo la gaveta de la MISMA caja que el turno; la de otra caja tiene su propio turno.
-  return {
-    venueId,
-    cashRegisterId: cajaKey(caja),
-    status: 'OPEN' as const,
-    openedAt: { lte: momento },
-    OR: [{ shiftId }, { shiftId: null }],
-  }
+  return { ...sesionAbiertaWhere(venueId, caja), openedAt: { lte: momento }, OR: [{ shiftId }, { shiftId: null }] }
 }
 
 /**

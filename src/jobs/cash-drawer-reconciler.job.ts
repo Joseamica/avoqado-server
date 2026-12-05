@@ -10,6 +10,7 @@ import {
   cashSaleDrawerLocalId,
 } from '../services/shared/cashDrawerPosting'
 import { cajaDeLaVentaDe } from '../services/shared/paymentShiftClaim'
+import { cajaDelPago } from '../services/shared/cajaDelAparato'
 import { paymentCountsAsDrawerCash, TENDER_SEMANTICS_SELECT } from '../services/shared/tenderSemantics'
 import prisma from '../utils/prismaClient'
 import { retry, shouldRetryDbConnectionError } from '../utils/retry'
@@ -74,6 +75,9 @@ export interface UnpostedCashPayment {
   /** Cambio: la elección durable manda sobre cualquier ventana/turno inferido, incluso si fue «sin caja». */
   exchangeId?: string | null
   cashDrawerSessionId?: string | null
+  /** Varias cajas (Task 5): la caja guardada en el pago; sólo una gaveta de ESA caja lo repone. */
+  cashRegisterId?: string | null
+  sinCaja?: boolean | null
 }
 
 export interface SessionWindow {
@@ -145,7 +149,8 @@ interface Dependencies {
   retryEntry: typeof retry
   findUnpostedCashPayments: (since: Date, until: Date, limit: number) => Promise<UnpostedCashPayment[]>
   findUnpostedCashRefunds: (since: Date, until: Date, limit: number) => Promise<UnpostedCashPayment[]>
-  findSessionsCovering: (venueId: string, at: Date) => Promise<SessionWindow[]>
+  /** Varias cajas: sólo las gavetas de la caja `cashRegisterId` (null = la principal). */
+  findSessionsCovering: (venueId: string, at: Date, cashRegisterId: string | null) => Promise<SessionWindow[]>
   /** Rappi 2b: la sesión donde YA quedó la venta de este cobro (`srv-cash-sale:`), o null. */
   findCashSaleSession: (venueId: string, paymentId: string) => Promise<string | null>
   postSale: (p: UnpostedCashPayment, sessionId: string, fueraDeSuVentana?: boolean) => Promise<string>
@@ -177,6 +182,8 @@ async function findUnpostedCashPaymentsDb(since: Date, until: Date, limit: numbe
       AND ((x.result->'paymentIds') ? p.id)
     WHERE p.status = 'COMPLETED'
       AND p.type NOT IN ('REFUND', 'TEST')
+      -- Varias cajas: el cobro de un aparato «Ninguna» no entra a ningún cajón.
+      AND p."sinCaja" = false
       AND p."originSystem" = 'AVOQADO'
       AND p."createdAt" >= ${utcTs(since)}
       AND p."createdAt" <= ${utcTs(until)}
@@ -214,6 +221,8 @@ async function findUnpostedCashPaymentsDb(since: Date, until: Date, limit: numbe
           WHERE s."venueId" = p."venueId"
             -- Cambio: la caja que eligió el cambio manda; si eligió «sin caja», ninguna.
             AND ((x.id IS NOT NULL AND s.id = x."cashDrawerSessionId") OR (x.id IS NULL
+            -- Varias cajas (Task 5): sólo una gaveta de la caja del pago.
+            AND s."cashRegisterId" IS NOT DISTINCT FROM p."cashRegisterId"
             AND p."createdAt" >= s."openedAt"
             -- 🔴 Sin NOW(): las columnas son timestamp SIN zona con UTC dentro, y NOW() es timestamptz,
             -- así que COALESCE(closedAt, NOW()) resolvía a timestamptz y Postgres reinterpretaba el
@@ -256,6 +265,8 @@ async function findUnpostedCashPaymentsDb(since: Date, until: Date, limit: numbe
       processedById: true,
       createdAt: true,
       posRawData: true,
+      cashRegisterId: true,
+      sinCaja: true,
       ...TENDER_SEMANTICS_SELECT,
     },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
@@ -283,6 +294,7 @@ async function findUnpostedCashRefundsDb(since: Date, until: Date, limit: number
       AND x.id = p."processorData"->'exchange'->>'exchangeId'
     WHERE p.status = 'COMPLETED'
       AND p.type = 'REFUND'
+      AND p."sinCaja" = false
       AND p."originSystem" = 'AVOQADO'
       AND p."createdAt" >= ${utcTs(since)}
       AND p."createdAt" <= ${utcTs(until)}
@@ -298,6 +310,8 @@ async function findUnpostedCashRefundsDb(since: Date, until: Date, limit: number
         SELECT 1 FROM "CashDrawerSession" s
         WHERE s."venueId" = p."venueId"
           AND ((x.id IS NOT NULL AND s.id = x."cashDrawerSessionId") OR (x.id IS NULL
+          -- Varias cajas (Task 5): sólo una gaveta de la caja del reembolso.
+          AND s."cashRegisterId" IS NOT DISTINCT FROM p."cashRegisterId"
           AND p."createdAt" >= s."openedAt"
           AND (s."closedAt" IS NULL OR p."createdAt" <= s."closedAt")))
       )
@@ -319,6 +333,8 @@ async function findUnpostedCashRefundsDb(since: Date, until: Date, limit: number
       tipAmount: true,
       processedById: true,
       createdAt: true,
+      cashRegisterId: true,
+      sinCaja: true,
       ...TENDER_SEMANTICS_SELECT,
     },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
@@ -331,9 +347,9 @@ async function findUnpostedCashRefundsDb(since: Date, until: Date, limit: number
 }
 
 /** Sesiones del venue cuya ventana [openedAt, closedAt ∨ ahora] cubre el instante. */
-async function findSessionsCoveringDb(venueId: string, at: Date): Promise<SessionWindow[]> {
+async function findSessionsCoveringDb(venueId: string, at: Date, cashRegisterId: string | null): Promise<SessionWindow[]> {
   return prisma.cashDrawerSession.findMany({
-    where: { venueId, openedAt: { lte: at }, OR: [{ closedAt: null }, { closedAt: { gte: at } }] },
+    where: { venueId, cashRegisterId, openedAt: { lte: at }, OR: [{ closedAt: null }, { closedAt: { gte: at } }] },
     select: { id: true, venueId: true, openedAt: true, closedAt: true, shiftId: true },
     orderBy: { openedAt: 'desc' },
   })
@@ -354,6 +370,7 @@ export const defaults: Dependencies = {
     postCashSaleToDrawer({
       venueId: p.venueId,
       paymentId: p.id,
+      caja: cajaDelPago(p),
       orderId: p.orderId,
       status: p.status,
       type: p.type,
@@ -374,6 +391,7 @@ export const defaults: Dependencies = {
     postCashRefundToDrawer({
       venueId: p.venueId,
       refundPaymentId: p.id,
+      caja: cajaDelPago(p),
       orderId: p.orderId,
       reason: p.exchangeId ? 'Cambio de producto' : undefined,
       // 🔴 Venta + propina: el cajón sólo ve billetes y el CASH_SALE original entró como la
@@ -459,10 +477,10 @@ export class CashDrawerReconcilerJob {
           const deLaVenta = await this.d.findCashSaleSession(p.venueId, p.id)
           if (deLaVenta) return { kind: 'SESSION', id: deLaVenta }
         }
-        const key = `${p.venueId}:${p.createdAt.toISOString()}`
+        const key = `${p.venueId}:${p.cashRegisterId ?? ''}:${p.createdAt.toISOString()}`
         let windows = sessionCache.get(key)
         if (!windows) {
-          windows = await this.d.findSessionsCovering(p.venueId, p.createdAt)
+          windows = await this.d.findSessionsCovering(p.venueId, p.createdAt, p.cashRegisterId ?? null)
           sessionCache.set(key, windows)
         }
         return elegirCajaParaReponer(p, windows)

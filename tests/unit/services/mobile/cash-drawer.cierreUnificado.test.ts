@@ -279,6 +279,10 @@ describe('cerrar la caja desde la tablet cierra el turno del negocio', () => {
   it('🔴 un cierre encolado que llega tarde sigue recibiendo su 404 y NO cierra ningún turno', async () => {
     // P1 del 27-ago: el aparato manda el id de SU caja. Si la abierta ahora es otra, no se cierra
     // la ajena con el conteo de la vieja — y por tanto tampoco se cierra el turno de nadie.
+    // Varias cajas (D-M17b): con `sessionId` se busca ESA gaveta abierta; la de este mundo es otra, así que no aparece.
+    ;(prismaMock as any).cashDrawerSession.findFirst.mockImplementation(async ({ where }: { where: { id?: string } }) =>
+      where.id === 'otra-caja' ? null : abierta(),
+    )
     await expect(cerrar({ sessionId: 'otra-caja' })).rejects.toThrow('No hay una caja abierta')
     expect(mockCerrar).not.toHaveBeenCalled()
   })

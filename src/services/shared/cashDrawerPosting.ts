@@ -59,6 +59,7 @@ import logger from '../../config/logger'
 import { ConflictError } from '../../errors/AppError'
 import { logAction } from '../dashboard/activity-log.service'
 import { paymentCountsAsDrawerCash, TenderSemanticsPayment } from './tenderSemantics'
+import { type Caja, cajaKey, sesionAbiertaWhere } from './cajaDelAparato'
 
 /**
  * Prefijo de la llave de idempotencia de los eventos que crea el SERVIDOR.
@@ -152,6 +153,11 @@ export function cashRefundDrawerLocalId(refundPaymentId: string): string {
 export interface CashSaleDrawerPosting extends TenderSemanticsPayment {
   venueId: string
   paymentId: string
+  /**
+   * Varias cajas (Task 5): la caja del cobro (la guardada en el pago, `cajaDelPago`). Sin `targetSessionId`, el movimiento va a la gaveta
+   * abierta de ESA caja; «Ninguna» no entra a ningún cajón (`NOT_DRAWER_CASH`).
+   */
+  caja: Caja
   /** `Payment.status` — sólo un cobro COMPLETED movió dinero. */
   status: string
   /** `Payment.type` — REGULAR / FAST / REFUND / TEST. */
@@ -241,6 +247,8 @@ export async function postCashSaleToDrawer(posting: CashSaleDrawerPosting): Prom
     if (posting.type === 'REFUND' || posting.type === 'TEST') return 'NOT_DRAWER_CASH'
     // D4: el de una venta tardía ya está en el cajón de su turno cerrado; ningún otro lo vuelve a contar.
     if (posting.ventaDeTurnoCerrado) return 'NOT_DRAWER_CASH'
+    // Varias cajas: el aparato «Ninguna» no maneja efectivo; su cobro no entra a ningún cajón.
+    if (posting.caja.tipo === 'NINGUNA') return 'NOT_DRAWER_CASH'
 
     // 🔴 La ÚNICA respuesta válida a "¿este dinero está en el cajón?".
     if (!paymentCountsAsDrawerCash(posting)) return 'NOT_DRAWER_CASH'
@@ -262,7 +270,7 @@ export async function postCashSaleToDrawer(posting: CashSaleDrawerPosting): Prom
           select: { id: true },
         })
       : await prisma.cashDrawerSession.findFirst({
-          where: { venueId: posting.venueId, status: 'OPEN' },
+          where: sesionAbiertaWhere(posting.venueId, posting.caja),
           select: { id: true },
         })
     // 🔴 FAIL-OPEN: sin caja abierta no pasa nada y el cobro sigue. La caja PREVIENE
@@ -388,6 +396,11 @@ export interface CashRefundDrawerPosting extends TenderSemanticsPayment {
   /** Id del `Payment` de tipo REFUND. De él se DERIVA la llave de idempotencia. */
   refundPaymentId: string
   /**
+   * Varias cajas (Task 5, D-M15): la caja de la que sale el efectivo (la guardada en el reembolso). Sin `targetSessionId`, el PAY_OUT va a
+   * la gaveta abierta de ESA caja; «Ninguna» no saca de ningún cajón.
+   */
+  caja: Caja
+  /**
    * Efectivo devuelto, en unidades mayores (pesos). Se normaliza a POSITIVO: el
    * `Payment` del reembolso viaja en negativo y `calculateExpectedAmount` resta los
    * PAY_OUT, así que un monto negativo SUMARÍA al cajón — el mismo signo invertido
@@ -445,6 +458,7 @@ export async function postCashRefundToDrawer(posting: CashRefundDrawerPosting): 
     // EN SILENCIO (comprobado con curl), y un vale que cuenta como efectivo físico
     // (`tenderCountsAsCash`) se quedaba fuera del arqueo.
     if (!paymentCountsAsDrawerCash(posting)) return 'NOT_DRAWER_CASH'
+    if (posting.caja.tipo === 'NINGUNA') return 'NOT_DRAWER_CASH'
 
     // El Payment del reembolso es negativo; el PAY_OUT siempre es positivo.
     const total = new Decimal(String(posting.amount ?? 0)).abs()
@@ -456,7 +470,7 @@ export async function postCashRefundToDrawer(posting: CashRefundDrawerPosting): 
           select: { id: true },
         })
       : await prisma.cashDrawerSession.findFirst({
-          where: { venueId: posting.venueId, status: 'OPEN' },
+          where: sesionAbiertaWhere(posting.venueId, posting.caja),
           select: { id: true },
         })
     // 🔴 FAIL-OPEN: sin caja abierta no pasa nada y el reembolso sigue su curso. La caja
@@ -524,14 +538,14 @@ export async function postCashRefundToDrawer(posting: CashRefundDrawerPosting): 
  */
 export async function postPayOutInTx(
   tx: Prisma.TransactionClient,
-  i: { venueId: string; amount: Decimal; reason: string; idempotencyKey: string; staffId: string; orderId?: string | null },
+  i: { venueId: string; caja: Caja; amount: Decimal; reason: string; idempotencyKey: string; staffId: string; orderId?: string | null },
 ): Promise<string> {
   const previo = await tx.cashDrawerEvent.findFirst({
     where: { venueId: i.venueId, localId: i.idempotencyKey },
     select: { id: true },
   })
   if (previo) return previo.id
-  const sessionId = await cajaAbiertaBloqueadaEnTx(tx, i.venueId)
+  const sessionId = await cajaAbiertaBloqueadaEnTx(tx, i.venueId, i.caja)
   if (!sessionId) throw new ConflictError('Abre caja para devolver en efectivo.', 'CASH_DRAWER_NOT_OPEN')
   const event = await tx.cashDrawerEvent.create({
     data: {
@@ -550,11 +564,17 @@ export async function postPayOutInTx(
   return event.id
 }
 
-/** La caja OPEN del negocio, bloqueada `FOR UPDATE` en `tx` (un cierre en vuelo la saca del `WHERE` al re-evaluarlo). `null` = no hay. */
-async function cajaAbiertaBloqueadaEnTx(tx: Prisma.TransactionClient, venueId: string): Promise<string | null> {
+/**
+ * La gaveta OPEN de la caja `caja`, bloqueada `FOR UPDATE` en `tx` (un cierre en vuelo la saca del `WHERE` al re-evaluarlo). `null` = no
+ * hay (y «Ninguna» nunca tiene).
+ */
+async function cajaAbiertaBloqueadaEnTx(tx: Prisma.TransactionClient, venueId: string, caja: Caja): Promise<string | null> {
+  if (caja.tipo === 'NINGUNA') return null
+  const id = cajaKey(caja)
+  const deLaCaja = id ? Prisma.sql`"cashRegisterId" = ${id}` : Prisma.sql`"cashRegisterId" IS NULL`
   const [session] = await tx.$queryRaw<Array<{ id: string }>>`
     SELECT id FROM "CashDrawerSession"
-    WHERE "venueId" = ${venueId} AND status = 'OPEN'
+    WHERE "venueId" = ${venueId} AND ${deLaCaja} AND status = 'OPEN'
     ORDER BY "openedAt" DESC, id DESC
     LIMIT 1
     FOR UPDATE`
@@ -568,8 +588,8 @@ async function cajaAbiertaBloqueadaEnTx(tx: Prisma.TransactionClient, venueId: s
  * revierte (409). Se pide ANTES de reclamar el turno: Order → Payment → caja → Shift, el mismo orden que el cierre de caja (caja →
  * turno). Devuelve el id de la caja bloqueada; el `PAY_OUT` va con `salidaDelReembolsoEnTx` en ESA caja.
  */
-export async function cajaParaDevolverEnTx(tx: Prisma.TransactionClient, venueId: string): Promise<string> {
-  const sessionId = await cajaAbiertaBloqueadaEnTx(tx, venueId)
+export async function cajaParaDevolverEnTx(tx: Prisma.TransactionClient, venueId: string, caja: Caja): Promise<string> {
+  const sessionId = await cajaAbiertaBloqueadaEnTx(tx, venueId, caja)
   if (!sessionId) throw new ConflictError('Abre la caja para devolver en efectivo', 'CASH_DRAWER_NOT_OPEN')
   return sessionId
 }

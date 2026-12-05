@@ -11,6 +11,7 @@ import { GiftCardError } from '../giftCards/giftCardErrors'
 import { logAction } from '../dashboard/activity-log.service'
 import { postCashRefundToDrawer } from '../shared/cashDrawerPosting'
 import { prepararCajaDelCobro } from '../shared/cajaDelCobro'
+import { cajaDelPago } from '../shared/cajaDelAparato'
 import {
   claimShiftForRefund,
   recordPendingPaymentShiftReconciliation,
@@ -220,6 +221,7 @@ export async function createRefund(params: CreateRefundParams) {
   await postCashRefundToDrawer({
     venueId,
     refundPaymentId: payment.id,
+    caja: cajaDelPago(payment),
     method,
     amount: amountDecimal,
     staffId,

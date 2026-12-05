@@ -15,6 +15,7 @@ import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
 import { applySalePosting, createSalePostingInTx } from '@/services/inventory/inventoryPosting.service'
 import { activarSobresDeCuentaPagadaEnTx } from '../giftCards/giftCardLedger'
 import { postCashSaleToDrawer } from '@/services/shared/cashDrawerPosting'
+import { cajaDelPago } from '@/services/shared/cajaDelAparato'
 import {
   claimShiftForCapturedPayment,
   lockExistingOrderForPayment,
@@ -680,6 +681,7 @@ export async function createManualPayment(
   await postCashSaleToDrawer({
     venueId,
     paymentId: result.id,
+    caja: cajaDelPago(result),
     method: result.method,
     fundsFlow: result.fundsFlow,
     tenderTypeId: result.tenderTypeId,

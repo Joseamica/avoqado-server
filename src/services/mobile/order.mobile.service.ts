@@ -222,6 +222,7 @@ import {
 } from './precioQueVioElCliente'
 import { capturadaAntesDeLlegar, conHoraRealDelAparato, horaRealDelAparato, llegadaDeLaPeticion } from '../shared/horaRealDelAparato'
 import { cajaDelCobroDeLaPeticion, prepararCajaDelCobro } from '../shared/cajaDelCobro'
+import { cajaDelPago, sesionAbiertaWhere } from '../shared/cajaDelAparato'
 
 /**
  * «Cobrar sin red» (S6): una venta de la cola de una TERMINAL que sube más de estos minutos después de cobrarse no manda comanda a
@@ -5748,7 +5749,7 @@ export async function registrarAbonoEnTx(
       )
   // Varias cajas (D-M4): la caja en que se hizo el cobro (la sesión o el turno que capturó la venta de la cola, si no lo que dijo el
   // cobro o el aparato); la extensión la pone en este create.
-  await prepararCajaDelCobro(tx, venueId, {
+  const cajaDelCobroPreparada = await prepararCajaDelCobro(tx, venueId, {
     sesionCapturadaId: ventaDeLaCola.cajaId ?? null,
     turnoCapturadoId: entrada.turnoDelServidor === true ? null : (entrada.shiftIdDeLaVenta ?? null),
     clientCreatedAt: horaDelAparatoDelCobro,
@@ -5964,8 +5965,9 @@ export async function registrarAbonoEnTx(
   // Codex r5 código #3: el replay con su caja capturada sólo anota en ESA caja; nunca en la que se abrió después. Codex r6 código #1: vale
   // abierta o cerrada SOLA por el sistema (sin conteo: el billete está ahí y nadie firmó); contada, la repone el barrido en su ventana.
   // Un cobro en línea, como antes.
+  // Varias cajas (Task 5): la abierta de la caja DEL COBRO (la que `prepararCajaDelCobro` le puso al pago); «Ninguna», ninguna.
   const cajaAlCobrar =
-    shiftClaim.saleShiftId || shiftClaim.saleDrawerId
+    shiftClaim.saleShiftId || shiftClaim.saleDrawerId || (!ventaDeLaCola.cajaId && cajaDelCobroPreparada.tipo === 'NINGUNA')
       ? null
       : await tx.cashDrawerSession.findFirst({
           where: ventaDeLaCola.cajaId
@@ -5974,7 +5976,7 @@ export async function registrarAbonoEnTx(
                 venueId,
                 OR: [{ status: 'OPEN' }, { status: 'CLOSED', actualAmount: null, closedByStaffId: null }],
               }
-            : { venueId, status: 'OPEN', openedAt: { lte: newPayment.createdAt } },
+            : { ...sesionAbiertaWhere(venueId, cajaDelCobroPreparada), openedAt: { lte: newPayment.createdAt } },
           select: { id: true },
         })
   await input.dentroDeLaTx?.(tx, { orderId, paymentId: newPayment.id })
@@ -6571,6 +6573,7 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
       await postCashSaleToDrawer({
         venueId,
         paymentId: payment.id,
+        caja: cajaDelPago(paymentResult.newPayment),
         targetSessionId: paymentResult.cajaAlCobrarId,
         exigirAbierta: true,
         admiteCerradaSinConteo: paymentResult.cajaAlCobrarEsDeLaVenta,

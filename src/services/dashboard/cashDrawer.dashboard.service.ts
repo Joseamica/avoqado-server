@@ -129,18 +129,25 @@ export async function getDrawerStatus(venueId: string, incluirEsperado = false):
     where: { venueId, status: 'OPEN' },
     include: EVENTS_INCLUDE,
     orderBy: { openedAt: 'desc' },
+    // Una abierta por caja (índices únicos): el tope sólo frena un dato roto, nunca esconde una caja real.
+    take: 100,
   })
 
+  // Varias cajas (Task 5): cada caja tiene su gaveta abierta; la anomalía es que la MISMA caja tenga dos.
   const anomalies: DrawerAnomaly[] = []
-  if (open.length > 1) {
-    anomalies.push({
-      code: 'MULTIPLE_OPEN_SESSIONS',
-      sessionIds: open.map(s => s.id),
-      message: `Hay ${open.length} cajas abiertas al mismo tiempo; el sistema espera una sola por sucursal.`,
-    })
-  }
+  const porCaja = new Map<string, typeof open>()
+  for (const s of open) porCaja.set(s.cashRegisterId ?? '', [...(porCaja.get(s.cashRegisterId ?? '') ?? []), s])
+  for (const mismas of porCaja.values())
+    if (mismas.length > 1)
+      anomalies.push({
+        code: 'MULTIPLE_OPEN_SESSIONS',
+        sessionIds: mismas.map(s => s.id),
+        message: `Hay ${mismas.length} sesiones abiertas de la misma caja al mismo tiempo; el sistema espera una sola por caja.`,
+      })
 
-  return { open: open.length ? toView(open[0], incluirEsperado) : null, anomalies }
+  // `open` sigue siendo una (el contrato de siempre): la de la principal si está abierta; si no, la más reciente.
+  const principal = porCaja.get('')?.[0] ?? open[0]
+  return { open: principal ? toView(principal, incluirEsperado) : null, anomalies }
 }
 
 export interface DrawerSessionsQuery {

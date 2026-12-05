@@ -27,6 +27,7 @@ const VENUE = 'venue-1'
 const pagoEnEfectivo = (over: Record<string, unknown> = {}) => ({
   venueId: VENUE,
   paymentId: 'payment-1',
+  caja: { tipo: 'PRINCIPAL' as const },
   method: 'CASH',
   status: 'COMPLETED',
   type: 'REGULAR',

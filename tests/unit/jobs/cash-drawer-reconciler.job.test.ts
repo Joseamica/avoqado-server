@@ -224,7 +224,7 @@ describe('CashDrawerReconcilerJob.runNow', () => {
       findSessionsCovering: jest.fn().mockResolvedValue([sesion({ venueId: 'v2', id: 's-v2' })]),
     })
     await job.runNow()
-    expect(deps.findSessionsCovering).toHaveBeenCalledWith('v2', expect.anything())
+    expect(deps.findSessionsCovering).toHaveBeenCalledWith('v2', expect.anything(), null)
     expect(deps.postSale).toHaveBeenCalledWith(expect.anything(), 's-v2')
   })
 

@@ -458,6 +458,7 @@ import { armarComandasTrasCommit } from '../kds/kitchenTicketAuthoring.service'
 import { horaDeLaVenta } from '../mobile/precioQueVioElCliente'
 import { conHoraRealDelAparato, horaRealDelAparato, llegadaDeLaPeticion } from '../shared/horaRealDelAparato'
 import { prepararCajaDelCobro } from '../shared/cajaDelCobro'
+import { cajaDelPago } from '../shared/cajaDelAparato'
 
 /**
  * Se lanza DENTRO de la transacción para abortarla sin escribir DINERO; el `catch` la convierte
@@ -4868,6 +4869,7 @@ export async function recordOrderPayment(
     postCashSaleToDrawer({
       venueId,
       paymentId: payment.id,
+      caja: cajaDelPago(payment),
       method: payment.method,
       fundsFlow: payment.fundsFlow,
       tenderTypeId: payment.tenderTypeId,
@@ -6478,6 +6480,7 @@ export async function recordFastPayment(
     postCashSaleToDrawer({
       venueId,
       paymentId: payment.id,
+      caja: cajaDelPago(payment),
       method: payment.method,
       fundsFlow: payment.fundsFlow,
       tenderTypeId: payment.tenderTypeId,

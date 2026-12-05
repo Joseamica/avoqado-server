@@ -88,3 +88,31 @@ export async function elAparatoDeLaPeticion(
 export async function cajaDeLaPeticion(db: Pick<Prisma.TransactionClient, 'terminal'>, venueId: string): Promise<Caja> {
   return (await elAparatoDeLaPeticion(db, venueId))?.caja ?? PRINCIPAL
 }
+
+/**
+ * La caja que ya quedó guardada en un pago (`cashRegisterId` / `sinCaja`), sin consultar: se validó contra la sucursal al guardarse
+ * (`prepararCajaDelCobro`). Sin caja guardada, la principal.
+ */
+export function cajaDelPago(pago: { cashRegisterId?: string | null; sinCaja?: boolean | null }): Caja {
+  if (pago.sinCaja === true) return { tipo: 'NINGUNA' }
+  return pago.cashRegisterId ? { tipo: 'EXTRA', id: pago.cashRegisterId } : PRINCIPAL
+}
+
+/**
+ * Task 5 (cajones por caja): la gaveta ABIERTA de ESA caja. Con varias cajas no existe «la abierta de la sucursal»: cada caja tiene la
+ * suya (`CashDrawerSession_cashRegisterId_open_key`). «Ninguna» no tiene gaveta: el filtro no casa con nada.
+ */
+export function sesionAbiertaWhere(venueId: string, caja: Caja): Prisma.CashDrawerSessionWhereInput {
+  if (caja.tipo === 'NINGUNA') return { venueId, id: { in: [] } }
+  return { venueId, cashRegisterId: cajaKey(caja), status: 'OPEN' }
+}
+
+/** La gaveta abierta de la caja (`null` si no hay, o si es «Ninguna», sin consultar). */
+export async function sesionAbiertaDeLaCaja(
+  db: Pick<Prisma.TransactionClient, 'cashDrawerSession'>,
+  venueId: string,
+  caja: Caja,
+): Promise<{ id: string } | null> {
+  if (caja.tipo === 'NINGUNA') return null
+  return db.cashDrawerSession.findFirst({ where: sesionAbiertaWhere(venueId, caja), select: { id: true } })
+}

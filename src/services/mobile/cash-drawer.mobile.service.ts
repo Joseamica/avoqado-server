@@ -20,6 +20,7 @@ import {
   esChoqueDelUnico,
   turnoAbiertoDeLaCaja,
 } from '../shared/turnoDeCaja'
+import { cajaDeLaPeticion, cajaKey, sesionAbiertaWhere } from '../shared/cajaDelAparato'
 import { isAutoClosedSession } from '../shared/cashDrawerAutoClose'
 import { asegurarLaLiga } from '../shared/parejaDeCierre'
 import { paymentIdDeLaVentaDelServidor } from '../shared/cashDrawerPosting'
@@ -72,8 +73,11 @@ export function normalizeLocalId(raw: unknown, campo = 'localId'): string | null
  * Get the current open cash drawer session for a venue, including all events.
  */
 export async function getCurrentSession(venueId: string, incluirEsperado = false) {
+  // Varias cajas (Task 5): la gaveta de la caja del aparato que pregunta («Ninguna» no tiene).
+  const caja = await cajaDeLaPeticion(prisma, venueId)
+  if (caja.tipo === 'NINGUNA') return null
   const session = await prisma.cashDrawerSession.findFirst({
-    where: { venueId, status: 'OPEN' },
+    where: sesionAbiertaWhere(venueId, caja),
     include: {
       events: {
         orderBy: { createdAt: 'desc' },
@@ -820,8 +824,12 @@ export async function closeSession(params: CloseSessionParams) {
   // La concurrencia la deciden el CAS sobre `status` y el único `(venueId, localId)`: sin candados aparte.
   const conLlave = localId && params.sessionId ? { sessionId: params.sessionId, localId } : null
 
+  // Varias cajas (D-M17b, vc-r1 #6): con `sessionId` se cierra ESA gaveta (la que el aparato contó), aunque el aparato ya esté en
+  // otra caja; sin él (apps viejas), la abierta de la caja del aparato (para ellas, siempre la principal).
   const session = await prisma.cashDrawerSession.findFirst({
-    where: { venueId, status: 'OPEN' },
+    where: params.sessionId
+      ? { id: params.sessionId, venueId, status: 'OPEN' }
+      : sesionAbiertaWhere(venueId, await cajaDeLaPeticion(prisma, venueId)),
     // 🔴 `startingAmount` viene de SU COLUMNA. Derivarlo del primer evento `OPEN` hacía que
     // el fondo de caja dependiera de una fila que el propio cliente podía insertar por
     // `/sync`, y que además ordenaba por una fecha suya: un `OPEN` de $0 antedatado borraba
@@ -834,14 +842,10 @@ export async function closeSession(params: CloseSessionParams) {
     // se reproduce tarde cerraría el turno equivocado con este conteo.
     select: { id: true, startingAmount: true, shiftId: true, cashRegisterId: true },
   })
-  if (conLlave && session?.id !== conLlave.sessionId) return cierreYaHecho(venueId, conLlave.sessionId, conLlave.localId)
   if (!session) {
-    throw new NotFoundError('No hay una caja abierta')
-  }
-  // 🔴 P1 (Codex, 2ª auditoría): un cierre ENCOLADO en el aparato (sin red) llega tarde. Si trae el
-  // id de SU caja y la caja abierta ahora es OTRA, no se cierra la ajena con el conteo de la vieja:
-  // se contesta el mismo 404, que el aparato entiende como "esa ya no está abierta".
-  if (params.sessionId && params.sessionId !== session.id) {
+    if (conLlave) return cierreYaHecho(venueId, conLlave.sessionId, conLlave.localId)
+    // 🔴 P1 (Codex, 2ª auditoría): un cierre ENCOLADO que llega tarde, con el id de SU caja ya cerrada, nunca cierra otra con el
+    // conteo de la vieja: el mismo 404, que el aparato entiende como «esa ya no está abierta».
     throw new NotFoundError('No hay una caja abierta')
   }
   const actualDecimal = dollarsToDecimal(actualAmount)
@@ -1391,12 +1395,15 @@ export async function syncEvents(
   // Old clients have no durable id. One bounded interval scan covers the whole batch; each
   // timestamp must belong to exactly one candidate or the complete request is rejected.
   let legacySessions: SessionWindow[] = []
-  if (legacyDates.length > 0) {
+  // Varias cajas (Task 5): sólo las gavetas de la caja del aparato (una app vieja: la principal); «Ninguna» no tiene.
+  const cajaLegacy = legacyDates.length > 0 ? await cajaDeLaPeticion(prisma, venueId) : null
+  if (legacyDates.length > 0 && cajaLegacy && cajaLegacy.tipo !== 'NINGUNA') {
     const minLegacy = new Date(Math.min(...legacyDates.map(date => date.getTime())))
     const maxLegacy = new Date(Math.max(...legacyDates.map(date => date.getTime())))
     const candidates = await prisma.cashDrawerSession.findMany({
       where: {
         venueId,
+        cashRegisterId: cajaKey(cajaLegacy),
         openedAt: { lte: maxLegacy },
         OR: [{ closedAt: { gte: minLegacy } }, { status: 'OPEN', closedAt: null }],
       },
@@ -1812,8 +1819,9 @@ export async function syncEvents(
 // ============================================================================
 
 async function getOpenSession(venueId: string) {
+  // Varias cajas (Task 5): la gaveta de la caja del aparato; «Ninguna» no tiene (el mismo 404).
   const session = await prisma.cashDrawerSession.findFirst({
-    where: { venueId, status: 'OPEN' },
+    where: sesionAbiertaWhere(venueId, await cajaDeLaPeticion(prisma, venueId)),
   })
 
   if (!session) {

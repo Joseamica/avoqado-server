@@ -1157,6 +1157,8 @@ export async function settleCustomerBalance(
       await postCashSaleToDrawer({
         venueId,
         paymentId: s.paymentId,
+        // Varias cajas: la liquidación del panel es un pago nuevo sin aparato, de la principal (D-M15).
+        caja: { tipo: 'PRINCIPAL' },
         orderId: s.orderId,
         status: 'COMPLETED',
         type: 'REGULAR',

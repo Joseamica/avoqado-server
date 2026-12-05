@@ -2669,7 +2669,15 @@ async function closeShiftUsingRequest(
       const drawer = await Promise.race([
         // `shiftId` acota al turno (espejo de `gavetaCerrable`): la PAX no puede imprimir el
         // arqueo de la gaveta de OTRO turno junto al conteo de éste.
-        resolveShiftCashDrawer(venueId, updatedShift.startTime, updatedShift.endTime ?? new Date(), false, shiftId),
+        resolveShiftCashDrawer(
+          venueId,
+          updatedShift.startTime,
+          updatedShift.endTime ?? new Date(),
+          false,
+          shiftId,
+          undefined,
+          updatedShift.cashRegisterId,
+        ),
         new Promise<null>(resolve => setTimeout(() => resolve(null), 1500).unref?.()),
       ])
       // 🔴 Con el conteo ciego, `expectedAmount` puede venir ausente (cajón todavía ABIERTO y
