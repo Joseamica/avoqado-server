@@ -370,6 +370,34 @@ describe('Cancelar un vale externo: el insumo regresa al costo con que salió (D
     expect(lote.costPerUnit.toFixed(4)).toBe('0.0800')
   })
 
+  it('alguien corrigió el costo del lote después de emitir: la salida ya no cuadra con su lote y regresa al vigente (Codex r3 #2)', async () => {
+    const { rawMaterialId, productId } = await insumoConLotes([{ kg: 2, costo: 80 }], '1.000')
+    const ticket = await emitir(productId)
+    const salida = await prisma.rawMaterialMovement.findUniqueOrThrow({ where: { id: (await reservaDe(ticket.id)).inventoryMovementId! } })
+    await prisma.stockBatch.update({ where: { id: salida.batchId! }, data: { costPerUnit: new Prisma.Decimal('0.08') } })
+    await prisma.rawMaterial.update({ where: { id: rawMaterialId }, data: { costPerUnit: new Prisma.Decimal(20) } })
+
+    await cancelar(ticket.id)
+
+    const { lote } = await regresoDe(ticket.id)
+    expect(lote.costPerUnit.toFixed(4)).toBe('20.0000')
+  })
+
+  it('un costo de lote negativo no se hereda: regresa al vigente (Codex r3 #1)', async () => {
+    const { rawMaterialId, productId } = await insumoConLotes([{ kg: 2, costo: 80 }], '1.000')
+    const ticket = await emitir(productId)
+    const salida = await prisma.rawMaterialMovement.findUniqueOrThrow({ where: { id: (await reservaDe(ticket.id)).inventoryMovementId! } })
+    // Lote y salida coherentes entre sí, pero con costo negativo (−$10/kg ⇒ la salida guarda +$10).
+    await prisma.stockBatch.update({ where: { id: salida.batchId! }, data: { costPerUnit: new Prisma.Decimal(-10) } })
+    await prisma.rawMaterialMovement.update({ where: { id: salida.id }, data: { costImpact: new Prisma.Decimal('10.0000') } })
+    await prisma.rawMaterial.update({ where: { id: rawMaterialId }, data: { costPerUnit: new Prisma.Decimal(20) } })
+
+    await cancelar(ticket.id)
+
+    const { lote } = await regresoDe(ticket.id)
+    expect(lote.costPerUnit.toFixed(4)).toBe('20.0000')
+  })
+
   it('un promedio que no cabe en Decimal(10,4) por unidad: regresa al vigente (Codex r1 #3)', async () => {
     // 0.001 kg a $999,999.9999/kg guarda un costo de $1,000.0000 → $1,000,000/kg al dividir: no cabe.
     const { rawMaterialId, productId } = await insumoConLotes([{ kg: 1, costo: 999999.9999 }], '0.001')

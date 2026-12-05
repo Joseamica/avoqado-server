@@ -3517,8 +3517,11 @@ const COSTO_MAXIMO_DECIMAL_10_4 = new Prisma.Decimal('999999.9999')
  * - las salidas no suman exactamente la reserva (p. ej. un ajuste a mano con la misma referencia), o no hay primera salida;
  * - alguna salida, o el lote del que salió, está en otra unidad que la del insumo hoy (se cambió kg ↔ g antes o después de
  *   emitir: el costo por kg no vale por g);
- * - el promedio, o el promedio por la cantidad que regresa, no cabe en Decimal(10,4): el lote de regreso no podría volver a
- *   salir de una vez (su USAGE no cabría) y la cancelación misma tronaría al guardar su ajuste.
+ * - una salida de lote ya no cuadra con el costo de su lote (alguien corrigió el lote después de emitir: su costo guardado ya no
+ *   es de fiar);
+ * - el promedio es negativo, o él o el promedio por la cantidad que regresa no cabe en Decimal(10,4): el lote de regreso no
+ *   podría volver a salir de una vez (su USAGE no cabría) y la cancelación misma tronaría al guardar su ajuste.
+ * Caer al vigente es exactamente lo que se hacía antes de D39.
  * Las salidas se buscan en una ventana de minutos alrededor de la primera: la misma transacción las escribió, y así la consulta
  * no recorre el historial entero del insumo (sólo hay índice por insumo y por fecha, no por `reference`).
  */
@@ -3535,7 +3538,7 @@ async function costoConQueSalioLaReserva(
       cantidad: Prisma.Decimal | null
       cantidadConCosto: Prisma.Decimal | null
       costo: Prisma.Decimal | null
-      otraUnidad: bigint | number | null
+      noCuadran: bigint | number | null
     }>
   >`
     WITH primera AS (
@@ -3548,7 +3551,11 @@ async function costoConQueSalioLaReserva(
     SELECT SUM(-m.quantity) AS cantidad,
            SUM(-m.quantity) FILTER (WHERE m."costImpact" IS NOT NULL) AS "cantidadConCosto",
            SUM(-m."costImpact") FILTER (WHERE m."costImpact" IS NOT NULL) AS costo,
-           COUNT(*) FILTER (WHERE m.unit::text <> ${material.unit} OR b.unit::text <> ${material.unit}) AS "otraUnidad"
+           COUNT(*) FILTER (
+             WHERE m.unit::text <> ${material.unit}
+                OR b.unit::text <> ${material.unit}
+                OR (m."costImpact" IS NOT NULL AND ABS(m."costImpact" - m.quantity * b."costPerUnit") > 0.0001)
+           ) AS "noCuadran"
       FROM "RawMaterialMovement" m
       LEFT JOIN "StockBatch" b ON b.id = m."batchId"
       JOIN primera p
@@ -3564,20 +3571,21 @@ async function costoConQueSalioLaReserva(
   if (cantidadConCosto.lessThanOrEqualTo(0)) return vigente
   const deFiar =
     cantidad.toDecimalPlaces(3).equals(new Prisma.Decimal(reservation.quantityBaseUnits).toDecimalPlaces(3)) &&
-    Number(fila?.otraUnidad ?? 0) === 0
+    Number(fila?.noCuadran ?? 0) === 0
   if (!deFiar) {
-    logger.warn('[Vales por área] Las salidas de la reserva no cuadran: el insumo regresa al costo vigente', {
+    logger.warn('[Vales por área] Las salidas de la reserva no cuadran (cantidad, unidad o lote): el insumo regresa al costo vigente', {
       reservationId: reservation.id,
       rawMaterialId: reservation.inventoryId,
       cantidadSalida: cantidad.toString(),
       cantidadReserva: new Prisma.Decimal(reservation.quantityBaseUnits).toString(),
-      otraUnidad: Number(fila?.otraUnidad ?? 0),
+      salidasQueNoCuadran: Number(fila?.noCuadran ?? 0),
     })
     return vigente
   }
   const costo = new Prisma.Decimal(fila?.costo ?? 0).add(cantidad.sub(cantidadConCosto).mul(vigente))
   const porUnidad = costo.div(cantidad).toDecimalPlaces(4)
   if (
+    porUnidad.isNegative() ||
     porUnidad.greaterThan(COSTO_MAXIMO_DECIMAL_10_4) ||
     porUnidad.mul(reservation.quantityBaseUnits).toDecimalPlaces(4).greaterThan(COSTO_MAXIMO_DECIMAL_10_4)
   ) {
