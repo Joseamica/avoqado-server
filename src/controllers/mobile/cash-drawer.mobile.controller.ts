@@ -7,7 +7,7 @@
 import { NextFunction, Request, Response } from 'express'
 import * as cashDrawerService from '../../services/mobile/cash-drawer.mobile.service'
 import { centavosDelRetiro } from '../../lib/llaveDelRetiro'
-import { BadRequestError } from '../../errors/AppError'
+import { BadRequestError, ConflictError } from '../../errors/AppError'
 import { pideDiaDeNegocio } from '../../utils/diaDeNegocio'
 
 /**
@@ -214,7 +214,7 @@ export const closeSession = async (req: Request, res: Response, next: NextFuncti
   try {
     const { venueId } = req.params
     const staffId = req.authContext?.userId || ''
-    const { actualAmount, note, staffName, sessionId } = req.body
+    const { actualAmount, note, staffName, sessionId, localId } = req.body
 
     if (actualAmount === undefined || actualAmount === null) {
       return res.status(400).json({ success: false, message: 'actualAmount es requerido' })
@@ -227,10 +227,16 @@ export const closeSession = async (req: Request, res: Response, next: NextFuncti
       actualAmount: Number(actualAmount),
       note,
       sessionId: typeof sessionId === 'string' ? sessionId : null,
+      localId,
     })
 
     return res.json({ success: true, data: session })
   } catch (error) {
+    // hz:de3ca3e4:D1 — la caja la cerró OTRO: el POS lee `code` y `corte` al mismo nivel (sólo llega con `localId`; las apps viejas no lo ven).
+    if (error instanceof ConflictError && error.code === 'CAJA_YA_CERRADA') {
+      const { corte } = error.details as { corte: unknown }
+      return res.status(409).json({ success: false, message: error.message, code: error.code, corte })
+    }
     next(error)
   }
 }

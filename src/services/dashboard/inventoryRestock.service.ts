@@ -24,10 +24,10 @@ import { renglonesQueSeReponen } from '../inventory/reponerLoQueFalta'
  *   - QUANTITY: atomic increment on the product's `Inventory` row + ADJUSTMENT
  *     movement.
  *   - RECIPE:   for each recipe line (skipping optional/variable lines), call
- *     `adjustStock` on the raw material with `quantity * portions`. This
- *     creates a new batch at current cost and an ADJUSTMENT movement. Note
- *     this is an approximation — FIFO batches consumed during the original
- *     sale aren't tracked back to their exact origin.
+ *     `adjustStock` on the raw material with `quantity * portions`. With the
+ *     refunded `orderItemId` (its CUSTOMER_RETURN line), the new batch enters
+ *     at the cost that left for THAT renglón and the movement is linked to the
+ *     line (hz:fadcb147:D33); without it, at current cost, as before.
  *
  *     Modifier substitutions (SUBSTITUTION mode) are *not* reversed here —
  *     the default recipe ingredients are the ones restocked.
@@ -42,6 +42,8 @@ export async function restockItem(args: {
   staffId?: string
   /** Override del motivo del movimiento (p.ej. reversa por rollback de pago). */
   reason?: string
+  /** El renglón devuelto: liga el regreso de los insumos a su línea del vale CUSTOMER_RETURN de este reembolso (D33). */
+  orderItemId?: string
 }) {
   const { venueId, productId, quantity, refundPaymentId, staffId } = args
 
@@ -95,6 +97,20 @@ export async function restockItem(args: {
       include: { lines: { include: { rawMaterial: { select: { id: true, name: true, unit: true } } } } },
     })
     if (!recipe) return
+    // D33: la línea CUSTOMER_RETURN de este renglón en el vale de este reembolso (la anota `anotarRegresoEnTx`, también la de receta).
+    const lineaDelVale = args.orderItemId
+      ? await prisma.inventoryPostingLine.findFirst({
+          where: {
+            effectKey: args.orderItemId,
+            posting: { venueId, sourceKind: 'REFUND_PAYMENT', sourceId: refundPaymentId, effectKind: 'CUSTOMER_RETURN' },
+          },
+          select: { id: true, posting: { select: { orderId: true } } },
+        })
+      : null
+    const regreso =
+      lineaDelVale?.posting.orderId && args.orderItemId
+        ? { postingLineId: lineaDelVale.id, orderId: lineaDelVale.posting.orderId, orderItemId: args.orderItemId }
+        : undefined
 
     for (const line of recipe.lines) {
       if (line.isOptional) continue
@@ -109,17 +125,14 @@ export async function restockItem(args: {
       if (addQty <= 0) continue
 
       try {
-        await adjustStock(
-          venueId,
-          line.rawMaterialId,
-          {
-            quantity: addQty,
-            type: RawMaterialMovementType.ADJUSTMENT,
-            reason: args.reason ?? `Refund restock for ${product.name} (paymentId=${refundPaymentId})`,
-            reference: refundPaymentId,
-          },
-          staffId,
-        )
+        const ajuste = {
+          quantity: addQty,
+          type: RawMaterialMovementType.ADJUSTMENT,
+          reason: args.reason ?? `Refund restock for ${product.name} (paymentId=${refundPaymentId})`,
+          reference: refundPaymentId,
+        }
+        if (regreso) await adjustStock(venueId, line.rawMaterialId, ajuste, staffId, regreso)
+        else await adjustStock(venueId, line.rawMaterialId, ajuste, staffId)
       } catch (err: any) {
         logger.warn('[INVENTORY RESTOCK] Failed to restock raw material', {
           rawMaterialId: line.rawMaterialId,
@@ -163,7 +176,14 @@ export async function restockOrderItems(args: {
   let restocked = 0
   for (const item of renglones) {
     try {
-      await restockItem({ venueId, productId: item.productId, quantity: item.quantity, refundPaymentId, staffId })
+      await restockItem({
+        venueId,
+        productId: item.productId,
+        quantity: item.quantity,
+        refundPaymentId,
+        staffId,
+        orderItemId: item.orderItemId,
+      })
       restocked++
     } catch (err: any) {
       logger.warn('[INVENTORY RESTOCK] Failed to restock order item', {

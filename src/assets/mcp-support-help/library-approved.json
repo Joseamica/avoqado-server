@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-05T05:33:26.693Z",
-  "approvedHash": "3b5fda59c95956e7e5ce9e782fe3c6a5e219d0a7027dd7b1f97a42bf39160979",
+  "approvedAt": "2026-12-05T08:28:06.949Z",
+  "approvedHash": "9ed3fc6ece8c400ff70a3f12423dba50a50890cba284daa73fc74aa706048c76",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -1264,6 +1264,10 @@
       "requiredPermissions": [
         "tpv-terminal:settings"
       ]
+    },
+    "tpv/cobro/sin-permiso-de-cobrar": {
+      "sha256": "4a991241b4e3168e1fa2f8ccf9f5a04c77ceeb9df37fd8d86894a11c4cf998b0",
+      "requiredPermissions": []
     },
     "tpv/cobro/tarjeta-no-pasa-nexgo": {
       "sha256": "cb18206c8587280c749703423d4f7dce755230072ac9c5436fb9e71c74751bc9",
