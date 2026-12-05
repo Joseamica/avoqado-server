@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-05T08:28:06.949Z",
-  "approvedHash": "9ed3fc6ece8c400ff70a3f12423dba50a50890cba284daa73fc74aa706048c76",
+  "approvedAt": "2026-12-05T17:49:22.912Z",
+  "approvedHash": "7c409e66e1f1420158ded0a31b75c36cbd8861aaa5440765f7e37b630e997e3d",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -1359,7 +1359,11 @@
       ]
     },
     "tpv/recibos/no-imprime-pax": {
-      "sha256": "4b59595c2a19dab3187cc615b28ef9423acbf16a18643de875257938373ba364",
+      "sha256": "9f6872f860b733fda44e379668d3afb3a8a70f83e9a68d12caa18d5ab53bdb6a",
+      "requiredPermissions": []
+    },
+    "tpv/recibos/no-imprime-pax-anterior": {
+      "sha256": "8052b17f00adf425c3b479142fb1e771fdc906a246a4b790fc28ec3825a8780c",
       "requiredPermissions": []
     },
     "tpv/reembolsos/reembolsar-cobro-nexgo": {
