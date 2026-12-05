@@ -388,27 +388,39 @@ describe('varias cajas · barrido antes de cada firma', () => {
     expect(r && Number(r.esperado)).toBe(580)
   })
 
-  it('TPV: un cobro de antes de abrir que entra entre esperadoDelCajonAbierto y el cierre de la gaveta queda en la gaveta', async () => {
+  // Codex vc-codigo-r1 #2: la ruta real de la TPV (`shift.tpv.service`) pasa el esperado que ya firmó el turno ($500). El cobro que entra
+  // entre esa foto y el cierre de la gaveta no se barre al cerrar (la gaveta firmaría $500 con el movimiento adentro y el conciliador ya no
+  // lo vería): lo repone el conciliador en la cerrada y recalcula las DOS firmas, gaveta y turno, con registro.
+  it('TPV: un cobro de antes de abrir que entra entre el esperado del turno y el cierre de la gaveta lo corrige el conciliador en las dos firmas', async () => {
     const n = await negocio()
     await n.abrir(n.barra, 500)
     const s = await sesionAbierta(n.venueId, n.barraId)
-    expect(Number((await esperadoDelCajonAbierto(n.venueId, s.shiftId!, new Date()))?.esperado)).toBe(500)
+    const foto = await esperadoDelCajonAbierto(n.venueId, s.shiftId!, new Date())
+    expect(Number(foto?.esperado)).toBe(500)
 
     // Entra justo después de que la TPV leyó su esperado, antes de que el turno cierre la gaveta.
     const hora = minutos(s.openedAt, -15)
     await n.cobro(80, hora, new Date())
-    await prisma.shift.update({ where: { id: s.shiftId! }, data: { status: 'CLOSED', endTime: new Date() } })
+    // El turno firma con la foto: contó $580, esperaba $500.
+    await prisma.shift.update({
+      where: { id: s.shiftId! },
+      data: { status: 'CLOSED', endTime: new Date(), cashDeclared: d(580), cashDifference: d(80) },
+    })
     await cerrarTurnoDeCaja({
       venueId: n.venueId,
       staffId: n.staffId,
       source: 'TURNO_TPV',
       yaCerrado: { shiftId: s.shiftId! },
       conteo: d(580),
+      esperadoDelCajon: foto!.esperado,
     })
+    expect((await prisma.cashDrawerSession.findUniqueOrThrow({ where: { id: s.id } })).status).toBe('CLOSED')
+
+    await new CashDrawerReconcilerJob({ cron: { start: () => undefined, stop: () => undefined }, now: () => hace(-10) }).runNow()
 
     const cerrada = await prisma.cashDrawerSession.findUniqueOrThrow({ where: { id: s.id } })
-    expect(cerrada.status).toBe('CLOSED')
     expect(Number(cerrada.overShort)).toBe(0)
+    expect(Number((await prisma.shift.findUniqueOrThrow({ where: { id: s.shiftId! } })).cashDifference)).toBe(0)
     expect((await eventos(s.id)).find(e => e.type === 'CASH_SALE')?.note).toBe(notaAntesDeAbrir(hora, n.timezone))
   })
 })

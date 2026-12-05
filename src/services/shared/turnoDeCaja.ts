@@ -1698,7 +1698,10 @@ async function cerrarLaGavetaDelTurno(p: CerrarTurnoDeCajaParams, shiftId: strin
   const resultado = await prisma.$transaction(async tx => {
     // Task 7: `FOR UPDATE` de la gaveta abierta → lo cobrado antes de abrir → CAS. Si el CAS pierde, la transacción entera (barrido
     // incluido) se descarta.
-    await adoptarAntesDeFirmar(tx, venueId, gaveta.id)
+    // Codex vc-codigo-r1 #2: si el turno ya firmó con su foto del esperado (la TPV), el segundo barrido NO entra aquí: la gaveta firmaría
+    // esa foto con el movimiento adentro y el conciliador ya no lo vería. Lo cobrado en ese hueco lo repone el conciliador en la gaveta
+    // cerrada y recalcula las dos firmas (gaveta y turno), con su registro.
+    if (p.esperadoDelCajon == null) await adoptarAntesDeFirmar(tx, venueId, gaveta.id)
     // 🔴 El CAS toma (o ya tiene) el candado de la fila: un cobro que quiera sumar al cajón espera
     // y al re-evaluar ya no encuentra la caja abierta. Lo que se lee bajo el candado es lo que se
     // firma. Es exactamente el orden de `closeSession`.
