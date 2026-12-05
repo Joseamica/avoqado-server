@@ -3563,10 +3563,9 @@ router.post(
 router.post(
   '/venues/:venueId/cash-drawer/close',
   authenticateTokenMiddleware,
-  // hz:211a4ce9:D4 — un cierre ya guardado (misma llave y caja) se confirma ANTES del permiso: quitárselo a la cajera entre el envío
-  // y el reintento no convierte en «rechazado» un cierre que existe. Cualquier otro caso sigue al permiso como siempre.
-  cashDrawerMobileController.devolverCierreYaRegistrado,
-  checkPermission('payments:create'),
+  // hz:211a4ce9:D4 — si el permiso dice «no», el reintento de un cierre ya guardado (misma llave y caja) pasa a confirmarse: quitárselo
+  // a la cajera entre el envío y el reintento no convierte en «rechazado» un cierre que existe. Con el permiso, todo igual.
+  checkPermission('payments:create', { reintentoYaAplicado: cashDrawerMobileController.esCierreYaGuardado }),
   cashDrawerMobileController.closeSession,
 )
 

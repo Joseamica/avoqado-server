@@ -754,13 +754,13 @@ async function terminarElTurnoDeEsteCierre(
 }
 
 /**
- * hz:211a4ce9:D4 — ¿esta llave ya cerró ESTA caja? Es la parte de `cierreYaHecho` que no depende de quién pregunta: la usa el atajo
- * `devolverCierreYaRegistrado`, que corre ANTES del permiso de la ruta. Un cierre que el SERVIDOR ya guardó se reconoce aunque a la
- * cajera le hayan quitado el permiso entre el envío y el reintento (como la idempotencia de Stripe: la llave ya aplicada contesta su
- * resultado, no vuelve a autorizarse). Dos pasos para que el atajo distinga «no pude leer» (sigue al permiso, como antes) de «el turno
- * todavía se está cerrando» (el 500 de siempre, para que el POS reintente):
+ * hz:211a4ce9:D4 — ¿esta llave ya cerró ESTA caja? Es la parte de `cierreYaHecho` que no depende de quién pregunta: la usa
+ * `esCierreYaGuardado`, el gancho que `checkPermission` corre sólo cuando el permiso dice «no». Un cierre que el SERVIDOR ya guardó
+ * se reconoce aunque a la cajera le hayan quitado el permiso entre el envío y el reintento (como la idempotencia de Stripe: la llave
+ * ya aplicada contesta su resultado, no vuelve a autorizarse). Dos pasos para distinguir «no pude leer» (el 403 de siempre) de «el
+ * turno todavía se está cerrando» (el 500 de siempre, para que el POS reintente):
  *   · `cierrePropioYaGuardado` sólo LEE: la caja si la llave cerró ESA caja de ESA sucursal; si no (otra llave, caja abierta, otra
- *     sucursal), `null` y la ruta sigue su cadena normal: permiso y luego `closeSession`.
+ *     sucursal), `null` y queda el 403.
  *   · `confirmarReintentoDelCierre` termina el turno de ESE cierre antes de confirmar (`terminarElTurnoDeEsteCierre`), igual que el
  *     reintento de siempre: es la segunda mitad del mismo cierre ya autorizado, no una escritura nueva.
  */

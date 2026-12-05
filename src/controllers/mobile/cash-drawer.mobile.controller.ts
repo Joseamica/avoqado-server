@@ -10,7 +10,6 @@ import { centavosDelRetiro } from '../../lib/llaveDelRetiro'
 import { BadRequestError, ConflictError } from '../../errors/AppError'
 import { pideDiaDeNegocio } from '../../utils/diaDeNegocio'
 import logger from '../../config/logger'
-import { resolveUserRoleForVenue } from '../../middlewares/checkPermission.middleware'
 
 /**
  * Get current open cash drawer session
@@ -209,60 +208,34 @@ export const payOut = async (req: Request, res: Response, next: NextFunction) =>
 }
 
 /**
- * hz:211a4ce9:D4 — atajo ANTES del permiso de la ruta del cierre (`payments:create`). Si el POS reenvía un cierre que el SERVIDOR ya
- * guardó (misma llave `localId` y misma caja `sessionId`; la respuesta del primero se perdió), contesta el 200 de reintento de siempre
- * aunque a la cajera le hayan quitado el permiso entre el envío y el reintento. Sin esto el reintento recibía 403 y ANDROID marcaba
- * «rechazado» un cierre que sí existe.
- *
- * Sólo se salta el PERMISO, nunca el acceso (Codex D4 r1): token del MISMO negocio de la URL, la persona activa y con acceso vigente a
- * la sucursal (`resolveUserRoleForVenue`, el mismo que usa `checkPermission`: a quien dieron de baja le sigue tocando el 403), y el
- * cuerpo con `actualAmount` válido, como pide `closeSession` (sin él o negativo, el 400 de siempre). Si algo de eso falta, si la llave no cerró esta
- * caja o si no se pudo LEER, sigue la cadena normal (permiso, luego `closeSession`). Sólo un error al terminar el turno de ese cierre
- * (el 500 de «todavía se está cerrando») se contesta aquí, igual que en el reintento de siempre.
- * @route POST /api/v1/mobile/venues/:venueId/cash-drawer/close
+ * hz:211a4ce9:D4 — el gancho `reintentoYaAplicado` de `checkPermission('payments:create')` en la ruta del cierre. Sólo corre cuando
+ * el permiso ya dijo «no» (la persona sí tiene acceso a la sucursal): ¿este cuerpo es el reintento de un cierre que el SERVIDOR ya
+ * guardó? Lo es si trae la llave (`localId`) y la caja (`sessionId`), un importe que `closeSession` aceptaría, y esa llave cerró ESA
+ * caja de ESTA sucursal. Si sí, deja la caja en `req` y el controlador contesta el 200 de reintento de siempre; si no, el 403 de
+ * siempre. Sin esto, quitarle el permiso a la cajera entre el envío y el reintento convertía en «rechazado» (ANDROID) un cierre que
+ * existe. Sólo lee.
  */
-export const devolverCierreYaRegistrado = async (req: Request, res: Response, next: NextFunction) => {
-  const { venueId } = req.params
-  const authContext = req.authContext
-  if (!venueId || !authContext?.userId || authContext.venueId !== venueId) return next()
+export const esCierreYaGuardado = async (req: Request, venueId: string): Promise<boolean> => {
   const body = req.body ?? {}
-  // Lo mismo que rechaza `closeSession` (400) no toma el atajo: sin importe, o negativo (Codex D4 r1 #2 y r2 #2).
-  if (body.actualAmount === undefined || body.actualAmount === null || !(Number(body.actualAmount) >= 0)) return next()
+  let importe = NaN
+  try {
+    importe = body.actualAmount === undefined || body.actualAmount === null ? NaN : Number(body.actualAmount)
+  } catch {
+    return false
+  }
+  if (!(importe >= 0)) return false
   const sessionId = typeof body.sessionId === 'string' && body.sessionId.length > 0 ? body.sessionId : null
   let localId: string | null = null
   try {
     localId = cashDrawerService.normalizeLocalId(body.localId)
   } catch {
-    localId = null // llave inservible: sigue la cadena normal, que decide (403 o 400)
+    return false
   }
-  if (!sessionId || !localId) return next()
-
-  let caja: Awaited<ReturnType<typeof cashDrawerService.cierrePropioYaGuardado>> = null
-  try {
-    const acceso = await resolveUserRoleForVenue({
-      userId: authContext.userId,
-      targetVenueId: venueId,
-      tokenVenueId: authContext.venueId,
-      tokenRole: authContext.role,
-      // Sin `req` A PROPÓSITO (Codex D4 r2 #1): con él, `checkPermission` reusaría esta lectura y un permiso quitado mientras se
-      // busca la llave dejaría pasar un cierre NUEVO. Así el permiso se lee después de la búsqueda, como antes del atajo.
-    })
-    if (!acceso.role) return next()
-    caja = await cashDrawerService.cierrePropioYaGuardado(venueId, sessionId, localId)
-  } catch (error) {
-    // No se pudo leer: que decida la cadena de siempre (el permiso, como antes de este atajo).
-    logger.warn('💵 [CASH-DRAWER] No se pudo revisar si el cierre ya estaba guardado; sigue al permiso', { sessionId, error })
-    return next()
-  }
-  if (!caja) return next()
-
-  try {
-    const reintento = await cashDrawerService.confirmarReintentoDelCierre(venueId, caja)
-    logger.info('💵 [CASH-DRAWER] Cierre ya registrado (reintento) — se confirma antes del permiso de la ruta', { sessionId })
-    return res.json({ success: true, data: reintento })
-  } catch (error) {
-    return next(error)
-  }
+  if (!sessionId || !localId) return false
+  const caja = await cashDrawerService.cierrePropioYaGuardado(venueId, sessionId, localId)
+  if (!caja) return false
+  ;(req as any).cierreYaGuardado = caja
+  return true
 }
 
 /**
@@ -272,6 +245,17 @@ export const devolverCierreYaRegistrado = async (req: Request, res: Response, ne
 export const closeSession = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { venueId } = req.params
+    // hz:211a4ce9:D4 — sin el permiso sólo llega aquí el reintento de un cierre ya guardado (`esCierreYaGuardado`): se confirma y
+    // nada más. Nunca cierra una caja con esta petición.
+    if ((req as any).reintentoSinPermiso) {
+      const caja = (req as any).cierreYaGuardado
+      if (!caja) return res.status(403).json({ error: 'Forbidden', message: "Permission 'payments:create' required" })
+      const reintento = await cashDrawerService.confirmarReintentoDelCierre(venueId, caja)
+      logger.info('💵 [CASH-DRAWER] Cierre ya registrado (reintento sin el permiso) — se confirma sin volver a cerrar', {
+        sessionId: caja.id,
+      })
+      return res.json({ success: true, data: reintento })
+    }
     const staffId = req.authContext?.userId || ''
     const { actualAmount, note, staffName, sessionId, localId } = req.body
 

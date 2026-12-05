@@ -357,7 +357,19 @@ export function esTarjetaYaCobradaEnLaTerminal(req: Request, venueId: string): b
   )
 }
 
-export const checkPermission = (requiredPermission: string, opciones: { tarjetaYaCobrada?: boolean } = {}) => {
+/**
+ * hz:211a4ce9:D4 — una operación con LLAVE que el SERVIDOR ya aplicó contesta su resultado aunque quien la reenvía ya no tenga el
+ * permiso (como la idempotencia de Stripe). Se pregunta SÓLO en el camino del «no», después de comprobar el acceso a la sucursal y
+ * el PIN de gerente: quien tiene el permiso sigue exactamente igual (sin consultas de más ni carreras), y quien no lo tiene sólo pasa
+ * si la ruta reconoce la llave como ya aplicada. La ruta deja en `req` lo que necesita su controlador; un error al preguntar es el
+ * 403 de siempre.
+ */
+export type ReintentoYaAplicado = (req: Request, venueId: string) => Promise<boolean>
+
+export const checkPermission = (
+  requiredPermission: string,
+  opciones: { tarjetaYaCobrada?: boolean; reintentoYaAplicado?: ReintentoYaAplicado } = {},
+) => {
   const middleware = async (req: Request, res: Response, next: NextFunction) => {
     try {
       // authContext should be attached by authenticateToken middleware
@@ -552,6 +564,24 @@ export const checkPermission = (requiredPermission: string, opciones: { tarjetaY
           return next()
         }
 
+        if (opciones.reintentoYaAplicado) {
+          let yaAplicado = false
+          try {
+            yaAplicado = await opciones.reintentoYaAplicado(req, venueId)
+          } catch (error) {
+            logger.warn(`checkPermission: no se pudo revisar si la operación ya estaba aplicada; sigue el 403`, { venueId, error })
+          }
+          if (yaAplicado) {
+            ;(req as any).reintentoSinPermiso = { permiso: requiredPermission, rol: userRole }
+            logger.info(`checkPermission: '${requiredPermission}' faltaba, pero es el reintento de una operación ya aplicada`, {
+              venueId,
+              staffId: authContext.userId,
+              userRole,
+            })
+            return next()
+          }
+        }
+
         logger.warn(
           `checkPermission: User ${authContext.userId} (${userRole}) denied access to '${requiredPermission}' in venue ${venueId}`,
         )
@@ -621,6 +651,7 @@ export const checkPermission = (requiredPermission: string, opciones: { tarjetaY
   // exige cada endpoint sin ejecutar el middleware.
   ;(middleware as any).requiredPermission = requiredPermission
   if (opciones.tarjetaYaCobrada) (middleware as any).tarjetaYaCobrada = true
+  if (opciones.reintentoYaAplicado) (middleware as any).reintentoYaAplicado = opciones.reintentoYaAplicado
   return middleware
 }
 
