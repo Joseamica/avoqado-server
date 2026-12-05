@@ -186,7 +186,7 @@ describe('denyDeliveryOrder — un pedido YA ACEPTADO (F2)', () => {
     expect(tomarReserva).toHaveBeenCalledWith('order1', 'DENY')
     expect(api).toHaveBeenCalledTimes(1)
     expect(api.mock.calls[0][0]).toMatchObject({ method: 'POST', path: '/v1/delivery/order/uuid-uber-1/cancel', storeId: 'store-uber' })
-    expect(cancelDeliveryOrder).toHaveBeenCalledWith('uuid-uber-1', 'UBER_EATS', 'el negocio no pudo prepararlo: OUT_OF_ITEMS')
+    expect(cancelDeliveryOrder).toHaveBeenCalledWith('uuid-uber-1', 'UBER_EATS', 'el negocio no pudo prepararlo: OUT_OF_ITEMS', 'staff1')
   })
 
   it('Uber que rechaza la cancelación ⇒ FAILED y NO se cancela en Avoqado (como hoy)', async () => {
@@ -212,7 +212,7 @@ describe('REGRESIÓN — lo que no cambia', () => {
     // Un rechazo antes de aceptar no necesita el crudo: no se lee.
     for (const [args] of (prisma.order.findFirst as jest.Mock).mock.calls) expect(args.select).not.toHaveProperty('posRawData')
     expect(mockRechazarPedidoRappi).toHaveBeenCalledWith('722609056', '900175625', 'OUT_OF_ITEMS')
-    expect(cancelDeliveryOrder).toHaveBeenCalledWith('722609056', 'RAPPI', 'rechazado por el negocio: OUT_OF_ITEMS')
+    expect(cancelDeliveryOrder).toHaveBeenCalledWith('722609056', 'RAPPI', 'rechazado por el negocio: OUT_OF_ITEMS', 'staff1')
   })
 
   it('un pedido ya cancelado ⇒ ALREADY_DONE, sin hablarle a nadie', async () => {
