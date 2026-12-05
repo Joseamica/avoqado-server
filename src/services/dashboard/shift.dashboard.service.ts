@@ -1027,7 +1027,7 @@ export interface UpdateShiftData {
    *     abrir turno o caja da **409 `CASH_SHIFT_ALREADY_OPEN` para siempre**, y `claimShiftForClose`
    *     tampoco lo cierra. Sólo lo destraba un UPDATE a mano en Postgres.
    *   · `endTime: null` sobre un turno cerrado lo hace pasar por abierto ante la PAX mientras
-   *     `turnoAbiertoDelNegocio` sigue devolviendo `null` ⇒ el día entero cobra sin turno.
+   *     `turnoAbiertoDeLaCaja` sigue devolviendo `null` ⇒ el día entero cobra sin turno.
    *   · `startTime` mueve la ventana con la que se resuelven la gaveta y los cobros huérfanos
    *     del turno: cambia el descuadre YA firmado sin tocar un solo cobro.
    *
@@ -1574,7 +1574,8 @@ export async function updateShift(
   // no se mueve aunque sus cobros hayan cambiado después. Una consulta agrupada por cómo entró el dinero: pocas filas, no el día.
   const efectivoFueraDelCajon = async () => {
     const grupos = await prisma.payment.groupBy({
-      by: ['method', 'fundsFlow', 'tenderCountsAsCash'],
+      // Varias cajas (vc-r2 #9): `sinCaja` también, porque lo de un aparato sin caja no está en el cajón.
+      by: ['method', 'fundsFlow', 'tenderCountsAsCash', 'sinCaja'],
       where: { venueId, shiftId: existingShift.id, status: 'COMPLETED' },
       _sum: { amount: true, tipAmount: true, cashRoundingAmount: true },
     })
@@ -1583,6 +1584,7 @@ export async function updateShift(
         method: g.method,
         fundsFlow: g.fundsFlow,
         tenderCountsAsCash: g.tenderCountsAsCash,
+        sinCaja: g.sinCaja,
         amount: g._sum.amount,
         tipAmount: g._sum.tipAmount,
         cashRoundingAmount: g._sum.cashRoundingAmount,

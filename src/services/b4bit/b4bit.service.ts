@@ -37,7 +37,8 @@ import {
 } from '../shared/paymentShiftClaim'
 import { countPriorCompletedPayments } from '../shared/priorCompletedPayments'
 import { notarDineroEnFolioCerradoEnTx } from '../shared/cuentaCancelada'
-import { turnoAbiertoDelNegocio } from '../shared/turnoDeCaja'
+import { turnoAbiertoDeLaCaja } from '../shared/turnoDeCaja'
+import { cajaDelCobroDeLaPeticion } from '../shared/cajaDelCobro'
 import { generateDigitalReceipt, generateReceiptUrl } from '../tpv/digitalReceipt.tpv.service'
 import { enqueuePaymentCommissionInTx } from '../tpv/paymentEffects.service'
 import { assertVenueSalesEnabled } from '../venueSalesGuard'
@@ -396,7 +397,7 @@ export async function initiateCryptoPayment(
       //
       // `null` es un desenlace legítimo: un negocio sin turno abierto sigue vendiendo, y el cobro se
       // registra sin turno — nunca en uno ajeno ni en uno cerrado.
-      const turnoDelNegocio = await turnoAbiertoDelNegocio(tx, venueId)
+      const turnoDelNegocio = await turnoAbiertoDeLaCaja(tx, venueId, await cajaDelCobroDeLaPeticion(tx, venueId))
 
       if (!orderIdToUse) {
         // Generate order number

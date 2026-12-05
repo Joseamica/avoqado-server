@@ -71,6 +71,7 @@ describe('createOrderFromReservation — la orden del check-in cae en el turno d
     expect(prismaMock.shift.findFirst).toHaveBeenCalledTimes(1)
     expect((prismaMock.shift.findFirst as jest.Mock).mock.calls[0][0].where).toEqual({
       venueId: VENUE,
+      cashRegisterId: null,
       status: 'OPEN',
       endTime: null,
     })
@@ -97,6 +98,6 @@ describe('createOrderFromReservation — la orden del check-in cae en el turno d
       require('path').join(__dirname, '../../../../src/services/reservation/createOrderFromReservation.ts'),
       'utf8',
     )
-    expect(fuente).toMatch(/turnoAbiertoDelNegocio\(tx,\s*venueId\)/)
+    expect(fuente).toMatch(/turnoAbiertoDeLaCaja\(tx,\s*venueId,/)
   })
 })

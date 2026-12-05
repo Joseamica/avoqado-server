@@ -63,7 +63,8 @@ async function findActiveShiftForVenue(db: ShiftLifecycleDb, venueId: string): P
   // La definición de «turno vivo» vive UNA vez (`turnoVivoWhere`); aquí antes había una copia
   // literal que el guard de `turnoDeCaja.guard.test.ts` no veía (sólo lee ese archivo).
   return db.shift.findFirst({
-    where: turnoVivoWhere(venueId),
+    // SoftRestaurant no conoce las varias cajas: su turno es siempre el de la principal.
+    where: turnoVivoWhere(venueId, { tipo: 'PRINCIPAL' }),
     orderBy: { startTime: 'desc' },
     select: { id: true, status: true },
   })

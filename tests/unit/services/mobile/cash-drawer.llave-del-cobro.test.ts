@@ -20,7 +20,8 @@ jest.mock('@/config/logger', () => ({
 jest.mock('@/services/shared/turnoDeCaja', () => ({
   abrirTurnoDeCaja: jest.fn().mockResolvedValue({ cashDrawerSessionId: 'session-1', shiftId: null, cajaCreada: true, shiftCreado: false }),
   cerrarTurnoDeCaja: jest.fn().mockResolvedValue({ shiftCerradoId: null }),
-  turnoAbiertoDelNegocio: jest.fn().mockResolvedValue(null),
+  turnoAbiertoDeLaCaja: jest.fn().mockResolvedValue(null),
+  cajaDeLaFila: jest.fn().mockResolvedValue({ tipo: 'PRINCIPAL' }),
 }))
 jest.mock('@/services/shared/parejaDeCierre', () => ({ asegurarLaLiga: jest.fn().mockResolvedValue(false) }))
 

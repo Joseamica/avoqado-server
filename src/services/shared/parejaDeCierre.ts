@@ -20,7 +20,7 @@ import { ESTADOS_DE_TURNO_VIVO } from './turnoDeCaja'
  *     Cuando la tarde cierre, su conteo cerrará un turno cuyos totales cubren TODO el día,
  *     incluida la mañana que ya se contó aparte. Un solo turno firmando dos arqueos.
  *   · **ACEPTAR DINERO SOBRE UNA GAVETA CUYO TURNO YA CERRÓ.** La PAX cierra el turno a las 20:05
- *     y la mitad de la gaveta falla. `turnoAbiertoDelNegocio` ya devuelve `null`, así que cada
+ *     y la mitad de la gaveta falla. `turnoAbiertoDeLaCaja` ya devuelve `null`, así que cada
  *     cobro nuevo nace sin turno — pero `cashDrawerPosting` sigue posteando su `CASH_SALE` a la
  *     gaveta, que sigue OPEN. El efectivo se acumula en una caja que ya nadie va a cuadrar.
  *

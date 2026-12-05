@@ -919,6 +919,7 @@ export async function writeRefundInTx(
     forcePendingReason: sinClasificar ? ('UNCLASSIFIED_REFUND_COMPONENT_HISTORY' as const) : undefined,
     // `INHERIT_ORIGINAL`: el turno del cobro original, sin reclamar ni descontar ninguno.
     inherit: input.shift === 'INHERIT_ORIGINAL' ? { shiftId: original.shiftId } : undefined,
+    pagoOriginalId: original.id,
   })
   const shiftId = shiftClaim.shiftId
 

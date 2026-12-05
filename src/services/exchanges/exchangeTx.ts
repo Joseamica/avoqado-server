@@ -7,7 +7,8 @@ import type { Payment, ExchangeStatus } from '@prisma/client'
 import { TOPES_POR_ORDEN } from '../fiscal/librosDeOrdenes'
 import { computeOrderBalance } from '../shared/orderBalance'
 import { lockExistingOrderForPayment, MAX_ORDER_LOCK_SCOPE } from '../shared/paymentShiftClaim'
-import { turnoAbiertoDelNegocio } from '../shared/turnoDeCaja'
+import { turnoAbiertoDeLaCaja } from '../shared/turnoDeCaja'
+import { cajaDelCobroDeLaPeticion } from '../shared/cajaDelCobro'
 import { decidirDestinoDelReembolso } from '../shared/destinoDelReembolso'
 import { cajaParaDevolverEnTx } from '../shared/cashDrawerPosting'
 import { keptMarkdownDiscountRow } from '../shared/discount.service'
@@ -863,7 +864,7 @@ async function createExchangeSaleInTx(
   ]
   // Las FK de artículos también toman KEY SHARE: toda la unión antes de insertar evita un orden por renglón.
   await tx.$queryRaw`SELECT id FROM "Product" WHERE "venueId" = ${venueId} AND id IN (${Prisma.join(productIds)}) ORDER BY id FOR KEY SHARE`
-  const shift = await turnoAbiertoDelNegocio(tx, venueId)
+  const shift = await turnoAbiertoDeLaCaja(tx, venueId, await cajaDelCobroDeLaPeticion(tx, venueId))
   const order = await tx.order.create({
     data: {
       venueId,

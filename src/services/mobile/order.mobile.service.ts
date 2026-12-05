@@ -90,7 +90,8 @@ import { conservarDescuentoHistorico, revertirDescuentoDelRenglon, sincronizarRe
 import { applyPromotionToOrder, type PromotionSelection } from '../promotions/promotion.service'
 import { assertVenueSalesEnabled } from '../venueSalesGuard'
 import { paymentCountsAsDrawerCash, TENDER_SEMANTICS_SELECT } from '../shared/tenderSemantics'
-import { esChoqueDelUnico, turnoAbiertoDelNegocio, type UnicoParcial } from '../shared/turnoDeCaja'
+import { esChoqueDelUnico, turnoAbiertoDeLaCaja, type UnicoParcial } from '../shared/turnoDeCaja'
+import { cajaDeLaPeticion } from '../shared/cajaDelAparato'
 import {
   clienteYaLigadoALaVenta,
   esChoqueDeUnico,
@@ -2216,7 +2217,7 @@ export async function crearVentaDeMostradorEnTx(
   // (`../shared/turnoDeCaja.ts`), resuelto con el MISMO cliente de la transacción — pasar
   // `prisma` aquí se saldría de ella. Desde la fase 1, `getActiveShifts` cuenta las órdenes
   // del turno agrupando por `Order.shiftId`. Opcional: sin turno abierto la venta ocurre igual.
-  const turnoVivo = await turnoAbiertoDelNegocio(tx, venueId)
+  const turnoVivo = await turnoAbiertoDeLaCaja(tx, venueId, await cajaDeLaPeticion(tx, venueId))
   // «Cobrar sin red» (D4): una venta tardía de un turno que ya no es el vivo no entra al nuevo (su pago tampoco: `registrarAbonoEnTx`).
   // Codex servidor r1 #1: sólo si es un turno REAL de este negocio; uno inventado o ajeno se ignora (el vivo, como hoy).
   // S3: también la caja que el POS capturó al vender (su turno ligado, o «caja cerrada sin turno» ⇒ aparte). Una sola regla con el

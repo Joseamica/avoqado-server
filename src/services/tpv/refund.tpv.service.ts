@@ -908,6 +908,7 @@ export async function recordRefund(
           salesRefundPesos,
           tipRefundPesos,
           forcePendingReason: unclassifiedPriorRefundCents > 0 ? ('UNCLASSIFIED_REFUND_COMPONENT_HISTORY' as const) : undefined,
+          pagoOriginalId: locked.id,
         })
         const shiftId = shiftClaim.shiftId
 

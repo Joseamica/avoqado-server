@@ -12,7 +12,7 @@ import { BadRequestError, InternalServerError, NotFoundError } from '../../error
 import { logAction } from '../dashboard/activity-log.service'
 import { writeLegacyActivityAuditTx } from '../activityAudit.service'
 import { lockShiftLifecycleForVenue } from '../shared/shiftLifecycleLock'
-import { abrirTurnoDeCaja, cerrarTurnoDeCaja, turnoAbiertoDelNegocio } from '../shared/turnoDeCaja'
+import { abrirTurnoDeCaja, cajaDeLaFila, cerrarTurnoDeCaja, turnoAbiertoDeLaCaja } from '../shared/turnoDeCaja'
 import { asegurarLaLiga } from '../shared/parejaDeCierre'
 import { paymentIdDeLaVentaDelServidor } from '../shared/cashDrawerPosting'
 import { Decimal } from '@prisma/client/runtime/library'
@@ -721,7 +721,7 @@ export async function closeSession(params: CloseSessionParams) {
     // `shiftId`: a qué turno pertenece ESTA gaveta. Sin él, el cierre unificado sólo sabría que
     // había una gaveta abierta, no que su turno siga siendo el abierto — y un cierre encolado que
     // se reproduce tarde cerraría el turno equivocado con este conteo.
-    select: { id: true, startingAmount: true, shiftId: true },
+    select: { id: true, startingAmount: true, shiftId: true, cashRegisterId: true },
   })
   if (!session) {
     throw new NotFoundError('No hay una caja abierta')
@@ -751,14 +751,17 @@ export async function closeSession(params: CloseSessionParams) {
     // REPARABILIDAD de este cierre — sin la liga, la pareja partida ni siquiera se puede ver
     // (`buscarParejasAMedias` filtra `shiftId: { not: null }`). Se traga el error para no tumbar un
     // cierre bueno, pero se dice.
-    const turno = await turnoAbiertoDelNegocio(prisma, venueId).catch(error => {
-      logger.warn('💵 [CASH-DRAWER] no se pudo resolver el turno abierto; este cierre queda sin liga y sin reparación', {
-        venueId,
-        sessionId: session.id,
-        error: error instanceof Error ? error.message : String(error),
+    // Varias cajas (vc-r2 #5): el turno de la caja de ESTA gaveta.
+    const turno = await cajaDeLaFila(prisma, venueId, session.cashRegisterId)
+      .then(caja => turnoAbiertoDeLaCaja(prisma, venueId, caja))
+      .catch(error => {
+        logger.warn('💵 [CASH-DRAWER] no se pudo resolver el turno abierto; este cierre queda sin liga y sin reparación', {
+          venueId,
+          sessionId: session.id,
+          error: error instanceof Error ? error.message : String(error),
+        })
+        return null
       })
-      return null
-    })
     if (turno) await asegurarLaLiga(prisma, venueId, turno.id, session.id)
   }
 

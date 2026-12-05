@@ -9,7 +9,8 @@ import socketManager from '../../communication/sockets'
 import { SocketEventType } from '../../communication/sockets/types'
 import { assertVenueSalesEnabled } from '../venueSalesGuard'
 import { logAction } from '../dashboard/activity-log.service'
-import { turnoAbiertoDelNegocio } from '../shared/turnoDeCaja'
+import { turnoAbiertoDeLaCaja } from '../shared/turnoDeCaja'
+import { cajaDeLaPeticion } from '../shared/cajaDelAparato'
 import { ORDER_LOCK_WAIT_BUDGET, lockExistingOrderForPayment, turnoDeLaOrdenQueNace, ventaDeLaColaEnTx } from '../shared/paymentShiftClaim'
 import { ESTADOS_FUERA_DE_LA_MESA, esCuentaVivaSinPagar } from '../shared/cuentaEnLaMesa'
 import { asegurarFichasLibres, cederNumeroDeFicha, rechazarSiEsFicha } from './fichas.service'
@@ -453,7 +454,7 @@ export async function assignTable(
     // (`../shared/turnoDeCaja.ts`). Desde la fase 1, `getActiveShifts` cuenta las órdenes del
     // turno agrupando por `Order.shiftId`: sin esto, un restaurante entero salía con «0 órdenes».
     // Opcional a propósito — un negocio que no abrió caja sigue atendiendo mesas.
-    const turnoVivo = await turnoAbiertoDelNegocio(tx, venueId)
+    const turnoVivo = await turnoAbiertoDeLaCaja(tx, venueId, await cajaDeLaPeticion(tx, venueId))
     const currentShift = ventaDeLaCola
       ? await turnoDeLaOrdenQueNace(tx, venueId, await ventaDeLaColaEnTx(tx, venueId, ventaDeLaCola), turnoVivo)
       : turnoVivo
@@ -651,7 +652,7 @@ export async function cuentaAparteParaRondaTardia(p: {
       : null
 
     const otrasCuentas = scope.orders.filter(o => o.tableId === table.id && cuentaQueDebe(o)).map(o => o.id)
-    const turnoVivo = await turnoAbiertoDelNegocio(tx, venueId)
+    const turnoVivo = await turnoAbiertoDeLaCaja(tx, venueId, await cajaDeLaPeticion(tx, venueId))
     const nueva = await tx.order.create({
       data: {
         venueId,

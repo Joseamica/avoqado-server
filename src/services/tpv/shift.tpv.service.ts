@@ -10,6 +10,7 @@ import { publishCommand } from '../../communication/rabbitmq/publisher'
 import socketManager from '../../communication/sockets'
 import { paymentCountsAsDrawerCash } from '../shared/tenderSemantics'
 import { efectivoFisicoDeCobros } from '../shared/efectivoFisico'
+import { cajaDeLaPeticion, cajaKey } from '../shared/cajaDelAparato'
 import { isCashReconciliationEnabled } from '../access/cashReconciliationAccess.service'
 import { getUserAccess, hasPermission as hasEffectivePermission } from '../access/access.service'
 import {
@@ -96,6 +97,8 @@ export async function getCurrentShift(venueId: string, _orgId?: string, _posName
   const shift = await prisma.shift.findFirst({
     where: {
       venueId: venueId,
+      // Varias cajas: el turno de la caja de la terminal que pregunta (la principal si no tiene caja o su app no las conoce).
+      cashRegisterId: cajaKey(await cajaDeLaPeticion(prisma, venueId)),
       endTime: null, // Shift must still be open (endTime es DateTime?)
       // ✅ Removemos startTime: { not: null } porque startTime es requerido
     },
@@ -216,7 +219,8 @@ export async function getCurrentShift(venueId: string, _orgId?: string, _posName
  */
 export async function getShiftIdentity(venueId: string, knownShiftId?: string) {
   const abierta = await prisma.shift.findFirst({
-    where: { venueId, endTime: null },
+    // Varias cajas: la caja abierta de la caja de esta terminal, igual que [getCurrentShift].
+    where: { venueId, cashRegisterId: cajaKey(await cajaDeLaPeticion(prisma, venueId)), endTime: null },
     orderBy: { startTime: 'desc' },
     select: {
       id: true,
@@ -341,6 +345,8 @@ const SHIFT_PAYMENT_TOTALS_SELECT = {
   thirdPartyCashAmount: true,
   // Redondeo de efectivo: está en el cajón (`alCajon` de `efectivoFisicoDeCobros`) pero no es venta ni propina.
   cashRoundingAmount: true,
+  // Varias cajas (vc-r2 #9): un cobro de un aparato sin caja es venta, pero no está en ningún cajón.
+  sinCaja: true,
   method: true,
   fundsFlow: true,
   tenderTypeId: true,
@@ -361,6 +367,8 @@ const COBRO_DEL_ROLLUP_SELECT = {
   // cae de la pantalla se ve y se investiga; dinero contado en dos turnos, no.
   shiftId: true,
   createdAt: true,
+  // Varias cajas (vc-r3 #5): el huérfano sólo es del turno de SU caja, como en el cierre (`shiftPaymentsForCloseWhere`).
+  cashRegisterId: true,
   // `order` se repite completo: un spread de arriba lo pisaría y se perdería la marca de tarjetas.
   order: { select: { shiftId: true, ...ORDEN_DE_TARJETAS_SELECT } },
 } satisfies Prisma.PaymentSelect
@@ -384,10 +392,11 @@ function turnoDelCobro(cobro: CobroDelRollup, turnos: Map<string, TurnoParaRollu
   if (!delaOrden) return null
   const turno = turnos.get(delaOrden)
   if (!turno) return null
+  if (cobro.cashRegisterId !== turno.cashRegisterId) return null
   return cobroSinTurnoPerteneceAlTurno(cobro, turno) ? delaOrden : null
 }
 
-type TurnoParaRollup = Pick<Shift, 'id' | 'status' | 'startTime' | 'endTime' | 'updatedAt'>
+type TurnoParaRollup = Pick<Shift, 'id' | 'status' | 'startTime' | 'endTime' | 'updatedAt' | 'cashRegisterId'>
 
 /**
  * 🔴 LOS TOTALES DE LA LISTA DE TURNOS, SIN HIDRATAR EL DÍA ENTERO.
@@ -1979,6 +1988,8 @@ export interface ShiftPaymentForTotals {
   thirdPartyCashAmount?: Decimal | number | string | null
   /** Redondeo de efectivo: lo suma `efectivoFisicoDeCobros` al cajón; nunca a ventas ni propinas. */
   cashRoundingAmount?: Decimal | number | string | null
+  /** Varias cajas (vc-r2 #9): de un aparato sin caja; es venta, pero no entra al efectivo esperado. */
+  sinCaja?: boolean | null
   method: PaymentMethod | string
   fundsFlow: PaymentFundsFlow | string | null
   tenderTypeId: string | null
@@ -2060,11 +2071,13 @@ export function aggregateShiftPayments(payments: ShiftPaymentForTotals[]): Shift
     if (!esVentaDeTarjetas) totalSales = totalSales.add(amount)
     totalTips = totalTips.add(tipAmount)
 
-    if (payment.method !== 'CASH' && paymentCountsAsDrawerCash(payment)) {
+    // Varias cajas (vc-r2 #9): lo de un aparato sin caja no está en ningún cajón.
+    const alCajon = !payment.sinCaja && paymentCountsAsDrawerCash(payment)
+    if (payment.method !== 'CASH' && alCajon) {
       totalDrawerExtra = totalDrawerExtra.add(amount).add(tipAmount)
     }
     // Rappi 2b (T11): lo cobrado por cuenta de Rappi está en el cajón (su PAY_IN) pero no es venta ni propina.
-    if (payment.thirdPartyCashAmount != null && paymentCountsAsDrawerCash(payment)) {
+    if (payment.thirdPartyCashAmount != null && alCajon) {
       totalDrawerExtra = totalDrawerExtra.add(new Decimal(payment.thirdPartyCashAmount))
     }
 
@@ -2144,7 +2157,13 @@ export function contarOrdenesCobradas(
  * `shiftId: null` es literal a propósito: un campo ausente/undefined nunca es evidencia de
  * orfandad. El cierre sólo lee; no backfillea ni reescribe el Payment.
  */
-function shiftPaymentsForCloseWhere(venueId: string, shiftId: string, startTime: Date, claimedAt: Date): Prisma.PaymentWhereInput {
+function shiftPaymentsForCloseWhere(
+  venueId: string,
+  shiftId: string,
+  startTime: Date,
+  claimedAt: Date,
+  cajaDelTurno: string | null,
+): Prisma.PaymentWhereInput {
   return {
     venueId,
     status: 'COMPLETED',
@@ -2152,6 +2171,8 @@ function shiftPaymentsForCloseWhere(venueId: string, shiftId: string, startTime:
       { shiftId },
       {
         shiftId: null,
+        // Varias cajas (vc-r3 #5): un cobro sin turno sólo lo adopta el turno de SU caja (la principal: `null`, también «Ninguna»).
+        cashRegisterId: cajaDelTurno,
         createdAt: { gte: startTime, lte: claimedAt },
         order: { venueId, shiftId },
         // 🔴 Codex servidor r1 #2: una venta tardía de un turno cerrado (`ventaDeTurnoCerrado`) no la firma este corte.
@@ -2166,13 +2187,14 @@ export async function readShiftPaymentsForClose(
   shiftId: string,
   startTime: Date,
   claimedAt: Date,
+  cajaDelTurno: string | null = null,
 ): Promise<ShiftPaymentPageRow[]> {
   const payments: ShiftPaymentPageRow[] = []
   let cursorId: string | undefined
 
   while (true) {
     const page = await prisma.payment.findMany({
-      where: shiftPaymentsForCloseWhere(venueId, shiftId, startTime, claimedAt),
+      where: shiftPaymentsForCloseWhere(venueId, shiftId, startTime, claimedAt, cajaDelTurno),
       select: SHIFT_PAYMENT_TOTALS_SELECT,
       orderBy: { id: 'asc' },
       take: SHIFT_CLOSE_PAYMENT_PAGE_SIZE,
@@ -2214,7 +2236,7 @@ async function closeShiftUsingRequest(
     ) {
       request = { ...request, outcome: 'IGNORED_DISABLED', ignoreReason: 'cash reconciliation is disabled' }
     }
-    const shiftPayments = await readShiftPaymentsForClose(venueId, shiftId, shift.startTime, claimedAt)
+    const shiftPayments = await readShiftPaymentsForClose(venueId, shiftId, shift.startTime, claimedAt, shift.cashRegisterId)
 
     // Los ocho totales salen de `aggregateShiftPayments` (arriba en este archivo). Vive fuera
     // para que el script de reatribución histórica recalcule un turno con LA MISMA regla; los
@@ -2376,7 +2398,7 @@ async function closeShiftUsingRequest(
     // ── El registro durable del gesto, ANTES del primer commit ────────────────────────────
     //
     // 🔴 Este cierre son DOS commits, y si el proceso muere en medio lo que queda NO «degrada a lo
-    // de hoy»: la gaveta se queda OPEN mientras `turnoAbiertoDelNegocio` ya devuelve `null`, así
+    // de hoy»: la gaveta se queda OPEN mientras `turnoAbiertoDeLaCaja` ya devuelve `null`, así
     // que los cobros nuevos nacen sin turno y sus `CASH_SALE` se siguen posteando a esa caja —
     // efectivo acumulándose en una gaveta que ya nadie va a cuadrar. El barrido
     // `cash-close-pair-reconciler` lo repara, pero sólo si la gaveta dice de QUÉ turno era:
@@ -2577,7 +2599,7 @@ async function closeShiftUsingRequest(
     // convierte un cierre bueno en un error para el mostrador.
     //
     // 🔴 **Pero NO «degrada a lo de hoy», y este comentario lo afirmaba hasta el 3-sep-2026**
-    // (auditoría de Codex): la gaveta se queda OPEN mientras `turnoAbiertoDelNegocio` ya devuelve
+    // (auditoría de Codex): la gaveta se queda OPEN mientras `turnoAbiertoDeLaCaja` ya devuelve
     // `null`, así que los cobros nuevos nacen sin turno y sus `CASH_SALE` se siguen posteando ahí.
     // Se tolera porque queda REPARABLE —la liga se escribió arriba— y lo completa
     // `cash-close-pair-reconciler`, no porque sea inocuo.

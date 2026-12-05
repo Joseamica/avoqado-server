@@ -23,24 +23,26 @@ jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.
 jest.mock('@/services/shared/turnoDeCaja', () => ({
   // `turnoVivoWhere` es la definición canónica de «turno vivo»; desde el 5-sep-2026 la usan también
   // `paymentShiftClaim` y `posSyncShift`, así que un mock que enumera el módulo tiene que traerla.
-  turnoVivoWhere: (venueId: string) => ({ venueId, endTime: null, status: { in: ['OPEN', 'CLOSING'] } }),
+  turnoVivoWhere: (venueId: string) => ({ venueId, cashRegisterId: null, endTime: null, status: { in: ['OPEN', 'CLOSING'] } }),
+  // Varias cajas: la caja de la gaveta (aquí, la principal) decide de qué caja es el turno que se liga.
+  cajaDeLaFila: async () => ({ tipo: 'PRINCIPAL' }),
   ESTADOS_DE_TURNO_VIVO: ['OPEN', 'CLOSING'],
   __esModule: true,
   abrirTurnoDeCaja: jest.fn(),
   cerrarTurnoDeCaja: jest.fn(),
-  turnoAbiertoDelNegocio: jest.fn(),
+  turnoAbiertoDeLaCaja: jest.fn(),
 }))
 jest.mock('@/services/shared/parejaDeCierre', () => ({ __esModule: true, asegurarLaLiga: jest.fn() }))
 
 import { Prisma } from '@prisma/client'
 import logger from '@/config/logger'
-import { cerrarTurnoDeCaja, turnoAbiertoDelNegocio } from '@/services/shared/turnoDeCaja'
+import { cerrarTurnoDeCaja, turnoAbiertoDeLaCaja } from '@/services/shared/turnoDeCaja'
 import { asegurarLaLiga } from '@/services/shared/parejaDeCierre'
 import { closeSession } from '@/services/mobile/cash-drawer.mobile.service'
 import { prismaMock } from '../../../__helpers__/setup'
 
 const mockCerrar = cerrarTurnoDeCaja as jest.MockedFunction<typeof cerrarTurnoDeCaja>
-const mockTurnoAbierto = turnoAbiertoDelNegocio as jest.MockedFunction<typeof turnoAbiertoDelNegocio>
+const mockTurnoAbierto = turnoAbiertoDeLaCaja as jest.MockedFunction<typeof turnoAbiertoDeLaCaja>
 const mockLigar = asegurarLaLiga as jest.MockedFunction<typeof asegurarLaLiga>
 const VENUE = 'venue-1'
 const CAJA = 's-1'

@@ -335,7 +335,7 @@ describe('cerrarTurnoDeCaja — desde la tablet: la gaveta cerró, se cierra el 
   it('🔴 el turno se busca por NEGOCIO, no por persona: quien cierra puede no ser quien abrió', async () => {
     await cerrarTurnoDeCaja(paramsTablet())
 
-    expect(m.shift.findFirst.mock.calls[0][0].where).toEqual({ venueId: VENUE, status: 'OPEN', endTime: null })
+    expect(m.shift.findFirst.mock.calls[0][0].where).toEqual({ venueId: VENUE, cashRegisterId: null, status: 'OPEN', endTime: null })
   })
 
   it('un cierre en curso del turno NO tumba el cierre de la gaveta, que ya está commiteado', async () => {

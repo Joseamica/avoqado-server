@@ -4,6 +4,7 @@ import { Prisma, ShiftStatus } from '@prisma/client'
 import logger from '../../config/logger'
 import { ConflictError } from '../../errors/AppError'
 import { WHERE_RENGLON_DE_TARJETA } from '../giftCards/giftCardMarks'
+import { cajaDelCobroDeLaPeticion } from './cajaDelCobro'
 import { turnoVivoWhere } from './turnoDeCaja'
 
 // `payGiftCardBalanceOnOrder` (tarjetas de regalo, A8): el cobro con saldo comparte el núcleo de `payCashOrder` pero su
@@ -34,7 +35,10 @@ export type PendingPaymentShiftReason =
    */
   | 'SALE_DRAWER_CLOSED'
 
-type PaymentShiftTransaction = Pick<Prisma.TransactionClient, 'shift' | 'activityLog' | 'orderItem' | 'order' | 'cashDrawerSession'>
+type PaymentShiftTransaction = Pick<
+  Prisma.TransactionClient,
+  'shift' | 'activityLog' | 'orderItem' | 'order' | 'cashDrawerSession' | 'terminal' | 'cashRegister' | 'payment'
+>
 type PaymentShiftSettingsReader = Pick<PrismaClient, 'venueSettings'> | Pick<Prisma.TransactionClient, 'venueSettings'>
 type ExistingOrderLockTransaction = Pick<Prisma.TransactionClient, '$queryRaw'>
 type ActivityLogReader = Pick<PrismaClient, 'activityLog'> | Pick<Prisma.TransactionClient, 'activityLog'>
@@ -599,9 +603,16 @@ export async function claimShiftForCapturedPayment(
   // CLOSING), no cualquier fila con `endTime` nulo. Con el predicado a secas (hasta el 5-sep-2026)
   // un CLOSED con `endTime` nulo más reciente que el OPEN —anomalía que sólo se sana al ABRIR caja—
   // ganaba el `orderBy` y este claim devolvía SHIFT_NOT_OPEN: el Payment nacía sin turno mientras
-  // la Order sí lo recibía por `turnoAbiertoDelNegocio`, y nadie re-estampa ese `shiftId` después.
+  // la Order sí lo recibía por el lector del turno abierto, y nadie re-estampa ese `shiftId` después.
+  // Varias cajas (vc-r1 #9): el turno vivo de la caja del COBRO (la que capturó la venta, si no la del cobro o del aparato), la
+  // misma que `prepararCajaDelCobro` le pone al pago. Una venta de la cola de Barra con su turno aún vivo entra a Barra aunque el
+  // aparato ya esté en la principal.
+  const caja = await cajaDelCobroDeLaPeticion(tx, input.venueId, {
+    sesionCapturadaId: input.cajaSinTurno ?? input.cajaLigadaAbierta ?? input.apartePorCajaCerrada?.cajaId ?? null,
+    turnoCapturadoId: input.expectedShiftId ?? null,
+  })
   const candidate = await tx.shift.findFirst({
-    where: turnoVivoWhere(input.venueId),
+    where: turnoVivoWhere(input.venueId, caja),
     orderBy: { startTime: 'desc' },
     select: { id: true, status: true },
   })
@@ -751,6 +762,8 @@ interface ClaimRefundShiftInput {
    * al cajero de hoy dinero que nunca pasó por su caja. Sin lectura ni CAS ni pendiente.
    */
   inherit?: { shiftId: string | null }
+  /** El cobro que se devuelve (de esta sucursal): sin aparato, su caja decide el turno, como en `prepararCajaDelCobro`. */
+  pagoOriginalId?: string | null
 }
 
 /**
@@ -770,8 +783,10 @@ export async function claimShiftForRefund(tx: PaymentShiftTransaction, input: Cl
 
   // Mismo predicado que el cobro: el turno VIVO (OPEN o CLOSING, `endTime` nulo). CLOSING sigue
   // entrando a propósito para poder explicar por qué el dinero quedó fuera del corte; CLOSED no.
+  // Varias cajas: el turno vivo de la caja de la devolución (la del aparato; sin aparato, la del cobro original), la misma del pago.
+  const caja = await cajaDelCobroDeLaPeticion(tx, input.venueId, { pagoOriginalId: input.pagoOriginalId ?? null })
   const candidate = await tx.shift.findFirst({
-    where: turnoVivoWhere(input.venueId),
+    where: turnoVivoWhere(input.venueId, caja),
     orderBy: { startTime: 'desc' },
     select: { id: true, status: true },
   })

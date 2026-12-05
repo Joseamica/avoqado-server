@@ -11,7 +11,8 @@ import { logAction } from '../dashboard/activity-log.service'
 import prisma from '../../utils/prismaClient'
 import { Decimal } from '@prisma/client/runtime/library'
 import { assertVenueSalesEnabled } from '../venueSalesGuard'
-import { turnoAbiertoDelNegocio } from '../shared/turnoDeCaja'
+import { turnoAbiertoDeLaCaja } from '../shared/turnoDeCaja'
+import { cajaDeLaPeticion } from '../shared/cajaDelAparato'
 
 // ============================================================================
 // TYPES
@@ -332,7 +333,7 @@ export async function convertToOrder(estimateId: string, venueId: string, staffI
   // 🔴 Convertir el presupuesto lo hace una persona en el mostrador AHORA: la orden nace en el
   // turno abierto de ese momento (`../shared/turnoDeCaja.ts`). La FECHA del presupuesto no manda
   // — lo que nace hoy es la orden. Opcional: sin turno abierto la conversión ocurre igual.
-  const currentShift = await turnoAbiertoDelNegocio(prisma, venueId)
+  const currentShift = await turnoAbiertoDeLaCaja(prisma, venueId, await cajaDeLaPeticion(prisma, venueId))
 
   const order = await prisma.order.create({
     data: {

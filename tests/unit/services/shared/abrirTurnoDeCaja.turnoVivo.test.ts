@@ -10,7 +10,7 @@
  *     UPDATE "Shift" SET "endTime" = NULL WHERE id = '<uno cerrado de hoy>'
  *
  * ⇒ la siguiente apertura devolvía ese turno CERRADO con `shiftCreado: false`, la app creía que
- * había turno abierto, y `turnoAbiertoDelNegocio` seguía devolviendo `null` ⇒ **cada cobro del día
+ * había turno abierto, y el lector del turno abierto seguía devolviendo `null` ⇒ **cada cobro del día
  * nacía sin turno**, sin un solo error. Y si el turno reusado ya tenía `cashDeclared`, la siguiente
  * alineación de fondo y el siguiente cierre firmaban sobre un corte YA firmado.
  *
@@ -33,7 +33,9 @@ import logger from '@/config/logger'
 import { publishCommand } from '@/communication/rabbitmq/publisher'
 import { deliverPosCommand } from '@/communication/rabbitmq/commandListener'
 import { logAction } from '@/services/dashboard/activity-log.service'
-import { abrirTurnoDeCaja, turnoAbiertoDelNegocio, turnoVivoWhere } from '@/services/shared/turnoDeCaja'
+import { abrirTurnoDeCaja, turnoAbiertoDeLaCaja, turnoVivoWhere } from '@/services/shared/turnoDeCaja'
+
+const PRINCIPAL = { tipo: 'PRINCIPAL' } as const
 import { Prisma } from '@prisma/client'
 
 const mockLogAction = logAction as jest.MockedFunction<typeof logAction>
@@ -107,21 +109,30 @@ beforeEach(() => {
 
 describe('turnoVivoWhere — «vivo» se define UNA sola vez', () => {
   it('exige `endTime: null` Y un estado vivo (OPEN o CLOSING), nunca CLOSED', () => {
-    expect(turnoVivoWhere(VENUE)).toEqual({ venueId: VENUE, endTime: null, status: { in: ['OPEN', 'CLOSING'] } })
+    expect(turnoVivoWhere(VENUE, PRINCIPAL)).toEqual({
+      venueId: VENUE,
+      cashRegisterId: null,
+      endTime: null,
+      status: { in: ['OPEN', 'CLOSING'] },
+    })
+  })
+
+  it('varias cajas: el turno vivo de una caja extra se filtra por SU caja', () => {
+    expect(turnoVivoWhere(VENUE, { tipo: 'EXTRA', id: 'caja-barra' }).cashRegisterId).toBe('caja-barra')
   })
 
   it('🔴 nunca por persona: el turno es del NEGOCIO', () => {
-    expect(turnoVivoWhere(VENUE)).not.toHaveProperty('staffId')
+    expect(turnoVivoWhere(VENUE, PRINCIPAL)).not.toHaveProperty('staffId')
   })
 
-  it('el claim (`turnoAbiertoDelNegocio`) parte del MISMO where y lo estrecha a OPEN', async () => {
+  it('el claim (`turnoAbiertoDeLaCaja`) parte del MISMO where y lo estrecha a OPEN', async () => {
     const db = { shift: { findFirst: jest.fn().mockResolvedValue(null) } } as any
 
-    await turnoAbiertoDelNegocio(db, VENUE)
+    await turnoAbiertoDeLaCaja(db, VENUE, PRINCIPAL)
 
     // Mismo `venueId` y mismo `endTime: null` que la apertura; sólo el estado se estrecha, porque
     // un CLOSING no puede recibir dinero.
-    expect(db.shift.findFirst.mock.calls[0][0].where).toEqual({ venueId: VENUE, endTime: null, status: 'OPEN' })
+    expect(db.shift.findFirst.mock.calls[0][0].where).toEqual({ venueId: VENUE, cashRegisterId: null, endTime: null, status: 'OPEN' })
   })
 })
 
@@ -130,7 +141,7 @@ describe('abrirTurnoDeCaja — la búsqueda del turno vivo filtra por estado', (
     await abrirTurnoDeCaja(params())
 
     const where = m.shift.findFirst.mock.calls.at(-1)![0].where
-    expect(where).toEqual({ venueId: VENUE, endTime: null, status: { in: ['OPEN', 'CLOSING'] } })
+    expect(where).toEqual({ venueId: VENUE, cashRegisterId: null, endTime: null, status: { in: ['OPEN', 'CLOSING'] } })
   })
 })
 

@@ -87,6 +87,22 @@ async function precedencia(db: Db, venueId: string, e: EntradaDeLaCaja): Promise
   return PRINCIPAL
 }
 
+/**
+ * La caja del cobro de ESTA petición con lo que ya se sabe antes de crear el pago (lo que dijo el cobro, la cola o el aparato), más lo
+ * que la venta capturó. Lo usan el claim del turno y las órdenes que nacen con el cobro: el turno tiene que ser el de la MISMA caja que
+ * `prepararCajaDelCobro` le pondrá al pago.
+ */
+export async function cajaDelCobroDeLaPeticion(
+  db: Db,
+  venueId: string,
+  capturado: Pick<EntradaDeLaCaja, 'sesionCapturadaId' | 'turnoCapturadoId' | 'pagoOriginalId'> = {},
+): Promise<Caja> {
+  const ctx = getContext()
+  // Igual que `prepararCajaDelCobro`: fuera de una petición el pago queda en la principal, y su turno también.
+  if (!ctx) return PRINCIPAL
+  return cajaDelCobro(db, venueId, { ...capturado, cajaDelCobro: ctx.cajaDelCobroPedida, deLaCola: ctx.deLaCola === true })
+}
+
 /** ¿La app de este aparato marca lo que reenvía de su cola? Sólo entonces lo que llega SIN la marca es «en vivo». */
 function marcaSuCola(tipo: TerminalType, versionCode: number | null): boolean {
   if (tipo === 'POS_ANDROID' || tipo === 'POS_DESKTOP') return true
