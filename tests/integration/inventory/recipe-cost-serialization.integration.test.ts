@@ -3,7 +3,7 @@ const { isDisposableH1Url } = require('../../../scripts/h1-test-database.cjs')
  * Real PostgreSQL proof that yield and RM unit writers serialize through the
  * same Venue graph lock and persist one post-lock cost snapshot.
  */
-import { BusinessType, ProductType, RawMaterialMovementType, Unit, UnitType, PrismaClient } from '@prisma/client'
+import { BusinessType, ProductType, Unit, UnitType, PrismaClient } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
 
 jest.unmock('@/utils/prismaClient')
@@ -210,8 +210,7 @@ beforeAll(async () => {
       name: 'Concurrent ingredient',
       sku: `RACE-RM-${fixtureKey}`,
       category: 'OTHER',
-      // 0 y sin movimientos: la unidad sólo cambia si nunca movió inventario (hz:fadcb147:D40); la existencia no entra en el costo.
-      currentStock: new Decimal('0'),
+      currentStock: new Decimal('1000'),
       minimumStock: new Decimal('0'),
       reorderPoint: new Decimal('0'),
       costPerUnit: new Decimal('0.5'),
@@ -271,19 +270,21 @@ afterAll(async () => {
   }
 })
 
-it('serializes a RM unit change with a metadata-only yield change', async () => {
+// hz:fadcb147:D40: la unidad ya no se cambia, así que la carrera que se prueba aquí es la del costo.
+it('serializes a RM cost change with a metadata-only yield change', async () => {
   const client = db()
   await runWhileVenueLockIsBlocked(() => [
     updateRecipe(venueId, productId, { portionYield: 8 } as any),
-    updateRawMaterial(venueId, rawMaterialId, { unit: Unit.KILOGRAM } as any, staffId),
+    updateRawMaterial(venueId, rawMaterialId, { costPerUnit: 0.25 } as any, staffId),
   ])
 
   const finalRecipe = await client.recipe.findUniqueOrThrow({ where: { productId }, include: { lines: true } })
   const finalRawMaterial = await client.rawMaterial.findUniqueOrThrow({ where: { id: rawMaterialId } })
-  expect(finalRawMaterial.unit).toBe(Unit.KILOGRAM)
+  expect(finalRawMaterial.costPerUnit.toFixed(4)).toBe('0.2500')
   expect(finalRecipe.portionYield).toBe(8)
-  expect(finalRecipe.totalCost.toFixed(4)).toBe('0.0625')
-  expect(finalRecipe.lines[0].costPerServing?.toFixed(4)).toBe('0.0625')
+  // WHY: 1kg * 0.25/g / 8 = 31.25. Either unlocked stale snapshot would persist a total from only one of the two inputs.
+  expect(finalRecipe.totalCost.toFixed(4)).toBe('31.2500')
+  expect(finalRecipe.lines[0].costPerServing?.toFixed(4)).toBe('31.2500')
 })
 
 it('serializes a line quantity change with a metadata-only yield change', async () => {
@@ -302,52 +303,25 @@ it('serializes a line quantity change with a metadata-only yield change', async 
   expect(finalRecipe.lines[0].costPerServing?.toFixed(4)).toBe('125.0000')
 })
 
-it('rolls back the RM and the complete graph when a unit change becomes incompatible', async () => {
-  const before = await recipeGraphSnapshot()
-
-  await expect(updateRawMaterial(venueId, rawMaterialId, { unit: Unit.LITER } as any, staffId)).rejects.toMatchObject({
-    statusCode: 422,
-    code: 'RECIPE_COST_INPUT_INVALID',
-  })
-
-  expect(await recipeGraphSnapshot()).toBe(before)
-})
-
-// hz:fadcb147:D40 — con base real: la unidad no cambia si el insumo ya movió inventario (existencia ≠ 0, un lote o un
-// movimiento), y la MISMA unidad siempre pasa. Va al final: deja un movimiento y un lote que el resto del archivo no espera.
-it('D40: con existencia, con un lote o con un movimiento, cambiar la unidad da 409 y no cambia nada', async () => {
+// hz:fadcb147:D40 (founder, 5-dic: «a»): la unidad se elige al crear y ya no se cambia, aunque el insumo no tenga existencia
+// ni historial. Con base real: 409 UNIDAD_FIJA y el insumo y su receta quedan byte por byte; la MISMA unidad pasa.
+it('D40: cambiar la unidad da 409 UNIDAD_FIJA y no toca el insumo ni la receta; la misma unidad pasa', async () => {
   const client = db()
-  const unidadAntes = (await client.rawMaterial.findUniqueOrThrow({ where: { id: rawMaterialId } })).unit
-  const otra = unidadAntes === Unit.GRAM ? Unit.KILOGRAM : Unit.GRAM
-  const esperarRechazo = async () => {
-    await expect(updateRawMaterial(venueId, rawMaterialId, { unit: otra } as any, staffId)).rejects.toMatchObject({
-      statusCode: 409,
-      code: 'UNIDAD_CON_MOVIMIENTOS',
-    })
-    expect((await client.rawMaterial.findUniqueOrThrow({ where: { id: rawMaterialId } })).unit).toBe(unidadAntes)
-  }
-
-  for (const stock of ['5', '-1']) {
-    await client.rawMaterial.update({ where: { id: rawMaterialId }, data: { currentStock: new Decimal(stock) } })
-    await esperarRechazo()
-  }
   await client.rawMaterial.update({ where: { id: rawMaterialId }, data: { currentStock: new Decimal('0') } })
+  try {
+    const before = await recipeGraphSnapshot()
+    for (const nueva of [Unit.KILOGRAM, Unit.LITER]) {
+      await expect(updateRawMaterial(venueId, rawMaterialId, { unit: nueva } as any, staffId)).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'UNIDAD_FIJA',
+      })
+    }
+    expect(await recipeGraphSnapshot()).toBe(before)
 
-  // Existencia 0 pero un movimiento viejo (una venta que se puede cancelar después).
-  await client.rawMaterialMovement.create({
-    data: {
-      rawMaterialId,
-      venueId,
-      type: RawMaterialMovementType.USAGE,
-      quantity: new Decimal('-1'),
-      unit: unidadAntes,
-      previousStock: new Decimal('1'),
-      newStock: new Decimal('0'),
-      reason: 'D40 prueba',
-    },
-  })
-  await esperarRechazo()
-
-  // La misma unidad con historial pasa (el editor siempre manda la unidad).
-  await updateRawMaterial(venueId, rawMaterialId, { unit: unidadAntes, description: 'D40' } as any, staffId)
+    const igual = await updateRawMaterial(venueId, rawMaterialId, { unit: Unit.GRAM, description: 'D40' } as any, staffId)
+    expect(igual.unit).toBe(Unit.GRAM)
+    expect(igual.description).toBe('D40')
+  } finally {
+    await client.rawMaterial.update({ where: { id: rawMaterialId }, data: { currentStock: new Decimal('1000') } })
+  }
 })

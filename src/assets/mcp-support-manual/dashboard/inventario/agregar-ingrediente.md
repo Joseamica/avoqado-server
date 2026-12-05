@@ -27,7 +27,7 @@ El inventario es para los negocios que tienen incluida la función de inventario
 ## Pasos
 
 1. En *Inventario* › *Ingredientes*, toca *Agregar Ingrediente*.
-2. Escribe el *Nombre* y el *SKU* (el botón de junto genera uno), y revisa la *Categoría* y la *Unidad*: ya traen un valor.
+2. Escribe el *Nombre* y el *SKU* (el botón de junto genera uno), y revisa la *Categoría* y la *Unidad*: ya traen un valor. Elige bien la *Unidad*: después ya no se puede cambiar.
 3. Escribe el *Stock Actual*, el *Stock Mínimo* y el *Punto de Reorden*.
 4. En *Costo y Compra*, escribe el *Costo por Unidad*.
 5. Toca *Guardar*: sale «Ingrediente creada exitosamente».
@@ -37,4 +37,4 @@ El inventario es para los negocios que tienen incluida la función de inventario
 - Si debajo de un campo sale «Requerido», llénalo. Si marcas *Perecedero*, también pide la *Vida Útil (días)*.
 - Si sale «El stock mínimo debe ser menor o igual al punto de reorden…», sube el *Punto de Reorden* o baja el *Stock Mínimo*.
 - Si al tocar *Guardar* sale «Ya existe un ingrediente con este SKU en este establecimiento» o cualquier otro error, no lo vuelvas a crear, tampoco con otro SKU: pudo quedar creado en un primer intento. Pide que lo revise una persona del equipo de Avoqado.
-- Revisa bien la *Unidad* antes de usar el ingrediente: en cuanto tiene existencias o se usa en compras, conteos, traslados o extras, al abrirlo en *Inventario* › *Ingredientes* la *Unidad* sale apagada con «Este ingrediente ya tiene existencias o se usa en compras, conteos, traslados o extras, así que su unidad ya no se puede cambiar…», porque cambiarla no convierte lo que ya se registró. Si la unidad quedó mal, crea un ingrediente nuevo con la unidad correcta, pásale la existencia con un ajuste y cámbialo en sus recetas. Si sí la puedes cambiar, revisa también el *Costo por Unidad*, el *Stock Mínimo* y el *Punto de Reorden*: se guardan por la unidad nueva, no se convierten solos.
+- La *Unidad* se elige al crear el ingrediente y después ya no se puede cambiar: al abrirlo en *Inventario* › *Ingredientes* sale apagada con «La unidad se elige al crear el ingrediente y ya no se puede cambiar…», porque cambiarla no convertiría lo que ya se registró. Si quedó mal, crea un ingrediente nuevo con la unidad correcta y cámbialo en sus recetas. Si el anterior tenía existencias, pásaselas al nuevo con *Ajustar Stock*. Al final puedes borrar el anterior: sólo se puede cuando ya no está en ninguna receta.

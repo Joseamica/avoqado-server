@@ -204,10 +204,8 @@ export async function getRawMaterial(venueId: string, rawMaterialId: string): Pr
       },
     },
   })
-  if (!rawMaterial) return null
 
-  // D40: campo nuevo y opcional; el editor del DASHBOARD apaga la unidad con él (la misma regla que el candado).
-  return { ...rawMaterial, puedeCambiarUnidad: await unidadSePuedeCambiar(prisma, venueId, rawMaterial) } as any
+  return rawMaterial as any
 }
 
 /**
@@ -319,51 +317,14 @@ export async function createRawMaterial(
 }
 
 /**
- * hz:fadcb147:D40 — la unidad de un insumo sólo cambia mientras no se usa en nada: existencia 0 y ninguna fila que guarde una
- * cantidad, un precio o un factor en su unidad (movimientos, lotes, compras, precios de proveedor, extras, conteos,
- * traslados, presentaciones, facturas, mermas). Cambiarla no convierte nada: 5 kg pasarían a ser 5 g, −1 kg vendido en
- * negativo a −1 g, y una compra, un traslado o un conteo capturados en la unidad vieja entrarían leídos en la nueva. Es lo
- * que hacen Odoo 16–18, NetSuite y Poster: con movimientos no se cambia; se crea un insumo nuevo.
- * Quedan permitidas sólo dos relaciones: las líneas de receta (guardan su PROPIA unidad y el recálculo de costo convierte)
- * y los avisos de existencia baja (un aviso, sin cantidades que se vuelvan a sumar).
- * Lo leen el DASHBOARD (editor del insumo, con `puedeCambiarUnidad`) y cualquier cliente que reciba el 409.
+ * hz:fadcb147:D40 (founder, 5-dic: «a») — la unidad se elige al CREAR el insumo y ya no se cambia. Cambiarla no convierte
+ * nada: 5 kg pasarían a ser 5 g, −1 kg vendido en negativo a −1 g, y una venta cancelada, un lote en cuarentena, una compra,
+ * un traslado o un conteo capturados en la unidad vieja entrarían leídos en la nueva. Si quedó mal: si no se usa, se borra y
+ * se crea otro; si ya se usa, se crea otro y se cambia en sus recetas (Restaurant365; Odoo 16–18 y NetSuite lo bloquean en
+ * cuanto hay movimientos). La MISMA unidad siempre pasa: el editor del DASHBOARD la manda en cada guardado.
  */
 export const MENSAJE_UNIDAD_FIJA =
-  'Este ingrediente ya tiene existencias o se usa en compras, conteos, traslados o extras, así que su unidad ya no se puede cambiar: cambiarla no convierte lo que ya se registró. Crea un ingrediente nuevo con la unidad correcta y cámbialo en sus recetas.'
-
-/** Relaciones del insumo que, si tienen una fila, fijan su unidad (D40). La prueba de arquitectura exige que TODA relación
- * de `RawMaterial` esté aquí o en `RELACIONES_QUE_NO_FIJAN_LA_UNIDAD`: una tabla nueva no puede colarse sin decidirlo. */
-export const RELACIONES_QUE_FIJAN_LA_UNIDAD = [
-  'movements',
-  'batches',
-  'purchaseOrderItems',
-  'supplierPricing',
-  'modifiers',
-  'stockCountItems',
-  'transferItemsFrom',
-  'transferItemsTo',
-  'presentations',
-  'supplierItemCodes',
-  'invoiceLines',
-  'wasteReports',
-] as const
-export const RELACIONES_QUE_NO_FIJAN_LA_UNIDAD = ['recipeLines', 'lowStockAlerts'] as const
-
-/** ¿La unidad de este insumo todavía se puede cambiar? (D40) Misma regla para el candado y para la pantalla. */
-export async function unidadSePuedeCambiar(
-  client: Pick<Prisma.TransactionClient, 'rawMaterial'>,
-  venueId: string,
-  insumo: { id: string; currentStock: Decimal | number | string },
-): Promise<boolean> {
-  if (!new Decimal(insumo.currentStock).isZero()) return false
-  const fila = await client.rawMaterial.findFirst({
-    where: { id: insumo.id, venueId },
-    select: { _count: { select: Object.fromEntries(RELACIONES_QUE_FIJAN_LA_UNIDAD.map(r => [r, true])) as any } },
-  })
-  if (!fila) return false
-  const conteos = (fila as any)._count as Record<string, number>
-  return RELACIONES_QUE_FIJAN_LA_UNIDAD.every(r => (conteos[r] ?? 0) === 0)
-}
+  'La unidad de un ingrediente se elige al crearlo y ya no se puede cambiar, porque no se convertiría lo que ya se registró. Si quedó mal, crea un ingrediente nuevo con la unidad correcta y cámbialo en sus recetas.'
 
 /**
  * Update an existing raw material
@@ -377,22 +338,17 @@ export async function updateRawMaterial(
 ): Promise<RawMaterial> {
   // Strip currentStock from update — stock changes must go through adjustStock()
   // to maintain StockBatch consistency
-  const { currentStock: _stripStock, ...safeData } = data as any
+  // La unidad tampoco se escribe: sólo se compara con la guardada (D40, MENSAJE_UNIDAD_FIJA).
+  const { currentStock: _stripStock, unit: _unidadPedida, ...safeData } = data as any
 
   const updateData: any = {
     ...safeData,
   }
 
-  if (data.unit) {
-    const unit = data.unit as Unit
-    updateData.unit = unit
-    updateData.unitType = getUnitType(unit)
-  }
-
   const mutation = await prisma.$transaction(async tx => {
     let lockedRecipeIds: string[] = []
     let recomputedRecipes: Array<{ productName: string; oldTotal: number; newTotal: number }> = []
-    if (data.costPerUnit !== undefined || data.unit !== undefined) {
+    if (data.costPerUnit !== undefined) {
       await acquireRecipeCostGraphVenueLockV1(tx, venueId)
       const candidates = await tx.recipe.findMany({
         where: { lines: { some: { rawMaterialId } }, product: { venueId } },
@@ -407,36 +363,28 @@ export async function updateRawMaterial(
       )
     }
 
-    // WHY: This live read follows the target RM UPDATE lock whenever either
-    // graph input is supplied, so cost/unit decisions never use a stale snapshot.
+    // WHY: This live read follows the target RM UPDATE lock whenever a cost is
+    // supplied, so the cost decision never uses a stale snapshot.
     const existing = await tx.rawMaterial.findFirst({ where: { id: rawMaterialId, venueId, deletedAt: null } })
     if (!existing) throw new AppError(INSUMO_NO_ENCONTRADO, 404)
     if (expectedUpdatedAt && existing.updatedAt.toISOString() !== expectedUpdatedAt)
       throw new AppError('El insumo cambió. Solicita una nueva vista previa antes de editarlo.', 409)
-    const costChanging = data.costPerUnit !== undefined && !new Decimal(data.costPerUnit).equals(existing.costPerUnit)
-    const unitChanging = data.unit !== undefined && data.unit !== existing.unit
-    if (unitChanging) {
-      // WHY (D40): lectura viva tras el candado de fila del insumo (lockRecipeCostGraphsForRawMaterialUpdateV1), el mismo
-      // que toman las entradas y la venta antes de escribir su movimiento: nadie lo mueve entre esta revisión y el cambio.
-      if (!(await unidadSePuedeCambiar(tx, venueId, existing))) {
-        throw new AppError(MENSAJE_UNIDAD_FIJA, 409, true, 'UNIDAD_CON_MOVIMIENTOS', {
-          existencia: Number(existing.currentStock),
-          unidad: existing.unit,
-        })
-      }
+    if (data.unit !== undefined && data.unit !== existing.unit) {
+      throw new AppError(MENSAJE_UNIDAD_FIJA, 409, true, 'UNIDAD_FIJA', { unidad: existing.unit })
     }
+    const costChanging = data.costPerUnit !== undefined && !new Decimal(data.costPerUnit).equals(existing.costPerUnit)
     const updated = await tx.rawMaterial.update({
       where: { id: rawMaterialId, venueId, deletedAt: null, ...(expectedUpdatedAt ? { updatedAt: new Date(expectedUpdatedAt) } : {}) },
       data: updateData,
     })
 
-    if (costChanging || unitChanging) {
+    if (costChanging) {
       recomputedRecipes = await recomputeRecipesUsingRawMaterial(tx, venueId, rawMaterialId, lockedRecipeIds)
     }
 
-    return { rawMaterial: updated, costChanging, unitChanging, oldCost: existing.costPerUnit, oldUnit: existing.unit, recomputedRecipes }
+    return { rawMaterial: updated, costChanging, oldCost: existing.costPerUnit, recomputedRecipes }
   })
-  const { rawMaterial, costChanging, unitChanging, oldCost, oldUnit, recomputedRecipes } = mutation
+  const { rawMaterial, costChanging, oldCost, recomputedRecipes } = mutation
 
   if (recomputedRecipes.length > 0) {
     // WHY: The operational activity log uses the global best-effort logger, so
@@ -451,8 +399,6 @@ export async function updateRawMaterial(
         trigger: 'raw_material_cost_or_unit_change',
         oldCost: oldCost.toNumber(),
         newCost: rawMaterial.costPerUnit.toNumber(),
-        oldUnit,
-        newUnit: rawMaterial.unit,
         recipesAffected: recomputedRecipes.length,
         recipes: recomputedRecipes,
       },
@@ -468,11 +414,8 @@ export async function updateRawMaterial(
     data: {
       name: rawMaterial.name,
       costChanged: costChanging,
-      unitChanged: unitChanging,
       oldCostPerUnit: costChanging ? oldCost.toNumber() : undefined,
       newCostPerUnit: costChanging ? rawMaterial.costPerUnit.toNumber() : undefined,
-      oldUnit: unitChanging ? oldUnit : undefined,
-      newUnit: unitChanging ? rawMaterial.unit : undefined,
     },
   })
 
@@ -769,13 +712,7 @@ export async function adjustStock(
     const { batch, updated } = await withDeadlockRetry(
       async tx => {
         // Un regreso se valúa con el insumo ya bloqueado: dos reembolsos del mismo renglón no acreditan dos veces (D33).
-        // D40: toda entrada toma el insumo primero y revisa que su unidad siga siendo la que se leyó arriba: si el dueño la
-        // cambió en medio, la cantidad tecleada ya no significa lo mismo.
-        await leerSaldoConCandado(tx, venueId, rawMaterialId)
-        const unidadViva = await tx.rawMaterial.findFirst({ where: { id: rawMaterialId, venueId }, select: { unit: true } })
-        if (!unidadViva || unidadViva.unit !== rawMaterial.unit) {
-          throw new AppError('La unidad de este insumo cambió mientras ajustabas. Actualiza la pantalla y vuelve a intentarlo.', 409)
-        }
+        if (regreso) await leerSaldoConCandado(tx, venueId, rawMaterialId)
         const costoDelRegreso = regreso
           ? await valorDelRegreso(tx, {
               venueId,

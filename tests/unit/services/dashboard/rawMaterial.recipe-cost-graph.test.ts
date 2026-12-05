@@ -1,6 +1,6 @@
 import { Unit } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
-import { updateRawMaterial } from '@/services/dashboard/rawMaterial.service'
+import { MENSAJE_UNIDAD_FIJA, updateRawMaterial } from '@/services/dashboard/rawMaterial.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { acquireRecipeCostGraphVenueLockV1, lockRecipeCostGraphsForRawMaterialUpdateV1 } from '@/services/dashboard/recipe-cost-graph-lock'
 import prisma from '@/utils/prismaClient'
@@ -29,14 +29,8 @@ jest.mock('@/services/dashboard/recipe-cost-graph-lock', () => ({
 
 const VENUE_ID = 'venue-test'
 
-// D40: rawMaterial.findFirst también contesta el conteo de relaciones del candado de unidad (ninguna fila: se puede cambiar).
-function conInsumo(fila: unknown) {
-  ;(prisma.rawMaterial.findFirst as jest.Mock).mockImplementation(async (args: any) => (args?.select?._count ? { _count: {} } : fila))
-}
-
 function rawMaterial(unit: Unit, cost = '0.5') {
-  // currentStock 0 y sin historial: la unidad sólo cambia si nunca movió inventario (D40, rawMaterial.unitChangeGuard.test.ts)
-  return { id: 'rm-protein', venueId: VENUE_ID, name: 'Proteina', unit, costPerUnit: new Decimal(cost), currentStock: new Decimal(0) }
+  return { id: 'rm-protein', venueId: VENUE_ID, name: 'Proteina', unit, costPerUnit: new Decimal(cost) }
 }
 
 function recipeUsing(rawUnit: Unit, lineUnit: Unit, quantity = '1', rawCost = '0.5') {
@@ -70,14 +64,14 @@ describe('updateRawMaterial — locked recipe-cost graph', () => {
   })
 
   it('recomputes aggregate and line costs from the post-lock cost snapshot', async () => {
-    conInsumo(rawMaterial(Unit.GRAM, '0.5'))
+    ;(prisma.rawMaterial.findFirst as jest.Mock).mockResolvedValue(rawMaterial(Unit.GRAM, '0.5'))
     ;(prisma.rawMaterial.update as jest.Mock).mockResolvedValue(rawMaterial(Unit.GRAM, '0.8'))
     ;(prisma.recipe.findMany as jest.Mock).mockResolvedValue([recipeUsing(Unit.GRAM, Unit.GRAM, '62', '0.8')])
 
     await updateRawMaterial(VENUE_ID, 'rm-protein', { costPerUnit: 0.8 } as any, 'staff-1')
 
-    // WHY: Presence of either cost-or-unit graph input enters the protocol
-    // before equality, preventing an outer stale read from skipping recompute.
+    // WHY: Presence of a cost input enters the protocol before equality,
+    // preventing an outer stale read from skipping recompute.
     expect(acquireRecipeCostGraphVenueLockV1).toHaveBeenCalledWith(prisma, VENUE_ID)
     expect(lockRecipeCostGraphsForRawMaterialUpdateV1).toHaveBeenCalledWith(prisma, VENUE_ID, ['recipe-1'], 'rm-protein')
     expect((acquireRecipeCostGraphVenueLockV1 as jest.Mock).mock.invocationCallOrder[0]).toBeLessThan(
@@ -94,7 +88,7 @@ describe('updateRawMaterial — locked recipe-cost graph', () => {
   })
 
   it('locks and then skips derived writes when a supplied cost equals the live value', async () => {
-    conInsumo(rawMaterial(Unit.GRAM, '0.5'))
+    ;(prisma.rawMaterial.findFirst as jest.Mock).mockResolvedValue(rawMaterial(Unit.GRAM, '0.5'))
     ;(prisma.rawMaterial.update as jest.Mock).mockResolvedValue(rawMaterial(Unit.GRAM, '0.5'))
     ;(prisma.recipe.findMany as jest.Mock).mockResolvedValue([recipeUsing(Unit.GRAM, Unit.GRAM)])
 
@@ -105,35 +99,46 @@ describe('updateRawMaterial — locked recipe-cost graph', () => {
     expect(prisma.recipe.update).not.toHaveBeenCalled()
   })
 
-  it('recomputes a compatible GRAM to KILOGRAM unit change atomically', async () => {
-    conInsumo(rawMaterial(Unit.GRAM))
-    ;(prisma.rawMaterial.update as jest.Mock).mockResolvedValue(rawMaterial(Unit.KILOGRAM))
-    ;(prisma.recipe.findMany as jest.Mock).mockResolvedValue([recipeUsing(Unit.KILOGRAM, Unit.KILOGRAM)])
+  // hz:fadcb147:D40 (founder, 5-dic: «a»): la unidad se elige al crear y ya no se cambia, aunque el insumo no tenga
+  // existencia ni historial. Antes g → kg recalculaba las recetas y dejaba 5 kg leídos como 5 g.
+  it.each([Unit.KILOGRAM, Unit.LITER])('cambiar la unidad de GRAM a %s da 409 UNIDAD_FIJA y no escribe nada', async nueva => {
+    ;(prisma.rawMaterial.findFirst as jest.Mock).mockResolvedValue(rawMaterial(Unit.GRAM))
 
-    await updateRawMaterial(VENUE_ID, 'rm-protein', { unit: Unit.KILOGRAM } as any, 'staff-1')
-
-    expect(acquireRecipeCostGraphVenueLockV1).toHaveBeenCalledWith(prisma, VENUE_ID)
-    const lineUpdate = (prisma.recipeLine.update as jest.Mock).mock.calls[0][0]
-    expect(new Decimal(lineUpdate.data.costPerServing).toFixed(4)).toBe('0.5000')
-  })
-
-  it('rejects an incompatible GRAM to LITER change with no derived writes', async () => {
-    conInsumo(rawMaterial(Unit.GRAM))
-    ;(prisma.rawMaterial.update as jest.Mock).mockResolvedValue(rawMaterial(Unit.LITER))
-    ;(prisma.recipe.findMany as jest.Mock).mockResolvedValue([recipeUsing(Unit.LITER, Unit.GRAM)])
-
-    await expect(updateRawMaterial(VENUE_ID, 'rm-protein', { unit: Unit.LITER } as any, 'staff-1')).rejects.toMatchObject({
-      statusCode: 422,
-      code: 'RECIPE_COST_INPUT_INVALID',
+    await expect(updateRawMaterial(VENUE_ID, 'rm-protein', { unit: nueva } as any, 'staff-1')).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'UNIDAD_FIJA',
+      message: MENSAJE_UNIDAD_FIJA,
     })
-    // WHY: The transaction rolls back the RM update; no derived graph write is
-    // even attempted after the prospective unit proves incompatible.
+    expect(prisma.rawMaterial.update).not.toHaveBeenCalled()
     expect(prisma.recipeLine.update).not.toHaveBeenCalled()
     expect(prisma.recipe.update).not.toHaveBeenCalled()
+    expect(logAction).not.toHaveBeenCalled()
+  })
+
+  it('cambiar la unidad junto con el costo también da 409 y no recalcula', async () => {
+    ;(prisma.rawMaterial.findFirst as jest.Mock).mockResolvedValue(rawMaterial(Unit.GRAM))
+    ;(prisma.recipe.findMany as jest.Mock).mockResolvedValue([recipeUsing(Unit.GRAM, Unit.GRAM)])
+
+    await expect(
+      updateRawMaterial(VENUE_ID, 'rm-protein', { unit: Unit.KILOGRAM, costPerUnit: 0.8 } as any, 'staff-1'),
+    ).rejects.toMatchObject({ statusCode: 409, code: 'UNIDAD_FIJA' })
+    expect(prisma.rawMaterial.update).not.toHaveBeenCalled()
+    expect(prisma.recipeLine.update).not.toHaveBeenCalled()
+  })
+
+  it('la MISMA unidad (el editor la manda en cada guardado) pasa sin escribirla ni tomar el candado del grafo', async () => {
+    ;(prisma.rawMaterial.findFirst as jest.Mock).mockResolvedValue(rawMaterial(Unit.GRAM))
+    ;(prisma.rawMaterial.update as jest.Mock).mockResolvedValue({ ...rawMaterial(Unit.GRAM), name: 'Proteina V2' })
+
+    await updateRawMaterial(VENUE_ID, 'rm-protein', { unit: Unit.GRAM, name: 'Proteina V2' } as any, 'staff-1')
+
+    const { data } = (prisma.rawMaterial.update as jest.Mock).mock.calls[0][0]
+    expect(data).toEqual({ name: 'Proteina V2' })
+    expect(acquireRecipeCostGraphVenueLockV1).not.toHaveBeenCalled()
   })
 
   it('does not take the graph lock for a name-only edit', async () => {
-    conInsumo(rawMaterial(Unit.GRAM))
+    ;(prisma.rawMaterial.findFirst as jest.Mock).mockResolvedValue(rawMaterial(Unit.GRAM))
     ;(prisma.rawMaterial.update as jest.Mock).mockResolvedValue(rawMaterial(Unit.GRAM))
 
     await updateRawMaterial(VENUE_ID, 'rm-protein', { name: 'Proteina V2' } as any, 'staff-1')
@@ -144,13 +149,13 @@ describe('updateRawMaterial — locked recipe-cost graph', () => {
 
   // hz:cea3b289:D1 (25-nov): al recalcular costos, una receta con un ingrediente de otra sucursal se explica en español.
   it('una receta con un ingrediente de otra sucursal detiene el cambio con el aviso en español y el mismo código', async () => {
-    const ajena = recipeUsing(Unit.KILOGRAM, Unit.KILOGRAM)
+    const ajena = recipeUsing(Unit.GRAM, Unit.GRAM, '62', '0.8')
     ajena.lines[0].rawMaterial = { ...ajena.lines[0].rawMaterial, venueId: 'otro-negocio' }
-    conInsumo(rawMaterial(Unit.GRAM))
-    ;(prisma.rawMaterial.update as jest.Mock).mockResolvedValue(rawMaterial(Unit.KILOGRAM))
+    ;(prisma.rawMaterial.findFirst as jest.Mock).mockResolvedValue(rawMaterial(Unit.GRAM, '0.5'))
+    ;(prisma.rawMaterial.update as jest.Mock).mockResolvedValue(rawMaterial(Unit.GRAM, '0.8'))
     ;(prisma.recipe.findMany as jest.Mock).mockResolvedValue([ajena])
 
-    await expect(updateRawMaterial(VENUE_ID, 'rm-protein', { unit: Unit.KILOGRAM } as any, 'staff-1')).rejects.toMatchObject({
+    await expect(updateRawMaterial(VENUE_ID, 'rm-protein', { costPerUnit: 0.8 } as any, 'staff-1')).rejects.toMatchObject({
       statusCode: 422,
       code: 'RECIPE_COST_INPUT_INVALID',
       message: 'No se pudo recalcular el costo: una receta que usa este insumo tiene un ingrediente de otra sucursal. Revisa esa receta.',
