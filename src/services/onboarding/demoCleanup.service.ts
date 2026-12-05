@@ -499,6 +499,24 @@ export async function cleanDemoData(venueId: string, staffId?: string | null): P
         })
       }
 
+      // hz:fadcb147:D35 (Codex código r1 #1): borrar productos e insumos demo (aquí y en el paso 25) quita por cascada sus líneas de
+      // los conteos abiertos. El conteo cambió: sube su revisión y corta la cadena del último envío, así un reintento numerado no
+      // escribe encima ni da por guardada una línea que ya no existe (recibe el 409 de siempre).
+      await tx.stockCount.updateMany({
+        where: {
+          venueId,
+          status: 'IN_PROGRESS',
+          items: { some: { OR: [{ product: { isDemo: true } }, { rawMaterial: { isDemo: true } }] } },
+        },
+        data: {
+          revision: { increment: 1 },
+          lastWriteId: null,
+          lastWriteBase: null,
+          lastWriteRevision: null,
+          lastWriteSeq: null,
+        },
+      })
+
       // 14. Delete demo Products (FK to MenuCategory)
       const deletedProducts = await tx.product.deleteMany({
         where: {

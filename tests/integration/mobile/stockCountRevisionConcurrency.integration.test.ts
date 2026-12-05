@@ -7,6 +7,7 @@
  * own rows.
  */
 import { Prisma } from '@prisma/client'
+import cuid from 'cuid'
 import prisma from '@/utils/prismaClient'
 import { cancelStockCount, confirmStockCount, updateStockCount } from '@/services/mobile/inventory.mobile.service'
 
@@ -299,6 +300,170 @@ describe('StockCount revision — real PostgreSQL concurrency', () => {
         code: 'INVENTORY_COUNT_REVISION_CONFLICT',
         details: expect.objectContaining({ expectedRevision: 0, currentRevision: 2, status: 'COMPLETED' }),
       })
+    })
+  })
+
+  // hz:fadcb147:D35 — el aparato pierde la respuesta de un guardado y sigue escribiendo desde la misma base con el mismo número.
+  describe('send number: the same send keeps writing on top of what it left', () => {
+    const conflicto = { statusCode: 409, code: 'INVENTORY_COUNT_REVISION_CONFLICT' }
+
+    it('accepts the retry of a send whose response was lost, also the silent resend with the same order', async () => {
+      const { countId, lineId } = await createCountWithProductLine()
+      const writeId = cuid()
+
+      await expect(updateStockCount(countId, venueId, [{ id: lineId, counted: 5 }], 'nota', 0, writeId, 1)).resolves.toEqual({
+        success: true,
+        revision: 1,
+      })
+      // La respuesta se perdió: el aparato sigue en la base 0 y manda otra vez, con el orden siguiente.
+      await expect(updateStockCount(countId, venueId, [{ id: lineId, counted: 5 }], 'nota', 0, writeId, 2)).resolves.toEqual({
+        success: true,
+        revision: 2,
+      })
+      const aplicada = await readLine(lineId)
+      // OkHttp repite la misma petición (mismo orden) tras un corte: ya está aplicada, se contesta igual sin escribir otra vez.
+      await expect(updateStockCount(countId, venueId, [{ id: lineId, counted: 5 }], 'nota', 0, writeId, 2)).resolves.toEqual({
+        success: true,
+        revision: 2,
+      })
+      await expect(readCount(countId)).resolves.toMatchObject({ status: 'IN_PROGRESS', revision: 2, note: 'nota' })
+      const repetida = await readLine(lineId)
+      expect(Number(repetida.counted)).toBe(5)
+      expect(repetida.countedAt).toEqual(aplicada.countedAt)
+    })
+
+    it('what the same send carries later wins (the line counted after the lost response)', async () => {
+      const { countId, lineId } = await createCountWithProductLine()
+      const writeId = cuid()
+      await updateStockCount(countId, venueId, [{ id: lineId, counted: 5 }], undefined, 0, writeId, 1)
+
+      await expect(updateStockCount(countId, venueId, [{ id: lineId, counted: 6 }], undefined, 0, writeId, 2)).resolves.toEqual({
+        success: true,
+        revision: 2,
+      })
+      expect(Number((await readLine(lineId)).counted)).toBe(6)
+    })
+
+    it('an older attempt that arrives late does not overwrite the newer one', async () => {
+      const { countId, lineId } = await createCountWithProductLine()
+      const writeId = cuid()
+      await updateStockCount(countId, venueId, [{ id: lineId, counted: 6 }], undefined, 0, writeId, 2)
+
+      await expect(updateStockCount(countId, venueId, [{ id: lineId, counted: 5 }], undefined, 0, writeId, 1)).rejects.toMatchObject(
+        conflicto,
+      )
+      await expect(readCount(countId)).resolves.toMatchObject({ revision: 1 })
+      expect(Number((await readLine(lineId)).counted)).toBe(6)
+    })
+
+    it('keeps the 409 when another device wrote in between, with or without its own number (a real conflict)', async () => {
+      for (const otro of [undefined, cuid()]) {
+        const { countId, lineId } = await createCountWithProductLine()
+        const writeId = cuid()
+        await updateStockCount(countId, venueId, [{ id: lineId, counted: 5 }], undefined, 0, writeId, 1)
+        await updateStockCount(countId, venueId, [{ id: lineId, counted: 9 }], undefined, 1, otro, otro ? 1 : undefined)
+
+        await expect(updateStockCount(countId, venueId, [{ id: lineId, counted: 5 }], undefined, 0, writeId, 2)).rejects.toMatchObject({
+          ...conflicto,
+          details: expect.objectContaining({ expectedRevision: 0, currentRevision: 2 }),
+        })
+        expect(Number((await readLine(lineId)).counted)).toBe(9)
+      }
+    })
+
+    it('keeps the 409 when a cancel or a confirm came after the lost save', async () => {
+      const cancelado = await createCountWithProductLine()
+      const w1 = cuid()
+      await updateStockCount(cancelado.countId, venueId, [{ id: cancelado.lineId, counted: 5 }], undefined, 0, w1, 1)
+      await cancelStockCount(cancelado.countId, venueId, staffId, 1)
+      await expect(
+        updateStockCount(cancelado.countId, venueId, [{ id: cancelado.lineId, counted: 5 }], undefined, 0, w1, 2),
+      ).rejects.toMatchObject(conflicto)
+      await expect(readCount(cancelado.countId)).resolves.toMatchObject({ status: 'CANCELLED', revision: 2 })
+
+      const confirmado = await createCountWithProductLine()
+      const w2 = cuid()
+      await updateStockCount(confirmado.countId, venueId, [{ id: confirmado.lineId, counted: 5 }], undefined, 0, w2, 1)
+      await confirmStockCount(confirmado.countId, venueId, staffId, 1)
+      await expect(
+        updateStockCount(confirmado.countId, venueId, [{ id: confirmado.lineId, counted: 7 }], undefined, 0, w2, 2),
+      ).rejects.toMatchObject(conflicto)
+      await expect(readCount(confirmado.countId)).resolves.toMatchObject({ status: 'COMPLETED', revision: 2 })
+    })
+
+    it('a different send number from the same base does not continue the lost save', async () => {
+      const { countId, lineId } = await createCountWithProductLine()
+      await updateStockCount(countId, venueId, [{ id: lineId, counted: 5 }], undefined, 0, cuid(), 1)
+
+      await expect(updateStockCount(countId, venueId, [{ id: lineId, counted: 6 }], undefined, 0, cuid(), 1)).rejects.toMatchObject(
+        conflicto,
+      )
+      expect(Number((await readLine(lineId)).counted)).toBe(5)
+    })
+
+    it('the discard behind a lost save goes through with that send number', async () => {
+      const { countId, lineId } = await createCountWithProductLine()
+      const writeId = cuid()
+      await updateStockCount(countId, venueId, [{ id: lineId, counted: 5 }], undefined, 0, writeId, 1)
+
+      await expect(cancelStockCount(countId, venueId, staffId, 0, writeId, 2)).resolves.toMatchObject({
+        status: 'CANCELLED',
+        revision: 2,
+      })
+      await expect(readCount(countId)).resolves.toMatchObject({ status: 'CANCELLED', revision: 2 })
+    })
+
+    it('a confirm that fails halfway breaks the chain: the lost save can no longer be discarded or continued', async () => {
+      const { countId, lineId } = await createCountWithProductLine()
+      const writeId = cuid()
+      await updateStockCount(countId, venueId, [{ id: lineId, counted: 5 }], undefined, 0, writeId, 1)
+
+      // Otro aparato confirma con la revisión 1: el reclamo entra y la tx de la línea truena (lo que ya aplicó se queda).
+      const real = prisma.$transaction.bind(prisma)
+      let llamadas = 0
+      const espia = jest
+        .spyOn(prisma, '$transaction')
+        .mockImplementation(((...args: Parameters<typeof prisma.$transaction>) =>
+          ++llamadas === 2 ? Promise.reject(new Error('falla a la mitad')) : real(...args)) as typeof prisma.$transaction)
+      try {
+        await expect(confirmStockCount(countId, venueId, staffId, 1)).rejects.toThrow('falla a la mitad')
+      } finally {
+        espia.mockRestore()
+      }
+      await expect(readCount(countId)).resolves.toMatchObject({ status: 'IN_PROGRESS', revision: 1 })
+
+      await expect(cancelStockCount(countId, venueId, staffId, 0, writeId, 2)).rejects.toMatchObject(conflicto)
+      await expect(updateStockCount(countId, venueId, [{ id: lineId, counted: 6 }], undefined, 0, writeId, 2)).rejects.toMatchObject(
+        conflicto,
+      )
+      await expect(readCount(countId)).resolves.toMatchObject({ status: 'IN_PROGRESS', revision: 1 })
+    })
+
+    it('a repeated send without number (old apps, panel, MCP) still gets the 409, as before', async () => {
+      const { countId, lineId } = await createCountWithProductLine()
+      await updateStockCount(countId, venueId, [{ id: lineId, counted: 5 }], undefined, 0)
+
+      await expect(updateStockCount(countId, venueId, [{ id: lineId, counted: 5 }], undefined, 0)).rejects.toMatchObject(conflicto)
+      await expect(cancelStockCount(countId, venueId, staffId, 0)).rejects.toMatchObject(conflicto)
+    })
+
+    it('rejects a malformed send number before touching the count', async () => {
+      const { countId, lineId } = await createCountWithProductLine()
+      const items = [{ id: lineId, counted: 5 }]
+
+      for (const [writeId, writeSeq, expected] of [
+        ['no-es-un-cuid', 1, 0],
+        [cuid(), undefined, 0],
+        [cuid(), 0, 0],
+        [cuid(), 1.5, 0],
+        [cuid(), 1, undefined],
+      ] as const) {
+        await expect(updateStockCount(countId, venueId, items, undefined, expected, writeId, writeSeq)).rejects.toMatchObject({
+          statusCode: 400,
+        })
+      }
+      await expect(cancelStockCount(countId, venueId, staffId, 0, 'no-es-un-cuid', 1)).rejects.toMatchObject({ statusCode: 400 })
+      await expect(readCount(countId)).resolves.toMatchObject({ status: 'IN_PROGRESS', revision: 0 })
     })
   })
 
