@@ -421,7 +421,13 @@ describe('case 46: the indexes of the drawer', () => {
     const def = (r: { def: string }) => r.def.slice(r.def.indexOf('USING')).replace(/::"?CashDrawerStatus"?/g, '')
     expect(rows.map(r => [r.name, r.valid, r.ready, def(r)])).toEqual([
       ['CashDrawerSession_venueId_closedAt_idx', true, true, 'USING btree ("venueId", "closedAt")'],
-      ['CashDrawerSession_venueId_open_key', true, true, `USING btree ("venueId") WHERE (status = 'OPEN')`],
+      // Varias cajas (migración 20261204180000): este único es ya sólo el de la caja PRINCIPAL; las cajas extra tienen el suyo aparte.
+      [
+        'CashDrawerSession_venueId_open_key',
+        true,
+        true,
+        `USING btree ("venueId") WHERE ((status = 'OPEN') AND ("cashRegisterId" IS NULL))`,
+      ],
       ['CashDrawerSession_venueId_openedAt_idx', true, true, 'USING btree ("venueId", "openedAt")'],
     ])
     expect(await cashDrawerIndexesReady()).toBe(true)
