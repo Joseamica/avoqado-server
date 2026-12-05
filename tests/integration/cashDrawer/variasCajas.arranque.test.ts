@@ -133,6 +133,31 @@ describe('varias cajas · arranque: la regla contra Postgres (sesión de la base
 })
 
 describe('varias cajas · arranque: la migración de datos', () => {
+  // Codex vc-codigo-r1 #7: el DUEÑO devolvió el POS a «Caja principal» a mano (queda en la bitácora); reaplicar la migración no lo pisa.
+  it('no pisa la «Caja principal» elegida a mano en una sucursal sin caja en 30 días', async () => {
+    const s = await sucursal([])
+    const elegido = (await s.aparato('POS_ANDROID')).id
+    const porDefecto = (await s.aparato('POS_ANDROID')).id
+    await prisma.activityLog.create({
+      data: {
+        staffId: s.staffId,
+        venueId: s.venueId,
+        action: 'TERMINAL_CASH_REGISTER_CHANGED',
+        entity: 'Terminal',
+        entityId: elegido,
+        data: { motivo: 'ELEGIDA', antes: { cashRegisterId: null, sinCaja: true }, despues: { cashRegisterId: null, sinCaja: false } },
+      },
+    })
+
+    const r = await enHoraDeMexicoYDeshacer(async tx => {
+      await tx.$executeRawUnsafe(SQL_DE_LA_MIGRACION)
+      return tx.terminal.findMany({ where: { id: { in: [elegido, porDefecto] } }, select: { id: true, sinCaja: true }, take: 2 })
+    })
+
+    expect(r.find(t => t.id === elegido)?.sinCaja).toBe(false)
+    expect(r.find(t => t.id === porDefecto)?.sinCaja).toBe(true)
+  })
+
   it('aplica la misma regla por sucursal a cada POS, deja TPV/KDS/impresoras y las cajas ya elegidas, y es idempotente', async () => {
     const filas: Array<{ id: string; esperado: { cashRegisterId: string | null; sinCaja: boolean }; que: string }> = []
     for (const caso of CASOS) {

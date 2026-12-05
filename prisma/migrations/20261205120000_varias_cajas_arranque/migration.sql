@@ -6,13 +6,22 @@
 -- abierta, o que se abrió o se cerró en los últimos 30 días.
 -- El corte va en UTC explícito (`NOW() AT TIME ZONE 'UTC'`): las columnas guardan UTC y la sesión local está en
 -- America/Mexico_City (Codex r1 #10).
--- Idempotente y sin tocar lo ya elegido: sólo cambia un POS que sigue en la principal (`cashRegisterId IS NULL AND NOT sinCaja`).
+-- Idempotente y sin tocar lo ya elegido: sólo cambia un POS que sigue en la principal (`cashRegisterId IS NULL AND NOT sinCaja`) y
+-- que nadie dejó ahí a propósito: si la bitácora tiene un cambio de caja de ese aparato (elegido en su ficha o al abrir la
+-- principal), se respeta aunque se vuelva a correr (Codex vc-codigo-r1 #7).
 -- No mueve `updatedAt`. Rollback (no se corre): no hay uno exacto; `sinCaja` nació en false en la migración anterior.
 UPDATE "Terminal" AS t
 SET "sinCaja" = true
 WHERE t."type" IN ('POS_ANDROID', 'POS_IOS', 'POS_DESKTOP')
   AND t."cashRegisterId" IS NULL
   AND t."sinCaja" = false
+  AND NOT EXISTS (
+    SELECT 1
+    FROM "ActivityLog" AS a
+    WHERE a."entity" = 'Terminal'
+      AND a."entityId" = t."id"
+      AND a."action" = 'TERMINAL_CASH_REGISTER_CHANGED'
+  )
   AND NOT EXISTS (
     SELECT 1
     FROM "CashDrawerSession" AS s
