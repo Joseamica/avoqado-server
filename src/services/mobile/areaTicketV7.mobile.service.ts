@@ -3515,8 +3515,11 @@ const COSTO_MAXIMO_DECIMAL_10_4 = new Prisma.Decimal('999999.9999')
  * su `costImpact`, abajo): reconstruirlo del `costImpact` redondeado a 4 decimales movía centavos en cantidades chicas (Codex
  * r4). A 4 decimales: `StockBatch.costPerUnit` es Decimal(10,4).
  *
- * Límite de la regla (Codex r4, extremadamente raro): si el lote salió con un costo capturado por error y después alguien
- * corrigió sólo el insumo (no el lote agotado), el regreso vuelve con el costo equivocado con que salió, no con el corregido.
+ * Límite declarado de la regla (Codex r4, extremadamente raro): si el lote salió con un costo capturado por error y después
+ * alguien corrigió sólo el insumo (no el lote agotado), el regreso vuelve con el costo con que salió, no con el corregido. No es
+ * defecto (como D33, NetSuite y Odoo): regresar a ese mismo costo revierte EXACTO lo que se contabilizó al salir (el costo de
+ * esa salida queda en neto 0); regresar al corregido dejaría una diferencia sin su salida. El costo mal capturado se corrige
+ * en el lote, no en el regreso.
  *
  * Regresa al VIGENTE, como antes de D39, si lo guardado no es de fiar (Codex D39 r1):
  * - las salidas no suman exactamente la reserva (p. ej. un ajuste a mano con la misma referencia), o no hay primera salida;
