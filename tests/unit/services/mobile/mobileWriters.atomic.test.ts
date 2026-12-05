@@ -152,6 +152,8 @@ const MODELS = [
   'stampCard',
   'walletPassOutbox',
   'shift',
+  // D6 (hz:1d10e3f9:D6): el rastro del descuento de cuenta de la venta nueva va en la transacción de la creación.
+  'activityLog',
 ]
 const WRITES = ['create', 'createMany', 'update', 'updateMany', 'delete', 'deleteMany']
 
@@ -1111,6 +1113,10 @@ describe('createOrderWithItems writes the sale money inside its creation transac
       data: { reparto: { v: 1, alcance: 'CUENTA', conPromociones: true, espejo: false, renglones: { line: 1053, combo: 947 } } },
     })
     expect(tx.orderDiscount.update.mock.invocationCallOrder[0]).toBeLessThan(tx.order.update.mock.invocationCallOrder[0])
+    // D6: el descuento de cuenta deja su rastro en la MISMA transacción, antes del commit.
+    expect(tx.activityLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ action: 'DISCOUNT_APPLIED', entity: 'Order', entityId: 'order-new', venueId: 'venue' }),
+    })
   })
 
   it('venta de puras promociones: la fila de cuenta nace con el importe reafirmado y su reparto cae en el combo', async () => {
