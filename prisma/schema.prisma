@@ -7337,6 +7337,10 @@ model PlatformSettings {
   /// Destinatarios internos de los avisos del alta (vacío = ninguno).
   avisosDelAltaCorreos String[] @default([])
 
+  /// «Permisos como Square» (fase 3): cuándo se convirtieron todos los puestos a lista exacta. Marca de un solo sentido que
+  /// escribe SÓLO el script de la migración; con fecha, el editor nuevo guarda `cambios` (`escrituraAbierta`).
+  listasExactasDesde DateTime?
+
   updatedAt   DateTime @updatedAt
   updatedById String?
 }

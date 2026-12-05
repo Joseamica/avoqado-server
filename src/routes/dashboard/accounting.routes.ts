@@ -843,6 +843,10 @@ const payrollPreviewSchema = z.object({
       .regex(/^\d{4}-\d{2}$/, { message: 'El periodo debe tener formato AAAA-MM.' })
       .optional(),
     periodicidad: z.enum(PERIODICIDAD).optional(),
+    fechaPago: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, { message: 'La fecha de pago debe tener formato AAAA-MM-DD.' })
+      .optional(),
   }),
 })
 

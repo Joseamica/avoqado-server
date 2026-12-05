@@ -27,6 +27,7 @@ import { BadRequestError, IncompatibleDeviceError } from '@/errors/AppError'
 import { isProviderCompatibleWithBrand } from '@/lib/providerDeviceCompatibility'
 import { normalizeTerminalSerialNumber } from '@/utils/terminalSerial'
 import { resolveInitialVenueState } from '@/utils/venueOnboarding'
+import { isValidIANATimezone } from '@/utils/sanitizeTimezone'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { assertAngelPayLoginsInVenue } from '@/lib/providerDeviceCompatibility'
 import { addDays } from 'date-fns'
@@ -169,6 +170,8 @@ export async function createVenueWizard(req: Request, res: Response, next: NextF
     if (!payload.organization) throw new BadRequestError('organization is required')
     if (!payload.venue?.name) throw new BadRequestError('venue.name is required')
     if (!payload.venue?.venueType) throw new BadRequestError('venue.venueType is required')
+    // Una zona que no es IANA («GMT-7») hace que el SERVIDOR y el POS corten el día distinto (hz:e9a05344:D2).
+    if (payload.venue.timezone && !isValidIANATimezone(payload.venue.timezone)) throw new BadRequestError('Zona horaria inválida')
 
     if (payload.organization.mode === 'existing' && !payload.organization.id) {
       throw new BadRequestError('organization.id is required when mode is "existing"')
