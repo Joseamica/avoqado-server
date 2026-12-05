@@ -3502,6 +3502,41 @@ async function releaseQuantityReservation(
 }
 
 /**
+ * Costo por unidad con que SALIÓ el insumo de una reserva consumida (hz:fadcb147:D39): lo que vale el lote que regresa al
+ * cancelar sin merma un vale externo.
+ *
+ * La salida (`consumeRawMaterialReservation`) dejó un USAGE por lote con `reference = reservation.id` y
+ * `costImpact = −usado × costo del lote`, y una salida sin lote (D14, `escribirFaltanteSinLote`) también lo guarda. Con varios
+ * lotes es el promedio ponderado. Una salida sin costo guardado (vale viejo, o `costImpact` nulo) entra al costo vigente, y si
+ * ninguna lo tiene el regreso sale al vigente, como antes. A 4 decimales: `StockBatch.costPerUnit` es Decimal(10,4).
+ */
+async function costoConQueSalioLaReserva(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  reservation: { id: string; inventoryId: string },
+  costoVigente: Prisma.Decimal,
+): Promise<Prisma.Decimal> {
+  const [fila] = await tx.$queryRaw<
+    Array<{ cantidad: Prisma.Decimal | null; cantidadConCosto: Prisma.Decimal | null; costo: Prisma.Decimal | null }>
+  >`
+    SELECT SUM(-quantity) AS cantidad,
+           SUM(-quantity) FILTER (WHERE "costImpact" IS NOT NULL) AS "cantidadConCosto",
+           SUM(-"costImpact") FILTER (WHERE "costImpact" IS NOT NULL) AS costo
+      FROM "RawMaterialMovement"
+     WHERE "venueId" = ${venueId}
+       AND "rawMaterialId" = ${reservation.inventoryId}
+       AND reference = ${reservation.id}
+       AND type = 'USAGE'
+       AND quantity < 0
+  `
+  const cantidad = new Prisma.Decimal(fila?.cantidad ?? 0)
+  const cantidadConCosto = new Prisma.Decimal(fila?.cantidadConCosto ?? 0)
+  if (cantidad.lessThanOrEqualTo(0) || cantidadConCosto.lessThanOrEqualTo(0)) return new Prisma.Decimal(costoVigente)
+  const costo = new Prisma.Decimal(fila?.costo ?? 0).add(cantidad.sub(cantidadConCosto).mul(costoVigente))
+  return costo.div(cantidad).toDecimalPlaces(4)
+}
+
+/**
  * Reversa de una reserva CONSUMED sobre `RawMaterial` (RAW_MATERIAL) —
  * cancelación de un vale externo (Task 5).
  *
@@ -3535,11 +3570,10 @@ async function releaseQuantityReservation(
  *
  * `!wastes`: reutiliza `createStockBatch` (ya usado por `adjustStock` en
  * `rawMaterial.service.ts` para el caso hermano "reponer insumo por
- * reembolso", ver `inventoryRestock.service.ts`) para abrir un lote nuevo al
- * costo vigente, en vez de reconstruir a qué lote(s) FIFO exactos se dedujo
- * — esa traza no se conserva hoy: `consumeRawMaterialReservation` puede
- * repartir una sola reserva entre varios lotes y sólo guarda el id del
- * PRIMER movimiento. `createStockBatch` acepta un `tx` externo (a diferencia
+ * reembolso", ver `inventoryRestock.service.ts`) para abrir un lote nuevo, en
+ * vez de devolver a los lote(s) FIFO exactos de donde salió. El lote nuevo
+ * sale al costo con que salió la reserva (`costoConQueSalioLaReserva`,
+ * hz:fadcb147:D39), no al vigente. `createStockBatch` acepta un `tx` externo (a diferencia
  * de `adjustStock`/`deductStockFIFO`, que abren su propia transacción), así
  * que sí participa atómicamente en la de `cancelAreaTicket` y bajo el MISMO
  * lock adquirido arriba.
@@ -3590,13 +3624,16 @@ async function releaseRawMaterialReservation(
     return
   }
 
+  // Regresa al costo con que SALIÓ, no al vigente (hz:fadcb147:D39): si el insumo bajó de precio desde la emisión, el lote de
+  // regreso al vigente dejaba el inventario valuado de menos (y de más si subió).
+  const costoDelRegreso = await costoConQueSalioLaReserva(tx, venueId, reservation, material.costPerUnit)
   const batch = await createStockBatch(
     venueId,
     reservation.inventoryId,
     {
       quantity: Number(reservation.quantityBaseUnits),
       unit: material.unit,
-      costPerUnit: material.costPerUnit.toNumber(),
+      costPerUnit: costoDelRegreso.toNumber(),
       receivedDate: new Date(),
     },
     staffId,
