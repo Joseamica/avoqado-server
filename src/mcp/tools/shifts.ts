@@ -11,6 +11,8 @@ import { correctCashCount, previewCashCountCorrection } from '@/services/dashboa
 import { describeDifference, normalizeCorrectionInput } from '@/services/dashboard/cashCountCorrection.rules'
 import { getExpectedCashAmount, getCloseoutHistory } from '@/services/dashboard/cashCloseout.dashboard.service'
 import { getDrawerStatus, getDrawerSessions } from '@/services/dashboard/cashDrawer.dashboard.service'
+import { porCajaDeHoy } from '@/services/mobile/end-of-day.mobile.service'
+import logger from '@/config/logger'
 import { ventasSinTarjetasPorTurno } from '@/services/shared/ventasDelTurno'
 
 const money = (d: { toString(): string } | null): number | null => (d == null ? null : Number(d))
@@ -137,7 +139,17 @@ export function registerShiftTools(server: McpServer, scope: McpScope) {
     async ({ venueId, limit }) => {
       guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
       guard.requirePermission('settlements:read', venueId) // same gate as the dashboard cash-closeouts endpoints
-      const [expected, history] = await Promise.all([getExpectedCashAmount(venueId), getCloseoutHistory(venueId, 1, limit ?? 10)])
+      const [expected, history, cajas] = await Promise.all([
+        getExpectedCashAmount(venueId),
+        getCloseoutHistory(venueId, 1, limit ?? 10),
+        // Varias cajas (aditivo, Task 11): el corte de HOY por caja, en pesos, con el mismo conteo ciego que el cierre del día. Si falla,
+        // el corte viaja como antes, sin él (ausente = «sin dato»).
+        (async () => porCajaDeHoy(venueId, guard.tienePermiso('cash-drawer:view-expected', venueId)))().catch((error: unknown) => {
+          logger.error('[cash_closeout] no se pudo leer el corte por caja; viaja sin él', { venueId, error })
+          return null
+        }),
+      ])
+      const pesosOrNull = (cents: number | null | undefined) => (cents === null || cents === undefined ? null : cents / 100)
       return text({
         venueId,
         // What SHOULD be in the drawer now, before the next cut.
@@ -163,6 +175,22 @@ export function registerShiftTools(server: McpServer, scope: McpScope) {
           notes: c.notes ?? null,
           at: c.createdAt.toISOString(),
         })),
+        ...(cajas
+          ? {
+              // Hoy (día de negocio), una fila por caja. «debeHaber», «diferencia» y «enCurso» van null sin cash-drawer:view-expected.
+              porCaja: cajas.porCaja.map(f => ({
+                cajaId: f.cajaId,
+                nombre: f.nombre,
+                abierta: f.abierta,
+                debeHaber: pesosOrNull(f.debeHaberCents),
+                contado: pesosOrNull(f.contadoCents),
+                diferencia: pesosOrNull(f.diferenciaCents),
+                enCurso: pesosOrNull(f.enCursoCents),
+              })),
+              // El efectivo de hoy que no entró a ninguna caja (aparatos en «Ninguna», cobrado sin caja abierta), con signo.
+              ...(cajas.sinCajaCents !== undefined ? { sinCaja: cajas.sinCajaCents / 100 } : {}),
+            }
+          : {}),
       })
     },
   )

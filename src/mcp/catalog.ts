@@ -404,6 +404,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   set_customer_tags: 'write',
   set_device_menus: 'write',
   set_device_screen_lock: 'write',
+  set_device_cash_register: 'write',
   update_customer_contact: 'write',
   set_feature_list_price: 'write',
   set_fiscal_loss: 'write',

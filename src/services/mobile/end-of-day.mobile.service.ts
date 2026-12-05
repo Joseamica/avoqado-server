@@ -280,6 +280,29 @@ type SesionDelDia = {
  * hayan llegado movimientos tardíos; el de una abierta o una cerrada por el sistema, el de sus movimientos (`calculateExpectedAmount`:
  * fondo + entradas + ventas − salidas). Los movimientos se agregan en la base (un `groupBy` para todas las sesiones), nunca se traen.
  */
+/**
+ * Varias cajas (Task 11, MCP `cash_closeout`): sólo el corte por caja del día de negocio de hoy, sin el resto del cierre del día (ventas,
+ * cuentas abiertas, checador). Mismas piezas y mismo conteo ciego que `getEndOfDaySummary` con la marca `diaDeNegocio`.
+ */
+export async function porCajaDeHoy(
+  venueId: string,
+  verEsperado: boolean,
+): Promise<{ porCaja: NonNullable<EndOfDaySummary['porCaja']>; sinCajaCents?: number }> {
+  const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
+  const timezone = venue?.timezone || DEFAULT_TIMEZONE
+  const dia = hoyDeNegocio(timezone)
+  const from = inicioDelDiaDeNegocio(dia, timezone)
+  const to = finDelDiaDeNegocio(dia, timezone)
+  const [sesiones, sinCajaCents] = await Promise.all([
+    sesionesDelDia(venueId, from, to),
+    efectivoSinCaja(venueId, from, to, true).catch((error: unknown) => {
+      logger.error('❌ [CORTE POR CAJA] no se pudo leer el efectivo sin caja; viaja sin él', { venueId, error })
+      return undefined
+    }),
+  ])
+  return { porCaja: await porCajaDelDia(sesiones, verEsperado), ...(sinCajaCents !== undefined ? { sinCajaCents } : {}) }
+}
+
 async function porCajaDelDia(sesiones: SesionDelDia[], verEsperado: boolean): Promise<NonNullable<EndOfDaySummary['porCaja']>> {
   if (sesiones.length === 0) return []
   const grupos = await prisma.cashDrawerEvent.groupBy({

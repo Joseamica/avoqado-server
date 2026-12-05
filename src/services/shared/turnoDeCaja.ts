@@ -569,12 +569,6 @@ async function nombreDeQuienCierra(staffId: string | null, dado?: string | null)
 }
 
 /**
- * hz:1d10e3f9:D4 — ¿Es quien tocó «Abrir caja» del equipo ACTIVO de este negocio? Se lee dentro de la transacción de la apertura,
- * después del candado del turno, sin candado de fila propio (decisión del founder, 3-dic, «A»): si a esa persona la dan de baja en
- * el mismo instante, la apertura queda a su nombre igual, porque sí la abrió. Es la misma ventana que el cierre (D2) y que cada
- * `checkPermission`; un candado de fila aquí podía trabarse con la edición del dueño desde el SUPERADMIN (Codex r2).
- */
-/**
  * Varias cajas (hz:de3ca3e4:D1, I1 de la revisión de la Task 10): la ficha «Ninguna» se decide al dar de alta el aparato, cuando la
  * sucursal quizá aún no abre caja. Si después ESE POS abre la principal, usa caja: su ficha pasa a la principal, en la misma
  * transacción de la apertura (si la apertura falla, no cambia nada). Sólo una app vieja llega aquí con ficha «Ninguna» (la nueva no
@@ -611,6 +605,12 @@ async function fichaALaPrincipalAlAbrir(tx: Prisma.TransactionClient, venueId: s
   })
 }
 
+/**
+ * hz:1d10e3f9:D4 — ¿Es quien tocó «Abrir caja» del equipo ACTIVO de este negocio? Se lee dentro de la transacción de la apertura,
+ * después del candado del turno, sin candado de fila propio (decisión del founder, 3-dic, «A»): si a esa persona la dan de baja en
+ * el mismo instante, la apertura queda a su nombre igual, porque sí la abrió. Es la misma ventana que el cierre (D2) y que cada
+ * `checkPermission`; un candado de fila aquí podía trabarse con la edición del dueño desde el SUPERADMIN (Codex r2).
+ */
 async function miembroActivo(
   tx: Prisma.TransactionClient,
   venueId: string,

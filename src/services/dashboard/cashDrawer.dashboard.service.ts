@@ -23,6 +23,7 @@
 import { Decimal } from '@prisma/client/runtime/library'
 import prisma from '@/utils/prismaClient'
 import { calculateExpectedAmount } from '@/services/mobile/cash-drawer.mobile.service'
+import { NOMBRE_DE_LA_PRINCIPAL } from '@/services/shared/cajaDelAparato'
 
 const money = (v: unknown): number => Number(Number(v).toFixed(2))
 
@@ -45,6 +46,9 @@ export interface DrawerSessionView {
    * turno: no se adivina la liga hacia atrás. NO es dinero, así que no lo esconde el conteo ciego.
    */
   shiftId: string | null
+  /** Varias cajas (aditivo, Task 11): la caja de esta gaveta. `cajaId` null = «Caja principal». No es dinero: no lo esconde el conteo ciego. */
+  cajaId?: string | null
+  cajaNombre?: string
   // 🔴 OPCIONALES por el conteo ciego: a quien no tiene `cash-drawer:view-expected` no se
   // le sirven mientras la caja está ABIERTA. No basta con ocultar `expectedAmount`, porque
   // `startingAmount + cashSales + payIns − payOuts` ES el esperado.
@@ -103,6 +107,8 @@ function toView(session: any, incluirEsperado = false): DrawerSessionView {
     closedByName: session.closedByName ?? null,
     closedAt: session.closedAt ? session.closedAt.toISOString() : null,
     shiftId: session.shiftId ?? null,
+    cajaId: session.cashRegisterId ?? null,
+    cajaNombre: session.cashRegister?.name ?? NOMBRE_DE_LA_PRINCIPAL,
     ...(revelar
       ? {
           startingAmount: money(session.startingAmount),
@@ -121,7 +127,7 @@ function toView(session: any, incluirEsperado = false): DrawerSessionView {
   }
 }
 
-const EVENTS_INCLUDE = { events: { orderBy: { createdAt: 'asc' as const } } }
+const EVENTS_INCLUDE = { events: { orderBy: { createdAt: 'asc' as const } }, cashRegister: { select: { name: true } } }
 
 /** La caja de AHORA: la sesión abierta (si hay) y las anomalías que el dueño debe saber. */
 export async function getDrawerStatus(venueId: string, incluirEsperado = false): Promise<DrawerStatus> {

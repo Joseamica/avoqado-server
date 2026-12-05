@@ -15,7 +15,7 @@ const OPERACIONES = new Set(['create', 'createMany', 'createManyAndReturn', 'upd
 const ESCRITORES_DEL_PAGO = new Set(['services/shared/cajaDelCobro.ts', 'utils/aparatoDelPos.ts'])
 /**
  * Los que pueden cambiar la caja de un aparato. Task 10 (D-M18): los creadores, el cambio de tipo y la mudanza de sucursal, todos
- * con `cajaPorDefectoDelNegocio`, y la apertura de caja de un POS en «Ninguna» (I1). La Task 11 agrega `setCajaDelAparato`.
+ * con `cajaPorDefectoDelNegocio`, y la apertura de caja de un POS en «Ninguna» (I1). La Task 11 agrega `setCajaDelAparato`, el que el dueño ELIGE.
  */
 const ESCRITORES_DEL_APARATO = new Set<string>([
   'controllers/superadmin/onboarding.controller.ts',
@@ -27,6 +27,7 @@ const ESCRITORES_DEL_APARATO = new Set<string>([
   'services/mobile/deviceRegistry.service.ts',
   'services/tpv/command-queue.service.ts',
   'services/shared/turnoDeCaja.ts',
+  'services/shared/setCajaDelAparato.ts',
 ])
 
 function archivos(dir: string): string[] {
