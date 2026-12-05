@@ -8,8 +8,8 @@
  * las heredadas de la base y pone la marca global, como en producción. En una base compartida con otros procesos les cambiaría
  * el piso a media prueba. Por eso se salta si no recibe `CI_DB_POR_PROCESO=1` o `PERMISOS_F3_BASE_PROPIA=1`. Aun con base
  * propia, si un archivo anterior del mismo proceso dejó una heredada sin limpiar, también se convierte.
- * La marca `PlatformSettings.listasExactasDesde` se restaura al terminar: las demás pruebas suponen que está vacía. Todas las
- * esperas tienen tope.
+ * Desde la fase 3c la base no acepta heredadas y la marca ya viene puesta: `pisoAntesDe3c` quita el CHECK y la marca al empezar
+ * y los devuelve al terminar (por eso también exige la base propia). Todas las esperas tienen tope.
  */
 import '../../__helpers__/integration-setup'
 import prisma from '@/utils/prismaClient'
@@ -21,10 +21,10 @@ import { listaDeMigracion } from '@/lib/migracionListaExacta'
 import { filaConcedeElCatalogoDeSucursal, type FilaDeRol } from '@/lib/permisosDelRol'
 import { guardarCambiosDelPuesto } from '@/services/dashboard/rolePermission.service'
 import { aTiempo } from '@tests/__helpers__/candadosDePostgres'
+import { BASE_PROPIA, pisoAntesDe3c } from '@tests/__helpers__/pisoAntesDe3c'
 import { aplicarEnUnPaso, tomarFoto } from '../../../scripts/permisos-f3-migrar-a-lista-exacta'
 
 /** La base es sólo de este proceso: sin eso, la prueba no escribe (se salta con aviso). */
-const BASE_PROPIA = process.env.CI_DB_POR_PROCESO === '1' || process.env.PERMISOS_F3_BASE_PROPIA === '1'
 if (!BASE_PROPIA)
   console.warn(
     '⏭️  migrarAListaExacta.aplica: SALTADA. Convierte TODAS las heredadas de la base: córrela sólo con una base propia del proceso ' +
@@ -38,6 +38,7 @@ let venueA: string | undefined
 let venueB: string | undefined
 let staffId: string | undefined
 let marcaPrevia: { existia: boolean; valor: Date | null } | undefined
+let restaurarPiso: (() => Promise<void>) | undefined
 
 /**
  * Los puestos heredados de la prueba: con una negación, con `*:*`, sin nada propio, y uno al que se le niega todo lo de su
@@ -74,6 +75,7 @@ const bitacora = () =>
 
 beforeAll(async () => {
   if (!BASE_PROPIA) return
+  restaurarPiso = await pisoAntesDe3c(prisma)
   const previa = await prisma.platformSettings.findUnique({ where: { id: 'default' } })
   marcaPrevia = { existia: previa != null, valor: previa?.listasExactasDesde ?? null }
   orgId = (
@@ -99,7 +101,7 @@ beforeAll(async () => {
 afterAll(async () => {
   try {
     if (!BASE_PROPIA) return
-    // 🔴 La marca vuelve a como estaba: las demás pruebas suponen que está vacía.
+    // La marca vuelve a como la dejó `pisoAntesDe3c` (vacía); `restaurarPiso`, al final, devuelve la de antes del archivo.
     if (marcaPrevia?.existia)
       await prisma.platformSettings.update({ where: { id: 'default' }, data: { listasExactasDesde: marcaPrevia.valor } })
     else if (marcaPrevia) await prisma.platformSettings.deleteMany({ where: { id: 'default' } })
@@ -113,7 +115,11 @@ afterAll(async () => {
     if (orgId) await prisma.organization.deleteMany({ where: { id: orgId } })
     if (staffId) await prisma.staff.deleteMany({ where: { id: staffId } })
   } finally {
-    await prisma.$disconnect()
+    try {
+      await restaurarPiso?.()
+    } finally {
+      await prisma.$disconnect()
+    }
   }
 })
 
