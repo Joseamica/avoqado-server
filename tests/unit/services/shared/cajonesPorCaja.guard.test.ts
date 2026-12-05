@@ -24,6 +24,10 @@ const EXCEPCIONES: Record<string, string> = {
   'services/shared/parejaDeCierre.ts': 'barrido por liga turno ↔ gaveta',
   // El sondeo de los aparatos: las abiertas de TODAS las cajas de la sucursal en una consulta, que cada aparato reparte por su caja.
   'services/shared/cajasAbiertasEnMemoria.ts': 'sondeo: las abiertas de todas las cajas de la sucursal, una consulta',
+  // La caja con la que NACE un POS: «¿esta sucursal usó caja?» = una sesión de CUALQUIER caja (abierta, o de los últimos 30 días).
+  // No elige a qué sesión va el efectivo; sólo decide principal o «Ninguna». Filtrar por la principal dejaría en «Ninguna» al POS
+  // nuevo de una sucursal que sólo usa otra caja (vc-r1 #11), y la migración `…_varias_cajas_arranque` aplica la misma regla en SQL.
+  'services/shared/cajaPorDefecto.ts': 'caja con la que nace un POS: ¿la sucursal usó alguna caja?',
 }
 
 function archivos(dir: string): string[] {
