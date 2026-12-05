@@ -150,6 +150,12 @@ USE_RENDER_DB=false npx prisma migrate deploy
 Receta completa (consulta de pendientes, checksum, `CONCURRENTLY` de un statement por archivo, nombres de índice): memoria del server
 `migracion-a-mano-en-base-compartida`. Nunca edites un `.sql` ya aplicado.
 
+🔴 **Permisos (hz:e255fb63:D3, fase 3c): ya no se crean filas heredadas de `VenueRolePermission`.** La base exige `exactSince`
+(CHECK `VenueRolePermission_exactSince_not_null`); toda fila nueva es lista exacta, y en pruebas se siembra con
+`tests/__helpers__/listaExacta.ts`. La reversión es sólo hacia adelante: no se quita el CHECK para volver al cálculo viejo.
+Una base con heredadas (la local, una copia vieja) se convierte antes con `scripts/permisos-f3-migrar-a-lista-exacta.ts`, o su
+`…_validar` falla sin cambiar nada.
+
 ## Schema Map — MANDATORY on EVERY `prisma/schema.prisma` edit
 
 **ANY edit to `prisma/schema.prisma` — fields, enums, indexes, not just new models — MUST end with `npm run schema:map`, and the regenerated
