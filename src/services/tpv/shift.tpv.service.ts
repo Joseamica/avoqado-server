@@ -2641,7 +2641,7 @@ async function closeShiftUsingRequest(
           esperadoDelCajon: cajon?.esperado ?? null,
           // Codex vc-codigo-r2 #1: lo que leyó esa foto. Lo cobrado antes de abrir que entre después se suma al cerrar la gaveta y se
           // re-firma el turno (sin sobrante falso); `now` sigue siendo el inicio del trámite para elegir la gaveta.
-          eventosDelEsperado: cajon && 'eventosLeidos' in cajon ? cajon.eventosLeidos : null,
+          eventosDelEsperado: (cajon && 'eventosLeidos' in cajon ? cajon.eventosLeidos : null) ?? null,
           note: legacy?.notes ?? null,
           now: () => claimedAt,
         })

@@ -1661,7 +1661,8 @@ export async function esperadoDelCajonAbierto(
   venueId: string,
   shiftId: string,
   momento: Date,
-): Promise<{ sessionId: string; esperado: Prisma.Decimal; eventosLeidos: string[] } | null> {
+  // `eventosLeidos` siempre viaja; opcional en el tipo para quien no lo necesita (Codex vc-codigo-r2 #1).
+): Promise<{ sessionId: string; esperado: Prisma.Decimal; eventosLeidos?: string[] } | null> {
   const gaveta = await prisma.cashDrawerSession.findFirst({
     where: gavetaCerrable(venueId, await cajaDelTurno(venueId, shiftId), shiftId, momento),
     select: { id: true, startingAmount: true, events: { select: { id: true, type: true, amount: true } } },
