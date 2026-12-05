@@ -1,5 +1,5 @@
 -- hz:fadcb147:D37 · cada regreso al inventario por un reembolso apunta a la salida exacta de la venta que deshace.
--- Dos tablas nuevas y vacías: no reescriben nada. Las llaves foráneas toman un candado breve sobre los movimientos; con tope de espera.
+-- Dos tablas nuevas y vacías y una columna opcional en los movimientos (sin valor por omisión: no reescribe filas). Las llaves foráneas toman un candado breve sobre los movimientos; con tope de espera.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
@@ -7,7 +7,7 @@ SET LOCAL lock_timeout = '5s';
 CREATE TABLE "InventoryReturnLink" (
     "id" TEXT NOT NULL,
     "returnMovementId" TEXT NOT NULL,
-    "sourceMovementId" TEXT NOT NULL,
+    "sourceMovementId" TEXT,
     "quantity" DECIMAL(12,3) NOT NULL,
     "amount" DECIMAL(14,4) NOT NULL,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -19,13 +19,17 @@ CREATE TABLE "InventoryReturnLink" (
 CREATE TABLE "RawMaterialReturnLink" (
     "id" TEXT NOT NULL,
     "returnMovementId" TEXT NOT NULL,
-    "sourceMovementId" TEXT NOT NULL,
+    "sourceMovementId" TEXT,
     "quantity" DECIMAL(12,3) NOT NULL,
     "amount" DECIMAL(14,4) NOT NULL,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "RawMaterialReturnLink_pkey" PRIMARY KEY ("id")
 );
+
+-- AlterTable: el renglón de lo que un vale por área descontó sin apartado.
+ALTER TABLE "InventoryMovement" ADD COLUMN "orderItemId" TEXT;
+ALTER TABLE "RawMaterialMovement" ADD COLUMN "orderItemId" TEXT;
 
 -- CreateIndex
 CREATE INDEX "InventoryReturnLink_sourceMovementId_idx" ON "InventoryReturnLink"("sourceMovementId");

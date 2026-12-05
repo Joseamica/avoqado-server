@@ -28,7 +28,7 @@ import { esInventarioDelExtra } from './inventarioDelExtra'
 import { deductInventoryForProduct, getProductInventoryMethods } from '../dashboard/productInventoryIntegration.service'
 import { esValeRevendido } from '../shared/renglonDeVale'
 import { PostingFenceLostError } from './postingFence'
-import { asignarRegreso } from './costoDelRegreso'
+import { asignarRegreso, valorDelRegreso } from './costoDelRegreso'
 
 /** Mismo shape estructural que OrderInventoryWarning['issues'] (payment.tpv). */
 export type InventoryPostingIssue = {
@@ -782,16 +782,28 @@ export async function applyCustomerReturnPosting(
           })
           // El regreso se liga a las salidas exactas de su renglón que deshace, con su importe (hz:fadcb147:D37); el costo de ventas
           // sólo suma esas ligas. Se asigna DESPUÉS de tomar el Inventory: una venta que lo tiene tomado ya confirmó su salida y se
-          // ve (Codex D33 código r1 #2), y el Product bloqueado arriba no deja que otro regreso ligue la misma salida dos veces.
-          const ligas = posting.orderId
-            ? await asignarRegreso(tx, {
+          // ve (Codex D33 código r1 #2), y el Product bloqueado arriba no deja que otro regreso ligue la misma salida dos veces. Si
+          // la pieza ya regresó en esa venta antes de D37, sigue la regla de D33: su costo guardado, sin liga (B′).
+          const regreso = posting.orderId
+            ? {
                 venueId: posting.venueId,
                 orderId: posting.orderId,
                 orderItemId: line.effectKey,
                 cantidad: line.expectedQuantityBase,
                 articulo: { inventoryId: product.inventory.id },
-              })
+              }
             : null
+          const ligas = regreso ? await asignarRegreso(tx, regreso) : null
+          const porUnidad = !regreso
+            ? undefined // sin orden, sin costo guardado: lo lee D30
+            : !ligas
+              ? (await valorDelRegreso(tx, regreso)).porUnidad
+              : line.expectedQuantityBase.gt(0)
+                ? ligas
+                    .reduce((t, l) => t.add(l.importe), new Prisma.Decimal(0))
+                    .div(line.expectedQuantityBase)
+                    .toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
+                : new Prisma.Decimal(0)
           const movimiento = await tx.inventoryMovement.create({
             data: {
               inventoryId: inventory.id,
@@ -799,15 +811,7 @@ export async function applyCustomerReturnPosting(
               quantity: line.expectedQuantityBase,
               previousStock: inventory.currentStock.minus(line.expectedQuantityBase),
               newStock: inventory.currentStock,
-              // Para el kardex: lo acreditado entre lo que regresó (sin orden, sin costo guardado: lo lee D30).
-              unitCost: !ligas
-                ? undefined
-                : line.expectedQuantityBase.gt(0)
-                  ? ligas
-                      .reduce((t, l) => t.add(l.importe), new Prisma.Decimal(0))
-                      .div(line.expectedQuantityBase)
-                      .toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
-                  : new Prisma.Decimal(0),
+              unitCost: porUnidad, // con liga, para el kardex: lo acreditado entre lo que regresó
               reason: snapshot?.motivo ?? 'Cambio de producto: regresa al inventario',
               reference: posting.sourceId,
               postingLineId: line.id,

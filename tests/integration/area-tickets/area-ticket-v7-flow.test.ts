@@ -590,5 +590,11 @@ describe('Area tickets v7 — PostgreSQL state machine', () => {
     expect(ticketMovements).toHaveLength(1)
     expect(normalStock).toBe('8.000')
     expect(normalMovements).toHaveLength(1)
+    // hz:fadcb147:D37: lo descontado sin apartado guarda su renglón, para que el regreso de un reembolso se ligue sólo a SU salida.
+    const renglonSuelto = await prisma.orderItem.findFirstOrThrow({
+      where: { orderId: materialized.order.id, productId: normalProductId },
+    })
+    expect(normalMovements[0].orderItemId).toBe(renglonSuelto.id)
+    expect(ticketMovements[0].orderItemId).toBeNull()
   })
 })

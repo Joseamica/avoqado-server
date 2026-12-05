@@ -693,4 +693,62 @@ describe('Vales V7 — D5: el freno al armar nunca es falso (si armar rechaza, l
       expect(armada).toEqual({ ok: true })
     })
   }
+
+  // hz:fadcb147:D37 (Codex código r2 #1): lo que sale sin apartado guarda SU renglón, también un insumo que comparten dos sueltos,
+  // repartido entre lotes y con faltante. Así el regreso de un reembolso se liga sólo a la salida de su renglón, nunca a la de otro.
+  it('D37: un insumo de dos sueltos sale por renglón (entre lotes y con faltante) y el total no cambia', async () => {
+    const tag = 'd37'
+    const queso = await insumo(`Queso ${tag}`, '250', 150)
+    await createStockBatch(venueId, queso, {
+      quantity: 100,
+      unit: Unit.GRAM,
+      costPerUnit: 0.1,
+      receivedDate: new Date(Date.now() + 60_000),
+    })
+    const quesadilla = await platillo(`Quesadilla ${tag}`, queso, '100')
+    const gringa = await platillo(`Gringa ${tag}`, queso, '100')
+    const vale = await emitir(tag, 0, [{ productId: jamonId, quantity: '1' }])
+    const caja = await createAreaTicketCheckout(venueId, { idempotencyKey: `${tag}-caja-${suffix}`, deviceUid: checkoutDeviceUid, staffId })
+    await addTicketToCheckout(venueId, caja.id, vale.code, {
+      idempotencyKey: `${tag}-claim-${suffix}`,
+      deviceUid: checkoutDeviceUid,
+      staffId,
+    })
+    const armada = await materializeAreaTicketCheckout(venueId, caja.id, {
+      idempotencyKey: `${tag}-armar-${suffix}`,
+      deviceUid: checkoutDeviceUid,
+      staffId,
+      source: 'AVOQADO_ANDROID',
+      normalItems: [
+        { productId: quesadilla, quantity: 1 },
+        { productId: gringa, quantity: 2 },
+      ],
+    })
+    const orderId = armada.order!.id
+    const centavos = Math.round(Number(armada.order!.total) * 100)
+    await payCashOrder(venueId, orderId, { amount: centavos, tip: 0, staffId, idempotencyKey: `${tag}-pago-${suffix}` })
+
+    const renglones = await prisma.orderItem.findMany({ where: { orderId }, select: { id: true, productId: true }, take: 10 })
+    const renglonDe = (productId: string) => renglones.find(r => r.productId === productId)!.id
+    const salidas = await prisma.rawMaterialMovement.findMany({ where: { venueId, rawMaterialId: queso, reference: orderId }, take: 20 })
+    const lotes = await prisma.stockBatch.findMany({ where: { venueId, rawMaterialId: queso }, orderBy: { receivedDate: 'asc' }, take: 5 })
+    const { costPerUnit } = await prisma.rawMaterial.findUniqueOrThrow({ where: { id: queso } })
+    const suma = (filtro: (s: (typeof salidas)[number]) => boolean, campo: 'quantity' | 'costImpact' = 'quantity') =>
+      salidas.filter(filtro).reduce((t, s) => t.add(s[campo] ?? 0), new Prisma.Decimal(0))
+
+    expect(salidas.every(s => s.orderItemId != null)).toBe(true)
+    expect(suma(s => s.orderItemId === renglonDe(quesadilla)).toFixed(3)).toBe('-100.000')
+    expect(suma(s => s.orderItemId === renglonDe(gringa)).toFixed(3)).toBe('-200.000')
+    // El reparto por lote no cambia (FIFO de toda la venta): 150 g del primero, 100 g del segundo y 50 g de faltante sin lote.
+    expect(suma(s => s.batchId === lotes[0].id).toFixed(3)).toBe('-150.000')
+    expect(suma(s => s.batchId === lotes[1].id).toFixed(3)).toBe('-100.000')
+    expect(suma(s => s.batchId == null).toFixed(3)).toBe('-50.000')
+    // Ni el costo: 150 g a $0.05 + 100 g a $0.10 + el faltante al costo vigente del insumo.
+    const esperado = new Prisma.Decimal('17.5').add(new Prisma.Decimal(50).mul(costPerUnit))
+    expect(
+      suma(() => true, 'costImpact')
+        .neg()
+        .toFixed(4),
+    ).toBe(esperado.toFixed(4))
+  })
 })

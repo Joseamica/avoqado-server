@@ -2730,6 +2730,10 @@ model InventoryMovement {
   // 20260921190050_inventory_waste_kardex_link — Prisma no lo expresa). Se verifica al COMMIT: así no
   // importa en qué orden disparen las cascadas artículo → folio y artículo → kardex, y aun
   // así un folio con movimientos vivos no se puede borrar.
+  /// En una venta con vales por área, el renglón de la venta por el que salió lo descontado SIN apartado (`reference` guarda la
+  /// orden). Lo lee el regreso de un reembolso para ligarse a SU salida (hz:fadcb147:D37). Null en lo demás y en lo de antes.
+  orderItemId String?
+
   wasteReportId String?
   wasteReport   InventoryWasteReport? @relation(fields: [wasteReportId], references: [id], onDelete: NoAction)
   // + índice PARCIAL "InventoryMovement_inventoryId_createdAt_waste_legacy_idx" ON (inventoryId, createdAt)
@@ -2753,14 +2757,15 @@ model InventoryMovement {
 /// salida cuenta (no se canceló); la última liga de una salida se lleva exacto lo que le queda. Lo escribe sólo el regreso, en la
 /// misma transacción que su movimiento.
 model InventoryReturnLink {
-  id               String            @id @default(cuid())
+  id               String             @id @default(cuid())
   returnMovementId String
-  returnMovement   InventoryMovement @relation("ReturnLinkRegreso", fields: [returnMovementId], references: [id], onDelete: Cascade)
-  sourceMovementId String
-  sourceMovement   InventoryMovement @relation("ReturnLinkSalida", fields: [sourceMovementId], references: [id], onDelete: Cascade)
-  quantity         Decimal           @db.Decimal(12, 3)
-  amount           Decimal           @db.Decimal(14, 4)
-  createdAt        DateTime          @default(now())
+  returnMovement   InventoryMovement  @relation("ReturnLinkRegreso", fields: [returnMovementId], references: [id], onDelete: Cascade)
+  /// Sin salida: lo que regresó sin salida de la venta que deshacer (excedente), a $0. Así todo regreso de D37 tiene liga.
+  sourceMovementId String?
+  sourceMovement   InventoryMovement? @relation("ReturnLinkSalida", fields: [sourceMovementId], references: [id], onDelete: Cascade)
+  quantity         Decimal            @db.Decimal(12, 3)
+  amount           Decimal            @db.Decimal(14, 4)
+  createdAt        DateTime           @default(now())
 
   @@unique([returnMovementId, sourceMovementId])
   @@index([sourceMovementId])
@@ -2768,14 +2773,15 @@ model InventoryReturnLink {
 
 /// Lo mismo para insumos: el movimiento (y su lote) de un regreso ligado a la salida USAGE que deshace (hz:fadcb147:D37).
 model RawMaterialReturnLink {
-  id               String              @id @default(cuid())
+  id               String               @id @default(cuid())
   returnMovementId String
-  returnMovement   RawMaterialMovement @relation("RawReturnLinkRegreso", fields: [returnMovementId], references: [id], onDelete: Cascade)
-  sourceMovementId String
-  sourceMovement   RawMaterialMovement @relation("RawReturnLinkSalida", fields: [sourceMovementId], references: [id], onDelete: Cascade)
-  quantity         Decimal             @db.Decimal(12, 3)
-  amount           Decimal             @db.Decimal(14, 4)
-  createdAt        DateTime            @default(now())
+  returnMovement   RawMaterialMovement  @relation("RawReturnLinkRegreso", fields: [returnMovementId], references: [id], onDelete: Cascade)
+  /// Sin salida: el excedente que regresó sin salida que deshacer, a $0 (ver `InventoryReturnLink`).
+  sourceMovementId String?
+  sourceMovement   RawMaterialMovement? @relation("RawReturnLinkSalida", fields: [sourceMovementId], references: [id], onDelete: Cascade)
+  quantity         Decimal              @db.Decimal(12, 3)
+  amount           Decimal              @db.Decimal(14, 4)
+  createdAt        DateTime             @default(now())
 
   @@unique([returnMovementId, sourceMovementId])
   @@index([sourceMovementId])
@@ -3515,6 +3521,10 @@ model RawMaterialMovement {
   postingLine   InventoryPostingLine? @relation(fields: [postingLineId], references: [id], onDelete: SetNull)
 
   // Folio de merma que originó este movimiento (espejo de InventoryMovement: NoAction, diferido al COMMIT en la base).
+  /// En una venta con vales por área, el renglón de la venta por el que salió lo descontado SIN apartado (`reference` guarda la
+  /// orden). Lo lee el regreso de un reembolso para ligarse a SU salida (hz:fadcb147:D37). Null en lo demás y en lo de antes.
+  orderItemId String?
+
   wasteReportId String?
   wasteReport   InventoryWasteReport? @relation(fields: [wasteReportId], references: [id], onDelete: NoAction)
   // + índice PARCIAL "RawMaterialMovement_venueId_createdAt_waste_legacy_idx" ON (venueId, createdAt)

@@ -122,7 +122,7 @@ it('🔴 el panel devuelve 3 piezas de dos costos en tres reembolsos con «Reaba
     orderBy: { createdAt: 'asc' },
     take: 10,
   })
-  expect(ligas.map(l => [salidas.indexOf(l.sourceMovementId), l.quantity.toString(), l.amount.toString()])).toEqual([
+  expect(ligas.map(l => [salidas.indexOf(l.sourceMovementId!), l.quantity.toString(), l.amount.toString()])).toEqual([
     [0, '1', '10'],
     [1, '1', '10.01'],
     [1, '1', '10.01'],

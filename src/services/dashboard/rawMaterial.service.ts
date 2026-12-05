@@ -11,7 +11,7 @@ import {
   INSUMO_NO_ENCONTRADO,
   leerSaldoConCandado,
 } from './fifoBatch.service'
-import { asignarRegreso, lotesDelRegreso, type RegresoDeReembolso } from '../inventory/costoDelRegreso'
+import { asignarRegreso, lotesDelRegreso, valorDelRegreso, type RegresoDeReembolso } from '../inventory/costoDelRegreso'
 import { wasteHistoryFields } from './productInventory.service'
 import { withDeadlockRetry, withSerializableRetry } from '../../utils/serializableRetry'
 import { sendLowStockAlertNotification } from './notification.service'
@@ -714,20 +714,38 @@ export async function adjustStock(
     const { lotes, updated } = await withDeadlockRetry(
       async tx => {
         // Un regreso se liga con el insumo ya bloqueado a las salidas exactas que deshace (hz:fadcb147:D37): dos reembolsos del
-        // mismo renglón no ligan la misma salida dos veces. Entra en un lote por costo (lo acreditado), y el excedente sin costo.
+        // mismo renglón no ligan la misma salida dos veces. Entra en un lote por costo (lo acreditado), y el excedente sin costo. Si
+        // el insumo ya regresó en esa venta antes de D37, sigue la regla de D33: un lote al costo con que salió, sin liga (B′).
         if (regreso) await leerSaldoConCandado(tx, venueId, rawMaterialId)
-        const partes = regreso
-          ? lotesDelRegreso(
-              data.quantity,
-              await asignarRegreso(tx, {
+        const ligas = regreso
+          ? await asignarRegreso(tx, {
+              venueId,
+              orderId: regreso.orderId,
+              orderItemId: regreso.orderItemId,
+              cantidad: data.quantity,
+              articulo: { rawMaterialId },
+            })
+          : null
+        const d33 =
+          regreso && !ligas
+            ? await valorDelRegreso(tx, {
                 venueId,
                 orderId: regreso.orderId,
                 orderItemId: regreso.orderItemId,
                 cantidad: data.quantity,
                 articulo: { rawMaterialId },
-              }),
-            )
-          : [{ porUnidad: rawMaterial.costPerUnit, cantidad: new Prisma.Decimal(data.quantity), importe: null, ligas: [] }] // Use current cost
+              })
+            : null
+        const partes = ligas
+          ? lotesDelRegreso(ligas)
+          : [
+              {
+                porUnidad: d33?.porUnidad ?? rawMaterial.costPerUnit, // sin reembolso: el costo de hoy
+                cantidad: new Prisma.Decimal(data.quantity),
+                importe: d33?.valor ?? null,
+                ligas: [],
+              },
+            ]
         const creados: Array<{ id: string; batchNumber: string; costPerUnit: Prisma.Decimal; cantidad: Prisma.Decimal }> = []
         let updatedRm: RawMaterial | null = null
         // Por cada lote: crear el lote → subir el saldo → escribir su movimiento. El lote lee el saldo para pagar la deuda (D14):

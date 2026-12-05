@@ -99,7 +99,8 @@ function enCentavos(
  *
  * 🔴 Desde hz:fadcb147:D37 cada regreso apunta a las salidas EXACTAS que deshace (`asignarRegreso`, `costoDelRegreso.ts`), con
  * cuánto y por cuánto: aquí se resta la suma de esas ligas, sólo de las salidas que cuentan (las que una cancelación devolvió no
- * cuentan, ni su liga: deuda 3806, sin restar dos veces). Lo que sigue es para los regresos de ANTES de D37, sin liga:
+ * cuentan, ni su liga: deuda 3806, sin restar dos veces). Lo que sigue es para los regresos sin liga: los de ANTES de D37 y, en
+ * una venta donde ese artículo ya había regresado antes de D37, también los nuevos (siguen la regla de D33, B′):
  *   · D33: el costo guardado en el regreso (la pieza en `unitCost`, el insumo en `costImpact` ligado a su línea CUSTOMER_RETURN),
  *     sin los de un renglón con una salida cancelada (también si la cancelación empezó antes del regreso, Codex D33 plan r1 #2).
  *   · D30 (sin costo guardado), con su lectura:

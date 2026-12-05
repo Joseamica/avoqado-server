@@ -128,6 +128,8 @@ export async function escribirFaltanteSinLote(
     type: RawMaterialMovementType
     reason?: string
     reference?: string
+    /** El renglón de la venta (vales por área sin apartado, hz:fadcb147:D37). */
+    orderItemId?: string
     createdBy?: string
     postingLineId?: string
     wasteReportId?: string
@@ -147,6 +149,7 @@ export async function escribirFaltanteSinLote(
       costImpact: costoDelFaltante(args.faltante, args.costPerUnit),
       reason: args.reason,
       reference: args.reference,
+      orderItemId: args.orderItemId,
       createdBy: args.createdBy,
       postingLineId: args.postingLineId ?? null,
       wasteReportId: args.wasteReportId,
