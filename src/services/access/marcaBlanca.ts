@@ -279,7 +279,8 @@ export function operaConTodosLosPermisos(access: { apagadosPorMarcaBlanca?: stri
  */
 export function concedeElAsistente(lista: string[], exacta: boolean, apagados: readonly string[], permiso: string): boolean {
   if (exacta) return permissionListGrants(lista, permiso)
-  return permissionListGrants(lista, permiso) || (evaluatePermissionList(lista, permiso) && !apagados.includes(permiso))
+  // Mismo orden que antes de D5: sin nada apagado, sólo `evaluatePermissionList` (y lo que concede directo siempre lo concede también).
+  return evaluatePermissionList(lista, permiso) && (!apagados.includes(permiso) || permissionListGrants(lista, permiso))
 }
 
 /**
