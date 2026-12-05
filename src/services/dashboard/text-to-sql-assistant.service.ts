@@ -5735,6 +5735,8 @@ Los datos que encontré muestran: ${JSON.stringify(finalExecution.result)}
       role: access.role || params.fallbackRole,
       permissions: access.corePermissions,
       permissionsAreEffective: true,
+      permissionsAreExact: access.listaExacta === true,
+      apagadosPorMarcaBlanca: access.apagadosPorMarcaBlanca,
       ipAddress: params.ipAddress,
     }
   }
@@ -5813,6 +5815,9 @@ Los datos que encontré muestran: ${JSON.stringify(finalExecution.result)}
     startTime: number,
     sessionId: string,
   ): Promise<TextToSqlResponse> {
+    // Las opciones se leen ANTES del permiso, como siempre (el orden de lectura no cambia; Codex r7), pero sin permiso NO
+    // se devuelven: a quien se le negó el Menú (p. ej. «Todos los permisos» con el Menú reservado al dueño en la marca blanca)
+    // no le llegan categorías ni modificadores (D5, Codex r6).
     const options = await this.getCreateProductActionOptions(query.venueId)
     const access = await getUserAccess(query.userId, query.venueId)
     const canCreateProducts = hasEffectivePermission(access, 'menu:create')
@@ -5828,15 +5833,6 @@ Los datos que encontré muestran: ${JSON.stringify(finalExecution.result)}
           routedTo: 'Blocked',
           riskLevel: 'high',
           reasonCode: 'create_product_permission_denied',
-          action: {
-            type: 'create_product',
-            stage: 'collect',
-            requiredFields: ['name', 'price', 'sku', 'categoryId'],
-            missingFields: ['name', 'price', 'sku', 'categoryId'],
-            draft: {},
-            categories: options.categories,
-            modifierGroups: options.modifierGroups,
-          },
         },
         tokenUsage: {
           promptTokens: 0,

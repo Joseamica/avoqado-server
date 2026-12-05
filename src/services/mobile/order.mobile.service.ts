@@ -81,7 +81,12 @@ import {
   validateDiscountActive,
   validateDiscountScopeForItem,
 } from '../shared/discount.service'
-import { apartarUsoDeMesaEnTx, devolverUsoDelDescuentoEnTx, sumarUsosDeVentaEnTx } from '../shared/usoDelDescuento'
+import {
+  apartarUsoDeMesaEnTx,
+  devolverUsoDelDescuentoEnTx,
+  etiquetarFilaDelImporteLibreEnTx,
+  sumarUsosDeVentaEnTx,
+} from '../shared/usoDelDescuento'
 import { anotarEnvioEnTx, envioYaHechoEnTx, firmaDelManual, type DescuentoManualDeMesa } from '../shared/llaveDelDescuentoDeMesa'
 import { apartarCupon, cuponDeLaVenta, ligarCupon, montoDelCupon, textoDeRechazoDeCupon } from '../shared/cuponDeLaVenta'
 import { aCentavos, comoJson, esFilaDeValeV7, nuevoRepartoDeCuenta, porcentajeEnCentavos } from '../shared/repartoDescuento'
@@ -1755,7 +1760,12 @@ export type VentaDeMostradorEnTx =
        * D19 (encargo 5b78aa): los descuentos de catálogo cuyo uso gasta esta venta y quién la subió. Se suman DESPUÉS del commit, en su
        * propia transacción corta (`terminarVentaDeMostrador`): la venta nunca toma la fila `Discount` (Codex r3 #3–#5, r4 #4–#6).
        */
-      usosPorSumar: { ids: string[]; quien: string | null }
+      usosPorSumar: {
+        ids: string[]
+        quien: string | null
+        /** hz:b0c28cec:D17 v2: la fila del importe libre que recibe el id de su etiqueta en la MISMA transacción que suma su uso. */
+        etiqueta?: { discountId: string; orderDiscountId: string }
+      }
     }
 /** La venta recién creada (no la de una llave que ya existía). */
 export type VentaDeMostradorCreada = Exclude<VentaDeMostradorEnTx, { existente: OrdenCreada }>
@@ -2087,7 +2097,10 @@ export async function crearVentaDeMostradorEnTx(
   const idDeLaEtiqueta = input.descuentoDeCatalogoId ?? input.descuentoDelCliente?.discountId
   const etiquetaDeCuenta =
     !orderDiscount && idDeLaEtiqueta && (input.discount ?? 0) > 0
-      ? await tx.discount.findFirst({ where: { id: idDeLaEtiqueta, venueId }, select: { requiresApproval: true, type: true, scope: true } })
+      ? await tx.discount.findFirst({
+          where: { id: idDeLaEtiqueta, venueId },
+          select: { requiresApproval: true, type: true, scope: true, name: true },
+        })
       : null
   const cuentaPideAprobacion = pideAprobacionDeGerente(orderDiscount) || pideAprobacionDeGerente(etiquetaDeCuenta)
   // D4 r5 (Codex, apps viejas): la venta de la cola ya se cobró; sin la acreditación entra igual (como antes de #423), sin aprobador.
@@ -2191,24 +2204,37 @@ export async function crearVentaDeMostradorEnTx(
   // El del cliente cuenta con la misma condición de siempre; la etiqueta, sólo si su importe libre quedó registrado como descuento de la
   // cuenta (sin catálogo, cupón ni descuento del cliente que manden sobre él: una rebaja = un uso, Codex r4 #2). Un id ajeno al negocio
   // no cuenta nada (la suma filtra por `venueId`).
-  const usosDeLaVenta = (conDelCliente: boolean, importeLibreRegistrado: boolean): VentaDeMostradorCreada['usosPorSumar'] => ({
+  // Codex r5 #2: en línea, sólo una etiqueta de CUENTA del negocio (la que se leyó arriba); una de renglón no puede gastar su cupo
+  // con una rebaja de cuenta. Codex r6 #1: de la cola, cualquier etiqueta del negocio: la venta ya se cobró con ella y el dueño pudo
+  // cambiar el alcance antes de que sincronizara. hz:b0c28cec:D17 v2: la fila del importe libre lleva el NOMBRE de esta etiqueta desde
+  // aquí, y su id sólo se escribe después de confirmar su uso (`etiquetarFilaDelImporteLibreEnTx`): fila con id ⇒
+  // uso contado, así que «Quitar» en la TPV nunca devuelve un uso que no se sumó (Codex r4 #1), y la venta no toca la fila `Discount`
+  // (un borrado del dueño a la vez nunca la frena ni la tumba, Codex r1 #1 y r2 #1). Codex r1 #3: si un renglón ya trae ese mismo
+  // descuento, la etiqueta no da otra fila con su id (el uso ya cuenta una vez por el renglón).
+  const etiquetaQueSuma =
+    !orderDiscount &&
+    !cupon &&
+    !prep.descuentoDelCliente &&
+    input.descuentoDeCatalogoId &&
+    etiquetaDeCuenta != null &&
+    (enLaCola || etiquetaDeCuenta.scope === 'ORDER')
+      ? { discountId: input.descuentoDeCatalogoId, name: etiquetaDeCuenta.name }
+      : undefined
+  const etiquetaPedida = etiquetaQueSuma && !discounts.some(d => d.id === etiquetaQueSuma.discountId) ? etiquetaQueSuma : undefined
+  const usosDeLaVenta = (
+    conDelCliente: boolean,
+    importeLibreRegistrado: boolean,
+    filaDelImporteLibre?: { id: string; discountId: string | null } | null,
+  ): VentaDeMostradorCreada['usosPorSumar'] => ({
     ids: [
       ...venta.discounts.map(d => d.id),
       ...(conDelCliente && prep.descuentoDelCliente ? [prep.descuentoDelCliente.discountId] : []),
-      // Codex r5 #2: en línea, sólo una etiqueta de CUENTA del negocio (la que se leyó arriba); una de renglón no puede gastar su cupo
-      // con una rebaja de cuenta. Codex r6 #1: de la cola, cualquier etiqueta del negocio: la venta ya se cobró con ella y el dueño pudo
-      // cambiar el alcance antes de que sincronizara.
-      ...(importeLibreRegistrado &&
-      !orderDiscount &&
-      !cupon &&
-      !prep.descuentoDelCliente &&
-      input.descuentoDeCatalogoId &&
-      etiquetaDeCuenta != null &&
-      (enLaCola || etiquetaDeCuenta.scope === 'ORDER')
-        ? [input.descuentoDeCatalogoId]
-        : []),
+      ...(importeLibreRegistrado && etiquetaQueSuma ? [etiquetaQueSuma.discountId] : []),
     ],
     quien: input.performedBy ?? validatedStaffId ?? null,
+    ...(importeLibreRegistrado && etiquetaPedida && filaDelImporteLibre && filaDelImporteLibre.discountId == null
+      ? { etiqueta: { discountId: etiquetaPedida.discountId, orderDiscountId: filaDelImporteLibre.id } }
+      : {}),
   })
 
   if (input.tableId) await lockTableOrderScope(tx, { venueId, orderIds: [], tableIds: [input.tableId] })
@@ -2408,6 +2434,7 @@ export async function crearVentaDeMostradorEnTx(
   if (promocionesUnicas.length === 0) {
     // B2 (founder, 27-sep): el descuento de CUENTA es su propia fila; la cabecera ya lo trae (`discountDecimal`). El de
     // catálogo, sobre los renglones sin cortesía (como `/tpv/with-items`).
+    let filaDeCuenta: { id: string; discountId: string | null } | null = null
     if (orderLevelDiscountDecimal > 0) {
       const appliedById = appliedByStaffVenue?.id ?? null
       const filaSinAprobador = orderDiscount
@@ -2426,10 +2453,11 @@ export async function crearVentaDeMostradorEnTx(
             orderId: createdOrder.id,
             montoPesos: orderLevelDiscountDecimal,
             ...firmasDelDescuentoLibre(appliedById, regaloSinPromociones, prep.descuentoDelCliente),
+            delCatalogo: etiquetaPedida,
           })
       const fila = conAprobador(filaSinAprobador, cuentaPideAprobacion)
       const conMotivo = { ...fila, ...motivoDeLaCuenta }
-      await tx.orderDiscount.create({ data: cupon ? ligarCupon(conMotivo, cupon) : conMotivo })
+      filaDeCuenta = await tx.orderDiscount.create({ data: cupon ? ligarCupon(conMotivo, cupon) : conMotivo })
       await anotarSiEntroSinAprobacion(fila, cuentaPideAprobacion)
     }
     if (orderLevelDiscountDecimal > 0) await sincronizarRepartos(tx, createdOrder.id)
@@ -2442,7 +2470,7 @@ export async function crearVentaDeMostradorEnTx(
             },
           }
         : {}
-    const usosPorSumar = usosDeLaVenta(orderLevelDiscountDecimal > 0, orderLevelDiscountDecimal > 0)
+    const usosPorSumar = usosDeLaVenta(orderLevelDiscountDecimal > 0, orderLevelDiscountDecimal > 0, filaDeCuenta)
     if (regaloSinPromociones === 'SIN_PERMISO') {
       await anotarRegaloSinPermisoEnTx(tx, venueId, input, createdOrder.id, validatedStaffId || null, orderLevelDiscountDecimal)
       return {
@@ -2539,17 +2567,19 @@ export async function crearVentaDeMostradorEnTx(
   const totalFinal = Math.round((Math.max(0, subtotalConPromociones - descuentoFinal) + serviceChargeAmount + tipDecimal) * 100) / 100
   const remainingFinal = Math.round(Math.max(0, totalFinal - Number(recalculada.paidAmount ?? 0)) * 100) / 100
   // B2: la fila nace aquí, con el importe reafirmado contra el subtotal CON promociones, y se sincroniza sobre el combo.
+  let filaDeCuentaConCombos: { id: string; discountId: string | null } | null = null
   if (descuentoDeOrdenFinal > 0) {
     const fila = conAprobador(
       filaDeDescuentoDeCuenta({
         orderId: createdOrder.id,
         montoPesos: descuentoDeOrdenFinal,
         ...firmasDelDescuentoLibre(appliedByStaffVenue?.id ?? null, regaloConPromociones, cupon ? null : prep.descuentoDelCliente),
+        delCatalogo: etiquetaPedida,
       }),
       cuentaPideAprobacion,
     )
     const conMotivo = { ...fila, ...motivoDeLaCuenta }
-    await tx.orderDiscount.create({
+    filaDeCuentaConCombos = await tx.orderDiscount.create({
       data: cupon ? { ...ligarCupon(conMotivo, cupon), type: fila.type, value: fila.value } : conMotivo,
     })
     await anotarSiEntroSinAprobacion(fila, cuentaPideAprobacion)
@@ -2572,7 +2602,7 @@ export async function crearVentaDeMostradorEnTx(
     order: reafirmada,
     promotionTotals: { subtotal: subtotalConPromociones, discount: descuentoFinal, total: totalFinal },
     venta,
-    usosPorSumar: usosDeLaVenta(!cupon && descuentoDeOrdenFinal > 0, descuentoDeOrdenFinal > 0),
+    usosPorSumar: usosDeLaVenta(!cupon && descuentoDeOrdenFinal > 0, descuentoDeOrdenFinal > 0, filaDeCuentaConCombos),
     ...(regaloConPromociones === 'SIN_PERMISO' ? { regaloSinPermisoPesos: descuentoDeOrdenFinal } : {}),
     ...(sinAprobacion.length > 0 ? { sinAprobacion } : {}),
     ...(prep.descuentoDelCliente && !cupon && descuentoDeOrdenFinal > 0
@@ -2629,9 +2659,10 @@ export async function terminarVentaDeMostrador(venueId: string, creada: VentaDeM
   // cuenta y el reintento con la misma llave tampoco lo suma.
   // Codex r5 #3 y #4: UN descuento por transacción. Nunca tiene dos filas `Discount` a la vez (no se cruza con la TPV, que toma las suyas
   // en otro orden) y, si falla el aviso de uno, los demás conservan su uso.
+  let etiquetaContada = false
   for (const discountId of [...new Set(creada.usosPorSumar.ids)].sort()) {
     try {
-      await withDeadlockRetry(
+      const contados = await withDeadlockRetry(
         tx =>
           sumarUsosDeVentaEnTx(tx, {
             venueId,
@@ -2642,10 +2673,30 @@ export async function terminarVentaDeMostrador(venueId: string, creada: VentaDeM
           }),
         { etiqueta: 'terminarVentaDeMostrador' },
       )
+      if (creada.usosPorSumar.etiqueta?.discountId === discountId && contados.includes(discountId)) etiquetaContada = true
     } catch (error) {
       logger.error('❌ [ORDER.MOBILE] No se pudo sumar el uso de un descuento de la venta', {
         orderId: order.id,
         discountId,
+        error: (error as Error).message,
+      })
+    }
+  }
+
+  // hz:b0c28cec:D17: el id de la etiqueta, sólo si su uso ya se confirmó arriba (fila con id ⇒ uso contado), en su propia transacción
+  // corta y DESPUÉS de todas las sumas (Codex r6: nunca deshace una suma; r8: no compite con la suma de otro descuento de la venta).
+  // Se espera antes de responder (r8 #2: al confirmar la venta, el tope por clienta ya la cuenta); cuesta lo que un descuento más.
+  // Si falla, la fila se queda con su nombre y sin id, como en develop.
+  const etiqueta = creada.usosPorSumar.etiqueta
+  if (etiqueta && etiquetaContada) {
+    try {
+      await withDeadlockRetry(tx => etiquetarFilaDelImporteLibreEnTx(tx, { orderId: order.id, ...etiqueta }), {
+        etiqueta: 'terminarVentaDeMostrador',
+      })
+    } catch (error) {
+      logger.error('❌ [ORDER.MOBILE] No se pudo poner el id del descuento en la fila del importe libre', {
+        orderId: order.id,
+        discountId: etiqueta.discountId,
         error: (error as Error).message,
       })
     }

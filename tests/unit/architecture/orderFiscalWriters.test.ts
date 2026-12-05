@@ -799,6 +799,13 @@ const WRITERS: Record<string, Writer> = {
     residual:
       'with soltarMarca runs only inside devolverCanjesDeVentaAnuladaEnTx, under the Order lock of the cancelling writer (orderCancelWriters, PROTEGIDA); without it (the empty-order sweep) it writes no OrderDiscount row',
   },
+  // hz:b0c28cec:D17: la fila del importe libre recibe el id de su descuento del catálogo después de contar su uso.
+  'src/services/shared/usoDelDescuento.ts#etiquetarFilaDelImporteLibreEnTx': {
+    class: 'EXCLUDED',
+    reason:
+      'only sets discountId and isManual=false on the account discount row of «Otro importe» (its name was already written at creation): amount, taxReduction and reparto are untouched, so the documentary capture reads the same totals',
+    residual: 'runs only from terminarVentaDeMostrador right after the sale it just created, once its catalog use was counted',
+  },
   // D24 (Codex r1 #4a, r2 #5): la cuenta que se anula suelta la marca de las filas cuyo descuento ya no está en el catálogo.
   'src/services/shared/usoDelDescuento.ts#soltarMarcaDeFilasSinDescuentoEnTx': {
     class: 'EXCLUDED',

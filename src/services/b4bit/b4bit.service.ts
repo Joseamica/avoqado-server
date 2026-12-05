@@ -20,6 +20,7 @@ import { SocketEventType } from '../../communication/sockets/types'
 import logger from '../../config/logger'
 import { BadRequestError, ConflictError, ForbiddenError, InternalServerError, NotFoundError } from '../../errors/AppError'
 import { getUserAccess, hasPermission } from '../access/access.service'
+import { operaConTodosLosPermisos } from '../access/marcaBlanca'
 import { logAction } from '../dashboard/activity-log.service'
 import prisma from '../../utils/prismaClient'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
@@ -2031,7 +2032,9 @@ async function requireCryptoOperationAccess(staffId: string | undefined, venueId
     }
     throw error
   })
-  if (!hasPermission(access, permission)) throw new ForbiddenError('La persona no tiene permiso para esta operación')
+  if (!operaConTodosLosPermisos(access) && !hasPermission(access, permission)) {
+    throw new ForbiddenError('La persona no tiene permiso para esta operación')
+  }
 }
 
 export async function cancelCryptoPayment(input: {

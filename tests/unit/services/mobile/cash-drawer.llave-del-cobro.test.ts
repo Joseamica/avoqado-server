@@ -177,7 +177,7 @@ describe('D23 · la venta del servidor trae la llave del cobro', () => {
     const s = await closeSession({ venueId: VENUE, staffId: 'staff-1', staffName: 'Cajero', actualAmount: 1750 })
 
     expect(s.status).toBe('CLOSED')
-    for (const ev of s.events as any[]) expect(ev).not.toHaveProperty('paymentIdempotencyKey')
+    for (const ev of (s as any).events as any[]) expect(ev).not.toHaveProperty('paymentIdempotencyKey')
   })
 
   it('/open también la trae', async () => {
@@ -205,7 +205,7 @@ describe('D23 · la venta del servidor trae la llave del cobro', () => {
 
     const s = await closeSession({ venueId: VENUE, staffId: 'staff-1', staffName: 'Cajero', actualAmount: 1750 })
 
-    expect(porId(s.events as any[])['srv-ev-n86'].paymentIdempotencyKey).toBe('K-n86')
+    expect(porId((s as any).events as any[])['srv-ev-n86'].paymentIdempotencyKey).toBe('K-n86')
   })
 
   it('el historial la trae con UNA lectura para toda la página', async () => {

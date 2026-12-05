@@ -528,8 +528,8 @@
         "quote": "Escribe el *Nombre del Producto* y el *Precio* y, si aparece, elige la *Categoría*."
       },
       {
-        "text": "Para llevar tus piezas, toca *Inventario* (si no está, búscalo en *Más opciones*; lo digital y las donaciones no llevan), deja *Seguimiento de Cantidad* y escribe el *Stock Inicial* y el *Costo por Unidad*.",
-        "quote": "Para llevar tus piezas, toca *Inventario* (si no está, búscalo en *Más opciones*; lo digital y las donaciones no llevan), deja *Seguimiento de Cantidad* y escribe el *Stock Inicial* y el *Costo por Unidad*."
+        "text": "Para llevar piezas, toca *Inventario* (o búscalo en *Más opciones*; lo digital y las donaciones no llevan), deja *Seguimiento de Cantidad* y escribe *Stock Inicial* y *Costo por Unidad* (por peso: *Costo por kilo*).",
+        "quote": "Para llevar piezas, toca *Inventario* (o búscalo en *Más opciones*; lo digital y las donaciones no llevan), deja *Seguimiento de Cantidad* y escribe *Stock Inicial* y *Costo por Unidad* (por peso: *Costo por kilo*)."
       },
       {
         "text": "Toca *Finalizar*.",

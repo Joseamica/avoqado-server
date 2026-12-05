@@ -754,14 +754,27 @@ describe('listFolios · sección al llegar (6b)', () => {
     expect(r.counts).toMatchObject({ alLlegar: 30, alLlegarCoincidencias: 3 })
   })
 
-  it('tienda apagada, sin folios ni vivos, con un cancelado en las últimas 2 h: el mosaico se prende para la caja nueva (y para la vieja no)', async () => {
+  it('tienda apagada, sin folios ni vivos, con un cancelado en las últimas 2 h: el mosaico NO se prende (showTile es sólo de los folios), pero el sondeo sigue en 30 s', async () => {
     ;(getSettings as jest.Mock).mockResolvedValue({ enabled: false, requiresAcceptance: false })
     HAY_EN_LISTA = { id: 'g001' }
     expect((await listFolios({ venueId: 'v1', now: NOW })).showTile).toBe(false)
     const r = await listFolios({ venueId: 'v1', section: 'toPay', now: NOW, alLlegar: {} })
-    expect(r.showTile).toBe(true)
+    expect(r.showTile).toBe(false)
     expect(r.pollSeconds).toBe(30)
     expect(prismaMock.onlineOrderGuardado.findFirst.mock.calls[0][0].where.OR).toHaveLength(3)
+  })
+
+  it('Codex plan2-r1 #7: «Mi equipo», cero folios y un guardado vivo: showTile false (el panel no enseña «Por pagar»/«Por entregar» vacíos), alLlegar trae 1 y el sondeo sigue en 30 s', async () => {
+    ;(getSettings as jest.Mock).mockResolvedValue({ enabled: true, requiresAcceptance: true })
+    GUARDADOS = [guardadoRow(1)]
+    VIVOS = 1
+    const r = await listFolios({ venueId: 'v1', now: NOW, alLlegar: {} })
+    expect(r.showTile).toBe(false)
+    expect(r.alLlegar).toHaveLength(1)
+    expect(r.counts.alLlegar).toBe(1)
+    expect(r.pollSeconds).toBe(30)
+    // Sin la opción (caja vieja o panel de hoy) la respuesta es la de siempre.
+    expect(await listFolios({ venueId: 'v1', now: NOW })).toMatchObject({ showTile: false, pollSeconds: 600 })
   })
 
   it('tienda apagada y sin nada en la lista de guardados: el mosaico sigue apagado', async () => {

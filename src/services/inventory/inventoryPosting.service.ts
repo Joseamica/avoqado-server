@@ -28,6 +28,7 @@ import { esInventarioDelExtra } from './inventarioDelExtra'
 import { deductInventoryForProduct, getProductInventoryMethods } from '../dashboard/productInventoryIntegration.service'
 import { esValeRevendido } from '../shared/renglonDeVale'
 import { PostingFenceLostError } from './postingFence'
+import { valorDelRegreso } from './costoDelRegreso'
 
 /** Mismo shape estructural que OrderInventoryWarning['issues'] (payment.tpv). */
 export type InventoryPostingIssue = {
@@ -715,7 +716,7 @@ export async function rearmCustomerReturnPostingsInTx(
   })
 }
 
-// ponytail: sólo piezas (QUANTITY); una receta no se reingresa — ampliar con postingLineId en adjustStock si una tienda lo pide
+// Sólo piezas (QUANTITY): los insumos de una receta regresan por `restockItem` → `adjustStock`, ligados a la línea de este vale (D33).
 export async function applyCustomerReturnPosting(
   postingId: string,
   staffId?: string | null,
@@ -779,6 +780,18 @@ export async function applyCustomerReturnPosting(
             where: { id: product.inventory.id, venueId: posting.venueId },
             data: { currentStock: { increment: line.expectedQuantityBase } },
           })
+          // El regreso guarda el costo con que salió por su renglón (hz:fadcb147:D33); el costo de ventas sólo lo suma. Se valúa DESPUÉS
+          // de tomar el Inventory: una venta que lo tiene tomado ya confirmó su salida y se ve (Codex D33 código r1 #2), y el Product
+          // bloqueado arriba no deja que otro regreso del mismo renglón acredite dos veces.
+          const costo = posting.orderId
+            ? await valorDelRegreso(tx, {
+                venueId: posting.venueId,
+                orderId: posting.orderId,
+                orderItemId: line.effectKey,
+                cantidad: line.expectedQuantityBase,
+                articulo: { inventoryId: product.inventory.id },
+              })
+            : null
           await tx.inventoryMovement.create({
             data: {
               inventoryId: inventory.id,
@@ -786,6 +799,7 @@ export async function applyCustomerReturnPosting(
               quantity: line.expectedQuantityBase,
               previousStock: inventory.currentStock.minus(line.expectedQuantityBase),
               newStock: inventory.currentStock,
+              unitCost: costo?.porUnidad,
               reason: snapshot?.motivo ?? 'Cambio de producto: regresa al inventario',
               reference: posting.sourceId,
               postingLineId: line.id,

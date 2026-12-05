@@ -20,6 +20,8 @@
 import { BatchStatus, MovementType, Prisma, RawMaterialMovementType } from '@prisma/client'
 
 import { crearLoteEnTx, pagarDeudaAlEntrar } from '@/services/dashboard/fifoBatch.service'
+import { destinoDeLoDevuelto } from '@/services/inventory/destinoDeLoDevuelto'
+import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
 
 /**
@@ -101,6 +103,16 @@ export async function reverseSalePosting(params: {
             data: { status: 'SKIPPED', reason: VENTA_CANCELADA },
           })
         }
+
+        // 🔴 2b. La cocina ya lo había empezado (hz:a66e7173:D1, familia 2b): la cancelación dejó un vale CANCELLATION SKIPPED y
+        // lo ya descontado se queda como consumo («Uso»). Va DESPUÉS del paso 2, a propósito: lo que la venta no alcanzó a
+        // descontar se cancela como hoy, para que el barrido no lo reste encima de un conteo ya hecho (Codex r8 #1). Un aviso
+        // repetido llega aquí y tampoco devuelve.
+        const decision = await tx.inventoryPosting.findFirst({
+          where: { venueId, sourceKind: 'ORDER', sourceId: orderId, effectKind: 'CANCELLATION', status: 'SKIPPED' },
+          select: { id: true },
+        })
+        if (decision) return { outcome: 'NOTHING_TO_REVERSE' as const, movements: 0 }
 
         const venta = await tx.inventoryPosting.findUnique({
           where: { id: bloqueada.id },
@@ -194,16 +206,76 @@ export async function reverseSalePosting(params: {
             : a.rawMaterialId.localeCompare(b.rawMaterialId),
         )
         const lotes = devoluciones.filter(d => d.batchId)
+        const estadoDelLote = new Map<string, { status: BatchStatus; expirationDate: Date | null; batchNumber: string }>()
+        const fueraDeLaVenta = new Map<string, { batchNumber: string; estado: 'retenido' | 'caducado' }>()
         if (lotes.length > 0) {
           // Se toman en el orden en que los toman la venta y la salida de traslados (fecha de recepción, luego id).
-          await tx.$queryRaw`
-            SELECT id FROM "StockBatch"
+          const bloqueados = await tx.$queryRaw<
+            Array<{ id: string; status: BatchStatus; expirationDate: Date | null; batchNumber: string }>
+          >`
+            SELECT id, status, "expirationDate", "batchNumber" FROM "StockBatch"
             WHERE id IN (${Prisma.join(lotes.map(d => d.batchId!))}) AND "venueId" = ${venueId}
             ORDER BY "receivedDate" ASC, id ASC
             FOR UPDATE
           `
+          for (const b of bloqueados) estadoDelLote.set(b.id, b)
         }
+        for (const d of lotes) {
+          const lote = estadoDelLote.get(d.batchId!)
+          const destino = lote ? destinoDeLoDevuelto(lote) : 'A_LA_VENTA'
+          // A la venta: lo devuelve el ciclo de abajo (sube el insumo, paga su deuda primero —D14— y regresa lo que
+          // sobra a ESTE lote, ACTIVE). Aquí sólo los lotes que salieron de la venta a propósito.
+          if (destino === 'A_LA_VENTA') continue
+          // 🔴 hz:a66e7173:D2 — un lote RETENIDO o CADUCADO salió del disponible a propósito: revivirlo
+          // regresaba a la venta todo lo retenido (se vendían 2 de 10, se retenían las 8 restantes, se
+          // cancelaba la venta y el lote volvía ACTIVE con 10). Lo devuelto se queda con SU lote, que
+          // conserva su estado; un lote AGOTADO con la fecha vencida queda CADUCADO (el cron no lo vería).
+          // El estado se decidió con el lote ya bloqueado arriba.
+          const caducaAhora = destino === 'CADUCA_AHORA'
+          await tx.stockBatch.update({
+            where: { id: d.batchId! },
+            data: {
+              remainingQuantity: { increment: d.cantidad },
+              ...(caducaAhora ? { status: BatchStatus.EXPIRED, depletedAt: null } : {}),
+            },
+          })
+          fueraDeLaVenta.set(d.batchId!, {
+            batchNumber: lote!.batchNumber,
+            estado: caducaAhora || lote!.status === BatchStatus.EXPIRED ? 'caducado' : 'retenido',
+          })
+        }
+
         for (const d of devoluciones) {
+          const fuera = d.batchId ? fueraDeLaVenta.get(d.batchId) : undefined
+          if (fuera) {
+            // INVARIANTE (fifoBatch.service.ts): disponible = Σ remanente de lotes ACTIVE. Este lote no
+            // cuenta, así que el disponible NO sube. El kardex lleva UN renglón con cantidad 0 (el
+            // disponible no se movió) que dice qué regresó y a qué lote; un par «entrada + merma»
+            // inventaría merma y consumo en los reportes (Codex r2 de D2). Liberar el lote lo regresa.
+            // El insumo se bloquea aquí, en el mismo punto del orden que en la rama de abajo (lotes → insumo,
+            // por id): así el saldo del renglón no es uno viejo si otro escritor del insumo confirma en medio.
+            const [{ currentStock }] = await tx.$queryRaw<Array<{ currentStock: Prisma.Decimal }>>`
+              SELECT "currentStock" FROM "RawMaterial" WHERE id = ${d.rawMaterialId} FOR UPDATE
+            `
+            await tx.rawMaterialMovement.create({
+              data: {
+                rawMaterialId: d.rawMaterialId,
+                venueId,
+                batchId: d.batchId,
+                type: RawMaterialMovementType.ADJUSTMENT,
+                quantity: new Prisma.Decimal(0),
+                unit: d.unit,
+                previousStock: currentStock,
+                newStock: currentStock,
+                reason: `Devolución por venta cancelada: ${reason} · regresan ${d.cantidad.toString()} al lote ${fuera.batchNumber}, que está ${fuera.estado}: no vuelven a la venta`,
+                reference: orderId,
+                createdBy: staffId ?? null,
+              },
+            })
+            escritos++
+            continue
+          }
+
           const mp = await tx.rawMaterial.update({
             where: { id: d.rawMaterialId },
             data: { currentStock: { increment: d.cantidad } },
@@ -280,9 +352,17 @@ export async function reverseSalePosting(params: {
     )
   } catch (error) {
     // P2002 = el UNIQUE del posting de arriba: alguien ya revirtió esta orden. La
-    // transacción entera se deshizo, así que NADA se devolvió dos veces.
+    // transacción entera se deshizo, así que NADA se devolvió dos veces. Sólo si esa reversa EXISTE: otro UNIQUE de la
+    // misma transacción (el folio repetido de un lote nuevo) también es P2002, y tomarlo por «ya revertida» dejaba la
+    // venta cancelada con su inventario descontado (Codex, unión D1 + D2, hallazgo 4).
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-      return { outcome: 'ALREADY_REVERSED', movements: 0 }
+      const reversa = await prisma.inventoryPosting.findFirst({
+        where: { venueId, sourceKind: 'ORDER', sourceId: orderId, effectKind: 'CANCELLATION' },
+        select: { status: true },
+      })
+      // Sólo una reversa APLICADA es «ya devuelto»; un SKIPPED es la decisión «ya preparado» (2b): nada regresa.
+      if (reversa?.status === 'APPLIED') return { outcome: 'ALREADY_REVERSED', movements: 0 }
+      if (reversa?.status === 'SKIPPED') return { outcome: 'NOTHING_TO_REVERSE', movements: 0 }
     }
     throw error
   }

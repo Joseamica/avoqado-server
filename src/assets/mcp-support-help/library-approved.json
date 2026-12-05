@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-04T08:23:11.852Z",
-  "approvedHash": "a2c0c8f2c1ed91a6a1f7fb9718accad036f4e06c9cb6ac0fcd45c8822345a2ee",
+  "approvedAt": "2026-12-05T00:23:41.228Z",
+  "approvedHash": "cac4edfb95ed1c8cd37d02a32c9302f7bfe147850b348fc5e3ef93d08b15bb06",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -141,7 +141,7 @@
       "gateKind": "FEATURE"
     },
     "android/inventario/contar-existencia": {
-      "sha256": "00a5bf146858ab7b540ac2fff4adf125b70a815014dd3c78e7a0cf57d590679f",
+      "sha256": "48572292b9a19ea3ec47903b590c89beb705fda71d6985037247ae9806ca53eb",
       "requiredPermissions": [
         "inventory:read",
         "inventory:create",
@@ -168,7 +168,7 @@
       "gateKind": "FEATURE"
     },
     "android/lealtad/aplicar-premio-de-sellos": {
-      "sha256": "fbdf606443943169dc91e9d46921bd512f15a78e828d9868f58a506387c384b9",
+      "sha256": "3872f968a87c90bd66cc0207385e8e1e6cc4a59985d700d7ac8be3debf193099",
       "requiredPermissions": [
         "loyalty:read"
       ],
@@ -184,8 +184,16 @@
       "featureCode": "LOYALTY_PROGRAM",
       "gateKind": "FEATURE"
     },
+    "android/lealtad/premio-dice-agrega-producto": {
+      "sha256": "785fb5a74cff79a421f335cd093e7d72701f745ce3443641a095608328ffd317",
+      "requiredPermissions": [
+        "loyalty:read"
+      ],
+      "featureCode": "LOYALTY_PROGRAM",
+      "gateKind": "FEATURE"
+    },
     "android/lealtad/sello-que-no-se-sumo": {
-      "sha256": "d9866f45bb449cd7bab46039d18dd1d52f3b227cc9da61286828eeaf4c6da893",
+      "sha256": "b9a723e1c881e356ba3a3dc4e0633d3cd8057e7fb20a595f5d7f0456c6a97676",
       "requiredPermissions": [],
       "featureCode": "LOYALTY_PROGRAM",
       "gateKind": "FEATURE"
@@ -309,6 +317,12 @@
       "sha256": "c71f28c26fb75f9ebfba43d79828f98746bcc45d13413da3fd94ecf4dfeac652",
       "requiredPermissions": [
         "payments:refund"
+      ]
+    },
+    "android/reportes/dia-de-negocio": {
+      "sha256": "9f5c3ceb0940a7d13a3ca1980a103aff232a4016061a15e1c5e59140663ef230",
+      "requiredPermissions": [
+        "payments:read"
       ]
     },
     "android/reservas/atender-una-cita": {
@@ -572,7 +586,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/configuracion/asignar-permisos-roles": {
-      "sha256": "f4a3b932c3f5e9792943dc4561f89a7ed8d593f0bf8b0857bf565e3873f7b9de",
+      "sha256": "dacc0a04235ae89a958430d3949abda0a47e070983b65874191506c350b90bca",
       "requiredPermissions": [
         "settings:manage"
       ]
@@ -827,7 +841,7 @@
       ]
     },
     "dashboard/menu/crear-producto": {
-      "sha256": "8beb7b7bc1d4d207879434bafbf676c071a5444569fac79475b1aa2faa522fe4",
+      "sha256": "198992d14e25ed5e9417c16c290c52efe34e8ca7a3f0e794df45e2dc24635dbe",
       "requiredPermissions": [
         "menu:read",
         "menu:create",
@@ -1510,7 +1524,7 @@
       "gateKind": "FEATURE"
     },
     "windows/inventario/contar-existencia": {
-      "sha256": "f0304713f684c28be09a527b3bc6794717b77856fec0de4eabb9a6c9d62aac8b",
+      "sha256": "fd6101b42f5b0c447a72e61833c30d17ed069e5773af1a10e663f9fe51fc13a2",
       "requiredPermissions": [
         "inventory:read",
         "inventory:create",
@@ -1537,7 +1551,7 @@
       "gateKind": "FEATURE"
     },
     "windows/lealtad/aplicar-premio-de-sellos": {
-      "sha256": "3b460cf825c44c8583a500174ba68cc3f53dc8b026bb1b449d88434e685f2e05",
+      "sha256": "04687af7b31b945345e18de0ca979f59e37ddd3561d50aa9f1c29367ac902602",
       "requiredPermissions": [
         "loyalty:read"
       ],
@@ -1545,7 +1559,7 @@
       "gateKind": "FEATURE"
     },
     "windows/lealtad/sello-que-no-se-sumo": {
-      "sha256": "51c01e3e7a1fb7c28bf5de7cf113499dc062404826ef3def4297fda4d15ef6ef",
+      "sha256": "2a7c70aad0cb9bc822433a08877b4d4c3e8d69e549b4097e9c7a60b4d4034e19",
       "requiredPermissions": [],
       "featureCode": "LOYALTY_PROGRAM",
       "gateKind": "FEATURE"
@@ -1683,6 +1697,12 @@
       "sha256": "f5e17447dd7cbeb9780f9d4943521ad28cfd6ae1b9f26dcd92411a0c1bf0f42f",
       "requiredPermissions": [
         "payments:refund"
+      ]
+    },
+    "windows/reportes/dia-de-negocio": {
+      "sha256": "7be0c9c5c3de70082e5c34030dc431c6fa8e26b21f4afac7b4eacdcbac4a8617",
+      "requiredPermissions": [
+        "payments:read"
       ]
     },
     "windows/reservas/atender-una-cita": {

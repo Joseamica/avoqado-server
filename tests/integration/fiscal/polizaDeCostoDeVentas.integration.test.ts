@@ -221,7 +221,7 @@ describe('póliza de costo de ventas por sucursal, que también baja (hz:7dc9092
       where: { venueId: centro, idempotencyKey: `cogs:${centro}:${periodo}:n2` },
       select: { concept: true, lines: { select: { ledgerAccountId: true, debitCents: true, creditCents: true } } },
     })
-    expect(ajuste.concept).toBe(`Ajuste de costo de ventas ${periodo} (inventario devuelto por pedidos cancelados)`)
+    expect(ajuste.concept).toBe(`Ajuste de costo de ventas ${periodo} (inventario devuelto por cancelaciones o reembolsos)`)
     expect(ajuste.lines).toEqual(
       expect.arrayContaining([
         { ledgerAccountId: inventarioAcct, debitCents: 4000, creditCents: 0 },
