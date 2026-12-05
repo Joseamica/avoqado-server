@@ -477,6 +477,16 @@ export function lotesDelRegreso(ligas: Liga[]): Array<{ porUnidad: Decimal; cant
   return lotes
 }
 
+/**
+ * Los lotes de un regreso juntos en UNO, al promedio de lo acreditado (como D33). Para el insumo en negativo: el lote que entra
+ * primero paga la deuda (D14) y, en lotes separados, su orden decidiría el costo de lo que queda (Codex D37 código r3 #3).
+ */
+export function unSoloLote(lotes: ReturnType<typeof lotesDelRegreso>): ReturnType<typeof lotesDelRegreso>[number] {
+  const cantidad = lotes.reduce((t, l) => t.add(l.cantidad), new Decimal(0))
+  const importe = lotes.reduce((t, l) => t.add(l.importe), new Decimal(0))
+  return { porUnidad: cuatro(importe.div(cantidad)), cantidad, importe, ligas: lotes.flatMap(l => l.ligas) }
+}
+
 // ─── B′: la regla de D33, para un artículo que ya regresó en la venta antes de D37 (sin liga) ───
 
 type Fila = {

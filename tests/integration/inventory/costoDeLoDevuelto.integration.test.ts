@@ -33,6 +33,7 @@ import { restockItem } from '@/services/dashboard/inventoryRestock.service'
 import { anotarRegresoEnTx } from '@/services/inventory/reponerLoQueFalta'
 import { reverseSalePosting } from '@/services/inventory/reverseSalePosting.service'
 import { adjustStock as ajustarInsumoPorLaApi } from '@/controllers/dashboard/inventory/rawMaterial.controller'
+import { deductStockFIFO } from '@/services/dashboard/fifoBatch.service'
 
 jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: () => null } }))
 jest.setTimeout(60000)
@@ -1519,5 +1520,89 @@ describe('costo de lo que regresa al almacén por un reembolso (hz:fadcb147:D30)
     // La tercera regresa ligada a su salida ($80): queda el costo de la segunda, que se reembolsó sin regresar al inventario.
     await regresaPlatillo(orderId, 1, { clave: '-c' })
     expect((await costo()) - base).toBe(8000)
+  })
+
+  // Codex D37 código r3 #3: con el insumo en negativo, el regreso en dos lotes ($80 y $20) dejaba que el primero pagara la deuda (D14)
+  // y quedaba por vender el kilo de $20: $70 acumulados contra los $100 de D33. Con deuda, entra en UN lote al promedio, como D33.
+  it('🔴 D37 · r3 #3: con el insumo en −1 kg, devolver 1 kg de $80 y 1 de $20 deja un lote de $50/kg y la venta siguiente cuesta $50', async () => {
+    const cat = await prisma.menuCategory.findFirstOrThrow({ where: { venueId } })
+    const leche = await prisma.rawMaterial.create({
+      data: {
+        venueId,
+        name: 'Leche',
+        sku: `MP-D37-r3-3-${Date.now()}`,
+        currentStock: N(-1),
+        unit: Unit.KILOGRAM,
+        unitType: UnitType.WEIGHT,
+        minimumStock: N(0),
+        reorderPoint: N(0),
+        costPerUnit: N(50),
+        avgCostPerUnit: N(50),
+      },
+    })
+    const malteada = await prisma.product.create({
+      data: {
+        venueId,
+        categoryId: cat.id,
+        name: 'Malteada doble',
+        sku: `SKU-D37-r3-3-${Date.now()}`,
+        price: '200.00',
+        trackInventory: true,
+        inventoryMethod: 'RECIPE',
+        recipe: {
+          create: {
+            portionYield: 1,
+            totalCost: N(100),
+            lines: { create: [{ rawMaterialId: leche.id, quantity: N(2), unit: Unit.KILOGRAM }] },
+          },
+        },
+      },
+    })
+    const base = await costo()
+    const { orderId, lineas } = await venta({ sinSalida: true })
+    for (const [importe, hace] of [
+      [80, 3000],
+      [20, 2000],
+    ])
+      await prisma.rawMaterialMovement.create({
+        data: {
+          rawMaterialId: leche.id,
+          venueId,
+          type: RawMaterialMovementType.USAGE,
+          quantity: N(-1),
+          unit: Unit.KILOGRAM,
+          previousStock: N(0),
+          newStock: N(0),
+          costImpact: N(-importe),
+          postingLineId: lineas[0],
+          reference: orderId,
+          createdAt: new Date(Date.now() - hace),
+        },
+      })
+    // Otra venta sin existencia: el faltante sin lote (D14) a $50, que deja el insumo en −1 kg.
+    await prisma.rawMaterialMovement.create({
+      data: {
+        rawMaterialId: leche.id,
+        venueId,
+        type: RawMaterialMovementType.USAGE,
+        quantity: N(-1),
+        unit: Unit.KILOGRAM,
+        previousStock: N(0),
+        newStock: N(-1),
+        costImpact: N(-50),
+        reference: `otra-venta-${orderId}`,
+        createdAt: new Date(Date.now() - 1000),
+      },
+    })
+    expect((await costo()) - base).toBe(15000)
+
+    await regresaPlatillo(orderId, 1, { producto: malteada.id })
+    expect((await costo()) - base).toBe(5000)
+    const lotes = await prisma.stockBatch.findMany({ where: { rawMaterialId: leche.id, status: BatchStatus.ACTIVE }, take: 5 })
+    expect(lotes.map(l => [l.remainingQuantity.toString(), l.costPerUnit.toString()])).toEqual([['1', '50']])
+    expect((await prisma.rawMaterial.findUniqueOrThrow({ where: { id: leche.id } })).currentStock.toString()).toBe('1')
+
+    await deductStockFIFO(venueId, leche.id, 1, RawMaterialMovementType.USAGE, { reference: `venta-siguiente-${orderId}` })
+    expect((await costo()) - base).toBe(10000)
   })
 })

@@ -11,7 +11,7 @@ import {
   INSUMO_NO_ENCONTRADO,
   leerSaldoConCandado,
 } from './fifoBatch.service'
-import { asignarRegreso, lotesDelRegreso, valorDelRegreso, type RegresoDeReembolso } from '../inventory/costoDelRegreso'
+import { asignarRegreso, lotesDelRegreso, unSoloLote, valorDelRegreso, type RegresoDeReembolso } from '../inventory/costoDelRegreso'
 import { wasteHistoryFields } from './productInventory.service'
 import { withDeadlockRetry, withSerializableRetry } from '../../utils/serializableRetry'
 import { sendLowStockAlertNotification } from './notification.service'
@@ -731,7 +731,7 @@ export async function adjustStock(
         // Un regreso se liga con el insumo ya bloqueado a las salidas exactas que deshace (hz:fadcb147:D37): dos reembolsos del
         // mismo renglón no ligan la misma salida dos veces. Entra en un lote por costo (lo acreditado), y el excedente sin costo. Si
         // el insumo ya regresó en esa venta antes de D37, sigue la regla de D33: un lote al costo con que salió, sin liga (B′).
-        if (regreso) await leerSaldoConCandado(tx, venueId, rawMaterialId)
+        const saldoAntes = regreso ? await leerSaldoConCandado(tx, venueId, rawMaterialId) : null
         const ligas = regreso
           ? await asignarRegreso(tx, {
               venueId,
@@ -751,8 +751,13 @@ export async function adjustStock(
                 articulo: { rawMaterialId },
               })
             : null
-        const partes = ligas
-          ? lotesDelRegreso(ligas)
+        // Con el insumo en negativo, el primer lote paga la deuda (D14) y el orden de los lotes decidiría el costo de lo que queda
+        // ($80 pagaba y quedaba el de $20; Codex D37 código r3 #3): entra en UN lote al promedio de lo acreditado, como D33.
+        const porCosto = ligas ? lotesDelRegreso(ligas) : null
+        const partes = porCosto
+          ? saldoAntes?.lessThan(0) && porCosto.length > 1
+            ? [unSoloLote(porCosto)]
+            : porCosto
           : [
               {
                 porUnidad: d33?.porUnidad ?? rawMaterial.costPerUnit, // sin reembolso: el costo de hoy
