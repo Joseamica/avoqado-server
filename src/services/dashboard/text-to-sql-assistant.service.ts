@@ -5815,10 +5815,11 @@ Los datos que encontré muestran: ${JSON.stringify(finalExecution.result)}
     startTime: number,
     sessionId: string,
   ): Promise<TextToSqlResponse> {
-    const options = await this.getCreateProductActionOptions(query.venueId)
     const access = await getUserAccess(query.userId, query.venueId)
     const canCreateProducts = hasEffectivePermission(access, 'menu:create')
 
+    // Sin permiso no se leen ni se devuelven las opciones del menú (como la vista previa): a quien se le negó el Menú
+    // (p. ej. «Todos los permisos» con el Menú reservado al dueño en la marca blanca) no le llegan categorías ni modificadores.
     if (!canCreateProducts) {
       return {
         response: 'No tienes permisos para crear productos en este venue. Necesitas el permiso menu:create.',
@@ -5830,15 +5831,6 @@ Los datos que encontré muestran: ${JSON.stringify(finalExecution.result)}
           routedTo: 'Blocked',
           riskLevel: 'high',
           reasonCode: 'create_product_permission_denied',
-          action: {
-            type: 'create_product',
-            stage: 'collect',
-            requiredFields: ['name', 'price', 'sku', 'categoryId'],
-            missingFields: ['name', 'price', 'sku', 'categoryId'],
-            draft: {},
-            categories: options.categories,
-            modifierGroups: options.modifierGroups,
-          },
         },
         tokenUsage: {
           promptTokens: 0,
@@ -5848,6 +5840,7 @@ Los datos que encontré muestran: ${JSON.stringify(finalExecution.result)}
       }
     }
 
+    const options = await this.getCreateProductActionOptions(query.venueId)
     const normalizedDraft: CreateProductActionDraft = {
       name: typeof payload.name === 'string' ? payload.name.trim() : undefined,
       price:
