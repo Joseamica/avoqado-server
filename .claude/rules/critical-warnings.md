@@ -154,7 +154,7 @@ Receta completa (consulta de pendientes, checksum, `CONCURRENTLY` de un statemen
 (CHECK `VenueRolePermission_exactSince_not_null`); toda fila nueva es lista exacta, y en pruebas se siembra con
 `tests/__helpers__/listaExacta.ts`. La reversión es sólo hacia adelante: no se quita el CHECK para volver al cálculo viejo.
 Una base con heredadas (la local, una copia vieja) se convierte antes con `scripts/permisos-f3-migrar-a-lista-exacta.ts`, o su
-`…_validar` falla sin cambiar nada.
+`…_agregar` falla sin cambiar nada (se repite tras `prisma migrate resolve --rolled-back <esa migración>`).
 
 ## Schema Map — MANDATORY on EVERY `prisma/schema.prisma` edit
 

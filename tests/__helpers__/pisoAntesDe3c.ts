@@ -15,17 +15,28 @@ export async function pisoAntesDe3c(prisma: PrismaClient): Promise<() => Promise
   const [{ existia }] = await prisma.$queryRaw<Array<{ existia: boolean }>>`
     SELECT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'VenueRolePermission_exactSince_not_null') AS existia`
   const marca = (await prisma.platformSettings.findUnique({ where: { id: 'default' } }))?.listasExactasDesde ?? null
-  await prisma.$executeRaw`ALTER TABLE "VenueRolePermission" DROP CONSTRAINT IF EXISTS "VenueRolePermission_exactSince_not_null"`
-  await prisma.platformSettings.updateMany({ where: { id: 'default' }, data: { listasExactasDesde: null } })
+  // En una transacción (Codex f3c r1 #4): o se quitan los dos, o ninguno y el archivo truena sin tocar el piso de los demás.
+  await prisma.$transaction([
+    prisma.$executeRaw`ALTER TABLE "VenueRolePermission" DROP CONSTRAINT IF EXISTS "VenueRolePermission_exactSince_not_null"`,
+    prisma.platformSettings.updateMany({ where: { id: 'default' }, data: { listasExactasDesde: null } }),
+  ])
   return async () => {
-    if (marca)
-      await prisma.platformSettings.upsert({
-        where: { id: 'default' },
-        create: { id: 'default', listasExactasDesde: marca },
-        update: { listasExactasDesde: marca },
-      })
-    // Validado de una vez: si el archivo dejó una fila heredada, esto truena y lo dice en vez de dejar la base sin el CHECK.
-    if (existia)
-      await prisma.$executeRaw`ALTER TABLE "VenueRolePermission" ADD CONSTRAINT "VenueRolePermission_exactSince_not_null" CHECK ("exactSince" IS NOT NULL)`
+    // También en una transacción, y desde cero (el archivo pudo dejar el CHECK sin validar al probar la migración). Validado de
+    // una vez: si el archivo dejó una fila heredada, esto truena, lo dice y no deja la marca puesta sin el CHECK.
+    await prisma.$transaction([
+      marca
+        ? prisma.platformSettings.upsert({
+            where: { id: 'default' },
+            create: { id: 'default', listasExactasDesde: marca },
+            update: { listasExactasDesde: marca },
+          })
+        : prisma.platformSettings.updateMany({ where: { id: 'default' }, data: { listasExactasDesde: null } }),
+      prisma.$executeRaw`ALTER TABLE "VenueRolePermission" DROP CONSTRAINT IF EXISTS "VenueRolePermission_exactSince_not_null"`,
+      ...(existia
+        ? [
+            prisma.$executeRaw`ALTER TABLE "VenueRolePermission" ADD CONSTRAINT "VenueRolePermission_exactSince_not_null" CHECK ("exactSince" IS NOT NULL)`,
+          ]
+        : []),
+    ])
   }
 }

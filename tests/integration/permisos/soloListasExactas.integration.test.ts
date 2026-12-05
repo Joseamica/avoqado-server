@@ -2,9 +2,10 @@
  * «Permisos como Square», fase 3c (hz:e255fb63:D3): la base ya no acepta filas heredadas de `VenueRolePermission`.
  *
  * `CHECK ("exactSince" IS NOT NULL)` en dos migraciones (`…_vrp_solo_listas_exactas_agregar` lo pone NOT VALID, `…_validar` lo
- * valida). La de validar pone además la marca `PlatformSettings.listasExactasDesde` si faltaba: con el CHECK validado ya no hay
- * heredadas, y una base con el CHECK y sin la marca dejaría «Roles y permisos» sin camino para guardar (el editor nuevo espera la
- * marca y el panel viejo escribiría una heredada que la base rechaza).
+ * valida). La de agregar pone además la marca `PlatformSettings.listasExactasDesde` si faltaba: una base con el CHECK y sin la
+ * marca dejaría «Roles y permisos» sin camino para guardar (el editor nuevo espera la marca y el panel viejo escribiría una
+ * heredada que la base rechaza). Cómo se comportan las dos migraciones (heredadas, candado, repetirlas):
+ * `migracionSoloListasExactas.integration.test.ts`.
  */
 import '../../__helpers__/integration-setup'
 import prisma from '@/utils/prismaClient'
