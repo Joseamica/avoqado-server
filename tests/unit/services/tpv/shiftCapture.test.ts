@@ -341,6 +341,34 @@ describe('ActivityLog dual-write in shift.tpv.service', () => {
       expect((callArg.data as any)?.cashDiscrepancy).toBeUndefined()
     })
 
+    // Codex D37 código r3 #1: un vale por área descuenta por renglón (hz:fadcb147:D37). Sus dos salidas del mismo lote en una venta
+    // cuentan como el único movimiento de antes; la cantidad es la suma de las dos.
+    it('counts a voucher sale split by line as one movement per lot, as before D37', async () => {
+      mockTxShiftFindUnique.mockResolvedValue(makeUpdatedShift())
+      const insumo = { id: 'rm-1', name: 'Masa', sku: null, unit: 'KILOGRAM' }
+      const salida = (id: string, extra: Record<string, unknown>) => ({
+        id,
+        rawMaterialId: 'rm-1',
+        rawMaterial: insumo,
+        quantity: new Decimal('-0.125'),
+        reference: 'orden-1',
+        batchId: 'lote-1',
+        orderItemId: null,
+        ...extra,
+      })
+      mockPrisma.rawMaterialMovement.findMany.mockResolvedValue([
+        salida('m1', { orderItemId: 'renglon-a' }),
+        salida('m2', { orderItemId: 'renglon-b' }),
+        salida('m3', { orderItemId: 'renglon-b', batchId: null }),
+        salida('m4', { reference: 'orden-2' }),
+      ])
+
+      await closeShiftForVenue(VENUE_ID, SHIFT_ID)
+
+      const { inventoryConsumed } = mockTxShiftUpdateMany.mock.calls.at(-1)![0].data
+      expect(inventoryConsumed).toEqual([expect.objectContaining({ rawMaterialId: 'rm-1', quantityConsumed: 0.5, movementsCount: 3 })])
+    })
+
     // ── Regression: return value unchanged ──────────────────────────────────
     it('still returns the updated shift object', async () => {
       const updated = makeUpdatedShift()

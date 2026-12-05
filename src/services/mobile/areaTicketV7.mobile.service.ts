@@ -3780,6 +3780,8 @@ interface AggregatedAreaOrderInventoryDemand {
   inventoryId: string
   quantityBaseUnits: Prisma.Decimal
   label: string
+  /** Cuánto de `quantityBaseUnits` pide cada renglón de la venta: su salida lo guarda (`orderItemId`, hz:fadcb147:D37). */
+  porRenglon: Array<{ orderItemId: string; quantityBaseUnits: Prisma.Decimal }>
 }
 
 interface LockedAreaOrderInventoryTarget extends AggregatedAreaOrderInventoryDemand {
@@ -4045,17 +4047,22 @@ async function buildUnreservedAreaOrderInventoryDemands(
     }
     if (uncoveredQuantity.isZero()) continue
     const key = `${demand.inventoryKind}:${demand.inventoryId}`
+    const renglon = { orderItemId: demand.orderItemId, quantityBaseUnits: uncoveredQuantity }
     const current = byTarget.get(key)
-    if (current) current.quantityBaseUnits = current.quantityBaseUnits.add(uncoveredQuantity)
-    else {
+    if (current) {
+      current.quantityBaseUnits = current.quantityBaseUnits.add(uncoveredQuantity)
+      current.porRenglon.push(renglon)
+    } else {
       byTarget.set(key, {
         inventoryKind: demand.inventoryKind,
         inventoryId: demand.inventoryId,
         quantityBaseUnits: uncoveredQuantity,
         label: demand.label,
+        porRenglon: [renglon],
       })
     }
   }
+  for (const target of byTarget.values()) target.porRenglon.sort((a, b) => a.orderItemId.localeCompare(b.orderItemId))
   return [...byTarget.values()].sort((a, b) => `${a.inventoryKind}:${a.inventoryId}`.localeCompare(`${b.inventoryKind}:${b.inventoryId}`))
 }
 
@@ -4269,73 +4276,98 @@ async function consumeUnreservedAreaOrderInventory(
       if (updated.length !== 1) {
         throw domainError(409, 'AREA_TICKET_INVENTORY_FINALIZATION_FAILED', 'No pudimos aplicar el inventario de la orden.')
       }
-      await tx.inventoryMovement.create({
-        data: {
-          inventoryId: target.inventoryId,
-          type: 'SALE',
-          quantity: target.quantityBaseUnits.neg(),
-          previousStock: updated[0].previousStock,
-          newStock: updated[0].currentStock,
-          reason: 'Venta de orden con vales por área',
-          reference: orderId,
-          createdBy: staffId,
-          unitCost: updated[0].unitCost, // costo vigente al vender, congelado, como `deductSimpleStock` (hz:7dc9092c:D20)
-        },
-      })
+      // Una salida por renglón (hz:fadcb147:D37): el regreso de un reembolso se liga a la de SU renglón.
+      let stock = new Prisma.Decimal(updated[0].previousStock)
+      for (const renglon of target.porRenglon) {
+        await tx.inventoryMovement.create({
+          data: {
+            inventoryId: target.inventoryId,
+            type: 'SALE',
+            quantity: renglon.quantityBaseUnits.neg(),
+            previousStock: stock,
+            newStock: stock.sub(renglon.quantityBaseUnits),
+            reason: 'Venta de orden con vales por área',
+            reference: orderId,
+            orderItemId: renglon.orderItemId,
+            createdBy: staffId,
+            unitCost: updated[0].unitCost, // costo vigente al vender, congelado, como `deductSimpleStock` (hz:7dc9092c:D20)
+          },
+        })
+        stock = stock.sub(renglon.quantityBaseUnits)
+      }
       continue
     }
 
-    let remaining = new Prisma.Decimal(target.quantityBaseUnits)
+    // Los lotes se toman en orden para toda la venta (FIFO, como antes); cada salida guarda el renglón que la pidió (D37). Su costo
+    // es lo que le toca del redondeo de lo acumulado de su lote (o del faltante): las salidas por renglón suman lo mismo que la salida
+    // única de antes, al diezmilésimo (Codex D37 código r3 #1).
     let currentStock = new Prisma.Decimal(target.currentStock)
-    for (const batch of target.batches ?? []) {
-      if (remaining.lessThanOrEqualTo(0)) break
-      const batchAvailable = new Prisma.Decimal(batch.remainingQuantity)
-      const used = Prisma.Decimal.min(batchAvailable, remaining)
-      if (used.lessThanOrEqualTo(0)) continue
-      const previousStock = currentStock
-      currentStock = currentStock.sub(used)
-      const batchRemaining = batchAvailable.sub(used)
-      await tx.stockBatch.update({
-        where: { id: batch.id },
-        data: {
-          remainingQuantity: batchRemaining,
-          status: batchRemaining.isZero() ? 'DEPLETED' : 'ACTIVE',
-          depletedAt: batchRemaining.isZero() ? new Date() : null,
-        },
-      })
-      await tx.rawMaterialMovement.create({
-        data: {
-          rawMaterialId: target.inventoryId,
+    const batches = (target.batches ?? []).map(batch => ({
+      ...batch,
+      libre: new Prisma.Decimal(batch.remainingQuantity),
+      costeado: new Prisma.Decimal(0),
+    }))
+    const aCuatro = (v: Prisma.Decimal) => v.toDecimalPlaces(4, Prisma.Decimal.ROUND_HALF_UP)
+    let faltanteCosteado = new Prisma.Decimal(0)
+    for (const renglon of target.porRenglon) {
+      let remaining = new Prisma.Decimal(renglon.quantityBaseUnits)
+      for (const batch of batches) {
+        if (remaining.lessThanOrEqualTo(0)) break
+        const used = Prisma.Decimal.min(batch.libre, remaining)
+        if (used.lessThanOrEqualTo(0)) continue
+        const previousStock = currentStock
+        currentStock = currentStock.sub(used)
+        batch.libre = batch.libre.sub(used)
+        const antes = batch.costeado
+        batch.costeado = antes.add(used)
+        await tx.stockBatch.update({
+          where: { id: batch.id },
+          data: {
+            remainingQuantity: batch.libre,
+            status: batch.libre.isZero() ? 'DEPLETED' : 'ACTIVE',
+            depletedAt: batch.libre.isZero() ? new Date() : null,
+          },
+        })
+        await tx.rawMaterialMovement.create({
+          data: {
+            rawMaterialId: target.inventoryId,
+            venueId,
+            batchId: batch.id,
+            type: 'USAGE',
+            quantity: used.neg(),
+            unit: target.unit,
+            previousStock,
+            newStock: currentStock,
+            costImpact: aCuatro(batch.costeado.mul(batch.costPerUnit))
+              .sub(aCuatro(antes.mul(batch.costPerUnit)))
+              .neg(),
+            reason: 'Venta de orden con vales por área',
+            reference: orderId,
+            orderItemId: renglon.orderItemId,
+            createdBy: staffId,
+          },
+        })
+        remaining = remaining.sub(used)
+      }
+      // D14: lo que los lotes no cubren sale sin lote y el insumo queda en negativo (la venta ya se cobró).
+      if (remaining.greaterThan(0)) {
+        await escribirFaltanteSinLote(tx, {
           venueId,
-          batchId: batch.id,
-          type: 'USAGE',
-          quantity: used.neg(),
+          rawMaterialId: target.inventoryId,
           unit: target.unit,
-          previousStock,
-          newStock: currentStock,
-          costImpact: used.mul(batch.costPerUnit).neg(),
+          costPerUnit: target.costPerUnit,
+          faltante: remaining,
+          previo: faltanteCosteado,
+          previousStock: currentStock,
+          type: 'USAGE',
           reason: 'Venta de orden con vales por área',
           reference: orderId,
+          orderItemId: renglon.orderItemId,
           createdBy: staffId,
-        },
-      })
-      remaining = remaining.sub(used)
-    }
-    // D14: lo que los lotes no cubren sale sin lote y el insumo queda en negativo (la venta ya se cobró).
-    if (remaining.greaterThan(0)) {
-      await escribirFaltanteSinLote(tx, {
-        venueId,
-        rawMaterialId: target.inventoryId,
-        unit: target.unit,
-        costPerUnit: target.costPerUnit,
-        faltante: remaining,
-        previousStock: currentStock,
-        type: 'USAGE',
-        reason: 'Venta de orden con vales por área',
-        reference: orderId,
-        createdBy: staffId,
-      })
-      currentStock = currentStock.sub(remaining)
+        })
+        currentStock = currentStock.sub(remaining)
+        faltanteCosteado = faltanteCosteado.add(remaining)
+      }
     }
     await tx.rawMaterial.update({
       where: { id: target.inventoryId },

@@ -32,6 +32,7 @@ import { applyCustomerReturnPosting, createCustomerReturnPostingInTx, NO_REPONER
 import { restockItem } from '@/services/dashboard/inventoryRestock.service'
 import { anotarRegresoEnTx } from '@/services/inventory/reponerLoQueFalta'
 import { reverseSalePosting } from '@/services/inventory/reverseSalePosting.service'
+import { adjustStock as ajustarInsumoPorLaApi } from '@/controllers/dashboard/inventory/rawMaterial.controller'
 
 jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: () => null } }))
 jest.setTimeout(60000)
@@ -175,7 +176,12 @@ describe('costo de lo que regresa al almacén por un reembolso (hz:fadcb147:D30)
   async function regresaPlatillo(
     orderId: string,
     porciones: number,
-    { clave = '', anotado = true, renglones }: { clave?: string; anotado?: boolean; renglones?: Record<string, number> } = {},
+    {
+      clave = '',
+      anotado = true,
+      renglones,
+      producto = platilloId,
+    }: { clave?: string; anotado?: boolean; renglones?: Record<string, number>; producto?: string } = {},
   ) {
     const r = await reembolso(orderId)
     if (anotado) {
@@ -187,7 +193,7 @@ describe('costo de lo que regresa al almacén por un reembolso (hz:fadcb147:D30)
           orderId,
           refundPaymentId: r.id,
           motivo: 'Devolución: regresa al inventario',
-          reponer: porRenglon.map(([c, cantidad]) => ({ orderItemId: renglonDe(orderId, c), productId: platilloId, cantidad })),
+          reponer: porRenglon.map(([c, cantidad]) => ({ orderItemId: renglonDe(orderId, c), productId: producto, cantidad })),
           noReponer: [],
         }),
       )
@@ -195,11 +201,25 @@ describe('costo de lo que regresa al almacén por un reembolso (hz:fadcb147:D30)
       if (regreso.postingId) await applyCustomerReturnPosting(regreso.postingId)
       // Como `restockOrderItems`: un `restockItem` por renglón, con su renglón (hz:fadcb147:D33).
       for (const [c, cantidad] of porRenglon)
-        await restockItem({ venueId, productId: platilloId, quantity: cantidad, refundPaymentId: r.id, orderItemId: renglonDe(orderId, c) })
+        await restockItem({ venueId, productId: producto, quantity: cantidad, refundPaymentId: r.id, orderItemId: renglonDe(orderId, c) })
       return r.id
     }
-    await restockItem({ venueId, productId: platilloId, quantity: porciones, refundPaymentId: r.id })
+    await restockItem({ venueId, productId: producto, quantity: porciones, refundPaymentId: r.id })
     return r.id
+  }
+
+  /** Lo que regresó de un insumo por un reembolso: cantidad, lo acreditado (sus movimientos) y lo que valen sus lotes. */
+  async function loQueRegreso(insumo: string, refundId: string) {
+    const regresos = await prisma.rawMaterialMovement.findMany({
+      where: { rawMaterialId: insumo, type: 'ADJUSTMENT', reference: refundId },
+      include: { batch: true },
+      take: 20,
+    })
+    return {
+      cantidad: regresos.reduce((t, m) => t.add(m.quantity), N(0)),
+      acreditado: regresos.reduce((t, m) => t.add(m.costImpact ?? 0), N(0)),
+      enLotes: regresos.reduce((t, m) => t.add(m.batch!.initialQuantity.mul(m.batch!.costPerUnit)), N(0)),
+    }
   }
 
   /** Un vale por área cobrado en la caja de Avoqado (tiene orden y se reembolsa ahí), con su renglón. */
@@ -230,6 +250,19 @@ describe('costo de lo que regresa al almacén por un reembolso (hz:fadcb147:D30)
         unitPrice: N(120),
         taxAmount: N(0),
         total: N(240),
+      },
+    })
+    // El renglón de la orden que cobró ese vale (como al cobrarlo en la caja): su `areaTicketLineId` lleva a sus reservas (D37).
+    await prisma.orderItem.create({
+      data: {
+        id: renglonDe(orderId),
+        orderId,
+        productId: piezaId,
+        quantity: 2,
+        unitPrice: N(120),
+        taxAmount: N(0),
+        total: N(240),
+        areaTicketLineId: renglon.id,
       },
     })
     return { vale, renglon }
@@ -704,16 +737,14 @@ describe('costo de lo que regresa al almacén por un reembolso (hz:fadcb147:D30)
     expect((await costo()) - base).toBe(0)
   })
 
-  it('🔴 D33 · la receta que cambió repone 1 kg aunque salieron 250 g: el lote vale lo que se acreditó ($12.50), no 1 kg a $50', async () => {
+  it('🔴 D33 · la receta que cambió repone 1 kg aunque salieron 250 g: lo que regresa vale lo que se acreditó ($12.50), no 1 kg a $50', async () => {
     const orderId = await vendido({ insumoKg: 0.25 })
     const refundId = await regresaPlatillo(orderId, 1)
-    const regreso = await prisma.rawMaterialMovement.findFirstOrThrow({
-      where: { rawMaterialId, type: 'ADJUSTMENT', reference: refundId },
-      include: { batch: true },
-    })
-    expect(regreso.quantity.toString()).toBe('1')
-    expect(regreso.costImpact?.toString()).toBe('12.5')
-    expect(regreso.batch?.costPerUnit.toString()).toBe('12.5')
+    // D37: los 250 g que salieron regresan a su costo ($50/kg) y los 750 g que no salieron, sin costo (un lote por costo).
+    const { cantidad, acreditado, enLotes } = await loQueRegreso(rawMaterialId, refundId)
+    expect(cantidad.toString()).toBe('1')
+    expect(acreditado.toString()).toBe('12.5')
+    expect(enLotes.toString()).toBe('12.5')
   })
 
   it('🔴 D33 · un regreso de antes (sin costo guardado) se sigue leyendo como D30, y uno nuevo de la misma venta no resta de más', async () => {
@@ -1011,5 +1042,482 @@ describe('costo de lo que regresa al almacén por un reembolso (hz:fadcb147:D30)
     })
     expect(regreso.postingLineId).toBeNull()
     expect(regreso.batch?.costPerUnit.toString()).toBe('55')
+  })
+
+  // ─── D37: cada regreso apunta a la salida exacta que deshace (los cuatro casos que D33 dejó abiertos) ───
+
+  // Codex D33 código r2 #3: receta y extra del mismo insumo en un renglón salen en transacciones separadas; la reversa empieza entre
+  // las dos y D3 sigue contando el extra. D33 descartaba el regreso entero porque el renglón tenía una salida cancelada.
+  it('🔴 D37 · #3: receta y extra del mismo insumo, con la cancelación entre las dos salidas: el regreso resta el extra ($0, no $50)', async () => {
+    const base = await costo()
+    const { orderId, lineas } = await venta({ insumoKg: 1, costoKg: 50, cuando: new Date(Date.now() - 3 * 60_000) })
+    expect((await reverseSalePosting({ venueId, orderId, reason: 'el repartidor canceló' })).outcome).toBe('REVERSED')
+    await prisma.inventoryPosting.updateMany({
+      where: { venueId, sourceKind: 'ORDER', sourceId: orderId, effectKind: 'CANCELLATION' },
+      data: { createdAt: new Date(Date.now() - 2 * 60_000) },
+    })
+    // El extra salió en otra transacción, cuando la reversa ya había empezado: D3 lo sigue contando.
+    await salida(orderId, lineas[0], { insumoKg: 1, costoKg: 50 }, new Date(Date.now() - 60_000))
+    expect((await costo()) - base).toBe(5000)
+    await regresaPlatillo(orderId, 1)
+    expect((await costo()) - base).toBe(0)
+  })
+
+  // Codex D33 código r2 #4: un vale por área saca 1 pieza a $10.00 y 99 a $10.01; regresan por separado.
+  it('🔴 D37 · #4: 1 pieza a $10.00 y 99 a $10.01 que regresan por separado dejan la venta en $0.00, no en $0.98', async () => {
+    const base = await costo()
+    const orderId = await pedido()
+    const { vale, renglon } = await valeDe(orderId)
+    const reserva = await prisma.areaTicketInventoryReservation.create({
+      data: {
+        venueId,
+        areaTicketId: vale.id,
+        areaTicketLineId: renglon.id,
+        inventoryKind: AreaTicketInventoryTarget.QUANTITY_INVENTORY,
+        inventoryId,
+        quantityBaseUnits: N(100),
+        status: 'CONSUMED',
+      },
+    })
+    for (const [cantidad, costoUnitario, hace] of [
+      [1, 10, 2000],
+      [99, 10.01, 1000],
+    ])
+      await prisma.inventoryMovement.create({
+        data: {
+          inventoryId,
+          type: MovementType.SALE,
+          quantity: N(-cantidad),
+          unitCost: N(costoUnitario),
+          previousStock: N(100),
+          newStock: N(100 - cantidad),
+          reference: reserva.id,
+          createdAt: new Date(Date.now() - hace),
+        },
+      })
+    expect((await costo()) - base).toBe(100099)
+    await regresanPiezas(orderId, 1)
+    await regresanPiezas(orderId, 99)
+    expect((await costo()) - base).toBe(0)
+  })
+
+  // Codex D33 código r2 #5: un insumo en gramos sale 10,000 g a $0.0200 y 10,000 g a $0.0201. D33 lo regresaba en UN lote a
+  // $0.0201 (el promedio a 4 decimales): $402 en el lote contra $401 acreditados; la siguiente venta cargaba $1 de más.
+  it('🔴 D37 · #5: 20 kg en gramos de dos costos regresan en lotes que valen lo acreditado ($401, no $402)', async () => {
+    const cat = await prisma.menuCategory.findFirstOrThrow({ where: { venueId } })
+    const harina = await prisma.rawMaterial.create({
+      data: {
+        venueId,
+        name: 'Harina',
+        sku: `MP-D37-${Date.now()}`,
+        currentStock: N(0),
+        unit: Unit.GRAM,
+        unitType: UnitType.WEIGHT,
+        minimumStock: N(0),
+        reorderPoint: N(0),
+        costPerUnit: N(0.03),
+        avgCostPerUnit: N(0.03),
+      },
+    })
+    const pan = await prisma.product.create({
+      data: {
+        venueId,
+        categoryId: cat.id,
+        name: 'Charola de pan',
+        sku: `SKU-D37-${Date.now()}`,
+        price: '900.00',
+        trackInventory: true,
+        inventoryMethod: 'RECIPE',
+        recipe: {
+          create: {
+            portionYield: 1,
+            totalCost: N(600),
+            lines: { create: [{ rawMaterialId: harina.id, quantity: N(20000), unit: Unit.GRAM }] },
+          },
+        },
+      },
+    })
+    const base = await costo()
+    const { orderId, lineas } = await venta({ sinSalida: true })
+    for (const [gramos, importe, hace] of [
+      [10000, 200, 2000],
+      [10000, 201, 1000],
+    ])
+      await prisma.rawMaterialMovement.create({
+        data: {
+          rawMaterialId: harina.id,
+          venueId,
+          type: RawMaterialMovementType.USAGE,
+          quantity: N(-gramos),
+          unit: Unit.GRAM,
+          previousStock: N(0),
+          newStock: N(0),
+          costImpact: N(-importe),
+          postingLineId: lineas[0],
+          reference: orderId,
+          createdAt: new Date(Date.now() - hace),
+        },
+      })
+    expect((await costo()) - base).toBe(40100)
+    const refundId = await regresaPlatillo(orderId, 1, { producto: pan.id })
+    const { cantidad, acreditado, enLotes } = await loQueRegreso(harina.id, refundId)
+    expect(cantidad.toString()).toBe('20000')
+    expect(acreditado.toString()).toBe('401')
+    expect(enLotes.toString()).toBe('401')
+    expect((await costo()) - base).toBe(0)
+  })
+
+  // Codex D37 plan r1 #4: con un fondo de toda la orden, el regreso del renglón B se ligaba a la salida más antigua (la del A, $80).
+  // El renglón de la venta lleva a SU reserva del vale y a su salida.
+  it('🔴 D37 · plan r1 #4: vale por área con dos renglones de la misma pieza ($80 y $20): devolver sólo el segundo resta $20, no $80', async () => {
+    const base = await costo()
+    const orderId = await pedido()
+    const { vale, renglon } = await valeDe(orderId)
+    const renglon2 = await prisma.areaTicketLine.create({
+      data: {
+        areaTicketId: vale.id,
+        clientLineId: 'r2',
+        productNameSnapshot: 'Producto',
+        quantity: N(1),
+        unitPrice: N(120),
+        taxAmount: N(0),
+        total: N(120),
+      },
+    })
+    const segundo = await prisma.orderItem.create({
+      data: { orderId, productId: piezaId, quantity: 1, unitPrice: N(120), taxAmount: N(0), total: N(120), areaTicketLineId: renglon2.id },
+    })
+    const renglones = [renglonDe(orderId), segundo.id]
+    for (const [linea, costoUnitario, hace] of [
+      [renglon, 80, 2000],
+      [renglon2, 20, 1000],
+    ] as const) {
+      const reserva = await prisma.areaTicketInventoryReservation.create({
+        data: {
+          venueId,
+          areaTicketId: vale.id,
+          areaTicketLineId: linea.id,
+          inventoryKind: AreaTicketInventoryTarget.QUANTITY_INVENTORY,
+          inventoryId,
+          quantityBaseUnits: N(1),
+          status: 'CONSUMED',
+        },
+      })
+      await prisma.inventoryMovement.create({
+        data: {
+          inventoryId,
+          type: MovementType.SALE,
+          quantity: N(-1),
+          unitCost: N(costoUnitario),
+          previousStock: N(100),
+          newStock: N(99),
+          reference: reserva.id,
+          createdAt: new Date(Date.now() - hace),
+        },
+      })
+    }
+    expect((await costo()) - base).toBe(10000)
+    const r = await reembolso(orderId)
+    const posting = await prisma.$transaction(tx =>
+      createCustomerReturnPostingInTx(tx, {
+        venueId,
+        refundPaymentId: r.id,
+        orderId,
+        lines: [{ orderItemId: renglones[1], productId: piezaId, quantity: 1 }],
+      }),
+    )
+    await applyCustomerReturnPosting(posting!.id)
+    expect((await costo()) - base).toBe(8000)
+    const [liga] = await prisma.inventoryReturnLink.findMany({ where: { returnMovement: { reference: r.id } }, take: 5 })
+    expect(liga.amount.toString()).toBe('20')
+  })
+
+  /**
+   * Una salida de un vale por área: con la reserva de su renglón, o sin reserva (referencia = la orden, como un complemento). Sin
+   * reserva, desde D37 guarda también el renglón de la venta que la pidió (`orderItemId`); sin él, es de antes de D37.
+   */
+  async function salidaDelVale(
+    orderId: string,
+    vale: { id: string },
+    renglon: { id: string } | null,
+    costoUnitario: number,
+    hace: number,
+    orderItemId?: string,
+  ) {
+    const reference = renglon
+      ? (
+          await prisma.areaTicketInventoryReservation.create({
+            data: {
+              venueId,
+              areaTicketId: vale.id,
+              areaTicketLineId: renglon.id,
+              inventoryKind: AreaTicketInventoryTarget.QUANTITY_INVENTORY,
+              inventoryId,
+              quantityBaseUnits: N(1),
+              status: 'CONSUMED',
+            },
+          })
+        ).id
+      : orderId
+    await prisma.inventoryMovement.create({
+      data: {
+        inventoryId,
+        type: MovementType.SALE,
+        quantity: N(-1),
+        unitCost: N(costoUnitario),
+        previousStock: N(100),
+        newStock: N(99),
+        reference,
+        orderItemId,
+        createdAt: new Date(Date.now() - hace),
+      },
+    })
+  }
+
+  // Codex D37 código r1 #1: el vale apartó 1 pieza y al cobrar salió otra sin reserva (la receta o el renglón cambió): la segunda
+  // guarda la orden, no la reserva. Devolver las dos regresa las dos salidas.
+  it('🔴 D37 · código r1 #1: vale por área con una salida de su reserva y otra sin reserva: devolver las dos deja $0, no $50', async () => {
+    const base = await costo()
+    const orderId = await pedido()
+    const { vale, renglon } = await valeDe(orderId)
+    await salidaDelVale(orderId, vale, renglon, 50, 2000)
+    await salidaDelVale(orderId, vale, null, 50, 1000)
+    expect((await costo()) - base).toBe(10000)
+    await regresanPiezas(orderId, 2)
+    expect((await costo()) - base).toBe(0)
+  })
+
+  // Codex D37 código r1 #2 y r2 #2: un regreso de antes (D30) del renglón de $20 se valuó al promedio de la orden ($50). B′ (founder,
+  // 5-dic): esa venta sigue con la regla de D33, sin liga; nunca resta de más y deja $30 (el límite que D33 ya tenía).
+  it('🔴 D37 · B′: vale por área $80 y $20, el de $20 regresó antes al promedio: el nuevo sigue la regla de D33 y la venta queda en $30, nunca en −$30', async () => {
+    const base = await costo()
+    const orderId = await pedido()
+    const { vale, renglon } = await valeDe(orderId)
+    const renglon2 = await prisma.areaTicketLine.create({
+      data: {
+        areaTicketId: vale.id,
+        clientLineId: 'r2',
+        productNameSnapshot: 'Producto',
+        quantity: N(1),
+        unitPrice: N(120),
+        taxAmount: N(0),
+        total: N(120),
+      },
+    })
+    const segundo = await prisma.orderItem.create({
+      data: { orderId, productId: piezaId, quantity: 1, unitPrice: N(120), taxAmount: N(0), total: N(120), areaTicketLineId: renglon2.id },
+    })
+    await salidaDelVale(orderId, vale, renglon, 80, 2000)
+    await salidaDelVale(orderId, vale, renglon2, 20, 1000)
+    expect((await costo()) - base).toBe(10000)
+    // El viejo, como antes de D33: el vale CUSTOMER_RETURN del segundo renglón y su movimiento sin `unitCost`.
+    const viejo = await reembolso(orderId)
+    const devolucion = await prisma.inventoryPosting.create({
+      data: {
+        venueId,
+        sourceKind: 'REFUND_PAYMENT',
+        sourceId: viejo.id,
+        effectKind: 'CUSTOMER_RETURN',
+        orderId,
+        status: 'APPLIED',
+        lines: {
+          create: { effectKey: segundo.id, orderItemId: segundo.id, productId: piezaId, expectedQuantityBase: N(1), status: 'APPLIED' },
+        },
+      },
+      include: { lines: true },
+    })
+    await prisma.inventoryMovement.create({
+      data: {
+        inventoryId,
+        type: MovementType.ADJUSTMENT,
+        quantity: N(1),
+        previousStock: N(98),
+        newStock: N(99),
+        reference: viejo.id,
+        postingLineId: devolucion.lines[0].id,
+      },
+    })
+    expect((await costo()) - base).toBe(5000)
+    const nuevo = await regresanPiezas(orderId, 1)
+    expect((await costo()) - base).toBe(3000)
+    // Sin liga: el costo de ventas lo lee como D33 (su costo guardado).
+    const regreso = await prisma.inventoryMovement.findFirstOrThrow({ where: { inventoryId, reference: nuevo } })
+    expect(regreso.unitCost?.toString()).toBe('20')
+    expect(await prisma.inventoryReturnLink.count({ where: { returnMovementId: regreso.id } })).toBe(0)
+  })
+
+  // WARN 2 del full testing de D33: un regreso de antes (D30, sin liga) y uno nuevo del mismo renglón, con salidas a $50 y $80.
+  // D33 valúa el viejo a su costo más alto ($80) y el nuevo queda en $50: sobran $15. B′ (founder, 5-dic): una venta con un regreso de
+  // antes de D37 sigue así (límite aceptado: nunca resta de más).
+  it('🔴 D37 · B′ · WARN 2: insumo con un regreso viejo y uno nuevo del mismo renglón (salidas a $50 y $80): sigue con D33 ($15)', async () => {
+    const base = await costo()
+    const { orderId, lineas } = await venta({ insumoKg: 1, costoKg: 50, cuando: new Date(Date.now() - 2000) })
+    await salida(orderId, lineas[0], { insumoKg: 1, costoKg: 80 }, new Date(Date.now() - 1000))
+    expect((await costo()) - base).toBe(13000)
+    // El viejo, como antes de D33: anotó su renglón pero repuso sin liga (lo lee D30, al promedio: $65).
+    const viejo = await reembolso(orderId)
+    const anotado = await prisma.$transaction(tx =>
+      anotarRegresoEnTx(tx, {
+        venueId,
+        orderId,
+        refundPaymentId: viejo.id,
+        motivo: 'Devolución: regresa al inventario',
+        reponer: [{ orderItemId: renglonDe(orderId), productId: platilloId, cantidad: 1 }],
+        noReponer: [],
+      }),
+    )
+    if (anotado.postingId) await applyCustomerReturnPosting(anotado.postingId)
+    await restockItem({ venueId, productId: platilloId, quantity: 1, refundPaymentId: viejo.id })
+    expect((await costo()) - base).toBe(6500)
+    const nuevo = await regresaPlatillo(orderId, 1)
+    expect((await costo()) - base).toBe(1500)
+    const regresos = await prisma.rawMaterialMovement.findMany({ where: { rawMaterialId, type: 'ADJUSTMENT', reference: nuevo }, take: 5 })
+    expect(regresos).toHaveLength(1)
+    expect(await prisma.rawMaterialReturnLink.count({ where: { returnMovementId: regresos[0].id } })).toBe(0)
+  })
+
+  it('🔴 D37 · B′ · WARN 2 en piezas: un regreso viejo y uno nuevo del mismo renglón (salidas a $40 y $10): sigue con D33 ($15)', async () => {
+    const base = await costo()
+    const { orderId, lineas } = await venta({ piezas: { cantidad: 1, costoUnitario: 40 }, cuando: new Date(Date.now() - 2000) })
+    await salida(orderId, lineas[0], { piezas: { cantidad: 1, costoUnitario: 10 } }, new Date(Date.now() - 1000))
+    expect((await costo()) - base).toBe(5000)
+    // El viejo, como antes de D33: el vale CUSTOMER_RETURN y su movimiento, sin `unitCost` (D30 lo valúa al promedio: $25).
+    const viejo = await reembolso(orderId)
+    const vale = await prisma.inventoryPosting.create({
+      data: {
+        venueId,
+        sourceKind: 'REFUND_PAYMENT',
+        sourceId: viejo.id,
+        effectKind: 'CUSTOMER_RETURN',
+        orderId,
+        status: 'APPLIED',
+        lines: {
+          create: {
+            effectKey: renglonDe(orderId),
+            orderItemId: renglonDe(orderId),
+            productId: piezaId,
+            expectedQuantityBase: N(1),
+            status: 'APPLIED',
+          },
+        },
+      },
+      include: { lines: true },
+    })
+    await prisma.inventoryMovement.create({
+      data: {
+        inventoryId,
+        type: MovementType.ADJUSTMENT,
+        quantity: N(1),
+        previousStock: N(98),
+        newStock: N(99),
+        reference: viejo.id,
+        postingLineId: vale.lines[0].id,
+      },
+    })
+    expect((await costo()) - base).toBe(2500)
+    await regresanPiezas(orderId, 1)
+    expect((await costo()) - base).toBe(1500)
+  })
+
+  // Codex D37 código r2 #1 (A′): el vale salió con su reserva a $20 y otro renglón cobrado en la caja sacó, sin reserva, una pieza a $80.
+  // Devolver el renglón del vale (con una pieza de más: la receta o la cantidad cambió) acredita sus $20; los $80 del otro renglón,
+  // que sigue vendido, no se tocan aunque esa salida guarde la orden como referencia.
+  it('🔴 D37 · A′: lo que otro renglón sacó sin reserva no se acredita al devolver el renglón del vale ($80, no $0)', async () => {
+    const base = await costo()
+    const orderId = await pedido()
+    const { vale, renglon } = await valeDe(orderId)
+    const deCaja = await prisma.orderItem.create({
+      data: { orderId, productId: piezaId, quantity: 1, unitPrice: N(120), taxAmount: N(0), total: N(120) },
+    })
+    await salidaDelVale(orderId, vale, renglon, 20, 2000)
+    await salidaDelVale(orderId, vale, null, 80, 1000, deCaja.id)
+    expect((await costo()) - base).toBe(10000)
+    const refundId = await regresanPiezas(orderId, 2)
+    expect((await costo()) - base).toBe(8000)
+    // La pieza de más regresa sin costo, en una liga sin salida (así se sabe que es un regreso de D37).
+    const regreso = await prisma.inventoryMovement.findFirstOrThrow({ where: { inventoryId, reference: refundId } })
+    const ligas = await prisma.inventoryReturnLink.findMany({ where: { returnMovementId: regreso.id }, orderBy: { amount: 'desc' } })
+    expect(ligas.map(l => [l.sourceMovementId != null, l.quantity.toString(), l.amount.toString()])).toEqual([
+      [true, '1', '20'],
+      [false, '1', '0'],
+    ])
+  })
+
+  // Codex D37 código r3 #1: un vale por área descontó sin reserva dos porciones de 0.5 kg a $2.01, una por renglón (D37). D33 guardaba
+  // UNA salida de 1 kg ($2.01); redondeadas por separado eran $1.01 + $1.01 = $2.02. Cada una cuenta lo que le toca del redondeo de lo
+  // acumulado ($1.01 y $1.00): la venta cuesta $2.01, como con D33, y devolver las dos deja $0.
+  it('🔴 D37 · r3 #1: dos salidas de 0.5 kg a $2.01 por renglón cuestan $2.01 (no $2.02) y devolverlas deja $0', async () => {
+    const base = await costo()
+    const orderId = await pedido()
+    await valeDe(orderId)
+    const segundo = await prisma.orderItem.create({
+      data: { id: renglonDe(orderId, '-b'), orderId, productId: piezaId, quantity: 1, unitPrice: N(120), taxAmount: N(0), total: N(120) },
+    })
+    for (const [orderItemId, hace] of [
+      [renglonDe(orderId), 2000],
+      [segundo.id, 1000],
+    ] as const) {
+      await prisma.inventoryMovement.create({
+        data: {
+          inventoryId,
+          type: MovementType.SALE,
+          quantity: N(-0.5),
+          unitCost: N(2.01),
+          previousStock: N(100),
+          newStock: N(99.5),
+          reference: orderId,
+          orderItemId,
+          createdAt: new Date(Date.now() - hace),
+        },
+      })
+    }
+    expect((await costo()) - base).toBe(201)
+    await regresanPiezas(orderId, 0.5)
+    expect((await costo()) - base).toBe(100)
+    await regresanPiezas(orderId, 0.5, true, '-b')
+    expect((await costo()) - base).toBe(0)
+  })
+
+  // Codex D37 código r3 #2: tres porciones salieron a $20, $80 y $80. La primera regresa con «Reabastecer» (D37 la liga: $20). La
+  // segunda se reembolsa sólo por importe y el GERENTE registra su entrada por la API de inventario con el folio de ESE reembolso: la
+  // lectura de D30 la tomaba como regreso ($60) y la tercera, al ver un regreso sin liga, seguía la regla de D33 ($60): $40 de costo
+  // contra los $20 de D33. Un ajuste a mano ya no puede llevar el folio de un reembolso; con otra referencia entra como siempre y no
+  // cuenta como regreso.
+  it('🔴 D37 · r3 #2: un ajuste a mano por la API con el folio de un reembolso se rechaza y no pasa como regreso', async () => {
+    const base = await costo()
+    const orderId = await vendido({
+      renglones: [
+        { clave: '-a', insumoKg: 1, costoKg: 20 },
+        { clave: '-b', insumoKg: 1, costoKg: 80 },
+        { clave: '-c', insumoKg: 1, costoKg: 80 },
+      ],
+    })
+    expect((await costo()) - base).toBe(18000)
+    await regresaPlatillo(orderId, 1, { clave: '-a' })
+    expect((await costo()) - base).toBe(16000)
+
+    const porImporte = await reembolso(orderId)
+    const porLaApi = async (reference: string) => {
+      const req = { params: { venueId, rawMaterialId }, body: { quantity: 1, type: RawMaterialMovementType.ADJUSTMENT, reference } }
+      const res = { json: jest.fn() }
+      const next = jest.fn()
+      await ajustarInsumoPorLaApi(req as any, res as any, next)
+      return { error: next.mock.calls[0]?.[0], respondio: res.json.mock.calls.length > 0 }
+    }
+    const conFolio = await porLaApi(porImporte.id)
+    expect(conFolio.respondio).toBe(false)
+    expect(conFolio.error?.statusCode).toBe(400)
+    expect(conFolio.error?.message).toMatch(/folio de un reembolso/)
+    expect(await prisma.rawMaterialMovement.count({ where: { rawMaterialId, reference: porImporte.id } })).toBe(0)
+    expect((await costo()) - base).toBe(16000)
+
+    // La entrada física se registra con otra referencia: entra al inventario y no le baja el costo a la venta.
+    const sinFolio = await porLaApi('Entrada de lo devuelto')
+    expect(sinFolio).toEqual({ error: undefined, respondio: true })
+    expect((await costo()) - base).toBe(16000)
+
+    // La tercera regresa ligada a su salida ($80): queda el costo de la segunda, que se reembolsó sin regresar al inventario.
+    await regresaPlatillo(orderId, 1, { clave: '-c' })
+    expect((await costo()) - base).toBe(8000)
   })
 })

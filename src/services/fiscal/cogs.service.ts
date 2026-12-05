@@ -7,7 +7,7 @@
 // consumido a la cuenta de costo de ventas:  DEBE Costo de ventas (501.01) · HABER Inventario (115.01).
 // El costo sale de los movimientos de inventario que YA registran el costo real (FIFO):
 //   · Recetas       → `RawMaterialMovement type=USAGE`  (costImpact NEGATIVO al deducir → se niega).
-//   · Productos QTY → `InventoryMovement  type=SALE`     (|quantity| × unitCost).
+//   · Productos QTY → `InventoryMovement  type=SALE`     (|quantity| × unitCost; `costoDeSalidaDePieza`).
 // Se excluyen SPOILAGE / ADJUSTMENT / mermas (no son costo de VENTA).
 // Un pedido que se CANCELA (`reverseSalePosting` devolvió su stock) no cuenta en el costo (estado de resultados, ISR y póliza),
 // igual que no cuenta como ingreso. Lo que REGRESA al almacén por un reembolso con «Reabastecer» se resta en el periodo en que
@@ -25,7 +25,14 @@ import { getMappings } from './accountMapping.service'
 import { resolveScopeOrNull } from './chartOfAccounts.service'
 import { parseDbDateRange } from '../../utils/datetime'
 import { utcTs } from '../../utils/sqlDates'
-import { salidaCancelada } from '../inventory/costoDelRegreso'
+import {
+  costoDeSalidaDePieza,
+  regresosGuardadosDeInsumos,
+  regresosGuardadosDePiezas,
+  regresosViejosDeInsumos,
+  regresosViejosDePiezas,
+  salidaCancelada,
+} from '../inventory/costoDelRegreso'
 import logger from '../../config/logger'
 
 const DEFAULT_TZ = 'America/Mexico_City'
@@ -38,13 +45,14 @@ export interface CogsResult {
   reason?: string
 }
 
-type PiezaVendida = { quantity: Prisma.Decimal; unitCost: Prisma.Decimal | null }
+/** Lo que cuesta cada salida de pieza, ya en centavos (`costoDeSalidaDePieza`). */
+type PiezaVendida = { costo: Prisma.Decimal | null }
 
 type Suma = Array<{ total: Prisma.Decimal | null }>
 
 /**
  * La cuenta de siempre, para las dos lecturas: insumos (costImpact negativo → costo, redondeado una vez) + piezas (|qty| × costo,
- * redondeado por movimiento). En Decimal, a medio centavo hacia arriba: en Number, 0.5 × 2.01 × 100 = 100.4999… daba 100 (Codex D1 r1 #4).
+ * redondeado por movimiento: `costoDeSalidaDePieza`). En Decimal, a medio centavo hacia arriba: en Number, 0.5 × 2.01 × 100 = 100.4999… daba 100 (Codex D1 r1 #4).
  * Las salidas no bajan de 0 por sí solas (como siempre); lo que regresó por un reembolso se resta aparte, redondeado una vez por
  * tipo, y puede dejar el periodo en negativo: es inventario que volvió (hz:fadcb147:D30).
  */
@@ -57,7 +65,7 @@ function enCentavos(
   const centavos = (d: Prisma.Decimal) => d.mul(100).toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP).toNumber()
   // costImpact de USAGE es negativo (salida) → lo negamos para obtener el costo positivo.
   const recipeCents = centavos(new Prisma.Decimal(costImpact ?? 0).neg())
-  const quantityCents = piezas.reduce((s, m) => s + centavos(new Prisma.Decimal(m.quantity).abs().mul(m.unitCost ?? 0)), 0)
+  const quantityCents = piezas.reduce((s, m) => s + centavos(new Prisma.Decimal(m.costo ?? 0)), 0)
   const regresoCents = centavos(new Prisma.Decimal(regresoDeInsumos ?? 0)) + centavos(new Prisma.Decimal(regresoDePiezas ?? 0))
   return Math.max(0, recipeCents + quantityCents) - regresoCents
 }
@@ -92,11 +100,13 @@ function enCentavos(
  * lo que costó SALIR en esa venta, nunca el costo de hoy (lo que la comunidad de Odoo reporta como defecto): una venta devuelta
  * completa suma 0 entre los dos meses.
  *
- * 🔴 Desde hz:fadcb147:D33 ese costo lo GUARDA quien escribe el regreso (`valorDelRegreso`, `costoDelRegreso.ts`): la pieza en el
- * `unitCost` de su movimiento y el insumo en el `costImpact` de su movimiento ligado a la línea CUSTOMER_RETURN (y su lote entra a ese
- * costo). Aquí sólo se SUMA, sin la venta cancelada (sus salidas ya no cuentan, su regreso tampoco: deuda 3806, también si la
- * cancelación empezó antes del regreso, Codex D33 plan r1 #2). Lo que sigue es la lectura de D30, sólo para los regresos de
- * ANTES de D33 (sin costo guardado). Qué cuenta como regreso viejo:
+ * 🔴 Desde hz:fadcb147:D37 cada regreso apunta a las salidas EXACTAS que deshace (`asignarRegreso`, `costoDelRegreso.ts`), con
+ * cuánto y por cuánto: aquí se resta la suma de esas ligas, sólo de las salidas que cuentan (las que una cancelación devolvió no
+ * cuentan, ni su liga: deuda 3806, sin restar dos veces). Lo que sigue es para los regresos sin liga: los de ANTES de D37 y, en
+ * una venta donde ese artículo ya había regresado antes de D37, también los nuevos (siguen la regla de D33, B′):
+ *   · D33: el costo guardado en el regreso (la pieza en `unitCost`, el insumo en `costImpact` ligado a su línea CUSTOMER_RETURN),
+ *     sin los de un renglón con una salida cancelada (también si la cancelación empezó antes del regreso, Codex D33 plan r1 #2).
+ *   · D30 (sin costo guardado), con su lectura:
  *   · piezas: el movimiento que deja el vale CUSTOMER_RETURN; su línea es el renglón de la venta ⇒ se valúa con las salidas de ESE
  *     renglón en el vale SALE de la orden. Un ajuste a mano no tiene vale y no cuenta, aunque apunte a un reembolso.
  *   · insumos: el ADJUSTMENT de `restockItem` (referencia = el reembolso, sin renglón) ⇒ las salidas de ese insumo en los renglones
@@ -110,7 +120,7 @@ function enCentavos(
  * su regreso tampoco resta (no se resta dos veces; deuda 3806). Sin «Reabastecer» no hay regreso.
  * ponytail: un regreso viejo de insumo no tiene renglón y se valúa al promedio de ese insumo en los renglones devueltos; si un
  * reembolso anterior devolvió una parte de los mismos renglones, su regreso entero cuenta como «ya regresó» (puede restar de menos,
- * nunca de más). Los de D33 ya son exactos por renglón.
+ * nunca de más). Los de D37 ya son exactos por salida.
  * ponytail: un ajuste de insumo a mano que apunta a un reembolso cuenta como regreso, con el mismo tope; no si ese reembolso ya
  * regresó el insumo con costo guardado (Codex D33 plan r1 #1).
  * ponytail: una salida que llega DESPUÉS del primer regreso (vale de venta atrasado que aplica el barrido) cuenta entera, como antes
@@ -124,7 +134,8 @@ function enCentavos(
 export async function computePeriodCogsCents(venueId: string, from: Date, to: Date): Promise<number> {
   // Las consultas en UNA foto de la base (Codex código r1 #2 de hz:7dc9092c:D5): una cancelación o un regreso que se guarda
   // entre ellas ya no deja el costo de insumos de antes con las piezas de después.
-  const [rm, inv, rmDevuelto, invDevuelto, rmGuardado, invGuardado] = await prisma.$transaction(
+  const enElPeriodo = Prisma.sql`r."createdAt" >= ${utcTs(from)} AND r."createdAt" <= ${utcTs(to)}`
+  const [rm, inv, rmDevuelto, invDevuelto, rmGuardado, invGuardado, rmLigado, invLigado] = await prisma.$transaction(
     [
       prisma.$queryRaw<Suma>`
       SELECT SUM(rmm."costImpact") AS total
@@ -136,7 +147,7 @@ export async function computePeriodCogsCents(venueId: string, from: Date, to: Da
          AND NOT (rmm.quantity < 0 AND ${salidaCancelada('rmm')})
     `,
       prisma.$queryRaw<PiezaVendida[]>`
-      SELECT im.quantity, im."unitCost"
+      SELECT ${costoDeSalidaDePieza('im')} AS costo
         FROM "InventoryMovement" im
         JOIN "Inventory" i ON i.id = im."inventoryId"
        WHERE i."venueId" = ${venueId}
@@ -145,258 +156,38 @@ export async function computePeriodCogsCents(venueId: string, from: Date, to: Da
          AND im."createdAt" <= ${utcTs(to)}
          AND NOT (im.quantity < 0 AND ${salidaCancelada('im')})
     `,
-      // Insumos que regresaron por un reembolso, agrupados por reembolso e insumo, al costo promedio con que ese insumo salió en
-      // los renglones que devolvió ese reembolso (o en toda la orden; ver `liga`) y topados a lo que salió menos lo que ya regresó.
-      // Y en pesos: lo que ya regresó por reembolsos anteriores se descuenta del costo de estos renglones a su costo unitario MÁS
-      // ALTO. Dos reembolsos con renglones encimados (A, luego A+B) valúan con promedios distintos; sin este tope, el segundo podía
-      // restar más de lo que quedaba (Codex D30 r3: −$20 en una venta devuelta completa).
+      // Lo que regresó ANTES de D33 (sin costo guardado), con la lectura de D30 (`costoDelRegreso.ts`, la misma que usa el escritor
+      // para no acreditarlo dos veces).
+      prisma.$queryRaw<Suma>`SELECT SUM(credito) AS total FROM (${regresosViejosDeInsumos(venueId, enElPeriodo)}) q`,
+      prisma.$queryRaw<Suma>`SELECT SUM(credito) AS total FROM (${regresosViejosDePiezas(venueId, enElPeriodo)}) q`,
+      // D33: con su costo guardado y sin liga (también el excedente sin costo de D37), sin los de un renglón con una salida cancelada.
+      prisma.$queryRaw<Suma>`SELECT SUM(credito) AS total FROM (${regresosGuardadosDeInsumos(venueId, enElPeriodo)}) q`,
+      prisma.$queryRaw<Suma>`SELECT SUM(credito) AS total FROM (${regresosGuardadosDePiezas(venueId, enElPeriodo)}) q`,
+      // D37: cada regreso ligado a la salida exacta que deshace, sólo si esa salida cuenta (no la devolvió una cancelación).
       prisma.$queryRaw<Suma>`
-      SELECT SUM(LEAST(
-               LEAST(reg.cantidad, GREATEST(sal.cantidad - COALESCE(antes.cantidad, 0), 0)) * sal.costo / sal.cantidad,
-               GREATEST(sal.costo - COALESCE(antes.cantidad, 0) * sal."maxUnitario", 0))) AS total
-        FROM (
-          SELECT p.id AS "pagoId", p."orderId", r."rawMaterialId",
-                 SUM(r.quantity) AS cantidad, MIN(r."createdAt") AS desde, MAX(r."createdAt") AS hasta
-            FROM "RawMaterialMovement" r
-            JOIN "Payment" p ON p.id = r.reference AND p."venueId" = r."venueId" AND p.type = 'REFUND'
-           WHERE r."venueId" = ${venueId}
-             AND r.type = 'ADJUSTMENT'
-             AND r.quantity > 0
-             AND r."postingLineId" IS NULL
-             AND r."createdAt" >= ${utcTs(from)}
-             AND r."createdAt" <= ${utcTs(to)}
-             AND NOT EXISTS (
-                   SELECT 1 FROM "RawMaterialMovement" n
-                    WHERE n."venueId" = r."venueId" AND n."rawMaterialId" = r."rawMaterialId" AND n.reference = r.reference
-                      AND n.type = 'ADJUSTMENT' AND n."postingLineId" IS NOT NULL)
-           GROUP BY p.id, p."orderId", r."rawMaterialId"
-        ) reg
-        -- Cómo se liga el regreso con sus salidas. «porReferencia»: la orden tiene vales por área o es anterior a los vales de
-        -- inventario (sin vale de venta), y sus salidas guardan la orden o la reserva como referencia. «porRenglon»: el reembolso
-        -- anotó qué renglones devolvió (vale CUSTOMER_RETURN, también los de receta) ⇒ sólo las salidas de ESOS renglones.
-        CROSS JOIN LATERAL (
-          SELECT l."porReferencia", l.renglones, (NOT l."porReferencia" AND l.renglones IS NOT NULL) AS "porRenglon"
-            FROM (
-              SELECT EXISTS (SELECT 1 FROM "AreaTicket" t WHERE t."venueId" = ${venueId} AND t."orderId" = reg."orderId")
-                       OR NOT EXISTS (
-                         SELECT 1 FROM "InventoryPosting" v
-                          WHERE v."venueId" = ${venueId} AND v."sourceKind" = 'ORDER' AND v."sourceId" = reg."orderId" AND v."effectKind" = 'SALE')
-                       AS "porReferencia",
-                     (SELECT array_agg(cl."effectKey")
-                        FROM "InventoryPosting" cp
-                        JOIN "InventoryPostingLine" cl ON cl."postingId" = cp.id
-                       WHERE cp."venueId" = ${venueId} AND cp."sourceKind" = 'REFUND_PAYMENT' AND cp."sourceId" = reg."pagoId"
-                         AND cp."effectKind" = 'CUSTOMER_RETURN') AS renglones
-            ) l
-        ) liga
-        -- Lo que ya regresó de este insumo por reembolsos ANTERIORES de la misma venta (con renglones: sólo los que comparten un
-        -- renglón con éste, o los que no anotaron cuáles) y cuándo regresó lo primero.
-        CROSS JOIN LATERAL (
-          SELECT SUM(y.cantidad) AS cantidad, MIN(y.cuando) AS primero
-            FROM (
-          SELECT a.quantity AS cantidad, a."createdAt" AS cuando
-            FROM "RawMaterialMovement" a
-           WHERE EXISTS (
-                   SELECT 1 FROM "Payment" pa
-                    WHERE pa."venueId" = ${venueId} AND pa."orderId" = reg."orderId" AND pa.type = 'REFUND' AND pa.id <> reg."pagoId")
-             AND a."venueId" = ${venueId}
-             AND a."rawMaterialId" = reg."rawMaterialId"
-             AND a.type = 'ADJUSTMENT'
-             AND a.quantity > 0
-             AND a."postingLineId" IS NULL
-             AND a."createdAt" < reg.desde
-             AND a.reference IN (
-                   SELECT pa.id FROM "Payment" pa
-                    WHERE pa."venueId" = ${venueId} AND pa."orderId" = reg."orderId" AND pa.type = 'REFUND' AND pa.id <> reg."pagoId"
-                      AND (NOT liga."porRenglon"
-                           OR NOT EXISTS (
-                                SELECT 1 FROM "InventoryPosting" op
-                                 WHERE op."venueId" = ${venueId} AND op."sourceKind" = 'REFUND_PAYMENT' AND op."sourceId" = pa.id
-                                   AND op."effectKind" = 'CUSTOMER_RETURN')
-                           OR EXISTS (
-                                SELECT 1 FROM "InventoryPosting" op
-                                  JOIN "InventoryPostingLine" ol ON ol."postingId" = op.id
-                                 WHERE op."venueId" = ${venueId} AND op."sourceKind" = 'REFUND_PAYMENT' AND op."sourceId" = pa.id
-                                   AND op."effectKind" = 'CUSTOMER_RETURN' AND ol."effectKey" = ANY (liga.renglones))))
-          UNION ALL
-          -- D33: lo que ya regresó con su costo guardado, de CUALQUIER reembolso de la venta (Codex D33 código r1 #1).
-          SELECT a.quantity, a."createdAt"
-            FROM "InventoryPosting" ap
-            JOIN "InventoryPostingLine" al ON al."postingId" = ap.id
-            JOIN "RawMaterialMovement" a ON a."postingLineId" = al.id
-           WHERE ap."venueId" = ${venueId}
-             AND ap."orderId" = reg."orderId"
-             AND ap."effectKind" = 'CUSTOMER_RETURN'
-             AND (NOT liga."porRenglon" OR al."effectKey" = ANY (liga.renglones))
-             AND a."rawMaterialId" = reg."rawMaterialId"
-             AND a.type = 'ADJUSTMENT'
-             AND a.quantity > 0
-             AND a."createdAt" < reg.desde
-            ) y
-        ) antes
-        -- Lo que salió, con las salidas que ya existían al regresar lo PRIMERO: todos los regresos de la venta se valúan con la misma
-        -- foto, así que entre todos nunca suman más de lo que salió (Codex D30 r2 #1).
-        CROSS JOIN LATERAL (
-          SELECT SUM(x.cantidad) AS cantidad, SUM(x.costo) AS costo, MAX(x.costo / x.cantidad) AS "maxUnitario"
-            FROM (
-              SELECT -s.quantity AS cantidad, -COALESCE(s."costImpact", 0) AS costo
-                FROM "InventoryPosting" sp
-                JOIN "InventoryPostingLine" sl ON sl."postingId" = sp.id
-                JOIN "RawMaterialMovement" s ON s."postingLineId" = sl.id
-               WHERE sp."venueId" = ${venueId}
-                 AND sp."sourceKind" = 'ORDER'
-                 AND sp."sourceId" = reg."orderId"
-                 AND sp."effectKind" = 'SALE'
-                 AND (NOT liga."porRenglon" OR sl."effectKey" = ANY (liga.renglones))
-                 AND s."rawMaterialId" = reg."rawMaterialId"
-                 AND s.type = 'USAGE'
-                 AND s.quantity < 0
-                 AND s."createdAt" <= COALESCE(antes.primero, reg.hasta)
-                 AND NOT ${salidaCancelada('s')}
-              UNION ALL
-              SELECT -s.quantity, -COALESCE(s."costImpact", 0)
-                FROM "RawMaterialMovement" s
-               WHERE liga."porReferencia"
-                 AND s."venueId" = ${venueId}
-                 AND s."rawMaterialId" = reg."rawMaterialId"
-                 AND s.type = 'USAGE'
-                 AND s.quantity < 0
-                 AND s."postingLineId" IS NULL
-                 AND s."createdAt" <= COALESCE(antes.primero, reg.hasta)
-                 AND s.reference = ANY (ARRAY[reg."orderId"] || ARRAY(
-                       SELECT res.id
-                         FROM "AreaTicketInventoryReservation" res
-                         JOIN "AreaTicket" t ON t.id = res."areaTicketId"
-                        WHERE t."venueId" = ${venueId} AND t."orderId" = reg."orderId"))
-            ) x
-        ) sal
-       WHERE sal.cantidad > 0
-    `,
-      // Piezas que regresaron con el vale CUSTOMER_RETURN, por renglón, al costo congelado con que salió ESE renglón (o, si la orden
-      // tiene vales por área o es anterior a los vales de inventario, al promedio de esa pieza en la orden) y topadas a lo que salió
-      // menos lo que ya regresó. Cada renglón se redondea a centavos, como cada salida (Codex D30 r2 #5).
-      prisma.$queryRaw<Suma>`
-      SELECT SUM(ROUND(LEAST(reg.cantidad, GREATEST(sal.cantidad - COALESCE(antes.cantidad, 0), 0)) * sal.costo / sal.cantidad, 2)) AS total
-        FROM (
-          SELECT rl.id AS "lineaId", rl."effectKey", rp."orderId", r."inventoryId",
-                 SUM(r.quantity) AS cantidad, MIN(r."createdAt") AS desde, MAX(r."createdAt") AS hasta
-            FROM "InventoryMovement" r
-            JOIN "InventoryPostingLine" rl ON rl.id = r."postingLineId"
-            JOIN "InventoryPosting" rp ON rp.id = rl."postingId" AND rp."effectKind" = 'CUSTOMER_RETURN'
-           WHERE rp."venueId" = ${venueId}
-             AND r.type = 'ADJUSTMENT'
-             AND r.quantity > 0
-             AND r."unitCost" IS NULL
-             AND r."createdAt" >= ${utcTs(from)}
-             AND r."createdAt" <= ${utcTs(to)}
-           GROUP BY rl.id, rl."effectKey", rp."orderId", r."inventoryId"
-        ) reg
-        CROSS JOIN LATERAL (
-          SELECT EXISTS (SELECT 1 FROM "AreaTicket" t WHERE t."venueId" = ${venueId} AND t."orderId" = reg."orderId")
-                   OR NOT EXISTS (
-                     SELECT 1 FROM "InventoryPosting" v
-                      WHERE v."venueId" = ${venueId} AND v."sourceKind" = 'ORDER' AND v."sourceId" = reg."orderId" AND v."effectKind" = 'SALE')
-                   AS "porOrden"
-        ) liga
-        CROSS JOIN LATERAL (
-          SELECT SUM(a.quantity) AS cantidad, MIN(a."createdAt") AS primero
-            FROM "InventoryPosting" ap
-            JOIN "InventoryPostingLine" al ON al."postingId" = ap.id AND al.id <> reg."lineaId"
-             AND (al."effectKey" = reg."effectKey" OR liga."porOrden")
-            JOIN "InventoryMovement" a ON a."postingLineId" = al.id
-           WHERE ap."venueId" = ${venueId}
-             AND ap."orderId" = reg."orderId"
-             AND ap."effectKind" = 'CUSTOMER_RETURN'
-             AND a."inventoryId" = reg."inventoryId"
-             AND a.type = 'ADJUSTMENT'
-             AND a.quantity > 0
-             AND a."createdAt" < reg.desde
-        ) antes
-        CROSS JOIN LATERAL (
-          SELECT SUM(x.cantidad) AS cantidad, SUM(x.costo) AS costo
-            FROM (
-              SELECT -s.quantity AS cantidad, -s.quantity * COALESCE(s."unitCost", 0) AS costo
-                FROM "InventoryPosting" sp
-                JOIN "InventoryPostingLine" sl ON sl."postingId" = sp.id AND (sl."effectKey" = reg."effectKey" OR liga."porOrden")
-                JOIN "InventoryMovement" s ON s."postingLineId" = sl.id
-               WHERE sp."venueId" = ${venueId}
-                 AND sp."sourceKind" = 'ORDER'
-                 AND sp."sourceId" = reg."orderId"
-                 AND sp."effectKind" = 'SALE'
-                 AND s."inventoryId" = reg."inventoryId"
-                 AND s.type = 'SALE'
-                 AND s.quantity < 0
-                 AND s."createdAt" <= COALESCE(antes.primero, reg.hasta)
-                 AND NOT ${salidaCancelada('s')}
-              UNION ALL
-              -- Vales por área (con costo desde hz:7dc9092c:D20) y ventas anteriores a los vales de inventario: la salida guarda la
-              -- reserva del vale o la orden.
-              SELECT -s.quantity, -s.quantity * COALESCE(s."unitCost", 0)
-                FROM "InventoryMovement" s
-               WHERE liga."porOrden"
-                 AND s."inventoryId" = reg."inventoryId"
-                 AND s.type = 'SALE'
-                 AND s.quantity < 0
-                 AND s."postingLineId" IS NULL
-                 AND s."createdAt" <= COALESCE(antes.primero, reg.hasta)
-                 AND s.reference = ANY (ARRAY[reg."orderId"] || ARRAY(
-                       SELECT res.id
-                         FROM "AreaTicketInventoryReservation" res
-                         JOIN "AreaTicket" t ON t.id = res."areaTicketId"
-                        WHERE t."venueId" = ${venueId} AND t."orderId" = reg."orderId"))
-            ) x
-        ) sal
-       WHERE sal.cantidad > 0
-    `,
-      // D33: insumos que regresaron con su costo guardado (ligados a su línea CUSTOMER_RETURN), sin los de un renglón cuya salida ya
-      // no cuenta por cancelada: el mismo renglón y la misma regla que la salida (Codex D33 código r1 #3).
-      prisma.$queryRaw<Suma>`
-      SELECT SUM(r."costImpact") AS total
-        FROM "RawMaterialMovement" r
-        JOIN "InventoryPostingLine" rl ON rl.id = r."postingLineId"
-        JOIN "InventoryPosting" rp ON rp.id = rl."postingId" AND rp."effectKind" = 'CUSTOMER_RETURN'
+      SELECT SUM(l.amount) AS total
+        FROM "RawMaterialReturnLink" l
+        JOIN "RawMaterialMovement" r ON r.id = l."returnMovementId"
+        JOIN "RawMaterialMovement" s ON s.id = l."sourceMovementId"
        WHERE r."venueId" = ${venueId}
-         AND r.type = 'ADJUSTMENT'
-         AND r.quantity > 0
-         AND r."createdAt" >= ${utcTs(from)}
-         AND r."createdAt" <= ${utcTs(to)}
-         AND NOT EXISTS (
-               SELECT 1
-                 FROM "InventoryPosting" sp
-                 JOIN "InventoryPostingLine" sl ON sl."postingId" = sp.id
-                 JOIN "RawMaterialMovement" s ON s."postingLineId" = sl.id
-                WHERE sp."venueId" = ${venueId} AND sp."sourceKind" = 'ORDER' AND sp."sourceId" = rp."orderId" AND sp."effectKind" = 'SALE'
-                  AND sl."effectKey" = rl."effectKey"
-                  AND s."rawMaterialId" = r."rawMaterialId" AND s.type = 'USAGE' AND s.quantity < 0
-                  AND ${salidaCancelada('s')})
+         AND ${enElPeriodo}
+         AND NOT ${salidaCancelada('s')}
     `,
-      // D33: piezas que regresaron con su costo guardado, redondeadas por movimiento como cada salida.
       prisma.$queryRaw<Suma>`
-      SELECT SUM(ROUND(r.quantity * r."unitCost", 2)) AS total
-        FROM "InventoryMovement" r
-        JOIN "InventoryPostingLine" rl ON rl.id = r."postingLineId"
-        JOIN "InventoryPosting" rp ON rp.id = rl."postingId" AND rp."effectKind" = 'CUSTOMER_RETURN'
-       WHERE rp."venueId" = ${venueId}
-         AND r.type = 'ADJUSTMENT'
-         AND r.quantity > 0
-         AND r."unitCost" IS NOT NULL
-         AND r."createdAt" >= ${utcTs(from)}
-         AND r."createdAt" <= ${utcTs(to)}
-         AND NOT EXISTS (
-               SELECT 1
-                 FROM "InventoryPosting" sp
-                 JOIN "InventoryPostingLine" sl ON sl."postingId" = sp.id
-                 JOIN "InventoryMovement" s ON s."postingLineId" = sl.id
-                WHERE sp."venueId" = ${venueId} AND sp."sourceKind" = 'ORDER' AND sp."sourceId" = rp."orderId" AND sp."effectKind" = 'SALE'
-                  AND sl."effectKey" = rl."effectKey"
-                  AND s."inventoryId" = r."inventoryId" AND s.type = 'SALE' AND s.quantity < 0
-                  AND ${salidaCancelada('s')})
+      SELECT SUM(l.amount) AS total
+        FROM "InventoryReturnLink" l
+        JOIN "InventoryMovement" r ON r.id = l."returnMovementId"
+        JOIN "Inventory" i ON i.id = r."inventoryId"
+        JOIN "InventoryMovement" s ON s.id = l."sourceMovementId"
+       WHERE i."venueId" = ${venueId}
+         AND ${enElPeriodo}
+         AND NOT ${salidaCancelada('s')}
     `,
     ],
     { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
   )
-  const suma = (a: Suma, b: Suma) => new Prisma.Decimal(a[0]?.total ?? 0).add(b[0]?.total ?? 0)
-  return enCentavos(rm[0]?.total, inv, suma(rmDevuelto, rmGuardado), suma(invDevuelto, invGuardado))
+  const suma = (...partes: Suma[]) => partes.reduce((t, p) => t.add(p[0]?.total ?? 0), new Prisma.Decimal(0))
+  return enCentavos(rm[0]?.total, inv, suma(rmDevuelto, rmGuardado, rmLigado), suma(invDevuelto, invGuardado, invLigado))
 }
 
 /**

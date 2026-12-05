@@ -2287,13 +2287,19 @@ async function closeShiftUsingRequest(
       }
     >()
 
+    // Un vale por área descuenta por renglón (hz:fadcb147:D37): sus salidas del mismo lote (o faltante) en una venta cuentan como el
+    // único movimiento que eran antes (Codex D37 código r3 #1). La cantidad no cambia.
+    const contados = new Set<string>()
     inventoryMovements.forEach(movement => {
       const key = movement.rawMaterialId
       const quantity = Math.abs(Number(movement.quantity || 0))
+      const porRenglon = movement.orderItemId ? `${key}|${movement.reference}|${movement.batchId ?? ''}` : null
+      const cuenta = porRenglon && contados.has(porRenglon) ? 0 : 1
+      if (porRenglon) contados.add(porRenglon)
       const existing = inventoryConsumedMap.get(key)
       if (existing) {
         existing.quantityConsumed += quantity
-        existing.movementsCount += 1
+        existing.movementsCount += cuenta
       } else {
         inventoryConsumedMap.set(key, {
           rawMaterialId: movement.rawMaterialId,

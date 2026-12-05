@@ -717,15 +717,15 @@ model Venue {
   upsellAiRuns      UpsellAiRun[]
 
   // Promociones del POS (tier PRO, código PROMOTIONS)
-  promotions             Promotion[]
-  kioskCheckInChallenges KioskCheckInChallenge[]
-  kioskQrKeys            KioskQrKey[]
-  kioskCheckInOps        KioskCheckInOp[]
-  kioskCheckInCodes      KioskCheckInCode[]
+  promotions               Promotion[]
+  kioskCheckInChallenges   KioskCheckInChallenge[]
+  kioskQrKeys              KioskQrKey[]
+  kioskCheckInOps          KioskCheckInOp[]
+  kioskCheckInCodes        KioskCheckInCode[]
   kioskCheckInCodeAttempts KioskCheckInCodeAttempt[]
-  kioskCheckInAttempts   KioskCheckInAttempt[]
-  kioskCoachActions      KioskCoachAction[]
-  kioskOutreachOutbox    KioskOutreachOutbox[]
+  kioskCheckInAttempts     KioskCheckInAttempt[]
+  kioskCoachActions        KioskCoachAction[]
+  kioskOutreachOutbox      KioskOutreachOutbox[]
 
   // Fase 0 — versiones de aviso de privacidad
   privacyNoticeVersions PrivacyNoticeVersion[]
@@ -1720,10 +1720,10 @@ model StaffVenue {
   venue      Venue   @relation(fields: [venueId], references: [id], onDelete: Cascade)
 
   // ✅ PIN específico por venue
-  pin String? // 4-10 digits for TPV access per venue. Plain text on purpose (founder decision 2026-08-15).
+  pin        String? // 4-10 digits for TPV access per venue. Plain text on purpose (founder decision 2026-08-15).
   /// Bloqueo de pantalla del POS: sube en 1 cada vez que `pin` cambia de valor (también a null), en la MISMA escritura.
   /// La lleva un disparador de la base (migración …_bloqueo_de_pantalla), así que vale para todo escritor del PIN y nadie la escribe.
-  pinVersion Int @default(0)
+  pinVersion Int     @default(0)
 
   role        StaffRole
   permissions Json? // Custom permissions override
@@ -2730,11 +2730,19 @@ model InventoryMovement {
   // 20260921190050_inventory_waste_kardex_link — Prisma no lo expresa). Se verifica al COMMIT: así no
   // importa en qué orden disparen las cascadas artículo → folio y artículo → kardex, y aun
   // así un folio con movimientos vivos no se puede borrar.
+  /// En una venta con vales por área, el renglón de la venta por el que salió lo descontado SIN apartado (`reference` guarda la
+  /// orden). Lo lee el regreso de un reembolso para ligarse a SU salida (hz:fadcb147:D37). Null en lo demás y en lo de antes.
+  orderItemId String?
+
   wasteReportId String?
   wasteReport   InventoryWasteReport? @relation(fields: [wasteReportId], references: [id], onDelete: NoAction)
   // + índice PARCIAL "InventoryMovement_inventoryId_createdAt_waste_legacy_idx" ON (inventoryId, createdAt)
   //   WHERE type = 'LOSS' AND wasteReportId IS NULL — la rama «sin folio» de los lectores de merma
   //   (migración 20260921200100). Prisma no expresa índices parciales: vive sólo en la migración.
+
+  // D37 (hz:fadcb147:D37): un regreso por reembolso apunta a las salidas que deshace; una salida, a los regresos que la deshicieron.
+  ligasComoRegreso InventoryReturnLink[] @relation("ReturnLinkRegreso")
+  ligasComoSalida  InventoryReturnLink[] @relation("ReturnLinkSalida")
 
   @@index([inventoryId])
   @@index([type])
@@ -2742,6 +2750,41 @@ model InventoryMovement {
   @@index([purchaseOrderItemId])
   @@index([postingLineId])
   @@index([wasteReportId])
+}
+
+/// Un regreso al inventario por un reembolso con «Reabastecer» (pieza) ligado a la salida EXACTA de la venta que deshace: cuánto de
+/// esa salida y por cuánto (hz:fadcb147:D37, como `origin_returned_move_id` de Odoo). El costo de ventas resta `amount` sólo si la
+/// salida cuenta (no se canceló); la última liga de una salida se lleva exacto lo que le queda. Lo escribe sólo el regreso, en la
+/// misma transacción que su movimiento.
+model InventoryReturnLink {
+  id               String             @id @default(cuid())
+  returnMovementId String
+  returnMovement   InventoryMovement  @relation("ReturnLinkRegreso", fields: [returnMovementId], references: [id], onDelete: Cascade)
+  /// Sin salida: lo que regresó sin salida de la venta que deshacer (excedente), a $0. Así todo regreso de D37 tiene liga.
+  sourceMovementId String?
+  sourceMovement   InventoryMovement? @relation("ReturnLinkSalida", fields: [sourceMovementId], references: [id], onDelete: Cascade)
+  quantity         Decimal            @db.Decimal(12, 3)
+  amount           Decimal            @db.Decimal(14, 4)
+  createdAt        DateTime           @default(now())
+
+  @@unique([returnMovementId, sourceMovementId])
+  @@index([sourceMovementId])
+}
+
+/// Lo mismo para insumos: el movimiento (y su lote) de un regreso ligado a la salida USAGE que deshace (hz:fadcb147:D37).
+model RawMaterialReturnLink {
+  id               String               @id @default(cuid())
+  returnMovementId String
+  returnMovement   RawMaterialMovement  @relation("RawReturnLinkRegreso", fields: [returnMovementId], references: [id], onDelete: Cascade)
+  /// Sin salida: el excedente que regresó sin salida que deshacer, a $0 (ver `InventoryReturnLink`).
+  sourceMovementId String?
+  sourceMovement   RawMaterialMovement? @relation("RawReturnLinkSalida", fields: [sourceMovementId], references: [id], onDelete: Cascade)
+  quantity         Decimal              @db.Decimal(12, 3)
+  amount           Decimal              @db.Decimal(14, 4)
+  createdAt        DateTime             @default(now())
+
+  @@unique([returnMovementId, sourceMovementId])
+  @@index([sourceMovementId])
 }
 
 // ==========================================
@@ -3478,11 +3521,19 @@ model RawMaterialMovement {
   postingLine   InventoryPostingLine? @relation(fields: [postingLineId], references: [id], onDelete: SetNull)
 
   // Folio de merma que originó este movimiento (espejo de InventoryMovement: NoAction, diferido al COMMIT en la base).
+  /// En una venta con vales por área, el renglón de la venta por el que salió lo descontado SIN apartado (`reference` guarda la
+  /// orden). Lo lee el regreso de un reembolso para ligarse a SU salida (hz:fadcb147:D37). Null en lo demás y en lo de antes.
+  orderItemId String?
+
   wasteReportId String?
   wasteReport   InventoryWasteReport? @relation(fields: [wasteReportId], references: [id], onDelete: NoAction)
   // + índice PARCIAL "RawMaterialMovement_venueId_createdAt_waste_legacy_idx" ON (venueId, createdAt)
   //   WHERE type = 'SPOILAGE' AND wasteReportId IS NULL — la rama «sin folio» de los lectores de merma
   //   (migración 20260921200000). Prisma no expresa índices parciales: vive sólo en la migración.
+
+  // D37 (hz:fadcb147:D37): el regreso por reembolso y las salidas USAGE que deshace.
+  ligasComoRegreso RawMaterialReturnLink[] @relation("RawReturnLinkRegreso")
+  ligasComoSalida  RawMaterialReturnLink[] @relation("RawReturnLinkSalida")
 
   @@index([rawMaterialId])
   @@index([venueId])
@@ -3879,12 +3930,12 @@ model Table {
   venueId String
   venue   Venue  @relation(fields: [venueId], references: [id], onDelete: Cascade)
 
-  number   String
-  capacity Int
-  qrCode   String  @unique
-  areaId   String?
-  area     Area?   @relation(fields: [areaId], references: [id])
-  active   Boolean @default(true)
+  number    String
+  capacity  Int
+  qrCode    String  @unique
+  areaId    String?
+  area      Area?   @relation(fields: [areaId], references: [id])
+  active    Boolean @default(true)
   // Ficha de barra (cuenta con nombre): fila real, invisible (sin posición ni área), permanente y reutilizada.
   isTabSlot Boolean @default(false)
 
@@ -4416,11 +4467,11 @@ model TimeEntry {
   checkoutSkipReason String? // "Sin sistema", "No hubo ventas", "Emergencia", "Otro"
 
   // Auto clock-out tracking
-  autoClockOut     Boolean @default(false) // Was this entry auto-closed by the system?
+  autoClockOut     Boolean   @default(false) // Was this entry auto-closed by the system?
   autoClockOutNote String? // Reason for auto clock-out (e.g., "Hora de cierre: 03:00")
   /// La cerró la regla de «salida olvidada»: el gerente la revisa en Asistencia. Se apaga al corregirla o al llegar la salida
   /// real del MISMO día (celular sin red). Ver `src/services/shared/salidaOlvidada.ts`.
-  salidaOlvidada   Boolean @default(false)
+  salidaOlvidada   Boolean   @default(false)
   /// El límite con el que la regla de «salida olvidada» la cerró. Queda FIJO: cambiar después la hora de corte de la
   /// sucursal no cambia cómo se juzga una salida tardía ni la corrección del gerente (Codex 26-nov r1 #1). null en los
   /// cierres de antes: se juzgan con la regla de fábrica, que era la vigente.
@@ -4539,8 +4590,8 @@ model Order {
   contratoDePrecio ContratoDePrecio @default(DESCONOCIDO)
 
   // Terminal that created this order (for sales attribution by device)
-  terminalId String?
-  terminal   Terminal? @relation("OrderTerminal", fields: [terminalId], references: [id], onDelete: SetNull)
+  terminalId         String?
+  terminal           Terminal? @relation("OrderTerminal", fields: [terminalId], references: [id], onDelete: SetNull)
   // hz:6ee38407:D1: el aparato del POS (ANDROID/WINDOWS) que mandó la petición que creó la venta: su `X-Device-ID`, que se liga a
   // `Terminal` por (venueId, deviceUid). Lo escribe sola la extensión `extensionAparatoDelPos`; NO es `terminalId` (ése dice «se cobró
   // en una terminal» y lo leen el efectivo duplicado, los reembolsos y el origen de la venta). Campo nuevo y opcional en las respuestas.
@@ -5210,8 +5261,8 @@ model Payment {
   merchantAccount   MerchantAccount? @relation(fields: [merchantAccountId], references: [id], onDelete: Restrict)
 
   // Terminal that processed this payment (for payment reconciliation by device)
-  terminalId String?
-  terminal   Terminal? @relation("PaymentTerminal", fields: [terminalId], references: [id], onDelete: SetNull)
+  terminalId         String?
+  terminal           Terminal? @relation("PaymentTerminal", fields: [terminalId], references: [id], onDelete: SetNull)
   // hz:6ee38407:D1: el aparato del POS que mandó la petición que creó el cobro (ver `Order.createdByDeviceUid`).
   createdByDeviceUid String?
 
@@ -6383,7 +6434,7 @@ model Terminal {
   /// en la chica. Es por DISPOSITIVO (así está armado ESE mostrador), no por
   /// venue. El POS aplica su valor local y sincroniza con este; el dashboard lo
   /// puede cambiar en remoto.
-  customerDisplayInverted         Boolean   @default(false)
+  customerDisplayInverted Boolean @default(false)
 
   /// Bloqueo de pantalla con PIN del POS (POS_ANDROID y POS_DESKTOP). Una sola escritora: `setScreenLock`
   /// (src/services/devices/screenLock.service.ts). Restablecer ajustes y la cascada de la organización no la tocan.
@@ -8629,12 +8680,12 @@ model ActivityLog {
 // ==========================================
 
 model Customer {
-  paymentLinks PaymentLink[]
+  paymentLinks           PaymentLink[]
   /// Última vez que una persona del negocio editó el contacto de la clienta (invalida el código del kiosco).
   contactEditedByStaffAt DateTime?
-  id           String        @id @default(cuid())
-  email        String? // Unique per venue, not globally (allows same email in different venues)
-  phone        String? // Unique per venue, not globally
+  id                     String        @id @default(cuid())
+  email                  String? // Unique per venue, not globally (allows same email in different venues)
+  phone                  String? // Unique per venue, not globally
 
   firstName String?
   lastName  String?
@@ -9144,28 +9195,28 @@ model LoyaltyConfig {
   maxStampsPerDay Int     @default(1)
 
   /// El premio, ejecutable — no un texto (hallazgo C2 de la auditoria).
-  stampRewardType      StampRewardType @default(FREE_PRODUCT)
+  stampRewardType       StampRewardType @default(FREE_PRODUCT)
   /// Pesos (FIXED_AMOUNT) o porcentaje 0-100 (PERCENTAGE). Null si es producto.
-  stampRewardValue     Decimal?        @db.Decimal(10, 2)
-  stampRewardProductId String?
+  stampRewardValue      Decimal?        @db.Decimal(10, 2)
+  stampRewardProductId  String?
   /// Tarjeta de sellos fase 1: con "Un producto gratis", el premio puede ser UNA categoría en vez de un producto
   /// (nunca los dos). Sin FK a propósito: la categoría se puede archivar y el premio ya ganado conserva la suya congelada.
   stampRewardCategoryId String?
   /// Lo que lee el cliente en su tarjeta.
-  stampRewardLabel     String          @default("Un producto gratis")
+  stampRewardLabel      String          @default("Un producto gratis")
 
   /// Qué da sello (fase 1): una venta suma sello si trae AL MENOS un renglón de estos productos o categorías.
   /// Las dos listas vacías = la regla de siempre (toda venta con cliente suma). Hasta 200 ids en cada una.
-  stampEarnProductIds  String[] @default([])
-  stampEarnCategoryIds String[] @default([])
+  stampEarnProductIds         String[] @default([])
+  stampEarnCategoryIds        String[] @default([])
   /// Foto de los productos que estaban en esas categorías al guardar (tope 5,000): una venta sin red de un producto que
   /// cambió de categoría antes de sincronizar sigue calificando. Misma idea que `LoyaltyPromotion.categoryProductIds`.
   stampEarnCategoryProductIds String[] @default([])
 
   // Redemption rules
-  redemptionRate   Decimal @default(0.01) @db.Decimal(5, 4) // $0.01 per point
-  minPointsRedeem  Int     @default(100) // Minimum points to redeem
-  pointsExpireDays Int? // Points expire after X days (null = never expire)
+  redemptionRate    Decimal   @default(0.01) @db.Decimal(5, 4) // $0.01 per point
+  minPointsRedeem   Int       @default(100) // Minimum points to redeem
+  pointsExpireDays  Int? // Points expire after X days (null = never expire)
   /// D27: los días sin actividad cuentan, a lo más, desde esta fecha (lo de antes nunca vence de golpe). La fija el job de
   /// vencimiento la primera vez que ve el negocio, y `updateLoyaltyConfig` al prender, reactivar o acortar la expiración.
   /// Null = el job todavía no la fija (no vence nada hasta entonces).
@@ -9210,10 +9261,10 @@ model LoyaltyTransaction {
   refundPaymentId  String?  @unique
 
   /// EARN: la promoción de lealtad que dio el bono de esta venta. Null = sin promo.
-  promotionId String?
-  promotion   LoyaltyPromotion? @relation(fields: [promotionId], references: [id], onDelete: SetNull)
+  promotionId  String?
+  promotion    LoyaltyPromotion? @relation(fields: [promotionId], references: [id], onDelete: SetNull)
   /// EARN: cuántos de `points` son el bono de la promo. Null = sin promo.
-  bonusPoints Int?
+  bonusPoints  Int?
   /// EXPIRE (D27): true = este vencimiento se llevó TODO el saldo (por inactividad), así que ninguna venta anterior conserva puntos. Las
   /// de antes (por lote, parciales) quedan null: una reversa de reembolso sólo confía en las que traen true.
   wholeBalance Boolean?
@@ -15584,12 +15635,12 @@ enum WaitlistStatus {
 }
 
 model Reservation {
-  id      String @id @default(cuid())
-  kioskCheckInCodes KioskCheckInCode[]
+  id                     String             @id @default(cuid())
+  kioskCheckInCodes      KioskCheckInCode[]
   /// Última vez que una persona del negocio editó el contacto de esta reserva (invalida el código del kiosco).
   contactEditedByStaffAt DateTime?
-  venueId String
-  venue   Venue  @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  venueId                String
+  venue                  Venue              @relation(fields: [venueId], references: [id], onDelete: Cascade)
 
   // Human-readable confirmation code (e.g., "RES-A3X7K2") — for display/phone/WhatsApp
   confirmationCode String
@@ -17177,19 +17228,19 @@ model CashDrawerSession {
 }
 
 model CashDrawerEvent {
-  id        String              @id @default(cuid())
-  sessionId String
-  session   CashDrawerSession   @relation(fields: [sessionId], references: [id], onDelete: Cascade)
-  venueId   String
-  type      CashDrawerEventType
-  amount    Decimal             @db.Decimal(12, 2)
-  note      String?
-  staffId   String
-  staffName String
-  orderId   String?
+  id                 String              @id @default(cuid())
+  sessionId          String
+  session            CashDrawerSession   @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  venueId            String
+  type               CashDrawerEventType
+  amount             Decimal             @db.Decimal(12, 2)
+  note               String?
+  staffId            String
+  staffName          String
+  orderId            String?
   /// Redondeo de efectivo (spec 2026-11-27): la parte de `amount` de un CASH_SALE que es ajuste de redondeo y no venta. Ya va
   /// sumada en `amount`; aparte para que el corte enseñe «Redondeo de efectivo». 0 en lo demás.
-  cashRoundingAmount Decimal @default(0) @db.Decimal(10, 2)
+  cashRoundingAmount Decimal             @default(0) @db.Decimal(10, 2)
   /// Llave de idempotencia generada por el POS: el UUID con el que la app guarda el evento
   /// en su base local (Android: `CashDrawerEventEntity.id`). Las apps mandan los eventos a
   /// `/sync` en lote, fire-and-forget y sin cola de reintento; si la respuesta se pierde,
@@ -17197,8 +17248,8 @@ model CashDrawerEvent {
   /// cajón quedaba con dinero que nunca existió, con el arqueo dándolo por bueno.
   /// Nullable a propósito: una app vieja que no la manda sigue sincronizando igual
   /// (Postgres permite varios NULL en un índice único), sólo sin la protección.
-  localId   String?
-  createdAt DateTime            @default(now())
+  localId            String?
+  createdAt          DateTime            @default(now())
 
   @@unique([venueId, localId])
   @@index([sessionId])

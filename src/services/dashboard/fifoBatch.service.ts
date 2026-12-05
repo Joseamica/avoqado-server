@@ -111,6 +111,12 @@ function costoDelFaltante(faltante: Decimal, costPerUnit: Prisma.Decimal | null 
   return impacto.neg()
 }
 
+function costoDelFaltanteTrasPrevio(faltante: Decimal, costPerUnit: Prisma.Decimal | null | undefined, previo?: Decimal) {
+  if (!previo?.greaterThan(0)) return costoDelFaltante(faltante, costPerUnit)
+  const total = costoDelFaltante(previo.add(faltante), costPerUnit)
+  return total === null ? null : total.sub(costoDelFaltante(previo, costPerUnit) ?? 0)
+}
+
 /**
  * D14: el movimiento SIN lote de lo que una venta restó sin existencia (el faltante), encadenado a `previousStock`
  * (`newStock = previousStock − faltante`). Lo escriben el FIFO de la venta y la liquidación de los vales por área, para que
@@ -128,6 +134,13 @@ export async function escribirFaltanteSinLote(
     type: RawMaterialMovementType
     reason?: string
     reference?: string
+    /** El renglón de la venta (vales por área sin apartado, hz:fadcb147:D37). */
+    orderItemId?: string
+    /**
+     * El faltante que ya salió por los renglones anteriores de la misma venta (D37): éste guarda lo que le toca del redondeo de lo
+     * acumulado, así los renglones suman lo mismo que la salida única de antes (Codex D37 código r3 #1).
+     */
+    previo?: Decimal
     createdBy?: string
     postingLineId?: string
     wasteReportId?: string
@@ -144,9 +157,10 @@ export async function escribirFaltanteSinLote(
       unit: args.unit,
       previousStock: args.previousStock,
       newStock: new Decimal(args.previousStock).sub(args.faltante),
-      costImpact: costoDelFaltante(args.faltante, args.costPerUnit),
+      costImpact: costoDelFaltanteTrasPrevio(args.faltante, args.costPerUnit, args.previo),
       reason: args.reason,
       reference: args.reference,
+      orderItemId: args.orderItemId,
       createdBy: args.createdBy,
       postingLineId: args.postingLineId ?? null,
       wasteReportId: args.wasteReportId,

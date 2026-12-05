@@ -279,6 +279,7 @@ const MODEL_TO_DOMAIN: Record<string, string> = {
   // 7. Inventory & Stock
   Inventory: 'Inventory & Stock',
   InventoryMovement: 'Inventory & Stock',
+  InventoryReturnLink: 'Inventory & Stock',
   InventoryWasteReport: 'Inventory & Stock',
   InventoryPosting: 'Inventory & Stock',
   InventoryPostingLine: 'Inventory & Stock',
@@ -297,6 +298,7 @@ const MODEL_TO_DOMAIN: Record<string, string> = {
   LowStockAlert: 'Inventory & Stock',
   RawMaterial: 'Inventory & Stock',
   RawMaterialMovement: 'Inventory & Stock',
+  RawMaterialReturnLink: 'Inventory & Stock',
   RawMaterialPresentation: 'Inventory & Stock',
   Recipe: 'Inventory & Stock',
   RecipeLine: 'Inventory & Stock',

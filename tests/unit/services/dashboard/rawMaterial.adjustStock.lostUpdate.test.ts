@@ -84,7 +84,7 @@ describe('adjustStock — la adición usa incremento atómico, no asignación ab
 
     expect(prisma.rawMaterial.update).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ currentStock: { increment: 500 } }),
+        data: expect.objectContaining({ currentStock: { increment: new Decimal(500) } }),
       }),
     )
   })
