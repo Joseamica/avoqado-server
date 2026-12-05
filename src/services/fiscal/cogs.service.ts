@@ -86,7 +86,8 @@ function enCentavos(
  * Sólo deja de contar lo que la cancelación DEVOLVIÓ: las salidas que ya existían cuando se canceló. Si el vale de venta se
  * seguía aplicando y descontó algo después (carrera entre cancelar y aplicar, hz:7dc9092c:D3), eso no regresó al almacén y
  * sigue siendo costo. El vale CANCELLATION comparte (venueId, sourceKind, sourceId) con el vale SALE que revirtió (llave
- * única: a lo más uno por venta).
+ * única: a lo más uno por venta). Sólo el APLICADO: un CANCELLATION SKIPPED es «la cocina ya lo había empezado» (2b) y lo
+ * descontado sigue siendo costo (el filtro vive en `salidaCancelada`).
  * ponytail: «ya existía al cancelar» se decide por hora (misma instancia, mismo reloj); una salida a medio guardar en ese
  * instante queda del lado equivocado. Se vuelve exacto cuando la devolución tome la cerca del vale de venta (hz:7dc9092c:D3).
  * ponytail: las piezas vienen una fila por movimiento, como el `findMany` de antes (mismo redondeo por movimiento); si un

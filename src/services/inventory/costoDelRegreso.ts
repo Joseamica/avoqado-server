@@ -27,7 +27,7 @@ export const salidaCancelada = (m: string) => Prisma.sql`EXISTS (
                  FROM "InventoryPostingLine" vl
                  JOIN "InventoryPosting" vs ON vs.id = vl."postingId" AND vs."effectKind" = 'SALE'
                  JOIN "InventoryPosting" vc
-                   ON vc."venueId" = vs."venueId" AND vc."sourceKind" = vs."sourceKind" AND vc."sourceId" = vs."sourceId" AND vc."effectKind" = 'CANCELLATION'
+                   ON vc."venueId" = vs."venueId" AND vc."sourceKind" = vs."sourceKind" AND vc."sourceId" = vs."sourceId" AND vc."effectKind" = 'CANCELLATION' AND vc.status = 'APPLIED'
                 WHERE vl.id = ${Prisma.raw(m)}."postingLineId" AND ${Prisma.raw(m)}."createdAt" <= vc."createdAt")`
 
 const d = (v: Prisma.Decimal | string | number | null | undefined) => new Decimal(v ?? 0)

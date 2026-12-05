@@ -104,6 +104,16 @@ export async function reverseSalePosting(params: {
           })
         }
 
+        // 🔴 2b. La cocina ya lo había empezado (hz:a66e7173:D1, familia 2b): la cancelación dejó un vale CANCELLATION SKIPPED y
+        // lo ya descontado se queda como consumo («Uso»). Va DESPUÉS del paso 2, a propósito: lo que la venta no alcanzó a
+        // descontar se cancela como hoy, para que el barrido no lo reste encima de un conteo ya hecho (Codex r8 #1). Un aviso
+        // repetido llega aquí y tampoco devuelve.
+        const decision = await tx.inventoryPosting.findFirst({
+          where: { venueId, sourceKind: 'ORDER', sourceId: orderId, effectKind: 'CANCELLATION', status: 'SKIPPED' },
+          select: { id: true },
+        })
+        if (decision) return { outcome: 'NOTHING_TO_REVERSE' as const, movements: 0 }
+
         const venta = await tx.inventoryPosting.findUnique({
           where: { id: bloqueada.id },
           include: { lines: { select: { id: true } } },
@@ -348,9 +358,11 @@ export async function reverseSalePosting(params: {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
       const reversa = await prisma.inventoryPosting.findFirst({
         where: { venueId, sourceKind: 'ORDER', sourceId: orderId, effectKind: 'CANCELLATION' },
-        select: { id: true },
+        select: { status: true },
       })
-      if (reversa) return { outcome: 'ALREADY_REVERSED', movements: 0 }
+      // Sólo una reversa APLICADA es «ya devuelto»; un SKIPPED es la decisión «ya preparado» (2b): nada regresa.
+      if (reversa?.status === 'APPLIED') return { outcome: 'ALREADY_REVERSED', movements: 0 }
+      if (reversa?.status === 'SKIPPED') return { outcome: 'NOTHING_TO_REVERSE', movements: 0 }
     }
     throw error
   }

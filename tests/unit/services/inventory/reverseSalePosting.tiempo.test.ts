@@ -33,7 +33,7 @@ describe('reverseSalePosting — un P2002 sólo es «ya revertida» si la revers
 
   it('con su reversa ya guardada: ALREADY_REVERSED', async () => {
     prismaMock.$transaction.mockRejectedValue(p2002())
-    prismaMock.inventoryPosting.findFirst.mockResolvedValue({ id: 'rev1' } as any)
+    prismaMock.inventoryPosting.findFirst.mockResolvedValue({ status: 'APPLIED' } as any)
 
     const r = await reverseSalePosting({ venueId: 'v1', orderId: 'o1', reason: 'cancelado' })
 
@@ -41,6 +41,13 @@ describe('reverseSalePosting — un P2002 sólo es «ya revertida» si la revers
     expect(prismaMock.inventoryPosting.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({ where: { venueId: 'v1', sourceKind: 'ORDER', sourceId: 'o1', effectKind: 'CANCELLATION' } }),
     )
+  })
+
+  it('con la decisión «ya preparado» (SKIPPED, hz:a66e7173:D1 2b): no se devuelve nada y no se da por devuelta', async () => {
+    prismaMock.$transaction.mockRejectedValue(p2002())
+    prismaMock.inventoryPosting.findFirst.mockResolvedValue({ status: 'SKIPPED' } as any)
+
+    expect((await reverseSalePosting({ venueId: 'v1', orderId: 'o1', reason: 'cancelado' })).outcome).toBe('NOTHING_TO_REVERSE')
   })
 
   it('sin reversa (otro UNIQUE, p. ej. el folio de un lote): el error sube, no se da por devuelta', async () => {
