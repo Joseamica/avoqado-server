@@ -1,5 +1,5 @@
 import { broadcastSuperadminTerminalUpdate, broadcastTpvCommand } from '../../communication/sockets'
-import { Prisma, TerminalStatus } from '@prisma/client'
+import { Prisma, TerminalStatus, type TerminalType } from '@prisma/client'
 import { assertDeviceActionSupported } from '../device-capabilities.service'
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
@@ -19,6 +19,7 @@ import { predicadoDeBloqueo } from '../terminal-payment.service'
 import { getVenuesEstrictos } from '../terminal-payment-strictness'
 import { type TerminalWriteScope, scopedTerminalWhere, writeScopedTerminal } from '../shared/terminalScopedWrites'
 import { borrarDisenoAlCambiarDeNegocio, invalidateCustomerDisplayCache } from '@/services/customer-display/customerDisplayVenueChange'
+import { cajaPorDefectoDelNegocio } from '../shared/cajaPorDefecto'
 
 /**
  * Audit actor — who triggered a terminal mutation. Threaded from the controller
@@ -342,6 +343,7 @@ export async function createTerminal(data: {
       serialNumber: normalizedSerialNumber,
       name: data.name,
       type: data.type as any,
+      sinCaja: (await cajaPorDefectoDelNegocio(prisma, data.venueId, data.type as TerminalType)).sinCaja,
       brand: data.brand,
       model: data.model,
       status: 'INACTIVE', // Default status (will become ACTIVE after activation)
@@ -690,11 +692,14 @@ export async function updateTerminal(
               reason: 'terminal_moved',
               staffId: actor?.staffId ?? null,
             })
+          // Varias cajas (D-M18): en la sucursal nueva su caja de antes no existe; toma la que le toca ahí.
+          const caja = deferMove ? null : await cajaPorDefectoDelNegocio(tx, data.venueId!, terminal.type)
           // Conditional write rejects concurrent moves and retains the caller's tenant scope.
           const updated = await tx.terminal.update({
             where: { ...scopedTerminalWhere(terminalId, scope), venueId: fromVenueId },
             data: {
               ...(!deferMove && { venueId: data.venueId!, assignedMerchantIds: data.assignedMerchantIds ?? [] }),
+              ...(caja && { cashRegisterId: caja.cashRegisterId, sinCaja: caja.sinCaja }),
               ...(data.name !== undefined && { name: data.name }),
               ...(data.model !== undefined && { model: data.model }),
               ...(data.status && { status: data.status as TerminalStatus }),

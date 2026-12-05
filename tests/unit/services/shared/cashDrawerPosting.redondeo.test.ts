@@ -13,6 +13,7 @@ import { prismaMock } from '../../../__helpers__/setup'
 const pago = (over: Record<string, unknown> = {}) => ({
   venueId: 'venue-1',
   paymentId: 'payment-1',
+  caja: { tipo: 'PRINCIPAL' as const },
   method: 'CASH',
   status: 'COMPLETED',
   type: 'REGULAR',

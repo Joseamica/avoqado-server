@@ -230,6 +230,8 @@ export async function resolveShiftCashDrawer(
   shiftId?: string,
   // H8 (Codex servidor r5): el detalle del turno lo lee con el cliente de SU foto (`RepeatableRead`), junto con el turno.
   db: Pick<Prisma.TransactionClient, 'cashDrawerSession'> = prisma,
+  // Varias cajas (Task 5): la caja del turno; una gaveta sin liga sólo es candidata si es de ESA caja (null = la principal).
+  cashRegisterId: string | null = null,
 ) {
   const include = { events: { orderBy: { createdAt: 'asc' as const } } }
 
@@ -259,7 +261,7 @@ export async function resolveShiftCashDrawer(
       stage: ShiftCashDrawerWindowStage,
     ): Promise<ShiftCashDrawerLegacySelection> => {
       const candidates = await db.cashDrawerSession.findMany({
-        where: { ...where, venueId, shiftId: null },
+        where: { ...where, venueId, cashRegisterId, shiftId: null },
         select: { id: true },
         orderBy: [{ openedAt: 'desc' }, { id: 'desc' }],
         take: 2,
@@ -484,7 +486,15 @@ export async function getShiftById(
       let cashDrawer: Awaited<ReturnType<typeof resolveShiftCashDrawer>> = null
       let cashDrawerReadFailed = false
       try {
-        cashDrawer = await resolveShiftCashDrawer(venueId, leido.startTime ?? null, leido.endTime ?? null, incluirEsperado, shiftId, tx)
+        cashDrawer = await resolveShiftCashDrawer(
+          venueId,
+          leido.startTime ?? null,
+          leido.endTime ?? null,
+          incluirEsperado,
+          shiftId,
+          tx,
+          leido.cashRegisterId,
+        )
       } catch (err) {
         cashDrawerReadFailed = true
         logger.warn('[CASH-DRAWER] No se pudo adjuntar el arqueo del cajón al detalle del turno', {
@@ -1027,7 +1037,7 @@ export interface UpdateShiftData {
    *     abrir turno o caja da **409 `CASH_SHIFT_ALREADY_OPEN` para siempre**, y `claimShiftForClose`
    *     tampoco lo cierra. Sólo lo destraba un UPDATE a mano en Postgres.
    *   · `endTime: null` sobre un turno cerrado lo hace pasar por abierto ante la PAX mientras
-   *     `turnoAbiertoDelNegocio` sigue devolviendo `null` ⇒ el día entero cobra sin turno.
+   *     `turnoAbiertoDeLaCaja` sigue devolviendo `null` ⇒ el día entero cobra sin turno.
    *   · `startTime` mueve la ventana con la que se resuelven la gaveta y los cobros huérfanos
    *     del turno: cambia el descuadre YA firmado sin tocar un solo cobro.
    *
@@ -1394,7 +1404,7 @@ export interface EsperadoDelTurno {
  */
 export async function esperadoDeLaGavetaDelTurno(
   venueId: string,
-  shift: { id: string; startTime: Date | null; endTime: Date | null },
+  shift: { id: string; startTime: Date | null; endTime: Date | null; cashRegisterId?: string | null },
   // ¿el llamante tiene `cash-drawer:view-expected`? Con una gaveta todavía ABIERTA y sin ese
   // permiso NO se resuelve el esperado, y el resultado es `DESCONOCIDO` — nunca la fórmula
   // ciega. Caer a ella sería reintroducir el defecto justo para quien no puede ver el número, y
@@ -1403,7 +1413,15 @@ export async function esperadoDeLaGavetaDelTurno(
   puedeVerEsperado: boolean,
 ): Promise<EsperadoDelTurno> {
   try {
-    const cashDrawer = await resolveShiftCashDrawer(venueId, shift.startTime, shift.endTime, puedeVerEsperado, shift.id)
+    const cashDrawer = await resolveShiftCashDrawer(
+      venueId,
+      shift.startTime,
+      shift.endTime,
+      puedeVerEsperado,
+      shift.id,
+      prisma,
+      shift.cashRegisterId ?? null,
+    )
     if (!cashDrawer) return { esperado: null, sessionId: null, fuente: 'TURNO' }
     const esperado = 'expectedAmount' in cashDrawer ? cashDrawer.expectedAmount : null
     // Hay gaveta, pero su esperado viene oculto por el conteo ciego: se sabe que la fórmula del
@@ -1555,7 +1573,12 @@ export async function updateShift(
       ? null
       : await esperadoDeLaGavetaDelTurno(
           venueId,
-          { id: existingShift.id, startTime: existingShift.startTime, endTime: existingShift.endTime },
+          {
+            id: existingShift.id,
+            startTime: existingShift.startTime,
+            endTime: existingShift.endTime,
+            cashRegisterId: existingShift.cashRegisterId,
+          },
           puedeVerEsperado,
         )
 
@@ -1574,7 +1597,8 @@ export async function updateShift(
   // no se mueve aunque sus cobros hayan cambiado después. Una consulta agrupada por cómo entró el dinero: pocas filas, no el día.
   const efectivoFueraDelCajon = async () => {
     const grupos = await prisma.payment.groupBy({
-      by: ['method', 'fundsFlow', 'tenderCountsAsCash'],
+      // Varias cajas (vc-r2 #9): `sinCaja` también, porque lo de un aparato sin caja no está en el cajón.
+      by: ['method', 'fundsFlow', 'tenderCountsAsCash', 'sinCaja'],
       where: { venueId, shiftId: existingShift.id, status: 'COMPLETED' },
       _sum: { amount: true, tipAmount: true, cashRoundingAmount: true },
     })
@@ -1583,6 +1607,7 @@ export async function updateShift(
         method: g.method,
         fundsFlow: g.fundsFlow,
         tenderCountsAsCash: g.tenderCountsAsCash,
+        sinCaja: g.sinCaja,
         amount: g._sum.amount,
         tipAmount: g._sum.tipAmount,
         cashRoundingAmount: g._sum.cashRoundingAmount,

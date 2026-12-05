@@ -27,6 +27,7 @@ const VENUE = 'venue-1'
 const reembolsoEnEfectivo = (over: Record<string, unknown> = {}) => ({
   venueId: VENUE,
   refundPaymentId: 'refund-1',
+  caja: { tipo: 'PRINCIPAL' as const },
   // Semántica del pago ORIGINAL: es la que dice si el dinero estaba en el cajón.
   method: 'CASH',
   amount: 150,

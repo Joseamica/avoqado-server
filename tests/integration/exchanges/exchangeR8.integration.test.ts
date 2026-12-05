@@ -328,7 +328,7 @@ describe('R8: el dato confirmado sobrevive a recuperación y reportes', () => {
       expect(income.fiscalRevenue.netRevenueCents).toBe(delta * 100)
     }
     expect(Number((await prisma.shift.findUniqueOrThrow({ where: { id: s.shift.id } })).totalSales)).toBe(400)
-    const cut = aggregateShiftPayments(await readShiftPaymentsForClose(s.venueId, s.shift.id, previous, at))
+    const cut = aggregateShiftPayments(await readShiftPaymentsForClose(s.venueId, s.shift.id, previous, at, null))
     expect(Number(cut.totalSales)).toBe(400)
     expect((await events(s)).map(r => [r.type, Number(r.amount)])).toEqual([['PAY_OUT', 100]])
   })

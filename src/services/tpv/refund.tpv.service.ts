@@ -11,6 +11,8 @@ import {
   Prisma,
 } from '@prisma/client'
 import { cajaParaDevolverEnTx, postCashRefundToDrawer, salidaDelReembolsoEnTx } from '../shared/cashDrawerPosting'
+import { cajaDelCobroDeLaPeticion, prepararCajaDelCobro } from '../shared/cajaDelCobro'
+import { cajaDelPago } from '../shared/cajaDelAparato'
 import { decidirDestinoDelReembolso, errorDeNoAdmitido, esTenderDeSaldo, type PermisoDeReembolso } from '../shared/destinoDelReembolso'
 import { isExchangeCreditTenderKind } from '../exchanges/exchangePredicates'
 import {
@@ -901,15 +903,21 @@ export async function recordRefund(
             'REFUND_NEEDS_REFUND_TO_CASH',
           )
         }
-        const cajaQueAutoriza = destino.destinoEfectivo === 'GAVETA' ? await cajaParaDevolverEnTx(tx, venueId) : null
+        const cajaQueAutoriza =
+          destino.destinoEfectivo === 'GAVETA'
+            ? await cajaParaDevolverEnTx(tx, venueId, await cajaDelCobroDeLaPeticion(tx, venueId, { pagoOriginalId: locked.id }))
+            : null
         const shiftClaim = await claimShiftForRefund(tx, {
           venueId,
           salesRefundPesos,
           tipRefundPesos,
           forcePendingReason: unclassifiedPriorRefundCents > 0 ? ('UNCLASSIFIED_REFUND_COMPONENT_HISTORY' as const) : undefined,
+          pagoOriginalId: locked.id,
         })
         const shiftId = shiftClaim.shiftId
 
+        // Varias cajas (D-M4, D-M15): el reembolso sale de la caja del aparato que lo hace; sin aparato, de la del cobro original.
+        await prepararCajaDelCobro(tx, venueId, { pagoOriginalId: locked.id, clientCreatedAt: null })
         // Create new Payment record with type=REFUND
         const refundPayment = await tx.payment.create({
           data: {
@@ -1374,6 +1382,8 @@ export async function recordRefund(
       await postCashRefundToDrawer({
         venueId,
         refundPaymentId: result.id,
+        // Varias cajas (D-M15): sale del cajón de la caja guardada en el reembolso.
+        caja: cajaDelPago(result),
         orderId: postCommitAuthority.orderId,
         // 🔴 El cajón sólo ve BILLETES: sale la venta MÁS la propina devuelta. El Payment
         // del reembolso guarda el split contable (`amount` = venta, `tipAmount` = propina),

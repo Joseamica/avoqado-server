@@ -161,6 +161,7 @@ const tardio = (s: Corte, amount = 100) =>
   postCashSaleToDrawer({
     venueId: s.venueId,
     paymentId: cuid(),
+    caja: { tipo: 'PRINCIPAL' as const },
     status: 'COMPLETED',
     type: 'REGULAR',
     method: 'CASH',

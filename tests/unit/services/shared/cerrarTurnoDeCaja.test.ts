@@ -24,6 +24,13 @@ jest.mock('@/services/tpv/shift.tpv.service', () => ({
   cerrarTurnoPorCierreDeCaja: jest.fn(),
 }))
 
+// Task 7: la red de seguridad (lo cobrado antes de abrir) lee pagos con SQL que este doble de la base no simula; se prueba aparte
+// (`cajonQueAdoptaElCobro.test.ts` y la integración `variasCajas.red`). Aquí no adopta nada, como un negocio sin cobros antes de abrir.
+jest.mock('@/services/shared/cashDrawerPosting', () => ({
+  ...jest.requireActual('@/services/shared/cashDrawerPosting'),
+  adoptarLoDeAntesDeAbrir: jest.fn().mockResolvedValue(0),
+  adoptarAntesDeFirmar: jest.fn().mockResolvedValue(0),
+}))
 import prisma from '@/utils/prismaClient'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { cerrarTurnoPorCierreDeCaja } from '@/services/tpv/shift.tpv.service'
@@ -335,7 +342,7 @@ describe('cerrarTurnoDeCaja — desde la tablet: la gaveta cerró, se cierra el 
   it('🔴 el turno se busca por NEGOCIO, no por persona: quien cierra puede no ser quien abrió', async () => {
     await cerrarTurnoDeCaja(paramsTablet())
 
-    expect(m.shift.findFirst.mock.calls[0][0].where).toEqual({ venueId: VENUE, status: 'OPEN', endTime: null })
+    expect(m.shift.findFirst.mock.calls[0][0].where).toEqual({ venueId: VENUE, cashRegisterId: null, status: 'OPEN', endTime: null })
   })
 
   it('un cierre en curso del turno NO tumba el cierre de la gaveta, que ya está commiteado', async () => {

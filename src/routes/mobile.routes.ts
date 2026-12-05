@@ -5,6 +5,7 @@
  * Base path: /api/v1/mobile
  */
 
+import { cajaDelCobroDelCuerpo } from '../services/shared/cajaDelCobro'
 import { Router, type Request, type Response, type NextFunction } from 'express'
 import prisma from '../utils/prismaClient'
 import { getMobile as getServiceCourses } from '../controllers/dashboard/serviceCourse.controller'
@@ -1107,6 +1108,10 @@ router.post(
   authenticateTokenMiddleware,
   avisarSiLaVentaDeLaColaFalla,
   checkPermission('payments:create'),
+  // Varias cajas: DESPUÉS del aviso (un 400 por `cajaDelCobro` de una venta de la cola también avisa al gerente) y del permiso (el
+  // aviso exige el permiso justo detrás), y ANTES de validar
+  // el cuerpo: esta ruta no tiene `validateRequest`, pero si se le pone uno reemplazaría el cuerpo y borraría `cajaDelCobro`.
+  cajaDelCobroDelCuerpo,
   checkTableOwnership('order', PAYMENT_OWNERSHIP_OVERRIDES, { dineroCapturado: true }),
   orderMobileController.payCash,
 )
@@ -2137,6 +2142,7 @@ router.get(
 router.post(
   '/venues/:venueId/fast',
   authenticateTokenMiddleware,
+  cajaDelCobroDelCuerpo,
   checkPermission('payments:create'),
   validateRequest(recordFastPaymentParamsSchema),
   // Redondeo de efectivo: esquema propio (el de la TPV con `cashRoundingCents`/`cashRoundingMode` dentro de `body`).
@@ -3490,7 +3496,9 @@ router.get(
  * Abre el TURNO DE CAJA DEL NEGOCIO desde la tablet: un solo gesto que deja abiertos y ligados el
  * cajón físico (`CashDrawerSession`) y el turno (`Shift`).
  * Body: { startingAmount: number (pesos), deviceName?: string, staffName?: string,
- *         localId?: string, openedAt?: string ISO-8601 | number epoch ms }
+ *         localId?: string, openedAt?: string ISO-8601 | number epoch ms, cajaId?: string }
+ *
+ * `cajaId` (varias cajas, aditivo): la caja que se abre. Ausente = la principal, aunque el aparato ya esté en otra.
  *
  * `localId` y `openedAt` son ADITIVOS (Task 8b N1, 5-sep-2026): la llave idempotente de la apertura
  * reproducida desde la cola offline (la misma llave ⇒ la MISMA caja, 200 en vez de 201) y la hora REAL

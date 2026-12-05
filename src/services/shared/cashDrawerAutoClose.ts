@@ -65,6 +65,7 @@ import logger from '../../config/logger'
 import { DEFAULT_TIMEZONE, formatInVenueTimezone, isValidTimezone } from '../../utils/datetime'
 import { HORA_DE_CORTE } from '../../utils/diaDeNegocio'
 import defaultPrisma from '../../utils/prismaClient'
+import { olvidarCajasAbiertas } from './cajasAbiertasEnMemoria'
 import { retry, shouldRetryDbConnectionError } from '../../utils/retry'
 
 // ============================================================================
@@ -298,6 +299,7 @@ export async function autoCloseStaleDrawerSessions(options: AutoCloseOptions = {
       })
 
       if (result.count === 1) {
+        olvidarCajasAbiertas(session.venueId) // el siguiente sondeo de la sucursal ya la ve cerrada
         summary.closed += 1
         summary.closedSessions.push(report)
         logger.warn('💵 [CASH-DRAWER] Caja cerrada automáticamente: nadie la cerró', {

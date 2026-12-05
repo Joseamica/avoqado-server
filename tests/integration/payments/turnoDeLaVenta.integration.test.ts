@@ -429,7 +429,7 @@ describe('turno de la venta (shiftIdDeLaVenta) — por HTTP y contra Postgres', 
     const sinDatos = await cobro(10)
     const conTarjeta = await cobro(10, { cardBrand: 'VISA' })
 
-    const delCierre = await readShiftPaymentsForClose(n.venueId, n.turnoB, n.hace(1), new Date())
+    const delCierre = await readShiftPaymentsForClose(n.venueId, n.turnoB, n.hace(1), new Date(), null)
     expect(delCierre.map(p => p.id).sort()).toEqual([sinDatos.id, conTarjeta.id].sort())
     expect(delCierre.map(p => p.id)).not.toContain(marcado.id)
 

@@ -20,10 +20,18 @@ jest.mock('@/config/logger', () => ({
 jest.mock('@/services/shared/turnoDeCaja', () => ({
   abrirTurnoDeCaja: jest.fn().mockResolvedValue({ cashDrawerSessionId: 'session-1', shiftId: null, cajaCreada: true, shiftCreado: false }),
   cerrarTurnoDeCaja: jest.fn().mockResolvedValue({ shiftCerradoId: null }),
-  turnoAbiertoDelNegocio: jest.fn().mockResolvedValue(null),
+  turnoAbiertoDeLaCaja: jest.fn().mockResolvedValue(null),
+  cajaDeLaFila: jest.fn().mockResolvedValue({ tipo: 'PRINCIPAL' }),
 }))
 jest.mock('@/services/shared/parejaDeCierre', () => ({ asegurarLaLiga: jest.fn().mockResolvedValue(false) }))
 
+// Task 7: la red de seguridad (lo cobrado antes de abrir) lee pagos con SQL que este doble de la base no simula; se prueba aparte
+// (`cajonQueAdoptaElCobro.test.ts` y la integración `variasCajas.red`). Aquí no adopta nada, como un negocio sin cobros antes de abrir.
+jest.mock('@/services/shared/cashDrawerPosting', () => ({
+  ...jest.requireActual('@/services/shared/cashDrawerPosting'),
+  adoptarLoDeAntesDeAbrir: jest.fn().mockResolvedValue(0),
+  adoptarAntesDeFirmar: jest.fn().mockResolvedValue(0),
+}))
 import { closeSession, getCurrentSession, getHistory, openSession } from '@/services/mobile/cash-drawer.mobile.service'
 import { prismaMock } from '../../../__helpers__/setup'
 
@@ -226,5 +234,31 @@ describe('D23 · la venta del servidor trae la llave del cobro', () => {
     const [hoy, ayer] = h.sessions
     expect(porId(hoy.events as any[])['srv-ev-d3'].paymentIdempotencyKey).toBe('K-d3')
     expect(porId(ayer.events as any[])['srv-ev-ayer'].paymentIdempotencyKey).toBe('K-ayer')
+  })
+})
+
+// Varias cajas (Task 13, aditivo): cada sesión dice de qué caja es, para que la tablet no guarde como de la principal una sesión de
+// otra caja que le llega sólo por /history.
+describe('varias cajas · la sesión trae su cashRegisterId', () => {
+  it('/current y /history: el id de «Barra» en su sesión y null en la de la principal', async () => {
+    sembrarPagos()
+    ;(prismaMock as any).cashDrawerSession = { findFirst: jest.fn().mockResolvedValue(sesion({ cashRegisterId: 'cbarra' })) }
+    expect((await getCurrentSession(VENUE, true, { tipo: 'EXTRA', id: 'cbarra' }))!.cashRegisterId).toBe('cbarra')
+    ;(prismaMock as any).cashDrawerSession = { findFirst: jest.fn().mockResolvedValue(sesion({ cashRegisterId: null })) }
+    expect((await getCurrentSession(VENUE, true, { tipo: 'PRINCIPAL' }))!.cashRegisterId).toBeNull()
+    ;(prismaMock as any).cashDrawerSession = {
+      findMany: jest
+        .fn()
+        .mockResolvedValue([
+          sesion({ id: 'session-barra', status: 'CLOSED', cashRegisterId: 'cbarra' }),
+          sesion({ id: 'session-principal', status: 'CLOSED' }),
+        ]),
+      count: jest.fn().mockResolvedValue(2),
+    }
+    const h = await getHistory(VENUE, 1, 20)
+    expect(h.sessions.map(s => [s.id, s.cashRegisterId])).toEqual([
+      ['session-barra', 'cbarra'],
+      ['session-principal', null],
+    ])
   })
 })

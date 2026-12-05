@@ -63,12 +63,16 @@ describe('cierre encolado con sessionId', () => {
   it('🔴 si la caja abierta ahora es OTRA, no se cierra con el conteo de la vieja: 404', async () => {
     ;(prismaMock as any).cashDrawerSession = {
       update: jest.fn().mockResolvedValue({}),
-      findFirst: jest.fn().mockResolvedValue({ id: 's-2' }),
+      // La abierta ahora es `s-2`: la lectura por id de `s-1` (D-M17b, varias cajas) no la encuentra.
+      findFirst: jest.fn(async ({ where }: { where: { id?: string } }) => (where.id && where.id !== 's-2' ? null : { id: 's-2' })),
       updateMany: jest.fn(),
     }
     await expect(
       closeSession({ venueId: VENUE, staffId: 'st', staffName: 'Ana', actualAmount: 300, sessionId: 's-1' }),
     ).rejects.toMatchObject({ statusCode: 404 })
+    expect((prismaMock as any).cashDrawerSession.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 's-1', venueId: VENUE, status: 'OPEN' } }),
+    )
     expect((prismaMock as any).cashDrawerSession.updateMany).not.toHaveBeenCalled()
   })
 })

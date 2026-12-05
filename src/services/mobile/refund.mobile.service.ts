@@ -10,6 +10,8 @@ import { BadRequestError } from '../../errors/AppError'
 import { GiftCardError } from '../giftCards/giftCardErrors'
 import { logAction } from '../dashboard/activity-log.service'
 import { postCashRefundToDrawer } from '../shared/cashDrawerPosting'
+import { prepararCajaDelCobro } from '../shared/cajaDelCobro'
+import { cajaDelPago } from '../shared/cajaDelAparato'
 import {
   claimShiftForRefund,
   recordPendingPaymentShiftReconciliation,
@@ -128,6 +130,8 @@ export async function createRefund(params: CreateRefundParams) {
     })
 
     // Step 2: Create Payment record
+    // Varias cajas (D-M4, D-M15): la devolución sale de la caja del aparato que la hace.
+    await prepararCajaDelCobro(tx, venueId, { clientCreatedAt: null })
     const payment = await tx.payment.create({
       data: {
         venueId,
@@ -217,6 +221,7 @@ export async function createRefund(params: CreateRefundParams) {
   await postCashRefundToDrawer({
     venueId,
     refundPaymentId: payment.id,
+    caja: cajaDelPago(payment),
     method,
     amount: amountDecimal,
     staffId,

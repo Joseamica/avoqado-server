@@ -15,6 +15,7 @@ import type { TerminalWriteScope } from '@/services/shared/terminalScopedWrites'
 import { lockTerminalRow } from '@/services/shared/terminalScopedWrites'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { borrarDisenoAlCambiarDeNegocio, invalidateCustomerDisplayCache } from '@/services/customer-display/customerDisplayVenueChange'
+import { cajaPorDefectoDelNegocio } from '@/services/shared/cajaPorDefecto'
 
 /**
  * Snapshot del pago del venue ORIGEN, usado sólo por el flujo "migrar el merchant
@@ -555,6 +556,12 @@ export async function migrateExecute(
   return { commandId: moved.migrationCommandId, fromVenueId: pre.fromVenueId, toVenueId, startedAt: new Date() }
 }
 
+/** La caja que le toca a la terminal al regresar a `venueId` (su tipo se lee bajo el candado que ya tomó el gancho). */
+async function cajaAlRegresar(tx: Prisma.TransactionClient, terminalId: string, venueId: string) {
+  const fila = await tx.terminal.findUnique({ where: { id: terminalId }, select: { type: true } })
+  return cajaPorDefectoDelNegocio(tx, venueId, fila?.type ?? 'TPV_ANDROID')
+}
+
 /**
  * Cancel an in-flight terminal migration — undo the move while the device has
  * NOT wiped yet.
@@ -624,18 +631,22 @@ export async function migrateCancel(terminalId: string, actor: TerminalActor, sc
         )
       asegurarQueLaReversionSigueVigente(fila.venueId, { fromVenueId: migration.fromVenueId, toVenueId: migration.toVenueId })
       // Pantalla del cliente (§4.3): la terminal regresa a su origen; su diseño y su acuse se borran en esta transacción.
-      await borrarDisenoAlCambiarDeNegocio(tx, {
+      const { cambio } = await borrarDisenoAlCambiarDeNegocio(tx, {
         terminalId,
         toVenueId: migration.fromVenueId,
         reason: 'migration_reverted',
         staffId: actor.staffId ?? null,
       })
+      // Varias cajas (D-M18): si de verdad regresa de sucursal, toma la caja que le toca en el origen. Una migración diferida
+      // que nunca la mudó (protocolo 2) la deja donde está, con su caja.
+      const caja = cambio ? await cajaAlRegresar(tx, terminalId, migration.fromVenueId) : null
       // Bypass updateTerminal: restoring must not enqueue another wipe.
       await tx.terminal.update({
         where: { id: terminalId },
         data: {
           venueId: migration.fromVenueId,
           assignedMerchantIds: migration.previousMerchantIds ?? [],
+          ...(caja && { cashRegisterId: caja.cashRegisterId, sinCaja: caja.sinCaja }),
         },
       })
       if (migration.createdVenuePaymentConfigId) {
@@ -797,17 +808,23 @@ export async function migrateDiscard(terminalId: string, actor: TerminalActor, s
     if (revert?.fromVenueId) {
       // Pantalla del cliente (§4.3): la terminal regresa a su origen; su diseño y su acuse se borran en esta transacción,
       // antes de escribir `venueId` (después, el gancho leería el origen y no borraría nada).
-      await borrarDisenoAlCambiarDeNegocio(tx, {
+      const { cambio } = await borrarDisenoAlCambiarDeNegocio(tx, {
         terminalId,
         toVenueId: revert.fromVenueId,
         reason: 'migration_reverted',
         staffId: actor.staffId ?? null,
       })
+      // Varias cajas (D-M18): si de verdad regresa de sucursal, toma la caja que le toca en el origen.
+      const caja = cambio ? await cajaAlRegresar(tx, terminalId, revert.fromVenueId) : null
       // Direct write, NOT updateTerminal: the "blindar" auto-wipe would queue a fresh
       // FACTORY_RESET on the revert and re-create the very blocker we are clearing.
       await tx.terminal.update({
         where: { id: terminalId },
-        data: { venueId: revert.fromVenueId, assignedMerchantIds: revert.previousMerchantIds ?? [] },
+        data: {
+          venueId: revert.fromVenueId,
+          assignedMerchantIds: revert.previousMerchantIds ?? [],
+          ...(caja && { cashRegisterId: caja.cashRegisterId, sinCaja: caja.sinCaja }),
+        },
       })
       if (revert.createdVenuePaymentConfigId) {
         await tx.venuePaymentConfig.deleteMany({ where: { id: revert.createdVenuePaymentConfigId } })

@@ -173,15 +173,15 @@ describe('cierre de caja con llave', () => {
     const id = await abrir()
     await prisma.cashDrawerSession.update({ where: { id }, data: { shiftId: null } }) // gaveta sin liga, turno abierto
     let foto: unknown = null
-    const real = turnoDeCaja.turnoAbiertoDelNegocio
+    const real = turnoDeCaja.turnoAbiertoDeLaCaja
     // Justo cuando el POS busca el turno para ligar, el cierre automático le gana la caja.
-    jest.spyOn(turnoDeCaja, 'turnoAbiertoDelNegocio').mockImplementationOnce(async (db, v) => {
+    jest.spyOn(turnoDeCaja, 'turnoAbiertoDeLaCaja').mockImplementationOnce(async (db, v, caja) => {
       await prisma.cashDrawerSession.update({
         where: { id },
         data: { status: 'CLOSED', closedAt: new Date(), closedByStaffId: null, closedByName: AUTO_CLOSED_BY_NAME, actualAmount: null },
       })
       foto = await prisma.cashDrawerSession.findUnique({ where: { id } })
-      return real(db, v)
+      return real(db, v, caja)
     })
     await expect(cerrar({ sessionId: id, localId: llave() })).rejects.toMatchObject({ statusCode: 409, code: 'CAJA_YA_CERRADA' })
     expect(foto).not.toBeNull()

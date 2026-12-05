@@ -18,11 +18,16 @@ import logger from '../../config/logger'
 export const getCurrent = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { venueId } = req.params
-    const session = await cashDrawerService.getCurrentSession(venueId, (req as any).puedeVerEsperado === true)
+    const pedida = typeof req.query.caja === 'string' && req.query.caja ? req.query.caja : undefined
+    const r = await cashDrawerService.getCajaActual(venueId, (req as any).puedeVerEsperado === true, pedida)
 
+    // Varias cajas (Task 8): `data` sigue siendo la sesión abierta o null (lo que leen las apps viejas); lo nuevo viaja al lado.
     return res.json({
       success: true,
-      data: session,
+      data: r.sesion,
+      caja: r.caja,
+      efectivoAntesDeAbrir: r.efectivoAntesDeAbrir,
+      ultimaCerradaId: r.ultimaCerradaId,
     })
   } catch (error) {
     next(error)
@@ -63,7 +68,7 @@ export const openSession = async (req: Request, res: Response, next: NextFunctio
     const staffId = req.authContext?.userId || ''
     // `localId` y `openedAt` son ADITIVOS (Task 8b N1): llave idempotente de la apertura y hora REAL del
     // aparato. Van crudos al servicio, que los valida (400) — igual que `localId` en pay-in/pay-out.
-    const { startingAmount, deviceName, staffName, localId, openedAt } = req.body
+    const { startingAmount, deviceName, staffName, localId, openedAt, cajaId } = req.body
 
     if (startingAmount === undefined || startingAmount === null) {
       return res.status(400).json({ success: false, message: 'startingAmount es requerido' })
@@ -78,6 +83,8 @@ export const openSession = async (req: Request, res: Response, next: NextFunctio
         deviceName,
         localId,
         openedAt,
+        // Varias cajas (aditivo): la caja que se abre; ausente = la principal. Lo valida el servicio (400).
+        cajaId,
       },
       (req as any).puedeVerEsperado === true,
     )
@@ -319,7 +326,9 @@ export const getTenderBreakdown = async (req: Request, res: Response, next: Next
       return res.status(400).json({ success: false, message: 'from/to deben ser fechas ISO válidas' })
     }
 
-    const result = await cashDrawerService.getTenderBreakdown(venueId, from, to)
+    // Varias cajas (D-M17d): con `?sesionId=` el desglose es el de ESA sesión (el corte que se pinta o se reimprime).
+    const sesionId = typeof req.query.sesionId === 'string' && req.query.sesionId ? req.query.sesionId : undefined
+    const result = await cashDrawerService.getTenderBreakdown(venueId, from, to, sesionId)
     return res.json({ success: true, data: result })
   } catch (error) {
     next(error)

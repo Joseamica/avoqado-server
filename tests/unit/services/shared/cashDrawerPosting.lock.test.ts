@@ -23,6 +23,7 @@ const VENUE = 'venue-1'
 const venta = (over: Record<string, unknown> = {}) => ({
   venueId: VENUE,
   paymentId: 'p-1',
+  caja: { tipo: 'PRINCIPAL' as const },
   method: 'CASH',
   status: 'COMPLETED',
   type: 'REGULAR',
@@ -115,6 +116,7 @@ describe('candado de sesión al sumar al cajón (P1 venta tardía)', () => {
     const out = await postCashRefundToDrawer({
       venueId: VENUE,
       refundPaymentId: 'r-1',
+      caja: { tipo: 'PRINCIPAL' as const },
       method: 'CASH',
       status: 'COMPLETED',
       type: 'REFUND',

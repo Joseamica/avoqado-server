@@ -157,6 +157,12 @@ export class SingleFlightCache<V> {
     return this.arrancar(llave, calcular, undefined, true)
   }
 
+  /** Borra lo guardado y anula el vuelo de esa llave: la siguiente lectura consulta de nuevo (un vuelo viejo ya no se guarda). */
+  olvidar(llave: string): void {
+    this.entradas.delete(llave)
+    this.anularVuelo(llave)
+  }
+
   sizeForTests(): { entradas: number; enVuelo: number } {
     return { entradas: this.entradas.size, enVuelo: this.vuelos.size }
   }

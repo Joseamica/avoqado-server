@@ -31,7 +31,7 @@ import { createOrder, createOrderWithItems } from '@/services/tpv/order.tpv.serv
 import { assignTable } from '@/services/tpv/table.tpv.service'
 
 const VENUE = 'venue-1'
-const TURNO = { venueId: VENUE, status: 'OPEN', endTime: null }
+const TURNO = { venueId: VENUE, cashRegisterId: null, status: 'OPEN', endTime: null }
 
 /** Lo que de verdad se persistió en la orden (el primer `order.create` de la corrida). */
 const datosDeLaOrden = () => (prismaMock.order.create as jest.Mock).mock.calls[0]?.[0]?.data

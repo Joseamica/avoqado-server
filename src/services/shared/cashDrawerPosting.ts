@@ -59,6 +59,10 @@ import logger from '../../config/logger'
 import { ConflictError } from '../../errors/AppError'
 import { logAction } from '../dashboard/activity-log.service'
 import { paymentCountsAsDrawerCash, TenderSemanticsPayment } from './tenderSemantics'
+import { type Caja, cajaKey, sesionAbiertaWhere } from './cajaDelAparato'
+import { businessDayStart } from './cashDrawerAutoClose'
+import { DEFAULT_TIMEZONE, formatInVenueTimezone, isValidTimezone } from '../../utils/datetime'
+import { utcTs } from '../../utils/sqlDates'
 
 /**
  * Prefijo de la llave de idempotencia de los eventos que crea el SERVIDOR.
@@ -152,6 +156,11 @@ export function cashRefundDrawerLocalId(refundPaymentId: string): string {
 export interface CashSaleDrawerPosting extends TenderSemanticsPayment {
   venueId: string
   paymentId: string
+  /**
+   * Varias cajas (Task 5): la caja del cobro (la guardada en el pago, `cajaDelPago`). Sin `targetSessionId`, el movimiento va a la gaveta
+   * abierta de ESA caja; «Ninguna» no entra a ningún cajón (`NOT_DRAWER_CASH`).
+   */
+  caja: Caja
   /** `Payment.status` — sólo un cobro COMPLETED movió dinero. */
   status: string
   /** `Payment.type` — REGULAR / FAST / REFUND / TEST. */
@@ -199,6 +208,14 @@ export interface CashSaleDrawerPosting extends TenderSemanticsPayment {
    * contó el cajón de SU turno: no entra a la caja abierta de hoy (su cierre firmaría un faltante falso) ni a la cerrada.
    */
   ventaDeTurnoCerrado?: boolean
+  /** Task 7 (regla 2): la nota del CASH_SALE adoptado de antes de abrir (`notaAntesDeAbrir`). Sin ella, sin nota (como siempre). */
+  nota?: string | null
+  /**
+   * Codex vc-codigo-r1 #1: `Payment.horaDelCobro` y `Payment.createdAt`. Sin `targetSessionId`, un cobro hecho ANTES de que abriera la
+   * caja abierta de ahora no entra por su llegada: lo decide `cajonQueAdoptaElCobro` (regla 2 con su nota, o «Sin caja»).
+   */
+  horaDelCobro?: Date | null
+  llegada?: Date | null
 }
 
 export type CashSaleDrawerOutcome =
@@ -241,6 +258,8 @@ export async function postCashSaleToDrawer(posting: CashSaleDrawerPosting): Prom
     if (posting.type === 'REFUND' || posting.type === 'TEST') return 'NOT_DRAWER_CASH'
     // D4: el de una venta tardía ya está en el cajón de su turno cerrado; ningún otro lo vuelve a contar.
     if (posting.ventaDeTurnoCerrado) return 'NOT_DRAWER_CASH'
+    // Varias cajas: el aparato «Ninguna» no maneja efectivo; su cobro no entra a ningún cajón.
+    if (posting.caja.tipo === 'NINGUNA') return 'NOT_DRAWER_CASH'
 
     // 🔴 La ÚNICA respuesta válida a "¿este dinero está en el cajón?".
     if (!paymentCountsAsDrawerCash(posting)) return 'NOT_DRAWER_CASH'
@@ -256,15 +275,29 @@ export async function postCashSaleToDrawer(posting: CashSaleDrawerPosting): Prom
     // efectivo: un movimiento de caja en cero sólo ensucia el listado del corte.
     if (total.plus(terceros.isNegative() ? 0 : terceros).lessThanOrEqualTo(0)) return 'NOT_DRAWER_CASH'
 
-    const session = posting.targetSessionId
+    let nota = posting.nota ?? null
+    let session = posting.targetSessionId
       ? await prisma.cashDrawerSession.findFirst({
           where: { id: posting.targetSessionId, venueId: posting.venueId },
           select: { id: true },
         })
       : await prisma.cashDrawerSession.findFirst({
-          where: { venueId: posting.venueId, status: 'OPEN' },
-          select: { id: true },
+          where: sesionAbiertaWhere(posting.venueId, posting.caja),
+          select: { id: true, openedAt: true },
         })
+    // Codex vc-codigo-r1 #1: la regla 1 es la LLEGADA salvo que el aparato diga que cobró antes de que abriera esa caja.
+    const abrio = session && 'openedAt' in session ? (session.openedAt as Date | null) : null
+    if (session && abrio && posting.horaDelCobro && posting.horaDelCobro < abrio) {
+      const decision = await cajonQueAdoptaElCobro(prisma, {
+        venueId: posting.venueId,
+        caja: posting.caja,
+        llegada: posting.llegada ?? new Date(),
+        horaDelCobro: posting.horaDelCobro,
+        porCuentaDeTercero: new Decimal(String(posting.thirdPartyCashAmount ?? 0)).greaterThan(0),
+      })
+      session = decision ? { id: decision.sesionId } : null
+      if (decision?.antesDeAbrir) nota = await notaAntesDeAbrirDelNegocio(posting.venueId, posting.horaDelCobro)
+    }
     // 🔴 FAIL-OPEN: sin caja abierta no pasa nada y el cobro sigue. La caja PREVIENE
     // descuadres, no autoriza ventas.
     if (!session) return 'NO_OPEN_DRAWER'
@@ -316,7 +349,7 @@ export async function postCashSaleToDrawer(posting: CashSaleDrawerPosting): Prom
         staffId: posting.staffId || 'SYSTEM',
         staffName,
         orderId: posting.orderId || null,
-        note: null,
+        note: nota,
         localId: cashSaleDrawerLocalId(posting.paymentId),
       })
     }
@@ -388,6 +421,11 @@ export interface CashRefundDrawerPosting extends TenderSemanticsPayment {
   /** Id del `Payment` de tipo REFUND. De él se DERIVA la llave de idempotencia. */
   refundPaymentId: string
   /**
+   * Varias cajas (Task 5, D-M15): la caja de la que sale el efectivo (la guardada en el reembolso). Sin `targetSessionId`, el PAY_OUT va a
+   * la gaveta abierta de ESA caja; «Ninguna» no saca de ningún cajón.
+   */
+  caja: Caja
+  /**
    * Efectivo devuelto, en unidades mayores (pesos). Se normaliza a POSITIVO: el
    * `Payment` del reembolso viaja en negativo y `calculateExpectedAmount` resta los
    * PAY_OUT, así que un monto negativo SUMARÍA al cajón — el mismo signo invertido
@@ -445,6 +483,7 @@ export async function postCashRefundToDrawer(posting: CashRefundDrawerPosting): 
     // EN SILENCIO (comprobado con curl), y un vale que cuenta como efectivo físico
     // (`tenderCountsAsCash`) se quedaba fuera del arqueo.
     if (!paymentCountsAsDrawerCash(posting)) return 'NOT_DRAWER_CASH'
+    if (posting.caja.tipo === 'NINGUNA') return 'NOT_DRAWER_CASH'
 
     // El Payment del reembolso es negativo; el PAY_OUT siempre es positivo.
     const total = new Decimal(String(posting.amount ?? 0)).abs()
@@ -456,7 +495,7 @@ export async function postCashRefundToDrawer(posting: CashRefundDrawerPosting): 
           select: { id: true },
         })
       : await prisma.cashDrawerSession.findFirst({
-          where: { venueId: posting.venueId, status: 'OPEN' },
+          where: sesionAbiertaWhere(posting.venueId, posting.caja),
           select: { id: true },
         })
     // 🔴 FAIL-OPEN: sin caja abierta no pasa nada y el reembolso sigue su curso. La caja
@@ -524,14 +563,14 @@ export async function postCashRefundToDrawer(posting: CashRefundDrawerPosting): 
  */
 export async function postPayOutInTx(
   tx: Prisma.TransactionClient,
-  i: { venueId: string; amount: Decimal; reason: string; idempotencyKey: string; staffId: string; orderId?: string | null },
+  i: { venueId: string; caja: Caja; amount: Decimal; reason: string; idempotencyKey: string; staffId: string; orderId?: string | null },
 ): Promise<string> {
   const previo = await tx.cashDrawerEvent.findFirst({
     where: { venueId: i.venueId, localId: i.idempotencyKey },
     select: { id: true },
   })
   if (previo) return previo.id
-  const sessionId = await cajaAbiertaBloqueadaEnTx(tx, i.venueId)
+  const sessionId = await cajaAbiertaBloqueadaEnTx(tx, i.venueId, i.caja)
   if (!sessionId) throw new ConflictError('Abre caja para devolver en efectivo.', 'CASH_DRAWER_NOT_OPEN')
   const event = await tx.cashDrawerEvent.create({
     data: {
@@ -550,11 +589,17 @@ export async function postPayOutInTx(
   return event.id
 }
 
-/** La caja OPEN del negocio, bloqueada `FOR UPDATE` en `tx` (un cierre en vuelo la saca del `WHERE` al re-evaluarlo). `null` = no hay. */
-async function cajaAbiertaBloqueadaEnTx(tx: Prisma.TransactionClient, venueId: string): Promise<string | null> {
+/**
+ * La gaveta OPEN de la caja `caja`, bloqueada `FOR UPDATE` en `tx` (un cierre en vuelo la saca del `WHERE` al re-evaluarlo). `null` = no
+ * hay (y «Ninguna» nunca tiene).
+ */
+async function cajaAbiertaBloqueadaEnTx(tx: Prisma.TransactionClient, venueId: string, caja: Caja): Promise<string | null> {
+  if (caja.tipo === 'NINGUNA') return null
+  const id = cajaKey(caja)
+  const deLaCaja = id ? Prisma.sql`"cashRegisterId" = ${id}` : Prisma.sql`"cashRegisterId" IS NULL`
   const [session] = await tx.$queryRaw<Array<{ id: string }>>`
     SELECT id FROM "CashDrawerSession"
-    WHERE "venueId" = ${venueId} AND status = 'OPEN'
+    WHERE "venueId" = ${venueId} AND ${deLaCaja} AND status = 'OPEN'
     ORDER BY "openedAt" DESC, id DESC
     LIMIT 1
     FOR UPDATE`
@@ -568,8 +613,8 @@ async function cajaAbiertaBloqueadaEnTx(tx: Prisma.TransactionClient, venueId: s
  * revierte (409). Se pide ANTES de reclamar el turno: Order → Payment → caja → Shift, el mismo orden que el cierre de caja (caja →
  * turno). Devuelve el id de la caja bloqueada; el `PAY_OUT` va con `salidaDelReembolsoEnTx` en ESA caja.
  */
-export async function cajaParaDevolverEnTx(tx: Prisma.TransactionClient, venueId: string): Promise<string> {
-  const sessionId = await cajaAbiertaBloqueadaEnTx(tx, venueId)
+export async function cajaParaDevolverEnTx(tx: Prisma.TransactionClient, venueId: string, caja: Caja): Promise<string> {
+  const sessionId = await cajaAbiertaBloqueadaEnTx(tx, venueId, caja)
   if (!sessionId) throw new ConflictError('Abre la caja para devolver en efectivo', 'CASH_DRAWER_NOT_OPEN')
   return sessionId
 }
@@ -833,4 +878,421 @@ async function resolveStaffName(staffId?: string | null, db: Pick<Prisma.Transac
   } catch {
     return 'Sistema'
   }
+}
+
+// ============================================================================
+// LA RED DE SEGURIDAD: EL EFECTIVO COBRADO ANTES DE ABRIR (Task 7, hz:de3ca3e4:D1)
+// ============================================================================
+
+/**
+ * 🔴 CONTRATO CON EL POS, como `DRAWER_REFUND_NOTE_PREFIX`: el corte separa por este prefijo la venta que se cobró antes de abrir la
+ * caja y se sumó a la apertura del mismo día. La nota la arma SÓLO `notaAntesDeAbrir`.
+ */
+export const NOTA_ANTES_DE_ABRIR = 'Antes de abrir la caja · '
+
+/** «Antes de abrir la caja · 09:11», con la hora de pared de la sucursal. */
+export function notaAntesDeAbrir(hora: Date, tz: string): string {
+  return `${NOTA_ANTES_DE_ABRIR}${formatInVenueTimezone(hora, isValidTimezone(tz) ? tz : DEFAULT_TIMEZONE, 'HH:mm')}`
+}
+
+/** ¿El pago es efectivo del cajón? (`paymentCountsAsDrawerCash` en SQL). Lo usan la apertura, la hoja y el «Cierre del día». */
+export const SQL_ES_EFECTIVO = (alias: 'p' | 'r') =>
+  Prisma.sql`(${Prisma.raw(alias)}."fundsFlow" = 'CASH_DRAWER' OR (${Prisma.raw(alias)}."fundsFlow" IS NULL AND (${Prisma.raw(alias)}.method = 'CASH' OR ${Prisma.raw(alias)}."tenderCountsAsCash" = true)))`
+
+/**
+ * Venta y devoluciones juntas (regla 2): la venta `p` tiene un reembolso en efectivo del que no sabemos de qué cajón salió: sin hora
+ * (panel, MCP) o hecho en un aparato «Ninguna» (M-1, decisión: «ninguno de los dos»; si la venta entrara y el reembolso no, el esperado
+ * quedaría alto por lo devuelto). Aparta la venta entera: los dos quedan en «Sin caja», donde el gerente revisa lo que el sistema no
+ * puede asignar. Lo usan la apertura, la hoja y el conciliador; `decidir` dice lo mismo con `reembolsosEnEfectivo`.
+ */
+export const SQL_REEMBOLSO_QUE_APARTA = Prisma.sql`EXISTS (
+  SELECT 1 FROM "Payment" r
+  WHERE r."venueId" = p."venueId" AND r.type = 'REFUND' AND r.status = 'COMPLETED'
+    AND r."processorData" ->> 'originalPaymentId' = p.id
+    AND ${SQL_ES_EFECTIVO('r')}
+    AND (
+      (r."processorData" -> 'exchange' IS NULL AND (r."horaDelCobro" IS NULL OR r."sinCaja" = true))
+      -- Codex vc-codigo-r1 #3: la diferencia en efectivo de un «Cambio» hecho con la caja cerrada salió a «sin caja»; la venta tampoco entra.
+      OR (r."processorData" -> 'exchange' ->> 'role' = 'DIFFERENCE' AND EXISTS (
+        SELECT 1 FROM "Exchange" x
+        WHERE x."venueId" = r."venueId" AND x.id = r."processorData" -> 'exchange' ->> 'exchangeId' AND x."cashDrawerSessionId" IS NULL
+      ))
+    )
+)`
+
+type Db = Pick<Prisma.TransactionClient, 'venue' | 'cashRegister' | 'cashDrawerSession'>
+type Sesion = { id: string; openedAt: Date; closedAt: Date | null }
+
+/** Lo que hace falta de un pago para decidir a qué sesión va su efectivo. */
+export interface PagoParaElCajon {
+  venueId: string
+  caja: Caja
+  /** `Payment.createdAt`: cuándo LLEGÓ al servidor. La regla 1 decide por ella. */
+  llegada: Date
+  /** `Payment.horaDelCobro`: la hora segura del aparato (Task 3). `null` = desconocida (TPV vieja, panel, MCP, hora descartada). */
+  horaDelCobro: Date | null
+  marcas?: { ventaDeTurnoCerrado?: boolean; cajaDeLaVentaCerrada?: boolean; cajaDeLaVenta?: string | null }
+  /** Sólo un abono de «Cambio»: `undefined` = no es Cambio; `null` = eligió «sin caja»; id = la sesión que eligió. */
+  exchangeEleccion?: string | null
+  /**
+   * Los reembolsos en efectivo de esta venta (sin los de un Cambio). Uno sin hora (panel, MCP) o de un aparato «Ninguna» aparta la venta
+   * entera (`SQL_REEMBOLSO_QUE_APARTA`).
+   */
+  reembolsosEnEfectivo?: Array<{ horaDelCobro: Date | null; sinCaja?: boolean }>
+  /** Rappi 2b: cobró algo por cuenta de un tercero. Queda fuera de la regla 2, igual que en la apertura (I-1). */
+  porCuentaDeTercero?: boolean
+}
+
+/** El inicio del día de negocio (4:00 en la zona de la sucursal) en el que cae `t`. */
+const inicioDelDia = (t: Date, tz: string) => businessDayStart(t, tz)
+const DIA_Y_MAS_MS = 26 * 60 * 60 * 1000
+
+/**
+ * La decisión, sin base: `sesiones` son las de la caja del pago (pueden venir de más). Regla 1: la que cubre la LLEGADA, salvo que
+ * el aparato diga que cobró antes de que abriera. Regla 2: con hora conocida, la primera que abrió DESPUÉS del cobro, si el pago llegó
+ * antes de que cerrara, si el cobro es del mismo día de negocio que esa apertura y posterior al último cierre de la caja.
+ */
+function decidir(pago: PagoParaElCajon, sesiones: Sesion[], tz: string): { sesionId: string; antesDeAbrir: boolean } | null {
+  const llegada = pago.llegada.getTime()
+  const hora = pago.horaDelCobro?.getTime() ?? null
+  const cubre = sesiones
+    .filter(s => s.openedAt.getTime() <= llegada && (s.closedAt == null || llegada <= s.closedAt.getTime()))
+    .sort((a, b) => b.openedAt.getTime() - a.openedAt.getTime())[0]
+  if (cubre && (hora == null || hora >= cubre.openedAt.getTime())) return { sesionId: cubre.id, antesDeAbrir: false }
+
+  if (hora == null) return null
+  if (pago.porCuentaDeTercero) return null
+  if ((pago.reembolsosEnEfectivo ?? []).some(r => r.horaDelCobro == null || r.sinCaja)) return null
+  const siguiente = sesiones.filter(s => s.openedAt.getTime() > hora).sort((a, b) => a.openedAt.getTime() - b.openedAt.getTime())[0]
+  if (!siguiente) return null
+  if (siguiente.closedAt && llegada > siguiente.closedAt.getTime()) return null
+  if (hora < inicioDelDia(siguiente.openedAt, tz).getTime()) return null
+  const ultimoCierre = Math.max(
+    0,
+    ...sesiones.filter(s => s.closedAt && s.openedAt.getTime() < siguiente.openedAt.getTime()).map(s => s.closedAt!.getTime()),
+  )
+  if (hora < ultimoCierre) return null
+  return { sesionId: siguiente.id, antesDeAbrir: true }
+}
+
+async function zonaDe(db: Pick<Prisma.TransactionClient, 'venue'>, venueId: string): Promise<string> {
+  const v = await db.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
+  return v?.timezone && isValidTimezone(v.timezone) ? v.timezone : DEFAULT_TIMEZONE
+}
+
+/** `notaAntesDeAbrir` con la zona de la sucursal (la leen el conciliador y el cobro de la cola). */
+export async function notaAntesDeAbrirDelNegocio(venueId: string, hora: Date, db: Pick<Prisma.TransactionClient, 'venue'> = prisma) {
+  return notaAntesDeAbrir(hora, await zonaDe(db, venueId))
+}
+
+async function cajaArchivada(db: Pick<Prisma.TransactionClient, 'cashRegister'>, venueId: string, cashRegisterId: string | null) {
+  if (!cashRegisterId) return false
+  const caja = await db.cashRegister.findFirst({ where: { id: cashRegisterId, venueId }, select: { archivedAt: true } })
+  return !caja || caja.archivedAt != null
+}
+
+/**
+ * ¿A qué sesión de caja va el efectivo de este pago? `null` = a ninguna («Sin caja»). Lo usan el conciliador y el cobro de la cola del
+ * POS que llega con la caja ya abierta. `antesDeAbrir` = regla 2: el movimiento lleva la nota `notaAntesDeAbrir`.
+ */
+export async function cajonQueAdoptaElCobro(db: Db, pago: PagoParaElCajon): Promise<{ sesionId: string; antesDeAbrir: boolean } | null> {
+  if (pago.caja.tipo === 'NINGUNA') return null
+  if (pago.marcas?.ventaDeTurnoCerrado || pago.marcas?.cajaDeLaVentaCerrada) return null
+  if (pago.marcas?.cajaDeLaVenta) return { sesionId: pago.marcas.cajaDeLaVenta, antesDeAbrir: false }
+  if (pago.exchangeEleccion === null) return null
+  if (pago.exchangeEleccion !== undefined) {
+    const elegida = await db.cashDrawerSession.findFirst({
+      where: { id: pago.exchangeEleccion, venueId: pago.venueId },
+      select: { id: true },
+    })
+    if (elegida) return { sesionId: elegida.id, antesDeAbrir: false }
+  }
+  const cashRegisterId = cajaKey(pago.caja)
+  const hora = pago.horaDelCobro
+  const desde = new Date(Math.min(pago.llegada.getTime(), hora?.getTime() ?? Infinity) - DIA_Y_MAS_MS)
+  const hasta = new Date(Math.max(pago.llegada.getTime(), (hora?.getTime() ?? 0) + DIA_Y_MAS_MS))
+  const sesiones = await db.cashDrawerSession.findMany({
+    where: { venueId: pago.venueId, cashRegisterId, openedAt: { lte: hasta }, OR: [{ closedAt: null }, { closedAt: { gte: desde } }] },
+    select: { id: true, openedAt: true, closedAt: true },
+    orderBy: { openedAt: 'asc' },
+    take: 50,
+  })
+  const decision = decidir(pago, sesiones, await zonaDe(db, pago.venueId))
+  if (decision?.antesDeAbrir && (await cajaArchivada(db, pago.venueId, cashRegisterId))) return null
+  return decision
+}
+
+interface FilaAntesDeAbrir {
+  id: string
+  orderId: string | null
+  amount: Prisma.Decimal
+  tipAmount: Prisma.Decimal | null
+  cashRoundingAmount: Prisma.Decimal | null
+  horaDelCobro: Date
+  processedById: string | null
+  method: string
+  fundsFlow: string | null
+  tenderTypeId: string | null
+  tenderCountsAsCash: boolean | null
+  ventaId?: string
+}
+
+interface Ventana {
+  venueId: string
+  cashRegisterId: string | null
+  /** La apertura (real o la de ahora, para la hoja). Se adopta lo cobrado ANTES de ella. */
+  openedAt: Date
+  /** Si la sesión ya cerró: sólo lo que llegó antes del cierre. */
+  closedAt: Date | null
+  /** max(inicio del día de negocio de la apertura, último cierre de la caja). */
+  desde: Date
+}
+
+/** La ventana de la regla 2 para una apertura de la caja. `null` si la caja está archivada. */
+async function ventanaAntesDeAbrir(
+  db: Pick<Prisma.TransactionClient, 'venue' | 'cashRegister' | 'cashDrawerSession'>,
+  s: { venueId: string; cashRegisterId: string | null; openedAt: Date; closedAt: Date | null; excepto?: string },
+): Promise<Ventana | null> {
+  if (await cajaArchivada(db, s.venueId, s.cashRegisterId)) return null
+  const tz = await zonaDe(db, s.venueId)
+  const previa = await db.cashDrawerSession.findFirst({
+    where: {
+      venueId: s.venueId,
+      cashRegisterId: s.cashRegisterId,
+      openedAt: { lt: s.openedAt },
+      closedAt: { not: null },
+      ...(s.excepto ? { id: { not: s.excepto } } : {}),
+    },
+    select: { closedAt: true },
+    orderBy: { closedAt: 'desc' },
+  })
+  const inicio = inicioDelDia(s.openedAt, tz)
+  const desde = previa?.closedAt && previa.closedAt > inicio ? previa.closedAt : inicio
+  return { venueId: s.venueId, cashRegisterId: s.cashRegisterId, openedAt: s.openedAt, closedAt: s.closedAt, desde }
+}
+
+const LOTE_ANTES_DE_ABRIR = 200
+
+/**
+ * La selección de la regla 2: ventas en efectivo de ESA caja cobradas en un aparato (con hora) antes de abrir, sin su movimiento, sin
+ * marcas, sin un reembolso sin hora; y sus reembolsos en efectivo de antes de abrir. Usa el índice `Payment(venueId, status, createdAt)`
+ * acotado por `desde` (la llegada nunca es anterior a la hora del cobro).
+ */
+async function seleccionAntesDeAbrir(
+  db: Pick<Prisma.TransactionClient, '$queryRaw'>,
+  v: Ventana,
+  despuesDe: { hora: Date; id: string } | null,
+): Promise<{ ventas: FilaAntesDeAbrir[]; reembolsos: FilaAntesDeAbrir[]; siguiente: { hora: Date; id: string } | null }> {
+  const hastaElCierre = (alias: 'p' | 'r') =>
+    v.closedAt ? Prisma.sql`AND ${Prisma.raw(alias)}."createdAt" <= ${utcTs(v.closedAt)}` : Prisma.empty
+  const ventas = await db.$queryRaw<FilaAntesDeAbrir[]>`
+    SELECT p.id, p."orderId", p.amount, p."tipAmount", p."cashRoundingAmount", p."horaDelCobro", p."processedById",
+           p.method, p."fundsFlow", p."tenderTypeId", p."tenderCountsAsCash"
+    FROM "Payment" p
+    WHERE p."venueId" = ${v.venueId}
+      AND p.status = 'COMPLETED'
+      AND p.type NOT IN ('REFUND', 'TEST')
+      AND p."sinCaja" = false
+      AND p."cashRegisterId" IS NOT DISTINCT FROM ${v.cashRegisterId}
+      AND p."originSystem" = 'AVOQADO'
+      AND p."createdAt" >= ${utcTs(v.desde)}
+      ${hastaElCierre('p')}
+      AND p."horaDelCobro" >= ${utcTs(v.desde)}
+      AND p."horaDelCobro" < ${utcTs(v.openedAt)}
+      AND ${SQL_ES_EFECTIVO('p')}
+      -- ponytail: lo cobrado por cuenta de Rappi antes de abrir queda fuera (su PAY_IN lleva el número de pedido), también en decidir y
+      -- en el conciliador (I-1); si un día pasa, se agrega en los tres.
+      AND COALESCE(p."thirdPartyCashAmount", 0) = 0
+      AND p."posRawData" ->> 'ventaDeTurnoCerrado' IS NULL
+      AND p."posRawData" ->> 'cajaDeLaVentaCerrada' IS NULL
+      AND p."posRawData" ->> 'cajaDeLaVenta' IS NULL
+      AND NOT EXISTS (
+        SELECT 1 FROM "CashDrawerEvent" e WHERE e."venueId" = p."venueId" AND e."localId" = ${SERVER_CASH_SALE_LOCAL_ID_PREFIX} || p.id
+      )
+      -- Un abono de Cambio va a la caja que eligió el Cambio (o a ninguna); sólo si eligió una que el servidor no conoce, como sin elección.
+      AND NOT EXISTS (
+        SELECT 1 FROM "Exchange" x
+        WHERE x."venueId" = p."venueId" AND x."newOrderId" = p."orderId" AND ((x.result->'paymentIds') ? p.id)
+          AND (x."cashDrawerSessionId" IS NULL
+            OR EXISTS (SELECT 1 FROM "CashDrawerSession" s WHERE s.id = x."cashDrawerSessionId" AND s."venueId" = p."venueId"))
+      )
+      -- Venta y devoluciones juntas: un reembolso en efectivo sin hora o de un aparato «Ninguna» deja la venta entera en «Sin caja».
+      AND NOT ${SQL_REEMBOLSO_QUE_APARTA}
+      ${despuesDe ? Prisma.sql`AND (p."horaDelCobro", p.id) > (${utcTs(despuesDe.hora)}, ${despuesDe.id})` : Prisma.empty}
+    ORDER BY p."horaDelCobro" ASC, p.id ASC
+    LIMIT ${LOTE_ANTES_DE_ABRIR}
+  `
+  // El cursor sale de la última fila LEÍDA (no de las filtradas): un lote lleno de no-efectivo no puede volver a leerse para siempre.
+  const ultima = ventas.length === LOTE_ANTES_DE_ABRIR ? ventas[ventas.length - 1] : null
+  const siguiente = ultima ? { hora: ultima.horaDelCobro, id: ultima.id } : null
+  const efectivo = ventas.filter(f => paymentCountsAsDrawerCash(f))
+  if (efectivo.length === 0) return { ventas: [], reembolsos: [], siguiente }
+  const reembolsos = await db.$queryRaw<FilaAntesDeAbrir[]>`
+    SELECT r.id, r."orderId", r.amount, r."tipAmount", NULL::decimal AS "cashRoundingAmount", r."horaDelCobro", r."processedById",
+           r.method, r."fundsFlow", r."tenderTypeId", r."tenderCountsAsCash", r."processorData" ->> 'originalPaymentId' AS "ventaId"
+    FROM "Payment" r
+    WHERE r."venueId" = ${v.venueId}
+      AND r.type = 'REFUND'
+      AND r.status = 'COMPLETED'
+      AND r."sinCaja" = false
+      AND r."createdAt" >= ${utcTs(v.desde)}
+      ${hastaElCierre('r')}
+      AND r."processorData" ->> 'originalPaymentId' IN (${Prisma.join(efectivo.map(f => f.id))})
+      AND r."processorData" -> 'exchange' IS NULL
+      AND r."horaDelCobro" < ${utcTs(v.openedAt)}
+      AND ${SQL_ES_EFECTIVO('r')}
+      AND NOT EXISTS (
+        SELECT 1 FROM "CashDrawerEvent" e WHERE e."venueId" = r."venueId" AND e."localId" = ${SERVER_REFUND_LOCAL_ID_PREFIX} || r.id
+      )
+    ORDER BY r."horaDelCobro" ASC, r.id ASC
+    LIMIT ${efectivo.length * 20}
+  `
+  return { ventas: efectivo, reembolsos: reembolsos.filter(f => paymentCountsAsDrawerCash(f)), siguiente }
+}
+
+const totalDeLaVenta = (f: FilaAntesDeAbrir) => {
+  const venta = new Decimal(String(f.amount ?? 0)).plus(new Decimal(String(f.tipAmount ?? 0)))
+  const pedido = new Decimal(String(f.cashRoundingAmount ?? 0))
+  const ajuste = venta.plus(pedido).isNegative() ? venta.negated() : pedido
+  return { total: venta.plus(ajuste), ajuste }
+}
+const totalDelReembolso = (f: FilaAntesDeAbrir) => new Decimal(String(f.amount ?? 0)).plus(new Decimal(String(f.tipAmount ?? 0))).abs()
+
+/**
+ * Regla 2 dentro de la transacción de quien abre o cierra, con la sesión ya bajo `FOR UPDATE` (o recién creada): anota en ESA sesión lo
+ * cobrado antes de abrir (y sus reembolsos), con su nota. Idempotente por la llave del movimiento. Devuelve cuántos movimientos escribió.
+ * ponytail: lotes de 200 dentro de la MISMA transacción; pasar a varias transacciones si un día de una caja pasa de miles de cobros
+ * antes de abrir.
+ */
+export async function adoptarLoDeAntesDeAbrir(
+  tx: Prisma.TransactionClient,
+  sesion: { id: string; venueId: string; cashRegisterId: string | null; openedAt: Date },
+): Promise<number> {
+  const v = await ventanaAntesDeAbrir(tx, { ...sesion, closedAt: null, excepto: sesion.id })
+  if (!v) return 0
+  const tz = await zonaDe(tx, sesion.venueId)
+  const nombres = new Map<string, string>()
+  const nombre = async (staffId: string | null) => {
+    const k = staffId ?? ''
+    if (!nombres.has(k)) nombres.set(k, await resolveStaffName(staffId, tx))
+    return nombres.get(k)!
+  }
+  let escritos = 0
+  let despuesDe: { hora: Date; id: string } | null = null
+  for (;;) {
+    const lote = await seleccionAntesDeAbrir(tx, v, despuesDe)
+    const filas: Prisma.CashDrawerEventCreateManyInput[] = []
+    for (const f of lote.ventas) {
+      const { total, ajuste } = totalDeLaVenta(f)
+      if (total.lessThanOrEqualTo(0)) continue
+      filas.push({
+        sessionId: sesion.id,
+        venueId: sesion.venueId,
+        type: 'CASH_SALE',
+        amount: total,
+        cashRoundingAmount: ajuste,
+        staffId: f.processedById || 'SYSTEM',
+        staffName: await nombre(f.processedById),
+        orderId: f.orderId,
+        note: notaAntesDeAbrir(f.horaDelCobro, tz),
+        localId: cashSaleDrawerLocalId(f.id),
+      })
+    }
+    for (const f of lote.reembolsos) {
+      filas.push({
+        sessionId: sesion.id,
+        venueId: sesion.venueId,
+        type: 'PAY_OUT',
+        amount: totalDelReembolso(f),
+        staffId: f.processedById || 'SYSTEM',
+        staffName: await nombre(f.processedById),
+        orderId: f.orderId,
+        note: DRAWER_REFUND_NOTE_PREFIX,
+        localId: cashRefundDrawerLocalId(f.id),
+      })
+    }
+    if (filas.length > 0) escritos += (await tx.cashDrawerEvent.createMany({ data: filas, skipDuplicates: true })).count
+    if (!lote.siguiente) break
+    despuesDe = lote.siguiente
+  }
+  if (escritos > 0) {
+    logger.info('💵 [CASH-DRAWER] Efectivo cobrado antes de abrir sumado a la caja', {
+      venueId: sesion.venueId,
+      sessionId: sesion.id,
+      escritos,
+    })
+  }
+  return escritos
+}
+
+/**
+ * Lo que `adoptarLoDeAntesDeAbrir` anotaría, sin escribir (D-M8: la hoja «Antes de abrir» y la apertura dicen lo mismo). Con una sesión,
+ * la suya; con una caja, una apertura AHORA (con la caja ya abierta, `null`). `null` = nada. `cents` = ventas − reembolsos;
+ * `desde` = la hora del primer cobro.
+ */
+export async function efectivoAntesDeAbrir(
+  db: Pick<Prisma.TransactionClient, 'venue' | 'cashRegister' | 'cashDrawerSession' | '$queryRaw'>,
+  sesionOCaja:
+    | { venueId: string; sesion: { id: string; cashRegisterId: string | null; openedAt: Date; closedAt?: Date | null } }
+    | { venueId: string; caja: Caja; ahora?: Date },
+): Promise<{ cents: number; desde: Date } | null> {
+  let s: { venueId: string; cashRegisterId: string | null; openedAt: Date; closedAt: Date | null; excepto?: string }
+  if ('sesion' in sesionOCaja) {
+    const { sesion } = sesionOCaja
+    s = {
+      venueId: sesionOCaja.venueId,
+      cashRegisterId: sesion.cashRegisterId,
+      openedAt: sesion.openedAt,
+      closedAt: sesion.closedAt ?? null,
+      excepto: sesion.id,
+    }
+  } else {
+    if (sesionOCaja.caja.tipo === 'NINGUNA') return null
+    const abierta = await db.cashDrawerSession.findFirst({
+      where: sesionAbiertaWhere(sesionOCaja.venueId, sesionOCaja.caja),
+      select: { id: true },
+    })
+    // Codex vc-codigo-r1 #10: la hoja es de ANTES de abrir. Con la caja abierta (casi todo el día, también para las apps viejas que
+    // llaman `/current` sin leer este campo) no se recorre nada: lo que llegue tarde lo anotan el conciliador o el barrido del cierre.
+    if (abierta) return null
+    s = {
+      venueId: sesionOCaja.venueId,
+      cashRegisterId: cajaKey(sesionOCaja.caja),
+      openedAt: sesionOCaja.ahora ?? new Date(),
+      closedAt: null,
+    }
+  }
+  const v = await ventanaAntesDeAbrir(db, s)
+  if (!v) return null
+  let cents = 0
+  let desde: Date | null = null
+  let despuesDe: { hora: Date; id: string } | null = null
+  for (;;) {
+    const lote = await seleccionAntesDeAbrir(db, v, despuesDe)
+    for (const f of lote.ventas) {
+      const { total } = totalDeLaVenta(f)
+      if (total.lessThanOrEqualTo(0)) continue
+      cents += total.times(100).round().toNumber()
+      if (!desde || f.horaDelCobro < desde) desde = f.horaDelCobro
+    }
+    for (const f of lote.reembolsos) cents -= totalDelReembolso(f).times(100).round().toNumber()
+    if (!lote.siguiente) break
+    despuesDe = lote.siguiente
+  }
+  return desde ? { cents, desde } : null
+}
+
+/**
+ * El barrido antes de cada firma (vc-r3 #2): dentro de la transacción del cierre, `SELECT … FOR UPDATE` de la sesión ABIERTA (patrón
+ * de `cajaAbiertaBloqueadaEnTx`) → regla 2 → y después el CAS de quien cierra. Así «Debe haber» ya incluye lo cobrado antes de abrir.
+ * Si la sesión ya no está abierta no hace nada: el CAS de quien cierra pierde igual, y como es la misma transacción no queda nada
+ * escrito por el perdedor.
+ */
+export async function adoptarAntesDeFirmar(tx: Prisma.TransactionClient, venueId: string, sessionId: string): Promise<number> {
+  const [sesion] = await tx.$queryRaw<Array<{ id: string; cashRegisterId: string | null; openedAt: Date }>>`
+    SELECT id, "cashRegisterId", "openedAt" FROM "CashDrawerSession"
+    WHERE id = ${sessionId} AND "venueId" = ${venueId} AND status = 'OPEN'
+    FOR UPDATE`
+  if (!sesion) return 0
+  return adoptarLoDeAntesDeAbrir(tx, { id: sesion.id, venueId, cashRegisterId: sesion.cashRegisterId, openedAt: sesion.openedAt })
 }

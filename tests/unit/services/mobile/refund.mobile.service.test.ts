@@ -192,7 +192,7 @@ describe('createRefund (móvil) — convención canónica de reembolso', () => {
       // — filtrarlo sacaba de todo turno a quien no había abierto uno. Igualdad EXACTA,
       // no `objectContaining`: con él, volver a colar `staffId` seguiría pasando.
       expect(prismaMock.shift.findFirst).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { venueId: VENUE, endTime: null, status: { in: ['OPEN', 'CLOSING'] } } }),
+        expect.objectContaining({ where: { venueId: VENUE, cashRegisterId: null, endTime: null, status: { in: ['OPEN', 'CLOSING'] } } }),
       )
       expect(createdPayment.shiftId).toBe('shift-1')
       expect(createdPayment.processorData).toMatchObject({ shiftBackfilled: true })

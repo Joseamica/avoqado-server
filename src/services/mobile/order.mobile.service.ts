@@ -95,7 +95,7 @@ import { conservarDescuentoHistorico, revertirDescuentoDelRenglon, sincronizarRe
 import { applyPromotionToOrder, type PromotionSelection } from '../promotions/promotion.service'
 import { assertVenueSalesEnabled } from '../venueSalesGuard'
 import { paymentCountsAsDrawerCash, TENDER_SEMANTICS_SELECT } from '../shared/tenderSemantics'
-import { esChoqueDelUnico, turnoAbiertoDelNegocio, type UnicoParcial } from '../shared/turnoDeCaja'
+import { esChoqueDelUnico, turnoAbiertoDeLaCaja, type UnicoParcial } from '../shared/turnoDeCaja'
 import {
   clienteYaLigadoALaVenta,
   esChoqueDeUnico,
@@ -227,6 +227,8 @@ import {
   type CambioDePrecio,
 } from './precioQueVioElCliente'
 import { capturadaAntesDeLlegar, conHoraRealDelAparato, horaRealDelAparato, llegadaDeLaPeticion } from '../shared/horaRealDelAparato'
+import { cajaDelCobroDeLaPeticion, prepararCajaDelCobro } from '../shared/cajaDelCobro'
+import { cajaDelPago, sesionAbiertaWhere } from '../shared/cajaDelAparato'
 
 /**
  * «Cobrar sin red» (S6): una venta de la cola de una TERMINAL que sube más de estos minutos después de cobrarse no manda comanda a
@@ -2331,7 +2333,6 @@ export async function crearVentaDeMostradorEnTx(
   // (`../shared/turnoDeCaja.ts`), resuelto con el MISMO cliente de la transacción — pasar
   // `prisma` aquí se saldría de ella. Desde la fase 1, `getActiveShifts` cuenta las órdenes
   // del turno agrupando por `Order.shiftId`. Opcional: sin turno abierto la venta ocurre igual.
-  const turnoVivo = await turnoAbiertoDelNegocio(tx, venueId)
   // «Cobrar sin red» (D4): una venta tardía de un turno que ya no es el vivo no entra al nuevo (su pago tampoco: `registrarAbonoEnTx`).
   // Codex servidor r1 #1: sólo si es un turno REAL de este negocio; uno inventado o ajeno se ignora (el vivo, como hoy).
   // S3: también la caja que el POS capturó al vender (su turno ligado, o «caja cerrada sin turno» ⇒ aparte). Una sola regla con el
@@ -2342,6 +2343,13 @@ export async function crearVentaDeMostradorEnTx(
     porConciliar: input.turnoPorConciliar === true,
     turnoDelServidor: input.turnoDelServidor === true,
   })
+  // Varias cajas: el turno vivo es el de la caja en que se VENDIÓ (la caja capturada o su turno; si no, lo que dijo el cobro o el
+  // aparato), la misma que el claim le da a su pago: la orden y su cobro quedan en el mismo turno.
+  const cajaDeLaVenta = await cajaDelCobroDeLaPeticion(tx, venueId, {
+    sesionCapturadaId: ventaDeLaCola.cajaId ?? null,
+    turnoCapturadoId: ventaDeLaCola.expectedShiftId,
+  })
+  const turnoVivo = await turnoAbiertoDeLaCaja(tx, venueId, cajaDeLaVenta)
   const turnoDeLaOrden = await turnoDeLaOrdenQueNace(tx, venueId, ventaDeLaCola, turnoVivo)
 
   const createdOrder = await tx.order.create({
@@ -5274,6 +5282,8 @@ export interface AbonoEnTx {
   cajaAlCobrarId: string | null
   /** S3 (Codex r6 código #1): es la caja que el POS capturó al cobrar sin red; vale también si la cerró el sistema sin conteo. */
   cajaAlCobrarEsDeLaVenta: boolean
+  /** Task 7: la apertura de esa caja. Un cobro de la cola hecho ANTES de ella se decide con `cajonQueAdoptaElCobro`. */
+  cajaAlCobrarAbrio?: Date | null
   newPayment: any
   /** El `paymentStatus` que se GUARDÓ (una venta cerrada conserva el suyo: REFUNDED sigue REFUNDED). */
   paymentStatus: 'PAID' | 'PARTIAL' | 'REFUNDED'
@@ -5841,6 +5851,23 @@ export async function registrarAbonoEnTx(
     logger.warn(`payCash: la copia del ticket no cuadra con lo cobrado o no cabe; no se guarda (orden ${orderId})`)
   }
 
+  const horaDelAparatoDelCobro = entrada.createdAt
+    ? null
+    : horaRealDelAparato(
+        {
+          isOfflineReplay: entrada.isOfflineReplay,
+          createdAtLocal: entrada.horaDelAparato !== undefined ? entrada.horaDelAparato : entrada.createdAtLocal,
+        },
+        llegadaDeLaPeticion(entrada.llegada),
+      )
+  // Varias cajas (D-M4): la caja en que se hizo el cobro (la sesión o el turno que capturó la venta de la cola, si no lo que dijo el
+  // cobro o el aparato); la extensión la pone en este create.
+  const cajaDelCobroPreparada = await prepararCajaDelCobro(tx, venueId, {
+    sesionCapturadaId: ventaDeLaCola.cajaId ?? null,
+    turnoCapturadoId: entrada.turnoDelServidor === true ? null : (entrada.shiftIdDeLaVenta ?? null),
+    clientCreatedAt: horaDelAparatoDelCobro,
+  })
+
   const newPayment = await tx.payment.create({
     data: {
       venueId,
@@ -5850,15 +5877,7 @@ export async function registrarAbonoEnTx(
       // Con una fecha contable explícita (operación compuesta, nunca de la cola) no se escribe: su `createdAt` ya es la que vale.
       // La cota de 24 h se mide contra la LLEGADA de la petición (Codex D93 r2 #2), no contra el momento de escribir.
       // (propiedad escrita, no `...`: la gramática cerrada del cobro, paymentShiftClaim.callers.guard)
-      clientCreatedAt: entrada.createdAt
-        ? null
-        : horaRealDelAparato(
-            {
-              isOfflineReplay: entrada.isOfflineReplay,
-              createdAtLocal: entrada.horaDelAparato !== undefined ? entrada.horaDelAparato : entrada.createdAtLocal,
-            },
-            llegadaDeLaPeticion(entrada.llegada),
-          ),
+      clientCreatedAt: horaDelAparatoDelCobro,
       processorData: copiaDelTicket ? ({ lineasDelTicket: copiaDelTicket } as unknown as Prisma.InputJsonValue) : undefined,
       amount: amountDecimal,
       tipAmount: tipDecimal,
@@ -6059,8 +6078,9 @@ export async function registrarAbonoEnTx(
   // Codex r5 código #3: el replay con su caja capturada sólo anota en ESA caja; nunca en la que se abrió después. Codex r6 código #1: vale
   // abierta o cerrada SOLA por el sistema (sin conteo: el billete está ahí y nadie firmó); contada, la repone el barrido en su ventana.
   // Un cobro en línea, como antes.
+  // Varias cajas (Task 5): la abierta de la caja DEL COBRO (la que `prepararCajaDelCobro` le puso al pago); «Ninguna», ninguna.
   const cajaAlCobrar =
-    shiftClaim.saleShiftId || shiftClaim.saleDrawerId
+    shiftClaim.saleShiftId || shiftClaim.saleDrawerId || (!ventaDeLaCola.cajaId && cajaDelCobroPreparada.tipo === 'NINGUNA')
       ? null
       : await tx.cashDrawerSession.findFirst({
           where: ventaDeLaCola.cajaId
@@ -6069,14 +6089,15 @@ export async function registrarAbonoEnTx(
                 venueId,
                 OR: [{ status: 'OPEN' }, { status: 'CLOSED', actualAmount: null, closedByStaffId: null }],
               }
-            : { venueId, status: 'OPEN', openedAt: { lte: newPayment.createdAt } },
-          select: { id: true },
+            : { ...sesionAbiertaWhere(venueId, cajaDelCobroPreparada), openedAt: { lte: newPayment.createdAt } },
+          select: { id: true, openedAt: true },
         })
   await input.dentroDeLaTx?.(tx, { orderId, paymentId: newPayment.id })
 
   return {
     cajaAlCobrarId: cajaAlCobrar?.id ?? null,
     cajaAlCobrarEsDeLaVenta: Boolean(ventaDeLaCola.cajaId),
+    cajaAlCobrarAbrio: cajaAlCobrar?.openedAt ?? null,
     newPayment,
     paymentStatus: cobro.paymentStatus,
     isFullyPaid: efectosDeSaldar,
@@ -6659,14 +6680,49 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
   //
   // Los retornos idempotentes de arriba (llave repetida, ganador de la carrera P2002)
   // NO llaman aquí a propósito: el movimiento lo creó la llamada que sí cobró.
-  // Sin caja abierta al cobrar no hay movimiento: como el conciliador, una venta sin caja no entra a la que se abra después.
-  if (paymentResult.cajaAlCobrarId)
+  // Sin caja abierta al cobrar no hay movimiento aquí: lo cobrado antes de abrir lo suma la apertura de esa caja el mismo día de negocio
+  // (Task 7, regla 2), o queda en «Sin caja». Un cobro de la cola hecho ANTES de que abriera la caja que lo ve llegar no entra por su
+  // llegada: la hora del aparato no elige sesión, sólo aparta (`cajonQueAdoptaElCobro`: con su nota, o a ninguna).
+  let cajonDelCobro = paymentResult.cajaAlCobrarId
+  let notaDelCobro: string | null = null
+  const horaDelAparato: Date | null = paymentResult.newPayment?.horaDelCobro ?? null
+  if (
+    cajonDelCobro &&
+    !paymentResult.cajaAlCobrarEsDeLaVenta &&
+    horaDelAparato &&
+    paymentResult.cajaAlCobrarAbrio &&
+    horaDelAparato < paymentResult.cajaAlCobrarAbrio
+  ) {
+    try {
+      const { cajonQueAdoptaElCobro, notaAntesDeAbrirDelNegocio } = await import('@/services/shared/cashDrawerPosting')
+      const decision = await cajonQueAdoptaElCobro(prisma, {
+        venueId,
+        caja: cajaDelPago(paymentResult.newPayment),
+        llegada: paymentResult.newPayment.createdAt,
+        horaDelCobro: horaDelAparato,
+        // Rappi 2b fuera de la regla 2, como la apertura y el conciliador (I-1).
+        porCuentaDeTercero: paymentResult.tercerosCents > 0,
+      })
+      cajonDelCobro = decision?.sesionId ?? null
+      if (decision?.antesDeAbrir) notaDelCobro = await notaAntesDeAbrirDelNegocio(venueId, horaDelAparato)
+    } catch (err) {
+      // Sin decisión no se anota: el conciliador lo decide en su siguiente pasada (nunca en una caja equivocada).
+      cajonDelCobro = null
+      logger.error('[ORDER.MOBILE] No se pudo decidir la caja de un cobro de antes de abrir (payment unaffected)', {
+        paymentId: payment.id,
+        error: err instanceof Error ? err.message : String(err),
+      })
+    }
+  }
+  if (cajonDelCobro)
     try {
       const { postCashSaleToDrawer } = await import('@/services/shared/cashDrawerPosting')
       await postCashSaleToDrawer({
         venueId,
         paymentId: payment.id,
-        targetSessionId: paymentResult.cajaAlCobrarId,
+        caja: cajaDelPago(paymentResult.newPayment),
+        targetSessionId: cajonDelCobro,
+        ...(notaDelCobro ? { nota: notaDelCobro } : {}),
         exigirAbierta: true,
         admiteCerradaSinConteo: paymentResult.cajaAlCobrarEsDeLaVenta,
         // El método REAL: un cobro declarado a mano (terminal ajena, transferencia)

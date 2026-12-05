@@ -40,6 +40,7 @@ import { assertDeviceActionSupported } from '../device-capabilities.service'
 import { isProviderCompatibleWithBrand } from '../../lib/providerDeviceCompatibility'
 import { getEffectivePaymentConfig } from '../organization-payment-config.service'
 import { borrarDisenoAlCambiarDeNegocio, invalidateCustomerDisplayCache } from '@/services/customer-display/customerDisplayVenueChange'
+import { cajaPorDefectoDelNegocio } from '@/services/shared/cajaPorDefecto'
 import { logAction } from '../dashboard/activity-log.service'
 
 /** Estados en los que un comando todavía puede entregarse o pedir permiso para ejecutarse. */
@@ -591,7 +592,11 @@ export class TpvCommandQueueService {
     const transition = await prisma.$transaction(async tx => {
       const command = await tx.tpvCommandQueue.findUnique({
         where: { id: commandId },
-        include: { terminal: { select: { id: true, name: true, serialNumber: true, venueId: true, commandSessionId: true, brand: true } } },
+        include: {
+          terminal: {
+            select: { id: true, name: true, serialNumber: true, venueId: true, commandSessionId: true, brand: true, type: true },
+          },
+        },
       })
       if (!command) throw new NotFoundError(`Command ${commandId} not found`)
       if (terminalId && terminalId !== command.terminalId && !sameTerminalSerial(terminalId, command.terminal.serialNumber)) {
@@ -666,13 +671,20 @@ export class TpvCommandQueueService {
           reason: 'terminal_moved',
           staffId: command.requestedBy === 'system' ? null : command.requestedBy,
         })
+        // Varias cajas (D-M18): en la sucursal nueva su caja de antes no existe; toma la que le toca ahí.
+        const caja = await cajaPorDefectoDelNegocio(tx, intent.toVenueId, command.terminal.type)
         const moved = await tx.terminal.updateMany({
           where: {
             id: command.terminalId,
             venueId: command.venueId,
             ...(intent.organizationId && { venue: { organizationId: intent.organizationId } }),
           },
-          data: { venueId: intent.toVenueId, assignedMerchantIds: intent.assignedMerchantIds },
+          data: {
+            venueId: intent.toVenueId,
+            assignedMerchantIds: intent.assignedMerchantIds,
+            cashRegisterId: caja.cashRegisterId,
+            sinCaja: caja.sinCaja,
+          },
         })
         if (moved.count !== 1) throw new ConflictError('La terminal cambió; cancela y vuelve a validar')
         terminalMudada = true

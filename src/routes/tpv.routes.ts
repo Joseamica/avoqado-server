@@ -1,4 +1,5 @@
 import { permisoDeReembolsoSegunElCobro } from '../middlewares/permisoDeReembolso.middleware'
+import { cajaDelCobroDelCuerpo } from '../services/shared/cajaDelCobro'
 import { PaymentStatus, StaffRole } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
 import express, { NextFunction, Request, Response } from 'express'
@@ -3114,6 +3115,10 @@ router.post(
   avisarSiLaVentaDeLaColaFalla,
   // D8: sin «Cobrar», una tarjeta que el banco YA aprobó se registra igual (y se avisa al dueño); lo demás sigue en 403.
   checkPermission('payments:create', { tarjetaYaCobrada: true }),
+  // Varias cajas: DESPUÉS del aviso (un 400 por `cajaDelCobro` de una venta de la cola también avisa al gerente) y del permiso (el
+  // aviso exige el permiso justo detrás), y ANTES de validar
+  // el cuerpo (`validateRequest` lo reemplaza con lo que declara su esquema y borraría `cajaDelCobro`).
+  cajaDelCobroDelCuerpo,
   validateRequest(recordPaymentParamsSchema),
   validateRequest(recordPaymentBodySchema),
   paymentController.recordPayment,
@@ -3242,6 +3247,10 @@ router.post(
   avisarSiLaVentaDeLaColaFalla,
   // D8: sin «Cobrar», una tarjeta que el banco YA aprobó se registra igual (y se avisa al dueño); lo demás sigue en 403.
   checkPermission('payments:create', { tarjetaYaCobrada: true }),
+  // Varias cajas: DESPUÉS del aviso (un 400 por `cajaDelCobro` de una venta de la cola también avisa al gerente) y del permiso (el
+  // aviso exige el permiso justo detrás), y ANTES de validar
+  // el cuerpo (`validateRequest` lo reemplaza con lo que declara su esquema y borraría `cajaDelCobro`).
+  cajaDelCobroDelCuerpo,
   validateRequest(recordFastPaymentParamsSchema),
   validateRequest(recordPaymentBodySchema),
   paymentController.recordFastPayment,

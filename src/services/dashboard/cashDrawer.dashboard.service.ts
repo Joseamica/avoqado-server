@@ -23,6 +23,7 @@
 import { Decimal } from '@prisma/client/runtime/library'
 import prisma from '@/utils/prismaClient'
 import { calculateExpectedAmount } from '@/services/mobile/cash-drawer.mobile.service'
+import { NOMBRE_DE_LA_PRINCIPAL } from '@/services/shared/cajaDelAparato'
 
 const money = (v: unknown): number => Number(Number(v).toFixed(2))
 
@@ -45,6 +46,9 @@ export interface DrawerSessionView {
    * turno: no se adivina la liga hacia atrás. NO es dinero, así que no lo esconde el conteo ciego.
    */
   shiftId: string | null
+  /** Varias cajas (aditivo, Task 11): la caja de esta gaveta. `cajaId` null = «Caja principal». No es dinero: no lo esconde el conteo ciego. */
+  cajaId?: string | null
+  cajaNombre?: string
   // 🔴 OPCIONALES por el conteo ciego: a quien no tiene `cash-drawer:view-expected` no se
   // le sirven mientras la caja está ABIERTA. No basta con ocultar `expectedAmount`, porque
   // `startingAmount + cashSales + payIns − payOuts` ES el esperado.
@@ -103,6 +107,8 @@ function toView(session: any, incluirEsperado = false): DrawerSessionView {
     closedByName: session.closedByName ?? null,
     closedAt: session.closedAt ? session.closedAt.toISOString() : null,
     shiftId: session.shiftId ?? null,
+    cajaId: session.cashRegisterId ?? null,
+    cajaNombre: session.cashRegister?.name ?? NOMBRE_DE_LA_PRINCIPAL,
     ...(revelar
       ? {
           startingAmount: money(session.startingAmount),
@@ -121,7 +127,7 @@ function toView(session: any, incluirEsperado = false): DrawerSessionView {
   }
 }
 
-const EVENTS_INCLUDE = { events: { orderBy: { createdAt: 'asc' as const } } }
+const EVENTS_INCLUDE = { events: { orderBy: { createdAt: 'asc' as const } }, cashRegister: { select: { name: true } } }
 
 /** La caja de AHORA: la sesión abierta (si hay) y las anomalías que el dueño debe saber. */
 export async function getDrawerStatus(venueId: string, incluirEsperado = false): Promise<DrawerStatus> {
@@ -129,18 +135,25 @@ export async function getDrawerStatus(venueId: string, incluirEsperado = false):
     where: { venueId, status: 'OPEN' },
     include: EVENTS_INCLUDE,
     orderBy: { openedAt: 'desc' },
+    // Una abierta por caja (índices únicos): el tope sólo frena un dato roto, nunca esconde una caja real.
+    take: 100,
   })
 
+  // Varias cajas (Task 5): cada caja tiene su gaveta abierta; la anomalía es que la MISMA caja tenga dos.
   const anomalies: DrawerAnomaly[] = []
-  if (open.length > 1) {
-    anomalies.push({
-      code: 'MULTIPLE_OPEN_SESSIONS',
-      sessionIds: open.map(s => s.id),
-      message: `Hay ${open.length} cajas abiertas al mismo tiempo; el sistema espera una sola por sucursal.`,
-    })
-  }
+  const porCaja = new Map<string, typeof open>()
+  for (const s of open) porCaja.set(s.cashRegisterId ?? '', [...(porCaja.get(s.cashRegisterId ?? '') ?? []), s])
+  for (const mismas of porCaja.values())
+    if (mismas.length > 1)
+      anomalies.push({
+        code: 'MULTIPLE_OPEN_SESSIONS',
+        sessionIds: mismas.map(s => s.id),
+        message: `Hay ${mismas.length} sesiones abiertas de la misma caja al mismo tiempo; el sistema espera una sola por caja.`,
+      })
 
-  return { open: open.length ? toView(open[0], incluirEsperado) : null, anomalies }
+  // `open` sigue siendo una (el contrato de siempre): la de la principal si está abierta; si no, la más reciente.
+  const principal = porCaja.get('')?.[0] ?? open[0]
+  return { open: principal ? toView(principal, incluirEsperado) : null, anomalies }
 }
 
 export interface DrawerSessionsQuery {
