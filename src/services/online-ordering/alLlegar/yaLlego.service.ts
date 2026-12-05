@@ -70,8 +70,7 @@ export async function yaLlego(p: {
   let preparado: QuoteResult
   let cierreEnCero: { marcarCocina: boolean; minutes: number }
   try {
-    await assertOperationalVenue(venueId)
-    await assertOrderingPlan(venueId)
+    await negocioYPlan(venueId)
     preparado = await prepararPedido({ venueId, items, now: p.now ?? new Date() }, { modoCaja: true })
     cierreEnCero = await prepararCierreEnCero(venueId)
   } catch (error) {
@@ -99,6 +98,16 @@ export async function yaLlego(p: {
           const ahora = p.now ?? new Date()
           const sinVida = await desenlaceSinVida(tx, g, ahora)
           if (sinVida) return { r: sinVida, cerrado: null, despertar: null }
+          // Otra vez bajo el candado (Codex cajas-android r1 #2): si el plan venció o el negocio dejó de operar mientras esta petición
+          // esperaba, otra caja («Revisar») ya pudo contestar NO_SE_PUEDE_CONVERTIR con el guardado vivo; aquí se contesta lo mismo y
+          // no nace la cuenta. La revisión de afuera se queda: evita cotizar para nada.
+          try {
+            await negocioYPlan(venueId)
+          } catch (error) {
+            const desenlace = await desenlaceDeLaPreparacion(venueId, error)
+            if (!desenlace) throw error
+            return { r: { ...desenlace, folio: g.folio }, cerrado: null, despertar: null }
+          }
 
           const tope = new Prisma.Decimal(p.totalAceptado ?? g.total)
           const created = await crearCuentaEnTx(
@@ -362,6 +371,12 @@ async function estadoDelFolio(db: Prisma.TransactionClient, venueId: string, ord
   return pedido === OnlineOrderStatus.ACCEPTED || pedido === OnlineOrderStatus.READY || esVentaCerrada(cuenta.paymentStatus)
     ? 'POR_ENTREGAR'
     : 'POR_PAGAR'
+}
+
+/** Negocio operativo y plan de pedidos en línea: afuera de los candados y otra vez bajo ellos, antes de crear la cuenta. */
+async function negocioYPlan(venueId: string): Promise<void> {
+  await assertOperationalVenue(venueId)
+  await assertOrderingPlan(venueId)
 }
 
 /** Los rechazos de la preparación que son desenlaces de la caja; cualquier otro (503 del plan, la base) sale tal cual. */

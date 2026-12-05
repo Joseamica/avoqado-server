@@ -477,6 +477,43 @@ describe('yaLlego: lo que no se puede convertir no escribe nada', () => {
     expect(await llamar()).toEqual({ outcome: 'CANCELADO', folio: FOLIO })
   })
 
+  // Carrera (Codex cajas-android r1 #2): A pasa el plan fuera del candado y se demora; vence el plan; B («Revisar») contesta
+  // NO_SE_PUEDE_CONVERTIR con el guardado vivo; A retoma. Bajo el candado A debe contestar lo mismo que B, sin crear la cuenta.
+  it('el plan vence entre la revisión de afuera y el candado: NO_SE_PUEDE_CONVERTIR (PLAN), sin crear la cuenta', async () => {
+    ;(assertOrderingPlan as jest.Mock)
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new ForbiddenError('Sin pedidos en línea', 'PLAN_REQUIRED'))
+
+    const r = await llamar()
+
+    expect(r).toEqual({ outcome: 'NO_SE_PUEDE_CONVERTIR', folio: FOLIO, motivo: 'PLAN' })
+    expect(assertOrderingPlan).toHaveBeenCalledTimes(2)
+    // La segunda revisión va bajo el candado: después del FOR UPDATE del guardado.
+    expect((assertOrderingPlan as jest.Mock).mock.invocationCallOrder[1]).toBeGreaterThan(Math.max(...forUpdates()))
+    expect(crearCuentaEnTx).not.toHaveBeenCalled()
+    sinEscribir()
+  })
+
+  it('el negocio deja de operar entre la revisión de afuera y el candado: NO_SE_PUEDE_CONVERTIR (NEGOCIO_INACTIVO)', async () => {
+    ;(assertOperationalVenue as jest.Mock)
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new NotFoundError('Negocio no encontrado', 'VENUE_NOT_FOUND'))
+
+    expect(await llamar()).toEqual({ outcome: 'NO_SE_PUEDE_CONVERTIR', folio: FOLIO, motivo: 'NEGOCIO_INACTIVO' })
+    expect(crearCuentaEnTx).not.toHaveBeenCalled()
+    sinEscribir()
+  })
+
+  it('bajo el candado no se pudo verificar el plan (503): sale tal cual y no nace nada', async () => {
+    ;(assertOrderingPlan as jest.Mock)
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new ServiceUnavailableError('Intenta de nuevo', 'FEATURE_CHECK_UNAVAILABLE'))
+
+    await expect(llamar()).rejects.toMatchObject({ code: 'FEATURE_CHECK_UNAVAILABLE' })
+    expect(crearCuentaEnTx).not.toHaveBeenCalled()
+    sinEscribir()
+  })
+
   it('un error que no es un desenlace (la base) sale tal cual', async () => {
     ;(crearCuentaEnTx as jest.Mock).mockRejectedValue(new Error('se cayó la conexión'))
 
