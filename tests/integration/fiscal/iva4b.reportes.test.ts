@@ -21,8 +21,6 @@ import { conProducto, limpiarNegocios, nuevoNegocio, type Negocio } from './excl
 
 // Las herramientas del MCP se llaman directo: el guardia y el plan no son lo que se prueba aquí (tienen sus suites).
 jest.mock('@/mcp/planGate', () => ({ planGateMessage: jest.fn().mockResolvedValue(null) }))
-// D18b: la prueba del coeficiente lee la fila de bitácora que escribe `logAction`; el arnés de integración la apaga para todos.
-jest.mock('@/services/dashboard/activity-log.service', () => jest.requireActual('@/services/dashboard/activity-log.service'))
 jest.mock('@/mcp/guard', () => ({
   createGuard: () => ({ venueFilter: (v: string) => ({ venueId: { in: [v] } }), requirePermission: jest.fn() }),
 }))

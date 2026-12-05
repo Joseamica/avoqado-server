@@ -5,7 +5,7 @@
  */
 import { registerAccountingTools } from '../../../src/mcp/tools/accounting'
 import type { McpScope } from '../../../src/mcp/scope'
-import { ConflictError } from '../../../src/errors/AppError'
+import { BadRequestError, ConflictError } from '../../../src/errors/AppError'
 import { getBusinessSummary, getIncomeStatement } from '@/services/dashboard/accounting.dashboard.service'
 
 const mockRequirePermission = jest.fn()
@@ -78,10 +78,12 @@ const mockIsr = jest.fn()
 jest.mock('@/services/fiscal/isr.service', () => ({ getIsrProvisional: (...a: unknown[]) => mockIsr(...(a as [])) }))
 const mockGetCoef = jest.fn()
 const mockSetCoef = jest.fn()
+const mockValidarCoef = jest.fn()
 jest.mock('@/services/fiscal/profitCoefficient.service', () => ({
   getProfitCoefficient: (...a: unknown[]) => mockGetCoef(...(a as [])),
   setProfitCoefficient: (...a: unknown[]) => mockSetCoef(...(a as [])),
   huellaDelCoeficiente: () => 'huella',
+  validarCoeficiente: (...a: unknown[]) => mockValidarCoef(...(a as [])),
 }))
 jest.mock('@/services/fiscal/fixedAsset.service', () => ({
   registerFixedAsset: (...a: unknown[]) => mockRegisterFixedAsset(...(a as [])),
@@ -725,7 +727,7 @@ describe('hz:7dc9092c:D18 (D18b) · ISR de una sociedad y su coeficiente de util
     zeroActivity: false,
   }
 
-  it('🔴 isr_provisional de una sociedad dice qué coeficiente usó y desde qué mes, sin renglones de deducciones', async () => {
+  it('🔴 isr_provisional de una sociedad dice qué coeficiente usó y desde qué mes; las deducciones quedan en 0 para quien ya las leía', async () => {
     mockPlanGate.mockResolvedValue(null)
     mockIsr.mockResolvedValue(sociedad)
     const out = parse(await call('isr_provisional', { venueId: 'v1', period: '2026-07', regime: 'GENERAL' }))
@@ -739,7 +741,9 @@ describe('hz:7dc9092c:D18 (D18b) · ISR de una sociedad y su coeficiente de util
       pagosProvisionalesPrevios: 22_212,
       isrAPagarEstimado: 3_702,
     })
-    expect(out).not.toHaveProperty('deduccionesAcumuladas')
+    // Compatibilidad (Codex código r1 #10): los tres campos de deducciones siguen, en 0; la retención acreditada es la del ejercicio.
+    expect(out).toMatchObject({ deduccionesAcumuladas: 0, costoDeVentasAcumulado: 0, deduccionInversionesAcumulada: 0 })
+    expect(out.retencionesIsrEsAcumuladaDelEjercicio).toBe(true)
     expect(out.nota).toContain('sociedad')
   })
 
@@ -769,6 +773,31 @@ describe('hz:7dc9092c:D18 (D18b) · ISR de una sociedad y su coeficiente de util
       ok: false,
       code: 'NO_ES_SOCIEDAD',
     })
+    expect(mockSetCoef).not.toHaveBeenCalled()
+  })
+
+  it('🔴 captura inválida o RFC en varias organizaciones: se dice ANTES de la vista previa, nunca después de confirmar (Codex código r1 #2 y #6)', async () => {
+    mockPlanGate.mockResolvedValue(null)
+    const vigente = {
+      needsFiscalSetup: false,
+      personaMoral: true,
+      rfc: 'EKU9003173C9',
+      coeficiente: 0.1,
+      desde: '2026-01',
+      ptuPagadaCents: 0,
+    }
+    mockGetCoef.mockResolvedValue(vigente)
+    mockValidarCoef.mockImplementation(() => {
+      throw new BadRequestError('El coeficiente de utilidad va de 0 a 9999.9999, con hasta 4 decimales (Reglamento de la LISR, art. 10).')
+    })
+    const invalida = parse(await call('set_profit_coefficient', { venueId: 'v1', desde: '2026-03', coeficiente: 0.12345 }))
+    expect(invalida).toMatchObject({ ok: false, code: 'CAPTURA_INVALIDA' })
+    expect(invalida).not.toHaveProperty('requiresConfirmation')
+    mockValidarCoef.mockReset()
+    mockGetCoef.mockResolvedValue({ ...vigente, rfcEnVariasOrganizaciones: true })
+    const varias = parse(await call('set_profit_coefficient', { venueId: 'v1', desde: '2026-03', coeficiente: 0.12 }))
+    expect(varias).toMatchObject({ ok: false, code: 'RFC_EN_VARIAS_ORGANIZACIONES' })
+    expect(varias).not.toHaveProperty('requiresConfirmation')
     expect(mockSetCoef).not.toHaveBeenCalled()
   })
 

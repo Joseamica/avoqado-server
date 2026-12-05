@@ -6,28 +6,34 @@ import { BadRequestError, ConflictError } from '../../../src/errors/AppError'
 
 jest.mock('../../../src/utils/prismaClient', () => ({
   __esModule: true,
-  default: { isrProfitCoefficient: { findMany: jest.fn(), upsert: jest.fn() }, $transaction: jest.fn(), $executeRaw: jest.fn() },
+  default: {
+    isrProfitCoefficient: { findMany: jest.fn(), upsert: jest.fn() },
+    venue: { findFirst: jest.fn() },
+    activityLog: { create: jest.fn() },
+    $transaction: jest.fn(),
+    $executeRaw: jest.fn(),
+  },
 }))
 jest.mock('../../../src/services/fiscal/chartOfAccounts.service', () => ({ resolveScopeOrNull: jest.fn() }))
-jest.mock('../../../src/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
 
 import prisma from '../../../src/utils/prismaClient'
 import { resolveScopeOrNull } from '../../../src/services/fiscal/chartOfAccounts.service'
-import { logAction } from '../../../src/services/dashboard/activity-log.service'
 import {
   coeficientesDelEjercicio,
   getProfitCoefficient,
   huellaDelCoeficiente,
   setProfitCoefficient,
+  validarCoeficiente,
 } from '../../../src/services/fiscal/profitCoefficient.service'
 
 const p = prisma as unknown as {
   isrProfitCoefficient: { findMany: jest.Mock; upsert: jest.Mock }
+  venue: { findFirst: jest.Mock }
+  activityLog: { create: jest.Mock }
   $transaction: jest.Mock
   $executeRaw: jest.Mock
 }
 const mScope = resolveScopeOrNull as jest.Mock
-const mLog = logAction as jest.Mock
 const SOCIEDAD = { organizationId: 'org1', rfc: 'EKU9003173C9' }
 const fila = (period: string, coef: string, ptuPaidCents = 0) => ({ id: `id-${period}`, period, profitCoefficient: coef, ptuPaidCents })
 
@@ -35,6 +41,8 @@ beforeEach(() => {
   jest.clearAllMocks()
   mScope.mockResolvedValue(SOCIEDAD)
   p.isrProfitCoefficient.findMany.mockResolvedValue([])
+  p.venue.findFirst.mockResolvedValue(null)
+  p.activityLog.create.mockResolvedValue({})
   p.$transaction.mockImplementation(async (fn: (tx: unknown) => unknown) => fn(p)) // la transacción usa el mismo doble
   p.isrProfitCoefficient.upsert.mockImplementation(async ({ create }: { create: Record<string, unknown> }) => ({ id: 'nuevo', ...create }))
 })
@@ -67,6 +75,7 @@ describe('getProfitCoefficient', () => {
       desde: '2026-03',
       ptuPagadaCents: 4_000_00,
       capturadoEnEsteMes: false,
+      rfcEnVariasOrganizaciones: false,
     })
   })
 
@@ -82,7 +91,7 @@ describe('getProfitCoefficient', () => {
 })
 
 describe('setProfitCoefficient', () => {
-  it('🔴 guarda «desde este mes» y deja en la bitácora el antes y el después, esperada', async () => {
+  it('🔴 guarda «desde este mes» y deja en la bitácora, en la MISMA transacción, el antes y el después', async () => {
     p.isrProfitCoefficient.findMany.mockResolvedValue([fila('2026-01', '0.3000')])
     const r = await setProfitCoefficient('v1', '2026-03', { coeficiente: 0.1234, ptuPagadaCents: 0 }, 'staff-1', 'DASHBOARD')
     expect(p.isrProfitCoefficient.upsert).toHaveBeenCalledWith({
@@ -90,21 +99,25 @@ describe('setProfitCoefficient', () => {
       create: { organizationId: 'org1', rfc: 'EKU9003173C9', period: '2026-03', profitCoefficient: '0.1234', ptuPaidCents: 0 },
       update: { profitCoefficient: '0.1234', ptuPaidCents: 0 },
     })
-    expect(mLog).toHaveBeenCalledWith({
-      staffId: 'staff-1',
-      venueId: 'v1',
-      organizationId: 'org1',
-      action: 'ISR_PROFIT_COEFFICIENT_SET',
-      entity: 'IsrProfitCoefficient',
-      entityId: 'nuevo',
-      data: {
-        rfc: 'EKU9003173C9',
-        periodo: '2026-03',
-        origen: 'DASHBOARD',
-        antes: { coeficiente: 0.3, desde: '2026-01', ptuPagadaCents: 0 },
-        despues: { coeficiente: 0.1234, desde: '2026-03', ptuPagadaCents: 0 },
-      },
+    expect(p.activityLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        staffId: 'staff-1',
+        venueId: 'v1',
+        organizationId: 'org1',
+        action: 'ISR_PROFIT_COEFFICIENT_SET',
+        entity: 'IsrProfitCoefficient',
+        entityId: 'nuevo',
+        data: {
+          rfc: 'EKU9003173C9',
+          periodo: '2026-03',
+          origen: 'DASHBOARD',
+          antes: { coeficiente: 0.3, desde: '2026-01', ptuPagadaCents: 0 },
+          despues: { coeficiente: 0.1234, desde: '2026-03', ptuPagadaCents: 0 },
+        },
+      }),
     })
+    // Dentro de la transacción: el upsert y la bitácora salen de la misma llamada a $transaction.
+    expect(p.$transaction).toHaveBeenCalledTimes(1)
     expect(r).toMatchObject({ coeficiente: 0.1234, desde: '2026-03', capturadoEnEsteMes: true })
   })
 
@@ -130,6 +143,31 @@ describe('setProfitCoefficient', () => {
     mScope.mockResolvedValue({ organizationId: 'org1', rfc: 'CACX7605101P8' })
     await expect(setProfitCoefficient('v1', '2026-03', { coeficiente: 0.1 }, 'staff-1', 'MCP')).rejects.toThrow('sociedad')
     expect(p.isrProfitCoefficient.upsert).not.toHaveBeenCalled()
+  })
+
+  it('🔴 si la bitácora no se escribe, el guardado falla (no hay «guardado» sin quién lo cambió; Codex código r1 #5)', async () => {
+    p.activityLog.create.mockRejectedValue(new Error('se cayó la base'))
+    await expect(setProfitCoefficient('v1', '2026-03', { coeficiente: 0.2 }, 'staff-1', 'DASHBOARD')).rejects.toThrow('se cayó la base')
+  })
+
+  it('🔴 más de 4 decimales de verdad no pasan ni se redondean en silencio; la PTU no pasa del tope de la columna (Codex código r1 #6)', () => {
+    for (const c of [0.10000000001, 0.12345, 1e-7]) expect(() => validarCoeficiente(c)).toThrow(BadRequestError)
+    for (const c of [0, 0.1, 0.0001, 0.018, 9999.9999]) expect(() => validarCoeficiente(c)).not.toThrow()
+    expect(() => validarCoeficiente(0.1, 2_147_483_648)).toThrow(BadRequestError)
+    expect(() => validarCoeficiente(0.1, 2_147_483_647)).not.toThrow()
+    expect(() => validarCoeficiente(0.1, 1.5)).toThrow(BadRequestError)
+  })
+
+  it('🔴 RFC en locales de otra organización: la lectura lo dice y la captura se niega con el código del ISR (Codex código r1 #2)', async () => {
+    p.venue.findFirst.mockResolvedValue({ id: 'otro-local' })
+    expect(await getProfitCoefficient('v1', '2026-03')).toMatchObject({ rfcEnVariasOrganizaciones: true })
+    const e = await setProfitCoefficient('v1', '2026-03', { coeficiente: 0.2 }, 'staff-1', 'MCP').catch((x: unknown) => x)
+    expect(e).toBeInstanceOf(ConflictError)
+    expect(e).toMatchObject({ code: 'RFC_EN_VARIAS_ORGANIZACIONES' })
+    expect(p.isrProfitCoefficient.upsert).not.toHaveBeenCalled()
+    expect(p.venue.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ organizationId: { not: 'org1' } }) }),
+    )
   })
 
   it('acepta un coeficiente mayor que 1 (hasta 9999.9999, Codex plan r2 #2) y el 0', async () => {

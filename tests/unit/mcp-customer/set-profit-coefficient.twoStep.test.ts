@@ -16,6 +16,7 @@ jest.mock('@/services/fiscal/profitCoefficient.service', () => ({
   getProfitCoefficient: (...a: unknown[]) => mockGet(...a),
   setProfitCoefficient: (...a: unknown[]) => mockSet(...a),
   huellaDelCoeficiente: () => 'huella-vigente',
+  validarCoeficiente: () => undefined,
 }))
 jest.mock('@/mcp/planGate', () => ({ planGateMessage: jest.fn().mockResolvedValue(null) }))
 jest.mock('@/services/access/access.service', () => ({

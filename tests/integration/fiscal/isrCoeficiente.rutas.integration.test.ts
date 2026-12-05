@@ -161,6 +161,7 @@ it('🔴 el GERENTE lo lee pero no lo cambia; el DUEÑO lo valida, lo guarda «d
     isrAPagarCents: 1_500,
   })
   const bitacora = await prisma.activityLog.findFirstOrThrow({ where: { venueId: x.venueId, action: 'ISR_PROFIT_COEFFICIENT_SET' } })
+  expect(bitacora.organizationId).toBe(x.organizationId)
   expect(bitacora.data).toMatchObject({
     origen: 'DASHBOARD',
     antes: { coeficiente: null },

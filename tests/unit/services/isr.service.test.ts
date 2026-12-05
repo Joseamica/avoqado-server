@@ -502,6 +502,13 @@ describe('hz:7dc9092c:D18 (D18b) · sociedad (RFC de 12) en GENERAL: coeficiente
     })
   })
 
+  it('🔴 medio centavo: $1,002.50 × 0.0180 = $18.045 sube a $18.05 y el 30 % ($5.415) a $5.42 (Codex código r1 #3)', async () => {
+    ingresos({ 1: 1_002_50 })
+    coef(['2026-01', 0.018])
+    const r = await getIsrProvisional('v1', '2026-01', 'GENERAL')
+    expect(r).toMatchObject({ utilidadFiscalCents: 18_05, isrCausadoCents: 5_42, isrAPagarCents: 5_42 })
+  })
+
   it('🔴 coeficiente 0 (primer año de operaciones): no hay pago, todo en 0', async () => {
     ingresos()
     coef(['2026-01', 0])

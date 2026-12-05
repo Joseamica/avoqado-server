@@ -8,10 +8,39 @@
 import prisma from '../../utils/prismaClient'
 import { BadRequestError, ConflictError } from '../../errors/AppError'
 import { operationHash } from '../../utils/operationHash'
-import { logAction } from '../dashboard/activity-log.service'
 import { resolveScopeOrNull } from './chartOfAccounts.service'
 
 const PERIOD_RE = /^\d{4}-(0[1-9]|1[0-2])$/
+/** Tope de la columna `ptuPaidCents` (INTEGER de Postgres). */
+const MAX_CENTAVOS = 2_147_483_647
+
+/**
+ * Valida la captura antes de cualquier vista previa o escritura (Codex código r1 #6). Hasta 4 decimales de verdad: se lee el número
+ * como lo escribiría JS (`0.10000000001` no pasa, ni `1e-7`), sin tolerancias que dejan pasar y redondean en silencio.
+ */
+export function validarCoeficiente(coeficiente: unknown, ptuPagadaCents?: unknown): void {
+  const c = coeficiente
+  if (typeof c !== 'number' || !Number.isFinite(c) || c < 0 || c >= 10_000 || !/^\d+(\.\d{1,4})?$/.test(String(c)))
+    throw new BadRequestError('El coeficiente de utilidad va de 0 a 9999.9999, con hasta 4 decimales (Reglamento de la LISR, art. 10).')
+  const p = ptuPagadaCents
+  if (p !== undefined && (typeof p !== 'number' || !Number.isInteger(p) || p < 0 || p > MAX_CENTAVOS))
+    throw new BadRequestError('La PTU pagada va de $0 a $21,474,836.47, en pesos y centavos.')
+}
+
+/**
+ * ¿El RFC está en locales de más de una organización? Misma búsqueda que `venuesOfRfc` del ISR: si el cálculo se niega (409), la
+ * captura también, para no dejar un coeficiente distinto en cada organización (Codex código r1 #2).
+ */
+async function rfcEnVariasOrganizaciones(organizationId: string, rfc: string): Promise<boolean> {
+  const otra = await prisma.venue.findFirst({
+    where: {
+      organizationId: { not: organizationId },
+      OR: [{ rfc: { equals: rfc, mode: 'insensitive' } }, { fiscalEmisors: { some: { rfc: { equals: rfc, mode: 'insensitive' } } } }],
+    },
+    select: { id: true },
+  })
+  return otra !== null
+}
 
 /** El RFC de una persona moral tiene 12 caracteres; el de una física, 13 (sin contar guiones ni espacios). */
 export const esPersonaMoral = (rfc: string) => rfc.replace(/[^A-Z0-9Ñ&]/gi, '').length === 12
@@ -33,6 +62,8 @@ export interface CoeficienteDeUtilidad {
   desde: string | null
   ptuPagadaCents: number
   capturadoEnEsteMes: boolean
+  /** El RFC (de sociedad) está en locales de otra organización: el ISR da 409 y la captura se niega. */
+  rfcEnVariasOrganizaciones: boolean
 }
 
 type ConTabla = Pick<typeof prisma, 'isrProfitCoefficient'>
@@ -81,7 +112,9 @@ async function contribuyente(venueId: string, period: string) {
     desde: null,
     ptuPagadaCents: 0,
     capturadoEnEsteMes: false,
+    rfcEnVariasOrganizaciones: false,
   }
+  if (scope && base.personaMoral) base.rfcEnVariasOrganizaciones = await rfcEnVariasOrganizaciones(scope.organizationId, scope.rfc)
   return { scope, base }
 }
 
@@ -104,20 +137,22 @@ export async function setProfitCoefficient(
   origen: 'DASHBOARD' | 'MCP',
   huellaEsperada?: string,
 ): Promise<CoeficienteDeUtilidad> {
-  const c = input.coeficiente
-  if (typeof c !== 'number' || !Number.isFinite(c) || c < 0 || c >= 10_000 || Math.abs(Math.round(c * 1e4) - c * 1e4) > 1e-6)
-    throw new BadRequestError('El coeficiente de utilidad va de 0 a 9999.9999, con hasta 4 decimales (Reglamento de la LISR, art. 10).')
+  validarCoeficiente(input.coeficiente, input.ptuPagadaCents)
   const ptuIn = input.ptuPagadaCents
-  if (ptuIn !== undefined && (!Number.isInteger(ptuIn) || ptuIn < 0)) throw new BadRequestError('La PTU pagada no puede ser negativa.')
   const { scope, base } = await contribuyente(venueId, period)
   if (!scope) throw new BadRequestError('El local no tiene RFC/emisor configurado.')
   if (!base.personaMoral)
     throw new BadRequestError('El coeficiente de utilidad es sólo para una sociedad (RFC de 12 caracteres); una persona física no lo usa.')
   const { organizationId, rfc } = scope
-  const coeficiente = Math.round(c * 1e4) / 1e4
+  if (base.rfcEnVariasOrganizaciones)
+    throw new ConflictError(
+      'Este RFC está en más de una organización de Avoqado, así que no sabemos de cuál es el coeficiente de utilidad. Escríbenos a soporte para dejarlo en una sola.',
+      'RFC_EN_VARIAS_ORGANIZACIONES',
+    )
+  const coeficiente = input.coeficiente
   const texto = coeficiente.toFixed(4)
 
-  const { id, antes, ptu } = await prisma.$transaction(async tx => {
+  const { ptu } = await prisma.$transaction(async tx => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`isr-coeficiente:${organizationId}:${rfc}`}, 0))`
     const antes = vigente(await coeficientesDelEjercicio(organizationId, rfc, period, tx), base)
     if (huellaEsperada !== undefined && huellaEsperada !== huellaDelCoeficiente(antes))
@@ -128,24 +163,27 @@ export async function setProfitCoefficient(
       create: { organizationId, rfc, period, profitCoefficient: texto, ptuPaidCents: ptu },
       update: { profitCoefficient: texto, ptuPaidCents: ptu },
     })
-    return { id: fila.id, antes, ptu }
+    // La bitácora va en la MISMA transacción: si no se escribe, el coeficiente tampoco (Codex código r1 #5).
+    // `tx.activityLog.create` directo, con la organización (como `logAction`, que abre su propia conexión y nunca lanza).
+    await tx.activityLog.create({
+      data: {
+        staffId: actorStaffId,
+        venueId,
+        organizationId,
+        action: 'ISR_PROFIT_COEFFICIENT_SET',
+        entity: 'IsrProfitCoefficient',
+        entityId: fila.id,
+        data: {
+          rfc,
+          periodo: period,
+          origen,
+          antes: { coeficiente: antes.coeficiente, desde: antes.desde, ptuPagadaCents: antes.ptuPagadaCents },
+          despues: { coeficiente, desde: period, ptuPagadaCents: ptu },
+        },
+      },
+    })
+    return { ptu }
   })
 
-  const despues = { coeficiente, desde: period, ptuPagadaCents: ptu }
-  await logAction({
-    staffId: actorStaffId,
-    venueId,
-    organizationId,
-    action: 'ISR_PROFIT_COEFFICIENT_SET',
-    entity: 'IsrProfitCoefficient',
-    entityId: id,
-    data: {
-      rfc,
-      periodo: period,
-      origen,
-      antes: { coeficiente: antes.coeficiente, desde: antes.desde, ptuPagadaCents: antes.ptuPagadaCents },
-      despues,
-    },
-  })
-  return { ...base, ...despues, capturadoEnEsteMes: true }
+  return { ...base, coeficiente, desde: period, ptuPagadaCents: ptu, capturadoEnEsteMes: true }
 }

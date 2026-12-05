@@ -18,7 +18,12 @@ import { getCatalogoXml, getBalanzaXml, getPolizasXml } from '@/services/fiscal/
 import { getIsrProvisional } from '@/services/fiscal/isr.service'
 import { setSalesRetention } from '@/services/fiscal/salesRetention.service'
 import { setFiscalLoss } from '@/services/fiscal/fiscalLoss.service'
-import { getProfitCoefficient, huellaDelCoeficiente, setProfitCoefficient } from '@/services/fiscal/profitCoefficient.service'
+import {
+  getProfitCoefficient,
+  huellaDelCoeficiente,
+  setProfitCoefficient,
+  validarCoeficiente,
+} from '@/services/fiscal/profitCoefficient.service'
 import AppError from '@/errors/AppError'
 import {
   disposeFixedAsset,
@@ -1063,7 +1068,11 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
           ? { tasaResico: r.tasaResico, excedeTopeResico: r.excedeTopeResico }
           : r.personaMoral
             ? {
-                // D18b · sociedad: coeficiente de utilidad (LISR 14), no deducciones.
+                // D18b · sociedad: coeficiente de utilidad (LISR 14), no deducciones. Los tres campos de deducciones se quedan en 0
+                // para quien ya los leía (Codex código r1 #10): la sociedad no resta deducciones en su pago provisional.
+                deduccionesAcumuladas: 0,
+                costoDeVentasAcumulado: 0,
+                deduccionInversionesAcumulada: 0,
                 coeficienteDeUtilidad: r.coeficienteDeUtilidad,
                 coeficienteDesde: r.coeficienteDesde,
                 ptuPagadaEnElEjercicio: pesos(r.ptuPagadaCents),
@@ -1081,7 +1090,10 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
                 pagosProvisionalesPrevios: pesos(r.pagosProvisionalesPreviosCents),
               }),
         isrCausado: pesos(r.isrCausadoCents),
-        retencionesIsrVentas: pesos(r.retencionesIsrCents), // capturada por el contador (set_sales_retention); la sociedad, acumulada
+        // Lo que se acredita: el mes (persona física y RESICO) o lo acumulado del ejercicio (sociedad), así isrCausado − esto − previos
+        // sigue dando isrAPagarEstimado.
+        retencionesIsrVentas: pesos(r.retencionesIsrCents),
+        ...(r.personaMoral && r.regime === 'GENERAL' ? { retencionesIsrEsAcumuladaDelEjercicio: true } : {}),
         isrAPagarEstimado: pesos(r.isrAPagarCents),
         sinVentas: r.zeroActivity,
         // Tarjetas de regalo (B4 r1): la base no se recalcula en la fase 1; la diferencia va aparte y sólo cuando la hay.
@@ -1104,7 +1116,7 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'set_sales_retention',
-    'Captura la RETENCIÓN EN VENTAS del periodo (Capa B, PREMIUM, escritura): cuánto ISR e IVA te retuvieron tus clientes personas MORALES en el mes (p.ej. RESICO: 1.25% de ISR). Sin capturarlo, tu IVA en flujo y tu pago provisional de ISR quedan INFLADOS. Un solo renglón por (contribuyente, periodo); re-enviar lo actualiza. Montos en PESOS. Responde "captura que me retuvieron $X de ISR este mes". Pasa venueId, period (YYYY-MM) y los montos.',
+    'Captura la RETENCIÓN EN VENTAS del periodo (Capa B, PREMIUM, escritura): cuánto ISR e IVA te retuvieron tus clientes personas MORALES en el mes (p.ej. RESICO: 1.25% de ISR). Una SOCIEDAD (RFC de 12) en régimen general captura aquí el ISR que le retuvieron en el mes (p. ej. el banco por intereses, LISR art. 54); su pago provisional lo acredita acumulado desde enero. Sin capturarlo, tu IVA en flujo y tu pago provisional de ISR quedan INFLADOS. Un solo renglón por (contribuyente, periodo); re-enviar lo actualiza. Montos en PESOS. Responde "captura que me retuvieron $X de ISR este mes". Pasa venueId, period (YYYY-MM) y los montos.',
     {
       venueId: z.string().describe('Local del contribuyente (debe estar en tu alcance)'),
       period: z
@@ -1185,7 +1197,21 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
           code: 'NO_ES_SOCIEDAD',
           error: 'El coeficiente de utilidad es sólo para una sociedad (RFC de 12 caracteres).',
         })
+      if (actual.rfcEnVariasOrganizaciones)
+        return text({
+          ok: false,
+          code: 'RFC_EN_VARIAS_ORGANIZACIONES',
+          error:
+            'Este RFC está en más de una organización de Avoqado; escríbenos a soporte para dejarlo en una sola antes de capturar su coeficiente.',
+        })
       const ptuPagadaCents = ptuPagada === undefined ? undefined : Math.round(ptuPagada * 100)
+      // Se valida ANTES de la vista previa: nunca se ofrece confirmar algo que el guardado va a rechazar (Codex código r1 #6).
+      try {
+        validarCoeficiente(coeficiente, ptuPagadaCents)
+      } catch (e) {
+        if (e instanceof AppError) return text({ ok: false, code: 'CAPTURA_INVALIDA', error: e.message })
+        throw e
+      }
       if (!confirm)
         return text({
           ok: false,
@@ -1214,7 +1240,8 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
           nota: 'Guardado. Tu ISR provisional de régimen general lo usa desde ese mes.',
         })
       } catch (e) {
-        if (e instanceof AppError && e.code === 'EL_COEFICIENTE_CAMBIO') return text({ ok: false, code: e.code, error: e.message })
+        if (e instanceof AppError && (e.code === 'EL_COEFICIENTE_CAMBIO' || e.code === 'RFC_EN_VARIAS_ORGANIZACIONES'))
+          return text({ ok: false, code: e.code, error: e.message })
         throw e
       }
     },

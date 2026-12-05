@@ -392,8 +392,8 @@ async function cogsAcumRfc(venueIds: string[], year: number, to: string): Promis
   return perVenue.reduce((s, c) => s + c, 0)
 }
 
-/** LISR art. 9: tasa de las personas morales. */
-const TASA_PERSONAS_MORALES = 0.3
+/** LISR art. 9: tasa de las personas morales (30 %), en décimos para multiplicar en enteros. */
+const TASA_PERSONAS_MORALES_DECIMOS = 3
 
 /**
  * hz:7dc9092c:D18 (D18b) · el pago provisional de una sociedad en el mes k (LISR 14-II y 9): utilidad = ingresos acumulados ×
@@ -401,11 +401,14 @@ const TASA_PERSONAS_MORALES = 0.3
  * las pérdidas pendientes, topadas (14-II-c); × 30 %.
  */
 function pagoDeSociedad(ingresosAcumCents: number, fila: FilaDeCoeficiente, mes: number, saldoPerdidasCents: number) {
-  const utilidad = Math.max(0, round(ingresosAcumCents * fila.coefficient))
+  // En enteros (diezmilésimos y décimos): $1,002.50 × 0.0180 en flotante da 1804.4999… centavos y redondeaba un centavo abajo
+  // (Codex código r1 #3). Un producto de enteros es exacto y la división redondea bien el medio centavo.
+  const diezmilesimos = Math.round(fila.coefficient * 1e4)
+  const utilidad = Math.max(0, round((ingresosAcumCents * diezmilesimos) / 1e4))
   const ptu = mes >= 5 ? Math.min(utilidad, round((fila.ptuPaidCents * (mes - 4)) / 8)) : 0
   const perdidas = Math.min(saldoPerdidasCents, utilidad - ptu)
   const utilidadFiscal = utilidad - ptu - perdidas
-  return { ptu, perdidas, utilidadFiscal, causado: round(utilidadFiscal * TASA_PERSONAS_MORALES) }
+  return { ptu, perdidas, utilidadFiscal, causado: round((utilidadFiscal * TASA_PERSONAS_MORALES_DECIMOS) / 10) }
 }
 
 /** Deducción de inversiones (depreciación) acumulada del ejercicio hasta `period` (AAAA-MM). Solo GENERAL. */
