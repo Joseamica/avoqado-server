@@ -50,7 +50,8 @@ export function cajaEfectiva(t: { type: TerminalType; cashRegisterId: string | n
   return conVariasCajas(t.type, versionCode) ? cajaDeLaFicha(t) : PRINCIPAL
 }
 
-function versionGuardada(si: unknown): number | null {
+/** La versión que el aparato dejó guardada en su `systemInfo` (la ficha de OTRO aparato no debe usar la cabecera de la petición). */
+export function versionGuardada(si: unknown): number | null {
   const v = si !== null && typeof si === 'object' ? (si as { versionCode?: unknown }).versionCode : undefined
   return typeof v === 'number' && Number.isInteger(v) && v > 0 ? v : null
 }

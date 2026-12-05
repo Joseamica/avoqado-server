@@ -39,6 +39,8 @@ import { SQL_ES_EFECTIVO } from './cashDrawerPosting'
 
 export const PERMISO_ADMINISTRAR_CAJAS = 'cash-registers:manage'
 const esTerminalDeCobro = (tipo: TerminalType) => (TIPOS_DE_TERMINAL_DE_COBRO as readonly TerminalType[]).includes(tipo)
+/** ¿Este tipo de aparato cobra (TPV o POS) y por eso tiene caja? Impresoras y KDS, no. */
+export const aparatoConCaja = (tipo: TerminalType) => esTerminalDeCobro(tipo) || TIPOS_POS.has(tipo)
 
 export type DestinoDeCaja = 'PRINCIPAL' | 'NINGUNA' | { id: string }
 export type ActorDeCaja = {
@@ -68,7 +70,7 @@ export async function resolverDestinoDeCaja(
   aparato: { name: string; type: TerminalType; systemInfo: unknown },
   destino: DestinoDeCaja,
 ): Promise<{ caja: Caja; cajaNombre: string; efectiva: boolean }> {
-  if (!esTerminalDeCobro(aparato.type) && !TIPOS_POS.has(aparato.type)) {
+  if (!aparatoConCaja(aparato.type)) {
     throw new BadRequestError('Este aparato no cobra: no tiene caja.', 'APARATO_SIN_CAJA')
   }
   let caja: Caja
