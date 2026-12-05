@@ -3,7 +3,11 @@ import { NextFunction, Request, Response } from 'express'
 import { ForbiddenError, RegaloSinPermisoError } from '../errors/AppError'
 import { DESCUENTO_DEL_CLIENTE_SIN_AUTORIZACION, textoDelDescuentoSinPermiso } from '../services/shared/descuentoDelCliente.service'
 import prisma from '../utils/prismaClient'
-import { leerAutorizacionDelDescuentoDeCuenta, type PinDelDescuentoDeCuenta } from '../services/mobile/permission-override.mobile.service'
+import {
+  gerenteDelPinPuede,
+  leerAutorizacionDelDescuentoDeCuenta,
+  type PinDelDescuentoDeCuenta,
+} from '../services/mobile/permission-override.mobile.service'
 import { llaveDeLaCuentaConSaldo } from '../services/mobile/llaveDeLaCuentaConSaldo'
 import { checkPermission } from './checkPermission.middleware'
 import { tienePermisoEnVenue } from './permissionFlag.middleware'
@@ -194,6 +198,23 @@ export const checkDescuentoDeMesa = Object.assign(
       if (regala && tieneCortesiaAutorizada(req)) return next()
     } catch (error) {
       return next(error)
+    }
+    // Apps viejas (Codex «apps viejas» de D6, 5-dic): ANDROID ≤ 2.25.70, WINDOWS e iOS 1.15.12 piden UN PIN, el de `orders:update`
+    // (que `checkPermission` ya gastó y dejó en `overrideAuthorizedBy`), y reintentan una sola vez. Si ESE gerente tiene
+    // `discounts:apply`, su PIN también cubre el descuento. Sólo sin el permiso propio: con él no hay autorizador que anotar.
+    const pinDeEstaPeticion = (req as any).authContext?.overrideAuthorizedBy as string | undefined
+    let elPinPrevioCubre = false
+    if (pinDeEstaPeticion && venueId && userId) {
+      try {
+        elPinPrevioCubre =
+          !(await tienePermisoEnVenue(req, 'discounts:apply')) && (await gerenteDelPinPuede(venueId, pinDeEstaPeticion, 'discounts:apply'))
+      } catch (error) {
+        return next(error)
+      }
+    }
+    if (elPinPrevioCubre && venueId && userId) {
+      descuentosDeCuenta.set(req, { venueId, userId, autorizadoPor: pinDeEstaPeticion })
+      return next()
     }
     // Codex r1 #12: el gerente del PIN queda como autorizador de la fila (`descuentoDeCuentaDelRequest`).
     return exigirConPin(req, res, next, 'discounts:apply', porPin => {
