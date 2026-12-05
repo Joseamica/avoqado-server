@@ -5,6 +5,11 @@
  *       espera más que eso, y si una transacción larga la tiene, la migración termina en cuanto la suelta;
  *  #2 · con una heredada, `…_agregar` no cambia nada (ni CHECK ni marca); sin heredadas pone la marca junto con el CHECK;
  *  #3 · repetir cualquiera de las dos (despliegue cortado después del COMMIT) no choca.
+ * Codex f3c r2:
+ *  #1 · la revisión de heredadas corre con los escritores frenados: un guardado que escribe una heredada mientras la migración
+ *       espera no se cuela con la marca ya puesta;
+ *  #2 · entre intentos la migración no retiene nada de la tabla;
+ *  #3 · si un archivo deja una heredada, `pisoAntesDe3c` devuelve igual la marca y el CHECK (sin validar) y truena al validar.
  *
  * Quita y devuelve el CHECK y la marca de toda la base (`pisoAntesDe3c`): exige una base propia del proceso, como el CI y la nube.
  */
@@ -67,6 +72,12 @@ async function esperarQueEspereCandado(pid: number, ms = 5000) {
     await new Promise(r => setTimeout(r, 20))
   }
   throw new Error(`la migración (pid ${pid}) nunca se puso a esperar la tabla`)
+}
+
+async function candadosConcedidosA(pid: number): Promise<string[]> {
+  const filas = await prisma.$queryRaw<Array<{ mode: string }>>`
+    SELECT mode FROM pg_locks WHERE pid = ${pid} AND granted AND relation = '"VenueRolePermission"'::regclass`
+  return filas.map(f => f.mode)
 }
 
 beforeAll(async () => {
@@ -181,4 +192,80 @@ describir('las migraciones del CHECK de la fase 3c', () => {
     }
     expect(await estado()).toEqual({ check: 'no', marca: false })
   }, 40_000)
+  it('🔴 un guardado que escribe una heredada mientras la migración espera no se cuela con la marca puesta (r2 #1)', async () => {
+    const fila = await prisma.venueRolePermission.create({
+      data: {
+        venueId: venueId!,
+        role: StaffRole.KITCHEN,
+        permissions: [],
+        deniedPermissions: [],
+        exactPermissions: [],
+        exactSince: new Date(),
+        modifiedBy: staffId!,
+      },
+    })
+    try {
+      // El panel viejo guardando: su transacción ya escribió la heredada y todavía no confirma.
+      const escritor = await conexion()
+      await escritor.query('BEGIN')
+      await escritor.query('UPDATE "VenueRolePermission" SET "exactSince" = NULL WHERE id = $1', [fila.id])
+      const m = await conexion()
+      const {
+        rows: [{ pid }],
+      } = await m.query('SELECT pg_backend_pid() AS pid')
+      const migrando = m.query(AGREGAR).then(
+        () => 'aplicó',
+        (e: { code?: string }) => e.code,
+      )
+      await esperarQueEspereCandado(Number(pid))
+      await escritor.query('COMMIT')
+      expect(await migrando).toBe('23514')
+      expect(await estado()).toEqual({ check: 'no', marca: false })
+    } finally {
+      await prisma.venueRolePermission.deleteMany({ where: { venueId: venueId! } })
+    }
+  })
+
+  it('🔴 entre intentos la migración no retiene nada de la tabla (r2 #2)', async () => {
+    const larga = await conexion()
+    await larga.query('BEGIN')
+    await larga.query('SELECT 1 FROM "VenueRolePermission" LIMIT 1')
+    const m = await conexion()
+    const {
+      rows: [{ pid }],
+    } = await m.query('SELECT pg_backend_pid() AS pid')
+    const migrando = m.query(AGREGAR)
+    try {
+      await esperarQueEspereCandado(Number(pid))
+      // Cada intento sí aparta la tabla mientras espera (a lo más 200 ms); entre uno y otro no debe quedarle NADA concedido.
+      const muestras: string[][] = []
+      const hasta = Date.now() + 1500
+      while (Date.now() < hasta) {
+        muestras.push(await candadosConcedidosA(Number(pid)))
+        await new Promise(r => setTimeout(r, 20))
+      }
+      expect(muestras.some(m => m.length === 0)).toBe(true)
+    } finally {
+      await larga.query('COMMIT')
+    }
+    await migrando
+    expect(await estado()).toEqual({ check: 'sin validar', marca: true })
+  })
+
+  it('🔴 si el archivo deja una heredada, pisoAntesDe3c devuelve igual la marca y el CHECK y truena al validar (r2 #3)', async () => {
+    const m = await conexion()
+    await m.query(AGREGAR)
+    await m.query(VALIDAR)
+    const restaurar = await pisoAntesDe3c(prisma)
+    expect(await estado()).toEqual({ check: 'no', marca: false })
+    await prisma.venueRolePermission.create({
+      data: { venueId: venueId!, role: StaffRole.VIEWER, permissions: [], deniedPermissions: [], modifiedBy: staffId! },
+    })
+    try {
+      await expect(restaurar()).rejects.toThrow(CHECK)
+      expect(await estado()).toEqual({ check: 'sin validar', marca: true })
+    } finally {
+      await prisma.venueRolePermission.deleteMany({ where: { venueId: venueId! } })
+    }
+  })
 })

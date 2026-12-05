@@ -21,8 +21,10 @@ export async function pisoAntesDe3c(prisma: PrismaClient): Promise<() => Promise
     prisma.platformSettings.updateMany({ where: { id: 'default' }, data: { listasExactasDesde: null } }),
   ])
   return async () => {
-    // También en una transacción, y desde cero (el archivo pudo dejar el CHECK sin validar al probar la migración). Validado de
-    // una vez: si el archivo dejó una fila heredada, esto truena, lo dice y no deja la marca puesta sin el CHECK.
+    // Primero lo que protege a los archivos que siguen en esta base, y siempre (Codex f3c r1 #4 y r2 #3): la marca y el CHECK
+    // NOT VALID, que desde ya revisa toda fila nueva, en una transacción y desde cero (el archivo pudo dejar el CHECK sin validar
+    // al probar la migración). Después, aparte, la validación: si el archivo dejó una heredada, ésa es la que truena y lo dice,
+    // sin dejar la base desprotegida.
     await prisma.$transaction([
       marca
         ? prisma.platformSettings.upsert({
@@ -34,9 +36,10 @@ export async function pisoAntesDe3c(prisma: PrismaClient): Promise<() => Promise
       prisma.$executeRaw`ALTER TABLE "VenueRolePermission" DROP CONSTRAINT IF EXISTS "VenueRolePermission_exactSince_not_null"`,
       ...(existia
         ? [
-            prisma.$executeRaw`ALTER TABLE "VenueRolePermission" ADD CONSTRAINT "VenueRolePermission_exactSince_not_null" CHECK ("exactSince" IS NOT NULL)`,
+            prisma.$executeRaw`ALTER TABLE "VenueRolePermission" ADD CONSTRAINT "VenueRolePermission_exactSince_not_null" CHECK ("exactSince" IS NOT NULL) NOT VALID`,
           ]
         : []),
     ])
+    if (existia) await prisma.$executeRaw`ALTER TABLE "VenueRolePermission" VALIDATE CONSTRAINT "VenueRolePermission_exactSince_not_null"`
   }
 }
