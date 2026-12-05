@@ -655,7 +655,7 @@ export async function listFolios(p: { venueId: string; section?: FolioSection; c
           })
     const vivos = await tx.onlineOrderGuardado.count({ where: guardadoVivoWhere(p.venueId, now) })
     const coincidencias = q ? await tx.onlineOrderGuardado.count({ where: filtro }) : null
-    // El mosaico también se prende con un vencido o cancelado de las últimas 2 h (sin vivos).
+    // La lista (y el sondeo de 30 s) también sigue con un vencido o cancelado de las últimas 2 h (sin vivos).
     const hayEnLista =
       vivos > 0 || pagina.length > 0 || (await tx.onlineOrderGuardado.findFirst({ where: enLista, select: { id: true } })) !== null
     return { pagina, vivos, coincidencias, hayEnLista }
@@ -702,13 +702,16 @@ export async function listFolios(p: { venueId: string; section?: FolioSection; c
     (enabled && requiresAcceptance === false) ||
     toPayCount + toDeliverCount > 0 ||
     toPay.length + toDeliver.length > 0 ||
-    abrirRows.length > 0 ||
-    guardados?.hayEnLista === true
+    abrirRows.length > 0
   // D661 (r5 #3, Ruling 7): un borrador de «Nadie» sin resolver todavía puede volverse un apartado: la caja sigue en 30 s aunque la
   // tienda haya cambiado de modo o se haya apagado. Con la tienda encendida en «Nadie» ya es 30 s (y la tarjeta sólo se ofrece ahí):
-  // la consulta sólo corre cuando haría falta.
+  // la consulta sólo corre cuando haría falta. Pedir sin caja prendida: un guardado en la lista también deja el sondeo en 30 s, pero
+  // NO enciende `showTile` (Codex plan2-r1 #7): ese campo es sólo de «Por pagar»/«Por entregar», y los paneles lo usan para mostrarlas;
+  // la sección «al llegar» se muestra por `alLlegar`/`counts.alLlegar`.
   const rapida =
-    showTile || (await prisma.onlineOrderCharge.findFirst({ where: borradoresNadieWhere(p.venueId), select: { id: true } })) !== null
+    showTile ||
+    guardados?.hayEnLista === true ||
+    (await prisma.onlineOrderCharge.findFirst({ where: borradoresNadieWhere(p.venueId), select: { id: true } })) !== null
   const paginaGuardados = guardados?.pagina.slice(0, INBOX_PAGE_SIZE) ?? []
   const alLlegar = guardados ? await guardadosParaCaja(p.venueId, paginaGuardados, now) : null
   return {

@@ -668,7 +668,7 @@
       },
       {
         "pagina": "android/inventario/contar-existencia",
-        "sourceRef": "433b8f40a4545a4a3c634206644a623d7ca6bd75"
+        "sourceRef": "148ba9f28105dee9aa8eac715d283cfb68924b96"
       },
       {
         "pagina": "android/inventario/registrar-merma",
@@ -760,7 +760,7 @@
       },
       {
         "pagina": "windows/inventario/contar-existencia",
-        "sourceRef": "433b8f40a4545a4a3c634206644a623d7ca6bd75"
+        "sourceRef": "148ba9f28105dee9aa8eac715d283cfb68924b96"
       },
       {
         "pagina": "windows/inventario/registrar-merma",
@@ -1460,43 +1460,43 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/data/BorradorDeConteoStore.kt": [
       {
         "pagina": "windows/inventario/contar-existencia",
-        "sourceRef": "433b8f40a4545a4a3c634206644a623d7ca6bd75"
+        "sourceRef": "148ba9f28105dee9aa8eac715d283cfb68924b96"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/data/ConteoEnCurso.kt": [
       {
         "pagina": "android/inventario/contar-existencia",
-        "sourceRef": "433b8f40a4545a4a3c634206644a623d7ca6bd75"
+        "sourceRef": "148ba9f28105dee9aa8eac715d283cfb68924b96"
       },
       {
         "pagina": "windows/inventario/contar-existencia",
-        "sourceRef": "433b8f40a4545a4a3c634206644a623d7ca6bd75"
+        "sourceRef": "148ba9f28105dee9aa8eac715d283cfb68924b96"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/data/ConteoNoAplicado.kt": [
       {
         "pagina": "android/inventario/contar-existencia",
-        "sourceRef": "433b8f40a4545a4a3c634206644a623d7ca6bd75"
+        "sourceRef": "148ba9f28105dee9aa8eac715d283cfb68924b96"
       },
       {
         "pagina": "windows/inventario/contar-existencia",
-        "sourceRef": "433b8f40a4545a4a3c634206644a623d7ca6bd75"
+        "sourceRef": "148ba9f28105dee9aa8eac715d283cfb68924b96"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/data/model/InventoryModels.kt": [
       {
         "pagina": "android/inventario/contar-existencia",
-        "sourceRef": "433b8f40a4545a4a3c634206644a623d7ca6bd75"
+        "sourceRef": "148ba9f28105dee9aa8eac715d283cfb68924b96"
       },
       {
         "pagina": "windows/inventario/contar-existencia",
-        "sourceRef": "433b8f40a4545a4a3c634206644a623d7ca6bd75"
+        "sourceRef": "148ba9f28105dee9aa8eac715d283cfb68924b96"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt": [
       {
         "pagina": "android/inventario/contar-existencia",
-        "sourceRef": "433b8f40a4545a4a3c634206644a623d7ca6bd75"
+        "sourceRef": "148ba9f28105dee9aa8eac715d283cfb68924b96"
       },
       {
         "pagina": "android/inventario/registrar-merma",
@@ -1504,7 +1504,7 @@
       },
       {
         "pagina": "windows/inventario/contar-existencia",
-        "sourceRef": "433b8f40a4545a4a3c634206644a623d7ca6bd75"
+        "sourceRef": "148ba9f28105dee9aa8eac715d283cfb68924b96"
       },
       {
         "pagina": "windows/inventario/registrar-merma",
@@ -1514,51 +1514,51 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt": [
       {
         "pagina": "android/inventario/contar-existencia",
-        "sourceRef": "433b8f40a4545a4a3c634206644a623d7ca6bd75"
+        "sourceRef": "148ba9f28105dee9aa8eac715d283cfb68924b96"
       },
       {
         "pagina": "windows/inventario/contar-existencia",
-        "sourceRef": "433b8f40a4545a4a3c634206644a623d7ca6bd75"
+        "sourceRef": "148ba9f28105dee9aa8eac715d283cfb68924b96"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/presentation/StockCountDetailView.kt": [
       {
         "pagina": "android/inventario/contar-existencia",
-        "sourceRef": "433b8f40a4545a4a3c634206644a623d7ca6bd75"
+        "sourceRef": "148ba9f28105dee9aa8eac715d283cfb68924b96"
       },
       {
         "pagina": "windows/inventario/contar-existencia",
-        "sourceRef": "433b8f40a4545a4a3c634206644a623d7ca6bd75"
+        "sourceRef": "148ba9f28105dee9aa8eac715d283cfb68924b96"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/presentation/StockCountReviewView.kt": [
       {
         "pagina": "android/inventario/contar-existencia",
-        "sourceRef": "433b8f40a4545a4a3c634206644a623d7ca6bd75"
+        "sourceRef": "148ba9f28105dee9aa8eac715d283cfb68924b96"
       },
       {
         "pagina": "windows/inventario/contar-existencia",
-        "sourceRef": "433b8f40a4545a4a3c634206644a623d7ca6bd75"
+        "sourceRef": "148ba9f28105dee9aa8eac715d283cfb68924b96"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/presentation/StockCountTypeSheet.kt": [
       {
         "pagina": "android/inventario/contar-existencia",
-        "sourceRef": "433b8f40a4545a4a3c634206644a623d7ca6bd75"
+        "sourceRef": "148ba9f28105dee9aa8eac715d283cfb68924b96"
       },
       {
         "pagina": "windows/inventario/contar-existencia",
-        "sourceRef": "433b8f40a4545a4a3c634206644a623d7ca6bd75"
+        "sourceRef": "148ba9f28105dee9aa8eac715d283cfb68924b96"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/presentation/StockCountingView.kt": [
       {
         "pagina": "android/inventario/contar-existencia",
-        "sourceRef": "433b8f40a4545a4a3c634206644a623d7ca6bd75"
+        "sourceRef": "148ba9f28105dee9aa8eac715d283cfb68924b96"
       },
       {
         "pagina": "windows/inventario/contar-existencia",
-        "sourceRef": "433b8f40a4545a4a3c634206644a623d7ca6bd75"
+        "sourceRef": "148ba9f28105dee9aa8eac715d283cfb68924b96"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/waste/data/PendingWasteDao.kt": [
@@ -2118,7 +2118,7 @@
       },
       {
         "pagina": "android/inventario/contar-existencia",
-        "sourceRef": "433b8f40a4545a4a3c634206644a623d7ca6bd75"
+        "sourceRef": "148ba9f28105dee9aa8eac715d283cfb68924b96"
       },
       {
         "pagina": "android/lealtad/ajustar-sellos",
@@ -2230,7 +2230,7 @@
       },
       {
         "pagina": "windows/inventario/contar-existencia",
-        "sourceRef": "433b8f40a4545a4a3c634206644a623d7ca6bd75"
+        "sourceRef": "148ba9f28105dee9aa8eac715d283cfb68924b96"
       },
       {
         "pagina": "windows/lealtad/ajustar-sellos",
@@ -2330,7 +2330,7 @@
       },
       {
         "pagina": "android/inventario/contar-existencia",
-        "sourceRef": "433b8f40a4545a4a3c634206644a623d7ca6bd75"
+        "sourceRef": "148ba9f28105dee9aa8eac715d283cfb68924b96"
       },
       {
         "pagina": "android/lealtad/canjear-puntos",
@@ -2366,7 +2366,7 @@
       },
       {
         "pagina": "windows/inventario/contar-existencia",
-        "sourceRef": "433b8f40a4545a4a3c634206644a623d7ca6bd75"
+        "sourceRef": "148ba9f28105dee9aa8eac715d283cfb68924b96"
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
@@ -5880,7 +5880,7 @@
       },
       {
         "pagina": "android/inventario/contar-existencia",
-        "sourceRef": "433b8f40a4545a4a3c634206644a623d7ca6bd75"
+        "sourceRef": "148ba9f28105dee9aa8eac715d283cfb68924b96"
       },
       {
         "pagina": "android/inventario/registrar-merma",
@@ -6044,7 +6044,7 @@
       },
       {
         "pagina": "windows/inventario/contar-existencia",
-        "sourceRef": "433b8f40a4545a4a3c634206644a623d7ca6bd75"
+        "sourceRef": "148ba9f28105dee9aa8eac715d283cfb68924b96"
       },
       {
         "pagina": "windows/inventario/registrar-merma",
@@ -6574,7 +6574,7 @@
       },
       {
         "pagina": "windows/inventario/contar-existencia",
-        "sourceRef": "433b8f40a4545a4a3c634206644a623d7ca6bd75"
+        "sourceRef": "148ba9f28105dee9aa8eac715d283cfb68924b96"
       },
       {
         "pagina": "windows/lealtad/ajustar-sellos",
@@ -8496,7 +8496,7 @@
     "avoqado-web-dashboard:avoqado-server/src/controllers/dashboard/inventory/productWizard.controller.ts": [
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "501e37072a13f5ed8f22e3d650f2598d3d8820b6"
+        "sourceRef": "9559e3e796228346a7788dd67ef436a76900f01a"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/controllers/dashboard/payment.dashboard.controller.ts": [
@@ -8576,7 +8576,7 @@
     "avoqado-web-dashboard:avoqado-server/src/middlewares/checkPermission.middleware.ts": [
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "501e37072a13f5ed8f22e3d650f2598d3d8820b6"
+        "sourceRef": "9559e3e796228346a7788dd67ef436a76900f01a"
       },
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
@@ -8586,7 +8586,7 @@
     "avoqado-web-dashboard:avoqado-server/src/middlewares/validation.ts": [
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "501e37072a13f5ed8f22e3d650f2598d3d8820b6"
+        "sourceRef": "9559e3e796228346a7788dd67ef436a76900f01a"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard.routes.ts": [
@@ -8780,7 +8780,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "501e37072a13f5ed8f22e3d650f2598d3d8820b6"
+        "sourceRef": "9559e3e796228346a7788dd67ef436a76900f01a"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard/manualPayment.routes.ts": [
@@ -8858,13 +8858,13 @@
     "avoqado-web-dashboard:avoqado-server/src/schemas/dashboard/inventory.schema.ts": [
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "501e37072a13f5ed8f22e3d650f2598d3d8820b6"
+        "sourceRef": "9559e3e796228346a7788dd67ef436a76900f01a"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/access/basePlan.service.ts": [
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "501e37072a13f5ed8f22e3d650f2598d3d8820b6"
+        "sourceRef": "9559e3e796228346a7788dd67ef436a76900f01a"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/credits/ilimitado.ts": [
@@ -8968,7 +8968,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "501e37072a13f5ed8f22e3d650f2598d3d8820b6"
+        "sourceRef": "9559e3e796228346a7788dd67ef436a76900f01a"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/productWizard.service.ts": [
@@ -9232,7 +9232,7 @@
     "avoqado-web-dashboard:avoqado-server/src/utils/zodEnEspanol.ts": [
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "501e37072a13f5ed8f22e3d650f2598d3d8820b6"
+        "sourceRef": "9559e3e796228346a7788dd67ef436a76900f01a"
       }
     ],
     "avoqado-web-dashboard:avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/data/VigiaDeFolios.kt": [
@@ -9282,7 +9282,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "501e37072a13f5ed8f22e3d650f2598d3d8820b6"
+        "sourceRef": "9559e3e796228346a7788dd67ef436a76900f01a"
       },
       {
         "pagina": "dashboard/pagos/enviar-recibo-por-correo",
@@ -9450,7 +9450,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "501e37072a13f5ed8f22e3d650f2598d3d8820b6"
+        "sourceRef": "9559e3e796228346a7788dd67ef436a76900f01a"
       },
       {
         "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
@@ -9600,7 +9600,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "501e37072a13f5ed8f22e3d650f2598d3d8820b6"
+        "sourceRef": "9559e3e796228346a7788dd67ef436a76900f01a"
       }
     ],
     "avoqado-web-dashboard:src/dashboard-main.tsx": [
@@ -9612,7 +9612,7 @@
     "avoqado-web-dashboard:src/features/master-catalog/errors.ts": [
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "501e37072a13f5ed8f22e3d650f2598d3d8820b6"
+        "sourceRef": "9559e3e796228346a7788dd67ef436a76900f01a"
       }
     ],
     "avoqado-web-dashboard:src/hooks/use-access.ts": [
@@ -9760,7 +9760,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "501e37072a13f5ed8f22e3d650f2598d3d8820b6"
+        "sourceRef": "9559e3e796228346a7788dd67ef436a76900f01a"
       },
       {
         "pagina": "dashboard/pagos/registrar-pago-manual",
@@ -9870,7 +9870,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "501e37072a13f5ed8f22e3d650f2598d3d8820b6"
+        "sourceRef": "9559e3e796228346a7788dd67ef436a76900f01a"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/loyalty.json": [
@@ -9902,7 +9902,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "501e37072a13f5ed8f22e3d650f2598d3d8820b6"
+        "sourceRef": "9559e3e796228346a7788dd67ef436a76900f01a"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/onlineOrdering.json": [
@@ -10546,19 +10546,19 @@
     "avoqado-web-dashboard:src/pages/Inventory/components/ProductOptionalSection.tsx": [
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "501e37072a13f5ed8f22e3d650f2598d3d8820b6"
+        "sourceRef": "9559e3e796228346a7788dd67ef436a76900f01a"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/components/ProductTypeSelectorModal.tsx": [
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "501e37072a13f5ed8f22e3d650f2598d3d8820b6"
+        "sourceRef": "9559e3e796228346a7788dd67ef436a76900f01a"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/components/ProductWizardDialog.tsx": [
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "501e37072a13f5ed8f22e3d650f2598d3d8820b6"
+        "sourceRef": "9559e3e796228346a7788dd67ef436a76900f01a"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/components/RawMaterialDialog.tsx": [
@@ -10672,7 +10672,7 @@
     "avoqado-web-dashboard:src/pages/Menu/Products/Products.tsx": [
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "501e37072a13f5ed8f22e3d650f2598d3d8820b6"
+        "sourceRef": "9559e3e796228346a7788dd67ef436a76900f01a"
       }
     ],
     "avoqado-web-dashboard:src/pages/Menu/Products/productId.tsx": [
@@ -11304,7 +11304,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "501e37072a13f5ed8f22e3d650f2598d3d8820b6"
+        "sourceRef": "9559e3e796228346a7788dd67ef436a76900f01a"
       },
       {
         "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
@@ -11390,7 +11390,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "501e37072a13f5ed8f22e3d650f2598d3d8820b6"
+        "sourceRef": "9559e3e796228346a7788dd67ef436a76900f01a"
       }
     ],
     "avoqado-web-dashboard:src/services/manualPayment.service.ts": [

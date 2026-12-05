@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-04T21:34:01.696Z",
-  "approvedHash": "b41872755142b94f9829b355c61a587cd89a638f8c3ef6e5e234dca13c2f8717",
+  "approvedAt": "2026-12-05T00:23:41.228Z",
+  "approvedHash": "cac4edfb95ed1c8cd37d02a32c9302f7bfe147850b348fc5e3ef93d08b15bb06",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -141,7 +141,7 @@
       "gateKind": "FEATURE"
     },
     "android/inventario/contar-existencia": {
-      "sha256": "00a5bf146858ab7b540ac2fff4adf125b70a815014dd3c78e7a0cf57d590679f",
+      "sha256": "48572292b9a19ea3ec47903b590c89beb705fda71d6985037247ae9806ca53eb",
       "requiredPermissions": [
         "inventory:read",
         "inventory:create",
@@ -841,7 +841,7 @@
       ]
     },
     "dashboard/menu/crear-producto": {
-      "sha256": "8beb7b7bc1d4d207879434bafbf676c071a5444569fac79475b1aa2faa522fe4",
+      "sha256": "198992d14e25ed5e9417c16c290c52efe34e8ca7a3f0e794df45e2dc24635dbe",
       "requiredPermissions": [
         "menu:read",
         "menu:create",
@@ -1524,7 +1524,7 @@
       "gateKind": "FEATURE"
     },
     "windows/inventario/contar-existencia": {
-      "sha256": "f0304713f684c28be09a527b3bc6794717b77856fec0de4eabb9a6c9d62aac8b",
+      "sha256": "fd6101b42f5b0c447a72e61833c30d17ed069e5773af1a10e663f9fe51fc13a2",
       "requiredPermissions": [
         "inventory:read",
         "inventory:create",

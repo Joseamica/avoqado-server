@@ -106,8 +106,10 @@ export function eleccionNormalizada(e: EleccionDeBeneficios | null | undefined):
 
 /**
  * S11 (R1'): la decisión de PRECIO (`PRICE_CHANGED`) es UNA por negocio y llave, la misma para toda identidad y medio de pago: la leen
- * pagar al recoger y el borrador de tarjeta antes de crear nada. Los prefijos no chocan con las decisiones por identidad de hoy
- * (`rejectionKey`): ningún staff se llama `llave` y el endpoint lleva su sufijo.
+ * pagar al recoger y el borrador de tarjeta antes de crear nada. Pedir sin caja prendida (plan 2, tarea 0): la misma fila guarda
+ * también el rechazo definitivo del borrador de tarjeta por tienda que ya no recibe así (`MODALIDAD_CAMBIO`, `ORDERING_*`). El nombre
+ * y el sufijo `#precio` se quedan (las filas guardadas se buscan por él). Los prefijos no chocan con las decisiones por identidad de
+ * hoy (`rejectionKey`): ningún staff se llama `llave` y el endpoint lleva su sufijo.
  */
 export const decisionDePrecio = (venueId: string, idempotencyKey: string) => ({
   organizationId: `venue:${venueId}`,
@@ -125,7 +127,10 @@ export const errorDeLaDecision = (fila: { responseStatus: number; responseBody: 
   return final(new AppError(body.message, fila.responseStatus, true, body.code, body.details))
 }
 
-/** S11 (R1'): bajo el candado de la llave. La misma solicitud recibe la decisión guardada; otra huella con esa llave choca. */
+/**
+ * S11 (R1'): bajo el candado de la llave. La misma solicitud recibe la decisión guardada (el `PRICE_CHANGED`, o el `MODALIDAD_CAMBIO` /
+ * `ORDERING_*` del borrador de tarjeta); otra huella con esa llave choca.
+ */
 export async function leerDecisionDePrecio(tx: Prisma.TransactionClient, venueId: string, idempotencyKey: string, requestHash: string) {
   const fila = await tx.idempotencyRequest.findUnique({
     where: { organizationId_actorStaffId_endpoint_idempotencyKey: decisionDePrecio(venueId, idempotencyKey) },
@@ -135,7 +140,10 @@ export async function leerDecisionDePrecio(tx: Prisma.TransactionClient, venueId
   throw errorDeLaDecision(fila)
 }
 
-/** S11 (R1'): guarda el `PRICE_CHANGED` como LA decisión de la llave (en la transacción que confirma, bajo el candado de la llave). */
+/**
+ * S11 (R1'): guarda el `PRICE_CHANGED` (y, del borrador de tarjeta, el `MODALIDAD_CAMBIO` o el `ORDERING_*`) como LA decisión de la
+ * llave, en la transacción que confirma, bajo el candado de la llave.
+ */
 export async function guardarDecisionDePrecio(
   tx: Prisma.TransactionClient,
   d: { venueId: string; idempotencyKey: string; requestHash: string; error: AppError; now: Date },
