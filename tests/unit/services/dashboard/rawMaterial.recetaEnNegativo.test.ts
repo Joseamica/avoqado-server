@@ -249,7 +249,7 @@ describe('adjustStock — un ajuste POSITIVO sobre un saldo negativo ya no se re
 
     expect(crearLoteEnTx).toHaveBeenCalled()
     expect(mocked.rawMaterial.update).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ currentStock: { increment: 2 } }) }),
+      expect.objectContaining({ data: expect.objectContaining({ currentStock: { increment: new Decimal(2) } }) }),
     )
   })
 

@@ -17,6 +17,18 @@ jest.mock('../../../../src/utils/prismaClient', () => ({
 jest.mock('../../../../src/services/fiscal/chartOfAccounts.service', () => ({ resolveScopeOrNull: jest.fn() }))
 jest.mock('../../../../src/services/fiscal/accountMapping.service', () => ({ getMappings: jest.fn() }))
 jest.mock('../../../../src/services/fiscal/journalEntry.service', () => ({ postJournalEntry: jest.fn() }))
+// Desde hz:fadcb147:D37 las consultas de regresos viven en costoDelRegreso.ts (las comparte el escritor) y su texto ya no dice
+// cuál es cuál: cada una deja aquí una marca, y la imitación de $queryRaw contesta por la marca.
+jest.mock('../../../../src/services/inventory/costoDelRegreso', () => {
+  const { Prisma: P } = jest.requireActual('@prisma/client')
+  return {
+    ...jest.requireActual('../../../../src/services/inventory/costoDelRegreso'),
+    regresosViejosDeInsumos: () => P.sql`SELECT 0 AS credito -- regreso:viejo:insumo`,
+    regresosViejosDePiezas: () => P.sql`SELECT 0 AS credito -- regreso:viejo:pieza`,
+    regresosGuardadosDeInsumos: () => P.sql`SELECT 0 AS credito -- regreso:guardado:insumo`,
+    regresosGuardadosDePiezas: () => P.sql`SELECT 0 AS credito -- regreso:guardado:pieza`,
+  }
+})
 jest.mock('../../../../src/utils/datetime', () => ({
   parseDbDateRange: () => ({ from: new Date('2026-06-01T06:00:00Z'), to: new Date('2026-07-01T05:59:59Z') }),
 }))
@@ -134,16 +146,16 @@ beforeEach(() => {
   p.rawMaterialMovement.aggregate.mockResolvedValue({ _sum: { costImpact: D(0) } })
   p.inventoryMovement.findMany.mockResolvedValue([])
   p.$transaction.mockImplementation(async (consultas: Array<Promise<unknown>>) => Promise.all(consultas))
-  p.$queryRaw.mockImplementation(async (sql: TemplateStringsArray) => {
-    const texto = sql.join('')
-    const insumo = texto.includes('"RawMaterialMovement"')
-    // Los regresos: los insumos se ligan por su reembolso; las piezas, por el vale CUSTOMER_RETURN. Los de D33 traen su costo.
-    if (texto.includes('"Payment"') || texto.includes("'CUSTOMER_RETURN'")) {
-      const guardado = insumo ? !texto.includes('"postingLineId" IS NULL') : texto.includes('"unitCost" IS NOT NULL')
-      if (guardado) return [{ total: D(insumo ? guardadoDeInsumos : guardadoDePiezas) }]
-      return [{ total: D(insumo ? regresoDeInsumos : regresoDePiezas) }]
-    }
-    return insumo ? [{ total: D(insumos) }] : piezas
+  p.$queryRaw.mockImplementation(async (sql: TemplateStringsArray, ...valores: unknown[]) => {
+    const texto = [sql.join(''), ...valores.map(v => (v as { sql?: unknown })?.sql ?? '')].join(' ')
+    // D37: lo regresado ligado a su salida exacta; estas pruebas no lo usan (lo cubre costoDeLoDevuelto.integration.test.ts).
+    if (texto.includes('ReturnLink"')) return [{ total: D(0) }]
+    // Los regresos de antes de D33 y los de D33 (con su costo guardado), por la marca de la imitación de costoDelRegreso.
+    if (texto.includes('regreso:viejo:insumo')) return [{ total: D(regresoDeInsumos) }]
+    if (texto.includes('regreso:viejo:pieza')) return [{ total: D(regresoDePiezas) }]
+    if (texto.includes('regreso:guardado:insumo')) return [{ total: D(guardadoDeInsumos) }]
+    if (texto.includes('regreso:guardado:pieza')) return [{ total: D(guardadoDePiezas) }]
+    return texto.includes('"RawMaterialMovement"') ? [{ total: D(insumos) }] : piezas
   })
   p.journalEntry.count.mockImplementation(async () => libro.length)
   p.journalLine.aggregate.mockImplementation(async () => {
@@ -160,13 +172,20 @@ beforeEach(() => {
   mPost.mockImplementation(registrar)
 })
 
-// La lectura hace SEIS consultas, todas ya sin lo cancelado: la suma de insumos, las piezas (una fila por movimiento), lo que
-// regresó al almacén por un reembolso de antes de D33, de insumos y de piezas, al costo con que salió (hz:fadcb147:D30), y lo que
-// regresó con su costo guardado (hz:fadcb147:D33).
+// La lectura hace OCHO consultas, todas ya sin lo cancelado: la suma de insumos, las piezas (una fila por movimiento), lo que
+// regresó al almacén por un reembolso de antes de D33, de insumos y de piezas, al costo con que salió (hz:fadcb147:D30), lo que
+// regresó con su costo guardado (hz:fadcb147:D33) y lo que regresó ligado a su salida exacta (hz:fadcb147:D37).
 const leido = (
   costImpact: number,
   piezas: Array<{ quantity: Prisma.Decimal; unitCost: Prisma.Decimal | null }> = [],
-  regreso: { insumos?: number | null; piezas?: number | null; guardadoInsumos?: number | null; guardadoPiezas?: number | null } = {},
+  regreso: {
+    insumos?: number | null
+    piezas?: number | null
+    guardadoInsumos?: number | null
+    guardadoPiezas?: number | null
+    ligadoInsumos?: number | null
+    ligadoPiezas?: number | null
+  } = {},
 ) =>
   p.$queryRaw
     .mockResolvedValueOnce([{ total: D(costImpact) }])
@@ -175,6 +194,8 @@ const leido = (
     .mockResolvedValueOnce([{ total: regreso.piezas === null ? null : D(regreso.piezas ?? 0) }])
     .mockResolvedValueOnce([{ total: regreso.guardadoInsumos === null ? null : D(regreso.guardadoInsumos ?? 0) }])
     .mockResolvedValueOnce([{ total: regreso.guardadoPiezas === null ? null : D(regreso.guardadoPiezas ?? 0) }])
+    .mockResolvedValueOnce([{ total: regreso.ligadoInsumos === null ? null : D(regreso.ligadoInsumos ?? 0) }])
+    .mockResolvedValueOnce([{ total: regreso.ligadoPiezas === null ? null : D(regreso.ligadoPiezas ?? 0) }])
 
 describe('computePeriodCogsCents (lo que se LEE: sin los pedidos cancelados)', () => {
   it('recetas: costImpact NEGATIVO (salida) → costo POSITIVO', async () => {
@@ -209,7 +230,7 @@ describe('computePeriodCogsCents (lo que se LEE: sin los pedidos cancelados)', (
   it('🔴 no resta entre dos lecturas: sólo usa las consultas que ya vienen sin lo cancelado', async () => {
     leido(-300, [{ quantity: D(-4), unitCost: D(25) }])
     expect(await computePeriodCogsCents('v1', new Date(), new Date())).toBe(40000)
-    expect(p.$queryRaw).toHaveBeenCalledTimes(6)
+    expect(p.$queryRaw).toHaveBeenCalledTimes(8)
     // Codex código r1 #2 de hz:7dc9092c:D5: todas en UNA foto de la base (también los regresos de D30).
     expect(p.$transaction).toHaveBeenCalledWith(expect.any(Array), { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead })
     expect(p.rawMaterialMovement.aggregate).not.toHaveBeenCalled()
@@ -223,7 +244,7 @@ describe('computePeriodCogsCents (lo que se LEE: sin los pedidos cancelados)', (
   })
 
   it('regresión: una consulta sin filas no rompe el cálculo', async () => {
-    for (let i = 0; i < 6; i++) p.$queryRaw.mockResolvedValueOnce([])
+    for (let i = 0; i < 8; i++) p.$queryRaw.mockResolvedValueOnce([])
     expect(await computePeriodCogsCents('v1', new Date(), new Date())).toBe(0)
   })
 
@@ -254,8 +275,20 @@ describe('computePeriodCogsCents (lo que se LEE: sin los pedidos cancelados)', (
     expect(await computePeriodCogsCents('v1', new Date(), new Date())).toBe(89)
   })
 
+  it('🔴 D37 · lo regresado ligado a su salida se resta junto con lo de antes, insumos y piezas', async () => {
+    leido(-100, [{ quantity: D(-2), unitCost: D(40) }], { insumos: 10, ligadoInsumos: 20, ligadoPiezas: 40 })
+    expect(await computePeriodCogsCents('v1', new Date(), new Date())).toBe(11000)
+  })
+
   it('sin regresos (suma vacía) da lo de siempre', async () => {
-    leido(-100, [{ quantity: D(-1), unitCost: D(20) }], { insumos: null, piezas: null, guardadoInsumos: null, guardadoPiezas: null })
+    leido(-100, [{ quantity: D(-1), unitCost: D(20) }], {
+      insumos: null,
+      piezas: null,
+      guardadoInsumos: null,
+      guardadoPiezas: null,
+      ligadoInsumos: null,
+      ligadoPiezas: null,
+    })
     expect(await computePeriodCogsCents('v1', new Date(), new Date())).toBe(12000)
   })
 
