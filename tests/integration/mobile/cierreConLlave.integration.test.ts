@@ -182,4 +182,22 @@ describe('cierre de caja con llave', () => {
     expect(await prisma.cashDrawerSession.findUnique({ where: { id } })).toEqual(foto)
     expect(await closes(id)).toHaveLength(0)
   })
+  it('🔴 r3 #1 el reintento llega con la caja cerrada y su turno todavía OPEN → al recibir el 200 el turno ya cerró y la caja nueva abre turno propio', async () => {
+    const { id, shiftId } = await abrirConTurno()
+    expect(shiftId).toBeTruthy()
+    const k = llave()
+    // El primer envío cerró el cajón pero todavía no el turno (se perdió su respuesta en ese hueco).
+    jest.spyOn(turnoDeCaja, 'cerrarTurnoDeCaja').mockResolvedValueOnce({ conConteo: false, motivo: 'CIERRE_EN_CURSO' })
+    await cerrar({ sessionId: id, localId: k })
+    expect((await prisma.shift.findUnique({ where: { id: shiftId as string } }))?.status).toBe('OPEN')
+
+    const otra = await cerrar({ sessionId: id, localId: k })
+    expect(otra).toMatchObject({ sessionId: id, reintento: true })
+    expect((await prisma.shift.findUnique({ where: { id: shiftId as string } }))?.status).toBe('CLOSED')
+
+    const b = await openSession({ venueId, staffId, staffName: 'Caja Prueba', startingAmount: 500 })
+    expect(b.shiftId).toBeTruthy()
+    expect(b.shiftId).not.toBe(shiftId)
+    await cerrar({ sessionId: b.id, localId: llave() })
+  })
 })
