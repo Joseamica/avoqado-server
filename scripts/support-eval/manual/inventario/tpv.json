@@ -1046,7 +1046,7 @@
       "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt:2275",
       "quienLaVe": "Al aprobarse el cobro, con tpvSettings.showReceiptScreen («Opciones de Recibo», SettingsScreen.kt:304)",
       "equipos": ["PAX"],
-      "paginas": ["tpv/recibos/imprimir-y-reimprimir-recibo", "tpv/recibos/no-imprime-pax"]
+      "paginas": ["tpv/recibos/imprimir-y-reimprimir-recibo", "tpv/recibos/no-imprime-pax", "tpv/recibos/no-imprime-pax-anterior"]
     },
     {
       "id": "accion:nav:Payment/volver-al-recibo",
@@ -1055,7 +1055,7 @@
       "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt:1011",
       "quienLaVe": "Todos, cuando sale «No se pudo imprimir» tras un cobro (PaymentScreen.kt:1004-1014)",
       "equipos": ["PAX"],
-      "paginas": ["tpv/recibos/no-imprime-pax"]
+      "paginas": ["tpv/recibos/no-imprime-pax", "tpv/recibos/no-imprime-pax-anterior"]
     },
     {
       "id": "accion:nav:Payment/verificar-venta",
@@ -1356,7 +1356,7 @@
       "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/settings/presentation/SettingsScreen.kt:304",
       "quienLaVe": "Permiso tpv-terminal:settings: sin él, «Configuración» sale apagado en el engrane (WelcomeScreen.kt:641-649, WelcomeScreen.kt:1200-1205, SettingsBottomSheet.kt:149-150)",
       "equipos": ["PAX", "NEXGO"],
-      "paginas": ["tpv/recibos/no-imprime-pax"]
+      "paginas": ["tpv/recibos/no-imprime-pax", "tpv/recibos/no-imprime-pax-anterior"]
     },
     {
       "id": "accion:nav:Settings/pantalla-de-calificacion",
