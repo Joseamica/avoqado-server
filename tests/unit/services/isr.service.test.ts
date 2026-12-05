@@ -207,6 +207,15 @@ describe('getIsrProvisional — GENERAL (art 96)', () => {
     expect(r.isrCausadoCents).toBe(0)
   })
 
+  // hz:fadcb147:D30: la persona física no resta el costo de lo vendido (D18), así que un regreso de mercancía no le deja ISR. El caso
+  // de la sociedad (un mes sin ventas que sí deja ISR) vive en el bloque D18b, con el coeficiente.
+  it('control · un mes sin ventas (sólo regresó mercancía): sin ventas y sin ISR, como siempre', async () => {
+    mIncome.mockResolvedValue(income(-20_00, 0))
+    const r = await getIsrProvisional('v1', '2026-01', 'GENERAL')
+    expect(r.isrAPagarCents).toBe(0)
+    expect(r.zeroActivity).toBe(true)
+  })
+
   it('la depreciación de activos fijos (deducción de inversiones) reduce la utilidad fiscal', async () => {
     mIncome.mockResolvedValue(income(30_000_00)) // ingresos $30,000
     p.expense.aggregate.mockResolvedValue({ _sum: { subtotalCents: 10_000_00, descuentoCents: 0, iepsCents: 0 } }) // gastos $10,000
@@ -478,6 +487,35 @@ describe('hz:7dc9092c:D18 (D18b) · sociedad (RFC de 12) en GENERAL: coeficiente
       pagosProvisionalesPreviosCents: 30_222_00,
       isrAPagarCents: 2_202_00,
     })
+  })
+
+  // hz:fadcb147:D30 reescrita para el coeficiente (D18b): la sociedad ya no resta costo, así que lo que deja ISR en un mes sin ventas
+  // es un coeficiente nuevo desde ese mes. «Sin ventas: no se causa ISR» sólo si de verdad no queda ISR.
+  const conVentas = (porMes: Record<number, [number, number]>) =>
+    mIncome.mockImplementation(async (_v: string, { from }: { from: string }) => income(...(porMes[Number(from.slice(5, 7))] ?? [0, 0])))
+
+  it('🔴 D30 · febrero sin ventas con coeficiente nuevo desde febrero deja ISR estimado: no dice «no se causa ISR»', async () => {
+    conVentas({ 1: [10_000_00, 3], 2: [0, 0] })
+    coef(['2026-01', 0.1], ['2026-02', 0.2])
+    const r = await getIsrProvisional('v1', '2026-02', 'GENERAL')
+    // 10,000 × 0.2 × 30 % = 600; enero pagó 10,000 × 0.1 × 30 % = 300.
+    expect(r).toMatchObject({ isrCausadoCents: 600_00, pagosProvisionalesPreviosCents: 300_00, isrAPagarCents: 300_00, zeroActivity: false })
+  })
+
+  it('control · D30 · el mismo febrero sin ventas y con el coeficiente de enero: nada que pagar, «sin ventas»', async () => {
+    conVentas({ 1: [10_000_00, 3], 2: [0, 0] })
+    coef(['2026-01', 0.1])
+    const r = await getIsrProvisional('v1', '2026-02', 'GENERAL')
+    expect(r).toMatchObject({ isrCausadoCents: 300_00, pagosProvisionalesPreviosCents: 300_00, isrAPagarCents: 0, zeroActivity: true })
+  })
+
+  it('D30 · enero sin ventas al que sólo le regresó mercancía: con coeficiente el costo no entra y no queda ISR', async () => {
+    conVentas({ 1: [-20_00, 0] })
+    mCogs.mockResolvedValue(-40_00)
+    coef(['2026-01', 0.1])
+    const r = await getIsrProvisional('v1', '2026-01', 'GENERAL')
+    expect(r).toMatchObject({ utilidadFiscalCents: 0, isrAPagarCents: 0, zeroActivity: true })
+    expect(mCogs).not.toHaveBeenCalled()
   })
 
   it('la PTU se topa a la utilidad del pago (no la vuelve negativa)', async () => {

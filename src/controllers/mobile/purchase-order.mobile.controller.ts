@@ -177,7 +177,16 @@ export const receiveStock = async (req: Request, res: Response, next: NextFuncti
       receivedQuantity: Number(item.receivedQuantity) || 0,
     }))
 
-    const result = await poService.receiveStock(poId, venueId, mappedItems, staffId)
+    // Número de envío de la tablet nueva (hz:a66e7173:D1, 2a): opcional; sin él, todo como hoy.
+    const llave = req.get('Idempotency-Key')
+    if (llave !== undefined && (llave.length < 1 || llave.length > 128 || [...llave].some(c => c < ' ' || (c >= '\x7F' && c <= '\x9F')))) {
+      return res.status(400).json({ success: false, message: 'El número de envío no es válido' })
+    }
+
+    // La ruta del panel marca `res.locals.recepcionDelPanel` (hz:a66e7173:D14): ahí también se recibe sobre un borrador.
+    const result = await poService.receiveStock(poId, venueId, mappedItems, staffId, llave, {
+      permitirBorrador: res.locals.recepcionDelPanel === true,
+    })
 
     return res.json({ success: true, data: result })
   } catch (error) {

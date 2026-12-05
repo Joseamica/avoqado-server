@@ -1,6 +1,6 @@
 import { StaffRole } from '@prisma/client'
-import { evaluatePermissionList, permissionListGrants } from './permissions'
-import { filtrarPorMarcaBlanca, type MarcaBlancaDelPuesto } from '../services/access/marcaBlanca'
+import { permissionListGrants } from './permissions'
+import { apagadosAlPuesto, concedeElAsistente, filtrarPorMarcaBlanca, type MarcaBlancaDelPuesto } from '../services/access/marcaBlanca'
 import {
   SIN_PERMISOS,
   efectivosDeFila,
@@ -55,13 +55,15 @@ export type Lector = 'general' | 'sesionDelPanel' | 'pin' | 'catalogoDeSucursal'
 
 /**
  * El chatbot, como lo evalúa hoy (`conversation-orchestrator` y `action-engine`): sobre la lista de `getUserAccess` ya filtrada por
- * la marca blanca de la sucursal; una fila exacta con `permissionListGrants`, lo demás con `evaluatePermissionList` (que vuelve a
- * sumar dependencias); SUPERADMIN pasa siempre. Miembro sin Conjunto, como la ruta del catálogo.
+ * la marca blanca de la sucursal, con `concedeElAsistente` (fila exacta tal cual; lo demás vuelve a sumar dependencias, salvo, con `*:*`,
+ * lo que la sucursal le apaga al puesto); SUPERADMIN pasa siempre. Miembro sin Conjunto, como la ruta del catálogo.
  */
 function lectorDelChatbot(role: StaffRole, fila: FilaDeRol, marca: MarcaBlancaDelPuesto): (p: string) => boolean {
   if (role === StaffRole.SUPERADMIN) return () => true
-  const lista = filtrarPorMarcaBlanca(efectivosDeFila(role, fila), role, marca)
-  return esListaExacta(fila) ? p => permissionListGrants(lista, p) : p => evaluatePermissionList(lista, p)
+  const efectivos = efectivosDeFila(role, fila)
+  const lista = filtrarPorMarcaBlanca(efectivos, role, marca)
+  const apagados = efectivos.includes('*:*') ? apagadosAlPuesto(role, marca) : [] // como `getUserAccess`
+  return p => concedeElAsistente(lista, esListaExacta(fila), apagados, p)
 }
 
 /** Qué concede cada lector a una fila, permiso por permiso (la TPV compara nombres exactos). */

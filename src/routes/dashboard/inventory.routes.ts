@@ -15,6 +15,7 @@ import * as recipeController from '../../controllers/dashboard/inventory/recipe.
 import * as pricingController from '../../controllers/dashboard/inventory/pricing.controller'
 import * as supplierController from '../../controllers/dashboard/inventory/supplier.controller'
 import * as purchaseOrderController from '../../controllers/dashboard/inventory/purchaseOrder.controller'
+import * as purchaseOrderMobileController from '../../controllers/mobile/purchase-order.mobile.controller'
 import * as purchaseOrderInvoiceController from '../../controllers/dashboard/inventory/purchaseOrderInvoice.controller'
 import {
   SupplierInvoiceInboxSchema,
@@ -1125,6 +1126,27 @@ router.post(
   checkPermission('inventory:update'),
   validateRequest(ReceiveAllItemsSchema),
   purchaseOrderController.receiveAllItems,
+)
+
+/**
+ * @openapi
+ * /api/v1/dashboard/venues/{venueId}/inventory/purchase-orders/{poId}/receive-delivery:
+ *   post:
+ *     tags: [Inventory - Purchase Orders]
+ *     summary: Receive what arrived now (a delta per item), with a mandatory Idempotency-Key per shipment
+ */
+// «Recibir artículo» del panel (hz:a66e7173:D14): el MISMO controlador y servicio que la tablet (suma lo que llegó ahora y, con el
+// número de envío, un reintento por respuesta perdida contesta «ya entró» sin sumar otra vez). Aquí el número es OBLIGATORIO: sin él
+// un reintento del panel sumaría dos veces.
+const exigeNumeroDeEnvio: RequestHandler = (req, res, next) =>
+  req.get('Idempotency-Key') === undefined
+    ? void res.status(400).json({ success: false, message: 'Falta el número de envío (Idempotency-Key)' })
+    : ((res.locals.recepcionDelPanel = true), next())
+router.post(
+  '/purchase-orders/:poId/receive-delivery',
+  checkPermission('inventory:update'),
+  exigeNumeroDeEnvio,
+  purchaseOrderMobileController.receiveStock,
 )
 
 /**

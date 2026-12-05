@@ -4,6 +4,8 @@
  * de la fase 3 de «Permisos como Square» (hz:e255fb63:D3), que no puede cargar Prisma antes de elegir la base. Una sola regla.
  */
 import { StaffRole, type Prisma } from '@prisma/client'
+import { quitarDeLista } from '../../lib/permisosDelRol'
+import { evaluatePermissionList, permissionListGrants } from '../../lib/permissions'
 
 /**
  * Feature access configuration from white-label module config
@@ -221,14 +223,64 @@ export function accesoPorFuncion(
 /**
  * CENTRALIZED PERMISSION FILTERING FOR WHITE-LABEL: con marca blanca (y fuera de SUPERADMIN) se quita cada permiso cuya función
  * no está encendida o no es para el puesto. Un permiso que no está en `PERMISSION_TO_FEATURE_MAP` se conserva (de sistema).
+ *
+ * «Todos los permisos» (`*:*`) se abre en lo conocido menos lo que la sucursal le APAGA AL PUESTO (función en su configuración
+ * sin el puesto en `allowedRoles`), con `quitarDeLista`; así no se salta esa restricción (hz:1d10e3f9:D5). Lo que la configuración
+ * ni menciona lo conserva, como los puestos de fábrica: la configuración de telecom sólo nombra sus 5 pantallas, y quitarle por eso
+ * pedidos, cobros o inventario dejaría a «Todos los permisos» con menos que un ADMIN de fábrica. `recurso:*` y `*:acción` pasan
+ * enteros como hoy: abrirlos cambiaría a los puestos de fábrica, y un `*:acción` abierto ganaría dependencias en el asistente.
  */
 export function filtrarPorMarcaBlanca(permisos: string[], role: StaffRole, marca: MarcaBlancaDelPuesto): string[] {
   if (!marca.whiteLabelEnabled || role === StaffRole.SUPERADMIN) return permisos
-  return permisos.filter(permission => {
+  const sueltos = permisos.filter(permission => {
+    if (permission === '*:*') return false
     const featureCode = PERMISSION_TO_FEATURE_MAP[permission]
     if (!featureCode) return true
     return marca.featureAccess[featureCode]?.allowed === true
   })
+  if (!permisos.includes('*:*')) return sueltos
+  const apagados = apagadosAlPuesto(role, marca)
+  const llave = apagados.join(',')
+  let abiertos = todoMenos.get(llave)
+  if (!abiertos) {
+    const s = new Set(['*:*'])
+    quitarDeLista(s, apagados)
+    abiertos = [...s]
+    // ponytail: ~5 ms por apertura; se recuerda por lo apagado, que son pocas combinaciones (tope 200).
+    if (todoMenos.size >= 200) todoMenos.clear()
+    todoMenos.set(llave, abiertos)
+  }
+  return [...new Set([...sueltos, ...abiertos])]
+}
+
+const todoMenos = new Map<string, string[]>()
+
+/** Los permisos del mapa cuya función la configuración NOMBRA sin este puesto en `allowedRoles` (lo que la sucursal le apaga). */
+export function apagadosAlPuesto(role: StaffRole, marca: MarcaBlancaDelPuesto): string[] {
+  if (!marca.whiteLabelEnabled || role === StaffRole.SUPERADMIN) return []
+  return Object.keys(PERMISSION_TO_FEATURE_MAP).filter(p => marca.featureAccess[PERMISSION_TO_FEATURE_MAP[p]]?.allowed === false)
+}
+
+/**
+ * Para OPERAR desde un aparato (cola sin red del POS, operaciones de caja de la TPV, cobro con cripto): con «Todos los permisos» la
+ * marca blanca no frena nada, como en línea, donde `checkPermission` no la mira. D5 recorta lo que se ve y se consulta (panel, MCP,
+ * asistente); sin esto, una ronda o un «Liberar» que en línea pasaban se rechazaban o se leían como de cocina al reconectar (Codex
+ * r3). Con piezas sueltas devuelve false y manda `hasPermission`, como hoy.
+ */
+export function operaConTodosLosPermisos(access: { apagadosPorMarcaBlanca?: string[] }): boolean {
+  return (access.apagadosPorMarcaBlanca?.length ?? 0) > 0
+}
+
+/**
+ * Cómo autoriza el asistente sobre la lista de `getUserAccess`: lista exacta, tal cual; si no, vuelve a sumar dependencias
+ * (`evaluatePermissionList`), como siempre, salvo lo que la sucursal le apaga al puesto (`apagados`, que `getUserAccess` sólo
+ * llena con «Todos los permisos»): ahí el asistente contesta como el panel y el MCP (hz:1d10e3f9:D5). Con piezas sueltas `apagados`
+ * llega vacío y nada cambia.
+ */
+export function concedeElAsistente(lista: string[], exacta: boolean, apagados: readonly string[], permiso: string): boolean {
+  if (exacta) return permissionListGrants(lista, permiso)
+  // Mismo orden que antes de D5: sin nada apagado, sólo `evaluatePermissionList` (y lo que concede directo siempre lo concede también).
+  return evaluatePermissionList(lista, permiso) && (!apagados.includes(permiso) || permissionListGrants(lista, permiso))
 }
 
 /**

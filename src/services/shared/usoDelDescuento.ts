@@ -130,10 +130,18 @@ export async function apartarUsoDeMesaEnTx(
  */
 export async function sumarUsosDeVentaEnTx(
   tx: TxConReintento,
-  v: { venueId: string; orderId: string; discountIds: string[]; enLaCola?: boolean; quien?: string | null },
-): Promise<void> {
+  v: {
+    venueId: string
+    orderId: string
+    discountIds: string[]
+    enLaCola?: boolean
+    quien?: string | null
+  },
+): Promise<string[]> {
   const ids = [...new Set(v.discountIds.filter(Boolean))].sort()
+  const contados: string[] = []
   for (const d of await tomarFilas(tx, v.venueId, ids)) {
+    contados.push(d.id)
     await tx.discount.update({ where: { id: d.id }, data: { currentUses: { increment: 1 } } })
     await avisarSiPasoDelTopeEnTx(tx, {
       venueId: v.venueId,
@@ -147,6 +155,28 @@ export async function sumarUsosDeVentaEnTx(
       quien: v.quien,
     })
   }
+  return contados
+}
+
+/**
+ * hz:b0c28cec:D17: la fila del importe libre («Otro importe» con un descuento del catálogo) recibe el id de su etiqueta (y deja de ser
+ * manual) SÓLO después de que la suma de su uso ya se confirmó, en su propia transacción corta: fila con id ⇒ uso contado («Quitar» en
+ * la TPV resta por id; Codex r4 #1). Si esto falla o tarda (Codex r6 #1), el uso ya está sumado como en develop y la fila se queda con
+ * su nombre y sin id. `SKIP LOCKED` (r5 #1): si otra caja tiene la fila tomada, no se espera. Las carreras con otra caja (r5 #2) son
+ * riesgo aceptado por el founder (4-dic) hasta la fase 0 del contador de usos.
+ */
+export async function etiquetarFilaDelImporteLibreEnTx(
+  tx: TxConReintento,
+  f: { orderId: string; discountId: string; orderDiscountId: string },
+): Promise<void> {
+  const libre = await tx.$queryRaw<Array<{ id: string }>>`
+    SELECT id FROM "OrderDiscount" WHERE id = ${f.orderDiscountId} AND "orderId" = ${f.orderId} AND "discountId" IS NULL
+    FOR UPDATE SKIP LOCKED`
+  if (!libre.length) return
+  await tx.orderDiscount.updateMany({
+    where: { id: f.orderDiscountId, orderId: f.orderId, discountId: null },
+    data: { discountId: f.discountId, isManual: false },
+  })
 }
 
 /** Devuelve UN uso (nunca baja de 0). Sólo para una fila con `usoContado`. */
