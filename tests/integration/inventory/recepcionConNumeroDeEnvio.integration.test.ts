@@ -337,4 +337,83 @@ describe('recepción de la tablet con número de envío (hz:a66e7173:D1, 2a)', (
     expect(await saldo(o.mpId)).toBe('4')
     expect(await constancias(o.orgId)).toBe(0)
   })
+  // ── El panel (DASHBOARD) recibe por la misma puerta: «¿Cuántos llegaron ahora?» con su número (hz:a66e7173:D14) ──
+  it('🔴 completar el renglón con decimales: 0.6 guardados + 1.1 ahora de 1.7 entra (suma con Decimal; Codex D14 r3 #3)', async () => {
+    const o = await orden('completa-decimal', 1.7)
+    await receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 0.6 }], 'staff-1', 'panel-1')
+    await receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 1.1 }], 'staff-1', 'panel-2')
+
+    expect(await recibido(o.renglon)).toBe('1.7')
+    expect(await saldo(o.mpId)).toBe('1.7')
+    expect((await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: o.poId } })).status).toBe(PurchaseOrderStatus.RECEIVED)
+  })
+
+  it('🔴 dos gerentes, cada uno «llegaron 5» con su número: suman 10 (Codex D14 r3 #1)', async () => {
+    const o = await orden('dos-gerentes')
+    await receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 5 }], 'gerente-a', 'panel-a')
+    await receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 5 }], 'gerente-b', 'panel-b')
+
+    expect(await recibido(o.renglon)).toBe('10')
+    expect(await saldo(o.mpId)).toBe('10')
+    expect(await entradas(o.mpId)).toBe(2)
+  })
+
+  it('el tope sigue en el servidor: pasar de lo ordenado con decimales se rechaza sin tocar nada', async () => {
+    const o = await orden('tope-decimal', 1.7)
+    await receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 0.6 }], 'staff-1', 'panel-1')
+    const error = await errorDe(receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 1.101 }], 'staff-1', 'panel-2'))
+
+    expect(error).toMatchObject({ statusCode: 400 })
+    expect(await recibido(o.renglon)).toBe('0.6')
+    expect(await constancias(o.orgId)).toBe(1)
+  })
+
+  it('🔴 el panel recibe sobre un borrador, como con su PUT de siempre; la tablet no (Codex D14 r4 #4)', async () => {
+    const o = await orden('borrador')
+    await prisma.purchaseOrder.update({ where: { id: o.poId }, data: { status: PurchaseOrderStatus.DRAFT } })
+
+    const tablet = await errorDe(receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 2 }], 'staff-1', 'tableta-1'))
+    expect(tablet).toMatchObject({ statusCode: 400 })
+    await receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 2 }], 'staff-1', 'panel-1', { permitirBorrador: true })
+
+    expect(await recibido(o.renglon)).toBe('2')
+    expect((await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: o.poId } })).status).toBe(PurchaseOrderStatus.PARTIAL)
+  })
+
+  it('🔴 una entrega parcial deja la orden «Parcial», y recibir el resto con otro renglón «Dañado» la cierra (Codex D14 r4 #1)', async () => {
+    const o = await orden('danado-y-resto')
+    const danado = await prisma.purchaseOrderItem.create({
+      data: {
+        purchaseOrderId: o.poId,
+        rawMaterialId: o.mpId,
+        quantityOrdered: N(4),
+        quantityReceived: N(0),
+        unit: 'KILOGRAM',
+        unitPrice: N(10),
+        total: N(40),
+        receiveStatus: PurchaseOrderItemStatus.DAMAGED,
+      },
+    })
+    await receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 5 }], 'staff-1', 'panel-1')
+    expect((await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: o.poId } })).status).toBe(PurchaseOrderStatus.PARTIAL)
+
+    await receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 5 }], 'staff-1', 'panel-2')
+    expect((await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: o.poId } })).status).toBe(PurchaseOrderStatus.RECEIVED)
+    expect(await recibido(danado.id)).toBe('0')
+  })
+
+  it('🔴 la orden queda a nombre de quien recibió la PRIMERA parte; quien completa no lo borra (Codex D14 r5 #8)', async () => {
+    const o = await orden('primer-receptor')
+    await receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 4 }], 'gerente-a', 'panel-a')
+    const tras1 = await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: o.poId } })
+    expect(tras1.status).toBe(PurchaseOrderStatus.PARTIAL)
+    expect(tras1.receivedBy).toBe('gerente-a')
+    expect(tras1.receivedDate).not.toBeNull()
+
+    await receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 6 }], 'gerente-b', 'panel-b')
+    const tras2 = await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: o.poId } })
+    expect(tras2.status).toBe(PurchaseOrderStatus.RECEIVED)
+    expect(tras2.receivedBy).toBe('gerente-a')
+    expect(tras2.receivedDate).toEqual(tras1.receivedDate)
+  })
 })

@@ -183,7 +183,10 @@ export const receiveStock = async (req: Request, res: Response, next: NextFuncti
       return res.status(400).json({ success: false, message: 'El número de envío no es válido' })
     }
 
-    const result = await poService.receiveStock(poId, venueId, mappedItems, staffId, llave)
+    // La ruta del panel marca `res.locals.recepcionDelPanel` (hz:a66e7173:D14): ahí también se recibe sobre un borrador.
+    const result = await poService.receiveStock(poId, venueId, mappedItems, staffId, llave, {
+      permitirBorrador: res.locals.recepcionDelPanel === true,
+    })
 
     return res.json({ success: true, data: result })
   } catch (error) {

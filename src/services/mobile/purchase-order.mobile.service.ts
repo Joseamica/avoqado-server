@@ -384,7 +384,14 @@ interface ReceiveItem {
  * movement commit atomically, and over-receiving beyond quantityOrdered is
  * rejected.
  */
-export async function receiveStock(poId: string, venueId: string, items: ReceiveItem[], staffId: string, llave?: string) {
+export async function receiveStock(
+  poId: string,
+  venueId: string,
+  items: ReceiveItem[],
+  staffId: string,
+  llave?: string,
+  opciones: { permitirBorrador?: boolean } = {},
+) {
   const po = await prisma.purchaseOrder.findFirst({
     where: { id: poId, venueId },
     include: {
@@ -402,6 +409,8 @@ export async function receiveStock(poId: string, venueId: string, items: Receive
   }
 
   const validStatuses: string[] = ['SENT', 'CONFIRMED', 'SHIPPED', 'PARTIAL', 'APPROVED']
+  // El panel recibe también sobre un borrador, como siempre lo hizo con su PUT (hz:a66e7173:D14, Codex r4 #4); la tablet no.
+  if (opciones.permitirBorrador) validStatuses.push('DRAFT')
   // Con número de envío el estado se revisa DESPUÉS de la constancia, con la orden bloqueada: un reintento de algo que ya entró
   // contesta «ya entró» aunque la orden ya diga «Recibida» (2a v11).
   if (!llave && !validStatuses.includes(po.status)) {
@@ -442,14 +451,14 @@ export async function receiveStock(poId: string, venueId: string, items: Receive
       }
       // Con número de envío, lo recibido de cada renglón se lee bajo el candado: un renglón que ya no es de la orden detiene todo
       // (sin constancia), y ningún renglón baja (2a v11, r8 #3: la meta sale de la lectura de antes y otra recepción pudo subirlo).
-      const bajoCandado = new Map<string, number>()
+      const bajoCandado = new Map<string, Prisma.Decimal>()
       if (llave) {
         const filas = await tx.purchaseOrderItem.findMany({
           where: { purchaseOrderId: poId, id: { in: enviados } },
           select: { id: true, quantityReceived: true },
           take: enviados.length,
         })
-        filas.forEach(f => bajoCandado.set(f.id, Number(f.quantityReceived)))
+        filas.forEach(f => bajoCandado.set(f.id, new Prisma.Decimal(f.quantityReceived)))
         if (enviados.some(id => !bajoCandado.has(id) || !po.items.some(i => i.id === id))) {
           throw new ConflictError('La orden cambió. Vuelve a abrirla.', 'RECEIVE_ORDER_CHANGED')
         }
@@ -459,15 +468,17 @@ export async function receiveStock(poId: string, venueId: string, items: Receive
         if (!poItem) continue
         if (!(receiveItem.receivedQuantity > 0)) continue
 
-        const targetQty = Number(poItem.quantityReceived) + receiveItem.receivedQuantity
-        if (targetQty > Number(poItem.quantityOrdered)) {
+        // Con Decimal (hz:a66e7173:D14, Codex r3 #3): en flotante 0.6 + 1.1 = 1.7000000000000002 y completar un renglón de 1.7 se rechazaba.
+        const meta = new Prisma.Decimal(poItem.quantityReceived).plus(receiveItem.receivedQuantity)
+        const targetQty = meta.toNumber()
+        if (meta.greaterThan(poItem.quantityOrdered)) {
           throw new BadRequestError(
             `No se puede recibir ${receiveItem.receivedQuantity} ${poItem.unit} de "${poItem.rawMaterial?.name ?? poItem.product?.name ?? 'el artículo'}": ` +
               `excede la cantidad ordenada (${Number(poItem.quantityOrdered)} ${poItem.unit}).`,
           )
         }
         if (llave) {
-          if (targetQty <= bajoCandado.get(poItem.id)!) continue
+          if (meta.lessThanOrEqualTo(bajoCandado.get(poItem.id)!)) continue
         }
 
         await applyItemReceiveStatusInTx(
@@ -492,7 +503,13 @@ export async function receiveStock(poId: string, venueId: string, items: Receive
       })
 
       if (updatedPO) {
-        const allReceived = updatedPO.items.every(item => Number(item.quantityReceived) >= Number(item.quantityOrdered))
+        // Un renglón marcado «Dañado» o «No se tramitará» ya está resuelto (hz:a66e7173:D14, Codex r4 #1): sin esto, recibir el
+        // resto de la orden la dejaba «Recibida parcialmente» para siempre.
+        const resuelto = (item: (typeof updatedPO.items)[number]) =>
+          item.receiveStatus === PurchaseOrderItemStatus.DAMAGED ||
+          item.receiveStatus === PurchaseOrderItemStatus.NOT_PROCESSED ||
+          Number(item.quantityReceived) >= Number(item.quantityOrdered)
+        const allReceived = updatedPO.items.every(resuelto)
         const someReceived = updatedPO.items.some(item => Number(item.quantityReceived) > 0)
 
         let newStatus: PurchaseOrderStatus = updatedPO.status
@@ -502,14 +519,16 @@ export async function receiveStock(poId: string, venueId: string, items: Receive
           newStatus = 'PARTIAL'
         }
 
-        if (newStatus !== updatedPO.status) {
+        // Quién recibió: la PRIMERA recepción, como el PUT del panel; quien completa días después no la borra (hz:a66e7173:D14,
+        // Codex r5 #8). Antes sólo se sellaba al completar, y con el nombre de quien completaba.
+        const sello =
+          (newStatus === 'RECEIVED' || newStatus === 'PARTIAL') && !updatedPO.receivedBy && staffId
+            ? { receivedBy: staffId, receivedDate: updatedPO.receivedDate ?? new Date() }
+            : {}
+        if (newStatus !== updatedPO.status || Object.keys(sello).length) {
           await tx.purchaseOrder.update({
             where: { id: poId },
-            data: {
-              status: newStatus,
-              receivedDate: allReceived ? new Date() : null,
-              receivedBy: allReceived ? staffId : null,
-            },
+            data: { status: newStatus, ...sello },
           })
         }
       }
@@ -522,7 +541,7 @@ export async function receiveStock(poId: string, venueId: string, items: Receive
           select: { id: true, quantityReceived: true },
           take: enviados.length,
         })
-        if (despues.some(f => Number(f.quantityReceived) > (bajoCandado.get(f.id) ?? Infinity))) {
+        if (despues.some(f => bajoCandado.has(f.id) && new Prisma.Decimal(f.quantityReceived).greaterThan(bajoCandado.get(f.id)!))) {
           await anotarRecepcionEnTx(tx, venueId, poId, llave, firma)
         }
       }
