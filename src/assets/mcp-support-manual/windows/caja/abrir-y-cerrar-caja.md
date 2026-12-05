@@ -8,8 +8,8 @@ requiredPermissions:
   - payments:create
 money: true
 sourceRepo: avoqado-android
-sourceRef: c07a2bbebf453598963bf96f3208f66193dd5efb
-deviceTested: 2026-11-18
+sourceRef: c7169469e9aac681501990daecf167c4e7578e2b
+deviceTested: 2026-12-05
 keywords:
   - abrir caja
   - cerrar caja
@@ -18,6 +18,10 @@ keywords:
   - corte parcial
   - arqueo
   - fondo de caja
+  - dejar fondo para mañana
+  - cuánto retirar
+  - retirar la venta del día
+  - fondo para mañana
 ---
 
 ## Antes de empezar
@@ -27,14 +31,22 @@ keywords:
 ## Pasos
 
 1. En *Más*, toca *Caja*. Si la ventana está angosta, toca luego *Turno en curso*.
-2. Para abrir, toca *Abrir caja*, escribe el *Monto inicial ($)* y toca *Abrir caja*.
+2. Para abrir, toca *Abrir caja*, escribe el *Monto inicial ($)* y toca *Abrir caja*. Cuenta lo que hay en el cajón: el monto no se llena solo.
 3. Para ver cómo va el turno sin cerrarlo, toca *Corte parcial*.
-4. Para cerrar, toca *Cerrar caja* y escribe en *Conteo real ($)* el efectivo que hay dentro del cajón, con el fondo inicial.
+4. Para cerrar, toca *Cerrar caja* y escribe en *Conteo real ($)* todo el efectivo del cajón, con el fondo inicial y la venta del día. Si dejas fondo, prende *Dejar fondo para mañana* (desde la versión 2.25.71).
 5. Toca *Cerrar caja*. Si pregunta «¿Contaste lo que quedó dentro del cajón?», toca *Volver a contar* o *Cerrar con este conteo*.
-6. Sale el *Corte de caja* con el resultado; toca *Imprimir corte* para sacarlo en papel.
+6. Sale el *Corte de caja* con el resultado. Toca *Imprimir corte* para sacarlo en papel.
+
+## Dejar fondo para mañana
+
+Está desde la versión 2.25.71; en una versión anterior no aparece: actualiza la app. Con *Dejar fondo para mañana* prendido, escribe el *Fondo para mañana ($)*: debajo dice «Vas a retirar $… y dejar $… en el cajón.» Si lo contado no alcanza, dice cuánto falta y «No retires nada.» La hoja recuerda el último fondo que usaste en este aparato.
+
+Al cerrar, el corte dice qué hacer: «Retira $… del cajón y guárdalo. Quedan $… de fondo para mañana.», o «Entrega $… al gerente.» si tu puesto no puede retirar. El papel y el *Historial* dicen *Fondo para mañana* y *Retiro calculado*.
 
 ## Sin internet
 
 Si dice «Caja abierta sin conexión: se sincronizará al recuperar la red», la caja quedó abierta en la computadora y se envía sola cuando vuelve la conexión.
 
-Si cierras sin conexión, el corte dice «Sin conexión: este corte sólo incluye lo registrado en este aparato…»: el cierre se envía solo cuando vuelve la conexión.
+Si cierras sin conexión, el corte dice «Sin conexión: este corte sólo cuenta lo cobrado en este aparato…»: el cierre se envía solo cuando vuelve la conexión.
+
+El cálculo del fondo funciona igual sin conexión. Si al volver la conexión el corte dice «No retires nada: esta caja ya la había cerrado otro aparato.» o «No retires nada: el servidor no aceptó este cierre.», no saques dinero del cajón y avísale al gerente.

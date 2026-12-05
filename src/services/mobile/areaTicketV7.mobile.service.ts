@@ -3502,6 +3502,108 @@ async function releaseQuantityReservation(
   })
 }
 
+/** Tope de `StockBatch.costPerUnit` y de `RawMaterialMovement.costImpact` (Decimal(10,4)). */
+const COSTO_MAXIMO_DECIMAL_10_4 = new Prisma.Decimal('999999.9999')
+
+/**
+ * Costo por unidad con que SALIÓ el insumo de una reserva consumida (hz:fadcb147:D39): lo que vale el lote que regresa al
+ * cancelar sin merma un vale externo.
+ *
+ * La salida (`consumeRawMaterialReservation`) dejó, en UNA transacción, un USAGE por lote con `reference = reservation.id` y
+ * `costImpact = −usado × costo del lote`, y una salida sin lote (D14, `escribirFaltanteSinLote`) también lo guarda; la primera
+ * es `reservation.inventoryMovementId`. Con varios lotes es el promedio ponderado. Una salida sin costo guardado (vale viejo, o
+ * `costImpact` nulo) entra al costo vigente. Una salida de lote se valora con el costo EXACTO de su lote (que debe cuadrar con
+ * su `costImpact`, abajo): reconstruirlo del `costImpact` redondeado a 4 decimales movía centavos en cantidades chicas (Codex
+ * r4). A 4 decimales: `StockBatch.costPerUnit` es Decimal(10,4).
+ *
+ * Límite declarado de la regla (Codex r4, extremadamente raro): si el lote salió con un costo capturado por error y después
+ * alguien corrigió sólo el insumo (no el lote agotado), el regreso vuelve con el costo con que salió, no con el corregido. No es
+ * defecto (como D33, NetSuite y Odoo): regresar a ese mismo costo revierte EXACTO lo que se contabilizó al salir (el costo de
+ * esa salida queda en neto 0); regresar al corregido dejaría una diferencia sin su salida. El costo mal capturado se corrige
+ * en el lote, no en el regreso.
+ *
+ * Regresa al VIGENTE, como antes de D39, si lo guardado no es de fiar (Codex D39 r1):
+ * - las salidas no suman exactamente la reserva (p. ej. un ajuste a mano con la misma referencia), o no hay primera salida;
+ * - alguna salida, o el lote del que salió, está en otra unidad que la del insumo hoy (se cambió kg ↔ g antes o después de
+ *   emitir: el costo por kg no vale por g);
+ * - una salida de lote ya no cuadra con el costo de su lote (alguien corrigió el lote después de emitir: su costo guardado ya no
+ *   es de fiar);
+ * - el promedio es negativo, o él o el promedio por la cantidad que regresa no cabe en Decimal(10,4): el lote de regreso no
+ *   podría volver a salir de una vez (su USAGE no cabría) y la cancelación misma tronaría al guardar su ajuste.
+ * Caer al vigente es exactamente lo que se hacía antes de D39.
+ * Las salidas se buscan en una ventana de minutos alrededor de la primera: la misma transacción las escribió, y así la consulta
+ * no recorre el historial entero del insumo (sólo hay índice por insumo y por fecha, no por `reference`).
+ */
+async function costoConQueSalioLaReserva(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  reservation: { id: string; inventoryId: string; quantityBaseUnits: Prisma.Decimal; inventoryMovementId: string | null },
+  material: { unit: string; costPerUnit: Prisma.Decimal },
+): Promise<Prisma.Decimal> {
+  const vigente = new Prisma.Decimal(material.costPerUnit)
+  if (!reservation.inventoryMovementId) return vigente
+  const [fila] = await tx.$queryRaw<
+    Array<{
+      cantidad: Prisma.Decimal | null
+      cantidadConCosto: Prisma.Decimal | null
+      costo: Prisma.Decimal | null
+      noCuadran: bigint | number | null
+    }>
+  >`
+    WITH primera AS (
+      SELECT "createdAt"
+        FROM "RawMaterialMovement"
+       WHERE id = ${reservation.inventoryMovementId}
+         AND "venueId" = ${venueId}
+         AND "rawMaterialId" = ${reservation.inventoryId}
+    )
+    SELECT SUM(-m.quantity) AS cantidad,
+           SUM(-m.quantity) FILTER (WHERE m."costImpact" IS NOT NULL) AS "cantidadConCosto",
+           SUM(CASE WHEN b.id IS NOT NULL THEN -m.quantity * b."costPerUnit" ELSE -m."costImpact" END)
+             FILTER (WHERE m."costImpact" IS NOT NULL) AS costo,
+           COUNT(*) FILTER (
+             WHERE m.unit::text <> ${material.unit}
+                OR b.unit::text <> ${material.unit}
+                OR (m."costImpact" IS NOT NULL AND ABS(m."costImpact" - m.quantity * b."costPerUnit") > 0.0001)
+           ) AS "noCuadran"
+      FROM "RawMaterialMovement" m
+      LEFT JOIN "StockBatch" b ON b.id = m."batchId"
+      JOIN primera p
+        ON m."createdAt" BETWEEN p."createdAt" - INTERVAL '1 minute' AND p."createdAt" + INTERVAL '10 minutes'
+     WHERE m."venueId" = ${venueId}
+       AND m."rawMaterialId" = ${reservation.inventoryId}
+       AND m.reference = ${reservation.id}
+       AND m.type = 'USAGE'
+       AND m.quantity < 0
+  `
+  const cantidad = new Prisma.Decimal(fila?.cantidad ?? 0)
+  const cantidadConCosto = new Prisma.Decimal(fila?.cantidadConCosto ?? 0)
+  if (cantidadConCosto.lessThanOrEqualTo(0)) return vigente
+  const deFiar =
+    cantidad.toDecimalPlaces(3).equals(new Prisma.Decimal(reservation.quantityBaseUnits).toDecimalPlaces(3)) &&
+    Number(fila?.noCuadran ?? 0) === 0
+  if (!deFiar) {
+    logger.warn('[Vales por área] Las salidas de la reserva no cuadran (cantidad, unidad o lote): el insumo regresa al costo vigente', {
+      reservationId: reservation.id,
+      rawMaterialId: reservation.inventoryId,
+      cantidadSalida: cantidad.toString(),
+      cantidadReserva: new Prisma.Decimal(reservation.quantityBaseUnits).toString(),
+      salidasQueNoCuadran: Number(fila?.noCuadran ?? 0),
+    })
+    return vigente
+  }
+  const costo = new Prisma.Decimal(fila?.costo ?? 0).add(cantidad.sub(cantidadConCosto).mul(vigente))
+  const porUnidad = costo.div(cantidad).toDecimalPlaces(4)
+  if (
+    porUnidad.isNegative() ||
+    porUnidad.greaterThan(COSTO_MAXIMO_DECIMAL_10_4) ||
+    porUnidad.mul(reservation.quantityBaseUnits).toDecimalPlaces(4).greaterThan(COSTO_MAXIMO_DECIMAL_10_4)
+  ) {
+    return vigente
+  }
+  return porUnidad
+}
+
 /**
  * Reversa de una reserva CONSUMED sobre `RawMaterial` (RAW_MATERIAL) —
  * cancelación de un vale externo (Task 5).
@@ -3536,11 +3638,10 @@ async function releaseQuantityReservation(
  *
  * `!wastes`: reutiliza `createStockBatch` (ya usado por `adjustStock` en
  * `rawMaterial.service.ts` para el caso hermano "reponer insumo por
- * reembolso", ver `inventoryRestock.service.ts`) para abrir un lote nuevo al
- * costo vigente, en vez de reconstruir a qué lote(s) FIFO exactos se dedujo
- * — esa traza no se conserva hoy: `consumeRawMaterialReservation` puede
- * repartir una sola reserva entre varios lotes y sólo guarda el id del
- * PRIMER movimiento. `createStockBatch` acepta un `tx` externo (a diferencia
+ * reembolso", ver `inventoryRestock.service.ts`) para abrir un lote nuevo, en
+ * vez de devolver a los lote(s) FIFO exactos de donde salió. El lote nuevo
+ * sale al costo con que salió la reserva (`costoConQueSalioLaReserva`,
+ * hz:fadcb147:D39), no al vigente. `createStockBatch` acepta un `tx` externo (a diferencia
  * de `adjustStock`/`deductStockFIFO`, que abren su propia transacción), así
  * que sí participa atómicamente en la de `cancelAreaTicket` y bajo el MISMO
  * lock adquirido arriba.
@@ -3552,7 +3653,7 @@ async function releaseQuantityReservation(
 async function releaseRawMaterialReservation(
   tx: Prisma.TransactionClient,
   venueId: string,
-  reservation: { id: string; inventoryId: string; quantityBaseUnits: Prisma.Decimal },
+  reservation: { id: string; inventoryId: string; quantityBaseUnits: Prisma.Decimal; inventoryMovementId: string | null },
   ticketId: string,
   wastes: boolean,
   staffId?: string,
@@ -3591,13 +3692,16 @@ async function releaseRawMaterialReservation(
     return
   }
 
+  // Regresa al costo con que SALIÓ, no al vigente (hz:fadcb147:D39): si el insumo bajó de precio desde la emisión, el lote de
+  // regreso al vigente dejaba el inventario valuado de menos (y de más si subió).
+  const costoDelRegreso = await costoConQueSalioLaReserva(tx, venueId, reservation, material)
   const batch = await createStockBatch(
     venueId,
     reservation.inventoryId,
     {
       quantity: Number(reservation.quantityBaseUnits),
       unit: material.unit,
-      costPerUnit: material.costPerUnit.toNumber(),
+      costPerUnit: costoDelRegreso.toNumber(),
       receivedDate: new Date(),
     },
     staffId,
