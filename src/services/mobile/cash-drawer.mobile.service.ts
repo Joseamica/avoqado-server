@@ -753,6 +753,37 @@ async function terminarElTurnoDeEsteCierre(
   if (turno !== 'CLOSED') throw new InternalServerError('El turno de esta caja todavía se está cerrando; vuelve a intentar')
 }
 
+/**
+ * hz:211a4ce9:D4 — ¿esta llave ya cerró ESTA caja? Es la parte de `cierreYaHecho` que no depende de quién pregunta: la usa el atajo
+ * `devolverCierreYaRegistrado`, que corre ANTES del permiso de la ruta. Un cierre que el SERVIDOR ya guardó se reconoce aunque a la
+ * cajera le hayan quitado el permiso entre el envío y el reintento (como la idempotencia de Stripe: la llave ya aplicada contesta su
+ * resultado, no vuelve a autorizarse). Si no es su propio cierre (otra llave, caja abierta, otra sucursal), devuelve `null` y la ruta
+ * sigue su cadena normal: permiso y luego `closeSession`. Igual que el reintento de siempre, termina el turno de ESE cierre antes de
+ * confirmar (`terminarElTurnoDeEsteCierre`): es la segunda mitad del mismo cierre ya autorizado, no una escritura nueva.
+ */
+export async function reintentoDelMismoCierre(venueId: string, sessionId: string, localId: string) {
+  const evento = await prisma.cashDrawerEvent.findFirst({ where: { venueId, localId }, select: { sessionId: true, type: true } })
+  if (evento?.type !== 'CLOSE' || evento.sessionId !== sessionId) return null
+  const caja = await prisma.cashDrawerSession.findFirst({
+    where: { id: sessionId, venueId },
+    select: {
+      id: true,
+      status: true,
+      closedAt: true,
+      actualAmount: true,
+      overShort: true,
+      closedByStaffId: true,
+      closedByName: true,
+      closingNote: true,
+      shiftId: true,
+    },
+  })
+  if (!caja || caja.status !== 'CLOSED') return null
+  await terminarElTurnoDeEsteCierre(venueId, caja)
+  const closedAt = caja.closedAt ? caja.closedAt.toISOString() : null
+  return { sessionId: caja.id, status: 'CLOSED' as const, closedAt, reintento: true as const }
+}
+
 async function cierreYaHecho(venueId: string, sessionId: string, localId: string) {
   const caja = await prisma.cashDrawerSession.findFirst({
     where: { id: sessionId, venueId },
