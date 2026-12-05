@@ -332,7 +332,32 @@ export async function evaluateRolePermission(p: {
  */
 export const PERMISOS_SOLO_DE_LA_SESION: ReadonlySet<string> = new Set(['cash-machine:configure', 'cash-machine:resolve'])
 
-export const checkPermission = (requiredPermission: string) => {
+/**
+ * D8 (hz:1d10e3f9:D8, founder «A», 4-dic): ¿el registro es una tarjeta que el banco YA aprobó en una terminal de este negocio?
+ * La TPV manda el registro DESPUÉS del cobro: un 403 por falta de `payments:create` no devuelve el dinero, sólo deja la venta
+ * fuera de Avoqado. Se pide la misma evidencia que trae todo registro de tarjeta de la terminal: sesión de TERMINAL hacia el
+ * negocio de su token, tarjeta COMPLETED, número de autorización o referencia del procesador, y afiliación. El cuerpo aún no pasó por el validador: aquí
+ * sólo se lee; el esquema del registro corre después igual que para quien sí tiene el permiso. Efectivo y lo demás: 403.
+ */
+export function esTarjetaYaCobradaEnLaTerminal(req: Request, venueId: string): boolean {
+  const authContext = (req as any).authContext
+  const cuerpo = (req as any).body
+  const texto = (v: unknown) => typeof v === 'string' && v.trim().length > 0
+  // Codex r2 #1: la PAX 2.10.0 registra un aprobado SÓLO del chip (sin banco) con autorización «OFFLINE_APPROVED» y una referencia
+  // «OFFLINE-<hora>» que fabrica ella. Eso no es dinero (no existe cobro offline): no cuenta como evidencia y sigue el 403.
+  const delBanco = (v: unknown) => texto(v) && !/^offline/i.test((v as string).trim())
+  if (!texto(authContext?.terminalSerialNumber) || authContext?.venueId !== venueId) return false
+  if (!cuerpo || typeof cuerpo !== 'object') return false
+  return (
+    cuerpo.status === 'COMPLETED' &&
+    (cuerpo.method === 'CREDIT_CARD' || cuerpo.method === 'DEBIT_CARD') &&
+    // Codex r1 #2: la Nexgo puede reportar un aprobado con la autorización vacía; la referencia del procesador también cuenta.
+    (delBanco(cuerpo.authorizationNumber) || delBanco(cuerpo.referenceNumber)) &&
+    (texto(cuerpo.merchantAccountId) || texto(cuerpo.blumonSerialNumber))
+  )
+}
+
+export const checkPermission = (requiredPermission: string, opciones: { tarjetaYaCobrada?: boolean } = {}) => {
   const middleware = async (req: Request, res: Response, next: NextFunction) => {
     try {
       // authContext should be attached by authenticateToken middleware
@@ -517,6 +542,16 @@ export const checkPermission = (requiredPermission: string) => {
           }
         }
 
+        // D8: la tarjeta ya cobrada entra; el controlador deja la bitácora y el aviso al dueño (`avisarCobroSinPermiso`).
+        if (opciones.tarjetaYaCobrada && esTarjetaYaCobradaEnLaTerminal(req, venueId)) {
+          ;(req as any).cobroSinPermiso = { permiso: requiredPermission, rol: userRole }
+          logger.warn(
+            `checkPermission: '${requiredPermission}' faltaba, pero es una tarjeta ya aprobada en la terminal: se registra y se avisa al dueño`,
+            { venueId, staffId: authContext.userId, userRole },
+          )
+          return next()
+        }
+
         logger.warn(
           `checkPermission: User ${authContext.userId} (${userRole}) denied access to '${requiredPermission}' in venue ${venueId}`,
         )
@@ -585,6 +620,7 @@ export const checkPermission = (requiredPermission: string) => {
   // Expuesto para tests de auditoría de rutas: permite afirmar qué permiso
   // exige cada endpoint sin ejecutar el middleware.
   ;(middleware as any).requiredPermission = requiredPermission
+  if (opciones.tarjetaYaCobrada) (middleware as any).tarjetaYaCobrada = true
   return middleware
 }
 

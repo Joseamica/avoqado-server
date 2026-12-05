@@ -6995,6 +6995,10 @@
         "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
       },
       {
+        "pagina": "tpv/cobro/sin-permiso-de-cobrar",
+        "sourceRef": "f2ffda8c102df89375830f3040a2f249c1e945d8"
+      },
+      {
         "pagina": "tpv/configuracion/actualizar-configuracion",
         "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
       },
@@ -7145,6 +7149,10 @@
       {
         "pagina": "tpv/cobro/no-sale-la-propina",
         "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+      },
+      {
+        "pagina": "tpv/cobro/sin-permiso-de-cobrar",
+        "sourceRef": "f2ffda8c102df89375830f3040a2f249c1e945d8"
       },
       {
         "pagina": "tpv/configuracion/actualizar-configuracion",
@@ -7627,6 +7635,10 @@
         "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
       },
       {
+        "pagina": "tpv/cobro/sin-permiso-de-cobrar",
+        "sourceRef": "f2ffda8c102df89375830f3040a2f249c1e945d8"
+      },
+      {
         "pagina": "tpv/cobro/tarjeta-no-pasa-pax",
         "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
       },
@@ -7695,6 +7707,10 @@
       {
         "pagina": "tpv/cobro/no-sale-la-propina",
         "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+      },
+      {
+        "pagina": "tpv/cobro/sin-permiso-de-cobrar",
+        "sourceRef": "f2ffda8c102df89375830f3040a2f249c1e945d8"
       },
       {
         "pagina": "tpv/cobro/tarjeta-no-pasa-nexgo",
@@ -7805,6 +7821,12 @@
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-pax",
         "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+      }
+    ],
+    "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/permissions/presentation/PermisoDeCobrar.kt": [
+      {
+        "pagina": "tpv/cobro/sin-permiso-de-cobrar",
+        "sourceRef": "f2ffda8c102df89375830f3040a2f249c1e945d8"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/referrals/data/api/ReferralsApiService.kt": [
@@ -8068,6 +8090,10 @@
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutViewModel.kt": [
+      {
+        "pagina": "tpv/cobro/sin-permiso-de-cobrar",
+        "sourceRef": "f2ffda8c102df89375830f3040a2f249c1e945d8"
+      },
       {
         "pagina": "tpv/mesas/cobrar-cuenta-de-mesa",
         "sourceRef": "4c92a98fab1256782524e72748f44bfe99e2052d"

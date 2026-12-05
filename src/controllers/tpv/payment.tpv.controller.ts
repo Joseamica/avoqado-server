@@ -56,6 +56,21 @@ export async function getPayments(req: Request, res: Response, next: NextFunctio
  * @param res Response
  * @param next Next function for error handling
  */
+/**
+ * D8: la marca de `checkPermission` viaja al servicio, que encola el aviso en la transacción que crea el Payment. Se sobreescribe
+ * SIEMPRE desde la petición: el cuerpo nunca la pone.
+ */
+function marcaDeCobroSinPermiso(req: Request) {
+  const marca = (req as any).cobroSinPermiso as { permiso: string; rol: string | null } | undefined
+  if (!marca) return null
+  return {
+    staffId: req.authContext?.userId ?? null,
+    rol: marca.rol,
+    permiso: marca.permiso,
+    terminalSerial: req.authContext?.terminalSerialNumber ?? null,
+  }
+}
+
 export async function recordPayment(req: Request, res: Response, next: NextFunction): Promise<void> {
   // Cuándo ENTRÓ la petición, antes de cualquier espera: la cota de la hora de la venta de la cola (`loyaltySaleAt`, Codex r2 #3).
   const llegada = new Date()
@@ -83,6 +98,7 @@ export async function recordPayment(req: Request, res: Response, next: NextFunct
     // S0 (P1-2, Codex): el serial que ARBITRA a qué solicitud POS→terminal pertenece el registro es el del TOKEN,
     // siempre — el body puede traer `deviceSerialNumber` y para esto no se le cree. Se sobreescribe sin condición.
     paymentData.authenticatedTerminalSerial = req.authContext?.terminalSerialNumber ?? null
+    paymentData.cobroSinPermiso = marcaDeCobroSinPermiso(req)
 
     // Call service to record the payment
     const result = await paymentTpvService.recordOrderPayment(venueId, orderId, paymentData, userId, orgId, llegada)
@@ -166,6 +182,7 @@ export async function recordFastPayment(req: Request, res: Response, next: NextF
     // S0 (P1-2, Codex): el serial que ARBITRA a qué solicitud POS→terminal pertenece el registro es el del TOKEN,
     // siempre — el body puede traer `deviceSerialNumber` y para esto no se le cree. Se sobreescribe sin condición.
     paymentData.authenticatedTerminalSerial = req.authContext?.terminalSerialNumber ?? null
+    paymentData.cobroSinPermiso = marcaDeCobroSinPermiso(req)
 
     // Call service to record the fast payment
     const result = await paymentTpvService.recordFastPayment(
