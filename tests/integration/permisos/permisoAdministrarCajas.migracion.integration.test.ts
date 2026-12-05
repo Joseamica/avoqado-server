@@ -12,7 +12,7 @@ import fs from 'fs'
 import path from 'path'
 import { Prisma, StaffRole } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
-import { SELECT_FILA_DE_ROL, SIN_PERMISOS, filaConcede } from '@/lib/permisosDelRol'
+import { SELECT_FILA_DE_ROL, SIN_PERMISOS, candadoDelPuesto, filaConcede } from '@/lib/permisosDelRol'
 
 jest.setTimeout(60_000)
 
@@ -21,6 +21,12 @@ const carpeta = fs.readdirSync(MIGRACIONES).find(n => n.endsWith('_permiso_admin
 if (!carpeta) throw new Error('Falta la migración …_permiso_administrar_cajas')
 const SQL = fs.readFileSync(path.join(MIGRACIONES, carpeta, 'migration.sql'), 'utf8')
 const PERMISO = 'cash-registers:manage'
+/** Las sentencias de la migración sin `BEGIN`/`COMMIT` (las pruebas las corren dentro de su propia transacción). */
+const SENTENCIAS = SQL.replace(/--.*$/gm, '')
+  .split(';')
+  .map(x => x.trim())
+  .filter(x => x && !/^(BEGIN|COMMIT)$/i.test(x))
+const UPDATE = SENTENCIAS.find(x => /^UPDATE/i.test(x))!
 
 const sello = `${Date.now()}${Math.random().toString(36).slice(2, 6)}`
 let orgId: string
@@ -38,8 +44,8 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
-  await prisma.venueRolePermission.deleteMany({ where: { venueId } })
-  await prisma.venue.deleteMany({ where: { id: venueId } })
+  await prisma.venueRolePermission.deleteMany({ where: { venue: { organizationId: orgId } } })
+  await prisma.venue.deleteMany({ where: { organizationId: orgId } })
   await prisma.staff.deleteMany({ where: { id: staffId } })
   await prisma.organization.deleteMany({ where: { id: orgId } })
 })
@@ -78,9 +84,9 @@ it('da el permiso a GERENTE/ADMIN/DUEÑO guardados (heredados y exactos), respet
 
   const { primera, segunda, tocadasEnLaSegunda } = await deshacer(async tx => {
     const leer = () => tx.venueRolePermission.findMany({ where: { venueId }, select: { role: true, ...SELECT_FILA_DE_ROL }, take: 10 })
-    await tx.$executeRawUnsafe(SQL)
+    for (const x of SENTENCIAS) await tx.$executeRawUnsafe(x)
     const primera = await leer()
-    const tocadasEnLaSegunda = await tx.$executeRawUnsafe(SQL)
+    const tocadasEnLaSegunda = await tx.$executeRawUnsafe(UPDATE)
     return { primera, segunda: await leer(), tocadasEnLaSegunda }
   })
 
@@ -101,4 +107,54 @@ it('da el permiso a GERENTE/ADMIN/DUEÑO guardados (heredados y exactos), respet
   expect(segunda.map(r => [r.role, r.permissions, r.exactPermissions]).sort()).toEqual(
     primera.map(r => [r.role, r.permissions, r.exactPermissions]).sort(),
   )
+})
+
+// Codex vc-codigo-r1 #9: el DUEÑO guarda otra casilla del GERENTE mientras corre la migración. La migración espera el candado del
+// editor (aparta la tabla como el script de listas exactas) y suma el permiso sobre lo que el editor guardó: no se pierde.
+it('no se cruza con «Guardar» del editor de roles: espera a que termine y el permiso no se pierde', async () => {
+  const otro = (
+    await prisma.venue.create({ data: { name: `itest-cajas-b-${sello}`, slug: `itest-cajas-b-${sello}`, organizationId: orgId } })
+  ).id
+  const donde = { venueId_role: { venueId: otro, role: StaffRole.MANAGER } }
+  await prisma.venueRolePermission.create({
+    data: {
+      venueId: otro,
+      role: StaffRole.MANAGER,
+      modifiedBy: staffId,
+      deniedPermissions: [],
+      permissions: [],
+      exactPermissions: ['tpv:read'],
+      exactSince: new Date(),
+    },
+  })
+  let leyo!: () => void
+  const yaLeyo = new Promise<void>(r => (leyo = r))
+  let soltar!: () => void
+  const guardar = new Promise<void>(r => (soltar = r))
+  const editor = prisma.$transaction(
+    async tx => {
+      await candadoDelPuesto(tx, otro, StaffRole.MANAGER)
+      const leida = await tx.venueRolePermission.findUniqueOrThrow({ where: donde, select: { exactPermissions: true } })
+      leyo()
+      await guardar
+      await tx.venueRolePermission.update({ where: donde, data: { exactPermissions: [...leida.exactPermissions, 'reports:read'] } })
+    },
+    { timeout: 30_000 },
+  )
+  await yaLeyo
+  // La migración, acotada a este negocio para no tocar filas de otras pruebas.
+  const migracion = prisma.$transaction(
+    async tx => {
+      for (const x of SENTENCIAS) await tx.$executeRawUnsafe(x === UPDATE ? `${x} AND "venueId" = '${otro}'` : x)
+    },
+    { timeout: 30_000 },
+  )
+  const antesDeGuardar = await Promise.race([migracion.then(() => 'terminó'), new Promise(r => setTimeout(() => r('esperando'), 1_000))])
+  soltar()
+  await editor
+  await migracion
+
+  const final = await prisma.venueRolePermission.findUniqueOrThrow({ where: donde, select: { exactPermissions: true } })
+  expect(final.exactPermissions).toEqual(['tpv:read', 'reports:read', PERMISO])
+  expect(antesDeGuardar).toBe('esperando')
 })

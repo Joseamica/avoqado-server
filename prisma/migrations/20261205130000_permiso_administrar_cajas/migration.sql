@@ -8,6 +8,14 @@
 --
 -- IDEMPOTENTE: el WHERE excluye las filas que ya lo tienen; una segunda corrida no cambia nada. Un solo UPDATE (atómico). `updatedAt`
 -- en UTC explícito: la columna guarda UTC y la sesión local está en America/Mexico_City.
+--
+-- Codex vc-codigo-r1 #9: aparta la tabla igual que el script de listas exactas (`permisos-f3-migrar-a-lista-exacta.ts`): EXCLUSIVE
+-- choca con el ROW EXCLUSIVE que todo escritor de un puesto toma en `candadosDePuestos` ANTES de leer su fila, así un «Guardar» del
+-- editor que ya leyó termina primero y la migración suma el permiso sobre lo que guardó (o el editor espera y lee lo nuevo). Las
+-- lecturas no esperan. Dura lo que el UPDATE.
+
+BEGIN;
+LOCK TABLE "VenueRolePermission" IN EXCLUSIVE MODE;
 
 UPDATE "VenueRolePermission"
 SET permissions = CASE WHEN "exactSince" IS NULL THEN array_append(permissions, 'cash-registers:manage') ELSE permissions END,
@@ -25,3 +33,5 @@ WHERE role IN ('MANAGER', 'ADMIN', 'OWNER')
       AND EXISTS (SELECT 1 FROM unnest("exactPermissions") AS p WHERE p <> 'sin-permisos:ninguno')
     )
   );
+
+COMMIT;
