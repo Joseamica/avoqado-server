@@ -65,10 +65,10 @@ export function registerPlatformChargeTools(server: McpServer, scope: McpScope):
       page: z.number().int().min(1).default(1),
       pageSize: z.number().int().min(1).max(100).default(25),
       frequency: z
-        .array(z.enum(['WEEKLY', 'BIWEEKLY', 'MONTHLY', 'ONE_TIME']))
+        .array(z.enum(['WEEKLY', 'BIWEEKLY', 'MONTHLY', 'YEARLY', 'ONE_TIME']))
         .optional()
         .describe(
-          'Periodicidad del cobro: WEEKLY (semanal), BIWEEKLY (quincenal), MONTHLY (mensual) u ONE_TIME (una sola vez). Varias se suman.',
+          'Periodicidad del cobro: WEEKLY (semanal), BIWEEKLY (quincenal), MONTHLY (mensual), YEARLY (anual) u ONE_TIME (una sola vez). Varias se suman.',
         ),
       invoice: z
         .array(z.enum(['STAMPED', 'PROBLEM', 'PENDING', 'NONE']))

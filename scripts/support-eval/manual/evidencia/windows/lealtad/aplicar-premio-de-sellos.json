@@ -1,62 +1,74 @@
 {
   "pagina": "windows/lealtad/aplicar-premio-de-sellos",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "1c3999b1bf9de45ea788cbcf57a3ab6f75847a47",
-  "version": "2.25.58-escritorio",
+  "sourceRef": "cbb8e3620ece246979440e4ddff1691358fb2e17",
+  "version": "2.25.67-escritorio",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 1624,
+      "linea": 1698,
       "cita": "is ScannedBarcodeResult.CustomerCardFound -> if (cartViewModel.selectedCustomer.value?.id == clienteAlEscanear) {"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 1635,
+      "linea": 1709,
       "cita": "cartViewModel.setSelectedCustomer(c.id, nombre)"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 1755,
+      "linea": 1835,
       "cita": "val avance = \"${tarjeta.stampsEarned} de ${tarjeta.stampsRequired} sellos\""
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 1767,
-      "cita": "\"🎁 Tiene un premio por cobrar: ${premio.rewardLabel}\\n\\n$avance$estaCompra\""
+      "linea": 1856,
+      "cita": "Tiene un premio por cobrar: ${premio.rewardLabel}"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 1788,
+      "linea": 1879,
       "cita": "text = \"Aplicar ${premio.rewardLabel}\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 1107,
+      "linea": 1124,
       "cita": "text = \"Premio: $etiqueta\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 411,
+      "linea": 419,
       "cita": "else -> \"Se calcula al cobrar\""
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 1784,
+      "linea": 1875,
       "cita": "// servidor lo aplica al crearla — por eso el total que se cobra ya"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 1117,
+      "linea": 1137,
       "cita": "contentDescription = \"Quitar premio\","
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
+      "linea": 1129,
+      "cita": "Text(text = faltante"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/loyalty/data/PartesDelPremio.kt",
+      "linea": 173,
+      "cita": "return \"Agrega $lista para usar el premio\""
     }
   ],
   "permisos": [],
@@ -65,34 +77,44 @@
     {
       "afirmacion": "Sin red al cobrar con el beneficio aplicado: no se cobra",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/data/model/PaymentModels.kt",
-      "linea": 428
+      "linea": 472
     },
     {
       "afirmacion": "Sin red, escanear la tarjeta del cliente dice «Sin conexión» y manda a elegirlo desde el carrito; no ofrece crear producto",
       "archivo": "app/src/main/java/com/avoqado/pos/loyalty/data/WalletScanRepository.kt",
-      "linea": 92
+      "linea": 120
     }
   ],
   "rutas": [
     {
       "ruta": "No aplica a esta venta",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 409
+      "linea": 417
     },
     {
       "ruta": "Revisa el premio",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 2481
+      "linea": 2579
     },
     {
       "ruta": "Tarjeta no encontrada",
       "archivo": "app/src/main/java/com/avoqado/pos/loyalty/data/WalletScanRepository.kt",
-      "linea": 95
+      "linea": 123
     },
     {
       "ruta": "No se pudo leer la tarjeta",
       "archivo": "app/src/main/java/com/avoqado/pos/loyalty/data/WalletScanRepository.kt",
-      "linea": 98
+      "linea": 126
+    },
+    {
+      "ruta": "Si el renglón dice «Agrega … para usar el premio» (falta el producto del premio)",
+      "archivo": "app/src/main/java/com/avoqado/pos/loyalty/data/PartesDelPremio.kt",
+      "linea": 173
+    },
+    {
+      "ruta": "Si dice «Esta venta ya se está cobrando por partes: su premio no se puede cambiar.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
+      "linea": 1860
     }
   ],
   "aparato": {
@@ -112,7 +134,7 @@
       "WalletPass emitido con el servicio para un cliente nuevo de la semilla (D)",
       "StampReward REDEEMED en una orden de $17.00 (−$3.00) en efectivo"
     ],
-    "nota": "25-nov (D36): El lector se emuló con SendKeys (ráfaga de teclas + ENTER). En WINDOWS no se perdió el primer carácter (un carácter de más dio «Producto no encontrado»), así que esa línea de Problemas no se agregó aquí. Con el código exacto: «un cliente nuevo de la semilla (D)», «🎁 Tiene un premio por cobrar: 15% de descuento» y «0 de 2 sellos · esta compra le suma otro» → «Aplicar 15% de descuento» → «Premio: 15% de descuento» −$3.00 con su X → Cobrar $17.00 en efectivo. La X (Quitar premio) no se tocó aquí (sí en ANDROID). Mismo requisito del Programa de Lealtad activo. 26-nov (D53, hz:b37dd7ea:D53): los avisos «Tarjeta no encontrada», «Sin conexión» y «No se pudo leer la tarjeta» vienen del mismo código que ANDROID; se probaron en el D3 (ANDROID), NO en WINDOWS."
+    "nota": "4-dic (Q2, hz:ca384958:D2): WINDOWS en el ESCRITORIO del Alien con el paquete armado de cbb8e3620 (:pos:empaquetarWindows), contra el SERVIDOR de prueba de la rama: escaneo escrito en «Escanea con pistola o escribe el código», «Aplicar Café gratis», renglón «Premio: Café gratis −$35.00», «Cobrar $95.00», desglose 130 − 35 y cobro en efectivo con cambio y «Esta compra no suma sello» (fotos 147 a 152 de docs/audit/2026-12-02-tarjeta-de-sellos/full-testing-q2/). Ese paquete no quedó guardado, así que no hay su hash: por eso el bloque de arriba sigue siendo el de la prueba de D36. Los avisos «Agrega … para usar el premio», «Se calcula al cobrar» y el saldo de tarjeta de regalo se vieron en el POS de ANDROID (mismo código); en WINDOWS sólo compilan. Antes (25-nov, D36, con el código de entonces): 25-nov (D36): El lector se emuló con SendKeys (ráfaga de teclas + ENTER). En WINDOWS no se perdió el primer carácter (un carácter de más dio «Producto no encontrado»), así que esa línea de Problemas no se agregó aquí. Con el código exacto: «un cliente nuevo de la semilla (D)», «🎁 Tiene un premio por cobrar: 15% de descuento» y «0 de 2 sellos · esta compra le suma otro» → «Aplicar 15% de descuento» → «Premio: 15% de descuento» −$3.00 con su X → Cobrar $17.00 en efectivo. La X (Quitar premio) no se tocó aquí (sí en ANDROID). Mismo requisito del Programa de Lealtad activo. 26-nov (D53, hz:b37dd7ea:D53): los avisos «Tarjeta no encontrada», «Sin conexión» y «No se pudo leer la tarjeta» vienen del mismo código que ANDROID; se probaron en el D3 (ANDROID), NO en WINDOWS."
   },
   "codex": {
     "lote": 4,

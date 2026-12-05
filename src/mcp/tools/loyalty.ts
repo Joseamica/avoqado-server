@@ -6,12 +6,55 @@ import { createGuard } from '../guard'
 import { personSearchWhere } from '../personSearch'
 import { text } from '../respond'
 import { auditMcpWrite } from '../audit'
-import { adjustPoints, getLoyaltyTransactions, updateLoyaltyConfig } from '@/services/dashboard/loyalty.dashboard.service'
+import { BadRequestError } from '@/errors/AppError'
+import {
+  adjustPoints,
+  getLoyaltyTransactions,
+  nombresDelPrograma,
+  updateLoyaltyConfig,
+  validarProgramaDeSellos,
+  type ConfigDeSellosActual,
+  type NombreDelPrograma,
+} from '@/services/dashboard/loyalty.dashboard.service'
 import { getCardDesign, saveCardDesign } from '@/services/wallet/cardDesign.service'
 import { adjustStamps, contarVersionDeCartilla, getStampCardStatus } from '@/services/wallet/stampLedger.service'
-import { redeemStampReward } from '@/services/wallet/redeemStampReward.service'
+import { redeemStampReward, vistaPreviaDelCanjeEnTx } from '@/services/wallet/redeemStampReward.service'
 import { OFERTA_DE_CANJE_CAMBIO, previaDelCanjeEnCuenta, redeemPointsToOrder } from '@/services/mobile/loyalty.mobile.service'
 import { planGateMessage } from '../planGate'
+
+/** El negocio sin programa de lealtad todavía: sellos apagados y premio «producto gratis» sin elegir (lo que crearía el primer guardado). */
+const SELLOS_DE_FABRICA: ConfigDeSellosActual = {
+  stampsEnabled: false,
+  stampRewardType: 'FREE_PRODUCT',
+  stampRewardValue: null,
+  stampRewardProductId: null,
+  stampRewardCategoryId: null,
+}
+
+const NO_EXISTE = '(ya no existe)'
+
+/**
+ * Los nombres de unos productos y categorías DE ESTE NEGOCIO (un id de otro no se resuelve): lo que el dueño lee en vez de ids sueltos.
+ * La lectura es la del GET de la configuración (`nombresDelPrograma`, H11): dos lecturas por lote, con tope. Codex código r1 · menor: lo
+ * archivado sale con su nombre de siempre y lo dice; así el dueño no lo lee como un premio válido.
+ */
+async function nombresDe(venueId: string, productIds: string[], categoryIds: string[]) {
+  const { productos, categorias } = await nombresDelPrograma(venueId, productIds, categoryIds)
+  const texto = (n: NombreDelPrograma | undefined, archivado: string) => (!n ? NO_EXISTE : n.archived ? `${n.name} (${archivado})` : n.name)
+  return {
+    producto: (id: string) => texto(productos.get(id), 'archivado'),
+    categoria: (id: string) => texto(categorias.get(id), 'archivada'),
+  }
+}
+
+/**
+ * Ronda 3 · R10 (dictamen): con «Un producto gratis» encendido, limpiar la pieza se sigue rechazando («Elige qué se regala»); al MCP se le
+ * dice CÓMO elegirla, porque la conexión certificada no tiene el campo de la categoría. Los demás rechazos llegan con su texto.
+ */
+const ELIGE_QUE_SE_REGALA_EN_EL_MCP =
+  'Elige qué se regala: pasa un producto en stampRewardProductId, o elige una categoría desde el panel (Clientes › Tarjeta digital).'
+const rechazoParaElMcp = (err: unknown) =>
+  (err as { code?: unknown })?.code === 'STAMP_REWARD_CHOICE_REQUIRED' ? ELIGE_QUE_SE_REGALA_EN_EL_MCP : (err as Error).message
 
 export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
   const guard = createGuard(scope)
@@ -66,7 +109,7 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'loyalty_status',
-    'The loyalty / rewards program settings for a venue you can access: whether it is active, points earned per dollar spent and per visit, the redemption rate (money value of one point), the minimum points needed to redeem, and after how many days points expire. Answers "¿cómo funciona mi programa de recompensas? ¿cuántos puntos doy por compra?". Pass venueId. (A specific customer\'s point balance is in find_customer.)',
+    'The loyalty / rewards program settings for a venue you can access: whether it is active, points earned per dollar spent and per visit, the redemption rate (money value of one point), the minimum points needed to redeem, and after how many days points expire. Also the stamp card: whether it is on, stamps to fill a card, stamps per day (0 = no limit), the reward (type, label and the product or category it gives away) and which products or categories earn a stamp, by name (both lists empty = every sale with a customer earns one). Answers "¿cómo funciona mi programa de recompensas? ¿cuántos puntos doy por compra? ¿qué da sello?". Pass venueId. (A specific customer\'s point balance is in find_customer.)',
     {
       venueId: z.string().describe('Venue whose loyalty program to read (must be in your scope)'),
     },
@@ -91,12 +134,39 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
           stampRewardType: true,
           stampRewardValue: true,
           stampRewardProductId: true,
+          stampRewardCategoryId: true,
           stampRewardLabel: true,
+          stampEarnProductIds: true,
+          stampEarnCategoryIds: true,
         },
       })
+      // Tarjeta de sellos fase 1: la tarjeta completa, con NOMBRES (el dueño no lee ids). Sin programa, sin tarjeta.
+      const nombres = cfg
+        ? await nombresDe(
+            venueId,
+            [...(cfg.stampEarnProductIds ?? []), ...(cfg.stampRewardProductId ? [cfg.stampRewardProductId] : [])],
+            [...(cfg.stampEarnCategoryIds ?? []), ...(cfg.stampRewardCategoryId ? [cfg.stampRewardCategoryId] : [])],
+          )
+        : null
       return text({
         venueId,
         configured: !!cfg,
+        stamps:
+          cfg && nombres
+            ? {
+                enabled: Boolean(cfg.stampsEnabled),
+                required: cfg.stampsRequired,
+                maxPerDay: cfg.maxStampsPerDay, // 0 = sin límite
+                rewardType: cfg.stampRewardType,
+                rewardLabel: cfg.stampRewardLabel,
+                ...(cfg.stampRewardValue != null ? { rewardValue: Number(cfg.stampRewardValue) } : {}), // pesos o %, según el tipo
+                ...(cfg.stampRewardProductId ? { rewardProduct: nombres.producto(cfg.stampRewardProductId) } : {}),
+                ...(cfg.stampRewardCategoryId ? { rewardCategory: nombres.categoria(cfg.stampRewardCategoryId) } : {}),
+                // Las dos listas vacías = toda venta con cliente da sello.
+                earnProducts: (cfg.stampEarnProductIds ?? []).map(nombres.producto),
+                earnCategories: (cfg.stampEarnCategoryIds ?? []).map(nombres.categoria),
+              }
+            : null,
         program: cfg
           ? {
               active: cfg.active,
@@ -454,7 +524,7 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'configure_loyalty',
-    "Configure (or activate/deactivate) the loyalty / rewards PROGRAM of a venue you can access: points earned per dollar spent, points per visit, the redemption rate (money value of one point, e.g. 0.05 = 5 centavos per point), the minimum points to redeem, and after how many days WITHOUT points activity all of a customer's points expire (null = never; omitted = unchanged). Only the fields you pass are changed. Because this changes the program's MONEY economics (earning + redemption value), by DEFAULT it only PREVIEWS (current → new per field); call again with confirm:true to apply. This WRITES program settings (does NOT touch any customer's points — use adjust_loyalty_points for that); requires loyalty:update.",
+    "Configure (or activate/deactivate) the loyalty / rewards PROGRAM of a venue you can access: points earned per dollar spent, points per visit, the redemption rate (money value of one point, e.g. 0.05 = 5 centavos per point), the minimum points to redeem, and after how many days WITHOUT points activity all of a customer's points expire (null = never; omitted = unchanged). It also sets the STAMP card: on/off, stamps per card, stamps per day (0 = no limit), the reward (a product or ONE category to give away, never both) and which products or categories earn a stamp (a sale earns one when it has at least one of them; both lists empty = every sale with a customer; each list is sent whole and replaces the previous one, up to 200). Only the fields you pass are changed. Because this changes the program's MONEY economics (earning + redemption value), by DEFAULT it only PREVIEWS (current → new per field); call again with confirm:true to apply. This WRITES program settings (does NOT touch any customer's points — use adjust_loyalty_points for that); requires loyalty:update.",
     {
       venueId: z.string().describe('Venue whose program to configure (must be in your scope)'),
       active: z.boolean().optional().describe('Turn the program on/off'),
@@ -471,14 +541,36 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
         .describe('Days a customer can go without any points activity before ALL of their points expire; null = never'),
       stampsEnabled: z.boolean().optional().describe('Turn the STAMP card on/off (buy N, get a reward)'),
       stampsRequired: z.number().int().min(2).max(50).optional().describe('Stamps needed to fill one card'),
-      maxStampsPerDay: z.number().int().min(1).optional().describe('Max stamps one customer earns per day'),
+      maxStampsPerDay: z.number().int().min(0).optional().describe('Max stamps one customer earns per day (0 = no limit)'),
       stampRewardType: z
         .enum(['FREE_PRODUCT', 'FIXED_AMOUNT', 'PERCENTAGE'])
         .optional()
         .describe('What a full card wins: FREE_PRODUCT (priciest item on the check), FIXED_AMOUNT or PERCENTAGE'),
       stampRewardValue: z.number().min(0).nullable().optional().describe('Amount ($) or percentage (0-100) of the reward'),
+      // Codex código r1 · H9: el esquema y la descripción de develop, tal cual (la tool está en el catálogo certificado). '' lo
+      // convierte en null el servicio; «nunca junto con la categoría» lo dice la descripción de `stampRewardCategoryId` (sólo libre).
       stampRewardProductId: z.string().nullable().optional().describe('Product the reward refers to; must belong to the venue'),
+      stampRewardCategoryId: z
+        .string()
+        .min(1)
+        .nullable()
+        .optional()
+        .describe(
+          'Category whose items the reward gives away: with FREE_PRODUCT, one item of it (the priciest one on the check). Must belong to the venue. null = none. Never together with a product',
+        ),
       stampRewardLabel: z.string().min(1).max(60).optional().describe('How the reward reads on the wallet card'),
+      stampEarnProductIds: z
+        .array(z.string().min(1))
+        .max(200)
+        .optional()
+        .describe(
+          'Products that earn a stamp (a sale needs at least one). Replaces the whole list; [] clears it. Must belong to the venue',
+        ),
+      stampEarnCategoryIds: z
+        .array(z.string().min(1))
+        .max(200)
+        .optional()
+        .describe('Categories whose products earn a stamp. Replaces the whole list; [] clears it. Must belong to the venue'),
       confirm: z.boolean().optional().describe('Must be true to actually apply; without it you get a preview (current → new)'),
     },
     async ({
@@ -495,7 +587,10 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
       stampRewardType,
       stampRewardValue,
       stampRewardProductId,
+      stampRewardCategoryId,
       stampRewardLabel,
+      stampEarnProductIds,
+      stampEarnCategoryIds,
       confirm,
     }) => {
       const where = guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
@@ -515,7 +610,10 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
         ...(stampRewardType !== undefined ? { stampRewardType } : {}),
         ...(stampRewardValue !== undefined ? { stampRewardValue } : {}),
         ...(stampRewardProductId !== undefined ? { stampRewardProductId } : {}),
+        ...(stampRewardCategoryId !== undefined ? { stampRewardCategoryId } : {}),
         ...(stampRewardLabel !== undefined ? { stampRewardLabel } : {}),
+        ...(stampEarnProductIds !== undefined ? { stampEarnProductIds } : {}),
+        ...(stampEarnCategoryIds !== undefined ? { stampEarnCategoryIds } : {}),
       }
       if (Object.keys(data).length === 0) return text({ ok: false, error: 'No pasaste ningún campo para configurar.' })
 
@@ -532,8 +630,28 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
             redemptionRate: true,
             minPointsRedeem: true,
             pointsExpireDays: true,
+            stampsEnabled: true,
+            stampsRequired: true,
+            maxStampsPerDay: true,
+            stampRewardType: true,
+            stampRewardValue: true,
+            stampRewardProductId: true,
+            stampRewardCategoryId: true,
+            stampRewardLabel: true,
+            stampEarnProductIds: true,
+            stampEarnCategoryIds: true,
           },
         })) as Record<string, unknown> | null
+
+        // Las MISMAS reglas que al guardar (producto o categoría, no los dos; «Elige qué se regala»; ids de este negocio; tope de 200):
+        // así la vista previa no ofrece confirmar algo que el guardado va a rechazar. Lee la configuración de arriba, nunca la crea.
+        try {
+          await validarProgramaDeSellos(venueId, data, async () => (cur as unknown as ConfigDeSellosActual | null) ?? SELLOS_DE_FABRICA)
+        } catch (err) {
+          if (err instanceof BadRequestError) return text({ ok: false, error: rechazoParaElMcp(err) })
+          throw err
+        }
+
         const LBL: Record<string, string> = {
           active: 'Programa activo',
           pointsPerDollar: 'Puntos por $1',
@@ -543,14 +661,46 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
           pointsExpireDays: 'Días para expirar',
           stampsEnabled: 'Tarjeta de sellos activa',
           stampsRequired: 'Sellos para llenar la cartilla',
-          maxStampsPerDay: 'Tope de sellos por dia',
+          maxStampsPerDay: 'Tope de sellos por día (0 = sin límite)',
           stampRewardType: 'Tipo de premio',
           stampRewardValue: 'Valor del premio',
           stampRewardProductId: 'Producto del premio',
+          stampRewardCategoryId: 'Categoría del premio',
           stampRewardLabel: 'Como se lee el premio',
+          stampEarnProductIds: 'Productos que dan sello',
+          stampEarnCategoryIds: 'Categorías que dan sello',
         }
+        // Lo que el dueño lee de un producto o una categoría es su NOMBRE, el de hoy y el nuevo (nunca el id suelto).
+        const idsAntes = (k: string) =>
+          Array.isArray(cur?.[k]) ? (cur![k] as string[]) : typeof cur?.[k] === 'string' ? [cur![k] as string] : []
+        const nombres = await nombresDe(
+          venueId,
+          [
+            ...idsAntes('stampRewardProductId'),
+            ...idsAntes('stampEarnProductIds'),
+            ...(stampRewardProductId ? [stampRewardProductId] : []),
+            ...(stampEarnProductIds ?? []),
+          ],
+          [
+            ...idsAntes('stampRewardCategoryId'),
+            ...idsAntes('stampEarnCategoryIds'),
+            ...(stampRewardCategoryId ? [stampRewardCategoryId] : []),
+            ...(stampEarnCategoryIds ?? []),
+          ],
+        )
         const num = (v: unknown) => (v != null && typeof v === 'object' && 'toString' in v ? Number(v) : v)
-        const changes = Object.entries(data).map(([k, to]) => ({ label: LBL[k] ?? k, from: cur ? (num(cur[k]) ?? null) : null, to }))
+        const comoSeLee = (k: string, v: unknown): unknown => {
+          if (k === 'stampRewardProductId') return typeof v === 'string' ? nombres.producto(v) : null
+          if (k === 'stampRewardCategoryId') return typeof v === 'string' ? nombres.categoria(v) : null
+          if (k === 'stampEarnProductIds') return Array.isArray(v) ? (v as string[]).map(nombres.producto) : []
+          if (k === 'stampEarnCategoryIds') return Array.isArray(v) ? (v as string[]).map(nombres.categoria) : []
+          return num(v) ?? null
+        }
+        const changes = Object.entries(data).map(([k, to]) => ({
+          label: LBL[k] ?? k,
+          from: cur ? comoSeLee(k, cur[k]) : null,
+          to: comoSeLee(k, to),
+        }))
         // D27 (Codex r7 #2): si al aplicar queda el programa activo con días de expiración, se dice en la vista previa aunque los días no
         // cambien: prender el programa también prende que los puntos venzan.
         const activoAlFinal = active ?? (cur?.active as boolean | undefined) ?? false
@@ -560,16 +710,25 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
           activoAlFinal && diasAlFinal && diasAlFinal > 0
             ? `\n\nOjo: con esto, si un cliente pasa ${diasAlFinal} días sin movimientos en sus puntos (ganar, canjear o un ajuste), vencen todos sus puntos (los días empiezan a contar desde hoy si la expiración apenas se prende).`
             : ''
+        // Qué da sello, dicho en palabras cuando se toca: con las dos listas vacías suma toda venta con cliente; con alguna, sólo las que la traigan.
+        const tocaQueDaSello = stampEarnProductIds !== undefined || stampEarnCategoryIds !== undefined
+        const quedanProductos = stampEarnProductIds ?? (cur?.stampEarnProductIds as string[] | undefined) ?? []
+        const quedanCategorias = stampEarnCategoryIds ?? (cur?.stampEarnCategoryIds as string[] | undefined) ?? []
+        const queDaSello = !tocaQueDaSello
+          ? ''
+          : quedanProductos.length === 0 && quedanCategorias.length === 0
+            ? '\n\nCon las dos listas vacías, toda venta con cliente da sello.'
+            : '\n\nSólo las ventas que traigan al menos uno de esos productos o categorías darán sello.'
         return text({
           ok: false,
           requiresConfirmation: true,
           changes,
-          message: `Esto cambiará la economía del programa de lealtad:\n${changes.map(c => `• ${c.label}: ${JSON.stringify(c.from)} → ${JSON.stringify(c.to)}`).join('\n')}${vencimiento}\n\nConfirma con el operador; luego vuelve a llamar con confirm:true.`,
+          message: `Esto cambiará la economía del programa de lealtad:\n${changes.map(c => `• ${c.label}: ${JSON.stringify(c.from)} → ${JSON.stringify(c.to)}`).join('\n')}${vencimiento}${queDaSello}\n\nConfirma con el operador; luego vuelve a llamar con confirm:true.`,
         })
       }
 
       try {
-        const cfg = await updateLoyaltyConfig(venueId, data) // service validates non-negative etc.
+        const cfg = await updateLoyaltyConfig(venueId, data, scope.staffId) // service validates; quién lo cambió queda en la bitácora
         await auditMcpWrite(scope, {
           action: 'LOYALTY_CONFIG_UPDATED',
           entity: 'LoyaltyConfig',
@@ -589,7 +748,7 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
           },
         })
       } catch (err) {
-        return text({ ok: false, error: (err as Error).message })
+        return text({ ok: false, error: rechazoParaElMcp(err) })
       }
     },
   )
@@ -730,15 +889,36 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'redeem_stamp_reward',
-    "Apply a customer's earned stamp-card reward to an OPEN bill, as a discount. This LOWERS what the customer pays, so by DEFAULT it only PREVIEWS what would happen; call again with confirm:true to actually apply it. It refuses on a bill that is already paid or partly paid, on a reward that was already claimed or has expired, and on a bill with nothing left to discount. A percentage reward is computed on the bill, and a free-product reward takes the most expensive item on it so the customer never pays a difference. Requires loyalty:redeem.",
+    "Apply a customer's earned stamp-card reward to an OPEN bill, as a discount. This LOWERS what the customer pays, so by DEFAULT it only PREVIEWS what would happen: for a free-product reward it says WHICH item of the bill receives it and how much it takes off; call again with confirm:true to actually apply it. It refuses on a bill that is already paid or partly paid, on a reward that was already claimed or has expired, and on a bill with nothing left to discount. A percentage or fixed-amount reward applies to the whole bill. A free-product reward goes to the product (or the item of the category) the venue chose for it; if the bill does not have that item nothing is applied and it says what to add. Older rewards with no chosen item go to the item that gives the customer the most. Requires loyalty:redeem.",
     {
       venueId: z.string().describe('Venue where the bill is open (must be in your scope)'),
       orderId: z.string().describe('The open bill to apply the reward to'),
       rewardId: z.string().describe('The earned reward to claim (see stamp_card_status)'),
       confirm: z.boolean().optional().describe('Must be true to actually apply it; without it you get a preview'),
+      expectedDiscount: z
+        .number()
+        .finite()
+        .nonnegative()
+        .optional()
+        .describe(
+          "With confirm:true, the preview's expectedDiscount (pesos): the reward is applied only if it still takes off exactly that; if the bill changed, nothing is applied and it says the new amount",
+        ),
+      resolvedOrderItemId: z
+        .string()
+        .optional()
+        .describe(
+          'The bill item the preview showed the reward landing on; the confirmation fills it, never invent it. If the reward would now land on another item, nothing is applied',
+        ),
+      expectedUpdatedAt: z
+        .string()
+        .datetime()
+        .optional()
+        .describe(
+          'The reward version the preview showed; the confirmation fills it, never invent it. Required with confirm:true; if the reward changed since the preview, nothing is applied and you must preview again',
+        ),
     },
-    async ({ venueId, orderId, rewardId, confirm }) => {
-      const where = guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
+    async ({ venueId, orderId, rewardId, confirm, expectedDiscount, resolvedOrderItemId, expectedUpdatedAt }) => {
+      guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
       guard.requirePermission('loyalty:redeem', venueId) // 🔴 dinero: permiso propio, no `loyalty:update`
       const planGate = await planGateMessage(venueId, 'LOYALTY_PROGRAM', 'El programa de lealtad')
       if (planGate) return text({ ok: false, planRequired: true, error: planGate })
@@ -746,32 +926,62 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
       if (!confirm) {
         // 🔴 Vista previa obligatoria: esto REGALA producto. Un id equivocado
         // interpretado de una petición vaga sale del inventario de alguien.
-        const premio = await prisma.stampReward.findFirst({
-          where: { id: rewardId, ...where },
-          select: { rewardLabel: true, status: true, expiresAt: true },
-        })
-        if (!premio) return text({ ok: false, error: 'Ese premio no existe en este negocio.' })
-
-        const cuenta = await prisma.order.findFirst({
-          where: { id: orderId, ...where },
-          select: { orderNumber: true, total: true, paymentStatus: true },
-        })
-        if (!cuenta) return text({ ok: false, error: 'Esa cuenta no existe en este negocio.' })
+        // Codex código r1 · H6: lo que hará el canje, con su MISMO cálculo, tope y guardas (sólo leyendo). Si el canje lo rechazaría,
+        // `ok:false` con su texto: nunca se ofrece confirmar. Sólo el descuento: «la cuenta pasaría a $Y» mentía con cargos en %.
+        const vista = await vistaPreviaDelCanjeEnTx(prisma, venueId, orderId, rewardId)
+        if (!vista.ok) return text({ ok: false, error: vista.error })
+        const { reward: premio, discountAmount } = vista
+        const pesos = (n: number) => `$${n.toFixed(2)}`
+        let lands: { item: string; discount: number } | { wholeBill: true; type: string; value: number | null; discount: number }
+        let queHara: string
+        if (vista.renglonPremiadoId) {
+          const renglon = await prisma.orderItem.findFirst({
+            where: { id: vista.renglonPremiadoId, orderId },
+            select: { productName: true },
+          })
+          const item = renglon?.productName ?? '(artículo de la cuenta)'
+          lands = { item, discount: discountAmount }
+          queHara = `regalará "${item}": descontará ${pesos(discountAmount)}`
+        } else {
+          const valor = premio.rewardValue == null ? null : Number(premio.rewardValue)
+          lands = { wholeBill: true, type: premio.rewardType, value: valor, discount: discountAmount }
+          queHara = `descontará ${pesos(discountAmount)} de la cuenta`
+        }
 
         return text({
           ok: false,
           requiresConfirmation: true,
           reward: premio.rewardLabel,
           rewardStatus: premio.status,
-          order: { number: cuenta.orderNumber, total: Number(cuenta.total), paymentStatus: cuenta.paymentStatus },
+          order: { number: vista.order.orderNumber, total: Number(vista.order.total), paymentStatus: vista.order.paymentStatus },
+          lands,
+          // Se ata a la confirmación (`catalog.ts`): el canje exige este monto; si la cuenta cambió entre los dos pasos, no se aplica.
+          expectedDiscount: discountAmount,
+          // Codex código r2 · R6: y la pieza que se enseñó (el mismo campo atado de «Anular producto»); otra pieza del mismo precio, no.
+          ...(vista.renglonPremiadoId ? { resolvedOrderItemId: vista.renglonPremiadoId } : {}),
+          // Codex código r3 · R6b: y la versión del premio que se enseñó (un premio reactivado conserva su id).
+          expectedUpdatedAt: premio.updatedAt.toISOString(),
           message:
-            `Vas a aplicar "${premio.rewardLabel}" a la cuenta ${cuenta.orderNumber}, que hoy va en $${Number(cuenta.total).toFixed(2)}.\n` +
+            `Vas a aplicar "${premio.rewardLabel}" a la cuenta ${vista.order.orderNumber}: ${queHara}.\n` +
             'El premio se quema y no se puede volver a usar. Confirma con el operador; luego vuelve a llamar con confirm:true.',
         })
       }
 
+      // R6b: sin la versión, la confirmación viene de una vista previa anterior a esta regla: no se canjea a ciegas.
+      if (!expectedUpdatedAt) {
+        return text({
+          ok: false,
+          needsInput: true,
+          error: 'Esta confirmación es de una vista previa anterior: pide la vista previa otra vez.',
+        })
+      }
       try {
-        const r = await redeemStampReward(venueId, orderId, rewardId, { staffId: scope.staffId })
+        const r = await redeemStampReward(venueId, orderId, rewardId, {
+          staffId: scope.staffId,
+          ...(expectedDiscount !== undefined ? { descuentoEsperado: expectedDiscount } : {}),
+          ...(resolvedOrderItemId !== undefined ? { renglonEsperado: resolvedOrderItemId } : {}),
+          versionEsperada: new Date(expectedUpdatedAt),
+        })
         // El servicio ya escribe su propio ActivityLog; esto deja además el rastro
         // de que la acción vino del MCP y no del mostrador.
         await auditMcpWrite(scope, {
@@ -783,7 +993,9 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
         })
         return text({ ok: true, applied: r.rewardLabel, discountAmount: r.discountAmount })
       } catch (err) {
-        return text({ ok: false, error: (err as Error).message })
+        // H6: la cuenta cambió entre la vista previa y la confirmación: no se aplicó; el texto ya dice el monto nuevo.
+        const code = (err as { code?: string }).code
+        return text({ ok: false, ...(code === 'STAMP_REWARD_AMOUNT_CHANGED' ? { code } : {}), error: (err as Error).message })
       }
     },
   )

@@ -1438,6 +1438,55 @@ describe('B2c: renglones que cambian debajo de un descuento (P4, P5)', () => {
     expect(await cabecera(o.id)).toEqual({ subtotal: 50, descuento: 0, total: 50, saldo: 50 })
   })
 
+  // Tarjeta de sellos fase 1 (spec 2026-12-02 §5.3): el premio que congeló su parte (el pan) regala ESE renglón, no el más caro; si
+  // después se quita ese renglón, su fila dirigida se va con él y el premio regresa a por cobrar.
+  it('quitar el renglón premiado devuelve el premio a PENDING', async () => {
+    const cliente = await prisma.customer.create({ data: { venueId, firstName: 'Premio parte' } })
+    const o = await crearEnTerminal(venueId, {
+      items: [
+        { productId: cafeId, quantity: 1, unitPrice: 100 },
+        { productId: panId, quantity: 1, unitPrice: 50 },
+      ],
+      staffId,
+      taxAmount: 0,
+      subtotal: 150,
+      total: 150,
+      tip: 0,
+      customerId: cliente.id,
+    } as any)
+    const cartilla = await prisma.stampCard.create({
+      data: { customerId: cliente.id, venueId, cycle: 1, stampsRequired: 5, stampsEarned: 5, completedAt: new Date() },
+    })
+    const premio = await prisma.stampReward.create({
+      data: {
+        stampCardId: cartilla.id,
+        customerId: cliente.id,
+        venueId,
+        rewardType: 'FREE_PRODUCT',
+        rewardLabel: 'Pan gratis',
+        parts: [{ tipo: 'PRODUCTO', productId: panId, nombre: 'Pan' }],
+      },
+    })
+    const { redeemStampReward } = await import('@/services/wallet/redeemStampReward.service')
+    const r = await redeemStampReward(venueId, o.id, premio.id, { staffId })
+    const pan = await renglonDe(o.id, panId)
+    expect(r.discountAmount).toBe(50)
+    expect((await filas(o.id)).map(f => f.reparto)).toEqual([
+      { v: 1, alcance: 'DIRIGIDO', conPromociones: null, espejo: false, renglones: { [pan.id]: 5000 } },
+    ])
+    expect(await cabecera(o.id)).toEqual({ subtotal: 150, descuento: 50, total: 100, saldo: 100 })
+
+    await removeOrderItem(venueId, o.id, pan.id, await version(o.id))
+
+    expect(await filas(o.id)).toEqual([])
+    expect(await prisma.stampReward.findUniqueOrThrow({ where: { id: premio.id } })).toMatchObject({
+      status: 'PENDING',
+      redeemedAt: null,
+      orderDiscountId: null,
+    })
+    expect(await cabecera(o.id)).toEqual({ subtotal: 100, descuento: 0, total: 100, saldo: 100 })
+  })
+
   // R9 (Codex r4 R4-1): el retiro del IVA de B2b v5 junto con el recorte y P13. `cafeYPanConIvaAparte`, `cobroTras`, `version`
   // y `quitar` son de nivel de archivo.
 

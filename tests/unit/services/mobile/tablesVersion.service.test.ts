@@ -25,6 +25,9 @@ const fila = (extra: Partial<TablesVersionRow> = {}): TablesVersionRow => ({
   elementCount: 4,
   elementSum: '7161234560000',
   ownershipRule: false,
+  tableTimeColorsEnabled: true,
+  tableTimeOrangeMinutes: 45,
+  tableTimeRedMinutes: 90,
   ...extra,
 })
 
@@ -49,6 +52,9 @@ describe('versionsFromRow — cada pieza mueve SU versión', () => {
     ['orderCount', { orderCount: 0 }],
     ['orderSum', { orderSum: '1791234567891' }],
     ['ownershipRule', { ownershipRule: true }],
+    ['tableTimeRedMinutes', { tableTimeRedMinutes: 120 }],
+    ['tableTimeOrangeMinutes', { tableTimeOrangeMinutes: 30 }],
+    ['tableTimeColorsEnabled', { tableTimeColorsEnabled: false }],
   ] as const)('cambiar %s mueve tablesVersion y NO floorPlanVersion', (_campo, cambio) => {
     const otra = versionsFromRow(fila(cambio))
     expect(otra.tablesVersion).not.toBe(base.tablesVersion)
@@ -77,8 +83,22 @@ describe('versionsFromRow — cada pieza mueve SU versión', () => {
       elementCount: 0,
       elementSum: '0',
       ownershipRule: false,
+      tableTimeColorsEnabled: true,
+      tableTimeOrangeMinutes: 45,
+      tableTimeRedMinutes: 90,
     })
     expect(vacio.tablesVersion).toMatch(/^[0-9a-f]{16}$/)
+  })
+
+  it('tableTimeColors sale de la fila y la fila vacía da 45/90 prendido', () => {
+    expect(
+      versionsFromRow(fila({ tableTimeColorsEnabled: false, tableTimeOrangeMinutes: 30, tableTimeRedMinutes: 60 })).tableTimeColors,
+    ).toEqual({
+      enabled: false,
+      orangeMinutes: 30,
+      redMinutes: 60,
+    })
+    expect(versionsFromRow(fila()).tableTimeColors).toEqual({ enabled: true, orangeMinutes: 45, redMinutes: 90 })
   })
 
   it('versionHash depende del orden de las piezas (no confunde mesas con cuentas)', () => {
@@ -123,6 +143,9 @@ describe('la consulta', () => {
         elementCount: 0,
         elementSum: '0',
         ownershipRule: false,
+        tableTimeColorsEnabled: true,
+        tableTimeOrangeMinutes: 45,
+        tableTimeRedMinutes: 90,
       }),
     )
   })

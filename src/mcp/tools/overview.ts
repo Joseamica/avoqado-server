@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { OrderStatus, PaymentStatus, ShiftStatus, TransactionStatus } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { venueStartOfDay, venueEndOfDay } from '@/utils/datetime'
+import { DIA_DE_NEGOCIO_EN_LA_SALIDA, finDelDiaDeNegocio, hoyDeNegocio, inicioDelDiaDeNegocio } from '@/utils/diaDeNegocio'
 import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
 import { text } from '../respond'
@@ -27,9 +28,14 @@ export function registerOverviewTools(server: McpServer, scope: McpScope) {
       guard.requirePermission('analytics:read', venueId) // read gate — mirror the dashboard's advanced-reports permission
       const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true, name: true } })
       const tz = venue?.timezone || 'America/Mexico_City'
+      const now = new Date()
+      // Las VENTAS van por día de negocio (hz:117e7d39:D6: de las 4:00 a. m. a 3:59:59.999 a. m.; a la 1:30 a. m. todavía es ayer); las
+      // RESERVAS siguen en el día de calendario: a la 1:30 a. m. las «de hoy» son las que vienen hoy, no las de anoche.
+      const hoy = hoyDeNegocio(tz, now)
+      const ventasDesde = inicioDelDiaDeNegocio(hoy, tz)
+      const ventasHasta = finDelDiaDeNegocio(hoy, tz)
       const dayStart = venueStartOfDay(tz)
       const dayEnd = venueEndOfDay(tz)
-      const now = new Date()
 
       const restrictions: Record<string, { permission?: string; planRequired?: boolean; message: string }> = {}
       const canRead = async (section: string, permission: string, feature?: string): Promise<boolean> => {
@@ -55,7 +61,11 @@ export function registerOverviewTools(server: McpServer, scope: McpScope) {
         prisma.payment.aggregate({
           // Ventas, no dinero: la venta de tarjetas de regalo se cobra pero no es venta (lo pagado con su saldo sí).
           // D4: por la hora real del cobro (la del aparato si se cobró sin internet), como el Resumen.
-          where: dondeHoraRealEntre({ ...base, status: TransactionStatus.COMPLETED, order: WHERE_ORDEN_SIN_TARJETAS }, dayStart, dayEnd),
+          where: dondeHoraRealEntre(
+            { ...base, status: TransactionStatus.COMPLETED, order: WHERE_ORDEN_SIN_TARJETAS },
+            ventasDesde,
+            ventasHasta,
+          ),
           _sum: { amount: true, tipAmount: true },
           _count: { _all: true },
         }),
@@ -72,7 +82,13 @@ export function registerOverviewTools(server: McpServer, scope: McpScope) {
           : null,
         canInventory
           ? prisma.inventory.count({
-              where: { ...base, minimumStock: { gt: 0 }, currentStock: { lte: prisma.inventory.fields.minimumStock } },
+              where: {
+                ...base,
+                minimumStock: { gt: 0 },
+                currentStock: { lte: prisma.inventory.fields.minimumStock },
+                // hz:7dc9092c:D13: un producto que pasó a receta conserva su fila de cuando era por pieza; no es su existencia.
+                product: { OR: [{ inventoryMethod: null }, { inventoryMethod: { not: 'RECIPE' } }] },
+              },
             })
           : null,
         canShifts ? prisma.shift.count({ where: { ...base, status: { in: [ShiftStatus.OPEN, ShiftStatus.CLOSING] } } }) : null,
@@ -92,6 +108,7 @@ export function registerOverviewTools(server: McpServer, scope: McpScope) {
         asOf: now.toISOString(),
         timezone: tz,
         salesToday: { gross: round2(num(sales._sum.amount)), tips: round2(num(sales._sum.tipAmount)), payments: sales._count._all },
+        diaDeNegocio: DIA_DE_NEGOCIO_EN_LA_SALIDA,
         openTabs: tabs ? { count: tabs._count._all, owed: round2(num(tabs._sum.remainingBalance)) } : null,
         reservationsToday: canReservations
           ? {

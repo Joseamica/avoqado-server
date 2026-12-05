@@ -62,6 +62,10 @@ jest.mock('@/controllers/mobile/onlineOrders.mobile.controller', () => {
     cancel: respond,
     printClaim: respond,
     printConfirm: respond,
+    yaLlego: respond,
+    // Pedir sin caja prendida: la caja y el panel cancelan un guardado con manejadores distintos (la bitácora dice la puerta).
+    cancelarGuardado: (req: any, res: any) => respond(req, { json: (b: object) => res.json({ ...b, puerta: 'CAJA' }) }),
+    cancelarGuardadoPanel: (req: any, res: any) => respond(req, { json: (b: object) => res.json({ ...b, puerta: 'PANEL' }) }),
     // Una función propia: así se puede comprobar que el panel monta ESTE manejador y no otro.
     pause: (req: any, res: any) => respond(req, res),
   }
@@ -196,6 +200,41 @@ describe('API del restaurante: permiso, candado de plan y esquema por ruta', () 
     expect((await request(app).get(`${M}/delivery-cash`)).body.schemas).toEqual(['deliveryCashSchema'])
     expect((await request(app).get(`${M}/to-pay`)).body.schemas).toEqual(['toPaySchema'])
     expect((await request(app).get(`${T}/to-pay`)).body.schemas).toEqual(['toPaySchema'])
+  })
+
+  it('F12 4b: «Ya llegó» en el POS y en la TPV pide payments:create Y orders:update (los de cobrar un folio), con yaLlegoSchema y sin plan', async () => {
+    const esperado = { perms: ['payments:create', 'orders:update'], plans: [], schemas: ['yaLlegoSchema'] }
+    expect((await request(app).post(`${M}/guardados/g1/ya-llego`)).body).toEqual(esperado)
+    expect((await request(app).post(`${T}/guardados/g1/ya-llego`)).body).toEqual(esperado)
+  })
+
+  it('F12 4b: «Ya llegó» con sólo uno de los dos permisos ⇒ 403 con el que falta; con los dos, 200; la TPV de otra sucursal ⇒ 403', async () => {
+    const llego = (base: string, permisos: string) => request(app).post(`${base}/guardados/g1/ya-llego`).set('x-test-permisos', permisos)
+    for (const base of [M, T]) {
+      const soloCobrar = await llego(base, 'payments:create')
+      expect({ base, status: soloCobrar.status, falta: soloCobrar.body.required }).toEqual({ base, status: 403, falta: 'orders:update' })
+      const soloMover = await llego(base, 'orders:update,orders:read')
+      expect({ base, status: soloMover.status, falta: soloMover.body.required }).toEqual({ base, status: 403, falta: 'payments:create' })
+      expect({ base, status: (await llego(base, 'payments:create,orders:update')).status }).toEqual({ base, status: 200 })
+    }
+    expect((await request(app).post(`${T}/guardados/g1/ya-llego`).set('x-test-token-venue', 'vOtra')).status).toBe(403)
+  })
+
+  it('pedir sin caja prendida: cancelar un guardado pide orders:cancel-unpaid en el POS, la TPV y el panel, con su esquema y sin plan', async () => {
+    const esperado = { perms: ['orders:cancel-unpaid'], plans: [], schemas: ['cancelarGuardadoSchema'] }
+    expect((await request(app).post(`${M}/guardados/g1/cancel`)).body).toEqual({ ...esperado, puerta: 'CAJA' })
+    expect((await request(app).post(`${T}/guardados/g1/cancel`)).body).toEqual({ ...esperado, puerta: 'CAJA' })
+    expect((await request(app).post(`${P}/guardados/g1/cancel`)).body).toEqual({ ...esperado, puerta: 'PANEL' })
+  })
+
+  it('pedir sin caja prendida: cancelar un guardado sin orders:cancel-unpaid ⇒ 403; con él, 200; la TPV de otra sucursal ⇒ 403', async () => {
+    const cancelar = (base: string, permisos: string) => request(app).post(`${base}/guardados/g1/cancel`).set('x-test-permisos', permisos)
+    for (const base of [M, T, P]) {
+      const sin = await cancelar(base, 'orders:update,orders:read')
+      expect({ base, status: sin.status, falta: sin.body.required }).toEqual({ base, status: 403, falta: 'orders:cancel-unpaid' })
+      expect({ base, status: (await cancelar(base, 'orders:cancel-unpaid')).status }).toEqual({ base, status: 200 })
+    }
+    expect((await request(app).post(`${T}/guardados/g1/cancel`).set('x-test-token-venue', 'vOtra')).status).toBe(403)
   })
 
   it('PUT /settings exige online-orders:manage y el plan', async () => {

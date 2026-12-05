@@ -30,6 +30,7 @@ import { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppE
 import { logAction } from './activity-log.service'
 import { esMedioDeSaldoAFavor } from '../fiscal/fiscalScope'
 import { parseDbDateRange } from '../../utils/datetime'
+import { HORA_DE_CORTE } from '../../utils/diaDeNegocio'
 import { GiftCardError } from '../giftCards/giftCardErrors'
 import { isExchangeCreditTenderKind } from '../exchanges/exchangePredicates'
 
@@ -564,12 +565,13 @@ export interface TenderCommissionsReport {
  */
 export async function getTenderCommissionsReport(
   venueId: string,
-  filters: { from?: string; to?: string },
+  // `diaDeNegocio` (hz:117e7d39:D6): cada día va de las 4:00 a las 3:59:59.999; el panel lo pide con `diaDeNegocio=1`, el MCP siempre.
+  filters: { from?: string; to?: string; diaDeNegocio?: boolean },
 ): Promise<TenderCommissionsReport> {
   const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
   // El rango es del día LOCAL del negocio: con el host en UTC (prod), parsear "2026-08-01" a
   // secas daría jul-31 18:00 en México y el reporte arrancaría un día antes.
-  const { from, to } = parseDbDateRange(filters.from, filters.to, venue?.timezone, 30)
+  const { from, to } = parseDbDateRange(filters.from, filters.to, venue?.timezone, 30, filters.diaDeNegocio ? HORA_DE_CORTE : undefined)
 
   const base = {
     venueId,

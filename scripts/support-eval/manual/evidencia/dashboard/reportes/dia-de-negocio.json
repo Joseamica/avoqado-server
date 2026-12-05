@@ -1,0 +1,390 @@
+{
+  "pagina": "dashboard/reportes/dia-de-negocio",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "c095f4c8e6d653fcab65155d8500e29756a031eb",
+  "version": "develop (rama feat/dia-de-negocio, sin publicar; hz:117e7d39:D6)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 1168,
+      "cita": "title: t('sidebar:routes.home'),"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/sidebar.json",
+      "linea": 153,
+      "cita": "\"home\": \"Inicio\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 914,
+      "cita": "title: t('sidebar:reportsMenu.salesSummary'),"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/sidebar.json",
+      "linea": 116,
+      "cita": "\"salesSummary\": \"Resumen de Ventas\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Home.tsx",
+      "linea": 640,
+      "cita": "<LeyendaDelCorte />"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Reports/SalesSummary.tsx",
+      "linea": 2008,
+      "cita": "<LeyendaDelCorte />"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/components/LeyendaDelCorte.tsx",
+      "linea": 9,
+      "cita": "return <p className=\"text-xs text-muted-foreground\">{t('dateRange.leyendaDelCorte')}</p>"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/common.json",
+      "linea": 225,
+      "cita": "\"leyendaDelCorte\": \"Días de 4:00 a. m. a 4:00 a. m. del día siguiente\""
+    },
+    {
+      "paso": 1,
+      "archivo": "src/lib/diasDeNegocio.ts",
+      "linea": 6,
+      "cita": "export const HORA_DE_CORTE = 4"
+    },
+    {
+      "paso": 1,
+      "archivo": "avoqado-server/src/utils/diaDeNegocio.ts",
+      "linea": 20,
+      "cita": "export const HORA_DE_CORTE = 4"
+    },
+    {
+      "paso": 1,
+      "archivo": "avoqado-server/src/utils/diaDeNegocio.ts",
+      "linea": 72,
+      "cita": "const zona = zonaDelCalculo(tz)"
+    },
+    {
+      "paso": 2,
+      "archivo": "avoqado-server/src/utils/diaDeNegocio.ts",
+      "linea": 99,
+      "cita": "export function diaDeNegocioDe(instante: Date, tz: string, hora = HORA_DE_CORTE): string {"
+    },
+    {
+      "paso": 2,
+      "archivo": "avoqado-server/src/utils/diaDeNegocioSql.ts",
+      "linea": 11,
+      "cita": "export function diaDeNegocioSqlRaw(tz: string, colExpr: string, hora = HORA_DE_CORTE): string {"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/common.json",
+      "linea": 212,
+      "cita": "\"today\": \"Hoy\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/utils/datetime.ts",
+      "linea": 245,
+      "cita": "export const getToday = (timezone: string = 'America/Mexico_City', hora = 0): DateRange => {"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/hooks/useDashboardData.ts",
+      "linea": 110,
+      "cita": "const hora = conDiaDeNegocio ? HORA_DE_CORTE : 0"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Reports/SalesSummary.tsx",
+      "linea": 842,
+      "cita": "const [todayRange, setTodayRange] = useState(() => getToday(venueTimezone, HORA_DE_CORTE))"
+    },
+    {
+      "paso": 3,
+      "archivo": "avoqado-server/src/utils/diaDeNegocio.ts",
+      "linea": 105,
+      "cita": "export function hoyDeNegocio(tz: string, ahora = new Date(), hora = HORA_DE_CORTE): string {"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/reports.json",
+      "linea": 696,
+      "cita": "\"label\": \"Tipo de reporte\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Reports/SalesSummary.tsx",
+      "linea": 1570,
+      "cita": "label={t(`salesSummary.controls.reportType.options.${key}`)}"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/reports.json",
+      "linea": 710,
+      "cita": "\"days\": \"Días\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/reports.json",
+      "linea": 708,
+      "cita": "\"hours\": \"Horas\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/services/reports/salesSummary.service.ts",
+      "linea": 377,
+      "cita": "...DIA_DE_NEGOCIO, // hz:117e7d39:D6: los días del reporte van de 4:00 a. m. a 4:00 a. m."
+    },
+    {
+      "paso": 4,
+      "archivo": "avoqado-server/src/services/dashboard/sales-summary.dashboard.service.ts",
+      "linea": 2912,
+      "cita": "return diaDeNegocio ? truncarAlNegocioSqlRaw(safeTz, columna, unidad) : localInstantRaw(safeTz, `DATE_TRUNC('${unidad}', ${wall})`)"
+    },
+    {
+      "paso": 4,
+      "archivo": "avoqado-server/src/services/dashboard/sales-summary.dashboard.service.ts",
+      "linea": 2907,
+      "cita": "return localInstantRaw(safeTz, `DATE_TRUNC('hour', ${wall})`)"
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-server/src/jobs/nightly-sales-summary.job.ts",
+      "linea": 460,
+      "cita": "const hoy = hoyDeNegocio(tz, now)"
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-server/src/jobs/nightly-sales-summary.job.ts",
+      "linea": 272,
+      "cita": "const { reportDay, previousDay, sameDayLastWeek, reportDate } = nightlyReportWindows(now, timezone, NIGHTLY_REPORT_DAY)"
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-server/src/mcp/tools/sales.ts",
+      "linea": 468,
+      "cita": "const dia = date ?? hoyDeNegocio(timezone)"
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-server/src/utils/diaDeNegocio.ts",
+      "linea": 23,
+      "cita": "export const DIA_DE_NEGOCIO_EN_LA_SALIDA = 'De 4:00 a. m. a 4:00 a. m. del día siguiente'"
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-server/src/mcp/tools/sales.ts",
+      "linea": 485,
+      "cita": "where: { AND: [paymentWhere, { status: 'COMPLETED', order: WHERE_ORDEN_SIN_TARJETAS }] },"
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-server/src/mcp/tools/payments.ts",
+      "linea": 401,
+      "cita": "createdAt: { gte: start, lte: end },"
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/reports.json",
+      "linea": 696,
+      "cita": "\"label\": \"Tipo de reporte\","
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/reports.json",
+      "linea": 704,
+      "cita": "\"hourlySum\": \"Resumen por horas\","
+    },
+    {
+      "paso": 6,
+      "archivo": "avoqado-server/src/services/dashboard/sales-summary.dashboard.service.ts",
+      "linea": 3329,
+      "cita": "return horasDesdeElCorte(diaDeNegocio ? HORA_DE_CORTE : 0)"
+    },
+    {
+      "paso": 6,
+      "archivo": "avoqado-server/src/utils/diaDeNegocio.ts",
+      "linea": 112,
+      "cita": "return Array.from({ length: 24 }, (_, i) => (i + h) % 24)"
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "home:read",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 197
+    },
+    {
+      "permiso": "reports:read",
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 917
+    },
+    {
+      "permiso": "reports:read",
+      "archivo": "avoqado-server/src/routes/dashboard/reports.routes.ts",
+      "linea": 107
+    }
+  ],
+  "plan": [],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "Problema: el corte de caja cuenta el efectivo de su periodo",
+      "archivo": "src/locales/es/cashCloseout.json",
+      "linea": 4
+    },
+    {
+      "ruta": "Problema: el corte de caja dice desde cuándo cuenta",
+      "archivo": "src/locales/es/cashCloseout.json",
+      "linea": 27
+    },
+    {
+      "ruta": "Problema: Liquidación de hoy sigue con el día del banco",
+      "archivo": "src/pages/Home.tsx",
+      "linea": 76
+    },
+    {
+      "ruta": "Problema: Liquidación de hoy pide el día de calendario",
+      "archivo": "src/pages/Home.tsx",
+      "linea": 219
+    },
+    {
+      "ruta": "Problema: Sin cobrar (nombre)",
+      "archivo": "src/locales/es/reports.json",
+      "linea": 613
+    },
+    {
+      "ruta": "Problema: Sin cobrar no cuenta como venta hasta que se cobre",
+      "archivo": "src/locales/es/reports.json",
+      "linea": 635
+    },
+    {
+      "ruta": "Problema: menú Ventas › Transacciones",
+      "archivo": "src/locales/es/sidebar.json",
+      "linea": 49
+    },
+    {
+      "ruta": "Problema: menú Ventas › Pedidos",
+      "archivo": "src/locales/es/sidebar.json",
+      "linea": 48
+    },
+    {
+      "ruta": "Problema: Transacciones lleva a Pagos",
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 467
+    },
+    {
+      "ruta": "Problema: Pedidos lleva a las órdenes",
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 485
+    },
+    {
+      "ruta": "Problema: la leyenda en Transacciones (Pagos)",
+      "archivo": "src/pages/Payment/Payments.tsx",
+      "linea": 1292
+    },
+    {
+      "ruta": "Problema: la leyenda en Pedidos",
+      "archivo": "src/pages/Order/Orders.tsx",
+      "linea": 1297
+    },
+    {
+      "ruta": "Problema: menú Reportes › Reembolsos",
+      "archivo": "src/locales/es/sidebar.json",
+      "linea": 120
+    },
+    {
+      "ruta": "Problema: menú Reportes › Métodos de Pago",
+      "archivo": "src/locales/es/sidebar.json",
+      "linea": 119
+    },
+    {
+      "ruta": "Problema: menú Reportes › Ventas por Artículo",
+      "archivo": "src/locales/es/sidebar.json",
+      "linea": 117
+    },
+    {
+      "ruta": "Problema: la leyenda en Reembolsos",
+      "archivo": "src/pages/Reports/Refunds.tsx",
+      "linea": 178
+    },
+    {
+      "ruta": "Problema: la leyenda en Métodos de Pago",
+      "archivo": "src/pages/Reports/PaymentMethods.tsx",
+      "linea": 209
+    },
+    {
+      "ruta": "Problema: la leyenda en Ventas por Artículo",
+      "archivo": "src/pages/Reports/SalesByItem.tsx",
+      "linea": 857
+    },
+    {
+      "ruta": "Problema: botón Exportar en Transacciones (Pagos)",
+      "archivo": "src/locales/es/payment.json",
+      "linea": 369
+    },
+    {
+      "ruta": "Problema: botón Exportar en Pedidos",
+      "archivo": "src/locales/es/orders.json",
+      "linea": 61
+    },
+    {
+      "ruta": "Problema: la ventana Exportar de Transacciones corta el día a las 4:00",
+      "archivo": "src/pages/Payment/Payments.tsx",
+      "linea": 1751
+    },
+    {
+      "ruta": "Problema: la ventana Exportar de Pedidos corta el día a las 4:00",
+      "archivo": "src/pages/Order/Orders.tsx",
+      "linea": 1762
+    },
+    {
+      "ruta": "Problema: la leyenda en la ventana Exportar",
+      "archivo": "src/components/export-dialog.tsx",
+      "linea": 274
+    },
+    {
+      "ruta": "Problema: menú Ventas › Delivery",
+      "archivo": "src/locales/es/sidebar.json",
+      "linea": 56
+    },
+    {
+      "ruta": "Problema: Delivery lleva a su pantalla",
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 562
+    },
+    {
+      "ruta": "Problema: Delivery › Hoy (nombre)",
+      "archivo": "src/locales/es/delivery.json",
+      "linea": 35
+    },
+    {
+      "ruta": "Problema: la leyenda en Delivery › Hoy",
+      "archivo": "src/pages/Delivery/components/DeliveryLivePanel.tsx",
+      "linea": 118
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "NO PROBADO EN NAVEGADOR",
+    "fotos": [],
+    "filasCreadas": [],
+    "nota": "La leyenda y los atajos los prueba /full-testingv2 de D6 en el DASHBOARD; las cifras por día, la integración de la ruta 1."
+  },
+  "codex": {
+    "lote": 3,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

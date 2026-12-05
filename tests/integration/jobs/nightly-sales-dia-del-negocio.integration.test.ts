@@ -6,6 +6,9 @@
  * Square y Toast. Aquí corre el job de verdad (consultas reales, plantilla real) con el reloj en el 17-nov 07:02 de CDMX; sólo el
  * transporte del correo es un doble, así que no sale nada.
  *
+ * D6 (hz:117e7d39:D6, 3-dic-2026): el día es el día de NEGOCIO, de las 4:00 a. m. a 3:59:59.999 a. m. del día siguiente: la venta de las
+ * 00:30 del 17 es del 16 (como en el panel y en la IA) y la de las 4:30 del 17 ya no.
+ *
  * Se corre con el proceso en UTC, como producción (avq-verify fija `TZ=UTC` en los dos lados):
  *   TZ=UTC TEST_DATABASE_URL='postgresql://…/<base desechable>' npx jest --selectProjects integration --testPathPattern nightly-sales-dia-del-negocio
  */
@@ -83,8 +86,9 @@ beforeAll(async () => {
   // El 16 (el día que reporta la corrida de las 07:02 del 17).
   await venta(100, '2026-11-17T03:00:00.000Z') // 21:00 CDMX del 16: el correo viejo de las 22:02 la dejaba fuera
   await venta(20, '2026-11-17T05:30:00.000Z') // 23:30 CDMX del 16
+  await venta(7, '2026-11-17T06:30:00.000Z') // 00:30 CDMX del 17: todavía es el día de negocio del 16
   // Fuera del 16.
-  await venta(7, '2026-11-17T06:30:00.000Z') // 00:30 CDMX del 17: es de hoy, sale en el correo de mañana
+  await venta(3, '2026-11-17T10:30:00.000Z') // 04:30 CDMX del 17: ya es el día de negocio del 17, sale en el correo de mañana
   await venta(40, '2026-11-16T02:00:00.000Z') // 20:00 CDMX del 15: la ventana vieja (en UTC) la contaba como del 16
   await venta(5, '2026-11-15T23:00:00.000Z') // 17:00 CDMX del 15
   // El mismo día de la semana pasada (lunes 9).
@@ -124,18 +128,18 @@ describe('D17 · el correo de las 07:02 cuenta el día anterior completo del neg
     correo = transporte.mock.calls[0][0] as { subject: string; html: string }
   })
 
-  it('🔴 las 21:00 y las 23:30 del 16 entran; las 00:30 del 17 y la tarde del 15 no', () => {
-    expect(datos.metrics.netSales).toBeCloseTo(120, 2)
-    expect(datos.metrics.transactionCount).toBe(2)
+  it('🔴 las 21:00 y las 23:30 del 16 y las 00:30 del 17 (día de negocio del 16) entran; las 4:30 del 17 y la tarde del 15 no', () => {
+    expect(datos.metrics.netSales).toBeCloseTo(127, 2)
+    expect(datos.metrics.transactionCount).toBe(3)
   })
 
   it('«Origen del pedido» usa la misma ventana: suma lo mismo que el total', () => {
     const fuentes = datos.orderSources as Array<{ orders: number; netSales: number }>
-    expect(fuentes.reduce((s, f) => s + f.orders, 0)).toBe(2)
-    expect(Math.round(fuentes.reduce((s, f) => s + f.netSales, 0) * 100)).toBe(12000)
+    expect(fuentes.reduce((s, f) => s + f.orders, 0)).toBe(3)
+    expect(Math.round(fuentes.reduce((s, f) => s + f.netSales, 0) * 100)).toBe(12700)
   })
 
-  it('el día anterior es el 15 completo de CDMX y la semana pasada el 9 completo', () => {
+  it('el día anterior es el 15 de negocio completo de CDMX y la semana pasada el 9', () => {
     expect(datos.previousPeriod).toMatchObject({ transactionCount: 2 })
     expect(datos.previousPeriod.netSales).toBeCloseTo(45, 2)
     expect(datos.lastWeekMetrics).toMatchObject({ transactionCount: 1 })
@@ -153,5 +157,7 @@ describe('D17 · el correo de las 07:02 cuenta el día anterior completo del neg
     expect(correo.subject).toBe(`${el16Mayuscula} - Resumen de ventas - d17-${suffix}`)
     expect(correo.html).toContain(`>${el16Mayuscula}, d17-${suffix}</h1>`)
     expect(correo.html).toContain('vs el mismo día de la semana pasada')
+    // El horario del día de negocio junto a la fecha (hallazgo #15).
+    expect(correo.html).toContain(' 4:00 a. m. - 3:59 a. m. del día siguiente (')
   })
 })

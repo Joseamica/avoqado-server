@@ -19,6 +19,7 @@ import { logAction } from '../../services/dashboard/activity-log.service'
 import {
   ensureQuantityInventoryRow,
   inventoryMethodForNewProduct,
+  costoViejoNoAplica,
   isNonInventoriable,
   NON_INVENTORIABLE_MESSAGE,
 } from '../../services/dashboard/quantityInventoryRow'
@@ -405,7 +406,7 @@ export async function updateProduct(req: Request, res: Response, next: NextFunct
       // directo) — el trigger de Product deriva la tupla desde ese único valor.
       const actual = await tx.product.findFirstOrThrow({
         where: { id: productId, venueId },
-        select: { ivaTratamiento: true, taxRate: true, objetoImp: true },
+        select: { ivaTratamiento: true, taxRate: true, objetoImp: true, soldByWeight: true, cost: true },
       })
       const encendido = (await tx.venueIvaPorProducto.count({ where: { venueId } })) > 0
       Object.assign(
@@ -436,6 +437,11 @@ export async function updateProduct(req: Request, res: Response, next: NextFunct
       })
       // Con el estado FINAL (el tipo puede no venir en el cuerpo): revierte toda la escritura.
       if (isNonInventoriable(updated.type, updated.trackInventory)) throw new AppError(NON_INVENTORIABLE_MESSAGE, 400)
+      // hz:fadcb147:D29: cambiar pieza ↔ peso sin el costo nuevo dejaría el de la pieza como el del kilo: se vacía (misma regla que
+      // la ficha). Un costo ilegible («abc» → NaN) no es un costo escrito: `null` sí (vaciarlo a propósito).
+      if (costoViejoNoAplica(actual, updated, data.cost === null || Number.isFinite(data.cost))) {
+        updated = await tx.product.update({ where: { id: productId }, data: { cost: null }, include: productInclude })
+      }
       // P1-2 (Shopify): pasar a kilo o «por peso», a receta o sin control de existencias suspende la pareja; volver a pieza
       // pide el cuadre. Después del Product y ANTES de Inventory (orden de candados del conector).
       await ajustarParejaAlProducto(tx, updated)

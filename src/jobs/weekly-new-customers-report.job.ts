@@ -7,7 +7,10 @@
  * (not just cost-per-contact) per channel.
  *
  * Runs Monday mornings, reporting on the week that just ended (Mon 00:00 -
- * Sun 23:59, America/Mexico_City). Can also be triggered on demand via
+ * Sun 23:59). D6 (3-dic-2026): cada negocio se cuenta con SU semana, en SU zona
+ * (Tijuana y Cancún ya no entran o salen por la de CDMX); el cron, el rótulo del
+ * correo y el `weekStart`/`weekEnd` del resultado son la semana de CDMX, la de
+ * referencia. Can also be triggered on demand via
  * runNow() — pass { previewOnly: true } to compute the report WITHOUT
  * sending the email (used by the superadmin preview endpoint so a human can
  * see real data before the recurring send is switched on).
@@ -27,8 +30,17 @@ import { retry, shouldRetryDbConnectionError } from '../utils/retry'
 import { env } from '../config/env'
 import { scheduleJob } from '../observability/jobContext'
 import { addCivilDays, venueDayKey } from '../utils/venueDateKeys'
+import { zonaValida } from '../utils/datetime'
 
+/** La zona del cron y de la semana de REFERENCIA (rótulo del correo, `weekStart`/`weekEnd` del resultado). Cada negocio usa la suya. */
 const TIMEZONE = 'America/Mexico_City'
+const DAY_MS = 86_400_000
+/**
+ * Margen de la lectura a cada lado de la semana de referencia: la semana cerrada de un negocio empieza, como mucho, 7 días antes o
+ * después de la de CDMX (si su fecha local va un día adelante o atrás) y su medianoche difiere < 1 día de la de CDMX. Después se
+ * filtra por la semana exacta de cada negocio.
+ */
+const READ_MARGIN_MS = 8 * DAY_MS
 const PAID_TIERS: PlanTier[] = [PlanTier.PRO, PlanTier.PREMIUM, PlanTier.ENTERPRISE]
 
 interface NewCustomerRow {
@@ -38,6 +50,8 @@ interface NewCustomerRow {
   email: string | null
   planTier: PlanTier
   onboardingCompletedAt: Date
+  /** La zona del negocio (la de su semana y la de la hora que se imprime). */
+  timezone: string
 }
 
 export interface WeeklyNewCustomersResult {
@@ -90,7 +104,7 @@ export class WeeklyNewCustomersReportJob {
    */
   async runNow(opts: { previewOnly?: boolean; at?: Date } = {}): Promise<WeeklyNewCustomersResult> {
     const { previewOnly = false, at = new Date() } = opts
-    const { weekStart, weekEnd } = getLastCompleteWeek(at)
+    const { weekStart, weekEnd } = getLastCompleteWeek(at, TIMEZONE)
 
     logger.info('Running weekly new customers report', {
       weekStart: weekStart.toISOString(),
@@ -103,7 +117,10 @@ export class WeeklyNewCustomersReportJob {
       () =>
         prisma.venue.findMany({
           where: {
-            onboardingCompletedAt: { gte: weekStart, lte: weekEnd },
+            onboardingCompletedAt: {
+              gte: new Date(weekStart.getTime() - READ_MARGIN_MS),
+              lte: new Date(weekEnd.getTime() + READ_MARGIN_MS),
+            },
             status: VenueStatus.ACTIVE,
             planTier: { in: PAID_TIERS },
           },
@@ -114,20 +131,32 @@ export class WeeklyNewCustomersReportJob {
             email: true,
             planTier: true,
             onboardingCompletedAt: true,
+            timezone: true,
           },
           orderBy: { onboardingCompletedAt: 'asc' },
         }),
       { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'weekly-new-customers-report.findMany' },
     )
 
-    const customers: NewCustomerRow[] = venues.map(v => ({
-      venueId: v.id,
-      name: v.name,
-      phone: v.phone,
-      email: v.email,
-      planTier: v.planTier as PlanTier,
-      onboardingCompletedAt: v.onboardingCompletedAt as Date,
-    }))
+    // La semana cerrada de CADA negocio, en su zona (una zona vacía o inválida cae en CDMX).
+    const weekByZone = new Map<string, { weekStart: Date; weekEnd: Date }>()
+    const customers: NewCustomerRow[] = []
+    for (const v of venues) {
+      const timezone = zonaValida(v.timezone)
+      let week = weekByZone.get(timezone)
+      if (!week) weekByZone.set(timezone, (week = getLastCompleteWeek(at, timezone)))
+      const activatedAt = v.onboardingCompletedAt as Date
+      if (activatedAt < week.weekStart || activatedAt > week.weekEnd) continue
+      customers.push({
+        venueId: v.id,
+        name: v.name,
+        phone: v.phone,
+        email: v.email,
+        planTier: v.planTier as PlanTier,
+        onboardingCompletedAt: activatedAt,
+        timezone,
+      })
+    }
 
     if (previewOnly) {
       return { weekStart, weekEnd, customers, emailSent: false, skippedReason: 'previewOnly' }
@@ -152,17 +181,17 @@ export class WeeklyNewCustomersReportJob {
 }
 
 /**
- * Monday 00:00:00 through Sunday 23:59:59.999 (Mexico City) of the week before `at`'s week, as real instants.
+ * Monday 00:00:00 through Sunday 23:59:59.999 (in `timezone`) of the week before `at`'s week, as real instants.
  *
  * D19: the old code did `setHours`/`setDate` on Mexico City wall-clock fields and never converted back, so the process
  * zone (UTC in production) ran the week from Sunday 18:00 to Sunday 17:59 in Mexico City. The math is now on the civil
  * date (UTC calendar, no hours), so no process zone can move it.
  */
-function getLastCompleteWeek(at: Date): { weekStart: Date; weekEnd: Date } {
-  const today = venueDayKey(at, TIMEZONE)
+function getLastCompleteWeek(at: Date, timezone: string): { weekStart: Date; weekEnd: Date } {
+  const today = venueDayKey(at, timezone)
   const daysSinceMonday = (new Date(`${today}T00:00:00.000Z`).getUTCDay() + 6) % 7 // Mon=0..Sun=6, of the civil date
   const mondayMidnight = (weeksBack: number) =>
-    fromZonedTime(`${addCivilDays(today, -daysSinceMonday - 7 * weeksBack)}T00:00:00.000`, TIMEZONE)
+    fromZonedTime(`${addCivilDays(today, -daysSinceMonday - 7 * weeksBack)}T00:00:00.000`, timezone)
 
   return {
     weekStart: mondayMidnight(1),
@@ -182,7 +211,7 @@ function buildReportHtml(customers: NewCustomerRow[], weekStart: Date, weekEnd: 
         <td style="padding:8px 12px;border-bottom:1px solid #eee;">${escapeHtml(c.phone || '—')}</td>
         <td style="padding:8px 12px;border-bottom:1px solid #eee;">${escapeHtml(c.email || '—')}</td>
         <td style="padding:8px 12px;border-bottom:1px solid #eee;">${planLabel[c.planTier] || c.planTier}</td>
-        <td style="padding:8px 12px;border-bottom:1px solid #eee;">${formatInTimeZone(c.onboardingCompletedAt, TIMEZONE, 'd MMM, h:mm a')}</td>
+        <td style="padding:8px 12px;border-bottom:1px solid #eee;">${formatInTimeZone(c.onboardingCompletedAt, c.timezone, 'd MMM, h:mm a')}</td>
       </tr>`,
     )
     .join('')

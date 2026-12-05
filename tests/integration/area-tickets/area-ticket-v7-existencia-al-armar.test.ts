@@ -418,4 +418,24 @@ describe('Vales V7 — D5: la existencia de lo suelto se revisa al armar la vent
       (await prisma.areaTicketCheckoutSession.findUniqueOrThrow({ where: { id: caja.id }, select: { orderId: true } })).orderId,
     ).not.toBeNull()
   })
+
+  it('hz:7dc9092c:D20: el vale y lo suelto de la misma cuenta guardan su costo en la salida, como la venta normal', async () => {
+    // La caja cobra un vale de Jamón (apartado al emitir) junto con 2 Papas sueltas. Las dos salidas de venta llevan el costo vigente
+    // del producto, igual que `deductSimpleStock` (hz:7dc9092c:D1): si no, «Costo de ventas» las cuenta en $0.
+    await prisma.product.update({ where: { id: jamonId }, data: { cost: new Prisma.Decimal('40.00') } })
+    await prisma.product.update({ where: { id: papasId }, data: { cost: new Prisma.Decimal('12.50') } })
+    await prisma.inventory.update({ where: { id: papasInventoryId }, data: { currentStock: new Prisma.Decimal('5.000') } })
+    const { vale, caja } = await valeEnCaja('costo', jamonId)
+    const armada = await armar(caja.id, 'costo', papasId, 2)
+    const pago = await payCashOrder(venueId, armada.order!.id, { amount: 20000, tip: 0, staffId, idempotencyKey: `costo-pago-${suffix}` })
+    expect(pago.status).toBe('COMPLETED')
+
+    const reserva = await prisma.areaTicketInventoryReservation.findFirstOrThrow({ where: { areaTicketId: vale.id } })
+    const delVale = await prisma.inventoryMovement.findUniqueOrThrow({ where: { id: reserva.inventoryMovementId! } })
+    expect(delVale.unitCost?.toFixed(2)).toBe('40.00')
+    const suelto = await prisma.inventoryMovement.findFirstOrThrow({
+      where: { inventoryId: papasInventoryId, type: 'SALE', reference: armada.order!.id },
+    })
+    expect(suelto.unitCost?.toFixed(2)).toBe('12.50')
+  })
 })

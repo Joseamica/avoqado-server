@@ -47,6 +47,28 @@ describe('upsertEmisorSchema — `includeOffTerminalSalesInGlobal` opcional', ()
   })
 })
 
+// hz:b0c28cec:D3 (3-dic): «Que el cliente se facture solo con el QR del ticket» de un RFC sin comercios (opcional y aditivo).
+describe('upsertEmisorSchema — `autofacturaSinComercio` opcional', () => {
+  const emisor = { rfc: 'EKU9003173C9', legalName: 'Empresa', regimenFiscal: '601', lugarExpedicion: '64000' }
+  const parseEmisor = (body: unknown) => upsertEmisorSchema.safeParse({ body })
+  it('🔴 llega al servicio tal cual (sin el esquema, el validador lo quitaría del cuerpo)', () => {
+    for (const v of [true, false]) {
+      const r = parseEmisor({ ...emisor, autofacturaSinComercio: v })
+      expect(r.success && r.data.body.autofacturaSinComercio).toBe(v)
+    }
+  })
+  it('🔴 algo que no es sí/no no pasa, con el mensaje en español', () => {
+    const r = parseEmisor({ ...emisor, autofacturaSinComercio: 'sí' })
+    expect(r.success).toBe(false)
+    expect(!r.success && r.error.issues[0].message).toMatch(/sí o no/)
+  })
+  it('control — sin el campo sigue valiendo (el dashboard viejo no lo manda)', () => {
+    const r = parseEmisor(emisor)
+    expect(r.success).toBe(true)
+    expect(r.success && 'autofacturaSinComercio' in r.data.body).toBe(false)
+  })
+})
+
 // C1 (Tarea 11): la complementaria se pide por el id de su principal (ruta) y sin cuerpo.
 import { emitGlobalComplementariaSchema } from '../../../src/schemas/dashboard/cfdi.schema'
 

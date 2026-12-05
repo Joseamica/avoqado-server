@@ -301,6 +301,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   online_ordering_pause: 'write',
   online_ordering_settings: 'read',
   online_orders_list: 'read',
+  online_saved_order_cancel: 'write',
   open_orders: 'read',
   package_component_sales: 'read',
   org_confirmed_sales_report: 'read',
@@ -429,6 +430,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   set_stock_by_code: 'write',
   set_table_check_details: 'write',
   set_table_status: 'write',
+  set_table_time_colors: 'write',
   set_terminal_in_house_sdk: 'write',
   set_terminal_payment_strict_mode: 'write',
   settlement_calendar: 'read',
@@ -572,7 +574,7 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
       : baseInput
     const included = profile === 'manual' || DIRECTORY_TOOLS.has(name)
     // Directory answers drop fiscal and third-party integration identifiers (see directory/redact.ts).
-    const run = profile === 'directory' ? async (...a: any[]) => redactDirectoryResult(await callback(...a)) : callback
+    const run = profile === 'directory' ? async (...a: any[]) => redactDirectoryResult(await callback(...a), name) : callback
     const granted = () => included && (scope.scopes ?? ['mcp:read']).includes(readOnly ? 'mcp:read' : 'mcp:write')
     const tool = register(
       name,
@@ -665,7 +667,8 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
             'resolvedModifierId',
             // Repetir la misma opción (`configure_modifier_repeat`, encargo a508f4): se confirma sobre el grupo que se VIO.
             'resolvedGroupId',
-            // «Anular producto» (`void_table_check_item`, Codex r1 #5): se anula exactamente el renglón que se VIO.
+            // «Anular producto» (`void_table_check_item`, Codex r1 #5): se anula exactamente el renglón que se VIO. Y el premio de sellos
+            // (`redeem_stamp_reward`, Codex código r2 · R6) cae en el renglón que se VIO; si hoy cae en otro, no se aplica.
             'resolvedOrderItemId',
             // Apagador del SDK propio (`set_terminal_in_house_sdk`): se prende la terminal con la serie que se VIO; si cambió, 409.
             'expectedSerialNumber',
@@ -673,6 +676,9 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
             'expectedTerminalState',
             // Publicar una campaña (`set_launch_campaign_status`): con el precio de lista que se VIO, en pesos; si cambió, 409.
             'expectedListPrice',
+            // Canjear un premio de sellos (`redeem_stamp_reward`, Codex código r1 · H6): con el descuento que se VIO, en pesos; si la
+            // cuenta cambió, el canje no se aplica. `redeem_loyalty_on_check` no lo devuelve arriba en su vista previa: no la cambia.
+            'expectedDiscount',
           ]) {
             // `null` es un valor que se VIO (sin cartilla): esos campos se atan por presencia. Los demás siguen con `!= null`, para
             // no atar un `null` que el esquema de otra herramienta no acepta.
