@@ -924,6 +924,57 @@ describe('costo de lo que regresa al almacén por un reembolso (hz:fadcb147:D30)
     expect((await costo()) - base).toBe(0) // no $40
   })
 
+  // Codex D33 código r2 #1: un regreso de antes de D33 de OTRO renglón no cuenta como «ya regresó» para éste.
+  it('🔴 D33 · el regreso de un platillo no se queda en $0 porque OTRO renglón regresó antes de D33', async () => {
+    const base = await costo()
+    const orderId = await vendido({
+      renglones: [
+        { clave: '-a', insumoKg: 1, costoKg: 200 },
+        { clave: '-b', insumoKg: 1, costoKg: 200 },
+      ],
+    })
+    // El primero, como antes de D33: anotó su renglón, pero repuso sin liga (al costo de hoy).
+    const antesDeD33 = await reembolso(orderId)
+    const anotado = await prisma.$transaction(tx =>
+      anotarRegresoEnTx(tx, {
+        venueId,
+        orderId,
+        refundPaymentId: antesDeD33.id,
+        motivo: 'Devolución: regresa al inventario',
+        reponer: [{ orderItemId: renglonDe(orderId, '-a'), productId: platilloId, cantidad: 1 }],
+        noReponer: [],
+      }),
+    )
+    if (anotado.postingId) await applyCustomerReturnPosting(anotado.postingId)
+    await restockItem({ venueId, productId: platilloId, quantity: 1, refundPaymentId: antesDeD33.id })
+    const refundId = await regresaPlatillo(orderId, 1, { clave: '-b' })
+    const regreso = await prisma.rawMaterialMovement.findFirstOrThrow({ where: { rawMaterialId, type: 'ADJUSTMENT', reference: refundId } })
+    expect(regreso.costImpact?.toString()).toBe('200')
+    expect((await costo()) - base).toBe(0) // no $200
+  })
+
+  // Codex D33 código r2 #2: un ajuste a mano con el folio de un reembolso que ya regresó con costo no le quita su costo al siguiente.
+  it('🔴 D33 · un ajuste a mano con el folio de un regreso con costo no deja sin costo al siguiente regreso', async () => {
+    const base = await costo()
+    const orderId = await vendido({ insumoKg: 2 })
+    const primero = await regresaPlatillo(orderId, 1)
+    await prisma.rawMaterialMovement.create({
+      data: {
+        rawMaterialId,
+        venueId,
+        type: RawMaterialMovementType.ADJUSTMENT,
+        quantity: N(1),
+        unit: Unit.KILOGRAM,
+        previousStock: N(100),
+        newStock: N(101),
+        costImpact: N(55),
+        reference: primero,
+      },
+    })
+    await regresaPlatillo(orderId, 1)
+    expect((await costo()) - base).toBe(0) // no $50
+  })
+
   // Codex D33 código r1 #5: el regreso que completa lo que salió se lleva lo que queda exacto, sin acumular redondeos.
   it('🔴 D33 · ocho porciones devueltas una por una regresan exactamente lo que salió ($80.0051, no $80.0048)', async () => {
     const orderId = await vendido({ insumoKg: 8, costoKg: 10.0006375 })

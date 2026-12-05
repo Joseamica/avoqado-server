@@ -147,13 +147,29 @@ export async function valorDelRegreso(
            AND a."rawMaterialId" = ${(args.articulo as { rawMaterialId: string }).rawMaterialId}
            AND a.type = 'ADJUSTMENT' AND a.quantity > 0
         UNION ALL
-        -- De antes de D33 (sin renglón): todos los de los reembolsos de esta venta, del lado que no resta de más.
+        -- De antes de D33 (sin liga), con la misma regla que los lee el costo de ventas (Codex D33 código r2 #1 y #2): de un
+        -- reembolso de esta venta que no regresó nada con costo, y que anotó ESTE renglón (o no anotó ninguno).
         SELECT a.quantity, NULL
           FROM "RawMaterialMovement" a
+          JOIN "Payment" pa ON pa.id = a.reference AND pa."venueId" = a."venueId" AND pa."orderId" = ${orderId} AND pa.type = 'REFUND'
+          CROSS JOIN liga
          WHERE a."venueId" = ${venueId}
            AND a."rawMaterialId" = ${(args.articulo as { rawMaterialId: string }).rawMaterialId}
            AND a.type = 'ADJUSTMENT' AND a.quantity > 0 AND a."postingLineId" IS NULL
-           AND a.reference IN (SELECT pa.id FROM "Payment" pa WHERE pa."venueId" = ${venueId} AND pa."orderId" = ${orderId} AND pa.type = 'REFUND')
+           AND NOT EXISTS (
+                 SELECT 1 FROM "RawMaterialMovement" n
+                  WHERE n."venueId" = a."venueId" AND n."rawMaterialId" = a."rawMaterialId" AND n.reference = a.reference
+                    AND n.type = 'ADJUSTMENT' AND n."postingLineId" IS NOT NULL)
+           AND (liga."porOrden"
+                OR NOT EXISTS (
+                     SELECT 1 FROM "InventoryPosting" op
+                      WHERE op."venueId" = ${venueId} AND op."sourceKind" = 'REFUND_PAYMENT' AND op."sourceId" = pa.id
+                        AND op."effectKind" = 'CUSTOMER_RETURN')
+                OR EXISTS (
+                     SELECT 1 FROM "InventoryPosting" op
+                       JOIN "InventoryPostingLine" ol ON ol."postingId" = op.id
+                      WHERE op."venueId" = ${venueId} AND op."sourceKind" = 'REFUND_PAYMENT' AND op."sourceId" = pa.id
+                        AND op."effectKind" = 'CUSTOMER_RETURN' AND ol."effectKey" = ${orderItemId}))
       )
       SELECT (SELECT SUM(cantidad) FROM sal) AS "salCantidad",
              (SELECT SUM(costo) FROM sal) AS "salCosto",
