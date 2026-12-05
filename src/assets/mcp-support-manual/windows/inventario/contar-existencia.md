@@ -12,7 +12,7 @@ requiredPermissions:
 featureCode: INVENTORY_TRACKING
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: 433b8f40a4545a4a3c634206644a623d7ca6bd75
+sourceRef: 148ba9f28105dee9aa8eac715d283cfb68924b96
 keywords:
   - conteo de inventario
   - contar existencia
@@ -23,6 +23,9 @@ keywords:
   - no deja agregar artículos al conteo
   - no me deja empezar otro conteo
   - el conteo cambió en el servidor
+  - no me salen los conteos
+  - no aparecen los artículos del inventario
+  - dice que no hay artículos
 ---
 
 ## Antes de empezar
@@ -53,3 +56,4 @@ keywords:
 ## Sin internet
 
 - Si aparece «Sin conexión: el conteo quedó guardado en este aparato. Confirma cuando vuelva la red.», toca *Confirmar* otra vez cuando vuelva la conexión.
+- Si sale «Sin conexión: los conteos aparecerán al recuperar la conexión.» en *Conteos* o «Sin conexión: la lista aparecerá al recuperar la conexión.» en *Descripción general*, no se borró nada: aparecen solos al volver la conexión. Mientras, no sale *Contar existencia*.

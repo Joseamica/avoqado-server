@@ -6,7 +6,7 @@ import prisma from '../../utils/prismaClient'
 import { logAction } from '../dashboard/activity-log.service'
 import { getMappings } from './accountMapping.service'
 import { resolveScopeOrNull } from './chartOfAccounts.service'
-import { applyTariff, ART96_MONTHLY } from './isr.service'
+import { applyTariff, tarifaArt96Mensual } from './isr.service'
 import { postJournalEntry } from './journalEntry.service'
 
 /**
@@ -80,11 +80,13 @@ export function computePayrollLine(input: {
   salarioMensualBrutoCents: number
   sbcMensualCents?: number | null
   periodicidad: PayrollPeriodicity
+  /** Año en que se paga el sueldo: elige la tarifa del art 96 vigente al pagar (hz:fadcb147:D31). */
+  anio: number
 }): PayrollLineCalc {
   const factor = periodFactor(input.periodicidad)
   const percepcionMensual = input.salarioMensualBrutoCents
   // ISR y subsidio se calculan en base MENSUAL y se escalan a la periodicidad (método simplificado v1).
-  const isrCausadoMensual = applyTariff(percepcionMensual, ART96_MONTHLY)
+  const isrCausadoMensual = applyTariff(percepcionMensual, tarifaArt96Mensual(input.anio))
   const subsidioMensual = subsidioFor(percepcionMensual)
   const isrRetenidoMensual = Math.max(0, isrCausadoMensual - subsidioMensual)
   const subsidioEntregadoMensual = Math.max(0, subsidioMensual - isrCausadoMensual)
@@ -325,11 +327,15 @@ const emptyTotals = (): PayrollTotals => ({
   netoCents: 0,
 })
 
-/** Preview del cálculo de nómina del periodo para los empleados activos (no persiste). */
+/**
+ * Preview del cálculo de nómina del periodo para los empleados activos (no persiste). La tarifa del ISR es la del año
+ * en que se PAGA el sueldo (`fechaPago`, AAAA-MM-DD); sin fecha de pago, la del año del periodo (hz:fadcb147:D31).
+ */
 export async function computePayrollPreview(
   venueId: string,
   period: string,
   periodicidad: PayrollPeriodicity = 'MENSUAL',
+  fechaPago?: string,
 ): Promise<PayrollPreview> {
   if (!PERIOD_RE.test(period)) throw new BadRequestError('El periodo debe tener formato AAAA-MM (mes 01-12).')
   const scope = await resolveScopeOrNull(venueId)
@@ -354,6 +360,7 @@ export async function computePayrollPreview(
       salarioMensualBrutoCents: e.salarioMensualBrutoCents,
       sbcMensualCents: e.sbcMensualCents,
       periodicidad,
+      anio: Number((fechaPago ?? period).slice(0, 4)),
     })
     base.lines.push({ employeeId: e.id, nombre: e.nombre, rfcEmpleado: e.rfcEmpleado, ...calc })
     base.totals.empleados += 1
@@ -565,7 +572,7 @@ export async function runPayroll(
     }
   }
 
-  const preview = await computePayrollPreview(venueId, period, periodicidad)
+  const preview = await computePayrollPreview(venueId, period, periodicidad, fechaPago)
   if (preview.lines.length === 0) return base // sin empleados activos
   base.totals = preview.totals
   base.isnCents = isnFor(preview.totals.percepcionesCents)

@@ -182,12 +182,14 @@ describe('pedir sin caja prendida · la lista de guardados en la caja y en el pa
     expect(ids(await porPagar(POS_NUEVO, { q: 'promo 50' })).sort()).toEqual([porciento.id, sinPorciento.id].sort())
   })
 
-  it('sólo un cancelado en las últimas 2 h y cero vivos, tienda apagada: el mosaico se prende para la caja nueva y la vieja no cambia', async () => {
+  it('sólo un cancelado en las últimas 2 h y cero vivos, tienda apagada: la caja nueva lo ve en su sección (sondeo de 30 s) sin encender el mosaico de folios, y la vieja no cambia', async () => {
     await apagarTienda()
     const g = await m.guardado()
     await m.cancelar(g.id)
     const nueva = await porPagar(POS_NUEVO)
-    expect(nueva.body.data.showTile).toBe(true)
+    // Codex plan2-r1 #7: `showTile` es sólo de «Por pagar»/«Por entregar»; un guardado no lo enciende.
+    expect(nueva.body.data.showTile).toBe(false)
+    expect(nueva.body.data.pollSeconds).toBe(30)
     expect(nueva.body.data.counts.alLlegar).toBe(0)
     expect(nueva.body.data.alLlegar).toEqual([expect.objectContaining({ guardadoId: g.id, desenlace: 'CANCELADO' })])
     const vieja = await porPagar(POS_VIEJO)
@@ -255,12 +257,14 @@ describe('pedir sin caja prendida · la lista de guardados en la caja y en el pa
     }
   })
 
-  it('tienda apagada con guardados vivos: la caja nueva los ve y el mosaico sigue prendido', async () => {
+  it('tienda apagada con guardados vivos: la caja nueva los ve, con el sondeo en 30 s, y el guardado no cambia el mosaico de folios', async () => {
     await apagarTienda()
     const g = await m.guardado()
     const r = await porPagar(POS_NUEVO)
     expect(r.body.data.enabled).toBe(false)
-    expect(r.body.data.showTile).toBe(true)
+    // Codex plan2-r1 #7: el guardado no enciende `showTile` (aquí puede venir prendido por el folio que dejó la prueba del LLEGO).
+    expect(r.body.data.showTile).toBe((await porPagar(POS_VIEJO)).body.data.showTile)
+    expect(r.body.data.pollSeconds).toBe(30)
     expect(ids(r)).toEqual([g.id])
     expect(r.body.data.counts.alLlegar).toBe(1)
   })
