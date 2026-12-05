@@ -329,6 +329,53 @@ describe('varias cajas · la red de seguridad: lo cobrado antes de abrir', () =>
     ],
     ['cobro de la cola con la hora descartada (sin hora)', n => n.cobro(30, null, hace(10)), 0],
     [
+      // Codex vc-codigo-r1 #3: el «Cambio» con la caja cerrada devuelve $100 a «sin caja»; si la venta de $326 entrara sola, el corte
+      // esperaría $326 con $226 físicos. Venta y devolución juntas o ninguna.
+      'un «Cambio» con la caja cerrada que devolvió $100 en efectivo: ni la venta ni la devolución',
+      async n => {
+        const venta = await n.cobro(326, hace(50), hace(50))
+        const nueva = await prisma.order.create({
+          data: {
+            venueId: n.venueId,
+            orderNumber: `X-${randomUUID().slice(0, 8)}`,
+            type: 'TAKEOUT',
+            source: 'TPV',
+            createdById: n.staffId,
+            subtotal: d(226),
+            taxAmount: d(0),
+            total: d(226),
+          },
+        })
+        const x = await prisma.exchange.create({
+          data: {
+            venueId: n.venueId,
+            idempotencyKey: randomUUID(),
+            requestHash: randomUUID(),
+            status: 'COMPLETED',
+            originalOrderId: venta.orderId!,
+            originalPaymentId: venta.id,
+            newOrderId: nueva.id,
+            returnedAmount: d(326),
+            takenAmount: d(226),
+            differenceAmount: d(-100),
+            settlementKind: 'PAYOUT',
+            settlementMethod: 'CASH',
+            lines: {},
+            staffId: n.staffId,
+            cashDrawerSessionId: null,
+          },
+        })
+        const devolucion = await n.reembolso(venta, 100, hace(30), hace(30))
+        await prisma.payment.update({
+          where: { id: devolucion.id },
+          data: {
+            processorData: { originalPaymentId: venta.id, exchange: { exchangeId: x.id, role: 'DIFFERENCE', rootPaymentId: venta.id } },
+          },
+        })
+      },
+      0,
+    ],
+    [
       'dos de Barra, uno de la principal y uno de antes de las 4:00',
       async n => {
         await n.cobro(10, hace(50), hace(50))

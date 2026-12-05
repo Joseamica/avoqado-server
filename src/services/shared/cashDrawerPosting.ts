@@ -909,9 +909,15 @@ export const SQL_REEMBOLSO_QUE_APARTA = Prisma.sql`EXISTS (
   SELECT 1 FROM "Payment" r
   WHERE r."venueId" = p."venueId" AND r.type = 'REFUND' AND r.status = 'COMPLETED'
     AND r."processorData" ->> 'originalPaymentId' = p.id
-    AND r."processorData" -> 'exchange' IS NULL
     AND ${SQL_ES_EFECTIVO('r')}
-    AND (r."horaDelCobro" IS NULL OR r."sinCaja" = true)
+    AND (
+      (r."processorData" -> 'exchange' IS NULL AND (r."horaDelCobro" IS NULL OR r."sinCaja" = true))
+      -- Codex vc-codigo-r1 #3: la diferencia en efectivo de un «Cambio» hecho con la caja cerrada salió a «sin caja»; la venta tampoco entra.
+      OR (r."processorData" -> 'exchange' ->> 'role' = 'DIFFERENCE' AND EXISTS (
+        SELECT 1 FROM "Exchange" x
+        WHERE x."venueId" = r."venueId" AND x.id = r."processorData" -> 'exchange' ->> 'exchangeId' AND x."cashDrawerSessionId" IS NULL
+      ))
+    )
 )`
 
 type Db = Pick<Prisma.TransactionClient, 'venue' | 'cashRegister' | 'cashDrawerSession'>
