@@ -1361,6 +1361,26 @@ function paymentStepTimer(venueId: string, requestId?: string) {
   }
 }
 
+/**
+ * D8 (hz:1d10e3f9:D8): el aviso «se cobró con tarjeta sin el permiso «Cobrar»» nace con el dinero, sólo cuando ESTA petición crea
+ * el Payment (un reintento que devuelve el que ya existía no llega aquí). Lo cumple el barrido (`escribirAvisoDeCobroSinPermiso`).
+ */
+async function encolarAvisoDeCobroSinPermiso(
+  tx: Prisma.TransactionClient,
+  payment: { id: string; venueId: string; orderId: string; status: string },
+  marca: PaymentCreationData['cobroSinPermiso'],
+): Promise<void> {
+  if (!marca || payment.status !== 'COMPLETED') return
+  await enqueuePaymentEffect(tx, {
+    venueId: payment.venueId,
+    paymentId: payment.id,
+    orderId: payment.orderId,
+    kind: 'AVISO_COBRO_SIN_PERMISO',
+    dedupeKey: 'aviso-cobro-sin-permiso:' + payment.id,
+    payload: marca,
+  })
+}
+
 async function enqueueCommittedPaymentEffects(
   tx: Prisma.TransactionClient,
   payment: { id: string; venueId: string; orderId: string; status: string; type: string | null },
@@ -3142,6 +3162,8 @@ interface PaymentCreationData {
    * puede decidirlo. Es el que arbitra a qué solicitud POS→terminal pertenece este registro.
    */
   authenticatedTerminalSerial?: string | null
+  /** D8: la marca de `checkPermission` (tarjeta ya aprobada registrada desde una sesión sin «Cobrar»). La pone el controlador. */
+  cobroSinPermiso?: { staffId: string | null; rol: string | null; permiso: string; terminalSerial: string | null } | null
   /**
    * S2: quién registra. 'webhook' = el Payment nace del webhook de AngelPay por el vínculo S1: método PROVISIONAL
    * (el REST lo cierra, S3) y costo PENDIENTE durable (efecto TRANSACTION_COST). Sólo lo pone el servidor.
@@ -4615,6 +4637,7 @@ export async function recordOrderPayment(
             avisoDeVentaApartada(newPayment, paymentData),
             !suppressExchangeSaleEffects,
           )
+          await encolarAvisoDeCobroSinPermiso(tx, newPayment, paymentData.cobroSinPermiso)
           await encolarObligacionDeCosto(tx, newPayment, paymentData.registradoVia === 'webhook' ? 'webhook' : 'terminal')
           if (isExchangeSale) {
             await tx.$executeRawUnsafe('SAVEPOINT exchange_charge_mark')
@@ -6339,6 +6362,7 @@ export async function recordFastPayment(
             true,
             avisoDeVentaApartada(newPayment, paymentData),
           )
+          await encolarAvisoDeCobroSinPermiso(tx, newPayment, paymentData.cobroSinPermiso)
           await encolarObligacionDeCosto(tx, newPayment, paymentData.registradoVia === 'webhook' ? 'webhook' : 'terminal')
         }
         return {

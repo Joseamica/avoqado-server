@@ -32,6 +32,7 @@ export type PaymentEffectKind =
   | 'LOYALTY_POINTS_REVERSAL'
   | 'STAMP_REVERSAL'
   | 'SUBIR_VERSION_DE_VALES'
+  | 'AVISO_COBRO_SIN_PERMISO'
 export type PaymentEffectInput = {
   venueId: string
   paymentId: string
@@ -236,6 +237,7 @@ export async function runClaimedPaymentEffect(claim: PaymentEffectClaim, db: Pri
           'LOYALTY_POINTS_REVERSAL',
           'STAMP_REVERSAL',
           'SUBIR_VERSION_DE_VALES',
+          'AVISO_COBRO_SIN_PERMISO',
         ],
       },
     },
@@ -344,6 +346,10 @@ export async function runClaimedPaymentEffect(claim: PaymentEffectClaim, db: Pri
         })
         throw error
       }
+    } else if (external.kind === 'AVISO_COBRO_SIN_PERMISO') {
+      // D8: bitácora + campanita al dueño y gerentes de una tarjeta registrada desde una sesión sin «Cobrar». Lanza si no consta.
+      const { escribirAvisoDeCobroSinPermiso } = await import('./avisoDeCobroSinPermiso')
+      await escribirAvisoDeCobroSinPermiso(external.venueId, external.paymentId, external.payload as any)
     } else if (external.kind === 'SUBIR_VERSION_DE_VALES') {
       // D649 (Codex r3): la red de la subida de la sesión de vales que estaba tomada al reabrir un saldo. SIN la cuenta (la jerarquía
       // es sesión → vales → cuenta) y con la espera del candado acotada: un candado vencido lanza y se reintenta, sin trabar el barrido.

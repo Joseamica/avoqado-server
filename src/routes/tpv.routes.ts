@@ -3112,7 +3112,8 @@ router.post(
   authenticateTokenMiddleware,
   // S7: la venta de la cola de la terminal que se rechaza (también el 403 del permiso) avisa al gerente.
   avisarSiLaVentaDeLaColaFalla,
-  checkPermission('payments:create'),
+  // D8: sin «Cobrar», una tarjeta que el banco YA aprobó se registra igual (y se avisa al dueño); lo demás sigue en 403.
+  checkPermission('payments:create', { tarjetaYaCobrada: true }),
   validateRequest(recordPaymentParamsSchema),
   validateRequest(recordPaymentBodySchema),
   paymentController.recordPayment,
@@ -3239,7 +3240,8 @@ router.post(
   authenticateTokenMiddleware,
   // S7: la venta de la cola de la terminal que se rechaza (también el 403 del permiso) avisa al gerente.
   avisarSiLaVentaDeLaColaFalla,
-  checkPermission('payments:create'),
+  // D8: sin «Cobrar», una tarjeta que el banco YA aprobó se registra igual (y se avisa al dueño); lo demás sigue en 403.
+  checkPermission('payments:create', { tarjetaYaCobrada: true }),
   validateRequest(recordFastPaymentParamsSchema),
   validateRequest(recordPaymentBodySchema),
   paymentController.recordFastPayment,
