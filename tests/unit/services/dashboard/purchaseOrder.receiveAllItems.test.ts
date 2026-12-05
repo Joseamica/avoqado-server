@@ -153,6 +153,7 @@ describe('receiveAllItems — invariante FIFO (currentStock === Σ lotes ACTIVE)
           initialQuantity: new Decimal(5000),
           remainingQuantity: new Decimal(5000),
           receivedDate: new Date('2026-06-01'),
+          unit: 'GRAM',
           depletedAt: null,
         },
       ],

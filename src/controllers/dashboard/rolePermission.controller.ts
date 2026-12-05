@@ -1,9 +1,30 @@
 import { NextFunction, Request, Response } from 'express'
 import * as rolePermissionService from '../../services/dashboard/rolePermission.service'
 import { StaffRole } from '@prisma/client'
+import { z } from 'zod'
 import { AuthenticationError } from '../../errors/AppError'
-import { ESCRITURA_DE_LISTA_EXACTA } from '../../lib/permisosDelRol'
 import logger from '@/config/logger'
+
+/** Lo que manda el editor nuevo de «Roles y permisos» (hz:e255fb63:D3): SÓLO las casillas que el dueño tocó, y la versión que vio. */
+const listaDeNombres = z.array(z.string({ invalid_type_error: 'Cada permiso debe ser texto' }), {
+  invalid_type_error: 'Debe ser una lista de permisos',
+  required_error: 'Falta la lista de permisos',
+})
+const cuerpoConCambios = z.object({
+  cambios: z.object(
+    {
+      marcar: listaDeNombres.max(1000, 'Demasiados permisos en un guardado'),
+      desmarcar: listaDeNombres.max(1000, 'Demasiados permisos en un guardado').refine(l => l.every(p => !p.includes('*')), {
+        message: 'Sólo se pueden quitar permisos uno por uno; para apagar «Todos los permisos» usa el interruptor.',
+      }),
+      accesoTotal: z.boolean({ invalid_type_error: '«Todos los permisos» debe ser sí o no' }).optional(),
+    },
+    { invalid_type_error: 'Los cambios no tienen la forma esperada', required_error: 'Faltan los cambios' },
+  ),
+  version: z
+    .string({ required_error: 'Falta la versión que se leyó; recarga la página', invalid_type_error: 'La versión debe ser texto' })
+    .min(1, 'Falta la versión que se leyó; recarga la página'),
+})
 
 /**
  * El rol de quien modifica EN ESTE venue, tal como lo resolvió `checkPermission('settings:manage')`.
@@ -55,7 +76,7 @@ export async function getRolePermissions(req: Request, res: Response, next: Next
       return
     }
 
-    const rolePermission = await rolePermissionService.getRolePermissions(venueId, role as StaffRole)
+    const rolePermission = await rolePermissionService.getRolePermissionsParaElEditor(venueId, role as StaffRole)
 
     res.status(200).json({
       success: true,
@@ -74,14 +95,6 @@ export async function updateRolePermissions(req: Request, res: Response, next: N
   try {
     const { venueId, role } = req.params
     const { permissions, deniedPermissions } = req.body
-
-    // «Permisos como Square» (hz:e255fb63:D3), fase 1 = SÓLO LECTURA: este servidor ya LEE listas exactas, pero todavía no las
-    // escribe. La escritura (`cambios`) se prende en la fase 1b, cuando esta versión ya es el punto de reversión. El panel nuevo
-    // sólo manda `cambios` si el GET dice `admiteCambios: true`.
-    if (req.body?.cambios !== undefined && !ESCRITURA_DE_LISTA_EXACTA) {
-      res.status(409).json({ error: 'Esta versión del servidor todavía no guarda listas exactas', code: 'LISTA_EXACTA_TODAVIA_NO' })
-      return
-    }
     const modifiedById = req.authContext?.userId
     // Use the role RESOLVED for :venueId by checkPermission('settings:manage'),
     // NOT the raw JWT role — the JWT role may belong to a different venue, which
@@ -95,6 +108,32 @@ export async function updateRolePermissions(req: Request, res: Response, next: N
 
     if (!venueId || !role) {
       res.status(400).json({ error: 'venueId and role are required' })
+      return
+    }
+
+    // «Permisos como Square» (hz:e255fb63:D3), fase 3: el editor nuevo manda `cambios` (sólo lo que el dueño tocó) y `version`;
+    // se guarda como lista exacta. Sin la marca de la migración, el servicio contesta 409 EDITOR_DESACTUALIZADO.
+    if (req.body?.cambios !== undefined) {
+      if (!Object.values(StaffRole).includes(role as StaffRole)) {
+        res.status(400).json({ error: 'Puesto inválido', code: 'CAMBIOS_INVALIDOS' })
+        return
+      }
+      const cuerpo = cuerpoConCambios.safeParse(req.body)
+      if (!cuerpo.success) {
+        res
+          .status(400)
+          .json({ error: cuerpo.error.issues[0]?.message ?? 'Los cambios no tienen la forma esperada', code: 'CAMBIOS_INVALIDOS' })
+        return
+      }
+      const result = await rolePermissionService.guardarCambiosDelPuesto({
+        venueId,
+        role: role as StaffRole,
+        cambios: cuerpo.data.cambios,
+        version: cuerpo.data.version,
+        modifiedById,
+        modifierRole,
+      })
+      res.status(200).json({ success: true, message: 'Permisos guardados', data: result })
       return
     }
 
@@ -169,11 +208,19 @@ export async function deleteRolePermissions(req: Request, res: Response, next: N
       return
     }
 
+    // «Restablecer» del editor nuevo manda la versión que vio (la del GET); el panel viejo no manda nada.
+    const version = req.query?.version
+    if (version !== undefined && (typeof version !== 'string' || version === '')) {
+      res.status(400).json({ error: 'La versión de los permisos no es válida. Recarga la página.', code: 'CAMBIOS_INVALIDOS' })
+      return
+    }
+
     const result = await rolePermissionService.deleteRolePermissions(
       venueId,
       role as StaffRole,
       modifierRole as StaffRole,
       (req as any).authContext?.userId,
+      version,
     )
 
     logger.info(`Role permissions deleted (reverted to defaults)`, {

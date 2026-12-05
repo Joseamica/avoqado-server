@@ -1862,18 +1862,26 @@ export async function applyItemReceiveStatusInTx(
     return item.unit === rawMaterial.unit ? qInPoUnit : new Decimal(convertUnit(qInPoUnit.toNumber(), item.unit, rawMaterial.unit))
   }
 
-  const newQtyInRmUnit = toRmUnit(newQtyReceivedInPoUnit)
+  // Con los decimales que guarda la base (3): 1 oz son 28.3495 g, el lote guardó 28.350 y volver a guardar la misma onza no
+  // debe verse como una baja (Codex bloque 0 r1 #5).
+  const newQtyInRmUnit = toRmUnit(newQtyReceivedInPoUnit).toDecimalPlaces(3)
 
   // ── Aggregate existing batches for this item ─────────────────────────────
-  // ACTIVE batches still have remaining stock; QUARANTINED and EXPIRED
-  // batches are out of circulation and should NOT count toward the
-  // "currently received" total — otherwise reversing them would deduct
-  // currentStock that isn't there anymore.
+  // «Ya recibido» = la cantidad inicial de TODOS los lotes del renglón (familia 2a, bloque 0; hz:nube0000:nab22d0c). Antes sólo
+  // contaban los ACTIVE/DEPLETED: con el lote de 5 retenido o caducado, volver a guardar «Recibido 5» creaba OTRO lote de 5 y, al
+  // liberar el primero, el insumo quedaba con 10 por 5 que llegaron. Los lotes que una corrección dejó en 0 suman 0.
+  // Sólo lo que queda en los lotes ACTIVE se puede sacar: lo caducado ya salió como merma, igual que lo consumido, y lo retenido
+  // está fuera hasta que se libere. Por eso una baja sólo pasa si lo vivo la cubre (abajo).
+  // Los lotes se suman en su número guardado, como el resto del inventario (liberar, la presentación): convertir sólo aquí
+  // dejaba la recepción en otra escala que lo demás cuando el insumo cambió de unidad (Codex bloque 0 r1 #1 y #4).
   const huellaDe = (lotes: typeof item.batches) => {
     const vivos = lotes.filter(b => b.status === BatchStatus.ACTIVE || b.status === BatchStatus.DEPLETED)
-    const inicial = vivos.reduce((acc, b) => acc.add(b.initialQuantity), new Decimal(0))
+    const recibido = lotes.reduce((acc, b) => acc.add(b.initialQuantity), new Decimal(0))
     const restante = vivos.reduce((acc, b) => acc.add(b.remainingQuantity), new Decimal(0))
-    return { liveBatches: vivos, liveInitialTotal: inicial, liveRemainingTotal: restante }
+    const retenido = lotes
+      .filter(b => b.status === BatchStatus.QUARANTINED)
+      .reduce((acc, b) => acc.add(b.remainingQuantity), new Decimal(0))
+    return { liveBatches: vivos, receivedTotal: recibido, liveRemainingTotal: restante, retainedRemainingTotal: retenido }
   }
   let huella = huellaDe(item.batches)
   let saldoDelInsumo = rawMaterial.currentStock
@@ -1885,7 +1893,7 @@ export async function applyItemReceiveStatusInTx(
   // Al AMPLIAR (delta positivo) no se toca ningún lote viejo: sólo se crea uno nuevo, y la orden ya está bloqueada (Codex r3 #2:
   // tomarlos retenía los lotes de una compra larga mientras una venta con `NOWAIT` agotaba sus intentos). Sin movimiento (delta
   // 0) tampoco: «Recibir todo» o «No recibido» pasan por renglones sin cambio.
-  if (newQtyInRmUnit.minus(huella.liveInitialTotal).isNegative()) {
+  if (newQtyInRmUnit.minus(huella.receivedTotal).isNegative()) {
     await tx.$queryRaw(
       Prisma.sql`SELECT id FROM "StockBatch" WHERE "purchaseOrderItemId" = ${item.id} AND "venueId" = ${venueId} ORDER BY "receivedDate" ASC, id ASC FOR UPDATE`,
     )
@@ -1893,7 +1901,7 @@ export async function applyItemReceiveStatusInTx(
     if (!fresco?.rawMaterial) throw new AppError('Item de orden de compra no encontrado', 404)
     huella = huellaDe(fresco.batches)
     saldoDelInsumo = fresco.rawMaterial.currentStock
-  } else if (newQtyInRmUnit.greaterThan(huella.liveInitialTotal)) {
+  } else if (newQtyInRmUnit.greaterThan(huella.receivedTotal)) {
     // Al AMPLIAR, el insumo se bloquea PRIMERO (orden de una entrada, D14) y los lotes del renglón se releen después (Codex r4
     // #1): quien libera o retiene un lote del renglón tiene el insumo, así que la relectura ya ve su cambio. Con la lectura de
     // antes del candado, una liberación confirmada en medio no contaba y la recepción metía otra vez lo que el lote ya traía.
@@ -1902,23 +1910,30 @@ export async function applyItemReceiveStatusInTx(
     if (!fresco?.rawMaterial) throw new AppError('Item de orden de compra no encontrado', 404)
     huella = huellaDe(fresco.batches)
     // Si ya no amplía (lo liberado alcanza o rebasa lo nuevo), los lotes que habría que tocar no están bloqueados: se pide guardar otra vez.
-    if (newQtyInRmUnit.lessThan(huella.liveInitialTotal)) {
+    if (newQtyInRmUnit.lessThan(huella.receivedTotal)) {
       throw new AppError('Un lote de este artículo cambió mientras guardabas (se liberó o se retuvo). Vuelve a guardar la recepción.', 409)
     }
   }
-  const { liveBatches, liveInitialTotal, liveRemainingTotal } = huella
-  const consumedTotal = liveInitialTotal.minus(liveRemainingTotal)
+  const { liveBatches, receivedTotal, liveRemainingTotal, retainedRemainingTotal } = huella
+  // Lo que ya salió para siempre: consumido o caducado. Lo retenido no cuenta aquí: liberarlo lo devuelve a lo vivo.
+  const consumedTotal = receivedTotal.minus(liveRemainingTotal).minus(retainedRemainingTotal)
 
   // Cannot end up with less effective stock than what's already been consumed
   // by recipes/sales — that history is locked in.
   if (newQtyInRmUnit.lessThan(consumedTotal)) {
     throw new AppError(
-      `No se puede ajustar a ${newQtyReceivedInPoUnit.toString()} ${item.unit}: ya se consumieron ${consumedTotal.toString()} ${rawMaterial.unit} de este lote en ventas u otros movimientos. Haz un ajuste manual de inventario si es necesario.`,
+      `No se puede ajustar a ${newQtyReceivedInPoUnit.toString()} ${item.unit}: ya se consumieron o caducaron ${consumedTotal.toString()} ${rawMaterial.unit} de este artículo en ventas u otros movimientos. Haz un ajuste manual de inventario si es necesario.`,
       400,
     )
   }
 
-  const deltaInRmUnit = newQtyInRmUnit.minus(liveInitialTotal)
+  // Lo vivo no alcanza para la baja y el resto está retenido: lo retenido no se vacía desde aquí (al liberarlo regresaría lo que se
+  // dijo que no llegó). Liberarlo sí deja hacer la baja, porque ya no es lo consumido de arriba (Codex bloque 0 r1 #8).
+  if (newQtyInRmUnit.lessThan(receivedTotal.minus(liveRemainingTotal))) {
+    throw new AppError(`"${rawMaterial.name}" tiene un lote retenido: libéralo antes de bajar lo recibido a esa cantidad.`, 409)
+  }
+
+  const deltaInRmUnit = newQtyInRmUnit.minus(receivedTotal)
 
   // ── 1. Update the PurchaseOrderItem metadata always ──────────────────────
   await tx.purchaseOrderItem.update({
@@ -1976,7 +1991,7 @@ export async function applyItemReceiveStatusInTx(
     // Forward: create new batch for the increment
     const deltaInPoUnit = presentationFactor
       ? deltaInRmUnit.div(presentationFactor)
-      : newQtyReceivedInPoUnit.minus(toPoUnitInverse(liveInitialTotal, item.unit, rawMaterial.unit))
+      : newQtyReceivedInPoUnit.minus(toPoUnitInverse(receivedTotal, item.unit, rawMaterial.unit))
 
     // Cost normalization: PO unitPrice is per PO unit. If RM unit differs,
     // costPerUnit on the batch must be expressed per RM unit so FIFO costing

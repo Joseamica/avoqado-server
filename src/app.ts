@@ -80,6 +80,8 @@ import { isJsonBodyParseError } from './utils/httpErrors'
 // Types (could be moved to a central types file)
 import { AvoqadoJwtPayload } from './security' // Assuming this is where the type is defined
 import { CONTAINER_CPU_LIMIT, CONTAINER_MEMORY_LIMIT_MB } from './utils/containerLimits'
+import { MARCA_DE_SALUD } from './lib/permisosDelRol'
+import { crearHuellaDeLaBase } from './lib/huellaDeLaBase'
 
 const app: Express = express()
 // AngelPay's webhook signing key is never an SDK credential returned over HTTP.
@@ -326,9 +328,31 @@ const API_PREFIX = process.env.API_PREFIX || '/api/v1' // Define un prefijo base
 app.use(API_PREFIX, mainApiRouter)
 
 // Health check endpoints
-// Lightweight check for load balancers (no DB query)
-app.get('/health', (req: ExpressRequest, res: ExpressResponse) => {
-  res.status(200).json({ status: 'ok', timestamp: new Date().toISOString() })
+// Lightweight check for load balancers (a lo más una consulta ligera por minuto, para `bd`)
+// `bd`: la huella de la base con la que habla este servidor (permisos fase 3). Sale SÓLO si se calculó bien hace menos de un
+// minuto; vencida, el chequeo la recalcula y la espera a lo más 1 s, o contesta sin ella (`crearHuellaDeLaBase`, Codex r6). El
+// proceso no cambia de base sin reiniciarse (Prisma fija la URL al arrancar): la huella sólo cambia si Postgres se reinicia.
+// La PROMESA se guarda antes de cualquier `await`: dos chequeos en frío comparten una sola instancia (Codex r5). La salud sigue
+// contestando ok pase lo que pase con la base.
+let huellaParaLaSalud: Promise<() => Promise<string | undefined>> | undefined
+app.get('/health', async (req: ExpressRequest, res: ExpressResponse) => {
+  let bd: string | undefined
+  try {
+    huellaParaLaSalud ??= import('./utils/prismaClient')
+      .then(m =>
+        crearHuellaDeLaBase(m.default, {
+          avisar: e => logger.warn('⚠️  No se pudo calcular la huella de la base para /health', e),
+        }),
+      )
+      .catch(e => {
+        huellaParaLaSalud = undefined
+        throw e
+      })
+    bd = await (await huellaParaLaSalud)()
+  } catch {
+    bd = undefined
+  }
+  res.status(200).json({ status: 'ok', timestamp: new Date().toISOString(), ...MARCA_DE_SALUD, ...(bd ? { bd } : {}) })
 })
 
 // Deep health check with database connectivity verification
