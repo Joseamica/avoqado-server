@@ -238,6 +238,45 @@ describe('varias cajas · /current por caja', () => {
     await expect(desde(null, () => getCajaActual(n.venueId, true, otra.barraId))).rejects.toMatchObject({ statusCode: 404 })
   })
 
+  // Revisión de ANDROID (Task 13): un ?caja= que no es de este negocio nunca contesta la sesión de OTRA caja (su cola reintentaría
+  // para siempre). La principal es `cashRegisterId = null`, no una fila de CashRegister.
+  it('🔴 ?caja=<id> que no existe (cuid válido o texto cualquiera) → 404 CAJA_NO_EXISTE, aunque la principal esté abierta', async () => {
+    const n = await negocio()
+    await n.sesion(null, hace(60), 500)
+    for (const pedida of ['cnoexiste000000000000000a1', 'NINGUNA', 'barra']) {
+      await expect(desde(null, () => getCajaActual(n.venueId, true, pedida))).rejects.toMatchObject({
+        statusCode: 404,
+        code: 'CAJA_NO_EXISTE',
+      })
+    }
+  })
+
+  it('🔴 ?caja=<id> de otra sucursal con su sesión abierta → 404 CAJA_NO_EXISTE (ni su sesión ni la principal)', async () => {
+    const n = await negocio()
+    const otra = await negocio()
+    await n.sesion(null, hace(60), 500)
+    await otra.sesion(otra.barraId, hace(30), 200)
+    await expect(desde(null, () => getCajaActual(n.venueId, true, otra.barraId))).rejects.toMatchObject({
+      statusCode: 404,
+      code: 'CAJA_NO_EXISTE',
+    })
+  })
+
+  it('🔴 ?caja=<id> archivada → «ninguna sesión» con la principal abierta; si tiene su sesión abierta, la suya', async () => {
+    const n = await negocio()
+    await n.sesion(null, hace(60), 500)
+    await prisma.cashRegister.update({ where: { id: n.barraId }, data: { archivedAt: new Date() } })
+
+    const sin = await desde(null, () => getCajaActual(n.venueId, true, n.barraId))
+    expect(sin.sesion).toBeNull()
+    expect(sin.caja).toEqual({ id: n.barraId, nombre: 'Barra', ninguna: false })
+
+    const suya = await n.sesion(n.barraId, hace(30), 200)
+    const con = await desde(null, () => getCajaActual(n.venueId, true, n.barraId))
+    expect(con.sesion?.id).toBe(suya.id)
+    expect(con.sesion?.cashRegisterId).toBe(n.barraId)
+  })
+
   it('sin parámetro y sin aparato: la principal, como hoy (la sesión abierta en `sesion`)', async () => {
     const n = await negocio()
     const principal = await n.sesion(null, hace(60), 500)
