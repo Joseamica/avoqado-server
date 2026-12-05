@@ -62,6 +62,8 @@ const INVENTARIO = 'Inventario'
 let libro: Asiento[] = []
 let insumos = 0 // costImpact del periodo: negativo = salida
 let piezas: PiezaVendida[] = []
+let regresoDeInsumos = 0 // hz:fadcb147:D30 — costo (positivo) de lo que regresó al almacén en el periodo
+let regresoDePiezas = 0
 
 const asientoDe = (lines: Linea[], key: string, status = 'POSTED'): Asiento => ({
   key,
@@ -120,15 +122,22 @@ beforeEach(() => {
   libro = []
   insumos = 0
   piezas = []
+  regresoDeInsumos = 0
+  regresoDePiezas = 0
   mScope.mockResolvedValue({ organizationId: 'o1', rfc: 'RFC' })
   mMappings.mockResolvedValue(mappings())
   p.venue.findUnique.mockResolvedValue({ timezone: 'America/Mexico_City' })
   p.rawMaterialMovement.aggregate.mockResolvedValue({ _sum: { costImpact: D(0) } })
   p.inventoryMovement.findMany.mockResolvedValue([])
   p.$transaction.mockImplementation(async (consultas: Array<Promise<unknown>>) => Promise.all(consultas))
-  p.$queryRaw.mockImplementation(async (sql: TemplateStringsArray) =>
-    sql.join('').includes('"RawMaterialMovement"') ? [{ total: D(insumos) }] : piezas,
-  )
+  p.$queryRaw.mockImplementation(async (sql: TemplateStringsArray) => {
+    const texto = sql.join('')
+    const insumo = texto.includes('"RawMaterialMovement"')
+    // Los regresos: los insumos se ligan por su reembolso; las piezas, por el vale CUSTOMER_RETURN.
+    if (texto.includes('"Payment"') || texto.includes("'CUSTOMER_RETURN'"))
+      return [{ total: D(insumo ? regresoDeInsumos : regresoDePiezas) }]
+    return insumo ? [{ total: D(insumos) }] : piezas
+  })
   p.journalEntry.count.mockImplementation(async () => libro.length)
   p.journalLine.aggregate.mockImplementation(async () => {
     const r = vigentes().flatMap(e => e.lines.filter(l => l.description === COSTO))
@@ -144,9 +153,18 @@ beforeEach(() => {
   mPost.mockImplementation(registrar)
 })
 
-// La lectura hace DOS consultas, cada una ya sin lo cancelado: la suma de insumos y las piezas (una fila por movimiento).
-const leido = (costImpact: number, piezas: Array<{ quantity: Prisma.Decimal; unitCost: Prisma.Decimal | null }> = []) =>
-  p.$queryRaw.mockResolvedValueOnce([{ total: D(costImpact) }]).mockResolvedValueOnce(piezas)
+// La lectura hace CUATRO consultas, todas ya sin lo cancelado: la suma de insumos, las piezas (una fila por movimiento) y lo que
+// regresó al almacén por un reembolso, de insumos y de piezas, al costo con que salió (hz:fadcb147:D30).
+const leido = (
+  costImpact: number,
+  piezas: Array<{ quantity: Prisma.Decimal; unitCost: Prisma.Decimal | null }> = [],
+  regreso: { insumos?: number | null; piezas?: number | null } = {},
+) =>
+  p.$queryRaw
+    .mockResolvedValueOnce([{ total: D(costImpact) }])
+    .mockResolvedValueOnce(piezas)
+    .mockResolvedValueOnce([{ total: regreso.insumos === null ? null : D(regreso.insumos ?? 0) }])
+    .mockResolvedValueOnce([{ total: regreso.piezas === null ? null : D(regreso.piezas ?? 0) }])
 
 describe('computePeriodCogsCents (lo que se LEE: sin los pedidos cancelados)', () => {
   it('recetas: costImpact NEGATIVO (salida) → costo POSITIVO', async () => {
@@ -178,11 +196,11 @@ describe('computePeriodCogsCents (lo que se LEE: sin los pedidos cancelados)', (
 
   // hz:a66e7173:D3 — qué salidas son de un pedido cancelado lo decide la consulta, probada contra Postgres en
   // tests/integration/inventory/costoDeVentaCancelada.integration.test.ts. Aquí se fija la forma: no hay «bruto − cancelado».
-  it('🔴 no resta entre dos lecturas: sólo usa las dos consultas que ya vienen sin lo cancelado', async () => {
+  it('🔴 no resta entre dos lecturas: sólo usa las consultas que ya vienen sin lo cancelado', async () => {
     leido(-300, [{ quantity: D(-4), unitCost: D(25) }])
     expect(await computePeriodCogsCents('v1', new Date(), new Date())).toBe(40000)
-    expect(p.$queryRaw).toHaveBeenCalledTimes(2)
-    // Codex código r1 #2 de hz:7dc9092c:D5: las dos en UNA foto de la base.
+    expect(p.$queryRaw).toHaveBeenCalledTimes(4)
+    // Codex código r1 #2 de hz:7dc9092c:D5: todas en UNA foto de la base (también los regresos de D30).
     expect(p.$transaction).toHaveBeenCalledWith(expect.any(Array), { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead })
     expect(p.rawMaterialMovement.aggregate).not.toHaveBeenCalled()
     expect(p.inventoryMovement.findMany).not.toHaveBeenCalled()
@@ -195,8 +213,40 @@ describe('computePeriodCogsCents (lo que se LEE: sin los pedidos cancelados)', (
   })
 
   it('regresión: una consulta sin filas no rompe el cálculo', async () => {
-    p.$queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([])
+    p.$queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([]).mockResolvedValueOnce([]).mockResolvedValueOnce([])
     expect(await computePeriodCogsCents('v1', new Date(), new Date())).toBe(0)
+  })
+
+  // hz:fadcb147:D30 — qué regresó y a qué costo salió lo decide la consulta, probada contra Postgres en
+  // tests/integration/inventory/costoDeLoDevuelto.integration.test.ts. Aquí se fija la cuenta.
+  it('🔴 venta de 2 piezas a $40 y 1 regresa con «Reabastecer»: el costo queda en $40', async () => {
+    leido(0, [{ quantity: D(-2), unitCost: D(40) }], { piezas: 40 })
+    expect(await computePeriodCogsCents('v1', new Date(), new Date())).toBe(4000)
+  })
+
+  it('🔴 el insumo que regresa resta su costo de salida', async () => {
+    leido(-100, [], { insumos: 50 })
+    expect(await computePeriodCogsCents('v1', new Date(), new Date())).toBe(5000)
+  })
+
+  it('🔴 un mes con sólo regresos de ventas anteriores lee el costo en negativo (no se pierde)', async () => {
+    leido(0, [], { piezas: 40, insumos: 10 })
+    expect(await computePeriodCogsCents('v1', new Date(), new Date())).toBe(-5000)
+  })
+
+  it('las salidas siguen sin bajar de 0 por sí solas, como antes; el regreso se resta aparte', async () => {
+    leido(5, [], { piezas: 1 }) // un USAGE con costImpact positivo (dato raro) no le quita costo a nadie
+    expect(await computePeriodCogsCents('v1', new Date(), new Date())).toBe(-100)
+  })
+
+  it('el regreso se redondea una vez, a medio centavo hacia arriba: $0.105 ⇒ 11 centavos', async () => {
+    leido(-1, [], { insumos: 0.105 })
+    expect(await computePeriodCogsCents('v1', new Date(), new Date())).toBe(89)
+  })
+
+  it('sin regresos (suma vacía) da lo de siempre', async () => {
+    leido(-100, [{ quantity: D(-1), unitCost: D(20) }], { insumos: null, piezas: null })
+    expect(await computePeriodCogsCents('v1', new Date(), new Date())).toBe(12000)
   })
 })
 
@@ -269,12 +319,12 @@ describe('generateCogsPolicyForVenue', () => {
     expect(asiento().idempotencyKey).toBe('cogs:v1:2026-06:n1')
   })
 
-  it('🔴 el costo BAJÓ (pedido cancelado) → ajuste: DEBE Inventario / HABER Costo de ventas por la diferencia', async () => {
+  it('🔴 el costo BAJÓ (pedido cancelado o mercancía devuelta) → ajuste: DEBE Inventario / HABER Costo de ventas por la diferencia', async () => {
     libro = [vieja(30000)]
     costo(250)
     expect(await gen()).toEqual({ posted: true, cogsCents: 25000 })
     const e = asiento()
-    expect(e.concept).toBe('Ajuste de costo de ventas 2026-06 (inventario devuelto por pedidos cancelados)')
+    expect(e.concept).toBe('Ajuste de costo de ventas 2026-06 (inventario devuelto por cancelaciones o reembolsos)')
     expect(e.idempotencyKey).toBe('cogs:v1:2026-06:n1')
     expect(e.lines).toEqual([
       { ledgerAccountId: 'acc:INV', debitCents: 5000, creditCents: 0, description: INVENTARIO },
@@ -303,6 +353,17 @@ describe('generateCogsPolicyForVenue', () => {
     libro = [vieja(30000)]
     expect(await gen()).toEqual({ posted: true, cogsCents: 0 })
     expect(renglon(asiento(), COSTO).creditCents).toBe(30000)
+  })
+
+  // hz:fadcb147:D30 — un mes en que sólo regresó mercancía de meses anteriores: el inventario vuelve a su cuenta.
+  it('🔴 un mes con sólo regresos → ajuste por lo que volvió: DEBE Inventario / HABER Costo de ventas', async () => {
+    regresoDePiezas = 40
+    expect(await gen()).toEqual({ posted: true, cogsCents: -4000 })
+    expect(asiento().lines).toEqual([
+      { ledgerAccountId: 'acc:INV', debitCents: 4000, creditCents: 0, description: INVENTARIO },
+      { ledgerAccountId: 'acc:COGS', debitCents: 0, creditCents: 4000, description: COSTO },
+    ])
+    expect(enLibro()).toBe(-4000)
   })
 
   it('sin cambios → upToDate, no postea (también con la llave vieja por total)', async () => {

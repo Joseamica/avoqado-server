@@ -436,7 +436,6 @@ export async function getIsrProvisional(venueId: string, period: string, regime:
   const acumIngreso = { netCents: sumaDeIngresos(meses) }
   base.ingresosMesCents = mes.netCents
   base.ingresosAcumCents = acumIngreso.netCents
-  base.zeroActivity = mes.sales === 0
   base.excedeTopeResico = acumIngreso.netCents > RESICO_LIMITE_ANUAL_CENTS
   // B4 r1 (fix 2): las tarjetas de regalo sobre el mismo tramo que la base (RESICO: el mes; GENERAL: el ejercicio hasta el mes).
   const tramo = regime === 'RESICO' ? [mes] : meses
@@ -488,6 +487,9 @@ export async function getIsrProvisional(venueId: string, period: string, regime:
   const salesRet = await getSalesRetentionCents(scope.organizationId, scope.rfc, period)
   base.retencionesIsrCents = salesRet?.isrRetenidoCents ?? 0
   base.isrAPagarCents = Math.max(0, base.isrAPagarCents - base.retencionesIsrCents)
+  // «Sin ventas: no se causa ISR» sólo si de verdad no queda ISR: un mes sin ventas al que le REGRESA mercancía de otro mes baja su
+  // costo de ventas y puede dejar un estimado (hz:fadcb147:D30, Codex r2 #6).
+  base.zeroActivity = mes.sales === 0 && base.isrAPagarCents === 0
 
   return base
 }
