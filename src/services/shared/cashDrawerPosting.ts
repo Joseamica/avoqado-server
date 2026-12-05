@@ -210,6 +210,12 @@ export interface CashSaleDrawerPosting extends TenderSemanticsPayment {
   ventaDeTurnoCerrado?: boolean
   /** Task 7 (regla 2): la nota del CASH_SALE adoptado de antes de abrir (`notaAntesDeAbrir`). Sin ella, sin nota (como siempre). */
   nota?: string | null
+  /**
+   * Codex vc-codigo-r1 #1: `Payment.horaDelCobro` y `Payment.createdAt`. Sin `targetSessionId`, un cobro hecho ANTES de que abriera la
+   * caja abierta de ahora no entra por su llegada: lo decide `cajonQueAdoptaElCobro` (regla 2 con su nota, o «Sin caja»).
+   */
+  horaDelCobro?: Date | null
+  llegada?: Date | null
 }
 
 export type CashSaleDrawerOutcome =
@@ -269,15 +275,29 @@ export async function postCashSaleToDrawer(posting: CashSaleDrawerPosting): Prom
     // efectivo: un movimiento de caja en cero sólo ensucia el listado del corte.
     if (total.plus(terceros.isNegative() ? 0 : terceros).lessThanOrEqualTo(0)) return 'NOT_DRAWER_CASH'
 
-    const session = posting.targetSessionId
+    let nota = posting.nota ?? null
+    let session = posting.targetSessionId
       ? await prisma.cashDrawerSession.findFirst({
           where: { id: posting.targetSessionId, venueId: posting.venueId },
           select: { id: true },
         })
       : await prisma.cashDrawerSession.findFirst({
           where: sesionAbiertaWhere(posting.venueId, posting.caja),
-          select: { id: true },
+          select: { id: true, openedAt: true },
         })
+    // Codex vc-codigo-r1 #1: la regla 1 es la LLEGADA salvo que el aparato diga que cobró antes de que abriera esa caja.
+    const abrio = session && 'openedAt' in session ? (session.openedAt as Date | null) : null
+    if (session && abrio && posting.horaDelCobro && posting.horaDelCobro < abrio) {
+      const decision = await cajonQueAdoptaElCobro(prisma, {
+        venueId: posting.venueId,
+        caja: posting.caja,
+        llegada: posting.llegada ?? new Date(),
+        horaDelCobro: posting.horaDelCobro,
+        porCuentaDeTercero: new Decimal(String(posting.thirdPartyCashAmount ?? 0)).greaterThan(0),
+      })
+      session = decision ? { id: decision.sesionId } : null
+      if (decision?.antesDeAbrir) nota = await notaAntesDeAbrirDelNegocio(posting.venueId, posting.horaDelCobro)
+    }
     // 🔴 FAIL-OPEN: sin caja abierta no pasa nada y el cobro sigue. La caja PREVIENE
     // descuadres, no autoriza ventas.
     if (!session) return 'NO_OPEN_DRAWER'
@@ -329,7 +349,7 @@ export async function postCashSaleToDrawer(posting: CashSaleDrawerPosting): Prom
         staffId: posting.staffId || 'SYSTEM',
         staffName,
         orderId: posting.orderId || null,
-        note: posting.nota ?? null,
+        note: nota,
         localId: cashSaleDrawerLocalId(posting.paymentId),
       })
     }

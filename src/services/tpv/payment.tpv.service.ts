@@ -4881,6 +4881,9 @@ export async function recordOrderPayment(
       staffId: payment.processedById,
       orderId: activeOrder.id,
       ventaDeTurnoCerrado: esVentaDeTurnoCerrado(payment.posRawData),
+      // Codex vc-codigo-r1 #1: cobrado antes de que abriera la caja abierta de ahora ⇒ lo decide la regla 2, no la llegada.
+      horaDelCobro: payment.horaDelCobro,
+      llegada: payment.createdAt,
     }),
   )
 
@@ -6492,6 +6495,9 @@ export async function recordFastPayment(
       cashRoundingAmount: payment.cashRoundingAmount,
       staffId: payment.processedById,
       orderId: fastOrder.id,
+      // Codex vc-codigo-r1 #1: cobrado sin red antes de que abriera la caja abierta de ahora ⇒ lo decide la regla 2, no la llegada.
+      horaDelCobro: payment.horaDelCobro,
+      llegada: payment.createdAt,
       // S3: el replay con su caja capturada va a ESA caja, y sólo si sigue abierta o la cerró el sistema sin conteo (Codex r6 código #1).
       ...(cajaDeLaCola ? { targetSessionId: cajaDeLaCola, exigirAbierta: true, admiteCerradaSinConteo: true } : {}),
       // D4 y S3: la venta apartada (turno o caja ya cerrados) no entra a ninguna caja.

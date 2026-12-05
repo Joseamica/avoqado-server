@@ -161,4 +161,50 @@ describe('postCashSaleToDrawer — la venta en efectivo SUMA al cajón', () => {
     expect((prismaMock as any).cashDrawerSession.findFirst).not.toHaveBeenCalled()
     expect((prismaMock as any).cashDrawerEvent.createMany).not.toHaveBeenCalled()
   })
+
+  // Codex vc-codigo-r1 #1: un «Pago rápido» cobrado sin red ANTES de que abriera la caja abierta de ahora (03:58, del día anterior)
+  // no entra por su llegada (04:10) a la caja abierta a las 04:05: lo decide la regla 2 (aquí: «Sin caja»), como el cobro con cuenta.
+  it('🔴 un cobro con hora del aparato ANTERIOR a la apertura de la caja abierta no entra por su llegada (cruza las 04:00)', async () => {
+    ;(prismaMock as any).cashDrawerSession.findFirst.mockResolvedValue({ id: 'session-1', openedAt: new Date('2026-12-05T10:05:00Z') })
+    ;(prismaMock as any).cashDrawerSession.findMany = jest
+      .fn()
+      .mockResolvedValue([{ id: 'session-1', openedAt: new Date('2026-12-05T10:05:00Z'), closedAt: null }])
+    ;(prismaMock as any).venue = { findUnique: jest.fn().mockResolvedValue({ timezone: 'America/Mexico_City' }) }
+
+    const outcome = await postCashSaleToDrawer(
+      pagoEnEfectivo({ horaDelCobro: new Date('2026-12-05T09:58:00Z'), llegada: new Date('2026-12-05T10:10:00Z') }),
+    )
+
+    expect(outcome).toBe('NO_OPEN_DRAWER')
+    expect((prismaMock as any).cashDrawerEvent.createMany).not.toHaveBeenCalled()
+  })
+
+  it('el mismo cobro hecho DESPUÉS de las 04:00 y antes de abrir sí entra, con la nota «Antes de abrir la caja»', async () => {
+    ;(prismaMock as any).cashDrawerSession.findFirst.mockResolvedValue({ id: 'session-1', openedAt: new Date('2026-12-05T10:05:00Z') })
+    ;(prismaMock as any).cashDrawerSession.findMany = jest
+      .fn()
+      .mockResolvedValue([{ id: 'session-1', openedAt: new Date('2026-12-05T10:05:00Z'), closedAt: null }])
+    ;(prismaMock as any).venue = { findUnique: jest.fn().mockResolvedValue({ timezone: 'America/Mexico_City' }) }
+
+    const outcome = await postCashSaleToDrawer(
+      pagoEnEfectivo({ horaDelCobro: new Date('2026-12-05T10:02:00Z'), llegada: new Date('2026-12-05T10:10:00Z') }),
+    )
+
+    expect(outcome).toBe('POSTED')
+    const fila = (prismaMock as any).cashDrawerEvent.createMany.mock.calls[0][0].data[0]
+    expect(fila.sessionId).toBe('session-1')
+    expect(fila.note).toMatch(/^Antes de abrir la caja · /)
+  })
+
+  it('un cobro en vivo (hora del aparato después de abrir) entra igual que siempre, sin consultas de más', async () => {
+    ;(prismaMock as any).cashDrawerSession.findFirst.mockResolvedValue({ id: 'session-1', openedAt: new Date('2026-12-05T10:05:00Z') })
+    ;(prismaMock as any).cashDrawerSession.findMany = jest.fn()
+
+    const outcome = await postCashSaleToDrawer(
+      pagoEnEfectivo({ horaDelCobro: new Date('2026-12-05T10:09:59Z'), llegada: new Date('2026-12-05T10:10:00Z') }),
+    )
+
+    expect(outcome).toBe('POSTED')
+    expect((prismaMock as any).cashDrawerSession.findMany).not.toHaveBeenCalled()
+  })
 })
