@@ -370,6 +370,7 @@ describe('hz:7dc9092c:D18 · GENERAL (persona física): la mercancía se resta U
     expect(r.utilidadFiscalCents).toBe(880_00) // 1,000 − 120 (antes: 1,000 − 120 − 120 = 760)
     expect(r.isrCausadoCents).toBe(applyTariff(880_00, tarifaArt96Acumulada(2026, 1)))
     expect(r.avisoTarjetasDeRegalo).toBe(avisoCosto('$120.00'))
+    expect(r.costoDeVentasNoRestadoCents).toBe(120_00) // la cifra del aviso, para decirlo en el idioma del panel
   })
 
   it('🔴 caso borde · vende sin costo de lo vendido registrado ($0): su compra del Buzón SIGUE restando (no se excluye por categoría)', async () => {
@@ -378,6 +379,7 @@ describe('hz:7dc9092c:D18 · GENERAL (persona física): la mercancía se resta U
     const r = await getIsrProvisional('v1', '2026-01', 'GENERAL')
     expect(r.utilidadFiscalCents).toBe(880_00)
     expect(r.avisoTarjetasDeRegalo).toBeUndefined() // sin costo de lo vendido, nada que avisar
+    expect(r.costoDeVentasNoRestadoCents).toBeUndefined()
     // La consulta de deducciones no filtra por categoría: «Costo de mercancía» cuenta como cualquier gasto deducible pagado.
     for (const [args] of p.expense.aggregate.mock.calls) expect(args.where).not.toHaveProperty('categoria')
   })
@@ -416,6 +418,7 @@ describe('hz:7dc9092c:D18 · GENERAL (persona física): la mercancía se resta U
       'El ISR estimado resta $80.00 de devoluciones que se dieron como saldo a favor en lo que va del ejercicio; si tributas por flujo de efectivo, tu contador puede restarlas hasta que tu cliente gaste ese saldo. ' +
         avisoCosto('$300.00'),
     )
+    expect([r.devueltoASaldoAvisadoCents, r.costoDeVentasNoRestadoCents]).toEqual([80_00, 300_00])
   })
 
   it('RESICO no lleva el aviso del costo de lo vendido (no deduce nada, LISR 113-E)', async () => {
@@ -423,6 +426,7 @@ describe('hz:7dc9092c:D18 · GENERAL (persona física): la mercancía se resta U
     mCogs.mockResolvedValue(5_000_00)
     const r = await getIsrProvisional('v1', '2026-06', 'RESICO')
     expect(r.avisoTarjetasDeRegalo).toBeUndefined()
+    expect(r.costoDeVentasNoRestadoCents).toBeUndefined()
     expect(r.isrCausadoCents).toBe(200_00)
   })
 })
@@ -911,6 +915,7 @@ describe('S8b · aviso de devoluciones a saldo a favor (GENERAL, flujo de efecti
     conDevolucionesASaldo({ '2026-01-01': 100_00, '2026-02-01': 50_00 })
     const r = await getIsrProvisional('v1', '2026-02', 'GENERAL')
     expect(r.avisoTarjetasDeRegalo).toBe(AVISO('$150.00'))
+    expect(r.devueltoASaldoAvisadoCents).toBe(150_00) // la cifra del aviso, para decirlo en el idioma del panel
     expect(r.ingresosAcumCents).toBe(20_000_00)
     // Ningún campo nuevo: los importes de tarjetas siguen en 0.
     expect([r.tarjetasCobradasNoIncluidasCents, r.pagadoConSaldoIncluidoCents]).toEqual([0, 0])
@@ -934,6 +939,7 @@ describe('S8b · aviso de devoluciones a saldo a favor (GENERAL, flujo de efecti
     conDevolucionesASaldo({ '2026-06-01': 100_00 })
     const r = await getIsrProvisional('v1', '2026-06', 'RESICO')
     expect(r.avisoTarjetasDeRegalo).toBeUndefined()
+    expect(r.devueltoASaldoAvisadoCents).toBeUndefined()
   })
 
   it('🔴 (c) GENERAL sin devoluciones a saldo: sin aviso', async () => {

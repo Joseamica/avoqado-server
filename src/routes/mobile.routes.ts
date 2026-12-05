@@ -3558,11 +3558,14 @@ router.post(
  * Body: { actualAmount: number (pesos), note?: string, staffName: string, sessionId?: string, localId?: string }
  * Con sessionId + localId (contrato v3, sin importes): reintento del mismo cierre → 200 { sessionId, status: 'CLOSED', closedAt,
  * reintento: true }; caja ya cerrada por otro → 409 CAJA_YA_CERRADA { corte: { sessionId, closedAt, cierreAutomatico } }.
+ * El 200 de reintento sale aunque ya no tenga `payments:create` (hz:211a4ce9:D4); el 409 y todo lo demás siguen pidiéndolo.
  */
 router.post(
   '/venues/:venueId/cash-drawer/close',
   authenticateTokenMiddleware,
-  checkPermission('payments:create'),
+  // hz:211a4ce9:D4 — si el permiso dice «no», el reintento de un cierre ya guardado (misma llave y caja) pasa a confirmarse: quitárselo
+  // a la cajera entre el envío y el reintento no convierte en «rechazado» un cierre que existe. Con el permiso, todo igual.
+  checkPermission('payments:create', { reintentoYaAplicado: cashDrawerMobileController.esCierreYaGuardado }),
   cashDrawerMobileController.closeSession,
 )
 

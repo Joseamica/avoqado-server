@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-05T19:07:06.320Z",
-  "approvedHash": "7b9ddebfc1e68f591d4587e6b91c792cf89f9e4d5d568fc724334a09b2851f6e",
+  "approvedAt": "2026-12-05T20:13:39.037Z",
+  "approvedHash": "2c1f9685c1825d4d3d058fa9b9bde906f7e949ecfb502d599504c964bb7b983c",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -10,13 +10,13 @@
       "requiredPermissions": []
     },
     "android/caja/abrir-y-cerrar-caja": {
-      "sha256": "7ee001e7af0e35757d4841dda89d6392b06babef23a3bbb92181dbffd786f81a",
+      "sha256": "3279091abc44620ffd05c51858491144da071773e67e885dee254f8d90d0d750",
       "requiredPermissions": [
         "payments:create"
       ]
     },
     "android/caja/faltante-o-sobrante-del-corte": {
-      "sha256": "364c86f739930cdf8229704e80eec9cce5865269a56b9c1071cf804891882a23",
+      "sha256": "970f8d14c82f68c1b7950a418430b5f2d54660e926f61b88bd3cd4eb04fd04fd",
       "requiredPermissions": [
         "payments:read"
       ]
@@ -718,7 +718,7 @@
       "requiredPermissions": []
     },
     "dashboard/inventario/agregar-ingrediente": {
-      "sha256": "9c774fb174776266ba71dd640499195f4de0dd9c455cf3fac58d66ebf5840471",
+      "sha256": "31ef5337be21f421b6d63665dfe0fe37c3df8ec2bf2794c2801f53c4fb7aa47e",
       "requiredPermissions": [
         "inventory:read",
         "inventory:create"
@@ -1359,7 +1359,11 @@
       ]
     },
     "tpv/recibos/no-imprime-pax": {
-      "sha256": "4b59595c2a19dab3187cc615b28ef9423acbf16a18643de875257938373ba364",
+      "sha256": "9f6872f860b733fda44e379668d3afb3a8a70f83e9a68d12caa18d5ab53bdb6a",
+      "requiredPermissions": []
+    },
+    "tpv/recibos/no-imprime-pax-anterior": {
+      "sha256": "8052b17f00adf425c3b479142fb1e771fdc906a246a4b790fc28ec3825a8780c",
       "requiredPermissions": []
     },
     "tpv/reembolsos/reembolsar-cobro-nexgo": {
@@ -1403,13 +1407,13 @@
       "requiredPermissions": []
     },
     "windows/caja/abrir-y-cerrar-caja": {
-      "sha256": "58426ac40620c3d1a2426a6b3016ee39998fb159b16e3bba8cf95fd3c0877356",
+      "sha256": "a3f84dd9470b6cfe44d15cb93377052fff48973bc0f995fd3a27410b80743034",
       "requiredPermissions": [
         "payments:create"
       ]
     },
     "windows/caja/faltante-o-sobrante-del-corte": {
-      "sha256": "5c1240f76fddd967e601ec2212067b599956712ce60aea0b65ce0dd36f9cbbf6",
+      "sha256": "ce1fcbff5540d3868fbbec533c662cc087c0dd22927f4aa276c694904a41d657",
       "requiredPermissions": [
         "payments:read"
       ]
