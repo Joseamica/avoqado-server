@@ -66,6 +66,7 @@ const MIN_DAYS_AFTER_MARKED: Record<PlatformChargeFrequency, number> = {
   WEEKLY: 5,
   BIWEEKLY: 11,
   MONTHLY: 23,
+  YEARLY: 274, // 3/4 de 365: su menor distancia es de 365 días (29 feb → 28 feb)
   // Una sola vez: no hay periodos que cuidar (tiene una única fecha), así que nunca es «del mismo periodo». 0 lo vuelve siempre falso:
   // `day > marked && day < marked` no se cumple nunca.
   ONE_TIME: 0,
@@ -94,6 +95,7 @@ export function dbToCalendarDay(date: Date): CalendarDay {
  *   desde el día del ANCLA, no desde la ocurrencia anterior (30 → 28 feb → 30 mar, no 28 mar).
  * - **Quincenal:** dos días fijos al mes, con el mismo tope al último día. Con D = día del ancla: D y D+15 si D ≤ 15, o D−15 y D
  *   si D > 15 (1 → 1 y 16 · 15 → 15 y 30 · 20 → 5 y 20 · 31 → 16 y 31).
+ * - **Anual:** el día y el mes del ancla cada año, con el mismo tope (un 29 de febrero cae el 28 en año no bisiesto).
  * - **Una sola vez:** no hay serie. Su única fecha es el ancla, si cae en el rango.
  *
  * El llamador acota el rango (el generador pide de max(ancla, hoy) a hoy+7): aquí se devuelven todas las fechas que caben.
@@ -104,7 +106,7 @@ export function occurrenceDatesBetween(
   from: CalendarDay,
   to: CalendarDay,
 ): CalendarDay[] {
-  const [, , anchorDay] = parts(anchorDate)
+  const [, anchorMonth, anchorDay] = parts(anchorDate)
   // Se validan los dos extremos aunque no hagan falta: un rango con un día inventado no debe contestar «ninguna» en silencio.
   parts(from)
   parts(to)
@@ -123,14 +125,21 @@ export function occurrenceDatesBetween(
     return dates
   }
 
-  // Mensual y quincenal: se recorre mes por mes de `start` a `to`, y cada mes aporta sus días fijos (con el tope).
-  const fixedDays = frequency === 'MONTHLY' ? [anchorDay] : anchorDay <= 15 ? [anchorDay, anchorDay + 15] : [anchorDay - 15, anchorDay]
+  // Mensual, quincenal y anual: se recorre mes por mes de `start` a `to`, y cada mes aporta sus días fijos (con el tope). El anual
+  // sólo toma el mes del ancla.
+  const fixedDays =
+    frequency === 'MONTHLY' || frequency === 'YEARLY'
+      ? [anchorDay]
+      : anchorDay <= 15
+        ? [anchorDay, anchorDay + 15]
+        : [anchorDay - 15, anchorDay]
   const [startYear, startMonth] = parts(start)
   const [toYear, toMonth] = parts(to)
   const dates: CalendarDay[] = []
   for (let monthIndex = startYear * 12 + (startMonth - 1); monthIndex <= toYear * 12 + (toMonth - 1); monthIndex++) {
     const year = Math.floor(monthIndex / 12)
     const month = (monthIndex % 12) + 1
+    if (frequency === 'YEARLY' && month !== anchorMonth) continue
     const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate()
     for (const fixedDay of fixedDays) {
       const day = `${pad(year, 4)}-${pad(month)}-${pad(Math.min(fixedDay, lastDay))}`
@@ -145,7 +154,8 @@ export function occurrenceDatesBetween(
  * así que la lista de «Fechas de cobro» todavía no la tiene). Lo vencido sin pagar va primero: es lo que toca cobrar. Si no hay,
  * la primera fecha del calendario desde hoy que no esté ya pagada u omitida, con la MISMA regla de periodo que el generador
  * (`isSamePeriodAsMarked`): así esta columna dice la fecha que el generador va a crear. Una sola vez sin pendiente no tiene próximo.
- * El ancla vive a ±366 días de hoy: 400 días alcanzan para encontrar siempre la primera.
+ * El ancla vive a ±366 días de hoy: 400 días alcanzan para encontrar siempre la primera, salvo en un anual con lo último marcado
+ * cerca de hoy y el ancla movida meses después (esa fecha es del año pagado y la que sigue cae a ~15 meses): por eso se busca en 3 años.
  */
 export function nextDueDate(
   frequency: PlatformChargeFrequency,
@@ -156,6 +166,6 @@ export function nextDueDate(
 ): CalendarDay | null {
   if (firstPending) return firstPending
   if (frequency === 'ONE_TIME') return null
-  const dates = occurrenceDatesBetween(frequency, anchorDate, today, addDays(today, 400))
+  const dates = occurrenceDatesBetween(frequency, anchorDate, today, addDays(today, 3 * 366))
   return dates.find(day => !lastMarked || (day > lastMarked && !isSamePeriodAsMarked(frequency, lastMarked, day))) ?? null
 }

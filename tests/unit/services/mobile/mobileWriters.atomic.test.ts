@@ -799,7 +799,8 @@ describe('writer-specific fresh decisions', () => {
 
     // Locked lines are 100 and 50; the base is 150 − 20 = 130, so the whole 100 is given.
     expect(result.discountAmount).toBe(100)
-    // B2 (P11): lee los renglones con lo que hace falta para elegir y topar el premio, no sólo su precio.
+    // B2 (P11): lee los renglones con lo que hace falta para elegir y topar el premio, no sólo su precio. Tarjeta de sellos fase 1:
+    // también cantidad y peso (la pieza de la parte), con tope y en orden estable.
     expect(tx.orderItem.findMany).toHaveBeenCalledWith({
       where: { orderId: 'order' },
       select: {
@@ -812,7 +813,11 @@ describe('writer-specific fresh decisions', () => {
         productId: true,
         product: { select: { categoryId: true } },
         unitPrice: true,
+        quantity: true,
+        weightQuantity: true,
       },
+      orderBy: { id: 'asc' },
+      take: 2000,
     })
     expect(tx.stampReward.updateMany.mock.invocationCallOrder[0]).toBeGreaterThan(tx.$queryRaw.mock.invocationCallOrder[0])
     expect(tx.walletPassOutbox.create).toHaveBeenCalledWith({
@@ -1146,7 +1151,8 @@ describe('createOrderWithItems writes the sale money inside its creation transac
 
     const result = await createOrderWithItems('venue', { ...input, stampRewardId: 'rw' })
 
-    expect(redeem).toHaveBeenCalledWith('venue', 'order-new', 'rw', { staffId: 'staff' })
+    // Tarjeta de sellos fase 1: sin la marca `stampRewardPartsAware`, el canje calcula como hoy (`COMO_HOY`).
+    expect(redeem).toHaveBeenCalledWith('venue', 'order-new', 'rw', { staffId: 'staff', calculo: 'COMO_HOY' })
     expect(committedAtRedeem).toEqual([true])
     expect(result.stampReward).toEqual({ applied: true, discountAmount: 10, rewardLabel: 'Café' })
     redeem.mockRestore()

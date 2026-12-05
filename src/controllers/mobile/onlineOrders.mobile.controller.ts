@@ -9,7 +9,12 @@
 import type { NextFunction, Request, Response } from 'express'
 import { OnlineOrderStatus, type OnlineOrderRejectReason } from '@prisma/client'
 import { evaluateRolePermission, resolveUserRoleForVenue } from '@/middlewares/checkPermission.middleware'
-import { ONLINE_ORDERS_TO_PAY_HEADER, ONLINE_ORDERS_TRAY_HEADER, TO_PAY_FAST_POLL_SECONDS } from '@/services/online-ordering/constants'
+import {
+  ONLINE_ORDERS_AL_LLEGAR_HEADER,
+  ONLINE_ORDERS_TO_PAY_HEADER,
+  ONLINE_ORDERS_TRAY_HEADER,
+  TO_PAY_FAST_POLL_SECONDS,
+} from '@/services/online-ordering/constants'
 import { CARD_ALERT_HEADER, apagarMarcaRapida, touchCardAlertPoll } from '@/services/online-ordering/cardAlertPresence'
 import { MENSAJE_ABRIR_DESDE_LA_CAJA, mensajeNoSeEntrega } from '@/services/online-ordering/card/guards'
 import { listInbox, type InboxFilter } from '@/services/online-ordering/inbox.service'
@@ -32,6 +37,12 @@ import {
   type TransitionResult,
 } from '@/services/online-ordering/transitions.service'
 import { claimOnlineOrderPrint, confirmOnlineOrderPrinted } from '@/services/online-ordering/printClaim.service'
+import { yaLlego as convertirGuardado } from '@/services/online-ordering/alLlegar/yaLlego.service'
+import { cancelarGuardado as cancelarElGuardado, type PuertaDeCancelar } from '@/services/online-ordering/alLlegar/cancelar.service'
+import { anotarSenalDeCaja, terminalDeLaCaja, type TipoDeSenal } from '@/services/online-ordering/alLlegar/cajaSignal.service'
+import { llegadaDeLaPeticion } from '@/services/shared/horaRealDelAparato'
+import logger from '@/config/logger'
+import type { BeneficioElegido } from '@/services/online-ordering/beneficios.service'
 import type { FloorPauseMinutes } from '@/services/online-ordering/types'
 
 const staffOf = (req: Request): string | null => (req as any).authContext?.userId ?? null
@@ -109,6 +120,38 @@ async function canDo(req: Request, venueId: string, permission: string): Promise
 }
 const canAnswerOrders = (req: Request, venueId: string) => canDo(req, venueId, 'orders:update')
 
+/** Una cabecera de la app, recortada y con tope (termina guardada en la señal de la caja); vacía = `null`. */
+const cabecera = (req: Request, nombre: string): string | null => (req.header(nombre) ?? '').trim().slice(0, 100) || null
+
+/**
+ * Pedir sin caja prendida (§3.9): anota la señal de la caja que consultó «Por pagar». El aparato es el serial de la TPV
+ * (`X-Terminal-Serial`), si no el `x-device-id` del POS de ANDROID o WINDOWS, si no la persona; la versión, la de la TPV
+ * (`X-App-Version-Name`) o la del POS (`x-app-version`). La hora es la de ENTRADA de la petición: un sondeo viejo que se quedó esperando
+ * nunca le gana a uno nuevo. Una sesión suplantada (sólo lectura) no es una caja. Nunca lanza: la lista de la caja no depende de esto.
+ */
+async function anotarLaCaja(req: Request, venueId: string, tipo: TipoDeSenal | null): Promise<void> {
+  const staffId = staffOf(req)
+  if (!tipo || !staffId || (req as any).authContext?.isImpersonating) return
+  const at = llegadaDeLaPeticion()
+  const serial = cabecera(req, 'x-terminal-serial')
+  const deviceId = cabecera(req, 'x-device-id')
+  try {
+    // ponytail: una lectura del aparato y un upsert por consulta; si la carga lo pide, anotar a lo más una vez por minuto por pareja.
+    const terminalId = await terminalDeLaCaja(venueId, { serial, deviceId })
+    await anotarSenalDeCaja({
+      venueId,
+      deviceKey: serial ?? deviceId ?? `staff:${staffId}`,
+      staffId,
+      tipo,
+      at,
+      terminalId,
+      appVersion: cabecera(req, 'x-app-version-name') ?? cabecera(req, 'x-app-version'),
+    })
+  } catch (error) {
+    logger.warn('[al-llegar] no se pudo anotar la señal de la caja; la caja recibe su lista igual', { venueId, tipo, error })
+  }
+}
+
 export const inbox = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { venueId } = req.params
@@ -163,10 +206,31 @@ const makeToPay = (puedeLatir: boolean) => async (req: Request, res: Response, n
     const { venueId } = req.params
     const section = typeof req.query.section === 'string' ? (req.query.section as FolioSection) : undefined
     const cursor = typeof req.query.cursor === 'string' ? req.query.cursor : undefined
-    const data = await listFolios({ venueId, ...(section ? { section } : {}), ...(cursor ? { cursor } : {}) })
-    const latido =
-      puedeLatir && req.header(ONLINE_ORDERS_TO_PAY_HEADER) === '1' && (await canDo(req, venueId, 'payments:create').catch(() => false))
+    // Pedir sin caja prendida (§3.6): la sección de los pedidos guardados sólo para la caja nueva (`x-online-orders-al-llegar: 1`) y el
+    // panel (que no manda cabeceras: el CORS no las deja pasar). La caja vieja recibe exactamente lo de hoy.
+    const conGuardados = !puedeLatir || req.header(ONLINE_ORDERS_AL_LLEGAR_HEADER) === '1'
+    const q = typeof req.query.q === 'string' ? req.query.q : undefined
+    const data = await listFolios({
+      venueId,
+      ...(section ? { section } : {}),
+      ...(cursor ? { cursor } : {}),
+      ...(conGuardados ? { alLlegar: q ? { q } : {} } : {}),
+    })
+    // Pedir sin caja prendida (§3.9): la caja nueva (`x-online-orders-al-llegar: 1`) es CAPAZ si cobra y abre pedidos, si no SIN_PERMISO;
+    // la vieja (sólo `x-online-orders-to-pay: 1`) es VIEJA si cobra. El panel nunca anota. Anotar no cambia la respuesta.
+    const nueva = puedeLatir && req.header(ONLINE_ORDERS_AL_LLEGAR_HEADER) === '1'
+    const porPagar = puedeLatir && req.header(ONLINE_ORDERS_TO_PAY_HEADER) === '1'
+    // Si la base no deja leer un permiso (`null`), no late (como hoy) y no se anota nada: un tropiezo no marca «sin permiso» a una cajera.
+    const cobra = nueva || porPagar ? await canDo(req, venueId, 'payments:create').catch(() => null) : false
+    const latido = porPagar && cobra === true
     if (latido) await touchToPayPoll(venueId).catch(() => false)
+    const abre = nueva && cobra === true ? await canAnswerOrders(req, venueId).catch(() => null) : false
+    const tipo: TipoDeSenal | null =
+      cobra === null || abre === null ? null : nueva ? (cobra && abre ? 'CAPAZ' : 'SIN_PERMISO') : latido ? 'VIEJA' : null
+    // R2-5: la señal se anota sin que la respuesta la espere (la hora ya se tomó al entrar); una escritura lenta nunca demora la lista.
+    void anotarLaCaja(req, venueId, tipo).catch(error =>
+      logger.warn('[al-llegar] no se pudo anotar la señal de la caja; la caja recibe su lista igual', { venueId, tipo, error }),
+    )
     // D661 (A, Ruling 41): la caja que avisa sólo se duerme (600 s) si su respuesta lenta quedó anotada: esa escritura apaga la marca
     // rápida con la que la tienda ofrece la tarjeta. Si la base no dejó anotarla (ni leer si esta sesión puede abrir pedidos), se le
     // contesta la cadencia rápida y sigue en 30 s hasta que se anote. Con una respuesta rápida un fallo no cambia nada (ya es 30).
@@ -293,6 +357,39 @@ export const pause = async (req: Request, res: Response, next: NextFunction) => 
     return next(e)
   }
 }
+
+/**
+ * F12 4b: «Ya llegó». Todo desenlace (también `VENCIDO`, `CAMBIO_DE_TOTAL`…) es un 200 que la caja pinta; un guardado que no existe
+ * en esta sucursal es 404, y una falla al verificar el plan o de la base sale como error. El cuerpo ya lo validó `yaLlegoSchema`; el
+ * reloj lo lee el servicio bajo sus candados (R1).
+ */
+export const yaLlego = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { venueId, guardadoId } = req.params
+    const { totalAceptado, quitarBeneficios } = (req.body ?? {}) as { totalAceptado?: string; quitarBeneficios?: BeneficioElegido[] }
+    return res.json({
+      success: true,
+      data: await convertirGuardado({ venueId, guardadoId, staffId: staffOf(req), totalAceptado, quitarBeneficios }),
+    })
+  } catch (e) {
+    return next(e)
+  }
+}
+
+/**
+ * Pedir sin caja prendida: cancelar un pedido guardado. Todo desenlace (CANCELADO, CANCELADO_POR_CLIENTA, YA_LLEGO, VENCIDO) es un 200
+ * que la caja o el panel pintan; uno que no existe en esta sucursal es 404. El reloj lo lee el servicio bajo sus candados.
+ */
+const cancelarGuardadoPor = (por: PuertaDeCancelar) => async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { venueId, guardadoId } = req.params
+    return res.json({ success: true, data: await cancelarElGuardado({ venueId, guardadoId, por, staffId: staffOf(req) }) })
+  } catch (e) {
+    return next(e)
+  }
+}
+export const cancelarGuardado = cancelarGuardadoPor('CAJA')
+export const cancelarGuardadoPanel = cancelarGuardadoPor('PANEL')
 
 const needsDevice = (res: Response) =>
   res.status(400).json({ success: false, code: 'DEVICE_ID_REQUIRED', error: 'Falta la cabecera x-device-id.' })

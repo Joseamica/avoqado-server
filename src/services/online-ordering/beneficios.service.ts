@@ -17,7 +17,7 @@
  * su default (sin aritmética propia). Sus imprecisiones de centavo o de punto son deuda de BASE (`hz:dcc49fe5:D2`), no de aquí.
  */
 import cuid from 'cuid'
-import { Prisma, StampRewardStatus } from '@prisma/client'
+import { Prisma, StampRewardStatus, StampRewardType } from '@prisma/client'
 import logger from '@/config/logger'
 import AppError, { BadRequestError, NotFoundError } from '@/errors/AppError'
 import prisma from '@/utils/prismaClient'
@@ -25,7 +25,7 @@ import { buildDatasourceUrl } from '@/utils/datasourceUrl'
 import { isDeadlockError, isModelLockTimeoutError, withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetry'
 import { aplicarDescuentosDelMotorEnTx } from '@/services/dashboard/discountEngine.service'
 import { apartarCupon, bloquearDescuentoDelCupon, cuponDeLaVenta, ligarCupon, montoDelCupon } from '@/services/shared/cuponDeLaVenta'
-import { canjearPremioEnTx, renglonDelPremioEnTx } from '@/services/wallet/redeemStampReward.service'
+import { canjearPremioEnTx, premiosEnLaCuentaEnTx } from '@/services/wallet/redeemStampReward.service'
 import { puntosQueSeCanjean, redeemPointsToOrderInTransaction } from '@/services/mobile/loyalty.mobile.service'
 import { comoJson, nuevoRepartoDeCuenta } from '@/services/shared/repartoDescuento'
 import { conservarDescuentoHistorico, sincronizarRepartos } from '@/services/shared/repartoDescuentoTx'
@@ -49,9 +49,25 @@ export interface BeneficioAplicado {
   /** D8: sólo PREMIO de producto gratis: el índice (desde 0) del renglón del carrito donde cae, como `lineIndex` de los avisos. */
   lineIndex?: number
 }
+/** Un premio por cobrar de la clienta, tal como lo lee la oferta (la simulación decide cuál aplica a la cuenta). */
+export interface PremioOfrecible {
+  id: string
+  etiqueta: string
+  rewardType: StampRewardType
+}
 export interface OfertaDeBeneficios {
-  /** D8: `lineIndex` = el renglón del carrito donde caería si lo usa («Va en tu Latte»); sólo de producto gratis, y sólo al cotizar. */
+  /**
+   * D8: `lineIndex` = el renglón del carrito donde caería si lo usa («Va en tu Latte»); sólo de producto gratis, y sólo al cotizar.
+   * Codex código r1 · H7: al cotizar, sólo un premio que APLICA a esta cuenta (el elegido ya aplicado, o el más viejo que aplica): la
+   * tienda publicada invita a usar lo que viene aquí. Sin cuenta con qué comparar (`ofertaDeBeneficios`), el más viejo.
+   */
   premio: { id: string; etiqueta: string; lineIndex?: number } | null
+  /**
+   * Codex código r1 · H7 (aditivo, opcional, sólo al cotizar): el premio que se usaría si la clienta agrega su pieza («Agrega Café para
+   * usar el premio»): el ELEGIDO al que le falta (que sigue en `descartados`, como siempre) o, si ninguno aplica, el más viejo incompleto.
+   * Nunca uno con partes ilegibles ni uno de % o monto fijo (esos no tienen pieza que agregar). Para un widget futuro; el publicado no lo lee.
+   */
+  premioPorCompletar?: { premioId: string; nombre: string; faltante: string }
   /**
    * `maxPuntos` = lo que alcanza su saldo, sin mirar el pedido. `usables` (sólo al cotizar, opcional) = lo que el canje de verdad
    * usaría y descontaría si pide `maxPuntos`, en el punto de la cadena de los puntos (tras motor, cupón y premio elegidos), con la
@@ -265,7 +281,7 @@ async function aplicarCuponEnTx(
 export async function aplicarBeneficiosEnTx(
   tx: TxConReintento,
   i: { venueId: string; orderId: string; customerId: string; eleccion: EleccionDeBeneficios },
-  opciones: { tolerante?: true; premioOfrecido?: string; puntosOfrecidos?: number } = {},
+  opciones: { tolerante?: true; premiosOfrecidos?: PremioOfrecible[]; puntosOfrecidos?: number } = {},
 ): Promise<{
   total: Prisma.Decimal
   aplicados: BeneficioAplicado[]
@@ -275,8 +291,18 @@ export async function aplicarBeneficiosEnTx(
   aplicadosTotal?: number
   /** S11 (Codex r8): el premio elegido quedó canjeado en esta cuenta. Se sabe por su fila, no por el desglose (que puede ir recortado). */
   premio: boolean
-  /** D8: sólo al cotizar con `premioOfrecido` y sin premio elegido: el renglón del carrito donde caería ese premio. */
+  /** D8: sólo al cotizar con `premiosOfrecidos` y sin premio elegido aplicado: el renglón del carrito donde caería el premio ofrecido. */
   premioOfrecidoEn?: number
+  /**
+   * Sólo al cotizar con `premiosOfrecidos` y sin premio elegido aplicado: el más viejo que APLICA a la cuenta (H7: nunca uno que no
+   * aplica; si ninguno aplica, no viene).
+   */
+  premioOfrecido?: { id: string }
+  /**
+   * H7, sólo al cotizar: el premio que aplicaría con su pieza: el ELEGIDO al que le falta (además de salir en `descartados`) o, si ninguno
+   * aplica, el más viejo incompleto.
+   */
+  premioPorCompletar?: { id: string; faltante: string }
   /** Sólo al cotizar con `puntosOfrecidos`: lo que el canje usaría de esos puntos en este punto de la cadena (`puntosQueSeCanjean`). */
   puntosUsables?: { puntos: number; monto: number }
   /**
@@ -335,15 +361,28 @@ export async function aplicarBeneficiosEnTx(
   // cadena (tras motor y cupón, antes de los puntos), sólo leyendo.
   let renglonDelPremio: string | null = null
   let renglonOfrecido: string | null = null
+  let premioOfrecido: { id: string } | undefined
+  let premioPorCompletar: { id: string; faltante: string } | undefined
+  // Tarjeta de sellos fase 1: el premio ELEGIDO al que le falta su pieza dice qué agregar (H7: `premioPorCompletar`) y, para no cambiarle
+  // nada al widget publicado, SIGUE apuntándose en `descartados` (objeto, no `let`: lo asigna un cierre y TypeScript no lo sigue).
+  const sinPieza: { texto?: string } = {}
   if (eleccion.premioId) {
     const premioId = eleccion.premioId
     const r = await canjear(tx, 'PREMIO', simulacion, async () => {
       // hz:be99f328:D42: sólo la tarjeta de sellos; el interruptor de PUNTOS (`active`) no la apaga.
       if (!config?.stampsEnabled) throw new BadRequestError('La tarjeta de sellos no está activa en este negocio.')
-      return canjearPremioEnTx(tx, venueId, orderId, premioId)
+      try {
+        return await canjearPremioEnTx(tx, venueId, orderId, premioId)
+      } catch (error) {
+        if (error instanceof AppError && error.code === 'STAMP_REWARD_MISSING_PARTS') sinPieza.texto = error.message
+        throw error
+      }
     })
-    if (r === DESCARTADO) descartados.push('PREMIO')
-    else {
+    if (r === DESCARTADO) {
+      // 🔴 Compatibilidad: el widget publicado pinta «premio aplicado» con `elegido && !descartados.includes('PREMIO')`; sin esta marca
+      // enseñaría el premio puesto con un total que no lo trae. El texto de qué agregar viaja aparte, en un campo nuevo y opcional.
+      descartados.push('PREMIO')
+    } else {
       renglonDelPremio = r.renglonPremiadoId ?? null
       // La misma de `avisarPremioCanjeado` (redeemStampReward.service.ts).
       const data = {
@@ -355,8 +394,19 @@ export async function aplicarBeneficiosEnTx(
       }
       auditorias.push(auditoria('STAMP_REWARD_REDEEMED', 'StampReward', premioId, data))
     }
-  } else if (simulacion && opciones.premioOfrecido) {
-    renglonOfrecido = await renglonDelPremioEnTx(tx, venueId, orderId, opciones.premioOfrecido)
+  }
+  // Codex código r1 · H7: al cotizar sin un premio elegido APLICADO (no eligió, o el elegido se descartó), cuál de los demás SÍ aplica a la
+  // cuenta, sólo leyendo; el elegido no se vuelve a ofrecer. El que aplicaría con su pieza: el elegido sin pieza o el más viejo incompleto.
+  if (simulacion && (!eleccion.premioId || descartados.includes('PREMIO'))) {
+    const candidatos = (opciones.premiosOfrecidos ?? []).filter(p => p.id !== eleccion.premioId)
+    const elegido =
+      candidatos.length > 0 ? await elegirPremioQueAplica(tx, venueId, orderId, candidatos) : { aplica: null, porCompletar: null }
+    if (elegido.aplica) {
+      premioOfrecido = { id: elegido.aplica.id }
+      renglonOfrecido = elegido.aplica.renglonId
+    }
+    const porCompletar = sinPieza.texto !== undefined && eleccion.premioId ? { id: eleccion.premioId, faltante: sinPieza.texto } : null
+    premioPorCompletar = porCompletar ?? (elegido.aplica ? undefined : (elegido.porCompletar ?? undefined))
   }
   // W7 (puntos usables): en ESTE punto de la cadena (tras motor, cupón y premio; antes de los puntos), sólo leyendo, cuántos de los
   // puntos ofrecidos usaría el canje y cuánto bajarían, con su misma regla y la misma base que él lee.
@@ -423,10 +473,43 @@ export async function aplicarBeneficiosEnTx(
     descartados,
     premio: filaDelPremio !== null,
     ...(premioOfrecidoEn !== undefined ? { premioOfrecidoEn } : {}),
+    ...(premioOfrecido ? { premioOfrecido } : {}),
+    ...(premioPorCompletar ? { premioPorCompletar } : {}),
     ...(puntosUsables ? { puntosUsables } : {}),
     ...incompleto,
     ...(simulacion ? {} : { auditorias }),
   }
+}
+
+/**
+ * Tarjeta de sellos fase 1 (spec §5.4): de los premios por cobrar, del más viejo al más nuevo, el primero que SÍ aplica a esta cuenta:
+ * lo que el canje descontaría es más de $0 (producto gratis con su pieza, o % y monto fijo con base). Y el más viejo al que sólo le falta
+ * su pieza (`porCompletar`), para que la tienda diga qué agregar.
+ * Codex código r1 · H7: nunca se ofrece uno que no aplica, ni de respaldo: ni partes ilegibles ni % o monto fijo con base $0 (ésos no
+ * tienen pieza que agregar, así que tampoco van en `porCompletar`).
+ * Codex código r1 · H8: UNA lectura por lote para todos (`premiosEnLaCuentaEnTx`: los premios, la cuenta y sus renglones una vez) y la
+ * elección en memoria; antes eran unas 4 lecturas por premio dentro de la simulación acotada (800 ms).
+ */
+async function elegirPremioQueAplica(
+  tx: TxConReintento,
+  venueId: string,
+  orderId: string,
+  premios: PremioOfrecible[],
+): Promise<{ aplica: { id: string; renglonId: string | null } | null; porCompletar: { id: string; faltante: string } | null }> {
+  const vistos = await premiosEnLaCuentaEnTx(
+    tx,
+    venueId,
+    orderId,
+    premios.map(p => p.id),
+  )
+  let porCompletar: { id: string; faltante: string } | null = null
+  for (const premio of premios) {
+    const visto = vistos.get(premio.id)
+    if (!visto || visto.ilegible) continue
+    if (visto.faltante === null && visto.monto > 0) return { aplica: { id: premio.id, renglonId: visto.renglonId }, porCompletar }
+    if (visto.faltante !== null) porCompletar ??= { id: premio.id, faltante: visto.faltante }
+  }
+  return { aplica: null, porCompletar }
 }
 
 /**
@@ -442,20 +525,43 @@ async function indiceEnElCarrito(tx: TxConReintento, orderId: string, renglonId:
 
 /**
  * Lo que la tienda le ofrece elegir, sólo leyendo (R4: nunca crea la configuración de lealtad) y sólo si su función está prendida:
- * el premio PENDING vigente con los sellos prendidos; los puntos como `getCustomerLoyalty` (`loyalty.mobile.service.ts`) cuando ya
- * alcanzan el mínimo; el campo de cupón si el negocio tiene uno vigente que la tienda puede aplicar (R2: sin aprobación ni cortesía).
+ * los premios de sellos PENDING y vigentes (hasta 100, del más viejo al más nuevo: el primero que aplica a la cuenta lo decide la
+ * simulación, `elegirPremioQueAplica`); los puntos como `getCustomerLoyalty` (`loyalty.mobile.service.ts`) cuando ya alcanzan el mínimo;
+ * el campo de cupón si el negocio tiene uno vigente que la tienda puede aplicar (R2: sin aprobación ni cortesía).
  */
-export async function ofertaDeBeneficios(venueId: string, customerId: string): Promise<OfertaDeBeneficios> {
+async function leerOferta(
+  venueId: string,
+  customerId: string,
+  /** Ronda 3 · R7: el premio que eligió la clienta entra en el lote aunque no esté entre los 100 más viejos. */
+  premioElegidoId?: string | null,
+): Promise<{ oferta: OfertaDeBeneficios; premios: PremioOfrecible[] }> {
   const ahora = new Date()
   const config = await prisma.loyaltyConfig.findUnique({ where: { venueId } })
+  const pendienteYVigente = {
+    venueId,
+    customerId,
+    status: StampRewardStatus.PENDING,
+    OR: [{ expiresAt: null }, { expiresAt: { gt: ahora } }],
+  }
+  const select = { id: true, rewardLabel: true, rewardType: true } as const
   // hz:be99f328:D42: el premio de sellos sólo depende de la tarjeta de sellos, no del interruptor de PUNTOS.
-  const premio = config?.stampsEnabled
-    ? await prisma.stampReward.findFirst({
-        where: { venueId, customerId, status: StampRewardStatus.PENDING, OR: [{ expiresAt: null }, { expiresAt: { gt: ahora } }] },
+  const filas = config?.stampsEnabled
+    ? await prisma.stampReward.findMany({
+        where: pendienteYVigente,
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-        select: { id: true, rewardLabel: true },
+        // H8 (Codex código r1): hasta 100 candidatos, evaluados con una sola lectura por lote: con 20, el único que aplicaba podía
+        // quedar fuera. ponytail: tope de 100 (el mismo del escaneo); pasado 100, los más nuevos no se OFRECEN hasta cobrar los viejos,
+        // pero el ELEGIDO siempre entra (abajo). Para subirlo, paginar con un cursor (createdAt, id) en vez de crecer el take.
+        take: 100,
+        select,
       })
-    : null
+    : []
+  // Ronda 3 · R7: si quedaba fuera, la simulación sí lo canjeaba (el total traía el descuento) y `oferta.premio` salía vacío.
+  if (config?.stampsEnabled && premioElegidoId && !filas.some(f => f.id === premioElegidoId)) {
+    const elegido = await prisma.stampReward.findFirst({ where: { ...pendienteYVigente, id: premioElegidoId }, select })
+    if (elegido) filas.push(elegido)
+  }
+  const premios: PremioOfrecible[] = filas.map(p => ({ id: p.id, etiqueta: p.rewardLabel, rewardType: p.rewardType }))
 
   let puntos: OfertaDeBeneficios['puntos'] = null
   if (config?.active) {
@@ -488,7 +594,17 @@ export async function ofertaDeBeneficios(venueId: string, customerId: string): P
     select: { id: true },
   })
 
-  return { premio: premio ? { id: premio.id, etiqueta: premio.rewardLabel } : null, puntos, cupon: !!cupon }
+  // Sin cuenta con qué comparar, el que se ofrece es el más viejo; al cotizar, la simulación elige el que aplica.
+  const [masViejo] = premios
+  return {
+    oferta: { premio: masViejo ? { id: masViejo.id, etiqueta: masViejo.etiqueta } : null, puntos, cupon: !!cupon },
+    premios,
+  }
+}
+
+/** La oferta de la clienta: lo mismo que `leerOferta`, sin la lista de premios que sólo usa la cotización. */
+export async function ofertaDeBeneficios(venueId: string, customerId: string): Promise<OfertaDeBeneficios> {
+  return (await leerOferta(venueId, customerId)).oferta
 }
 
 // ── cotizar ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -597,7 +713,7 @@ async function simularLaCadena(
   quote: CarritoCotizado,
   customerId: string,
   eleccion: EleccionDeBeneficios,
-  premioOfrecido?: string,
+  premiosOfrecidos?: PremioOfrecible[],
   puntosOfrecidos?: number,
 ) {
   const folio = `COTIZACION-${cuid()}`
@@ -617,7 +733,7 @@ async function simularLaCadena(
         paymentMode: 'PAY_AT_PICKUP',
       })
       throw new Simulada(
-        await aplicarBeneficiosEnTx(tx, { venueId, orderId, customerId, eleccion }, { tolerante: true, premioOfrecido, puntosOfrecidos }),
+        await aplicarBeneficiosEnTx(tx, { venueId, orderId, customerId, eleccion }, { tolerante: true, premiosOfrecidos, puntosOfrecidos }),
       )
     },
     { etiqueta: 'simularLaCadena', ...SIMULACION.transaccion },
@@ -672,8 +788,8 @@ export async function cotizarConBeneficios(
   const inicio = Date.now()
   let calculados = false
   try {
-    const oferta = await ofertaDeBeneficios(venueId, customerId)
-    const r = await simularLaCadena(venueId, quote, customerId, o.eleccion ?? {}, oferta.premio?.id, oferta.puntos?.maxPuntos)
+    const { oferta, premios } = await leerOferta(venueId, customerId, o.eleccion?.premioId)
+    const r = await simularLaCadena(venueId, quote, customerId, o.eleccion ?? {}, premios, oferta.puntos?.maxPuntos)
     // r6: o se calcula todo o no se calcula. Con más filas que el tope del desglose, no se anuncian beneficios con detalle incompleto.
     if (r.aplicadosCompletos === false) {
       logger.warn('[OnlineOrdering] la cotización sale sin beneficios: el desglose pasa del tope', {
@@ -684,17 +800,33 @@ export async function cotizarConBeneficios(
       return { ...quote, beneficios: { calculados: false } }
     }
     calculados = true
-    // D8: donde cae el premio ofrecido: el de lo aplicado si es el que eligió; si no lo eligió, donde caería.
-    const ofrecido = oferta.premio
-    const lineIndex =
-      ofrecido && o.eleccion?.premioId === ofrecido.id ? r.aplicados.find(a => a.tipo === 'PREMIO')?.lineIndex : r.premioOfrecidoEn
+    // Codex código r1 · H7: el premio que se ofrece es uno que APLICA a esta cuenta: el que la clienta ELIGIÓ si quedó aplicado; si no,
+    // el más viejo que aplica (lo eligió la simulación). Si ninguno aplica, ninguno: nunca el más viejo a secas.
+    const etiquetaDe = (id: string) => premios.find(p => p.id === id)?.etiqueta ?? ''
+    const elegido = o.eleccion?.premioId ? premios.find(p => p.id === o.eleccion?.premioId) : undefined
+    const elegidoAplicado = elegido && r.premio
+    const ofrecido = elegidoAplicado
+      ? { id: elegido.id, etiqueta: elegido.etiqueta }
+      : r.premioOfrecido
+        ? { id: r.premioOfrecido.id, etiqueta: etiquetaDe(r.premioOfrecido.id) }
+        : null
+    const premioPorCompletar = r.premioPorCompletar
+      ? { premioId: r.premioPorCompletar.id, nombre: etiquetaDe(r.premioPorCompletar.id), faltante: r.premioPorCompletar.faltante }
+      : undefined
+    // D8: donde cae el premio ofrecido: el de lo aplicado si es el que eligió; si no, donde caería.
+    const lineIndex = elegidoAplicado ? r.aplicados.find(a => a.tipo === 'PREMIO')?.lineIndex : r.premioOfrecidoEn
     // W7: los puntos que de verdad se usarían (la regla del canje en su punto de la cadena), además del máximo de su saldo.
     const puntos = oferta.puntos && r.puntosUsables ? { ...oferta.puntos, usables: r.puntosUsables } : oferta.puntos
     return {
       ...quote,
       totalConBeneficios: r.total,
       aplicados: r.aplicados,
-      oferta: { ...oferta, puntos, ...(ofrecido && lineIndex !== undefined ? { premio: { ...ofrecido, lineIndex } } : {}) },
+      oferta: {
+        ...oferta,
+        puntos,
+        premio: ofrecido ? { id: ofrecido.id, etiqueta: ofrecido.etiqueta, ...(lineIndex !== undefined ? { lineIndex } : {}) } : null,
+        ...(premioPorCompletar ? { premioPorCompletar } : {}),
+      },
       descartados: r.descartados,
       beneficios: { calculados: true },
     }

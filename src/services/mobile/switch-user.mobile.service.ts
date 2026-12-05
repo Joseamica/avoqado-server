@@ -44,6 +44,7 @@ import { SELECT_FILA_DE_ROL } from '../../lib/permisosDelRol'
 import { getRoleDisplayNamesForVenues } from '../dashboard/venueRoleConfig.dashboard.service'
 import * as jwtService from '../../jwt.service'
 import { logAction } from '../dashboard/activity-log.service'
+import { versionAlMenos } from '../dashboard/receiptLayout/readiness.service'
 import crypto from 'crypto'
 
 /**
@@ -78,6 +79,22 @@ export interface SwitchUserParams {
   /** Bloqueo de pantalla: la persona que NO puede entrar por esta búsqueda (la titular de la sesión). Si su PIN cambió a la
    *  mitad, sin esto la búsqueda la encontraría a ella misma y la «relevaría». */
   excluirStaffId?: string | null
+  /** hz:4e87da3e:D2 · la app que pide el relevo (`x-device-platform`, `x-app-version`, tal como llegan). OBLIGATORIO para que
+   *  ningún llamador olvide el corte (C1): decide si la sesión de quien sale se cierra ya o al primer uso de quien entra. */
+  app: { plataforma: unknown; version: unknown }
+}
+
+/**
+ * hz:4e87da3e:D2 (dirección F) · ¿la sesión de quien sale se cierra al PRIMER USO de quien entra, en vez de en el PIN?
+ *
+ * Sólo ANDROID (WINDOWS también manda ANDROID) desde 2.25.24: antes de esa versión la app guardaba una renovación tardía de A
+ * encima de la llave de B sin revisar quién estaba en la tablet (revisor F r1), y con A viva eso dejaba a B operando como A.
+ * iOS, las viejas, sin cabecera o ilegibles: el camino de hoy. La misma forma que `esColaConDefectoH1`
+ * (`order.mobile.controller.ts`); no el número `x-app-version-code`, que se repite entre 2.25.21 y 2.25.25.
+ */
+export function relevoAlPrimerUso(plataforma: unknown, version: unknown): boolean {
+  if (typeof plataforma !== 'string' || plataforma.trim().toUpperCase() !== 'ANDROID') return false
+  return versionAlMenos(typeof version === 'string' ? version : null, '2.25.24')
 }
 
 /**
@@ -112,7 +129,8 @@ export async function validarSesionDelAparato(p: {
   //
   // ⚠️ «De ESTE venue» vale para una sesión que entró por PIN, que está anclada a su sucursal (la renovación
   // tampoco la deja cambiarse). Una sesión de contraseña (o passkey, o Google) SÍ puede cambiarse de sucursal al
-  // renovar, y su fila se queda anotada donde nació a propósito («sacar esta tablet» la busca ahí). Exigirle a ésa
+  // renovar; su fila se queda donde nació a propósito y anota en `venuesConLlave` a dónde se cambió (D13: «sacar esta
+  // tablet» la encuentra en las dos sucursales). Exigirle a ésa
   // la sucursal de entrada dejaba a un dueño con varias sucursales sin poder «Cambiar usuario» en la que se cambió
   // (decía «PIN incorrecto» con el PIN correcto, 30-nov). La ruta ya exige que quien llama pertenezca a ESTE venue
   // (`requireVenueMembership`), así que relevar aquí es lo mismo que ya podía hacer renovando.
@@ -240,12 +258,33 @@ export async function switchUserByPin(params: SwitchUserParams) {
   // el DUEÑO sacaba el aparato justo entre las dos, no encontraba nada vivo y la sesión de quien entraba nacía viva. Ahora uno
   // espera al otro: o «Sacar aparato» cierra antes a quien sale (y el reclamo pierde) o cierra después a quien entró. De paso, si
   // crear falla, el reclamo se deshace y quien estaba sigue adentro.
+  //
+  // hz:4e87da3e:D2 (dirección F): con la app nueva (`relevoAlPrimerUso`) A NO se cierra aquí. Se comprueba viva bajo el candado y
+  // B nace «pendiente»: A se cierra cuando B se usa por primera vez (`activarSiPendiente`). Si esta respuesta se pierde, A sigue
+  // viva y la tablet no sale a «Iniciar sesión»; la B que nunca llegó jamás se activa. Con la app vieja, el camino de siempre.
+  const alPrimerUso = relevoAlPrimerUso(params.app?.plataforma, params.app?.version)
   const session = await prisma.$transaction(async tx => {
     if (aparato) await tomarCandadoDelAparato(tx, aparato)
-    const reclamada = await revokeSession(sesionActualId, MOTIVO_RELEVO, tx)
-    if (reclamada === 0) {
-      logger.warn(`🔐 [SWITCH-USER] Relevo perdido: otra petición ya tomó esta sesión | venue=${venueId}`)
-      throw new AuthenticationError(ERROR_GENERICO)
+    if (alPrimerUso) {
+      const viva = await tx.session.findFirst({
+        where: { id: sesionActualId, revokedAt: null },
+        select: { id: true, venueId: true, venuesConLlave: true },
+      })
+      if (!viva) {
+        logger.warn(`🔐 [SWITCH-USER] Relevo rechazado: la sesión saliente se cerró antes del candado | venue=${venueId}`)
+        throw new AuthenticationError(ERROR_GENERICO)
+      }
+      // Codex código r3 #1: quien sale queda anotada en ESTA sucursal (aquí opera la tablet). Si se cambió antes de D13 su lista
+      // quedó vacía, y con B ya cerrada sin usarse «Sacar aparato» aquí no la encontraba.
+      if (viva.venueId !== venueId && !viva.venuesConLlave.includes(venueId)) {
+        await tx.session.update({ where: { id: sesionActualId }, data: { venuesConLlave: { push: venueId } } })
+      }
+    } else {
+      const reclamada = await revokeSession(sesionActualId, MOTIVO_RELEVO, tx)
+      if (reclamada === 0) {
+        logger.warn(`🔐 [SWITCH-USER] Relevo perdido: otra petición ya tomó esta sesión | venue=${venueId}`)
+        throw new AuthenticationError(ERROR_GENERICO)
+      }
     }
 
     // La sesión entrante cuelga de la saliente (`parentSessionId`): así la bitácora puede
@@ -257,6 +296,7 @@ export async function switchUserByPin(params: SwitchUserParams) {
         authMethod: AuthMethod.PIN,
         parentSessionId: sesionActualId,
         deviceId: aparato,
+        ...(alPrimerUso ? { pendienteDeUso: true } : {}),
       },
       tx,
     )
@@ -267,7 +307,8 @@ export async function switchUserByPin(params: SwitchUserParams) {
   // token del anterior seguía devolviendo 200 durante un minuto entero después del relevo — en un
   // mostrador, tiempo de sobra para justo lo que esta feature viene a cerrar.
   // hz:5e806e4b:D7: con su motivo: las consultas tardías de quien salió oyen «fue un relevo» (`SESSION_SWITCHED_USER`).
-  await invalidateSession(sesionActualId, MOTIVO_RELEVO)
+  // hz:4e87da3e:D2: al primer uso, la lápida, el socket y la bitácora los pone `activarSiPendiente` (A sigue sirviendo hasta entonces).
+  if (!alPrimerUso) await invalidateSession(sesionActualId, MOTIVO_RELEVO)
 
   // 🔴 Y el socket. Revocar corta el acceso HTTP, pero una conexión ya abierta vive aparte: sin
   // esto el aparato sigue recibiendo eventos en tiempo real bajo la identidad de quien acaba de
@@ -275,7 +316,7 @@ export async function switchUserByPin(params: SwitchUserParams) {
   // el cambio de contraseña y la detección de reúso del refresh. Nunca lanza (ver su docstring),
   // así que no necesita su propio try/catch: un socket que no se pudo cerrar no puede impedir
   // que alguien tome el aparato.
-  socketManager.disconnectBySession(sesionActualId)
+  if (!alPrimerUso) socketManager.disconnectBySession(sesionActualId)
 
   // Tokens con el MISMO criterio que el login móvil: `pos: true` (access corto, este carril lo
   // usan sólo avoqado-android y avoqado-ios) y el `sid` de la sesión recién creada en ambos.
@@ -298,14 +339,16 @@ export async function switchUserByPin(params: SwitchUserParams) {
   // Bitácora: un relevo de aparato es exactamente lo que un dueño audita cuando algo no cuadra en
   // un turno. Fire-and-forget FUERA de cualquier transacción, como manda la regla del repo: que
   // la bitácora falle no puede impedir que alguien tome posesión de la caja.
-  void logAction({
-    action: 'POS_USER_SWITCHED',
-    entity: 'Session',
-    entityId: session.id,
-    staffId: staffVenue.staffId,
-    venueId,
-    data: { sesionSaliente: sesionActualId, staffSaliente: staffSalienteId ?? null, method: 'pin' },
-  })
+  // hz:4e87da3e:D2 N6: al primer uso, la deja `activarSiPendiente` (un PIN cuya respuesta se perdió no cambió de manos el aparato).
+  if (!alPrimerUso)
+    void logAction({
+      action: 'POS_USER_SWITCHED',
+      entity: 'Session',
+      entityId: session.id,
+      staffId: staffVenue.staffId,
+      venueId,
+      data: { sesionSaliente: sesionActualId, staffSaliente: staffSalienteId ?? null, method: 'pin' },
+    })
 
   logger.info(`🔐 [SWITCH-USER] ${staffVenue.staff.email} tomó el aparato | venue=${venueId}`)
 

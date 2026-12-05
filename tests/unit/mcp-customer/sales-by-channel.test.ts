@@ -85,24 +85,27 @@ describe('🔴 todos los planes (decisión del founder del 22-nov): sin candado 
     expect(out.byOrderType).toEqual([expect.objectContaining({ key: 'DINE_IN' })])
   })
 
-  it('sin fechas, en un negocio Gratis se le da «hoy» en vez de rechazarlo', async () => {
+  // «Hoy» es el día de negocio (hz:117e7d39:D6): a la 1:30 a. m. del 6 todavía es el 5, de 4:00 a. m. a 3:59:59.999 del 6.
+  const A_LA_UNA_Y_MEDIA = new Date('2026-12-06T07:30:00.000Z')
+  afterEach(() => jest.useRealTimers())
+
+  it('sin fechas, en un negocio Gratis se le da «hoy» (de negocio) en vez de rechazarlo', async () => {
+    jest.useFakeTimers({ now: A_LA_UNA_Y_MEDIA, doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate'] })
     mockRangoBloqueado.mockResolvedValueOnce(true).mockResolvedValue(false)
     mockGetSalesSummary.mockResolvedValue({ summary: { netSales: 10 }, byChannel: [], byOrderType: [] })
     const out = parse(await call({ venueId: 'v1' }))
     const { startDate, endDate } = mockGetSalesSummary.mock.calls[0][1]
-    const dia = (iso: string) => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' })
-    expect(dia(startDate)).toBe(dia(endDate))
-    expect(dia(endDate)).toBe(new Date().toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' }))
+    expect([startDate, endDate]).toEqual(['2026-12-05T10:00:00.000Z', '2026-12-06T09:59:59.999Z'])
     expect(out.headline).toMatchObject({ netSales: 10 })
   })
 
-  it('🔴 Codex r7 #1 · sólo con la fecha final de hoy, un negocio Gratis también recibe «hoy»', async () => {
+  it('🔴 Codex r7 #1 · sólo con la fecha final de hoy (de negocio), un negocio Gratis también recibe «hoy»', async () => {
+    jest.useFakeTimers({ now: A_LA_UNA_Y_MEDIA, doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate'] })
     mockRangoBloqueado.mockResolvedValueOnce(true).mockResolvedValue(false)
     mockGetSalesSummary.mockResolvedValue({ summary: { netSales: 10 }, byChannel: [], byOrderType: [] })
-    const hoy = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' })
-    const out = parse(await call({ venueId: 'v1', toDate: hoy }))
+    const out = parse(await call({ venueId: 'v1', toDate: '2026-12-05' }))
     const { startDate } = mockGetSalesSummary.mock.calls[0][1]
-    expect(new Date(startDate).toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' })).toBe(hoy)
+    expect(startDate).toBe('2026-12-05T10:00:00.000Z')
     expect(out.headline).toMatchObject({ netSales: 10 })
   })
 
@@ -114,9 +117,9 @@ describe('🔴 todos los planes (decisión del founder del 22-nov): sin candado 
   })
 
   it('sólo con una fecha final de otro día, un negocio Gratis recibe el aviso de plan', async () => {
+    jest.useFakeTimers({ now: A_LA_UNA_Y_MEDIA, doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate'] })
     mockRangoBloqueado.mockResolvedValueOnce(true)
-    const ayer = new Date(Date.now() - 86_400_000).toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' })
-    const out = parse(await call({ venueId: 'v1', toDate: ayer }))
+    const out = parse(await call({ venueId: 'v1', toDate: '2026-12-04' }))
     expect(out).toMatchObject({ ok: false, planRequired: true })
     expect(mockGetSalesSummary).not.toHaveBeenCalled()
   })
@@ -172,17 +175,30 @@ describe('rangoDelNegocio (Codex r2 #7)', () => {
     expect(Math.round(dias)).toBe(7)
   })
 
+  it('🔴 son días de negocio (hz:117e7d39:D6): a la 1:30 a. m. del 6 «hoy» es el 5, de las 4:00 a. m. a las 3:59:59.999 del 6', () => {
+    jest.useFakeTimers({ now: new Date('2026-12-06T07:30:00.000Z'), doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate'] })
+    try {
+      expect(rangoDelNegocio('America/Mexico_City')).toEqual({ startDate: '2026-11-29T10:00:00.000Z', endDate: '2026-12-06T09:59:59.999Z' })
+      expect(rangoDelNegocio('America/Tijuana', '2026-12-05', '2026-12-05')).toEqual({
+        startDate: '2026-12-05T12:00:00.000Z',
+        endDate: '2026-12-06T11:59:59.999Z',
+      })
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
   it('🔴 Codex r8 #1 · sólo con la fecha final son los siete días que terminan ese día (no un rango al revés)', () => {
     expect(rangoDelNegocio('America/Mexico_City', undefined, '2026-11-01')).toEqual({
-      startDate: '2026-10-26T06:00:00.000Z',
-      endDate: '2026-11-02T05:59:59.999Z',
+      startDate: '2026-10-26T10:00:00.000Z',
+      endDate: '2026-11-02T09:59:59.999Z',
     })
   })
 
-  it('las fechas van en días del negocio', () => {
+  it('las fechas van en días de negocio (de 4:00 a. m. a 3:59:59.999 a. m. del día siguiente)', () => {
     expect(rangoDelNegocio('America/Mexico_City', '2026-11-01', '2026-11-07')).toEqual({
-      startDate: '2026-11-01T06:00:00.000Z',
-      endDate: '2026-11-08T05:59:59.999Z',
+      startDate: '2026-11-01T10:00:00.000Z',
+      endDate: '2026-11-08T09:59:59.999Z',
     })
   })
 

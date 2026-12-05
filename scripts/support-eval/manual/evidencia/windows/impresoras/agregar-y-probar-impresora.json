@@ -1,31 +1,31 @@
 {
   "pagina": "windows/impresoras/agregar-y-probar-impresora",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627",
+  "sourceRef": "f0c4782deae2d2d6db3ee0bbcbb9f41d39294ce2",
   "version": "rama feat/ajustes-en-dos-columnas en 40748df7 (árbol 2.25.65-escritorio, sin publicar; sale en 2.25.66 o después)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 818,
+      "linea": 824,
       "cita": "label = \"Ajustes\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 820,
+      "linea": 826,
       "cita": "onClick = { abrirAjustes(null) },"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt",
-      "linea": 107,
+      "linea": 119,
       "cita": "seccion = SeccionDeAjustes.HARDWARE,"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt",
-      "linea": 109,
+      "linea": 121,
       "cita": "titulo = \"Impresoras y cajón\","
     },
     {
@@ -49,25 +49,25 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 576,
+      "linea": 578,
       "cita": "title = SeccionDeAjustes.HARDWARE.titulo,"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 581,
+      "linea": 583,
       "cita": "label = \"Impresoras y cajón\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 583,
+      "linea": 585,
       "cita": "onClick = { abrirAjustes(IdsDeAjustes.IMPRESORAS) },"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 1176,
+      "linea": 1187,
       "cita": "PaginaDeImpresoras(c, viewModel.printerService, printConfig, nombreDelAparato, viewModel.ligaDeImpresorasDelPanel)"
     },
     {
@@ -115,7 +115,7 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/printing/presentation/PrinterConfigSheet.kt",
-      "linea": 187,
+      "linea": 189,
       "cita": "text = \"Configurar impresora\","
     },
     {
@@ -127,7 +127,7 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/printing/presentation/PrinterConfigSheet.kt",
-      "linea": 243,
+      "linea": 245,
       "cita": "SectionHeader(\"Funciones\")"
     },
     {
@@ -151,25 +151,25 @@
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/printing/presentation/PrinterConfigSheet.kt",
-      "linea": 428,
+      "linea": 455,
       "cita": "Text(\"Imprimir comandas automáticamente\", modifier = Modifier.weight(1f))"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/printing/data/PrinterService.kt",
-      "linea": 1511,
+      "linea": 1506,
       "cita": ".filter { it.isEnabled && it.autoPrintKitchenTickets && it.hasRole(PrinterRole.KITCHEN) }"
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/printing/presentation/PrinterConfigSheet.kt",
-      "linea": 529,
+      "linea": 556,
       "cita": "text = if (isPrinting) \"Imprimiendo...\" else \"Imprimir página de prueba\","
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/printing/presentation/PrinterConfigSheet.kt",
-      "linea": 535,
+      "linea": 562,
       "cita": "feedbackMessage = \"Página de prueba enviada\""
     }
   ],
@@ -190,7 +190,7 @@
     {
       "ruta": "Quién: «Impresoras y cajón» directo en Más (Hardware y aparatos), sin candado de rol",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 575
+      "linea": 577
     },
     {
       "ruta": "Antes WINDOWS: no hay Bluetooth propio en escritorio (sólo un COM emparejado)",
@@ -215,17 +215,17 @@
     {
       "ruta": "Problema WINDOWS: la búsqueda pide las «USB» al reemplazo de escritorio",
       "archivo": "app/src/main/java/com/avoqado/pos/printing/data/PrinterService.kt",
-      "linea": 1586
+      "linea": 1581
     },
     {
       "ruta": "Problema WINDOWS: sin adaptador Bluetooth la búsqueda Bluetooth no agrega nada",
       "archivo": "app/src/main/java/com/avoqado/pos/printing/data/PrinterService.kt",
-      "linea": 1682
+      "linea": 1677
     },
     {
       "ruta": "Problema WINDOWS: el renglón muestra el nombre que puso la búsqueda",
       "archivo": "app/src/main/java/com/avoqado/pos/printing/data/model/PrinterModels.kt",
-      "linea": 192
+      "linea": 215
     },
     {
       "ruta": "Paso 3: el alta a mano es por dirección IP (impresoras de red)",
@@ -235,22 +235,22 @@
     {
       "ruta": "Quién: «Ajustes» e «Impresoras y cajón» sin candado de rol",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 815
+      "linea": 821
     },
     {
       "ruta": "Problema: estados Responde / No responde / Sin comprobar",
       "archivo": "app/src/main/java/com/avoqado/pos/printing/data/model/PrinterModels.kt",
-      "linea": 249
+      "linea": 272
     },
     {
       "ruta": "Problema: estados Responde / No responde / Sin comprobar",
       "archivo": "app/src/main/java/com/avoqado/pos/printing/data/model/PrinterModels.kt",
-      "linea": 251
+      "linea": 274
     },
     {
       "ruta": "Problema: estados Responde / No responde / Sin comprobar",
       "archivo": "app/src/main/java/com/avoqado/pos/printing/data/model/PrinterModels.kt",
-      "linea": 254
+      "linea": 277
     },
     {
       "ruta": "Problema: el renglón pinta el estado de la impresora",
@@ -260,12 +260,12 @@
     {
       "ruta": "Problema: «Sin comprobar» = todavía no se sabe (la de red se prueba al abrir)",
       "archivo": "app/src/main/java/com/avoqado/pos/printing/data/PrinterService.kt",
-      "linea": 393
+      "linea": 392
     },
     {
       "ruta": "Problema WINDOWS: una cola de Windows se prueba al abrir sin abrirla; un COM se queda «Sin comprobar»",
       "archivo": "app/src/main/java/com/avoqado/pos/printing/data/PrinterService.kt",
-      "linea": 637
+      "linea": 636
     },
     {
       "ruta": "Problema WINDOWS: estaLista sólo contesta para colas (un COM no se prueba sin abrirlo)",
@@ -350,12 +350,37 @@
     {
       "ruta": "Problema: Eliminar impresora",
       "archivo": "app/src/main/java/com/avoqado/pos/printing/presentation/PrinterConfigSheet.kt",
-      "linea": 585
+      "linea": 612
     },
     {
       "ruta": "Problema: Eliminar impresora (confirmación)",
       "archivo": "app/src/main/java/com/avoqado/pos/printing/presentation/PrinterConfigSheet.kt",
-      "linea": 603
+      "linea": 630
+    },
+    {
+      "ruta": "Problema: acentos chinos o QR como texto → ajuste bajo «Tabla de acentos»",
+      "archivo": "app/src/main/java/com/avoqado/pos/printing/presentation/PrinterConfigSheet.kt",
+      "linea": 380
+    },
+    {
+      "ruta": "Problema: el interruptor «Impresora genérica: corregir acentos y QR»",
+      "archivo": "app/src/main/java/com/avoqado/pos/printing/presentation/PrinterConfigSheet.kt",
+      "linea": 411
+    },
+    {
+      "ruta": "Problema: su ayuda «Actívalo si los acentos salen como letras chinas o el QR sale como texto.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/printing/presentation/PrinterConfigSheet.kt",
+      "linea": 421
+    },
+    {
+      "ruta": "Problema: el texto del interruptor",
+      "archivo": "app/src/main/java/com/avoqado/pos/printing/presentation/PrinterConfigSheet.kt",
+      "linea": 761
+    },
+    {
+      "ruta": "Problema: luego «Imprimir página de prueba»",
+      "archivo": "app/src/main/java/com/avoqado/pos/printing/presentation/PrinterConfigSheet.kt",
+      "linea": 556
     }
   ],
   "aparato": {

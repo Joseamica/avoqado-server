@@ -7,6 +7,9 @@
 import { NextFunction, Request, Response } from 'express'
 
 import logger from '../../config/logger'
+
+/** hz:4e87da3e:D2 · la app que pide el relevo, tal como llega: el servicio decide con `relevoAlPrimerUso`. */
+const appDe = (req: Request) => ({ plataforma: req.headers['x-device-platform'], version: req.headers['x-app-version'] })
 import { switchUserByPin } from '../../services/mobile/switch-user.mobile.service'
 import {
   learnScreenLockPin as learnScreenLockPinService,
@@ -32,6 +35,7 @@ export const switchUser = async (req: Request, res: Response, next: NextFunction
       sesionActualId: ctx?.sid ?? null,
       staffSalienteId: ctx?.userId ?? null,
       deviceId: typeof req.headers['x-device-id'] === 'string' ? req.headers['x-device-id'] : null,
+      app: appDe(req),
     })
 
     logger.info('Cambio de usuario por PIN', { venueId, entra: resultado.user.id, sale: ctx?.userId ?? null })
@@ -60,6 +64,7 @@ export const screenUnlock = async (req: Request, res: Response, next: NextFuncti
       sesionActualId: ctx?.sid ?? null,
       staffId: ctx?.userId,
       deviceId: typeof req.headers['x-device-id'] === 'string' ? req.headers['x-device-id'] : null,
+      app: appDe(req),
     })
     res.status(200).json(resultado)
   } catch (error) {

@@ -8,13 +8,13 @@
 import { StaffRole } from '@prisma/client'
 import { getEffectiveRolePermissions, hasPermission } from '@/lib/permissions'
 import {
-  ESCRITURA_DE_LISTA_EXACTA,
   SIN_PERMISOS,
   candadoDelPuesto,
   candadosDePuestos,
   efectivosDeFila,
   efectivosDeFilaParaLaSesionDelPanel,
   esListaExacta,
+  escrituraAbierta,
   filaConcede,
   filaConcedeSinQueQuitarConceda,
   type FilaDeRol,
@@ -102,23 +102,42 @@ describe('lector único: lista exacta = lo que dice la lista', () => {
   })
 })
 
-describe('fase 1 = sólo lectura', () => {
-  it('la escritura de listas exactas está apagada (se prende en la fase 1b)', () => {
-    expect(ESCRITURA_DE_LISTA_EXACTA).toBe(false)
+describe('la escritura de listas exactas y el candado del puesto', () => {
+  const conMarca = (fila: unknown) => ({ platformSettings: { findUnique: jest.fn().mockResolvedValue(fila) } }) as never
+
+  it('la escritura se abre sólo con la marca `listasExactasDesde` (la pone el script de la fase 3)', async () => {
+    expect(await escrituraAbierta(conMarca(null))).toBe(false)
+    expect(await escrituraAbierta(conMarca({ listasExactasDesde: null }))).toBe(false)
+    expect(await escrituraAbierta(conMarca({ listasExactasDesde: new Date() }))).toBe(true)
   })
 
-  it('el candado del puesto es un pg_advisory_xact_lock por negocio y puesto', async () => {
+  it('escrituraAbierta lee la base en cada llamada (sin memoria en el proceso)', async () => {
+    const tx = conMarca({ listasExactasDesde: new Date() }) as unknown as { platformSettings: { findUnique: jest.Mock } }
+    await escrituraAbierta(tx as never)
+    await escrituraAbierta(tx as never)
+    expect(tx.platformSettings.findUnique).toHaveBeenCalledTimes(2)
+    expect(tx.platformSettings.findUnique).toHaveBeenCalledWith({ where: { id: 'default' }, select: { listasExactasDesde: true } })
+  })
+
+  it('el candado del puesto aparta la tabla (ROW EXCLUSIVE) y toma un pg_advisory_xact_lock por negocio y puesto', async () => {
     const executeRaw = jest.fn().mockResolvedValue(1)
     await candadoDelPuesto({ $executeRaw: executeRaw } as never, 'venue-1', StaffRole.WAITER)
-    const [partes, llaves] = executeRaw.mock.calls[0]
+    expect(executeRaw.mock.calls[0][0].join('?')).toBe('LOCK TABLE "VenueRolePermission" IN ROW EXCLUSIVE MODE')
+    const [partes, llaves] = executeRaw.mock.calls[1]
     expect(partes.join('?')).toContain('pg_advisory_xact_lock(hashtext(llave))')
     expect(llaves).toEqual(['puesto:venue-1:WAITER'])
   })
 
-  it('varios candados van en UNA consulta, sin repetidos y en orden estable', async () => {
+  it('varios candados van en UNA consulta, sin repetidos y en orden estable (después de apartar la tabla)', async () => {
     const executeRaw = jest.fn().mockResolvedValue(1)
     await candadosDePuestos({ $executeRaw: executeRaw } as never, ['v-b', 'v-a', 'v-b'], StaffRole.MANAGER)
-    expect(executeRaw).toHaveBeenCalledTimes(1)
-    expect(executeRaw.mock.calls[0][1]).toEqual(['puesto:v-a:MANAGER', 'puesto:v-b:MANAGER'])
+    expect(executeRaw).toHaveBeenCalledTimes(2)
+    expect(executeRaw.mock.calls[1][1]).toEqual(['puesto:v-a:MANAGER', 'puesto:v-b:MANAGER'])
+  })
+
+  it('sin puestos no aparta nada', async () => {
+    const executeRaw = jest.fn().mockResolvedValue(1)
+    await candadosDePuestos({ $executeRaw: executeRaw } as never, [], StaffRole.MANAGER)
+    expect(executeRaw).not.toHaveBeenCalled()
   })
 })

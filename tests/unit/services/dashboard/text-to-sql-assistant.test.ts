@@ -657,6 +657,7 @@ describe('TextToSqlAssistantService - Unit Tests', () => {
       expect(classification.dateRange).toEqual({
         from: expect.any(Date),
         to: expect.any(Date),
+        dias: expect.any(Object),
       })
       const customRange = classification.dateRange
       if (!customRange || typeof customRange === 'string') {
@@ -665,6 +666,8 @@ describe('TextToSqlAssistantService - Unit Tests', () => {
       const currentYear = new Date().getFullYear()
       expect(customRange.from.toISOString()).toBe(`${currentYear}-04-01T06:00:00.000Z`)
       expect(customRange.to.toISOString()).toBe(`${currentYear}-05-19T05:59:59.999Z`)
+      // Los días pedidos, para leerlos en la zona del negocio (hz:117e7d39:D6).
+      expect(customRange.dias).toEqual({ desde: `${currentYear}-04-01`, hasta: `${currentYear}-05-18` })
       expect(classification.wasDateExplicit).toBe(true)
       expect(classification.entityName).toBeUndefined()
     })
@@ -1347,6 +1350,7 @@ describe('TextToSqlAssistantService - Unit Tests', () => {
         expect(salesSpy).toHaveBeenCalledWith('venue-test', {
           from: new Date(`${currentYear}-04-01T06:00:00.000Z`),
           to: new Date(`${currentYear}-05-19T05:59:59.999Z`),
+          dias: { desde: `${currentYear}-04-01`, hasta: `${currentYear}-05-18` },
         })
       } finally {
         serviceWithInternals.learningService.recordChatInteraction = originalRecordChatInteraction

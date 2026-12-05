@@ -72,6 +72,7 @@ describe('list_applied_discounts (read)', () => {
       reason: 'X',
       page: undefined,
       pageSize: undefined,
+      diaDeNegocio: true, // el MCP siempre usa el día de negocio (hz:117e7d39:D6)
     })
     expect(out.ok).toBe(true)
     expect(out.porMotivo[1]).toEqual({ reason: 'Sin motivo', count: 1, amount: 15.5 })

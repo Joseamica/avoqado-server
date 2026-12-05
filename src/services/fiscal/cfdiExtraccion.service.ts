@@ -17,6 +17,7 @@ import {
 import { assembleSaleInput } from './assembleSaleInput'
 import { preserveUnknownStaffId } from '../../lib/activityAuditActor'
 import { validateBeforeStamp } from './cfdiValidation'
+import { csdExpiresAtSinComercio } from './autofacturaDelTicket'
 import { conceptoDesdeElPayload, MOTIVO_OCHO_SIN_REGLA, type AjusteAlCobro } from './reglaDelPac'
 import { aplicarAjustes, cuadrarPorTasa, montosDesdeDocumento, SIN_FILAS_D16, type ConceptoReal } from './globalPorTratamiento'
 import { bloquearOrdenParaFacturar } from './admisionIva'
@@ -808,6 +809,9 @@ export function facturaDeRemanentes(
   reasons.push(
     ...validateBeforeStamp({
       csdStatus: bundle.emisor.csdStatus,
+      // hz:b0c28cec:D3 (Codex r4): la fecha del CSD, sólo en un RFC sin comercio; así la comprobación previa frena antes de sacar la venta de
+      // la global. Con comercio, como antes.
+      csdExpiresAt: csdExpiresAtSinComercio(bundle),
       formaPago: venta.formaPago,
       receptor: params.receptor,
       items,

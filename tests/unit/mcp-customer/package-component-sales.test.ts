@@ -77,14 +77,14 @@ describe('package_component_sales', () => {
     expect(mockUnidades).not.toHaveBeenCalled()
   })
 
-  it('usa la consulta del reporte con el día completo en la zona del negocio, sin filtro de horas', async () => {
+  it('usa la consulta del reporte con el día de negocio completo en la zona del negocio, sin filtro de horas', async () => {
     mockVenueFind.mockResolvedValue({ timezone: 'America/Mexico_City' })
     await call({ venueId: 'v1', fromDate: '2026-11-01', toDate: '2026-11-20' })
     const [venueId, start, end, horas] = mockUnidades.mock.calls[0]
     expect(venueId).toBe('v1')
-    // 00:00 del 1-nov y 23:59:59.999 del 20-nov en Ciudad de México (UTC−6).
-    expect((start as Date).toISOString()).toBe('2026-11-01T06:00:00.000Z')
-    expect((end as Date).toISOString()).toBe('2026-11-21T05:59:59.999Z')
+    // Día de negocio (hz:117e7d39:D6): 4:00 a. m. del 1-nov a 3:59:59.999 a. m. del 21-nov en Ciudad de México (UTC−6).
+    expect((start as Date).toISOString()).toBe('2026-11-01T10:00:00.000Z')
+    expect((end as Date).toISOString()).toBe('2026-11-21T09:59:59.999Z')
     expect(horas).toBe('')
   })
 
@@ -141,8 +141,8 @@ describe('package_component_sales', () => {
     mockVenueFind.mockResolvedValue({ timezone: 'Pacific/Auckland' })
     await call({ venueId: 'v1', fromDate: '2026-11-20', toDate: '2026-11-20' })
     const [, start, end] = mockUnidades.mock.calls[0]
-    // 00:00 y 23:59:59.999 del 20-nov en Auckland (horario de verano, UTC+13).
-    expect([(start as Date).toISOString(), (end as Date).toISOString()]).toEqual(['2026-11-19T11:00:00.000Z', '2026-11-20T10:59:59.999Z'])
+    // 4:00 a. m. del 20-nov a 3:59:59.999 a. m. del 21-nov en Auckland (horario de verano, UTC+13).
+    expect([(start as Date).toISOString(), (end as Date).toISOString()]).toEqual(['2026-11-19T15:00:00.000Z', '2026-11-20T14:59:59.999Z'])
   })
 
   it('Codex r3 #3: un día que la zona del negocio se saltó (Samoa, 30-dic-2011) se rechaza, sin leer otro día', async () => {
@@ -161,12 +161,23 @@ describe('package_component_sales', () => {
         await call({ venueId: 'v1', fromDate: '2026-11-01', toDate: '2026-11-01' })
         const [, start, end] = mockUnidades.mock.calls[0]
         expect([(start as Date).toISOString(), (end as Date).toISOString()]).toEqual([
-          '2026-11-01T06:00:00.000Z',
-          '2026-11-02T05:59:59.999Z',
+          '2026-11-01T10:00:00.000Z',
+          '2026-11-02T09:59:59.999Z',
         ])
       }
     } finally {
       process.env.TZ = tzAntes
+    }
+  })
+
+  it('🔴 sin fechas, a la 1:30 a. m. del 6: de hace 30 días de negocio a hoy de negocio (el 5), con la venta de la 1:30 dentro (hz:117e7d39:D6)', async () => {
+    jest.useFakeTimers({ now: new Date('2026-12-06T07:30:00.000Z'), doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate'] })
+    try {
+      await call({ venueId: 'v1' })
+      const [, start, end] = mockUnidades.mock.calls[0]
+      expect([(start as Date).toISOString(), (end as Date).toISOString()]).toEqual(['2026-11-05T10:00:00.000Z', '2026-12-06T09:59:59.999Z'])
+    } finally {
+      jest.useRealTimers()
     }
   })
 

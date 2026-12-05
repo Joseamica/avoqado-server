@@ -26,13 +26,17 @@ describe('revokeSessionsForDevice', () => {
     mockPrisma.$transaction = jest.fn((trabajo: any) => trabajo(mockPrisma))
   })
 
-  it('cierra sólo las sesiones VIVAS de ESE aparato en ESE negocio', async () => {
+  it('cierra sólo las sesiones VIVAS de ESE aparato que nacieron en ESE negocio o recibieron llave de él', async () => {
     await revokeSessionsForDevice({ venueId: 'v1', deviceId: 'tablet-caja', reason: 'device_removed' })
 
     expect(mockPrisma.session.updateManyAndReturn).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: expect.objectContaining({ venueId: 'v1', deviceId: 'tablet-caja', revokedAt: null }),
-        select: { id: true },
+        where: {
+          deviceId: 'tablet-caja',
+          revokedAt: null,
+          OR: [{ venueId: 'v1' }, { venuesConLlave: { has: 'v1' } }],
+        },
+        select: { id: true, pendienteDeUso: true, parentSessionId: true },
       }),
     )
   })
@@ -107,5 +111,32 @@ describe('revokeSessionsForDevice', () => {
 
     expect(n).toBe(0)
     expect(invalidateSession).not.toHaveBeenCalled()
+  })
+
+  it('🔴 hz:4e87da3e:D2 Codex código r1 #1 · si cierra una sesión de relevo PENDIENTE, cierra también la de quien salía en ESE aparato', async () => {
+    // El caso: ANA entró con contraseña en la sucursal X y se cambió a la Y. BETO teclea su PIN en Y (su sesión nace pendiente y la
+    // de ANA sigue viva, anotada en X) → ⚠️ el DUEÑO toca «Sacar aparato» en Y. Antes de D2 la de ANA ya estaba cerrada por el PIN;
+    // ahora hay que cerrarla aquí, o si la respuesta del PIN se perdió ANA seguiría usando el POS en Y.
+    mockPrisma.session.updateManyAndReturn
+      .mockResolvedValueOnce([{ id: 'sess_beto', pendienteDeUso: true, parentSessionId: 'sess_ana' }])
+      .mockResolvedValueOnce([{ id: 'sess_ana' }])
+
+    const n = await revokeSessionsForDevice({ venueId: 'v-y', deviceId: 'tablet-caja', reason: 'device_removed' })
+
+    expect(n).toBe(2)
+    expect(mockPrisma.session.updateManyAndReturn).toHaveBeenNthCalledWith(2, {
+      where: { id: { in: ['sess_ana'] }, deviceId: 'tablet-caja', revokedAt: null },
+      data: { revokedAt: expect.any(Date), revokedReason: 'device_removed' },
+      select: { id: true },
+    })
+    expect(invalidateSession).toHaveBeenCalledWith('sess_ana', 'device_removed')
+  })
+
+  it('una sesión ya usada (no pendiente) no arrastra a su sesión de origen', async () => {
+    mockPrisma.session.updateManyAndReturn.mockResolvedValueOnce([{ id: 'sess_beto', pendienteDeUso: false, parentSessionId: 'sess_ana' }])
+
+    await revokeSessionsForDevice({ venueId: 'v1', deviceId: 'tablet-caja', reason: 'device_removed' })
+
+    expect(mockPrisma.session.updateManyAndReturn).toHaveBeenCalledTimes(1)
   })
 })

@@ -3,7 +3,7 @@ import { WalletPlatform, type WalletPass } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 import { apnsAvailable, sendSilentPush } from './apnsClient'
-import { getStampCardStatus } from './stampLedger.service'
+import { getStampCardStatusParaElPase } from './stampLedger.service'
 import { buildLoyaltyObject } from './googleObjectBuilder.service'
 import { encolarAvisoDeTarjetaEnTx } from './walletPassOutbox.service'
 import { retry, shouldRetryDbConnectionError } from '../../utils/retry'
@@ -104,7 +104,7 @@ const LIMITE_DE_ENVIO_MS = 60_000
 
 type Pase = Pick<WalletPass, 'id' | 'venueId' | 'customerId' | 'serialNumber' | 'qrToken' | 'googleObjectId'>
 
-function objetoGoogle(pass: Pase, stamps: Awaited<ReturnType<typeof getStampCardStatus>>, revision: number) {
+function objetoGoogle(pass: Pase, stamps: Awaited<ReturnType<typeof getStampCardStatusParaElPase>>, revision: number) {
   return buildLoyaltyObject({
     issuerId: issuerId(),
     venueId: pass.venueId,
@@ -129,7 +129,7 @@ async function notifyGooglePass(pass: Pase): Promise<{ ok: boolean; huella?: str
           data: { revision: { increment: 1 } },
           select: { revision: true },
         })
-        const stamps = await getStampCardStatus(pass.venueId, pass.customerId)
+        const stamps = await getStampCardStatusParaElPase(pass.venueId, pass.customerId)
         const huella = JSON.stringify(objetoGoogle(pass, stamps, 0)) // incluye heroImage, sin su revisión variable
         const client = await walletClient(pass.venueId)
         await client.loyaltyobject.patch(
@@ -216,7 +216,7 @@ export async function notifyCustomerPassUpdated(venueId: string, customerId: str
           }
         }
         for (const { pass, huella } of enviados) {
-          const vigente = await getStampCardStatus(venueId, customerId)
+          const vigente = await getStampCardStatusParaElPase(venueId, customerId)
           if (JSON.stringify(objetoGoogle(pass, vigente, 0)) !== huella)
             await encolarAvisoDeTarjetaEnTx(prisma, { venueId, customerId, motivo: 'RELECTURA' })
         }

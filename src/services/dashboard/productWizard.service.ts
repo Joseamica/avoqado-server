@@ -713,11 +713,9 @@ export async function switchInventoryMethod(
     throw new AppError('El producto no pertenece a este negocio', 403)
   }
 
-  // 🔴 El producto PRIMERO (toma su candado de fila) y DESPUÉS se borra la configuración vieja por
+  // 🔴 El producto PRIMERO (toma su candado de fila) y DESPUÉS se toca la configuración vieja por
   // `productId` (auditoría de Codex, 29-sep): otro cambio que escribe el mismo producto espera aquí o
-  // ya terminó, y el borrado ve lo que dejó. Borrar el id leído antes dejaba colgando la fila de
-  // inventario que otro cambio creó en medio, bajo un producto que ya la ignora. Y `deleteMany`: lo
-  // que otro ya borró no es error (con `delete` tronaba P2025).
+  // ya terminó, y lo que sigue ve lo que dejó. Y `deleteMany`: lo que otro ya borró no es error.
   const updated = await db.product.update({
     where: { id: productId },
     data: {
@@ -725,11 +723,13 @@ export async function switchInventoryMethod(
     },
   })
   if (newMethod === 'RECIPE') {
-    // Conector Shopify (12 bis.5, #9): la pareja se suspende ANTES de borrar el Inventory (el DELETE no viaja a Shopify).
-    // Orden de candados (§10.3, N24): el `product.update` de arriba ya tomó el Product; sigue la pareja y al final Inventory.
+    // Conector Shopify (12 bis.5, #9): bajo receta la venta ya no escribe Inventory, así que la pareja se suspende.
+    // Orden de candados (§10.3, N24): el `product.update` de arriba ya tomó el Product; sigue la pareja.
     await suspenderParejaPorReceta(db, updated)
-    // Switching TO RECIPE: Remove existing quantity tracking (Inventory table)
-    await db.inventory.deleteMany({ where: { productId } })
+    // hz:7dc9092c:D13: la fila de Inventory se CONSERVA y no se toca. Borrarla se llevaba en cascada todo el historial del producto
+    // (ventas, entradas, ajustes, conteos) y su costo de ventas. Bajo receta nadie la lee como existencia (los lectores miran el
+    // método) y, sin UPDATE de `currentStock`, el guardia de Shopify no encola nada. Al volver a piezas regresa con su último
+    // saldo, como ya pasaba por `setProductInventoryMethod` y el PATCH del producto.
   } else if (newMethod === 'QUANTITY') {
     // Conector Shopify: la pareja suspendida por la receta pide su cuadre (antes de Inventory, §10.3).
     await pedirCuadreAlVolverACantidad(db, productId)

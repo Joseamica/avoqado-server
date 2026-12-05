@@ -120,10 +120,15 @@ describe('managersWithManualSales', () => {
 // hz:e255fb63:D3 (Codex v6-r2 #11, f1-r3 #1 y #3): la escritura toma los candados, RELEE y decide bajo ellos, y devuelve sólo lo
 // que la base de verdad escribió.
 describe('negarBajoCandado', () => {
-  const tx = () => {
+  const tx = (abierta = false) => {
     const orden: string[] = []
     const t = {
-      $executeRaw: jest.fn(async () => (orden.push('candado'), 1)),
+      // la marca de la fase 3: antes del script de la lista exacta no está puesta
+      platformSettings: {
+        findUnique: jest.fn(async () => (orden.push('marca'), abierta ? { listasExactasDesde: new Date('2026-12-04T10:00:00Z') } : null)),
+      },
+      // el candado: apartar la tabla (ROW EXCLUSIVE) y los candados de puesto, como UN paso
+      $executeRaw: jest.fn(async (sql: readonly string[]) => (sql.join('?').includes('LOCK TABLE') || orden.push('candado'), 1)),
       // las tiendas que siguen existiendo (bloqueadas contra un borrado): por defecto, todas las pedidas
       $queryRaw: jest.fn(async (_sql: unknown, ids: string[]) => (orden.push('vivas'), ids.map(id => ({ id })))),
       venueRolePermission: {
@@ -144,8 +149,8 @@ describe('negarBajoCandado', () => {
     )
     t.venueRolePermission.updateManyAndReturn.mockImplementation(async () => (orden.push('agrega'), [{ venueId: 't-2' }]))
     const r = await negarBajoCandado(t as never, { toCreate: ['t-1'], toUpdate: [{ venueId: 't-2' }] }, 'firma')
-    expect(orden).toEqual(['candado', 'vivas', 'relee', 'crea', 'agrega'])
-    expect(r).toEqual({ creadas: ['t-1'], agregadas: ['t-2'], exactas: [] })
+    expect(orden).toEqual(['candado', 'marca', 'vivas', 'relee', 'crea', 'agrega'])
+    expect(r).toEqual({ creadas: ['t-1'], agregadas: ['t-2'], exactas: [], sinEscribir: [] })
   })
 
   it('lo que alguien guardó entre la simulación y el candado cuenta: una tienda que ya es lista exacta no se crea ni se toca', async () => {
@@ -155,7 +160,7 @@ describe('negarBajoCandado', () => {
     ] as never)
     const r = await negarBajoCandado(t as never, { toCreate: ['t-1'], toUpdate: [] }, 'firma')
     expect(t.venueRolePermission.createManyAndReturn).not.toHaveBeenCalled()
-    expect(r).toEqual({ creadas: [], agregadas: [], exactas: ['t-1'] })
+    expect(r).toEqual({ creadas: [], agregadas: [], exactas: ['t-1'], sinEscribir: [] })
   })
 
   it('si la base no escribió una fila (la tienda se borró a la mitad), no se cuenta', async () => {
@@ -174,5 +179,31 @@ describe('negarBajoCandado', () => {
     const r = await negarBajoCandado(t as never, { toCreate: ['t-borrada', 't-viva'], toUpdate: [] }, 'firma')
     expect(t.venueRolePermission.createManyAndReturn.mock.calls[0][0].data.map((d: { venueId: string }) => d.venueId)).toEqual(['t-viva'])
     expect(r.creadas).toEqual(['t-viva'])
+  })
+
+  // «Permisos como Square», fase 3 (hz:e255fb63:D3): después del script de la lista exacta ya no existe la fila heredada.
+  it('con la escritura nueva abierta no escribe nada: reporta las listas exactas y lo que habría creado o agregado', async () => {
+    const { t, orden } = tx(true)
+    t.venueRolePermission.findMany.mockImplementation(
+      async () => (
+        orden.push('relee'),
+        [
+          { venueId: 't-2', role: 'MANAGER', deniedPermissions: [], exactSince: null },
+          {
+            venueId: 't-3',
+            role: 'MANAGER',
+            permissions: [],
+            deniedPermissions: [],
+            exactPermissions: ['menu:read'],
+            exactSince: new Date(),
+          },
+        ]
+      ),
+    )
+    const r = await negarBajoCandado(t as never, { toCreate: ['t-1'], toUpdate: [{ venueId: 't-2' }, { venueId: 't-3' }] }, 'firma')
+    expect(t.venueRolePermission.createManyAndReturn).not.toHaveBeenCalled()
+    expect(t.venueRolePermission.updateManyAndReturn).not.toHaveBeenCalled()
+    expect(orden.indexOf('candado')).toBeLessThan(orden.indexOf('marca'))
+    expect(r).toEqual({ creadas: [], agregadas: [], exactas: ['t-3'], sinEscribir: ['t-1', 't-2'] })
   })
 })

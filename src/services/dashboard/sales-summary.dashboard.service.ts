@@ -31,6 +31,8 @@ import { sqlPaymentIsNotExchangeCredit } from '../exchanges/exchangeMarks'
 import { Prisma, TransactionCardType } from '@prisma/client'
 import { formatInTimeZone } from 'date-fns-tz'
 import { localInstantRaw, localWallClockRaw, utcTs, utcTsParam } from '@/utils/sqlDates'
+import { HORA_DE_CORTE, horasDesdeElCorte } from '@/utils/diaDeNegocio'
+import { truncarAlNegocioSqlRaw } from '@/utils/diaDeNegocioSql'
 
 import logger from '@/config/logger'
 import { BadRequestError } from '@/errors/AppError'
@@ -518,6 +520,12 @@ export interface SalesSummaryFilters {
   includePrepaid?: boolean
   /** Carril F2 (comparar): la lectura del periodo comparado no toca el puente del QR anterior. Los demás lectores no lo pasan. */
   skipLegacyQr?: boolean
+  /**
+   * Día de negocio (hz:117e7d39:D6): las barras por día, semana, mes y día de la semana cortan a las 4:00 a. m. (`HORA_DE_CORTE`), también
+   * las del QR anterior. Lo pasan el panel y el POS con la marca `diaDeNegocio=1` (el POS desde D12), el MCP y el correo. El rango no cambia: quien
+   * lo pide manda los instantes del día de negocio. Sin él, las barras de siempre (a medianoche).
+   */
+  diaDeNegocio?: boolean
 }
 
 /** Carril F2: contra qué se compara el Resumen de ventas (`salesSummaryComparar.ts`). */
@@ -1263,12 +1271,14 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
         parsedStartDate.toISOString(),
         parsedEndDate.toISOString(),
         reportType as LegacyPeriodReportType,
-        timezone, // no methodFilter — all legacy
+        timezone,
+        undefined, // no methodFilter — all legacy
+        filters.diaDeNegocio,
       )
       legacyUnavailable ||= legacyPeriod.unavailable
       const legacyRowsByPeriod = legacyPeriod.rows
       const legacyMap = new Map(legacyRowsByPeriod.map(r => [r.periodKey, r]))
-      const allPeriods = generateAllPeriods(reportType)
+      const allPeriods = generateAllPeriods(reportType, filters.diaDeNegocio)
       if (allPeriods.length > 0) {
         // Sum types (hourlySum/dailySum): iterate the fixed 0-23 / 0-6 buckets,
         // filling zeros for periods with no legacy rows.
@@ -2374,6 +2384,7 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
       merchantAccountId,
       paymentMethod,
       cardType,
+      filters.diaDeNegocio,
     )
     byPeriod = periodos.periods
     legacyUnavailable ||= periodos.legacyUnavailable
@@ -2869,6 +2880,7 @@ async function calculateTimePeriodMetrics(
   merchantAccountId?: string,
   paymentMethod?: PaymentMethodFilter,
   cardType?: CardTypeFilter,
+  diaDeNegocio = false,
 ): Promise<{ periods: TimePeriodMetrics[]; legacyUnavailable: boolean }> {
   // When a payment-method filter is active, order-derived metrics (gross/items/
   // discounts/taxes/deferred) become null and the corresponding raw queries are
@@ -2886,23 +2898,25 @@ async function calculateTimePeriodMetrics(
   // venue clock): formatPeriod/formatPeriodLabel and the dashboard format them in the venue zone.
   // Venue wall clock of the UTC column. A single `AT TIME ZONE tz` read the stored UTC value
   // as if it were local time: a 20:00 sale was bucketed on the next day, at hour 02.
+  // Día de negocio (hz:117e7d39:D6): con `diaDeNegocio`, el día, la semana, el mes y el día de la semana se cuentan sobre la hora local
+  // menos el corte (la venta de la 1:30 del sábado es del viernes) y cada barra empieza a las 4:00. Las horas no cambian.
   const agruparPor = (columna: string): string | null => {
     const wall = localWallClockRaw(safeTz, columna)
     switch (reportType) {
       case 'hours':
         return localInstantRaw(safeTz, `DATE_TRUNC('hour', ${wall})`)
       case 'days':
-        return localInstantRaw(safeTz, `DATE_TRUNC('day', ${wall})`)
       case 'weeks':
-        return localInstantRaw(safeTz, `DATE_TRUNC('week', ${wall})`)
-      case 'months':
-        return localInstantRaw(safeTz, `DATE_TRUNC('month', ${wall})`)
+      case 'months': {
+        const unidad = ({ days: 'day', weeks: 'week', months: 'month' } as const)[reportType]
+        return diaDeNegocio ? truncarAlNegocioSqlRaw(safeTz, columna, unidad) : localInstantRaw(safeTz, `DATE_TRUNC('${unidad}', ${wall})`)
+      }
       case 'hourlySum':
         // Group by hour of day (0-23)
         return `EXTRACT(HOUR FROM ${wall})`
       case 'dailySum':
         // Group by day of week (0=Sunday, 6=Saturday)
-        return `EXTRACT(DOW FROM ${wall})`
+        return `EXTRACT(DOW FROM ${wall}${diaDeNegocio ? ` - INTERVAL '${HORA_DE_CORTE} hours'` : ''})`
       default:
         return null
     }
@@ -3164,6 +3178,7 @@ async function calculateTimePeriodMetrics(
         reportType as LegacyPeriodReportType,
         timezone,
         admission.method,
+        diaDeNegocio, // la misma regla que las barras nativas: nunca dos barras el mismo día
       )
       legacyPeriodMap = new Map(legacyPeriod.rows.map(r => [r.periodKey, r]))
       legacyUnavailable = legacyPeriod.unavailable
@@ -3171,7 +3186,7 @@ async function calculateTimePeriodMetrics(
   }
 
   // Generate all periods for summary report types (fill zeros for missing periods)
-  const allPeriods = generateAllPeriods(reportType)
+  const allPeriods = generateAllPeriods(reportType, diaDeNegocio)
 
   // Combine metrics by period — use allPeriods for summary types (0-23 / 0-6
   // already cover any legacy buckets); otherwise drive from whichever native
@@ -3307,11 +3322,11 @@ async function calculateTimePeriodMetrics(
 /**
  * Generate all periods for summary report types (to show $0 for missing periods)
  */
-function generateAllPeriods(reportType: ReportType): number[] {
+function generateAllPeriods(reportType: ReportType, diaDeNegocio = false): number[] {
   switch (reportType) {
     case 'hourlySum':
-      // All 24 hours: 0-23
-      return Array.from({ length: 24 }, (_, i) => i)
+      // All 24 hours: 0-23; con el día de negocio (hz:117e7d39:D6), desde el corte: 4…23, 0…3
+      return horasDesdeElCorte(diaDeNegocio ? HORA_DE_CORTE : 0)
     case 'dailySum':
       // All 7 days: 0=Sunday to 6=Saturday
       return Array.from({ length: 7 }, (_, i) => i)
