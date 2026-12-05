@@ -572,8 +572,11 @@ async function nombreDeQuienCierra(staffId: string | null, dado?: string | null)
  * Varias cajas (hz:de3ca3e4:D1, I1 de la revisión de la Task 10): la ficha «Ninguna» se decide al dar de alta el aparato, cuando la
  * sucursal quizá aún no abre caja. Si después ESE POS abre la principal, usa caja: su ficha pasa a la principal, en la misma
  * transacción de la apertura (si la apertura falla, no cambia nada). Sólo una app vieja llega aquí con ficha «Ninguna» (la nueva no
- * tiene «Abrir caja»), así que no hace falta marcar «elegido a mano». El CAS lo vuelve idempotente: un reintento o una apertura
- * ligada ya no encuentra la ficha en «Ninguna» y no escribe otro renglón. La caché de cajas abiertas se olvida tras el commit.
+ * tiene «Abrir caja»). Pero desde la Task 11 el DUEÑO también puede ELEGIR «Ninguna» para una app vieja (`setCajaDelAparato`, aplica
+ * cuando actualice): esa no se toca. Se distingue por el último `TERMINAL_CASH_REGISTER_CHANGED` del aparato: si lo escribió el
+ * escritor único (`motivo: 'ELEGIDA'`) y lo dejó en «Ninguna», la ficha se queda (I1 de la revisión de la Task 11). El CAS lo vuelve
+ * idempotente: un reintento o una apertura ligada ya no encuentra la ficha en «Ninguna» y no escribe otro renglón. La caché de cajas
+ * abiertas se olvida tras el commit.
  */
 async function fichaALaPrincipalAlAbrir(tx: Prisma.TransactionClient, venueId: string, staffId: string): Promise<void> {
   const deviceUid = aparatoDeLaPeticion()
@@ -583,6 +586,13 @@ async function fichaALaPrincipalAlAbrir(tx: Prisma.TransactionClient, venueId: s
     select: { id: true, name: true },
   })
   if (!ficha) return
+  const ultimo = await tx.activityLog.findFirst({
+    where: { venueId, entity: 'Terminal', entityId: ficha.id, action: 'TERMINAL_CASH_REGISTER_CHANGED' },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    select: { data: true },
+  })
+  const dato = ultimo?.data as { motivo?: unknown; despues?: { sinCaja?: unknown } } | null | undefined
+  if (dato?.motivo === 'ELEGIDA' && dato.despues?.sinCaja === true) return // el DUEÑO la eligió: no se deshace
   const { count } = await tx.terminal.updateMany({
     where: { id: ficha.id, venueId, sinCaja: true, cashRegisterId: null },
     data: { cashRegisterId: null, sinCaja: false },

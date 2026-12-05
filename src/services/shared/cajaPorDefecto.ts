@@ -10,7 +10,7 @@ import type { Prisma, TerminalType } from '@prisma/client'
  */
 export const DIAS_PARA_USAR_CAJA = 30
 
-const TIPOS_POS = new Set<TerminalType>(['POS_ANDROID', 'POS_IOS', 'POS_DESKTOP'])
+export const TIPOS_POS: ReadonlySet<TerminalType> = new Set<TerminalType>(['POS_ANDROID', 'POS_IOS', 'POS_DESKTOP'])
 
 export async function cajaPorDefectoDelNegocio(
   db: Pick<Prisma.TransactionClient, 'cashDrawerSession'>,

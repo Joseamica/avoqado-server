@@ -4,7 +4,7 @@ import prisma from '@/utils/prismaClient'
 import AppError from '@/errors/AppError'
 import { existingId } from '@/schemas/common/existingId.schema'
 import { cajaDeLaFicha, NOMBRE_DE_LA_PRINCIPAL, NOMBRE_DE_NINGUNA } from '@/services/shared/cajaDelAparato'
-import { PERMISO_ADMINISTRAR_CAJAS, setCajaDelAparato } from '@/services/shared/setCajaDelAparato'
+import { PERMISO_ADMINISTRAR_CAJAS, resolverDestinoDeCaja, setCajaDelAparato } from '@/services/shared/setCajaDelAparato'
 import type { McpScope } from '../scope'
 import { ScopeError, createGuard } from '../guard'
 import { text } from '../respond'
@@ -49,7 +49,15 @@ export function registerSetDeviceCashRegisterTools(server: McpServer, scope: Mcp
 
         const aparato = await prisma.terminal.findFirst({
           where: { id: terminalId, venueId },
-          select: { id: true, name: true, cashRegisterId: true, sinCaja: true, cashRegister: { select: { name: true } } },
+          select: {
+            id: true,
+            name: true,
+            type: true,
+            systemInfo: true,
+            cashRegisterId: true,
+            sinCaja: true,
+            cashRegister: { select: { name: true } },
+          },
         })
         if (!aparato) return text({ ok: false, error: 'Ese aparato no existe en este local.', code: 'TERMINAL_NOT_FOUND' })
 
@@ -62,18 +70,14 @@ export function registerSetDeviceCashRegisterTools(server: McpServer, scope: Mcp
               : actual.tipo === 'EXTRA'
                 ? (aparato.cashRegister?.name ?? '?')
                 : NOMBRE_DE_LA_PRINCIPAL
-          const nuevo =
-            destino === 'NINGUNA'
-              ? NOMBRE_DE_NINGUNA
-              : destino === 'PRINCIPAL'
-                ? NOMBRE_DE_LA_PRINCIPAL
-                : ((await prisma.cashRegister.findFirst({ where: { id: destino.id, venueId }, select: { name: true } }))?.name ??
-                  '(caja no encontrada en este local)')
+          // Las mismas validaciones que el escritor: lo que se rechazaría al confirmar se rechaza ya aquí, con el mismo error.
+          const nuevo = await resolverDestinoDeCaja(prisma, venueId, aparato, destino)
+          const pendiente = nuevo.efectiva ? '' : ' Se aplica cuando actualice la app; mientras, sigue en «Caja principal».'
           return text({
             ok: false,
             requiresConfirmation: true,
-            preview: { device: aparato.name, current: nombreActual, new: nuevo },
-            message: `«${aparato.name}» pasará de cobrar en «${nombreActual}» a «${nuevo}», desde el siguiente cobro. Confirma con el operador; luego vuelve a llamar con confirm:true.`,
+            preview: { device: aparato.name, current: nombreActual, new: nuevo.cajaNombre, appliesNow: nuevo.efectiva },
+            message: `«${aparato.name}» pasará de cobrar en «${nombreActual}» a «${nuevo.cajaNombre}», desde el siguiente cobro.${pendiente} Confirma con el operador; luego vuelve a llamar con confirm:true.`,
           })
         }
 

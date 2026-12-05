@@ -7,11 +7,12 @@
  * Reglas (spec D-M12, D-M13 y punto 6): bajo el candado de la fila del aparato, con la sucursal releída bajo él;
  *  - la TPV nunca va a «Ninguna» (su candado de turno necesita caja) → `CAJA_NINGUNA_NO_EN_TPV`;
  *  - una caja de otra sucursal (o que no existe) → `CAJA_DE_OTRA_SUCURSAL`; una archivada → `CAJA_ARCHIVADA`;
+ *  - una impresora o una KDS no cobra → `APARATO_SIN_CAJA`;
  *  - una app vieja o de versión desconocida no pasa a otra caja («Actualiza la app de X para pasarla a Y») → `APP_VIEJA_PARA_OTRA_CAJA`.
  *    A «Ninguna» sí: queda en la ficha y aplica cuando actualice (hasta entonces cobra en la principal, `cajaEfectiva`).
  * Aplica desde el siguiente cobro: lo ya cobrado no se mueve. El permiso (`cash-registers:manage`) se relee DENTRO de la transacción.
  */
-import { Prisma } from '@prisma/client'
+import { Prisma, type TerminalType } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../errors/AppError'
@@ -29,13 +30,15 @@ import {
   versionDelAparato,
 } from './cajaDelAparato'
 import { olvidarCajasAbiertas } from './cajasAbiertasEnMemoria'
+import { TIPOS_POS } from './cajaPorDefecto'
+import { TIPOS_DE_TERMINAL_DE_COBRO } from './candadoDePosiciones'
 import { DEFAULT_TIMEZONE } from '../../utils/datetime'
 import { finDelDiaDeNegocio, hoyDeNegocio, inicioDelDiaDeNegocio } from '../../utils/diaDeNegocio'
 import { sqlRangoHoraRealSql } from './horaRealDelAparato'
 import { SQL_ES_EFECTIVO } from './cashDrawerPosting'
 
 export const PERMISO_ADMINISTRAR_CAJAS = 'cash-registers:manage'
-const TIPOS_TPV = new Set(['TPV_ANDROID', 'TPV_IOS'])
+const esTerminalDeCobro = (tipo: TerminalType) => (TIPOS_DE_TERMINAL_DE_COBRO as readonly TerminalType[]).includes(tipo)
 
 export type DestinoDeCaja = 'PRINCIPAL' | 'NINGUNA' | { id: string }
 export type ActorDeCaja = {
@@ -55,6 +58,48 @@ export type ResultadoDeCaja = {
   efectivoHoyEnLaAnterior: { cents: number; cajaNombre: string } | null
 }
 
+/**
+ * La validación del destino, compartida por el escritor (dentro de su transacción) y la vista previa del MCP: lo que la vista previa
+ * enseña es lo que el escritor va a decir. Lanza el mismo error que el escritor; si no, da la caja, su nombre y si ya aplica.
+ */
+export async function resolverDestinoDeCaja(
+  db: Pick<Prisma.TransactionClient, 'cashRegister'>,
+  venueId: string,
+  aparato: { name: string; type: TerminalType; systemInfo: unknown },
+  destino: DestinoDeCaja,
+): Promise<{ caja: Caja; cajaNombre: string; efectiva: boolean }> {
+  if (!esTerminalDeCobro(aparato.type) && !TIPOS_POS.has(aparato.type)) {
+    throw new BadRequestError('Este aparato no cobra: no tiene caja.', 'APARATO_SIN_CAJA')
+  }
+  let caja: Caja
+  let cajaNombre: string
+  if (destino === 'PRINCIPAL') {
+    caja = { tipo: 'PRINCIPAL' }
+    cajaNombre = NOMBRE_DE_LA_PRINCIPAL
+  } else if (destino === 'NINGUNA') {
+    if (esTerminalDeCobro(aparato.type)) {
+      throw new BadRequestError('Una terminal de cobro siempre cobra en una caja: elige una.', 'CAJA_NINGUNA_NO_EN_TPV')
+    }
+    caja = { tipo: 'NINGUNA' }
+    cajaNombre = NOMBRE_DE_NINGUNA
+  } else {
+    const registro = await db.cashRegister.findFirst({
+      where: { id: destino.id, venueId },
+      select: { id: true, name: true, archivedAt: true },
+    })
+    if (!registro) throw new BadRequestError('Esa caja no es de esta sucursal.', 'CAJA_DE_OTRA_SUCURSAL')
+    if (registro.archivedAt) throw new BadRequestError(`La caja «${registro.name}» está archivada.`, 'CAJA_ARCHIVADA')
+    caja = { tipo: 'EXTRA', id: registro.id }
+    cajaNombre = registro.name
+  }
+
+  const nueva = conVariasCajas(aparato.type, versionDelAparato(aparato.systemInfo))
+  if (caja.tipo === 'EXTRA' && !nueva) {
+    throw new BadRequestError(`Actualiza la app de ${aparato.name} para pasarla a ${cajaNombre}`, 'APP_VIEJA_PARA_OTRA_CAJA')
+  }
+  return { caja, cajaNombre, efectiva: nueva || caja.tipo === 'PRINCIPAL' }
+}
+
 export async function setCajaDelAparato(input: {
   venueId: string
   terminalId: string
@@ -68,7 +113,12 @@ export async function setCajaDelAparato(input: {
     if (!fila) throw new NotFoundError('Este aparato no existe.', 'TERMINAL_NOT_FOUND')
     if (fila.venueId !== venueId) throw new ConflictError('Este aparato ya no es de esta sucursal. Recarga la página.', 'TERMINAL_MOVED')
 
-    const acceso = await getUserAccess(actor.staffId, venueId, undefined, undefined, tx).catch(() => null)
+    // `getUserAccess` dice «sin acceso a esta sucursal» con un `Error` simple; un fallo de la base (error de Prisma) sube tal cual y nunca
+    // se disfraza de «No tienes permiso».
+    const acceso = await getUserAccess(actor.staffId, venueId, undefined, undefined, tx).catch(e => {
+      if (Object.getPrototypeOf(e) === Error.prototype) return null
+      throw e
+    })
     if (!acceso || !hasPermission(acceso, PERMISO_ADMINISTRAR_CAJAS)) {
       throw new ForbiddenError('No tienes permiso para administrar las cajas.', 'CASH_REGISTERS_MANAGE_REQUIRED')
     }
@@ -79,35 +129,9 @@ export async function setCajaDelAparato(input: {
     })
     if (!aparato) throw new NotFoundError('Este aparato no existe.', 'TERMINAL_NOT_FOUND')
 
-    let caja: Caja
-    let cajaNombre: string
-    if (destino === 'PRINCIPAL') {
-      caja = { tipo: 'PRINCIPAL' }
-      cajaNombre = NOMBRE_DE_LA_PRINCIPAL
-    } else if (destino === 'NINGUNA') {
-      if (TIPOS_TPV.has(aparato.type)) {
-        throw new BadRequestError('Una terminal de cobro siempre cobra en una caja: elige una.', 'CAJA_NINGUNA_NO_EN_TPV')
-      }
-      caja = { tipo: 'NINGUNA' }
-      cajaNombre = NOMBRE_DE_NINGUNA
-    } else {
-      const registro = await tx.cashRegister.findFirst({
-        where: { id: destino.id, venueId },
-        select: { id: true, name: true, archivedAt: true },
-      })
-      if (!registro) throw new BadRequestError('Esa caja no es de esta sucursal.', 'CAJA_DE_OTRA_SUCURSAL')
-      if (registro.archivedAt) throw new BadRequestError(`La caja «${registro.name}» está archivada.`, 'CAJA_ARCHIVADA')
-      caja = { tipo: 'EXTRA', id: registro.id }
-      cajaNombre = registro.name
-    }
-
-    const nueva = conVariasCajas(aparato.type, versionDelAparato(aparato.systemInfo))
-    if (caja.tipo === 'EXTRA' && !nueva) {
-      throw new BadRequestError(`Actualiza la app de ${aparato.name} para pasarla a ${cajaNombre}`, 'APP_VIEJA_PARA_OTRA_CAJA')
-    }
+    const { caja, cajaNombre, efectiva } = await resolverDestinoDeCaja(tx, venueId, aparato, destino)
 
     const anterior = cajaDeLaFicha(aparato)
-    const efectiva = nueva || caja.tipo === 'PRINCIPAL'
     if (anterior.tipo === caja.tipo && cajaKey(anterior) === cajaKey(caja)) {
       return { caja, cajaNombre, efectiva, cambio: false, anterior, anteriorNombre: cajaNombre, aparato }
     }
@@ -173,7 +197,11 @@ export async function setCajaDelAparato(input: {
  * con signo (los reembolsos restan), sólo si esa caja sigue abierta: con la caja cerrada su corte ya se hizo y no hay nada que avisar.
  * Una sola suma acotada por sucursal, día y caja.
  */
-async function efectivoDeHoyDelAparato(venueId: string, caja: Caja, aparato: { id: string; deviceUid: string | null }): Promise<number> {
+export async function efectivoDeHoyDelAparato(
+  venueId: string,
+  caja: Caja,
+  aparato: { id: string; deviceUid: string | null },
+): Promise<number> {
   if (caja.tipo === 'NINGUNA') return 0
   if (!(await sesionAbiertaDeLaCaja(prisma, venueId, caja))) return 0
   const tz = (await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } }))?.timezone ?? DEFAULT_TIMEZONE

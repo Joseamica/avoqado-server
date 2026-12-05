@@ -32,6 +32,7 @@ const CAJERO = { role: 'CASHIER', corePermissions: ['shifts:read', 'shifts:updat
 let server: McpServer
 let client: Client
 let versionCode = 200
+let tipo = 'POS_ANDROID'
 
 async function connect(access: Record<string, unknown>, scopes = ['mcp:read', 'mcp:write']) {
   server = new McpServer({ name: 'cajas', version: '1' })
@@ -62,13 +63,16 @@ afterAll(() => Object.assign(VERSION_MINIMA_VARIAS_CAJAS, original))
 
 beforeEach(() => {
   versionCode = 200
-  prismaMock.terminal.findFirst.mockResolvedValue({
+  tipo = 'POS_ANDROID'
+  prismaMock.terminal.findFirst.mockImplementation((async () => ({
     id: T1,
     name: 'Tablet 2',
+    type: tipo,
+    systemInfo: { versionCode },
     cashRegisterId: null,
     sinCaja: false,
     cashRegister: null,
-  } as any)
+  })) as any)
   prismaMock.$queryRaw.mockImplementation((async (q: any) => {
     const sql = String(q?.join?.('?') ?? q)
     if (sql.includes('FOR UPDATE')) return [{ id: T1, venueId: V1 }]
@@ -78,7 +82,7 @@ beforeEach(() => {
   prismaMock.terminal.findUnique.mockImplementation((async () => ({
     id: T1,
     name: 'Tablet 2',
-    type: 'POS_ANDROID',
+    type: tipo,
     deviceUid: 'uid-1',
     cashRegisterId: null,
     sinCaja: false,
@@ -126,12 +130,38 @@ it('🔑 GERENTE: vista previa antes → después, y al confirmar pasa por el es
   })
 })
 
-it('🔴 app vieja: el MCP regresa el MISMO error y texto que la ruta, sin escribir', async () => {
+it('🔴 app vieja → otra caja: la VISTA PREVIA ya regresa el MISMO error y texto que el escritor (M1), sin escribir', async () => {
   versionCode = 50
   await connect(MANAGER)
-  const r = await confirmar({ venueId: V1, terminalId: T1, cashRegisterId: BARRA })
+  const r = await call({ venueId: V1, terminalId: T1, cashRegisterId: BARRA })
   expect(r).toMatchObject({ ok: false, code: 'APP_VIEJA_PARA_OTRA_CAJA', error: 'Actualiza la app de Tablet 2 para pasarla a Barra' })
+  expect(r.requiresConfirmation).toBeUndefined()
   expect(prismaMock.terminal.update).not.toHaveBeenCalled()
+})
+
+it('🔴 la vista previa anticipa los rechazos del escritor: archivada, TPV → «Ninguna», impresora (M1, M4)', async () => {
+  await connect(MANAGER)
+  prismaMock.cashRegister.findFirst.mockResolvedValue({ id: BARRA, name: 'Barra', archivedAt: new Date() } as any)
+  expect(await call({ venueId: V1, terminalId: T1, cashRegisterId: BARRA })).toMatchObject({ ok: false, code: 'CAJA_ARCHIVADA' })
+
+  tipo = 'TPV_ANDROID'
+  expect(await call({ venueId: V1, terminalId: T1, none: true })).toMatchObject({ ok: false, code: 'CAJA_NINGUNA_NO_EN_TPV' })
+
+  tipo = 'PRINTER_KITCHEN'
+  expect(await call({ venueId: V1, terminalId: T1 })).toMatchObject({
+    ok: false,
+    code: 'APARATO_SIN_CAJA',
+    error: 'Este aparato no cobra: no tiene caja.',
+  })
+  expect(prismaMock.terminal.update).not.toHaveBeenCalled()
+})
+
+it('app vieja → «Ninguna»: la vista previa ya dice que se aplica cuando actualice (M1)', async () => {
+  versionCode = 50
+  await connect(MANAGER)
+  const preview = await call({ venueId: V1, terminalId: T1, none: true })
+  expect(preview).toMatchObject({ requiresConfirmation: true, preview: { new: 'Ninguna', appliesNow: false } })
+  expect(preview.message).toContain('Se aplica cuando actualice la app')
 })
 
 it('🔴 sin cash-registers:manage (sólo «Editar turnos») no hay ni vista previa', async () => {

@@ -26,6 +26,7 @@ import { cajaPorDefectoDelNegocio } from '@/services/shared/cajaPorDefecto'
 import { createTpv, updateTpv } from '@/services/dashboard/tpv.dashboard.service'
 import { ensureDeviceTerminal } from '@/services/mobile/deviceRegistry.service'
 import { openSession } from '@/services/mobile/cash-drawer.mobile.service'
+import { setCajaDelAparato } from '@/services/shared/setCajaDelAparato'
 import { runWithContext } from '@/observability/executionContext'
 import { enSoloLectura, porSucursal, posSinEfectivo30Dias } from '../../../scripts/varias-cajas-en-seco'
 
@@ -364,6 +365,29 @@ describe('varias cajas · arranque: abrir caja con una app vieja pasa la ficha �
     await abrirDesde(s.venueId, s.staffId, uid, llave) // reintento con la misma llave
     await abrirDesde(s.venueId, s.staffId, uid, randomUUID()) // apertura ligada a la caja ya abierta
     expect(await logsDe(pos.id)).toHaveLength(1)
+  })
+
+  it('una «Ninguna» que el DUEÑO eligió (app vieja) NO se deshace al abrir caja; una que vino del alta sí pasa a la principal (I1 T11)', async () => {
+    const s = await conEquipo(await sucursal([]))
+    const [uElegida, uAlta] = [`uid-${randomUUID().slice(0, 8)}`, `uid-${randomUUID().slice(0, 8)}`]
+    const elegida = await s.aparato('POS_ANDROID', { deviceUid: uElegida })
+    const delAlta = await s.aparato('POS_ANDROID', { sinCaja: true, deviceUid: uAlta })
+
+    const r = await setCajaDelAparato({
+      venueId: s.venueId,
+      terminalId: elegida.id,
+      destino: 'NINGUNA',
+      actor: { staffId: s.staffId, source: 'DASHBOARD' },
+    })
+    expect(r).toMatchObject({ cambio: true, efectiva: false }) // app vieja: aplica cuando actualice
+    expect(await fichaDe(elegida.id)).toEqual({ cashRegisterId: null, sinCaja: true })
+
+    await abrirDesde(s.venueId, s.staffId, uElegida, randomUUID())
+    expect(await fichaDe(elegida.id)).toEqual({ cashRegisterId: null, sinCaja: true })
+    expect(await logsDe(elegida.id)).toHaveLength(1) // sólo el del DUEÑO
+
+    await abrirDesde(s.venueId, s.staffId, uAlta, randomUUID())
+    expect(await fichaDe(delAlta.id)).toEqual({ cashRegisterId: null, sinCaja: false })
   })
 
   it('un aparato ya en la principal, o en «Barra» (abriendo la principal o Barra), no cambia su ficha', async () => {

@@ -19,6 +19,7 @@ jest.mock('@/services/access/access.service', () => ({
 
 import { VERSION_MINIMA_VARIAS_CAJAS } from '@/services/shared/cajaDelAparato'
 import { setCajaDelAparato } from '@/services/shared/setCajaDelAparato'
+import { getUserAccess } from '@/services/access/access.service'
 
 const V = 'cvenue000000000000000000001'
 const T = 'cterm0000000000000000000001'
@@ -149,6 +150,28 @@ describe('setCajaDelAparato', () => {
     base()
     permisos = ['shifts:update']
     await expect(setCajaDelAparato({ venueId: V, terminalId: T, destino: { id: BARRA }, actor })).rejects.toMatchObject({ statusCode: 403 })
+    expect(prismaMock.terminal.update).not.toHaveBeenCalled()
+  })
+
+  it('🔴 sin acceso a la sucursal (el `Error` de getUserAccess) → 403; un fallo de la base sube tal cual, nunca como «No tienes permiso» (M2)', async () => {
+    base()
+    jest.mocked(getUserAccess).mockRejectedValueOnce(new Error(`User x has no access to venue ${V}`))
+    await expect(setCajaDelAparato({ venueId: V, terminalId: T, destino: { id: BARRA }, actor })).rejects.toMatchObject({ statusCode: 403 })
+
+    const caida = new Prisma.PrismaClientKnownRequestError("Can't reach database server", { code: 'P1001', clientVersion: 'x' })
+    jest.mocked(getUserAccess).mockRejectedValueOnce(caida)
+    await expect(setCajaDelAparato({ venueId: V, terminalId: T, destino: { id: BARRA }, actor })).rejects.toBe(caida)
+    expect(prismaMock.terminal.update).not.toHaveBeenCalled()
+  })
+
+  it.each(['PRINTER_RECEIPT', 'PRINTER_KITCHEN', 'KDS'])('🔴 %s no cobra: APARATO_SIN_CAJA a cualquier destino (M4)', async tipo => {
+    for (const destino of ['PRINCIPAL', 'NINGUNA', { id: BARRA }] as const) {
+      base({ type: tipo })
+      await expect(setCajaDelAparato({ venueId: V, terminalId: T, destino, actor })).rejects.toMatchObject({
+        code: 'APARATO_SIN_CAJA',
+        message: 'Este aparato no cobra: no tiene caja.',
+      })
+    }
     expect(prismaMock.terminal.update).not.toHaveBeenCalled()
   })
 
