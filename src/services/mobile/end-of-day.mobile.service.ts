@@ -99,16 +99,52 @@ const NOMBRE_DE_LA_PRINCIPAL = 'Caja principal'
 /** ponytail: tope de sesiones de caja de un día (una sucursal abre unas pocas); si algún día se acerca, paginar el cierre. */
 const MAX_SESIONES_DEL_DIA = 200
 
+type Db = Pick<Prisma.TransactionClient, '$queryRaw' | '$executeRaw' | 'cashDrawerSession' | 'cashDrawerEvent'>
+
+/**
+ * Las cajas del día y «Sin caja», leídas en UNA foto de la base (Codex vc-codigo-r1 #5): una venta que se anota en su caja mientras se
+ * consulta cae en una de las dos, nunca en las dos ni en ninguna. «Sin caja» sigue siendo opcional: si falla, viaja sin él (un punto
+ * de guardado deja seguir a la transacción). `entreLecturas` sólo lo usan las pruebas.
+ */
+export async function cajasDelDia(
+  venueId: string,
+  from: Date,
+  to: Date,
+  diaDeNegocio: boolean,
+  verEsperado: boolean,
+  entreLecturas?: () => Promise<void>,
+): Promise<{
+  sesiones: Awaited<ReturnType<typeof sesionesDelDia>>
+  porCaja: NonNullable<EndOfDaySummary['porCaja']>
+  sinCajaCents?: number
+}> {
+  return prisma.$transaction(
+    async db => {
+      const sesiones = await sesionesDelDia(db, venueId, from, to)
+      await db.$executeRaw`SAVEPOINT sin_caja`
+      const sinCajaCents = await efectivoSinCaja(db, venueId, from, to, diaDeNegocio).catch(async (error: unknown) => {
+        logger.error('❌ [CIERRE DEL DÍA] no se pudo leer el efectivo sin caja; viaja sin él', { venueId, error })
+        await db.$executeRaw`ROLLBACK TO SAVEPOINT sin_caja`
+        return undefined
+      })
+      await entreLecturas?.()
+      const porCaja = await porCajaDelDia(db, sesiones, verEsperado)
+      return { sesiones, porCaja, ...(sinCajaCents !== undefined ? { sinCajaCents } : {}) }
+    },
+    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+  )
+}
+
 /**
  * «Sin caja»: el efectivo del día (misma ventana que las ventas) sin su movimiento del servidor en ningún cajón, con signo (los
  * reembolsos restan). Misma definición de «efectivo del cajón» que el conciliador. Fuera, como allí, la venta tardía de un turno o una
  * caja ya cerrados (D4/S3): ya la contó SU cajón. Lo cobrado por cuenta de Rappi no cuenta (no es venta del negocio).
  */
-async function efectivoSinCaja(venueId: string, from: Date, to: Date, diaDeNegocio: boolean): Promise<number> {
+async function efectivoSinCaja(db: Db, venueId: string, from: Date, to: Date, diaDeNegocio: boolean): Promise<number> {
   const ventana = diaDeNegocio
     ? sqlRangoHoraRealSql('p', from, to)
     : Prisma.sql`p."createdAt" >= ${utcTs(from)} AND p."createdAt" <= ${utcTs(to)}`
-  const filas = await prisma.$queryRaw<Array<{ total: Prisma.Decimal | null }>>`
+  const filas = await db.$queryRaw<Array<{ total: Prisma.Decimal | null }>>`
     SELECT SUM(p.amount + COALESCE(p."tipAmount", 0) + COALESCE(p."cashRoundingAmount", 0)) AS total
     FROM "Payment" p
     WHERE p."venueId" = ${venueId}
@@ -129,8 +165,8 @@ async function efectivoSinCaja(venueId: string, from: Date, to: Date, diaDeNegoc
 }
 
 /** Las sesiones del día: las que se abrieron o se cerraron en él, y TODAS las abiertas (las de `openDrawers`, como hoy). */
-function sesionesDelDia(venueId: string, from: Date, to: Date) {
-  return prisma.cashDrawerSession.findMany({
+function sesionesDelDia(db: Db, venueId: string, from: Date, to: Date) {
+  return db.cashDrawerSession.findMany({
     where: { venueId, OR: [{ status: 'OPEN' }, { openedAt: { gte: from, lte: to } }, { closedAt: { gte: from, lte: to } }] },
     select: {
       id: true,
@@ -163,7 +199,7 @@ export async function getEndOfDaySummary(
   const from = dia ? inicioDelDiaDeNegocio(dia, timezone) : venueStartOfDay(timezone, referenceDate)
   const to = dia ? finDelDiaDeNegocio(dia, timezone) : venueEndOfDay(timezone, referenceDate)
 
-  const [payments, openOrders, sesiones, clockedIn, vales, sinCajaCents] = await Promise.all([
+  const [payments, openOrders, cajas, clockedIn, vales] = await Promise.all([
     prisma.payment.findMany({
       where: dia
         ? dondeHoraRealEntre({ venueId, status: 'COMPLETED' as const }, from, to)
@@ -178,7 +214,7 @@ export async function getEndOfDaySummary(
       },
       select: { total: true },
     }),
-    sesionesDelDia(venueId, from, to),
+    cajasDelDia(venueId, from, to, !!dia, incluirRedondeo),
     prisma.timeEntry.findMany({
       where: { venueId, status: { in: ['CLOCKED_IN', 'ON_BREAK'] } },
       select: {
@@ -195,14 +231,10 @@ export async function getEndOfDaySummary(
       logger.error('❌ [CIERRE DEL DÍA] no se pudieron leer los vales sin cobrar; el resumen viaja sin ellos', { venueId, error })
       return undefined
     }),
-    // Opcional, como los vales: si falla, el cierre viaja sin «Sin caja» (ausente = «sin dato», nunca cero).
-    efectivoSinCaja(venueId, from, to, !!dia).catch((error: unknown) => {
-      logger.error('❌ [CIERRE DEL DÍA] no se pudo leer el efectivo sin caja; el resumen viaja sin él', { venueId, error })
-      return undefined
-    }),
   ])
+  // «Sin caja» es opcional, como los vales: si falla, el cierre viaja sin él (ausente = «sin dato», nunca cero).
+  const { sesiones, porCaja, sinCajaCents } = cajas
   const openDrawers = sesiones.filter(s => s.status === 'OPEN')
-  const porCaja = await porCajaDelDia(sesiones, incluirRedondeo)
   const suma = (xs: Array<number | null>) => (xs.some(x => x !== null) ? xs.reduce<number>((t, x) => t + (x ?? 0), 0) : null)
   const debeHaberFilas = suma(porCaja.map(f => f.debeHaberCents))
 
@@ -293,19 +325,13 @@ export async function porCajaDeHoy(
   const dia = hoyDeNegocio(timezone)
   const from = inicioDelDiaDeNegocio(dia, timezone)
   const to = finDelDiaDeNegocio(dia, timezone)
-  const [sesiones, sinCajaCents] = await Promise.all([
-    sesionesDelDia(venueId, from, to),
-    efectivoSinCaja(venueId, from, to, true).catch((error: unknown) => {
-      logger.error('❌ [CORTE POR CAJA] no se pudo leer el efectivo sin caja; viaja sin él', { venueId, error })
-      return undefined
-    }),
-  ])
-  return { porCaja: await porCajaDelDia(sesiones, verEsperado), ...(sinCajaCents !== undefined ? { sinCajaCents } : {}) }
+  const { porCaja, sinCajaCents } = await cajasDelDia(venueId, from, to, true, verEsperado)
+  return { porCaja, ...(sinCajaCents !== undefined ? { sinCajaCents } : {}) }
 }
 
-async function porCajaDelDia(sesiones: SesionDelDia[], verEsperado: boolean): Promise<NonNullable<EndOfDaySummary['porCaja']>> {
+async function porCajaDelDia(db: Db, sesiones: SesionDelDia[], verEsperado: boolean): Promise<NonNullable<EndOfDaySummary['porCaja']>> {
   if (sesiones.length === 0) return []
-  const grupos = await prisma.cashDrawerEvent.groupBy({
+  const grupos = await db.cashDrawerEvent.groupBy({
     by: ['sessionId', 'type'],
     where: { sessionId: { in: sesiones.map(s => s.id) } },
     _sum: { amount: true },

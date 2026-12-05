@@ -25,7 +25,7 @@ import { type Caja, VERSION_MINIMA_VARIAS_CAJAS } from '@/services/shared/cajaDe
 import { cashSaleDrawerLocalId } from '@/services/shared/cashDrawerPosting'
 import { abrirTurnoDeCaja } from '@/services/shared/turnoDeCaja'
 import { getCajaActual, getTenderBreakdown } from '@/services/mobile/cash-drawer.mobile.service'
-import { getEndOfDaySummary } from '@/services/mobile/end-of-day.mobile.service'
+import { cajasDelDia, getEndOfDaySummary } from '@/services/mobile/end-of-day.mobile.service'
 
 jest.setTimeout(120_000)
 
@@ -425,6 +425,22 @@ describe('varias cajas · tender-breakdown por caja', () => {
 })
 
 describe('varias cajas · «Cierre del día» por caja (SQL real)', () => {
+  // Codex vc-codigo-r1 #5: la venta de $326 se anota en la principal JUSTO entre las lecturas: cuenta una vez, nunca dos.
+  it('🔴 una venta que se anota mientras se consulta cuenta UNA vez: «Sin caja» y la caja salen de la misma foto', async () => {
+    const n = await negocio()
+    const s = await n.sesion(null, hace(100), 500)
+    const venta = await n.cobro(326, hace(5), null)
+    const desde = hace(24 * 60)
+    const hasta = hace(-5)
+
+    const r = await cajasDelDia(n.venueId, desde, hasta, false, true, async () => {
+      await n.anotar(s.id, venta)
+    })
+
+    const total = (r.porCaja[0]?.debeHaberCents ?? 0) + (r.sinCajaCents ?? 0)
+    expect(total).toBe(82600)
+  })
+
   it('🔴 «Sin caja» = el efectivo del día que no entró a ninguna caja: el aparato en «Ninguna» ($90); lo anotado no cuenta', async () => {
     const n = await negocio()
     const s = await n.sesion(null, hace(100), 500)
