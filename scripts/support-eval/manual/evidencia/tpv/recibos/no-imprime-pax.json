@@ -1,50 +1,68 @@
 {
   "pagina": "tpv/recibos/no-imprime-pax",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660",
-  "version": "2.16.0",
+  "sourceRef": "11cb6964d25e77af7ff585adfe8c1e9d78566644",
+  "version": "2.22.6",
   "pasos": [
     {
       "paso": 1,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/printer/PrinterManager.kt",
+      "linea": 2191,
+      "cita": "2 -> \"Revisa que la impresora tenga papel y que la tapa esté bien cerrada.\""
+    },
+    {
+      "paso": 1,
       "archivo": "app/src/production/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentViewModel.kt",
-      "linea": 8170,
-      "cita": "message = \"Sin papel en la impresora. Por favor recarga el papel e intenta de nuevo.\","
+      "linea": 8680,
+      "cita": "mostrarErrorDeImpresion(printerStatus.message, currentState, llaveDelCobro, deRecibo = true)"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt",
-      "linea": 1011,
+      "linea": 1096,
+      "cita": "retryText = \"Reintentar impresión\","
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt",
+      "linea": 1100,
+      "cita": "onRetry = viewModel::reintentarImpresion,"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt",
+      "linea": 1099,
       "cita": "cancelText = \"Volver al recibo\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt",
-      "linea": 1013,
+      "linea": 1101,
       "cita": "onCancel = viewModel::dismissPrintError  // Return to success screen"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt",
-      "linea": 2275,
+      "linea": 2406,
       "cita": "text = if (isPrinting) \"...\" else \"Imprimir\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/printer/PrinterManager.kt",
-      "linea": 2078,
-      "cita": "message = \"Impresora ocupada\""
+      "linea": 2190,
+      "cita": "1 -> \"Impresora ocupada\""
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/printer/PrinterManager.kt",
-      "linea": 2109,
-      "cita": "message = \"Cabezal caliente\""
+      "linea": 2194,
+      "cita": "8 -> \"La impresora está muy caliente: espera un momento.\""
     },
     {
       "paso": 3,
       "archivo": "app/src/production/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentViewModel.kt",
-      "linea": 8179,
-      "cita": "message = printerStatus.message,"
+      "linea": 8686,
+      "cita": "mostrarErrorDeImpresion(printerStatus.message, currentState, llaveDelCobro, deRecibo = true)"
     },
     {
       "paso": 4,
@@ -73,7 +91,7 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt",
-      "linea": 845,
+      "linea": 912,
       "cita": "showReceiptOptions = viewModel.showReceiptScreen,"
     },
     {
@@ -87,7 +105,7 @@
     {
       "permiso": "tpv-terminal:settings",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
-      "linea": 644
+      "linea": 652
     }
   ],
   "plan": [],
@@ -96,22 +114,31 @@
     {
       "ruta": "Antes: título *No se pudo imprimir*",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt",
-      "linea": 1009
+      "linea": 1097
     },
     {
       "ruta": "Antes: el cobro sí quedó aprobado",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt",
-      "linea": 1005
+      "linea": 1089
     },
     {
       "ruta": "Paso 4: *Configuración* apagado sin permiso",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
-      "linea": 644
+      "linea": 652
     }
   ],
   "aparato": {
-    "estado": "NO PROBADO EN APARATO",
-    "fotos": [],
+    "estado": "PROBADO",
+    "aparato": "PAX A910S del laboratorio del Alien (serial 2841548417)",
+    "version": "2.22.5-sandbox con el cambio de D19 (rama fix/d19-aviso-tapa-impresora, 24f19393), copia de QA com.jaac.avoqado_tpv.sandbox.ftd19 contra un SERVIDOR local propio (hz:b0c28cec:D19)",
+    "apkSha256": "e374a09097d23eb2eace908f02c368f2bd5fbddc5d9e6ab88e08f8fb091a40aa",
+    "fecha": "2026-12-05",
+    "fotos": [
+      "docs/audit/2026-12-04-d19-aviso-tapa-impresora/full-testing/02-tapa-abierta-imprimir.png",
+      "docs/audit/2026-12-04-d19-aviso-tapa-impresora/full-testing/03-tapa-abierta-reintentar.png",
+      "docs/audit/2026-12-04-d19-aviso-tapa-impresora/full-testing/05-tapa-cerrada-doble-toque.png",
+      "docs/audit/2026-12-04-d19-aviso-tapa-impresora/full-testing/07-cobro-nuevo-impresion-normal.png"
+    ],
     "filasCreadas": []
   },
   "codex": {
