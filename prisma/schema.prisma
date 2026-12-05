@@ -3531,10 +3531,17 @@ model StockCount {
   venueId String
   venue   Venue  @relation(fields: [venueId], references: [id], onDelete: Cascade)
 
-  type     StockCountType // CYCLE or FULL
-  status   StockCountStatus @default(IN_PROGRESS)
-  revision Int              @default(0)
-  note     String?
+  type              StockCountType // CYCLE or FULL
+  status            StockCountStatus @default(IN_PROGRESS)
+  revision          Int              @default(0)
+  note              String?
+  // hz:fadcb147:D35 — el último PUT aceptado con número de envío del aparato (null si fue sin número): su número (cuid), la
+  // revisión desde la que escribía, la revisión que dejó y su orden. Si `revision` sigue en `lastWriteRevision`, nadie escribió
+  // después y ese mismo envío puede seguir escribiendo encima tras perder una respuesta, sin un 409 falso.
+  lastWriteId       String?
+  lastWriteBase     Int?
+  lastWriteRevision Int?
+  lastWriteSeq      Int?
 
   items StockCountItem[]
 

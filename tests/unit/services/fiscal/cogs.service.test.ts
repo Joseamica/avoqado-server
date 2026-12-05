@@ -64,6 +64,8 @@ let insumos = 0 // costImpact del periodo: negativo = salida
 let piezas: PiezaVendida[] = []
 let regresoDeInsumos = 0 // hz:fadcb147:D30 — costo (positivo) de lo que regresó al almacén en el periodo
 let regresoDePiezas = 0
+let guardadoDeInsumos = 0 // hz:fadcb147:D33 — lo que regresó con su costo GUARDADO por quien lo escribió
+let guardadoDePiezas = 0
 
 const asientoDe = (lines: Linea[], key: string, status = 'POSTED'): Asiento => ({
   key,
@@ -124,6 +126,8 @@ beforeEach(() => {
   piezas = []
   regresoDeInsumos = 0
   regresoDePiezas = 0
+  guardadoDeInsumos = 0
+  guardadoDePiezas = 0
   mScope.mockResolvedValue({ organizationId: 'o1', rfc: 'RFC' })
   mMappings.mockResolvedValue(mappings())
   p.venue.findUnique.mockResolvedValue({ timezone: 'America/Mexico_City' })
@@ -133,9 +137,12 @@ beforeEach(() => {
   p.$queryRaw.mockImplementation(async (sql: TemplateStringsArray) => {
     const texto = sql.join('')
     const insumo = texto.includes('"RawMaterialMovement"')
-    // Los regresos: los insumos se ligan por su reembolso; las piezas, por el vale CUSTOMER_RETURN.
-    if (texto.includes('"Payment"') || texto.includes("'CUSTOMER_RETURN'"))
+    // Los regresos: los insumos se ligan por su reembolso; las piezas, por el vale CUSTOMER_RETURN. Los de D33 traen su costo.
+    if (texto.includes('"Payment"') || texto.includes("'CUSTOMER_RETURN'")) {
+      const guardado = insumo ? !texto.includes('"postingLineId" IS NULL') : texto.includes('"unitCost" IS NOT NULL')
+      if (guardado) return [{ total: D(insumo ? guardadoDeInsumos : guardadoDePiezas) }]
       return [{ total: D(insumo ? regresoDeInsumos : regresoDePiezas) }]
+    }
     return insumo ? [{ total: D(insumos) }] : piezas
   })
   p.journalEntry.count.mockImplementation(async () => libro.length)
@@ -153,18 +160,21 @@ beforeEach(() => {
   mPost.mockImplementation(registrar)
 })
 
-// La lectura hace CUATRO consultas, todas ya sin lo cancelado: la suma de insumos, las piezas (una fila por movimiento) y lo que
-// regresó al almacén por un reembolso, de insumos y de piezas, al costo con que salió (hz:fadcb147:D30).
+// La lectura hace SEIS consultas, todas ya sin lo cancelado: la suma de insumos, las piezas (una fila por movimiento), lo que
+// regresó al almacén por un reembolso de antes de D33, de insumos y de piezas, al costo con que salió (hz:fadcb147:D30), y lo que
+// regresó con su costo guardado (hz:fadcb147:D33).
 const leido = (
   costImpact: number,
   piezas: Array<{ quantity: Prisma.Decimal; unitCost: Prisma.Decimal | null }> = [],
-  regreso: { insumos?: number | null; piezas?: number | null } = {},
+  regreso: { insumos?: number | null; piezas?: number | null; guardadoInsumos?: number | null; guardadoPiezas?: number | null } = {},
 ) =>
   p.$queryRaw
     .mockResolvedValueOnce([{ total: D(costImpact) }])
     .mockResolvedValueOnce(piezas)
     .mockResolvedValueOnce([{ total: regreso.insumos === null ? null : D(regreso.insumos ?? 0) }])
     .mockResolvedValueOnce([{ total: regreso.piezas === null ? null : D(regreso.piezas ?? 0) }])
+    .mockResolvedValueOnce([{ total: regreso.guardadoInsumos === null ? null : D(regreso.guardadoInsumos ?? 0) }])
+    .mockResolvedValueOnce([{ total: regreso.guardadoPiezas === null ? null : D(regreso.guardadoPiezas ?? 0) }])
 
 describe('computePeriodCogsCents (lo que se LEE: sin los pedidos cancelados)', () => {
   it('recetas: costImpact NEGATIVO (salida) → costo POSITIVO', async () => {
@@ -199,7 +209,7 @@ describe('computePeriodCogsCents (lo que se LEE: sin los pedidos cancelados)', (
   it('🔴 no resta entre dos lecturas: sólo usa las consultas que ya vienen sin lo cancelado', async () => {
     leido(-300, [{ quantity: D(-4), unitCost: D(25) }])
     expect(await computePeriodCogsCents('v1', new Date(), new Date())).toBe(40000)
-    expect(p.$queryRaw).toHaveBeenCalledTimes(4)
+    expect(p.$queryRaw).toHaveBeenCalledTimes(6)
     // Codex código r1 #2 de hz:7dc9092c:D5: todas en UNA foto de la base (también los regresos de D30).
     expect(p.$transaction).toHaveBeenCalledWith(expect.any(Array), { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead })
     expect(p.rawMaterialMovement.aggregate).not.toHaveBeenCalled()
@@ -213,7 +223,7 @@ describe('computePeriodCogsCents (lo que se LEE: sin los pedidos cancelados)', (
   })
 
   it('regresión: una consulta sin filas no rompe el cálculo', async () => {
-    p.$queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([]).mockResolvedValueOnce([]).mockResolvedValueOnce([])
+    for (let i = 0; i < 6; i++) p.$queryRaw.mockResolvedValueOnce([])
     expect(await computePeriodCogsCents('v1', new Date(), new Date())).toBe(0)
   })
 
@@ -245,8 +255,15 @@ describe('computePeriodCogsCents (lo que se LEE: sin los pedidos cancelados)', (
   })
 
   it('sin regresos (suma vacía) da lo de siempre', async () => {
-    leido(-100, [{ quantity: D(-1), unitCost: D(20) }], { insumos: null, piezas: null })
+    leido(-100, [{ quantity: D(-1), unitCost: D(20) }], { insumos: null, piezas: null, guardadoInsumos: null, guardadoPiezas: null })
     expect(await computePeriodCogsCents('v1', new Date(), new Date())).toBe(12000)
+  })
+
+  // hz:fadcb147:D33 — el costo lo guarda quien escribe el regreso; aquí sólo se suma, junto con los de antes de D33.
+  it('🔴 D33 · lo que regresó con su costo guardado se resta junto con lo de antes, redondeado una vez por tipo', async () => {
+    leido(-100, [{ quantity: D(-2), unitCost: D(40) }], { insumos: 10.0025, guardadoInsumos: 20.0025, piezas: 15, guardadoPiezas: 25 })
+    // 100 + 80 − round(30.005) − 40 = 100 + 80 − 30.01 − 40
+    expect(await computePeriodCogsCents('v1', new Date(), new Date())).toBe(10999)
   })
 })
 
