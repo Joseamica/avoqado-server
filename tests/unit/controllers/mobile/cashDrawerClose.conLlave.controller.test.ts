@@ -30,9 +30,6 @@ const req = (body: Record<string, unknown>) => ({ params: { venueId: 'v-1' }, bo
 const CORTE = {
   sessionId: 'cds-1',
   closedAt: '2026-12-04T20:00:00.000Z',
-  actualAmount: 480,
-  expectedAmount: 500,
-  closedByName: 'Otra persona',
   cierreAutomatico: false,
 }
 

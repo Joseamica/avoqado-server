@@ -3,15 +3,14 @@
  *
  * Antes, si se perdía la respuesta de un cierre que SÍ quedó guardado, el reintento recibía 404 «No hay una caja abierta» y el POS
  * tenía que ADIVINAR si la cerró él u otro aparato. Con `sessionId` + `localId` el SERVIDOR lo dice:
- *   · su propio cierre otra vez → 200 con el MISMO corte, sin crear nada;
- *   · lo cerró otro (otro aparato, el panel o el cierre automático) → 409 `CAJA_YA_CERRADA` con el corte de ese cierre;
+ *   · su propio cierre otra vez → 200 `{ sessionId, status, closedAt, reintento: true }`, sin crear nada;
+ *   · lo cerró otro (otro aparato, el panel o el cierre automático) → 409 `CAJA_YA_CERRADA` `{ sessionId, closedAt, cierreAutomatico }`;
+ *   Contrato v3: ninguno de los dos lleva importes (el POS cierra con los suyos).
  *   · sin llave (apps viejas) → el 404 de siempre: a ellas nunca se les manda 409.
  */
-import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { logAction } from '@/services/dashboard/activity-log.service'
-import { correctCashCount } from '@/services/dashboard/cashCountCorrection.service'
-import { closeSession, openSession, payIn, payOut } from '@/services/mobile/cash-drawer.mobile.service'
+import { closeSession, openSession, payIn } from '@/services/mobile/cash-drawer.mobile.service'
 import { AUTO_CLOSED_BY_NAME } from '@/services/shared/cashDrawerAutoClose'
 import * as turnoDeCaja from '@/services/shared/turnoDeCaja'
 
@@ -68,9 +67,6 @@ const abrirConTurno = async (v = venueId) => {
   return openSession({ venueId: v, staffId, staffName: 'Caja Prueba', startingAmount: 500 })
 }
 const abrir = async (v = venueId) => (await abrirConTurno(v)).id
-const tardio = (sessionId: string, tipo: 'PAY_IN' | 'PAY_OUT', amount = 50) =>
-  (tipo === 'PAY_IN' ? payIn : payOut)({ venueId, staffId, staffName: 'Caja Prueba', amount, sessionId, localId: llave() })
-const espera = (ms: number) => new Promise(r => setTimeout(r, ms))
 const cerrar = (over: { sessionId?: string | null; localId?: string | null; actualAmount?: number; venueId?: string } = {}) =>
   closeSession({ venueId, staffId, staffName: 'Caja Prueba', actualAmount: 480, ...over } as Parameters<typeof closeSession>[0])
 const closes = (sessionId: string) => prisma.cashDrawerEvent.findMany({ where: { sessionId, type: 'CLOSE' } })
@@ -87,14 +83,13 @@ describe('cierre de caja con llave', () => {
     expect(cierresEnBitacora()).toBe(1)
   })
 
-  it('🔴 el MISMO cuerpo otra vez (respuesta perdida) → 200 con el MISMO corte, un solo CLOSE, sin bitácora extra', async () => {
+  it('🔴 el MISMO cuerpo otra vez (respuesta perdida) → 200 de reintento sin importes, un solo CLOSE, sin bitácora extra', async () => {
     const id = await abrir()
     const k = llave()
     const primero = await cerrar({ sessionId: id, localId: k })
     mockLogAction.mockClear()
     const otra = await cerrar({ sessionId: id, localId: k, actualAmount: 999 })
-    expect(otra).toEqual(primero)
-    expect(otra.actualAmount).toBe(480)
+    expect(otra).toEqual({ sessionId: id, status: 'CLOSED', closedAt: primero.closedAt, reintento: true })
     expect(await closes(id)).toHaveLength(1)
     expect(cierresEnBitacora()).toBe(0)
   })
@@ -103,20 +98,9 @@ describe('cierre de caja con llave', () => {
     const id = await abrir()
     const primero = await cerrar({ sessionId: id, localId: llave() })
     mockLogAction.mockClear()
-    await expect(cerrar({ sessionId: id, localId: llave(), actualAmount: 1 })).rejects.toMatchObject({
-      statusCode: 409,
-      code: 'CAJA_YA_CERRADA',
-      details: {
-        corte: {
-          sessionId: id,
-          closedAt: primero.closedAt,
-          actualAmount: 480,
-          expectedAmount: 500,
-          closedByName: 'Caja Prueba',
-          cierreAutomatico: false,
-        },
-      },
-    })
+    const error = await cerrar({ sessionId: id, localId: llave(), actualAmount: 1 }).catch(e => e)
+    expect(error).toMatchObject({ statusCode: 409, code: 'CAJA_YA_CERRADA' })
+    expect(error.details).toEqual({ corte: { sessionId: id, closedAt: primero.closedAt, cierreAutomatico: false } })
     expect(await closes(id)).toHaveLength(1)
     expect(cierresEnBitacora()).toBe(0)
   })
@@ -132,17 +116,7 @@ describe('cierre de caja con llave', () => {
     await expect(cerrar({ sessionId: id, localId: llave() })).rejects.toMatchObject({
       statusCode: 409,
       code: 'CAJA_YA_CERRADA',
-      details: {
-        corte: {
-          sessionId: id,
-          closedAt: closedAt.toISOString(),
-          actualAmount: null,
-          // Nadie contó: no hay esperado firmado que devolver (antes se recalculaba con los movimientos de ahora).
-          expectedAmount: null,
-          closedByName: AUTO_CLOSED_BY_NAME,
-          cierreAutomatico: true,
-        },
-      },
+      details: { corte: { sessionId: id, closedAt: closedAt.toISOString(), cierreAutomatico: true } },
     })
     expect(await closes(id)).toHaveLength(0)
   })
@@ -162,93 +136,34 @@ describe('cierre de caja con llave', () => {
     await expect(cerrar({ sessionId: id, localId: llave() })).rejects.toMatchObject({ statusCode: 404 })
   })
 
-  it('🔴 dos peticiones simultáneas con la MISMA llave → una cierra, la otra 200 idempotente; un solo CLOSE', async () => {
+  it('🔴 dos peticiones simultáneas con la MISMA llave → la que gana 200 normal, la otra 200 de reintento; un solo CLOSE', async () => {
     const id = await abrir()
     const k = llave()
     const r = await Promise.allSettled([cerrar({ sessionId: id, localId: k }), cerrar({ sessionId: id, localId: k })])
     expect(r.map(x => x.status)).toEqual(['fulfilled', 'fulfilled'])
-    const [a, b] = r.map(x => (x as PromiseFulfilledResult<Awaited<ReturnType<typeof closeSession>>>).value)
-    expect(a.id).toBe(id)
-    expect(b.id).toBe(id)
-    expect(a.closedAt).toBe(b.closedAt)
+    const v = r.map(x => (x as PromiseFulfilledResult<Record<string, unknown>>).value)
+    const normal = v.filter(x => !x.reintento)
+    const reintento = v.filter(x => x.reintento === true)
+    expect(normal).toHaveLength(1)
+    expect(normal[0]).toMatchObject({ id, status: 'CLOSED', actualAmount: 480 })
+    expect(reintento).toEqual([{ sessionId: id, status: 'CLOSED', closedAt: normal[0].closedAt, reintento: true }])
     expect(await closes(id)).toHaveLength(1)
     expect(cierresEnBitacora()).toBe(1)
   })
-  // ── Ronda 1 (Codex llave-r1): el corte que se devuelve es el GUARDADO al cerrar, nunca una suma de los movimientos de ahora ──
-
-  it('🔴 #1 un retiro tardío después del cierre NO cambia el corte del reintento con la misma llave', async () => {
+  it('la llave ya la usó OTRO movimiento de la caja abierta → 400 y la caja sigue abierta, sin CLOSE', async () => {
     const id = await abrir()
     const k = llave()
-    const primero = await cerrar({ sessionId: id, localId: k })
-    await tardio(id, 'PAY_OUT', 50) // otra cajera recupera red: el retiro sí salió de ESTA caja
-    const otra = await cerrar({ sessionId: id, localId: k })
-    expect(otra).toMatchObject({ actualAmount: 480, expectedAmount: 500, overShort: -20 })
-    expect({ e: otra.expectedAmount, o: otra.overShort, a: otra.actualAmount, s: otra.shiftId }).toEqual({
-      e: primero.expectedAmount,
-      o: primero.overShort,
-      a: primero.actualAmount,
-      s: primero.shiftId,
+    await payIn({ venueId, staffId, staffName: 'Caja Prueba', amount: 10, sessionId: id, localId: k })
+    await expect(cerrar({ sessionId: id, localId: k })).rejects.toMatchObject({
+      statusCode: 400,
+      code: 'CASH_DRAWER_CLOSE_LOCAL_ID_REUSED',
     })
+    expect((await prisma.cashDrawerSession.findUnique({ where: { id } }))?.status).toBe('OPEN')
+    expect(await closes(id)).toHaveLength(0)
+    await cerrar({ sessionId: id, localId: llave() }) // deja la sucursal sin caja abierta para las demás pruebas
   })
 
-  it('🔴 #1 «Corregir conteo» del gerente → el reintento devuelve lo guardado vigente con corregido: true', async () => {
-    const id = await abrir()
-    const k = llave()
-    const primero = await cerrar({ sessionId: id, localId: k })
-    expect(primero.shiftId).toBeTruthy()
-    await correctCashCount({
-      venueId,
-      shiftId: primero.shiftId as string,
-      countedCash: 470,
-      reason: 'error de dedo',
-      expectedCurrentCount: 480,
-      expectedResultingDifference: -30,
-      expectedCorrectionCount: 0,
-      staffId,
-      source: 'DASHBOARD',
-    })
-    const otra = await cerrar({ sessionId: id, localId: k })
-    expect(otra).toMatchObject({ actualAmount: 470, expectedAmount: 500, overShort: -30, corregido: true })
-  })
-
-  it('🔴 #2 el 409 trae el esperado que firmó el cierre de la TPV, aunque después entre un ingreso tardío', async () => {
-    const { id, shiftId } = await abrirConTurno()
-    await turnoDeCaja.cerrarTurnoDeCaja({
-      venueId,
-      staffId,
-      staffName: 'Gerente TPV',
-      source: 'TURNO_TPV',
-      yaCerrado: { shiftId: shiftId as string },
-      conteo: new Prisma.Decimal('480.00'),
-    })
-    await tardio(id, 'PAY_IN', 50)
-    await expect(cerrar({ sessionId: id, localId: llave() })).rejects.toMatchObject({
-      statusCode: 409,
-      code: 'CAJA_YA_CERRADA',
-      details: { corte: { sessionId: id, actualAmount: 480, expectedAmount: 500, overShort: -20, cierreAutomatico: false } },
-    })
-  })
-
-  it('🔴 #3 el reintento que llega mientras el primero cierra el turno ESPERA y devuelve el mismo shiftId y el mismo corte', async () => {
-    const id = await abrir()
-    const k = llave()
-    const real = turnoDeCaja.cerrarTurnoDeCaja
-    // El primero tarda en cerrar el turno: la gaveta ya está cerrada y commiteada cuando llega el reintento.
-    jest.spyOn(turnoDeCaja, 'cerrarTurnoDeCaja').mockImplementationOnce(async p => {
-      await espera(800)
-      return real(p)
-    })
-    const a = cerrar({ sessionId: id, localId: k })
-    await espera(300)
-    const b = cerrar({ sessionId: id, localId: k })
-    const [ra, rb] = await Promise.all([a, b])
-    expect(ra.shiftId).toBeTruthy()
-    expect(rb.shiftId).toBe(ra.shiftId)
-    expect(rb).toEqual(ra)
-    expect(await closes(id)).toHaveLength(1)
-  })
-
-  it('🔴 #4 la caja se cerró sola mientras el POS la cerraba (sin liga al turno) → 409 y la caja queda IGUAL, sin escritura', async () => {
+  it('🔴 la caja se cerró sola mientras el POS la cerraba (sin liga al turno) → 409 y la caja queda IGUAL, sin escritura', async () => {
     const id = await abrir()
     await prisma.cashDrawerSession.update({ where: { id }, data: { shiftId: null } }) // gaveta sin liga, turno abierto
     let foto: unknown = null

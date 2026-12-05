@@ -1531,11 +1531,7 @@ async function cerrarLaGavetaDelTurno(p: CerrarTurnoDeCajaParams, shiftId: strin
     // que es peor que el redondeo: la paridad entre los dos cierres vale más aquí. Se redondea a
     // centavos antes de persistir, y la columna sigue siendo `Decimal`.
     const overShort = Number((Number(Number(conteo).toFixed(2)) - esperado).toFixed(2))
-    // `expectedAtClose` (hz:de3ca3e4:D1, Codex llave-r1 #2): el esperado que firma la TPV, congelado; el 409 de un POS lo devuelve tal cual.
-    await tx.cashDrawerSession.update({
-      where: { id: gaveta.id },
-      data: { overShort: new Prisma.Decimal(overShort.toFixed(2)), expectedAtClose: new Prisma.Decimal(esperado.toFixed(2)) },
-    })
+    await tx.cashDrawerSession.update({ where: { id: gaveta.id }, data: { overShort: new Prisma.Decimal(overShort.toFixed(2)) } })
     await tx.cashDrawerEvent.create({
       data: {
         sessionId: gaveta.id,
