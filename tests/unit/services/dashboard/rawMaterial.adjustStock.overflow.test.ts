@@ -26,6 +26,8 @@ jest.mock('@/services/dashboard/fifoBatch.service', () => {
   return {
     ...actual,
     deductStockFIFO: jest.fn(),
+    // D40: toda entrada toma el insumo con candado y revisa su unidad viva antes de crear el lote.
+    leerSaldoConCandado: jest.fn(async () => null),
     createStockBatch: jest.fn(),
     // El ajuste crea su lote con `crearLoteEnTx` (sin bitácora; la escribe adjustStock después del commit, hz:a66e7173:D1).
     crearLoteEnTx: jest.fn(),

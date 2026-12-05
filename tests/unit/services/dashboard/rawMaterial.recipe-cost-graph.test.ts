@@ -11,8 +11,6 @@ jest.mock('@/utils/prismaClient', () => ({
     recipe: { findMany: jest.fn(), update: jest.fn() },
     recipeLine: { update: jest.fn() },
     rawMaterial: { findFirst: jest.fn(), update: jest.fn() },
-    rawMaterialMovement: { findFirst: jest.fn() },
-    stockBatch: { findFirst: jest.fn() },
     $transaction: jest.fn(),
   },
 }))
@@ -30,6 +28,11 @@ jest.mock('@/services/dashboard/recipe-cost-graph-lock', () => ({
 }))
 
 const VENUE_ID = 'venue-test'
+
+// D40: rawMaterial.findFirst también contesta el conteo de relaciones del candado de unidad (ninguna fila: se puede cambiar).
+function conInsumo(fila: unknown) {
+  ;(prisma.rawMaterial.findFirst as jest.Mock).mockImplementation(async (args: any) => (args?.select?._count ? { _count: {} } : fila))
+}
 
 function rawMaterial(unit: Unit, cost = '0.5') {
   // currentStock 0 y sin historial: la unidad sólo cambia si nunca movió inventario (D40, rawMaterial.unitChangeGuard.test.ts)
@@ -64,12 +67,10 @@ describe('updateRawMaterial — locked recipe-cost graph', () => {
     ;(lockRecipeCostGraphsForRawMaterialUpdateV1 as jest.Mock).mockImplementation(async (_tx, _venue, recipeIds) => recipeIds)
     ;(prisma.recipeLine.update as jest.Mock).mockResolvedValue({})
     ;(prisma.recipe.update as jest.Mock).mockResolvedValue({})
-    ;(prisma.rawMaterialMovement.findFirst as jest.Mock).mockResolvedValue(null)
-    ;(prisma.stockBatch.findFirst as jest.Mock).mockResolvedValue(null)
   })
 
   it('recomputes aggregate and line costs from the post-lock cost snapshot', async () => {
-    ;(prisma.rawMaterial.findFirst as jest.Mock).mockResolvedValue(rawMaterial(Unit.GRAM, '0.5'))
+    conInsumo(rawMaterial(Unit.GRAM, '0.5'))
     ;(prisma.rawMaterial.update as jest.Mock).mockResolvedValue(rawMaterial(Unit.GRAM, '0.8'))
     ;(prisma.recipe.findMany as jest.Mock).mockResolvedValue([recipeUsing(Unit.GRAM, Unit.GRAM, '62', '0.8')])
 
@@ -93,7 +94,7 @@ describe('updateRawMaterial — locked recipe-cost graph', () => {
   })
 
   it('locks and then skips derived writes when a supplied cost equals the live value', async () => {
-    ;(prisma.rawMaterial.findFirst as jest.Mock).mockResolvedValue(rawMaterial(Unit.GRAM, '0.5'))
+    conInsumo(rawMaterial(Unit.GRAM, '0.5'))
     ;(prisma.rawMaterial.update as jest.Mock).mockResolvedValue(rawMaterial(Unit.GRAM, '0.5'))
     ;(prisma.recipe.findMany as jest.Mock).mockResolvedValue([recipeUsing(Unit.GRAM, Unit.GRAM)])
 
@@ -105,7 +106,7 @@ describe('updateRawMaterial — locked recipe-cost graph', () => {
   })
 
   it('recomputes a compatible GRAM to KILOGRAM unit change atomically', async () => {
-    ;(prisma.rawMaterial.findFirst as jest.Mock).mockResolvedValue(rawMaterial(Unit.GRAM))
+    conInsumo(rawMaterial(Unit.GRAM))
     ;(prisma.rawMaterial.update as jest.Mock).mockResolvedValue(rawMaterial(Unit.KILOGRAM))
     ;(prisma.recipe.findMany as jest.Mock).mockResolvedValue([recipeUsing(Unit.KILOGRAM, Unit.KILOGRAM)])
 
@@ -117,7 +118,7 @@ describe('updateRawMaterial — locked recipe-cost graph', () => {
   })
 
   it('rejects an incompatible GRAM to LITER change with no derived writes', async () => {
-    ;(prisma.rawMaterial.findFirst as jest.Mock).mockResolvedValue(rawMaterial(Unit.GRAM))
+    conInsumo(rawMaterial(Unit.GRAM))
     ;(prisma.rawMaterial.update as jest.Mock).mockResolvedValue(rawMaterial(Unit.LITER))
     ;(prisma.recipe.findMany as jest.Mock).mockResolvedValue([recipeUsing(Unit.LITER, Unit.GRAM)])
 
@@ -132,7 +133,7 @@ describe('updateRawMaterial — locked recipe-cost graph', () => {
   })
 
   it('does not take the graph lock for a name-only edit', async () => {
-    ;(prisma.rawMaterial.findFirst as jest.Mock).mockResolvedValue(rawMaterial(Unit.GRAM))
+    conInsumo(rawMaterial(Unit.GRAM))
     ;(prisma.rawMaterial.update as jest.Mock).mockResolvedValue(rawMaterial(Unit.GRAM))
 
     await updateRawMaterial(VENUE_ID, 'rm-protein', { name: 'Proteina V2' } as any, 'staff-1')
@@ -145,7 +146,7 @@ describe('updateRawMaterial — locked recipe-cost graph', () => {
   it('una receta con un ingrediente de otra sucursal detiene el cambio con el aviso en español y el mismo código', async () => {
     const ajena = recipeUsing(Unit.KILOGRAM, Unit.KILOGRAM)
     ajena.lines[0].rawMaterial = { ...ajena.lines[0].rawMaterial, venueId: 'otro-negocio' }
-    ;(prisma.rawMaterial.findFirst as jest.Mock).mockResolvedValue(rawMaterial(Unit.GRAM))
+    conInsumo(rawMaterial(Unit.GRAM))
     ;(prisma.rawMaterial.update as jest.Mock).mockResolvedValue(rawMaterial(Unit.KILOGRAM))
     ;(prisma.recipe.findMany as jest.Mock).mockResolvedValue([ajena])
 

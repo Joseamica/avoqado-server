@@ -319,27 +319,50 @@ export async function createRawMaterial(
 }
 
 /**
- * hz:fadcb147:D40 — la unidad de un insumo sólo cambia mientras NUNCA ha movido inventario (sin movimientos, sin lotes y
- * con existencia 0). Cambiarla no convierte nada: 5 kg pasarían a ser 5 g, −1 kg vendido en negativo a −1 g, y lo que se
- * registró antes en la unidad vieja (una venta que se cancela, un vale que se libera, un lote en cuarentena, un traslado)
- * regresaría leído en la nueva. Es lo que hacen Odoo 16–18, NetSuite y Poster: con movimientos no se cambia; se crea un
- * insumo nuevo. Lo leen el DASHBOARD (editor del insumo, con `puedeCambiarUnidad`) y cualquier cliente que reciba el 409.
+ * hz:fadcb147:D40 — la unidad de un insumo sólo cambia mientras no se usa en nada: existencia 0 y ninguna fila que guarde una
+ * cantidad, un precio o un factor en su unidad (movimientos, lotes, compras, precios de proveedor, extras, conteos,
+ * traslados, presentaciones, facturas, mermas). Cambiarla no convierte nada: 5 kg pasarían a ser 5 g, −1 kg vendido en
+ * negativo a −1 g, y una compra, un traslado o un conteo capturados en la unidad vieja entrarían leídos en la nueva. Es lo
+ * que hacen Odoo 16–18, NetSuite y Poster: con movimientos no se cambia; se crea un insumo nuevo.
+ * Quedan permitidas sólo dos relaciones: las líneas de receta (guardan su PROPIA unidad y el recálculo de costo convierte)
+ * y los avisos de existencia baja (un aviso, sin cantidades que se vuelvan a sumar).
+ * Lo leen el DASHBOARD (editor del insumo, con `puedeCambiarUnidad`) y cualquier cliente que reciba el 409.
  */
 export const MENSAJE_UNIDAD_FIJA =
-  'Este ingrediente ya tiene movimientos de inventario, así que su unidad ya no se puede cambiar: cambiarla no convierte lo que ya se registró. Crea un ingrediente nuevo con la unidad correcta y cámbialo en sus recetas.'
+  'Este ingrediente ya tiene existencias o se usa en compras, conteos, traslados o extras, así que su unidad ya no se puede cambiar: cambiarla no convierte lo que ya se registró. Crea un ingrediente nuevo con la unidad correcta y cámbialo en sus recetas.'
+
+/** Relaciones del insumo que, si tienen una fila, fijan su unidad (D40). La prueba de arquitectura exige que TODA relación
+ * de `RawMaterial` esté aquí o en `RELACIONES_QUE_NO_FIJAN_LA_UNIDAD`: una tabla nueva no puede colarse sin decidirlo. */
+export const RELACIONES_QUE_FIJAN_LA_UNIDAD = [
+  'movements',
+  'batches',
+  'purchaseOrderItems',
+  'supplierPricing',
+  'modifiers',
+  'stockCountItems',
+  'transferItemsFrom',
+  'transferItemsTo',
+  'presentations',
+  'supplierItemCodes',
+  'invoiceLines',
+  'wasteReports',
+] as const
+export const RELACIONES_QUE_NO_FIJAN_LA_UNIDAD = ['recipeLines', 'lowStockAlerts'] as const
 
 /** ¿La unidad de este insumo todavía se puede cambiar? (D40) Misma regla para el candado y para la pantalla. */
 export async function unidadSePuedeCambiar(
-  client: Pick<Prisma.TransactionClient, 'rawMaterialMovement' | 'stockBatch'>,
+  client: Pick<Prisma.TransactionClient, 'rawMaterial'>,
   venueId: string,
   insumo: { id: string; currentStock: Decimal | number | string },
 ): Promise<boolean> {
   if (!new Decimal(insumo.currentStock).isZero()) return false
-  const [movimiento, lote] = await Promise.all([
-    client.rawMaterialMovement.findFirst({ where: { rawMaterialId: insumo.id, venueId }, select: { id: true } }),
-    client.stockBatch.findFirst({ where: { rawMaterialId: insumo.id, venueId }, select: { id: true } }),
-  ])
-  return !movimiento && !lote
+  const fila = await client.rawMaterial.findFirst({
+    where: { id: insumo.id, venueId },
+    select: { _count: { select: Object.fromEntries(RELACIONES_QUE_FIJAN_LA_UNIDAD.map(r => [r, true])) as any } },
+  })
+  if (!fila) return false
+  const conteos = (fila as any)._count as Record<string, number>
+  return RELACIONES_QUE_FIJAN_LA_UNIDAD.every(r => (conteos[r] ?? 0) === 0)
 }
 
 /**
@@ -746,7 +769,13 @@ export async function adjustStock(
     const { batch, updated } = await withDeadlockRetry(
       async tx => {
         // Un regreso se valúa con el insumo ya bloqueado: dos reembolsos del mismo renglón no acreditan dos veces (D33).
-        if (regreso) await leerSaldoConCandado(tx, venueId, rawMaterialId)
+        // D40: toda entrada toma el insumo primero y revisa que su unidad siga siendo la que se leyó arriba: si el dueño la
+        // cambió en medio, la cantidad tecleada ya no significa lo mismo.
+        await leerSaldoConCandado(tx, venueId, rawMaterialId)
+        const unidadViva = await tx.rawMaterial.findFirst({ where: { id: rawMaterialId, venueId }, select: { unit: true } })
+        if (!unidadViva || unidadViva.unit !== rawMaterial.unit) {
+          throw new AppError('La unidad de este insumo cambió mientras ajustabas. Actualiza la pantalla y vuelve a intentarlo.', 409)
+        }
         const costoDelRegreso = regreso
           ? await valorDelRegreso(tx, {
               venueId,

@@ -24,6 +24,8 @@ jest.mock('@/services/dashboard/fifoBatch.service', () => {
   return {
     ...actual,
     deductStockFIFO: jest.fn(),
+    // D40: toda entrada toma el insumo con candado y revisa su unidad viva antes de crear el lote.
+    leerSaldoConCandado: jest.fn(async () => null),
     deductStockFIFOInTx: jest.fn(),
     crearLoteEnTx: jest.fn(),
   }
@@ -113,5 +115,28 @@ describe('adjustStock — la adición usa incremento atómico, no asignación ab
 
     const movement = (prisma.rawMaterialMovement.create as jest.Mock).mock.calls[0][0]
     expect(movement.data.reason).toBe('Entrada manual (lote BATCH-X)')
+  })
+})
+
+// hz:fadcb147:D40 (Codex r1 #5): si el dueño cambia la unidad entre la lectura del ajuste y la creación del lote, la cantidad
+// tecleada ya no significa lo mismo: 409 sin lote, sin saldo y sin movimiento.
+describe('adjustStock — la unidad cambió en medio (D40)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+    ;(prisma.$transaction as jest.Mock).mockImplementation(async (cb: any) => cb(prisma))
+    ;(prisma.lowStockAlert.findFirst as jest.Mock).mockResolvedValue(null)
+  })
+
+  it('lectura en g y unidad viva en kg tras el candado: 409 y no escribe nada', async () => {
+    ;(prisma.rawMaterial.findFirst as jest.Mock)
+      .mockResolvedValueOnce(mockCafe(0))
+      .mockResolvedValue({ ...mockCafe(0), unit: Unit.KILOGRAM })
+
+    await expect(
+      adjustStock(VENUE_ID, RM_ID, { quantity: 500, type: RawMaterialMovementType.ADJUSTMENT } as any, 'staff-1'),
+    ).rejects.toMatchObject({ statusCode: 409 })
+    expect(crearLoteEnTx).not.toHaveBeenCalled()
+    expect(prisma.rawMaterial.update).not.toHaveBeenCalled()
+    expect(prisma.rawMaterialMovement.create).not.toHaveBeenCalled()
   })
 })
