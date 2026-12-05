@@ -227,7 +227,12 @@ describe('D6 · B (hz:1d10e3f9:D6): conPermisoDelDescuentoDeCuenta — el escrit
   it('ya acreditado (la promoción de la ruta) y el escritor aún dice que falta: no se pide otro PIN, el error sube', async () => {
     mockPinConsumido = 'sv-gerente'
     const req = request({})
-    await conPermisoDelDescuentoDeCuenta(req, respuesta(), true, jest.fn().mockRejectedValueOnce(new DescuentoDeCuentaSinPermisoError()).mockResolvedValueOnce('ok'))
+    await conPermisoDelDescuentoDeCuenta(
+      req,
+      respuesta(),
+      true,
+      jest.fn().mockRejectedValueOnce(new DescuentoDeCuentaSinPermisoError()).mockResolvedValueOnce('ok'),
+    )
     ;(checkPermission as jest.Mock).mockClear()
     await expect(
       conPermisoDelDescuentoDeCuenta(req, respuesta(), true, jest.fn().mockRejectedValue(new DescuentoDeCuentaSinPermisoError())),

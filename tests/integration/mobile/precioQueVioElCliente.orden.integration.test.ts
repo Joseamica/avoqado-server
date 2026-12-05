@@ -148,7 +148,8 @@ describe('precio que vio el cliente — la orden contra Postgres', () => {
       const pidT = await aTiempo(pidDeT, 5_000, 'T tomó la mesa')
       // A: precio válido (lo que muestra la tablet es lo de hoy).
       A = resultado(
-        createOrderWithItems(venueId, { descuentoConPermisoPropio: true, 
+        createOrderWithItems(venueId, {
+          descuentoConPermisoPropio: true,
           staffId,
           externalId: K,
           tableId,
@@ -161,7 +162,8 @@ describe('precio que vio el cliente — la orden contra Postgres', () => {
 
       // B: la MISMA venta reintentada por la cola, con un catálogo de hace 4 días y un precio menor. Sola sería 409.
       B = resultado(
-        createOrderWithItems(venueId, { descuentoConPermisoPropio: true, 
+        createOrderWithItems(venueId, {
+          descuentoConPermisoPropio: true,
           staffId,
           externalId: K,
           tableId,
@@ -193,7 +195,8 @@ describe('precio que vio el cliente — la orden contra Postgres', () => {
     const catalogAt = new Date().toISOString()
     await prisma.product.update({ where: { id: p.id }, data: { price: new Prisma.Decimal(80) } })
 
-    const orden = await createOrderWithItems(venueId, { descuentoConPermisoPropio: true, 
+    const orden = await createOrderWithItems(venueId, {
+      descuentoConPermisoPropio: true,
       staffId,
       externalId: `venta-${randomUUID()}`,
       source: 'AVOQADO_ANDROID',
@@ -227,7 +230,8 @@ describe('precio que vio el cliente — la orden contra Postgres', () => {
       [1100000, true],
     ])
 
-    const orden = await createOrderWithItems(venueId, { descuentoConPermisoPropio: true, 
+    const orden = await createOrderWithItems(venueId, {
+      descuentoConPermisoPropio: true,
       staffId,
       externalId: `venta-${randomUUID()}`,
       source: 'AVOQADO_ANDROID',
@@ -343,10 +347,17 @@ describe('precio que vio el cliente — la orden contra Postgres', () => {
     }
 
     await expect(
-      createOrderWithItems(venueId, { descuentoConPermisoPropio: true,  staffId, externalId: `venta-${randomUUID()}`, source: 'AVOQADO_ANDROID', items: [linea] } as any),
+      createOrderWithItems(venueId, {
+        descuentoConPermisoPropio: true,
+        staffId,
+        externalId: `venta-${randomUUID()}`,
+        source: 'AVOQADO_ANDROID',
+        items: [linea],
+      } as any),
     ).rejects.toMatchObject({ statusCode: 409, code: 'ORDER_PRICE_CHANGED' })
 
-    const deLaCola = await createOrderWithItems(venueId, { descuentoConPermisoPropio: true, 
+    const deLaCola = await createOrderWithItems(venueId, {
+      descuentoConPermisoPropio: true,
       staffId,
       externalId: `venta-${randomUUID()}`,
       source: 'AVOQADO_ANDROID',

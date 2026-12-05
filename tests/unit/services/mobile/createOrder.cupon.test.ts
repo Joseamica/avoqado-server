@@ -47,7 +47,8 @@ const cupon = (d = descuento(), extra: Record<string, unknown> = {}) => ({
 let filas: any[]
 
 const crear = (extra: Partial<CreateOrderInput> = {}) =>
-  createOrderWithItems(VENUE, { descuentoConPermisoPropio: true, 
+  createOrderWithItems(VENUE, {
+    descuentoConPermisoPropio: true,
     staffId: 'staff-1',
     source: 'AVOQADO_ANDROID',
     orderType: 'TAKEOUT',

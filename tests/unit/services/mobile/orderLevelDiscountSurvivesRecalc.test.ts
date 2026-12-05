@@ -319,7 +319,16 @@ describe('el tope del catálogo vale para cualquier tipo de descuento de cuenta 
   it('🔴 fijo de $30 con tope de $10 sobre $100 → descuenta $10', async () => {
     const db = conDescuento({ id: 'fijo-30-tope-10', name: '$30 tope 10', type: 'FIXED_AMOUNT', value: 30, maxDiscountAmount: 10 })
     const creada = await createOrderWithItems(VENUE, venta())
-    const aplicado = await applyOrderDiscount(VENUE, creada.id, 'fijo-30-tope-10', 'staff-1', false, undefined, {}, { conPermisoPropio: true })
+    const aplicado = await applyOrderDiscount(
+      VENUE,
+      creada.id,
+      'fijo-30-tope-10',
+      'staff-1',
+      false,
+      undefined,
+      {},
+      { conPermisoPropio: true },
+    )
     expect(aplicado.amount).toBe(10)
     expect(db.orden(creada.id).discountAmount).toBe(10)
   })
@@ -335,19 +344,25 @@ describe('el tope del catálogo vale para cualquier tipo de descuento de cuenta 
   it('fijo sin tope descuenta su valor (regresión)', async () => {
     conDescuento({ id: 'fijo-30', name: '$30', type: 'FIXED_AMOUNT', value: 30 })
     const creada = await createOrderWithItems(VENUE, venta())
-    expect((await applyOrderDiscount(VENUE, creada.id, 'fijo-30', 'staff-1', false, undefined, {}, { conPermisoPropio: true })).amount).toBe(30)
+    expect(
+      (await applyOrderDiscount(VENUE, creada.id, 'fijo-30', 'staff-1', false, undefined, {}, { conPermisoPropio: true })).amount,
+    ).toBe(30)
   })
 
   it('fijo con tope mayor que su valor descuenta su valor (regresión)', async () => {
     conDescuento({ id: 'fijo-30-tope-50', name: '$30 tope 50', type: 'FIXED_AMOUNT', value: 30, maxDiscountAmount: 50 })
     const creada = await createOrderWithItems(VENUE, venta())
-    expect((await applyOrderDiscount(VENUE, creada.id, 'fijo-30-tope-50', 'staff-1', false, undefined, {}, { conPermisoPropio: true })).amount).toBe(30)
+    expect(
+      (await applyOrderDiscount(VENUE, creada.id, 'fijo-30-tope-50', 'staff-1', false, undefined, {}, { conPermisoPropio: true })).amount,
+    ).toBe(30)
   })
 
   it('% con tope sigue topado y su tope viaja en el reparto (regresión R6)', async () => {
     const db = conDescuento({ id: 'pct-50-tope-10', name: '50% tope 10', type: 'PERCENTAGE', value: 50, maxDiscountAmount: 10 })
     const creada = await createOrderWithItems(VENUE, venta())
-    expect((await applyOrderDiscount(VENUE, creada.id, 'pct-50-tope-10', 'staff-1', false, undefined, {}, { conPermisoPropio: true })).amount).toBe(10)
+    expect(
+      (await applyOrderDiscount(VENUE, creada.id, 'pct-50-tope-10', 'staff-1', false, undefined, {}, { conPermisoPropio: true })).amount,
+    ).toBe(10)
     const [fila] = db.descuentosDe(creada.id)
     expect(fila.reparto).toMatchObject({ tope: 10 })
   })

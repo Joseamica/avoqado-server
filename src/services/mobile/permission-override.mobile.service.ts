@@ -340,7 +340,9 @@ export async function leerAutorizacionDelDescuentoConTope(
 export const llaveDelDescuentoDeCuenta = (etiqueta: string) => `descuento-cuenta:${etiqueta}`
 
 /** D6 · B: lo que pasó al querer gastar el PIN del cuerpo para ESTA venta. `yaUsado`: es de ESE descuento y vigente, pero ya no sirve. */
-export type ReclamoDelPinDeCuenta = { reclamado: true; autorizadoPor: string; pidio: string | null } | { reclamado: false; yaUsado: boolean }
+export type ReclamoDelPinDeCuenta =
+  | { reclamado: true; autorizadoPor: string; pidio: string | null }
+  | { reclamado: false; yaUsado: boolean }
 
 /**
  * 🔴 DINERO (D6 · B, hz:1d10e3f9:D6, «el escritor es el único juez»). La venta gasta el PIN en SU transacción sólo si es de
@@ -352,7 +354,7 @@ export type ReclamoDelPinDeCuenta = { reclamado: true; autorizadoPor: string; pi
  * lo gana la primera venta que lo reclama.
  */
 export async function reclamarPinDeCuentaEnTx(
-  tx: Pick<Prisma.TransactionClient, 'permissionOverride' | 'staffVenue'>,
+  tx: Pick<Prisma.TransactionClient, 'permissionOverride' | 'staffVenue' | '$executeRaw'>,
   venueId: string,
   token: string,
   etiqueta: string,
@@ -377,19 +379,34 @@ export async function reclamarPinDeCuentaEnTx(
   }
   const fila = await tx.permissionOverride.findFirst({
     where: { token: t, venueId },
-    select: { authorizedById: true, requestedById: true },
+    select: { authorizedById: true, requestedById: true, expiresAt: true },
   })
   if (!fila) return { reclamado: false, yaUsado: true }
-  const ids = [fila.authorizedById, ...(fila.requestedById ? [fila.requestedById] : [])]
-  const vivas = new Set(
-    (await tx.staffVenue.findMany({ where: { venueId, id: { in: ids } }, select: { id: true }, take: 2 })).map(m => m.id),
-  )
+  // Codex B r1 #6: `ahora` se tomó ANTES de que el UPDATE esperara el candado de otro intento; si venció mientras tanto, no sirve.
+  if (!(fila.expiresAt > new Date())) return { reclamado: false, yaUsado: false }
+  const vivas = await membresiasVivasEnTx(tx, venueId, [fila.authorizedById, ...(fila.requestedById ? [fila.requestedById] : [])])
   if (!vivas.has(fila.authorizedById)) return { reclamado: false, yaUsado: true }
   return {
     reclamado: true,
     autorizadoPor: fila.authorizedById,
     pidio: fila.requestedById && vivas.has(fila.requestedById) ? fila.requestedById : null,
   }
+}
+
+/**
+ * D6 · B (Codex B r1 #5): las membresías de este negocio que siguen existiendo, con su fila tomada (`FOR KEY SHARE`) hasta que la
+ * venta confirme: un borrado definitivo a la vez espera y después pone en null su llave (`onDelete: SetNull`), en vez de tumbar la
+ * venta por la llave foránea entre la lectura y la escritura.
+ */
+export async function membresiasVivasEnTx(
+  tx: Pick<Prisma.TransactionClient, 'staffVenue' | '$executeRaw'>,
+  venueId: string,
+  ids: string[],
+): Promise<Set<string>> {
+  if (ids.length === 0) return new Set()
+  await tx.$executeRaw`SELECT 1 FROM "StaffVenue" WHERE id IN (${Prisma.join(ids)}) FOR KEY SHARE`
+  const filas = await tx.staffVenue.findMany({ where: { venueId, id: { in: ids } }, select: { id: true }, take: ids.length })
+  return new Set(filas.map(m => m.id))
 }
 
 /**

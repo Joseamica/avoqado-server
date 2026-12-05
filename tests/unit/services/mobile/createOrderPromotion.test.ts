@@ -111,7 +111,8 @@ describe('createOrderWithItems — líneas de promoción', () => {
   })
 
   it('delega la promoción en applyPromotionToOrder y NO la da de alta como línea normal', async () => {
-    await createOrderWithItems('venue-1', { descuentoConPermisoPropio: true, 
+    await createOrderWithItems('venue-1', {
+      descuentoConPermisoPropio: true,
       staffId: 'staff-1',
       items: [
         { productId: 'p1', quantity: 1 },
@@ -139,7 +140,8 @@ describe('createOrderWithItems — líneas de promoción', () => {
   it('devuelve los totales YA recalculados por el motor, no los de la orden recién creada', async () => {
     // El POS pinta este total al cobrar: devolver el viejo (sin el combo) cobra
     // de menos, que es justo el bug que esta task cierra.
-    const result = await createOrderWithItems('venue-1', { descuentoConPermisoPropio: true, 
+    const result = await createOrderWithItems('venue-1', {
+      descuentoConPermisoPropio: true,
       staffId: 'staff-1',
       items: [
         { productId: 'p1', quantity: 1 },
@@ -157,7 +159,8 @@ describe('createOrderWithItems — líneas de promoción', () => {
   it('sólo un combo con preparación por producto agrega su identidad estable de componentes', async () => {
     jest.spyOn(require('@/services/access/basePlan.service'), 'venueHasFeatureAccess').mockResolvedValue(true)
     const serviceCourse = { id: 'desserts', label: 'Con el postre', kind: 'STANDARD', preparationVersion: 1 }
-    await createOrderWithItems('venue-1', { descuentoConPermisoPropio: true, 
+    await createOrderWithItems('venue-1', {
+      descuentoConPermisoPropio: true,
       staffId: 'staff-1',
       items: [
         { productId: 'p1', quantity: 1 },
@@ -184,7 +187,8 @@ describe('createOrderWithItems — líneas de promoción', () => {
     // SIN término de propina, y pisa total y remainingBalance. Sin la
     // reafirmación, la venta se cerraba PAGADA con una propina que nadie cobró
     // (Order.tipAmount vivo, total corto por esos $5) y el corte no cuadraba.
-    await createOrderWithItems('venue-1', { descuentoConPermisoPropio: true, 
+    await createOrderWithItems('venue-1', {
+      descuentoConPermisoPropio: true,
       staffId: 'staff-1',
       items: [
         { productId: 'p1', quantity: 1 },
@@ -238,7 +242,8 @@ describe('createOrderWithItems — líneas de promoción', () => {
       orderRow([{ ...lineaProducto, appliedDiscountId: 'd1', discountAmount: new Decimal(10) }], 100),
     )
 
-    await createOrderWithItems('venue-1', { descuentoConPermisoPropio: true, 
+    await createOrderWithItems('venue-1', {
+      descuentoConPermisoPropio: true,
       staffId: 'staff-1',
       items: [
         { productId: 'p1', quantity: 1, discountId: 'd1' },
@@ -270,7 +275,8 @@ describe('createOrderWithItems — líneas de promoción', () => {
       paidAmount: new Decimal(0),
     })
 
-    await createOrderWithItems('venue-1', { descuentoConPermisoPropio: true, 
+    await createOrderWithItems('venue-1', {
+      descuentoConPermisoPropio: true,
       staffId: 'staff-1',
       items: [{ promotionRef: { promotionId: 'promo-1', promotionInstanceId: 'uuid-1', selections: [] } }],
       discount: 2000, // $20 sobre un combo de $65
@@ -310,7 +316,7 @@ describe('createOrderWithItems — líneas de promoción', () => {
     })
 
     it('los modifierIds de la pieza llegan intactos al motor de promociones', async () => {
-      await createOrderWithItems('venue-1', { descuentoConPermisoPropio: true,  staffId: 'staff-1', items: [refConExtra] } as any)
+      await createOrderWithItems('venue-1', { descuentoConPermisoPropio: true, staffId: 'staff-1', items: [refConExtra] } as any)
 
       expect(apply).toHaveBeenCalledWith(
         expect.objectContaining({ selections: [{ groupId: 'g1', optionId: 'o1', modifierIds: ['mod-queso'] }] }),
@@ -319,7 +325,7 @@ describe('createOrderWithItems — líneas de promoción', () => {
     })
 
     it('sin descuento ni propina: subtotal y total = 195', async () => {
-      await createOrderWithItems('venue-1', { descuentoConPermisoPropio: true,  staffId: 'staff-1', items: [refConExtra] } as any)
+      await createOrderWithItems('venue-1', { descuentoConPermisoPropio: true, staffId: 'staff-1', items: [refConExtra] } as any)
 
       expect(prismaMock.order.update).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -329,7 +335,12 @@ describe('createOrderWithItems — líneas de promoción', () => {
     })
 
     it('descuento de cuenta del cajero 1950 centavos (10 % de $195): el extra recibe el descuento igual que el combo → 175.50', async () => {
-      await createOrderWithItems('venue-1', { descuentoConPermisoPropio: true,  staffId: 'staff-1', items: [refConExtra], discount: 1950 } as any)
+      await createOrderWithItems('venue-1', {
+        descuentoConPermisoPropio: true,
+        staffId: 'staff-1',
+        items: [refConExtra],
+        discount: 1950,
+      } as any)
 
       expect(prismaMock.order.update).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -343,7 +354,13 @@ describe('createOrderWithItems — líneas de promoción', () => {
     })
 
     it('descuento 1950 + propina 2000 → 195.50', async () => {
-      await createOrderWithItems('venue-1', { descuentoConPermisoPropio: true,  staffId: 'staff-1', items: [refConExtra], discount: 1950, tip: 2000 } as any)
+      await createOrderWithItems('venue-1', {
+        descuentoConPermisoPropio: true,
+        staffId: 'staff-1',
+        items: [refConExtra],
+        discount: 1950,
+        tip: 2000,
+      } as any)
 
       expect(prismaMock.order.update).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -362,7 +379,8 @@ describe('createOrderWithItems — líneas de promoción', () => {
     prismaMock.order.findUnique.mockResolvedValue(null) // no hay orden previa con esa llave
     apply.mockRejectedValue(new Error('Esa promoción no está publicada.'))
     await expect(
-      createOrderWithItems('venue-1', { descuentoConPermisoPropio: true, 
+      createOrderWithItems('venue-1', {
+        descuentoConPermisoPropio: true,
         staffId: 'staff-1',
         externalId: 'ticket-1',
         items: [{ promotionRef: { promotionId: 'promo-1', promotionInstanceId: 'uuid-1', selections: [] } }],
@@ -397,7 +415,8 @@ describe('createOrderWithItems — líneas de promoción', () => {
     apply.mockRejectedValueOnce(new Error('Esa promoción no está publicada.'))
 
     await expect(
-      createOrderWithItems('venue-1', { descuentoConPermisoPropio: true, 
+      createOrderWithItems('venue-1', {
+        descuentoConPermisoPropio: true,
         staffId: 'staff-1',
         externalId: 'ticket-1',
         items: [{ promotionRef: { promotionId: 'promo-1', promotionInstanceId: 'uuid-1', selections: [] } }],
@@ -407,7 +426,8 @@ describe('createOrderWithItems — líneas de promoción', () => {
     const creacionesTrasElFallo = (prismaMock.order.create as jest.Mock).mock.calls.length
     apply.mockResolvedValue({ orderPromotionId: 'op-1', netCents: 6500, created: true })
 
-    const result = await createOrderWithItems('venue-1', { descuentoConPermisoPropio: true, 
+    const result = await createOrderWithItems('venue-1', {
+      descuentoConPermisoPropio: true,
       staffId: 'staff-1',
       externalId: 'ticket-1',
       items: [{ promotionRef: { promotionId: 'promo-1', promotionInstanceId: 'uuid-1', selections: [] } }],
@@ -426,7 +446,8 @@ describe('createOrderWithItems — líneas de promoción', () => {
     apply.mockRejectedValue(new Error('Esa promoción no está publicada.'))
 
     await expect(
-      createOrderWithItems('venue-1', { descuentoConPermisoPropio: true, 
+      createOrderWithItems('venue-1', {
+        descuentoConPermisoPropio: true,
         staffId: 'staff-1',
         items: [{ promotionRef: { promotionId: 'promo-1', promotionInstanceId: 'uuid-1', selections: [] } }],
       } as any),
@@ -439,7 +460,8 @@ describe('createOrderWithItems — líneas de promoción', () => {
     prismaMock.order.create.mockResolvedValue(orderRow([], 0))
     prismaMock.order.findUnique.mockResolvedValue(orderRow([lineaDeCombo], 65))
 
-    const result = await createOrderWithItems('venue-1', { descuentoConPermisoPropio: true, 
+    const result = await createOrderWithItems('venue-1', {
+      descuentoConPermisoPropio: true,
       staffId: 'staff-1',
       items: [{ promotionRef: { promotionId: 'promo-1', promotionInstanceId: 'uuid-1', selections: [] } }],
     } as any)
@@ -456,7 +478,8 @@ describe('createOrderWithItems — líneas de promoción', () => {
     // veces por el mismo instanceId dentro de la misma orden (doble tap del cajero).
     apply.mockResolvedValue({ orderPromotionId: 'op-1', netCents: 6500, created: false })
 
-    await createOrderWithItems('venue-1', { descuentoConPermisoPropio: true, 
+    await createOrderWithItems('venue-1', {
+      descuentoConPermisoPropio: true,
       staffId: 'staff-1',
       items: [
         { promotionRef: { promotionId: 'promo-1', promotionInstanceId: 'uuid-1', selections: [] } },
@@ -476,7 +499,8 @@ describe('createOrderWithItems — líneas de promoción', () => {
       .mockRejectedValueOnce(new Error('Esa promoción no está publicada.'))
 
     await expect(
-      createOrderWithItems('venue-1', { descuentoConPermisoPropio: true, 
+      createOrderWithItems('venue-1', {
+        descuentoConPermisoPropio: true,
         staffId: 'staff-1',
         items: [
           { promotionRef: { promotionId: 'promo-1', promotionInstanceId: 'uuid-1', selections: [] } },
@@ -491,7 +515,8 @@ describe('createOrderWithItems — líneas de promoción', () => {
   // ── REGRESIÓN: la venta rápida de siempre no cambia en nada ──
 
   it('una orden SIN promotionRef no toca el motor, ni relee, ni reescribe el dinero de la orden', async () => {
-    const result = await createOrderWithItems('venue-1', { descuentoConPermisoPropio: true, 
+    const result = await createOrderWithItems('venue-1', {
+      descuentoConPermisoPropio: true,
       staffId: 'staff-1',
       items: [{ productId: 'p1', quantity: 1 }],
     } as any)
@@ -506,9 +531,9 @@ describe('createOrderWithItems — líneas de promoción', () => {
   })
 
   it('una orden sin artículos NI promociones se rechaza en español', async () => {
-    await expect(createOrderWithItems('venue-1', { descuentoConPermisoPropio: true,  staffId: 'staff-1', items: [] } as any)).rejects.toThrow(
-      'Se requiere al menos un artículo o una promoción',
-    )
+    await expect(
+      createOrderWithItems('venue-1', { descuentoConPermisoPropio: true, staffId: 'staff-1', items: [] } as any),
+    ).rejects.toThrow('Se requiere al menos un artículo o una promoción')
     expect(prismaMock.order.create).not.toHaveBeenCalled()
   })
 })

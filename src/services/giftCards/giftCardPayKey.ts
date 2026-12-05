@@ -13,7 +13,7 @@
  * instancias, una tabla (venueId, llave, respuesta, venceEn) leída y escrita bajo el mismo candado.
  */
 import type { Prisma } from '@prisma/client'
-import AppError from '@/errors/AppError'
+import AppError, { DescuentoDeCuentaSinPermisoError } from '@/errors/AppError'
 
 export const SELLO_DE_RECHAZO_MS = 10 * 60_000
 
@@ -62,6 +62,10 @@ export function sellarSiEsDefinitivo(venueId: string, llave: string, err: unknow
   if (!(err instanceof AppError) || typeof err.code !== 'string' || !err.code) return
   if (err.statusCode < 400 || err.statusCode >= 500 || err.statusCode === 429) return
   if (CODIGOS_REINTENTABLES.includes(err.code)) return
+  // D6 · B (hz:1d10e3f9:D6, Codex B r1 #1): el «falta permiso» del descuento de cuenta lo da el escritor y se resuelve con el PIN del
+  // gerente y la MISMA llave (el controlador repite el cobro con él), así que nunca se sella. Tampoco el PIN que ya gastó otra venta:
+  // se pide otro y se repite. Las apps no cambian: es el 403 de siempre.
+  if (err instanceof DescuentoDeCuentaSinPermisoError || err.code === 'DESCUENTO_DE_CUENTA_SIN_AUTORIZACION') return
   if (rechazoSellado(venueId, llave, ahoraMs)) return
   for (const [clave, sello] of sellos) if (sello.venceEn <= ahoraMs) sellos.delete(clave)
   sellos.set(claveDe(venueId, llave), { error: err, venceEn: ahoraMs + SELLO_DE_RECHAZO_MS })

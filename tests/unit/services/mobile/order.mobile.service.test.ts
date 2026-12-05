@@ -110,7 +110,8 @@ describe('order.mobile.service', () => {
       ],
     })
 
-    const result = await createOrderWithItems('venue-1', { descuentoConPermisoPropio: true, 
+    const result = await createOrderWithItems('venue-1', {
+      descuentoConPermisoPropio: true,
       staffId: 'staff-1',
       items: [
         { productId: 'prod-1', quantity: 1 },
@@ -164,7 +165,8 @@ describe('order.mobile.service', () => {
     mockBaseOrderCreate()
     prismaMock.reservation.findFirst.mockResolvedValue({ id: 'res-1' })
 
-    await createOrderWithItems('venue-1', { descuentoConPermisoPropio: true, 
+    await createOrderWithItems('venue-1', {
+      descuentoConPermisoPropio: true,
       staffId: 'staff-1',
       items: [{ productId: 'prod-class', quantity: 1 }],
       source: 'AVOQADO_ANDROID',
@@ -181,7 +183,8 @@ describe('order.mobile.service', () => {
     mockBaseOrderCreate()
     prismaMock.reservation.findFirst.mockResolvedValue(null) // foreign / unknown
 
-    await createOrderWithItems('venue-1', { descuentoConPermisoPropio: true, 
+    await createOrderWithItems('venue-1', {
+      descuentoConPermisoPropio: true,
       staffId: 'staff-1',
       items: [{ productId: 'prod-class', quantity: 1 }],
       source: 'AVOQADO_ANDROID',
@@ -196,7 +199,8 @@ describe('order.mobile.service', () => {
   it('does not query reservations when no reservationId is provided (regression)', async () => {
     mockBaseOrderCreate()
 
-    await createOrderWithItems('venue-1', { descuentoConPermisoPropio: true, 
+    await createOrderWithItems('venue-1', {
+      descuentoConPermisoPropio: true,
       staffId: 'staff-1',
       items: [{ productId: 'prod-class', quantity: 1 }],
       source: 'AVOQADO_ANDROID',
@@ -215,7 +219,8 @@ describe('order.mobile.service', () => {
     mockBaseOrderCreate()
     const notaLarga = 'a'.repeat(499) + '🌮' + 'b'.repeat(9_537)
 
-    await createOrderWithItems('venue-1', { descuentoConPermisoPropio: true, 
+    await createOrderWithItems('venue-1', {
+      descuentoConPermisoPropio: true,
       staffId: 'staff-1',
       items: [
         { productId: 'prod-class', quantity: 1, notes: notaLarga },
@@ -255,7 +260,8 @@ describe('order.mobile.service', () => {
     })
 
     contestarFilasDeDescuentos() // D19: el candado y las filas del contador de usos
-    const result = await createOrderWithItems('venue-1', { descuentoConPermisoPropio: true, 
+    const result = await createOrderWithItems('venue-1', {
+      descuentoConPermisoPropio: true,
       staffId: 'staff-1',
       items: [{ productId: 'prod-1', quantity: 1, discountId: 'disc-pct' }],
       source: 'AVOQADO_IOS',
@@ -309,7 +315,8 @@ describe('order.mobile.service', () => {
       items: [],
     })
 
-    const result = await createOrderWithItems('venue-1', { descuentoConPermisoPropio: true, 
+    const result = await createOrderWithItems('venue-1', {
+      descuentoConPermisoPropio: true,
       staffId: 'staff-1',
       items: [{ productId: 'prod-1', quantity: 1, discountId: 'disc-fixed' }],
       source: 'AVOQADO_IOS',
@@ -339,7 +346,8 @@ describe('order.mobile.service', () => {
     prismaMock.discount.findMany.mockResolvedValue([]) // not found / not in this venue
 
     await expect(
-      createOrderWithItems('venue-1', { descuentoConPermisoPropio: true, 
+      createOrderWithItems('venue-1', {
+        descuentoConPermisoPropio: true,
         staffId: 'staff-1',
         items: [{ productId: 'prod-1', quantity: 1, discountId: 'disc-does-not-exist' }],
         source: 'AVOQADO_IOS',
@@ -388,7 +396,8 @@ describe('order.mobile.service', () => {
     })
     prismaMock.orderDiscount.create.mockResolvedValue({ id: 'od-1' })
 
-    await createOrderWithItems('venue-1', { descuentoConPermisoPropio: true, 
+    await createOrderWithItems('venue-1', {
+      descuentoConPermisoPropio: true,
       staffId: 'staff-1',
       items: [{ productId: 'prod-1', quantity: 1, discountId: 'disc-pct' }],
       source: 'AVOQADO_IOS',
@@ -416,7 +425,8 @@ describe('order.mobile.service', () => {
   it('does not write an OrderDiscount row when no item discount was applied', async () => {
     mockBaseOrderCreate()
 
-    await createOrderWithItems('venue-1', { descuentoConPermisoPropio: true, 
+    await createOrderWithItems('venue-1', {
+      descuentoConPermisoPropio: true,
       staffId: 'staff-1',
       items: [{ productId: 'prod-class', quantity: 1 }],
       source: 'AVOQADO_ANDROID',
@@ -448,7 +458,8 @@ describe('order.mobile.service', () => {
     ])
 
     await expect(
-      createOrderWithItems('venue-1', { descuentoConPermisoPropio: true, 
+      createOrderWithItems('venue-1', {
+        descuentoConPermisoPropio: true,
         staffId: 'staff-1',
         items: [{ productId: 'prod-2', quantity: 1, discountId: 'disc-item' }],
         source: 'AVOQADO_IOS',
@@ -490,7 +501,8 @@ describe('order.mobile.service', () => {
       items: [],
     })
 
-    const result = await createOrderWithItems('venue-1', { descuentoConPermisoPropio: true, 
+    const result = await createOrderWithItems('venue-1', {
+      descuentoConPermisoPropio: true,
       staffId: 'staff-1',
       items: [{ productId: 'prod-1', quantity: 1, discountId: 'disc-cat' }],
       source: 'AVOQADO_IOS',
@@ -521,7 +533,8 @@ describe('order.mobile.service', () => {
     ])
 
     await expect(
-      createOrderWithItems('venue-1', { descuentoConPermisoPropio: true, 
+      createOrderWithItems('venue-1', {
+        descuentoConPermisoPropio: true,
         staffId: 'staff-1',
         items: [{ productId: 'prod-2', quantity: 1, discountId: 'disc-cat' }],
         source: 'AVOQADO_IOS',
@@ -563,7 +576,8 @@ describe('order.mobile.service', () => {
       items: [],
     })
 
-    const result = await createOrderWithItems('venue-1', { descuentoConPermisoPropio: true, 
+    const result = await createOrderWithItems('venue-1', {
+      descuentoConPermisoPropio: true,
       staffId: 'staff-1',
       items: [{ productId: 'prod-2', quantity: 1, discountId: 'disc-item-wildcard' }],
       source: 'AVOQADO_IOS',
@@ -605,7 +619,8 @@ describe('order.mobile.service', () => {
       items: [],
     })
 
-    const result = await createOrderWithItems('venue-1', { descuentoConPermisoPropio: true, 
+    const result = await createOrderWithItems('venue-1', {
+      descuentoConPermisoPropio: true,
       staffId: 'staff-1',
       items: [{ productId: 'prod-1', quantity: 1, discountId: 'disc-cat-wildcard' }],
       source: 'AVOQADO_IOS',
@@ -635,7 +650,8 @@ describe('order.mobile.service', () => {
     ])
 
     await expect(
-      createOrderWithItems('venue-1', { descuentoConPermisoPropio: true, 
+      createOrderWithItems('venue-1', {
+        descuentoConPermisoPropio: true,
         staffId: 'staff-1',
         items: [{ productId: 'prod-1', quantity: 1, discountId: 'disc-order' }],
         source: 'AVOQADO_IOS',
@@ -940,14 +956,20 @@ describe('createOrderWithItems — enums del body validados ANTES de tocar la DB
   // + ruta absoluta del servicio en el body. Es un dato inválido del cliente: 400 en español.
   it('source fuera del enum → BadRequestError, sin llamar a order.create', async () => {
     await expect(
-      createOrderWithItems('venue-1', { descuentoConPermisoPropio: true,  staffId: 'staff-1', items: [{ productId: 'prod-1', quantity: 1 }], source: 'WHATEVER' } as any),
+      createOrderWithItems('venue-1', {
+        descuentoConPermisoPropio: true,
+        staffId: 'staff-1',
+        items: [{ productId: 'prod-1', quantity: 1 }],
+        source: 'WHATEVER',
+      } as any),
     ).rejects.toThrow(/origen de la orden/i)
     expect(prismaMock.order.create).not.toHaveBeenCalled()
   })
 
   it('orderType fuera del enum → BadRequestError, sin llamar a order.create', async () => {
     await expect(
-      createOrderWithItems('venue-1', { descuentoConPermisoPropio: true, 
+      createOrderWithItems('venue-1', {
+        descuentoConPermisoPropio: true,
         staffId: 'staff-1',
         items: [{ productId: 'prod-1', quantity: 1 }],
         source: 'AVOQADO_ANDROID',
@@ -1002,7 +1024,8 @@ describe('createOrderWithItems idempotency (externalId)', () => {
   it('returns the existing order without creating when externalId matches', async () => {
     prismaMock.order.findUnique.mockResolvedValue(existingOrderRow)
 
-    const result = await createOrderWithItems('venue-1', { descuentoConPermisoPropio: true, 
+    const result = await createOrderWithItems('venue-1', {
+      descuentoConPermisoPropio: true,
       staffId: 'staff-1',
       items: [{ productId: 'prod-1', quantity: 1 }],
       externalId: 'retry-key-1',
@@ -1023,7 +1046,8 @@ describe('createOrderWithItems idempotency (externalId)', () => {
     prismaMock.order.findUnique.mockResolvedValue(null)
     prismaMock.order.create.mockResolvedValue(existingOrderRow)
 
-    await createOrderWithItems('venue-1', { descuentoConPermisoPropio: true, 
+    await createOrderWithItems('venue-1', {
+      descuentoConPermisoPropio: true,
       staffId: 'staff-1',
       items: [{ productId: 'prod-1', quantity: 1 }],
       externalId: '  retry-key-2  ',
@@ -1046,7 +1070,8 @@ describe('createOrderWithItems idempotency (externalId)', () => {
     } as any)
     prismaMock.order.create.mockRejectedValue(p2002)
 
-    const result = await createOrderWithItems('venue-1', { descuentoConPermisoPropio: true, 
+    const result = await createOrderWithItems('venue-1', {
+      descuentoConPermisoPropio: true,
       staffId: 'staff-1',
       items: [{ productId: 'prod-1', quantity: 1 }],
       externalId: 'retry-key-3',
@@ -1059,7 +1084,8 @@ describe('createOrderWithItems idempotency (externalId)', () => {
     mockHappyCreatePath()
     prismaMock.order.create.mockResolvedValue(existingOrderRow)
 
-    await createOrderWithItems('venue-1', { descuentoConPermisoPropio: true, 
+    await createOrderWithItems('venue-1', {
+      descuentoConPermisoPropio: true,
       staffId: 'staff-1',
       items: [{ productId: 'prod-1', quantity: 1 }],
       externalId: '   ',
@@ -1079,7 +1105,8 @@ describe('createOrderWithItems idempotency (externalId)', () => {
     mockHappyCreatePath()
     prismaMock.order.create.mockResolvedValue(existingOrderRow)
 
-    const result = await createOrderWithItems('venue-1', { descuentoConPermisoPropio: true, 
+    const result = await createOrderWithItems('venue-1', {
+      descuentoConPermisoPropio: true,
       staffId: 'staff-1',
       items: [{ productId: 'prod-1', quantity: 1 }],
     })
@@ -1095,7 +1122,8 @@ describe('createOrderWithItems idempotency (externalId)', () => {
     prismaMock.order.create.mockRejectedValue(new Error('db down'))
 
     await expect(
-      createOrderWithItems('venue-1', { descuentoConPermisoPropio: true, 
+      createOrderWithItems('venue-1', {
+        descuentoConPermisoPropio: true,
         staffId: 'staff-1',
         items: [{ productId: 'prod-1', quantity: 1 }],
         externalId: 'retry-key-4',

@@ -74,7 +74,8 @@ const netoDelRenglon = (k = 0) => Number(lineasCreadas()[k].total) - Number(line
  * pruebas de DINERO la traen (es lo que deja el middleware cuando pasó); sin ella, abajo («Ajuste de precio pide aprobación»).
  */
 function crear(extra: Partial<CreateOrderInput>) {
-  return createOrderWithItems('venue-1', { descuentoConPermisoPropio: true, 
+  return createOrderWithItems('venue-1', {
+    descuentoConPermisoPropio: true,
     staffId: 'staff-1',
     source: 'AVOQADO_ANDROID',
     items: [],

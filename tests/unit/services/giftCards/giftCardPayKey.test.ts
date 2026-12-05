@@ -3,7 +3,13 @@
  * LO PRIMERO de la transacción) y un rechazo definitivo que no cambia en 10 min (el sello). Lo que se reintenta con la MISMA
  * llave es la tabla «Rechazos que se reintentan con la misma llave (Q94)» del contrato del índice: lo demás se sella.
  */
-import AppError, { BadRequestError, ConflictError, ServiceUnavailableError } from '@/errors/AppError'
+import AppError, {
+  BadRequestError,
+  ConflictError,
+  DescuentoDeCuentaSinPermisoError,
+  ForbiddenError,
+  ServiceUnavailableError,
+} from '@/errors/AppError'
 import { GiftCardError } from '@/services/giftCards/giftCardErrors'
 import {
   CODIGOS_REINTENTABLES,
@@ -116,6 +122,17 @@ describe('Q94: qué se sella y qué se reintenta con la misma llave', () => {
     const e = new AppError('rechazo definitivo', status, true, code)
     sellarSiEsDefinitivo(V, K, e, T0)
     expect(rechazoSellado(V, K, T0 + 1)).toBe(e)
+  })
+})
+
+describe('D6 · B (hz:1d10e3f9:D6): el «falta permiso» del descuento de cuenta del escritor no se sella', () => {
+  it('🔴 Codex B r1 #1: el 403 sin permiso y el del PIN ya gastado se reintentan con la MISMA llave (el PIN del gerente los resuelve)', () => {
+    sellarSiEsDefinitivo(V, K, new DescuentoDeCuentaSinPermisoError(), T0)
+    sellarSiEsDefinitivo(V, K, new ForbiddenError('ya se usó', 'DESCUENTO_DE_CUENTA_SIN_AUTORIZACION'), T0)
+    expect(rechazoSellado(V, K, T0 + 1)).toBeNull()
+    // Control: otro 403 definitivo sí se sella.
+    sellarSiEsDefinitivo(V, K, new ForbiddenError('otro', 'OTRO_403'), T0)
+    expect(rechazoSellado(V, K, T0 + 1)).not.toBeNull()
   })
 })
 

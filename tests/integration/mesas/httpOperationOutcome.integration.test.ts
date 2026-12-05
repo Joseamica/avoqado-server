@@ -5367,7 +5367,8 @@ test.each(['assign', 'free-cart', 'simple-tpv', 'mobile', 'reservation', 'check-
         case 'assign':
           return (await import('@/services/tpv/table.tpv.service')).assignTable(venueId, table.id, authorId, 2)
         case 'free-cart':
-          return (await import('@/services/tpv/order.tpv.service')).createOrderWithItems(venueId, { descuentoConPermisoPropio: true, 
+          return (await import('@/services/tpv/order.tpv.service')).createOrderWithItems(venueId, {
+            descuentoConPermisoPropio: true,
             staffId: authorId,
             tableId: table.id,
             externalId,
@@ -5383,7 +5384,8 @@ test.each(['assign', 'free-cart', 'simple-tpv', 'mobile', 'reservation', 'check-
         case 'simple-tpv':
           return (await import('@/services/tpv/order.tpv.service')).createOrder(venueId, { tableId: table.id, waiterId: authorId })
         case 'mobile':
-          return (await import('@/services/mobile/order.mobile.service')).createOrderWithItems(venueId, { descuentoConPermisoPropio: true, 
+          return (await import('@/services/mobile/order.mobile.service')).createOrderWithItems(venueId, {
+            descuentoConPermisoPropio: true,
             tableId: table.id,
             staffId: authorId,
             externalId,

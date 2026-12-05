@@ -29,7 +29,8 @@ let promoId: string
 
 /** Una cuenta abierta de $100 en un renglón «Otro importe», sin cobrar. */
 async function cuentaAbierta(): Promise<string> {
-  const creada = await createOrderWithItems(venueId, { descuentoConPermisoPropio: true, 
+  const creada = await createOrderWithItems(venueId, {
+    descuentoConPermisoPropio: true,
     staffId,
     items: [{ name: 'Otro importe', quantity: 1, unitPrice: 10000 }],
     orderType: 'TAKEOUT',

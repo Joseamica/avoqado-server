@@ -529,7 +529,9 @@ describe('writer-specific fresh decisions', () => {
       { id: 'od-new', type: 'PERCENTAGE', value: 10, amount: 15, appliedToItemIds: [], reparto: null, createdAt: new Date(0) },
     ])
     tx.orderDiscount.update.mockRejectedValue(Object.assign(new Error('Transaction API error'), { code: 'P2028' }))
-    await expect(applyOrderDiscount('venue', 'order', 'disc', 'staff', false, undefined, {}, { conPermisoPropio: true })).rejects.toMatchObject({ code: 'P2028' })
+    await expect(
+      applyOrderDiscount('venue', 'order', 'disc', 'staff', false, undefined, {}, { conPermisoPropio: true }),
+    ).rejects.toMatchObject({ code: 'P2028' })
     expect(tx.orderDiscount.update).toHaveBeenCalled()
     expect(tx.order.update).not.toHaveBeenCalled()
     expect(committed).toBe(false)
@@ -1125,7 +1127,12 @@ describe('createOrderWithItems writes the sale money inside its creation transac
     tx.order.create.mockResolvedValue({ ...CREATED, subtotal: new Prisma.Decimal(0), items: [] })
     tx.order.findFirst.mockResolvedValue({ subtotal: new Prisma.Decimal(90), serviceChargeAmount: new Prisma.Decimal(0), paidAmount: 0 })
     tx.orderItem.findMany.mockResolvedValue([{ id: 'combo', total: 90, discountAmount: 10, orderPromotionId: 'op' }])
-    await createOrderWithItems('venue', { descuentoConPermisoPropio: true,  staffId: 'staff', items: [input.items[1]], discount: 2000 } as any)
+    await createOrderWithItems('venue', {
+      descuentoConPermisoPropio: true,
+      staffId: 'staff',
+      items: [input.items[1]],
+      discount: 2000,
+    } as any)
     expect(tx.orderDiscount.create).toHaveBeenCalledTimes(1)
     expect(tx.orderDiscount.create.mock.calls[0][0].data).toMatchObject({ amount: new Prisma.Decimal(20) })
     expect(tx.orderDiscount.update).toHaveBeenCalledWith({
@@ -1141,7 +1148,9 @@ describe('createOrderWithItems writes the sale money inside its creation transac
     apply.mockRejectedValue(new Error('Esa promoción no está publicada.'))
     prismaMock.order.findUnique.mockResolvedValueOnce(null) // idempotency pre-check for the externalId
 
-    await expect(createOrderWithItems('venue', { descuentoConPermisoPropio: true,  ...input, externalId: 'ticket-1' })).rejects.toThrow('Esa promoción no está publicada.')
+    await expect(createOrderWithItems('venue', { descuentoConPermisoPropio: true, ...input, externalId: 'ticket-1' })).rejects.toThrow(
+      'Esa promoción no está publicada.',
+    )
 
     expect(committed).toBe(false)
     expect(prismaMock.order.update).not.toHaveBeenCalled()
@@ -1157,7 +1166,7 @@ describe('createOrderWithItems writes the sale money inside its creation transac
     })
     prismaMock.order.findUnique.mockResolvedValueOnce({ ...CREATED, total: new Prisma.Decimal(165) })
 
-    const result = await createOrderWithItems('venue', { descuentoConPermisoPropio: true,  ...input, stampRewardId: 'rw' })
+    const result = await createOrderWithItems('venue', { descuentoConPermisoPropio: true, ...input, stampRewardId: 'rw' })
 
     // Tarjeta de sellos fase 1: sin la marca `stampRewardPartsAware`, el canje calcula como hoy (`COMO_HOY`).
     expect(redeem).toHaveBeenCalledWith('venue', 'order-new', 'rw', { staffId: 'staff', calculo: 'COMO_HOY' })
@@ -1177,7 +1186,17 @@ describe('Task4 captured transaction results', () => {
       if (sql.includes('pg_advisory_xact_lock')) return [{}]
       return deAntes(q, ...v)
     })
-    const result = await applyOrderDiscountInTransaction(tx, 'venue', 'order', 'disc', 'staff', false, undefined, {}, { conPermisoPropio: true })
+    const result = await applyOrderDiscountInTransaction(
+      tx,
+      'venue',
+      'order',
+      'disc',
+      'staff',
+      false,
+      undefined,
+      {},
+      { conPermisoPropio: true },
+    )
     expect(result.row).toEqual({ id: 'od-new', name: 'Diez', amount: 15 })
     expect(result.totals).toMatchObject({ subtotal: 150, discountAmount: 0, total: 150, version: 2 })
     // D19 (encargo 01765a): antes esta prueba fijaba que el POS NO sumaba el uso (el defecto). Ahora suma UNA vez, en la tx de quien llama.

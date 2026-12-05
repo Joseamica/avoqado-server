@@ -87,7 +87,9 @@ describe('cuenta de tarjetas · Postgres real', () => {
 
   it('🔴 no admite descuentos (lo pida quien lo pida): GIFT_CARD_ORDER_IMMUTABLE y la cuenta no cambia', async () => {
     const r = await venta(`${SUF}-c`, [500])
-    await expect(applyOrderDiscount(venueId, r.orderId, 'cualquier-descuento', staffId, false, undefined, {}, { conPermisoPropio: true })).rejects.toMatchObject({
+    await expect(
+      applyOrderDiscount(venueId, r.orderId, 'cualquier-descuento', staffId, false, undefined, {}, { conPermisoPropio: true }),
+    ).rejects.toMatchObject({
       code: 'GIFT_CARD_ORDER_IMMUTABLE',
       statusCode: 409,
     })
@@ -271,7 +273,8 @@ describe('1b S4 · las órdenes del POS dicen lo de tarjetas', () => {
   it('Q49: una cuenta con mesa ⇒ esDeMesa: true en la lista y el detalle; una de mostrador DINE_IN sin mesa ⇒ false', async () => {
     const mesa = await prisma.table.create({ data: { venueId, number: folio('t'), capacity: 4, qrCode: folio('qr') } })
     const deMesa = await mercancia({ total: 500, tableId: mesa.id })
-    const mostrador = await createOrderWithItems(venueId, { descuentoConPermisoPropio: true, 
+    const mostrador = await createOrderWithItems(venueId, {
+      descuentoConPermisoPropio: true,
       staffId,
       orderType: 'DINE_IN',
       items: [{ name: 'Blusa', quantity: 1, unitPrice: 50000 }],

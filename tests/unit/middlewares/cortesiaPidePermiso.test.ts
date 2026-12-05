@@ -674,8 +674,22 @@ describe('descuento de catálogo tipo COMP — también pide orders:comp', () =>
 
 for (const puerta of [
   // D6 · B: en mobile el juez es el escritor (el intento que dice «falta permiso» se revierte y no cuenta); en /tpv, la ruta.
-  { nombre: 'mobile (centavos)', post: postMobile, venta: ventaMobile, crear: crearOrdenMobile, rebaja: 100, creadas: () => mockState.creadas.length },
-  { nombre: 'tpv/with-items (pesos)', post: postTpv, venta: ventaTpv, crear: crearOrdenTpv, rebaja: 1, creadas: () => (crearOrdenTpv as jest.Mock).mock.calls.length },
+  {
+    nombre: 'mobile (centavos)',
+    post: postMobile,
+    venta: ventaMobile,
+    crear: crearOrdenMobile,
+    rebaja: 100,
+    creadas: () => mockState.creadas.length,
+  },
+  {
+    nombre: 'tpv/with-items (pesos)',
+    post: postTpv,
+    venta: ventaTpv,
+    crear: crearOrdenTpv,
+    rebaja: 1,
+    creadas: () => (crearOrdenTpv as jest.Mock).mock.calls.length,
+  },
 ]) {
   describe(`${puerta.nombre} — descuento manual pide discounts:apply`, () => {
     beforeEach(() => {

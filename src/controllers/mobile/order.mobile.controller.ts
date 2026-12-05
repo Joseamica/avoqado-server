@@ -402,12 +402,7 @@ export async function autoridadDeLaVenta(
 ): Promise<
   Pick<
     orderMobileService.CreateOrderInput,
-    | 'canCompItems'
-    | 'performedBy'
-    | 'sesionStaffId'
-    | 'terminalSerialNumber'
-    | 'descuentoConPermisoPropio'
-    | 'aprobacionDelDescuento'
+    'canCompItems' | 'performedBy' | 'sesionStaffId' | 'terminalSerialNumber' | 'descuentoConPermisoPropio' | 'aprobacionDelDescuento'
   >
 > {
   const hasCortesias = venta.items.some(item => item.isCortesia === true)
@@ -494,30 +489,30 @@ export const createOrder = async (req: Request, res: Response, next: NextFunctio
     // D6 · B: lo mismo con `discounts:apply` del descuento de cuenta, que juzga el escritor (`conPermisoDelDescuentoDeCuenta`).
     const order = await conCortesiaSiRegala(req, res, async cortesia =>
       conPermisoDelDescuentoDeCuenta(req, res, puedePedirDescuentoDeCuenta(venta.input), async cuenta =>
-      orderMobileService.createOrderWithItems(venueId, {
-        ...venta.input,
-        ...autoridad,
-        ...credencialDelDescuentoDeCuenta(req, cuenta),
-        // D2 · B: la TPV ≤ 2.16.1 truncó el % de catálogo; su venta sin red se registra como lo cobró. Sólo con el token de una
-        // TERMINAL (Codex r2 #1: una sesión del POS no puede pedir la excepción con encabezados o cuerpo armados).
-        ...(req.authContext?.terminalSerialNumber
-          ? {
-              ventaDeTerminal: {
-                truncaPorVersion: esTpvQueTruncaElDescuento(req.headers),
-                totalCents: Number.isInteger(req.body?.total) ? (req.body.total as number) : null,
-              },
-            }
-          : {}),
-        // D652: lo que cobró la terminal (centavos), para decir cuánto quedó debiendo.
-        ...(cuponSinIdentificar ? { cuponSinIdentificar: { totalCents: req.body.total as number } } : {}),
-        ...(cortesia ? { canCompItems: true, performedBy: req.authContext?.userId } : {}),
-        // El gerente del PIN o la membresía de QUIEN COBRA (nunca el vendedor elegido), sólo si hay descuento de cuenta libre.
-        regaloAutorizadoPor:
-          cortesia?.porPin ??
-          ((autoridad.canCompItems || cortesia) && traeDescuentoDeCuentaLibre(venta.input)
-            ? await membresiaDeQuienLlama(venueId, req.authContext?.userId)
-            : undefined),
-      }),
+        orderMobileService.createOrderWithItems(venueId, {
+          ...venta.input,
+          ...autoridad,
+          ...credencialDelDescuentoDeCuenta(req, cuenta),
+          // D2 · B: la TPV ≤ 2.16.1 truncó el % de catálogo; su venta sin red se registra como lo cobró. Sólo con el token de una
+          // TERMINAL (Codex r2 #1: una sesión del POS no puede pedir la excepción con encabezados o cuerpo armados).
+          ...(req.authContext?.terminalSerialNumber
+            ? {
+                ventaDeTerminal: {
+                  truncaPorVersion: esTpvQueTruncaElDescuento(req.headers),
+                  totalCents: Number.isInteger(req.body?.total) ? (req.body.total as number) : null,
+                },
+              }
+            : {}),
+          // D652: lo que cobró la terminal (centavos), para decir cuánto quedó debiendo.
+          ...(cuponSinIdentificar ? { cuponSinIdentificar: { totalCents: req.body.total as number } } : {}),
+          ...(cortesia ? { canCompItems: true, performedBy: req.authContext?.userId } : {}),
+          // El gerente del PIN o la membresía de QUIEN COBRA (nunca el vendedor elegido), sólo si hay descuento de cuenta libre.
+          regaloAutorizadoPor:
+            cortesia?.porPin ??
+            ((autoridad.canCompItems || cortesia) && traeDescuentoDeCuentaLibre(venta.input)
+              ? await membresiaDeQuienLlama(venueId, req.authContext?.userId)
+              : undefined),
+        }),
       ),
     )
     if (!order) return
@@ -1148,29 +1143,29 @@ export const applyOrderDiscount = async (req: Request, res: Response, next: Next
     // dominio), así que repetirla con el PIN del gerente es seguro.
     const reply = await conPermisoDelDescuentoDeCuenta(req, res, true, cuenta =>
       executeHttpOperation({ venueId, actorId: staffId, operation, manifest }, async tx => {
-      const r = await orderMobileService.applyOrderDiscountInTransaction(
-        tx,
-        venueId,
-        orderId,
-        manifest.refs.discountId,
-        staffId,
-        tieneCortesiaAutorizada(req),
-        aprobacionDelDescuento(req),
-        motivoDelDescuento(req.body?.reason, req.body?.reasonComment),
-        delDescuentoDeMesa(cuenta),
-      )
-      const auditData = { discountId: manifest.refs.discountId, name: r.row.name, amount: Number(r.row.amount) }
-      return {
-        audit: auditData,
-        response: {
-          status: 200,
-          body: { success: true, data: { orderDiscountId: r.row.id, name: r.row.name, amount: Number(r.row.amount), ...r.totals } },
-        },
-        affectedRefs: [
-          { kind: 'Order', id: orderId },
-          { kind: 'OrderDiscount', id: r.row.id },
-        ],
-      }
+        const r = await orderMobileService.applyOrderDiscountInTransaction(
+          tx,
+          venueId,
+          orderId,
+          manifest.refs.discountId,
+          staffId,
+          tieneCortesiaAutorizada(req),
+          aprobacionDelDescuento(req),
+          motivoDelDescuento(req.body?.reason, req.body?.reasonComment),
+          delDescuentoDeMesa(cuenta),
+        )
+        const auditData = { discountId: manifest.refs.discountId, name: r.row.name, amount: Number(r.row.amount) }
+        return {
+          audit: auditData,
+          response: {
+            status: 200,
+            body: { success: true, data: { orderDiscountId: r.row.id, name: r.row.name, amount: Number(r.row.amount), ...r.totals } },
+          },
+          affectedRefs: [
+            { kind: 'Order', id: orderId },
+            { kind: 'OrderDiscount', id: r.row.id },
+          ],
+        }
       }),
     )
     if (reply === undefined) return

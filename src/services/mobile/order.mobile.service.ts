@@ -123,6 +123,7 @@ import { combinarContratos } from '../fiscal/contratoDePrecio'
 import { DESCUENTO_DEL_CLIENTE_SIN_AUTORIZACION, textoDelDescuentoSinPermiso } from '../shared/descuentoDelCliente.service'
 import {
   leerAutorizacionDelDescuentoConTope,
+  membresiasVivasEnTx,
   reclamarPinDeCuentaEnTx,
   soltarPinDeCuentaDeVentaAnuladaEnTx,
 } from './permission-override.mobile.service'
@@ -1166,6 +1167,12 @@ async function juzgarDescuentoDeCuentaEnTx(
 ): Promise<AutoridadDeLaCuenta> {
   if ((juzga.etiqueta === null && !(enLaCola && juzga.combos)) || input.descuentoConPermisoPropio === true) return {}
   const sesion = () => membresiaDeLaSesion(tx, venueId, input.performedBy)
+  // Codex B r1 #2: el PIN por encabezado de este request (ya gastado por la ruta o el controlador) va PRIMERO: con él no se gasta
+  // además el del cuerpo. Su gerente, con la fila tomada (#5): si lo borraron, no autoriza.
+  const porEncabezado = input.descuentoDeCuentaAutorizadoPor
+  if (porEncabezado && (await membresiasVivasEnTx(tx, venueId, [porEncabezado])).has(porEncabezado)) {
+    return { aplico: await sesion(), autorizadoPor: porEncabezado }
+  }
   const token = juzga.etiqueta !== null ? input.autorizacionDelDescuento?.trim() : undefined
   let yaUsado = false
   if (juzga.etiqueta !== null && token) {
@@ -1173,7 +1180,6 @@ async function juzgarDescuentoDeCuentaEnTx(
     if (pin.reclamado) return { aplico: pin.pidio ?? (await sesion()), autorizadoPor: pin.autorizadoPor }
     yaUsado = pin.yaUsado
   }
-  if (input.descuentoDeCuentaAutorizadoPor) return { aplico: await sesion(), autorizadoPor: input.descuentoDeCuentaAutorizadoPor }
   if (enLaCola) return { aplico: await sesion(), sinPermiso: true }
   if (yaUsado) {
     throw new ForbiddenError(
@@ -2216,6 +2222,7 @@ export async function crearVentaDeMostradorEnTx(
   // id (manda sobre el libre), o el libre con su etiqueta. No entran los que ya juzga otro candado aquí mismo: el cupón, la cortesía
   // (COMP: `canCompItems` arriba), el que pide aprobación cuando D4 pasó (`tpv-orders:discount` incluye `discounts:apply`; sólo el que
   // de verdad la pide, Codex r2 #7) y el descuento del cliente (`autorizarDescuentoDelCliente`).
+  // Codex B r1 #3: la etiqueta del importe libre sólo la cubre D4 si es de CUENTA (una de renglón no se registra como la de la cuenta).
   const cubiertoPorD4 = (d: Parameters<typeof pideAprobacionDeGerente>[0]) => pideAprobacionDeGerente(d) && !!input.aprobacionDelDescuento
   const etiquetaDelJuicio = cupon
     ? null
@@ -2223,7 +2230,7 @@ export async function crearVentaDeMostradorEnTx(
       ? orderDiscount.type === 'COMP' || cubiertoPorD4(orderDiscount)
         ? null
         : orderDiscount.id
-      : (input.discount ?? 0) > 0 && !prep.descuentoDelCliente && !cubiertoPorD4(etiquetaDeCuenta)
+      : (input.discount ?? 0) > 0 && !prep.descuentoDelCliente && !(etiquetaDeCuenta?.scope === 'ORDER' && cubiertoPorD4(etiquetaDeCuenta))
         ? (input.descuentoDeCatalogoId ?? 'manual')
         : null
   // D4 r5 (Codex, apps viejas): la venta de la cola ya se cobró; sin la acreditación entra igual (como antes de #423), sin aprobador.

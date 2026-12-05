@@ -195,7 +195,12 @@ const descuento = (id: string, extra: Fila = {}): Fila => ({
 /** Una venta de $100 en un renglón «Otro importe». */
 // D6 · B: la sesión tiene `discounts:apply` (el escritor juzga el descuento de cuenta).
 const venta = (extra: Fila = {}) =>
-  ({ staffId: 'staff-1', items: [{ name: 'Otro importe', quantity: 1, unitPrice: 10000 }], descuentoConPermisoPropio: true, ...extra }) as any
+  ({
+    staffId: 'staff-1',
+    items: [{ name: 'Otro importe', quantity: 1, unitPrice: 10000 }],
+    descuentoConPermisoPropio: true,
+    ...extra,
+  }) as any
 
 async function cuentaAbierta(db: ReturnType<typeof baseEnMemoria>) {
   const creada = await createOrderWithItems(VENUE, venta())
@@ -227,7 +232,9 @@ describe('(1) Mesas del POS: el descuento de cuenta SUMA su uso', () => {
     prismaMock.discount.findFirst.mockImplementation(async () => ({ ...foto, value: new Prisma.Decimal(10) }))
 
     await applyOrderDiscount(VENUE, a.id, PROMO, 'sesion-1', false, undefined, {}, { conPermisoPropio: true })
-    await expect(applyOrderDiscount(VENUE, b.id, PROMO, 'sesion-2', false, undefined, {}, { conPermisoPropio: true })).rejects.toThrow(/usage limit|límite de usos/i)
+    await expect(applyOrderDiscount(VENUE, b.id, PROMO, 'sesion-2', false, undefined, {}, { conPermisoPropio: true })).rejects.toThrow(
+      /usage limit|límite de usos/i,
+    )
 
     expect(db.catalogo[PROMO].currentUses).toBe(100)
     expect(a.filas()).toHaveLength(1)
@@ -239,7 +246,9 @@ describe('(1) Mesas del POS: el descuento de cuenta SUMA su uso', () => {
     const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { maxTotalUses: 100, currentUses: 100 }) })
     const cuenta = await cuentaAbierta(db)
 
-    await expect(applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1', false, undefined, {}, { conPermisoPropio: true })).rejects.toBeInstanceOf(BadRequestError)
+    await expect(
+      applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1', false, undefined, {}, { conPermisoPropio: true }),
+    ).rejects.toBeInstanceOf(BadRequestError)
     expect(db.catalogo[PROMO].currentUses).toBe(100)
     expect(cuenta.filas()).toEqual([])
   })
@@ -251,7 +260,9 @@ describe('(1) Mesas del POS: el descuento de cuenta SUMA su uso', () => {
     prismaMock.discount.findFirst.mockImplementation(async () => ({ ...foto, value: new Prisma.Decimal(10) }))
     db.catalogo[PROMO].maxTotalUses = 1 // el gerente lo bajó antes del UPDATE
 
-    await expect(applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1', false, undefined, {}, { conPermisoPropio: true })).rejects.toThrow(/usage limit/)
+    await expect(applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1', false, undefined, {}, { conPermisoPropio: true })).rejects.toThrow(
+      /usage limit/,
+    )
     expect(db.catalogo[PROMO].currentUses).toBe(1)
   })
 
@@ -260,7 +271,9 @@ describe('(1) Mesas del POS: el descuento de cuenta SUMA su uso', () => {
     db.estado.apartados = 1
     const cuenta = await cuentaAbierta(db)
 
-    await expect(applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1', false, undefined, {}, { conPermisoPropio: true })).rejects.toThrow(/usage limit/)
+    await expect(applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1', false, undefined, {}, { conPermisoPropio: true })).rejects.toThrow(
+      /usage limit/,
+    )
     expect(db.catalogo[PROMO].currentUses).toBe(0)
   })
 
@@ -318,7 +331,9 @@ describe('(4) la cola sin red nunca rechaza por tope lo que ya pasó', () => {
     expect(() => validateDiscountActive(lleno)).toThrow(/usage limit/)
     expect(() => validateDiscountActive(lleno, { enLaCola: true, conPermisoPropio: true })).not.toThrow()
     expect(() => validateDiscountActive({ ...lleno, active: false }, { enLaCola: true, conPermisoPropio: true })).toThrow(/inactive/)
-    expect(() => validateDiscountActive({ ...lleno, validUntil: new Date(Date.now() - 60_000) }, { enLaCola: true, conPermisoPropio: true })).toThrow(/expired/)
+    expect(() =>
+      validateDiscountActive({ ...lleno, validUntil: new Date(Date.now() - 60_000) }, { enLaCola: true, conPermisoPropio: true }),
+    ).toThrow(/expired/)
   })
 
   it('🔴 Mostrador: la venta en efectivo de la cola con un «primeros 100» ya lleno ENTRA, con su descuento, y el uso cuenta', async () => {
