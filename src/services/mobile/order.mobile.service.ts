@@ -91,7 +91,6 @@ import { applyPromotionToOrder, type PromotionSelection } from '../promotions/pr
 import { assertVenueSalesEnabled } from '../venueSalesGuard'
 import { paymentCountsAsDrawerCash, TENDER_SEMANTICS_SELECT } from '../shared/tenderSemantics'
 import { esChoqueDelUnico, turnoAbiertoDeLaCaja, type UnicoParcial } from '../shared/turnoDeCaja'
-import { cajaDeLaPeticion } from '../shared/cajaDelAparato'
 import {
   clienteYaLigadoALaVenta,
   esChoqueDeUnico,
@@ -217,7 +216,7 @@ import {
   type CambioDePrecio,
 } from './precioQueVioElCliente'
 import { capturadaAntesDeLlegar, conHoraRealDelAparato, horaRealDelAparato, llegadaDeLaPeticion } from '../shared/horaRealDelAparato'
-import { prepararCajaDelCobro } from '../shared/cajaDelCobro'
+import { cajaDelCobroDeLaPeticion, prepararCajaDelCobro } from '../shared/cajaDelCobro'
 
 /**
  * «Cobrar sin red» (S6): una venta de la cola de una TERMINAL que sube más de estos minutos después de cobrarse no manda comanda a
@@ -2217,7 +2216,6 @@ export async function crearVentaDeMostradorEnTx(
   // (`../shared/turnoDeCaja.ts`), resuelto con el MISMO cliente de la transacción — pasar
   // `prisma` aquí se saldría de ella. Desde la fase 1, `getActiveShifts` cuenta las órdenes
   // del turno agrupando por `Order.shiftId`. Opcional: sin turno abierto la venta ocurre igual.
-  const turnoVivo = await turnoAbiertoDeLaCaja(tx, venueId, await cajaDeLaPeticion(tx, venueId))
   // «Cobrar sin red» (D4): una venta tardía de un turno que ya no es el vivo no entra al nuevo (su pago tampoco: `registrarAbonoEnTx`).
   // Codex servidor r1 #1: sólo si es un turno REAL de este negocio; uno inventado o ajeno se ignora (el vivo, como hoy).
   // S3: también la caja que el POS capturó al vender (su turno ligado, o «caja cerrada sin turno» ⇒ aparte). Una sola regla con el
@@ -2228,6 +2226,13 @@ export async function crearVentaDeMostradorEnTx(
     porConciliar: input.turnoPorConciliar === true,
     turnoDelServidor: input.turnoDelServidor === true,
   })
+  // Varias cajas: el turno vivo es el de la caja en que se VENDIÓ (la caja capturada o su turno; si no, lo que dijo el cobro o el
+  // aparato), la misma que el claim le da a su pago: la orden y su cobro quedan en el mismo turno.
+  const cajaDeLaVenta = await cajaDelCobroDeLaPeticion(tx, venueId, {
+    sesionCapturadaId: ventaDeLaCola.cajaId ?? null,
+    turnoCapturadoId: ventaDeLaCola.expectedShiftId,
+  })
+  const turnoVivo = await turnoAbiertoDeLaCaja(tx, venueId, cajaDeLaVenta)
   const turnoDeLaOrden = await turnoDeLaOrdenQueNace(tx, venueId, ventaDeLaCola, turnoVivo)
 
   const createdOrder = await tx.order.create({

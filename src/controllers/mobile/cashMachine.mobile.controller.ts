@@ -10,9 +10,7 @@ import {
   revisarIncidenciaDeLaMaquina,
   subirDudaDeLaMaquina,
 } from '../../services/cashMachine/dudasDeLaMaquina'
-import { turnoDelNegocioAhora } from '../../services/shared/turnoDeCaja'
-import { cajaDeLaPeticion } from '../../services/shared/cajaDelAparato'
-import prisma from '../../utils/prismaClient'
+import { turnoDeLaCajaDelAparatoAhora } from '../../services/shared/turnoDeCaja'
 import {
   consultarVentaDeLaMaquina,
   registrarVentaDeLaMaquina,
@@ -211,7 +209,7 @@ export async function revisarIncidencia(req: Request, res: Response, next: NextF
  */
 export async function turnoDelNegocio(req: Request, res: Response, next: NextFunction) {
   try {
-    res.status(200).json(await turnoDelNegocioAhora(req.params.venueId, await cajaDeLaPeticion(prisma, req.params.venueId)))
+    res.status(200).json(await turnoDeLaCajaDelAparatoAhora(req.params.venueId))
   } catch (error) {
     next(error)
   }

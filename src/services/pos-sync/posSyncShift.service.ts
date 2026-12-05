@@ -416,7 +416,8 @@ export async function processPosShiftEvent(
   const { shift: claimedShift, claimedAt } = prepared
   try {
     logger.info(`[PosSyncService] El turno ${externalId} fue reclamado. Calculando totales canónicos de Payment...`)
-    const payments = await readShiftPaymentsForClose(venueId, claimedShift.id, claimedShift.startTime, claimedAt)
+    // SoftRestaurant vive en la caja PRINCIPAL (null).
+    const payments = await readShiftPaymentsForClose(venueId, claimedShift.id, claimedShift.startTime, claimedAt, null)
     const totals = aggregateShiftPayments(payments)
     const totalOrders = contarOrdenesCobradas(payments)
 

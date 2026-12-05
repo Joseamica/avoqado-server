@@ -65,10 +65,7 @@ export const UpdateShiftSchema = z.object({
  */
 export const CashCountCorrectionSchema = z.object({
   body: z.object({
-    countedCash: pesos()
-      .min(0, 'El monto no puede ser negativo')
-      .max(99999999.99, 'El monto es demasiado grande para un corte')
-      .multipleOf(0.01, 'Usa máximo 2 decimales'),
+    countedCash: pesos().min(0, 'El monto no puede ser negativo').max(99999999.99, 'El monto es demasiado grande para un corte').multipleOf(0.01, 'Usa máximo 2 decimales'),
     reason: z
       .string({ required_error: 'Escribe el motivo de la corrección' })
       .trim()

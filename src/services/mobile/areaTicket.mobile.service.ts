@@ -563,9 +563,15 @@ export async function openAreaTicket(venueId: string, input: OpenAreaTicketInput
   // intento terminó mientras éste revisaba), se devuelve esa cuenta, como el reintento de siempre (Codex D11 r4 #2).
   let construido: Awaited<ReturnType<typeof buildOrderItemsData>>
   try {
-    construido = await buildOrderItemsData(venueId, input.items, terminal.fulfillmentAreaId, undefined, undefined, input, {
-      sinDescuentosConTope: 'VALE',
-    })
+    construido = await buildOrderItemsData(
+      venueId,
+      input.items,
+      terminal.fulfillmentAreaId,
+      undefined,
+      undefined,
+      input,
+      { sinDescuentosConTope: 'VALE' },
+    )
   } catch (error) {
     if (!esRechazoPorTopeEnVales(error)) throw error
     const yaAbierta = await findTicketByCode(venueId, parsed.code)

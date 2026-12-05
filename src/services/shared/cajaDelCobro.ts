@@ -103,6 +103,23 @@ export async function cajaDelCobroDeLaPeticion(
   return cajaDelCobro(db, venueId, { ...capturado, cajaDelCobro: ctx.cajaDelCobroPedida, deLaCola: ctx.deLaCola === true })
 }
 
+/**
+ * La caja que ya quedó guardada en un pago (`cashRegisterId` / `sinCaja`), validada contra la sucursal. La usa quien termina un cobro que
+ * empezó en otra petición (el aviso de B4Bit confirma el pago pendiente que la terminal creó): el turno es el de la caja donde se cobró,
+ * no el del aparato que haya en el contexto al confirmar. Sin caja guardada: la principal.
+ */
+export async function cajaDelPagoGuardado(
+  db: Db,
+  venueId: string,
+  pago: { cashRegisterId?: string | null; sinCaja?: boolean | null },
+): Promise<Caja> {
+  return cajaDeEstaSucursal(
+    db,
+    venueId,
+    deLaFila({ cashRegisterId: pago.cashRegisterId ?? null, sinCaja: pago.sinCaja === true }) ?? PRINCIPAL,
+  )
+}
+
 /** ¿La app de este aparato marca lo que reenvía de su cola? Sólo entonces lo que llega SIN la marca es «en vivo». */
 function marcaSuCola(tipo: TerminalType, versionCode: number | null): boolean {
   if (tipo === 'POS_ANDROID' || tipo === 'POS_DESKTOP') return true

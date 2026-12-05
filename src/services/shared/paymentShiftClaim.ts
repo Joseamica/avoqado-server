@@ -4,7 +4,7 @@ import { Prisma, ShiftStatus } from '@prisma/client'
 import logger from '../../config/logger'
 import { ConflictError } from '../../errors/AppError'
 import { WHERE_RENGLON_DE_TARJETA } from '../giftCards/giftCardMarks'
-import { cajaDelCobroDeLaPeticion } from './cajaDelCobro'
+import { cajaDelCobroDeLaPeticion, cajaDelPagoGuardado } from './cajaDelCobro'
 import { turnoVivoWhere } from './turnoDeCaja'
 
 // `payGiftCardBalanceOnOrder` (tarjetas de regalo, A8): el cobro con saldo comparte el núcleo de `payCashOrder` pero su
@@ -70,6 +70,11 @@ interface ClaimCapturedPaymentShiftInput {
    * OPEN, el cobro queda sin turno (`SALE_SHIFT_CLOSED`) sin tocar totales; si lo es, todo como hoy. Ausente/vacío, o un id que no
    * es turno de este negocio = como hoy. Si la orden ya tiene turno del servidor, manda el de la orden (`turnoDeLaVentaQueSeRespeta`).
    */
+  /**
+   * Varias cajas: el pago ya existe y guarda su caja (el aviso de B4Bit confirma un pago pendiente). El turno se busca en ESA caja, no en
+   * la del aparato que haya en la petición.
+   */
+  cajaDelPago?: { cashRegisterId?: string | null; sinCaja?: boolean | null }
   expectedShiftId?: string | null
   /**
    * S3: `expectedShiftId` salió de la CAJA que el POS capturó al cobrar (`cashDrawerSessionId`), no de la cola de la terminal. Con
@@ -607,10 +612,12 @@ export async function claimShiftForCapturedPayment(
   // Varias cajas (vc-r1 #9): el turno vivo de la caja del COBRO (la que capturó la venta, si no la del cobro o del aparato), la
   // misma que `prepararCajaDelCobro` le pone al pago. Una venta de la cola de Barra con su turno aún vivo entra a Barra aunque el
   // aparato ya esté en la principal.
-  const caja = await cajaDelCobroDeLaPeticion(tx, input.venueId, {
-    sesionCapturadaId: input.cajaSinTurno ?? input.cajaLigadaAbierta ?? input.apartePorCajaCerrada?.cajaId ?? null,
-    turnoCapturadoId: input.expectedShiftId ?? null,
-  })
+  const caja = input.cajaDelPago
+    ? await cajaDelPagoGuardado(tx, input.venueId, input.cajaDelPago)
+    : await cajaDelCobroDeLaPeticion(tx, input.venueId, {
+        sesionCapturadaId: input.cajaSinTurno ?? input.cajaLigadaAbierta ?? input.apartePorCajaCerrada?.cajaId ?? null,
+        turnoCapturadoId: input.expectedShiftId ?? null,
+      })
   const candidate = await tx.shift.findFirst({
     where: turnoVivoWhere(input.venueId, caja),
     orderBy: { startTime: 'desc' },

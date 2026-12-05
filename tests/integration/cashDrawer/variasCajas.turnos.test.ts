@@ -26,12 +26,14 @@ jest.mock('@/services/access/basePlan.service', () => ({
 
 import prisma from '@/utils/prismaClient'
 import { runWithContext } from '@/observability/executionContext'
-import { VERSION_MINIMA_VARIAS_CAJAS, cajaDeLaPeticion } from '@/services/shared/cajaDelAparato'
-import { cerrarTurnoDeCaja, turnoDelNegocioAhora } from '@/services/shared/turnoDeCaja'
+import { VERSION_MINIMA_VARIAS_CAJAS } from '@/services/shared/cajaDelAparato'
+import { cerrarTurnoDeCaja, turnoDeLaCajaDelAparatoAhora } from '@/services/shared/turnoDeCaja'
 import { claimShiftForCapturedPayment } from '@/services/shared/paymentShiftClaim'
 import { createOrder } from '@/services/tpv/order.tpv.service'
 import { closeShiftForVenue, getCurrentShift } from '@/services/tpv/shift.tpv.service'
 import { processIntents } from '@/services/mobile/sync.mobile.service'
+import { createOrderWithItems, payCashOrder } from '@/services/mobile/order.mobile.service'
+import { initiateCryptoPayment, processWebhook } from '@/services/b4bit/b4bit.service'
 
 jest.setTimeout(90_000)
 
@@ -199,7 +201,7 @@ describe('varias cajas · cada caja tiene su turno', () => {
     const n = await negocio()
     const pc = await n.aparato('POS_DESKTOP', 'BARRA')
 
-    const ahora = await desde(pc, async () => turnoDelNegocioAhora(n.venueId, await cajaDeLaPeticion(prisma, n.venueId)))
+    const ahora = await desde(pc, () => turnoDeLaCajaDelAparatoAhora(n.venueId))
     expect(ahora?.shiftId).toBe(n.deBarra.turno)
   })
 })
@@ -316,6 +318,19 @@ describe('un pago sin turno sólo lo firma el turno de SU caja (vc-r3 #5)', () =
     expect(Number(cerrado.totalSales)).toBe(70)
     expect(Number(cerrado.endingCash)).toBe(70)
   })
+  it('Ronda 1 (c): un turno ligado a la caja de OTRA sucursal cuenta como la principal y firma su pago sin turno', async () => {
+    const n = await negocio({ conGavetas: false })
+    const otra = await negocio({ conGavetas: false })
+    // Dato corrupto: el turno apunta a una caja de otra sucursal (sin turno propio). La caja ajena no cuenta: es la principal.
+    const ajena = (await prisma.cashRegister.create({ data: { venueId: otra.venueId, name: 'Ajena' } })).id
+    await prisma.shift.update({ where: { id: n.principal.turno }, data: { cashRegisterId: ajena } })
+    const orden = await cuenta(n.venueId, n.staffId, 70, n.principal.turno)
+    await pagoSinTurno(n.venueId, orden.id, 70, null)
+
+    const cerrado = await desde(null, () => closeShiftForVenue(n.venueId, n.principal.turno))
+
+    expect(Number(cerrado.totalSales)).toBe(70)
+  })
 })
 
 describe('turno capturado de otra caja (vc-r1 #9)', () => {
@@ -351,5 +366,95 @@ describe('turno capturado de otra caja (vc-r1 #9)', () => {
 
     expect(r).toMatchObject({ shiftId: null, pendingReason: 'SALE_SHIFT_CLOSED', saleShiftId: n.deBarra.turno })
     expect(Number((await turno(n.principal.turno)).totalSales)).toBe(0)
+  })
+
+  it('Ronda 1 (a): la venta sin red de Barra que sube con el aparato ya en la principal ⇒ orden y cobro en el turno de Barra', async () => {
+    const n = await negocio()
+    // El aparato vendió sin red en Barra y, antes de que subiera la cola, lo pasaron a la principal. Barra sigue abierta.
+    const pos = await n.aparato('POS_ANDROID', 'PRINCIPAL')
+    const categoryId = (await prisma.menuCategory.create({ data: { venueId: n.venueId, name: 'Cat', slug: `cat-${randomUUID()}` } })).id
+    const productId = (
+      await prisma.product.create({
+        data: { venueId: n.venueId, categoryId, sku: `SKU-${randomUUID()}`, name: 'Café', price: new Prisma.Decimal(50) },
+      })
+    ).id
+    const hace2 = Date.now() - 2 * 60_000
+
+    const orden = await desde(pos, () =>
+      createOrderWithItems(n.venueId, {
+        staffId: n.staffId,
+        orderType: 'TAKEOUT',
+        externalId: `venta-${randomUUID()}`,
+        isOfflineReplay: true,
+        createdAtLocal: hace2,
+        cashDrawerSessionId: n.deBarra.gaveta!,
+        items: [{ productId, quantity: 2 }],
+      } as any),
+    )
+    const orderId = orden.id
+    await desde(pos, () =>
+      payCashOrder(n.venueId, orderId, {
+        amount: 10000,
+        tip: 0,
+        staffId: n.staffId,
+        idempotencyKey: `cobro-${randomUUID()}`,
+        isOfflineReplay: true,
+        cashDrawerSessionId: n.deBarra.gaveta!,
+        createdAtLocal: hace2,
+        edadDeLaVentaMs: 2 * 60_000,
+      } as any),
+    )
+
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).shiftId).toBe(n.deBarra.turno)
+    const pago = await prisma.payment.findFirstOrThrow({ where: { venueId: n.venueId, orderId } })
+    expect(pago).toMatchObject({ shiftId: n.deBarra.turno, cashRegisterId: n.barra })
+    expect(Number((await turno(n.principal.turno)).totalSales)).toBe(0)
+  })
+
+  it('Ronda 1 (b): cripto iniciado en Barra y confirmado por el aviso de B4Bit (sin aparato) ⇒ orden y cobro en el turno de Barra', async () => {
+    const n = await negocio()
+    const tpv = await n.aparato('TPV_ANDROID', 'BARRA')
+    await prisma.venueCryptoConfig.create({
+      data: { venueId: n.venueId, status: 'ACTIVE', b4bitDeviceId: 'controlled-provider-stub', b4bitDeviceName: 'Never real provider' },
+    })
+    const fetchOriginal = global.fetch
+    global.fetch = jest.fn(async (_url: unknown, opts: any) => {
+      const reference = opts?.body?.get?.('reference')
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: () => 'application/json' },
+        text: async () => JSON.stringify({ identifier: `request-${reference}`, web_url: `https://controlled.invalid/${reference}` }),
+        json: async () => ({ status: 'PE' }),
+      }
+    }) as any
+    try {
+      const iniciado: any = await desde(tpv, () =>
+        initiateCryptoPayment({ venueId: n.venueId, orgId: n.venueId, staffId: n.staffId, amount: 5000, deviceSerialNumber: tpv }),
+      )
+      const pendiente = await prisma.payment.findUniqueOrThrow({ where: { id: iniciado.paymentId } })
+      expect(pendiente).toMatchObject({ status: 'PENDING', shiftId: n.deBarra.turno, cashRegisterId: n.barra })
+
+      // El aviso de B4Bit llega sin aparato (su propia petición): el turno sale de la caja del pago, no de la principal.
+      await desde(null, () =>
+        processWebhook({
+          identifier: `request-${pendiente.id}`,
+          reference: pendiente.id,
+          fiat_amount: 50,
+          fiat_currency: 'MXN',
+          crypto_amount: '0.001',
+          currency: 'BTC',
+          status: 'CO',
+          tx_hash: `0x${randomUUID().replace(/-/g, '')}`,
+          confirmations: 3,
+        } as Parameters<typeof processWebhook>[0]),
+      )
+      const pago = await prisma.payment.findUniqueOrThrow({ where: { id: pendiente.id } })
+      expect(pago).toMatchObject({ status: 'COMPLETED', shiftId: n.deBarra.turno, cashRegisterId: n.barra })
+      expect((await prisma.order.findUniqueOrThrow({ where: { id: pago.orderId! } })).shiftId).toBe(n.deBarra.turno)
+      expect(Number((await turno(n.principal.turno)).totalSales)).toBe(0)
+    } finally {
+      global.fetch = fetchOriginal
+    }
   })
 })

@@ -332,7 +332,7 @@ describe('B5 · turno (R3): la venta de tarjetas no es venta del turno; su efect
   })
 
   it('🔴 cierre: el cursor real trae la marca de tarjetas y la aritmética del cierre la excluye de totalSales', async () => {
-    const cobros = await readShiftPaymentsForClose(venueId, shiftId, abre, new Date(Date.now() + 60_000))
+    const cobros = await readShiftPaymentsForClose(venueId, shiftId, abre, new Date(Date.now() + 60_000), null)
     const t = aggregateShiftPayments(cobros)
     expect(t.totalSales.toString()).toBe('500')
     expect(t.totalCashPayments.toString()).toBe('800')

@@ -9,7 +9,7 @@ import { deliverPosCommand } from '../../communication/rabbitmq/commandListener'
 import { logAction } from '../dashboard/activity-log.service'
 import { AUTO_CLOSED_BY_NAME, businessDayStart } from './cashDrawerAutoClose'
 import { lockShiftLifecycleForVenue } from './shiftLifecycleLock'
-import { type Caja, cajaKey } from './cajaDelAparato'
+import { type Caja, cajaDeLaPeticion, cajaKey } from './cajaDelAparato'
 
 /** La caja de siempre (`cashRegisterId = null`). */
 const CAJA_PRINCIPAL: Caja = { tipo: 'PRINCIPAL' }
@@ -87,6 +87,11 @@ export async function turnoDelNegocioAhora(venueId: string, caja: Caja): Promise
   if (!vivo) return null
   const shift = await prisma.shift.findFirst({ where: { id: vivo.id, venueId }, select: { startTime: true } })
   return shift ? { shiftId: vivo.id, startTime: shift.startTime } : null
+}
+
+/** `GET …/shifts/business-current`: el turno de la caja del aparato que pregunta (la principal sin aparato o con su app vieja). */
+export async function turnoDeLaCajaDelAparatoAhora(venueId: string): Promise<{ shiftId: string; startTime: Date } | null> {
+  return turnoDelNegocioAhora(venueId, await cajaDeLaPeticion(prisma, venueId))
 }
 
 /**

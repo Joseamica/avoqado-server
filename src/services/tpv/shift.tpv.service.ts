@@ -20,7 +20,7 @@ import {
   type NormalizedCashReconciliationRequest,
 } from '../shared/cashReconciliation.service'
 import { SHIFT_CLOSE_STALE_MS } from './shiftCloseClaim.constants'
-import { abrirTurnoDeCaja, cerrarTurnoDeCaja, esperadoDelCajonAbierto } from '../shared/turnoDeCaja'
+import { abrirTurnoDeCaja, cajaDeLaFila, cerrarTurnoDeCaja, esperadoDelCajonAbierto } from '../shared/turnoDeCaja'
 import type { TpvOpeningOperation } from '../shared/turnoDeCaja'
 import { asegurarLaLiga } from '../shared/parejaDeCierre'
 import { lockShiftLifecycleForVenue } from '../shared/shiftLifecycleLock'
@@ -392,7 +392,7 @@ function turnoDelCobro(cobro: CobroDelRollup, turnos: Map<string, TurnoParaRollu
   if (!delaOrden) return null
   const turno = turnos.get(delaOrden)
   if (!turno) return null
-  if (cobro.cashRegisterId !== turno.cashRegisterId) return null
+  if ((cobro.cashRegisterId ?? null) !== turno.cashRegisterId) return null
   return cobroSinTurnoPerteneceAlTurno(cobro, turno) ? delaOrden : null
 }
 
@@ -428,7 +428,13 @@ async function rollupDeCobrosPorTurno(
   const acumulado = new Map<string, RollupDelTurno>()
   if (turnos.length === 0) return acumulado
 
-  const porId = new Map(turnos.map(t => [t.id, t]))
+  // Varias cajas: la caja de cada turno, validada contra la sucursal (una de otra sucursal cuenta como la principal). Una consulta por
+  // caja DISTINTA de la página, no por turno.
+  const cajaValida = new Map<string | null, string | null>()
+  for (const id of new Set(turnos.map(t => t.cashRegisterId ?? null))) {
+    cajaValida.set(id, id ? cajaKey(await cajaDeLaFila(prisma, venueId, id)) : null)
+  }
+  const porId = new Map(turnos.map(t => [t.id, { ...t, cashRegisterId: cajaValida.get(t.cashRegisterId ?? null) ?? null }]))
   const ids = [...porId.keys()]
   const { staffId, desde, hasta } = filtros
   const rangoDeFechas = desde || hasta ? { createdAt: { ...(desde ? { gte: desde } : {}), ...(hasta ? { lte: hasta } : {}) } } : {}
@@ -2187,7 +2193,7 @@ export async function readShiftPaymentsForClose(
   shiftId: string,
   startTime: Date,
   claimedAt: Date,
-  cajaDelTurno: string | null = null,
+  cajaDelTurno: string | null,
 ): Promise<ShiftPaymentPageRow[]> {
   const payments: ShiftPaymentPageRow[] = []
   let cursorId: string | undefined
@@ -2236,7 +2242,9 @@ async function closeShiftUsingRequest(
     ) {
       request = { ...request, outcome: 'IGNORED_DISABLED', ignoreReason: 'cash reconciliation is disabled' }
     }
-    const shiftPayments = await readShiftPaymentsForClose(venueId, shiftId, shift.startTime, claimedAt, shift.cashRegisterId)
+    // Varias cajas: la caja del turno validada contra la sucursal (una de otra sucursal cuenta como la principal).
+    const cajaDelTurno = shift.cashRegisterId ? cajaKey(await cajaDeLaFila(prisma, venueId, shift.cashRegisterId)) : null
+    const shiftPayments = await readShiftPaymentsForClose(venueId, shiftId, shift.startTime, claimedAt, cajaDelTurno)
 
     // Los ocho totales salen de `aggregateShiftPayments` (arriba en este archivo). Vive fuera
     // para que el script de reatribución histórica recalcule un turno con LA MISMA regla; los
