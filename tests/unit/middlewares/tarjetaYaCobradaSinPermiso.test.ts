@@ -108,6 +108,13 @@ describe('checkPermission con { tarjetaYaCobrada } (D8)', () => {
     expect(req.cobroSinPermiso).toBeUndefined()
   })
 
+  it('PAX 2.10.0: aprobado sólo del chip («OFFLINE_APPROVED» y «OFFLINE-<hora>») ⇒ 403 como hoy (Codex r2 #1)', async () => {
+    req.body = { ...TARJETA, authorizationNumber: 'OFFLINE_APPROVED', referenceNumber: 'OFFLINE-1733300000000' }
+    await correr({ tarjetaYaCobrada: true })
+    expect(res.status).toHaveBeenCalledWith(403)
+    expect(next).not.toHaveBeenCalled()
+  })
+
   it('Nexgo: autorización vacía pero con la referencia del procesador ⇒ pasa (Codex r1 #2)', async () => {
     req.body = { ...TARJETA, authorizationNumber: '' }
     await correr({ tarjetaYaCobrada: true })

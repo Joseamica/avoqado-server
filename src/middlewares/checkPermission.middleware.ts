@@ -343,13 +343,16 @@ export function esTarjetaYaCobradaEnLaTerminal(req: Request, venueId: string): b
   const authContext = (req as any).authContext
   const cuerpo = (req as any).body
   const texto = (v: unknown) => typeof v === 'string' && v.trim().length > 0
+  // Codex r2 #1: la PAX 2.10.0 registra un aprobado SÓLO del chip (sin banco) con autorización «OFFLINE_APPROVED» y una referencia
+  // «OFFLINE-<hora>» que fabrica ella. Eso no es dinero (no existe cobro offline): no cuenta como evidencia y sigue el 403.
+  const delBanco = (v: unknown) => texto(v) && !/^offline/i.test((v as string).trim())
   if (!texto(authContext?.terminalSerialNumber) || authContext?.venueId !== venueId) return false
   if (!cuerpo || typeof cuerpo !== 'object') return false
   return (
     cuerpo.status === 'COMPLETED' &&
     (cuerpo.method === 'CREDIT_CARD' || cuerpo.method === 'DEBIT_CARD') &&
     // Codex r1 #2: la Nexgo puede reportar un aprobado con la autorización vacía; la referencia del procesador también cuenta.
-    (texto(cuerpo.authorizationNumber) || texto(cuerpo.referenceNumber)) &&
+    (delBanco(cuerpo.authorizationNumber) || delBanco(cuerpo.referenceNumber)) &&
     (texto(cuerpo.merchantAccountId) || texto(cuerpo.blumonSerialNumber))
   )
 }
