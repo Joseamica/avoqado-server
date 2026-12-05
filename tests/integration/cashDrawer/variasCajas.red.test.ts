@@ -33,7 +33,7 @@ import { payCashOrder } from '@/services/mobile/order.mobile.service'
 import { abrirTurnoDeCaja, cerrarTurnoDeCaja, esperadoDelCajonAbierto } from '@/services/shared/turnoDeCaja'
 import { adoptarLoDeAntesDeAbrir, efectivoAntesDeAbrir, notaAntesDeAbrir } from '@/services/shared/cashDrawerPosting'
 import { calculateExpectedAmount, closeSession } from '@/services/mobile/cash-drawer.mobile.service'
-import { CashDrawerReconcilerJob } from '@/jobs/cash-drawer-reconciler.job'
+import { CashDrawerReconcilerJob, defaults } from '@/jobs/cash-drawer-reconciler.job'
 import { logAction } from '@/services/dashboard/activity-log.service'
 
 jest.setTimeout(120_000)
@@ -502,7 +502,7 @@ describe('varias cajas · el conciliador y el cobro que llega después de abrir'
     expect(Number((await prisma.cashDrawerSession.findUniqueOrThrow({ where: { id: s.id } })).overShort)).toBe(0)
   })
 
-  it('C-1: 210 ventas que la regla 2 nunca adopta no tapan la fila; la venta real que sí toca se repone', async () => {
+  it('C-1: 212 ventas que la regla 2 nunca adopta no tapan la fila; la venta real que sí toca se repone', async () => {
     const n = await negocio()
     const h = (min: number) => minutos(n.corte, min)
     // La caja cerró ayer a las 21:00; abrió hoy a las 4:30 y cerró a las 6:00; abrió otra vez a las 8:00 (abierta).
@@ -521,8 +521,29 @@ describe('varias cajas · el conciliador y el cobro que llega después de abrir'
       await n.reembolso(conReembolso, 10, null, h(362 + i / 60))
       imposibles.push(conReembolso.id)
     }
+    // Por cuenta de Rappi (I-1): fuera de la regla 2.
+    imposibles.push((await n.cobro(200, h(150), h(400), n.barraId, { thirdPartyCashAmount: d(20) })).id)
+    // De una caja archivada que tenía una sesión abierta: no adopta.
+    const archivada = (await prisma.cashRegister.create({ data: { venueId: n.venueId, name: 'Archivada' } })).id
+    await prisma.cashDrawerSession.create({
+      data: {
+        venueId: n.venueId,
+        cashRegisterId: archivada,
+        openedByStaffId: n.staffId,
+        openedByName: 'Caja',
+        openedAt: h(240),
+        status: 'OPEN',
+        startingAmount: d(100),
+      },
+    })
+    imposibles.push((await n.cobro(70, h(150), h(401), archivada)).id)
+    await prisma.cashRegister.update({ where: { id: archivada }, data: { archivedAt: h(410) } })
     // La venta real: cobrada a las 6:30 sin caja, subida con la de las 8:00 abierta, y su movimiento se perdió.
     const real = await n.cobro(90, h(150), h(420))
+
+    // I-r1-1: la fila del conciliador trae SÓLO la venta real de este negocio. Cada filtro aparta a su grupo: quitar uno solo la rompe.
+    const fila = await defaults.findUnpostedCashPayments(hace(7 * 24 * 60), hace(-10), 1000)
+    expect(fila.filter(p => p.venueId === n.venueId).map(p => p.id)).toEqual([real.id])
 
     await conciliador().runNow()
     const venta = (await eventos(b.id)).find(e => e.type === 'CASH_SALE')
