@@ -191,7 +191,9 @@ export async function computePeriodCogsCents(venueId: string, from: Date, to: Da
         -- Lo que ya regresó de este insumo por reembolsos ANTERIORES de la misma venta (con renglones: sólo los que comparten un
         -- renglón con éste, o los que no anotaron cuáles) y cuándo regresó lo primero.
         CROSS JOIN LATERAL (
-          SELECT SUM(a.quantity) AS cantidad, MIN(a."createdAt") AS primero
+          SELECT SUM(y.cantidad) AS cantidad, MIN(y.cuando) AS primero
+            FROM (
+          SELECT a.quantity AS cantidad, a."createdAt" AS cuando
             FROM "RawMaterialMovement" a
            WHERE EXISTS (
                    SELECT 1 FROM "Payment" pa
@@ -215,6 +217,21 @@ export async function computePeriodCogsCents(venueId: string, from: Date, to: Da
                                   JOIN "InventoryPostingLine" ol ON ol."postingId" = op.id
                                  WHERE op."venueId" = ${venueId} AND op."sourceKind" = 'REFUND_PAYMENT' AND op."sourceId" = pa.id
                                    AND op."effectKind" = 'CUSTOMER_RETURN' AND ol."effectKey" = ANY (liga.renglones))))
+          UNION ALL
+          -- D33: lo que ya regresó con su costo guardado, de CUALQUIER reembolso de la venta (Codex D33 código r1 #1).
+          SELECT a.quantity, a."createdAt"
+            FROM "InventoryPosting" ap
+            JOIN "InventoryPostingLine" al ON al."postingId" = ap.id
+            JOIN "RawMaterialMovement" a ON a."postingLineId" = al.id
+           WHERE ap."venueId" = ${venueId}
+             AND ap."orderId" = reg."orderId"
+             AND ap."effectKind" = 'CUSTOMER_RETURN'
+             AND (NOT liga."porRenglon" OR al."effectKey" = ANY (liga.renglones))
+             AND a."rawMaterialId" = reg."rawMaterialId"
+             AND a.type = 'ADJUSTMENT'
+             AND a.quantity > 0
+             AND a."createdAt" < reg.desde
+            ) y
         ) antes
         -- Lo que salió, con las salidas que ya existían al regresar lo PRIMERO: todos los regresos de la venta se valúan con la misma
         -- foto, así que entre todos nunca suman más de lo que salió (Codex D30 r2 #1).
@@ -330,7 +347,8 @@ export async function computePeriodCogsCents(venueId: string, from: Date, to: Da
         ) sal
        WHERE sal.cantidad > 0
     `,
-      // D33: insumos que regresaron con su costo guardado (ligados a su línea CUSTOMER_RETURN), sin los de una venta cancelada.
+      // D33: insumos que regresaron con su costo guardado (ligados a su línea CUSTOMER_RETURN), sin los de un renglón cuya salida ya
+      // no cuenta por cancelada: el mismo renglón y la misma regla que la salida (Codex D33 código r1 #3).
       prisma.$queryRaw<Suma>`
       SELECT SUM(r."costImpact") AS total
         FROM "RawMaterialMovement" r
@@ -347,6 +365,7 @@ export async function computePeriodCogsCents(venueId: string, from: Date, to: Da
                  JOIN "InventoryPostingLine" sl ON sl."postingId" = sp.id
                  JOIN "RawMaterialMovement" s ON s."postingLineId" = sl.id
                 WHERE sp."venueId" = ${venueId} AND sp."sourceKind" = 'ORDER' AND sp."sourceId" = rp."orderId" AND sp."effectKind" = 'SALE'
+                  AND sl."effectKey" = rl."effectKey"
                   AND s."rawMaterialId" = r."rawMaterialId" AND s.type = 'USAGE' AND s.quantity < 0
                   AND ${salidaCancelada('s')})
     `,
@@ -368,6 +387,7 @@ export async function computePeriodCogsCents(venueId: string, from: Date, to: Da
                  JOIN "InventoryPostingLine" sl ON sl."postingId" = sp.id
                  JOIN "InventoryMovement" s ON s."postingLineId" = sl.id
                 WHERE sp."venueId" = ${venueId} AND sp."sourceKind" = 'ORDER' AND sp."sourceId" = rp."orderId" AND sp."effectKind" = 'SALE'
+                  AND sl."effectKey" = rl."effectKey"
                   AND s."inventoryId" = r."inventoryId" AND s.type = 'SALE' AND s.quantity < 0
                   AND ${salidaCancelada('s')})
     `,

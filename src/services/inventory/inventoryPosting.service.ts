@@ -776,8 +776,13 @@ export async function applyCustomerReturnPosting(
             })
             return 'WAITING'
           }
-          // El regreso guarda el costo con que salió por su renglón, ya con el Product bloqueado: dos regresos del mismo renglón no
-          // acreditan dos veces (hz:fadcb147:D33). El costo de ventas sólo lo suma.
+          const inventory = await tx.inventory.update({
+            where: { id: product.inventory.id, venueId: posting.venueId },
+            data: { currentStock: { increment: line.expectedQuantityBase } },
+          })
+          // El regreso guarda el costo con que salió por su renglón (hz:fadcb147:D33); el costo de ventas sólo lo suma. Se valúa DESPUÉS
+          // de tomar el Inventory: una venta que lo tiene tomado ya confirmó su salida y se ve (Codex D33 código r1 #2), y el Product
+          // bloqueado arriba no deja que otro regreso del mismo renglón acredite dos veces.
           const costo = posting.orderId
             ? await valorDelRegreso(tx, {
                 venueId: posting.venueId,
@@ -787,10 +792,6 @@ export async function applyCustomerReturnPosting(
                 articulo: { inventoryId: product.inventory.id },
               })
             : null
-          const inventory = await tx.inventory.update({
-            where: { id: product.inventory.id, venueId: posting.venueId },
-            data: { currentStock: { increment: line.expectedQuantityBase } },
-          })
           await tx.inventoryMovement.create({
             data: {
               inventoryId: inventory.id,

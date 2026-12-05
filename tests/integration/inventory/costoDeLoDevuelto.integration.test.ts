@@ -831,6 +831,126 @@ describe('costo de lo que regresa al almacén por un reembolso (hz:fadcb147:D30)
     expect((await costo()) - base).toBe(0)
   })
 
+  // Codex D33 código r1 #1: otro folio de la misma venta. Un reembolso sólo por importe (sin reponer), otro que regresa el platillo
+  // con su costo, y después alguien registra una entrada del insumo con el folio del PRIMERO.
+  it('🔴 D33 · un ajuste a mano con el folio de OTRO reembolso de la venta no resta lo que ya regresó con costo', async () => {
+    const base = await costo()
+    const orderId = await vendido({ insumoKg: 1 })
+    const soloImporte = await reembolso(orderId)
+    await regresaPlatillo(orderId, 1)
+    expect((await costo()) - base).toBe(0)
+    await prisma.rawMaterialMovement.create({
+      data: {
+        rawMaterialId,
+        venueId,
+        type: RawMaterialMovementType.ADJUSTMENT,
+        quantity: N(1),
+        unit: Unit.KILOGRAM,
+        previousStock: N(100),
+        newStock: N(101),
+        costImpact: N(55),
+        reference: soloImporte.id,
+      },
+    })
+    expect((await costo()) - base).toBe(0) // no −$50
+  })
+
+  // Codex D33 código r1 #2: la venta tiene tomada la pieza mientras confirma su salida; el regreso que llega en ese momento debe
+  // esperarla y valuarse con ella, no guardar $0.
+  it('🔴 D33 · un regreso que llega mientras la venta confirma su salida espera y guarda el costo de esa salida', async () => {
+    const base = await costo()
+    const { orderId, lineas } = await venta({ piezas: { cantidad: 1, costoUnitario: 40 }, sinSalida: true })
+    let soltar: () => void = () => undefined
+    const confirmaDespues = new Promise<void>(r => (soltar = r))
+    const laVenta = prisma.$transaction(
+      async tx => {
+        await tx.inventory.update({ where: { id: inventoryId }, data: { currentStock: { decrement: 1 } } })
+        await tx.inventoryMovement.create({
+          data: {
+            inventoryId,
+            type: MovementType.SALE,
+            quantity: N(-1),
+            unitCost: N(40),
+            previousStock: N(100),
+            newStock: N(99),
+            postingLineId: lineas[0],
+            reference: orderId,
+          },
+        })
+        await confirmaDespues
+      },
+      { timeout: 20000 },
+    )
+    const elRegreso = (async () => {
+      await new Promise(r => setTimeout(r, 300))
+      return regresanPiezas(orderId, 1)
+    })()
+    await new Promise(r => setTimeout(r, 1500))
+    soltar()
+    await laVenta
+    const refundId = await elRegreso
+    const regreso = await prisma.inventoryMovement.findFirstOrThrow({ where: { inventoryId, type: 'ADJUSTMENT', reference: refundId } })
+    expect(regreso.unitCost?.toString()).toBe('40')
+    expect((await costo()) - base).toBe(0)
+  })
+
+  // Codex D33 código r1 #3: la reversa del reparto empezó entre las dos salidas; la del segundo renglón sigue contando como costo.
+  it('🔴 D33 · la cancelación de un renglón no le quita el regreso a OTRO renglón cuya salida sigue contando', async () => {
+    const base = await costo()
+    const { orderId } = await venta({
+      renglones: [
+        { clave: '-a', piezas: { cantidad: 1, costoUnitario: 40 } },
+        { clave: '-b', piezas: { cantidad: 1, costoUnitario: 40 } },
+      ],
+    })
+    expect((await reverseSalePosting({ venueId, orderId, reason: 'el repartidor canceló' })).outcome).toBe('REVERSED')
+    const alEmpezarLaReversa = new Date(Date.now() - 60_000)
+    await prisma.inventoryPosting.updateMany({
+      where: { venueId, sourceKind: 'ORDER', sourceId: orderId, effectKind: 'CANCELLATION' },
+      data: { createdAt: alEmpezarLaReversa },
+    })
+    const salidaDe = async (clave: string) =>
+      prisma.inventoryMovement.findFirstOrThrow({ where: { type: 'SALE', postingLine: { effectKey: renglonDe(orderId, clave) } } })
+    await prisma.inventoryMovement.update({
+      where: { id: (await salidaDe('-a')).id },
+      data: { createdAt: new Date(alEmpezarLaReversa.getTime() - 1000) },
+    })
+    await prisma.inventoryMovement.update({
+      where: { id: (await salidaDe('-b')).id },
+      data: { createdAt: new Date(alEmpezarLaReversa.getTime() + 1000) },
+    })
+    expect((await costo()) - base).toBe(4000) // la salida del segundo renglón todavía cuenta (lectura de D3)
+    await regresanPiezas(orderId, 1, true, '-b')
+    expect((await costo()) - base).toBe(0) // no $40
+  })
+
+  // Codex D33 código r1 #5: el regreso que completa lo que salió se lleva lo que queda exacto, sin acumular redondeos.
+  it('🔴 D33 · ocho porciones devueltas una por una regresan exactamente lo que salió ($80.0051, no $80.0048)', async () => {
+    const orderId = await vendido({ insumoKg: 8, costoKg: 10.0006375 })
+    const folios: string[] = []
+    for (let i = 0; i < 8; i++) folios.push(await regresaPlatillo(orderId, 1))
+    const regresos = await prisma.rawMaterialMovement.aggregate({
+      where: { rawMaterialId, type: 'ADJUSTMENT', reference: { in: folios } },
+      _sum: { costImpact: true },
+    })
+    expect(regresos._sum.costImpact?.toString()).toBe('80.0051')
+  })
+
+  // Codex D33 código r1 #8: la guarda de «ceros de más» medía el regreso al costo de HOY, que ya no es el que entra.
+  it('D33 · un regreso que al costo de hoy pasaría del tope, pero al costo con que salió no, sí regresa', async () => {
+    await prisma.rawMaterial.update({ where: { id: rawMaterialId }, data: { costPerUnit: N(600000) } })
+    try {
+      const orderId = await vendido({ insumoKg: 2 })
+      const refundId = await regresaPlatillo(orderId, 2)
+      const regreso = await prisma.rawMaterialMovement.findFirstOrThrow({
+        where: { rawMaterialId, type: 'ADJUSTMENT', reference: refundId },
+      })
+      expect(regreso.costImpact?.toString()).toBe('100')
+    } finally {
+      await prisma.rawMaterial.update({ where: { id: rawMaterialId }, data: { costPerUnit: N(55) } })
+    }
+  })
+
   it('D33 · un reembolso que no anotó su renglón repone como antes: al costo de hoy y sin liga (lo lee D30)', async () => {
     const orderId = await vendido({ insumoKg: 1 })
     const refundId = await regresaPlatillo(orderId, 1, { anotado: false })

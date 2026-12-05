@@ -171,17 +171,26 @@ export async function valorDelRegreso(
     salCosto.minus(d(fila?.antesGuardado)).minus(d(fila?.antesSinCosto).mul(d(fila?.maxUnitario))),
     0,
   ).toDecimalPlaces(decimales, Decimal.ROUND_DOWN)
-  const proporcional = Decimal.min(cantidad, Decimal.max(salCantidad.minus(d(fila?.antesCantidad)), 0))
-    .mul(salCosto)
-    .div(salCantidad)
+  const pendiente = Decimal.max(salCantidad.minus(d(fila?.antesCantidad)), 0)
+  // El regreso que completa lo que salió (y sin regresos de antes de D33, valuados a su costo más alto) se lleva lo que queda
+  // exacto: los redondeos de los regresos anteriores no se acumulan (ocho porciones devueltas una por una, Codex D33 código r1 #5).
+  const objetivo =
+    cantidad.gte(pendiente) && d(fila?.antesSinCosto).isZero()
+      ? queda
+      : Decimal.min(
+          Decimal.min(cantidad, pendiente).mul(salCosto).div(salCantidad).toDecimalPlaces(decimales, Decimal.ROUND_HALF_UP),
+          queda,
+        )
   if (esPieza) {
     // El costo de ventas redondea cada movimiento a centavos (cantidad × costo unitario): el costo por unidad se elige para que ese
     // redondeo dé lo que queda o menos, nunca más (0.5 kg a $2.01 salió por $1.01 y regresa por $1.01, Codex D33 plan r1 #3).
-    let porUnidad = Decimal.min(proporcional, queda).div(cantidad).toDecimalPlaces(2, Decimal.ROUND_HALF_UP)
+    // ponytail: varias salidas de la misma pieza a distinto costo (vales por área) pueden dejar un centavo que un solo costo por
+    // unidad no representa (2 piezas por $20.01); se queda en el costo, nunca se resta de más (Codex D33 código r1 #4).
+    let porUnidad = objetivo.div(cantidad).toDecimalPlaces(2, Decimal.ROUND_HALF_UP)
     if (cantidad.mul(porUnidad).toDecimalPlaces(2, Decimal.ROUND_HALF_UP).gt(queda))
       porUnidad = queda.div(cantidad).toDecimalPlaces(2, Decimal.ROUND_DOWN)
     return { valor: cantidad.mul(porUnidad).toDecimalPlaces(2, Decimal.ROUND_HALF_UP), porUnidad }
   }
-  const valor = Decimal.min(proporcional.toDecimalPlaces(4, Decimal.ROUND_HALF_UP), queda)
-  return { valor, porUnidad: valor.div(cantidad).toDecimalPlaces(4, Decimal.ROUND_HALF_UP) }
+  // ponytail: el lote guarda su costo por unidad a 4 decimales; su valor puede diferir del regreso en menos de cantidad × $0.00005.
+  return { valor: objetivo, porUnidad: objetivo.div(cantidad).toDecimalPlaces(4, Decimal.ROUND_HALF_UP) }
 }

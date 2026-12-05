@@ -692,8 +692,9 @@ export async function adjustStock(
     // so we fail cleanly with a 400 instead of leaving an orphan batch behind.
     // (Same unit here → createStockBatch does not re-normalize the cost, so this
     // projection matches the movement's costImpact exactly.)
+    // Un regreso no entra al costo de hoy (D33): su tope lo pone la columna dentro de la transacción (Codex D33 código r1 #8).
     const projectedCostImpact = rawMaterial.costPerUnit.mul(data.quantity).abs()
-    if (projectedCostImpact.greaterThanOrEqualTo(1_000_000)) {
+    if (!regreso && projectedCostImpact.greaterThanOrEqualTo(1_000_000)) {
       throw new AppError(
         `La cantidad ingresada (${data.quantity}) genera un impacto de costo de ${projectedCostImpact.toFixed(
           2,
