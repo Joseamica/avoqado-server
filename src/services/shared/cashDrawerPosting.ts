@@ -1227,7 +1227,7 @@ export async function adoptarLoDeAntesDeAbrir(
 
 /**
  * Lo que `adoptarLoDeAntesDeAbrir` anotaría, sin escribir (D-M8: la hoja «Antes de abrir» y la apertura dicen lo mismo). Con una sesión,
- * la suya; con una caja, su sesión abierta o, si no hay, una apertura AHORA. `null` = nada. `cents` = ventas − reembolsos;
+ * la suya; con una caja, una apertura AHORA (con la caja ya abierta, `null`). `null` = nada. `cents` = ventas − reembolsos;
  * `desde` = la hora del primer cobro.
  */
 export async function efectivoAntesDeAbrir(
@@ -1250,14 +1250,16 @@ export async function efectivoAntesDeAbrir(
     if (sesionOCaja.caja.tipo === 'NINGUNA') return null
     const abierta = await db.cashDrawerSession.findFirst({
       where: sesionAbiertaWhere(sesionOCaja.venueId, sesionOCaja.caja),
-      select: { id: true, openedAt: true },
+      select: { id: true },
     })
+    // Codex vc-codigo-r1 #10: la hoja es de ANTES de abrir. Con la caja abierta (casi todo el día, también para las apps viejas que
+    // llaman `/current` sin leer este campo) no se recorre nada: lo que llegue tarde lo anotan el conciliador o el barrido del cierre.
+    if (abierta) return null
     s = {
       venueId: sesionOCaja.venueId,
       cashRegisterId: cajaKey(sesionOCaja.caja),
-      openedAt: abierta?.openedAt ?? sesionOCaja.ahora ?? new Date(),
+      openedAt: sesionOCaja.ahora ?? new Date(),
       closedAt: null,
-      ...(abierta ? { excepto: abierta.id } : {}),
     }
   }
   const v = await ventanaAntesDeAbrir(db, s)

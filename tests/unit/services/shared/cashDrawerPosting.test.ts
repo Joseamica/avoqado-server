@@ -19,7 +19,7 @@ jest.mock('@/config/logger', () => ({
   default: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }))
 
-import { postCashSaleToDrawer, cashSaleDrawerLocalId } from '@/services/shared/cashDrawerPosting'
+import { efectivoAntesDeAbrir, postCashSaleToDrawer, cashSaleDrawerLocalId } from '@/services/shared/cashDrawerPosting'
 import { prismaMock } from '../../../__helpers__/setup'
 
 const VENUE = 'venue-1'
@@ -206,5 +206,22 @@ describe('postCashSaleToDrawer — la venta en efectivo SUMA al cajón', () => {
 
     expect(outcome).toBe('POSTED')
     expect((prismaMock as any).cashDrawerSession.findMany).not.toHaveBeenCalled()
+  })
+})
+
+// Codex vc-codigo-r1 #10: `/current` (también el de las apps viejas, que lo llaman todo el día con la caja abierta) no recorre lo de
+// «Antes de abrir» si la caja ya está abierta: la hoja sólo se enseña al abrir, y lo que llegue tarde lo anotan el conciliador o el
+// barrido del cierre. Una sola lectura (la sesión abierta) en vez de zona, cierre previo y lotes.
+describe('efectivoAntesDeAbrir — con la caja abierta', () => {
+  beforeEach(() => jest.clearAllMocks())
+
+  it('con la caja abierta contesta null con UNA lectura (sin zona, cierre previo ni lotes)', async () => {
+    const pm = prismaMock as any
+    pm.cashDrawerSession.findFirst.mockResolvedValueOnce({ id: 'ses-1', openedAt: new Date('2026-12-05T15:00:00Z') })
+
+    expect(await efectivoAntesDeAbrir(pm, { venueId: 'v1', caja: { tipo: 'PRINCIPAL' } })).toBeNull()
+    expect(pm.cashDrawerSession.findFirst).toHaveBeenCalledTimes(1)
+    expect(pm.venue.findUnique).not.toHaveBeenCalled()
+    expect(pm.$queryRaw).not.toHaveBeenCalled()
   })
 })
