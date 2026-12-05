@@ -98,6 +98,11 @@ function toCents(value: any): number {
 const NOMBRE_DE_LA_PRINCIPAL = 'Caja principal'
 /** ponytail: tope de sesiones de caja de un día (una sucursal abre unas pocas); si algún día se acerca, paginar el cierre. */
 const MAX_SESIONES_DEL_DIA = 200
+/**
+ * Codex vc-codigo-r2 #4: el tope de la consulta de «Sin caja» dentro de la foto, menor que el de la transacción (5 s de Prisma): si tarda,
+ * Postgres la corta, se regresa al punto de guardado y el cierre viaja sin el dato, en vez de vencer la transacción entera.
+ */
+const TOPE_SIN_CAJA_MS = 2_000
 
 type Db = Pick<Prisma.TransactionClient, '$queryRaw' | '$executeRaw' | 'cashDrawerSession' | 'cashDrawerEvent'>
 
@@ -118,21 +123,33 @@ export async function cajasDelDia(
   porCaja: NonNullable<EndOfDaySummary['porCaja']>
   sinCajaCents?: number
 }> {
-  return prisma.$transaction(
-    async db => {
-      const sesiones = await sesionesDelDia(db, venueId, from, to)
-      await db.$executeRaw`SAVEPOINT sin_caja`
-      const sinCajaCents = await efectivoSinCaja(db, venueId, from, to, diaDeNegocio).catch(async (error: unknown) => {
-        logger.error('❌ [CIERRE DEL DÍA] no se pudo leer el efectivo sin caja; viaja sin él', { venueId, error })
+  return prisma
+    .$transaction(
+      async db => {
+        const sesiones = await sesionesDelDia(db, venueId, from, to)
+        await db.$executeRaw`SAVEPOINT sin_caja`
+        // Codex vc-codigo-r2 #4: su propio tope (SET LOCAL vive hasta el ROLLBACK TO del punto de guardado, que corre SIEMPRE: la
+        // consulta sólo lee, así que regresar al punto no deshace nada y quita el tope para el resto de la foto).
+        await db.$executeRaw`SELECT set_config('statement_timeout', ${String(TOPE_SIN_CAJA_MS)}, true)`
+        const sinCajaCents = await efectivoSinCaja(db, venueId, from, to, diaDeNegocio).catch((error: unknown) => {
+          logger.error('❌ [CIERRE DEL DÍA] no se pudo leer el efectivo sin caja; viaja sin él', { venueId, error })
+          return undefined
+        })
         await db.$executeRaw`ROLLBACK TO SAVEPOINT sin_caja`
-        return undefined
-      })
-      await entreLecturas?.()
-      const porCaja = await porCajaDelDia(db, sesiones, verEsperado)
-      return { sesiones, porCaja, ...(sinCajaCents !== undefined ? { sinCajaCents } : {}) }
-    },
-    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
-  )
+        await entreLecturas?.()
+        const porCaja = await porCajaDelDia(db, sesiones, verEsperado)
+        return { sesiones, porCaja, ...(sinCajaCents !== undefined ? { sinCajaCents } : {}) }
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    )
+    .catch(async (error: unknown) => {
+      // Codex vc-codigo-r2 #4: la foto falló o venció (pool lleno, tope de la transacción). El cierre del día NO se cae por «Sin caja»:
+      // las cajas se leen aparte, como antes de esta foto, y «Sin caja» viaja ausente (= sin dato, nunca cero). Sin la foto no hay
+      // doble cuenta posible: «Sin caja» no se suma.
+      logger.error('❌ [CIERRE DEL DÍA] falló la foto de cajas y «Sin caja»; viajan las cajas sin «Sin caja»', { venueId, error })
+      const sesiones = await sesionesDelDia(prisma, venueId, from, to)
+      return { sesiones, porCaja: await porCajaDelDia(prisma, sesiones, verEsperado) }
+    })
 }
 
 /**

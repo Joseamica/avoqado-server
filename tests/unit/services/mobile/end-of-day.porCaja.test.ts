@@ -214,4 +214,28 @@ describe('getEndOfDaySummary · por caja (decisión 15)', () => {
     expect(r.sales.totalCents).toBe(10000)
     expect(r.readyToClose).toBe(false)
   })
+
+  // Codex vc-codigo-r2 #4: si la transacción de la foto vence (la Postgres o el tope de Prisma), el respaldo de «Sin caja» reusaba la
+  // transacción vencida y tumbaba el cierre ENTERO, también el de las apps viejas. «Sin caja» que falla o vence nunca tumba el cierre.
+  it('🔴 si la transacción de la foto vence, el cierre del día responde igual: las cajas leídas aparte, sin `sinCajaCents`', async () => {
+    prismaMock.$transaction.mockImplementationOnce(async () => {
+      throw new Error('Transaction already closed: A query cannot be executed on an expired transaction.')
+    })
+    const r: any = await getEndOfDaySummary('venue-1', undefined, true)
+    expect(r).not.toHaveProperty('sinCajaCents')
+    expect(r.porCaja).toHaveLength(2)
+    expect(r.porCaja[0]).toMatchObject({ cajaId: null, debeHaberCents: 421000, contadoCents: 420000, diferenciaCents: -1000 })
+    expect(r.openDrawers).toHaveLength(1)
+    expect(r.sales.totalCents).toBe(10000)
+  })
+
+  it('🔴 «Sin caja» corre con su propio tope de tiempo, dentro de su punto de guardado: lento, se omite sin vencer la foto', async () => {
+    await getEndOfDaySummary('venue-1', undefined, true)
+    const sentencias = prismaMock.$executeRaw.mock.calls.map((c: any[]) => (c[0] as TemplateStringsArray).join('?'))
+    const i = sentencias.findIndex((x: string) => /SAVEPOINT sin_caja/.test(x) && !/ROLLBACK/.test(x))
+    expect(i).toBeGreaterThanOrEqual(0)
+    expect(sentencias.slice(i + 1).some((x: string) => /statement_timeout/.test(x))).toBe(true)
+    // Siempre se regresa al punto de guardado (también si salió bien): el tope no se queda puesto para el resto de la foto.
+    expect(sentencias.some((x: string) => /ROLLBACK TO SAVEPOINT sin_caja/.test(x))).toBe(true)
+  })
 })
