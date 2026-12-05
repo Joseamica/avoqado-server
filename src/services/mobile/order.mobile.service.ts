@@ -2684,7 +2684,7 @@ export async function terminarVentaDeMostrador(venueId: string, creada: VentaDeM
   if (etiqueta && etiquetaContada) {
     try {
       await withDeadlockRetry(tx => etiquetarFilaDelImporteLibreEnTx(tx, { orderId: order.id, ...etiqueta }), {
-        etiqueta: 'terminarVentaDeMostrador.etiqueta',
+        etiqueta: 'terminarVentaDeMostrador',
       })
     } catch (error) {
       logger.error('❌ [ORDER.MOBILE] No se pudo poner el id del descuento en la fila del importe libre', {
