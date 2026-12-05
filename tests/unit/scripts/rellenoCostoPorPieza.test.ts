@@ -21,6 +21,7 @@ const fila = (over: Partial<Fila> = {}): Fila => ({
   quantity: D('-2.000'),
   unitCost: null,
   costoDelProducto: D('45.50'),
+  precioDelProducto: D('120.00'),
   mes: '2026-11',
   ...over,
 })
@@ -90,6 +91,27 @@ describe('decidir', () => {
     expect(decidir(fila({ mes: '2026-09' }), nada, '2026-11', '2026-12')).toBe('FUERA_DE_RANGO')
     expect(decidir(fila({ mes: '2027-01' }), nada, '2026-11', '2026-12')).toBe('FUERA_DE_RANGO')
     expect(decidir(fila({ mes: '2026-12' }), nada, '2026-11', '2026-12')).toBe('RELLENAR')
+  })
+})
+
+describe('costo mayor al precio (un costo mal capturado no se copia a lo vendido)', () => {
+  it('no rellena si el costo de hoy es mayor que el precio de venta', () => {
+    expect(decidir(fila({ costoDelProducto: D('20300'), precioDelProducto: D('650') }), nada, null, null)).toBe('COSTO_MAYOR_AL_PRECIO')
+  })
+  it('costo igual al precio o precio $0 (cortesía) sí se rellenan', () => {
+    expect(decidir(fila({ costoDelProducto: D('650'), precioDelProducto: D('650') }), nada, null, null)).toBe('RELLENAR')
+    expect(decidir(fila({ costoDelProducto: D('30'), precioDelProducto: D('0') }), nada, null, null)).toBe('RELLENAR')
+    expect(decidir(fila({ costoDelProducto: D('30'), precioDelProducto: null }), nada, null, null)).toBe('RELLENAR')
+  })
+  it('el plan lo cuenta aparte y no lo escribe', () => {
+    const { grupos, porMes } = planDelLote(
+      [fila(), fila({ id: 'cmov000000000000000000002', costoDelProducto: D('20300'), precioDelProducto: D('650') })],
+      nada,
+      null,
+      null,
+    )
+    expect([...grupos.values()].flatMap(g => g.ids)).toEqual(['cmov000000000000000000001'])
+    expect(porMes.get('2026-11')).toEqual(expect.objectContaining({ rellenar: 1, centavos: 9100, costoMayorAlPrecio: 1 }))
   })
 })
 

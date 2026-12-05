@@ -36,6 +36,7 @@ import { Prisma } from '@prisma/client'
 
 import {
   centavosDelMovimiento,
+  decidir,
   leerOpciones,
   mesDelMovimiento,
   planDelLote,
@@ -141,6 +142,7 @@ async function main(): Promise<void> {
       const ventana = ventanaUtc(o.desde, o.hasta, tz)
       let cursor: string | undefined
       let saltadosPorCierre = 0
+      const sospechosos = new Map<string, { nombre: string; precio: string; costo: string; n: number }>()
       // Simulación: qué productos suben el costo, para revisar costos absurdos antes de escribir (sólo lee).
       const porProducto = new Map<
         string,
@@ -174,6 +176,7 @@ async function main(): Promise<void> {
           quantity: m.quantity,
           unitCost: m.unitCost,
           costoDelProducto: m.inventory.product.cost,
+          precioDelProducto: m.inventory.product.price,
           mes: mesDelMovimiento(m.createdAt, tz),
         }))
         for (const mes of new Set(filas.map(f => f.mes))) {
@@ -182,6 +185,13 @@ async function main(): Promise<void> {
           if (await cerrado(mes)) cerrados.add(mes)
         }
         const plan = planDelLote(filas, cerrados, o.desde, o.hasta)
+        filas.forEach((f, i) => {
+          if (decidir(f, cerrados, o.desde, o.hasta) !== 'COSTO_MAYOR_AL_PRECIO') return
+          const p = crudas[i].inventory.product
+          const s = sospechosos.get(p.id) ?? { nombre: p.name, precio: String(p.price), costo: String(p.cost), n: 0 }
+          s.n++
+          sospechosos.set(p.id, s)
+        })
         for (const [mes, r] of plan.porMes) {
           const acc = porMes.get(mes) ?? resumenVacio()
           for (const k of Object.keys(r) as Array<keyof Resumen>) acc[k] += r[k]
@@ -271,6 +281,10 @@ async function main(): Promise<void> {
             `     ${d.nombre.slice(0, 40).padEnd(40)} $${d.precio} · $${d.costo}${d.peso ? ' por kilo' : ''} · ${d.n} · ${d.piezas.toString()} · ${pesos(d.centavos)}`,
           )
       }
+      for (const [id, s] of sospechosos)
+        console.log(
+          `   ⚠️  NO se rellena «${s.nombre}» (${id}): su costo $${s.costo} es mayor que su precio $${s.precio}; ${s.n} venta(s). Corrige el costo y vuelve a correr.`,
+        )
       if (saltadosPorCierre > 0)
         console.log(`⚠️  ${venueId}: ${saltadosPorCierre} movimiento(s) no se escribieron: su mes se cerró durante la corrida.`)
       for (const [mes, antes] of [...cogsAntes].sort(([a], [b]) => a.localeCompare(b))) {
@@ -281,7 +295,7 @@ async function main(): Promise<void> {
     }
 
     console.log(
-      `\nTotal: ${total.rellenar} movimiento(s) ${o.aplicar ? 'rellenados' : 'por rellenar'} · ${pesos(total.centavos)} de costo · ${total.sinCosto} sin costo en el producto · ${total.mesCerrado} en meses cerrados (no se tocan)`,
+      `\nTotal: ${total.rellenar} movimiento(s) ${o.aplicar ? 'rellenados' : 'por rellenar'} · ${pesos(total.centavos)} de costo · ${total.sinCosto} sin costo en el producto · ${total.costoMayorAlPrecio} con costo mayor al precio · ${total.mesCerrado} en meses cerrados (no se tocan)`,
     )
     console.log('El monto incluye ventas que después se cancelaron: el costo de ventas no las cuenta (la medición SQL sí las separa).')
     if (!o.aplicar) {

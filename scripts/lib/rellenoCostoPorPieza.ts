@@ -86,13 +86,14 @@ export function ventanaUtc(desde: string | null, hasta: string | null, tz: strin
   return ventana
 }
 
-export type Decision = 'RELLENAR' | 'YA_TIENE_COSTO' | 'FUERA_DE_RANGO' | 'MES_CERRADO' | 'PRODUCTO_SIN_COSTO'
+export type Decision = 'RELLENAR' | 'YA_TIENE_COSTO' | 'FUERA_DE_RANGO' | 'MES_CERRADO' | 'PRODUCTO_SIN_COSTO' | 'COSTO_MAYOR_AL_PRECIO'
 
 export interface Fila {
   id: string
   quantity: Prisma.Decimal
   unitCost: Prisma.Decimal | null
   costoDelProducto: Prisma.Decimal | null
+  precioDelProducto: Prisma.Decimal | null
   mes: string
 }
 
@@ -101,13 +102,17 @@ export interface Fila {
  *  1. ya tiene costo → no se toca (idempotente: la segunda corrida no cambia nada, y nunca se pisa lo que D1 congeló);
  *  2. fuera de --desde/--hasta → no se toca;
  *  3. mes cerrado → no se toca (lo declarado no se mueve);
- *  4. el producto no tiene costo (vacío o $0) → no se toca: escribir $0 no suma nada y tapaba un relleno futuro.
+ *  4. el producto no tiene costo (vacío o $0) → no se toca: escribir $0 no suma nada y tapaba un relleno futuro;
+ *  5. el costo de hoy es mayor que el precio (con precio > $0) → no se toca y se reporta: casi siempre es un costo mal capturado
+ *     (medido el 4-dic: un producto de $650 con costo $20,300 era el 92 % del relleno de su negocio). Corregido el costo, una
+ *     segunda corrida lo llena.
  */
 export function decidir(f: Fila, cerrados: ReadonlySet<string>, desde: string | null, hasta: string | null): Decision {
   if (f.unitCost !== null) return 'YA_TIENE_COSTO'
   if ((desde && f.mes < desde) || (hasta && f.mes > hasta)) return 'FUERA_DE_RANGO'
   if (cerrados.has(f.mes)) return 'MES_CERRADO'
   if (f.costoDelProducto === null || f.costoDelProducto.lte(0)) return 'PRODUCTO_SIN_COSTO'
+  if (f.precioDelProducto?.gt(0) && f.costoDelProducto.gt(f.precioDelProducto)) return 'COSTO_MAYOR_AL_PRECIO'
   return 'RELLENAR'
 }
 
@@ -123,9 +128,18 @@ export interface Resumen {
   fueraDeRango: number
   mesCerrado: number
   sinCosto: number
+  costoMayorAlPrecio: number
 }
 
-export const resumenVacio = (): Resumen => ({ rellenar: 0, centavos: 0, yaTiene: 0, fueraDeRango: 0, mesCerrado: 0, sinCosto: 0 })
+export const resumenVacio = (): Resumen => ({
+  rellenar: 0,
+  centavos: 0,
+  yaTiene: 0,
+  fueraDeRango: 0,
+  mesCerrado: 0,
+  sinCosto: 0,
+  costoMayorAlPrecio: 0,
+})
 
 export interface Grupo {
   mes: string
@@ -154,6 +168,7 @@ export function planDelLote(
     else if (d === 'FUERA_DE_RANGO') r.fueraDeRango++
     else if (d === 'MES_CERRADO') r.mesCerrado++
     else if (d === 'PRODUCTO_SIN_COSTO') r.sinCosto++
+    else if (d === 'COSTO_MAYOR_AL_PRECIO') r.costoMayorAlPrecio++
     else {
       const costo = f.costoDelProducto as Prisma.Decimal
       const centavos = centavosDelMovimiento(f.quantity, costo)
