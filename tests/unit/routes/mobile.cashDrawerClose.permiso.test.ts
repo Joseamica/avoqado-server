@@ -6,7 +6,8 @@
  * y el POS reenvía con la MISMA llave. Antes: 403 y ANDROID marcaba «rechazado» un cierre que sí existe.
  */
 const mockStaffVenueFindUnique = jest.fn()
-const mockReintento = jest.fn()
+const mockBuscar = jest.fn()
+const mockConfirmar = jest.fn()
 
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
@@ -29,7 +30,8 @@ jest.mock('@/services/mobile/permission-override.mobile.service', () => ({
 }))
 jest.mock('@/services/mobile/cash-drawer.mobile.service', () => ({
   ...jest.requireActual('@/services/mobile/cash-drawer.mobile.service'),
-  reintentoDelMismoCierre: (...a: unknown[]) => mockReintento(...a),
+  cierrePropioYaGuardado: (...a: unknown[]) => mockBuscar(...a),
+  confirmarReintentoDelCierre: (...a: unknown[]) => mockConfirmar(...a),
 }))
 jest.mock('@/config/logger', () => ({
   __esModule: true,
@@ -50,8 +52,8 @@ const cadena = () => {
 }
 
 /** Corre la cadena desde el atajo hasta antes del controlador final (el JWT ya está en authContext). */
-async function correr(role: StaffRole, body: object, tokenVenueId = 'v1') {
-  mockStaffVenueFindUnique.mockResolvedValue({ role, active: true, permissionSetId: null, permissionSet: null })
+async function correr(role: StaffRole, body: object, tokenVenueId = 'v1', activa = true) {
+  mockStaffVenueFindUnique.mockResolvedValue({ role, active: activa, permissionSetId: null, permissionSet: null })
   const req: any = {
     method: 'POST',
     originalUrl: URL,
@@ -77,10 +79,12 @@ async function correr(role: StaffRole, body: object, tokenVenueId = 'v1') {
 }
 
 const CUERPO = { sessionId: 'caja-1', localId: 'close-loc-1', actualAmount: 480, staffName: 'Cajera' }
+const CAJA = { id: 'caja-1', status: 'CLOSED' }
 
 beforeEach(() => {
   jest.clearAllMocks()
-  mockReintento.mockResolvedValue(null)
+  mockBuscar.mockResolvedValue(null)
+  mockConfirmar.mockResolvedValue(REINTENTO)
 })
 
 describe('POST /cash-drawer/close — reintento de un cierre ya guardado sin el permiso (D4)', () => {
@@ -93,25 +97,27 @@ describe('POST /cash-drawer/close — reintento de un cierre ya guardado sin el 
   })
 
   it('🔴 sin el permiso, el reintento de SU cierre ya guardado → 200 de reintento (antes 403)', async () => {
-    mockReintento.mockResolvedValue(REINTENTO)
+    mockBuscar.mockResolvedValue(CAJA)
     const out = await correr(StaffRole.VIEWER, CUERPO)
     expect(out.llego).toBe(false)
     expect(out.status).toBeUndefined() // res.json sin status = 200
     expect(out.json).toEqual({ success: true, data: REINTENTO })
-    expect(mockReintento).toHaveBeenCalledWith('v1', 'caja-1', 'close-loc-1')
+    expect(mockBuscar).toHaveBeenCalledWith('v1', 'caja-1', 'close-loc-1')
+    expect(mockConfirmar).toHaveBeenCalledWith('v1', CAJA)
   })
 
   it('sin el permiso y la llave NO cerró esta caja → el 403 de siempre', async () => {
     const out = await correr(StaffRole.VIEWER, CUERPO)
     expect(out.llego).toBe(false)
     expect(out.status).toBe(403)
-    expect(mockReintento).toHaveBeenCalledWith('v1', 'caja-1', 'close-loc-1')
+    expect(mockBuscar).toHaveBeenCalledWith('v1', 'caja-1', 'close-loc-1')
+    expect(mockConfirmar).not.toHaveBeenCalled()
   })
 
   it('token de OTRO negocio que el de la URL → ni siquiera busca: sigue al permiso', async () => {
-    mockReintento.mockResolvedValue(REINTENTO)
+    mockBuscar.mockResolvedValue(CAJA)
     const out = await correr(StaffRole.VIEWER, CUERPO, 'otro-venue')
-    expect(mockReintento).not.toHaveBeenCalled()
+    expect(mockBuscar).not.toHaveBeenCalled()
     expect(out.status).toBe(403)
   })
 
@@ -125,7 +131,7 @@ describe('POST /cash-drawer/close — reintento de un cierre ya guardado sin el 
       const out = await correr(StaffRole.CASHIER, body)
       expect(out.llego).toBe(true)
     }
-    expect(mockReintento).not.toHaveBeenCalled()
+    expect(mockBuscar).not.toHaveBeenCalled()
   })
 
   it('regresión: con el permiso y sin cierre previo, llega al controlador como siempre', async () => {
@@ -133,11 +139,32 @@ describe('POST /cash-drawer/close — reintento de un cierre ya guardado sin el 
     expect(out.llego).toBe(true)
   })
 
-  it('un error de la base en el atajo va a next(error), no se traga', async () => {
-    mockReintento.mockRejectedValue(new Error('db caída'))
-    const h = devolverCierreYaRegistrado
-    const next = jest.fn()
-    await h({ params: { venueId: 'v1' }, body: CUERPO, authContext: { venueId: 'v1' } } as any, {} as any, next)
-    expect(next).toHaveBeenCalledWith(expect.any(Error))
+  it('🔴 Codex r1 #1: la dieron de BAJA de la sucursal (sesión viva) → no confirma nada: el 403 de siempre', async () => {
+    mockBuscar.mockResolvedValue(CAJA)
+    const out = await correr(StaffRole.CASHIER, CUERPO, 'v1', false)
+    expect(out.status).toBe(403)
+    expect(out.json).toMatchObject({ message: 'No access to this venue' })
+    expect(mockBuscar).not.toHaveBeenCalled()
+    expect(mockConfirmar).not.toHaveBeenCalled()
+  })
+
+  it('🔴 Codex r1 #2: sin actualAmount → no toma el atajo: con permiso llega al controlador (su 400 de siempre)', async () => {
+    mockBuscar.mockResolvedValue(CAJA)
+    const out = await correr(StaffRole.CASHIER, { sessionId: 'caja-1', localId: 'close-loc-1' })
+    expect(out.llego).toBe(true)
+    expect(mockBuscar).not.toHaveBeenCalled()
+  })
+
+  it('🔴 Codex r1 #3: si falla la LECTURA, sigue al permiso (sin permiso: el 403 de siempre, no un 500)', async () => {
+    mockBuscar.mockRejectedValue(new Error('db caída'))
+    const out = await correr(StaffRole.VIEWER, CUERPO)
+    expect(out.status).toBe(403)
+    expect(mockConfirmar).not.toHaveBeenCalled()
+  })
+
+  it('el turno de ese cierre todavía se está cerrando → el error va a next(error) (el 500 de siempre, el POS reintenta)', async () => {
+    mockBuscar.mockResolvedValue(CAJA)
+    mockConfirmar.mockRejectedValue(new Error('El turno de esta caja todavía se está cerrando'))
+    await expect(correr(StaffRole.VIEWER, CUERPO)).rejects.toThrow('todavía se está cerrando')
   })
 })

@@ -757,31 +757,43 @@ async function terminarElTurnoDeEsteCierre(
  * hz:211a4ce9:D4 — ¿esta llave ya cerró ESTA caja? Es la parte de `cierreYaHecho` que no depende de quién pregunta: la usa el atajo
  * `devolverCierreYaRegistrado`, que corre ANTES del permiso de la ruta. Un cierre que el SERVIDOR ya guardó se reconoce aunque a la
  * cajera le hayan quitado el permiso entre el envío y el reintento (como la idempotencia de Stripe: la llave ya aplicada contesta su
- * resultado, no vuelve a autorizarse). Si no es su propio cierre (otra llave, caja abierta, otra sucursal), devuelve `null` y la ruta
- * sigue su cadena normal: permiso y luego `closeSession`. Igual que el reintento de siempre, termina el turno de ESE cierre antes de
- * confirmar (`terminarElTurnoDeEsteCierre`): es la segunda mitad del mismo cierre ya autorizado, no una escritura nueva.
+ * resultado, no vuelve a autorizarse). Dos pasos para que el atajo distinga «no pude leer» (sigue al permiso, como antes) de «el turno
+ * todavía se está cerrando» (el 500 de siempre, para que el POS reintente):
+ *   · `cierrePropioYaGuardado` sólo LEE: la caja si la llave cerró ESA caja de ESA sucursal; si no (otra llave, caja abierta, otra
+ *     sucursal), `null` y la ruta sigue su cadena normal: permiso y luego `closeSession`.
+ *   · `confirmarReintentoDelCierre` termina el turno de ESE cierre antes de confirmar (`terminarElTurnoDeEsteCierre`), igual que el
+ *     reintento de siempre: es la segunda mitad del mismo cierre ya autorizado, no una escritura nueva.
  */
-export async function reintentoDelMismoCierre(venueId: string, sessionId: string, localId: string) {
+const SELECT_CAJA_DEL_CIERRE = {
+  id: true,
+  status: true,
+  closedAt: true,
+  actualAmount: true,
+  overShort: true,
+  closedByStaffId: true,
+  closedByName: true,
+  closingNote: true,
+  shiftId: true,
+} as const
+type CajaDelCierre = Prisma.CashDrawerSessionGetPayload<{ select: typeof SELECT_CAJA_DEL_CIERRE }>
+
+export async function cierrePropioYaGuardado(venueId: string, sessionId: string, localId: string): Promise<CajaDelCierre | null> {
   const evento = await prisma.cashDrawerEvent.findFirst({ where: { venueId, localId }, select: { sessionId: true, type: true } })
   if (evento?.type !== 'CLOSE' || evento.sessionId !== sessionId) return null
-  const caja = await prisma.cashDrawerSession.findFirst({
-    where: { id: sessionId, venueId },
-    select: {
-      id: true,
-      status: true,
-      closedAt: true,
-      actualAmount: true,
-      overShort: true,
-      closedByStaffId: true,
-      closedByName: true,
-      closingNote: true,
-      shiftId: true,
-    },
-  })
-  if (!caja || caja.status !== 'CLOSED') return null
+  const caja = await prisma.cashDrawerSession.findFirst({ where: { id: sessionId, venueId }, select: SELECT_CAJA_DEL_CIERRE })
+  return caja?.status === 'CLOSED' ? caja : null
+}
+
+export async function confirmarReintentoDelCierre(venueId: string, caja: CajaDelCierre) {
   await terminarElTurnoDeEsteCierre(venueId, caja)
   const closedAt = caja.closedAt ? caja.closedAt.toISOString() : null
   return { sessionId: caja.id, status: 'CLOSED' as const, closedAt, reintento: true as const }
+}
+
+/** Los dos pasos juntos (la prueba contra Postgres): el reintento si la llave cerró esta caja, `null` si no. */
+export async function reintentoDelMismoCierre(venueId: string, sessionId: string, localId: string) {
+  const caja = await cierrePropioYaGuardado(venueId, sessionId, localId)
+  return caja ? confirmarReintentoDelCierre(venueId, caja) : null
 }
 
 async function cierreYaHecho(venueId: string, sessionId: string, localId: string) {

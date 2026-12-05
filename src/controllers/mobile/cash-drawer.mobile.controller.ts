@@ -10,6 +10,7 @@ import { centavosDelRetiro } from '../../lib/llaveDelRetiro'
 import { BadRequestError, ConflictError } from '../../errors/AppError'
 import { pideDiaDeNegocio } from '../../utils/diaDeNegocio'
 import logger from '../../config/logger'
+import { resolveUserRoleForVenue } from '../../middlewares/checkPermission.middleware'
 
 /**
  * Get current open cash drawer session
@@ -211,26 +212,50 @@ export const payOut = async (req: Request, res: Response, next: NextFunction) =>
  * hz:211a4ce9:D4 — atajo ANTES del permiso de la ruta del cierre (`payments:create`). Si el POS reenvía un cierre que el SERVIDOR ya
  * guardó (misma llave `localId` y misma caja `sessionId`; la respuesta del primero se perdió), contesta el 200 de reintento de siempre
  * aunque a la cajera le hayan quitado el permiso entre el envío y el reintento. Sin esto el reintento recibía 403 y ANDROID marcaba
- * «rechazado» un cierre que sí existe. Sólo con el token del MISMO negocio de la URL; cualquier otro caso sigue la cadena normal
- * (permiso, luego `closeSession`), así que una llave que no cerró esta caja nunca se salta el permiso.
+ * «rechazado» un cierre que sí existe.
+ *
+ * Sólo se salta el PERMISO, nunca el acceso (Codex D4 r1): token del MISMO negocio de la URL, la persona activa y con acceso vigente a
+ * la sucursal (`resolveUserRoleForVenue`, el mismo que usa `checkPermission`: a quien dieron de baja le sigue tocando el 403), y el
+ * cuerpo con `actualAmount`, como pide `closeSession` (sin él, el 400 de siempre). Si algo de eso falta, si la llave no cerró esta
+ * caja o si no se pudo LEER, sigue la cadena normal (permiso, luego `closeSession`). Sólo un error al terminar el turno de ese cierre
+ * (el 500 de «todavía se está cerrando») se contesta aquí, igual que en el reintento de siempre.
  * @route POST /api/v1/mobile/venues/:venueId/cash-drawer/close
  */
 export const devolverCierreYaRegistrado = async (req: Request, res: Response, next: NextFunction) => {
+  const { venueId } = req.params
+  const authContext = req.authContext
+  if (!venueId || !authContext?.userId || authContext.venueId !== venueId) return next()
+  const body = req.body ?? {}
+  if (body.actualAmount === undefined || body.actualAmount === null) return next()
+  const sessionId = typeof body.sessionId === 'string' && body.sessionId.length > 0 ? body.sessionId : null
+  let localId: string | null = null
   try {
-    const { venueId } = req.params
-    if (!venueId || req.authContext?.venueId !== venueId) return next()
-    const sessionId = typeof req.body?.sessionId === 'string' && req.body.sessionId.length > 0 ? req.body.sessionId : null
-    let localId: string | null = null
-    try {
-      localId = cashDrawerService.normalizeLocalId(req.body?.localId)
-    } catch {
-      localId = null // llave inservible: sigue la cadena normal, que decide (403 o 400)
-    }
-    if (!sessionId || !localId) return next()
+    localId = cashDrawerService.normalizeLocalId(body.localId)
+  } catch {
+    localId = null // llave inservible: sigue la cadena normal, que decide (403 o 400)
+  }
+  if (!sessionId || !localId) return next()
 
-    const reintento = await cashDrawerService.reintentoDelMismoCierre(venueId, sessionId, localId)
-    if (!reintento) return next()
+  let caja: Awaited<ReturnType<typeof cashDrawerService.cierrePropioYaGuardado>> = null
+  try {
+    const acceso = await resolveUserRoleForVenue({
+      userId: authContext.userId,
+      targetVenueId: venueId,
+      tokenVenueId: authContext.venueId,
+      tokenRole: authContext.role,
+      req,
+    })
+    if (!acceso.role) return next()
+    caja = await cashDrawerService.cierrePropioYaGuardado(venueId, sessionId, localId)
+  } catch (error) {
+    // No se pudo leer: que decida la cadena de siempre (el permiso, como antes de este atajo).
+    logger.warn('💵 [CASH-DRAWER] No se pudo revisar si el cierre ya estaba guardado; sigue al permiso', { sessionId, error })
+    return next()
+  }
+  if (!caja) return next()
 
+  try {
+    const reintento = await cashDrawerService.confirmarReintentoDelCierre(venueId, caja)
     logger.info('💵 [CASH-DRAWER] Cierre ya registrado (reintento) — se confirma antes del permiso de la ruta', { sessionId })
     return res.json({ success: true, data: reintento })
   } catch (error) {
