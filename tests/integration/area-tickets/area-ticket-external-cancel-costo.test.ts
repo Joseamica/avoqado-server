@@ -171,6 +171,10 @@ describe('Cancelar un vale externo: el insumo regresa al costo con que salió (D
     return cancelAreaTicket(venueId, ticketId, { idempotencyKey: `cancel-d39-${suffix}-${counter}`, deviceUid, reason: 'Se arrepintió' })
   }
 
+  async function reservaDe(ticketId: string) {
+    return prisma.areaTicketInventoryReservation.findFirstOrThrow({ where: { areaTicketId: ticketId, inventoryKind: 'RAW_MATERIAL' } })
+  }
+
   /** El lote que abrió la reversa y su movimiento ADJUSTMENT. */
   async function regresoDe(ticketId: string) {
     const reservation = await prisma.areaTicketInventoryReservation.findFirstOrThrow({
@@ -256,11 +260,14 @@ describe('Cancelar un vale externo: el insumo regresa al costo con que salió (D
 
   it('una salida sin lote (D14) entra en la cuenta con su costo guardado', async () => {
     // Una reserva puede tener una salida sin lote (D14, `escribirFaltanteSinLote`) además de las de lote. La emisión externa no
-    // la escribe hoy, así que se le agrega a mano una salida sin lote de 1 kg a $50 sobre la misma reserva.
+    // la escribe hoy, así que se arma a mano: la salida del lote queda en 0.5 kg ($40) y se agrega una sin lote de 0.5 kg ($25,
+    // o sea $50/kg) sobre la misma reserva. Juntas suman el 1 kg reservado.
     const { rawMaterialId, productId } = await insumoConLotes([{ kg: 3, costo: 80 }], '1.000')
     const ticket = await emitir(productId)
-    const reservation = await prisma.areaTicketInventoryReservation.findFirstOrThrow({
-      where: { areaTicketId: ticket.id, inventoryKind: 'RAW_MATERIAL' },
+    const reservation = await reservaDe(ticket.id)
+    await prisma.rawMaterialMovement.update({
+      where: { id: reservation.inventoryMovementId! },
+      data: { quantity: new Prisma.Decimal('-0.500'), costImpact: new Prisma.Decimal('-40.0000') },
     })
     await prisma.rawMaterialMovement.create({
       data: {
@@ -268,11 +275,11 @@ describe('Cancelar un vale externo: el insumo regresa al costo con que salió (D
         venueId,
         batchId: null,
         type: 'USAGE',
-        quantity: new Prisma.Decimal('-1.000'),
+        quantity: new Prisma.Decimal('-0.500'),
         unit: Unit.KILOGRAM,
-        previousStock: new Prisma.Decimal(2),
-        newStock: new Prisma.Decimal(1),
-        costImpact: new Prisma.Decimal('-50.0000'),
+        previousStock: new Prisma.Decimal('2.500'),
+        newStock: new Prisma.Decimal(2),
+        costImpact: new Prisma.Decimal('-25.0000'),
         reference: reservation.id,
       },
     })
@@ -281,8 +288,81 @@ describe('Cancelar un vale externo: el insumo regresa al costo con que salió (D
     await cancelar(ticket.id)
 
     const { lote } = await regresoDe(ticket.id)
-    // (1×80 + 1×50) / 2 = 65.
+    // (40 + 25) / 1 = 65.
     expect(lote.costPerUnit.toFixed(4)).toBe('65.0000')
+  })
+
+  it('un ajuste a mano con la misma referencia: las salidas ya no suman la reserva y regresa al vigente (Codex r1 #1)', async () => {
+    const { rawMaterialId, productId } = await insumoConLotes([{ kg: 3, costo: 80 }], '1.000')
+    const ticket = await emitir(productId)
+    const reservation = await reservaDe(ticket.id)
+    await prisma.rawMaterialMovement.create({
+      data: {
+        rawMaterialId,
+        venueId,
+        type: 'USAGE',
+        quantity: new Prisma.Decimal('-1.000'),
+        unit: Unit.KILOGRAM,
+        previousStock: new Prisma.Decimal(2),
+        newStock: new Prisma.Decimal(1),
+        costImpact: new Prisma.Decimal('-40.0000'),
+        reference: reservation.id,
+        reason: 'Ajuste a mano',
+      },
+    })
+    await prisma.rawMaterial.update({ where: { id: rawMaterialId }, data: { costPerUnit: new Prisma.Decimal(20) } })
+
+    await cancelar(ticket.id)
+
+    const { lote } = await regresoDe(ticket.id)
+    expect(lote.costPerUnit.toFixed(4)).toBe('20.0000')
+  })
+
+  it('el insumo cambió de unidad desde la salida (kg → g): regresa al vigente, no a $80 por gramo (Codex r1 #2)', async () => {
+    const { rawMaterialId, productId } = await insumoConLotes([{ kg: 1, costo: 80 }], '1.000')
+    const ticket = await emitir(productId) // agota el lote, saldo 0
+    await prisma.rawMaterial.update({
+      where: { id: rawMaterialId },
+      data: { unit: Unit.GRAM, costPerUnit: new Prisma.Decimal('0.02') },
+    })
+
+    await cancelar(ticket.id)
+
+    const { lote } = await regresoDe(ticket.id)
+    expect(lote.costPerUnit.toFixed(4)).toBe('0.0200')
+  })
+
+  it('salidas que caben una por una pero juntas no caben en Decimal(10,4): la cancelación pasa y el regreso va sin costo (Codex r1 #3)', async () => {
+    const { rawMaterialId, productId } = await insumoConLotes(
+      [
+        { kg: 1, costo: 600000 },
+        { kg: 1, costo: 600000 },
+      ],
+      '2.000',
+    )
+    const ticket = await emitir(productId)
+    await prisma.rawMaterial.update({ where: { id: rawMaterialId }, data: { costPerUnit: new Prisma.Decimal(20) } })
+
+    await cancelar(ticket.id)
+
+    const { lote, movimiento } = await regresoDe(ticket.id)
+    expect(lote.costPerUnit.toFixed(4)).toBe('600000.0000')
+    expect(lote.remainingQuantity.toFixed(3)).toBe('2.000')
+    expect(movimiento.costImpact).toBeNull()
+    const rm = await prisma.rawMaterial.findUniqueOrThrow({ where: { id: rawMaterialId } })
+    expect(rm.currentStock.toFixed(3)).toBe('2.000')
+  })
+
+  it('un promedio que no cabe en Decimal(10,4) por unidad: regresa al vigente (Codex r1 #3)', async () => {
+    // 0.001 kg a $999,999.9999/kg guarda un costo de $1,000.0000 → $1,000,000/kg al dividir: no cabe.
+    const { rawMaterialId, productId } = await insumoConLotes([{ kg: 1, costo: 999999.9999 }], '0.001')
+    const ticket = await emitir(productId)
+    await prisma.rawMaterial.update({ where: { id: rawMaterialId }, data: { costPerUnit: new Prisma.Decimal(20) } })
+
+    await cancelar(ticket.id)
+
+    const { lote } = await regresoDe(ticket.id)
+    expect(lote.costPerUnit.toFixed(4)).toBe('20.0000')
   })
 
   it('con el insumo en negativo: lo que regresa paga primero la deuda y lo que sobra queda en el lote al costo con que salió', async () => {
