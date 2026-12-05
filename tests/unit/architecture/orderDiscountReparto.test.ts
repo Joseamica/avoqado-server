@@ -237,6 +237,11 @@ const ESCRITORES_DE_FILAS: Record<string, Fila> = {
     clase: 'SOLO_MARCA',
     marcas: ['data: { usoContado: false, usoDevueltoAlAnular: true }'],
   },
+  // hz:b0c28cec:D17: la fila del importe libre sólo recibe el id de su descuento del catálogo (ni importe, ni IVA, ni reparto cambian).
+  'src/services/shared/usoDelDescuento.ts#etiquetarFilaDelImporteLibreEnTx': {
+    clase: 'SOLO_MARCA',
+    marcas: ['data: { discountId: f.discountId, isManual: false }'],
+  },
   // D24 (Codex r1 #4a, r2 #5): en la cuenta que se anula, la fila cuyo descuento se borró del catálogo sólo pierde la marca.
   'src/services/shared/usoDelDescuento.ts#soltarMarcaDeFilasSinDescuentoEnTx': {
     clase: 'SOLO_MARCA',
