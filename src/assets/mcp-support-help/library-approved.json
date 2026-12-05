@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-05T23:34:11.020Z",
-  "approvedHash": "0764191d6719a7dc7ee256e546c99251b64dce3f810611cd30ca6a8cecf1dde5",
+  "approvedAt": "2026-12-05T23:46:45.748Z",
+  "approvedHash": "28a5dca24e0e2f423785ca14d1e1e81d4b86e904590f8aff1be76f59fe57659e",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -718,7 +718,7 @@
       "requiredPermissions": []
     },
     "dashboard/inventario/agregar-ingrediente": {
-      "sha256": "5d41990a2bb23721364991633800fe5d2a00974b714d80e0f17a72f04fa655d6",
+      "sha256": "0043cbac5882de19ad1e7ff159a0e708c19f61b0687f710d5b07ce9cb62503fe",
       "requiredPermissions": [
         "inventory:read",
         "inventory:create"

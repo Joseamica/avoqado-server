@@ -499,6 +499,8 @@ export async function deleteRawMaterial(venueId: string, rawMaterialId: string, 
           },
         },
       },
+      // hz:fadcb147:D40 (Codex r3 #3): un extra activo ligado a un insumo borrado seguiría descontándolo, oculto.
+      modifiers: { where: { active: true }, select: { name: true } },
     },
   })
 
@@ -535,6 +537,15 @@ export async function deleteRawMaterial(venueId: string, rawMaterialId: string, 
     }
 
     throw error
+  }
+
+  if (existing.modifiers.length > 0) {
+    const extras = existing.modifiers.map(m => `«${m.name}»`).join(', ')
+    throw new BadRequestError(
+      existing.modifiers.length === 1
+        ? `No se puede borrar «${existing.name}»: lo usa el extra ${extras}. Quítalo de ese extra primero.`
+        : `No se puede borrar «${existing.name}»: lo usan los extras ${extras}. Quítalo de esos extras primero.`,
+    )
   }
 
   // Soft delete: set deletedAt timestamp instead of actually deleting
