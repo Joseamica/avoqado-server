@@ -90,6 +90,8 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
             to_char(i."lastRestockedAt", 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "lastRestockedAt"
           FROM "Inventory" i JOIN "Product" p ON p.id = i."productId" AND p."venueId" = i."venueId"
           WHERE i."venueId" = ${venueId} AND i."minimumStock" > 0 AND i."currentStock" <= i."minimumStock"
+            -- hz:7dc9092c:D13: un producto que pasó a receta conserva su fila de cuando era por pieza; no es su existencia.
+            AND p."inventoryMethod" IS DISTINCT FROM 'RECIPE'
         ), page AS (
           SELECT * FROM low ORDER BY "shortBy" DESC, id LIMIT ${limit ?? 50} OFFSET ${offset}
         )
@@ -373,6 +375,7 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
             i."currentStock" * p.price AS retail
           FROM "Inventory" i JOIN "Product" p ON p.id = i."productId" AND p."venueId" = i."venueId"
           WHERE i."venueId" = ${venueId} AND i."currentStock" > 0
+            AND p."inventoryMethod" IS DISTINCT FROM 'RECIPE' -- hz:7dc9092c:D13: la fila vieja de una receta no es existencia
         ), page AS (
           SELECT id, product, sku, stock, "unitCost", "costValue", ROUND(retail, 2) AS "retailValue"
           FROM valued ORDER BY COALESCE("costValue", 0) DESC, id LIMIT ${limit ?? 20} OFFSET ${offset}

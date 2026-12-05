@@ -302,6 +302,7 @@ import {
   assignDiscountToCustomerBodySchema,
   discountParamsSchema,
   venueParamsSchema as DiscountVenueParamsSchema,
+  appliedDiscountsQuerySchema,
 } from '../schemas/dashboard/discount.schema'
 import {
   createPromotionBodySchema,
@@ -10156,15 +10157,19 @@ router.get(
  *                 example: ["menu:read", "menu:create", "orders:read"]
  *               cambios:
  *                 type: object
- *                 description: RESERVADO («Permisos como Square», hz:e255fb63:D3). Esta versión todavía no guarda listas exactas y responde 409 LISTA_EXACTA_TODAVIA_NO; mandar `permissions`.
+ *                 description: «Permisos como Square» (hz:e255fb63:D3). Sólo las casillas que el dueño tocó; se aplican sobre lo guardado y el puesto queda como lista exacta. Va con `version`.
  *                 properties:
  *                   marcar: { type: array, items: { type: string } }
  *                   desmarcar: { type: array, items: { type: string } }
+ *                   accesoTotal: { type: boolean, description: 'true prende «Todos los permisos»; false lo apaga conservando lo demás' }
+ *               version:
+ *                 type: string
+ *                 description: La `version` del GET (`updatedAt` de la fila o `fabrica`). Si el puesto cambió desde entonces, 409 EDITOR_DESACTUALIZADO.
  *     responses:
  *       200:
  *         description: Permissions updated successfully
  *       409:
- *         description: Fase 1 de «Permisos como Square» — `cambios` todavía no se guarda (LISTA_EXACTA_TODAVIA_NO), o el puesto ya es lista exacta y un panel viejo intenta reescribirlo (PUESTO_CON_LISTA_EXACTA).
+ *         description: «Permisos como Square» — EDITOR_DESACTUALIZADO (el puesto cambió desde que se leyó, el editor no mandó una dependencia, o la migración a lista exacta todavía no corre), o PUESTO_CON_LISTA_EXACTA (un panel viejo intenta reescribir una lista exacta). Un 400 PERMISO_NECESARIO dice qué casilla marcada necesita la que se quitó.
  *       400: { $ref: '#/components/responses/BadRequestError' }
  *       401: { $ref: '#/components/responses/UnauthorizedError' }
  *       403: { $ref: '#/components/responses/ForbiddenError' }
@@ -12064,21 +12069,7 @@ router.get(
   validateRequest(
     z.object({
       params: DiscountVenueParamsSchema,
-      query: z.object({
-        from: z.string().max(40, 'La fecha inicial no es válida').optional(),
-        to: z.string().max(40, 'La fecha final no es válida').optional(),
-        reason: z.string().max(100, 'El motivo es demasiado largo').optional(),
-        page: z.coerce
-          .number({ invalid_type_error: 'La página debe ser un número' })
-          .int('La página debe ser un número entero')
-          .min(1, 'La página empieza en 1')
-          .optional(),
-        pageSize: z.coerce
-          .number({ invalid_type_error: 'El tamaño de página debe ser un número' })
-          .int('El tamaño de página debe ser un número entero')
-          .min(1, 'El tamaño de página mínimo es 1')
-          .optional(),
-      }),
+      query: appliedDiscountsQuerySchema,
     }),
   ),
   discountController.getAppliedDiscounts,

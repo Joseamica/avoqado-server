@@ -67,6 +67,7 @@ import {
   BadRequestError,
   NotFoundError,
   ProviderUnavailableError,
+  ServiceUnavailableError,
 } from '../../../../src/errors/AppError'
 import { MOTIVO_ANIO_FUERA, MOTIVO_BIMESTRAL_SOLO_621 } from '../../../../src/services/fiscal/globalPeriod'
 
@@ -335,7 +336,9 @@ describe('issueCfdiForOrderController', () => {
     })
 
     it('facturación apagada ⇒ 403 de siempre, con el texto del motivo', async () => {
-      mockIssue.mockRejectedValue(new NoFacturableError('Facturación no habilitada para este comercio', motivo('SIN_COMERCIO_ENCENDIDO', 'TEXTO-A')))
+      mockIssue.mockRejectedValue(
+        new NoFacturableError('Facturación no habilitada para este comercio', motivo('SIN_COMERCIO_ENCENDIDO', 'TEXTO-A')),
+      )
       const res = mockRes()
       await issueCfdiForOrderController(mockReq(), res)
       expect(res.status).toHaveBeenCalledWith(403)
@@ -1348,6 +1351,28 @@ describe('upsertEmisorController', () => {
     )
     expect(res.json).toHaveBeenCalledWith({ emisor: expect.objectContaining({ includeOffTerminalSalesInGlobal: true }) })
   })
+
+  // hz:b0c28cec:D3 (3-dic): «Que el cliente se facture solo con el QR del ticket» de un RFC sin comercios.
+  it('🔴 D3: pasa `autofacturaSinComercio` al servicio, lo deja en el ActivityLog y devuelve el emisor con el campo', async () => {
+    mockUpsertEmisor.mockResolvedValue({ id: 'e1', rfc: 'EKU9003173C9', autofacturaSinComercio: true })
+    const res = mockRes()
+    await upsertEmisorController(emisorReq({ body: { ...emisorReq().body, autofacturaSinComercio: true } }), res)
+
+    expect(mockUpsertEmisor).toHaveBeenCalledWith(expect.objectContaining({ autofacturaSinComercio: true }))
+    expect(mockLogAction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'FISCAL_EMISOR_UPSERTED',
+        data: expect.objectContaining({ autofacturaSinComercio: true }),
+      }),
+    )
+    expect(res.json).toHaveBeenCalledWith({ emisor: expect.objectContaining({ autofacturaSinComercio: true }) })
+  })
+
+  it('control — D3: si no viene, el servicio lo recibe indefinido (no lo apaga por omisión)', async () => {
+    mockUpsertEmisor.mockResolvedValue({ id: 'e1', rfc: 'EKU9003173C9' })
+    await upsertEmisorController(emisorReq(), mockRes())
+    expect(mockUpsertEmisor.mock.calls[0][0].autofacturaSinComercio).toBeUndefined()
+  })
 })
 
 // ──────────────────────────────────────────────────────────────────────────────
@@ -1612,6 +1637,43 @@ describe('uploadEmisorCsdController', () => {
     expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ error: 'Error interno al subir el CSD del emisor fiscal' }))
     expect(mockLogAction).not.toHaveBeenCalled()
   })
+
+  // hz:b0c28cec:D1 — el rechazo de Facturapi que el servicio ya explicó llega al dueño tal cual, con su código, y se anota
+  // como aviso (no como error): es un archivo equivocado, no una falla nuestra.
+  describe('hz:b0c28cec:D1 — el dueño ve qué está mal en su CSD', () => {
+    const log = () => jest.requireMock('../../../../src/config/logger') as { error: jest.Mock; warn: jest.Mock }
+
+    it('400 del servicio ⇒ 400 con el mensaje claro y el código, log warn y sin ActivityLog', async () => {
+      const mensaje = 'La contraseña no abre ese archivo .key. Usa la contraseña de tu CSD (sello digital), no la de tu e.firma.'
+      mockUploadEmisorCsd.mockRejectedValue(new BadRequestError(mensaje, 'private_key_password_incorrect'))
+      const res = mockRes()
+      await uploadEmisorCsdController(csdReq(), res)
+
+      expect(res.status).toHaveBeenCalledWith(400)
+      expect(res.json).toHaveBeenCalledWith({ error: mensaje, code: 'private_key_password_incorrect' })
+      expect(log().warn).toHaveBeenCalled()
+      expect(log().error).not.toHaveBeenCalled()
+      expect(mockLogAction).not.toHaveBeenCalled()
+    })
+
+    it('un 400 cuyo texto dice «not found» o «provision» sigue siendo 400, no 404 ni 409', async () => {
+      mockUploadEmisorCsd.mockRejectedValue(new BadRequestError('File not found in provision request', 'codigo_nuevo'))
+      const res = mockRes()
+      await uploadEmisorCsdController(csdReq(), res)
+      expect(res.status).toHaveBeenCalledWith(400)
+    })
+
+    it('503 del servicio (Facturapi caído) ⇒ 503 con «no pudimos conectar», nunca 500 «Error interno»', async () => {
+      const mensaje = 'No pudimos conectar con el servicio de facturación. Tus archivos no se guardaron; intenta de nuevo en unos minutos.'
+      mockUploadEmisorCsd.mockRejectedValue(new ServiceUnavailableError(mensaje, 'csd_servicio_no_disponible'))
+      const res = mockRes()
+      await uploadEmisorCsdController(csdReq(), res)
+
+      expect(res.status).toHaveBeenCalledWith(503)
+      expect(res.json).toHaveBeenCalledWith({ error: mensaje, code: 'csd_servicio_no_disponible' })
+      expect(log().warn).not.toHaveBeenCalled()
+    })
+  })
 })
 
 // ──────────────────────────────────────────────────────────────────────────────
@@ -1642,6 +1704,7 @@ describe('I1 — la respuesta del emisor nunca lleva la llave del PAC ni el secr
     globalPeriodicity: 'MENSUAL',
     invoiceCashSales: true,
     includeOffTerminalSalesInGlobal: false,
+    autofacturaSinComercio: false,
     includeCashInAccounting: false,
     isnRate: '0.03',
     createdAt: new Date('2026-06-01T00:00:00Z'),
@@ -1665,6 +1728,7 @@ describe('I1 — la respuesta del emisor nunca lleva la llave del PAC ni el secr
     'globalPeriodicity',
     'invoiceCashSales',
     'includeOffTerminalSalesInGlobal',
+    'autofacturaSinComercio',
     'includeCashInAccounting',
     'isnRate',
     'createdAt',

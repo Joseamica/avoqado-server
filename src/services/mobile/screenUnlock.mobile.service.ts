@@ -37,6 +37,9 @@ export interface ScreenUnlockParams {
   staffId: string
   /** `X-Device-Id`. */
   deviceId?: string | null
+  /** hz:4e87da3e:D2 · la app que pide (`x-device-platform`, `x-app-version`): decide si el relevo cierra a la titular ya o al
+   *  primer uso de quien entra (`relevoAlPrimerUso`). Obligatorio, como en `switchUserByPin`. */
+  app: { plataforma: unknown; version: unknown }
 }
 
 export async function screenUnlock(p: ScreenUnlockParams) {
@@ -56,6 +59,7 @@ export async function screenUnlock(p: ScreenUnlockParams) {
       deviceId: p.deviceId,
       // 🔴 Si el PIN de la titular cambió entre su lectura y esta búsqueda, sin esto se «relevaría» a sí misma.
       excluirStaffId: p.staffId,
+      app: p.app,
     })
     return { ...relevo, result: 'SWITCHED' as const }
   } catch (error) {

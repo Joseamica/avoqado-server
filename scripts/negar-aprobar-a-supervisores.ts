@@ -60,9 +60,12 @@ export async function negarBajoCandado(
   tx: Prisma.TransactionClient,
   plan: { toCreate: string[]; toUpdate: { venueId: string }[] },
   firmanteId: string,
-): Promise<{ creadas: string[]; agregadas: string[]; exactas: string[] }> {
-  const { SELECT_FILA_DE_ROL, candadosDePuestos } = await import('../src/lib/permisosDelRol')
+): Promise<{ creadas: string[]; agregadas: string[]; exactas: string[]; sinEscribir: string[] }> {
+  const { SELECT_FILA_DE_ROL, candadosDePuestos, escrituraAbierta } = await import('../src/lib/permisosDelRol')
   await candadosDePuestos(tx, [...new Set([...plan.toCreate, ...plan.toUpdate.map(u => u.venueId)])], 'MANAGER')
+  // Después del script de la lista exacta (hz:e255fb63:D3) ya no existe la fila heredada: este script sólo escribe heredadas, así
+  // que no escribe nada y reporta. Se lee bajo el candado: si el script corre a la vez, aquí ya se ve su marca.
+  const abierta = await escrituraAbierta(tx)
   // Sólo las tiendas que SIGUEN existiendo, y bloqueadas contra un borrado hasta que termine (Codex f1-r4 #1): una tienda borrada a
   // la mitad no tumba el lote de las demás ni se cuenta.
   const vivas: { id: string }[] = await tx.$queryRaw`SELECT id FROM "Venue" WHERE id = ANY(${[
@@ -77,6 +80,13 @@ export async function negarBajoCandado(
       take: delPlan.length,
     }),
   )
+  if (abierta)
+    return {
+      creadas: [],
+      agregadas: [],
+      exactas: bajoCandado.exactas,
+      sinEscribir: [...bajoCandado.toCreate, ...bajoCandado.toUpdate.map(u => u.venueId)],
+    }
   const creadas = bajoCandado.toCreate.length
     ? await tx.venueRolePermission.createManyAndReturn({
         data: bajoCandado.toCreate.map(venueId => ({
@@ -97,7 +107,12 @@ export async function negarBajoCandado(
         select: { venueId: true },
       })
     : []
-  return { creadas: creadas.map(f => f.venueId), agregadas: agregadas.map(f => f.venueId), exactas: bajoCandado.exactas }
+  return {
+    creadas: creadas.map(f => f.venueId),
+    agregadas: agregadas.map(f => f.venueId),
+    exactas: bajoCandado.exactas,
+    sinEscribir: [],
+  }
 }
 
 /** Los MANAGER cuyo `PermissionSet` concede `approve` o `review`. `grants` = `evaluatePermissionList` (la regla de comodines). */
@@ -152,7 +167,7 @@ async function main(): Promise<void> {
   // Imports dinámicos: el cliente de Prisma lee DATABASE_URL al cargarse, y `elegirBase` ya la eligió.
   const { default: prisma } = await import('../src/utils/prismaClient')
   const { evaluatePermissionList } = await import('../src/lib/permissions')
-  const { SELECT_FILA_DE_ROL, esListaExacta, filaConcede } = await import('../src/lib/permisosDelRol')
+  const { SELECT_FILA_DE_ROL, esListaExacta, escrituraAbierta, filaConcede } = await import('../src/lib/permisosDelRol')
   const { logAction } = await import('../src/services/dashboard/activity-log.service')
   try {
     const org = await prisma.organization.findUnique({ where: { id: orgId }, select: { id: true, name: true } })
@@ -183,6 +198,10 @@ async function main(): Promise<void> {
       `Organización: ${org.name} · tiendas ${ids.length} · fila nueva ${plan.toCreate.length} · se agrega a la fila ${plan.toUpdate.length} · ya negado ${plan.alreadyDenied.length}`,
     )
 
+    if (await escrituraAbierta(prisma))
+      console.log(
+        '🔴 «Roles y permisos» ya pasó a la versión nueva (lista exacta): este script ya no escribe; quítale «Aprobar» al rol MANAGER desde Roles y permisos en cada tienda de abajo.',
+      )
     if (plan.exactas.length)
       console.log(
         `🔴 ${plan.exactas.length} tienda(s) ya guardaron el rol MANAGER con el editor nuevo (lista exacta): NO se tocan; quítale «Aprobar» desde Roles y permisos: ${plan.exactas.join(', ')}`,
@@ -256,6 +275,10 @@ async function main(): Promise<void> {
     const escritas = await prisma.$transaction(tx => negarBajoCandado(tx, plan, firmante.id), { timeout: 30_000 })
     console.log(`✅ Filas nuevas ${escritas.creadas.length} · approve agregado a ${escritas.agregadas.length} fila(s).`)
     if (escritas.exactas.length) console.log(`🔴 ${escritas.exactas.length} tienda(s) pasaron a lista exacta mientras tanto: no se tocan.`)
+    if (escritas.sinEscribir.length)
+      console.log(
+        `🔴 «Roles y permisos» ya es lista exacta: NO se escribió en ${escritas.sinEscribir.length} tienda(s); quítale «Aprobar» desde Roles y permisos: ${escritas.sinEscribir.join(', ')}`,
+      )
 
     // Bitácora DESPUÉS del commit, sólo de lo escrito: `logAction` usa el cliente global y nunca lanza.
     for (const venueId of [...escritas.creadas, ...escritas.agregadas])

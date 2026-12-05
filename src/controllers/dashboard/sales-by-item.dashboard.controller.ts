@@ -12,6 +12,7 @@ import { getSalesByItem, SalesByItemFilters, ReportType, GroupByOption } from '@
 import { BadRequestError } from '@/errors/AppError'
 import { resolveRequestVenueId } from '@/middlewares/checkPermission.middleware'
 import prisma from '@/utils/prismaClient'
+import { pideDiaDeNegocio } from '@/utils/diaDeNegocio'
 
 /**
  * GET /api/v1/dashboard/reports/sales-by-item
@@ -92,6 +93,8 @@ export async function salesByItemReport(req: Request, res: Response, next: NextF
       channel: channel as string | undefined,
       paymentMethod: paymentMethod as string | undefined,
       incluirAreaDeReportes: includeReportAreas === 'true',
+      // hz:117e7d39:D6: las barras por día/semana/mes con el día de negocio sólo si el panel manda la marca.
+      diaDeNegocio: pideDiaDeNegocio(req.query),
     }
 
     const report = await getSalesByItem(venueId, filters)

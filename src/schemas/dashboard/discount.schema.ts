@@ -260,6 +260,27 @@ export const venueParamsSchema = z.object({
   venueId: z.string().min(1, 'Falta el negocio'),
 })
 
+/**
+ * Query del reporte «Descuentos» (`GET /venues/:venueId/discounts/applied`). `diaDeNegocio` es la marca de versión del día de
+ * negocio (hz:117e7d39:D6): este `z.object()` quita lo que no declara, así que sin ella el controlador nunca la vería.
+ */
+export const appliedDiscountsQuerySchema = z.object({
+  from: z.string().max(40, 'La fecha inicial no es válida').optional(),
+  to: z.string().max(40, 'La fecha final no es válida').optional(),
+  reason: z.string().max(100, 'El motivo es demasiado largo').optional(),
+  page: z.coerce
+    .number({ invalid_type_error: 'La página debe ser un número' })
+    .int('La página debe ser un número entero')
+    .min(1, 'La página empieza en 1')
+    .optional(),
+  pageSize: z.coerce
+    .number({ invalid_type_error: 'El tamaño de página debe ser un número' })
+    .int('El tamaño de página debe ser un número entero')
+    .min(1, 'El tamaño de página mínimo es 1')
+    .optional(),
+  diaDeNegocio: z.string().max(10, 'La marca de día de negocio no es válida').optional(),
+})
+
 // ==========================================
 // TYPE EXPORTS
 // ==========================================

@@ -192,6 +192,8 @@ describe('attach_customer_to_sale', () => {
     // Cambio de producto: la venta nueva de un cambio no es una visita nueva; la diferencia cobrada sí da puntos.
     [{ decision: 'NOT_APPLICABLE', esVentaNuevaDeCambio: true }, /no \(es la venta nueva de un cambio/],
     [{ decision: 'ELIGIBLE', dailyLimitReached: true }, /no \(ya recibió su sello de hoy/],
+    // Tarjeta de sellos fase 1: la venta no trae nada de la lista de «qué da sello»; gana al tope del día.
+    [{ decision: 'ELIGIBLE', qualifies: false, dailyLimitReached: true }, /no \(esa venta no trae nada que dé sello/],
     [{ decision: 'ELIGIBLE', stampsEnabled: false }, /no \(el negocio no tiene activa la tarjeta de sellos/],
   ])('vista previa explica por qué no suma: %p', async (over, patron) => {
     mockPreview.mockResolvedValue({ ...VISTA_SI, ...over })

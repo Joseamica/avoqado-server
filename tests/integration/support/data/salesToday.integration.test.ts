@@ -1,6 +1,6 @@
 /**
- * C1 · «Ventas de hoy» (la B): las seis cifras del Resumen de ventas del panel, del día calendario entero de la sucursal, escritas por
- * la plantilla. Postgres de verdad (la base de la nube); el puente de QR de Mindform se simula desde su pool, como en D15.
+ * C1 · «Ventas de hoy» (la B): las seis cifras del Resumen de ventas del panel, del día de NEGOCIO entero de la sucursal (hz:117e7d39:D6:
+ * de las 4:00 a. m. a 3:59:59.999 a. m. del día siguiente), escritas por la plantilla. Postgres de verdad (la base de la nube); el puente del QR anterior se simula desde su pool, como en D15.
  * Lo que vale para toda capacidad (aislamiento, venenos, logs, candados) lo prueba el barrido (`sweeps.integration.test.ts`).
  */
 jest.mock('@/services/legacy/legacyPool', () => require('@tests/__helpers__/puenteQrLegacy').moduloLegacyPool)
@@ -13,7 +13,7 @@ import { openDataEnvelope, prepareDataAnswer, sealDataEnvelope, type DataOutcome
 import { salesToday } from '@/services/support/data/capabilities/salesToday'
 import { dataCatalog, type DataCatalog, type DataRequest, type DataScope } from '@/services/support/data/catalog'
 import { fmtCount, fmtMoney, fmtShortDay, fmtTime } from '@/services/support/data/format'
-import { wholeDayBounds } from '@/services/support/data/params'
+import { businessTodayBounds } from '@/services/support/data/params'
 import { SUPPORT_DATA_QUERY_FAILED, SUPPORT_DATA_REFUSALS } from '@/services/support/data/texts'
 import { venueDayKey } from '@/utils/venueDateKeys'
 import {
@@ -68,7 +68,7 @@ const answered = (out: DataOutcome) => {
 }
 /** Los bordes con los que la B y el panel leen el mismo día. */
 const filtersFor = (timezone: string, now: Date) => {
-  const { from, to } = wholeDayBounds('today', { timezone, now })
+  const { from, to } = businessTodayBounds({ timezone, now })
   return { startDate: from.toISOString(), endDate: to.toISOString(), groupBy: 'none' as const, reportType: 'summary' as const, timezone }
 }
 /** Un alcance armado a mano, para leer la capacidad directo con un reloj fijo. */
@@ -108,9 +108,10 @@ it('parity: the six figures are the ones getSalesSummary gives the panel for the
   ])
 })
 
-it("Cancún: a sale at 05:30Z is today's there and not in Mexico City", async () => {
-  // 05:30Z del 12-nov: las 00:30 del 12 en Cancún (UTC−5), las 23:30 del 11 en la CDMX (UTC−6)
-  const at = new Date('2026-11-12T05:30:00Z')
+it("Cancún: a sale at 09:30Z is today's there and not in Mexico City", async () => {
+  // 09:30Z del 12-nov: las 04:30 del 12 en Cancún (UTC−5), ya su día de negocio del 12; las 03:30 del 12 en la CDMX (UTC−6), todavía
+  // su día de negocio del 11 (hz:117e7d39:D6).
+  const at = new Date('2026-11-12T09:30:00Z')
   await seedSale(f.cancunId, at, { subtotal: 850 })
   await seedSale(f.northId, at, { subtotal: 850 })
   const now = new Date('2026-11-12T18:00:00Z')
@@ -275,7 +276,7 @@ it('«Sales summary calculated» carries no amount, also when the panel calls it
 })
 
 it('a day with only a $150.00 refund of an earlier sale: the final answer says «Ventas netas −$150.00», the same net as getSalesSummary, ANSWERED and never CHECK_FAILED', async () => {
-  const { from } = wholeDayBounds('today', { timezone: CDMX, now: new Date() })
+  const { from } = businessTodayBounds({ timezone: CDMX, now: new Date() })
   const yesterday = await seedSale(f.northId, new Date(from.getTime() - 3_600_000), { subtotal: 150 })
   await seedRefund(f.northId, yesterday, earlierToday(CDMX), 150)
   const now = new Date()
@@ -309,7 +310,7 @@ it('zero rows: a complete sentence with $0.00 and «0 transacciones» (Review Fo
   const now = new Date()
   expect(answered(await ask(f.emptyId, {}, now)).envelope.text).toBe(
     [
-      `Ventas de hoy, ${fmtShortDay(now, CDMX)}, en Sur (corte ${fmtTime(now, CDMX)}):`,
+      `Ventas de hoy, ${fmtShortDay(businessTodayBounds({ timezone: CDMX, now }).from, CDMX)}, en Sur (corte ${fmtTime(now, CDMX)}):`,
       'Ventas brutas $0.00 · Descuentos $0.00 · Devoluciones $0.00',
       '*Ventas netas $0.00*',
       'Propinas (aparte) $0.00 · 0 transacciones',

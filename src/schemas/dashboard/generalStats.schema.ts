@@ -4,6 +4,8 @@ import { z } from 'zod'
 export const GeneralStatsQuerySchema = z.object({
   fromDate: z.string().datetime().optional(),
   toDate: z.string().datetime().optional(),
+  // Marca de versión del día de negocio (hz:117e7d39:D6): sin declararla, `z.object()` la quitaría y el Inicio nuevo agruparía a medianoche.
+  diaDeNegocio: z.string().max(10, 'La marca de día de negocio no es válida').optional(),
 })
 
 export const BasicMetricsQuerySchema = GeneralStatsQuerySchema.extend({

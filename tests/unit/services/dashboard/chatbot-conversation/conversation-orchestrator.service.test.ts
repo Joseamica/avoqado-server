@@ -459,7 +459,11 @@ describe('ConversationOrchestratorService', () => {
       userRole: UserRole.ADMIN,
     })
 
-    expect(salesSpy).toHaveBeenCalledWith('venue-1', aprilMayRange)
+    // El rango lleva los días pedidos: la lectura los pone en la zona del negocio (hz:117e7d39:D6).
+    expect(salesSpy).toHaveBeenCalledWith('venue-1', {
+      ...aprilMayRange,
+      dias: { desde: `${currentYear}-04-01`, hasta: `${currentYear}-05-18` },
+    })
     expect(productSalesSpy).not.toHaveBeenCalled()
     expect(response?.response).toContain(`En el período del 1 de abril al 18 de mayo de ${currentYear} vendiste $12,345.50`)
     expect(response?.metadata.steps).toEqual([expect.objectContaining({ kind: 'query', tool: 'sales', status: 'executed' })])

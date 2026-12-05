@@ -630,8 +630,14 @@ export async function syncChannelAvailability(link: DeliveryChannelLink): Promis
   // que ya estaba agotado se revive solo abajo. Sin la llave (o `true`), como siempre.
   if (conInventario && (link.config as { agotarPorInventario?: unknown } | null)?.agotarPorInventario !== false) {
     // (a) Productos con inventario PROPIO que se acabaron.
+    // hz:7dc9092c:D13: un producto que pasó a receta conserva su fila de cuando era por pieza; ésa no dice si se puede hacer (b).
     const sinStock = await prisma.product.findMany({
-      where: { venueId: link.venueId, active: true, inventory: { currentStock: { lte: 0 } } },
+      where: {
+        venueId: link.venueId,
+        active: true,
+        inventory: { currentStock: { lte: 0 } },
+        OR: [{ inventoryMethod: null }, { inventoryMethod: { not: 'RECIPE' } }],
+      },
       select: { id: true, sku: true },
     })
     for (const p of sinStock) if (p.sku && enElMenu(p)) deben.add(p.sku)

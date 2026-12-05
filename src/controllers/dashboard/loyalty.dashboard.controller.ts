@@ -66,7 +66,9 @@ export async function updateLoyaltyConfig(req: Request, res: Response) {
   const { venueId } = req.params
   const data = req.body
 
-  const result = await loyaltyService.updateLoyaltyConfig(venueId, data)
+  const staffId = (req as any).authContext?.userId // quién cambió qué da sello o qué se regala: lo audita el dueño
+
+  const result = await loyaltyService.updateLoyaltyConfig(venueId, data, staffId)
 
   return res.status(200).json(result)
 }

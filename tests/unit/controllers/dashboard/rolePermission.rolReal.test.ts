@@ -7,10 +7,12 @@
  */
 const borrar = jest.fn()
 const actualizar = jest.fn()
+const guardarCambios = jest.fn()
 jest.mock('../../../../src/services/dashboard/rolePermission.service', () => ({
   ...jest.requireActual('../../../../src/services/dashboard/rolePermission.service'),
   deleteRolePermissions: (...a: unknown[]) => borrar(...a),
   updateRolePermissions: (...a: unknown[]) => actualizar(...a),
+  guardarCambiosDelPuesto: (...a: unknown[]) => guardarCambios(...a),
 }))
 
 import {
@@ -27,6 +29,7 @@ beforeEach(() => {
   jest.clearAllMocks()
   borrar.mockResolvedValue({ ok: true })
   actualizar.mockResolvedValue({ isCustom: true })
+  guardarCambios.mockResolvedValue({ role: 'WAITER', permissions: ['menu:read'], listaExacta: true, cambio: true, version: 'v2' })
 })
 
 it('🔴 borrar usa el rol resuelto en el venue (MANAGER), no el del token (OWNER)', async () => {
@@ -36,8 +39,8 @@ it('🔴 borrar usa el rol resuelto en el venue (MANAGER), no el del token (OWNE
     resolvedRole: 'MANAGER',
   } as any
   await deleteRolePermissions(req, res(), jest.fn())
-  // El 4º argumento es el autor del asiento de bitácora (hallazgo del /full-testing del 25-sep).
-  expect(borrar).toHaveBeenCalledWith('venue-B', 'ADMIN', 'MANAGER', 'u1')
+  // El 4º argumento es el autor del asiento de bitácora (hallazgo del /full-testing del 25-sep); el 5º, la versión (sin ella, como hoy).
+  expect(borrar).toHaveBeenCalledWith('venue-B', 'ADMIN', 'MANAGER', 'u1', undefined)
 })
 
 it('🔴 sin rol resuelto se rechaza: nunca cae al rol del token', async () => {
@@ -67,17 +70,98 @@ it('la jerarquía reporta los roles modificables según el rol resuelto', async 
   expect(r.json).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ userRole: 'MANAGER' }) }))
 })
 
-// «Permisos como Square» (hz:e255fb63:D3), fase 1 = sólo lectura: el editor nuevo (`cambios`) recibe 409 y no se escribe nada.
-it('fase 1: `cambios` se rechaza con 409 y no llega al servicio', async () => {
-  const r = res()
-  const req = {
+// «Permisos como Square» (hz:e255fb63:D3), fase 3: el editor nuevo manda `cambios` + `version` y se guarda como lista exacta.
+const conCambios = (body: unknown) =>
+  ({
     params: { venueId: 'venue-B', role: 'WAITER' },
-    body: { cambios: { marcar: ['menu:read'], desmarcar: [] } },
-    authContext: { userId: 'u1', role: 'OWNER', venueId: 'venue-B' },
-    resolvedRole: 'OWNER',
-  } as any
-  await updateRolePermissions(req, r, jest.fn())
-  expect(r.status).toHaveBeenCalledWith(409)
-  expect(r.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'LISTA_EXACTA_TODAVIA_NO' }))
+    body,
+    authContext: { userId: 'u1', role: 'OWNER', venueId: 'venue-A' },
+    resolvedRole: 'MANAGER',
+  }) as any
+
+it('`cambios` va a guardarCambiosDelPuesto con el rol resuelto y la versión, no al camino viejo', async () => {
+  const r = res()
+  await updateRolePermissions(
+    conCambios({ cambios: { marcar: ['menu:read'], desmarcar: [], accesoTotal: false }, version: 'fabrica' }),
+    r,
+    jest.fn(),
+  )
+  expect(guardarCambios).toHaveBeenCalledWith({
+    venueId: 'venue-B',
+    role: 'WAITER',
+    cambios: { marcar: ['menu:read'], desmarcar: [], accesoTotal: false },
+    version: 'fabrica',
+    modifiedById: 'u1',
+    modifierRole: 'MANAGER',
+  })
   expect(actualizar).not.toHaveBeenCalled()
+  expect(r.status).toHaveBeenCalledWith(200)
+  expect(r.json).toHaveBeenCalledWith(expect.objectContaining({ success: true, data: expect.objectContaining({ version: 'v2' }) }))
+})
+
+it('`cambios` sin versión o mal formados: 400 en español y no llega al servicio', async () => {
+  for (const body of [
+    { cambios: { marcar: ['menu:read'], desmarcar: [] } },
+    { cambios: { marcar: 'menu:read', desmarcar: [] }, version: 'fabrica' },
+    { cambios: { marcar: [], desmarcar: [], accesoTotal: 'sí' }, version: 'fabrica' },
+  ]) {
+    const r = res()
+    await updateRolePermissions(conCambios(body), r, jest.fn())
+    expect(r.status).toHaveBeenCalledWith(400)
+    expect(r.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'CAMBIOS_INVALIDOS' }))
+  }
+  expect(guardarCambios).not.toHaveBeenCalled()
+})
+
+it('`cambios` sin rol resuelto se rechaza', async () => {
+  const next = jest.fn()
+  await updateRolePermissions(
+    { ...conCambios({ cambios: { marcar: [], desmarcar: [] }, version: 'fabrica' }), resolvedRole: undefined },
+    res(),
+    next,
+  )
+  expect(guardarCambios).not.toHaveBeenCalled()
+  expect(next).toHaveBeenCalledWith(expect.any(Error))
+})
+
+it('🔴 un comodín en `desmarcar` se rechaza (400, en español); en `marcar` sí se permite', async () => {
+  for (const comodin of ['*:*', 'orders:*', '*:read']) {
+    const r = res()
+    await updateRolePermissions(conCambios({ cambios: { marcar: [], desmarcar: [comodin] }, version: 'fabrica' }), r, jest.fn())
+    expect(r.status).toHaveBeenCalledWith(400)
+    expect(r.json).toHaveBeenCalledWith(
+      expect.objectContaining({
+        code: 'CAMBIOS_INVALIDOS',
+        error: 'Sólo se pueden quitar permisos uno por uno; para apagar «Todos los permisos» usa el interruptor.',
+      }),
+    )
+  }
+  expect(guardarCambios).not.toHaveBeenCalled()
+  await updateRolePermissions(conCambios({ cambios: { marcar: ['orders:*'], desmarcar: [] }, version: 'fabrica' }), res(), jest.fn())
+  expect(guardarCambios).toHaveBeenCalledTimes(1)
+})
+
+// «Permisos como Square», fase 3 (hz:e255fb63:D3): «Restablecer» del editor nuevo manda la versión que vio.
+it('borrar con ?version= se la pasa al servicio; sin ella, como hoy', async () => {
+  const req = (query: Record<string, unknown>) =>
+    ({ params: { venueId: 'venue-B', role: 'WAITER' }, query, authContext: { userId: 'u1' }, resolvedRole: 'OWNER' }) as any
+  await deleteRolePermissions(req({ version: '2026-12-04T10:00:00.000Z' }), res(), jest.fn())
+  expect(borrar).toHaveBeenLastCalledWith('venue-B', 'WAITER', 'OWNER', 'u1', '2026-12-04T10:00:00.000Z')
+  await deleteRolePermissions(req({}), res(), jest.fn())
+  expect(borrar).toHaveBeenLastCalledWith('venue-B', 'WAITER', 'OWNER', 'u1', undefined)
+})
+
+it('borrar con una versión que no es texto (repetida o vacía) responde 400 y no llama al servicio', async () => {
+  for (const version of [['a', 'b'], '']) {
+    const r = res()
+    await deleteRolePermissions(
+      { params: { venueId: 'venue-B', role: 'WAITER' }, query: { version }, authContext: { userId: 'u1' }, resolvedRole: 'OWNER' } as any,
+      r,
+      jest.fn(),
+    )
+    expect(r.status).toHaveBeenCalledWith(400)
+    // Codex f3-código r1: el panel lo distingue por su código, como el PUT (`CAMBIOS_INVALIDOS`).
+    expect(r.json).toHaveBeenCalledWith({ error: 'La versión de los permisos no es válida. Recarga la página.', code: 'CAMBIOS_INVALIDOS' })
+  }
+  expect(borrar).not.toHaveBeenCalled()
 })

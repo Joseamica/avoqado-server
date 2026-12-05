@@ -195,6 +195,9 @@ export function toVisibleProduct(p: OnlineProductRow): VisibleProduct {
   }
 }
 
+/** F12: un horario sin horas ni días: con él, `appliesNow` sólo mira las fechas del menú. */
+const TODO_EL_DIA = { availableFrom: null, availableUntil: null, availableDays: [] as string[] }
+
 /**
  * ¿Qué categorías se pueden pedir AHORA? Igual que el POS (`appliesNow`), con dos reglas (H4, r2):
  * 1. el horario PROPIO de la categoría (desde/hasta/días) tiene que aplicar en la hora de pared del venue;
@@ -205,11 +208,15 @@ export function toVisibleProduct(p: OnlineProductRow): VisibleProduct {
  * Las asignaciones menú↔categoría se leen SÓLO para las categorías dadas (la carta: ≤ MAX_MENU_CATEGORIES; el cotizador:
  * ≤ MAX_CART_LINES), con `tope + 1`. Si aun así sobran, la categoría que no se pudo evaluar completa NO se ofrece: nunca
  * «sin restricción». Una categoría que no se dio, tampoco.
+ * F12 (`modoCaja`, «Ya llegó»): la clienta ya está en el mostrador con un pedido que la tienda aceptó guardado, así que el horario del
+ * DÍA (horas y días) no cuenta, ni el de la categoría ni el de sus menús; la vigencia por FECHA de un menú sí (un menú vencido ya no
+ * se vende).
  */
 export async function loadCategoryVisibility(
   venueId: string,
   now: Date,
   categories: CategorySchedule[],
+  o: { modoCaja?: boolean } = {},
 ): Promise<(categoryId: string) => boolean> {
   const byId = new Map(categories.map(c => [c.id, c]))
   if (byId.size === 0) return () => false
@@ -255,9 +262,9 @@ export async function loadCategoryVisibility(
     if (!category) return false
     if (completas && !completas.has(categoryId)) return false
     // H4: el horario propio de la categoría, con el MISMO evaluador que los menús (la categoría no tiene fechas).
-    if (!appliesNow({ ...category, startDate: null, endDate: null }, now, timezone)) return false
+    if (!o.modoCaja && !appliesNow({ ...category, startDate: null, endDate: null }, now, timezone)) return false
     const menus = menusByCategory.get(categoryId)
-    return !menus || menus.length === 0 || menus.some(m => appliesNow(m, now, timezone))
+    return !menus || menus.length === 0 || menus.some(m => appliesNow(o.modoCaja ? { ...m, ...TODO_EL_DIA } : m, now, timezone))
   }
 }
 

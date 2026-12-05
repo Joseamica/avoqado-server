@@ -140,6 +140,8 @@ const upsertEmisorBodyShape = z.object({
   invoiceCashSales: z.boolean().optional(),
   // Opt-in (ajuste del founder, 7-oct): incluir en la factura global las ventas cobradas fuera de la terminal. Default false.
   includeOffTerminalSalesInGlobal: z.boolean({ invalid_type_error: 'Incluir las ventas fuera de la terminal debe ser sí o no' }).optional(),
+  // hz:b0c28cec:D3: autofactura con el QR del ticket de un RFC sin comercios (sólo forma; la regla vive en el cargador).
+  autofacturaSinComercio: z.boolean({ invalid_type_error: 'Que el cliente se facture solo debe ser sí o no' }).optional(),
   // Opt-in: que el efectivo cuente en los libros fiscales (IVA/ISR/pólizas). Default false.
   includeCashInAccounting: z.boolean().optional(),
   // Tasa de ISN (impuesto sobre nómina, estatal), fracción 0-0.10 (0.03 = 3%). Default 0.

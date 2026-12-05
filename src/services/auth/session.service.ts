@@ -2,9 +2,13 @@ import prisma from '@/utils/prismaClient'
 import { AuthMethod, Prisma, Session } from '@prisma/client'
 import { invalidateSession } from './sessionCache'
 import socketManager from '@/communication/sockets/managers/socketManager'
+import { logAction } from '@/services/dashboard/activity-log.service'
 
 /** hz:5e806e4b:D7 · el motivo con que el relevo por PIN (`switchUserByPin`) cierra la sesión de quien sale. */
 export const MOTIVO_RELEVO = 'switch_user'
+
+/** hz:4e87da3e:D2 · el motivo con que se cierra la sesión de un relevo que nunca se usó (la hermana, o la que llegó tarde). */
+export const MOTIVO_RELEVO_NO_USADO = 'relevo_no_usado'
 
 /**
  * hz:5e806e4b:D7 (B′) · el `code` del 401 de una sesión cerrada: `SESSION_SWITCHED_USER` sólo si la cerró un relevo, para
@@ -31,6 +35,8 @@ export async function createSession(
     authMethod: AuthMethod
     parentSessionId?: string | null
     strongAuthAt?: Date | null
+    /** hz:4e87da3e:D2 · sesión de relevo que espera su primer uso para cerrar a la de `parentSessionId`. */
+    pendienteDeUso?: boolean
   },
   client: Prisma.TransactionClient = prisma,
 ): Promise<Session> {
@@ -46,6 +52,7 @@ export async function createSession(
       authMethod: input.authMethod,
       parentSessionId: input.parentSessionId ?? null,
       strongAuthAt: input.strongAuthAt ?? null,
+      ...(input.pendienteDeUso ? { pendienteDeUso: true } : {}),
     },
   })
 }
@@ -123,11 +130,25 @@ export async function revokeSessionsForDevice(input: { venueId: string; deviceId
   // la de quien entra; sin él, «Sacar aparato» justo en medio no encontraba nada vivo y la sesión nueva nacía viva.
   const cerradas = await prisma.$transaction(async tx => {
     await tomarCandadoDelAparato(tx, deviceId)
-    return tx.session.updateManyAndReturn({
-      where: { venueId: input.venueId, deviceId, revokedAt: null },
-      data: { revokedAt: new Date(), revokedReason: input.reason },
-      select: { id: true },
+    const ahora = new Date()
+    const directas = await tx.session.updateManyAndReturn({
+      // hz:4e87da3e:D13: también la que nació en otra sucursal y ya recibió llave de ésta (el POS se cambió de sucursal).
+      where: { deviceId, revokedAt: null, OR: [{ venueId: input.venueId }, { venuesConLlave: { has: input.venueId } }] },
+      data: { revokedAt: ahora, revokedReason: input.reason },
+      select: { id: true, pendienteDeUso: true, parentSessionId: true },
     })
+    // hz:4e87da3e:D2 (Codex código r1 #1): una sesión de relevo PENDIENTE todavía no cerró a la de quien salía (que puede estar
+    // anotada en otra sucursal si cambió de sucursal en el POS). Antes de D2 el PIN ya la había cerrado; sacar el aparato la cierra
+    // también, sólo si vive en ESTE aparato.
+    const padres = directas.filter(s => s.pendienteDeUso && s.parentSessionId).map(s => s.parentSessionId as string)
+    const arrastradas = padres.length
+      ? await tx.session.updateManyAndReturn({
+          where: { id: { in: padres }, deviceId, revokedAt: null },
+          data: { revokedAt: ahora, revokedReason: input.reason },
+          select: { id: true },
+        })
+      : []
+    return [...directas, ...arrastradas]
   })
   if (cerradas.length === 0) return 0
 
@@ -152,11 +173,128 @@ export async function motivoDelCierre(sessionId: string, client: Prisma.Transact
 }
 
 /**
+ * hz:4e87da3e:D2 (dirección F) · el primer uso de la sesión de quien entra cierra a quien sale.
+ *
+ * El relevo de ANDROID/WINDOWS ≥ 2.25.24 (`switchUserByPin`) crea a B «pendiente» y NO cierra a A: si la respuesta del PIN se
+ * pierde, la tablet sigue con A, que sigue viva, y nadie sale a «Iniciar sesión». Cuando la tablet usa la llave de B por primera
+ * vez (cualquier petición, socket, renovación o «Cerrar sesión»), esto cierra a A con «switch_user» y deja viva a B; las otras B
+ * pendientes del mismo relevo (un PIN que se mandó dos veces) se cierran sin usarse. Si A ya estaba cerrada por otra cosa (salir,
+ * contraseña, «Sacar aparato»), B muere aquí: nunca da acceso sin que A haya cedido el aparato.
+ *
+ * Con el candado del aparato (el mismo de «Sacar aparato» y del relevo): dos primeros usos a la vez, o un primer uso contra
+ * «Sacar aparato», se esperan. No caduca (N2): una B que no se usó por falta de red no saca a nadie al volver. Nunca atrapa un
+ * error (C3): un fallo de la base se propaga, jamás se contesta «viva» por defecto.
+ */
+/**
+ * hz:4e87da3e:D2 · sin espera en memoria (Codex código r2, dirección A del founder, 3-dic): entre el commit y la lápida de A
+ * (milisegundos) una petición de A que ya venía en camino todavía pasa, igual que en el relevo de siempre. Si se pierde la
+ * confirmación del commit, A deja de servir al vencer su caché (60 s) y su socket al revalidarse.
+ */
+export async function activarSiPendiente(sessionId: string): Promise<{ viva: boolean; motivo: string | null }> {
+  const fila = await prisma.session.findUnique({
+    where: { id: sessionId },
+    select: { deviceId: true, pendienteDeUso: true, revokedAt: true, revokedReason: true },
+  })
+  if (!fila) return { viva: false, motivo: null }
+  if (fila.revokedAt) return { viva: false, motivo: fila.revokedReason ?? null }
+  if (!fila.pendienteDeUso) return { viva: true, motivo: null }
+
+  const r = await prisma.$transaction(async tx => {
+    if (fila.deviceId) await tomarCandadoDelAparato(tx, fila.deviceId)
+    const b = await tx.session.findUnique({
+      where: { id: sessionId },
+      select: {
+        staffId: true,
+        venueId: true,
+        deviceId: true,
+        parentSessionId: true,
+        pendienteDeUso: true,
+        revokedAt: true,
+        revokedReason: true,
+      },
+    })
+    if (!b) return { viva: false, motivo: null }
+    if (b.revokedAt) return { viva: false, motivo: b.revokedReason ?? null }
+    if (!b.pendienteDeUso) return { viva: true, motivo: null } // otro primer uso ganó mientras se esperaba el candado
+
+    // Codex código r1 #3: B se TOMA con CAS antes de tocar a A. «Cerrar todas mis sesiones» no toma el candado del aparato: si la
+    // cerró entre la lectura de arriba y aquí, A no se toca y B queda muerta con su motivo.
+    const tomada = await tx.session.updateMany({
+      where: { id: sessionId, revokedAt: null, pendienteDeUso: true },
+      data: { pendienteDeUso: false },
+    })
+    if (tomada.count === 0) {
+      const ahoraB = await tx.session.findUnique({ where: { id: sessionId }, select: { revokedAt: true, revokedReason: true } })
+      return ahoraB?.revokedAt ? { viva: false, motivo: ahoraB.revokedReason ?? null } : { viva: true, motivo: null }
+    }
+
+    const ahora = new Date()
+    const saliente = b.parentSessionId
+      ? await tx.session.updateManyAndReturn({
+          where: { id: b.parentSessionId, revokedAt: null },
+          data: { revokedAt: ahora, revokedReason: MOTIVO_RELEVO },
+          select: { id: true, staffId: true },
+        })
+      : []
+    if (saliente.length === 0) {
+      await tx.session.updateMany({
+        where: { id: sessionId, revokedAt: null },
+        data: { revokedAt: ahora, revokedReason: MOTIVO_RELEVO_NO_USADO },
+      })
+      return { viva: false, motivo: MOTIVO_RELEVO_NO_USADO, cerradas: [sessionId] }
+    }
+    // N3: del MISMO aparato (índice [deviceId, revokedAt]) y del MISMO relevo. Unas cuantas: un PIN mandado varias veces.
+    const hermanas = b.deviceId
+      ? await tx.session.updateManyAndReturn({
+          where: {
+            deviceId: b.deviceId,
+            revokedAt: null,
+            pendienteDeUso: true,
+            parentSessionId: b.parentSessionId,
+            id: { not: sessionId },
+          },
+          data: { revokedAt: ahora, revokedReason: MOTIVO_RELEVO_NO_USADO },
+          select: { id: true },
+        })
+      : []
+    return {
+      viva: true,
+      motivo: null,
+      relevo: { saliente: saliente[0], entrante: b },
+      cerradas: hermanas.map(h => h.id),
+    }
+  })
+
+  // Después del commit, lo que hacía el relevo al cerrar a A (hz:5e806e4b:D7: la lápida la publica quien cerró, con su motivo).
+  for (const id of 'cerradas' in r ? (r.cerradas ?? []) : []) await invalidateSession(id, MOTIVO_RELEVO_NO_USADO)
+  if ('relevo' in r && r.relevo) {
+    const { saliente, entrante } = r.relevo
+    await invalidateSession(saliente.id, MOTIVO_RELEVO)
+    socketManager.disconnectBySession(saliente.id)
+    // N6: la bitácora del relevo va aquí: un PIN bueno cuya respuesta se perdió no cambió de manos el aparato.
+    void logAction({
+      action: 'POS_USER_SWITCHED',
+      entity: 'Session',
+      entityId: sessionId,
+      staffId: entrante.staffId,
+      venueId: entrante.venueId,
+      data: { sesionSaliente: saliente.id, staffSaliente: saliente.staffId, method: 'pin' },
+    })
+  }
+  return { viva: r.viva, motivo: r.motivo }
+}
+
+/**
  * ¿Sigue viva, y si no, por qué se cerró? Una sola lectura (hz:5e806e4b:D7: el motivo viaja en la MISMA consulta).
  * Una sesión inexistente nunca cuenta como viva — mismo resultado que una ya revocada, sin motivo.
+ * hz:4e87da3e:D2: una sesión de relevo pendiente se activa aquí, en su primer uso (HTTP, sockets, panel, sesión de campo).
  */
 export async function estadoDeSesion(sessionId: string): Promise<{ viva: boolean; motivo: string | null }> {
-  const session = await prisma.session.findUnique({ where: { id: sessionId }, select: { revokedAt: true, revokedReason: true } })
+  const session = await prisma.session.findUnique({
+    where: { id: sessionId },
+    select: { revokedAt: true, revokedReason: true, pendienteDeUso: true },
+  })
   if (!session) return { viva: false, motivo: null }
+  if (session.revokedAt === null && session.pendienteDeUso) return activarSiPendiente(sessionId)
   return { viva: session.revokedAt === null, motivo: session.revokedAt === null ? null : (session.revokedReason ?? null) }
 }

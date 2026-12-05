@@ -172,6 +172,96 @@ describe('rangoComparado · la pasada exhaustiva de la promesa', () => {
   })
 })
 
+/**
+ * Día de negocio (hz:117e7d39:D6, hallazgo #10): con la marca, el panel manda las 4:00 de un día → las 3:59:59.999 del siguiente.
+ * Esos bordes son días completos (como los de medianoche) y un mes de negocio se compara contra el mes de negocio anterior.
+ */
+describe('rangoComparado · días de negocio (4:00 → 3:59:59.999)', () => {
+  const inicioNegocio = (d: string, zona = MX) => dia(`${d}T04:00`, zona).toUTC().toISO()!
+  const finNegocio = (d: string, zona = MX) => dia(`${d}T04:00`, zona).plus({ days: 1 }).minus({ milliseconds: 1 }).toUTC().toISO()!
+  function deNegocio(desde: string, hasta: string, con: 'previous_period' | 'previous_year', ahora: Date, zona = MX) {
+    const res = rangoComparado(inicioNegocio(desde, zona), finNegocio(hasta, zona), con, zona, ahora)
+    if (res.status !== 'ok') return res
+    return {
+      status: res.status,
+      base: `${local(res.base.startDate, zona)} → ${local(res.base.endDate, zona)}`,
+      comparado: `${local(res.comparado.startDate, zona)} → ${local(res.comparado.endDate, zona)}`,
+      untilSameTime: res.untilSameTime,
+      matchedWeekday: res.matchedWeekday,
+    }
+  }
+  const el8 = DateTime.fromISO('2026-12-08T12:00', { zone: MX }).toJSDate()
+
+  it('el día de negocio del 5 contra el del 4; contra el año pasado, 52 semanas antes (mismo día de la semana)', () => {
+    expect(deNegocio('2026-12-05', '2026-12-05', 'previous_period', el8)).toEqual({
+      status: 'ok',
+      base: '2026-12-05 04:00:00.000 → 2026-12-06 03:59:59.999',
+      comparado: '2026-12-04 04:00:00.000 → 2026-12-05 03:59:59.999',
+      untilSameTime: false,
+      matchedWeekday: false,
+    })
+    expect(deNegocio('2026-12-05', '2026-12-05', 'previous_year', el8)).toMatchObject({
+      comparado: '2025-12-06 04:00:00.000 → 2025-12-07 03:59:59.999',
+      matchedWeekday: true,
+    })
+  })
+
+  it('🔴 «Hoy» a la 1:30 a. m. del 6 (el día de negocio del 5, a la mitad): contra el 4 hasta la 1:30 del 5', () => {
+    const madrugada = DateTime.fromISO('2026-12-06T01:30', { zone: MX }).toJSDate()
+    expect(deNegocio('2026-12-05', '2026-12-05', 'previous_period', madrugada)).toMatchObject({
+      base: '2026-12-05 04:00:00.000 → 2026-12-06 01:30:00.000',
+      comparado: '2026-12-04 04:00:00.000 → 2026-12-05 01:30:00.000',
+      untilSameTime: true,
+    })
+  })
+
+  it('🔴 diciembre de negocio (1-dic 4:00 → 1-ene 3:59:59.999) contra noviembre de negocio completo', () => {
+    const enero = DateTime.fromISO('2027-01-05T12:00', { zone: MX }).toJSDate()
+    expect(deNegocio('2026-12-01', '2026-12-31', 'previous_period', enero)).toMatchObject({
+      base: '2026-12-01 04:00:00.000 → 2027-01-01 03:59:59.999',
+      comparado: '2026-11-01 04:00:00.000 → 2026-12-01 03:59:59.999',
+      untilSameTime: false,
+    })
+    // Contra el año pasado: el mismo mes de negocio (no 52 semanas, aunque sean 31 días).
+    expect(deNegocio('2026-12-01', '2026-12-31', 'previous_year', enero)).toMatchObject({
+      comparado: '2025-12-01 04:00:00.000 → 2026-01-01 03:59:59.999',
+      matchedWeekday: false,
+    })
+  })
+
+  it('«Este mes» de negocio a la mitad: contra el mes de negocio anterior hasta la misma hora', () => {
+    const el15 = DateTime.fromISO('2026-12-15T14:00', { zone: MX }).toJSDate()
+    expect(deNegocio('2026-12-01', '2026-12-31', 'previous_period', el15)).toMatchObject({
+      base: '2026-12-01 04:00:00.000 → 2026-12-15 14:00:00.000',
+      comparado: '2026-11-01 04:00:00.000 → 2026-11-15 14:00:00.000',
+      untilSameTime: true,
+    })
+  })
+
+  it('una semana de negocio (lunes a domingo): la anterior y 52 semanas antes', () => {
+    expect(deNegocio('2026-11-30', '2026-12-06', 'previous_period', el8)).toMatchObject({
+      comparado: '2026-11-23 04:00:00.000 → 2026-11-30 03:59:59.999',
+    })
+    expect(deNegocio('2026-11-30', '2026-12-06', 'previous_year', el8)).toMatchObject({
+      comparado: '2025-12-01 04:00:00.000 → 2025-12-08 03:59:59.999',
+      matchedWeekday: true,
+    })
+  })
+
+  it('🔴 un año de días de negocio cuenta sus fechas de negocio (366 sí; 367, tooLong)', () => {
+    const lejos = DateTime.fromISO('2028-01-01T12:00', { zone: MX }).toJSDate()
+    expect(deNegocio('2025-12-01', '2026-12-01', 'previous_period', lejos)).toMatchObject({ status: 'ok' })
+    expect(deNegocio('2025-11-30', '2026-12-01', 'previous_period', lejos)).toEqual({ status: 'tooLong' })
+  })
+
+  it('Tijuana: el día de negocio del 5 contra el del 4, en su reloj', () => {
+    const tj = 'America/Tijuana'
+    expect(deNegocio('2026-12-05', '2026-12-05', 'previous_period', el8, tj)).toMatchObject({
+      comparado: '2026-12-04 04:00:00.000 → 2026-12-05 03:59:59.999',
+    })
+  })
+})
+
 describe('cambioDe · la diferencia, el % y «nuevo»', () => {
   it('sube y baja con su %, de un decimal', () => {
     expect(cambioDe(1200, 1000)).toEqual({ difference: 200, percent: 20, isNew: false })

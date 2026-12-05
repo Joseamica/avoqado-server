@@ -4,6 +4,7 @@ import * as ventasPorHoraLaboralService from '../../services/dashboard/ventasPor
 import { tienePermisoEnVenue } from '../../middlewares/permissionFlag.middleware'
 import { BasicMetricsDetailsQuery, BasicMetricsQuery, GeneralStatsQuery } from '../../schemas/dashboard/generalStats.schema'
 import { ForbiddenError } from '../../errors/AppError'
+import { pideDiaDeNegocio } from '../../utils/diaDeNegocio'
 
 /**
  * Controller para obtener estadísticas generales del dashboard
@@ -39,7 +40,8 @@ export async function getBasicMetrics(
     const { venueId } = req.params
     const filters = req.query
 
-    const basicMetrics = await generalStatsService.getBasicMetricsData(venueId, filters)
+    // hz:117e7d39:D6: el día de la semana con el día de negocio sólo si el panel manda la marca.
+    const basicMetrics = await generalStatsService.getBasicMetricsData(venueId, filters, { diaDeNegocio: pideDiaDeNegocio(req.query) })
 
     res.status(200).json(basicMetrics)
   } catch (error) {
@@ -97,7 +99,7 @@ export async function getChartData(
       throw new ForbiddenError('Necesitas permiso de Reservaciones para ver esta gráfica')
     }
 
-    const chartData = await generalStatsService.getChartData(venueId, chartType, filters)
+    const chartData = await generalStatsService.getChartData(venueId, chartType, filters, { diaDeNegocio: pideDiaDeNegocio(req.query) })
 
     res.status(200).json(chartData)
   } catch (error) {

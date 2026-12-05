@@ -9,6 +9,8 @@ import { getSalesSummary } from '@/services/dashboard/sales-summary.dashboard.se
 import type { SalesBreakdownRow } from '@/services/dashboard/salesSummaryCanales'
 import { AVISO_PUENTE_QR_CAIDO } from '@/services/legacy/qrPayments.legacy.service'
 import { RESPUESTA_RANGO_FUERA_DEL_PLAN, rangoBloqueadoPorPlan } from '@/services/dashboard/salesSummaryPlanRange'
+import { finDelDiaDeNegocio, hoyDeNegocio, inicioDelDiaDeNegocio } from '@/utils/diaDeNegocio'
+import { addCivilDays } from '@/utils/venueDateKeys'
 
 /** El nombre que ve el dueño en el panel (Reportes › Resumen de ventas › Ventas por canal). */
 export const NOMBRE_DEL_CANAL: Record<string, string> = {
@@ -44,8 +46,9 @@ const conNombre = (filas: SalesBreakdownRow[] | undefined, nombres: Record<strin
   (filas ?? []).map(f => ({ ...f, label: nombres[f.key] ?? f.key }))
 
 /**
- * El rango en días del negocio, igual que el panel: sin fechas, hoy y los seis días anteriores (`getLast7Days` del DASHBOARD; Codex r2
- * #7). Una fecha que no existe (2026-02-30) o al revés se rechaza en vez de moverse sola.
+ * El rango en días de NEGOCIO (hz:117e7d39:D6: de las 4:00 a. m. a 1 ms antes de las 4:00 del día siguiente), igual que el panel: sin
+ * fechas, hoy de negocio y los seis días anteriores (`getLast7Days` del DASHBOARD; Codex r2 #7); a la 1:30 a. m. «hoy» todavía es ayer.
+ * Una fecha que no existe (2026-02-30) o al revés se rechaza en vez de moverse sola.
  */
 export function rangoDelNegocio(
   tz: string,
@@ -54,19 +57,18 @@ export function rangoDelNegocio(
 ): { startDate: string; endDate: string } | { error: string } {
   // Sólo vale un día que existe tal cual en la zona del negocio: Luxon movería un día saltado (Samoa, 30-dic-2011) al siguiente
   // (Codex r10 #2).
-  const dia = (s: string) => {
+  const existe = (s: string) => {
     const d = DateTime.fromFormat(s, 'yyyy-MM-dd', { zone: tz })
-    return d.isValid && d.toFormat('yyyy-MM-dd') === s ? d : DateTime.invalid('el día no existe en la zona del negocio')
+    return d.isValid && d.toFormat('yyyy-MM-dd') === s
   }
-  const hoy = DateTime.now().setZone(tz)
   // Omitida es `undefined`; una fecha vacía ("") se rechaza como inválida, no se toma como omitida (Codex r9 #1).
-  const hasta = toDate !== undefined ? dia(toDate) : hoy
+  const hasta = toDate !== undefined ? toDate : hoyDeNegocio(tz)
   // Sin inicio, los siete días que terminan en el fin (hoy, si tampoco hay fin): sólo con un fin antiguo no sale un rango al revés
   // (Codex r8 #1).
-  const desde = fromDate !== undefined ? dia(fromDate) : hasta.minus({ days: 6 })
-  if (!desde.isValid || !hasta.isValid) return { error: 'Las fechas van como AAAA-MM-DD y tienen que existir (por ejemplo 2026-11-01).' }
-  if (desde.startOf('day') > hasta.startOf('day')) return { error: 'La fecha de inicio va antes que la de fin.' }
-  return { startDate: desde.startOf('day').toUTC().toISO()!, endDate: hasta.endOf('day').toUTC().toISO()! }
+  const desde = fromDate !== undefined ? fromDate : existe(hasta) ? addCivilDays(hasta, -6) : hasta
+  if (!existe(desde) || !existe(hasta)) return { error: 'Las fechas van como AAAA-MM-DD y tienen que existir (por ejemplo 2026-11-01).' }
+  if (desde > hasta) return { error: 'La fecha de inicio va antes que la de fin.' }
+  return { startDate: inicioDelDiaDeNegocio(desde, tz).toISOString(), endDate: finDelDiaDeNegocio(hasta, tz).toISOString() }
 }
 
 /**
@@ -101,7 +103,7 @@ export function registerSalesByChannelTools(server: McpServer, scope: McpScope) 
       // sólo «hoy». Sin fecha de inicio y con el fin en hoy (o sin fin) se le da «hoy» en vez de rechazarlo (Codex r7 #1); un
       // histórico pedido a propósito recibe el aviso del panel.
       if (await rangoBloqueadoPorPlan(venueId, window.startDate, window.endDate)) {
-        const hoy = DateTime.now().setZone(tz).toFormat('yyyy-MM-dd')
+        const hoy = hoyDeNegocio(tz)
         if (fromDate || (toDate && toDate !== hoy))
           return text({ ok: false, planRequired: true, error: RESPUESTA_RANGO_FUERA_DEL_PLAN.message })
         window = rangoDelNegocio(tz, hoy, hoy) as { startDate: string; endDate: string }
