@@ -332,7 +332,8 @@ describe('Cancelar un vale externo: el insumo regresa al costo con que salió (D
     expect(lote.costPerUnit.toFixed(4)).toBe('0.0200')
   })
 
-  it('salidas que caben una por una pero juntas no caben en Decimal(10,4): la cancelación pasa y el regreso va sin costo (Codex r1 #3)', async () => {
+  it('salidas que caben una por una pero juntas no caben en Decimal(10,4): regresa al vigente y la cancelación pasa (Codex r1 #3, r2 #3)', async () => {
+    // Un lote de 2 kg a $600,000/kg no podría volver a salir de una vez (su USAGE de $1,200,000 no cabe) ni guardar su ajuste.
     const { rawMaterialId, productId } = await insumoConLotes(
       [
         { kg: 1, costo: 600000 },
@@ -346,11 +347,27 @@ describe('Cancelar un vale externo: el insumo regresa al costo con que salió (D
     await cancelar(ticket.id)
 
     const { lote, movimiento } = await regresoDe(ticket.id)
-    expect(lote.costPerUnit.toFixed(4)).toBe('600000.0000')
+    expect(lote.costPerUnit.toFixed(4)).toBe('20.0000')
     expect(lote.remainingQuantity.toFixed(3)).toBe('2.000')
-    expect(movimiento.costImpact).toBeNull()
+    expect(movimiento.costImpact!.toFixed(4)).toBe('40.0000')
     const rm = await prisma.rawMaterial.findUniqueOrThrow({ where: { id: rawMaterialId } })
     expect(rm.currentStock.toFixed(3)).toBe('2.000')
+  })
+
+  it('el lote del que salió estaba en otra unidad (el insumo pasó a gramos ANTES de emitir): regresa al vigente (Codex r2 #1)', async () => {
+    const { rawMaterialId, productId } = await insumoConLotes([{ kg: 1, costo: 80 }], '1.000')
+    // El insumo pasa a gramos con su lote en kg todavía; la receta pide 1 «kg» que ahora se descuenta como 1 g del lote en kg.
+    await prisma.rawMaterial.update({
+      where: { id: rawMaterialId },
+      data: { unit: Unit.GRAM, costPerUnit: new Prisma.Decimal('0.08') },
+    })
+    await prisma.recipeLine.updateMany({ where: { rawMaterialId }, data: { unit: Unit.GRAM } })
+    const ticket = await emitir(productId)
+
+    await cancelar(ticket.id)
+
+    const { lote } = await regresoDe(ticket.id)
+    expect(lote.costPerUnit.toFixed(4)).toBe('0.0800')
   })
 
   it('un promedio que no cabe en Decimal(10,4) por unidad: regresa al vigente (Codex r1 #3)', async () => {

@@ -3515,8 +3515,10 @@ const COSTO_MAXIMO_DECIMAL_10_4 = new Prisma.Decimal('999999.9999')
  *
  * Regresa al VIGENTE, como antes de D39, si lo guardado no es de fiar (Codex D39 r1):
  * - las salidas no suman exactamente la reserva (p. ej. un ajuste a mano con la misma referencia), o no hay primera salida;
- * - alguna salida está en otra unidad que la del insumo hoy (se cambió kg ↔ g: el costo por kg no vale por g);
- * - el promedio no cabe en Decimal(10,4).
+ * - alguna salida, o el lote del que salió, está en otra unidad que la del insumo hoy (se cambió kg ↔ g antes o después de
+ *   emitir: el costo por kg no vale por g);
+ * - el promedio, o el promedio por la cantidad que regresa, no cabe en Decimal(10,4): el lote de regreso no podría volver a
+ *   salir de una vez (su USAGE no cabría) y la cancelación misma tronaría al guardar su ajuste.
  * Las salidas se buscan en una ventana de minutos alrededor de la primera: la misma transacción las escribió, y así la consulta
  * no recorre el historial entero del insumo (sólo hay índice por insumo y por fecha, no por `reference`).
  */
@@ -3546,8 +3548,9 @@ async function costoConQueSalioLaReserva(
     SELECT SUM(-m.quantity) AS cantidad,
            SUM(-m.quantity) FILTER (WHERE m."costImpact" IS NOT NULL) AS "cantidadConCosto",
            SUM(-m."costImpact") FILTER (WHERE m."costImpact" IS NOT NULL) AS costo,
-           COUNT(*) FILTER (WHERE m.unit::text <> ${material.unit}) AS "otraUnidad"
+           COUNT(*) FILTER (WHERE m.unit::text <> ${material.unit} OR b.unit::text <> ${material.unit}) AS "otraUnidad"
       FROM "RawMaterialMovement" m
+      LEFT JOIN "StockBatch" b ON b.id = m."batchId"
       JOIN primera p
         ON m."createdAt" BETWEEN p."createdAt" - INTERVAL '1 minute' AND p."createdAt" + INTERVAL '10 minutes'
      WHERE m."venueId" = ${venueId}
@@ -3574,7 +3577,12 @@ async function costoConQueSalioLaReserva(
   }
   const costo = new Prisma.Decimal(fila?.costo ?? 0).add(cantidad.sub(cantidadConCosto).mul(vigente))
   const porUnidad = costo.div(cantidad).toDecimalPlaces(4)
-  if (porUnidad.greaterThan(COSTO_MAXIMO_DECIMAL_10_4)) return vigente
+  if (
+    porUnidad.greaterThan(COSTO_MAXIMO_DECIMAL_10_4) ||
+    porUnidad.mul(reservation.quantityBaseUnits).toDecimalPlaces(4).greaterThan(COSTO_MAXIMO_DECIMAL_10_4)
+  ) {
+    return vigente
+  }
   return porUnidad
 }
 
@@ -3684,17 +3692,6 @@ async function releaseRawMaterialReservation(
   )
   const previousStock = material.currentStock
   const newStock = previousStock.add(reservation.quantityBaseUnits)
-  // Varias salidas que cabían una por una pueden sumar más de lo que cabe en Decimal(10,4): el regreso se guarda sin costo y se
-  // avisa, en vez de tumbar la cancelación y dejar el insumo descontado (Codex D39 r1; mismo trato que `costoDelFaltante`).
-  const impacto = new Prisma.Decimal(batch.costPerUnit).mul(reservation.quantityBaseUnits).toDecimalPlaces(4)
-  const costoDelAjuste = impacto.greaterThan(COSTO_MAXIMO_DECIMAL_10_4) ? null : impacto
-  if (!costoDelAjuste) {
-    logger.error('🚨 [Vales por área] Costo del regreso fuera de rango: el movimiento se guarda sin costo', {
-      reservationId: reservation.id,
-      rawMaterialId: reservation.inventoryId,
-      costo: impacto.toString(),
-    })
-  }
   await tx.rawMaterial.update({ where: { id: reservation.inventoryId }, data: { currentStock: newStock } })
   const movement = await tx.rawMaterialMovement.create({
     data: {
@@ -3706,7 +3703,7 @@ async function releaseRawMaterialReservation(
       unit: material.unit,
       previousStock,
       newStock,
-      costImpact: costoDelAjuste,
+      costImpact: batch.costPerUnit.mul(reservation.quantityBaseUnits),
       reason: 'Reversa de vale por área externo cancelado',
       reference,
       createdBy: staffId,
