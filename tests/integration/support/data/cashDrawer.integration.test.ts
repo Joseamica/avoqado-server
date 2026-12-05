@@ -71,12 +71,24 @@ const say = async (day: Exclude<Day, 'other'> = 'today') => answered(await ask(d
  * Las `hh:mm` del día de NEGOCIO de la CDMX de hace `days` días (0 = hoy), escritas como texto en su zona: de 0 a 3, la madrugada que le
  * sigue (S2). A las 02:00 del sábado, hoy es el viernes y `local('01:00')` es el sábado a la 01:00.
  */
-const local = (hhmm: string, days = 0) => {
-  const dia = addCivilDays(hoyDeNegocio(CDMX), -days)
+const local = (hhmm: string, days = 0, now = new Date()) => {
+  const dia = addCivilDays(hoyDeNegocio(CDMX, now), -days)
   return fromZonedTime(`${Number(hhmm.slice(0, 2)) < HORA_DE_CORTE ? addCivilDays(dia, 1) : dia}T${hhmm}:00`, CDMX)
 }
-/** Hace `minutes` minutos, sin salirse de hoy: las pruebas corren a cualquier hora (a las 04:10, «hace 30 min» sería ayer). */
-const earlier = (minutes: number) => new Date(Math.max(local('04:00').getTime(), Date.now() - minutes * 60_000))
+/** La ventana más larga que usan las pruebas con `earlier` (hoy, «hace 50 min»). */
+const EARLIER_WINDOW_MIN = 60
+/**
+ * Hace `minutes` minutos, sin salirse de hoy: las pruebas corren a cualquier hora (a las 04:10, «hace 30 min» sería ayer). Si todavía no
+ * pasa una hora desde el corte (04:00–04:59), los «hace N min» se comprimen entre el corte y ahora en el MISMO orden y sin repetirse: antes
+ * se recortaban todos a las 04:00 y dos cajas quedaban con la misma apertura (hz:211a4ce9:D2, la prueba «parity» tomaba la equivocada).
+ */
+const earlier = (minutes: number, now = new Date()) => {
+  if (minutes >= EARLIER_WINDOW_MIN) throw new Error(`earlier(${minutes}): usa local() para más de ${EARLIER_WINDOW_MIN - 1} min`)
+  const start = local('04:00', 0, now).getTime()
+  const sinceCut = now.getTime() - start
+  if (sinceCut >= EARLIER_WINDOW_MIN * 60_000) return new Date(now.getTime() - minutes * 60_000)
+  return new Date(start + Math.floor((sinceCut * (EARLIER_WINDOW_MIN - minutes)) / EARLIER_WINDOW_MIN))
+}
 /** Hoy a esa hora, pero nunca en el futuro: a las 04:30, «hoy a las 05:00» todavía no pasa. */
 const todayAt = (hhmm: string) => new Date(Math.max(local('04:00').getTime(), Math.min(local(hhmm).getTime(), Date.now() - 60_000)))
 const hour = (d: Date) => fmtTime(d, CDMX)
@@ -85,6 +97,26 @@ const today = () => dayBounds('today', { timezone: CDMX, now: new Date() })
 
 /** Ana López y Luis Pérez, con su fila en Norte. */
 const people = async () => ({ ana: await seedCashier(f.northId, 'Ana', 'López'), luis: await seedCashier(f.northId, 'Luis', 'Pérez') })
+
+// hz:211a4ce9:D2: entre las 04:00 y las 04:59 de la CDMX, `earlier` recortaba todo a las 04:00 y la prueba «parity» (abajo) tomaba la caja
+// equivocada. Aquí el reloj va por parámetro: no necesita esperar a la madrugada para fallar.
+describe('the clock helper earlier() at any hour of the business day', () => {
+  const at = (hhmmss: string) => fromZonedTime(`2026-12-05T${hhmmss}`, CDMX)
+  const MINUTES = [50, 48, 45, 43, 40, 38, 35, 33, 30, 28, 25, 20, 15, 10]
+
+  it.each(['04:00:01', '04:10:00', '04:30:00', '04:49:00', '04:59:59'])('at %s: same order, never repeated, between the cut and now', t => {
+    const now = at(t)
+    const times = MINUTES.map(m => earlier(m, now).getTime())
+    for (let i = 1; i < times.length; i++) expect(times[i]).toBeGreaterThan(times[i - 1])
+    expect(times[0]).toBeGreaterThanOrEqual(at('04:00:00').getTime())
+    expect(times[times.length - 1]).toBeLessThanOrEqual(now.getTime())
+  })
+
+  it.each(['05:00:00', '12:00:00', '23:59:00', '02:00:00'])('at %s: exactly «hace N min», as before', t => {
+    const now = at(t)
+    for (const m of MINUTES) expect(earlier(m, now).getTime()).toBe(now.getTime() - m * 60_000)
+  })
+})
 
 describe('case 44: opened and closed the same day or on different days', () => {
   it('opened and closed today', async () => {
