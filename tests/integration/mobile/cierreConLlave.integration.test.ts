@@ -23,6 +23,7 @@ let orgId: string
 let venueId: string
 let otraId: string
 let staffId: string
+let otroId: string
 
 beforeAll(async () => {
   const org = await prisma.organization.create({
@@ -40,6 +41,8 @@ beforeAll(async () => {
   staffId = (await prisma.staff.create({ data: { email: `ccl-${suffix}@example.test`, firstName: 'Caja', lastName: 'Prueba' } })).id
   await prisma.staffVenue.create({ data: { staffId, venueId, role: 'MANAGER' } })
   await prisma.staffVenue.create({ data: { staffId, venueId: otraId, role: 'MANAGER' } })
+  otroId = (await prisma.staff.create({ data: { email: `ccl-otra-${suffix}@example.test`, firstName: 'Otra', lastName: 'Cajera' } })).id
+  await prisma.staffVenue.create({ data: { staffId: otroId, venueId, role: 'MANAGER' } })
 })
 
 afterAll(async () => {
@@ -49,8 +52,8 @@ afterAll(async () => {
   await prisma.cashDrawerSession.deleteMany({ where: { venueId: { in: venues } } })
   await prisma.shift.deleteMany({ where: { venueId: { in: venues } } })
   await prisma.activityLog.deleteMany({ where: { venueId: { in: venues } } })
-  await prisma.staffVenue.deleteMany({ where: { staffId } })
-  await prisma.staff.delete({ where: { id: staffId } })
+  await prisma.staffVenue.deleteMany({ where: { staffId: { in: [staffId, otroId].filter(Boolean) } } })
+  await prisma.staff.deleteMany({ where: { id: { in: [staffId, otroId].filter(Boolean) } } })
   await prisma.venue.deleteMany({ where: { id: { in: venues } } })
   await prisma.organization.delete({ where: { id: orgId } })
   await prisma.$disconnect()
@@ -61,9 +64,12 @@ afterEach(() => jest.restoreAllMocks())
 
 let n = 0
 const llave = () => `close-${suffix}-${++n}`
-// Cada caja con su turno nuevo: un turno que otra prueba dejó abierto (cierre automático, TPV) no se hereda.
+// Cada caja con su turno nuevo: un turno que otra prueba dejó abierto o CLOSING (cierre automático, TPV, r4 #2) no se hereda.
 const abrirConTurno = async (v = venueId) => {
-  await prisma.shift.updateMany({ where: { venueId: v, status: 'OPEN' }, data: { status: 'CLOSED', endTime: new Date() } })
+  await prisma.shift.updateMany({
+    where: { venueId: v, status: { in: ['OPEN', 'CLOSING'] } },
+    data: { status: 'CLOSED', endTime: new Date() },
+  })
   return openSession({ venueId: v, staffId, staffName: 'Caja Prueba', startingAmount: 500 })
 }
 const abrir = async (v = venueId) => (await abrirConTurno(v)).id
@@ -199,5 +205,59 @@ describe('cierre de caja con llave', () => {
     expect(b.shiftId).toBeTruthy()
     expect(b.shiftId).not.toBe(shiftId)
     await cerrar({ sessionId: b.id, localId: llave() })
+  })
+
+  // r4 #2: el turno de la caja quedó CLOSING (otro cierre lo reclamó y puede terminar o volver a OPEN). El 200 sólo sale con el turno CLOSED.
+  const cajaConTurnoClosing = async () => {
+    const { id, shiftId } = await abrirConTurno()
+    const k = llave()
+    jest.spyOn(turnoDeCaja, 'cerrarTurnoDeCaja').mockResolvedValueOnce({ conConteo: false, motivo: 'CIERRE_EN_CURSO' })
+    await cerrar({ sessionId: id, localId: k })
+    await prisma.shift.update({ where: { id: shiftId as string }, data: { status: 'CLOSING' } })
+    return { id, shiftId: shiftId as string, k }
+  }
+  // Ojo: una consulta de Prisma es perezosa; sin `.then()` el cambio programado nunca corre.
+  const estadoDelTurno = async (shiftId: string) => (await prisma.shift.findUnique({ where: { id: shiftId } }))?.status
+
+  it('🔴 r4 #2 el turno sigue CLOSING todo el tiempo de espera → 500 (el POS reintenta), nunca 200', async () => {
+    const { id, shiftId, k } = await cajaConTurnoClosing()
+    const inicio = Date.now()
+    await expect(cerrar({ sessionId: id, localId: k })).rejects.toMatchObject({ statusCode: 500 })
+    expect(Date.now() - inicio).toBeGreaterThanOrEqual(4000)
+    expect(await estadoDelTurno(shiftId)).toBe('CLOSING')
+  }, 20000)
+
+  it('🔴 r4 #2 el CLOSING vuelve a OPEN mientras espera → 500, nunca 200', async () => {
+    const { id, shiftId, k } = await cajaConTurnoClosing()
+    const vuelta = setTimeout(() => prisma.shift.update({ where: { id: shiftId }, data: { status: 'OPEN' } }).then(), 1000)
+    await expect(cerrar({ sessionId: id, localId: k })).rejects.toMatchObject({ statusCode: 500 })
+    clearTimeout(vuelta)
+    expect(await estadoDelTurno(shiftId)).toBe('OPEN')
+    // El siguiente reintento sí lo cierra.
+    expect(await cerrar({ sessionId: id, localId: k })).toMatchObject({ sessionId: id, reintento: true })
+    expect(await estadoDelTurno(shiftId)).toBe('CLOSED')
+  }, 20000)
+
+  it('r4 #2 el CLOSING termina en CLOSED mientras espera → 200 de reintento', async () => {
+    const { id, shiftId, k } = await cajaConTurnoClosing()
+    const fin = setTimeout(
+      () => prisma.shift.update({ where: { id: shiftId }, data: { status: 'CLOSED', endTime: new Date() } }).then(),
+      1000,
+    )
+    expect(await cerrar({ sessionId: id, localId: k })).toMatchObject({ sessionId: id, reintento: true })
+    clearTimeout(fin)
+    expect(await estadoDelTurno(shiftId)).toBe('CLOSED')
+  }, 20000)
+
+  it('🔴 r4 #7 el reintento lo manda OTRA sesión → el turno lo firma quien cerró la gaveta, no quien reenvió', async () => {
+    const { id, shiftId } = await abrirConTurno()
+    const k = llave()
+    jest.spyOn(turnoDeCaja, 'cerrarTurnoDeCaja').mockResolvedValueOnce({ conConteo: false, motivo: 'CIERRE_EN_CURSO' })
+    await cerrar({ sessionId: id, localId: k })
+    const r = await closeSession({ venueId, staffId: otroId, staffName: 'Otra Cajera', actualAmount: 480, sessionId: id, localId: k })
+    expect(r).toMatchObject({ sessionId: id, reintento: true })
+    const turno = await prisma.shift.findUnique({ where: { id: shiftId as string } })
+    expect(turno?.status).toBe('CLOSED')
+    expect(turno?.closedById).toBe(staffId)
   })
 })

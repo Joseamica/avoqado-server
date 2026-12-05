@@ -707,31 +707,53 @@ interface CloseSessionParams {
  * uno CLOSING). Sólo con la liga de la gaveta: sin ella no se sabe qué turno es, y cerrar «el abierto» podría cerrar el de otra caja.
  * Si aun así el turno sigue OPEN, no se confirma: el POS recibe un error y reintenta.
  */
+/**
+ * Codex llave-r4 #2: `CLOSING` no es «cerrado» (el vigilante o un fallo lo devuelven a `OPEN`), así que el 200 sólo sale con el turno
+ * `CLOSED`. Si está `CLOSING`, se relee hasta `ESPERA_DEL_TURNO_MS`; si no llega a `CLOSED` (o vuelve a `OPEN`), 500 y el POS reintenta.
+ * Codex llave-r4 #7: el cierre del turno lo firma quien cerró la GAVETA (igual que la reparación de `parejaDeCierre`), no la sesión
+ * que reenvió la petición.
+ */
+const ESPERA_DEL_TURNO_MS = 5000
 async function terminarElTurnoDeEsteCierre(
   venueId: string,
-  caja: { id: string; shiftId: string | null; actualAmount: Decimal | null; overShort: Decimal | null; closingNote: string | null },
-  quien: { staffId: string; staffName: string },
+  caja: {
+    id: string
+    shiftId: string | null
+    actualAmount: Decimal | null
+    overShort: Decimal | null
+    closingNote: string | null
+    closedByStaffId: string | null
+    closedByName: string | null
+  },
 ) {
   if (!caja.shiftId || caja.actualAmount == null) return
-  const abierto = () =>
-    prisma.shift.findFirst({ where: { id: caja.shiftId!, venueId, status: 'OPEN', endTime: null }, select: { id: true } })
-  if (!(await abierto())) return
-  await cerrarTurnoDeCaja({
-    venueId,
-    staffId: quien.staffId,
-    staffName: quien.staffName,
-    source: 'CAJA_MOVIL',
-    yaCerrado: { cashDrawerSessionId: caja.id },
-    conteo: new Prisma.Decimal(caja.actualAmount.toFixed(2)),
-    // El esperado que firmó la gaveta (contado − su diferencia), como el que mandó el primer envío.
-    esperadoDelCajon: caja.overShort != null ? new Prisma.Decimal(caja.actualAmount.minus(caja.overShort).toFixed(2)) : null,
-    shiftIdDeLaGaveta: caja.shiftId,
-    note: caja.closingNote,
-  })
-  if (await abierto()) throw new InternalServerError('El turno de esta caja todavía se está cerrando; vuelve a intentar')
+  const estado = async () =>
+    (await prisma.shift.findFirst({ where: { id: caja.shiftId!, venueId }, select: { status: true } }))?.status ?? 'CLOSED'
+  let turno = await estado()
+  if (turno === 'OPEN') {
+    await cerrarTurnoDeCaja({
+      venueId,
+      staffId: caja.closedByStaffId,
+      staffName: caja.closedByName,
+      source: 'CAJA_MOVIL',
+      yaCerrado: { cashDrawerSessionId: caja.id },
+      conteo: new Prisma.Decimal(caja.actualAmount.toFixed(2)),
+      // El esperado que firmó la gaveta (contado − su diferencia), como el que mandó el primer envío.
+      esperadoDelCajon: caja.overShort != null ? new Prisma.Decimal(caja.actualAmount.minus(caja.overShort).toFixed(2)) : null,
+      shiftIdDeLaGaveta: caja.shiftId,
+      note: caja.closingNote,
+    })
+    turno = await estado()
+  }
+  const hasta = Date.now() + ESPERA_DEL_TURNO_MS
+  while (turno === 'CLOSING' && Date.now() < hasta) {
+    await new Promise(r => setTimeout(r, 250))
+    turno = await estado()
+  }
+  if (turno !== 'CLOSED') throw new InternalServerError('El turno de esta caja todavía se está cerrando; vuelve a intentar')
 }
 
-async function cierreYaHecho(venueId: string, sessionId: string, localId: string, quien: { staffId: string; staffName: string }) {
+async function cierreYaHecho(venueId: string, sessionId: string, localId: string) {
   const caja = await prisma.cashDrawerSession.findFirst({
     where: { id: sessionId, venueId },
     select: {
@@ -741,6 +763,7 @@ async function cierreYaHecho(venueId: string, sessionId: string, localId: string
       actualAmount: true,
       overShort: true,
       closedByStaffId: true,
+      closedByName: true,
       closingNote: true,
       shiftId: true,
     },
@@ -752,7 +775,7 @@ async function cierreYaHecho(venueId: string, sessionId: string, localId: string
   const closedAt = caja.closedAt ? caja.closedAt.toISOString() : null
   const evento = await prisma.cashDrawerEvent.findFirst({ where: { venueId, localId }, select: { sessionId: true, type: true } })
   if (evento?.type === 'CLOSE' && evento.sessionId === caja.id) {
-    await terminarElTurnoDeEsteCierre(venueId, caja, quien)
+    await terminarElTurnoDeEsteCierre(venueId, caja)
     return { sessionId: caja.id, status: 'CLOSED' as const, closedAt, reintento: true as const }
   }
   throw new ConflictError('Esta caja ya se cerró en otro aparato o desde el panel', 'CAJA_YA_CERRADA', {
@@ -810,8 +833,7 @@ export async function closeSession(params: CloseSessionParams) {
     // se reproduce tarde cerraría el turno equivocado con este conteo.
     select: { id: true, startingAmount: true, shiftId: true },
   })
-  if (conLlave && session?.id !== conLlave.sessionId)
-    return cierreYaHecho(venueId, conLlave.sessionId, conLlave.localId, { staffId, staffName })
+  if (conLlave && session?.id !== conLlave.sessionId) return cierreYaHecho(venueId, conLlave.sessionId, conLlave.localId)
   if (!session) {
     throw new NotFoundError('No hay una caja abierta')
   }
@@ -921,7 +943,7 @@ export async function closeSession(params: CloseSessionParams) {
     })
   if (!cierre) {
     if (!conLlave) throw new NotFoundError('No hay una caja abierta')
-    return cierreYaHecho(venueId, conLlave.sessionId, conLlave.localId, { staffId, staffName })
+    return cierreYaHecho(venueId, conLlave.sessionId, conLlave.localId)
   }
   const { closedSession, expectedAmount, overShort } = cierre
 
