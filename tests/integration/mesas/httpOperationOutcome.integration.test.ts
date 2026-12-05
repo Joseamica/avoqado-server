@@ -5368,7 +5368,6 @@ test.each(['assign', 'free-cart', 'simple-tpv', 'mobile', 'reservation', 'check-
           return (await import('@/services/tpv/table.tpv.service')).assignTable(venueId, table.id, authorId, 2)
         case 'free-cart':
           return (await import('@/services/tpv/order.tpv.service')).createOrderWithItems(venueId, {
-            descuentoConPermisoPropio: true,
             staffId: authorId,
             tableId: table.id,
             externalId,

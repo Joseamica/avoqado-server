@@ -329,11 +329,9 @@ describe('(4) la cola sin red nunca rechaza por tope lo que ya pasó', () => {
   it('validateDiscountActive: en la cola el tope no rechaza; vencido o apagado sí, como siempre', () => {
     const lleno = descuento(PROMO, { maxTotalUses: 100, currentUses: 100 })
     expect(() => validateDiscountActive(lleno)).toThrow(/usage limit/)
-    expect(() => validateDiscountActive(lleno, { enLaCola: true, conPermisoPropio: true })).not.toThrow()
-    expect(() => validateDiscountActive({ ...lleno, active: false }, { enLaCola: true, conPermisoPropio: true })).toThrow(/inactive/)
-    expect(() =>
-      validateDiscountActive({ ...lleno, validUntil: new Date(Date.now() - 60_000) }, { enLaCola: true, conPermisoPropio: true }),
-    ).toThrow(/expired/)
+    expect(() => validateDiscountActive(lleno, { enLaCola: true })).not.toThrow()
+    expect(() => validateDiscountActive({ ...lleno, active: false }, { enLaCola: true })).toThrow(/inactive/)
+    expect(() => validateDiscountActive({ ...lleno, validUntil: new Date(Date.now() - 60_000) }, { enLaCola: true })).toThrow(/expired/)
   })
 
   it('🔴 Mostrador: la venta en efectivo de la cola con un «primeros 100» ya lleno ENTRA, con su descuento, y el uso cuenta', async () => {
