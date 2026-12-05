@@ -81,6 +81,60 @@ describe('inventoryRestock.service', () => {
       )
     })
 
+    it('🔴 D33: con el renglón devuelto, cada insumo regresa ligado a la línea CUSTOMER_RETURN de ESE reembolso', async () => {
+      prismaMock.product.findUnique.mockResolvedValue({ id: 'p2', name: 'Latte', inventoryMethod: 'RECIPE', trackInventory: true } as any)
+      prismaMock.recipe.findUnique.mockResolvedValue({
+        id: 'rec1',
+        lines: [
+          {
+            rawMaterialId: 'rm1',
+            quantity: new Decimal(10),
+            unit: 'MILLILITER',
+            isOptional: false,
+            isVariable: false,
+            rawMaterial: { id: 'rm1', name: 'Leche', unit: 'MILLILITER' },
+          },
+        ],
+      } as any)
+      prismaMock.inventoryPostingLine.findFirst.mockResolvedValue({ id: 'linea1', posting: { orderId: 'o1' } } as any)
+
+      await restockItem({ venueId: 'v1', productId: 'p2', quantity: 3, refundPaymentId: 'r2', staffId: 's1', orderItemId: 'oi1' })
+
+      expect(prismaMock.inventoryPostingLine.findFirst.mock.calls[0][0]).toMatchObject({
+        where: {
+          effectKey: 'oi1',
+          posting: { venueId: 'v1', sourceKind: 'REFUND_PAYMENT', sourceId: 'r2', effectKind: 'CUSTOMER_RETURN' },
+        },
+      })
+      expect(adjustStockMock).toHaveBeenCalledWith('v1', 'rm1', expect.objectContaining({ quantity: 30, reference: 'r2' }), 's1', {
+        postingLineId: 'linea1',
+        orderId: 'o1',
+        orderItemId: 'oi1',
+      })
+    })
+
+    it('D33: sin línea en el vale (reembolso viejo), repone como antes, sin liga', async () => {
+      prismaMock.product.findUnique.mockResolvedValue({ id: 'p2', name: 'Latte', inventoryMethod: 'RECIPE', trackInventory: true } as any)
+      prismaMock.recipe.findUnique.mockResolvedValue({
+        id: 'rec1',
+        lines: [
+          {
+            rawMaterialId: 'rm1',
+            quantity: new Decimal(10),
+            unit: 'MILLILITER',
+            isOptional: false,
+            isVariable: false,
+            rawMaterial: { id: 'rm1', name: 'Leche', unit: 'MILLILITER' },
+          },
+        ],
+      } as any)
+      prismaMock.inventoryPostingLine.findFirst.mockResolvedValue(null)
+
+      await restockItem({ venueId: 'v1', productId: 'p2', quantity: 1, refundPaymentId: 'r2', orderItemId: 'oi1' })
+
+      expect(adjustStockMock).toHaveBeenCalledWith('v1', 'rm1', expect.objectContaining({ quantity: 10 }), undefined)
+    })
+
     it('hz:7dc9092c:D13: si ya pasó a receta (la fila no se actualiza), no escribe movimiento', async () => {
       prismaMock.product.findUnique.mockResolvedValue({ id: 'p1', name: 'X', inventoryMethod: 'QUANTITY', trackInventory: true } as any)
       prismaMock.inventory.findUnique.mockResolvedValue({ id: 'inv1', productId: 'p1' } as any)

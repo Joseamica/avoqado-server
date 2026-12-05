@@ -25,6 +25,7 @@ import { getMappings } from './accountMapping.service'
 import { resolveScopeOrNull } from './chartOfAccounts.service'
 import { parseDbDateRange } from '../../utils/datetime'
 import { utcTs } from '../../utils/sqlDates'
+import { salidaCancelada } from '../inventory/costoDelRegreso'
 import logger from '../../config/logger'
 
 const DEFAULT_TZ = 'America/Mexico_City'
@@ -62,18 +63,6 @@ function enCentavos(
 }
 
 /**
- * La salida `m` es de un vale de venta que después se CANCELÓ y ya existía cuando se canceló (hz:a66e7173:D3). El vale
- * CANCELLATION comparte (venueId, sourceKind, sourceId) con el vale SALE que revirtió (llave única: a lo más uno por venta).
- */
-const salidaCancelada = (m: string) => Prisma.sql`EXISTS (
-               SELECT 1
-                 FROM "InventoryPostingLine" vl
-                 JOIN "InventoryPosting" vs ON vs.id = vl."postingId" AND vs."effectKind" = 'SALE'
-                 JOIN "InventoryPosting" vc
-                   ON vc."venueId" = vs."venueId" AND vc."sourceKind" = vs."sourceKind" AND vc."sourceId" = vs."sourceId" AND vc."effectKind" = 'CANCELLATION'
-                WHERE vl.id = ${Prisma.raw(m)}."postingLineId" AND ${Prisma.raw(m)}."createdAt" <= vc."createdAt")`
-
-/**
  * Costo de ventas del periodo, en centavos enteros, como lo LEEN el estado de resultados y el ISR estimado: recetas (USAGE,
  * costImpact negativo → negado) + productos QUANTITY (SALE, |qty| × unitCost), sin lo que salió por un pedido que después se
  * CANCELÓ (hz:a66e7173:D3).
@@ -100,7 +89,13 @@ const salidaCancelada = (m: string) => Prisma.sql`EXISTS (
  * Lo que REGRESA al almacén por un reembolso con «Reabastecer» (hz:fadcb147:D30) se resta en el periodo en que regresa, como el
  * reembolso resta ingreso en el suyo (Square acredita el costo al reabastecer; Odoo valora el regreso el día que regresa), y vale
  * lo que costó SALIR en esa venta, nunca el costo de hoy (lo que la comunidad de Odoo reporta como defecto): una venta devuelta
- * completa suma 0 entre los dos meses. Qué cuenta como regreso:
+ * completa suma 0 entre los dos meses.
+ *
+ * 🔴 Desde hz:fadcb147:D33 ese costo lo GUARDA quien escribe el regreso (`valorDelRegreso`, `costoDelRegreso.ts`): la pieza en el
+ * `unitCost` de su movimiento y el insumo en el `costImpact` de su movimiento ligado a la línea CUSTOMER_RETURN (y su lote entra a ese
+ * costo). Aquí sólo se SUMA, sin la venta cancelada (sus salidas ya no cuentan, su regreso tampoco: deuda 3806, también si la
+ * cancelación empezó antes del regreso, Codex D33 plan r1 #2). Lo que sigue es la lectura de D30, sólo para los regresos de
+ * ANTES de D33 (sin costo guardado). Qué cuenta como regreso viejo:
  *   · piezas: el movimiento que deja el vale CUSTOMER_RETURN; su línea es el renglón de la venta ⇒ se valúa con las salidas de ESE
  *     renglón en el vale SALE de la orden. Un ajuste a mano no tiene vale y no cuenta, aunque apunte a un reembolso.
  *   · insumos: el ADJUSTMENT de `restockItem` (referencia = el reembolso, sin renglón) ⇒ las salidas de ese insumo en los renglones
@@ -112,10 +107,11 @@ const salidaCancelada = (m: string) => Prisma.sql`EXISTS (
  * los regresos de una venta se valúan con las salidas que ya existían al regresar lo PRIMERO: una salida que llega después no
  * cambia un mes ya leído, y entre todos nunca suman más de lo que salió. Si la venta además se canceló, sus salidas ya no cuentan y
  * su regreso tampoco resta (no se resta dos veces; deuda 3806). Sin «Reabastecer» no hay regreso.
- * ponytail: sin renglón por insumo (`restockItem` no lo guarda) se valúa al promedio de ese insumo en los renglones devueltos; si un
+ * ponytail: un regreso viejo de insumo no tiene renglón y se valúa al promedio de ese insumo en los renglones devueltos; si un
  * reembolso anterior devolvió una parte de los mismos renglones, su regreso entero cuenta como «ya regresó» (puede restar de menos,
- * nunca de más). Exacto si `restockItem` guarda el renglón.
- * ponytail: un ajuste de insumo a mano que apunta a un reembolso cuenta como regreso, con el mismo tope.
+ * nunca de más). Los de D33 ya son exactos por renglón.
+ * ponytail: un ajuste de insumo a mano que apunta a un reembolso cuenta como regreso, con el mismo tope; no si ese reembolso ya
+ * regresó el insumo con costo guardado (Codex D33 plan r1 #1).
  * ponytail: una salida que llega DESPUÉS del primer regreso (vale de venta atrasado que aplica el barrido) cuenta entera, como antes
  * de D30. Exacto si el regreso se reconoce en el periodo de la salida.
  * ponytail: una cancelación que llega DESPUÉS del regreso quita su resta del mes del regreso, como D3 quita la salida del mes de la
@@ -127,7 +123,7 @@ const salidaCancelada = (m: string) => Prisma.sql`EXISTS (
 export async function computePeriodCogsCents(venueId: string, from: Date, to: Date): Promise<number> {
   // Las consultas en UNA foto de la base (Codex código r1 #2 de hz:7dc9092c:D5): una cancelación o un regreso que se guarda
   // entre ellas ya no deja el costo de insumos de antes con las piezas de después.
-  const [rm, inv, rmDevuelto, invDevuelto] = await prisma.$transaction(
+  const [rm, inv, rmDevuelto, invDevuelto, rmGuardado, invGuardado] = await prisma.$transaction(
     [
       prisma.$queryRaw<Suma>`
       SELECT SUM(rmm."costImpact") AS total
@@ -168,6 +164,10 @@ export async function computePeriodCogsCents(venueId: string, from: Date, to: Da
              AND r."postingLineId" IS NULL
              AND r."createdAt" >= ${utcTs(from)}
              AND r."createdAt" <= ${utcTs(to)}
+             AND NOT EXISTS (
+                   SELECT 1 FROM "RawMaterialMovement" n
+                    WHERE n."venueId" = r."venueId" AND n."rawMaterialId" = r."rawMaterialId" AND n.reference = r.reference
+                      AND n.type = 'ADJUSTMENT' AND n."postingLineId" IS NOT NULL)
            GROUP BY p.id, p."orderId", r."rawMaterialId"
         ) reg
         -- Cómo se liga el regreso con sus salidas. «porReferencia»: la orden tiene vales por área o es anterior a los vales de
@@ -268,6 +268,7 @@ export async function computePeriodCogsCents(venueId: string, from: Date, to: Da
            WHERE rp."venueId" = ${venueId}
              AND r.type = 'ADJUSTMENT'
              AND r.quantity > 0
+             AND r."unitCost" IS NULL
              AND r."createdAt" >= ${utcTs(from)}
              AND r."createdAt" <= ${utcTs(to)}
            GROUP BY rl.id, rl."effectKey", rp."orderId", r."inventoryId"
@@ -329,10 +330,52 @@ export async function computePeriodCogsCents(venueId: string, from: Date, to: Da
         ) sal
        WHERE sal.cantidad > 0
     `,
+      // D33: insumos que regresaron con su costo guardado (ligados a su línea CUSTOMER_RETURN), sin los de una venta cancelada.
+      prisma.$queryRaw<Suma>`
+      SELECT SUM(r."costImpact") AS total
+        FROM "RawMaterialMovement" r
+        JOIN "InventoryPostingLine" rl ON rl.id = r."postingLineId"
+        JOIN "InventoryPosting" rp ON rp.id = rl."postingId" AND rp."effectKind" = 'CUSTOMER_RETURN'
+       WHERE r."venueId" = ${venueId}
+         AND r.type = 'ADJUSTMENT'
+         AND r.quantity > 0
+         AND r."createdAt" >= ${utcTs(from)}
+         AND r."createdAt" <= ${utcTs(to)}
+         AND NOT EXISTS (
+               SELECT 1
+                 FROM "InventoryPosting" sp
+                 JOIN "InventoryPostingLine" sl ON sl."postingId" = sp.id
+                 JOIN "RawMaterialMovement" s ON s."postingLineId" = sl.id
+                WHERE sp."venueId" = ${venueId} AND sp."sourceKind" = 'ORDER' AND sp."sourceId" = rp."orderId" AND sp."effectKind" = 'SALE'
+                  AND s."rawMaterialId" = r."rawMaterialId" AND s.type = 'USAGE' AND s.quantity < 0
+                  AND ${salidaCancelada('s')})
+    `,
+      // D33: piezas que regresaron con su costo guardado, redondeadas por movimiento como cada salida.
+      prisma.$queryRaw<Suma>`
+      SELECT SUM(ROUND(r.quantity * r."unitCost", 2)) AS total
+        FROM "InventoryMovement" r
+        JOIN "InventoryPostingLine" rl ON rl.id = r."postingLineId"
+        JOIN "InventoryPosting" rp ON rp.id = rl."postingId" AND rp."effectKind" = 'CUSTOMER_RETURN'
+       WHERE rp."venueId" = ${venueId}
+         AND r.type = 'ADJUSTMENT'
+         AND r.quantity > 0
+         AND r."unitCost" IS NOT NULL
+         AND r."createdAt" >= ${utcTs(from)}
+         AND r."createdAt" <= ${utcTs(to)}
+         AND NOT EXISTS (
+               SELECT 1
+                 FROM "InventoryPosting" sp
+                 JOIN "InventoryPostingLine" sl ON sl."postingId" = sp.id
+                 JOIN "InventoryMovement" s ON s."postingLineId" = sl.id
+                WHERE sp."venueId" = ${venueId} AND sp."sourceKind" = 'ORDER' AND sp."sourceId" = rp."orderId" AND sp."effectKind" = 'SALE'
+                  AND s."inventoryId" = r."inventoryId" AND s.type = 'SALE' AND s.quantity < 0
+                  AND ${salidaCancelada('s')})
+    `,
     ],
     { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
   )
-  return enCentavos(rm[0]?.total, inv, rmDevuelto[0]?.total, invDevuelto[0]?.total)
+  const suma = (a: Suma, b: Suma) => new Prisma.Decimal(a[0]?.total ?? 0).add(b[0]?.total ?? 0)
+  return enCentavos(rm[0]?.total, inv, suma(rmDevuelto, rmGuardado), suma(invDevuelto, invGuardado))
 }
 
 /**

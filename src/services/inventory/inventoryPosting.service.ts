@@ -28,6 +28,7 @@ import { esInventarioDelExtra } from './inventarioDelExtra'
 import { deductInventoryForProduct, getProductInventoryMethods } from '../dashboard/productInventoryIntegration.service'
 import { esValeRevendido } from '../shared/renglonDeVale'
 import { PostingFenceLostError } from './postingFence'
+import { valorDelRegreso } from './costoDelRegreso'
 
 /** Mismo shape estructural que OrderInventoryWarning['issues'] (payment.tpv). */
 export type InventoryPostingIssue = {
@@ -715,7 +716,7 @@ export async function rearmCustomerReturnPostingsInTx(
   })
 }
 
-// ponytail: sólo piezas (QUANTITY); una receta no se reingresa — ampliar con postingLineId en adjustStock si una tienda lo pide
+// Sólo piezas (QUANTITY): los insumos de una receta regresan por `restockItem` → `adjustStock`, ligados a la línea de este vale (D33).
 export async function applyCustomerReturnPosting(
   postingId: string,
   staffId?: string | null,
@@ -775,6 +776,17 @@ export async function applyCustomerReturnPosting(
             })
             return 'WAITING'
           }
+          // El regreso guarda el costo con que salió por su renglón, ya con el Product bloqueado: dos regresos del mismo renglón no
+          // acreditan dos veces (hz:fadcb147:D33). El costo de ventas sólo lo suma.
+          const costo = posting.orderId
+            ? await valorDelRegreso(tx, {
+                venueId: posting.venueId,
+                orderId: posting.orderId,
+                orderItemId: line.effectKey,
+                cantidad: line.expectedQuantityBase,
+                articulo: { inventoryId: product.inventory.id },
+              })
+            : null
           const inventory = await tx.inventory.update({
             where: { id: product.inventory.id, venueId: posting.venueId },
             data: { currentStock: { increment: line.expectedQuantityBase } },
@@ -786,6 +798,7 @@ export async function applyCustomerReturnPosting(
               quantity: line.expectedQuantityBase,
               previousStock: inventory.currentStock.minus(line.expectedQuantityBase),
               newStock: inventory.currentStock,
+              unitCost: costo?.porUnidad,
               reason: snapshot?.motivo ?? 'Cambio de producto: regresa al inventario',
               reference: posting.sourceId,
               postingLineId: line.id,

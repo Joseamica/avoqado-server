@@ -3,7 +3,15 @@ import { Decimal } from '@prisma/client/runtime/library'
 import prisma from '../../utils/prismaClient'
 import AppError, { BadRequestError, NotFoundError } from '../../errors/AppError'
 import { CreateRawMaterialDto, UpdateRawMaterialDto, AdjustStockDto } from '../../schemas/dashboard/inventory.schema'
-import { crearLoteEnTx, createStockBatch, deductStockFIFO, deductStockFIFOInTx, INSUMO_NO_ENCONTRADO } from './fifoBatch.service'
+import {
+  crearLoteEnTx,
+  createStockBatch,
+  deductStockFIFO,
+  deductStockFIFOInTx,
+  INSUMO_NO_ENCONTRADO,
+  leerSaldoConCandado,
+} from './fifoBatch.service'
+import { valorDelRegreso, type RegresoDeReembolso } from '../inventory/costoDelRegreso'
 import { wasteHistoryFields } from './productInventory.service'
 import { withDeadlockRetry, withSerializableRetry } from '../../utils/serializableRetry'
 import { sendLowStockAlertNotification } from './notification.service'
@@ -622,8 +630,17 @@ export async function reactivateRawMaterial(venueId: string, rawMaterialId: stri
 /**
  * Adjust stock for a raw material (manual adjustment)
  * Uses FIFO batch tracking for deductions
+ *
+ * `regreso`: lo que regresa por un reembolso con «Reabastecer» (`restockItem`). Entra en un lote al costo con que salió por su
+ * renglón (no al de hoy) y el movimiento queda ligado a la línea del vale CUSTOMER_RETURN: el costo de ventas sólo lo suma (D33).
  */
-export async function adjustStock(venueId: string, rawMaterialId: string, data: AdjustStockDto, staffId?: string): Promise<RawMaterial> {
+export async function adjustStock(
+  venueId: string,
+  rawMaterialId: string,
+  data: AdjustStockDto,
+  staffId?: string,
+  regreso?: RegresoDeReembolso,
+): Promise<RawMaterial> {
   const movementType = data.type as RawMaterialMovementType
   if (movementType === RawMaterialMovementType.TRANSFER_OUT || movementType === RawMaterialMovementType.TRANSFER_IN) {
     throw new AppError('Los movimientos de traslado solo pueden generarse desde el flujo de traslados entre sucursales', 400)
@@ -691,13 +708,24 @@ export async function adjustStock(venueId: string, rawMaterialId: string, data: 
     // Un cruce con una venta del mismo insumo (40P01) repite la transacción completa (hz:a66e7173:D1): sólo escribe en la base.
     const { batch, updated } = await withDeadlockRetry(
       async tx => {
+        // Un regreso se valúa con el insumo ya bloqueado: dos reembolsos del mismo renglón no acreditan dos veces (D33).
+        if (regreso) await leerSaldoConCandado(tx, venueId, rawMaterialId)
+        const costoDelRegreso = regreso
+          ? await valorDelRegreso(tx, {
+              venueId,
+              orderId: regreso.orderId,
+              orderItemId: regreso.orderItemId,
+              cantidad: data.quantity,
+              articulo: { rawMaterialId },
+            })
+          : null
         const created = await crearLoteEnTx(
           venueId,
           rawMaterialId,
           {
             quantity: data.quantity,
             unit: rawMaterial.unit,
-            costPerUnit: rawMaterial.costPerUnit.toNumber(), // Use current cost
+            costPerUnit: costoDelRegreso ? costoDelRegreso.porUnidad.toNumber() : rawMaterial.costPerUnit.toNumber(), // Use current cost
             receivedDate: new Date(),
             expirationDate:
               rawMaterial.perishable && rawMaterial.shelfLifeDays
@@ -738,9 +766,10 @@ export async function adjustStock(venueId: string, rawMaterialId: string, data: 
             unit: rawMaterial.unit,
             previousStock: previousStockAtomic,
             newStock: newStockAtomic,
-            costImpact: created.costPerUnit.mul(data.quantity),
+            costImpact: costoDelRegreso ? costoDelRegreso.valor : created.costPerUnit.mul(data.quantity),
             reason: data.reason || `Entrada manual (lote ${created.batchNumber})`,
             reference: data.reference,
+            postingLineId: regreso?.postingLineId,
             createdBy: staffId,
           },
         })
@@ -758,7 +787,7 @@ export async function adjustStock(venueId: string, rawMaterialId: string, data: 
       action: 'STOCK_BATCH_CREATED',
       entity: 'StockBatch',
       entityId: batch.id,
-      data: { batchNumber: batch.batchNumber, rawMaterialId, quantity: data.quantity, costPerUnit: rawMaterial.costPerUnit.toNumber() },
+      data: { batchNumber: batch.batchNumber, rawMaterialId, quantity: data.quantity, costPerUnit: batch.costPerUnit.toNumber() },
     })
 
     updatedRawMaterial = updated as RawMaterial
