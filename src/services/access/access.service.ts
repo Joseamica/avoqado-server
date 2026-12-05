@@ -14,26 +14,14 @@
 import { StaffRole, OrgRole, type Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { resolveStaffVenuePermissions } from '@/lib/resolveEffectivePermissions'
-import { SELECT_FILA_DE_ROL } from '@/lib/permisosDelRol'
+import { SELECT_FILA_DE_ROL, esListaExacta } from '@/lib/permisosDelRol'
 import logger from '@/config/logger'
 import { getFeatureMetadataForVenue, FeatureMetadata } from '@/services/access/feature-metadata.service'
+import { accesoPorFuncion, filtrarPorMarcaBlanca, moduloDeMarcaBlanca, type FeatureAccessResult } from './marcaBlanca'
 
-/**
- * Feature access configuration from white-label module config
- */
-export interface FeatureAccess {
-  allowedRoles: StaffRole[]
-  dataScope: 'venue' | 'user-venues' | 'organization'
-}
-
-/**
- * Individual feature access result
- */
-export interface FeatureAccessResult {
-  allowed: boolean
-  reason?: 'FEATURE_NOT_ENABLED' | 'ROLE_NOT_ALLOWED' | 'MODULE_DISABLED'
-  dataScope: 'venue' | 'user-venues' | 'organization'
-}
+// La regla de marca blanca vive en `marcaBlanca.ts` (pura); se re-exporta para quien ya la importaba de aquí.
+export { PERMISSION_TO_FEATURE_MAP } from './marcaBlanca'
+export type { FeatureAccess, FeatureAccessResult } from './marcaBlanca'
 
 /**
  * Complete user access information for a specific venue
@@ -45,6 +33,11 @@ export interface UserAccess {
   role: StaffRole
   /** Resolved core permissions (merged defaults + custom from VenueRolePermission) */
   corePermissions: string[]
+  /**
+   * Aditivo: true SÓLO cuando `corePermissions` salió de una fila exacta de `VenueRolePermission` (no de fábrica, fila heredada ni
+   * Conjunto de Permisos). Quien lo lee evalúa con `permissionListGrants` (sin volver a sumar dependencias).
+   */
+  listaExacta?: boolean
   /** Whether WHITE_LABEL_DASHBOARD module is enabled for this venue */
   whiteLabelEnabled: boolean
   /** List of enabled feature codes (if white-label is enabled) */
@@ -53,159 +46,6 @@ export interface UserAccess {
   featureAccess: Record<string, FeatureAccessResult>
   /** Metadata for all globally active features (for paywall/upsell UI) */
   featureMetadata: Record<string, FeatureMetadata>
-}
-
-/**
- * Default feature access when not specified in white-label config
- * This is the SINGLE place for these defaults - do not duplicate elsewhere
- */
-const DEFAULT_FEATURE_ACCESS: FeatureAccess = {
-  allowedRoles: [StaffRole.OWNER, StaffRole.ADMIN, StaffRole.MANAGER],
-  dataScope: 'user-venues',
-}
-
-/**
- * Map core Avoqado permissions to white-label feature codes
- *
- * CENTRALIZED MAPPING: This is the SINGLE SOURCE OF TRUTH for permission-to-feature mapping.
- * When white-label is enabled, permissions are filtered based on feature access.
- *
- * Example: User has 'tpv:read' permission, but if AVOQADO_TPVS feature is disabled
- * or user's role doesn't have access to it, the permission is removed.
- */
-export const PERMISSION_TO_FEATURE_MAP: Record<string, string> = {
-  // TPV Management
-  'tpv:read': 'AVOQADO_TPVS',
-  'tpv:write': 'AVOQADO_TPVS',
-  'tpv:create': 'AVOQADO_TPVS',
-  'tpv:delete': 'AVOQADO_TPVS',
-
-  // Team Management
-  'teams:read': 'AVOQADO_TEAM',
-  'teams:write': 'AVOQADO_TEAM',
-  'teams:invite': 'AVOQADO_TEAM',
-  'teams:delete': 'AVOQADO_TEAM',
-
-  // Upsell "¿Algo más?" — sin esto, en modo white-label los permisos de upsell
-  // pasarían el filtro de feature access aunque el venue no tenga la función.
-  'upsells:read': 'UPSELL',
-  'upsells:create': 'UPSELL',
-  'upsells:update': 'UPSELL',
-  'upsells:delete': 'UPSELL',
-
-  // Delivery (Uber Eats, Rappi, DiDi) — función PREMIUM. Mismo motivo que `upsells:*`
-  // de arriba: sin esta entrada, en modo white-label los permisos de delivery pasan el
-  // filtro de feature access aunque el venue no tenga la función pagada, y el frontend
-  // pinta la pantalla como si la tuviera. `:connect` es SUPERADMIN-only (y SUPERADMIN se
-  // salta el filtro), pero se mapea igual: el día que se le dé a otro rol, el candado
-  // ya está puesto en vez de faltando.
-  'delivery-channels:read': 'DELIVERY_CHANNELS',
-  'delivery-channels:manage': 'DELIVERY_CHANNELS',
-  'delivery-channels:request': 'DELIVERY_CHANNELS',
-  'delivery-channels:connect': 'DELIVERY_CHANNELS',
-
-  // Pases (TotalPass/Wellhub) — función AGGREGATOR_PASSES (Pro). Sin esto, en white-label el permiso pasaría el filtro.
-  'reservations:manage-passes': 'AGGREGATOR_PASSES',
-
-  // Tarjetas de regalo — función GIFT_CARDS (Pro). SÓLO vender: cobrar con saldo, consultar y administrar lo ya vendido
-  // siguen aunque la función se apague (spec §6: el saldo es una deuda del negocio con su cliente).
-  'giftCards:sell': 'GIFT_CARDS',
-
-  // Menu Management
-  'menu:read': 'AVOQADO_MENU',
-  'menu:write': 'AVOQADO_MENU',
-  'menu:create': 'AVOQADO_MENU',
-  'menu:delete': 'AVOQADO_MENU',
-  'menu:import': 'AVOQADO_MENU',
-
-  // Orders
-  'orders:read': 'AVOQADO_ORDERS',
-  'orders:write': 'AVOQADO_ORDERS',
-  'orders:create': 'AVOQADO_ORDERS',
-  'orders:delete': 'AVOQADO_ORDERS',
-  // Pedidos en línea: siguen a la función de pedidos de la marca blanca (no hay un código propio en `enabledFeatures`; uno
-  // inventado dejaría sin permiso a todos). El plan (`ONLINE_ORDERING`) lo revisa aparte `checkFeatureAccess` en la ruta.
-  'online-orders:manage': 'AVOQADO_ORDERS',
-  'online-orders:pause': 'AVOQADO_ORDERS',
-
-  // Payments
-  'payments:read': 'AVOQADO_PAYMENTS',
-  'payments:write': 'AVOQADO_PAYMENTS',
-  'payments:refund': 'AVOQADO_PAYMENTS',
-  'payments:routing-read': 'AVOQADO_PAYMENTS', // MERCHANT_ROUTING_RULES: ver reglas de enrutamiento
-  'payments:routing-manage': 'AVOQADO_PAYMENTS', // MERCHANT_ROUTING_RULES: editar reglas de enrutamiento
-
-  // Inventory
-  'inventory:read': 'AVOQADO_INVENTORY',
-  'inventory:write': 'AVOQADO_INVENTORY',
-  'inventory:create': 'AVOQADO_INVENTORY',
-  'inventory:update': 'AVOQADO_INVENTORY',
-  'inventory:adjust': 'AVOQADO_INVENTORY',
-  // 🔴 AVOQADO_INVENTORY (la función activada en la config white-label), NO INVENTORY_TRACKING
-  // (el plan): este mapa filtra contra `config.enabledFeatures`. El plan lo revisa aparte
-  // `checkFeatureAccess('INVENTORY_TRACKING')` en la ruta.
-  'inventory:log-waste': 'AVOQADO_INVENTORY',
-  'inventory:delete': 'AVOQADO_INVENTORY',
-  'inventory:org-manage': 'SERIALIZED_INVENTORY',
-  'inventory-transfers:read': 'AVOQADO_INVENTORY',
-  'inventory-transfers:request': 'AVOQADO_INVENTORY',
-  'inventory-transfers:approve': 'AVOQADO_INVENTORY',
-  'inventory-transfers:dispatch': 'AVOQADO_INVENTORY',
-  'inventory-transfers:receive': 'AVOQADO_INVENTORY',
-  'attendance:org-manage': 'STORES_ANALYSIS',
-
-  // Customers
-  'customers:read': 'AVOQADO_CUSTOMERS',
-  'customers:write': 'AVOQADO_CUSTOMERS',
-
-  // Reviews
-  'reviews:read': 'AVOQADO_REVIEWS',
-  'reviews:write': 'AVOQADO_REVIEWS',
-
-  // Reports
-  'reports:read': 'AVOQADO_REPORTS',
-  'reports:export': 'AVOQADO_REPORTS',
-
-  // Shifts
-  'shifts:read': 'AVOQADO_SHIFTS',
-  'shifts:write': 'AVOQADO_SHIFTS',
-
-  // Commissions
-  'commissions:read': 'AVOQADO_COMMISSIONS',
-  'commissions:write': 'AVOQADO_COMMISSIONS',
-  'commissions:approve': 'AVOQADO_COMMISSIONS',
-  'commissions:payout': 'AVOQADO_COMMISSIONS',
-
-  // Promotions (Discounts & Coupons)
-  'discounts:read': 'AVOQADO_PROMOTIONS',
-  'discounts:write': 'AVOQADO_PROMOTIONS',
-  'coupons:read': 'AVOQADO_PROMOTIONS',
-  'coupons:write': 'AVOQADO_PROMOTIONS',
-
-  // Balance/Settlements
-  'settlements:read': 'AVOQADO_BALANCE',
-  'settlements:write': 'AVOQADO_BALANCE',
-
-  // Reservations
-  'reservations:read': 'AVOQADO_RESERVATIONS',
-  'reservations:write': 'AVOQADO_RESERVATIONS',
-  // Fase 1: aprobar clientes es parte de reservaciones, no del CRM. En modo white-label se
-  // filtra junto con el resto de reservaciones — si no, el permiso sobreviviría a un venue
-  // que no tiene la función y aparecería un botón que no lleva a ningún lado.
-  'customers:approve': 'AVOQADO_RESERVATIONS',
-
-  // Referral Program
-  'referral:read': 'REFERRAL_PROGRAM',
-  'referral:configure': 'REFERRAL_PROGRAM',
-  'referral:override-existing-customer': 'REFERRAL_PROGRAM',
-  'referral:void-manual': 'REFERRAL_PROGRAM',
-  'referral:export-csv': 'REFERRAL_PROGRAM',
-  'referral:fulfill-courtesy': 'REFERRAL_PROGRAM',
-
-  // Facturación CFDI (Pro-tier feature)
-  'cfdi:configure': 'CFDI',
-  'cfdi:issue': 'CFDI',
-  'cfdi:view': 'CFDI',
 }
 
 /**
@@ -420,77 +260,29 @@ export async function getUserAccess(
     customPerms,
   )
 
+  const usaConjunto = !!(staffVenueData?.permissionSetId && staffVenueData?.permissionSet)
+  const listaExacta = role !== StaffRole.SUPERADMIN && !usaConjunto && esListaExacta(customPerms)
+
   // Resolve white-label module with organization-level inheritance
-  // Priority: VenueModule (explicit override) → OrganizationModule (inherited) → disabled
-  let resolvedWhiteLabelModule: { config: any } | null = null
-  if (whiteLabelModule) {
-    // VenueModule record exists → it's the explicit venue-level setting (wins over org)
-    resolvedWhiteLabelModule = whiteLabelModule.enabled ? { config: whiteLabelModule.config } : null
-    // If VenueModule.enabled = false, venue explicitly disabled → DON'T fall back to org
-  } else if (resolvedOrgId) {
-    // No VenueModule → check org-level inheritance
-    resolvedWhiteLabelModule = await db.organizationModule.findFirst({
-      where: {
-        organizationId: resolvedOrgId,
-        enabled: true,
-        module: { code: 'WHITE_LABEL_DASHBOARD' },
-      },
-      select: { config: true },
-    })
-  }
+  // Priority: VenueModule (explicit override) → OrganizationModule (inherited) → disabled (`moduloDeMarcaBlanca`)
+  const moduloDeLaOrg =
+    !whiteLabelModule && resolvedOrgId
+      ? await db.organizationModule.findFirst({
+          where: {
+            organizationId: resolvedOrgId,
+            enabled: true,
+            module: { code: 'WHITE_LABEL_DASHBOARD' },
+          },
+          select: { config: true },
+        })
+      : null
 
-  // Process white-label config
-  const whiteLabelEnabled = !!resolvedWhiteLabelModule
-  const enabledFeatures: string[] = []
-  const featureAccess: Record<string, FeatureAccessResult> = {}
-
-  if (whiteLabelEnabled && resolvedWhiteLabelModule!.config) {
-    const config = resolvedWhiteLabelModule!.config as {
-      enabledFeatures?: Array<{
-        code: string
-        source: string
-        access?: FeatureAccess
-      }>
-    }
-
-    if (config.enabledFeatures) {
-      for (const feature of config.enabledFeatures) {
-        enabledFeatures.push(feature.code)
-
-        // Get access config (use defaults if not specified)
-        const accessConfig: FeatureAccess = feature.access || DEFAULT_FEATURE_ACCESS
-
-        // Check if user's role is allowed
-        const isRoleAllowed = role === StaffRole.SUPERADMIN || accessConfig.allowedRoles.map(r => String(r)).includes(String(role))
-
-        featureAccess[feature.code] = {
-          allowed: isRoleAllowed,
-          reason: isRoleAllowed ? undefined : 'ROLE_NOT_ALLOWED',
-          dataScope: accessConfig.dataScope,
-        }
-      }
-    }
-  }
-
-  // CENTRALIZED PERMISSION FILTERING FOR WHITE-LABEL
-  // When white-label is enabled, filter permissions based on feature access.
+  // Process white-label config, and filter permissions by feature access (one rule: `marcaBlanca.ts`).
   // This ensures frontend just calls can('permission') without needing to know about features.
-  let finalPermissions = resolvedPermissions
+  const { whiteLabelEnabled, enabledFeatures, featureAccess } = accesoPorFuncion(moduloDeMarcaBlanca(whiteLabelModule, moduloDeLaOrg), role)
+  const finalPermissions = filtrarPorMarcaBlanca(resolvedPermissions, role, { whiteLabelEnabled, featureAccess })
 
   if (whiteLabelEnabled && role !== StaffRole.SUPERADMIN) {
-    finalPermissions = resolvedPermissions.filter(permission => {
-      const featureCode = PERMISSION_TO_FEATURE_MAP[permission]
-
-      // If permission doesn't map to a feature, keep it (e.g., system permissions)
-      if (!featureCode) {
-        return true
-      }
-
-      // Check if the feature is enabled AND user has access
-      const access = featureAccess[featureCode]
-      return access?.allowed === true
-    })
-
     logger.debug(`accessService.getUserAccess: Filtered permissions for white-label`, {
       original: resolvedPermissions.length,
       filtered: finalPermissions.length,
@@ -504,6 +296,7 @@ export async function getUserAccess(
     organizationId,
     role,
     corePermissions: finalPermissions,
+    listaExacta,
     whiteLabelEnabled,
     enabledFeatures,
     featureAccess,

@@ -3268,14 +3268,17 @@ async function consumeQuantityReservation(
   orderId: string | null,
   staffId?: string,
 ) {
-  const updated = await tx.$queryRaw<Array<{ id: string; currentStock: Prisma.Decimal; previousStock: Prisma.Decimal }>>`
+  const updated = await tx.$queryRaw<
+    Array<{ id: string; currentStock: Prisma.Decimal; previousStock: Prisma.Decimal; unitCost: Prisma.Decimal | null }>
+  >`
     UPDATE "Inventory"
     SET "currentStock" = "currentStock" - ${reservation.quantityBaseUnits},
         "updatedAt" = NOW()
     WHERE id = ${reservation.inventoryId}
       AND "venueId" = ${venueId}
       AND "currentStock" >= ${reservation.quantityBaseUnits}
-    RETURNING id, "currentStock", ("currentStock" + ${reservation.quantityBaseUnits}) AS "previousStock"
+    RETURNING id, "currentStock", ("currentStock" + ${reservation.quantityBaseUnits}) AS "previousStock",
+      (SELECT p.cost FROM "Product" p WHERE p.id = "Inventory"."productId") AS "unitCost"
   `
   if (updated.length !== 1) {
     throw domainError(409, 'AREA_TICKET_INVENTORY_FINALIZATION_FAILED', 'La existencia reservada ya no está disponible.')
@@ -3290,6 +3293,7 @@ async function consumeQuantityReservation(
       reason: 'Venta de vale por área',
       reference: reservation.id,
       createdBy: staffId,
+      unitCost: updated[0].unitCost, // costo vigente al vender, congelado, como `deductSimpleStock` (hz:7dc9092c:D20)
     },
   })
   await tx.areaTicketInventoryReservation.update({
@@ -4251,13 +4255,16 @@ async function consumeUnreservedAreaOrderInventory(
 
   for (const target of lockedTargets) {
     if (target.inventoryKind === AreaTicketInventoryTarget.QUANTITY_INVENTORY) {
-      const updated = await tx.$queryRaw<Array<{ id: string; currentStock: Prisma.Decimal; previousStock: Prisma.Decimal }>>`
+      const updated = await tx.$queryRaw<
+        Array<{ id: string; currentStock: Prisma.Decimal; previousStock: Prisma.Decimal; unitCost: Prisma.Decimal | null }>
+      >`
         UPDATE "Inventory"
         SET "currentStock" = "currentStock" - ${target.quantityBaseUnits},
             "updatedAt" = NOW()
         WHERE id = ${target.inventoryId}
           AND "venueId" = ${venueId}
-        RETURNING id, "currentStock", ("currentStock" + ${target.quantityBaseUnits}) AS "previousStock"
+        RETURNING id, "currentStock", ("currentStock" + ${target.quantityBaseUnits}) AS "previousStock",
+          (SELECT p.cost FROM "Product" p WHERE p.id = "Inventory"."productId") AS "unitCost"
       `
       if (updated.length !== 1) {
         throw domainError(409, 'AREA_TICKET_INVENTORY_FINALIZATION_FAILED', 'No pudimos aplicar el inventario de la orden.')
@@ -4272,6 +4279,7 @@ async function consumeUnreservedAreaOrderInventory(
           reason: 'Venta de orden con vales por área',
           reference: orderId,
           createdBy: staffId,
+          unitCost: updated[0].unitCost, // costo vigente al vender, congelado, como `deductSimpleStock` (hz:7dc9092c:D20)
         },
       })
       continue

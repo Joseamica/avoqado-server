@@ -522,6 +522,10 @@
     "src/services/reservation/kioskCheckInCode.service.ts#bloquearParaElCodigo": {
       "clase": "EN_TX",
       "etiqueta": "bloquearParaElCodigo"
+    },
+    "src/services/online-ordering/alLlegar/yaLlego.service.ts#fichaSirve": {
+      "clase": "EN_TX",
+      "etiqueta": "fichaSirve"
     }
   },
   "aperturas": {
@@ -1082,6 +1086,26 @@
     "src/services/online-ordering/order.service.ts#createOnlineOrder": {
       "etiqueta": "createOnlineOrder",
       "cantidad": 1
+    },
+    "src/services/online-ordering/alLlegar/cancelar.service.ts#cancelarGuardado": {
+      "etiqueta": "cancelarGuardado",
+      "cantidad": 1,
+      "nota": "Pedir sin caja prendida (Task 5): cancelar un pedido guardado (caja, panel, MCP o la clienta) con los candados de «Ya llegó» (tomarGuardado: llave guardado:<id> → admisión → FOR UPDATE del guardado), así un cancelar que cruza con «Ya llegó» espera la misma fila. El reloj se lee bajo el candado. Sólo el que gana escribe: status + cerradoAt y su ActivityLog con el mismo tx. Ninguna tabla protegida."
+    },
+    "src/services/online-ordering/alLlegar/yaLlego.service.ts#yaLlego": {
+      "etiqueta": "yaLlego",
+      "cantidad": 1,
+      "nota": "F12 4b: «Ya llegó» convierte el pedido guardado en el folio normal (llave guardado:<id> → admisión → FOR UPDATE del guardado) y canjea por crearCuentaEnTx, con los candados de la creación de la tienda. Lo de afuera (cierre en $0, Wallet) sale de su retorno, después del commit. 4c2: después del canje revisa la ficha (fichaSirve, FOR SHARE de Customer: Discount → Customer, como el escritor de hoy); si no sirve y no quedan beneficios elegidos, la misma apertura se repite una vez sin ficha."
+    },
+    "src/services/online-ordering/alLlegar/yaLlego.service.ts#releerBajoCandado": {
+      "etiqueta": "releerBajoCandado",
+      "cantidad": 1,
+      "nota": "F12 4b: antes de devolver un desenlace de error relee el guardado bajo los mismos candados y en el mismo orden (si ya llegó, gana YA_LLEGO). Sólo lee."
+    },
+    "src/services/online-ordering/alLlegar/yaLlego.service.ts#cambioDeTotal": {
+      "etiqueta": "cambioDeTotal",
+      "cantidad": 1,
+      "nota": "F12 4c1: la prueba revertida de CAMBIO_DE_TOTAL. Cada vuelta (a lo más 4; con FICHA_INACTIVA, 5) es su propia transacción con los candados de «Ya llegó» (llave guardado:<id> → admisión → FOR UPDATE del guardado), corre crearCuentaEnTx sin R2 ni cierre en $0, revisa la ficha (FOR SHARE de Customer, después del canje) y se deshace siempre lanzando PruebaRevertida o FichaInactiva: nada queda escrito."
     },
     "src/services/online-ordering/transitions.service.ts#casTransition": {
       "etiqueta": "casTransition",

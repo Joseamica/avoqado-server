@@ -75,27 +75,41 @@ const beneficios = z.object({
 
 export const quoteSchema = z.object({ params: slugParams, body: z.object({ items, beneficios: beneficios.optional() }) })
 
+/** Pedir sin caja prendida: la hora que la tienda le enseñó a la clienta (la misma que dio `GET /info`, en ISO). */
+const horaVista = z.string().datetime({ offset: true, message: 'Hora inválida' })
+
 export const createOrderSchema = z.object({
   params: slugParams,
-  body: z.object({
-    items,
-    paymentMode: z.enum(['PAY_AT_PICKUP', 'CARD_ONLINE'], { errorMap: () => ({ message: 'Medio de pago no disponible' }) }),
-    // R5: el total que el comensal vio y confirmó; si el del servidor difiere, 409 PRICE_CHANGED.
-    expectedTotal: z.string().regex(/^\d{1,7}\.\d{2}$/, 'Total inválido: pesos con dos decimales, por ejemplo 206.00'),
-    customer: z.object({
-      name: sinControl(CONTROL, z.string().trim().min(2, 'Escribe tu nombre').max(80, 'Nombre demasiado largo')),
-      // Tienda híbrida (R7): en «Nadie» basta el nombre. D661 (r1 #12): también con tarjeta, porque la regla depende del modo de la
-      // tienda y aquí sólo se ve el cuerpo; «Mi equipo» exige el teléfono en el servicio (al recoger, el probado; con tarjeta, uno).
-      phone: z.string().trim().min(8, 'Teléfono inválido').max(20, 'Teléfono inválido').optional(),
-      email: z.string().trim().email('Correo inválido').max(120, 'Correo demasiado largo').optional(),
+  body: z
+    .object({
+      items,
+      paymentMode: z.enum(['PAY_AT_PICKUP', 'CARD_ONLINE'], { errorMap: () => ({ message: 'Medio de pago no disponible' }) }),
+      // R5: el total que el comensal vio y confirmó; si el del servidor difiere, 409 PRICE_CHANGED.
+      expectedTotal: z.string().regex(/^\d{1,7}\.\d{2}$/, 'Total inválido: pesos con dos decimales, por ejemplo 206.00'),
+      customer: z.object({
+        name: sinControl(CONTROL, z.string().trim().min(2, 'Escribe tu nombre').max(80, 'Nombre demasiado largo')),
+        // Tienda híbrida (R7): en «Nadie» basta el nombre. D661 (r1 #12): también con tarjeta, porque la regla depende del modo de la
+        // tienda y aquí sólo se ve el cuerpo; «Mi equipo» exige el teléfono en el servicio (al recoger, el probado; con tarjeta, uno).
+        phone: z.string().trim().min(8, 'Teléfono inválido').max(20, 'Teléfono inválido').optional(),
+        email: z.string().trim().email('Correo inválido').max(120, 'Correo demasiado largo').optional(),
+      }),
+      note,
+      whatsappConsent: z.boolean().optional(),
+      // Tienda híbrida: por dónde llegó la clienta (el QR de «Compartir tu tienda» lleva `?canal=qr`), sólo para medir.
+      channel: z.enum(['QR', 'LINK'], { errorMap: () => ({ message: 'Canal inválido' }) }).optional(),
+      // S11 (P2-4): lo que eligió usar, la MISMA forma que al cotizar; sólo cuenta con sesión (lo decide el servicio).
+      beneficios: beneficios.optional(),
+      // Pedir sin caja prendida (aditivos): qué modalidad vio la clienta y, «al llegar», la ventana que se le enseñó. Sin `modalidad`,
+      // como hoy.
+      modalidad: z.enum(['AL_LLEGAR', 'AHORA'], { errorMap: () => ({ message: 'Modalidad inválida' }) }).optional(),
+      abrimosVisto: horaVista.nullable().optional(),
+      valeHastaVisto: horaVista.optional(),
+    })
+    // «Al llegar» se paga en caja: la tarjeta apartada desde la noche es la fase 2.
+    .refine(b => !(b.modalidad === 'AL_LLEGAR' && b.paymentMode === 'CARD_ONLINE'), {
+      message: 'Para que se prepare al llegar, se paga en caja',
+      path: ['paymentMode'],
     }),
-    note,
-    whatsappConsent: z.boolean().optional(),
-    // Tienda híbrida: por dónde llegó la clienta (el QR de «Compartir tu tienda» lleva `?canal=qr`), sólo para medir.
-    channel: z.enum(['QR', 'LINK'], { errorMap: () => ({ message: 'Canal inválido' }) }).optional(),
-    // S11 (P2-4): lo que eligió usar, la MISMA forma que al cotizar; sólo cuenta con sesión (lo decide el servicio).
-    beneficios: beneficios.optional(),
-  }),
 })
 
 export const trackingSchema = z.object({

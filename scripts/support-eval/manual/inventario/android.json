@@ -389,7 +389,7 @@
       "nombre": "Aplicar {premio}",
       "origen": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt:1569",
       "quienLaVe": "quien entra a Cobrar (canAccessPOS: WAITER, CASHIER, MANAGER, ADMIN, OWNER, SUPERADMIN, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:55-56), con un cliente que tiene premio de sellos.",
-      "paginas": ["android/lealtad/aplicar-premio-de-sellos"]
+      "paginas": ["android/lealtad/aplicar-premio-de-sellos", "android/lealtad/premio-dice-agrega-producto"]
     },
     {
       "id": "accion:nav:MainTab.CHECKOUT.route/quitar-premio",
@@ -3029,6 +3029,22 @@
       "origen": "app/src/main/java/com/avoqado/pos/tables/domain/ColoresPorTiempo.kt:19",
       "quienLaVe": "Quien abre Mesas con servicio de mesas (TABLE_SERVICE, app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt:167); lo ajusta en el panel quien tiene `tables:configure`.",
       "paginas": ["android/mesas/colores-de-mesa-por-tiempo"]
+    },
+    {
+      "id": "accion:nav:MainTab.MORE.route/ver-cierre-del-dia",
+      "tipo": "accion",
+      "nombre": "Cierre del día",
+      "origen": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:706",
+      "quienLaVe": "Cajero, gerente, administrador y dueño (canManageCashDrawer, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt), si el menú del aparato muestra Caja (app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:695).",
+      "paginas": ["android/reportes/dia-de-negocio"]
+    },
+    {
+      "id": "accion:nav:MainTab.MORE.route/ver-informes",
+      "tipo": "accion",
+      "nombre": "Informes",
+      "origen": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:715",
+      "quienLaVe": "Quien tiene reports:read (canAccessReports, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt), si el menú del aparato muestra Informes (app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:711).",
+      "paginas": ["android/reportes/dia-de-negocio"]
     }
   ]
 }

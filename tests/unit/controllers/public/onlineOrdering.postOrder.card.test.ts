@@ -70,6 +70,14 @@ describe('POST /orders despacha por paymentMode', () => {
     })
   })
 
+  it('Codex C5: CARD_ONLINE con modalidad AHORA se la pasa al borrador (decide MODALIDAD_CAMBIO como el camino de caja)', async () => {
+    ;(createCardOnlineDraft as jest.Mock).mockClear()
+    const q = req('CARD_ONLINE')
+    q.body.modalidad = 'AHORA'
+    await postOrder(q, res())
+    expect(createCardOnlineDraft).toHaveBeenCalledWith(expect.objectContaining({ modalidad: 'AHORA' }), expect.anything())
+  })
+
   it('PAY_AT_PICKUP sigue en createOnlineOrder', async () => {
     ;(createCardOnlineDraft as jest.Mock).mockClear()
     await postOrder(req('PAY_AT_PICKUP'), res())

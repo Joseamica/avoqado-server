@@ -84,6 +84,12 @@ export interface GenerateResult {
   costoSinCalcular: number
   /** Costo de ventas del periodo posteado, en centavos (solo cuando se pasa `period` y hubo consumo). */
   cogsCents?: number
+  /**
+   * D16: pedidos cancelados cuya póliza espejo no se escribió porque una cuenta de su póliza original ya está inactiva (el espejo
+   * anula con las MISMAS cuentas). Sólo sale si hubo alguno. `cuentas` dice cuáles reactivar («205.06 Propinas»); al reactivarlas
+   * y volver a generar, el espejo se escribe.
+   */
+  espejosPendientesPorCuentaInactiva?: { pendientes: number; cuentas: string[] }
 }
 
 export type OrderItemRow = RenglonParaIva
@@ -460,7 +466,10 @@ export async function generatePoliciesForVenue(
   // Sólo cobros de la PLATAFORMA (`DELIVERY_PLATFORM`, y sus devoluciones, que heredan el origen): al cancelar, la plataforma no
   // paga ese dinero. Una orden cancelada con dinero de la caja o la terminal (devolución sin venta en la papelera, «reembolsa y
   // después cancela», efectivo de Rappi con repartidor propio que concilia una persona) sí movió dinero y no se anula (Codex r1 #2).
-  // Va DESPUÉS del costo de ventas: un espejo que no se puede escribir (cuenta ya inactiva) no le quita al mes su costo (Codex r1 #7).
+  // Va DESPUÉS del costo de ventas: un espejo que no se puede escribir no le quita al mes su costo (Codex r1 #7).
+  // D16 (hz:117e7d39:D16): si una cuenta de la original ya está inactiva, `postJournalEntry` rechazaría el espejo y tumbaría la
+  // corrida en cada intento. Ese pedido se salta y se cuenta con la cuenta a reactivar; los demás siguen. No se cambia la cuenta
+  // por la asignada hoy: el espejo tiene que anular exactamente la original. Al reactivarla, la siguiente corrida lo escribe.
   let corte = ''
   while (true) {
     const pendientes = await prisma.$queryRaw<Array<{ id: string; orderNumber: string | null }>>`
@@ -492,13 +501,32 @@ export async function generatePoliciesForVenue(
         sourceId: true,
         date: true,
         folio: true,
-        lines: { select: { ledgerAccountId: true, debitCents: true, creditCents: true, description: true }, orderBy: { id: 'asc' } },
+        lines: {
+          select: {
+            ledgerAccountId: true,
+            debitCents: true,
+            creditCents: true,
+            description: true,
+            ledgerAccount: { select: { isActive: true, code: true, name: true } },
+          },
+          orderBy: { id: 'asc' },
+        },
       },
       orderBy: { id: 'asc' },
       take: pendientes.length,
     })
     const pedidoDe = new Map(pendientes.map(e => [e.id, e.orderNumber]))
     for (const e of originales) {
+      const inactivas = e.lines.filter(l => !l.ledgerAccount.isActive)
+      if (inactivas.length > 0) {
+        const pendiente = (base.espejosPendientesPorCuentaInactiva ??= { pendientes: 0, cuentas: [] })
+        pendiente.pendientes++
+        for (const { ledgerAccount: c } of inactivas) {
+          const cuenta = `${c.code} ${c.name}`
+          if (!pendiente.cuentas.includes(cuenta)) pendiente.cuentas.push(cuenta)
+        }
+        continue
+      }
       const num = pedidoDe.get(e.id)
       await postJournalEntry(
         venueId,
@@ -510,7 +538,7 @@ export async function generatePoliciesForVenue(
           idempotencyKey: `anula:${e.idempotencyKey}`,
           concept: `Pedido cancelado ${num != null ? `#${num} ` : ''}· anula la póliza ${e.folio}`,
           venueId,
-          lines: e.lines.map(l => ({ ...l, debitCents: l.creditCents, creditCents: l.debitCents })),
+          lines: e.lines.map(({ ledgerAccount, ...l }) => ({ ...l, debitCents: l.creditCents, creditCents: l.debitCents })),
         },
         { staffId: opts.actorStaffId ?? null },
       )

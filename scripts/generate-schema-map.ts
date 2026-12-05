@@ -348,6 +348,8 @@ const MODEL_TO_DOMAIN: Record<string, string> = {
   OnlineOrderingSettings: 'Orders, KDS & Cash',
   OnlineOrder: 'Orders, KDS & Cash',
   OnlineOrderCharge: 'Orders, KDS & Cash',
+  OnlineOrderGuardado: 'Orders, KDS & Cash',
+  OnlineOrderingCajaSignal: 'Orders, KDS & Cash',
   OnlineOrderCardRefund: 'Orders, KDS & Cash',
   OnlineOrderCardRefundReversal: 'Orders, KDS & Cash',
   OrderItemModifier: 'Orders, KDS & Cash',

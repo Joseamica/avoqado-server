@@ -698,6 +698,17 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
                   : ''),
             }
           : {}),
+        // D16: pedidos cancelados cuya anulación espera que se reactive una cuenta de su póliza original (se anula con las mismas).
+        ...(r.espejosPendientesPorCuentaInactiva
+          ? {
+              pedidosCanceladosSinAnular: r.espejosPendientesPorCuentaInactiva.pendientes,
+              cuentasPorReactivar: r.espejosPendientesPorCuentaInactiva.cuentas,
+              avisoCuentaInactiva:
+                `${r.espejosPendientesPorCuentaInactiva.pendientes} pedido(s) cancelado(s) siguen sin anular en el libro: su póliza usa una cuenta ` +
+                `que está inactiva (${r.espejosPendientesPorCuentaInactiva.cuentas.join(', ')}) y la anulación usa las mismas cuentas. ` +
+                'Pide a soporte de Avoqado que la reactive y vuelve a generar: la anulación se escribe sola.',
+            }
+          : {}),
         // Costo de ventas del periodo (inventario consumido → cuenta de costo de ventas), si hubo consumo.
         costoDeVentas: r.cogsCents != null ? pesos(r.cogsCents) : 0,
         nota: 'Idempotente: re-correr no duplica. Devoluciones y voids se postean como contracuenta (402.01). El costo de ventas se agrega una vez por periodo (conviene generar al cierre del mes). Las tarjetas de regalo (su venta y lo pagado con saldo) no generan póliza por ahora: quedan en pendientesDeRevision para que tu contador las registre a mano.',
@@ -1008,7 +1019,7 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'isr_provisional',
-    'Estimación del PAGO PROVISIONAL de ISR del periodo (persona física, Capa B, PREMIUM). regime="RESICO" (default): ingresos cobrados del mes × tasa fija por tramo (1%–2.5%), sin deducciones. regime="GENERAL": (ingresos − deducciones autorizadas) acumulado del ejercicio × tarifa art-96 acumulada − pagos provisionales previos; la mercancía e insumos se restan una vez: persona física, por la compra PAGADA del Buzón de CFDIs (LISR 103-II); persona moral, por su costo de lo vendido (LISR 25-II). Responde "¿cuánto ISR debo este mes?". ⚠️ Es ESTIMACIÓN (el ingreso va sin IVA, con la tasa real de cada venta, e incluye lo exento; en GENERAL resta las pérdidas de ejercicios anteriores topadas a la utilidad y, en ambos regímenes, la retención de ISR en ventas que el contador capturó; no resta PTU; tarifa art-96 = 2024/2025 mientras el SAT no publique 2026). Lo valida el contador. El aviso de tarjetas de regalo (tarjetasDeRegalo.aviso) también puede hablar del saldo a favor de devoluciones y, en GENERAL, del costo de lo vendido que no se resta, con los importes de tarjetas en 0. Pasa venueId, opcionalmente period (YYYY-MM) y regime.',
+    'Estimación del PAGO PROVISIONAL de ISR del periodo (persona física, Capa B, PREMIUM). regime="RESICO" (default): ingresos cobrados del mes × tasa fija por tramo (1%–2.5%), sin deducciones. regime="GENERAL": (ingresos − deducciones autorizadas) acumulado del ejercicio × tarifa art-96 acumulada − pagos provisionales previos; la mercancía e insumos se restan una vez: persona física, por la compra PAGADA del Buzón de CFDIs (LISR 103-II); persona moral, por su costo de lo vendido (LISR 25-II). Responde "¿cuánto ISR debo este mes?". ⚠️ Es ESTIMACIÓN (el ingreso va sin IVA, con la tasa real de cada venta, e incluye lo exento; en GENERAL resta las pérdidas de ejercicios anteriores topadas a la utilidad y, en ambos regímenes, la retención de ISR en ventas que el contador capturó; no resta PTU; tarifa art-96 del año del periodo: en 2026, la del Anexo 8 de la RMF 2026). Lo valida el contador. El aviso de tarjetas de regalo (tarjetasDeRegalo.aviso) también puede hablar del saldo a favor de devoluciones y, en GENERAL, del costo de lo vendido que no se resta, con los importes de tarjetas en 0. Pasa venueId, opcionalmente period (YYYY-MM) y regime.',
     {
       venueId: z.string().describe('Local del contribuyente (debe estar en tu alcance)'),
       period: z
@@ -1057,7 +1068,7 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
               },
             }
           : {}),
-        nota: 'ESTIMACIÓN — resta la retención de ISR en ventas que hayas capturado del periodo y, en régimen GENERAL, las pérdidas de ejercicios anteriores topadas a la utilidad; no resta PTU. La tarifa art-96 es la 2024/2025 (vigente en 2026 salvo publicación nueva). Confírmalo con tu contador.',
+        nota: 'ESTIMACIÓN — resta la retención de ISR en ventas que hayas capturado del periodo y, en régimen GENERAL, las pérdidas de ejercicios anteriores topadas a la utilidad; no resta PTU. La tarifa art-96 es la del año del periodo (2026: Anexo 8 de la RMF 2026). Confírmalo con tu contador.',
       })
     },
   )

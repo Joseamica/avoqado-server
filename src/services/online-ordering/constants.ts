@@ -140,15 +140,26 @@ export const awaitingAcceptanceWhere = (venueId: string) => ({
   requiresAcceptance: true,
 })
 /**
+ * Pedir sin caja prendida (F12): el `externalId` de la cuenta que la caja abre con «Ya llegó» es `guardado:<id del guardado>`. Es su
+ * identidad (una sola cuenta por guardado) y el nombre del candado de esa conversión.
+ */
+export const PREFIJO_CUENTA_DE_GUARDADO = 'guardado:'
+
+/**
  * Tienda híbrida (R18): folios sin un peso pagado; los usará el tope de folios (T7) y T12. Un folio con abono no ocupa lugar.
  * D661 (r4): un apartado de tarjeta no es un folio por cobrar en caja: ocupa su propio cupo (`apartadosNadieWhere`), nunca éste.
+ * F12: la cuenta que abrió «Ya llegó» tampoco (la clienta ya está en el mostrador); sí sale en «Por pagar». Con `OR` y no un `NOT`
+ * suelto: en SQL `NOT (NULL LIKE …)` es NULL y dejaría fuera una cuenta sin `externalId`.
  */
 export const unpaidFoliosWhere = (venueId: string) => ({
   venueId,
   status: OnlineOrderStatus.PENDING_ACCEPTANCE,
   requiresAcceptance: false,
   paymentMode: { not: OnlineOrderPaymentMode.CARD_ONLINE },
-  order: { paymentStatus: PaymentStatus.PENDING },
+  order: {
+    paymentStatus: PaymentStatus.PENDING,
+    OR: [{ externalId: null }, { NOT: { externalId: { startsWith: PREFIJO_CUENTA_DE_GUARDADO } } }],
+  },
 })
 /**
  * Tienda híbrida (R42, T12): la lista «Por pagar» y `counts.toPay`. Un folio vivo sin saldar: con abono (PARTIAL) también (R41; se
@@ -223,3 +234,18 @@ export const NO_ONE_VENUE_TYPES: readonly VenueType[] = [
 ]
 /** Tienda híbrida: «Nadie» sólo se enciende si algún aparato consultó la lista «por cobrar» en este plazo. */
 export const FOLIO_DEVICE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000
+
+/** Pedir sin caja prendida (§3.2): minutos que deben quedar en la ventana final del día de servicio para que «hoy» cuente. */
+export const AL_LLEGAR_MIN_RESTANTE_MIN = 60
+/** Pedir sin caja prendida (§3.2): un guardado nunca vale más de estas horas desde ahora; si no cabe, no se ofrece. */
+export const AL_LLEGAR_MAX_HORAS = 48
+/** Pedir sin caja prendida: pedidos guardados vivos por negocio; el siguiente recibe 409 y la tienda sigue abierta. */
+export const MAX_AL_LLEGAR_PER_VENUE = 60
+/** Pedir sin caja prendida: pedidos guardados vivos por teléfono probado en un negocio. */
+export const MAX_AL_LLEGAR_PER_PHONE = 3
+/** Pedir sin caja prendida: la caja capaz de abrir pedidos guardados manda esta cabecera con `1` (la lee la lista de la caja). */
+export const ONLINE_ORDERS_AL_LLEGAR_HEADER = 'x-online-orders-al-llegar'
+/** Pedir sin caja prendida: los guardados ya cerrados (llegó, cancelado) siguen visibles en la caja y en el seguimiento este rato. */
+export const AL_LLEGAR_CERRADOS_VISIBLES_MS = 2 * 3_600_000
+/** Pedir sin caja prendida: «prender» el ajuste exige una señal de caja capaz en esta ventana (la misma que la de los folios). */
+export const AL_LLEGAR_SENAL_VENTANA_MS = FOLIO_DEVICE_WINDOW_MS

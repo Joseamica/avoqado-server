@@ -578,6 +578,9 @@ const prismaMock: any = {
   interruptorDePlataforma: createMockModel(),
   onlineOrderingSettings: createMockModel(),
   onlineOrder: createMockModel(),
+  // Pedir sin caja prendida: el pedido guardado y la señal de la caja (lista FIJA, igual que arriba).
+  onlineOrderGuardado: createMockModel(),
+  onlineOrderingCajaSignal: createMockModel(),
   // Fase 2 (tarjeta en línea): el cargo del pedido. Por omisión no hay cargo (pagar al recoger), así la máquina de estados se
   // comporta igual que en 1a.
   onlineOrderCharge: { ...createMockModel(), findUnique: jest.fn().mockResolvedValue(null) },
@@ -702,6 +705,10 @@ prismaMock.hybridContract.findMany.mockResolvedValue([])
 // (`hybridContract.groupBy`). Por default ninguno, igual que venueFeature.findMany arriba.
 prismaMock.hybridContract.groupBy.mockResolvedValue([])
 prismaMock.hybridPurchase.findFirst.mockResolvedValue(null)
+// Pedir sin caja prendida (Task 6a): la vista de ajustes (panel y MCP) lee las señales de caja (¿hay caja capaz? y el aviso de cajas
+// viejas). Por default ninguna caja anotó nada, como un negocio de hoy.
+prismaMock.onlineOrderingCajaSignal.findMany.mockResolvedValue([])
+prismaMock.onlineOrderingCajaSignal.groupBy.mockResolvedValue([])
 prismaMock.hybridPurchase.findMany.mockResolvedValue([])
 // Mobile venue-settings promotions block (getVenueTpvSettings, src/controllers/mobile/
 // tpvSettings.mobile.controller.ts) calls prisma.venueSettings.findUnique(...).catch(...).
