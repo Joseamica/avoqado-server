@@ -10,6 +10,7 @@ import prisma from '../../utils/prismaClient'
 import { ACTIVATABLE_TERMINAL_TYPES, type DeviceManagementDto, toDeviceManagementDto } from '../device-capabilities.service'
 import emailService from '../email.service'
 import { logAction } from './activity-log.service'
+import { cajaPorDefectoDelNegocio } from '../shared/cajaPorDefecto'
 import { extrasDeLaFicha, type ExtrasDeLaFicha } from './tpvDetailExtras'
 import { venueHasFeatureAccess } from '../access/basePlan.service'
 import { configSinLlaveReservada, sinLlaveReservada } from '@/lib/llaveReservadaSdkPropio'
@@ -340,6 +341,12 @@ export async function updateTpv(venueId: string, tpvId: string, updateData: Upda
   const data: Prisma.TerminalUncheckedUpdateInput = {}
   if (updateData.name !== undefined) data.name = updateData.name
   if (updateData.type !== undefined) data.type = updateData.type
+  // Varias cajas (D-M18, Codex r1 #11): otro tipo de aparato toma la caja que le toca a ese tipo en su sucursal.
+  if (updateData.type !== undefined && updateData.type !== existingTerminal.type) {
+    const caja = await cajaPorDefectoDelNegocio(prisma, venueId, updateData.type)
+    data.cashRegisterId = caja.cashRegisterId
+    data.sinCaja = caja.sinCaja
+  }
   if (updateData.status !== undefined) data.status = updateData.status
   // Un superadmin que pone «Activa» a una terminal que nunca se activó la ACTIVA: se sella `activatedAt`, igual que en
   // su propia ruta (terminals.superadmin.service). Sin esto la terminal decía «Activa» y seguía pidiendo código. Sólo el
@@ -425,6 +432,7 @@ export async function createTpv(venueId: string, payload: CreateTpvBody): Promis
       name,
       serialNumber: normalizedSerialNumber,
       type: terminalType,
+      sinCaja: (await cajaPorDefectoDelNegocio(prisma, venueId, terminalType)).sinCaja,
       status: (status as any) || TerminalStatus.INACTIVE,
       config: configSinLlaveReservada(payload.config) as any,
     },

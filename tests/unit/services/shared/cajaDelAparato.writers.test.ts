@@ -13,8 +13,20 @@ const CAMPOS = new Set(['cashRegisterId', 'sinCaja', 'horaDelCobro'])
 const OPERACIONES = new Set(['create', 'createMany', 'createManyAndReturn', 'update', 'updateMany', 'upsert'])
 
 const ESCRITORES_DEL_PAGO = new Set(['services/shared/cajaDelCobro.ts', 'utils/aparatoDelPos.ts'])
-/** Los que pueden cambiar la caja de un aparato. Vacía hasta las Tasks 10-11 (`setCajaDelAparato`). */
-const ESCRITORES_DEL_APARATO = new Set<string>([])
+/**
+ * Los que pueden cambiar la caja de un aparato. Task 10 (D-M18): los creadores, el cambio de tipo y la mudanza de sucursal, todos
+ * con `cajaPorDefectoDelNegocio`. La Task 11 agrega `setCajaDelAparato`.
+ */
+const ESCRITORES_DEL_APARATO = new Set<string>([
+  'controllers/superadmin/onboarding.controller.ts',
+  'services/superadmin/bulkVenueCreation.service.ts',
+  'services/dashboard/tpv.dashboard.service.ts',
+  'services/dashboard/terminals.superadmin.service.ts',
+  'services/dashboard/terminalOrder/terminalOrder.service.ts',
+  'services/dashboard/terminal-migration.service.ts',
+  'services/mobile/deviceRegistry.service.ts',
+  'services/tpv/command-queue.service.ts',
+])
 
 function archivos(dir: string): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => {
