@@ -509,6 +509,13 @@ describe('hz:7dc9092c:D18 (D18b) · sociedad (RFC de 12) en GENERAL: coeficiente
     expect(r).toMatchObject({ utilidadFiscalCents: 18_05, isrCausadoCents: 5_42, isrAPagarCents: 5_42 })
   })
 
+  it('🔴 importes grandes: $90,072,150.01 × 99.9999 sin perder el centavo (el producto pasa de 2^53; Codex código r2 #3)', async () => {
+    ingresos({ 1: 9_007_215_001 })
+    coef(['2026-01', 99.9999])
+    const r = await getIsrProvisional('v1', '2026-01', 'GENERAL')
+    expect(r).toMatchObject({ utilidadFiscalCents: 900_720_599_378, isrCausadoCents: 270_216_179_813 })
+  })
+
   it('🔴 coeficiente 0 (primer año de operaciones): no hay pago, todo en 0', async () => {
     ingresos()
     coef(['2026-01', 0])
@@ -551,7 +558,7 @@ describe('hz:7dc9092c:D18 (D18b) · sociedad (RFC de 12) en GENERAL: coeficiente
     expect(r.isrAPagarCents).toBe(0)
   })
 
-  it('🔴 la retención de ISR es la ACUMULADA del ejercicio (Codex plan r1 #6)', async () => {
+  it('🔴 la retención que se acredita es la ACUMULADA del ejercicio (Codex plan r1 #6); la del mes sigue en su campo (Codex código r2 #8)', async () => {
     ingresos()
     coef(['2026-01', 0.25])
     mRetPorMes.mockResolvedValue({ '2026-01': 2_000_00 })
@@ -560,7 +567,8 @@ describe('hz:7dc9092c:D18 (D18b) · sociedad (RFC de 12) en GENERAL: coeficiente
     // enero: 100,000 × 0.25 × 30 % = 7,500 − 2,000 retenidos ⇒ pagó 5,500. Febrero: 15,000 − 2,000 − 5,500 = 7,500.
     expect(r).toMatchObject({
       isrCausadoCents: 15_000_00,
-      retencionesIsrCents: 2_000_00,
+      retencionesIsrCents: 0, // febrero no tuvo retención
+      retencionesIsrAcumCents: 2_000_00, // la que se acredita
       pagosProvisionalesPreviosCents: 5_500_00,
       isrAPagarCents: 7_500_00,
     })

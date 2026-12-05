@@ -31,8 +31,8 @@ export function validarCoeficiente(coeficiente: unknown, ptuPagadaCents?: unknow
  * ¿El RFC está en locales de más de una organización? Misma búsqueda que `venuesOfRfc` del ISR: si el cálculo se niega (409), la
  * captura también, para no dejar un coeficiente distinto en cada organización (Codex código r1 #2).
  */
-async function rfcEnVariasOrganizaciones(organizationId: string, rfc: string): Promise<boolean> {
-  const otra = await prisma.venue.findFirst({
+async function rfcEnVariasOrganizaciones(organizationId: string, rfc: string, db: Pick<typeof prisma, 'venue'> = prisma): Promise<boolean> {
+  const otra = await db.venue.findFirst({
     where: {
       organizationId: { not: organizationId },
       OR: [{ rfc: { equals: rfc, mode: 'insensitive' } }, { fiscalEmisors: { some: { rfc: { equals: rfc, mode: 'insensitive' } } } }],
@@ -54,6 +54,8 @@ export interface FilaDeCoeficiente {
 export interface CoeficienteDeUtilidad {
   needsFiscalSetup: boolean
   personaMoral: boolean
+  /** La organización dueña de la fila (contribuyente = organización + RFC); va en la huella del MCP. */
+  organizationId: string | null
   rfc: string | null
   period: string
   /** El que aplica en `period` (la última fila del ejercicio hasta ese mes); null si no hay. */
@@ -98,7 +100,14 @@ function vigente(filas: FilaDeCoeficiente[], base: CoeficienteDeUtilidad): Coefi
 
 /** La huella del estado vigente del mes (RFC, coeficiente, desde y PTU): el MCP la ata a su vista previa. */
 export const huellaDelCoeficiente = (e: CoeficienteDeUtilidad) =>
-  operationHash({ rfc: e.rfc, period: e.period, coeficiente: e.coeficiente, desde: e.desde, ptu: e.ptuPagadaCents })
+  operationHash({
+    organizationId: e.organizationId, // un traslado del local a otra organización con el mismo RFC cambia la huella (Codex código r2 #4)
+    rfc: e.rfc,
+    period: e.period,
+    coeficiente: e.coeficiente,
+    desde: e.desde,
+    ptu: e.ptuPagadaCents,
+  })
 
 async function contribuyente(venueId: string, period: string) {
   if (!PERIOD_RE.test(period)) throw new BadRequestError('El periodo debe tener formato AAAA-MM (mes 01-12).')
@@ -106,6 +115,7 @@ async function contribuyente(venueId: string, period: string) {
   const base: CoeficienteDeUtilidad = {
     needsFiscalSetup: scope === null,
     personaMoral: !!scope && esPersonaMoral(scope.rfc),
+    organizationId: scope?.organizationId ?? null,
     rfc: scope?.rfc ?? null,
     period,
     coeficiente: null,
@@ -144,16 +154,19 @@ export async function setProfitCoefficient(
   if (!base.personaMoral)
     throw new BadRequestError('El coeficiente de utilidad es sólo para una sociedad (RFC de 12 caracteres); una persona física no lo usa.')
   const { organizationId, rfc } = scope
-  if (base.rfcEnVariasOrganizaciones)
-    throw new ConflictError(
+  const enVarias = () =>
+    new ConflictError(
       'Este RFC está en más de una organización de Avoqado, así que no sabemos de cuál es el coeficiente de utilidad. Escríbenos a soporte para dejarlo en una sola.',
       'RFC_EN_VARIAS_ORGANIZACIONES',
     )
+  if (base.rfcEnVariasOrganizaciones) throw enVarias()
   const coeficiente = input.coeficiente
   const texto = coeficiente.toFixed(4)
 
   const { ptu } = await prisma.$transaction(async tx => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`isr-coeficiente:${organizationId}:${rfc}`}, 0))`
+    // Otra vez dentro de la transacción, ya con el candado: el RFC pudo aparecer en otra organización mientras tanto (Codex código r2 #6).
+    if (await rfcEnVariasOrganizaciones(organizationId, rfc, tx)) throw enVarias()
     const antes = vigente(await coeficientesDelEjercicio(organizationId, rfc, period, tx), base)
     if (huellaEsperada !== undefined && huellaEsperada !== huellaDelCoeficiente(antes))
       throw new ConflictError('El coeficiente de ese mes cambió desde la vista previa; vuelve a pedirla.', 'EL_COEFICIENTE_CAMBIO')
@@ -168,6 +181,8 @@ export async function setProfitCoefficient(
     await tx.activityLog.create({
       data: {
         staffId: actorStaffId,
+        // La referencia duradera a la persona (la baja definitiva la respeta), como la bitácora clasificada (Codex código r2 #5).
+        ...(actorStaffId ? { actorType: 'HUMAN' as const, actorStaffId } : {}),
         venueId,
         organizationId,
         action: 'ISR_PROFIT_COEFFICIENT_SET',

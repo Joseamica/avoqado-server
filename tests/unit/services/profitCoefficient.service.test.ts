@@ -76,6 +76,7 @@ describe('getProfitCoefficient', () => {
       ptuPagadaCents: 4_000_00,
       capturadoEnEsteMes: false,
       rfcEnVariasOrganizaciones: false,
+      organizationId: 'org1',
     })
   })
 
@@ -102,6 +103,8 @@ describe('setProfitCoefficient', () => {
     expect(p.activityLog.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         staffId: 'staff-1',
+        actorType: 'HUMAN', // la referencia duradera a la persona (Codex código r2 #5)
+        actorStaffId: 'staff-1',
         venueId: 'v1',
         organizationId: 'org1',
         action: 'ISR_PROFIT_COEFFICIENT_SET',
@@ -168,6 +171,28 @@ describe('setProfitCoefficient', () => {
     expect(p.venue.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({ where: expect.objectContaining({ organizationId: { not: 'org1' } }) }),
     )
+  })
+
+  it('🔴 el RFC aparece en otra organización mientras se guarda: se revisa otra vez dentro de la transacción (Codex código r2 #6)', async () => {
+    p.venue.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 'recien-llegado' })
+    const e = await setProfitCoefficient('v1', '2026-03', { coeficiente: 0.2 }, 'staff-1', 'DASHBOARD').catch((x: unknown) => x)
+    expect(e).toMatchObject({ code: 'RFC_EN_VARIAS_ORGANIZACIONES' })
+    expect(p.isrProfitCoefficient.upsert).not.toHaveBeenCalled()
+  })
+
+  it('🔴 la huella lleva la organización: el mismo RFC en otra organización da otra huella (Codex código r2 #4)', async () => {
+    const enA = await getProfitCoefficient('v1', '2026-03')
+    mScope.mockResolvedValue({ organizationId: 'org2', rfc: 'EKU9003173C9' })
+    const enB = await getProfitCoefficient('v1', '2026-03')
+    expect(huellaDelCoeficiente(enA)).not.toBe(huellaDelCoeficiente(enB))
+  })
+
+  it('sin persona (actor null): la bitácora queda sin clasificar, como las demás', async () => {
+    await setProfitCoefficient('v1', '2026-01', { coeficiente: 0.1 }, null, 'MCP')
+    const { data } = p.activityLog.create.mock.calls[0][0]
+    expect(data.staffId).toBeNull()
+    expect(data).not.toHaveProperty('actorType')
+    expect(data).not.toHaveProperty('actorStaffId')
   })
 
   it('acepta un coeficiente mayor que 1 (hasta 9999.9999, Codex plan r2 #2) y el 0', async () => {

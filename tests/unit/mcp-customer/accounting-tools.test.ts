@@ -723,6 +723,7 @@ describe('hz:7dc9092c:D18 (D18b) · ISR de una sociedad y su coeficiente de util
     isrCausadoCents: 25_914_00,
     pagosProvisionalesPreviosCents: 22_212_00,
     retencionesIsrCents: 0,
+    retencionesIsrAcumCents: 1_500_00,
     isrAPagarCents: 3_702_00,
     zeroActivity: false,
   }
@@ -743,7 +744,8 @@ describe('hz:7dc9092c:D18 (D18b) · ISR de una sociedad y su coeficiente de util
     })
     // Compatibilidad (Codex código r1 #10): los tres campos de deducciones siguen, en 0; la retención acreditada es la del ejercicio.
     expect(out).toMatchObject({ deduccionesAcumuladas: 0, costoDeVentasAcumulado: 0, deduccionInversionesAcumulada: 0 })
-    expect(out.retencionesIsrEsAcumuladaDelEjercicio).toBe(true)
+    // La retención del mes conserva su campo; la acumulada que se acredita va aparte (Codex código r2 #8).
+    expect(out).toMatchObject({ retencionesIsrVentas: 0, retencionesIsrAcumuladasDelEjercicio: 1_500 })
     expect(out.nota).toContain('sociedad')
   })
 
@@ -794,6 +796,10 @@ describe('hz:7dc9092c:D18 (D18b) · ISR de una sociedad y su coeficiente de util
     expect(invalida).toMatchObject({ ok: false, code: 'CAPTURA_INVALIDA' })
     expect(invalida).not.toHaveProperty('requiresConfirmation')
     mockValidarCoef.mockReset()
+    const ptuConMilesimos = parse(
+      await call('set_profit_coefficient', { venueId: 'v1', desde: '2026-03', coeficiente: 0.12, ptuPagada: 1.005 }),
+    )
+    expect(ptuConMilesimos).toMatchObject({ ok: false, code: 'CAPTURA_INVALIDA' }) // no se vuelve $1.00 en silencio (Codex código r2 #10)
     mockGetCoef.mockResolvedValue({ ...vigente, rfcEnVariasOrganizaciones: true })
     const varias = parse(await call('set_profit_coefficient', { venueId: 'v1', desde: '2026-03', coeficiente: 0.12 }))
     expect(varias).toMatchObject({ ok: false, code: 'RFC_EN_VARIAS_ORGANIZACIONES' })

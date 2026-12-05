@@ -195,8 +195,13 @@ export interface IsrProvisionalResult {
    * habría pagado cada mes si pagó lo que este cálculo decía (D18b, `pagoDeSociedad`).
    */
   pagosProvisionalesPreviosCents: number
-  /** Retención de ISR capturada que reduce el ISR a pagar: del mes (persona física y RESICO) o ACUMULADA del ejercicio (sociedad, LISR 14-III). */
+  /** Retención de ISR capturada DEL MES (todas). La persona física y RESICO la restan; la sociedad resta la acumulada (abajo). */
   retencionesIsrCents: number
+  /**
+   * D18b · sociedad en GENERAL: retención de ISR ACUMULADA del ejercicio, la que se acredita (LISR 14-III). Campo aparte para que
+   * `retencionesIsrCents` siga siendo la del mes para quien ya lo leía (Codex código r2 #8).
+   */
+  retencionesIsrAcumCents?: number
   /** ISR a pagar (estimado) del periodo. */
   isrAPagarCents: number
   /** Supera el tope de RESICO ($3.5M anuales) → ya no aplica RESICO. */
@@ -403,8 +408,9 @@ const TASA_PERSONAS_MORALES_DECIMOS = 3
 function pagoDeSociedad(ingresosAcumCents: number, fila: FilaDeCoeficiente, mes: number, saldoPerdidasCents: number) {
   // En enteros (diezmilésimos y décimos): $1,002.50 × 0.0180 en flotante da 1804.4999… centavos y redondeaba un centavo abajo
   // (Codex código r1 #3). Un producto de enteros es exacto y la división redondea bien el medio centavo.
-  const diezmilesimos = Math.round(fila.coefficient * 1e4)
-  const utilidad = Math.max(0, round((ingresosAcumCents * diezmilesimos) / 1e4))
+  // BigInt: con $90 millones × 99.9999 el producto pasa de 2^53 y el flotante ya no es exacto (Codex código r2 #3).
+  const diezmilesimos = BigInt(Math.round(fila.coefficient * 1e4))
+  const utilidad = ingresosAcumCents <= 0 ? 0 : Number((BigInt(ingresosAcumCents) * diezmilesimos + 5_000n) / 10_000n)
   const ptu = mes >= 5 ? Math.min(utilidad, round((fila.ptuPaidCents * (mes - 4)) / 8)) : 0
   const perdidas = Math.min(saldoPerdidasCents, utilidad - ptu)
   const utilidadFiscal = utilidad - ptu - perdidas
@@ -555,7 +561,8 @@ export async function getIsrProvisional(venueId: string, period: string, regime:
       base.utilidadFiscalCents = pago.utilidadFiscal
       base.isrCausadoCents = pago.causado
       base.pagosProvisionalesPreviosCents = pagado
-      base.retencionesIsrCents = retenidoAcum
+      base.retencionesIsrCents = retenido[periodoK] ?? 0
+      base.retencionesIsrAcumCents = retenidoAcum
       base.isrAPagarCents = Math.max(0, pago.causado - retenidoAcum - pagado)
     }
     return base

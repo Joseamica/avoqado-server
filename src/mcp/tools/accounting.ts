@@ -1090,10 +1090,9 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
                 pagosProvisionalesPrevios: pesos(r.pagosProvisionalesPreviosCents),
               }),
         isrCausado: pesos(r.isrCausadoCents),
-        // Lo que se acredita: el mes (persona física y RESICO) o lo acumulado del ejercicio (sociedad), así isrCausado − esto − previos
-        // sigue dando isrAPagarEstimado.
-        retencionesIsrVentas: pesos(r.retencionesIsrCents),
-        ...(r.personaMoral && r.regime === 'GENERAL' ? { retencionesIsrEsAcumuladaDelEjercicio: true } : {}),
+        retencionesIsrVentas: pesos(r.retencionesIsrCents), // la del mes, como siempre (Codex código r2 #8)
+        // La sociedad acredita la acumulada del ejercicio: isrCausado − esto − previos = isrAPagarEstimado.
+        ...(r.retencionesIsrAcumCents !== undefined ? { retencionesIsrAcumuladasDelEjercicio: pesos(r.retencionesIsrAcumCents) } : {}),
         isrAPagarEstimado: pesos(r.isrAPagarCents),
         sinVentas: r.zeroActivity,
         // Tarjetas de regalo (B4 r1): la base no se recalcula en la fase 1; la diferencia va aparte y sólo cuando la hay.
@@ -1204,6 +1203,9 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
           error:
             'Este RFC está en más de una organización de Avoqado; escríbenos a soporte para dejarlo en una sola antes de capturar su coeficiente.',
         })
+      // Pesos con hasta 2 decimales ANTES de pasarlos a centavos: 1.005 no se redondea en silencio a $1.00 (Codex código r2 #10).
+      if (ptuPagada !== undefined && !/^\d+(\.\d{1,2})?$/.test(String(ptuPagada)))
+        return text({ ok: false, code: 'CAPTURA_INVALIDA', error: 'La PTU pagada va en pesos, con hasta 2 decimales.' })
       const ptuPagadaCents = ptuPagada === undefined ? undefined : Math.round(ptuPagada * 100)
       // Se valida ANTES de la vista previa: nunca se ofrece confirmar algo que el guardado va a rechazar (Codex código r1 #6).
       try {
