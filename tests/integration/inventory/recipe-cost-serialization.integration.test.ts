@@ -3,7 +3,7 @@ const { isDisposableH1Url } = require('../../../scripts/h1-test-database.cjs')
  * Real PostgreSQL proof that yield and RM unit writers serialize through the
  * same Venue graph lock and persist one post-lock cost snapshot.
  */
-import { BusinessType, ProductType, Unit, UnitType, PrismaClient } from '@prisma/client'
+import { BusinessType, ProductType, RawMaterialMovementType, Unit, UnitType, PrismaClient } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
 
 jest.unmock('@/utils/prismaClient')
@@ -210,7 +210,8 @@ beforeAll(async () => {
       name: 'Concurrent ingredient',
       sku: `RACE-RM-${fixtureKey}`,
       category: 'OTHER',
-      currentStock: new Decimal('1000'),
+      // 0 y sin movimientos: la unidad sólo cambia si nunca movió inventario (hz:fadcb147:D40); la existencia no entra en el costo.
+      currentStock: new Decimal('0'),
       minimumStock: new Decimal('0'),
       reorderPoint: new Decimal('0'),
       costPerUnit: new Decimal('0.5'),
@@ -310,4 +311,43 @@ it('rolls back the RM and the complete graph when a unit change becomes incompat
   })
 
   expect(await recipeGraphSnapshot()).toBe(before)
+})
+
+// hz:fadcb147:D40 — con base real: la unidad no cambia si el insumo ya movió inventario (existencia ≠ 0, un lote o un
+// movimiento), y la MISMA unidad siempre pasa. Va al final: deja un movimiento y un lote que el resto del archivo no espera.
+it('D40: con existencia, con un lote o con un movimiento, cambiar la unidad da 409 y no cambia nada', async () => {
+  const client = db()
+  const unidadAntes = (await client.rawMaterial.findUniqueOrThrow({ where: { id: rawMaterialId } })).unit
+  const otra = unidadAntes === Unit.GRAM ? Unit.KILOGRAM : Unit.GRAM
+  const esperarRechazo = async () => {
+    await expect(updateRawMaterial(venueId, rawMaterialId, { unit: otra } as any, staffId)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'UNIDAD_CON_MOVIMIENTOS',
+    })
+    expect((await client.rawMaterial.findUniqueOrThrow({ where: { id: rawMaterialId } })).unit).toBe(unidadAntes)
+  }
+
+  for (const stock of ['5', '-1']) {
+    await client.rawMaterial.update({ where: { id: rawMaterialId }, data: { currentStock: new Decimal(stock) } })
+    await esperarRechazo()
+  }
+  await client.rawMaterial.update({ where: { id: rawMaterialId }, data: { currentStock: new Decimal('0') } })
+
+  // Existencia 0 pero un movimiento viejo (una venta que se puede cancelar después).
+  await client.rawMaterialMovement.create({
+    data: {
+      rawMaterialId,
+      venueId,
+      type: RawMaterialMovementType.USAGE,
+      quantity: new Decimal('-1'),
+      unit: unidadAntes,
+      previousStock: new Decimal('1'),
+      newStock: new Decimal('0'),
+      reason: 'D40 prueba',
+    },
+  })
+  await esperarRechazo()
+
+  // La misma unidad con historial pasa (el editor siempre manda la unidad).
+  await updateRawMaterial(venueId, rawMaterialId, { unit: unidadAntes, description: 'D40' } as any, staffId)
 })

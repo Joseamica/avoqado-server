@@ -16,6 +16,8 @@ keywords:
   - dar de alta insumo
   - materia prima nueva
   - nuevo ingrediente
+  - no me deja cambiar la unidad
+  - unidad del ingrediente apagada
 ---
 
 ## Antes de empezar
@@ -35,3 +37,4 @@ El inventario es para los negocios que tienen incluida la función de inventario
 - Si debajo de un campo sale «Requerido», llénalo. Si marcas *Perecedero*, también pide la *Vida Útil (días)*.
 - Si sale «El stock mínimo debe ser menor o igual al punto de reorden…», sube el *Punto de Reorden* o baja el *Stock Mínimo*.
 - Si al tocar *Guardar* sale «Ya existe un ingrediente con este SKU en este establecimiento» o cualquier otro error, no lo vuelvas a crear, tampoco con otro SKU: pudo quedar creado en un primer intento. Pide que lo revise una persona del equipo de Avoqado.
+- Revisa bien la *Unidad* antes de mover inventario: en cuanto el ingrediente tiene existencias o movimientos (compras, ventas, ajustes o conteos), al abrirlo en *Inventario* › *Ingredientes* la *Unidad* sale apagada con «Este ingrediente ya tiene movimientos de inventario, así que su unidad ya no se puede cambiar…», porque cambiarla no convierte lo que ya se registró. Si la unidad quedó mal, crea un ingrediente nuevo con la unidad correcta, pásale la existencia con un ajuste y cámbialo en sus recetas.

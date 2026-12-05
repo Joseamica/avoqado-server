@@ -11,6 +11,8 @@ jest.mock('@/utils/prismaClient', () => ({
     recipe: { findMany: jest.fn(), update: jest.fn() },
     recipeLine: { update: jest.fn() },
     rawMaterial: { findFirst: jest.fn(), update: jest.fn() },
+    rawMaterialMovement: { findFirst: jest.fn() },
+    stockBatch: { findFirst: jest.fn() },
     $transaction: jest.fn(),
   },
 }))
@@ -30,7 +32,8 @@ jest.mock('@/services/dashboard/recipe-cost-graph-lock', () => ({
 const VENUE_ID = 'venue-test'
 
 function rawMaterial(unit: Unit, cost = '0.5') {
-  return { id: 'rm-protein', venueId: VENUE_ID, name: 'Proteina', unit, costPerUnit: new Decimal(cost) }
+  // currentStock 0 y sin historial: la unidad sólo cambia si nunca movió inventario (D40, rawMaterial.unitChangeGuard.test.ts)
+  return { id: 'rm-protein', venueId: VENUE_ID, name: 'Proteina', unit, costPerUnit: new Decimal(cost), currentStock: new Decimal(0) }
 }
 
 function recipeUsing(rawUnit: Unit, lineUnit: Unit, quantity = '1', rawCost = '0.5') {
@@ -61,6 +64,8 @@ describe('updateRawMaterial — locked recipe-cost graph', () => {
     ;(lockRecipeCostGraphsForRawMaterialUpdateV1 as jest.Mock).mockImplementation(async (_tx, _venue, recipeIds) => recipeIds)
     ;(prisma.recipeLine.update as jest.Mock).mockResolvedValue({})
     ;(prisma.recipe.update as jest.Mock).mockResolvedValue({})
+    ;(prisma.rawMaterialMovement.findFirst as jest.Mock).mockResolvedValue(null)
+    ;(prisma.stockBatch.findFirst as jest.Mock).mockResolvedValue(null)
   })
 
   it('recomputes aggregate and line costs from the post-lock cost snapshot', async () => {

@@ -204,8 +204,10 @@ export async function getRawMaterial(venueId: string, rawMaterialId: string): Pr
       },
     },
   })
+  if (!rawMaterial) return null
 
-  return rawMaterial as any
+  // D40: campo nuevo y opcional; el editor del DASHBOARD apaga la unidad con él (la misma regla que el candado).
+  return { ...rawMaterial, puedeCambiarUnidad: await unidadSePuedeCambiar(prisma, venueId, rawMaterial) } as any
 }
 
 /**
@@ -317,6 +319,30 @@ export async function createRawMaterial(
 }
 
 /**
+ * hz:fadcb147:D40 — la unidad de un insumo sólo cambia mientras NUNCA ha movido inventario (sin movimientos, sin lotes y
+ * con existencia 0). Cambiarla no convierte nada: 5 kg pasarían a ser 5 g, −1 kg vendido en negativo a −1 g, y lo que se
+ * registró antes en la unidad vieja (una venta que se cancela, un vale que se libera, un lote en cuarentena, un traslado)
+ * regresaría leído en la nueva. Es lo que hacen Odoo 16–18, NetSuite y Poster: con movimientos no se cambia; se crea un
+ * insumo nuevo. Lo leen el DASHBOARD (editor del insumo, con `puedeCambiarUnidad`) y cualquier cliente que reciba el 409.
+ */
+export const MENSAJE_UNIDAD_FIJA =
+  'Este ingrediente ya tiene movimientos de inventario, así que su unidad ya no se puede cambiar: cambiarla no convierte lo que ya se registró. Crea un ingrediente nuevo con la unidad correcta y cámbialo en sus recetas.'
+
+/** ¿La unidad de este insumo todavía se puede cambiar? (D40) Misma regla para el candado y para la pantalla. */
+export async function unidadSePuedeCambiar(
+  client: Pick<Prisma.TransactionClient, 'rawMaterialMovement' | 'stockBatch'>,
+  venueId: string,
+  insumo: { id: string; currentStock: Decimal | number | string },
+): Promise<boolean> {
+  if (!new Decimal(insumo.currentStock).isZero()) return false
+  const [movimiento, lote] = await Promise.all([
+    client.rawMaterialMovement.findFirst({ where: { rawMaterialId: insumo.id, venueId }, select: { id: true } }),
+    client.stockBatch.findFirst({ where: { rawMaterialId: insumo.id, venueId }, select: { id: true } }),
+  ])
+  return !movimiento && !lote
+}
+
+/**
  * Update an existing raw material
  */
 export async function updateRawMaterial(
@@ -366,6 +392,16 @@ export async function updateRawMaterial(
       throw new AppError('El insumo cambió. Solicita una nueva vista previa antes de editarlo.', 409)
     const costChanging = data.costPerUnit !== undefined && !new Decimal(data.costPerUnit).equals(existing.costPerUnit)
     const unitChanging = data.unit !== undefined && data.unit !== existing.unit
+    if (unitChanging) {
+      // WHY (D40): lectura viva tras el candado de fila del insumo (lockRecipeCostGraphsForRawMaterialUpdateV1), el mismo
+      // que toman las entradas y la venta antes de escribir su movimiento: nadie lo mueve entre esta revisión y el cambio.
+      if (!(await unidadSePuedeCambiar(tx, venueId, existing))) {
+        throw new AppError(MENSAJE_UNIDAD_FIJA, 409, true, 'UNIDAD_CON_MOVIMIENTOS', {
+          existencia: Number(existing.currentStock),
+          unidad: existing.unit,
+        })
+      }
+    }
     const updated = await tx.rawMaterial.update({
       where: { id: rawMaterialId, venueId, deletedAt: null, ...(expectedUpdatedAt ? { updatedAt: new Date(expectedUpdatedAt) } : {}) },
       data: updateData,
