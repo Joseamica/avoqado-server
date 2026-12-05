@@ -216,7 +216,7 @@ export const payOut = async (req: Request, res: Response, next: NextFunction) =>
  *
  * Sólo se salta el PERMISO, nunca el acceso (Codex D4 r1): token del MISMO negocio de la URL, la persona activa y con acceso vigente a
  * la sucursal (`resolveUserRoleForVenue`, el mismo que usa `checkPermission`: a quien dieron de baja le sigue tocando el 403), y el
- * cuerpo con `actualAmount`, como pide `closeSession` (sin él, el 400 de siempre). Si algo de eso falta, si la llave no cerró esta
+ * cuerpo con `actualAmount` válido, como pide `closeSession` (sin él o negativo, el 400 de siempre). Si algo de eso falta, si la llave no cerró esta
  * caja o si no se pudo LEER, sigue la cadena normal (permiso, luego `closeSession`). Sólo un error al terminar el turno de ese cierre
  * (el 500 de «todavía se está cerrando») se contesta aquí, igual que en el reintento de siempre.
  * @route POST /api/v1/mobile/venues/:venueId/cash-drawer/close
@@ -226,7 +226,8 @@ export const devolverCierreYaRegistrado = async (req: Request, res: Response, ne
   const authContext = req.authContext
   if (!venueId || !authContext?.userId || authContext.venueId !== venueId) return next()
   const body = req.body ?? {}
-  if (body.actualAmount === undefined || body.actualAmount === null) return next()
+  // Lo mismo que rechaza `closeSession` (400) no toma el atajo: sin importe, o negativo (Codex D4 r1 #2 y r2 #2).
+  if (body.actualAmount === undefined || body.actualAmount === null || !(Number(body.actualAmount) >= 0)) return next()
   const sessionId = typeof body.sessionId === 'string' && body.sessionId.length > 0 ? body.sessionId : null
   let localId: string | null = null
   try {
@@ -243,7 +244,8 @@ export const devolverCierreYaRegistrado = async (req: Request, res: Response, ne
       targetVenueId: venueId,
       tokenVenueId: authContext.venueId,
       tokenRole: authContext.role,
-      req,
+      // Sin `req` A PROPÓSITO (Codex D4 r2 #1): con él, `checkPermission` reusaría esta lectura y un permiso quitado mientras se
+      // busca la llave dejaría pasar un cierre NUEVO. Así el permiso se lee después de la búsqueda, como antes del atajo.
     })
     if (!acceso.role) return next()
     caja = await cashDrawerService.cierrePropioYaGuardado(venueId, sessionId, localId)

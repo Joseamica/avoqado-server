@@ -155,6 +155,34 @@ describe('POST /cash-drawer/close — reintento de un cierre ya guardado sin el 
     expect(mockBuscar).not.toHaveBeenCalled()
   })
 
+  it('🔴 Codex r2 #2: importe negativo → no toma el atajo (con permiso, el 400 de siempre de closeSession)', async () => {
+    mockBuscar.mockResolvedValue(CAJA)
+    const out = await correr(StaffRole.CASHIER, { ...CUERPO, actualAmount: -1 })
+    expect(out.llego).toBe(true)
+    expect(mockBuscar).not.toHaveBeenCalled()
+  })
+
+  it('🔴 Codex r2 #1: el permiso se lee DESPUÉS de buscar la llave (no reusa la lectura del atajo)', async () => {
+    const orden: string[] = []
+    mockBuscar.mockImplementation(async () => (orden.push('buscar'), null))
+    mockStaffVenueFindUnique.mockImplementation(
+      async () => (orden.push('acceso'), { role: StaffRole.CASHIER, active: true, permissionSetId: null, permissionSet: null }),
+    )
+    const req: any = {
+      method: 'POST',
+      originalUrl: URL,
+      params: { venueId: 'v1' },
+      headers: {},
+      body: CUERPO,
+      authContext: { userId: 'u1', venueId: 'v1', role: StaffRole.CASHIER },
+    }
+    const res: any = { status: () => res, json: () => res }
+    const h = cadena()
+    const desde = h.indexOf(devolverCierreYaRegistrado)
+    for (const paso of h.slice(desde, desde + 2)) await paso(req, res, () => {})
+    expect(orden).toEqual(['acceso', 'buscar', 'acceso'])
+  })
+
   it('🔴 Codex r1 #3: si falla la LECTURA, sigue al permiso (sin permiso: el 403 de siempre, no un 500)', async () => {
     mockBuscar.mockRejectedValue(new Error('db caída'))
     const out = await correr(StaffRole.VIEWER, CUERPO)
