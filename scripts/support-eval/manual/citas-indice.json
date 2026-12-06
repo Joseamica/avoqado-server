@@ -5715,6 +5715,16 @@
         "sourceRef": "a4e7d854341cdef73bf94ff109a9b54e0f029bf9"
       }
     ],
+    "avoqado-android:avoqado-server/src/errors/AppError.ts": [
+      {
+        "pagina": "android/cobro/dar-descuento-o-cortesia",
+        "sourceRef": "b2f83b30462e1f826d77416a7d3621c09ac23eba"
+      },
+      {
+        "pagina": "windows/cobro/dar-descuento-o-cortesia",
+        "sourceRef": "b2f83b30462e1f826d77416a7d3621c09ac23eba"
+      }
+    ],
     "avoqado-android:avoqado-server/src/lib/permissions.ts": [
       {
         "pagina": "android/cobro/dar-descuento-o-cortesia",

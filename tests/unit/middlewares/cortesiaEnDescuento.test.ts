@@ -7,24 +7,29 @@ import {
   checkCortesiaEnDescuento,
   checkDescuentoDeMesa,
   conCortesiaSiRegala,
+  conPermisoDelDescuentoDeCuenta,
   descuentoDeCuentaDelRequest,
   pinDeLaCortesia,
   recordarPinDeEditarOrden,
   tieneCortesiaAutorizada,
 } from '@/middlewares/cortesiaPidePermiso.middleware'
-import { RegaloSinPermisoError } from '@/errors/AppError'
+import { DescuentoDeCuentaSinPermisoError, RegaloSinPermisoError } from '@/errors/AppError'
 import { checkPermission } from '@/middlewares/checkPermission.middleware'
 import prisma from '@/utils/prismaClient'
 import { tienePermisoEnVenue } from '@/middlewares/permissionFlag.middleware'
 import { gerenteDelPinPuede } from '@/services/mobile/permission-override.mobile.service'
 
-let mockPermissionResult: 'granted' | 'denied' = 'granted'
+let mockPermissionResult: 'granted' | 'denied' | 'sinAcceso' | 'falla' = 'granted'
 /** Simula el PIN de gerente que consume ESTE check (checkPermission deja `authContext.overrideAuthorizedBy`). */
 let mockPinConsumido: string | undefined
 
 jest.mock('@/middlewares/checkPermission.middleware', () => ({
-  checkPermission: jest.fn(() => (req: Request, res: Response, next: NextFunction) => {
-    if (mockPermissionResult === 'denied') return res.status(403).json({ error: 'Forbidden' })
+  checkPermission: jest.fn((permiso: string) => (req: Request, res: Response, next: NextFunction) => {
+    // Las tres respuestas directas de `checkPermission`: el 403 canónico (con `required`), sin acceso al negocio y el 500.
+    if (mockPermissionResult === 'denied') return res.status(403).json({ error: 'Forbidden', required: permiso })
+    if (mockPermissionResult === 'sinAcceso') return res.status(403).json({ error: 'Forbidden', message: 'No access to this venue' })
+    if (mockPermissionResult === 'falla')
+      return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to verify permissions' })
     if (mockPinConsumido) (req as any).authContext.overrideAuthorizedBy = mockPinConsumido
     return next()
   }),
@@ -331,5 +336,126 @@ describe('D6 (hz:1d10e3f9:D6): el descuento del catálogo de una MESA pide disco
     const { next } = await correr(req)
     expect(checkPermission).not.toHaveBeenCalled()
     expect(next).toHaveBeenCalledWith()
+  })
+})
+
+describe('D6 · B (hz:1d10e3f9:D6): conPermisoDelDescuentoDeCuenta — el escritor juzga, aquí sólo se pide el PIN y se repite', () => {
+  beforeEach(() => {
+    ;(tienePermisoEnVenue as jest.Mock).mockResolvedValue(false)
+  })
+
+  const respuesta = () => {
+    const res: any = { statusCode: null }
+    res.status = jest.fn((code: number) => {
+      res.statusCode = code
+      return res
+    })
+    res.json = jest.fn(() => res)
+    return res
+  }
+
+  it('con el permiso propio: una sola vuelta con él, sin pedir nada (quien lo tiene no nota nada)', async () => {
+    ;(tienePermisoEnVenue as jest.Mock).mockResolvedValue(true)
+    const operacion = jest.fn().mockResolvedValue('ok')
+    expect(await conPermisoDelDescuentoDeCuenta(request({}), respuesta(), true, operacion)).toBe('ok')
+    expect(operacion).toHaveBeenCalledTimes(1)
+    expect(operacion).toHaveBeenCalledWith({ conPermisoPropio: true })
+    expect(tienePermisoEnVenue).toHaveBeenCalledWith(expect.anything(), 'discounts:apply')
+    expect(checkPermission).not.toHaveBeenCalled()
+  })
+
+  it('una operación que no puede pedirlo ni consulta el permiso', async () => {
+    const operacion = jest.fn().mockResolvedValue('ok')
+    expect(await conPermisoDelDescuentoDeCuenta(request({}), respuesta(), false, operacion)).toBe('ok')
+    expect(operacion).toHaveBeenCalledWith({})
+    expect(tienePermisoEnVenue).not.toHaveBeenCalled()
+  })
+
+  it('el escritor dice que falta y un gerente pone su PIN (encabezado): segunda vuelta con él, que queda acreditado', async () => {
+    mockPinConsumido = 'sv-gerente'
+    const req = request({})
+    const operacion = jest.fn().mockRejectedValueOnce(new DescuentoDeCuentaSinPermisoError()).mockResolvedValueOnce('ok')
+    expect(await conPermisoDelDescuentoDeCuenta(req, respuesta(), true, operacion)).toBe('ok')
+    expect(checkPermission).toHaveBeenCalledWith('discounts:apply')
+    expect(operacion).toHaveBeenNthCalledWith(1, {})
+    expect(operacion).toHaveBeenLastCalledWith({ autorizadoPor: 'sv-gerente' })
+    // Una vuelta más por la cortesía conserva la acreditación sin volver a pedirla.
+    expect(descuentoDeCuentaDelRequest(req)).toEqual({ autorizadoPor: 'sv-gerente' })
+  })
+
+  it('sin permiso ni PIN: el 403 canónico (con teclado), una sola vuelta y devuelve undefined', async () => {
+    mockPermissionResult = 'denied'
+    const res = respuesta()
+    const operacion = jest.fn().mockRejectedValueOnce(new DescuentoDeCuentaSinPermisoError())
+    expect(await conPermisoDelDescuentoDeCuenta(request({}), res, true, operacion)).toBeUndefined()
+    expect(res.statusCode).toBe(403)
+    expect(operacion).toHaveBeenCalledTimes(1)
+  })
+
+  it('ya acreditado (la promoción de la ruta) y el escritor aún dice que falta: no se pide otro PIN, el error sube', async () => {
+    mockPinConsumido = 'sv-gerente'
+    const req = request({})
+    await conPermisoDelDescuentoDeCuenta(
+      req,
+      respuesta(),
+      true,
+      jest.fn().mockRejectedValueOnce(new DescuentoDeCuentaSinPermisoError()).mockResolvedValueOnce('ok'),
+    )
+    ;(checkPermission as jest.Mock).mockClear()
+    await expect(
+      conPermisoDelDescuentoDeCuenta(req, respuesta(), true, jest.fn().mockRejectedValue(new DescuentoDeCuentaSinPermisoError())),
+    ).rejects.toBeInstanceOf(DescuentoDeCuentaSinPermisoError)
+    expect(checkPermission).not.toHaveBeenCalled()
+  })
+
+  it('🔴 B v2 (Codex código r1 #5): el 403 del PIN de la cuenta («ya se usó», gerente no activo) no gasta el tope del cobro con saldo', async () => {
+    const yaSeUso = Object.assign(new Error('El código del gerente para este descuento ya se usó'), {
+      statusCode: 403,
+      code: 'DESCUENTO_DE_CUENTA_SIN_AUTORIZACION',
+    })
+    const res = respuesta()
+    await expect(conPermisoDelDescuentoDeCuenta(request({}), res, true, jest.fn().mockRejectedValueOnce(yaSeUso))).rejects.toBe(yaSeUso)
+    expect(res.locals).toEqual({ noCuentaComoIntentoFallido: true })
+    // En la segunda vuelta (con el PIN del encabezado) también.
+    mockPinConsumido = 'sv-gerente'
+    const res2 = respuesta()
+    const operacion = jest.fn().mockRejectedValueOnce(new DescuentoDeCuentaSinPermisoError()).mockRejectedValueOnce(yaSeUso)
+    await expect(conPermisoDelDescuentoDeCuenta(request({}), res2, true, operacion)).rejects.toBe(yaSeUso)
+    expect(res2.locals).toEqual({ noCuentaComoIntentoFallido: true })
+    // Cualquier otro error sí cuenta.
+    const res3 = respuesta()
+    await expect(
+      conPermisoDelDescuentoDeCuenta(request({}), res3, true, jest.fn().mockRejectedValueOnce(new Error('otra cosa'))),
+    ).rejects.toThrow('otra cosa')
+    expect(res3.locals?.noCuentaComoIntentoFallido).toBeUndefined()
+  })
+
+  it('🔴 Codex código r2 #6: sólo el 403 que pide el PIN no cuenta en el tope del cobro con saldo; «sin acceso» y el 500 sí', async () => {
+    const vuelta = async (modo: typeof mockPermissionResult) => {
+      mockPermissionResult = modo
+      const res = respuesta()
+      await conPermisoDelDescuentoDeCuenta(request({}), res, true, jest.fn().mockRejectedValueOnce(new DescuentoDeCuentaSinPermisoError()))
+      return res
+    }
+    expect((await vuelta('denied')).locals?.noCuentaComoIntentoFallido).toBe(true)
+    const sinAcceso = await vuelta('sinAcceso')
+    expect(sinAcceso.statusCode).toBe(403)
+    expect(sinAcceso.locals?.noCuentaComoIntentoFallido).toBeUndefined()
+    const falla = await vuelta('falla')
+    expect(falla.statusCode).toBe(500)
+    expect(falla.locals?.noCuentaComoIntentoFallido).toBeUndefined()
+  })
+
+  it('otro error (el PIN del cuerpo ya usado, la base): se propaga sin pedir permiso', async () => {
+    const operacion = jest.fn().mockRejectedValueOnce(new Error('otra cosa'))
+    await expect(conPermisoDelDescuentoDeCuenta(request({}), respuesta(), true, operacion)).rejects.toThrow('otra cosa')
+    expect(checkPermission).not.toHaveBeenCalled()
+  })
+
+  it('si la base no contesta al revisar el permiso propio: error (nunca «tiene permiso»)', async () => {
+    ;(tienePermisoEnVenue as jest.Mock).mockRejectedValue(new Error('base caída'))
+    const operacion = jest.fn()
+    await expect(conPermisoDelDescuentoDeCuenta(request({}), respuesta(), true, operacion)).rejects.toThrow('base caída')
+    expect(operacion).not.toHaveBeenCalled()
   })
 })

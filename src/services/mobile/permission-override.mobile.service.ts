@@ -358,74 +358,93 @@ export async function leerAutorizacionDelDescuentoConTope(
  */
 export const llaveDelDescuentoDeCuenta = (etiqueta: string) => `descuento-cuenta:${etiqueta}`
 
-/** D6: el PIN de un descuento de cuenta que el guardia leyó: su token (lo reclama la venta), quién lo autorizó y quién lo pidió. */
-export type PinDelDescuentoDeCuenta = { token: string; autorizadoPor: string; pidio: string | null }
+/** D6 · B: lo que pasó al querer gastar el PIN del cuerpo para ESTA venta. `yaUsado`: es de ESE descuento y vigente, pero ya no sirve. */
+export type ReclamoDelPinDeCuenta =
+  | { reclamado: true; autorizadoPor: string; pidio: string | null }
+  /** `gerenteNoActivo` (B v2 código r1): el gerente que lo autorizó ya no está activo en el negocio; el PIN no se gasta. */
+  | { reclamado: false; yaUsado: boolean; gerenteNoActivo?: true }
 
 /**
- * D6: ¿este token es un PIN vigente de `discounts:apply`, de este negocio, para ESE descuento? Sólo LEE: lo reclama la venta en su
- * transacción (`reclamarPinDeCuentaEnTx`), así que el reintento de la misma venta lo vuelve a leer. No mira el interruptor del PIN
- * (como toda llave atada: se autorizó con él prendido). Lanza si la base falla (quien llama decide).
- */
-export async function leerAutorizacionDelDescuentoDeCuenta(
-  venueId: string,
-  token: string | undefined,
-  etiqueta: string,
-  ahora: Date = new Date(),
-): Promise<PinDelDescuentoDeCuenta | null> {
-  const t = token?.trim()
-  if (!t) return null
-  const fila = await prisma.permissionOverride.findFirst({
-    where: {
-      token: t,
-      venueId,
-      permission: 'discounts:apply',
-      operationKey: llaveDelDescuentoDeCuenta(etiqueta),
-      expiresAt: { gt: ahora },
-    },
-    select: { authorizedById: true, requestedById: true },
-  })
-  return fila ? { token: t, autorizadoPor: fila.authorizedById, pidio: fila.requestedById } : null
-}
-
-/**
- * 🔴 DINERO (D6). La venta que se crea con ese PIN lo gasta en SU transacción: sirve a UNA venta (si la venta no nace, la reversión
- * lo devuelve). Devuelve quién lo autorizó y quién lo pidió, cada uno sólo si su membresía sigue existiendo (un borrado definitivo
- * no tumba la venta por la llave foránea, Codex r3 #8); `null` si otra venta ya lo usó o su gerente ya no existe. El reintento de la
- * misma venta (misma llave) devuelve la que ya existe antes de llegar aquí.
+ * 🔴 DINERO (D6 · B, hz:1d10e3f9:D6, «el escritor es el único juez»). La venta gasta el PIN en SU transacción sólo si es de
+ * `discounts:apply`, de este negocio, de ESE descuento (`etiqueta` = el que la venta APLICA, no el que dice el cuerpo), vigente y
+ * libre: sirve a UNA venta (si la venta no nace, la reversión lo devuelve). No mira el interruptor del PIN (como toda llave atada:
+ * se autorizó con él prendido). Devuelve quién lo autorizó y quién lo pidió, cada uno sólo si su membresía sigue existiendo (un
+ * borrado definitivo no tumba la venta por la llave foránea, Codex r3 #8); si el gerente ya no está activo, `gerenteNoActivo`. El
+ * reintento de la misma venta (misma llave) devuelve la que ya existe antes de llegar aquí. Límite aceptado (Codex r4 #3): el PIN
+ * lo gana la primera venta que lo reclama.
  */
 export async function reclamarPinDeCuentaEnTx(
-  tx: Pick<Prisma.TransactionClient, 'permissionOverride' | 'staffVenue'>,
+  tx: Pick<Prisma.TransactionClient, 'permissionOverride' | 'staffVenue' | '$executeRaw'>,
   venueId: string,
-  pin: PinDelDescuentoDeCuenta,
+  token: string,
+  etiqueta: string,
   orderId: string,
   ahora: Date = new Date(),
-): Promise<{ autorizadoPor: string; pidio: string | null } | null> {
+): Promise<ReclamoDelPinDeCuenta> {
+  const t = token.trim()
+  const deEseDescuento = {
+    token: t,
+    venueId,
+    permission: 'discounts:apply',
+    operationKey: llaveDelDescuentoDeCuenta(etiqueta),
+    expiresAt: { gt: ahora },
+  }
   const reclamo = await tx.permissionOverride.updateMany({
-    where: { token: pin.token, venueId, consumedAt: null },
+    where: { ...deEseDescuento, consumedAt: null },
     data: { consumedAt: ahora, consumedRoute: `venta:${orderId}` },
   })
-  if (reclamo.count !== 1) return null
-  const ids = [pin.autorizadoPor, ...(pin.pidio ? [pin.pidio] : [])]
-  const vivas = new Set(
-    (await tx.staffVenue.findMany({ where: { venueId, id: { in: ids } }, select: { id: true }, take: 2 })).map(m => m.id),
-  )
-  if (!vivas.has(pin.autorizadoPor)) return null
-  return { autorizadoPor: pin.autorizadoPor, pidio: pin.pidio && vivas.has(pin.pidio) ? pin.pidio : null }
+  if (reclamo.count !== 1) {
+    const gastado = await tx.permissionOverride.findFirst({ where: deEseDescuento, select: { id: true } })
+    return { reclamado: false, yaUsado: gastado !== null }
+  }
+  const fila = await tx.permissionOverride.findFirst({
+    where: { token: t, venueId },
+    select: { authorizedById: true, requestedById: true, expiresAt: true },
+  })
+  if (!fila) return { reclamado: false, yaUsado: true }
+  const vivas = await membresiasVivasEnTx(tx, venueId, [fila.authorizedById, ...(fila.requestedById ? [fila.requestedById] : [])])
+  // Codex B r1 #6 y B v2 código r1 #4: `ahora` se tomó ANTES de esperar los candados (el del UPDATE y el `FOR SHARE` del gerente);
+  // si venció mientras tanto, no sirve. Se mira DESPUÉS del último candado.
+  // Codex código r2 #3: lo que no autoriza no se gasta. En línea la reversión ya lo devolvía; de la cola la venta sí se guarda y el PIN
+  // quedaba «usado» por una venta que entró sin autorización.
+  const devolver = async (r: ReclamoDelPinDeCuenta) => {
+    await tx.permissionOverride.updateMany({
+      where: { token: t, venueId, consumedRoute: `venta:${orderId}` },
+      data: { consumedAt: null, consumedRoute: null },
+    })
+    return r
+  }
+  if (!(fila.expiresAt > new Date())) return devolver({ reclamado: false, yaUsado: false })
+  if (!vivas.has(fila.authorizedById)) return devolver({ reclamado: false, yaUsado: false, gerenteNoActivo: true })
+  return {
+    reclamado: true,
+    autorizadoPor: fila.authorizedById,
+    pidio: fila.requestedById && vivas.has(fila.requestedById) ? fila.requestedById : null,
+  }
 }
 
 /**
- * D6 (Codex r4 #6): la venta que se anula SIN cobrarse (p. ej. POS → TPV cancelado) devuelve el PIN de su descuento de cuenta: el
- * carrito vuelve con él y la venta nueva lo reclama otra vez. Una venta cobrada no se anula por aquí (`orders:cancel-unpaid`).
+ * D6 · B (Codex B r1 #5, B r2 #3): las membresías ACTIVAS de este negocio (persona activa), con su fila y la de la persona tomadas
+ * (`FOR SHARE`) hasta que la venta confirme: un borrado definitivo o una desactivación a la vez esperan, en vez de tumbar la venta por
+ * la llave foránea o dejar la firma de alguien que ya no está.
  */
-export async function soltarPinDeCuentaDeVentaAnuladaEnTx(
-  tx: Pick<Prisma.TransactionClient, 'permissionOverride'>,
+export async function membresiasVivasEnTx(
+  tx: Pick<Prisma.TransactionClient, 'staffVenue' | '$executeRaw'>,
   venueId: string,
-  orderId: string,
-): Promise<void> {
-  await tx.permissionOverride.updateMany({
-    where: { venueId, consumedRoute: `venta:${orderId}`, operationKey: { startsWith: 'descuento-cuenta:' } },
-    data: { consumedAt: null, consumedRoute: null },
+  ids: string[],
+): Promise<Set<string>> {
+  if (ids.length === 0) return new Set()
+  // Codex B v2 plan r1 #4: `FOR SHARE` (no `FOR KEY SHARE`): también espera a quien la desactiva a la vez (el tope de personal, «Quitar»,
+  // la baja de la persona), no sólo al borrado; así lo que se lee activo sigue activo hasta que la venta confirme.
+  await tx.$executeRaw`SELECT 1 FROM "StaffVenue" sv JOIN "Staff" s ON s.id = sv."staffId" WHERE sv.id IN (${Prisma.join(ids)}) FOR SHARE OF sv, s`
+  // Codex B r2 #3: «Quitar» deja la membresía con `active: false`: un gerente quitado (o dado de baja) ya no autoriza, igual que al
+  // emitir el PIN (`createPermissionOverride`, las dos banderas).
+  const filas = await tx.staffVenue.findMany({
+    where: { venueId, id: { in: ids }, active: true, staff: { active: true } },
+    select: { id: true },
+    take: ids.length,
   })
+  return new Set(filas.map(m => m.id))
 }
 
 /**
