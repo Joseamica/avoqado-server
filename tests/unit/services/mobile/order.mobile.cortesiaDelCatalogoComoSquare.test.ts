@@ -6,7 +6,7 @@
  */
 import { Prisma } from '@prisma/client'
 import { applyOrderDiscount, applyOrderDiscountInTransaction } from '@/services/mobile/order.mobile.service'
-import { apartarUsoDeMesaEnTx } from '@/services/shared/usoDelDescuento'
+import { apartarUsoDeMesaEnTx, tomarDescuentoEnTx } from '@/services/shared/usoDelDescuento'
 import { compWholeOrderInTransaction } from '@/services/mobile/comp-item.mobile.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
 
@@ -25,6 +25,7 @@ jest.mock('@/services/giftCards/cuentaDeTarjetas', () => ({
 jest.mock('@/services/shared/usoDelDescuento', () => ({
   ...jest.requireActual('@/services/shared/usoDelDescuento'),
   apartarUsoDeMesaEnTx: jest.fn(),
+  tomarDescuentoEnTx: jest.fn(),
 }))
 jest.mock('@/services/shared/repartoDescuentoTx', () => ({
   ...jest.requireActual('@/services/shared/repartoDescuentoTx'),
@@ -44,6 +45,7 @@ jest.mock('@/utils/serializableRetry', () => ({
 }))
 
 const apartar = apartarUsoDeMesaEnTx as jest.Mock
+const tomarDescuento = tomarDescuentoEnTx as jest.Mock
 const regalarCuenta = compWholeOrderInTransaction as jest.Mock
 
 const catalogo = (extra: Record<string, unknown> = {}) => ({
@@ -62,9 +64,6 @@ const catalogo = (extra: Record<string, unknown> = {}) => ({
 
 const RECORTE = { recortadoPesos: 0, impuestoDevuelto: new Prisma.Decimal(0), retiradas: [], benefits: [] }
 
-// Codex código-b r2 #2: el tope que decide es el de la fila del catálogo TOMADA por el contador (por omisión, el mismo de la lectura).
-let filaTomada: { maxDiscountAmount: unknown } | null = null
-
 function cuenta(descuento: Record<string, unknown>, orden: { subtotal?: number; discountAmount?: number; paymentStatus?: string } = {}) {
   const create = jest.fn(async ({ data }: any) => ({
     id: 'od-1',
@@ -73,7 +72,6 @@ function cuenta(descuento: Record<string, unknown>, orden: { subtotal?: number; 
     authorizedById: null,
     reason: null,
   }))
-  filaTomada = { maxDiscountAmount: descuento.maxDiscountAmount ?? null }
   txActual = {
     order: {
       findFirst: jest.fn().mockResolvedValue({
@@ -99,7 +97,7 @@ const aplicar = (
 
 beforeEach(() => {
   jest.clearAllMocks()
-  apartar.mockImplementation(async () => filaTomada)
+  apartar.mockResolvedValue(true)
   regalarCuenta.mockResolvedValue({
     order: { orderNumber: 'ORD-9' },
     items: [
@@ -141,8 +139,19 @@ describe('D13-B · cortesía del catálogo SIN tope = «Cortesía en la cuenta»
     expect(apartar.mock.invocationCallOrder[0]).toBeLessThan(regalarCuenta.mock.invocationCallOrder[0])
   })
 
+  it.each([
+    ['cortesía sin tope', catalogo()],
+    ['cortesía con tope', catalogo({ maxDiscountAmount: new Prisma.Decimal(40) })],
+    ['porcentaje', catalogo({ type: 'PERCENTAGE', value: new Prisma.Decimal(10) })],
+  ])('🔴 Codex código-b r3 #1 (%s): toma la fila del catálogo ANTES de leerla ⇒ tipo, valor y tope de la misma versión', async (_n, d) => {
+    const { tx } = cuenta(d)
+    await aplicar(tx)
+    expect(tomarDescuento).toHaveBeenCalledWith(tx, 'v1', 'desc-1')
+    expect(tomarDescuento.mock.invocationCallOrder[0]).toBeLessThan((tx.discount.findFirst as jest.Mock).mock.invocationCallOrder[0])
+  })
+
   it('🔴 el descuento ya no existe al tomar el contador (lo borraron en ese instante) ⇒ 404 y no se regala nada', async () => {
-    apartar.mockResolvedValue(null)
+    apartar.mockResolvedValue(false)
     const { tx } = cuenta(catalogo())
     await expect(aplicar(tx)).rejects.toMatchObject({ statusCode: 404 })
     expect(regalarCuenta).not.toHaveBeenCalled()
@@ -234,28 +243,11 @@ describe('D13-B · cortesía del catálogo CON tope = descuento de lo que queda,
     expect(apartar).toHaveBeenCalledTimes(1)
   })
 
-  it('🔴 sin nada por descontar ⇒ 400 sin fila (la transacción deshace el uso; lo mide la integración)', async () => {
+  it('🔴 sin nada por descontar ⇒ 400 y no gasta uso', async () => {
     const { tx, create } = cuenta(catalogo({ maxDiscountAmount: new Prisma.Decimal(150) }), { discountAmount: 500 })
     await expect(aplicar(tx)).rejects.toMatchObject({ statusCode: 400, message: 'La cuenta ya no tiene nada por descontar' })
+    expect(apartar).not.toHaveBeenCalled()
     expect(create).not.toHaveBeenCalled()
-  })
-
-  it('🔴 Codex código-b r2 #2: el DUEÑO le puso tope de $40 mientras tanto ⇒ manda el de la fila tomada: descuento de $40, sin regalar', async () => {
-    const { tx, create } = cuenta(catalogo())
-    filaTomada = { maxDiscountAmount: new Prisma.Decimal(40) }
-    await aplicar(tx)
-    expect(regalarCuenta).not.toHaveBeenCalled()
-    expect(Number(create.mock.calls[0][0].data.amount)).toBe(40)
-    expect(apartar).toHaveBeenCalledTimes(1)
-  })
-
-  it('🔴 Codex código-b r2 #2: el DUEÑO le quitó el tope mientras tanto ⇒ cortesía entera', async () => {
-    const { tx, create } = cuenta(catalogo({ maxDiscountAmount: new Prisma.Decimal(40) }))
-    filaTomada = { maxDiscountAmount: null }
-    await aplicar(tx)
-    expect(regalarCuenta).toHaveBeenCalledTimes(1)
-    expect(create).not.toHaveBeenCalled()
-    expect(apartar).toHaveBeenCalledTimes(1)
   })
 })
 

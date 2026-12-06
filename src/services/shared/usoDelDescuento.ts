@@ -30,20 +30,14 @@ import { descuentoSinUsos } from './discount.service'
 /** Lo que un cupón ya apartó del mismo descuento: una venta con cupón sin pagar (el canje sube el contador al cobrar). */
 const APARTADO_DEL_CUPON = { status: { notIn: ['CANCELLED', 'DELETED'] }, couponRedemption: { is: null } } satisfies Prisma.OrderWhereInput
 
-type FilaDelContador = {
-  id: string
-  name: string
-  currentUses: number
-  maxTotalUses: number | null
-  maxDiscountAmount: Prisma.Decimal | null
-}
+type FilaDelContador = { id: string; name: string; currentUses: number; maxTotalUses: number | null }
 type Camino = 'mesa' | 'mostrador'
 
 /** Las filas `Discount`, tomadas en UNA pasada por id ascendente (`FOR NO KEY UPDATE`, el modo del UPDATE del contador). */
 async function tomarFilas(tx: TxConReintento, venueId: string, ids: string[]): Promise<FilaDelContador[]> {
   if (ids.length === 0) return []
   const filas = await tx.$queryRaw<FilaDelContador[]>`
-    SELECT id, name, "currentUses", "maxTotalUses", "maxDiscountAmount" FROM "Discount"
+    SELECT id, name, "currentUses", "maxTotalUses" FROM "Discount"
     WHERE "venueId" = ${venueId} AND id = ANY(${ids}::text[])
     ORDER BY id
     FOR NO KEY UPDATE`
@@ -101,15 +95,23 @@ async function avisarSiPasoDelTopeEnTx(
  * Mostrador con cupón y mesa). Si un cupón aparta el mismo último uso en ese instante, su canje al cobrar no rechaza (queda un uso
  * arriba, como decidió el founder; el canje todavía no deja el aviso: anotado como deuda).
  */
+/**
+ * D13 (Codex código-b r3 #1): toma la fila del descuento ANTES de leerla, para que tipo, valor y tope salgan de la misma versión aunque el
+ * DUEÑO guarde un cambio en ese instante (su guardado espera, o ya terminó y se lee lo suyo). Es el candado del contador, en el mismo orden
+ * (la cuenta ya está tomada; la fila `Discount` antes que los renglones): `apartarUsoDeMesaEnTx` lo vuelve a pedir sin esperar.
+ */
+export async function tomarDescuentoEnTx(tx: TxConReintento, venueId: string, discountId: string): Promise<void> {
+  await tomarFilas(tx, venueId, [discountId])
+}
+
 export async function apartarUsoDeMesaEnTx(
   tx: TxConReintento,
   v: { venueId: string; orderId: string; discountId: string; enLaCola?: boolean; quien?: string | null },
-): Promise<FilaDelContador | null> {
+): Promise<boolean> {
   const enLaCola = v.enLaCola === true
   const [d] = await tomarFilas(tx, v.venueId, [v.discountId])
-  // El dueño lo borró del catálogo mientras tanto: no hay uso que contar (quien llama ya lo leyó y decide; D13: `null`).
-  // Devuelve la fila TOMADA: D13 decide con su tope (Codex código-b r2 #2: el dueño pudo guardar otro desde la primera lectura).
-  if (!d) return null
+  // El dueño lo borró del catálogo mientras tanto: no hay uso que contar (quien llama ya lo leyó y decide; D13: `false`).
+  if (!d) return false
   if (!enLaCola && d.maxTotalUses != null) {
     const apartados = await tx.orderDiscount.count({
       where: { couponCode: { discountId: d.id }, order: { venueId: v.venueId, ...APARTADO_DEL_CUPON } },
@@ -128,7 +130,7 @@ export async function apartarUsoDeMesaEnTx(
     sinRed: enLaCola,
     quien: v.quien,
   })
-  return d
+  return true
 }
 
 /**
