@@ -2416,10 +2416,19 @@ async function closeShiftUsingRequest(
       })
       if (operation ? owner?.id !== operation.id : owner) throw shiftCloseInProgress()
 
-      const cierraLaGaveta = !context.cerrandoDesdeElCajon
-      const cajon = context.cerrandoDesdeElCajon
+      const cajon: { sessionId: string; esperado: Decimal | null; conteo?: Decimal } | null = context.cerrandoDesdeElCajon
         ? { sessionId: context.cerrandoDesdeElCajon.sessionId, esperado: context.cerrandoDesdeElCajon.esperado }
         : await esperadoDelCajonAbierto(venueId, shiftId, claimedAt, tx)
+      // 🔴 Codex vc-codigo-r4 #1: QUIEN GANA EL CANDADO DE LA GAVETA FIRMA; EL OTRO NO INVENTA OTRA CIFRA. Si la gaveta de este turno ya
+      // la cerró con conteo otro aparato (el POS, entre nuestro reclamo y esta firma), `esperadoDelCajonAbierto` devuelve SU firma
+      // (`conteo`). Recalcular desde el fondo firmaría otra diferencia para el mismo dinero ($500 − retiro de $50 contados $450: la gaveta
+      // $0 y el turno −$50). El turno copia la firma de la gaveta (su esperado y su conteo), como el cierre que llega desde la gaveta, y
+      // la TPV recibe CONFLICT: su conteo no se aplicó.
+      const firmadaPorLaGaveta = cajon?.conteo ? { sessionId: cajon.sessionId, conteo: cajon.conteo } : null
+      const efectiva: EffectiveCloseRequest = firmadaPorLaGaveta
+        ? { source: 'NEW', action: 'COUNTED', outcome: 'APPLIED', countedCash: firmadaPorLaGaveta.conteo }
+        : request
+      const cierraLaGaveta = !context.cerrandoDesdeElCajon && !firmadaPorLaGaveta
 
       // La gaveta queda ligada a su turno: la reposición tardía sólo re-firma el turno de una gaveta que diga su `shiftId`, y el
       // barrido de parejas sólo repara lo que está ligado. Va en esta transacción; si otra gaveta se liga a este turno en el mismo
@@ -2428,17 +2437,17 @@ async function closeShiftUsingRequest(
       if (cajon && cierraLaGaveta) await asegurarLaLiga(tx, venueId, shiftId, cajon.sessionId)
 
       const expectedCash = cajon?.esperado ?? new Decimal(shift.startingCash || 0).add(cashInDrawer)
-      let outcome: CashReconciliationOutcome = request.outcome
-      let ignoreReason = request.ignoreReason ?? request.reason
+      let outcome: CashReconciliationOutcome = efectiva.outcome
+      let ignoreReason = efectiva.ignoreReason ?? efectiva.reason
       let endingCash = cashInDrawer
       let cashDeclared: Decimal | null = null
       let cashDifference: Decimal | null = null
       let calculatedDifference: Decimal | null = null
 
-      if (request.source === 'NEW' && request.action === 'COUNTED' && request.countedCash && outcome === 'APPLIED') {
-        const calculation = calculateCashReconciliationFromExpected(request.countedCash, expectedCash)
-        endingCash = new Decimal(request.countedCash)
-        cashDeclared = new Decimal(request.countedCash)
+      if (efectiva.source === 'NEW' && efectiva.action === 'COUNTED' && efectiva.countedCash && outcome === 'APPLIED') {
+        const calculation = calculateCashReconciliationFromExpected(efectiva.countedCash, expectedCash)
+        endingCash = new Decimal(efectiva.countedCash)
+        cashDeclared = new Decimal(efectiva.countedCash)
         calculatedDifference = new Decimal(calculation.difference)
 
         if (calculation.fitsDifferenceColumn) {
@@ -2447,7 +2456,7 @@ async function closeShiftUsingRequest(
           outcome = 'IGNORED_OVERFLOW'
           ignoreReason = 'cash difference exceeds Decimal(10,2)'
         }
-      } else if (request.source === 'LEGACY' && request.legacyCloseData) {
+      } else if (efectiva.source === 'LEGACY' && request.legacyCloseData) {
         const legacyCash = new Decimal(request.legacyCloseData.cashDeclared ?? 0)
         endingCash = request.legacyCloseData.cashDeclared ? new Decimal(shift.startingCash || 0).add(legacyCash) : alCajonSinPropina
         cashDeclared = request.legacyCloseData.cashDeclared ? legacyCash : null
@@ -2511,7 +2520,12 @@ async function closeShiftUsingRequest(
         ...(declaradoComprobado === null ? {} : { declaredStaffIdVerified: declaradoComprobado }),
         ...(quienCerro !== (context.actorStaffId ?? null) ? { deliveredByStaffId: context.actorStaffId } : {}),
       }
-      if (request.countedCash) auditData.countedCash = moneyString(new Decimal(request.countedCash))
+      if (efectiva.countedCash) auditData.countedCash = moneyString(new Decimal(efectiva.countedCash))
+      if (firmadaPorLaGaveta) {
+        // La firma es la de la gaveta; lo que contó la TPV queda en la bitácora, sin aplicar.
+        auditData.firmadoPorLaGaveta = firmadaPorLaGaveta.sessionId
+        if (request.countedCash) auditData.submittedCountedCash = moneyString(new Decimal(request.countedCash))
+      }
       if (cashDifference) auditData.cashDifference = moneyString(cashDifference)
       if (outcome === 'IGNORED_OVERFLOW' && calculatedDifference) {
         auditData.calculatedDifference = moneyString(calculatedDifference)
@@ -2522,12 +2536,19 @@ async function closeShiftUsingRequest(
           legacy.cashDeclared != null ? new Decimal(legacy.cashDeclared).sub(alCajonSinPropina).toNumber() : undefined
       }
 
-      const reconciliation: CashReconciliationResult = { outcome }
-      if (request.source === 'NEW' && request.action === 'COUNTED' && request.countedCash)
-        reconciliation.countedCash = moneyString(new Decimal(request.countedCash))
-      if (outcome === 'APPLIED' && cashDifference) reconciliation.cashDifference = moneyString(cashDifference)
+      // Con llave y la firma de la gaveta, la respuesta es la de siempre cuando otro cerró primero (`recordCloseConflict`): CONFLICT y
+      // el conteo de la TPV sin aplicar. Sin llave (TPV vieja), lo firmado: no conoce CONFLICT.
+      const conflicto = !!firmadaPorLaGaveta && !!operationRow
+      const reconciliation: CashReconciliationResult = { outcome: conflicto ? 'CONFLICT' : outcome }
+      if (!conflicto && efectiva.source === 'NEW' && efectiva.action === 'COUNTED' && efectiva.countedCash)
+        reconciliation.countedCash = moneyString(new Decimal(efectiva.countedCash))
+      if (!conflicto && outcome === 'APPLIED' && cashDifference) reconciliation.cashDifference = moneyString(cashDifference)
       const operationResult = operationRow
-        ? closeOperationResult(operationRow, 'APPLIED', outcome === 'APPLIED' && cashDeclared !== null)
+        ? closeOperationResult(
+            operationRow,
+            conflicto ? 'CONFLICT' : 'APPLIED',
+            !conflicto && outcome === 'APPLIED' && cashDeclared !== null,
+          )
         : undefined
       const finalized = await tx.shift.updateMany({
         where: {
@@ -2578,7 +2599,7 @@ async function closeShiftUsingRequest(
             resultJson: { path: ['claimedAt'], equals: claimedAt.toISOString() },
           },
           data: {
-            state: 'APPLIED',
+            state: conflicto ? 'CONFLICT' : 'APPLIED',
             actorStaffId: context.actorStaffId!,
             resultJson: JSON.parse(JSON.stringify({ shift: closedShift, reconciliation, operation: operationResult })),
           },

@@ -1671,24 +1671,40 @@ export async function esperadoDelCajonAbierto(
   shiftId: string,
   momento: Date,
   tx?: Prisma.TransactionClient,
-): Promise<{ sessionId: string; esperado: Prisma.Decimal } | null> {
+): Promise<{ sessionId: string; esperado: Prisma.Decimal; conteo?: Prisma.Decimal } | null> {
   if (!tx) return prisma.$transaction(t => esperadoDelCajonAbierto(venueId, shiftId, momento, t))
   const gaveta = await tx.cashDrawerSession.findFirst({
     where: gavetaCerrable(venueId, await cajaDelTurno(venueId, shiftId, tx), shiftId, momento),
     select: { id: true },
     orderBy: { openedAt: 'desc' },
   })
-  if (!gaveta) return null
-
-  await adoptarAntesDeFirmar(tx, venueId, gaveta.id)
-  const bajoCandado = await tx.cashDrawerSession.findFirst({
-    where: { id: gaveta.id, venueId },
-    select: { startingAmount: true, events: { select: { type: true, amount: true } } },
+  if (gaveta) {
+    await adoptarAntesDeFirmar(tx, venueId, gaveta.id)
+    const bajoCandado = await tx.cashDrawerSession.findFirst({
+      where: { id: gaveta.id, venueId },
+      select: { status: true, startingAmount: true, actualAmount: true, overShort: true, events: { select: { type: true, amount: true } } },
+    })
+    if (bajoCandado?.status === 'OPEN') {
+      const { calculateExpectedAmount } = await import('../mobile/cash-drawer.mobile.service')
+      const esperado = calculateExpectedAmount(bajoCandado)
+      return { sessionId: gaveta.id, esperado: new Prisma.Decimal(esperado.toFixed(2)) }
+    }
+    // Codex vc-codigo-r4 #1: otro cierre (el POS) la cerró entre la búsqueda y el candado; el `FOR UPDATE` ya no la apartó.
+    if (bajoCandado) return firmaDeLaGaveta(gaveta.id, bajoCandado)
+  }
+  // 🔴 Codex vc-codigo-r4 #1: sin gaveta abierta, ¿la de ESTE turno ya la firmó otro cierre con su conteo (el POS, después de que la TPV
+  // reclamó el turno)? Entonces el turno firma lo mismo: el esperado y el conteo de la gaveta, nunca otro número para el mismo dinero.
+  const firmada = await tx.cashDrawerSession.findFirst({
+    where: { venueId, shiftId, status: 'CLOSED' },
+    select: { id: true, actualAmount: true, overShort: true },
   })
-  if (!bajoCandado) return null
-  const { calculateExpectedAmount } = await import('../mobile/cash-drawer.mobile.service')
-  const esperado = calculateExpectedAmount(bajoCandado)
-  return { sessionId: gaveta.id, esperado: new Prisma.Decimal(esperado.toFixed(2)) }
+  return firmada ? firmaDeLaGaveta(firmada.id, firmada) : null
+}
+
+/** La firma de una gaveta ya cerrada con conteo: lo contado y el esperado con que se firmó (contado − diferencia). */
+function firmaDeLaGaveta(sessionId: string, g: { actualAmount: Prisma.Decimal | null; overShort: Prisma.Decimal | null }) {
+  if (g.actualAmount == null || g.overShort == null) return null
+  return { sessionId, esperado: g.actualAmount.sub(g.overShort), conteo: g.actualAmount }
 }
 
 async function cerrarLaGavetaDelTurno(p: CerrarTurnoDeCajaParams, shiftId: string): Promise<CerrarTurnoDeCajaResult> {
