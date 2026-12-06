@@ -39,6 +39,7 @@ import * as cashDrawerPosting from '@/services/shared/cashDrawerPosting'
 import { adoptarLoDeAntesDeAbrir, efectivoAntesDeAbrir, notaAntesDeAbrir } from '@/services/shared/cashDrawerPosting'
 import { calculateExpectedAmount, closeSession, payOut } from '@/services/mobile/cash-drawer.mobile.service'
 import { CashDrawerReconcilerJob, defaults } from '@/jobs/cash-drawer-reconciler.job'
+import { ShiftCloseWatchdogJob } from '@/jobs/shift-close-watchdog.job'
 import { logAction } from '@/services/dashboard/activity-log.service'
 
 jest.setTimeout(120_000)
@@ -799,6 +800,33 @@ describe('varias cajas · la TPV y el POS cierran la misma caja: sólo firma el 
       turno: { status: 'CLOSED', contado: '450.00', diferencia: '0.00', quien: n.staffId },
     })
     expect(tpv.operation).toMatchObject({ state: 'CONFLICT', countApplied: false, submittedCountedCash: '440.00' })
+  })
+
+  // Ronda 7, medición pedida (vc-r6 #1): si la TPV muere con el turno en CLOSING, el reclamo NO es para siempre. El vigilante
+  // (`shift-close-watchdog`, cada minuto en el segundo :35) reabre el turno cuando su reclamo lleva 5 min sin moverse; el reintento del POS
+  // cierra entonces con su conteo. Antes de eso, el POS sigue recibiendo SHIFT_CLOSE_IN_PROGRESS (lo reintenta: entre 5 y 6 min).
+  it('la TPV muere con el turno reclamado: el POS recibe SHIFT_CLOSE_IN_PROGRESS; a los 4 min sigue igual; pasados 5 min el vigilante reabre el turno y el reintento del POS cierra $450 ($0)', async () => {
+    const { n, s, cerrarEnElPos } = await conRetiro()
+    await prisma.shift.update({ where: { id: s.shiftId! }, data: { status: 'CLOSING' } })
+    // Sólo los turnos de este negocio (la base de pruebas es compartida con otras suites).
+    const vigilante = (minutos: number) =>
+      new ShiftCloseWatchdogJob({
+        cron: { start: () => undefined, stop: () => undefined },
+        now: () => new Date(Date.now() + minutos * 60_000),
+        retryEntry: (async (fn: () => Promise<Array<{ venueId: string }>>) => (await fn()).filter(c => c.venueId === n.venueId)) as never,
+      }).runNow()
+    const llave = randomUUID()
+
+    await expect(cerrarEnElPos(450, llave)).rejects.toMatchObject({ statusCode: 409, code: 'SHIFT_CLOSE_IN_PROGRESS' })
+    expect(await vigilante(4)).toMatchObject({ reopened: 0 })
+    await expect(cerrarEnElPos(450, llave)).rejects.toMatchObject({ statusCode: 409, code: 'SHIFT_CLOSE_IN_PROGRESS' })
+    expect(await vigilante(6)).toMatchObject({ reopened: 1 })
+
+    expect(await cerrarEnElPos(450, llave)).toMatchObject({ status: 'CLOSED' })
+    expect(await lasDosFirmas(s.id, s.shiftId!)).toEqual({
+      gaveta: { status: 'CLOSED', contado: '450.00', diferencia: '0.00', quien: n.staffId },
+      turno: { status: 'CLOSED', contado: '450.00', diferencia: '0.00', quien: n.staffId },
+    })
   })
 
   it('POS primero (Codex r5 #2): la CAJERA firma $450 y la TPV del GERENTE reclama entre los dos commits del POS con $440 → CONFLICT; el turno dice $450, $0 y el nombre y la hora de la CAJERA; cada reintento dice lo mismo', async () => {
