@@ -416,6 +416,21 @@ describe('Discount Engine Service', () => {
       expect(await getCustomerDiscounts('venue-123', 'customer-123')).toHaveLength(1)
       expect(prismaMock.$queryRaw).not.toHaveBeenCalled()
     })
+
+    // hz:a3cf9914:D22: el asignado respeta la «Compra mínima» igual que el mismo descuento sin asignar (`getEligibleDiscounts`).
+    it('D22: con el subtotal de la cuenta, deja fuera el asignado que no llega a su compra mínima', async () => {
+      prismaMock.customerDiscount.findMany.mockResolvedValue([asignacion({ minPurchaseAmount: new Decimal(500) })])
+
+      expect(await getCustomerDiscounts('venue-123', 'customer-123', 200)).toHaveLength(0)
+      expect(await getCustomerDiscounts('venue-123', 'customer-123', 499.99)).toHaveLength(0)
+      expect(await getCustomerDiscounts('venue-123', 'customer-123', 500)).toHaveLength(1)
+    })
+
+    it('D22: sin cuenta (la ficha de la clienta) sigue listando el asignado con mínimo', async () => {
+      prismaMock.customerDiscount.findMany.mockResolvedValue([asignacion({ minPurchaseAmount: new Decimal(500) })])
+
+      expect(await getCustomerDiscounts('venue-123', 'customer-123')).toHaveLength(1)
+    })
   })
 
   // ==========================================
@@ -1131,6 +1146,57 @@ describe('Discount Engine Service', () => {
       prismaMock.order.findUnique.mockResolvedValue(null)
 
       await expect(evaluateAutomaticDiscounts('nonexistent')).rejects.toThrow(NotFoundError)
+    })
+
+    // hz:a3cf9914:D22: la CAJERA elige en la TPV el descuento asignado ($20, mínimo $500) en una cuenta de $200: antes salía aplicado.
+    it('D22: el asignado no se evalúa bajo su compra mínima, ni elegido a mano; sí al llegar', async () => {
+      const vip = createMockDbDiscount({
+        id: 'd-vip',
+        type: 'FIXED_AMOUNT',
+        value: new Decimal(20),
+        isAutomatic: false,
+        minPurchaseAmount: new Decimal(500),
+      })
+      const orden = (subtotal: number) => ({
+        id: 'order-123',
+        venueId: 'venue-123',
+        customerId: 'customer-123',
+        subtotal: new Decimal(subtotal),
+        items: [
+          {
+            id: 'item-1',
+            productId: 'p1',
+            quantity: 1,
+            unitPrice: new Decimal(subtotal),
+            total: new Decimal(subtotal),
+            product: { id: 'p1', categoryId: 'c1', taxRate: new Decimal(0.16) },
+            modifiers: [],
+          },
+        ],
+        orderDiscounts: [],
+      })
+      // Activo en el catálogo del negocio (lo lee `getEligibleDiscounts`) Y asignado a la clienta (`getCustomerDiscounts`).
+      prismaMock.discount.findMany.mockResolvedValue([vip])
+      prismaMock.customerDiscount.findMany.mockResolvedValue([
+        {
+          id: 'cd-1',
+          customerId: 'customer-123',
+          discountId: 'd-vip',
+          active: true,
+          validFrom: null,
+          validUntil: null,
+          maxUses: null,
+          usageCount: 0,
+          discount: vip,
+        },
+      ])
+
+      prismaMock.order.findUnique.mockResolvedValue(orden(200))
+      expect(await evaluateAutomaticDiscounts('order-123')).toEqual([])
+      expect(await evaluateAutomaticDiscounts('order-123', 'd-vip')).toEqual([])
+
+      prismaMock.order.findUnique.mockResolvedValue(orden(600))
+      expect((await evaluateAutomaticDiscounts('order-123', 'd-vip')).map(d => [d.discountId, d.amount])).toEqual([['d-vip', 20]])
     })
 
     /**

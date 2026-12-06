@@ -95,7 +95,13 @@ import {
   etiquetarFilaDelImporteLibreEnTx,
   sumarUsosDeVentaEnTx,
 } from '../shared/usoDelDescuento'
-import { anotarEnvioEnTx, envioYaHechoEnTx, firmaDelManual, type DescuentoManualDeMesa } from '../shared/llaveDelDescuentoDeMesa'
+import {
+  anotarEnvioEnTx,
+  DESCUENTO_YA_APLICADO,
+  envioYaHechoEnTx,
+  firmaDelManual,
+  type DescuentoManualDeMesa,
+} from '../shared/llaveDelDescuentoDeMesa'
 import { apartarCupon, cuponDeLaVenta, ligarCupon, montoDelCupon, textoDeRechazoDeCupon } from '../shared/cuponDeLaVenta'
 import { aCentavos, comoJson, esFilaDeValeV7, nuevoRepartoDeCuenta, porcentajeEnCentavos } from '../shared/repartoDescuento'
 import { descuentoComoLoCobroLaTpvVieja } from '../shared/descuentoDeTpvVieja'
@@ -3592,6 +3598,8 @@ export async function updateOrderDetails(
 
 // MARK: - Table order discounts (check panel "Descuentos")
 
+const SOLO_DESCUENTOS_DE_ORDEN = 'Solo descuentos de orden aplican a la cuenta completa'
+
 /**
  * TABLE_SERVICE — applies a catalog ORDER-scope discount to the open check
  * and recomputes totals (same recalc the comp path uses, so % discounts
@@ -3742,10 +3750,11 @@ export async function applyOrderDiscountInTransaction(
   // D4 (hz:f34960c5:D4): también bajo el candado; el de la ruta ya pidió el PIN si hacía falta.
   const pideAprobacion = pideAprobacionDeGerente(discount)
   if (pideAprobacion && !aprobacion) throw sinAprobacionDelDescuento()
-  if (discount.scope !== 'ORDER') {
-    throw new BadRequestError('Solo descuentos de orden aplican a la cuenta completa')
-  }
-
+  // hz:6d7988af:D3 (Codex r1 #1, r2 #1): en la COLA, «ya está» se pregunta ANTES del alcance: la TPV aplica en línea descuentos por
+  // producto o categoría y, si se pierde la respuesta, su reenvío llega aquí; lo que ya entró se contesta como hecho. En línea, el orden
+  // de siempre: primero el alcance.
+  const fueraDeAlcance = discount.scope !== 'ORDER'
+  if (fueraDeAlcance && !opciones.enLaCola) throw new BadRequestError(SOLO_DESCUENTOS_DE_ORDEN)
   const dup = await tx.orderDiscount.findFirst({ where: { orderId, discountId } })
   // Tarjeta na24531d (Codex r6 #1, r7 #2): la fila marcada de un cobro de vales V7 es sólo reporte y no cuenta como «ya aplicado» (p. ej.
   // el dueño cambió el alcance del descuento después de cobrar el vale). Si la primera que aparece es marcada, se cuenta exacto, bajo el
@@ -3755,7 +3764,17 @@ export async function applyOrderDiscountInTransaction(
     (!esFilaDeValeV7(dup.reparto) ||
       (await tx.orderDiscount.count({ where: { orderId, discountId } })) >
         (await tx.orderDiscount.count({ where: { orderId, discountId, reparto: { path: ['deValeV7'], equals: true } } })))
-  if (yaAplicado) throw new BadRequestError('Ese descuento ya está aplicado a la cuenta')
+  if (yaAplicado) {
+    // hz:6d7988af:D3: con su código, la cola contesta ACKED el reenvío de lo que ya entró (en línea sigue el 400). Codex r1 #2: sólo si la
+    // fila de verdad rebaja; una de $0 (el recálculo la dejó sin nada que descontar) no cumple lo que pedía el toque: sigue el rechazo de
+    // siempre, sin código. Contado igual que arriba (la fila marcada de vales V7 no cuenta).
+    const conImporte = { orderId, discountId, amount: { gt: 0 } }
+    const rebaja =
+      (await tx.orderDiscount.count({ where: conImporte })) >
+      (await tx.orderDiscount.count({ where: { ...conImporte, reparto: { path: ['deValeV7'], equals: true } } }))
+    throw new BadRequestError('Ese descuento ya está aplicado a la cuenta', rebaja ? DESCUENTO_YA_APLICADO : undefined)
+  }
+  if (fueraDeAlcance) throw new BadRequestError(SOLO_DESCUENTOS_DE_ORDEN)
 
   const subtotal = Number(order.subtotal)
   const value = Number(discount.value)

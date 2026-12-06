@@ -227,12 +227,61 @@ describe('D1 · clase cancelada en el kiosco', () => {
     await expect(enTxDelKiosco(casi)).resolves.toBe('ok')
   })
 
-  it('DASHBOARD sobre la misma reserva: no cambia (sigue la regla de hoy)', async () => {
-    clases['cs-1'] = 'CANCELLED'
-    const out = await checkInReservation(prismaMock as any, { ...kioskCmd, source: 'DASHBOARD', actor: { type: 'HUMAN', staffId: 's1' } })
-    expect(out.outcome).toBe('CHECKED_IN')
-    expect(pos(s => s.includes('FROM "ClassSession"'))).toBe(-1)
-    expect(prismaMock.reservation.updateMany).toHaveBeenCalled()
+  // Tarjeta de sellos, fase 3 (hz:ca384958:D4, S4, r4 #2): el panel, el POS y el asistente ya no registran una llegada NUEVA en
+  // una clase cancelada (antes sólo el kiosco); así toda llegada marcada es de una clase vigente y su sello no se revisa después.
+  describe('S4 · check-in fuera del kiosco (panel, POS, asistente)', () => {
+    const humano = { type: 'HUMAN' as const, staffId: 's1' }
+
+    it.each(['DASHBOARD', 'POS_ANDROID', 'POS_IOS', 'MCP'] as const)(
+      '%s sobre una reserva CONFIRMED de una clase cancelada ⇒ 409 «clase cancelada» y no escribe',
+      async source => {
+        estado = 'CONFIRMED'
+        clases['cs-1'] = 'CANCELLED'
+        await expect(checkInReservation(prismaMock as any, { ...kioskCmd, source, actor: humano })).rejects.toMatchObject({
+          statusCode: 409,
+          code: RESERVATION_NOT_CHECKINABLE,
+          message: CLASE_CANCELADA_MSG,
+        })
+        expect(prismaMock.reservation.updateMany).not.toHaveBeenCalled()
+        expect(prismaMock.activityLog.create).not.toHaveBeenCalled()
+      },
+    )
+
+    it('sobre una reserva YA registrada en una clase que después se canceló ⇒ «ya registrada», sin escribir', async () => {
+      estado = 'CHECKED_IN'
+      clases['cs-1'] = 'CANCELLED'
+      const out = await checkInReservation(prismaMock as any, { ...kioskCmd, source: 'DASHBOARD', actor: humano })
+      expect(out.outcome).toBe('ALREADY_CHECKED_IN')
+      expect(prismaMock.reservation.updateMany).not.toHaveBeenCalled()
+    })
+
+    it('el candado de la clase (FOR SHARE) va antes que el de la reserva, como la cancelación', async () => {
+      await checkInReservation(prismaMock as any, { ...kioskCmd, source: 'DASHBOARD', actor: humano })
+      expect(pos(claseShare)).toBeGreaterThanOrEqual(0)
+      expect(pos(claseShare)).toBeLessThan(pos(reservaUpdate))
+    })
+
+    it('la reserva cambió de clase a media transacción ⇒ 409 RESERVATION_NOT_CHECKINABLE (sin reintento fuera del kiosco), nunca un 500', async () => {
+      leidas = ['cs-1']
+      bloqueadas = ['cs-2']
+      await expect(checkInReservation(prismaMock as any, { ...kioskCmd, source: 'DASHBOARD', actor: humano })).rejects.toMatchObject({
+        statusCode: 409,
+        code: RESERVATION_NOT_CHECKINABLE,
+      })
+      expect(prismaMock.reservation.updateMany).not.toHaveBeenCalled()
+    })
+
+    it('en una clase vigente el panel sigue registrando la llegada', async () => {
+      const out = await checkInReservation(prismaMock as any, { ...kioskCmd, source: 'DASHBOARD', actor: humano })
+      expect(out.outcome).toBe('CHECKED_IN')
+      expect(prismaMock.reservation.updateMany).toHaveBeenCalled()
+    })
+
+    it('PASS no pide la clase: el pase automático ya tomó la reserva FOR UPDATE (pedirla daría reserva → clase, al revés que «Cancelar clase»)', async () => {
+      await checkInReservation(prismaMock as any, { ...kioskCmd, source: 'PASS', actor: { type: 'SERVICE', servicePrincipalId: 'pase' } })
+      expect(pos(s => s.includes('FROM "ClassSession"'))).toBe(-1)
+      expect(pos(reservaUpdate)).toBeGreaterThanOrEqual(0)
+    })
   })
 
   it('undoNoShow KIOSK sobre NO_SHOW de clase cancelada ⇒ 409 y no devuelve el crédito ni escribe', async () => {

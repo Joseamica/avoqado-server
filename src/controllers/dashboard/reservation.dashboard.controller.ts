@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from 'express'
 import * as reservationService from '../../services/dashboard/reservation.dashboard.service'
-import { checkInReservationAndOpenOrder, deriveCheckInSource, undoCheckIn } from '../../services/reservation/checkIn.service'
+import { checkInReservationAndOpenOrder, deriveCheckInSource, undoCheckInConSello } from '../../services/reservation/checkIn.service'
 import * as availabilityService from '../../services/dashboard/reservationAvailability.service'
 import { getReservationSettings, isStaffAware, updateReservationSettings } from '../../services/dashboard/reservationSettings.service'
 import * as reservationBrandingService from '../../services/dashboard/reservationBranding.service'
@@ -8,6 +8,8 @@ import * as staffScheduleService from '../../services/dashboard/staffSchedule.se
 import * as productStaffService from '../../services/dashboard/productStaff.service'
 import { canVenueChargeOnline } from '../../services/payments/ecommerceCapability'
 import prisma from '../../utils/prismaClient'
+import { withDeadlockRetry } from '../../utils/serializableRetry'
+import { PRESUPUESTO_DEL_SELLO } from '../../services/wallet/stampLedger.service'
 import { BadRequestError, NotFoundError } from '../../errors/AppError'
 import { fromZonedTime } from 'date-fns-tz'
 import { DEFAULT_TIMEZONE } from '../../utils/datetime'
@@ -300,15 +302,18 @@ export async function undoReservationCheckIn(req: Request, res: Response, next: 
     const { id } = req.params
     const reason = typeof req.body?.reason === 'string' ? req.body.reason.slice(0, 280) : undefined
 
-    const result = await prisma.$transaction(tx =>
-      undoCheckIn(tx, {
-        reservationId: id,
-        venueId,
-        actor: { type: 'HUMAN', staffId: userId },
-        source: deriveCheckInSource(req.headers['x-device-platform']),
-        now: new Date(),
-        reason,
-      }),
+    // Tarjeta de sellos (hz:ca384958:D4): si la llegada dio su sello, se quita en la misma operación.
+    const result = await withDeadlockRetry(
+      tx =>
+        undoCheckInConSello(tx, {
+          reservationId: id,
+          venueId,
+          actor: { type: 'HUMAN', staffId: userId },
+          source: deriveCheckInSource(req.headers['x-device-platform']),
+          now: new Date(),
+          reason,
+        }),
+      { etiqueta: 'undoCheckIn', ...PRESUPUESTO_DEL_SELLO },
     )
     res.json(result)
   } catch (error) {
