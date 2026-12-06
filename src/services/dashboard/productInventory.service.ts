@@ -437,8 +437,8 @@ function costoUnitarioDelMovimiento(m: RawMovementRow): number {
   const impacto = m.costImpact?.toNumber()
   const cantidad = m.quantity.toNumber()
   if (impacto == null || cantidad === 0) return m.rawMaterial.costPerUnit.toNumber()
-  const escala = 10 ** DECIMALES_DEL_COSTO_POR_UNIDAD
-  return Math.round((impacto / cantidad) * escala) / escala
+  // En decimal, no en punto flotante: $600.40 ÷ 128,000 = 0.004690625 justo y en flotante bajaba a 0.00469062 (Codex D1 código r12 #4).
+  return new Prisma.Decimal(impacto).div(cantidad).toDecimalPlaces(DECIMALES_DEL_COSTO_POR_UNIDAD, Prisma.Decimal.ROUND_HALF_UP).toNumber()
 }
 
 /** Un renglón del Historial a partir de un movimiento de INSUMO. */

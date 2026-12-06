@@ -1029,10 +1029,11 @@ export const PreviewCostChangeSchema = z.object({
     rawMaterialId: cuidLikeId(),
   }),
   query: z.object({
+    // Lo mismo que acepta guardar (Codex D1 código r12 #3): si no, la vista previa enseñaba $0 de algo que guardar rechaza.
     proposedNewCost: z
       .string()
       .transform(val => Number(val))
-      .pipe(z.number().positive()),
+      .pipe(costoQueSeGuarda('El costo propuesto debe ser mayor a cero')),
   }),
 })
 

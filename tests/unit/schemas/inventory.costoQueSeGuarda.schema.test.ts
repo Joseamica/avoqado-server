@@ -2,6 +2,7 @@ import {
   CreatePurchaseOrderSchema,
   CreateRawMaterialSchema,
   CreateSupplierPricingSchema,
+  PreviewCostChangeSchema,
   UpdatePurchaseOrderSchema,
   UpdateRawMaterialSchema,
 } from '@/schemas/dashboard/inventory.schema'
@@ -60,6 +61,10 @@ const precioDelProveedor = (pricePerUnit: number) =>
     body: { rawMaterialId, pricePerUnit, unit: 'GRAM', effectiveFrom: '2026-12-05T12:00:00.000Z' },
   })
 
+// Codex D1 código r12 #3: la vista previa del cambio de costo aceptaba lo que guardar rechaza (y enseñaba $0).
+const vistaPrevia = (proposedNewCost: number) =>
+  PreviewCostChangeSchema.safeParse({ params: { rawMaterialId }, query: { proposedNewCost: String(proposedNewCost) } })
+
 describe.each([
   ['alta de insumo', alta],
   ['edición de insumo', edicion],
@@ -67,6 +72,7 @@ describe.each([
   ['promedio del alta', promedioDelAlta],
   ['precio del renglón al crear la orden', altaDeOrden],
   ['precio del renglón al editar la orden', edicionDeOrden],
+  ['vista previa del cambio de costo', vistaPrevia],
 ])('%s: costo que se guarda', (_nombre, parse) => {
   it.each([0.00004, 0.00549, 0.12345678, 0.000000005, 20.1234, 999999.99999999])('acepta %s', v => {
     const r = parse(v)
