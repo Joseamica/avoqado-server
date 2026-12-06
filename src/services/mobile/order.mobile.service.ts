@@ -122,7 +122,13 @@ import {
 } from '../shared/orderCancelGuard'
 import { combinarContratos } from '../fiscal/contratoDePrecio'
 import { DESCUENTO_DEL_CLIENTE_SIN_AUTORIZACION, textoDelDescuentoSinPermiso } from '../shared/descuentoDelCliente.service'
-import { leerAutorizacionDelDescuentoConTope, membresiasVivasEnTx, reclamarPinDeCuentaEnTx } from './permission-override.mobile.service'
+import {
+  cubreElImporte,
+  leerAutorizacionDelDescuentoConTope,
+  membresiasVivasEnTx,
+  reclamarPinDeCuentaEnTx,
+  type ValorDelPin,
+} from './permission-override.mobile.service'
 import { llaveDeLaCuentaConSaldo } from './llaveDeLaCuentaConSaldo'
 import { membresiaDeQuienLlama } from '../tpv/discount.tpv.service'
 import { FICHA_SOLO_SE_ABRE, nombreDeFicha, rechazarSiEsFicha, rechazarUnionDePosViejo } from '../tpv/fichas.service'
@@ -391,6 +397,10 @@ export interface CreateOrderInput {
    * gastar (atado a su tope); el de un descuento de cuenta (D6) lo gasta la venta que lo aplica (`reclamarPinDeCuentaEnTx`).
    */
   autorizacionDelDescuento?: string | null
+  /** D21: el carrito de la caja que pidió el PIN del descuento de cuenta (`descuento-venta:…:<carrito>:…`). Sólo lo mandan las cajas nuevas. */
+  ventaDelDescuento?: string
+  /** D21: el subtotal BRUTO que vio la caja (centavos, el `subtotal` del cuerpo). Sólo mide si el % del PIN cubre el importe libre. */
+  subtotalDeLaCaja?: number
   tip?: number // cents
   note?: string | null
   splitType?: string | null
@@ -1146,7 +1156,7 @@ export const DESCUENTO_DE_CUENTA_SIN_AUTORIZACION = 'DESCUENTO_DE_CUENTA_SIN_AUT
  * D6 · B: lo que la venta ESCRIBE y pide `discounts:apply`: `etiqueta` = la llave del PIN del descuento de cuenta que aplica de
  * verdad (el id del catálogo o `manual`), o null si no hay o lo juzga otro candado aquí mismo; `combos` = aplica promociones.
  */
-type LoQueSeJuzga = { etiqueta: string | null; combos: boolean }
+type LoQueSeJuzga = { etiqueta: string | null; combos: boolean; cuadra?: (valor: ValorDelPin) => boolean }
 
 /**
  * 🔴 DINERO (D6 · B, hz:1d10e3f9:D6, founder 5-dic: «el escritor es el único juez»). En la transacción de la venta, con el descuento de
@@ -1179,8 +1189,13 @@ async function juzgarDescuentoDeCuentaEnTx(
   const token = input.autorizacionDelDescuento?.trim()
   let yaUsado = false
   let gerenteNoActivo = false
+  let noCuadra = false
   if (token) {
-    const pin = await reclamarPinDeCuentaEnTx(tx, venueId, token, juzga.etiqueta, orderId)
+    // D21: la llave atada de las cajas nuevas sólo sirve a su carrito y si su valor cubre lo que se escribe.
+    const pin = await reclamarPinDeCuentaEnTx(tx, venueId, token, juzga.etiqueta, orderId, undefined, {
+      venta: input.ventaDelDescuento ?? null,
+      cuadra: juzga.cuadra ?? (() => false),
+    })
     if (pin.reclamado) {
       // B v2 (Codex B r2 #6): el PIN de la cuenta no autoriza el combo: de la cola, sin permiso, el combo queda marcado.
       const combo = enLaCola && juzga.combos ? { comboSinPermiso: true as const } : {}
@@ -1188,8 +1203,16 @@ async function juzgarDescuentoDeCuentaEnTx(
     }
     yaUsado = pin.yaUsado
     gerenteNoActivo = pin.gerenteNoActivo === true
+    noCuadra = pin.noCuadra === true
   }
   if (enLaCola) return { aplico: await sesion(), sinPermiso: true }
+  // D21: el PIN es de ESE descuento, pero lo pidió otro carrito o el valor ya no es el que vio el gerente.
+  if (noCuadra) {
+    throw new ForbiddenError(
+      'El descuento cambió o es de otro carrito: el código del gerente no lo cubre. Quita el descuento y vuelve a ponerlo para que el gerente lo autorice otra vez.',
+      DESCUENTO_DE_CUENTA_SIN_AUTORIZACION,
+    )
+  }
   // B v2 (QA en API, 5-dic): el gerente dado de baja no es «ya se usó»; ANDROID #444 muestra este texto tal cual.
   if (gerenteNoActivo) {
     throw new ForbiddenError(
@@ -2527,6 +2550,13 @@ export async function crearVentaDeMostradorEnTx(
   const autoridadDeLaCuenta = await juzgarDescuentoDeCuentaEnTx(tx, venueId, input, createdOrder.id, enLaCola, {
     etiqueta: etiquetaDelJuicio,
     combos: promocionesUnicas.length > 0,
+    // 🔴 D21: por id, el importe lo calcula el SERVIDOR con el valor del catálogo de HOY, así que el de la llave debe ser ése; el
+    // importe libre es el de la caja y el PIN lo acota (`cubreElImporte`).
+    cuadra: orderDiscount
+      ? v =>
+          (orderDiscount.type === 'PERCENTAGE' && v.tipo === 'p' && v.n === Math.round(Number(orderDiscount.value) * 10000)) ||
+          (orderDiscount.type === 'FIXED_AMOUNT' && v.tipo === 'm' && v.n === Math.round(Number(orderDiscount.value) * 100))
+      : v => cubreElImporte(v, input.discount ?? 0, input.subtotalDeLaCaja),
   })
   const aplicoLaCuenta = autoridadDeLaCuenta.aplico ?? appliedByStaffVenue?.id ?? null
   // D12: el renglón ajustado lleva el ajuste Y, si tiene, su descuento de catálogo; la fila del catálogo sólo explica lo suyo.

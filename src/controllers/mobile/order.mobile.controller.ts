@@ -358,6 +358,14 @@ export function leerVentaDeMostrador(
       ...(typeof body.autorizacionDelDescuento === 'string' && body.autorizacionDelDescuento.trim()
         ? { autorizacionDelDescuento: body.autorizacionDelDescuento.trim() }
         : {}),
+      // D21: el carrito que pidió el PIN del descuento de cuenta y el subtotal bruto que vio la caja (centavos). Opcionales: sólo las
+      // cajas nuevas los mandan, y sólo los lee el juicio de su llave atada; uno mal formado se ignora (la llave no cuadrará).
+      ...(typeof body.ventaDelDescuento === 'string' && /^[A-Za-z0-9-]{8,64}$/.test(body.ventaDelDescuento)
+        ? { ventaDelDescuento: body.ventaDelDescuento }
+        : {}),
+      ...(typeof body.subtotal === 'number' && Number.isSafeInteger(body.subtotal) && body.subtotal >= 0
+        ? { subtotalDeLaCaja: body.subtotal }
+        : {}),
       tip: opciones.conPropinaDeOrden && typeof tip === 'number' ? tip : 0,
       note,
       splitType,

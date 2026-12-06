@@ -21,6 +21,7 @@ jest.mock('@/services/mobile/avisoDeVentaSinRed', () => ({
 import { Prisma } from '@prisma/client'
 import { DescuentoDeCuentaSinPermisoError, ForbiddenError } from '@/errors/AppError'
 import { avisarVentaSinRed } from '@/services/mobile/avisoDeVentaSinRed'
+import { leerVentaDeMostrador } from '@/controllers/mobile/order.mobile.controller'
 import { applyOrderDiscount, buildOrderItemsData, createOrderWithItems } from '@/services/mobile/order.mobile.service'
 import { prismaMock } from '../../../__helpers__/setup'
 
@@ -1073,5 +1074,226 @@ describe('D6 · B v2 (Codex B r2 #3): Mesas — el gerente que autorizó tiene q
     expect(cuenta.filas()).toEqual([])
     await applyOrderDiscount(VENUE, cuenta.id, LIBRE, 'sesion-1', false, undefined, {}, { autorizadoPor: 'sv-gerente' })
     expect(cuenta.filas()).toEqual([expect.objectContaining({ authorizedById: 'sv-gerente' })])
+  })
+})
+
+describe('D21 · el PIN del descuento de cuenta vale para ESE carrito y ESE valor (hz:a3cf9914:D21)', () => {
+  const CARRITO = '6f1c2a8e-1234-4abc-9def-0123456789ab'
+  const OTRO_CARRITO = '0a0a0a0a-1234-4abc-9def-0123456789ab'
+  const SIETE_DIAS = 7 * 24 * 3600_000
+  const bitacora = (accion: string) =>
+    (prismaMock.activityLog.create as jest.Mock).mock.calls.map(c => c[0].data).filter((d: Fila) => d.action === accion)
+  /** El PIN que pide la caja nueva: `descuento-venta:<etiqueta>:<carrito>:<valor>`, vigente 7 días. */
+  const pin = (token: string, etiqueta: string, valor: string, extra: Fila = {}): Fila => ({
+    token,
+    venueId: VENUE,
+    permission: 'discounts:apply',
+    operationKey: `descuento-venta:${etiqueta}:${CARRITO}:${valor}`,
+    expiresAt: new Date(Date.now() + SIETE_DIAS),
+    consumedAt: null,
+    consumedRoute: null,
+    authorizedById: 'sv-gerente',
+    requestedById: 'sv-mesero',
+    ...extra,
+  })
+  const tablaDePines = (filas: Fila[], inactivas: string[] = []) => {
+    const cumple = (f: Fila, where: Fila) =>
+      Object.entries(where).every(([k, v]) => (k === 'expiresAt' ? f.expiresAt > (v as { gt: Date }).gt : f[k] === v))
+    prismaMock.permissionOverride.updateMany.mockImplementation(async ({ where, data }: any) => {
+      const hits = filas.filter(f => cumple(f, where))
+      hits.forEach(f => Object.assign(f, data))
+      return { count: hits.length }
+    })
+    prismaMock.permissionOverride.findFirst.mockImplementation(async ({ where }: any) => filas.find(f => cumple(f, where)) ?? null)
+    prismaMock.staffVenue.findMany.mockImplementation(async ({ where }: any) =>
+      (where.id.in as string[]).filter(id => !(where.active === true && inactivas.includes(id))).map(id => ({ id })),
+    )
+    return filas
+  }
+  /** Venta de $100 (`subtotalDeLaCaja` 10000 ¢, el `subtotal` del cuerpo) con su descuento de cuenta libre, el PIN y el carrito que lo pidió. */
+  const conPin = (extra: Fila = {}) =>
+    venta({
+      discount: 1000,
+      subtotalDeLaCaja: 10000,
+      performedBy: 'sesion-1',
+      autorizacionDelDescuento: 'pin-1',
+      ventaDelDescuento: CARRITO,
+      ...extra,
+    })
+  const noCuadra = { statusCode: 403, code: 'DESCUENTO_DE_CUENTA_SIN_AUTORIZACION', message: expect.stringContaining('cambió') }
+
+  it('🔴 S2 · mismo carrito y mismo valor: la venta lo gasta y la fila lleva al gerente', async () => {
+    const db = baseEnMemoria()
+    const [ficha] = tablaDePines([pin('pin-1', 'manual', 'm1000')])
+    const creada = await createOrderWithItems(VENUE, conPin())
+    expect(ficha).toMatchObject({ consumedAt: expect.any(Date), consumedRoute: `venta:${creada.id}` })
+    expect(db.descuentos.filter(d => d.orderId === creada.id)).toEqual([
+      expect.objectContaining({ amount: 10, appliedById: 'sv-mesero', authorizedById: 'sv-gerente' }),
+    ])
+    expect(bitacora('DESCUENTO_SIN_PERMISO_SIN_RED')).toEqual([])
+  })
+
+  it('🔴 S3 · el PIN de OTRO carrito, o sin decir de qué carrito: 403 propio y el PIN no se gasta', async () => {
+    for (const extra of [{ ventaDelDescuento: OTRO_CARRITO }, { ventaDelDescuento: undefined }]) {
+      baseEnMemoria()
+      const [ficha] = tablaDePines([pin('pin-1', 'manual', 'm1000')])
+      await expect(createOrderWithItems(VENUE, conPin(extra))).rejects.toMatchObject(noCuadra)
+      expect(ficha.consumedAt).toBeNull()
+    }
+  })
+
+  it('🔴 S4 · manual de $10 (m1000): $10 pasa; $10.01 no (el MESERO subió el monto después del PIN)', async () => {
+    baseEnMemoria()
+    tablaDePines([pin('pin-1', 'manual', 'm1000')])
+    await expect(createOrderWithItems(VENUE, conPin({ discount: 1001 }))).rejects.toMatchObject(noCuadra)
+    const db = baseEnMemoria()
+    tablaDePines([pin('pin-1', 'manual', 'm1000')])
+    const creada = await createOrderWithItems(VENUE, conPin({ discount: 1000 }))
+    expect(db.descuentos.find(d => d.orderId === creada.id)).toMatchObject({ amount: 10, authorizedById: 'sv-gerente' })
+  })
+
+  it('🔴 S5 · 10 % (p100000) sobre el subtotal de la caja: hasta ⌈10 %⌉ + 1 ¢ pasa; más no; sin subtotal no cuadra', async () => {
+    for (const [discount, pasa] of [
+      [1000, true],
+      [1001, true],
+      [1002, false],
+    ] as Array<[number, boolean]>) {
+      baseEnMemoria()
+      const [ficha] = tablaDePines([pin('pin-1', 'manual', 'p100000')])
+      const intento = createOrderWithItems(VENUE, conPin({ discount }))
+      if (pasa) await expect(intento).resolves.toBeTruthy()
+      else await expect(intento).rejects.toMatchObject(noCuadra)
+      expect(ficha.consumedAt !== null).toBe(pasa)
+    }
+    baseEnMemoria()
+    tablaDePines([pin('pin-1', 'manual', 'p100000')])
+    await expect(createOrderWithItems(VENUE, conPin({ subtotalDeLaCaja: undefined }))).rejects.toMatchObject(noCuadra)
+  })
+
+  it('🔴 S5c · Codex r2 #1: el manual de 12.345649 % sobre $50,000 ($6,172.82) con la llave hacia arriba (p123457) pasa', async () => {
+    const db = baseEnMemoria()
+    tablaDePines([pin('pin-1', 'manual', 'p123457')])
+    const creada = await createOrderWithItems(
+      VENUE,
+      conPin({ items: [{ name: 'Otro importe', quantity: 1, unitPrice: 5_000_000 }], subtotalDeLaCaja: 5_000_000, discount: 617_282 }),
+    )
+    expect(db.descuentos.find(d => d.orderId === creada.id)).toMatchObject({ amount: 6172.82, authorizedById: 'sv-gerente' })
+  })
+
+  it('🔴 S5b · base decidida: el PIN acota lo que vio la caja; si el SERVIDOR calcula otra cuenta, se queda ese importe (recortado)', async () => {
+    const db = baseEnMemoria()
+    tablaDePines([pin('pin-1', 'manual', 'p100000')])
+    // La caja veía $200 (precio de antes) y mandó su 10 % ($20); el SERVIDOR registra $100 de renglón: se queda $20, como B v2.
+    const creada = await createOrderWithItems(VENUE, conPin({ subtotalDeLaCaja: 20000, discount: 2000 }))
+    expect(db.descuentos.find(d => d.orderId === creada.id)).toMatchObject({ amount: 20, authorizedById: 'sv-gerente' })
+  })
+
+  it('🔴 S6 · por id del catálogo: con el 10 % pasa; si el dueño lo cambió a 20 %, 403 propio', async () => {
+    const db = baseEnMemoria()
+    tablaDePines([pin('pin-1', LIBRE, 'p100000')])
+    const creada = await createOrderWithItems(VENUE, conPin({ discount: 0, orderDiscountId: LIBRE }))
+    expect(db.descuentos.find(d => d.orderId === creada.id)).toMatchObject({ discountId: LIBRE, authorizedById: 'sv-gerente' })
+    const antes = catalogo[LIBRE].value
+    catalogo[LIBRE].value = 20
+    try {
+      baseEnMemoria()
+      const [ficha] = tablaDePines([pin('pin-1', LIBRE, 'p100000')])
+      await expect(createOrderWithItems(VENUE, conPin({ discount: 0, orderDiscountId: LIBRE }))).rejects.toMatchObject(noCuadra)
+      expect(ficha.consumedAt).toBeNull()
+    } finally {
+      catalogo[LIBRE].value = antes
+    }
+  })
+
+  it('🔴 S7 · gerente quitado: no autoriza y el PIN queda sin gastar (B v2 r2 #3)', async () => {
+    baseEnMemoria()
+    const [ficha] = tablaDePines([pin('pin-1', 'manual', 'm1000')], ['sv-gerente'])
+    await expect(createOrderWithItems(VENUE, conPin())).rejects.toMatchObject({
+      statusCode: 403,
+      code: 'DESCUENTO_DE_CUENTA_SIN_AUTORIZACION',
+      message: expect.stringContaining('ya no está activo'),
+    })
+    expect(ficha.consumedAt).toBeNull()
+  })
+
+  it('🔴 S9 · el PIN de OTRO descuento (llave nueva con otra etiqueta): 403 con teclado', async () => {
+    baseEnMemoria()
+    const [ficha] = tablaDePines([pin('pin-1', APROBACION, 'p100000')])
+    await expect(createOrderWithItems(VENUE, conPin())).rejects.toBeInstanceOf(DescuentoDeCuentaSinPermisoError)
+    expect(ficha.consumedAt).toBeNull()
+  })
+
+  it('🔴 S11 · de la cola, otro carrito o importe mayor: entra marcada (ya se cobró) y el PIN no se gasta', async () => {
+    for (const extra of [{ ventaDelDescuento: OTRO_CARRITO }, { discount: 1500 }]) {
+      const db = baseEnMemoria()
+      const [ficha] = tablaDePines([pin('pin-1', 'manual', 'm1000')])
+      const creada = await createOrderWithItems(
+        VENUE,
+        conPin({ isOfflineReplay: true, externalId: `cola-${extra.discount ?? 'x'}`, ...extra }),
+      )
+      const [fila] = db.descuentos.filter(d => d.orderId === creada.id)
+      expect(fila.authorizedById ?? null).toBeNull()
+      expect(ficha.consumedAt).toBeNull()
+      expect(bitacora('DESCUENTO_SIN_PERMISO_SIN_RED')).toEqual([expect.objectContaining({ entityId: creada.id })])
+      ;(prismaMock.activityLog.create as jest.Mock).mockClear()
+    }
+  })
+
+  it('🔴 S11b · Codex r2 #3: de la cola con el 10 % cobrado y el catálogo ya en 20 %: entra con su gerente', async () => {
+    const antes = catalogo[LIBRE].value
+    catalogo[LIBRE].value = 20
+    try {
+      const db = baseEnMemoria()
+      tablaDePines([pin('pin-1', LIBRE, 'p100000')])
+      const creada = await createOrderWithItems(
+        VENUE,
+        conPin({ descuentoDeCatalogoId: LIBRE, isOfflineReplay: true, externalId: 'cola-catalogo' }),
+      )
+      expect(db.descuentos.find(d => d.orderId === creada.id)).toMatchObject({ amount: 10, authorizedById: 'sv-gerente' })
+      expect(bitacora('DESCUENTO_SIN_PERMISO_SIN_RED')).toEqual([])
+    } finally {
+      catalogo[LIBRE].value = antes
+    }
+  })
+
+  it('🔴 S12 · anular no lo devuelve (B v2): el MISMO carrito con el PIN ya gastado da «ya se usó»; de la cola, marcada', async () => {
+    baseEnMemoria()
+    tablaDePines([pin('pin-1', 'manual', 'm1000', { consumedAt: new Date(), consumedRoute: 'venta:anulada' })])
+    await expect(createOrderWithItems(VENUE, conPin())).rejects.toMatchObject({
+      statusCode: 403,
+      code: 'DESCUENTO_DE_CUENTA_SIN_AUTORIZACION',
+      message: expect.stringContaining('ya se usó'),
+    })
+    const db = baseEnMemoria()
+    tablaDePines([pin('pin-1', 'manual', 'm1000', { consumedAt: new Date(), consumedRoute: 'venta:anulada' })])
+    const creada = await createOrderWithItems(VENUE, conPin({ isOfflineReplay: true, externalId: 'cola-gastado' }))
+    expect(db.descuentos.find(d => d.orderId === creada.id)?.authorizedById ?? null).toBeNull()
+  })
+
+  it('S8 · la llave de las cajas de hoy (descuento-cuenta:<etiqueta>) sigue como B v2: se gasta sin carrito ni valor', async () => {
+    const db = baseEnMemoria()
+    const [ficha] = tablaDePines([{ ...pin('pin-1', 'manual', 'm1000'), operationKey: 'descuento-cuenta:manual' }])
+    const creada = await createOrderWithItems(VENUE, conPin({ ventaDelDescuento: undefined, discount: 4000 }))
+    expect(ficha.consumedRoute).toBe(`venta:${creada.id}`)
+    expect(db.descuentos.find(d => d.orderId === creada.id)).toMatchObject({ amount: 40, authorizedById: 'sv-gerente' })
+  })
+
+  it('el cuerpo: `ventaDelDescuento` y `subtotal` llegan al servicio (y uno mal formado no)', () => {
+    const leer = (extra: Fila) =>
+      leerVentaDeMostrador(
+        { staffId: 'staff-1', items: [{ name: 'Otro importe', quantity: 1, unitPrice: 10000 }], ...extra },
+        {
+          conPropinaDeOrden: true,
+          venueId: VENUE,
+          usuario: 'staff-1',
+        },
+      ) as { input: Fila }
+    expect(leer({ ventaDelDescuento: CARRITO, subtotal: 10000 }).input).toMatchObject({
+      ventaDelDescuento: CARRITO,
+      subtotalDeLaCaja: 10000,
+    })
+    const malos = leer({ ventaDelDescuento: 'con espacio', subtotal: -1 }).input
+    expect(malos.ventaDelDescuento).toBeUndefined()
+    expect(malos.subtotalDeLaCaja).toBeUndefined()
   })
 })
