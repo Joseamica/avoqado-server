@@ -2,6 +2,8 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import { StaffRole } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
+import { withDeadlockRetry } from '@/utils/serializableRetry'
+import { PRESUPUESTO_DEL_SELLO } from '@/services/wallet/stampLedger.service'
 import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
 import { personSearchWhere } from '../personSearch'
@@ -17,7 +19,7 @@ import {
   type UpdateReservationInput,
 } from '@/services/dashboard/reservation.dashboard.service'
 import { getReservationSettings, prendeCobroEnLinea, updateReservationSettings } from '@/services/dashboard/reservationSettings.service'
-import { checkInReservationAndOpenOrder, undoCheckIn } from '@/services/reservation/checkIn.service'
+import { checkInReservationAndOpenOrder, undoCheckInConSello } from '@/services/reservation/checkIn.service'
 import { previewUndoNoShow, undoNoShow, type UndoNoShowPlan } from '@/services/reservation/undoNoShow.service'
 import { afterNoShowCorrection, PENDING_TEXT } from '@/services/reservation/noShowNotices.service'
 import { getMyClassNow } from '@/services/reservation/coachClass.service'
@@ -571,7 +573,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
   // el nombre de al lado: sin esto, CHECKED_IN es una puerta de un solo sentido.
   server.tool(
     'undo_check_in',
-    'Undo a check-in that was recorded by mistake in a venue you can access (e.g. someone tapped the wrong name on the self-service kiosk). Identify the reservation by confirmationCode. It returns the reservation to the status it had BEFORE the check-in, per its own status log. It REFUSES when the check-in opened an order that has already been paid — that case needs a refund, not an undo. This WRITES — requires reservations:update.',
+    'Undo a check-in that was recorded by mistake in a venue you can access (e.g. someone tapped the wrong name on the self-service kiosk). Identify the reservation by confirmationCode. It returns the reservation to the status it had BEFORE the check-in, per its own status log. It REFUSES when the check-in opened an order that has already been paid — that case needs a refund, not an undo. If the check-in earned a stamp-card stamp, that stamp is removed with the same rule as a refund. Refused while a reward that would lose that stamp is applied to an unpaid order. This WRITES — requires reservations:update.',
     {
       venueId: z.string().describe('Venue that owns the reservation (must be in your scope)'),
       confirmationCode: z.string().min(1).describe('Reservation confirmation code, e.g. RES-PK6JHD'),
@@ -592,15 +594,18 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
       }
 
       try {
-        const result = await prisma.$transaction(tx =>
-          undoCheckIn(tx, {
-            reservationId: reservation.id,
-            venueId: reservation.venueId,
-            actor: { type: 'HUMAN', staffId: scope.staffId },
-            source: 'MCP',
-            now: new Date(),
-            reason,
-          }),
+        // Tarjeta de sellos (hz:ca384958:D4): si la llegada dio su sello, se quita en la misma operación.
+        const result = await withDeadlockRetry(
+          tx =>
+            undoCheckInConSello(tx, {
+              reservationId: reservation.id,
+              venueId: reservation.venueId,
+              actor: { type: 'HUMAN', staffId: scope.staffId },
+              source: 'MCP',
+              now: new Date(),
+              reason,
+            }),
+          { etiqueta: 'undoCheckIn', ...PRESUPUESTO_DEL_SELLO },
         )
         await auditMcpWrite(scope, {
           action: 'RESERVATION_CHECK_IN_UNDONE',
@@ -620,7 +625,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
   // token de confirmation.ts atado a {local, código, motivo}. Sólo en el modo libre (`/mcp`): no está en el catálogo certificado.
   server.tool(
     'undo_no_show',
-    'Undo a «No asistió» (no-show) that was recorded by mistake — the guest DID attend — in a venue you can access. Identify the reservation by confirmationCode. It works in TWO STEPS: first call WITHOUT confirmationToken — it WRITES NOTHING and returns exactly what would be reverted (the class credit that was given back is taken again, a no-show fee that was only noted is cleared, a forfeited deposit goes back to paid, and any pending item left for a person) plus a confirmationToken valid for 10 minutes; show it to the operator and, ONLY with their yes, call again with the SAME venueId, confirmationCode and reason plus that confirmationToken. The reservation ends as CHECKED_IN. It NEVER refunds money to a card: a fee already charged to the card, or a class that cannot be taken again, is left as a pending item for a person. It refuses reservations that came from a pass (TotalPass/Wellhub), reservations that are not NO_SHOW, and reservations of a class the venue cancelled. This WRITES — requires reservations:update. Plan-gated feature (RESERVATIONS): the plan that includes it comes from the current plan offer.',
+    'Undo a «No asistió» (no-show) that was recorded by mistake — the guest DID attend — in a venue you can access. Identify the reservation by confirmationCode. It works in TWO STEPS: first call WITHOUT confirmationToken — it WRITES NOTHING and returns exactly what would be reverted (the class credit that was given back is taken again, a no-show fee that was only noted is cleared, a forfeited deposit goes back to paid, and any pending item left for a person) plus a confirmationToken valid for 10 minutes; show it to the operator and, ONLY with their yes, call again with the SAME venueId, confirmationCode and reason plus that confirmationToken. The reservation ends as CHECKED_IN. The marked arrival follows the stamp-card rules of any check-in (see loyalty_status). It NEVER refunds money to a card: a fee already charged to the card, or a class that cannot be taken again, is left as a pending item for a person. It refuses reservations that came from a pass (TotalPass/Wellhub), reservations that are not NO_SHOW, and reservations of a class the venue cancelled. This WRITES — requires reservations:update. Plan-gated feature (RESERVATIONS): the plan that includes it comes from the current plan offer.',
     {
       venueId: z.string().describe('Venue that owns the reservation (must be in your scope)'),
       confirmationCode: z.string().min(1).describe('Reservation confirmation code, e.g. RES-PK6JHD'),

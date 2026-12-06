@@ -1355,3 +1355,25 @@ describe('D1b · getLoyaltyConfig trae las cajas que no aplican la tarjeta de se
     expect(r.stampRulesOutdatedDevices).toBeNull()
   })
 })
+
+/**
+ * Tarjeta de sellos, fase 3 (hz:ca384958:D4): el panel explica bajo «¿Qué da sello?» que las clases con paquete suman al llegar,
+ * sólo si el negocio vende paquetes. Lo lee de `sellsCreditPacks` (campo nuevo y opcional, en la misma respuesta).
+ */
+describe('S8 · getLoyaltyConfig dice si el negocio vende paquetes', () => {
+  beforeEach(() => {
+    prismaMock.loyaltyConfig.findUnique.mockResolvedValue(createMockLoyaltyConfig() as any)
+  })
+
+  it('con un paquete activo → sellsCreditPacks true, con una sola lectura acotada', async () => {
+    prismaMock.creditPack.findFirst.mockResolvedValue({ id: 'pack-1' } as any)
+    const result = await getLoyaltyConfig('venue-123')
+    expect(result.sellsCreditPacks).toBe(true)
+    expect(prismaMock.creditPack.findFirst).toHaveBeenCalledWith({ where: { venueId: 'venue-123', active: true }, select: { id: true } })
+  })
+
+  it('sin paquetes, o sólo con paquetes inactivos (el filtro `active` no los trae) → false', async () => {
+    prismaMock.creditPack.findFirst.mockResolvedValue(null)
+    expect((await getLoyaltyConfig('venue-123')).sellsCreditPacks).toBe(false)
+  })
+})
