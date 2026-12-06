@@ -429,9 +429,9 @@
       "linea": 1156
     },
     {
-      "ruta": "Problema compra mínima (D16): en Mesas, «El descuento \"…\" requiere una compra mínima de $…» (texto del SERVIDOR); la cola sin red no se rechaza",
+      "ruta": "Problema compra mínima (D16): en Mesas, «El descuento \"…\" requiere una compra mínima de $…; la cuenta va en $…» (texto del SERVIDOR, contra lo que queda por pagar con los descuentos ya puestos); la cola sin red no se rechaza",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 3620
+      "linea": 3644
     }
   ],
   "aparato": {

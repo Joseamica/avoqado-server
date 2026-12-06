@@ -3606,30 +3606,8 @@ export async function applyOrderDiscountInTransaction(
 
   const discount = await tx.discount.findFirst({ where: { id: discountId, venueId } })
   if (!discount) throw new NotFoundError('Descuento no encontrado')
-  validateDiscountActive(discount, { enLaCola: opciones.enLaCola })
-  // D16 (hz:a3cf9914:D16): la «Compra mínima» del catálogo vale en Mesas para todo tipo (cortesía incluida), como en Mostrador. La base
-  // es lo que queda por pagar de los productos, leído bajo el candado, y se revisa antes de gastar el uso. (Los candados de la ruta
-  // piden el PIN antes que esto: quien no tiene el permiso ve el teclado y después este aviso.) Lo que reproduce la cola sin red ya lo
-  // dio la mesa: no se rechaza (como la vigencia y el tope).
-  if (
-    !opciones.enLaCola &&
-    discount.minPurchaseAmount != null &&
-    aCentavos(order.subtotal) - aCentavos(order.discountAmount ?? 0) < aCentavos(discount.minPurchaseAmount)
-  ) {
-    throw new BadRequestError(
-      `El descuento "${discount.name}" requiere una compra mínima de $${Number(discount.minPurchaseAmount).toFixed(2)}`,
-      'DESCUENTO_COMPRA_MINIMA',
-    )
-  }
-  // D1 (hz:f34960c5:D1): el tipo se lee bajo el candado; regalar la cuenta pide el permiso de cortesía, como `/comp` y D14.
-  if (discount.type === 'COMP' && !puedeRegalar) throw new ForbiddenError('No tienes permiso para dar cortesías', 'PERMISSION_DENIED')
-  // D4 (hz:f34960c5:D4): también bajo el candado; el de la ruta ya pidió el PIN si hacía falta.
-  const pideAprobacion = pideAprobacionDeGerente(discount)
-  if (pideAprobacion && !aprobacion) throw sinAprobacionDelDescuento()
-  if (discount.scope !== 'ORDER') {
-    throw new BadRequestError('Solo descuentos de orden aplican a la cuenta completa')
-  }
 
+  // D16 (Codex r2 #3): «ya está aplicado» va antes que la vigencia y el tope: si esta mesa gastó el último uso, tocarlo otra vez decía «agotado».
   const dup = await tx.orderDiscount.findFirst({ where: { orderId, discountId } })
   // Tarjeta na24531d (Codex r6 #1, r7 #2): la fila marcada de un cobro de vales V7 es sólo reporte y no cuenta como «ya aplicado» (p. ej.
   // el dueño cambió el alcance del descuento después de cobrar el vale). Si la primera que aparece es marcada, se cuenta exacto, bajo el
@@ -3640,6 +3618,33 @@ export async function applyOrderDiscountInTransaction(
       (await tx.orderDiscount.count({ where: { orderId, discountId } })) >
         (await tx.orderDiscount.count({ where: { orderId, discountId, reparto: { path: ['deValeV7'], equals: true } } })))
   if (yaAplicado) throw new BadRequestError('Ese descuento ya está aplicado a la cuenta')
+
+  validateDiscountActive(discount, { enLaCola: opciones.enLaCola })
+  // D1 (hz:f34960c5:D1): el tipo se lee bajo el candado; regalar la cuenta pide el permiso de cortesía, como `/comp` y D14.
+  if (discount.type === 'COMP' && !puedeRegalar) throw new ForbiddenError('No tienes permiso para dar cortesías', 'PERMISSION_DENIED')
+  // D4 (hz:f34960c5:D4): también bajo el candado; el de la ruta ya pidió el PIN si hacía falta.
+  const pideAprobacion = pideAprobacionDeGerente(discount)
+  if (pideAprobacion && !aprobacion) throw sinAprobacionDelDescuento()
+  if (discount.scope !== 'ORDER') {
+    throw new BadRequestError('Solo descuentos de orden aplican a la cuenta completa')
+  }
+
+  // D16 (hz:a3cf9914:D16): la «Compra mínima» del catálogo vale en Mesas para todo tipo (cortesía incluida). La base es lo que queda por
+  // pagar de los productos, con la misma cuenta que ya hizo el recálculo de la orden (una sola autoridad): el combo a su precio, la
+  // cortesía por renglón en $0, y menos los descuentos ya puestos (de cuenta, dirigidos, el premio de un producto y el vale V7), nunca
+  // abajo de $0 (Codex r1 #4). Re-derivarla de los renglones contaba dos veces el combo y nada el premio (Codex r2 #1 y #2). Leída bajo
+  // el candado, después de «ya está aplicado» y antes de gastar el uso. Los candados de la ruta piden el PIN antes que esto. Lo que
+  // reproduce la cola sin red (o una respuesta perdida) ya lo dio la mesa: no se rechaza, como el tope de usos. El aviso dice en cuánto va
+  // la cuenta: con otro descuento puesto, el «Subtotal» de la pantalla ya llega al mínimo y el mesero no sabría por qué (QA en la D3).
+  const yaDescontado = aCentavos(order.discountAmount ?? 0)
+  const baseDelMinimo = Math.max(0, aCentavos(order.subtotal) - yaDescontado)
+  if (!opciones.enLaCola && discount.minPurchaseAmount != null && baseDelMinimo < aCentavos(discount.minPurchaseAmount)) {
+    const vaEn = `${yaDescontado > 0 ? 'con los descuentos ya puestos, ' : ''}la cuenta va en $${(baseDelMinimo / 100).toFixed(2)}`
+    throw new BadRequestError(
+      `El descuento "${discount.name}" requiere una compra mínima de $${Number(discount.minPurchaseAmount).toFixed(2)}; ${vaEn}`,
+      'DESCUENTO_COMPRA_MINIMA',
+    )
+  }
 
   const subtotal = Number(order.subtotal)
   const value = Number(discount.value)
