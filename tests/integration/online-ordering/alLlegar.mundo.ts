@@ -177,6 +177,22 @@ export function mundoYaLlego(o: OpcionesDelMundo) {
     expect(await prisma.order.count({ where: { venueId: m.venueId, externalId: `guardado:${g.id}` } })).toBe(0)
     expect(await llegadas(g.id)).toBe(0)
   }
+  /**
+   * «Cóbralo como venta nueva» lo cerró (Rumbo A): CANCELADO con su hora y el desenlace escrito, sin cuenta ni llegada, y UNA bitácora
+   * del cierre con quién fue.
+   */
+  const cerradoSinConvertir = async (g: { id: string; folio: string }, desenlace: Record<string, unknown>, staffId = m.cajeraA) => {
+    await sinEscribir(g, 'CANCELADO')
+    const fila = await prisma.onlineOrderGuardado.findUniqueOrThrow({ where: { id: g.id } })
+    expect(fila.cerradoAt).toBeInstanceOf(Date)
+    expect(fila.desenlaceDeCierre).toEqual(desenlace)
+    const bitacora = await prisma.activityLog.findMany({
+      where: { venueId: m.venueId, action: 'ONLINE_ORDER_CLOSED_NOT_CONVERTIBLE', entityId: g.id },
+      select: { staffId: true, entity: true, data: true },
+      take: 5,
+    })
+    expect(bitacora).toEqual([{ staffId, entity: 'OnlineOrderGuardado', data: { folio: g.folio, ...desenlace } }])
+  }
   /** Cancelar simulado (Ruling 1): una transacción que toma la fila con `FOR UPDATE` y la pasa a CANCELADO con su `cerradoAt`. */
   const cancelar = (id: string) =>
     prisma.$transaction(async tx => {
@@ -492,6 +508,7 @@ export function mundoYaLlego(o: OpcionesDelMundo) {
     totalDe,
     cuentaDe,
     sinEscribir,
+    cerradoSinConvertir,
     cancelar,
     postingsQuietos,
     cruce,
