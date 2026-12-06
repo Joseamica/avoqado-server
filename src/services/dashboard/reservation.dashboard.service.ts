@@ -293,6 +293,8 @@ export interface ReservationWriteContext {
   paymentPolicyOverride?: {
     deposits: ReservationConfig['deposits']
   }
+  /** hz:cf6cbc51:D1: lo que la clienta aceptó (`cobroAceptadoDe`); sólo lo escribe el alta pública, en la misma escritura. */
+  cobroAceptado?: Prisma.InputJsonValue
   /**
    * Fase 1: salta el gate de aprobación de clientes. ÚNICO uso legítimo hoy: el Live Demo
    * (`liveDemo.service.ts`), que etiqueta su reserva simulada como `PUBLIC` aunque no haya
@@ -682,6 +684,7 @@ export async function createReservation(
           depositStatus: depositStatus as any,
           depositExpiresAt,
           idempotencyKey: depositAmount ? depositIdempotencyKey : undefined,
+          ...(context.writeOrigin === 'PUBLIC' && context.cobroAceptado !== undefined && { cobroAceptado: context.cobroAceptado }),
           createdById,
           confirmedAt: initialStatus === 'CONFIRMED' ? new Date() : null,
           specialRequests: data.specialRequests,
@@ -1615,6 +1618,7 @@ export async function updateReservation(
     const newProductId = productIdentity.productId
     const newProductIds = productIdentity.productIds
     const newPartySize = data.partySize ?? reservation.partySize
+    const cambiaLoAceptado = productIdentity.changed || newPartySize !== reservation.partySize
 
     // D679 (C5, C6): una reserva pagada con un Ilimitado es de su titular, de 1 persona y dentro de la vigencia de cada pase.
     const pases = await pasesDeLaReserva(tx, venueId, reservationId)
@@ -1920,6 +1924,8 @@ export async function updateReservation(
         ...(data.partySize !== undefined && { partySize: data.partySize }),
         ...(data.tableId !== undefined && { tableId: data.tableId }),
         ...(data.productId !== undefined && { productId: newProductId, productIds: newProductIds }),
+        // hz:cf6cbc51:D1: con otros servicios o personas, lo que la clienta aceptó ya no es esta cita: se deja de enseñar.
+        ...(cambiaLoAceptado && { cobroAceptado: Prisma.DbNull }),
         ...(data.assignedStaffId !== undefined && { assignedStaffId: data.assignedStaffId }),
         ...(data.specialRequests !== undefined && { specialRequests: data.specialRequests }),
         ...(data.internalNotes !== undefined && { internalNotes: data.internalNotes }),

@@ -13,7 +13,7 @@ import logger from '../../config/logger'
 import { ReservationStatus } from '@prisma/client'
 import { Prisma } from '@prisma/client'
 import { calculateApplicationFeeWithVAT, toStripeAmount } from '../../services/payments/providers/money'
-import { saldoEnLaCitaConAnticipo } from '../../services/reservation/saldoEnLaCita'
+import { cobroAceptadoDe, enLaCitaAceptado } from '../../services/reservation/saldoEnLaCita'
 import { resolveModifierSelections } from '../../services/reservation/resolveModifierSelections'
 import { getVatRateBps } from '../../services/superadmin/platformSettings.service'
 import { getProvider } from '../../services/payments/provider-registry'
@@ -236,9 +236,11 @@ export function cobroDeLaCita(e: {
       e.personas,
       lider != null ? lider.plus(e.extras).toNumber() : null,
     )
-    if (deposito.required && deposito.amount) {
+    // r4 #8: un depósito fijo mayor que la cita ($300 sobre un servicio de $250) se queda en el total: nunca se cobra de más.
+    const tope = (monto: Prisma.Decimal) => (precioVariable ? monto : Prisma.Decimal.min(monto, total))
+    if (deposito.required && deposito.amount && tope(deposito.amount).gt(0)) {
       if (!e.cobroEnLinea) return resultado('EN_EL_LOCAL', new Prisma.Decimal(0), sinDepositos)
-      const hoy = deposito.amount.toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
+      const hoy = tope(deposito.amount).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
       const centavos = toStripeAmount(hoy)
       if (centavos < e.limitesCentavos.min) throw new BadRequestError('El deposito es menor al minimo permitido por Stripe')
       if (centavos > e.limitesCentavos.max) throw new BadRequestError('El deposito excede el maximo permitido por transaccion')
@@ -251,7 +253,8 @@ export function cobroDeLaCita(e: {
       })
     }
   }
-  return resultado('SIN_COBRO', new Prisma.Decimal(0), depositos)
+  // r4 #6: «sin cobro» también se congela: el alta ya no vuelve a sacar el % de un precio que la dueña pudo cambiar en medio.
+  return resultado('SIN_COBRO', new Prisma.Decimal(0), sinDepositos)
 }
 
 /** La forma en que la página recibe el cobro: pesos como número, nunca texto (r2 #1: «250» + «400» se pegaba como «250400»). */
@@ -272,11 +275,13 @@ async function calcularCobroDeLaCita(
   settings: any,
   cita: { ids: string[]; personas: number; modifierSelections?: Array<{ productId: string; modifierId: string; quantity?: number }> },
 ) {
+  // r4 #7: sólo activos y de este negocio, también en esta lectura (un servicio archivado en medio no se cotiza ni se cobra).
   const servicios = await prisma.product.findMany({
-    where: { id: { in: cita.ids }, venueId },
+    where: { id: { in: cita.ids }, venueId, active: true },
     select: { id: true, type: true, price: true, upfrontPolicy: true },
     take: cita.ids.length,
   })
+  if (servicios.length !== new Set(cita.ids).size) throw new BadRequestError('Uno o más servicios no están disponibles para reservar')
   const extras = cita.modifierSelections?.length
     ? (await resolveModifierSelections(prisma, cita.ids, cita.modifierSelections)).totalDelta
     : new Prisma.Decimal(0)
@@ -1423,6 +1428,8 @@ export async function createReservation(req: Request, res: Response, next: NextF
         {
           writeOrigin: 'PUBLIC',
           paymentPolicyOverride,
+          // hz:cf6cbc51:D1 («Guardar lo aceptado»): lo que la clienta vio y aceptó, en la misma escritura de la cita.
+          ...(cobroCita ? { cobroAceptado: cobroAceptadoDe(cobroCita.cobro) as unknown as Prisma.InputJsonValue } : {}),
           ...(req.body.windowSemantics === 'base' ? { windowSemantics: req.body.windowSemantics } : {}),
           ...(normalAppointmentHold ? { appointmentHoldId: normalAppointmentHold.id } : {}),
           ...(canjeDeLaCita ? { enLaMismaTransaccion: canjeDeLaCita } : {}),
@@ -1775,16 +1782,8 @@ export async function getReservation(req: Request, res: Response, next: NextFunc
       specialRequests: reservation.specialRequests,
       depositAmount: reservation.depositAmount,
       depositStatus: reservation.depositStatus,
-      // hz:cf6cbc51:D1 r3 #6 (campo nuevo, opcional): con anticipo en línea, lo que queda para pagar en la cita.
-      aPagarEnLaCita: classSessionId
-        ? null
-        : saldoEnLaCitaConAnticipo({
-            precios: services.map(s => s.price),
-            extras: modifierRows,
-            personas: reservation.partySize,
-            depositAmount: reservation.depositAmount,
-            depositStatus: reservation.depositStatus,
-          }),
+      // hz:cf6cbc51:D1 (campo nuevo, opcional): lo que la clienta aceptó pagar en la cita, tal cual se guardó al reservar.
+      aPagarEnLaCita: classSessionId ? null : enLaCitaAceptado(reservation.cobroAceptado, reservation.status),
       cancellation: (() => {
         // `allowed` is the FULL decision (toggle + status + time window), not just
         // the venue toggle — so every frontend that reads it (widget, consumer app)

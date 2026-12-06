@@ -74,6 +74,8 @@ describe('reservation_detail', () => {
       depositAmount: 200,
       depositStatus: 'PAID',
       depositPaidAt: new Date('2026-06-05T10:00:00Z'),
+      // hz:cf6cbc51:D1: lo que el cliente aceptó pagar en la cita al reservar
+      cobroAceptado: { v: 1, total: '450.00', hoy: '200.00', enLaCita: '250.00', precioVariable: false },
       checkedInAt: null,
       noShowAt: null,
       createdAt: new Date('2026-06-01T10:00:00Z'),
@@ -96,6 +98,7 @@ describe('reservation_detail', () => {
       services: [],
       modifiers: [],
       deposit: { amount: 200, status: 'PAID' },
+      amountDueAtAppointment: 250,
       specialRequests: 'Cumpleaños',
       internalNotes: 'Cliente VIP',
     })

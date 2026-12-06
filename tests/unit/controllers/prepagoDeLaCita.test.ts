@@ -1,7 +1,7 @@
 import { Prisma } from '@prisma/client'
 import { cobroDeLaCita, prepagoDeLaCitaPorPersona } from '../../../src/controllers/public/reservation.public.controller'
 import { calculateDepositAmount } from '../../../src/services/dashboard/reservation.dashboard.service'
-import { saldoEnLaCitaConAnticipo } from '../../../src/services/reservation/saldoEnLaCita'
+import { cobroAceptadoDe, enLaCitaAceptado } from '../../../src/services/reservation/saldoEnLaCita'
 
 // hz:cf6cbc51:D1 (Codex r1 #1): una cita de varios servicios cobra al reservar la SUMA de lo que pide cada servicio, como los
 // depósitos de Square («the total deposit charged is the sum of each service's deposit amount»). Antes decidía sólo el primero
@@ -176,6 +176,41 @@ describe('cobroDeLaCita', () => {
     expect(num(c)).toEqual({ hoy: 50.03, enLaCita: 50.02, total: 100.05, forma: 'EN_LINEA' })
     expect(c.hoy.plus(c.enLaCita).equals(c.total)).toBe(true)
   })
+  it('r4 #6 · sin cobro con depósito general en %: el alta recibe los depósitos APAGADOS (no vuelve a sacar el % de un precio nuevo)', () => {
+    const c = cotizar({
+      servicios: [servicio('gratis', 0)],
+      ajustes: { payments, deposits: { ...sinDeposito, enabled: true, mode: 'deposit', percentageOfTotal: 50 } },
+    })
+    expect(num(c)).toEqual({ hoy: 0, enLaCita: 0, total: 0, forma: 'SIN_COBRO' })
+    expect(c.depositos).toEqual(expect.objectContaining({ enabled: false, mode: 'none' }))
+    // Aunque la dueña suba el servicio a $100 entre la cotización y la escritura, el alta ya no pide depósito.
+    expect(calculateDepositAmount(c.depositos, 1, 100).required).toBe(false)
+  })
+
+  it('r4 #8 · depósito fijo de $300 sobre un servicio de $250 → hoy $250 y en la cita $0 (nunca más que el total)', () => {
+    const c = cotizar({
+      servicios: [servicio('a', 250)],
+      ajustes: { payments, deposits: { ...sinDeposito, enabled: true, mode: 'deposit', fixedAmount: 300 } },
+    })
+    expect(num(c)).toEqual({ hoy: 250, enLaCita: 0, total: 250, forma: 'EN_LINEA' })
+    expect(c.depositos).toEqual(expect.objectContaining({ fixedAmount: 250 }))
+  })
+
+  it('r4 #8 · con precio variable no hay total que tope: el depósito fijo se cobra igual que antes', () => {
+    const c = cotizar({
+      servicios: [servicio('a', null)],
+      ajustes: { payments, deposits: { ...sinDeposito, enabled: true, mode: 'deposit', fixedAmount: 300 } },
+    })
+    expect(num(c)).toEqual({ hoy: 300, enLaCita: 0, total: 0, forma: 'EN_LINEA' })
+  })
+
+  it('regresión r4 #8 · depósito fijo de $50 sobre $250 no cambia: hoy $50, en la cita $200', () => {
+    const c = cotizar({
+      servicios: [servicio('a', 250)],
+      ajustes: { payments, deposits: { ...sinDeposito, enabled: true, mode: 'deposit', fixedAmount: 50 } },
+    })
+    expect(num(c)).toEqual({ hoy: 50, enLaCita: 200, total: 250, forma: 'EN_LINEA' })
+  })
 })
 
 // hz:cf6cbc51:D1 r3 #3: el % en Decimal y a centavos (con `Number` daba 50.02499… y sumaba un centavo distinto).
@@ -190,30 +225,31 @@ describe('calculateDepositAmount · % a centavos', () => {
   })
 })
 
-// hz:cf6cbc51:D1 r3 #6: el correo tras pagar y «Tu Reservación» dicen lo que falta en la cita.
-describe('saldoEnLaCitaConAnticipo', () => {
-  const D = (n: number) => new Prisma.Decimal(n)
-  it('corte $250 + tratamiento $400 con anticipo de $400 pagado → $250 en la cita', () => {
-    expect(
-      saldoEnLaCitaConAnticipo({ precios: [D(250), D(400)], extras: [], personas: 1, depositAmount: D(400), depositStatus: 'PAID' }),
-    ).toBe(250)
+// hz:cf6cbc51:D1 («Guardar lo aceptado», founder 6-dic): el correo tras pagar y «Tu Reservación» leen lo que la clienta aceptó al
+// reservar, sin recalcular con precios que cambiaron después (Codex r4 #1).
+describe('cobroAceptadoDe / enLaCitaAceptado', () => {
+  const D = (n: number | string) => new Prisma.Decimal(n)
+  const aceptado = cobroAceptadoDe({ total: D(650), hoy: D(400), enLaCita: D(250), precioVariable: false })
+
+  it('guarda los tres importes como texto exacto, a centavos', () => {
+    expect(aceptado).toEqual({ v: 1, total: '650.00', hoy: '400.00', enLaCita: '250.00', precioVariable: false })
+    expect(cobroAceptadoDe({ total: D('100.05'), hoy: D('50.03'), enLaCita: D('50.02'), precioVariable: true }).enLaCita).toBe('50.02')
   })
-  it('con extras (precio × cantidad) y 2 personas', () => {
-    expect(
-      saldoEnLaCitaConAnticipo({
-        precios: [D(250)],
-        extras: [{ price: D(50), quantity: 2 }],
-        personas: 2,
-        depositAmount: D(100),
-        depositStatus: 'PENDING',
-      }),
-    ).toBe(600)
+
+  it('r4 #1 · lee lo guardado aunque el precio del servicio haya cambiado después: $250, no $300', () => {
+    expect(enLaCitaAceptado(aceptado, 'PENDING')).toBe(250)
+    expect(enLaCitaAceptado(aceptado, 'CONFIRMED')).toBe(250)
+    expect(enLaCitaAceptado(aceptado)).toBe(250) // el correo del pago no revisa el estado
   })
-  it('todo pagado → $0; sin anticipo en línea (o vencido) → null, la página no enseña nada nuevo', () => {
-    expect(saldoEnLaCitaConAnticipo({ precios: [D(400)], extras: [], personas: 1, depositAmount: D(400), depositStatus: 'PAID' })).toBe(0)
-    expect(saldoEnLaCitaConAnticipo({ precios: [D(400)], extras: [], personas: 1, depositAmount: null, depositStatus: null })).toBeNull()
-    expect(
-      saldoEnLaCitaConAnticipo({ precios: [D(400)], extras: [], personas: 1, depositAmount: D(400), depositStatus: 'EXPIRED' }),
-    ).toBeNull()
+
+  it('r4 #4 · una cita cancelada (o ya atendida) no dice «Pagas $250 en la cita»', () => {
+    for (const status of ['CANCELLED', 'NO_SHOW', 'COMPLETED', 'CHECKED_IN']) expect(enLaCitaAceptado(aceptado, status)).toBeNull()
+  })
+
+  it('sin nada guardado, sin saldo o con un valor raro → null (la página no enseña nada)', () => {
+    expect(enLaCitaAceptado(null, 'PENDING')).toBeNull()
+    expect(enLaCitaAceptado({ ...aceptado, enLaCita: '0.00' }, 'PENDING')).toBeNull()
+    expect(enLaCitaAceptado({ enLaCita: 250 }, 'PENDING')).toBeNull()
+    expect(enLaCitaAceptado({ enLaCita: 'abc' }, 'PENDING')).toBeNull()
   })
 })

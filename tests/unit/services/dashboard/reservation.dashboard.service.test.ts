@@ -652,6 +652,30 @@ describe('Reservation Dashboard Service', () => {
       )
     })
 
+    // hz:cf6cbc51:D1 («Guardar lo aceptado»): la cita guarda lo que la clienta aceptó en la MISMA escritura; sólo el alta pública.
+    it.each([
+      ['PUBLIC', true],
+      ['DASHBOARD', false],
+    ] as const)('D1 · alta %s con lo aceptado en el contexto → lo guarda: %s', async (writeOrigin, guarda) => {
+      jest
+        .spyOn(reservationSettingsService, 'getReservationSettings')
+        .mockResolvedValue(makeReservationSettings({ autoConfirm: true, minNoticeMin: 0 }))
+      prismaMock.reservation.findUnique.mockResolvedValue(null)
+      prismaMock.reservation.create.mockImplementation(async ({ data }: any) => createMockReservation(data))
+      const cobroAceptado = { v: 1, total: '650.00', hoy: '400.00', enLaCita: '250.00', precioVariable: false }
+
+      await createReservation(
+        VENUE_ID,
+        { startsAt: new Date('2026-03-01T14:00:00Z'), endsAt: new Date('2026-03-01T15:00:00Z'), duration: 60, partySize: 1 },
+        { writeOrigin, cobroAceptado } as any,
+        STAFF_ID,
+      )
+
+      const data = (prismaMock.reservation.create.mock.calls[0][0] as any).data
+      if (guarda) expect(data.cobroAceptado).toEqual(cobroAceptado)
+      else expect(data).not.toHaveProperty('cobroAceptado')
+    })
+
     it('keeps WALK_IN exempt from transactional minimum-notice settings', async () => {
       const settingsSpy = jest
         .spyOn(reservationSettingsService, 'getReservationSettings')
@@ -2918,6 +2942,20 @@ describe('Reservation Dashboard Service', () => {
 
       expect(result.guestName).toBe('Updated Name')
       expect(result.partySize).toBe(4)
+    })
+
+    // hz:cf6cbc51:D1: con otras personas u otro servicio, lo que la clienta aceptó ya no es esta cita y se deja de enseñar.
+    it('D1 · cambiar las personas borra lo aceptado; cambiar sólo el nombre lo conserva', async () => {
+      const existing = createMockReservation({ status: 'CONFIRMED', partySize: 2 })
+      ;(appointmentSlotHoldService.lockReservationForReschedule as jest.Mock).mockResolvedValue(lockedReservation(existing))
+      prismaMock.reservation.findUniqueOrThrow.mockResolvedValue(existing)
+
+      await updateReservation(VENUE_ID, 'res-1', { partySize: 3 }, DASHBOARD_WRITE, STAFF_ID)
+      expect((prismaMock.reservation.update.mock.calls[0][0] as any).data.cobroAceptado).toBe(Prisma.DbNull)
+
+      prismaMock.reservation.update.mockClear()
+      await updateReservation(VENUE_ID, 'res-1', { guestName: 'Otra', partySize: 2 }, DASHBOARD_WRITE, STAFF_ID)
+      expect((prismaMock.reservation.update.mock.calls[0][0] as any).data).not.toHaveProperty('cobroAceptado')
     })
 
     it('should reject updates on CHECKED_IN reservation', async () => {

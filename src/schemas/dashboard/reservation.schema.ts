@@ -640,11 +640,8 @@ export const publicCreateReservationBodySchema = rejectBodyCustomerId(
       cancelUrl: z.string().max(2048).optional(),
       // hz:cf6cbc51:D1: el «A pagar hoy» que la clienta vio; si el SERVIDOR ya calcula otro, 409 APPOINTMENT_AMOUNT_CHANGED.
       aPagarHoyEsperado: z.number({ invalid_type_error: 'aPagarHoyEsperado debe ser un número' }).min(0).max(10_000_000).optional(),
-      aPagarEnLaCitaEsperado: z
-        .number({ invalid_type_error: 'aPagarEnLaCitaEsperado debe ser un número' })
-        .min(0)
-        .max(10_000_000)
-        .optional(),
+      // r4 #9: sin tope: un grupo grande puede deber más de $10 millones en el local y la cotización ya lo devolvió así.
+      aPagarEnLaCitaEsperado: z.number({ invalid_type_error: 'aPagarEnLaCitaEsperado debe ser un número' }).min(0).optional(),
     })
     .superRefine((data, ctx) => {
       if (data.duration !== undefined && data.windowSemantics !== 'base' && data.duration < 5) {
