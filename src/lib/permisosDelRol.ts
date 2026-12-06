@@ -38,8 +38,9 @@ export interface FilaDeRol {
 
 /**
  * ¿Ya se guarda la lista exacta desde el editor (`cambios`)? Sí desde que el script de la fase 3 convirtió todos los puestos y
- * puso `PlatformSettings.listasExactasDesde` (marca de un solo sentido: nada más la escribe). Se lee en CADA guardado, dentro de
- * la transacción del escritor y DESPUÉS de `candadoDelPuesto`: así espera al paso del script y lee la marca ya confirmada.
+ * puso `PlatformSettings.listasExactasDesde` (marca de un solo sentido: sólo la escriben ese script y, donde faltaba, la migración
+ * de la fase 3c, que valida que no queda ninguna heredada). Se lee en CADA guardado, dentro de la transacción del escritor y
+ * DESPUÉS de `candadoDelPuesto`: así espera al paso del script y lee la marca ya confirmada.
  */
 export async function escrituraAbierta(tx: Prisma.TransactionClient): Promise<boolean> {
   const fila = await tx.platformSettings.findUnique({ where: { id: 'default' }, select: { listasExactasDesde: true } })

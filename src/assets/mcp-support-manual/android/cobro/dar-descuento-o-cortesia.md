@@ -25,6 +25,9 @@ keywords:
   - quitar en gris
   - el descuento dice agotado
   - has reached its usage limit
+  - no rebaja nada
+  - los combos no llevan descuento
+  - descuento vencido sin internet
   - me pide PIN al poner un descuento
   - el mesero no puede poner descuentos
   - tu puesto no puede aplicar descuentos
@@ -53,6 +56,8 @@ Los pasos son para una venta con productos en el carrito de *Cobrar*. En una cue
 - Si en una cuenta de *Mesas* un descuento dice «Fija: viene del cobro de vales» y su *Quitar* sale en gris, al tocarlo aparece «Esta rebaja quedó fija al cobrar los vales y no se quita desde la caja. Si hay que cambiarla, avisa a un encargado.»: esa rebaja no se quita desde la caja. En versiones anteriores a la 2.25.52, *Quitar* se ve activo y al tocarlo sale «Este descuento quedó fijo al cobrar los vales y no se quita desde la caja…».
 - Si al aplicar un descuento en una cuenta de *Mesas* aparece «Discount "…" has reached its usage limit», ese descuento ya usó todos sus usos (su tope): no se aplicó. Elige otro o deja la cuenta sin él. Cada cuenta de *Mesas* que lleva el descuento gasta un uso al aplicarlo; quitarlo de la cuenta, o anular la cuenta sin cobrar, regresa el uso (salvo la cortesía del catálogo, abajo).
 - En una cuenta de *Mesas*, un descuento de tipo cortesía sin monto máximo hace lo mismo que *Cortesía en la cuenta*: deja en $0.00 los productos que ya están en la cuenta, cada uno con «Cortesía · <nombre del descuento>», y no aparece en «Aplicados» ni tiene *Quitar*. Lo que agregues después se cobra. Pide el permiso de dar cortesías (o el PIN de un gerente), gasta un uso al aplicarla y ese uso no regresa aunque después anules productos o la cuenta. Si la cuenta ya tenía un descuento de toda la cuenta, ése sigue y cuenta para lo que agregues. Si sale «La cuenta no tiene artículos por dar de cortesía», no había productos que regalar. Un descuento de tipo cortesía con monto máximo es un descuento normal de hasta ese monto y sí queda en «Aplicados»; si sale «La cuenta ya no tiene nada por descontar», la cuenta ya estaba en $0.00 y no se gastó el uso.
+- Si al aplicar un descuento en una cuenta de *Mesas* aparece «El descuento "…" no rebaja nada en esta cuenta, así que no se aplicó», no se aplicó y no gastó un uso. Puede ser porque lo que queda por cobrar son combos, paquetes, promociones o cortesías (un descuento de porcentaje de toda la cuenta no los rebaja), porque otro descuento ya cubre lo que quedaba, o porque en el catálogo ese descuento vale 0 o tiene un tope de $0 (el dueño lo revisa en el panel).
+- Si aparece «La cuenta ya no tiene nada por descontar», no queda nada por cobrar que se pueda descontar (por ejemplo, la cuenta todavía no tiene productos, sólo trae productos de $0 o sus descuentos ya cubren todo): no se aplicó ni gastó un uso.
 - En *Cobrar*, una venta con un descuento que ya no tiene usos se cobra igual: lo cobrado nunca se rechaza por el tope. Su uso cuenta aunque el descuento pase de su tope, y queda registrado para el dueño.
 - Si aparece «Este artículo no tiene descuentos propios», no hay descuentos para ese producto: los de toda la venta se ponen con *Agregar descuento*.
 - Si aparece al cobrar «Este descuento deja la cuenta en $0: es una cortesía. Vuelve a cobrar para pedir el PIN de un gerente, o quita el descuento.», no se registró la venta: vuelve a cobrar para que un gerente escriba su PIN, o quita la cortesía o el descuento.
@@ -61,7 +66,8 @@ Los pasos son para una venta con productos en el carrito de *Cobrar*. En una cue
 
 - Si al tocar un descuento aparece «Tu puesto no puede aplicar descuentos. Pide a alguien con el permiso «Aplicar descuentos» que lo aplique con su sesión.», el descuento no se puso (el negocio tiene apagado el PIN de gerente, o tu puesto no puede abrir cuentas): que lo aplique alguien con ese permiso desde su propia sesión.
 - Si al cobrar, al guardar con *Pagar después* o al cobrar con saldo de tarjeta aparece «Este descuento lo autoriza un gerente. Quítalo y vuelve a ponerlo para pedir su código.», la venta no salió: el descuento lo puso otra persona (entraste con *Cambiar usuario*) o el carrito se volvió a abrir desde *Carritos guardados*. Quita el descuento y vuelve a ponerlo para que un gerente escriba su PIN.
-- Si al cobrar aparece «El código del gerente para este descuento ya se usó en otra venta. Quita el descuento y vuelve a ponerlo para pedirlo otra vez.», la venta no se registró: el PIN del gerente vale para una sola venta. Quita el descuento y vuelve a ponerlo.
+- Si al cobrar aparece «El código del gerente para este descuento ya se usó en otra venta (también si se anuló). Quita el descuento y vuelve a ponerlo para que el gerente lo autorice otra vez.», la venta no se registró: el PIN del gerente vale para una sola venta, aunque esa venta se haya anulado (por ejemplo, la tarjeta no pasó y se rehace la venta). Quita el descuento y vuelve a ponerlo para que un gerente escriba su PIN otra vez.
+- Si al cobrar aparece «El gerente que autorizó este descuento ya no está activo en el negocio. Quita el descuento y vuelve a ponerlo para que otro gerente lo autorice.», o «El gerente que autorizó ya no está activo en el negocio. Pide el código de otro gerente.» (en una cuenta de *Mesas*, o con un descuento que pide aprobación), la venta no salió o el descuento no se puso: al gerente que escribió su PIN lo quitaron del negocio o lo dieron de baja. Quita el descuento y vuelve a ponerlo para que otro gerente escriba su PIN.
 
 ## Sin internet
 
@@ -70,3 +76,5 @@ Los pasos son para una venta con productos en el carrito de *Cobrar*. En una cue
 - Si el gerente ya escribió su PIN y el internet se cae al cobrar en efectivo, la venta se guarda en el aparato con su descuento y sube sola al volver la red.
 - Si en una cuenta de *Mesas* aparece «Sin conexión: no supimos si el descuento se aplicó. Revisa «Aplicados» al volver la red antes de darlo otra vez.», no lo apliques otra vez hasta ver la lista de «Aplicados» con internet.
 - Lo hecho sin conexión con un descuento que tiene tope de usos (cobrar en *Cobrar* o aplicarlo en una cuenta de *Mesas*) no se rechaza al volver el internet: se guarda y su uso cuenta, aunque pase del tope.
+- Si en una cuenta de *Mesas* la tablet guarda un descuento sin conexión mientras sigue vigente, al volver el internet se aplica aunque ya haya vencido (si fue en las últimas 24 horas). Cuenta la hora en que la tablet lo guardó sin conexión, que casi siempre es al tocarlo. Si a esa hora ya había vencido, sólo se aplica si al volver el internet vuelve a estar vigente; si no, o si el dueño lo apagó mientras tanto, no se aplica y la tablet avisa que hay operaciones que necesitan revisión.
+- Si un descuento dado sin conexión en una cuenta de *Mesas* no rebaja nada (por ejemplo, un porcentaje en una cuenta que sólo trae combos), al volver el internet no se aplica ni gasta un uso, y la tablet avisa que hay operaciones que necesitan revisión.

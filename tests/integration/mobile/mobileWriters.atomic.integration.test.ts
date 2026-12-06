@@ -1054,6 +1054,8 @@ describe('createOrderWithItems writes promotions and reaffirmed money in its cre
     ],
     discount: 2000,
     tip: 500,
+    // D6 · B: la sesión tiene `discounts:apply` (el escritor juzga el descuento de cuenta).
+    descuentoConPermisoPropio: true,
   })
 
   it('a promotion failure leaves no order, line or promotion behind and the externalId free for the retry', async () => {
@@ -1131,6 +1133,7 @@ describe('createOrderWithItems writes promotions and reaffirmed money in its cre
   it('a stamp reward is still redeemed on the committed sale through the locked service', async () => {
     const reward = await newReward()
     const result = await createOrderWithItems(venueId, {
+      descuentoConPermisoPropio: true,
       staffId,
       customerId,
       stampRewardId: reward.id,

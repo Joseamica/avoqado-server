@@ -129,6 +129,17 @@ export async function getExchangeForDashboard({ venueId, exchangeId }: { venueId
   const result = row.result as Partial<ExchangeResponse> | null
   const { lines: _lines, result: _result, returnedAmount, takenAmount, settlementKind, settlementMethod, ...review } = row
   const [summary] = await addReviewLabels(prisma, venueId, [review])
+  // hz:7f369ac9:D4: la diferencia cobrada con un tipo de pago del negocio (TENDER, sólo COLLECT) lleva el nombre que quedó congelado
+  // en su cobro. Los demás cobros de la venta nueva son del tipo de sistema «Crédito de cambio»; por eso se excluyen los de sistema.
+  const tenderPaymentIds = settlementMethod === 'TENDER' ? (result?.paymentIds ?? []) : []
+  const tenderLabel = tenderPaymentIds.length
+    ? (
+        await prisma.payment.findFirst({
+          where: { venueId, id: { in: tenderPaymentIds }, tenderTypeId: { not: null }, tenderType: { systemKind: null } },
+          select: { tenderLabel: true },
+        })
+      )?.tenderLabel
+    : null
   return {
     ...summary,
     applied: row.status === 'COMPLETED',
@@ -142,6 +153,8 @@ export async function getExchangeForDashboard({ venueId, exchangeId }: { venueId
       amountCents: Math.abs(summary.differenceCents),
       // Saldo a favor (S5/S9): a quién y cuánto se abonó, leído del `result` ya guardado (opcional; sin saldo, el campo no existe).
       ...(result?.settlement?.storeCredit ? { storeCredit: result.settlement.storeCredit } : {}),
+      // Opcional: sin nombre guardado (dato viejo) el campo no existe y el panel dice «Tipo de pago del negocio».
+      ...(tenderLabel ? { tenderLabel } : {}),
     },
     expectedChargeCents: result?.expectedCents ?? null,
     chargedCents: result?.chargedSaleCents ?? null,

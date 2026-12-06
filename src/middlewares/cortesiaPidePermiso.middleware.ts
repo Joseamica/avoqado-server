@@ -1,15 +1,11 @@
 import { DiscountType } from '@prisma/client'
 import { NextFunction, Request, Response } from 'express'
-import { ForbiddenError, RegaloSinPermisoError } from '../errors/AppError'
+import { DescuentoDeCuentaSinPermisoError, ForbiddenError, RegaloSinPermisoError } from '../errors/AppError'
 import { DESCUENTO_DEL_CLIENTE_SIN_AUTORIZACION, textoDelDescuentoSinPermiso } from '../services/shared/descuentoDelCliente.service'
 import prisma from '../utils/prismaClient'
-import {
-  gerenteDelPinPuede,
-  leerAutorizacionDelDescuentoDeCuenta,
-  type PinDelDescuentoDeCuenta,
-} from '../services/mobile/permission-override.mobile.service'
-import { llaveDeLaCuentaConSaldo } from '../services/mobile/llaveDeLaCuentaConSaldo'
+import { gerenteDelPinPuede } from '../services/mobile/permission-override.mobile.service'
 import { checkPermission } from './checkPermission.middleware'
+import { noCuentaComoIntentoFallido } from './gift-card-lookup-rate-limit.middleware'
 import { tienePermisoEnVenue } from './permissionFlag.middleware'
 
 /** D5: en línea el servidor valida el cupón y calcula el monto. En una venta de la cola se ignora: ahí `discount` sí es libre. */
@@ -68,111 +64,96 @@ export const checkDescuentoDelCliente = async (req: Request, _res: Response, nex
   return rechazo ? next(rechazo) : next()
 }
 
-// ─── D6 (hz:1d10e3f9:D6): el descuento de CUENTA (libre o del catálogo) sin «Aplicar descuentos» ─────────────────────────
+// ─── D6 · B (hz:1d10e3f9:D6, «el escritor es el único juez»): el descuento de CUENTA sin «Aplicar descuentos» ─────────────
 
 /**
- * Lo que el guardia de ESTE request supo del descuento de cuenta: el PIN del cuerpo (lo reclama la venta en su transacción), el
- * gerente del PIN por encabezado o de una mesa, o que entró de la cola sin permiso.
+ * Lo que ESTE request acreditó para el descuento de cuenta: que la SESIÓN tiene `discounts:apply`, o el gerente cuyo PIN por
+ * encabezado lo dio. No dice qué descuento: eso lo sabe y lo juzga el escritor (la venta o la mesa), con lo que aplica de verdad, y
+ * es también quien gasta el PIN del cuerpo (`autorizacionDelDescuento`).
  */
-export type DescuentoDeCuentaDelRequest = { pin?: PinDelDescuentoDeCuenta; autorizadoPor?: string; sinPermisoEnLaCola?: true }
+export type DescuentoDeCuentaDelRequest = { conPermisoPropio?: true; autorizadoPor?: string }
 const descuentosDeCuenta = new WeakMap<Request, DescuentoDeCuentaDelRequest & { venueId: string; userId: string }>()
 
-/** D6: lo que `checkDescuentoDeCuenta` (o `checkDescuentoDeMesa`) acreditó en ESTE request, negocio y sesión. `undefined` si nada. */
+/** D6: lo que se acreditó en ESTE request, negocio y sesión. `undefined` si nada. */
 export function descuentoDeCuentaDelRequest(req: Request): DescuentoDeCuentaDelRequest | undefined {
   const marca = descuentosDeCuenta.get(req)
-  if (!marca || marca.venueId !== req.params.venueId || marca.userId !== req.authContext?.userId) return undefined
+  if (!marca || marca.venueId !== req.params?.venueId || marca.userId !== req.authContext?.userId) return undefined
   const { venueId: _v, userId: _u, ...lo } = marca
   return lo
 }
 
-const idDeCatalogo = (id: unknown): id is string => typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(id)
-
-/**
- * El id del catálogo del descuento de cuenta: la etiqueta que ANDROID manda con el importe, o el id que manda la cola de la TPV.
- * Codex r4 #2: si trae los DOS y son distintos, `undefined`: el escritor aplica el del id y un PIN de la etiqueta no lo cubre.
- */
-const catalogoDeLaCuenta = (body: any): string | null | undefined => {
-  const ids = new Set([body?.descuentoDeCatalogoId, body?.orderDiscountId].filter(idDeCatalogo))
-  if (ids.size > 1) return undefined
-  return ids.size === 1 ? [...ids][0] : null
+function acreditarDescuentoDeCuenta(req: Request, porPin: string | undefined): DescuentoDeCuentaDelRequest | undefined {
+  const venueId = req.params?.venueId
+  const userId = req.authContext?.userId
+  if (!venueId || !userId) return undefined
+  const lo: DescuentoDeCuentaDelRequest = porPin ? { autorizadoPor: porPin } : { conPermisoPropio: true }
+  descuentosDeCuenta.set(req, { venueId, userId, ...lo })
+  return lo
 }
 
-/** D6 (Codex r1 #2): el descuento de cuenta del catálogo por id (`orderDiscountId`, sin cupón): también es un descuento que se juzga. */
-export const traeDescuentoDeCatalogoDeCuenta = (body: any): boolean =>
-  typeof body?.orderDiscountId === 'string' && body.orderDiscountId.length > 0 && !traeCuponEnLinea(body)
+/** Pasa por `checkPermission('discounts:apply')` (PIN por encabezado y `overridable` incluidos) y, si pasa, acredita ESTE request. */
+export const exigirDescuentoDeCuenta = (req: Request, res: Response, next: NextFunction) =>
+  exigirConPin(req, res, next, 'discounts:apply', porPin => {
+    acreditarDescuentoDeCuenta(req, porPin)
+  })
 
 /** Una venta NUEVA de la cola sin red (`isOfflineReplay`, sin `:orderId`): lo cobrado ya ocurrió (D4 r5, D2). */
 export const esVentaNuevaDeLaCola = (req: Request): boolean => req.body?.isOfflineReplay === true && !req.params.orderId
 
 /**
- * Codex r3 #3: la venta ya existe con su llave (reintento tras una respuesta perdida): el servicio la devuelve sin escribir nada.
- * Codex r4 #1: la llave es la que deduplica ESA ruta: en el cobro con saldo, la de su `idempotencyKey`; en `/orders`, el `externalId`.
+ * 🔴 DINERO (D6 · B, founder 5-dic: «el escritor es el único juez»). El escritor (venta de `/orders`, cobro con saldo, descuento del
+ * catálogo de una mesa) juzga en SU transacción el descuento de cuenta que aplica; aquí sólo se le da lo que sabe la SESIÓN. Primera
+ * vuelta: lo ya acreditado (la promoción de la ruta) o, si la operación `posible`mente aplica uno, el permiso propio (la misma
+ * evaluación de `checkPermission`, sin responder). Si el escritor lanza `DescuentoDeCuentaSinPermisoError` sin acreditación, se pide
+ * `discounts:apply` como en cualquier ruta: `checkPermission` gasta el `X-Permission-Override` o contesta el 403 canónico con
+ * `overridable` (el teclado del gerente). Si pasa, la operación corre OTRA VEZ entera (la primera ya se revirtió). Devuelve
+ * `undefined` si ya se respondió el 403. Mismo patrón que `conCortesiaSiRegala`.
  */
-async function ventaYaExiste(req: Request, venueId: string, body: any): Promise<boolean> {
-  const texto = (v: unknown): string | null => (typeof v === 'string' && v.trim() !== '' ? v.trim() : null)
-  const cobro = texto(body?.idempotencyKey)
-  const llave = /\/gift-cards\/pay-new-order\/?$/.test(req.path) ? (cobro ? llaveDeLaCuentaConSaldo(cobro) : null) : texto(body?.externalId)
-  if (!llave) return false
-  return (await prisma.order.findUnique({ where: { venueId_externalId: { venueId, externalId: llave } }, select: { id: true } })) !== null
-}
-
-/**
- * Otro candado ya juzgó ESTE descuento de cuenta: la cortesía del catálogo por id (`orders:comp`, `checkCortesiaPermissionIfPresent`)
- * o el que pide aprobación cuando la aprobación de D4 ya pasó (`tpv-orders:discount` incluye `discounts:apply`). Sólo el de la
- * cuenta: una aprobación ganada por OTRO descuento de la venta no lo cubre (Codex r2 #7).
- */
-async function lojuzgoOtroCandado(req: Request, venueId: string, body: any): Promise<boolean> {
-  const id = catalogoDeLaCuenta(body)
-  if (!id) return false // sin catálogo, o dos distintos (Codex r4 #2)
-  const d = await prisma.discount.findFirst({ where: { id, venueId }, select: { type: true, requiresApproval: true } })
-  if (!d) return false
-  if (d.type === DiscountType.COMP) return id === body.orderDiscountId && !traeDescuentoManual(body)
-  return d.requiresApproval && aprobacionDelDescuento(req) !== undefined
-}
-
-/**
- * D6 (hz:1d10e3f9:D6, «como Square», founder 4-dic «a»): un descuento de cuenta (libre o del catálogo) o una promoción lo pone
- * quien tiene `discounts:apply` o un gerente con su PIN, que el POS pidió al TOCAR el descuento. En orden:
- * 1. el permiso propio;
- * 2. la venta ya existe con su llave (reintento), u otro candado ya juzgó ESTE descuento (cortesía, aprobación de D4);
- * 3. el PIN del CUERPO (`autorizacionDelDescuento`) de ESE descuento (`descuento-cuenta:<id del catálogo | manual>`): aquí sólo se
- *    LEE; la venta lo reclama en su transacción, así que sirve a una sola venta y su reintento lo vuelve a leer;
- * 4. una venta NUEVA de la cola nunca se rechaza por esto (ya se cobró): entra marcada y el servicio deja el rastro;
- * 5. si no, `discounts:apply` por encabezado (`X-Permission-Override`, apps viejas; su gerente también queda) o 403 `overridable`.
- * Si la base falla: error (reintentable), nunca «tiene permiso» ni 403.
- */
-export const checkDescuentoDeCuenta = async (req: Request, res: Response, next: NextFunction) => {
-  descuentosDeCuenta.delete(req)
-  const venueId = req.params.venueId
-  const userId = req.authContext?.userId
-  const body = req.body ?? {}
-  let pasa = false
-  try {
-    if (venueId && userId) {
-      if (
-        (await tienePermisoEnVenue(req, 'discounts:apply')) ||
-        (await ventaYaExiste(req, venueId, body)) ||
-        (await lojuzgoOtroCandado(req, venueId, body))
-      ) {
-        pasa = true
-      } else {
-        const catalogo = catalogoDeLaCuenta(body)
-        const pin =
-          catalogo === undefined
-            ? null
-            : await leerAutorizacionDelDescuentoDeCuenta(venueId, body.autorizacionDelDescuento, catalogo ?? 'manual')
-        if (pin) descuentosDeCuenta.set(req, { venueId, userId, pin })
-        else if (esVentaNuevaDeLaCola(req)) descuentosDeCuenta.set(req, { venueId, userId, sinPermisoEnLaCola: true })
-        pasa = pin !== null || esVentaNuevaDeLaCola(req)
-      }
-    }
-  } catch (error) {
-    return next(error)
+export async function conPermisoDelDescuentoDeCuenta<T>(
+  req: Request,
+  res: Response,
+  posible: boolean,
+  operacion: (cuenta: DescuentoDeCuentaDelRequest) => Promise<T>,
+): Promise<T | undefined> {
+  let ya = descuentoDeCuentaDelRequest(req)
+  if (!ya && posible && (await tienePermisoEnVenue(req, 'discounts:apply'))) ya = acreditarDescuentoDeCuenta(req, undefined)
+  // B v2 (Codex código r1 #5): el 403 del PIN de la cuenta («ya se usó», «el gerente ya no está activo» o el que pide el PIN) no es un
+  // intento fallido del cobro con saldo.
+  const sinContarSiEsDelPin = (error: unknown) => {
+    if (error instanceof DescuentoDeCuentaSinPermisoError || (error as { code?: string })?.code === 'DESCUENTO_DE_CUENTA_SIN_AUTORIZACION')
+      noCuentaComoIntentoFallido(res)
+    return error
   }
-  if (pasa) return next()
-  return exigirConPin(req, res, next, 'discounts:apply', porPin => {
-    if (porPin && venueId && userId) descuentosDeCuenta.set(req, { venueId, userId, autorizadoPor: porPin })
-  })
+  try {
+    return await operacion(ya ?? {})
+  } catch (error) {
+    if (!(error instanceof DescuentoDeCuentaSinPermisoError) || ya) throw sinContarSiEsDelPin(error)
+  }
+  let paso = false
+  let fallo: unknown
+  // B v2 (Codex B r2 #5 y código r2 #6): sólo el 403 canónico que pide ESTE permiso (el del teclado del gerente) no cuenta como intento
+  // fallido del cobro con saldo; «No access to this venue», el 500 de `checkPermission` y lo que siga cuentan como siempre.
+  const json = res.json.bind(res)
+  res.json = (cuerpo?: { required?: unknown }) => {
+    if (res.statusCode === 403 && cuerpo?.required === 'discounts:apply') noCuentaComoIntentoFallido(res)
+    return json(cuerpo)
+  }
+  try {
+    await exigirDescuentoDeCuenta(req, res, (error?: unknown) => {
+      if (error) fallo = error
+      else paso = true
+    })
+  } finally {
+    res.json = json
+  }
+  if (fallo) throw fallo
+  const cuenta = descuentoDeCuentaDelRequest(req)
+  if (!paso || !cuenta) return undefined
+  try {
+    return await operacion(cuenta)
+  } catch (error) {
+    throw sinContarSiEsDelPin(error)
+  }
 }
 
 /**
