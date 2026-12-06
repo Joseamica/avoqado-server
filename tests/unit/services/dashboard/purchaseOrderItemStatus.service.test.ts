@@ -401,6 +401,45 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
       expect(movement.costImpact.toString()).toBe('-360') // antes −$4,320: $360 × 12 kg
     })
 
+    // Codex D1 código r2 #2: 1 oz son 28.3495 g y el lote guardó 28.350 (3 decimales). La entrada valió lo pagado ($600); la
+    // corrección restaba precio por gramo × 28.350 = $600.0106. Ahora resta lo pagado por lo que baja en la orden: −$600.
+    it('💰 una onza de $600 recibida en gramos y marcada «Dañado» sale por −$600, lo mismo que entró', async () => {
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(
+        makeItem({
+          receiveStatus: PurchaseOrderItemStatus.RECEIVED,
+          quantityOrdered: new Decimal(1),
+          quantityReceived: new Decimal(1),
+          unit: 'OUNCE',
+          unitPrice: new Decimal(600),
+          rawMaterial: {
+            id: RM_ID,
+            name: 'Azafrán',
+            unit: 'GRAM',
+            currentStock: new Decimal('28.350'),
+            perishable: false,
+            shelfLifeDays: null,
+          },
+          batches: [
+            {
+              id: 'batch-onza',
+              initialQuantity: new Decimal('28.350'),
+              remainingQuantity: new Decimal('28.350'),
+              receivedDate: new Date('2026-05-10'),
+              status: BatchStatus.ACTIVE,
+              unit: 'GRAM',
+              depletedAt: null,
+            },
+          ],
+        }),
+      )
+
+      await updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, { receiveStatus: PurchaseOrderItemStatus.DAMAGED } as any)
+
+      const movement = mockedPrisma.rawMaterialMovement.create.mock.calls[0][0].data
+      expect(movement.quantity.toString()).toBe('-28.35')
+      expect(new Decimal(movement.costImpact).toDecimalPlaces(4).toString()).toBe('-600')
+    })
+
     it('uses RETURN movement type when going to NOT_PROCESSED', async () => {
       mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(
         makeItem({
@@ -953,7 +992,7 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
 
     // Codex r1 #2: el costo por unidad del insumo es una conversión de precio, no «precio × delta ÷ delta redondeado»: 1 oz a $10
     // es $352.7399/kg (10 ÷ 0.0283495), igual que POST /receive, no $357.1429 (10 ÷ 0.028).
-    it('1 oz a $10 de un insumo en kilos cuesta $352.7399/kg, el mismo número que POST /receive', async () => {
+    it('1 oz a $10 de un insumo en kilos cuesta $352.73990723/kg (8 decimales, hz:ca369b5a:D1), el mismo número que POST /receive', async () => {
       conSaldo(0, 0)
       mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(
         makeItem({
@@ -976,7 +1015,7 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
         quantityReceived: 1,
       } as any)
 
-      expect(mockedPrisma.rawMaterial.update.mock.calls[0][0].data.costPerUnit.toString()).toBe('352.7399')
+      expect(mockedPrisma.rawMaterial.update.mock.calls[0][0].data.costPerUnit.toString()).toBe('352.73990723')
     })
 
     // Codex r2 #3: el lote y el kardex de este camino quedan como antes (el kardex guarda lo pagado: 1 oz × $10 = $10).

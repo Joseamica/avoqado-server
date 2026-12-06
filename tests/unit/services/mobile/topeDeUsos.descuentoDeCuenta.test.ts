@@ -195,8 +195,14 @@ const descuento = (id: string, extra: Fila = {}): Fila => ({
 })
 
 /** Una venta de $100 en un renglón «Otro importe». */
+// D6 · B: la sesión tiene `discounts:apply` (el escritor juzga el descuento de cuenta).
 const venta = (extra: Fila = {}) =>
-  ({ staffId: 'staff-1', items: [{ name: 'Otro importe', quantity: 1, unitPrice: 10000 }], ...extra }) as any
+  ({
+    staffId: 'staff-1',
+    items: [{ name: 'Otro importe', quantity: 1, unitPrice: 10000 }],
+    descuentoConPermisoPropio: true,
+    ...extra,
+  }) as any
 
 async function cuentaAbierta(db: ReturnType<typeof baseEnMemoria>) {
   const creada = await createOrderWithItems(VENUE, venta())

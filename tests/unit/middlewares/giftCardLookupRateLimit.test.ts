@@ -12,6 +12,7 @@ import {
   giftCardLookupRateLimiters,
   giftCardPayFailureRateLimiters,
   giftCardRevealRateLimiters,
+  noCuentaComoIntentoFallido,
 } from '@/middlewares/gift-card-lookup-rate-limit.middleware'
 
 function app(maxPorAparato: number, maxPorIp: number) {
@@ -81,6 +82,21 @@ describe('límite de intentos FALLIDOS al cobrar con saldo (nota 1: el oráculo 
       ...RECHAZO,
       message: 'Demasiados intentos de cobro con tarjeta de regalo seguidos. Espera un minuto y vuelve a intentar.',
     })
+  })
+
+  it('🔴 D6 B v2 (Codex B r2 #5): el 403 que pide el PIN del gerente (marcado) no gasta el tope; un 403 sin marca sí', async () => {
+    const a = express()
+    a.post(
+      '/venues/:venueId/orders/:orderId/pay-gift-card',
+      ...crearLimitadoresDeConsulta(2, 100, { soloFallos: true, prefijo: 'gift-card-pay' }),
+      (req, res) => {
+        if (req.query.marca === '1') noCuentaComoIntentoFallido(res)
+        res.status(403).json({ ok: false })
+      },
+    )
+    for (let i = 0; i < 5; i++) expect((await request(a).post(`${COBRO}?marca=1`).set('X-Device-Id', 'caja-1')).status).toBe(403)
+    for (let i = 0; i < 2; i++) expect((await request(a).post(COBRO).set('X-Device-Id', 'caja-1')).status).toBe(403)
+    expect((await request(a).post(`${COBRO}?marca=1`).set('X-Device-Id', 'caja-1')).status).toBe(429)
   })
 
   it('⭐ (C3 menor 1) la línea del log dice qué limitador frenó (`limiter`): la del cobro no se confunde con la de la consulta', async () => {
