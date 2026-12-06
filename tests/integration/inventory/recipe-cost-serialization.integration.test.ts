@@ -270,19 +270,21 @@ afterAll(async () => {
   }
 })
 
-it('serializes a RM unit change with a metadata-only yield change', async () => {
+// hz:fadcb147:D40: la unidad ya no se cambia, así que la carrera que se prueba aquí es la del costo.
+it('serializes a RM cost change with a metadata-only yield change', async () => {
   const client = db()
   await runWhileVenueLockIsBlocked(() => [
     updateRecipe(venueId, productId, { portionYield: 8 } as any),
-    updateRawMaterial(venueId, rawMaterialId, { unit: Unit.KILOGRAM } as any, staffId),
+    updateRawMaterial(venueId, rawMaterialId, { costPerUnit: 0.25 } as any, staffId),
   ])
 
   const finalRecipe = await client.recipe.findUniqueOrThrow({ where: { productId }, include: { lines: true } })
   const finalRawMaterial = await client.rawMaterial.findUniqueOrThrow({ where: { id: rawMaterialId } })
-  expect(finalRawMaterial.unit).toBe(Unit.KILOGRAM)
+  expect(finalRawMaterial.costPerUnit.toFixed(4)).toBe('0.2500')
   expect(finalRecipe.portionYield).toBe(8)
-  expect(finalRecipe.totalCost.toFixed(4)).toBe('0.0625')
-  expect(finalRecipe.lines[0].costPerServing?.toFixed(4)).toBe('0.0625')
+  // WHY: 1kg * 0.25/g / 8 = 31.25. Either unlocked stale snapshot would persist a total from only one of the two inputs.
+  expect(finalRecipe.totalCost.toFixed(4)).toBe('31.2500')
+  expect(finalRecipe.lines[0].costPerServing?.toFixed(4)).toBe('31.2500')
 })
 
 it('serializes a line quantity change with a metadata-only yield change', async () => {
@@ -301,13 +303,25 @@ it('serializes a line quantity change with a metadata-only yield change', async 
   expect(finalRecipe.lines[0].costPerServing?.toFixed(4)).toBe('125.0000')
 })
 
-it('rolls back the RM and the complete graph when a unit change becomes incompatible', async () => {
-  const before = await recipeGraphSnapshot()
+// hz:fadcb147:D40 (founder, 5-dic: «a»): la unidad se elige al crear y ya no se cambia, aunque el insumo no tenga existencia
+// ni historial. Con base real: 409 UNIDAD_FIJA y el insumo y su receta quedan byte por byte; la MISMA unidad pasa.
+it('D40: cambiar la unidad da 409 UNIDAD_FIJA y no toca el insumo ni la receta; la misma unidad pasa', async () => {
+  const client = db()
+  await client.rawMaterial.update({ where: { id: rawMaterialId }, data: { currentStock: new Decimal('0') } })
+  try {
+    const before = await recipeGraphSnapshot()
+    for (const nueva of [Unit.KILOGRAM, Unit.LITER]) {
+      await expect(updateRawMaterial(venueId, rawMaterialId, { unit: nueva } as any, staffId)).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'UNIDAD_FIJA',
+      })
+    }
+    expect(await recipeGraphSnapshot()).toBe(before)
 
-  await expect(updateRawMaterial(venueId, rawMaterialId, { unit: Unit.LITER } as any, staffId)).rejects.toMatchObject({
-    statusCode: 422,
-    code: 'RECIPE_COST_INPUT_INVALID',
-  })
-
-  expect(await recipeGraphSnapshot()).toBe(before)
+    const igual = await updateRawMaterial(venueId, rawMaterialId, { unit: Unit.GRAM, description: 'D40' } as any, staffId)
+    expect(igual.unit).toBe(Unit.GRAM)
+    expect(igual.description).toBe('D40')
+  } finally {
+    await client.rawMaterial.update({ where: { id: rawMaterialId }, data: { currentStock: new Decimal('1000') } })
+  }
 })

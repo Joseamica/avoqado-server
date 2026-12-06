@@ -317,6 +317,16 @@ export async function createRawMaterial(
 }
 
 /**
+ * hz:fadcb147:D40 (founder, 5-dic: «a») — la unidad se elige al CREAR el insumo y ya no se cambia. Cambiarla no convierte
+ * nada: 5 kg pasarían a ser 5 g, −1 kg vendido en negativo a −1 g, y una venta cancelada, un lote en cuarentena, una compra,
+ * un traslado o un conteo capturados en la unidad vieja entrarían leídos en la nueva. Si quedó mal: si no se usa, se borra y
+ * se crea otro; si ya se usa, se crea otro y se cambia en sus recetas (Restaurant365; Odoo 16–18 y NetSuite lo bloquean en
+ * cuanto hay movimientos). La MISMA unidad siempre pasa: el editor del DASHBOARD la manda en cada guardado.
+ */
+export const MENSAJE_UNIDAD_FIJA =
+  'La unidad de un ingrediente se elige al crearlo y ya no se puede cambiar, porque no se convertiría lo que ya se registró. Si quedó mal, crea un ingrediente nuevo con la unidad correcta y cámbialo en sus recetas.'
+
+/**
  * Update an existing raw material
  */
 export async function updateRawMaterial(
@@ -328,22 +338,17 @@ export async function updateRawMaterial(
 ): Promise<RawMaterial> {
   // Strip currentStock from update — stock changes must go through adjustStock()
   // to maintain StockBatch consistency
-  const { currentStock: _stripStock, ...safeData } = data as any
+  // La unidad tampoco se escribe: sólo se compara con la guardada (D40, MENSAJE_UNIDAD_FIJA).
+  const { currentStock: _stripStock, unit: _unidadPedida, ...safeData } = data as any
 
   const updateData: any = {
     ...safeData,
   }
 
-  if (data.unit) {
-    const unit = data.unit as Unit
-    updateData.unit = unit
-    updateData.unitType = getUnitType(unit)
-  }
-
   const mutation = await prisma.$transaction(async tx => {
     let lockedRecipeIds: string[] = []
     let recomputedRecipes: Array<{ productName: string; oldTotal: number; newTotal: number }> = []
-    if (data.costPerUnit !== undefined || data.unit !== undefined) {
+    if (data.costPerUnit !== undefined) {
       await acquireRecipeCostGraphVenueLockV1(tx, venueId)
       const candidates = await tx.recipe.findMany({
         where: { lines: { some: { rawMaterialId } }, product: { venueId } },
@@ -358,26 +363,28 @@ export async function updateRawMaterial(
       )
     }
 
-    // WHY: This live read follows the target RM UPDATE lock whenever either
-    // graph input is supplied, so cost/unit decisions never use a stale snapshot.
+    // WHY: This live read follows the target RM UPDATE lock whenever a cost is
+    // supplied, so the cost decision never uses a stale snapshot.
     const existing = await tx.rawMaterial.findFirst({ where: { id: rawMaterialId, venueId, deletedAt: null } })
     if (!existing) throw new AppError(INSUMO_NO_ENCONTRADO, 404)
     if (expectedUpdatedAt && existing.updatedAt.toISOString() !== expectedUpdatedAt)
       throw new AppError('El insumo cambió. Solicita una nueva vista previa antes de editarlo.', 409)
+    if (data.unit !== undefined && data.unit !== existing.unit) {
+      throw new AppError(MENSAJE_UNIDAD_FIJA, 409, true, 'UNIDAD_FIJA', { unidad: existing.unit })
+    }
     const costChanging = data.costPerUnit !== undefined && !new Decimal(data.costPerUnit).equals(existing.costPerUnit)
-    const unitChanging = data.unit !== undefined && data.unit !== existing.unit
     const updated = await tx.rawMaterial.update({
       where: { id: rawMaterialId, venueId, deletedAt: null, ...(expectedUpdatedAt ? { updatedAt: new Date(expectedUpdatedAt) } : {}) },
       data: updateData,
     })
 
-    if (costChanging || unitChanging) {
+    if (costChanging) {
       recomputedRecipes = await recomputeRecipesUsingRawMaterial(tx, venueId, rawMaterialId, lockedRecipeIds)
     }
 
-    return { rawMaterial: updated, costChanging, unitChanging, oldCost: existing.costPerUnit, oldUnit: existing.unit, recomputedRecipes }
+    return { rawMaterial: updated, costChanging, oldCost: existing.costPerUnit, recomputedRecipes }
   })
-  const { rawMaterial, costChanging, unitChanging, oldCost, oldUnit, recomputedRecipes } = mutation
+  const { rawMaterial, costChanging, oldCost, recomputedRecipes } = mutation
 
   if (recomputedRecipes.length > 0) {
     // WHY: The operational activity log uses the global best-effort logger, so
@@ -392,8 +399,6 @@ export async function updateRawMaterial(
         trigger: 'raw_material_cost_or_unit_change',
         oldCost: oldCost.toNumber(),
         newCost: rawMaterial.costPerUnit.toNumber(),
-        oldUnit,
-        newUnit: rawMaterial.unit,
         recipesAffected: recomputedRecipes.length,
         recipes: recomputedRecipes,
       },
@@ -409,11 +414,8 @@ export async function updateRawMaterial(
     data: {
       name: rawMaterial.name,
       costChanged: costChanging,
-      unitChanged: unitChanging,
       oldCostPerUnit: costChanging ? oldCost.toNumber() : undefined,
       newCostPerUnit: costChanging ? rawMaterial.costPerUnit.toNumber() : undefined,
-      oldUnit: unitChanging ? oldUnit : undefined,
-      newUnit: unitChanging ? rawMaterial.unit : undefined,
     },
   })
 
@@ -497,6 +499,8 @@ export async function deleteRawMaterial(venueId: string, rawMaterialId: string, 
           },
         },
       },
+      // hz:fadcb147:D40 (Codex r3 #3): un extra activo ligado a un insumo borrado seguiría descontándolo, oculto.
+      modifiers: { where: { active: true }, select: { name: true } },
     },
   })
 
@@ -533,6 +537,15 @@ export async function deleteRawMaterial(venueId: string, rawMaterialId: string, 
     }
 
     throw error
+  }
+
+  if (existing.modifiers.length > 0) {
+    const extras = existing.modifiers.map(m => `«${m.name}»`).join(', ')
+    throw new BadRequestError(
+      existing.modifiers.length === 1
+        ? `No se puede borrar «${existing.name}»: lo usa el extra ${extras}. Quítalo de ese extra primero.`
+        : `No se puede borrar «${existing.name}»: lo usan los extras ${extras}. Quítalo de esos extras primero.`,
+    )
   }
 
   // Soft delete: set deletedAt timestamp instead of actually deleting
