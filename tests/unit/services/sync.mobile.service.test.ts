@@ -11,7 +11,7 @@ import { processIntents, requiredPermissionForIntent } from '@/services/mobile/s
 import prisma from '@/utils/prismaClient'
 import { BadRequestError, ConflictError, ForbiddenError } from '@/errors/AppError'
 import { cardOnlineOrderError } from '@/services/online-ordering/card/guards'
-import { MesaAjenaSoloRecuperacion } from '@/services/shared/cuentaCancelada'
+import { MesaAjenaSoloRecuperacion, bloquearCuentaParaEditar } from '@/services/shared/cuentaCancelada'
 import * as tableService from '@/services/tpv/table.tpv.service'
 import * as orderTpvService from '@/services/tpv/order.tpv.service'
 import * as orderMobileService from '@/services/mobile/order.mobile.service'
@@ -21,9 +21,8 @@ import * as featureAccess from '@/middlewares/checkFeatureAccess.middleware'
 import * as tableOwnership from '@/middlewares/checkTableOwnership.middleware'
 import * as kitchenPreparation from '@/services/kds/kitchenPreparation.service'
 
-jest.mock('@/utils/prismaClient', () => ({
-  __esModule: true,
-  default: {
+jest.mock('@/utils/prismaClient', () => {
+  const m: Record<string, unknown> = {
     $queryRaw: jest.fn(),
     posSyncIntent: {
       findUnique: jest.fn(),
@@ -43,7 +42,17 @@ jest.mock('@/utils/prismaClient', () => ({
     orderItem: { findMany: jest.fn() },
     orderPromotion: { count: jest.fn() },
     kdsOrder: { findFirst: jest.fn() },
-  },
+    // hz:6d7988af:D4: «¿una persona ya puso ese cargo?» antes de las guardas; sin fila = como hoy.
+    orderServiceCharge: { findFirst: jest.fn() },
+  }
+  // hz:6d7988af:D4: esa pregunta va en una transacción con el candado de la cuenta; aquí la transacción es el mismo doble.
+  m.$transaction = jest.fn(async (fn: (tx: unknown) => unknown) => fn(m))
+  return { __esModule: true, default: m }
+})
+// hz:6d7988af:D4: el candado de la cuenta (anulada ⇒ ORDER_CANCELLED_NO_EDIT) se simula; su SQL lo prueba la integración.
+jest.mock('@/services/shared/cuentaCancelada', () => ({
+  ...jest.requireActual('@/services/shared/cuentaCancelada'),
+  bloquearCuentaParaEditar: jest.fn(async () => true),
 }))
 
 jest.mock('@/services/tpv/table.tpv.service', () => ({
@@ -1191,6 +1200,104 @@ describe('sync.mobile.service processIntents', () => {
       baseParams([{ id: 'i12-d3b', type: 'APPLY_DISCOUNT', payload: { orderId: 'order-10', discountId: 'disc-1' } }]),
     )
     expect(acks[0]).toMatchObject({ status: 'REJECTED', message: 'No se puede descontar una orden ya pagada' })
+  })
+
+  const filaDelCargo = {
+    where: { orderId: 'order-10', serviceChargeId: 'sc-1', isAutomatic: false, order: { venueId: VENUE } },
+    select: { order: { select: { version: true } } },
+  }
+  const reenvioDelCargo = (id: string, orderId = 'order-10') =>
+    processIntents(baseParams([{ id, type: 'APPLY_SERVICE_CHARGE', payload: { orderId, serviceChargeId: 'sc-1' } }]))
+
+  it('🔴 hz:6d7988af:D4: si una persona YA puso ese cargo en la cuenta, el reenvío es ACKED antes de las guardas (mesa de otro, cuenta cobrada) y no lo vuelve a aplicar', async () => {
+    const { applyServiceCharge } = jest.requireMock('@/services/mobile/service-charge.mobile.service')
+    ;(prisma.orderServiceCharge.findFirst as jest.Mock).mockResolvedValueOnce({ order: { version: 7 } })
+    ;(tableOwnership.isTableOwnershipEnforced as jest.Mock).mockResolvedValue(true)
+    const acks = await reenvioDelCargo('i12-d4p')
+    expect(acks[0]).toEqual({ id: 'i12-d4p', status: 'ACKED', result: { orderId: 'order-10', version: 7 } })
+    // La pregunta va bajo el candado de la cuenta (Codex r2 #1) y la versión sale de esa misma lectura.
+    expect(bloquearCuentaParaEditar).toHaveBeenCalledWith(prisma, { venueId: VENUE, orderId: 'order-10' })
+    expect(prisma.orderServiceCharge.findFirst).toHaveBeenCalledWith(filaDelCargo)
+    expect(tableOwnership.isTableOwnershipEnforced).not.toHaveBeenCalled()
+    expect(applyServiceCharge).not.toHaveBeenCalled()
+  })
+
+  it('🔴 hz:6d7988af:D4: la fila aparece después de la pregunta (el POST seguía en curso) y la cuenta se cobra antes del candado: el «ya pagada» se vuelve ACKED', async () => {
+    const { applyServiceCharge } = jest.requireMock('@/services/mobile/service-charge.mobile.service')
+    ;(prisma.orderServiceCharge.findFirst as jest.Mock).mockResolvedValueOnce(null).mockResolvedValueOnce({ order: { version: 9 } })
+    ;(applyServiceCharge as jest.Mock).mockRejectedValueOnce(new BadRequestError('No se puede modificar una orden ya pagada'))
+    const acks = await reenvioDelCargo('i12-d4r')
+    expect(applyServiceCharge).toHaveBeenCalledWith(VENUE, 'order-10', 'sc-1', STAFF)
+    expect(prisma.orderServiceCharge.findFirst).toHaveBeenNthCalledWith(2, filaDelCargo)
+    expect(acks[0]).toEqual({ id: 'i12-d4r', status: 'ACKED', result: { orderId: 'order-10', version: 9 } })
+  })
+
+  it('🔴 hz:6d7988af:D4 (Codex r2 #2): la fila aparece después de la pregunta y la mesa pasa a otro mesero: tampoco va a revisión', async () => {
+    const { applyServiceCharge } = jest.requireMock('@/services/mobile/service-charge.mobile.service')
+    ;(prisma.orderServiceCharge.findFirst as jest.Mock).mockResolvedValueOnce(null).mockResolvedValueOnce({ order: { version: 4 } })
+    ;(tableOwnership.isTableOwnershipEnforced as jest.Mock).mockResolvedValue(true)
+    ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({
+      tableId: 't1',
+      servedById: 'staff-otro',
+      servedBy: { firstName: 'Juan', lastName: 'Pérez' },
+    })
+    const acks = await reenvioDelCargo('i12-d4o')
+    expect(applyServiceCharge).not.toHaveBeenCalled()
+    expect(acks[0]).toEqual({ id: 'i12-d4o', status: 'ACKED', result: { orderId: 'order-10', version: 4 } })
+  })
+
+  it('hz:6d7988af:D4 (control): mesa de otro mesero SIN el cargo puesto sigue REJECTED TABLE_OWNED_BY_OTHER', async () => {
+    const { applyServiceCharge } = jest.requireMock('@/services/mobile/service-charge.mobile.service')
+    ;(prisma.orderServiceCharge.findFirst as jest.Mock).mockResolvedValue(null)
+    ;(tableOwnership.isTableOwnershipEnforced as jest.Mock).mockResolvedValue(true)
+    ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({
+      tableId: 't1',
+      servedById: 'staff-otro',
+      servedBy: { firstName: 'Juan', lastName: 'Pérez' },
+    })
+    const acks = await reenvioDelCargo('i12-d4oc')
+    expect(applyServiceCharge).not.toHaveBeenCalled()
+    expect(acks[0]).toMatchObject({ status: 'REJECTED', errorCode: 'TABLE_OWNED_BY_OTHER' })
+  })
+
+  it('🔴 hz:6d7988af:D4 (Codex r2 #1): un error pasajero de la base sigue en RETRY y no pregunta por la fila (antes tampoco iba a revisión)', async () => {
+    const { applyServiceCharge } = jest.requireMock('@/services/mobile/service-charge.mobile.service')
+    ;(prisma.orderServiceCharge.findFirst as jest.Mock).mockResolvedValueOnce(null).mockResolvedValue({ order: { version: 2 } })
+    const tiempo = Object.assign(new Error('Transaction already closed: timeout'), { code: 'P2028' })
+    ;(applyServiceCharge as jest.Mock).mockRejectedValueOnce(tiempo)
+    const acks = await reenvioDelCargo('i12-d4t')
+    expect(acks[0]).toMatchObject({ status: 'RETRY' })
+    expect(prisma.orderServiceCharge.findFirst).toHaveBeenCalledTimes(1)
+  })
+
+  it('🔴 hz:6d7988af:D4 (Codex r2 #1): cuenta anulada (el candado la rechaza) ⇒ la pregunta contesta «no está» y el reenvío sigue en REJECTED', async () => {
+    const { applyServiceCharge } = jest.requireMock('@/services/mobile/service-charge.mobile.service')
+    const anulada = new BadRequestError('No se puede modificar una cuenta cancelada', 'ORDER_CANCELLED_NO_EDIT')
+    ;(bloquearCuentaParaEditar as jest.Mock).mockRejectedValueOnce(anulada).mockRejectedValueOnce(anulada)
+    ;(applyServiceCharge as jest.Mock).mockRejectedValueOnce(anulada)
+    const acks = await reenvioDelCargo('i12-d4x')
+    expect(prisma.orderServiceCharge.findFirst).not.toHaveBeenCalled()
+    expect(acks[0]).toMatchObject({ status: 'REJECTED', errorCode: 'ORDER_CANCELLED_NO_EDIT' })
+  })
+
+  it('hz:6d7988af:D4 (control): sin una fila puesta por una persona (o si la pregunta falla), «ya aplicado» y «ya pagada» siguen REJECTED con su texto', async () => {
+    const { applyServiceCharge } = jest.requireMock('@/services/mobile/service-charge.mobile.service')
+    ;(prisma.orderServiceCharge.findFirst as jest.Mock)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(null)
+      .mockRejectedValueOnce(new Error('se cayó la base'))
+    ;(applyServiceCharge as jest.Mock)
+      .mockRejectedValueOnce(new BadRequestError('Ese cobro ya está aplicado a la cuenta'))
+      .mockRejectedValueOnce(new BadRequestError('No se puede modificar una orden ya pagada'))
+    const acks = await processIntents(
+      baseParams([
+        { id: 'i12-d4b', type: 'APPLY_SERVICE_CHARGE', payload: { orderId: 'order-10', serviceChargeId: 'sc-1' } },
+        { id: 'i12-d4c', type: 'APPLY_SERVICE_CHARGE', payload: { orderId: 'order-11', serviceChargeId: 'sc-1' } },
+      ]),
+    )
+    expect(acks[0]).toMatchObject({ status: 'REJECTED', message: 'Ese cobro ya está aplicado a la cuenta' })
+    expect(acks[1]).toMatchObject({ status: 'REJECTED', message: 'No se puede modificar una orden ya pagada' })
   })
 
   it('7133e3: APPLY_DISCOUNT con `manual` delega el descuento manual con SU llave, el motivo y la marca de la cola', async () => {

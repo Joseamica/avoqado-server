@@ -40,7 +40,7 @@ import {
   type CashRoundingModeTS,
 } from '../shared/redondeoDeEfectivo'
 import { MAX_TERMINAL_PAYMENT_CENTS } from '../shared/inputCaps'
-import { esCobroCompletadoDeLaOrden } from '../shared/cuentaCancelada'
+import { bloquearCuentaParaEditar, esCobroCompletadoDeLaOrden } from '../shared/cuentaCancelada'
 import { hasFeatureAccess } from '../../middlewares/checkFeatureAccess.middleware'
 import {
   DEFAULT_OWNERSHIP_OVERRIDES,
@@ -1162,6 +1162,30 @@ async function assertOwnership(
   if (ajena) throw errorMesaAjena(ajena)
 }
 
+/**
+ * 🔴 hz:6d7988af:D4: ¿una PERSONA (no la regla de comensales) ya puso este cargo en esta cuenta, y la cuenta no está anulada? Entonces
+ * el reenvío por la cola de ese mismo cargo es hecho: así no sale «1 operación necesita revisión» cuando el POST entró y se perdió la
+ * respuesta. La fila automática no cuenta: se quita sola si bajan los comensales, y el toque pedía un cargo que se queda.
+ * Se pregunta BAJO el candado de la cuenta (el mismo de anular, cobrar y poner o quitar el cargo), así que una anulación en curso
+ * termina antes (Codex r2 #1) y la versión que se contesta es la de esa misma lectura. Anulada ⇒ `null`: decide el camino de siempre.
+ * Un error pasajero de la base sale tal cual (⇒ RETRY), nunca como «no está».
+ */
+async function cargoYaPuestoPorUnaPersona(venueId: string, orderId: string, serviceChargeId: string): Promise<{ version: number } | null> {
+  try {
+    return await prisma.$transaction(async tx => {
+      if (!(await bloquearCuentaParaEditar(tx, { venueId, orderId }))) return null
+      const fila = await tx.orderServiceCharge.findFirst({
+        where: { orderId, serviceChargeId, isAutomatic: false, order: { venueId } },
+        select: { order: { select: { version: true } } },
+      })
+      return fila ? { version: fila.order.version } : null
+    })
+  } catch (error) {
+    if (esErrorTransitorio(error)) throw error
+    return null
+  }
+}
+
 function errorMesaAjena(ajena: { ownerName: string }): Error {
   const err: any = new Error(`Solo ${ajena.ownerName} puede modificar esta mesa`)
   err.errorCode = 'TABLE_OWNED_BY_OTHER'
@@ -2205,10 +2229,18 @@ async function applyOrderMutation(
       : { id: await resolveOrderId(venueId, intent.payload, localRefMap), choque: false }
   if (cuenta.choque) return invalid(intent, `${intent.type}: el id directo y el local nombran cuentas distintas`)
   const orderId = cuenta.id
+  // 🔴 hz:6d7988af:D4: el reenvío de un cargo por servicio que una persona YA puso en esta cuenta (casi siempre: el POST entró y se
+  // perdió la respuesta) es hecho, y se pregunta ANTES de las guardas (mesa reasignada a otro mesero, cuenta cobrada antes del
+  // reenvío, cargo desactivado…): lo que pedía el toque ya es cierto y no se escribe nada. Una cuenta anulada sigue a revisión.
+  if (orderId && intent.type === 'APPLY_SERVICE_CHARGE' && typeof intent.payload?.serviceChargeId === 'string') {
+    const yaPuesto = await cargoYaPuestoPorUnaPersona(venueId, orderId, intent.payload.serviceChargeId)
+    if (yaPuesto) return { id: intent.id, status: 'ACKED', result: { orderId, version: yaPuesto.version } }
+  }
   if (!orderId) {
     return { id: intent.id, status: 'REJECTED', errorCode: 'INVALID_PAYLOAD', message: `${intent.type} requiere orderId/localOrderId` }
   }
-  await assertOwnership(venueId, staffId, orderId)
+  // El cargo revisa la propiedad de la mesa dentro de su propio rescate (abajo, Codex r2 #2).
+  if (intent.type !== 'APPLY_SERVICE_CHARGE') await assertOwnership(venueId, staffId, orderId)
   const p = intent.payload
 
   switch (intent.type) {
@@ -2267,7 +2299,17 @@ async function applyOrderMutation(
       const serviceChargeId = typeof p.serviceChargeId === 'string' ? p.serviceChargeId : null
       if (!serviceChargeId) return invalid(intent, 'APPLY_SERVICE_CHARGE requiere serviceChargeId')
       const { applyServiceCharge } = await import('./service-charge.mobile.service')
-      await applyServiceCharge(venueId, orderId, serviceChargeId, staffId)
+      try {
+        await assertOwnership(venueId, staffId, orderId)
+        await applyServiceCharge(venueId, orderId, serviceChargeId, staffId)
+      } catch (error) {
+        // 🔴 hz:6d7988af:D4: la fila apareció entre la pregunta de arriba y aquí (el POST seguía en curso) y luego la cuenta se cobró o
+        // la mesa pasó a otro mesero: lo que pedía el intent ya es cierto. Un error pasajero sigue en RETRY, sin preguntar.
+        if (esErrorTransitorio(error)) throw error
+        const yaPuesto = await cargoYaPuestoPorUnaPersona(venueId, orderId, serviceChargeId)
+        if (!yaPuesto) throw error
+        return { id: intent.id, status: 'ACKED', result: { orderId, version: yaPuesto.version } }
+      }
       break
     }
     case 'COMP_ORDER': {

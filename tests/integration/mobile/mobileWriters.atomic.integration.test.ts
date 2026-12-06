@@ -25,6 +25,8 @@ import { redeemPointsToOrder } from '@/services/mobile/loyalty.mobile.service'
 import { redeemStampReward } from '@/services/wallet/redeemStampReward.service'
 import { processIntents } from '@/services/mobile/sync.mobile.service'
 import { applyPredefinedDiscount } from '@/services/tpv/discount.tpv.service'
+import { applyServiceCharge } from '@/services/mobile/service-charge.mobile.service'
+import { bloquearCuentaParaEditar } from '@/services/shared/cuentaCancelada'
 import { addAreaTicketItems, openAreaTicket } from '@/services/mobile/areaTicket.mobile.service'
 import { buildAreaTicketCode } from '@/lib/areaTicketCode'
 import * as featureAccess from '@/middlewares/checkFeatureAccess.middleware'
@@ -1305,6 +1307,136 @@ describe('the sync reducer classifies the locked writers as before', () => {
     expect(acks).toEqual([expect.objectContaining({ id, status: 'REJECTED', message: 'Ese descuento ya está aplicado a la cuenta' })])
     expect(await persisted(id)).toMatchObject({ status: 'REJECTED' })
     expect(await state(o)).toEqual(before)
+  })
+
+  // 🔴 hz:6d7988af:D4: el gemelo de D3 con el cargo por servicio. El MESERO lo pone, el POST entra y se pierde la respuesta; la tablet
+  // lo reenvía por la cola. Antes: 400 «ya aplicado» → REJECTED → franja «1 operación necesita revisión». Ahora ACKED, sin escribir.
+  describe('hz:6d7988af:D4 · reenvío por la cola de un cargo por servicio que YA entró', () => {
+    let cargoId: string
+    beforeAll(async () => {
+      cargoId = (await prisma.serviceCharge.create({ data: { venueId, name: 'Servicio 10%', type: 'PERCENTAGE', value: 10 } })).id
+    })
+    const filas = (orderId: string) =>
+      prisma.orderServiceCharge.findMany({ where: { orderId }, select: { id: true, amount: true, isAutomatic: true }, take: 10 })
+    const cuenta = (orderId: string) =>
+      prisma.order.findUniqueOrThrow({
+        where: { id: orderId },
+        select: { serviceChargeAmount: true, total: true, remainingBalance: true, version: true, paymentStatus: true },
+      })
+    const reenvio = (orderId: string) => {
+      const id = randomUUID()
+      return replay({ id, type: 'APPLY_SERVICE_CHARGE', payload: { orderId, serviceChargeId: cargoId } }).then(acks => ({ id, acks }))
+    }
+
+    it('el reenvío es ACKED: una fila, mismos totales, sin bitácora nueva; un segundo toque en línea sigue en 400', async () => {
+      const o = await newOrder()
+      await applyServiceCharge(venueId, o.id, cargoId, staffId) // la respuesta "se pierde"
+      const filasAntes = await filas(o.id)
+      expect(filasAntes).toEqual([expect.objectContaining({ isAutomatic: false })])
+      expect(Number(filasAntes[0].amount)).toBe(15)
+      const antes = await cuenta(o.id)
+      const audit = jest.spyOn(activityLog, 'logAction')
+      const auditAntes = audit.mock.calls.length
+
+      const { id, acks } = await reenvio(o.id)
+
+      expect(acks).toEqual([{ id, status: 'ACKED', result: { orderId: o.id, version: expect.any(Number) } }])
+      expect(await persisted(id)).toMatchObject({ status: 'ACKED' })
+      expect(await filas(o.id)).toEqual(filasAntes)
+      expect(await cuenta(o.id)).toEqual(antes)
+      expect(audit.mock.calls).toHaveLength(auditAntes)
+
+      await expect(applyServiceCharge(venueId, o.id, cargoId, staffId)).rejects.toMatchObject({
+        statusCode: 400,
+        message: 'Ese cobro ya está aplicado a la cuenta',
+      })
+      expect(await filas(o.id)).toEqual(filasAntes)
+    })
+
+    it('si la cuenta se cobró antes del reenvío, sigue ACKED (el cargo quedó y se cobró); sin ese cargo, sigue en revisión', async () => {
+      const o = await newOrder()
+      await applyServiceCharge(venueId, o.id, cargoId, staffId)
+      await prisma.order.update({ where: { id: o.id }, data: { paymentStatus: 'PAID', paidAmount: 165, remainingBalance: 0 } })
+      const antes = await cuenta(o.id)
+
+      const conCargo = await reenvio(o.id)
+
+      expect(conCargo.acks).toEqual([{ id: conCargo.id, status: 'ACKED', result: { orderId: o.id, version: expect.any(Number) } }])
+      expect(await filas(o.id)).toHaveLength(1)
+      expect(await cuenta(o.id)).toEqual(antes)
+
+      const sinCargo = await newOrder()
+      await prisma.order.update({ where: { id: sinCargo.id }, data: { paymentStatus: 'PAID', paidAmount: 150, remainingBalance: 0 } })
+
+      const rechazo = await reenvio(sinCargo.id)
+
+      expect(rechazo.acks).toEqual([
+        expect.objectContaining({ id: rechazo.id, status: 'REJECTED', message: 'No se puede modificar una orden ya pagada' }),
+      ])
+      expect(await filas(sinCargo.id)).toHaveLength(0)
+    })
+
+    it('una cuenta anulada sigue en revisión aunque traiga el cargo (Codex r1 #1)', async () => {
+      const o = await newOrder()
+      await applyServiceCharge(venueId, o.id, cargoId, staffId)
+      await prisma.order.update({ where: { id: o.id }, data: { status: 'CANCELLED' } })
+      const antes = await filas(o.id)
+
+      const { id, acks } = await reenvio(o.id)
+
+      expect(acks).toEqual([expect.objectContaining({ id, status: 'REJECTED', errorCode: 'ORDER_CANCELLED_NO_EDIT' })])
+      expect(await filas(o.id)).toEqual(antes)
+    })
+
+    it('una anulación en curso, con el candado de la cuenta tomado, termina antes de la pregunta: el reenvío espera y sigue en revisión (Codex r2 #1)', async () => {
+      const o = await newOrder()
+      await applyServiceCharge(venueId, o.id, cargoId, staffId)
+      let soltar!: () => void
+      let tomado!: () => void
+      const candadoTomado = new Promise<void>(r => (tomado = r))
+      const anulacion = prisma.$transaction(
+        async tx => {
+          await bloquearCuentaParaEditar(tx, { venueId, orderId: o.id })
+          await tx.order.update({ where: { id: o.id }, data: { status: 'CANCELLED' } })
+          tomado()
+          await new Promise<void>(r => (soltar = r))
+        },
+        { timeout: 20_000 },
+      )
+      await candadoTomado
+      let terminado = false
+      const enCurso = reenvio(o.id).finally(() => (terminado = true))
+      await new Promise(r => setTimeout(r, 1_000))
+      // Sin el candado, la pregunta leía la cuenta todavía abierta con el cargo y contestaba ACKED sin esperar.
+      expect(terminado).toBe(false)
+      soltar()
+      await anulacion
+
+      const { id, acks } = await enCurso
+
+      expect(acks).toEqual([expect.objectContaining({ id, status: 'REJECTED', errorCode: 'ORDER_CANCELLED_NO_EDIT' })])
+    })
+
+    it('una fila que puso la regla de comensales (automática) no cuenta: el reenvío sigue en revisión, sin escribir nada', async () => {
+      const o = await newOrder()
+      await prisma.orderServiceCharge.create({
+        data: {
+          orderId: o.id,
+          serviceChargeId: cargoId,
+          name: 'Servicio 10%',
+          type: 'PERCENTAGE',
+          value: 10,
+          amount: 15,
+          isAutomatic: true,
+        },
+      })
+      const antes = await filas(o.id)
+
+      const { id, acks } = await reenvio(o.id)
+
+      expect(acks).toEqual([expect.objectContaining({ id, status: 'REJECTED', message: 'Ese cobro ya está aplicado a la cuenta' })])
+      expect(await filas(o.id)).toEqual(antes)
+    })
   })
 
   it('a lock wait that outlives the writer transaction is RETRY: not persisted and nothing written', async () => {
