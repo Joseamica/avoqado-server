@@ -49,6 +49,8 @@ describe('grantStamp', () => {
     prismaMock.stampEvent.findFirst.mockResolvedValue(null)
     prismaMock.loyaltyTransaction.findFirst.mockResolvedValue(null)
     prismaMock.stampEvent.count.mockResolvedValue(0)
+    // Fase 3 de sellos (S2): el tope cuenta también las llegadas (`visitasDelDia`); aquí no hay ninguna.
+    prismaMock.stampEvent.groupBy.mockResolvedValue([])
     prismaMock.stampCard.findFirst.mockResolvedValue(null)
     prismaMock.stampCard.create.mockResolvedValue({ id: 'sc1', cycle: 1, stampsRequired: 7, stampsEarned: 0 } as any)
     prismaMock.stampEvent.create.mockResolvedValue({ id: 'se1' } as any)
@@ -612,6 +614,8 @@ describe('qué da sello y la parte del premio', () => {
     prismaMock.stampEvent.findFirst.mockResolvedValue(null)
     prismaMock.loyaltyTransaction.findFirst.mockResolvedValue(null)
     prismaMock.stampEvent.count.mockResolvedValue(0)
+    // Fase 3 de sellos (S2): el tope cuenta también las llegadas (`visitasDelDia`); aquí no hay ninguna.
+    prismaMock.stampEvent.groupBy.mockResolvedValue([])
     prismaMock.stampCard.findFirst.mockResolvedValue(null)
     prismaMock.stampCard.create.mockResolvedValue({ id: 'sc1', cycle: 1, stampsRequired: 7, stampsEarned: 0 } as any)
     prismaMock.stampEvent.create.mockResolvedValue({ id: 'se1' } as any)

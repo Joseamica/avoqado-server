@@ -36,6 +36,8 @@ describe('scanWalletPass', () => {
     prismaMock.stampReward.findMany.mockResolvedValue([] as any)
     prismaMock.venue.findUnique.mockResolvedValue({ timezone: 'America/Mexico_City' } as any)
     prismaMock.stampEvent.count.mockResolvedValue(0)
+    // Fase 3 de sellos (S2): el tope cuenta también las llegadas (`visitasDelDia`); aquí no hay ninguna.
+    prismaMock.stampEvent.groupBy.mockResolvedValue([])
     conPlan.mockResolvedValue(true)
   })
 
@@ -346,6 +348,8 @@ describe('H5 · el escaneo no se cae por la regla y distingue partes ilegibles',
     prismaMock.stampReward.findMany.mockResolvedValue([] as any)
     prismaMock.venue.findUnique.mockResolvedValue({ timezone: 'America/Mexico_City' } as any)
     prismaMock.stampEvent.count.mockResolvedValue(0)
+    // Fase 3 de sellos (S2): el tope cuenta también las llegadas (`visitasDelDia`); aquí no hay ninguna.
+    prismaMock.stampEvent.groupBy.mockResolvedValue([])
     conPlan.mockResolvedValue(true)
   })
 
@@ -398,6 +402,8 @@ describe('H8 · el escaneo dice cuántos premios por cobrar hay en total', () =>
     prismaMock.stampCard.findFirst.mockResolvedValue({ stampsEarned: 3, stampsRequired: 7 } as any)
     prismaMock.venue.findUnique.mockResolvedValue({ timezone: 'America/Mexico_City' } as any)
     prismaMock.stampEvent.count.mockResolvedValue(0)
+    // Fase 3 de sellos (S2): el tope cuenta también las llegadas (`visitasDelDia`); aquí no hay ninguna.
+    prismaMock.stampEvent.groupBy.mockResolvedValue([])
     conPlan.mockResolvedValue(true)
   })
 

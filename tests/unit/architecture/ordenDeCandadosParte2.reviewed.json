@@ -471,6 +471,10 @@
       "clase": "EN_TX",
       "etiqueta": "abrirCartilla"
     },
+    "src/services/wallet/stampLedger.service.ts#asentarSellosEnTx": {
+      "clase": "EN_TX",
+      "etiqueta": "asentarSellosEnTx"
+    },
     "src/services/wallet/stampLedger.service.ts#adjustStamps": {
       "clase": "EN_TX",
       "etiqueta": "adjustStamps"
@@ -479,13 +483,9 @@
       "clase": "EN_TX",
       "etiqueta": "completarCartilla"
     },
-    "src/services/wallet/stampLedger.service.ts#grantStamp": {
+    "src/services/wallet/stampLedger.service.ts#quitarSellosEnTx": {
       "clase": "EN_TX",
-      "etiqueta": "grantStamp"
-    },
-    "src/services/wallet/stampLedger.service.ts#reverseStampForOrder": {
-      "clase": "EN_TX",
-      "etiqueta": "reverseStampForOrder"
+      "etiqueta": "quitarSellosEnTx"
     },
     "src/services/public/sesionDeCliente.service.ts#crearFichaConConsumer": {
       "clase": "EN_TX",
