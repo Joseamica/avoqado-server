@@ -62,7 +62,7 @@ import { buildItemDiscountRow, calculateDiscountCents } from '../shared/discount
 import { comoJson, nuevoRepartoDirigido } from '../shared/repartoDescuento'
 import { motivoDelDescuento, type MotivoDeDescuento } from '../shared/motivoDelDescuento'
 import { externalRouteBlockers } from './areaTicketExternalCodes'
-import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '../inventory/decimalesDelCosto'
+import { COSTO_POR_UNIDAD_MAXIMO, DECIMALES_DEL_COSTO_POR_UNIDAD } from '../inventory/decimalesDelCosto'
 import {
   apartarActorDeLaAnulacion,
   cuentasDeSusComandas,
@@ -3502,7 +3502,7 @@ async function releaseQuantityReservation(
   })
 }
 
-/** Tope de `RawMaterialMovement.costImpact` (Decimal(10,4)) y, con un margen mínimo, de `StockBatch.costPerUnit` (Decimal(14,8)). */
+/** Tope de `RawMaterialMovement.costImpact` (Decimal(10,4)). El de `StockBatch.costPerUnit` es `COSTO_POR_UNIDAD_MAXIMO`. */
 const COSTO_MAXIMO_DECIMAL_10_4 = new Prisma.Decimal('999999.9999')
 
 /**
@@ -3597,7 +3597,7 @@ async function costoConQueSalioLaReserva(
   const porUnidad = costo.div(cantidad).toDecimalPlaces(DECIMALES_DEL_COSTO_POR_UNIDAD)
   if (
     porUnidad.isNegative() ||
-    porUnidad.greaterThan(COSTO_MAXIMO_DECIMAL_10_4) ||
+    porUnidad.greaterThan(COSTO_POR_UNIDAD_MAXIMO) ||
     porUnidad.mul(reservation.quantityBaseUnits).toDecimalPlaces(4).greaterThan(COSTO_MAXIMO_DECIMAL_10_4)
   ) {
     return vigente

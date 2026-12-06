@@ -410,6 +410,20 @@ describe('Cancelar un vale externo: el insumo regresa al costo con que salió (D
     expect(lote.costPerUnit.toFixed(4)).toBe('999999.9999')
   })
 
+  it('costo entre el tope de 4 y el de 8 decimales: regresa con el costo de su lote, no al vigente (Codex D1 código r11 #3)', async () => {
+    // El lote guarda $999,999.99994/kg (cabe en Decimal(14,8)); 0.001 kg salen por $1,000.0000. Comparar el costo por unidad contra el
+    // tope de Decimal(10,4) lo mandaba al vigente ($10) y el regreso valía $0.01.
+    const { rawMaterialId, productId } = await insumoConLotes([{ kg: 1, costo: 999999.99994 }], '0.001')
+    const ticket = await emitir(productId)
+    await prisma.rawMaterial.update({ where: { id: rawMaterialId }, data: { costPerUnit: new Prisma.Decimal(10) } })
+
+    await cancelar(ticket.id)
+
+    const { lote, movimiento } = await regresoDe(ticket.id)
+    expect(lote.costPerUnit.toString()).toBe('999999.99994')
+    expect(movimiento.costImpact!.toFixed(4)).toBe('1000.0000')
+  })
+
   it('2 g de un insumo a $84.93/kg regresan a $84.93/kg, no a $84.95 (Codex r4 #2)', async () => {
     // La salida guarda 0.002 × 84.93 = 0.16986 → 0.1699; 0.1699 / 0.002 = 84.95.
     const { rawMaterialId, productId } = await insumoConLotes([{ kg: 1, costo: 84.93 }], '0.002')
