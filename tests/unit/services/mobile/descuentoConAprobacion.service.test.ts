@@ -736,15 +736,18 @@ describe('D6 · B: el escritor juzga el descuento de cuenta que aplica (permiso,
 
   it('🔴 Codex B r1 #6: el PIN que venció mientras el reclamo esperaba otro intento no sirve (403 con teclado)', async () => {
     baseEnMemoria()
-    const [ficha] = tablaDePines([pin('pin-1', 'manual', { expiresAt: new Date(Date.now() - 1) })])
-    // El UPDATE esperó el candado de otro intento: la fila ya venció, pero su condición se evaluó con la hora de antes.
+    const [ficha] = tablaDePines([pin('pin-1', 'manual')])
+    // El UPDATE esperó el candado de otro intento: al leerlo estaba vigente y venció mientras esperaba (Codex D21 código r1 #3: con la
+    // lectura previa de D21, un PIN vencido desde el principio ya no llega al reclamo y esta prueba no mediría la revisión posterior).
     prismaMock.permissionOverride.updateMany.mockImplementationOnce(async ({ data }: any) => {
-      Object.assign(ficha, data)
+      Object.assign(ficha, data, { expiresAt: new Date(Date.now() - 1) })
       return { count: 1 }
     })
     await expect(createOrderWithItems(VENUE, conDescuento({ autorizacionDelDescuento: 'pin-1' }))).rejects.toBeInstanceOf(
       DescuentoDeCuentaSinPermisoError,
     )
+    expect(prismaMock.permissionOverride.updateMany).toHaveBeenCalled()
+    expect(ficha.consumedAt ?? null).toBeNull()
   })
 
   it('🔴 de la cola sin permiso ni PIN: entra, a nombre de la sesión, sin autorizador y con su rastro', async () => {
