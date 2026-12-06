@@ -2,10 +2,19 @@
  * Pedir sin caja prendida (F12, spec §3.4): «Ya llegó». La caja convierte el pedido que la clienta guardó con la tienda cerrada en el
  * folio normal de pagar en caja de «Nadie»: mismo folio y token, 30 min para pagar, y la cuenta nace por el mismo escritor que la
  * tienda (`crearCuentaEnTx`, modo caja). Candados, en todas las vueltas: llave `guardado:<id>` → admisión → `FOR UPDATE` del guardado.
- * Lo que hoy rechazaría el pedido vuelve como desenlace sin escribir nada, y antes de devolver un desenlace de error se relee el
- * guardado bajo su candado: si otra caja ya lo convirtió, gana `YA_LLEGO`. El `ahora` y el `quitar` de `CAMBIO_DE_TOTAL` salen de una
- * prueba revertida con el mismo escritor (`cambioDeTotal`). La ficha de la clienta se revisa con candado después del canje, en el orden
- * del escritor de hoy (`fichaSirve`); si ya no sirve, nunca se canjea nada de ella (`FICHA_INACTIVA`).
+ *
+ * El SERVIDOR es la única verdad del guardado: el primero que toma su candado decide, y lo que decide queda escrito. «Cóbralo como venta
+ * nueva» (`PRODUCTO_NO_DISPONIBLE`, o `NO_SE_PUEDE_CONVERTIR` por plan, negocio inactivo o total de lista en $0) CIERRA el guardado bajo
+ * su candado (`CANCELADO`, `cerradoAt` y el desenlace en `desenlaceDeCierre`, con su bitácora en la misma transacción): otra caja que
+ * cotizó antes, o la misma que repite tras perder la respuesta, toma el candado después y oye ese mismo desenlace, nunca crea la cuenta.
+ * Si al tomar el candado el guardado ya llegó, gana `YA_LLEGO`. Negocio y plan se revisan una sola vez, antes de la transacción: dentro
+ * no se lee nada con el `prisma` global (esperaría otra conexión del pool con los candados tomados). Si el plan vence entre esa revisión
+ * y el candado y esta petición lo toma primero, crea la cuenta: fue la primera en decidir. `CAMBIO_DE_TOTAL` y `FICHA_INACTIVA` dejan el
+ * guardado vivo a propósito (la caja confirma el total nuevo); un vencido nadie lo marca.
+ *
+ * El `ahora` y el `quitar` de `CAMBIO_DE_TOTAL` salen de una prueba revertida con el mismo escritor (`cambioDeTotal`). La ficha de la
+ * clienta se revisa con candado después del canje, en el orden del escritor de hoy (`fichaSirve`); si ya no sirve, nunca se canjea nada
+ * de ella (`FICHA_INACTIVA`).
  */
 import { OnlineOrderPaymentMode, OnlineOrderStatus, OrderStatus, Prisma, type OnlineOrderGuardado } from '@prisma/client'
 import AppError, { NotFoundError } from '@/errors/AppError'
@@ -41,6 +50,13 @@ export interface YaLlegoResultado {
   productos?: string[]
 }
 
+/**
+ * Lo que «Ya llegó» deja escrito al cerrar un guardado sin convertirlo (`OnlineOrderGuardado.desenlaceDeCierre`): lo que oye quien
+ * llegue después. Sólo `PRODUCTO_NO_DISPONIBLE` (con `productos` si hubo nombres) o `NO_SE_PUEDE_CONVERTIR` con `PLAN`,
+ * `NEGOCIO_INACTIVO` o `TOTAL_EN_CERO`; se lee con `desenlaceDeCierreDe`, nunca tal cual.
+ */
+export type DesenlaceDeCierre = Pick<YaLlegoResultado, 'outcome' | 'motivo' | 'productos'>
+
 /** R2 en caja: la cuenta saldría más cara que lo que se aceptó. Revierte el intento entero; nada queda escrito. */
 class MasCaroQueLoAceptado extends Error {}
 
@@ -56,10 +72,13 @@ export async function yaLlego(p: {
   now?: Date
 }): Promise<YaLlegoResultado> {
   const { venueId, guardadoId } = p
-  // LLEGO es terminal: se contesta sin candados. Cancelado y vencido sí pueden cambiar: se deciden bajo el candado.
+  // LLEGO y los cerrados (CANCELADO con su desenlace, CANCELADO_POR_CLIENTA) son terminales: se contestan sin candados y ANTES de
+  // revisar negocio y plan, para que un 503 del plan no tape un cierre ya escrito (Codex servidor-carrera r2). El vencido se decide
+  // bajo el candado (depende del reloj).
   const leido = await prisma.onlineOrderGuardado.findFirst({ where: { id: guardadoId, venueId } })
   if (!leido) throw new NotFoundError('Pedido guardado no encontrado', 'GUARDADO_NOT_FOUND')
-  if (leido.status === 'LLEGO') return yaLlegoCon(prisma, leido)
+  const terminal = await desenlaceTerminal(leido, p.now)
+  if (terminal) return terminal
 
   // Se cotiza con esta lectura; bajo candado la cuenta se arma con la fila tomada, cuya huella debe ser la de lo cotizado.
   const pedido = leido.request as unknown as PedidoGuardadoRequest
@@ -75,14 +94,19 @@ export async function yaLlego(p: {
     cierreEnCero = await prepararCierreEnCero(venueId)
   } catch (error) {
     const desenlace = await desenlaceDeLaPreparacion(venueId, error)
-    if (!desenlace) throw error
-    return releerBajoCandado(p, { ...desenlace, folio: leido.folio })
+    if (desenlace) return cerrarSinConvertir(p, desenlace)
+    // Un error que no es desenlace (p. ej. 503 del plan): si mientras tanto otra caja lo cerró o lo convirtió, se contesta eso
+    // (Codex servidor-carrera r3). Si releer también falla, sale el error original.
+    const ahora = await prisma.onlineOrderGuardado
+      .findFirst({ where: { id: guardadoId, venueId } })
+      .then(g => (g ? desenlaceTerminal(g, p.now) : null))
+      .catch(() => null)
+    if (ahora) return ahora
+    throw error
   }
   // El criterio de la tienda (`ZERO_TOTAL`): un carrito que por precio de lista vale $0 no se convierte; un $0 por canje sí (lo da el
   // escritor después, con el total estricto).
-  if (preparado.total.isZero()) {
-    return releerBajoCandado(p, { outcome: 'NO_SE_PUEDE_CONVERTIR', motivo: 'TOTAL_EN_CERO', folio: leido.folio })
-  }
+  if (preparado.total.isZero()) return cerrarSinConvertir(p, { outcome: 'NO_SE_PUEDE_CONVERTIR', motivo: 'TOTAL_EN_CERO' })
 
   const recibidos = p.quitarBeneficios ?? []
   const elegidos = elegidosEn(pedido.beneficios)
@@ -96,19 +120,9 @@ export async function yaLlego(p: {
           const g = await tomarGuardado(tx, venueId, guardadoId)
           if (!g) throw new NotFoundError('Pedido guardado no encontrado', 'GUARDADO_NOT_FOUND')
           const ahora = p.now ?? new Date()
+          // Si otra caja ya lo cerró con «cóbralo como venta nueva», aquí se contesta lo mismo y no nace la cuenta.
           const sinVida = await desenlaceSinVida(tx, g, ahora)
           if (sinVida) return { r: sinVida, cerrado: null, despertar: null }
-          // Otra vez bajo el candado (Codex cajas-android r1 #2): si el plan venció o el negocio dejó de operar mientras esta petición
-          // esperaba, otra caja («Revisar») ya pudo contestar NO_SE_PUEDE_CONVERTIR con el guardado vivo; aquí se contesta lo mismo y
-          // no nace la cuenta. La revisión de afuera se queda: evita cotizar para nada.
-          try {
-            await negocioYPlan(venueId)
-          } catch (error) {
-            const desenlace = await desenlaceDeLaPreparacion(venueId, error)
-            if (!desenlace) throw error
-            return { r: { ...desenlace, folio: g.folio }, cerrado: null, despertar: null }
-          }
-
           const tope = new Prisma.Decimal(p.totalAceptado ?? g.total)
           const created = await crearCuentaEnTx(
             tx,
@@ -313,24 +327,86 @@ const beneficioQueFalto = (error: unknown): BeneficioElegido | null =>
     ? ((error.details as { cual?: BeneficioElegido } | undefined)?.cual ?? null)
     : null
 
-/** Antes de devolver un desenlace de error, la fila bajo los mismos candados: si ya no espera, manda lo que le pasó. */
-async function releerBajoCandado(
-  p: { venueId: string; guardadoId: string; now?: Date },
-  desenlace: YaLlegoResultado,
+/**
+ * «Cóbralo como venta nueva»: el primero que toma el candado decide y lo que decide queda escrito. Bajo los candados de siempre
+ * (`tomarGuardado`), si el guardado ya no espera gana lo que le pasó (`YA_LLEGO`, el desenlace de otro cierre, `CANCELADO`, `VENCIDO`) y
+ * no se escribe nada; si sigue vivo se cierra con este desenlace (`CANCELADO`, `cerradoAt`, `desenlaceDeCierre`) y su bitácora, en la
+ * misma transacción. Nada aquí lee con el `prisma` global: los nombres de los productos ya vienen leídos.
+ */
+async function cerrarSinConvertir(
+  p: { venueId: string; guardadoId: string; staffId: string | null; now?: Date },
+  desenlace: DesenlaceDeCierre,
 ): Promise<YaLlegoResultado> {
+  const escrito = desenlaceLimpio(desenlace)
   return withDeadlockRetry(
     async tx => {
       const g = await tomarGuardado(tx, p.venueId, p.guardadoId)
-      return (g && (await desenlaceSinVida(tx, g, p.now ?? new Date()))) ?? desenlace
+      if (!g) throw new NotFoundError('Pedido guardado no encontrado', 'GUARDADO_NOT_FOUND')
+      const ahora = p.now ?? new Date()
+      const sinVida = await desenlaceSinVida(tx, g, ahora)
+      if (sinVida) return sinVida
+      await tx.onlineOrderGuardado.update({
+        where: { id: g.id },
+        data: { status: 'CANCELADO', cerradoAt: ahora, desenlaceDeCierre: escrito },
+      })
+      await tx.activityLog.create({
+        data: {
+          action: 'ONLINE_ORDER_CLOSED_NOT_CONVERTIBLE',
+          entity: 'OnlineOrderGuardado',
+          entityId: g.id,
+          staffId: p.staffId,
+          venueId: p.venueId,
+          data: { folio: g.folio, ...escrito },
+        },
+      })
+      return { ...escrito, folio: g.folio }
     },
-    { etiqueta: 'releerBajoCandado', ...ORDER_LOCK_WAIT_BUDGET },
+    { etiqueta: 'cerrarSinConvertir', ...ORDER_LOCK_WAIT_BUDGET },
   )
 }
 
-/** El guardado que ya no espera «Ya llegó»: convertido, cancelado o vencido. `null` si sigue vivo. */
+/** El desenlace como se escribe y se contesta: sin llaves vacías (un `productos` ausente no se guarda como `null`). */
+const desenlaceLimpio = (d: DesenlaceDeCierre): DesenlaceDeCierre => ({
+  outcome: d.outcome,
+  ...(d.motivo ? { motivo: d.motivo } : {}),
+  ...(d.productos?.length ? { productos: d.productos } : {}),
+})
+
+const MOTIVOS_DE_CIERRE = ['PLAN', 'NEGOCIO_INACTIVO', 'TOTAL_EN_CERO'] as const
+const esMotivoDeCierre = (m: unknown): m is (typeof MOTIVOS_DE_CIERRE)[number] => MOTIVOS_DE_CIERRE.some(x => x === m)
+const sonNombres = (v: unknown): v is string[] => Array.isArray(v) && v.length > 0 && v.every(n => typeof n === 'string' && n.length > 0)
+
+/**
+ * El desenlace escrito de un guardado cerrado sin convertir, validado: sólo las formas que escribe `cerrarSinConvertir`. Cualquier otra
+ * cosa (nulo, otra forma, otro `outcome`, un motivo que no es de cierre, `productos` vacío o que no son textos) da `null`, y el guardado
+ * se contesta como un cancelado de hoy. Las llaves de más no salen.
+ */
+function desenlaceDeCierreDe(valor: Prisma.JsonValue | null | undefined): DesenlaceDeCierre | null {
+  if (!valor || typeof valor !== 'object' || Array.isArray(valor)) return null
+  const { outcome, motivo, productos } = valor
+  if (outcome === 'NO_SE_PUEDE_CONVERTIR') return productos === undefined && esMotivoDeCierre(motivo) ? { outcome, motivo } : null
+  if (outcome !== 'PRODUCTO_NO_DISPONIBLE' || motivo !== undefined) return null
+  if (productos === undefined) return { outcome }
+  return sonNombres(productos) ? { outcome, productos } : null
+}
+
+/**
+ * El guardado que ya no espera «Ya llegó»: convertido, cerrado sin convertir (el mismo desenlace que se contestó al cerrarlo), cancelado
+ * o vencido. `null` si sigue vivo.
+ */
+/** LLEGO y los cerrados son terminales: su desenlace se contesta sin candado. El vencido no (depende del reloj, va bajo candado). */
+async function desenlaceTerminal(g: OnlineOrderGuardado, now?: Date): Promise<YaLlegoResultado | null> {
+  if (g.status !== 'LLEGO' && g.status !== 'CANCELADO' && g.status !== 'CANCELADO_POR_CLIENTA') return null
+  return desenlaceSinVida(prisma, g, now ?? new Date())
+}
+
 async function desenlaceSinVida(db: Prisma.TransactionClient, g: OnlineOrderGuardado, ahora: Date): Promise<YaLlegoResultado | null> {
   if (g.status === 'LLEGO') return yaLlegoCon(db, g)
-  if (g.status === 'CANCELADO' || g.status === 'CANCELADO_POR_CLIENTA') return { outcome: 'CANCELADO', folio: g.folio }
+  if (g.status === 'CANCELADO') {
+    const escrito = desenlaceDeCierreDe(g.desenlaceDeCierre)
+    return escrito ? { ...escrito, folio: g.folio } : { outcome: 'CANCELADO', folio: g.folio }
+  }
+  if (g.status === 'CANCELADO_POR_CLIENTA') return { outcome: 'CANCELADO', folio: g.folio }
   return guardadoVivo(g, ahora) ? null : { outcome: 'VENCIDO', folio: g.folio }
 }
 
@@ -373,14 +449,17 @@ async function estadoDelFolio(db: Prisma.TransactionClient, venueId: string, ord
     : 'POR_PAGAR'
 }
 
-/** Negocio operativo y plan de pedidos en línea: afuera de los candados y otra vez bajo ellos, antes de crear la cuenta. */
+/** Negocio operativo y plan de pedidos en línea: una sola vez, afuera de los candados (con el `prisma` global). */
 async function negocioYPlan(venueId: string): Promise<void> {
   await assertOperationalVenue(venueId)
   await assertOrderingPlan(venueId)
 }
 
-/** Los rechazos de la preparación que son desenlaces de la caja; cualquier otro (503 del plan, la base) sale tal cual. */
-async function desenlaceDeLaPreparacion(venueId: string, error: unknown): Promise<YaLlegoResultado | null> {
+/**
+ * Los rechazos de la preparación que son «cóbralo como venta nueva»; cualquier otro (503 del plan, la base) sale tal cual. Corre afuera
+ * de los candados: los nombres de los productos se leen aquí, nunca dentro de la transacción del cierre.
+ */
+async function desenlaceDeLaPreparacion(venueId: string, error: unknown): Promise<DesenlaceDeCierre | null> {
   if (!(error instanceof AppError)) return null
   if (error.code === 'VENUE_NOT_FOUND') return { outcome: 'NO_SE_PUEDE_CONVERTIR', motivo: 'NEGOCIO_INACTIVO' }
   if (error.code === 'PLAN_REQUIRED') return { outcome: 'NO_SE_PUEDE_CONVERTIR', motivo: 'PLAN' }
@@ -388,8 +467,11 @@ async function desenlaceDeLaPreparacion(venueId: string, error: unknown): Promis
   // Producto o extra retirado, o menú vencido por fecha: los nombres, en el orden del pedido (los avisos no los traen).
   const issues = (error.details as { issues?: Array<{ productId?: string }> } | undefined)?.issues ?? []
   const ids = [...new Set(issues.flatMap(i => (i.productId ? [i.productId] : [])))]
+  // Si leer los nombres falla, se cierra sin nombres: el nombre es adorno y no debe tapar el desenlace (Codex servidor-carrera r4).
   const filas = ids.length
-    ? await prisma.product.findMany({ where: { id: { in: ids }, venueId }, select: { id: true, name: true }, take: ids.length })
+    ? await prisma.product
+        .findMany({ where: { id: { in: ids }, venueId }, select: { id: true, name: true }, take: ids.length })
+        .catch(() => [])
     : []
   const nombre = new Map(filas.map(f => [f.id, f.name]))
   const productos = ids.flatMap(id => nombre.get(id) ?? [])

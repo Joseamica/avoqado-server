@@ -2,7 +2,9 @@
 /**
  * Pedir sin caja prendida (F12, pedazos 4b, 4c1 y 4c2): «Ya llegó». La caja convierte el pedido guardado en el folio normal de pagar en
  * caja de «Nadie». Aquí: lo que `yaLlego` le pasa a la creación de la cuenta, los desenlaces, la prueba revertida de `CAMBIO_DE_TOTAL`
- * y lo de después del commit; 4c2: la ficha de la clienta, revisada con candado después del canje (`FICHA_INACTIVA`). Los candados reales, las carreras y el dinero en la base viven en
+ * y lo de después del commit; 4c2: la ficha de la clienta, revisada con candado después del canje (`FICHA_INACTIVA`); Rumbo A: el primero
+ * que toma el candado decide y «cóbralo como venta nueva» cierra el guardado con lo que contestó (`desenlaceDeCierre`), que es lo que
+ * oye quien llegue después. Los candados reales, las carreras y el dinero en la base viven en
  * `tests/integration/online-ordering/`: `alLlegar.yaLlego.integration.test.ts` (la conversión), `alLlegar.yaLlego.cruces` (candados y
  * transacciones), `alLlegar.yaLlego.caja` (rutas, excepciones de la caja por HTTP, cocina y reportes), `alLlegar.yaLlego.tienda` (de la
  * cotización de la tienda a la conversión, 60 folios y los lanzadores reales del plan) y `alLlegar.yaLlego.ficha` (FICHA_INACTIVA), todos
@@ -96,6 +98,7 @@ const guardado = (extra: Record<string, unknown> = {}) => ({
   orderId: null,
   llegoAt: null,
   cerradoAt: null,
+  desenlaceDeCierre: null,
   createdAt: NOCHE,
   updatedAt: NOCHE,
   ...extra,
@@ -128,6 +131,65 @@ const sinEscribir = () => {
   expect(trasCerrarFolioEnCero).not.toHaveBeenCalled()
   expect(despertarPasesTrasCommit).not.toHaveBeenCalled()
 }
+/**
+ * «Cóbralo como venta nueva» cerró el guardado bajo su candado: CANCELADO con su hora y el desenlace escrito, y su bitácora, en una sola
+ * transacción y después del FOR UPDATE del guardado. Nunca nace la cuenta.
+ */
+const seCerro = (desenlace: Record<string, unknown>) => {
+  expect(prismaMock.onlineOrderGuardado.update).toHaveBeenCalledTimes(1)
+  expect(prismaMock.onlineOrderGuardado.update).toHaveBeenCalledWith({
+    where: { id: GUARDADO },
+    data: { status: 'CANCELADO', cerradoAt: LLEGA, desenlaceDeCierre: desenlace },
+  })
+  expect(prismaMock.activityLog.create).toHaveBeenCalledTimes(1)
+  expect(prismaMock.activityLog.create).toHaveBeenCalledWith({
+    data: {
+      action: 'ONLINE_ORDER_CLOSED_NOT_CONVERTIBLE',
+      entity: 'OnlineOrderGuardado',
+      entityId: GUARDADO,
+      staffId: STAFF,
+      venueId: VENUE,
+      data: { folio: FOLIO, ...desenlace },
+    },
+  })
+  expect(prismaMock.$transaction).toHaveBeenCalledTimes(1)
+  const candado = Math.max(...forUpdates())
+  expect(prismaMock.onlineOrderGuardado.update.mock.invocationCallOrder[0]).toBeGreaterThan(candado)
+  expect(prismaMock.activityLog.create.mock.invocationCallOrder[0]).toBeGreaterThan(candado)
+  expect(crearCuentaEnTx).not.toHaveBeenCalled()
+  expect(trasCerrarFolioEnCero).not.toHaveBeenCalled()
+  expect(despertarPasesTrasCommit).not.toHaveBeenCalled()
+}
+/** Un guardado que «Ya llegó» ya cerró sin convertir: CANCELADO con lo que contestó, escrito. */
+const cerradoCon = (desenlaceDeCierre: unknown) => ({ status: 'CANCELADO', cerradoAt: NOCHE, desenlaceDeCierre })
+/** Lo que hace contestar «cóbralo como venta nueva», y lo que se contesta (y se escribe). */
+const DISPAROS: Array<[string, () => void, Record<string, unknown>]> = [
+  [
+    'producto retirado',
+    () => {
+      ;(prepararPedido as jest.Mock).mockRejectedValue(
+        new BadRequestError('x', 'CART_INVALID', { issues: [{ code: 'PRODUCT_UNAVAILABLE', productId: P1, lineIndex: 0, message: 'x' }] }),
+      )
+      prismaMock.product.findMany.mockResolvedValue([{ id: P1, name: 'Taco de canasta' }])
+    },
+    { outcome: 'PRODUCTO_NO_DISPONIBLE', productos: ['Taco de canasta'] },
+  ],
+  [
+    'plan perdido',
+    () => (assertOrderingPlan as jest.Mock).mockRejectedValue(new ForbiddenError('Sin pedidos en línea', 'PLAN_REQUIRED')),
+    { outcome: 'NO_SE_PUEDE_CONVERTIR', motivo: 'PLAN' },
+  ],
+  [
+    'negocio inactivo',
+    () => (assertOperationalVenue as jest.Mock).mockRejectedValue(new NotFoundError('Negocio no encontrado', 'VENUE_NOT_FOUND')),
+    { outcome: 'NO_SE_PUEDE_CONVERTIR', motivo: 'NEGOCIO_INACTIVO' },
+  ],
+  [
+    'total de lista en $0',
+    () => (prepararPedido as jest.Mock).mockResolvedValue({ ...QUOTE, subtotal: D('0'), total: D('0') }),
+    { outcome: 'NO_SE_PUEDE_CONVERTIR', motivo: 'TOTAL_EN_CERO' },
+  ],
+]
 /** Bajo candado se lee la fila otra vez: la primera lectura (sin candado) devuelve `antes`; la de adentro, `adentro`. */
 const leeYLuego = (antes: Record<string, unknown>, adentro: Record<string, unknown>) => {
   prismaMock.onlineOrderGuardado.findFirst.mockResolvedValueOnce(guardado(antes)).mockResolvedValue(guardado(adentro))
@@ -374,47 +436,45 @@ describe('yaLlego: el guardado que ya no espera', () => {
   })
 })
 
-describe('yaLlego: lo que no se puede convertir no escribe nada', () => {
-  it('negocio inactivo: NO_SE_PUEDE_CONVERTIR (NEGOCIO_INACTIVO), sin preparar el pedido', async () => {
+describe('yaLlego: «cóbralo como venta nueva» cierra el guardado bajo su candado (el primero que lo toma decide)', () => {
+  it('negocio inactivo: NO_SE_PUEDE_CONVERTIR (NEGOCIO_INACTIVO), sin preparar el pedido, y el guardado queda cerrado', async () => {
     ;(assertOperationalVenue as jest.Mock).mockRejectedValue(new NotFoundError('Negocio no encontrado', 'VENUE_NOT_FOUND'))
 
     const r = await llamar()
 
     expect(r).toEqual({ outcome: 'NO_SE_PUEDE_CONVERTIR', folio: FOLIO, motivo: 'NEGOCIO_INACTIVO' })
     expect(prepararPedido).not.toHaveBeenCalled()
-    expect(crearCuentaEnTx).not.toHaveBeenCalled()
-    sinEscribir()
+    seCerro({ outcome: 'NO_SE_PUEDE_CONVERTIR', motivo: 'NEGOCIO_INACTIVO' })
   })
 
-  it('el carrito por precio de lista ya vale $0 (sin canje): NO_SE_PUEDE_CONVERTIR (TOTAL_EN_CERO), como el ZERO_TOTAL de la tienda', async () => {
+  it('el carrito por precio de lista ya vale $0 (sin canje): NO_SE_PUEDE_CONVERTIR (TOTAL_EN_CERO), como el ZERO_TOTAL de la tienda, y cierra', async () => {
     ;(prepararPedido as jest.Mock).mockResolvedValue({ ...QUOTE, subtotal: D('0'), total: D('0') })
 
     const r = await llamar()
 
     expect(r).toEqual({ outcome: 'NO_SE_PUEDE_CONVERTIR', folio: FOLIO, motivo: 'TOTAL_EN_CERO' })
-    expect(crearCuentaEnTx).not.toHaveBeenCalled()
-    sinEscribir()
+    seCerro({ outcome: 'NO_SE_PUEDE_CONVERTIR', motivo: 'TOTAL_EN_CERO' })
   })
 
-  it('plan perdido: NO_SE_PUEDE_CONVERTIR (PLAN), sin escribir nada', async () => {
+  it('plan perdido: NO_SE_PUEDE_CONVERTIR (PLAN), el guardado queda CANCELADO con el desenlace escrito y su bitácora', async () => {
     ;(assertOrderingPlan as jest.Mock).mockRejectedValue(new ForbiddenError('Sin pedidos en línea', 'PLAN_REQUIRED'))
 
     const r = await llamar()
 
     expect(r).toEqual({ outcome: 'NO_SE_PUEDE_CONVERTIR', folio: FOLIO, motivo: 'PLAN' })
-    expect(crearCuentaEnTx).not.toHaveBeenCalled()
-    sinEscribir()
+    seCerro({ outcome: 'NO_SE_PUEDE_CONVERTIR', motivo: 'PLAN' })
   })
 
-  it('no se pudo verificar el plan (503): sale tal cual para intentar de nuevo', async () => {
+  it('no se pudo verificar el plan (503): sale tal cual para intentar de nuevo, sin abrir transacción ni cerrar nada', async () => {
     ;(assertOrderingPlan as jest.Mock).mockRejectedValue(new ServiceUnavailableError('Intenta de nuevo', 'FEATURE_CHECK_UNAVAILABLE'))
 
     await expect(llamar()).rejects.toMatchObject({ code: 'FEATURE_CHECK_UNAVAILABLE' })
+    expect(prismaMock.$transaction).not.toHaveBeenCalled()
     expect(crearCuentaEnTx).not.toHaveBeenCalled()
     sinEscribir()
   })
 
-  it('producto o extra retirado, o menú vencido (CART_INVALID): PRODUCTO_NO_DISPONIBLE con los nombres, en el orden del pedido', async () => {
+  it('producto o extra retirado, o menú vencido (CART_INVALID): PRODUCTO_NO_DISPONIBLE con los nombres, en el orden del pedido, y cierra', async () => {
     ;(prepararPedido as jest.Mock).mockRejectedValue(
       new BadRequestError('Tu pedido tiene productos que ya no están disponibles o datos incompletos.', 'CART_INVALID', {
         issues: [
@@ -437,88 +497,253 @@ describe('yaLlego: lo que no se puede convertir no escribe nada', () => {
       select: { id: true, name: true },
       take: 2,
     })
-    expect(crearCuentaEnTx).not.toHaveBeenCalled()
-    sinEscribir()
+    seCerro({ outcome: 'PRODUCTO_NO_DISPONIBLE', productos: ['Taco de canasta', 'Agua de horchata'] })
+  })
+
+  // Codex servidor-carrera r4: un fallo al leer los nombres no tapa el desenlace (ni el cierre de otra caja).
+  it('producto retirado y falla leer su nombre: cierra igual, sin nombres', async () => {
+    ;(prepararPedido as jest.Mock).mockRejectedValue(
+      new BadRequestError('Tu pedido tiene productos que ya no están disponibles o datos incompletos.', 'CART_INVALID', {
+        issues: [{ code: 'PRODUCT_UNAVAILABLE', productId: P1, lineIndex: 0, message: 'Un producto de tu pedido ya no está disponible.' }],
+      }),
+    )
+    prismaMock.product.findMany.mockRejectedValue(new Error('conexión perdida'))
+
+    expect(await llamar()).toEqual({ outcome: 'PRODUCTO_NO_DISPONIBLE', folio: FOLIO })
+    seCerro({ outcome: 'PRODUCTO_NO_DISPONIBLE' })
   })
 
   it.each([
     ['el producto ya no existe (sin nombre que leer)', [{ code: 'PRODUCT_UNAVAILABLE', productId: P1, lineIndex: 0, message: 'x' }]],
     ['los avisos no traen productos', [{ code: 'MENU_EXPIRED', lineIndex: 0, message: 'x' }]],
-  ])('PRODUCTO_NO_DISPONIBLE sin ningún nombre (%s): se omite `productos`, nunca una lista vacía', async (_caso, issues) => {
-    ;(prepararPedido as jest.Mock).mockRejectedValue(new BadRequestError('x', 'CART_INVALID', { issues }))
-    prismaMock.product.findMany.mockResolvedValue([])
+  ])(
+    'PRODUCTO_NO_DISPONIBLE sin ningún nombre (%s): se omite `productos`, nunca una lista vacía (tampoco en lo escrito)',
+    async (_caso, issues) => {
+      ;(prepararPedido as jest.Mock).mockRejectedValue(new BadRequestError('x', 'CART_INVALID', { issues }))
+      prismaMock.product.findMany.mockResolvedValue([])
 
-    const r = await llamar()
+      const r = await llamar()
 
-    expect(r).toEqual({ outcome: 'PRODUCTO_NO_DISPONIBLE', folio: FOLIO })
-    expect(r).not.toHaveProperty('productos')
-    sinEscribir()
-  })
+      expect(r).toEqual({ outcome: 'PRODUCTO_NO_DISPONIBLE', folio: FOLIO })
+      expect(r).not.toHaveProperty('productos')
+      seCerro({ outcome: 'PRODUCTO_NO_DISPONIBLE' })
+      expect(Object.keys(prismaMock.onlineOrderGuardado.update.mock.calls[0][0].data.desenlaceDeCierre)).toEqual(['outcome'])
+      expect(Object.keys(prismaMock.activityLog.create.mock.calls[0][0].data.data).sort()).toEqual(['folio', 'outcome'])
+    },
+  )
 
-  it('cualquier desenlace de error relee bajo candado: si otra caja ya la convirtió, YA_LLEGO (no PRODUCTO_NO_DISPONIBLE)', async () => {
-    ;(prepararPedido as jest.Mock).mockRejectedValue(new BadRequestError('x', 'CART_INVALID', { issues: [] }))
-    prismaMock.product.findMany.mockResolvedValue([])
-    leeYLuego({}, { status: 'LLEGO', orderId: ORDER, llegoAt: LLEGA })
-    prismaMock.order.findFirst.mockResolvedValue({ status: 'COMPLETED', paymentStatus: 'PAID', onlineOrder: { status: 'ACCEPTED' } })
+  it.each(DISPAROS)(
+    'repetir «Ya llegó» sobre el ya cerrado (%s): el MISMO desenlace escrito, sin escribir otra vez ni otra bitácora',
+    async (_caso, disparar, desenlace) => {
+      prismaMock.onlineOrderGuardado.findFirst.mockResolvedValue(guardado(cerradoCon(desenlace)))
+      disparar()
 
-    const r = await llamar()
+      expect(await llamar()).toEqual({ ...desenlace, folio: FOLIO })
+      expect(crearCuentaEnTx).not.toHaveBeenCalled()
+      sinEscribir()
+    },
+  )
 
-    expect(r).toEqual({ outcome: 'YA_LLEGO', orderId: ORDER, folio: FOLIO, estadoFolio: 'POR_ENTREGAR' })
-    expect(lockKey).toHaveBeenCalledWith(prismaMock, VENUE, `guardado:${GUARDADO}`)
-    expect(lockAdmission).toHaveBeenCalledWith(prismaMock, VENUE)
+  it('repetir con el producto de vuelta: sigue el desenlace escrito y no nace la cuenta', async () => {
+    const escrito = { outcome: 'PRODUCTO_NO_DISPONIBLE', productos: ['Taco de canasta'] }
+    prismaMock.onlineOrderGuardado.findFirst.mockResolvedValue(guardado(cerradoCon(escrito)))
+
+    expect(await llamar()).toEqual({ ...escrito, folio: FOLIO })
     expect(crearCuentaEnTx).not.toHaveBeenCalled()
     sinEscribir()
   })
 
-  it('el plan perdido de un guardado ya cancelado: CANCELADO (gana lo que dice la fila bajo candado)', async () => {
+  it('repetir cuando ahora falla otra cosa (plan perdido): contesta lo escrito (producto), no el desenlace nuevo', async () => {
+    const escrito = { outcome: 'PRODUCTO_NO_DISPONIBLE', productos: ['Taco de canasta'] }
+    prismaMock.onlineOrderGuardado.findFirst.mockResolvedValue(guardado(cerradoCon(escrito)))
     ;(assertOrderingPlan as jest.Mock).mockRejectedValue(new ForbiddenError('Sin pedidos en línea', 'PLAN_REQUIRED'))
-    leeYLuego({}, { status: 'CANCELADO_POR_CLIENTA', cerradoAt: LLEGA })
 
-    expect(await llamar()).toEqual({ outcome: 'CANCELADO', folio: FOLIO })
+    expect(await llamar()).toEqual({ ...escrito, folio: FOLIO })
+    sinEscribir()
   })
 
-  // Carrera (Codex cajas-android r1 #2): A pasa el plan fuera del candado y se demora; vence el plan; B («Revisar») contesta
-  // NO_SE_PUEDE_CONVERTIR con el guardado vivo; A retoma. Bajo el candado A debe contestar lo mismo que B, sin crear la cuenta.
-  it('el plan vence entre la revisión de afuera y el candado: NO_SE_PUEDE_CONVERTIR (PLAN), sin crear la cuenta', async () => {
-    ;(assertOrderingPlan as jest.Mock)
-      .mockResolvedValueOnce(undefined)
-      .mockRejectedValueOnce(new ForbiddenError('Sin pedidos en línea', 'PLAN_REQUIRED'))
+  // Codex servidor-carrera r2: la respuesta del cierre se perdió y, al repetir, el plan no contesta (503): el cierre ya escrito se
+  // contesta igual, sin revisar negocio ni plan (un guardado cerrado es terminal, como LLEGO).
+  it.each([
+    ['cerrado por plan', { outcome: 'NO_SE_PUEDE_CONVERTIR', motivo: 'PLAN' }],
+    ['cerrado por producto', { outcome: 'PRODUCTO_NO_DISPONIBLE', productos: ['Taco de canasta'] }],
+  ])('repetir sobre el %s con el plan sin contestar (503): contesta lo escrito, no el 503', async (_caso, escrito) => {
+    prismaMock.onlineOrderGuardado.findFirst.mockResolvedValue(guardado(cerradoCon(escrito)))
+    ;(assertOrderingPlan as jest.Mock).mockRejectedValue(new ServiceUnavailableError('Intenta de nuevo', 'FEATURE_CHECK_UNAVAILABLE'))
 
-    const r = await llamar()
-
-    expect(r).toEqual({ outcome: 'NO_SE_PUEDE_CONVERTIR', folio: FOLIO, motivo: 'PLAN' })
-    expect(assertOrderingPlan).toHaveBeenCalledTimes(2)
-    // La segunda revisión va bajo el candado: después del FOR UPDATE del guardado.
-    expect((assertOrderingPlan as jest.Mock).mock.invocationCallOrder[1]).toBeGreaterThan(Math.max(...forUpdates()))
+    expect(await llamar()).toEqual({ ...escrito, folio: FOLIO })
+    expect(assertOrderingPlan).not.toHaveBeenCalled()
     expect(crearCuentaEnTx).not.toHaveBeenCalled()
     sinEscribir()
   })
 
-  it('el negocio deja de operar entre la revisión de afuera y el candado: NO_SE_PUEDE_CONVERTIR (NEGOCIO_INACTIVO)', async () => {
-    ;(assertOperationalVenue as jest.Mock)
-      .mockResolvedValueOnce(undefined)
-      .mockRejectedValueOnce(new NotFoundError('Negocio no encontrado', 'VENUE_NOT_FOUND'))
+  // Codex servidor-carrera r3: A leyó el guardado abierto; mientras su revisión del plan falla (503), B lo cierra.
+  it('A lee abierto, su plan da 503 y B ya lo cerró: A contesta el cierre de B, no el 503', async () => {
+    const escrito = { outcome: 'PRODUCTO_NO_DISPONIBLE', productos: ['Taco de canasta'] }
+    prismaMock.onlineOrderGuardado.findFirst.mockResolvedValueOnce(guardado()).mockResolvedValueOnce(guardado(cerradoCon(escrito)))
+    ;(assertOrderingPlan as jest.Mock).mockRejectedValue(new ServiceUnavailableError('Intenta de nuevo', 'FEATURE_CHECK_UNAVAILABLE'))
 
-    expect(await llamar()).toEqual({ outcome: 'NO_SE_PUEDE_CONVERTIR', folio: FOLIO, motivo: 'NEGOCIO_INACTIVO' })
+    expect(await llamar()).toEqual({ ...escrito, folio: FOLIO })
     expect(crearCuentaEnTx).not.toHaveBeenCalled()
     sinEscribir()
   })
 
-  it('bajo el candado no se pudo verificar el plan (503): sale tal cual y no nace nada', async () => {
-    ;(assertOrderingPlan as jest.Mock)
-      .mockResolvedValueOnce(undefined)
-      .mockRejectedValueOnce(new ServiceUnavailableError('Intenta de nuevo', 'FEATURE_CHECK_UNAVAILABLE'))
+  it('A lee abierto, su plan da 503 y sigue abierto: sale el 503 (vuelve a tocar)', async () => {
+    prismaMock.onlineOrderGuardado.findFirst.mockResolvedValue(guardado())
+    ;(assertOrderingPlan as jest.Mock).mockRejectedValue(new ServiceUnavailableError('Intenta de nuevo', 'FEATURE_CHECK_UNAVAILABLE'))
 
     await expect(llamar()).rejects.toMatchObject({ code: 'FEATURE_CHECK_UNAVAILABLE' })
-    expect(crearCuentaEnTx).not.toHaveBeenCalled()
     sinEscribir()
   })
 
-  it('un error que no es un desenlace (la base) sale tal cual', async () => {
+  it('cancelado por la clienta con el plan sin contestar (503): CANCELADO, no el 503', async () => {
+    prismaMock.onlineOrderGuardado.findFirst.mockResolvedValue(guardado({ status: 'CANCELADO_POR_CLIENTA', cerradoAt: NOCHE }))
+    ;(assertOrderingPlan as jest.Mock).mockRejectedValue(new ServiceUnavailableError('Intenta de nuevo', 'FEATURE_CHECK_UNAVAILABLE'))
+
+    expect(await llamar()).toEqual({ outcome: 'CANCELADO', folio: FOLIO })
+    sinEscribir()
+  })
+
+  // Codex servidor-carrera r1 #1 y #2: A cotizó bien (o el plan se reactivó) y espera el candado; B tomó el candado primero y cerró.
+  it.each(DISPAROS)(
+    'cruce A/B: A cotizó bien y espera el candado; B lo cerró primero (%s) → A contesta el desenlace de B y NO crea la cuenta',
+    async (_caso, _disparar, desenlace) => {
+      leeYLuego({}, cerradoCon(desenlace))
+
+      expect(await llamar()).toEqual({ ...desenlace, folio: FOLIO })
+      expect(crearCuentaEnTx).not.toHaveBeenCalled()
+      sinEscribir()
+    },
+  )
+
+  it('cruce A/B en la prueba de CAMBIO_DE_TOTAL: B lo cerró entre el rechazo por precio y la prueba → el desenlace de B', async () => {
+    const escrito = { outcome: 'NO_SE_PUEDE_CONVERTIR', motivo: 'PLAN' }
+    vueltas(nace('230.00'))
+    prismaMock.onlineOrderGuardado.findFirst
+      .mockResolvedValueOnce(guardado())
+      .mockResolvedValueOnce(guardado())
+      .mockResolvedValue(guardado(cerradoCon(escrito)))
+
+    expect(await llamar()).toEqual({ ...escrito, folio: FOLIO })
+    expect(crearCuentaEnTx).toHaveBeenCalledTimes(1)
+    sinEscribir()
+  })
+
+  it.each(DISPAROS)(
+    'cruce inverso (%s): A ya creó la cuenta → el cierre de B ve LLEGO bajo el candado y contesta YA_LLEGO, sin escribir el cierre',
+    async (_caso, disparar) => {
+      disparar()
+      leeYLuego({}, { status: 'LLEGO', orderId: ORDER, llegoAt: LLEGA })
+      prismaMock.order.findFirst.mockResolvedValue({ status: 'COMPLETED', paymentStatus: 'PAID', onlineOrder: { status: 'ACCEPTED' } })
+
+      expect(await llamar()).toEqual({ outcome: 'YA_LLEGO', orderId: ORDER, folio: FOLIO, estadoFolio: 'POR_ENTREGAR' })
+      expect(lockKey).toHaveBeenCalledWith(prismaMock, VENUE, `guardado:${GUARDADO}`)
+      expect(lockAdmission).toHaveBeenCalledWith(prismaMock, VENUE)
+      expect(crearCuentaEnTx).not.toHaveBeenCalled()
+      sinEscribir()
+    },
+  )
+
+  it('el camino de cierre con el vale ya vencido bajo el candado: VENCIDO, sin escribir (nadie marca un vencido)', async () => {
+    ;(assertOrderingPlan as jest.Mock).mockRejectedValue(new ForbiddenError('Sin pedidos en línea', 'PLAN_REQUIRED'))
+
+    expect(await llamar({ now: new Date(VALE_HASTA.getTime() + 60_000) })).toEqual({ outcome: 'VENCIDO', folio: FOLIO })
+    sinEscribir()
+  })
+
+  it.each(['CANCELADO', 'CANCELADO_POR_CLIENTA'])(
+    'el camino de cierre sobre uno ya cancelado sin desenlace escrito (%s): CANCELADO, sin escribir',
+    async status => {
+      ;(assertOrderingPlan as jest.Mock).mockRejectedValue(new ForbiddenError('Sin pedidos en línea', 'PLAN_REQUIRED'))
+      leeYLuego({}, { status, cerradoAt: LLEGA })
+
+      expect(await llamar()).toEqual({ outcome: 'CANCELADO', folio: FOLIO })
+      sinEscribir()
+    },
+  )
+
+  it('un error de la base al preparar sale tal cual: no abre transacción ni cierra nada', async () => {
+    ;(prepararPedido as jest.Mock).mockRejectedValue(new Error('se cayó la conexión'))
+
+    await expect(llamar()).rejects.toThrow('se cayó la conexión')
+    expect(prismaMock.$transaction).not.toHaveBeenCalled()
+    sinEscribir()
+  })
+
+  it('un error de la base al cerrar sale tal cual: no se contesta un desenlace que no quedó escrito', async () => {
+    ;(assertOrderingPlan as jest.Mock).mockRejectedValue(new ForbiddenError('Sin pedidos en línea', 'PLAN_REQUIRED'))
+    prismaMock.onlineOrderGuardado.update.mockRejectedValue(new Error('se cayó la conexión'))
+
+    await expect(llamar()).rejects.toThrow('se cayó la conexión')
+    expect(prismaMock.activityLog.create).not.toHaveBeenCalled()
+  })
+
+  it('un error que no es un desenlace (la base, al crear la cuenta) sale tal cual', async () => {
     ;(crearCuentaEnTx as jest.Mock).mockRejectedValue(new Error('se cayó la conexión'))
 
     await expect(llamar()).rejects.toThrow('se cayó la conexión')
     sinEscribir()
+  })
+
+  // Codex servidor-carrera r1 #3: dentro de la transacción no se espera otra conexión del pool con los candados tomados.
+  it('negocio y plan se revisan UNA vez, antes de la transacción: nada se lee con el prisma global después de tomar el guardado', async () => {
+    expect(await llamar()).toMatchObject({ outcome: 'OK' })
+
+    expect(assertOperationalVenue).toHaveBeenCalledTimes(1)
+    expect(assertOrderingPlan).toHaveBeenCalledTimes(1)
+    const candado = Math.min(...forUpdates(), (lockKey as jest.Mock).mock.invocationCallOrder[0])
+    expect((assertOperationalVenue as jest.Mock).mock.invocationCallOrder[0]).toBeLessThan(candado)
+    expect((assertOrderingPlan as jest.Mock).mock.invocationCallOrder[0]).toBeLessThan(candado)
+    expect(prismaMock.product.findMany).not.toHaveBeenCalled()
+  })
+
+  it('en el camino de cierre, negocio, plan y los nombres de los productos se leen antes de tomar el candado', async () => {
+    ;(prepararPedido as jest.Mock).mockRejectedValue(
+      new BadRequestError('x', 'CART_INVALID', { issues: [{ code: 'PRODUCT_UNAVAILABLE', productId: P1, lineIndex: 0, message: 'x' }] }),
+    )
+    prismaMock.product.findMany.mockResolvedValue([{ id: P1, name: 'Taco de canasta' }])
+
+    await llamar()
+
+    expect(assertOperationalVenue).toHaveBeenCalledTimes(1)
+    expect(assertOrderingPlan).toHaveBeenCalledTimes(1)
+    const candado = (lockKey as jest.Mock).mock.invocationCallOrder[0]
+    expect(prismaMock.product.findMany.mock.invocationCallOrder[0]).toBeLessThan(candado)
+    expect((assertOrderingPlan as jest.Mock).mock.invocationCallOrder[0]).toBeLessThan(candado)
+  })
+})
+
+describe('yaLlego: el desenlace escrito se lee con desconfianza', () => {
+  it.each<[string, unknown]>([
+    ['nulo', null],
+    ['vacío', {}],
+    ['un texto', 'PLAN'],
+    ['una lista', ['NO_SE_PUEDE_CONVERTIR']],
+    ['otro outcome (OK)', { outcome: 'OK' }],
+    ['NO_SE_PUEDE_CONVERTIR sin motivo', { outcome: 'NO_SE_PUEDE_CONVERTIR' }],
+    ['un motivo que no es de cierre (FICHA_INACTIVA)', { outcome: 'NO_SE_PUEDE_CONVERTIR', motivo: 'FICHA_INACTIVA' }],
+    ['NO_SE_PUEDE_CONVERTIR con productos', { outcome: 'NO_SE_PUEDE_CONVERTIR', motivo: 'PLAN', productos: ['Taco'] }],
+    ['PRODUCTO_NO_DISPONIBLE con motivo', { outcome: 'PRODUCTO_NO_DISPONIBLE', motivo: 'PLAN' }],
+    ['productos vacío', { outcome: 'PRODUCTO_NO_DISPONIBLE', productos: [] }],
+    ['productos que no son texto', { outcome: 'PRODUCTO_NO_DISPONIBLE', productos: [42] }],
+  ])('CANCELADO con un desenlace escrito %s: CANCELADO como hoy', async (_caso, escrito) => {
+    leeYLuego({}, cerradoCon(escrito))
+
+    expect(await llamar()).toEqual({ outcome: 'CANCELADO', folio: FOLIO })
+    expect(crearCuentaEnTx).not.toHaveBeenCalled()
+    sinEscribir()
+  })
+
+  it('CANCELADO_POR_CLIENTA con un desenlace escrito (no debería pasar): CANCELADO como hoy', async () => {
+    leeYLuego({}, { ...cerradoCon({ outcome: 'NO_SE_PUEDE_CONVERTIR', motivo: 'PLAN' }), status: 'CANCELADO_POR_CLIENTA' })
+
+    expect(await llamar()).toEqual({ outcome: 'CANCELADO', folio: FOLIO })
+  })
+
+  it('lo que sobra en el desenlace escrito no sale en la respuesta', async () => {
+    leeYLuego({}, cerradoCon({ outcome: 'NO_SE_PUEDE_CONVERTIR', motivo: 'PLAN', orderId: ORDER, estadoFolio: 'POR_PAGAR' }))
+
+    expect(await llamar()).toEqual({ outcome: 'NO_SE_PUEDE_CONVERTIR', motivo: 'PLAN', folio: FOLIO })
   })
 })
 

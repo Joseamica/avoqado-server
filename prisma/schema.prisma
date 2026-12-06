@@ -22194,6 +22194,10 @@ model OnlineOrderGuardado {
   orderId   String?                   @unique
   llegoAt   DateTime?
   cerradoAt DateTime?
+  /// «Ya llegó» lo cerró sin convertirlo («cóbralo como venta nueva»): lo que contestó (`outcome`, `motivo`, `productos`), para que
+  /// otra caja, o la misma que repite, oiga lo mismo. Lo escribe sólo `yaLlego` bajo el candado del guardado, junto con
+  /// `status = CANCELADO` y `cerradoAt`; nulo en cualquier otro cierre (cancelar de la caja, el panel, el MCP o la clienta).
+  desenlaceDeCierre Json?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
