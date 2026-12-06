@@ -25,6 +25,8 @@ describe('RegisterProductionSchema', () => {
 
   it.each([
     ['cero', 0],
+    // Codex código r1 #8: positiva pero menor que lo que guardan saldo, lote y movimiento (se guardaría como 0).
+    ['menor que 0.001', 0.0000000001],
     ['negativa', -3],
     ['infinita', Infinity],
     ['más de 3 decimales', 1.2345],
@@ -95,6 +97,11 @@ describe('Insumo «Lo hacemos aquí» y costo $0', () => {
     const r = CreateRawMaterialSchema.safeParse(alta)
     expect(r.success).toBe(true)
     if (r.success) expect(r.data.body.producedInHouse).toBe(true)
+  })
+
+  it('alta a $0 desde el panel, que manda también el costo promedio en $0: pasa (Codex código r1 #1)', () => {
+    expect(CreateRawMaterialSchema.safeParse({ ...alta, body: { ...alta.body, avgCostPerUnit: 0 } }).success).toBe(true)
+    expect(CreateRawMaterialSchema.safeParse({ ...alta, body: { ...alta.body, avgCostPerUnit: -1 } }).success).toBe(false)
   })
 
   it('alta con costo $0 sin la casilla: se rechaza como siempre, en español', () => {

@@ -75,7 +75,9 @@ export const CreateRawMaterialSchema = z.object({
       reorderPoint: z.number().min(0, 'El punto de reorden no puede ser negativo'),
       maximumStock: z.number().min(0).nullish(), // Accept null, undefined, or number
       costPerUnit: z.number().min(0, 'El costo por unidad no puede ser negativo'),
-      avgCostPerUnit: z.number().positive().nullish(), // Accept null, undefined, or number
+      // Codex código r1 #1 (hz:ddfcd1d0:D4): ≥ 0, no > 0. El panel manda el costo promedio igual al costo, y un insumo «Lo hacemos
+      // aquí» se da de alta a $0; con «positive» el alta desde el panel fallaba siempre. El costo en sí lo cuida el refine de abajo.
+      avgCostPerUnit: z.number().min(0, 'El costo promedio no puede ser negativo').nullish(),
       perishable: z.boolean().default(false),
       shelfLifeDays: z.number().int().positive().nullish(), // Accept null, undefined, or number
       notifyOnLowStock: z.boolean().optional(),
@@ -1264,7 +1266,8 @@ export const RegisterProductionSchema = z.object({
           quantity: z
             .number({ invalid_type_error: 'La cantidad debe ser un número' })
             .finite('La cantidad debe ser un número finito')
-            .positive('La cantidad debe ser mayor a cero')
+            // Codex código r1 #8: 0.001, no «> 0». La tolerancia de 3 decimales dejaba pasar 0.0000000001, que se guarda como 0.
+            .min(0.001, 'La cantidad mínima es 0.001')
             .max(999_999, 'La cantidad es demasiado grande')
             .refine(conTresDecimales, 'La cantidad admite a lo más 3 decimales'),
         }),

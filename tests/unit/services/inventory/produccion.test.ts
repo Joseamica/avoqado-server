@@ -261,7 +261,7 @@ describe('listarInsumosHechosAqui (Codex r4 #9: con tope, búsqueda en el servid
   beforeEach(() => {
     jest.clearAllMocks()
     count.mockResolvedValue(130)
-    findMany.mockResolvedValue([{ id: CONCHA, name: 'Concha horneada', unit: 'PIECE', currentStock: D(-2) }])
+    findMany.mockResolvedValue([{ id: CONCHA, name: 'Concha horneada', sku: 'CONCHA-H', unit: 'PIECE', currentStock: D(-2) }])
   })
 
   it('sólo los «Lo hacemos aquí» activos del negocio, por nombre y con el total', async () => {
@@ -270,7 +270,8 @@ describe('listarInsumosHechosAqui (Codex r4 #9: con tope, búsqueda en el servid
     expect(count).toHaveBeenCalledWith({ where })
     expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ where, orderBy: [{ name: 'asc' }, { id: 'asc' }], take: 50, skip: 0 }))
     expect(r).toEqual({
-      items: [{ id: CONCHA, name: 'Concha horneada', unit: 'PIECE', currentStock: '-2' }],
+      // El SKU distingue dos insumos con el mismo nombre (Codex código r1 #9).
+      items: [{ id: CONCHA, name: 'Concha horneada', sku: 'CONCHA-H', unit: 'PIECE', currentStock: '-2' }],
       total: 130,
       hasMore: true,
       nextOffset: 1,

@@ -383,6 +383,10 @@ export async function updateRawMaterial(
         candidates.map(recipe => recipe.id),
         rawMaterialId,
       )
+    } else if (data.producedInHouse !== undefined) {
+      // Codex código r1 #7 (hz:ddfcd1d0:D4): quitar «Lo hacemos aquí» decide con el costo guardado; sin el candado de la fila, un
+      // $0 que otra edición escribía al mismo tiempo pasaba con la casilla ya apagada. Con él, las dos se ordenan en la misma fila.
+      await tx.$queryRaw`SELECT id FROM "RawMaterial" WHERE id = ${rawMaterialId} AND "venueId" = ${venueId} FOR UPDATE`
     }
 
     // WHY: This live read follows the target RM UPDATE lock whenever a cost is

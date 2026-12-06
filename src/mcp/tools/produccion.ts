@@ -60,7 +60,9 @@ export function registerProductionTools(server: McpServer, scope: McpScope): voi
       const gate = await planGateMessage(venueId, 'INVENTORY_TRACKING', 'El control de inventario')
       if (gate) return text({ ok: false, planRequired: true, error: gate })
 
-      if (idempotencyKey && confirm !== true) {
+      // Con la clave de una corrida ya guardada, la vista previa Y la confirmación repetida devuelven su comprobante, aunque el
+      // insumo haya cambiado después (Codex código r1 #5: desmarcado entre la confirmación perdida y la repetida).
+      if (idempotencyKey) {
         const guardada = await prisma.inventoryProductionRun.findUnique({
           where: { venueId_idempotencyKey: { venueId, idempotencyKey } },
           select: { requestHash: true, result: true },
@@ -80,7 +82,7 @@ export function registerProductionTools(server: McpServer, scope: McpScope): voi
       const ids = items.map(i => i.rawMaterialId)
       const insumos = await prisma.rawMaterial.findMany({
         where: { venueId, id: { in: ids }, deletedAt: null },
-        select: { id: true, name: true, unit: true, currentStock: true, active: true, producedInHouse: true },
+        select: { id: true, name: true, sku: true, unit: true, currentStock: true, active: true, producedInHouse: true },
         take: ids.length,
       })
       const porId = new Map(insumos.map(i => [i.id, i]))
@@ -103,6 +105,7 @@ export function registerProductionTools(server: McpServer, scope: McpScope): voi
           return {
             rawMaterialId: i.id,
             name: i.name,
+            sku: i.sku,
             unit: i.unit,
             from: antes.toNumber(),
             quantity: r.quantity,
@@ -115,7 +118,7 @@ export function registerProductionTools(server: McpServer, scope: McpScope): voi
           venueId,
           idempotencyKey: idempotencyKey ?? `prod-${randomUUID()}`,
           items: vista,
-          message: `Registrar producción en esta sucursal: ${vista.map(v => `«${v.name}» ${v.from} → ${v.to} ${v.unit}`).join('; ')}. Confirma con el operador.`,
+          message: `Registrar producción en esta sucursal: ${vista.map(v => `«${v.name}» (SKU ${v.sku}) ${v.from} → ${v.to} ${v.unit}`).join('; ')}. Confirma con el operador.`,
         })
       }
 

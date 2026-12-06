@@ -14,6 +14,7 @@ jest.mock('@/utils/prismaClient', () => ({
     recipeLine: { update: jest.fn() },
     rawMaterial: { findFirst: jest.fn(), update: jest.fn() },
     $transaction: jest.fn(),
+    $queryRaw: jest.fn(),
   },
 }))
 jest.mock('@/services/dashboard/fifoBatch.service', () => ({ createStockBatch: jest.fn(), deductStockFIFO: jest.fn() }))
@@ -74,6 +75,21 @@ describe('updateRawMaterial · costo $0 sólo con «Lo hacemos aquí» (hz:ddfcd
   it('quitar la casilla a uno que cuesta $0 sin ponerle costo: 400', async () => {
     ;(prisma.rawMaterial.findFirst as jest.Mock).mockResolvedValue(guardado())
     await expect(updateRawMaterial(VENUE, 'rm-concha', { producedInHouse: false } as any)).rejects.toMatchObject({ statusCode: 400 })
+  })
+
+  it('quitar sólo la casilla toma el candado de la fila ANTES de leer el costo (Codex código r1 #7)', async () => {
+    ;(prisma.rawMaterial.findFirst as jest.Mock).mockResolvedValue(guardado({ costPerUnit: new Decimal('3') }))
+    await updateRawMaterial(VENUE, 'rm-concha', { producedInHouse: false } as any)
+    const candado = (prisma.$queryRaw as jest.Mock).mock
+    expect(candado.calls).toHaveLength(1)
+    expect((candado.calls[0][0] as string[]).join('?')).toMatch(/FOR UPDATE/)
+    expect(candado.invocationCallOrder[0]).toBeLessThan((prisma.rawMaterial.findFirst as jest.Mock).mock.invocationCallOrder[0])
+  })
+
+  it('renombrar sin tocar costo ni casilla: no toma el candado de la fila', async () => {
+    ;(prisma.rawMaterial.findFirst as jest.Mock).mockResolvedValue(guardado())
+    await updateRawMaterial(VENUE, 'rm-concha', { name: 'Concha de vainilla' } as any)
+    expect(prisma.$queryRaw).not.toHaveBeenCalled()
   })
 
   it('quitar la casilla poniéndole costo: se guarda', async () => {

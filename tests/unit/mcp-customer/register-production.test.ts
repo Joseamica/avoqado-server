@@ -41,6 +41,7 @@ const HARINA = 'craw0000000000000000000hh'
 const concha = {
   id: CONCHA,
   name: 'Concha horneada',
+  sku: 'CONCHA-H',
   unit: 'PIECE',
   currentStock: new Decimal(-2),
   active: true,
@@ -99,8 +100,10 @@ describe('register_production (hz:ddfcd1d0:D4)', () => {
     expect(data).toMatchObject({
       requiresConfirmation: true,
       idempotencyKey: expect.stringMatching(/^[A-Za-z0-9_-]{8,100}$/),
-      items: [{ rawMaterialId: CONCHA, name: 'Concha horneada', unit: 'PIECE', from: -2, quantity: 40, to: 38 }],
+      items: [{ rawMaterialId: CONCHA, name: 'Concha horneada', sku: 'CONCHA-H', unit: 'PIECE', from: -2, quantity: 40, to: 38 }],
     })
+    // Dos insumos con el mismo nombre se distinguen por su SKU en el texto que ve el operador (Codex código r1 #9).
+    expect(data?.message).toContain('(SKU CONCHA-H)')
     expect(data?.confirmationArguments).toMatchObject({ idempotencyKey: data?.idempotencyKey, items: args.items })
     expect(mockFindMany).toHaveBeenCalledWith(expect.objectContaining({ where: { venueId: 'A', id: { in: [CONCHA] }, deletedAt: null } }))
     expect(mockRegistrar).not.toHaveBeenCalled()
@@ -131,6 +134,15 @@ describe('register_production (hz:ddfcd1d0:D4)', () => {
     const { data } = await c.call({ ...args, idempotencyKey: 'prod-clave-vieja' })
     expect(data).toMatchObject({ ok: true, alreadyRegistered: true, runId: 'crun-viejo' })
     expect(data?.requiresConfirmation).not.toBe(true)
+    expect(mockRegistrar).not.toHaveBeenCalled()
+  })
+
+  it('confirmación repetida tras perder la respuesta, con el insumo ya desmarcado: devuelve lo guardado (Codex código r1 #5)', async () => {
+    const { data } = await c.call(args)
+    mockFindRun.mockResolvedValue({ requestHash: huellaDeProduccion(args.items), result: { runId: 'crun1', items: [] } })
+    mockFindMany.mockResolvedValue([{ ...concha, producedInHouse: false }])
+    const otra = await c.call({ ...data?.confirmationArguments, confirm: true, confirmationToken: data?.confirmationToken })
+    expect(otra.data).toMatchObject({ ok: true, alreadyRegistered: true, runId: 'crun1' })
     expect(mockRegistrar).not.toHaveBeenCalled()
   })
 

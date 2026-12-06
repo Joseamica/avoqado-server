@@ -228,7 +228,7 @@ export async function listarInsumosHechosAqui(
     prisma.rawMaterial.count({ where }),
     prisma.rawMaterial.findMany({
       where,
-      select: { id: true, name: true, unit: true, currentStock: true },
+      select: { id: true, name: true, sku: true, unit: true, currentStock: true },
       orderBy: [{ name: 'asc' }, { id: 'asc' }],
       take: Math.min(Math.max(limit, 1), 100),
       skip: Math.max(offset, 0),
@@ -236,7 +236,14 @@ export async function listarInsumosHechosAqui(
   ])
   const hasMore = offset + filas.length < total
   return {
-    items: filas.map(f => ({ id: f.id, name: f.name, unit: f.unit, currentStock: new Prisma.Decimal(f.currentStock).toString() })),
+    // El SKU distingue dos insumos con el mismo nombre (Codex código r1 #9).
+    items: filas.map(f => ({
+      id: f.id,
+      name: f.name,
+      sku: f.sku,
+      unit: f.unit,
+      currentStock: new Prisma.Decimal(f.currentStock).toString(),
+    })),
     total,
     hasMore,
     nextOffset: hasMore ? offset + filas.length : null,
