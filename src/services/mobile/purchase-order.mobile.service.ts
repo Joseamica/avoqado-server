@@ -10,6 +10,7 @@ import { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppE
 import { anotarRecepcionEnTx, firmaDeLaRecepcion, recepcionYaHechaEnTx } from '../shared/llaveDeLaRecepcion'
 import { logAction, type LogActionParams } from '../dashboard/activity-log.service'
 import { applyItemReceiveStatusInTx } from '../dashboard/purchaseOrder.service'
+import { recalcularRecetasDeInsumosSinEsperar } from '../dashboard/costRecalculationTrigger.service'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import type { UpdatePurchaseOrderItemStatusDto } from '../../schemas/dashboard/inventory.schema'
 import { Prisma, PurchaseOrderItemStatus, PurchaseOrderStatus } from '@prisma/client'
@@ -432,16 +433,17 @@ export async function receiveStock(
     throw new BadRequestError('La cantidad recibida lleva a lo más 3 decimales.')
   }
   const firma = llave ? firmaDeLaRecepcion(items) : ''
-  const { asientos, yaRegistrada } = await withDeadlockRetry(
+  const { asientos, insumos, yaRegistrada } = await withDeadlockRetry(
     async tx => {
       const asientos: LogActionParams[] = []
+      const insumos = new Set<string>()
       // 🔴 La orden se bloquea y su estado se revisa otra vez (hz:a66e7173:D1): si «No recibido» la canceló mientras este escaneo
       // esperaba, la mercancía no se mete sobre una orden cancelada. La meta (lo de antes + este escaneo) sigue saliendo de la
       // lectura de arriba A PROPÓSITO (2a v11, r6 #1): leerla bajo el candado sumaría dos veces las mismas cajas de dos tablets.
       // El reintento de UNA tablet lo frena el número de envío (`Idempotency-Key`); sin número, todo queda como hoy.
       await tx.$queryRaw(Prisma.sql`SELECT id FROM "PurchaseOrder" WHERE id = ${poId} AND "venueId" = ${venueId} FOR UPDATE`)
       if (llave && (await recepcionYaHechaEnTx(tx, venueId, poId, llave, firma))) {
-        return { asientos, yaRegistrada: true }
+        return { asientos, insumos, yaRegistrada: true }
       }
       // El renglón repetido se rechaza DESPUÉS de la constancia: si el número ya entró, su firma es otra y contesta 409 (r3 #2).
       if (repetido) throw new BadRequestError('Un renglón viene repetido en la recepción. Vuelve a abrir la orden.')
@@ -492,6 +494,7 @@ export async function receiveStock(
           } as UpdatePurchaseOrderItemStatusDto,
           staffId,
           asientos,
+          insumos,
         )
       }
 
@@ -545,12 +548,14 @@ export async function receiveStock(
           await anotarRecepcionEnTx(tx, venueId, poId, llave, firma)
         }
       }
-      return { asientos, yaRegistrada: false }
+      return { asientos, insumos, yaRegistrada: false }
     },
     { etiqueta: 'receiveStock' },
   )
   if (yaRegistrada) return { ...(await getPurchaseOrder(poId, venueId)), recepcionYaRegistrada: true }
   asientos.forEach(asiento => void logAction(asiento))
+  // Las recetas de los insumos cuyo costo movió la recepción, después del commit (hz:a66e7173:D10).
+  recalcularRecetasDeInsumosSinEsperar(venueId, [...insumos])
 
   logAction({
     staffId,

@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-06T01:21:04.916Z",
-  "approvedHash": "34f9c67625fa07972db9de4efa711cdc23531f487bb1f72b96ea15f2cc012f61",
+  "approvedAt": "2026-12-06T08:57:16.465Z",
+  "approvedHash": "a367faef812095f6ca0352dc026480d3087d8111632d0ab9ae3d126c3568d205",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -277,6 +277,13 @@
       "sha256": "5dba6a0b538a3b85460ed69712f0f1bc439e688dbcd5edf0130ae28c8cf83f46",
       "requiredPermissions": []
     },
+    "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar": {
+      "sha256": "b35da934968620d6f567830fe0ae153908b869a9eca89db152b9032a54ced37a",
+      "requiredPermissions": [
+        "payments:create",
+        "orders:update"
+      ]
+    },
     "android/personal/bloqueo-de-pantalla": {
       "sha256": "fdc408e2650b4cca3533e33b002e740217a1131ef58fcc17802b7614674d9004",
       "requiredPermissions": []
@@ -426,7 +433,7 @@
       ]
     },
     "dashboard/clientes/ajustar-sellos-de-un-cliente": {
-      "sha256": "b549a6be926245216b9fc38b29c0fc954fa9dc25f2e99bd6148800fdc67187ca",
+      "sha256": "e925aae3b43b3fc6f4186e29431cfa1dd609eae4af5988b2e665e2a95ce1358c",
       "requiredPermissions": [
         "customers:read",
         "loyalty:read",
@@ -489,7 +496,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/clientes/configurar-tarjeta-de-sellos": {
-      "sha256": "367794cf6c03816f863f9e57bda605d7275e5d74c83e3ccf6163659d0b56a6c4",
+      "sha256": "44322747e4ba9cfb3a0ac430520501aae02bad4935e159a7430f8bf7b2685e3a",
       "requiredPermissions": [
         "loyalty:read",
         "loyalty:update"
@@ -727,7 +734,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/crear-orden-de-compra": {
-      "sha256": "9c24e75fad267f54f2dfa053b72dfc4d2638f46dff3ab8ffbd1a92248d05fb51",
+      "sha256": "d3fa9c90a7c66cb7d985892c0eb6f36af9e534956d2ac41909d244b13493128d",
       "requiredPermissions": [
         "inventory:read",
         "inventory:create"
@@ -1353,6 +1360,13 @@
     "tpv/pedidos-en-linea/abrir-y-cobrar-pedidos-pagados-en-linea": {
       "sha256": "92f96096647f337153ae346677f97627ce94d5dff048ef4311e5d1a2ceb375ff",
       "requiredPermissions": [
+        "orders:update"
+      ]
+    },
+    "tpv/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar": {
+      "sha256": "d5de8d8b83041c25b792ecacf444b3e8382321f65378a7deaabd5b3a6a506892",
+      "requiredPermissions": [
+        "payments:create",
         "orders:update"
       ]
     },

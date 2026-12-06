@@ -3045,6 +3045,16 @@
       "origen": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:715",
       "quienLaVe": "Quien tiene reports:read (canAccessReports, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt), si el menú del aparato muestra Informes (app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:711).",
       "paginas": ["android/reportes/dia-de-negocio"]
+    },
+    {
+      "id": "extra:al-llegar-ya-llego",
+      "tipo": "accion",
+      "nombre": "Ya llegó (Se prepara al llegar)",
+      "origen": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/GuardadoCard.kt:111",
+      "quienLaVe": "En *Más › Pedidos en línea*, sección «Se prepara al llegar · N» al final de la lista (app/src/main/java/com/avoqado/pos/onlineorders/presentation/FolioPorPagarCard.kt:401), con `orders:update` y `payments:create` (OnlineOrdersViewModel.kt:399; avoqado-server src/routes/mobile/onlineOrders.mobile.routes.ts:50-56); *Cancelar pedido* con `orders:cancel-unpaid` (:402). Sólo si el negocio prendió «Recibir pedidos aunque no haya nadie en caja». Las líneas son del commit 131bd63d8bd5506f0592378e32a631650aafe17d (PR #448 de ANDROID, 5-dic-2026), posterior a la ref de este inventario: su página lleva versionMin. El extractor no la ve: es una acción dentro de una pantalla.",
+      "paginas": [
+        "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar"
+      ]
     }
   ]
 }

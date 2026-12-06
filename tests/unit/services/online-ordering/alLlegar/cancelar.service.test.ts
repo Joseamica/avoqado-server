@@ -146,6 +146,14 @@ describe('cancelarGuardado', () => {
     sinEscribir()
   })
 
+  it('cancelar uno que «Ya llegó» cerró sin convertir («cóbralo como venta nueva»): CANCELADO sin escribir', async () => {
+    prismaMock.onlineOrderGuardado.findFirst.mockResolvedValue(
+      guardado({ status: 'CANCELADO', cerradoAt: AHORA, desenlaceDeCierre: { outcome: 'NO_SE_PUEDE_CONVERTIR', motivo: 'PLAN' } }) as never,
+    )
+    expect(await cancelar()).toEqual({ outcome: 'CANCELADO' })
+    sinEscribir()
+  })
+
   it.each(['PANEL', 'MCP'] as const)('%s cancela: CANCELADO y la bitácora dice la puerta y la persona', async por => {
     prismaMock.onlineOrderGuardado.findFirst.mockResolvedValue(guardado() as never)
     expect(await cancelar({ por })).toEqual({ outcome: 'CANCELADO' })

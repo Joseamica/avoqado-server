@@ -323,7 +323,10 @@ describe('D4 · undoNoShow', () => {
     tx = {
       $queryRaw: tracked('$queryRaw', (strings: TemplateStringsArray) => {
         const sql = strings.join('?')
-        if (sql.includes('"Reservation"')) return Promise.resolve([{ id: reservation.id, status: reservation.status }])
+        if (sql.includes('"ClassSession"')) return Promise.resolve([{ status: 'SCHEDULED' }])
+        if (sql.includes('"Reservation"')) {
+          return Promise.resolve([{ id: reservation.id, status: reservation.status, classSessionId: reservation.classSessionId ?? null }])
+        }
         return Promise.resolve([{ id: 'bal-1' }])
       }),
       reservation: {
@@ -366,17 +369,24 @@ describe('D4 · undoNoShow', () => {
   const svc = () => import('@/services/reservation/undoNoShow.service')
   const writes = () => calls.filter(c => /\.(updateMany|create|update)$/.test(c))
 
-  it('🔴 lo PRIMERO es el candado FOR UPDATE de la reserva; las lecturas van después', async () => {
+  // hz:a029cb6b:D17 — en todos los caminos, el orden de la cancelación de la clase: clase FOR SHARE → reserva FOR UPDATE.
+  it('🔴 los candados van PRIMERO (clase FOR SHARE y luego reserva FOR UPDATE); las lecturas que deciden, después', async () => {
+    reservation = { ...noShow, classSessionId: 'cs-1' }
     const { undoNoShow } = await svc()
     await undoNoShow(tx, cmd())
 
-    expect(calls[0]).toBe('$queryRaw')
-    const [strings, ...values] = tx.$queryRaw.mock.calls[0]
-    const sql = (strings as string[]).join('?')
-    expect(sql).toMatch(/FROM "Reservation"/)
-    expect(sql).toMatch(/FOR UPDATE/)
-    expect(sql).toMatch(/"venueId"/)
-    expect(values).toEqual(['res-1', 'venue-1'])
+    // Antes de los candados sólo se lee en qué clase está la reserva, para saber cuál bloquear.
+    expect(calls.slice(0, calls.indexOf('$queryRaw'))).toEqual(['reservation.findFirst'])
+    expect(tx.reservation.findFirst.mock.calls[0][0]).toEqual({
+      where: { id: 'res-1', venueId: 'venue-1' },
+      select: { classSessionId: true },
+    })
+    const sqls = tx.$queryRaw.mock.calls.map((c: any[]) => (c[0] as string[]).join('?'))
+    expect(sqls[0]).toMatch(/FROM "ClassSession"[\s\S]*FOR SHARE/)
+    expect(sqls[1]).toMatch(/FROM "Reservation"[\s\S]*"venueId"[\s\S]*FOR UPDATE/)
+    expect(tx.$queryRaw.mock.calls[1].slice(1)).toEqual(['res-1', 'venue-1'])
+    const candadoReserva = calls.indexOf('$queryRaw', calls.indexOf('$queryRaw') + 1)
+    expect(calls.indexOf('reservation.findFirst', 1)).toBeGreaterThan(candadoReserva)
   })
 
   it('🔴 el saldo que se re-descuenta se bloquea FOR UPDATE antes de escribir', async () => {
@@ -386,7 +396,7 @@ describe('D4 · undoNoShow', () => {
     const balanceLock = tx.$queryRaw.mock.calls.findIndex((c: any[]) => (c[0] as string[]).join('?').includes('"CreditItemBalance"'))
     expect(balanceLock).toBe(1)
     expect((tx.$queryRaw.mock.calls[1][0] as string[]).join('?')).toMatch(/FOR UPDATE/)
-    expect(calls.indexOf('$queryRaw', 1)).toBeLessThan(calls.indexOf('creditItemBalance.update'))
+    expect(calls.indexOf('$queryRaw', calls.indexOf('$queryRaw') + 1)).toBeLessThan(calls.indexOf('creditItemBalance.update'))
   })
 
   it('🔴 CHECKED_IN con corrección ⇒ ALREADY_UNDONE sin escribir nada', async () => {
@@ -656,7 +666,7 @@ describe('D4 · undoNoShow', () => {
         },
         select: { id: true },
       })
-      expect(tx.reservation.findFirst.mock.calls[0][0]).toMatchObject({ include: { product: { select: { price: true } } } })
+      expect(tx.reservation.findFirst).toHaveBeenCalledWith(expect.objectContaining({ include: { product: { select: { price: true } } } }))
     })
   })
 })
@@ -677,6 +687,7 @@ describe('D4 · previewUndoNoShow', () => {
     aggregatorBooking: { findUnique: jest.fn().mockResolvedValue(passBooking) },
     creditTransaction: { findMany: jest.fn().mockResolvedValue([]) },
     order: { findFirst: jest.fn().mockResolvedValue(null) },
+    classSession: { findFirst: jest.fn().mockResolvedValue({ status: 'SCHEDULED' }) },
   })
 
   it.each(COBRO_DE_LA_CLASE)(

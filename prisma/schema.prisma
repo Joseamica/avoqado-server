@@ -1879,7 +1879,7 @@ model VenueRolePermission {
   /// `deniedPermissions` no se leen. Sin dependencias ni negaciones al evaluar: un permiso nuevo empieza apagado (salvo `*:*` y
   /// los comodines que lo cubran). Se lee SÓLO con el lector único `src/lib/permisosDelRol.ts`.
   exactPermissions  String[]  @default([])
-  /// Desde cuándo la fila es lista exacta; nulo = fila heredada (fábrica + `permissions` − `deniedPermissions`).
+  /// Desde cuándo la fila es lista exacta. Desde la fase 3c la base exige fecha (CHECK que Prisma no modela): ya no hay heredadas.
   exactSince        DateTime?
 
   // Audit trail
@@ -7369,8 +7369,8 @@ model PlatformSettings {
   /// Destinatarios internos de los avisos del alta (vacío = ninguno).
   avisosDelAltaCorreos String[] @default([])
 
-  /// «Permisos como Square» (fase 3): cuándo se convirtieron todos los puestos a lista exacta. Marca de un solo sentido que
-  /// escribe SÓLO el script de la migración; con fecha, el editor nuevo guarda `cambios` (`escrituraAbierta`).
+  /// «Permisos como Square» (fase 3): cuándo se convirtieron todos los puestos a lista exacta. Marca de un solo sentido: la pone el
+  /// script de la migración, o la migración 3c donde faltaba; con fecha, el editor nuevo guarda `cambios` (`escrituraAbierta`).
   listasExactasDesde DateTime?
 
   updatedAt   DateTime @updatedAt
@@ -22247,6 +22247,10 @@ model OnlineOrderGuardado {
   orderId   String?                   @unique
   llegoAt   DateTime?
   cerradoAt DateTime?
+  /// «Ya llegó» lo cerró sin convertirlo («cóbralo como venta nueva»): lo que contestó (`outcome`, `motivo`, `productos`), para que
+  /// otra caja, o la misma que repite, oiga lo mismo. Lo escribe sólo `yaLlego` bajo el candado del guardado, junto con
+  /// `status = CANCELADO` y `cerradoAt`; nulo en cualquier otro cierre (cancelar de la caja, el panel, el MCP o la clienta).
+  desenlaceDeCierre Json?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

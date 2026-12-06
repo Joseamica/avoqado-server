@@ -39,7 +39,7 @@ import {
   ReservaMovidaError,
   RESERVATION_NOT_CHECKINABLE,
 } from '@/services/reservation/checkIn.service'
-import { undoNoShow } from '@/services/reservation/undoNoShow.service'
+import { previewUndoNoShow, undoNoShow } from '@/services/reservation/undoNoShow.service'
 import { checkInByIdentifier } from '@/services/reservation/kioskCheckIn.service'
 
 /**
@@ -95,7 +95,8 @@ beforeEach(() => {
     if (text.includes('FROM "ClassSession"')) return [{ status: clases[vals[0] as string] }]
     if (text.includes('FOR UPDATE OF r')) return [{ guestPhone: null, customerPhone: '+525512345678' }]
     if (text.includes('pg_advisory_xact_lock')) return [{}]
-    if (text.includes('FROM "Reservation"') && text.includes('FOR UPDATE')) return [{ id: 'res-1', classSessionId: toma(bloqueadas), status: estado }]
+    if (text.includes('FROM "Reservation"') && text.includes('FOR UPDATE'))
+      return [{ id: 'res-1', classSessionId: toma(bloqueadas), status: estado }]
     if (text.includes('SELECT r.id FROM "Reservation" r')) return [{ id: 'res-1' }]
     return []
   })
@@ -242,6 +243,95 @@ describe('D1 · clase cancelada en el kiosco', () => {
     expect(prismaMock.creditItemBalance.update).not.toHaveBeenCalled()
     expect(prismaMock.creditTransaction.create).not.toHaveBeenCalled()
     expect(prismaMock.reservationNoShowCorrection.create).not.toHaveBeenCalled()
+  })
+
+  // hz:a029cb6b:D17 — fuera del kiosco «Sí llegó» no revisaba la clase: re-descontaba la clase del paquete de una clase que
+  // el negocio ya canceló (la cancelación deja las faltas como están).
+  describe('D17 · «Sí llegó» desde el panel, el POS o el MCP', () => {
+    const humano = { type: 'HUMAN' as const, staffId: 's1' }
+
+    it.each(['DASHBOARD', 'POS_ANDROID', 'MCP'] as const)(
+      '%s sobre NO_SHOW de clase cancelada ⇒ 409 y no re-descuenta ni escribe',
+      async source => {
+        estado = 'NO_SHOW'
+        clases['cs-1'] = 'CANCELLED'
+        await expect(undoNoShow(prismaMock as any, { ...kioskCmd, source, actor: humano })).rejects.toMatchObject({
+          statusCode: 409,
+          code: RESERVATION_NOT_CHECKINABLE,
+          message: CLASE_CANCELADA_MSG,
+        })
+        expect(prismaMock.reservation.updateMany).not.toHaveBeenCalled()
+        expect(prismaMock.creditItemBalance.update).not.toHaveBeenCalled()
+        expect(prismaMock.creditTransaction.create).not.toHaveBeenCalled()
+        expect(prismaMock.reservationNoShowCorrection.create).not.toHaveBeenCalled()
+        expect(prismaMock.activityLog.create).not.toHaveBeenCalled()
+      },
+    )
+
+    it('el candado de la clase (FOR SHARE) va antes que el de la reserva, como la cancelación', async () => {
+      estado = 'NO_SHOW'
+      await undoNoShow(prismaMock as any, { ...kioskCmd, source: 'DASHBOARD', actor: humano })
+      expect(pos(claseShare)).toBeGreaterThanOrEqual(0)
+      expect(pos(claseShare)).toBeLessThan(pos(reservaUpdate))
+    })
+
+    it('reintento de una corrección ya hecha en una clase que después se canceló ⇒ ALREADY_UNDONE, no 409', async () => {
+      estado = 'CHECKED_IN'
+      clases['cs-1'] = 'CANCELLED'
+      prismaMock.reservationNoShowCorrection.findUnique.mockResolvedValue({
+        id: 'corr-1',
+        plan: { creditToReconsume: 0, pending: [] },
+        pending: [],
+        resolvedAt: null,
+      } as any)
+      const out = await undoNoShow(prismaMock as any, { ...kioskCmd, source: 'DASHBOARD', actor: humano })
+      expect(out.outcome).toBe('ALREADY_UNDONE')
+      expect(prismaMock.reservation.updateMany).not.toHaveBeenCalled()
+    })
+
+    it('la reserva cambió de clase a media corrección ⇒ 409 (sin reintento fuera del kiosco), nunca un 500', async () => {
+      estado = 'NO_SHOW'
+      leidas = ['cs-1']
+      bloqueadas = ['cs-2']
+      await expect(undoNoShow(prismaMock as any, { ...kioskCmd, source: 'DASHBOARD', actor: humano })).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'NO_SHOW_UNDO_NOT_APPLICABLE',
+      })
+      expect(prismaMock.reservation.updateMany).not.toHaveBeenCalled()
+    })
+
+    it('la ventana de confirmación (vista previa) da el mismo 409 en una clase cancelada', async () => {
+      prismaMock.reservation.findFirst.mockResolvedValue({ ...fila(), status: 'NO_SHOW', classSessionId: 'cs-1', product: null } as any)
+      prismaMock.classSession.findFirst.mockResolvedValue({ status: 'CANCELLED' } as any)
+      await expect(previewUndoNoShow(prismaMock as any, 'v1', 'res-1', NOW)).rejects.toMatchObject({
+        statusCode: 409,
+        message: CLASE_CANCELADA_MSG,
+      })
+
+      prismaMock.classSession.findFirst.mockResolvedValue({ status: 'SCHEDULED' } as any)
+      await expect(previewUndoNoShow(prismaMock as any, 'v1', 'res-1', NOW)).resolves.toMatchObject({ pending: expect.any(Array) })
+    })
+
+    it('regresión: en una clase vigente el panel sigue corrigiendo y re-descuenta la clase devuelta', async () => {
+      estado = 'NO_SHOW'
+      prismaMock.creditItemBalance.findMany.mockResolvedValue([
+        {
+          id: 'bal-1',
+          remainingQuantity: 3,
+          creditPackPurchaseId: 'pp-1',
+          creditPackPurchase: { status: 'ACTIVE', expiresAt: null, customerId: 'c1', creditPack: { name: '10 clases' } },
+        },
+      ] as any)
+      prismaMock.staffVenue.findFirst.mockResolvedValue({ id: 'sv-1' } as any)
+      prismaMock.creditItemBalance.count.mockResolvedValue(1)
+      const out = await undoNoShow(prismaMock as any, { ...kioskCmd, source: 'DASHBOARD', actor: humano })
+      expect(out.outcome).toBe('UNDONE')
+      expect(out.plan.creditToReconsume).toBe(1)
+      expect(prismaMock.creditItemBalance.update).toHaveBeenCalledWith({
+        where: { id: 'bal-1' },
+        data: { remainingQuantity: { decrement: 1 } },
+      })
+    })
   })
 
   it('checkInReservationAndOpenOrder devuelve lo mismo que antes del corte en abrirOrdenTrasLlegada', async () => {

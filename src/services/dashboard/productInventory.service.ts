@@ -428,6 +428,17 @@ function renglonDeProducto(m: ProductMovementRow) {
   }
 }
 
+/**
+ * El costo unitario de un movimiento de insumo: el suyo (costImpact ÷ cantidad, 4 decimales como el costo guardado), porque el
+ * costo del insumo se mueve con cada compra (promedio, hz:a66e7173:D10). Sin costImpact, el costo de hoy, como siempre.
+ */
+function costoUnitarioDelMovimiento(m: RawMovementRow): number {
+  const impacto = m.costImpact?.toNumber()
+  const cantidad = m.quantity.toNumber()
+  if (impacto == null || cantidad === 0) return m.rawMaterial.costPerUnit.toNumber()
+  return Math.round((impacto / cantidad) * 10000) / 10000
+}
+
 /** Un renglón del Historial a partir de un movimiento de INSUMO. */
 function renglonDeInsumo(m: RawMovementRow) {
   return {
@@ -439,7 +450,7 @@ function renglonDeInsumo(m: RawMovementRow) {
     type: m.type as string,
     quantity: m.quantity.toNumber(),
     unit: m.unit as string,
-    cost: m.rawMaterial.costPerUnit.toNumber(),
+    cost: costoUnitarioDelMovimiento(m),
     // `costImpact` ya viene firmado desde el movimiento; si falta, se deriva
     // de la cantidad (que también lleva signo). Una merma CON folio usa SÓLO
     // el costo del propio movimiento (su lote): el ajuste directo sin lotes no
