@@ -315,11 +315,7 @@ async function newOrder(kind: Kind = 'plain') {
 }
 
 const writers = [
-  [
-    'applyDiscount',
-    'plain',
-    (o: Fixture, v = venueId) => applyOrderDiscount(v, o.id, discountId, staffId, false, undefined, {}, { conPermisoPropio: true }),
-  ],
+  ['applyDiscount', 'plain', (o: Fixture, v = venueId) => applyOrderDiscount(v, o.id, discountId, staffId)],
   ['removeDiscount', 'discount', (o: Fixture, v = venueId) => removeOrderDiscount(v, o.id, o.orderDiscountId, staffId)],
   ['split', 'plain', (o: Fixture, v = venueId) => splitOrderItems(v, o.id, [o.items[1]], staffId)],
   ['splitBySeat', 'plain', (o: Fixture, v = venueId) => splitOrderBySeat(v, o.id, staffId)],
@@ -675,9 +671,7 @@ describe('D1 — un descuento de cuenta tipo cortesía pide permiso de cortesía
   })
   it('sin permiso responde 403 y no escribe', async () => {
     const o = await newOrder()
-    await expect(
-      applyOrderDiscount(venueId, o.id, compId, staffId, false, undefined, {}, { conPermisoPropio: true }),
-    ).rejects.toMatchObject({
+    await expect(applyOrderDiscount(venueId, o.id, compId, staffId)).rejects.toMatchObject({
       statusCode: 403,
       message: 'No tienes permiso para dar cortesías',
     })
@@ -701,7 +695,7 @@ describe('fresh decisions after waiting', () => {
         })
         await tx.order.update({ where: { id: o.id }, data: { subtotal: 250, discountAmount: 30, total: 220, remainingBalance: 220 } })
       },
-      () => applyOrderDiscount(venueId, o.id, fixedDiscountId, staffId, false, undefined, {}, { conPermisoPropio: true }),
+      () => applyOrderDiscount(venueId, o.id, fixedDiscountId, staffId),
     )
     expect(writer.error).toBeUndefined()
     // Fresh: min(200, 250) capped at 250 − 30 = 220 → 200. From the stale photo it would have been 150.

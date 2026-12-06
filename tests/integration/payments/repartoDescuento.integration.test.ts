@@ -693,7 +693,7 @@ describe('descuento histórico de cabecera (Codex r1 P1) y applyDiscount sin ren
       data: { venueId, name: `$5 ${randomUUID()}`, type: 'FIXED_AMOUNT', value: 5, scope: 'ORDER' },
     })
 
-    await applyOrderDiscount(venueId, orderId, cinco.id, staffId, false, undefined, {}, { conPermisoPropio: true }) // recalcula: cabecera = Σ filas
+    await applyOrderDiscount(venueId, orderId, cinco.id, staffId) // recalcula: cabecera = Σ filas
 
     expect(await cabecera(orderId)).toEqual({ subtotal: 100, descuento: 35, total: 65, saldo: 65 })
     expect((await filas(orderId)).map(f => [f.name, Number(f.amount)])).toEqual([
@@ -875,7 +875,7 @@ describe('P12: anular TODO no revive el IVA como deuda (Codex r3 V5)', () => {
     })
     const antes = await prisma.order.findUniqueOrThrow({ where: { id: o.id }, include: { orderDiscounts: true, items: true } })
     for (const editar of [
-      () => applyOrderDiscount(venueId, o.id, diez.id, staffId, false, undefined, {}, { conPermisoPropio: true }),
+      () => applyOrderDiscount(venueId, o.id, diez.id, staffId),
       () => removeOrderDiscount(venueId, o.id, historica.id, staffId),
     ]) {
       await expect(editar()).rejects.toMatchObject({ statusCode: 400, code: 'ORDER_CANCELLED_NO_EDIT' })

@@ -87,9 +87,7 @@ describe('cuenta de tarjetas · Postgres real', () => {
 
   it('🔴 no admite descuentos (lo pida quien lo pida): GIFT_CARD_ORDER_IMMUTABLE y la cuenta no cambia', async () => {
     const r = await venta(`${SUF}-c`, [500])
-    await expect(
-      applyOrderDiscount(venueId, r.orderId, 'cualquier-descuento', staffId, false, undefined, {}, { conPermisoPropio: true }),
-    ).rejects.toMatchObject({
+    await expect(applyOrderDiscount(venueId, r.orderId, 'cualquier-descuento', staffId)).rejects.toMatchObject({
       code: 'GIFT_CARD_ORDER_IMMUTABLE',
       statusCode: 409,
     })

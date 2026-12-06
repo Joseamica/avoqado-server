@@ -1184,17 +1184,7 @@ describe('Task4 captured transaction results', () => {
       if (sql.includes('pg_advisory_xact_lock')) return [{}]
       return deAntes(q, ...v)
     })
-    const result = await applyOrderDiscountInTransaction(
-      tx,
-      'venue',
-      'order',
-      'disc',
-      'staff',
-      false,
-      undefined,
-      {},
-      { conPermisoPropio: true },
-    )
+    const result = await applyOrderDiscountInTransaction(tx, 'venue', 'order', 'disc', 'staff')
     expect(result.row).toEqual({ id: 'od-new', name: 'Diez', amount: 15 })
     expect(result.totals).toMatchObject({ subtotal: 150, discountAmount: 0, total: 150, version: 2 })
     // D19 (encargo 01765a): antes esta prueba fijaba que el POS NO sumaba el uso (el defecto). Ahora suma UNA vez, en la tx de quien llama.

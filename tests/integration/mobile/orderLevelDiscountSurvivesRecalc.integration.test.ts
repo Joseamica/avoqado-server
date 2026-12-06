@@ -155,16 +155,7 @@ describe('el descuento de CUENTA sobrevive a los recálculos (PostgreSQL real)',
 
     it('el segundo descuento se aplica sobre la venta con descuento de cuenta', async () => {
       const creada = await createOrderWithItems(venueId, venta({ discount: 2000 }))
-      const aplicado = await applyOrderDiscount(
-        venueId,
-        creada.id,
-        descuento10Id,
-        staffId,
-        false,
-        undefined,
-        {},
-        { conPermisoPropio: true },
-      )
+      const aplicado = await applyOrderDiscount(venueId, creada.id, descuento10Id, staffId)
 
       expect(aplicado.amount).toBe(10)
       ordenId = creada.id

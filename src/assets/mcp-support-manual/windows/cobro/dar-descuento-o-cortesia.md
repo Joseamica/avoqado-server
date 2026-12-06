@@ -58,7 +58,7 @@ Los pasos son para una venta con productos en el carrito de *Cobrar*. En una cue
 
 - Si al tocar un descuento aparece «Tu puesto no puede aplicar descuentos. Pide a alguien con el permiso «Aplicar descuentos» que lo aplique con su sesión.», el descuento no se puso (el negocio tiene apagado el PIN de gerente, o tu puesto no puede abrir cuentas): que lo aplique alguien con ese permiso desde su propia sesión.
 - Si al cobrar, al guardar con *Pagar después* o al cobrar con saldo de tarjeta aparece «Este descuento lo autoriza un gerente. Quítalo y vuelve a ponerlo para pedir su código.», la venta no salió: el descuento lo puso otra persona (entraste con *Cambiar usuario*) o el carrito se volvió a abrir desde *Carritos guardados*. Quita el descuento y vuelve a ponerlo para que un gerente escriba su PIN.
-- Si al cobrar aparece «El código del gerente para este descuento ya se usó en otra venta. Quita el descuento y vuelve a ponerlo para pedirlo otra vez.», la venta no se registró: el PIN del gerente vale para una sola venta. Quita el descuento y vuelve a ponerlo.
+- Si al cobrar aparece «El código del gerente para este descuento ya se usó en otra venta (también si se anuló). Quita el descuento y vuelve a ponerlo para que el gerente lo autorice otra vez.», la venta no se registró: el PIN del gerente vale para una sola venta, aunque esa venta se haya anulado (por ejemplo, la tarjeta no pasó y se rehace la venta). Quita el descuento y vuelve a ponerlo para que un gerente escriba su PIN otra vez.
 
 ## Sin internet
 

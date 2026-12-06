@@ -232,7 +232,7 @@ describe('«Regresar saldo y cancelar» devuelve lo canjeado', () => {
     const c = await cliente()
     const orderId = await cuenta(c)
     const promo = await prisma.discount.create({ data: { venueId, name: 'Promo', type: 'FIXED_AMOUNT', value: 50, scope: 'ORDER' } })
-    await applyOrderDiscount(venueId, orderId, promo.id, staffId, false, undefined, {}, { conPermisoPropio: true })
+    await applyOrderDiscount(venueId, orderId, promo.id, staffId)
     const premioId = await conPremio(orderId, c)
     expect(Number((await ventaDe(orderId)).total)).toBe(920)
     const t = await tarjeta(1000)

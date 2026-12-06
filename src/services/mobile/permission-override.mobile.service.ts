@@ -413,9 +413,9 @@ export async function reclamarPinDeCuentaEnTx(
 }
 
 /**
- * D6 · B (Codex B r1 #5): las membresías de este negocio que siguen existiendo, con su fila tomada (`FOR KEY SHARE`) hasta que la
- * venta confirme: un borrado definitivo a la vez espera y después pone en null su llave (`onDelete: SetNull`), en vez de tumbar la
- * venta por la llave foránea entre la lectura y la escritura.
+ * D6 · B (Codex B r1 #5, B r2 #3): las membresías ACTIVAS de este negocio (persona activa), con su fila y la de la persona tomadas
+ * (`FOR SHARE`) hasta que la venta confirme: un borrado definitivo o una desactivación a la vez esperan, en vez de tumbar la venta por
+ * la llave foránea o dejar la firma de alguien que ya no está.
  */
 export async function membresiasVivasEnTx(
   tx: Pick<Prisma.TransactionClient, 'staffVenue' | '$executeRaw'>,
@@ -423,24 +423,17 @@ export async function membresiasVivasEnTx(
   ids: string[],
 ): Promise<Set<string>> {
   if (ids.length === 0) return new Set()
-  await tx.$executeRaw`SELECT 1 FROM "StaffVenue" WHERE id IN (${Prisma.join(ids)}) FOR KEY SHARE`
-  const filas = await tx.staffVenue.findMany({ where: { venueId, id: { in: ids } }, select: { id: true }, take: ids.length })
-  return new Set(filas.map(m => m.id))
-}
-
-/**
- * D6 (Codex r4 #6): la venta que se anula SIN cobrarse (p. ej. POS → TPV cancelado) devuelve el PIN de su descuento de cuenta: el
- * carrito vuelve con él y la venta nueva lo reclama otra vez. Una venta cobrada no se anula por aquí (`orders:cancel-unpaid`).
- */
-export async function soltarPinDeCuentaDeVentaAnuladaEnTx(
-  tx: Pick<Prisma.TransactionClient, 'permissionOverride'>,
-  venueId: string,
-  orderId: string,
-): Promise<void> {
-  await tx.permissionOverride.updateMany({
-    where: { venueId, consumedRoute: `venta:${orderId}`, operationKey: { startsWith: 'descuento-cuenta:' } },
-    data: { consumedAt: null, consumedRoute: null },
+  // Codex B v2 plan r1 #4: `FOR SHARE` (no `FOR KEY SHARE`): también espera a quien la desactiva a la vez (el tope de personal, «Quitar»,
+  // la baja de la persona), no sólo al borrado; así lo que se lee activo sigue activo hasta que la venta confirme.
+  await tx.$executeRaw`SELECT 1 FROM "StaffVenue" sv JOIN "Staff" s ON s.id = sv."staffId" WHERE sv.id IN (${Prisma.join(ids)}) FOR SHARE OF sv, s`
+  // Codex B r2 #3: «Quitar» deja la membresía con `active: false`: un gerente quitado (o dado de baja) ya no autoriza, igual que al
+  // emitir el PIN (`createPermissionOverride`, las dos banderas).
+  const filas = await tx.staffVenue.findMany({
+    where: { venueId, id: { in: ids }, active: true, staff: { active: true } },
+    select: { id: true },
+    take: ids.length,
   })
+  return new Set(filas.map(m => m.id))
 }
 
 /**

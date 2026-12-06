@@ -5,6 +5,7 @@ import { DESCUENTO_DEL_CLIENTE_SIN_AUTORIZACION, textoDelDescuentoSinPermiso } f
 import prisma from '../utils/prismaClient'
 import { gerenteDelPinPuede } from '../services/mobile/permission-override.mobile.service'
 import { checkPermission } from './checkPermission.middleware'
+import { noCuentaComoIntentoFallido } from './gift-card-lookup-rate-limit.middleware'
 import { tienePermisoEnVenue } from './permissionFlag.middleware'
 
 /** D5: en línea el servidor valida el cupón y calcula el monto. En una venta de la cola se ignora: ahí `discount` sí es libre. */
@@ -123,10 +124,14 @@ export async function conPermisoDelDescuentoDeCuenta<T>(
   }
   let paso = false
   let fallo: unknown
+  // B v2 (Codex B r2 #5): el 403 que sólo pide el PIN no cuenta como intento fallido del cobro con saldo; si pasa (o falla la base),
+  // lo que siga sí cuenta como siempre.
+  noCuentaComoIntentoFallido(res)
   await exigirDescuentoDeCuenta(req, res, (error?: unknown) => {
     if (error) fallo = error
     else paso = true
   })
+  if (paso || fallo) noCuentaComoIntentoFallido(res, false)
   if (fallo) throw fallo
   const cuenta = descuentoDeCuentaDelRequest(req)
   if (!paso || !cuenta) return undefined

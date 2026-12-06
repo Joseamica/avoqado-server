@@ -1187,19 +1187,12 @@ describe('cancelOrder — guard against live terminal charges', () => {
     expect(prismaMock.order.update).toHaveBeenCalledWith(expect.objectContaining({ data: { status: 'CANCELLED', kitchenPendingAt: null } }))
   })
 
-  // D6 (hz:1d10e3f9:D6, Codex r4 #6): POS → TPV cancelado ⇒ la venta se anula sin cobrar y el carrito vuelve con el PIN del gerente.
-  it('🔴 D6: anular una venta sin cobrar devuelve el PIN de su descuento de cuenta (sólo el de ESA venta)', async () => {
+  // 🔴 D6 · B v2 (hz:1d10e3f9:D6, Codex B r2 #4, founder 5-dic «a»): anular NUNCA devuelve el PIN del descuento de cuenta. Si la venta
+  // anulada revive al sincronizar, ya trae su PIN; la que se rehace pide el PIN otra vez (como Square).
+  it('🔴 D6 B v2: anular una venta sin cobrar NO devuelve el PIN de su descuento de cuenta', async () => {
     prismaMock.terminalPaymentRequest.findFirst.mockResolvedValue(null)
     await cancelOrder('venue-1', 'order-1', 'cliente se fue', 'staff-1')
-    expect(prismaMock.permissionOverride.updateMany).toHaveBeenCalledWith({
-      where: { venueId: 'venue-1', consumedRoute: 'venta:order-1', operationKey: { startsWith: 'descuento-cuenta:' } },
-      data: { consumedAt: null, consumedRoute: null },
-    })
-  })
-
-  it('D6: si la anulación no procede (cobro vivo en la terminal), el PIN no se devuelve', async () => {
-    prismaMock.terminalPaymentRequest.findFirst.mockResolvedValue({ requestId: 'REQ-LIVE' })
-    await expect(cancelOrder('venue-1', 'order-1', 'cliente se fue', 'staff-1')).rejects.toMatchObject({ statusCode: 409 })
+    expect(prismaMock.order.update).toHaveBeenCalled()
     expect(prismaMock.permissionOverride.updateMany).not.toHaveBeenCalled()
   })
 

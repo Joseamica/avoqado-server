@@ -293,6 +293,44 @@ describe('createOrderWithItems — líneas de promoción', () => {
     )
   })
 
+  it('🔴 D6 B v2 (Codex B r2 #6): de la cola, combo sin permiso + PIN válido de la cuenta: la cuenta lleva al gerente y el combo queda marcado', async () => {
+    prismaMock.order.create.mockResolvedValue(orderRow([], 0))
+    prismaMock.order.findFirst.mockResolvedValue({
+      subtotal: new Decimal(65),
+      serviceChargeAmount: new Decimal(0),
+      paidAmount: new Decimal(0),
+    })
+    // El PIN del cuerpo del descuento manual de la cuenta: vigente y libre; su gerente sigue activo.
+    prismaMock.permissionOverride.updateMany.mockResolvedValue({ count: 1 })
+    prismaMock.permissionOverride.findFirst.mockResolvedValue({
+      authorizedById: 'sv-gerente',
+      requestedById: null,
+      expiresAt: new Date(Date.now() + 60_000),
+    } as any)
+    prismaMock.staffVenue.findMany.mockResolvedValue([{ id: 'sv-gerente' }] as any)
+
+    await createOrderWithItems('venue-1', {
+      staffId: 'staff-1',
+      performedBy: 'staff-1',
+      isOfflineReplay: true,
+      externalId: 'cola-combo-pin',
+      items: [{ promotionRef: { promotionId: 'promo-1', promotionInstanceId: 'uuid-1', selections: [] } }],
+      discount: 2000,
+      autorizacionDelDescuento: 'pin-cuenta',
+    } as any)
+
+    const acciones = (prismaMock.activityLog.create as jest.Mock).mock.calls.map(c => c[0].data)
+    expect(acciones).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ action: 'DISCOUNT_APPLIED', data: expect.objectContaining({ autorizadoPor: 'sv-gerente' }) }),
+        expect.objectContaining({
+          action: 'DESCUENTO_SIN_PERMISO_SIN_RED',
+          data: expect.objectContaining({ externalId: 'cola-combo-pin' }),
+        }),
+      ]),
+    )
+  })
+
   // ── 🔴 Extras por pieza del combo (modificadores en combo) ──
   // `applyPromotionToOrder` va simulado: su aritmética (extras encima del combo, marca de revisión, sin 400) se prueba en
   // promotion.service. Aquí se prueba la mitad de ESTE endpoint: que `modifierIds` llegue intacto al motor y que, sobre el

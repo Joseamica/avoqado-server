@@ -121,12 +121,7 @@ import {
 } from '../shared/orderCancelGuard'
 import { combinarContratos } from '../fiscal/contratoDePrecio'
 import { DESCUENTO_DEL_CLIENTE_SIN_AUTORIZACION, textoDelDescuentoSinPermiso } from '../shared/descuentoDelCliente.service'
-import {
-  leerAutorizacionDelDescuentoConTope,
-  membresiasVivasEnTx,
-  reclamarPinDeCuentaEnTx,
-  soltarPinDeCuentaDeVentaAnuladaEnTx,
-} from './permission-override.mobile.service'
+import { leerAutorizacionDelDescuentoConTope, membresiasVivasEnTx, reclamarPinDeCuentaEnTx } from './permission-override.mobile.service'
 import { llaveDeLaCuentaConSaldo } from './llaveDeLaCuentaConSaldo'
 import { membresiaDeQuienLlama } from '../tpv/discount.tpv.service'
 import { FICHA_SOLO_SE_ABRE, nombreDeFicha, rechazarSiEsFicha, rechazarUnionDePosViejo } from '../tpv/fichas.service'
@@ -1137,8 +1132,11 @@ async function anotarRegaloSinPermisoEnTx(
   })
 }
 
-/** D6: quién puso el descuento de cuenta (membresía), quién lo autorizó con su PIN y si entró de la cola sin permiso. */
-type AutoridadDeLaCuenta = { aplico?: string | null; autorizadoPor?: string; sinPermiso?: true }
+/**
+ * D6: quién puso el descuento de cuenta (membresía), quién lo autorizó con su PIN y si entró de la cola sin permiso. `comboSinPermiso`
+ * (B v2, Codex B r2 #6): la venta de la cola trae combo sin permiso propio ni PIN por encabezado; el PIN del cuerpo cubre sólo la cuenta.
+ */
+type AutoridadDeLaCuenta = { aplico?: string | null; autorizadoPor?: string; sinPermiso?: true; comboSinPermiso?: true }
 
 /** D6: el PIN del cuerpo ya lo usó otra venta, o su gerente ya no existe. En línea es un 403: la venta no nace. */
 export const DESCUENTO_DE_CUENTA_SIN_AUTORIZACION = 'DESCUENTO_DE_CUENTA_SIN_AUTORIZACION'
@@ -1177,13 +1175,17 @@ async function juzgarDescuentoDeCuentaEnTx(
   let yaUsado = false
   if (juzga.etiqueta !== null && token) {
     const pin = await reclamarPinDeCuentaEnTx(tx, venueId, token, juzga.etiqueta, orderId)
-    if (pin.reclamado) return { aplico: pin.pidio ?? (await sesion()), autorizadoPor: pin.autorizadoPor }
+    if (pin.reclamado) {
+      // B v2 (Codex B r2 #6): el PIN de la cuenta no autoriza el combo: de la cola, sin permiso, el combo queda marcado.
+      const combo = enLaCola && juzga.combos ? { comboSinPermiso: true as const } : {}
+      return { aplico: pin.pidio ?? (await sesion()), autorizadoPor: pin.autorizadoPor, ...combo }
+    }
     yaUsado = pin.yaUsado
   }
   if (enLaCola) return { aplico: await sesion(), sinPermiso: true }
   if (yaUsado) {
     throw new ForbiddenError(
-      'El código del gerente para este descuento ya se usó en otra venta. Quita el descuento y vuelve a ponerlo para pedirlo otra vez.',
+      'El código del gerente para este descuento ya se usó en otra venta (también si se anuló). Quita el descuento y vuelve a ponerlo para que el gerente lo autorice otra vez.',
       DESCUENTO_DE_CUENTA_SIN_AUTORIZACION,
     )
   }
@@ -1203,9 +1205,30 @@ async function anotarDescuentoDeCuentaEnTx(
   fila: Prisma.OrderDiscountUncheckedCreateInput | null,
   autoridad: AutoridadDeLaCuenta,
 ): Promise<void> {
-  if (!fila && !autoridad.sinPermiso) return
+  if (!fila && !autoridad.sinPermiso && !autoridad.comboSinPermiso) return
   // Codex r4 #8: en la bitácora, quien lo puso es quien lo hizo (la sesión o quien pidió el PIN), no el vendedor elegido de la fila.
   const aplico = autoridad.aplico ?? (await membresiaDeLaSesion(tx, venueId, input.performedBy)) ?? fila?.appliedById ?? null
+  // B v2 (Codex B r2 #6, plan r1 #6): el combo sin permiso lleva SU marca, aparte de la cuenta que sí autorizó el PIN (la misma que
+  // deja una venta de la cola con puro combo).
+  if (autoridad.comboSinPermiso) {
+    await writeLegacyActivityAuditTx(tx, {
+      staffId: input.performedBy ?? null,
+      venueId,
+      action: 'DESCUENTO_SIN_PERMISO_SIN_RED',
+      entity: 'Order',
+      entityId: orderId,
+      data: {
+        orderId,
+        discountId: null,
+        nombre: null,
+        amount: 0,
+        aplicadoPor: aplico,
+        autorizadoPor: null,
+        externalId: input.externalId ?? null,
+      },
+    })
+  }
+  if (!fila && !autoridad.sinPermiso) return
   await writeLegacyActivityAuditTx(tx, {
     staffId: input.performedBy ?? null,
     venueId,
@@ -2223,15 +2246,26 @@ export async function crearVentaDeMostradorEnTx(
   // (COMP: `canCompItems` arriba), el que pide aprobación cuando D4 pasó (`tpv-orders:discount` incluye `discounts:apply`; sólo el que
   // de verdad la pide, Codex r2 #7) y el descuento del cliente (`autorizarDescuentoDelCliente`).
   // Codex B r1 #3: la etiqueta del importe libre sólo la cubre D4 si es de CUENTA (una de renglón no se registra como la de la cuenta).
-  const cubiertoPorD4 = (d: Parameters<typeof pideAprobacionDeGerente>[0]) => pideAprobacionDeGerente(d) && !!input.aprobacionDelDescuento
+  // 🔴 B v2 (founder 5-dic «a», Codex B r2 #1 y #2): la llave es lo que se ESCRIBE. Por id: sólo un descuento de CUENTA (uno de renglón
+  // aplicado a toda la cuenta no lo cubre ningún PIN de cuenta; D4 tampoco lo exime). El importe libre lleva la llave de su etiqueta
+  // sólo si ésta queda registrada en la fila (la regla de `etiquetaQueSuma`: un descuento de CUENTA del negocio; de la cola, cualquiera
+  // del negocio); si se borró o es de renglón, lo que se escribe es un importe libre «Descuento de la cuenta» y lo cubre el del manual.
+  const cubiertoPorD4 = (d: Parameters<typeof pideAprobacionDeGerente>[0] & { scope?: string | null }) =>
+    d?.scope === 'ORDER' && pideAprobacionDeGerente(d) && !!input.aprobacionDelDescuento
+  const etiquetaRegistrada =
+    etiquetaDeCuenta != null && input.descuentoDeCatalogoId && (enLaCola || etiquetaDeCuenta.scope === 'ORDER')
+      ? input.descuentoDeCatalogoId
+      : null
   const etiquetaDelJuicio = cupon
     ? null
     : orderDiscount
       ? orderDiscount.type === 'COMP' || cubiertoPorD4(orderDiscount)
         ? null
-        : orderDiscount.id
-      : (input.discount ?? 0) > 0 && !prep.descuentoDelCliente && !(etiquetaDeCuenta?.scope === 'ORDER' && cubiertoPorD4(etiquetaDeCuenta))
-        ? (input.descuentoDeCatalogoId ?? 'manual')
+        : orderDiscount.scope === 'ORDER'
+          ? orderDiscount.id
+          : `renglon:${orderDiscount.id}` // ningún PIN de cuenta tiene esta llave (`createPermissionOverrideSchema`)
+      : (input.discount ?? 0) > 0 && !prep.descuentoDelCliente && !(etiquetaDeCuenta && cubiertoPorD4(etiquetaDeCuenta))
+        ? (etiquetaRegistrada ?? 'manual')
         : null
   // D4 r5 (Codex, apps viejas): la venta de la cola ya se cobró; sin la acreditación entra igual (como antes de #423), sin aprobador.
   const sinAprobacionEnLaCola = enLaCola && !input.aprobacionDelDescuento
@@ -3704,7 +3738,19 @@ export async function applyOrderDiscountInTransaction(
   const aplico = staffId
     ? ((await tx.staffVenue.findFirst({ where: { venueId, staffId, active: true }, select: { id: true } }))?.id ?? null)
     : null
-  const aprobo = (pideAprobacion && aprobacion ? (aprobacion.porPin ?? aplico) : null) ?? opciones.autorizadoPor ?? null
+  let aprobo = (pideAprobacion && aprobacion ? (aprobacion.porPin ?? aplico) : null) ?? opciones.autorizadoPor ?? null
+  // 🔴 D6 · B v2 (Codex B r2 #3, plan r1 #4): un gerente quitado ya no autoriza. Quien firma la fila (el del PIN por encabezado, el de
+  // #847, el de la cortesía o el de D4) se lee ACTIVO y queda tomado hasta confirmar; la sesión ya se leyó activa arriba. De la cola
+  // nunca se rechaza: entra sin esa firma.
+  if (aprobo && aprobo !== aplico && !(await membresiasVivasEnTx(tx, venueId, [aprobo])).has(aprobo)) {
+    if (!opciones.enLaCola) {
+      throw new ForbiddenError(
+        'El gerente que autorizó ya no está activo en el negocio. Pide el código de otro gerente.',
+        'PERMISSION_DENIED',
+      )
+    }
+    aprobo = null
+  }
 
   // 🔴 D19 (hz:e82938e1:D19, encargos 01765a y 5b78aa): el uso se GASTA aquí, en la misma transacción y antes de crear la fila. Antes el
   // POS revisaba el tope y nunca sumaba: un «primeros 100» aplicado en Mesas no se acababa. La cuenta ya está tomada; la fila `Discount`
@@ -8596,8 +8642,8 @@ export async function cancelOrderInTransaction(
   // Spec § 5.1.8: una cuenta de tarjetas cancelada ANTES de cobrarse deja sus sobres DEACTIVATED sin activarse.
   // Para cualquier otra cuenta es una consulta que no encuentra sobres.
   await desactivarSobresPendientesDeCuentaEnTx(tx, { venueId, orderId, staffId: performedBy ?? null })
-  // D6 (Codex r4 #6): la venta anulada sin cobrarse devuelve el PIN del gerente de su descuento de cuenta.
-  await soltarPinDeCuentaDeVentaAnuladaEnTx(tx, venueId, orderId)
+  // 🔴 D6 · B v2 (Codex B r2 #4, founder 5-dic «a»): anular NUNCA devuelve el PIN del descuento de cuenta. Si la anulada revive al
+  // sincronizar, ya trae su PIN; la venta que se rehace lo pide otra vez (como Square).
   await dentroDeLaTx?.(tx, { orderId })
   const boundTable = scope.tables.find(table => table.currentOrderId === orderId)
   const { reconcileTableAfterOrderRemovedInTransaction } = await import('../tpv/table.tpv.service')

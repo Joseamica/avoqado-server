@@ -206,9 +206,7 @@ describe('Pedidos en línea con tarjeta — guardas de caja, terminal y panel (i
 
   it('aplicar un descuento a un pedido de tarjeta sin capturar → 409 y el total no cambia', async () => {
     const { orderId } = await cuenta('CARD_ONLINE')
-    expect(
-      await rechazo(applyOrderDiscount(venueId!, orderId, discountId, staffId, false, undefined, {}, { conPermisoPropio: true })),
-    ).toMatchObject(pagadoConTarjeta)
+    expect(await rechazo(applyOrderDiscount(venueId!, orderId, discountId, staffId))).toMatchObject(pagadoConTarjeta)
     await sinCobros(orderId)
     expect(await prisma.orderDiscount.count({ where: { orderId } })).toBe(0)
   })
