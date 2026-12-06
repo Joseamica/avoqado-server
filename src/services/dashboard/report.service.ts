@@ -6,6 +6,7 @@ import { lineRevenueSql, lineUnitsSql } from './lineRevenue'
 import { utcTs } from '../../utils/sqlDates'
 import { getWasteBreakdown, getWasteTotals, wasteLedgerSql } from '../shared/inventoryWasteRead.service'
 import { sqlOrdenSinTarjetas } from '../giftCards/giftCardMarks'
+import { SELECT_RECETA_PARA_COSTO, sqlUsaReceta, usaReceta } from '../inventory/restaReceta'
 
 /**
  * 🔴 These queries were WRITTEN IN snake_case (`o.venue_id`, `rmm.raw_material_id`,
@@ -58,7 +59,8 @@ export async function getPMIXReport(
       p.name as product_name,
       SUM(oi.quantity)::bigint as quantity_sold,
       SUM(${Prisma.raw(lineRevenueSql())}) as total_revenue,
-      r."totalCost" as recipe_cost,
+      -- hz:ddfcd1d0:D4: una receta dormida (pieza sin «restar su receta») no costea; la misma regla que costoDelProducto.
+      MAX(CASE WHEN ${Prisma.raw(sqlUsaReceta('p', 'r'))} THEN r."totalCost" END) as recipe_cost,
       -- Average price ACTUALLY charged per unit. AVG of unitPrice returned the
       -- LIST price, so a discounted item looked more profitable than it was and
       -- the food-cost percentage came out understated. Divided by UNITS (kilos
@@ -75,7 +77,7 @@ export async function getPMIXReport(
       AND ${sqlRangoHoraRealSql('o', startDate, endDate)} -- D4: la hora real de la venta, como el Resumen
       AND o.status = 'COMPLETED'
       AND oi."removedAt" IS NULL -- a line the delivery provider removed sold nothing
-    GROUP BY oi."productId", p.name, r."totalCost"
+    GROUP BY oi."productId", p.name
     ORDER BY total_revenue DESC, oi."productId" ASC
     ${options?.limit ? Prisma.sql`LIMIT ${options.limit}` : Prisma.empty}
     ${options?.offset ? Prisma.sql`OFFSET ${options.offset}` : Prisma.empty}
@@ -92,9 +94,10 @@ export async function getPMIXReport(
     SELECT
       SUM(oi.quantity)::bigint as total_quantity,
       SUM(${Prisma.raw(lineRevenueSql())}) as total_revenue,
-      SUM(COALESCE(r."totalCost", 0) * oi.quantity) as total_cost
+      SUM(CASE WHEN ${Prisma.raw(sqlUsaReceta('p', 'r'))} THEN r."totalCost" ELSE 0 END * oi.quantity) as total_cost
     FROM "OrderItem" oi
     INNER JOIN "Order" o ON o.id = oi."orderId"
+    LEFT JOIN "Product" p ON p.id = oi."productId"
     LEFT JOIN "Recipe" r ON r."productId" = oi."productId"
     WHERE o."venueId" = ${venueId}
       AND ${sqlRangoHoraRealSql('o', startDate, endDate)} -- D4: la hora real de la venta, como el Resumen
@@ -176,11 +179,7 @@ export async function getProfitabilityReport(
           name: true,
         },
       },
-      recipe: {
-        select: {
-          totalCost: true,
-        },
-      },
+      recipe: SELECT_RECETA_PARA_COSTO,
       pricingPolicy: {
         select: {
           pricingStrategy: true,
@@ -196,7 +195,8 @@ export async function getProfitabilityReport(
 
   const analysis = products
     .map(product => {
-      if (!product.recipe) {
+      // hz:ddfcd1d0:D4: una receta dormida (pieza sin «restar su receta») cuenta como «sin receta» para el margen.
+      if (!product.recipe || !usaReceta(product)) {
         return {
           productId: product.id,
           productName: product.name,
@@ -458,10 +458,11 @@ export async function getCostVarianceReport(venueId: string, startDate: Date, en
     }>
   >`
     SELECT
-      COALESCE(SUM(COALESCE(r."totalCost", 0) * oi.quantity), 0) as expected_cost,
+      COALESCE(SUM(CASE WHEN ${Prisma.raw(sqlUsaReceta('p', 'r'))} THEN r."totalCost" ELSE 0 END * oi.quantity), 0) as expected_cost,
       COALESCE(SUM(${Prisma.raw(lineRevenueSql())}), 0) as actual_revenue
     FROM "OrderItem" oi
     INNER JOIN "Order" o ON o.id = oi."orderId"
+    LEFT JOIN "Product" p ON p.id = oi."productId"
     LEFT JOIN "Recipe" r ON r."productId" = oi."productId"
     WHERE o."venueId" = ${venueId}
       AND o."createdAt" >= ${utcTs(startDate)}

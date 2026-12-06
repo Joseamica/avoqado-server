@@ -99,3 +99,13 @@ it('low_stock pagina en SQL sin ocultar el total ni devolver otros venues', asyn
   expect(values).toEqual(['v1', 1, 99])
   expect(sql.join('?')).toContain('i."venueId" = ?')
 })
+
+it('hz:ddfcd1d0:D4: las piezas que restan su receta valen 0 (sus ingredientes ya se cuentan en el almacén de ingredientes)', async () => {
+  mockQuery.mockResolvedValueOnce([
+    { productsInStock: 0, itemsWithoutCost: 0, totalCostValue: 0, totalRetailValue: 0, potentialMargin: 0, topItems: [] },
+  ])
+  await call({ venueId: 'v1' })
+  const consulta = JSON.stringify(mockQuery.mock.calls[0])
+  expect(consulta).toContain('deductRecipeOnSale')
+  expect(consulta).toContain('THEN 0 ELSE p.cost END')
+})

@@ -18,6 +18,7 @@ import prisma from '../../../utils/prismaClient'
 import AppError, { NotFoundError } from '../../../errors/AppError'
 import logger from '../../../config/logger'
 import tokenBudgetService from '../token-budget.service'
+import { SELECT_RECETA_PARA_COSTO, SELECT_RESTA_RECETA, costoDelProducto } from '@/services/inventory/restaReceta'
 
 /** Conservative pre-flight estimate so we don't run the API when the budget
  * can't cover it. Actual usage is reported back via `recordTokenUsage`. */
@@ -260,7 +261,8 @@ export async function getMarketBenchmark(
       price: true,
       cost: true,
       category: { select: { name: true } },
-      recipe: { select: { totalCost: true } },
+      ...SELECT_RESTA_RECETA,
+      recipe: SELECT_RECETA_PARA_COSTO,
       venue: {
         select: {
           currency: true,
@@ -300,7 +302,8 @@ export async function getMarketBenchmark(
   })
 
   // 5. Ask OpenAI
-  const cost = product.recipe?.totalCost?.toNumber() ?? product.cost?.toNumber() ?? null
+  // hz:ddfcd1d0:D4: una receta dormida (por pieza sin «restar su receta») no costea.
+  const cost = costoDelProducto(product)?.toNumber() ?? null
   const { estimate, promptTokens, completionTokens } = await askOpenAI(
     buildPrompt({
       productName: product.name,

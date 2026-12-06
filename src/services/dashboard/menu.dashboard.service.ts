@@ -70,6 +70,7 @@ import {
   isNonInventoriable,
   NON_INVENTORIABLE_MESSAGE,
 } from './quantityInventoryRow'
+import { SELECT_RECETA_PARA_COSTO, SELECT_RESTA_RECETA, costoDelProducto } from '@/services/inventory/restaReceta'
 import type { CatalogActor } from '../../types/master-catalog'
 import {
   assertLegacyCatalogGovernanceComputedForVenue,
@@ -1563,11 +1564,9 @@ async function findLinkableProductForModifier(
     select: {
       id: true,
       name: true,
-      trackInventory: true,
-      inventoryMethod: true,
-      soldByWeight: true,
+      ...SELECT_RESTA_RECETA,
       cost: true,
-      recipe: { select: { totalCost: true } },
+      recipe: SELECT_RECETA_PARA_COSTO,
     },
   })
   if (!product) {
@@ -1597,7 +1596,8 @@ async function findLinkableProductForModifier(
     )
   }
   // Sin inventario no hay costo: la liga sólo cuenta (el extra no debe mover los reportes de costo).
-  const cost = !method ? null : method === 'RECIPE' ? (product.recipe?.totalCost ?? null) : (product.cost ?? null)
+  // hz:ddfcd1d0:D4: por pieza con «restar su receta» cuesta lo de su receta (la misma regla que la venta).
+  const cost = !method ? null : costoDelProducto(product)
   return { id: product.id, name: product.name, cost: cost != null ? new Prisma.Decimal(cost) : null }
 }
 

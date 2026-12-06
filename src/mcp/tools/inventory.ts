@@ -1,6 +1,8 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import { Decimal } from '@prisma/client/runtime/library'
+import { Prisma } from '@prisma/client'
+import { sqlRestaReceta } from '@/services/inventory/restaReceta'
 import prisma from '@/utils/prismaClient'
 import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
@@ -370,8 +372,11 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
         }>
       >`
         WITH valued AS (
-          SELECT i.id, p.name AS product, p.sku, i."currentStock" AS stock, p.cost AS "unitCost",
-            ROUND(i."currentStock" * p.cost, 2) AS "costValue",
+          -- hz:ddfcd1d0:D4: las piezas de un producto que resta su receta al venderse valen 0 aquí: sus ingredientes siguen
+          -- contados en el almacén de ingredientes hasta la venta (contarlas a su costo lo contaría dos veces).
+          SELECT i.id, p.name AS product, p.sku, i."currentStock" AS stock,
+            CASE WHEN ${Prisma.raw(sqlRestaReceta('p'))} THEN 0 ELSE p.cost END AS "unitCost",
+            ROUND(i."currentStock" * CASE WHEN ${Prisma.raw(sqlRestaReceta('p'))} THEN 0 ELSE p.cost END, 2) AS "costValue",
             i."currentStock" * p.price AS retail
           FROM "Inventory" i JOIN "Product" p ON p.id = i."productId" AND p."venueId" = i."venueId"
           WHERE i."venueId" = ${venueId} AND i."currentStock" > 0

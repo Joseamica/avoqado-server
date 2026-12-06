@@ -2423,6 +2423,10 @@ model Product {
   // Inventory tracking configuration
   trackInventory  Boolean          @default(false)
   inventoryMethod InventoryMethod? // ✅ WORLD-CLASS: How to track (QUANTITY | RECIPE)
+  /// hz:ddfcd1d0:D4 «Al vender, restar también los ingredientes de su receta». Sólo cuenta por cantidad, con receta de ≥1 línea no opcional
+  /// y no por kilo (`restaReceta`, calculada en la transacción que mueve el inventario). Con ella la pieza sale a costo 0: su costo es el
+  /// de los gramos que resta.
+  deductRecipeOnSale Boolean          @default(false)
   unit            Unit? // Measurement unit for inventory
 
   // Venta por peso (charcutería/granel). When true, `price` is the price PER

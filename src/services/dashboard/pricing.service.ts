@@ -4,6 +4,7 @@ import AppError from '../../errors/AppError'
 import { CreatePricingPolicyDto, UpdatePricingPolicyDto } from '../../schemas/dashboard/inventory.schema'
 import { Decimal } from '@prisma/client/runtime/library'
 import { logAction } from './activity-log.service'
+import { SELECT_RECETA_PARA_COSTO, SELECT_RESTA_RECETA, costoDelProducto, usaReceta } from '../inventory/restaReceta'
 
 /**
  * Get pricing policy for a product
@@ -86,11 +87,7 @@ export async function createPricingPolicy(venueId: string, productId: string, da
       venueId,
     },
     include: {
-      recipe: {
-        select: {
-          totalCost: true,
-        },
-      },
+      recipe: SELECT_RECETA_PARA_COSTO,
     },
   })
 
@@ -100,6 +97,10 @@ export async function createPricingPolicy(venueId: string, productId: string, da
 
   if (!product.recipe) {
     throw new AppError(`Product ${product.name} does not have a recipe. Create a recipe first.`, 400)
+  }
+  // hz:ddfcd1d0:D4: una receta dormida (por pieza sin la casilla) no fija el precio.
+  if (!usaReceta(product)) {
+    throw new AppError(`Este producto no se costea por su receta (es por pieza sin «restar su receta»): su margen usa su costo.`, 400)
   }
 
   // Check if policy already exists
@@ -159,11 +160,7 @@ export async function updatePricingPolicy(venueId: string, productId: string, da
     include: {
       product: {
         include: {
-          recipe: {
-            select: {
-              totalCost: true,
-            },
-          },
+          recipe: SELECT_RECETA_PARA_COSTO,
         },
       },
     },
@@ -175,6 +172,9 @@ export async function updatePricingPolicy(venueId: string, productId: string, da
 
   if (!existingPolicy.product.recipe) {
     throw new AppError(`Product does not have a recipe`, 400)
+  }
+  if (!usaReceta(existingPolicy.product)) {
+    throw new AppError(`Este producto no se costea por su receta (es por pieza sin «restar su receta»): su margen usa su costo.`, 400)
   }
 
   const recipeCost = existingPolicy.product.recipe.totalCost
@@ -240,11 +240,7 @@ export async function calculatePrice(venueId: string, productId: string) {
       venueId,
     },
     include: {
-      recipe: {
-        select: {
-          totalCost: true,
-        },
-      },
+      recipe: SELECT_RECETA_PARA_COSTO,
       pricingPolicy: true,
     },
   })
@@ -255,6 +251,9 @@ export async function calculatePrice(venueId: string, productId: string) {
 
   if (!product.recipe) {
     throw new AppError(`Product ${product.name} does not have a recipe`, 400)
+  }
+  if (!usaReceta(product)) {
+    throw new AppError(`Este producto no se costea por su receta (es por pieza sin «restar su receta»): su margen usa su costo.`, 400)
   }
 
   if (!product.pricingPolicy) {
@@ -349,11 +348,7 @@ export async function getPricingAnalysis(venueId: string, options?: { categoryId
       ...(options?.categoryId && { categoryId: options.categoryId }),
     },
     include: {
-      recipe: {
-        select: {
-          totalCost: true,
-        },
-      },
+      recipe: SELECT_RECETA_PARA_COSTO,
       pricingPolicy: true,
       category: {
         select: {
@@ -365,7 +360,7 @@ export async function getPricingAnalysis(venueId: string, options?: { categoryId
   })
 
   return products.map(product => {
-    if (!product.recipe || !product.pricingPolicy) {
+    if (!product.recipe || !usaReceta(product) || !product.pricingPolicy) {
       return {
         productId: product.id,
         productName: product.name,
@@ -467,22 +462,18 @@ export async function getProfitability(
       cost: true,
       categoryId: true,
       updatedAt: true,
-      recipe: { select: { totalCost: true, updatedAt: true } },
+      ...SELECT_RESTA_RECETA,
+      recipe: { select: { totalCost: true, updatedAt: true, lines: SELECT_RECETA_PARA_COSTO.select.lines } },
       pricingPolicy: { select: { pricingStrategy: true } },
       category: { select: { name: true } },
     },
   })
 
   return products.map(p => {
-    const isRecipe = !!p.recipe
+    // hz:ddfcd1d0:D4: una receta dormida (por pieza sin «restar su receta») no costea; con la casilla, sí.
+    const isRecipe = usaReceta(p)
     const type: ProfitabilityType = isRecipe ? 'RECIPE' : 'QUANTITY'
-
-    let costDecimal: Decimal | null = null
-    if (isRecipe && p.recipe) {
-      costDecimal = p.recipe.totalCost
-    } else if (p.cost) {
-      costDecimal = p.cost
-    }
+    const costDecimal: Decimal | null = costoDelProducto(p)
 
     const price = p.price.toNumber()
     const cost = costDecimal?.toNumber() ?? null

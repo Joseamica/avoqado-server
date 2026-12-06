@@ -53,6 +53,32 @@ describe('getProfitability', () => {
     expect(result[0].status).toBe('EXCELLENT')
   })
 
+  it('hz:ddfcd1d0:D4: por pieza con su receta guardada pero SIN la casilla se costea por su costo (receta dormida)', async () => {
+    const dormida = quantityProduct({
+      inventoryMethod: 'QUANTITY',
+      trackInventory: true,
+      deductRecipeOnSale: false,
+      soldByWeight: false,
+      recipe: { totalCost: new Decimal(4), updatedAt: new Date(), lines: [{ id: 'l1' }] },
+    })
+    prismaMock.product.findMany.mockResolvedValue([dormida] as any)
+    const [r] = await getProfitability(VENUE)
+    expect(r).toMatchObject({ type: 'QUANTITY', cost: 68 })
+  })
+
+  it('hz:ddfcd1d0:D4: por pieza CON la casilla se costea por su receta', async () => {
+    const concha = quantityProduct({
+      inventoryMethod: 'QUANTITY',
+      trackInventory: true,
+      deductRecipeOnSale: true,
+      soldByWeight: false,
+      recipe: { totalCost: new Decimal(4), updatedAt: new Date(), lines: [{ id: 'l1' }] },
+    })
+    prismaMock.product.findMany.mockResolvedValue([concha] as any)
+    const [r] = await getProfitability(VENUE)
+    expect(r).toMatchObject({ type: 'RECIPE', cost: 4 })
+  })
+
   it('returns quantity products with cost from Product.cost (wholesale)', async () => {
     prismaMock.product.findMany.mockResolvedValue([quantityProduct()] as any)
     const result = await getProfitability(VENUE)

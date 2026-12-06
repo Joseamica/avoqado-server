@@ -8,6 +8,7 @@
 import { dondeHoraRealEntre } from '@/services/shared/horaRealDelAparato'
 import { Prisma, ModifierInventoryMode } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
+import { SELECT_RECETA_PARA_COSTO, SELECT_RESTA_RECETA, costoDelProducto, type ProductoParaReceta } from '@/services/inventory/restaReceta'
 
 /**
  * Página del recorrido de usos de modificadores (query-guard 2026-09-10).
@@ -62,15 +63,10 @@ export interface ModifierUsageStats {
  * Costo de UNA porción del platillo ligado: el de su receta si es por receta; si no, el costo del producto. Sin inventario no hay
  * costo: esa liga sólo cuenta en «Dentro de paquete» (founder «B», 20-nov) y no mueve este reporte (Codex r1 #7).
  */
-function linkedProductCostPerPortion(product: {
-  trackInventory: boolean
-  inventoryMethod: string | null
-  cost: Prisma.Decimal | null
-  recipe: { totalCost: Prisma.Decimal } | null
-}): number | null {
+function linkedProductCostPerPortion(product: ProductoParaReceta): number | null {
   if (!product.trackInventory || (!product.inventoryMethod && !product.recipe)) return null
-  const cost =
-    product.inventoryMethod === 'RECIPE' || (!product.inventoryMethod && product.recipe) ? product.recipe?.totalCost : product.cost
+  // hz:ddfcd1d0:D4: por pieza con «restar su receta» cuesta lo de su receta; con la receta dormida, su costo.
+  const cost = costoDelProducto(product)
   return cost != null ? parseFloat(cost.toString()) : null
 }
 
@@ -153,10 +149,9 @@ export async function getModifierUsageStats(
           select: {
             id: true,
             name: true,
-            trackInventory: true,
-            inventoryMethod: true,
+            ...SELECT_RESTA_RECETA,
             cost: true,
-            recipe: { select: { totalCost: true } },
+            recipe: SELECT_RECETA_PARA_COSTO,
           },
         },
       },
