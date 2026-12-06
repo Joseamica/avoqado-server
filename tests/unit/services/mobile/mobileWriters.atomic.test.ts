@@ -868,6 +868,7 @@ describe('writer-specific fresh decisions', () => {
       alcance: 'DIRIGIDO',
       conPromociones: null,
       espejo: false,
+      regalo: true,
       renglones: { i1: 10000 },
     })
   })

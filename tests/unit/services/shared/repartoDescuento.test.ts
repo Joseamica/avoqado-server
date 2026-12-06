@@ -20,6 +20,7 @@ import {
   recorteDeFila,
   reduccionDeImpuestoCobrado,
   reduccionesQueNoVuelven,
+  regalosPorRenglon,
   repartirConTopes,
   repartirSinConstancia,
   repartosDeLaOrden,
@@ -286,6 +287,112 @@ describe('R8 — el % ya no se calcula sobre lo regalado (founder, 2-oct)', () =
   it('control — venta sana: un artículo con descuento PARCIAL sigue en la base como hoy ($15)', () => {
     const res = importesDeLasFilas([rp('a', 100, 'pa', 'c1', { discountAmount: 10 }), rp('b', 50, 'pb', 'c1')], [pct('cta', 10, null, 15)])
     expect(res.montosRederivados.get('cta')).toBe(15)
+  })
+})
+
+describe('🔴 D1 (hz:6d7988af) — la base de un % tampoco cuenta la pieza que regaló un premio de sellos', () => {
+  const pct = (id: string, value: number, amount: number, s: number, reparto: unknown = nuevoRepartoDeCuenta({ conPromociones: true })) =>
+    fila(id, amount, reparto, { type: 'PERCENTAGE', value, createdAt: t(s) })
+  const premio = (id: string, amount: number, renglon: string, s: number) =>
+    fila(id, amount, nuevoRepartoDirigido(amount, { [renglon]: amount }, { espejo: false, regalo: true }), { createdAt: t(s) })
+  const platillo = rp('a', 100, 'pa', 'c1')
+  const otro = rp('b', 100, 'pb', 'c1')
+
+  it('🔴 antes/después: platillo regalado $100 + otro $100 + 10 % de cuenta ⇒ $10 (hoy $20)', () => {
+    const filas = [premio('premio', 100, 'a', 1), pct('cta', 10, 20, 2)]
+    const res = importesDeLasFilas([platillo, otro], filas)
+    expect(res.montosRederivados.get('cta')).toBe(10)
+    expect(res.descuento).toBe(110)
+  })
+  it('🔴 el % dado ANTES del premio se recalcula a la baja: también $10', () => {
+    const res = importesDeLasFilas([platillo, otro], [pct('cta', 10, 20, 1), premio('premio', 100, 'a', 2)])
+    expect(res.montosRederivados.get('cta')).toBe(10)
+    expect(res.descuento).toBe(110)
+  })
+  it('🔴 con un combo: el platillo regalado y el combo fuera ⇒ $0 (hoy $10 que no cabían en ningún renglón)', () => {
+    const combo = { ...rp('k', 100, 'pk', 'c1'), orderPromotionId: 'promo-1' }
+    const filas = [premio('premio', 100, 'a', 1), pct('cta', 10, 10, 2)]
+    const res = importesDeLasFilas([platillo, combo], filas)
+    expect(res.montosRederivados.get('cta')).toBe(0)
+    const m = repartosDeLaOrden(
+      [platillo, combo],
+      filas.map(f => (res.montosRederivados.has(f.id) ? { ...f, amount: res.montosRederivados.get(f.id)! } : f)),
+      { rederivadas: new Set(res.montosRederivados.keys()) },
+    )
+    expect(renglonesDe(m, 'premio')).toEqual({ a: 10000 })
+    expect(renglonesDe(m, 'cta')).toEqual({})
+  })
+  it('🔴 dos piezas en un renglón y el premio regala una: sale UNA de la base ($200 + $100 ⇒ 10 % de $200 = $20; hoy $30)', () => {
+    const dos = rp('a', 200, 'pa', 'c1', { quantity: 2 })
+    const res = importesDeLasFilas([dos, otro], [premio('premio', 100, 'a', 1), pct('cta', 10, 30, 2)])
+    expect(res.montosRederivados.get('cta')).toBe(20)
+  })
+  it('🔴 también el % de categoría (dentro de su ámbito): $10, hoy $20', () => {
+    const cat = pct(
+      'cat',
+      10,
+      20,
+      2,
+      nuevoRepartoDirigido(20, { a: 100, b: 100 }, { espejo: false, ambito: { productos: [], categorias: ['c1'] } }),
+    )
+    const res = importesDeLasFilas([platillo, otro], [premio('premio', 100, 'a', 1), cat])
+    expect(res.montosRederivados.get('cat')).toBe(10)
+  })
+  it('R8 + premio no restan dos veces: descuento propio parcial de $10 + premio por lo que queda ($90) ⇒ 10 % de $110 = $11', () => {
+    const conPropio = rp('a', 100, 'pa', 'c1', { discountAmount: 10 })
+    const res = importesDeLasFilas([conPropio, otro], [premio('premio', 90, 'a', 1), pct('cta', 10, 20, 2)])
+    expect(res.montosRederivados.get('cta')).toBe(11)
+  })
+  it('lo que el reparto guardado dice de más que el renglón se topa a su total (base nunca negativa)', () => {
+    const res = importesDeLasFilas([rp('a', 50, 'pa', 'c1'), otro], [premio('premio', 100, 'a', 1), pct('cta', 10, 15, 2)])
+    expect(res.montosRederivados.get('cta')).toBe(10)
+  })
+  it('control — una DIRIGIDA sin la marca (2×1 del catálogo) sigue en la base como hoy (R10): $20', () => {
+    const dosPorUno = fila('2x1', 100, nuevoRepartoDirigido(100, { a: 100 }, { espejo: false }), { discountId: 'd2x1', createdAt: t(1) })
+    const res = importesDeLasFilas([platillo, otro], [dosPorUno, pct('cta', 10, 20, 2)])
+    expect(res.montosRederivados.get('cta')).toBe(20)
+  })
+  it('control — sin premio, el 10 % de $200 sigue en $20', () => {
+    expect(importesDeLasFilas([platillo, otro], [pct('cta', 10, 20, 1)]).montosRederivados.get('cta')).toBe(20)
+  })
+
+  it('la marca: nuevoRepartoDirigido la pone sólo si se pide; leerReparto la conserva; mismoReparto la distingue', () => {
+    const marcado = nuevoRepartoDirigido(100, { a: 100 }, { espejo: false, regalo: true })
+    const sinMarca = nuevoRepartoDirigido(100, { a: 100 }, { espejo: false })
+    expect(marcado).toEqual({ ...sinMarca, regalo: true })
+    expect(sinMarca).not.toHaveProperty('regalo')
+    expect(leerReparto(marcado)).toEqual(marcado)
+    expect(leerReparto({ ...marcado, regalo: 'sí' })).toBeNull()
+    expect(mismoReparto(marcado, sinMarca)).toBe(false)
+    expect(mismoReparto(marcado, { ...marcado })).toBe(true)
+  })
+  it('el reparto canónico y el recorte de B2c conservan la marca', () => {
+    const filas = [premio('premio', 100, 'a', 1)]
+    expect(repartosDeLaOrden([platillo, otro], filas).get('premio')).toMatchObject({ regalo: true })
+    const dosDestinos = fila('p2', 100, { ...nuevoRepartoDirigido(100, { a: 50, b: 50 }, { espejo: false, regalo: true }) })
+    const recorte = recorteDeFila(dosDestinos, [{ id: 'b', discountAmount: 0 }])
+    expect(recorte.accion === 'RECORTAR' && recorte.reparto).toEqual(expect.objectContaining({ regalo: true, renglones: { a: 5000 } }))
+  })
+  it('W7 A1: con la cuenta llena, un % de categoría topado cuyo único renglón que queda ya regaló el premio se retira (hoy se recortaba a $0)', () => {
+    const ambito = { productos: [], categorias: ['c1'] }
+    // Así lo deja la sincronización: todos sus destinos, en 0 el que no tuvo lugar (A, lleno por el premio).
+    const repartoCat = { v: 1, alcance: 'DIRIGIDO', conPromociones: null, espejo: false, renglones: { a: 0, b: 500 }, ambito }
+    const cat = fila('cat', 5, repartoCat, { type: 'PERCENTAGE', value: 10, createdAt: t(2) })
+    const vivos = [platillo, otro]
+    const filas = [
+      premio('premio', 100, 'a', 1),
+      cat,
+      fila('fijo', 95, nuevoRepartoDeCuenta({ conPromociones: true }), { createdAt: t(3) }),
+    ]
+    const contexto = { vivos, cuentaLlena: cuentaLlena(vivos, filas), regalos: regalosPorRenglon(filas) }
+    expect(contexto.cuentaLlena).toBe(true)
+    // Sale B: sólo queda A, que el premio regaló entero (no le queda nada que valga, como a una cortesía).
+    expect(recorteDeFila(cat, [{ id: 'b', discountAmount: 0 }], contexto).accion).toBe('RETIRAR')
+    // Control: si A no estuviera regalado, el % sobrevive en $0 para volver con el recálculo (decisión (ii) del founder).
+    const sinPremio = filas.filter(f => f.id !== 'premio')
+    expect(
+      recorteDeFila(cat, [{ id: 'b', discountAmount: 0 }], { vivos, cuentaLlena: true, regalos: regalosPorRenglon(sinPremio) }).accion,
+    ).toBe('RECORTAR')
   })
 })
 

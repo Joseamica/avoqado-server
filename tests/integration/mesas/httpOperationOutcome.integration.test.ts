@@ -2593,7 +2593,14 @@ describe('Task3 receipt coverage', () => {
     await redeemStampReward(venueId, order.id, reward.id, { staffId: authorId })
     const discount = await prisma.orderDiscount.findFirstOrThrow({ where: { orderId: order.id } })
     expect(Number(discount.amount)).toBe(60)
-    expect(discount.reparto).toEqual({ v: 1, alcance: 'DIRIGIDO', conPromociones: null, espejo: false, renglones: { [item.id]: 6000 } })
+    expect(discount.reparto).toEqual({
+      v: 1,
+      alcance: 'DIRIGIDO',
+      conPromociones: null,
+      espejo: false,
+      regalo: true,
+      renglones: { [item.id]: 6000 },
+    })
     expect(await prisma.stampReward.findUniqueOrThrow({ where: { id: reward.id } })).toMatchObject({
       status: 'REDEEMED',
       orderDiscountId: discount.id,

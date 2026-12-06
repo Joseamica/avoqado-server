@@ -412,6 +412,30 @@ describe('tarjeta de sellos fase 1 · el canje regala la parte', () => {
     expect(repartoCreado()).toMatchObject({ alcance: 'DIRIGIDO', renglones: { 'oi-cafe': 4500 } })
   })
 
+  it('🔴 D1 (hz:6d7988af): la fila del producto gratis se marca `regalo` (la base de un % ya no cuenta esa pieza); la de un % no', async () => {
+    prismaMock.stampReward.findFirst.mockResolvedValue(premioCon([CAFE]) as any)
+    await canjearPremioEnTx(tx, 'v1', 'o1', 'rw1')
+    expect(repartoCreado()).toEqual(expect.objectContaining({ alcance: 'DIRIGIDO', espejo: false, regalo: true }))
+
+    jest.clearAllMocks()
+    prismaMock.$queryRaw.mockResolvedValue([{ id: 'o1' }])
+    prismaMock.order.findFirst.mockResolvedValue({ ...ORDEN, subtotal: 195, total: 195 } as any)
+    prismaMock.stampReward.updateMany.mockResolvedValue({ count: 1 } as any)
+    prismaMock.orderDiscount.create.mockResolvedValue({ id: 'od1' } as any)
+    prismaMock.orderDiscount.findMany.mockResolvedValue([])
+    prismaMock.orderItem.findMany.mockResolvedValue(RENGLONES as any)
+    premioDelFindFirstEnElLote()
+    prismaMock.stampReward.findFirst.mockResolvedValue({
+      ...premioCon([CAFE]),
+      rewardType: 'PERCENTAGE',
+      rewardValue: 10,
+      parts: null,
+    } as any)
+    await canjearPremioEnTx(tx, 'v1', 'o1', 'rw1')
+    expect(repartoCreado()).toMatchObject({ alcance: 'CUENTA' })
+    expect(repartoCreado()).not.toHaveProperty('regalo')
+  })
+
   it('un premio de categoría regala la pieza más cara de la categoría', async () => {
     prismaMock.stampReward.findFirst.mockResolvedValue(premioCon([CAFES]) as any)
 

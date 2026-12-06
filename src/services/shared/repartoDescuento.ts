@@ -42,6 +42,11 @@ export type RepartoDescuento = {
    * (`rechazarSiQuitaUnDescuentoDeVale`), no cuenta como «ya aplicado» ni en los topes por cliente. Ausente = no.
    */
   deValeV7?: boolean
+  /**
+   * D1 (hz:6d7988af): sólo DIRIGIDO. La fila REGALA lo que pone en cada renglón (el premio de sellos «producto gratis»): como una
+   * cortesía (R8), eso no entra a la base de un %. Ausente = no (un descuento parcial, un % de categoría o un 2×1 siguen en la base).
+   */
+  regalo?: boolean
 }
 
 /** El ámbito de un % dirigido del motor: sus productos o categorías. */
@@ -161,7 +166,7 @@ export function nuevoRepartoDeCuenta(o: { conPromociones: boolean; base?: string
 export function nuevoRepartoDirigido(
   montoPesos: unknown,
   pesosPorRenglon: Record<string, unknown>,
-  o: { espejo: boolean; ambito?: Ambito | null; tope?: number | null; deValeV7?: boolean },
+  o: { espejo: boolean; ambito?: Ambito | null; tope?: number | null; deValeV7?: boolean; regalo?: boolean },
 ): RepartoDescuento {
   const ids = Object.keys(pesosPorRenglon)
     .filter(id => aCentavos(pesosPorRenglon[id]) > 0)
@@ -183,6 +188,7 @@ export function nuevoRepartoDirigido(
     ...(o.ambito ? { ambito: o.ambito } : {}),
     ...(o.tope != null ? { tope: o.tope } : {}),
     ...(o.deValeV7 ? { deValeV7: true } : {}),
+    ...(o.regalo ? { regalo: true } : {}),
   }
 }
 
@@ -216,6 +222,7 @@ export function leerReparto(valor: unknown): RepartoDescuento | null {
   if (r.tope !== undefined && !(typeof r.tope === 'number' && Number.isFinite(r.tope) && r.tope >= 0)) return null
   if (r.reduceImpuesto !== undefined && typeof r.reduceImpuesto !== 'boolean') return null
   if (r.deValeV7 !== undefined && typeof r.deValeV7 !== 'boolean') return null
+  if (r.regalo !== undefined && typeof r.regalo !== 'boolean') return null
   if (!r.renglones || typeof r.renglones !== 'object' || Array.isArray(r.renglones)) return null
   const renglones: Record<string, number> = {}
   for (const [id, c] of Object.entries(r.renglones as Record<string, unknown>)) {
@@ -234,6 +241,7 @@ export function leerReparto(valor: unknown): RepartoDescuento | null {
     ...(typeof r.tope === 'number' ? { tope: r.tope } : {}),
     ...(typeof r.reduceImpuesto === 'boolean' ? { reduceImpuesto: r.reduceImpuesto } : {}),
     ...(typeof r.deValeV7 === 'boolean' ? { deValeV7: r.deValeV7 } : {}),
+    ...(typeof r.regalo === 'boolean' ? { regalo: r.regalo } : {}),
   }
 }
 
@@ -251,6 +259,7 @@ export function mismoReparto(a: RepartoDescuento | null, b: RepartoDescuento | n
     a.tope === b.tope &&
     a.reduceImpuesto === b.reduceImpuesto &&
     !!a.deValeV7 === !!b.deValeV7 &&
+    !!a.regalo === !!b.regalo &&
     !a.ambito === !b.ambito &&
     igualLista(ordenada(a.ambito?.productos), ordenada(b.ambito?.productos)) &&
     igualLista(ordenada(a.ambito?.categorias), ordenada(b.ambito?.categorias)) &&
@@ -314,6 +323,29 @@ export function estaRegalado(r: RenglonParaReparto): boolean {
   return !r.orderPromotionId && total > 0 && aCentavos(r.discountAmount) >= total
 }
 
+/**
+ * D1 (hz:6d7988af): lo que las filas que REGALAN (`regalo`: el premio de sellos «producto gratis») ponen en cada renglón, en centavos,
+ * según su reparto guardado. La fila del premio no marca su renglón (como sí lo hace una cortesía), así que R8 no lo veía.
+ */
+export function regalosPorRenglon(filas: Array<{ reparto?: unknown }>): Map<string, number> {
+  const regalos = new Map<string, number>()
+  for (const fila of filas) {
+    const r = leerReparto(fila.reparto)
+    if (r?.alcance !== 'DIRIGIDO' || r.regalo !== true) continue
+    for (const [id, c] of Object.entries(r.renglones)) regalos.set(id, (regalos.get(id) ?? 0) + c)
+  }
+  return regalos
+}
+
+/**
+ * R8 + D1: los centavos de un renglón que ya están regalados y no entran a la base de un %: todo, si `estaRegalado`; si no, lo que le
+ * regala un premio, topado a su total (una pieza de dos deja la otra en la base).
+ */
+export function centavosRegalados(r: RenglonParaReparto, regalos: ReadonlyMap<string, number>): number {
+  const total = aCentavos(r.total)
+  return estaRegalado(r) ? total : Math.min(Math.max(0, total), regalos.get(r.id) ?? 0)
+}
+
 const aPesosRedondeados = (x: number) => Math.round(x * 100) / 100
 
 /**
@@ -321,10 +353,10 @@ const aPesosRedondeados = (x: number) => Math.round(x * 100) / 100
  * un % dirigido con ámbito, sobre los de su ámbito (P1); en los dos sin lo ya regalado (R8) y con el tope del catálogo (R6). `null` =
  * la fila no se re-deriva (conserva su importe).
  */
-function importeSinTope(renglones: RenglonParaReparto[], fila: FilaParaReparto): number | null {
-  // R8 (founder, 2-oct): la base de un % —de cuenta o dentro de su ámbito— deja fuera lo ya regalado.
+function importeSinTope(renglones: RenglonParaReparto[], fila: FilaParaReparto, regalos: ReadonlyMap<string, number>): number | null {
+  // R8 (founder, 2-oct): la base de un % —de cuenta o dentro de su ámbito— deja fuera lo ya regalado; D1: también la pieza de un premio.
   // D2: en centavos enteros, como el escritor de la fila (antes en pesos flotantes: $21.35 al 10 % se re-derivaba a $2.13).
-  const suma = (lista: RenglonParaReparto[]) => lista.filter(x => !estaRegalado(x)).reduce((s, x) => s + aCentavos(x.total), 0)
+  const suma = (lista: RenglonParaReparto[]) => lista.reduce((s, x) => s + aCentavos(x.total) - centavosRegalados(x, regalos), 0)
   let base: number | null = null
   if (seRecalculaComoPorcentajeDeCuenta(fila)) base = suma(renglones.filter(x => !x.orderPromotionId))
   else if (seRecalculaDentroDeSuAmbito(fila)) {
@@ -354,9 +386,10 @@ export function importesDeLasFilas(
   filas: FilaParaReparto[],
 ): { montosRederivados: Map<string, number>; descuento: number } {
   const montosRederivados = new Map<string, number>()
+  const regalos = regalosPorRenglon(filas)
   let descuento = 0
   for (const fila of filas) {
-    const monto = importeSinTope(renglones, fila)
+    const monto = importeSinTope(renglones, fila, regalos)
     if (monto === null) {
       descuento += Number(fila.amount)
       continue
@@ -579,7 +612,7 @@ export function cuentaLlena(renglones: Array<{ total: unknown }>, filas: Array<{
 export function recorteDeFila(
   fila: FilaParaRecorte,
   renglones: RenglonQueCambia[],
-  contexto?: { vivos: RenglonParaReparto[]; cuentaLlena: boolean },
+  contexto?: { vivos: RenglonParaReparto[]; cuentaLlena: boolean; regalos?: ReadonlyMap<string, number> },
 ): Recorte {
   const salen = new Map(renglones.map(r => [r.id, r] as const))
   const monto = aCentavos(fila.amount)
@@ -608,11 +641,12 @@ export function recorteDeFila(
     // mientras le quede un renglón que valga algo: se recorta a $0 y el recálculo que siempre sigue lo vuelve a derivar. Antes,
     // `quita ≥ monto` lo borraba y al liberar lugar ya no volvía. Fuera de una cuenta llena, el recorte es exactamente el de siempre.
     if (quita >= monto && contexto?.cuentaLlena && seRecalculaDentroDeSuAmbito(fila)) {
-      const sinTope = importeSinTope(contexto.vivos, fila)
+      const regalos = contexto.regalos ?? new Map<string, number>()
+      const sinTope = importeSinTope(contexto.vivos, fila, regalos)
       const porId = new Map(contexto.vivos.map(r => [r.id, r] as const))
       const quedaConValor = quedan.some(id => {
         const r = porId.get(id)
-        return !!r && !estaRegalado(r) && aCentavos(r.total) > 0
+        return !!r && aCentavos(r.total) - centavosRegalados(r, regalos) > 0
       })
       if (sinTope !== null && aCentavos(sinTope) > monto && quedaConValor) {
         return { accion: 'RECORTAR', quitaCents: monto, amountCents: 0, appliedToItemIds: ids.filter(id => !salen.has(id)), reparto: nuevo }

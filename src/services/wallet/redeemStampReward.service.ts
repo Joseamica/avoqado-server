@@ -282,10 +282,11 @@ export async function canjearPremioEnTx(
       amount: new Prisma.Decimal(discountAmount),
       isManual: true,
       // B2: FREE_PRODUCT dirigido al renglón premiado (cabe por construcción: P11 ya lo topó a lo disponible); % y fijo,
-      // de CUENTA. Los centavos finales los pone el recálculo de abajo.
+      // de CUENTA. Los centavos finales los pone el recálculo de abajo. D1 (hz:6d7988af): la pieza va marcada como REGALO, así
+      // la base de un % de cuenta ya no la cuenta (antes un 10 % sobre $100 regalados + $100 rebajaba $20).
       reparto: comoJson(
         renglonPremiadoId
-          ? nuevoRepartoDirigido(discountAmount, { [renglonPremiadoId]: discountAmount }, { espejo: false })
+          ? nuevoRepartoDirigido(discountAmount, { [renglonPremiadoId]: discountAmount }, { espejo: false, regalo: true })
           : nuevoRepartoDeCuenta({ conPromociones: true }),
       ),
     },
