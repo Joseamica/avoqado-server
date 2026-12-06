@@ -36,6 +36,7 @@ import {
   planDePagoDe,
   planOfferDefinitionV2,
   type CualquierDefinicion,
+  type PlanDeLaVersion,
   type PlanOfferDefinitionV2,
 } from './planOfferV2'
 
@@ -123,17 +124,18 @@ export interface PlanOfferInput {
   PREMIUM: EntradaDelPlan & { features?: string[] }
 }
 
-const CAMPO_DESCONOCIDO = 'Trae un campo que no se conoce.'
+export const CAMPO_DESCONOCIDO = 'Trae un campo que no se conoce.'
 const mayuscula = (campo: string) => `${campo[0].toUpperCase()}${campo.slice(1)}`
-const texto = (campo: string) => z.string({ required_error: `Falta ${campo}.`, invalid_type_error: `${mayuscula(campo)} debe ser texto.` })
-const siNo = (campo: string) =>
+export const texto = (campo: string) =>
+  z.string({ required_error: `Falta ${campo}.`, invalid_type_error: `${mayuscula(campo)} debe ser texto.` })
+export const siNo = (campo: string) =>
   z.boolean({ required_error: `Falta ${campo}.`, invalid_type_error: `${mayuscula(campo)} debe ser sí o no.` })
-const centavos = (campo: string) =>
+export const centavos = (campo: string) =>
   z
     .number({ required_error: `Falta ${campo}.`, invalid_type_error: `${mayuscula(campo)} debe ser un número.` })
     .int(`${mayuscula(campo)} debe ser un número entero de centavos.`)
     .positive(`${mayuscula(campo)} debe ser mayor que cero.`)
-const dias = () =>
+export const dias = () =>
   z
     .number({ required_error: 'Faltan los días de prueba.', invalid_type_error: 'Los días de prueba deben ser un número.' })
     .int('Los días de prueba deben ser un número entero.')
@@ -260,24 +262,9 @@ export function problemasDeLaOferta(
   for (const plan of ['FREE', 'PRO', 'PREMIUM'] as const) {
     const path = `${plan}.displayName`
     const nombre = entrada[plan].displayName.trim()
-    const largo = [...nombre].length
-    if (largo < 2 || largo > 24) {
-      problemas.push({ path, message: 'El nombre debe tener de 2 a 24 caracteres.' })
-      continue
-    }
-    if (!NOMBRE_VALIDO.test(nombre)) {
-      problemas.push({
-        path,
-        message: 'El nombre sólo lleva letras, números, espacios y los signos . + - , y empieza con una letra o un número.',
-      })
-      continue
-    }
-    // B4: ni HTML en un correo (`< > & "`), ni un nombre que el asistente de WhatsApp no podría decir (mismo camino que el bot)
-    if (/[<>&"]/.test(nombre) || !nombreQueElBotPuedeDecir(nombre)) {
-      problemas.push({
-        path,
-        message: 'Este nombre no lo puede decir el asistente de WhatsApp: quita precios, monedas, «IVA», números largos, ligas o correos.',
-      })
+    const problema = problemaDelNombre(nombre)
+    if (problema) {
+      problemas.push({ path, message: problema })
       continue
     }
     const clave = nombre.toLocaleLowerCase('es-MX')
@@ -286,28 +273,45 @@ export function problemasDeLaOferta(
   }
 
   for (const plan of PLANES_PAGADOS) {
-    const { requiresCard, trialDays } = entrada[plan]
-    const diasValidos = requiresCard ? trialDays === 0 || (trialDays >= 10 && trialDays <= 90) : trialDays >= 1 && trialDays <= 90
-    if (!Number.isInteger(trialDays) || !diasValidos) {
-      problemas.push({
-        path: `${plan}.trialDays`,
-        message: requiresCard
-          ? 'Con tarjeta, la prueba es de 0 días (paga hoy) o de 10 a 90 días.'
-          : 'Sin tarjeta, la prueba es de 1 a 90 días.',
-      })
-    }
+    const prueba = problemaDeLaPrueba(entrada[plan].requiresCard, entrada[plan].trialDays)
+    if (prueba) problemas.push({ path: `${plan}.trialDays`, message: prueba })
     for (const periodicidad of PERIODICIDADES) {
       const campo = CAMPO_DEL_NETO[periodicidad]
-      const neto = entrada[plan][campo]
-      const bruto = brutoDeNeto(neto)
-      if (!Number.isInteger(neto) || neto <= 0 || bruto < BRUTO_MINIMO_CENTS || bruto > BRUTO_MAXIMO_CENTS) {
-        problemas.push({ path: `${plan}.${campo}`, message: 'Con IVA, el precio debe quedar entre $10.00 y $100,000.00.' })
-      }
+      const precio = problemaDelPrecio(entrada[plan][campo])
+      if (precio) problemas.push({ path: `${plan}.${campo}`, message: precio })
     }
   }
 
   problemas.push(...problemasDeLasFunciones(entrada, vigente))
   return problemas
+}
+
+/** Lo que está mal en un nombre visible de plan (recortado), o `null`. Las reglas de `problemasDeLaOferta`, para la v1 y la v2. */
+export function problemaDelNombre(displayName: string): string | null {
+  const nombre = displayName.trim()
+  const largo = [...nombre].length
+  if (largo < 2 || largo > 24) return 'El nombre debe tener de 2 a 24 caracteres.'
+  if (!NOMBRE_VALIDO.test(nombre))
+    return 'El nombre sólo lleva letras, números, espacios y los signos . + - , y empieza con una letra o un número.'
+  // B4: ni HTML en un correo (`< > & "`), ni un nombre que el asistente de WhatsApp no podría decir (mismo camino que el bot)
+  if (/[<>&"]/.test(nombre) || !nombreQueElBotPuedeDecir(nombre))
+    return 'Este nombre no lo puede decir el asistente de WhatsApp: quita precios, monedas, «IVA», números largos, ligas o correos.'
+  return null
+}
+
+/** Con tarjeta, 0 días (paga hoy) o de 10 a 90; sin tarjeta, de 1 a 90. `null` si vale. */
+export function problemaDeLaPrueba(requiresCard: boolean, trialDays: number): string | null {
+  const diasValidos = requiresCard ? trialDays === 0 || (trialDays >= 10 && trialDays <= 90) : trialDays >= 1 && trialDays <= 90
+  if (Number.isInteger(trialDays) && diasValidos) return null
+  return requiresCard ? 'Con tarjeta, la prueba es de 0 días (paga hoy) o de 10 a 90 días.' : 'Sin tarjeta, la prueba es de 1 a 90 días.'
+}
+
+/** Un neto (sin IVA, centavos) cuyo precio con IVA queda entre $10.00 y $100,000.00. `null` si vale. */
+export function problemaDelPrecio(netCents: number): string | null {
+  const bruto = brutoDeNeto(netCents)
+  return !Number.isInteger(netCents) || netCents <= 0 || bruto < BRUTO_MINIMO_CENTS || bruto > BRUTO_MAXIMO_CENTS
+    ? 'Con IVA, el precio debe quedar entre $10.00 y $100,000.00.'
+    : null
 }
 
 const TIERS: readonly PlanTier[] = ['FREE', 'PRO', 'PREMIUM']
@@ -327,14 +331,15 @@ function listasDeLaEntrada(entrada: PlanOfferInput, vigente: PlanOfferDefinition
  * Las funciones que una versión trae en sus listas y que ya se retiraron de la venta (dejaron de ser editables), cada una en el
  * plan más bajo que la trae, como UN aviso en el campo de ese plan. `vigente`: lo que ve quien publica; `pendiente`: al reintentar.
  */
-export function problemaDeRetiradas(def: PlanOfferDefinition, cual: 'vigente' | 'pendiente'): { path: string; message: string } | null {
-  const reparto = repartoDeDefinicion(def)
-  const planDe = new Map<string, PlanTier>()
-  for (const tier of TIERS)
-    for (const code of reparto[tier]) if (!CODIGOS_EDITABLES.includes(code) && !planDe.has(code)) planDe.set(code, tier)
-  if (planDe.size === 0) return null
-  const partes = [...planDe].map(
-    ([code, tier]) => `«${FEATURE_CATALOG.find(e => e.featureCode === code)?.name ?? code}» en ${def[tier].displayName}`,
+export function problemaDeRetiradas(def: CualquierDefinicion, cual: 'vigente' | 'pendiente'): { path: string; message: string } | null {
+  // Por rango: con una v1, Gratis, Pro y Premium (los rangos 0, 1 y 2 de `aV2`), como siempre.
+  const planes = [...aV2(def).planes].sort((a, b) => a.rango - b.rango)
+  const dondeEsta = new Map<string, PlanDeLaVersion>()
+  for (const plan of planes)
+    for (const code of plan.features) if (!CODIGOS_EDITABLES.includes(code) && !dondeEsta.has(code)) dondeEsta.set(code, plan)
+  if (dondeEsta.size === 0) return null
+  const partes = [...dondeEsta].map(
+    ([code, plan]) => `«${FEATURE_CATALOG.find(e => e.featureCode === code)?.name ?? code}» en ${plan.displayName}`,
   )
   const trae = partes.length === 1 ? partes[0] : `${partes.slice(0, -1).join(', ')} y ${partes[partes.length - 1]}`
   const una = partes.length === 1
@@ -345,7 +350,30 @@ export function problemaDeRetiradas(def: PlanOfferDefinition, cual: 'vigente' | 
         'saque de los planes; mientras tanto no se puede publicar ningún cambio, ni siquiera de precio.'
       : `No se puede terminar de publicar: esta versión trae ${trae}, y ${retirada}. Descártala; si la versión actual también ` +
         `${una ? 'la' : 'las'} trae, pídele a ingeniería que ${una ? 'la' : 'las'} saque de los planes.`
-  return { path: `${[...planDe.values()][0]}.features`, message }
+  // La v2 nombra cada plan por su id dentro de `planes` (la misma ruta que `problemasDeLaOfertaV2`).
+  return { path: `${def.schemaVersion === 2 ? 'planes.' : ''}${[...dondeEsta.values()][0].id}.features`, message }
+}
+
+/** Lo que está mal en la lista de funciones de UN plan: funciones que no se venden en un plan, repetidas y dependencias. */
+export function problemasDeLaLista(lista: readonly string[]): string[] {
+  const mensajes: string[] = []
+  for (const code of new Set(lista.filter(c => !CODIGOS_EDITABLES.includes(c)))) {
+    // Con su nombre y qué hacer: «Revisar y reintentar» del SUPERADMIN llega aquí con una pendiente que la trae (Codex r4).
+    const nombre = FEATURE_CATALOG.find(e => e.featureCode === code)?.name
+    mensajes.push(
+      nombre
+        ? `«${nombre}» no se puede poner en un plan: quítala o, si esta versión quedó a medias, descártala.`
+        : `Esta función no se puede poner en un plan: ${code}.`,
+    )
+  }
+  for (const code of new Set(lista.filter((c, i) => lista.indexOf(c) !== i))) mensajes.push(`${code} está dos veces.`)
+  for (const code of lista) {
+    if (!CODIGOS_EDITABLES.includes(code)) continue
+    for (const dep of Object.prototype.hasOwnProperty.call(HYBRID_DEPENDENCIES, code) ? HYBRID_DEPENDENCIES[code] : []) {
+      if (!lista.includes(dep)) mensajes.push(`${code} necesita ${dep} en el mismo plan.`)
+    }
+  }
+  return mensajes
 }
 
 function problemasDeLasFunciones(entrada: PlanOfferInput, vigente: PlanOfferDefinition): { path: string; message: string }[] {
@@ -353,27 +381,7 @@ function problemasDeLasFunciones(entrada: PlanOfferInput, vigente: PlanOfferDefi
   const listas = listasDeLaEntrada(entrada, vigente)
   const base = repartoDeDefinicion(vigente)
   for (const tier of TIERS) {
-    const path = `${tier}.features`
-    const lista = listas[tier]
-    for (const code of new Set(lista.filter(c => !CODIGOS_EDITABLES.includes(c)))) {
-      // Con su nombre y qué hacer: «Revisar y reintentar» del SUPERADMIN llega aquí con una pendiente que la trae (Codex r4).
-      const nombre = FEATURE_CATALOG.find(e => e.featureCode === code)?.name
-      problemas.push({
-        path,
-        message: nombre
-          ? `«${nombre}» no se puede poner en un plan: quítala o, si esta versión quedó a medias, descártala.`
-          : `Esta función no se puede poner en un plan: ${code}.`,
-      })
-    }
-    for (const code of new Set(lista.filter((c, i) => lista.indexOf(c) !== i))) {
-      problemas.push({ path, message: `${code} está dos veces.` })
-    }
-    for (const code of lista) {
-      if (!CODIGOS_EDITABLES.includes(code)) continue
-      for (const dep of Object.prototype.hasOwnProperty.call(HYBRID_DEPENDENCIES, code) ? HYBRID_DEPENDENCIES[code] : []) {
-        if (!lista.includes(dep)) problemas.push({ path, message: `${code} necesita ${dep} en el mismo plan.` })
-      }
-    }
+    for (const message of problemasDeLaLista(listas[tier])) problemas.push({ path: `${tier}.features`, message })
   }
   const faltantes = (menor: readonly string[], mayor: readonly string[]) => [...new Set(menor.filter(c => !mayor.includes(c)))].sort()
   const gratis = faltantes(listas.FREE, listas.PRO)

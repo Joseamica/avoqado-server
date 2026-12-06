@@ -62,14 +62,14 @@ export interface PlanDePagoDeLaVersion extends PlanDeLaVersion {
 const USUARIOS_DE_GRATIS_V1 = 2
 
 /** Los planes que toda versión trae: las apps viejas y los registros de hoy los nombran. */
-const PLANES_CLASICOS = ['FREE', 'PRO', 'PREMIUM'] as const
+export const PLANES_CLASICOS = ['FREE', 'PRO', 'PREMIUM'] as const
 
 // ---------------------------------------------------------------------------------------------------------------------
 // El esquema guardado (forma; las reglas de publicar las dice la validación del editor)
 // ---------------------------------------------------------------------------------------------------------------------
 
 const CAMPO_DESCONOCIDO = 'Trae un campo que no se conoce.'
-const ID_DE_PLAN = /^[A-Z][A-Z0-9_]{1,23}$/
+export const ID_DE_PLAN = /^[A-Z][A-Z0-9_]{1,23}$/
 const CODIGO_DE_FUNCION = /^[A-Z][A-Z0-9_]{0,63}$/
 const PERIODICIDADES = ['monthly', 'annual'] as const
 
