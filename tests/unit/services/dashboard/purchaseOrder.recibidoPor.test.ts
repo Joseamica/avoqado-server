@@ -113,6 +113,14 @@ describe('al cerrar la recepción se sella quién recibió', () => {
     expect(datosEscritos()).toMatchObject({ status: PurchaseOrderStatus.PARTIAL })
   })
 
+  it('🔴 un renglón pendiente de 0.000 no cuenta como recibido: «Recalcular» no cierra ni sella la orden (Codex r1 #8)', async () => {
+    mockedPrisma.purchaseOrder.findUnique.mockResolvedValue(orden({ items: [renglon(PurchaseOrderItemStatus.PENDING, 0, 0)] }))
+
+    await recalculatePurchaseOrderStatus(VENUE, PO, STAFF)
+
+    expect(mockedPrisma.purchaseOrder.update).not.toHaveBeenCalled()
+  })
+
   it('NO pisa a quien recibió primero', async () => {
     // Quien cierra una recepción parcial días después no borra al que recibió la
     // primera parte: la primera recepción es la que cuenta.

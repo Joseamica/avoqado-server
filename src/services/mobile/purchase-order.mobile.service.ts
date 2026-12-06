@@ -444,16 +444,11 @@ export async function receiveStock(
       if (llave && (await recepcionYaHechaEnTx(tx, venueId, poId, llave, firma))) {
         return { asientos, insumos, yaRegistrada: true }
       }
-      // El renglón repetido se rechaza DESPUÉS de la constancia: si el número ya entró, su firma es otra y contesta 409 (r3 #2).
-      if (repetido) throw new BadRequestError('Un renglón viene repetido en la recepción. Vuelve a abrir la orden.')
-      const vigente = await tx.purchaseOrder.findFirst({ where: { id: poId, venueId }, select: { status: true } })
-      if (!vigente || !validStatuses.includes(vigente.status)) {
-        throw new BadRequestError(`No se puede recibir stock en estado ${vigente?.status ?? 'desconocido'}`)
-      }
       // Lo recibido de cada renglón se lee bajo el candado. Con número de envío, un renglón que ya no es de la orden detiene todo (sin
       // constancia). Y si otra recepción movió un renglón desde la lectura de arriba, «La orden cambió» (hz:b269897f:D1): el SERVIDOR
       // no sabe si eran las mismas cajas (sumarlas dos veces, familia 2a r6 #1) u otra entrega (antes se perdía con un «éxito», o sin
-      // número bajaba lo que metió la otra), así que no adivina: quien recibe reabre la orden y ve «Ya recibidos» al día.
+      // número bajaba lo que metió la otra), así que no adivina: quien recibe reabre la orden y ve «Ya recibidos» al día. Va antes que el estado: si
+      // la otra recepción cerró o canceló la orden, también es «La orden cambió» y no un 400 (Codex r1 #4).
       const bajoCandado = new Map<string, Prisma.Decimal>()
       const filas = await tx.purchaseOrderItem.findMany({
         where: { purchaseOrderId: poId, id: { in: enviados } },
@@ -466,6 +461,12 @@ export async function receiveStock(
         po.items.some(i => bajoCandado.has(i.id) && !bajoCandado.get(i.id)!.equals(i.quantityReceived))
       ) {
         throw new ConflictError('La orden cambió. Vuelve a abrirla.', 'RECEIVE_ORDER_CHANGED')
+      }
+      // El renglón repetido se rechaza DESPUÉS de la constancia: si el número ya entró, su firma es otra y contesta 409 (r3 #2).
+      if (repetido) throw new BadRequestError('Un renglón viene repetido en la recepción. Vuelve a abrir la orden.')
+      const vigente = await tx.purchaseOrder.findFirst({ where: { id: poId, venueId }, select: { status: true } })
+      if (!vigente || !validStatuses.includes(vigente.status)) {
+        throw new BadRequestError(`No se puede recibir stock en estado ${vigente?.status ?? 'desconocido'}`)
       }
       for (const receiveItem of items) {
         const poItem = po.items.find(i => i.id === receiveItem.itemId)

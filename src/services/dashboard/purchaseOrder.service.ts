@@ -9,7 +9,7 @@ import {
   Unit,
 } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
-import AppError from '../../errors/AppError'
+import AppError, { ConflictError } from '../../errors/AppError'
 import {
   CreatePurchaseOrderDto,
   UpdatePurchaseOrderDto,
@@ -1174,6 +1174,10 @@ export async function receivePurchaseOrder(
           select: { quantityReceived: true, quantityOrdered: true },
         })
         if (!vigente) throw new AppError('Item de orden de compra no encontrado', 404)
+        // Si otra recepción movió el renglón desde la lectura de arriba, «La orden cambió», como `receiveStock` (hz:b269897f:D1):
+        // el SERVIDOR no sabe si eran las mismas cajas u otra entrega (Codex r1 #2). El reintento con llave ya contestó arriba.
+        if (!vigente.quantityReceived.equals(orderItem.quantityReceived))
+          throw new ConflictError('La orden cambió. Vuelve a abrirla.', 'RECEIVE_ORDER_CHANGED')
         const totalReceived = vigente.quantityReceived.add(receivedItem.quantityReceived)
         if (totalReceived.greaterThan(vigente.quantityOrdered)) {
           throw new AppError(
@@ -1281,14 +1285,16 @@ export async function receivePurchaseOrder(
         })
       }
 
-      // Update purchase order metadata
-      await tx.purchaseOrder.update({
-        where: { id: purchaseOrderId },
-        data: {
-          receivedDate: new Date(data.receivedDate),
-          receivedBy: staffId,
-        },
-      })
+      // Quién y cuándo recibió: la PRIMERA entrega, como la función de abajo; la segunda no lo pisa (hz:b269897f:D1, Codex r1 #7).
+      if (!current.receivedBy) {
+        await tx.purchaseOrder.update({
+          where: { id: purchaseOrderId },
+          data: {
+            receivedDate: new Date(data.receivedDate),
+            receivedBy: staffId,
+          },
+        })
+      }
 
       // El estado de la orden se calcula aquí, con la orden bloqueada desde el inicio (Codex r4 #2, hz:a66e7173:D1). Después del
       // commit, un «Dañado» o «No recibido» guardado en medio quedaba pisado por un estado calculado con una lectura vieja.
@@ -2345,14 +2351,16 @@ export async function receiveNoItems(
     throw new AppError('Purchase order not found', 404)
   }
 
-  // Only allow on SHIPPED, CONFIRMED, or RECEIVED orders
+  // También «Parcial» (hz:b269897f:D1, Codex r1 #6): una entrega parcial ya no deja la orden «Recibida», y deshacerla debe seguir
+  // pudiéndose como cuando se cerraba por error.
   const allowedNotProcessedStatuses: PurchaseOrderStatus[] = [
     PurchaseOrderStatus.SHIPPED,
     PurchaseOrderStatus.CONFIRMED,
+    PurchaseOrderStatus.PARTIAL,
     PurchaseOrderStatus.RECEIVED,
   ]
   if (!allowedNotProcessedStatuses.includes(purchaseOrder.status)) {
-    throw new AppError('Can only mark as not processed on orders that are SHIPPED, CONFIRMED, or RECEIVED', 400)
+    throw new AppError('Can only mark as not processed on orders that are SHIPPED, CONFIRMED, PARTIAL, or RECEIVED', 400)
   }
 
   // Repite sola la transacción si choca en un bloqueo mutuo con una venta (40P01, hz:a66e7173:D1). La bitácora nace en cada
@@ -2451,7 +2459,9 @@ export async function updatePurchaseOrderStatusBasedOnItems(
   type Renglon = (typeof purchaseOrder.items)[number]
   const descartado = (i: Renglon) =>
     i.receiveStatus === PurchaseOrderItemStatus.DAMAGED || i.receiveStatus === PurchaseOrderItemStatus.NOT_PROCESSED
-  const resuelto = (i: Renglon) => descartado(i) || i.quantityReceived.gte(i.quantityOrdered)
+  // «Recibido» Y con todo lo ordenado: un renglón pendiente de 0.000 (Codex r1 #8) no cuenta como recibido.
+  const resuelto = (i: Renglon) =>
+    descartado(i) || (i.receiveStatus === PurchaseOrderItemStatus.RECEIVED && i.quantityReceived.gte(i.quantityOrdered))
   const tocado = (i: Renglon) => i.receiveStatus !== PurchaseOrderItemStatus.PENDING || i.quantityReceived.gt(0)
 
   let newStatus = purchaseOrder.status

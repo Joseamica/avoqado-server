@@ -9,7 +9,11 @@ import { Prisma, PurchaseOrderItemStatus, PurchaseOrderStatus, RawMaterialMoveme
 
 import prisma from '@/utils/prismaClient'
 import { receiveStock } from '@/services/mobile/purchase-order.mobile.service'
-import { applyItemReceiveStatusInTx } from '@/services/dashboard/purchaseOrder.service'
+import {
+  applyItemReceiveStatusInTx,
+  receivePurchaseOrder,
+  updatePurchaseOrderStatusBasedOnItems,
+} from '@/services/dashboard/purchaseOrder.service'
 import { aTiempo, esperarBloqueado } from '../../__helpers__/candadosDePostgres'
 
 jest.setTimeout(60_000)
@@ -302,6 +306,69 @@ describe('recepción de la tablet con número de envío (hz:a66e7173:D1, 2a)', (
     // Al reabrir, la segunda entrega entra con un número nuevo.
     await receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 1 }], 'almacen-b', 'envio-b2')
     expect(await saldo(o.mpId)).toBe('2')
+  })
+
+  it('🔴 si la otra recepción CERRÓ la orden en medio, la tablet contesta 409 «La orden cambió» y no un 400 (Codex r1 #4)', async () => {
+    const o = await orden('cerrada-en-medio')
+    const e = estorbo(async tx => {
+      await tx.$queryRaw`SELECT id FROM "PurchaseOrder" WHERE id = ${o.poId} FOR UPDATE`
+      await applyItemReceiveStatusInTx(
+        tx,
+        o.venueId,
+        o.poId,
+        o.renglon,
+        { receiveStatus: PurchaseOrderItemStatus.RECEIVED, quantityReceived: 10 },
+        undefined,
+        [],
+      )
+      await updatePurchaseOrderStatusBasedOnItems(o.poId, undefined, tx)
+    })
+    const pidEstorbo = await e.pid
+    const error = errorDe(receiveStock(o.poId, o.venueId, [{ itemId: o.renglon, receivedQuantity: 2 }], 'staff-1', 'envio-1'))
+    try {
+      expect(await esperarBloqueado(prisma, { bloqueadoPor: [pidEstorbo], consulta: /PurchaseOrder/ })).not.toBeNull()
+    } finally {
+      e.soltar()
+    }
+    await e.fin
+
+    expect(await error).toMatchObject({ statusCode: 409, code: 'RECEIVE_ORDER_CHANGED' })
+    expect(await recibido(o.renglon)).toBe('10')
+    expect(await constancias(o.orgId)).toBe(0)
+  })
+
+  it('🔴 el POST `/receive` también: si otra recepción movió el renglón en medio, 409 «La orden cambió» sin sumar (Codex r1 #2)', async () => {
+    const o = await orden('post-cruce')
+    const e = estorbo(async tx => {
+      await tx.$queryRaw`SELECT id FROM "PurchaseOrder" WHERE id = ${o.poId} FOR UPDATE`
+      await applyItemReceiveStatusInTx(
+        tx,
+        o.venueId,
+        o.poId,
+        o.renglon,
+        { receiveStatus: PurchaseOrderItemStatus.RECEIVED, quantityReceived: 2 },
+        undefined,
+        [],
+      )
+    })
+    const pidEstorbo = await e.pid
+    const error = errorDe(
+      receivePurchaseOrder(o.venueId, o.poId, {
+        receivedDate: new Date().toISOString(),
+        items: [{ purchaseOrderItemId: o.renglon, quantityReceived: 2 }],
+      }),
+    )
+    try {
+      expect(await esperarBloqueado(prisma, { bloqueadoPor: [pidEstorbo], consulta: /PurchaseOrder/ })).not.toBeNull()
+    } finally {
+      e.soltar()
+    }
+    await e.fin
+
+    expect(await error).toMatchObject({ statusCode: 409, code: 'RECEIVE_ORDER_CHANGED' })
+    expect(await recibido(o.renglon)).toBe('2')
+    expect(await saldo(o.mpId)).toBe('2')
+    expect(await entradas(o.mpId)).toBe(1)
   })
 
   it('💰 una entrega de 1.5 kg: el lote, el movimiento y el saldo llevan el mismo número (hz:b269897f:D1, condición de D41)', async () => {

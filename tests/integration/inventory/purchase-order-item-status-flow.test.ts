@@ -1,5 +1,5 @@
 import prisma from '@/utils/prismaClient'
-import { receivePurchaseOrder, updatePurchaseOrderItemStatus } from '@/services/dashboard/purchaseOrder.service'
+import { receiveNoItems, receivePurchaseOrder, updatePurchaseOrderItemStatus } from '@/services/dashboard/purchaseOrder.service'
 import { receiveStock } from '@/services/mobile/purchase-order.mobile.service'
 import { quarantineBatch, releaseBatchFromQuarantine } from '@/services/dashboard/fifoBatch.service'
 import { BatchStatus, PurchaseOrderItemStatus, PurchaseOrderStatus, RawMaterialMovementType } from '@prisma/client'
@@ -490,6 +490,36 @@ describe('Purchase order item status inventory flow', () => {
       expect(await saldo(seed.rawMaterial.id)).toBe('4')
       expect(await huella(seed.venue.id)).toEqual({ lotes: 2, movimientos: 2 })
       expect(await prisma.idempotencyRequest.count({ where: { organizationId: seed.venue.organizationId } })).toBe(0)
+    })
+
+    it('🔴 la segunda entrega no pisa la fecha ni a quien recibió la primera (Codex r1 #7)', async () => {
+      const seed = await seedPurchaseOrder()
+      const entregar = (quantityReceived: number, receivedDate: string) =>
+        receivePurchaseOrder(
+          seed.venue.id,
+          seed.purchaseOrder.id,
+          { receivedDate, items: [{ purchaseOrderItemId: seed.item.id, quantityReceived }] },
+          seed.staff.id,
+        )
+      await entregar(4, '2026-12-01T15:00:00.000Z')
+      await entregar(6, '2026-12-02T15:00:00.000Z')
+
+      const orden = await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: seed.purchaseOrder.id } })
+      expect(orden.status).toBe(PurchaseOrderStatus.RECEIVED)
+      expect(orden.receivedDate?.toISOString()).toBe('2026-12-01T15:00:00.000Z')
+      expect(orden.receivedBy).toBe(seed.staff.id)
+    })
+
+    it('🔴 «No recibido» deshace una entrega parcial del POST aunque la orden ya diga «Parcial» (Codex r1 #6)', async () => {
+      const seed = await seedPurchaseOrder()
+      const antes = await saldo(seed.rawMaterial.id)
+      await recibirPorPost(seed, 4)
+      expect(await estado(seed.purchaseOrder.id)).toBe(PurchaseOrderStatus.PARTIAL)
+
+      await receiveNoItems(seed.venue.id, seed.purchaseOrder.id, {}, seed.staff.id)
+
+      expect(await estado(seed.purchaseOrder.id)).toBe(PurchaseOrderStatus.CANCELLED)
+      expect(await saldo(seed.rawMaterial.id)).toBe(antes)
     })
   })
 })

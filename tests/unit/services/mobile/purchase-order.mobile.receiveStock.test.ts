@@ -213,7 +213,9 @@ describe('receiveStock (mobile) — invariante FIFO y conversión de unidades', 
     // después del commit, donde un «Dañado» guardado en medio quedaba pisado con «Recibida».
     const ordenEnLaTx = {
       findFirst: jest.fn().mockResolvedValueOnce({ status: 'CONFIRMED' }),
-      findUnique: jest.fn().mockResolvedValueOnce(makePo([makeItem({ quantityReceived: new Decimal(5) })])),
+      findUnique: jest
+        .fn()
+        .mockResolvedValueOnce(makePo([makeItem({ quantityReceived: new Decimal(5), receiveStatus: PurchaseOrderItemStatus.RECEIVED })])),
       update: jest.fn().mockResolvedValue({}),
     }
     wireTransaction({ purchaseOrder: ordenEnLaTx })
