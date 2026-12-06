@@ -50,4 +50,4 @@ El ajuste no suma ni resta: **fija el total** de sellos que debe tener la tarjet
 - **«Los sellos de este cliente cambiaron mientras tanto: ahora tiene …»:** alguien le selló una compra mientras ajustabas. Revisa el número nuevo y vuelve a intentar.
 - **«No se pudieron ajustar los sellos»:** lee el mensaje que trae y vuelve a intentar; si se repite, pide que lo revise una persona del equipo de Avoqado.
 - **No sale Ajustar sellos:** te falta el permiso de ajustar la lealtad.
-- **Para cambiar cuántos sellos pide la tarjeta o el premio**, ve a la configuración del programa de lealtad; aquí sólo se corrige la tarjeta de un cliente.
+- **Para cambiar cuántos sellos pide la tarjeta, qué da sello o el premio**, ve a **Clientes > Tarjeta digital**, en «Tu programa de sellos»; aquí sólo se corrige la tarjeta de un cliente.
