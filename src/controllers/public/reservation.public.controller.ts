@@ -1257,6 +1257,8 @@ export async function createReservation(req: Request, res: Response, next: NextF
         confirmationCode: reservation.confirmationCode,
         balanceIds,
         creditsPerBalance: seats,
+        // hz:cf6cbc51:D2: el canje va en otra transacción; si alguien cambia las personas en medio, el canje no cobra.
+        personasAlCrear: reservation.partySize,
         // Fase 0.B: el dueño de los créditos es el customer de la sesión (obligatoria).
         customerId: ((req as any).customerAuth?.customerId as string | undefined) ?? null,
         customerEmail: req.body.guestEmail,

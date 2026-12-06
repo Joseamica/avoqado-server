@@ -20,7 +20,7 @@ jest.mock('@/communication/rabbitmq/gcal-push-consumer', () => ({
 import { Prisma, PrismaClient, CreditPurchaseStatus } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { updateReservation } from '@/services/dashboard/reservation.dashboard.service'
-import { redeemCreditsWithCompensation } from '@/controllers/public/reservation.public.controller'
+import { redeemCreditsForReservation, redeemCreditsWithCompensation } from '@/controllers/public/reservation.public.controller'
 
 const RUN = `${process.pid}-${Date.now()}`
 const H = 3_600_000
@@ -43,7 +43,6 @@ describe('D2 · editar personas mientras el canje tiene la reserva (base real)',
   let venueId: string | undefined
   let reservationId: string
   let customerId: string
-  let purchaseId: string
   let balanceId: string
   let servicioId: string
 
@@ -78,7 +77,6 @@ describe('D2 · editar personas mientras el canje tiene la reserva (base real)',
       },
       select: { id: true, itemBalances: { select: { id: true } } },
     })
-    purchaseId = compra.id
     balanceId = compra.itemBalances[0].id
     const startsAt = new Date(Date.now() + 48 * H)
     reservationId = (
@@ -125,21 +123,18 @@ describe('D2 · editar personas mientras el canje tiene la reserva (base real)',
     let listo!: () => void
     const tomado = new Promise<void>(r => (listo = r))
 
-    // El canje de la página: toma la reserva (FOR UPDATE, como creditRedemption) y escribe −2, sin tocar la fila de la reserva.
+    // El canje REAL de la página, en su propia transacción: toma la reserva, cobra 2 y la toca; espera antes de confirmar.
     const canje = canjeador.$transaction(
       async tx => {
         pid = (await tx.$queryRaw<Array<{ pid: number }>>`SELECT pg_backend_pid() AS pid`)[0].pid
-        await tx.$queryRaw`SELECT id FROM "Reservation" WHERE id = ${reservationId} FOR UPDATE`
-        await tx.creditTransaction.create({
-          data: {
-            venueId: venueId!,
-            customerId,
-            creditPackPurchaseId: purchaseId,
-            creditItemBalanceId: balanceId,
-            type: 'REDEEM',
-            quantity: -2,
-            reservationId,
-          },
+        await redeemCreditsForReservation(tx, {
+          venueId: venueId!,
+          reservationId,
+          confirmationCode: `D2-${RUN}`,
+          balanceIds: [balanceId],
+          creditsPerBalance: 2,
+          customerId,
+          expectedProductIds: [servicioId],
         })
         listo()
         await permiso
@@ -189,6 +184,7 @@ describe('D2 · editar personas mientras el canje tiene la reserva (base real)',
       confirmationCode: reserva.confirmationCode,
       balanceIds: [balanceId],
       creditsPerBalance: 2,
+      personasAlCrear: 2,
       customerId,
       expectedProductIds: [servicioId],
     }).catch(e => e)

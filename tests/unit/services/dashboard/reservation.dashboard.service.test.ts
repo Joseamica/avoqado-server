@@ -3648,6 +3648,31 @@ describe('Reservation Dashboard Service', () => {
         expect(prismaMock.reservation.updateMany).not.toHaveBeenCalled()
       })
 
+      // Codex r4 #3: con un Ilimitado, el aviso del Ilimitado gana al de «lugar repetido» (elegir dos distintos tampoco serviría).
+      it('Ilimitado con el mismo lugar dos veces → el aviso del Ilimitado, no el de lugar repetido', async () => {
+        const reservationService = await import('@/services/dashboard/reservation.dashboard.service')
+        prismaMock.reservation.findFirst.mockResolvedValueOnce(makeClassReservation({ partySize: 1, spotIds: ['0-0'] }))
+        prismaMock.$queryRaw.mockResolvedValueOnce(mockNewSession()).mockResolvedValueOnce([{ total: 0n }])
+        prismaMock.product.findFirst.mockResolvedValueOnce({ layoutConfig: dado } as any)
+        prismaMock.reservation.findMany.mockResolvedValue([])
+        prismaMock.creditTransaction.findMany.mockResolvedValue([
+          { customerId: 'cust-1', creditPackPurchaseId: 'compra-1', creditPackPurchase: { expiresAt: new Date('2099-01-01T00:00:00Z') } },
+        ] as any)
+
+        const err = await reservationService
+          .rescheduleClassReservation({
+            venueId: VENUE_ID,
+            reservationId: 'res-class-1',
+            newClassSessionId: 'new-session',
+            newSpotIds: ['0-2', '0-2'],
+            rescheduledBy: 'CUSTOMER',
+          })
+          .catch(e => e)
+
+        expect(err.code).toBe('CREDIT_UNLIMITED_ONE_SEAT')
+        expect(prismaMock.reservation.updateMany).not.toHaveBeenCalled()
+      })
+
       it('sin lugares nuevos y con los de antes libres → se mueve con los mismos lugares', async () => {
         const reservationService = await import('@/services/dashboard/reservation.dashboard.service')
         prismaMock.reservation.findFirst.mockResolvedValueOnce(makeClassReservation({ partySize: 2, spotIds: ['0-0', '0-2'] }))
