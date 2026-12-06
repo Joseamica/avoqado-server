@@ -126,7 +126,8 @@ function baseEnMemoria(catalogo: Record<string, Fila>) {
   prismaMock.orderDiscount.create.mockImplementation(async ({ data }: any) => {
     const fila = { id: nuevoId('od'), appliedToItemIds: [], discountId: null, usoContado: false, ...plano(data) }
     descuentos.push(fila)
-    return fila
+    // Codex r6 #2: como Postgres, el alta devuelve una COPIA; el recálculo cambia la fila guardada, no lo que recibió el servicio.
+    return { ...fila }
   })
   prismaMock.orderDiscount.update.mockImplementation(async ({ where, data }: any) => {
     const fila = descuentos.find(d => d.id === where.id)
@@ -1075,11 +1076,12 @@ describe('🔴 hz:a3cf9914:D18: un % de cuenta que no rebaja nada (cuenta de pur
     Object.assign(db.ordenes.get(creada.id)!, { discountAmount: 90, total: 10, remainingBalance: 10 })
     const antes = cabecera(db, creada.id)
     // Mientras el 10 % se aplica, el DUEÑO pasa la bebida a la categoría A desde el panel: el recálculo extiende el 100 % a toda la
-    // cuenta y el 10 % queda en $0. Sin el cambio de categoría el 10 % rebajaría $1.
+    // cuenta y el 10 % queda en $0. Sin el cambio de categoría el 10 % rebajaría $10 (se calcula sobre platillo + bebida).
     const crear = prismaMock.orderDiscount.create.getMockImplementation()!
     prismaMock.orderDiscount.create.mockImplementation(async (args: any) => {
       const fila = await crear(args)
-      fila.createdAt = new Date() // como Postgres: la hora del alta (el doble no la pone)
+      // Como Postgres: la hora del alta, en la fila GUARDADA (el doble no la pone y devuelve una copia).
+      db.descuentos.find(d => d.id === fila.id)!.createdAt = new Date()
       bebida.product = { categoryId: 'cat-A' }
       return fila
     })
@@ -1090,13 +1092,13 @@ describe('🔴 hz:a3cf9914:D18: un % de cuenta que no rebaja nada (cuenta de pur
     expect(cabecera(db, creada.id)).toEqual(antes)
   })
 
-  it('🔴 Codex r5 #2: un 0 % sin tope se rechaza diciendo que revise su VALOR (no su tope) y no gasta el uso', async () => {
+  it('🔴 Codex r5 #2: un 0 % sin tope se rechaza diciendo que VALE 0 (no habla del tope) y no gasta el uso', async () => {
     const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { value: 0, maxTotalUses: 100, currentUses: 5 }) })
     deshacerSiTruena(db)
     const cuenta = await cuentaAbierta(db)
     const antes = cabecera(db, cuenta.id)
 
-    await expect(applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1')).rejects.toThrow('revisa su valor en el catálogo')
+    await expect(applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1')).rejects.toThrow('no rebaja nada: vale 0 % en el catálogo')
     expect(db.catalogo[PROMO].currentUses).toBe(5)
     expect(cuenta.filas()).toEqual([])
     expect(cabecera(db, cuenta.id)).toEqual(antes)

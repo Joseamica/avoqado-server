@@ -520,7 +520,7 @@ describe('writer-specific fresh decisions', () => {
     tx.orderDiscount.findMany.mockImplementation(async () => (creada ? [creada] : []))
     // hz:a3cf9914:D18: un descuento que vale $0 ya no se «aplica»: tras el recálculo se rechaza con el motivo y Postgres deshace la
     // fila y el uso (la vuelta atrás se prueba en topeDeUsos.descuentoDeCuenta).
-    await expect(applyOrderDiscount('venue', 'order', 'disc', 'staff')).rejects.toThrow(/vale \$0 en esta cuenta/)
+    await expect(applyOrderDiscount('venue', 'order', 'disc', 'staff')).rejects.toThrow(/su tope en el catálogo es \$0/)
     expect(tx.orderDiscount.create.mock.calls[0][0].data).toMatchObject({ amount: 0, reparto: { alcance: 'CUENTA', tope: 0 } })
   })
 
