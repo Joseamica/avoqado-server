@@ -510,6 +510,102 @@ describe('inter-venue raw-material transfer flow', () => {
     expect([tras.costPerUnit.toString(), tras.avgCostPerUnit.toString()]).toEqual(['20', '20']) // antes: $10
   })
 
+  it('💰 the dispatch rounds the quantity to 3 decimals like the receipt: what leaves equals what arrives (D41 r3 #6)', async () => {
+    const [origen, destino] = await Promise.all([
+      prisma.rawMaterial.create({
+        data: {
+          venueId: sourceVenueId,
+          name: 'Azafrán origen',
+          sku: `AZAFRAN-ORIGEN-${suffix}`,
+          unit: Unit.KILOGRAM,
+          unitType: UnitType.WEIGHT,
+          currentStock: 1,
+          minimumStock: 0,
+          reorderPoint: 0,
+          costPerUnit: 60000,
+          avgCostPerUnit: 60000,
+        },
+      }),
+      prisma.rawMaterial.create({
+        data: {
+          venueId: destinationVenueId,
+          name: 'Azafrán destino',
+          sku: `AZAFRAN-DESTINO-${suffix}`,
+          unit: Unit.KILOGRAM,
+          unitType: UnitType.WEIGHT,
+          currentStock: 0,
+          minimumStock: 0,
+          reorderPoint: 0,
+          costPerUnit: 0,
+          avgCostPerUnit: 0,
+        },
+      }),
+    ])
+    await prisma.stockBatch.create({
+      data: {
+        rawMaterialId: origen.id,
+        venueId: sourceVenueId,
+        batchNumber: `AZAFRAN-${suffix}`,
+        initialQuantity: 1,
+        remainingQuantity: 1,
+        unit: Unit.KILOGRAM,
+        costPerUnit: 60000,
+        receivedDate: new Date('2026-04-01T00:00:00Z'),
+      },
+    })
+    const transfer = await createInterVenueTransfer(
+      destinationVenueId,
+      {
+        mode: InterVenueTransferMode.PULL,
+        sourceVenueId,
+        destinationVenueId,
+        items: [{ sourceRawMaterialId: origen.id, destinationRawMaterialId: destino.id, quantity: 0.003 }],
+      },
+      'staff-requester',
+    )
+    await approveInterVenueTransfer(sourceVenueId, transfer.id, 'staff-approver')
+    const itemId = transfer.items[0].id
+
+    // 0.0004 kg es 0 en 3 decimales: se rechaza sin tocar nada, igual que en la recepción.
+    await expect(
+      dispatchInterVenueTransfer(
+        sourceVenueId,
+        transfer.id,
+        { idempotencyKey: '2c4e6a8b-0d1f-4b3d-8e5a-7c9e1b3d5f40', items: [{ itemId, quantity: 0.0004, shortfallReason: 'faltante' }] },
+        'staff-dispatcher',
+      ),
+    ).rejects.toMatchObject({ statusCode: 400 })
+
+    // 0.0015 kg se guarda como 0.002 en las columnas de 3 decimales: el kardex de la salida debe usar ese mismo 0.002.
+    await dispatchInterVenueTransfer(
+      sourceVenueId,
+      transfer.id,
+      { idempotencyKey: '4e6a8c0d-2f1b-4d5f-a0c7-9e1b3d5f7a41', items: [{ itemId, quantity: 0.0015, shortfallReason: 'faltante' }] },
+      'staff-dispatcher',
+    )
+    const salida = await prisma.rawMaterialMovement.findMany({
+      where: { rawMaterialId: origen.id, type: RawMaterialMovementType.TRANSFER_OUT },
+      select: { quantity: true, costImpact: true },
+      take: 5,
+    })
+    expect(salida.map(m => [m.quantity.toString(), m.costImpact?.toString()])).toEqual([['-0.002', '-120']]) // antes: −$90
+
+    await receiveInterVenueTransfer(
+      destinationVenueId,
+      transfer.id,
+      { idempotencyKey: '6a8c0e1f-4b3d-4f7a-b2e9-1b3d5f7a9c42', items: [{ itemId, quantity: 0.002 }] },
+      'staff-receiver',
+    )
+    const entrada = await prisma.rawMaterialMovement.findMany({
+      where: { rawMaterialId: destino.id, type: RawMaterialMovementType.TRANSFER_IN },
+      select: { costImpact: true },
+      take: 5,
+    })
+    expect(entrada.map(m => m.costImpact?.toString())).toEqual(['120'])
+    const lote = await prisma.stockBatch.findFirstOrThrow({ where: { rawMaterialId: origen.id }, select: { remainingQuantity: true } })
+    expect(lote.remainingQuantity.toString()).toBe('0.998')
+  })
+
   it('rejects the operation when either venue loses entitlement', async () => {
     await prisma.venueFeature.update({
       where: { venueId_featureId: { venueId: destinationVenueId, featureId } },

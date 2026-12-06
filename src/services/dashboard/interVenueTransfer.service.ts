@@ -446,9 +446,11 @@ export async function dispatchInterVenueTransfer(
       for (const item of transfer.items) {
         const dispatchItem = dispatchItems.get(item.id)
         if (!dispatchItem) throw new AppError('La salida contiene un insumo ajeno al traslado', 400)
-        const quantity = new Decimal(dispatchItem.quantity)
+        // Las columnas guardan 3 decimales: la salida se redondea igual que la recepción, para que el kardex del origen y lo que
+        // recibe el destino usen la MISMA cantidad (D41 r3 #6: 0.0015 kg sacaba $90 y el destino recibía 0.002 kg por $120).
+        const quantity = new Decimal(dispatchItem.quantity).toDecimalPlaces(3)
+        if (!quantity.greaterThan(0)) throw new AppError('La cantidad enviada debe ser de al menos 0.001', 400)
         assertTransferQuantities({ requested: item.quantityRequested, dispatched: quantity, received: 0, varianceResolved: 0 })
-        if (!quantity.greaterThan(0)) throw new AppError('Cada cantidad enviada debe ser mayor que cero', 400)
         if (quantity.lessThan(item.quantityRequested) && !dispatchItem.shortfallReason?.trim()) {
           throw new AppError('Indica el motivo de la cantidad no despachada', 400)
         }
