@@ -3339,7 +3339,7 @@ describe('Task4 receipt coverage', () => {
         },
         affectedRefs: [
           { kind: 'Order', id: m.refs.orderId },
-          { kind: 'OrderDiscount', id: r.row.id },
+          { kind: 'OrderDiscount', id: r.row.id as string },
         ],
       }
     }

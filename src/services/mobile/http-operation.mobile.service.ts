@@ -145,7 +145,8 @@ const responses = {
       .strict(),
   ),
   splitOrderBySeat: responseWith(z.object({ source: seatResult, created: z.array(seatResult) }).strict()),
-  applyOrderDiscount: responseWith(totalsSchema.extend({ orderDiscountId: idSchema, name: text, amount: n })),
+  // D13: una cortesía del catálogo sin tope regala los platillos y no deja fila (`orderDiscountId: null`; las apps no leen el cuerpo).
+  applyOrderDiscount: responseWith(totalsSchema.extend({ orderDiscountId: idSchema.nullable(), name: text, amount: n })),
   compWholeOrder: responseWith(totalsSchema.extend({ itemsComped: z.number().int(), compedAmount: n, reason: text })),
   updateOrderDetails: responseWith(
     z
@@ -237,6 +238,18 @@ const compWholeEnvelope = z.discriminatedUnion('outcome', [
   compWholeBase.options[0].extend({ effects: z.object({ discountBenefits: z.array(discountBenefitSchema) }).strict() }),
   compWholeBase.options[1],
 ])
+// D13 (Codex plan-b r1 #9): la cortesía del catálogo sin tope guarda lo que regresó al regalar (como «Cortesía en la cuenta»); los
+// recibos de un descuento normal (y los viejos) no traen efectos.
+const applyDiscountBase = receiptFor('applyOrderDiscount', orderRefs.extend({ discountId: idSchema }), responses.applyOrderDiscount)
+const applyDiscountEnvelope = z.discriminatedUnion('outcome', [
+  applyDiscountBase.options[0].extend({
+    effects: z
+      .object({ discountBenefits: z.array(discountBenefitSchema) })
+      .strict()
+      .optional(),
+  }),
+  applyDiscountBase.options[1],
+])
 const removalBase = receiptFor('removeOrderDiscount', orderRefs.extend({ orderDiscountId: idSchema }), responses.removeOrderDiscount)
 const removalEnvelope = z.discriminatedUnion('outcome', [
   removalBase.options[0].extend({
@@ -252,7 +265,7 @@ export const envelopeSchema = z.union([
   schemaOf(receiptFor('applyServiceCharge', orderRefs.extend({ serviceChargeId: idSchema }), responses.applyServiceCharge)),
   schemaOf(receiptFor('mergeOrders', orderRefs.extend({ sourceOrderId: idSchema }), responses.mergeOrders)),
   schemaOf(receiptFor('splitOrderBySeat', orderRefs, responses.splitOrderBySeat)),
-  schemaOf(receiptFor('applyOrderDiscount', orderRefs.extend({ discountId: idSchema }), responses.applyOrderDiscount)),
+  schemaOf(applyDiscountEnvelope),
   schemaOf(compWholeEnvelope),
   schemaOf(receiptFor('updateOrderDetails', orderRefs, responses.updateOrderDetails)),
   schemaOf(receiptFor('cancelOrder', orderRefs, responses.cancelOrder)),

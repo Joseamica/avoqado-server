@@ -94,12 +94,18 @@ import {
   devolverUsoDelDescuentoEnTx,
   etiquetarFilaDelImporteLibreEnTx,
   sumarUsosDeVentaEnTx,
+  tomarDescuentoEnTx,
 } from '../shared/usoDelDescuento'
 import { anotarEnvioEnTx, envioYaHechoEnTx, firmaDelManual, type DescuentoManualDeMesa } from '../shared/llaveDelDescuentoDeMesa'
 import { apartarCupon, cuponDeLaVenta, ligarCupon, montoDelCupon, textoDeRechazoDeCupon } from '../shared/cuponDeLaVenta'
 import { aCentavos, comoJson, esFilaDeValeV7, nuevoRepartoDeCuenta, porcentajeEnCentavos } from '../shared/repartoDescuento'
 import { descuentoComoLoCobroLaTpvVieja } from '../shared/descuentoDeTpvVieja'
-import { conservarDescuentoHistorico, revertirDescuentoDelRenglon, sincronizarRepartos } from '../shared/repartoDescuentoTx'
+import {
+  conservarDescuentoHistorico,
+  revertirDescuentoDelRenglon,
+  sincronizarRepartos,
+  type ResultadoDeRecorte,
+} from '../shared/repartoDescuentoTx'
 import { applyPromotionToOrder, type PromotionSelection } from '../promotions/promotion.service'
 import { assertVenueSalesEnabled } from '../venueSalesGuard'
 import { paymentCountsAsDrawerCash, TENDER_SEMANTICS_SELECT } from '../shared/tenderSemantics'
@@ -3619,8 +3625,9 @@ export async function applyOrderDiscountInTransaction(
    * D19 (encargo 01765a): `enLaCola` = lo reproduce la cola sin red (APPLY_DISCOUNT): la mesa ya lo dio, el tope no lo rechaza.
    * D6 (hz:1d10e3f9:D6): `autorizadoPor` = el gerente cuyo PIN dio `discounts:apply` a quien no lo tiene (queda como autorizador).
    * D17 (hz:a3cf9914:D17): `horaDelToque` = cuándo lo dio la mesa sin red (sólo con `enLaCola`): el vencimiento se mide ahí, como Mostrador.
+   * D13 (Codex código-b r4 #1): `soloCortesia` = la ruta lo dejó pasar sólo por el permiso de cortesía, sin `discounts:apply`.
    */
-  opciones: { enLaCola?: boolean; autorizadoPor?: string; horaDelToque?: Date } = {},
+  opciones: { enLaCola?: boolean; autorizadoPor?: string; horaDelToque?: Date; soloCortesia?: boolean } = {},
 ) {
   const { recalculateOrderTotals } = await import('./comp-item.mobile.service')
 
@@ -3728,6 +3735,9 @@ export async function applyOrderDiscountInTransaction(
     return { row: { ...fila, amount: amountFinal }, totals: totalesManual, repetida: false as const }
   }
 
+  // D13 (Codex código-b r3 #1): la fila del catálogo se toma ANTES de leerla: tipo, valor y tope (que eligen entre regalar la cuenta o
+  // descontar hasta un monto) salen de la misma versión aunque el DUEÑO la guarde en ese instante.
+  await tomarDescuentoEnTx(tx, venueId, discountId)
   const discount = await tx.discount.findFirst({ where: { id: discountId, venueId } })
   if (!discount) throw new NotFoundError('Descuento no encontrado')
   // D17 (hz:a3cf9914:D17): lo que la mesa dio sin red se mide a la hora del toque; vencer mientras subía ya no lo rechaza.
@@ -3739,6 +3749,10 @@ export async function applyOrderDiscountInTransaction(
   validateDiscountActive(discount, { horaDeLaVenta: vigenteAlTocar ? toque : undefined, enLaCola: opciones.enLaCola })
   // D1 (hz:f34960c5:D1): el tipo se lee bajo el candado; regalar la cuenta pide el permiso de cortesía, como `/comp` y D14.
   if (discount.type === 'COMP' && !puedeRegalar) throw new ForbiddenError('No tienes permiso para dar cortesías', 'PERMISSION_DENIED')
+  // D13 (Codex código-b r4 #1): la ruta lo dejó pasar porque era cortesía; si el DUEÑO lo cambió a un % o fijo en ese instante, el permiso
+  // que se revisó no cubre esta rebaja. Se rechaza; al volver a tocar, la ruta pide el permiso que toca.
+  if (opciones.soloCortesia && discount.type !== 'COMP')
+    throw new ForbiddenError('El descuento cambió mientras lo aplicabas: vuelve a intentarlo', 'PERMISSION_DENIED')
   // D4 (hz:f34960c5:D4): también bajo el candado; el de la ruta ya pidió el PIN si hacía falta.
   const pideAprobacion = pideAprobacionDeGerente(discount)
   if (pideAprobacion && !aprobacion) throw sinAprobacionDelDescuento()
@@ -3756,6 +3770,52 @@ export async function applyOrderDiscountInTransaction(
       (await tx.orderDiscount.count({ where: { orderId, discountId } })) >
         (await tx.orderDiscount.count({ where: { orderId, discountId, reparto: { path: ['deValeV7'], equals: true } } })))
   if (yaAplicado) throw new BadRequestError('Ese descuento ya está aplicado a la cuenta')
+
+  // D4: quién lo aplicó (la membresía de la sesión) y, si pedía aprobación, quién la dio (el gerente del PIN o la propia sesión).
+  const aplico = staffId
+    ? ((await tx.staffVenue.findFirst({ where: { venueId, staffId, active: true }, select: { id: true } }))?.id ?? null)
+    : null
+  let aprobo = (pideAprobacion && aprobacion ? (aprobacion.porPin ?? aplico) : null) ?? opciones.autorizadoPor ?? null
+  // 🔴 D6 · B v2 (Codex B r2 #3, plan r1 #4): un gerente quitado ya no autoriza. Quien firma la fila (el del PIN por encabezado, el de
+  // #847, el de la cortesía o el de D4) se lee ACTIVO y queda tomado hasta confirmar; la sesión ya se leyó activa arriba. De la cola
+  // nunca se rechaza: entra sin esa firma.
+  if (aprobo && aprobo !== aplico && !(await membresiasVivasEnTx(tx, venueId, [aprobo])).has(aprobo)) {
+    if (!opciones.enLaCola) {
+      throw new GerenteQueAutorizoNoActivoError()
+    }
+    aprobo = null
+  }
+
+  // D13 (hz:a3cf9914:D13, founder 5-dic «b», como Square): una cortesía del catálogo SIN tope es «Cortesía en la cuenta»: regala los
+  // platillos que hay ahora con el nombre del descuento como motivo (el mismo camino que el botón, `COMP_ORDER` y el MCP); lo que llegue
+  // después se cobra. No deja fila de descuento. El uso del catálogo se gasta ANTES de regalar (el catálogo antes que la cuenta) y la
+  // misma transacción lo revierte si la cortesía se rechaza (cuenta sin platillos por regalar); si el dueño borró el descuento en ese
+  // instante, 404 y nada cambia. No regresa si después anulan los platillos (decisión del founder).
+  if (discount.type === 'COMP' && discount.maxDiscountAmount == null) {
+    if (!(await apartarUsoDeMesaEnTx(tx, { venueId, orderId, discountId, enLaCola: opciones.enLaCola, quien: staffId ?? null })))
+      throw new NotFoundError('Descuento no encontrado')
+    const { compWholeOrderInTransaction } = await import('./comp-item.mobile.service')
+    const reason = discount.name.trim() || 'Cortesía'
+    const r = await compWholeOrderInTransaction(tx, { venueId, orderId, reason, staffId, captureBenefits: true })
+    return {
+      row: {
+        id: null,
+        name: discount.name,
+        amount: new Prisma.Decimal(r.compedAmount),
+        authorizedById: aprobo,
+        reason: motivo.reason ?? null,
+      },
+      totals: r.totals,
+      cortesia: {
+        itemsComped: r.items.length,
+        itemIds: r.items.map(i => i.id),
+        compedAmount: r.compedAmount,
+        reason,
+        orderNumber: r.order.orderNumber,
+        recorte: r.recorte,
+      },
+    }
+  }
 
   const subtotal = Number(order.subtotal)
   const value = Number(discount.value)
@@ -3776,8 +3836,13 @@ export async function applyOrderDiscountInTransaction(
   // discountEngine.service.ts.
   const remainingDiscountable = Math.max(0, subtotal - Number(order.discountAmount || 0))
   // D2 (12-nov): el % en centavos enteros, mitad hacia arriba (en pesos flotantes 10 % de $21.35 daba $2.13).
+  // D13: una cortesía CON tope descuenta lo que queda (hasta el tope, abajo), nunca su `value` guardado (100, o 0 si el panel lo esconde).
   const rawAmount =
-    discount.type === 'PERCENTAGE' ? porcentajeEnCentavos(aCentavos(subtotal), discount.value) / 100 : Math.min(value, subtotal)
+    discount.type === 'PERCENTAGE'
+      ? porcentajeEnCentavos(aCentavos(subtotal), discount.value) / 100
+      : discount.type === 'COMP'
+        ? remainingDiscountable
+        : Math.min(value, subtotal)
   // R6 (founder, 2-oct): el tope del catálogo vale al aplicar y, viajando en el reparto, al recalcular. Hoy el móvil lo
   // ignoraba. Un tope que no es nulo cuenta, incluido 0 (Codex r1), igual que el cupón y el motor.
   // Deuda 30-oct: el tope topa el importe de CUALQUIER tipo, como `calculateDiscountPesos` y el motor (un fijo de $30 con tope
@@ -3785,21 +3850,8 @@ export async function applyOrderDiscountInTransaction(
   const topeDelCatalogo = discount.maxDiscountAmount != null ? Number(discount.maxDiscountAmount) : null
   const tope = discount.type === 'PERCENTAGE' ? topeDelCatalogo : null
   const amount = Math.min(rawAmount, topeDelCatalogo ?? Infinity, remainingDiscountable)
-
-  // D4: quién lo aplicó (la membresía de la sesión) y, si pedía aprobación, quién la dio (el gerente del PIN o la propia sesión).
-  const aplico = staffId
-    ? ((await tx.staffVenue.findFirst({ where: { venueId, staffId, active: true }, select: { id: true } }))?.id ?? null)
-    : null
-  let aprobo = (pideAprobacion && aprobacion ? (aprobacion.porPin ?? aplico) : null) ?? opciones.autorizadoPor ?? null
-  // 🔴 D6 · B v2 (Codex B r2 #3, plan r1 #4): un gerente quitado ya no autoriza. Quien firma la fila (el del PIN por encabezado, el de
-  // #847, el de la cortesía o el de D4) se lee ACTIVO y queda tomado hasta confirmar; la sesión ya se leyó activa arriba. De la cola
-  // nunca se rechaza: entra sin esa firma.
-  if (aprobo && aprobo !== aplico && !(await membresiasVivasEnTx(tx, venueId, [aprobo])).has(aprobo)) {
-    if (!opciones.enLaCola) {
-      throw new GerenteQueAutorizoNoActivoError()
-    }
-    aprobo = null
-  }
+  // D13 (Codex plan-b r1 #7): una cortesía sobre una cuenta que ya no tiene nada por descontar no gasta un uso por $0.
+  if (discount.type === 'COMP' && amount <= 0) throw new BadRequestError('La cuenta ya no tiene nada por descontar')
 
   // 🔴 D19 (hz:e82938e1:D19, encargos 01765a y 5b78aa): el uso se GASTA aquí, en la misma transacción y antes de crear la fila. Antes el
   // POS revisaba el tope y nunca sumaba: un «primeros 100» aplicado en Mesas no se acababa. La cuenta ya está tomada; la fila `Discount`
@@ -3850,6 +3902,32 @@ export async function applyOrderDiscountInTransaction(
   return { row: { ...row, amount: final }, totals }
 }
 
+/** D13: lo que la bitácora (ORDER_COMPED) guarda de una cortesía del catálogo, igual en la ruta, la cola y el recibo HTTP. */
+export function datosDeCortesiaDelCatalogo(
+  r: {
+    row: { authorizedById: string | null; reason: string | null }
+    cortesia: {
+      itemsComped: number
+      compedAmount: number
+      reason: string
+      orderNumber: string
+      recorte: Pick<ResultadoDeRecorte, 'retiradas'>
+    }
+  },
+  discountId: string,
+) {
+  return {
+    reason: r.cortesia.reason,
+    items: r.cortesia.itemsComped,
+    amount: r.cortesia.compedAmount,
+    orderNumber: r.cortesia.orderNumber,
+    ...(r.cortesia.recorte.retiradas.length ? { descuentosRetirados: r.cortesia.recorte.retiradas } : {}),
+    discountId,
+    ...(r.row.authorizedById ? { aprobadoPor: r.row.authorizedById } : {}),
+    ...(r.row.reason ? { motivo: r.row.reason } : {}),
+  }
+}
+
 export async function applyOrderDiscount(
   venueId: string,
   orderId: string,
@@ -3858,7 +3936,7 @@ export async function applyOrderDiscount(
   puedeRegalar = false,
   aprobacion?: { porPin?: string },
   motivo: MotivoDeDescuento = {},
-  opciones: { enLaCola?: boolean; autorizadoPor?: string; horaDelToque?: Date } = {},
+  opciones: { enLaCola?: boolean; autorizadoPor?: string; horaDelToque?: Date; soloCortesia?: boolean } = {},
 ) {
   const resultado = await withDeadlockRetry(
     tx => applyOrderDiscountInTransaction(tx, venueId, orderId, discountId, staffId, puedeRegalar, aprobacion, motivo, opciones),
@@ -3869,6 +3947,18 @@ export async function applyOrderDiscount(
   // 7133e3: la misma llave contestó la fila que ya existía; no se aplicó nada nuevo (su bitácora ya se escribió la primera vez).
   if ('repetida' in resultado && resultado.repetida) {
     return { orderDiscountId: row.id, name: row.name, amount: Number(row.amount), ...totals }
+  }
+  // D13: la cortesía del catálogo sin tope queda en la bitácora como la del botón (ORDER_COMPED), con su descuento y quién autorizó.
+  if (resultado.cortesia) {
+    void (await import('../dashboard/activity-log.service')).logAction({
+      action: 'ORDER_COMPED',
+      entity: 'Order',
+      entityId: orderId,
+      staffId,
+      venueId,
+      data: datosDeCortesiaDelCatalogo({ row, cortesia: resultado.cortesia }, discountId as string),
+    })
+    return { orderDiscountId: null, name: row.name, amount: Number(row.amount), ...totals }
   }
 
   void (await import('../dashboard/activity-log.service')).logAction({

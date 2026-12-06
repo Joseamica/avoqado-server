@@ -9,6 +9,7 @@ import {
   conCortesiaSiRegala,
   conPermisoDelDescuentoDeCuenta,
   descuentoDeCuentaDelRequest,
+  pasoSoloPorCortesia,
   pinDeLaCortesia,
   recordarPinDeEditarOrden,
   tieneCortesiaAutorizada,
@@ -204,6 +205,7 @@ describe('D6 (hz:1d10e3f9:D6): el descuento del catálogo de una MESA pide disco
     expect(next).toHaveBeenCalledWith()
     // Con el permiso propio no hay gerente que anotar.
     expect(descuentoDeCuentaDelRequest(req)).toBeUndefined()
+    expect(pasoSoloPorCortesia(req)).toBe(false)
   })
 
   it('sin el permiso: 403 y no sigue', async () => {
@@ -228,6 +230,8 @@ describe('D6 (hz:1d10e3f9:D6): el descuento del catálogo de una MESA pide disco
     const { next } = await correr(req)
     expect(checkPermission).not.toHaveBeenCalled()
     expect(next).toHaveBeenCalledWith()
+    // D13 (Codex código-b r4 #1): el servicio sabe que pasó SÓLO por la cortesía (si bajo su candado ya no lo es, 403).
+    expect(pasoSoloPorCortesia(req)).toBe(true)
   })
 
   it('🔴 Codex r4 #4: «type: COMP» con un descuento ORDINARIO del catálogo: la cortesía no lo cubre, pide discounts:apply', async () => {
