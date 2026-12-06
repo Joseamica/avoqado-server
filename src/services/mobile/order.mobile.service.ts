@@ -3502,8 +3502,9 @@ export async function applyOrderDiscountInTransaction(
    * D19 (encargo 01765a): `enLaCola` = lo reproduce la cola sin red (APPLY_DISCOUNT): la mesa ya lo dio, el tope no lo rechaza.
    * D6 (hz:1d10e3f9:D6): `autorizadoPor` = el gerente cuyo PIN dio `discounts:apply` a quien no lo tiene (queda como autorizador).
    * D13 (Codex código-b r4 #1): `soloCortesia` = la ruta lo dejó pasar sólo por el permiso de cortesía, sin `discounts:apply`.
+   * D15 (hz:a3cf9914:D15): `baseDeLaCola` = los renglones que la caja veía al darla sin red; la cortesía sin tope regala sólo esos.
    */
-  opciones: { enLaCola?: boolean; autorizadoPor?: string; soloCortesia?: boolean } = {},
+  opciones: { enLaCola?: boolean; autorizadoPor?: string; soloCortesia?: boolean; baseDeLaCola?: string[] } = {},
 ) {
   const { recalculateOrderTotals } = await import('./comp-item.mobile.service')
 
@@ -3657,7 +3658,15 @@ export async function applyOrderDiscountInTransaction(
       throw new NotFoundError('Descuento no encontrado')
     const { compWholeOrderInTransaction } = await import('./comp-item.mobile.service')
     const reason = discount.name.trim() || 'Cortesía'
-    const r = await compWholeOrderInTransaction(tx, { venueId, orderId, reason, staffId, captureBenefits: true })
+    // D15: la que llega por la cola con los renglones que la caja veía regala sólo esos (lo que otra caja agregó se cobra).
+    const r = await compWholeOrderInTransaction(tx, {
+      venueId,
+      orderId,
+      reason,
+      staffId,
+      captureBenefits: true,
+      ...(opciones.baseDeLaCola ? { soloRenglones: opciones.baseDeLaCola } : {}),
+    })
     return {
       row: {
         id: null,
@@ -3778,7 +3787,7 @@ export async function applyOrderDiscount(
   puedeRegalar = false,
   aprobacion?: { porPin?: string },
   motivo: MotivoDeDescuento = {},
-  opciones: { enLaCola?: boolean; autorizadoPor?: string } = {},
+  opciones: { enLaCola?: boolean; autorizadoPor?: string; baseDeLaCola?: string[] } = {},
 ) {
   const resultado = await withDeadlockRetry(
     tx => applyOrderDiscountInTransaction(tx, venueId, orderId, discountId, staffId, puedeRegalar, aprobacion, motivo, opciones),

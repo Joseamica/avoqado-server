@@ -282,3 +282,52 @@ describe('regresión: % y fijo del catálogo no cambian', () => {
     expect(regalarCuenta).not.toHaveBeenCalled()
   })
 })
+
+describe('D15 · la cortesía encolada regala sólo los renglones que la caja veía', () => {
+  it('🔴 desde la cola con baseDeLaCola: «Cortesía en la cuenta» recibe esa lista (soloRenglones)', async () => {
+    const { tx } = cuenta(catalogo())
+    await applyOrderDiscountInTransaction(
+      tx,
+      'v1',
+      'o1',
+      'desc-1',
+      'staff-1',
+      true,
+      undefined,
+      {},
+      {
+        enLaCola: true,
+        baseDeLaCola: ['r-tacos', 'sync:intent-7:0'],
+      },
+    )
+    expect(regalarCuenta).toHaveBeenCalledWith(tx, {
+      venueId: 'v1',
+      orderId: 'o1',
+      reason: 'Cortesía de la casa',
+      staffId: 'staff-1',
+      captureBenefits: true,
+      soloRenglones: ['r-tacos', 'sync:intent-7:0'],
+    })
+  })
+
+  it('regresión: un descuento de cuenta que no es cortesía sin tope ignora la lista (se calcula como siempre)', async () => {
+    const { tx, create } = cuenta(catalogo({ type: 'PERCENTAGE', value: new Prisma.Decimal(10) }))
+    await applyOrderDiscountInTransaction(
+      tx,
+      'v1',
+      'o1',
+      'desc-1',
+      'staff-1',
+      true,
+      undefined,
+      {},
+      {
+        enLaCola: true,
+        baseDeLaCola: ['r-tacos'],
+      },
+    )
+    expect(regalarCuenta).not.toHaveBeenCalled()
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(create.mock.calls[0][0].data.appliedToItemIds).toBeUndefined()
+  })
+})

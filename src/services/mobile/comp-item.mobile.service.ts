@@ -144,9 +144,21 @@ export async function compOrderItem(params: { venueId: string; orderId: string; 
  */
 export async function compWholeOrderInTransaction(
   tx: TxConReintento,
-  params: { venueId: string; orderId: string; reason: string; staffId?: string; captureBenefits?: boolean },
+  params: {
+    venueId: string
+    orderId: string
+    reason: string
+    staffId?: string
+    captureBenefits?: boolean
+    /**
+     * hz:a3cf9914:D15: la cortesía que llega por la cola sin red regala SÓLO los renglones que la caja veía al darla (id del SERVIDOR o
+     * `externalId` de lo enviado sin red), si siguen en la cuenta y sin cortesía; lo que otra caja agregó mientras tanto se cobra.
+     * Sin la lista, todo lo que hay (botón, COMP_ORDER, MCP y la ruta en línea).
+     */
+    soloRenglones?: string[]
+  },
 ) {
-  const { venueId, orderId, reason, staffId } = params
+  const { venueId, orderId, reason, staffId, soloRenglones } = params
 
   if (!reason?.trim()) {
     throw new BadRequestError('reason es requerido para dar de cortesía')
@@ -169,10 +181,18 @@ export async function compWholeOrderInTransaction(
   }
 
   const items = await tx.orderItem.findMany({
-    where: { orderId, isCortesia: false },
+    where: {
+      orderId,
+      isCortesia: false,
+      ...(soloRenglones ? { OR: [{ id: { in: soloRenglones } }, { externalId: { in: soloRenglones } }] } : {}),
+    },
     select: { id: true, total: true },
   })
-  if (items.length === 0) throw new BadRequestError('La cuenta no tiene artículos por dar de cortesía')
+  if (items.length === 0) {
+    throw new BadRequestError(
+      soloRenglones ? 'Los productos de la cortesía ya no están en la cuenta' : 'La cuenta no tiene artículos por dar de cortesía',
+    )
+  }
 
   // R7-1 y P5, como en `compOrderItem`: conservar el resto de cabecera y retirar lo dirigido a los renglones ANTES de regalarlos.
   await conservarDescuentoHistorico(tx, orderId, order.discountAmount)

@@ -1163,6 +1163,60 @@ describe('sync.mobile.service processIntents', () => {
     expect(acks[0]).toMatchObject({ status: 'ACKED', result: { orderId: 'order-10', version: 4 } })
   })
 
+  it('D15: la cortesía encolada cuyos renglones ya no están ⇒ REJECTED visible (negocio), nunca RETRY', async () => {
+    ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ version: 4 })
+    const { BadRequestError } = jest.requireActual('@/errors/AppError')
+    const message = 'Los productos de la cortesía ya no están en la cuenta'
+    ;(orderMobileService.applyOrderDiscount as jest.Mock).mockRejectedValueOnce(new BadRequestError(message))
+    const acks = await processIntents(
+      baseParams([
+        { id: 'i-d15-r', type: 'APPLY_DISCOUNT', payload: { orderId: 'order-10', discountId: 'disc-comp', baseItemIds: ['item-borrado'] } },
+      ]),
+    )
+    expect(acks[0]).toEqual({ id: 'i-d15-r', status: 'REJECTED', errorCode: 'BUSINESS_RULE', message })
+  })
+
+  it('D15: APPLY_DISCOUNT con baseItemIds le pasa al servicio los renglones que veía la caja, sin repetidos', async () => {
+    ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ version: 6 })
+    const acks = await processIntents(
+      baseParams([
+        {
+          id: 'i-d15',
+          type: 'APPLY_DISCOUNT',
+          payload: { orderId: 'order-10', discountId: 'cortesia-1', baseItemIds: ['item-a', 'sync:i-ronda:0', 'item-a'] },
+        },
+      ]),
+    )
+    expect(orderMobileService.applyOrderDiscount).toHaveBeenCalledWith(
+      VENUE,
+      'order-10',
+      'cortesia-1',
+      STAFF,
+      true,
+      {},
+      {},
+      {
+        enLaCola: true,
+        baseDeLaCola: ['item-a', 'sync:i-ronda:0'],
+      },
+    )
+    expect(acks[0]).toMatchObject({ status: 'ACKED' })
+  })
+
+  it.each([
+    ['no es lista', 'item-a'],
+    ['lista vacía', []],
+    ['un renglón vacío', ['item-a', '  ']],
+    ['un renglón que no es texto', ['item-a', 7]],
+    ['más del tope', Array.from({ length: 501 }, (_, k) => `item-${k}`)],
+  ])('D15: APPLY_DISCOUNT con baseItemIds mal formado (%s) queda REJECTED sin tocar la cuenta', async (_caso, baseItemIds) => {
+    const acks = await processIntents(
+      baseParams([{ id: 'i-d15-x', type: 'APPLY_DISCOUNT', payload: { orderId: 'order-10', discountId: 'cortesia-1', baseItemIds } }]),
+    )
+    expect(orderMobileService.applyOrderDiscount).not.toHaveBeenCalled()
+    expect(acks[0]).toMatchObject({ status: 'REJECTED', errorCode: 'INVALID_PAYLOAD' })
+  })
+
   it('7133e3: APPLY_DISCOUNT con `manual` delega el descuento manual con SU llave, el motivo y la marca de la cola', async () => {
     ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ version: 5 })
     const llave = '6f1c2a3b-4d5e-4f60-8a71-9b0c1d2e3f40'

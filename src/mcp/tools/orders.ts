@@ -545,7 +545,7 @@ export function registerOrderTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'pos_sync_status',
-    'Offline-first: últimos intents reproducidos al reconectar. Incluye abrir/cobrar, mutaciones de cuenta, separar/fusionar, KDS_TICKET_MARK (marca general legacy) y KDS_ITEM_PROGRESS (liberar, preparar, listo, entregar o corregir cantidades por producto). Muestra dispositivo y ACKED / REJECTED con errorCode / PROCESSING. Los conflictos de preparación requieren revisión visible; RETRY es transitorio y no se persiste. Answers "¿qué se sincronizó al volver el internet? ¿qué operación requiere revisión?". Pass venueId.',
+    'Offline-first: últimos intents reproducidos al reconectar. Incluye abrir/cobrar, mutaciones de cuenta, separar/fusionar, KDS_TICKET_MARK (marca general legacy) y KDS_ITEM_PROGRESS (liberar, preparar, listo, entregar o corregir cantidades por producto). Muestra dispositivo y ACKED / REJECTED con errorCode / PROCESSING. Los conflictos de preparación requieren revisión visible; RETRY es transitorio y no se persiste. Una cortesía del catálogo dada sin red regala sólo los productos que la caja veía al darla; lo que otra caja agregó después se cobra completo. Answers "¿qué se sincronizó al volver el internet? ¿qué operación requiere revisión?". Pass venueId.',
     {
       venueId: z.string().describe('Venue cuyos replays offline leer (must be in your scope)'),
       limit: z.number().int().min(1).max(200).optional().describe('Máximo de intents (default 50)'),

@@ -2233,6 +2233,10 @@ async function applyOrderMutation(
       }
       const discountId = typeof p.discountId === 'string' ? p.discountId : null
       if (!discountId) return invalid(intent, 'APPLY_DISCOUNT requiere discountId')
+      // hz:a3cf9914:D15: los renglones que la caja VEÍA al tocar «Aplicar» (id o `externalId` de lo enviado sin red). Opcional: una app
+      // vieja no lo manda y la cortesía queda como en línea. Mal formado ⇒ REJECTED (ignorarlo regalaría lo que otra caja agregó).
+      const base = baseDeLaCola(p.baseItemIds)
+      if (base === 'INVALIDO') return invalid(intent, 'APPLY_DISCOUNT: baseItemIds inválido')
       // D1 (hz:f34960c5:D1): sin red tampoco se regala sin permiso: el servicio rechaza un COMP si quien encoló no trae
       // `orders:comp` (sin `authorizeIntent`, falla cerrado). El tipo sólo se sabe bajo el candado, por eso no va en
       // `requiredPermissionsForIntent`.
@@ -2248,7 +2252,8 @@ async function applyOrderMutation(
         // Encargo f998c8: el motivo viaja en el payload (opcional; uno viejo no lo trae y entra «Sin motivo», nunca REJECTED).
         motivoDelDescuento(p.reason, p.reasonComment),
         // D19 (encargo 01765a): la mesa ya dio el descuento sin red; si el tope se llenó mientras tanto, no se rechaza (el uso cuenta).
-        { enLaCola: true },
+        // D15: una cortesía con `baseDeLaCola` regala sólo esos renglones (los que siguen vivos), no lo que haya al llegar.
+        base ? { enLaCola: true, baseDeLaCola: base } : { enLaCola: true },
       )
       break
     }
@@ -2501,6 +2506,21 @@ async function cuentaAparteDelAparatoSaldada(venueId: string, tableId: string, d
   })
   if (nuevaOTocada) return null
   return (await nadaSuyoQueLiberar(venueId, tableId, nota.entityId)) ? nota.entityId : null
+}
+
+/** Tope de renglones de `baseItemIds` (una cuenta real trae decenas; esto sólo acota un payload hostil). */
+export const TOPE_BASE_DE_LA_COLA = 500
+
+/**
+ * hz:a3cf9914:D15: `baseItemIds` del intent `APPLY_DISCOUNT` = los renglones que la caja veía al aplicar la cortesía sin red, cada uno
+ * con su id del SERVIDOR o el `externalId` (`sync:<intentId>:<idx>`) de lo enviado sin red. Ausente ⇒ `null` (como hoy). Presente
+ * pero mal formado (no lista, vacía, algo que no es texto, más del tope) ⇒ `'INVALIDO'`. Sin repetidos ni vacíos.
+ */
+export function baseDeLaCola(raw: unknown): string[] | null | 'INVALIDO' {
+  if (raw === undefined || raw === null) return null
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > TOPE_BASE_DE_LA_COLA) return 'INVALIDO'
+  if (!raw.every(x => typeof x === 'string' && x.trim().length > 0 && x.length <= 256)) return 'INVALIDO'
+  return [...new Set(raw as string[])]
 }
 
 /**
