@@ -951,7 +951,14 @@ export const CreateProductWithInventorySchema = z.object({
       sku: z.string().max(64).optional(),
       gtin: z.string().max(32).optional(),
       // Lo demás que el asistente manda al crear, con las reglas del alta normal: antes también se tiraba.
-      ...ProductBodyBase.pick({ modifierGroupIds: true, soldByWeight: true, satProductKey: true, satUnitKey: true, objetoImp: true }).shape,
+      ...ProductBodyBase.pick({
+        modifierGroupIds: true,
+        soldByWeight: true,
+        satProductKey: true,
+        satUnitKey: true,
+        objetoImp: true,
+        upfrontPolicy: true, // hz:cf6cbc51:D1: «Pago por adelantado» del alta de servicios también se tiraba
+      }).shape,
       type: z
         .enum([
           'FOOD',

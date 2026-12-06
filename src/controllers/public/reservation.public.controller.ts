@@ -13,6 +13,7 @@ import logger from '../../config/logger'
 import { ReservationStatus } from '@prisma/client'
 import { Prisma } from '@prisma/client'
 import { calculateApplicationFeeWithVAT, toStripeAmount } from '../../services/payments/providers/money'
+import { resolveModifierSelections } from '../../services/reservation/resolveModifierSelections'
 import { getVatRateBps } from '../../services/superadmin/platformSettings.service'
 import { getProvider } from '../../services/payments/provider-registry'
 import {
@@ -131,6 +132,161 @@ export function resolveUpfrontPolicy(
   }
   // Hard fallback so the resolver never returns 'inherit' to consumers.
   return isClass ? 'required' : 'at_venue'
+}
+
+/**
+ * Lo que una cita cobra al reservar, por persona (hz:cf6cbc51:D1, Codex r1 #1). Cada servicio sigue SU regla y se suma el precio
+ * de los que piden prepago, como los depósitos de Square («the total deposit charged is the sum of each service's deposit
+ * amount»; el que no pide nada no suma). Antes decidía sólo el primer servicio: su regla y su precio, por toda la cita. Un id
+ * repetido (el mismo servicio dos veces) cuenta dos veces; un servicio de precio variable (sin precio) no suma.
+ */
+export function prepagoDeLaCitaPorPersona(
+  ids: string[],
+  productos: Array<{ id: string; type?: string | null; price?: Prisma.Decimal | null; upfrontPolicy?: string | null }>,
+  ajustes: { appointmentUpfrontDefault?: string | null; classUpfrontDefault?: string | null },
+): Prisma.Decimal {
+  const porId = new Map(productos.map(p => [p.id, p]))
+  let total = new Prisma.Decimal(0)
+  for (const id of ids) {
+    const p = porId.get(id)
+    if (!p?.price || p.type === 'CLASS' || resolveUpfrontPolicy(p, ajustes) !== 'required') continue
+    total = total.plus(p.price)
+  }
+  return total
+}
+
+export interface CobroDeLaCita {
+  /** Lo que se cobra en línea al reservar (Stripe). */
+  hoy: Prisma.Decimal
+  /** Lo que queda para la cita (total − hoy), sin los servicios de precio variable. */
+  enLaCita: Prisma.Decimal
+  total: Prisma.Decimal
+  precioVariable: boolean
+  /** EN_LINEA: se cobra hoy · EN_EL_LOCAL: la regla pedía cobro y no se puede en línea · SIN_COBRO: nada que cobrar. */
+  forma: 'EN_LINEA' | 'EN_EL_LOCAL' | 'SIN_COBRO'
+  /** Los depósitos que el alta aplica con `paymentPolicyOverride`. */
+  depositos: any
+}
+
+/**
+ * Lo que paga una cita hoy y en la cita, calculado UNA vez en el SERVIDOR (hz:cf6cbc51:D1, dirección A, founder 6-dic). La página
+ * de reservas lo pide antes de confirmar y sólo lo enseña; el alta cobra este mismo número. Antes la página sumaba por su lado y
+ * Codex r2 encontró 7 casos en que lo que enseñaba no era lo que cobraba Stripe.
+ *
+ * 1. Si algún servicio pide «Pago obligatorio al reservar», se cobra la suma de esos servicios × personas (como los depósitos de
+ *    Square) y reemplaza al depósito general. Si esa suma no se puede cobrar en línea (sin Stripe, menos del mínimo o más del
+ *    máximo por cobro), no se cobra nada hoy y TODO queda para la cita: el depósito general tampoco revive (r2 #2).
+ * 2. Si no, el depósito general del negocio, sobre el primer servicio con sus extras (lo mismo que guarda el alta). Sin Stripe,
+ *    todo en la cita; fuera de los límites, el mismo error de antes.
+ */
+export function cobroDeLaCita(e: {
+  ids: string[]
+  servicios: Array<{ id: string; type?: string | null; price?: Prisma.Decimal | null; upfrontPolicy?: string | null }>
+  leadId: string
+  personas: number
+  extras: Prisma.Decimal
+  ajustes: { payments?: { appointmentUpfrontDefault?: string | null; classUpfrontDefault?: string | null }; deposits?: any }
+  cobroEnLinea: boolean
+  limitesCentavos: { min: number; max: number }
+}): CobroDeLaCita {
+  const porId = new Map(e.servicios.map(p => [p.id, p]))
+  let conocidos = new Prisma.Decimal(0)
+  let precioVariable = false
+  for (const id of e.ids) {
+    const p = porId.get(id)
+    if (p?.price == null) precioVariable = true
+    else conocidos = conocidos.plus(p.price)
+  }
+  const total = conocidos.plus(e.extras).mul(e.personas)
+  const resultado = (forma: CobroDeLaCita['forma'], hoy: Prisma.Decimal, depositos: any): CobroDeLaCita => ({
+    hoy,
+    enLaCita: Prisma.Decimal.max(total.minus(hoy), 0),
+    total,
+    precioVariable,
+    forma,
+    depositos,
+  })
+  const sinDepositos = { ...(e.ajustes.deposits ?? {}), enabled: false, mode: 'none' }
+  const cabe = (monto: Prisma.Decimal) => {
+    const centavos = toStripeAmount(monto)
+    return centavos >= e.limitesCentavos.min && centavos <= e.limitesCentavos.max
+  }
+
+  const prepago = prepagoDeLaCitaPorPersona(e.ids, e.servicios, e.ajustes.payments ?? {}).mul(e.personas)
+  if (prepago.gt(0)) {
+    if (!e.cobroEnLinea || !cabe(prepago)) return resultado('EN_EL_LOCAL', new Prisma.Decimal(0), sinDepositos)
+    return resultado('EN_LINEA', prepago, {
+      ...(e.ajustes.deposits ?? {}),
+      enabled: true,
+      mode: 'prepaid',
+      fixedAmount: prepago.toNumber(),
+      percentageOfTotal: null,
+      requiredForPartySizeGte: null,
+      paymentWindowHrs: e.ajustes.deposits?.paymentWindowHrs ?? 24,
+    })
+  }
+
+  const depositos = e.ajustes.deposits
+  if (depositos?.enabled && depositos.mode !== 'none') {
+    if (depositos.mode === 'card_hold') throw new BadRequestError('El modo card_hold aun no esta soportado para reservas publicas')
+    const lider = porId.get(e.leadId)?.price
+    const deposito = reservationService.calculateDepositAmount(
+      depositos,
+      e.personas,
+      lider != null ? lider.plus(e.extras).toNumber() : null,
+    )
+    if (deposito.required && deposito.amount) {
+      if (!e.cobroEnLinea) return resultado('EN_EL_LOCAL', new Prisma.Decimal(0), sinDepositos)
+      const centavos = toStripeAmount(deposito.amount)
+      if (centavos < e.limitesCentavos.min) throw new BadRequestError('El deposito es menor al minimo permitido por Stripe')
+      if (centavos > e.limitesCentavos.max) throw new BadRequestError('El deposito excede el maximo permitido por transaccion')
+      return resultado('EN_LINEA', deposito.amount, depositos)
+    }
+  }
+  return resultado('SIN_COBRO', new Prisma.Decimal(0), depositos)
+}
+
+/** La forma en que la página recibe el cobro: pesos como número, nunca texto (r2 #1: «250» + «400» se pegaba como «250400»). */
+function cobroParaLaPagina(c: CobroDeLaCita) {
+  const pesos = (d: Prisma.Decimal) => d.toDecimalPlaces(2).toNumber()
+  return {
+    aPagarHoy: pesos(c.hoy),
+    aPagarEnLaCita: pesos(c.enLaCita),
+    total: pesos(c.total),
+    precioVariable: c.precioVariable,
+    forma: c.forma,
+  }
+}
+
+/** Lee lo que `cobroDeLaCita` necesita. El riel de Stripe sólo se consulta si hay algo que cobrar, como antes. */
+async function calcularCobroDeLaCita(
+  venueId: string,
+  settings: any,
+  cita: { ids: string[]; personas: number; modifierSelections?: Array<{ productId: string; modifierId: string; quantity?: number }> },
+) {
+  const servicios = await prisma.product.findMany({
+    where: { id: { in: cita.ids }, venueId },
+    select: { id: true, type: true, price: true, upfrontPolicy: true },
+    take: cita.ids.length,
+  })
+  const extras = cita.modifierSelections?.length
+    ? (await resolveModifierSelections(prisma, cita.ids, cita.modifierSelections)).totalDelta
+    : new Prisma.Decimal(0)
+  const hayQueCobrar =
+    prepagoDeLaCitaPorPersona(cita.ids, servicios, settings.payments ?? {}).gt(0) ||
+    (settings.deposits?.enabled === true && settings.deposits.mode !== 'none')
+  const merchant = hayQueCobrar ? await resolveActiveStripeMerchant(venueId) : null
+  const cobro = cobroDeLaCita({
+    ids: cita.ids,
+    servicios,
+    leadId: cita.ids[0],
+    personas: cita.personas,
+    extras,
+    ajustes: settings,
+    cobroEnLinea: !!merchant,
+    limitesCentavos: getStripeChargeBounds(),
+  })
+  return { cobro, merchant, encontrados: servicios }
 }
 
 /**
@@ -1125,51 +1281,36 @@ export async function createReservation(req: Request, res: Response, next: NextF
     let paymentPolicyOverride: NonNullable<reservationService.ReservationWriteContext['paymentPolicyOverride']> = {
       deposits: effectiveDeposits,
     }
-    if (req.body.productId && !req.body.classSessionId) {
-      const upfrontProduct = await prisma.product.findFirst({
-        where: { id: req.body.productId, venueId: venue.id },
-        select: { type: true, price: true, upfrontPolicy: true },
+    // hz:cf6cbc51:D1 (dirección A): el cobro de la cita sale de `cobroDeLaCita`, el mismo cálculo que la página pide antes de
+    // confirmar. Con créditos no hay cobro (abajo).
+    let cobroCita: Awaited<ReturnType<typeof calcularCobroDeLaCita>> | null = null
+    if (req.body.productId && !req.body.classSessionId && !wantsCredits) {
+      cobroCita = await calcularCobroDeLaCita(venue.id, settings, {
+        ids: incomingProductIds.length > 0 ? incomingProductIds : [req.body.productId],
+        personas: Number(req.body.partySize ?? 1),
+        modifierSelections: req.body.modifierSelections,
       })
-      if (upfrontProduct && upfrontProduct.type !== 'CLASS') {
-        const effectivePolicy = resolveUpfrontPolicy(
-          { type: upfrontProduct.type, upfrontPolicy: upfrontProduct.upfrontPolicy },
-          {
-            appointmentUpfrontDefault: settings.payments?.appointmentUpfrontDefault,
-            classUpfrontDefault: settings.payments?.classUpfrontDefault,
-          },
+      const { cobro } = cobroCita
+      // La clienta confirmó viendo otro «A pagar hoy» (la dueña cambió la regla o un precio con la página abierta, r2 #6): no se
+      // guarda nada y la página vuelve a preguntar. Una página vieja no lo manda y sigue como antes.
+      if (
+        typeof req.body.aPagarHoyEsperado === 'number' &&
+        !new Prisma.Decimal(req.body.aPagarHoyEsperado).equals(cobro.hoy.toDecimalPlaces(2))
+      ) {
+        throw new ConflictError(
+          `Lo que pagas hoy cambió: ahora son $${cobro.hoy.toDecimalPlaces(2).toFixed(2)}. Revisa el resumen y vuelve a tocar «Reservar cita».`,
+          'APPOINTMENT_AMOUNT_CHANGED',
+          { cobro: cobroParaLaPagina(cobro) },
         )
-        const cashPrice = Number(upfrontProduct.price ?? 0)
-        const willUseCredits =
-          (typeof req.body.creditItemBalanceId === 'string' && req.body.creditItemBalanceId.length > 0) ||
-          (Array.isArray(req.body.creditItemBalanceIds) && req.body.creditItemBalanceIds.length > 0)
-        const requestedPartySize = Number(req.body.partySize ?? 1)
-        const policyDemandsUpfrontCash = effectivePolicy === 'required' && !willUseCredits && cashPrice > 0
-        if (policyDemandsUpfrontCash) {
-          const total = cashPrice * requestedPartySize
-          const stripePreflight = await resolveActiveStripeMerchant(venue.id)
-          if (stripePreflight) {
-            // Synthesize a `prepaid` deposit so calculateDepositAmount returns
-            // the full price and reservationService.createReservation stamps
-            // depositAmount + status=PENDING. The Stripe checkout block below
-            // then mints the session unchanged.
-            effectiveDeposits = {
-              ...(settings.deposits ?? {}),
-              enabled: true,
-              mode: 'prepaid',
-              fixedAmount: total,
-              percentageOfTotal: null,
-              requiredForPartySizeGte: null,
-              paymentWindowHrs: settings.deposits?.paymentWindowHrs ?? 24,
-            }
-            paymentPolicyOverride = { deposits: effectiveDeposits }
-          } else {
-            appointmentOwesAtVenue = true
-            appointmentOwesAmount = total
-            logger.warn(
-              `⚠️ [APPOINTMENT BOOKING] upfrontPolicy=required but venue ${venue.id} has no Stripe merchant — falling back to pay-at-venue (owes ${total})`,
-            )
-          }
-        }
+      }
+      effectiveDeposits = cobro.depositos
+      paymentPolicyOverride = { deposits: effectiveDeposits }
+      if (cobro.forma === 'EN_EL_LOCAL') {
+        appointmentOwesAtVenue = true
+        appointmentOwesAmount = cobro.enLaCita.toNumber()
+        logger.warn(
+          `⚠️ [APPOINTMENT BOOKING] venue ${venue.id} asks for payment but it cannot be charged online (${cobroCita.merchant ? 'outside Stripe limits' : 'no Stripe merchant'}) — pay at venue (owes ${appointmentOwesAmount})`,
+        )
       }
     }
 
@@ -1181,34 +1322,40 @@ export async function createReservation(req: Request, res: Response, next: NextF
       paymentPolicyOverride = { deposits: effectiveDeposits }
     }
 
-    const depositPreview = await previewDepositRequirement(venue.id, req.body, { ...settings, deposits: effectiveDeposits })
-    const stripeMerchant = depositPreview.required ? await resolveActiveStripeMerchant(venue.id) : null
+    // La cita ya trae su cobro decidido (y sus límites revisados) en `cobroCita`; lo demás (mesas, créditos) sigue por aquí.
+    let stripeMerchant: Awaited<ReturnType<typeof resolveActiveStripeMerchant>> | null = null
+    if (cobroCita) {
+      stripeMerchant = cobroCita.cobro.forma === 'EN_LINEA' ? cobroCita.merchant : null
+    } else {
+      const depositPreview = await previewDepositRequirement(venue.id, req.body, { ...settings, deposits: effectiveDeposits })
+      stripeMerchant = depositPreview.required ? await resolveActiveStripeMerchant(venue.id) : null
 
-    if (depositPreview.required && !stripeMerchant) {
-      // No Stripe rail → we can't collect the deposit online. Don't hard-block the
-      // booking (that left deposit-configured-but-Stripe-less venues unable to take
-      // ANY reservation). Fall back to pay-at-venue: confirm the spot and record the
-      // amount owed on arrival. The dashboard now gates the deposit toggle on an active
-      // Stripe Connect channel, so this is the safety net for venues configured before
-      // that gate (or via API/seed).
-      appointmentOwesAtVenue = true
-      appointmentOwesAmount = depositPreview.amount ?? appointmentOwesAmount
-      effectiveDeposits = { ...(effectiveDeposits ?? {}), enabled: false, mode: 'none' }
-      paymentPolicyOverride = { deposits: effectiveDeposits }
-      logger.warn(
-        `⚠️ [BOOKING] deposit required but venue ${venue.id} has no Stripe merchant — falling back to pay-at-venue (owes ${appointmentOwesAmount})`,
-      )
-    }
-
-    // Stripe deposit bounds — only when we actually have a merchant to charge.
-    if (depositPreview.required && depositPreview.amount && stripeMerchant) {
-      const stripeAmount = toStripeAmount(depositPreview.amount)
-      const bounds = getStripeChargeBounds()
-      if (stripeAmount < bounds.min) {
-        throw new BadRequestError('El deposito es menor al minimo permitido por Stripe')
+      if (depositPreview.required && !stripeMerchant) {
+        // No Stripe rail → we can't collect the deposit online. Don't hard-block the
+        // booking (that left deposit-configured-but-Stripe-less venues unable to take
+        // ANY reservation). Fall back to pay-at-venue: confirm the spot and record the
+        // amount owed on arrival. The dashboard now gates the deposit toggle on an active
+        // Stripe Connect channel, so this is the safety net for venues configured before
+        // that gate (or via API/seed).
+        appointmentOwesAtVenue = true
+        appointmentOwesAmount = depositPreview.amount ?? appointmentOwesAmount
+        effectiveDeposits = { ...(effectiveDeposits ?? {}), enabled: false, mode: 'none' }
+        paymentPolicyOverride = { deposits: effectiveDeposits }
+        logger.warn(
+          `⚠️ [BOOKING] deposit required but venue ${venue.id} has no Stripe merchant — falling back to pay-at-venue (owes ${appointmentOwesAmount})`,
+        )
       }
-      if (stripeAmount > bounds.max) {
-        throw new BadRequestError('El deposito excede el maximo permitido por transaccion')
+
+      // Stripe deposit bounds — only when we actually have a merchant to charge.
+      if (depositPreview.required && depositPreview.amount && stripeMerchant) {
+        const stripeAmount = toStripeAmount(depositPreview.amount)
+        const bounds = getStripeChargeBounds()
+        if (stripeAmount < bounds.min) {
+          throw new BadRequestError('El deposito es menor al minimo permitido por Stripe')
+        }
+        if (stripeAmount > bounds.max) {
+          throw new BadRequestError('El deposito excede el maximo permitido por transaccion')
+        }
       }
     }
 
@@ -1272,7 +1419,7 @@ export async function createReservation(req: Request, res: Response, next: NextF
     // expected amount + a "[PAY-AT-VENUE]" note so the widget and email
     // surface "Debes $X al llegar" and ops can reconcile on arrival.
     if (appointmentOwesAtVenue && appointmentOwesAmount > 0) {
-      const ownerNote = `[PAY-AT-VENUE] Cliente debe $${appointmentOwesAmount} al llegar (venue sin Stripe configurado)`
+      const ownerNote = `[PAY-AT-VENUE] Cliente debe $${appointmentOwesAmount} al llegar (no se pudo cobrar en línea)`
       const mergedSpecialRequests = [reservation.specialRequests ?? null, ownerNote].filter(Boolean).join(' • ') || null
       reservation = await prisma.reservation.update({
         where: { id: reservation.id },
@@ -1457,7 +1604,40 @@ export async function createReservation(req: Request, res: Response, next: NextF
       creditsUsed,
       checkoutUrl,
       owesAtVenue: appointmentOwesAtVenue,
+      // hz:cf6cbc51:D1: lo que pagó hoy y lo que paga en la cita, del mismo cálculo que cobró (la confirmación y el correo lo
+      // enseñan tal cual). Campo nuevo y opcional: las páginas viejas lo ignoran.
+      ...(cobroCita ? { cobro: cobroParaLaPagina(cobroCita.cobro) } : {}),
     })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
+ * POST /public/venues/:venueSlug/reservations/quote — lo que la cita paga hoy y en la cita (hz:cf6cbc51:D1, dirección A). La
+ * página lo pide cada vez que cambian los servicios, los extras o las personas, y sólo lo enseña; el alta cobra lo mismo con
+ * `cobroDeLaCita`. Sólo lee: no aparta ni guarda nada.
+ */
+export async function quoteAppointment(req: Request, res: Response, next: NextFunction) {
+  try {
+    const venue = await resolveVenueBySlug(req.params.venueSlug)
+    const settings = await getReservationSettings(venue.id)
+    if (!settings.publicBooking.enabled) throw new BadRequestError('Las reservaciones en linea no estan habilitadas')
+    const normalizados = normalizeBookedProductIds({ productId: req.body.productId, productIds: req.body.productIds })
+    const ids = normalizados.productIdsWasProvided
+      ? normalizados.productIds
+      : normalizados.leadProductId
+        ? [normalizados.leadProductId]
+        : []
+    if (ids.length === 0) throw new BadRequestError('Elige al menos un servicio')
+    const { cobro, encontrados } = await calcularCobroDeLaCita(venue.id, settings, {
+      ids,
+      personas: Number(req.body.partySize ?? 1),
+      modifierSelections: req.body.modifierSelections,
+    })
+    if (encontrados.length !== ids.length) throw new BadRequestError('Uno o mas productos no pertenecen a este venue')
+    if (encontrados.some(p => p.type === 'CLASS')) throw new BadRequestError('Las clases no se cotizan como cita')
+    res.json(cobroParaLaPagina(cobro))
   } catch (error) {
     next(error)
   }

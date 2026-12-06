@@ -51,6 +51,8 @@ export interface WizardStep1Data {
   satProductKey?: string | null
   satUnitKey?: string | null
   objetoImp?: '01' | '02' | '03' | '04'
+  // Pago por adelantado al reservar (hz:cf6cbc51:D1); sin él, la base deja 'inherit'
+  upfrontPolicy?: 'inherit' | 'required' | 'at_venue' | 'optional'
 }
 
 export interface WizardStep2Data {
@@ -138,6 +140,7 @@ async function crearProductoEnTx(tx: Prisma.TransactionClient, venueId: string, 
       ...(data.soldByWeight ? { unit: Unit.KILOGRAM } : {}),
       ...(data.satProductKey !== undefined && { satProductKey: data.satProductKey }),
       ...(data.satUnitKey !== undefined && { satUnitKey: data.satUnitKey }),
+      ...(data.upfrontPolicy !== undefined && { upfrontPolicy: data.upfrontPolicy }),
       // IVA: sólo `ivaTratamiento`; el trigger de Product deriva la tupla.
       ...normalizarIvaDeProducto({ objetoImp: data.objetoImp }, null, encendido),
       modifierGroups: modifierGroupIds.length

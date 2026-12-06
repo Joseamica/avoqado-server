@@ -71,6 +71,8 @@ export interface CreateProductDto {
   allowCustomAmount?: boolean
   donationCause?: string
 
+  upfrontPolicy?: 'inherit' | 'required' | 'at_venue' | 'optional' // Pago por adelantado al reservar (hz:cf6cbc51:D1)
+
   // Credit Packs
   allowCreditRedemption?: boolean
   requireCreditForBooking?: boolean
@@ -143,6 +145,8 @@ export interface UpdateProductDto {
   suggestedAmounts?: number[]
   allowCustomAmount?: boolean
   donationCause?: string | null
+
+  upfrontPolicy?: 'inherit' | 'required' | 'at_venue' | 'optional' // Pago por adelantado al reservar (hz:cf6cbc51:D1)
 
   // Credit Packs
   allowCreditRedemption?: boolean
@@ -717,6 +721,9 @@ export async function createProduct(venueId: string, productData: CreateProductD
               suggestedAmounts: productFields.suggestedAmounts,
               allowCustomAmount: productFields.allowCustomAmount ?? true,
               donationCause: productFields.donationCause,
+
+              // Pago por adelantado al reservar (hz:cf6cbc51:D1); sin él, la base deja 'inherit'
+              ...(productFields.upfrontPolicy !== undefined && { upfrontPolicy: productFields.upfrontPolicy }),
 
               // Credit Packs
               allowCreditRedemption: productFields.allowCreditRedemption ?? true,

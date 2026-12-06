@@ -287,6 +287,12 @@ export const ProductBodyBase = z.object({
   allowCustomAmount: z.boolean().optional(),
   donationCause: z.string().max(500).optional().nullable(),
 
+  // Pago por adelantado al reservar (hz:cf6cbc51:D1). 'inherit' = la regla del negocio (Ajustes de reservas); lo resuelve
+  // `resolveUpfrontPolicy` al reservar. Antes no estaba aquí y Zod lo tiraba: el DASHBOARD decía «guardado» y no llegaba a la base.
+  upfrontPolicy: z
+    .enum(['inherit', 'required', 'at_venue', 'optional'], { errorMap: () => ({ message: 'El pago por adelantado no es válido' }) })
+    .optional(),
+
   // Credit Packs
   allowCreditRedemption: z.boolean().optional(),
   requireCreditForBooking: z.boolean().optional(),
