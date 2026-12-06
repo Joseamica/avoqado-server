@@ -10,12 +10,14 @@ jest.mock('@/services/dashboard/planState.service', () => ({
   getPlanStateYSuscripcion: (...a: unknown[]) => mockPlan(...a),
 }))
 import { getVenuePlan } from '@/controllers/dashboard/venue.dashboard.controller'
+import { definicionDePrueba, definicionV2DePrueba } from '@tests/__helpers__/planOfferFixtures'
 
 const llamar = async () => {
   const res: Record<string, jest.Mock> = {}
   res.status = jest.fn(() => res)
   res.json = jest.fn(() => res)
   await getVenuePlan({ params: { venueId: 'v1' } } as never, res as never, jest.fn())
+  return res
 }
 
 beforeEach(() => {
@@ -37,5 +39,25 @@ describe('getVenuePlan · conVersionDelEditor', () => {
     mockVersion.mockResolvedValue({ vigente: null, delEditor: false })
     await llamar()
     expect(mockPlan.mock.calls[0][1]).toMatchObject({ conVersionDelEditor: false })
+  })
+})
+
+describe('getVenuePlan · A7: el plan de una v2, de la MISMA lectura de la oferta', () => {
+  const estado = { planTier: 'PREMIUM', planName: 'Plan Avoqado Premium', basicOffer: null }
+  beforeEach(() => mockPlan.mockResolvedValue({ planState: estado, suscripcion: null }))
+
+  it('con una v2 vigente: planId y planName de la vigente', async () => {
+    const d = definicionV2DePrueba()
+    d.planes[3].displayName = 'Premium Total'
+    mockVersion.mockResolvedValue({ vigente: { number: 4, definition: d }, delEditor: true })
+    const data = (await llamar()).json.mock.calls[0][0].data
+    expect(data).toMatchObject({ planTier: 'PREMIUM', planId: 'PREMIUM', planName: 'Premium Total' })
+  })
+
+  it('con la v1 (o sin vigente legible) la respuesta es la de hoy, sin planId', async () => {
+    mockVersion.mockResolvedValue({ vigente: { number: 3, definition: definicionDePrueba() }, delEditor: true })
+    expect((await llamar()).json.mock.calls[0][0].data).toEqual(estado)
+    mockVersion.mockResolvedValue({ vigente: null, delEditor: true })
+    expect((await llamar()).json.mock.calls[0][0].data).toEqual(estado)
   })
 })

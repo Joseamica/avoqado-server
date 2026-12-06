@@ -7,7 +7,8 @@ import { grantedCapabilityCodes, hasCapabilityGrant, venuesWithCapabilityGrant }
 import { esperarTodas } from '@/services/customer-display/pollWork' // PURO y sin imports: no arrastra nada
 import { daAcceso, ventanaDeAccesoWhere, type FilaConVentana } from './ventanaDeAcceso'
 import { repartosPublicados } from './repartosDeLaOferta'
-import { nombresDeLosPlanes } from '@/services/billing/nombresDeLosPlanes'
+import { nombresDeLosPlanes, vigenteV2ParaMostrar } from '@/services/billing/nombresDeLosPlanes'
+import { vistaDelPlanV2 } from '@/services/billing/planOfferV2'
 import {
   PAID_PLAN_TIER_CODES,
   FREE_TIER_CODES,
@@ -328,6 +329,11 @@ export interface VenuePlanInfo {
   planFeatureTiers?: Record<string, PlanTier | 'NONE'>
   /** Nombre de cada plan en la vigente. */
   planNames?: Record<PlanTier, string>
+  /** A7, sólo con una v2 vigente (`vistaDelPlanV2`): el plan del negocio, su nombre, la escalera y el plan de cada función. */
+  planId?: string
+  planName?: string
+  planFeaturePlans?: Record<string, string>
+  planLadder?: { id: string; nombre: string; rango: number }[]
 }
 
 /**
@@ -385,8 +391,9 @@ export async function getVenuePlanInfo(venueId: string, o: { esperarTodasLasRama
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     }),
     nombresDeLosPlanes(),
+    vigenteV2ParaMostrar(),
   ] as const
-  const [commercialTier, venue, individualCodes, { plan, repartos }, billingPlan, planNames] = await (o.esperarTodasLasRamas
+  const [commercialTier, venue, individualCodes, { plan, repartos }, billingPlan, planNames, v2] = await (o.esperarTodasLasRamas
     ? esperarTodas(ramas)
     : Promise.all(ramas))
   const legacyTier = tierMasAlto(plan.legacy)
@@ -412,6 +419,8 @@ export async function getVenuePlanInfo(venueId: string, o: { esperarTodasLasRama
     commercialPlanTier,
     planFeatureTiers,
     planNames,
+    // A7: sólo con una v2 vigente. Hasta el bloque B el plan del negocio es su tier clásico.
+    ...(v2 ? vistaDelPlanV2(v2.definition, tier, CODIGOS_EDITABLES) : {}),
   }
 }
 

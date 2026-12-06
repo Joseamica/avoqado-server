@@ -384,6 +384,7 @@ export async function observeHybridQuote(venueId: string, body: z.output<typeof 
     await exigirCompraNuevaPermitida(prisma, {
       venueId,
       tier: definition.kind === 'PLAN' ? (definition.planTier ?? null) : null,
+      planId: definition.kind === 'PLAN' ? (definition.planId ?? null) : null,
       basico: isBasicPlanDefinition(publication.definition),
     })
   }
@@ -592,8 +593,14 @@ export async function acceptHybridQuote(venueId: string, staffId: string, quoteI
       // Planes editables (B2, Task 10): con la tx y bajo los candados, ANTES del claim, la misma revisión de venta. La versión ya se
       // comparó arriba, bajo el candado de la oferta (Task 12), para todo carrito: una cotización tomada con la v1 se niega desde la
       // primera publicación del editor aunque la v2 haya reusado la misma publicación híbrida (b2-r2 #9). Lo ya aceptado no pasa por aquí.
-      const lineaDePlan = saved.lines.find(line => line.planTier !== null)
-      await exigirCompraNuevaPermitida(tx, { venueId, tier: lineaDePlan?.planTier ?? null, basico })
+      // A7: una línea de plan por su id (v2) también: con una v2 vigente la decide `planDisponibleParaVender`.
+      const lineaDePlan = saved.lines.find(line => line.planTier !== null || line.planId)
+      await exigirCompraNuevaPermitida(tx, {
+        venueId,
+        tier: lineaDePlan?.planTier ?? null,
+        planId: lineaDePlan?.planId ?? null,
+        basico,
+      })
       // Task 12: TODO carrito, con la vigente leída bajo el candado de la oferta (arriba); un plan que salió de venta ya lo dijo arriba.
       if ((saved.offerVersion ?? 1) !== repartos.vigente) throw offerChanged()
       const claimed = await tx.hybridPurchase.updateMany({

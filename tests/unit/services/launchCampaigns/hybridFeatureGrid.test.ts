@@ -248,4 +248,58 @@ describe('bestOffersByProduct', () => {
     expect(best.get('PLAN:PRO')).toMatchObject({ kind: 'PLAN', planTier: 'PRO', price: 1158.84 })
     expect(best.get('PLAN:BASICO_2')).toMatchObject({ kind: 'PLAN', planTier: null })
   })
+
+  describe('A7: con una v2 vigente, el catálogo lee el mismo estado de venta que la compra', () => {
+    const { definicionV2DePrueba, punteroA } = jest.requireActual<typeof import('@tests/__helpers__/planOfferFixtures')>(
+      '@tests/__helpers__/planOfferFixtures',
+    )
+    const conPro = (estado: 'EN_VENTA' | 'OCULTO' | 'RETIRADO') => {
+      const d = definicionV2DePrueba()
+      d.planes[2].estado = estado
+      if (estado === 'OCULTO') d.planes[2].ligaToken = 'liga_de_prueba_123456'
+      prismaMock.planOfferPointer.findUnique.mockResolvedValue(punteroA('ver_v4', 4, d) as never)
+    }
+    const filas = () => {
+      prismaMock.$queryRaw
+        .mockReset()
+        .mockResolvedValueOnce([
+          row('pub_promo_pro', 'PLAN:PRO', { kind: 'PLAN', planTier: 'PRO', terms: terms(799) }),
+          row('pub_cfdi', 'FEATURE:CFDI', { kind: 'FEATURES', featureCodes: ['CFDI'], terms: terms(599) }),
+        ])
+        .mockResolvedValueOnce([
+          row('pub_list_pro', 'PLAN:PRO', { kind: 'PLAN', planTier: 'PRO', terms: terms(1158.84) }),
+          row('pub_cfdi', 'FEATURE:CFDI', { kind: 'FEATURES', featureCodes: ['CFDI'], terms: terms(599) }),
+        ])
+    }
+    afterEach(() => prismaMock.planOfferPointer.findUnique.mockReset())
+
+    it.each(['OCULTO', 'RETIRADO'] as const)('Pro %s: su promoción y su lista no salen; lo demás, igual', async estado => {
+      conPro(estado)
+      filas()
+      const { best, list } = await bestOffersByProduct({ id: 'org', createdAt: orgCreatedAt }, new Date(now))
+      expect(best.has('PLAN:PRO')).toBe(false)
+      expect(list.has('PLAN:PRO')).toBe(false)
+      expect(best.get('FEATURE:CFDI')).toMatchObject({ publicationId: 'pub_cfdi', price: 599 })
+    })
+
+    it('Pro de vuelta EN_VENTA: su promoción vuelve a salir (con el precio de su lista)', async () => {
+      conPro('EN_VENTA')
+      filas()
+      const { best, list } = await bestOffersByProduct({ id: 'org', createdAt: orgCreatedAt }, new Date(now))
+      expect(best.get('PLAN:PRO')).toMatchObject({ publicationId: 'pub_promo_pro', price: 799, listPrice: 1158.84 })
+      expect(list.get('PLAN:PRO')).toMatchObject({ publicationId: 'pub_list_pro' })
+    })
+
+    it('con la v1 (sin puntero o en forma v1) no se filtra nada, aunque su Pro esté fuera de venta', async () => {
+      const { definicionDePrueba } = jest.requireActual<typeof import('@tests/__helpers__/planOfferFixtures')>(
+        '@tests/__helpers__/planOfferFixtures',
+      )
+      prismaMock.planOfferPointer.findUnique.mockResolvedValue(
+        punteroA('ver_v2', 2, definicionDePrueba({ planes: { PRO: { onSale: false } } })) as never,
+      )
+      filas()
+      const { best } = await bestOffersByProduct({ id: 'org', createdAt: orgCreatedAt }, new Date(now))
+      expect(best.get('PLAN:PRO')).toMatchObject({ publicationId: 'pub_promo_pro' })
+    })
+  })
 })

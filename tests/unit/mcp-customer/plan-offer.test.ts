@@ -15,6 +15,7 @@ import type { McpScope } from '@/mcp/scope'
 import { auditMcpWrite } from '@/mcp/audit'
 import { ConflictError, NotFoundError } from '@/errors/AppError'
 import { planOfferInput } from '@/services/billing/planOffer'
+import { definicionV2DePrueba, entradaV2Valida } from '@tests/__helpers__/planOfferFixtures'
 import {
   descartarPublicacion,
   estadoDeLaOferta,
@@ -784,5 +785,98 @@ describe('las funciones de cada plan (F2 Task 14)', () => {
     expect(r.ok).toBe(true)
     expect(r.avisos).toBeUndefined()
     expect(r.pagadasAparte).toBeUndefined()
+  })
+})
+
+describe('A7: el MCP lee y publica una oferta v2 (planes libres)', () => {
+  const LIGA = 'liga_del_basico_000001'
+  const estadoV2 = () => {
+    const d = definicionV2DePrueba()
+    d.planes[1].estado = 'OCULTO'
+    d.planes[1].ligaToken = LIGA
+    const entradaV2 = entradaV2Valida()
+    entradaV2.planes[1].estado = 'OCULTO'
+    return estado({ vigente: { ...estado().vigente, definition: d, entradaV2, ligasDeOcultos: { BASICO_2: LIGA } } })
+  }
+  /** La v2 que se quiere publicar: Básico de vuelta a la venta a $599 + IVA y un plan nuevo «Plus» de $1,199 + IVA. */
+  const nuevaV2 = () => {
+    const e = entradaV2Valida()
+    e.planes[1].monthlyNetCents = 59900
+    e.planes.push({
+      id: 'PLUS_1',
+      displayName: 'Plus',
+      rango: 4,
+      estado: 'EN_VENTA',
+      features: [],
+      usuarios: 10,
+      monthlyNetCents: 119900,
+      annualNetCents: 1199000,
+      requiresCard: true,
+      trialDays: 14,
+    })
+    return e
+  }
+  beforeEach(() => (estadoDeLaOferta as jest.Mock).mockResolvedValue(estadoV2()))
+
+  it('get_plan_offer trae la entradaV2 (centavos sin IVA, lo que acepta publish_plan_offer) y la liga de cada plan oculto', async () => {
+    const r = read(await call('get_plan_offer', {}))
+    expect(r.entradaV2.schemaVersion).toBe(2)
+    expect(r.entradaV2.planes.map((p: { id: string }) => p.id)).toEqual(['FREE', 'BASICO_2', 'PRO', 'PREMIUM'])
+    expect(r.ligasDeOcultos).toEqual({ BASICO_2: LIGA })
+    expect(r.vigente.planes.BASICO_2).toMatchObject({ estado: 'OCULTO', usuarios: 3, mensual: { sinIva: 499, conIva: 578.84 } })
+  })
+
+  it('publish_plan_offer con una v2 sin confirm: vista previa con precio actual → nuevo por plan (uno nuevo sin actual) y no escribe', async () => {
+    const entrada = nuevaV2()
+    const r = read(await call('publish_plan_offer', { entrada, expectedRevision: 4 }))
+    expect(r.requiresConfirmation).toBe(true)
+    expect(vistaPreviaDeLaOferta).toHaveBeenCalledWith(entrada)
+    expect(r.preview.precios).toEqual(
+      expect.arrayContaining([
+        { plan: 'BASICO_2', periodo: 'mensual', actual: { sinIva: 499, conIva: 578.84 }, nuevo: { sinIva: 599, conIva: 694.84 } },
+        { plan: 'PLUS_1', periodo: 'mensual', actual: null, nuevo: { sinIva: 1199, conIva: 1390.84 } },
+      ]),
+    )
+    expect(r.mensaje).toMatch(/BASICO_2 mensual/)
+    expect(r.mensaje).toMatch(/PLUS_1 mensual: nuevo/)
+    expect(publicarVersion).not.toHaveBeenCalled()
+  })
+
+  it('con confirm publica exactamente la v2 y la revisión, y audita', async () => {
+    const entrada = nuevaV2()
+    const r = read(await call('publish_plan_offer', { entrada, expectedRevision: 4, confirm: true }))
+    expect(publicarVersion).toHaveBeenCalledWith(entrada, 4, 'staff-1')
+    expect(r).toMatchObject({ ok: true, publicada: { number: 3 } })
+    expect(auditMcpWrite).toHaveBeenCalledWith(superadmin, expect.objectContaining({ action: 'MCP_PLAN_OFFER_PUBLISHED' }))
+  })
+
+  it('un cuerpo clásico sobre una v2 regresa EDITOR_DESACTUALIZADO como dato', async () => {
+    ;(vistaPreviaDeLaOferta as jest.Mock).mockRejectedValue(
+      new ConflictError('La oferta ya tiene planes nuevos. Recarga la página para editarla', 'EDITOR_DESACTUALIZADO'),
+    )
+    const r = read(await call('publish_plan_offer', { entrada: entradaNueva, expectedRevision: 4 }))
+    expect(r).toMatchObject({ ok: false, codigo: 'EDITOR_DESACTUALIZADO' })
+    expect(publicarVersion).not.toHaveBeenCalled()
+  })
+
+  it('🔴 por el servidor MCP real: el token ata la v2 de la vista previa; confirmar con otra v2 no publica', async () => {
+    const { server, client } = await conectar(superadmin, s => registerPlanOfferTools(s, superadmin))
+    try {
+      const llamar = async (args: Record<string, unknown>) =>
+        JSON.parse(((await client.callTool({ name: 'publish_plan_offer', arguments: args })).content as Array<{ text: string }>)[0].text)
+      const vista = await llamar({ entrada: nuevaV2(), expectedRevision: 4 })
+      expect(vista.requiresConfirmation).toBe(true)
+      const otra = nuevaV2()
+      otra.planes[4].monthlyNetCents = 1
+      const a = await llamar({ ...vista.confirmationArguments, entrada: otra, confirm: true, confirmationToken: vista.confirmationToken })
+      expect(a).toMatchObject({ ok: false, needsInput: true, field: 'confirmationToken' })
+      expect(publicarVersion).not.toHaveBeenCalled()
+      const b = await llamar({ ...vista.confirmationArguments, confirm: true, confirmationToken: vista.confirmationToken })
+      expect(b).toMatchObject({ ok: true })
+      expect(publicarVersion).toHaveBeenCalledWith(nuevaV2(), 4, 'staff-1')
+    } finally {
+      await client.close()
+      await server.close()
+    }
   })
 })

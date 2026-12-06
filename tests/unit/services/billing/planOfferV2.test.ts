@@ -11,6 +11,8 @@ import {
   planDe,
   planDePagoDe,
   planDeLaOferta,
+  planDisponibleParaVender,
+  vistaDelPlanV2,
   planOfferDefinitionV2,
   tierParaAppsViejas,
   type PlanOfferDefinitionV2,
@@ -227,5 +229,97 @@ describe('tier para apps viejas', () => {
   it('FREE se escribe GRATIS en Venue.planTier', () => {
     expect(aPlanTierDeVenue('FREE')).toBe('GRATIS')
     expect(aPlanTierDeVenue('PRO')).toBe('PRO')
+  })
+})
+
+describe('A7: planDisponibleParaVender (la vigente decide qué se vende)', () => {
+  const vigente = (def: unknown) => ({ number: 4, versionId: 'ver_v4', definition: def as PlanOfferDefinitionV2, respaldo: false })
+  const conPro = (cambio: Record<string, unknown>) => {
+    const d = definicionV2DePrueba()
+    Object.assign(d.planes[2], cambio)
+    return vigente(d)
+  }
+  const fuera = { ok: false, codigo: 'PLAN_FUERA_DE_VENTA', mensaje: 'Este plan no está disponible por ahora. Escríbenos' }
+
+  it('EN_VENTA pasa, con o sin liga', () => {
+    expect(planDisponibleParaVender(vigente(definicionV2DePrueba()), 'BASICO_2')).toEqual({ ok: true })
+    expect(planDisponibleParaVender(vigente(definicionV2DePrueba()), 'PRO', 'cualquiera')).toEqual({ ok: true })
+  })
+
+  it('OCULTO sólo pasa con SU liga; sin liga, con otra o con una rotada, no', () => {
+    const v = conPro({ estado: 'OCULTO', ligaToken: 'liga_vigente_de_pro_1234' })
+    expect(planDisponibleParaVender(v, 'PRO', 'liga_vigente_de_pro_1234')).toEqual({ ok: true })
+    expect(planDisponibleParaVender(v, 'PRO')).toEqual(fuera)
+    expect(planDisponibleParaVender(v, 'PRO', 'liga_vieja_ya_rotada_99')).toEqual(fuera)
+    expect(planDisponibleParaVender(v, 'PRO', 'corta')).toEqual(fuera)
+  })
+
+  it('la liga de un plan no abre otro plan oculto', () => {
+    const d = definicionV2DePrueba()
+    Object.assign(d.planes[2], { estado: 'OCULTO', ligaToken: 'liga_de_pro_aaaaaaaaaa' })
+    Object.assign(d.planes[3], { estado: 'OCULTO', ligaToken: 'liga_de_premium_bbbbbb' })
+    expect(planDisponibleParaVender(vigente(d), 'PREMIUM', 'liga_de_pro_aaaaaaaaaa')).toEqual(fuera)
+  })
+
+  it('RETIRADO nunca pasa, ni con una liga', () => {
+    const v = conPro({ estado: 'RETIRADO' })
+    expect(planDisponibleParaVender(v, 'PRO')).toEqual(fuera)
+    expect(planDisponibleParaVender(v, 'PRO', 'liga_vigente_de_pro_1234')).toEqual(fuera)
+  })
+
+  it('quien ya tiene una prueba vigente de ESE plan pasa aunque esté OCULTO o RETIRADO', () => {
+    expect(planDisponibleParaVender(conPro({ estado: 'RETIRADO' }), 'PRO', undefined, { conPruebaVigente: true })).toEqual({ ok: true })
+    expect(
+      planDisponibleParaVender(conPro({ estado: 'OCULTO', ligaToken: 'x'.repeat(22) }), 'PRO', undefined, { conPruebaVigente: true }),
+    ).toEqual({
+      ok: true,
+    })
+  })
+
+  it('un plan que la vigente no trae, no se vende', () => {
+    expect(planDisponibleParaVender(vigente(definicionV2DePrueba()), 'NO_EXISTE')).toEqual(fuera)
+  })
+
+  it('con la v1 lee onSale por aV2 (fuera de venta = RETIRADO)', () => {
+    const v1 = { number: 3, versionId: 'ver_v3', definition: definicionDePrueba({ planes: { PRO: { onSale: false } } }), respaldo: false }
+    expect(planDisponibleParaVender(v1, 'PRO')).toEqual(fuera)
+    expect(planDisponibleParaVender(v1, 'PREMIUM')).toEqual({ ok: true })
+  })
+})
+
+describe('A7: vistaDelPlanV2 (planName, planLadder y planFeaturePlans de data.plan)', () => {
+  const CODIGOS = ['LOYALTY_PROGRAM', 'RESERVATIONS', 'CFDI', 'NO_EXISTE_EN_NINGUNO']
+
+  it('con la v1 (o una versión del editor en forma v1) → null: data.plan no cambia', () => {
+    expect(vistaDelPlanV2(versionUno(), 'PRO', CODIGOS)).toBeNull()
+    expect(vistaDelPlanV2(definicionDePrueba(), 'FREE', CODIGOS)).toBeNull()
+  })
+
+  it('Gratis con la v2: nombre de la vigente; la escalera son los planes a la venta por rango; cada función, el primer plan a la venta que la trae', () => {
+    const d = definicionV2DePrueba()
+    d.planes[3].estado = 'RETIRADO'
+    expect(vistaDelPlanV2(d, 'FREE', CODIGOS)).toEqual({
+      planId: 'FREE',
+      planName: 'Gratis',
+      planLadder: [
+        { id: 'FREE', nombre: 'Gratis', rango: 0 },
+        { id: 'BASICO_2', nombre: 'Básico', rango: 1 },
+        { id: 'PRO', nombre: 'Pro', rango: 2 },
+      ],
+      planFeaturePlans: { LOYALTY_PROGRAM: 'BASICO_2', RESERVATIONS: 'BASICO_2', CFDI: 'NONE', NO_EXISTE_EN_NINGUNO: 'NONE' },
+    })
+  })
+
+  it('un plan retirado que el negocio todavía tiene sale en su escalera (en su rango) con su nombre, pero no se ofrece para una función', () => {
+    const d = definicionV2DePrueba()
+    d.planes[2].estado = 'RETIRADO'
+    d.planes[2].displayName = 'Pro Clásico'
+    d.planes[1].estado = 'OCULTO'
+    d.planes[1].ligaToken = 'liga_de_prueba_123456'
+    const vista = vistaDelPlanV2(d, 'PRO', [...REPARTO_V1.PRO])!
+    expect(vista.planName).toBe('Pro Clásico')
+    expect(vista.planLadder.map(p => p.id)).toEqual(['FREE', 'PRO', 'PREMIUM'])
+    expect(new Set(Object.values(vista.planFeaturePlans))).toEqual(new Set(['PREMIUM']))
+    expect(JSON.stringify(vista)).not.toContain('liga_de_prueba')
   })
 })

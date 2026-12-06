@@ -156,6 +156,12 @@ export interface PlanState {
     canEndProNow: boolean
     discountEndsAt: string | null
   } | null
+  /**
+   * A7, sólo con una v2 vigente: el id del plan del negocio (hasta el bloque B, su tier clásico; `null` sin plan). Con una v2,
+   * `planName` es además el nombre de ese plan en la vigente. Con la v1 el campo no existe y `planName` es el de hoy. Lo pone quien
+   * ya leyó la oferta (`conElPlanDeLaV2`: «Tu plan» y el MCP), nunca `getPlanState`.
+   */
+  planId?: string | null
 }
 
 /** Where "Tu plan" comes from: ONE obligation, with its own tier, price and dates (spec §4.2). */

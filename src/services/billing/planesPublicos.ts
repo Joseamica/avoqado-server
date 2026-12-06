@@ -14,7 +14,7 @@ import { FEATURE_CATALOG, type FeatureCatalogEntry } from '@/config/featureCatal
 import { DESTACADAS_POR_GIRO, type GiroDestacado } from '@/config/destacadasPorGiro'
 import { CODIGOS_EDITABLES } from '@/services/access/repartoDePlanes'
 import { ofertaRota, ofertaVigente, repartoDeDefinicion, type PrecioDeLaVersion } from './planOffer'
-import { planDeLaOferta, planDePagoDe, type PlanDePagoDeLaVersion } from './planOfferV2'
+import { planDeLaOferta, planDePagoDe, planDisponibleParaVender, type PlanDeLaVersion, type PlanDePagoDeLaVersion } from './planOfferV2'
 
 type Db = Prisma.TransactionClient | PrismaClient
 
@@ -34,6 +34,21 @@ export interface PlanPagadoPublico {
   annual: PrecioPublico
 }
 
+/** A7: un plan de la v2 como lo ve cualquiera (sin `stripePriceId`, nombre de producto de Stripe ni liga). */
+export interface PlanPublico {
+  id: string
+  displayName: string
+  rango: number
+  features: string[]
+  usuarios: number | null
+  /** `null` en Gratis. */
+  monthly: PrecioPublico | null
+  annual: PrecioPublico | null
+  requiresCard: boolean
+  /** `null` en Gratis. */
+  trialDays: number | null
+}
+
 export interface PlanesPublicos {
   /** Número de la vigente SÓLO si la publicó el editor (≥ 2); `null` con la v1, el respaldo o sin versiones. */
   offerVersion: number | null
@@ -44,6 +59,11 @@ export interface PlanesPublicos {
   featureNames?: Record<string, FeatureCatalogEntry['names']>
   /** Funciones destacadas por giro, en el orden de las viñetas de la página de precios. */
   destacadasPorGiro?: Record<GiroDestacado, string[]>
+  /**
+   * A7: SÓLO con una v2 vigente. Los planes a la venta en orden de rango; con `liga`, también el OCULTO de esa liga. Gratis, Pro y
+   * Premium siguen además en sus llaves de siempre: las apps de hoy las exigen.
+   */
+  planes?: PlanPublico[]
 }
 
 const NOMBRES_EDITABLES: Record<string, FeatureCatalogEntry['names']> = Object.fromEntries(
@@ -63,9 +83,37 @@ export function planPagadoPublico(plan: PlanDePagoDeLaVersion): PlanPagadoPublic
   }
 }
 
-export async function planesPublicos(db?: Db): Promise<PlanesPublicos> {
+function planPublico(p: PlanDeLaVersion): PlanPublico {
+  const pagado = p.monthly && p.annual
+  return {
+    id: p.id,
+    displayName: p.displayName,
+    rango: p.rango,
+    features: [...p.features],
+    usuarios: p.usuarios,
+    monthly: p.monthly ? precio(p.monthly) : null,
+    annual: p.annual ? precio(p.annual) : null,
+    requiresCard: pagado ? Boolean(p.requiresCard) : false,
+    trialDays: pagado ? (p.trialDays ?? null) : null,
+  }
+}
+
+/** `liga` (A7): la `?liga=` de quien abre la página; abre sólo el plan OCULTO que la tiene hoy. */
+export async function planesPublicos(db?: Db, o: { liga?: string } = {}): Promise<PlanesPublicos> {
   const vigente = await ofertaVigente(db)
   const { definition } = vigente
+  // A7: con una v2, los planes que se le pueden vender a quien abre la página (EN_VENTA, y el OCULTO de su liga).
+  const planes =
+    definition.schemaVersion === 2
+      ? [...definition.planes]
+          .sort((a, b) => a.rango - b.rango)
+          .filter(p => p.estado === 'EN_VENTA' || (p.estado === 'OCULTO' && planDisponibleParaVender(vigente, p.id, o.liga).ok))
+      : null
+  for (const p of planes ?? []) {
+    // Como Pro y Premium abajo: anunciar un precio que el cobro no puede usar es oferta dañada.
+    if (p.monthly && p.annual && (!p.monthly.stripePriceId || !p.annual.stripePriceId))
+      throw ofertaRota(vigente.versionId as string, `la vigente vende ${p.id} sin su precio de Stripe`)
+  }
   if (!vigente.respaldo && vigente.number >= 2) {
     for (const tier of ['PRO', 'PREMIUM'] as const) {
       const plan = planDePagoDe(definition, tier)
@@ -85,5 +133,6 @@ export async function planesPublicos(db?: Db): Promise<PlanesPublicos> {
       GiroDestacado,
       string[]
     >,
+    ...(planes ? { planes: planes.map(planPublico) } : {}),
   }
 }

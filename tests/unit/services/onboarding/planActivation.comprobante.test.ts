@@ -89,7 +89,8 @@ import {
   idsDeLaVersion,
   punteroA,
 } from '@tests/__helpers__/planOfferFixtures'
-import type { CotizacionFirmable } from '@/services/billing/comprobanteDeCotizacion'
+import { verificarCotizacion, type CotizacionFirmable } from '@/services/billing/comprobanteDeCotizacion'
+import { cotizarOferta } from '@/services/billing/cotizacionDeLaOferta'
 import emailService from '@/services/email.service'
 import * as resendService from '@/services/resend.service'
 
@@ -649,7 +650,8 @@ describe('Planes libres (A1): el alta con una oferta v2', () => {
   /** Pro de la v2 cuesta 99900 + IVA = 115884 al mes, con tarjeta y 30 días. */
   const PRO_V2_M = 115884
 
-  it('🔴 revisarComprobanteDelAlta: Pro OCULTO en la v2 → rechazo PLAN_NOT_ON_SALE «Pro»; Pro en venta → acepta el comprobante', () => {
+  // A7: con una v2 (schemaVersion 2) el rechazo es PLAN_FUERA_DE_VENTA de `planDisponibleParaVender` (en A1 era el PLAN_NOT_ON_SALE).
+  it('🔴 revisarComprobanteDelAlta: Pro OCULTO en la v2 sin liga → rechazo PLAN_FUERA_DE_VENTA; Pro en venta → acepta el comprobante', () => {
     const d = definicionV2DePrueba()
     const version = () => ({ number: 4, versionId: 'cv4', definition: d, respaldo: false })
     const ahora = new Date()
@@ -660,9 +662,9 @@ describe('Planes libres (A1): el alta con una oferta v2', () => {
     const { rechazo } = revisarComprobanteDelAlta({ input, organizationId: ORG, version: version(), ahora })
     expect(rechazo).toMatchObject({
       statusCode: 409,
-      code: 'PLAN_NOT_ON_SALE',
-      message: 'El plan Pro ya no está a la venta. Elige otro plan. No se te cobró nada.',
-      details: { tier: 'PRO' },
+      code: 'PLAN_FUERA_DE_VENTA',
+      message: 'Este plan no está disponible por ahora. Escríbenos',
+      details: { planId: 'PRO' },
     })
 
     d.planes[2].estado = 'EN_VENTA'
@@ -684,5 +686,84 @@ describe('Planes libres (A1): el alta con una oferta v2', () => {
       items: [{ price: 'price_v2_pro_m' }],
       description: 'Plan Avoqado Pro Max - Negocio',
     })
+  })
+})
+
+describe('A7: el plan OCULTO del alta, con su liga firmada', () => {
+  const PRO_V2_M = 115884
+  const LIGA = 'liga_de_pro_vigente_01'
+  const ahora = new Date()
+  const conPro = (estado: 'EN_VENTA' | 'OCULTO' | 'RETIRADO') => {
+    const d = definicionV2DePrueba()
+    d.planes[2].estado = estado
+    if (estado === 'OCULTO') d.planes[2].ligaToken = LIGA
+    return { number: 4, versionId: 'cv4', definition: d, respaldo: false }
+  }
+  const revisar = (version: ReturnType<typeof conPro>, ligaToken?: string) =>
+    revisarComprobanteDelAlta({
+      input: {
+        ...BASE,
+        basicPlan: undefined,
+        offer: { expectedFirstChargeCents: 0 },
+        quoteToken: comprobante({ versionNumber: 4, precioCents: PRO_V2_M, ...(ligaToken ? { ligaToken } : {}) }, ahora),
+      },
+      organizationId: ORG,
+      version,
+      ahora,
+    })
+  const fuera = { statusCode: 409, code: 'PLAN_FUERA_DE_VENTA', message: 'Este plan no está disponible por ahora. Escríbenos' }
+
+  it('cotizarOferta: sin liga Pro OCULTO no se ofrece; con SU liga se cotiza y la liga va firmada sólo en Pro; una rotada no abre nada', () => {
+    const sinLiga = cotizarOferta(conPro('OCULTO'), ORG, ahora)
+    expect(sinLiga.planes.PRO).toMatchObject({ onSale: false, monthly: null, annual: null })
+
+    const conLiga = cotizarOferta(conPro('OCULTO'), ORG, ahora, LIGA)
+    expect(conLiga.planes.PRO.onSale).toBe(true)
+    expect(verificarCotizacion(conLiga.planes.PRO.monthly!.quoteToken, ALCANCE, ahora)).toMatchObject({ tier: 'PRO', ligaToken: LIGA })
+    expect(verificarCotizacion(conLiga.planes.PRO.annual!.quoteToken, ALCANCE, ahora).ligaToken).toBe(LIGA)
+    // Premium (en venta) no lleva la liga de otro plan.
+    expect(verificarCotizacion(conLiga.planes.PREMIUM.monthly!.quoteToken, ALCANCE, ahora)).not.toHaveProperty('ligaToken')
+
+    expect(cotizarOferta(conPro('OCULTO'), ORG, ahora, 'liga_rotada_00000000000').planes.PRO).toMatchObject({
+      onSale: false,
+      monthly: null,
+    })
+  })
+
+  it('cotizarOferta: un Pro RETIRADO no se ofrece ni con una liga; uno EN_VENTA no firma la liga que traiga la petición', () => {
+    expect(cotizarOferta(conPro('RETIRADO'), ORG, ahora, LIGA).planes.PRO).toMatchObject({ onSale: false, monthly: null, annual: null })
+    const enVenta = cotizarOferta(conPro('EN_VENTA'), ORG, ahora, LIGA)
+    expect(verificarCotizacion(enVenta.planes.PRO.monthly!.quoteToken, ALCANCE, ahora)).not.toHaveProperty('ligaToken')
+  })
+
+  it('con la v1 (forma v1, versión del editor) la cotización es la de siempre: sin liga en el comprobante', () => {
+    const v1Editor = { number: 2, versionId: 'cv2', definition: v2(), respaldo: false }
+    const oferta = cotizarOferta(v1Editor, ORG, ahora, LIGA)
+    expect(oferta.planes.PRO.onSale).toBe(true)
+    expect(verificarCotizacion(oferta.planes.PRO.monthly!.quoteToken, ALCANCE, ahora)).not.toHaveProperty('ligaToken')
+  })
+
+  it('revisarComprobanteDelAlta: Pro OCULTO con su liga firmada → acepta; con una rotada o sin liga → PLAN_FUERA_DE_VENTA', () => {
+    expect(revisar(conPro('OCULTO'), LIGA)).toMatchObject({ rechazo: null, comprobante: { tier: 'PRO', ligaToken: LIGA } })
+    expect(revisar(conPro('OCULTO'), 'liga_rotada_00000000000').rechazo).toMatchObject(fuera)
+    expect(revisar(conPro('OCULTO')).rechazo).toMatchObject(fuera)
+  })
+
+  it('revisarComprobanteDelAlta: Pro RETIRADO → PLAN_FUERA_DE_VENTA aunque el comprobante traiga una liga', () => {
+    expect(revisar(conPro('RETIRADO'), LIGA).rechazo).toMatchObject(fuera)
+  })
+
+  it('🔴 el interruptor sigue en false (no se prende en esta prueba) y con la v2 vigente el alta cobra el Pro OCULTO con su liga', async () => {
+    const { definition } = conPro('OCULTO')
+    conVigente(definition, 4)
+    const precioV2 = precio('price_v2_pro_m', PRO_V2_M)
+    mockPriceRetrieve.mockResolvedValue(precioV2)
+    mockSubRetrieve.mockResolvedValue(suscripcion({ items: { data: [{ price: precioV2 }] } }))
+    await pedir({ quoteToken: comprobante({ versionNumber: 4, precioCents: PRO_V2_M, ligaToken: LIGA }) })
+    expect(mockSubCreate.mock.calls[0][0]).toMatchObject({ items: [{ price: 'price_v2_pro_m' }] })
+
+    mockSubCreate.mockClear()
+    await expect(pedir({ quoteToken: comprobante({ versionNumber: 4, precioCents: PRO_V2_M }) })).rejects.toMatchObject(fuera)
+    expect(mockSubCreate).not.toHaveBeenCalled()
   })
 })

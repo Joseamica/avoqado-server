@@ -16,7 +16,7 @@ import {
   type Periodicidad,
   type PlanPagado,
 } from './planOffer'
-import { planDePagoDe } from './planOfferV2'
+import { MENSAJE_PLAN_FUERA_DE_VENTA, planDePagoDe, planDisponibleParaVender } from './planOfferV2'
 
 export const DIA_MS = 86_400_000
 
@@ -37,6 +37,11 @@ export function planFueraDeVenta(tier: PlanPagado | 'BASICO', displayName: strin
   return new ConflictError(`El plan ${displayName} ya no está a la venta. Elige otro plan. No se te cobró nada.`, 'PLAN_NOT_ON_SALE', {
     tier,
   })
+}
+
+/** A7, con una v2 vigente: el plan no se vende (OCULTO sin su liga, RETIRADO o un id que la vigente no trae). Sin cobrar nada. */
+export function planNoDisponible(planId: string): ConflictError {
+  return new ConflictError(MENSAJE_PLAN_FUERA_DE_VENTA, 'PLAN_FUERA_DE_VENTA', { planId })
 }
 
 export interface OpcionDeCompra {
@@ -62,10 +67,19 @@ function sinPrecio(vigente: OfertaVigente, tier: PlanPagado, interval: Periodici
   return new AppError(MENSAJE_PLAN_NO_CONFIGURADO, 503, true, 'PLAN_NOT_CONFIGURED', { tierCode: codigoDelPlan(tier) })
 }
 
-/** La compra del alta: `null` si el plan no está en venta; con `trialDays > 0` el primer cobro es $0 y la prueba termina al cumplirse. */
-export function opcionDelAlta(vigente: OfertaVigente, tier: PlanPagado, interval: Periodicidad, ahora: Date): OpcionDeCompra | null {
+/**
+ * La compra del alta: `null` si el plan no está en venta; con `trialDays > 0` el primer cobro es $0 y la prueba termina al cumplirse.
+ * A7: decide `planDisponibleParaVender` (un plan OCULTO sólo con su `ligaToken`); con la v1 es lo de siempre (`onSale`).
+ */
+export function opcionDelAlta(
+  vigente: OfertaVigente,
+  tier: PlanPagado,
+  interval: Periodicidad,
+  ahora: Date,
+  ligaToken?: string,
+): OpcionDeCompra | null {
   const plan = planDePagoDe(vigente.definition, tier)
-  if (plan.estado !== 'EN_VENTA') return null
+  if (!planDisponibleParaVender(vigente, tier, ligaToken).ok) return null
   const precio = precioDeLaOferta(vigente.definition, tier, interval)
   if (!precio.stripePriceId) throw sinPrecio(vigente, tier, interval)
   const conPrueba = plan.trialDays > 0
@@ -133,7 +147,8 @@ export interface OpcionCotizada {
 /** Firma la opción (con `issuedAt = ahora`) y la devuelve como la ve el cliente. */
 export function cotizarOpcion(
   opcion: { precioCents: number; netCents: number; firstChargeCents: number; trialEndsAt: Date | null },
-  firma: { versionNumber: number; tier: PlanPagado; interval: Periodicidad; alcance: string },
+  /** `ligaToken` (A7): sólo con un plan OCULTO cotizado con su liga; se firma para que la activación lo vuelva a revisar. */
+  firma: { versionNumber: number; tier: PlanPagado; interval: Periodicidad; alcance: string; ligaToken?: string },
   ahora: Date,
 ): OpcionCotizada {
   const quoteToken = firmarCotizacion(

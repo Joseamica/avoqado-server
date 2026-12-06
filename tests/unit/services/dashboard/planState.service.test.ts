@@ -4,6 +4,8 @@ import { BadRequestError } from '@/errors/AppError'
 import { getPlanState, cancelPlan, reactivatePlan } from '@/services/dashboard/planState.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import logger from '@/config/logger'
+import { definicionDePrueba, definicionV2DePrueba, punteroA } from '@tests/__helpers__/planOfferFixtures'
+import { conElPlanDeLaV2 } from '@/services/billing/planOfferV2'
 
 jest.mock('@/services/stripe.service')
 const mockStripe = stripeService as jest.Mocked<typeof stripeService>
@@ -419,5 +421,43 @@ describe('planState.service', () => {
       prismaMock.venueFeature.findMany.mockResolvedValue([planProFeature({ stripeSubscriptionId: null })])
       expect((await getPlanState('venue_1')).pauseOfferEligible).toBe(false)
     })
+  })
+})
+
+describe('A7 · PlanState con una v2 vigente (lo pone quien ya leyó la oferta: conElPlanDeLaV2)', () => {
+  beforeEach(() => {
+    prismaMock.venue.findUnique.mockResolvedValue({ id: 'venue_1', stripeCustomerId: 'cus_1', stripePaymentMethodId: null })
+  })
+  afterEach(() => (prismaMock.planOfferPointer.findUnique as jest.Mock).mockReset())
+  const v2 = () => {
+    const d = definicionV2DePrueba()
+    d.planes[2].displayName = 'Pro Max'
+    return { definition: d }
+  }
+
+  it('getPlanState no agrega planId aunque rija una v2 (su lectura del puntero sigue siendo sólo la del Básico, con tope)', async () => {
+    ;(prismaMock.planOfferPointer.findUnique as jest.Mock).mockResolvedValue(punteroA('ver_v4', 4, v2().definition))
+    prismaMock.venueFeature.findMany.mockResolvedValue([planProFeature()])
+    mockStripe.retrievePlanSubscription.mockResolvedValue(subSummary())
+    const r = await getPlanState('venue_1')
+    expect(r).not.toHaveProperty('planId')
+    expect(r.planName).toBe('Plan Avoqado Pro')
+  })
+
+  it('con la v1 (o sin vigente) conElPlanDeLaV2 deja el estado igual: sin planId y planName el de hoy', async () => {
+    prismaMock.venueFeature.findMany.mockResolvedValue([planProFeature()])
+    mockStripe.retrievePlanSubscription.mockResolvedValue(subSummary())
+    const r = await getPlanState('venue_1')
+    expect(conElPlanDeLaV2(r, { definition: definicionDePrueba() })).toEqual(r)
+    expect(conElPlanDeLaV2(r, null)).toEqual(r)
+  })
+
+  it('con una v2: planId = su plan y planName = el nombre de la vigente; sin plan, planId null', async () => {
+    prismaMock.venueFeature.findMany.mockResolvedValue([planProFeature()])
+    mockStripe.retrievePlanSubscription.mockResolvedValue(subSummary())
+    expect(conElPlanDeLaV2(await getPlanState('venue_1'), v2())).toMatchObject({ planTier: 'PRO', planId: 'PRO', planName: 'Pro Max' })
+
+    prismaMock.venueFeature.findMany.mockResolvedValue([])
+    expect(conElPlanDeLaV2(await getPlanState('venue_1'), v2())).toMatchObject({ planId: null, planName: null })
   })
 })

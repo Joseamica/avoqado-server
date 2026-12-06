@@ -295,13 +295,16 @@ describe('B2 Task 10 · la compra híbrida respeta la versión del editor', () =
     )
   })
 
-  it('Planes libres: con una v2 publicada, comprar Pro OCULTO → 409 PLAN_NOT_ON_SALE; Pro en venta pasa', async () => {
+  // A7: con una v2 (schemaVersion 2) vigente decide `planDisponibleParaVender` y el rechazo es PLAN_FUERA_DE_VENTA (antes, en A1, el
+  // PLAN_NOT_ON_SALE de la v1). Con la v1 o una versión del editor en forma v1, PLAN_NOT_ON_SALE como hoy (la prueba de arriba).
+  it('Planes libres: con una v2 publicada, comprar Pro OCULTO → 409 PLAN_FUERA_DE_VENTA; Pro en venta pasa', async () => {
     const oculto = definicionV2DePrueba()
     oculto.planes[2].estado = 'OCULTO'
     pointer.mockResolvedValue(punteroA('ver_v4', 4, oculto))
-    await expect(exigirCompraNuevaPermitida(prismaMock, { venueId: 'venue', tier: 'PRO', basico: false })).rejects.toMatchObject(
-      fueraDeVenta('PRO', 'Pro'),
-    )
+    await expect(exigirCompraNuevaPermitida(prismaMock, { venueId: 'venue', tier: 'PRO', basico: false })).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'PLAN_FUERA_DE_VENTA',
+    })
     pointer.mockResolvedValue(punteroA('ver_v4', 4, definicionV2DePrueba()))
     await expect(exigirCompraNuevaPermitida(prismaMock, { venueId: 'venue', tier: 'PRO', basico: false })).resolves.toBeUndefined()
   })
@@ -455,5 +458,106 @@ describe('B2 Task 10 · la compra híbrida respeta la versión del editor', () =
     expect(prismaMock.hybridPurchase.create).not.toHaveBeenCalled()
     expect(inventory).not.toHaveBeenCalled()
     expect(customers).not.toHaveBeenCalled()
+  })
+})
+
+describe('A7 · con una v2 vigente, la compra híbrida decide con planDisponibleParaVender', () => {
+  const noDisponible = { statusCode: 409, code: 'PLAN_FUERA_DE_VENTA', message: 'Este plan no está disponible por ahora. Escríbenos' }
+  const conPlan = (indice: number, estado: 'EN_VENTA' | 'OCULTO' | 'RETIRADO', numero = 4) => {
+    const d = definicionV2DePrueba()
+    d.planes[indice].estado = estado
+    if (estado === 'OCULTO') d.planes[indice].ligaToken = 'liga_de_prueba_123456'
+    return punteroA(`ver_v${numero}`, numero, d)
+  }
+  const PRO = 2
+  const BASICO_2 = 1
+
+  /** La lista híbrida de BASICO_2 (un plan por su id, A5). */
+  const b2PubId = 'cm400000000000000000000001'
+  const b2CampaignId = 'cm400000000000000000000002'
+  const b2Compiled = compileHybridPublication(
+    { schemaVersion: 1, kind: 'PLAN', planId: 'BASICO_2', usuarios: 3, terms: terms(578.84) },
+    { reparto: REPARTO_V1, porPlan: { ...REPARTO_V1, BASICO_2: ['LOYALTY_PROGRAM', 'RESERVATIONS'] } },
+  )
+  const b2Publication = {
+    ...proPublication,
+    id: b2PubId,
+    campaignId: b2CampaignId,
+    name: 'Plan Básico',
+    definitionHash: b2Compiled.definitionHash,
+    includedFeatureCodes: b2Compiled.includedFeatureCodes,
+    definition: b2Compiled.definition,
+    campaign: lista(b2PubId, b2CampaignId, 'PLAN:BASICO_2'),
+  }
+
+  it('Pro RETIRADO: cotizar → PLAN_FUERA_DE_VENTA antes de leer Stripe; con una prueba vigente de Pro → cotiza', async () => {
+    pointer.mockResolvedValue(conPlan(PRO, 'RETIRADO'))
+    await expect(createHybridQuote('venue', 'staff', aPro)).rejects.toMatchObject(noDisponible)
+    expect(prismaMock.hybridPurchase.create).not.toHaveBeenCalled()
+    expect(inventory).not.toHaveBeenCalled()
+    expect(customers).not.toHaveBeenCalled()
+
+    // El negocio con una prueba vigente de Pro (regalada o en Stripe) lo cotiza; el otro, no.
+    filasDelPlan = [pruebaRegalada()]
+    await expect(createHybridQuote('venue', 'staff', aPro)).resolves.toMatchObject({ status: 'QUOTED', quote: { offerVersion: 4 } })
+    filasDelPlan = [{ ...pruebaRegalada(), stripeSubscriptionId: 'sub_prueba' }]
+    await expect(exigirCompraNuevaPermitida(prismaMock, { venueId: 'venue', tier: 'PRO', basico: false })).resolves.toBeUndefined()
+    filasDelPlan = [pruebaRegalada('PLAN_PREMIUM')]
+    await expect(createHybridQuote('venue', 'staff', aPro)).rejects.toMatchObject(noDisponible)
+  })
+
+  it('Pro OCULTO: la compra híbrida no trae liga (eso es de E2) → PLAN_FUERA_DE_VENTA; con prueba vigente de Pro pasa', async () => {
+    pointer.mockResolvedValue(conPlan(PRO, 'OCULTO'))
+    await expect(createHybridQuote('venue', 'staff', aPro)).rejects.toMatchObject(noDisponible)
+    filasDelPlan = [pruebaRegalada()]
+    await expect(exigirCompraNuevaPermitida(prismaMock, { venueId: 'venue', tier: 'PRO', basico: false })).resolves.toBeUndefined()
+  })
+
+  it('una línea de plan por su id (planId): BASICO_2 OCULTO o RETIRADO → PLAN_FUERA_DE_VENTA desde la cotización; EN_VENTA pasa la guarda', async () => {
+    prismaMock.hybridOfferPublication.findMany.mockImplementation(async ({ where }: any) =>
+      [b2Publication].filter(p => where.id.in.includes(p.id)),
+    )
+    inventory.mockResolvedValue({ vivas: [], detalle: {}, conCambiosProgramados: [] })
+    for (const estado of ['OCULTO', 'RETIRADO'] as const) {
+      pointer.mockResolvedValue(conPlan(BASICO_2, estado))
+      await expect(createHybridQuote('venue', 'staff', { lines: [{ publicationId: b2PubId }] })).rejects.toMatchObject(noDisponible)
+      await expect(
+        exigirCompraNuevaPermitida(prismaMock, { venueId: 'venue', tier: null, planId: 'BASICO_2', basico: false }),
+      ).rejects.toMatchObject(noDisponible)
+    }
+    expect(prismaMock.hybridPurchase.create).not.toHaveBeenCalled()
+    pointer.mockResolvedValue(conPlan(BASICO_2, 'EN_VENTA'))
+    await expect(
+      exigirCompraNuevaPermitida(prismaMock, { venueId: 'venue', tier: null, planId: 'BASICO_2', basico: false }),
+    ).resolves.toBeUndefined()
+    // Un id que la vigente no trae, tampoco se vende.
+    await expect(
+      exigirCompraNuevaPermitida(prismaMock, { venueId: 'venue', tier: null, planId: 'NO_EXISTE', basico: false }),
+    ).rejects.toMatchObject(noDisponible)
+  })
+
+  it('🔴 Pro pasa a OCULTO entre cotizar y aceptar → aceptar responde PLAN_FUERA_DE_VENTA, con la tx después de lockProducts y sin claim', async () => {
+    pointer.mockResolvedValue(conPlan(PRO, 'EN_VENTA'))
+    const purchase = await cotizado(aPro)
+    expect(purchase.quote).toMatchObject({ offerVersion: 4 })
+    bajoLaRegla(() => pointer.mockResolvedValue(conPlan(PRO, 'OCULTO', 5)))
+    await expect(aceptar(purchase)).rejects.toMatchObject(noDisponible)
+    const candado = ordenDelCandado()
+    expect(pointer.mock.invocationCallOrder.length).toBeGreaterThan(0)
+    expect(pointer.mock.invocationCallOrder.every((orden: number) => orden > candado)).toBe(true)
+    expect(prismaMock.hybridPurchase.updateMany).not.toHaveBeenCalled()
+    expect(prismaMock.hybridCampaign.findUniqueOrThrow).not.toHaveBeenCalled()
+  })
+
+  it('con la v1 o una versión del editor en forma v1, el planId no cambia nada: sin tier no se revisa, y Pro fuera de venta da PLAN_NOT_ON_SALE', async () => {
+    pointer.mockResolvedValue(v2({ onSale: false }))
+    await expect(
+      exigirCompraNuevaPermitida(prismaMock, { venueId: 'venue', tier: null, planId: 'PRO', basico: false }),
+    ).resolves.toBeUndefined()
+    await expect(exigirCompraNuevaPermitida(prismaMock, { venueId: 'venue', tier: 'PRO', basico: false })).rejects.toMatchObject(
+      fueraDeVenta('PRO', 'Pro'),
+    )
+    pointer.mockResolvedValue(v1())
+    await expect(exigirCompraNuevaPermitida(prismaMock, { venueId: 'venue', tier: 'PRO', basico: false })).resolves.toBeUndefined()
   })
 })

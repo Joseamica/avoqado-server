@@ -58,10 +58,10 @@ import {
   type Periodicidad,
   type PlanPagado,
 } from '../billing/planOffer'
-import { planDeLaOferta, planDePagoDe } from '../billing/planOfferV2'
+import { planDeLaOferta, planDePagoDe, planDisponibleParaVender } from '../billing/planOfferV2'
 import { basicoDeLaBienvenida } from '../billing/avisosDelBasico'
 import { diasDeLaPrueba, nombresDeLosPlanes } from '../billing/nombresDeLosPlanes'
-import { DIA_MS, ofertaCambio, planFueraDeVenta, revisarComprobante } from '../billing/opcionesDeCompra'
+import { DIA_MS, ofertaCambio, planFueraDeVenta, planNoDisponible, revisarComprobante } from '../billing/opcionesDeCompra'
 import { verificarCotizacion, type CotizacionFirmada } from '../billing/comprobanteDeCotizacion'
 import {
   isLegacyIntroEligible,
@@ -244,11 +244,21 @@ interface Cotizacion {
   lecturaFallida?: { error: unknown }
 }
 
+/** A7: la liga que firmó la cotización del alta, o `undefined` (sin comprobante, o uno que no se puede leer). Nunca lanza. */
+function ligaFirmada(token: unknown, organizationId: string, ahora: Date): string | undefined {
+  try {
+    return verificarCotizacion(token, `org:${organizationId}`, ahora).ligaToken
+  } catch {
+    return undefined
+  }
+}
+
 /**
  * Planes editables (B2): ¿el comprobante de esta petición sirve para cobrar un intento NUEVO con la versión vigente? Nunca
  * lanza: devuelve el rechazo para que quien llama lo lance donde le toque. En este orden:
  *  1. el Básico, con una versión del editor, ya no se vende (`PLAN_NOT_ON_SALE`);
- *  2. un plan con `onSale` falso tampoco;
+ *  2. un plan con `onSale` falso tampoco; con una v2 vigente (A7), un plan que `planDisponibleParaVender` no vende con la liga
+ *     firmada → `PLAN_FUERA_DE_VENTA`;
  *  3. el comprobante mismo (`revisarComprobante`, alcance `org:<id>`): falta, no es válido, venció, es de otra versión, o de
  *     otro plan o periodicidad;
  *  4. con tarjeta y el plan de la vigente sin tarjeta → `SIN_TARJETA`; sin tarjeta y el plan con tarjeta → `CON_TARJETA`;
@@ -271,7 +281,13 @@ export function revisarComprobanteDelAlta(args: {
   const rechazo = (error: AppError) => ({ comprobante: null, rechazo: error })
 
   if (input.basicPlan === true) return rechazo(planFueraDeVenta('BASICO', 'Básico'))
-  if (plan.estado !== 'EN_VENTA') return rechazo(planFueraDeVenta(input.tier, plan.displayName))
+  if (version.definition.schemaVersion === 2) {
+    // A7: con una v2 vigente decide `planDisponibleParaVender` con la liga FIRMADA en el comprobante (un OCULTO sólo con la suya de
+    // hoy; una rotada ya no pasa). Un comprobante que no se puede leer no trae liga: el paso 3 dice por qué. En el alta no hay un
+    // negocio con prueba que exceptuar: la organización es nueva.
+    if (!planDisponibleParaVender(version, input.tier, ligaFirmada(input.quoteToken, organizationId, ahora)).ok)
+      return rechazo(planNoDisponible(input.tier))
+  } else if (plan.estado !== 'EN_VENTA') return rechazo(planFueraDeVenta(input.tier, plan.displayName))
 
   const revisado = revisarComprobante({
     token: input.quoteToken,

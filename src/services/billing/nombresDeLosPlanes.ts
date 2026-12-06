@@ -7,7 +7,7 @@
  * y queda un warn.
  */
 import logger from '../../config/logger'
-import { versionQueCobra } from './planOffer'
+import { versionQueCobra, type OfertaVigente } from './planOffer'
 import { planDeLaOferta } from './planOfferV2'
 
 export interface NombresDeLosPlanes {
@@ -30,6 +30,22 @@ export async function nombresDeLosPlanes(): Promise<NombresDeLosPlanes> {
       error: error instanceof Error ? error.message : String(error),
     })
     return { ...DE_HOY }
+  }
+}
+
+/**
+ * A7: la vigente SÓLO si es una v2 (`schemaVersion: 2`), para MOSTRAR (`data.plan`, «Tu plan»). Nunca lanza: con la v1, sin versión
+ * del editor o si la lectura falla (warn), `null` y la respuesta sale como hoy.
+ */
+export async function vigenteV2ParaMostrar(): Promise<OfertaVigente | null> {
+  try {
+    const version = await versionQueCobra()
+    return version?.definition.schemaVersion === 2 ? version : null
+  } catch (error) {
+    logger.warn('vigenteV2ParaMostrar: no se pudo leer la oferta; data.plan sale sin los campos de planes libres', {
+      error: error instanceof Error ? error.message : String(error),
+    })
+    return null
   }
 }
 

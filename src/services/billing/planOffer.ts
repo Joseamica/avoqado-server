@@ -29,6 +29,7 @@ import { CODIGOS_EDITABLES, REPARTO_V1, type PlanTier, type RepartoDePlanes } fr
 import { HYBRID_DEPENDENCIES } from '../launchCampaigns/hybridDependencies'
 import { FEATURE_CATALOG } from '../../config/featureCatalog'
 import { FUNCIONES_EDITABLES_LISTAS } from './funcionesListas'
+import { PLANES_LIBRES_LISTOS } from './planesLibresListos'
 import {
   aV2,
   brutoDeNeto,
@@ -485,6 +486,9 @@ export function soloV1(def: CualquierDefinicion): PlanOfferDefinition {
 /** El número de una versión publicada: entero, 1 o más (una en preparación no tiene). */
 const esNumeroDeVersion = (number: number | null): number is number => Number.isInteger(number) && (number as number) >= 1
 
+/** ¿Ya se avisó en este proceso que hay una v2 vigente con el interruptor apagado? (`ofertaVigente`) */
+let yaAvisoDelInterruptor = false
+
 /**
  * La oferta que rige AHORA. Sin puntero o sin vigente → el respaldo con número 1. Una vigente que no pasa el esquema (o que
  * no está publicada con su número) → 503 `PLAN_NOT_CONFIGURED`, nunca el respaldo. Sin caché.
@@ -503,6 +507,17 @@ export async function ofertaVigente(db: Db = prisma): Promise<OfertaVigente> {
     throw ofertaRota(version.id, `la vigente está ${version.status} con número ${version.number ?? 'null'}`)
   }
   const definition = leerDefinicion(version.id, version.definition)
+  if (definition.schemaVersion === 2 && !PLANES_LIBRES_LISTOS && !yaAvisoDelInterruptor) {
+    // Decisión 8: la v2 vigente manda igual (el interruptor sólo se prende). Que se vea, una vez por proceso.
+    yaAvisoDelInterruptor = true
+    logger.error(
+      'Planes libres: hay una oferta v2 vigente con PLANES_LIBRES_LISTOS apagado; la vigente sigue mandando. Revisa el despliegue.',
+      {
+        versionId: version.id,
+        number: version.number,
+      },
+    )
+  }
   return { number: version.number, versionId: version.id, definition, respaldo: false }
 }
 

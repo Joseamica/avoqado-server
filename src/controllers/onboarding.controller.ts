@@ -47,7 +47,7 @@ import { toOfferRow } from '../services/launchCampaigns/launchCampaign.service'
 import { PLAN_ACTIVATION_STATUS } from '../services/launchCampaigns/launchCampaignEnums'
 import { standardPlanQuote } from '../services/access/planPricing.constants'
 import { MENSAJE_PLAN_NO_CONFIGURADO, versionQueCobra, type OfertaVigente } from '../services/billing/planOffer'
-import { planDePagoDe } from '../services/billing/planOfferV2'
+import { ligaDeLaPeticion, planDePagoDe } from '../services/billing/planOfferV2'
 import { ofertaCambio } from '../services/billing/opcionesDeCompra'
 import { basicoDeLaBienvenida } from '../services/billing/avisosDelBasico'
 import { nombresDeLosPlanes } from '../services/billing/nombresDeLosPlanes'
@@ -349,7 +349,12 @@ export async function getOnboardingProgress(req: Request, res: Response, next: N
     let planQuote: ReturnType<typeof planQuoteDeHoy> | ReturnType<typeof planQuoteDeLaVersion> = planQuoteDeHoy(quote)
     try {
       const versionDelEditor = await versionQueCobra()
-      if (versionDelEditor) planQuote = planQuoteDeLaVersion(versionDelEditor, cotizarOferta(versionDelEditor, organizationId))
+      // A7: la `?liga=` de un plan OCULTO sólo viaja a la cotización (que la revisa y la firma en el comprobante); nunca al progreso.
+      if (versionDelEditor)
+        planQuote = planQuoteDeLaVersion(
+          versionDelEditor,
+          cotizarOferta(versionDelEditor, organizationId, new Date(), ligaDeLaPeticion(req.query?.liga)),
+        )
     } catch (error) {
       logger.warn('onboarding progress: no se pudo leer la oferta de planes; planQuote sale como hoy', {
         organizationId,

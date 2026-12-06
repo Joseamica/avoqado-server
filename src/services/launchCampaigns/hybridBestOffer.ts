@@ -3,6 +3,7 @@ import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { FEATURE_CATALOG } from '@/config/featureCatalog'
 import { utcTs } from '@/utils/sqlDates'
+import { ofertaVigente } from '@/services/billing/planOffer'
 import { hybridOfferDefinition, type HybridOfferDefinition } from './hybridOffer.schema'
 import { productKeySql, type ProductKey } from './hybridProduct'
 import type { FeatureGridOffer } from './hybridFeatureGrid.service'
@@ -103,12 +104,34 @@ export async function bestOffersByProduct(organization: { id: string; createdAt:
   const eligible = eligibleOffersSql(organization, now)
   const columns = Prisma.sql`c.id AS "campaignId", p.id AS "publicationId", p.name, p.definition, p."includedFeatureCodes",
     ${productKeySql('p')} AS "productKey"`
-  const [bestRows, listRows] = await Promise.all([
+  const [bestRows, listRows, noSeVenden] = await Promise.all([
     prisma.$queryRaw<OfferRow[]>`
       SELECT DISTINCT ON ("productKey") ${columns} ${eligible}
       ORDER BY "productKey", (p.definition->'terms'->>'price')::numeric, (c.purpose = 'LIST') DESC, c."createdAt" DESC, c.id DESC`,
     prisma.$queryRaw<OfferRow[]>`SELECT ${columns} ${eligible} AND c.purpose = 'LIST'`,
+    planesQueNoSeVenden(),
   ])
-  const list = views(listRows, (_key, price) => price)
-  return { best: views(bestRows, key => list.get(key)?.price ?? null), list }
+  // A7: se quita TODA oferta (lista o promoción) de un plan que la v2 no vende. Si un plan no se vende, ninguna oferta suya cuenta, así
+  // que quitar la elegida por DISTINCT ON no esconde otra mejor del mismo producto.
+  const seVende = (row: OfferRow) => !row.productKey.startsWith('PLAN:') || !noSeVenden.has(row.productKey.split(':')[1])
+  const list = views(listRows.filter(seVende), (_key, price) => price)
+  return { best: views(bestRows.filter(seVende), key => list.get(key)?.price ?? null), list }
+}
+
+/**
+ * A7: los planes de la v2 vigente que no están EN_VENTA (el mismo estado que lee la compra). Con la v1, nada (vacío). El catálogo
+ * sólo MUESTRA (la cotización es la guarda), así que si la oferta no se puede leer no se filtra y queda un warn. Mostrar un oculto a
+ * quien trae su liga, o un retirado a quien tiene su prueba, es de E2.
+ */
+async function planesQueNoSeVenden(): Promise<Set<string>> {
+  try {
+    const { definition } = await ofertaVigente()
+    if (definition.schemaVersion !== 2) return new Set()
+    return new Set(definition.planes.filter(p => p.estado !== 'EN_VENTA').map(p => p.id))
+  } catch (error) {
+    logger.warn('best-offer: no se pudo leer la oferta vigente; el catálogo no filtra los planes fuera de venta', {
+      error: error instanceof Error ? error.message : String(error),
+    })
+    return new Set()
+  }
 }

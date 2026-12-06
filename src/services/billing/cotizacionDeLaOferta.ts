@@ -23,12 +23,13 @@ import {
   opcionDeTuPlan,
   opcionDelAlta,
   planFueraDeVenta,
+  planNoDisponible,
   revisarComprobante,
   type OpcionCotizada,
   type OpcionDeCompra,
 } from './opcionesDeCompra'
 import { codigoDelPlan, numeroDeLaVigente, versionQueCobra, type OfertaVigente, type Periodicidad, type PlanPagado } from './planOffer'
-import { planDeLaOferta, planDePagoDe } from './planOfferV2'
+import { planDeLaOferta, planDePagoDe, planDisponibleParaVender } from './planOfferV2'
 import type { CotizacionFirmada } from './comprobanteDeCotizacion'
 import { montoDelSiguienteCobro } from './siguienteCobro'
 import { LECTURA_ACOTADA, type TarjetaVisible } from './tarjetaQueCobraria'
@@ -51,23 +52,27 @@ export interface OfertaDelAlta {
 const TIERS: PlanPagado[] = ['PRO', 'PREMIUM']
 const PERIODOS: Periodicidad[] = ['monthly', 'annual']
 
-/** Firma las ocho opciones de una versión ya leída (quien llama la lee una sola vez). */
-export function cotizarOferta(vigente: OfertaVigente, organizationId: string, ahora: Date = new Date()): OfertaDelAlta {
+/**
+ * Firma las ocho opciones de una versión ya leída (quien llama la lee una sola vez). A7: `ligaToken` (la `?liga=` del alta) abre el
+ * plan OCULTO que la tiene (`planDisponibleParaVender`) y se firma sólo en el comprobante de ESE plan; nunca se guarda en el progreso.
+ */
+export function cotizarOferta(vigente: OfertaVigente, organizationId: string, ahora: Date = new Date(), ligaToken?: string): OfertaDelAlta {
   const alcance = `org:${organizationId}`
   const planes = {} as Record<PlanPagado, PlanCotizado>
   for (const tier of TIERS) {
     const plan = planDePagoDe(vigente.definition, tier)
     const cotizado: PlanCotizado = {
       displayName: plan.displayName,
-      onSale: plan.estado === 'EN_VENTA',
+      onSale: planDisponibleParaVender(vigente, tier, ligaToken).ok,
       requiresCard: plan.requiresCard,
       trialDays: plan.trialDays,
       monthly: null,
       annual: null,
     }
+    const liga = plan.estado === 'OCULTO' && ligaToken ? { ligaToken } : {}
     for (const interval of PERIODOS) {
-      const opcion = opcionDelAlta(vigente, tier, interval, ahora)
-      if (opcion) cotizado[interval] = cotizarOpcion(opcion, { versionNumber: vigente.number, tier, interval, alcance }, ahora)
+      const opcion = opcionDelAlta(vigente, tier, interval, ahora, ligaToken)
+      if (opcion) cotizado[interval] = cotizarOpcion(opcion, { versionNumber: vigente.number, tier, interval, alcance, ...liga }, ahora)
     }
     planes[tier] = cotizado
   }
@@ -562,18 +567,34 @@ async function versionDelEditorParaComprar(db: Db, venueId: string): Promise<Ofe
  * - sin versión del editor no hace nada (ni lee más que el puntero; sin `tier` ni `basico`, ni eso);
  * - con ella, el Básico → 409 `PLAN_NOT_ON_SALE` (tier `BASICO`): se cierra en el código, no pausando su lista (`codex-r5.md` #10);
  * - un `tier` fuera de venta → 409 `PLAN_NOT_ON_SALE`, salvo con una prueba vigente de ese plan (regalada o en Stripe).
+ * - A7, con una v2 (`schemaVersion: 2`) vigente: el plan de la línea (su `planId`, o su `tier`) pasa por `planDisponibleParaVender`
+ *   con la misma excepción de la prueba vigente (sólo PRO y PREMIUM la tienen hoy) y sin liga (vender un oculto con tarjeta es de
+ *   E2): si no, 409 `PLAN_FUERA_DE_VENTA`. Con la v1, igual que antes (el `planId` no se mira).
  *
  * Con `db` = la `tx` del candado, todo se lee ahí. Lo ya aceptado, reservado o cobrado no pasa por aquí.
  */
 export async function exigirCompraNuevaPermitida(
   db: Prisma.TransactionClient | PrismaClient,
-  args: { venueId: string; tier: PlanPagado | null; basico: boolean },
+  args: { venueId: string; tier: PlanPagado | null; planId?: string | null; basico: boolean },
 ): Promise<void> {
   const { venueId, tier, basico } = args
-  if (!tier && !basico) return
+  const planId = args.planId ?? null
+  if (!tier && !planId && !basico) return
   const vigente = await versionDelEditorParaComprar(db, venueId)
   if (!vigente) return
   if (basico) throw planFueraDeVenta('BASICO', 'Básico')
+  if (vigente.definition.schemaVersion === 2) {
+    const id = (planId ?? tier) as string
+    if (planDisponibleParaVender(vigente, id).ok) return
+    const clasico = id === 'PRO' || id === 'PREMIUM' ? id : null
+    if (clasico) {
+      const fila = await leerFilaDelPlan(venueId, db)
+      const ahoraMs = Date.now()
+      const conPruebaVigente = esPruebaRegaladaVigente(fila, clasico, ahoraMs) || esPruebaDeStripeVigente(fila, clasico, ahoraMs)
+      if (planDisponibleParaVender(vigente, id, undefined, { conPruebaVigente }).ok) return
+    }
+    throw planNoDisponible(id)
+  }
   if (!tier) return
   const plan = planDeLaOferta(vigente.definition, tier)
   if (plan.estado === 'EN_VENTA') return

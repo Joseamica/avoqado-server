@@ -7,10 +7,11 @@
  * Este módulo no carga `planOffer.ts` en ejecución (sólo sus tipos): `planOffer.ts` lo importa a él, y un ciclo de módulos dejaría
  * a alguno de los dos a medio cargar. Por eso `brutoDeNeto` vive aquí y `planOffer.ts` lo reexporta.
  */
+import { timingSafeEqual } from 'crypto'
 import { z } from 'zod'
 import type { PlanTier } from '@prisma/client'
 import { REPARTO_V1 } from '../access/repartoDePlanes'
-import type { PlanOfferDefinition, PlanPagado, PrecioDeLaVersion } from './planOffer'
+import type { OfertaVigente, PlanOfferDefinition, PlanPagado, PrecioDeLaVersion } from './planOffer'
 
 /**
  * El precio con IVA (16 %) de un neto, en centavos. 🔴 Numerador entero: `netCents * 116` es exacto en un `number`;
@@ -254,4 +255,78 @@ export function tierParaAppsViejas(featureCodes: readonly string[]): TierClasico
 /** En Prisma el enum dice `GRATIS`, no `FREE`: se traduce al escribir `Venue.planTier`. */
 export function aPlanTierDeVenue(t: TierClasico): PlanTier {
   return t === 'FREE' ? 'GRATIS' : t
+}
+
+/** A7: lo que oye quien pide un plan que la vigente no vende (OCULTO sin su liga, RETIRADO, o un id que no trae). */
+export const MENSAJE_PLAN_FUERA_DE_VENTA = 'Este plan no está disponible por ahora. Escríbenos'
+
+export type DisponibleParaVender = { ok: true } | { ok: false; codigo: 'PLAN_FUERA_DE_VENTA'; mensaje: string }
+
+const mismaLiga = (a: string, b: string) => {
+  const x = Buffer.from(a)
+  const y = Buffer.from(b)
+  return x.length === y.length && timingSafeEqual(x, y)
+}
+
+/**
+ * A7: ¿se le puede vender `planId` con la vigente? La vigente manda (decisión 8): EN_VENTA pasa; OCULTO sólo con SU liga de hoy (una
+ * rotada ya no es la suya); RETIRADO nunca. `conPruebaVigente`: el negocio tiene una prueba vigente de ESE plan, y un plan OCULTO o
+ * RETIRADO no le cierra lo que ya tiene. Pura: quien llama decide la prueba (lee la base) y sólo la usa con una v2.
+ */
+export function planDisponibleParaVender(
+  vigente: OfertaVigente,
+  planId: string,
+  ligaToken?: string,
+  o: { conPruebaVigente?: boolean } = {},
+): DisponibleParaVender {
+  const plan = planDe(aV2(vigente.definition), planId)
+  if (plan?.estado === 'EN_VENTA') return { ok: true }
+  if (plan && o.conPruebaVigente) return { ok: true }
+  if (plan?.estado === 'OCULTO' && ligaToken && plan.ligaToken && mismaLiga(ligaToken, plan.ligaToken)) return { ok: true }
+  return { ok: false, codigo: 'PLAN_FUERA_DE_VENTA', mensaje: MENSAJE_PLAN_FUERA_DE_VENTA }
+}
+
+/** A7: la liga de `?liga=`, sólo si es un texto razonable (un arreglo o algo enorme no es una liga; el comprobante tope 64). */
+export function ligaDeLaPeticion(valor: unknown): string | undefined {
+  return typeof valor === 'string' && valor.length > 0 && valor.length <= 64 ? valor : undefined
+}
+
+/** A7: lo que `data.plan` agrega con una v2 vigente (spec §3.5). */
+export interface VistaDelPlanV2 {
+  planId: string
+  planName: string
+  /** Los planes a la venta, y el del negocio aunque ya no lo esté, por rango. */
+  planLadder: { id: string; nombre: string; rango: number }[]
+  /** Cada código → el id del primer plan a la venta (por rango) que lo trae; 'NONE' = ninguno (la app no cae a su mapa fijo). */
+  planFeaturePlans: Record<string, string>
+}
+
+/** A7: `null` con la v1 (o una versión del editor en forma v1): `data.plan` no cambia. Nunca expone ligas ni precios de Stripe. */
+export function vistaDelPlanV2(definition: CualquierDefinicion, planId: string, codigos: readonly string[]): VistaDelPlanV2 | null {
+  if (definition.schemaVersion !== 2) return null
+  const planes = [...definition.planes].sort((a, b) => a.rango - b.rango)
+  const enVenta = planes.filter(p => p.estado === 'EN_VENTA')
+  return {
+    planId,
+    planName: planes.find(p => p.id === planId)?.displayName ?? planId,
+    planLadder: planes
+      .filter(p => p.estado === 'EN_VENTA' || p.id === planId)
+      .map(p => ({ id: p.id, nombre: p.displayName, rango: p.rango })),
+    planFeaturePlans: Object.fromEntries(codigos.map(c => [c, enVenta.find(p => p.features.includes(c))?.id ?? 'NONE'])),
+  }
+}
+
+/**
+ * A7: «Tu plan» y el MCP con una v2 vigente (la que YA leyó quien llama; `getPlanState` no lee la oferta, ver su tope B4): el plan
+ * por su id y con el nombre de la vigente; sin plan, `planId: null`. Con la v1 o sin vigente, el estado tal cual (sin `planId`).
+ */
+export function conElPlanDeLaV2<T extends { planTier: string | null; planName: string | null }>(
+  estado: T,
+  vigente: { definition: CualquierDefinicion } | null,
+): T & { planId?: string | null } {
+  const definition = vigente?.definition
+  if (definition?.schemaVersion !== 2) return estado
+  const id = estado.planTier === 'GRATIS' ? 'FREE' : estado.planTier
+  if (!id) return { ...estado, planId: null }
+  return { ...estado, planId: id, planName: definition.planes.find(p => p.id === id)?.displayName ?? estado.planName }
 }
