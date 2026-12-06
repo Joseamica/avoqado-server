@@ -973,3 +973,23 @@ describe('🔴 hz:a3cf9914:D18: un % de cuenta que no rebaja nada (cuenta de pur
     expect(cuenta.filas()).toEqual([expect.objectContaining({ discountId: SIN_TOPE })])
   })
 })
+
+describe('Codex D17/D18 r1 #3: la respuesta dice lo que la fila quedó valiendo después del recálculo', () => {
+  it('🔴 otra caja ya dio un % que el recálculo ordena DESPUÉS (su transacción empezó después): la respuesta trae el importe guardado', async () => {
+    const B80 = 'desc-b80'
+    const db = baseEnMemoria({ [PROMO]: descuento(PROMO, { value: 50 }), [B80]: descuento(B80, { value: 80 }) })
+    // Como Postgres con `select`: `create` devuelve una COPIA, no la fila viva que luego cambia el recálculo.
+    const crear = prismaMock.orderDiscount.create.getMockImplementation()!
+    prismaMock.orderDiscount.create.mockImplementation(async (args: any) => ({ ...(await crear(args)) }))
+    const cuenta = await cuentaAbierta(db)
+    await applyOrderDiscount(VENUE, cuenta.id, B80, 'sesion-2')
+    // La transacción de la otra caja empezó después: su `createdAt` (now() de su transacción) es más nuevo que el de la nuestra.
+    db.descuentos.find(d => d.discountId === B80)!.createdAt = new Date(Date.now() + 60_000)
+
+    const r = await applyOrderDiscount(VENUE, cuenta.id, PROMO, 'sesion-1')
+
+    const guardada = db.descuentos.find(d => d.discountId === PROMO)!
+    expect(r.amount).toBe(Number(guardada.amount))
+    expect(r.amount).toBeGreaterThan(0)
+  })
+})

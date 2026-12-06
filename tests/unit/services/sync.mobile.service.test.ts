@@ -1159,7 +1159,16 @@ describe('sync.mobile.service processIntents', () => {
     const acks = await processIntents(
       baseParams([{ id: 'i12', type: 'APPLY_DISCOUNT', payload: { localOrderId: 'local-D', discountId: 'disc-1' } }]),
     )
-    expect(orderMobileService.applyOrderDiscount).toHaveBeenCalledWith(VENUE, 'order-10', 'disc-1', STAFF, true, {}, {}, { enLaCola: true })
+    expect(orderMobileService.applyOrderDiscount).toHaveBeenCalledWith(
+      VENUE,
+      'order-10',
+      'disc-1',
+      STAFF,
+      true,
+      {},
+      {},
+      { enLaCola: true, horaDelToque: expect.any(Date) },
+    )
     expect(acks[0]).toMatchObject({ status: 'ACKED', result: { orderId: 'order-10', version: 4 } })
   })
 
@@ -1212,7 +1221,7 @@ describe('sync.mobile.service processIntents', () => {
       false,
       {},
       {},
-      { enLaCola: true },
+      { enLaCola: true, horaDelToque: expect.any(Date) },
     )
   })
 
@@ -1230,7 +1239,7 @@ describe('sync.mobile.service processIntents', () => {
       true,
       undefined,
       {},
-      { enLaCola: true },
+      { enLaCola: true, horaDelToque: expect.any(Date) },
     )
   })
 
@@ -1257,7 +1266,7 @@ describe('sync.mobile.service processIntents', () => {
         reasonComment: 'tardó',
       },
       // D19 (encargo 01765a): lo que reproduce la cola no se rechaza por el tope de usos.
-      { enLaCola: true },
+      { enLaCola: true, horaDelToque: expect.any(Date) },
     )
   })
 
@@ -1288,12 +1297,16 @@ describe('sync.mobile.service processIntents', () => {
     ['sin hora (app vieja)', undefined],
     ['hora del futuro (reloj adelantado)', Date.now() + 60 * 60_000],
     ['hora de hace más de 24 h', Date.now() - 25 * 60 * 60_000],
-  ])('regresión D17: APPLY_DISCOUNT %s se mide a la llegada, como siempre', async (_caso, createdAtLocal) => {
+  ])('D17 (y Codex r1 #2): APPLY_DISCOUNT %s se mide a la LLEGADA de la petición, no al procesar', async (_caso, createdAtLocal) => {
     ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ version: 4 })
+    const antes = Date.now()
     await processIntents(
       baseParams([{ id: 'i12-d17b', type: 'APPLY_DISCOUNT', createdAtLocal, payload: { orderId: 'order-10', discountId: 'disc-1' } }]),
     )
-    expect(orderMobileService.applyOrderDiscount).toHaveBeenCalledWith(VENUE, 'order-10', 'disc-1', STAFF, true, {}, {}, { enLaCola: true })
+    const opciones = (orderMobileService.applyOrderDiscount as jest.Mock).mock.calls[0][7]
+    expect(opciones).toEqual({ enLaCola: true, horaDelToque: expect.any(Date) })
+    // Sin contexto de petición, la llegada es «ahora»: nunca la hora del aparato descartada.
+    expect(opciones.horaDelToque.getTime()).toBeGreaterThanOrEqual(antes)
   })
 
   it('D4: el 403 de aprobación en APPLY_DISCOUNT queda REJECTED (cuarentena visible), nunca RETRY', async () => {

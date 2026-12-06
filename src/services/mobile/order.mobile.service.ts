@@ -3732,7 +3732,10 @@ export async function applyOrderDiscountInTransaction(
   })
 
   const totals = await recalculateOrderTotals(orderId, 0, Number(order.paidAmount || 0), tx)
-  return { row, totals }
+  // Codex D17/D18 r1 #3: la respuesta dice lo que la fila quedó valiendo tras el recálculo, como el manual (si otra caja dio un % cuya
+  // transacción empezó después, el recálculo ordena por `createdAt` y el recorte puede caer en la otra fila, no en ésta).
+  const final = await tx.orderDiscount.findFirst({ where: { id: row.id, orderId }, select: { amount: true } })
+  return { row: { ...row, amount: final?.amount ?? row.amount }, totals }
 }
 
 export async function applyOrderDiscount(
@@ -3743,7 +3746,7 @@ export async function applyOrderDiscount(
   puedeRegalar = false,
   aprobacion?: { porPin?: string },
   motivo: MotivoDeDescuento = {},
-  opciones: { enLaCola?: boolean; autorizadoPor?: string } = {},
+  opciones: { enLaCola?: boolean; autorizadoPor?: string; horaDelToque?: Date } = {},
 ) {
   const resultado = await withDeadlockRetry(
     tx => applyOrderDiscountInTransaction(tx, venueId, orderId, discountId, staffId, puedeRegalar, aprobacion, motivo, opciones),
