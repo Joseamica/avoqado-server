@@ -8,6 +8,7 @@
  * a alguno de los dos a medio cargar. Por eso `brutoDeNeto` vive aquí y `planOffer.ts` lo reexporta.
  */
 import { z } from 'zod'
+import type { PlanTier } from '@prisma/client'
 import { REPARTO_V1 } from '../access/repartoDePlanes'
 import type { PlanOfferDefinition, PlanPagado, PrecioDeLaVersion } from './planOffer'
 
@@ -225,4 +226,32 @@ export function planDePagoDe(def: CualquierDefinicion, id: string): PlanDePagoDe
     throw new Error(`planOfferV2: el plan ${id} no trae su precio o sus términos`)
   }
   return plan as PlanDePagoDeLaVersion
+}
+
+type TierClasico = 'FREE' | 'PRO' | 'PREMIUM'
+
+/** El plan clásico (FREE, PRO o PREMIUM) de rango más alto que no pasa del rango del plan dado. */
+export function baseTierDelPlan(plan: Pick<PlanDeLaVersion, 'rango'>, planes: PlanDeLaVersion[]): TierClasico {
+  let base: TierClasico = 'FREE'
+  let rangoBase = -1
+  for (const p of planes) {
+    if ((PLANES_CLASICOS as readonly string[]).includes(p.id) && p.rango <= plan.rango && p.rango > rangoBase) {
+      base = p.id as TierClasico
+      rangoBase = p.rango
+    }
+  }
+  return base
+}
+
+/** (R5) El plan clásico más alto cuyas funciones de `REPARTO_V1` están TODAS en el contrato: lo que ven las apps viejas. */
+export function tierParaAppsViejas(featureCodes: readonly string[]): TierClasico {
+  const tiene = new Set(featureCodes)
+  if (REPARTO_V1.PREMIUM.every(c => tiene.has(c))) return 'PREMIUM'
+  if (REPARTO_V1.PRO.every(c => tiene.has(c))) return 'PRO'
+  return 'FREE'
+}
+
+/** En Prisma el enum dice `GRATIS`, no `FREE`: se traduce al escribir `Venue.planTier`. */
+export function aPlanTierDeVenue(t: TierClasico): PlanTier {
+  return t === 'FREE' ? 'GRATIS' : t
 }

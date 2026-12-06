@@ -5,11 +5,14 @@
  * que antes leía `definition.PRO`: todo lector pasa por `aV2` y `planDe`. Una v2 guardada rota es el mismo 503 de hoy.
  */
 import {
+  aPlanTierDeVenue,
   aV2,
+  baseTierDelPlan,
   planDe,
   planDePagoDe,
   planDeLaOferta,
   planOfferDefinitionV2,
+  tierParaAppsViejas,
   type PlanOfferDefinitionV2,
 } from '@/services/billing/planOfferV2'
 import {
@@ -206,5 +209,21 @@ describe('el editor clásico sólo edita una v1', () => {
     expect((await ofertaVigenteDelEditor()).definition).toEqual(versionUno())
     prismaMock.planOfferPointer.findUnique.mockResolvedValue(punteroA('cv2aaaaaaaaaaaaaaaaaaaaaa', 2, definicionV2DePrueba()) as never)
     await expect(ofertaVigenteDelEditor()).rejects.toMatchObject({ statusCode: 409, code: 'EDITOR_DESACTUALIZADO' })
+  })
+})
+
+describe('tier para apps viejas', () => {
+  it('el Básico entre Gratis y Pro tiene baseTier FREE', () => {
+    const planes = definicionV2DePrueba().planes
+    expect(baseTierDelPlan(planDe({ schemaVersion: 2, planes }, 'BASICO_2')!, planes)).toBe('FREE')
+  })
+  it('tierParaAppsViejas sólo da PRO si trae TODO REPARTO_V1.PRO', () => {
+    expect(tierParaAppsViejas([...REPARTO_V1.PRO])).toBe('PRO')
+    expect(tierParaAppsViejas(REPARTO_V1.PRO.slice(1))).toBe('FREE')
+    expect(tierParaAppsViejas([...REPARTO_V1.PREMIUM])).toBe('PREMIUM')
+  })
+  it('FREE se escribe GRATIS en Venue.planTier', () => {
+    expect(aPlanTierDeVenue('FREE')).toBe('GRATIS')
+    expect(aPlanTierDeVenue('PRO')).toBe('PRO')
   })
 })
