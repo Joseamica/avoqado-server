@@ -291,6 +291,26 @@ describe('regresión: % y fijo del catálogo no cambian', () => {
     expect(Number(create.mock.calls[0][0].data.amount)).toBe(50)
     expect(regalarCuenta).not.toHaveBeenCalled()
   })
+  it('🔴 Codex r5 #1: el PIN de D4 firma aunque bajo el candado el descuento ya no pida aprobación; un gerente quitado no autoriza (403, sin uso)', async () => {
+    const pct = () => catalogo({ type: 'PERCENTAGE', value: new Prisma.Decimal(10), requiresApproval: false })
+    const vivo = cuenta(pct())
+    await aplicar(vivo.tx, { aprobacion: { porPin: 'sv-gerente' } })
+    expect(vivo.create.mock.calls[0][0].data.authorizedById).toBe('sv-gerente')
+
+    apartar.mockClear()
+    const quitado = cuenta(pct())
+    await expect(aplicar(quitado.tx, { aprobacion: { porPin: 'sv-quitado' } })).rejects.toMatchObject({ statusCode: 403 })
+    expect(apartar).not.toHaveBeenCalled()
+    expect(quitado.create).not.toHaveBeenCalled()
+  })
+
+  it('🔴 Codex r5 #2: los gerentes que firman se toman ANTES que la fila del descuento (el orden de D6 y de la baja definitiva)', async () => {
+    const { tx } = cuenta(catalogo())
+    await aplicar(tx, { aprobacion: { porPin: 'sv-gerente' } })
+    expect(tx.$executeRaw).toHaveBeenCalledTimes(1)
+    expect(tx.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(tomarDescuento.mock.invocationCallOrder[0])
+  })
+
   it('un FIJO de $100 ⇒ $100, sin regalar', async () => {
     const { tx, create } = cuenta(catalogo({ type: 'FIXED_AMOUNT', value: new Prisma.Decimal(100) }))
     await aplicar(tx)

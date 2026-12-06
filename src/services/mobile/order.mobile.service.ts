@@ -3735,6 +3735,14 @@ export async function applyOrderDiscountInTransaction(
     return { row: { ...fila, amount: amountFinal }, totals: totalesManual, repetida: false as const }
   }
 
+  // 🔴 D6 · B v2 (Codex D13 r5 #2): los gerentes que pueden firmar (el PIN de D4 y el de #847) se toman ACTIVOS antes que la fila del
+  // descuento: el mismo orden que D6 y que la baja definitiva del gerente (membresía y luego el descuento que creó), sin cruce de candados.
+  const firmantesVivos = await membresiasVivasEnTx(
+    tx,
+    venueId,
+    [aprobacion?.porPin, opciones.autorizadoPor].filter((id): id is string => !!id),
+  )
+
   // D13 (Codex código-b r3 #1): la fila del catálogo se toma ANTES de leerla: tipo, valor y tope (que eligen entre regalar la cuenta o
   // descontar hasta un monto) salen de la misma versión aunque el DUEÑO la guarde en ese instante.
   await tomarDescuentoEnTx(tx, venueId, discountId)
@@ -3775,11 +3783,13 @@ export async function applyOrderDiscountInTransaction(
   const aplico = staffId
     ? ((await tx.staffVenue.findFirst({ where: { venueId, staffId, active: true }, select: { id: true } }))?.id ?? null)
     : null
-  let aprobo = (pideAprobacion && aprobacion ? (aprobacion.porPin ?? aplico) : null) ?? opciones.autorizadoPor ?? null
+  // Codex D13 r5 #1: si la ruta lo dejó pasar con el PIN de un gerente (D4), ese gerente firma aunque bajo el candado el descuento ya no
+  // pida aprobación: su PIN fue lo que dejó aplicarlo.
+  let aprobo = aprobacion?.porPin ?? (pideAprobacion && aprobacion ? aplico : null) ?? opciones.autorizadoPor ?? null
   // 🔴 D6 · B v2 (Codex B r2 #3, plan r1 #4): un gerente quitado ya no autoriza. Quien firma la fila (el del PIN por encabezado, el de
-  // #847, el de la cortesía o el de D4) se lee ACTIVO y queda tomado hasta confirmar; la sesión ya se leyó activa arriba. De la cola
+  // #847, el de la cortesía o el de D4) se leyó ACTIVO arriba y queda tomado hasta confirmar; la sesión ya se leyó activa. De la cola
   // nunca se rechaza: entra sin esa firma.
-  if (aprobo && aprobo !== aplico && !(await membresiasVivasEnTx(tx, venueId, [aprobo])).has(aprobo)) {
+  if (aprobo && aprobo !== aplico && !firmantesVivos.has(aprobo)) {
     if (!opciones.enLaCola) {
       throw new GerenteQueAutorizoNoActivoError()
     }
