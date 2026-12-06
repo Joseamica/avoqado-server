@@ -144,6 +144,13 @@ describe('D13 · cortesía del catálogo en Mesas', () => {
     }
   })
 
+  it('🔴 la base del mínimo es la de Mostrador: descuenta lo que ya rebajó cada artículo ($500 con $200 de rebaja no llega a $500)', async () => {
+    const conRebaja = { ...renglon('a', 500), discountAmount: 200 }
+    await expect(
+      aplicar(catalogo({ minPurchaseAmount: new Prisma.Decimal(500) }), { subtotal: 500, discountAmount: 200, renglones: [conRebaja] }),
+    ).rejects.toMatchObject({ code: 'DESCUENTO_COMPRA_MINIMA' })
+  })
+
   it('con el mínimo cumplido (o exacto) se aplica; lo que reproduce la cola sin red no se rechaza', async () => {
     const minimo = catalogo({ minPurchaseAmount: new Prisma.Decimal(500) })
     expect(Number((await aplicar(minimo, { subtotal: 500 })).amount)).toBe(500)

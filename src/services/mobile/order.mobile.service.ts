@@ -3645,7 +3645,12 @@ export async function applyOrderDiscountInTransaction(
   const value = Number(discount.value)
   // D13: el monto mínimo de compra del catálogo vale en Mesas para todos los tipos, como en el servicio común. Lo que reproduce la
   // cola sin red ya pasó frente al cliente y no se rechaza (misma regla que `validateDiscountActive` con `enLaCola`).
-  if (!opciones.enLaCola && discount.minPurchaseAmount != null && aCentavos(subtotal) < aCentavos(discount.minPurchaseAmount)) {
+  // La base es la de Mostrador (`remainingAfterItemDiscounts`): el subtotal menos lo que ya rebajó cada artículo.
+  const baseDelMinimo =
+    opciones.enLaCola || discount.minPurchaseAmount == null
+      ? 0
+      : (await renglonesParaReparto(tx, orderId)).reduce((sum, r) => sum + Math.max(0, aCentavos(r.total) - aCentavos(r.discountAmount)), 0)
+  if (!opciones.enLaCola && discount.minPurchaseAmount != null && baseDelMinimo < aCentavos(discount.minPurchaseAmount)) {
     throw new BadRequestError(
       `El descuento "${discount.name}" requiere una compra mínima de $${Number(discount.minPurchaseAmount).toFixed(2)}`,
       'DESCUENTO_COMPRA_MINIMA',

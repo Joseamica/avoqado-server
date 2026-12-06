@@ -5,6 +5,7 @@
 import { Prisma } from '@prisma/client'
 import { BadRequestError } from '../../errors/AppError'
 import { buildItemDiscountRow } from './discount.service'
+import { devolverUsoDelDescuentoEnTx } from './usoDelDescuento'
 import type { TxConReintento } from '@/utils/serializableRetry'
 import {
   aCentavos,
@@ -329,6 +330,12 @@ export async function recortarDescuentosDeRenglones(
   // Import dinámico: los dos módulos importan éste (ciclo).
   const { refundLoyaltyForOrderDiscount } = await import('../mobile/loyalty.mobile.service')
   const { refundStampRewardForOrderDiscount } = await import('../wallet/redeemStampReward.service')
+  // D13: una fila que SUMÓ un uso del catálogo (`usoContado`) y se retira lo devuelve, como `removeOrderDiscount`. Va ANTES de escribir
+  // cualquier fila de la cuenta (el catálogo antes que la cuenta, Codex r1 #6 de D19). La fila se borra abajo: no hay segunda devolución.
+  for (const { fila, recorte } of decisiones) {
+    if (recorte.accion === 'RETIRAR' && fila.usoContado && fila.discountId)
+      await devolverUsoDelDescuentoEnTx(tx, o.venueId, fila.discountId)
+  }
   let recortadoCents = 0
   let impuesto = new Prisma.Decimal(0)
   let orden: { contratoDePrecio: string | null; taxAmount: Prisma.Decimal } | null = null

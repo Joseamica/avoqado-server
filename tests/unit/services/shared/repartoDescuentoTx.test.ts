@@ -754,6 +754,40 @@ describe('recortarDescuentosDeRenglones — B2c (P4, P5)', () => {
       retiradas: [{ id: 'premio', name: 'Café gratis', pointsRefunded: 0, stampRewardReturned: 'rw' }],
     })
   })
+  describe('D13: la fila que se retira devuelve el uso del catálogo que sumó', () => {
+    const fila = (extra: Record<string, unknown>) => ({
+      id: 'cortesia',
+      name: 'Cortesía',
+      type: 'COMP',
+      value: 0,
+      amount: 100,
+      taxReduction: 0,
+      loyaltyTransactionId: null,
+      appliedToItemIds: ['a'],
+      reparto: dirigido({ a: 10000 }),
+      ...extra,
+    })
+    const anular = async (extra: Record<string, unknown>) => {
+      const tx = txRecorte([{ id: 'a', appliedDiscountId: null, isCortesia: false, discountAmount: 0 }], [fila(extra)])
+      tx.discount = { updateMany: jest.fn().mockResolvedValue({ count: 1 }) }
+      await recortarDescuentosDeRenglones(tx, 'o1', { renglones: ['a'], venueId: 'v1' })
+      return tx
+    }
+    it('🔴 con `usoContado` y `discountId`: la fila se borra y el contador baja UNA vez', async () => {
+      const tx = await anular({ usoContado: true, discountId: 'desc-1' })
+      expect(tx.orderDiscount.delete).toHaveBeenCalledWith({ where: { id: 'cortesia' } })
+      expect(tx.discount.updateMany).toHaveBeenCalledTimes(1)
+      expect(tx.discount.updateMany).toHaveBeenCalledWith({
+        where: { id: 'desc-1', venueId: 'v1', currentUses: { gt: 0 } },
+        data: { currentUses: { decrement: 1 } },
+      })
+    })
+    it('sin `usoContado` (fila vieja o de otro camino): no toca el contador', async () => {
+      const tx = await anular({ usoContado: false, discountId: 'desc-1' })
+      expect(tx.orderDiscount.delete).toHaveBeenCalled()
+      expect(tx.discount.updateMany).not.toHaveBeenCalled()
+    })
+  })
   it('recorta una DIRIGIDA por su parte guardada, en UNA actualización', async () => {
     const tx = txRecorte(
       [{ id: 'a', appliedDiscountId: null, isCortesia: false, discountAmount: 0 }],
