@@ -91,7 +91,12 @@ import { anotarEnvioEnTx, envioYaHechoEnTx, firmaDelManual, type DescuentoManual
 import { apartarCupon, cuponDeLaVenta, ligarCupon, montoDelCupon, textoDeRechazoDeCupon } from '../shared/cuponDeLaVenta'
 import { aCentavos, comoJson, esFilaDeValeV7, nuevoRepartoDeCuenta, porcentajeEnCentavos } from '../shared/repartoDescuento'
 import { descuentoComoLoCobroLaTpvVieja } from '../shared/descuentoDeTpvVieja'
-import { conservarDescuentoHistorico, revertirDescuentoDelRenglon, sincronizarRepartos } from '../shared/repartoDescuentoTx'
+import {
+  conservarDescuentoHistorico,
+  revertirDescuentoDelRenglon,
+  sincronizarRepartos,
+  type ResultadoDeRecorte,
+} from '../shared/repartoDescuentoTx'
 import { applyPromotionToOrder, type PromotionSelection } from '../promotions/promotion.service'
 import { assertVenueSalesEnabled } from '../venueSalesGuard'
 import { paymentCountsAsDrawerCash, TENDER_SEMANTICS_SELECT } from '../shared/tenderSemantics'
@@ -3734,7 +3739,13 @@ export async function applyOrderDiscountInTransaction(
 export function datosDeCortesiaDelCatalogo(
   r: {
     row: { authorizedById: string | null; reason: string | null }
-    cortesia: { itemsComped: number; compedAmount: number; reason: string; orderNumber: string; recorte: { retiradas: unknown[] } }
+    cortesia: {
+      itemsComped: number
+      compedAmount: number
+      reason: string
+      orderNumber: string
+      recorte: Pick<ResultadoDeRecorte, 'retiradas'>
+    }
   },
   discountId: string,
 ) {
@@ -3771,14 +3782,14 @@ export async function applyOrderDiscount(
     return { orderDiscountId: row.id, name: row.name, amount: Number(row.amount), ...totals }
   }
   // D13: la cortesía del catálogo sin tope queda en la bitácora como la del botón (ORDER_COMPED), con su descuento y quién autorizó.
-  if ('cortesia' in resultado) {
+  if (resultado.cortesia) {
     void (await import('../dashboard/activity-log.service')).logAction({
       action: 'ORDER_COMPED',
       entity: 'Order',
       entityId: orderId,
       staffId,
       venueId,
-      data: datosDeCortesiaDelCatalogo(resultado, discountId as string),
+      data: datosDeCortesiaDelCatalogo({ row, cortesia: resultado.cortesia }, discountId as string),
     })
     return { orderDiscountId: null, name: row.name, amount: Number(row.amount), ...totals }
   }

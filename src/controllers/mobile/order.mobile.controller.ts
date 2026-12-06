@@ -1166,10 +1166,13 @@ export const applyOrderDiscount = async (req: Request, res: Response, next: Next
         },
       }
       // D13: la cortesía del catálogo sin tope regala los platillos como «Cortesía en la cuenta»: su bitácora, efectos y referencias.
-      if ('cortesia' in r) {
+      if (r.cortesia) {
         const benefits = r.cortesia.recorte.benefits ?? []
         return {
-          audit: { accion: 'ORDER_COMPED', datos: orderMobileService.datosDeCortesiaDelCatalogo(r, manifest.refs.discountId) },
+          audit: {
+            accion: 'ORDER_COMPED',
+            datos: orderMobileService.datosDeCortesiaDelCatalogo({ row: r.row, cortesia: r.cortesia }, manifest.refs.discountId),
+          },
           response,
           effects: { discountBenefits: benefits },
           affectedRefs: [
