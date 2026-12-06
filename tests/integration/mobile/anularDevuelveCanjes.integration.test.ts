@@ -483,6 +483,7 @@ describe('Anular una venta sin cobrar le devuelve al cliente sus canjes', () => 
 
     // El POS reenvía la creación original (misma externalId, mismo premio) por el camino público.
     const reintento = await createOrderWithItems(venueId, {
+      descuentoConPermisoPropio: true,
       staffId,
       externalId,
       source: 'AVOQADO_ANDROID',
